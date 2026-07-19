@@ -4,6 +4,8 @@ build_*/
 **/build/
 sdkconfig
 sdkconfig.old
+sdkconfig.t_display_p4*
+sdkconfig.t_display_p4_air*
 *.bin
 *.elf
 *.map
