@@ -1,0 +1,26 @@
+# ESP-IDF build output
+build/
+build_*/
+**/build/
+sdkconfig
+sdkconfig.old
+*.bin
+*.elf
+*.map
+
+# Managed components (fetched by the IDF component manager)
+managed_components/
+dependencies.lock
+
+# Editor / OS cruft
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Node tooling (only for optional web/lint helpers, if ever added)
+node_modules/
+
+# Keep these:
+!sdkconfig.defaults
+!sdkconfig.defaults.*
