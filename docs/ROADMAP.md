@@ -4,7 +4,9 @@ Phased delivery plan. Each phase has a concrete deliverable and an **acceptance 
 something observable on hardware or in a host test before moving on. Design lives in
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
-Legend: 🟢 low risk · 🟡 medium · 🟠 high (large scope) · ⚙️ needs hardware.
+Legend: 🟢 low risk · 🟡 medium · 🟠 high (large scope) · ⚙️ needs **external** test gear beyond
+the board itself (a drone/Remote ID transmitter, a Meshtastic node, a GPS signal). Every phase
+needs the board.
 
 ---
 
@@ -18,6 +20,8 @@ Stand up the project on the base T-Display-P4 and prove the two-target build wor
   I2C bus scan.
 - Multi-target selection wired to the driver's Kconfig choice; both targets **link** (AIR may be
   bring-up-incomplete but must compile).
+- Partition table: single app partition + dedicated **NVS** (settings survive a reflash), no
+  dual-OTA (updates are over cable — ARCHITECTURE §7.7).
 - Verify the C6↔P4 SDIO2→UART re-mux carries a heartbeat (proves the `rid_link` transport).
 
 **Gate:** LVGL "hello" renders on the panel with working touch; SD reads/writes a file; battery %
@@ -42,8 +46,10 @@ The app framework and everything non-app-specific.
   portrait default, keyboard forces landscape. PPA-accelerated; touch transformed.
 - `os_notify`, `os_settings` (NVS model), `os_i18n` (ES/EN + catalog plumbing), `os_power`,
   `os_storage`.
-- Settings app: brightness, **rotation**, language, notifications (framework, even if few apps
-  yet), device info, time, service background toggles (wired but services land later).
+- Settings app: brightness (`board_set_brightness()`, PWM/AMOLED-agnostic), **rotation**, language,
+  notifications (framework, even if few apps yet), device info, **time (with a configurable
+  GPS-sync interval; the GPS source lands in Phase 4)**, **factory reset** (clears NVS, leaves SD),
+  service background toggles (wired but services land later).
 
 **Gate:** launcher shows registered apps for the target; opening/closing apps respects
 lifecycle; changing brightness and language works live; **the shared keyboard raises for any
@@ -89,7 +95,8 @@ the app is closed.
 
 ## Phase 4 — Maps  ⚙️ 🟡
 
-- GPS driver (L76K UART on base) → own position; NMEA parse, fix status.
+- GPS driver (L76K UART on base) → own position; NMEA parse, fix status; **set system time from
+  GNSS at the configured interval** (feeds Settings → Time).
 - Slippy-map renderer from `/sdcard/maps/{z}/{x}/{y}` (JPEG via HW decoder), pan/zoom, tile cache.
 - Overlays: own position/heading + Remote ID aircraft from `aircraft_store`.
 
@@ -122,11 +129,9 @@ Bring up the second board and its apps.
 
 - Complete AIR bring-up in `board/` (LR1121, GNSS, QMC6310N/BHI260AP, ES8389, AXP517).
 - **C5 sniffer** (`coproc/firmware-c5`) for Remote ID on AIR (dual-band).
-- **NFC** (`app_nfc`, ST25R3916 via ST RFAL): read UID/dump ISO14443A/B + ISO15693, save to
-  `/sdcard/nfc`, emulate saved cards. Scope v1 to read/save/emulate; MIFARE key attacks later.
-  Runtime-gated (`available()`), so the **same app also runs on the base board once the keyboard
-  accessory is detected** (§2.1) — the ST25R3916 is on the accessory too (over SPI there, vs I2C
-  on the AIR, so a second RFAL transport binding). Accessory detection already exists from Phase 1.
+- **NFC** (`app_nfc`, ST25R3916 via ST RFAL over I2C): read UID/dump ISO14443A/B + ISO15693, save
+  to `/sdcard/nfc`, emulate saved cards. Scope v1 to read/save/emulate; MIFARE key attacks later.
+  **AIR-only**; the base+keyboard variant (ST25R3916 on SPI, shared with the SX1262) is backlog.
 - **Infrared** (`app_ir`, RMT + NEC): learn a code, save to `/sdcard/ir`, replay.
 
 **Gate:** all cross-target apps run on AIR; C5 sniffer detects Remote ID; NFC reads and re-emits a

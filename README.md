@@ -26,9 +26,9 @@ Both targets are ESP32-P4 hosts and are selected at build time.
 ## Apps
 
 Launcher · Settings · Compass · Camera · Maps · Remote ID · Meshtastic — on both targets.
-**Recorder** — on any board with a microphone. **Infrared** — AIR only. **NFC** — AIR, or the
-base board with the keyboard accessory. The launcher shows only the apps available for the
-active hardware (compile-time by target, runtime by peripheral).
+**Recorder** — on any board with a microphone. **Infrared** and **NFC** — AIR only (base +
+keyboard NFC is backlog). The launcher shows only the apps available for the active hardware
+(compile-time by target, runtime by peripheral).
 
 A central input method serves one on-screen + physical keyboard to every app, and the display
 supports fixed/auto rotation (portrait default, landscape while typing).

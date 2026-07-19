@@ -24,14 +24,17 @@ This is the source of truth for the system design; the delivery plan lives in
   app, so no app implements its own.
 - **Display rotation** (fixed value or auto via accelerometer, portrait default; landscape
   forced while a keyboard is active).
+- **Firmware update over cable** (USB) that preserves user settings (NVS) and data (SD) — §7.7.
 - Apps: Compass, Camera, Maps (GPS + SD tiles + Remote ID overlay), Remote ID, Meshtastic,
-  **Recorder** (if a mic is present), **Infrared** (AIR only), and **NFC** (AIR, or base + the
-  keyboard accessory).
+  **Recorder** (if a mic is present), and — AIR only — **Infrared** and **NFC**.
 
 **Non-goals (for now)**
 
 - No web server / remote UI (Remote ID gets a *local* LVGL UI, unlike the `esp32-p4` origin).
 - No OTA-over-link to the co-processor. The C6/C5 sniffer is flashed directly and independently.
+- **No general-purpose networking / no over-the-air updates.** The C6/C5 is only Remote ID and
+  LoRa is only Meshtastic, so there is no Wi-Fi/Internet path: time comes from GPS (§7.1), maps
+  are pre-loaded on SD, and firmware updates are over cable (§7.7).
 - No full Meshtastic node (no MQTT / modules / admin). We implement a **client subset** — see §9.
 
 ---
@@ -93,11 +96,11 @@ Split of work: the **input side is implemented in Phase 1** — the physical key
 `board/` **accessory detection** (probe the TCA8418/XL9555 on I2C port 3) so the OS uses the
 physical keys when attached and falls back to the on-screen keyboard when not. This validates the
 `os_input` abstraction against real hardware instead of a stub and makes text-heavy development
-easier. The **RF chips stay in backlog** — CC1101 (sub-GHz), nRF24L01, ST25R3916 (NFC) and LR1121
-(LoRa). Two nuances make them genuinely separate work: they share **SPI1 with the SX1262** (LoRa),
-so an RF app must arbitrate the bus with Meshtastic; and here the ST25R3916 is on **SPI**, whereas
-on the AIR it is on **I2C**, so NFC needs a second RFAL transport binding. Net effect on the app
-matrix: NFC is "AIR *or* base + keyboard", not AIR-only.
+easier. The **RF chips stay in backlog** — CC1101 (sub-GHz), nRF24L01, LR1121 (LoRa), and the
+ST25R3916 (NFC). All four hang off **SPI1, shared with the SX1262** (LoRa), so any RF app must
+arbitrate the bus with Meshtastic; and the accessory ST25R3916 is on **SPI**, whereas on the AIR
+it is on **I2C**, so NFC there needs a second RFAL transport binding. For both reasons **NFC on
+base + keyboard is backlog** — NFC ships on the AIR only for now.
 
 ---
 
@@ -129,6 +132,24 @@ matrix: NFC is "AIR *or* base + keyboard", not AIR-only.
   module, the GPS UART, etc. This is where the two targets diverge.
 - **Services** are UI-independent FreeRTOS tasks that own a radio and a data store; apps are
   views onto them.
+- **UI threading:** LVGL is single-threaded and not thread-safe. Service tasks **never call LVGL
+  directly** — they publish to the event bus, and any subscriber handler that touches the UI runs
+  on the LVGL task under the `esp_lvgl_port` lock.
+
+### 3.1 Memory & PSRAM bandwidth budget
+
+On the P4 the binding constraint is **PSRAM bandwidth, not size** (32 MB is ample). Several
+masters hit PSRAM at once: the MIPI-DSI controller scans the framebuffer out every refresh
+(540×1168×2 B ≈ 1.26 MB/frame, ~76 MB/s at 60 fps), LVGL renders into it, the PPA rotates, and the
+camera writes CSI frames (1080p ≈ 4 MB/frame). Design rules, tracked from Phase 0 rather than
+discovered in Phase 7:
+
+- **Framebuffers:** budget explicitly — start with one full framebuffer + a smaller LVGL partial
+  render buffer rather than two full buffers, and measure. RGB565 unless a screen needs RGB888.
+- **Camera:** preview at a reduced resolution; go full-res only for the capture itself, and avoid a
+  live preview running concurrently with another PSRAM-heavy service when the budget is tight.
+- **Worst case to validate:** "camera preview + Meshtastic + Remote ID + LVGL" together — buffer
+  count/size and task priorities are part of the plan, not an afterthought.
 
 ---
 
@@ -165,7 +186,7 @@ t-display-p4/
 │   ├── app_maps/
 │   ├── app_remoteid/
 │   ├── app_mesh/
-│   ├── app_nfc/                       AIR, or base + keyboard accessory (runtime/Kconfig-gated)
+│   ├── app_nfc/                       AIR only (Kconfig-gated); base+keyboard NFC is backlog
 │   └── app_ir/                        AIR only (Kconfig-gated)
 ├── coproc/
 │   ├── firmware-c6/                   ESP32-C6 sniffer (T-Display-P4) — ported from esp32-p4
@@ -204,14 +225,16 @@ void os_app_register(const os_app_t *app);   // called from a constructor per ap
 
 - The **registry** is populated at startup; the launcher lists an app only when its `targets`
   bit matches the compiled target **and** its `available()` gate (if any) returns true. Two
-  gating levels: **compile-time** (Kconfig — e.g. `app_ir` doesn't compile on the base board,
-  which lacks the RMT/IR pins) and **runtime** (`available()` — e.g. `app_recorder` needs a mic,
-  `app_nfc` on the base needs the keyboard accessory's ST25R3916 to be detected).
+  gating levels: **compile-time** (Kconfig — e.g. `app_nfc` and `app_ir` are AIR-only; the base
+  board has no IR transceiver wired — the P4 *has* the RMT peripheral, but neither the base board
+  nor the keyboard accessory routes an IR LED/receiver) and **runtime** (`available()` — e.g.
+  `app_recorder` needs a microphone to be detected).
 - **Lifecycle:** at most one foreground app. `on_pause` keeps the app's *service* running (if
   any) but frees heavy UI. `on_destroy` is called under memory pressure or on explicit close.
 - **Event bus** (`os_core`): a lightweight publish/subscribe for cross-cutting events
   (new Meshtastic message, new aircraft, GPS fix, battery low, SD mounted). Apps and the
-  notification manager subscribe; services publish.
+  notification manager subscribe; services publish. Since LVGL is single-threaded, UI-touching
+  handlers run on the LVGL task (the bus marshals them there); service tasks never touch LVGL.
 
 ### Services vs apps
 
@@ -264,16 +287,19 @@ global "Do Not Disturb".
 
 A typed key/value model persisted in **NVS**, with a Settings app rendering it. Groups:
 
-- **Display:** brightness (0–100 → backlight PWM), auto-dim timeout, **rotation** (Auto / 0 / 90
-  / 180 / 270; see §7.6).
+- **Display:** brightness (0–100; PWM backlight on the TFT panel, panel dimming command on the
+  AMOLED — abstracted behind `board_set_brightness()`, since the driver auto-detects the panel),
+  auto-dim timeout, **rotation** (Auto / 0 / 90 / 180 / 270; see §7.6).
 - **Notifications:** per-app enable + sound/haptic/led; global Do Not Disturb.
 - **Services:** `rid.background` (on/off), `mesh.background` (on/off); Meshtastic region/preset
   and channel PSK; Remote ID TTL and log-to-SD.
 - **Language:** UI language (see 7.2).
-- **Time:** RTC (PCF8563 / GNSS), timezone.
+- **Time:** set from **GPS/GNSS** with a **configurable sync interval**; the RTC (PCF8563 on base)
+  holds time between fixes; timezone; manual override as fallback (no NTP — no network).
 - **Info:** model + firmware version, battery % (BQ27220 / AXP517), SD free space, co-processor
   firmware version, chip temps.
 - **Power:** sleep timeout, sleep level.
+- **System:** **factory reset** (clears NVS only; SD user data is left intact — see §7.7).
 
 ### 7.2 Internationalization (`os_i18n`)
 
@@ -289,9 +315,11 @@ A typed key/value model persisted in **NVS**, with a Settings app rendering it. 
 
 ### 7.3 Power (`os_power`)
 
-Brightness via backlight PWM; battery % and health from the fuel gauge/PMIC; auto-dim and
-light/deep sleep with wake on touch/button/GPS/co-processor. Background services keep the P4
-awake when enabled; with both toggles off the device can reach deep sleep.
+Brightness via `board_set_brightness()` (PWM backlight on the TFT panel, panel dimming command on
+the AMOLED — the two panel variants are auto-detected by the driver); battery % and health from
+the fuel gauge/PMIC; auto-dim and light/deep sleep with wake on touch/button/GPS/co-processor.
+Background services keep the P4 awake when enabled; with both toggles off the device can reach
+deep sleep.
 
 ### 7.4 Storage (`os_storage`) — SD layout
 
@@ -302,7 +330,7 @@ awake when enabled; with both toggles off the device can reach deep sleep.
 ├── recordings/             voice memos (WAV, mono PCM)
 ├── mesh/                    message log + NodeDB cache
 ├── rid/rid_log.csv         Remote ID detections
-├── nfc/                     saved NFC dumps            (AIR / base+keyboard)
+├── nfc/                     saved NFC dumps            (AIR)
 ├── ir/                      saved IR code sets         (AIR)
 └── config/                 optional settings backups
 ```
@@ -335,8 +363,20 @@ budget is unchanged. Touch coordinates are transformed to match.
   accelerometer — ICM20948 / BHI260AP). **Portrait is the default.**
 - **Keyboard override:** landscape is forced whenever a keyboard is active (§7.5), regardless of
   the current mode, then the previous orientation is restored.
+- **Ownership:** `os_ui` owns the display and the rotation state; `os_input` only *requests*
+  landscape when a keyboard opens and releases it on dismiss.
 - Per-app UI must be laid out responsively for both aspect ratios (LVGL flex/grid); polishing the
   landscape layout of each app beyond "usable" is a per-app, later concern.
+
+### 7.7 Firmware update
+
+Updates are done **over the cable (USB-C)**, not over the air — the device has no general-purpose
+network (the radios are dedicated). The flow **preserves user settings and data**: reflashing the
+app partition leaves the **NVS** partition (settings) and the **microSD** (recordings, captures,
+maps, logs, NFC/IR saves) untouched. The partition table therefore keeps a dedicated NVS data
+partition and a single app partition — no dual-OTA slots are needed without network OTA. The only
+path that clears settings is the **factory reset** in Settings (NVS only; SD is never wiped). The
+co-processor (C6/C5) is flashed separately over its own link (§8).
 
 ---
 
@@ -370,9 +410,13 @@ and an app only needs a messaging client, not a full node with MQTT/modules/admi
    region **preset** (e.g. LongFast on EU868/US915, selectable in Settings): frequency, BW, SF,
    CR, Meshtastic sync word `0x2b`, preamble.
 2. **Packet** — parse the (unencrypted) header: `dest`, `sender`, `packetId`, `flags`
-   (`hopLimit`, `wantAck`, `viaMQTT`), and the 1-byte **channel hash** that selects the key.
-3. **Crypto** — AES-256/128-**CTR** via **mbedTLS**; nonce derived from `packetId` + `sender`;
-   key derived from the channel name + PSK. Decrypt → payload.
+   (`hopLimit`, `wantAck`, `viaMQTT`), and the 1-byte **channel hash** that selects which channel
+   (and therefore which key) to try.
+3. **Crypto** — AES-256/128-**CTR** via **mbedTLS**. The **key is the channel PSK itself** (the
+   short "default" PSK expands to a well-known 16-byte key; longer PSKs are used as-is, 128 or
+   256-bit). The 1-byte channel hash in the header is `f(channel name, PSK)` and only *selects* the
+   key — it is not part of it. The CTR nonce/IV is built from `packetId` + `sender`. Decrypt →
+   payload.
 4. **Decode** — nanopb decodes the payload `Data` submessage; we handle `TEXT_MESSAGE`,
    `NODEINFO` (`User`), `POSITION`, and basic `TELEMETRY`.
 5. **Router** — dedup by `(sender, packetId)` in a seen-cache; **flood rebroadcast** when
@@ -407,15 +451,15 @@ already required by the GPL-3.0 LILYGO driver. See LICENSE.
 | Settings | both | NVS, PMIC, RTC | §7.1; hosts background + notification toggles, language, brightness |
 | Compass | both | ICM20948 / QMC6310N+BHI260AP | tilt-compensated heading (accel+mag) |
 | Camera | both | MIPI-CSI + HW JPEG | preview on LVGL canvas, save JPEG to `/sdcard/captures` |
-| Recorder | both **if mic** | ES8311 / ES8389 ADC (I2S) | record WAV mono to `/sdcard/recordings` + playback; runtime-gated on `board_has_mic()`; keyboard **Record** key launches it |
+| Recorder | both **if mic** | ES8311 / ES8389 ADC (I2S) | record WAV mono to `/sdcard/recordings` + playback; runtime-gated on `board_has_mic()` (the mic may be on the keyboard accessory); keyboard **Record** key launches it |
 | Maps | both | GPS + SD tiles | slippy-map from `/sdcard/maps`, own position + Remote ID overlay |
 | Remote ID | both | C6 / C5 sniffer | §8, local LVGL UI |
 | Meshtastic | both | SX1262 / LR1121 | §9, messaging client |
-| NFC | **AIR**, or base **+ keyboard accessory** | ST25R3916 (ST RFAL) | read/save/emulate ISO14443A/B + ISO15693; MIFARE. Flipper-style, scoped |
+| NFC | **AIR** | ST25R3916 (ST RFAL, I2C) | read/save/emulate ISO14443A/B + ISO15693; MIFARE. Flipper-style, scoped. Base+keyboard NFC (SPI) is backlog |
 | Infrared | **AIR** | IR TX/RX (RMT, NEC) | learn/save/replay remote codes to `/sdcard/ir` |
 
-Future: cellular (nRF9151) data/SMS app (AIR); sub-GHz (CC1101) and 2.4 GHz (nRF24L01) apps on
-base **+ keyboard accessory** (§2.1).
+Future: cellular (nRF9151) data/SMS app (AIR); and on base **+ keyboard accessory** (§2.1) —
+sub-GHz (CC1101), 2.4 GHz (nRF24L01), and **NFC** (ST25R3916 over SPI).
 
 ---
 
@@ -425,8 +469,13 @@ base **+ keyboard accessory** (§2.1).
 - **Board selection** is driven off the LILYGO driver's Kconfig choice
   (`LILYGO_DEVICE_DRIVER_T_DISPLAY_P4` vs `_AIR`), pinned per target via
   `sdkconfig.defaults.t_display_p4` / `.t_display_p4_air` fed through `SDKCONFIG_DEFAULTS`.
-- **App availability:** each AIR-only app component is wrapped in a Kconfig `depends`/`if` on the
-  AIR target, so it neither compiles nor appears in the launcher on the base board.
+- **App availability:** AIR-only apps (`app_nfc`, `app_ir`) are wrapped in a Kconfig
+  `depends`/`if` on the AIR target, so they neither compile nor appear on the base board. Apps that
+  are present on a target but hardware-conditional (e.g. `app_recorder` on mic presence) compile in
+  and self-gate at runtime via `available()`.
+- **Partitions:** a single app partition + a dedicated **NVS** data partition (settings survive a
+  reflash) + phy_init; **no dual-OTA slots** (updates are over cable, §7.7). User data lives on the
+  SD, which is never touched by a reflash.
 - **Co-processor firmware** is a separate sub-project per target (`coproc/firmware-c6` for
   esp32c6, `coproc/firmware-c5` for esp32c5), built and flashed independently.
 - Suggested wrapper: a `build.sh <target>` that selects the right defaults and builds host + the
@@ -450,9 +499,13 @@ base **+ keyboard accessory** (§2.1).
 3. AIR GPS source API (onboard GNSS access path) and its driver.
 4. Camera stack (`esp_video`) support for the specific sensor variant fitted.
 5. Meshtastic region/preset defaults to ship, and the exact protocol version to target for v1.
-6. **Microphone presence**: whether a physical mic is fitted on each board (drives whether
-   Recorder appears) — probe the codec I2S-RX at boot; `si existe` is the design contract.
+6. **Microphone presence**: whether a physical mic is fitted on the base board, on the AIR, or
+   only on the keyboard accessory (the *Record* key hints at the last) — probe the codec I2S-RX at
+   boot; Recorder gates on `board_has_mic()`.
 7. **Keyboard accessory detection**: reliable runtime probe of the TCA8418/XL9555 on I2C port 3,
    and whether hot-plug (attach after boot) must be supported or attach-at-boot is enough.
 8. PPA-accelerated rotation path in `esp_lvgl_port` on this panel, and touch-transform correctness
    at 90°/270°.
+9. **Brightness path per panel**: confirm whether the HI8561 AMOLED variant dims via a panel
+   command (no PWM backlight) while the TFT uses the PWM pin, so `board_set_brightness()` covers
+   both.
