@@ -20,8 +20,13 @@ This is the source of truth for the system design; the delivery plan lives in
 - **Multi-target build**: one codebase compiles for T-Display-P4 and T-Display-P4-AIR, pulling
   in only the apps available for that hardware.
 - **Multi-language UI (i18n)** with a runtime language switch.
-- Apps: Compass, Camera, Maps (GPS + SD tiles + Remote ID overlay), Remote ID, Meshtastic, and
-  — AIR only — NFC and Infrared.
+- **A central input method** (`os_input`): one on-screen + physical keyboard served to every
+  app, so no app implements its own.
+- **Display rotation** (fixed value or auto via accelerometer, portrait default; landscape
+  forced while a keyboard is active).
+- Apps: Compass, Camera, Maps (GPS + SD tiles + Remote ID overlay), Remote ID, Meshtastic,
+  **Recorder** (if a mic is present), **Infrared** (AIR only), and **NFC** (AIR, or base + the
+  keyboard accessory).
 
 **Non-goals (for now)**
 
@@ -71,6 +76,24 @@ sniffer firmware (§8).
 > `SKY13453` antenna switch routing on the base board (must not force LoRa and the C6 to share
 > one antenna path in a way that breaks concurrent RX).
 
+### 2.1 Accessory: T-Display-P4-Keyboard (base target)
+
+The [T-Display-P4-Keyboard](https://lilygo.cc/en-us/products/t-display-p4-keyboard) is **not a
+separate build target** — it is a plug-on accessory of the base T-Display-P4 (the driver's
+`t_display_p4_keyboard_config.h` reuses the base pin map via the 2×8P / 1×4P headers). It is
+detected at runtime by probing its I2C devices. It carries far more than keys:
+
+- **TCA8418** — 10×7 physical QWERTY matrix (F-keys, Ctrl/Alt/Fn/Shift, arrows, and a dedicated
+  **Record** key), backlit (SY7200A), with a second XL9555 expander and status LEDs.
+- **T-Mix-RF** module: **CC1101** (sub-GHz 300–928 MHz, Flipper-style), **nRF24L01** (2.4 GHz),
+  **ST25R3916** (NFC — same chip as the AIR), **LR1121** (LoRa).
+
+Consequences baked into the design: (1) the central input method (§7.5) must accept a physical
+keyboard as an input source; (2) `board/` must support **accessory detection** that registers
+extra apps when present; (3) it brings **NFC to the base board** (so NFC is "AIR *or* base +
+keyboard", not AIR-only) and unlocks future **sub-GHz / nRF24** apps. Implementation of the RF
+apps is backlog; the two design hooks are in scope now so it isn't a later refactor.
+
 ---
 
 ## 3. Software stack
@@ -81,7 +104,7 @@ sniffer firmware (§8).
 │            remote-id · meshtastic · nfc(AIR) · ir(AIR)         │
 ├──────────────────────────────────────────────────────────────┤
 │  OS core   app framework · lifecycle · event bus · notify ·   │
-│            settings store · i18n · power/brightness · storage │
+│            input/keyboard · settings · i18n · power · storage │
 ├──────────────────────────────────────────────────────────────┤
 │  Services  svc_rid (C6/C5 sniffer + store) ·                  │
 │            svc_mesh (LoRa mesh client)                        │
@@ -118,6 +141,7 @@ t-display-p4/
 │   ├── board/                         wrapper over lilygo_device_driver (per-target glue)
 │   ├── os_core/                       app registry, lifecycle, event bus, service supervisor
 │   ├── os_ui/                         LVGL init, theme, status bar, notification center, widgets
+│   ├── os_input/                      shared virtual + physical keyboard, rotation-aware
 │   ├── os_i18n/                       string catalogs + runtime language switch
 │   ├── os_notify/                     notification manager (badge/list/sound/haptic/LED)
 │   ├── os_settings/                   settings store (NVS) + Settings data model
@@ -132,10 +156,11 @@ t-display-p4/
 │   ├── app_settings/
 │   ├── app_compass/
 │   ├── app_camera/
+│   ├── app_recorder/                  registered only if a mic is present (runtime-gated)
 │   ├── app_maps/
 │   ├── app_remoteid/
 │   ├── app_mesh/
-│   ├── app_nfc/                       AIR only (Kconfig-gated)
+│   ├── app_nfc/                       AIR, or base + keyboard accessory (runtime/Kconfig-gated)
 │   └── app_ir/                        AIR only (Kconfig-gated)
 ├── coproc/
 │   ├── firmware-c6/                   ESP32-C6 sniffer (T-Display-P4) — ported from esp32-p4
@@ -165,15 +190,18 @@ typedef struct os_app {
     void (*on_resume)(void *ctx);    // became foreground
     void (*on_pause)(void *ctx);     // left foreground (still alive)
     void (*on_destroy)(void *ctx);   // reclaim UI + memory
+    bool (*available)(void);         // optional runtime gate (mic present, accessory attached…)
     void  *ctx;
 } os_app_t;
 
 void os_app_register(const os_app_t *app);   // called from a constructor per app component
 ```
 
-- The **registry** is populated at startup; the launcher lists only apps whose `targets` bit
-  matches the compiled target. Apps unavailable on a target are also Kconfig-gated so they never
-  compile in (NFC/IR link ST25R3916 / RMT which don't exist on the base board).
+- The **registry** is populated at startup; the launcher lists an app only when its `targets`
+  bit matches the compiled target **and** its `available()` gate (if any) returns true. Two
+  gating levels: **compile-time** (Kconfig — e.g. `app_ir` doesn't compile on the base board,
+  which lacks the RMT/IR pins) and **runtime** (`available()` — e.g. `app_recorder` needs a mic,
+  `app_nfc` on the base needs the keyboard accessory's ST25R3916 to be detected).
 - **Lifecycle:** at most one foreground app. `on_pause` keeps the app's *service* running (if
   any) but frees heavy UI. `on_destroy` is called under memory pressure or on explicit close.
 - **Event bus** (`os_core`): a lightweight publish/subscribe for cross-cutting events
@@ -231,7 +259,8 @@ global "Do Not Disturb".
 
 A typed key/value model persisted in **NVS**, with a Settings app rendering it. Groups:
 
-- **Display:** brightness (0–100 → backlight PWM), auto-dim timeout, rotation.
+- **Display:** brightness (0–100 → backlight PWM), auto-dim timeout, **rotation** (Auto / 0 / 90
+  / 180 / 270; see §7.6).
 - **Notifications:** per-app enable + sound/haptic/led; global Do Not Disturb.
 - **Services:** `rid.background` (on/off), `mesh.background` (on/off); Meshtastic region/preset
   and channel PSK; Remote ID TTL and log-to-SD.
@@ -265,12 +294,43 @@ awake when enabled; with both toggles off the device can reach deep sleep.
 /sdcard/
 ├── maps/{z}/{x}/{y}.jpg    slippy-map tiles (JPEG via HW decoder, or raw RGB565)
 ├── captures/               camera photos (JPEG)
+├── recordings/             voice memos (WAV, mono PCM)
 ├── mesh/                    message log + NodeDB cache
 ├── rid/rid_log.csv         Remote ID detections
-├── nfc/                     saved NFC dumps            (AIR)
+├── nfc/                     saved NFC dumps            (AIR / base+keyboard)
 ├── ir/                      saved IR code sets         (AIR)
 └── config/                 optional settings backups
 ```
+
+### 7.5 Input & virtual keyboard (`os_input`)
+
+One central input method, so **no app implements its own keyboard**. Provided from Phase 1.
+
+- **On-screen keyboard:** a single shared `lv_keyboard`. An app just creates an `lv_textarea`
+  and calls `os_kbd_attach(textarea, mode)`; `os_input` owns show/hide, placement, and the
+  **layout per language** (wired to i18n).
+- **Physical keyboard:** the same module multiplexes hardware key events (the TCA8418 QWERTY on
+  the keyboard accessory — §2.1) into the focused textarea; when a physical keyboard is present
+  the on-screen one auto-hides. Apps are agnostic to the source.
+- **Orientation coupling:** while any keyboard is active, the screen is forced **landscape**
+  (typing on a 540-px-wide portrait panel is cramped; 1168-px landscape is far better, and the
+  physical accessory is landscape by construction). The prior orientation is restored on dismiss.
+  See §7.6.
+
+### 7.6 Display rotation & orientation
+
+Rotation is a first-class, day-one capability of the display + input layer (retrofitting later
+is expensive). Backed by the P4's **PPA** (2D accelerator) via `esp_lvgl_port`: 0°/180° via the
+panel (`MADCTL`), 90°/270° via PPA framebuffer rotation — cheap on the P4, no CPU-bound software
+rotate. Pixel count is identical either way (540×1168 ↔ 1168×540), so the PSRAM framebuffer
+budget is unchanged. Touch coordinates are transformed to match.
+
+- **Modes (Settings → Display → Rotation):** **Fixed** (0/90/180/270) or **Auto** (driven by the
+  accelerometer — ICM20948 / BHI260AP). **Portrait is the default.**
+- **Keyboard override:** landscape is forced whenever a keyboard is active (§7.5), regardless of
+  the current mode, then the previous orientation is restored.
+- Per-app UI must be laid out responsively for both aspect ratios (LVGL flex/grid); polishing the
+  landscape layout of each app beyond "usable" is a per-app, later concern.
 
 ---
 
@@ -341,13 +401,15 @@ already required by the GPL-3.0 LILYGO driver. See LICENSE.
 | Settings | both | NVS, PMIC, RTC | §7.1; hosts background + notification toggles, language, brightness |
 | Compass | both | ICM20948 / QMC6310N+BHI260AP | tilt-compensated heading (accel+mag) |
 | Camera | both | MIPI-CSI + HW JPEG | preview on LVGL canvas, save JPEG to `/sdcard/captures` |
+| Recorder | both **if mic** | ES8311 / ES8389 ADC (I2S) | record WAV mono to `/sdcard/recordings` + playback; runtime-gated on `board_has_mic()`; keyboard **Record** key launches it |
 | Maps | both | GPS + SD tiles | slippy-map from `/sdcard/maps`, own position + Remote ID overlay |
 | Remote ID | both | C6 / C5 sniffer | §8, local LVGL UI |
 | Meshtastic | both | SX1262 / LR1121 | §9, messaging client |
-| NFC | **AIR** | ST25R3916 (ST RFAL) | read/save/emulate ISO14443A/B + ISO15693; MIFARE. Flipper-style, scoped |
+| NFC | **AIR**, or base **+ keyboard accessory** | ST25R3916 (ST RFAL) | read/save/emulate ISO14443A/B + ISO15693; MIFARE. Flipper-style, scoped |
 | Infrared | **AIR** | IR TX/RX (RMT, NEC) | learn/save/replay remote codes to `/sdcard/ir` |
 
-Future (AIR): cellular (nRF9151) data/SMS app.
+Future: cellular (nRF9151) data/SMS app (AIR); sub-GHz (CC1101) and 2.4 GHz (nRF24L01) apps on
+base **+ keyboard accessory** (§2.1).
 
 ---
 
@@ -382,5 +444,9 @@ Future (AIR): cellular (nRF9151) data/SMS app.
 3. AIR GPS source API (onboard GNSS access path) and its driver.
 4. Camera stack (`esp_video`) support for the specific sensor variant fitted.
 5. Meshtastic region/preset defaults to ship, and the exact protocol version to target for v1.
-6. Physical keyboard: the driver ships `t_display_p4_keyboard_config.h` — confirm whether a
-   hardware keyboard accessory exists and whether Meshtastic compose should support it.
+6. **Microphone presence**: whether a physical mic is fitted on each board (drives whether
+   Recorder appears) — probe the codec I2S-RX at boot; `si existe` is the design contract.
+7. **Keyboard accessory detection**: reliable runtime probe of the TCA8418/XL9555 on I2C port 3,
+   and whether hot-plug (attach after boot) must be supported or attach-at-boot is enough.
+8. PPA-accelerated rotation path in `esp_lvgl_port` on this panel, and touch-transform correctness
+   at 90°/270°.

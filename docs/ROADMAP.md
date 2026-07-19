@@ -31,27 +31,38 @@ The app framework and everything non-app-specific.
 
 - `os_core`: app registry + lifecycle + event bus + service supervisor.
 - `os_ui`: LVGL theme, status bar (time/battery/badges), launcher grid, notification center.
+- `os_input`: **central virtual keyboard** (shared `lv_keyboard`, per-language layout) + a
+  physical-keyboard input path (stubbed until the accessory lands), with the landscape-while-
+  typing override.
+- **Rotation** in the display + input layer: fixed (0/90/180/270) **and** auto (accelerometer),
+  portrait default, keyboard forces landscape. PPA-accelerated; touch transformed.
 - `os_notify`, `os_settings` (NVS model), `os_i18n` (ES/EN + catalog plumbing), `os_power`,
   `os_storage`.
-- Settings app: brightness, language, notifications (framework, even if few apps yet), device
-  info, time, service background toggles (wired but services land later).
+- Settings app: brightness, **rotation**, language, notifications (framework, even if few apps
+  yet), device info, time, service background toggles (wired but services land later).
 
 **Gate:** launcher shows registered apps for the target; opening/closing apps respects
-lifecycle; changing brightness and language works live; a test notification appears in the center
-with badge + optional buzz; settings persist across reboot.
+lifecycle; changing brightness and language works live; **the shared keyboard raises for any
+textarea and typing works; rotation switches (incl. auto) and touch stays aligned; the keyboard
+forces landscape and restores on dismiss**; a test notification appears in the center with badge
++ optional buzz; settings persist across reboot.
 
 ---
 
-## Phase 2 — First apps: Compass + Camera  🟢
+## Phase 2 — First apps: Compass + Camera + Recorder  🟢
 
-Validate the framework with two self-contained apps.
+Validate the framework with self-contained apps.
 
 - **Compass:** read magnetometer + accel, tilt-compensated heading, calibration flow.
 - **Camera:** MIPI-CSI preview on an LVGL canvas; capture JPEG (HW encoder) to
   `/sdcard/captures`; basic gallery thumbnail.
+- **Recorder:** runtime-gated on `board_has_mic()`; record WAV mono (codec ADC over I2S) to
+  `/sdcard/recordings` and **play recordings back** through the speaker; if the keyboard
+  accessory is present, its **Record** key launches/toggles it.
 
 **Gate:** compass tracks north and survives a figure-8 calibration; camera shows a live preview
-and a saved photo opens from SD.
+and a saved photo opens from SD; **on a board with a mic, Recorder records a clip and plays it
+back; on a board without one it does not appear in the launcher.**
 
 ---
 
@@ -101,16 +112,39 @@ same PSK channel; nodes and positions populate; message raises a notification.
 
 ## Phase 6 — AIR target: NFC + Infrared  ⚙️ 🟠
 
-Bring up the second board and its exclusive apps.
+Bring up the second board and its apps.
 
 - Complete AIR bring-up in `board/` (LR1121, GNSS, QMC6310N/BHI260AP, ES8389, AXP517).
 - **C5 sniffer** (`coproc/firmware-c5`) for Remote ID on AIR (dual-band).
 - **NFC** (`app_nfc`, ST25R3916 via ST RFAL): read UID/dump ISO14443A/B + ISO15693, save to
   `/sdcard/nfc`, emulate saved cards. Scope v1 to read/save/emulate; MIFARE key attacks later.
+  Runtime-gated (`available()`), so the **same app also runs on the base board once the keyboard
+  accessory is detected** (§2.1) — the ST25R3916 is on the accessory too.
 - **Infrared** (`app_ir`, RMT + NEC): learn a code, save to `/sdcard/ir`, replay.
+- Land the two accessory **design hooks** here even if the accessory itself is backlog:
+  the physical-keyboard input path in `os_input`, and `board/` accessory detection.
 
 **Gate:** all cross-target apps run on AIR; C5 sniffer detects Remote ID; NFC reads and re-emits a
 card UID; IR learns and replays a remote button.
+
+---
+
+## Phase 7 — Real-hardware integration, field test & soak  ⚙️ 🟠
+
+Full-system validation on **both boards**, beyond the per-feature gates of Phases 3–6.
+
+- **Concurrency/stress:** Meshtastic + Remote ID + camera + SD + LVGL running together — verify
+  RAM budget in PSRAM, task priorities, and that the UI never starves.
+- **Soak:** multi-hour run watching for memory leaks and stability; battery discharge and thermal
+  under sustained load (PMIC / fuel gauge).
+- **Field trials:** Remote ID against a real drone/transmitter; Meshtastic against a stock node on
+  the same PSK channel; real GPS fix driving Maps.
+- **Edge cases:** SD hot-removal, low battery, sleep/wake cycles, co-processor link loss/recovery,
+  rotation + keyboard under load.
+- **Per-target regression pass** and a release checklist.
+
+**Gate:** the device runs the full app set on both targets for a sustained soak with no leak or
+crash; the field trials pass; edge cases degrade gracefully.
 
 ---
 
@@ -123,6 +157,9 @@ card UID; IR learns and replays a remote button.
 ## Deferred / backlog
 
 - Meshtastic PKC DMs, multi-channel, telemetry (Phase 5 v2).
+- **Keyboard accessory (T-Display-P4-Keyboard):** full physical-keyboard support and the RF apps
+  it unlocks on the base board — **sub-GHz (CC1101)**, **2.4 GHz (nRF24L01)**, and NFC via its
+  ST25R3916 (design hooks land in Phase 6; apps here).
 - Cellular app (nRF9151) on AIR.
 - MIFARE Classic key cracking / magic-card cloning on NFC.
 - CJK/Cyrillic languages (per-language SD fonts).
