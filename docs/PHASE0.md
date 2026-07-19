@@ -19,34 +19,29 @@ components/board/                  HAL over lilygo_device_driver (C API, C++ imp
 ## Build
 
 ```bash
-. $IDF_PATH/export.sh                # activate ESP-IDF (see IDF-version note below)
+. ~/.espressif/tools/activate_idf_v5.5.4.sh   # activate ESP-IDF 5.5.4 (EIM), or `. $IDF_PATH/export.sh`
 ./build.sh t_display_p4              # base board  → build_t_display_p4/
 ./build.sh t_display_p4_air          # AIR board   → build_t_display_p4_air/
 ./build.sh t_display_p4 flash monitor
 ```
 
-## ⚠️ Build status & the ESP-IDF version blocker
+## Build target: ESP-IDF 5.5.4 (decided)
 
-The scaffold was **actually built here** (ESP-IDF 6.0.2 EIM toolchain). Findings, in order:
+The scaffold was **built here** to nail the toolchain down. What we learned:
 
 1. **Aether's own code is fine.** CMake + Kconfig configure cleanly and `board.cpp` / `app_main.c`
-   compile with no errors or warnings on 6.0.2.
-2. **Dependency resolution needed a pin.** The driver `main` branch depends on `usp_cpp_bus_driver`
-   (and the example on `stsw-st25rfal002_cpp_bus_driver`), which are **not public** (404). Pinned to
-   the last public release **v2.1.0** (uses the public `cpp_bus_driver`).
-3. **The real blocker — the public driver stack targets ESP-IDF 5.5.x, not 6.0.2.**
-   `cpp_bus_driver` v2.1.0 (and its `master`, v2.2.0) fail to compile on 6.0.2: the `esp_lcd`
-   MIPI-DSI DPI config was redesigned (`lcd_color_rgb_pixel_format_t` / the `pixel_format` field are
-   gone), and `i2s`/`ledc` APIs changed. These are third-party sources, not ours, and the 6.0 port
-   lives in the unpublished `usp_cpp_bus_driver`.
+   compile with no errors or warnings.
+2. **Dependency pin.** The driver `main` branch depends on `usp_cpp_bus_driver` (and the example on
+   `stsw-st25rfal002_cpp_bus_driver`), which are **not public** (404). Pinned to the last public
+   release **v2.1.0** (uses the public `cpp_bus_driver`).
+3. **ESP-IDF version.** The public driver stack (`cpp_bus_driver` v2.1.0 and its `master` v2.2.0)
+   **does not compile on ESP-IDF 6.0.2** — the `esp_lcd` MIPI-DSI DPI config was redesigned
+   (`lcd_color_rgb_pixel_format_t` / the `pixel_format` field are gone), and `i2s`/`ledc` changed.
+   The 6.0 port lives in the unpublished `usp_cpp_bus_driver`. So **Aether builds on ESP-IDF 5.5.4**
+   (the driver's supported line, `idf: ">=5.5.4"`). Aether and the `esp32-p4` co-processor firmware
+   (6.0.2) are separate builds, so their IDF versions need not match.
 
-**Recommended resolution:** build Aether on **ESP-IDF 5.5.4** (what LILYGO's public driver + example
-support: `idf: ">=5.5.4"`). Aether and the `esp32-p4` co-processor firmware (6.0.2) are separate
-builds, so their IDF versions need not match. This is pending confirmation — the rest of the docs
-still say 6.0.2 and will be flipped once the version is settled.
-
-Alternatives: wait for LILYGO to publish `usp_cpp_bus_driver` (unblocks 6.0.2), or patch
-`cpp_bus_driver`'s `esp_lcd`/`i2s`/`ledc` sources for 6.0.2 ourselves (fragile, ongoing).
+Revisit 6.0.2 once LILYGO publishes `usp_cpp_bus_driver`.
 
 ## What Phase 0 proves (revised gate)
 

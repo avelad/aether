@@ -14,7 +14,7 @@ needs the board.
 
 Stand up the project on the base T-Display-P4 and prove the two-target build works.
 
-- ESP-IDF **6.0.2** project scaffold: `main/`, `board/` wrapper over `lilygo_device_driver`,
+- ESP-IDF **5.5.4** project scaffold: `main/`, `board/` wrapper over `lilygo_device_driver`,
   `sdkconfig.defaults[.t_display_p4|.t_display_p4_air]`, `partitions.csv`.
 - Bring up: display (MIPI-DSI) + LVGL + touch, backlight PWM, SD mount, power/PMIC + fuel gauge,
   I2C bus scan.

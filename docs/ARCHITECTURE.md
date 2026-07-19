@@ -41,8 +41,8 @@ This is the source of truth for the system design; the delivery plan lives in
 
 ## 2. Hardware targets
 
-Both targets are **ESP32-P4** application hosts. We build against **ESP-IDF 6.0.2** (the version
-the `esp32-p4` project is verified on). All board specifics come from the GPL-3.0
+Both targets are **ESP32-P4** application hosts. We build against **ESP-IDF 5.5.4** (the line the
+public LILYGO driver supports; see §2.2 for why not 6.0.2). All board specifics come from the GPL-3.0
 [`lilygo_device_driver`](https://github.com/Xinyuan-LilyGO/lilygo_device_driver) (an ESP-IDF
 component, C++11, needs ≥ IDF 5.5.3), which centralizes pin maps, power sequencing and chip
 access. It exposes a Kconfig `choice "Select the device to build"` — we drive our target
@@ -515,7 +515,7 @@ sub-GHz (CC1101), 2.4 GHz (nRF24L01), and **NFC** (ST25R3916 over SPI).
 
 ## 11. Build & multi-target
 
-- **ESP-IDF 6.0.2**; `idf.py set-target esp32p4` for both boards (same host MCU); the
+- **ESP-IDF 5.5.4**; `idf.py set-target esp32p4` for both boards (same host MCU); the
   co-processor sub-projects target `esp32c6` (base) / `esp32c5` (AIR).
 - **Driver dependency:** `lilygo_device_driver` pinned to **v2.1.0** (git); transitive deps
   (`cpp_bus_driver`, arduino/radiolib/icm20948) resolve from the component registry. This stack
