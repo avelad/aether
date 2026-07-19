@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "os_input.h"
+#include "os_notify.h"
 #include "os_ui.h"
 
 #define OS_MAX_APPS 32
@@ -89,6 +91,10 @@ void os_core_start(void)
     s_title = lv_label_create(bar);
     lv_obj_set_style_text_color(s_title, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_center(s_title);
+
+    /* Notification bell (right) + the shared on-screen keyboard. */
+    os_notify_init(bar);
+    os_input_init();
 
     /* Content area fills the rest. */
     s_content = lv_obj_create(scr);
