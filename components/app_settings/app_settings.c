@@ -1,6 +1,6 @@
 /*
- * Settings app. Phase 1 covers Display (brightness, screen-off timeout) and
- * device Info. Notifications, language, service background toggles, rotation and
+ * Settings app. Phase 1: Display (brightness, screen-off timeout, rotation),
+ * Language, and device Info. Notifications, service background toggles and
  * factory reset are added as those subsystems land (ARCHITECTURE §7.1).
  */
 #include "app_settings.h"
@@ -10,21 +10,39 @@
 
 #include "board.h"
 #include "os_core.h"
+#include "os_i18n.h"
 #include "os_power.h"
+#include "os_ui.h"
+
+static const int ROT_VALUES[] = {-1, 0, 90, 180, 270};
+#define ROT_COUNT ((int)(sizeof(ROT_VALUES) / sizeof(ROT_VALUES[0])))
 
 static void brightness_cb(lv_event_t *e)
 {
-    lv_obj_t *slider = lv_event_get_target(e);
-    os_power_set_brightness((int)lv_slider_get_value(slider));
+    os_power_set_brightness((int)lv_slider_get_value(lv_event_get_target(e)));
 }
 
 static void timeout_cb(lv_event_t *e)
 {
-    lv_obj_t *dd = lv_event_get_target(e);
-    uint32_t sel = lv_dropdown_get_selected(dd);
+    uint32_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
     if ((int)sel < OS_POWER_TIMEOUT_COUNT) {
         os_power_set_screen_timeout(OS_POWER_TIMEOUTS[sel]);
     }
+}
+
+static void rotation_cb(lv_event_t *e)
+{
+    uint32_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
+    if ((int)sel < ROT_COUNT) os_ui_set_rotation_mode(ROT_VALUES[sel]);
+}
+
+static void reload_async(void *p) { (void)p; os_app_reload(); }
+
+static void language_cb(lv_event_t *e)
+{
+    uint32_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
+    os_i18n_set_lang((os_lang_t)sel);
+    lv_async_call(reload_async, NULL);  /* re-render after this event returns */
 }
 
 static lv_obj_t *section(lv_obj_t *root, const char *title)
@@ -62,16 +80,16 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
 
     /* --- Display --- */
-    lv_obj_t *disp = section(root, "DISPLAY");
+    lv_obj_t *disp = section(root, os_tr("settings.display"));
 
-    row_label(disp, "Brightness");
+    row_label(disp, os_tr("settings.brightness"));
     lv_obj_t *slider = lv_slider_create(disp);
     lv_obj_set_width(slider, LV_PCT(100));
     lv_slider_set_range(slider, 5, 100);
     lv_slider_set_value(slider, os_power_brightness(), LV_ANIM_OFF);
     lv_obj_add_event_cb(slider, brightness_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    row_label(disp, "Turn screen off after");
+    row_label(disp, os_tr("settings.screen_off"));
     lv_obj_t *dd = lv_dropdown_create(disp);
     lv_obj_set_width(dd, LV_PCT(100));
     char opts[128];
@@ -89,9 +107,37 @@ static void on_create(lv_obj_t *root)
     }
     lv_obj_add_event_cb(dd, timeout_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
+    row_label(disp, os_tr("settings.rotation"));
+    lv_obj_t *rot = lv_dropdown_create(disp);
+    lv_obj_set_width(rot, LV_PCT(100));
+    char ropts[48];
+    snprintf(ropts, sizeof(ropts), "%s\n0\n90\n180\n270", os_tr("rotation.auto"));
+    lv_dropdown_set_options(rot, ropts);
+    for (int i = 0; i < ROT_COUNT; i++) {
+        if (ROT_VALUES[i] == os_ui_rotation_mode()) {
+            lv_dropdown_set_selected(rot, i);
+            break;
+        }
+    }
+    lv_obj_add_event_cb(rot, rotation_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    /* --- Language --- */
+    lv_obj_t *lang_sec = section(root, os_tr("settings.language"));
+    lv_obj_t *lang = lv_dropdown_create(lang_sec);
+    lv_obj_set_width(lang, LV_PCT(100));
+    char lopts[128];
+    lopts[0] = '\0';
+    for (int i = 0; i < OS_LANG_COUNT; i++) {
+        strlcat(lopts, OS_LANG_LABELS[i], sizeof(lopts));
+        if (i + 1 < OS_LANG_COUNT) strlcat(lopts, "\n", sizeof(lopts));
+    }
+    lv_dropdown_set_options(lang, lopts);
+    lv_dropdown_set_selected(lang, (uint32_t)os_i18n_lang());
+    lv_obj_add_event_cb(lang, language_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
     /* --- Info --- */
     const board_info_t *bi = board_info();
-    lv_obj_t *info = section(root, "INFO");
+    lv_obj_t *info = section(root, os_tr("settings.info"));
     char line[96];
     snprintf(line, sizeof(line), "Model: %s", bi->model);
     row_label(info, line);
@@ -104,16 +150,11 @@ static void on_create(lv_obj_t *root)
     else          snprintf(line, sizeof(line), "Battery: n/a");
     row_label(info, line);
     row_label(info, "Firmware: Aether (Phase 1)");
-
-    /* --- Coming soon --- */
-    lv_obj_t *soon = section(root, "MORE (coming)");
-    row_label(soon, "Notifications, Language, Rotation,");
-    row_label(soon, "service background toggles, factory reset");
 }
 
 static const os_app_t SETTINGS_APP = {
     .id = "settings",
-    .name = "Settings",
+    .name = "app.settings",
     .on_create = on_create,
     .on_destroy = NULL,
 };

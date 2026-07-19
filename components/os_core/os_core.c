@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "os_i18n.h"
 #include "os_input.h"
 #include "os_notify.h"
 #include "os_ui.h"
@@ -50,7 +51,7 @@ void os_app_open(const char *id)
     lv_obj_clean(s_content);
     s_current = next;
 
-    lv_label_set_text(s_title, next->name);
+    lv_label_set_text(s_title, os_tr(next->name));
     if (strcmp(id, "launcher") == 0) {
         lv_obj_add_flag(s_back, LV_OBJ_FLAG_HIDDEN);
     } else {
@@ -61,6 +62,11 @@ void os_app_open(const char *id)
 }
 
 void os_app_home(void) { os_app_open("launcher"); }
+
+void os_app_reload(void)
+{
+    if (s_current != NULL) os_app_open(s_current->id);
+}
 
 void os_core_start(void)
 {

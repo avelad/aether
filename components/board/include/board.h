@@ -84,6 +84,10 @@ bool board_touch_read(int *x, int *y);
  * Heading/calibration/tilt handling is the caller's job (compass app). */
 bool board_read_mag(float *x, float *y, float *z);
 
+/* Read the accelerometer (units of g). Returns false if no IMU. Used for
+ * auto-rotation and (later) tilt compensation. */
+bool board_read_accel(float *x, float *y, float *z);
+
 #ifdef __cplusplus
 }
 #endif

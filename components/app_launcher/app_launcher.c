@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "os_core.h"
+#include "os_i18n.h"
 
 static void tile_event_cb(lv_event_t *e)
 {
@@ -30,14 +31,14 @@ static void on_create(lv_obj_t *root)
         lv_obj_add_event_cb(tile, tile_event_cb, LV_EVENT_CLICKED, (void *)a->id);
 
         lv_obj_t *label = lv_label_create(tile);
-        lv_label_set_text(label, a->name);
+        lv_label_set_text(label, os_tr(a->name));
         lv_obj_center(label);
     }
 }
 
 static const os_app_t LAUNCHER_APP = {
     .id = "launcher",
-    .name = "Aether",
+    .name = "app.launcher",
     .on_create = on_create,
     .on_destroy = NULL,
 };

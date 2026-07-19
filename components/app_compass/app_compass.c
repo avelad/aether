@@ -198,7 +198,7 @@ static void on_destroy(void)
 
 static const os_app_t COMPASS_APP = {
     .id = "compass",
-    .name = "Compass",
+    .name = "app.compass",
     .on_create = on_create,
     .on_destroy = on_destroy,
 };

@@ -204,3 +204,20 @@ extern "C" bool board_read_mag(float *x, float *y, float *z)
     return false;
 #endif
 }
+
+extern "C" bool board_read_accel(float *x, float *y, float *z)
+{
+#if BOARD_IS_BASE
+    auto &d = Driver::GetInstance();
+    if (!d.chip().icm20948) return false;
+    xyzFloat g{};
+    d.chip().icm20948->getGValues(&g);
+    *x = g.x;
+    *y = g.y;
+    *z = g.z;
+    return true;
+#else
+    (void)x; (void)y; (void)z;  /* AIR: BHI260AP — TODO(phase8) */
+    return false;
+#endif
+}

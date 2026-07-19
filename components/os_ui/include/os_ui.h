@@ -27,6 +27,12 @@ void os_ui_unlock(void);
 /* The active LVGL display, or NULL before os_ui_init(). */
 lv_display_t *os_ui_display(void);
 
+/* Display rotation. `mode` is -1 (auto, from the accelerometer) or a fixed angle
+ * 0/90/180/270. Persisted in NVS. NOTE: 90/270 flush + touch-transform still need
+ * checking on hardware (ARCHITECTURE §13). */
+void os_ui_set_rotation_mode(int mode);
+int  os_ui_rotation_mode(void);
+
 #ifdef __cplusplus
 }
 #endif

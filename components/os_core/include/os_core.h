@@ -32,6 +32,9 @@ void os_app_open(const char *id);
 /* Return to the launcher. */
 void os_app_home(void);
 
+/* Re-create the current app (e.g. to re-render after a language change). */
+void os_app_reload(void);
+
 #ifdef __cplusplus
 }
 #endif

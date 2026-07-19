@@ -12,6 +12,7 @@
 #include "os_ui.h"
 #include "os_core.h"
 #include "os_power.h"
+#include "os_i18n.h"
 #include "app_launcher.h"
 #include "app_compass.h"
 #include "app_settings.h"
@@ -25,6 +26,8 @@ void app_main(void)
         ESP_ERROR_CHECK(nvs_flash_erase());
         ESP_ERROR_CHECK(nvs_flash_init());
     }
+
+    os_i18n_init();  /* load saved language + core catalog */
 
     if (board_init() != ESP_OK) {
         ESP_LOGE(TAG, "board_init failed; halting");

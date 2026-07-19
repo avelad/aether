@@ -1,5 +1,7 @@
 #include "os_ui.h"
 
+#include <math.h>
+
 #include "board.h"
 
 #include "esp_heap_caps.h"
@@ -9,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "nvs.h"
 
 static const char *TAG = "os_ui";
 
@@ -20,11 +23,62 @@ static const char *TAG = "os_ui";
 static lv_display_t     *s_display;
 static void             *s_draw_buf;
 static esp_timer_handle_t s_tick_timer;
+static esp_timer_handle_t s_rot_timer;
 static SemaphoreHandle_t s_lock;
+static int               s_rot_mode = 0;   /* -1 auto, or 0/90/180/270 */
+static int               s_applied_deg = 0;
 
 void os_ui_lock(void)   { xSemaphoreTakeRecursive(s_lock, portMAX_DELAY); }
 void os_ui_unlock(void) { xSemaphoreGiveRecursive(s_lock); }
 lv_display_t *os_ui_display(void) { return s_display; }
+
+static lv_display_rotation_t rot_map(int deg)
+{
+    switch (deg) {
+        case 90:  return LV_DISPLAY_ROTATION_90;
+        case 180: return LV_DISPLAY_ROTATION_180;
+        case 270: return LV_DISPLAY_ROTATION_270;
+        default:  return LV_DISPLAY_ROTATION_0;
+    }
+}
+
+static void apply_rotation(int deg)
+{
+    if (deg == s_applied_deg || s_display == NULL) return;
+    os_ui_lock();
+    lv_display_set_rotation(s_display, rot_map(deg));
+    os_ui_unlock();
+    s_applied_deg = deg;
+}
+
+/* Auto-rotate: pick an orientation from the gravity vector. Axis mapping is
+ * hardware-dependent and needs confirming on a real board. */
+static void rotation_poll_cb(void *arg)
+{
+    (void)arg;
+    if (s_rot_mode != -1) return;
+    float gx, gy, gz;
+    if (!board_read_accel(&gx, &gy, &gz)) return;
+    int deg;
+    if (fabsf(gx) > fabsf(gy) + 0.2f)      deg = (gx > 0) ? 90 : 270;
+    else if (fabsf(gy) > fabsf(gx) + 0.2f) deg = (gy > 0) ? 180 : 0;
+    else return;  /* near-flat: keep current */
+    apply_rotation(deg);
+}
+
+void os_ui_set_rotation_mode(int mode)
+{
+    s_rot_mode = mode;
+    nvs_handle_t h;
+    if (nvs_open("display", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "rot", mode);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    if (mode >= 0) apply_rotation(mode);
+}
+
+int os_ui_rotation_mode(void) { return s_rot_mode; }
 
 /* LVGL asks us to blit a rectangle. board_screen_flush starts a DSI transfer; the
  * panel's on_color_trans_done callback (below) then signals flush-ready. If the
@@ -132,6 +186,22 @@ esp_err_t os_ui_init(void)
     if (xTaskCreate(lvgl_task, "lvgl", OS_UI_TASK_STACK, NULL,
                     OS_UI_TASK_PRIO, NULL) != pdPASS) {
         return ESP_FAIL;
+    }
+
+    /* Restore rotation mode and start the auto-rotate poll. */
+    nvs_handle_t rh;
+    if (nvs_open("display", NVS_READONLY, &rh) == ESP_OK) {
+        int32_t m = 0;
+        if (nvs_get_i32(rh, "rot", &m) == ESP_OK) s_rot_mode = m;
+        nvs_close(rh);
+    }
+    if (s_rot_mode >= 0) apply_rotation(s_rot_mode);
+    const esp_timer_create_args_t rot_args = {
+        .callback = rotation_poll_cb,
+        .name = "os_rot",
+    };
+    if (esp_timer_create(&rot_args, &s_rot_timer) == ESP_OK) {
+        esp_timer_start_periodic(s_rot_timer, 700 * 1000);
     }
 
     ESP_LOGI(TAG, "LVGL up (%dx%d, %d bpp)", w, h, bpp);
