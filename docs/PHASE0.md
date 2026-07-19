@@ -35,8 +35,8 @@ partition free) with **no errors or warnings** on ESP-IDF 5.5.4. Not yet flashed
 drivers for `T_DISPLAY_P4` (none for `_AIR`), so `t_display_p4_air_config.h` fails on a missing
 `cpp_bus_driver_library.h`; and the AIR driver code needs `stsw-st25rfal002` (ST25R3916) + ES8389,
 which aren't public. AIR support effectively lands with LILYGO's `main`/`usp_*` publication —
-tracked under **Phase 6**. Our `board.cpp` AIR path is written and will compile once the driver
-supports it.
+tracked under **Phase 8** (deferred to the end). Our `board.cpp` AIR path is written and will
+compile once the driver supports it.
 
 The scaffold was **built here** to nail the toolchain down. What we learned:
 

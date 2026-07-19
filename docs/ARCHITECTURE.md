@@ -141,6 +141,14 @@ that shape how Aether uses the driver:
   (§8) — so we forgo the stock Wi-Fi-over-esp_hosted path, consistent with dedicating the C6/C5 to
   Remote ID.
 
+- **⚠️ Driver-version watch (maintenance task).** The v2.1.0 pin + ESP-IDF 5.5.4 are a *temporary*
+  consequence of the public driver lagging. **When LILYGO publishes a newer release** (`usp_*` /
+  `stsw-st25rfal002` public, or a tag that builds on ESP-IDF 6.0), we should: bump the
+  `lilygo_device_driver` pin in `main/idf_component.yml`, re-evaluate moving Aether to **ESP-IDF
+  6.0.x**, drop the `main/Kconfig.projbuild` shim if the driver moves those options back into its
+  own Kconfig, and **unblock the AIR target + NFC (Phase 8)**. Check the driver's
+  [releases](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/releases) periodically.
+
 ---
 
 ## 3. Software stack

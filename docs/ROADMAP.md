@@ -20,7 +20,7 @@ Stand up the project on the base T-Display-P4 and prove the two-target build wor
   I2C bus scan.
 - Multi-target selection wired to the driver's Kconfig choice. **Base target builds**; the **AIR
   target is blocked** on the public driver (v2.1.0 doesn't wire AIR deps and needs the unpublished
-  `usp_*`/`stsw_*`) — deferred to Phase 6. The `board/` AIR path is written and compiles once the
+  `usp_*`/`stsw_*`) — deferred to Phase 8. The `board/` AIR path is written and compiles once the
   driver supports it.
 - Partition table: single app partition + dedicated **NVS** (settings survive a reflash), no
   dual-OTA (updates are over cable — ARCHITECTURE §7.7).
@@ -132,25 +132,9 @@ through the encode path. **Gate (hardware):** exchange text with a stock Meshtas
 
 ---
 
-## Phase 6 — AIR target: NFC + Infrared  ⚙️ 🟠
+## Phase 7 — Real-hardware integration, field test & soak (base)  ⚙️ 🟠
 
-Bring up the second board and its apps.
-
-- Complete AIR bring-up in `board/` (LR1121, GNSS, QMC6310N/BHI260AP, ES8389, AXP517).
-- **C5 sniffer** (`coproc/firmware-c5`) for Remote ID on AIR (dual-band).
-- **NFC** (`app_nfc`, ST25R3916 via ST RFAL over I2C): read UID/dump ISO14443A/B + ISO15693, save
-  to `/sdcard/nfc`, emulate saved cards. Scope v1 to read/save/emulate; MIFARE key attacks later.
-  **AIR-only**; the base+keyboard variant (ST25R3916 on SPI, shared with the SX1262) is backlog.
-- **Infrared** (`app_ir`, RMT + NEC): learn a code, save to `/sdcard/ir`, replay.
-
-**Gate:** all cross-target apps run on AIR; C5 sniffer detects Remote ID; NFC reads and re-emits a
-card UID; IR learns and replays a remote button.
-
----
-
-## Phase 7 — Real-hardware integration, field test & soak  ⚙️ 🟠
-
-Full-system validation on **both boards**, beyond the per-feature gates of Phases 3–6.
+Full-system validation on the **base** board, beyond the per-feature gates of Phases 3–5.
 
 - **Concurrency/stress:** Meshtastic + Remote ID + camera + SD + LVGL running together — verify
   RAM budget in PSRAM, task priorities, and that the UI never starves.
@@ -162,8 +146,29 @@ Full-system validation on **both boards**, beyond the per-feature gates of Phase
   rotation + keyboard under load.
 - **Per-target regression pass** and a release checklist.
 
-**Gate:** the device runs the full app set on both targets for a sustained soak with no leak or
-crash; the field trials pass; edge cases degrade gracefully.
+**Gate:** the base board runs the full app set for a sustained soak with no leak or crash; the
+field trials pass; edge cases degrade gracefully.
+
+---
+
+## Phase 8 — T-Display-P4-AIR  ⛔ blocked on the public driver · ⚙️ 🟠
+
+Deferred to the end: the public LILYGO driver (v2.1.0) **does not support the AIR target** (its
+manifest wires bus drivers only for `T_DISPLAY_P4`), and the AIR peripherals need `usp_*` /
+`stsw-st25rfal002` components that **aren't published yet** (ARCHITECTURE §2.2). Start this phase
+once LILYGO releases a driver that supports AIR (see the driver-version watch in §2.2 / PHASE0.md).
+Aether's `board/` already has the AIR code path; it compiles once the driver supports it.
+
+- Complete AIR bring-up in `board/` (LR1121, GNSS, QMC6310N/BHI260AP, ES8389, AXP517).
+- **C5 sniffer** (`coproc/firmware-c5`) for Remote ID on AIR (dual-band).
+- **NFC** (`app_nfc`, ST25R3916 via ST RFAL over I2C): read UID/dump ISO14443A/B + ISO15693, save
+  to `/sdcard/nfc`, emulate saved cards. v1 = read/save/emulate; MIFARE key attacks later. AIR
+  first (the base+keyboard variant, ST25R3916 on SPI, stays backlog).
+- **Infrared** (`app_ir`, RMT + NEC): learn a code, save to `/sdcard/ir`, replay.
+- Fold AIR into the Phase 7 integration/soak pass.
+
+**Gate:** all cross-target apps run on AIR; C5 sniffer detects Remote ID; NFC reads and re-emits a
+card UID; IR learns and replays a remote button.
 
 ---
 
