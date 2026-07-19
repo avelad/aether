@@ -18,14 +18,17 @@ Stand up the project on the base T-Display-P4 and prove the two-target build wor
   `sdkconfig.defaults[.t_display_p4|.t_display_p4_air]`, `partitions.csv`.
 - Bring up: display (MIPI-DSI) + LVGL + touch, backlight PWM, SD mount, power/PMIC + fuel gauge,
   I2C bus scan.
-- Multi-target selection wired to the driver's Kconfig choice; both targets **link** (AIR may be
-  bring-up-incomplete but must compile).
+- Multi-target selection wired to the driver's Kconfig choice. **Base target builds**; the **AIR
+  target is blocked** on the public driver (v2.1.0 doesn't wire AIR deps and needs the unpublished
+  `usp_*`/`stsw_*`) — deferred to Phase 6. The `board/` AIR path is written and compiles once the
+  driver supports it.
 - Partition table: single app partition + dedicated **NVS** (settings survive a reflash), no
   dual-OTA (updates are over cable — ARCHITECTURE §7.7).
 - Prove the display with a **direct-draw test pattern** to the esp_lcd panel; log device info.
 
-**Gate:** both targets build; the panel shows the test pattern; the serial log prints model,
-resolution, panel type, keyboard/mic presence and SD status; a file reads/writes on the SD.
+**Gate:** the **base** target builds (done — `aether.bin` on ESP-IDF 5.5.4); on hardware the panel
+shows the test pattern and the serial log prints model, resolution, panel type, keyboard/mic
+presence and SD status; a file reads/writes on the SD. (AIR build is gated on the public driver.)
 
 > LVGL "hello" + touch input land in **Phase 1** (they belong to `os_ui`). The C6↔P4 link
 > heartbeat moves to **Phase 3**, where the C6 sniffer firmware exists to talk back. See

@@ -118,9 +118,11 @@ that shape how Aether uses the driver:
   configure cleanly on 6.0.2, but `cpp_bus_driver`'s low-level sources fail to compile. **Aether
   therefore builds on ESP-IDF 5.5.4** (the driver's supported line) until LILYGO publishes the 6.0
   port. See [PHASE0.md](PHASE0.md).
-  - **Consequences:** NFC and full AIR bring-up (need `stsw-st25rfal002`) are **blocked** until
-    those components are published; and Aether's IDF (5.5.4) differs from the `esp32-p4`
-    co-processor project (6.0.2) — fine, they are separate builds.
+  - **Consequences:** the **AIR target is not buildable** on v2.1.0 (its manifest wires the bus
+    drivers only for `T_DISPLAY_P4`, and its code needs `stsw-st25rfal002` + ES8389), and **NFC** is
+    likewise blocked — both wait on LILYGO publishing `usp_*`/`stsw_*`. The **base target builds
+    clean** on 5.5.4. Aether's IDF (5.5.4) differs from the `esp32-p4` co-processor project (6.0.2) —
+    fine, they are separate builds.
 - **LVGL port pattern** (adopted for Phase 1 `os_ui`, from `common_lvgl.cpp`): a hand-rolled port,
   **not** `esp_lvgl_port`. `lv_display_set_buffers(..., LV_DISPLAY_RENDER_MODE_PARTIAL)` with a
   PSRAM draw buffer; flush via the driver's `screen->SendColorStreamCoordinate(x1,y1,x2,y2,px)`;

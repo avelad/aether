@@ -31,6 +31,13 @@ components/board/                  HAL over lilygo_device_driver (C API, C++ imp
 partition free) with **no errors or warnings** on ESP-IDF 5.5.4. Not yet flashed to hardware
 (no board attached here) — the on-device gate (test pattern + serial info) is the next step.
 
+**AIR target is not buildable on v2.1.0.** It configures, but v2.1.0's manifest only wires the bus
+drivers for `T_DISPLAY_P4` (none for `_AIR`), so `t_display_p4_air_config.h` fails on a missing
+`cpp_bus_driver_library.h`; and the AIR driver code needs `stsw-st25rfal002` (ST25R3916) + ES8389,
+which aren't public. AIR support effectively lands with LILYGO's `main`/`usp_*` publication —
+tracked under **Phase 6**. Our `board.cpp` AIR path is written and will compile once the driver
+supports it.
+
 The scaffold was **built here** to nail the toolchain down. What we learned:
 
 1. **Aether's own code is fine.** CMake + Kconfig configure cleanly and `board.cpp` / `app_main.c`
