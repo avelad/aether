@@ -32,8 +32,12 @@ The app framework and everything non-app-specific.
 - `os_core`: app registry + lifecycle + event bus + service supervisor.
 - `os_ui`: LVGL theme, status bar (time/battery/badges), launcher grid, notification center.
 - `os_input`: **central virtual keyboard** (shared `lv_keyboard`, per-language layout) + a
-  physical-keyboard input path (stubbed until the accessory lands), with the landscape-while-
-  typing override.
+  **real physical-keyboard driver** for the keyboard accessory (TCA8418 keypad + XL9555 expander
+  + SY7200A backlight + LEDs), feeding the same focused textarea, with the landscape-while-typing
+  override. The accessory's **RF chips (CC1101 / nRF24L01 / ST25R3916 / LR1121) stay in backlog** —
+  only the input side lands here.
+- `board/` **accessory detection**: probe the TCA8418/XL9555 on I2C port 3 at boot so the
+  physical keyboard is used when present and the OS falls back to the on-screen keyboard when not.
 - **Rotation** in the display + input layer: fixed (0/90/180/270) **and** auto (accelerometer),
   portrait default, keyboard forces landscape. PPA-accelerated; touch transformed.
 - `os_notify`, `os_settings` (NVS model), `os_i18n` (ES/EN + catalog plumbing), `os_power`,
@@ -43,9 +47,11 @@ The app framework and everything non-app-specific.
 
 **Gate:** launcher shows registered apps for the target; opening/closing apps respects
 lifecycle; changing brightness and language works live; **the shared keyboard raises for any
-textarea and typing works; rotation switches (incl. auto) and touch stays aligned; the keyboard
-forces landscape and restores on dismiss**; a test notification appears in the center with badge
-+ optional buzz; settings persist across reboot.
+textarea and typing works; with the keyboard accessory attached its physical keys type into the
+same field (backlight/LEDs controllable) and the on-screen one hides; without it the OS falls
+back cleanly; rotation switches (incl. auto) and touch stays aligned; the keyboard forces
+landscape and restores on dismiss**; a test notification appears in the center with badge +
+optional buzz; settings persist across reboot.
 
 ---
 
@@ -119,10 +125,9 @@ Bring up the second board and its apps.
 - **NFC** (`app_nfc`, ST25R3916 via ST RFAL): read UID/dump ISO14443A/B + ISO15693, save to
   `/sdcard/nfc`, emulate saved cards. Scope v1 to read/save/emulate; MIFARE key attacks later.
   Runtime-gated (`available()`), so the **same app also runs on the base board once the keyboard
-  accessory is detected** (§2.1) — the ST25R3916 is on the accessory too.
+  accessory is detected** (§2.1) — the ST25R3916 is on the accessory too (over SPI there, vs I2C
+  on the AIR, so a second RFAL transport binding). Accessory detection already exists from Phase 1.
 - **Infrared** (`app_ir`, RMT + NEC): learn a code, save to `/sdcard/ir`, replay.
-- Land the two accessory **design hooks** here even if the accessory itself is backlog:
-  the physical-keyboard input path in `os_input`, and `board/` accessory detection.
 
 **Gate:** all cross-target apps run on AIR; C5 sniffer detects Remote ID; NFC reads and re-emits a
 card UID; IR learns and replays a remote button.
@@ -157,9 +162,10 @@ crash; the field trials pass; edge cases degrade gracefully.
 ## Deferred / backlog
 
 - Meshtastic PKC DMs, multi-channel, telemetry (Phase 5 v2).
-- **Keyboard accessory (T-Display-P4-Keyboard):** full physical-keyboard support and the RF apps
-  it unlocks on the base board — **sub-GHz (CC1101)**, **2.4 GHz (nRF24L01)**, and NFC via its
-  ST25R3916 (design hooks land in Phase 6; apps here).
+- **Keyboard accessory RF apps:** the physical keyboard itself lands in Phase 1; still backlog are
+  the RF apps it unlocks on the base board — **sub-GHz (CC1101)**, **2.4 GHz (nRF24L01)**, and NFC
+  via its ST25R3916. Note these RF chips share SPI1 with the SX1262 (LoRa), so bus arbitration is
+  part of the work.
 - Cellular app (nRF9151) on AIR.
 - MIFARE Classic key cracking / magic-card cloning on NFC.
 - CJK/Cyrillic languages (per-language SD fonts).

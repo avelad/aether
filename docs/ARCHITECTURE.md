@@ -88,11 +88,16 @@ detected at runtime by probing its I2C devices. It carries far more than keys:
 - **T-Mix-RF** module: **CC1101** (sub-GHz 300–928 MHz, Flipper-style), **nRF24L01** (2.4 GHz),
   **ST25R3916** (NFC — same chip as the AIR), **LR1121** (LoRa).
 
-Consequences baked into the design: (1) the central input method (§7.5) must accept a physical
-keyboard as an input source; (2) `board/` must support **accessory detection** that registers
-extra apps when present; (3) it brings **NFC to the base board** (so NFC is "AIR *or* base +
-keyboard", not AIR-only) and unlocks future **sub-GHz / nRF24** apps. Implementation of the RF
-apps is backlog; the two design hooks are in scope now so it isn't a later refactor.
+Split of work: the **input side is implemented in Phase 1** — the physical keyboard driver
+(TCA8418 + XL9555 + SY7200A backlight + LEDs) behind the central input method (§7.5), plus
+`board/` **accessory detection** (probe the TCA8418/XL9555 on I2C port 3) so the OS uses the
+physical keys when attached and falls back to the on-screen keyboard when not. This validates the
+`os_input` abstraction against real hardware instead of a stub and makes text-heavy development
+easier. The **RF chips stay in backlog** — CC1101 (sub-GHz), nRF24L01, ST25R3916 (NFC) and LR1121
+(LoRa). Two nuances make them genuinely separate work: they share **SPI1 with the SX1262** (LoRa),
+so an RF app must arbitrate the bus with Meshtastic; and here the ST25R3916 is on **SPI**, whereas
+on the AIR it is on **I2C**, so NFC needs a second RFAL transport binding. Net effect on the app
+matrix: NFC is "AIR *or* base + keyboard", not AIR-only.
 
 ---
 
@@ -310,8 +315,9 @@ One central input method, so **no app implements its own keyboard**. Provided fr
   and calls `os_kbd_attach(textarea, mode)`; `os_input` owns show/hide, placement, and the
   **layout per language** (wired to i18n).
 - **Physical keyboard:** the same module multiplexes hardware key events (the TCA8418 QWERTY on
-  the keyboard accessory — §2.1) into the focused textarea; when a physical keyboard is present
-  the on-screen one auto-hides. Apps are agnostic to the source.
+  the keyboard accessory — §2.1, driver implemented in Phase 1 and gated by accessory detection)
+  into the focused textarea; when a physical keyboard is present the on-screen one auto-hides.
+  Apps are agnostic to the source.
 - **Orientation coupling:** while any keyboard is active, the screen is forced **landscape**
   (typing on a 540-px-wide portrait panel is cramped; 1168-px landscape is far better, and the
   physical accessory is landscape by construction). The prior orientation is restored on dismiss.
