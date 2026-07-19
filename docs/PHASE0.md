@@ -25,7 +25,11 @@ components/board/                  HAL over lilygo_device_driver (C API, C++ imp
 ./build.sh t_display_p4 flash monitor
 ```
 
-## Build target: ESP-IDF 5.5.4 (decided)
+## Build target: ESP-IDF 5.5.4 — ✅ base target builds clean
+
+`./build.sh t_display_p4` produces `build_t_display_p4/aether.bin` (~698 KB, 89% of the app
+partition free) with **no errors or warnings** on ESP-IDF 5.5.4. Not yet flashed to hardware
+(no board attached here) — the on-device gate (test pattern + serial info) is the next step.
 
 The scaffold was **built here** to nail the toolchain down. What we learned:
 

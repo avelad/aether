@@ -1,0 +1,40 @@
+# Aether board options.
+#
+# The LILYGO driver v2.1.0 reads these (unprefixed) CONFIG_* macros from the
+# consuming project — its own Kconfig only selects the device + log level, and its
+# board config headers #error out without a screen pixel format. (The driver's
+# `main` branch moved these into its own Kconfig with a LILYGO_DEVICE_DRIVER_
+# prefix, but that branch isn't public-buildable yet — see docs/PHASE0.md.)
+
+menu "Aether board options"
+
+    choice SCREEN_PIXEL_FORMAT
+        prompt "Screen pixel format"
+        default SCREEN_PIXEL_FORMAT_RGB565
+        config SCREEN_PIXEL_FORMAT_RGB565
+            bool "RGB565"
+        config SCREEN_PIXEL_FORMAT_RGB888
+            bool "RGB888"
+    endchoice
+
+    choice CAMERA_TYPE
+        prompt "Camera sensor"
+        default CAMERA_TYPE_OV2710
+        config CAMERA_TYPE_SC2336
+            bool "SC2336"
+        config CAMERA_TYPE_OV2710
+            bool "OV2710"
+        config CAMERA_TYPE_OV5645
+            bool "OV5645"
+    endchoice
+
+    choice CAMERA_PIXEL_FORMAT
+        prompt "Camera pixel format"
+        default CAMERA_PIXEL_FORMAT_RGB565
+        config CAMERA_PIXEL_FORMAT_RGB565
+            bool "RGB565"
+        config CAMERA_PIXEL_FORMAT_RGB888
+            bool "RGB888"
+    endchoice
+
+endmenu
