@@ -38,6 +38,12 @@ presence and SD status; a file reads/writes on the SD. (AIR build is gated on th
 
 ## Phase 1 — OS shell  🟡
 
+> **In progress.** Done & building on 5.5.4: the **LVGL port** (`os_ui`, `common_lvgl` pattern), the
+> **app framework + shell** (`os_core`: registry, top bar, content, app switching), and the
+> **launcher**. Pending: `os_input` (on-screen + physical keyboard), rotation, `os_notify`,
+> `os_settings`, `os_i18n`, `os_power`, `os_storage`, and the Settings app. Not yet run on hardware
+> (no board in CI) — the on-device checks below are outstanding.
+
 The app framework and everything non-app-specific.
 
 - `os_core`: app registry + lifecycle + event bus + service supervisor.
@@ -70,6 +76,10 @@ optional buzz; settings persist across reboot.
 ---
 
 ## Phase 2 — First apps: Compass + Camera + Recorder  🟢
+
+> **Started.** `app_compass` is built (needle + heading readout via `board_read_mag`); it compiles
+> clean on 5.5.4 but heading calibration/tilt/axis mapping need tuning on real hardware. Pending:
+> `app_camera`, `app_recorder`.
 
 Validate the framework with self-contained apps.
 
