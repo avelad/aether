@@ -14,7 +14,7 @@ needs the board.
 
 Stand up the project on the base T-Display-P4 and prove the two-target build works.
 
-- ESP-IDF project scaffold: `main/`, `board/` wrapper over `lilygo_device_driver`,
+- ESP-IDF **6.0.2** project scaffold: `main/`, `board/` wrapper over `lilygo_device_driver`,
   `sdkconfig.defaults[.t_display_p4|.t_display_p4_air]`, `partitions.csv`.
 - Bring up: display (MIPI-DSI) + LVGL + touch, backlight PWM, SD mount, power/PMIC + fuel gauge,
   I2C bus scan.
@@ -40,8 +40,9 @@ The app framework and everything non-app-specific.
   + SY7200A backlight + LEDs), feeding the same focused textarea, with the landscape-while-typing
   override. The accessory's **RF chips (CC1101 / nRF24L01 / ST25R3916 / LR1121) stay in backlog** —
   only the input side lands here.
-- `board/` **accessory detection**: probe the TCA8418/XL9555 on I2C port 3 at boot so the
-  physical keyboard is used when present and the OS falls back to the on-screen keyboard when not.
+- `board/` **accessory detection**: probe the TCA8418/XL9555 on I2C port 3 **at boot only** (no
+  hot-plug) so the physical keyboard is used when present and the OS falls back to the on-screen
+  keyboard when not.
 - **Rotation** in the display + input layer: fixed (0/90/180/270) **and** auto (accelerometer),
   portrait default, keyboard forces landscape. PPA-accelerated; touch transformed.
 - `os_notify`, `os_settings` (NVS model), `os_i18n` (ES/EN + catalog plumbing), `os_power`,
@@ -66,8 +67,8 @@ optional buzz; settings persist across reboot.
 Validate the framework with self-contained apps.
 
 - **Compass:** read magnetometer + accel, tilt-compensated heading, calibration flow.
-- **Camera:** MIPI-CSI preview on an LVGL canvas; capture JPEG (HW encoder) to
-  `/sdcard/captures`; basic gallery thumbnail.
+- **Camera:** MIPI-CSI **low-res preview** on an LVGL canvas; full-res **JPEG** capture (HW
+  encoder) to `/sdcard/captures`; basic gallery thumbnail. Video is backlog.
 - **Recorder:** runtime-gated on `board_has_mic()`; record WAV mono (codec ADC over I2S) to
   `/sdcard/recordings` and **play recordings back** through the speaker; if the keyboard
   accessory is present, its **Record** key launches/toggles it.
@@ -113,11 +114,12 @@ See ARCHITECTURE §9. Build bottom-up with host tests before hardware.
 - `svc_mesh`: RadioLib PHY (SX1262) → header parse → AES-CTR (mbedTLS) → nanopb decode → flood
   router → NodeDB.
 - **v1:** primary PSK channel, TX/RX text, node list + positions (Maps overlay), message
-  notifications. `app_mesh` UI with on-screen keyboard.
+  notifications. `app_mesh` UI with on-screen keyboard. Ships the **SFNarrow** default config
+  (EU868 custom BW 62.5/SF 7/CR 4/5, 869.618 MHz — ARCHITECTURE §9), fully editable in Settings.
 
 **Gate (host):** parse + decrypt + decode known-good captured packets; round-trip a text message
 through the encode path. **Gate (hardware):** exchange text with a stock Meshtastic node on the
-same PSK channel; nodes and positions populate; message raises a notification.
+**SFNarrow** config; nodes and positions populate; message raises a notification.
 
 - **v2 (later):** multi-channel, PKC DMs (X25519 + AES-CCM), telemetry views.
 

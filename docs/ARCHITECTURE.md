@@ -41,11 +41,12 @@ This is the source of truth for the system design; the delivery plan lives in
 
 ## 2. Hardware targets
 
-Both targets are **ESP32-P4** application hosts. All board specifics come from the GPL-3.0
+Both targets are **ESP32-P4** application hosts. We build against **ESP-IDF 6.0.2** (the version
+the `esp32-p4` project is verified on). All board specifics come from the GPL-3.0
 [`lilygo_device_driver`](https://github.com/Xinyuan-LilyGO/lilygo_device_driver) (an ESP-IDF
-component, C++11, ≥ IDF 5.5.3), which centralizes pin maps, power sequencing and chip access.
-It exposes a Kconfig `choice "Select the device to build"` — we drive our target selection from
-the same switch.
+component, C++11, needs ≥ IDF 5.5.3), which centralizes pin maps, power sequencing and chip
+access. It exposes a Kconfig `choice "Select the device to build"` — we drive our target
+selection from the same switch.
 
 | Function | T-Display-P4 | T-Display-P4-AIR |
 |---|---|---|
@@ -93,8 +94,9 @@ detected at runtime by probing its I2C devices. It carries far more than keys:
 
 Split of work: the **input side is implemented in Phase 1** — the physical keyboard driver
 (TCA8418 + XL9555 + SY7200A backlight + LEDs) behind the central input method (§7.5), plus
-`board/` **accessory detection** (probe the TCA8418/XL9555 on I2C port 3) so the OS uses the
-physical keys when attached and falls back to the on-screen keyboard when not. This validates the
+`board/` **accessory detection** (probe the TCA8418/XL9555 on I2C port 3 **at boot only** — no
+hot-plug) so the OS uses the physical keys when attached and falls back to the on-screen keyboard
+when not. This validates the
 `os_input` abstraction against real hardware instead of a stub and makes text-heavy development
 easier. The **RF chips stay in backlog** — CC1101 (sub-GHz), nRF24L01, LR1121 (LoRa), and the
 ST25R3916 (NFC). All four hang off **SPI1, shared with the SX1262** (LoRa), so any RF app must
@@ -291,8 +293,10 @@ A typed key/value model persisted in **NVS**, with a Settings app rendering it. 
   AMOLED — abstracted behind `board_set_brightness()`, since the driver auto-detects the panel),
   auto-dim timeout, **rotation** (Auto / 0 / 90 / 180 / 270; see §7.6).
 - **Notifications:** per-app enable + sound/haptic/led; global Do Not Disturb.
-- **Services:** `rid.background` (on/off), `mesh.background` (on/off); Meshtastic region/preset
-  and channel PSK; Remote ID TTL and log-to-SD.
+- **Services:** `rid.background` (on/off), `mesh.background` (on/off); full Meshtastic LoRa config
+  (region, named preset **or** custom BW/SF/CR, frequency override, hop limit, TX power, boosted
+  gain) + primary channel name/PSK — defaulting to the "SFNarrow" preset (§9); Remote ID TTL and
+  log-to-SD.
 - **Language:** UI language (see 7.2).
 - **Time:** set from **GPS/GNSS** with a **configurable sync interval**; the RTC (PCF8563 on base)
   holds time between fixes; timezone; manual override as fallback (no NTP — no network).
@@ -325,7 +329,9 @@ deep sleep.
 
 ```
 /sdcard/
-├── maps/{z}/{x}/{y}.jpg    slippy-map tiles (JPEG via HW decoder, or raw RGB565)
+├── maps/{z}/{x}/{y}.jpg    slippy-map tiles — JPEG (HW-decoded on the P4; chosen for speed +
+│                           size). PNG works but decodes in software; raw RGB565 is an option
+│                           for zero-decode panning at ~128 KB/tile.
 ├── captures/               camera photos (JPEG)
 ├── recordings/             voice memos (WAV, mono PCM)
 ├── mesh/                    message log + NodeDB cache
@@ -406,9 +412,15 @@ and an app only needs a messaging client, not a full node with MQTT/modules/admi
 
 **Layers**
 
-1. **PHY** — RadioLib on SX1262 (base) / LR1121 (AIR) via the driver's HAL. LoRa params from a
-   region **preset** (e.g. LongFast on EU868/US915, selectable in Settings): frequency, BW, SF,
-   CR, Meshtastic sync word `0x2b`, preamble.
+1. **PHY** — RadioLib on SX1262 (base) / LR1121 (AIR) via the driver's HAL. The LoRa config is
+   **fully configurable in Settings** and supports either a **named Meshtastic modem preset**
+   (LongFast, …) or a **custom modem config** (explicit BW/SF/CR) with a frequency override, plus
+   hop limit, TX power and boosted-RX gain. Meshtastic sync word `0x2b`, preamble.
+   **Default shipped config = "SFNarrow"** (the target community's preset, from the supplied
+   guide): EU868, custom modem **BW 62.5 kHz / SF 7 / CR 4/5**, **frequency override 869.618 MHz**,
+   hop limit 5, TX 27 dBm, boosted RX gain on; primary channel 0 name **"SFNarrow"**, PSK = the
+   default key (base64 `AQ==` = the 1-byte `0x01` default, which expands to the well-known 16-byte
+   key — see layer 3). All of it is editable at runtime.
 2. **Packet** — parse the (unencrypted) header: `dest`, `sender`, `packetId`, `flags`
    (`hopLimit`, `wantAck`, `viaMQTT`), and the 1-byte **channel hash** that selects which channel
    (and therefore which key) to try.
@@ -430,7 +442,8 @@ detail, and node positions surfaced to Maps. Incoming messages raise `os_notify`
 **Scope by version**
 
 - **v1:** primary channel, PSK (default key), TX/RX text, node list + positions, message
-  notification. Interop target: current Meshtastic **PSK channels**.
+  notification. Interop target: a stock Meshtastic network on the **SFNarrow** custom-modem config
+  above (which requires the custom BW/SF/CR path, not just a named preset).
 - **v2:** multiple channels; **PKC** direct messages (X25519 + AES-CCM, added upstream in 2.5.0)
   via mbedTLS; telemetry views.
 
@@ -450,7 +463,7 @@ already required by the GPL-3.0 LILYGO driver. See LICENSE.
 | Launcher | both | display/touch | Home grid, status bar, notification center |
 | Settings | both | NVS, PMIC, RTC | §7.1; hosts background + notification toggles, language, brightness |
 | Compass | both | ICM20948 / QMC6310N+BHI260AP | tilt-compensated heading (accel+mag) |
-| Camera | both | MIPI-CSI + HW JPEG | preview on LVGL canvas, save JPEG to `/sdcard/captures` |
+| Camera | both | MIPI-CSI + HW JPEG | **low-res** preview on LVGL canvas, full-res **JPEG** capture to `/sdcard/captures`; video is backlog |
 | Recorder | both **if mic** | ES8311 / ES8389 ADC (I2S) | record WAV mono to `/sdcard/recordings` + playback; runtime-gated on `board_has_mic()` (the mic may be on the keyboard accessory); keyboard **Record** key launches it |
 | Maps | both | GPS + SD tiles | slippy-map from `/sdcard/maps`, own position + Remote ID overlay |
 | Remote ID | both | C6 / C5 sniffer | §8, local LVGL UI |
@@ -465,7 +478,8 @@ sub-GHz (CC1101), 2.4 GHz (nRF24L01), and **NFC** (ST25R3916 over SPI).
 
 ## 11. Build & multi-target
 
-- `idf.py set-target esp32p4` for both boards (same host MCU).
+- **ESP-IDF 6.0.2**; `idf.py set-target esp32p4` for both boards (same host MCU); the
+  co-processor sub-projects target `esp32c6` (base) / `esp32c5` (AIR).
 - **Board selection** is driven off the LILYGO driver's Kconfig choice
   (`LILYGO_DEVICE_DRIVER_T_DISPLAY_P4` vs `_AIR`), pinned per target via
   `sdkconfig.defaults.t_display_p4` / `.t_display_p4_air` fed through `SDKCONFIG_DEFAULTS`.
@@ -502,8 +516,8 @@ sub-GHz (CC1101), 2.4 GHz (nRF24L01), and **NFC** (ST25R3916 over SPI).
 6. **Microphone presence**: whether a physical mic is fitted on the base board, on the AIR, or
    only on the keyboard accessory (the *Record* key hints at the last) — probe the codec I2S-RX at
    boot; Recorder gates on `board_has_mic()`.
-7. **Keyboard accessory detection**: reliable runtime probe of the TCA8418/XL9555 on I2C port 3,
-   and whether hot-plug (attach after boot) must be supported or attach-at-boot is enough.
+7. **Keyboard accessory detection**: reliable runtime probe of the TCA8418/XL9555 on I2C port 3
+   (**boot-only** — hot-plug is out of scope by decision).
 8. PPA-accelerated rotation path in `esp_lvgl_port` on this panel, and touch-transform correctness
    at 90°/270°.
 9. **Brightness path per panel**: confirm whether the HI8561 AMOLED variant dims via a panel
