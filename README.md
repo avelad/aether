@@ -1,12 +1,12 @@
-# T-Display-P4 OS
+# Aether
 
-An application OS (firmware) for the LILYGO **T-Display-P4** family, built on **ESP-IDF**.
-It runs multiple apps on top of a small LVGL-based shell with a launcher, a per-app
+**Aether** is an application OS (firmware) for the LILYGO **T-Display-P4** family, built on
+**ESP-IDF**. It runs multiple apps on top of a small LVGL-based shell with a launcher, a per-app
 notification system and a Settings app, and hosts two heavy background radio services
 (**Meshtastic** and **Remote ID**) that keep running behind the UI.
 
-> Status: **design phase.** No firmware code yet — see the architecture and roadmap below.
-> The name "T-Display-P4 OS" is provisional.
+> Status: **Phase 0 in progress** (board bring-up & multi-target scaffold). See the architecture
+> and roadmap below.
 
 ## Supported hardware (multi-target)
 

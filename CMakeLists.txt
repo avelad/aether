@@ -1,0 +1,17 @@
+# Aether — application OS for the LILYGO T-Display-P4 family (target: esp32p4).
+#
+# Build per target with the wrapper (recommended):
+#   ./build.sh t_display_p4        # base board (AMOLED/TFT)
+#   ./build.sh t_display_p4_air    # AIR board
+#
+# or manually:
+#   idf.py -B build_t_display_p4 \
+#     -D SDKCONFIG=sdkconfig.t_display_p4 \
+#     -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.t_display_p4" \
+#     set-target esp32p4 build
+cmake_minimum_required(VERSION 3.16)
+
+set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/components")
+
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(aether)

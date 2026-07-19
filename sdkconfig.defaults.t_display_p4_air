@@ -1,0 +1,2 @@
+# Aether — T-Display-P4-AIR. Selects the driver's device.
+CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR=y

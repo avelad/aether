@@ -1,4 +1,4 @@
-# T-Display-P4 OS — Roadmap
+# Aether — Roadmap
 
 Phased delivery plan. Each phase has a concrete deliverable and an **acceptance gate** —
 something observable on hardware or in a host test before moving on. Design lives in
@@ -22,10 +22,14 @@ Stand up the project on the base T-Display-P4 and prove the two-target build wor
   bring-up-incomplete but must compile).
 - Partition table: single app partition + dedicated **NVS** (settings survive a reflash), no
   dual-OTA (updates are over cable — ARCHITECTURE §7.7).
-- Verify the C6↔P4 SDIO2→UART re-mux carries a heartbeat (proves the `rid_link` transport).
+- Prove the display with a **direct-draw test pattern** to the esp_lcd panel; log device info.
 
-**Gate:** LVGL "hello" renders on the panel with working touch; SD reads/writes a file; battery %
-prints; both targets build; C6 heartbeat received over the link.
+**Gate:** both targets build; the panel shows the test pattern; the serial log prints model,
+resolution, panel type, keyboard/mic presence and SD status; a file reads/writes on the SD.
+
+> LVGL "hello" + touch input land in **Phase 1** (they belong to `os_ui`). The C6↔P4 link
+> heartbeat moves to **Phase 3**, where the C6 sniffer firmware exists to talk back. See
+> [PHASE0.md](PHASE0.md).
 
 ---
 

@@ -1,6 +1,6 @@
-# T-Display-P4 OS — Architecture
+# Aether — Architecture
 
-Design document for an application OS on the LILYGO T-Display-P4 family (ESP-IDF).
+Design document for **Aether**, an application OS on the LILYGO T-Display-P4 family (ESP-IDF).
 This is the source of truth for the system design; the delivery plan lives in
 [ROADMAP.md](ROADMAP.md).
 

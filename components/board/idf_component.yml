@@ -1,0 +1,10 @@
+## Managed dependencies for the board abstraction layer.
+## The LILYGO device driver is a git component; the component manager adds it as a
+## public requirement of this component automatically, so board.cpp can include
+## "lilygo_device_driver_library.h". The device is selected via Kconfig
+## (CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4[_AIR]) in sdkconfig.defaults.<target>.
+dependencies:
+  idf: ">=5.5.3"
+  lilygo_device_driver:
+    git: "https://github.com/Xinyuan-LilyGO/lilygo_device_driver.git"
+    version: "main"
