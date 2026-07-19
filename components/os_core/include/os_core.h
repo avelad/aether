@@ -1,0 +1,37 @@
+/*
+ * os_core — the minimal app framework: an app registry, a shell (top bar +
+ * content area), and foreground-app switching. Apps register a descriptor and
+ * build their UI under the content container when opened.
+ */
+#pragma once
+
+#include "lvgl.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct os_app {
+    const char *id;                    /* stable slug, e.g. "compass" */
+    const char *name;                  /* display name (i18n later)   */
+    void (*on_create)(lv_obj_t *root); /* build UI under `root`       */
+    void (*on_destroy)(void);          /* release resources           */
+} os_app_t;
+
+/* Register an app (call before os_core_start; the descriptor must be static). */
+void os_app_register(const os_app_t *app);
+int  os_app_count(void);
+const os_app_t *os_app_at(int index);
+
+/* Build the shell and open the launcher. Call once, after os_ui_init(). */
+void os_core_start(void);
+
+/* Switch the foreground app by id (no-op if unknown). */
+void os_app_open(const char *id);
+
+/* Return to the launcher. */
+void os_app_home(void);
+
+#ifdef __cplusplus
+}
+#endif

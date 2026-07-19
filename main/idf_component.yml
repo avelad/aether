@@ -14,3 +14,6 @@ dependencies:
   lilygo_device_driver:
     git: "https://github.com/Xinyuan-LilyGO/lilygo_device_driver.git"
     version: "v2.1.0"
+
+  lvgl/lvgl:
+    version: "^9.2.0"

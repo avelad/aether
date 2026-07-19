@@ -58,6 +58,29 @@ esp_err_t board_set_brightness(uint8_t percent);
 /* Battery charge percentage, or -1 if unavailable. */
 int board_battery_percent(void);
 
+/* ---- Display / input primitives used by the UI layer (os_ui) ---- */
+
+/* Bits per pixel of the panel framebuffer (16 = RGB565, 24 = RGB888). */
+int board_screen_bpp(void);
+
+/* True once the panel + backlight are initialized. */
+bool board_screen_ready(void);
+
+/* Push a rectangle of pixels to the panel. [x1,y1] inclusive, [x2,y2] exclusive
+ * (LVGL-style). Returns false if the transfer wasn't started (caller should then
+ * signal flush-ready itself). */
+bool board_screen_flush(int x1, int y1, int x2, int y2, const void *pixels);
+
+/* Ramp the backlight / brightness up (call once after init). */
+void board_backlight_on(void);
+
+/* Read one touch point. Returns true and sets *x,*y when a finger is down. */
+bool board_touch_read(int *x, int *y);
+
+/* Read the magnetometer (micro-tesla-ish raw floats). Returns false if no IMU.
+ * Heading/calibration/tilt handling is the caller's job (compass app). */
+bool board_read_mag(float *x, float *y, float *z);
+
 #ifdef __cplusplus
 }
 #endif

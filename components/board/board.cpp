@@ -8,6 +8,8 @@
 
 #include "sdkconfig.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "lilygo_device_driver_library.h"
 
 static const char *TAG = "board";
@@ -84,4 +86,101 @@ extern "C" int board_battery_percent(void)
     /* TODO(phase1): read state-of-charge from the fuel gauge / PMIC
      * (BQ27220 on base, AXP517 on AIR). */
     return -1;
+}
+
+/* ---- Display / input primitives (base board: HI8561 or RM69A10 panel) ---- */
+
+#if BOARD_IS_BASE
+static inline bool panel_is_hi8561(Driver &d)
+{
+    return d.screen_type() ==
+           lilygo_device_driver::t_display_p4::device::ScreenType::kHi8561;
+}
+#endif
+
+template <typename Touch>
+static bool read_touch_point(Touch *touch, int *x, int *y)
+{
+    if (touch == nullptr) return false;
+    typename Touch::TouchPoint tp;
+    if (!touch->GetSingleTouchPoint(tp) || tp.info.empty()) return false;
+    *x = tp.info[0].x;
+    *y = tp.info[0].y;
+    return true;
+}
+
+extern "C" int board_screen_bpp(void)
+{
+    return Driver::GetInstance().screen_info().bits_per_pixel;
+}
+
+extern "C" bool board_screen_ready(void)
+{
+    auto &d = Driver::GetInstance();
+#if BOARD_IS_BASE
+    if (!panel_is_hi8561(d)) {
+        return d.status().rm69a10.init_flag && d.chip().rm69a10 != nullptr;
+    }
+#endif
+    return d.status().hi8561.init_flag && d.chip().hi8561 != nullptr;
+}
+
+extern "C" bool board_screen_flush(int x1, int y1, int x2, int y2, const void *px)
+{
+    auto &d = Driver::GetInstance();
+#if BOARD_IS_BASE
+    if (!panel_is_hi8561(d)) {
+        return d.chip().rm69a10 &&
+               d.chip().rm69a10->SendColorStreamCoordinate(x1, y1, x2, y2, px);
+    }
+#endif
+    return d.chip().hi8561 &&
+           d.chip().hi8561->SendColorStreamCoordinate(x1, y1, x2, y2, px);
+}
+
+extern "C" void board_backlight_on(void)
+{
+    auto &d = Driver::GetInstance();
+#if BOARD_IS_BASE
+    if (!panel_is_hi8561(d)) {
+        if (d.chip().rm69a10) {
+            for (int b = 0; b < 255; b += 5) {
+                d.chip().rm69a10->SetBrightness(static_cast<uint8_t>(b));
+                vTaskDelay(pdMS_TO_TICKS(4));
+            }
+        }
+        return;
+    }
+#endif
+    if (d.chip().hi8561_backlight) {
+        d.chip().hi8561_backlight->StartGradientTime(100, 500);
+    }
+}
+
+extern "C" bool board_touch_read(int *x, int *y)
+{
+    auto &d = Driver::GetInstance();
+#if BOARD_IS_BASE
+    if (!panel_is_hi8561(d)) {
+        return read_touch_point(d.chip().gt9895.get(), x, y);
+    }
+#endif
+    return read_touch_point(d.chip().hi8561_touch.get(), x, y);
+}
+
+extern "C" bool board_read_mag(float *x, float *y, float *z)
+{
+#if BOARD_IS_BASE
+    auto &d = Driver::GetInstance();
+    if (!d.chip().icm20948) return false;
+    xyzFloat mag{};
+    d.chip().icm20948->getMagValues(&mag);
+    *x = mag.x;
+    *y = mag.y;
+    *z = mag.z;
+    return true;
+#else
+    (void)x; (void)y; (void)z;  /* AIR: QMC6310N/BHI260AP — TODO(phase8) */
+    return false;
+#endif
 }

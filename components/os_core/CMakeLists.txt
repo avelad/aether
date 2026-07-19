@@ -1,0 +1,5 @@
+idf_component_register(
+    SRCS "os_core.c"
+    INCLUDE_DIRS "include"
+    REQUIRES lvgl__lvgl os_ui
+)

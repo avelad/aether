@@ -1,0 +1,139 @@
+#include "os_ui.h"
+
+#include "board.h"
+
+#include "esp_heap_caps.h"
+#include "esp_lcd_mipi_dsi.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+
+static const char *TAG = "os_ui";
+
+#define OS_UI_TICK_MS       1
+#define OS_UI_TASK_STACK    (16 * 1024)
+#define OS_UI_TASK_PRIO     4
+#define OS_UI_MIN_DELAY_MS  5
+
+static lv_display_t     *s_display;
+static void             *s_draw_buf;
+static esp_timer_handle_t s_tick_timer;
+static SemaphoreHandle_t s_lock;
+
+void os_ui_lock(void)   { xSemaphoreTakeRecursive(s_lock, portMAX_DELAY); }
+void os_ui_unlock(void) { xSemaphoreGiveRecursive(s_lock); }
+lv_display_t *os_ui_display(void) { return s_display; }
+
+/* LVGL asks us to blit a rectangle. board_screen_flush starts a DSI transfer; the
+ * panel's on_color_trans_done callback (below) then signals flush-ready. If the
+ * transfer didn't start, signal ready right away so LVGL doesn't stall. */
+static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
+{
+    if (!board_screen_flush(area->x1, area->y1, area->x2 + 1, area->y2 + 1, px)) {
+        lv_display_flush_ready(disp);
+    }
+}
+
+static bool dpi_trans_done(esp_lcd_panel_handle_t panel,
+                           esp_lcd_dpi_panel_event_data_t *edata, void *ctx)
+{
+    (void)panel;
+    (void)edata;
+    lv_display_flush_ready((lv_display_t *)ctx);
+    return false;
+}
+
+static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    (void)indev;
+    int x = 0, y = 0;
+    if (board_touch_read(&x, &y)) {
+        data->point.x = x;
+        data->point.y = y;
+        data->state = LV_INDEV_STATE_PRESSED;
+    } else {
+        data->state = LV_INDEV_STATE_RELEASED;
+    }
+}
+
+static void tick_cb(void *arg) { (void)arg; lv_tick_inc(OS_UI_TICK_MS); }
+
+static void lvgl_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        os_ui_lock();
+        uint32_t next_ms = lv_timer_handler();
+        os_ui_unlock();
+        if (next_ms < OS_UI_MIN_DELAY_MS) next_ms = OS_UI_MIN_DELAY_MS;
+        vTaskDelay(pdMS_TO_TICKS(next_ms));
+    }
+}
+
+esp_err_t os_ui_init(void)
+{
+    if (!board_screen_ready()) {
+        ESP_LOGE(TAG, "screen not ready");
+        return ESP_FAIL;
+    }
+
+    s_lock = xSemaphoreCreateRecursiveMutex();
+    if (s_lock == NULL) return ESP_ERR_NO_MEM;
+
+    lv_init();
+
+    const board_info_t *bi = board_info();
+    const int w = bi->screen_w;
+    const int h = bi->screen_h;
+    const int bpp = board_screen_bpp();
+
+    s_display = lv_display_create(w, h);
+    if (s_display == NULL) return ESP_FAIL;
+    lv_display_set_color_format(
+        s_display, bpp == 24 ? LV_COLOR_FORMAT_RGB888 : LV_COLOR_FORMAT_RGB565);
+
+    const size_t buf_size = (size_t)w * h * bpp / 8;
+    s_draw_buf = heap_caps_malloc(buf_size, MALLOC_CAP_SPIRAM);
+    if (s_draw_buf == NULL) {
+        ESP_LOGE(TAG, "draw buffer alloc failed (%u bytes)", (unsigned)buf_size);
+        return ESP_ERR_NO_MEM;
+    }
+    lv_display_set_buffers(s_display, s_draw_buf, NULL, buf_size,
+                           LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_flush_cb(s_display, flush_cb);
+
+    lv_indev_t *indev = lv_indev_create();
+    lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(indev, touch_read_cb);
+    lv_indev_set_display(indev, s_display);
+
+    esp_lcd_panel_handle_t panel = board_display_panel();
+    if (panel != NULL) {
+        esp_lcd_dpi_panel_event_callbacks_t cbs = {
+            .on_color_trans_done = dpi_trans_done,
+        };
+        esp_lcd_dpi_panel_register_event_callbacks(panel, &cbs, s_display);
+    }
+
+    const esp_timer_create_args_t tick_args = {
+        .callback = tick_cb,
+        .name = "lv_tick",
+    };
+    if (esp_timer_create(&tick_args, &s_tick_timer) != ESP_OK ||
+        esp_timer_start_periodic(s_tick_timer, OS_UI_TICK_MS * 1000) != ESP_OK) {
+        ESP_LOGE(TAG, "tick timer failed");
+        return ESP_FAIL;
+    }
+
+    board_backlight_on();
+
+    if (xTaskCreate(lvgl_task, "lvgl", OS_UI_TASK_STACK, NULL,
+                    OS_UI_TASK_PRIO, NULL) != pdPASS) {
+        return ESP_FAIL;
+    }
+
+    ESP_LOGI(TAG, "LVGL up (%dx%d, %d bpp)", w, h, bpp);
+    return ESP_OK;
+}
