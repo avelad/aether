@@ -43,15 +43,14 @@ extern "C" esp_err_t board_init(void)
         ESP_LOGW(TAG, "microSD not mounted (card absent or InitSdmmc failed)");
     }
 
+    /* Panel AMOLED/TFT classification and a real mic-presence probe land in
+     * Phase 1 (they drive board_set_brightness and the Recorder gate). */
+    s_info.panel   = BOARD_PANEL_UNKNOWN;
+    s_info.has_mic = false;
 #if BOARD_IS_BASE
-    /* Base board: TFT carries a GT9895 touch, AMOLED does not. */
-    s_info.panel = d.IsGt9895Ready() ? BOARD_PANEL_TFT : BOARD_PANEL_AMOLED;
     s_info.has_keyboard = d.keyboard_connected();
-    s_info.has_mic = d.IsEs8311Ready();  /* TODO(phase1): true mic-presence probe */
 #else
-    s_info.panel = BOARD_PANEL_AMOLED;   /* AIR: HI8561 */
-    s_info.has_keyboard = false;          /* no keyboard accessory on AIR */
-    s_info.has_mic = false;               /* TODO(phase6): ES8389 mic probe */
+    s_info.has_keyboard = false;  /* no keyboard accessory on AIR */
 #endif
 
     ESP_LOGI(TAG, "%s ready — %dx%d panel=%d kbd=%d mic=%d sd=%d",

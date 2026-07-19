@@ -9,15 +9,28 @@ CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
-# --- PSRAM (32 MB on-board; framebuffers + service buffers live here) ---
+# --- PSRAM (32 MB on-board, 32-bit HEX mode on the P4; framebuffers live here) ---
 CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_HEX=y
 CONFIG_SPIRAM_SPEED_200M=y
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=n
 
+# --- P4 L2 cache (matches the LILYGO reference example) ---
+CONFIG_CACHE_L2_CACHE_256KB=y
+CONFIG_CACHE_L2_CACHE_LINE_128B=y
+
+# --- Needed by some driver/PSRAM paths on IDF 6.0 ---
+CONFIG_IDF_EXPERIMENTAL_FEATURES=y
+
 # --- C++ (the lilygo_device_driver is C++ and uses exceptions/RTTI patterns) ---
 CONFIG_COMPILER_CXX_EXCEPTIONS=y
 CONFIG_COMPILER_CXX_RTTI=y
+
+# --- FATFS: long filenames + UTF-8 (map tiles, recordings, i18n paths) ---
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_MAX_LFN=255
+CONFIG_FATFS_API_ENCODING_UTF_8=y
 
 # --- Task/logging ---
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

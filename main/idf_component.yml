@@ -1,0 +1,16 @@
+## Aether managed dependencies.
+##
+## Pinned to the LILYGO driver's last PUBLIC release, v2.1.0. The driver's `main`
+## branch and the official example migrated to `usp_cpp_bus_driver` +
+## `stsw-st25rfal002_cpp_bus_driver`, which are NOT public yet, so `main` is not
+## buildable outside LILYGO right now.
+##
+## IMPORTANT: v2.1.0 (and its `cpp_bus_driver`) target ESP-IDF **5.5.x** and do NOT
+## compile against 6.0.x (esp_lcd MIPI-DSI / i2s / ledc API breaks). Build Aether
+## with ESP-IDF 5.5.4 until LILYGO publishes the 6.0 port. See docs/PHASE0.md.
+dependencies:
+  idf: ">=5.5.3"
+
+  lilygo_device_driver:
+    git: "https://github.com/Xinyuan-LilyGO/lilygo_device_driver.git"
+    version: "v2.1.0"

@@ -104,6 +104,41 @@ arbitrate the bus with Meshtastic; and the accessory ST25R3916 is on **SPI**, wh
 it is on **I2C**, so NFC there needs a second RFAL transport binding. For both reasons **NFC on
 base + keyboard is backlog** — NFC ships on the AIR only for now.
 
+### 2.2 Driver integration & versioning (from the reference example)
+
+Findings from the official [`lilygo_device_driver_example`](https://github.com/Xinyuan-LilyGO/lilygo_device_driver_example)
+that shape how Aether uses the driver:
+
+- **Version pin — v2.1.0, and ESP-IDF 5.5.x (not 6.0.2).** The driver's `main` branch and the
+  example migrated to `usp_cpp_bus_driver` + `stsw-st25rfal002_cpp_bus_driver`, which are **not
+  published publicly yet** (repos 404, not on the registry), so `main` is not buildable outside
+  LILYGO. The last public release is **v2.1.0**, which uses the public `cpp_bus_driver` — but **that
+  stack targets ESP-IDF 5.5.x and does not compile on 6.0.2** (the `esp_lcd` MIPI-DSI DPI config,
+  `i2s` and `ledc` APIs changed in 6.0). Verified here: Aether's own code and the CMake/Kconfig
+  configure cleanly on 6.0.2, but `cpp_bus_driver`'s low-level sources fail to compile. **Aether
+  therefore builds on ESP-IDF 5.5.4** (the driver's supported line) until LILYGO publishes the 6.0
+  port. See [PHASE0.md](PHASE0.md).
+  - **Consequences:** NFC and full AIR bring-up (need `stsw-st25rfal002`) are **blocked** until
+    those components are published; and Aether's IDF (5.5.4) differs from the `esp32-p4`
+    co-processor project (6.0.2) — fine, they are separate builds.
+- **LVGL port pattern** (adopted for Phase 1 `os_ui`, from `common_lvgl.cpp`): a hand-rolled port,
+  **not** `esp_lvgl_port`. `lv_display_set_buffers(..., LV_DISPLAY_RENDER_MODE_PARTIAL)` with a
+  PSRAM draw buffer; flush via the driver's `screen->SendColorStreamCoordinate(x1,y1,x2,y2,px)`;
+  flush-ready signalled by `esp_lcd_dpi_panel_register_event_callbacks()` on the MIPI-DSI **panel
+  handle** (`bus().screen_mipi_bus->device_handle()`). This resolves the earlier open question — no
+  separate panel-IO handle is needed.
+- **Panels are HI8561 or RM69A10** (both AMOLED-family), auto-detected; `GT9895` is a touch
+  controller, not a panel. Brightness differs: **HI8561 → PWM backlight** (`chip().hi8561_backlight`),
+  **RM69A10 → panel command** (`chip().rm69a10->SetBrightness()`). `board_set_brightness()` abstracts
+  the two. (The "TFT" variant the product page mentions is not a distinct controller in the driver —
+  to clarify with LILYGO.)
+- **Camera** uses `espressif/esp_video` (submodule `esp-video-components`), configured by
+  `CONFIG_CAMERA_*` Kconfig (e.g. `CONFIG_CAMERA_OV2710`), *not* the driver's camera Kconfig.
+- **Stock C6/C5 firmware is esp_hosted** ("network_adapter", over SDIO), updatable from a
+  `coprocessor_fw` flash partition. Aether's Remote ID replaces it with custom sniffer firmware
+  (§8) — so we forgo the stock Wi-Fi-over-esp_hosted path, consistent with dedicating the C6/C5 to
+  Remote ID.
+
 ---
 
 ## 3. Software stack
@@ -127,8 +162,10 @@ base + keyboard is backlog** — NFC ships on the AIR only for now.
 └──────────────────────────────────────────────────────────────┘
 ```
 
-- **UI:** LVGL 9 via `esp_lvgl_port`, MIPI-DSI panel driver, PPA-accelerated blits, double
-  buffer in PSRAM. Portrait 540×1168 (matches the phone-like form factor).
+- **UI:** LVGL 9 with a **hand-rolled port** following the LILYGO reference (`common_lvgl`, see
+  §2.2): partial-render draw buffer in PSRAM, flush via the driver's `SendColorStreamCoordinate`,
+  flush-ready via `esp_lcd_dpi_panel_register_event_callbacks()` on the DSI panel handle. Portrait
+  540×1168 (matches the phone-like form factor).
 - **Board layer:** a thin `board/` component wraps the LILYGO driver singleton so the rest of
   the OS never hardcodes pins — it asks `board_*()` for the display handle, an I2C bus, the LoRa
   module, the GPS UART, etc. This is where the two targets diverge.
@@ -480,6 +517,9 @@ sub-GHz (CC1101), 2.4 GHz (nRF24L01), and **NFC** (ST25R3916 over SPI).
 
 - **ESP-IDF 6.0.2**; `idf.py set-target esp32p4` for both boards (same host MCU); the
   co-processor sub-projects target `esp32c6` (base) / `esp32c5` (AIR).
+- **Driver dependency:** `lilygo_device_driver` pinned to **v2.1.0** (git); transitive deps
+  (`cpp_bus_driver`, arduino/radiolib/icm20948) resolve from the component registry. This stack
+  requires **ESP-IDF 5.5.x** (it does not compile on 6.0.2) — see §2.2.
 - **Board selection** is driven off the LILYGO driver's Kconfig choice
   (`LILYGO_DEVICE_DRIVER_T_DISPLAY_P4` vs `_AIR`), pinned per target via
   `sdkconfig.defaults.t_display_p4` / `.t_display_p4_air` fed through `SDKCONFIG_DEFAULTS`.

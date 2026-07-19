@@ -1,65 +1,69 @@
 # Phase 0 — board bring-up & multi-target scaffold
 
-Status of the scaffold committed for [Phase 0](ROADMAP.md#phase-0). This is the buildable
-skeleton the rest of Aether grows on.
+Status of the scaffold committed for [Phase 0](ROADMAP.md#phase-0).
 
 ## What's here
 
 ```
 CMakeLists.txt                     project (target esp32p4)
 partitions.csv                     16 MB: nvs (survives reflash) + factory app + spiffs
-sdkconfig.defaults                 shared config (PSRAM, flash, C++, driver choices)
+sdkconfig.defaults                 shared config (PSRAM HEX, L2 cache, C++, FATFS UTF-8, driver)
 sdkconfig.defaults.t_display_p4        selects LILYGO_DEVICE_DRIVER_T_DISPLAY_P4
 sdkconfig.defaults.t_display_p4_air    selects …_T_DISPLAY_P4_AIR
 build.sh                           multi-target wrapper
 main/                              app_main: NVS + board + display test pattern
+main/idf_component.yml             pins lilygo_device_driver v2.1.0
 components/board/                  HAL over lilygo_device_driver (C API, C++ impl)
 ```
 
-The **board** component wraps the LILYGO driver singleton behind a plain-C API
-(`board.h`). The two targets share the driver's core surface, so `board.cpp` is one file
-with a couple of Kconfig-guarded differences (keyboard/panel/mic). The driver is pulled as a
-**git dependency** (`components/board/idf_component.yml`); the component manager fetches it and
-its own deps (`cpp_bus_driver`, …).
-
 ## Build
 
-Needs an activated **ESP-IDF 6.0.2** environment:
-
 ```bash
-. $IDF_PATH/export.sh          # or your EIM activation script
-./build.sh t_display_p4        # base board  → build_t_display_p4/
-./build.sh t_display_p4_air    # AIR board   → build_t_display_p4_air/
+. $IDF_PATH/export.sh                # activate ESP-IDF (see IDF-version note below)
+./build.sh t_display_p4              # base board  → build_t_display_p4/
+./build.sh t_display_p4_air          # AIR board   → build_t_display_p4_air/
 ./build.sh t_display_p4 flash monitor
 ```
 
-The first build downloads the LILYGO driver + `cpp_bus_driver` from git/registry.
+## ⚠️ Build status & the ESP-IDF version blocker
 
-> **Not yet built in this repo's dev box:** the local IDF toolchain install was incomplete
-> (missing tool packages), so the scaffold has **not** been compiled here yet. Build it in your
-> working IDF 6.0.2 shell with the commands above; expect to iterate on the first compile.
+The scaffold was **actually built here** (ESP-IDF 6.0.2 EIM toolchain). Findings, in order:
+
+1. **Aether's own code is fine.** CMake + Kconfig configure cleanly and `board.cpp` / `app_main.c`
+   compile with no errors or warnings on 6.0.2.
+2. **Dependency resolution needed a pin.** The driver `main` branch depends on `usp_cpp_bus_driver`
+   (and the example on `stsw-st25rfal002_cpp_bus_driver`), which are **not public** (404). Pinned to
+   the last public release **v2.1.0** (uses the public `cpp_bus_driver`).
+3. **The real blocker — the public driver stack targets ESP-IDF 5.5.x, not 6.0.2.**
+   `cpp_bus_driver` v2.1.0 (and its `master`, v2.2.0) fail to compile on 6.0.2: the `esp_lcd`
+   MIPI-DSI DPI config was redesigned (`lcd_color_rgb_pixel_format_t` / the `pixel_format` field are
+   gone), and `i2s`/`ledc` APIs changed. These are third-party sources, not ours, and the 6.0 port
+   lives in the unpublished `usp_cpp_bus_driver`.
+
+**Recommended resolution:** build Aether on **ESP-IDF 5.5.4** (what LILYGO's public driver + example
+support: `idf: ">=5.5.4"`). Aether and the `esp32-p4` co-processor firmware (6.0.2) are separate
+builds, so their IDF versions need not match. This is pending confirmation — the rest of the docs
+still say 6.0.2 and will be flipped once the version is settled.
+
+Alternatives: wait for LILYGO to publish `usp_cpp_bus_driver` (unblocks 6.0.2), or patch
+`cpp_bus_driver`'s `esp_lcd`/`i2s`/`ledc` sources for 6.0.2 ourselves (fragile, ongoing).
 
 ## What Phase 0 proves (revised gate)
 
-- Both targets configure and **link**.
-- `board_init()` brings up the panel/touch/buses/power via the driver and mounts the microSD.
-- The panel shows a **colour-band test pattern** (drawn directly to the esp_lcd handle), and the
-  serial log prints model, resolution, panel type, keyboard/mic presence and SD status.
+- Both targets configure and Aether's code compiles.
+- Once on a supported IDF: `board_init()` brings up panel/touch/buses/power and mounts the microSD;
+  the panel shows a **colour-band test pattern** (drawn to the esp_lcd handle); the serial log
+  prints model/resolution/panel/keyboard/mic/SD.
 
-Two items from the original Phase 0 gate moved to where their dependencies live:
-- **LVGL "hello" + touch input** → **Phase 1** (they belong to `os_ui`; Phase 0 proves the panel
-  with a direct draw instead).
-- **C6 link heartbeat** → **Phase 3** (it needs the C6 sniffer firmware, which lands there).
+Moved from the original Phase 0 gate: **LVGL "hello" + touch → Phase 1** (they belong to `os_ui`;
+Phase 0 uses a direct draw), **C6 link heartbeat → Phase 3** (needs the C6 sniffer firmware).
 
 ## Known integration points / TODOs
 
-- `board_display_panel()` returns the real `esp_lcd_panel_handle_t` via
-  `HardwareMipi::device_handle()`. For LVGL in Phase 1, the DSI **panel-IO** handle is private in
-  the driver's `HardwareMipi`; wiring `esp_lvgl_port`'s DSI path may need the driver to expose it
-  (or a simpler LVGL flush mode using only the panel handle). To confirm on first integration.
-- `board_set_brightness()` and `board_battery_percent()` are stubs — the exact
-  `cpp_bus_driver` PWM / Hi8561 / BQ27220 / AXP517 calls are wired in Phase 1.
-- `has_mic` is a best-effort proxy (codec-ready) pending a real mic-presence probe (open
-  question §13.6); the AIR mic (ES8389) is Phase 6.
-- The **C++ exceptions/RTTI** are enabled in `sdkconfig.defaults` defensively for the driver; trim
-  if it builds without them.
+- **LVGL (Phase 1):** adopt the LILYGO `common_lvgl` pattern — partial-render buffer, flush via
+  `screen->SendColorStreamCoordinate`, flush-ready via `esp_lcd_dpi_panel_register_event_callbacks`
+  on `bus().screen_mipi_bus->device_handle()`. No `esp_lvgl_port` (ARCHITECTURE §2.2).
+- `board_set_brightness()` / `board_battery_percent()` are stubs — brightness is HI8561 PWM
+  backlight vs RM69A10 `SetBrightness()`; battery from BQ27220/AXP517. Wired in Phase 1.
+- Panel type (HI8561/RM69A10) and a real mic-presence probe: Phase 1.
+- **NFC / AIR** are blocked on the unpublished `stsw-st25rfal002` component.
