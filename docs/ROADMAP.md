@@ -38,11 +38,15 @@ presence and SD status; a file reads/writes on the SD. (AIR build is gated on th
 
 ## Phase 1 — OS shell  🟡
 
-> **In progress.** Done & building on 5.5.4: the **LVGL port** (`os_ui`, `common_lvgl` pattern), the
-> **app framework + shell** (`os_core`: registry, top bar, content, app switching), and the
-> **launcher**. Pending: `os_input` (on-screen + physical keyboard), rotation, `os_notify`,
-> `os_settings`, `os_i18n`, `os_power`, `os_storage`, and the Settings app. Not yet run on hardware
-> (no board in CI) — the on-device checks below are outstanding.
+> **Substantially complete — builds clean on 5.5.4, not yet run on hardware (no board in CI).**
+> Done: **LVGL port** (`os_ui`) + **rotation** (auto/fixed); **app framework + shell** (`os_core`:
+> registry, top bar, content, app switching, reload); **launcher**; **notifications** (`os_notify`:
+> bell + badge + center); **on-screen keyboard** (`os_input`); **screen power** (`os_power`:
+> configurable auto-off, per-app wake lock, brightness); **i18n** (`os_i18n`: catalogs + `os_tr`,
+> EN/ES seeded); **Settings** app (display/rotation/language/info). SD is mounted by `board`.
+> Remaining: **physical keyboard** + **landscape-while-typing** (need the keyboard accessory /
+> rotation coupling), per-app **notification mute** in Settings, an `os_storage` path helper, and
+> **on-device validation** (esp. 90/270 rotation flush + touch transform, and the checks below).
 
 The app framework and everything non-app-specific.
 
