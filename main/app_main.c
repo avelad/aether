@@ -11,8 +11,10 @@
 #include "board.h"
 #include "os_ui.h"
 #include "os_core.h"
+#include "os_power.h"
 #include "app_launcher.h"
 #include "app_compass.h"
+#include "app_settings.h"
 
 static const char *TAG = "aether";
 
@@ -40,9 +42,11 @@ void app_main(void)
         ESP_LOGE(TAG, "os_ui_init failed; halting");
         return;
     }
+    os_power_init();  /* screen auto-off + brightness */
 
     /* Register the available apps, then start the shell (opens the launcher). */
     app_launcher_register();
     app_compass_register();
+    app_settings_register();
     os_core_start();
 }

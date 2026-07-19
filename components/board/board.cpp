@@ -75,10 +75,18 @@ extern "C" esp_lcd_panel_handle_t board_display_panel(void)
 
 extern "C" esp_err_t board_set_brightness(uint8_t percent)
 {
-    (void)percent;
-    /* TODO(phase1): drive the PWM backlight (TFT) via chip().hi8561_backlight, or
-     * the AMOLED brightness command. Needs the cpp_bus_driver Pwm/Hi8561 API. */
-    return ESP_ERR_NOT_SUPPORTED;
+    if (percent > 100) percent = 100;
+    const uint8_t level = static_cast<uint8_t>((int)percent * 255 / 100);
+    auto &d = Driver::GetInstance();
+#if BOARD_IS_BASE
+    if (d.screen_type() !=
+        lilygo_device_driver::t_display_p4::device::ScreenType::kHi8561) {
+        if (d.chip().rm69a10) { d.chip().rm69a10->SetBrightness(level); return ESP_OK; }
+        return ESP_ERR_INVALID_STATE;
+    }
+#endif
+    if (d.chip().hi8561) { d.chip().hi8561->SetBrightness(level); return ESP_OK; }
+    return ESP_ERR_INVALID_STATE;
 }
 
 extern "C" int board_battery_percent(void)
@@ -166,6 +174,18 @@ extern "C" bool board_touch_read(int *x, int *y)
     }
 #endif
     return read_touch_point(d.chip().hi8561_touch.get(), x, y);
+}
+
+extern "C" void board_screen_off(bool off)
+{
+    auto &d = Driver::GetInstance();
+#if BOARD_IS_BASE
+    if (!panel_is_hi8561(d)) {
+        if (d.chip().rm69a10) d.chip().rm69a10->SetScreenOff(off);
+        return;
+    }
+#endif
+    if (d.chip().hi8561) d.chip().hi8561->SetScreenOff(off);
 }
 
 extern "C" bool board_read_mag(float *x, float *y, float *z)

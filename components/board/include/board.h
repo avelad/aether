@@ -51,9 +51,12 @@ const board_info_t *board_info(void);
  * Phase 0 draws to it directly; Phase 1 (os_ui) wraps it in LVGL. */
 esp_lcd_panel_handle_t board_display_panel(void);
 
-/* Screen brightness 0..100. Abstracts PWM backlight (TFT) vs panel dimming
- * command (AMOLED). Returns ESP_ERR_NOT_SUPPORTED until wired (Phase 1). */
+/* Screen brightness 0..100 (panel SetBrightness command on both HI8561/RM69A10). */
 esp_err_t board_set_brightness(uint8_t percent);
+
+/* Turn the display off (pixels off, low power) or back on. Touch still works,
+ * so a tap can wake it (os_power drives this). */
+void board_screen_off(bool off);
 
 /* Battery charge percentage, or -1 if unavailable. */
 int board_battery_percent(void);

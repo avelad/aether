@@ -1,0 +1,47 @@
+/*
+ * os_power — screen power management.
+ *
+ * Auto-offs the display after a configurable idle timeout (to save power when
+ * unused), unless an app holds a wake lock. Idle is measured from LVGL's own
+ * input-inactivity time, so any touch resets it and a tap wakes the screen.
+ * Timeout and brightness persist in NVS.
+ */
+#pragma once
+
+#include <stdbool.h>
+
+#include "esp_err.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Screen-off timeout options offered in Settings (seconds; 0 = never). */
+extern const int         OS_POWER_TIMEOUTS[];
+extern const char *const OS_POWER_TIMEOUT_LABELS[];
+extern const int         OS_POWER_TIMEOUT_COUNT;
+
+/* Start the idle watchdog. Call once, after os_ui_init(). */
+esp_err_t os_power_init(void);
+
+/* Screen-off timeout in seconds (0 = never). Setter persists to NVS. */
+void os_power_set_screen_timeout(int seconds);
+int  os_power_screen_timeout(void);
+
+/* Screen brightness 0..100. Setter applies immediately and persists to NVS. */
+void os_power_set_brightness(int percent);
+int  os_power_brightness(void);
+
+/* Per-app wake lock: while any lock is held the screen never auto-offs. An app
+ * that must stay lit (camera preview, map navigation) takes one in on_create and
+ * releases it in on_destroy. Reference-counted. */
+void os_power_wake_lock(void);
+void os_power_wake_unlock(void);
+
+/* Force the screen on and reset the idle timer. */
+void os_power_wake(void);
+bool os_power_screen_is_on(void);
+
+#ifdef __cplusplus
+}
+#endif
