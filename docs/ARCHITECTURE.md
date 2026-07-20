@@ -464,24 +464,24 @@ Direct reuse of the `esp32-p4` project with the network/web/MAVLink layers remov
 
 No OTA-over-link: the co-processor is flashed on its own; the P4 just reads/writes the link.
 
-### 8.1 Co-processor dual-mode (proposed)
+### 8.1 Co-processor dual-mode (decided — Phase 3)
 
-The C6/C5 could run **either** the Remote ID sniffer **or** a normal Wi-Fi + Bluetooth stack
-(Espressif `esp-hosted` "network_adapter"), selectable by config. The two are **mutually
-exclusive** — a single 2.4 GHz radio can't do promiscuous RID capture and run the normal stack at
-once — so switching mode **reboots the co-processor** (and reconfigures the P4↔C6 transport: UART
-+ `rid_link` for the sniffer, SDIO + esp-hosted for Normal). Two ways to build it:
+The C6/C5 runs **either** the Remote ID sniffer **or** a normal Wi-Fi + Bluetooth stack (Espressif
+`esp-hosted` "network_adapter"). The two are **mutually exclusive** — one 2.4 GHz radio can't do
+promiscuous RID capture and run the normal stack at once.
 
-- **Quick:** two flashable C6 images (reuse Espressif's/LILYGO's prebuilt `network_adapter` for
-  Normal mode + our sniffer for RID mode); the P4 flashes the needed one on switch (seconds; flash
-  wear if switched often).
-- **Better:** one combined C6 firmware with a **boot-mode flag** — no reflash, just a co-processor
-  reboot into the chosen mode.
+**Implementation:** a **single combined C6 firmware** that reads a **boot-mode flag** and starts
+either the sniffer (**UART + `rid_link`** transport) or the esp-hosted slave (**SDIO** transport).
+Switching mode **reboots the co-processor** (no reflash) and the P4 reconfigures its side to the
+matching transport (adding `esp_hosted` / `esp_wifi_remote` on the host for Normal mode). Default =
+**Remote ID** (the device's purpose); **first-boot asks the initial mode (Wi-Fi vs Remote ID)** and
+it's changeable in Settings.
 
 Effect: **Normal mode re-enables wireless networking** (Wi-Fi Internet → online map tiles, OTA,
-NTP; BT peripherals like a keyboard/audio) — but only while *not* in Remote ID mode. Default =
-Remote ID (the device's purpose); Normal is opt-in. When Normal is active the Remote ID app is
-unavailable and Wi-Fi settings appear, and vice-versa. Pending a decision on whether to include it.
+NTP; BT peripherals) — but only while *not* in Remote ID mode. When Normal is active the Remote ID
+app is unavailable and Wi-Fi settings appear, and vice-versa. On the **AIR** this matters more (no
+Ethernet, so C5 Normal mode is its main wireless path); on the base, Ethernet already covers wired
+networking.
 
 ---
 

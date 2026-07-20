@@ -49,8 +49,9 @@ presence and SD status; a file reads/writes on the SD. (AIR build is gated on th
 > **Planned (from the UI review of `lilygobox-espidf` — decisions taken, to implement on go):**
 > - **Boot flow:** startup **animation/splash** → **first-boot** (once): **① language** (applied
 >   immediately, **no restart** — it's chosen before the UI is built), **② device name** (kept for
->   networking), **③ enable lock screen?** → then always **Home**. Later boots honor the saved prefs.
->   A *later* language change from Settings still cold-restarts (the UI is already built).
+>   networking), **③ enable lock screen?**, **④ co-processor mode: Wi-Fi or Remote ID** (from
+>   Phase 3) → then always **Home**. Later boots honor the saved prefs. A *later* language change
+>   from Settings still cold-restarts (the UI is already built).
 > - **Control center** (combined Android shade): a **3-state ringer** tile (Sound → Vibrate →
 >   Silent), **rotation-lock**, **Remote ID bg**, **Meshtastic bg**, plus **brightness + volume**
 >   sliders. Volume wires the **ES8311 codec** (`board_set_volume`/`board_mute`) — done now.
@@ -122,7 +123,7 @@ from SD with working volume; Files lists the SD and opens an image.
 
 ---
 
-## Phase 3 — Remote ID  ⚙️ 🟡
+## Phase 3 — Remote ID (+ C6 dual-mode)  ⚙️ 🟠
 
 Port the `esp32-p4` detector, replace web/MAVLink with a local LVGL UI.
 
@@ -130,10 +131,16 @@ Port the `esp32-p4` detector, replace web/MAVLink with a local LVGL UI.
 - `coproc/firmware-c6` sniffer (ported) flashed to the C6; `svc_rid` on the P4.
 - `app_remoteid`: live aircraft list + detail with tech badge, RSSI, IDs, position.
 - New-aircraft → `os_notify`; background toggle honored via the supervisor.
+- **C6 dual-mode (decided):** a **single combined C6 firmware** picks its mode from a **boot flag**
+  — **Remote ID sniffer** (UART + `rid_link`) **or** normal **Wi-Fi + Bluetooth** (`esp-hosted`,
+  SDIO). Mutually exclusive (one radio); switching **reboots the co-processor**. Default = Remote
+  ID; **first-boot asks the initial mode (Wi-Fi vs Remote ID)** and it's changeable in Settings.
+  Normal mode lights up Wi-Fi networking (online tiles / OTA / NTP) + BT — see ARCHITECTURE §8.1.
 
 **Gate:** a real Remote ID transmitter (OpenDroneID app / `transmitter-linux`) appears in the
 list per technology; notification fires; disabling the background toggle powers the C6 down when
-the app is closed.
+the app is closed; **switching to Wi-Fi mode reboots the C6 and the device gets an IP; switching
+back restores Remote ID.**
 
 ---
 
@@ -216,12 +223,6 @@ card UID; IR learns and replays a remote button.
 
 ## Deferred / backlog
 
-- **C6/C5 dual-mode (proposed — pending decision):** let the co-processor run **either** the
-  Remote ID sniffer **or** a normal Wi-Fi + Bluetooth stack (`esp-hosted`), chosen by config —
-  mutually exclusive (one 2.4 GHz radio), switching reboots the co-processor. Unlocks Wi-Fi
-  Internet (online map tiles, OTA, NTP) + BT peripherals when *not* sniffing. Two builds: quick =
-  two flashable C6 images (reuse Espressif's prebuilt `network_adapter` for Normal mode); better =
-  one combined C6 firmware with a boot-mode flag (no reflash). See ARCHITECTURE §8.
 - Meshtastic PKC DMs, multi-channel, telemetry (Phase 5 v2).
 - **Keyboard accessory RF apps:** the physical keyboard itself lands in Phase 1; still backlog are
   the RF apps it unlocks on the base board — **sub-GHz (CC1101)**, **2.4 GHz (nRF24L01)**, and NFC
