@@ -38,15 +38,23 @@ presence and SD status; a file reads/writes on the SD. (AIR build is gated on th
 
 ## Phase 1 — OS shell  🟡
 
-> **Substantially complete — builds clean on 5.5.4, not yet run on hardware (no board in CI).**
+> **Core shell built — builds clean on 5.5.4, not yet run on hardware (no board in CI).**
 > Done: **LVGL port** (`os_ui`) + **rotation** (auto/fixed); **app framework + shell** (`os_core`:
-> registry, top bar, content, app switching, reload); **launcher**; **notifications** (`os_notify`:
-> bell + badge + center); **on-screen keyboard** (`os_input`); **screen power** (`os_power`:
-> configurable auto-off, per-app wake lock, brightness); **i18n** (`os_i18n`: catalogs + `os_tr`,
-> EN/ES seeded); **Settings** app (display/rotation/language/info). SD is mounted by `board`.
-> Remaining: **physical keyboard** + **landscape-while-typing** (need the keyboard accessory /
-> rotation coupling), per-app **notification mute** in Settings, an `os_storage` path helper, and
-> **on-device validation** (esp. 90/270 rotation flush + touch transform, and the checks below).
+> registry, status bar with clock/battery, nav bar, app switching); **Home springboard** (clock +
+> icon grid + customizable background); **notification shade** (`os_notify`: swipe-down / status-bar
+> tap, per-app icon + text, tap-to-open); **on-screen keyboard** (`os_input`); **screen power**
+> (`os_power`: configurable auto-off, per-app wake lock, brightness); **per-app i18n** (`os_i18n`
+> owns the language only; cold-restart to switch); **Settings** app (iOS grouped list).
+>
+> **Planned (from the UI review of `lilygobox-espidf` — decisions taken, to implement on go):**
+> **control center** (combined Android shade: quick tiles for silence/DND, **rotation-lock**,
+> **Remote ID bg**, **Meshtastic bg**, plus **brightness + volume** sliders) → volume wires the
+> **ES8311 codec** (`board_set_volume`/`board_mute`); a **navigation stack** in `os_core`
+> (list→detail push/pop + edge-back gesture) so **Settings becomes a list of sections → detail
+> screens**; **lock screen**; **first-boot setup** (asks for a **device name**, kept for the future
+> Ethernet/network features) — which brings the **on-screen keyboard forward now**, with
+> **per-language layouts** (QWERTY/AZERTY/QWERTZ…). Still open: physical keyboard + landscape-while-
+> typing (accessory), per-app notification mute, `os_storage` helper, and on-device validation.
 
 The app framework and everything non-app-specific.
 
@@ -79,11 +87,11 @@ optional buzz; settings persist across reboot.
 
 ---
 
-## Phase 2 — First apps: Compass + Camera + Recorder  🟢
+## Phase 2 — Apps: Compass · Camera · Recorder · Music · Files  🟢
 
-> **Started.** `app_compass` is built (needle + heading readout via `board_read_mag`); it compiles
-> clean on 5.5.4 but heading calibration/tilt/axis mapping need tuning on real hardware. Pending:
-> `app_camera`, `app_recorder`.
+> **Started.** `app_compass` is built (needle + heading + in-app calibration); compiles clean on
+> 5.5.4 but heading calibration/tilt/axis mapping need tuning on real hardware. Pending:
+> `app_camera`, `app_recorder`, `app_music`, `app_files`.
 
 Validate the framework with self-contained apps.
 
@@ -93,10 +101,14 @@ Validate the framework with self-contained apps.
 - **Recorder:** runtime-gated on `board_has_mic()`; record WAV mono (codec ADC over I2S) to
   `/sdcard/recordings` and **play recordings back** through the speaker; if the keyboard
   accessory is present, its **Record** key launches/toggles it.
+- **Music:** play audio from the microSD (WAV; MP3 via a decoder — cf. `lilygobox-espidf`'s
+  `mp3_decoder`), with a now-playing view + list; uses the ES8311 codec + shared volume.
+- **Files:** browse the microSD (`/sdcard`), open/preview images and text, delete/rename; the
+  common file surface Camera/Recorder/Music/Maps save into.
 
 **Gate:** compass tracks north and survives a figure-8 calibration; camera shows a live preview
-and a saved photo opens from SD; **on a board with a mic, Recorder records a clip and plays it
-back; on a board without one it does not appear in the launcher.**
+and a saved photo opens from SD; Recorder records + plays back (mic-gated); Music plays a track
+from SD with working volume; Files lists the SD and opens an image.
 
 ---
 
