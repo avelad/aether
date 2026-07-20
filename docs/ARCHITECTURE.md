@@ -354,15 +354,28 @@ A typed key/value model persisted in **NVS**, with a Settings app rendering it. 
 
 ### 7.2 Internationalization (`os_i18n`)
 
-- Each component registers a **catalog**: an array of `{key, translations[LANG_COUNT]}`.
-  `os_tr(key)` returns the string for the active language; UI text is always looked up, never
-  hardcoded.
-- Initial languages (all Latin-script, cheap on glyphs): **ES, EN, FR, DE, IT, PT**. The
-  `esp32-p4` web UI already shipped 5 languages, so the string corpus has precedent.
-- Active language stored in NVS; switching re-issues an `EVT_LANG_CHANGED` and the shell rebuilds
-  visible text.
+- **The system only owns the current language.** `os_i18n` exposes `os_i18n_lang()`,
+  `OS_LANG_LABELS[]`, and a setter; it holds **no central catalog**. **Each app keeps its own
+  string table** (`STR[OS_LANG_COUNT][...]`, indexed by `os_i18n_lang()`, EN fallback) — apps own
+  their text.
+- App descriptors expose a localized `name()` and an `icon`, so the shell (launcher/nav bar/
+  notification shade) shows each app's own translated name.
+- Initial languages (all Latin-script, cheap on glyphs): **EN, ES, FR, DE, IT, PT**.
+- **Changing the language persists it and reboots** (`os_i18n_apply_restart`) — a cold switch, by
+  design: no live re-translation, which keeps every app's text handling trivial.
 - **Fonts:** one embedded LVGL font covering Latin-1 + extended is enough for the initial set.
   CJK/Cyrillic would require per-language fonts loaded from SD (large glyph atlases) — deferred.
+
+### 7.2a Shell chrome (status bar + notification shade)
+
+- **Status bar** (`os_core`): a thin top bar with the **clock** + **battery** + an unread-dot;
+  below it a nav bar (back + title). Tapping the status bar, or a **swipe-down gesture**, pulls the
+  **notification shade** down (iOS/Android style).
+- **Notification shade** (`os_notify`): each entry shows the posting app's **icon + text** and
+  **opens that app on tap**. `os_notify` stays decoupled from `os_core` via a provider
+  (icon/color/name/open) the shell installs at startup.
+- **Home** (`app_launcher`): a springboard — clock + date + an app-icon grid (per-app color), over
+  a **user-customizable background** (swatches in Settings, persisted in NVS).
 
 ### 7.3 Power (`os_power`)
 
