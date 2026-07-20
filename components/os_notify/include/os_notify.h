@@ -1,12 +1,15 @@
 /*
- * os_notify — the single path for user notifications. Apps and services post
- * here; the manager keeps a recent-history ring, shows an unread badge on a bell
- * in the status bar, and opens a notification center when tapped.
+ * os_notify — the single path for notifications, iOS/Android style. Apps and
+ * services post here; the user pulls the shade down (swipe from the top, or tap
+ * the status bar) to see them. Each notification shows the posting app's icon +
+ * text and opens that app when tapped.
  *
- * Per-app enable/mute + sound/haptic/LED land with os_settings (ARCHITECTURE §6);
- * for now every notification is shown.
+ * To stay decoupled from os_core, the shade resolves an app's icon/colour/name
+ * and opens it through a provider the shell installs at startup.
  */
 #pragma once
+
+#include <stdint.h>
 
 #include "lvgl.h"
 
@@ -20,12 +23,25 @@ typedef enum {
     OS_NOTE_ALERT,
 } os_note_level_t;
 
-/* Create the status-bar bell inside `statusbar`. Call once from the shell. */
-void os_notify_init(lv_obj_t *statusbar);
+typedef struct {
+    const char *(*icon)(const char *app_id);   /* LVGL symbol, or NULL */
+    uint32_t    (*color)(const char *app_id);   /* icon tile colour     */
+    const char *(*name)(const char *app_id);    /* app display name     */
+    void        (*open)(const char *app_id);    /* bring the app forward */
+} os_notify_provider_t;
 
-/* Post a notification (safe to call from any task; runs under the UI lock). */
+/* Install the shell's app resolver/opener (call once at startup). */
+void os_notify_set_provider(const os_notify_provider_t *provider);
+
+/* Post a notification (safe from any task; runs under the UI lock). */
 void os_notify_post(const char *app_id, os_note_level_t level,
                     const char *title, const char *body);
+
+/* Pull the notification shade down. */
+void os_notify_open_shade(void);
+
+/* Unread count (for a status-bar indicator). Cleared when the shade opens. */
+int os_notify_unread(void);
 
 #ifdef __cplusplus
 }

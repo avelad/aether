@@ -23,12 +23,28 @@
 #include "esp_timer.h"
 #include "nvs.h"
 #include "os_core.h"
+#include "os_i18n.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
 
 #define CAL_DURATION_US (15 * 1000000LL)
+
+/* This app owns its strings; the OS only tells it the language. */
+enum { T_NAME, T_CAL, T_ROTATE, T_CALIBRATED, T_NOMAG, T_COUNT };
+static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
+    [OS_LANG_EN] = {"Compass", "Calibrate", "Rotate in a figure-8",
+                    "Calibrated", "no magnetometer"},
+    [OS_LANG_ES] = {"Brujula", "Calibrar", "Gira en forma de 8",
+                    "Calibrado", "sin magnetometro"},
+};
+static const char *T(int id)
+{
+    const char *s = STR[os_i18n_lang()][id];
+    return s ? s : STR[OS_LANG_EN][id];
+}
+static const char *compass_name(void) { return T(T_NAME); }
 
 static lv_obj_t   *s_needle;
 static lv_obj_t   *s_heading;
@@ -81,7 +97,7 @@ static void cal_start(lv_event_t *e)
     s_cal_end_us = esp_timer_get_time() + CAL_DURATION_US;
     for (int i = 0; i < 3; i++) { s_min[i] = 1e9f; s_max[i] = -1e9f; }
     lv_obj_add_state(s_cal_btn, LV_STATE_DISABLED);
-    lv_label_set_text(s_hint, "Rotate the device slowly in a figure-8...");
+    lv_label_set_text(s_hint, T(T_ROTATE));
 }
 
 static void cal_finish(void)
@@ -94,7 +110,7 @@ static void cal_finish(void)
     cal_save();
     s_calibrating = false;
     lv_obj_remove_state(s_cal_btn, LV_STATE_DISABLED);
-    lv_label_set_text(s_hint, "Calibrated");
+    lv_label_set_text(s_hint, T(T_CALIBRATED));
 }
 
 static void update_cb(lv_timer_t *t)
@@ -102,7 +118,7 @@ static void update_cb(lv_timer_t *t)
     (void)t;
     float m[3] = {0, 0, 0};
     if (!board_read_mag(&m[0], &m[1], &m[2])) {
-        lv_label_set_text(s_heading, "no magnetometer");
+        lv_label_set_text(s_heading, T(T_NOMAG));
         return;
     }
 
@@ -114,8 +130,8 @@ static void update_cb(lv_timer_t *t)
         int64_t left = (s_cal_end_us - esp_timer_get_time()) / 1000000LL;
         if (left <= 0) { cal_finish(); }
         else {
-            char b[48];
-            snprintf(b, sizeof(b), "Rotate... %llds", (long long)left);
+            char b[64];
+            snprintf(b, sizeof(b), "%s  %llds", T(T_ROTATE), (long long)left);
             lv_label_set_text(s_hint, b);
         }
         return;
@@ -176,7 +192,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_align(s_cal_btn, LV_ALIGN_BOTTOM_MID, 0, -16);
     lv_obj_add_event_cb(s_cal_btn, cal_start, LV_EVENT_CLICKED, NULL);
     lv_obj_t *cb_lbl = lv_label_create(s_cal_btn);
-    lv_label_set_text(cb_lbl, "Calibrate");
+    lv_label_set_text(cb_lbl, T(T_CAL));
 
     s_hint = lv_label_create(root);
     lv_obj_set_style_text_color(s_hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
@@ -198,7 +214,9 @@ static void on_destroy(void)
 
 static const os_app_t COMPASS_APP = {
     .id = "compass",
-    .name = "app.compass",
+    .name = compass_name,
+    .icon = LV_SYMBOL_GPS,
+    .color = 0xe5484d,
     .on_create = on_create,
     .on_destroy = on_destroy,
 };

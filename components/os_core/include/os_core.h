@@ -12,16 +12,19 @@ extern "C" {
 #endif
 
 typedef struct os_app {
-    const char *id;                    /* stable slug, e.g. "compass" */
-    const char *name;                  /* display name (i18n later)   */
-    void (*on_create)(lv_obj_t *root); /* build UI under `root`       */
-    void (*on_destroy)(void);          /* release resources           */
+    const char *id;                    /* stable slug, e.g. "compass"          */
+    const char *(*name)(void);         /* localized display name (app owns i18n) */
+    const char *icon;                  /* LVGL symbol, e.g. LV_SYMBOL_GPS       */
+    uint32_t    color;                 /* icon-tile accent 0xRRGGBB (0 = default) */
+    void (*on_create)(lv_obj_t *root); /* build UI under `root`                 */
+    void (*on_destroy)(void);          /* release resources                     */
 } os_app_t;
 
 /* Register an app (call before os_core_start; the descriptor must be static). */
 void os_app_register(const os_app_t *app);
 int  os_app_count(void);
 const os_app_t *os_app_at(int index);
+const os_app_t *os_app_find(const char *id);
 
 /* Build the shell and open the launcher. Call once, after os_ui_init(). */
 void os_core_start(void);

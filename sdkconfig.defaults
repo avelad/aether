@@ -37,9 +37,12 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 CONFIG_FREERTOS_HZ=1000
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 
-# --- LVGL widgets used by the shell (keyboard/textarea for os_input) ---
+# --- LVGL widgets + fonts used by the shell ---
 CONFIG_LV_USE_KEYBOARD=y
 CONFIG_LV_USE_TEXTAREA=y
+CONFIG_LV_FONT_MONTSERRAT_20=y
+CONFIG_LV_FONT_MONTSERRAT_28=y
+CONFIG_LV_FONT_MONTSERRAT_48=y
 
 # --- LILYGO driver v2.1.0: screen/camera macros come from main/Kconfig.projbuild
 #     (unprefixed names, as the driver's board headers expect) ---

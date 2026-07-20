@@ -13,6 +13,7 @@
 #include "os_core.h"
 #include "os_power.h"
 #include "os_i18n.h"
+#include "os_notify.h"
 #include "app_launcher.h"
 #include "app_compass.h"
 #include "app_settings.h"
@@ -52,4 +53,7 @@ void app_main(void)
     app_compass_register();
     app_settings_register();
     os_core_start();
+
+    os_notify_post("settings", OS_NOTE_INFO, "Welcome to Aether",
+                   "Swipe down or tap the top bar to see notifications");
 }
