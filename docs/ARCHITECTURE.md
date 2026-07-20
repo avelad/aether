@@ -464,6 +464,25 @@ Direct reuse of the `esp32-p4` project with the network/web/MAVLink layers remov
 
 No OTA-over-link: the co-processor is flashed on its own; the P4 just reads/writes the link.
 
+### 8.1 Co-processor dual-mode (proposed)
+
+The C6/C5 could run **either** the Remote ID sniffer **or** a normal Wi-Fi + Bluetooth stack
+(Espressif `esp-hosted` "network_adapter"), selectable by config. The two are **mutually
+exclusive** — a single 2.4 GHz radio can't do promiscuous RID capture and run the normal stack at
+once — so switching mode **reboots the co-processor** (and reconfigures the P4↔C6 transport: UART
++ `rid_link` for the sniffer, SDIO + esp-hosted for Normal). Two ways to build it:
+
+- **Quick:** two flashable C6 images (reuse Espressif's/LILYGO's prebuilt `network_adapter` for
+  Normal mode + our sniffer for RID mode); the P4 flashes the needed one on switch (seconds; flash
+  wear if switched often).
+- **Better:** one combined C6 firmware with a **boot-mode flag** — no reflash, just a co-processor
+  reboot into the chosen mode.
+
+Effect: **Normal mode re-enables wireless networking** (Wi-Fi Internet → online map tiles, OTA,
+NTP; BT peripherals like a keyboard/audio) — but only while *not* in Remote ID mode. Default =
+Remote ID (the device's purpose); Normal is opt-in. When Normal is active the Remote ID app is
+unavailable and Wi-Fi settings appear, and vice-versa. Pending a decision on whether to include it.
+
 ---
 
 ## 9. Meshtastic client service (`svc_mesh`) — subset design

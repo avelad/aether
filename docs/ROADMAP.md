@@ -47,9 +47,10 @@ presence and SD status; a file reads/writes on the SD. (AIR build is gated on th
 > owns the language only; cold-restart to switch); **Settings** app (iOS grouped list).
 >
 > **Planned (from the UI review of `lilygobox-espidf` — decisions taken, to implement on go):**
-> - **Boot flow:** startup **animation/splash** → **first-boot** (once): asks the **device name**
->   (kept for networking) and **whether to enable the lock screen** → then always **Home**. Later
->   boots honor the saved prefs.
+> - **Boot flow:** startup **animation/splash** → **first-boot** (once): **① language** (applied
+>   immediately, **no restart** — it's chosen before the UI is built), **② device name** (kept for
+>   networking), **③ enable lock screen?** → then always **Home**. Later boots honor the saved prefs.
+>   A *later* language change from Settings still cold-restarts (the UI is already built).
 > - **Control center** (combined Android shade): a **3-state ringer** tile (Sound → Vibrate →
 >   Silent), **rotation-lock**, **Remote ID bg**, **Meshtastic bg**, plus **brightness + volume**
 >   sliders. Volume wires the **ES8311 codec** (`board_set_volume`/`board_mute`) — done now.
@@ -215,6 +216,12 @@ card UID; IR learns and replays a remote button.
 
 ## Deferred / backlog
 
+- **C6/C5 dual-mode (proposed — pending decision):** let the co-processor run **either** the
+  Remote ID sniffer **or** a normal Wi-Fi + Bluetooth stack (`esp-hosted`), chosen by config —
+  mutually exclusive (one 2.4 GHz radio), switching reboots the co-processor. Unlocks Wi-Fi
+  Internet (online map tiles, OTA, NTP) + BT peripherals when *not* sniffing. Two builds: quick =
+  two flashable C6 images (reuse Espressif's prebuilt `network_adapter` for Normal mode); better =
+  one combined C6 firmware with a boot-mode flag (no reflash). See ARCHITECTURE §8.
 - Meshtastic PKC DMs, multi-channel, telemetry (Phase 5 v2).
 - **Keyboard accessory RF apps:** the physical keyboard itself lands in Phase 1; still backlog are
   the RF apps it unlocks on the base board — **sub-GHz (CC1101)**, **2.4 GHz (nRF24L01)**, and NFC
