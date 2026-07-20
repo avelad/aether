@@ -47,14 +47,23 @@ presence and SD status; a file reads/writes on the SD. (AIR build is gated on th
 > owns the language only; cold-restart to switch); **Settings** app (iOS grouped list).
 >
 > **Planned (from the UI review of `lilygobox-espidf` — decisions taken, to implement on go):**
-> **control center** (combined Android shade: quick tiles for silence/DND, **rotation-lock**,
-> **Remote ID bg**, **Meshtastic bg**, plus **brightness + volume** sliders) → volume wires the
-> **ES8311 codec** (`board_set_volume`/`board_mute`); a **navigation stack** in `os_core`
-> (list→detail push/pop + edge-back gesture) so **Settings becomes a list of sections → detail
-> screens**; **lock screen**; **first-boot setup** (asks for a **device name**, kept for the future
-> Ethernet/network features) — which brings the **on-screen keyboard forward now**, with
-> **per-language layouts** (QWERTY/AZERTY/QWERTZ…). Still open: physical keyboard + landscape-while-
-> typing (accessory), per-app notification mute, `os_storage` helper, and on-device validation.
+> - **Boot flow:** startup **animation/splash** → **first-boot** (once): asks the **device name**
+>   (kept for networking) and **whether to enable the lock screen** → then always **Home**. Later
+>   boots honor the saved prefs.
+> - **Control center** (combined Android shade): a **3-state ringer** tile (Sound → Vibrate →
+>   Silent), **rotation-lock**, **Remote ID bg**, **Meshtastic bg**, plus **brightness + volume**
+>   sliders. Volume wires the **ES8311 codec** (`board_set_volume`/`board_mute`) — done now.
+> - **Navigation stack** in `os_core` (list→detail push/pop + edge-back gesture) → **Settings is a
+>   list of sections → detail screens**.
+> - **Lock screen**, customizable in Settings (on/off, wallpaper/clock, optional numeric **PIN**;
+>   swipe-to-unlock by default).
+> - **On-screen keyboard now**, with **per-language layouts** including accented letters
+>   (ES **ñ**, FR AZERTY + ç/accents, DE QWERTZ + ä/ö/ü…).
+> - **Networking — Ethernet (base board only, runtime-gated):** DHCP over IP101, **SNTP time**
+>   when connected, and a **connection-info** screen in Settings. (Air has no Ethernet.)
+>
+> Still open: physical keyboard + landscape-while-typing (accessory), per-app notification mute,
+> `os_storage` helper, and on-device validation.
 
 The app framework and everything non-app-specific.
 

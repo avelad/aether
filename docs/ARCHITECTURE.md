@@ -32,9 +32,11 @@ This is the source of truth for the system design; the delivery plan lives in
 
 - No web server / remote UI (Remote ID gets a *local* LVGL UI, unlike the `esp32-p4` origin).
 - No OTA-over-link to the co-processor. The C6/C5 sniffer is flashed directly and independently.
-- **No general-purpose networking / no over-the-air updates.** The C6/C5 is only Remote ID and
-  LoRa is only Meshtastic, so there is no Wi-Fi/Internet path: time comes from GPS (§7.1), maps
-  are pre-loaded on SD, and firmware updates are over cable (§7.7).
+- **No general-purpose networking over the radios / no over-the-air updates.** The C6/C5 is only
+  Remote ID and LoRa is only Meshtastic, so neither gives an Internet path. The **base board's wired
+  Ethernet** is the one exception: when connected it provides **SNTP time** and a connection-info
+  screen (runtime-gated; the AIR has no Ethernet). Maps are still pre-loaded on SD, and firmware
+  updates are still over cable (§7.7).
 - No full Meshtastic node (no MQTT / modules / admin). We implement a **client subset** — see §9.
 
 ---
@@ -345,8 +347,9 @@ A typed key/value model persisted in **NVS**, with a Settings app rendering it. 
   gain) + primary channel name/PSK — defaulting to the "SFNarrow" preset (§9); Remote ID TTL and
   log-to-SD.
 - **Language:** UI language (see 7.2).
-- **Time:** set from **GPS/GNSS** with a **configurable sync interval**; the RTC (PCF8563 on base)
-  holds time between fixes; timezone; manual override as fallback (no NTP — no network).
+- **Time:** set from **GPS/GNSS** (configurable sync interval) or **SNTP over Ethernet** when the
+  base board is connected; the RTC (PCF8563 on base) holds time between syncs; timezone; manual
+  override as fallback.
 - **Info:** model + firmware version, battery % (BQ27220 / AXP517), SD free space, co-processor
   firmware version, chip temps.
 - **Power:** sleep timeout, sleep level.
