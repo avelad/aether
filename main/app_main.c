@@ -15,11 +15,25 @@
 #include "os_i18n.h"
 #include "os_notify.h"
 #include "os_audio.h"
+#include "os_input.h"
+#include "os_setup.h"
 #include "app_launcher.h"
 #include "app_compass.h"
 #include "app_settings.h"
 
 static const char *TAG = "aether";
+
+/* Called once the splash + first-boot wizard finish: build the shell. */
+static void start_shell(void)
+{
+    app_launcher_register();
+    app_compass_register();
+    app_settings_register();
+    os_core_start();
+
+    os_notify_post("settings", OS_NOTE_INFO, "Welcome to Aether",
+                   "Swipe down or tap the top bar to see notifications");
+}
 
 void app_main(void)
 {
@@ -49,13 +63,8 @@ void app_main(void)
     }
     os_power_init();  /* screen auto-off + brightness */
     os_audio_init();  /* volume + ringer */
+    os_input_init();  /* shared keyboard (needed by the first-boot wizard) */
 
-    /* Register the available apps, then start the shell (opens the launcher). */
-    app_launcher_register();
-    app_compass_register();
-    app_settings_register();
-    os_core_start();
-
-    os_notify_post("settings", OS_NOTE_INFO, "Welcome to Aether",
-                   "Swipe down or tap the top bar to see notifications");
+    /* Splash -> first-boot wizard (once) -> start_shell(). */
+    os_setup_start(start_shell);
 }
