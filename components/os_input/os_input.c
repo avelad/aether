@@ -1,54 +1,319 @@
 #include "os_input.h"
 
+#include <string.h>
+
 #include "os_i18n.h"
 
+/* Screen is 540x1168 portrait; a ~420 px keyboard leaves the field visible. */
 #define KB_H 420
 
 static lv_obj_t *s_keyboard;
-static lv_obj_t *s_accent_bar;
+static lv_obj_t *s_popover;   /* iOS-style accent picker, spawned on long-press */
+static uint32_t  s_active_btn = LV_BUTTONMATRIX_BUTTON_NONE;
+static bool      s_long_fired;
 
-/* Per-language accent keys inserted into the focused textarea. The default UI
- * font (os_ui) carries the Latin-1 range so these render. */
-static const char *ACC_ES[] = {"ñ", "á", "é", "í", "ó", "ú", "ü"};
-static const char *ACC_FR[] = {"à", "â", "ç", "é", "è", "ê", "î", "ô"};
-static const char *ACC_DE[] = {"ä", "ö", "ü", "ß"};
-static const char *ACC_IT[] = {"à", "è", "é", "ì", "ò", "ù"};
-static const char *ACC_PT[] = {"ã", "á", "â", "ç", "é", "ê", "õ", "ó"};
+/* ==========================================================================
+ * 1. Layouts — real per-language maps (QWERTY / AZERTY / QWERTZ), iOS-like.
+ *    Case switch uses the arrow glyph (LV_SYMBOL_UP/DOWN); "123"/"abc" swap
+ *    the symbol page. All handled by keyboard_event() below (the stock
+ *    lv_keyboard handler is removed so we own insertion timing).
+ * ========================================================================== */
 
-static const char *const *accents_for(os_lang_t lang, int *count)
+#define BOTTOM_LETTERS "123", ",", " ", ".", LV_SYMBOL_OK, ""
+#define BOTTOM_SYMBOLS "abc", ",", " ", ".", LV_SYMBOL_OK, ""
+
+/* --- English / Italian (QWERTY) --- */
+static const char *const map_en_lc[] = {
+    "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
+    "a", "s", "d", "f", "g", "h", "j", "k", "l", "\n",
+    LV_SYMBOL_UP, "z", "x", "c", "v", "b", "n", "m", LV_SYMBOL_BACKSPACE, "\n",
+    BOTTOM_LETTERS};
+static const char *const map_en_uc[] = {
+    "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "\n",
+    "A", "S", "D", "F", "G", "H", "J", "K", "L", "\n",
+    LV_SYMBOL_DOWN, "Z", "X", "C", "V", "B", "N", "M", LV_SYMBOL_BACKSPACE, "\n",
+    BOTTOM_LETTERS};
+static const lv_buttonmatrix_ctrl_t ctrl_en[] = {
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1,
+    2, 1, 1, 1, 1, 1, 1, 1, 2,
+    2, 1, 5, 1, 2};
+
+/* --- Spanish (QWERTY + ñ) --- */
+static const char *const map_es_lc[] = {
+    "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
+    "a", "s", "d", "f", "g", "h", "j", "k", "l", "ñ", "\n",
+    LV_SYMBOL_UP, "z", "x", "c", "v", "b", "n", "m", LV_SYMBOL_BACKSPACE, "\n",
+    BOTTOM_LETTERS};
+static const char *const map_es_uc[] = {
+    "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "\n",
+    "A", "S", "D", "F", "G", "H", "J", "K", "L", "Ñ", "\n",
+    LV_SYMBOL_DOWN, "Z", "X", "C", "V", "B", "N", "M", LV_SYMBOL_BACKSPACE, "\n",
+    BOTTOM_LETTERS};
+
+/* --- Portuguese (QWERTY + ç) --- */
+static const char *const map_pt_lc[] = {
+    "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
+    "a", "s", "d", "f", "g", "h", "j", "k", "l", "ç", "\n",
+    LV_SYMBOL_UP, "z", "x", "c", "v", "b", "n", "m", LV_SYMBOL_BACKSPACE, "\n",
+    BOTTOM_LETTERS};
+static const char *const map_pt_uc[] = {
+    "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "\n",
+    "A", "S", "D", "F", "G", "H", "J", "K", "L", "Ç", "\n",
+    LV_SYMBOL_DOWN, "Z", "X", "C", "V", "B", "N", "M", LV_SYMBOL_BACKSPACE, "\n",
+    BOTTOM_LETTERS};
+
+/* --- French (AZERTY + ç) --- */
+static const char *const map_fr_lc[] = {
+    "a", "z", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
+    "q", "s", "d", "f", "g", "h", "j", "k", "l", "m", "\n",
+    LV_SYMBOL_UP, "w", "x", "c", "v", "b", "n", "ç", LV_SYMBOL_BACKSPACE, "\n",
+    BOTTOM_LETTERS};
+static const char *const map_fr_uc[] = {
+    "A", "Z", "E", "R", "T", "Y", "U", "I", "O", "P", "\n",
+    "Q", "S", "D", "F", "G", "H", "J", "K", "L", "M", "\n",
+    LV_SYMBOL_DOWN, "W", "X", "C", "V", "B", "N", "Ç", LV_SYMBOL_BACKSPACE, "\n",
+    BOTTOM_LETTERS};
+
+/* Shared ctrl for the 10/10/9/5 pages (ES, PT, FR). */
+static const lv_buttonmatrix_ctrl_t ctrl_10[] = {
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    2, 1, 1, 1, 1, 1, 1, 1, 2,
+    2, 1, 5, 1, 2};
+
+/* --- German (QWERTZ + ä ö ü ß) --- */
+static const char *const map_de_lc[] = {
+    "q", "w", "e", "r", "t", "z", "u", "i", "o", "p", "ü", "\n",
+    "a", "s", "d", "f", "g", "h", "j", "k", "l", "ö", "ä", "\n",
+    LV_SYMBOL_UP, "y", "x", "c", "v", "b", "n", "m", "ß", LV_SYMBOL_BACKSPACE, "\n",
+    BOTTOM_LETTERS};
+static const char *const map_de_uc[] = {
+    "Q", "W", "E", "R", "T", "Z", "U", "I", "O", "P", "Ü", "\n",
+    "A", "S", "D", "F", "G", "H", "J", "K", "L", "Ö", "Ä", "\n",
+    LV_SYMBOL_DOWN, "Y", "X", "C", "V", "B", "N", "M", "ß", LV_SYMBOL_BACKSPACE, "\n",
+    BOTTOM_LETTERS};
+static const lv_buttonmatrix_ctrl_t ctrl_de[] = {
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    2, 1, 1, 1, 1, 1, 1, 1, 1, 2,
+    2, 1, 5, 1, 2};
+
+/* --- Symbols / numbers (shared) --- */
+static const char *const map_sym[] = {
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
+    "@", "#", "$", "_", "&", "-", "+", "(", ")", "/", "\n",
+    "*", "\"", "'", ":", ";", "!", "?", LV_SYMBOL_BACKSPACE, "\n",
+    BOTTOM_SYMBOLS};
+static const lv_buttonmatrix_ctrl_t ctrl_sym[] = {
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 2,
+    2, 1, 5, 1, 2};
+
+static void apply_language_map(os_lang_t lang)
 {
+    if (!s_keyboard) return;
+    lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_SPECIAL, map_sym, ctrl_sym);
+
     switch (lang) {
-        case OS_LANG_ES: *count = 7; return ACC_ES;
-        case OS_LANG_FR: *count = 8; return ACC_FR;
-        case OS_LANG_DE: *count = 4; return ACC_DE;
-        case OS_LANG_IT: *count = 6; return ACC_IT;
-        case OS_LANG_PT: *count = 8; return ACC_PT;
-        default:         *count = 0; return NULL;
+        case OS_LANG_ES:
+            lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER, map_es_lc, ctrl_10);
+            lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_TEXT_UPPER, map_es_uc, ctrl_10);
+            break;
+        case OS_LANG_PT:
+            lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER, map_pt_lc, ctrl_10);
+            lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_TEXT_UPPER, map_pt_uc, ctrl_10);
+            break;
+        case OS_LANG_FR:
+            lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER, map_fr_lc, ctrl_10);
+            lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_TEXT_UPPER, map_fr_uc, ctrl_10);
+            break;
+        case OS_LANG_DE:
+            lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER, map_de_lc, ctrl_de);
+            lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_TEXT_UPPER, map_de_uc, ctrl_de);
+            break;
+        default:  /* EN, IT — plain QWERTY, accents via long-press */
+            lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER, map_en_lc, ctrl_en);
+            lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_TEXT_UPPER, map_en_uc, ctrl_en);
+            break;
     }
 }
 
+/* ==========================================================================
+ * 2. Long-press accent popover (á à â …). The base letter is a single ASCII
+ *    char in the map, so we switch on it. Latin-1 range only (the UI font
+ *    covers 0xA0-0xFF); œ/Œ are intentionally omitted.
+ * ========================================================================== */
+static const char *acc_a_lc[] = {"á", "à", "â", "ä", "ã", "å", "æ", ""};
+static const char *acc_e_lc[] = {"é", "è", "ê", "ë", ""};
+static const char *acc_i_lc[] = {"í", "ì", "î", "ï", ""};
+static const char *acc_o_lc[] = {"ó", "ò", "ô", "ö", "õ", ""};
+static const char *acc_u_lc[] = {"ú", "ù", "û", "ü", ""};
+static const char *acc_n_lc[] = {"ñ", ""};
+static const char *acc_c_lc[] = {"ç", ""};
+static const char *acc_a_uc[] = {"Á", "À", "Â", "Ä", "Ã", "Å", "Æ", ""};
+static const char *acc_e_uc[] = {"É", "È", "Ê", "Ë", ""};
+static const char *acc_i_uc[] = {"Í", "Ì", "Î", "Ï", ""};
+static const char *acc_o_uc[] = {"Ó", "Ò", "Ô", "Ö", "Õ", ""};
+static const char *acc_u_uc[] = {"Ú", "Ù", "Û", "Ü", ""};
+static const char *acc_n_uc[] = {"Ñ", ""};
+static const char *acc_c_uc[] = {"Ç", ""};
+
+static const char **accents_for(const char *txt)
+{
+    if (!txt || strlen(txt) != 1) return NULL;
+    switch (txt[0]) {
+        case 'a': return acc_a_lc;  case 'A': return acc_a_uc;
+        case 'e': return acc_e_lc;  case 'E': return acc_e_uc;
+        case 'i': return acc_i_lc;  case 'I': return acc_i_uc;
+        case 'o': return acc_o_lc;  case 'O': return acc_o_uc;
+        case 'u': return acc_u_lc;  case 'U': return acc_u_uc;
+        case 'n': return acc_n_lc;  case 'N': return acc_n_uc;
+        case 'c': return acc_c_lc;  case 'C': return acc_c_uc;
+        default:  return NULL;
+    }
+}
+
+static void close_popover(void)
+{
+    if (s_popover) {
+        lv_obj_delete(s_popover);
+        s_popover = NULL;
+    }
+}
+
+static void popover_event_cb(lv_event_t *e)
+{
+    if (lv_event_get_code(e) != LV_EVENT_VALUE_CHANGED) return;
+    lv_obj_t *btnm = lv_event_get_target(e);
+    uint32_t id = lv_buttonmatrix_get_selected_button(btnm);
+    const char *txt = lv_buttonmatrix_get_button_text(btnm, id);
+    lv_obj_t *ta = lv_keyboard_get_textarea(s_keyboard);
+    if (ta && txt && txt[0]) lv_textarea_add_text(ta, txt);
+    close_popover();
+}
+
+static void spawn_accent_popover(const char **accents)
+{
+    close_popover();
+
+    int count = 0;
+    while (accents[count][0] != '\0') count++;
+    if (count == 0) return;
+
+    s_popover = lv_buttonmatrix_create(lv_layer_top());
+    lv_buttonmatrix_set_map(s_popover, (const char **)accents);
+    lv_obj_remove_flag(s_popover, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+
+    lv_obj_set_style_bg_color(s_popover, lv_color_hex(0x2d333b), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_popover, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_popover, lv_color_hex(0x444c56), LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_popover, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_popover, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_popover, 4, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(s_popover, 4, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s_popover, 24, LV_PART_MAIN);
+    lv_obj_set_style_shadow_opa(s_popover, LV_OPA_40, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_popover, lv_color_hex(0x1f6feb), LV_PART_ITEMS);
+    lv_obj_set_style_bg_opa(s_popover, LV_OPA_TRANSP, LV_PART_ITEMS);
+    lv_obj_set_style_text_color(s_popover, lv_color_hex(0xffffff), LV_PART_ITEMS);
+    lv_obj_set_style_radius(s_popover, 8, LV_PART_ITEMS);
+    lv_obj_set_style_bg_opa(s_popover, LV_OPA_COVER, LV_PART_ITEMS | LV_STATE_PRESSED);
+
+    const int btn_w = 46, h = 60;
+    int w = btn_w * count + 4 * (count + 1);
+    lv_obj_set_size(s_popover, w, h);
+
+    /* Float above the finger that opened it. */
+    lv_point_t p = {LV_HOR_RES / 2, LV_VER_RES};
+    lv_indev_t *indev = lv_indev_active();
+    if (indev) lv_indev_get_point(indev, &p);
+
+    lv_coord_t x = p.x - w / 2;
+    lv_coord_t y = p.y - h - 24;
+    if (x < 8) x = 8;
+    if (x + w > LV_HOR_RES - 8) x = LV_HOR_RES - w - 8;
+    if (y < 8) y = 8;
+    lv_obj_set_pos(s_popover, x, y);
+
+    lv_obj_add_event_cb(s_popover, popover_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+}
+
+/* ==========================================================================
+ * 3. Keyboard driving (our own handler, so tap = base char, hold = accents).
+ * ========================================================================== */
 static void show_kb(bool show)
 {
     if (show) {
         lv_obj_remove_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
-        if (s_accent_bar) lv_obj_remove_flag(s_accent_bar, LV_OBJ_FLAG_HIDDEN);
     } else {
+        close_popover();
         lv_obj_add_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
-        if (s_accent_bar) lv_obj_add_flag(s_accent_bar, LV_OBJ_FLAG_HIDDEN);
     }
 }
 
-static void accent_cb(lv_event_t *e)
+static void handle_key(const char *txt)
 {
-    const char *ch = (const char *)lv_event_get_user_data(e);
+    if (!txt || !txt[0]) return;
     lv_obj_t *ta = lv_keyboard_get_textarea(s_keyboard);
-    if (ta != NULL) lv_textarea_add_text(ta, ch);
+
+    if (strcmp(txt, "123") == 0) {
+        lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_SPECIAL);
+    } else if (strcmp(txt, "abc") == 0) {
+        lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
+    } else if (strcmp(txt, LV_SYMBOL_UP) == 0) {
+        lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_TEXT_UPPER);
+    } else if (strcmp(txt, LV_SYMBOL_DOWN) == 0) {
+        lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
+    } else if (strcmp(txt, LV_SYMBOL_OK) == 0) {
+        show_kb(false);
+    } else if (!ta) {
+        return;
+    } else if (strcmp(txt, LV_SYMBOL_BACKSPACE) == 0) {
+        lv_textarea_delete_char(ta);
+    } else {
+        lv_textarea_add_text(ta, txt);
+    }
 }
 
 static void keyboard_event(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
-    if (code == LV_EVENT_READY || code == LV_EVENT_CANCEL) show_kb(false);
+    lv_obj_t *kb = lv_event_get_target(e);
+
+    switch (code) {
+        case LV_EVENT_PRESSED:
+            s_long_fired = false;
+            if (s_popover) close_popover();
+            break;
+
+        case LV_EVENT_VALUE_CHANGED:  /* selection settled on a key */
+            s_active_btn = lv_buttonmatrix_get_selected_button(kb);
+            break;
+
+        case LV_EVENT_LONG_PRESSED: {
+            uint32_t id = lv_buttonmatrix_get_selected_button(kb);
+            if (id == LV_BUTTONMATRIX_BUTTON_NONE) break;
+            const char **acc = accents_for(lv_buttonmatrix_get_button_text(kb, id));
+            if (acc) {
+                s_long_fired = true;   /* suppress the base char on release */
+                spawn_accent_popover(acc);
+            }
+            break;
+        }
+
+        case LV_EVENT_RELEASED:
+            if (!s_long_fired && !s_popover &&
+                s_active_btn != LV_BUTTONMATRIX_BUTTON_NONE) {
+                handle_key(lv_buttonmatrix_get_button_text(kb, s_active_btn));
+            }
+            s_active_btn = LV_BUTTONMATRIX_BUTTON_NONE;
+            break;
+
+        default:
+            break;
+    }
 }
 
 static void textarea_event(lv_event_t *e)
@@ -56,6 +321,8 @@ static void textarea_event(lv_event_t *e)
     lv_event_code_t code = lv_event_get_code(e);
     lv_obj_t *ta = lv_event_get_target(e);
     if (code == LV_EVENT_FOCUSED) {
+        apply_language_map(os_i18n_lang());  /* match the active language */
+        lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
         lv_keyboard_set_textarea(s_keyboard, ta);
         show_kb(true);
     } else if (code == LV_EVENT_DEFOCUSED) {
@@ -71,37 +338,12 @@ void os_input_init(void)
     lv_obj_set_size(s_keyboard, LV_PCT(100), KB_H);
     lv_obj_align(s_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_add_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
+
+    /* Own the key handling: drop the stock handler that types on press. */
+    lv_obj_remove_event_cb(s_keyboard, lv_keyboard_def_event_cb);
     lv_obj_add_event_cb(s_keyboard, keyboard_event, LV_EVENT_ALL, NULL);
 
-    int n;
-    const char *const *acc = accents_for(os_i18n_lang(), &n);
-    if (n <= 0) return;
-
-    s_accent_bar = lv_obj_create(lv_layer_top());
-    lv_obj_set_size(s_accent_bar, LV_PCT(100), 44);
-    lv_obj_align(s_accent_bar, LV_ALIGN_BOTTOM_MID, 0, -KB_H);
-    lv_obj_set_style_bg_color(s_accent_bar, lv_color_hex(0x1c1f26), LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_accent_bar, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_accent_bar, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_accent_bar, 4, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(s_accent_bar, 4, LV_PART_MAIN);
-    lv_obj_set_flex_flow(s_accent_bar, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(s_accent_bar, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(s_accent_bar, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_accent_bar, LV_OBJ_FLAG_HIDDEN);
-
-    for (int i = 0; i < n; i++) {
-        lv_obj_t *b = lv_button_create(s_accent_bar);
-        lv_obj_set_size(b, 36, 36);
-        lv_obj_set_style_bg_color(b, lv_color_hex(0x30363d), LV_PART_MAIN);
-        lv_obj_set_style_radius(b, 6, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-        lv_obj_add_event_cb(b, accent_cb, LV_EVENT_CLICKED, (void *)acc[i]);
-        lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, acc[i]);
-        lv_obj_center(l);
-    }
+    apply_language_map(os_i18n_lang());
 }
 
 void os_input_bind(lv_obj_t *textarea)
