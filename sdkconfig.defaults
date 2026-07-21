@@ -44,6 +44,11 @@ CONFIG_LV_FONT_MONTSERRAT_20=y
 CONFIG_LV_FONT_MONTSERRAT_28=y
 CONFIG_LV_FONT_MONTSERRAT_48=y
 
+# Image decoders — needed to render embedded MP3 cover art (ID3 APIC), which is
+# almost always JPEG, occasionally PNG. Both accept encoded data from memory.
+CONFIG_LV_USE_TJPGD=y
+CONFIG_LV_USE_LODEPNG=y
+
 # --- LILYGO driver v2.1.0: screen/camera macros come from main/Kconfig.projbuild
 #     (unprefixed names, as the driver's board headers expect) ---
 # Base target. The driver's Kconfig defaults to T_GLASSES_P4, so pin ours here or

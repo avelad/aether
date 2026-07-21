@@ -15,6 +15,7 @@
 #include <sys/stat.h>
 
 #include "board.h"
+#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mp3dec.h"
@@ -55,6 +56,9 @@ typedef struct {
     char     album[TAG_LEN];
     bool     is_mp3;
     uint32_t id3_skip;   /* bytes of ID3v2 to skip before the first frame */
+    uint32_t art_off;    /* file offset of embedded APIC image data (0 = none) */
+    uint32_t art_len;
+    uint8_t  art_type;   /* APIC picture type; 3 = front cover */
 } track_t;
 
 static char    s_dir[PATHBUF] = ROOT_DIR;
@@ -139,6 +143,47 @@ static void v1_field(const uint8_t *src, int len, char *out, size_t cap)
     *p = '\0';
 }
 
+/* APIC = attached picture. Layout: encoding, MIME (NUL-term), picture type,
+ * description (NUL-term in that encoding), then the image bytes. A MIME of
+ * "-->" means the frame holds a URL instead of an image — we skip those. */
+static void apic_frame(FILE *f, track_t *t, uint32_t fsize)
+{
+    long start = ftell(f);
+    uint8_t hb[320];
+    uint32_t n = fsize < sizeof(hb) ? fsize : (uint32_t)sizeof(hb);
+    if (fread(hb, 1, n, f) != n) { fseek(f, start + (long)fsize, SEEK_SET); return; }
+
+    uint32_t i = 0;
+    uint8_t enc = hb[i++];
+
+    uint32_t mime0 = i;
+    while (i < n && hb[i]) i++;
+    bool link = (i - mime0 == 3) && memcmp(&hb[mime0], "-->", 3) == 0;
+    if (i >= n) { fseek(f, start + (long)fsize, SEEK_SET); return; }
+    i++;                                    /* NUL after MIME */
+    if (i >= n) { fseek(f, start + (long)fsize, SEEK_SET); return; }
+    uint8_t pic_type = hb[i++];
+
+    if (enc == 1 || enc == 2) {             /* UTF-16 description: 2-byte NUL */
+        while (i + 1 < n && (hb[i] || hb[i + 1])) i += 2;
+        i += 2;
+    } else {
+        while (i < n && hb[i]) i++;
+        i++;
+    }
+
+    if (!link && i < n && fsize > i) {
+        /* keep the first picture, but upgrade to the front cover if we see it */
+        bool better = (t->art_len == 0) || (pic_type == 3 && t->art_type != 3);
+        if (better) {
+            t->art_off = (uint32_t)start + i;
+            t->art_len = fsize - i;
+            t->art_type = pic_type;
+        }
+    }
+    fseek(f, start + (long)fsize, SEEK_SET);
+}
+
 static void id3_read(FILE *f, track_t *t)
 {
     uint8_t h[10];
@@ -160,6 +205,11 @@ static void id3_read(FILE *f, track_t *t)
 
                 char id[5] = {(char)fh[0], (char)fh[1], (char)fh[2], (char)fh[3], 0};
                 bool want = !strcmp(id, "TIT2") || !strcmp(id, "TPE1") || !strcmp(id, "TALB");
+                if (!strcmp(id, "APIC")) {
+                    apic_frame(f, t, fsize);
+                    pos += fsize;
+                    continue;
+                }
                 if (want) {
                     uint8_t buf[160];
                     uint32_t n = fsize > sizeof(buf) ? (uint32_t)sizeof(buf) : fsize;
@@ -437,6 +487,79 @@ static void player_stop(void)
 
 /* ================= now playing ================= */
 
+#define ART_BOX 140
+#define ART_MAX (512 * 1024)
+
+static uint8_t       *s_art_buf;
+static lv_image_dsc_t s_art_dsc;
+static int            s_art_shown = -1;
+
+/* Dimensions straight from the encoded bytes: LVGL needs w/h in the descriptor
+ * before its decoder opens an in-memory (VARIABLE) image. */
+static bool image_size(const uint8_t *d, size_t n, uint32_t *w, uint32_t *h)
+{
+    if (n > 24 && d[0] == 0x89 && memcmp(d + 1, "PNG", 3) == 0) {
+        *w = be32(d + 16);
+        *h = be32(d + 20);
+        return *w && *h;
+    }
+    if (n > 4 && d[0] == 0xFF && d[1] == 0xD8) {          /* JPEG: walk to a SOFn */
+        size_t i = 2;
+        while (i + 9 < n) {
+            if (d[i] != 0xFF) { i++; continue; }
+            uint8_t m = d[i + 1];
+            if (m == 0xD8 || m == 0x01 || (m >= 0xD0 && m <= 0xD7)) { i += 2; continue; }
+            uint32_t seg = ((uint32_t)d[i + 2] << 8) | d[i + 3];
+            if (m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) {
+                *h = ((uint32_t)d[i + 5] << 8) | d[i + 6];
+                *w = ((uint32_t)d[i + 7] << 8) | d[i + 8];
+                return *w && *h;
+            }
+            if (seg < 2) break;
+            i += 2 + seg;
+        }
+    }
+    return false;
+}
+
+static void free_art(void)
+{
+    if (s_art_buf) { free(s_art_buf); s_art_buf = NULL; }
+    memset(&s_art_dsc, 0, sizeof(s_art_dsc));
+}
+
+static bool load_art(const track_t *t)
+{
+    free_art();
+    if (!t->is_mp3 || t->art_len == 0 || t->art_len > ART_MAX) return false;
+
+    char path[PATHBUF + NAME_LEN];
+    snprintf(path, sizeof(path), "%s/%s", s_dir, t->file);
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+
+    s_art_buf = heap_caps_malloc(t->art_len, MALLOC_CAP_SPIRAM);
+    if (!s_art_buf) s_art_buf = heap_caps_malloc(t->art_len, MALLOC_CAP_DEFAULT);
+    if (!s_art_buf) { fclose(f); return false; }
+
+    fseek(f, (long)t->art_off, SEEK_SET);
+    size_t got = fread(s_art_buf, 1, t->art_len, f);
+    fclose(f);
+
+    uint32_t w = 0, h = 0;
+    if (got != t->art_len || !image_size(s_art_buf, got, &w, &h)) { free_art(); return false; }
+
+    s_art_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    s_art_dsc.header.cf = LV_COLOR_FORMAT_RAW;   /* encoded; the decoder sniffs it */
+    s_art_dsc.header.w = (uint16_t)w;
+    s_art_dsc.header.h = (uint16_t)h;
+    s_art_dsc.data = s_art_buf;
+    s_art_dsc.data_size = got;
+    return true;
+}
+
+static lv_obj_t   *s_art_img;
+static lv_obj_t   *s_art_note;
 static lv_obj_t   *s_title;
 static lv_obj_t   *s_artist;
 static lv_obj_t   *s_album;
@@ -451,10 +574,32 @@ static void mmss(uint32_t sec, char *out, size_t n)
     snprintf(out, n, "%u:%02u", (unsigned)(sec / 60), (unsigned)(sec % 60));
 }
 
+/* Swap the cover when the track changes (runs in the LVGL timer, so it is safe
+ * to touch widgets here). */
+static void refresh_art(void)
+{
+    if (!s_art_img || s_art_shown == s_index) return;
+    s_art_shown = s_index;
+
+    if (s_count > 0 && load_art(&s_tracks[s_index])) {
+        lv_image_set_src(s_art_img, &s_art_dsc);
+        uint32_t big = s_art_dsc.header.w > s_art_dsc.header.h ? s_art_dsc.header.w
+                                                              : s_art_dsc.header.h;
+        uint32_t zoom = big ? (256u * ART_BOX) / big : 256u;
+        lv_image_set_scale(s_art_img, zoom ? zoom : 1);
+        lv_obj_remove_flag(s_art_img, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_art_note, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(s_art_img, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(s_art_note, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
 static void ui_tick(lv_timer_t *t)
 {
     (void)t;
     if (!s_title || s_count == 0) return;
+    refresh_art();
     const track_t *tr = &s_tracks[s_index];
     lv_label_set_text(s_title, disp_title(tr));
     lv_label_set_text(s_artist, tr->artist[0] ? tr->artist : T(M_UNKNOWN));
@@ -519,15 +664,23 @@ static void now_playing(lv_obj_t *root)
                           LV_FLEX_ALIGN_CENTER);
 
     lv_obj_t *art = lv_obj_create(root);
-    lv_obj_set_size(art, 140, 140);
+    lv_obj_set_size(art, ART_BOX, ART_BOX);
     lv_obj_set_style_radius(art, 18, LV_PART_MAIN);
     lv_obj_set_style_bg_color(art, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_border_width(art, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(art, 0, LV_PART_MAIN);
+    lv_obj_set_style_clip_corner(art, true, LV_PART_MAIN);
     lv_obj_remove_flag(art, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *note = lv_label_create(art);
-    lv_label_set_text(note, LV_SYMBOL_AUDIO);
-    lv_obj_set_style_text_color(note, lv_color_hex(0x4c8dff), LV_PART_MAIN);
-    lv_obj_center(note);
+
+    s_art_note = lv_label_create(art);
+    lv_label_set_text(s_art_note, LV_SYMBOL_AUDIO);
+    lv_obj_set_style_text_color(s_art_note, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_center(s_art_note);
+
+    s_art_img = lv_image_create(art);           /* embedded ID3 cover, when present */
+    lv_obj_center(s_art_img);
+    lv_obj_add_flag(s_art_img, LV_OBJ_FLAG_HIDDEN);
+    s_art_shown = -1;
 
     s_title  = meta_label(root, 0xffffff);
     s_artist = meta_label(root, 0x9aa4b2);
@@ -583,6 +736,9 @@ static void now_playing(lv_obj_t *root)
 static void now_playing_destroy(void)
 {
     if (s_ui_timer) { lv_timer_delete(s_ui_timer); s_ui_timer = NULL; }
+    free_art();
+    s_art_shown = -1;
+    s_art_img = s_art_note = NULL;
     s_title = s_artist = s_album = s_bar = s_elapsed = s_total = s_playbtn = NULL;
 }
 
