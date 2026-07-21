@@ -247,6 +247,25 @@ C6 and the device gets an IP; switching back restores Remote ID.
 
 ---
 
+## Phase 6 — Meshtastic (subset)  🟠
+
+See ARCHITECTURE §9. Build bottom-up with host tests before hardware.
+
+- `meshtastic_proto` (nanopb from official `.proto`, pinned).
+- `svc_mesh`: RadioLib PHY (SX1262) → header parse → AES-CTR (mbedTLS) → nanopb decode → flood
+  router → NodeDB.
+- **v1:** primary PSK channel, TX/RX text, node list + positions (Maps overlay), message
+  notifications. `app_mesh` UI with on-screen keyboard. Ships the **SFNarrow** default config
+  (EU868 custom BW 62.5/SF 7/CR 4/5, 869.618 MHz — ARCHITECTURE §9), fully editable in Settings.
+
+**Gate (host):** parse + decrypt + decode known-good captured packets; round-trip a text message
+through the encode path. **Gate (hardware):** exchange text with a stock Meshtastic node on the
+**SFNarrow** config; nodes and positions populate; message raises a notification.
+
+- **v2 (later):** multi-channel, PKC DMs (X25519 + AES-CCM), telemetry views.
+
+---
+
 ## Phase 7 — Real-hardware integration, field test & soak (base)  ⚙️ 🟠
 
 Full-system validation on the **base** board, beyond the per-feature gates of Phases 3–6.
