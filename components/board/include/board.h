@@ -88,6 +88,13 @@ bool board_read_mag(float *x, float *y, float *z);
  * auto-rotation and (later) tilt compensation. */
 bool board_read_accel(float *x, float *y, float *z);
 
+/* Audio output volume 0..100, mapped to the ES8311 DAC gain (base board).
+ * Persists nothing itself — os_audio owns the value. */
+esp_err_t board_set_volume(uint8_t percent);
+
+/* True if the audio codec is present/initialized (ES8311 on base). */
+bool board_audio_ready(void);
+
 #ifdef __cplusplus
 }
 #endif

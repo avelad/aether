@@ -80,6 +80,14 @@ void os_ui_set_rotation_mode(int mode)
 
 int os_ui_rotation_mode(void) { return s_rot_mode; }
 
+bool os_ui_rotation_locked(void) { return s_rot_mode != -1; }
+
+void os_ui_toggle_rotation_lock(void)
+{
+    if (s_rot_mode == -1) os_ui_set_rotation_mode(s_applied_deg); /* lock to current */
+    else                  os_ui_set_rotation_mode(-1);            /* back to Auto     */
+}
+
 /* LVGL asks us to blit a rectangle. board_screen_flush starts a DSI transfer; the
  * panel's on_color_trans_done callback (below) then signals flush-ready. If the
  * transfer didn't start, signal ready right away so LVGL doesn't stall. */

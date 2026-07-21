@@ -33,6 +33,10 @@ typedef struct {
 /* Install the shell's app resolver/opener (call once at startup). */
 void os_notify_set_provider(const os_notify_provider_t *provider);
 
+/* Install a builder for the quick-controls header shown at the top of the shade
+ * (the control center — os_ctrl). Optional. */
+void os_notify_set_header_builder(void (*builder)(lv_obj_t *parent));
+
 /* Post a notification (safe from any task; runs under the UI lock). */
 void os_notify_post(const char *app_id, os_note_level_t level,
                     const char *title, const char *body);

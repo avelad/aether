@@ -33,6 +33,11 @@ lv_display_t *os_ui_display(void);
 void os_ui_set_rotation_mode(int mode);
 int  os_ui_rotation_mode(void);
 
+/* Rotation lock for the control center: locked = a fixed angle (not Auto).
+ * Toggling locks to the current orientation, or returns to Auto. */
+bool os_ui_rotation_locked(void);
+void os_ui_toggle_rotation_lock(void);
+
 #ifdef __cplusplus
 }
 #endif

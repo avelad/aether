@@ -221,3 +221,27 @@ extern "C" bool board_read_accel(float *x, float *y, float *z)
     return false;
 #endif
 }
+
+extern "C" bool board_audio_ready(void)
+{
+#if BOARD_IS_BASE
+    return Driver::GetInstance().chip().es8311 != nullptr;
+#else
+    return false;  /* AIR: ES8389 — TODO(phase8) */
+#endif
+}
+
+extern "C" esp_err_t board_set_volume(uint8_t percent)
+{
+#if BOARD_IS_BASE
+    if (percent > 100) percent = 100;
+    auto &d = Driver::GetInstance();
+    if (!d.chip().es8311) return ESP_ERR_INVALID_STATE;
+    /* ES8311 DAC volume: 0..255, 0 dB = 191. Map 0..100% -> 0..191. */
+    d.chip().es8311->SetDacVolume(static_cast<uint8_t>((int)percent * 191 / 100));
+    return ESP_OK;
+#else
+    (void)percent;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}

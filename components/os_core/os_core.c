@@ -5,6 +5,7 @@
 #include <time.h>
 
 #include "board.h"
+#include "os_ctrl.h"
 #include "os_input.h"
 #include "os_notify.h"
 #include "os_ui.h"
@@ -274,6 +275,7 @@ void os_core_start(void)
     lv_obj_remove_flag(s_content, LV_OBJ_FLAG_SCROLLABLE);
 
     os_notify_set_provider(&PROVIDER);
+    os_notify_set_header_builder(os_ctrl_build);  /* control center in the shade */
     os_input_init();
     os_app_open("launcher");
 

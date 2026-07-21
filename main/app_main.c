@@ -14,6 +14,7 @@
 #include "os_power.h"
 #include "os_i18n.h"
 #include "os_notify.h"
+#include "os_audio.h"
 #include "app_launcher.h"
 #include "app_compass.h"
 #include "app_settings.h"
@@ -47,6 +48,7 @@ void app_main(void)
         return;
     }
     os_power_init();  /* screen auto-off + brightness */
+    os_audio_init();  /* volume + ringer */
 
     /* Register the available apps, then start the shell (opens the launcher). */
     app_launcher_register();

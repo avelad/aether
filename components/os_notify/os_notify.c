@@ -22,12 +22,18 @@ static int    s_head;    /* next write slot */
 static int    s_unread;
 
 static const os_notify_provider_t *s_provider;
+static void (*s_header_builder)(lv_obj_t *parent);
 static lv_obj_t *s_shade;
 static char      s_pending[OS_NOTE_ID_LEN];
 
 void os_notify_set_provider(const os_notify_provider_t *provider)
 {
     s_provider = provider;
+}
+
+void os_notify_set_header_builder(void (*builder)(lv_obj_t *parent))
+{
+    s_header_builder = builder;
 }
 
 int os_notify_unread(void) { return s_unread; }
@@ -149,6 +155,9 @@ void os_notify_open_shade(void)
     lv_label_set_text(hint, LV_SYMBOL_DOWN);
     lv_obj_set_style_text_color(hint, lv_color_hex(0x484f58), LV_PART_MAIN);
     lv_obj_set_style_pad_bottom(hint, 4, LV_PART_MAIN);
+
+    /* Quick controls (control center) at the top of the shade. */
+    if (s_header_builder != NULL) s_header_builder(panel);
 
     if (s_count == 0) {
         lv_obj_t *empty = lv_label_create(panel);
