@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 16 px
  * Bpp: 4
- * Opts: --font /Library/Fonts/Arial Unicode.ttf --size 16 --bpp 4 --format lvgl --range 0x20-0x7F,0xA0-0xFF,0x2022,0x2026 --no-compress --no-kerning --lv-font-name aether_font_16 -o components/assets/aether_font_16.c
+ * Opts: --font /Library/Fonts/Arial Unicode.ttf --size 16 --bpp 4 --format lvgl --range 0x20-0x7F,0xA0-0xFF,0x152,0x153,0x2022,0x2026 --no-compress --no-kerning --lv-font-name aether_font_16 -o components/assets/aether_font_16.c
  ******************************************************************************/
 
 #include "lvgl.h"
@@ -1626,6 +1626,31 @@ static LV_ATTRIBUTE_LARGE_CONST const uint8_t glyph_bitmap[] = {
     0x0, 0xe, 0x60, 0x0, 0x7, 0xbe, 0x0, 0x0,
     0xe, 0xd3, 0x0, 0x0,
 
+    /* U+0152 "Œ" */
+    0x0, 0x7d, 0xfd, 0x74, 0xff, 0xff, 0xff, 0x40,
+    0xaf, 0x95, 0x7f, 0xbf, 0xba, 0xaa, 0xa2, 0x4f,
+    0x70, 0x0, 0x3f, 0xf3, 0x0, 0x0, 0xa, 0xe0,
+    0x0, 0x0, 0xbf, 0x30, 0x0, 0x0, 0xdb, 0x0,
+    0x0, 0x7, 0xf4, 0x22, 0x21, 0xf, 0x90, 0x0,
+    0x0, 0x5f, 0xff, 0xff, 0xd0, 0xf9, 0x0, 0x0,
+    0x5, 0xf7, 0x55, 0x54, 0xd, 0xa0, 0x0, 0x0,
+    0x6f, 0x30, 0x0, 0x0, 0xae, 0x0, 0x0, 0xa,
+    0xf3, 0x0, 0x0, 0x4, 0xf5, 0x0, 0x1, 0xff,
+    0x30, 0x0, 0x0, 0xa, 0xf5, 0x14, 0xdc, 0xf8,
+    0x77, 0x77, 0x30, 0x7, 0xdf, 0xe7, 0x3f, 0xff,
+    0xff, 0xf7,
+
+    /* U+0153 "œ" */
+    0x0, 0x7d, 0xfd, 0x60, 0x4c, 0xfe, 0x70, 0x0,
+    0x8f, 0x84, 0x8f, 0x9f, 0xa4, 0x6f, 0x80, 0x1f,
+    0x80, 0x0, 0x8f, 0xd0, 0x0, 0x6f, 0x14, 0xf2,
+    0x0, 0x2, 0xf8, 0x0, 0x1, 0xf5, 0x5f, 0x10,
+    0x0, 0x1f, 0xff, 0xff, 0xff, 0x65, 0xf2, 0x0,
+    0x3, 0xf8, 0x33, 0x33, 0x31, 0x1f, 0x80, 0x0,
+    0x9f, 0xb0, 0x0, 0x2b, 0x20, 0x8f, 0x84, 0x8f,
+    0xbf, 0xa4, 0x5d, 0xc0, 0x0, 0x7d, 0xfd, 0x60,
+    0x4c, 0xfe, 0x91, 0x0,
+
     /* U+2022 "•" */
     0x0, 0x10, 0x0, 0x9f, 0xf3, 0x1f, 0xff, 0xb1,
     0xff, 0xfa, 0x6, 0xec, 0x20,
@@ -1833,8 +1858,10 @@ static const lv_font_fmt_txt_glyph_dsc_t glyph_dsc[] = {
     {.bitmap_index = 9097, .adv_w = 128, .box_w = 8, .box_h = 15, .ofs_x = 0, .ofs_y = -3},
     {.bitmap_index = 9157, .adv_w = 142, .box_w = 8, .box_h = 15, .ofs_x = 1, .ofs_y = -3},
     {.bitmap_index = 9217, .adv_w = 128, .box_w = 8, .box_h = 15, .ofs_x = 0, .ofs_y = -3},
-    {.bitmap_index = 9277, .adv_w = 90, .box_w = 5, .box_h = 5, .ofs_x = 0, .ofs_y = 4},
-    {.bitmap_index = 9290, .adv_w = 256, .box_w = 14, .box_h = 2, .ofs_x = 1, .ofs_y = 0}
+    {.bitmap_index = 9277, .adv_w = 256, .box_w = 15, .box_h = 12, .ofs_x = 1, .ofs_y = 0},
+    {.bitmap_index = 9367, .adv_w = 242, .box_w = 15, .box_h = 9, .ofs_x = 0, .ofs_y = 0},
+    {.bitmap_index = 9435, .adv_w = 90, .box_w = 5, .box_h = 5, .ofs_x = 0, .ofs_y = 4},
+    {.bitmap_index = 9448, .adv_w = 256, .box_w = 14, .box_h = 2, .ofs_x = 1, .ofs_y = 0}
 };
 
 /*---------------------
@@ -1842,7 +1869,7 @@ static const lv_font_fmt_txt_glyph_dsc_t glyph_dsc[] = {
  *--------------------*/
 
 static const uint16_t unicode_list_2[] = {
-    0x0, 0x4
+    0x0, 0x1, 0x1ed0, 0x1ed4
 };
 
 /*Collect the unicode lists and glyph_id offsets*/
@@ -1857,8 +1884,8 @@ static const lv_font_fmt_txt_cmap_t cmaps[] =
         .unicode_list = NULL, .glyph_id_ofs_list = NULL, .list_length = 0, .type = LV_FONT_FMT_TXT_CMAP_FORMAT0_TINY
     },
     {
-        .range_start = 8226, .range_length = 5, .glyph_id_start = 192,
-        .unicode_list = unicode_list_2, .glyph_id_ofs_list = NULL, .list_length = 2, .type = LV_FONT_FMT_TXT_CMAP_SPARSE_TINY
+        .range_start = 338, .range_length = 7893, .glyph_id_start = 192,
+        .unicode_list = unicode_list_2, .glyph_id_ofs_list = NULL, .list_length = 4, .type = LV_FONT_FMT_TXT_CMAP_SPARSE_TINY
     }
 };
 
@@ -1899,7 +1926,7 @@ static lv_font_fmt_txt_dsc_t font_dsc = {
  *----------------*/
 
 /*Initialize a public general font descriptor*/
-/* non-const so os_ui can set .fallback (symbols) at runtime */
+/* Non-const on purpose: os_ui sets .fallback at runtime (Montserrat symbols). */
 lv_font_t aether_font_16 = {
     .get_glyph_dsc = lv_font_get_glyph_dsc_fmt_txt,    /*Function pointer to get glyph's data*/
     .get_glyph_bitmap = lv_font_get_bitmap_fmt_txt,    /*Function pointer to get glyph's bitmap*/

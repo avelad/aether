@@ -142,20 +142,20 @@ static void apply_language_map(os_lang_t lang)
 
 /* ==========================================================================
  * 2. Long-press accent popover (á à â …). The base letter is a single ASCII
- *    char in the map, so we switch on it. Latin-1 range only (the UI font
- *    covers 0xA0-0xFF); œ/Œ are intentionally omitted.
+ *    char in the map, so we switch on it. The UI font carries Latin-1
+ *    (0xA0-0xFF) plus œ/Œ (0x152/0x153) for French.
  * ========================================================================== */
 static const char *acc_a_lc[] = {"á", "à", "â", "ä", "ã", "å", "æ", ""};
 static const char *acc_e_lc[] = {"é", "è", "ê", "ë", ""};
 static const char *acc_i_lc[] = {"í", "ì", "î", "ï", ""};
-static const char *acc_o_lc[] = {"ó", "ò", "ô", "ö", "õ", ""};
+static const char *acc_o_lc[] = {"ó", "ò", "ô", "ö", "õ", "œ", ""};
 static const char *acc_u_lc[] = {"ú", "ù", "û", "ü", ""};
 static const char *acc_n_lc[] = {"ñ", ""};
 static const char *acc_c_lc[] = {"ç", ""};
 static const char *acc_a_uc[] = {"Á", "À", "Â", "Ä", "Ã", "Å", "Æ", ""};
 static const char *acc_e_uc[] = {"É", "È", "Ê", "Ë", ""};
 static const char *acc_i_uc[] = {"Í", "Ì", "Î", "Ï", ""};
-static const char *acc_o_uc[] = {"Ó", "Ò", "Ô", "Ö", "Õ", ""};
+static const char *acc_o_uc[] = {"Ó", "Ò", "Ô", "Ö", "Õ", "Œ", ""};
 static const char *acc_u_uc[] = {"Ú", "Ù", "Û", "Ü", ""};
 static const char *acc_n_uc[] = {"Ñ", ""};
 static const char *acc_c_uc[] = {"Ç", ""};
