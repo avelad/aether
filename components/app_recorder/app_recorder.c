@@ -415,6 +415,7 @@ static const os_app_t RECORDER_APP = {
     .name = recorder_name,
     .icon = LV_SYMBOL_AUDIO,
     .color = 0xb5179e,
+    .needs_sd = true,
     .on_create = on_create,
     .on_destroy = on_destroy,
 };

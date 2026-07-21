@@ -30,7 +30,7 @@ enum {
     T_NETWORK, T_NET_CONN, T_NET_NA,
     T_PIN_HELP, T_PIN_BAD, T_PIN_OK,
     T_MODEL, T_SCREENRES, T_GATEWAY, T_NETMASK,
-    T_DATETIME, T_RESET, T_COUNT
+    T_DATETIME, T_RESET, T_STORAGE, T_COUNT
 };
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
     [OS_LANG_EN] = {"Settings", "Display", "Brightness", "Screen off", "Rotation",
@@ -40,7 +40,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Network", "Connected", "Not available",
                     "Enter a 6-digit PIN", "PIN must be 6 digits", "PIN saved",
                     "Model", "Screen", "Gateway", "Netmask",
-                    "Date & time", "Factory reset"},
+                    "Date & time", "Factory reset", "Storage"},
     [OS_LANG_ES] = {"Ajustes", "Pantalla", "Brillo", "Apagar pantalla", "Rotación",
                     "Auto", "Sonido y háptica", "Energía y batería", "Inicio y fondo",
                     "Fondo", "Idioma", "Notificaciones", "Acerca de", "Próximamente",
@@ -48,7 +48,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Red", "Conectado", "No disponible",
                     "Introduce un PIN de 6 dígitos", "El PIN debe tener 6 dígitos",
                     "PIN guardado", "Modelo", "Pantalla", "Puerta de enlace", "Máscara",
-                    "Fecha y hora", "Restablecer de fábrica"},
+                    "Fecha y hora", "Restablecer de fábrica", "Almacenamiento"},
     [OS_LANG_FR] = {"Réglages", "Affichage", "Luminosité", "Extinction écran", "Rotation",
                     "Auto", "Son et vibreur", "Alimentation et batterie", "Accueil et fond",
                     "Fond", "Langue", "Notifications", "À propos", "Bientôt disponible",
@@ -56,7 +56,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Enregistrer", "Effacer", "Réseau", "Connecté", "Non disponible",
                     "Saisissez un PIN à 6 chiffres", "Le PIN doit comporter 6 chiffres",
                     "PIN enregistré", "Modèle", "Écran", "Passerelle", "Masque",
-                    "Date et heure", "Réinitialisation d'usine"},
+                    "Date et heure", "Réinitialisation d'usine", "Stockage"},
     [OS_LANG_DE] = {"Einstellungen", "Anzeige", "Helligkeit", "Bildschirm aus", "Drehung",
                     "Auto", "Ton und Haptik", "Energie und Akku", "Start und Hintergrund",
                     "Hintergrund", "Sprache", "Mitteilungen", "Über", "Demnächst",
@@ -64,7 +64,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Löschen", "Netzwerk", "Verbunden", "Nicht verfügbar",
                     "6-stelligen PIN eingeben", "PIN muss 6 Ziffern haben", "PIN gespeichert",
                     "Modell", "Bildschirm", "Gateway", "Netzmaske",
-                    "Datum und Uhrzeit", "Werkseinstellungen"},
+                    "Datum und Uhrzeit", "Werkseinstellungen", "Speicher"},
     [OS_LANG_IT] = {"Impostazioni", "Schermo", "Luminosità", "Spegnimento schermo",
                     "Rotazione", "Auto", "Suono e vibrazione", "Alimentazione e batteria",
                     "Home e sfondo", "Sfondo", "Lingua", "Notifiche", "Info", "Prossimamente",
@@ -72,7 +72,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Cancella", "Rete", "Connesso", "Non disponibile",
                     "Inserisci un PIN di 6 cifre", "Il PIN deve avere 6 cifre", "PIN salvato",
                     "Modello", "Schermo", "Gateway", "Maschera",
-                    "Data e ora", "Ripristino di fabbrica"},
+                    "Data e ora", "Ripristino di fabbrica", "Archiviazione"},
     [OS_LANG_PT] = {"Definições", "Ecrã", "Brilho", "Desligar ecrã", "Rotação",
                     "Auto", "Som e vibração", "Energia e bateria", "Início e fundo",
                     "Fundo", "Idioma", "Notificações", "Acerca de", "Brevemente",
@@ -80,14 +80,15 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Limpar", "Rede", "Ligado", "Não disponível",
                     "Introduza um PIN de 6 dígitos", "O PIN deve ter 6 dígitos",
                     "PIN guardado", "Modelo", "Ecrã", "Gateway", "Máscara",
-                    "Data e hora", "Restauro de fábrica"},
+                    "Data e hora", "Restauro de fábrica", "Armazenamento"},
 };
 
 /* Detail-only strings for the new Date & time / Battery / Reset screens. */
 enum {
     D_CLOCK24, D_TIMEZONE, D_DATEFMT, D_BAT_STATUS, D_CHARGING, D_DISCHARGING,
     D_FULL, D_LEVEL, D_HEALTH, D_CYCLES, D_TOFULL, D_TOEMPTY, D_LASTFULL,
-    D_UNKNOWN, D_BAT_NA, D_RESET_WARN, D_RESET_BTN, D_RESET_CONFIRM, D_COUNT
+    D_UNKNOWN, D_BAT_NA, D_RESET_WARN, D_RESET_BTN, D_RESET_CONFIRM,
+    D_SD_NONE, D_SD_TOTAL, D_SD_USED, D_SD_FREE, D_COUNT
 };
 static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
     [OS_LANG_EN] = {"24-hour clock", "Time zone", "Date format", "Status",
@@ -95,37 +96,43 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Time to full", "Time remaining", "Last charged", "Unknown",
                     "Battery not available",
                     "This erases all settings and data and restarts the device.",
-                    "Erase all data", "Tap again to confirm"},
+                    "Erase all data", "Tap again to confirm",
+                    "No microSD inserted", "Capacity", "Used", "Free"},
     [OS_LANG_ES] = {"Reloj de 24 horas", "Zona horaria", "Formato de fecha", "Estado",
                     "Cargando", "Con batería", "Cargada", "Carga", "Salud", "Ciclos",
                     "Tiempo para carga completa", "Tiempo restante", "Última carga",
                     "Desconocido", "Batería no disponible",
                     "Esto borra todos los ajustes y datos y reinicia el dispositivo.",
-                    "Borrar todos los datos", "Toca de nuevo para confirmar"},
+                    "Borrar todos los datos", "Toca de nuevo para confirmar",
+                    "Sin microSD insertada", "Capacidad", "Usado", "Libre"},
     [OS_LANG_FR] = {"Horloge 24 heures", "Fuseau horaire", "Format de date", "État",
                     "En charge", "Sur batterie", "Chargée", "Charge", "Santé", "Cycles",
                     "Temps avant charge complète", "Temps restant", "Dernière charge",
                     "Inconnu", "Batterie non disponible",
                     "Ceci efface tous les réglages et données et redémarre l'appareil.",
-                    "Effacer toutes les données", "Touchez à nouveau pour confirmer"},
+                    "Effacer toutes les données", "Touchez à nouveau pour confirmer",
+                    "Aucune microSD insérée", "Capacité", "Utilisé", "Libre"},
     [OS_LANG_DE] = {"24-Stunden-Uhr", "Zeitzone", "Datumsformat", "Status",
                     "Lädt", "Akkubetrieb", "Voll", "Ladung", "Zustand", "Zyklen",
                     "Zeit bis voll", "Restzeit", "Zuletzt geladen", "Unbekannt",
                     "Akku nicht verfügbar",
                     "Dies löscht alle Einstellungen und Daten und startet das Gerät neu.",
-                    "Alle Daten löschen", "Zum Bestätigen erneut tippen"},
+                    "Alle Daten löschen", "Zum Bestätigen erneut tippen",
+                    "Keine microSD eingelegt", "Kapazität", "Belegt", "Frei"},
     [OS_LANG_IT] = {"Orologio 24 ore", "Fuso orario", "Formato data", "Stato",
                     "In carica", "A batteria", "Completa", "Carica", "Salute", "Cicli",
                     "Tempo alla carica completa", "Tempo rimanente", "Ultima carica",
                     "Sconosciuto", "Batteria non disponibile",
                     "Questo cancella tutte le impostazioni e i dati e riavvia il dispositivo.",
-                    "Cancella tutti i dati", "Tocca di nuovo per confermare"},
+                    "Cancella tutti i dati", "Tocca di nuovo per confermare",
+                    "Nessuna microSD inserita", "Capacità", "Usato", "Libero"},
     [OS_LANG_PT] = {"Relógio de 24 horas", "Fuso horário", "Formato de data", "Estado",
                     "A carregar", "Com bateria", "Completa", "Carga", "Saúde", "Ciclos",
                     "Tempo até completa", "Tempo restante", "Última carga", "Desconhecido",
                     "Bateria não disponível",
                     "Isto apaga todas as definições e dados e reinicia o dispositivo.",
-                    "Apagar todos os dados", "Toque novamente para confirmar"},
+                    "Apagar todos os dados", "Toque novamente para confirmar",
+                    "Sem microSD inserida", "Capacidade", "Usado", "Livre"},
 };
 static const char *D(int id)
 {
@@ -567,6 +574,37 @@ static void reset_detail(lv_obj_t *root)
     lv_obj_center(bl);
 }
 
+/* --- storage detail --- */
+
+static void gb(uint64_t bytes, char *out, size_t n)
+{
+    double g = (double)bytes / (1024.0 * 1024.0 * 1024.0);
+    if (g >= 1.0) snprintf(out, n, "%.1f GB", g);
+    else snprintf(out, n, "%.0f MB", (double)bytes / (1024.0 * 1024.0));
+}
+
+static void storage_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = detail_root(root);
+    uint64_t total = 0, freeb = 0;
+    if (!board_sd_usage(&total, &freeb)) {
+        info_row(c, "microSD", D(D_SD_NONE));
+        return;
+    }
+    char v[32];
+    gb(total, v, sizeof(v));            info_row(c, D(D_SD_TOTAL), v);
+    gb(total - freeb, v, sizeof(v));    info_row(c, D(D_SD_USED), v);
+    gb(freeb, v, sizeof(v));            info_row(c, D(D_SD_FREE), v);
+
+    lv_obj_t *bar = lv_bar_create(c);
+    lv_obj_set_width(bar, LV_PCT(100));
+    lv_obj_set_height(bar, 8);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(0x2f9e44), LV_PART_INDICATOR);
+    lv_bar_set_range(bar, 0, 100);
+    lv_bar_set_value(bar, total ? (int32_t)(((total - freeb) * 100) / total) : 0, LV_ANIM_OFF);
+}
+
 /* --- the section list --- */
 
 typedef struct {
@@ -586,6 +624,7 @@ static const section_t SECTIONS[] = {
     {T_LANGUAGE, LV_SYMBOL_LIST,         0x1f6feb, language_detail},
     {T_NETWORK,  LV_SYMBOL_WIFI,         0x1f9e6e, network_detail},
     {T_NOTIFS,   LV_SYMBOL_BELL,         0xe5484d, soon_detail},
+    {T_STORAGE,  LV_SYMBOL_SD_CARD,      0x1f9e6e, storage_detail},
     {T_ABOUT,    LV_SYMBOL_SETTINGS,     0x7d8590, about_detail},
     {T_RESET,    LV_SYMBOL_WARNING,      0xda3633, reset_detail},
 };

@@ -10,7 +10,9 @@
 #include <time.h>
 
 #include "nvs.h"
+#include "board.h"
 #include "os_core.h"
+#include "os_i18n.h"
 #include "os_time.h"
 
 #define HOME_BG_DEFAULT 0x0e1116
@@ -54,6 +56,43 @@ static void tick_cb(lv_timer_t *t)
 static void tile_cb(lv_event_t *e)
 {
     os_app_open((const char *)lv_event_get_user_data(e));
+}
+
+/* Shown when there is no card: the SD-backed apps are dimmed and unusable. */
+static const char *const NOSD[OS_LANG_COUNT] = {
+    [OS_LANG_EN] = "No microSD — Files, Music, Recorder, Camera and Gallery are unavailable",
+    [OS_LANG_ES] = "Sin microSD — Archivos, Música, Grabadora, Cámara y Galería no están disponibles",
+    [OS_LANG_FR] = "Pas de microSD — Fichiers, Musique, Dictaphone, Appareil photo et Galerie indisponibles",
+    [OS_LANG_DE] = "Keine microSD — Dateien, Musik, Rekorder, Kamera und Galerie nicht verfügbar",
+    [OS_LANG_IT] = "Nessuna microSD — File, Musica, Registratore, Fotocamera e Galleria non disponibili",
+    [OS_LANG_PT] = "Sem microSD — Ficheiros, Música, Gravador, Câmara e Galeria indisponíveis",
+};
+
+static void sd_banner(lv_obj_t *root)
+{
+    const char *msg = NOSD[os_i18n_lang()] ? NOSD[os_i18n_lang()] : NOSD[OS_LANG_EN];
+    lv_obj_t *b = lv_obj_create(root);
+    lv_obj_set_width(b, LV_PCT(92));
+    lv_obj_set_height(b, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(b, lv_color_hex(0x3b2300), LV_PART_MAIN);
+    lv_obj_set_style_border_color(b, lv_color_hex(0x8a5a00), LV_PART_MAIN);
+    lv_obj_set_style_border_width(b, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(b, 9, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(b, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(b, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *ic = lv_label_create(b);
+    lv_label_set_text(ic, LV_SYMBOL_WARNING);
+    lv_obj_set_style_text_color(ic, lv_color_hex(0xe3902b), LV_PART_MAIN);
+
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, msg);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_flex_grow(l, 1);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xf0d9a8), LV_PART_MAIN);
 }
 
 static void on_create(lv_obj_t *root)
@@ -102,7 +141,9 @@ static void on_create(lv_obj_t *root)
                               LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_row(cell, 7, LV_PART_MAIN);
         lv_obj_remove_flag(cell, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_add_event_cb(cell, tile_cb, LV_EVENT_CLICKED, (void *)a->id);
+        bool gated = a->needs_sd && !board_sd_mounted();
+        if (gated) lv_obj_set_style_opa(cell, LV_OPA_40, LV_PART_MAIN);
+        else lv_obj_add_event_cb(cell, tile_cb, LV_EVENT_CLICKED, (void *)a->id);
 
         lv_obj_t *icon = lv_obj_create(cell);
         lv_obj_set_size(icon, 66, 66);
@@ -123,6 +164,8 @@ static void on_create(lv_obj_t *root)
         lv_label_set_text(label, a->name());
         lv_obj_set_style_text_color(label, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     }
+
+    if (!board_sd_mounted()) sd_banner(root);
 
     s_timer = lv_timer_create(tick_cb, 1000, NULL);
     tick_cb(NULL);

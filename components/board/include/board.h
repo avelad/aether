@@ -59,6 +59,23 @@ esp_err_t board_set_brightness(uint8_t percent);
  * so a tap can wake it (os_power drives this). */
 void board_screen_off(bool off);
 
+/* ---- microSD (mounted at /sdcard) ----
+ * There is no card-detect line on this board, so the state is discovered by
+ * polling: while nothing is mounted we retry the mount, which means a card
+ * inserted after boot is picked up. Removal can only be noticed lazily (the
+ * mount point stops answering), so don't pull a card while writing. */
+
+/* Live mounted state (same value as board_info()->sd_mounted, kept current). */
+bool board_sd_mounted(void);
+
+/* Poll the card: retries the mount when absent, notices removal when present.
+ * Rate-limited internally, so it is cheap to call about once a second.
+ * Returns the (possibly updated) mounted state. */
+bool board_sd_poll(void);
+
+/* Total/free bytes on the card. False if no card is mounted. */
+bool board_sd_usage(uint64_t *total_bytes, uint64_t *free_bytes);
+
 /* Battery charge percentage, or -1 if unavailable. */
 int board_battery_percent(void);
 

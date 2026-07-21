@@ -99,6 +99,8 @@ void os_app_open(const char *id)
 {
     const os_app_t *next = os_app_find(id);
     if (next == NULL) return;
+    /* Apps that live on the card stay shut while it is absent. */
+    if (next->needs_sd && !board_sd_mounted()) return;
 
     clear_stack();
     s_current = next;
@@ -208,6 +210,16 @@ static void status_tick(lv_timer_t *t)
 
     if (os_notify_unread() > 0) lv_obj_remove_flag(s_unread_dot, LV_OBJ_FLAG_HIDDEN);
     else                        lv_obj_add_flag(s_unread_dot, LV_OBJ_FLAG_HIDDEN);
+
+    /* No card-detect line, so poll. When the card comes or goes, rebuild Home
+     * so the SD-gated apps and the banner follow. */
+    static int sd_was = -1;
+    int sd_now = board_sd_poll() ? 1 : 0;
+    if (sd_was != -1 && sd_now != sd_was && s_current != NULL &&
+        strcmp(s_current->id, "launcher") == 0) {
+        os_app_reload();
+    }
+    sd_was = sd_now;
 }
 
 static lv_obj_t *bare_row(lv_obj_t *parent, int h, uint32_t bg)

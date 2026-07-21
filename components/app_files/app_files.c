@@ -311,6 +311,7 @@ static const os_app_t FILES_APP = {
     .name = files_name,
     .icon = LV_SYMBOL_DIRECTORY,
     .color = 0x2f9e44,
+    .needs_sd = true,
     .on_create = on_create,
     .on_destroy = on_destroy,
 };

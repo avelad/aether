@@ -828,6 +828,7 @@ static const os_app_t MUSIC_APP = {
     .name = music_name,
     .icon = LV_SYMBOL_AUDIO,
     .color = 0xd9480f,
+    .needs_sd = true,
     .on_create = on_create,
     .on_destroy = on_destroy,
 };

@@ -6,8 +6,12 @@
  */
 #include "board.h"
 
+#include <sys/stat.h>
+
 #include "sdkconfig.h"
 #include "esp_log.h"
+#include "esp_timer.h"
+#include "esp_vfs_fat.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lilygo_device_driver_library.h"
@@ -87,6 +91,48 @@ extern "C" esp_err_t board_set_brightness(uint8_t percent)
 #endif
     if (d.chip().hi8561) { d.chip().hi8561->SetBrightness(level); return ESP_OK; }
     return ESP_ERR_INVALID_STATE;
+}
+
+/* ---- microSD ---- */
+
+extern "C" bool board_sd_mounted(void) { return s_info.sd_mounted; }
+
+extern "C" bool board_sd_poll(void)
+{
+    static int64_t next_try_us = 0;
+
+    if (s_info.sd_mounted) {
+        /* No card-detect line: the only cheap symptom of removal is the mount
+         * point going away. */
+        struct stat st;
+        if (stat("/sdcard", &st) != 0) {
+            ESP_LOGW(TAG, "microSD went away — unmounting");
+            esp_vfs_fat_sdmmc_unmount();
+            s_info.sd_mounted = false;
+            next_try_us = esp_timer_get_time() + 1000000;
+        }
+        return s_info.sd_mounted;
+    }
+
+    int64_t now = esp_timer_get_time();
+    if (now < next_try_us) return false;      /* don't hammer the SDMMC host */
+    next_try_us = now + 2000000;              /* retry about every 2 s */
+
+    if (Driver::GetInstance().InitSdmmc("/sdcard")) {
+        ESP_LOGI(TAG, "microSD mounted");
+        s_info.sd_mounted = true;
+    }
+    return s_info.sd_mounted;
+}
+
+extern "C" bool board_sd_usage(uint64_t *total_bytes, uint64_t *free_bytes)
+{
+    if (!s_info.sd_mounted) return false;
+    uint64_t total = 0, freeb = 0;
+    if (esp_vfs_fat_info("/sdcard", &total, &freeb) != ESP_OK) return false;
+    if (total_bytes) *total_bytes = total;
+    if (free_bytes) *free_bytes = freeb;
+    return true;
 }
 
 extern "C" bool board_battery_read(board_battery_t *out)
