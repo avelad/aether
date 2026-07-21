@@ -7,6 +7,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -20,9 +21,18 @@ typedef enum {
     OS_DATE_COUNT,
 } os_date_fmt_t;
 
-/* Load prefs from NVS and apply the saved timezone. Call once, early in boot
- * (after nvs + os_i18n, before any clock is shown). */
+/* Load prefs, apply the saved timezone, and restore the clock from the
+ * battery-backed RTC. Call once, early in boot (after nvs + os_i18n, before
+ * any clock is shown). */
 void os_time_init(void);
+
+/* Adopt an authoritative UTC time (SNTP or GNSS): sets the system clock and
+ * writes it back to the RTC so it survives the next power cycle. */
+void os_time_set_utc(int64_t epoch);
+
+/* True once the clock has a trustworthy value — from the RTC at boot, or from
+ * a sync since. Callers use this to decide whether a time source is needed. */
+bool os_time_is_set(void);
 
 bool          os_time_is_24h(void);
 void          os_time_set_24h(bool on);

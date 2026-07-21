@@ -5,6 +5,9 @@
 #include <string.h>
 #include <time.h>
 
+#include <sys/time.h>
+
+#include "board.h"
 #include "nvs.h"
 #include "os_i18n.h"
 
@@ -56,6 +59,7 @@ static bool          s_h24 = true;
 static os_date_fmt_t s_datefmt = OS_DATE_DMY;
 static char          s_tz[48] = "UTC0";
 static char          s_tzlabel[24] = "UTC";
+static bool          s_clock_set;
 
 /* --- persistence --- */
 
@@ -93,7 +97,47 @@ void os_time_init(void)
         nvs_close(h);
     }
     apply_tz();
+
+    /* The RTC keeps time across power cycles, so it is the cheap primary
+     * source — no radio, no satellites, no waiting. */
+    board_rtc_time_t r;
+    if (board_rtc_read(&r)) {
+        /* The RTC holds UTC; timegm is absent in newlib, and TZ is already
+         * applied above, so mktime would double-correct. Convert by hand. */
+        static const int cum[12] = {0,31,59,90,120,151,181,212,243,273,304,334};
+        int y = r.year, m = r.month;
+        long days = (y - 1970) * 365L + ((y - 1969) / 4) - ((y - 1901) / 100) +
+                    ((y - 1601) / 400) + cum[m - 1] + (r.day - 1);
+        bool leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+        if (leap && m > 2) days += 1;
+        struct timeval tv = {
+            .tv_sec = (time_t)(days * 86400L + r.hour * 3600 + r.minute * 60 + r.second),
+            .tv_usec = 0,
+        };
+        settimeofday(&tv, NULL);
+        s_clock_set = true;
+    }
 }
+
+void os_time_set_utc(int64_t epoch)
+{
+    if (epoch <= 0) return;
+    struct timeval tv = { .tv_sec = (time_t)epoch, .tv_usec = 0 };
+    settimeofday(&tv, NULL);
+    s_clock_set = true;
+
+    /* Persist so the next boot needs no time source at all. */
+    time_t t = (time_t)epoch;
+    struct tm g;
+    gmtime_r(&t, &g);
+    board_rtc_time_t r = {
+        .year = g.tm_year + 1900, .month = g.tm_mon + 1, .day = g.tm_mday,
+        .hour = g.tm_hour, .minute = g.tm_min, .second = g.tm_sec,
+    };
+    board_rtc_write(&r);
+}
+
+bool os_time_is_set(void) { return s_clock_set; }
 
 /* --- prefs --- */
 

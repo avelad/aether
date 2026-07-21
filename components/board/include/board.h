@@ -76,6 +76,25 @@ bool board_sd_poll(void);
 /* Total/free bytes on the card. False if no card is mounted. */
 bool board_sd_usage(uint64_t *total_bytes, uint64_t *free_bytes);
 
+/* ---- RTC (PCF8563, I2C) ----
+ * Battery-backed, so the clock survives reboots and power-off. That makes it
+ * the cheap primary time source: the GNSS only has to provide the time when
+ * the RTC has never been set or its cell has died, which the chip reports
+ * through its clock-integrity (oscillator-stopped) flag. */
+typedef struct {
+    int year;    /* full year, e.g. 2026 (the chip stores two digits) */
+    int month;   /* 1-12 */
+    int day;     /* 1-31 */
+    int hour, minute, second;
+} board_rtc_time_t;
+
+bool board_rtc_available(void);
+/* False when unavailable, when the chip flags its time as untrustworthy, or
+ * when the fields read back implausible. */
+bool board_rtc_read(board_rtc_time_t *out);
+/* Write the time and clear the integrity flag. */
+bool board_rtc_write(const board_rtc_time_t *t);
+
 /* ---- GNSS (L76K over UART) ----
  * The driver hands us raw NMEA; parsing lives in svc_gnss so the sentence
  * handling is testable off-device. Sky/Signal views need GSV, which is not on

@@ -69,7 +69,10 @@ static void start_shell(void)
      * network there is no SNTP, so the receiver is the only clock source —
      * ask it for one fix, then it powers itself back down. */
     svc_gnss_start();
-    if (!svc_net_available()) svc_gnss_request_time_sync();
+    /* The RTC normally carries the time across boots, so the receiver is only
+     * needed when it has never been set (or its cell died) and there is no
+     * network to ask instead. */
+    if (!os_time_is_set() && !svc_net_available()) svc_gnss_request_time_sync();
 
     os_lang_t lang = os_i18n_lang();
     const char *title = WELCOME[lang][0] ? WELCOME[lang][0] : WELCOME[OS_LANG_EN][0];

@@ -8,6 +8,8 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_sntp.h"
+#include "os_time.h"
+#include <time.h>
 
 /* LilyGO T-Display-P4 IP101 RMII pins (driver `t_display_p4::gpio::ip101`).
  * The IP101 supplies the 50 MHz clock; the P4 takes it as EXT_IN on GPIO50.
@@ -26,6 +28,11 @@ static const char *TAG = "svc_net";
 
 static bool          s_available;
 static bool          s_sntp_started;
+
+static void sntp_synced_cb(struct timeval *tv)
+{
+    os_time_set_utc(tv ? (int64_t)tv->tv_sec : (int64_t)time(NULL));
+}
 static net_status_t  s_status;
 static esp_netif_t  *s_netif;
 
@@ -40,6 +47,9 @@ static void on_got_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
     ESP_LOGI(TAG, "ethernet up: %s", s_status.ip);
 
     if (!s_sntp_started) {
+        /* Persist every SNTP result to the RTC, so the next boot needs no
+         * time source at all — not the network, not the GNSS. */
+        esp_sntp_set_time_sync_notification_cb(sntp_synced_cb);
         esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
         esp_sntp_setservername(0, "pool.ntp.org");
         esp_sntp_init();

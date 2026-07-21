@@ -19,6 +19,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nvs.h"
+#include "os_time.h"
 
 #define READ_CHUNK  512
 #define IDLE_MS     500
@@ -130,8 +131,7 @@ static void try_time_sync(void)
     int64_t utc = gnss_utc_to_epoch(&st);
     if (utc <= 0) return;
 
-    struct timeval tv = { .tv_sec = (time_t)utc, .tv_usec = 0 };
-    settimeofday(&tv, NULL);
+    os_time_set_utc(utc);      /* sets the clock and writes the RTC */
     s_synced = true;
     s_sync_pending = false;
 }

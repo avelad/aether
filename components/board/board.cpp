@@ -668,3 +668,73 @@ extern "C" bool board_gps_restart(board_gps_restart_t mode)
     return false;
 #endif
 }
+
+/* ================== RTC (PCF8563) ================== */
+
+extern "C" bool board_rtc_available(void)
+{
+#if BOARD_IS_BASE
+    return Driver::GetInstance().chip().pcf8563 != nullptr;
+#else
+    return false;
+#endif
+}
+
+extern "C" bool board_rtc_read(board_rtc_time_t *out)
+{
+#if BOARD_IS_BASE
+    if (out == nullptr) return false;
+    auto &d = Driver::GetInstance();
+    if (!d.chip().pcf8563) return false;
+
+    /* The chip raises this when its oscillator has stopped — first power-up or
+     * a dead backup cell — meaning whatever it reports is meaningless. */
+    if (d.chip().pcf8563->CheckClockIntegrityFlag()) return false;
+
+    cpp_bus_driver::Pcf8563x::Time t;
+    if (!d.chip().pcf8563->GetTime(t)) return false;
+
+    /* The driver decodes the months register without masking the century bit,
+     * so a garbage month is possible; validate rather than trust. */
+    if (t.month < 1 || t.month > 12 || t.day < 1 || t.day > 31 ||
+        t.hour > 23 || t.minute > 59 || t.second > 59 || t.year > 99) {
+        return false;
+    }
+
+    out->year = 2000 + t.year;
+    out->month = t.month;
+    out->day = t.day;
+    out->hour = t.hour;
+    out->minute = t.minute;
+    out->second = t.second;
+    return true;
+#else
+    (void)out;
+    return false;
+#endif
+}
+
+extern "C" bool board_rtc_write(const board_rtc_time_t *t)
+{
+#if BOARD_IS_BASE
+    if (t == nullptr) return false;
+    auto &d = Driver::GetInstance();
+    if (!d.chip().pcf8563) return false;
+    if (t->year < 2000 || t->year > 2099) return false;   /* two-digit storage */
+
+    cpp_bus_driver::Pcf8563x::Time v;
+    v.year = (uint8_t)(t->year - 2000);
+    v.month = (uint8_t)t->month;
+    v.day = (uint8_t)t->day;
+    v.hour = (uint8_t)t->hour;
+    v.minute = (uint8_t)t->minute;
+    v.second = (uint8_t)t->second;
+
+    if (!d.chip().pcf8563->SetTime(v)) return false;
+    d.chip().pcf8563->ClearClockIntegrityFlag();   /* the time is trustworthy now */
+    return true;
+#else
+    (void)t;
+    return false;
+#endif
+}
