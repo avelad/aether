@@ -22,10 +22,12 @@
 #include "os_audio.h"
 #include "os_core.h"
 #include "os_i18n.h"
+#include "os_list.h"
 
 #define MUSIC_DIR   "/sdcard/Music"
 #define ROOT_DIR    "/sdcard"
-#define MAX_TRACKS  64
+#define MAX_TRACKS  256
+#define MAX_ENTRIES 512
 #define NAME_LEN    64
 #define TAG_LEN     64
 #define PATHBUF     256
@@ -61,9 +63,22 @@ typedef struct {
     uint8_t  art_type;   /* APIC picture type; 3 = front cover */
 } track_t;
 
-static char    s_dir[PATHBUF] = ROOT_DIR;
-static track_t s_tracks[MAX_TRACKS];
+typedef struct {
+    char name[NAME_LEN];
+    bool isdir;
+    int  track;          /* index into s_tracks, -1 for folders */
+} entry_t;
+
+static char    s_dir[PATHBUF] = ROOT_DIR;   /* folder being browsed */
+static entry_t s_entries[MAX_ENTRIES];
+static int     s_ecount;
+static track_t s_tracks[MAX_TRACKS];        /* audio in the browsed folder */
 static int     s_count;
+
+/* The player owns a snapshot so browsing away can't move the ground under it. */
+static char    s_pl_dir[PATHBUF];
+static track_t s_pl[MAX_TRACKS];
+static int     s_pl_count;
 
 static const char *disp_title(const track_t *t)
 {
@@ -247,37 +262,64 @@ static bool ext_is(const char *name, const char *ext)
     return dot && strcasecmp(dot, ext) == 0;
 }
 
-static void scan_library(void)
+static void scan_dir(void)
 {
     s_count = 0;
-    if (!board_info()->sd_mounted) return;
-
-    struct stat st;
-    strlcpy(s_dir, (stat(MUSIC_DIR, &st) == 0 && S_ISDIR(st.st_mode)) ? MUSIC_DIR : ROOT_DIR,
-            sizeof(s_dir));
+    s_ecount = 0;
+    if (!board_sd_mounted()) return;
 
     DIR *d = opendir(s_dir);
     if (!d) return;
-    struct dirent *e;
-    while ((e = readdir(d)) != NULL && s_count < MAX_TRACKS) {
-        if (e->d_name[0] == '.') continue;
-        bool mp3 = ext_is(e->d_name, ".mp3");
-        if (!mp3 && !ext_is(e->d_name, ".wav")) continue;
+    for (int pass = 0; pass < 2; pass++) {      /* folders first, then audio */
+        rewinddir(d);
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL && s_ecount < MAX_ENTRIES) {
+            if (e->d_name[0] == '.') continue;
+            char full[PATHBUF * 2];
+            if (snprintf(full, sizeof(full), "%s/%s", s_dir, e->d_name)
+                >= (int)sizeof(full)) continue;
+            struct stat st;
+            if (stat(full, &st) != 0) continue;
+            bool isdir = S_ISDIR(st.st_mode);
+            if ((pass == 0) != isdir) continue;
 
-        track_t *t = &s_tracks[s_count];
-        memset(t, 0, sizeof(*t));
-        strlcpy(t->file, e->d_name, NAME_LEN);
-        t->is_mp3 = mp3;
+            if (isdir) {
+                entry_t *en = &s_entries[s_ecount++];
+                strlcpy(en->name, e->d_name, NAME_LEN);
+                en->isdir = true;
+                en->track = -1;
+                continue;
+            }
 
-        if (mp3) {                        /* tags only make sense for MP3 here */
-            char path[PATHBUF + NAME_LEN];
-            snprintf(path, sizeof(path), "%s/%s", s_dir, t->file);
-            FILE *f = fopen(path, "rb");
-            if (f) { id3_read(f, t); fclose(f); }
+            bool mp3 = ext_is(e->d_name, ".mp3");
+            if (!mp3 && !ext_is(e->d_name, ".wav")) continue;
+            if (s_count >= MAX_TRACKS) continue;
+
+            track_t *t = &s_tracks[s_count];
+            memset(t, 0, sizeof(*t));
+            strlcpy(t->file, e->d_name, NAME_LEN);
+            t->is_mp3 = mp3;
+            if (mp3) {
+                FILE *f = fopen(full, "rb");
+                if (f) { id3_read(f, t); fclose(f); }
+            }
+            entry_t *en = &s_entries[s_ecount++];
+            strlcpy(en->name, e->d_name, NAME_LEN);
+            en->isdir = false;
+            en->track = s_count;
+            s_count++;
         }
-        s_count++;
     }
     closedir(d);
+}
+
+/* Start in /sdcard/Music when it exists. */
+static void scan_start_dir(void)
+{
+    struct stat st;
+    strlcpy(s_dir, (stat(MUSIC_DIR, &st) == 0 && S_ISDIR(st.st_mode)) ? MUSIC_DIR : ROOT_DIR,
+            sizeof(s_dir));
+    scan_dir();
 }
 
 /* ================= WAV ================= */
@@ -448,9 +490,9 @@ static void play_task(void *arg)
 {
     (void)arg;
     while (!s_stop_req) {
-        track_t *t = &s_tracks[s_index];
-        char path[PATHBUF + NAME_LEN];
-        snprintf(path, sizeof(path), "%s/%s", s_dir, t->file);
+        track_t *t = &s_pl[s_index];
+        char path[PATHBUF * 2];
+        snprintf(path, sizeof(path), "%s/%s", s_pl_dir, t->file);
 
         if (t->is_mp3) play_mp3_file(path, t->id3_skip);
         else           play_wav_file(path);
@@ -467,9 +509,17 @@ static void play_task(void *arg)
     vTaskDelete(NULL);
 }
 
+/* Copy the browsed folder into the playlist, then play `index` from it. */
+static void player_adopt_folder(void)
+{
+    strlcpy(s_pl_dir, s_dir, sizeof(s_pl_dir));
+    s_pl_count = s_count;
+    for (int i = 0; i < s_count; i++) s_pl[i] = s_tracks[i];
+}
+
 static void player_start(int index)
 {
-    if (index < 0 || index >= s_count) return;
+    if (index < 0 || index >= s_pl_count) return;
     s_index = index;
     if (s_task != NULL) { s_changed = true; s_state = PL_PLAYING; return; }
     s_stop_req = false;
@@ -534,7 +584,7 @@ static bool load_art(const track_t *t)
     if (!t->is_mp3 || t->art_len == 0 || t->art_len > ART_MAX) return false;
 
     char path[PATHBUF + NAME_LEN];
-    snprintf(path, sizeof(path), "%s/%s", s_dir, t->file);
+    snprintf(path, sizeof(path), "%s/%s", s_pl_dir, t->file);
     FILE *f = fopen(path, "rb");
     if (!f) return false;
 
@@ -581,7 +631,7 @@ static void refresh_art(void)
     if (!s_art_img || s_art_shown == s_index) return;
     s_art_shown = s_index;
 
-    if (s_count > 0 && load_art(&s_tracks[s_index])) {
+    if (s_pl_count > 0 && load_art(&s_pl[s_index])) {
         lv_image_set_src(s_art_img, &s_art_dsc);
         uint32_t big = s_art_dsc.header.w > s_art_dsc.header.h ? s_art_dsc.header.w
                                                               : s_art_dsc.header.h;
@@ -598,9 +648,9 @@ static void refresh_art(void)
 static void ui_tick(lv_timer_t *t)
 {
     (void)t;
-    if (!s_title || s_count == 0) return;
+    if (!s_title || s_pl_count == 0) return;
     refresh_art();
-    const track_t *tr = &s_tracks[s_index];
+    const track_t *tr = &s_pl[s_index];
     lv_label_set_text(s_title, disp_title(tr));
     lv_label_set_text(s_artist, tr->artist[0] ? tr->artist : T(M_UNKNOWN));
     lv_label_set_text(s_album, tr->album);
@@ -623,7 +673,7 @@ static void playpause_cb(lv_event_t *e)
     else s_state = (s_state == PL_PLAYING) ? PL_PAUSED : PL_PLAYING;
 }
 static void prev_cb(lv_event_t *e) { (void)e; if (s_index > 0) player_start(s_index - 1); }
-static void next_cb(lv_event_t *e) { (void)e; if (s_index + 1 < s_count) player_start(s_index + 1); }
+static void next_cb(lv_event_t *e) { (void)e; if (s_index + 1 < s_pl_count) player_start(s_index + 1); }
 static void stop_cb(lv_event_t *e) { (void)e; player_stop(); }
 static void vol_cb(lv_event_t *e)
 {
@@ -742,17 +792,117 @@ static void now_playing_destroy(void)
     s_title = s_artist = s_album = s_bar = s_elapsed = s_total = s_playbtn = NULL;
 }
 
-/* ================= track list ================= */
+/* ================= browser (folders + tracks) ================= */
 
-static void track_cb(lv_event_t *e)
+static lv_obj_t *s_list;
+static lv_obj_t *s_path_lbl;
+static lv_obj_t *s_up_btn;
+
+static void refresh_view(void);
+
+static void row_cb(lv_event_t *e)
 {
-    int idx = (int)(intptr_t)lv_event_get_user_data(e);
-    player_start(idx);
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i < 0 || i >= s_ecount) return;
+
+    if (s_entries[i].isdir) {
+        char nd[PATHBUF * 2];
+        snprintf(nd, sizeof(nd), "%s/%s", s_dir, s_entries[i].name);
+        strlcpy(s_dir, nd, sizeof(s_dir));
+        scan_dir();
+        refresh_view();
+        return;
+    }
+
+    player_adopt_folder();               /* this folder becomes the playlist */
+    int track = s_entries[i].track;
+    player_start(track);
+
     static os_view_t v;
-    v.title = disp_title(&s_tracks[idx]);
+    v.title = disp_title(&s_pl[track]);
     v.on_create = now_playing;
     v.on_destroy = now_playing_destroy;
     os_view_push(&v);
+}
+
+static void build_row(lv_obj_t *parent, int i, void *user)
+{
+    (void)user;
+    const entry_t *en = &s_entries[i];
+    const track_t *tr = en->isdir ? NULL : &s_tracks[en->track];
+
+    lv_obj_t *row = lv_button_create(parent);
+    lv_obj_set_width(row, LV_PCT(100));
+    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(row, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(row, 9, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(row, 10, LV_PART_MAIN);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_add_event_cb(row, row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+
+    lv_obj_t *ic = lv_label_create(row);
+    lv_label_set_text(ic, en->isdir ? LV_SYMBOL_DIRECTORY : LV_SYMBOL_AUDIO);
+    lv_obj_set_style_text_color(ic, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+
+    lv_obj_t *col = lv_obj_create(row);
+    lv_obj_set_height(col, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(col, 1);
+    lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(col, 1, LV_PART_MAIN);
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *nm = lv_label_create(col);
+    lv_label_set_text(nm, tr ? disp_title(tr) : en->name);
+    lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(nm, LV_PCT(100));
+    lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+    if (tr && tr->artist[0]) {
+        lv_obj_t *ar = lv_label_create(col);
+        lv_label_set_text(ar, tr->artist);
+        lv_label_set_long_mode(ar, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(ar, LV_PCT(100));
+        lv_obj_set_style_text_color(ar, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    }
+
+    if (en->isdir) {
+        lv_obj_t *ch = lv_label_create(row);
+        lv_label_set_text(ch, LV_SYMBOL_RIGHT);
+        lv_obj_set_style_text_color(ch, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    }
+}
+
+static void update_header(void)
+{
+    if (!s_path_lbl) return;
+    lv_label_set_text(s_path_lbl, s_dir);
+    if (strcmp(s_dir, ROOT_DIR) == 0) lv_obj_add_flag(s_up_btn, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_remove_flag(s_up_btn, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void refresh_view(void)
+{
+    update_header();
+    if (s_list) os_list_set(s_list, s_ecount, build_row, NULL);
+}
+
+static void up_cb(lv_event_t *e)
+{
+    (void)e;
+    if (strcmp(s_dir, ROOT_DIR) == 0) return;
+    char *slash = strrchr(s_dir, '/');
+    if (slash && slash != s_dir) *slash = '\0';
+    if (strlen(s_dir) < strlen(ROOT_DIR)) strcpy(s_dir, ROOT_DIR);
+    scan_dir();
+    refresh_view();
 }
 
 static void message(lv_obj_t *parent, const char *text)
@@ -767,61 +917,50 @@ static void on_create(lv_obj_t *root)
 {
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
-    lv_obj_set_scroll_dir(root, LV_DIR_VER);
+    lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
 
-    scan_library();
+    if (!board_sd_mounted()) { message(root, T(M_NOSD)); return; }
 
-    if (!board_info()->sd_mounted) { message(root, T(M_NOSD)); return; }
-    if (s_count == 0) { message(root, T(M_NOTRACKS)); return; }
+    lv_obj_t *hdr = lv_obj_create(root);
+    lv_obj_set_width(hdr, LV_PCT(100));
+    lv_obj_set_height(hdr, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(hdr, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(hdr, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(hdr, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(hdr, 10, LV_PART_MAIN);
+    lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
 
-    for (int i = 0; i < s_count; i++) {
-        const track_t *tr = &s_tracks[i];
-        lv_obj_t *row = lv_button_create(root);
-        lv_obj_set_width(row, LV_PCT(100));
-        lv_obj_set_height(row, LV_SIZE_CONTENT);
-        lv_obj_set_style_bg_color(row, lv_color_hex(0x161b22), LV_PART_MAIN);
-        lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
-        lv_obj_set_style_pad_ver(row, 9, LV_PART_MAIN);
-        lv_obj_set_style_pad_column(row, 10, LV_PART_MAIN);
-        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
-        lv_obj_add_event_cb(row, track_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+    s_up_btn = lv_button_create(hdr);
+    lv_obj_set_style_bg_color(s_up_btn, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_radius(s_up_btn, 8, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s_up_btn, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(s_up_btn, up_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *ul = lv_label_create(s_up_btn);
+    lv_label_set_text(ul, LV_SYMBOL_UP);
+    lv_obj_center(ul);
 
-        lv_obj_t *ic = lv_label_create(row);
-        lv_label_set_text(ic, LV_SYMBOL_AUDIO);
-        lv_obj_set_style_text_color(ic, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    s_path_lbl = lv_label_create(hdr);
+    lv_label_set_long_mode(s_path_lbl, LV_LABEL_LONG_DOT);
+    lv_obj_set_flex_grow(s_path_lbl, 1);
+    lv_obj_set_style_text_color(s_path_lbl, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
 
-        lv_obj_t *col = lv_obj_create(row);
-        lv_obj_set_height(col, LV_SIZE_CONTENT);
-        lv_obj_set_flex_grow(col, 1);
-        lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_row(col, 1, LV_PART_MAIN);
-        lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-        lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+    s_list = os_list_create(root);
 
-        lv_obj_t *nm = lv_label_create(col);
-        lv_label_set_text(nm, disp_title(tr));
-        lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(nm, LV_PCT(100));
-        lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-
-        if (tr->artist[0]) {
-            lv_obj_t *ar = lv_label_create(col);
-            lv_label_set_text(ar, tr->artist);
-            lv_label_set_long_mode(ar, LV_LABEL_LONG_DOT);
-            lv_obj_set_width(ar, LV_PCT(100));
-            lv_obj_set_style_text_color(ar, lv_color_hex(0x7d8590), LV_PART_MAIN);
-        }
-    }
+    scan_start_dir();
+    refresh_view();
+    if (s_ecount == 0) message(root, T(M_NOTRACKS));
 }
 
-static void on_destroy(void) { now_playing_destroy(); }
+static void on_destroy(void)
+{
+    now_playing_destroy();
+    s_list = NULL;
+    s_path_lbl = NULL;
+    s_up_btn = NULL;
+}
 
 static const os_app_t MUSIC_APP = {
     .id = "music",
