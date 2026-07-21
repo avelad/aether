@@ -54,7 +54,9 @@ presence and SD status; a file reads/writes on the SD. (AIR build is gated on th
 >   Silent, `os_audio`), **rotation-lock**, **Remote ID bg**, **Meshtastic bg**, **brightness +
 >   volume** sliders (volume via ES8311 `board_set_volume`).
 > - ✓ **Navigation stack** in `os_core` (`os_view_push/pop` + edge-back gesture) → **Settings is a
->   list of sections → detail screens**.
+>   list of sections → detail screens**: Display, **Date & time** (24h, DST-aware timezone, date
+>   format — via `os_time`), Battery (**BQ27220 fuel gauge**: status, %, time-to-full/empty, health,
+>   cycles, last-charged), Home, Lock, Language, Network, About, and **Factory reset**.
 > - ✓ **Lock screen** (`os_lock`): swipe-up or optional numeric **PIN**; re-locks on wake;
 >   on/off + PIN in Settings.
 > - ✓ **iOS-style keyboard** (`os_input`): a **custom Latin-1 LVGL font** (`assets/aether_font_16`,
