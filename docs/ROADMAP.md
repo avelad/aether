@@ -231,6 +231,31 @@ Download missing tiles and cache them on the microSD (if present), inspired by
 
 ---
 
+## Before Phase 5 — agreed blockers  🟡
+
+Two items settled with the user after the landscape review. **Both land before Phase 5 starts.**
+
+### B1 — Review every app icon
+
+The Home mockup made it obvious: **Files and Maps are indistinguishable** — same
+`LV_SYMBOL_DIRECTORY`, same `0x2f9e44`. Not a paint clash, the identical hex. Two further
+pairs share a glyph and are told apart only by colour (Gallery/Camera on `IMAGE`,
+Music/Recorder on `AUDIO`), and Compass/GPS Info both sit on `GPS`.
+
+Root cause: LVGL's built-in symbol set is far too small for nine apps. Recolouring Maps is
+the one-line patch; the real fix is **drawing our own glyphs into the custom font** — we
+already generate fonts, so the marginal cost is low. Review the whole set at once, not app
+by app, so the palette and the metaphors stay coherent.
+
+### B2 — Two new apps: Calendar and Notes
+
+Requested as the next build item, **ahead of Phase 5**. Process agreed with the user:
+**functionality analysis first, validate, only then implement.** Analysis lives in
+[NOTES-CALENDAR.md](NOTES-CALENDAR.md); it is not approved yet, and no code starts until
+it is.
+
+---
+
 ## Phase 5 — Remote ID (+ C6 dual-mode)  ⚙️ 🟠
 
 Port the `esp32-p4` detector, replace web/MAVLink with a local LVGL UI.
