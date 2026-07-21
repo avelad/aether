@@ -32,11 +32,12 @@ This is the source of truth for the system design; the delivery plan lives in
 
 - No web server / remote UI (Remote ID gets a *local* LVGL UI, unlike the `esp32-p4` origin).
 - No OTA-over-link to the co-processor. The C6/C5 sniffer is flashed directly and independently.
-- **No general-purpose networking over the radios / no over-the-air updates.** The C6/C5 is only
-  Remote ID and LoRa is only Meshtastic, so neither gives an Internet path. The **base board's wired
-  Ethernet** is the one exception: when connected it provides **SNTP time** and a connection-info
-  screen (runtime-gated; the AIR has no Ethernet). Maps are still pre-loaded on SD, and firmware
-  updates are still over cable (§7.7).
+- **Networking is deliberately narrow, but it exists.** LoRa is only Meshtastic and gives no
+  Internet path. Two paths do: the **base board's wired Ethernet** (SNTP time, connection info,
+  map tiles), and the **C6 in Wi-Fi mode** — the co-processor runs *either* the Remote ID sniffer
+  *or* `esp-hosted` Wi-Fi/BT, never both (§8.1), so Wi-Fi and Remote ID are mutually exclusive.
+  Maps therefore render from an SD cache and **top it up opportunistically** when a path is
+  available (Phase 4). Firmware updates remain over cable (§7.7).
 - No full Meshtastic node (no MQTT / modules / admin). We implement a **client subset** — see §9.
 
 ---

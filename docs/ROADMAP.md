@@ -156,61 +156,100 @@ from SD with working volume; Files lists the SD and opens an image.
 
 ---
 
-## Phase 3 — Remote ID (+ C6 dual-mode)  ⚙️ 🟠
+## Phase 3 — GPS & offline maps  ⚙️ 🟡
+
+Split in two: the GPS lands first and gets its own app, so the sensor is fully exercised
+(and debuggable) **before** the map depends on it.
+
+### 3a — GPS + GPS Info app  🟢
+
+- `board_gps_*` over the driver's `L76k` class: `ReadData()` gives raw NMEA, and
+  `SetNmeaSentenceOutput(kGsv, …)` / `SetGnssConstellation()` let us turn on per-satellite
+  reporting and multi-constellation.
+- **NMEA parser in-tree** (no suitable registry component): RMC/GGA (position, altitude, speed,
+  course, fix quality), GSA (satellites *used*, fix 2D/3D, DOP), GSV (satellites *in view* with
+  PRN, elevation, azimuth, C/N0). Constellation comes from the talker id (`$GP/$GL/$GB/$GA`).
+- `app_gpsinfo` — tabs, modelled on the GPS Info Android app:
+  - **Sky:** polar plot by azimuth/elevation, coloured per constellation, filled when used in the
+    fix, in-view/in-use counters, rotated by the magnetometer heading (reuses Compass work).
+  - **Signal:** per-satellite C/N0 bars (`os_list`), sorted, with an in-use marker.
+  - **Status:** fix type, lat/lon, altitude, speed, course, HDOP/PDOP, satellites, TTFF.
+- Settings → GNSS: constellations, update rate, **set system time from GNSS** (with the interval
+  we already promised in Settings → Date & time), cold/warm/hot restart, GPS power toggle.
+- Optional stretch: an **AR** view (satellites over the camera preview) — cheap now that the
+  camera and compass exist. Not in the main scope.
+
+**Gate (host):** the NMEA parser is the one piece testable without hardware — feed captured
+sentences, assert the parsed fix/satellite set. **Gate (hardware):** satellites appear in Sky and
+Signal, the fix goes 2D→3D outdoors, and the system clock can be set from GNSS.
+
+### 3b — Offline slippy map  🟡
+
+- Renderer over `/sdcard/maps/{source}/{z}/{x}/{y}.jpg`, decoded with the **P4 hardware JPEG
+  decoder**; pan/zoom; **LRU cache of decoded tiles** (a 540x1168 screen shows ~3x6 tiles, and a
+  decoded 256x256 RGB565 tile is 128 KB, so ~2.3 MB live — cache, never decode per frame).
+- Overlay: own position + heading from 3a.
+- **OSM attribution ("© OpenStreetMap contributors") is displayed whenever OSM-derived tiles are
+  rendered** — required by the ODbL however the tiles arrived.
+- Ships `tools/fetch-tiles.py` so users can build a tile tree at personal scale.
+
+**Gate:** map pans/zooms smoothly from SD tiles and the GPS marker tracks.
+
+---
+
+## Phase 4 — Online maps  🟡
+
+Download missing tiles and cache them on the microSD (if present), inspired by
+[wadamesh](https://github.com/ALLFATHER-BV/wadamesh).
+
+- **Format decision: JPEG, not PNG.** OSM only serves PNG; wadamesh solves this with a
+  server-side transcode to JPEG q80. JPEG suits us doubly because the P4 decodes it in hardware.
+- **Tile source is tiered**, so the default carries no legal exposure:
+  | Tier | What | Exposure |
+  |---|---|---|
+  | 1 (default) | Offline SD tiles, no download | none (attribution only) |
+  | 2 | **Configurable URL template** `…/{z}/{x}/{y}.jpg` with optional `{apikey}` | the user's |
+  | 3 | Presets over tier 2 (a commercial provider; wadamesh's proxy **only if they grant it**) | the user's |
+- A GPL-3.0 licence covers wadamesh's **code**, not their **service**: we may self-host their
+  transcoder, but using `tiles.wadamesh.com` needs their explicit permission.
+- Background fetch queue: only missing tiles, rate-limited, identifying User-Agent.
+- Settings → Maps: source/URL, download on/off, "Ethernet only" vs "also Wi-Fi", cache usage +
+  **clear cache**, and **area prefetch** at a chosen zoom.
+
+**Gate:** panning over uncached area downloads and caches tiles; going offline still renders them.
+
+---
+
+## Phase 5 — Remote ID (+ C6 dual-mode)  ⚙️ 🟠
 
 Port the `esp32-p4` detector, replace web/MAVLink with a local LVGL UI.
 
-- Vendored `rid_link`, `opendroneid`, `aircraft_store`.
-- `coproc/firmware-c6` sniffer (ported) flashed to the C6; `svc_rid` on the P4.
-- `app_remoteid`: live aircraft list + detail with tech badge, RSSI, IDs, position.
+- Vendored `rid_link`, `opendroneid`, `aircraft_store`; `svc_rid` on the P4.
+- `app_remoteid`: live aircraft list (`os_list`) + detail with tech badge, RSSI, IDs, position.
 - New-aircraft → `os_notify`; background toggle honored via the supervisor.
-- **C6 dual-mode (decided):** a **single combined C6 firmware** picks its mode from a **boot flag**
-  — **Remote ID sniffer** (UART + `rid_link`) **or** normal **Wi-Fi + Bluetooth** (`esp-hosted`,
-  SDIO). Mutually exclusive (one radio); switching **reboots the co-processor**. Default = Remote
-  ID; **first-boot asks the initial mode (Wi-Fi vs Remote ID)** and it's changeable in Settings.
-  Normal mode lights up Wi-Fi networking (online tiles / OTA / NTP) + BT — see ARCHITECTURE §8.1.
+- **C6 dual-mode:** **Remote ID sniffer** (promiscuous Wi-Fi + BLE) **or** normal **Wi-Fi + BT**
+  (`esp-hosted`). Mutually exclusive — one radio; switching **reboots the co-processor**.
+  Default = Remote ID; first-boot asks; changeable in Settings.
+  > **Open decision:** one combined binary (as first planned) vs **two OTA slots on the C6**
+  > selected by the boot flag. Linking both stacks into one image is a poor fit for the C6's
+  > flash/RAM; two slots is likely the sounder route. Decide before writing firmware.
+- **New screens this pulls in (previously under-scoped):** a full **Wi-Fi setup flow** — scan
+  list, password entry, saved credentials, reconnect, forget — and generalizing `svc_net` from
+  "Ethernet" to a network service with two backends and one unified status.
 
-**Gate:** a real Remote ID transmitter (OpenDroneID app / `transmitter-linux`) appears in the
-list per technology; notification fires; disabling the background toggle powers the C6 down when
-the app is closed; **switching to Wi-Fi mode reboots the C6 and the device gets an IP; switching
-back restores Remote ID.**
+**Consequence to design around:** with the C6 sniffing Remote ID there is **no Wi-Fi**, so online
+tiles then work only over **wired Ethernet**. In the field with Remote ID on, maps are
+cache-only — which is why Phase 4's **prefetch** is a headline feature, not a nicety.
 
----
-
-## Phase 4 — Maps  ⚙️ 🟡
-
-- GPS driver (L76K UART on base) → own position; NMEA parse, fix status; **set system time from
-  GNSS at the configured interval** (feeds Settings → Time).
-- Slippy-map renderer from `/sdcard/maps/{z}/{x}/{y}` (JPEG via HW decoder), pan/zoom, tile cache.
-- Overlays: own position/heading + Remote ID aircraft from `aircraft_store`.
-
-**Gate:** map pans/zooms smoothly over SD tiles; own GPS marker tracks; a detected aircraft shows
-at its reported position.
-
----
-
-## Phase 5 — Meshtastic (subset)  🟠
-
-See ARCHITECTURE §9. Build bottom-up with host tests before hardware.
-
-- `meshtastic_proto` (nanopb from official `.proto`, pinned).
-- `svc_mesh`: RadioLib PHY (SX1262) → header parse → AES-CTR (mbedTLS) → nanopb decode → flood
-  router → NodeDB.
-- **v1:** primary PSK channel, TX/RX text, node list + positions (Maps overlay), message
-  notifications. `app_mesh` UI with on-screen keyboard. Ships the **SFNarrow** default config
-  (EU868 custom BW 62.5/SF 7/CR 4/5, 869.618 MHz — ARCHITECTURE §9), fully editable in Settings.
-
-**Gate (host):** parse + decrypt + decode known-good captured packets; round-trip a text message
-through the encode path. **Gate (hardware):** exchange text with a stock Meshtastic node on the
-**SFNarrow** config; nodes and positions populate; message raises a notification.
-
-- **v2 (later):** multi-channel, PKC DMs (X25519 + AES-CCM), telemetry views.
+**Gate:** a real Remote ID transmitter appears per technology; notification fires; disabling the
+background toggle powers the C6 down when the app is closed; switching to Wi-Fi mode reboots the
+C6 and the device gets an IP; switching back restores Remote ID.
 
 ---
 
 ## Phase 7 — Real-hardware integration, field test & soak (base)  ⚙️ 🟠
 
-Full-system validation on the **base** board, beyond the per-feature gates of Phases 3–5.
+Full-system validation on the **base** board, beyond the per-feature gates of Phases 3–6.
 
 - **Concurrency/stress:** Meshtastic + Remote ID + camera + SD + LVGL running together — verify
   RAM budget in PSRAM, task priorities, and that the UI never starves.
