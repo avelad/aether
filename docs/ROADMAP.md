@@ -251,8 +251,13 @@ by app, so the palette and the metaphors stay coherent.
 
 Requested as the next build item, **ahead of Phase 5**. Process agreed with the user:
 **functionality analysis first, validate, only then implement.** Analysis lives in
-[NOTES-CALENDAR.md](NOTES-CALENDAR.md); it is not approved yet, and no code starts until
-it is.
+[NOTES-CALENDAR.md](NOTES-CALENDAR.md), rev. 2; no code starts until it is validated.
+
+Decisions already taken: user data on the **microSD** (so Notes is SD-gated and no internal
+filesystem is needed), **Calendar v1 carries no events** — a date viewer only, which drops
+storage, reminders and recurrence from scope — and **provisional icons now**, with the full
+review deferred to B1. Remaining risk is concentrated in one place: **multi-line text entry
+has no caller anywhere in the tree**, so the note editor cannot be sized from the code.
 
 ---
 
