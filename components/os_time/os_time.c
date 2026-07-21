@@ -127,18 +127,37 @@ void os_time_set_zone(const char *posix, const char *label)
 
 /* --- formatting --- */
 
+static void fmt_clock_tm(const struct tm *tm, char *buf, size_t n)
+{
+    if (s_h24) {
+        strftime(buf, n, "%H:%M", tm);
+    } else {
+        int h = tm->tm_hour % 12;
+        if (h == 0) h = 12;
+        snprintf(buf, n, "%d:%02d %s", h, tm->tm_min, tm->tm_hour < 12 ? "AM" : "PM");
+    }
+}
+
+static void fmt_date_tm(const struct tm *tm, char *buf, size_t n)
+{
+    switch (s_datefmt) {
+        case OS_DATE_MDY: strftime(buf, n, "%m/%d/%Y", tm); break;
+        case OS_DATE_YMD: strftime(buf, n, "%Y-%m-%d", tm); break;
+        case OS_DATE_TEXT:
+            snprintf(buf, n, "%d %s %d", tm->tm_mday,
+                     MONTHS[os_i18n_lang()][tm->tm_mon], tm->tm_year + 1900);
+            break;
+        case OS_DATE_DMY:
+        default: strftime(buf, n, "%d/%m/%Y", tm); break;
+    }
+}
+
 void os_time_clock(char *buf, size_t n)
 {
     time_t now = time(NULL);
     struct tm tm;
     localtime_r(&now, &tm);
-    if (s_h24) {
-        strftime(buf, n, "%H:%M", &tm);
-    } else {
-        int h = tm.tm_hour % 12;
-        if (h == 0) h = 12;
-        snprintf(buf, n, "%d:%02d %s", h, tm.tm_min, tm.tm_hour < 12 ? "AM" : "PM");
-    }
+    fmt_clock_tm(&tm, buf, n);
 }
 
 void os_time_date(char *buf, size_t n)
@@ -146,14 +165,16 @@ void os_time_date(char *buf, size_t n)
     time_t now = time(NULL);
     struct tm tm;
     localtime_r(&now, &tm);
-    switch (s_datefmt) {
-        case OS_DATE_MDY: strftime(buf, n, "%m/%d/%Y", &tm); break;
-        case OS_DATE_YMD: strftime(buf, n, "%Y-%m-%d", &tm); break;
-        case OS_DATE_TEXT:
-            snprintf(buf, n, "%d %s %d", tm.tm_mday,
-                     MONTHS[os_i18n_lang()][tm.tm_mon], tm.tm_year + 1900);
-            break;
-        case OS_DATE_DMY:
-        default: strftime(buf, n, "%d/%m/%Y", &tm); break;
-    }
+    fmt_date_tm(&tm, buf, n);
+}
+
+void os_time_stamp(long long epoch, char *buf, size_t n)
+{
+    time_t t = (time_t)epoch;
+    struct tm tm;
+    localtime_r(&t, &tm);
+    char d[24], c[16];
+    fmt_date_tm(&tm, d, sizeof(d));
+    fmt_clock_tm(&tm, c, sizeof(c));
+    snprintf(buf, n, "%s %s", d, c);
 }

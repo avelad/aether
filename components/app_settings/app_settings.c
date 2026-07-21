@@ -524,10 +524,7 @@ static void battery_detail(lv_obj_t *root)
 
     int64_t ts = battery_last_full();
     if (ts > 1700000000) {
-        time_t t = (time_t)ts;
-        struct tm tm;
-        localtime_r(&t, &tm);
-        strftime(v, sizeof(v), os_time_is_24h() ? "%d/%m/%Y %H:%M" : "%d/%m/%Y %I:%M %p", &tm);
+        os_time_stamp((long long)ts, v, sizeof(v));  /* follows the chosen date format */
         info_row(c, D(D_LASTFULL), v);
     } else {
         info_row(c, D(D_LASTFULL), D(D_UNKNOWN));

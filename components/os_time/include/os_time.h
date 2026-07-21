@@ -43,6 +43,10 @@ void        os_time_set_zone(const char *posix, const char *label);
 void os_time_clock(char *buf, size_t n);
 void os_time_date(char *buf, size_t n);
 
+/* Same, for an arbitrary epoch timestamp: "<date> <clock>" in the chosen
+ * date format and 12/24h style. */
+void os_time_stamp(long long epoch, char *buf, size_t n);
+
 #ifdef __cplusplus
 }
 #endif
