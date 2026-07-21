@@ -46,26 +46,25 @@ presence and SD status; a file reads/writes on the SD. (AIR build is gated on th
 > (`os_power`: configurable auto-off, per-app wake lock, brightness); **per-app i18n** (`os_i18n`
 > owns the language only; cold-restart to switch); **Settings** app (iOS grouped list).
 >
-> **Planned (from the UI review of `lilygobox-espidf` — decisions taken, to implement on go):**
-> - **Boot flow:** startup **animation/splash** → **first-boot** (once): **① language** (applied
->   immediately, **no restart** — it's chosen before the UI is built), **② device name** (kept for
->   networking), **③ enable lock screen?**, **④ co-processor mode: Wi-Fi or Remote ID** (from
->   Phase 3) → then always **Home**. Later boots honor the saved prefs. A *later* language change
->   from Settings still cold-restarts (the UI is already built).
-> - **Control center** (combined Android shade): a **3-state ringer** tile (Sound → Vibrate →
->   Silent), **rotation-lock**, **Remote ID bg**, **Meshtastic bg**, plus **brightness + volume**
->   sliders. Volume wires the **ES8311 codec** (`board_set_volume`/`board_mute`) — done now.
-> - **Navigation stack** in `os_core` (list→detail push/pop + edge-back gesture) → **Settings is a
+> **From the UI review of `lilygobox-espidf` — implemented (✓) / remaining:**
+> - ✓ **Boot flow:** splash (`os_setup`) → **first-boot** (once): **① language** (applied
+>   immediately, no restart) → **② device name** → **③ enable lock screen?** → **Home**; later boots
+>   honor prefs. (④ co-processor mode Wi-Fi/Remote ID lands with Phase 3.)
+> - ✓ **Control center** (combined Android shade, `os_ctrl`): **3-state ringer** (Sound/Vibrate/
+>   Silent, `os_audio`), **rotation-lock**, **Remote ID bg**, **Meshtastic bg**, **brightness +
+>   volume** sliders (volume via ES8311 `board_set_volume`).
+> - ✓ **Navigation stack** in `os_core` (`os_view_push/pop` + edge-back gesture) → **Settings is a
 >   list of sections → detail screens**.
-> - **Lock screen**, customizable in Settings (on/off, wallpaper/clock, optional numeric **PIN**;
->   swipe-to-unlock by default).
-> - **On-screen keyboard now**, with **per-language layouts** including accented letters
->   (ES **ñ**, FR AZERTY + ç/accents, DE QWERTZ + ä/ö/ü…).
-> - **Networking — Ethernet (base board only, runtime-gated):** DHCP over IP101, **SNTP time**
->   when connected, and a **connection-info** screen in Settings. (Air has no Ethernet.)
+> - ✓ **Lock screen** (`os_lock`): swipe-up or optional numeric **PIN**; re-locks on wake;
+>   on/off + PIN in Settings.
+> - ☐ **Accented keyboard layouts** (ES ñ, FR AZERTY, DE QWERTZ + ä/ö/ü): needs a **custom LVGL
+>   font with the Latin-1 range** (the built-in Montserrat fonts are ASCII-only — hence ES strings
+>   are currently un-accented). Font tooling is a discrete follow-up.
+> - ☐ **Networking — Ethernet (base only, runtime-gated):** DHCP over IP101, **SNTP time**, and a
+>   connection-info screen in Settings.
 >
 > Still open: physical keyboard + landscape-while-typing (accessory), per-app notification mute,
-> `os_storage` helper, and on-device validation.
+> `os_storage` helper, and **on-device validation** (nothing above is hardware-tested yet).
 
 The app framework and everything non-app-specific.
 
