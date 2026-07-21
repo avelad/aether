@@ -108,8 +108,11 @@ optional buzz; settings persist across reboot.
 ## Phase 2 — Apps: Compass · Camera · Recorder · Music · Files  🟢
 
 > **Started.** `app_compass` is built (needle + heading + in-app calibration); compiles clean on
-> 5.5.4 but heading calibration/tilt/axis mapping need tuning on real hardware. Pending:
-> `app_camera`, `app_recorder`, `app_music`, `app_files`.
+> 5.5.4 but heading calibration/tilt/axis mapping need tuning on real hardware. `app_files` is
+> built (browse `/sdcard` via POSIX, folder drill-in with an up button, text preview, delete).
+> Pending: `app_camera`, `app_recorder`, `app_music` — these need **new `board` APIs first**
+> (camera capture/preview, I2S mic record, audio playback); the current HAL only exposes screen,
+> touch, IMU, volume, battery, and `sd_mounted`.
 
 Validate the framework with self-contained apps.
 

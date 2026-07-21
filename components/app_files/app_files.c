@@ -1,0 +1,310 @@
+/*
+ * Files — browse the microSD (/sdcard) with plain POSIX (no LVGL FS driver).
+ * Folders navigate in place (with an up button); tapping a file pushes a
+ * detail view that previews text and can delete. This app owns its strings.
+ */
+#include "app_files.h"
+
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "board.h"
+#include "os_core.h"
+#include "os_i18n.h"
+
+#define ROOT_DIR   "/sdcard"
+#define PATHBUF    256
+#define TEXT_CAP   4096
+
+enum { T_FILES, T_NOSD, T_EMPTY, T_DELETE, T_SIZE, T_TRUNC, T_BINARY, T_COUNT };
+static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
+    [OS_LANG_EN] = {"Files", "microSD not mounted", "Empty folder", "Delete",
+                    "Size", "\xE2\x80\xA6 (truncated)", "No preview (binary file)"},
+    [OS_LANG_ES] = {"Archivos", "microSD no montada", "Carpeta vacía", "Borrar",
+                    "Tamaño", "\xE2\x80\xA6 (truncado)", "Sin vista previa (binario)"},
+};
+static const char *T(int id)
+{
+    const char *s = STR[os_i18n_lang()][id];
+    return s ? s : STR[OS_LANG_EN][id];
+}
+static const char *files_name(void) { return T(T_FILES); }
+
+static char       s_path[PATHBUF] = ROOT_DIR;  /* directory being listed */
+static char       s_file[PATHBUF];             /* file open in the detail view */
+static lv_obj_t  *s_list;
+static lv_obj_t  *s_path_lbl;
+static lv_obj_t  *s_up_btn;
+static char       s_textbuf[TEXT_CAP + 8];
+
+static void populate_list(void);
+
+/* --- helpers --- */
+
+static void human_size(long b, char *out, size_t n)
+{
+    if (b < 1024) snprintf(out, n, "%ld B", b);
+    else if (b < 1024 * 1024) snprintf(out, n, "%.1f KB", b / 1024.0);
+    else snprintf(out, n, "%.1f MB", b / (1024.0 * 1024.0));
+}
+
+static bool looks_binary(const char *buf, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+        if (buf[i] == '\0') return true;   /* a NUL byte → not text */
+    return false;
+}
+
+static void free_ud_cb(lv_event_t *e) { free(lv_event_get_user_data(e)); }
+
+/* --- file detail (pushed view) --- */
+
+static void delete_cb(lv_event_t *e)
+{
+    (void)e;
+    remove(s_file);
+    populate_list();      /* refresh the retained list underneath */
+    os_view_pop();        /* back to the folder */
+}
+
+static void file_detail(lv_obj_t *root)
+{
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(root, 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 12, LV_PART_MAIN);
+
+    struct stat st;
+    long size = (stat(s_file, &st) == 0) ? (long)st.st_size : 0;
+    char sz[32];
+    human_size(size, sz, sizeof(sz));
+
+    lv_obj_t *info = lv_label_create(root);
+    lv_label_set_text_fmt(info, "%s: %s", T(T_SIZE), sz);
+    lv_obj_set_style_text_color(info, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
+
+    /* Preview: read a chunk; show as text unless it looks binary. */
+    lv_obj_t *card = lv_obj_create(root);
+    lv_obj_set_width(card, LV_PCT(100));
+    lv_obj_set_flex_grow(card, 1);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_border_width(card, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(card, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(card, 12, LV_PART_MAIN);
+
+    lv_obj_t *body = lv_label_create(card);
+    lv_label_set_long_mode(body, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(body, LV_PCT(100));
+
+    FILE *f = fopen(s_file, "rb");
+    size_t got = 0;
+    if (f) { got = fread(s_textbuf, 1, TEXT_CAP, f); fclose(f); }
+    if (!f || looks_binary(s_textbuf, got)) {
+        lv_label_set_text(body, T(T_BINARY));
+        lv_obj_set_style_text_color(body, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    } else {
+        bool truncated = (size > TEXT_CAP);
+        if (truncated) {
+            strcpy(&s_textbuf[got], "\n");
+            strcat(&s_textbuf[got], T(T_TRUNC));
+        } else {
+            s_textbuf[got] = '\0';
+        }
+        lv_label_set_text(body, s_textbuf);
+        lv_obj_set_style_text_color(body, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    }
+
+    lv_obj_t *del = lv_button_create(root);
+    lv_obj_set_width(del, LV_PCT(100));
+    lv_obj_set_style_bg_color(del, lv_color_hex(0x8e2a2a), LV_PART_MAIN);
+    lv_obj_set_style_radius(del, 10, LV_PART_MAIN);
+    lv_obj_add_event_cb(del, delete_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *dl = lv_label_create(del);
+    lv_label_set_text_fmt(dl, "%s  %s", LV_SYMBOL_TRASH, T(T_DELETE));
+    lv_obj_center(dl);
+}
+
+/* --- folder listing --- */
+
+static void update_header(void)
+{
+    lv_label_set_text(s_path_lbl, s_path);
+    if (strcmp(s_path, ROOT_DIR) == 0) lv_obj_add_flag(s_up_btn, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_remove_flag(s_up_btn, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void row_cb(lv_event_t *e)
+{
+    const char *full = (const char *)lv_event_get_user_data(e);
+    struct stat st;
+    if (stat(full, &st) != 0) return;
+    if (S_ISDIR(st.st_mode)) {
+        strlcpy(s_path, full, sizeof(s_path));
+        populate_list();
+        update_header();
+    } else {
+        strlcpy(s_file, full, sizeof(s_file));
+        static os_view_t v;
+        v.title = strrchr(full, '/') ? strrchr(full, '/') + 1 : full;
+        v.on_create = file_detail;
+        v.on_destroy = NULL;
+        os_view_push(&v);
+    }
+}
+
+static void add_row(const char *name, const char *full, bool isdir, long size)
+{
+    lv_obj_t *row = lv_button_create(s_list);
+    lv_obj_set_width(row, LV_PCT(100));
+    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(row, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 10, LV_PART_MAIN);
+
+    lv_obj_t *ic = lv_label_create(row);
+    lv_label_set_text(ic, isdir ? LV_SYMBOL_DIRECTORY : LV_SYMBOL_FILE);
+    lv_obj_set_style_text_color(ic, lv_color_hex(isdir ? 0x4c8dff : 0x8b98a5),
+                                LV_PART_MAIN);
+
+    lv_obj_t *nm = lv_label_create(row);
+    lv_label_set_text(nm, name);
+    lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+    lv_obj_set_flex_grow(nm, 1);
+    lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+    lv_obj_t *tr = lv_label_create(row);
+    if (isdir) {
+        lv_label_set_text(tr, LV_SYMBOL_RIGHT);
+    } else {
+        char sz[32];
+        human_size(size, sz, sizeof(sz));
+        lv_label_set_text(tr, sz);
+    }
+    lv_obj_set_style_text_color(tr, lv_color_hex(0x7d8590), LV_PART_MAIN);
+
+    char *dup = strdup(full);
+    lv_obj_add_event_cb(row, row_cb, LV_EVENT_CLICKED, dup);
+    lv_obj_add_event_cb(row, free_ud_cb, LV_EVENT_DELETE, dup);
+}
+
+static void add_message(const char *text)
+{
+    lv_obj_t *l = lv_label_create(s_list);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_color(l, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_pad_top(l, 24, LV_PART_MAIN);
+}
+
+static void populate_list(void)
+{
+    lv_obj_clean(s_list);
+
+    if (!board_info()->sd_mounted) { add_message(T(T_NOSD)); return; }
+
+    DIR *d = opendir(s_path);
+    if (!d) { add_message(T(T_EMPTY)); return; }
+
+    int count = 0;
+    for (int pass = 0; pass < 2; pass++) {  /* dirs first, then files */
+        rewinddir(d);
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            if (e->d_name[0] == '.') continue;
+            char full[PATHBUF * 2];
+            if (snprintf(full, sizeof(full), "%s/%s", s_path, e->d_name)
+                >= (int)sizeof(full)) continue;
+            struct stat st;
+            if (stat(full, &st) != 0) continue;
+            bool isdir = S_ISDIR(st.st_mode);
+            if ((pass == 0) != isdir) continue;
+            add_row(e->d_name, full, isdir, isdir ? 0 : (long)st.st_size);
+            count++;
+        }
+    }
+    closedir(d);
+    if (count == 0) add_message(T(T_EMPTY));
+}
+
+static void up_cb(lv_event_t *e)
+{
+    (void)e;
+    if (strcmp(s_path, ROOT_DIR) == 0) return;
+    char *slash = strrchr(s_path, '/');
+    if (slash && slash != s_path) *slash = '\0';
+    if (strlen(s_path) < strlen(ROOT_DIR)) strcpy(s_path, ROOT_DIR);
+    populate_list();
+    update_header();
+}
+
+static void on_create(lv_obj_t *root)
+{
+    strlcpy(s_path, ROOT_DIR, sizeof(s_path));
+
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
+
+    /* header: up button + current path */
+    lv_obj_t *hdr = lv_obj_create(root);
+    lv_obj_set_width(hdr, LV_PCT(100));
+    lv_obj_set_height(hdr, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(hdr, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(hdr, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(hdr, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(hdr, 10, LV_PART_MAIN);
+    lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
+
+    s_up_btn = lv_button_create(hdr);
+    lv_obj_set_style_bg_color(s_up_btn, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_radius(s_up_btn, 8, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s_up_btn, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(s_up_btn, up_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *ul = lv_label_create(s_up_btn);
+    lv_label_set_text(ul, LV_SYMBOL_UP);
+    lv_obj_center(ul);
+
+    s_path_lbl = lv_label_create(hdr);
+    lv_label_set_long_mode(s_path_lbl, LV_LABEL_LONG_DOT);
+    lv_obj_set_flex_grow(s_path_lbl, 1);
+    lv_obj_set_style_text_color(s_path_lbl, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
+
+    /* scrollable list */
+    s_list = lv_obj_create(root);
+    lv_obj_set_width(s_list, LV_PCT(100));
+    lv_obj_set_flex_grow(s_list, 1);
+    lv_obj_set_style_bg_opa(s_list, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_list, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_list, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_list, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
+
+    populate_list();
+    update_header();
+}
+
+static void on_destroy(void)
+{
+    s_list = s_path_lbl = s_up_btn = NULL;
+}
+
+static const os_app_t FILES_APP = {
+    .id = "files",
+    .name = files_name,
+    .icon = LV_SYMBOL_DIRECTORY,
+    .color = 0x2f9e44,
+    .on_create = on_create,
+    .on_destroy = on_destroy,
+};
+
+void app_files_register(void) { os_app_register(&FILES_APP); }
