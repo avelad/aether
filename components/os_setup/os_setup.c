@@ -229,7 +229,58 @@ static void show_language(void)
     }
 }
 
-/* --- splash --- */
+/* --- splash: the Aether mark, drawn as pure shapes (rings + a monoline Æ)
+ *     so it needs no font/text glyph on the device. Coords are in a 120x120 box. */
+
+static lv_obj_t *logo_ring(lv_obj_t *p, int d, lv_opa_t opa)
+{
+    lv_obj_t *r = lv_obj_create(p);
+    lv_obj_set_size(r, d, d);
+    lv_obj_center(r);
+    lv_obj_set_style_radius(r, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(r, 4, LV_PART_MAIN);
+    lv_obj_set_style_border_color(r, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_set_style_border_opa(r, opa, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(r, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    return r;
+}
+
+/* Æ as four monoline strokes: the A leg + shared stem, then the E's three bars
+ * (its middle bar doubles as the A crossbar). */
+static const lv_point_precise_t AE_A[]   = {{46, 80}, {58, 42}, {58, 80}};
+static const lv_point_precise_t AE_TOP[] = {{58, 42}, {74, 42}};
+static const lv_point_precise_t AE_MID[] = {{51, 61}, {72, 61}};
+static const lv_point_precise_t AE_BOT[] = {{58, 80}, {74, 80}};
+
+static void logo_stroke(lv_obj_t *p, const lv_point_precise_t *pts, uint32_t n)
+{
+    lv_obj_t *l = lv_line_create(p);
+    lv_line_set_points(l, pts, n);
+    lv_obj_set_pos(l, 0, 0);
+    lv_obj_set_style_line_width(l, 4, LV_PART_MAIN);
+    lv_obj_set_style_line_color(l, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_set_style_line_rounded(l, true, LV_PART_MAIN);
+}
+
+static void build_logo(lv_obj_t *parent)
+{
+    lv_obj_t *box = lv_obj_create(parent);
+    lv_obj_set_size(box, 120, 120);
+    lv_obj_set_style_bg_opa(box, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(box, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(box, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+
+    logo_ring(box, 104, 77);
+    logo_ring(box, 80, 140);
+    logo_ring(box, 56, 230);
+    logo_stroke(box, AE_A, 3);
+    logo_stroke(box, AE_TOP, 2);
+    logo_stroke(box, AE_MID, 2);
+    logo_stroke(box, AE_BOT, 2);
+}
 
 static void splash_done_cb(lv_timer_t *t)
 {
@@ -250,14 +301,16 @@ void os_setup_start(void (*done)(void))
     os_ui_lock();
     lv_obj_t *scr = page(LV_FLEX_ALIGN_CENTER);
 
-    lv_obj_t *spin = lv_spinner_create(scr);
-    lv_obj_set_size(spin, 48, 48);
-    lv_spinner_set_anim_params(spin, 900, 200);
+    build_logo(scr);
 
     lv_obj_t *name = lv_label_create(scr);
     lv_label_set_text(name, "Aether");
     lv_obj_set_style_text_color(name, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_text_font(name, &lv_font_montserrat_28, LV_PART_MAIN);
+
+    lv_obj_t *spin = lv_spinner_create(scr);
+    lv_obj_set_size(spin, 28, 28);
+    lv_spinner_set_anim_params(spin, 900, 200);
 
     lv_timer_create(splash_done_cb, SPLASH_MS, NULL);
     os_ui_unlock();

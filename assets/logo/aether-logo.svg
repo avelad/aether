@@ -1,12 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-labelledby="t d">
   <title id="t">Aether</title>
-  <desc id="d">An AE ligature centered inside concentric ripple rings.</desc>
+  <desc id="d">A monoline AE ligature centered inside concentric ripple rings. Shapes only, no text.</desc>
   <g fill="none" stroke="#4c8dff" stroke-width="3.5">
     <circle cx="60" cy="60" r="52" opacity="0.3"/>
     <circle cx="60" cy="60" r="40" opacity="0.55"/>
     <circle cx="60" cy="60" r="28" opacity="0.9"/>
   </g>
-  <text x="60" y="60" text-anchor="middle" dominant-baseline="central"
-        font-family="Georgia, 'Times New Roman', Times, serif" font-size="46"
-        font-weight="500" fill="#4c8dff">&#198;</text>
+  <path fill="none" stroke="#4c8dff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"
+        d="M46 80 L58 42 L58 80 M58 42 L74 42 M51 61 L72 61 M58 80 L74 80"/>
 </svg>
