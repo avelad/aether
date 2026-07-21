@@ -71,10 +71,13 @@ presence and SD status; a file reads/writes on the SD. (AIR build is gated on th
 > - ✓ **Numeric keypad** (`os_input_bind_number`): number/PIN fields open a 0-9 keypad. The
 >   Settings PIN is a **fixed 6-digit** value (validated on save, with inline helper/error text).
 >
-> **Phase 1 is feature-complete (builds clean on 5.5.4).** Still open: physical keyboard +
-> landscape-while-typing (accessory) — which also needs an **orientation-aware keyboard height**
-> (the fixed 420 px covers ~78% of a landscape screen) — per-app notification mute, an `os_storage`
-> helper, and — the big one — **on-device validation** (nothing is hardware-tested yet).
+> - ✓ **Landscape**: the keyboard is sized as a fraction of the screen (clamped), so rotating no
+>   longer buries the field being typed into. Everything else already adapts — the shade is a
+>   percentage, viewers and the map use flex-grow, and Settings details scroll.
+>
+> **Phase 1 is feature-complete (builds clean on 5.5.4).** Still open: physical keyboard
+> (accessory), per-app notification mute, an `os_storage` helper, and — the big one —
+> **on-device validation** (nothing is hardware-tested yet).
 
 The app framework and everything non-app-specific.
 

@@ -5,8 +5,21 @@
 #include "os_haptic.h"
 #include "os_i18n.h"
 
-/* Screen is 540x1168 portrait; a ~420 px keyboard leaves the field visible. */
-#define KB_H 420
+/* The keyboard is sized as a fraction of the screen, not a constant: rotating
+ * to landscape leaves only ~464 px of content, where a fixed 420 px keyboard
+ * would bury the field it exists to fill. Clamped so it stays usable at both
+ * ends (portrait lands on KB_MAX, landscape on ~227). */
+#define KB_PCT 42
+#define KB_MIN 190
+#define KB_MAX 420
+
+static int kb_height(void)
+{
+    int h = (int)lv_display_get_vertical_resolution(NULL) * KB_PCT / 100;
+    if (h < KB_MIN) h = KB_MIN;
+    if (h > KB_MAX) h = KB_MAX;
+    return h;
+}
 
 static lv_obj_t *s_keyboard;
 static lv_obj_t *s_popover;   /* iOS-style accent picker, spawned on long-press */
@@ -259,6 +272,10 @@ static void spawn_accent_popover(const char **accents)
 static void show_kb(bool show)
 {
     if (show) {
+        /* Re-measure on every raise: the device may have been rotated while
+         * the keyboard was down. */
+        lv_obj_set_height(s_keyboard, kb_height());
+        lv_obj_align(s_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
         lv_obj_remove_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
     } else {
         close_popover();
@@ -364,7 +381,7 @@ void os_input_init(void)
     if (s_keyboard != NULL) return;
 
     s_keyboard = lv_keyboard_create(lv_layer_top());
-    lv_obj_set_size(s_keyboard, LV_PCT(100), KB_H);
+    lv_obj_set_size(s_keyboard, LV_PCT(100), kb_height());
     lv_obj_align(s_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_add_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
 
