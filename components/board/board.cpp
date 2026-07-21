@@ -15,7 +15,9 @@
 #include "sdkconfig.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "driver/jpeg_decode.h"
 #include "driver/jpeg_encode.h"
+#include "esp_heap_caps.h"
 #include "esp_vfs_fat.h"
 #include "esp_video_init.h"
 #include "linux/videodev2.h"
@@ -737,4 +739,61 @@ extern "C" bool board_rtc_write(const board_rtc_time_t *t)
     (void)t;
     return false;
 #endif
+}
+
+extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
+                                         uint8_t **out, size_t *out_len,
+                                         uint32_t *w, uint32_t *h)
+{
+    if (!jpeg || !len || !out || !out_len) return false;
+    *out = nullptr;
+    *out_len = 0;
+
+    jpeg_decode_picture_info_t info = {};
+    if (jpeg_decoder_get_info((const uint8_t *)jpeg, (uint32_t)len, &info) != ESP_OK) return false;
+    if (!info.width || !info.height) return false;
+
+    jpeg_decoder_handle_t dec = nullptr;
+    jpeg_decode_engine_cfg_t eng = {};
+    eng.timeout_ms = 2000;
+    if (jpeg_new_decoder_engine(&eng, &dec) != ESP_OK) return false;
+
+    /* Both sides are DMA'd, so they need the driver's aligned allocator. */
+    jpeg_decode_memory_alloc_cfg_t in_cfg = {};
+    in_cfg.buffer_direction = JPEG_DEC_ALLOC_INPUT_BUFFER;
+    size_t in_alloc = 0;
+    uint8_t *in_buf = (uint8_t *)jpeg_alloc_decoder_mem(len, &in_cfg, &in_alloc);
+
+    jpeg_decode_memory_alloc_cfg_t out_cfg = {};
+    out_cfg.buffer_direction = JPEG_DEC_ALLOC_OUTPUT_BUFFER;
+    size_t need = (size_t)info.width * info.height * 2;
+    size_t out_alloc = 0;
+    uint8_t *out_buf = (uint8_t *)jpeg_alloc_decoder_mem(need, &out_cfg, &out_alloc);
+
+    bool ok = false;
+    if (in_buf && out_buf) {
+        memcpy(in_buf, jpeg, len);
+        jpeg_decode_cfg_t cfg = {};
+        cfg.output_format = JPEG_DECODE_OUT_FORMAT_RGB565;
+        cfg.rgb_order = JPEG_DEC_RGB_ELEMENT_ORDER_BGR;
+        uint32_t written = 0;
+        if (jpeg_decoder_process(dec, &cfg, in_buf, (uint32_t)len, out_buf,
+                                 (uint32_t)out_alloc, &written) == ESP_OK && written > 0) {
+            uint8_t *copy = (uint8_t *)heap_caps_malloc(written, MALLOC_CAP_SPIRAM);
+            if (!copy) copy = (uint8_t *)malloc(written);
+            if (copy) {
+                memcpy(copy, out_buf, written);
+                *out = copy;
+                *out_len = written;
+                if (w) *w = info.width;
+                if (h) *h = info.height;
+                ok = true;
+            }
+        }
+    }
+
+    if (in_buf) free(in_buf);
+    if (out_buf) free(out_buf);
+    jpeg_del_decoder_engine(dec);
+    return ok;
 }

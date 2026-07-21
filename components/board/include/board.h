@@ -136,6 +136,13 @@ void board_camera_stop(void);
 bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_t h,
                               int quality, uint8_t **out, size_t *out_len);
 
+/* Decode a JPEG to RGB565 with the hardware decoder — the map leans on this,
+ * since a screenful of tiles is far too much work for a software decoder.
+ * On success *out is a buffer the caller frees with free(). */
+bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
+                              uint8_t **out, size_t *out_len,
+                              uint32_t *w, uint32_t *h);
+
 /* Battery charge percentage, or -1 if unavailable. */
 int board_battery_percent(void);
 
