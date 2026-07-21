@@ -7,14 +7,19 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "app_launcher.h"
 #include "board.h"
+#include "esp_system.h"
+#include "nvs.h"
+#include "nvs_flash.h"
 #include "os_core.h"
 #include "os_i18n.h"
 #include "os_input.h"
 #include "os_lock.h"
 #include "os_power.h"
+#include "os_time.h"
 #include "os_ui.h"
 #include "svc_net.h"
 
@@ -24,7 +29,8 @@ enum {
     T_SOON, T_LOCK, T_LOCK_EN, T_LOCK_PIN, T_SAVE, T_CLEAR,
     T_NETWORK, T_NET_CONN, T_NET_NA,
     T_PIN_HELP, T_PIN_BAD, T_PIN_OK,
-    T_MODEL, T_SCREENRES, T_GATEWAY, T_NETMASK, T_COUNT
+    T_MODEL, T_SCREENRES, T_GATEWAY, T_NETMASK,
+    T_DATETIME, T_RESET, T_COUNT
 };
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
     [OS_LANG_EN] = {"Settings", "Display", "Brightness", "Screen off", "Rotation",
@@ -33,43 +39,99 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Lock screen", "Enable lock", "PIN (6 digits)", "Save", "Clear",
                     "Network", "Connected", "Not available",
                     "Enter a 6-digit PIN", "PIN must be 6 digits", "PIN saved",
-                    "Model", "Screen", "Gateway", "Netmask"},
+                    "Model", "Screen", "Gateway", "Netmask",
+                    "Date & time", "Factory reset"},
     [OS_LANG_ES] = {"Ajustes", "Pantalla", "Brillo", "Apagar pantalla", "Rotación",
                     "Auto", "Sonido y háptica", "Energía y batería", "Inicio y fondo",
                     "Fondo", "Idioma", "Notificaciones", "Acerca de", "Próximamente",
                     "Bloqueo", "Activar bloqueo", "PIN (6 dígitos)", "Guardar", "Borrar",
                     "Red", "Conectado", "No disponible",
                     "Introduce un PIN de 6 dígitos", "El PIN debe tener 6 dígitos",
-                    "PIN guardado", "Modelo", "Pantalla", "Puerta de enlace", "Máscara"},
+                    "PIN guardado", "Modelo", "Pantalla", "Puerta de enlace", "Máscara",
+                    "Fecha y hora", "Restablecer de fábrica"},
     [OS_LANG_FR] = {"Réglages", "Affichage", "Luminosité", "Extinction écran", "Rotation",
                     "Auto", "Son et vibreur", "Alimentation et batterie", "Accueil et fond",
                     "Fond", "Langue", "Notifications", "À propos", "Bientôt disponible",
                     "Écran de verrouillage", "Activer le verrouillage", "PIN (6 chiffres)",
                     "Enregistrer", "Effacer", "Réseau", "Connecté", "Non disponible",
                     "Saisissez un PIN à 6 chiffres", "Le PIN doit comporter 6 chiffres",
-                    "PIN enregistré", "Modèle", "Écran", "Passerelle", "Masque"},
+                    "PIN enregistré", "Modèle", "Écran", "Passerelle", "Masque",
+                    "Date et heure", "Réinitialisation d'usine"},
     [OS_LANG_DE] = {"Einstellungen", "Anzeige", "Helligkeit", "Bildschirm aus", "Drehung",
                     "Auto", "Ton und Haptik", "Energie und Akku", "Start und Hintergrund",
                     "Hintergrund", "Sprache", "Mitteilungen", "Über", "Demnächst",
                     "Sperrbildschirm", "Sperre aktivieren", "PIN (6 Ziffern)", "Speichern",
                     "Löschen", "Netzwerk", "Verbunden", "Nicht verfügbar",
                     "6-stelligen PIN eingeben", "PIN muss 6 Ziffern haben", "PIN gespeichert",
-                    "Modell", "Bildschirm", "Gateway", "Netzmaske"},
+                    "Modell", "Bildschirm", "Gateway", "Netzmaske",
+                    "Datum und Uhrzeit", "Werkseinstellungen"},
     [OS_LANG_IT] = {"Impostazioni", "Schermo", "Luminosità", "Spegnimento schermo",
                     "Rotazione", "Auto", "Suono e vibrazione", "Alimentazione e batteria",
                     "Home e sfondo", "Sfondo", "Lingua", "Notifiche", "Info", "Prossimamente",
                     "Schermata di blocco", "Attiva blocco", "PIN (6 cifre)", "Salva",
                     "Cancella", "Rete", "Connesso", "Non disponibile",
                     "Inserisci un PIN di 6 cifre", "Il PIN deve avere 6 cifre", "PIN salvato",
-                    "Modello", "Schermo", "Gateway", "Maschera"},
+                    "Modello", "Schermo", "Gateway", "Maschera",
+                    "Data e ora", "Ripristino di fabbrica"},
     [OS_LANG_PT] = {"Definições", "Ecrã", "Brilho", "Desligar ecrã", "Rotação",
                     "Auto", "Som e vibração", "Energia e bateria", "Início e fundo",
                     "Fundo", "Idioma", "Notificações", "Acerca de", "Brevemente",
                     "Ecrã de bloqueio", "Ativar bloqueio", "PIN (6 dígitos)", "Guardar",
                     "Limpar", "Rede", "Ligado", "Não disponível",
                     "Introduza um PIN de 6 dígitos", "O PIN deve ter 6 dígitos",
-                    "PIN guardado", "Modelo", "Ecrã", "Gateway", "Máscara"},
+                    "PIN guardado", "Modelo", "Ecrã", "Gateway", "Máscara",
+                    "Data e hora", "Restauro de fábrica"},
 };
+
+/* Detail-only strings for the new Date & time / Battery / Reset screens. */
+enum {
+    D_CLOCK24, D_TIMEZONE, D_DATEFMT, D_BAT_STATUS, D_CHARGING, D_DISCHARGING,
+    D_FULL, D_LEVEL, D_HEALTH, D_CYCLES, D_TOFULL, D_TOEMPTY, D_LASTFULL,
+    D_UNKNOWN, D_BAT_NA, D_RESET_WARN, D_RESET_BTN, D_RESET_CONFIRM, D_COUNT
+};
+static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
+    [OS_LANG_EN] = {"24-hour clock", "Time zone", "Date format", "Status",
+                    "Charging", "On battery", "Full", "Charge", "Health", "Cycles",
+                    "Time to full", "Time remaining", "Last charged", "Unknown",
+                    "Battery not available",
+                    "This erases all settings and data and restarts the device.",
+                    "Erase all data", "Tap again to confirm"},
+    [OS_LANG_ES] = {"Reloj de 24 horas", "Zona horaria", "Formato de fecha", "Estado",
+                    "Cargando", "Con batería", "Cargada", "Carga", "Salud", "Ciclos",
+                    "Tiempo para carga completa", "Tiempo restante", "Última carga",
+                    "Desconocido", "Batería no disponible",
+                    "Esto borra todos los ajustes y datos y reinicia el dispositivo.",
+                    "Borrar todos los datos", "Toca de nuevo para confirmar"},
+    [OS_LANG_FR] = {"Horloge 24 heures", "Fuseau horaire", "Format de date", "État",
+                    "En charge", "Sur batterie", "Chargée", "Charge", "Santé", "Cycles",
+                    "Temps avant charge complète", "Temps restant", "Dernière charge",
+                    "Inconnu", "Batterie non disponible",
+                    "Ceci efface tous les réglages et données et redémarre l'appareil.",
+                    "Effacer toutes les données", "Touchez à nouveau pour confirmer"},
+    [OS_LANG_DE] = {"24-Stunden-Uhr", "Zeitzone", "Datumsformat", "Status",
+                    "Lädt", "Akkubetrieb", "Voll", "Ladung", "Zustand", "Zyklen",
+                    "Zeit bis voll", "Restzeit", "Zuletzt geladen", "Unbekannt",
+                    "Akku nicht verfügbar",
+                    "Dies löscht alle Einstellungen und Daten und startet das Gerät neu.",
+                    "Alle Daten löschen", "Zum Bestätigen erneut tippen"},
+    [OS_LANG_IT] = {"Orologio 24 ore", "Fuso orario", "Formato data", "Stato",
+                    "In carica", "A batteria", "Completa", "Carica", "Salute", "Cicli",
+                    "Tempo alla carica completa", "Tempo rimanente", "Ultima carica",
+                    "Sconosciuto", "Batteria non disponibile",
+                    "Questo cancella tutte le impostazioni e i dati e riavvia il dispositivo.",
+                    "Cancella tutti i dati", "Tocca di nuovo per confermare"},
+    [OS_LANG_PT] = {"Relógio de 24 horas", "Fuso horário", "Formato de data", "Estado",
+                    "A carregar", "Com bateria", "Completa", "Carga", "Saúde", "Ciclos",
+                    "Tempo até completa", "Tempo restante", "Última carga", "Desconhecido",
+                    "Bateria não disponível",
+                    "Isto apaga todas as definições e dados e reinicia o dispositivo.",
+                    "Apagar todos os dados", "Toque novamente para confirmar"},
+};
+static const char *D(int id)
+{
+    const char *s = DSTR[os_i18n_lang()][id];
+    return s ? s : DSTR[OS_LANG_EN][id];
+}
 static const char *T(int id)
 {
     const char *s = STR[os_i18n_lang()][id];
@@ -367,6 +429,147 @@ static void network_detail(lv_obj_t *root)
     info_row(c, T(T_NETMASK), st.connected ? st.netmask : "-");
 }
 
+/* --- date & time detail --- */
+
+static void clock24_cb(lv_event_t *e)
+{
+    os_time_set_24h(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+static void tz_cb(lv_event_t *e)
+{
+    int i = (int)lv_dropdown_get_selected(lv_event_get_target(e));
+    os_time_set_zone(os_time_zone_posix(i), os_time_zone_label(i));
+}
+static void datefmt_cb(lv_event_t *e)
+{
+    os_time_set_date_fmt((os_date_fmt_t)lv_dropdown_get_selected(lv_event_get_target(e)));
+}
+static void datetime_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = detail_root(root);
+
+    lv_obj_t *cr = ctl_row(c, D(D_CLOCK24));
+    lv_obj_t *sw = lv_switch_create(cr);
+    if (os_time_is_24h()) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(sw, clock24_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *tr = ctl_row(c, D(D_TIMEZONE));
+    lv_obj_t *tz = lv_dropdown_create(tr);
+    lv_obj_set_width(tz, 150);
+    char zopts[512];
+    zopts[0] = '\0';
+    for (int i = 0; i < os_time_zone_count(); i++) {
+        strlcat(zopts, os_time_zone_label(i), sizeof(zopts));
+        if (i + 1 < os_time_zone_count()) strlcat(zopts, "\n", sizeof(zopts));
+    }
+    lv_dropdown_set_options(tz, zopts);
+    for (int i = 0; i < os_time_zone_count(); i++) {
+        if (strcmp(os_time_zone_label(i), os_time_tz_label()) == 0) {
+            lv_dropdown_set_selected(tz, i);
+            break;
+        }
+    }
+    lv_obj_add_event_cb(tz, tz_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *dr = ctl_row(c, D(D_DATEFMT));
+    lv_obj_t *df = lv_dropdown_create(dr);
+    lv_obj_set_width(df, 150);
+    lv_dropdown_set_options(df, "31/12/2026\n12/31/2026\n2026-12-31\n31 Dec 2026");
+    lv_dropdown_set_selected(df, (uint32_t)os_time_date_fmt());
+    lv_obj_add_event_cb(df, datefmt_cb, LV_EVENT_VALUE_CHANGED, NULL);
+}
+
+/* --- battery detail --- */
+
+static void fmt_minutes(int mins, char *out, size_t n)
+{
+    if (mins < 0) { strlcpy(out, "\xE2\x80\x94", n); return; }  /* em dash */
+    if (mins < 60) snprintf(out, n, "%d min", mins);
+    else snprintf(out, n, "%dh %02dm", mins / 60, mins % 60);
+}
+
+static int64_t battery_last_full(void)
+{
+    nvs_handle_t h;
+    int64_t ts = 0;
+    if (nvs_open("battery", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_i64(h, "lastfull", &ts);
+        nvs_close(h);
+    }
+    return ts;
+}
+
+static void battery_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = detail_root(root);
+
+    board_battery_t b;
+    if (!board_battery_read(&b) || !b.present) {
+        info_row(c, D(D_BAT_STATUS), D(D_BAT_NA));
+        return;
+    }
+
+    char v[40];
+    const char *status = b.full ? D(D_FULL) : (b.charging ? D(D_CHARGING) : D(D_DISCHARGING));
+    info_row(c, D(D_BAT_STATUS), status);
+
+    snprintf(v, sizeof(v), "%d%%", b.percent);
+    info_row(c, D(D_LEVEL), v);
+
+    fmt_minutes(b.minutes_left, v, sizeof(v));
+    info_row(c, b.charging ? D(D_TOFULL) : D(D_TOEMPTY), v);
+
+    if (b.health >= 0) { snprintf(v, sizeof(v), "%d%%", b.health); info_row(c, D(D_HEALTH), v); }
+    if (b.cycles >= 0) { snprintf(v, sizeof(v), "%d", b.cycles);   info_row(c, D(D_CYCLES), v); }
+
+    int64_t ts = battery_last_full();
+    if (ts > 1700000000) {
+        time_t t = (time_t)ts;
+        struct tm tm;
+        localtime_r(&t, &tm);
+        strftime(v, sizeof(v), os_time_is_24h() ? "%d/%m/%Y %H:%M" : "%d/%m/%Y %I:%M %p", &tm);
+        info_row(c, D(D_LASTFULL), v);
+    } else {
+        info_row(c, D(D_LASTFULL), D(D_UNKNOWN));
+    }
+}
+
+/* --- factory reset detail --- */
+
+static void reset_do_cb(lv_event_t *e)
+{
+    lv_obj_t *btn = lv_event_get_target(e);
+    lv_obj_t *lbl = lv_obj_get_child(btn, 0);
+    if (lv_obj_has_state(btn, LV_STATE_USER_1)) {   /* second tap: execute */
+        nvs_flash_erase();
+        esp_restart();
+        return;
+    }
+    lv_obj_add_state(btn, LV_STATE_USER_1);          /* first tap: arm */
+    lv_obj_set_style_bg_color(btn, lv_color_hex(0xda3633), LV_PART_MAIN);
+    lv_label_set_text(lbl, D(D_RESET_CONFIRM));
+}
+static void reset_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = detail_root(root);
+
+    lv_obj_t *warn = lv_label_create(c);
+    lv_label_set_text(warn, D(D_RESET_WARN));
+    lv_label_set_long_mode(warn, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(warn, LV_PCT(100));
+    lv_obj_set_style_text_color(warn, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(warn, 8, LV_PART_MAIN);
+
+    lv_obj_t *btn = lv_button_create(c);
+    lv_obj_set_width(btn, LV_PCT(100));
+    lv_obj_set_style_bg_color(btn, lv_color_hex(0x8e2a2a), LV_PART_MAIN);
+    lv_obj_set_style_radius(btn, 10, LV_PART_MAIN);
+    lv_obj_add_event_cb(btn, reset_do_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *bl = lv_label_create(btn);
+    lv_label_set_text_fmt(bl, "%s  %s", LV_SYMBOL_TRASH, D(D_RESET_BTN));
+    lv_obj_center(bl);
+}
+
 /* --- the section list --- */
 
 typedef struct {
@@ -378,14 +581,16 @@ typedef struct {
 
 static const section_t SECTIONS[] = {
     {T_DISPLAY,  LV_SYMBOL_IMAGE,        0xe3902b, display_detail},
+    {T_DATETIME, LV_SYMBOL_REFRESH,      0x1f6feb, datetime_detail},
     {T_SOUND,    LV_SYMBOL_VOLUME_MAX,   0xe5484d, soon_detail},
-    {T_POWER,    LV_SYMBOL_BATTERY_FULL, 0x2f9e44, soon_detail},
+    {T_POWER,    LV_SYMBOL_BATTERY_FULL, 0x2f9e44, battery_detail},
     {T_HOME,     LV_SYMBOL_HOME,         0x7048e8, home_detail},
     {T_LOCK,     LV_SYMBOL_EYE_CLOSE,    0xd29922, lock_detail},
     {T_LANGUAGE, LV_SYMBOL_LIST,         0x1f6feb, language_detail},
     {T_NETWORK,  LV_SYMBOL_WIFI,         0x1f9e6e, network_detail},
     {T_NOTIFS,   LV_SYMBOL_BELL,         0xe5484d, soon_detail},
     {T_ABOUT,    LV_SYMBOL_SETTINGS,     0x7d8590, about_detail},
+    {T_RESET,    LV_SYMBOL_WARNING,      0xda3633, reset_detail},
 };
 #define SECTION_COUNT ((int)(sizeof(SECTIONS) / sizeof(SECTIONS[0])))
 
