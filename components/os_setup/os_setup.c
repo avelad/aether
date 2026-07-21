@@ -11,6 +11,47 @@
 #define DEFAULT_NAME "Aether-P4"
 #define SPLASH_MS    1300
 
+/* This wizard owns its strings; steps after the language pick show in that
+ * language (os_i18n_lang() is set the moment a language is chosen). */
+enum { W_LANG, W_NAME, W_NAME_SUB, W_NEXT, W_LOCK, W_LOCK_SUB, W_LOCK_EN, W_CONT, W_COUNT };
+static const char *const WSTR[OS_LANG_COUNT][W_COUNT] = {
+    [OS_LANG_EN] = {"Language", "Device name",
+                    "Give this device a name. It is kept for the network later on.",
+                    "Next", "Lock screen",
+                    "Protect the device with a lock screen? You can change this in Settings.",
+                    "Enable lock screen", "Continue"},
+    [OS_LANG_ES] = {"Idioma", "Nombre del dispositivo",
+                    "Dale un nombre a este dispositivo. Se usará en la red más adelante.",
+                    "Siguiente", "Pantalla de bloqueo",
+                    "¿Proteger el dispositivo con una pantalla de bloqueo? Puedes cambiarlo en Ajustes.",
+                    "Activar bloqueo", "Continuar"},
+    [OS_LANG_FR] = {"Langue", "Nom de l'appareil",
+                    "Donnez un nom à cet appareil. Il servira pour le réseau plus tard.",
+                    "Suivant", "Écran de verrouillage",
+                    "Protéger l'appareil avec un écran de verrouillage ? Modifiable dans les Réglages.",
+                    "Activer le verrouillage", "Continuer"},
+    [OS_LANG_DE] = {"Sprache", "Gerätename",
+                    "Gib diesem Gerät einen Namen. Er wird später im Netzwerk verwendet.",
+                    "Weiter", "Sperrbildschirm",
+                    "Gerät mit einem Sperrbildschirm schützen? Änderbar in den Einstellungen.",
+                    "Sperre aktivieren", "Weiter"},
+    [OS_LANG_IT] = {"Lingua", "Nome dispositivo",
+                    "Dai un nome a questo dispositivo. Servirà per la rete più avanti.",
+                    "Avanti", "Schermata di blocco",
+                    "Proteggere il dispositivo con una schermata di blocco? Modificabile nelle Impostazioni.",
+                    "Attiva blocco", "Continua"},
+    [OS_LANG_PT] = {"Idioma", "Nome do dispositivo",
+                    "Dê um nome a este dispositivo. Será usado na rede mais tarde.",
+                    "Seguinte", "Ecrã de bloqueio",
+                    "Proteger o dispositivo com um ecrã de bloqueio? Pode alterar nas Definições.",
+                    "Ativar bloqueio", "Continuar"},
+};
+static const char *W(int id)
+{
+    const char *s = WSTR[os_i18n_lang()][id];
+    return s ? s : WSTR[OS_LANG_EN][id];
+}
+
 static char        s_name[32] = DEFAULT_NAME;
 static bool        s_lock_enabled;
 static void      (*s_done)(void);
@@ -116,8 +157,8 @@ static void lock_continue_cb(lv_event_t *e)
 static void show_lock(void)
 {
     lv_obj_t *scr = page(LV_FLEX_ALIGN_START);
-    title(scr, "Lock screen");
-    subtitle(scr, "Protect the device with a lock screen? You can change this in Settings.");
+    title(scr, W(W_LOCK));
+    subtitle(scr, W(W_LOCK_SUB));
 
     lv_obj_t *row = lv_obj_create(scr);
     lv_obj_set_width(row, LV_PCT(100));
@@ -131,11 +172,11 @@ static void show_lock(void)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *rl = lv_label_create(row);
-    lv_label_set_text(rl, "Enable lock screen");
+    lv_label_set_text(rl, W(W_LOCK_EN));
     lv_obj_set_style_text_color(rl, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     s_lock_sw = lv_switch_create(row);
 
-    primary_button(scr, "Continue", lock_continue_cb);
+    primary_button(scr, W(W_CONT), lock_continue_cb);
 }
 
 /* --- step 2: device name --- */
@@ -151,8 +192,8 @@ static void name_next_cb(lv_event_t *e)
 static void show_name(void)
 {
     lv_obj_t *scr = page(LV_FLEX_ALIGN_START);
-    title(scr, "Device name");
-    subtitle(scr, "Give this device a name. It is kept for the network later on.");
+    title(scr, W(W_NAME));
+    subtitle(scr, W(W_NAME_SUB));
 
     s_name_ta = lv_textarea_create(scr);
     lv_obj_set_width(s_name_ta, LV_PCT(100));
@@ -160,7 +201,7 @@ static void show_name(void)
     lv_textarea_set_text(s_name_ta, s_name);
     os_input_bind(s_name_ta);
 
-    primary_button(scr, "Next", name_next_cb);
+    primary_button(scr, W(W_NEXT), name_next_cb);
 }
 
 /* --- step 1: language --- */
@@ -175,7 +216,7 @@ static void lang_cb(lv_event_t *e)
 static void show_language(void)
 {
     lv_obj_t *scr = page(LV_FLEX_ALIGN_START);
-    title(scr, "Language");
+    title(scr, W(W_LANG));
     for (int i = 0; i < OS_LANG_COUNT; i++) {
         lv_obj_t *b = lv_button_create(scr);
         lv_obj_set_width(b, LV_PCT(100));
