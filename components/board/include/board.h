@@ -61,6 +61,21 @@ void board_screen_off(bool off);
 /* Battery charge percentage, or -1 if unavailable. */
 int board_battery_percent(void);
 
+typedef struct {
+    bool present;       /* a battery is detected                              */
+    int  percent;       /* state of charge %, -1 if unavailable               */
+    int  health;        /* state of health %, -1 if unavailable               */
+    int  cycles;        /* charge cycle count, -1 if unavailable              */
+    bool charging;      /* current is flowing into the battery                */
+    bool full;          /* fully charged                                      */
+    int  minutes_left;  /* time-to-full when charging, else time-to-empty;    */
+                        /* -1 if the gauge can't estimate it yet              */
+} board_battery_t;
+
+/* Read the fuel gauge (BQ27220 on base). Returns false and sets present=false
+ * if no gauge/battery is available. */
+bool board_battery_read(board_battery_t *out);
+
 /* ---- Display / input primitives used by the UI layer (os_ui) ---- */
 
 /* Bits per pixel of the panel framebuffer (16 = RGB565, 24 = RGB888). */

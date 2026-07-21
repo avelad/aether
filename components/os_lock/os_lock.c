@@ -8,6 +8,7 @@
 #include "os_i18n.h"
 #include "os_power.h"
 #include "os_setup.h"
+#include "os_time.h"
 #include "os_ui.h"
 
 #define PIN_MAX 8
@@ -59,13 +60,10 @@ static void tick_cb(lv_timer_t *t)
 {
     (void)t;
     if (s_clock == NULL) return;
-    time_t now = time(NULL);
-    struct tm tm;
-    localtime_r(&now, &tm);
     char b[24];
-    strftime(b, sizeof(b), "%H:%M", &tm);
+    os_time_clock(b, sizeof(b));
     lv_label_set_text(s_clock, b);
-    strftime(b, sizeof(b), "%A, %d %b", &tm);
+    os_time_date(b, sizeof(b));
     lv_label_set_text(s_date, b);
 }
 

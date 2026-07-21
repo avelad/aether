@@ -11,6 +11,7 @@
 
 #include "nvs.h"
 #include "os_core.h"
+#include "os_time.h"
 
 #define HOME_BG_DEFAULT 0x0e1116
 
@@ -43,13 +44,10 @@ void app_launcher_set_bg(uint32_t color)
 static void tick_cb(lv_timer_t *t)
 {
     (void)t;
-    time_t now = time(NULL);
-    struct tm tm;
-    localtime_r(&now, &tm);
     char buf[24];
-    strftime(buf, sizeof(buf), "%H:%M", &tm);
+    os_time_clock(buf, sizeof(buf));
     lv_label_set_text(s_clock, buf);
-    strftime(buf, sizeof(buf), "%a %d %b", &tm);
+    os_time_date(buf, sizeof(buf));
     lv_label_set_text(s_date, buf);
 }
 

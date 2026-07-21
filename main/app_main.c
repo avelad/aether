@@ -14,6 +14,7 @@
 #include "os_power.h"
 #include "os_i18n.h"
 #include "os_notify.h"
+#include "os_time.h"
 #include "os_audio.h"
 #include "os_input.h"
 #include "os_setup.h"
@@ -68,6 +69,7 @@ void app_main(void)
     }
 
     os_i18n_init();  /* load saved language + core catalog */
+    os_time_init();  /* load clock prefs + apply the saved timezone */
 
     if (board_init() != ESP_OK) {
         ESP_LOGE(TAG, "board_init failed; halting");

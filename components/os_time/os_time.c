@@ -1,0 +1,159 @@
+#include "os_time.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "nvs.h"
+#include "os_i18n.h"
+
+/* Curated timezones with proper POSIX rules (DST where it applies). */
+static const struct {
+    const char *label;
+    const char *posix;
+} ZONES[] = {
+    {"UTC", "UTC0"},
+    {"London", "GMT0BST,M3.5.0/1,M10.5.0"},
+    {"Lisbon", "WET0WEST,M3.5.0/1,M10.5.0"},
+    {"Madrid", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Paris", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Berlin", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Rome", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Athens", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
+    {"Moscow", "MSK-3"},
+    {"Dubai", "<+04>-4"},
+    {"India", "IST-5:30"},
+    {"Shanghai", "CST-8"},
+    {"Tokyo", "JST-9"},
+    {"Sydney", "AEST-10AEDT,M10.1.0,M4.1.0/3"},
+    {"New York", "EST5EDT,M3.2.0,M11.1.0"},
+    {"Chicago", "CST6CDT,M3.2.0,M11.1.0"},
+    {"Denver", "MST7MDT,M3.2.0,M11.1.0"},
+    {"Los Angeles", "PST8PDT,M3.2.0,M11.1.0"},
+    {"São Paulo", "<-03>3"},
+    {"Mexico City", "CST6"},
+};
+#define ZONE_COUNT ((int)(sizeof(ZONES) / sizeof(ZONES[0])))
+
+/* Localized month abbreviations for OS_DATE_TEXT. */
+static const char *const MONTHS[OS_LANG_COUNT][12] = {
+    [OS_LANG_EN] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"},
+    [OS_LANG_ES] = {"ene", "feb", "mar", "abr", "may", "jun",
+                    "jul", "ago", "sep", "oct", "nov", "dic"},
+    [OS_LANG_FR] = {"janv", "févr", "mars", "avr", "mai", "juin",
+                    "juil", "août", "sept", "oct", "nov", "déc"},
+    [OS_LANG_DE] = {"Jan", "Feb", "Mär", "Apr", "Mai", "Jun",
+                    "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"},
+    [OS_LANG_IT] = {"gen", "feb", "mar", "apr", "mag", "giu",
+                    "lug", "ago", "set", "ott", "nov", "dic"},
+    [OS_LANG_PT] = {"jan", "fev", "mar", "abr", "mai", "jun",
+                    "jul", "ago", "set", "out", "nov", "dez"},
+};
+
+static bool          s_h24 = true;
+static os_date_fmt_t s_datefmt = OS_DATE_DMY;
+static char          s_tz[48] = "UTC0";
+static char          s_tzlabel[24] = "UTC";
+
+/* --- persistence --- */
+
+static void save(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("time", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "h24", s_h24 ? 1 : 0);
+        nvs_set_i32(h, "datefmt", (int32_t)s_datefmt);
+        nvs_set_str(h, "tz", s_tz);
+        nvs_set_str(h, "tzlabel", s_tzlabel);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+static void apply_tz(void)
+{
+    setenv("TZ", s_tz, 1);
+    tzset();
+}
+
+void os_time_init(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("time", NVS_READONLY, &h) == ESP_OK) {
+        int32_t v;
+        if (nvs_get_i32(h, "h24", &v) == ESP_OK) s_h24 = v != 0;
+        if (nvs_get_i32(h, "datefmt", &v) == ESP_OK && v >= 0 && v < OS_DATE_COUNT)
+            s_datefmt = (os_date_fmt_t)v;
+        size_t n = sizeof(s_tz);
+        nvs_get_str(h, "tz", s_tz, &n);
+        n = sizeof(s_tzlabel);
+        nvs_get_str(h, "tzlabel", s_tzlabel, &n);
+        nvs_close(h);
+    }
+    apply_tz();
+}
+
+/* --- prefs --- */
+
+bool os_time_is_24h(void) { return s_h24; }
+void os_time_set_24h(bool on) { s_h24 = on; save(); }
+os_date_fmt_t os_time_date_fmt(void) { return s_datefmt; }
+void os_time_set_date_fmt(os_date_fmt_t f)
+{
+    if (f >= 0 && f < OS_DATE_COUNT) { s_datefmt = f; save(); }
+}
+
+const char *os_time_tz_label(void) { return s_tzlabel; }
+
+int os_time_zone_count(void) { return ZONE_COUNT; }
+const char *os_time_zone_label(int i)
+{
+    return (i >= 0 && i < ZONE_COUNT) ? ZONES[i].label : "";
+}
+const char *os_time_zone_posix(int i)
+{
+    return (i >= 0 && i < ZONE_COUNT) ? ZONES[i].posix : "UTC0";
+}
+
+void os_time_set_zone(const char *posix, const char *label)
+{
+    if (posix) strlcpy(s_tz, posix, sizeof(s_tz));
+    if (label) strlcpy(s_tzlabel, label, sizeof(s_tzlabel));
+    apply_tz();
+    save();
+}
+
+/* --- formatting --- */
+
+void os_time_clock(char *buf, size_t n)
+{
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    if (s_h24) {
+        strftime(buf, n, "%H:%M", &tm);
+    } else {
+        int h = tm.tm_hour % 12;
+        if (h == 0) h = 12;
+        snprintf(buf, n, "%d:%02d %s", h, tm.tm_min, tm.tm_hour < 12 ? "AM" : "PM");
+    }
+}
+
+void os_time_date(char *buf, size_t n)
+{
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    switch (s_datefmt) {
+        case OS_DATE_MDY: strftime(buf, n, "%m/%d/%Y", &tm); break;
+        case OS_DATE_YMD: strftime(buf, n, "%Y-%m-%d", &tm); break;
+        case OS_DATE_TEXT:
+            snprintf(buf, n, "%d %s %d", tm.tm_mday,
+                     MONTHS[os_i18n_lang()][tm.tm_mon], tm.tm_year + 1900);
+            break;
+        case OS_DATE_DMY:
+        default: strftime(buf, n, "%d/%m/%Y", &tm); break;
+    }
+}

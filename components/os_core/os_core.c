@@ -5,9 +5,11 @@
 #include <time.h>
 
 #include "board.h"
+#include "nvs.h"
 #include "os_ctrl.h"
 #include "os_input.h"
 #include "os_notify.h"
+#include "os_time.h"
 #include "os_ui.h"
 
 #define OS_MAX_APPS  32
@@ -179,16 +181,30 @@ static void gesture_cb(lv_event_t *e)
 static void status_tick(lv_timer_t *t)
 {
     (void)t;
-    time_t now = time(NULL);
-    struct tm tm;
-    localtime_r(&now, &tm);
     char b[16];
-    strftime(b, sizeof(b), "%H:%M", &tm);
+    os_time_clock(b, sizeof(b));
     lv_label_set_text(s_time, b);
 
-    int bat = board_battery_percent();
-    if (bat >= 0) { snprintf(b, sizeof(b), "%d%%", bat); lv_label_set_text(s_batt, b); }
-    else          { lv_label_set_text(s_batt, LV_SYMBOL_BATTERY_FULL); }
+    board_battery_t bat;
+    if (board_battery_read(&bat) && bat.present) {
+        snprintf(b, sizeof(b), "%d%%", bat.percent);
+        lv_label_set_text(s_batt, b);
+        /* Record when it reaches full (for Settings "last charged"), on the
+         * 0->1 transition and only once the clock looks set. */
+        static int was_full = -1;
+        time_t now = time(NULL);
+        if (bat.full && was_full == 0 && now > 1700000000) {
+            nvs_handle_t h;
+            if (nvs_open("battery", NVS_READWRITE, &h) == ESP_OK) {
+                nvs_set_i64(h, "lastfull", (int64_t)now);
+                nvs_commit(h);
+                nvs_close(h);
+            }
+        }
+        was_full = bat.full ? 1 : 0;
+    } else {
+        lv_label_set_text(s_batt, LV_SYMBOL_BATTERY_FULL);
+    }
 
     if (os_notify_unread() > 0) lv_obj_remove_flag(s_unread_dot, LV_OBJ_FLAG_HIDDEN);
     else                        lv_obj_add_flag(s_unread_dot, LV_OBJ_FLAG_HIDDEN);

@@ -89,10 +89,39 @@ extern "C" esp_err_t board_set_brightness(uint8_t percent)
     return ESP_ERR_INVALID_STATE;
 }
 
+extern "C" bool board_battery_read(board_battery_t *out)
+{
+    if (out == nullptr) return false;
+    *out = board_battery_t{};
+    out->percent = out->health = out->cycles = out->minutes_left = -1;
+
+#if BOARD_IS_BASE
+    auto &d = Driver::GetInstance();
+    if (!d.chip().bq27220) return false;
+    auto &g = *d.chip().bq27220;
+
+    cpp_bus_driver::Bq27220::BatteryStatus st;
+    if (!g.GetBatteryStatus(st)) return false;
+
+    out->present = st.flag.battery_present;
+    out->full = st.flag.full_charged;
+    out->charging = !st.flag.discharging && !st.flag.full_charged;
+    out->percent = static_cast<int>(g.GetStatusOfCharge());
+    out->health = static_cast<int>(g.GetStatusOfHealth());
+    out->cycles = static_cast<int>(g.GetCycleCount());
+
+    uint16_t mins = out->charging ? g.GetTimeToFull() : g.GetTimeToEmpty();
+    out->minutes_left = (mins == 0xFFFF) ? -1 : static_cast<int>(mins);
+    return true;
+#else
+    return false;
+#endif
+}
+
 extern "C" int board_battery_percent(void)
 {
-    /* TODO(phase1): read state-of-charge from the fuel gauge / PMIC
-     * (BQ27220 on base, AXP517 on AIR). */
+    board_battery_t b;
+    if (board_battery_read(&b) && b.present) return b.percent;
     return -1;
 }
 
