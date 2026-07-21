@@ -1,0 +1,5 @@
+## Camera pipeline. The LILYGO driver ships no camera code (only IPA JSON), so
+## the CSI/sensor stack comes from Espressif — same approach as the official
+## screen_camera example, which drives esp_video through V4L2 ioctls.
+dependencies:
+  espressif/esp_video: "^0.1.0"
