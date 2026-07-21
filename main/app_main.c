@@ -13,6 +13,7 @@
 #include "os_core.h"
 #include "os_power.h"
 #include "os_i18n.h"
+#include "os_haptic.h"
 #include "os_notify.h"
 #include "os_time.h"
 #include "os_audio.h"
@@ -92,6 +93,7 @@ void app_main(void)
 
     os_i18n_init();  /* load saved language + core catalog */
     os_time_init();  /* load clock prefs + apply the saved timezone */
+    os_haptic_init();
 
     if (board_init() != ESP_OK) {
         ESP_LOGE(TAG, "board_init failed; halting");

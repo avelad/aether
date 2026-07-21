@@ -1,5 +1,7 @@
 #include "os_notify.h"
 
+#include "os_haptic.h"
+
 #include <string.h>
 
 #include "os_ui.h"
@@ -184,4 +186,7 @@ void os_notify_post(const char *app_id, os_note_level_t level,
     if (s_count < OS_NOTE_MAX) s_count++;
     s_unread++;
     os_ui_unlock();
+
+    /* Buzz outside the UI lock — os_haptic talks I2C and shouldn't hold it. */
+    os_haptic_alert();
 }

@@ -18,7 +18,9 @@
 #include "nvs_flash.h"
 #include "os_core.h"
 #include "os_i18n.h"
+#include "os_haptic.h"
 #include "os_input.h"
+#include "os_audio.h"
 #include "os_lock.h"
 #include "os_power.h"
 #include "os_time.h"
@@ -33,7 +35,7 @@ enum {
     T_NETWORK, T_NET_CONN, T_NET_NA,
     T_PIN_HELP, T_PIN_BAD, T_PIN_OK,
     T_MODEL, T_SCREENRES, T_GATEWAY, T_NETMASK,
-    T_DATETIME, T_RESET, T_STORAGE, T_GNSS, T_MAPS, T_COUNT
+    T_DATETIME, T_RESET, T_STORAGE, T_GNSS, T_MAPS, T_SERVICES, T_COUNT
 };
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
     [OS_LANG_EN] = {"Settings", "Display", "Brightness", "Screen off", "Rotation",
@@ -43,7 +45,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Network", "Connected", "Not available",
                     "Enter a 6-digit PIN", "PIN must be 6 digits", "PIN saved",
                     "Model", "Screen", "Gateway", "Netmask",
-                    "Date & time", "Factory reset", "Storage", "GNSS", "Maps"},
+                    "Date & time", "Factory reset", "Storage", "GNSS", "Maps", "Background services"},
     [OS_LANG_ES] = {"Ajustes", "Pantalla", "Brillo", "Apagar pantalla", "Rotación",
                     "Auto", "Sonido y háptica", "Energía y batería", "Inicio y fondo",
                     "Fondo", "Idioma", "Notificaciones", "Acerca de", "Próximamente",
@@ -51,7 +53,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Red", "Conectado", "No disponible",
                     "Introduce un PIN de 6 dígitos", "El PIN debe tener 6 dígitos",
                     "PIN guardado", "Modelo", "Pantalla", "Puerta de enlace", "Máscara",
-                    "Fecha y hora", "Restablecer de fábrica", "Almacenamiento", "GNSS", "Mapas"},
+                    "Fecha y hora", "Restablecer de fábrica", "Almacenamiento", "GNSS", "Mapas", "Servicios en segundo plano"},
     [OS_LANG_FR] = {"Réglages", "Affichage", "Luminosité", "Extinction écran", "Rotation",
                     "Auto", "Son et vibreur", "Alimentation et batterie", "Accueil et fond",
                     "Fond", "Langue", "Notifications", "À propos", "Bientôt disponible",
@@ -59,7 +61,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Enregistrer", "Effacer", "Réseau", "Connecté", "Non disponible",
                     "Saisissez un PIN à 6 chiffres", "Le PIN doit comporter 6 chiffres",
                     "PIN enregistré", "Modèle", "Écran", "Passerelle", "Masque",
-                    "Date et heure", "Réinitialisation d'usine", "Stockage", "GNSS", "Cartes"},
+                    "Date et heure", "Réinitialisation d'usine", "Stockage", "GNSS", "Cartes", "Services en arrière-plan"},
     [OS_LANG_DE] = {"Einstellungen", "Anzeige", "Helligkeit", "Bildschirm aus", "Drehung",
                     "Auto", "Ton und Haptik", "Energie und Akku", "Start und Hintergrund",
                     "Hintergrund", "Sprache", "Mitteilungen", "Über", "Demnächst",
@@ -67,7 +69,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Löschen", "Netzwerk", "Verbunden", "Nicht verfügbar",
                     "6-stelligen PIN eingeben", "PIN muss 6 Ziffern haben", "PIN gespeichert",
                     "Modell", "Bildschirm", "Gateway", "Netzmaske",
-                    "Datum und Uhrzeit", "Werkseinstellungen", "Speicher", "GNSS", "Karten"},
+                    "Datum und Uhrzeit", "Werkseinstellungen", "Speicher", "GNSS", "Karten", "Hintergrunddienste"},
     [OS_LANG_IT] = {"Impostazioni", "Schermo", "Luminosità", "Spegnimento schermo",
                     "Rotazione", "Auto", "Suono e vibrazione", "Alimentazione e batteria",
                     "Home e sfondo", "Sfondo", "Lingua", "Notifiche", "Info", "Prossimamente",
@@ -75,7 +77,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Cancella", "Rete", "Connesso", "Non disponibile",
                     "Inserisci un PIN di 6 cifre", "Il PIN deve avere 6 cifre", "PIN salvato",
                     "Modello", "Schermo", "Gateway", "Maschera",
-                    "Data e ora", "Ripristino di fabbrica", "Archiviazione", "GNSS", "Mappe"},
+                    "Data e ora", "Ripristino di fabbrica", "Archiviazione", "GNSS", "Mappe", "Servizi in background"},
     [OS_LANG_PT] = {"Definições", "Ecrã", "Brilho", "Desligar ecrã", "Rotação",
                     "Auto", "Som e vibração", "Energia e bateria", "Início e fundo",
                     "Fundo", "Idioma", "Notificações", "Acerca de", "Brevemente",
@@ -83,7 +85,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Limpar", "Rede", "Ligado", "Não disponível",
                     "Introduza um PIN de 6 dígitos", "O PIN deve ter 6 dígitos",
                     "PIN guardado", "Modelo", "Ecrã", "Gateway", "Máscara",
-                    "Data e hora", "Restauro de fábrica", "Armazenamento", "GNSS", "Mapas"},
+                    "Data e hora", "Restauro de fábrica", "Armazenamento", "GNSS", "Mapas", "Serviços em segundo plano"},
 };
 
 /* Detail-only strings for the new Date & time / Battery / Reset screens. */
@@ -93,7 +95,9 @@ enum {
     D_UNKNOWN, D_BAT_NA, D_RESET_WARN, D_RESET_BTN, D_RESET_CONFIRM,
     D_SD_NONE, D_SD_TOTAL, D_SD_USED, D_SD_FREE,
     D_GPS_EN, D_CONS, D_RATE, D_RESTART, D_HOT, D_WARM, D_COLD, D_GNSS_STATE,
-    D_TILE_SRC, D_TILE_NONE, D_TILE_USED, D_TILE_HINT, D_COUNT
+    D_TILE_SRC, D_TILE_NONE, D_TILE_USED, D_TILE_HINT,
+    D_VOLUME, D_RINGER, D_R_SOUND, D_R_VIB, D_R_SIL, D_HAPTIC, D_HAPTIC_KEYS,
+    D_HAPTIC_STR, D_NO_HAPTIC, D_ROTLOCK, D_RID_BG, D_MESH_BG, D_COUNT
 };
 static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
     [OS_LANG_EN] = {"24-hour clock", "Time zone", "Date format", "Status",
@@ -106,7 +110,9 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Use GPS", "Constellations", "Fix rate", "Restart receiver",
                     "Hot", "Warm", "Cold", "Receiver",
                     "Tile source", "No tiles on the card", "Tiles on card",
-                    "Build a tile tree with tools/fetch-tiles.py and copy it to /sdcard/maps."},
+                    "Build a tile tree with tools/fetch-tiles.py and copy it to /sdcard/maps.",
+                    "Volume", "Ringer", "Sound", "Vibrate", "Silent", "Haptics", "Vibrate on keypress",
+                    "Strength", "No haptic actuator", "Rotation lock", "Remote ID", "Meshtastic"},
     [OS_LANG_ES] = {"Reloj de 24 horas", "Zona horaria", "Formato de fecha", "Estado",
                     "Cargando", "Con batería", "Cargada", "Carga", "Salud", "Ciclos",
                     "Tiempo para carga completa", "Tiempo restante", "Última carga",
@@ -117,7 +123,9 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Usar GPS", "Constelaciones", "Frecuencia de fix", "Reiniciar receptor",
                     "Caliente", "Templado", "Frío", "Receptor",
                     "Origen de teselas", "Sin teselas en la tarjeta", "Teselas en la tarjeta",
-                    "Genera el árbol con tools/fetch-tiles.py y cópialo a /sdcard/maps."},
+                    "Genera el árbol con tools/fetch-tiles.py y cópialo a /sdcard/maps.",
+                    "Volumen", "Timbre", "Sonido", "Vibración", "Silencio", "Háptica", "Vibrar al teclear",
+                    "Intensidad", "Sin actuador háptico", "Bloqueo de giro", "Remote ID", "Meshtastic"},
     [OS_LANG_FR] = {"Horloge 24 heures", "Fuseau horaire", "Format de date", "État",
                     "En charge", "Sur batterie", "Chargée", "Charge", "Santé", "Cycles",
                     "Temps avant charge complète", "Temps restant", "Dernière charge",
@@ -128,7 +136,9 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Utiliser le GPS", "Constellations", "Fréquence de fix", "Redémarrer le récepteur",
                     "À chaud", "Tiède", "À froid", "Récepteur",
                     "Source des tuiles", "Aucune tuile sur la carte", "Tuiles sur la carte",
-                    "Générez l'arborescence avec tools/fetch-tiles.py et copiez-la dans /sdcard/maps."},
+                    "Générez l'arborescence avec tools/fetch-tiles.py et copiez-la dans /sdcard/maps.",
+                    "Volume", "Sonnerie", "Son", "Vibreur", "Silencieux", "Retour haptique", "Vibrer à la frappe",
+                    "Intensité", "Pas d'actionneur haptique", "Verrouillage de rotation", "Remote ID", "Meshtastic"},
     [OS_LANG_DE] = {"24-Stunden-Uhr", "Zeitzone", "Datumsformat", "Status",
                     "Lädt", "Akkubetrieb", "Voll", "Ladung", "Zustand", "Zyklen",
                     "Zeit bis voll", "Restzeit", "Zuletzt geladen", "Unbekannt",
@@ -139,7 +149,9 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "GPS verwenden", "Konstellationen", "Fix-Rate", "Empfänger neu starten",
                     "Warm", "Lau", "Kalt", "Empfänger",
                     "Kachelquelle", "Keine Kacheln auf der Karte", "Kacheln auf der Karte",
-                    "Baum mit tools/fetch-tiles.py erzeugen und nach /sdcard/maps kopieren."},
+                    "Baum mit tools/fetch-tiles.py erzeugen und nach /sdcard/maps kopieren.",
+                    "Lautstärke", "Klingelton", "Ton", "Vibration", "Lautlos", "Haptik", "Bei Tastendruck vibrieren",
+                    "Stärke", "Kein haptischer Aktor", "Rotationssperre", "Remote ID", "Meshtastic"},
     [OS_LANG_IT] = {"Orologio 24 ore", "Fuso orario", "Formato data", "Stato",
                     "In carica", "A batteria", "Completa", "Carica", "Salute", "Cicli",
                     "Tempo alla carica completa", "Tempo rimanente", "Ultima carica",
@@ -150,7 +162,9 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Usa GPS", "Costellazioni", "Frequenza fix", "Riavvia ricevitore",
                     "A caldo", "Tiepido", "A freddo", "Ricevitore",
                     "Origine tessere", "Nessuna tessera sulla scheda", "Tessere sulla scheda",
-                    "Genera l'albero con tools/fetch-tiles.py e copialo in /sdcard/maps."},
+                    "Genera l'albero con tools/fetch-tiles.py e copialo in /sdcard/maps.",
+                    "Volume", "Suoneria", "Suono", "Vibrazione", "Silenzioso", "Feedback aptico", "Vibra alla digitazione",
+                    "Intensità", "Nessun attuatore aptico", "Blocco rotazione", "Remote ID", "Meshtastic"},
     [OS_LANG_PT] = {"Relógio de 24 horas", "Fuso horário", "Formato de data", "Estado",
                     "A carregar", "Com bateria", "Completa", "Carga", "Saúde", "Ciclos",
                     "Tempo até completa", "Tempo restante", "Última carga", "Desconhecido",
@@ -161,7 +175,9 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Usar GPS", "Constelações", "Frequência de fix", "Reiniciar recetor",
                     "A quente", "Morno", "A frio", "Recetor",
                     "Origem dos mosaicos", "Sem mosaicos no cartão", "Mosaicos no cartão",
-                    "Gera a árvore com tools/fetch-tiles.py e copia para /sdcard/maps."},
+                    "Gera a árvore com tools/fetch-tiles.py e copia para /sdcard/maps.",
+                    "Volume", "Toque", "Som", "Vibração", "Silêncio", "Retorno tátil", "Vibrar ao escrever",
+                    "Intensidade", "Sem atuador tátil", "Bloqueio de rotação", "Remote ID", "Meshtastic"},
 };
 static const char *D(int id)
 {
@@ -259,6 +275,11 @@ static void language_cb(lv_event_t *e)
     uint32_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
     if ((os_lang_t)sel != os_i18n_lang()) os_i18n_apply_restart((os_lang_t)sel);  /* reboots */
 }
+static void rotlock_cb(lv_event_t *e)
+{
+    bool want = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    if (want != os_ui_rotation_locked()) os_ui_toggle_rotation_lock();
+}
 static void swatch_cb(lv_event_t *e)
 {
     app_launcher_set_bg((uint32_t)(uintptr_t)lv_event_get_user_data(e));
@@ -298,6 +319,11 @@ static void display_detail(lv_obj_t *root)
         if (ROT_VALUES[i] == os_ui_rotation_mode()) { lv_dropdown_set_selected(rot, i); break; }
     }
     lv_obj_add_event_cb(rot, rotation_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *lr = ctl_row(c, D(D_ROTLOCK));
+    lv_obj_t *lsw = lv_switch_create(lr);
+    if (os_ui_rotation_locked()) lv_obj_add_state(lsw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(lsw, rotlock_cb, LV_EVENT_VALUE_CHANGED, NULL);
 }
 
 static void home_detail(lv_obj_t *root)
@@ -634,6 +660,125 @@ static void storage_detail(lv_obj_t *root)
     lv_bar_set_value(bar, total ? (int32_t)(((total - freeb) * 100) / total) : 0, LV_ANIM_OFF);
 }
 
+/* --- Sound & haptics ---
+ * Everything the control centre offers lives here too, so Settings is a
+ * complete surface rather than a subset. */
+
+static void volume_cb(lv_event_t *e)
+{
+    os_audio_set_volume((int)lv_slider_get_value(lv_event_get_target(e)));
+}
+static void ringer_cb(lv_event_t *e)
+{
+    os_audio_set_ringer((os_ringer_t)lv_dropdown_get_selected(lv_event_get_target(e)));
+}
+static void haptic_en_cb(lv_event_t *e)
+{
+    os_haptic_set_enabled(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+static void haptic_keys_cb(lv_event_t *e)
+{
+    os_haptic_set_keys_enabled(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+static void haptic_str_cb(lv_event_t *e)
+{
+    os_haptic_set_strength((int)lv_slider_get_value(lv_event_get_target(e)));
+    os_haptic_click();          /* feel the change you just made */
+}
+
+static void sound_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = detail_root(root);
+
+    lv_obj_t *vr = ctl_row(c, D(D_VOLUME));
+    lv_obj_t *vol = lv_slider_create(vr);
+    lv_obj_set_width(vol, 150);
+    lv_slider_set_range(vol, 0, 100);
+    lv_slider_set_value(vol, os_audio_volume(), LV_ANIM_OFF);
+    lv_obj_add_event_cb(vol, volume_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *rr = ctl_row(c, D(D_RINGER));
+    lv_obj_t *rd = lv_dropdown_create(rr);
+    lv_obj_set_width(rd, 130);
+    char opts[64];
+    snprintf(opts, sizeof(opts), "%s\n%s\n%s", D(D_R_SOUND), D(D_R_VIB), D(D_R_SIL));
+    lv_dropdown_set_options(rd, opts);
+    lv_dropdown_set_selected(rd, (uint32_t)os_audio_ringer());
+    lv_obj_add_event_cb(rd, ringer_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    if (!os_haptic_available()) {
+        info_row(c, D(D_HAPTIC), D(D_NO_HAPTIC));
+        return;
+    }
+
+    lv_obj_t *hr = ctl_row(c, D(D_HAPTIC));
+    lv_obj_t *hsw = lv_switch_create(hr);
+    if (os_haptic_enabled()) lv_obj_add_state(hsw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(hsw, haptic_en_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *kr = ctl_row(c, D(D_HAPTIC_KEYS));
+    lv_obj_t *ksw = lv_switch_create(kr);
+    if (os_haptic_keys_enabled()) lv_obj_add_state(ksw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(ksw, haptic_keys_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *sr = ctl_row(c, D(D_HAPTIC_STR));
+    lv_obj_t *str = lv_slider_create(sr);
+    lv_obj_set_width(str, 150);
+    lv_slider_set_range(str, 0, 100);
+    lv_slider_set_value(str, os_haptic_strength(), LV_ANIM_OFF);
+    lv_obj_add_event_cb(str, haptic_str_cb, LV_EVENT_VALUE_CHANGED, NULL);
+}
+
+/* --- background services (the control centre's other two toggles) --- */
+
+static bool svc_bg(const char *key)
+{
+    nvs_handle_t h;
+    int32_t v = 0;
+    if (nvs_open("svc", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_i32(h, key, &v);
+        nvs_close(h);
+    }
+    return v != 0;
+}
+static void svc_set_bg(const char *key, bool on)
+{
+    nvs_handle_t h;
+    if (nvs_open("svc", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, key, on ? 1 : 0);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+static void rid_bg_cb(lv_event_t *e)
+{
+    svc_set_bg("rid_bg", lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+static void mesh_bg_cb(lv_event_t *e)
+{
+    svc_set_bg("mesh_bg", lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+
+static void services_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = detail_root(root);
+
+    lv_obj_t *r1 = ctl_row(c, D(D_RID_BG));
+    lv_obj_t *s1 = lv_switch_create(r1);
+    if (svc_bg("rid_bg")) lv_obj_add_state(s1, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(s1, rid_bg_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *r2 = ctl_row(c, D(D_MESH_BG));
+    lv_obj_t *s2 = lv_switch_create(r2);
+    if (svc_bg("mesh_bg")) lv_obj_add_state(s2, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(s2, mesh_bg_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *note = lv_label_create(c);
+    lv_label_set_text(note, T(T_SOON));   /* the services themselves land in Phase 5/6 */
+    lv_obj_set_style_text_color(note, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(note, 8, LV_PART_MAIN);
+}
+
 /* --- GNSS detail --- */
 
 static void gps_en_cb(lv_event_t *e)
@@ -804,7 +949,7 @@ typedef struct {
 static const section_t SECTIONS[] = {
     {T_DISPLAY,  LV_SYMBOL_IMAGE,        0xe3902b, display_detail},
     {T_DATETIME, LV_SYMBOL_REFRESH,      0x1f6feb, datetime_detail},
-    {T_SOUND,    LV_SYMBOL_VOLUME_MAX,   0xe5484d, soon_detail},
+    {T_SOUND,    LV_SYMBOL_VOLUME_MAX,   0xe5484d, sound_detail},
     {T_POWER,    LV_SYMBOL_BATTERY_FULL, 0x2f9e44, battery_detail},
     {T_HOME,     LV_SYMBOL_HOME,         0x7048e8, home_detail},
     {T_LOCK,     LV_SYMBOL_EYE_CLOSE,    0xd29922, lock_detail},
@@ -814,6 +959,7 @@ static const section_t SECTIONS[] = {
     {T_STORAGE,  LV_SYMBOL_SD_CARD,      0x1f9e6e, storage_detail},
     {T_GNSS,     LV_SYMBOL_GPS,          0x1f6feb, gnss_detail},
     {T_MAPS,     LV_SYMBOL_DIRECTORY,    0x2f9e44, maps_detail},
+    {T_SERVICES, LV_SYMBOL_WIFI,         0x7048e8, services_detail},
     {T_ABOUT,    LV_SYMBOL_SETTINGS,     0x7d8590, about_detail},
     {T_RESET,    LV_SYMBOL_WARNING,      0xda3633, reset_detail},
 };

@@ -826,3 +826,34 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
     jpeg_del_decoder_engine(dec);
     return ok;
 }
+
+/* ================== haptics (AW86224) ================== */
+
+extern "C" bool board_haptic_available(void)
+{
+#if BOARD_IS_BASE
+    auto &d = Driver::GetInstance();
+    return d.chip().aw86224 != nullptr && d.status().aw86224.init_flag;
+#else
+    return false;
+#endif
+}
+
+extern "C" bool board_haptic_play(board_haptic_t effect, uint8_t gain)
+{
+#if BOARD_IS_BASE
+    if (!board_haptic_available()) return false;
+    auto &d = Driver::GetInstance();
+
+    /* The waveform library is chosen at boot from the measured F0, so its exact
+     * contents vary with the actuator. Sequence 1 is the short click every
+     * library starts with; shaping the feel through loop count and gain keeps
+     * this correct whichever library got selected. Worth re-tuning on real
+     * hardware once the actuator can actually be felt. */
+    uint8_t loops = (effect == BOARD_HAPTIC_ALERT) ? 3 : 1;
+    return d.chip().aw86224->PlayRamWaveform(1, loops, gain);
+#else
+    (void)effect; (void)gain;
+    return false;
+#endif
+}

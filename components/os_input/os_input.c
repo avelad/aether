@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "os_haptic.h"
 #include "os_i18n.h"
 
 /* Screen is 540x1168 portrait; a ~420 px keyboard leaves the field visible. */
@@ -202,7 +203,7 @@ static void popover_event_cb(lv_event_t *e)
     uint32_t id = lv_buttonmatrix_get_selected_button(btnm);
     const char *txt = lv_buttonmatrix_get_button_text(btnm, id);
     lv_obj_t *ta = lv_keyboard_get_textarea(s_keyboard);
-    if (ta && txt && txt[0]) lv_textarea_add_text(ta, txt);
+    if (ta && txt && txt[0]) { lv_textarea_add_text(ta, txt); os_haptic_tick(); }
     close_popover();
 }
 
@@ -298,6 +299,9 @@ static void keyboard_event(lv_event_t *e)
         case LV_EVENT_PRESSED:
             s_long_fired = false;
             if (s_popover) close_popover();
+            /* On press, not on release: the feedback has to land with the
+             * finger, otherwise it feels like lag rather than confirmation. */
+            os_haptic_tick();
             break;
 
         case LV_EVENT_VALUE_CHANGED:  /* selection settled on a key */

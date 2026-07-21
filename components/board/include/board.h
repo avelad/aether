@@ -224,6 +224,19 @@ bool   board_audio_rec_start(uint32_t sample_rate);
 size_t board_audio_rec_read(void *pcm, size_t bytes);
 void   board_audio_rec_stop(void);
 
+/* ---- Haptics (AW86224 LRA driver) ----
+ * The driver calibrates the actuator's resonant frequency at boot and loads a
+ * matching waveform library, so playback is just "play preset N at gain G". */
+typedef enum {
+    BOARD_HAPTIC_TICK = 0,   /* keystroke: shortest, lightest */
+    BOARD_HAPTIC_CLICK,      /* deliberate action            */
+    BOARD_HAPTIC_ALERT,      /* notification: longer buzz    */
+} board_haptic_t;
+
+bool board_haptic_available(void);
+/* gain 0-255 scales the effect; returns false if the actuator is unavailable. */
+bool board_haptic_play(board_haptic_t effect, uint8_t gain);
+
 /* Pulse the Ethernet PHY (IP101) reset via the XL9535 expander (base board).
  * The PHY reset is not a plain GPIO, so esp_eth can't auto-reset it. Returns
  * false if unavailable. */
