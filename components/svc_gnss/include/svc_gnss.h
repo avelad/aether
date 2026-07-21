@@ -91,6 +91,14 @@ void svc_gnss_set_enabled(bool on);
 void svc_gnss_acquire(void);
 void svc_gnss_release(void);
 
+/* Receiver configuration, persisted and re-applied on every power-up. */
+int  svc_gnss_constellations(void);          /* board_gnss_set_t */
+void svc_gnss_set_constellations(int set);
+int  svc_gnss_rate_hz(void);                 /* 1, 2 or 5 */
+void svc_gnss_set_rate_hz(int hz);
+/* 0 = hot, 1 = warm, 2 = cold. Diagnostic aid when a fix won't come. */
+void svc_gnss_restart(int mode);
+
 /* Ask for a one-shot clock sync from GNSS (no-op if the clock already looks
  * set). Call at boot when no network time source is available. */
 void svc_gnss_request_time_sync(void);

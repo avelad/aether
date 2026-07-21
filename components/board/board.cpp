@@ -617,8 +617,6 @@ extern "C" bool board_gps_start(void)
     auto &g = *d.chip().l76k;
 
     g.Sleep(false);
-    /* Tri-constellation makes the sky view worth looking at. */
-    g.SetGnssConstellation(cpp_bus_driver::L76k::GnssConstellation::kGpsBeidouGlonass);
 
     /* One fix per second; GSV a little slower — it is several sentences per
      * cycle and the satellite geometry barely moves. */
@@ -628,6 +626,37 @@ extern "C" bool board_gps_start(void)
     g.SetNmeaSentenceOutput(cpp_bus_driver::L76k::NmeaSentence::kGsv, 2);
     return true;
 #else
+    return false;
+#endif
+}
+
+extern "C" bool board_gps_set_constellations(board_gnss_set_t set)
+{
+#if BOARD_IS_BASE
+    auto &d = Driver::GetInstance();
+    if (!d.chip().l76k) return false;
+    using GC = cpp_bus_driver::L76k::GnssConstellation;
+    GC c = (set == BOARD_GNSS_GPS)          ? GC::kGps
+         : (set == BOARD_GNSS_GPS_GLONASS)  ? GC::kGpsGlonass
+         : (set == BOARD_GNSS_GPS_BEIDOU)   ? GC::kGpsBeidou
+                                            : GC::kGpsBeidouGlonass;
+    return d.chip().l76k->SetGnssConstellation(c);
+#else
+    (void)set;
+    return false;
+#endif
+}
+
+extern "C" bool board_gps_set_rate_hz(int hz)
+{
+#if BOARD_IS_BASE
+    auto &d = Driver::GetInstance();
+    if (!d.chip().l76k) return false;
+    using UF = cpp_bus_driver::L76k::UpdateFreq;
+    UF f = (hz >= 5) ? UF::kFreq5Hz : (hz >= 2) ? UF::kFreq2Hz : UF::kFreq1Hz;
+    return d.chip().l76k->SetUpdateFrequency(f);
+#else
+    (void)hz;
     return false;
 #endif
 }

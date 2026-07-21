@@ -36,6 +36,9 @@ static bool     s_sync_pending;
 static bool     s_synced;
 static int64_t  s_sync_deadline_us;
 static bool     s_powered;
+static int      s_cons = 3;              /* BOARD_GNSS_ALL */
+static int      s_rate = 1;              /* Hz */
+static int      s_restart_req = -1;
 
 static void lock(void)   { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
@@ -47,6 +50,8 @@ static void save_pref(void)
     nvs_handle_t h;
     if (nvs_open("gnss", NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_i32(h, "en", s_enabled ? 1 : 0);
+        nvs_set_i32(h, "cons", s_cons);
+        nvs_set_i32(h, "rate", s_rate);
         nvs_commit(h);
         nvs_close(h);
     }
@@ -58,6 +63,8 @@ static void load_pref(void)
     if (nvs_open("gnss", NVS_READONLY, &h) == ESP_OK) {
         int32_t v = 1;
         if (nvs_get_i32(h, "en", &v) == ESP_OK) s_enabled = (v != 0);
+        if (nvs_get_i32(h, "cons", &v) == ESP_OK && v >= 0 && v <= 3) s_cons = v;
+        if (nvs_get_i32(h, "rate", &v) == ESP_OK && (v == 1 || v == 2 || v == 5)) s_rate = v;
         nvs_close(h);
     }
 }
@@ -103,6 +110,34 @@ void svc_gnss_request_time_sync(void)
 
 bool svc_gnss_time_synced(void) { return s_synced; }
 
+int  svc_gnss_constellations(void) { return s_cons; }
+int  svc_gnss_rate_hz(void) { return s_rate; }
+
+void svc_gnss_set_constellations(int set)
+{
+    if (set < 0 || set > 3 || set == s_cons) return;
+    s_cons = set;
+    save_pref();
+    if (s_powered) board_gps_set_constellations((board_gnss_set_t)s_cons);
+}
+
+void svc_gnss_set_rate_hz(int hz)
+{
+    if (hz != 1 && hz != 2 && hz != 5) return;
+    if (hz == s_rate) return;
+    s_rate = hz;
+    save_pref();
+    if (s_powered) board_gps_set_rate_hz(s_rate);
+}
+
+void svc_gnss_restart(int mode)
+{
+    /* Handled by the task, so the restart lands with the receiver powered. */
+    s_restart_req = mode;
+    svc_gnss_acquire();          /* make sure it is on to receive the command */
+    svc_gnss_release();          /* ...and let the linger cover the re-acquire */
+}
+
 /* --- policy --- */
 
 static bool should_power(void)
@@ -146,12 +181,23 @@ static void gnss_task(void *arg)
 
         if (want && !s_powered) {
             s_powered = board_gps_start();
+            if (s_powered) {              /* re-apply the stored configuration */
+                board_gps_set_constellations((board_gnss_set_t)s_cons);
+                board_gps_set_rate_hz(s_rate);
+            }
         } else if (!want && s_powered) {
             board_gps_stop();
             s_powered = false;
         }
 
         if (!s_powered) { vTaskDelay(pdMS_TO_TICKS(IDLE_MS)); continue; }
+
+        if (s_restart_req >= 0) {
+            board_gps_restart(s_restart_req == 2 ? BOARD_GPS_COLD
+                            : s_restart_req == 1 ? BOARD_GPS_WARM
+                                                 : BOARD_GPS_HOT);
+            s_restart_req = -1;
+        }
 
         size_t n = board_gps_read(buf, sizeof(buf));
         if (n > 0) {

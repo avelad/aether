@@ -114,6 +114,19 @@ size_t board_gps_read(char *buf, size_t cap);
 void   board_gps_stop(void);
 bool   board_gps_restart(board_gps_restart_t mode);
 
+/* Which systems the receiver tracks. More constellations means a faster fix
+ * and a fuller sky view, at some power cost. */
+typedef enum {
+    BOARD_GNSS_GPS = 0,
+    BOARD_GNSS_GPS_GLONASS,
+    BOARD_GNSS_GPS_BEIDOU,
+    BOARD_GNSS_ALL,
+} board_gnss_set_t;
+
+bool board_gps_set_constellations(board_gnss_set_t set);
+/* Fix rate in Hz; the L76K supports 1, 2 and 5. */
+bool board_gps_set_rate_hz(int hz);
+
 /* ---- Camera (MIPI-CSI) ----
  * The LILYGO driver ships no camera code, so this wraps Espressif's esp_video
  * (V4L2) directly. Frames are RGB565, borrowed from the driver's buffer pool:

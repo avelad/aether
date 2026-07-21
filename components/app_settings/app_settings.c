@@ -7,6 +7,8 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <dirent.h>
+#include <sys/stat.h>
 #include <time.h>
 
 #include "app_launcher.h"
@@ -21,6 +23,7 @@
 #include "os_power.h"
 #include "os_time.h"
 #include "os_ui.h"
+#include "svc_gnss.h"
 #include "svc_net.h"
 
 enum {
@@ -30,7 +33,7 @@ enum {
     T_NETWORK, T_NET_CONN, T_NET_NA,
     T_PIN_HELP, T_PIN_BAD, T_PIN_OK,
     T_MODEL, T_SCREENRES, T_GATEWAY, T_NETMASK,
-    T_DATETIME, T_RESET, T_STORAGE, T_COUNT
+    T_DATETIME, T_RESET, T_STORAGE, T_GNSS, T_MAPS, T_COUNT
 };
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
     [OS_LANG_EN] = {"Settings", "Display", "Brightness", "Screen off", "Rotation",
@@ -40,7 +43,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Network", "Connected", "Not available",
                     "Enter a 6-digit PIN", "PIN must be 6 digits", "PIN saved",
                     "Model", "Screen", "Gateway", "Netmask",
-                    "Date & time", "Factory reset", "Storage"},
+                    "Date & time", "Factory reset", "Storage", "GNSS", "Maps"},
     [OS_LANG_ES] = {"Ajustes", "Pantalla", "Brillo", "Apagar pantalla", "Rotación",
                     "Auto", "Sonido y háptica", "Energía y batería", "Inicio y fondo",
                     "Fondo", "Idioma", "Notificaciones", "Acerca de", "Próximamente",
@@ -48,7 +51,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Red", "Conectado", "No disponible",
                     "Introduce un PIN de 6 dígitos", "El PIN debe tener 6 dígitos",
                     "PIN guardado", "Modelo", "Pantalla", "Puerta de enlace", "Máscara",
-                    "Fecha y hora", "Restablecer de fábrica", "Almacenamiento"},
+                    "Fecha y hora", "Restablecer de fábrica", "Almacenamiento", "GNSS", "Mapas"},
     [OS_LANG_FR] = {"Réglages", "Affichage", "Luminosité", "Extinction écran", "Rotation",
                     "Auto", "Son et vibreur", "Alimentation et batterie", "Accueil et fond",
                     "Fond", "Langue", "Notifications", "À propos", "Bientôt disponible",
@@ -56,7 +59,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Enregistrer", "Effacer", "Réseau", "Connecté", "Non disponible",
                     "Saisissez un PIN à 6 chiffres", "Le PIN doit comporter 6 chiffres",
                     "PIN enregistré", "Modèle", "Écran", "Passerelle", "Masque",
-                    "Date et heure", "Réinitialisation d'usine", "Stockage"},
+                    "Date et heure", "Réinitialisation d'usine", "Stockage", "GNSS", "Cartes"},
     [OS_LANG_DE] = {"Einstellungen", "Anzeige", "Helligkeit", "Bildschirm aus", "Drehung",
                     "Auto", "Ton und Haptik", "Energie und Akku", "Start und Hintergrund",
                     "Hintergrund", "Sprache", "Mitteilungen", "Über", "Demnächst",
@@ -64,7 +67,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Löschen", "Netzwerk", "Verbunden", "Nicht verfügbar",
                     "6-stelligen PIN eingeben", "PIN muss 6 Ziffern haben", "PIN gespeichert",
                     "Modell", "Bildschirm", "Gateway", "Netzmaske",
-                    "Datum und Uhrzeit", "Werkseinstellungen", "Speicher"},
+                    "Datum und Uhrzeit", "Werkseinstellungen", "Speicher", "GNSS", "Karten"},
     [OS_LANG_IT] = {"Impostazioni", "Schermo", "Luminosità", "Spegnimento schermo",
                     "Rotazione", "Auto", "Suono e vibrazione", "Alimentazione e batteria",
                     "Home e sfondo", "Sfondo", "Lingua", "Notifiche", "Info", "Prossimamente",
@@ -72,7 +75,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Cancella", "Rete", "Connesso", "Non disponibile",
                     "Inserisci un PIN di 6 cifre", "Il PIN deve avere 6 cifre", "PIN salvato",
                     "Modello", "Schermo", "Gateway", "Maschera",
-                    "Data e ora", "Ripristino di fabbrica", "Archiviazione"},
+                    "Data e ora", "Ripristino di fabbrica", "Archiviazione", "GNSS", "Mappe"},
     [OS_LANG_PT] = {"Definições", "Ecrã", "Brilho", "Desligar ecrã", "Rotação",
                     "Auto", "Som e vibração", "Energia e bateria", "Início e fundo",
                     "Fundo", "Idioma", "Notificações", "Acerca de", "Brevemente",
@@ -80,7 +83,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Limpar", "Rede", "Ligado", "Não disponível",
                     "Introduza um PIN de 6 dígitos", "O PIN deve ter 6 dígitos",
                     "PIN guardado", "Modelo", "Ecrã", "Gateway", "Máscara",
-                    "Data e hora", "Restauro de fábrica", "Armazenamento"},
+                    "Data e hora", "Restauro de fábrica", "Armazenamento", "GNSS", "Mapas"},
 };
 
 /* Detail-only strings for the new Date & time / Battery / Reset screens. */
@@ -88,7 +91,9 @@ enum {
     D_CLOCK24, D_TIMEZONE, D_DATEFMT, D_BAT_STATUS, D_CHARGING, D_DISCHARGING,
     D_FULL, D_LEVEL, D_HEALTH, D_CYCLES, D_TOFULL, D_TOEMPTY, D_LASTFULL,
     D_UNKNOWN, D_BAT_NA, D_RESET_WARN, D_RESET_BTN, D_RESET_CONFIRM,
-    D_SD_NONE, D_SD_TOTAL, D_SD_USED, D_SD_FREE, D_COUNT
+    D_SD_NONE, D_SD_TOTAL, D_SD_USED, D_SD_FREE,
+    D_GPS_EN, D_CONS, D_RATE, D_RESTART, D_HOT, D_WARM, D_COLD, D_GNSS_STATE,
+    D_TILE_SRC, D_TILE_NONE, D_TILE_USED, D_TILE_HINT, D_COUNT
 };
 static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
     [OS_LANG_EN] = {"24-hour clock", "Time zone", "Date format", "Status",
@@ -97,42 +102,66 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Battery not available",
                     "This erases all settings and data and restarts the device.",
                     "Erase all data", "Tap again to confirm",
-                    "No microSD inserted", "Capacity", "Used", "Free"},
+                    "No microSD inserted", "Capacity", "Used", "Free",
+                    "Use GPS", "Constellations", "Fix rate", "Restart receiver",
+                    "Hot", "Warm", "Cold", "Receiver",
+                    "Tile source", "No tiles on the card", "Tiles on card",
+                    "Build a tile tree with tools/fetch-tiles.py and copy it to /sdcard/maps."},
     [OS_LANG_ES] = {"Reloj de 24 horas", "Zona horaria", "Formato de fecha", "Estado",
                     "Cargando", "Con batería", "Cargada", "Carga", "Salud", "Ciclos",
                     "Tiempo para carga completa", "Tiempo restante", "Última carga",
                     "Desconocido", "Batería no disponible",
                     "Esto borra todos los ajustes y datos y reinicia el dispositivo.",
                     "Borrar todos los datos", "Toca de nuevo para confirmar",
-                    "Sin microSD insertada", "Capacidad", "Usado", "Libre"},
+                    "Sin microSD insertada", "Capacidad", "Usado", "Libre",
+                    "Usar GPS", "Constelaciones", "Frecuencia de fix", "Reiniciar receptor",
+                    "Caliente", "Templado", "Frío", "Receptor",
+                    "Origen de teselas", "Sin teselas en la tarjeta", "Teselas en la tarjeta",
+                    "Genera el árbol con tools/fetch-tiles.py y cópialo a /sdcard/maps."},
     [OS_LANG_FR] = {"Horloge 24 heures", "Fuseau horaire", "Format de date", "État",
                     "En charge", "Sur batterie", "Chargée", "Charge", "Santé", "Cycles",
                     "Temps avant charge complète", "Temps restant", "Dernière charge",
                     "Inconnu", "Batterie non disponible",
                     "Ceci efface tous les réglages et données et redémarre l'appareil.",
                     "Effacer toutes les données", "Touchez à nouveau pour confirmer",
-                    "Aucune microSD insérée", "Capacité", "Utilisé", "Libre"},
+                    "Aucune microSD insérée", "Capacité", "Utilisé", "Libre",
+                    "Utiliser le GPS", "Constellations", "Fréquence de fix", "Redémarrer le récepteur",
+                    "À chaud", "Tiède", "À froid", "Récepteur",
+                    "Source des tuiles", "Aucune tuile sur la carte", "Tuiles sur la carte",
+                    "Générez l'arborescence avec tools/fetch-tiles.py et copiez-la dans /sdcard/maps."},
     [OS_LANG_DE] = {"24-Stunden-Uhr", "Zeitzone", "Datumsformat", "Status",
                     "Lädt", "Akkubetrieb", "Voll", "Ladung", "Zustand", "Zyklen",
                     "Zeit bis voll", "Restzeit", "Zuletzt geladen", "Unbekannt",
                     "Akku nicht verfügbar",
                     "Dies löscht alle Einstellungen und Daten und startet das Gerät neu.",
                     "Alle Daten löschen", "Zum Bestätigen erneut tippen",
-                    "Keine microSD eingelegt", "Kapazität", "Belegt", "Frei"},
+                    "Keine microSD eingelegt", "Kapazität", "Belegt", "Frei",
+                    "GPS verwenden", "Konstellationen", "Fix-Rate", "Empfänger neu starten",
+                    "Warm", "Lau", "Kalt", "Empfänger",
+                    "Kachelquelle", "Keine Kacheln auf der Karte", "Kacheln auf der Karte",
+                    "Baum mit tools/fetch-tiles.py erzeugen und nach /sdcard/maps kopieren."},
     [OS_LANG_IT] = {"Orologio 24 ore", "Fuso orario", "Formato data", "Stato",
                     "In carica", "A batteria", "Completa", "Carica", "Salute", "Cicli",
                     "Tempo alla carica completa", "Tempo rimanente", "Ultima carica",
                     "Sconosciuto", "Batteria non disponibile",
                     "Questo cancella tutte le impostazioni e i dati e riavvia il dispositivo.",
                     "Cancella tutti i dati", "Tocca di nuovo per confermare",
-                    "Nessuna microSD inserita", "Capacità", "Usato", "Libero"},
+                    "Nessuna microSD inserita", "Capacità", "Usato", "Libero",
+                    "Usa GPS", "Costellazioni", "Frequenza fix", "Riavvia ricevitore",
+                    "A caldo", "Tiepido", "A freddo", "Ricevitore",
+                    "Origine tessere", "Nessuna tessera sulla scheda", "Tessere sulla scheda",
+                    "Genera l'albero con tools/fetch-tiles.py e copialo in /sdcard/maps."},
     [OS_LANG_PT] = {"Relógio de 24 horas", "Fuso horário", "Formato de data", "Estado",
                     "A carregar", "Com bateria", "Completa", "Carga", "Saúde", "Ciclos",
                     "Tempo até completa", "Tempo restante", "Última carga", "Desconhecido",
                     "Bateria não disponível",
                     "Isto apaga todas as definições e dados e reinicia o dispositivo.",
                     "Apagar todos os dados", "Toque novamente para confirmar",
-                    "Sem microSD inserida", "Capacidade", "Usado", "Livre"},
+                    "Sem microSD inserida", "Capacidade", "Usado", "Livre",
+                    "Usar GPS", "Constelações", "Frequência de fix", "Reiniciar recetor",
+                    "A quente", "Morno", "A frio", "Recetor",
+                    "Origem dos mosaicos", "Sem mosaicos no cartão", "Mosaicos no cartão",
+                    "Gera a árvore com tools/fetch-tiles.py e copia para /sdcard/maps."},
 };
 static const char *D(int id)
 {
@@ -605,6 +634,164 @@ static void storage_detail(lv_obj_t *root)
     lv_bar_set_value(bar, total ? (int32_t)(((total - freeb) * 100) / total) : 0, LV_ANIM_OFF);
 }
 
+/* --- GNSS detail --- */
+
+static void gps_en_cb(lv_event_t *e)
+{
+    svc_gnss_set_enabled(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+static void cons_cb(lv_event_t *e)
+{
+    svc_gnss_set_constellations((int)lv_dropdown_get_selected(lv_event_get_target(e)));
+}
+static const int RATES[] = {1, 2, 5};
+static void rate_cb(lv_event_t *e)
+{
+    uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
+    if (i < 3) svc_gnss_set_rate_hz(RATES[i]);
+}
+static void restart_cb(lv_event_t *e)
+{
+    svc_gnss_restart((int)(intptr_t)lv_event_get_user_data(e));
+}
+
+static void gnss_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = detail_root(root);
+
+    lv_obj_t *er = ctl_row(c, D(D_GPS_EN));
+    lv_obj_t *sw = lv_switch_create(er);
+    if (svc_gnss_enabled()) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(sw, gps_en_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *cr = ctl_row(c, D(D_CONS));
+    lv_obj_t *cd = lv_dropdown_create(cr);
+    lv_obj_set_width(cd, 170);
+    lv_dropdown_set_options(cd, "GPS\nGPS + GLONASS\nGPS + BeiDou\nGPS + GLONASS + BeiDou");
+    lv_dropdown_set_selected(cd, (uint32_t)svc_gnss_constellations());
+    lv_obj_add_event_cb(cd, cons_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *rr = ctl_row(c, D(D_RATE));
+    lv_obj_t *rd = lv_dropdown_create(rr);
+    lv_obj_set_width(rd, 100);
+    lv_dropdown_set_options(rd, "1 Hz\n2 Hz\n5 Hz");
+    for (int i = 0; i < 3; i++) {
+        if (RATES[i] == svc_gnss_rate_hz()) { lv_dropdown_set_selected(rd, i); break; }
+    }
+    lv_obj_add_event_cb(rd, rate_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    /* Live readout — this doubles as the field diagnostic when a fix won't come. */
+    gnss_state_t st;
+    svc_gnss_state(&st);
+    char v[48];
+    snprintf(v, sizeof(v), "%s  ·  %d/%d %s",
+             svc_gnss_running() ? "on" : "idle",
+             st.sats_used, st.sats_in_view,
+             st.fix == GNSS_FIX_3D ? "3D" : st.fix == GNSS_FIX_2D ? "2D" : "-");
+    info_row(c, D(D_GNSS_STATE), v);
+
+    lv_obj_t *lbl = lv_label_create(c);
+    lv_label_set_text(lbl, D(D_RESTART));
+    lv_obj_set_style_text_color(lbl, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_pad_top(lbl, 8, LV_PART_MAIN);
+
+    lv_obj_t *br = lv_obj_create(c);
+    lv_obj_set_width(br, LV_PCT(100));
+    lv_obj_set_height(br, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(br, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(br, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(br, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(br, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(br, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(br, LV_FLEX_FLOW_ROW);
+    lv_obj_remove_flag(br, LV_OBJ_FLAG_SCROLLABLE);
+
+    static const int MODES[] = {0, 1, 2};
+    const int LBL[] = {D_HOT, D_WARM, D_COLD};
+    for (int i = 0; i < 3; i++) {
+        lv_obj_t *b = lv_button_create(br);
+        lv_obj_set_flex_grow(b, 1);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x21262d), LV_PART_MAIN);
+        lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
+        lv_obj_add_event_cb(b, restart_cb, LV_EVENT_CLICKED, (void *)(intptr_t)MODES[i]);
+        lv_obj_t *l = lv_label_create(b);
+        lv_label_set_text(l, D(LBL[i]));
+        lv_obj_center(l);
+    }
+}
+
+/* --- Maps detail --- */
+
+#define MAPS_ROOT "/sdcard/maps"
+
+/* Walk the tile tree once: how many tiles and how much card they take. */
+static void tile_usage(const char *dir, int depth, int *count, uint64_t *bytes)
+{
+    if (depth > 3) return;
+    DIR *d = opendir(dir);
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.') continue;
+        char sub[512];
+        if (snprintf(sub, sizeof(sub), "%s/%s", dir, e->d_name) >= (int)sizeof(sub)) continue;
+        struct stat st;
+        if (stat(sub, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) tile_usage(sub, depth + 1, count, bytes);
+        else { (*count)++; *bytes += (uint64_t)st.st_size; }
+    }
+    closedir(d);
+}
+
+static void maps_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = detail_root(root);
+
+    if (!board_sd_mounted()) { info_row(c, "microSD", D(D_SD_NONE)); return; }
+
+    /* Sources are just the subdirectories of the tile root. */
+    char sources[128] = {0};
+    int nsrc = 0;
+    DIR *d = opendir(MAPS_ROOT);
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL && nsrc < 6) {
+            if (e->d_name[0] == '.') continue;
+            char sub[320];
+            snprintf(sub, sizeof(sub), "%s/%s", MAPS_ROOT, e->d_name);
+            struct stat st;
+            if (stat(sub, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+            if (nsrc) strlcat(sources, "\n", sizeof(sources));
+            strlcat(sources, e->d_name, sizeof(sources));
+            nsrc++;
+        }
+        closedir(d);
+    }
+
+    if (nsrc == 0) {
+        info_row(c, D(D_TILE_SRC), D(D_TILE_NONE));
+    } else {
+        lv_obj_t *sr = ctl_row(c, D(D_TILE_SRC));
+        lv_obj_t *dd = lv_dropdown_create(sr);
+        lv_obj_set_width(dd, 150);
+        lv_dropdown_set_options(dd, sources);
+    }
+
+    int count = 0;
+    uint64_t bytes = 0;
+    tile_usage(MAPS_ROOT, 0, &count, &bytes);
+    char v[48];
+    snprintf(v, sizeof(v), "%d  ·  %.1f MB", count, (double)bytes / (1024.0 * 1024.0));
+    info_row(c, D(D_TILE_USED), v);
+
+    lv_obj_t *hint = lv_label_create(c);
+    lv_label_set_text(hint, D(D_TILE_HINT));
+    lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(hint, LV_PCT(100));
+    lv_obj_set_style_text_color(hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(hint, 8, LV_PART_MAIN);
+}
+
 /* --- the section list --- */
 
 typedef struct {
@@ -625,6 +812,8 @@ static const section_t SECTIONS[] = {
     {T_NETWORK,  LV_SYMBOL_WIFI,         0x1f9e6e, network_detail},
     {T_NOTIFS,   LV_SYMBOL_BELL,         0xe5484d, soon_detail},
     {T_STORAGE,  LV_SYMBOL_SD_CARD,      0x1f9e6e, storage_detail},
+    {T_GNSS,     LV_SYMBOL_GPS,          0x1f6feb, gnss_detail},
+    {T_MAPS,     LV_SYMBOL_DIRECTORY,    0x2f9e44, maps_detail},
     {T_ABOUT,    LV_SYMBOL_SETTINGS,     0x7d8590, about_detail},
     {T_RESET,    LV_SYMBOL_WARNING,      0xda3633, reset_detail},
 };
