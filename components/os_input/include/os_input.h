@@ -19,6 +19,10 @@ void os_input_init(void);
 /* Auto show/hide the shared keyboard when `textarea` gains/loses focus. */
 void os_input_bind(lv_obj_t *textarea);
 
+/* Like os_input_bind(), but the keyboard opens as a numeric keypad (0-9, ⌫, OK)
+ * — for PIN and number fields. */
+void os_input_bind_number(lv_obj_t *textarea);
+
 #ifdef __cplusplus
 }
 #endif

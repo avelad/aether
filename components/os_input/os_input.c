@@ -111,6 +111,18 @@ static const lv_buttonmatrix_ctrl_t ctrl_sym[] = {
     1, 1, 1, 1, 1, 1, 1, 2,
     2, 1, 5, 1, 2};
 
+/* --- Numeric keypad (PIN and number fields) --- */
+static const char *const map_num[] = {
+    "1", "2", "3", "\n",
+    "4", "5", "6", "\n",
+    "7", "8", "9", "\n",
+    LV_SYMBOL_BACKSPACE, "0", LV_SYMBOL_OK, ""};
+static const lv_buttonmatrix_ctrl_t ctrl_num[] = {
+    1, 1, 1,
+    1, 1, 1,
+    1, 1, 1,
+    1, 1, 1};
+
 static void apply_language_map(os_lang_t lang)
 {
     if (!s_keyboard) return;
@@ -330,6 +342,19 @@ static void textarea_event(lv_event_t *e)
     }
 }
 
+static void textarea_event_num(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    lv_obj_t *ta = lv_event_get_target(e);
+    if (code == LV_EVENT_FOCUSED) {
+        lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_NUMBER);
+        lv_keyboard_set_textarea(s_keyboard, ta);
+        show_kb(true);
+    } else if (code == LV_EVENT_DEFOCUSED) {
+        show_kb(false);
+    }
+}
+
 void os_input_init(void)
 {
     if (s_keyboard != NULL) return;
@@ -344,10 +369,17 @@ void os_input_init(void)
     lv_obj_add_event_cb(s_keyboard, keyboard_event, LV_EVENT_ALL, NULL);
 
     apply_language_map(os_i18n_lang());
+    lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_NUMBER, map_num, ctrl_num);
 }
 
 void os_input_bind(lv_obj_t *textarea)
 {
     if (textarea == NULL) return;
     lv_obj_add_event_cb(textarea, textarea_event, LV_EVENT_ALL, NULL);
+}
+
+void os_input_bind_number(lv_obj_t *textarea)
+{
+    if (textarea == NULL) return;
+    lv_obj_add_event_cb(textarea, textarea_event_num, LV_EVENT_ALL, NULL);
 }

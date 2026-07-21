@@ -66,10 +66,13 @@ presence and SD status; a file reads/writes on the SD. (AIR build is gated on th
 > - ✓ **Networking — Ethernet (base, runtime-gated, `svc_net`):** IP101 over RMII (reset via the
 >   XL9535), DHCP, **SNTP time**, and a **Settings → Network** connection-info screen.
 >
+> - ✓ **Numeric keypad** (`os_input_bind_number`): number/PIN fields open a 0-9 keypad. The
+>   Settings PIN is a **fixed 6-digit** value (validated on save, with inline helper/error text).
+>
 > **Phase 1 is feature-complete (builds clean on 5.5.4).** Still open: physical keyboard +
-> landscape-while-typing (accessory), a numeric keypad variant for PIN fields, per-app notification
-> mute, an `os_storage` helper, and — the big one — **on-device validation** (nothing is
-> hardware-tested yet).
+> landscape-while-typing (accessory) — which also needs an **orientation-aware keyboard height**
+> (the fixed 420 px covers ~78% of a landscape screen) — per-app notification mute, an `os_storage`
+> helper, and — the big one — **on-device validation** (nothing is hardware-tested yet).
 
 The app framework and everything non-app-specific.
 

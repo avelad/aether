@@ -22,19 +22,23 @@ enum {
     T_NAME, T_DISPLAY, T_BRIGHTNESS, T_SCREEN_OFF, T_ROTATION, T_AUTO,
     T_SOUND, T_POWER, T_HOME, T_HOME_BG, T_LANGUAGE, T_NOTIFS, T_ABOUT,
     T_SOON, T_LOCK, T_LOCK_EN, T_LOCK_PIN, T_SAVE, T_CLEAR,
-    T_NETWORK, T_NET_CONN, T_NET_NA, T_COUNT
+    T_NETWORK, T_NET_CONN, T_NET_NA,
+    T_PIN_HELP, T_PIN_BAD, T_PIN_OK, T_COUNT
 };
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
     [OS_LANG_EN] = {"Settings", "Display", "Brightness", "Screen off", "Rotation",
                     "Auto", "Sound & haptics", "Power & battery", "Home & wallpaper",
                     "Background", "Language", "Notifications", "About", "Coming soon",
-                    "Lock screen", "Enable lock", "PIN (digits)", "Save", "Clear",
-                    "Network", "Connected", "Not available"},
+                    "Lock screen", "Enable lock", "PIN (6 digits)", "Save", "Clear",
+                    "Network", "Connected", "Not available",
+                    "Enter a 6-digit PIN", "PIN must be 6 digits", "PIN saved"},
     [OS_LANG_ES] = {"Ajustes", "Pantalla", "Brillo", "Apagar pantalla", "Rotación",
                     "Auto", "Sonido y háptica", "Energía y batería", "Inicio y fondo",
                     "Fondo", "Idioma", "Notificaciones", "Acerca de", "Próximamente",
-                    "Bloqueo", "Activar bloqueo", "PIN (dígitos)", "Guardar", "Borrar",
-                    "Red", "Conectado", "No disponible"},
+                    "Bloqueo", "Activar bloqueo", "PIN (6 dígitos)", "Guardar", "Borrar",
+                    "Red", "Conectado", "No disponible",
+                    "Introduce un PIN de 6 dígitos", "El PIN debe tener 6 dígitos",
+                    "PIN guardado"},
 };
 static const char *T(int id)
 {
@@ -224,7 +228,17 @@ static void about_detail(lv_obj_t *root)
     info_row(c, "Firmware", "Aether (Phase 1)");
 }
 
+#define PIN_LEN 6
+
 static lv_obj_t *s_pin_ta;
+static lv_obj_t *s_pin_hint;
+
+static void set_hint(int str_id, uint32_t color)
+{
+    if (!s_pin_hint) return;
+    lv_label_set_text(s_pin_hint, T(str_id));
+    lv_obj_set_style_text_color(s_pin_hint, lv_color_hex(color), LV_PART_MAIN);
+}
 
 static void lock_en_cb(lv_event_t *e)
 {
@@ -233,16 +247,22 @@ static void lock_en_cb(lv_event_t *e)
 static void pin_save_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_pin_ta) {
-        os_lock_set_pin(lv_textarea_get_text(s_pin_ta));
-        lv_textarea_set_text(s_pin_ta, "");
+    if (!s_pin_ta) return;
+    const char *pin = lv_textarea_get_text(s_pin_ta);
+    if (strlen(pin) != PIN_LEN) {          /* enforce a fixed 6-digit PIN */
+        set_hint(T_PIN_BAD, 0xe5484d);
+        return;
     }
+    os_lock_set_pin(pin);
+    lv_textarea_set_text(s_pin_ta, "");
+    set_hint(T_PIN_OK, 0x2f9e44);
 }
 static void pin_clear_cb(lv_event_t *e)
 {
     (void)e;
     os_lock_set_pin("");
     if (s_pin_ta) lv_textarea_set_text(s_pin_ta, "");
+    set_hint(T_PIN_HELP, 0x7d8590);
 }
 static void lock_detail(lv_obj_t *root)
 {
@@ -263,8 +283,13 @@ static void lock_detail(lv_obj_t *root)
     lv_textarea_set_one_line(s_pin_ta, true);
     lv_textarea_set_password_mode(s_pin_ta, true);
     lv_textarea_set_accepted_chars(s_pin_ta, "0123456789");
-    lv_textarea_set_max_length(s_pin_ta, 8);
-    os_input_bind(s_pin_ta);
+    lv_textarea_set_max_length(s_pin_ta, PIN_LEN);
+    os_input_bind_number(s_pin_ta);
+
+    s_pin_hint = lv_label_create(c);
+    lv_label_set_text(s_pin_hint, T(T_PIN_HELP));
+    lv_obj_set_style_text_color(s_pin_hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(s_pin_hint, 6, LV_PART_MAIN);
 
     lv_obj_t *br = lv_obj_create(c);
     lv_obj_set_width(br, LV_PCT(100));
