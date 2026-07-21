@@ -112,10 +112,12 @@ optional buzz; settings persist across reboot.
 > **Started.** `app_compass` is built (needle + heading + in-app calibration); compiles clean on
 > 5.5.4 but heading calibration/tilt/axis mapping need tuning on real hardware. `app_files` is
 > built (browse `/sdcard` via POSIX, folder drill-in with an up button, text preview, delete).
-> `app_music` is built: WAV playback off the microSD through the ES8311 (new
-> `board_audio_play_*` HAL over the codec's I2S), track list + now-playing view with
-> play/pause, prev/next, progress and volume; playback runs in its own task so it keeps
-> going while you browse. **MP3 still needs a decoder component** (cf. lilygobox-espidf).
+> `app_music` is built: **WAV + MP3** playback off the microSD through the ES8311 (new
+> `board_audio_play_*` HAL over the codec's I2S). MP3 uses the **Helix** decoder
+> (`chmorgan/esp-libhelix-mp3`); **ID3v2/ID3v1 tags are parsed in-tree** (UTF-8 output) so the
+> list and now-playing show title/artist/album. Track list + now-playing with play/pause,
+> prev/next, progress and volume; playback runs in its own task so it keeps going while you
+> browse.
 > Pending: `app_camera`, `app_recorder` — these need **new `board` APIs first**
 > (camera capture/preview, I2S mic record).
 

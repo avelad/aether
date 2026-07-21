@@ -1,0 +1,7 @@
+## Music app dependencies.
+##
+## Helix MP3 decoder (fixed-point, streaming frame API) — the same family the
+## LILYGO `lilygobox-espidf` reference uses for its mp3_decoder. WAV is decoded
+## in-tree; ID3 tags are parsed in-tree too (no extra dependency).
+dependencies:
+  chmorgan/esp-libhelix-mp3: "^1.0.0"

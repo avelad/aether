@@ -1,10 +1,11 @@
 /*
- * Music — plays 16-bit WAV files off the microSD through the ES8311.
+ * Music — plays WAV and MP3 files off the microSD through the ES8311.
  *
- * A FreeRTOS task streams PCM to board_audio_play_write() and owns the file;
- * the UI never touches it directly, it just polls the shared state from an
- * LVGL timer. Playback therefore keeps going while you browse other apps.
- * MP3 needs a decoder component (cf. lilygobox-espidf) — WAV only for now.
+ * A FreeRTOS task owns the file and streams PCM to board_audio_play_write();
+ * the UI never touches it, it just polls shared state from an LVGL timer, so
+ * playback keeps going while you browse other apps. MP3 is decoded with the
+ * Helix fixed-point decoder; ID3v2/ID3v1 tags are parsed in-tree (output is
+ * UTF-8, which is what LVGL wants).
  */
 #include "app_music.h"
 
@@ -16,6 +17,7 @@
 #include "board.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "mp3dec.h"
 #include "os_audio.h"
 #include "os_core.h"
 #include "os_i18n.h"
@@ -24,17 +26,20 @@
 #define ROOT_DIR    "/sdcard"
 #define MAX_TRACKS  64
 #define NAME_LEN    64
+#define TAG_LEN     64
 #define PATHBUF     256
 #define CHUNK       4096
+#define MP3_IN      2048
+#define MP3_PCM     2304   /* MAX_NGRAN*MAX_NCHAN*MAX_NSAMP */
 
-enum { M_NAME, M_NOSD, M_NOTRACKS, M_VOLUME, M_COUNT };
+enum { M_NAME, M_NOSD, M_NOTRACKS, M_UNKNOWN, M_COUNT };
 static const char *const STR[OS_LANG_COUNT][M_COUNT] = {
-    [OS_LANG_EN] = {"Music", "microSD not mounted", "No audio files", "Volume"},
-    [OS_LANG_ES] = {"Música", "microSD no montada", "Sin archivos de audio", "Volumen"},
-    [OS_LANG_FR] = {"Musique", "microSD non montée", "Aucun fichier audio", "Volume"},
-    [OS_LANG_DE] = {"Musik", "microSD nicht eingebunden", "Keine Audiodateien", "Lautstärke"},
-    [OS_LANG_IT] = {"Musica", "microSD non montata", "Nessun file audio", "Volume"},
-    [OS_LANG_PT] = {"Música", "microSD não montada", "Sem ficheiros de áudio", "Volume"},
+    [OS_LANG_EN] = {"Music", "microSD not mounted", "No audio files", "Unknown artist"},
+    [OS_LANG_ES] = {"Música", "microSD no montada", "Sin archivos de audio", "Artista desconocido"},
+    [OS_LANG_FR] = {"Musique", "microSD non montée", "Aucun fichier audio", "Artiste inconnu"},
+    [OS_LANG_DE] = {"Musik", "microSD nicht eingebunden", "Keine Audiodateien", "Unbekannter Interpret"},
+    [OS_LANG_IT] = {"Musica", "microSD non montata", "Nessun file audio", "Artista sconosciuto"},
+    [OS_LANG_PT] = {"Música", "microSD não montada", "Sem ficheiros de áudio", "Artista desconhecido"},
 };
 static const char *T(int id)
 {
@@ -43,16 +48,153 @@ static const char *T(int id)
 }
 static const char *music_name(void) { return T(M_NAME); }
 
-/* --- library --- */
+typedef struct {
+    char     file[NAME_LEN];
+    char     title[TAG_LEN];
+    char     artist[TAG_LEN];
+    char     album[TAG_LEN];
+    bool     is_mp3;
+    uint32_t id3_skip;   /* bytes of ID3v2 to skip before the first frame */
+} track_t;
 
-static char s_dir[PATHBUF] = ROOT_DIR;
-static char s_tracks[MAX_TRACKS][NAME_LEN];
-static int  s_count;
+static char    s_dir[PATHBUF] = ROOT_DIR;
+static track_t s_tracks[MAX_TRACKS];
+static int     s_count;
 
-static bool is_wav(const char *name)
+static const char *disp_title(const track_t *t)
+{
+    return t->title[0] ? t->title : t->file;
+}
+
+/* ================= ID3 =================
+ * Text frames carry an encoding byte; everything is converted to UTF-8. */
+
+static void put_utf8(char **p, char *end, uint32_t cp)
+{
+    if (cp < 0x80) {
+        if (*p + 1 < end) *(*p)++ = (char)cp;
+    } else if (cp < 0x800) {
+        if (*p + 2 < end) { *(*p)++ = (char)(0xC0 | (cp >> 6));
+                            *(*p)++ = (char)(0x80 | (cp & 0x3F)); }
+    } else {
+        if (*p + 3 < end) { *(*p)++ = (char)(0xE0 | (cp >> 12));
+                            *(*p)++ = (char)(0x80 | ((cp >> 6) & 0x3F));
+                            *(*p)++ = (char)(0x80 | (cp & 0x3F)); }
+    }
+}
+
+static void decode_text(const uint8_t *b, uint32_t n, char *out, size_t cap)
+{
+    out[0] = '\0';
+    if (n < 1 || cap < 2) return;
+    uint8_t enc = b[0];
+    const uint8_t *d = b + 1;
+    uint32_t dn = n - 1;
+    char *p = out, *end = out + cap - 1;
+
+    if (enc == 0) {                       /* ISO-8859-1 → UTF-8 */
+        for (uint32_t i = 0; i < dn && p < end; i++) {
+            if (!d[i]) break;
+            put_utf8(&p, end, d[i]);
+        }
+    } else if (enc == 3) {                /* already UTF-8 */
+        for (uint32_t i = 0; i < dn && p < end; i++) {
+            if (!d[i]) break;
+            *p++ = (char)d[i];
+        }
+    } else {                              /* 1 = UTF-16+BOM, 2 = UTF-16BE */
+        bool le = false;
+        uint32_t i = 0;
+        if (enc == 1 && dn >= 2) {
+            if (d[0] == 0xFF && d[1] == 0xFE) { le = true;  i = 2; }
+            else if (d[0] == 0xFE && d[1] == 0xFF) { le = false; i = 2; }
+        }
+        for (; i + 1 < dn && p < end; i += 2) {
+            uint32_t cp = le ? (uint32_t)(d[i] | (d[i + 1] << 8))
+                             : (uint32_t)((d[i] << 8) | d[i + 1]);
+            if (!cp) break;
+            put_utf8(&p, end, cp);
+        }
+    }
+    *p = '\0';
+}
+
+static uint32_t syncsafe(const uint8_t *p)
+{
+    return ((uint32_t)(p[0] & 0x7F) << 21) | ((uint32_t)(p[1] & 0x7F) << 14) |
+           ((uint32_t)(p[2] & 0x7F) << 7) | (uint32_t)(p[3] & 0x7F);
+}
+static uint32_t be32(const uint8_t *p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+/* Latin-1 field of fixed width, right-trimmed (ID3v1). */
+static void v1_field(const uint8_t *src, int len, char *out, size_t cap)
+{
+    int end = len;
+    while (end > 0 && (src[end - 1] == ' ' || src[end - 1] == '\0')) end--;
+    char *p = out, *lim = out + cap - 1;
+    for (int i = 0; i < end && p < lim; i++) put_utf8(&p, lim, src[i]);
+    *p = '\0';
+}
+
+static void id3_read(FILE *f, track_t *t)
+{
+    uint8_t h[10];
+    rewind(f);
+    if (fread(h, 1, 10, f) == 10 && memcmp(h, "ID3", 3) == 0) {
+        int ver = h[3];
+        uint32_t size = syncsafe(h + 6);
+        t->id3_skip = size + 10;
+
+        if (ver >= 3) {                   /* v2.3/v2.4 frames: 4-char id + size */
+            uint32_t pos = 0;
+            while (pos + 10 <= size) {
+                uint8_t fh[10];
+                if (fread(fh, 1, 10, f) != 10) break;
+                pos += 10;
+                if (fh[0] == 0) break;    /* padding */
+                uint32_t fsize = (ver >= 4) ? syncsafe(fh + 4) : be32(fh + 4);
+                if (fsize == 0 || fsize > size - pos) break;
+
+                char id[5] = {(char)fh[0], (char)fh[1], (char)fh[2], (char)fh[3], 0};
+                bool want = !strcmp(id, "TIT2") || !strcmp(id, "TPE1") || !strcmp(id, "TALB");
+                if (want) {
+                    uint8_t buf[160];
+                    uint32_t n = fsize > sizeof(buf) ? (uint32_t)sizeof(buf) : fsize;
+                    if (fread(buf, 1, n, f) != n) break;
+                    if (fsize > n) fseek(f, (long)(fsize - n), SEEK_CUR);
+                    char txt[TAG_LEN];
+                    decode_text(buf, n, txt, sizeof(txt));
+                    if (!strcmp(id, "TIT2"))      strlcpy(t->title, txt, TAG_LEN);
+                    else if (!strcmp(id, "TPE1")) strlcpy(t->artist, txt, TAG_LEN);
+                    else                          strlcpy(t->album, txt, TAG_LEN);
+                } else {
+                    fseek(f, (long)fsize, SEEK_CUR);
+                }
+                pos += fsize;
+            }
+        }
+    }
+
+    if (t->title[0] && t->artist[0]) return;
+
+    /* ID3v1 fallback: last 128 bytes. */
+    if (fseek(f, -128, SEEK_END) != 0) return;
+    uint8_t v1[128];
+    if (fread(v1, 1, 128, f) != 128 || memcmp(v1, "TAG", 3) != 0) return;
+    if (!t->title[0])  v1_field(v1 + 3,  30, t->title,  TAG_LEN);
+    if (!t->artist[0]) v1_field(v1 + 33, 30, t->artist, TAG_LEN);
+    if (!t->album[0])  v1_field(v1 + 63, 30, t->album,  TAG_LEN);
+}
+
+/* ================= library ================= */
+
+static bool ext_is(const char *name, const char *ext)
 {
     const char *dot = strrchr(name, '.');
-    return dot && (strcasecmp(dot, ".wav") == 0);
+    return dot && strcasecmp(dot, ext) == 0;
 }
 
 static void scan_library(void)
@@ -68,14 +210,27 @@ static void scan_library(void)
     if (!d) return;
     struct dirent *e;
     while ((e = readdir(d)) != NULL && s_count < MAX_TRACKS) {
-        if (e->d_name[0] == '.' || !is_wav(e->d_name)) continue;
-        strlcpy(s_tracks[s_count], e->d_name, NAME_LEN);
+        if (e->d_name[0] == '.') continue;
+        bool mp3 = ext_is(e->d_name, ".mp3");
+        if (!mp3 && !ext_is(e->d_name, ".wav")) continue;
+
+        track_t *t = &s_tracks[s_count];
+        memset(t, 0, sizeof(*t));
+        strlcpy(t->file, e->d_name, NAME_LEN);
+        t->is_mp3 = mp3;
+
+        if (mp3) {                        /* tags only make sense for MP3 here */
+            char path[PATHBUF + NAME_LEN];
+            snprintf(path, sizeof(path), "%s/%s", s_dir, t->file);
+            FILE *f = fopen(path, "rb");
+            if (f) { id3_read(f, t); fclose(f); }
+        }
         s_count++;
     }
     closedir(d);
 }
 
-/* --- WAV parsing --- */
+/* ================= WAV ================= */
 
 typedef struct {
     uint32_t sample_rate;
@@ -87,7 +242,6 @@ typedef struct {
 static uint32_t rd32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 
-/* Leaves *f positioned at the start of the PCM data. */
 static bool wav_open(const char *path, FILE **f, wav_t *w)
 {
     *f = fopen(path, "rb");
@@ -110,15 +264,14 @@ static bool wav_open(const char *path, FILE **f, wav_t *w)
             w->channels = rd16(fmt + 2);
             w->sample_rate = rd32(fmt + 4);
             w->bits = rd16(fmt + 14);
-            if (sz > 16) fseek(*f, sz - 16, SEEK_CUR);
+            if (sz > 16) fseek(*f, (long)(sz - 16), SEEK_CUR);
             have_fmt = true;
         } else if (memcmp(ch, "data", 4) == 0) {
             w->data_len = sz;
-            /* 16-bit only; the codec channel is 16-bit stereo. */
             if (!have_fmt || w->bits != 16 || w->channels < 1 || w->channels > 2) break;
             return true;
         } else {
-            fseek(*f, (long)((sz + 1) & ~1u), SEEK_CUR);  /* chunks are word-aligned */
+            fseek(*f, (long)((sz + 1) & ~1u), SEEK_CUR);
         }
     }
     fclose(*f);
@@ -126,67 +279,137 @@ static bool wav_open(const char *path, FILE **f, wav_t *w)
     return false;
 }
 
-/* --- player (own task; never touches LVGL) --- */
+/* ================= player ================= */
 
 typedef enum { PL_STOPPED, PL_PLAYING, PL_PAUSED } play_state_t;
 
 static volatile play_state_t s_state;
 static volatile int          s_index;
 static volatile bool         s_stop_req;
-static volatile bool         s_changed;   /* user jumped to another track */
+static volatile bool         s_changed;
 static volatile uint32_t     s_pos_sec, s_dur_sec;
 static TaskHandle_t          s_task;
 
 static uint8_t s_buf[CHUNK];
 static uint8_t s_stereo[CHUNK * 2];
+static uint8_t s_mp3in[MP3_IN];
+static short   s_pcm[MP3_PCM];
+
+/* Write `samples` 16-bit samples, upmixing mono to the codec's stereo channel. */
+static void write_pcm(const short *pcm, int samples, int channels)
+{
+    if (channels == 1) {
+        short *out = (short *)s_stereo;
+        for (int i = 0; i < samples; i++) { out[2 * i] = pcm[i]; out[2 * i + 1] = pcm[i]; }
+        board_audio_play_write(s_stereo, (size_t)samples * 4);
+    } else {
+        board_audio_play_write(pcm, (size_t)samples * 2);
+    }
+}
+
+static void play_wav_file(const char *path)
+{
+    FILE *f = NULL;
+    wav_t w = {0};
+    if (!wav_open(path, &f, &w)) return;
+
+    uint32_t bps = w.sample_rate * w.channels * 2;
+    s_dur_sec = bps ? w.data_len / bps : 0;
+    s_pos_sec = 0;
+    board_audio_play_start(w.sample_rate);
+
+    uint32_t done = 0;
+    while (!s_stop_req && !s_changed) {
+        if (s_state == PL_PAUSED) { vTaskDelay(pdMS_TO_TICKS(60)); continue; }
+        size_t n = fread(s_buf, 1, sizeof(s_buf), f);
+        if (n == 0) break;
+        write_pcm((const short *)s_buf, (int)(n / 2), w.channels);
+        done += n;
+        if (bps) s_pos_sec = done / bps;
+    }
+    fclose(f);
+    board_audio_play_stop();
+}
+
+static void play_mp3_file(const char *path, uint32_t id3_skip)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    HMP3Decoder dec = MP3InitDecoder();
+    if (!dec) { fclose(f); return; }
+
+    fseek(f, 0, SEEK_END);
+    long fsize = ftell(f);
+    fseek(f, (long)id3_skip, SEEK_SET);
+    uint32_t audio_bytes = (fsize > (long)id3_skip) ? (uint32_t)(fsize - id3_skip) : 0;
+
+    uint8_t *rp = s_mp3in;
+    int left = 0;
+    bool started = false;
+    uint32_t bitrate = 0, consumed = 0;
+    s_pos_sec = 0;
+    s_dur_sec = 0;
+
+    while (!s_stop_req && !s_changed) {
+        if (s_state == PL_PAUSED) { vTaskDelay(pdMS_TO_TICKS(60)); continue; }
+
+        if (left < MP3_IN / 2) {                    /* top the buffer up */
+            memmove(s_mp3in, rp, (size_t)left);
+            rp = s_mp3in;
+            size_t got = fread(s_mp3in + left, 1, (size_t)(MP3_IN - left), f);
+            left += (int)got;
+            if (got == 0 && left == 0) break;       /* end of file */
+        }
+
+        int off = MP3FindSyncWord(rp, left);
+        if (off < 0) { consumed += (uint32_t)left; left = 0; rp = s_mp3in; continue; }
+        rp += off;
+        left -= off;
+        consumed += (uint32_t)off;
+
+        int before = left;
+        int err = MP3Decode(dec, &rp, &left, s_pcm, 0);
+        consumed += (uint32_t)(before - left);
+
+        if (err) {
+            if (err == ERR_MP3_INDATA_UNDERFLOW || err == ERR_MP3_MAINDATA_UNDERFLOW) continue;
+            if (left > 0) { rp++; left--; }         /* corrupt frame: resync */
+            continue;
+        }
+
+        MP3FrameInfo fi;
+        MP3GetLastFrameInfo(dec, &fi);
+        if (!started) {
+            board_audio_play_start((uint32_t)fi.samprate);
+            bitrate = (uint32_t)fi.bitrate;
+            s_dur_sec = bitrate ? (uint32_t)(((uint64_t)audio_bytes * 8) / bitrate) : 0;
+            started = true;
+        }
+        write_pcm(s_pcm, fi.outputSamps, fi.nChans);
+        if (bitrate) s_pos_sec = (uint32_t)(((uint64_t)consumed * 8) / bitrate);
+    }
+
+    MP3FreeDecoder(dec);
+    fclose(f);
+    board_audio_play_stop();
+}
 
 static void play_task(void *arg)
 {
     (void)arg;
     while (!s_stop_req) {
+        track_t *t = &s_tracks[s_index];
         char path[PATHBUF + NAME_LEN];
-        snprintf(path, sizeof(path), "%s/%s", s_dir, s_tracks[s_index]);
+        snprintf(path, sizeof(path), "%s/%s", s_dir, t->file);
 
-        FILE *f = NULL;
-        wav_t w = {0};
-        if (!wav_open(path, &f, &w)) {          /* unreadable → skip on */
-            if (s_index + 1 < s_count) { s_index++; continue; }
-            break;
-        }
-
-        uint32_t bps = w.sample_rate * w.channels * 2;  /* bytes per second */
-        s_dur_sec = bps ? w.data_len / bps : 0;
-        s_pos_sec = 0;
-        board_audio_play_start(w.sample_rate);
-
-        uint32_t done = 0;
-        while (!s_stop_req && !s_changed) {
-            if (s_state == PL_PAUSED) { vTaskDelay(pdMS_TO_TICKS(60)); continue; }
-            size_t n = fread(s_buf, 1, sizeof(s_buf), f);
-            if (n == 0) break;                   /* end of track */
-
-            if (w.channels == 1) {               /* upmix mono → stereo */
-                const int16_t *in = (const int16_t *)s_buf;
-                int16_t *out = (int16_t *)s_stereo;
-                size_t samples = n / 2;
-                for (size_t i = 0; i < samples; i++) { out[2 * i] = in[i]; out[2 * i + 1] = in[i]; }
-                board_audio_play_write(s_stereo, samples * 4);
-            } else {
-                board_audio_play_write(s_buf, n);
-            }
-            done += n;
-            if (bps) s_pos_sec = done / bps;
-        }
-
-        fclose(f);
-        board_audio_play_stop();
+        if (t->is_mp3) play_mp3_file(path, t->id3_skip);
+        else           play_wav_file(path);
 
         if (s_stop_req) break;
-        if (s_changed) { s_changed = false; continue; }   /* s_index already set */
-        if (s_index + 1 < s_count) s_index++;             /* natural end → next */
+        if (s_changed) { s_changed = false; continue; }
+        if (s_index + 1 < s_count) s_index++;
         else break;
     }
-
     s_state = PL_STOPPED;
     s_pos_sec = 0;
     s_stop_req = false;
@@ -202,7 +425,7 @@ static void player_start(int index)
     s_stop_req = false;
     s_changed = false;
     s_state = PL_PLAYING;
-    xTaskCreate(play_task, "music", 4096, NULL, 4, &s_task);
+    xTaskCreate(play_task, "music", 8192, NULL, 4, &s_task);
 }
 
 static void player_stop(void)
@@ -212,9 +435,11 @@ static void player_stop(void)
     s_state = PL_STOPPED;
 }
 
-/* --- now playing view --- */
+/* ================= now playing ================= */
 
 static lv_obj_t   *s_title;
+static lv_obj_t   *s_artist;
+static lv_obj_t   *s_album;
 static lv_obj_t   *s_bar;
 static lv_obj_t   *s_elapsed;
 static lv_obj_t   *s_total;
@@ -229,8 +454,12 @@ static void mmss(uint32_t sec, char *out, size_t n)
 static void ui_tick(lv_timer_t *t)
 {
     (void)t;
-    if (!s_title) return;
-    lv_label_set_text(s_title, s_count ? s_tracks[s_index] : "");
+    if (!s_title || s_count == 0) return;
+    const track_t *tr = &s_tracks[s_index];
+    lv_label_set_text(s_title, disp_title(tr));
+    lv_label_set_text(s_artist, tr->artist[0] ? tr->artist : T(M_UNKNOWN));
+    lv_label_set_text(s_album, tr->album);
+
     char b[16];
     mmss(s_pos_sec, b, sizeof(b));
     lv_label_set_text(s_elapsed, b);
@@ -248,16 +477,8 @@ static void playpause_cb(lv_event_t *e)
     if (s_task == NULL) player_start(s_index);
     else s_state = (s_state == PL_PLAYING) ? PL_PAUSED : PL_PLAYING;
 }
-static void prev_cb(lv_event_t *e)
-{
-    (void)e;
-    if (s_index > 0) player_start(s_index - 1);
-}
-static void next_cb(lv_event_t *e)
-{
-    (void)e;
-    if (s_index + 1 < s_count) player_start(s_index + 1);
-}
+static void prev_cb(lv_event_t *e) { (void)e; if (s_index > 0) player_start(s_index - 1); }
+static void next_cb(lv_event_t *e) { (void)e; if (s_index + 1 < s_count) player_start(s_index + 1); }
 static void stop_cb(lv_event_t *e) { (void)e; player_stop(); }
 static void vol_cb(lv_event_t *e)
 {
@@ -279,16 +500,26 @@ static lv_obj_t *round_btn(lv_obj_t *row, const char *sym, int size, uint32_t bg
     return b;
 }
 
+static lv_obj_t *meta_label(lv_obj_t *root, uint32_t color)
+{
+    lv_obj_t *l = lv_label_create(root);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(color), LV_PART_MAIN);
+    return l;
+}
+
 static void now_playing(lv_obj_t *root)
 {
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 18, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 14, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(root, 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
 
     lv_obj_t *art = lv_obj_create(root);
-    lv_obj_set_size(art, 150, 150);
+    lv_obj_set_size(art, 140, 140);
     lv_obj_set_style_radius(art, 18, LV_PART_MAIN);
     lv_obj_set_style_bg_color(art, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_border_width(art, 0, LV_PART_MAIN);
@@ -298,11 +529,9 @@ static void now_playing(lv_obj_t *root)
     lv_obj_set_style_text_color(note, lv_color_hex(0x4c8dff), LV_PART_MAIN);
     lv_obj_center(note);
 
-    s_title = lv_label_create(root);
-    lv_label_set_long_mode(s_title, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(s_title, LV_PCT(100));
-    lv_obj_set_style_text_align(s_title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_title, lv_color_hex(0xffffff), LV_PART_MAIN);
+    s_title  = meta_label(root, 0xffffff);
+    s_artist = meta_label(root, 0x9aa4b2);
+    s_album  = meta_label(root, 0x7d8590);
 
     s_bar = lv_bar_create(root);
     lv_obj_set_width(s_bar, LV_PCT(100));
@@ -331,15 +560,15 @@ static void now_playing(lv_obj_t *root)
     lv_obj_set_style_bg_opa(ctl, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(ctl, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(ctl, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(ctl, 14, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(ctl, 12, LV_PART_MAIN);
     lv_obj_set_flex_flow(ctl, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(ctl, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(ctl, LV_OBJ_FLAG_SCROLLABLE);
-    round_btn(ctl, LV_SYMBOL_PREV, 48, 0x21262d, prev_cb);
-    s_playbtn = round_btn(ctl, LV_SYMBOL_PAUSE, 62, 0x1f6feb, playpause_cb);
-    round_btn(ctl, LV_SYMBOL_NEXT, 48, 0x21262d, next_cb);
-    round_btn(ctl, LV_SYMBOL_STOP, 48, 0x21262d, stop_cb);
+    round_btn(ctl, LV_SYMBOL_PREV, 46, 0x21262d, prev_cb);
+    s_playbtn = round_btn(ctl, LV_SYMBOL_PAUSE, 60, 0x1f6feb, playpause_cb);
+    round_btn(ctl, LV_SYMBOL_NEXT, 46, 0x21262d, next_cb);
+    round_btn(ctl, LV_SYMBOL_STOP, 46, 0x21262d, stop_cb);
 
     lv_obj_t *vol = lv_slider_create(root);
     lv_obj_set_width(vol, LV_PCT(100));
@@ -354,17 +583,17 @@ static void now_playing(lv_obj_t *root)
 static void now_playing_destroy(void)
 {
     if (s_ui_timer) { lv_timer_delete(s_ui_timer); s_ui_timer = NULL; }
-    s_title = s_bar = s_elapsed = s_total = s_playbtn = NULL;
+    s_title = s_artist = s_album = s_bar = s_elapsed = s_total = s_playbtn = NULL;
 }
 
-/* --- track list (app root) --- */
+/* ================= track list ================= */
 
 static void track_cb(lv_event_t *e)
 {
     int idx = (int)(intptr_t)lv_event_get_user_data(e);
     player_start(idx);
     static os_view_t v;
-    v.title = s_tracks[idx];
+    v.title = disp_title(&s_tracks[idx]);
     v.on_create = now_playing;
     v.on_destroy = now_playing_destroy;
     os_view_push(&v);
@@ -391,6 +620,7 @@ static void on_create(lv_obj_t *root)
     if (s_count == 0) { message(root, T(M_NOTRACKS)); return; }
 
     for (int i = 0; i < s_count; i++) {
+        const track_t *tr = &s_tracks[i];
         lv_obj_t *row = lv_button_create(root);
         lv_obj_set_width(row, LV_PCT(100));
         lv_obj_set_height(row, LV_SIZE_CONTENT);
@@ -398,7 +628,7 @@ static void on_create(lv_obj_t *root)
         lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
         lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
-        lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(row, 9, LV_PART_MAIN);
         lv_obj_set_style_pad_column(row, 10, LV_PART_MAIN);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
@@ -409,11 +639,29 @@ static void on_create(lv_obj_t *root)
         lv_label_set_text(ic, LV_SYMBOL_AUDIO);
         lv_obj_set_style_text_color(ic, lv_color_hex(0x4c8dff), LV_PART_MAIN);
 
-        lv_obj_t *nm = lv_label_create(row);
-        lv_label_set_text(nm, s_tracks[i]);
+        lv_obj_t *col = lv_obj_create(row);
+        lv_obj_set_height(col, LV_SIZE_CONTENT);
+        lv_obj_set_flex_grow(col, 1);
+        lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_row(col, 1, LV_PART_MAIN);
+        lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+        lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+
+        lv_obj_t *nm = lv_label_create(col);
+        lv_label_set_text(nm, disp_title(tr));
         lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
-        lv_obj_set_flex_grow(nm, 1);
+        lv_obj_set_width(nm, LV_PCT(100));
         lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+        if (tr->artist[0]) {
+            lv_obj_t *ar = lv_label_create(col);
+            lv_label_set_text(ar, tr->artist);
+            lv_label_set_long_mode(ar, LV_LABEL_LONG_DOT);
+            lv_obj_set_width(ar, LV_PCT(100));
+            lv_obj_set_style_text_color(ar, lv_color_hex(0x7d8590), LV_PART_MAIN);
+        }
     }
 }
 
