@@ -5,11 +5,27 @@
 
 #include "lvgl.h"
 #include "nvs.h"
+#include "os_i18n.h"
 #include "os_power.h"
 #include "os_setup.h"
 #include "os_ui.h"
 
 #define PIN_MAX 8
+
+enum { L_ENTER_PIN, L_SWIPE, L_COUNT };
+static const char *const STR[OS_LANG_COUNT][L_COUNT] = {
+    [OS_LANG_EN] = {"Enter PIN", "Swipe up to unlock"},
+    [OS_LANG_ES] = {"Introduce el PIN", "Desliza para desbloquear"},
+    [OS_LANG_FR] = {"Saisir le PIN", "Glissez pour déverrouiller"},
+    [OS_LANG_DE] = {"PIN eingeben", "Zum Entsperren wischen"},
+    [OS_LANG_IT] = {"Inserisci il PIN", "Scorri per sbloccare"},
+    [OS_LANG_PT] = {"Introduza o PIN", "Deslize para desbloquear"},
+};
+static const char *L(int id)
+{
+    const char *s = STR[os_i18n_lang()][id];
+    return s ? s : STR[OS_LANG_EN][id];
+}
 
 static bool        s_enabled;
 static char        s_pin[PIN_MAX + 1];
@@ -193,13 +209,13 @@ static void show(void)
     s_entry[0] = '\0';
     if (s_pin[0] != '\0') {
         lv_obj_t *hint = lv_label_create(s_overlay);
-        lv_label_set_text(hint, "Enter PIN");
+        lv_label_set_text(hint, L(L_ENTER_PIN));
         lv_obj_set_style_text_color(hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
         lv_obj_set_style_pad_top(hint, 12, LV_PART_MAIN);
         build_keypad(s_overlay);
     } else {
         lv_obj_t *hint = lv_label_create(s_overlay);
-        lv_label_set_text(hint, LV_SYMBOL_UP "  Swipe up to unlock");
+        lv_label_set_text_fmt(hint, LV_SYMBOL_UP "  %s", L(L_SWIPE));
         lv_obj_set_style_text_color(hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
         lv_obj_set_style_pad_top(hint, 24, LV_PART_MAIN);
     }

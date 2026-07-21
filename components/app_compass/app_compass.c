@@ -38,6 +38,14 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Calibrated", "no magnetometer"},
     [OS_LANG_ES] = {"Brújula", "Calibrar", "Gira en forma de 8",
                     "Calibrado", "sin magnetómetro"},
+    [OS_LANG_FR] = {"Boussole", "Étalonner", "Tournez en forme de 8",
+                    "Étalonné", "pas de magnétomètre"},
+    [OS_LANG_DE] = {"Kompass", "Kalibrieren", "In einer 8 drehen",
+                    "Kalibriert", "kein Magnetometer"},
+    [OS_LANG_IT] = {"Bussola", "Calibra", "Ruota a forma di 8",
+                    "Calibrato", "nessun magnetometro"},
+    [OS_LANG_PT] = {"Bússola", "Calibrar", "Gire em forma de 8",
+                    "Calibrado", "sem magnetómetro"},
 };
 static const char *T(int id)
 {

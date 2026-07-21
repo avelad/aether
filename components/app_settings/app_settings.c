@@ -23,7 +23,8 @@ enum {
     T_SOUND, T_POWER, T_HOME, T_HOME_BG, T_LANGUAGE, T_NOTIFS, T_ABOUT,
     T_SOON, T_LOCK, T_LOCK_EN, T_LOCK_PIN, T_SAVE, T_CLEAR,
     T_NETWORK, T_NET_CONN, T_NET_NA,
-    T_PIN_HELP, T_PIN_BAD, T_PIN_OK, T_COUNT
+    T_PIN_HELP, T_PIN_BAD, T_PIN_OK,
+    T_MODEL, T_SCREENRES, T_GATEWAY, T_NETMASK, T_COUNT
 };
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
     [OS_LANG_EN] = {"Settings", "Display", "Brightness", "Screen off", "Rotation",
@@ -31,14 +32,43 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Background", "Language", "Notifications", "About", "Coming soon",
                     "Lock screen", "Enable lock", "PIN (6 digits)", "Save", "Clear",
                     "Network", "Connected", "Not available",
-                    "Enter a 6-digit PIN", "PIN must be 6 digits", "PIN saved"},
+                    "Enter a 6-digit PIN", "PIN must be 6 digits", "PIN saved",
+                    "Model", "Screen", "Gateway", "Netmask"},
     [OS_LANG_ES] = {"Ajustes", "Pantalla", "Brillo", "Apagar pantalla", "Rotación",
                     "Auto", "Sonido y háptica", "Energía y batería", "Inicio y fondo",
                     "Fondo", "Idioma", "Notificaciones", "Acerca de", "Próximamente",
                     "Bloqueo", "Activar bloqueo", "PIN (6 dígitos)", "Guardar", "Borrar",
                     "Red", "Conectado", "No disponible",
                     "Introduce un PIN de 6 dígitos", "El PIN debe tener 6 dígitos",
-                    "PIN guardado"},
+                    "PIN guardado", "Modelo", "Pantalla", "Puerta de enlace", "Máscara"},
+    [OS_LANG_FR] = {"Réglages", "Affichage", "Luminosité", "Extinction écran", "Rotation",
+                    "Auto", "Son et vibreur", "Alimentation et batterie", "Accueil et fond",
+                    "Fond", "Langue", "Notifications", "À propos", "Bientôt disponible",
+                    "Écran de verrouillage", "Activer le verrouillage", "PIN (6 chiffres)",
+                    "Enregistrer", "Effacer", "Réseau", "Connecté", "Non disponible",
+                    "Saisissez un PIN à 6 chiffres", "Le PIN doit comporter 6 chiffres",
+                    "PIN enregistré", "Modèle", "Écran", "Passerelle", "Masque"},
+    [OS_LANG_DE] = {"Einstellungen", "Anzeige", "Helligkeit", "Bildschirm aus", "Drehung",
+                    "Auto", "Ton und Haptik", "Energie und Akku", "Start und Hintergrund",
+                    "Hintergrund", "Sprache", "Mitteilungen", "Über", "Demnächst",
+                    "Sperrbildschirm", "Sperre aktivieren", "PIN (6 Ziffern)", "Speichern",
+                    "Löschen", "Netzwerk", "Verbunden", "Nicht verfügbar",
+                    "6-stelligen PIN eingeben", "PIN muss 6 Ziffern haben", "PIN gespeichert",
+                    "Modell", "Bildschirm", "Gateway", "Netzmaske"},
+    [OS_LANG_IT] = {"Impostazioni", "Schermo", "Luminosità", "Spegnimento schermo",
+                    "Rotazione", "Auto", "Suono e vibrazione", "Alimentazione e batteria",
+                    "Home e sfondo", "Sfondo", "Lingua", "Notifiche", "Info", "Prossimamente",
+                    "Schermata di blocco", "Attiva blocco", "PIN (6 cifre)", "Salva",
+                    "Cancella", "Rete", "Connesso", "Non disponibile",
+                    "Inserisci un PIN di 6 cifre", "Il PIN deve avere 6 cifre", "PIN salvato",
+                    "Modello", "Schermo", "Gateway", "Maschera"},
+    [OS_LANG_PT] = {"Definições", "Ecrã", "Brilho", "Desligar ecrã", "Rotação",
+                    "Auto", "Som e vibração", "Energia e bateria", "Início e fundo",
+                    "Fundo", "Idioma", "Notificações", "Acerca de", "Brevemente",
+                    "Ecrã de bloqueio", "Ativar bloqueio", "PIN (6 dígitos)", "Guardar",
+                    "Limpar", "Rede", "Ligado", "Não disponível",
+                    "Introduza um PIN de 6 dígitos", "O PIN deve ter 6 dígitos",
+                    "PIN guardado", "Modelo", "Ecrã", "Gateway", "Máscara"},
 };
 static const char *T(int id)
 {
@@ -221,9 +251,9 @@ static void about_detail(lv_obj_t *root)
     const board_info_t *bi = board_info();
     lv_obj_t *c = detail_root(root);
     char line[48];
-    info_row(c, "Model", bi->model);
+    info_row(c, T(T_MODEL), bi->model);
     snprintf(line, sizeof(line), "%dx%d", bi->screen_w, bi->screen_h);
-    info_row(c, "Screen", line);
+    info_row(c, T(T_SCREENRES), line);
     info_row(c, "microSD", bi->sd_mounted ? "mounted" : "-");
     info_row(c, "Firmware", "Aether (Phase 1)");
 }
@@ -333,8 +363,8 @@ static void network_detail(lv_obj_t *root)
     svc_net_get(&st);
     info_row(c, "Ethernet", st.connected ? T(T_NET_CONN) : "...");
     info_row(c, "IP", st.connected ? st.ip : "-");
-    info_row(c, "Gateway", st.connected ? st.gw : "-");
-    info_row(c, "Netmask", st.connected ? st.netmask : "-");
+    info_row(c, T(T_GATEWAY), st.connected ? st.gw : "-");
+    info_row(c, T(T_NETMASK), st.connected ? st.netmask : "-");
 }
 
 /* --- the section list --- */

@@ -25,6 +25,14 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Size", "\xE2\x80\xA6 (truncated)", "No preview (binary file)"},
     [OS_LANG_ES] = {"Archivos", "microSD no montada", "Carpeta vacía", "Borrar",
                     "Tamaño", "\xE2\x80\xA6 (truncado)", "Sin vista previa (binario)"},
+    [OS_LANG_FR] = {"Fichiers", "microSD non montée", "Dossier vide", "Supprimer",
+                    "Taille", "\xE2\x80\xA6 (tronqué)", "Aperçu indisponible (binaire)"},
+    [OS_LANG_DE] = {"Dateien", "microSD nicht eingebunden", "Leerer Ordner", "Löschen",
+                    "Größe", "\xE2\x80\xA6 (gekürzt)", "Keine Vorschau (Binärdatei)"},
+    [OS_LANG_IT] = {"File", "microSD non montata", "Cartella vuota", "Elimina",
+                    "Dimensione", "\xE2\x80\xA6 (troncato)", "Nessuna anteprima (binario)"},
+    [OS_LANG_PT] = {"Ficheiros", "microSD não montada", "Pasta vazia", "Eliminar",
+                    "Tamanho", "\xE2\x80\xA6 (truncado)", "Sem pré-visualização (binário)"},
 };
 static const char *T(int id)
 {
