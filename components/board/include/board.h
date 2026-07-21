@@ -76,6 +76,28 @@ bool board_sd_poll(void);
 /* Total/free bytes on the card. False if no card is mounted. */
 bool board_sd_usage(uint64_t *total_bytes, uint64_t *free_bytes);
 
+/* ---- Camera (MIPI-CSI) ----
+ * The LILYGO driver ships no camera code, so this wraps Espressif's esp_video
+ * (V4L2) directly. Frames are RGB565, borrowed from the driver's buffer pool:
+ * hand each one back with board_camera_put() or the pipeline starves. */
+typedef struct {
+    void    *data;      /* RGB565 pixels, owned by the driver until put()   */
+    size_t   len;
+    uint32_t width;
+    uint32_t height;
+    int      slot;      /* internal: V4L2 buffer index                      */
+} board_frame_t;
+
+bool board_camera_start(void);
+bool board_camera_get(board_frame_t *out);   /* blocks briefly for a frame */
+void board_camera_put(board_frame_t *frame);
+void board_camera_stop(void);
+
+/* Encode RGB565 to JPEG with the P4's hardware encoder. On success *out is a
+ * buffer the caller frees with free(). */
+bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_t h,
+                              int quality, uint8_t **out, size_t *out_len);
+
 /* Battery charge percentage, or -1 if unavailable. */
 int board_battery_percent(void);
 

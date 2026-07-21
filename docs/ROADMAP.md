@@ -128,10 +128,14 @@ optional buzz; settings persist across reboot.
 > onto one image (for the Camera thumbnail). Files are read into PSRAM and decoded from
 > memory, since LVGL's FS drivers are off.
 >
-> Pending: `app_camera`. Note the camera does **not** come from the LILYGO driver (v2.1.0
-> ships only IPA JSON, no sensor/CSI code) — the official example drives it with Espressif's
-> **`esp_video`** (V4L2 ioctls) + **PPA** for scaling, which is registry-available, plus the
-> P4 hardware **JPEG encoder** (`esp_driver_jpeg`, already in IDF).
+> `app_camera` is built: CSI preview + shutter that saves JPEG to `/sdcard/DCIM`, with a
+> thumbnail of the last shot that opens the Gallery on it. The camera does **not** come from
+> the LILYGO driver (v2.1.0 ships only IPA JSON, no sensor/CSI code) — `board_camera_*` drives
+> Espressif's **`esp_video`** through V4L2 ioctls (sensor SCCB on I2C port 2, SDA 20 / SCL 21;
+> `esp_cam_sensor` supplies the OV2710), and `board_jpeg_encode_rgb565()` uses the P4's
+> **hardware JPEG encoder**.
+>
+> **Phase 2 is feature-complete on paper — none of it has run on hardware.**
 
 Validate the framework with self-contained apps.
 

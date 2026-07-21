@@ -6,12 +6,19 @@
  */
 #include "board.h"
 
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "sdkconfig.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "driver/jpeg_encode.h"
 #include "esp_vfs_fat.h"
+#include "esp_video_init.h"
+#include "linux/videodev2.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lilygo_device_driver_library.h"
@@ -410,4 +417,181 @@ extern "C" bool board_eth_reset(void)
 #else
     return false;
 #endif
+}
+
+/* ================== camera (esp_video / V4L2) ==================
+ * The LILYGO driver has no camera support, so we drive Espressif's stack
+ * ourselves, the same way the official screen_camera example does. */
+
+/* esp_video ships a trimmed sys/mman.h that omits this. */
+#ifndef MAP_FAILED
+#define MAP_FAILED ((void *)-1)
+#endif
+
+#define CAM_DEVICE   "/dev/video0"
+#define CAM_BUFFERS  2
+
+static int      s_cam_fd = -1;
+static void    *s_cam_buf[CAM_BUFFERS];
+static size_t   s_cam_len[CAM_BUFFERS];
+static uint32_t s_cam_w, s_cam_h;
+static bool     s_cam_streaming;
+static bool     s_video_inited;   /* esp_video 0.1.2 has no deinit */
+
+extern "C" bool board_camera_start(void)
+{
+    if (s_cam_fd >= 0) return true;
+
+    esp_video_init_csi_config_t csi = {};
+    csi.sccb_config.init_sccb = true;
+    csi.sccb_config.i2c_config.port = 1;              /* board I2C port 2 */
+    csi.sccb_config.i2c_config.sda_pin = 20;
+    csi.sccb_config.i2c_config.scl_pin = 21;
+    csi.sccb_config.i2c_config.freq = 100000;
+    csi.reset_pin = -1;                               /* wired to the rail */
+    csi.pwdn_pin = -1;
+
+    if (!s_video_inited) {
+        esp_video_init_config_t cfg = {};
+        cfg.csi = &csi;
+        if (esp_video_init(&cfg) != ESP_OK) {
+            ESP_LOGE(TAG, "esp_video_init failed");
+            return false;
+        }
+        s_video_inited = true;      /* one-shot: the component exposes no deinit */
+    }
+
+    s_cam_fd = open(CAM_DEVICE, O_RDONLY);
+    if (s_cam_fd < 0) { ESP_LOGE(TAG, "open %s failed", CAM_DEVICE); return false; }
+
+    /* Ask for RGB565 so the preview can go straight to the panel. */
+    struct v4l2_format fmt = {};
+    fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    if (ioctl(s_cam_fd, VIDIOC_G_FMT, &fmt) != 0) { board_camera_stop(); return false; }
+    fmt.fmt.pix.pixelformat = V4L2_PIX_FMT_RGB565;
+    if (ioctl(s_cam_fd, VIDIOC_S_FMT, &fmt) != 0) { board_camera_stop(); return false; }
+    s_cam_w = fmt.fmt.pix.width;
+    s_cam_h = fmt.fmt.pix.height;
+
+    struct v4l2_requestbuffers req = {};
+    req.count = CAM_BUFFERS;
+    req.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    req.memory = V4L2_MEMORY_MMAP;
+    if (ioctl(s_cam_fd, VIDIOC_REQBUFS, &req) != 0) { board_camera_stop(); return false; }
+
+    for (int i = 0; i < CAM_BUFFERS; i++) {
+        struct v4l2_buffer b = {};
+        b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        b.memory = V4L2_MEMORY_MMAP;
+        b.index = i;
+        if (ioctl(s_cam_fd, VIDIOC_QUERYBUF, &b) != 0) { board_camera_stop(); return false; }
+        s_cam_len[i] = b.length;
+        s_cam_buf[i] = mmap(nullptr, b.length, PROT_READ | PROT_WRITE, MAP_SHARED,
+                            s_cam_fd, b.m.offset);
+        if (s_cam_buf[i] == MAP_FAILED) { s_cam_buf[i] = nullptr; board_camera_stop(); return false; }
+        if (ioctl(s_cam_fd, VIDIOC_QBUF, &b) != 0) { board_camera_stop(); return false; }
+    }
+
+    int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    if (ioctl(s_cam_fd, VIDIOC_STREAMON, &type) != 0) { board_camera_stop(); return false; }
+    s_cam_streaming = true;
+
+    ESP_LOGI(TAG, "camera streaming %ux%u RGB565", (unsigned)s_cam_w, (unsigned)s_cam_h);
+    return true;
+}
+
+extern "C" bool board_camera_get(board_frame_t *out)
+{
+    if (s_cam_fd < 0 || !s_cam_streaming || out == nullptr) return false;
+    struct v4l2_buffer b = {};
+    b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    b.memory = V4L2_MEMORY_MMAP;
+    if (ioctl(s_cam_fd, VIDIOC_DQBUF, &b) != 0) return false;
+    out->slot = (int)b.index;
+    out->data = s_cam_buf[b.index];
+    out->len = b.bytesused ? b.bytesused : s_cam_len[b.index];
+    out->width = s_cam_w;
+    out->height = s_cam_h;
+    return true;
+}
+
+extern "C" void board_camera_put(board_frame_t *frame)
+{
+    if (s_cam_fd < 0 || frame == nullptr || frame->slot < 0) return;
+    struct v4l2_buffer b = {};
+    b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    b.memory = V4L2_MEMORY_MMAP;
+    b.index = (uint32_t)frame->slot;
+    ioctl(s_cam_fd, VIDIOC_QBUF, &b);
+    frame->slot = -1;
+    frame->data = nullptr;
+}
+
+extern "C" void board_camera_stop(void)
+{
+    if (s_cam_fd < 0) return;
+    if (s_cam_streaming) {
+        int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        ioctl(s_cam_fd, VIDIOC_STREAMOFF, &type);
+        s_cam_streaming = false;
+    }
+    for (int i = 0; i < CAM_BUFFERS; i++) {
+        if (s_cam_buf[i]) { munmap(s_cam_buf[i], s_cam_len[i]); s_cam_buf[i] = nullptr; }
+    }
+    close(s_cam_fd);
+    s_cam_fd = -1;
+}
+
+extern "C" bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_t h,
+                                         int quality, uint8_t **out, size_t *out_len)
+{
+    if (!pixels || !out || !out_len) return false;
+    *out = nullptr;
+    *out_len = 0;
+
+    jpeg_encoder_handle_t enc = nullptr;
+    jpeg_encode_engine_cfg_t eng = {};
+    eng.timeout_ms = 5000;
+    if (jpeg_new_encoder_engine(&eng, &enc) != ESP_OK) return false;
+
+    /* The encoder DMAs both ways, so its buffers need aligned memory. */
+    size_t in_size = (size_t)w * h * 2;
+    jpeg_encode_memory_alloc_cfg_t mem_in = {};
+    mem_in.buffer_direction = JPEG_ENC_ALLOC_INPUT_BUFFER;
+    size_t in_alloc = 0;
+    uint8_t *in_buf = (uint8_t *)jpeg_alloc_encoder_mem(in_size, &mem_in, &in_alloc);
+
+    jpeg_encode_memory_alloc_cfg_t mem_out = {};
+    mem_out.buffer_direction = JPEG_ENC_ALLOC_OUTPUT_BUFFER;
+    size_t out_cap = in_size / 2 + 8192;      /* JPEG is far smaller than raw */
+    size_t out_alloc = 0;
+    uint8_t *out_buf = (uint8_t *)jpeg_alloc_encoder_mem(out_cap, &mem_out, &out_alloc);
+
+    bool ok = false;
+    if (in_buf && out_buf) {
+        memcpy(in_buf, pixels, in_size);
+        jpeg_encode_cfg_t cfg = {};
+        cfg.width = w;
+        cfg.height = h;
+        cfg.src_type = JPEG_ENCODE_IN_FORMAT_RGB565;
+        cfg.sub_sample = JPEG_DOWN_SAMPLING_YUV420;
+        cfg.image_quality = (quality > 0 && quality <= 100) ? (uint32_t)quality : 80;
+
+        uint32_t written = 0;
+        if (jpeg_encoder_process(enc, &cfg, in_buf, in_size, out_buf,
+                                 (uint32_t)out_alloc, &written) == ESP_OK && written > 0) {
+            uint8_t *copy = (uint8_t *)malloc(written);   /* plain heap for callers */
+            if (copy) {
+                memcpy(copy, out_buf, written);
+                *out = copy;
+                *out_len = written;
+                ok = true;
+            }
+        }
+    }
+
+    if (in_buf) free(in_buf);
+    if (out_buf) free(out_buf);
+    jpeg_del_encoder_engine(enc);
+    return ok;
 }
