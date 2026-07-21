@@ -10,6 +10,7 @@
 
 #include <dirent.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 
@@ -21,7 +22,6 @@
 
 #define DCIM_DIR    "/sdcard/DCIM"
 #define ROOT_DIR    "/sdcard"
-#define MAX_ENTRIES 512
 #define NAME_LEN    64
 #define PATHBUF     256
 #define IMG_MAX     (4 * 1024 * 1024)   /* refuse absurd files */
@@ -56,8 +56,20 @@ typedef struct {
     long size;
 } entry_t;
 
-static entry_t   s_entries[MAX_ENTRIES];
-static int       s_count;              /* entries (folders + images) */
+static entry_t  *s_entries;            /* grown on demand; no fixed ceiling */
+static int       s_count, s_ecap;      /* entries (folders + images) */
+
+static entry_t *entry_push(void)
+{
+    if (s_count == s_ecap) {
+        int cap = s_ecap ? s_ecap * 2 : 64;
+        entry_t *n = realloc(s_entries, (size_t)cap * sizeof(entry_t));
+        if (!n) return NULL;
+        s_entries = n;
+        s_ecap = cap;
+    }
+    return &s_entries[s_count++];
+}
 static int       s_images;             /* image entries only */
 static char      s_dir[PATHBUF] = ROOT_DIR;
 static int       s_index;              /* entry index open in the viewer */
@@ -85,7 +97,7 @@ static void scan_dir(void)
     for (int pass = 0; pass < 2; pass++) {      /* folders first, then images */
         rewinddir(d);
         struct dirent *e;
-        while ((e = readdir(d)) != NULL && s_count < MAX_ENTRIES) {
+        while ((e = readdir(d)) != NULL) {
             if (e->d_name[0] == '.') continue;
             char full[PATHBUF * 2];
             if (snprintf(full, sizeof(full), "%s/%s", s_dir, e->d_name)
@@ -96,7 +108,8 @@ static void scan_dir(void)
             if ((pass == 0) != isdir) continue;
             if (!isdir && !is_image(e->d_name)) continue;
 
-            entry_t *en = &s_entries[s_count++];
+            entry_t *en = entry_push();
+            if (!en) break;
             strlcpy(en->name, e->d_name, NAME_LEN);
             en->isdir = isdir;
             en->size = isdir ? 0 : (long)st.st_size;
@@ -507,6 +520,9 @@ static void on_create(lv_obj_t *root)
 static void on_destroy(void)
 {
     viewer_destroy();
+    free(s_entries);
+    s_entries = NULL;
+    s_count = s_ecap = 0;
     s_list = NULL;
     s_path_lbl = NULL;
     s_up_btn = NULL;

@@ -11,12 +11,14 @@
 
 #include <dirent.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 
 #include "board.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "mp3dec.h"
 #include "os_audio.h"
@@ -26,8 +28,6 @@
 
 #define MUSIC_DIR   "/sdcard/Music"
 #define ROOT_DIR    "/sdcard"
-#define MAX_TRACKS  256
-#define MAX_ENTRIES 512
 #define NAME_LEN    64
 #define TAG_LEN     64
 #define PATHBUF     256
@@ -69,16 +69,46 @@ typedef struct {
     int  track;          /* index into s_tracks, -1 for folders */
 } entry_t;
 
-static char    s_dir[PATHBUF] = ROOT_DIR;   /* folder being browsed */
-static entry_t s_entries[MAX_ENTRIES];
-static int     s_ecount;
-static track_t s_tracks[MAX_TRACKS];        /* audio in the browsed folder */
-static int     s_count;
+static char     s_dir[PATHBUF] = ROOT_DIR;  /* folder being browsed */
+static entry_t *s_entries;                  /* grown on demand, no ceiling */
+static int      s_ecount, s_ecap;
+static track_t *s_tracks;                   /* audio in the browsed folder */
+static int      s_count, s_tcap;
 
-/* The player owns a snapshot so browsing away can't move the ground under it. */
-static char    s_pl_dir[PATHBUF];
-static track_t s_pl[MAX_TRACKS];
-static int     s_pl_count;
+/* The player owns a snapshot so browsing away can't move the ground under it.
+ * The audio task and the UI both read it, so it is mutex-guarded: the browser
+ * reallocs this buffer and we must never free it under a reader. */
+static char             s_pl_dir[PATHBUF];
+static track_t         *s_pl;
+static int              s_pl_count;
+static SemaphoreHandle_t s_pl_lock;
+
+static void pl_lock(void)   { if (s_pl_lock) xSemaphoreTake(s_pl_lock, portMAX_DELAY); }
+static void pl_unlock(void) { if (s_pl_lock) xSemaphoreGive(s_pl_lock); }
+
+static entry_t *entry_push(void)
+{
+    if (s_ecount == s_ecap) {
+        int cap = s_ecap ? s_ecap * 2 : 64;
+        entry_t *n = realloc(s_entries, (size_t)cap * sizeof(entry_t));
+        if (!n) return NULL;
+        s_entries = n;
+        s_ecap = cap;
+    }
+    return &s_entries[s_ecount++];
+}
+
+static track_t *track_push(void)
+{
+    if (s_count == s_tcap) {
+        int cap = s_tcap ? s_tcap * 2 : 32;
+        track_t *n = realloc(s_tracks, (size_t)cap * sizeof(track_t));
+        if (!n) return NULL;
+        s_tracks = n;
+        s_tcap = cap;
+    }
+    return &s_tracks[s_count++];
+}
 
 static const char *disp_title(const track_t *t)
 {
@@ -273,7 +303,7 @@ static void scan_dir(void)
     for (int pass = 0; pass < 2; pass++) {      /* folders first, then audio */
         rewinddir(d);
         struct dirent *e;
-        while ((e = readdir(d)) != NULL && s_ecount < MAX_ENTRIES) {
+        while ((e = readdir(d)) != NULL) {
             if (e->d_name[0] == '.') continue;
             char full[PATHBUF * 2];
             if (snprintf(full, sizeof(full), "%s/%s", s_dir, e->d_name)
@@ -284,7 +314,8 @@ static void scan_dir(void)
             if ((pass == 0) != isdir) continue;
 
             if (isdir) {
-                entry_t *en = &s_entries[s_ecount++];
+                entry_t *en = entry_push();
+                if (!en) break;
                 strlcpy(en->name, e->d_name, NAME_LEN);
                 en->isdir = true;
                 en->track = -1;
@@ -293,9 +324,9 @@ static void scan_dir(void)
 
             bool mp3 = ext_is(e->d_name, ".mp3");
             if (!mp3 && !ext_is(e->d_name, ".wav")) continue;
-            if (s_count >= MAX_TRACKS) continue;
 
-            track_t *t = &s_tracks[s_count];
+            track_t *t = track_push();
+            if (!t) break;
             memset(t, 0, sizeof(*t));
             strlcpy(t->file, e->d_name, NAME_LEN);
             t->is_mp3 = mp3;
@@ -303,11 +334,11 @@ static void scan_dir(void)
                 FILE *f = fopen(full, "rb");
                 if (f) { id3_read(f, t); fclose(f); }
             }
-            entry_t *en = &s_entries[s_ecount++];
+            entry_t *en = entry_push();
+            if (!en) break;
             strlcpy(en->name, e->d_name, NAME_LEN);
             en->isdir = false;
-            en->track = s_count;
-            s_count++;
+            en->track = s_count - 1;
         }
     }
     closedir(d);
@@ -490,12 +521,15 @@ static void play_task(void *arg)
 {
     (void)arg;
     while (!s_stop_req) {
-        track_t *t = &s_pl[s_index];
+        pl_lock();
+        if (s_index < 0 || s_index >= s_pl_count) { pl_unlock(); break; }
+        track_t t = s_pl[s_index];              /* copy: the browser may realloc */
         char path[PATHBUF * 2];
-        snprintf(path, sizeof(path), "%s/%s", s_pl_dir, t->file);
+        snprintf(path, sizeof(path), "%s/%s", s_pl_dir, t.file);
+        pl_unlock();
 
-        if (t->is_mp3) play_mp3_file(path, t->id3_skip);
-        else           play_wav_file(path);
+        if (t.is_mp3) play_mp3_file(path, t.id3_skip);
+        else          play_wav_file(path);
 
         if (s_stop_req) break;
         if (s_changed) { s_changed = false; continue; }
@@ -512,9 +546,15 @@ static void play_task(void *arg)
 /* Copy the browsed folder into the playlist, then play `index` from it. */
 static void player_adopt_folder(void)
 {
-    strlcpy(s_pl_dir, s_dir, sizeof(s_pl_dir));
-    s_pl_count = s_count;
-    for (int i = 0; i < s_count; i++) s_pl[i] = s_tracks[i];
+    pl_lock();
+    track_t *n = realloc(s_pl, (size_t)(s_count > 0 ? s_count : 1) * sizeof(track_t));
+    if (n) {
+        s_pl = n;
+        for (int i = 0; i < s_count; i++) s_pl[i] = s_tracks[i];
+        s_pl_count = s_count;
+        strlcpy(s_pl_dir, s_dir, sizeof(s_pl_dir));
+    }
+    pl_unlock();
 }
 
 static void player_start(int index)
@@ -631,7 +671,13 @@ static void refresh_art(void)
     if (!s_art_img || s_art_shown == s_index) return;
     s_art_shown = s_index;
 
-    if (s_pl_count > 0 && load_art(&s_pl[s_index])) {
+    pl_lock();
+    bool have = (s_index >= 0 && s_index < s_pl_count);
+    track_t cur;
+    if (have) cur = s_pl[s_index];
+    pl_unlock();
+
+    if (have && load_art(&cur)) {
         lv_image_set_src(s_art_img, &s_art_dsc);
         uint32_t big = s_art_dsc.header.w > s_art_dsc.header.h ? s_art_dsc.header.w
                                                               : s_art_dsc.header.h;
@@ -650,7 +696,11 @@ static void ui_tick(lv_timer_t *t)
     (void)t;
     if (!s_title || s_pl_count == 0) return;
     refresh_art();
-    const track_t *tr = &s_pl[s_index];
+    pl_lock();
+    if (s_index < 0 || s_index >= s_pl_count) { pl_unlock(); return; }
+    track_t copy = s_pl[s_index];
+    pl_unlock();
+    const track_t *tr = &copy;
     lv_label_set_text(s_title, disp_title(tr));
     lv_label_set_text(s_artist, tr->artist[0] ? tr->artist : T(M_UNKNOWN));
     lv_label_set_text(s_album, tr->album);
@@ -972,4 +1022,8 @@ static const os_app_t MUSIC_APP = {
     .on_destroy = on_destroy,
 };
 
-void app_music_register(void) { os_app_register(&MUSIC_APP); }
+void app_music_register(void)
+{
+    if (!s_pl_lock) s_pl_lock = xSemaphoreCreateMutex();
+    os_app_register(&MUSIC_APP);
+}

@@ -7,6 +7,7 @@
 
 #include <dirent.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 
@@ -18,7 +19,6 @@
 #define ROOT_DIR   "/sdcard"
 #define PATHBUF    256
 #define TEXT_CAP   4096
-#define MAX_ENTRIES 512
 
 enum { T_FILES, T_NOSD, T_EMPTY, T_DELETE, T_SIZE, T_TRUNC, T_BINARY, T_MORE, T_COUNT };
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
@@ -54,8 +54,21 @@ typedef struct {
     long size;
 } entry_t;
 
-static entry_t   s_entries[MAX_ENTRIES];
-static int       s_ecount;
+static entry_t  *s_entries;      /* grown on demand; no fixed ceiling */
+static int       s_ecount, s_ecap;
+
+/* Append one entry, growing the array (large blocks land in PSRAM). */
+static entry_t *entry_push(void)
+{
+    if (s_ecount == s_ecap) {
+        int cap = s_ecap ? s_ecap * 2 : 64;
+        entry_t *n = realloc(s_entries, (size_t)cap * sizeof(entry_t));
+        if (!n) return NULL;
+        s_entries = n;
+        s_ecap = cap;
+    }
+    return &s_entries[s_ecount++];
+}
 
 static void populate_list(void);
 
@@ -160,7 +173,7 @@ static void scan_dir(void)
     for (int pass = 0; pass < 2; pass++) {   /* dirs first, then files */
         rewinddir(d);
         struct dirent *e;
-        while ((e = readdir(d)) != NULL && s_ecount < MAX_ENTRIES) {
+        while ((e = readdir(d)) != NULL) {
             if (e->d_name[0] == '.') continue;
             char full[PATHBUF * 2];
             if (snprintf(full, sizeof(full), "%s/%s", s_path, e->d_name)
@@ -169,7 +182,8 @@ static void scan_dir(void)
             if (stat(full, &st) != 0) continue;
             bool isdir = S_ISDIR(st.st_mode);
             if ((pass == 0) != isdir) continue;
-            entry_t *en = &s_entries[s_ecount++];
+            entry_t *en = entry_push();
+            if (!en) break;
             strlcpy(en->name, e->d_name, sizeof(en->name));
             en->isdir = isdir;
             en->size = isdir ? 0 : (long)st.st_size;
@@ -302,6 +316,9 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    free(s_entries);
+    s_entries = NULL;
+    s_ecount = s_ecap = 0;
     s_list = s_path_lbl = s_up_btn = NULL;
 }
 
