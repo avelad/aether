@@ -120,6 +120,13 @@ size_t board_audio_play_write(const void *pcm, size_t bytes);
 /* Close the I2S channel (silences the speaker). */
 void   board_audio_play_stop(void);
 
+/* ---- Microphone capture (ES8311 ADC over the same I2S channel) ----
+ * Capture and playback share one channel, so don't run both at once.
+ * Samples come back as 16-bit stereo interleaved. */
+bool   board_audio_rec_start(uint32_t sample_rate);
+size_t board_audio_rec_read(void *pcm, size_t bytes);
+void   board_audio_rec_stop(void);
+
 /* Pulse the Ethernet PHY (IP101) reset via the XL9535 expander (base board).
  * The PHY reset is not a plain GPIO, so esp_eth can't auto-reset it. Returns
  * false if unavailable. */

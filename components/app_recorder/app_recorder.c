@@ -1,0 +1,422 @@
+/*
+ * Recorder — captures the ES8311 microphone to 16-bit WAV on the microSD and
+ * plays the takes back through the speaker.
+ *
+ * Capture and playback each run in their own FreeRTOS task and never touch
+ * LVGL; the UI polls shared state from a timer. The codec's I2S channel is
+ * shared, so recording and playback are mutually exclusive (the UI enforces it).
+ * Runtime-gated on board_info()->has_mic.
+ */
+#include "app_recorder.h"
+
+#include <dirent.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+
+#include "board.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "os_core.h"
+#include "os_i18n.h"
+
+#define REC_DIR      "/sdcard/recordings"
+#define MAX_ITEMS    64
+#define NAME_LEN     64
+#define PATHBUF      256
+#define CHUNK        4096
+#define SAMPLE_RATE  16000u          /* voice: plenty, and keeps files small */
+#define CHANNELS     2               /* the codec channel is stereo */
+
+enum { R_NAME, R_NOSD, R_NOMIC, R_EMPTY, R_REC, R_STOP, R_DELETE, R_COUNT };
+static const char *const STR[OS_LANG_COUNT][R_COUNT] = {
+    [OS_LANG_EN] = {"Recorder", "microSD not mounted", "No microphone",
+                    "No recordings yet", "Record", "Stop", "Delete"},
+    [OS_LANG_ES] = {"Grabadora", "microSD no montada", "Sin micrófono",
+                    "Aún no hay grabaciones", "Grabar", "Parar", "Borrar"},
+    [OS_LANG_FR] = {"Dictaphone", "microSD non montée", "Pas de microphone",
+                    "Aucun enregistrement", "Enregistrer", "Arrêter", "Supprimer"},
+    [OS_LANG_DE] = {"Rekorder", "microSD nicht eingebunden", "Kein Mikrofon",
+                    "Noch keine Aufnahmen", "Aufnehmen", "Stopp", "Löschen"},
+    [OS_LANG_IT] = {"Registratore", "microSD non montata", "Nessun microfono",
+                    "Nessuna registrazione", "Registra", "Ferma", "Elimina"},
+    [OS_LANG_PT] = {"Gravador", "microSD não montada", "Sem microfone",
+                    "Ainda sem gravações", "Gravar", "Parar", "Eliminar"},
+};
+static const char *T(int id)
+{
+    const char *s = STR[os_i18n_lang()][id];
+    return s ? s : STR[OS_LANG_EN][id];
+}
+static const char *recorder_name(void) { return T(R_NAME); }
+
+/* --- library --- */
+
+static char s_items[MAX_ITEMS][NAME_LEN];
+static long s_sizes[MAX_ITEMS];
+static int  s_count;
+
+static void scan_recordings(void)
+{
+    s_count = 0;
+    DIR *d = opendir(REC_DIR);
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL && s_count < MAX_ITEMS) {
+        if (e->d_name[0] == '.') continue;
+        const char *dot = strrchr(e->d_name, '.');
+        if (!dot || strcasecmp(dot, ".wav") != 0) continue;
+        char full[PATHBUF + NAME_LEN];
+        snprintf(full, sizeof(full), "%s/%s", REC_DIR, e->d_name);
+        struct stat st;
+        if (stat(full, &st) != 0) continue;
+        strlcpy(s_items[s_count], e->d_name, NAME_LEN);
+        s_sizes[s_count] = (long)st.st_size;
+        s_count++;
+    }
+    closedir(d);
+}
+
+/* Seconds of 16-bit audio in a file, from its byte size. */
+static uint32_t secs_of(long bytes)
+{
+    long data = bytes > 44 ? bytes - 44 : 0;
+    return (uint32_t)(data / (long)(SAMPLE_RATE * CHANNELS * 2));
+}
+
+/* --- WAV header --- */
+
+static void put32(uint8_t *p, uint32_t v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
+static void put16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
+
+static void wav_header(uint8_t *h, uint32_t data_len)
+{
+    memcpy(h, "RIFF", 4);
+    put32(h + 4, 36 + data_len);
+    memcpy(h + 8, "WAVEfmt ", 8);
+    put32(h + 16, 16);                                   /* fmt chunk size */
+    put16(h + 20, 1);                                    /* PCM */
+    put16(h + 22, CHANNELS);
+    put32(h + 24, SAMPLE_RATE);
+    put32(h + 28, SAMPLE_RATE * CHANNELS * 2);           /* byte rate */
+    put16(h + 32, CHANNELS * 2);                         /* block align */
+    put16(h + 34, 16);                                   /* bits */
+    memcpy(h + 36, "data", 4);
+    put32(h + 40, data_len);
+}
+
+/* --- capture task --- */
+
+static volatile bool     s_recording;
+static volatile bool     s_rec_stop;
+static volatile uint32_t s_rec_secs;
+static TaskHandle_t      s_rec_task;
+static char              s_rec_path[PATHBUF + NAME_LEN];
+static uint8_t           s_rec_buf[CHUNK];
+
+static void rec_task(void *arg)
+{
+    (void)arg;
+    mkdir(REC_DIR, 0777);
+
+    FILE *f = fopen(s_rec_path, "wb");
+    if (!f) { s_recording = false; s_rec_task = NULL; vTaskDelete(NULL); return; }
+
+    uint8_t hdr[44] = {0};
+    wav_header(hdr, 0);
+    fwrite(hdr, 1, sizeof(hdr), f);          /* placeholder, patched on stop */
+
+    board_audio_rec_start(SAMPLE_RATE);
+    uint32_t total = 0;
+    const uint32_t bps = SAMPLE_RATE * CHANNELS * 2;
+
+    while (!s_rec_stop) {
+        size_t n = board_audio_rec_read(s_rec_buf, sizeof(s_rec_buf));
+        if (n == 0) { vTaskDelay(pdMS_TO_TICKS(10)); continue; }
+        fwrite(s_rec_buf, 1, n, f);
+        total += (uint32_t)n;
+        s_rec_secs = total / bps;
+    }
+
+    board_audio_rec_stop();
+    wav_header(hdr, total);                  /* now we know the sizes */
+    fseek(f, 0, SEEK_SET);
+    fwrite(hdr, 1, sizeof(hdr), f);
+    fclose(f);
+
+    s_recording = false;
+    s_rec_stop = false;
+    s_rec_task = NULL;
+    vTaskDelete(NULL);
+}
+
+static void recording_start(void)
+{
+    if (s_recording || !board_info()->sd_mounted) return;
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    char stamp[32];
+    strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &tm);
+    snprintf(s_rec_path, sizeof(s_rec_path), "%s/REC_%s.wav", REC_DIR, stamp);
+
+    s_rec_secs = 0;
+    s_rec_stop = false;
+    s_recording = true;
+    xTaskCreate(rec_task, "rec", 4096, NULL, 5, &s_rec_task);
+}
+
+static void recording_stop(void)
+{
+    if (!s_recording) return;
+    s_rec_stop = true;
+}
+
+/* --- playback task --- */
+
+static volatile bool s_playing;
+static volatile bool s_play_stop;
+static volatile int  s_play_idx = -1;
+static TaskHandle_t  s_play_task;
+static char          s_play_path[PATHBUF + NAME_LEN];
+static uint8_t       s_play_buf[CHUNK];
+
+static void play_task(void *arg)
+{
+    (void)arg;
+    FILE *f = fopen(s_play_path, "rb");
+    if (f) {
+        fseek(f, 44, SEEK_SET);                 /* our own files: fixed header */
+        board_audio_play_start(SAMPLE_RATE);
+        while (!s_play_stop) {
+            size_t n = fread(s_play_buf, 1, sizeof(s_play_buf), f);
+            if (n == 0) break;
+            board_audio_play_write(s_play_buf, n);
+        }
+        board_audio_play_stop();
+        fclose(f);
+    }
+    s_playing = false;
+    s_play_stop = false;
+    s_play_idx = -1;
+    s_play_task = NULL;
+    vTaskDelete(NULL);
+}
+
+static void playback_stop(void)
+{
+    if (!s_playing) return;
+    s_play_stop = true;
+}
+
+static void playback_start(int idx)
+{
+    if (s_recording || idx < 0 || idx >= s_count) return;
+    if (s_playing) { playback_stop(); return; }
+    snprintf(s_play_path, sizeof(s_play_path), "%s/%s", REC_DIR, s_items[idx]);
+    s_play_idx = idx;
+    s_play_stop = false;
+    s_playing = true;
+    xTaskCreate(play_task, "recplay", 4096, NULL, 4, &s_play_task);
+}
+
+/* --- UI --- */
+
+static lv_obj_t   *s_root;
+static lv_obj_t   *s_reclbl;
+static lv_obj_t   *s_timer_lbl;
+static lv_obj_t   *s_recbtn;
+static lv_obj_t   *s_list;
+static lv_timer_t *s_ui_timer;
+
+static void rebuild_list(void);
+
+static void mmss(uint32_t sec, char *out, size_t n)
+{
+    snprintf(out, n, "%u:%02u", (unsigned)(sec / 60), (unsigned)(sec % 60));
+}
+
+static void ui_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (!s_timer_lbl) return;
+    static bool was_recording;
+
+    char b[16];
+    mmss(s_recording ? s_rec_secs : 0, b, sizeof(b));
+    lv_label_set_text(s_timer_lbl, b);
+    lv_label_set_text(s_reclbl, s_recording ? T(R_STOP) : T(R_REC));
+    lv_obj_set_style_bg_color(s_recbtn,
+                              lv_color_hex(s_recording ? 0x8e2a2a : 0xda3633), LV_PART_MAIN);
+
+    if (was_recording && !s_recording) rebuild_list();  /* a take just finished */
+    was_recording = s_recording;
+}
+
+static void recbtn_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_playing) return;                 /* the I2S channel is shared */
+    if (s_recording) recording_stop();
+    else recording_start();
+}
+
+static void play_cb(lv_event_t *e)
+{
+    playback_start((int)(intptr_t)lv_event_get_user_data(e));
+}
+
+static void del_cb(lv_event_t *e)
+{
+    int idx = (int)(intptr_t)lv_event_get_user_data(e);
+    if (idx < 0 || idx >= s_count || s_recording) return;
+    if (s_playing && s_play_idx == idx) playback_stop();
+    char full[PATHBUF + NAME_LEN];
+    snprintf(full, sizeof(full), "%s/%s", REC_DIR, s_items[idx]);
+    remove(full);
+    rebuild_list();
+}
+
+static void rebuild_list(void)
+{
+    if (!s_list) return;
+    lv_obj_clean(s_list);
+    scan_recordings();
+
+    if (s_count == 0) {
+        lv_obj_t *l = lv_label_create(s_list);
+        lv_label_set_text(l, T(R_EMPTY));
+        lv_obj_set_style_text_color(l, lv_color_hex(0x7d8590), LV_PART_MAIN);
+        lv_obj_set_style_pad_top(l, 16, LV_PART_MAIN);
+        return;
+    }
+
+    for (int i = 0; i < s_count; i++) {
+        lv_obj_t *row = lv_obj_create(s_list);
+        lv_obj_set_width(row, LV_PCT(100));
+        lv_obj_set_height(row, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_color(row, lv_color_hex(0x161b22), LV_PART_MAIN);
+        lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+        lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
+        lv_obj_set_style_pad_hor(row, 10, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(row, 8, LV_PART_MAIN);
+        lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+
+        lv_obj_t *pb = lv_button_create(row);
+        lv_obj_set_size(pb, 34, 34);
+        lv_obj_set_style_radius(pb, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(pb, lv_color_hex(0x1f6feb), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(pb, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(pb, play_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_t *pl = lv_label_create(pb);
+        lv_label_set_text(pl, (s_playing && s_play_idx == i) ? LV_SYMBOL_STOP : LV_SYMBOL_PLAY);
+        lv_obj_center(pl);
+
+        lv_obj_t *col = lv_obj_create(row);
+        lv_obj_set_height(col, LV_SIZE_CONTENT);
+        lv_obj_set_flex_grow(col, 1);
+        lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
+        lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+        lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+
+        lv_obj_t *nm = lv_label_create(col);
+        lv_label_set_text(nm, s_items[i]);
+        lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(nm, LV_PCT(100));
+        lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+        char dur[16];
+        mmss(secs_of(s_sizes[i]), dur, sizeof(dur));
+        lv_obj_t *dl = lv_label_create(col);
+        lv_label_set_text(dl, dur);
+        lv_obj_set_style_text_color(dl, lv_color_hex(0x7d8590), LV_PART_MAIN);
+
+        lv_obj_t *db = lv_button_create(row);
+        lv_obj_set_size(db, 34, 34);
+        lv_obj_set_style_radius(db, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(db, lv_color_hex(0x21262d), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(db, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(db, del_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_t *dlb = lv_label_create(db);
+        lv_label_set_text(dlb, LV_SYMBOL_TRASH);
+        lv_obj_center(dlb);
+    }
+}
+
+static void message(lv_obj_t *parent, const char *text)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_color(l, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_pad_top(l, 32, LV_PART_MAIN);
+}
+
+static void on_create(lv_obj_t *root)
+{
+    s_root = root;
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
+    lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+
+    if (!board_info()->sd_mounted) { message(root, T(R_NOSD)); return; }
+    if (!board_info()->has_mic)    { message(root, T(R_NOMIC)); return; }
+
+    s_timer_lbl = lv_label_create(root);
+    lv_label_set_text(s_timer_lbl, "0:00");
+    lv_obj_set_style_text_color(s_timer_lbl, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_timer_lbl, &lv_font_montserrat_28, LV_PART_MAIN);
+
+    s_recbtn = lv_button_create(root);
+    lv_obj_set_size(s_recbtn, 84, 84);
+    lv_obj_set_style_radius(s_recbtn, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_recbtn, lv_color_hex(0xda3633), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s_recbtn, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(s_recbtn, recbtn_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *mic = lv_label_create(s_recbtn);
+    lv_label_set_text(mic, LV_SYMBOL_AUDIO);
+    lv_obj_center(mic);
+
+    s_reclbl = lv_label_create(root);
+    lv_label_set_text(s_reclbl, T(R_REC));
+    lv_obj_set_style_text_color(s_reclbl, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
+
+    s_list = lv_obj_create(root);
+    lv_obj_set_width(s_list, LV_PCT(100));
+    lv_obj_set_flex_grow(s_list, 1);
+    lv_obj_set_style_bg_opa(s_list, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_list, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_list, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_list, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
+
+    rebuild_list();
+    s_ui_timer = lv_timer_create(ui_tick, 500, NULL);
+}
+
+static void on_destroy(void)
+{
+    if (s_ui_timer) { lv_timer_delete(s_ui_timer); s_ui_timer = NULL; }
+    recording_stop();
+    playback_stop();
+    s_root = s_reclbl = s_timer_lbl = s_recbtn = s_list = NULL;
+}
+
+static const os_app_t RECORDER_APP = {
+    .id = "recorder",
+    .name = recorder_name,
+    .icon = LV_SYMBOL_AUDIO,
+    .color = 0xb5179e,
+    .on_create = on_create,
+    .on_destroy = on_destroy,
+};
+
+void app_recorder_register(void) { os_app_register(&RECORDER_APP); }

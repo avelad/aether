@@ -118,8 +118,12 @@ optional buzz; settings persist across reboot.
 > list and now-playing show title/artist/album. Track list + now-playing with play/pause,
 > prev/next, progress and volume; playback runs in its own task so it keeps going while you
 > browse.
-> Pending: `app_camera`, `app_recorder` — these need **new `board` APIs first**
-> (camera capture/preview, I2S mic record).
+> `app_recorder` is built: records the ES8311 mic to 16-bit WAV in `/sdcard/recordings`
+> (new `board_audio_rec_*` HAL over the codec's I2S ADC), with a record button + elapsed
+> timer, and a list of takes that play back through the speaker and can be deleted.
+> Gated on `board_info()->has_mic`; capture and playback share the codec channel, so the
+> UI keeps them mutually exclusive.
+> Pending: `app_camera` — needs **new `board` APIs first** (MIPI-CSI preview + JPEG capture).
 
 Validate the framework with self-contained apps.
 

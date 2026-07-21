@@ -24,6 +24,7 @@
 #include "app_compass.h"
 #include "app_files.h"
 #include "app_music.h"
+#include "app_recorder.h"
 #include "app_settings.h"
 
 static const char *TAG = "aether";
@@ -51,6 +52,7 @@ static void start_shell(void)
     app_compass_register();
     app_files_register();
     app_music_register();
+    app_recorder_register();
     app_settings_register();
     os_core_start();
     os_lock_init();  /* lock now if enabled; re-locks on wake */
