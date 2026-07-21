@@ -25,6 +25,7 @@
 #include "app_files.h"
 #include "app_camera.h"
 #include "app_gallery.h"
+#include "app_gpsinfo.h"
 #include "app_music.h"
 #include "app_recorder.h"
 #include "app_settings.h"
@@ -56,6 +57,7 @@ static void start_shell(void)
     app_music_register();
     app_gallery_register();
     app_camera_register();
+    app_gpsinfo_register();
     app_recorder_register();
     app_settings_register();
     os_core_start();
