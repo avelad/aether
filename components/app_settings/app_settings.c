@@ -16,21 +16,25 @@
 #include "os_lock.h"
 #include "os_power.h"
 #include "os_ui.h"
+#include "svc_net.h"
 
 enum {
     T_NAME, T_DISPLAY, T_BRIGHTNESS, T_SCREEN_OFF, T_ROTATION, T_AUTO,
     T_SOUND, T_POWER, T_HOME, T_HOME_BG, T_LANGUAGE, T_NOTIFS, T_ABOUT,
-    T_SOON, T_LOCK, T_LOCK_EN, T_LOCK_PIN, T_SAVE, T_CLEAR, T_COUNT
+    T_SOON, T_LOCK, T_LOCK_EN, T_LOCK_PIN, T_SAVE, T_CLEAR,
+    T_NETWORK, T_NET_CONN, T_NET_NA, T_COUNT
 };
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
     [OS_LANG_EN] = {"Settings", "Display", "Brightness", "Screen off", "Rotation",
                     "Auto", "Sound & haptics", "Power & battery", "Home & wallpaper",
                     "Background", "Language", "Notifications", "About", "Coming soon",
-                    "Lock screen", "Enable lock", "PIN (digits)", "Save", "Clear"},
+                    "Lock screen", "Enable lock", "PIN (digits)", "Save", "Clear",
+                    "Network", "Connected", "Not available"},
     [OS_LANG_ES] = {"Ajustes", "Pantalla", "Brillo", "Apagar pantalla", "Rotacion",
                     "Auto", "Sonido y haptica", "Energia y bateria", "Inicio y fondo",
                     "Fondo", "Idioma", "Notificaciones", "Acerca de", "Proximamente",
-                    "Bloqueo", "Activar bloqueo", "PIN (digitos)", "Guardar", "Borrar"},
+                    "Bloqueo", "Activar bloqueo", "PIN (digitos)", "Guardar", "Borrar",
+                    "Red", "Conectado", "No disponible"},
 };
 static const char *T(int id)
 {
@@ -293,6 +297,21 @@ static void soon_detail(lv_obj_t *root)
     lv_obj_set_style_text_color(l, lv_color_hex(0x7d8590), LV_PART_MAIN);
 }
 
+static void network_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = detail_root(root);
+    if (!svc_net_available()) {
+        info_row(c, "Ethernet", T(T_NET_NA));
+        return;
+    }
+    net_status_t st;
+    svc_net_get(&st);
+    info_row(c, "Ethernet", st.connected ? T(T_NET_CONN) : "...");
+    info_row(c, "IP", st.connected ? st.ip : "-");
+    info_row(c, "Gateway", st.connected ? st.gw : "-");
+    info_row(c, "Netmask", st.connected ? st.netmask : "-");
+}
+
 /* --- the section list --- */
 
 typedef struct {
@@ -309,6 +328,7 @@ static const section_t SECTIONS[] = {
     {T_HOME,     LV_SYMBOL_HOME,         0x7048e8, home_detail},
     {T_LOCK,     LV_SYMBOL_EYE_CLOSE,    0xd29922, lock_detail},
     {T_LANGUAGE, LV_SYMBOL_LIST,         0x1f6feb, language_detail},
+    {T_NETWORK,  LV_SYMBOL_WIFI,         0x1f9e6e, network_detail},
     {T_NOTIFS,   LV_SYMBOL_BELL,         0xe5484d, soon_detail},
     {T_ABOUT,    LV_SYMBOL_SETTINGS,     0x7d8590, about_detail},
 };

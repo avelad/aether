@@ -245,3 +245,22 @@ extern "C" esp_err_t board_set_volume(uint8_t percent)
     return ESP_ERR_NOT_SUPPORTED;
 #endif
 }
+
+extern "C" bool board_eth_reset(void)
+{
+#if BOARD_IS_BASE
+    namespace xg = lilygo_device_driver::t_display_p4::gpio::xl9535;
+    using Mode = cpp_bus_driver::Xl95x5::Mode;
+    using Value = cpp_bus_driver::Xl95x5::Value;
+    auto &d = Driver::GetInstance();
+    if (!d.chip().xl9535) return false;
+    d.chip().xl9535->SetGpioMode(xg::kEthernetRst, Mode::kOutput);
+    d.chip().xl9535->GpioWrite(xg::kEthernetRst, Value::kLow);
+    vTaskDelay(pdMS_TO_TICKS(20));
+    d.chip().xl9535->GpioWrite(xg::kEthernetRst, Value::kHigh);
+    vTaskDelay(pdMS_TO_TICKS(60));
+    return true;
+#else
+    return false;
+#endif
+}

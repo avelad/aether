@@ -95,6 +95,11 @@ esp_err_t board_set_volume(uint8_t percent);
 /* True if the audio codec is present/initialized (ES8311 on base). */
 bool board_audio_ready(void);
 
+/* Pulse the Ethernet PHY (IP101) reset via the XL9535 expander (base board).
+ * The PHY reset is not a plain GPIO, so esp_eth can't auto-reset it. Returns
+ * false if unavailable. */
+bool board_eth_reset(void);
+
 #ifdef __cplusplus
 }
 #endif
