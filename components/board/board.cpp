@@ -595,3 +595,76 @@ extern "C" bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_
     jpeg_del_encoder_engine(enc);
     return ok;
 }
+
+/* ================== GNSS (L76K) ================== */
+
+extern "C" bool board_gps_available(void)
+{
+#if BOARD_IS_BASE
+    return Driver::GetInstance().chip().l76k != nullptr;
+#else
+    return false;   /* AIR has an onboard GNSS behind a different part */
+#endif
+}
+
+extern "C" bool board_gps_start(void)
+{
+#if BOARD_IS_BASE
+    auto &d = Driver::GetInstance();
+    if (!d.chip().l76k) return false;
+    auto &g = *d.chip().l76k;
+
+    g.Sleep(false);
+    /* Tri-constellation makes the sky view worth looking at. */
+    g.SetGnssConstellation(cpp_bus_driver::L76k::GnssConstellation::kGpsBeidouGlonass);
+
+    /* One fix per second; GSV a little slower — it is several sentences per
+     * cycle and the satellite geometry barely moves. */
+    g.SetNmeaSentenceOutput(cpp_bus_driver::L76k::NmeaSentence::kRmc, 1);
+    g.SetNmeaSentenceOutput(cpp_bus_driver::L76k::NmeaSentence::kGga, 1);
+    g.SetNmeaSentenceOutput(cpp_bus_driver::L76k::NmeaSentence::kGsa, 1);
+    g.SetNmeaSentenceOutput(cpp_bus_driver::L76k::NmeaSentence::kGsv, 2);
+    return true;
+#else
+    return false;
+#endif
+}
+
+extern "C" size_t board_gps_read(char *buf, size_t cap)
+{
+#if BOARD_IS_BASE
+    auto &d = Driver::GetInstance();
+    if (!d.chip().l76k || buf == nullptr || cap == 0) return 0;
+    size_t pending = d.chip().l76k->GetRxBufferLength();
+    if (pending == 0) return 0;
+    if (pending > cap) pending = cap;
+    return d.chip().l76k->ReadData(reinterpret_cast<uint8_t *>(buf), (uint32_t)pending);
+#else
+    (void)buf; (void)cap;
+    return 0;
+#endif
+}
+
+extern "C" void board_gps_stop(void)
+{
+#if BOARD_IS_BASE
+    auto &d = Driver::GetInstance();
+    if (d.chip().l76k) d.chip().l76k->Sleep(true);
+#endif
+}
+
+extern "C" bool board_gps_restart(board_gps_restart_t mode)
+{
+#if BOARD_IS_BASE
+    auto &d = Driver::GetInstance();
+    if (!d.chip().l76k) return false;
+    using RM = cpp_bus_driver::L76k::RestartMode;
+    RM m = (mode == BOARD_GPS_COLD) ? RM::kColdStart
+         : (mode == BOARD_GPS_WARM) ? RM::kWarmStart
+                                    : RM::kHotStart;
+    return d.chip().l76k->SetRestartMode(m);
+#else
+    (void)mode;
+    return false;
+#endif
+}

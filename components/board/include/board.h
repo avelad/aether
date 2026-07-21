@@ -76,6 +76,25 @@ bool board_sd_poll(void);
 /* Total/free bytes on the card. False if no card is mounted. */
 bool board_sd_usage(uint64_t *total_bytes, uint64_t *free_bytes);
 
+/* ---- GNSS (L76K over UART) ----
+ * The driver hands us raw NMEA; parsing lives in svc_gnss so the sentence
+ * handling is testable off-device. Sky/Signal views need GSV, which is not on
+ * by default — board_gps_start() enables it along with multi-constellation. */
+typedef enum {
+    BOARD_GPS_HOT = 0,
+    BOARD_GPS_WARM,
+    BOARD_GPS_COLD,
+} board_gps_restart_t;
+
+bool   board_gps_available(void);
+/* Wake the module and turn on RMC/GGA/GSA/GSV + GPS|GLONASS|BeiDou. */
+bool   board_gps_start(void);
+/* Drain pending NMEA bytes; returns how many were copied (0 when idle). */
+size_t board_gps_read(char *buf, size_t cap);
+/* Put the module to sleep (it is a real power draw). */
+void   board_gps_stop(void);
+bool   board_gps_restart(board_gps_restart_t mode);
+
 /* ---- Camera (MIPI-CSI) ----
  * The LILYGO driver ships no camera code, so this wraps Espressif's esp_video
  * (V4L2) directly. Frames are RGB565, borrowed from the driver's buffer pool:

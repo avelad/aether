@@ -1,0 +1,267 @@
+/*
+ * NMEA 0183 parser — pure C, no hardware, no LVGL, so it can run on the host.
+ *
+ * Handles the four sentences the UI needs:
+ *   RMC  validity, position, speed, course, UTC date+time
+ *   GGA  altitude, satellites used, HDOP, fix quality
+ *   GSA  fix type (2D/3D), the PRNs used in the fix, DOPs
+ *   GSV  satellites in view: PRN, elevation, azimuth, C/N0  (several per cycle)
+ *
+ * GSV arrives as a numbered group ("message 2 of 3"); satellites are collected
+ * into a staging list and published when the last message lands, so the view
+ * never shows a half-updated sky.
+ */
+#include "svc_gnss.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#define LINE_MAX   128
+#define MAX_FIELDS 24
+#define USED_MAX   16
+
+struct gnss_parser {
+    char        line[LINE_MAX];
+    size_t      len;
+
+    gnss_state_t state;
+
+    gnss_sat_t  sats[GNSS_MAX_SATS];      /* published */
+    int         sat_count;
+    gnss_sat_t  staging[GNSS_MAX_SATS];   /* filling from the current GSV group */
+    int         staging_count;
+    gnss_cons_t staging_cons;
+
+    uint16_t    used_prn[USED_MAX];       /* from GSA */
+    int         used_count;
+};
+
+/* --- small helpers (no locale, no strtod surprises) --- */
+
+static int split(char *s, char *out[], int max)
+{
+    int n = 0;
+    out[n++] = s;
+    for (char *p = s; *p && n < max; p++) {
+        if (*p == ',') { *p = '\0'; out[n++] = p + 1; }
+    }
+    return n;
+}
+
+static int to_int(const char *s)
+{
+    if (!s || !*s) return 0;
+    return (int)strtol(s, NULL, 10);
+}
+
+static float to_float(const char *s)
+{
+    if (!s || !*s) return 0.0f;
+    return strtof(s, NULL);
+}
+
+/* NMEA latitude/longitude are ddmm.mmmm — degrees and *minutes*, not decimal
+ * degrees. Getting this wrong is the classic NMEA bug. */
+static double to_degrees(const char *val, const char *hemi)
+{
+    if (!val || !*val) return 0.0;
+    double raw = strtod(val, NULL);
+    int deg = (int)(raw / 100.0);
+    double min = raw - (deg * 100.0);
+    double d = deg + min / 60.0;
+    if (hemi && (*hemi == 'S' || *hemi == 'W')) d = -d;
+    return d;
+}
+
+static gnss_cons_t talker_of(const char *sentence)
+{
+    /* "$GPGSV" -> GP ; "$GNRMC" -> GN (mixed, reported per-satellite elsewhere) */
+    if (sentence[1] == 'G') {
+        switch (sentence[2]) {
+            case 'P': return GNSS_CONS_GPS;
+            case 'L': return GNSS_CONS_GLONASS;
+            case 'A': return GNSS_CONS_GALILEO;
+            case 'B': return GNSS_CONS_BEIDOU;
+            default:  return GNSS_CONS_UNKNOWN;   /* GN = combined */
+        }
+    }
+    if (sentence[1] == 'B' && sentence[2] == 'D') return GNSS_CONS_BEIDOU;
+    return GNSS_CONS_UNKNOWN;
+}
+
+static bool is_type(const char *s, const char *type)
+{
+    return strlen(s) >= 6 && memcmp(s + 3, type, 3) == 0;
+}
+
+static void mark_used(gnss_parser_t *p)
+{
+    for (int i = 0; i < p->sat_count; i++) {
+        p->sats[i].used = false;
+        for (int u = 0; u < p->used_count; u++) {
+            if (p->sats[i].prn == p->used_prn[u]) { p->sats[i].used = true; break; }
+        }
+    }
+}
+
+/* --- sentence handlers --- */
+
+static void do_rmc(gnss_parser_t *p, char *f[], int n)
+{
+    if (n < 10) return;
+    p->state.valid = (f[2][0] == 'A');
+    if (p->state.valid) {
+        p->state.lat = to_degrees(f[3], f[4]);
+        p->state.lon = to_degrees(f[5], f[6]);
+        p->state.speed_kmh = to_float(f[7]) * 1.852f;   /* knots -> km/h */
+        p->state.course_deg = to_float(f[8]);
+    }
+    if (strlen(f[1]) >= 6) {                            /* hhmmss.sss */
+        char b[3] = {0};
+        memcpy(b, f[1] + 0, 2); p->state.hour = to_int(b);
+        memcpy(b, f[1] + 2, 2); p->state.minute = to_int(b);
+        memcpy(b, f[1] + 4, 2); p->state.second = to_int(b);
+    }
+    if (strlen(f[9]) >= 6) {                            /* ddmmyy */
+        char b[3] = {0};
+        memcpy(b, f[9] + 0, 2); p->state.day = to_int(b);
+        memcpy(b, f[9] + 2, 2); p->state.month = to_int(b);
+        memcpy(b, f[9] + 4, 2); p->state.year = 2000 + to_int(b);
+    }
+}
+
+static void do_gga(gnss_parser_t *p, char *f[], int n)
+{
+    if (n < 10) return;
+    p->state.sats_used = to_int(f[7]);
+    p->state.hdop = to_float(f[8]);
+    p->state.altitude_m = to_float(f[9]);
+}
+
+static void do_gsa(gnss_parser_t *p, char *f[], int n)
+{
+    if (n < 18) return;
+    int mode = to_int(f[2]);
+    p->state.fix = (mode == 3) ? GNSS_FIX_3D : (mode == 2) ? GNSS_FIX_2D : GNSS_FIX_NONE;
+
+    /* Fields 3..14 are the PRNs in the solution. Several GSA sentences arrive
+     * per cycle (one per constellation), so accumulate rather than replace —
+     * the RMC/GGA at the end of the cycle is where a reset would belong, but
+     * capping at USED_MAX keeps this bounded either way. */
+    for (int i = 3; i <= 14 && i < n; i++) {
+        if (!f[i][0]) continue;
+        uint16_t prn = (uint16_t)to_int(f[i]);
+        if (!prn) continue;
+        bool seen = false;
+        for (int u = 0; u < p->used_count; u++) if (p->used_prn[u] == prn) { seen = true; break; }
+        if (!seen && p->used_count < USED_MAX) p->used_prn[p->used_count++] = prn;
+    }
+    if (n > 15) p->state.pdop = to_float(f[15]);
+    if (n > 16) p->state.hdop = to_float(f[16]);
+    if (n > 17) p->state.vdop = to_float(f[17]);
+    mark_used(p);
+}
+
+static void do_gsv(gnss_parser_t *p, char *f[], int n, gnss_cons_t cons)
+{
+    if (n < 4) return;
+    int total = to_int(f[1]);
+    int index = to_int(f[2]);
+
+    if (index == 1) {                    /* first message of the group */
+        p->staging_count = 0;
+        p->staging_cons = cons;
+    }
+
+    /* Then repeating quads: prn, elevation, azimuth, C/N0. */
+    for (int i = 4; i + 3 < n; i += 4) {
+        if (p->staging_count >= GNSS_MAX_SATS) break;
+        if (!f[i][0]) continue;
+        gnss_sat_t *s = &p->staging[p->staging_count++];
+        s->prn = (uint16_t)to_int(f[i]);
+        s->elevation = (uint8_t)to_int(f[i + 1]);
+        s->azimuth = (uint16_t)to_int(f[i + 2]);
+        s->cno = (uint8_t)to_int(f[i + 3]);
+        s->cons = cons;
+        s->used = false;
+    }
+
+    if (index >= total) {                /* group complete — publish */
+        /* Keep satellites from other constellations, replace this one's. */
+        gnss_sat_t merged[GNSS_MAX_SATS];
+        int m = 0;
+        for (int i = 0; i < p->sat_count && m < GNSS_MAX_SATS; i++) {
+            if (p->sats[i].cons != cons) merged[m++] = p->sats[i];
+        }
+        for (int i = 0; i < p->staging_count && m < GNSS_MAX_SATS; i++) {
+            merged[m++] = p->staging[i];
+        }
+        memcpy(p->sats, merged, (size_t)m * sizeof(gnss_sat_t));
+        p->sat_count = m;
+        p->state.sats_in_view = m;
+        mark_used(p);
+    }
+}
+
+static void handle(gnss_parser_t *p, char *line)
+{
+    if (line[0] != '$') return;
+
+    char *star = strchr(line, '*');      /* drop the checksum */
+    if (star) *star = '\0';
+
+    char *f[MAX_FIELDS];
+    char copy[LINE_MAX];
+    /* plain C: strlcpy is not in glibc, and this must build on the host too */
+    size_t ln = strlen(line);
+    if (ln >= sizeof(copy)) ln = sizeof(copy) - 1;
+    memcpy(copy, line, ln);
+    copy[ln] = '\0';
+    int n = split(copy, f, MAX_FIELDS);
+    if (n < 1) return;
+
+    if (is_type(f[0], "RMC"))      do_rmc(p, f, n);
+    else if (is_type(f[0], "GGA")) do_gga(p, f, n);
+    else if (is_type(f[0], "GSA")) { p->used_count = 0; do_gsa(p, f, n); }
+    else if (is_type(f[0], "GSV")) do_gsv(p, f, n, talker_of(f[0]));
+}
+
+/* --- public --- */
+
+gnss_parser_t *gnss_parser_create(void)
+{
+    return calloc(1, sizeof(gnss_parser_t));
+}
+
+void gnss_parser_destroy(gnss_parser_t *p) { free(p); }
+
+void gnss_parser_feed(gnss_parser_t *p, const char *data, size_t len)
+{
+    if (!p || !data) return;
+    for (size_t i = 0; i < len; i++) {
+        char c = data[i];
+        if (c == '\r') continue;
+        if (c == '\n') {
+            p->line[p->len] = '\0';
+            if (p->len > 0) handle(p, p->line);
+            p->len = 0;
+            continue;
+        }
+        if (p->len < LINE_MAX - 1) p->line[p->len++] = c;
+        else p->len = 0;                  /* overlong garbage: resync */
+    }
+}
+
+void gnss_parser_state(const gnss_parser_t *p, gnss_state_t *out)
+{
+    if (!p || !out) return;
+    *out = p->state;
+}
+
+int gnss_parser_sats(const gnss_parser_t *p, gnss_sat_t *out, int max)
+{
+    if (!p || !out || max <= 0) return 0;
+    int n = p->sat_count < max ? p->sat_count : max;
+    memcpy(out, p->sats, (size_t)n * sizeof(gnss_sat_t));
+    return n;
+}
