@@ -38,6 +38,19 @@ void os_app_home(void);
 /* Re-create the current app (e.g. to re-render after a language change). */
 void os_app_reload(void);
 
+/* --- In-app navigation stack (list → detail drill-in) ---
+ * An app builds its root view in on_create; from there it can push detail views.
+ * The nav-bar back button and a left-edge swipe pop the top view (or, at the app
+ * root, go Home). The descriptor is copied, so a stack local is fine. */
+typedef struct os_view {
+    const char *title;                 /* nav-bar title (already localized) */
+    void (*on_create)(lv_obj_t *root); /* build the detail UI under `root`   */
+    void (*on_destroy)(void);          /* optional cleanup                   */
+} os_view_t;
+
+void os_view_push(const os_view_t *view);
+void os_view_pop(void);
+
 #ifdef __cplusplus
 }
 #endif

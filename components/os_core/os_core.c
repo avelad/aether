@@ -9,7 +9,8 @@
 #include "os_notify.h"
 #include "os_ui.h"
 
-#define OS_MAX_APPS 32
+#define OS_MAX_APPS  32
+#define OS_MAX_VIEWS 6
 
 static const os_app_t *s_apps[OS_MAX_APPS];
 static int             s_app_count;
@@ -21,6 +22,15 @@ static lv_obj_t *s_back;
 static lv_obj_t *s_time;
 static lv_obj_t *s_batt;
 static lv_obj_t *s_unread_dot;
+
+typedef struct {
+    lv_obj_t *root;
+    void (*on_destroy)(void);
+    char title[40];
+} view_entry_t;
+
+static view_entry_t s_stack[OS_MAX_VIEWS];
+static int          s_depth;
 
 void os_app_register(const os_app_t *app)
 {
@@ -42,22 +52,87 @@ const os_app_t *os_app_find(const char *id)
     return NULL;
 }
 
-static void back_event_cb(lv_event_t *e) { (void)e; os_app_home(); }
+static lv_obj_t *make_view_root(bool opaque)
+{
+    lv_obj_t *root = lv_obj_create(s_content);
+    lv_obj_set_size(root, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_radius(root, 0, LV_PART_MAIN);
+    lv_obj_set_style_border_width(root, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    if (opaque) {
+        lv_obj_set_style_bg_color(root, lv_color_hex(0x0e1116), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
+    } else {
+        lv_obj_set_style_bg_opa(root, LV_OPA_TRANSP, LV_PART_MAIN);
+    }
+    return root;
+}
+
+static void update_navbar(void)
+{
+    if (s_depth <= 0) return;
+    lv_label_set_text(s_title, s_stack[s_depth - 1].title);
+    bool home = (s_depth == 1 && s_current != NULL &&
+                 strcmp(s_current->id, "launcher") == 0);
+    if (home) lv_obj_add_flag(s_back, LV_OBJ_FLAG_HIDDEN);
+    else      lv_obj_remove_flag(s_back, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void clear_stack(void)
+{
+    for (int i = s_depth - 1; i >= 0; i--) {
+        if (s_stack[i].on_destroy != NULL) s_stack[i].on_destroy();
+        if (s_stack[i].root != NULL) lv_obj_delete(s_stack[i].root);
+        s_stack[i].root = NULL;
+        s_stack[i].on_destroy = NULL;
+    }
+    s_depth = 0;
+}
+
+static void back_event_cb(lv_event_t *e) { (void)e; os_view_pop(); }
 
 void os_app_open(const char *id)
 {
     const os_app_t *next = os_app_find(id);
     if (next == NULL) return;
 
-    if (s_current != NULL && s_current->on_destroy != NULL) s_current->on_destroy();
-    lv_obj_clean(s_content);
+    clear_stack();
     s_current = next;
 
-    lv_label_set_text(s_title, next->name());
-    if (strcmp(id, "launcher") == 0) lv_obj_add_flag(s_back, LV_OBJ_FLAG_HIDDEN);
-    else                             lv_obj_remove_flag(s_back, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t *root = make_view_root(false);
+    s_stack[0].root = root;
+    s_stack[0].on_destroy = next->on_destroy;
+    strlcpy(s_stack[0].title, next->name(), sizeof(s_stack[0].title));
+    s_depth = 1;
+    update_navbar();
 
-    if (next->on_create != NULL) next->on_create(s_content);
+    if (next->on_create != NULL) next->on_create(root);
+}
+
+void os_view_push(const os_view_t *view)
+{
+    if (view == NULL || s_depth >= OS_MAX_VIEWS) return;
+    lv_obj_t *root = make_view_root(true);
+    s_stack[s_depth].root = root;
+    s_stack[s_depth].on_destroy = view->on_destroy;
+    strlcpy(s_stack[s_depth].title, view->title ? view->title : "",
+            sizeof(s_stack[s_depth].title));
+    s_depth++;
+    update_navbar();
+    if (view->on_create != NULL) view->on_create(root);
+}
+
+void os_view_pop(void)
+{
+    if (s_depth <= 1) { os_app_home(); return; }
+    int top = s_depth - 1;
+    if (s_stack[top].on_destroy != NULL) s_stack[top].on_destroy();
+    if (s_stack[top].root != NULL) lv_obj_delete(s_stack[top].root);
+    s_stack[top].root = NULL;
+    s_stack[top].on_destroy = NULL;
+    s_depth = top;
+    update_navbar();
 }
 
 void os_app_home(void) { os_app_open("launcher"); }
@@ -95,9 +170,9 @@ static void statusbar_cb(lv_event_t *e) { (void)e; os_notify_open_shade(); }
 static void gesture_cb(lv_event_t *e)
 {
     (void)e;
-    if (lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_BOTTOM) {
-        os_notify_open_shade();
-    }
+    lv_dir_t dir = lv_indev_get_gesture_dir(lv_indev_active());
+    if (dir == LV_DIR_BOTTOM)     os_notify_open_shade();  /* pull the shade */
+    else if (dir == LV_DIR_RIGHT) os_view_pop();           /* edge-back      */
 }
 
 static void status_tick(lv_timer_t *t)

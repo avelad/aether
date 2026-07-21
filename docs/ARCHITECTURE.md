@@ -207,7 +207,7 @@ discovered in Phase 7:
 ## 4. Component tree (ESP-IDF)
 
 ```
-t-display-p4/
+aether/
 ├── CMakeLists.txt                     project
 ├── partitions.csv
 ├── sdkconfig.defaults                 common

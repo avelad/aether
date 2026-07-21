@@ -1,9 +1,10 @@
 /*
- * Settings — iOS-style grouped list. This app owns its own strings (the OS only
- * supplies the language). Changing the language reboots the device to apply it.
+ * Settings — an iOS-style list of sections; tapping a row pushes a detail view
+ * (os_view_push). This app owns its strings (the OS only supplies the language).
  */
 #include "app_settings.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -16,13 +17,16 @@
 
 enum {
     T_NAME, T_DISPLAY, T_BRIGHTNESS, T_SCREEN_OFF, T_ROTATION, T_AUTO,
-    T_HOME, T_HOME_BG, T_LANGUAGE, T_INFO, T_COUNT
+    T_SOUND, T_POWER, T_HOME, T_HOME_BG, T_LANGUAGE, T_NOTIFS, T_ABOUT,
+    T_SOON, T_COUNT
 };
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
-    [OS_LANG_EN] = {"Settings", "Display", "Brightness", "Screen off",
-                    "Rotation", "Auto", "Home", "Background", "Language", "Info"},
-    [OS_LANG_ES] = {"Ajustes", "Pantalla", "Brillo", "Apagar pantalla",
-                    "Rotacion", "Auto", "Inicio", "Fondo", "Idioma", "Info"},
+    [OS_LANG_EN] = {"Settings", "Display", "Brightness", "Screen off", "Rotation",
+                    "Auto", "Sound & haptics", "Power & battery", "Home & wallpaper",
+                    "Background", "Language", "Notifications", "About", "Coming soon"},
+    [OS_LANG_ES] = {"Ajustes", "Pantalla", "Brillo", "Apagar pantalla", "Rotacion",
+                    "Auto", "Sonido y haptica", "Energia y bateria", "Inicio y fondo",
+                    "Fondo", "Idioma", "Notificaciones", "Acerca de", "Proximamente"},
 };
 static const char *T(int id)
 {
@@ -39,64 +43,25 @@ static const uint32_t HOME_SWATCHES[] = {
 };
 #define SWATCH_COUNT ((int)(sizeof(HOME_SWATCHES) / sizeof(HOME_SWATCHES[0])))
 
-static void brightness_cb(lv_event_t *e)
+/* --- shared layout helpers --- */
+
+static lv_obj_t *make_card(lv_obj_t *root)
 {
-    os_power_set_brightness((int)lv_slider_get_value(lv_event_get_target(e)));
+    lv_obj_t *c = lv_obj_create(root);
+    lv_obj_set_width(c, LV_PCT(100));
+    lv_obj_set_height(c, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(c, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_border_width(c, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(c, 14, LV_PART_MAIN);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_hor(c, 14, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(c, 4, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(c, 2, LV_PART_MAIN);
+    lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    return c;
 }
 
-static void timeout_cb(lv_event_t *e)
-{
-    uint32_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
-    if ((int)sel < OS_POWER_TIMEOUT_COUNT) {
-        os_power_set_screen_timeout(OS_POWER_TIMEOUTS[sel]);
-    }
-}
-
-static void rotation_cb(lv_event_t *e)
-{
-    uint32_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
-    if ((int)sel < ROT_COUNT) os_ui_set_rotation_mode(ROT_VALUES[sel]);
-}
-
-static void language_cb(lv_event_t *e)
-{
-    uint32_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
-    if ((os_lang_t)sel != os_i18n_lang()) {
-        os_i18n_apply_restart((os_lang_t)sel);  /* reboots */
-    }
-}
-
-static void swatch_cb(lv_event_t *e)
-{
-    uint32_t color = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
-    app_launcher_set_bg(color);
-}
-
-/* --- layout helpers (iOS grouped list) --- */
-
-static lv_obj_t *group(lv_obj_t *root, const char *title)
-{
-    lv_obj_t *hdr = lv_label_create(root);
-    lv_label_set_text(hdr, title);
-    lv_obj_set_style_text_color(hdr, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_set_style_pad_left(hdr, 6, LV_PART_MAIN);
-    lv_obj_set_style_pad_top(hdr, 10, LV_PART_MAIN);
-
-    lv_obj_t *card = lv_obj_create(root);
-    lv_obj_set_width(card, LV_PCT(100));
-    lv_obj_set_height(card, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(card, lv_color_hex(0x161b22), LV_PART_MAIN);
-    lv_obj_set_style_border_width(card, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(card, 14, LV_PART_MAIN);
-    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_hor(card, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(card, 6, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(card, 2, LV_PART_MAIN);
-    lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-    return card;
-}
-
-static lv_obj_t *row(lv_obj_t *card, const char *label)
+static lv_obj_t *ctl_row(lv_obj_t *card, const char *label)
 {
     lv_obj_t *r = lv_obj_create(card);
     lv_obj_set_width(r, LV_PCT(100));
@@ -109,12 +74,19 @@ static lv_obj_t *row(lv_obj_t *card, const char *label)
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
-    if (label != NULL) {
-        lv_obj_t *l = lv_label_create(r);
-        lv_label_set_text(l, label);
-        lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-    }
+    lv_obj_t *l = lv_label_create(r);
+    lv_label_set_text(l, label);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     return r;
+}
+
+static lv_obj_t *detail_root(lv_obj_t *root)
+{
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(root, 14, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
+    lv_obj_set_scroll_dir(root, LV_DIR_VER);
+    return make_card(root);
 }
 
 static void join_labels(char *dst, size_t cap, const char *const *items, int n)
@@ -126,55 +98,73 @@ static void join_labels(char *dst, size_t cap, const char *const *items, int n)
     }
 }
 
-static void on_create(lv_obj_t *root)
+/* --- control callbacks --- */
+
+static void brightness_cb(lv_event_t *e)
 {
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 4, LV_PART_MAIN);
-    lv_obj_set_scroll_dir(root, LV_DIR_VER);
+    os_power_set_brightness((int)lv_slider_get_value(lv_event_get_target(e)));
+}
+static void timeout_cb(lv_event_t *e)
+{
+    uint32_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
+    if ((int)sel < OS_POWER_TIMEOUT_COUNT) os_power_set_screen_timeout(OS_POWER_TIMEOUTS[sel]);
+}
+static void rotation_cb(lv_event_t *e)
+{
+    uint32_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
+    if ((int)sel < ROT_COUNT) os_ui_set_rotation_mode(ROT_VALUES[sel]);
+}
+static void language_cb(lv_event_t *e)
+{
+    uint32_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
+    if ((os_lang_t)sel != os_i18n_lang()) os_i18n_apply_restart((os_lang_t)sel);  /* reboots */
+}
+static void swatch_cb(lv_event_t *e)
+{
+    app_launcher_set_bg((uint32_t)(uintptr_t)lv_event_get_user_data(e));
+}
 
-    /* Display */
-    lv_obj_t *disp = group(root, T(T_DISPLAY));
+/* --- detail views --- */
 
-    lv_obj_t *br = row(disp, T(T_BRIGHTNESS));
+static void display_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = detail_root(root);
+
+    lv_obj_t *br = ctl_row(c, T(T_BRIGHTNESS));
     lv_obj_t *slider = lv_slider_create(br);
     lv_obj_set_width(slider, 150);
     lv_slider_set_range(slider, 5, 100);
     lv_slider_set_value(slider, os_power_brightness(), LV_ANIM_OFF);
     lv_obj_add_event_cb(slider, brightness_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *to = row(disp, T(T_SCREEN_OFF));
+    lv_obj_t *to = ctl_row(c, T(T_SCREEN_OFF));
     lv_obj_t *dd = lv_dropdown_create(to);
     lv_obj_set_width(dd, 130);
     char opts[128];
     join_labels(opts, sizeof(opts), OS_POWER_TIMEOUT_LABELS, OS_POWER_TIMEOUT_COUNT);
     lv_dropdown_set_options(dd, opts);
     for (int i = 0; i < OS_POWER_TIMEOUT_COUNT; i++) {
-        if (OS_POWER_TIMEOUTS[i] == os_power_screen_timeout()) {
-            lv_dropdown_set_selected(dd, i);
-            break;
-        }
+        if (OS_POWER_TIMEOUTS[i] == os_power_screen_timeout()) { lv_dropdown_set_selected(dd, i); break; }
     }
     lv_obj_add_event_cb(dd, timeout_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *ro = row(disp, T(T_ROTATION));
+    lv_obj_t *ro = ctl_row(c, T(T_ROTATION));
     lv_obj_t *rot = lv_dropdown_create(ro);
     lv_obj_set_width(rot, 130);
     char ropts[48];
     snprintf(ropts, sizeof(ropts), "%s\n0\n90\n180\n270", T(T_AUTO));
     lv_dropdown_set_options(rot, ropts);
     for (int i = 0; i < ROT_COUNT; i++) {
-        if (ROT_VALUES[i] == os_ui_rotation_mode()) {
-            lv_dropdown_set_selected(rot, i);
-            break;
-        }
+        if (ROT_VALUES[i] == os_ui_rotation_mode()) { lv_dropdown_set_selected(rot, i); break; }
     }
     lv_obj_add_event_cb(rot, rotation_cb, LV_EVENT_VALUE_CHANGED, NULL);
+}
 
-    /* Home — background colour swatches */
-    lv_obj_t *home = group(root, T(T_HOME));
-    lv_obj_t *bgrow = row(home, T(T_HOME_BG));
-    lv_obj_t *sw = lv_obj_create(bgrow);
+static void home_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = detail_root(root);
+    lv_obj_t *r = ctl_row(c, T(T_HOME_BG));
+    lv_obj_t *sw = lv_obj_create(r);
     lv_obj_set_size(sw, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(sw, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(sw, 0, LV_PART_MAIN);
@@ -182,47 +172,138 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_pad_column(sw, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(sw, LV_FLEX_FLOW_ROW);
     lv_obj_remove_flag(sw, LV_OBJ_FLAG_SCROLLABLE);
-    uint32_t cur_bg = app_launcher_bg();
+    uint32_t cur = app_launcher_bg();
     for (int i = 0; i < SWATCH_COUNT; i++) {
         lv_obj_t *dot = lv_obj_create(sw);
         lv_obj_set_size(dot, 28, 28);
         lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, LV_PART_MAIN);
         lv_obj_set_style_bg_color(dot, lv_color_hex(HOME_SWATCHES[i]), LV_PART_MAIN);
         lv_obj_set_style_border_color(dot, lv_color_hex(0x58a6ff), LV_PART_MAIN);
-        lv_obj_set_style_border_width(dot, HOME_SWATCHES[i] == cur_bg ? 2 : 0,
-                                      LV_PART_MAIN);
-        lv_obj_add_event_cb(dot, swatch_cb, LV_EVENT_CLICKED,
-                            (void *)(uintptr_t)HOME_SWATCHES[i]);
+        lv_obj_set_style_border_width(dot, HOME_SWATCHES[i] == cur ? 2 : 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(dot, swatch_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)HOME_SWATCHES[i]);
     }
+}
 
-    /* Language (change reboots) */
-    lv_obj_t *lang_g = group(root, T(T_LANGUAGE));
-    lv_obj_t *lr = row(lang_g, T(T_LANGUAGE));
-    lv_obj_t *lang = lv_dropdown_create(lr);
+static void language_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = detail_root(root);
+    lv_obj_t *r = ctl_row(c, T(T_LANGUAGE));
+    lv_obj_t *lang = lv_dropdown_create(r);
     lv_obj_set_width(lang, 150);
     char lopts[128];
     join_labels(lopts, sizeof(lopts), OS_LANG_LABELS, OS_LANG_COUNT);
     lv_dropdown_set_options(lang, lopts);
     lv_dropdown_set_selected(lang, (uint32_t)os_i18n_lang());
     lv_obj_add_event_cb(lang, language_cb, LV_EVENT_VALUE_CHANGED, NULL);
+}
 
-    /* Info */
+static void info_row(lv_obj_t *c, const char *k, const char *v)
+{
+    lv_obj_t *r = ctl_row(c, k);
+    lv_obj_t *val = lv_label_create(r);
+    lv_label_set_text(val, v);
+    lv_obj_set_style_text_color(val, lv_color_hex(0x7d8590), LV_PART_MAIN);
+}
+static void about_detail(lv_obj_t *root)
+{
     const board_info_t *bi = board_info();
-    lv_obj_t *info = group(root, T(T_INFO));
-    char line[64];
+    lv_obj_t *c = detail_root(root);
+    char line[48];
+    info_row(c, "Model", bi->model);
     snprintf(line, sizeof(line), "%dx%d", bi->screen_w, bi->screen_h);
-    lv_obj_t *r1 = row(info, bi->model);
-    lv_obj_t *v1 = lv_label_create(r1);
-    lv_label_set_text(v1, line);
-    lv_obj_set_style_text_color(v1, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_t *r2 = row(info, "microSD");
-    lv_obj_t *v2 = lv_label_create(r2);
-    lv_label_set_text(v2, bi->sd_mounted ? "mounted" : "-");
-    lv_obj_set_style_text_color(v2, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_t *r3 = row(info, "Aether");
-    lv_obj_t *v3 = lv_label_create(r3);
-    lv_label_set_text(v3, "Phase 1");
-    lv_obj_set_style_text_color(v3, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    info_row(c, "Screen", line);
+    info_row(c, "microSD", bi->sd_mounted ? "mounted" : "-");
+    info_row(c, "Firmware", "Aether (Phase 1)");
+}
+
+static void soon_detail(lv_obj_t *root)
+{
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *l = lv_label_create(root);
+    lv_label_set_text(l, T(T_SOON));
+    lv_obj_set_style_text_color(l, lv_color_hex(0x7d8590), LV_PART_MAIN);
+}
+
+/* --- the section list --- */
+
+typedef struct {
+    int          title;
+    const char  *icon;
+    uint32_t     color;
+    void       (*build)(lv_obj_t *root);
+} section_t;
+
+static const section_t SECTIONS[] = {
+    {T_DISPLAY,  LV_SYMBOL_IMAGE,        0xe3902b, display_detail},
+    {T_SOUND,    LV_SYMBOL_VOLUME_MAX,   0xe5484d, soon_detail},
+    {T_POWER,    LV_SYMBOL_BATTERY_FULL, 0x2f9e44, soon_detail},
+    {T_HOME,     LV_SYMBOL_HOME,         0x7048e8, home_detail},
+    {T_LANGUAGE, LV_SYMBOL_LIST,         0x1f6feb, language_detail},
+    {T_NOTIFS,   LV_SYMBOL_BELL,         0xe5484d, soon_detail},
+    {T_ABOUT,    LV_SYMBOL_SETTINGS,     0x7d8590, about_detail},
+};
+#define SECTION_COUNT ((int)(sizeof(SECTIONS) / sizeof(SECTIONS[0])))
+
+static void section_cb(lv_event_t *e)
+{
+    const section_t *s = (const section_t *)lv_event_get_user_data(e);
+    os_view_t v = {.title = T(s->title), .on_create = s->build, .on_destroy = NULL};
+    os_view_push(&v);
+}
+
+static void add_list_row(lv_obj_t *card, const section_t *s, bool last)
+{
+    lv_obj_t *r = lv_obj_create(card);
+    lv_obj_set_width(r, LV_PCT(100));
+    lv_obj_set_height(r, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_radius(r, 0, LV_PART_MAIN);
+    lv_obj_set_style_border_width(r, last ? 0 : 1, LV_PART_MAIN);
+    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
+    lv_obj_set_style_border_color(r, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(r, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(r, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(r, 10, LV_PART_MAIN);
+    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(r, section_cb, LV_EVENT_CLICKED, (void *)s);
+
+    lv_obj_t *icon = lv_obj_create(r);
+    lv_obj_set_size(icon, 28, 28);
+    lv_obj_set_style_radius(icon, 7, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(icon, lv_color_hex(s->color), LV_PART_MAIN);
+    lv_obj_set_style_border_width(icon, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(icon, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(icon, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *sym = lv_label_create(icon);
+    lv_label_set_text(sym, s->icon);
+    lv_obj_set_style_text_color(sym, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_center(sym);
+
+    lv_obj_t *label = lv_label_create(r);
+    lv_label_set_text(label, T(s->title));
+    lv_obj_set_style_text_color(label, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_flex_grow(label, 1);
+
+    lv_obj_t *chev = lv_label_create(r);
+    lv_label_set_text(chev, LV_SYMBOL_RIGHT);
+    lv_obj_set_style_text_color(chev, lv_color_hex(0x484f58), LV_PART_MAIN);
+}
+
+static void on_create(lv_obj_t *root)
+{
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(root, 14, LV_PART_MAIN);
+    lv_obj_set_scroll_dir(root, LV_DIR_VER);
+
+    lv_obj_t *card = make_card(root);
+    for (int i = 0; i < SECTION_COUNT; i++) {
+        add_list_row(card, &SECTIONS[i], i == SECTION_COUNT - 1);
+    }
 }
 
 static const os_app_t SETTINGS_APP = {
