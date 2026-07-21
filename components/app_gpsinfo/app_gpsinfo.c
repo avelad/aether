@@ -383,7 +383,7 @@ static void tick(lv_timer_t *t)
 
 static void on_create(lv_obj_t *root)
 {
-    svc_gnss_start();
+    svc_gnss_acquire();      /* released on close; the receiver then lingers */
 
     lv_obj_t *tv = lv_tabview_create(root);
     lv_tabview_set_tab_bar_size(tv, 42);
@@ -401,8 +401,9 @@ static void on_create(lv_obj_t *root)
 static void on_destroy(void)
 {
     if (s_timer) { lv_timer_delete(s_timer); s_timer = NULL; }
-    /* The receiver keeps running: Maps wants the fix too, and a warm start
-     * beats re-acquiring every time this app is closed. */
+    /* Drop our hold. svc_gnss keeps the receiver warm for GNSS_LINGER_S so
+     * bouncing in and out of the app doesn't pay for a fresh acquisition. */
+    svc_gnss_release();
     s_sky = s_siglist = s_fix_lbl = NULL;
     s_inview_val = s_inuse_val = NULL;
     memset(s_dots, 0, sizeof(s_dots));
@@ -414,6 +415,7 @@ static const os_app_t GPSINFO_APP = {
     .name = gpsinfo_name,
     .icon = LV_SYMBOL_GPS,
     .color = 0x1f6feb,
+    .needs_gps = true,
     .on_create = on_create,
     .on_destroy = on_destroy,
 };

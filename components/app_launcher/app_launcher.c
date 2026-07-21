@@ -14,6 +14,7 @@
 #include "os_core.h"
 #include "os_i18n.h"
 #include "os_time.h"
+#include "svc_gnss.h"
 
 #define HOME_BG_DEFAULT 0x0e1116
 
@@ -68,9 +69,18 @@ static const char *const NOSD[OS_LANG_COUNT] = {
     [OS_LANG_PT] = "Sem microSD — Ficheiros, Música, Gravador, Câmara e Galeria indisponíveis",
 };
 
-static void sd_banner(lv_obj_t *root)
+static const char *const NOGPS[OS_LANG_COUNT] = {
+    [OS_LANG_EN] = "GPS is off — GPS Info and Maps are unavailable. Turn it on in the control centre.",
+    [OS_LANG_ES] = "GPS desactivado — Info GPS y Mapas no están disponibles. Actívalo en el centro de control.",
+    [OS_LANG_FR] = "GPS désactivé — Info GPS et Cartes indisponibles. Activez-le dans le centre de contrôle.",
+    [OS_LANG_DE] = "GPS aus — GPS-Info und Karten nicht verfügbar. Im Kontrollzentrum einschalten.",
+    [OS_LANG_IT] = "GPS disattivato — Info GPS e Mappe non disponibili. Attivalo nel centro di controllo.",
+    [OS_LANG_PT] = "GPS desligado — Info GPS e Mapas indisponíveis. Ative-o no centro de controlo.",
+};
+
+static void banner(lv_obj_t *root, const char *const table[])
 {
-    const char *msg = NOSD[os_i18n_lang()] ? NOSD[os_i18n_lang()] : NOSD[OS_LANG_EN];
+    const char *msg = table[os_i18n_lang()] ? table[os_i18n_lang()] : table[OS_LANG_EN];
     lv_obj_t *b = lv_obj_create(root);
     lv_obj_set_width(b, LV_PCT(92));
     lv_obj_set_height(b, LV_SIZE_CONTENT);
@@ -141,7 +151,8 @@ static void on_create(lv_obj_t *root)
                               LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_row(cell, 7, LV_PART_MAIN);
         lv_obj_remove_flag(cell, LV_OBJ_FLAG_SCROLLABLE);
-        bool gated = a->needs_sd && !board_sd_mounted();
+        bool gated = (a->needs_sd && !board_sd_mounted()) ||
+                     (a->needs_gps && !svc_gnss_enabled());
         if (gated) lv_obj_set_style_opa(cell, LV_OPA_40, LV_PART_MAIN);
         else lv_obj_add_event_cb(cell, tile_cb, LV_EVENT_CLICKED, (void *)a->id);
 
@@ -165,7 +176,8 @@ static void on_create(lv_obj_t *root)
         lv_obj_set_style_text_color(label, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     }
 
-    if (!board_sd_mounted()) sd_banner(root);
+    if (!board_sd_mounted()) banner(root, NOSD);
+    if (!svc_gnss_enabled()) banner(root, NOGPS);
 
     s_timer = lv_timer_create(tick_cb, 1000, NULL);
     tick_cb(NULL);

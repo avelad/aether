@@ -17,6 +17,7 @@ typedef struct os_app {
     const char *icon;                  /* LVGL symbol, e.g. LV_SYMBOL_GPS       */
     uint32_t    color;                 /* icon-tile accent 0xRRGGBB (0 = default) */
     bool        needs_sd;              /* unavailable while no microSD is mounted */
+    bool        needs_gps;             /* unavailable while GPS is switched off  */
     void (*on_create)(lv_obj_t *root); /* build UI under `root`                 */
     void (*on_destroy)(void);          /* release resources                     */
 } os_app_t;

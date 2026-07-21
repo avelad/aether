@@ -19,6 +19,7 @@
 #include "os_input.h"
 #include "os_setup.h"
 #include "os_lock.h"
+#include "svc_gnss.h"
 #include "svc_net.h"
 #include "app_launcher.h"
 #include "app_compass.h"
@@ -63,6 +64,12 @@ static void start_shell(void)
     os_core_start();
     os_lock_init();  /* lock now if enabled; re-locks on wake */
     svc_net_start(); /* wired Ethernet (base only; no-op elsewhere) */
+
+    /* GNSS supervisor: idle-cheap, powers the receiver only on demand. With no
+     * network there is no SNTP, so the receiver is the only clock source —
+     * ask it for one fix, then it powers itself back down. */
+    svc_gnss_start();
+    if (!svc_net_available()) svc_gnss_request_time_sync();
 
     os_lang_t lang = os_i18n_lang();
     const char *title = WELCOME[lang][0] ? WELCOME[lang][0] : WELCOME[OS_LANG_EN][0];

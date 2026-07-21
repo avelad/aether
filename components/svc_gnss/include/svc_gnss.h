@@ -63,13 +63,38 @@ void           gnss_parser_destroy(gnss_parser_t *p);
 /* Feed raw NMEA; complete sentences update the state as they arrive. */
 void           gnss_parser_feed(gnss_parser_t *p, const char *data, size_t len);
 void           gnss_parser_state(const gnss_parser_t *p, gnss_state_t *out);
+/* UTC calendar fields -> Unix epoch seconds, with no dependence on the current
+ * timezone (newlib has no timegm). Returns 0 when the date is not usable. */
+int64_t gnss_utc_to_epoch(const gnss_state_t *st);
+
 /* Copies up to `max` satellites; returns how many were written. */
 int            gnss_parser_sats(const gnss_parser_t *p, gnss_sat_t *out, int max);
 
-/* Service: background task draining the receiver into a shared snapshot. */
-void svc_gnss_start(void);
+/* --- service + power policy ---
+ * The receiver is a real battery draw, so it only runs when something wants it:
+ *   - a user toggle (control centre) gates everything;
+ *   - apps take a hold while open, and on release the receiver lingers for
+ *     GNSS_LINGER_S so re-entering an app is a warm start, not a re-acquire;
+ *   - at boot it may run briefly, only to set the clock when nothing else can.
+ */
+#define GNSS_LINGER_S 120
+
+void svc_gnss_start(void);          /* start the supervisor task (idle-cheap) */
 void svc_gnss_stop(void);
-bool svc_gnss_running(void);
+bool svc_gnss_running(void);        /* the receiver is powered right now */
+
+/* User preference, persisted. Off means GPS-backed apps stay shut. */
+bool svc_gnss_enabled(void);
+void svc_gnss_set_enabled(bool on);
+
+/* Apps hold the receiver while they need a fix. */
+void svc_gnss_acquire(void);
+void svc_gnss_release(void);
+
+/* Ask for a one-shot clock sync from GNSS (no-op if the clock already looks
+ * set). Call at boot when no network time source is available. */
+void svc_gnss_request_time_sync(void);
+bool svc_gnss_time_synced(void);
 void svc_gnss_state(gnss_state_t *out);
 int  svc_gnss_sats(gnss_sat_t *out, int max);
 

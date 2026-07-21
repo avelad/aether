@@ -226,6 +226,26 @@ static void handle(gnss_parser_t *p, char *line)
     else if (is_type(f[0], "GSV")) do_gsv(p, f, n, talker_of(f[0]));
 }
 
+/* Days from 1970-01-01 to y-m-d (proleptic Gregorian). Hinnant's algorithm —
+ * exact, branch-free, and free of timezone/DST entanglement. */
+static int64_t days_from_civil(int y, unsigned m, unsigned d)
+{
+    y -= m <= 2;
+    const int64_t era = (y >= 0 ? y : y - 399) / 400;
+    const unsigned yoe = (unsigned)(y - era * 400);                  /* [0, 399] */
+    const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;      /* [0, 146096] */
+    return era * 146097 + (int64_t)doe - 719468;
+}
+
+int64_t gnss_utc_to_epoch(const gnss_state_t *st)
+{
+    if (!st || st->year < 1970 || st->month < 1 || st->month > 12 ||
+        st->day < 1 || st->day > 31) return 0;
+    int64_t days = days_from_civil(st->year, (unsigned)st->month, (unsigned)st->day);
+    return days * 86400 + st->hour * 3600 + st->minute * 60 + st->second;
+}
+
 /* --- public --- */
 
 gnss_parser_t *gnss_parser_create(void)

@@ -9,6 +9,7 @@
 #include "os_ctrl.h"
 #include "os_input.h"
 #include "os_notify.h"
+#include "svc_gnss.h"
 #include "os_time.h"
 #include "os_ui.h"
 
@@ -99,8 +100,9 @@ void os_app_open(const char *id)
 {
     const os_app_t *next = os_app_find(id);
     if (next == NULL) return;
-    /* Apps that live on the card stay shut while it is absent. */
+    /* Apps stay shut while the resource they depend on is unavailable. */
     if (next->needs_sd && !board_sd_mounted()) return;
+    if (next->needs_gps && !svc_gnss_enabled()) return;
 
     clear_stack();
     s_current = next;
@@ -213,13 +215,20 @@ static void status_tick(lv_timer_t *t)
 
     /* No card-detect line, so poll. When the card comes or goes, rebuild Home
      * so the SD-gated apps and the banner follow. */
-    static int sd_was = -1;
+    static int sd_was = -1, gps_was = -1;
     int sd_now = board_sd_poll() ? 1 : 0;
-    if (sd_was != -1 && sd_now != sd_was && s_current != NULL &&
-        strcmp(s_current->id, "launcher") == 0) {
-        os_app_reload();
+    int gps_now = svc_gnss_enabled() ? 1 : 0;
+    bool on_home = (s_current != NULL && strcmp(s_current->id, "launcher") == 0);
+
+    if (sd_was != -1 && sd_now != sd_was && on_home) os_app_reload();
+    /* Switching GPS off while a GPS app is open sends you home, so the app
+     * can't sit there with a receiver it is no longer allowed to use. */
+    if (gps_was != -1 && gps_now != gps_was) {
+        if (!gps_now && s_current != NULL && s_current->needs_gps) os_app_home();
+        else if (on_home) os_app_reload();
     }
     sd_was = sd_now;
+    gps_was = gps_now;
 }
 
 static lv_obj_t *bare_row(lv_obj_t *parent, int h, uint32_t bg)

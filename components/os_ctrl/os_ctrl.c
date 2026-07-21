@@ -7,15 +7,16 @@
 #include "os_i18n.h"
 #include "os_power.h"
 #include "os_ui.h"
+#include "svc_gnss.h"
 
-enum { L_ROTLOCK, L_RID, L_MESH, L_SOUND, L_VIBRATE, L_SILENT, L_COUNT };
+enum { L_ROTLOCK, L_RID, L_MESH, L_SOUND, L_VIBRATE, L_SILENT, L_GPS, L_COUNT };
 static const char *const STR[OS_LANG_COUNT][L_COUNT] = {
-    [OS_LANG_EN] = {"Rotate lock", "Remote ID", "Meshtastic", "Sound", "Vibrate", "Silent"},
-    [OS_LANG_ES] = {"Bloq. giro", "Remote ID", "Meshtastic", "Sonido", "Vibración", "Silencio"},
-    [OS_LANG_FR] = {"Verr. rotation", "Remote ID", "Meshtastic", "Son", "Vibreur", "Silencieux"},
-    [OS_LANG_DE] = {"Drehsperre", "Remote ID", "Meshtastic", "Ton", "Vibration", "Lautlos"},
-    [OS_LANG_IT] = {"Blocco rot.", "Remote ID", "Meshtastic", "Suono", "Vibrazione", "Silenzioso"},
-    [OS_LANG_PT] = {"Bloq. rotação", "Remote ID", "Meshtastic", "Som", "Vibração", "Silêncio"},
+    [OS_LANG_EN] = {"Rotate lock", "Remote ID", "Meshtastic", "Sound", "Vibrate", "Silent", "GPS"},
+    [OS_LANG_ES] = {"Bloq. giro", "Remote ID", "Meshtastic", "Sonido", "Vibración", "Silencio", "GPS"},
+    [OS_LANG_FR] = {"Verr. rotation", "Remote ID", "Meshtastic", "Son", "Vibreur", "Silencieux", "GPS"},
+    [OS_LANG_DE] = {"Drehsperre", "Remote ID", "Meshtastic", "Ton", "Vibration", "Lautlos", "GPS"},
+    [OS_LANG_IT] = {"Blocco rot.", "Remote ID", "Meshtastic", "Suono", "Vibrazione", "Silenzioso", "GPS"},
+    [OS_LANG_PT] = {"Bloq. rotação", "Remote ID", "Meshtastic", "Som", "Vibração", "Silêncio", "GPS"},
 };
 static const char *T(int id)
 {
@@ -87,6 +88,12 @@ static void rid_cb(lv_event_t *e)
     bool on = !svc_bg("rid_bg");
     svc_set_bg("rid_bg", on);
     style_tile(lv_event_get_target(e), LV_SYMBOL_GPS, T(L_RID), on, 0x2f9e44);
+}
+static void gps_cb(lv_event_t *e)
+{
+    bool on = !svc_gnss_enabled();
+    svc_gnss_set_enabled(on);
+    style_tile(lv_event_get_target(e), LV_SYMBOL_GPS, T(L_GPS), on, 0x1f6feb);
 }
 static void mesh_cb(lv_event_t *e)
 {
@@ -186,6 +193,17 @@ void os_ctrl_build(lv_obj_t *parent)
     style_tile(rid, LV_SYMBOL_GPS, T(L_RID), svc_bg("rid_bg"), 0x2f9e44);
     lv_obj_t *mesh = make_tile(r2, mesh_cb);
     style_tile(mesh, LV_SYMBOL_WIFI, T(L_MESH), svc_bg("mesh_bg"), 0x7048e8);
+
+    lv_obj_t *r3 = make_row(box);
+    lv_obj_t *gps = make_tile(r3, gps_cb);
+    style_tile(gps, LV_SYMBOL_GPS, T(L_GPS), svc_gnss_enabled(), 0x1f6feb);
+    /* Empty half so the GPS tile keeps the grid's column width. */
+    lv_obj_t *pad = lv_obj_create(r3);
+    lv_obj_set_height(pad, 64);
+    lv_obj_set_flex_grow(pad, 1);
+    lv_obj_set_style_bg_opa(pad, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(pad, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(pad, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 
     make_slider(box, LV_SYMBOL_EYE_OPEN, os_power_brightness(), brightness_cb);
     make_slider(box, LV_SYMBOL_VOLUME_MAX, os_audio_volume(), volume_cb);

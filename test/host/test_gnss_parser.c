@@ -108,9 +108,37 @@ static void test_robustness(void)
     gnss_parser_destroy(p);
 }
 
+static void test_epoch(void)
+{
+    printf("UTC calendar -> epoch (no timezone involvement)\n");
+    gnss_state_t st = {0};
+
+    st.year = 1970; st.month = 1; st.day = 1;
+    CHECK(gnss_utc_to_epoch(&st) == 0, "the epoch itself is 0");
+
+    st.year = 2000; st.month = 1; st.day = 1;
+    CHECK(gnss_utc_to_epoch(&st) == 946684800, "Y2K midnight UTC");
+
+    /* 2024 is a leap year: 29 Feb must exist and land correctly. */
+    st.year = 2024; st.month = 2; st.day = 29;
+    st.hour = 12; st.minute = 34; st.second = 56;
+    CHECK(gnss_utc_to_epoch(&st) == 1709210096, "leap day with time-of-day");
+
+    st.year = 2026; st.month = 7; st.day = 21;
+    st.hour = 9; st.minute = 30; st.second = 0;
+    CHECK(gnss_utc_to_epoch(&st) == 1784626200, "a date from the capture");
+
+    gnss_state_t bad = {0};
+    CHECK(gnss_utc_to_epoch(&bad) == 0, "an unset date yields 0");
+    bad.year = 2026; bad.month = 13; bad.day = 1;
+    CHECK(gnss_utc_to_epoch(&bad) == 0, "an impossible month is rejected");
+    gnss_parser_destroy(NULL);
+}
+
 int main(void)
 {
     test_fix();
+    test_epoch();
     test_satellites();
     test_robustness();
     if (fails == 0) { printf("\nAll GNSS parser tests passed.\n"); return 0; }

@@ -1,42 +1,168 @@
 /*
- * svc_gnss — background task that drains NMEA from the receiver into a parsed
- * snapshot. Apps read the snapshot; nobody else touches the UART.
+ * svc_gnss — owns the receiver and its power policy.
+ *
+ * A single supervisor task runs for the life of the OS. It powers the module
+ * up only while something wants it (a user toggle gates everything; apps take
+ * holds; a boot clock-sync may ask briefly) and idles cheaply otherwise. On the
+ * last release the module lingers for GNSS_LINGER_S so re-opening an app is a
+ * warm start rather than a cold re-acquire.
  */
 #include "svc_gnss.h"
 
 #include <string.h>
+#include <sys/time.h>
+#include <time.h>
 
 #include "board.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "nvs.h"
 
-#define READ_CHUNK 512
+#define READ_CHUNK  512
+#define IDLE_MS     500
+#define SYNC_MAX_S  120           /* give up the boot sync after this */
 
 static gnss_parser_t     *s_parser;
 static SemaphoreHandle_t  s_lock;
 static TaskHandle_t       s_task;
-static volatile bool      s_run;
+
+static bool     s_enabled = true;         /* user toggle, persisted */
+static int      s_holds;                  /* apps currently needing a fix */
+static int64_t  s_linger_until_us;
+static bool     s_sync_pending;
+static bool     s_synced;
+static int64_t  s_sync_deadline_us;
+static bool     s_powered;
 
 static void lock(void)   { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
+
+/* --- preference --- */
+
+static void save_pref(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("gnss", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "en", s_enabled ? 1 : 0);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+static void load_pref(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("gnss", NVS_READONLY, &h) == ESP_OK) {
+        int32_t v = 1;
+        if (nvs_get_i32(h, "en", &v) == ESP_OK) s_enabled = (v != 0);
+        nvs_close(h);
+    }
+}
+
+bool svc_gnss_enabled(void) { return s_enabled; }
+
+void svc_gnss_set_enabled(bool on)
+{
+    if (s_enabled == on) return;
+    s_enabled = on;
+    save_pref();
+    if (!on) {                    /* drop everything immediately */
+        s_holds = 0;
+        s_linger_until_us = 0;
+        s_sync_pending = false;
+    }
+}
+
+/* --- holds --- */
+
+void svc_gnss_acquire(void)
+{
+    s_holds++;
+    s_linger_until_us = 0;
+}
+
+void svc_gnss_release(void)
+{
+    if (s_holds > 0) s_holds--;
+    if (s_holds == 0) {
+        /* Keep it warm briefly: closing and reopening an app should not pay
+         * for a fresh acquisition. */
+        s_linger_until_us = esp_timer_get_time() + (int64_t)GNSS_LINGER_S * 1000000;
+    }
+}
+
+void svc_gnss_request_time_sync(void)
+{
+    if (s_synced || !s_enabled) return;
+    s_sync_pending = true;
+    s_sync_deadline_us = esp_timer_get_time() + (int64_t)SYNC_MAX_S * 1000000;
+}
+
+bool svc_gnss_time_synced(void) { return s_synced; }
+
+/* --- policy --- */
+
+static bool should_power(void)
+{
+    if (!s_enabled) return false;
+    if (s_holds > 0) return true;
+    if (s_sync_pending && esp_timer_get_time() < s_sync_deadline_us) return true;
+    return esp_timer_get_time() < s_linger_until_us;
+}
+
+/* Set the system clock from a GNSS fix (UTC). os_time's timezone handling
+ * turns that into local time everywhere else. */
+static void try_time_sync(void)
+{
+    if (!s_sync_pending) return;
+
+    gnss_state_t st;
+    lock();
+    gnss_parser_state(s_parser, &st);
+    unlock();
+
+    if (!st.valid || st.year < 2024) return;      /* no usable date yet */
+
+    /* The fix is UTC. newlib has no timegm, and mktime would fold in whatever
+     * timezone is loaded, so the conversion is done arithmetically. */
+    int64_t utc = gnss_utc_to_epoch(&st);
+    if (utc <= 0) return;
+
+    struct timeval tv = { .tv_sec = (time_t)utc, .tv_usec = 0 };
+    settimeofday(&tv, NULL);
+    s_synced = true;
+    s_sync_pending = false;
+}
 
 static void gnss_task(void *arg)
 {
     (void)arg;
     char buf[READ_CHUNK];
 
-    while (s_run) {
-        size_t n = board_gps_read(buf, sizeof(buf));
-        if (n == 0) { vTaskDelay(pdMS_TO_TICKS(100)); continue; }
-        lock();
-        gnss_parser_feed(s_parser, buf, n);
-        unlock();
-    }
+    for (;;) {
+        bool want = should_power();
 
-    board_gps_stop();
-    s_task = NULL;
-    vTaskDelete(NULL);
+        if (want && !s_powered) {
+            s_powered = board_gps_start();
+        } else if (!want && s_powered) {
+            board_gps_stop();
+            s_powered = false;
+        }
+
+        if (!s_powered) { vTaskDelay(pdMS_TO_TICKS(IDLE_MS)); continue; }
+
+        size_t n = board_gps_read(buf, sizeof(buf));
+        if (n > 0) {
+            lock();
+            gnss_parser_feed(s_parser, buf, n);
+            unlock();
+            try_time_sync();
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(100));
+        }
+    }
 }
 
 void svc_gnss_start(void)
@@ -44,18 +170,22 @@ void svc_gnss_start(void)
     if (s_task) return;
     if (!board_gps_available()) return;
 
+    load_pref();
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
     if (!s_parser) s_parser = gnss_parser_create();
     if (!s_parser) return;
 
-    if (!board_gps_start()) return;
-    s_run = true;
     xTaskCreate(gnss_task, "gnss", 4096, NULL, 3, &s_task);
 }
 
-void svc_gnss_stop(void) { s_run = false; }
+void svc_gnss_stop(void)
+{
+    s_holds = 0;
+    s_linger_until_us = 0;
+    s_sync_pending = false;
+}
 
-bool svc_gnss_running(void) { return s_task != NULL; }
+bool svc_gnss_running(void) { return s_powered; }
 
 void svc_gnss_state(gnss_state_t *out)
 {
