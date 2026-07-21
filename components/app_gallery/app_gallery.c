@@ -20,25 +20,26 @@
 
 #define DCIM_DIR    "/sdcard/DCIM"
 #define ROOT_DIR    "/sdcard"
-#define MAX_IMAGES  128
+#define MAX_IMAGES  512
+#define PAGE        60   /* rows rendered per chunk */
 #define NAME_LEN    64
 #define PATHBUF     256
 #define IMG_MAX     (4 * 1024 * 1024)   /* refuse absurd files */
 
-enum { G_NAME, G_NOSD, G_EMPTY, G_DELETE, G_LOADFAIL, G_COUNT };
+enum { G_NAME, G_NOSD, G_EMPTY, G_DELETE, G_LOADFAIL, G_MORE, G_COUNT };
 static const char *const STR[OS_LANG_COUNT][G_COUNT] = {
     [OS_LANG_EN] = {"Gallery", "microSD not mounted", "No images", "Delete",
-                    "Can't display this image"},
+                    "Can't display this image", "Show more"},
     [OS_LANG_ES] = {"Galería", "microSD no montada", "Sin imágenes", "Borrar",
-                    "No se puede mostrar esta imagen"},
+                    "No se puede mostrar esta imagen", "Mostrar más"},
     [OS_LANG_FR] = {"Galerie", "microSD non montée", "Aucune image", "Supprimer",
-                    "Impossible d'afficher cette image"},
+                    "Impossible d'afficher cette image", "Afficher plus"},
     [OS_LANG_DE] = {"Galerie", "microSD nicht eingebunden", "Keine Bilder", "Löschen",
-                    "Bild kann nicht angezeigt werden"},
+                    "Bild kann nicht angezeigt werden", "Mehr anzeigen"},
     [OS_LANG_IT] = {"Galleria", "microSD non montata", "Nessuna immagine", "Elimina",
-                    "Impossibile mostrare questa immagine"},
+                    "Impossibile mostrare questa immagine", "Mostra altro"},
     [OS_LANG_PT] = {"Galeria", "microSD não montada", "Sem imagens", "Eliminar",
-                    "Não é possível mostrar esta imagem"},
+                    "Não é possível mostrar esta imagem", "Mostrar mais"},
 };
 static const char *T(int id)
 {
@@ -55,6 +56,8 @@ static long s_sizes[MAX_IMAGES];
 static int  s_count;
 static int  s_index;                    /* image open in the viewer */
 static char s_pending[PATHBUF * 2];   /* set by app_gallery_show() */
+static int  s_shown;                  /* rows currently rendered */
+static lv_obj_t *s_list;
 
 static bool is_image(const char *name)
 {
@@ -314,20 +317,24 @@ static void human_size(long b, char *out, size_t n)
     else snprintf(out, n, "%.1f MB", b / (1024.0 * 1024.0));
 }
 
-static void on_create(lv_obj_t *root)
+static void render_list(void);
+
+static void more_cb(lv_event_t *e)
 {
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
-    lv_obj_set_scroll_dir(root, LV_DIR_VER);
+    (void)e;
+    s_shown += PAGE;
+    render_list();
+}
 
-    scan_library();
+/* Rows are real LVGL objects, so only a page of them exists at a time. */
+static void render_list(void)
+{
+    if (!s_list) return;
+    lv_obj_clean(s_list);
 
-    if (!board_sd_mounted()) { message(root, T(G_NOSD)); return; }
-    if (s_count == 0) { message(root, T(G_EMPTY)); return; }
-
-    for (int i = 0; i < s_count; i++) {
-        lv_obj_t *row = lv_button_create(root);
+    int upto = s_count < s_shown ? s_count : s_shown;
+    for (int i = 0; i < upto; i++) {
+        lv_obj_t *row = lv_button_create(s_list);
         lv_obj_set_width(row, LV_PCT(100));
         lv_obj_set_height(row, LV_SIZE_CONTENT);
         lv_obj_set_style_bg_color(row, lv_color_hex(0x161b22), LV_PART_MAIN);
@@ -358,6 +365,41 @@ static void on_create(lv_obj_t *root)
         lv_obj_set_style_text_color(szl, lv_color_hex(0x7d8590), LV_PART_MAIN);
     }
 
+    if (s_count > upto) {
+        lv_obj_t *more = lv_button_create(s_list);
+        lv_obj_set_width(more, LV_PCT(100));
+        lv_obj_set_style_bg_color(more, lv_color_hex(0x21262d), LV_PART_MAIN);
+        lv_obj_set_style_radius(more, 10, LV_PART_MAIN);
+        lv_obj_add_event_cb(more, more_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *l = lv_label_create(more);
+        lv_label_set_text_fmt(l, "%s  (%d/%d)", T(G_MORE), upto, s_count);
+        lv_obj_center(l);
+    }
+}
+
+static void on_create(lv_obj_t *root)
+{
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
+
+    scan_library();
+
+    if (!board_sd_mounted()) { message(root, T(G_NOSD)); return; }
+    if (s_count == 0) { message(root, T(G_EMPTY)); return; }
+
+    s_list = lv_obj_create(root);
+    lv_obj_set_width(s_list, LV_PCT(100));
+    lv_obj_set_flex_grow(s_list, 1);
+    lv_obj_set_style_bg_opa(s_list, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_list, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_list, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_list, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
+
+    s_shown = PAGE;
+    render_list();
+
     /* Opened via app_gallery_show(): jump straight to that image. */
     if (s_pending[0]) {
         const char *base = strrchr(s_pending, '/');
@@ -369,7 +411,7 @@ static void on_create(lv_obj_t *root)
     }
 }
 
-static void on_destroy(void) { viewer_destroy(); }
+static void on_destroy(void) { viewer_destroy(); s_list = NULL; }
 
 static const os_app_t GALLERY_APP = {
     .id = "gallery",

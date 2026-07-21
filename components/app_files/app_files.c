@@ -18,21 +18,22 @@
 #define ROOT_DIR   "/sdcard"
 #define PATHBUF    256
 #define TEXT_CAP   4096
+#define PAGE       60     /* rows rendered per chunk (LVGL has no virtual list) */
 
-enum { T_FILES, T_NOSD, T_EMPTY, T_DELETE, T_SIZE, T_TRUNC, T_BINARY, T_COUNT };
+enum { T_FILES, T_NOSD, T_EMPTY, T_DELETE, T_SIZE, T_TRUNC, T_BINARY, T_MORE, T_COUNT };
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
     [OS_LANG_EN] = {"Files", "microSD not mounted", "Empty folder", "Delete",
-                    "Size", "\xE2\x80\xA6 (truncated)", "No preview (binary file)"},
+                    "Size", "\xE2\x80\xA6 (truncated)", "No preview (binary file)", "Show more"},
     [OS_LANG_ES] = {"Archivos", "microSD no montada", "Carpeta vacía", "Borrar",
-                    "Tamaño", "\xE2\x80\xA6 (truncado)", "Sin vista previa (binario)"},
+                    "Tamaño", "\xE2\x80\xA6 (truncado)", "Sin vista previa (binario)", "Mostrar más"},
     [OS_LANG_FR] = {"Fichiers", "microSD non montée", "Dossier vide", "Supprimer",
-                    "Taille", "\xE2\x80\xA6 (tronqué)", "Aperçu indisponible (binaire)"},
+                    "Taille", "\xE2\x80\xA6 (tronqué)", "Aperçu indisponible (binaire)", "Afficher plus"},
     [OS_LANG_DE] = {"Dateien", "microSD nicht eingebunden", "Leerer Ordner", "Löschen",
-                    "Größe", "\xE2\x80\xA6 (gekürzt)", "Keine Vorschau (Binärdatei)"},
+                    "Größe", "\xE2\x80\xA6 (gekürzt)", "Keine Vorschau (Binärdatei)", "Mehr anzeigen"},
     [OS_LANG_IT] = {"File", "microSD non montata", "Cartella vuota", "Elimina",
-                    "Dimensione", "\xE2\x80\xA6 (troncato)", "Nessuna anteprima (binario)"},
+                    "Dimensione", "\xE2\x80\xA6 (troncato)", "Nessuna anteprima (binario)", "Mostra altro"},
     [OS_LANG_PT] = {"Ficheiros", "microSD não montada", "Pasta vazia", "Eliminar",
-                    "Tamanho", "\xE2\x80\xA6 (truncado)", "Sem pré-visualização (binário)"},
+                    "Tamanho", "\xE2\x80\xA6 (truncado)", "Sem pré-visualização (binário)", "Mostrar mais"},
 };
 static const char *T(int id)
 {
@@ -47,8 +48,10 @@ static lv_obj_t  *s_list;
 static lv_obj_t  *s_path_lbl;
 static lv_obj_t  *s_up_btn;
 static char       s_textbuf[TEXT_CAP + 8];
+static int        s_shown;    /* rows currently rendered in this folder */
 
 static void populate_list(void);
+static void more_cb(lv_event_t *e);
 
 /* --- helpers --- */
 
@@ -150,6 +153,7 @@ static void row_cb(lv_event_t *e)
     if (stat(full, &st) != 0) return;
     if (S_ISDIR(st.st_mode)) {
         strlcpy(s_path, full, sizeof(s_path));
+        s_shown = PAGE;
         populate_list();
         update_header();
     } else {
@@ -220,7 +224,7 @@ static void populate_list(void)
     DIR *d = opendir(s_path);
     if (!d) { add_message(T(T_EMPTY)); return; }
 
-    int count = 0;
+    int total = 0, added = 0;
     for (int pass = 0; pass < 2; pass++) {  /* dirs first, then files */
         rewinddir(d);
         struct dirent *e;
@@ -233,12 +237,32 @@ static void populate_list(void)
             if (stat(full, &st) != 0) continue;
             bool isdir = S_ISDIR(st.st_mode);
             if ((pass == 0) != isdir) continue;
-            add_row(e->d_name, full, isdir, isdir ? 0 : (long)st.st_size);
-            count++;
+            total++;
+            if (added < s_shown) {
+                add_row(e->d_name, full, isdir, isdir ? 0 : (long)st.st_size);
+                added++;
+            }
         }
     }
     closedir(d);
-    if (count == 0) add_message(T(T_EMPTY));
+    if (total == 0) { add_message(T(T_EMPTY)); return; }
+    if (total > added) {
+        lv_obj_t *more = lv_button_create(s_list);
+        lv_obj_set_width(more, LV_PCT(100));
+        lv_obj_set_style_bg_color(more, lv_color_hex(0x21262d), LV_PART_MAIN);
+        lv_obj_set_style_radius(more, 10, LV_PART_MAIN);
+        lv_obj_add_event_cb(more, more_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *l = lv_label_create(more);
+        lv_label_set_text_fmt(l, "%s  (%d/%d)", T(T_MORE), added, total);
+        lv_obj_center(l);
+    }
+}
+
+static void more_cb(lv_event_t *e)
+{
+    (void)e;
+    s_shown += PAGE;
+    populate_list();
 }
 
 static void up_cb(lv_event_t *e)
@@ -248,6 +272,7 @@ static void up_cb(lv_event_t *e)
     char *slash = strrchr(s_path, '/');
     if (slash && slash != s_path) *slash = '\0';
     if (strlen(s_path) < strlen(ROOT_DIR)) strcpy(s_path, ROOT_DIR);
+    s_shown = PAGE;
     populate_list();
     update_header();
 }
@@ -255,6 +280,7 @@ static void up_cb(lv_event_t *e)
 static void on_create(lv_obj_t *root)
 {
     strlcpy(s_path, ROOT_DIR, sizeof(s_path));
+    s_shown = PAGE;
 
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);

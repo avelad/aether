@@ -44,6 +44,12 @@ CONFIG_LV_FONT_MONTSERRAT_20=y
 CONFIG_LV_FONT_MONTSERRAT_28=y
 CONFIG_LV_FONT_MONTSERRAT_48=y
 
+# LVGL allocates every object/style from its own pool. The builtin one is a
+# fixed 64 KB array in internal RAM and asserts (panics) when exhausted, which
+# a few hundred list rows can do. Use the C library allocator instead so widgets
+# come from the ESP heap, which includes PSRAM.
+CONFIG_LV_USE_CLIB_MALLOC=y
+
 # Image decoders — needed to render embedded MP3 cover art (ID3 APIC), which is
 # almost always JPEG, occasionally PNG. Both accept encoded data from memory.
 CONFIG_LV_USE_TJPGD=y
