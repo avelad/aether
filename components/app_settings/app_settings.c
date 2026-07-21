@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <dirent.h>
+#include <unistd.h>
 #include <sys/stat.h>
 #include <time.h>
 
@@ -27,6 +28,7 @@
 #include "os_ui.h"
 #include "svc_gnss.h"
 #include "svc_net.h"
+#include "svc_tiles.h"
 
 enum {
     T_NAME, T_DISPLAY, T_BRIGHTNESS, T_SCREEN_OFF, T_ROTATION, T_AUTO,
@@ -97,7 +99,8 @@ enum {
     D_GPS_EN, D_CONS, D_RATE, D_RESTART, D_HOT, D_WARM, D_COLD, D_GNSS_STATE,
     D_TILE_SRC, D_TILE_NONE, D_TILE_USED, D_TILE_HINT,
     D_VOLUME, D_RINGER, D_R_SOUND, D_R_VIB, D_R_SIL, D_HAPTIC, D_HAPTIC_KEYS,
-    D_HAPTIC_STR, D_NO_HAPTIC, D_ROTLOCK, D_RID_BG, D_MESH_BG, D_COUNT
+    D_HAPTIC_STR, D_NO_HAPTIC, D_ROTLOCK, D_RID_BG, D_MESH_BG,
+    D_DL, D_DL_URL, D_DL_KEY, D_DL_STATS, D_DL_NOTE, D_CLEAR, D_CLEAR_OK, D_COUNT
 };
 static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
     [OS_LANG_EN] = {"24-hour clock", "Time zone", "Date format", "Status",
@@ -112,7 +115,10 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Tile source", "No tiles on the card", "Tiles on card",
                     "Build a tile tree with tools/fetch-tiles.py and copy it to /sdcard/maps.",
                     "Volume", "Ringer", "Sound", "Vibrate", "Silent", "Haptics", "Vibrate on keypress",
-                    "Strength", "No haptic actuator", "Rotation lock", "Remote ID", "Meshtastic"},
+                    "Strength", "No haptic actuator", "Rotation lock", "Remote ID", "Meshtastic",
+                    "Download tiles", "Tile URL", "API key", "Queue / done / failed",
+                    "The URL must serve JPEG tiles; PNG cannot be decoded in hardware and is rejected. Downloading is off until you set a URL you are entitled to use.",
+                    "Delete cached tiles", "Tap again to delete"},
     [OS_LANG_ES] = {"Reloj de 24 horas", "Zona horaria", "Formato de fecha", "Estado",
                     "Cargando", "Con batería", "Cargada", "Carga", "Salud", "Ciclos",
                     "Tiempo para carga completa", "Tiempo restante", "Última carga",
@@ -125,7 +131,10 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Origen de teselas", "Sin teselas en la tarjeta", "Teselas en la tarjeta",
                     "Genera el árbol con tools/fetch-tiles.py y cópialo a /sdcard/maps.",
                     "Volumen", "Timbre", "Sonido", "Vibración", "Silencio", "Háptica", "Vibrar al teclear",
-                    "Intensidad", "Sin actuador háptico", "Bloqueo de giro", "Remote ID", "Meshtastic"},
+                    "Intensidad", "Sin actuador háptico", "Bloqueo de giro", "Remote ID", "Meshtastic",
+                    "Descargar teselas", "URL de teselas", "Clave API", "Cola / hechas / fallidas",
+                    "La URL debe servir teselas JPEG; el PNG no se puede decodificar por hardware y se rechaza. La descarga está apagada hasta que pongas una URL que tengas derecho a usar.",
+                    "Borrar teselas en caché", "Toca de nuevo para borrar"},
     [OS_LANG_FR] = {"Horloge 24 heures", "Fuseau horaire", "Format de date", "État",
                     "En charge", "Sur batterie", "Chargée", "Charge", "Santé", "Cycles",
                     "Temps avant charge complète", "Temps restant", "Dernière charge",
@@ -138,7 +147,10 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Source des tuiles", "Aucune tuile sur la carte", "Tuiles sur la carte",
                     "Générez l'arborescence avec tools/fetch-tiles.py et copiez-la dans /sdcard/maps.",
                     "Volume", "Sonnerie", "Son", "Vibreur", "Silencieux", "Retour haptique", "Vibrer à la frappe",
-                    "Intensité", "Pas d'actionneur haptique", "Verrouillage de rotation", "Remote ID", "Meshtastic"},
+                    "Intensité", "Pas d'actionneur haptique", "Verrouillage de rotation", "Remote ID", "Meshtastic",
+                    "Télécharger les tuiles", "URL des tuiles", "Clé API", "File / faites / échouées",
+                    "L'URL doit servir des tuiles JPEG ; le PNG ne peut pas être décodé en matériel et est rejeté. Le téléchargement reste désactivé tant qu'aucune URL autorisée n'est fournie.",
+                    "Supprimer les tuiles en cache", "Touchez à nouveau pour supprimer"},
     [OS_LANG_DE] = {"24-Stunden-Uhr", "Zeitzone", "Datumsformat", "Status",
                     "Lädt", "Akkubetrieb", "Voll", "Ladung", "Zustand", "Zyklen",
                     "Zeit bis voll", "Restzeit", "Zuletzt geladen", "Unbekannt",
@@ -151,7 +163,10 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Kachelquelle", "Keine Kacheln auf der Karte", "Kacheln auf der Karte",
                     "Baum mit tools/fetch-tiles.py erzeugen und nach /sdcard/maps kopieren.",
                     "Lautstärke", "Klingelton", "Ton", "Vibration", "Lautlos", "Haptik", "Bei Tastendruck vibrieren",
-                    "Stärke", "Kein haptischer Aktor", "Rotationssperre", "Remote ID", "Meshtastic"},
+                    "Stärke", "Kein haptischer Aktor", "Rotationssperre", "Remote ID", "Meshtastic",
+                    "Kacheln herunterladen", "Kachel-URL", "API-Schlüssel", "Warteschlange / fertig / Fehler",
+                    "Die URL muss JPEG-Kacheln liefern; PNG lässt sich nicht in Hardware dekodieren und wird abgelehnt. Der Download bleibt aus, bis eine zulässige URL eingetragen ist.",
+                    "Zwischengespeicherte Kacheln löschen", "Zum Löschen erneut tippen"},
     [OS_LANG_IT] = {"Orologio 24 ore", "Fuso orario", "Formato data", "Stato",
                     "In carica", "A batteria", "Completa", "Carica", "Salute", "Cicli",
                     "Tempo alla carica completa", "Tempo rimanente", "Ultima carica",
@@ -164,7 +179,10 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Origine tessere", "Nessuna tessera sulla scheda", "Tessere sulla scheda",
                     "Genera l'albero con tools/fetch-tiles.py e copialo in /sdcard/maps.",
                     "Volume", "Suoneria", "Suono", "Vibrazione", "Silenzioso", "Feedback aptico", "Vibra alla digitazione",
-                    "Intensità", "Nessun attuatore aptico", "Blocco rotazione", "Remote ID", "Meshtastic"},
+                    "Intensità", "Nessun attuatore aptico", "Blocco rotazione", "Remote ID", "Meshtastic",
+                    "Scarica tessere", "URL tessere", "Chiave API", "Coda / fatte / fallite",
+                    "L'URL deve servire tessere JPEG; il PNG non è decodificabile in hardware e viene rifiutato. Il download resta spento finché non inserisci un URL che hai diritto di usare.",
+                    "Elimina tessere in cache", "Tocca di nuovo per eliminare"},
     [OS_LANG_PT] = {"Relógio de 24 horas", "Fuso horário", "Formato de data", "Estado",
                     "A carregar", "Com bateria", "Completa", "Carga", "Saúde", "Ciclos",
                     "Tempo até completa", "Tempo restante", "Última carga", "Desconhecido",
@@ -177,7 +195,10 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Origem dos mosaicos", "Sem mosaicos no cartão", "Mosaicos no cartão",
                     "Gera a árvore com tools/fetch-tiles.py e copia para /sdcard/maps.",
                     "Volume", "Toque", "Som", "Vibração", "Silêncio", "Retorno tátil", "Vibrar ao escrever",
-                    "Intensidade", "Sem atuador tátil", "Bloqueio de rotação", "Remote ID", "Meshtastic"},
+                    "Intensidade", "Sem atuador tátil", "Bloqueio de rotação", "Remote ID", "Meshtastic",
+                    "Descarregar mosaicos", "URL dos mosaicos", "Chave API", "Fila / feitos / falhados",
+                    "O URL tem de servir mosaicos JPEG; PNG não é descodificável por hardware e é rejeitado. A descarga fica desligada até indicares um URL que tenhas direito a usar.",
+                    "Apagar mosaicos em cache", "Toca novamente para apagar"},
 };
 static const char *D(int id)
 {
@@ -888,6 +909,59 @@ static void tile_usage(const char *dir, int depth, int *count, uint64_t *bytes)
     closedir(d);
 }
 
+static lv_obj_t *s_url_ta;
+static lv_obj_t *s_key_ta;
+
+static void dl_en_cb(lv_event_t *e)
+{
+    svc_tiles_set_enabled(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+static void url_done_cb(lv_event_t *e)
+{
+    svc_tiles_set_url(lv_textarea_get_text(lv_event_get_target(e)));
+}
+static void key_done_cb(lv_event_t *e)
+{
+    svc_tiles_set_apikey(lv_textarea_get_text(lv_event_get_target(e)));
+}
+
+/* Depth-first delete of the cached tree for the active source. */
+static void rm_tree(const char *dir, int depth)
+{
+    if (depth > 4) return;
+    DIR *d = opendir(dir);
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.') continue;
+        char sub[512];
+        if (snprintf(sub, sizeof(sub), "%s/%s", dir, e->d_name) >= (int)sizeof(sub)) continue;
+        struct stat st;
+        if (stat(sub, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) rm_tree(sub, depth + 1);
+        else remove(sub);
+    }
+    closedir(d);
+    rmdir(dir);
+}
+
+static void clear_tiles_cb(lv_event_t *e)
+{
+    lv_obj_t *btn = lv_event_get_target(e);
+    lv_obj_t *lbl = lv_obj_get_child(btn, 0);
+    /* This can delete tiles the user put there by hand, so make it deliberate. */
+    if (!lv_obj_has_state(btn, LV_STATE_USER_1)) {
+        lv_obj_add_state(btn, LV_STATE_USER_1);
+        lv_obj_set_style_bg_color(btn, lv_color_hex(0xda3633), LV_PART_MAIN);
+        lv_label_set_text(lbl, D(D_CLEAR_OK));
+        return;
+    }
+    char dir[320];
+    snprintf(dir, sizeof(dir), "%s/%s", MAPS_ROOT, svc_tiles_source());
+    rm_tree(dir, 0);
+    os_view_pop();
+}
+
 static void maps_detail(lv_obj_t *root)
 {
     lv_obj_t *c = detail_root(root);
@@ -929,8 +1003,55 @@ static void maps_detail(lv_obj_t *root)
     snprintf(v, sizeof(v), "%d  ·  %.1f MB", count, (double)bytes / (1024.0 * 1024.0));
     info_row(c, D(D_TILE_USED), v);
 
+    /* --- downloads --- */
+
+    lv_obj_t *dr = ctl_row(c, D(D_DL));
+    lv_obj_t *dsw = lv_switch_create(dr);
+    if (svc_tiles_enabled()) lv_obj_add_state(dsw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(dsw, dl_en_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *ul = lv_label_create(c);
+    lv_label_set_text(ul, D(D_DL_URL));
+    lv_obj_set_style_text_color(ul, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_pad_top(ul, 6, LV_PART_MAIN);
+
+    s_url_ta = lv_textarea_create(c);
+    lv_obj_set_width(s_url_ta, LV_PCT(100));
+    lv_textarea_set_one_line(s_url_ta, true);
+    lv_textarea_set_placeholder_text(s_url_ta, "https://…/{z}/{x}/{y}.jpg");
+    lv_textarea_set_text(s_url_ta, svc_tiles_url());
+    lv_obj_add_event_cb(s_url_ta, url_done_cb, LV_EVENT_DEFOCUSED, NULL);
+    os_input_bind(s_url_ta);
+
+    lv_obj_t *kl = lv_label_create(c);
+    lv_label_set_text(kl, D(D_DL_KEY));
+    lv_obj_set_style_text_color(kl, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+    s_key_ta = lv_textarea_create(c);
+    lv_obj_set_width(s_key_ta, LV_PCT(100));
+    lv_textarea_set_one_line(s_key_ta, true);
+    lv_textarea_set_placeholder_text(s_key_ta, "{apikey}");
+    lv_textarea_set_text(s_key_ta, svc_tiles_apikey());
+    lv_obj_add_event_cb(s_key_ta, key_done_cb, LV_EVENT_DEFOCUSED, NULL);
+    os_input_bind(s_key_ta);
+
+    tiles_stats_t ts;
+    svc_tiles_stats(&ts);
+    char sv[48];
+    snprintf(sv, sizeof(sv), "%d / %d / %d", ts.pending, ts.done, ts.failed + ts.rejected);
+    info_row(c, D(D_DL_STATS), sv);
+
+    lv_obj_t *clr = lv_button_create(c);
+    lv_obj_set_width(clr, LV_PCT(100));
+    lv_obj_set_style_bg_color(clr, lv_color_hex(0x8e2a2a), LV_PART_MAIN);
+    lv_obj_set_style_radius(clr, 10, LV_PART_MAIN);
+    lv_obj_add_event_cb(clr, clear_tiles_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *cl = lv_label_create(clr);
+    lv_label_set_text_fmt(cl, "%s  %s", LV_SYMBOL_TRASH, D(D_CLEAR));
+    lv_obj_center(cl);
+
     lv_obj_t *hint = lv_label_create(c);
-    lv_label_set_text(hint, D(D_TILE_HINT));
+    lv_label_set_text(hint, D(D_DL_NOTE));
     lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(hint, LV_PCT(100));
     lv_obj_set_style_text_color(hint, lv_color_hex(0x7d8590), LV_PART_MAIN);

@@ -24,6 +24,7 @@
 #include "os_core.h"
 #include "os_i18n.h"
 #include "svc_gnss.h"
+#include "svc_tiles.h"
 
 #define MAPS_ROOT   "/sdcard/maps"
 #define TILE_PX     256
@@ -33,20 +34,20 @@
 #define ZOOM_MAX    19
 #define PATHBUF     320
 
-enum { M_NAME, M_NOSD, M_NOTILES, M_NOFIX, M_ATTRIB, M_COUNT };
+enum { M_NAME, M_NOSD, M_NOTILES, M_NOFIX, M_ATTRIB, M_FETCHING, M_COUNT };
 static const char *const STR[OS_LANG_COUNT][M_COUNT] = {
     [OS_LANG_EN] = {"Maps", "microSD not mounted", "No tiles on the card",
-                    "Waiting for a fix", "© OpenStreetMap contributors"},
+                    "Waiting for a fix", "© OpenStreetMap contributors", "Downloading"},
     [OS_LANG_ES] = {"Mapas", "microSD no montada", "Sin teselas en la tarjeta",
-                    "Esperando cobertura", "© OpenStreetMap contributors"},
+                    "Esperando cobertura", "© OpenStreetMap contributors", "Descargando"},
     [OS_LANG_FR] = {"Cartes", "microSD non montée", "Aucune tuile sur la carte",
-                    "En attente d'un fix", "© OpenStreetMap contributors"},
+                    "En attente d'un fix", "© OpenStreetMap contributors", "Téléchargement"},
     [OS_LANG_DE] = {"Karten", "microSD nicht eingebunden", "Keine Kacheln auf der Karte",
-                    "Warte auf Fix", "© OpenStreetMap contributors"},
+                    "Warte auf Fix", "© OpenStreetMap contributors", "Lädt herunter"},
     [OS_LANG_IT] = {"Mappe", "microSD non montata", "Nessuna tessera sulla scheda",
-                    "In attesa del fix", "© OpenStreetMap contributors"},
+                    "In attesa del fix", "© OpenStreetMap contributors", "Scaricando"},
     [OS_LANG_PT] = {"Mapas", "microSD não montada", "Sem mosaicos no cartão",
-                    "À espera de fix", "© OpenStreetMap contributors"},
+                    "À espera de fix", "© OpenStreetMap contributors", "A descarregar"},
 };
 static const char *T(int id)
 {
@@ -77,6 +78,7 @@ typedef struct {
 static tile_t   s_cache[CACHE_MAX];
 static uint32_t s_clock;
 static char     s_source[32] = "osm";
+static uint32_t s_seen_gen;
 
 static tile_t *cache_find(int z, int x, int y)
 {
@@ -169,6 +171,10 @@ static bool s_have_tiles;
 
 static void check_tiles_present(void)
 {
+    /* The download service owns the source name; follow it so cached and
+     * freshly fetched tiles land in the same tree. */
+    if (svc_tiles_source() && svc_tiles_source()[0])
+        strlcpy(s_source, svc_tiles_source(), sizeof(s_source));
     s_have_tiles = false;
     DIR *d = opendir(MAPS_ROOT);
     if (!d) return;
@@ -219,7 +225,11 @@ static void draw(void)
             if (dx == 0 && dy == 0) { /* keeps the centre honest */ }
 
             tile_t *t = tile_get(s_zoom, tx, ty);
-            if (!t) { missing++; continue; }
+            if (!t) {
+                missing++;
+                svc_tiles_request(s_zoom, tx, ty);   /* no-op when offline */
+                continue;
+            }
 
             lv_obj_t *img = s_pool[slot];
             s_dsc[slot].header.magic = LV_IMAGE_HEADER_MAGIC;
@@ -251,10 +261,12 @@ static void draw(void)
         lv_obj_add_flag(s_marker, LV_OBJ_FLAG_HIDDEN);
     }
 
-    if (!s_have_tiles)      lv_label_set_text(s_hint, T(M_NOTILES));
-    else if (!st.valid)     lv_label_set_text(s_hint, T(M_NOFIX));
-    else if (missing > 0)   lv_label_set_text(s_hint, T(M_NOTILES));
-    else                    lv_label_set_text(s_hint, "");
+    tiles_stats_t ts;
+    svc_tiles_stats(&ts);
+    if (missing > 0 && ts.pending > 0) lv_label_set_text_fmt(s_hint, "%s %d", T(M_FETCHING), ts.pending);
+    else if (missing > 0)              lv_label_set_text(s_hint, T(M_NOTILES));
+    else if (!st.valid)                lv_label_set_text(s_hint, T(M_NOFIX));
+    else                               lv_label_set_text(s_hint, "");
 
     lv_label_set_text_fmt(s_zlabel, "z%d", s_zoom);
 }
@@ -304,9 +316,30 @@ static void locate_cb(lv_event_t *e)
     draw();
 }
 
+static void prefetch_cb(lv_event_t *e)
+{
+    (void)e;
+    if (!svc_tiles_online()) return;
+    /* The visible area plus one level in — the pre-trip top-up that matters
+     * when Remote ID later takes the radio and only the cache is left. */
+    int vw = lv_obj_get_width(s_stage), vh = lv_obj_get_height(s_stage);
+    for (int dz = 0; dz <= 1; dz++) {
+        int z = s_zoom + dz;
+        if (z > ZOOM_MAX) break;
+        double cx = lon_to_tilex(s_lon, z), cy = lat_to_tiley(s_lat, z);
+        int rx = (vw / TILE_PX / 2 + 1) << dz;
+        int ry = (vh / TILE_PX / 2 + 1) << dz;
+        svc_tiles_prefetch(z, (int)cx - rx, (int)cy - ry, (int)cx + rx, (int)cy + ry);
+    }
+}
+
 static void tick(lv_timer_t *t)
 {
     (void)t;
+    uint32_t gen = svc_tiles_generation();
+    bool arrived = (gen != s_seen_gen);
+    s_seen_gen = gen;
+    (void)arrived;
     gnss_state_t st;
     svc_gnss_state(&st);
     if (st.valid && !s_followed) {      /* centre once, on the first fix */
@@ -384,6 +417,9 @@ static void on_create(lv_obj_t *root)
     round_btn(s_stage, LV_SYMBOL_GPS, locate_cb, NULL);
     lv_obj_align(lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1),
                  LV_ALIGN_BOTTOM_RIGHT, -10, -40);
+    round_btn(s_stage, LV_SYMBOL_DOWNLOAD, prefetch_cb, NULL);
+    lv_obj_align(lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1),
+                 LV_ALIGN_BOTTOM_RIGHT, -10, -92);
 
     s_zlabel = lv_label_create(s_stage);
     lv_obj_align(s_zlabel, LV_ALIGN_TOP_LEFT, 10, 10);

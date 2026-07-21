@@ -50,6 +50,10 @@ CONFIG_LV_FONT_MONTSERRAT_48=y
 # come from the ESP heap, which includes PSRAM.
 CONFIG_LV_USE_CLIB_MALLOC=y
 
+# Root certificates for HTTPS tile downloads (Phase 4). Without the bundle,
+# esp_http_client can only talk plain HTTP.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+
 # Image decoders — needed to render embedded MP3 cover art (ID3 APIC), which is
 # almost always JPEG, occasionally PNG. Both accept encoded data from memory.
 CONFIG_LV_USE_TJPGD=y

@@ -21,6 +21,7 @@
 #include "os_setup.h"
 #include "os_lock.h"
 #include "svc_gnss.h"
+#include "svc_tiles.h"
 #include "svc_net.h"
 #include "app_launcher.h"
 #include "app_compass.h"
@@ -71,6 +72,7 @@ static void start_shell(void)
     /* GNSS supervisor: idle-cheap, powers the receiver only on demand. With no
      * network there is no SNTP, so the receiver is the only clock source —
      * ask it for one fix, then it powers itself back down. */
+    svc_tiles_init();
     svc_gnss_start();
     /* The RTC normally carries the time across boots, so the receiver is only
      * needed when it has never been set (or its cell died) and there is no
