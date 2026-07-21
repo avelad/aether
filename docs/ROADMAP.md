@@ -57,14 +57,16 @@ presence and SD status; a file reads/writes on the SD. (AIR build is gated on th
 >   list of sections → detail screens**.
 > - ✓ **Lock screen** (`os_lock`): swipe-up or optional numeric **PIN**; re-locks on wake;
 >   on/off + PIN in Settings.
-> - ☐ **Accented keyboard layouts** (ES ñ, FR AZERTY, DE QWERTZ + ä/ö/ü): needs a **custom LVGL
->   font with the Latin-1 range** (the built-in Montserrat fonts are ASCII-only — hence ES strings
->   are currently un-accented). Font tooling is a discrete follow-up.
-> - ☐ **Networking — Ethernet (base only, runtime-gated):** DHCP over IP101, **SNTP time**, and a
->   connection-info screen in Settings.
+> - ✓ **Accented input**: a **custom Latin-1 LVGL font** (`assets/aether_font_16`, Montserrat
+>   fallback for symbols) is the default UI font, and `os_input` shows a **per-language accent bar**
+>   (ES ñ/áéíóúü, FR, DE ä/ö/ü/ß, IT, PT) above the keyboard. (Full AZERTY/QWERTZ key reordering
+>   via custom keyboard maps is a later refinement.)
+> - ✓ **Networking — Ethernet (base, runtime-gated, `svc_net`):** IP101 over RMII (reset via the
+>   XL9535), DHCP, **SNTP time**, and a **Settings → Network** connection-info screen.
 >
-> Still open: physical keyboard + landscape-while-typing (accessory), per-app notification mute,
-> `os_storage` helper, and **on-device validation** (nothing above is hardware-tested yet).
+> **Phase 1 is feature-complete (builds clean on 5.5.4).** Still open: physical keyboard +
+> landscape-while-typing (accessory), full AZERTY/QWERTZ key maps, per-app notification mute, an
+> `os_storage` helper, and — the big one — **on-device validation** (nothing is hardware-tested yet).
 
 The app framework and everything non-app-specific.
 
