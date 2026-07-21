@@ -260,6 +260,43 @@ extern "C" bool board_audio_ready(void)
 #endif
 }
 
+/* ---- speaker playback ---- */
+
+extern "C" bool board_audio_play_start(uint32_t sample_rate)
+{
+#if BOARD_IS_BASE
+    auto &d = Driver::GetInstance();
+    if (!d.chip().es8311) return false;
+    /* The driver brings the codec up at 256x / 44.1k / 16-bit; retune the
+     * clock for this track, then open the channel. */
+    if (!d.chip().es8311->SetClockReconfig(256, sample_rate)) return false;
+    return d.chip().es8311->SetI2sChannelEnable(true);
+#else
+    (void)sample_rate;
+    return false;
+#endif
+}
+
+extern "C" size_t board_audio_play_write(const void *pcm, size_t bytes)
+{
+#if BOARD_IS_BASE
+    auto &d = Driver::GetInstance();
+    if (!d.chip().es8311 || pcm == nullptr) return 0;
+    return d.chip().es8311->WriteI2s(pcm, bytes);
+#else
+    (void)pcm; (void)bytes;
+    return 0;
+#endif
+}
+
+extern "C" void board_audio_play_stop(void)
+{
+#if BOARD_IS_BASE
+    auto &d = Driver::GetInstance();
+    if (d.chip().es8311) d.chip().es8311->SetI2sChannelEnable(false);
+#endif
+}
+
 extern "C" esp_err_t board_set_volume(uint8_t percent)
 {
 #if BOARD_IS_BASE

@@ -9,6 +9,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "esp_err.h"
@@ -109,6 +110,15 @@ esp_err_t board_set_volume(uint8_t percent);
 
 /* True if the audio codec is present/initialized (ES8311 on base). */
 bool board_audio_ready(void);
+
+/* ---- Speaker playback (ES8311 over I2S) ----
+ * Reconfigure the codec clock for `sample_rate` and open the I2S channel.
+ * PCM must be 16-bit stereo interleaved (callers upmix mono themselves). */
+bool   board_audio_play_start(uint32_t sample_rate);
+/* Write PCM; blocks until queued. Returns bytes actually written. */
+size_t board_audio_play_write(const void *pcm, size_t bytes);
+/* Close the I2S channel (silences the speaker). */
+void   board_audio_play_stop(void);
 
 /* Pulse the Ethernet PHY (IP101) reset via the XL9535 expander (base board).
  * The PHY reset is not a plain GPIO, so esp_eth can't auto-reset it. Returns
