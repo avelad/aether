@@ -123,7 +123,15 @@ optional buzz; settings persist across reboot.
 > timer, and a list of takes that play back through the speaker and can be deleted.
 > Gated on `board_info()->has_mic`; capture and playback share the codec channel, so the
 > UI keeps them mutually exclusive.
-> Pending: `app_camera` — needs **new `board` APIs first** (MIPI-CSI preview + JPEG capture).
+> `app_gallery` is built: lists JPEG/PNG from `/sdcard/DCIM` (falls back to `/sdcard`) and
+> shows them full-screen with prev/next and delete; `app_gallery_show(path)` opens straight
+> onto one image (for the Camera thumbnail). Files are read into PSRAM and decoded from
+> memory, since LVGL's FS drivers are off.
+>
+> Pending: `app_camera`. Note the camera does **not** come from the LILYGO driver (v2.1.0
+> ships only IPA JSON, no sensor/CSI code) — the official example drives it with Espressif's
+> **`esp_video`** (V4L2 ioctls) + **PPA** for scaling, which is registry-available, plus the
+> P4 hardware **JPEG encoder** (`esp_driver_jpeg`, already in IDF).
 
 Validate the framework with self-contained apps.
 
