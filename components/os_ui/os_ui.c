@@ -2,6 +2,7 @@
 
 #include <math.h>
 
+#include "aether_font.h"
 #include "board.h"
 
 #include "esp_heap_caps.h"
@@ -165,6 +166,13 @@ esp_err_t os_ui_init(void)
     lv_display_set_buffers(s_display, s_draw_buf, NULL, buf_size,
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(s_display, flush_cb);
+
+    /* Default UI font: Latin-1 (accents) with a Montserrat fallback for symbols. */
+    aether_font_16.fallback = &lv_font_montserrat_14;
+    lv_theme_t *theme = lv_theme_default_init(
+        s_display, lv_palette_main(LV_PALETTE_BLUE),
+        lv_palette_main(LV_PALETTE_RED), true, &aether_font_16);
+    lv_display_set_theme(s_display, theme);
 
     lv_indev_t *indev = lv_indev_create();
     lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);

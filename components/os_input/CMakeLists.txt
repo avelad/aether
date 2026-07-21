@@ -1,5 +1,5 @@
 idf_component_register(
     SRCS "os_input.c"
     INCLUDE_DIRS "include"
-    REQUIRES lvgl__lvgl
+    REQUIRES lvgl__lvgl os_i18n
 )

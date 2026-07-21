@@ -6,7 +6,7 @@
 #include "nvs.h"
 
 const char *const OS_LANG_LABELS[OS_LANG_COUNT] = {
-    "English", "Espanol", "Francais", "Deutsch", "Italiano", "Portugues",
+    "English", "Español", "Français", "Deutsch", "Italiano", "Português",
 };
 
 static os_lang_t s_lang = OS_LANG_EN;

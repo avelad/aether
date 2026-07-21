@@ -36,8 +36,8 @@ enum { T_NAME, T_CAL, T_ROTATE, T_CALIBRATED, T_NOMAG, T_COUNT };
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
     [OS_LANG_EN] = {"Compass", "Calibrate", "Rotate in a figure-8",
                     "Calibrated", "no magnetometer"},
-    [OS_LANG_ES] = {"Brujula", "Calibrar", "Gira en forma de 8",
-                    "Calibrado", "sin magnetometro"},
+    [OS_LANG_ES] = {"Brújula", "Calibrar", "Gira en forma de 8",
+                    "Calibrado", "sin magnetómetro"},
 };
 static const char *T(int id)
 {

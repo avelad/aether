@@ -30,10 +30,10 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Background", "Language", "Notifications", "About", "Coming soon",
                     "Lock screen", "Enable lock", "PIN (digits)", "Save", "Clear",
                     "Network", "Connected", "Not available"},
-    [OS_LANG_ES] = {"Ajustes", "Pantalla", "Brillo", "Apagar pantalla", "Rotacion",
-                    "Auto", "Sonido y haptica", "Energia y bateria", "Inicio y fondo",
-                    "Fondo", "Idioma", "Notificaciones", "Acerca de", "Proximamente",
-                    "Bloqueo", "Activar bloqueo", "PIN (digitos)", "Guardar", "Borrar",
+    [OS_LANG_ES] = {"Ajustes", "Pantalla", "Brillo", "Apagar pantalla", "Rotación",
+                    "Auto", "Sonido y háptica", "Energía y batería", "Inicio y fondo",
+                    "Fondo", "Idioma", "Notificaciones", "Acerca de", "Próximamente",
+                    "Bloqueo", "Activar bloqueo", "PIN (dígitos)", "Guardar", "Borrar",
                     "Red", "Conectado", "No disponible"},
 };
 static const char *T(int id)

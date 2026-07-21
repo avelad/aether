@@ -11,7 +11,7 @@
 enum { L_ROTLOCK, L_RID, L_MESH, L_SOUND, L_VIBRATE, L_SILENT, L_COUNT };
 static const char *const STR[OS_LANG_COUNT][L_COUNT] = {
     [OS_LANG_EN] = {"Rotate lock", "Remote ID", "Meshtastic", "Sound", "Vibrate", "Silent"},
-    [OS_LANG_ES] = {"Bloq. giro", "Remote ID", "Meshtastic", "Sonido", "Vibracion", "Silencio"},
+    [OS_LANG_ES] = {"Bloq. giro", "Remote ID", "Meshtastic", "Sonido", "Vibración", "Silencio"},
 };
 static const char *T(int id)
 {
