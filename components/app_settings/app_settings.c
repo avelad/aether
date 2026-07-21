@@ -12,21 +12,25 @@
 #include "board.h"
 #include "os_core.h"
 #include "os_i18n.h"
+#include "os_input.h"
+#include "os_lock.h"
 #include "os_power.h"
 #include "os_ui.h"
 
 enum {
     T_NAME, T_DISPLAY, T_BRIGHTNESS, T_SCREEN_OFF, T_ROTATION, T_AUTO,
     T_SOUND, T_POWER, T_HOME, T_HOME_BG, T_LANGUAGE, T_NOTIFS, T_ABOUT,
-    T_SOON, T_COUNT
+    T_SOON, T_LOCK, T_LOCK_EN, T_LOCK_PIN, T_SAVE, T_CLEAR, T_COUNT
 };
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
     [OS_LANG_EN] = {"Settings", "Display", "Brightness", "Screen off", "Rotation",
                     "Auto", "Sound & haptics", "Power & battery", "Home & wallpaper",
-                    "Background", "Language", "Notifications", "About", "Coming soon"},
+                    "Background", "Language", "Notifications", "About", "Coming soon",
+                    "Lock screen", "Enable lock", "PIN (digits)", "Save", "Clear"},
     [OS_LANG_ES] = {"Ajustes", "Pantalla", "Brillo", "Apagar pantalla", "Rotacion",
                     "Auto", "Sonido y haptica", "Energia y bateria", "Inicio y fondo",
-                    "Fondo", "Idioma", "Notificaciones", "Acerca de", "Proximamente"},
+                    "Fondo", "Idioma", "Notificaciones", "Acerca de", "Proximamente",
+                    "Bloqueo", "Activar bloqueo", "PIN (digitos)", "Guardar", "Borrar"},
 };
 static const char *T(int id)
 {
@@ -216,6 +220,69 @@ static void about_detail(lv_obj_t *root)
     info_row(c, "Firmware", "Aether (Phase 1)");
 }
 
+static lv_obj_t *s_pin_ta;
+
+static void lock_en_cb(lv_event_t *e)
+{
+    os_lock_set_enabled(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+static void pin_save_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_pin_ta) {
+        os_lock_set_pin(lv_textarea_get_text(s_pin_ta));
+        lv_textarea_set_text(s_pin_ta, "");
+    }
+}
+static void pin_clear_cb(lv_event_t *e)
+{
+    (void)e;
+    os_lock_set_pin("");
+    if (s_pin_ta) lv_textarea_set_text(s_pin_ta, "");
+}
+static void lock_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = detail_root(root);
+
+    lv_obj_t *er = ctl_row(c, T(T_LOCK_EN));
+    lv_obj_t *sw = lv_switch_create(er);
+    if (os_lock_enabled()) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(sw, lock_en_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *pl = lv_label_create(c);
+    lv_label_set_text(pl, T(T_LOCK_PIN));
+    lv_obj_set_style_text_color(pl, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_pad_top(pl, 8, LV_PART_MAIN);
+
+    s_pin_ta = lv_textarea_create(c);
+    lv_obj_set_width(s_pin_ta, LV_PCT(100));
+    lv_textarea_set_one_line(s_pin_ta, true);
+    lv_textarea_set_password_mode(s_pin_ta, true);
+    lv_textarea_set_accepted_chars(s_pin_ta, "0123456789");
+    lv_textarea_set_max_length(s_pin_ta, 8);
+    os_input_bind(s_pin_ta);
+
+    lv_obj_t *br = lv_obj_create(c);
+    lv_obj_set_width(br, LV_PCT(100));
+    lv_obj_set_height(br, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(br, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(br, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(br, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(br, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(br, LV_FLEX_FLOW_ROW);
+    lv_obj_remove_flag(br, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *save = lv_button_create(br);
+    lv_obj_set_flex_grow(save, 1);
+    lv_obj_add_event_cb(save, pin_save_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_center(lv_label_create(save));
+    lv_label_set_text(lv_obj_get_child(save, 0), T(T_SAVE));
+    lv_obj_t *clr = lv_button_create(br);
+    lv_obj_set_flex_grow(clr, 1);
+    lv_obj_add_event_cb(clr, pin_clear_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_center(lv_label_create(clr));
+    lv_label_set_text(lv_obj_get_child(clr, 0), T(T_CLEAR));
+}
+
 static void soon_detail(lv_obj_t *root)
 {
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
@@ -240,6 +307,7 @@ static const section_t SECTIONS[] = {
     {T_SOUND,    LV_SYMBOL_VOLUME_MAX,   0xe5484d, soon_detail},
     {T_POWER,    LV_SYMBOL_BATTERY_FULL, 0x2f9e44, soon_detail},
     {T_HOME,     LV_SYMBOL_HOME,         0x7048e8, home_detail},
+    {T_LOCK,     LV_SYMBOL_EYE_CLOSE,    0xd29922, lock_detail},
     {T_LANGUAGE, LV_SYMBOL_LIST,         0x1f6feb, language_detail},
     {T_NOTIFS,   LV_SYMBOL_BELL,         0xe5484d, soon_detail},
     {T_ABOUT,    LV_SYMBOL_SETTINGS,     0x7d8590, about_detail},

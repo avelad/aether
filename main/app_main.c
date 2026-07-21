@@ -17,6 +17,7 @@
 #include "os_audio.h"
 #include "os_input.h"
 #include "os_setup.h"
+#include "os_lock.h"
 #include "app_launcher.h"
 #include "app_compass.h"
 #include "app_settings.h"
@@ -30,6 +31,7 @@ static void start_shell(void)
     app_compass_register();
     app_settings_register();
     os_core_start();
+    os_lock_init();  /* lock now if enabled; re-locks on wake */
 
     os_notify_post("settings", OS_NOTE_INFO, "Welcome to Aether",
                    "Swipe down or tap the top bar to see notifications");

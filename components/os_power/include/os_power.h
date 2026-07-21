@@ -42,6 +42,9 @@ void os_power_wake_unlock(void);
 void os_power_wake(void);
 bool os_power_screen_is_on(void);
 
+/* Called each time the screen turns back on (used to re-show the lock screen). */
+void os_power_set_wake_cb(void (*cb)(void));
+
 #ifdef __cplusplus
 }
 #endif

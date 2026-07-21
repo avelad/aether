@@ -28,6 +28,9 @@ static int  s_brightness = OS_POWER_DEFAULT_BRIGHTNESS;
 static int  s_wake_locks;
 static bool s_screen_on = true;
 static esp_timer_handle_t s_timer;
+static void (*s_wake_cb)(void);
+
+void os_power_set_wake_cb(void (*cb)(void)) { s_wake_cb = cb; }
 
 static void nvs_save(const char *key, int32_t value)
 {
@@ -53,7 +56,10 @@ static void set_screen(bool on)
     if (on == s_screen_on) return;
     s_screen_on = on;
     board_screen_off(!on);
-    if (on) board_set_brightness((uint8_t)s_brightness);
+    if (on) {
+        board_set_brightness((uint8_t)s_brightness);
+        if (s_wake_cb != NULL) s_wake_cb();  /* re-lock on wake */
+    }
     ESP_LOGI(TAG, "screen %s", on ? "on" : "off");
 }
 
