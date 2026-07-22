@@ -1,60 +1,135 @@
 /* os_ui for the simulator: same public API, SDL instead of MIPI-DSI.
  *
- * The theme and font setup is copied from the real os_ui deliberately -- the
- * whole value of this build is that text and layout render the way they will on
- * the device, so aether_font_16 with its Montserrat fallback and the same
- * lv_theme_default_init call have to match exactly. If os_ui.c changes those,
- * this file has to follow.
+ * The window is built here rather than with lv_sdl_window_create(), for one
+ * reason: LVGL hardcodes its SDL window flags and cannot be asked for
+ * SDL_WINDOW_ALLOW_HIGHDPI. Without that flag a 540x1168 display does not fit
+ * on a laptop — this desktop is 1512x862 *points* — so it had to be zoomed, and
+ * zooming means SDL rescales the texture, which is what made everything soft.
  *
- * Rotation is by keyboard here (R), not the accelerometer.
+ * With the flag, a 270x584-point window has a 540x1168-pixel drawable: the
+ * panel's exact resolution, one LVGL pixel per physical pixel, no filtering.
+ * It also lands at roughly the physical size of the real screen, which is a
+ * far better way to judge whether a touch target is big enough than a blown-up
+ * window ever was.
+ *
+ * The theme and font setup is copied from the real os_ui deliberately — the
+ * whole value of this build is that text renders the way it will on the device.
+ * If os_ui.c changes those, this file has to follow.
  */
+#include <SDL2/SDL.h>
+
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "aether_font.h"
 #include "esp_err.h"
-#include <SDL2/SDL.h>
-
 #include "lvgl.h"
-#include "nvs.h"
 #include "os_ui.h"
 
 #define SCREEN_W 540
 #define SCREEN_H 1168
-
-/* Largest zoom that leaves the window inside the usable desktop, so it fits
- * without anyone having to reach for an environment variable. */
-static float fit_zoom(void)
-{
-    SDL_Rect r;
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) return 0.65f;
-    if (SDL_GetDisplayUsableBounds(0, &r) != 0 || r.h <= 0) return 0.65f;
-
-    float by_h = (float)(r.h - 80) / (float)SCREEN_H;   /* title bar + margin */
-    float by_w = (float)(r.w - 80) / (float)SCREEN_W;
-    float z = by_h < by_w ? by_h : by_w;
-    if (z > 1.0f) z = 1.0f;      /* never magnify: pixels would lie about size */
-    if (z < 0.3f) z = 0.3f;
-    return z;
-}
+#define BUF_ROWS 120
 
 static lv_display_t *s_display;
-static int32_t s_res_w = SCREEN_W, s_res_h = SCREEN_H;
-static int  s_rot_mode = -1;
-static int  s_applied_deg;
+static SDL_Window   *s_window;
+static SDL_Renderer *s_renderer;
+static SDL_Texture  *s_texture;
+static int32_t       s_res_w = SCREEN_W, s_res_h = SCREEN_H;
+static float         s_backing = 1.0f;   /* drawable pixels per window point */
+static lv_color_t   *s_buf;
+static int           s_rot_mode = -1;
+static int           s_applied_deg;
 
 void os_ui_lock(void) { }      /* the simulator runs LVGL on the main thread */
 void os_ui_unlock(void) { }
 lv_display_t *os_ui_display(void) { return s_display; }
 
-/* Deliberately NOT lv_display_set_rotation(): the SDL driver renders into a
- * texture created at the original size, so rotating produced a torn mess.
- *
- * Resizing is also the more faithful test. What the apps actually react to is
- * the resolution -- lv_display_get_horizontal_resolution() and the resulting
- * LV_EVENT_SIZE_CHANGED -- and that is identical either way. The framebuffer
- * rotation itself is a display-port concern that only the board can exercise.
- */
+/* --- rendering -------------------------------------------------------- */
+
+static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
+{
+    SDL_Rect r = {area->x1, area->y1,
+                  lv_area_get_width(area), lv_area_get_height(area)};
+    SDL_UpdateTexture(s_texture, &r, px_map, r.w * 2);
+
+    if (lv_display_flush_is_last(disp)) {
+        SDL_RenderClear(s_renderer);
+        SDL_RenderCopy(s_renderer, s_texture, NULL, NULL);
+        SDL_RenderPresent(s_renderer);
+    }
+    lv_display_flush_ready(disp);
+}
+
+/* --- input ------------------------------------------------------------ */
+
+static int32_t s_mx, s_my;
+static bool    s_pressed;
+
+static void mouse_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    (void)indev;
+    data->point.x = s_mx;
+    data->point.y = s_my;
+    data->state = s_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+/* Pump SDL. Called every frame from main_sim.c, because nothing else reads the
+ * event queue now that LVGL's own window is not in use. */
+void os_ui_sim_pump(void)
+{
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+        switch (e.type) {
+            case SDL_QUIT:
+                exit(0);
+                break;
+            case SDL_MOUSEMOTION:
+                /* Mouse coordinates arrive in window points; the display is in
+                 * drawable pixels, twice as many on a Retina panel. */
+                s_mx = (int32_t)((float)e.motion.x * s_backing);
+                s_my = (int32_t)((float)e.motion.y * s_backing);
+                break;
+            case SDL_MOUSEBUTTONDOWN:
+            case SDL_MOUSEBUTTONUP:
+                if (e.button.button != SDL_BUTTON_LEFT) break;
+                s_mx = (int32_t)((float)e.button.x * s_backing);
+                s_my = (int32_t)((float)e.button.y * s_backing);
+                s_pressed = (e.type == SDL_MOUSEBUTTONDOWN);
+                break;
+            default:
+                break;
+        }
+    }
+}
+
+/* --- window sizing ---------------------------------------------------- */
+
+/* Size the window in points so its drawable is exactly the display resolution.
+ * False when even that will not fit, in which case the caller settles for a
+ * scaled — and softer — window. */
+static bool size_window_1to1(void)
+{
+    int pts_w = (int)((float)s_res_w / s_backing);
+    int pts_h = (int)((float)s_res_h / s_backing);
+
+    SDL_Rect ub;
+    if (SDL_GetDisplayUsableBounds(0, &ub) == 0) {
+        if (pts_w > ub.w || pts_h > ub.h - 40) return false;   /* 40 = title bar */
+    }
+    SDL_SetWindowSize(s_window, pts_w, pts_h);
+    return true;
+}
+
+static void rebuild_texture(void)
+{
+    if (s_texture) SDL_DestroyTexture(s_texture);
+    s_texture = SDL_CreateTexture(s_renderer, SDL_PIXELFORMAT_RGB565,
+                                  SDL_TEXTUREACCESS_STREAMING, s_res_w, s_res_h);
+}
+
+/* Deliberately NOT lv_display_set_rotation(): what the apps react to is the
+ * resolution, and rotating the framebuffer is a display-port concern only the
+ * board can exercise. */
 static void apply_rotation(int deg)
 {
     if (!s_display) return;
@@ -63,15 +138,9 @@ static void apply_rotation(int deg)
     s_res_w = landscape ? SCREEN_H : SCREEN_W;
     s_res_h = landscape ? SCREEN_W : SCREEN_H;
 
-    /* lv_sdl_window_set_size() takes WINDOW pixels and ignores the zoom, so
-     * passing the resolution straight in left the window and the resolution
-     * disagreeing by the zoom factor -- which is why clicks landed in the wrong
-     * place after rotating. Scale it here; LVGL's own resize handler then
-     * divides by the same zoom and arrives back at exactly s_res_w/h. */
-    float zoom = lv_sdl_window_get_zoom(s_display);
-    if (zoom <= 0.0f) zoom = 1.0f;
-    lv_sdl_window_set_size(s_display, (int32_t)((float)s_res_w * zoom),
-                           (int32_t)((float)s_res_h * zoom));
+    lv_display_set_resolution(s_display, s_res_w, s_res_h);
+    rebuild_texture();
+    size_window_1to1();
 }
 
 void os_ui_set_rotation_mode(int mode)
@@ -89,71 +158,75 @@ void os_ui_toggle_rotation_lock(void)
     else                  os_ui_set_rotation_mode(-1);
 }
 
-/* LVGL turns a window drag into a resolution change. Undo that: read the size
- * the user dragged to, express it as zoom, and put the resolution back. The
- * aspect ratio is then locked by construction, because zoom scales both axes. */
-void os_ui_sim_keep_aspect(void)
-{
-    if (!s_display) return;
-    int32_t w = lv_display_get_horizontal_resolution(s_display);
-    int32_t h = lv_display_get_vertical_resolution(s_display);
-    if (w == s_res_w && h == s_res_h) return;
-
-    float zoom = lv_sdl_window_get_zoom(s_display);
-    if (zoom <= 0.0f) zoom = 1.0f;
-
-    /* What LVGL saw was window_pixels / zoom, so this recovers the window. */
-    float win_w = (float)w * zoom;
-    float win_h = (float)h * zoom;
-    float zw = win_w / (float)s_res_w;
-    float zh = win_h / (float)s_res_h;
-    float nz = zw < zh ? zw : zh;      /* fit inside, never crop */
-    if (nz < 0.25f) nz = 0.25f;
-    if (nz > 3.0f)  nz = 3.0f;
-
-    lv_display_set_resolution(s_display, s_res_w, s_res_h);
-    lv_sdl_window_set_zoom(s_display, nz);
-}
-
-/* Cycle portrait -> landscape -> portrait, for the R key. */
-void os_ui_sim_cycle_rotation(void)
-{
-    int next = (s_applied_deg == 0) ? 90 : 0;
-    apply_rotation(next);
-    printf("I sim: rotated to %d degrees (%s)\n", next,
-           next == 0 ? "portrait" : "landscape");
-}
+/* --- bring-up --------------------------------------------------------- */
 
 esp_err_t os_ui_init(void)
 {
-    lv_init();
-
-    s_display = lv_sdl_window_create(SCREEN_W, SCREEN_H);
-    if (!s_display) {
-        fprintf(stderr, "E sim: could not open an SDL window\n");
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+        fprintf(stderr, "E sim: SDL_Init failed: %s\n", SDL_GetError());
         return ESP_FAIL;
     }
-    lv_sdl_window_set_title(s_display, "Aether — simulator");
+    /* Nearest-neighbour, so that if the fallback scale ever kicks in it looks
+     * honestly blocky rather than smeared into resembling a real panel. */
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
 
-    /* The window resizes, but the resolution must not: LVGL's SDL driver
-     * answers a drag with lv_display_set_resolution(), which would quietly put
-     * the simulator on a screen size that does not exist. os_ui_sim_keep_aspect()
-     * catches that every frame and turns it back into zoom, so dragging the
-     * corner scales the view and the 540x1168 under test never changes.
-     *
-     * The starting zoom is whatever fits this monitor. */
-    float zoom = fit_zoom();
-    const char *z = getenv("AETHER_SIM_ZOOM");
-    if (z) {
-        float v = (float)atof(z);
-        if (v >= 0.2f && v <= 3.0f) zoom = v;
+    s_window = SDL_CreateWindow("Aether — simulator",
+                                SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                SCREEN_W / 2, SCREEN_H / 2,
+                                SDL_WINDOW_ALLOW_HIGHDPI);
+    if (!s_window) {
+        fprintf(stderr, "E sim: could not open a window: %s\n", SDL_GetError());
+        return ESP_FAIL;
     }
-    lv_sdl_window_set_zoom(s_display, zoom);
-    lv_sdl_window_set_resizeable(s_display, true);
-    printf("I sim: zoom %.2f — %dx%d in a %dx%d window "
-           "(AETHER_SIM_ZOOM overrides; the window is fixed on purpose)\n",
-           (double)zoom, SCREEN_W, SCREEN_H,
-           (int)(SCREEN_W * zoom), (int)(SCREEN_H * zoom));
+    s_renderer = SDL_CreateRenderer(s_window, -1, SDL_RENDERER_ACCELERATED);
+    if (!s_renderer) s_renderer = SDL_CreateRenderer(s_window, -1, 0);
+    if (!s_renderer) {
+        fprintf(stderr, "E sim: no renderer: %s\n", SDL_GetError());
+        return ESP_FAIL;
+    }
+
+    /* Measure the backing ratio rather than assume 2: it is 1 on a plain
+     * monitor and 2 on this laptop, and the whole scheme rests on it. */
+    int wp = 0, hp = 0, dw = 0, dh = 0;
+    SDL_GetWindowSize(s_window, &wp, &hp);
+    SDL_GetRendererOutputSize(s_renderer, &dw, &dh);
+    s_backing = (wp > 0) ? (float)dw / (float)wp : 1.0f;
+
+    if (!size_window_1to1()) {
+        /* No 1:1 fit on this desktop. Keep the aspect and let SDL scale, but
+         * say so — a soft simulator lies about how legible small text is. */
+        SDL_Rect ub;
+        if (SDL_GetDisplayUsableBounds(0, &ub) == 0) {
+            float f = (float)(ub.h - 40) / (float)s_res_h;
+            float fw = (float)ub.w / (float)s_res_w;
+            if (fw < f) f = fw;
+            SDL_SetWindowSize(s_window, (int)((float)s_res_w * f / s_backing),
+                              (int)((float)s_res_h * f / s_backing));
+        }
+        printf("I sim: no 1:1 fit here — the window is scaled, so small text "
+               "will look worse than it does on the panel\n");
+    }
+
+    SDL_GetWindowSize(s_window, &wp, &hp);
+    SDL_GetRendererOutputSize(s_renderer, &dw, &dh);
+    printf("I sim: %dx%d points, %dx%d drawable, %dx%d display — %s\n",
+           wp, hp, dw, dh, s_res_w, s_res_h,
+           (dw == s_res_w && dh == s_res_h) ? "1:1, no filtering" : "scaled");
+
+    lv_init();
+    rebuild_texture();
+
+    s_display = lv_display_create(s_res_w, s_res_h);
+    if (!s_display) return ESP_FAIL;
+    lv_display_set_color_format(s_display, LV_COLOR_FORMAT_RGB565);
+    lv_display_set_flush_cb(s_display, flush_cb);
+
+    /* Sized for the longer edge so a rotation needs no reallocation. */
+    s_buf = malloc((size_t)SCREEN_H * BUF_ROWS * 2);
+    if (!s_buf) return ESP_FAIL;
+    lv_display_set_buffers(s_display, s_buf, NULL,
+                           (uint32_t)(SCREEN_H * BUF_ROWS * 2),
+                           LV_DISPLAY_RENDER_MODE_PARTIAL);
 
     /* Identical to os_ui.c: Latin-1 accents with a Montserrat fallback for the
      * LVGL symbols still used by the shell. */
@@ -163,9 +236,11 @@ esp_err_t os_ui_init(void)
         lv_palette_main(LV_PALETTE_RED), true, &aether_font_16);
     lv_display_set_theme(s_display, theme);
 
-    lv_indev_t *mouse = lv_sdl_mouse_create();
+    lv_indev_t *mouse = lv_indev_create();
+    lv_indev_set_type(mouse, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(mouse, mouse_read_cb);
     lv_indev_set_display(mouse, s_display);
 
-    apply_rotation(0);
+    lv_tick_set_cb(SDL_GetTicks);
     return ESP_OK;
 }

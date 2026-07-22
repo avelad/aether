@@ -37,7 +37,9 @@ out += ["",
         " * Every line below is a deliberate divergence from the board. Keep the",
         " * list short and obvious; anything that creeps in here is a way for the",
         " * simulator to disagree with what ships. */",
-        "#define CONFIG_LV_USE_SDL 1",
+        "/* The simulator builds its own SDL window (os_ui_sim.c) because LVGL's",
+        " * driver hardcodes its window flags and cannot be asked for HiDPI. */",
+        "#define CONFIG_LV_USE_SDL 0",
         ""]
 with open(dst, "w", encoding="utf-8") as f:
     f.write("\n".join(out))

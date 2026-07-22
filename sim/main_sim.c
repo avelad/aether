@@ -41,7 +41,7 @@
 #include "os_time.h"
 #include "os_ui.h"
 
-void os_ui_sim_keep_aspect(void);
+void os_ui_sim_pump(void);
 #include "svc_gnss.h"
 #include "svc_net.h"
 #include "svc_tiles.h"
@@ -201,7 +201,7 @@ int main(int argc, char **argv)
             const os_app_t *a = os_app_at(i);
             for (int k = 0; k < 16; k++) {
                 os_app_open(a->id);
-                for (int f = 0; f < 8; f++) lv_timer_handler();
+                for (int f = 0; f < 8; f++) { os_ui_sim_pump(); lv_timer_handler(); }
 
                 lv_obj_t *targets[64];
                 int n = collect(lv_screen_active(), targets, 0, 64, 0);
@@ -209,7 +209,7 @@ int main(int argc, char **argv)
                 printf("I poke: %-12s control %d/%d\r", a->id, k + 1, n);
                 fflush(stdout);
                 lv_obj_send_event(targets[k], LV_EVENT_CLICKED, NULL);
-                for (int f = 0; f < 10; f++) lv_timer_handler();
+                for (int f = 0; f < 10; f++) { os_ui_sim_pump(); lv_timer_handler(); }
             }
             printf("I poke: %-12s ok            \n", a->id);
         }
@@ -248,8 +248,8 @@ int main(int argc, char **argv)
     }
 
     for (long frame = 0; !limit || frame < limit; frame++) {
+        os_ui_sim_pump();              /* nothing else reads the SDL queue now */
         uint32_t next = lv_timer_handler();
-        os_ui_sim_keep_aspect();       /* a drag must not change the resolution */
         if (next == LV_NO_TIMER_READY) next = 5;
         if (next > 20) next = 20;      /* keep the SDL event pump responsive */
         usleep(next * 1000);

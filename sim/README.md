@@ -20,19 +20,27 @@ and runs an open/back navigation sequence:
 ./sim/build/aether_sim --frames 900
 ```
 
-Drag the window to resize it; the aspect ratio is locked and the resolution
-under test never changes. That takes a small dance: LVGL's SDL driver answers a
-resize by calling `lv_display_set_resolution()`, which would quietly put the
-simulator on a screen size that does not exist, so every frame the drag is
-caught, converted back into zoom, and the resolution restored. Because zoom
-scales both axes, the proportions cannot drift.
+The window renders **1:1 with your physical pixels** — 540×1168 LVGL pixels in
+540×1168 backing pixels — so nothing is filtered and small text looks exactly as
+sharp as it will on the panel.
 
-The starting zoom fits your monitor; `AETHER_SIM_ZOOM` overrides it.
+That works because the window asks for `SDL_WINDOW_ALLOW_HIGHDPI`: on a Retina
+display a 270×584-*point* window has a 540×1168-*pixel* drawable. It also lands
+at roughly the physical size of the real screen, which is a better way to judge
+a touch target than a magnified window.
 
-Rotation is in Settings → Display. The simulator **resizes the display** rather
-than rotating the framebuffer: the SDL driver renders into a texture created at
-the original size, so rotating tore. Resizing is also the more faithful test,
-since what the apps react to is the resolution.
+LVGL's own SDL driver is not used for this: it hardcodes its window flags and
+cannot be asked for HiDPI, which is why the window used to be zoomed — and a
+zoomed window is a rescaled, soft one. `os_ui_sim.c` creates the window,
+renderer, texture and input itself.
+
+On a display with no backing scale the 1:1 window would not fit, and the
+simulator falls back to a scaled one — with nearest-neighbour filtering, so it
+looks honestly blocky, and it says so on startup.
+
+Rotation is in Settings → Display. The simulator resizes the display rather than
+rotating the framebuffer: what the apps react to is the resolution, and rotating
+the framebuffer is a display-port concern only the board can exercise.
 
 ---
 
