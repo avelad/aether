@@ -40,6 +40,8 @@
 #include "os_setup.h"
 #include "os_time.h"
 #include "os_ui.h"
+
+void os_ui_sim_keep_aspect(void);
 #include "svc_gnss.h"
 #include "svc_net.h"
 #include "svc_tiles.h"
@@ -162,11 +164,30 @@ int main(int argc, char **argv)
         }
         printf("I smoke: all %d apps opened and scrolled without crashing.\n",
                os_app_count());
+
+        /* Open -> back -> open -> back, twice, because "back stops working
+         * after the second app" is the sort of thing only a sequence finds. */
+        const char *seq[] = {"compass", "calculator", "notes", "timer"};
+        int home_objs = 0;
+        for (int i = 0; i < 4; i++) {
+            os_app_open(seq[i]);
+            for (int f = 0; f < 40; f++) { lv_timer_handler(); usleep(2000); }
+            int in_app = count_objects(lv_screen_active());
+
+            os_view_pop();                       /* what the back button does */
+            for (int f = 0; f < 40; f++) { lv_timer_handler(); usleep(2000); }
+            int back = count_objects(lv_screen_active());
+
+            if (home_objs == 0) home_objs = back;
+            printf("I nav: %-11s app=%3d  back=%3d  %s\n", seq[i], in_app, back,
+                   back == home_objs ? "home" : "*** NOT HOME ***");
+        }
         return 0;
     }
 
     for (long frame = 0; !limit || frame < limit; frame++) {
         uint32_t next = lv_timer_handler();
+        os_ui_sim_keep_aspect();       /* a drag must not change the resolution */
         if (next == LV_NO_TIMER_READY) next = 5;
         if (next > 20) next = 20;      /* keep the SDL event pump responsive */
         usleep(next * 1000);

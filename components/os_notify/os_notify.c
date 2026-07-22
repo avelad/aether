@@ -51,6 +51,13 @@ static void close_shade(void)
 
 static void close_async(void *p) { (void)p; close_shade(); }
 
+static void shade_gesture_cb(lv_event_t *e)
+{
+    (void)e;
+    if (lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_TOP)
+        lv_async_call(close_async, NULL);
+}
+
 static void open_close_async(void *p)
 {
     (void)p;
@@ -145,6 +152,16 @@ void os_notify_open_shade(void)
     lv_obj_set_style_bg_opa(s_shade, LV_OPA_40, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_shade, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_shade, 0, LV_PART_MAIN);
+    /* Closing it was a click on whatever sliver of backdrop the panel left
+     * over -- and over a full-screen app there is barely any. Swipe up now
+     * closes it, which is how it was opened. */
+    /* LVGL walks UP from the pressed object while LV_OBJ_FLAG_GESTURE_BUBBLE is
+     * set, and that flag is on by default for everything with a parent -- so a
+     * gesture is delivered to the top-most ancestor, i.e. the layer, and never
+     * to a handler sitting on a child. Clearing the flag here makes the walk
+     * stop on this object, which is the only way it hears the swipe. */
+    lv_obj_remove_flag(s_shade, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_add_event_cb(s_shade, shade_gesture_cb, LV_EVENT_GESTURE, NULL);
     lv_obj_add_event_cb(s_shade, backdrop_cb, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *panel = lv_obj_create(s_shade);
@@ -158,7 +175,7 @@ void os_notify_open_shade(void)
     lv_obj_set_style_pad_row(panel, 8, LV_PART_MAIN);
 
     lv_obj_t *hint = lv_label_create(panel);
-    lv_label_set_text(hint, LV_SYMBOL_DOWN);
+    lv_label_set_text(hint, LV_SYMBOL_UP);   /* swipe up closes it */
     lv_obj_set_style_text_color(hint, lv_color_hex(0x484f58), LV_PART_MAIN);
     lv_obj_set_style_pad_bottom(hint, 4, LV_PART_MAIN);
 

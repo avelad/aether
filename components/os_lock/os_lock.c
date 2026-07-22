@@ -194,6 +194,12 @@ static void show(void)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(s_overlay, 8, LV_PART_MAIN);
     lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_SCROLLABLE);
+    /* LVGL walks UP from the pressed object while LV_OBJ_FLAG_GESTURE_BUBBLE is
+     * set, and that flag is on by default for everything with a parent -- so a
+     * gesture is delivered to the top-most ancestor, i.e. the layer, and never
+     * to a handler sitting on a child. Clearing the flag here makes the walk
+     * stop on this object, which is the only way it hears the swipe. */
+    lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_GESTURE_BUBBLE);
     lv_obj_add_event_cb(s_overlay, overlay_gesture_cb, LV_EVENT_GESTURE, NULL);
 
     s_clock = lv_label_create(s_overlay);

@@ -39,6 +39,7 @@ static float fit_zoom(void)
 }
 
 static lv_display_t *s_display;
+static int32_t s_res_w = SCREEN_W, s_res_h = SCREEN_H;
 static int  s_rot_mode = -1;
 static int  s_applied_deg;
 
@@ -59,9 +60,9 @@ static void apply_rotation(int deg)
     if (!s_display) return;
     s_applied_deg = deg;
     bool landscape = (deg == 90 || deg == 270);
-    lv_sdl_window_set_size(s_display,
-                           landscape ? SCREEN_H : SCREEN_W,
-                           landscape ? SCREEN_W : SCREEN_H);
+    s_res_w = landscape ? SCREEN_H : SCREEN_W;
+    s_res_h = landscape ? SCREEN_W : SCREEN_H;
+    lv_sdl_window_set_size(s_display, s_res_w, s_res_h);
 }
 
 void os_ui_set_rotation_mode(int mode)
@@ -77,6 +78,32 @@ void os_ui_toggle_rotation_lock(void)
 {
     if (s_rot_mode == -1) os_ui_set_rotation_mode(s_applied_deg);
     else                  os_ui_set_rotation_mode(-1);
+}
+
+/* LVGL turns a window drag into a resolution change. Undo that: read the size
+ * the user dragged to, express it as zoom, and put the resolution back. The
+ * aspect ratio is then locked by construction, because zoom scales both axes. */
+void os_ui_sim_keep_aspect(void)
+{
+    if (!s_display) return;
+    int32_t w = lv_display_get_horizontal_resolution(s_display);
+    int32_t h = lv_display_get_vertical_resolution(s_display);
+    if (w == s_res_w && h == s_res_h) return;
+
+    float zoom = lv_sdl_window_get_zoom(s_display);
+    if (zoom <= 0.0f) zoom = 1.0f;
+
+    /* What LVGL saw was window_pixels / zoom, so this recovers the window. */
+    float win_w = (float)w * zoom;
+    float win_h = (float)h * zoom;
+    float zw = win_w / (float)s_res_w;
+    float zh = win_h / (float)s_res_h;
+    float nz = zw < zh ? zw : zh;      /* fit inside, never crop */
+    if (nz < 0.25f) nz = 0.25f;
+    if (nz > 3.0f)  nz = 3.0f;
+
+    lv_display_set_resolution(s_display, s_res_w, s_res_h);
+    lv_sdl_window_set_zoom(s_display, nz);
 }
 
 /* Cycle portrait -> landscape -> portrait, for the R key. */
@@ -99,14 +126,13 @@ esp_err_t os_ui_init(void)
     }
     lv_sdl_window_set_title(s_display, "Aether — simulator");
 
-    /* The window is deliberately NOT resizeable. LVGL's SDL driver answers a
-     * resize with lv_display_set_resolution(), so dragging the corner would
-     * silently move the simulator off 540x1168 and start testing a screen that
-     * does not exist -- the exact failure this whole build is meant to avoid.
+    /* The window resizes, but the resolution must not: LVGL's SDL driver
+     * answers a drag with lv_display_set_resolution(), which would quietly put
+     * the simulator on a screen size that does not exist. os_ui_sim_keep_aspect()
+     * catches that every frame and turns it back into zoom, so dragging the
+     * corner scales the view and the 540x1168 under test never changes.
      *
-     * Zoom is the size control instead: it scales the window while the
-     * resolution under test stays fixed, and the SDL mouse driver divides input
-     * by the same factor. Default it to whatever fits this monitor. */
+     * The starting zoom is whatever fits this monitor. */
     float zoom = fit_zoom();
     const char *z = getenv("AETHER_SIM_ZOOM");
     if (z) {
@@ -114,6 +140,7 @@ esp_err_t os_ui_init(void)
         if (v >= 0.2f && v <= 3.0f) zoom = v;
     }
     lv_sdl_window_set_zoom(s_display, zoom);
+    lv_sdl_window_set_resizeable(s_display, true);
     printf("I sim: zoom %.2f — %dx%d in a %dx%d window "
            "(AETHER_SIM_ZOOM overrides; the window is fixed on purpose)\n",
            (double)zoom, SCREEN_W, SCREEN_H,
@@ -129,9 +156,6 @@ esp_err_t os_ui_init(void)
 
     lv_indev_t *mouse = lv_sdl_mouse_create();
     lv_indev_set_display(mouse, s_display);
-    /* Same as os_ui.c on the board -- a mouse drag is what exposed it, but the
-     * cause is not mouse-specific. See the comment there. */
-    lv_indev_set_gesture_min_velocity(mouse, 1);
 
     apply_rotation(0);
     return ESP_OK;
