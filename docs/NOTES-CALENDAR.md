@@ -1,7 +1,9 @@
 # Calendar & Notes — functionality analysis (rev. 2)
 
-**Status: awaiting final validation. No code written.** Rev. 2 folds in the decisions taken
-after rev. 1; the questions that drove that round are recorded as settled below.
+**Status: Calendar built (rev. 3). Notes not started.** Rev. 2 folded in the decisions taken
+after rev. 1; rev. 3 records what the Calendar actually became once the user asked for three
+levels instead of one month grid. Sections that rev. 2 got wrong say so rather than being
+quietly rewritten.
 
 ---
 
@@ -114,34 +116,29 @@ the storage shape, which is why it can wait.
 
 ---
 
-## 3. Provisional icons (decision 4)
+## 3. Icons — superseded
 
-LVGL's symbol set has nothing resembling a calendar or a note, which is the whole argument
-for B1. Until then:
-
-| App | Symbol | Caveat |
-|---|---|---|
-| Calendar | `LV_SYMBOL_LIST` | Already used as a *row* icon inside Settings → Language. Different context, so tolerable provisionally, but it is a fifth collision. |
-| Notes | `LV_SYMBOL_EDIT` | Unused anywhere. The cleanest of the remaining options. |
-
-Colours must avoid the nine already in use — and must not repeat the Files/Maps mistake of
-matching an existing hex exactly.
+Decision 4 planned provisional LVGL symbols because the built-in set has nothing resembling
+a calendar or a note. **B1 landed first and made that moot**: both apps now carry real
+glyphs from the Material Symbols font — `calendar_month` on amber for Calendar,
+`notes` on violet for Notes — with no collision against any other app.
 
 ---
 
 ## 4. Effort
 
-| Item | Size | Note |
+| Item | Size | Outcome |
 |---|---|---|
-| `os_time` locale expansion | Small–medium | 6 languages × full months + weekday names |
-| Flip week start to Monday | Trivial | One sdkconfig line |
-| Calendar app | **Small** | `lv_calendar` does the grid; we supply chrome and strings |
-| Notes app | Small | List + editor over the existing SD mount |
-| Multi-line editing in `os_input` | **Unknown** | The one item that cannot be sized from the code |
+| `os_time` locale expansion | Small–medium | ✅ done — full months, weekdays in two lengths, week-start rule, 6 languages |
+| Flip week start to Monday | Trivial | ✅ moot — it is a runtime locale lookup now, not an sdkconfig line |
+| Calendar app | rev. 2 said **small** | ✅ done, but three levels rather than one grid, and no `lv_calendar` |
+| `cal_dates` + host tests | not foreseen | ✅ done — the ISO week rule justified it on its own |
+| Notes app | Small | not started |
+| Multi-line editing in `os_input` | **Unknown** | not started — still the one item that cannot be sized from the code |
 
-Net: decision 2 turned Calendar from the larger app into the smaller one, and no filesystem
-work is needed at all now that data lives on the card. The remaining risk is concentrated in
-a single place — the text editor.
+Net: the Calendar grew past rev. 2's estimate and Notes has not begun. The remaining risk is
+still concentrated in one place — the text editor — plus the Calendar's continuous scroll,
+which only hardware can judge.
 
 As with every phase in this repo, none of this has run on hardware.
 
