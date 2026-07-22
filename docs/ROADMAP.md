@@ -275,6 +275,23 @@ storage, reminders and recurrence from scope — and **provisional icons now**, 
 review deferred to B1. Remaining risk is concentrated in one place: **multi-line text entry
 has no caller anywhere in the tree**, so the note editor cannot be sized from the code.
 
+### B3 — Calculator  ✅ done
+
+Basic and scientific, four layouts, modelled on iOS. Analysis and the two departures from
+it in [CALCULATOR.md](CALCULATOR.md).
+
+- `calc_engine` — a recursive-descent evaluator with **no LVGL and no hardware**, so it is
+  host-tested: precedence, associativity, angle modes, factorial and percent, the y-th
+  root, malformed input, formatting. Around 60 assertions in `test/host/`, joining the GNSS
+  parser as the only things in this repo verifiable off-device. The tests earned their keep
+  immediately — one caught `strtod` happily reading `0x10` as hex through a guard whose
+  comment claimed it could not.
+- `app_calculator` — three key tables (4×5, 5×4, 6×5 plus its `2nd` variant) rearranged per
+  orientation, not reflowed; session-only history in RAM; memory register; Deg/Rad/Grad.
+- Keypad faces subset from **DejaVu Sans**, already vendored by LVGL with its licence. This
+  avoids widening the Arial-Unicode-derived text font, which would have deepened the
+  licensing defect B1 turned up.
+
 ---
 
 ## Phase 5 — Remote ID (+ C6 dual-mode)  ⚙️ 🟠

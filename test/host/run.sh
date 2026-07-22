@@ -7,3 +7,9 @@ cc -std=c11 -Wall -Wextra -O1 \
    test/host/test_gnss_parser.c components/svc_gnss/gnss_parser.c \
    -o /tmp/aether_gnss_test -lm
 /tmp/aether_gnss_test
+
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/calc_engine/include \
+   test/host/test_calc_engine.c components/calc_engine/calc_engine.c \
+   -o /tmp/aether_calc_test -lm
+/tmp/aether_calc_test
