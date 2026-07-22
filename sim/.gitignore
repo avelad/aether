@@ -1,3 +1,4 @@
 build/
 sdkconfig_lv.h
 sim_nvs.txt
+sdcard/**/.DS_Store

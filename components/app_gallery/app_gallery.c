@@ -236,8 +236,13 @@ static void show_index(int idx)
 
     if (load_image(idx)) {
         lv_image_set_src(s_img, &s_dsc);
-        int32_t vw = lv_obj_get_width(lv_obj_get_parent(s_img));
-        int32_t vh = lv_obj_get_height(lv_obj_get_parent(s_img));
+        /* On the first open the stage has not been laid out yet, so its size
+         * reads 0 and the zoom below collapses the image to nothing -- which is
+         * why it only appeared after some other interaction forced a relayout. */
+        lv_obj_t *stage = lv_obj_get_parent(s_img);
+        lv_obj_update_layout(stage);
+        int32_t vw = lv_obj_get_width(stage);
+        int32_t vh = lv_obj_get_height(stage);
         uint32_t zx = s_dsc.header.w ? (uint32_t)(256 * vw) / s_dsc.header.w : 256;
         uint32_t zy = s_dsc.header.h ? (uint32_t)(256 * vh) / s_dsc.header.h : 256;
         uint32_t z = zx < zy ? zx : zy;

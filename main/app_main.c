@@ -91,6 +91,21 @@ static void start_shell(void)
      * network to ask instead. */
     if (!os_time_is_set() && !svc_net_available()) svc_gnss_request_time_sync();
 
+    /* Only once, ever. Reposting a welcome on every boot leaves a Settings
+     * notification permanently parked in the shade. */
+    nvs_handle_t nh;
+    int32_t greeted = 0;
+    if (nvs_open("setup", NVS_READONLY, &nh) == ESP_OK) {
+        nvs_get_i32(nh, "hello", &greeted);
+        nvs_close(nh);
+    }
+    if (greeted) return;
+    if (nvs_open("setup", NVS_READWRITE, &nh) == ESP_OK) {
+        nvs_set_i32(nh, "hello", 1);
+        nvs_commit(nh);
+        nvs_close(nh);
+    }
+
     os_lang_t lang = os_i18n_lang();
     const char *title = WELCOME[lang][0] ? WELCOME[lang][0] : WELCOME[OS_LANG_EN][0];
     const char *body = WELCOME[lang][1] ? WELCOME[lang][1] : WELCOME[OS_LANG_EN][1];

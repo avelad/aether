@@ -21,6 +21,7 @@
 
 #include "aether_icons.h"
 #include "board.h"
+#include "maptile.h"
 #include "esp_heap_caps.h"
 #include "os_core.h"
 #include "os_i18n.h"
@@ -114,7 +115,26 @@ static tile_t *tile_get(int z, int x, int y)
     char path[PATHBUF];
     snprintf(path, sizeof(path), "%s/%s/%d/%d/%d.jpg", MAPS_ROOT, s_source, z, x, y);
     FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
+
+    if (!f) {
+        /* The one tile that ships in the firmware. Without it a device with no
+         * card and no network shows nothing at all; z0 is the only level where
+         * a single tile is the whole planet. A cached copy on the card wins,
+         * since it may come from a different style. */
+        if (z != 0 || x != 0 || y != 0) return NULL;
+
+        uint8_t *px = malloc(MAPTILE_BYTES);
+        if (!px) return NULL;
+        memcpy(px, maptile_z0_rgb565, MAPTILE_BYTES);
+
+        tile_t *slot = cache_slot();
+        slot->z = 0; slot->x = 0; slot->y = 0;
+        slot->pixels = px;
+        slot->len = MAPTILE_BYTES;
+        slot->used = ++s_clock;
+        slot->valid = true;
+        return slot;
+    }
 
     fseek(f, 0, SEEK_END);
     long len = ftell(f);

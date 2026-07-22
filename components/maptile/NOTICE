@@ -1,0 +1,12 @@
+maptile.c contains the OpenStreetMap standard-style tile for zoom 0, x 0, y 0,
+converted to RGB565.
+
+    Map data © OpenStreetMap contributors
+    Licensed under the Open Database License (ODbL) — https://www.openstreetmap.org/copyright
+
+The Maps app displays this attribution on screen, which is what the licence
+requires. Only this single tile is embedded; the device never bulk-downloads
+from openstreetmap.org, and tools/fetch-tiles.py exists precisely so that
+anyone building a tile library points it at a provider that permits it.
+
+Regenerate with tools/gen-basetile.py.

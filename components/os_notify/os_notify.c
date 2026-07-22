@@ -19,6 +19,9 @@ typedef struct {
     os_note_level_t level;
 } note_t;
 
+/* Remove one stored notification, keeping the ring compact. */
+static void drop_note(const char *app_id, const char *title);
+
 static note_t s_notes[OS_NOTE_MAX];
 static int    s_count;   /* stored, capped at OS_NOTE_MAX */
 static int    s_head;    /* next write slot */
@@ -72,10 +75,46 @@ static void backdrop_cb(lv_event_t *e)
     if (lv_event_get_target(e) == s_shade) lv_async_call(close_async, NULL);
 }
 
+/* The ring is oldest-to-newest around s_head; removing means shifting the
+ * survivors down so the order the shade renders stays right. */
+static void drop_note(const char *app_id, const char *title)
+{
+    for (int i = 0; i < s_count; i++) {
+        int idx = (s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX;
+        if (strcmp(s_notes[idx].app_id, app_id) != 0) continue;
+        if (title && strcmp(s_notes[idx].title, title) != 0) continue;
+
+        /* Close the gap by pulling every older entry one slot forward. */
+        for (int k = i; k < s_count - 1; k++) {
+            int dst = (s_head - 1 - k + OS_NOTE_MAX) % OS_NOTE_MAX;
+            int src = (s_head - 2 - k + OS_NOTE_MAX) % OS_NOTE_MAX;
+            s_notes[dst] = s_notes[src];
+        }
+        s_head = (s_head - 1 + OS_NOTE_MAX) % OS_NOTE_MAX;
+        s_count--;
+        return;
+    }
+}
+
+/* Tapping opens the app -- and the notification has served its purpose, so it
+ * goes. Leaving read notifications piled up is how a shade becomes noise. */
 static void row_cb(lv_event_t *e)
 {
+    lv_obj_t *card = lv_event_get_target(e);
+    note_t *n = (note_t *)lv_obj_get_user_data(card);
+    if (n) drop_note(n->app_id, n->title);
     strlcpy(s_pending, (const char *)lv_event_get_user_data(e), sizeof(s_pending));
     lv_async_call(open_close_async, NULL);
+}
+
+/* Swipe a card left to dismiss it without opening anything. */
+static void card_gesture_cb(lv_event_t *e)
+{
+    if (lv_indev_get_gesture_dir(lv_indev_active()) != LV_DIR_LEFT) return;
+    lv_obj_t *card = lv_event_get_target(e);
+    note_t *n = (note_t *)lv_obj_get_user_data(card);
+    if (n) drop_note(n->app_id, n->title);
+    lv_obj_delete(card);
 }
 
 static void add_row(lv_obj_t *panel, note_t *n)
@@ -96,7 +135,12 @@ static void add_row(lv_obj_t *panel, note_t *n)
     lv_obj_set_style_pad_all(card, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_column(card, 10, LV_PART_MAIN);
     lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_user_data(card, n);
     lv_obj_add_event_cb(card, row_cb, LV_EVENT_CLICKED, n->app_id);
+    /* Without clearing the flag the swipe would be delivered to the layer, not
+     * to this card -- see the note where the shade is built. */
+    lv_obj_remove_flag(card, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_add_event_cb(card, card_gesture_cb, LV_EVENT_GESTURE, NULL);
 
     lv_obj_t *badge = lv_obj_create(card);
     lv_obj_set_size(badge, 38, 38);

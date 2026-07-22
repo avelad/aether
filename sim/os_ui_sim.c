@@ -62,7 +62,16 @@ static void apply_rotation(int deg)
     bool landscape = (deg == 90 || deg == 270);
     s_res_w = landscape ? SCREEN_H : SCREEN_W;
     s_res_h = landscape ? SCREEN_W : SCREEN_H;
-    lv_sdl_window_set_size(s_display, s_res_w, s_res_h);
+
+    /* lv_sdl_window_set_size() takes WINDOW pixels and ignores the zoom, so
+     * passing the resolution straight in left the window and the resolution
+     * disagreeing by the zoom factor -- which is why clicks landed in the wrong
+     * place after rotating. Scale it here; LVGL's own resize handler then
+     * divides by the same zoom and arrives back at exactly s_res_w/h. */
+    float zoom = lv_sdl_window_get_zoom(s_display);
+    if (zoom <= 0.0f) zoom = 1.0f;
+    lv_sdl_window_set_size(s_display, (int32_t)((float)s_res_w * zoom),
+                           (int32_t)((float)s_res_h * zoom));
 }
 
 void os_ui_set_rotation_mode(int mode)

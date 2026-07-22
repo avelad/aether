@@ -304,7 +304,17 @@ static void rotlock_cb(lv_event_t *e)
 }
 static void swatch_cb(lv_event_t *e)
 {
-    app_launcher_set_bg((uint32_t)(uintptr_t)lv_event_get_user_data(e));
+    lv_obj_t *dot = lv_event_get_target(e);
+    uint32_t chosen = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    app_launcher_set_bg(chosen);
+
+    /* The ring was only drawn when the screen was built, so tapping a swatch
+     * changed nothing visible and the control read as dead. Move it now. */
+    lv_obj_t *row = lv_obj_get_parent(dot);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
+        lv_obj_t *d = lv_obj_get_child(row, i);
+        lv_obj_set_style_border_width(d, d == dot ? 2 : 0, LV_PART_MAIN);
+    }
 }
 
 /* --- detail views --- */

@@ -30,7 +30,8 @@ file(GLOB SVC_SRC ${ROOT}/components/svc_*/*.c)
 file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/cal_dates/*.c
                    ${ROOT}/components/calc_engine/*.c
-                   ${ROOT}/components/chrono/*.c)
+                   ${ROOT}/components/chrono/*.c
+                   ${ROOT}/components/maptile/*.c)
 
 # os_ui talks to MIPI-DSI; the simulator supplies its own with the same API.
 list(FILTER OS_SRC EXCLUDE REGEX "os_ui/os_ui\\.c$")

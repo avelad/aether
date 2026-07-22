@@ -490,6 +490,20 @@ static void rebuild_keys(void)
 
     if (!s_scientific) {
         lv_obj_set_flex_flow(s_keys, LV_FLEX_FLOW_COLUMN);
+        if (!landscape) {
+            /* Portrait scientific splits the key area in half between functions
+             * and keypad, so its keys are half the height basic's would be.
+             * A spacer of equal weight keeps both modes on the same key size --
+             * switching between them should not resize the buttons under your
+             * thumb. */
+            lv_obj_t *spacer = lv_obj_create(s_keys);
+            lv_obj_set_width(spacer, LV_PCT(100));
+            lv_obj_set_flex_grow(spacer, 5);
+            lv_obj_set_style_bg_opa(spacer, LV_OPA_TRANSP, LV_PART_MAIN);
+            lv_obj_set_style_border_width(spacer, 0, LV_PART_MAIN);
+            lv_obj_remove_flag(spacer, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_remove_flag(spacer, LV_OBJ_FLAG_CLICKABLE);
+        }
         if (landscape) {
             for (int r = 0; r < 4; r++) {
                 lv_obj_t *row = make_row(s_keys);
