@@ -9,6 +9,7 @@
  * Rotation is by keyboard here (R), not the accelerometer.
  */
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "aether_font.h"
 #include "esp_err.h"
@@ -27,21 +28,22 @@ void os_ui_lock(void) { }      /* the simulator runs LVGL on the main thread */
 void os_ui_unlock(void) { }
 lv_display_t *os_ui_display(void) { return s_display; }
 
-static lv_display_rotation_t rot_map(int deg)
-{
-    switch (deg) {
-        case 90:  return LV_DISPLAY_ROTATION_90;
-        case 180: return LV_DISPLAY_ROTATION_180;
-        case 270: return LV_DISPLAY_ROTATION_270;
-        default:  return LV_DISPLAY_ROTATION_0;
-    }
-}
-
+/* Deliberately NOT lv_display_set_rotation(): the SDL driver renders into a
+ * texture created at the original size, so rotating produced a torn mess.
+ *
+ * Resizing is also the more faithful test. What the apps actually react to is
+ * the resolution -- lv_display_get_horizontal_resolution() and the resulting
+ * LV_EVENT_SIZE_CHANGED -- and that is identical either way. The framebuffer
+ * rotation itself is a display-port concern that only the board can exercise.
+ */
 static void apply_rotation(int deg)
 {
     if (!s_display) return;
     s_applied_deg = deg;
-    lv_display_set_rotation(s_display, rot_map(deg));
+    bool landscape = (deg == 90 || deg == 270);
+    lv_sdl_window_set_size(s_display,
+                           landscape ? SCREEN_H : SCREEN_W,
+                           landscape ? SCREEN_W : SCREEN_H);
 }
 
 void os_ui_set_rotation_mode(int mode)
@@ -78,6 +80,16 @@ esp_err_t os_ui_init(void)
         return ESP_FAIL;
     }
     lv_sdl_window_set_title(s_display, "Aether — simulator");
+
+    /* 1168 px tall does not fit under a menu bar on most laptops. Zoom scales
+     * the window without changing the resolution being tested, and the SDL
+     * mouse driver divides input by the same factor. */
+    const char *z = getenv("AETHER_SIM_ZOOM");
+    float zoom = z ? (float)atof(z) : 0.65f;
+    if (zoom < 0.2f || zoom > 3.0f) zoom = 0.65f;
+    lv_sdl_window_set_zoom(s_display, zoom);
+    lv_sdl_window_set_resizeable(s_display, true);
+    printf("I sim: window zoom %.2f (set AETHER_SIM_ZOOM to change)\n", (double)zoom);
 
     /* Identical to os_ui.c: Latin-1 accents with a Montserrat fallback for the
      * LVGL symbols still used by the shell. */

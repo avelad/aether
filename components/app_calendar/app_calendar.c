@@ -330,39 +330,49 @@ static void extend(bool downwards)
     if (downwards) {
         int y = s_win_y[s_win_n - 1], m = s_win_m[s_win_n - 1];
         if (cal_add_months(&y, &m, 1)) {
-            month_block(s_scroller, y, m, (uint32_t)s_win_n);
-            s_win_y[s_win_n] = y; s_win_m[s_win_n] = m; s_win_n++;
-
-            if (s_win_n > WINDOW_MAX) {
+            /* Trim BEFORE appending. Growing first and trimming after wrote
+             * s_win_y[WINDOW_MAX] -- one past the end -- which is what was
+             * crashing the scroll. */
+            if (s_win_n == WINDOW_MAX) {
                 lv_obj_t *first = lv_obj_get_child(s_scroller, 0);
-                lv_obj_update_layout(s_scroller);
-                int32_t h = lv_obj_get_height(first);
-                lv_obj_delete(first);
-                /* Content above vanished, so everything slid up by h. */
-                lv_obj_scroll_by(s_scroller, 0, h, LV_ANIM_OFF);
-                memmove(s_win_y, s_win_y + 1, sizeof(int) * (size_t)(s_win_n - 1));
-                memmove(s_win_m, s_win_m + 1, sizeof(int) * (size_t)(s_win_n - 1));
+                if (first) {
+                    lv_obj_update_layout(s_scroller);
+                    int32_t h = lv_obj_get_height(first);
+                    lv_obj_delete(first);
+                    /* Content above vanished, so everything slid up by h. */
+                    lv_obj_scroll_by(s_scroller, 0, h, LV_ANIM_OFF);
+                }
+                memmove(s_win_y, s_win_y + 1, sizeof(int) * (size_t)(WINDOW_MAX - 1));
+                memmove(s_win_m, s_win_m + 1, sizeof(int) * (size_t)(WINDOW_MAX - 1));
                 s_win_n--;
             }
+            month_block(s_scroller, y, m, (uint32_t)s_win_n);
+            s_win_y[s_win_n] = y;
+            s_win_m[s_win_n] = m;
+            s_win_n++;
         }
     } else {
         int y = s_win_y[0], m = s_win_m[0];
         if (cal_add_months(&y, &m, -1)) {
+            /* Same ordering rule: make room, then insert. Dropping from the
+             * bottom moves nothing visible, so no scroll fixup is needed. */
+            if (s_win_n == WINDOW_MAX) {
+                lv_obj_t *last = lv_obj_get_child(s_scroller, s_win_n - 1);
+                if (last) lv_obj_delete(last);
+                s_win_n--;
+            }
             lv_obj_t *blk = month_block(s_scroller, y, m, 0);
             lv_obj_update_layout(s_scroller);
             int32_t h = lv_obj_get_height(blk);
             /* New content above pushed everything down by h; undo it so the
-             * month the user was looking at does not jump. */
+             * month being read does not jump. */
             lv_obj_scroll_by(s_scroller, 0, -h, LV_ANIM_OFF);
 
             memmove(s_win_y + 1, s_win_y, sizeof(int) * (size_t)s_win_n);
             memmove(s_win_m + 1, s_win_m, sizeof(int) * (size_t)s_win_n);
-            s_win_y[0] = y; s_win_m[0] = m; s_win_n++;
-
-            if (s_win_n > WINDOW_MAX) {
-                lv_obj_delete(lv_obj_get_child(s_scroller, s_win_n - 1));
-                s_win_n--;   /* removing from the bottom moves nothing visible */
-            }
+            s_win_y[0] = y;
+            s_win_m[0] = m;
+            s_win_n++;
         }
     }
     s_busy = false;
@@ -424,7 +434,9 @@ static void build_month(void)
     cal_add_months(&y, &m, -(WINDOW_MAX / 2));
     for (int i = 0; i < WINDOW_MAX; i++) {
         month_block(s_scroller, y, m, (uint32_t)i);
-        s_win_y[i] = y; s_win_m[i] = m; s_win_n++;
+        s_win_y[i] = y;
+        s_win_m[i] = m;
+        s_win_n = i + 1;
         if (!cal_add_months(&y, &m, 1)) break;
     }
 

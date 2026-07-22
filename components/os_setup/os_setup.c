@@ -309,7 +309,7 @@ void os_setup_start(void (*done)(void))
     lv_obj_set_style_text_font(name, &lv_font_montserrat_28, LV_PART_MAIN);
 
     lv_obj_t *spin = lv_spinner_create(scr);
-    lv_obj_set_size(spin, 28, 28);
+    lv_obj_set_size(spin, 52, 52);   /* 28 was lost on a 540 px-wide panel */
     lv_spinner_set_anim_params(spin, 900, 200);
 
     lv_timer_create(splash_done_cb, SPLASH_MS, NULL);

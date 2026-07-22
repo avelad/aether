@@ -3,6 +3,7 @@
  * wizard, same app registrations. If app_main.c gains a step, this needs it
  * too; that duplication is the price of not putting #ifdefs through production
  * code. */
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,6 +44,26 @@
 #include "svc_net.h"
 #include "svc_tiles.h"
 #include "svc_timer.h"
+
+/* Drive every scrollable thing under `o`, hard, in both directions. The
+ * calendar's continuous month scroll crashed on exactly this and nothing
+ * automated was exercising it. */
+static void thrash_scroll(lv_obj_t *o, int depth)
+{
+    if (!o || depth > 8) return;
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE)) {
+        for (int i = 0; i < 12; i++) {
+            lv_obj_scroll_by(o, 0, -400, LV_ANIM_OFF);
+            lv_timer_handler();
+        }
+        for (int i = 0; i < 24; i++) {
+            lv_obj_scroll_by(o, 0, 400, LV_ANIM_OFF);
+            lv_timer_handler();
+        }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+        thrash_scroll(lv_obj_get_child(o, i), depth + 1);
+}
 
 static int count_objects(lv_obj_t *o)
 {
@@ -87,8 +108,11 @@ int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
     long limit = 0;
-    for (int i = 1; i < argc - 1; i++)
-        if (!strcmp(argv[i], "--frames")) limit = strtol(argv[i + 1], NULL, 10);
+    bool smoke = false;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--frames") && i + 1 < argc) limit = strtol(argv[i + 1], NULL, 10);
+        if (!strcmp(argv[i], "--smoke")) smoke = true;
+    }
 
     nvs_flash_init();
     os_i18n_init();
@@ -111,6 +135,35 @@ int main(int argc, char **argv)
            sd ? "found" : "MISSING - run from the sim/ directory");
 
     os_setup_start(start_shell);
+
+    if (smoke) {
+        /* The shell only exists after the splash timer fires, so wait for it
+         * rather than sweeping an empty registry. */
+        for (int f = 0; f < 2000 && os_app_count() == 0; f++) {
+            lv_timer_handler();
+            usleep(2000);
+        }
+        if (os_app_count() == 0) {
+            printf("E smoke: the shell never started (first-boot wizard is up?)\n");
+            return 1;
+        }
+
+        /* Open every app, let it settle, then scroll it to pieces. A crash
+         * here is a crash a user would have found. */
+        for (int i = 0; i < os_app_count(); i++) {
+            const os_app_t *a = os_app_at(i);
+            printf("I smoke: %-12s ", a->id);
+            fflush(stdout);
+            os_app_open(a->id);
+            for (int f = 0; f < 60; f++) { lv_timer_handler(); usleep(2000); }
+            thrash_scroll(lv_screen_active(), 0);
+            for (int f = 0; f < 30; f++) { lv_timer_handler(); usleep(2000); }
+            printf("ok (%d objects)\n", count_objects(lv_screen_active()));
+        }
+        printf("I smoke: all %d apps opened and scrolled without crashing.\n",
+               os_app_count());
+        return 0;
+    }
 
     for (long frame = 0; !limit || frame < limit; frame++) {
         uint32_t next = lv_timer_handler();

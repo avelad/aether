@@ -19,6 +19,7 @@
 
 #define HOME_BG_DEFAULT 0x0e1116
 
+static lv_obj_t   *s_root;   /* live while the launcher is on screen */
 static lv_obj_t   *s_clock;
 static lv_obj_t   *s_date;
 static lv_timer_t *s_timer;
@@ -43,6 +44,10 @@ void app_launcher_set_bg(uint32_t color)
         nvs_commit(h);
         nvs_close(h);
     }
+    /* Persisting alone left the swatch looking broken: the launcher only read
+     * this in on_create, so nothing changed until it happened to be rebuilt.
+     * Apply it now if it is alive. */
+    if (s_root) lv_obj_set_style_bg_color(s_root, lv_color_hex(color), LV_PART_MAIN);
 }
 
 static void tick_cb(lv_timer_t *t)
@@ -108,6 +113,7 @@ static void banner(lv_obj_t *root, const char *const table[])
 
 static void on_create(lv_obj_t *root)
 {
+    s_root = root;
     lv_obj_set_style_bg_color(root, lv_color_hex(app_launcher_bg()), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
@@ -190,6 +196,7 @@ static void on_destroy(void)
         lv_timer_delete(s_timer);
         s_timer = NULL;
     }
+    s_root = NULL;
     s_clock = s_date = NULL;
 }
 

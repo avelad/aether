@@ -6,12 +6,28 @@ Runs the real UI on this machine, over SDL2 instead of the panel.
 ./sim/run.sh
 ```
 
-`--frames N` renders N iterations and exits, so a build can be checked without
-anyone watching:
+`--smoke` opens every app in turn and scrolls each one hard, then reports. It is
+the regression net — it catches crashes a user would have hit:
+
+```bash
+./sim/build/aether_sim --smoke
+```
+
+`--frames N` renders N iterations and exits, for a quieter check:
 
 ```bash
 ./sim/build/aether_sim --frames 900
 ```
+
+The window is scaled to 0.65 so it fits under a menu bar; set `AETHER_SIM_ZOOM`
+to change it. Zoom scales the window, not the resolution, so what is being
+tested stays 540×1168 — and the SDL mouse driver divides input by the same
+factor.
+
+Rotation is in Settings → Display. The simulator **resizes the display** rather
+than rotating the framebuffer: the SDL driver renders into a texture created at
+the original size, so rotating tore. Resizing is also the more faithful test,
+since what the apps react to is the resolution.
 
 ---
 

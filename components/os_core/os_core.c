@@ -248,11 +248,19 @@ void os_core_start(void)
 {
     os_ui_lock();
 
+    /* The splash and the first-boot wizard built themselves on this same
+     * screen; without clearing it their logo and spinner stay above the shell
+     * forever. Their padding and alignment have to go too, or the status bar
+     * starts 22 px in and centred. */
     lv_obj_t *scr = lv_screen_active();
+    lv_obj_clean(scr);
     lv_obj_set_style_bg_color(scr, lv_color_hex(0x0e1116), LV_PART_MAIN);
     lv_obj_set_style_pad_all(scr, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(scr, 0, LV_PART_MAIN);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_flow(scr, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(scr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
     lv_obj_add_event_cb(scr, gesture_cb, LV_EVENT_GESTURE, NULL);
 
     /* Status bar: time (left) + unread dot + battery (right). */
