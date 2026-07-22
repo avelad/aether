@@ -1,6 +1,6 @@
 # Stopwatch & Timer — functionality analysis
 
-**Status: analysis validated, not started.** The two open questions are settled — see §8. Two apps, analysed together because they
+**Status: both apps built.** The two open questions were settled before the build — see §8. Two apps, analysed together because they
 share the same three problems: which clock to trust, where the counting lives when the app
 is closed, and how the device makes a noise it currently cannot make.
 
@@ -144,7 +144,30 @@ storage story; the third needs the RTC alarm work described in §1.
 | Alarm sound | **Synthesise a tone** | New code in `os_audio`, small and reusable; the OS gains its first sound primitive |
 | Stopwatch in the background | **No — it stops on close** | Only the Timer needs the headless module; a measurement dies if you leave the app |
 
-What is left unverified is everything else in this repo: none of it has run on hardware. For
-these two the specific unknowns are how the synthesised tone actually sounds through the
-ES8311 at the volumes people use, and whether a 33 ms redraw of a large digit label keeps up
-without visible tearing.
+### What was built
+
+| Piece | Note |
+|---|---|
+| `chrono` | Pure C, host-tested: elapsed formatting, second-ceiling, lap extremes, finish time |
+| `os_audio_alert_start/stop` | The OS's first way to make a sound — 1 kHz sine synthesised at 16 kHz, where a 10 ms chunk holds exactly ten cycles and loops without a seam click |
+| `svc_timer` | Headless countdown on its own task; an absolute deadline from `esp_timer_get_time()`, so a late wake-up costs no accuracy |
+| `app_timer` | Rollers + presets, draining arc, pause/resume, finish screen |
+| `app_stopwatch` | Laps with per-lap and cumulative times, fastest/slowest tinted, 33 ms redraw |
+
+Two details worth recording. The finish path takes the **UI lock** around `os_power_wake()`,
+because waking the screen runs the lock screen's callback and that touches LVGL from what
+would otherwise be the timer's own task; the mutex is recursive, so this is safe even though
+`os_power` reaches for it too. And the alert **gives up on a busy codec** rather than
+fighting Music or the Recorder for the single I2S channel — the notification still fires.
+
+The tests earned their keep again: one asserted that 13:05 plus a minute reads as 2:06 PM.
+It reads as 1:06 PM. The code was right and the expectation was wrong, which is the second
+time that has happened in this repo and the reason expectations get generated rather than
+recalled.
+
+### Still unverified
+
+Everything visual and audible. Specifically: how the synthesised tone actually sounds through
+the ES8311 at real volumes, whether a 33 ms redraw of a large digit label keeps up without
+tearing, and whether the alert's beep pattern is noticeable rather than annoying. None of it
+has run on hardware — which is now sixteen apps deep.

@@ -31,6 +31,24 @@ void os_audio_cycle_ringer(void);            /* Sound -> Vibrate -> Silent -> ..
 bool os_audio_sound_allowed(void);    /* ringer == Sound */
 bool os_audio_vibrate_allowed(void);  /* ringer != Silent */
 
+/* --- alert tone ------------------------------------------------------------
+ *
+ * The OS had no way to make a sound at all: this is the only path, and every
+ * future alert should come through it rather than opening the codec itself.
+ *
+ * The tone is synthesised, not loaded — no asset, no microSD dependency, so a
+ * bare device with no card can still tell you a timer finished.
+ *
+ * Both calls are safe from any task and non-blocking; the beeping runs on its
+ * own worker. The ringer is honoured inside: Silent plays nothing, and Vibrate
+ * plays nothing here (the haptic is the caller's business). If the codec is
+ * busy — Music playing, Recorder capturing, playback and capture share one I2S
+ * channel — the tone is skipped rather than fought over.
+ */
+void os_audio_alert_start(void);
+void os_audio_alert_stop(void);
+bool os_audio_alert_active(void);
+
 #ifdef __cplusplus
 }
 #endif

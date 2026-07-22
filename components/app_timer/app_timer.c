@@ -1,0 +1,390 @@
+/*
+ * Timer — countdown with pause, and a notification when it finishes.
+ *
+ * This file owns no timing at all: svc_timer counts, and keeps counting when
+ * the app is closed, which is the only way a finish notification means
+ * anything. Here we render its state and send it commands.
+ */
+#include "app_timer.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#include "aether_icons.h"
+#include "chrono.h"
+#include "os_core.h"
+#include "os_haptic.h"
+#include "os_i18n.h"
+#include "os_time.h"
+#include "svc_timer.h"
+
+/* --- i18n ------------------------------------------------------------- */
+
+enum { T_NAME, T_START, T_PAUSE, T_RESUME, T_CANCEL, T_DISMISS, T_ENDS, T_DONE, T_COUNT };
+
+static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
+    [OS_LANG_EN] = {"Timer", "Start", "Pause", "Resume", "Cancel", "Dismiss",
+                    "ends at", "Time is up"},
+    [OS_LANG_ES] = {"Temporizador", "Iniciar", "Pausa", "Seguir", "Cancelar", "Cerrar",
+                    "acaba a las", "Se acabó el tiempo"},
+    [OS_LANG_FR] = {"Minuteur", "Démarrer", "Pause", "Reprendre", "Annuler", "Fermer",
+                    "se termine à", "Temps écoulé"},
+    [OS_LANG_DE] = {"Timer", "Start", "Pause", "Weiter", "Abbrechen", "Schließen",
+                    "endet um", "Zeit abgelaufen"},
+    [OS_LANG_IT] = {"Timer", "Avvia", "Pausa", "Riprendi", "Annulla", "Chiudi",
+                    "finisce alle", "Tempo scaduto"},
+    [OS_LANG_PT] = {"Temporizador", "Iniciar", "Pausa", "Continuar", "Cancelar", "Fechar",
+                    "acaba às", "Acabou o tempo"},
+};
+
+static const char *T(int id)
+{
+    const char *s = STR[os_i18n_lang()][id];
+    return s ? s : STR[OS_LANG_EN][id];
+}
+
+static char dec_sep(void) { return os_i18n_lang() == OS_LANG_EN ? '.' : ','; }
+
+/* --- state ------------------------------------------------------------ */
+
+static const int PRESETS[] = {1, 3, 5, 10, 30};   /* minutes */
+#define PRESET_COUNT ((int)(sizeof(PRESETS) / sizeof(PRESETS[0])))
+
+static lv_obj_t   *s_root;
+static lv_obj_t   *s_rh, *s_rm, *s_rs;      /* rollers, idle only */
+static lv_obj_t   *s_arc, *s_big, *s_sub;   /* running/paused */
+static lv_timer_t *s_tick;
+static svc_timer_state_t s_shown = (svc_timer_state_t)-1;
+
+static void build(void);
+
+/* Roller option lists are static because lv_roller does not copy them. */
+static char s_opt_24[24 * 3 + 1];
+static char s_opt_60[60 * 3 + 1];
+
+static void fill_options(void)
+{
+    char *p = s_opt_24;
+    for (int i = 0; i < 24; i++) p += sprintf(p, i ? "\n%02d" : "%02d", i);
+    p = s_opt_60;
+    for (int i = 0; i < 60; i++) p += sprintf(p, i ? "\n%02d" : "%02d", i);
+}
+
+/* --- actions ---------------------------------------------------------- */
+
+static void start_cb(lv_event_t *ev)
+{
+    (void)ev;
+    if (!s_rh || !s_rm || !s_rs) return;
+    uint32_t secs = lv_roller_get_selected(s_rh) * 3600 +
+                    lv_roller_get_selected(s_rm) * 60 +
+                    lv_roller_get_selected(s_rs);
+    if (secs == 0) return;
+    os_haptic_click();
+    svc_timer_start(secs);
+    build();
+}
+
+static void preset_cb(lv_event_t *ev)
+{
+    int mins = (int)(intptr_t)lv_event_get_user_data(ev);
+    os_haptic_tick();
+    /* Set the rollers rather than starting: the preset is a shortcut to a
+     * duration, not a commitment to run it. */
+    if (s_rh) lv_roller_set_selected(s_rh, (uint32_t)(mins / 60), LV_ANIM_ON);
+    if (s_rm) lv_roller_set_selected(s_rm, (uint32_t)(mins % 60), LV_ANIM_ON);
+    if (s_rs) lv_roller_set_selected(s_rs, 0, LV_ANIM_ON);
+}
+
+static void pause_cb(lv_event_t *ev)
+{
+    (void)ev;
+    os_haptic_click();
+    if (svc_timer_state() == SVC_TIMER_RUNNING) svc_timer_pause();
+    else svc_timer_resume();
+    build();
+}
+
+static void cancel_cb(lv_event_t *ev)
+{
+    (void)ev;
+    os_haptic_click();
+    svc_timer_cancel();
+    build();
+}
+
+static void dismiss_cb(lv_event_t *ev)
+{
+    (void)ev;
+    os_haptic_click();
+    svc_timer_ack();
+    build();
+}
+
+/* --- rendering -------------------------------------------------------- */
+
+static lv_obj_t *pill(lv_obj_t *parent, const char *txt, uint32_t bg, uint32_t fg,
+                      lv_event_cb_t cb)
+{
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_size(b, 104, 104);
+    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, txt);
+    lv_obj_set_style_text_color(l, lv_color_hex(fg), LV_PART_MAIN);
+    lv_obj_center(l);
+    return b;
+}
+
+static lv_obj_t *button_row(lv_obj_t *parent)
+{
+    lv_obj_t *r = lv_obj_create(parent);
+    lv_obj_set_width(r, LV_PCT(100));
+    lv_obj_set_height(r, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(r, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    return r;
+}
+
+static void refresh_running(void)
+{
+    if (!s_big) return;
+    int64_t left = svc_timer_remaining_ms();
+    int64_t total = svc_timer_total_ms();
+
+    char buf[24];
+    /* Ceil so the display never reads 00:00 while time remains. */
+    chrono_format(chrono_ceil_seconds(left), buf, sizeof buf, dec_sep(), false);
+    lv_label_set_text(s_big, buf);
+
+    if (s_arc && total > 0) {
+        lv_arc_set_value(s_arc, (int32_t)(left * 1000 / total));
+    }
+
+    if (s_sub) {
+        if (svc_timer_state() == SVC_TIMER_RUNNING) {
+            time_t now = time(NULL);
+            struct tm tm;
+            localtime_r(&now, &tm);
+            char end[16];
+            chrono_end_time(tm.tm_hour, tm.tm_min, left, end, sizeof end, os_time_is_24h());
+            lv_label_set_text_fmt(s_sub, "%s %s", T(T_ENDS), end);
+        } else {
+            lv_label_set_text(s_sub, "");
+        }
+    }
+}
+
+static void tick_cb(lv_timer_t *t)
+{
+    (void)t;
+    svc_timer_state_t st = svc_timer_state();
+    if (st != s_shown) { build(); return; }   /* fired or changed underneath us */
+    if (st == SVC_TIMER_RUNNING || st == SVC_TIMER_PAUSED) refresh_running();
+}
+
+/* --- screens ---------------------------------------------------------- */
+
+static void build_idle(void)
+{
+    lv_obj_t *rollers = lv_obj_create(s_root);
+    lv_obj_set_width(rollers, LV_PCT(100));
+    lv_obj_set_flex_grow(rollers, 1);
+    lv_obj_set_style_bg_opa(rollers, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(rollers, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(rollers, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(rollers, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(rollers, 4, LV_PART_MAIN);
+    lv_obj_remove_flag(rollers, LV_OBJ_FLAG_SCROLLABLE);
+
+    struct { lv_obj_t **out; const char *opts; const char *unit; } cols[] = {
+        {&s_rh, s_opt_24, "h"}, {&s_rm, s_opt_60, "min"}, {&s_rs, s_opt_60, "s"},
+    };
+    for (int i = 0; i < 3; i++) {
+        lv_obj_t *wrap = lv_obj_create(rollers);
+        lv_obj_set_size(wrap, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_opa(wrap, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(wrap, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(wrap, 0, LV_PART_MAIN);
+        lv_obj_set_flex_flow(wrap, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(wrap, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(wrap, 3, LV_PART_MAIN);
+        lv_obj_remove_flag(wrap, LV_OBJ_FLAG_SCROLLABLE);
+
+        lv_obj_t *r = lv_roller_create(wrap);
+        lv_roller_set_options(r, cols[i].opts, LV_ROLLER_MODE_NORMAL);
+        lv_roller_set_visible_row_count(r, 3);
+        lv_obj_set_style_bg_color(r, lv_color_hex(0x161b22), LV_PART_MAIN);
+        lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
+        lv_obj_set_style_text_color(r, lv_color_hex(0x8a949e), LV_PART_MAIN);
+        lv_obj_set_style_text_color(r, lv_color_hex(0xffffff), LV_PART_SELECTED);
+        lv_obj_set_style_bg_color(r, lv_color_hex(0x21262d), LV_PART_SELECTED);
+        *cols[i].out = r;
+
+        lv_obj_t *u = lv_label_create(wrap);
+        lv_label_set_text(u, cols[i].unit);
+        lv_obj_set_style_text_color(u, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    }
+
+    lv_obj_t *presets = lv_obj_create(s_root);
+    lv_obj_set_width(presets, LV_PCT(100));
+    lv_obj_set_height(presets, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(presets, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(presets, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(presets, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(presets, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(presets, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(presets, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(presets, 6, LV_PART_MAIN);
+    lv_obj_remove_flag(presets, LV_OBJ_FLAG_SCROLLABLE);
+
+    for (int i = 0; i < PRESET_COUNT; i++) {
+        lv_obj_t *b = lv_button_create(presets);
+        lv_obj_set_height(b, 34);
+        lv_obj_set_style_radius(b, 17, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x161b22), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(b, preset_cb, LV_EVENT_CLICKED, (void *)(intptr_t)PRESETS[i]);
+        lv_obj_t *l = lv_label_create(b);
+        lv_label_set_text_fmt(l, "%d min", PRESETS[i]);
+        lv_obj_set_style_text_color(l, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
+        lv_obj_center(l);
+    }
+
+    lv_obj_t *row = button_row(s_root);
+    pill(row, T(T_START), 0x123a22, 0x3fb950, start_cb);
+}
+
+static void build_running(bool paused)
+{
+    lv_obj_t *stage = lv_obj_create(s_root);
+    lv_obj_set_width(stage, LV_PCT(100));
+    lv_obj_set_flex_grow(stage, 1);
+    lv_obj_set_style_bg_opa(stage, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(stage, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(stage, LV_OBJ_FLAG_SCROLLABLE);
+
+    s_arc = lv_arc_create(stage);
+    lv_obj_set_size(s_arc, 260, 260);
+    lv_obj_center(s_arc);
+    lv_arc_set_rotation(s_arc, 270);
+    lv_arc_set_bg_angles(s_arc, 0, 360);
+    lv_arc_set_range(s_arc, 0, 1000);
+    lv_obj_remove_style(s_arc, NULL, LV_PART_KNOB);
+    lv_obj_remove_flag(s_arc, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_arc_width(s_arc, 12, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(s_arc, 12, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(s_arc, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(s_arc, lv_color_hex(paused ? 0x8a949e : 0xf59f0b),
+                               LV_PART_INDICATOR);
+
+    s_big = lv_label_create(stage);
+    lv_obj_set_style_text_font(s_big, &lv_font_montserrat_48, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_big, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_align(s_big, LV_ALIGN_CENTER, 0, -10);
+
+    s_sub = lv_label_create(stage);
+    lv_obj_set_style_text_color(s_sub, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_align(s_sub, LV_ALIGN_CENTER, 0, 30);
+
+    lv_obj_t *row = button_row(s_root);
+    pill(row, paused ? T(T_RESUME) : T(T_PAUSE), 0x21262d, 0xc9d1d9, pause_cb);
+    pill(row, T(T_CANCEL), 0x3d1518, 0xf85149, cancel_cb);
+
+    refresh_running();
+}
+
+static void build_fired(void)
+{
+    lv_obj_t *stage = lv_obj_create(s_root);
+    lv_obj_set_width(stage, LV_PCT(100));
+    lv_obj_set_flex_grow(stage, 1);
+    lv_obj_set_style_bg_opa(stage, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(stage, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(stage, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(stage, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(stage, 14, LV_PART_MAIN);
+    lv_obj_remove_flag(stage, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *ic = lv_label_create(stage);
+    lv_label_set_text(ic, AETHER_SYM_TIMER);
+    lv_obj_set_style_text_font(ic, &aether_icons_28, LV_PART_MAIN);
+    lv_obj_set_style_text_color(ic, lv_color_hex(0xf59f0b), LV_PART_MAIN);
+
+    lv_obj_t *msg = lv_label_create(stage);
+    lv_label_set_text(msg, T(T_DONE));
+    lv_obj_set_style_text_font(msg, &lv_font_montserrat_28, LV_PART_MAIN);
+    lv_obj_set_style_text_color(msg, lv_color_hex(0xffffff), LV_PART_MAIN);
+
+    lv_obj_t *row = button_row(s_root);
+    pill(row, T(T_DISMISS), 0x21262d, 0xc9d1d9, dismiss_cb);
+}
+
+static void build(void)
+{
+    if (!s_root) return;
+    lv_obj_clean(s_root);
+    s_rh = s_rm = s_rs = NULL;
+    s_arc = s_big = s_sub = NULL;
+
+    s_shown = svc_timer_state();
+    switch (s_shown) {
+        case SVC_TIMER_RUNNING: build_running(false); break;
+        case SVC_TIMER_PAUSED:  build_running(true);  break;
+        case SVC_TIMER_FIRED:   build_fired();        break;
+        default:                build_idle();         break;
+    }
+}
+
+static void on_create(lv_obj_t *root)
+{
+    s_root = root;
+    fill_options();
+
+    lv_obj_set_style_bg_color(root, lv_color_hex(0x0d1117), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 12, LV_PART_MAIN);
+    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+
+    build();
+    /* 200 ms is enough for a display that only shows whole seconds, and the
+     * countdown keeps running in svc_timer whether or not we are here. */
+    s_tick = lv_timer_create(tick_cb, 200, NULL);
+}
+
+static void on_destroy(void)
+{
+    if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
+    s_root = s_rh = s_rm = s_rs = s_arc = s_big = s_sub = NULL;
+    s_shown = (svc_timer_state_t)-1;
+}
+
+static const char *name(void) { return T(T_NAME); }
+
+static const os_app_t APP = {
+    .id = "timer",
+    .name = name,
+    .icon = AETHER_SYM_TIMER,
+    .color = 0xc2410c,
+    .on_create = on_create,
+    .on_destroy = on_destroy,
+};
+
+void app_timer_register(void) { os_app_register(&APP); }

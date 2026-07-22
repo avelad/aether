@@ -19,3 +19,9 @@ cc -std=c11 -Wall -Wextra -O1 \
    test/host/test_cal_dates.c components/cal_dates/cal_dates.c \
    -o /tmp/aether_cal_test -lm
 /tmp/aether_cal_test
+
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/chrono/include \
+   test/host/test_chrono.c components/chrono/chrono.c \
+   -o /tmp/aether_chrono_test -lm
+/tmp/aether_chrono_test

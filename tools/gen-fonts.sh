@@ -61,6 +61,8 @@ GLYPHS=(
     "notifications:e7f5:BELL"   # fallback badge for a notification with no app icon
     "home:e9b2:HOME"            # the launcher's own descriptor; never drawn today
     "history:e8b3:HISTORY"      # Calculator's session-history button
+    "timer:e425:STOPWATCH"      # Stopwatch
+    "hourglass_empty:e88b:TIMER" # Timer
 )
 
 # --- calculator keypad -----------------------------------------------------

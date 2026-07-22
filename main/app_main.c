@@ -22,10 +22,13 @@
 #include "os_lock.h"
 #include "svc_gnss.h"
 #include "svc_tiles.h"
+#include "svc_timer.h"
 #include "svc_net.h"
 #include "app_launcher.h"
 #include "app_calculator.h"
 #include "app_calendar.h"
+#include "app_stopwatch.h"
+#include "app_timer.h"
 #include "app_compass.h"
 #include "app_files.h"
 #include "app_camera.h"
@@ -68,6 +71,8 @@ static void start_shell(void)
     app_recorder_register();
     app_calculator_register();
     app_calendar_register();
+    app_stopwatch_register();
+    app_timer_register();
     app_settings_register();
     os_core_start();
     os_lock_init();  /* lock now if enabled; re-locks on wake */
@@ -78,6 +83,7 @@ static void start_shell(void)
      * ask it for one fix, then it powers itself back down. */
     svc_tiles_init();
     svc_gnss_start();
+    svc_timer_init();  /* countdown keeps running with the app closed */
     /* The RTC normally carries the time across boots, so the receiver is only
      * needed when it has never been set (or its cell died) and there is no
      * network to ask instead. */

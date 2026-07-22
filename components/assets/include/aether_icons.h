@@ -23,23 +23,25 @@ extern "C" {
 extern const lv_font_t aether_icons_28;
 extern const lv_font_t aether_icons_20;
 
-#define AETHER_SYM_COMPASS  "\xEE\xA1\xBA"  /* explore U+E87A */
-#define AETHER_SYM_FILES    "\xEE\x8B\x87"  /* folder U+E2C7 */
-#define AETHER_SYM_MUSIC    "\xEE\x90\x85"  /* music_note U+E405 */
-#define AETHER_SYM_GALLERY  "\xEE\x9A\x93"  /* photo U+E693 */
-#define AETHER_SYM_CAMERA   "\xEE\x90\x92"  /* photo_camera U+E412 */
-#define AETHER_SYM_GPSINFO  "\xEE\xAC\xBA"  /* satellite_alt U+EB3A */
-#define AETHER_SYM_MAPS     "\xEE\x95\x9B"  /* map U+E55B */
-#define AETHER_SYM_RECORDER "\xEE\x8C\x9D"  /* mic U+E31D */
-#define AETHER_SYM_SETTINGS "\xEE\xA2\xB8"  /* settings U+E8B8 */
-#define AETHER_SYM_CALENDAR "\xEE\xAF\x8C"  /* calendar_month U+EBCC */
-#define AETHER_SYM_NOTES    "\xEE\x89\xAC"  /* notes U+E26C */
-#define AETHER_SYM_CALC     "\xEE\xA9\x9F"  /* calculate U+EA5F */
-#define AETHER_SYM_REMOTEID "\xEF\x81\x8E"  /* radar U+F04E */
-#define AETHER_SYM_MESH     "\xEE\x83\x89"  /* chat U+E0C9 */
-#define AETHER_SYM_BELL     "\xEE\x9F\xB5"  /* notifications U+E7F5 */
-#define AETHER_SYM_HOME     "\xEE\xA6\xB2"  /* home U+E9B2 */
-#define AETHER_SYM_HISTORY  "\xEE\xA2\xB3"  /* history U+E8B3 */
+#define AETHER_SYM_COMPASS   "\xEE\xA1\xBA"  /* explore U+E87A */
+#define AETHER_SYM_FILES     "\xEE\x8B\x87"  /* folder U+E2C7 */
+#define AETHER_SYM_MUSIC     "\xEE\x90\x85"  /* music_note U+E405 */
+#define AETHER_SYM_GALLERY   "\xEE\x9A\x93"  /* photo U+E693 */
+#define AETHER_SYM_CAMERA    "\xEE\x90\x92"  /* photo_camera U+E412 */
+#define AETHER_SYM_GPSINFO   "\xEE\xAC\xBA"  /* satellite_alt U+EB3A */
+#define AETHER_SYM_MAPS      "\xEE\x95\x9B"  /* map U+E55B */
+#define AETHER_SYM_RECORDER  "\xEE\x8C\x9D"  /* mic U+E31D */
+#define AETHER_SYM_SETTINGS  "\xEE\xA2\xB8"  /* settings U+E8B8 */
+#define AETHER_SYM_CALENDAR  "\xEE\xAF\x8C"  /* calendar_month U+EBCC */
+#define AETHER_SYM_NOTES     "\xEE\x89\xAC"  /* notes U+E26C */
+#define AETHER_SYM_CALC      "\xEE\xA9\x9F"  /* calculate U+EA5F */
+#define AETHER_SYM_REMOTEID  "\xEF\x81\x8E"  /* radar U+F04E */
+#define AETHER_SYM_MESH      "\xEE\x83\x89"  /* chat U+E0C9 */
+#define AETHER_SYM_BELL      "\xEE\x9F\xB5"  /* notifications U+E7F5 */
+#define AETHER_SYM_HOME      "\xEE\xA6\xB2"  /* home U+E9B2 */
+#define AETHER_SYM_HISTORY   "\xEE\xA2\xB3"  /* history U+E8B3 */
+#define AETHER_SYM_STOPWATCH "\xEE\x90\xA5"  /* timer U+E425 */
+#define AETHER_SYM_TIMER     "\xEE\xA2\x8B"  /* hourglass_empty U+E88B */
 
 #ifdef __cplusplus
 }
