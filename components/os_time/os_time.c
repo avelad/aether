@@ -55,6 +55,45 @@ static const char *const MONTHS[OS_LANG_COUNT][12] = {
                     "jul", "ago", "set", "out", "nov", "dez"},
 };
 
+/* Full month names, for the Calendar's headers. */
+static const char *const MONTHS_FULL[OS_LANG_COUNT][12] = {
+    [OS_LANG_EN] = {"January", "February", "March", "April", "May", "June",
+                    "July", "August", "September", "October", "November", "December"},
+    [OS_LANG_ES] = {"enero", "febrero", "marzo", "abril", "mayo", "junio",
+                    "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"},
+    [OS_LANG_FR] = {"janvier", "février", "mars", "avril", "mai", "juin",
+                    "juillet", "août", "septembre", "octobre", "novembre", "décembre"},
+    [OS_LANG_DE] = {"Januar", "Februar", "März", "April", "Mai", "Juni",
+                    "Juli", "August", "September", "Oktober", "November", "Dezember"},
+    [OS_LANG_IT] = {"gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
+                    "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"},
+    [OS_LANG_PT] = {"janeiro", "fevereiro", "março", "abril", "maio", "junho",
+                    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"},
+};
+
+/* Weekday names, 0 = Monday. */
+static const char *const DAYS_FULL[OS_LANG_COUNT][7] = {
+    [OS_LANG_EN] = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"},
+    [OS_LANG_ES] = {"lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"},
+    [OS_LANG_FR] = {"lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"},
+    [OS_LANG_DE] = {"Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"},
+    [OS_LANG_IT] = {"lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"},
+    [OS_LANG_PT] = {"segunda-feira", "terça-feira", "quarta-feira", "quinta-feira",
+                    "sexta-feira", "sábado", "domingo"},
+};
+
+/* Grid-header form. Two letters where one would be ambiguous — English M/T/W/T
+ * and German M/D/M/D are unreadable single-lettered. Spanish keeps its
+ * conventional X for miércoles. */
+static const char *const DAYS_SHORT[OS_LANG_COUNT][7] = {
+    [OS_LANG_EN] = {"Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"},
+    [OS_LANG_ES] = {"L", "M", "X", "J", "V", "S", "D"},
+    [OS_LANG_FR] = {"lu", "ma", "me", "je", "ve", "sa", "di"},
+    [OS_LANG_DE] = {"Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"},
+    [OS_LANG_IT] = {"lu", "ma", "me", "gi", "ve", "sa", "do"},
+    [OS_LANG_PT] = {"seg", "ter", "qua", "qui", "sex", "sáb", "dom"},
+};
+
 static bool          s_h24 = true;
 static os_date_fmt_t s_datefmt = OS_DATE_DMY;
 static char          s_tz[48] = "UTC0";
@@ -167,6 +206,42 @@ void os_time_set_zone(const char *posix, const char *label)
     if (label) strlcpy(s_tzlabel, label, sizeof(s_tzlabel));
     apply_tz();
     save();
+}
+
+/* --- localized calendar names --- */
+
+const char *os_time_month_name(int m)
+{
+    if (m < 1 || m > 12) return "";
+    const char *s = MONTHS_FULL[os_i18n_lang()][m - 1];
+    return s ? s : MONTHS_FULL[OS_LANG_EN][m - 1];
+}
+
+const char *os_time_month_abbr(int m)
+{
+    if (m < 1 || m > 12) return "";
+    const char *s = MONTHS[os_i18n_lang()][m - 1];
+    return s ? s : MONTHS[OS_LANG_EN][m - 1];
+}
+
+const char *os_time_weekday_name(int w)
+{
+    if (w < 0 || w > 6) return "";
+    const char *s = DAYS_FULL[os_i18n_lang()][w];
+    return s ? s : DAYS_FULL[OS_LANG_EN][w];
+}
+
+const char *os_time_weekday_short(int w)
+{
+    if (w < 0 || w > 6) return "";
+    const char *s = DAYS_SHORT[os_i18n_lang()][w];
+    return s ? s : DAYS_SHORT[OS_LANG_EN][w];
+}
+
+int os_time_week_start(void)
+{
+    /* All six languages we ship start the week on Monday. */
+    return 0;
 }
 
 /* --- formatting --- */

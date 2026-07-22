@@ -25,6 +25,7 @@
 #include "svc_net.h"
 #include "app_launcher.h"
 #include "app_calculator.h"
+#include "app_calendar.h"
 #include "app_compass.h"
 #include "app_files.h"
 #include "app_camera.h"
@@ -66,6 +67,7 @@ static void start_shell(void)
     app_maps_register();
     app_recorder_register();
     app_calculator_register();
+    app_calendar_register();
     app_settings_register();
     os_core_start();
     os_lock_init();  /* lock now if enabled; re-locks on wake */

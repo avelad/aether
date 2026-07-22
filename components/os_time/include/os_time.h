@@ -49,6 +49,28 @@ const char *os_time_zone_posix(int i);
 /* Apply + persist a timezone (POSIX TZ string + a display label). Live. */
 void        os_time_set_zone(const char *posix, const char *label);
 
+/* --- localized calendar names ---------------------------------------------
+ *
+ * OS-level rather than app-level: the abbreviations already lived here for the
+ * date formatter, and a calendar needs the full set. Weekday indices are
+ * 0 = Monday … 6 = Sunday, matching cal_dates.
+ */
+
+/* Full month name, month 1-12 ("julio"). */
+const char *os_time_month_name(int month);
+/* Abbreviated month name, month 1-12 ("jul") — the one os_time_date() uses. */
+const char *os_time_month_abbr(int month);
+
+/* Full weekday name ("martes") and the 2-3 letter form for a grid header. */
+const char *os_time_weekday_name(int weekday);
+const char *os_time_weekday_short(int weekday);
+
+/* First column of a calendar week for the current language: 0 = Monday,
+ * 6 = Sunday. A locale rule, not a preference — every language we ship starts
+ * on Monday; Sunday-first is a US convention. This is a function so adding
+ * en-US later is a table entry, not a rebuild. */
+int os_time_week_start(void);
+
 /* Format the current time / date into buf, honoring the prefs + timezone. */
 void os_time_clock(char *buf, size_t n);
 void os_time_date(char *buf, size_t n);

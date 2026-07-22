@@ -30,40 +30,52 @@ in the device. What remains is a rendering and localization problem.
 
 ---
 
-## 1. Calendar — smaller than expected
+## 1. Calendar — built, and larger than rev. 2 assumed
 
-### LVGL already has the widget 🟢
-`CONFIG_LV_USE_CALENDAR=y` is **already enabled** in `sdkconfig`, with both header styles.
-`lv_calendar` gives the 7×6 month grid, today's date, month navigation and
-`lv_calendar_set_highlighted_dates()` (which is where events would eventually hook in).
-This is not a grid we have to draw.
+**Done.** Rev. 2 scoped a single month grid; the user then asked for three levels, which
+changed both the shape and the technical choice underneath it.
 
-### Scope
-- Month grid via `lv_calendar`, today highlighted, arrow or dropdown header for navigation.
-- "Today" button to jump back after browsing.
-- Date read from `os_time`, so it follows the RTC and the user's timezone.
-- Not gated on anything — no card, no GPS, no network.
+### Three levels, one gesture axis each
+- **Years** — a scrolling grid of 1900-2100, opening on the year you came from.
+- **Year** — the twelve months of one year; a horizontal swipe changes year.
+- **Month** — one month scrolling vertically into its neighbours without end. Its arrows
+  are up/down rather than left/right, because that is the axis its gesture uses.
 
-### The one real constraint 🔴
-**First day of the week is compile-time in LVGL**, not runtime:
-`LV_CALENDAR_WEEK_STARTS_MONDAY` is a `#if`, so it cannot vary per language while running.
-Currently it is **not set**, i.e. weeks start on Sunday.
+Tapping a cell descends, tapping the title ascends. Nothing else to learn.
 
-That would be a problem if our six languages disagreed — but they do not. Monday is the
-convention in ES, FR, DE, IT and PT, *and* in British/international English usage; Sunday
-starts the week specifically in the **US**. Since nothing in the OS is US-localized,
-**setting it to Monday is correct for all six** and the constraint dissolves. Worth knowing
-that adding an American English locale later would require a real fork of the widget.
+### `lv_calendar` is not used, contrary to rev. 2
+Rev. 2 said the widget gave the month grid for free, which was true of a single view. The
+year level needs twelve miniature months it does not provide, and two renderers for the
+same thing drift apart. One renderer at three scales instead.
 
-### Localization
-`lv_calendar_set_day_names()` and the dropdown header's month-name setter take our strings
-at runtime, so the widget localizes cleanly. What we must supply:
+That also removes a limitation rev. 2 had to flag: LVGL fixes the first day of the week at
+**compile time**, so it could never vary per language. `os_time_week_start()` is a runtime
+lookup, and adding en-US later is a table entry rather than a rebuild.
 
-- **Full month names** — `os_time.c` currently has abbreviations only.
-- **Weekday names**, short form for the grid header (the widget wants seven strings).
+### `cal_dates`
+Proleptic Gregorian arithmetic in pure C — no LVGL, no ESP-IDF, no libc time. Host-tested
+alongside the GNSS parser and the calculator engine. Being free of `time_t` is what lets
+the years view reach 1900, which no epoch on this device can express.
 
-These belong in `os_time`, not in the app: they are OS-level strings and the abbreviations
-already live there. Six languages × two new string sets.
+The ISO week rule is the part that earns the tests: a week belongs to the year holding its
+Thursday, so 2025-12-29 is week 1 of *2026* and 2021-01-01 is week 53 of *2020*. Every
+expectation was generated from Python rather than derived by hand — and one still caught
+the author, not the code: February 2026 begins on a Sunday with 28 days, so Sunday-first it
+is exactly four rows, not the five that had been asserted.
+
+### No day view
+The user replaced it. Tapping a day instead selects it and a footer line explains that
+date — weekday, ISO week, day of year, days remaining. The information survives; the screen
+does not.
+
+### The risk that remains 🔴
+The continuous month scroll is the most fragile thing in this repo. LVGL has no virtual
+list, so the view keeps a window of nine month blocks and, on approaching either end,
+inserts one and **corrects the scroll offset by exactly the height inserted**. If that
+correction is off by a pixel the view judders once per month; if it recurses, worse. There
+is a re-entrancy guard and both directions do the correction explicitly, but this is
+behaviour that cannot be judged without hardware — the interaction with LVGL's momentum
+scrolling in particular.
 
 ---
 

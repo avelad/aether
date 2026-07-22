@@ -13,3 +13,9 @@ cc -std=c11 -Wall -Wextra -O1 \
    test/host/test_calc_engine.c components/calc_engine/calc_engine.c \
    -o /tmp/aether_calc_test -lm
 /tmp/aether_calc_test
+
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/cal_dates/include \
+   test/host/test_cal_dates.c components/cal_dates/cal_dates.c \
+   -o /tmp/aether_cal_test -lm
+/tmp/aether_cal_test
