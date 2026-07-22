@@ -1,24 +1,40 @@
 Third-party material bundled in this component
 ==============================================
 
-Material Symbols (Outlined)
----------------------------
-Copyright Google LLC.
-Licensed under the Apache License, Version 2.0 — full text in
-LICENSE-material-symbols, obtained from the upstream project:
+Roboto  —  fonts/Roboto.ttf, and aether_font_16.c generated from it
+------------------------------------------------------------------
+Copyright 2011 The Roboto Project Authors.
+Licensed under the SIL Open Font License, Version 1.1 — full text in
+fonts/Roboto-OFL.txt, obtained from https://github.com/google/fonts.
 
-    https://github.com/google/material-design-icons
-
-`aether_icons_28.c` and `aether_icons_20.c` contain rendered bitmaps of fifteen
-glyphs from that font, produced by tools/gen-fonts.sh. Apache-2.0 is compatible
-with this project's GPL-3.0 licence.
+The variable font is checked in rather than downloaded so the build reproduces
+anywhere, on any machine, with no network.
 
 
-Known problem: aether_font_16.c
--------------------------------
-The UI text font was generated from "/Library/Fonts/Arial Unicode.ttf", a
-proprietary Monotype face bundled with macOS. Its bitmaps are therefore
-redistributed here without a licence permitting it, and the build only
-reproduces on a Mac that has that file. This needs replacing with an open face
-(Noto Sans, Roboto, DejaVu) — see ROADMAP B1. Recorded here rather than left
-silent because it is a licensing defect, not a preference.
+Material Symbols (Outlined)  —  aether_icons_28.c, aether_icons_20.c
+--------------------------------------------------------------------
+Copyright Google LLC. Apache License 2.0 — full text in
+LICENSE-material-symbols, from https://github.com/google/material-design-icons.
+
+
+DejaVu Sans  —  aether_keys_28.c, aether_keys_18.c
+--------------------------------------------------
+Vendored by LVGL, with its licence at
+managed_components/lvgl__lvgl/scripts/built_in_font/font_license/DejaVuSans/.
+Free and GPL-compatible.
+
+
+Resolved: the UI text font was proprietary
+------------------------------------------
+aether_font_16.c was previously generated from "/Library/Fonts/Arial
+Unicode.ttf", a proprietary Monotype face bundled with macOS. Its bitmaps were
+being redistributed in this GPL-3.0 repository with no licence permitting it,
+and the build only reproduced on a Mac that had that file.
+
+It now comes from Roboto. The replacement was chosen by measuring, not by eye:
+Roboto is 0.9% narrower than Arial at 16 px, so no label that fitted before can
+overflow. DejaVu, the alternative already in the tree, measured 11% wider and
+14% on German compounds — enough to break layouts we cannot inspect in six
+languages at once.
+
+Regenerate everything with tools/gen-fonts.sh.

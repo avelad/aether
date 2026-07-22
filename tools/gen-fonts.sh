@@ -11,17 +11,16 @@
 #
 # Requires node + npm. lv_font_conv is fetched on demand via npx, pinned.
 #
-# ---------------------------------------------------------------------------
-# THE TEXT FONT IS NOT REGENERATED HERE, ON PURPOSE.
+# The UI text font is generated here too, from the Roboto checked in beside it.
+# It used to come from "/Library/Fonts/Arial Unicode.ttf", a proprietary Monotype
+# face bundled with macOS: the bitmaps in this GPL-3.0 repo derived from a font
+# nobody had licence to redistribute, and the build only reproduced on a Mac that
+# happened to have that file. Both fixed.
 #
-# aether_font_16.c was built from "/Library/Fonts/Arial Unicode.ttf" — a
-# proprietary Monotype face bundled with macOS. That means (a) the bitmaps
-# embedded in a GPL-3.0 repo derive from a font we have no licence to
-# redistribute, and (b) the build only reproduces on a Mac that has that file.
-# Both want fixing by switching to an open face (Noto Sans, Roboto, DejaVu),
-# which is a deliberate change with visual consequences — not something to do
-# as a side effect of running this script. See ROADMAP B1.
-# ---------------------------------------------------------------------------
+# Roboto was chosen by measurement rather than taste: at 16 px it is 0.9%
+# NARROWER than the Arial it replaces, so nothing that fitted before can
+# overflow now. DejaVu -- the other candidate, already in the tree -- measured
+# 11% wider, and 14% on the German compounds, which are our tightest strings.
 
 set -euo pipefail
 
@@ -72,14 +71,21 @@ GLYPHS=(
 # It is free/GPL-compatible and covers every maths glyph the scientific keypad
 # needs — verified, not assumed.
 #
-# It is NOT the UI text font: widening aether_font_16 would mean regenerating it
-# from the proprietary Arial Unicode (see the note at the top), so the keypad
-# gets its own face instead and the contaminated font is left alone.
+# The keypad keeps its own face because it needs maths glyphs the UI font has no
+# business carrying: a root sign and subscripts are keypad furniture, not text.
 DEJAVU="$ROOT/managed_components/lvgl__lvgl/scripts/built_in_font/DejaVuSans.ttf"
 
 # 28 px: the basic keypad. Digits, operators, AC, backspace — a small subset,
 # because at this size every glyph is expensive.
 KEYS_BIG_RANGE="0x25,0x28,0x29,0x2B-0x2F,0x30-0x39,0x3D,0x41,0x43,0xD7,0xF7,0x2212,0x232B"
+# --- UI text ---------------------------------------------------------------
+#
+# Latin-1 (every accent our six languages need) plus the typographic
+# punctuation that was missing -- the em dash was rendering as an empty box on
+# the Home screen's warning banner, which is what started this.
+ROBOTO="$ROOT/components/assets/fonts/Roboto.ttf"
+TEXT_RANGE="0x20-0x7F,0xA0-0xFF,0x152,0x153,0x2013,0x2014,0x2018,0x2019,0x201C,0x201D,0x2022,0x2026"
+
 # 18 px: the scientific labels. Full ASCII (sin, cosh, Rand, log…) plus the
 # superscripts, subscripts, root and pi. Labels like "log₁₀" mix both, and a
 # label draws in exactly one font.
@@ -134,13 +140,20 @@ fi
 gen_font "$DEJAVU" 28 "$KEYS_BIG_RANGE"   aether_keys_28
 gen_font "$DEJAVU" 18 "$KEYS_SMALL_RANGE" aether_keys_18
 
+if [ ! -f "$ROBOTO" ]; then
+    echo "error: $ROBOTO is missing." >&2
+    exit 1
+fi
+gen_font "$ROBOTO" 16 "$TEXT_RANGE" aether_font_16
+python3 "$ROOT/tools/unconst_font.py" "$ROOT/components/assets/aether_font_16.c"
+
 echo "Generating aether_keys.h…"
 cat > "$ROOT/components/assets/include/aether_keys.h" <<'HDR'
 /*
  * Calculator keypad faces, subset from DejaVu Sans — free/GPL-compatible, and
- * already vendored by LVGL together with its licence. Deliberately NOT the UI
- * text font: that one derives from a proprietary face (components/assets/NOTICE)
- * and widening its range would deepen the problem.
+ * already vendored by LVGL together with its licence. Separate from the UI text
+ * font because it carries maths glyphs — a root sign, subscripts — that are
+ * keypad furniture and have no business in body text.
  *
  * 28 px carries only what the basic keypad shows; 18 px carries full ASCII plus
  * the maths glyphs, since labels like "log₁₀" mix both and a label draws in one

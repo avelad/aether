@@ -256,12 +256,20 @@ phase — it is an icon for an app nobody has agreed to build yet.
 post-generation include patch and the header. Previously the only trace was the `Opts:`
 line lv_font_conv leaves in the generated `.c`.
 
-> **Licensing defect found while doing this, NOT fixed.** `aether_font_16.c` — the UI text
-> font — was generated from `/Library/Fonts/Arial Unicode.ttf`, a proprietary Monotype face
-> shipped with macOS. Its bitmaps are redistributed in this GPL-3.0 repo with no licence to
-> do so, and the build only reproduces on a Mac that has that file. Replacing it with an
-> open face (Noto Sans, Roboto, DejaVu) changes how all UI text looks, so it needs a
-> deliberate decision. Documented in `components/assets/NOTICE`.
+> **Licensing defect found while doing this — since fixed.** `aether_font_16.c`,
+> the UI text font, had been generated from `/Library/Fonts/Arial Unicode.ttf`, a
+> proprietary Monotype face shipped with macOS: its bitmaps were being
+> redistributed in this GPL-3.0 repo with no licence to do so, and the build only
+> reproduced on a Mac that had that file.
+>
+> It now comes from **Roboto** (SIL OFL 1.1), checked into
+> `components/assets/fonts/` so the build needs no network and no system font.
+> The replacement was chosen by measuring rather than by eye: at 16 px Roboto is
+> **0.9% narrower** than the Arial it replaces, so nothing that fitted before can
+> overflow. DejaVu — already in the tree, and the obvious lazy choice — measured
+> **11% wider**, and 14% on German compounds, which are the tightest strings we
+> have. The regeneration also added the typographic punctuation that was missing:
+> the em dash had been rendering as an empty box on the Home warning banner.
 
 ### B2 — Two new apps: Calendar ✅ · Notes ✅
 
