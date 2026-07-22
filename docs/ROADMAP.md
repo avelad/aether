@@ -304,6 +304,24 @@ it in [CALCULATOR.md](CALCULATOR.md).
 
 ---
 
+### B4 — Drag to rearrange the Home  🟡
+
+The order shipped today is grouped by purpose and fixed in `app_main.c`. It is a
+guess about how one person uses one device, and the honest answer is to let the
+user place the icons — which also makes the initial order matter far less.
+
+Real work, not a tweak: a long press to pick a tile up, a moving gap so the row
+reflows under the finger, dropping onto a slot, and the order persisted in NVS
+keyed by app id (never by index — apps get added). The launcher currently walks
+`os_app_at()` in registration order; that becomes a stored permutation with
+unknown ids appended, so a firmware update that adds an app does not scramble
+what the user arranged.
+
+Worth doing after hardware, not before: dragging is exactly the interaction a
+mouse validates badly and a thumb decides.
+
+---
+
 ## Phase 5 — Remote ID (+ C6 dual-mode)  ⚙️ 🟠
 
 Port the `esp32-p4` detector, replace web/MAVLink with a local LVGL UI.
