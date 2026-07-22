@@ -305,11 +305,25 @@ void os_core_start(void)
 
     /* Nav bar: back (left) + title (centre). */
     lv_obj_t *bar = bare_row(scr, 48, 0x161b22);
+    /* Sits on the bar rather than on top of it: the theme's default filled
+     * accent button shouted louder than the title it sits beside. Transparent
+     * so it takes the bar's own colour, with a hairline to keep it a target,
+     * and the pressed state is the only time it fills in. */
     s_back = lv_button_create(bar);
     lv_obj_align(s_back, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_set_style_bg_opa(s_back, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_back, lv_color_hex(0x30363d), LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_back, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_back, 8, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s_back, 0, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_back, lv_color_hex(0x30363d), LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(s_back, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_PRESSED);
     lv_obj_add_event_cb(s_back, back_event_cb, LV_EVENT_CLICKED, NULL);
+
     lv_obj_t *back_lbl = lv_label_create(s_back);
     lv_label_set_text(back_lbl, LV_SYMBOL_LEFT);
+    lv_obj_set_style_text_color(back_lbl, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
+    lv_obj_center(back_lbl);
 
     s_title = lv_label_create(bar);
     lv_obj_set_style_text_color(s_title, lv_color_hex(0xffffff), LV_PART_MAIN);
