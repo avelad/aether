@@ -81,6 +81,12 @@ static void update_navbar(void)
                  strcmp(s_current->id, "launcher") == 0);
     if (home) lv_obj_add_flag(s_back, LV_OBJ_FLAG_HIDDEN);
     else      lv_obj_remove_flag(s_back, LV_OBJ_FLAG_HIDDEN);
+
+    /* The whole bar goes on Home: there is nothing to go back to and the
+     * launcher already says what it is. It reclaims 48 px for the grid. */
+    lv_obj_t *bar = lv_obj_get_parent(s_title);
+    if (home) lv_obj_add_flag(bar, LV_OBJ_FLAG_HIDDEN);
+    else      lv_obj_remove_flag(bar, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void clear_stack(void)

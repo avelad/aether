@@ -35,6 +35,8 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
 
 # os_ui talks to MIPI-DSI; the simulator supplies its own with the same API.
 list(FILTER OS_SRC EXCLUDE REGEX "os_ui/os_ui\\.c$")
+# The screenshot needs the P4's JPEG encoder, which the host has not got.
+# It builds and simply reports failure; Cmd-Shift-4 is right there.
 # svc_net is Ethernet on a board that is not here.
 list(FILTER SVC_SRC EXCLUDE REGEX "svc_net/svc_net\\.c$")
 

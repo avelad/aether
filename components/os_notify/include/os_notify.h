@@ -47,6 +47,18 @@ void os_notify_open_shade(void);
 /* Open it, or close it if it is already open. */
 void os_notify_toggle_shade(void);
 
+/* --- banner ----------------------------------------------------------------
+ *
+ * A posted notification also slides in at the top of the screen. Exactly one
+ * exists at a time: a new one replaces whatever is showing rather than stacking,
+ * because a stack of banners covers the app you are trying to use.
+ *
+ * Tap opens the app and dismisses; a leftward swipe just dismisses; otherwise it
+ * goes on its own after os_notify_banner_seconds().
+ */
+int  os_notify_banner_seconds(void);        /* 0 disables banners entirely */
+void os_notify_set_banner_seconds(int s);   /* persisted */
+
 /* Unread count (for a status-bar indicator). Cleared when the shade opens. */
 int os_notify_unread(void);
 

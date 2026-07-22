@@ -523,6 +523,19 @@ static void show_editor(const char *name)
 
 /* --- list ------------------------------------------------------------- */
 
+/* Swipe a row left to delete the note. No confirmation: the gesture is
+ * deliberate and awkward to do by accident, unlike the trash button inside the
+ * editor which sits next to everything else. */
+static void swipe_delete_cb(lv_event_t *ev)
+{
+    if (lv_indev_get_gesture_dir(lv_indev_active()) != LV_DIR_LEFT) return;
+    int i = (int)(intptr_t)lv_event_get_user_data(ev);
+    if (i < 0 || i >= s_ecount) return;
+    os_haptic_click();
+    delete_note(s_entries[i].name);
+    show_list();
+}
+
 static void open_cb(lv_event_t *ev)
 {
     int i = (int)(intptr_t)lv_event_get_user_data(ev);
@@ -549,6 +562,9 @@ static void build_row(lv_obj_t *parent, int index, void *user)
     lv_obj_set_style_pad_hor(row, 2, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
     lv_obj_add_event_cb(row, open_cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
+    /* Without clearing the flag the swipe lands on the layer, not the row. */
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_add_event_cb(row, swipe_delete_cb, LV_EVENT_GESTURE, (void *)(intptr_t)index);
 
     lv_obj_t *t = lv_label_create(row);
     lv_label_set_text(t, e->title[0] ? e->title : T(T_UNTITLED));

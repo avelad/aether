@@ -268,6 +268,14 @@ static void play_cb(lv_event_t *e)
     playback_start((int)(intptr_t)lv_event_get_user_data(e));
 }
 
+static void del_cb(lv_event_t *e);
+
+static void swipe_delete_cb(lv_event_t *e)
+{
+    if (lv_indev_get_gesture_dir(lv_indev_active()) != LV_DIR_LEFT) return;
+    del_cb(e);
+}
+
 static void del_cb(lv_event_t *e)
 {
     int idx = (int)(intptr_t)lv_event_get_user_data(e);
@@ -307,6 +315,10 @@ static void rebuild_list(void)
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                               LV_FLEX_ALIGN_CENTER);
         lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        /* Swipe left deletes, same as Notes. The flag has to go or the gesture
+         * is delivered to the layer instead of this row. */
+        lv_obj_remove_flag(row, LV_OBJ_FLAG_GESTURE_BUBBLE);
+        lv_obj_add_event_cb(row, swipe_delete_cb, LV_EVENT_GESTURE, (void *)(intptr_t)i);
 
         lv_obj_t *pb = lv_button_create(row);
         lv_obj_set_size(pb, 34, 34);

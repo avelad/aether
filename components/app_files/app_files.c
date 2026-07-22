@@ -73,6 +73,48 @@ static entry_t *entry_push(void)
 
 static void populate_list(void);
 
+#define IMG_CAP (4 * 1024 * 1024)
+static uint8_t       *s_imgbuf;
+static lv_image_dsc_t s_imgdsc;
+
+static bool is_image(const char *path)
+{
+    const char *dot = strrchr(path, '.');
+    if (!dot) return false;
+    return strcasecmp(dot, ".jpg") == 0 || strcasecmp(dot, ".jpeg") == 0 ||
+           strcasecmp(dot, ".png") == 0;
+}
+
+/* Dimensions straight out of the header -- LVGL needs them before it will
+ * decode, and reading them is cheaper than a decode we might throw away. */
+static bool image_dims(const uint8_t *d, size_t n, uint32_t *w, uint32_t *h)
+{
+    if (n > 24 && d[0] == 0x89 && memcmp(d + 1, "PNG", 3) == 0) {
+        *w = ((uint32_t)d[16] << 24) | ((uint32_t)d[17] << 16) |
+             ((uint32_t)d[18] << 8) | d[19];
+        *h = ((uint32_t)d[20] << 24) | ((uint32_t)d[21] << 16) |
+             ((uint32_t)d[22] << 8) | d[23];
+        return *w && *h;
+    }
+    if (n > 4 && d[0] == 0xFF && d[1] == 0xD8) {
+        size_t i = 2;
+        while (i + 9 < n) {
+            if (d[i] != 0xFF) { i++; continue; }
+            uint8_t m = d[i + 1];
+            if (m == 0xD8 || m == 0x01 || (m >= 0xD0 && m <= 0xD7)) { i += 2; continue; }
+            uint32_t seg = ((uint32_t)d[i + 2] << 8) | d[i + 3];
+            if (m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) {
+                *h = ((uint32_t)d[i + 5] << 8) | d[i + 6];
+                *w = ((uint32_t)d[i + 7] << 8) | d[i + 8];
+                return *w && *h;
+            }
+            if (seg < 2) break;
+            i += 2 + seg;
+        }
+    }
+    return false;
+}
+
 /* --- helpers --- */
 
 static void human_size(long b, char *out, size_t n)
@@ -90,6 +132,12 @@ static bool looks_binary(const char *buf, size_t n)
 }
 
 /* --- file detail (pushed view) --- */
+
+static void detail_destroy(void)
+{
+    free(s_imgbuf);
+    s_imgbuf = NULL;
+}
 
 static void delete_cb(lv_event_t *e)
 {
@@ -113,6 +161,52 @@ static void file_detail(lv_obj_t *root)
     lv_obj_t *info = lv_label_create(root);
     lv_label_set_text_fmt(info, "%s: %s", T(T_SIZE), sz);
     lv_obj_set_style_text_color(info, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
+
+    /* An image gets shown, not called a binary file. LVGL decodes JPEG and PNG
+     * from the raw bytes, so this is the same path the Gallery uses -- no extra
+     * decoder and it works in the simulator too. */
+    if (is_image(s_file) && size > 0 && size <= IMG_CAP) {
+        FILE *imf = fopen(s_file, "rb");
+        if (imf) {
+            free(s_imgbuf);
+            s_imgbuf = malloc((size_t)size);
+            size_t rd = s_imgbuf ? fread(s_imgbuf, 1, (size_t)size, imf) : 0;
+            fclose(imf);
+            uint32_t iw = 0, ih = 0;
+            if (rd == (size_t)size && image_dims(s_imgbuf, rd, &iw, &ih)) {
+                memset(&s_imgdsc, 0, sizeof(s_imgdsc));
+                s_imgdsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+                s_imgdsc.header.cf = LV_COLOR_FORMAT_RAW;
+                s_imgdsc.header.w = (uint16_t)iw;
+                s_imgdsc.header.h = (uint16_t)ih;
+                s_imgdsc.data = s_imgbuf;
+                s_imgdsc.data_size = rd;
+
+                lv_obj_t *stage = lv_obj_create(root);
+                lv_obj_set_width(stage, LV_PCT(100));
+                lv_obj_set_flex_grow(stage, 1);
+                lv_obj_set_style_bg_color(stage, lv_color_hex(0x0b0e12), LV_PART_MAIN);
+                lv_obj_set_style_border_width(stage, 0, LV_PART_MAIN);
+                lv_obj_set_style_radius(stage, 12, LV_PART_MAIN);
+                lv_obj_remove_flag(stage, LV_OBJ_FLAG_SCROLLABLE);
+
+                lv_obj_t *img = lv_image_create(stage);
+                lv_image_set_src(img, &s_imgdsc);
+                lv_obj_center(img);
+                lv_obj_update_layout(stage);      /* measure before scaling */
+                int32_t vw = lv_obj_get_width(stage);
+                int32_t vh = lv_obj_get_height(stage);
+                uint32_t zx = iw ? (uint32_t)(256 * vw) / iw : 256;
+                uint32_t zy = ih ? (uint32_t)(256 * vh) / ih : 256;
+                uint32_t z = zx < zy ? zx : zy;
+                if (z > 256) z = 256;
+                lv_image_set_scale(img, z ? z : 1);
+                goto actions;
+            }
+            free(s_imgbuf);
+            s_imgbuf = NULL;
+        }
+    }
 
     /* Preview: read a chunk; show as text unless it looks binary. */
     lv_obj_t *card = lv_obj_create(root);
@@ -145,6 +239,8 @@ static void file_detail(lv_obj_t *root)
         lv_obj_set_style_text_color(body, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     }
 
+actions:
+    ;
     lv_obj_t *del = lv_button_create(root);
     lv_obj_set_width(del, LV_PCT(100));
     lv_obj_set_style_bg_color(del, lv_color_hex(0x8e2a2a), LV_PART_MAIN);
@@ -209,7 +305,7 @@ static void entry_cb(lv_event_t *e)
         static os_view_t v;
         v.title = s_entries[i].name;
         v.on_create = file_detail;
-        v.on_destroy = NULL;
+        v.on_destroy = detail_destroy;   /* frees the preview buffer */
         os_view_push(&v);
     }
 }

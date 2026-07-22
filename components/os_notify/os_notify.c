@@ -5,6 +5,7 @@
 
 #include <string.h>
 
+#include "nvs.h"
 #include "os_ui.h"
 
 #define OS_NOTE_MAX       16
@@ -30,6 +31,10 @@ static int    s_unread;
 static const os_notify_provider_t *s_provider;
 static void (*s_header_builder)(lv_obj_t *parent);
 static lv_obj_t *s_shade;
+static lv_obj_t   *s_banner;
+static lv_timer_t *s_banner_timer;
+static char        s_banner_app[OS_NOTE_ID_LEN];
+static int         s_banner_secs = -1;      /* -1 = not loaded yet */
 static char      s_pending[OS_NOTE_ID_LEN];
 
 void os_notify_set_provider(const os_notify_provider_t *provider)
@@ -43,6 +48,138 @@ void os_notify_set_header_builder(void (*builder)(lv_obj_t *parent))
 }
 
 int os_notify_unread(void) { return s_unread; }
+
+/* --- banner ----------------------------------------------------------- */
+
+#define BANNER_DEFAULT_S 5
+
+int os_notify_banner_seconds(void)
+{
+    if (s_banner_secs < 0) {
+        s_banner_secs = BANNER_DEFAULT_S;
+        nvs_handle_t h;
+        if (nvs_open("notify", NVS_READONLY, &h) == ESP_OK) {
+            int32_t v;
+            if (nvs_get_i32(h, "bansec", &v) == ESP_OK && v >= 0 && v <= 30)
+                s_banner_secs = (int)v;
+            nvs_close(h);
+        }
+    }
+    return s_banner_secs;
+}
+
+void os_notify_set_banner_seconds(int secs)
+{
+    if (secs < 0) secs = 0;
+    if (secs > 30) secs = 30;
+    s_banner_secs = secs;
+    nvs_handle_t h;
+    if (nvs_open("notify", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "bansec", (int32_t)secs);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+static void banner_close(void)
+{
+    if (s_banner_timer) { lv_timer_delete(s_banner_timer); s_banner_timer = NULL; }
+    if (s_banner) { lv_obj_delete(s_banner); s_banner = NULL; }
+    s_banner_app[0] = '\0';
+}
+
+static void banner_close_async(void *p) { (void)p; banner_close(); }
+static void banner_timeout(lv_timer_t *t) { (void)t; lv_async_call(banner_close_async, NULL); }
+
+static void banner_open_async(void *p)
+{
+    (void)p;
+    char id[OS_NOTE_ID_LEN];
+    strlcpy(id, s_banner_app, sizeof id);
+    banner_close();
+    if (s_provider && s_provider->open && id[0]) s_provider->open(id);
+}
+
+static void banner_click_cb(lv_event_t *e)
+{
+    (void)e;
+    lv_async_call(banner_open_async, NULL);
+}
+
+static void banner_gesture_cb(lv_event_t *e)
+{
+    (void)e;
+    if (lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_LEFT)
+        lv_async_call(banner_close_async, NULL);
+}
+
+static void banner_show(const note_t *n)
+{
+    int secs = os_notify_banner_seconds();
+    if (secs <= 0) return;
+
+    banner_close();          /* one at a time: the new one replaces the old */
+
+    const char *icon = (s_provider && s_provider->icon) ? s_provider->icon(n->app_id) : NULL;
+    uint32_t color = (s_provider && s_provider->color) ? s_provider->color(n->app_id) : 0x30363d;
+    const char *appnm = (s_provider && s_provider->name) ? s_provider->name(n->app_id) : n->app_id;
+    strlcpy(s_banner_app, n->app_id, sizeof s_banner_app);
+
+    s_banner = lv_obj_create(lv_layer_top());
+    lv_obj_set_width(s_banner, LV_PCT(94));
+    lv_obj_set_height(s_banner, LV_SIZE_CONTENT);
+    lv_obj_align(s_banner, LV_ALIGN_TOP_MID, 0, 34);
+    lv_obj_set_style_bg_color(s_banner, lv_color_hex(0x1c2129), LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_banner, lv_color_hex(0x30363d), LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_banner, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_banner, 14, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_banner, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(s_banner, 10, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s_banner, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_banner, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(s_banner, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_remove_flag(s_banner, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(s_banner, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_add_event_cb(s_banner, banner_click_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(s_banner, banner_gesture_cb, LV_EVENT_GESTURE, NULL);
+
+    lv_obj_t *badge = lv_obj_create(s_banner);
+    lv_obj_set_size(badge, 34, 34);
+    lv_obj_set_style_radius(badge, 9, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(badge, lv_color_hex(color), LV_PART_MAIN);
+    lv_obj_set_style_border_width(badge, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(badge, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(badge, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *sym = lv_label_create(badge);
+    lv_label_set_text(sym, icon ? icon : AETHER_SYM_BELL);
+    lv_obj_set_style_text_font(sym, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(sym, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_center(sym);
+
+    lv_obj_t *col = lv_obj_create(s_banner);
+    lv_obj_set_flex_grow(col, 1);
+    lv_obj_set_height(col, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *a = lv_label_create(col);
+    lv_label_set_text(a, appnm);
+    lv_obj_set_style_text_color(a, lv_color_hex(0x7d8590), LV_PART_MAIN);
+
+    lv_obj_t *t = lv_label_create(col);
+    lv_label_set_text(t, n->title);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(t, LV_PCT(100));
+    lv_obj_set_style_text_color(t, lv_color_hex(0xffffff), LV_PART_MAIN);
+
+    s_banner_timer = lv_timer_create(banner_timeout, (uint32_t)secs * 1000, NULL);
+    lv_timer_set_repeat_count(s_banner_timer, 1);
+}
 
 static void close_shade(void)
 {
@@ -72,7 +209,8 @@ static void open_close_async(void *p)
 
 static void backdrop_cb(lv_event_t *e)
 {
-    if (lv_event_get_target(e) == s_shade) lv_async_call(close_async, NULL);
+    (void)e;   /* the backdrop and the top grip both mean "close" */
+    lv_async_call(close_async, NULL);
 }
 
 /* The ring is oldest-to-newest around s_head; removing means shifting the
@@ -236,10 +374,22 @@ void os_notify_open_shade(void)
     lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(panel, 8, LV_PART_MAIN);
 
-    lv_obj_t *hint = lv_label_create(panel);
-    lv_label_set_text(hint, LV_SYMBOL_UP);   /* swipe up closes it */
+    /* A strip along the top that closes the shade. Tapping up there is the
+     * reflex -- it is where the status bar was before the shade covered it --
+     * and hunting for a bare patch of backdrop was the alternative. */
+    lv_obj_t *grip = lv_obj_create(panel);
+    lv_obj_set_width(grip, LV_PCT(100));
+    lv_obj_set_height(grip, 34);
+    lv_obj_set_style_bg_opa(grip, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(grip, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(grip, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(grip, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(grip, backdrop_cb, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *hint = lv_label_create(grip);
+    lv_label_set_text(hint, LV_SYMBOL_UP);   /* swipe up, or tap here */
+    lv_obj_center(hint);
     lv_obj_set_style_text_color(hint, lv_color_hex(0x484f58), LV_PART_MAIN);
-    lv_obj_set_style_pad_bottom(hint, 4, LV_PART_MAIN);
 
     /* Quick controls (control center) at the top of the shade. */
     if (s_header_builder != NULL) s_header_builder(panel);
@@ -268,6 +418,7 @@ void os_notify_post(const char *app_id, os_note_level_t level,
     s_head = (s_head + 1) % OS_NOTE_MAX;
     if (s_count < OS_NOTE_MAX) s_count++;
     s_unread++;
+    banner_show(slot);
     os_ui_unlock();
 
     /* Buzz outside the UI lock — os_haptic talks I2C and shouldn't hold it. */

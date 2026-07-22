@@ -5,18 +5,21 @@
 #include "nvs.h"
 #include "os_audio.h"
 #include "os_i18n.h"
+#include "os_notify.h"
 #include "os_power.h"
+#include "os_screenshot.h"
 #include "os_ui.h"
 #include "svc_gnss.h"
 
-enum { L_ROTLOCK, L_RID, L_MESH, L_SOUND, L_VIBRATE, L_SILENT, L_GPS, L_COUNT };
+enum { L_ROTLOCK, L_RID, L_MESH, L_SOUND, L_VIBRATE, L_SILENT, L_GPS,
+       L_SHOT, L_COUNT };
 static const char *const STR[OS_LANG_COUNT][L_COUNT] = {
-    [OS_LANG_EN] = {"Rotate lock", "Remote ID", "Meshtastic", "Sound", "Vibrate", "Silent", "GPS"},
-    [OS_LANG_ES] = {"Bloq. giro", "Remote ID", "Meshtastic", "Sonido", "Vibración", "Silencio", "GPS"},
-    [OS_LANG_FR] = {"Verr. rotation", "Remote ID", "Meshtastic", "Son", "Vibreur", "Silencieux", "GPS"},
-    [OS_LANG_DE] = {"Drehsperre", "Remote ID", "Meshtastic", "Ton", "Vibration", "Lautlos", "GPS"},
-    [OS_LANG_IT] = {"Blocco rot.", "Remote ID", "Meshtastic", "Suono", "Vibrazione", "Silenzioso", "GPS"},
-    [OS_LANG_PT] = {"Bloq. rotação", "Remote ID", "Meshtastic", "Som", "Vibração", "Silêncio", "GPS"},
+    [OS_LANG_EN] = {"Rotate lock", "Remote ID", "Meshtastic", "Sound", "Vibrate", "Silent", "GPS", "Screenshot"},
+    [OS_LANG_ES] = {"Bloq. giro", "Remote ID", "Meshtastic", "Sonido", "Vibración", "Silencio", "GPS", "Captura"},
+    [OS_LANG_FR] = {"Verr. rotation", "Remote ID", "Meshtastic", "Son", "Vibreur", "Silencieux", "GPS", "Capture"},
+    [OS_LANG_DE] = {"Drehsperre", "Remote ID", "Meshtastic", "Ton", "Vibration", "Lautlos", "GPS", "Screenshot"},
+    [OS_LANG_IT] = {"Blocco rot.", "Remote ID", "Meshtastic", "Suono", "Vibrazione", "Silenzioso", "GPS", "Schermata"},
+    [OS_LANG_PT] = {"Bloq. rotação", "Remote ID", "Meshtastic", "Som", "Vibração", "Silêncio", "GPS", "Captura"},
 };
 static const char *T(int id)
 {
@@ -171,6 +174,15 @@ static lv_obj_t *make_slider(lv_obj_t *box, const char *icon, int value, lv_even
     return r;
 }
 
+/* Five seconds, and the shade closes first: otherwise every screenshot would
+ * be a picture of the control centre. */
+static void shot_cb(lv_event_t *e)
+{
+    (void)e;
+    os_screenshot_request(5);
+    os_notify_toggle_shade();     /* get out of the way of our own capture */
+}
+
 void os_ctrl_build(lv_obj_t *parent)
 {
     lv_obj_t *box = lv_obj_create(parent);
@@ -197,13 +209,20 @@ void os_ctrl_build(lv_obj_t *parent)
     lv_obj_t *r3 = make_row(box);
     lv_obj_t *gps = make_tile(r3, gps_cb);
     style_tile(gps, LV_SYMBOL_GPS, T(L_GPS), svc_gnss_enabled(), 0x1f6feb);
-    /* Empty half so the GPS tile keeps the grid's column width. */
-    lv_obj_t *pad = lv_obj_create(r3);
-    lv_obj_set_height(pad, 64);
-    lv_obj_set_flex_grow(pad, 1);
-    lv_obj_set_style_bg_opa(pad, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(pad, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(pad, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    /* Screenshot only appears when there is a card to write it to -- an
+     * always-visible button that cannot work is worse than no button. */
+    if (os_screenshot_available()) {
+        lv_obj_t *shot = make_tile(r3, shot_cb);
+        style_tile(shot, LV_SYMBOL_IMAGE, T(L_SHOT), false, 0xd29922);
+    } else {
+        /* Empty half so the GPS tile keeps the grid's column width. */
+        lv_obj_t *pad = lv_obj_create(r3);
+        lv_obj_set_height(pad, 64);
+        lv_obj_set_flex_grow(pad, 1);
+        lv_obj_set_style_bg_opa(pad, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(pad, 0, LV_PART_MAIN);
+        lv_obj_remove_flag(pad, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    }
 
     make_slider(box, LV_SYMBOL_EYE_OPEN, os_power_brightness(), brightness_cb);
     make_slider(box, LV_SYMBOL_VOLUME_MAX, os_audio_volume(), volume_cb);

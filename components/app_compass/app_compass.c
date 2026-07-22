@@ -188,7 +188,7 @@ static void on_create(lv_obj_t *root)
 
     lv_obj_t *face = lv_obj_create(root);
     lv_obj_set_size(face, 300, 300);
-    lv_obj_align(face, LV_ALIGN_TOP_MID, 0, 24);
+    lv_obj_align(face, LV_ALIGN_CENTER, 0, -110);
     lv_obj_set_style_radius(face, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(face, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(face, 0, LV_PART_MAIN);
@@ -261,17 +261,17 @@ static void on_create(lv_obj_t *root)
     s_heading = lv_label_create(root);
     lv_obj_set_style_text_color(s_heading, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_text_font(s_heading, &lv_font_montserrat_48, LV_PART_MAIN);
-    lv_obj_align(s_heading, LV_ALIGN_TOP_MID, 0, 350);
+    lv_obj_align(s_heading, LV_ALIGN_CENTER, 0, 80);
     lv_label_set_text(s_heading, "\xE2\x80\xA6");
 
     s_coords = lv_label_create(root);
     lv_obj_set_style_text_color(s_coords, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
-    lv_obj_align(s_coords, LV_ALIGN_TOP_MID, 0, 416);
+    lv_obj_align(s_coords, LV_ALIGN_CENTER, 0, 140);
     lv_label_set_text(s_coords, "");
 
     s_alt = lv_label_create(root);
     lv_obj_set_style_text_color(s_alt, lv_color_hex(0x8a949e), LV_PART_MAIN);
-    lv_obj_align(s_alt, LV_ALIGN_TOP_MID, 0, 444);
+    lv_obj_align(s_alt, LV_ALIGN_CENTER, 0, 170);
     lv_label_set_text(s_alt, "");
 
     s_cal_btn = lv_button_create(root);

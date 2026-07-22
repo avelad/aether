@@ -113,7 +113,6 @@ static void start_shell(void)
     svc_gnss_start();
     svc_timer_init();
 
-    os_notify_post("settings", OS_NOTE_INFO, "Aether", "simulator");
 }
 
 /* --frames N renders N iterations and exits, so a build can be smoke-tested

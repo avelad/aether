@@ -441,12 +441,16 @@ static void build_month(void)
     }
 
     lv_obj_update_layout(s_scroller);
+    /* scroll_to_view() moves the minimum needed, which left the current month
+     * sitting at the bottom edge. Put its top at the top of the viewport. */
+    int32_t offset = 0;
     for (int i = 0; i < s_win_n; i++) {
         if (s_win_y[i] == s_year && s_win_m[i] == s_month) {
-            lv_obj_t *b = lv_obj_get_child(s_scroller, i);
-            if (b) lv_obj_scroll_to_view(b, LV_ANIM_OFF);
+            lv_obj_scroll_to_y(s_scroller, offset, LV_ANIM_OFF);
             break;
         }
+        lv_obj_t *b = lv_obj_get_child(s_scroller, i);
+        if (b) offset += lv_obj_get_height(b) + 10;   /* block + its pad_bottom */
     }
 
     s_foot = lv_label_create(s_body);

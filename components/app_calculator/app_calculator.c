@@ -138,7 +138,6 @@ static void save_prefs(void)
 {
     nvs_handle_t h;
     if (nvs_open("calc", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_i32(h, "sci", s_scientific ? 1 : 0);
         nvs_set_i32(h, "angle", (int32_t)s_angle);
         nvs_commit(h);
         nvs_close(h);
@@ -150,7 +149,9 @@ static void load_prefs(void)
     nvs_handle_t h;
     if (nvs_open("calc", NVS_READONLY, &h) == ESP_OK) {
         int32_t v;
-        if (nvs_get_i32(h, "sci", &v) == ESP_OK) s_scientific = v != 0;
+        /* The angle mode is worth remembering; the keypad is not. Opening in
+         * scientific because that is where you last were means most sessions
+         * start on the wrong keypad. */
         if (nvs_get_i32(h, "angle", &v) == ESP_OK && v >= CALC_DEG && v <= CALC_GRAD)
             s_angle = (calc_angle_t)v;
         nvs_close(h);
@@ -668,6 +669,7 @@ static lv_obj_t *round_button(lv_obj_t *parent, const char *sym, lv_event_cb_t c
 static void on_create(lv_obj_t *root)
 {
     load_prefs();
+    s_scientific = false;   /* always open basic */
     clear_all();
     s_mem = 0;
     s_mem_set = false;

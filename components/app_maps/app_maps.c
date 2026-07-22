@@ -226,9 +226,19 @@ static void draw(void)
     double cx = lon_to_tilex(s_lon, s_zoom);
     double cy = lat_to_tiley(s_lat, s_zoom);
 
+    /* At zoom 0 the whole planet is one 256 px tile, which left a postage
+     * stamp adrift in the middle of a 540 px screen. Scale it up to fill the
+     * width -- there is nothing else to draw at that level, and a world map you
+     * cannot read is not worth shipping. */
+    int px_per_tile = TILE_PX;
+    if (s_zoom == 0) {
+        int fit = vw < vh ? vw : vh;
+        px_per_tile = fit > TILE_PX ? fit : TILE_PX;
+    }
+
     /* Pixel position of the centre within its own tile. */
-    int cols = vw / TILE_PX + 2;
-    int rows = vh / TILE_PX + 2;
+    int cols = vw / px_per_tile + 2;
+    int rows = vh / px_per_tile + 2;
 
     int slot = 0;
     int missing = 0;
@@ -241,8 +251,8 @@ static void draw(void)
             tx = ((tx % n) + n) % n;                 /* wrap around the globe */
 
             /* Where this tile's top-left lands on screen. */
-            int px = (int)lround((tx - cx) * TILE_PX) + vw / 2;
-            int py = (int)lround((ty - cy) * TILE_PX) + vh / 2;
+            int px = (int)lround((tx - cx) * px_per_tile) + vw / 2;
+            int py = (int)lround((ty - cy) * px_per_tile) + vh / 2;
             if (dx == 0 && dy == 0) { /* keeps the centre honest */ }
 
             tile_t *t = tile_get(s_zoom, tx, ty);
@@ -261,6 +271,8 @@ static void draw(void)
             s_dsc[slot].data = t->pixels;
             s_dsc[slot].data_size = t->len;
             lv_image_set_src(img, &s_dsc[slot]);
+            /* 256 in LVGL's fixed-point scale means 1:1. */
+            lv_image_set_scale(img, (uint32_t)(256 * px_per_tile / TILE_PX));
             lv_obj_set_pos(img, px, py);
             lv_obj_remove_flag(img, LV_OBJ_FLAG_HIDDEN);
             slot++;
