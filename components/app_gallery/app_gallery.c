@@ -14,6 +14,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "aether_icons.h"
 #include "board.h"
 #include "esp_heap_caps.h"
 #include "os_core.h"
@@ -531,7 +532,7 @@ static void on_destroy(void)
 static const os_app_t GALLERY_APP = {
     .id = "gallery",
     .name = gallery_name,
-    .icon = LV_SYMBOL_IMAGE,
+    .icon = AETHER_SYM_GALLERY,
     .color = 0x1f9e6e,
     .needs_sd = true,
     .on_create = on_create,

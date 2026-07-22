@@ -1,0 +1,24 @@
+Third-party material bundled in this component
+==============================================
+
+Material Symbols (Outlined)
+---------------------------
+Copyright Google LLC.
+Licensed under the Apache License, Version 2.0 — full text in
+LICENSE-material-symbols, obtained from the upstream project:
+
+    https://github.com/google/material-design-icons
+
+`aether_icons_28.c` and `aether_icons_20.c` contain rendered bitmaps of fifteen
+glyphs from that font, produced by tools/gen-fonts.sh. Apache-2.0 is compatible
+with this project's GPL-3.0 licence.
+
+
+Known problem: aether_font_16.c
+-------------------------------
+The UI text font was generated from "/Library/Fonts/Arial Unicode.ttf", a
+proprietary Monotype face bundled with macOS. Its bitmaps are therefore
+redistributed here without a licence permitting it, and the build only
+reproduces on a Mac that has that file. This needs replacing with an open face
+(Noto Sans, Roboto, DejaVu) — see ROADMAP B1. Recorded here rather than left
+silent because it is a licensing defect, not a preference.

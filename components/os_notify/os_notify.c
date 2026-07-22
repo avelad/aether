@@ -1,5 +1,6 @@
 #include "os_notify.h"
 
+#include "aether_icons.h"
 #include "os_haptic.h"
 
 #include <string.h>
@@ -98,7 +99,10 @@ static void add_row(lv_obj_t *panel, note_t *n)
     lv_obj_remove_flag(badge, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(badge, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *sym = lv_label_create(badge);
-    lv_label_set_text(sym, icon ? icon : LV_SYMBOL_BELL);
+    lv_label_set_text(sym, icon ? icon : AETHER_SYM_BELL);
+    /* 20 px, not the launcher's 28: the badge is 38 px and LVGL fonts are
+     * fixed-size bitmaps, so the larger face would overflow it. */
+    lv_obj_set_style_text_font(sym, &aether_icons_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(sym, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_center(sym);
 

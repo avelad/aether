@@ -235,17 +235,33 @@ Download missing tiles and cache them on the microSD (if present), inspired by
 
 Two items settled with the user after the landscape review. **Both land before Phase 5 starts.**
 
-### B1 — Review every app icon
+### B1 — Review every app icon  ✅ done
 
-The Home mockup made it obvious: **Files and Maps are indistinguishable** — same
-`LV_SYMBOL_DIRECTORY`, same `0x2f9e44`. Not a paint clash, the identical hex. Two further
-pairs share a glyph and are told apart only by colour (Gallery/Camera on `IMAGE`,
-Music/Recorder on `AUDIO`), and Compass/GPS Info both sit on `GPS`.
+The Home mockup made it obvious: **Files and Maps were indistinguishable** — same
+`LV_SYMBOL_DIRECTORY`, same `0x2f9e44`, the identical hex. Three further pairs shared a
+glyph and were told apart only by colour. Root cause: LVGL's built-in symbol set is far
+too small for the app count.
 
-Root cause: LVGL's built-in symbol set is far too small for nine apps. Recolouring Maps is
-the one-line patch; the real fix is **drawing our own glyphs into the custom font** — we
-already generate fonts, so the marginal cost is low. Review the whole set at once, not app
-by app, so the palette and the metaphors stay coherent.
+Fixed by baking our own icon font from **Material Symbols Outlined** (Apache-2.0, GPL-3
+compatible): `aether_icons_28` for the 66 px launcher tile and `aether_icons_20` for the
+38 px notification badge — two faces because LVGL fonts are fixed-size bitmaps, not
+scalable. Sixteen glyphs, +6.7 KB in the image. Every app descriptor now carries a unique
+glyph; only **Maps changed colour** (`0x2f9e44` → olive `0x6a9e1f`).
+
+Five glyphs are **reserved ahead of their apps**: Calendar, Notes, Calculator, Remote ID
+(`radar`) and Meshtastic (`chat`). The Calculator in particular has no analysis and no
+phase — it is an icon for an app nobody has agreed to build yet.
+
+`tools/gen-fonts.sh` is the reproducible record: glyph table, codepoints, both sizes, the
+post-generation include patch and the header. Previously the only trace was the `Opts:`
+line lv_font_conv leaves in the generated `.c`.
+
+> **Licensing defect found while doing this, NOT fixed.** `aether_font_16.c` — the UI text
+> font — was generated from `/Library/Fonts/Arial Unicode.ttf`, a proprietary Monotype face
+> shipped with macOS. Its bitmaps are redistributed in this GPL-3.0 repo with no licence to
+> do so, and the build only reproduces on a Mac that has that file. Replacing it with an
+> open face (Noto Sans, Roboto, DejaVu) changes how all UI text looks, so it needs a
+> deliberate decision. Documented in `components/assets/NOTICE`.
 
 ### B2 — Two new apps: Calendar and Notes
 

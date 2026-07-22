@@ -15,6 +15,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "aether_icons.h"
 #include "app_gallery.h"
 #include "board.h"
 #include "esp_heap_caps.h"
@@ -334,7 +335,7 @@ static void on_destroy(void)
 static const os_app_t CAMERA_APP = {
     .id = "camera",
     .name = camera_name,
-    .icon = LV_SYMBOL_IMAGE,
+    .icon = AETHER_SYM_CAMERA,
     .color = 0x4c8dff,
     .needs_sd = true,
     .on_create = on_create,

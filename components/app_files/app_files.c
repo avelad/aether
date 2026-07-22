@@ -11,6 +11,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "aether_icons.h"
 #include "board.h"
 #include "os_core.h"
 #include "os_i18n.h"
@@ -325,7 +326,7 @@ static void on_destroy(void)
 static const os_app_t FILES_APP = {
     .id = "files",
     .name = files_name,
-    .icon = LV_SYMBOL_DIRECTORY,
+    .icon = AETHER_SYM_FILES,
     .color = 0x2f9e44,
     .needs_sd = true,
     .on_create = on_create,

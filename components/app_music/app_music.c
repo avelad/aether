@@ -15,6 +15,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "aether_icons.h"
 #include "board.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
@@ -1015,7 +1016,7 @@ static void on_destroy(void)
 static const os_app_t MUSIC_APP = {
     .id = "music",
     .name = music_name,
-    .icon = LV_SYMBOL_AUDIO,
+    .icon = AETHER_SYM_MUSIC,
     .color = 0xd9480f,
     .needs_sd = true,
     .on_create = on_create,

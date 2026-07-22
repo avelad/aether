@@ -10,6 +10,7 @@
 #include <time.h>
 
 #include "nvs.h"
+#include "aether_icons.h"
 #include "board.h"
 #include "os_core.h"
 #include "os_i18n.h"
@@ -167,7 +168,7 @@ static void on_create(lv_obj_t *root)
 
         lv_obj_t *sym = lv_label_create(icon);
         lv_label_set_text(sym, a->icon ? a->icon : LV_SYMBOL_DUMMY);
-        lv_obj_set_style_text_font(sym, &lv_font_montserrat_28, LV_PART_MAIN);
+        lv_obj_set_style_text_font(sym, &aether_icons_28, LV_PART_MAIN);
         lv_obj_set_style_text_color(sym, lv_color_hex(0xffffff), LV_PART_MAIN);
         lv_obj_center(sym);
 
@@ -197,7 +198,7 @@ static const char *launcher_name(void) { return "Aether"; }
 static const os_app_t LAUNCHER_APP = {
     .id = "launcher",
     .name = launcher_name,
-    .icon = LV_SYMBOL_HOME,
+    .icon = AETHER_SYM_HOME,
     .on_create = on_create,
     .on_destroy = on_destroy,
 };

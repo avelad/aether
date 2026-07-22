@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "aether_font_16.c"
+    SRCS "aether_font_16.c" "aether_icons_28.c" "aether_icons_20.c"
     INCLUDE_DIRS "include"
     REQUIRES lvgl__lvgl
 )

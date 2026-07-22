@@ -19,6 +19,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "aether_icons.h"
 #include "board.h"
 #include "esp_heap_caps.h"
 #include "os_core.h"
@@ -461,8 +462,8 @@ static void on_destroy(void)
 static const os_app_t MAPS_APP = {
     .id = "maps",
     .name = maps_name,
-    .icon = LV_SYMBOL_DIRECTORY,
-    .color = 0x2f9e44,
+    .icon = AETHER_SYM_MAPS,
+    .color = 0x6a9e1f,
     .needs_sd = true,
     .needs_gps = true,
     .on_create = on_create,

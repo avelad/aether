@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "aether_icons.h"
 #include "os_core.h"
 #include "os_i18n.h"
 #include "os_list.h"
@@ -413,7 +414,7 @@ static void on_destroy(void)
 static const os_app_t GPSINFO_APP = {
     .id = "gpsinfo",
     .name = gpsinfo_name,
-    .icon = LV_SYMBOL_GPS,
+    .icon = AETHER_SYM_GPSINFO,
     .color = 0x1f6feb,
     .needs_gps = true,
     .on_create = on_create,

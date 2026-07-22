@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "aether_icons.h"
 #include "app_launcher.h"
 #include "board.h"
 #include "esp_system.h"
@@ -1149,7 +1150,7 @@ static void on_create(lv_obj_t *root)
 static const os_app_t SETTINGS_APP = {
     .id = "settings",
     .name = settings_name,
-    .icon = LV_SYMBOL_SETTINGS,
+    .icon = AETHER_SYM_SETTINGS,
     .color = 0x8a949e,
     .on_create = on_create,
     .on_destroy = NULL,

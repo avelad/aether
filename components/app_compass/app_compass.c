@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "aether_icons.h"
 #include "board.h"
 #include "esp_timer.h"
 #include "nvs.h"
@@ -223,7 +224,7 @@ static void on_destroy(void)
 static const os_app_t COMPASS_APP = {
     .id = "compass",
     .name = compass_name,
-    .icon = LV_SYMBOL_GPS,
+    .icon = AETHER_SYM_COMPASS,
     .color = 0xe5484d,
     .on_create = on_create,
     .on_destroy = on_destroy,

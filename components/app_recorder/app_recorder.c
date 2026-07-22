@@ -15,6 +15,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "aether_icons.h"
 #include "board.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -413,7 +414,7 @@ static void on_destroy(void)
 static const os_app_t RECORDER_APP = {
     .id = "recorder",
     .name = recorder_name,
-    .icon = LV_SYMBOL_AUDIO,
+    .icon = AETHER_SYM_RECORDER,
     .color = 0xb5179e,
     .needs_sd = true,
     .on_create = on_create,
