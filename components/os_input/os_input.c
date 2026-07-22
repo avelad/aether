@@ -33,8 +33,15 @@ static bool      s_long_fired;
  *    lv_keyboard handler is removed so we own insertion timing).
  * ========================================================================== */
 
-#define BOTTOM_LETTERS "123", ",", " ", ".", LV_SYMBOL_OK, ""
-#define BOTTOM_SYMBOLS "abc", ",", " ", ".", LV_SYMBOL_OK, ""
+/* The bottom-right key is the only one whose label changes at runtime: a
+ * single-line field gets a "done" tick, a note gets a newline. Every language
+ * map points at this one buffer, so swapping it swaps all of them — the
+ * alternative was duplicating twelve maps for one key. */
+static char s_action_key[8] = LV_SYMBOL_OK;
+static bool s_multiline;      /* the focused field accepts newlines */
+
+#define BOTTOM_LETTERS "123", ",", " ", ".", s_action_key, ""
+#define BOTTOM_SYMBOLS "abc", ",", " ", ".", s_action_key, ""
 
 /* --- English / Italian (QWERTY) --- */
 static const char *const map_en_lc[] = {
@@ -296,6 +303,9 @@ static void handle_key(const char *txt)
         lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_TEXT_UPPER);
     } else if (strcmp(txt, LV_SYMBOL_DOWN) == 0) {
         lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
+    } else if (strcmp(txt, LV_SYMBOL_NEW_LINE) == 0) {
+        /* Only ever on the map while a multiline field has focus. */
+        if (ta) lv_textarea_add_text(ta, "\n");
     } else if (strcmp(txt, LV_SYMBOL_OK) == 0) {
         show_kb(false);
     } else if (!ta) {
@@ -349,11 +359,35 @@ static void keyboard_event(lv_event_t *e)
     }
 }
 
+/* Point the shared action key at the right glyph before the map is applied. */
+static void set_action_key(bool multiline)
+{
+    s_multiline = multiline;
+    strlcpy(s_action_key, multiline ? LV_SYMBOL_NEW_LINE : LV_SYMBOL_OK,
+            sizeof s_action_key);
+}
+
+static void textarea_event_multi(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    lv_obj_t *ta = lv_event_get_target(e);
+    if (code == LV_EVENT_FOCUSED) {
+        set_action_key(true);
+        apply_language_map(os_i18n_lang());
+        lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
+        lv_keyboard_set_textarea(s_keyboard, ta);
+        show_kb(true);
+    } else if (code == LV_EVENT_DEFOCUSED) {
+        show_kb(false);
+    }
+}
+
 static void textarea_event(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
     lv_obj_t *ta = lv_event_get_target(e);
     if (code == LV_EVENT_FOCUSED) {
+        set_action_key(false);
         apply_language_map(os_i18n_lang());  /* match the active language */
         lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
         lv_keyboard_set_textarea(s_keyboard, ta);
@@ -397,6 +431,19 @@ void os_input_bind(lv_obj_t *textarea)
 {
     if (textarea == NULL) return;
     lv_obj_add_event_cb(textarea, textarea_event, LV_EVENT_ALL, NULL);
+}
+
+void os_input_hide(void)
+{
+    /* A multiline field has no "done" key -- the bottom-right one types a
+     * newline -- so the app needs a way to put the keyboard away. */
+    show_kb(false);
+}
+
+void os_input_bind_multiline(lv_obj_t *textarea)
+{
+    if (textarea == NULL) return;
+    lv_obj_add_event_cb(textarea, textarea_event_multi, LV_EVENT_ALL, NULL);
 }
 
 void os_input_bind_number(lv_obj_t *textarea)

@@ -25,3 +25,9 @@ cc -std=c11 -Wall -Wextra -O1 \
    test/host/test_chrono.c components/chrono/chrono.c \
    -o /tmp/aether_chrono_test -lm
 /tmp/aether_chrono_test
+
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/os_text/include \
+   test/host/test_os_text.c components/os_text/os_text.c \
+   -o /tmp/aether_ostext_test -lm
+/tmp/aether_ostext_test

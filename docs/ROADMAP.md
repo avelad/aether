@@ -263,7 +263,7 @@ line lv_font_conv leaves in the generated `.c`.
 > open face (Noto Sans, Roboto, DejaVu) changes how all UI text looks, so it needs a
 > deliberate decision. Documented in `components/assets/NOTICE`.
 
-### B2 — Two new apps: Calendar ✅ · Notes (pending)
+### B2 — Two new apps: Calendar ✅ · Notes ✅
 
 Requested as the next build item, **ahead of Phase 5**. Process agreed with the user:
 **functionality analysis first, validate, only then implement.** Analysis lives in
@@ -273,7 +273,11 @@ Requested as the next build item, **ahead of Phase 5**. Process agreed with the 
 vertical month scroll and `cal_dates` host-tested underneath. It does not use `lv_calendar`
 after all: the year level needs twelve mini-months the widget cannot draw, and rolling our
 own also makes the first day of the week a runtime locale rule instead of LVGL's
-compile-time constant. **Notes is still not started.**
+compile-time constant. **Notes is done too** — see [NOTES.md](NOTES.md). It brought three OS-level pieces with it:
+`os_text` (UTF-8 index arithmetic, host-tested, because LVGL reports selections in character
+indices and slicing those as byte offsets corrupts accented text), `os_clipboard` (neither
+LVGL nor this OS had one), and `os_input_bind_multiline` + `os_input_hide` — the keyboard had
+no newline key at all, since every field before this one was a single line.
 
 Decisions already taken: user data on the **microSD** (so Notes is SD-gated and no internal
 filesystem is needed), **Calendar v1 carries no events** — a date viewer only, which drops
