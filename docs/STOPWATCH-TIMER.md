@@ -1,6 +1,6 @@
 # Stopwatch & Timer — functionality analysis
 
-**Status: proposal. Not approved, not started.** Two apps, analysed together because they
+**Status: analysis validated, not started.** The two open questions are settled — see §8. Two apps, analysed together because they
 share the same three problems: which clock to trust, where the counting lives when the app
 is closed, and how the device makes a noise it currently cannot make.
 
@@ -53,14 +53,11 @@ The timer's fire moment is an `esp_timer` one-shot, so nothing polls and nothing
 `os_audio` exposes volume and the three-state ringer, and **nothing else** — no tone, no
 beep, no sound effect. The board HAL has only raw PCM (`board_audio_play_start/write/stop`).
 
-So an audible alarm is **new work that does not exist**, in one of two shapes:
-
-- **Synthesise a tone in code** — a few hundred bytes of sine or square wave written to the
-  codec, repeated. No assets, no microSD dependency, works on a bare device.
-- **Play a WAV from the card** — richer, but the Timer would become useless without a
-  microSD, which is a poor trade for an alarm.
-
-Synthesis is the right answer. Either way the ringer must be honoured, and the helpers for
+So an audible alarm is **new work that does not exist**. **Decided: synthesise the tone in
+code** — a short sine or square burst generated into a PCM buffer and repeated through
+`board_audio_play_write()`. No assets, no microSD dependency, works on a bare device, and it
+gives the OS its first reusable "make a sound" primitive, which every future alert wants.
+Rejected: a WAV on the card, which would leave the Timer mute without a microSD. Either way the ringer must be honoured, and the helpers for
 that already exist: `os_audio_sound_allowed()` and `os_audio_vibrate_allowed()`.
 
 | Ringer | Alarm behaviour |
@@ -75,6 +72,15 @@ buzzing at a dark screen.
 ---
 
 ## 4. Stopwatch
+
+**Decided: it does not run in the background.** Closing the app stops it. That drops §2's
+headless module for this app — only the Timer needs one — at the cost of losing a
+measurement if you step out to check the map.
+
+One refinement that decision does *not* forbid: the elapsed value and the lap list are
+file-scope statics, so they survive `on_destroy` even though the counting does not. Reopening
+therefore shows where it stopped rather than a blank 00:00, with Reset to clear it. Losing
+laps to a stray tap on Home would be its own bug.
 
 - Start / stop / resume, reset when stopped.
 - **Lap** while running: each lap records its own duration *and* the running total, because
@@ -131,10 +137,14 @@ storage story; the third needs the RTC alarm work described in §1.
 
 ---
 
-## 8. Open decisions
+## 8. Decisions taken
 
-1. **The alarm sound.** Synthesise a tone (new audio code, works on a bare device) or ship
-   with haptic + notification only for now, leaving the device silent when a timer ends.
-2. **Should the stopwatch also keep counting when closed?** The machinery from §2 is there
-   either way, so it is nearly free — but it means a stopwatch can be left running for days
-   without a visible reminder.
+| Question | Decision | Consequence |
+|---|---|---|
+| Alarm sound | **Synthesise a tone** | New code in `os_audio`, small and reusable; the OS gains its first sound primitive |
+| Stopwatch in the background | **No — it stops on close** | Only the Timer needs the headless module; a measurement dies if you leave the app |
+
+What is left unverified is everything else in this repo: none of it has run on hardware. For
+these two the specific unknowns are how the synthesised tone actually sounds through the
+ES8311 at the volumes people use, and whether a 33 ms redraw of a large digit label keeps up
+without visible tearing.
