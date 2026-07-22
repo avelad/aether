@@ -1,0 +1,139 @@
+# LVGL SDL simulator — feasibility
+
+**Verdict: yes, and it is worth building now.** Not because the board is late, but because
+most of what this project has been unable to verify is **LVGL behaviour, not hardware
+behaviour** — and that distinction has been blurred in every "not tested on hardware"
+caveat written so far.
+
+The caveat that matters in the other direction is at the end, and it is real: a simulator
+can make performance and memory problems invisible.
+
+---
+
+## 1. What the code actually depends on — measured
+
+Across the thirty UI components:
+
+| Dependency | Components using it |
+|---|---|
+| `nvs.h` | 13 |
+| `board.h` | 12 |
+| `freertos/task.h`, `semphr.h` | 6 |
+| `esp_timer.h` | 4 |
+| `esp_heap_caps.h` | 4 |
+| `esp_log.h` / `esp_err.h` / `esp_system.h` | 4 |
+| `esp_lcd_mipi_dsi.h` | 1 — `os_ui`, which is the display port SDL replaces |
+
+**Eight components have no non-LVGL dependency at all** and would compile untouched:
+`app_calendar`, `app_gpsinfo`, `app_timer`, `os_clipboard`, `os_input`, `os_list`,
+`os_notify`, `os_text`.
+
+The HAL surface is **43 distinct `board_*` functions**, and the distribution is kind:
+`board_sd_mounted()` alone accounts for 13 of the call sites and is a stub returning true.
+The genuinely interesting fakes are the card (point it at a local directory and Files,
+Gallery, Music and Notes all become real), GNSS (replay the NMEA capture already sitting in
+`test/host/test_gnss_parser.c`) and the camera (a generated test pattern).
+
+LVGL's SDL driver is **already vendored** — `lv_sdl_window.c`, `lv_sdl_mouse.c`,
+`lv_sdl_keyboard.c` are in the managed component — and SDL2 is already on this machine.
+Nothing needs downloading.
+
+---
+
+## 2. What it would settle
+
+Every one of these is currently written down as "cannot be judged without hardware". None of
+them actually needs hardware:
+
+| Open question | Where it was raised |
+|---|---|
+| Does `LV_EVENT_LONG_PRESSED` reach a textarea that already handles presses? | NOTES §9 |
+| Does disabling scroll hand the drag to text selection? | NOTES §9 |
+| Does the continuous month scroll judder — is the offset correction exact? | NOTES-CALENDAR §1 |
+| Do ten columns by five rows fit in landscape, and is `log₁₀` legible at 18 px? | CALCULATOR §4 |
+| Do the Material Symbols glyphs render centred and readable at 28 px? | ROADMAP B1 |
+| Does the keyboard's 42 % height actually keep the field visible in landscape? | ROADMAP Phase 1 |
+| Does rotation rebuild the Calculator and Calendar keypads via `LV_EVENT_SIZE_CHANGED`? | CALCULATOR, calendar |
+| Does the expression display truncate from the correct end? | CALCULATOR |
+
+And one that has never been raised because it was never checkable: **do the six language
+tables fit their controls?** Seventeen apps now carry EN/ES/FR/DE/IT/PT strings that have
+never been rendered even once. German compounds are the classic overflow —
+"Benachrichtigungen", "Außerhalb des Bereichs", "Rückgängig" — and a simulator makes
+switching language and looking a ten-second operation.
+
+---
+
+## 3. What it would NOT settle — and the trap
+
+This is the part that matters more than the list above, because the failure mode is silent.
+
+**Performance.** A desktop CPU is orders of magnitude faster than the P4. The stopwatch's
+33 ms redraw of a large label, the year view's ~380 live objects, the map's tile decode, the
+Notes editor re-laying-out the whole string on every cut — all of these will feel
+instantaneous on a Mac and prove nothing. Worse, they will *look verified*. The simulator
+cannot tell us the frame budget is blown; it can only tell us the layout is right.
+
+**Memory.** The host has gigabytes. LVGL allocations that would fail on the device simply
+will not fail here, so the very thing that drove the switch from the 64 KB pool to
+PSRAM-backed malloc is invisible.
+
+**Touch.** A mouse is not a finger. Long-press, drag-to-select and the accent popovers are
+precisely the interactions where a 1-pixel cursor succeeds and a fingertip does not. The
+simulator will validate that selection *works*; it cannot validate that it is *usable*.
+
+**Everything physical**: panel colour and contrast, the synthesised tone through the ES8311,
+haptics, real GNSS, the camera, SD insertion and removal, and accelerometer rotation.
+
+So the rule has to be stated plainly and kept: **"works in the simulator" means the layout
+and the logic are right. It says nothing about whether it is fast enough, small enough, or
+usable with a thumb.** Those three remain hardware questions.
+
+---
+
+## 4. The hazard that would make it lie
+
+LVGL is configured here entirely through **Kconfig** — 109 `CONFIG_LV_*` entries in
+`sdkconfig`. A host build needs an `lv_conf.h` instead.
+
+If that file is hand-written, it *will* drift, and a drifted config means the simulator
+silently tests a different LVGL than the device runs. The Notes selection work depends on
+`CONFIG_LV_LABEL_TEXT_SELECTION=y`; if the simulator's `lv_conf.h` had it off, selection
+would appear broken and the fix would be applied to the wrong problem — or the reverse, and
+a feature would "work" in the simulator and be missing on the board.
+
+**So `lv_conf.h` must be generated from `sdkconfig`, not written.** A script, run as part of
+the simulator build, translating every `CONFIG_LV_*` line. That is the single most important
+design decision in this whole exercise.
+
+---
+
+## 5. Effort
+
+| Piece | Size |
+|---|---|
+| `lv_conf.h` generator from `sdkconfig` | Small, and non-negotiable per §4 |
+| Host build file (CMake, globbing component sources) | Small |
+| ESP-IDF shims: nvs (file-backed), FreeRTOS (pthreads), esp_timer, heap_caps, log | Medium — but bounded by the table in §1 |
+| Fake `board.c` — 43 functions, mostly one-liners | Medium |
+| SD → local directory, GNSS → NMEA replay, camera → test pattern | Small, high payoff |
+
+Call it a day's work. It pays for itself the first time a UI change needs checking, which is
+every future UI change, not just the current gap.
+
+The maintenance cost is real and should be named: a second build to keep alive. Globbing the
+sources rather than listing them keeps new components from silently falling out.
+
+---
+
+## 6. Recommendation
+
+Build it, with three rules:
+
+1. `lv_conf.h` is **generated**, never edited.
+2. It is a **UI harness**, not a device emulator. The fakes stay obviously fake.
+3. Performance, memory and touch usability stay **hardware questions**, and no simulator
+   result is allowed to close one of them.
+
+Phase 5 stays blocked on the board regardless — it needs a second microcontroller. But the
+seventeen apps built so far could stop being entirely unobserved before that board arrives.
