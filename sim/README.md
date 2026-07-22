@@ -6,8 +6,9 @@ Runs the real UI on this machine, over SDL2 instead of the panel.
 ./sim/run.sh
 ```
 
-`--smoke` opens every app in turn and scrolls each one hard, then reports. It is
-the regression net — it catches crashes a user would have hit:
+`--smoke` is the regression net. It opens every app and scrolls each one hard,
+clicks every control one at a time, walks into the Gallery and opens each image,
+and runs an open/back navigation sequence:
 
 ```bash
 ./sim/build/aether_sim --smoke

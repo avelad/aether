@@ -488,38 +488,20 @@ static void rebuild_keys(void)
     bool landscape = lv_display_get_horizontal_resolution(NULL) >
                      lv_display_get_vertical_resolution(NULL);
 
-    if (!s_scientific) {
+    /* Landscape basic is the one layout that is genuinely its own shape. */
+    if (landscape && !s_scientific) {
         lv_obj_set_flex_flow(s_keys, LV_FLEX_FLOW_COLUMN);
-        if (!landscape) {
-            /* Portrait scientific splits the key area in half between functions
-             * and keypad, so its keys are half the height basic's would be.
-             * A spacer of equal weight keeps both modes on the same key size --
-             * switching between them should not resize the buttons under your
-             * thumb. */
-            lv_obj_t *spacer = lv_obj_create(s_keys);
-            lv_obj_set_width(spacer, LV_PCT(100));
-            lv_obj_set_flex_grow(spacer, 5);
-            lv_obj_set_style_bg_opa(spacer, LV_OPA_TRANSP, LV_PART_MAIN);
-            lv_obj_set_style_border_width(spacer, 0, LV_PART_MAIN);
-            lv_obj_remove_flag(spacer, LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_remove_flag(spacer, LV_OBJ_FLAG_CLICKABLE);
-        }
-        if (landscape) {
-            for (int r = 0; r < 4; r++) {
-                lv_obj_t *row = make_row(s_keys);
-                for (int c = 0; c < 5; c++) add_key(row, &KEYPAD_54[r][c], true);
-            }
-        } else {
-            for (int r = 0; r < 5; r++) {
-                lv_obj_t *row = make_row(s_keys);
-                for (int c = 0; c < 4; c++) add_key(row, &KEYPAD_45[r][c], true);
-            }
+        for (int r = 0; r < 4; r++) {
+            lv_obj_t *row = make_row(s_keys);
+            for (int c = 0; c < 5; c++) add_key(row, &KEYPAD_54[r][c], true);
         }
         return;
     }
 
-    /* Scientific: functions and keypad are separate grids — stacked in
-     * portrait, side by side in landscape, matching the reference. */
+    /* Everything else builds the SAME two containers, and basic simply leaves
+     * the functions half empty. Matching the geometry by construction is the
+     * only way switching modes cannot shift a key under the user's thumb —
+     * computing an equivalent spacer got close, and close still moved them. */
     lv_obj_set_flex_flow(s_keys, landscape ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
 
     lv_obj_t *funcs = make_grid(s_keys);
@@ -536,7 +518,7 @@ static void rebuild_keys(void)
         lv_obj_set_flex_grow(pad, 5);
     }
 
-    fill_funcs(funcs);
+    if (s_scientific) fill_funcs(funcs);
     for (int r = 0; r < 5; r++) {
         lv_obj_t *row = make_row(pad);
         for (int c = 0; c < 4; c++) add_key(row, &KEYPAD_45[r][c], !landscape);

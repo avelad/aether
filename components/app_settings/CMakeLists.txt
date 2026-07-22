@@ -1,5 +1,5 @@
 idf_component_register(
     SRCS "app_settings.c"
     INCLUDE_DIRS "include"
-    REQUIRES assets lvgl__lvgl os_core os_power os_ui os_i18n os_input os_lock os_time os_haptic os_audio svc_net svc_gnss svc_tiles app_launcher board nvs_flash esp_system
+    REQUIRES os_setup assets lvgl__lvgl os_core os_power os_ui os_i18n os_input os_lock os_time os_haptic os_audio svc_net svc_gnss svc_tiles app_launcher board nvs_flash esp_system
 )

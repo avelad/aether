@@ -100,10 +100,15 @@ static void drop_note(const char *app_id, const char *title)
  * goes. Leaving read notifications piled up is how a shade becomes noise. */
 static void row_cb(lv_event_t *e)
 {
+    /* Copy the id BEFORE dropping: drop_note() compacts the ring, so the
+     * pointer handed to this callback would then be looking at a different
+     * notification -- which is how tapping any of them opened Settings. */
+    strlcpy(s_pending, (const char *)lv_event_get_user_data(e), sizeof(s_pending));
+
     lv_obj_t *card = lv_event_get_target(e);
     note_t *n = (note_t *)lv_obj_get_user_data(card);
     if (n) drop_note(n->app_id, n->title);
-    strlcpy(s_pending, (const char *)lv_event_get_user_data(e), sizeof(s_pending));
+
     lv_async_call(open_close_async, NULL);
 }
 
@@ -113,7 +118,12 @@ static void card_gesture_cb(lv_event_t *e)
     if (lv_indev_get_gesture_dir(lv_indev_active()) != LV_DIR_LEFT) return;
     lv_obj_t *card = lv_event_get_target(e);
     note_t *n = (note_t *)lv_obj_get_user_data(card);
-    if (n) drop_note(n->app_id, n->title);
+    if (n) {
+        char id[OS_NOTE_ID_LEN], title[OS_NOTE_TITLE_LEN];
+        strlcpy(id, n->app_id, sizeof id);
+        strlcpy(title, n->title, sizeof title);
+        drop_note(id, title);
+    }
     lv_obj_delete(card);
 }
 
@@ -183,6 +193,14 @@ static void add_row(lv_obj_t *panel, note_t *n)
         lv_label_set_long_mode(body, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(body, LV_PCT(100));
     }
+}
+
+void os_notify_toggle_shade(void)
+{
+    /* The status bar opens it, so the status bar should close it -- having to
+     * find a bare patch of backdrop was the only way out before. */
+    if (s_shade != NULL) { lv_async_call(close_async, NULL); return; }
+    os_notify_open_shade();
 }
 
 void os_notify_open_shade(void)

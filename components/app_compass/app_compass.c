@@ -25,6 +25,7 @@
 #include "nvs.h"
 #include "os_core.h"
 #include "os_i18n.h"
+#include "svc_gnss.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -55,8 +56,10 @@ static const char *T(int id)
 }
 static const char *compass_name(void) { return T(T_NAME); }
 
-static lv_obj_t   *s_needle;
+static lv_obj_t   *s_dial;      /* the bezel: this is what turns */
 static lv_obj_t   *s_heading;
+static lv_obj_t   *s_coords;    /* only filled when there is a fix */
+static lv_obj_t   *s_alt;
 static lv_obj_t   *s_hint;
 static lv_obj_t   *s_cal_btn;
 static lv_timer_t *s_timer;
@@ -151,11 +154,31 @@ static void update_cb(lv_timer_t *t)
     float heading = atan2f(y, x) * 180.0f / (float)M_PI;
     if (heading < 0) heading += 360.0f;
 
-    lv_obj_set_style_transform_rotation(s_needle, (int32_t)(heading * 10.0f),
+    /* The bezel turns and the pointer stays put -- that is what a real compass
+     * does, and it is the only way the number under the pointer is the heading
+     * you are actually facing. Negative because the card counter-rotates. */
+    lv_obj_set_style_transform_rotation(s_dial, (int32_t)(-heading * 10.0f),
                                         LV_PART_MAIN);
+
     char buf[32];
-    snprintf(buf, sizeof(buf), "%3.0f\xC2\xB0  %s", (double)heading, cardinal(heading));
+    snprintf(buf, sizeof(buf), "%3.0f\xC2\xB0 %s", (double)heading, cardinal(heading));
     lv_label_set_text(s_heading, buf);
+
+    /* Position is a bonus, not a requirement: the compass works with no GNSS
+     * at all, and simply says nothing when there is no fix. */
+    gnss_state_t g;
+    svc_gnss_state(&g);
+    if (s_coords && g.valid) {
+        char c[64];
+        snprintf(c, sizeof(c), "%.5f\xC2\xB0 %c   %.5f\xC2\xB0 %c",
+                 g.lat < 0 ? -g.lat : g.lat, g.lat < 0 ? 'S' : 'N',
+                 g.lon < 0 ? -g.lon : g.lon, g.lon < 0 ? 'W' : 'E');
+        lv_label_set_text(s_coords, c);
+        if (s_alt) lv_label_set_text_fmt(s_alt, "%d m", (int)g.altitude_m);
+    } else if (s_coords) {
+        lv_label_set_text(s_coords, "");
+        if (s_alt) lv_label_set_text(s_alt, "");
+    }
 }
 
 static void on_create(lv_obj_t *root)
@@ -165,37 +188,91 @@ static void on_create(lv_obj_t *root)
 
     lv_obj_t *face = lv_obj_create(root);
     lv_obj_set_size(face, 300, 300);
-    lv_obj_align(face, LV_ALIGN_CENTER, 0, -30);
+    lv_obj_align(face, LV_ALIGN_TOP_MID, 0, 24);
     lv_obj_set_style_radius(face, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(face, lv_color_hex(0x161b22), LV_PART_MAIN);
-    lv_obj_set_style_border_color(face, lv_color_hex(0x30363d), LV_PART_MAIN);
-    lv_obj_set_style_border_width(face, 3, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(face, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(face, 0, LV_PART_MAIN);
     lv_obj_remove_flag(face, LV_OBJ_FLAG_SCROLLABLE);
 
-    const char      *marks[4] = {"N", "E", "S", "W"};
-    const lv_align_t at[4] = {LV_ALIGN_TOP_MID, LV_ALIGN_RIGHT_MID,
-                              LV_ALIGN_BOTTOM_MID, LV_ALIGN_LEFT_MID};
-    for (int i = 0; i < 4; i++) {
-        lv_obj_t *m = lv_label_create(face);
-        lv_label_set_text(m, marks[i]);
-        lv_obj_set_style_text_color(m, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
-        lv_obj_align(m, at[i], 0, 0);
+    /* The rotating card. Everything on it is a child so one transform turns
+     * the lot; ticks every 15 degrees rather than 5 because each is a live
+     * object and the P4 has to redraw them several times a second. */
+    s_dial = lv_obj_create(face);
+    lv_obj_set_size(s_dial, 300, 300);
+    lv_obj_center(s_dial);
+    lv_obj_set_style_bg_opa(s_dial, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_dial, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_dial, 0, LV_PART_MAIN);
+    lv_obj_set_style_transform_pivot_x(s_dial, 150, LV_PART_MAIN);
+    lv_obj_set_style_transform_pivot_y(s_dial, 150, LV_PART_MAIN);
+    lv_obj_remove_flag(s_dial, LV_OBJ_FLAG_SCROLLABLE);
+
+    for (int deg = 0; deg < 360; deg += 15) {
+        bool major = (deg % 45) == 0;
+        double a = (deg - 90) * M_PI / 180.0;
+        int len = major ? 18 : 10;
+        int r = 132 - len / 2;
+
+        lv_obj_t *tick = lv_obj_create(s_dial);
+        lv_obj_set_size(tick, 3, len);
+        lv_obj_set_style_radius(tick, 1, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(tick, lv_color_hex(major ? 0xe6edf3 : 0x6b7480),
+                                  LV_PART_MAIN);
+        lv_obj_set_style_border_width(tick, 0, LV_PART_MAIN);
+        lv_obj_remove_flag(tick, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_remove_flag(tick, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_align(tick, LV_ALIGN_CENTER, (int)(r * cos(a)), (int)(r * sin(a)));
+        lv_obj_set_style_transform_pivot_x(tick, 1, LV_PART_MAIN);
+        lv_obj_set_style_transform_pivot_y(tick, len / 2, LV_PART_MAIN);
+        lv_obj_set_style_transform_rotation(tick, deg * 10, LV_PART_MAIN);
     }
 
-    s_needle = lv_obj_create(face);
-    lv_obj_set_size(s_needle, 8, 200);
-    lv_obj_center(s_needle);
-    lv_obj_set_style_radius(s_needle, 4, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_needle, lv_color_hex(0xe5484d), LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_needle, 0, LV_PART_MAIN);
-    lv_obj_set_style_transform_pivot_x(s_needle, 4, LV_PART_MAIN);
-    lv_obj_set_style_transform_pivot_y(s_needle, 100, LV_PART_MAIN);
-    lv_obj_remove_flag(s_needle, LV_OBJ_FLAG_SCROLLABLE);
+    /* Cardinals, then the degree numbers between them — the markings belong on
+     * the card so they turn with it. */
+    const char *card[4] = {"N", "E", "S", "W"};
+    for (int i = 0; i < 4; i++) {
+        double a = (i * 90 - 90) * M_PI / 180.0;
+        lv_obj_t *l = lv_label_create(s_dial);
+        lv_label_set_text(l, card[i]);
+        lv_obj_set_style_text_font(l, &lv_font_montserrat_20, LV_PART_MAIN);
+        lv_obj_set_style_text_color(l, lv_color_hex(i == 0 ? 0xe5484d : 0xe6edf3),
+                                    LV_PART_MAIN);
+        lv_obj_align(l, LV_ALIGN_CENTER, (int)(96 * cos(a)), (int)(96 * sin(a)));
+    }
+    for (int deg = 30; deg < 360; deg += 30) {
+        if (deg % 90 == 0) continue;               /* a cardinal already sits here */
+        double a = (deg - 90) * M_PI / 180.0;
+        lv_obj_t *l = lv_label_create(s_dial);
+        lv_label_set_text_fmt(l, "%d", deg);
+        lv_obj_set_style_text_color(l, lv_color_hex(0x8a949e), LV_PART_MAIN);
+        lv_obj_align(l, LV_ALIGN_CENTER, (int)(106 * cos(a)), (int)(106 * sin(a)));
+    }
+
+    /* The fixed pointer: it never moves, the card moves under it. */
+    lv_obj_t *ptr = lv_obj_create(face);
+    lv_obj_set_size(ptr, 4, 30);
+    lv_obj_align(ptr, LV_ALIGN_TOP_MID, 0, -6);
+    lv_obj_set_style_radius(ptr, 2, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(ptr, lv_color_hex(0xe5484d), LV_PART_MAIN);
+    lv_obj_set_style_border_width(ptr, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(ptr, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(ptr, LV_OBJ_FLAG_CLICKABLE);
 
     s_heading = lv_label_create(root);
     lv_obj_set_style_text_color(s_heading, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_align(s_heading, LV_ALIGN_CENTER, 0, 150);
+    lv_obj_set_style_text_font(s_heading, &lv_font_montserrat_48, LV_PART_MAIN);
+    lv_obj_align(s_heading, LV_ALIGN_TOP_MID, 0, 350);
     lv_label_set_text(s_heading, "\xE2\x80\xA6");
+
+    s_coords = lv_label_create(root);
+    lv_obj_set_style_text_color(s_coords, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
+    lv_obj_align(s_coords, LV_ALIGN_TOP_MID, 0, 416);
+    lv_label_set_text(s_coords, "");
+
+    s_alt = lv_label_create(root);
+    lv_obj_set_style_text_color(s_alt, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_align(s_alt, LV_ALIGN_TOP_MID, 0, 444);
+    lv_label_set_text(s_alt, "");
 
     s_cal_btn = lv_button_create(root);
     lv_obj_align(s_cal_btn, LV_ALIGN_BOTTOM_MID, 0, -16);
@@ -217,7 +294,7 @@ static void on_destroy(void)
         lv_timer_delete(s_timer);
         s_timer = NULL;
     }
-    s_needle = s_heading = s_hint = s_cal_btn = NULL;
+    s_dial = s_heading = s_hint = s_cal_btn = s_coords = s_alt = NULL;
     s_calibrating = false;
 }
 

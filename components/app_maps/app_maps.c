@@ -404,6 +404,11 @@ static void on_create(lv_obj_t *root)
     if (!board_sd_mounted()) { message(root, T(M_NOSD)); return; }
     check_tiles_present();
 
+    /* With no cached tiles and no way to fetch any, zoom 14 is a grey void --
+     * the only level we can actually draw is 0, where the tile baked into the
+     * firmware is the whole planet. Start there instead of at nothing. */
+    if (!s_have_tiles && !svc_tiles_online()) s_zoom = 0;
+
     s_stage = lv_obj_create(root);
     lv_obj_set_size(s_stage, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(s_stage, lv_color_hex(0x0b0e12), LV_PART_MAIN);

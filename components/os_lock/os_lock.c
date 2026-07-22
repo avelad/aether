@@ -263,8 +263,18 @@ void os_lock_set_enabled(bool enabled)
 {
     s_enabled = enabled;
     save();
-    if (enabled) os_lock_lock();
-    else os_lock_unlock();
+    /* Turning it ON used to lock immediately, which threw the user out of
+     * Settings the instant they flipped the switch. It takes effect the next
+     * time the screen goes off, which is what "lock screen" means. Turning it
+     * OFF does take effect now -- otherwise a lock screen could be left up
+     * that nothing would dismiss. */
+    if (!enabled) os_lock_unlock();
+}
+
+bool os_lock_check_pin(const char *pin)
+{
+    if (!s_pin[0]) return true;                 /* no PIN set: nothing to check */
+    return pin && strcmp(pin, s_pin) == 0;
 }
 
 void os_lock_set_pin(const char *pin)

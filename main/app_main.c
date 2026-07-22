@@ -43,21 +43,6 @@
 static const char *TAG = "aether";
 
 /* Welcome notification, localized to the chosen language. */
-static const char *const WELCOME[OS_LANG_COUNT][2] = {
-    [OS_LANG_EN] = {"Welcome to Aether",
-                    "Swipe down or tap the top bar to see notifications"},
-    [OS_LANG_ES] = {"Bienvenido a Aether",
-                    "Desliza hacia abajo o toca la barra superior para ver las notificaciones"},
-    [OS_LANG_FR] = {"Bienvenue sur Aether",
-                    "Balayez vers le bas ou touchez la barre du haut pour voir les notifications"},
-    [OS_LANG_DE] = {"Willkommen bei Aether",
-                    "Nach unten wischen oder auf die obere Leiste tippen für Mitteilungen"},
-    [OS_LANG_IT] = {"Benvenuto in Aether",
-                    "Scorri verso il basso o tocca la barra in alto per le notifiche"},
-    [OS_LANG_PT] = {"Bem-vindo ao Aether",
-                    "Deslize para baixo ou toque na barra superior para ver as notificações"},
-};
-
 /* Called once the splash + first-boot wizard finish: build the shell. */
 static void start_shell(void)
 {
@@ -91,26 +76,7 @@ static void start_shell(void)
      * network to ask instead. */
     if (!os_time_is_set() && !svc_net_available()) svc_gnss_request_time_sync();
 
-    /* Only once, ever. Reposting a welcome on every boot leaves a Settings
-     * notification permanently parked in the shade. */
-    nvs_handle_t nh;
-    int32_t greeted = 0;
-    if (nvs_open("setup", NVS_READONLY, &nh) == ESP_OK) {
-        nvs_get_i32(nh, "hello", &greeted);
-        nvs_close(nh);
     }
-    if (greeted) return;
-    if (nvs_open("setup", NVS_READWRITE, &nh) == ESP_OK) {
-        nvs_set_i32(nh, "hello", 1);
-        nvs_commit(nh);
-        nvs_close(nh);
-    }
-
-    os_lang_t lang = os_i18n_lang();
-    const char *title = WELCOME[lang][0] ? WELCOME[lang][0] : WELCOME[OS_LANG_EN][0];
-    const char *body = WELCOME[lang][1] ? WELCOME[lang][1] : WELCOME[OS_LANG_EN][1];
-    os_notify_post("settings", OS_NOTE_INFO, title, body);
-}
 
 void app_main(void)
 {

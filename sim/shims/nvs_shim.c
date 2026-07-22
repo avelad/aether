@@ -20,7 +20,7 @@ typedef struct {
 
 static rec_t s_rec[MAX_REC];
 static int   s_n;
-static char  s_ns[16][KEYLEN];      /* handle -> namespace */
+static char  s_ns[32][KEYLEN];      /* handle -> namespace */
 static int   s_nhandles = 1;        /* 0 is never handed out */
 
 static void store_load(void)
@@ -62,7 +62,16 @@ esp_err_t nvs_flash_erase(void)
 esp_err_t nvs_open(const char *ns, nvs_open_mode_t mode, nvs_handle_t *out)
 {
     (void)mode;
-    if (!ns || !out || s_nhandles >= 16) return ESP_ERR_INVALID_ARG;
+    if (!ns || !out) return ESP_ERR_INVALID_ARG;
+
+    /* One handle per namespace, reused. Handing out a fresh one each time ran
+     * the table dry after sixteen opens -- and with thirty-five call sites in
+     * the tree that happens within a minute of use, after which every setting
+     * silently stops persisting. */
+    for (int i = 1; i < s_nhandles; i++) {
+        if (strcmp(s_ns[i], ns) == 0) { *out = (nvs_handle_t)i; return ESP_OK; }
+    }
+    if (s_nhandles >= 32) return ESP_ERR_NO_MEM;
     snprintf(s_ns[s_nhandles], KEYLEN, "%s", ns);
     *out = (nvs_handle_t)s_nhandles++;
     return ESP_OK;

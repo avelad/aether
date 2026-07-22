@@ -67,6 +67,18 @@ static void thrash_scroll(lv_obj_t *o, int depth)
         thrash_scroll(lv_obj_get_child(o, i), depth + 1);
 }
 
+/* Collect clickable descendants, breadth-ish, up to a cap. */
+static int collect(lv_obj_t *o, lv_obj_t **out, int n, int max, int depth)
+{
+    if (!o || n >= max || depth > 8) return n;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o) && n < max; i++) {
+        lv_obj_t *c = lv_obj_get_child(o, i);
+        if (lv_obj_has_flag(c, LV_OBJ_FLAG_CLICKABLE)) out[n++] = c;
+        n = collect(c, out, n, max, depth + 1);
+    }
+    return n;
+}
+
 static int count_objects(lv_obj_t *o)
 {
     if (!o) return 0;
@@ -182,6 +194,57 @@ int main(int argc, char **argv)
             printf("I nav: %-11s app=%3d  back=%3d  %s\n", seq[i], in_app, back,
                    back == home_objs ? "home" : "*** NOT HOME ***");
         }
+        /* Click everything, one control per app-open so state cannot pile up.
+         * Crude, but it is how a user finds a crash and nothing else here was
+         * pressing buttons at all. */
+        printf("I poke: clicking every control, app by app\n");
+        for (int i = 0; i < os_app_count(); i++) {
+            const os_app_t *a = os_app_at(i);
+            for (int k = 0; k < 16; k++) {
+                os_app_open(a->id);
+                for (int f = 0; f < 8; f++) lv_timer_handler();
+
+                lv_obj_t *targets[64];
+                int n = collect(lv_screen_active(), targets, 0, 64, 0);
+                if (k >= n) break;
+                printf("I poke: %-12s control %d/%d\r", a->id, k + 1, n);
+                fflush(stdout);
+                lv_obj_send_event(targets[k], LV_EVENT_CLICKED, NULL);
+                for (int f = 0; f < 10; f++) lv_timer_handler();
+            }
+            printf("I poke: %-12s ok            \n", a->id);
+        }
+        printf("I poke: no control crashed the UI.\n");
+
+        /* The gallery opens on the card root, so the flat poke above never got
+         * as far as an actual image. Walk in and open each one -- re-entering
+         * from scratch every time, because clicking a row rebuilds the list and
+         * any pointer collected beforehand is then dangling. (Learned the hard
+         * way: the first version of this crashed on its own stale pointers,
+         * which looked exactly like a product bug.) */
+        printf("I poke: gallery, one level deeper\n");
+        for (int k = 0; k < 16; k++) {
+            os_app_open("gallery");
+            for (int f = 0; f < 20; f++) lv_timer_handler();
+
+            lv_obj_t *t[64];
+            int n = collect(lv_screen_active(), t, 0, 64, 0);
+            int before = count_objects(lv_screen_active());
+            for (int i = 0; i < n; i++) {          /* enter the first folder */
+                lv_obj_send_event(t[i], LV_EVENT_CLICKED, NULL);
+                for (int f = 0; f < 15; f++) lv_timer_handler();
+                if (count_objects(lv_screen_active()) != before) break;
+                n = collect(lv_screen_active(), t, 0, 64, 0);
+            }
+
+            n = collect(lv_screen_active(), t, 0, 64, 0);
+            if (k >= n) break;
+            printf("I poke: entry %d/%d\n", k + 1, n);
+            fflush(stdout);
+            lv_obj_send_event(t[k], LV_EVENT_CLICKED, NULL);
+            for (int f = 0; f < 30; f++) lv_timer_handler();
+        }
+        printf("I poke: gallery survived every image.\n");
         return 0;
     }
 

@@ -23,6 +23,10 @@ bool os_lock_enabled(void);
 void os_lock_set_enabled(bool enabled);   /* persist; lock/unlock accordingly */
 
 bool os_lock_has_pin(void);
+/* True when `pin` matches the stored one, or when no PIN is set. Needed so
+ * turning the lock off can ask for it -- a lock you can switch off without
+ * knowing the PIN is not a lock. */
+bool os_lock_check_pin(const char *pin);
 void os_lock_set_pin(const char *pin);    /* NULL/"" clears the PIN */
 
 #ifdef __cplusplus

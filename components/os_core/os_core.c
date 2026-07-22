@@ -172,7 +172,7 @@ static const os_notify_provider_t PROVIDER = {
 
 /* --- status bar --- */
 
-static void statusbar_cb(lv_event_t *e) { (void)e; os_notify_open_shade(); }
+static void statusbar_cb(lv_event_t *e) { (void)e; os_notify_toggle_shade(); }
 
 static void gesture_cb(lv_event_t *e)
 {

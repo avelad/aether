@@ -25,6 +25,7 @@
 #include "os_audio.h"
 #include "os_lock.h"
 #include "os_power.h"
+#include "os_setup.h"
 #include "os_time.h"
 #include "os_ui.h"
 #include "svc_gnss.h"
@@ -370,6 +371,8 @@ static void home_detail(lv_obj_t *root)
     lv_obj_set_style_pad_column(sw, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(sw, LV_FLEX_FLOW_ROW);
     lv_obj_remove_flag(sw, LV_OBJ_FLAG_SCROLLABLE);
+    /* Read it fresh every time this screen is built, so returning here shows
+     * the colour actually in force rather than whatever was picked first. */
     uint32_t cur = app_launcher_bg();
     for (int i = 0; i < SWATCH_COUNT; i++) {
         lv_obj_t *dot = lv_obj_create(sw);
@@ -426,9 +429,93 @@ static void set_hint(int str_id, uint32_t color)
     lv_obj_set_style_text_color(s_pin_hint, lv_color_hex(color), LV_PART_MAIN);
 }
 
+static lv_obj_t *s_unlock_ta;
+static lv_obj_t *s_unlock_box;
+static lv_obj_t *s_lock_sw;
+
+static void unlock_dismiss(void)
+{
+    if (s_unlock_box) { lv_obj_delete(s_unlock_box); s_unlock_box = NULL; }
+    s_unlock_ta = NULL;
+}
+
+static void unlock_cancel_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_lock_sw) lv_obj_add_state(s_lock_sw, LV_STATE_CHECKED);  /* stays on */
+    unlock_dismiss();
+}
+
+static void unlock_ok_cb(lv_event_t *e)
+{
+    (void)e;
+    if (!s_unlock_ta) return;
+    if (!os_lock_check_pin(lv_textarea_get_text(s_unlock_ta))) {
+        set_hint(T_PIN_BAD, 0xe5484d);
+        lv_textarea_set_text(s_unlock_ta, "");
+        return;
+    }
+    os_lock_set_enabled(false);
+    unlock_dismiss();
+}
+
+/* Turning the lock OFF asks for the PIN first. Otherwise anyone holding the
+ * unlocked device can simply switch the lock away, which makes it decorative. */
+static void ask_pin_to_disable(lv_obj_t *parent)
+{
+    s_unlock_box = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(s_unlock_box, LV_PCT(86), LV_SIZE_CONTENT);
+    lv_obj_center(s_unlock_box);
+    lv_obj_set_style_bg_color(s_unlock_box, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_unlock_box, lv_color_hex(0x30363d), LV_PART_MAIN);
+    lv_obj_set_style_radius(s_unlock_box, 12, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_unlock_box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(s_unlock_box, 14, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_unlock_box, 10, LV_PART_MAIN);
+    (void)parent;
+
+    lv_obj_t *q = lv_label_create(s_unlock_box);
+    lv_label_set_text(q, T(T_LOCK_PIN));
+    lv_obj_set_style_text_color(q, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+    s_unlock_ta = lv_textarea_create(s_unlock_box);
+    lv_obj_set_width(s_unlock_ta, LV_PCT(100));
+    lv_textarea_set_one_line(s_unlock_ta, true);
+    lv_textarea_set_password_mode(s_unlock_ta, true);
+    lv_textarea_set_max_length(s_unlock_ta, PIN_LEN);
+    os_input_bind_number(s_unlock_ta);
+
+    lv_obj_t *row = lv_obj_create(s_unlock_box);
+    lv_obj_set_width(row, LV_PCT(100));
+    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t *no = lv_button_create(row);
+    lv_obj_add_event_cb(no, unlock_cancel_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *nl = lv_label_create(no);
+    lv_label_set_text(nl, T(T_CLEAR));
+    lv_obj_center(nl);
+
+    lv_obj_t *ok = lv_button_create(row);
+    lv_obj_add_event_cb(ok, unlock_ok_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *ol = lv_label_create(ok);
+    lv_label_set_text(ol, T(T_SAVE));
+    lv_obj_center(ol);
+}
+
 static void lock_en_cb(lv_event_t *e)
 {
-    os_lock_set_enabled(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+    lv_obj_t *sw = lv_event_get_target(e);
+    bool want = lv_obj_has_state(sw, LV_STATE_CHECKED);
+    s_lock_sw = sw;
+
+    if (!want && os_lock_has_pin()) { ask_pin_to_disable(sw); return; }
+    os_lock_set_enabled(want);
 }
 static void pin_save_cb(lv_event_t *e)
 {
@@ -1147,6 +1234,16 @@ static void add_list_row(lv_obj_t *card, const section_t *s, bool last)
 
 static void on_create(lv_obj_t *root)
 {
+    /* The name chosen during first-boot setup, as the heading -- it is the one
+     * place the user's own label for this device belongs, and until now it was
+     * collected and never shown again. */
+    lv_obj_t *dev = lv_label_create(root);
+    lv_label_set_text(dev, os_setup_device_name());
+    lv_obj_set_style_text_font(dev, &lv_font_montserrat_28, LV_PART_MAIN);
+    lv_obj_set_style_text_color(dev, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_pad_left(dev, 4, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(dev, 6, LV_PART_MAIN);
+
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 14, LV_PART_MAIN);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);

@@ -44,6 +44,9 @@ void os_notify_post(const char *app_id, os_note_level_t level,
 /* Pull the notification shade down. */
 void os_notify_open_shade(void);
 
+/* Open it, or close it if it is already open. */
+void os_notify_toggle_shade(void);
+
 /* Unread count (for a status-bar indicator). Cleared when the shade opens. */
 int os_notify_unread(void);
 
