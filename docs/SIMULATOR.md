@@ -1,5 +1,7 @@
 # LVGL SDL simulator — feasibility
 
+**Status: built — see [../sim/README.md](../sim/README.md).**
+
 **Verdict: yes, and it is worth building now.** Not because the board is late, but because
 most of what this project has been unable to verify is **LVGL behaviour, not hardware
 behaviour** — and that distinction has been blurred in every "not tested on hardware"
@@ -126,7 +128,29 @@ sources rather than listing them keeps new components from silently falling out.
 
 ---
 
-## 6. Recommendation
+## 6. Built — what it cost and what it caught
+
+A day's estimate held. The pieces that needed care were not the ones expected:
+
+- The `-include` of two headers is **deduplicated by CMake**, which strands the
+  second path as an input file. `SHELL:` prefixes fix it.
+- `#define stat sim_stat` also rewrites every **`struct stat`** in every header
+  that follows. Function-like macros only fire before a `(`, so they are the
+  right shape here.
+- Those macros must come **after** the system headers: macOS decorates `rmdir`
+  and `rename` with `__DARWIN_ALIAS` asm labels, and a rewritten declaration
+  then clashes with ours.
+- The force-included header reached `sdpath.c` itself, turning each wrapper into
+  a call to itself — an infinite recursion that presented as a silent hang.
+
+It earned its keep before it even ran: the host compiler found that
+`app_notes.c` calls `time()` without including `<time.h>`, which ESP-IDF had
+been providing transitively. A real latent bug, fixed.
+
+Verified so far: boot, splash, the first-boot wizard, and the shell building its
+launcher with all fourteen apps registered — 81 live objects on the home screen.
+
+## 7. Recommendation
 
 Build it, with three rules:
 

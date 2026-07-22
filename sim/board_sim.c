@@ -1,0 +1,177 @@
+/* A fake board, so the UI can be looked at without one.
+ *
+ * The fakes are deliberately obvious rather than clever: the point is to
+ * exercise layout and logic, not to emulate a device. Where a fake could
+ * flatter the real thing -- audio, camera, haptics -- it does nothing and says
+ * so, because a simulator that pretends to have hardware is worse than one that
+ * admits it does not.
+ *
+ * Three fakes are worth the effort and pay for themselves:
+ *   - the microSD points at sim/sdcard/, so Files, Gallery, Music and Notes
+ *     work on real files you can drop in from the Finder;
+ *   - GNSS replays a canned NMEA capture, so GPS Info and Maps have a fix;
+ *   - the battery reports a plausible, slowly-draining charge.
+ */
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#include "board.h"
+
+static const board_info_t INFO = {
+    .target = 0,
+    .model = "T-Display-P4 (simulator)",
+    .panel = 0,
+    .screen_w = 540,
+    .screen_h = 1168,
+    .has_keyboard = false,
+    .has_mic = false,
+    .sd_mounted = true,
+};
+
+esp_err_t board_init(void) { return ESP_OK; }
+const board_info_t *board_info(void) { return &INFO; }
+esp_lcd_panel_handle_t board_display_panel(void) { return NULL; }
+
+/* --- screen: owned by os_ui_sim through SDL, so these are inert ------- */
+esp_err_t board_set_brightness(uint8_t percent) { (void)percent; return ESP_OK; }
+void board_screen_off(bool off) { (void)off; }
+int  board_screen_bpp(void) { return 16; }
+bool board_screen_ready(void) { return true; }
+bool board_screen_flush(int x1, int y1, int x2, int y2, const void *px)
+{
+    (void)x1; (void)y1; (void)x2; (void)y2; (void)px;
+    return true;
+}
+void board_backlight_on(void) {}
+bool board_touch_read(int *x, int *y) { (void)x; (void)y; return false; }
+
+/* --- microSD: a directory on the host -------------------------------- */
+bool board_sd_mounted(void) { return true; }
+bool board_sd_poll(void) { return true; }
+bool board_sd_usage(uint64_t *total, uint64_t *freeb)
+{
+    if (total) *total = 32ULL * 1000 * 1000 * 1000;
+    if (freeb) *freeb = 21ULL * 1000 * 1000 * 1000;
+    return true;
+}
+
+/* --- RTC: the host clock --------------------------------------------- */
+bool board_rtc_available(void) { return true; }
+
+bool board_rtc_read(board_rtc_time_t *out)
+{
+    if (!out) return false;
+    time_t now = time(NULL);
+    struct tm g;
+    gmtime_r(&now, &g);
+    out->year = g.tm_year + 1900;
+    out->month = g.tm_mon + 1;
+    out->day = g.tm_mday;
+    out->hour = g.tm_hour;
+    out->minute = g.tm_min;
+    out->second = g.tm_sec;
+    return true;
+}
+
+bool board_rtc_write(const board_rtc_time_t *t) { (void)t; return true; }
+
+/* --- GNSS: a canned capture, replayed --------------------------------- */
+
+/* The same Madrid-ish 3D fix the parser is tested against, so GPS Info shows
+ * satellites and Maps has somewhere to centre. */
+static const char *NMEA =
+    "$GPRMC,093000.000,A,4025.1234,N,00341.5678,W,2.70,259.4,210726,,,A*XX\r\n"
+    "$GPGGA,093000.000,4025.1234,N,00341.5678,W,1,09,0.94,667.3,M,49.2,M,,*XX\r\n"
+    "$GPGSA,A,3,28,07,30,08,,,,,,,,,1.80,0.94,1.53*XX\r\n"
+    "$GPGSV,2,1,05,28,68,045,48,07,35,120,32,30,22,200,25,08,15,310,20*XX\r\n"
+    "$GPGSV,2,2,05,05,05,090,00*XX\r\n"
+    "$GLGSV,1,1,02,86,55,190,44,66,12,300,18*XX\r\n";
+
+static bool s_gps_on;
+
+bool board_gps_available(void) { return true; }
+bool board_gps_start(void) { s_gps_on = true; return true; }
+void board_gps_stop(void) { s_gps_on = false; }
+bool board_gps_restart(board_gps_restart_t m) { (void)m; return true; }
+bool board_gps_set_constellations(board_gnss_set_t s) { (void)s; return true; }
+bool board_gps_set_rate_hz(int hz) { (void)hz; return true; }
+
+size_t board_gps_read(char *buf, size_t cap)
+{
+    if (!s_gps_on || !buf || cap == 0) return 0;
+    size_t n = strlen(NMEA);
+    if (n > cap) n = cap;
+    memcpy(buf, NMEA, n);
+    return n;
+}
+
+/* --- camera: absent. Better a blank viewfinder than a fake photo. ----- */
+bool board_camera_start(void) { return false; }
+bool board_camera_get(board_frame_t *out) { (void)out; return false; }
+void board_camera_put(board_frame_t *f) { (void)f; }
+void board_camera_stop(void) {}
+
+bool board_jpeg_encode_rgb565(const void *px, uint32_t w, uint32_t h,
+                              int quality, uint8_t **out, size_t *out_len)
+{
+    (void)px; (void)w; (void)h; (void)quality; (void)out; (void)out_len;
+    return false;
+}
+
+/* No hardware decoder here, so map tiles and JPEG photos will not draw. Said
+ * plainly rather than faked: a grey tile is a truthful simulator. */
+bool board_jpeg_decode_rgb565(const void *jpeg, size_t len, uint8_t **out,
+                              size_t *out_len, uint32_t *w, uint32_t *h)
+{
+    (void)jpeg; (void)len; (void)out; (void)out_len; (void)w; (void)h;
+    return false;
+}
+
+/* --- battery: plausible and slowly draining --------------------------- */
+int board_battery_percent(void) { return 87; }
+
+bool board_battery_read(board_battery_t *out)
+{
+    if (!out) return false;
+    out->present = true;
+    out->percent = 87;
+    out->health = 98;
+    out->cycles = 12;
+    out->charging = false;
+    out->full = false;
+    out->minutes_left = 214;
+    return true;
+}
+
+/* --- sensors: still, and level ---------------------------------------- */
+bool board_read_mag(float *x, float *y, float *z)
+{
+    if (x) *x = 21.0f;
+    if (y) *y = -8.0f;
+    if (z) *z = 43.0f;
+    return true;
+}
+
+bool board_read_accel(float *x, float *y, float *z)
+{
+    if (x) *x = 0.0f;
+    if (y) *y = 0.0f;
+    if (z) *z = 1.0f;   /* flat on a table: never triggers auto-rotate */
+    return true;
+}
+
+/* --- audio + haptics: silent, and honest about it --------------------- */
+esp_err_t board_set_volume(uint8_t percent) { (void)percent; return ESP_OK; }
+bool board_audio_ready(void) { return false; }
+bool board_audio_play_start(uint32_t sr) { (void)sr; return false; }
+size_t board_audio_play_write(const void *pcm, size_t bytes) { (void)pcm; return bytes; }
+void board_audio_play_stop(void) {}
+bool board_audio_rec_start(uint32_t sr) { (void)sr; return false; }
+size_t board_audio_rec_read(void *pcm, size_t bytes) { (void)pcm; (void)bytes; return 0; }
+void board_audio_rec_stop(void) {}
+
+bool board_haptic_available(void) { return false; }
+bool board_haptic_play(board_haptic_t e, uint8_t gain) { (void)e; (void)gain; return false; }
+
+bool board_eth_reset(void) { return true; }

@@ -1,0 +1,69 @@
+# Host build of the Aether UI. See docs/SIMULATOR.md for what this can and
+# cannot tell us -- in short: layout and logic yes, performance, memory and
+# touch usability no.
+cmake_minimum_required(VERSION 3.16)
+project(aether_sim C)
+
+set(CMAKE_C_STANDARD 11)
+set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SDL2 REQUIRED sdl2)
+
+# LVGL reads the device's own CONFIG_LV_* switches, generated from sdkconfig by
+# gen_lv_kconfig.py. Nothing is translated, so nothing can drift.
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/sdkconfig_lv.h
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/gen_lv_kconfig.py
+            ${ROOT}/sdkconfig ${CMAKE_CURRENT_SOURCE_DIR}/sdkconfig_lv.h
+    DEPENDS ${ROOT}/sdkconfig ${CMAKE_CURRENT_SOURCE_DIR}/gen_lv_kconfig.py
+    COMMENT "Copying CONFIG_LV_* from sdkconfig")
+add_custom_target(lvconf DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/sdkconfig_lv.h)
+
+# Glob rather than list, so a new component cannot silently drop out of the
+# simulator and go unlooked-at.
+file(GLOB LVGL_SRC ${ROOT}/managed_components/lvgl__lvgl/src/*.c)
+file(GLOB_RECURSE LVGL_SRC_ALL ${ROOT}/managed_components/lvgl__lvgl/src/*.c)
+file(GLOB APP_SRC ${ROOT}/components/app_*/*.c)
+file(GLOB OS_SRC  ${ROOT}/components/os_*/*.c)
+file(GLOB SVC_SRC ${ROOT}/components/svc_*/*.c)
+file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
+                   ${ROOT}/components/cal_dates/*.c
+                   ${ROOT}/components/calc_engine/*.c
+                   ${ROOT}/components/chrono/*.c)
+
+# os_ui talks to MIPI-DSI; the simulator supplies its own with the same API.
+list(FILTER OS_SRC EXCLUDE REGEX "os_ui/os_ui\\.c$")
+# svc_net is Ethernet on a board that is not here.
+list(FILTER SVC_SRC EXCLUDE REGEX "svc_net/svc_net\\.c$")
+
+add_executable(aether_sim
+    main_sim.c os_ui_sim.c board_sim.c net_stub.c
+    shims/idf_shim.c shims/nvs_shim.c shims/sdpath.c
+    ${LVGL_SRC_ALL} ${APP_SRC} ${OS_SRC} ${SVC_SRC} ${MISC_SRC})
+add_dependencies(aether_sim lvconf)
+
+target_include_directories(aether_sim PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/shims
+    ${ROOT}/managed_components/lvgl__lvgl
+    ${ROOT}/managed_components/lvgl__lvgl/src
+    ${SDL2_INCLUDE_DIRS})
+# Every component's include/, including the ones whose sources were filtered
+# out above -- their headers are still the API the rest of the OS compiles
+# against.
+file(GLOB COMPONENT_DIRS ${ROOT}/components/*)
+foreach(d ${COMPONENT_DIRS})
+    if(IS_DIRECTORY ${d}/include)
+        target_include_directories(aether_sim PRIVATE ${d}/include)
+    endif()
+endforeach()
+
+# SHELL: keeps CMake from deduplicating the two identical -include flags and
+# leaving the second path stranded as an input file.
+target_compile_options(aether_sim PRIVATE
+    "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/sdkconfig_lv.h"
+    "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/shims/sdpath.h"
+    -Wall -Wno-unused-parameter -Wno-sign-compare -g -O1)
+target_link_libraries(aether_sim PRIVATE ${SDL2_LIBRARIES} m pthread)
+target_link_directories(aether_sim PRIVATE ${SDL2_LIBRARY_DIRS})

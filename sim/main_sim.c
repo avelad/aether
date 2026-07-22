@@ -1,0 +1,128 @@
+/* Simulator entry point — mirrors main/app_main.c so the boot path being
+ * exercised is the real one: same init order, same splash, same first-boot
+ * wizard, same app registrations. If app_main.c gains a step, this needs it
+ * too; that duplication is the price of not putting #ifdefs through production
+ * code. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "lvgl.h"
+#include "nvs_flash.h"
+
+#include "app_calculator.h"
+#include "app_calendar.h"
+#include "app_camera.h"
+#include "app_compass.h"
+#include "app_files.h"
+#include "app_gallery.h"
+#include "app_gpsinfo.h"
+#include "app_launcher.h"
+#include "app_maps.h"
+#include "app_music.h"
+#include "app_notes.h"
+#include "app_recorder.h"
+#include "app_settings.h"
+#include "app_stopwatch.h"
+#include "app_timer.h"
+#include "board.h"
+#include "os_audio.h"
+#include "os_core.h"
+#include "os_haptic.h"
+#include "os_i18n.h"
+#include "os_input.h"
+#include "os_lock.h"
+#include "os_notify.h"
+#include "os_power.h"
+#include "os_setup.h"
+#include "os_time.h"
+#include "os_ui.h"
+#include "svc_gnss.h"
+#include "svc_net.h"
+#include "svc_tiles.h"
+#include "svc_timer.h"
+
+static int count_objects(lv_obj_t *o)
+{
+    if (!o) return 0;
+    int n = 1;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+        n += count_objects(lv_obj_get_child(o, i));
+    return n;
+}
+
+static void start_shell(void)
+{
+    printf("I sim: splash finished, building the shell\n");
+    app_launcher_register();
+    app_compass_register();
+    app_files_register();
+    app_music_register();
+    app_gallery_register();
+    app_camera_register();
+    app_gpsinfo_register();
+    app_maps_register();
+    app_recorder_register();
+    app_calculator_register();
+    app_calendar_register();
+    app_notes_register();
+    app_stopwatch_register();
+    app_timer_register();
+    app_settings_register();
+
+    os_core_start();
+    os_lock_init();
+    svc_tiles_init();
+    svc_gnss_start();
+    svc_timer_init();
+
+    os_notify_post("settings", OS_NOTE_INFO, "Aether", "simulator");
+}
+
+/* --frames N renders N iterations and exits, so a build can be smoke-tested
+ * without anyone watching the window. */
+int main(int argc, char **argv)
+{
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    long limit = 0;
+    for (int i = 1; i < argc - 1; i++)
+        if (!strcmp(argv[i], "--frames")) limit = strtol(argv[i + 1], NULL, 10);
+
+    nvs_flash_init();
+    os_i18n_init();
+    os_time_init();
+    os_haptic_init();
+
+    if (board_init() != ESP_OK) return 1;
+    if (os_ui_init() != ESP_OK) return 1;
+
+    os_power_init();
+    os_audio_init();
+    os_input_init();
+
+    const board_info_t *bi = board_info();
+    struct stat st;
+    bool sd = (stat("/sdcard", &st) == 0);
+    printf("I sim: %s — %dx%d\n", bi->model, bi->screen_w, bi->screen_h);
+    printf("I sim: /sdcard -> %s (%s).  Rotation is under Settings > Display.\n",
+           getenv("AETHER_SIM_SD") ? getenv("AETHER_SIM_SD") : "sim/sdcard",
+           sd ? "found" : "MISSING - run from the sim/ directory");
+
+    os_setup_start(start_shell);
+
+    for (long frame = 0; !limit || frame < limit; frame++) {
+        uint32_t next = lv_timer_handler();
+        if (next == LV_NO_TIMER_READY) next = 5;
+        if (next > 20) next = 20;      /* keep the SDL event pump responsive */
+        usleep(next * 1000);
+    }
+    if (limit) {
+        /* "It did not crash" is not "something is on screen". Count the tree so
+         * a smoke run gives evidence rather than silence. */
+        printf("I sim: %ld frames rendered. Active screen holds %d objects.\n",
+               limit, count_objects(lv_screen_active()));
+    }
+    return 0;
+}
