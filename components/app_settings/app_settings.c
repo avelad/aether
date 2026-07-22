@@ -278,6 +278,9 @@ static lv_obj_t *detail_root(lv_obj_t *root)
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 14, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
+    /* os_core hands out non-scrollable roots, so set_scroll_dir alone did
+     * nothing -- in portrait the content happened to fit and nobody noticed. */
+    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
     return make_card(root);
 }
@@ -1329,6 +1332,7 @@ static void on_create(lv_obj_t *root)
 
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 14, LV_PART_MAIN);
+    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
 
     lv_obj_t *card = make_card(root);

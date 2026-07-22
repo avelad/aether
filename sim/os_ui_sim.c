@@ -24,6 +24,7 @@
 #include "aether_font.h"
 #include "esp_err.h"
 #include "lvgl.h"
+#include "nvs.h"
 #include "os_ui.h"
 
 #define SCREEN_W 540
@@ -143,9 +144,17 @@ static void apply_rotation(int deg)
     size_window_1to1();
 }
 
+/* The board persists this in os_ui.c; the simulator was not, which is why the
+ * rotation reset on every run while brightness and volume survived. */
 void os_ui_set_rotation_mode(int mode)
 {
     s_rot_mode = mode;
+    nvs_handle_t h;
+    if (nvs_open("display", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "rot", mode);
+        nvs_commit(h);
+        nvs_close(h);
+    }
     if (mode >= 0) apply_rotation(mode);
 }
 
@@ -240,6 +249,14 @@ esp_err_t os_ui_init(void)
     lv_indev_set_type(mouse, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(mouse, mouse_read_cb);
     lv_indev_set_display(mouse, s_display);
+
+    nvs_handle_t rh;
+    if (nvs_open("display", NVS_READONLY, &rh) == ESP_OK) {
+        int32_t m;
+        if (nvs_get_i32(rh, "rot", &m) == ESP_OK) s_rot_mode = (int)m;
+        nvs_close(rh);
+    }
+    if (s_rot_mode >= 0) apply_rotation(s_rot_mode);
 
     lv_tick_set_cb(SDL_GetTicks);
     return ESP_OK;

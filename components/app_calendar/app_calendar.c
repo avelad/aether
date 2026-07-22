@@ -72,6 +72,10 @@ static const int32_t COL7[] = {
     LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1),
     LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST
 };
+/* One row, for the weekday header. It used ROW6 -- six equal rows inside a
+ * 24 px strip -- so each was 4 px and the letters were sliced in half. */
+static const int32_t ROW1[] = {LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+
 static const int32_t ROW6[] = {
     LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1),
     LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST
@@ -409,8 +413,8 @@ static void build_month(void)
 
     lv_obj_t *wk = plain(s_body);
     lv_obj_set_width(wk, LV_PCT(100));
-    lv_obj_set_height(wk, 24);
-    lv_obj_set_grid_dsc_array(wk, COL7, ROW6);
+    lv_obj_set_height(wk, 28);
+    lv_obj_set_grid_dsc_array(wk, COL7, ROW1);
     lv_obj_set_layout(wk, LV_LAYOUT_GRID);
     for (int i = 0; i < 7; i++) {
         lv_obj_t *l = day_cell(wk, i, 0, os_time_weekday_short((i + week_start) % 7));

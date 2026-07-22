@@ -181,7 +181,34 @@ static void update_cb(lv_timer_t *t)
     }
 }
 
+static lv_obj_t *s_croot;
+static bool      s_was_wide;
+
+static void build_face(lv_obj_t *root);
+
+/* Rotation arrives as a resize of the app root; the dial moves from centred to
+ * a left-hand column, so it has to be rebuilt rather than reflowed. */
+static void on_resize(lv_event_t *ev)
+{
+    (void)ev;
+    bool wide = lv_display_get_horizontal_resolution(NULL) >
+                lv_display_get_vertical_resolution(NULL);
+    if (wide == s_was_wide || !s_croot) return;
+    s_was_wide = wide;
+    lv_obj_clean(s_croot);
+    build_face(s_croot);
+}
+
 static void on_create(lv_obj_t *root)
+{
+    s_croot = root;
+    s_was_wide = lv_display_get_horizontal_resolution(NULL) >
+                 lv_display_get_vertical_resolution(NULL);
+    lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
+    build_face(root);
+}
+
+static void build_face(lv_obj_t *root)
 {
     /* Ask for the receiver so the coordinates below are ours, not a leftover
      * from whichever GPS app happened to run first. The app is NOT gps-gated:
@@ -194,7 +221,12 @@ static void on_create(lv_obj_t *root)
 
     lv_obj_t *face = lv_obj_create(root);
     lv_obj_set_size(face, 300, 300);
-    lv_obj_align(face, LV_ALIGN_CENTER, 0, -110);
+    /* Landscape puts the dial and the readout side by side: stacked, the dial
+     * eats the height and the numbers fall off the bottom. */
+    bool wide = lv_display_get_horizontal_resolution(NULL) >
+                lv_display_get_vertical_resolution(NULL);
+    if (wide) lv_obj_align(face, LV_ALIGN_LEFT_MID, 40, 0);
+    else      lv_obj_align(face, LV_ALIGN_CENTER, 0, -110);
     lv_obj_set_style_radius(face, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(face, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(face, 0, LV_PART_MAIN);
@@ -267,21 +299,25 @@ static void on_create(lv_obj_t *root)
     s_heading = lv_label_create(root);
     lv_obj_set_style_text_color(s_heading, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_text_font(s_heading, &lv_font_montserrat_48, LV_PART_MAIN);
-    lv_obj_align(s_heading, LV_ALIGN_CENTER, 0, 80);
+    if (wide) lv_obj_align(s_heading, LV_ALIGN_RIGHT_MID, -60, -40);
+    else      lv_obj_align(s_heading, LV_ALIGN_CENTER, 0, 80);
     lv_label_set_text(s_heading, "\xE2\x80\xA6");
 
     s_coords = lv_label_create(root);
     lv_obj_set_style_text_color(s_coords, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
-    lv_obj_align(s_coords, LV_ALIGN_CENTER, 0, 140);
+    if (wide) lv_obj_align(s_coords, LV_ALIGN_RIGHT_MID, -60, 20);
+    else      lv_obj_align(s_coords, LV_ALIGN_CENTER, 0, 140);
     lv_label_set_text(s_coords, "");
 
     s_alt = lv_label_create(root);
     lv_obj_set_style_text_color(s_alt, lv_color_hex(0x8a949e), LV_PART_MAIN);
-    lv_obj_align(s_alt, LV_ALIGN_CENTER, 0, 170);
+    if (wide) lv_obj_align(s_alt, LV_ALIGN_RIGHT_MID, -60, 50);
+    else      lv_obj_align(s_alt, LV_ALIGN_CENTER, 0, 170);
     lv_label_set_text(s_alt, "");
 
     s_cal_btn = lv_button_create(root);
-    lv_obj_align(s_cal_btn, LV_ALIGN_BOTTOM_MID, 0, -16);
+    if (wide) lv_obj_align(s_cal_btn, LV_ALIGN_BOTTOM_RIGHT, -60, -16);
+    else      lv_obj_align(s_cal_btn, LV_ALIGN_BOTTOM_MID, 0, -16);
     lv_obj_add_event_cb(s_cal_btn, cal_start, LV_EVENT_CLICKED, NULL);
     lv_obj_t *cb_lbl = lv_label_create(s_cal_btn);
     lv_label_set_text(cb_lbl, T(T_CAL));
@@ -291,6 +327,9 @@ static void on_create(lv_obj_t *root)
     lv_obj_align(s_hint, LV_ALIGN_BOTTOM_MID, 0, -64);
     lv_label_set_text(s_hint, "");
 
+    /* build_face() runs again on rotation, so retire the old ticker first --
+     * otherwise every rotation leaves another one running. */
+    if (s_timer) lv_timer_delete(s_timer);
     s_timer = lv_timer_create(update_cb, 150, NULL);
 }
 
