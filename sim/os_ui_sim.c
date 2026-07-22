@@ -13,12 +13,30 @@
 
 #include "aether_font.h"
 #include "esp_err.h"
+#include <SDL2/SDL.h>
+
 #include "lvgl.h"
 #include "nvs.h"
 #include "os_ui.h"
 
 #define SCREEN_W 540
 #define SCREEN_H 1168
+
+/* Largest zoom that leaves the window inside the usable desktop, so it fits
+ * without anyone having to reach for an environment variable. */
+static float fit_zoom(void)
+{
+    SDL_Rect r;
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) return 0.65f;
+    if (SDL_GetDisplayUsableBounds(0, &r) != 0 || r.h <= 0) return 0.65f;
+
+    float by_h = (float)(r.h - 80) / (float)SCREEN_H;   /* title bar + margin */
+    float by_w = (float)(r.w - 80) / (float)SCREEN_W;
+    float z = by_h < by_w ? by_h : by_w;
+    if (z > 1.0f) z = 1.0f;      /* never magnify: pixels would lie about size */
+    if (z < 0.3f) z = 0.3f;
+    return z;
+}
 
 static lv_display_t *s_display;
 static int  s_rot_mode = -1;
@@ -81,15 +99,25 @@ esp_err_t os_ui_init(void)
     }
     lv_sdl_window_set_title(s_display, "Aether — simulator");
 
-    /* 1168 px tall does not fit under a menu bar on most laptops. Zoom scales
-     * the window without changing the resolution being tested, and the SDL
-     * mouse driver divides input by the same factor. */
+    /* The window is deliberately NOT resizeable. LVGL's SDL driver answers a
+     * resize with lv_display_set_resolution(), so dragging the corner would
+     * silently move the simulator off 540x1168 and start testing a screen that
+     * does not exist -- the exact failure this whole build is meant to avoid.
+     *
+     * Zoom is the size control instead: it scales the window while the
+     * resolution under test stays fixed, and the SDL mouse driver divides input
+     * by the same factor. Default it to whatever fits this monitor. */
+    float zoom = fit_zoom();
     const char *z = getenv("AETHER_SIM_ZOOM");
-    float zoom = z ? (float)atof(z) : 0.65f;
-    if (zoom < 0.2f || zoom > 3.0f) zoom = 0.65f;
+    if (z) {
+        float v = (float)atof(z);
+        if (v >= 0.2f && v <= 3.0f) zoom = v;
+    }
     lv_sdl_window_set_zoom(s_display, zoom);
-    lv_sdl_window_set_resizeable(s_display, true);
-    printf("I sim: window zoom %.2f (set AETHER_SIM_ZOOM to change)\n", (double)zoom);
+    printf("I sim: zoom %.2f — %dx%d in a %dx%d window "
+           "(AETHER_SIM_ZOOM overrides; the window is fixed on purpose)\n",
+           (double)zoom, SCREEN_W, SCREEN_H,
+           (int)(SCREEN_W * zoom), (int)(SCREEN_H * zoom));
 
     /* Identical to os_ui.c: Latin-1 accents with a Montserrat fallback for the
      * LVGL symbols still used by the shell. */
@@ -101,6 +129,9 @@ esp_err_t os_ui_init(void)
 
     lv_indev_t *mouse = lv_sdl_mouse_create();
     lv_indev_set_display(mouse, s_display);
+    /* Same as os_ui.c on the board -- a mouse drag is what exposed it, but the
+     * cause is not mouse-specific. See the comment there. */
+    lv_indev_set_gesture_min_velocity(mouse, 1);
 
     apply_rotation(0);
     return ESP_OK;

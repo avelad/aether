@@ -178,6 +178,15 @@ esp_err_t os_ui_init(void)
     lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(indev, touch_read_cb);
     lv_indev_set_display(indev, s_display);
+    /* LVGL discards a gesture unless the pointer moves at least
+     * gesture_min_velocity (default 3 px) between two reads, and RESETS the
+     * accumulated distance when it does not. At the ~33 ms read period that
+     * demands a sustained ~90 px/s, so a slow, deliberate swipe -- exactly how
+     * people swipe to unlock -- never registers, and any momentary pause wipes
+     * the progress. Dropping it to 1 keeps every movement counting; the 50 px
+     * total distance still stops jitter from triggering anything. */
+    lv_indev_set_gesture_min_velocity(indev, 1);
+
 
     esp_lcd_panel_handle_t panel = board_display_panel();
     if (panel != NULL) {

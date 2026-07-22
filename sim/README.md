@@ -19,10 +19,14 @@ the regression net — it catches crashes a user would have hit:
 ./sim/build/aether_sim --frames 900
 ```
 
-The window is scaled to 0.65 so it fits under a menu bar; set `AETHER_SIM_ZOOM`
-to change it. Zoom scales the window, not the resolution, so what is being
-tested stays 540×1168 — and the SDL mouse driver divides input by the same
-factor.
+The zoom is chosen to fit your monitor, and `AETHER_SIM_ZOOM` overrides it.
+Zoom scales the window, not the resolution, so what is under test stays
+540×1168, and the SDL mouse driver divides input by the same factor.
+
+**The window is deliberately not resizeable.** LVGL's SDL driver answers a
+resize by calling `lv_display_set_resolution()`, so dragging the corner would
+quietly move the simulator onto a screen size that does not exist — which is the
+one thing this build must never do.
 
 Rotation is in Settings → Display. The simulator **resizes the display** rather
 than rotating the framebuffer: the SDL driver renders into a texture created at
