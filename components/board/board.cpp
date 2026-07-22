@@ -636,10 +636,16 @@ extern "C" bool board_gps_set_constellations(board_gnss_set_t set)
     auto &d = Driver::GetInstance();
     if (!d.chip().l76k) return false;
     using GC = cpp_bus_driver::L76k::GnssConstellation;
-    GC c = (set == BOARD_GNSS_GPS)          ? GC::kGps
-         : (set == BOARD_GNSS_GPS_GLONASS)  ? GC::kGpsGlonass
-         : (set == BOARD_GNSS_GPS_BEIDOU)   ? GC::kGpsBeidou
-                                            : GC::kGpsBeidouGlonass;
+    GC c;
+    switch (set) {
+        case BOARD_GNSS_GPS:             c = GC::kGps; break;
+        case BOARD_GNSS_GPS_GLONASS:     c = GC::kGpsGlonass; break;
+        case BOARD_GNSS_GPS_BEIDOU:      c = GC::kGpsBeidou; break;
+        case BOARD_GNSS_GLONASS:         c = GC::kGlonass; break;
+        case BOARD_GNSS_BEIDOU:          c = GC::kBeidou; break;
+        case BOARD_GNSS_BEIDOU_GLONASS:  c = GC::kBeidouGlonass; break;
+        default:                         c = GC::kGpsBeidouGlonass; break;
+    }
     return d.chip().l76k->SetGnssConstellation(c);
 #else
     (void)set;

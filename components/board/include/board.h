@@ -117,10 +117,17 @@ bool   board_gps_restart(board_gps_restart_t mode);
 /* Which systems the receiver tracks. More constellations means a faster fix
  * and a fuller sky view, at some power cost. */
 typedef enum {
+    /* The first four keep their order: they are persisted in NVS as an integer.
+     * The rest were missing, and their absence implied GPS was mandatory --
+     * it is not. The L76K takes GLONASS or BeiDou on their own. */
     BOARD_GNSS_GPS = 0,
     BOARD_GNSS_GPS_GLONASS,
     BOARD_GNSS_GPS_BEIDOU,
     BOARD_GNSS_ALL,
+    BOARD_GNSS_GLONASS,
+    BOARD_GNSS_BEIDOU,
+    BOARD_GNSS_BEIDOU_GLONASS,
+    BOARD_GNSS_SET_COUNT,
 } board_gnss_set_t;
 
 bool board_gps_set_constellations(board_gnss_set_t set);

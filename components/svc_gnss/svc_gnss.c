@@ -115,7 +115,7 @@ int  svc_gnss_rate_hz(void) { return s_rate; }
 
 void svc_gnss_set_constellations(int set)
 {
-    if (set < 0 || set > 3 || set == s_cons) return;
+    if (set < 0 || set >= BOARD_GNSS_SET_COUNT || set == s_cons) return;
     s_cons = set;
     save_pref();
     if (s_powered) board_gps_set_constellations((board_gnss_set_t)s_cons);

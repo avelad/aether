@@ -41,7 +41,7 @@ enum {
     T_PIN_HELP, T_PIN_BAD, T_PIN_OK,
     T_MODEL, T_SCREENRES, T_GATEWAY, T_NETMASK,
     T_DATETIME, T_RESET, T_STORAGE, T_GNSS, T_MAPS, T_SERVICES,
-    T_BANNER, T_BANNER_OFF, T_BANNER_HELP, T_COUNT
+    T_BANNER, T_BANNER_OFF, T_BANNER_HELP, T_DEVNAME, T_DEVNAME_HELP, T_COUNT
 };
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
     [OS_LANG_EN] = {"Settings", "Display", "Brightness", "Screen off", "Rotation",
@@ -52,7 +52,8 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Enter a 6-digit PIN", "PIN must be 6 digits", "PIN saved",
                     "Model", "Screen", "Gateway", "Netmask",
                     "Date & time", "Factory reset", "Storage", "GNSS", "Maps", "Background services",
-                    "Banner", "Off", "A banner slides in at the top when a notification arrives. Tap it to open the app, swipe it left to dismiss."},
+                    "Banner", "Off", "A banner slides in at the top when a notification arrives. Tap it to open the app, swipe it left to dismiss.",
+                    "Device name", "Also used as the hostname on the network."},
     [OS_LANG_ES] = {"Ajustes", "Pantalla", "Brillo", "Apagar pantalla", "Rotación",
                     "Auto", "Sonido y háptica", "Energía y batería", "Inicio y fondo",
                     "Fondo", "Idioma", "Notificaciones", "Acerca de", "Próximamente",
@@ -61,7 +62,8 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Introduce un PIN de 6 dígitos", "El PIN debe tener 6 dígitos",
                     "PIN guardado", "Modelo", "Pantalla", "Puerta de enlace", "Máscara",
                     "Fecha y hora", "Restablecer de fábrica", "Almacenamiento", "GNSS", "Mapas", "Servicios en segundo plano",
-                    "Aviso emergente", "Desactivado", "Al llegar una notificación aparece un aviso arriba. Tócalo para abrir la app, deslízalo a la izquierda para descartarlo."},
+                    "Aviso emergente", "Desactivado", "Al llegar una notificación aparece un aviso arriba. Tócalo para abrir la app, deslízalo a la izquierda para descartarlo.",
+                    "Nombre del dispositivo", "También se usa como nombre de host en la red."},
     [OS_LANG_FR] = {"Réglages", "Affichage", "Luminosité", "Extinction écran", "Rotation",
                     "Auto", "Son et vibreur", "Alimentation et batterie", "Accueil et fond",
                     "Fond", "Langue", "Notifications", "À propos", "Bientôt disponible",
@@ -70,7 +72,8 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Saisissez un PIN à 6 chiffres", "Le PIN doit comporter 6 chiffres",
                     "PIN enregistré", "Modèle", "Écran", "Passerelle", "Masque",
                     "Date et heure", "Réinitialisation d'usine", "Stockage", "GNSS", "Cartes", "Services en arrière-plan",
-                    "Bannière", "Désactivé", "Une bannière apparaît en haut à l'arrivée d'une notification. Touchez-la pour ouvrir l'app, glissez vers la gauche pour l'écarter."},
+                    "Bannière", "Désactivé", "Une bannière apparaît en haut à l'arrivée d'une notification. Touchez-la pour ouvrir l'app, glissez vers la gauche pour l'écarter.",
+                    "Nom de l'appareil", "Sert aussi de nom d'hôte sur le réseau."},
     [OS_LANG_DE] = {"Einstellungen", "Anzeige", "Helligkeit", "Bildschirm aus", "Drehung",
                     "Auto", "Ton und Haptik", "Energie und Akku", "Start und Hintergrund",
                     "Hintergrund", "Sprache", "Mitteilungen", "Über", "Demnächst",
@@ -79,7 +82,8 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "6-stelligen PIN eingeben", "PIN muss 6 Ziffern haben", "PIN gespeichert",
                     "Modell", "Bildschirm", "Gateway", "Netzmaske",
                     "Datum und Uhrzeit", "Werkseinstellungen", "Speicher", "GNSS", "Karten", "Hintergrunddienste",
-                    "Banner", "Aus", "Bei einer Benachrichtigung erscheint oben ein Banner. Tippen öffnet die App, nach links wischen blendet es aus."},
+                    "Banner", "Aus", "Bei einer Benachrichtigung erscheint oben ein Banner. Tippen öffnet die App, nach links wischen blendet es aus.",
+                    "Gerätename", "Wird auch als Hostname im Netzwerk verwendet."},
     [OS_LANG_IT] = {"Impostazioni", "Schermo", "Luminosità", "Spegnimento schermo",
                     "Rotazione", "Auto", "Suono e vibrazione", "Alimentazione e batteria",
                     "Home e sfondo", "Sfondo", "Lingua", "Notifiche", "Info", "Prossimamente",
@@ -88,7 +92,8 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Inserisci un PIN di 6 cifre", "Il PIN deve avere 6 cifre", "PIN salvato",
                     "Modello", "Schermo", "Gateway", "Maschera",
                     "Data e ora", "Ripristino di fabbrica", "Archiviazione", "GNSS", "Mappe", "Servizi in background",
-                    "Banner", "Disattivato", "All'arrivo di una notifica compare un banner in alto. Toccalo per aprire l'app, scorri a sinistra per chiuderlo."},
+                    "Banner", "Disattivato", "All'arrivo di una notifica compare un banner in alto. Toccalo per aprire l'app, scorri a sinistra per chiuderlo.",
+                    "Nome del dispositivo", "Usato anche come nome host in rete."},
     [OS_LANG_PT] = {"Definições", "Ecrã", "Brilho", "Desligar ecrã", "Rotação",
                     "Auto", "Som e vibração", "Energia e bateria", "Início e fundo",
                     "Fundo", "Idioma", "Notificações", "Acerca de", "Brevemente",
@@ -97,7 +102,8 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Introduza um PIN de 6 dígitos", "O PIN deve ter 6 dígitos",
                     "PIN guardado", "Modelo", "Ecrã", "Gateway", "Máscara",
                     "Data e hora", "Restauro de fábrica", "Armazenamento", "GNSS", "Mapas", "Serviços em segundo plano",
-                    "Faixa", "Desativado", "Ao chegar uma notificação aparece uma faixa no topo. Toque para abrir a app, deslize para a esquerda para dispensar."},
+                    "Faixa", "Desativado", "Ao chegar uma notificação aparece uma faixa no topo. Toque para abrir a app, deslize para a esquerda para dispensar.",
+                    "Nome do dispositivo", "Também usado como nome de anfitrião na rede."},
 };
 
 /* Detail-only strings for the new Date & time / Battery / Reset screens. */
@@ -451,11 +457,50 @@ static void info_row(lv_obj_t *c, const char *k, const char *v)
     lv_label_set_text(val, v);
     lv_obj_set_style_text_color(val, lv_color_hex(0x7d8590), LV_PART_MAIN);
 }
+static lv_obj_t *s_name_ta;
+
+static void name_save_cb(lv_event_t *e)
+{
+    if (!s_name_ta) return;
+    const char *n = lv_textarea_get_text(s_name_ta);
+    if (!n || !n[0]) return;
+    os_setup_set_device_name(n);
+    /* Confirm on the button itself: it is where the eye already is, and it
+     * avoids a hint label three sections away from the field. */
+    lv_obj_t *btn = lv_event_get_target(e);
+    lv_obj_t *lbl = lv_obj_get_child(btn, 0);
+    if (lbl) lv_label_set_text(lbl, T(T_PIN_OK));
+}
+
+/* Editing the name lives in About: it is this device's identity, next to the
+ * model and the firmware, and it is also the network hostname. */
 static void about_detail(lv_obj_t *root)
 {
     const board_info_t *bi = board_info();
     lv_obj_t *c = detail_root(root);
     char line[48];
+
+    lv_obj_t *nr = ctl_row(c, T(T_DEVNAME));
+    s_name_ta = lv_textarea_create(nr);
+    lv_obj_set_width(s_name_ta, 180);
+    lv_textarea_set_one_line(s_name_ta, true);
+    lv_textarea_set_max_length(s_name_ta, 24);
+    lv_textarea_set_text(s_name_ta, os_setup_device_name());
+    os_input_bind(s_name_ta);
+
+    lv_obj_t *sv = lv_button_create(c);
+    lv_obj_set_width(sv, LV_PCT(100));
+    lv_obj_add_event_cb(sv, name_save_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *sl = lv_label_create(sv);
+    lv_label_set_text(sl, T(T_SAVE));
+    lv_obj_center(sl);
+
+    lv_obj_t *hn = lv_label_create(c);
+    lv_label_set_text(hn, T(T_DEVNAME_HELP));
+    lv_label_set_long_mode(hn, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(hn, LV_PCT(100));
+    lv_obj_set_style_text_color(hn, lv_color_hex(0x7d8590), LV_PART_MAIN);
+
     info_row(c, T(T_MODEL), bi->model);
     snprintf(line, sizeof(line), "%dx%d", bi->screen_w, bi->screen_h);
     info_row(c, T(T_SCREENRES), line);
@@ -968,7 +1013,8 @@ static void gnss_detail(lv_obj_t *root)
     lv_obj_t *cr = ctl_row(c, D(D_CONS));
     lv_obj_t *cd = lv_dropdown_create(cr);
     lv_obj_set_width(cd, 170);
-    lv_dropdown_set_options(cd, "GPS\nGPS + GLONASS\nGPS + BeiDou\nGPS + GLONASS + BeiDou");
+    lv_dropdown_set_options(cd, "GPS\nGPS + GLONASS\nGPS + BeiDou\nGPS + GLONASS + BeiDou\n"
+                                "GLONASS\nBeiDou\nBeiDou + GLONASS");
     lv_dropdown_set_selected(cd, (uint32_t)svc_gnss_constellations());
     lv_obj_add_event_cb(cd, cons_cb, LV_EVENT_VALUE_CHANGED, NULL);
 

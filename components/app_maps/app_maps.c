@@ -190,6 +190,20 @@ static lv_image_dsc_t s_dsc[POOL_MAX];
 
 static bool s_have_tiles;
 
+/* Screen pixels one tile occupies. Only zoom 0 differs: there the single tile
+ * is the whole planet, and 256 px of it on a 540 px screen is unreadable. Both
+ * the drawing and the panning must agree on this -- they did not, which put the
+ * position marker in the Indian Ocean and made a drag move twice as far as the
+ * finger. */
+static int tile_screen_px(void)
+{
+    if (s_zoom != 0 || !s_stage) return TILE_PX;
+    int vw = lv_obj_get_width(s_stage);
+    int vh = lv_obj_get_height(s_stage);
+    int fit = vw < vh ? vw : vh;
+    return fit > TILE_PX ? fit : TILE_PX;
+}
+
 static void check_tiles_present(void)
 {
     /* The download service owns the source name; follow it so cached and
@@ -226,15 +240,7 @@ static void draw(void)
     double cx = lon_to_tilex(s_lon, s_zoom);
     double cy = lat_to_tiley(s_lat, s_zoom);
 
-    /* At zoom 0 the whole planet is one 256 px tile, which left a postage
-     * stamp adrift in the middle of a 540 px screen. Scale it up to fill the
-     * width -- there is nothing else to draw at that level, and a world map you
-     * cannot read is not worth shipping. */
-    int px_per_tile = TILE_PX;
-    if (s_zoom == 0) {
-        int fit = vw < vh ? vw : vh;
-        px_per_tile = fit > TILE_PX ? fit : TILE_PX;
-    }
+    int px_per_tile = tile_screen_px();
 
     /* Pixel position of the centre within its own tile. */
     int cols = vw / px_per_tile + 2;
@@ -286,8 +292,8 @@ static void draw(void)
     if (st.valid) {
         double mx = lon_to_tilex(st.lon, s_zoom);
         double my = lat_to_tiley(st.lat, s_zoom);
-        int px = (int)lround((mx - cx) * TILE_PX) + vw / 2;
-        int py = (int)lround((my - cy) * TILE_PX) + vh / 2;
+        int px = (int)lround((mx - cx) * px_per_tile) + vw / 2;
+        int py = (int)lround((my - cy) * px_per_tile) + vh / 2;
         lv_obj_set_pos(s_marker, px - 8, py - 8);
         lv_obj_remove_flag(s_marker, LV_OBJ_FLAG_HIDDEN);
     } else {
@@ -314,11 +320,17 @@ static void drag_cb(lv_event_t *e)
     lv_indev_get_vect(indev, &v);
     if (v.x == 0 && v.y == 0) return;
 
-    /* Screen pixels -> tile units -> degrees. */
-    double scale = (double)(1 << s_zoom) * TILE_PX;
+    /* At zoom 0 the whole planet is on screen, so there is nowhere to pan to
+     * and dragging only threw the view off centre. */
+    if (s_zoom == 0) return;
+
+    /* Screen pixels -> tile units -> degrees, at the size a tile is actually
+     * drawn rather than its native 256. */
+    int ppt = tile_screen_px();
+    double scale = (double)(1 << s_zoom) * ppt;
     s_lon -= (double)v.x * 360.0 / scale;
 
-    double cy = lat_to_tiley(s_lat, s_zoom) - (double)v.y / TILE_PX;
+    double cy = lat_to_tiley(s_lat, s_zoom) - (double)v.y / ppt;
     double n = M_PI - 2.0 * M_PI * cy / (1 << s_zoom);
     s_lat = 180.0 / M_PI * atan(0.5 * (exp(n) - exp(-n)));
 

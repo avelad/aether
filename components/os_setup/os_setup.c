@@ -97,6 +97,18 @@ static void save_prefs(void)
 }
 
 const char *os_setup_device_name(void) { return s_name; }
+
+void os_setup_set_device_name(const char *name)
+{
+    if (!name || !name[0]) return;
+    strlcpy(s_name, name, sizeof(s_name));
+    nvs_handle_t h;
+    if (nvs_open("setup", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_str(h, "name", s_name);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
 bool os_setup_lock_enabled(void) { return s_lock_enabled; }
 
 /* --- small UI helpers --- */

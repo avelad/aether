@@ -7,6 +7,8 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+
+#include "os_setup.h"
 #include "esp_sntp.h"
 #include "os_time.h"
 #include <time.h>
@@ -106,6 +108,23 @@ bool svc_net_start(void)
         return false;
     }
     if (esp_netif_attach(s_netif, esp_eth_new_netif_glue(eth)) != ESP_OK) return false;
+
+    /* The name the user gave this device at first boot is the name it should
+     * answer to on the network -- that was the stated reason for asking, and
+     * until now it was collected and never used. DHCP and mDNS both pick it up.
+     * Sanitised because a hostname is not free-form text. */
+    char host[32];
+    const char *want = os_setup_device_name();
+    size_t n = 0;
+    for (const char *p = want; *p && n + 1 < sizeof(host); p++) {
+        char c = *p;
+        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+        bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
+        if (!ok && c == ' ') c = '-', ok = true;
+        if (ok) host[n++] = c;
+    }
+    host[n] = '\0';
+    if (n > 0) esp_netif_set_hostname(s_netif, host);
 
     esp_event_handler_register(ETH_EVENT, ESP_EVENT_ANY_ID, on_eth_event, NULL);
     esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, on_got_ip, NULL);

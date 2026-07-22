@@ -183,6 +183,12 @@ static void update_cb(lv_timer_t *t)
 
 static void on_create(lv_obj_t *root)
 {
+    /* Ask for the receiver so the coordinates below are ours, not a leftover
+     * from whichever GPS app happened to run first. The app is NOT gps-gated:
+     * a compass is a magnetometer, and it has to work on a board with no
+     * receiver at all -- position is a bonus that simply stays blank. */
+    svc_gnss_acquire();
+
     cal_load();
     s_calibrating = false;
 
@@ -290,6 +296,7 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    svc_gnss_release();
     if (s_timer != NULL) {
         lv_timer_delete(s_timer);
         s_timer = NULL;
