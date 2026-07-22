@@ -3,11 +3,24 @@
 # NVS is a dedicated data partition so device settings SURVIVE an app reflash
 # (firmware update over cable, ARCHITECTURE.md §7.7). No dual-OTA slots: without
 # network OTA a single `factory` app partition is enough, and reflashing it never
-# touches NVS or the microSD (where user data lives). A `storage` SPIFFS partition
-# is reserved for future on-flash use.
+# touches NVS or the microSD (where user data lives).
+#
+# Sizing: NVS is 128 KB because it holds every OS setting and will also hold the
+# Meshtastic channel/region config and NodeDB (§9) — the old 24 KB left no room
+# for a data store that grows. `factory` is 10 MB against a ~1.9 MB image today:
+# headroom for Remote ID (opendroneid), the Meshtastic stack (nanopb + RadioLib +
+# mbedTLS) and their protobufs, none of which are linked in yet.
+#
+# `storage` keeps the remainder. Still unmounted — user data lives on the microSD
+# — but it is the obvious home for the C6 firmware images if those end up shipping
+# from the P4 side (ROADMAP Phase 5, undecided).
+#
+# App partitions must start on a 64 KB boundary, so 0x2A000..0x30000 (24 KB) is
+# unavoidable alignment padding. Everything else is allocated: the table ends
+# exactly at 0x1000000.
 #
 # Name,     Type, SubType,  Offset,    Size
-nvs,        data, nvs,      0x9000,    0x6000,
-phy_init,   data, phy,      0xf000,    0x1000,
-factory,    app,  factory,  0x10000,   0x600000,
-storage,    data, spiffs,   0x610000,  0x9F0000,
+nvs,        data, nvs,      0x9000,    0x20000,
+phy_init,   data, phy,      0x29000,   0x1000,
+factory,    app,  factory,  0x30000,   0xA00000,
+storage,    data, spiffs,   0xA30000,  0x5D0000,
