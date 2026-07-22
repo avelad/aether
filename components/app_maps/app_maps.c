@@ -277,6 +277,12 @@ static void draw(void)
             s_dsc[slot].data = t->pixels;
             s_dsc[slot].data_size = t->len;
             lv_image_set_src(img, &s_dsc[slot]);
+            /* LVGL scales an image around its pivot, and the default pivot is
+             * the CENTRE -- so a tile blown up to fill the screen was drawn
+             * 142 px up and left of where this code placed it, while the
+             * position marker used the arithmetic. Pin the pivot to the corner
+             * so "position" means the same thing for both. */
+            lv_image_set_pivot(img, 0, 0);
             /* 256 in LVGL's fixed-point scale means 1:1. */
             lv_image_set_scale(img, (uint32_t)(256 * px_per_tile / TILE_PX));
             lv_obj_set_pos(img, px, py);
