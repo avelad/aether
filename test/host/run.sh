@@ -31,3 +31,9 @@ cc -std=c11 -Wall -Wextra -O1 \
    test/host/test_os_text.c components/os_text/os_text.c \
    -o /tmp/aether_ostext_test -lm
 /tmp/aether_ostext_test
+
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/conv_engine/include \
+   test/host/test_conv_engine.c components/conv_engine/conv_engine.c \
+   -o /tmp/aether_conv_test -lm
+/tmp/aether_conv_test

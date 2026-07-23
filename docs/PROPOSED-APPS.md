@@ -11,7 +11,6 @@ Summary up front:
 | Unit converter (in Calculator) | Small | Clean fit, host-testable. Do it. |
 | Digital level | Small | Like the compass. Do it. |
 | **Alarms** | **Large** | The real project. Pulls in a filesystem and the sleep question. |
-| Sensor / GPIO dashboard | Medium–large | Possible, but it is a *developer* tool, not a consumer app. Read §4 before deciding. |
 
 ---
 
@@ -160,71 +159,18 @@ the work.
 
 ---
 
-## 4. Sensor dashboard (I²C / SPI / UART) + GPIO explorer
-
-The honest answer to "is it possible? does it add value?" is **yes to the first,
-mostly no to the second — as a consumer app**. It is a valuable *developer* tool
-and a poor *product* feature, and those want different scopes.
-
-### What the hardware and HAL actually allow — checked
-
-- The board's real devices sit on **one I²C bus** behind the XL9535 expander:
-  BQ27220 (fuel gauge), PCF8563 (RTC), ES8311 (codec), AW86224 (haptics), the
-  XL9535 itself. That is a knowable, fixed list — a "what's on the bus" scan is
-  meaningful and safe.
-- **SPI and UART have no general devices to enumerate.** SPI1 is the LoRa
-  SX1262's (Phase 6) and the display's; UART is the GNSS L76K's. There is nothing
-  to "explore" — they are point-to-point links to known parts, not buses of
-  discoverable devices. A "SPI/UART dashboard" would be a page listing two fixed
-  entries.
-- **The HAL exposes no raw bus access and no GPIO.** `board.h` has typed
-  functions (`board_rtc_read`, `board_battery_read`, `board_gps_*`), never
-  "read I²C register X" or "set GPIO N". The driver keeps every bus private
-  (`bus_.xl9535_i2c_bus` and friends are not surfaced). GPIO reaches the outside
-  only through the XL9535 for specific named power-enable and reset lines.
-
-So a GPIO **explorer** — toggle pin N, read pin M — is not a small addition. It
-means **opening the HAL to raw pin access**, which is exactly what `board/` was
-built to *prevent* (ARCHITECTURE: "the OS never hardcodes pins"). And it is
-dangerous in a way the other three are not: the P4's GPIOs are wired to specific
-functions, and driving one that is an input, or shorting a power-enable, can
-**damage the board**. A blind pin toggler on a device with no schematic in front
-of the user is a way to brick hardware.
-
-### What would actually add value
-
-Not an explorer — a **read-only hardware self-test**, which is a different, worth
-thing:
-
-- I²C scan of the one bus, showing which expected chips answered (a fast "is my
-  board healthy" check, and genuinely useful during bring-up — the very phase
-  this project is about to enter).
-- Live readouts the OS already has typed access to: battery voltage/current/temp
-  from the BQ27220, RTC time, accelerometer/magnetometer, GNSS fix and
-  satellite count, codec presence.
-
-That is a **diagnostics screen**, and it earns its place — not on the Home grid,
-but tucked in **Settings → About**, next to the device name and firmware. It
-turns "did the board come up right?" from a serial-log question into a screen,
-which is worth a lot in the weeks after hardware arrives.
-
-**Recommendation:** build the read-only diagnostics panel in Settings; do **not**
-build a GPIO explorer or SPI/UART "dashboard". The explorer is a bench tool that
-belongs to a JTAG/serial workflow, not to the OS, and its downside is a bricked
-board. If real GPIO experimentation is ever wanted, it is a separate signed-off
-"developer mode", not a tile a user can tap by accident.
-
----
-
 ## Recommended order, if all are approved
 
-1. **Unit converter** — self-contained, host-tested, no foundations. Warm-up.
+1. **Unit converter** — self-contained, host-tested, no foundations. Started here.
 2. **Digital level** — small, but the first app the simulator genuinely cannot
    validate, so do it when hardware is near.
-3. **Diagnostics panel** (the *useful* half of §4) — small, and most valuable
-   right as the board arrives.
-4. **Alarms** — last, because it is the filesystem project with an app attached,
+3. **Alarms** — last, because it is the filesystem project with an app attached,
    and the filesystem is worth doing carefully once, not rushed under an app.
+
+> The sensor/GPIO dashboard proposal was dropped: the HAL exposes no raw bus or
+> pin access by design, and a pin toggler risks the board. If bring-up
+> diagnostics are ever wanted, a read-only I²C-scan-and-sensor-readout panel in
+> Settings → About is the safe shape — but that is not an app and is not planned.
 
 Everything above is unbuilt and, like the rest of this repo, unproven on
 hardware.
