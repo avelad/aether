@@ -30,6 +30,7 @@ file(GLOB SVC_SRC ${ROOT}/components/svc_*/*.c)
 file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/cal_dates/*.c
                    ${ROOT}/components/calc_engine/*.c
+                   ${ROOT}/components/conv_engine/*.c
                    ${ROOT}/components/chrono/*.c
                    ${ROOT}/components/maptile/*.c)
 

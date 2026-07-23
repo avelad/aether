@@ -22,6 +22,7 @@
 #include "aether_icons.h"
 #include "aether_keys.h"
 #include "calc_engine.h"
+#include "conv_engine.h"
 #include "nvs.h"
 #include "os_core.h"
 #include "os_haptic.h"
@@ -29,15 +30,15 @@
 
 /* --- i18n ------------------------------------------------------------- */
 
-enum { T_NAME, T_HISTORY, T_EMPTY, T_COUNT };
+enum { T_NAME, T_HISTORY, T_EMPTY, T_MODE_BASIC, T_MODE_SCI, T_MODE_CONV, T_COUNT };
 
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
-    [OS_LANG_EN] = {"Calculator", "History", "No calculations yet"},
-    [OS_LANG_ES] = {"Calculadora", "Historial", "Aún no hay cálculos"},
-    [OS_LANG_FR] = {"Calculatrice", "Historique", "Aucun calcul"},
-    [OS_LANG_DE] = {"Rechner", "Verlauf", "Noch keine Berechnungen"},
-    [OS_LANG_IT] = {"Calcolatrice", "Cronologia", "Ancora nessun calcolo"},
-    [OS_LANG_PT] = {"Calculadora", "Histórico", "Ainda sem cálculos"},
+    [OS_LANG_EN] = {"Calculator", "History", "No calculations yet", "Basic", "Scientific", "Converter"},
+    [OS_LANG_ES] = {"Calculadora", "Historial", "Aún no hay cálculos", "Básica", "Científica", "Conversor"},
+    [OS_LANG_FR] = {"Calculatrice", "Historique", "Aucun calcul", "Basique", "Scientifique", "Convertisseur"},
+    [OS_LANG_DE] = {"Rechner", "Verlauf", "Noch keine Berechnungen", "Standard", "Wissenschaftl.", "Umrechner"},
+    [OS_LANG_IT] = {"Calcolatrice", "Cronologia", "Ancora nessun calcolo", "Base", "Scientifica", "Convertitore"},
+    [OS_LANG_PT] = {"Calculadora", "Histórico", "Ainda sem cálculos", "Básica", "Científica", "Conversor"},
 };
 
 static const char *T(int id)
@@ -122,7 +123,12 @@ static bool   s_second;
 static hist_t s_hist[HIST_MAX];
 static int    s_nhist;
 
-static bool         s_scientific;
+/* Three modes, reached from the menu on the mode button. Converter is a wholly
+ * different screen; basic/scientific differ only in the keypad. */
+typedef enum { MODE_BASIC, MODE_SCI, MODE_CONV } calc_mode_t;
+static calc_mode_t  s_mode;
+#define s_scientific (s_mode == MODE_SCI)   /* the keypad code still asks this */
+
 static calc_angle_t s_angle = CALC_RAD;
 
 static lv_obj_t *s_root;
@@ -131,6 +137,43 @@ static lv_obj_t *s_modelbl;
 static lv_obj_t *s_keys;          /* rebuilt on rotation */
 static lv_obj_t *s_histpanel;
 static bool      s_was_landscape;
+
+/* --- converter state -------------------------------------------------- */
+
+static int   s_cvcat = CONV_LENGTH;
+static int   s_cvfrom = 3, s_cvto = 5;  /* km -> ft, a useful default */
+static int   s_cvactive;          /* 0 = top row is being typed, 1 = bottom */
+static char  s_cvin[40] = "0";    /* the digits typed into the active row */
+
+static lv_obj_t *s_cv_top, *s_cv_bot;      /* the two value labels */
+static lv_obj_t *s_cv_topu, *s_cv_botu;    /* the two unit labels */
+static lv_obj_t *s_cv_picker;
+
+/* Localized category names. The 98 unit *symbols* are language-neutral and come
+ * from the engine; unit long-names are ES/EN for now, with the symbol always
+ * shown so nothing is ever ambiguous (the other four languages' names are a
+ * flagged follow-up — CONVERTER.md). */
+static const char *const CVCAT[OS_LANG_COUNT][CONV_CATEGORY_COUNT] = {
+    [OS_LANG_EN] = {"Length","Mass","Temperature","Speed","Area","Volume","Time",
+                    "Data","Energy","Power","Pressure","Force","Angle","Fuel"},
+    [OS_LANG_ES] = {"Longitud","Masa","Temperatura","Velocidad","Área","Volumen","Tiempo",
+                    "Datos","Energía","Potencia","Presión","Fuerza","Ángulo","Consumo"},
+    [OS_LANG_FR] = {"Longueur","Masse","Température","Vitesse","Surface","Volume","Temps",
+                    "Données","Énergie","Puissance","Pression","Force","Angle","Consommation"},
+    [OS_LANG_DE] = {"Länge","Masse","Temperatur","Geschw.","Fläche","Volumen","Zeit",
+                    "Daten","Energie","Leistung","Druck","Kraft","Winkel","Verbrauch"},
+    [OS_LANG_IT] = {"Lunghezza","Massa","Temperatura","Velocità","Area","Volume","Tempo",
+                    "Dati","Energia","Potenza","Pressione","Forza","Angolo","Consumo"},
+    [OS_LANG_PT] = {"Comprimento","Massa","Temperatura","Velocidade","Área","Volume","Tempo",
+                    "Dados","Energia","Potência","Pressão","Força","Ângulo","Consumo"},
+};
+
+static const char *cvcat_name(int c)
+{
+    if (c < 0 || c >= CONV_CATEGORY_COUNT) return "";
+    const char *s = CVCAT[os_i18n_lang()][c];
+    return s ? s : CVCAT[OS_LANG_EN][c];
+}
 
 /* --- persistence (mode + angle only; never the history) --------------- */
 
@@ -154,6 +197,10 @@ static void load_prefs(void)
          * start on the wrong keypad. */
         if (nvs_get_i32(h, "angle", &v) == ESP_OK && v >= CALC_DEG && v <= CALC_GRAD)
             s_angle = (calc_angle_t)v;
+        if (nvs_get_i32(h, "cvcat", &v) == ESP_OK && v >= 0 && v < CONV_CATEGORY_COUNT)
+            s_cvcat = v;
+        if (nvs_get_i32(h, "cvfrom", &v) == ESP_OK) s_cvfrom = v;
+        if (nvs_get_i32(h, "cvto", &v) == ESP_OK) s_cvto = v;
         nvs_close(h);
     }
 }
@@ -335,10 +382,14 @@ static void do_equals(void)
 /* --- key handling ----------------------------------------------------- */
 
 static void rebuild_keys(void);
+static void build(void);
+
+static void cv_on_key(const char *k);
 
 static void on_key(lv_event_t *ev)
 {
     const char *k = (const char *)lv_event_get_user_data(ev);
+    if (s_mode == MODE_CONV) { cv_on_key(k); return; }
     os_haptic_tick();
 
     if (!strcmp(k, "AC")) { clear_all(); }
@@ -623,18 +674,6 @@ static void open_history(lv_event_t *ev)
 
 /* --- chrome ----------------------------------------------------------- */
 
-static void toggle_mode(lv_event_t *ev)
-{
-    (void)ev;
-    os_haptic_click();
-    s_scientific = !s_scientific;
-    save_prefs();
-    if (s_modelbl) lv_obj_set_style_opa(s_modelbl, s_scientific ? LV_OPA_COVER : LV_OPA_TRANSP,
-                                        LV_PART_MAIN);
-    rebuild_keys();
-    refresh_display();
-}
-
 /* Rotation arrives as a resize of the app root; the keypad is a different
  * shape in each orientation, so it has to be rebuilt rather than reflowed. */
 static void on_resize(lv_event_t *ev)
@@ -644,8 +683,7 @@ static void on_resize(lv_event_t *ev)
                      lv_display_get_vertical_resolution(NULL);
     if (landscape == s_was_landscape) return;
     s_was_landscape = landscape;
-    rebuild_keys();
-    refresh_display();
+    build();   /* the whole screen differs by orientation, converter included */
 }
 
 static lv_obj_t *round_button(lv_obj_t *parent, const char *sym, lv_event_cb_t cb)
@@ -666,28 +704,406 @@ static lv_obj_t *round_button(lv_obj_t *parent, const char *sym, lv_event_cb_t c
     return b;
 }
 
-static void on_create(lv_obj_t *root)
+/* --- converter -------------------------------------------------------- */
+
+static void cv_save(void)
 {
-    load_prefs();
-    s_scientific = false;   /* always open basic */
-    clear_all();
-    s_mem = 0;
-    s_mem_set = false;
-    s_nhist = 0;
-    s_root = root;
-    s_histpanel = NULL;
-    s_was_landscape = lv_display_get_horizontal_resolution(NULL) >
-                      lv_display_get_vertical_resolution(NULL);
+    nvs_handle_t h;
+    if (nvs_open("calc", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "cvcat", s_cvcat);
+        nvs_set_i32(h, "cvfrom", s_cvfrom);
+        nvs_set_i32(h, "cvto", s_cvto);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
 
-    lv_obj_set_style_bg_color(root, lv_color_hex(0x000000), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 4, LV_PART_MAIN);
-    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
+/* The active row shows what is typed; the other shows the conversion of it. */
+static void cv_recompute(void)
+{
+    if (!s_cv_top) return;
+    double in = atof(s_cvin);
+    /* atof wants a '.'; the user may have typed the locale comma. */
+    char norm[40];
+    strlcpy(norm, s_cvin, sizeof norm);
+    for (char *p = norm; *p; p++) if (*p == ',') *p = '.';
+    in = atof(norm);
 
-    lv_obj_t *bar = lv_obj_create(root);
+    int from = s_cvactive == 0 ? s_cvfrom : s_cvto;
+    int to   = s_cvactive == 0 ? s_cvto   : s_cvfrom;
+    double out = conv_apply(s_cvcat, from, to, in);
+
+    char buf[40];
+    conv_format(out, buf, sizeof buf, dec_sep()[0]);
+
+    lv_obj_t *active_val = s_cvactive == 0 ? s_cv_top : s_cv_bot;
+    lv_obj_t *other_val  = s_cvactive == 0 ? s_cv_bot : s_cv_top;
+    lv_label_set_text(active_val, s_cvin);
+    lv_label_set_text(other_val, buf);
+
+    lv_label_set_text(s_cv_topu, conv_unit_symbol(s_cvcat, s_cvfrom));
+    lv_label_set_text(s_cv_botu, conv_unit_symbol(s_cvcat, s_cvto));
+
+    /* The row being typed is bright; the computed one is dimmed. */
+    lv_obj_set_style_text_color(active_val, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(other_val, lv_color_hex(0x6b6b6e), LV_PART_MAIN);
+}
+
+static void cv_on_key(const char *k)
+{
+    os_haptic_tick();
+    size_t len = strlen(s_cvin);
+
+    if (!strcmp(k, "AC")) {
+        strcpy(s_cvin, "0");
+    } else if (!strcmp(k, BSP)) {
+        if (len > 1) s_cvin[len - 1] = '\0';
+        else strcpy(s_cvin, "0");
+    } else if (!strcmp(k, "+/\xE2\x88\x92") || !strcmp(k, "+/−")) {
+        if (s_cvin[0] == '-') memmove(s_cvin, s_cvin + 1, len);
+        else if (strcmp(s_cvin, "0") != 0 && len + 1 < sizeof s_cvin) {
+            memmove(s_cvin + 1, s_cvin, len + 1);
+            s_cvin[0] = '-';
+        }
+    } else if (!strcmp(k, ",") || !strcmp(k, ".")) {
+        if (!strchr(s_cvin, ',') && len + 1 < sizeof s_cvin) {
+            strcat(s_cvin, ",");
+        }
+    } else if (k[0] >= '0' && k[0] <= '9' && k[1] == '\0') {
+        if (!strcmp(s_cvin, "0")) s_cvin[0] = '\0';       /* replace leading 0 */
+        if (len + 1 < sizeof s_cvin) strncat(s_cvin, k, 1);
+    }
+    /* =, %, and the operators do nothing in converter mode. */
+    cv_recompute();
+}
+
+static void cv_swap_cb(lv_event_t *e)
+{
+    (void)e;
+    os_haptic_click();
+    int t = s_cvfrom; s_cvfrom = s_cvto; s_cvto = t;
+    cv_save();
+    cv_recompute();
+}
+
+static void cv_picker_close(void)
+{
+    if (s_cv_picker) { lv_obj_delete(s_cv_picker); s_cv_picker = NULL; }
+}
+
+/* which_row: 0 = the top (from) unit, 1 = the bottom (to) unit. Packed with the
+ * unit index into the callback user-data. */
+static void cv_pick_unit_cb(lv_event_t *e)
+{
+    int packed = (int)(intptr_t)lv_event_get_user_data(e);
+    int which = packed >> 16, unit = packed & 0xffff;
+    os_haptic_tick();
+    if (which == 0) s_cvfrom = unit; else s_cvto = unit;
+    cv_save();
+    cv_picker_close();
+    cv_recompute();
+}
+
+static void cv_pick_cat_cb(lv_event_t *e);   /* fwd */
+static void cv_picker_back_cb(lv_event_t *e) { (void)e; cv_picker_close(); }
+
+static void cv_build_picker(int which)
+{
+    cv_picker_close();
+    /* On lv_layer_top(), not s_root: the root is a flex column, so a child there
+     * lands in the flow instead of floating, which stacked the picker below the
+     * keypad and left the mode menu showing through. The top layer floats above
+     * everything. */
+    s_cv_picker = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(s_cv_picker, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(s_cv_picker, lv_color_hex(0x0d1117), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_cv_picker, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_cv_picker, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_cv_picker, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_cv_picker, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(s_cv_picker, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_cv_picker, 8, LV_PART_MAIN);
+
+    /* Header: back (it covers the nav bar, so the edge-back gesture cannot help)
+     * and the value being changed. */
+    lv_obj_t *hdr = lv_obj_create(s_cv_picker);
+    lv_obj_set_width(hdr, LV_PCT(100));
+    lv_obj_set_height(hdr, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(hdr, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(hdr, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(hdr, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(hdr, 10, LV_PART_MAIN);
+    lv_obj_remove_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *back = lv_button_create(hdr);
+    lv_obj_set_style_bg_color(back, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(back, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(back, cv_picker_back_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *bl = lv_label_create(back);
+    lv_label_set_text(bl, LV_SYMBOL_LEFT);
+    lv_obj_center(bl);
+
+    /* Category tabs — a horizontal scroll of chips. */
+    lv_obj_t *tabs = lv_obj_create(s_cv_picker);
+    lv_obj_set_width(tabs, LV_PCT(100));
+    lv_obj_set_height(tabs, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(tabs, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(tabs, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(tabs, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(tabs, 6, LV_PART_MAIN);
+    lv_obj_set_flex_flow(tabs, LV_FLEX_FLOW_ROW);
+    lv_obj_set_scroll_dir(tabs, LV_DIR_HOR);
+    for (int c = 0; c < conv_category_count(); c++) {
+        lv_obj_t *chip = lv_button_create(tabs);
+        lv_obj_set_height(chip, 30);
+        lv_obj_set_style_radius(chip, 15, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(chip, 0, LV_PART_MAIN);
+        bool on = (c == s_cvcat);
+        lv_obj_set_style_bg_color(chip, lv_color_hex(on ? 0xf59f0b : 0x21262d), LV_PART_MAIN);
+        lv_obj_add_event_cb(chip, cv_pick_cat_cb, LV_EVENT_CLICKED, (void *)(intptr_t)c);
+        lv_obj_t *l = lv_label_create(chip);
+        lv_label_set_text(l, cvcat_name(c));
+        lv_obj_set_style_text_color(l, lv_color_hex(on ? 0x000000 : 0xc9d1d9), LV_PART_MAIN);
+        lv_obj_center(l);
+    }
+
+    /* Unit list for the active category. */
+    lv_obj_t *list = lv_obj_create(s_cv_picker);
+    lv_obj_set_width(list, LV_PCT(100));
+    lv_obj_set_flex_grow(list, 1);
+    lv_obj_set_style_bg_opa(list, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(list, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(list, LV_DIR_VER);
+
+    int cur = which == 0 ? s_cvfrom : s_cvto;
+    for (int u = 0; u < conv_unit_count(s_cvcat); u++) {
+        lv_obj_t *row = lv_button_create(list);
+        lv_obj_set_width(row, LV_PCT(100));
+        lv_obj_set_height(row, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
+        lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
+        lv_obj_set_style_border_color(row, lv_color_hex(0x21262d), LV_PART_MAIN);
+        lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
+        lv_obj_add_event_cb(row, cv_pick_unit_cb, LV_EVENT_CLICKED,
+                            (void *)(intptr_t)((which << 16) | u));
+        lv_obj_t *sym = lv_label_create(row);
+        lv_label_set_text(sym, conv_unit_symbol(s_cvcat, u));
+        lv_obj_set_style_text_color(sym, lv_color_hex(u == cur ? 0xf59f0b : 0xe6edf3),
+                                    LV_PART_MAIN);
+    }
+}
+
+static void cv_pick_cat_cb(lv_event_t *e)
+{
+    int c = (int)(intptr_t)lv_event_get_user_data(e);
+    os_haptic_tick();
+    if (c != s_cvcat) {
+        s_cvcat = c;
+        s_cvfrom = 0;
+        s_cvto = conv_unit_count(c) > 1 ? 1 : 0;
+        strcpy(s_cvin, "0");
+        s_cvactive = 0;
+        cv_save();
+    }
+    /* Rebuild the picker so its unit list follows the new category; it reopens
+     * on the "from" unit, which is what you are most likely choosing next. */
+    cv_build_picker(0);
+}
+
+static void cv_unit_top_cb(lv_event_t *e) { (void)e; cv_build_picker(0); }
+static void cv_unit_bot_cb(lv_event_t *e) { (void)e; cv_build_picker(1); }
+
+/* A tappable "value  unit ⌄" row. */
+static lv_obj_t *cv_row(lv_obj_t *parent, lv_obj_t **out_val, lv_obj_t **out_unit,
+                        lv_event_cb_t unit_cb)
+{
+    lv_obj_t *row = lv_obj_create(parent);
+    lv_obj_set_width(row, LV_PCT(100));
+    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(row, 4, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *val = lv_label_create(row);
+    lv_obj_set_flex_grow(val, 1);
+    lv_obj_set_style_text_align(val, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    lv_obj_set_style_text_font(val, &lv_font_montserrat_48, LV_PART_MAIN);
+    lv_label_set_text(val, "0");
+
+    /* The unit chip: symbol + a chevron, tap to open the picker. */
+    lv_obj_t *chip = lv_button_create(row);
+    lv_obj_set_height(chip, 34);
+    lv_obj_set_style_bg_opa(chip, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(chip, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(chip, 4, LV_PART_MAIN);
+    lv_obj_add_event_cb(chip, unit_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_set_flex_flow(chip, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(chip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(chip, 3, LV_PART_MAIN);
+    lv_obj_t *unit = lv_label_create(chip);
+    lv_obj_set_style_text_color(unit, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_t *chev = lv_label_create(chip);
+    lv_label_set_text(chev, LV_SYMBOL_UP LV_SYMBOL_DOWN);
+    lv_obj_set_style_text_color(chev, lv_color_hex(0x8a949e), LV_PART_MAIN);
+
+    *out_val = val;
+    *out_unit = unit;
+    return row;
+}
+
+static void build_converter(void)
+{
+    /* The two value rows, with a swap control between them. */
+    s_cv_top = s_cv_bot = NULL;
+    cv_row(s_root, &s_cv_top, &s_cv_topu, cv_unit_top_cb);
+
+    lv_obj_t *mid = lv_obj_create(s_root);
+    lv_obj_set_width(mid, LV_PCT(100));
+    lv_obj_set_height(mid, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(mid, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(mid, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(mid, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(mid, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(mid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(mid, 10, LV_PART_MAIN);
+    lv_obj_remove_flag(mid, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *swap = lv_button_create(mid);
+    lv_obj_set_size(swap, 40, 34);
+    lv_obj_set_style_bg_opa(swap, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(swap, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(swap, cv_swap_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *si = lv_label_create(swap);
+    lv_label_set_text(si, LV_SYMBOL_UP LV_SYMBOL_DOWN);
+    lv_obj_set_style_text_color(si, lv_color_hex(0xf59f0b), LV_PART_MAIN);
+    lv_obj_center(si);
+    lv_obj_t *line = lv_obj_create(mid);
+    lv_obj_set_height(line, 1);
+    lv_obj_set_flex_grow(line, 1);
+    lv_obj_set_style_bg_color(line, lv_color_hex(0x2c2c2e), LV_PART_MAIN);
+    lv_obj_set_style_border_width(line, 0, LV_PART_MAIN);
+
+    cv_row(s_root, &s_cv_bot, &s_cv_botu, cv_unit_bot_cb);
+
+    /* The keypad — reuse the basic one; cv_on_key reads the mode and routes. */
+    s_keys = lv_obj_create(s_root);
+    lv_obj_set_width(s_keys, LV_PCT(100));
+    lv_obj_set_flex_grow(s_keys, 1);
+    lv_obj_set_style_bg_opa(s_keys, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_keys, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_keys, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_keys, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(s_keys, 6, LV_PART_MAIN);
+    lv_obj_remove_flag(s_keys, LV_OBJ_FLAG_SCROLLABLE);
+    rebuild_keys();
+
+    cv_recompute();
+}
+
+/* --- mode menu -------------------------------------------------------- */
+
+static void set_mode(calc_mode_t m)
+{
+    if (m == s_mode && lv_obj_get_child_count(s_root) > 0) return;
+    s_mode = m;
+    s_cv_top = s_cv_bot = s_cv_topu = s_cv_botu = NULL;
+    build();
+}
+
+static lv_obj_t *s_menu;   /* the backdrop holding the mode menu, or NULL */
+
+static void menu_close(void)
+{
+    if (s_menu) { lv_obj_delete(s_menu); s_menu = NULL; }
+}
+
+static void menu_backdrop_cb(lv_event_t *e)
+{
+    /* Tap anywhere off the menu to dismiss. */
+    if (lv_event_get_target(e) == s_menu) menu_close();
+}
+
+static void menu_pick_cb(lv_event_t *e)
+{
+    calc_mode_t m = (calc_mode_t)(intptr_t)lv_event_get_user_data(e);
+    os_haptic_click();
+    menu_close();
+    set_mode(m);
+}
+
+static void open_mode_menu(lv_event_t *e)
+{
+    (void)e;
+    os_haptic_click();
+    menu_close();
+
+    /* A full-screen transparent backdrop on the top layer catches the
+     * outside-tap and floats the menu above the flex-laid root. */
+    s_menu = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(s_menu, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_opa(s_menu, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_menu, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_menu, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(s_menu, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(s_menu, menu_backdrop_cb, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *menu = lv_obj_create(s_menu);
+    lv_obj_set_width(menu, 210);
+    lv_obj_set_height(menu, LV_SIZE_CONTENT);
+    lv_obj_align(menu, LV_ALIGN_TOP_RIGHT, -14, 66);
+    lv_obj_set_style_bg_color(menu, lv_color_hex(0x2a2a2c), LV_PART_MAIN);
+    lv_obj_set_style_radius(menu, 14, LV_PART_MAIN);
+    lv_obj_set_style_border_width(menu, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(menu, 6, LV_PART_MAIN);
+    lv_obj_set_flex_flow(menu, LV_FLEX_FLOW_COLUMN);
+
+    const char *labels[3] = {T(T_MODE_BASIC), T(T_MODE_SCI), T(T_MODE_CONV)};
+    for (int i = 0; i < 3; i++) {
+        lv_obj_t *it = lv_button_create(menu);
+        lv_obj_set_width(it, LV_PCT(100));
+        lv_obj_set_style_bg_opa(it, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(it, lv_color_hex(0x3a3a3c), LV_PART_MAIN | LV_STATE_PRESSED);
+        lv_obj_set_style_bg_opa(it, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_PRESSED);
+        lv_obj_set_style_shadow_width(it, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(it, 8, LV_PART_MAIN);
+        lv_obj_add_event_cb(it, menu_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_set_flex_flow(it, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(it, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(it, 10, LV_PART_MAIN);
+        lv_obj_t *l = lv_label_create(it);
+        lv_label_set_text(l, labels[i]);
+        lv_obj_set_style_text_color(l, lv_color_hex(i == (int)s_mode ? 0xf59f0b : 0xffffff),
+                                    LV_PART_MAIN);
+    }
+}
+
+/* Build the current mode's screen from scratch. Called on open, on a mode
+ * change, and on rotation, so it must be idempotent — it cleans the root first. */
+static void build(void)
+{
+    if (!s_root) return;
+    cv_picker_close();
+    menu_close();
+    lv_obj_clean(s_root);
+    s_display = s_modelbl = s_keys = NULL;
+    s_cv_top = s_cv_bot = s_cv_topu = s_cv_botu = s_cv_picker = NULL;
+
+    lv_obj_set_flex_flow(s_root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(s_root, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_root, 4, LV_PART_MAIN);
+
+    lv_obj_t *bar = lv_obj_create(s_root);
     lv_obj_set_width(bar, LV_PCT(100));
     lv_obj_set_height(bar, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -698,22 +1114,29 @@ static void on_create(lv_obj_t *root)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
 
-    round_button(bar, AETHER_SYM_HISTORY, open_history);
-    round_button(bar, AETHER_SYM_CALC, toggle_mode);
+    /* History only makes sense in the calculator modes. */
+    if (s_mode != MODE_CONV) round_button(bar, AETHER_SYM_HISTORY, open_history);
+    else                     lv_obj_add_flag(lv_obj_create(bar), LV_OBJ_FLAG_HIDDEN);
+    round_button(bar, AETHER_SYM_CALC, open_mode_menu);
 
-    s_display = lv_label_create(root);
+    if (s_mode == MODE_CONV) {
+        build_converter();
+        return;
+    }
+
+    s_display = lv_label_create(s_root);
     lv_obj_set_width(s_display, LV_PCT(100));
     lv_obj_set_style_text_align(s_display, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     lv_obj_set_style_text_font(s_display, &lv_font_montserrat_48, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_display, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_label_set_text(s_display, "0");
 
-    s_modelbl = lv_label_create(root);
+    s_modelbl = lv_label_create(s_root);
     lv_obj_set_width(s_modelbl, LV_PCT(100));
     lv_obj_set_style_text_color(s_modelbl, lv_color_hex(0x8a949e), LV_PART_MAIN);
     lv_obj_set_style_opa(s_modelbl, s_scientific ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
 
-    s_keys = lv_obj_create(root);
+    s_keys = lv_obj_create(s_root);
     lv_obj_set_width(s_keys, LV_PCT(100));
     lv_obj_set_flex_grow(s_keys, 1);
     lv_obj_set_style_bg_opa(s_keys, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -727,11 +1150,37 @@ static void on_create(lv_obj_t *root)
     refresh_display();
 }
 
+static void on_create(lv_obj_t *root)
+{
+    load_prefs();
+    s_mode = MODE_BASIC;   /* always open basic */
+    clear_all();
+    s_mem = 0;
+    s_mem_set = false;
+    s_nhist = 0;
+    s_root = root;
+    s_histpanel = NULL;
+    s_was_landscape = lv_display_get_horizontal_resolution(NULL) >
+                      lv_display_get_vertical_resolution(NULL);
+
+    lv_obj_set_style_bg_color(root, lv_color_hex(0x000000), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
+
+    build();
+}
+
 static void on_destroy(void)
 {
+    /* Overlays live on lv_layer_top(), which outlives the app root, so they
+     * must be torn down explicitly or they leak onto the next screen. */
+    cv_picker_close();
+    menu_close();
     /* History is session-only: it goes when the app does. */
     s_nhist = 0;
     s_root = s_display = s_modelbl = s_keys = s_histpanel = NULL;
+    s_cv_top = s_cv_bot = s_cv_topu = s_cv_botu = NULL;
     clear_all();
 }
 

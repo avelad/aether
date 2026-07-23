@@ -1,6 +1,6 @@
 # Unit converter — spec
 
-**Status: building — engine first.** Decisions taken: the keypad keeps its
+**Status: built.** Decisions taken: the keypad keeps its
 decimal comma (no real conversion is integer-only), and categories are ordered
 **most-used first** (Length, Mass, Temperature, Speed, Area, Volume, …) rather
 than alphabetically — the same reasoning that kept the Home grid off alphabetical
@@ -112,4 +112,14 @@ each showing full name + symbol, a check on the current one. Reached from the
 existing mode toggle in the Calculator chrome (Basic / Scientific / **Converter**).
 
 Not SD-gated, not GPS-gated. Category + last two units persisted in NVS so it
-reopens where you left it.
+reopens where you left it, defaulting to km→ft.
+
+The mode menu and the unit picker float on `lv_layer_top()`, not on the app
+root: the root is a flex column, so a child there lands in the flow rather than
+floating, which stacked the picker below the keypad with the menu showing
+through. Both are torn down on app close, since the top layer outlives the root.
+
+**Known localization gap:** category names are localized in all six languages;
+unit *long-names* are not yet — the picker shows the universal symbol (km, ft,
+°C) as the authoritative label, which is never ambiguous. Full unit names are a
+flagged follow-up.
