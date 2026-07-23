@@ -71,8 +71,13 @@ GLYPHS=(
 # It is free/GPL-compatible and covers every maths glyph the scientific keypad
 # needs — verified, not assumed.
 #
-# The keypad keeps its own face because it needs maths glyphs the UI font has no
-# business carrying: a root sign and subscripts are keypad furniture, not text.
+# The keypad keeps DejaVu even though the UI font is now open (Roboto), so the
+# old "don't widen the proprietary font" reason is gone. The new reason was
+# measured against Roboto's cmap: it covers 12 of the 16 keypad glyphs but LACKS
+# the superscript LETTERS ʸ ˣ ᵈ (xʸ, eˣ, 2ⁿᵈ) and the ⌫ erase symbol. Most UI
+# faces carry superscript digits but not superscript letters. Switching would
+# force those keys to "x^y / e^x / 2nd", off the iOS reference; DejaVu has them,
+# so the scientific keys look like maths. Do not "consolidate" this away.
 DEJAVU="$ROOT/managed_components/lvgl__lvgl/scripts/built_in_font/DejaVuSans.ttf"
 
 # 28 px: the basic keypad. Digits, operators, AC, backspace — a small subset,
