@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "aether_font.h"
 #include "aether_icons.h"
 #include "aether_keys.h"
 #include "calc_engine.h"
@@ -148,6 +149,10 @@ static char  s_cvin[40] = "0";    /* the digits typed into the active row */
 static lv_obj_t *s_cv_top, *s_cv_bot;      /* the two value labels */
 static lv_obj_t *s_cv_topu, *s_cv_botu;    /* the two unit labels */
 static lv_obj_t *s_cv_picker;
+static lv_obj_t *s_cv_tabs, *s_cv_list;    /* kept, so category change refills
+                                            * only the list and the tab scroll
+                                            * survives */
+static int       s_cv_which;               /* 0 = from unit, 1 = to unit */
 
 /* Localized category names. The 98 unit *symbols* are language-neutral and come
  * from the engine; unit long-names are ES/EN for now, with the symbol always
@@ -173,6 +178,116 @@ static const char *cvcat_name(int c)
     if (c < 0 || c >= CONV_CATEGORY_COUNT) return "";
     const char *s = CVCAT[os_i18n_lang()][c];
     return s ? s : CVCAT[OS_LANG_EN][c];
+}
+
+/* Unit long-names, in engine order per category, in all six languages. The
+ * universal symbol is always shown beside the name, so it is authoritative even
+ * where a translation is imperfect. */
+static const char *const UNAME[OS_LANG_COUNT][CONV_CATEGORY_COUNT][10] = {
+  [OS_LANG_EN] = {
+    {"Millimeter","Centimeter","Meter","Kilometer","Inch","Foot","Yard","Mile","Nautical mile","Light-year"},
+    {"Milligram","Gram","Kilogram","Tonne","Ounce","Pound","Stone","Carat"},
+    {"Celsius","Fahrenheit","Kelvin"},
+    {"Meters/second","Km/hour","Miles/hour","Knot","Feet/second","Mach"},
+    {"Sq centimeter","Sq meter","Hectare","Sq kilometer","Sq inch","Sq foot","Sq yard","Acre","Sq mile"},
+    {"Milliliter","Centiliter","Liter","Cubic meter","Fluid ounce","Cup","Pint","Quart","Gallon (US)","Gallon (UK)"},
+    {"Millisecond","Second","Minute","Hour","Day","Week","Year"},
+    {"Bit","Byte","Kilobyte","Megabyte","Gigabyte","Terabyte","Kibibyte","Mebibyte","Gibibyte"},
+    {"Joule","Kilojoule","Calorie","Kilocalorie","Watt-hour","Kilowatt-hour","BTU","Electronvolt"},
+    {"Watt","Kilowatt","Metric hp","Horsepower","BTU/hour"},
+    {"Pascal","Hectopascal","Kilopascal","Bar","Millibar","Atmosphere","PSI","mmHg"},
+    {"Newton","Kilonewton","Dyne","Kilogram-force","Pound-force"},
+    {"Degree","Radian","Gradian","Arcminute","Arcsecond","Turn"},
+    {"L/100km","km/L","MPG (US)","MPG (UK)"},
+  },
+  [OS_LANG_ES] = {
+    {"Milímetro","Centímetro","Metro","Kilómetro","Pulgada","Pie","Yarda","Milla","Milla náutica","Año luz"},
+    {"Miligramo","Gramo","Kilogramo","Tonelada","Onza","Libra","Piedra","Quilate"},
+    {"Celsius","Fahrenheit","Kelvin"},
+    {"Metros/segundo","Km/hora","Millas/hora","Nudo","Pies/segundo","Mach"},
+    {"Centímetro²","Metro²","Hectárea","Kilómetro²","Pulgada²","Pie²","Yarda²","Acre","Milla²"},
+    {"Mililitro","Centilitro","Litro","Metro cúbico","Onza líquida","Taza","Pinta","Cuarto","Galón (US)","Galón (imp.)"},
+    {"Milisegundo","Segundo","Minuto","Hora","Día","Semana","Año"},
+    {"Bit","Byte","Kilobyte","Megabyte","Gigabyte","Terabyte","Kibibyte","Mebibyte","Gibibyte"},
+    {"Julio","Kilojulio","Caloría","Kilocaloría","Vatio-hora","Kilovatio-hora","BTU","Electronvoltio"},
+    {"Vatio","Kilovatio","Caballo de vapor","Horsepower","BTU/hora"},
+    {"Pascal","Hectopascal","Kilopascal","Bar","Milibar","Atmósfera","PSI","mmHg"},
+    {"Newton","Kilonewton","Dina","Kilogramo-fuerza","Libra-fuerza"},
+    {"Grado","Radián","Gradián","Minuto de arco","Segundo de arco","Vuelta"},
+    {"L/100km","km/L","MPG (US)","MPG (UK)"},
+  },
+  [OS_LANG_FR] = {
+    {"Millimètre","Centimètre","Mètre","Kilomètre","Pouce","Pied","Yard","Mille","Mille marin","Année-lumière"},
+    {"Milligramme","Gramme","Kilogramme","Tonne","Once","Livre","Stone","Carat"},
+    {"Celsius","Fahrenheit","Kelvin"},
+    {"Mètres/seconde","Km/heure","Miles/heure","Nœud","Pieds/seconde","Mach"},
+    {"Centimètre²","Mètre²","Hectare","Kilomètre²","Pouce²","Pied²","Yard²","Acre","Mille²"},
+    {"Millilitre","Centilitre","Litre","Mètre cube","Once liquide","Tasse","Pinte","Quart","Gallon (US)","Gallon (imp.)"},
+    {"Milliseconde","Seconde","Minute","Heure","Jour","Semaine","Année"},
+    {"Bit","Octet","Kilooctet","Mégaoctet","Gigaoctet","Téraoctet","Kibioctet","Mébioctet","Gibioctet"},
+    {"Joule","Kilojoule","Calorie","Kilocalorie","Wattheure","Kilowattheure","BTU","Électronvolt"},
+    {"Watt","Kilowatt","Cheval-vapeur","Horsepower","BTU/heure"},
+    {"Pascal","Hectopascal","Kilopascal","Bar","Millibar","Atmosphère","PSI","mmHg"},
+    {"Newton","Kilonewton","Dyne","Kilogramme-force","Livre-force"},
+    {"Degré","Radian","Grade","Minute d'arc","Seconde d'arc","Tour"},
+    {"L/100km","km/L","MPG (US)","MPG (UK)"},
+  },
+  [OS_LANG_DE] = {
+    {"Millimeter","Zentimeter","Meter","Kilometer","Zoll","Fuß","Yard","Meile","Seemeile","Lichtjahr"},
+    {"Milligramm","Gramm","Kilogramm","Tonne","Unze","Pfund","Stone","Karat"},
+    {"Celsius","Fahrenheit","Kelvin"},
+    {"Meter/Sekunde","Km/Stunde","Meilen/Stunde","Knoten","Fuß/Sekunde","Mach"},
+    {"Quadratzentimeter","Quadratmeter","Hektar","Quadratkilometer","Quadratzoll","Quadratfuß","Quadratyard","Acre","Quadratmeile"},
+    {"Milliliter","Zentiliter","Liter","Kubikmeter","Flüssigunze","Tasse","Pint","Quart","Gallone (US)","Gallone (imp.)"},
+    {"Millisekunde","Sekunde","Minute","Stunde","Tag","Woche","Jahr"},
+    {"Bit","Byte","Kilobyte","Megabyte","Gigabyte","Terabyte","Kibibyte","Mebibyte","Gibibyte"},
+    {"Joule","Kilojoule","Kalorie","Kilokalorie","Wattstunde","Kilowattstunde","BTU","Elektronenvolt"},
+    {"Watt","Kilowatt","Pferdestärke","Horsepower","BTU/Stunde"},
+    {"Pascal","Hektopascal","Kilopascal","Bar","Millibar","Atmosphäre","PSI","mmHg"},
+    {"Newton","Kilonewton","Dyn","Kilogrammkraft","Pfundkraft"},
+    {"Grad","Radiant","Gon","Bogenminute","Bogensekunde","Umdrehung"},
+    {"L/100km","km/L","MPG (US)","MPG (UK)"},
+  },
+  [OS_LANG_IT] = {
+    {"Millimetro","Centimetro","Metro","Chilometro","Pollice","Piede","Iarda","Miglio","Miglio nautico","Anno luce"},
+    {"Milligrammo","Grammo","Chilogrammo","Tonnellata","Oncia","Libbra","Stone","Carato"},
+    {"Celsius","Fahrenheit","Kelvin"},
+    {"Metri/secondo","Km/ora","Miglia/ora","Nodo","Piedi/secondo","Mach"},
+    {"Centimetro²","Metro²","Ettaro","Chilometro²","Pollice²","Piede²","Iarda²","Acro","Miglio²"},
+    {"Millilitro","Centilitro","Litro","Metro cubo","Oncia liquida","Tazza","Pinta","Quarto","Gallone (US)","Gallone (imp.)"},
+    {"Millisecondo","Secondo","Minuto","Ora","Giorno","Settimana","Anno"},
+    {"Bit","Byte","Kilobyte","Megabyte","Gigabyte","Terabyte","Kibibyte","Mebibyte","Gibibyte"},
+    {"Joule","Kilojoule","Caloria","Chilocaloria","Wattora","Chilowattora","BTU","Elettronvolt"},
+    {"Watt","Kilowatt","Cavallo vapore","Horsepower","BTU/ora"},
+    {"Pascal","Ettopascal","Kilopascal","Bar","Millibar","Atmosfera","PSI","mmHg"},
+    {"Newton","Kilonewton","Dina","Chilogrammo-forza","Libbra-forza"},
+    {"Grado","Radiante","Gradiante","Minuto d'arco","Secondo d'arco","Giro"},
+    {"L/100km","km/L","MPG (US)","MPG (UK)"},
+  },
+  [OS_LANG_PT] = {
+    {"Milímetro","Centímetro","Metro","Quilómetro","Polegada","Pé","Jarda","Milha","Milha náutica","Ano-luz"},
+    {"Miligrama","Grama","Quilograma","Tonelada","Onça","Libra","Stone","Quilate"},
+    {"Celsius","Fahrenheit","Kelvin"},
+    {"Metros/segundo","Km/hora","Milhas/hora","Nó","Pés/segundo","Mach"},
+    {"Centímetro²","Metro²","Hectare","Quilómetro²","Polegada²","Pé²","Jarda²","Acre","Milha²"},
+    {"Mililitro","Centilitro","Litro","Metro cúbico","Onça líquida","Chávena","Pinta","Quarto","Galão (US)","Galão (imp.)"},
+    {"Milissegundo","Segundo","Minuto","Hora","Dia","Semana","Ano"},
+    {"Bit","Byte","Kilobyte","Megabyte","Gigabyte","Terabyte","Kibibyte","Mebibyte","Gibibyte"},
+    {"Joule","Quilojoule","Caloria","Quilocaloria","Watt-hora","Quilowatt-hora","BTU","Eletrão-volt"},
+    {"Watt","Quilowatt","Cavalo-vapor","Horsepower","BTU/hora"},
+    {"Pascal","Hectopascal","Quilopascal","Bar","Milibar","Atmosfera","PSI","mmHg"},
+    {"Newton","Quilonewton","Dina","Quilograma-força","Libra-força"},
+    {"Grau","Radiano","Grado","Minuto de arco","Segundo de arco","Volta"},
+    {"L/100km","km/L","MPG (US)","MPG (UK)"},
+  },
+};
+
+static const char *cvunit_name(int c, int u)
+{
+    if (c < 0 || c >= CONV_CATEGORY_COUNT || u < 0 || u >= 10) return "";
+    const char *s = UNAME[os_i18n_lang()][c][u];
+    if (!s) s = UNAME[OS_LANG_EN][c][u];   /* any missing name falls back to EN */
+    return s ? s : "";
 }
 
 /* --- persistence (mode + angle only; never the history) --------------- */
@@ -789,6 +904,7 @@ static void cv_swap_cb(lv_event_t *e)
 static void cv_picker_close(void)
 {
     if (s_cv_picker) { lv_obj_delete(s_cv_picker); s_cv_picker = NULL; }
+    s_cv_tabs = s_cv_list = NULL;   /* children of the picker, now gone */
 }
 
 /* which_row: 0 = the top (from) unit, 1 = the bottom (to) unit. Packed with the
@@ -805,11 +921,13 @@ static void cv_pick_unit_cb(lv_event_t *e)
 }
 
 static void cv_pick_cat_cb(lv_event_t *e);   /* fwd */
+static void cv_fill_list(void);
 static void cv_picker_back_cb(lv_event_t *e) { (void)e; cv_picker_close(); }
 
 static void cv_build_picker(int which)
 {
     cv_picker_close();
+    s_cv_which = which;
     /* On lv_layer_top(), not s_root: the root is a flex column, so a child there
      * lands in the flow instead of floating, which stacked the picker below the
      * keypad and left the mode menu showing through. The top layer floats above
@@ -845,18 +963,24 @@ static void cv_build_picker(int which)
     lv_label_set_text(bl, LV_SYMBOL_LEFT);
     lv_obj_center(bl);
 
-    /* Category tabs — a horizontal scroll of chips. */
-    lv_obj_t *tabs = lv_obj_create(s_cv_picker);
-    lv_obj_set_width(tabs, LV_PCT(100));
-    lv_obj_set_height(tabs, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(tabs, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(tabs, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(tabs, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(tabs, 6, LV_PART_MAIN);
-    lv_obj_set_flex_flow(tabs, LV_FLEX_FLOW_ROW);
-    lv_obj_set_scroll_dir(tabs, LV_DIR_HOR);
+    /* On the top layer the theme font does not apply, so ² ³ ′ ″ fell back to
+     * LVGL's built-in font and rendered as tofu. Pin the UI font on the picker
+     * root; everything under it inherits. */
+    lv_obj_set_style_text_font(s_cv_picker, &aether_font_16, LV_PART_MAIN);
+
+    /* Category tabs — a horizontal scroll of chips. Built once; a category
+     * change only recolours them, so the horizontal scroll survives. */
+    s_cv_tabs = lv_obj_create(s_cv_picker);
+    lv_obj_set_width(s_cv_tabs, LV_PCT(100));
+    lv_obj_set_height(s_cv_tabs, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(s_cv_tabs, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_cv_tabs, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_cv_tabs, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(s_cv_tabs, 6, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_cv_tabs, LV_FLEX_FLOW_ROW);
+    lv_obj_set_scroll_dir(s_cv_tabs, LV_DIR_HOR);
     for (int c = 0; c < conv_category_count(); c++) {
-        lv_obj_t *chip = lv_button_create(tabs);
+        lv_obj_t *chip = lv_button_create(s_cv_tabs);
         lv_obj_set_height(chip, 30);
         lv_obj_set_style_radius(chip, 15, LV_PART_MAIN);
         lv_obj_set_style_shadow_width(chip, 0, LV_PART_MAIN);
@@ -869,18 +993,32 @@ static void cv_build_picker(int which)
         lv_obj_center(l);
     }
 
-    /* Unit list for the active category. */
-    lv_obj_t *list = lv_obj_create(s_cv_picker);
-    lv_obj_set_width(list, LV_PCT(100));
-    lv_obj_set_flex_grow(list, 1);
-    lv_obj_set_style_bg_opa(list, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(list, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scroll_dir(list, LV_DIR_VER);
+    s_cv_list = lv_obj_create(s_cv_picker);
+    lv_obj_set_width(s_cv_list, LV_PCT(100));
+    lv_obj_set_flex_grow(s_cv_list, 1);
+    lv_obj_set_style_bg_opa(s_cv_list, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_cv_list, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_cv_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(s_cv_list, LV_DIR_VER);
 
-    int cur = which == 0 ? s_cvfrom : s_cvto;
+    cv_fill_list();
+
+    /* Bring the active tab into view on open, so opening the picker on, say,
+     * Angle does not leave its chip off the right edge. */
+    lv_obj_update_layout(s_cv_tabs);
+    if (s_cvcat < (int)lv_obj_get_child_count(s_cv_tabs))
+        lv_obj_scroll_to_view(lv_obj_get_child(s_cv_tabs, s_cvcat), LV_ANIM_OFF);
+}
+
+/* (Re)populate the unit list for the current category. Each row shows the
+ * localized name over the universal symbol, iOS-style. */
+static void cv_fill_list(void)
+{
+    if (!s_cv_list) return;
+    lv_obj_clean(s_cv_list);
+    int cur = s_cv_which == 0 ? s_cvfrom : s_cvto;
     for (int u = 0; u < conv_unit_count(s_cvcat); u++) {
-        lv_obj_t *row = lv_button_create(list);
+        lv_obj_t *row = lv_button_create(s_cv_list);
         lv_obj_set_width(row, LV_PCT(100));
         lv_obj_set_height(row, LV_SIZE_CONTENT);
         lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -888,13 +1026,20 @@ static void cv_build_picker(int which)
         lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
         lv_obj_set_style_border_color(row, lv_color_hex(0x21262d), LV_PART_MAIN);
         lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
-        lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(row, 9, LV_PART_MAIN);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(row, 1, LV_PART_MAIN);
         lv_obj_add_event_cb(row, cv_pick_unit_cb, LV_EVENT_CLICKED,
-                            (void *)(intptr_t)((which << 16) | u));
+                            (void *)(intptr_t)((s_cv_which << 16) | u));
+        bool sel = (u == cur);
+
+        lv_obj_t *nm = lv_label_create(row);
+        lv_label_set_text(nm, cvunit_name(s_cvcat, u));
+        lv_obj_set_style_text_color(nm, lv_color_hex(sel ? 0xf59f0b : 0xe6edf3), LV_PART_MAIN);
+
         lv_obj_t *sym = lv_label_create(row);
         lv_label_set_text(sym, conv_unit_symbol(s_cvcat, u));
-        lv_obj_set_style_text_color(sym, lv_color_hex(u == cur ? 0xf59f0b : 0xe6edf3),
-                                    LV_PART_MAIN);
+        lv_obj_set_style_text_color(sym, lv_color_hex(sel ? 0xf59f0b : 0x6b7480), LV_PART_MAIN);
     }
 }
 
@@ -902,17 +1047,25 @@ static void cv_pick_cat_cb(lv_event_t *e)
 {
     int c = (int)(intptr_t)lv_event_get_user_data(e);
     os_haptic_tick();
-    if (c != s_cvcat) {
-        s_cvcat = c;
-        s_cvfrom = 0;
-        s_cvto = conv_unit_count(c) > 1 ? 1 : 0;
-        strcpy(s_cvin, "0");
-        s_cvactive = 0;
-        cv_save();
+    if (c == s_cvcat) return;
+    s_cvcat = c;
+    s_cvfrom = 0;
+    s_cvto = conv_unit_count(c) > 1 ? 1 : 0;
+    strcpy(s_cvin, "0");
+    s_cvactive = 0;
+    cv_save();
+
+    /* Only the chip colours and the unit list change — the tabs stay put, so
+     * the horizontal scroll no longer jumps back to the start. */
+    for (uint32_t i = 0; i < lv_obj_get_child_count(s_cv_tabs); i++) {
+        lv_obj_t *chip = lv_obj_get_child(s_cv_tabs, i);
+        bool on = ((int)i == s_cvcat);
+        lv_obj_set_style_bg_color(chip, lv_color_hex(on ? 0xf59f0b : 0x21262d), LV_PART_MAIN);
+        lv_obj_t *lbl = lv_obj_get_child(chip, 0);
+        if (lbl) lv_obj_set_style_text_color(lbl, lv_color_hex(on ? 0x000000 : 0xc9d1d9),
+                                             LV_PART_MAIN);
     }
-    /* Rebuild the picker so its unit list follows the new category; it reopens
-     * on the "from" unit, which is what you are most likely choosing next. */
-    cv_build_picker(0);
+    cv_fill_list();
 }
 
 static void cv_unit_top_cb(lv_event_t *e) { (void)e; cv_build_picker(0); }
@@ -1056,6 +1209,7 @@ static void open_mode_menu(lv_event_t *e)
     lv_obj_set_style_pad_all(s_menu, 0, LV_PART_MAIN);
     lv_obj_remove_flag(s_menu, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(s_menu, menu_backdrop_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_set_style_text_font(s_menu, &aether_font_16, LV_PART_MAIN);
 
     lv_obj_t *menu = lv_obj_create(s_menu);
     lv_obj_set_width(menu, 210);
