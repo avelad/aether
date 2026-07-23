@@ -1,8 +1,8 @@
 /*
  * Calculator keypad faces, subset from DejaVu Sans — free/GPL-compatible, and
- * already vendored by LVGL together with its licence. Deliberately NOT the UI
- * text font: that one derives from a proprietary face (components/assets/NOTICE)
- * and widening its range would deepen the problem.
+ * already vendored by LVGL together with its licence. Separate from the UI text
+ * font because it carries maths glyphs — a root sign, subscripts — that are
+ * keypad furniture and have no business in body text.
  *
  * 28 px carries only what the basic keypad shows; 18 px carries full ASCII plus
  * the maths glyphs, since labels like "log₁₀" mix both and a label draws in one
