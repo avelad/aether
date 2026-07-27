@@ -354,9 +354,11 @@ Port the `esp32-p4` detector, replace web/MAVLink with a local LVGL UI.
 - **C6 dual-mode:** **Remote ID sniffer** (promiscuous Wi-Fi + BLE) **or** normal **Wi-Fi + BT**
   (`esp-hosted`). Mutually exclusive — one radio; switching **reboots the co-processor**.
   Default = Remote ID; first-boot asks; changeable in Settings.
-  > **Open decision:** one combined binary (as first planned) vs **two OTA slots on the C6**
-  > selected by the boot flag. Linking both stacks into one image is a poor fit for the C6's
-  > flash/RAM; two slots is likely the sounder route. Decide before writing firmware.
+  > **Open decision — analysed, see [PHASE5-ANALYSIS.md](PHASE5-ANALYSIS.md).** The doubt above
+  > double-counts: both modes need the same Wi-Fi and Bluetooth stacks, so a combined image is a
+  > few hundred KB larger, not twice the size — and RAM only ever runs one mode. The analysis
+  > recommends **one binary**, SDIO for both transports (deleting the UART re-mux), and finds two
+  > blockers for OTA: the P4 has no second app slot, and no BOOT line reaches the C6.
 - **New screens this pulls in (previously under-scoped):** a full **Wi-Fi setup flow** — scan
   list, password entry, saved credentials, reconnect, forget — and generalizing `svc_net` from
   "Ethernet" to a network service with two backends and one unified status.
