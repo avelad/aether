@@ -39,6 +39,7 @@
 #include "os_lock.h"
 #include "os_notify.h"
 #include "os_power.h"
+#include "os_store.h"
 #include "os_setup.h"
 #include "os_time.h"
 #include "os_ui.h"
@@ -180,6 +181,7 @@ int main(int argc, char **argv)
     }
 
     nvs_flash_init();
+    os_store_init();
     os_i18n_init();
     os_time_init();
     os_haptic_init();

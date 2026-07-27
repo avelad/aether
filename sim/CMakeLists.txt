@@ -37,13 +37,15 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
 
 # os_ui talks to MIPI-DSI; the simulator supplies its own with the same API.
 list(FILTER OS_SRC EXCLUDE REGEX "os_ui/os_ui\\.c$")
+# os_store is LittleFS on a flash partition; the host gets a POSIX stand-in.
+list(FILTER OS_SRC EXCLUDE REGEX "os_store/os_store\\.c$")
 # The screenshot needs the P4's JPEG encoder, which the host has not got.
 # It builds and simply reports failure; Cmd-Shift-4 is right there.
 # svc_net is Ethernet on a board that is not here.
 list(FILTER SVC_SRC EXCLUDE REGEX "svc_net/svc_net\\.c$")
 
 add_executable(aether_sim
-    main_sim.c os_ui_sim.c board_sim.c net_stub.c
+    main_sim.c os_ui_sim.c board_sim.c net_stub.c os_store_sim.c
     shims/idf_shim.c shims/nvs_shim.c shims/sdpath.c
     ${LVGL_SRC_ALL} ${APP_SRC} ${OS_SRC} ${SVC_SRC} ${MISC_SRC})
 add_dependencies(aether_sim lvconf)

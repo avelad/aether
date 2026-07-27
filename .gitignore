@@ -33,3 +33,6 @@ node_modules/
 # Simulator map tiles: hundreds of files.
 # The DCIM/notes samples above ARE tracked on purpose; these are not.
 sim/sdcard/maps/
+
+# Simulator stand-in for the internal LittleFS partition.
+sim/store/

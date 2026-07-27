@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #define SD_ON_DEVICE "/sdcard"
+#define STORE_ON_DEVICE "/store"      /* the internal LittleFS partition */
 #define RING 8
 
 /* A small ring of buffers: these paths are short-lived (handed straight to
@@ -27,13 +28,26 @@ static int  s_next;
 const char *sim_path(const char *p)
 {
     if (!p) return p;
-    size_t n = strlen(SD_ON_DEVICE);
-    if (strncmp(p, SD_ON_DEVICE, n) != 0) return p;
 
-    int i = __atomic_fetch_add(&s_next, 1, __ATOMIC_RELAXED) % RING;
-    const char *root = getenv("AETHER_SIM_SD");
-    snprintf(s_buf[i], sizeof s_buf[i], "%s%s", root ? root : "sdcard", p + n);
-    return s_buf[i];
+    size_t n = strlen(SD_ON_DEVICE);
+    if (strncmp(p, SD_ON_DEVICE, n) == 0) {
+        int i = __atomic_fetch_add(&s_next, 1, __ATOMIC_RELAXED) % RING;
+        const char *root = getenv("AETHER_SIM_SD");
+        snprintf(s_buf[i], sizeof s_buf[i], "%s%s", root ? root : "sdcard", p + n);
+        return s_buf[i];
+    }
+
+    /* The internal store gets the same treatment: on the device this is a
+     * LittleFS partition, here it is a directory, and os_store's atomic
+     * write-then-rename works identically over both. */
+    n = strlen(STORE_ON_DEVICE);
+    if (strncmp(p, STORE_ON_DEVICE, n) == 0) {
+        int i = __atomic_fetch_add(&s_next, 1, __ATOMIC_RELAXED) % RING;
+        const char *root = getenv("AETHER_SIM_STORE");
+        snprintf(s_buf[i], sizeof s_buf[i], "%s%s", root ? root : "store", p + n);
+        return s_buf[i];
+    }
+    return p;
 }
 
 FILE *sim_fopen(const char *p, const char *m) { return fopen(sim_path(p), m); }

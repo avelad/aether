@@ -17,3 +17,10 @@ dependencies:
 
   lvgl/lvgl:
     version: "^9.2.0"
+
+  ## LittleFS for the `storage` partition (os_store). Not in-IDF — IDF ships
+  ## SPIFFS, which corrupts on a power cut mid-write. This is a battery device
+  ## with no graceful shutdown, so the store that holds alarms had to be
+  ## power-fail-safe. See partitions.csv.
+  joltwallet/littlefs:
+    version: "^1.14.8"

@@ -11,9 +11,16 @@
 # headroom for Remote ID (opendroneid), the Meshtastic stack (nanopb + RadioLib +
 # mbedTLS) and their protobufs, none of which are linked in yet.
 #
-# `storage` keeps the remainder. Still unmounted — user data lives on the microSD
-# — but it is the obvious home for the C6 firmware images if those end up shipping
-# from the P4 side (ROADMAP Phase 5, undecided).
+# `storage` keeps the remainder, and is now MOUNTED as LittleFS — see os_store.
+# It holds what must survive without a microSD: alarms first, since an alarm that
+# vanishes when you pull the card is not an alarm.
+#
+# LittleFS, not the SPIFFS this line named for its first two years. SPIFFS
+# corrupts if power is lost mid-write, has no real directories, and mounts more
+# slowly as files accumulate. This is a battery device with no graceful shutdown,
+# so a store that cannot survive a power cut is the wrong foundation. LittleFS is
+# power-fail-safe by design. Changing the subtype re-formats the partition, which
+# cost nothing here: it had never been mounted, so there was nothing in it.
 #
 # App partitions must start on a 64 KB boundary, so 0x2A000..0x30000 (24 KB) is
 # unavoidable alignment padding. Everything else is allocated: the table ends
@@ -23,4 +30,4 @@
 nvs,        data, nvs,      0x9000,    0x20000,
 phy_init,   data, phy,      0x29000,   0x1000,
 factory,    app,  factory,  0x30000,   0xA00000,
-storage,    data, spiffs,   0xA30000,  0x5D0000,
+storage,    data, littlefs, 0xA30000,  0x5D0000,

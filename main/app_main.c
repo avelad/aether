@@ -18,6 +18,7 @@
 #include "os_time.h"
 #include "os_audio.h"
 #include "os_input.h"
+#include "os_store.h"
 #include "os_setup.h"
 #include "os_lock.h"
 #include "svc_gnss.h"
@@ -100,6 +101,7 @@ void app_main(void)
         ESP_ERROR_CHECK(nvs_flash_init());
     }
 
+    os_store_init();
     os_i18n_init();  /* load saved language + core catalog */
     os_time_init();  /* load clock prefs + apply the saved timezone */
     os_haptic_init();
