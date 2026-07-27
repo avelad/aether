@@ -39,8 +39,14 @@
 
 #define MAPS_ROOT   "/sdcard/maps"
 #define TILE_PX     256
-#define CACHE_MAX   24            /* 24 x 128 KB = ~3 MB of decoded tiles */
-#define POOL_MAX    24            /* live LVGL image objects              */
+/* Worst case on screen, portrait: the stage is 540 x 1092 (1168 less the 28 px
+ * status bar and the 48 px nav bar) and a tile draws at 256 px, so the covering
+ * range spans at most 4 columns by 6 rows = 24 tiles. Landscape is wider but
+ * much shorter and needs fewer. Both limits sit above that worst case ON
+ * PURPOSE: at exactly 24 the pool has no slack, and the pan that crosses a tile
+ * boundary would evict a tile that is still on screen. */
+#define CACHE_MAX   32            /* 32 x 128 KB = ~4 MB of decoded tiles */
+#define POOL_MAX    32            /* live LVGL image objects (no pixels)  */
 #define ZOOM_MIN    2
 #define ZOOM_MAX    19
 #define PATHBUF     320
@@ -325,24 +331,36 @@ static void draw(void)
 
     int px_per_tile = tile_screen_px();
 
-    /* Pixel position of the centre within its own tile. */
-    int cols = vw / px_per_tile + 2;
-    int rows = vh / px_per_tile + 2;
+    /* The tiles that actually touch the viewport, derived from its edges.
+     *
+     * This used to be a symmetric guess -- cols = vw/px + 2, then dx swept
+     * -cols/2..+cols/2 -- which yields cols+1 values, not cols. In portrait
+     * that asked for 25 tiles from a pool of 24, and since dy is the outer
+     * loop the sweep ran out of slots partway through the LAST row: the map
+     * drew fine except for a band of missing tiles along the bottom edge.
+     * Computing the covering range instead means the count is what the screen
+     * needs and nothing is left over to truncate. */
+    double half_w = (double)vw / 2.0 / px_per_tile;
+    double half_h = (double)vh / 2.0 / px_per_tile;
+    int tx0 = (int)floor(cx - half_w), tx1 = (int)floor(cx + half_w);
+    int ty0 = (int)floor(cy - half_h), ty1 = (int)floor(cy + half_h);
 
     int slot = 0;
     int missing = 0;
-    for (int dy = -rows / 2; dy <= rows / 2 && slot < POOL_MAX; dy++) {
-        for (int dx = -cols / 2; dx <= cols / 2 && slot < POOL_MAX; dx++) {
-            int tx = (int)floor(cx) + dx;
-            int ty = (int)floor(cy) + dy;
+    for (int ty = ty0; ty <= ty1 && slot < POOL_MAX; ty++) {
+        for (int tx_i = tx0; tx_i <= tx1 && slot < POOL_MAX; tx_i++) {
+            int tx = tx_i;
             int n = 1 << s_zoom;
             if (ty < 0 || ty >= n) continue;
             tx = ((tx % n) + n) % n;                 /* wrap around the globe */
 
-            /* Where this tile's top-left lands on screen. */
-            int px = (int)lround((tx - cx) * px_per_tile) + vw / 2;
+            /* Where this tile's top-left lands on screen. Position uses the
+             * UNWRAPPED index and the lookup uses the wrapped one: they differ
+             * only either side of the antimeridian, and using the wrapped index
+             * for both put those tiles a whole world away from where they
+             * belong. */
+            int px = (int)lround((tx_i - cx) * px_per_tile) + vw / 2;
             int py = (int)lround((ty - cy) * px_per_tile) + vh / 2;
-            if (dx == 0 && dy == 0) { /* keeps the centre honest */ }
 
             tile_t *t = tile_get(s_zoom, tx, ty);
             if (!t) {
@@ -530,6 +548,14 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_pad_all(s_stage, 0, LV_PART_MAIN);
     lv_obj_remove_flag(s_stage, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(s_stage, LV_OBJ_FLAG_CLICKABLE);
+    /* Swallow gestures instead of letting them bubble to the shell. LVGL turns
+     * a drag into an LV_EVENT_GESTURE on release and, with this flag set (it is
+     * on by default), passes it up to the screen — where os_core reads a
+     * rightward flick as "go back" and a downward one as "open the shade". So
+     * panning the map west closed the map, and panning south opened the control
+     * centre. On a full-screen pan surface every drag belongs to the map; the
+     * nav bar's back button and the status bar's tap still reach both. */
+    lv_obj_remove_flag(s_stage, LV_OBJ_FLAG_GESTURE_BUBBLE);
     lv_obj_add_event_cb(s_stage, drag_cb, LV_EVENT_PRESSING, NULL);
 
     for (int i = 0; i < POOL_MAX; i++) {

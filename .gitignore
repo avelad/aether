@@ -29,3 +29,7 @@ node_modules/
 # Keep these:
 !sdkconfig.defaults
 !sdkconfig.defaults.*
+
+# Simulator map tiles: hundreds of files.
+# The DCIM/notes samples above ARE tracked on purpose; these are not.
+sim/sdcard/maps/
