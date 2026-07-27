@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "aether_font.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
 
@@ -120,16 +121,38 @@ static const lv_buttonmatrix_ctrl_t ctrl_de[] = {
     2, 1, 1, 1, 1, 1, 1, 1, 1, 2,
     2, 1, 5, 1, 2};
 
-/* --- Symbols / numbers (shared) --- */
+/* --- Symbols / numbers (shared, two pages like iOS) ---
+ *
+ * One page cannot hold the set. The old single page had no brace, bracket,
+ * backslash, pipe, tilde, angle bracket or equals — which made a URL template
+ * like https://…/{z}/{x}/{y}.jpg literally impossible to type, and that is
+ * exactly what the Maps tile field asks for. Splitting into "123" and "#+="
+ * follows iOS, and the second page is where the programmer's punctuation
+ * lives.
+ *
+ * Every glyph here is checked against aether_font_16's ranges: ASCII covers
+ * the brackets and operators, Latin-1 the pound and yen, and the currency and
+ * general-punctuation ranges the euro and bullet. */
 static const char *const map_sym[] = {
     "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
-    "@", "#", "$", "_", "&", "-", "+", "(", ")", "/", "\n",
-    "*", "\"", "'", ":", ";", "!", "?", LV_SYMBOL_BACKSPACE, "\n",
+    "-", "/", ":", ";", "(", ")", "€", "&", "@", "\"", "\n",
+    "#+=", ".", ",", "?", "!", "'", LV_SYMBOL_BACKSPACE, "\n",
     BOTTOM_SYMBOLS};
 static const lv_buttonmatrix_ctrl_t ctrl_sym[] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 2,
+    2, 1, 1, 1, 1, 1, 2,
+    2, 1, 5, 1, 2};
+
+static const char *const map_sym2[] = {
+    "[", "]", "{", "}", "#", "%", "^", "*", "+", "=", "\n",
+    "_", "\\", "|", "~", "<", ">", "$", "£", "¥", "•", "\n",
+    "123", ".", ",", "?", "!", "'", LV_SYMBOL_BACKSPACE, "\n",
+    BOTTOM_SYMBOLS};
+static const lv_buttonmatrix_ctrl_t ctrl_sym2[] = {
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    2, 1, 1, 1, 1, 1, 2,
     2, 1, 5, 1, 2};
 
 /* --- Numeric keypad (PIN and number fields) --- */
@@ -147,7 +170,11 @@ static const lv_buttonmatrix_ctrl_t ctrl_num[] = {
 static void apply_language_map(os_lang_t lang)
 {
     if (!s_keyboard) return;
+    /* Both symbol pages are language-independent, but they carry the shared
+     * action key, whose glyph flips between "done" and newline — so they are
+     * re-applied here with the letter maps rather than once at init. */
     lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_SPECIAL, map_sym, ctrl_sym);
+    lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_USER_1, map_sym2, ctrl_sym2);
 
     switch (lang) {
         case OS_LANG_ES:
@@ -239,6 +266,14 @@ static void spawn_accent_popover(const char **accents)
     lv_buttonmatrix_set_map(s_popover, (const char **)accents);
     lv_obj_remove_flag(s_popover, LV_OBJ_FLAG_CLICK_FOCUSABLE);
 
+    /* Pin the UI font. An object on lv_layer_top() does NOT inherit the
+     * display theme's font — it falls back to LVGL's Montserrat, which carries
+     * no Latin-1 at all, so every single accent this popover exists to offer
+     * drew as an empty box. lv_keyboard escapes it only because its own theme
+     * style names a font; a bare button matrix has no such style. */
+    lv_obj_set_style_text_font(s_popover, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_popover, &aether_font_16, LV_PART_ITEMS);
+
     lv_obj_set_style_bg_color(s_popover, lv_color_hex(0x2d333b), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_popover, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_color(s_popover, lv_color_hex(0x444c56), LV_PART_MAIN);
@@ -296,7 +331,10 @@ static void handle_key(const char *txt)
     lv_obj_t *ta = lv_keyboard_get_textarea(s_keyboard);
 
     if (strcmp(txt, "123") == 0) {
+        /* From the letters, and from the second symbol page back to the first. */
         lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_SPECIAL);
+    } else if (strcmp(txt, "#+=") == 0) {
+        lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_USER_1);
     } else if (strcmp(txt, "abc") == 0) {
         lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
     } else if (strcmp(txt, LV_SYMBOL_UP) == 0) {
