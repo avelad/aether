@@ -6,10 +6,16 @@ Runs the real UI on this machine, over SDL2 instead of the panel.
 ./sim/run.sh
 ```
 
-`--smoke` is the regression net. It opens every app and scrolls each one hard,
-**walks into every subsection it can reach and scrolls those too**, clicks every
-control one at a time, walks into the Gallery and opens each image, and runs an
-open/back navigation sequence:
+`--smoke` is the regression net. It runs the whole sweep **twice, portrait and
+landscape**: opens every app, scrolls each one hard, walks into every subsection
+it can reach and scrolls those too, then clicks every control one at a time,
+walks into the Gallery and opens each image, and runs an open/back navigation
+sequence.
+
+It also checks that scrolling **works**, not just that dragging does not crash:
+any container with content past its bottom edge must actually be able to reach
+it. That is how the alarm editor was found unreachable below the day circles in
+landscape.
 
 ```bash
 ./sim/build/aether_sim --smoke

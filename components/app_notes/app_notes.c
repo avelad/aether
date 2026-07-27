@@ -375,6 +375,11 @@ static void delete_cb(lv_event_t *ev)
      * to keep, so it asks. */
     lv_obj_t *box = lv_obj_create(s_root);
     lv_obj_set_size(box, LV_PCT(84), LV_SIZE_CONTENT);
+    /* s_root is a flex column, and a child of a flex container is LAID OUT, not
+     * positioned — so lv_obj_center() was quietly ignored and the dialog landed
+     * at the bottom of the flow. Opting out of the layout is what makes centre
+     * mean centre. Same trap as the Calculator's overlays. */
+    lv_obj_add_flag(box, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_center(box);
     lv_obj_set_style_bg_color(box, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_border_color(box, lv_color_hex(0x30363d), LV_PART_MAIN);
@@ -383,9 +388,13 @@ static void delete_cb(lv_event_t *ev)
     lv_obj_set_style_pad_all(box, 14, LV_PART_MAIN);
     lv_obj_set_style_pad_row(box, 12, LV_PART_MAIN);
 
+    lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+
     lv_obj_t *q = lv_label_create(box);
     lv_label_set_text(q, T(T_DELETE));
     lv_obj_set_style_text_color(q, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_align(q, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
 
     lv_obj_t *row = lv_obj_create(box);
     lv_obj_set_width(row, LV_PCT(100));

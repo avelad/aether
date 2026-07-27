@@ -165,12 +165,12 @@ static void snooze_cb(lv_event_t *e) { (void)e; svc_alarms_snooze(); ring_close(
 static void dismiss_cb(lv_event_t *e) { (void)e; svc_alarms_dismiss(); ring_close(); }
 
 static lv_obj_t *ring_button(lv_obj_t *parent, const char *txt, uint32_t bg,
-                             uint32_t fg, int y, lv_event_cb_t cb)
+                             uint32_t fg, bool wide, lv_event_cb_t cb)
 {
     lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, LV_PCT(76), 78);
-    lv_obj_align(b, LV_ALIGN_BOTTOM_MID, 0, y);
-    lv_obj_set_style_radius(b, 39, LV_PART_MAIN);
+    /* Shorter and narrower in landscape, where the height is the scarce axis. */
+    lv_obj_set_size(b, wide ? LV_PCT(52) : LV_PCT(76), wide ? 52 : 78);
+    lv_obj_set_style_radius(b, wide ? 26 : 39, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
@@ -203,11 +203,24 @@ static void ring_build(void *unused)
     /* Above the lock screen, which is also parented here. */
     lv_obj_move_foreground(s_ring);
 
+    /* Laid out, not nailed to fixed offsets. The first version placed the icon,
+     * the time and the buttons at absolute distances that only added up in
+     * portrait; in landscape the icon sat on top of the digits and the buttons
+     * ran off the bottom. A flex column with a compact landscape variant adds
+     * up at both shapes. */
+    bool wide = lv_display_get_horizontal_resolution(NULL) >
+                lv_display_get_vertical_resolution(NULL);
+
+    lv_obj_set_flex_flow(s_ring, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_ring, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_all(s_ring, wide ? 12 : 24, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_ring, wide ? 8 : 16, LV_PART_MAIN);
+
     lv_obj_t *icon = lv_label_create(s_ring);
     lv_label_set_text(icon, AETHER_SYM_BELL);
     lv_obj_set_style_text_font(icon, &aether_icons_28, LV_PART_MAIN);
     lv_obj_set_style_text_color(icon, lv_color_hex(0xf59f0b), LV_PART_MAIN);
-    lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, 220);
 
     char buf[24];
     fmt_time(&a, buf, sizeof(buf));
@@ -215,17 +228,15 @@ static void ring_build(void *unused)
     lv_label_set_text(t, buf);
     lv_obj_set_style_text_font(t, &aether_display_48, LV_PART_MAIN);
     lv_obj_set_style_text_color(t, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_align(t, LV_ALIGN_CENTER, 0, -40);
 
     lv_obj_t *lbl = lv_label_create(s_ring);
     lv_label_set_text(lbl, a.label[0] ? a.label : T(A_NAME));
     lv_obj_set_style_text_color(lbl, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
-    lv_obj_align(lbl, LV_ALIGN_CENTER, 0, 10);
 
     char snz[32];
     snprintf(snz, sizeof(snz), "%s %d min", T(A_SNOOZE), svc_alarms_snooze_minutes());
-    ring_button(s_ring, snz, 0x21262d, 0xe6edf3, -110, snooze_cb);
-    ring_button(s_ring, T(A_DISMISS), 0xe5484d, 0xffffff, -20, dismiss_cb);
+    ring_button(s_ring, snz, 0x21262d, 0xe6edf3, wide, snooze_cb);
+    ring_button(s_ring, T(A_DISMISS), 0xe5484d, 0xffffff, wide, dismiss_cb);
 
     if (s_ring_timer) lv_timer_delete(s_ring_timer);
     s_ring_timer = lv_timer_create(ring_top_cb, 200, NULL);
@@ -307,6 +318,12 @@ static void build_editor(lv_obj_t *root)
     lv_obj_set_style_pad_all(root, 16, LV_PART_MAIN);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(root, 12, LV_PART_MAIN);
+    /* os_core hands out view roots with scrolling OFF. The editor is taller
+     * than the screen in landscape — rollers, seven day circles, a switch, a
+     * label field and two buttons against ~390 px — so everything below the
+     * days was simply unreachable. */
+    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(root, LV_DIR_VER);
 
     /* Time. Two infinite rollers rather than a keypad: an alarm is set by
      * spinning to a time, not by typing one. */

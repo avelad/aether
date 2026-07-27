@@ -276,6 +276,14 @@ itself proves nothing.
 
 ## 7. Before you call it done
 
+**Landscape is not a free rotation.** `os_core` hands out view roots with
+scrolling OFF, and a screen that fits in 1168 px of height has ~390 in
+landscape. Anything taller than its root needs
+`lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE)` — the alarm editor did not have
+it, so everything below the day circles was simply unreachable on its side.
+Screens laid out with absolute offsets have the same problem in a different
+shape: use flex and let it add up at both aspect ratios.
+
 ```bash
 ./test/host/run.sh                        # pure-C engines
 cd sim && cmake --build build             # the simulator compiles the same app code

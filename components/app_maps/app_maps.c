@@ -47,7 +47,11 @@
  * boundary would evict a tile that is still on screen. */
 #define CACHE_MAX   32            /* 32 x 128 KB = ~4 MB of decoded tiles */
 #define POOL_MAX    32            /* live LVGL image objects (no pixels)  */
-#define ZOOM_MIN    2
+/* 0 and 1 are legitimate zooms: z0 is the built-in world tile and z1 is four
+ * tiles. They were excluded when z0 was a special case in the renderer; it no
+ * longer is, and refusing to zoom out to the whole planet on a map that ships
+ * with exactly that tile made no sense. */
+#define ZOOM_MIN    0
 #define ZOOM_MAX    19
 #define PATHBUF     320
 
@@ -582,7 +586,11 @@ static void on_create(lv_obj_t *root)
     round_btn(s_stage, LV_SYMBOL_GPS, locate_cb, NULL);
     lv_obj_align(lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1),
                  LV_ALIGN_BOTTOM_RIGHT, -10, -40);
-    round_btn(s_stage, LV_SYMBOL_DOWNLOAD, prefetch_cb, NULL);
+    /* Only when there is somewhere to download FROM. Offline — no URL set, or
+     * downloading switched off — the button does nothing at all, and a control
+     * that silently ignores you is worse than one that is not there. */
+    if (svc_tiles_online())
+        round_btn(s_stage, LV_SYMBOL_DOWNLOAD, prefetch_cb, NULL);
     lv_obj_align(lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1),
                  LV_ALIGN_BOTTOM_RIGHT, -10, -92);
 

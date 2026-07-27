@@ -84,6 +84,52 @@ static void thrash_scroll(lv_obj_t *o, int depth)
         thrash_scroll(lv_obj_get_child(o, i), depth + 1);
 }
 
+
+/* Scrolling that does not scroll is the failure this misses otherwise.
+ *
+ * thrash_scroll() proves only that dragging does not crash. If content runs off
+ * the bottom of a container and the container will not move — a view root left
+ * with SCROLLABLE cleared, say, which is exactly how the alarm editor hid
+ * everything below the day circles in landscape — the sweep was silent. So:
+ * find containers whose content genuinely overflows, ask them to move, and
+ * check they did. */
+static int s_scroll_stuck;
+
+static void check_scroll(lv_obj_t *o, const char *where, int depth)
+{
+    if (!o || depth > 8) return;
+    if (!lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) {
+        int32_t w = lv_obj_get_width(o), h = lv_obj_get_height(o);
+        int32_t below = lv_obj_get_scroll_bottom(o);
+        /* A container big enough to be a screen area, with real content past its
+         * bottom edge. The threshold keeps shadows and one-pixel rounding out. */
+        if (w >= 200 && h >= 150 && below > 24 && lv_obj_get_child_count(o) > 0) {
+            if (!lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE)) {
+                /* THE bug: content below the fold and no way to reach it. Not
+                 * flagged scrollable, so the old check skipped it entirely —
+                 * which is why it stayed silent on the very case it was written
+                 * for. */
+                printf("E scroll: %s has %d px below the fold and is not scrollable\n",
+                       where, (int)below);
+                s_scroll_stuck++;
+            } else {
+                int32_t before = lv_obj_get_scroll_y(o);
+                lv_obj_scroll_by(o, 0, -below, LV_ANIM_OFF);
+                sim_tick();
+                if (lv_obj_get_scroll_y(o) == before) {
+                    printf("E scroll: %s is scrollable but will not move %d px\n",
+                           where, (int)below);
+                    s_scroll_stuck++;
+                }
+                lv_obj_scroll_to_y(o, before, LV_ANIM_OFF);
+                sim_tick();
+            }
+        }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+        check_scroll(lv_obj_get_child(o, i), where, depth + 1);
+}
+
 /* Collect clickable descendants, breadth-ish, up to a cap. */
 static int collect(lv_obj_t *o, lv_obj_t **out, int n, int max, int depth)
 {
@@ -183,6 +229,70 @@ static void audit_obj(lv_obj_t *o, const char *app, const char *lang)
         audit_obj(lv_obj_get_child(o, i), app, lang);
 }
 
+static void sweep_apps(const char *tag)
+{
+    /* Open every app, scroll it to pieces, then walk into every subsection
+     * it can reach and scroll those too.
+     *
+     * The sweep used to stop at each app's FIRST screen, which meant the
+     * Settings detail pages, the file viewer, the alarm editor — most of the
+     * screens in the OS, in other words — were never opened by anything
+     * automated. Clicking a control and watching os_view_depth() is how a
+     * subsection announces itself; the controls are re-collected after every
+     * click because entering one rebuilds the tree. */
+    int subs_total = 0;
+    for (int i = 0; i < os_app_count(); i++) {
+        const os_app_t *a = os_app_at(i);
+        printf("I smoke: %-8s %-12s ", tag, a->id);
+        fflush(stdout);
+        os_app_open(a->id);
+        for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
+        thrash_scroll(lv_screen_active(), 0);
+        for (int f = 0; f < 30; f++) { sim_tick(); usleep(2000); }
+        check_scroll(lv_screen_active(), a->id, 0);
+        printf("ok (%d objects)", count_objects(lv_screen_active()));
+
+        int subs = 0;
+        for (int slot = 0; slot < 16; slot++) {
+        /* Re-collect every time: entering and leaving a subsection
+         * rebuilds the tree, so yesterday's pointers are not safe. The
+         * app is NOT re-opened per control — that was 24 full app
+         * builds each and turned the run into minutes. */
+        lv_obj_t *raw[64];
+        int rn = collect(lv_screen_active(), raw, 0, 64, 0);
+        /* Drop the chrome. The status bar and the nav bar's back button
+         * live above y=76, and clicking back is how the first attempt at
+         * this sweep went straight home and found nothing. */
+        lv_obj_t *ctl[64];
+        int n = 0;
+        for (int c = 0; c < rn; c++) {
+            lv_area_t ar;
+            lv_obj_get_coords(raw[c], &ar);
+            if (ar.y1 >= 76) ctl[n++] = raw[c];
+        }
+        if (slot >= n) break;
+
+        lv_obj_send_event(ctl[slot], LV_EVENT_CLICKED, NULL);
+        for (int f = 0; f < 25; f++) { sim_tick(); usleep(1000); }
+        if (os_view_depth() <= 1) continue;   /* not a subsection */
+
+        subs++;
+        subs_total++;
+        thrash_scroll(lv_screen_active(), 0);
+        for (int f = 0; f < 15; f++) { sim_tick(); usleep(1000); }
+        audit_obj(lv_screen_active(), a->id, "sub");
+                check_scroll(lv_screen_active(), a->id, 0);
+        while (os_view_depth() > 1) {
+            os_view_pop();
+            for (int f = 0; f < 15; f++) { sim_tick(); usleep(1000); }
+        }
+        }
+        if (subs) printf(" + %d subsection%s", subs, subs == 1 ? "" : "s");
+        printf("\n");
+    }
+    printf("I smoke: %s — %d subsections visited and scrolled.\n", tag, subs_total);
+}
+
 /* --frames N renders N iterations and exits, so a build can be smoke-tested
  * without anyone watching the window. */
 int main(int argc, char **argv)
@@ -261,66 +371,23 @@ int main(int argc, char **argv)
             return 1;
         }
 
-        /* Open every app, scroll it to pieces, then walk into every subsection
-         * it can reach and scroll those too.
-         *
-         * The sweep used to stop at each app's FIRST screen, which meant the
-         * Settings detail pages, the file viewer, the alarm editor — most of the
-         * screens in the OS, in other words — were never opened by anything
-         * automated. Clicking a control and watching os_view_depth() is how a
-         * subsection announces itself; the controls are re-collected after every
-         * click because entering one rebuilds the tree. */
-        int subs_total = 0;
-        for (int i = 0; i < os_app_count(); i++) {
-            const os_app_t *a = os_app_at(i);
-            printf("I smoke: %-12s ", a->id);
-            fflush(stdout);
-            os_app_open(a->id);
-            for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
-            thrash_scroll(lv_screen_active(), 0);
-            for (int f = 0; f < 30; f++) { sim_tick(); usleep(2000); }
-            printf("ok (%d objects)", count_objects(lv_screen_active()));
+        sweep_apps("portrait");
 
-            int subs = 0;
-            for (int slot = 0; slot < 16; slot++) {
-                /* Re-collect every time: entering and leaving a subsection
-                 * rebuilds the tree, so yesterday's pointers are not safe. The
-                 * app is NOT re-opened per control — that was 24 full app
-                 * builds each and turned the run into minutes. */
-                lv_obj_t *raw[64];
-                int rn = collect(lv_screen_active(), raw, 0, 64, 0);
-                /* Drop the chrome. The status bar and the nav bar's back button
-                 * live above y=76, and clicking back is how the first attempt at
-                 * this sweep went straight home and found nothing. */
-                lv_obj_t *ctl[64];
-                int n = 0;
-                for (int c = 0; c < rn; c++) {
-                    lv_area_t ar;
-                    lv_obj_get_coords(raw[c], &ar);
-                    if (ar.y1 >= 76) ctl[n++] = raw[c];
-                }
-                if (slot >= n) break;
+        /* Again on its side. Rotation is where layouts that were only ever
+         * eyeballed in portrait fall over — the alarm editor became unreachable
+         * below the fold and the ringing screen drew its icon on top of the
+         * digits, neither of which portrait could have shown. */
+        os_ui_set_rotation_mode(90);
+        for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
+        sweep_apps("landscape");
+        os_ui_set_rotation_mode(-1);
+        for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
 
-                lv_obj_send_event(ctl[slot], LV_EVENT_CLICKED, NULL);
-                for (int f = 0; f < 25; f++) { sim_tick(); usleep(1000); }
-                if (os_view_depth() <= 1) continue;   /* not a subsection */
-
-                subs++;
-                subs_total++;
-                thrash_scroll(lv_screen_active(), 0);
-                for (int f = 0; f < 15; f++) { sim_tick(); usleep(1000); }
-                audit_obj(lv_screen_active(), a->id, "sub");
-                while (os_view_depth() > 1) {
-                    os_view_pop();
-                    for (int f = 0; f < 15; f++) { sim_tick(); usleep(1000); }
-                }
-            }
-            if (subs) printf(" + %d subsection%s", subs, subs == 1 ? "" : "s");
-            printf("\n");
-        }
-        printf("I smoke: %d subsections visited and scrolled.\n", subs_total);
         printf("I smoke: all %d apps opened and scrolled without crashing.\n",
                os_app_count());
+        if (s_scroll_stuck)
+            printf("E smoke: %d container(s) have content below the fold and will "
+                   "not scroll to it.\n", s_scroll_stuck);
 
         /* Open -> back -> open -> back, twice, because "back stops working
          * after the second app" is the sort of thing only a sequence finds. */

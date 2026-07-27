@@ -36,6 +36,7 @@ static lv_obj_t *s_shade;
 static lv_obj_t   *s_banner;
 static lv_timer_t *s_banner_timer;
 static char        s_banner_app[OS_NOTE_ID_LEN];
+static char        s_banner_title[OS_NOTE_TITLE_LEN];
 static int         s_banner_secs = -1;      /* -1 = not loaded yet */
 static char      s_pending[OS_NOTE_ID_LEN];
 
@@ -88,6 +89,7 @@ static void banner_close(void)
     if (s_banner_timer) { lv_timer_delete(s_banner_timer); s_banner_timer = NULL; }
     if (s_banner) { lv_obj_delete(s_banner); s_banner = NULL; }
     s_banner_app[0] = '\0';
+    s_banner_title[0] = '\0';
 }
 
 static void banner_close_async(void *p) { (void)p; banner_close(); }
@@ -112,8 +114,14 @@ static void banner_open_async(void *p)
 {
     (void)p;
     char id[OS_NOTE_ID_LEN];
+    char title[OS_NOTE_TITLE_LEN];
     strlcpy(id, s_banner_app, sizeof id);
+    strlcpy(title, s_banner_title, sizeof title);
     banner_close();
+    /* Acting on a notification consumes it. Leaving it in the shade after the
+     * user has already tapped it and been taken to the app is how the shade
+     * fills with things everyone has dealt with. */
+    if (id[0]) drop_note(id, title[0] ? title : NULL);
     if (s_provider && s_provider->open && id[0]) s_provider->open(id);
 }
 
@@ -141,6 +149,7 @@ static void banner_show(const note_t *n)
     uint32_t color = (s_provider && s_provider->color) ? s_provider->color(n->app_id) : 0x30363d;
     const char *appnm = (s_provider && s_provider->name) ? s_provider->name(n->app_id) : n->app_id;
     strlcpy(s_banner_app, n->app_id, sizeof s_banner_app);
+    strlcpy(s_banner_title, n->title, sizeof s_banner_title);
 
     s_banner = lv_obj_create(lv_layer_top());
     /* Same layer, same missing font inheritance — and a banner
