@@ -12,11 +12,13 @@
  *   - GNSS replays a canned NMEA capture, so GPS Info and Maps have a fix;
  *   - the battery reports a plausible, slowly-draining charge.
  */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
 #include "board.h"
+#include "board_sim.h"
 
 static const board_info_t INFO = {
     .target = 0,
@@ -153,11 +155,46 @@ bool board_read_mag(float *x, float *y, float *z)
     return true;
 }
 
+/* The accelerometer is the one fake worth *driving*: a constant "flat on a
+ * table" reads as a permanent 0 degrees, which makes the Level app look correct
+ * without proving any of it. The arrow keys tip the imaginary device instead —
+ * see sim/README.md. Two angles are enough to reach every attitude the Level
+ * cares about:
+ *
+ *   pitch  0 = face up on a table, 90 = stood upright
+ *   roll       rotation about the screen normal, what a surface level reads
+ *
+ * Tipping face-up by pitch then spinning by roll gives the gravity vector below.
+ * Held upright (pitch 90, roll 0) it is (0, -1, 0), which is what the real part
+ * should report — the assumption this whole file exists to make checkable. */
+static float s_tilt_pitch;
+static float s_tilt_roll;
+
+void board_sim_tilt_nudge(float d_pitch, float d_roll)
+{
+    s_tilt_pitch += d_pitch;
+    s_tilt_roll  += d_roll;
+    if (s_tilt_pitch < 0.0f)   s_tilt_pitch = 0.0f;
+    if (s_tilt_pitch > 180.0f) s_tilt_pitch = 180.0f;
+    if (s_tilt_roll < -180.0f) s_tilt_roll += 360.0f;
+    if (s_tilt_roll > 180.0f)  s_tilt_roll -= 360.0f;
+    printf("I sim: tilt pitch %.0f deg, roll %.0f deg\n",
+           (double)s_tilt_pitch, (double)s_tilt_roll);
+}
+
+void board_sim_tilt_reset(void)
+{
+    s_tilt_pitch = s_tilt_roll = 0.0f;
+    printf("I sim: tilt reset to flat\n");
+}
+
 bool board_read_accel(float *x, float *y, float *z)
 {
-    if (x) *x = 0.0f;
-    if (y) *y = 0.0f;
-    if (z) *z = 1.0f;   /* flat on a table: never triggers auto-rotate */
+    const float d2r = 3.14159265358979323846f / 180.0f;
+    float p = s_tilt_pitch * d2r, r = s_tilt_roll * d2r;
+    if (x) *x =  sinf(p) * sinf(r);
+    if (y) *y = -sinf(p) * cosf(r);
+    if (z) *z =  cosf(p);
     return true;
 }
 

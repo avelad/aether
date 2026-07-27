@@ -62,6 +62,7 @@ GLYPHS=(
     "history:e8b3:HISTORY"      # Calculator's session-history button
     "timer:e425:STOPWATCH"      # Stopwatch
     "hourglass_empty:e88b:TIMER" # Timer
+    "tools_level:e77b:LEVEL"    # Digital level — a spirit level, bubble and all
 )
 
 # --- calculator keypad -----------------------------------------------------

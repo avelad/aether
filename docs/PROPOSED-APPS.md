@@ -56,11 +56,18 @@ and the Compass already consumes it, so the plumbing is proven.
   detecting orientation; doing the same is a nicety, not required for v1.
 
 **Cost:** small, and it has no host-testable core worth speaking of — the maths
-is three lines. It is almost entirely a hardware-and-drawing app, which means
-**the simulator cannot validate it at all**: a fake accelerometer reads "flat"
-forever. It is the first app that would be genuinely untestable before the board.
+is three lines. It is almost entirely a hardware-and-drawing app.
 
 **Not gated on anything.** Works with no card, no GPS, no network.
+
+> **Built.** See [LEVEL.md](LEVEL.md). One prediction above was wrong and is
+> worth recording: this section said "the simulator cannot validate it at all —
+> a fake accelerometer reads flat forever." That was a fact about the *stub*,
+> not about the app. Giving `board_sim.c` two angles and wiring them to the
+> arrow keys turned the level into one of the more thoroughly exercised apps in
+> the tree — every attitude it can reach is now reproducible from a keypress.
+> The lesson generalises: "the simulator cannot test this" is usually a claim
+> about how lazy the fake is.
 
 ---
 
@@ -161,9 +168,9 @@ the work.
 
 ## Recommended order, if all are approved
 
-1. **Unit converter** — self-contained, host-tested, no foundations. Started here.
-2. **Digital level** — small, but the first app the simulator genuinely cannot
-   validate, so do it when hardware is near.
+1. **Unit converter** — self-contained, host-tested, no foundations. Built.
+2. **Digital level** — small. Built; the simulator validates it after all, once
+   the fake accelerometer was given something to say.
 3. **Alarms** — last, because it is the filesystem project with an app attached,
    and the filesystem is worth doing carefully once, not rushed under an app.
 

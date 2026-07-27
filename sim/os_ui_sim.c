@@ -22,6 +22,7 @@
 #include <stdlib.h>
 
 #include "aether_font.h"
+#include "board_sim.h"
 #include "esp_err.h"
 #include "lvgl.h"
 #include "nvs.h"
@@ -96,6 +97,20 @@ void os_ui_sim_pump(void)
                 s_mx = (int32_t)((float)e.button.x * s_backing);
                 s_my = (int32_t)((float)e.button.y * s_backing);
                 s_pressed = (e.type == SDL_MOUSEBUTTONDOWN);
+                break;
+            case SDL_KEYDOWN:
+                /* Tip the imaginary device. Up/Down stand it from face-up to
+                 * upright in coarse steps; Left/Right roll it a degree at a
+                 * time, because the reading that matters is the one either side
+                 * of zero. 0 puts it back on the table. */
+                switch (e.key.keysym.sym) {
+                    case SDLK_UP:    board_sim_tilt_nudge(+5, 0); break;
+                    case SDLK_DOWN:  board_sim_tilt_nudge(-5, 0); break;
+                    case SDLK_LEFT:  board_sim_tilt_nudge(0, -1); break;
+                    case SDLK_RIGHT: board_sim_tilt_nudge(0, +1); break;
+                    case SDLK_0:     board_sim_tilt_reset();      break;
+                    default: break;
+                }
                 break;
             default:
                 break;

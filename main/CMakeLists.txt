@@ -1,5 +1,5 @@
 idf_component_register(
     SRCS "app_main.c"
     INCLUDE_DIRS "."
-    REQUIRES board os_ui os_core os_power os_audio os_i18n os_notify os_input os_setup os_lock os_time os_haptic svc_net svc_gnss svc_tiles svc_timer nvs_flash app_launcher app_compass app_files app_music app_recorder app_gallery app_camera app_gpsinfo app_maps app_calculator app_calendar app_notes app_stopwatch app_timer app_settings
+    REQUIRES board os_ui os_core os_power os_audio os_i18n os_notify os_input os_setup os_lock os_time os_haptic svc_net svc_gnss svc_tiles svc_timer nvs_flash app_launcher app_compass app_files app_music app_recorder app_gallery app_camera app_gpsinfo app_level app_maps app_calculator app_calendar app_notes app_stopwatch app_timer app_settings
 )

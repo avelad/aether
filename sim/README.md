@@ -42,6 +42,23 @@ Rotation is in Settings → Display. The simulator resizes the display rather th
 rotating the framebuffer: what the apps react to is the resolution, and rotating
 the framebuffer is a display-port concern only the board can exercise.
 
+## Tipping the fake accelerometer
+
+The arrow keys tip an imaginary device, so the Level app can be driven without a
+board. A fixed "flat on a table" reading makes a level show a permanent 0° —
+correct-looking, and proof of nothing.
+
+| Key | Effect |
+|---|---|
+| `↑` / `↓` | stand it up / lay it down, 5° a step (0° = face up, 90° = upright) |
+| `←` / `→` | roll it about the screen normal, 1° a step |
+| `0` | back to flat |
+
+Stand it upright to reach the Level's surface view; roll one step off zero to
+watch the green drop out. The angles become a gravity vector in `board_sim.c`,
+so the app under test sees only `board_read_accel()` — the call it makes on the
+device.
+
 ---
 
 ## What this is and is not

@@ -21,6 +21,7 @@
 #include "app_gallery.h"
 #include "app_gpsinfo.h"
 #include "app_launcher.h"
+#include "app_level.h"
 #include "app_maps.h"
 #include "app_music.h"
 #include "app_notes.h"
@@ -94,28 +95,29 @@ static void start_shell(void)
     app_launcher_register();   /* the Home itself; never in the grid */
     /* Home-screen order, grouped by purpose. The grid wraps every four icons,
      * so each group of four IS a row:
-     *   navigation ... what this device is for
+     *   instruments .. what this device is for: where you are, which way, how level
      *   capture and reference
-     *   time and sound
+     *   tools, time and sound
      *   system ....... you go there deliberately, never in a hurry
      * Deliberately not alphabetical: with six languages the order would
      * reshuffle itself whenever the language changed, and positional memory is
      * half the value of a grid. */
     app_maps_register();
     app_compass_register();
+    app_level_register();
     app_gpsinfo_register();
-    app_camera_register();
 
+    app_camera_register();
     app_gallery_register();
     app_notes_register();
     app_calendar_register();
-    app_calculator_register();
 
+    app_calculator_register();
     app_stopwatch_register();
     app_timer_register();
     app_music_register();
-    app_recorder_register();
 
+    app_recorder_register();
     app_files_register();
     app_settings_register();
 
