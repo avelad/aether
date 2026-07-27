@@ -119,10 +119,12 @@ Two sample notes are checked in so Notes has something to open.
 | GNSS | replays the same Madrid capture the NMEA parser is tested against, so Maps and GPS Info have a fix |
 | RTC / clock | the host clock |
 | Battery | a fixed, plausible 87 % |
-| Accelerometer | flat on a table, so auto-rotate never fires |
+| Accelerometer | **driven from the arrow keys** — see above |
+| RTC alarm | compared against the host clock and latched, as the PCF8563 does |
+| Internal store | `/store` → `sim/store/`, a directory standing in for the LittleFS partition |
 | Camera | **absent** — the viewfinder stays blank rather than showing a fake photo |
-| JPEG decode | **absent** — map tiles and JPEG photos will not draw |
-| Audio, haptics | **silent** — including the timer's alert tone |
+| JPEG decode | **software (TJPGD)** — real tiles and photos draw, just slower than the P4's hardware unit |
+| Audio, haptics | **silent** — including the timer's and alarms' alert tone |
 | Ethernet | **no network**, which usefully exercises the offline paths |
 
 The absent ones are absent on purpose. A simulator that pretends to have
