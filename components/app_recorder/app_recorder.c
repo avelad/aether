@@ -21,6 +21,7 @@
 #include "freertos/task.h"
 #include "os_core.h"
 #include "os_i18n.h"
+#include "os_swipe.h"
 
 #define REC_DIR      "/sdcard/recordings"
 #define MAX_ITEMS    64
@@ -270,12 +271,6 @@ static void play_cb(lv_event_t *e)
 
 static void del_cb(lv_event_t *e);
 
-static void swipe_delete_cb(lv_event_t *e)
-{
-    if (lv_indev_get_gesture_dir(lv_indev_active()) != LV_DIR_LEFT) return;
-    del_cb(e);
-}
-
 static void del_cb(lv_event_t *e)
 {
     int idx = (int)(intptr_t)lv_event_get_user_data(e);
@@ -289,6 +284,8 @@ static void del_cb(lv_event_t *e)
 
 static void rebuild_list(void)
 {
+    /* Any revealed row is about to be freed; drop the reference first. */
+    os_swipe_close_open();
     if (!s_list) return;
     lv_obj_clean(s_list);
     scan_recordings();
@@ -302,11 +299,11 @@ static void rebuild_list(void)
     }
 
     for (int i = 0; i < s_count; i++) {
-        lv_obj_t *row = lv_obj_create(s_list);
-        lv_obj_set_width(row, LV_PCT(100));
-        lv_obj_set_height(row, LV_SIZE_CONTENT);
+        /* Swipe reveals a trash button; deleting is a second, deliberate tap on
+         * it. Same component as Notes. */
+        lv_obj_t *row = os_swipe_row_create(s_list, del_cb, NULL,
+                                            (void *)(intptr_t)i);
         lv_obj_set_style_bg_color(row, lv_color_hex(0x161b22), LV_PART_MAIN);
-        lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
         lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
         lv_obj_set_style_pad_hor(row, 10, LV_PART_MAIN);
         lv_obj_set_style_pad_ver(row, 8, LV_PART_MAIN);
@@ -314,11 +311,6 @@ static void rebuild_list(void)
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                               LV_FLEX_ALIGN_CENTER);
-        lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-        /* Swipe left deletes, same as Notes. The flag has to go or the gesture
-         * is delivered to the layer instead of this row. */
-        lv_obj_remove_flag(row, LV_OBJ_FLAG_GESTURE_BUBBLE);
-        lv_obj_add_event_cb(row, swipe_delete_cb, LV_EVENT_GESTURE, (void *)(intptr_t)i);
 
         lv_obj_t *pb = lv_button_create(row);
         lv_obj_set_size(pb, 34, 34);

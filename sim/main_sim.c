@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dirent.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -47,6 +48,7 @@
 #include "os_ui.h"
 
 void os_ui_sim_pump(void);
+void os_ui_sim_touch(int32_t x, int32_t y, bool pressed);
 #include "svc_alarms.h"
 #include "svc_gnss.h"
 #include "svc_net.h"
@@ -56,6 +58,17 @@ void os_ui_sim_pump(void);
 /* Every LVGL turn in this file goes through here, holding the same lock the
  * services take. Without it the render loop and a service task walk LVGL's
  * structures at the same time and corrupt the heap. */
+static int count_files_in(const char *dir)
+{
+    DIR *d = opendir(dir);
+    if (!d) return -1;
+    int n = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) if (e->d_name[0] != '.') n++;
+    closedir(d);
+    return n;
+}
+
 static uint32_t sim_tick(void)
 {
     os_ui_lock();

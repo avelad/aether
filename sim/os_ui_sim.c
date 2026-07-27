@@ -107,6 +107,20 @@ static void mouse_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     data->state = s_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
+/* Inject a touch, for the smoke run.
+ *
+ * Gestures — swipe to reveal a delete, pan a map, pull the shade — can only be
+ * exercised by actually moving a pointer: LVGL derives the direction from the
+ * movement, so a synthetic LV_EVENT_GESTURE carries no direction and reaches a
+ * handler with no input device behind it. This drives the same fields SDL does,
+ * so the code under test cannot tell the difference. */
+void os_ui_sim_touch(int32_t x, int32_t y, bool pressed)
+{
+    s_mx = x;
+    s_my = y;
+    s_pressed = pressed;
+}
+
 /* Pump SDL. Called every frame from main_sim.c, because nothing else reads the
  * event queue now that LVGL's own window is not in use. */
 void os_ui_sim_pump(void)

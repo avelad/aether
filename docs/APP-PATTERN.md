@@ -240,11 +240,82 @@ lv_obj_remove_flag(s_stage, LV_OBJ_FLAG_GESTURE_BUBBLE);
 ```
 
 Maps panned west and closed itself; panned south and opened the control centre.
-The nav-bar back button and the status-bar tap still work, so nothing is lost.
+Spinning the alarm rollers pulled the shade down. The nav-bar back button and
+the status-bar tap still work, so nothing is lost.
+
+**Swipe-to-delete belongs to `os_swipe`, not to your app.** Notes and the
+Recorder each grew their own "swipe left and it is gone" handler, and in both
+the gesture WAS the deletion — one careless flick while scrolling and the item
+was gone. `os_swipe_row_create()` gives a row that slides aside to reveal a
+trash button; deleting takes a second, deliberate tap on it, and swiping back
+puts it away. Build the row's contents into what it returns, and call
+`os_swipe_close_open()` before rebuilding the list so nothing animates a freed
+object.
+
+One trap it already handles, and which any gesture code will hit: **LVGL raises
+`LV_EVENT_CLICKED` on the release that ends a swipe**, because press and release
+landed on the same object. Left alone, every swipe-to-open was followed
+immediately by a tap-to-close and the row snapped shut.
 
 ---
 
-## 5. Persistence
+## 5. Landscape is not optional
+
+**Every screen must work on its side.** Rotation is a system setting, not a
+per-app opt-in, so a screen that only adds up in portrait is broken — and it
+will be found by a user, because the simulator's smoke run now sweeps both
+orientations and will not.
+
+The numbers are what make this bite. Portrait gives an app **540 × 1092**;
+landscape gives **1168 × 392** once the status and nav bars are taken out. The
+height nearly triples in scarcity. A layout that comfortably stacks a heading,
+a control, a text field and two buttons in portrait has less than 400 px for the
+same in landscape.
+
+Three failures, all of which shipped:
+
+**Roots do not scroll unless you say so.** `os_core` hands out view roots with
+`LV_OBJ_FLAG_SCROLLABLE` cleared. The alarm editor is far taller than 392 px, so
+in landscape everything below the day circles was simply unreachable — no error,
+no clipping indicator, just content nobody could get to. If a screen can be
+taller than its root:
+
+```c
+lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+lv_obj_set_scroll_dir(root, LV_DIR_VER);
+```
+
+**Absolute offsets only add up at one aspect ratio.** The ringing-alarm screen
+placed its icon, its time and its buttons at fixed distances from the edges.
+In portrait it looked designed; in landscape the icon drew on top of the digits
+and the buttons ran off the bottom. Use a flex column and let the layout do the
+arithmetic, with a compact variant where the axis is tight:
+
+```c
+bool wide = lv_display_get_horizontal_resolution(NULL) >
+            lv_display_get_vertical_resolution(NULL);
+lv_obj_set_style_pad_row(root, wide ? 8 : 16, LV_PART_MAIN);
+lv_obj_set_size(button, wide ? LV_PCT(52) : LV_PCT(76), wide ? 52 : 78);
+```
+
+**A layout that must genuinely differ has to be rebuilt.** Reflowing is not
+always enough — the Compass moves its dial from centred to a left-hand column,
+which no amount of flex will do. Those apps rebuild on `LV_EVENT_SIZE_CHANGED`
+(see §1), and must delete any timer they created before building another.
+
+### Checking it
+
+`--smoke` runs its entire sweep twice, portrait and landscape, and fails on any
+container holding content past its bottom edge that cannot scroll to it:
+
+```
+E scroll: alarms has 4637 px below the fold and is not scrollable
+```
+
+That check found the alarm editor. It is not a substitute for looking: run
+`./sim/run.sh`, rotate under Settings → Display, and open the screen you wrote.
+
+## 6. Persistence
 
 Small settings go in NVS under a namespace named after the app:
 
@@ -261,7 +332,7 @@ succeeded — load into defaults that are already valid.
 
 ---
 
-## 6. Logic worth testing goes in its own component
+## 7. Logic worth testing goes in its own component
 
 Anything that is pure C — no LVGL, no ESP-IDF, no hardware — belongs in its own
 component with a host test in `test/host/`, run by `./test/host/run.sh`.
@@ -274,15 +345,7 @@ itself proves nothing.
 
 ---
 
-## 7. Before you call it done
-
-**Landscape is not a free rotation.** `os_core` hands out view roots with
-scrolling OFF, and a screen that fits in 1168 px of height has ~390 in
-landscape. Anything taller than its root needs
-`lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE)` — the alarm editor did not have
-it, so everything below the day circles was simply unreachable on its side.
-Screens laid out with absolute offsets have the same problem in a different
-shape: use flex and let it add up at both aspect ratios.
+## 8. Before you call it done
 
 ```bash
 ./test/host/run.sh                        # pure-C engines

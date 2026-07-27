@@ -1,6 +1,6 @@
 idf_component_register(
     SRCS "app_notes.c"
     INCLUDE_DIRS "include"
-    REQUIRES assets board lvgl__lvgl os_clipboard os_core os_haptic os_i18n
+    REQUIRES os_swipe assets board lvgl__lvgl os_clipboard os_core os_haptic os_i18n
              os_input os_list os_text os_time
 )
