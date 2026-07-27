@@ -94,6 +94,7 @@ static const char *slot_name(int slot)
 static lv_obj_t *s_root;
 static lv_obj_t *s_list;
 static lv_obj_t *s_ring;          /* the takeover screen; may outlive the app */
+static lv_timer_t *s_ring_timer;  /* keeps it in front of later arrivals    */
 static int       s_edit_index;    /* -1 while adding */
 static alarm_t   s_draft;
 
@@ -133,8 +134,26 @@ static void fmt_days(const alarm_t *a, char *buf, size_t n)
  * whatever was underneath — the lock screen or the launcher — exactly as it
  * was, which is what a phone does. */
 
+/* Staying on top is not a one-off. lv_layer_top() has other tenants — the lock
+ * screen, the notification banner, the keyboard — and whoever is created LAST
+ * is drawn last. Moving to the front once only wins against what already
+ * exists: let the screen time out while an alarm is ringing and the lock
+ * appears straight over it, which is exactly how "it does not come to the
+ * front" was reported. So the overlay re-asserts itself for as long as it is
+ * up. The check keeps it from invalidating the screen every tick. */
+static void ring_top_cb(lv_timer_t *t)
+{
+    (void)t;
+    if (!s_ring) return;
+    lv_obj_t *top = lv_layer_top();
+    uint32_t n = lv_obj_get_child_count(top);
+    if (n && lv_obj_get_child(top, n - 1) == s_ring) return;
+    lv_obj_move_foreground(s_ring);
+}
+
 static void ring_close(void)
 {
+    if (s_ring_timer) { lv_timer_delete(s_ring_timer); s_ring_timer = NULL; }
     if (s_ring) { lv_obj_delete(s_ring); s_ring = NULL; }
 }
 
@@ -203,6 +222,9 @@ static void ring_build(void *unused)
     snprintf(snz, sizeof(snz), "%s %d min", T(A_SNOOZE), svc_alarms_snooze_minutes());
     ring_button(s_ring, snz, 0x21262d, 0xe6edf3, -110, snooze_cb);
     ring_button(s_ring, T(A_DISMISS), 0xe5484d, 0xffffff, -20, dismiss_cb);
+
+    if (s_ring_timer) lv_timer_delete(s_ring_timer);
+    s_ring_timer = lv_timer_create(ring_top_cb, 200, NULL);
 }
 
 /* Called from the alarms task, so it cannot touch LVGL directly. */
@@ -501,6 +523,16 @@ static void on_create(lv_obj_t *root)
     build_list(root);
 }
 
+/* The editor is a pushed view, so coming back does NOT rebuild the root — the
+ * new alarm would simply not be in the list. */
+static void on_resume(void)
+{
+    if (!s_root) return;
+    lv_obj_clean(s_root);
+    s_list = NULL;
+    build_list(s_root);
+}
+
 static void on_destroy(void)
 {
     /* Deliberately NOT ring_close(): the takeover belongs to the service, not
@@ -518,6 +550,7 @@ static const os_app_t ALARMS_APP = {
     .color = 0xf59f0b,
     .on_create = on_create,
     .on_destroy = on_destroy,
+    .on_resume = on_resume,
 };
 
 void app_alarms_register(void)

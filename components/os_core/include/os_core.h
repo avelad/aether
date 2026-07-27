@@ -20,6 +20,15 @@ typedef struct os_app {
     bool        needs_gps;             /* unavailable while GPS is switched off  */
     void (*on_create)(lv_obj_t *root); /* build UI under `root`                 */
     void (*on_destroy)(void);          /* release resources                     */
+    /* Optional. Called when a pushed detail view is popped and the app's own
+     * root becomes visible again.
+     *
+     * os_view_pop() deletes the detail view and reveals the root EXACTLY as it
+     * was left — it does not re-run on_create, because that would build a
+     * second copy of everything. So an app whose root shows a list of things
+     * the detail view can change needs telling, or it shows a stale list: add
+     * an alarm, come back, and the new one is not there. */
+    void (*on_resume)(void);
 } os_app_t;
 
 /* Register an app (call before os_core_start; the descriptor must be static). */

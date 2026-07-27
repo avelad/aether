@@ -1,5 +1,7 @@
 #include "os_notify.h"
 
+#include "aether_font.h"
+
 #include "aether_icons.h"
 #include "os_haptic.h"
 
@@ -126,6 +128,9 @@ static void banner_show(const note_t *n)
     strlcpy(s_banner_app, n->app_id, sizeof s_banner_app);
 
     s_banner = lv_obj_create(lv_layer_top());
+    /* Same layer, same missing font inheritance — and a banner
+     * carries whatever title and body an app handed it. */
+    lv_obj_set_style_text_font(s_banner, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_width(s_banner, LV_PCT(94));
     lv_obj_set_height(s_banner, LV_SIZE_CONTENT);
     lv_obj_align(s_banner, LV_ALIGN_TOP_MID, 0, 34);
@@ -348,6 +353,11 @@ void os_notify_open_shade(void)
 
     s_shade = lv_obj_create(lv_layer_top());
     lv_obj_set_size(s_shade, LV_PCT(100), LV_PCT(100));
+    /* Pin the UI font for everything in here, the control-centre tiles
+     * included. lv_layer_top() does not inherit the display theme's font, so
+     * without this the shade falls back to LVGL's Montserrat, which carries no
+     * Latin-1 — and "Bloq. rotação" came out with two empty boxes in it. */
+    lv_obj_set_style_text_font(s_shade, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_shade, lv_color_hex(0x000000), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_shade, LV_OPA_40, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_shade, 0, LV_PART_MAIN);

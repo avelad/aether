@@ -78,6 +78,13 @@ static void on_resize(lv_event_t *ev)
 If `build_face` creates an `lv_timer`, it must delete the previous one first —
 otherwise every rotation leaves another ticker running.
 
+`on_resume()` is optional and fires when a pushed detail view is popped and the
+app's own root becomes visible again. **`os_view_pop()` does not re-run
+`on_create`** — that would build a second copy of everything — so it reveals the
+root exactly as it was left. An app whose root lists things the detail view can
+change needs this, or it shows a stale list: add an alarm, come back, and the
+new one is not there.
+
 ---
 
 ## 2. Text: six languages, always
@@ -175,6 +182,25 @@ bare `lv_obj` and `lv_buttonmatrix` do not.
 
 Also remember to tear overlays down in `on_destroy` — the top layer outlives
 the app root, so an overlay left behind survives into the next app.
+
+### The top layer has other tenants
+
+`lv_layer_top()` is shared by the lock screen, the notification banner and
+shade, the keyboard, and any app overlay. **Whoever is created last is drawn
+last**, so `lv_obj_move_foreground()` only wins against what already exists.
+
+If your overlay must stay on top for as long as it is up — a ringing alarm, say
+— it has to re-assert itself, because something else can appear underneath it in
+z-order terms and end up over it on screen. Let the screen time out while an
+alarm is ringing and the lock screen lands straight on top of it. A cheap timer
+that moves it forward when it is not already last is enough; check first so it
+does not invalidate the screen every tick.
+
+The same tenancy explains a second trap: **anything built on demand does not
+exist while it is closed**, so `--audit-fonts` cannot see it. The control
+centre shipped with `Bloq. rotação` in boxes for exactly that reason. The audit
+now opens the shade on purpose; if you add another on-demand surface, open it
+there too.
 
 ### Check it, do not hope
 

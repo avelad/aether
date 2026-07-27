@@ -221,6 +221,16 @@ int main(int argc, char **argv)
                 audit_obj(lv_screen_active(), a->id, LANGS[l]);
                 audit_obj(lv_layer_top(), a->id, LANGS[l]);
             }
+            /* The shade and its control centre only EXIST while open, so a
+             * sweep of lv_layer_top() with them closed sees nothing — which is
+             * exactly how "Bloq. rotação" shipped with two boxes in it. Open
+             * them and look. Anything else that is built on demand belongs
+             * here too. */
+            os_notify_open_shade();
+            for (int f = 0; f < 40; f++) { lv_timer_handler(); usleep(1000); }
+            audit_obj(lv_layer_top(), "control", LANGS[l]);
+            os_notify_toggle_shade();
+            for (int f = 0; f < 40; f++) { lv_timer_handler(); usleep(1000); }
         }
         printf(s_audit_bad ? "\nE audit: %d label(s) will draw a box.\n"
                            : "\nI audit: every label resolves every glyph (%d bad).\n",

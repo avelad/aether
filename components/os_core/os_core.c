@@ -146,6 +146,10 @@ void os_view_pop(void)
     s_stack[top].on_destroy = NULL;
     s_depth = top;
     update_navbar();
+    /* Back at the app's own root, which was never rebuilt — tell it, so a list
+     * the detail view just changed is not left showing yesterday's contents. */
+    if (s_depth == 1 && s_current != NULL && s_current->on_resume != NULL)
+        s_current->on_resume();
 }
 
 void os_app_home(void) { os_app_open("launcher"); }
