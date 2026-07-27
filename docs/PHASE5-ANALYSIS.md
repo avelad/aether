@@ -636,3 +636,115 @@ rejected.
   either into a shipped protocol is the expensive version.
 - The mode selector stays a small enumeration — `RID+scan` and `802.15.4` — not
   a boolean, and not one mode per feature.
+
+---
+
+## 9. How many apps, and which
+
+§8 established that Remote ID, BLE scanning and Wi-Fi survey are one reception
+filtered three ways. That is an *implementation* fact. It does not automatically
+mean one app, or three — so this section asks the UI question separately.
+
+### 9.1 The test used
+
+This OS already has a shape for each answer, and the question is which one a
+feature fits:
+
+| Shape | When it applies | Precedent here |
+|---|---|---|
+| **Its own app** | a distinct purpose, its own mental model, worth a Home tile | Compass, Maps, Alarms |
+| **A tab inside an app** | same mental model and same UI shape as its neighbour | GPS Info already uses `lv_tabview` |
+| **A service + notification** | it must work with the app closed, and mostly wants to *tell* you something | `svc_alarms`, `svc_timer` |
+
+Note the third is not an alternative to the first two — Alarms is a service
+*and* an app. The question is whether the screen is where the value is.
+
+### 9.2 Remote ID: its own app, as planned
+
+Not a tab on anything. It has:
+
+- a different subject — **aircraft**, not devices: an operator ID, a position, a
+  velocity, a track over time;
+- a **map overlay**, which nothing else here produces;
+- **regulatory meaning**, which is why the device has the feature at all;
+- **notifications** on a new aircraft, so it needs a service anyway.
+
+`svc_rid` + `app_remoteid`, exactly as ARCHITECTURE §8 already scopes it.
+
+### 9.3 BLE and Wi-Fi: **one** app, two tabs
+
+Both answer the same question — *what is transmitting around me?* — and both
+render the same way: a live list sorted by signal, with a detail view.
+
+| | BLE tab | Wi-Fi tab |
+|---|---|---|
+| row | name or address, RSSI, last seen | SSID, channel, RSSI, security |
+| detail | address, address type, manufacturer data, services, PHY | BSSID, channel, band, security, vendor |
+| sort | signal, or last seen | signal, or channel |
+
+Two apps whose rows differ only in which four fields they show would be two
+tiles teaching the same interaction twice. `lv_tabview` is already in the tree
+(GPS Info), the paged `os_list` already handles a list that grows without bound,
+and one app means one strings table in six languages instead of two.
+
+**Proposal: `app_scan`** — one tile, two tabs. It is the RF-tool counterpart to
+what Maps is for navigation.
+
+> A third tab is where an **802.15.4 sniffer** would land if the backlog item is
+> ever taken (ROADMAP backlog) — with the difference, from §8.3, that selecting
+> it has to *switch the C6's mode* and therefore stops Remote ID. That is a
+> meaningful asymmetry and the UI has to say so rather than silently trading one
+> for the other.
+
+### 9.4 Tracker detection: a **service**, surfaced in the BLE tab
+
+This is the one that looks like an app and is not.
+
+What it actually does is watch, for a long time, while you go about your day,
+and then **tell you something**. The screen is not where the value is — the
+notification is. Making it an app would mean the feature only works while you
+are staring at it, which is precisely when you do not need it.
+
+It also needs something no other scanner does: **the GNSS fix**. "This address
+has been near me for forty minutes" is weak; "…and I have moved three
+kilometres in that time" is the actual signal. That correlation belongs in a
+service that runs regardless of what is on screen.
+
+So: `svc_trackers`, with
+
+- a **toggle in Settings** (it is a background radio watch — the user must be
+  able to switch it off, exactly like the GPS toggle);
+- a **notification** when something has followed you, through `os_notify`;
+- **suspects flagged in `app_scan`'s BLE tab**, so the list you already have
+  gains a marker rather than a new screen growing beside it.
+
+> **Honest limitation to write into the UI, not discover:** modern trackers
+> rotate their Bluetooth address. Apple's separated-mode AirTags rotate slowly
+> enough to be caught this way, but a tracker that rotates every few minutes will
+> not be, and a detector that implies otherwise is worse than none. The same
+> sentence-on-screen rule as the Alarms "only while powered on" banner applies.
+
+### 9.5 The answer
+
+**Two new apps and two new services**, not four apps:
+
+| | Kind | Why |
+|---|---|---|
+| `app_remoteid` | app + `svc_rid` | distinct subject, map overlay, notifications |
+| `app_scan` | app, two tabs (BLE, Wi-Fi) | same question, same UI shape, one tile |
+| tracker detection | **`svc_trackers`** + Settings toggle + notification + a flag in the BLE tab | the value is the alert, not a screen |
+| 802.15.4 | *backlog* — a third tab, but it switches the C6's mode | §8.3 |
+
+Home goes from 17 tiles to 19. That no longer forces a regrouping the way it
+did when Alarms landed, because **B4 shipped**: the order is a stored
+permutation and anyone who dislikes where they fall can drag them.
+
+### 9.6 What this implies for the layers below
+
+- `svc_rid` should not be *only* RID. The stream carries BLE advertisements,
+  Beacons and ODID containers; the natural shape is one link consumer that fans
+  out to `aircraft_store`, a device table and a network table. Deciding that now
+  costs nothing; retrofitting it once `svc_rid` exists costs a rewrite.
+- `rid_link` needs the non-RID message types from the start (§8.5).
+- The C6 needs the dedupe/rate-limit policy from the start (§8.2), because the
+  P4 cannot fix a firehose after the fact.

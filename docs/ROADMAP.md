@@ -461,6 +461,13 @@ card UID; IR learns and replays a remote button.
   link bandwidth — the C6 must deduplicate and rate-limit before sending — which
   means `rid_link` needs message types for non-RID observations **from the
   start**.
+  > **Shape (§9):** *one* app — `app_scan`, with a Bluetooth tab and a Wi-Fi tab,
+  > since both answer "what is transmitting around me?" in the same list. Tracker
+  > detection is **not** an app: it is `svc_trackers` (a background watch that
+  > correlates a repeated address against the GNSS fix), a Settings toggle, a
+  > notification, and a flag on the row in the BLE tab. The value is the alert,
+  > not a screen. Its limitation — trackers that rotate their address quickly are
+  > not caught — belongs on screen, like the Alarms banner.
 
 - Meshtastic PKC DMs, multi-channel, telemetry (Phase 5 v2).
 - **Keyboard accessory RF apps:** the physical keyboard itself lands in Phase 1; still backlog are
