@@ -1,3 +1,4 @@
+#include "aether_font.h"
 #include "os_lock.h"
 
 #include <string.h>
@@ -207,7 +208,8 @@ static void show(void)
     lv_obj_set_style_text_font(s_clock, &lv_font_montserrat_48, LV_PART_MAIN);
     s_date = lv_label_create(s_overlay);
     lv_obj_set_style_text_color(s_date, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_date, &lv_font_montserrat_20, LV_PART_MAIN);
+    /* Localized: the date carries weekday and month names. */
+    lv_obj_set_style_text_font(s_date, &aether_font_16, LV_PART_MAIN);
 
     s_entry_len = 0;
     s_entry[0] = '\0';

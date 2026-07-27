@@ -3,6 +3,7 @@
  * the top and a grid of app icon tiles below, over a user-customizable background
  * colour (stored in NVS, set from Settings). Tapping a tile opens the app.
  */
+#include "aether_font.h"
 #include "app_launcher.h"
 
 #include <stdio.h>
@@ -129,7 +130,8 @@ static void on_create(lv_obj_t *root)
 
     s_date = lv_label_create(root);
     lv_obj_set_style_text_color(s_date, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_date, &lv_font_montserrat_20, LV_PART_MAIN);
+    /* Localized: the date carries weekday and month names. */
+    lv_obj_set_style_text_font(s_date, &aether_font_16, LV_PART_MAIN);
     lv_label_set_text(s_date, "");
 
     lv_obj_t *grid = lv_obj_create(root);

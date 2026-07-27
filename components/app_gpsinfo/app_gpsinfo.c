@@ -6,6 +6,7 @@
  * repositioned and shown/hidden, so a changing constellation never churns
  * LVGL objects.
  */
+#include "aether_font.h"
 #include "app_gpsinfo.h"
 
 #include <math.h>
@@ -322,7 +323,7 @@ static void build_status(lv_obj_t *tab)
     s_fix_lbl = lv_label_create(tab);
     lv_label_set_text(s_fix_lbl, T(G_SEARCHING));
     lv_obj_set_style_text_color(s_fix_lbl, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_fix_lbl, &lv_font_montserrat_20, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_fix_lbl, &aether_font_16, LV_PART_MAIN);
 
     lv_obj_t *card = lv_obj_create(tab);
     lv_obj_set_width(card, LV_PCT(100));

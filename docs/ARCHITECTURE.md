@@ -256,6 +256,11 @@ Dropped-from-`esp32-p4`: HTTP server, web SPA, MAVLink bridge, Ethernet, C6 OTA-
 Every app is a component that registers one descriptor. Apps never own the screen lifecycle;
 the launcher creates/destroys their root object and drives resume/pause.
 
+> **Writing one?** [APP-PATTERN.md](APP-PATTERN.md) is the working reference: the descriptor,
+> the six-language string table, which font a label may use, the `lv_layer_top()` font trap,
+> gesture bubbling, and what to run before calling it done. This section describes the
+> framework; that one describes how to use it without repeating a bug we have already shipped.
+
 ```c
 typedef enum { OS_TARGET_P4 = 1 << 0, OS_TARGET_P4_AIR = 1 << 1 } os_target_mask_t;
 

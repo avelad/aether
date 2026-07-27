@@ -14,6 +14,19 @@ and runs an open/back navigation sequence:
 ./sim/build/aether_sim --smoke
 ```
 
+`--audit-fonts` opens every app in all six languages and asks each label's font for every
+character it draws, following the fallback chain exactly as the renderer does. A missing
+glyph here is an empty box on the screen there — the bug that shipped three times before
+this existed. It must print `0 bad`:
+
+```bash
+./sim/build/aether_sim --audit-fonts
+```
+
+It only sees text actually on screen during the sweep, so a string behind a condition the
+simulator cannot reach still needs the rule applied by hand — see
+[../docs/APP-PATTERN.md](../docs/APP-PATTERN.md).
+
 `--frames N` renders N iterations and exits, for a quieter check:
 
 ```bash

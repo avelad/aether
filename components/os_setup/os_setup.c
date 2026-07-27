@@ -1,3 +1,4 @@
+#include "aether_font.h"
 #include "os_setup.h"
 
 #include <string.h>
@@ -131,7 +132,7 @@ static void title(lv_obj_t *p, const char *text)
     lv_obj_t *l = lv_label_create(p);
     lv_label_set_text(l, text);
     lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_20, LV_PART_MAIN);
+    lv_obj_set_style_text_font(l, &aether_font_16, LV_PART_MAIN);
 }
 
 static void subtitle(lv_obj_t *p, const char *text)

@@ -26,6 +26,7 @@
 #include <math.h>
 #include <stdio.h>
 
+#include "aether_font.h"
 #include "aether_icons.h"
 #include "board.h"
 #include "esp_timer.h"
@@ -207,7 +208,9 @@ static void update_cb(lv_timer_t *t)
     float tilt, dx, dy, roll, pitch;
     if (!read_angles(&tilt, &dx, &dy, &roll, &pitch)) {
         lv_label_set_text(s_deg, T(T_NOSENSOR));
-        lv_obj_set_style_text_font(s_deg, &lv_font_montserrat_20, LV_PART_MAIN);
+        /* Prose, so it needs the UI face: Montserrat has no accents, and this
+         * string carries one in four of the six languages. */
+        lv_obj_set_style_text_font(s_deg, &aether_font_16, LV_PART_MAIN);
         return;
     }
 
@@ -373,7 +376,7 @@ static void build_face(lv_obj_t *root)
     s_deg = lv_label_create(root);
     lv_obj_set_style_text_color(s_deg, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_text_font(s_deg, &lv_font_montserrat_48, LV_PART_MAIN);
-    lv_label_set_text(s_deg, "\xE2\x80\xA6");
+    lv_label_set_text(s_deg, "--\xC2\xB0");   /* Montserrat has no ellipsis */
     lv_obj_center(s_deg);
 
     s_hint = lv_label_create(root);

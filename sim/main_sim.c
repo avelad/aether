@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "lvgl.h"
+#include "misc/lv_text_private.h"   /* lv_text_encoded_next, for the font audit */
 #include "nvs_flash.h"
 
 #include "app_calculator.h"
@@ -129,16 +130,53 @@ static void start_shell(void)
 
 }
 
+/* --audit-fonts: open every app in every language and ask each label's font for
+ * every character it actually draws.
+ *
+ * This exists because the same bug has now landed three times — the converter's
+ * unit picker, the keyboard's accent popover, and the Level app's own sensor
+ * message — always the same shape: text that is fine in English, in a font that
+ * has no Latin-1, discovered by a human looking at a screenshot. The renderer
+ * answers this question with lv_font_get_glyph_dsc(), and so does this, walking
+ * the fallback chain exactly as the drawing code does. A missing glyph here is
+ * a box on the screen there. */
+static int s_audit_bad;
+
+static void audit_obj(lv_obj_t *o, const char *app, const char *lang)
+{
+    if (lv_obj_check_type(o, &lv_label_class)) {
+        const char *txt = lv_label_get_text(o);
+        const lv_font_t *font = lv_obj_get_style_text_font(o, LV_PART_MAIN);
+        if (txt && font) {
+            uint32_t i = 0;
+            while (txt[i]) {
+                uint32_t cp = lv_text_encoded_next(txt, &i);
+                if (cp < 0x20) continue;
+                lv_font_glyph_dsc_t g;
+                if (!lv_font_get_glyph_dsc(font, &g, cp, 0)) {
+                    printf("E font: %-10s %s  U+%04X missing  in \"%s\"\n",
+                           app, lang, cp, txt);
+                    s_audit_bad++;
+                    break;      /* one report per label is enough to act on */
+                }
+            }
+        }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+        audit_obj(lv_obj_get_child(o, i), app, lang);
+}
+
 /* --frames N renders N iterations and exits, so a build can be smoke-tested
  * without anyone watching the window. */
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
     long limit = 0;
-    bool smoke = false;
+    bool smoke = false, audit = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) limit = strtol(argv[i + 1], NULL, 10);
         if (!strcmp(argv[i], "--smoke")) smoke = true;
+        if (!strcmp(argv[i], "--audit-fonts")) audit = true;
     }
 
     nvs_flash_init();
@@ -162,6 +200,26 @@ int main(int argc, char **argv)
            sd ? "found" : "MISSING - run from the sim/ directory");
 
     os_setup_start(start_shell);
+
+    if (audit) {
+        for (int f = 0; f < 3000 && os_app_count() == 0; f++) { lv_timer_handler(); usleep(2000); }
+        if (os_app_count() == 0) { printf("E audit: shell never started\n"); return 1; }
+        static const char *const LANGS[] = {"EN", "ES", "FR", "DE", "IT", "PT"};
+        for (int l = 0; l < OS_LANG_COUNT; l++) {
+            os_i18n_set_lang((os_lang_t)l);
+            for (int i = 0; i < os_app_count(); i++) {
+                const os_app_t *a = os_app_at(i);
+                os_app_open(a->id);
+                for (int f = 0; f < 40; f++) { lv_timer_handler(); usleep(1000); }
+                audit_obj(lv_screen_active(), a->id, LANGS[l]);
+                audit_obj(lv_layer_top(), a->id, LANGS[l]);
+            }
+        }
+        printf(s_audit_bad ? "\nE audit: %d label(s) will draw a box.\n"
+                           : "\nI audit: every label resolves every glyph (%d bad).\n",
+               s_audit_bad);
+        return s_audit_bad ? 1 : 0;
+    }
 
     if (smoke) {
         /* The shell only exists after the splash timer fires, so wait for it

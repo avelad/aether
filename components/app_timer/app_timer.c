@@ -5,6 +5,7 @@
  * the app is closed, which is the only way a finish notification means
  * anything. Here we render its state and send it commands.
  */
+#include "aether_font.h"
 #include "app_timer.h"
 
 #include <stdio.h>
@@ -326,7 +327,8 @@ static void build_fired(void)
 
     lv_obj_t *msg = lv_label_create(stage);
     lv_label_set_text(msg, T(T_DONE));
-    lv_obj_set_style_text_font(msg, &lv_font_montserrat_28, LV_PART_MAIN);
+    /* T(T_DONE) is prose: the Spanish is "Se acabo el tiempo" with an acute. */
+    lv_obj_set_style_text_font(msg, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_style_text_color(msg, lv_color_hex(0xffffff), LV_PART_MAIN);
 
     lv_obj_t *row = button_row(s_root);

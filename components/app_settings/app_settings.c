@@ -2,6 +2,7 @@
  * Settings — an iOS-style list of sections; tapping a row pushes a detail view
  * (os_view_push). This app owns its strings (the OS only supplies the language).
  */
+#include "aether_font.h"
 #include "app_settings.h"
 
 #include <stdint.h>
@@ -1325,7 +1326,8 @@ static void on_create(lv_obj_t *root)
      * collected and never shown again. */
     lv_obj_t *dev = lv_label_create(root);
     lv_label_set_text(dev, os_setup_device_name());
-    lv_obj_set_style_text_font(dev, &lv_font_montserrat_28, LV_PART_MAIN);
+    /* The user typed this on a keyboard with accents and a symbol page. */
+    lv_obj_set_style_text_font(dev, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_style_text_color(dev, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_pad_left(dev, 4, LV_PART_MAIN);
     lv_obj_set_style_pad_bottom(dev, 6, LV_PART_MAIN);
