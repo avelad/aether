@@ -509,6 +509,10 @@ Three buckets, for a decision rather than a plan:
 
 **Future, and cheap because the groundwork is already there**
 
+> §8 sharpens this: the first two are not future *modes* at all. They receive
+> exactly what the Remote ID sniffer already receives and keep what it discards,
+> so they run **concurrently with Remote ID** rather than instead of it.
+
 - **BLE scanner + unwanted-tracker detection.** Reuses the extended scanning the
   RID sniffer needs; the marginal cost is an app and a strings table.
 - **Wi-Fi survey.** Same argument on the other radio.
@@ -539,3 +543,96 @@ Three buckets, for a decision rather than a plan:
   candidate third mode, so the mode selector is not designed as a boolean.
 - **ROADMAP backlog**: add the BLE scanner, tracker detection, Wi-Fi survey and
   802.15.4 sniffer, with this section as the rationale.
+
+---
+
+## 8. The BLE scanner and Wi-Fi survey are not modes — they are filters
+
+§7.3 filed "BLE scanner", "unwanted-tracker detection" and "Wi-Fi survey" under
+*future features*. That undersells them, and the reason is worth spelling out
+because it changes what they cost.
+
+### 8.1 They listen to exactly what Remote ID already listens to
+
+ARCHITECTURE §8 states what the sniffer firmware does:
+
+> Wi-Fi promiscuous (Beacon + NAN) and BLE ext-scan (legacy + Coded PHY),
+> extracts the OpenDroneID *container* bytes and forwards them over `rid_link`.
+
+Line up what each feature needs against that:
+
+| Feature | What it must receive | Already received by the RID sniffer? |
+|---|---|---|
+| Remote ID over BLE | advertisements carrying ASTM service data | — |
+| **BLE scanner** | **all** advertisements: address, RSSI, name, manufacturer data | **yes.** The radio already receives every advertisement; the sniffer discards the ones without ODID |
+| **Tracker detection** | the same advertisements, watched over time for one that follows you | **yes**, same stream |
+| Remote ID over Wi-Fi | Beacon frames with the ODID vendor IE, and NAN action frames | — |
+| **Wi-Fi survey** | Beacon frames: SSID, channel, RSSI, security | **yes.** A survey *is* a Beacon reader, and Beacons are already being captured and parsed |
+
+**Nothing new is received.** The radio work, the channel hopping and the scan
+windows are identical; what differs is which packets survive the filter. A BLE
+advertisement without ASTM service data is currently dropped on the floor — the
+scanner keeps it. A Beacon without the ODID IE is dropped — the survey keeps it.
+
+So these are not a fourth and fifth *mode* competing for the radio. They are
+**additional views on a stream the device is already paying for**, and they can
+run **with Remote ID active**, at the same time, which is the question that
+prompted this section.
+
+### 8.2 What it does cost — and it is not the radio
+
+Three real costs, none of them contention:
+
+1. **Link bandwidth.** In a busy street the ODID matches are a trickle and the
+   raw advertisement rate is a flood. Forwarding everything would swamp
+   `rid_link`. The C6 must **deduplicate and aggregate before sending**: one
+   record per device address, updated on change, rate-limited — not a firehose
+   of frames. That is a design constraint on the link protocol, and it should be
+   designed in from the start rather than discovered.
+2. **C6 RAM.** Device tables live on the sniffer side to do that deduplication.
+   Bounded tables with LRU eviction, the same shape as `aircraft_store`.
+3. **P4 storage and UI.** Another list, another detail view; the `os_list`
+   paging that Files and the Gallery already use handles the size.
+
+### 8.3 Where the free lunch ends: 802.15.4
+
+The concurrency argument above does **not** extend to the third radio. Wi-Fi and
+BLE share a 2.4 GHz front end and the C6 arbitrates between them — that is
+ordinary and already happening. 802.15.4 is a **separate protocol on the same
+front end**, and running it alongside Wi-Fi promiscuous capture means time-
+slicing the antenna between two unrelated jobs. Both degrade: the sniffer misses
+frames while the radio is on a Zigbee channel, and vice versa.
+
+So the split is:
+
+- **BLE scanner, tracker detection, Wi-Fi survey** — concurrent with Remote ID,
+  because they are the same reception filtered differently.
+- **802.15.4 sniffing** — a genuine third **mode**, mutually exclusive with the
+  other two, selected the same way (§1.1).
+
+### 8.4 And yes: BLE here is only ever a receiver
+
+Every BLE use proposed in §7 — Remote ID reception, the scanner, tracker
+detection — is **passive scanning**. The device never advertises, never
+connects, never pairs, never becomes a peripheral.
+
+That is deliberate and worth keeping as a rule rather than an accident:
+
+- nothing to pair, so no bonding database, no pairing UI, no key storage;
+- nothing transmitted, so no BLE qualification questions;
+- the device is invisible to what it observes, which is what a survey tool
+  should be.
+
+The one proposal that would have broken it — a GATT peripheral for a phone
+companion app — is rejected in §7.3, and this is a second reason to keep it
+rejected.
+
+### 8.5 What this changes
+
+- These three stop being "future modes" and become **apps on the existing
+  sniffer stream**, which makes them far cheaper than §7.3 implied.
+- The `rid_link` protocol needs **message types for non-RID observations** from
+  the start, and a **dedupe/rate-limit policy on the C6 side**. Retrofitting
+  either into a shipped protocol is the expensive version.
+- The mode selector stays a small enumeration — `RID+scan` and `802.15.4` — not
+  a boolean, and not one mode per feature.

@@ -440,6 +440,28 @@ card UID; IR learns and replays a remote button.
 
 ## Deferred / backlog
 
+- **IEEE 802.15.4 sniffer on the C6 — to analyse.** The co-processor has a third
+  radio (Thread / Zigbee / Matter-over-Thread) that appeared in no document until
+  [PHASE5-ANALYSIS.md](PHASE5-ANALYSIS.md) §7. A promiscuous 802.15.4 capture —
+  channel scan, PAN and device list — sits naturally beside the CC1101 (sub-GHz)
+  and nRF24 (2.4 GHz) on the keyboard accessory as a third band of the same tool.
+  It is a genuine third **mode**: unlike the BLE and Wi-Fi listeners below, it
+  cannot run alongside Remote ID, because 802.15.4 and Wi-Fi promiscuous capture
+  time-slice the same 2.4 GHz front end (§8.3). Analyse before committing: what a
+  useful capture UI looks like on a 540×1168 screen, and whether the C6 has the
+  RAM for a device table alongside the sniffer's.
+  > Rejected in the same analysis and not to be revisited without a change of
+  > purpose: Thread border router (stationary mains infrastructure, wrong device
+  > shape) and Matter controller (a product, not a feature).
+
+- **BLE scanner + unwanted-tracker detection, and Wi-Fi survey.** Cheaper than
+  they look: PHASE5-ANALYSIS §8 shows they receive *exactly* what the Remote ID
+  sniffer already receives and simply keep what it discards, so they run
+  concurrently with Remote ID rather than as separate modes. The real cost is
+  link bandwidth — the C6 must deduplicate and rate-limit before sending — which
+  means `rid_link` needs message types for non-RID observations **from the
+  start**.
+
 - Meshtastic PKC DMs, multi-channel, telemetry (Phase 5 v2).
 - **Keyboard accessory RF apps:** the physical keyboard itself lands in Phase 1; still backlog are
   the RF apps it unlocks on the base board — **sub-GHz (CC1101)**, **2.4 GHz (nRF24L01)**, and NFC
