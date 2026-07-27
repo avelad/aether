@@ -4,14 +4,21 @@
 One tile, fetched once, here -- never by the device. It gives the map something
 to show with no microSD and no network, which is otherwise a grey screen.
 
-Stored already decoded as RGB565 because that is exactly what the tile cache
-holds, so it needs no decoder and behaves identically on the board and in the
-simulator. The cost is 128 KB of flash.
+Stored as JPEG. It used to be baked as raw RGB565 -- 128 KB of flash -- for one
+stated reason: that needs no decoder, so it drew in the simulator too, where
+there was no hardware JPEG unit. The simulator has a software decoder now
+(TJPGD, which LVGL already vendors), so that reason is gone and the tile is
+kept in the same format as every other tile on the card, decoded through the
+same call. Roughly a tenth of the flash, and one code path instead of two.
+
+Quality is deliberately high and chroma subsampling off: this tile is roads and
+labels, where JPEG's usual corner-cutting shows up as smeared text.
 
 Map data (c) OpenStreetMap contributors, ODbL. See components/maptile/NOTICE.
 
     tools/gen-basetile.py            # downloads and regenerates
 """
+import io
 import pathlib
 import subprocess
 import sys
@@ -32,13 +39,9 @@ with tempfile.NamedTemporaryFile(suffix=".png") as tmp:
 if img.size != (256, 256):
     sys.exit(f"expected a 256x256 tile, got {img.size}")
 
-px = img.load()
-data = bytearray()
-for y in range(256):
-    for x in range(256):
-        r, g, b = px[x, y]
-        v = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
-        data += bytes((v & 0xFF, v >> 8))       # little-endian, as LVGL wants
+buf = io.BytesIO()
+img.save(buf, format="JPEG", quality=90, subsampling=0, optimize=True)
+data = buf.getvalue()
 
 rows = "\n".join("    " + " ".join("0x%02x," % b for b in data[i:i + 16])
                  for i in range(0, len(data), 16))
@@ -51,8 +54,13 @@ OUT.write_text(f"""\
  */
 #include "maptile.h"
 
-const uint8_t maptile_z0_rgb565[MAPTILE_BYTES] = {{
+const uint8_t maptile_z0_jpeg[] = {{
 {rows}
 }};
+
+/* Derived from the array itself, so the length can never drift from the data. */
+const unsigned maptile_z0_jpeg_len = sizeof maptile_z0_jpeg;
 """, encoding="utf-8")
-print(f"{OUT.relative_to(ROOT)}: {len(data)} bytes")
+raw = 256 * 256 * 2
+print(f"{OUT.relative_to(ROOT)}: {len(data)} bytes JPEG "
+      f"({100 * len(data) // raw}% of the {raw}-byte RGB565 it replaces)")

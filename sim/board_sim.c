@@ -19,6 +19,15 @@
 
 #include "board.h"
 #include "board_sim.h"
+#include "libs/tjpgd/tjpgd.h"
+
+/* Decoder plumbing: TJPGD hands the caller's pointer back through jd->device. */
+typedef struct {
+    const uint8_t *data;
+    size_t         len, pos;
+    uint8_t       *out;
+    uint32_t       w, h;
+} jpeg_src_t;
 
 static const board_info_t INFO = {
     .target = 0,
@@ -123,11 +132,79 @@ bool board_jpeg_encode_rgb565(const void *px, uint32_t w, uint32_t h,
 
 /* No hardware decoder here, so map tiles and JPEG photos will not draw. Said
  * plainly rather than faked: a grey tile is a truthful simulator. */
+/* The one fake that used to make a whole app untestable: with this returning
+ * false, Maps could draw nothing but the built-in tile, so panning, the LRU and
+ * every tile on the card went unexercised on the host.
+ *
+ * TJPGD does the work — the decoder LVGL already vendors and the simulator
+ * already compiles, so this costs no new dependency. It is a *software*
+ * decoder, which is the honest difference from the board: the P4 has a hardware
+ * JPEG unit and can hold a screenful of tiles at a pan, while this cannot. That
+ * gap is a performance one, not a correctness one, and performance was never
+ * something the simulator claimed to prove.
+ *
+ * TJPGD is configured (by LVGL, not by us) for RGB888 output, so the pixels are
+ * narrowed to RGB565 on the way out. */
+static size_t jpeg_in(JDEC *jd, uint8_t *buf, size_t n)
+{
+    jpeg_src_t *s = jd->device;
+    size_t left = s->len - s->pos;
+    if (n > left) n = left;
+    if (buf) memcpy(buf, s->data + s->pos, n);
+    s->pos += n;
+    return n;
+}
+
+static int jpeg_out(JDEC *jd, void *bitmap, JRECT *rect)
+{
+    jpeg_src_t *s = jd->device;
+    const uint8_t *px = bitmap;
+    for (uint16_t y = rect->top; y <= rect->bottom; y++) {
+        if (y >= s->h) break;
+        uint16_t *dst = (uint16_t *)s->out + (size_t)y * s->w + rect->left;
+        const uint8_t *row = px + (size_t)(y - rect->top) *
+                                  (size_t)(rect->right - rect->left + 1) * 3;
+        for (uint16_t x = rect->left; x <= rect->right; x++) {
+            if (x >= s->w) break;
+            /* TJPGD's "RGB888" is B,G,R in memory order — its YCbCr loop
+             * labels the three stores B, G, R in that sequence, and that
+             * matches LVGL's LV_COLOR_FORMAT_RGB888 rather than the name.
+             * Reading it as R,G,B compiles and decodes cleanly while swapping
+             * red and blue, which is invisible on greys and nearly invisible
+             * on the mostly-beige map tiles anyone would check first. */
+            *dst++ = (uint16_t)(((row[2] & 0xF8) << 8) |
+                                ((row[1] & 0xFC) << 3) |
+                                 (row[0] >> 3));
+            row += 3;
+        }
+    }
+    return 1;
+}
+
 bool board_jpeg_decode_rgb565(const void *jpeg, size_t len, uint8_t **out,
                               size_t *out_len, uint32_t *w, uint32_t *h)
 {
-    (void)jpeg; (void)len; (void)out; (void)out_len; (void)w; (void)h;
-    return false;
+    if (!jpeg || len == 0 || !out) return false;
+
+    uint8_t pool[8192];        /* TJPGD recommends 4 KB; double it for headroom */
+    JDEC jd;
+    jpeg_src_t src = {.data = jpeg, .len = len, .pos = 0};
+
+    if (jd_prepare(&jd, jpeg_in, pool, sizeof pool, &src) != JDR_OK) return false;
+
+    src.w = jd.width;
+    src.h = jd.height;
+    size_t n = (size_t)jd.width * (size_t)jd.height * 2;
+    src.out = malloc(n);
+    if (!src.out) return false;
+
+    if (jd_decomp(&jd, jpeg_out, 0) != JDR_OK) { free(src.out); return false; }
+
+    *out = src.out;
+    if (out_len) *out_len = n;
+    if (w) *w = jd.width;
+    if (h) *h = jd.height;
+    return true;
 }
 
 /* --- battery: plausible and slowly draining --------------------------- */

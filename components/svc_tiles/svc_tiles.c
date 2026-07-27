@@ -105,8 +105,14 @@ bool svc_tiles_online(void)
 static bool tile_on_card(int z, int x, int y)
 {
     char p[320];
-    snprintf(p, sizeof(p), "%s/%s/%d/%d/%d.jpg", MAPS_ROOT, s_source, z, x, y);
     struct stat st;
+    snprintf(p, sizeof(p), "%s/%s/%d/%d/%d.jpg", MAPS_ROOT, s_source, z, x, y);
+    if (stat(p, &st) == 0 && st.st_size > 0) return true;
+    /* A PNG the user put there themselves counts as having the tile. Maps will
+     * draw it (in software, slowly), and re-fetching ground someone already
+     * covers is exactly the kind of traffic the download policy exists to
+     * avoid — better a slow tile than a redundant download. */
+    snprintf(p, sizeof(p), "%s/%s/%d/%d/%d.png", MAPS_ROOT, s_source, z, x, y);
     return stat(p, &st) == 0 && st.st_size > 0;
 }
 

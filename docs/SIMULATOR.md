@@ -85,7 +85,21 @@ precisely the interactions where a 1-pixel cursor succeeds and a fingertip does 
 simulator will validate that selection *works*; it cannot validate that it is *usable*.
 
 **Everything physical**: panel colour and contrast, the synthesised tone through the ES8311,
-haptics, real GNSS, the camera, SD insertion and removal, and accelerometer rotation.
+haptics, real GNSS, the camera, and SD insertion and removal.
+
+**Not** the accelerometer any more, and **not** JPEG. Both used to sit in this list, and both
+turned out to be here because the fake was lazy rather than because the host lacked something:
+
+- the accelerometer stub reported a constant "flat on a table", so the Level app read a
+  permanent 0° — correct-looking and proof of nothing. Two angles on the arrow keys made every
+  attitude reproducible from a keypress;
+- `board_jpeg_decode_rgb565()` returned `false`, so Maps could draw nothing but its built-in
+  tile and the whole tile cache, LRU and pan path went unexercised. TJPGD — already vendored by
+  LVGL, already compiled here — decodes it in software.
+
+The honest difference that remains is **speed**: the P4 decodes JPEG in hardware and can take a
+screenful of tiles at a pan, and this cannot. That is a performance gap, which was never
+something this simulator claimed to close.
 
 So the rule has to be stated plainly and kept: **"works in the simulator" means the layout
 and the logic are right. It says nothing about whether it is fast enough, small enough, or

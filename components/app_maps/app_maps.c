@@ -1,11 +1,19 @@
 /*
- * Maps — offline slippy map from JPEG tiles on the microSD.
+ * Maps — offline slippy map from tiles on the microSD.
  *
  * Tiles live at /sdcard/maps/{source}/{z}/{x}/{y}.jpg (the standard slippy
  * layout, so any tile downloader produces a usable tree). They are decoded
  * with the P4's *hardware* JPEG decoder — a screenful is ~18 tiles and a
  * software decoder would not keep up — and kept in an LRU of decoded RGB565
  * buffers, so panning re-blits rather than re-decodes.
+ *
+ * PNG tiles are read too, from .png beside .jpg. They are NOT the preferred
+ * format and never will be: PNG has no hardware path on this chip, so each one
+ * goes through lodepng on the CPU and costs perhaps twenty times a JPEG, which
+ * is why the downloader still refuses to fetch them. But refusing to *display*
+ * them was a different decision wearing the same justification — plenty of tile
+ * sets exist only as PNG, and a card someone filled by hand deserves to draw,
+ * slowly, rather than show grey.
  *
  * Attribution: OSM's licence (ODbL) requires crediting contributors whenever
  * OSM-derived tiles are shown, however those tiles reached the card.
@@ -21,6 +29,7 @@
 
 #include "aether_icons.h"
 #include "board.h"
+#include "draw/lv_image_decoder_private.h"   /* dsc.decoded — the pixels we want */
 #include "maptile.h"
 #include "esp_heap_caps.h"
 #include "os_core.h"
@@ -106,15 +115,85 @@ static tile_t *cache_slot(void)
     return victim;
 }
 
+/* Decode a PNG tile to RGB565 on the CPU, through LVGL's lodepng.
+ *
+ * There is no hardware path for PNG on this chip, so this is as slow as it
+ * sounds and is the reason the tile downloader still rejects PNG: filling a
+ * card with them over the network would be a trap. Reading one that is already
+ * there is a different matter, and the LRU means each tile pays this once.
+ *
+ * lodepng hands back 8-bit-per-channel pixels; narrowing to RGB565 here keeps
+ * every tile in the cache one format wide, whatever it arrived as. */
+static bool png_decode_rgb565(const uint8_t *raw, size_t len, uint8_t **out,
+                              size_t *out_len, uint32_t *w, uint32_t *h)
+{
+    lv_image_dsc_t src = {0};
+    src.header.magic = LV_IMAGE_HEADER_MAGIC;
+    src.header.cf    = LV_COLOR_FORMAT_RAW;
+    src.data         = raw;
+    src.data_size    = (uint32_t)len;
+
+    lv_image_decoder_dsc_t dsc;
+    if (lv_image_decoder_open(&dsc, &src, NULL) != LV_RESULT_OK) return false;
+
+    const lv_draw_buf_t *db = dsc.decoded;
+    if (!db || !db->data) { lv_image_decoder_close(&dsc); return false; }
+
+    uint32_t iw = db->header.w, ih = db->header.h;
+    uint32_t stride = db->header.stride;
+    lv_color_format_t cf = db->header.cf;
+    uint8_t bpp = (cf == LV_COLOR_FORMAT_ARGB8888 || cf == LV_COLOR_FORMAT_XRGB8888) ? 4
+                : (cf == LV_COLOR_FORMAT_RGB888) ? 3
+                : (cf == LV_COLOR_FORMAT_RGB565) ? 2 : 0;
+    if (bpp == 0 || iw == 0 || ih == 0) { lv_image_decoder_close(&dsc); return false; }
+
+    uint8_t *px = heap_caps_malloc((size_t)iw * ih * 2, MALLOC_CAP_SPIRAM);
+    if (!px) px = malloc((size_t)iw * ih * 2);
+    if (!px) { lv_image_decoder_close(&dsc); return false; }
+
+    for (uint32_t yy = 0; yy < ih; yy++) {
+        const uint8_t *s = db->data + (size_t)yy * stride;
+        uint16_t *d = (uint16_t *)px + (size_t)yy * iw;
+        for (uint32_t xx = 0; xx < iw; xx++) {
+            uint16_t v;
+            if (bpp == 2) {
+                v = (uint16_t)(s[0] | (s[1] << 8));   /* already RGB565 */
+            } else {
+                /* LVGL orders these channels blue, green, red in memory. */
+                v = (uint16_t)(((s[2] & 0xF8) << 8) |
+                               ((s[1] & 0xFC) << 3) |
+                                (s[0] >> 3));
+            }
+            *d++ = v;
+            s += bpp;
+        }
+    }
+
+    lv_image_decoder_close(&dsc);
+    *out = px;
+    if (out_len) *out_len = (size_t)iw * ih * 2;
+    if (w) *w = iw;
+    if (h) *h = ih;
+    return true;
+}
+
 /* Load and decode one tile, or NULL when the card has no such tile. */
 static tile_t *tile_get(int z, int x, int y)
 {
     tile_t *hit = cache_find(z, x, y);
     if (hit) return hit;
 
+    /* JPEG first — it is the format the hardware decoder eats and the only one
+     * the downloader will write. PNG is the fallback for a hand-filled card. */
+    bool is_png = false;
     char path[PATHBUF];
     snprintf(path, sizeof(path), "%s/%s/%d/%d/%d.jpg", MAPS_ROOT, s_source, z, x, y);
     FILE *f = fopen(path, "rb");
+    if (!f) {
+        snprintf(path, sizeof(path), "%s/%s/%d/%d/%d.png", MAPS_ROOT, s_source, z, x, y);
+        f = fopen(path, "rb");
+        is_png = (f != NULL);
+    }
 
     if (!f) {
         /* The one tile that ships in the firmware. Without it a device with no
@@ -123,14 +202,17 @@ static tile_t *tile_get(int z, int x, int y)
          * since it may come from a different style. */
         if (z != 0 || x != 0 || y != 0) return NULL;
 
-        uint8_t *px = malloc(MAPTILE_BYTES);
-        if (!px) return NULL;
-        memcpy(px, maptile_z0_rgb565, MAPTILE_BYTES);
+        uint8_t *px = NULL;
+        size_t px_len = 0;
+        uint32_t bw = 0, bh = 0;
+        if (!board_jpeg_decode_rgb565(maptile_z0_jpeg, maptile_z0_jpeg_len,
+                                      &px, &px_len, &bw, &bh)) return NULL;
+        if (bw != TILE_PX || bh != TILE_PX) { free(px); return NULL; }
 
         tile_t *slot = cache_slot();
         slot->z = 0; slot->x = 0; slot->y = 0;
         slot->pixels = px;
-        slot->len = MAPTILE_BYTES;
+        slot->len = px_len;
         slot->used = ++s_clock;
         slot->valid = true;
         return slot;
@@ -151,7 +233,8 @@ static tile_t *tile_get(int z, int x, int y)
     size_t px_len = 0;
     uint32_t w = 0, h = 0;
     bool ok = (got == (size_t)len) &&
-              board_jpeg_decode_rgb565(raw, got, &px, &px_len, &w, &h);
+              (is_png ? png_decode_rgb565(raw, got, &px, &px_len, &w, &h)
+                      : board_jpeg_decode_rgb565(raw, got, &px, &px_len, &w, &h));
     free(raw);
     if (!ok) return NULL;
     if (w != TILE_PX || h != TILE_PX) { free(px); return NULL; }
