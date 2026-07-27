@@ -135,9 +135,10 @@ it**; the compatibility is worth more than the bytes.
 ### 3.1 What the flash is for
 
 4 MB is generous for the co-processor's own needs and the pressure on it comes
-entirely from **its own OTA slots** (§4.3), not from the modes. A plausible
-layout is two app slots of ~1.8 MB plus NVS. That leaves little spare, which
-answers the temptation below before it is raised.
+entirely from **its own OTA slots** (§4.3), not from the modes. §6.1 works the
+layout out exactly: after the bootloader, table, NVS, otadata and phy_init,
+**1.875 MB per app slot** is what is actually left. That leaves little spare,
+which answers the temptation below before it is raised.
 
 ### 3.2 Wi-Fi passwords on the C6: **no**
 
@@ -275,6 +276,9 @@ Points worth deciding up front rather than discovering:
 | Mode flag? | **Possibly none** — negotiate over the link at boot, no strap, no C6 state, no reboot. Fallback is a reset plus the same negotiation. |
 | Wi-Fi passwords on the C6? | **No.** The P4 owns user data; the C6 is the chip that gets reflashed independently. |
 | Update from the internet via SD? | **Not today.** Two blockers: the P4 has no second app slot, and the P4 cannot put the C6 in download mode. Both fixable; the first needs a repartition decided before shipping. |
+| C6 slots of 2 + 2 MB? | **No — 1.875 + 1.875.** A 4 MB part is not 4 MB of app slots (§6.1). |
+| A `+2 MB` P4 partition for the C6 image? | **Not as a partition.** Same guarantee as a file in `storage`, without freezing 2 MB (§6.2). |
+| Is a 4 MB P4 slot enough with Phase 6? | **Yes** — 2.45–2.75 MB projected, 61–69 % used, measured basis in §6.3. |
 
 ### Changes this implies to documents already written
 
@@ -291,3 +295,112 @@ Everything above is reasoning over wiring and measured sizes. **Nothing here has
 been tried on a board**, and three of the claims — the SDIO2/SDIO1 coexistence,
 the runtime Wi-Fi mode switch, and the combined image size — are the kind that
 only hardware settles.
+
+---
+
+## 6. Sizing it properly — with Phase 6 counted in
+
+Three follow-up questions, and two of them contained an arithmetic slip worth
+catching before it became a partition table.
+
+### 6.1 The C6 is **not** 2 + 2 — it cannot be
+
+A 4 MB part does not hold two 2 MB app slots, because the app slots are not all
+of the flash:
+
+```
+bootloader        0x000000 .. 0x008000     32 KB
+partition table   0x008000 .. 0x009000      4 KB
+nvs               0x009000 .. 0x00F000     24 KB
+otadata           0x00F000 .. 0x011000      8 KB
+phy_init          0x011000 .. 0x012000      4 KB
+                  -> first 64 KB-aligned app offset is 0x020000
+```
+
+That leaves **3.88 MB for two slots — 1.94 MB each**. A clean 2 + 2 overshoots
+by exactly 128 KB. The honest layout is **1.875 MB (0x1E0000) per slot**, which
+rounds cleanly and leaves a little slack at the end.
+
+So the real question for the C6 firmware is not "does 2 MB fit" but **"does the
+combined image fit in 1.875 MB"**. That is the single most important number to
+measure before writing any of it, and §1 argues it should — the Wi-Fi and BT
+stacks are shared, and the delta is application logic.
+
+### 6.2 The P4 does **not** need a `+2` partition for the C6 image
+
+The proposal was `4 + 4 + 2 + 5.8`, the `+2` being somewhere to hold the C6
+image on the way to the co-processor. The arithmetic works (10 MB of app and
+co-processor plus ~0.14 MB of overhead leaves ~5.8 MB), but a **partition is the
+wrong shape** for it.
+
+A partition is a *fixed reservation*. The C6 image is a file: it has a size, it
+gets replaced, and between updates the space is doing nothing. We already have
+7.81 MB of power-fail-safe LittleFS in `storage`, which Alarms proved out. Put
+the image there:
+
+| | reserved partition | file in `storage` |
+|---|---|---|
+| costs | 2 MB, always | the image's actual size, only while present |
+| leftover space | unusable | map tiles, notes, anything |
+| replacing it | needs a fixed size forever | write and rename, atomically |
+| survives without a microSD | yes | yes |
+| version-paired with the P4 app | yes | yes |
+
+The one thing a partition buys is not needing a filesystem to read it — but that
+filesystem was chosen for power-fail safety and already holds the alarms. The
+image is also verifiable by hash before use, so a corrupt read is caught either
+way.
+
+**Recommendation: `4 + 4 + 7.81`, with the C6 image shipped as a file in
+`storage`.** That keeps the version pairing §4.3 asks for — the P4 update writes
+both, so they can never drift — without freezing 2 MB into the layout.
+
+### 6.3 Is 4 MB enough once Phase 5 *and* Phase 6 land?
+
+Measured, not guessed. The app is **2,062,768 bytes today**, and the parts that
+Phases 5 and 6 are usually assumed to add are largely **already linked**:
+
+| Already paid for | Flash | Needed by |
+|---|---|---|
+| mbedTLS + mbedcrypto | **326 KB** | Meshtastic AES-CTR — already here for TLS |
+| RadioLib | 19.7 KB (stub) | Meshtastic SX1262 — the library is vendored and linked |
+| lwIP | 163 KB | already here for Ethernet; Wi-Fi reuses it |
+| LVGL | 464 KB | every UI, including the new apps |
+
+So the marginal cost is the application code, and our own 49 components total
+just **295 KB** between them — a whole app averages ~15 KB.
+
+| To add | Estimate | Basis |
+|---|---|---|
+| opendroneid + aircraft_store + `svc_rid` | 60–90 KB | parsing tables and a store |
+| `app_remoteid` | ~25 KB | `app_settings` is 22 KB and is our largest |
+| esp-hosted + `esp_wifi_remote` on the host | 100–200 KB | an RPC shim; the driver lives on the C6 |
+| Wi-Fi setup screens | ~25 KB | a list, a keyboard field, saved networks |
+| nanopb + the Meshtastic subset protobufs | 80–200 KB | generated code, and the range is the subset's width |
+| RadioLib SX1262 driver, pulled in properly | 40–80 KB | currently only a stub is linked |
+| `svc_mesh` router + NodeDB | ~40 KB | crypto already paid |
+| `app_mesh` | ~25 KB | comparable to the others |
+| **Total** | **395–685 KB** | |
+
+That puts the P4 app at **2.45 – 2.75 MB**, or **61–69 % of a 4 MB slot**, with
+roughly **1.25 MB of headroom** left for Phase 8 (NFC, IR) and the keyboard RF
+apps.
+
+**4 MB is viable.** 5 MB slots would leave more room but cost 2 MB of `storage`,
+and storage is what map tiles actually consume — a single z14 city is thousands
+of tiles. Prefer the headroom where it gets used.
+
+> The widest band above is the Meshtastic protobufs, and it is the one to narrow
+> first: taking all of the official `.proto` files generates far more code than a
+> messaging client needs. ARCHITECTURE §9 already scopes v1 to one PSK channel,
+> text, and a node list — generate only those messages.
+
+### 6.4 Found while measuring: 43 KB of SPIFFS nobody uses
+
+`libspiffs` is linked at **43.1 KB** even though `storage` is LittleFS and no
+source of ours mentions SPIFFS. The map file names the culprit: the vendored
+LILYGO driver calls `esp_spiffs_info` from `t_display_p4_driver.cpp`.
+
+Not actionable without patching a managed component, and not urgent at 43 KB —
+but it is 43 KB of a 4 MB slot spent on a filesystem we deliberately moved away
+from, and worth revisiting if the budget ever tightens.
