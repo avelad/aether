@@ -328,6 +328,20 @@ what the user arranged.
 Worth doing after hardware, not before: dragging is exactly the interaction a
 mouse validates badly and a thumb decides.
 
+> **Built** anyway, on request. The mechanics are verified by driving real
+> drags in the simulator — a tile moves slot, the arrangement survives
+> reopening, a stored order naming apps that no longer exist is skipped and one
+> missing newly-added apps appends them rather than scrambling. What is NOT
+> verified, and what the caveat above was about, is whether the long-press
+> threshold, the 1.1x lift and the slot-snapping *feel* right under a thumb.
+> That is still a hardware question.
+>
+> Three LVGL behaviours had to be suppressed for a drag to survive at all, none
+> of them obvious: the grid scrolling instead of the tile moving, the scroll
+> CHAIN handing the press to an ancestor after three pixels, and — past 50 px —
+> the movement becoming a gesture that bubbled to the shell, where a rightward
+> flick means "go back" and rebuilt Home mid-drag.
+
 ---
 
 ## Phase 5 — Remote ID (+ C6 dual-mode)  ⚙️ 🟠
