@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "lvgl.h"
@@ -45,6 +46,7 @@
 #include "os_ui.h"
 
 void os_ui_sim_pump(void);
+#include "svc_alarms.h"
 #include "svc_gnss.h"
 #include "svc_net.h"
 #include "svc_tiles.h"
@@ -128,6 +130,7 @@ static void start_shell(void)
     svc_tiles_init();
     svc_gnss_start();
     svc_timer_init();
+    svc_alarms_init();  /* alarms ring with the app closed */
 
 }
 
