@@ -776,6 +776,63 @@ extern "C" bool board_rtc_write(const board_rtc_time_t *t)
 #endif
 }
 
+/* --- RTC hardware alarm ---
+ * One alarm in the chip, so svc_alarms re-arms it for the next of its 24 every
+ * time one fires. See the header for what this does and does not buy. */
+extern "C" bool board_rtc_alarm_set(int hour, int minute, int wday, bool use_wday)
+{
+#if BOARD_IS_BASE
+    auto &d = Driver::GetInstance();
+    if (!d.chip().pcf8563) return false;
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return false;
+    if (use_wday && (wday < 0 || wday > 6)) return false;
+
+    cpp_bus_driver::Pcf8563x::TimeAlarm a;
+    a.minute.value = (uint8_t)minute;
+    a.minute.alarm_flag = true;
+    a.hour.value = (uint8_t)hour;
+    a.hour.alarm_flag = true;
+    /* Day-of-month stays off: the chip cannot express "the 3rd of next month"
+     * any better than "every 3rd", and the schedule we care about is weekly. */
+    a.day.alarm_flag = false;
+    if (use_wday) {
+        a.week.value = (cpp_bus_driver::Pcf8563x::Week)wday;   /* 0 = Sunday, as ours */
+        a.week.alarm_flag = true;
+    } else {
+        a.week.alarm_flag = false;
+    }
+
+    d.chip().pcf8563->ClearScheduledAlarmFlag();   /* never inherit a stale match */
+    return d.chip().pcf8563->RunScheduledAlarm(a);
+#else
+    (void)hour; (void)minute; (void)wday; (void)use_wday;
+    return false;
+#endif
+}
+
+extern "C" bool board_rtc_alarm_clear(void)
+{
+#if BOARD_IS_BASE
+    auto &d = Driver::GetInstance();
+    if (!d.chip().pcf8563) return false;
+    d.chip().pcf8563->ClearScheduledAlarmFlag();
+    return d.chip().pcf8563->StopScheduledAlarm();
+#else
+    return false;
+#endif
+}
+
+extern "C" bool board_rtc_alarm_fired(void)
+{
+#if BOARD_IS_BASE
+    auto &d = Driver::GetInstance();
+    if (!d.chip().pcf8563) return false;
+    return d.chip().pcf8563->CheckScheduledAlarmFlag();
+#else
+    return false;
+#endif
+}
+
 extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
                                          uint8_t **out, size_t *out_len,
                                          uint32_t *w, uint32_t *h)

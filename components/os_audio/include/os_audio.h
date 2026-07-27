@@ -49,6 +49,14 @@ void os_audio_alert_start(void);
 void os_audio_alert_stop(void);
 bool os_audio_alert_active(void);
 
+/* Same tone, but it rings through Silent — for alarms only.
+ *
+ * The one deliberate hole in the ringer policy, and narrow on purpose: someone
+ * who sets a 06:45 alarm and then flicks the ringer to Silent for a meeting has
+ * not asked to sleep in. Every other alert keeps obeying the switch. Stop it
+ * with os_audio_alert_stop() like any other. */
+void os_audio_alarm_start(void);
+
 #ifdef __cplusplus
 }
 #endif

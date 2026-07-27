@@ -88,6 +88,40 @@ typedef struct {
     int hour, minute, second;
 } board_rtc_time_t;
 
+/* ---- RTC hardware alarm ----
+ *
+ * The PCF8563 can match a minute, an hour, a day-of-month and a weekday, and
+ * pull its INT line when they all agree. On this board that line runs
+ *
+ *     PCF8563 INT -> XL9535 expander IO12 -> expander INT -> P4 GPIO 5
+ *
+ * so an interrupt does reach the SoC, but only through an I2C read to find out
+ * which expander pin caused it.
+ *
+ * What this buys today is a BACKSTOP, not the thing everyone assumes. The chip
+ * holds exactly ONE alarm, so the service re-arms it in software for whichever
+ * of its 24 is next; it matches a weekday or a date but never a full future
+ * date; and above all THERE IS NO SLEEP in this firmware, so an alarm still
+ * only rings while the device is powered. What it does give is a second,
+ * battery-backed opinion about the time that survives the system clock being
+ * yanked by SNTP or a GNSS fix — and the wiring a future sleep-wake path needs,
+ * since GPIO 5 can serve as a wake source.
+ *
+ * Do not promise power-off alarms on the strength of these three calls. */
+
+/* Arm the alarm for the next hour:minute, on `wday` (0 = Sunday) when
+ * `use_wday` is true, or on any day when it is false. Replaces any previous
+ * alarm — there is only one. False if there is no RTC. */
+bool board_rtc_alarm_set(int hour, int minute, int wday, bool use_wday);
+
+/* Disarm. Safe to call when nothing is armed. */
+bool board_rtc_alarm_clear(void);
+
+/* True once the alarm has matched. Latched in the chip until it is cleared, so
+ * a poll cannot miss it; clearing is the caller's job via board_rtc_alarm_clear
+ * or by arming the next one. */
+bool board_rtc_alarm_fired(void);
+
 bool board_rtc_available(void);
 /* False when unavailable, when the chip flags its time as untrustworthy, or
  * when the fields read back implausible. */

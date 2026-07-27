@@ -149,10 +149,11 @@ static void alert_task(void *arg)
     vTaskDelete(NULL);
 }
 
-void os_audio_alert_start(void)
+static void alert_begin(bool force)
 {
     if (s_alert_task) return;
-    if (!os_audio_sound_allowed()) return;   /* Vibrate and Silent stay quiet */
+    /* Vibrate and Silent stay quiet — unless the caller is an alarm clock. */
+    if (!force && !os_audio_sound_allowed()) return;
     if (!board_audio_ready()) return;
     s_alert_run = true;
     if (xTaskCreate(alert_task, "alert", 3072, NULL, 4, &s_alert_task) != pdPASS) {
@@ -160,6 +161,17 @@ void os_audio_alert_start(void)
         s_alert_task = NULL;
     }
 }
+
+void os_audio_alert_start(void) { alert_begin(false); }
+
+/* An alarm rings through Silent, the way every phone does.
+ *
+ * This is the one deliberate hole in the ringer policy, and it is narrow on
+ * purpose: someone who sets a 06:45 alarm and then flicks the ringer to Silent
+ * to get through a meeting has not asked to sleep in. Every other alert — the
+ * timer, notifications — still goes through os_audio_alert_start() and still
+ * obeys the switch. */
+void os_audio_alarm_start(void) { alert_begin(true); }
 
 void os_audio_alert_stop(void) { s_alert_run = false; }
 

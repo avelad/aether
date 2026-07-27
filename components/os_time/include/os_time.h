@@ -65,11 +65,18 @@ const char *os_time_month_abbr(int month);
 const char *os_time_weekday_name(int weekday);
 const char *os_time_weekday_short(int weekday);
 
-/* First column of a calendar week for the current language: 0 = Monday,
- * 6 = Sunday. A locale rule, not a preference — every language we ship starts
- * on Monday; Sunday-first is a US convention. This is a function so adding
- * en-US later is a table entry, not a rebuild. */
+/* First column of a calendar week: 0 = Monday, 6 = Sunday.
+ *
+ * A REGION rule, not a language one — which is why it is a setting rather than
+ * a table keyed on the language. The same language splits both ways: en-GB
+ * starts Monday and en-US Sunday, pt-PT Monday and pt-BR Sunday, es-ES Monday
+ * and es-MX Sunday. No language we ship can decide this on its own. */
 int os_time_week_start(void);
+
+/* The preference behind it: -1 = automatic (follow the language, which for
+ * every language we ship means Monday), 0 = Monday, 6 = Sunday. */
+int  os_time_week_start_pref(void);
+void os_time_set_week_start(int pref);
 
 /* Format the current time / date into buf, honoring the prefs + timezone. */
 void os_time_clock(char *buf, size_t n);

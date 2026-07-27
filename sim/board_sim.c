@@ -85,6 +85,58 @@ bool board_rtc_read(board_rtc_time_t *out)
     return true;
 }
 
+/* The RTC's hardware alarm, emulated by actually comparing against the clock
+ * rather than by returning false.
+ *
+ * A stub that never fires would let svc_alarms arm the chip, poll it forever
+ * and look correct, because on the host its esp_timer path fires anyway — the
+ * hardware backstop would be the one thing never exercised. This matches the
+ * PCF8563's real semantics: minute and hour always compared, weekday optional,
+ * and the match LATCHES until something clears it, so a slow poll cannot miss
+ * the minute. */
+static bool s_rtc_alarm_armed;
+static bool s_rtc_alarm_latched;
+static int  s_rtc_alarm_h, s_rtc_alarm_m, s_rtc_alarm_wday;
+static bool s_rtc_alarm_use_wday;
+
+bool board_rtc_alarm_set(int hour, int minute, int wday, bool use_wday)
+{
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return false;
+    if (use_wday && (wday < 0 || wday > 6)) return false;
+    s_rtc_alarm_h = hour;
+    s_rtc_alarm_m = minute;
+    s_rtc_alarm_wday = wday;
+    s_rtc_alarm_use_wday = use_wday;
+    s_rtc_alarm_armed = true;
+    s_rtc_alarm_latched = false;
+    printf("I sim: RTC alarm armed for %02d:%02d%s\n", hour, minute,
+           use_wday ? " on one weekday" : " daily");
+    return true;
+}
+
+bool board_rtc_alarm_clear(void)
+{
+    s_rtc_alarm_armed = false;
+    s_rtc_alarm_latched = false;
+    return true;
+}
+
+bool board_rtc_alarm_fired(void)
+{
+    if (!s_rtc_alarm_armed) return false;
+    if (s_rtc_alarm_latched) return true;     /* latched, as the chip does */
+
+    time_t now = time(NULL);
+    struct tm lt;
+    localtime_r(&now, &lt);
+    if (lt.tm_hour != s_rtc_alarm_h || lt.tm_min != s_rtc_alarm_m) return false;
+    if (s_rtc_alarm_use_wday && lt.tm_wday != s_rtc_alarm_wday) return false;
+
+    s_rtc_alarm_latched = true;
+    printf("I sim: RTC alarm matched %02d:%02d\n", lt.tm_hour, lt.tm_min);
+    return true;
+}
+
 bool board_rtc_write(const board_rtc_time_t *t) { (void)t; return true; }
 
 /* --- GNSS: a canned capture, replayed --------------------------------- */

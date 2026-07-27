@@ -96,6 +96,8 @@ static const char *const DAYS_SHORT[OS_LANG_COUNT][7] = {
 
 static bool          s_h24 = true;
 static os_date_fmt_t s_datefmt = OS_DATE_DMY;
+/* -1 = follow the language; 0 = Monday; 6 = Sunday. */
+static int s_week_start = -1;
 static char          s_tz[48] = "UTC0";
 static char          s_tzlabel[24] = "UTC";
 static bool          s_clock_set;
@@ -108,6 +110,7 @@ static void save(void)
     if (nvs_open("time", NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_i32(h, "h24", s_h24 ? 1 : 0);
         nvs_set_i32(h, "datefmt", (int32_t)s_datefmt);
+        nvs_set_i32(h, "wkstart", (int32_t)s_week_start);
         nvs_set_str(h, "tz", s_tz);
         nvs_set_str(h, "tzlabel", s_tzlabel);
         nvs_commit(h);
@@ -129,6 +132,8 @@ void os_time_init(void)
         if (nvs_get_i32(h, "h24", &v) == ESP_OK) s_h24 = v != 0;
         if (nvs_get_i32(h, "datefmt", &v) == ESP_OK && v >= 0 && v < OS_DATE_COUNT)
             s_datefmt = (os_date_fmt_t)v;
+        if (nvs_get_i32(h, "wkstart", &v) == ESP_OK && (v == -1 || v == 0 || v == 6))
+            s_week_start = v;
         size_t n = sizeof(s_tz);
         nvs_get_str(h, "tz", s_tz, &n);
         n = sizeof(s_tzlabel);
@@ -240,8 +245,23 @@ const char *os_time_weekday_short(int w)
 
 int os_time_week_start(void)
 {
-    /* All six languages we ship start the week on Monday. */
+    /* A REGION rule, not a language one, which is why it is a setting and not a
+     * table keyed on os_i18n_lang(). The same language splits both ways: en-GB
+     * starts Monday and en-US Sunday, pt-PT Monday and pt-BR Sunday, es-ES
+     * Monday and es-MX Sunday. No language we ship can decide this on its own.
+     *
+     * Automatic keeps the old behaviour — every language we ship is written in
+     * its Monday-first form — and anyone the default is wrong for can say so. */
+    if (s_week_start == 0 || s_week_start == 6) return s_week_start;
     return 0;
+}
+
+int  os_time_week_start_pref(void) { return s_week_start; }
+void os_time_set_week_start(int pref)
+{
+    if (pref != -1 && pref != 0 && pref != 6) return;
+    s_week_start = pref;
+    save();
 }
 
 /* --- formatting --- */

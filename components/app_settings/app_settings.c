@@ -109,7 +109,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
 
 /* Detail-only strings for the new Date & time / Battery / Reset screens. */
 enum {
-    D_CLOCK24, D_TIMEZONE, D_DATEFMT, D_BAT_STATUS, D_CHARGING, D_DISCHARGING,
+    D_CLOCK24, D_TIMEZONE, D_DATEFMT, D_WEEKSTART, D_WK_AUTO, D_BAT_STATUS, D_CHARGING, D_DISCHARGING,
     D_FULL, D_LEVEL, D_HEALTH, D_CYCLES, D_TOFULL, D_TOEMPTY, D_LASTFULL,
     D_UNKNOWN, D_BAT_NA, D_RESET_WARN, D_RESET_BTN, D_RESET_CONFIRM,
     D_SD_NONE, D_SD_TOTAL, D_SD_USED, D_SD_FREE,
@@ -120,7 +120,7 @@ enum {
     D_DL, D_DL_URL, D_DL_KEY, D_DL_STATS, D_DL_NOTE, D_CLEAR, D_CLEAR_OK, D_COUNT
 };
 static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
-    [OS_LANG_EN] = {"24-hour clock", "Time zone", "Date format", "Status",
+    [OS_LANG_EN] = {"24-hour clock", "Time zone", "Date format", "First day of week", "Automatic", "Status",
                     "Charging", "On battery", "Full", "Charge", "Health", "Cycles",
                     "Time to full", "Time remaining", "Last charged", "Unknown",
                     "Battery not available",
@@ -136,7 +136,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Download tiles", "Tile URL", "API key", "Queue / done / failed",
                     "Downloads must serve JPEG: there is no hardware PNG decoder, so a PNG download is rejected. PNG tiles already on the card are still drawn, in software and slowly. Downloading is off until you set a URL you are entitled to use.",
                     "Delete cached tiles", "Tap again to delete"},
-    [OS_LANG_ES] = {"Reloj de 24 horas", "Zona horaria", "Formato de fecha", "Estado",
+    [OS_LANG_ES] = {"Reloj de 24 horas", "Zona horaria", "Formato de fecha", "Primer día de la semana", "Automático", "Estado",
                     "Cargando", "Con batería", "Cargada", "Carga", "Salud", "Ciclos",
                     "Tiempo para carga completa", "Tiempo restante", "Última carga",
                     "Desconocido", "Batería no disponible",
@@ -152,7 +152,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Descargar teselas", "URL de teselas", "Clave API", "Cola / hechas / fallidas",
                     "Las descargas deben servir JPEG: no hay decodificador PNG por hardware, así que una descarga PNG se rechaza. Las teselas PNG que ya estén en la tarjeta sí se dibujan, por software y despacio. La descarga está apagada hasta que pongas una URL que tengas derecho a usar.",
                     "Borrar teselas en caché", "Toca de nuevo para borrar"},
-    [OS_LANG_FR] = {"Horloge 24 heures", "Fuseau horaire", "Format de date", "État",
+    [OS_LANG_FR] = {"Horloge 24 heures", "Fuseau horaire", "Format de date", "Premier jour de la semaine", "Automatique", "État",
                     "En charge", "Sur batterie", "Chargée", "Charge", "Santé", "Cycles",
                     "Temps avant charge complète", "Temps restant", "Dernière charge",
                     "Inconnu", "Batterie non disponible",
@@ -168,7 +168,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Télécharger les tuiles", "URL des tuiles", "Clé API", "File / faites / échouées",
                     "Les téléchargements doivent servir du JPEG : il n'y a pas de décodeur PNG matériel, donc un téléchargement PNG est rejeté. Les tuiles PNG déjà sur la carte sont tout de même affichées, en logiciel et lentement. Le téléchargement reste désactivé tant qu'aucune URL autorisée n'est fournie.",
                     "Supprimer les tuiles en cache", "Touchez à nouveau pour supprimer"},
-    [OS_LANG_DE] = {"24-Stunden-Uhr", "Zeitzone", "Datumsformat", "Status",
+    [OS_LANG_DE] = {"24-Stunden-Uhr", "Zeitzone", "Datumsformat", "Erster Wochentag", "Automatisch", "Status",
                     "Lädt", "Akkubetrieb", "Voll", "Ladung", "Zustand", "Zyklen",
                     "Zeit bis voll", "Restzeit", "Zuletzt geladen", "Unbekannt",
                     "Akku nicht verfügbar",
@@ -184,7 +184,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Kacheln herunterladen", "Kachel-URL", "API-Schlüssel", "Warteschlange / fertig / Fehler",
                     "Downloads müssen JPEG liefern: es gibt keinen PNG-Decoder in Hardware, daher wird ein PNG-Download abgelehnt. Bereits auf der Karte liegende PNG-Kacheln werden trotzdem gezeichnet, in Software und langsam. Der Download bleibt aus, bis eine zulässige URL eingetragen ist.",
                     "Zwischengespeicherte Kacheln löschen", "Zum Löschen erneut tippen"},
-    [OS_LANG_IT] = {"Orologio 24 ore", "Fuso orario", "Formato data", "Stato",
+    [OS_LANG_IT] = {"Orologio 24 ore", "Fuso orario", "Formato data", "Primo giorno della settimana", "Automatico", "Stato",
                     "In carica", "A batteria", "Completa", "Carica", "Salute", "Cicli",
                     "Tempo alla carica completa", "Tempo rimanente", "Ultima carica",
                     "Sconosciuto", "Batteria non disponibile",
@@ -200,7 +200,8 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Scarica tessere", "URL tessere", "Chiave API", "Coda / fatte / fallite",
                     "I download devono servire JPEG: non esiste un decodificatore PNG in hardware, quindi un download PNG viene rifiutato. Le tessere PNG già presenti sulla scheda vengono comunque disegnate, via software e lentamente. Il download resta spento finché non inserisci un URL che hai diritto di usare.",
                     "Elimina tessere in cache", "Tocca di nuovo per eliminare"},
-    [OS_LANG_PT] = {"Relógio de 24 horas", "Fuso horário", "Formato de data", "Estado",
+    [OS_LANG_PT] = {"Relógio de 24 horas", "Fuso horário", "Formato de data",
+                    "Primeiro dia da semana", "Automático", "Estado",
                     "A carregar", "Com bateria", "Completa", "Carga", "Saúde", "Ciclos",
                     "Tempo até completa", "Tempo restante", "Última carga", "Desconhecido",
                     "Bateria não disponível",
@@ -711,6 +712,17 @@ static void datefmt_cb(lv_event_t *e)
 {
     os_time_set_date_fmt((os_date_fmt_t)lv_dropdown_get_selected(lv_event_get_target(e)));
 }
+/* Automatic / Monday / Sunday -> the preference os_time stores (-1 / 0 / 6).
+ *
+ * A setting rather than a table keyed on the language, because the first day of
+ * the week is a REGION rule: en-GB starts Monday and en-US Sunday, pt-PT Monday
+ * and pt-BR Sunday. No language we ship can decide it alone. */
+static void weekstart_cb(lv_event_t *e)
+{
+    static const int PREF[3] = {-1, 0, 6};
+    uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
+    if (i < 3) os_time_set_week_start(PREF[i]);
+}
 static void datetime_detail(lv_obj_t *root)
 {
     lv_obj_t *c = detail_root(root);
@@ -744,6 +756,19 @@ static void datetime_detail(lv_obj_t *root)
     lv_dropdown_set_options(df, "31/12/2026\n12/31/2026\n2026-12-31\n31 Dec 2026");
     lv_dropdown_set_selected(df, (uint32_t)os_time_date_fmt());
     lv_obj_add_event_cb(df, datefmt_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *wr = ctl_row(c, D(D_WEEKSTART));
+    lv_obj_t *ws = lv_dropdown_create(wr);
+    lv_obj_set_width(ws, 150);
+    char wopts[160];
+    /* The weekday names come from os_time, so they are already localized and
+     * already agree with whatever the calendar draws in its header. */
+    snprintf(wopts, sizeof(wopts), "%s\n%s\n%s", D(D_WK_AUTO),
+             os_time_weekday_name(0), os_time_weekday_name(6));
+    lv_dropdown_set_options(ws, wopts);
+    int pref = os_time_week_start_pref();
+    lv_dropdown_set_selected(ws, pref == 0 ? 1 : (pref == 6 ? 2 : 0));
+    lv_obj_add_event_cb(ws, weekstart_cb, LV_EVENT_VALUE_CHANGED, NULL);
 }
 
 /* --- battery detail --- */
