@@ -27,6 +27,7 @@
 #include "svc_timer.h"
 #include "svc_net.h"
 #include "app_launcher.h"
+#include "app_alarms.h"
 #include "app_calculator.h"
 #include "app_calendar.h"
 #include "app_notes.h"
@@ -72,8 +73,9 @@ static void start_shell(void)
     app_calculator_register();
     app_stopwatch_register();
     app_timer_register();
-    app_music_register();
+    app_alarms_register();
 
+    app_music_register();
     app_recorder_register();
     app_files_register();
     app_settings_register();

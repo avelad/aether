@@ -15,6 +15,7 @@
 #include "misc/lv_text_private.h"   /* lv_text_encoded_next, for the font audit */
 #include "nvs_flash.h"
 
+#include "app_alarms.h"
 #include "app_calculator.h"
 #include "app_calendar.h"
 #include "app_camera.h"
@@ -119,8 +120,9 @@ static void start_shell(void)
     app_calculator_register();
     app_stopwatch_register();
     app_timer_register();
-    app_music_register();
+    app_alarms_register();
 
+    app_music_register();
     app_recorder_register();
     app_files_register();
     app_settings_register();

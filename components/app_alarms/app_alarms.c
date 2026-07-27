@@ -1,0 +1,529 @@
+/*
+ * Alarms — the list and the editor, plus the screen that takes over when one
+ * rings.
+ *
+ * The counting is not here. svc_alarms owns the schedule, the store and the
+ * ringing, because "wake me at 06:45" only means anything if you can leave the
+ * app — and apps are torn down when closed. This file edits records and draws
+ * them.
+ *
+ * The ringing overlay is the exception, and it is why app_alarms_register()
+ * must run at boot rather than when the app opens: the moment an alarm goes off
+ * the app is almost certainly not running, and something still has to take the
+ * screen. It lives on lv_layer_top() and is moved to the front, so it covers
+ * the lock screen too — which also lives there, and would otherwise be drawn
+ * over it.
+ */
+#include "app_alarms.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "aether_font.h"
+#include "aether_icons.h"
+#include "os_audio.h"
+#include "os_core.h"
+#include "os_i18n.h"
+#include "os_input.h"
+#include "os_list.h"
+#include "os_power.h"
+#include "os_time.h"
+#include "svc_alarms.h"
+
+enum {
+    A_NAME, A_WARN, A_NONE, A_ONCE, A_EVERY, A_NEW, A_EDIT, A_SAVE, A_CANCEL,
+    A_DELETE, A_LABEL, A_REPEAT, A_SNOOZE, A_DISMISS, A_NEXT_IN, A_FULL,
+    A_COUNT,
+};
+static const char *const STR[OS_LANG_COUNT][A_COUNT] = {
+    [OS_LANG_EN] = {"Alarms",
+        "Rings only while the device is powered on — the screen may be off or locked.",
+        "No alarms", "Once", "Every day", "New alarm", "Edit alarm", "Save",
+        "Cancel", "Delete alarm", "Label", "Repeat", "Snooze", "Dismiss",
+        "Next in", "24 alarms is the limit"},
+    [OS_LANG_ES] = {"Alarmas",
+        "Solo suena con el equipo encendido — la pantalla puede estar apagada o bloqueada.",
+        "Sin alarmas", "Una vez", "Todos los días", "Nueva alarma", "Editar alarma",
+        "Guardar", "Cancelar", "Eliminar alarma", "Etiqueta", "Repetir", "Posponer",
+        "Descartar", "Dentro de", "El límite son 24 alarmas"},
+    [OS_LANG_FR] = {"Alarmes",
+        "Sonne uniquement si l'appareil est allumé — l'écran peut être éteint ou verrouillé.",
+        "Aucune alarme", "Une fois", "Tous les jours", "Nouvelle alarme",
+        "Modifier l'alarme", "Enregistrer", "Annuler", "Supprimer l'alarme",
+        "Libellé", "Répéter", "Rappel", "Ignorer", "Dans", "La limite est de 24 alarmes"},
+    [OS_LANG_DE] = {"Wecker",
+        "Klingelt nur bei eingeschaltetem Gerät — der Bildschirm darf aus oder gesperrt sein.",
+        "Keine Wecker", "Einmal", "Täglich", "Neuer Wecker", "Wecker bearbeiten",
+        "Sichern", "Abbrechen", "Wecker löschen", "Bezeichnung", "Wiederholen",
+        "Schlummern", "Beenden", "In", "24 Wecker sind das Maximum"},
+    [OS_LANG_IT] = {"Sveglie",
+        "Suona solo con il dispositivo acceso — lo schermo può essere spento o bloccato.",
+        "Nessuna sveglia", "Una volta", "Ogni giorno", "Nuova sveglia",
+        "Modifica sveglia", "Salva", "Annulla", "Elimina sveglia", "Etichetta",
+        "Ripeti", "Posticipa", "Ignora", "Tra", "Il limite è 24 sveglie"},
+    [OS_LANG_PT] = {"Alarmes",
+        "Só toca com o equipamento ligado — o ecrã pode estar desligado ou bloqueado.",
+        "Sem alarmes", "Uma vez", "Todos os dias", "Novo alarme", "Editar alarme",
+        "Guardar", "Cancelar", "Eliminar alarme", "Etiqueta", "Repetir", "Adiar",
+        "Dispensar", "Dentro de", "O limite são 24 alarmes"},
+};
+static const char *T(int id)
+{
+    const char *s = STR[os_i18n_lang()][id];
+    return s ? s : STR[OS_LANG_EN][id];
+}
+static const char *alarms_name(void) { return T(A_NAME); }
+
+/* --- weekday order ---
+ * The mask numbers days with Sunday as bit 0 (matching struct tm). The UI shows
+ * them starting wherever the region setting says the week begins, which
+ * os_time_week_start() reports as 0 = Monday. These two conventions meet here
+ * and nowhere else. */
+static int slot_to_mask_bit(int slot)
+{
+    int mon0 = (os_time_week_start() + slot) % 7;   /* 0 = Monday */
+    return (mon0 + 1) % 7;                          /* 0 = Sunday, as the mask */
+}
+static const char *slot_name(int slot)
+{
+    return os_time_weekday_short((os_time_week_start() + slot) % 7);
+}
+
+/* --- shared bits --- */
+
+static lv_obj_t *s_root;
+static lv_obj_t *s_list;
+static lv_obj_t *s_ring;          /* the takeover screen; may outlive the app */
+static int       s_edit_index;    /* -1 while adding */
+static alarm_t   s_draft;
+
+static void build_list(lv_obj_t *root);
+
+static void fmt_time(const alarm_t *a, char *buf, size_t n)
+{
+    if (os_time_is_24h()) {
+        snprintf(buf, n, "%02d:%02d", a->hour, a->minute);
+    } else {
+        int h = a->hour % 12;
+        if (h == 0) h = 12;
+        snprintf(buf, n, "%d:%02d %s", h, a->minute, a->hour < 12 ? "AM" : "PM");
+    }
+}
+
+/* "Once" / "Every day" / "Mon Tue Wed" — the days in the user's week order. */
+static void fmt_days(const alarm_t *a, char *buf, size_t n)
+{
+    if (a->days == 0) { strlcpy(buf, T(A_ONCE), n); return; }
+    if ((a->days & ALARM_EVERY_DAY) == ALARM_EVERY_DAY) {
+        strlcpy(buf, T(A_EVERY), n);
+        return;
+    }
+    buf[0] = '\0';
+    for (int s = 0; s < 7; s++) {
+        if (!(a->days & (1u << slot_to_mask_bit(s)))) continue;
+        if (buf[0]) strlcat(buf, " ", n);
+        strlcat(buf, slot_name(s), n);
+    }
+}
+
+/* --- the ringing takeover --------------------------------------------------
+ *
+ * Built on lv_layer_top() and moved to the front so it covers the lock screen,
+ * which lives on the same layer. Torn down on snooze or dismiss, leaving
+ * whatever was underneath — the lock screen or the launcher — exactly as it
+ * was, which is what a phone does. */
+
+static void ring_close(void)
+{
+    if (s_ring) { lv_obj_delete(s_ring); s_ring = NULL; }
+}
+
+static void snooze_cb(lv_event_t *e) { (void)e; svc_alarms_snooze(); ring_close(); }
+static void dismiss_cb(lv_event_t *e) { (void)e; svc_alarms_dismiss(); ring_close(); }
+
+static lv_obj_t *ring_button(lv_obj_t *parent, const char *txt, uint32_t bg,
+                             uint32_t fg, int y, lv_event_cb_t cb)
+{
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_size(b, LV_PCT(76), 78);
+    lv_obj_align(b, LV_ALIGN_BOTTOM_MID, 0, y);
+    lv_obj_set_style_radius(b, 39, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, txt);
+    lv_obj_set_style_text_color(l, lv_color_hex(fg), LV_PART_MAIN);
+    lv_obj_set_style_text_font(l, &aether_font_16, LV_PART_MAIN);
+    lv_obj_center(l);
+    return b;
+}
+
+static void ring_build(void *unused)
+{
+    (void)unused;
+    if (s_ring) return;
+    int idx = svc_alarms_ringing_index();
+    if (idx < 0) return;
+    alarm_t a;
+    if (!svc_alarms_get(idx, &a)) return;
+
+    s_ring = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(s_ring, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(s_ring, lv_color_hex(0x0b0e12), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_ring, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_ring, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_ring, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(s_ring, LV_OBJ_FLAG_SCROLLABLE);
+    /* Layer-top does not inherit the theme font — see docs/APP-PATTERN.md. */
+    lv_obj_set_style_text_font(s_ring, &aether_font_16, LV_PART_MAIN);
+    /* Above the lock screen, which is also parented here. */
+    lv_obj_move_foreground(s_ring);
+
+    lv_obj_t *icon = lv_label_create(s_ring);
+    lv_label_set_text(icon, AETHER_SYM_BELL);
+    lv_obj_set_style_text_font(icon, &aether_icons_28, LV_PART_MAIN);
+    lv_obj_set_style_text_color(icon, lv_color_hex(0xf59f0b), LV_PART_MAIN);
+    lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, 220);
+
+    char buf[24];
+    fmt_time(&a, buf, sizeof(buf));
+    lv_obj_t *t = lv_label_create(s_ring);
+    lv_label_set_text(t, buf);
+    lv_obj_set_style_text_font(t, &aether_display_48, LV_PART_MAIN);
+    lv_obj_set_style_text_color(t, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_align(t, LV_ALIGN_CENTER, 0, -40);
+
+    lv_obj_t *lbl = lv_label_create(s_ring);
+    lv_label_set_text(lbl, a.label[0] ? a.label : T(A_NAME));
+    lv_obj_set_style_text_color(lbl, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
+    lv_obj_align(lbl, LV_ALIGN_CENTER, 0, 10);
+
+    char snz[32];
+    snprintf(snz, sizeof(snz), "%s %d min", T(A_SNOOZE), svc_alarms_snooze_minutes());
+    ring_button(s_ring, snz, 0x21262d, 0xe6edf3, -110, snooze_cb);
+    ring_button(s_ring, T(A_DISMISS), 0xe5484d, 0xffffff, -20, dismiss_cb);
+}
+
+/* Called from the alarms task, so it cannot touch LVGL directly. */
+static void on_ring(void)
+{
+    os_power_wake();
+    lv_async_call(ring_build, NULL);
+}
+
+/* --- editor --- */
+
+static lv_obj_t *s_hour_roller, *s_min_roller, *s_label_ta;
+static lv_obj_t *s_day_btn[7];
+
+static void day_cb(lv_event_t *e)
+{
+    int slot = (int)(intptr_t)lv_event_get_user_data(e);
+    uint8_t bit = (uint8_t)(1u << slot_to_mask_bit(slot));
+    s_draft.days ^= bit;
+    lv_obj_t *b = lv_event_get_target(e);
+    bool on = (s_draft.days & bit) != 0;
+    lv_obj_set_style_bg_color(b, lv_color_hex(on ? 0x1f6feb : 0x21262d), LV_PART_MAIN);
+    lv_obj_t *l = lv_obj_get_child(b, 0);
+    if (l) lv_obj_set_style_text_color(l, lv_color_hex(on ? 0xffffff : 0x6b7480),
+                                       LV_PART_MAIN);
+}
+
+static void save_cb(lv_event_t *e)
+{
+    (void)e;
+    s_draft.hour = (uint8_t)lv_roller_get_selected(s_hour_roller);
+    s_draft.minute = (uint8_t)lv_roller_get_selected(s_min_roller);
+    s_draft.enabled = true;
+    const char *txt = s_label_ta ? lv_textarea_get_text(s_label_ta) : "";
+    strlcpy(s_draft.label, txt ? txt : "", sizeof(s_draft.label));
+
+    if (s_edit_index < 0) svc_alarms_add(&s_draft);
+    else                  svc_alarms_set(s_edit_index, &s_draft);
+    os_input_hide();
+    os_view_pop();
+}
+
+static void delete_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_edit_index >= 0) svc_alarms_remove(s_edit_index);
+    os_input_hide();
+    os_view_pop();
+}
+
+static lv_obj_t *section(lv_obj_t *parent, const char *title)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_label_set_text(l, title);
+    lv_obj_set_style_text_color(l, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    return l;
+}
+
+static void build_editor(lv_obj_t *root)
+{
+    lv_obj_set_style_pad_all(root, 16, LV_PART_MAIN);
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(root, 12, LV_PART_MAIN);
+
+    /* Time. Two infinite rollers rather than a keypad: an alarm is set by
+     * spinning to a time, not by typing one. */
+    lv_obj_t *row = lv_obj_create(root);
+    lv_obj_set_size(row, LV_PCT(100), 180);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+
+    char hopts[24 * 4 + 1] = {0};
+    for (int h = 0; h < 24; h++) {
+        char b[8];
+        snprintf(b, sizeof(b), "%02d%s", h, h < 23 ? "\n" : "");
+        strlcat(hopts, b, sizeof(hopts));
+    }
+    char mopts[60 * 4 + 1] = {0};
+    for (int m = 0; m < 60; m++) {
+        char b[8];
+        snprintf(b, sizeof(b), "%02d%s", m, m < 59 ? "\n" : "");
+        strlcat(mopts, b, sizeof(mopts));
+    }
+
+    s_hour_roller = lv_roller_create(row);
+    lv_roller_set_options(s_hour_roller, hopts, LV_ROLLER_MODE_INFINITE);
+    lv_roller_set_visible_row_count(s_hour_roller, 3);
+    lv_obj_set_style_text_font(s_hour_roller, &aether_display_48, LV_PART_SELECTED);
+    lv_obj_align(s_hour_roller, LV_ALIGN_CENTER, -80, 0);
+    lv_roller_set_selected(s_hour_roller, s_draft.hour, LV_ANIM_OFF);
+
+    s_min_roller = lv_roller_create(row);
+    lv_roller_set_options(s_min_roller, mopts, LV_ROLLER_MODE_INFINITE);
+    lv_roller_set_visible_row_count(s_min_roller, 3);
+    lv_obj_set_style_text_font(s_min_roller, &aether_display_48, LV_PART_SELECTED);
+    lv_obj_align(s_min_roller, LV_ALIGN_CENTER, 80, 0);
+    lv_roller_set_selected(s_min_roller, s_draft.minute, LV_ANIM_OFF);
+
+    /* Repeat: seven circles, in the user's week order. */
+    section(root, T(A_REPEAT));
+    lv_obj_t *days = lv_obj_create(root);
+    lv_obj_set_size(days, LV_PCT(100), 78);
+    lv_obj_set_style_bg_opa(days, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(days, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(days, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(days, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flex_flow(days, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(days, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+
+    for (int s = 0; s < 7; s++) {
+        bool on = (s_draft.days & (1u << slot_to_mask_bit(s))) != 0;
+        lv_obj_t *b = lv_button_create(days);
+        lv_obj_set_size(b, 62, 62);
+        lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(b, lv_color_hex(on ? 0x1f6feb : 0x21262d), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(b, day_cb, LV_EVENT_CLICKED, (void *)(intptr_t)s);
+        lv_obj_t *l = lv_label_create(b);
+        lv_label_set_text(l, slot_name(s));
+        lv_obj_set_style_text_color(l, lv_color_hex(on ? 0xffffff : 0x6b7480), LV_PART_MAIN);
+        lv_obj_center(l);
+        s_day_btn[s] = b;
+    }
+
+    section(root, T(A_LABEL));
+    s_label_ta = lv_textarea_create(root);
+    lv_obj_set_width(s_label_ta, LV_PCT(100));
+    lv_textarea_set_one_line(s_label_ta, true);
+    lv_textarea_set_max_length(s_label_ta, ALARM_LABEL_MAX - 1);
+    lv_textarea_set_text(s_label_ta, s_draft.label);
+    os_input_bind(s_label_ta);
+
+    lv_obj_t *save = lv_button_create(root);
+    lv_obj_set_width(save, LV_PCT(100));
+    lv_obj_set_style_bg_color(save, lv_color_hex(0x1f6feb), LV_PART_MAIN);
+    lv_obj_add_event_cb(save, save_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *sl = lv_label_create(save);
+    lv_label_set_text(sl, T(A_SAVE));
+    lv_obj_center(sl);
+
+    if (s_edit_index >= 0) {
+        lv_obj_t *del = lv_button_create(root);
+        lv_obj_set_width(del, LV_PCT(100));
+        lv_obj_set_style_bg_color(del, lv_color_hex(0x2b1416), LV_PART_MAIN);
+        lv_obj_add_event_cb(del, delete_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *dl = lv_label_create(del);
+        lv_label_set_text(dl, T(A_DELETE));
+        lv_obj_set_style_text_color(dl, lv_color_hex(0xe5484d), LV_PART_MAIN);
+        lv_obj_center(dl);
+    }
+}
+
+static void editor_destroy(void)
+{
+    os_input_hide();
+    s_hour_roller = s_min_roller = s_label_ta = NULL;
+    for (int i = 0; i < 7; i++) s_day_btn[i] = NULL;
+}
+
+static void open_editor(int index)
+{
+    s_edit_index = index;
+    if (index < 0) {
+        memset(&s_draft, 0, sizeof(s_draft));
+        s_draft.hour = 7;
+        s_draft.enabled = true;
+    } else if (!svc_alarms_get(index, &s_draft)) {
+        return;
+    }
+    os_view_t v = {
+        .title = T(index < 0 ? A_NEW : A_EDIT),
+        .on_create = build_editor,
+        .on_destroy = editor_destroy,
+    };
+    os_view_push(&v);
+}
+
+/* --- list --- */
+
+static void new_cb(lv_event_t *e) { (void)e; open_editor(-1); }
+static void row_cb(lv_event_t *e) { open_editor((int)(intptr_t)lv_event_get_user_data(e)); }
+
+static void toggle_cb(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    lv_obj_t *sw = lv_event_get_target(e);
+    svc_alarms_set_enabled(i, lv_obj_has_state(sw, LV_STATE_CHECKED));
+    if (s_list) os_list_refresh(s_list);
+}
+
+static void list_row(lv_obj_t *parent, int index, void *user)
+{
+    (void)user;
+    alarm_t a;
+    if (!svc_alarms_get(index, &a)) return;
+
+    lv_obj_t *row = lv_obj_create(parent);
+    lv_obj_set_size(row, LV_PCT(100), 108);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(row, 8, LV_PART_MAIN);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(row, row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
+
+    uint32_t fg = a.enabled ? 0xffffff : 0x6b7480;
+
+    char buf[24];
+    fmt_time(&a, buf, sizeof(buf));
+    lv_obj_t *t = lv_label_create(row);
+    lv_label_set_text(t, buf);
+    lv_obj_set_style_text_font(t, &aether_display_48, LV_PART_MAIN);
+    lv_obj_set_style_text_color(t, lv_color_hex(fg), LV_PART_MAIN);
+    lv_obj_align(t, LV_ALIGN_LEFT_MID, 0, -12);
+
+    char days[64];
+    fmt_days(&a, days, sizeof(days));
+    lv_obj_t *d = lv_label_create(row);
+    lv_label_set_text(d, days);
+    lv_obj_set_style_text_color(d, lv_color_hex(a.enabled ? 0x8a949e : 0x545d68),
+                                LV_PART_MAIN);
+    lv_obj_align(d, LV_ALIGN_LEFT_MID, 0, 30);
+
+    if (a.label[0]) {
+        lv_obj_t *l = lv_label_create(row);
+        lv_label_set_text(l, a.label);
+        lv_obj_set_style_text_color(l, lv_color_hex(a.enabled ? 0x8a949e : 0x545d68),
+                                    LV_PART_MAIN);
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, 210, -12);
+    }
+
+    lv_obj_t *sw = lv_switch_create(row);
+    lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -4, 0);
+    if (a.enabled) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(sw, toggle_cb, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)index);
+}
+
+static void build_list(lv_obj_t *root)
+{
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
+
+    /* The limitation, stated rather than discovered. It stays on screen: this
+     * is not a first-run tip, it is what the feature does and does not do. */
+    lv_obj_t *warn = lv_obj_create(root);
+    lv_obj_set_size(warn, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(warn, lv_color_hex(0x1c2128), LV_PART_MAIN);
+    lv_obj_set_style_border_width(warn, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(warn, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(warn, 12, LV_PART_MAIN);
+    lv_obj_remove_flag(warn, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *wl = lv_label_create(warn);
+    lv_label_set_text(wl, T(A_WARN));
+    lv_label_set_long_mode(wl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(wl, LV_PCT(100));
+    lv_obj_set_style_text_color(wl, lv_color_hex(0xf59f0b), LV_PART_MAIN);
+
+    lv_obj_t *bar = lv_obj_create(root);
+    lv_obj_set_size(bar, LV_PCT(100), 48);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(bar, 6, LV_PART_MAIN);
+    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *add = lv_button_create(bar);
+    lv_obj_set_size(add, 44, 36);
+    lv_obj_align(add, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_set_style_bg_color(add, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(add, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(add, new_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *pl = lv_label_create(add);
+    lv_label_set_text(pl, LV_SYMBOL_PLUS);
+    lv_obj_set_style_text_color(pl, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_center(pl);
+
+    int n = svc_alarms_count();
+    if (n == 0) {
+        lv_obj_t *empty = lv_label_create(root);
+        lv_label_set_text(empty, T(A_NONE));
+        lv_obj_set_style_text_color(empty, lv_color_hex(0x6b7480), LV_PART_MAIN);
+        lv_obj_set_style_pad_all(empty, 24, LV_PART_MAIN);
+        s_list = NULL;
+        return;
+    }
+
+    s_list = os_list_create(root);
+    lv_obj_set_flex_grow(s_list, 1);
+    os_list_set(s_list, n, list_row, NULL);
+}
+
+static void on_create(lv_obj_t *root)
+{
+    s_root = root;
+    build_list(root);
+}
+
+static void on_destroy(void)
+{
+    /* Deliberately NOT ring_close(): the takeover belongs to the service, not
+     * to this app, and closing the app while an alarm rings must not silence
+     * it. */
+    s_root = NULL;
+    s_list = NULL;
+    editor_destroy();
+}
+
+static const os_app_t ALARMS_APP = {
+    .id = "alarms",
+    .name = alarms_name,
+    .icon = AETHER_SYM_BELL,
+    .color = 0xf59f0b,
+    .on_create = on_create,
+    .on_destroy = on_destroy,
+};
+
+void app_alarms_register(void)
+{
+    os_app_register(&ALARMS_APP);
+    /* Installed at boot, not on open: when an alarm rings the app is almost
+     * certainly closed, and something still has to take the screen. */
+    svc_alarms_set_ring_cb(on_ring);
+}

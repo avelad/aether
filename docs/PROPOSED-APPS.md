@@ -173,6 +173,9 @@ the work.
    the fake accelerometer was given something to say.
 3. **Alarms** — last, because it is the filesystem project with an app attached,
    and the filesystem is worth doing carefully once, not rushed under an app.
+   Built; see [ALARMS.md](ALARMS.md). The prediction held: the app was the small
+   part. Mounting `storage` as LittleFS, a host-tested scheduler and a headless
+   service were the work, and the RTC's alarm needed a HAL that did not exist.
 
 > The sensor/GPIO dashboard proposal was dropped: the HAL exposes no raw bus or
 > pin access by design, and a pin toggler risks the board. If bring-up
