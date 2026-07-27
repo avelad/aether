@@ -53,6 +53,17 @@ void os_ui_sim_pump(void);
 #include "svc_tiles.h"
 #include "svc_timer.h"
 
+/* Every LVGL turn in this file goes through here, holding the same lock the
+ * services take. Without it the render loop and a service task walk LVGL's
+ * structures at the same time and corrupt the heap. */
+static uint32_t sim_tick(void)
+{
+    os_ui_lock();
+    uint32_t next = lv_timer_handler();
+    os_ui_unlock();
+    return next;
+}
+
 /* Drive every scrollable thing under `o`, hard, in both directions. The
  * calendar's continuous month scroll crashed on exactly this and nothing
  * automated was exercising it. */
@@ -62,11 +73,11 @@ static void thrash_scroll(lv_obj_t *o, int depth)
     if (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE)) {
         for (int i = 0; i < 12; i++) {
             lv_obj_scroll_by(o, 0, -400, LV_ANIM_OFF);
-            lv_timer_handler();
+            sim_tick();
         }
         for (int i = 0; i < 24; i++) {
             lv_obj_scroll_by(o, 0, 400, LV_ANIM_OFF);
-            lv_timer_handler();
+            sim_tick();
         }
     }
     for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
@@ -209,7 +220,7 @@ int main(int argc, char **argv)
     os_setup_start(start_shell);
 
     if (audit) {
-        for (int f = 0; f < 3000 && os_app_count() == 0; f++) { lv_timer_handler(); usleep(2000); }
+        for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }
         if (os_app_count() == 0) { printf("E audit: shell never started\n"); return 1; }
         static const char *const LANGS[] = {"EN", "ES", "FR", "DE", "IT", "PT"};
         for (int l = 0; l < OS_LANG_COUNT; l++) {
@@ -217,7 +228,7 @@ int main(int argc, char **argv)
             for (int i = 0; i < os_app_count(); i++) {
                 const os_app_t *a = os_app_at(i);
                 os_app_open(a->id);
-                for (int f = 0; f < 40; f++) { lv_timer_handler(); usleep(1000); }
+                for (int f = 0; f < 40; f++) { sim_tick(); usleep(1000); }
                 audit_obj(lv_screen_active(), a->id, LANGS[l]);
                 audit_obj(lv_layer_top(), a->id, LANGS[l]);
             }
@@ -227,10 +238,10 @@ int main(int argc, char **argv)
              * them and look. Anything else that is built on demand belongs
              * here too. */
             os_notify_open_shade();
-            for (int f = 0; f < 40; f++) { lv_timer_handler(); usleep(1000); }
+            for (int f = 0; f < 40; f++) { sim_tick(); usleep(1000); }
             audit_obj(lv_layer_top(), "control", LANGS[l]);
             os_notify_toggle_shade();
-            for (int f = 0; f < 40; f++) { lv_timer_handler(); usleep(1000); }
+            for (int f = 0; f < 40; f++) { sim_tick(); usleep(1000); }
         }
         printf(s_audit_bad ? "\nE audit: %d label(s) will draw a box.\n"
                            : "\nI audit: every label resolves every glyph (%d bad).\n",
@@ -242,7 +253,7 @@ int main(int argc, char **argv)
         /* The shell only exists after the splash timer fires, so wait for it
          * rather than sweeping an empty registry. */
         for (int f = 0; f < 2000 && os_app_count() == 0; f++) {
-            lv_timer_handler();
+            sim_tick();
             usleep(2000);
         }
         if (os_app_count() == 0) {
@@ -250,18 +261,64 @@ int main(int argc, char **argv)
             return 1;
         }
 
-        /* Open every app, let it settle, then scroll it to pieces. A crash
-         * here is a crash a user would have found. */
+        /* Open every app, scroll it to pieces, then walk into every subsection
+         * it can reach and scroll those too.
+         *
+         * The sweep used to stop at each app's FIRST screen, which meant the
+         * Settings detail pages, the file viewer, the alarm editor — most of the
+         * screens in the OS, in other words — were never opened by anything
+         * automated. Clicking a control and watching os_view_depth() is how a
+         * subsection announces itself; the controls are re-collected after every
+         * click because entering one rebuilds the tree. */
+        int subs_total = 0;
         for (int i = 0; i < os_app_count(); i++) {
             const os_app_t *a = os_app_at(i);
             printf("I smoke: %-12s ", a->id);
             fflush(stdout);
             os_app_open(a->id);
-            for (int f = 0; f < 60; f++) { lv_timer_handler(); usleep(2000); }
+            for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
             thrash_scroll(lv_screen_active(), 0);
-            for (int f = 0; f < 30; f++) { lv_timer_handler(); usleep(2000); }
-            printf("ok (%d objects)\n", count_objects(lv_screen_active()));
+            for (int f = 0; f < 30; f++) { sim_tick(); usleep(2000); }
+            printf("ok (%d objects)", count_objects(lv_screen_active()));
+
+            int subs = 0;
+            for (int slot = 0; slot < 16; slot++) {
+                /* Re-collect every time: entering and leaving a subsection
+                 * rebuilds the tree, so yesterday's pointers are not safe. The
+                 * app is NOT re-opened per control — that was 24 full app
+                 * builds each and turned the run into minutes. */
+                lv_obj_t *raw[64];
+                int rn = collect(lv_screen_active(), raw, 0, 64, 0);
+                /* Drop the chrome. The status bar and the nav bar's back button
+                 * live above y=76, and clicking back is how the first attempt at
+                 * this sweep went straight home and found nothing. */
+                lv_obj_t *ctl[64];
+                int n = 0;
+                for (int c = 0; c < rn; c++) {
+                    lv_area_t ar;
+                    lv_obj_get_coords(raw[c], &ar);
+                    if (ar.y1 >= 76) ctl[n++] = raw[c];
+                }
+                if (slot >= n) break;
+
+                lv_obj_send_event(ctl[slot], LV_EVENT_CLICKED, NULL);
+                for (int f = 0; f < 25; f++) { sim_tick(); usleep(1000); }
+                if (os_view_depth() <= 1) continue;   /* not a subsection */
+
+                subs++;
+                subs_total++;
+                thrash_scroll(lv_screen_active(), 0);
+                for (int f = 0; f < 15; f++) { sim_tick(); usleep(1000); }
+                audit_obj(lv_screen_active(), a->id, "sub");
+                while (os_view_depth() > 1) {
+                    os_view_pop();
+                    for (int f = 0; f < 15; f++) { sim_tick(); usleep(1000); }
+                }
+            }
+            if (subs) printf(" + %d subsection%s", subs, subs == 1 ? "" : "s");
+            printf("\n");
         }
+        printf("I smoke: %d subsections visited and scrolled.\n", subs_total);
         printf("I smoke: all %d apps opened and scrolled without crashing.\n",
                os_app_count());
 
@@ -271,11 +328,11 @@ int main(int argc, char **argv)
         int home_objs = 0;
         for (int i = 0; i < 4; i++) {
             os_app_open(seq[i]);
-            for (int f = 0; f < 40; f++) { lv_timer_handler(); usleep(2000); }
+            for (int f = 0; f < 40; f++) { sim_tick(); usleep(2000); }
             int in_app = count_objects(lv_screen_active());
 
             os_view_pop();                       /* what the back button does */
-            for (int f = 0; f < 40; f++) { lv_timer_handler(); usleep(2000); }
+            for (int f = 0; f < 40; f++) { sim_tick(); usleep(2000); }
             int back = count_objects(lv_screen_active());
 
             if (home_objs == 0) home_objs = back;
@@ -290,7 +347,7 @@ int main(int argc, char **argv)
             const os_app_t *a = os_app_at(i);
             for (int k = 0; k < 16; k++) {
                 os_app_open(a->id);
-                for (int f = 0; f < 8; f++) { os_ui_sim_pump(); lv_timer_handler(); }
+                for (int f = 0; f < 8; f++) { os_ui_sim_pump(); sim_tick(); }
 
                 lv_obj_t *targets[64];
                 int n = collect(lv_screen_active(), targets, 0, 64, 0);
@@ -298,7 +355,7 @@ int main(int argc, char **argv)
                 printf("I poke: %-12s control %d/%d\r", a->id, k + 1, n);
                 fflush(stdout);
                 lv_obj_send_event(targets[k], LV_EVENT_CLICKED, NULL);
-                for (int f = 0; f < 10; f++) { os_ui_sim_pump(); lv_timer_handler(); }
+                for (int f = 0; f < 10; f++) { os_ui_sim_pump(); sim_tick(); }
             }
             printf("I poke: %-12s ok            \n", a->id);
         }
@@ -313,14 +370,14 @@ int main(int argc, char **argv)
         printf("I poke: gallery, one level deeper\n");
         for (int k = 0; k < 16; k++) {
             os_app_open("gallery");
-            for (int f = 0; f < 20; f++) lv_timer_handler();
+            for (int f = 0; f < 20; f++) sim_tick();
 
             lv_obj_t *t[64];
             int n = collect(lv_screen_active(), t, 0, 64, 0);
             int before = count_objects(lv_screen_active());
             for (int i = 0; i < n; i++) {          /* enter the first folder */
                 lv_obj_send_event(t[i], LV_EVENT_CLICKED, NULL);
-                for (int f = 0; f < 15; f++) lv_timer_handler();
+                for (int f = 0; f < 15; f++) sim_tick();
                 if (count_objects(lv_screen_active()) != before) break;
                 n = collect(lv_screen_active(), t, 0, 64, 0);
             }
@@ -330,7 +387,7 @@ int main(int argc, char **argv)
             printf("I poke: entry %d/%d\n", k + 1, n);
             fflush(stdout);
             lv_obj_send_event(t[k], LV_EVENT_CLICKED, NULL);
-            for (int f = 0; f < 30; f++) lv_timer_handler();
+            for (int f = 0; f < 30; f++) sim_tick();
         }
         printf("I poke: gallery survived every image.\n");
         return 0;
@@ -338,7 +395,7 @@ int main(int argc, char **argv)
 
     for (long frame = 0; !limit || frame < limit; frame++) {
         os_ui_sim_pump();              /* nothing else reads the SDL queue now */
-        uint32_t next = lv_timer_handler();
+        uint32_t next = sim_tick();
         if (next == LV_NO_TIMER_READY) next = 5;
         if (next > 20) next = 20;      /* keep the SDL event pump responsive */
         usleep(next * 1000);

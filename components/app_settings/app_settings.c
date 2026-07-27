@@ -762,9 +762,17 @@ static void datetime_detail(lv_obj_t *root)
     lv_obj_set_width(ws, 150);
     char wopts[160];
     /* The weekday names come from os_time, so they are already localized and
-     * already agree with whatever the calendar draws in its header. */
-    snprintf(wopts, sizeof(wopts), "%s\n%s\n%s", D(D_WK_AUTO),
-             os_time_weekday_name(0), os_time_weekday_name(6));
+     * already agree with whatever the calendar draws in its header. They arrive
+     * lower-case because that is how Spanish, French, Italian and Portuguese
+     * write a weekday mid-sentence — but this is a menu entry, not a sentence,
+     * so the first letter is raised. UTF-8 safe: every one of these starts with
+     * an ASCII letter in all six languages. */
+    char mon[24], sun[24];
+    strlcpy(mon, os_time_weekday_name(0), sizeof(mon));
+    strlcpy(sun, os_time_weekday_name(6), sizeof(sun));
+    if (mon[0] >= 'a' && mon[0] <= 'z') mon[0] = (char)(mon[0] - 'a' + 'A');
+    if (sun[0] >= 'a' && sun[0] <= 'z') sun[0] = (char)(sun[0] - 'a' + 'A');
+    snprintf(wopts, sizeof(wopts), "%s\n%s\n%s", D(D_WK_AUTO), mon, sun);
     lv_dropdown_set_options(ws, wopts);
     int pref = os_time_week_start_pref();
     lv_dropdown_set_selected(ws, pref == 0 ? 1 : (pref == 6 ? 2 : 0));

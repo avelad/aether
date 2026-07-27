@@ -18,6 +18,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "aether_font.h"
 #include "aether_icons.h"
@@ -28,11 +29,13 @@
 #include "os_list.h"
 #include "os_power.h"
 #include "os_time.h"
+#include "os_ui.h"
 #include "svc_alarms.h"
 
 enum {
     A_NAME, A_WARN, A_NONE, A_ONCE, A_EVERY, A_NEW, A_EDIT, A_SAVE, A_CANCEL,
     A_DELETE, A_LABEL, A_REPEAT, A_SNOOZE, A_DISMISS, A_NEXT_IN, A_FULL,
+    A_VIBRATE,
     A_COUNT,
 };
 static const char *const STR[OS_LANG_COUNT][A_COUNT] = {
@@ -40,32 +43,33 @@ static const char *const STR[OS_LANG_COUNT][A_COUNT] = {
         "Rings only while the device is powered on — the screen may be off or locked.",
         "No alarms", "Once", "Every day", "New alarm", "Edit alarm", "Save",
         "Cancel", "Delete alarm", "Label", "Repeat", "Snooze", "Dismiss",
-        "Next in", "24 alarms is the limit"},
+        "Next in", "24 alarms is the limit", "Vibrate"},
     [OS_LANG_ES] = {"Alarmas",
         "Solo suena con el equipo encendido — la pantalla puede estar apagada o bloqueada.",
         "Sin alarmas", "Una vez", "Todos los días", "Nueva alarma", "Editar alarma",
         "Guardar", "Cancelar", "Eliminar alarma", "Etiqueta", "Repetir", "Posponer",
-        "Descartar", "Dentro de", "El límite son 24 alarmas"},
+        "Descartar", "Dentro de", "El límite son 24 alarmas", "Vibración"},
     [OS_LANG_FR] = {"Alarmes",
         "Sonne uniquement si l'appareil est allumé — l'écran peut être éteint ou verrouillé.",
         "Aucune alarme", "Une fois", "Tous les jours", "Nouvelle alarme",
         "Modifier l'alarme", "Enregistrer", "Annuler", "Supprimer l'alarme",
-        "Libellé", "Répéter", "Rappel", "Ignorer", "Dans", "La limite est de 24 alarmes"},
+        "Libellé", "Répéter", "Rappel", "Ignorer", "Dans", "La limite est de 24 alarmes",
+        "Vibreur"},
     [OS_LANG_DE] = {"Wecker",
         "Klingelt nur bei eingeschaltetem Gerät — der Bildschirm darf aus oder gesperrt sein.",
         "Keine Wecker", "Einmal", "Täglich", "Neuer Wecker", "Wecker bearbeiten",
         "Sichern", "Abbrechen", "Wecker löschen", "Bezeichnung", "Wiederholen",
-        "Schlummern", "Beenden", "In", "24 Wecker sind das Maximum"},
+        "Schlummern", "Beenden", "In", "24 Wecker sind das Maximum", "Vibration"},
     [OS_LANG_IT] = {"Sveglie",
         "Suona solo con il dispositivo acceso — lo schermo può essere spento o bloccato.",
         "Nessuna sveglia", "Una volta", "Ogni giorno", "Nuova sveglia",
         "Modifica sveglia", "Salva", "Annulla", "Elimina sveglia", "Etichetta",
-        "Ripeti", "Posticipa", "Ignora", "Tra", "Il limite è 24 sveglie"},
+        "Ripeti", "Posticipa", "Ignora", "Tra", "Il limite è 24 sveglie", "Vibrazione"},
     [OS_LANG_PT] = {"Alarmes",
         "Só toca com o equipamento ligado — o ecrã pode estar desligado ou bloqueado.",
         "Sem alarmes", "Uma vez", "Todos os dias", "Novo alarme", "Editar alarme",
         "Guardar", "Cancelar", "Eliminar alarme", "Etiqueta", "Repetir", "Adiar",
-        "Dispensar", "Dentro de", "O limite são 24 alarmes"},
+        "Dispensar", "Dentro de", "O limite são 24 alarmes", "Vibração"},
 };
 static const char *T(int id)
 {
@@ -227,11 +231,21 @@ static void ring_build(void *unused)
     s_ring_timer = lv_timer_create(ring_top_cb, 200, NULL);
 }
 
-/* Called from the alarms task, so it cannot touch LVGL directly. */
+/* Called from the alarms task, so it cannot touch LVGL directly.
+ *
+ * lv_async_call() is not a free pass: it links a node into an LVGL list, so it
+ * needs the UI lock exactly as any other LVGL call from a foreign task does.
+ * Without it this races the render loop and corrupts the heap — which is how it
+ * showed up, as a malloc "pointer being freed was not allocated" the moment an
+ * alarm went off. ring_build itself runs inside lv_timer_handler and must NOT
+ * take the lock; the recursive mutex would allow it, but the caller already
+ * holds it. */
 static void on_ring(void)
 {
     os_power_wake();
+    os_ui_lock();
     lv_async_call(ring_build, NULL);
+    os_ui_unlock();
 }
 
 /* --- editor --- */
@@ -250,6 +264,11 @@ static void day_cb(lv_event_t *e)
     lv_obj_t *l = lv_obj_get_child(b, 0);
     if (l) lv_obj_set_style_text_color(l, lv_color_hex(on ? 0xffffff : 0x6b7480),
                                        LV_PART_MAIN);
+}
+
+static void vibrate_cb(lv_event_t *e)
+{
+    s_draft.vibrate = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
 }
 
 static void save_cb(lv_event_t *e)
@@ -316,6 +335,10 @@ static void build_editor(lv_obj_t *root)
     lv_obj_set_style_text_font(s_hour_roller, &aether_display_48, LV_PART_SELECTED);
     lv_obj_align(s_hour_roller, LV_ALIGN_CENTER, -80, 0);
     lv_roller_set_selected(s_hour_roller, s_draft.hour, LV_ANIM_OFF);
+    /* Spinning a roller is a drag, and LVGL turns a drag into a gesture that
+     * bubbles to the screen — where the shell reads downward as "open the
+     * control centre". Setting the time kept pulling the shade down. */
+    lv_obj_remove_flag(s_hour_roller, LV_OBJ_FLAG_GESTURE_BUBBLE);
 
     s_min_roller = lv_roller_create(row);
     lv_roller_set_options(s_min_roller, mopts, LV_ROLLER_MODE_INFINITE);
@@ -323,6 +346,7 @@ static void build_editor(lv_obj_t *root)
     lv_obj_set_style_text_font(s_min_roller, &aether_display_48, LV_PART_SELECTED);
     lv_obj_align(s_min_roller, LV_ALIGN_CENTER, 80, 0);
     lv_roller_set_selected(s_min_roller, s_draft.minute, LV_ANIM_OFF);
+    lv_obj_remove_flag(s_min_roller, LV_OBJ_FLAG_GESTURE_BUBBLE);
 
     /* Repeat: seven circles, in the user's week order. */
     section(root, T(A_REPEAT));
@@ -350,6 +374,21 @@ static void build_editor(lv_obj_t *root)
         lv_obj_center(l);
         s_day_btn[s] = b;
     }
+
+    lv_obj_t *vrow = lv_obj_create(root);
+    lv_obj_set_size(vrow, LV_PCT(100), 56);
+    lv_obj_set_style_bg_color(vrow, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_border_width(vrow, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(vrow, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(vrow, 10, LV_PART_MAIN);
+    lv_obj_remove_flag(vrow, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *vlbl = lv_label_create(vrow);
+    lv_label_set_text(vlbl, T(A_VIBRATE));
+    lv_obj_align(vlbl, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_t *vsw = lv_switch_create(vrow);
+    lv_obj_align(vsw, LV_ALIGN_RIGHT_MID, 0, 0);
+    if (s_draft.vibrate) lv_obj_add_state(vsw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(vsw, vibrate_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     section(root, T(A_LABEL));
     s_label_ta = lv_textarea_create(root);
@@ -391,8 +430,16 @@ static void open_editor(int index)
     s_edit_index = index;
     if (index < 0) {
         memset(&s_draft, 0, sizeof(s_draft));
-        s_draft.hour = 7;
+        /* Start at the current time, not at an arbitrary 07:00: the rollers are
+         * then already near wherever the user is heading, and "in ten minutes"
+         * costs two flicks instead of a journey. */
+        time_t t = time(NULL);
+        struct tm lt;
+        localtime_r(&t, &lt);
+        s_draft.hour = (uint8_t)lt.tm_hour;
+        s_draft.minute = (uint8_t)lt.tm_min;
         s_draft.enabled = true;
+        s_draft.vibrate = true;
     } else if (!svc_alarms_get(index, &s_draft)) {
         return;
     }

@@ -7,8 +7,9 @@ Runs the real UI on this machine, over SDL2 instead of the panel.
 ```
 
 `--smoke` is the regression net. It opens every app and scrolls each one hard,
-clicks every control one at a time, walks into the Gallery and opens each image,
-and runs an open/back navigation sequence:
+**walks into every subsection it can reach and scrolls those too**, clicks every
+control one at a time, walks into the Gallery and opens each image, and runs an
+open/back navigation sequence:
 
 ```bash
 ./sim/build/aether_sim --smoke
@@ -26,6 +27,13 @@ this existed. It must print `0 bad`:
 It only sees text actually on screen during the sweep, so a string behind a condition the
 simulator cannot reach still needs the rule applied by hand — see
 [../docs/APP-PATTERN.md](../docs/APP-PATTERN.md).
+
+For heap bugs, build with AddressSanitizer — it found a use-after-free in the notification
+banner that had been corrupting the heap quietly for months:
+
+```bash
+cmake -S sim -B sim/build-asan -DCMAKE_C_FLAGS="-fsanitize=address -g -O1" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
+```
 
 `--frames N` renders N iterations and exits, for a quieter check:
 

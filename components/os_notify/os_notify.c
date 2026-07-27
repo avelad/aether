@@ -91,7 +91,22 @@ static void banner_close(void)
 }
 
 static void banner_close_async(void *p) { (void)p; banner_close(); }
-static void banner_timeout(lv_timer_t *t) { (void)t; lv_async_call(banner_close_async, NULL); }
+
+static void banner_timeout(lv_timer_t *t)
+{
+    (void)t;
+    /* Drop the handle HERE. The timer is created with repeat_count 1, so LVGL
+     * deletes and frees it the moment this returns — after which s_banner_timer
+     * is a dangling pointer that banner_close() would hand to lv_timer_delete()
+     * a second time.
+     *
+     * That was a use-after-free on every banner that timed out rather than
+     * being dismissed, which is to say on most of them. It only became easy to
+     * see once alarms started posting a notification on a schedule; before that
+     * it corrupted the heap quietly. Found by AddressSanitizer, not by reading. */
+    s_banner_timer = NULL;
+    lv_async_call(banner_close_async, NULL);
+}
 
 static void banner_open_async(void *p)
 {

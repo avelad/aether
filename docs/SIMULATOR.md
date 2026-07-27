@@ -101,6 +101,14 @@ The honest difference that remains is **speed**: the P4 decodes JPEG in hardware
 screenful of tiles at a pan, and this cannot. That is a performance gap, which was never
 something this simulator claimed to close.
 
+**The UI lock is real here.** `os_ui_lock()` used to be a no-op, with a comment
+saying the simulator runs LVGL on the main thread. That stopped being true the
+moment services got their own tasks: the FreeRTOS shim creates actual pthreads,
+so `svc_timer` and `svc_alarms` call into LVGL alongside the render loop. It is
+now a recursive mutex and every `lv_timer_handler()` in `main_sim.c` holds it —
+which is what the device has always done, and what makes a threading bug here
+mean the same thing there.
+
 So the rule has to be stated plainly and kept: **"works in the simulator" means the layout
 and the logic are right. It says nothing about whether it is fast enough, small enough, or
 usable with a thumb.** Those three remain hardware questions.

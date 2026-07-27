@@ -18,6 +18,7 @@
  */
 #include <SDL2/SDL.h>
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -42,8 +43,39 @@ static lv_color_t   *s_buf;
 static int           s_rot_mode = -1;
 static int           s_applied_deg;
 
-void os_ui_lock(void) { }      /* the simulator runs LVGL on the main thread */
-void os_ui_unlock(void) { }
+/* A REAL lock, recursive like the device's.
+ *
+ * This was a no-op, with a comment saying "the simulator runs LVGL on the main
+ * thread". That stopped being true the moment services got their own tasks: the
+ * FreeRTOS shim creates actual pthreads, so svc_timer and svc_alarms call into
+ * LVGL concurrently with the render loop. The result was heap corruption —
+ * "pointer being freed was not allocated" — that looked like an alarm bug and
+ * was really the simulator quietly not honouring a contract the device does.
+ *
+ * Recursive because callers nest: os_notify_post takes it and calls into code
+ * that takes it again. */
+static pthread_mutex_t s_ui_lock;
+static pthread_once_t  s_ui_lock_once = PTHREAD_ONCE_INIT;
+
+static void ui_lock_init(void)
+{
+    pthread_mutexattr_t a;
+    pthread_mutexattr_init(&a);
+    pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&s_ui_lock, &a);
+    pthread_mutexattr_destroy(&a);
+}
+
+void os_ui_lock(void)
+{
+    pthread_once(&s_ui_lock_once, ui_lock_init);
+    pthread_mutex_lock(&s_ui_lock);
+}
+void os_ui_unlock(void)
+{
+    pthread_once(&s_ui_lock_once, ui_lock_init);
+    pthread_mutex_unlock(&s_ui_lock);
+}
 lv_display_t *os_ui_display(void) { return s_display; }
 
 /* --- rendering -------------------------------------------------------- */

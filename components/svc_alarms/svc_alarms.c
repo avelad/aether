@@ -20,7 +20,7 @@
 /* Bumped whenever the record layout changes; an older file is discarded rather
  * than misread, which for 24 records is a fair trade against a migration path. */
 #define STORE_MAGIC  0x414C524DU   /* "ALRM" */
-#define STORE_VER    1
+#define STORE_VER    2   /* 2 added the per-alarm vibrate flag */
 
 #define TICK_MS      1000          /* the wall clock only moves in seconds */
 
@@ -169,7 +169,10 @@ static void fire(int index)
     /* Alarms ring through Silent — the one deliberate hole in the ringer
      * policy. os_audio_alert_start() would go quiet exactly when it matters. */
     os_audio_alarm_start();
-    os_haptic_alert();
+    /* Per alarm, not per device: a silent-but-buzzing alarm is the whole point
+     * for some people and useless noise for others. os_haptic still honours the
+     * master switch and Silent-mode policy underneath. */
+    if (s_list[index].vibrate) os_haptic_alert();
 
     const char *label = s_list[index].label;
     os_notify_post("alarms", OS_NOTE_ALERT, pick(TITLE),

@@ -51,6 +51,7 @@ typedef struct {
     uint8_t minute;                  /* 0-59                                  */
     uint8_t days;                    /* weekday mask; 0 = fires once, then off */
     bool    enabled;
+    bool    vibrate;                 /* buzz as well as ring, per alarm        */
     char    label[ALARM_LABEL_MAX];  /* may be empty; the UI shows a default   */
 } alarm_t;
 

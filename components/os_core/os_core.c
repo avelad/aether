@@ -152,6 +152,8 @@ void os_view_pop(void)
         s_current->on_resume();
 }
 
+int os_view_depth(void) { return s_depth; }
+
 void os_app_home(void) { os_app_open("launcher"); }
 
 void os_app_reload(void)

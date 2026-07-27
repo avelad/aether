@@ -62,6 +62,12 @@ typedef struct os_view {
 void os_view_push(const os_view_t *view);
 void os_view_pop(void);
 
+/* How deep the in-app stack is: 1 at an app's own root, 2+ inside a pushed
+ * detail view. Exposed so the simulator's smoke run can tell when a click has
+ * taken it into a subsection, walk that screen, and come back — otherwise it
+ * only ever validates each app's first screen. */
+int  os_view_depth(void);
+
 #ifdef __cplusplus
 }
 #endif
