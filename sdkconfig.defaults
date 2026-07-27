@@ -42,7 +42,10 @@ CONFIG_LV_USE_KEYBOARD=y
 CONFIG_LV_USE_TEXTAREA=y
 CONFIG_LV_FONT_MONTSERRAT_20=y
 CONFIG_LV_FONT_MONTSERRAT_28=y
-CONFIG_LV_FONT_MONTSERRAT_48=y
+# Montserrat 48 is deliberately OFF: aether_display_48 covers every 48 px
+# label in the OS and Montserrat cost 94.6 KB of flash for glyphs — 60-odd
+# FontAwesome icons among them — that nothing drew. See tools/gen-fonts.sh.
+# CONFIG_LV_FONT_MONTSERRAT_48 is not set
 
 # LVGL allocates every object/style from its own pool. The builtin one is a
 # fixed 64 KB array in internal RAM and asserts (panics) when exhausted, which

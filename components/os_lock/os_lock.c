@@ -205,7 +205,7 @@ static void show(void)
 
     s_clock = lv_label_create(s_overlay);
     lv_obj_set_style_text_color(s_clock, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_clock, &lv_font_montserrat_48, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_clock, &aether_display_48, LV_PART_MAIN);
     s_date = lv_label_create(s_overlay);
     lv_obj_set_style_text_color(s_date, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
     /* Localized: the date carries weekday and month names. */

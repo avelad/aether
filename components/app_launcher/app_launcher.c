@@ -344,7 +344,7 @@ static void on_create(lv_obj_t *root)
 
     s_clock = lv_label_create(root);
     lv_obj_set_style_text_color(s_clock, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_clock, &lv_font_montserrat_48, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_clock, &aether_display_48, LV_PART_MAIN);
     lv_label_set_text(s_clock, "--:--");
 
     s_date = lv_label_create(root);

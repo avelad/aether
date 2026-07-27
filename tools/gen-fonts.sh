@@ -98,12 +98,22 @@ TEXT_RANGE="0x20-0x7F,0xA0-0xFF,0x152,0x153,0x2010-0x2015,0x2018,0x2019,0x201C,0
 # size, and Montserrat carries no Latin-1 and no typographic punctuation: the
 # "waiting" ellipsis drew as an empty box, which is what prompted this face.
 #
-# A deliberate SUBSET, like the keypad above: at 48 px every glyph costs roughly
-# nine times what it does at 16, so this carries what a large readout actually
-# shows — digits, sign and separators, the degree sign, the ellipsis, the four
-# compass cardinals — and nothing else. Add to this range when a readout needs a
-# character, rather than widening it to full ASCII on spec.
-DISPLAY_RANGE="0x20,0x28,0x29,0x2B-0x3A,0x45,0x4E,0x53,0x57,0xB0,0xD7,0xF7,0x2026,0x2212"
+# Full ASCII, and that is deliberate rather than lazy — it is what lets LVGL's
+# Montserrat 48 be dropped entirely, which was 94.6 KB of flash against this
+# face's ~33 KB.
+#
+# The set was measured, not guessed. Everything a 48 px label in this OS can
+# ever contain:
+#   - the Calculator's expression, whose tokens are ALL ASCII: the pretty key
+#     faces (x, /, pi, root, superscripts) are labels drawn in aether_keys_*,
+#     while what reaches the display is "sin(", "log(", "sqrt(", "pi", "E";
+#   - calc_format / conv_format output: digits, sign, separator, "e" notation,
+#     and the localized "Error" / "Erreur" / "Fehler" / "Errore" / "Erro";
+#   - the clock, including "AM" / "PM" in 12-hour mode;
+#   - the Compass cardinals and the degree sign;
+#   - the ellipsis the Calculator uses when an expression outgrows the width.
+# Nothing in that list is outside ASCII except the degree sign and the ellipsis.
+DISPLAY_RANGE="0x20-0x7F,0xB0,0xD7,0xF7,0x2026,0x2212"
 
 # 18 px: the scientific labels. Full ASCII (sin, cosh, Rand, log…) plus the
 # superscripts, subscripts, root and pi. Labels like "log₁₀" mix both, and a

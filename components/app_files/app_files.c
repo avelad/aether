@@ -143,8 +143,11 @@ static void delete_cb(lv_event_t *e)
 {
     (void)e;
     remove(s_file);
-    populate_list();      /* refresh the retained list underneath */
-    os_view_pop();        /* back to the folder */
+    /* The list underneath is refreshed by on_resume when the pop lands, not
+     * from here. This used to call populate_list() itself — a workaround from
+     * before os_core had the hook, and the only reason Files did not show the
+     * stale-list bug the Alarms editor did. */
+    os_view_pop();
 }
 
 static void file_detail(lv_obj_t *root)
@@ -419,6 +422,13 @@ static void on_destroy(void)
     s_list = s_path_lbl = s_up_btn = NULL;
 }
 
+/* Back from the file detail: whatever it did — deleting, most obviously — the
+ * folder listing has to catch up. */
+static void on_resume(void)
+{
+    populate_list();
+}
+
 static const os_app_t FILES_APP = {
     .id = "files",
     .name = files_name,
@@ -427,6 +437,7 @@ static const os_app_t FILES_APP = {
     .needs_sd = true,
     .on_create = on_create,
     .on_destroy = on_destroy,
+    .on_resume = on_resume,
 };
 
 void app_files_register(void) { os_app_register(&FILES_APP); }

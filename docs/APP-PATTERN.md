@@ -145,9 +145,11 @@ costs roughly nine times what it does at 16. Need another character? Widen
 `aether_font_16`, so a surprise character comes out small rather than as a box —
 and `--audit-fonts` still flags it.
 
-Montserrat remains only where a large ASCII-only readout has not been moved
-across yet (the calculator display, the stopwatch, the clocks). Never reach for
-it for anything new.
+`aether_display_48` carries **full ASCII** plus the degree sign, the ellipsis
+and the maths operators, which is what let LVGL's Montserrat 48 be switched off
+entirely — it cost 94.6 KB of flash, sixty-odd FontAwesome icons among them,
+that nothing ever drew. Montserrat 14/20/28 are still enabled and still fine for
+what already uses them; **never reach for Montserrat for anything new.**
 
 Watch for these, all of which have bitten:
 

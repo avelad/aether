@@ -1089,7 +1089,7 @@ static lv_obj_t *cv_row(lv_obj_t *parent, lv_obj_t **out_val, lv_obj_t **out_uni
     lv_obj_t *val = lv_label_create(row);
     lv_obj_set_flex_grow(val, 1);
     lv_obj_set_style_text_align(val, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-    lv_obj_set_style_text_font(val, &lv_font_montserrat_48, LV_PART_MAIN);
+    lv_obj_set_style_text_font(val, &aether_display_48, LV_PART_MAIN);
     lv_label_set_text(val, "0");
 
     /* The unit chip: symbol + a chevron, tap to open the picker. */
@@ -1281,7 +1281,7 @@ static void build(void)
     s_display = lv_label_create(s_root);
     lv_obj_set_width(s_display, LV_PCT(100));
     lv_obj_set_style_text_align(s_display, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_display, &lv_font_montserrat_48, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_display, &aether_display_48, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_display, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_label_set_text(s_display, "0");
 

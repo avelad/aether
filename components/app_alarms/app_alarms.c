@@ -27,13 +27,14 @@
 #include "os_i18n.h"
 #include "os_input.h"
 #include "os_list.h"
+#include "os_notify.h"
 #include "os_power.h"
 #include "os_time.h"
 #include "os_ui.h"
 #include "svc_alarms.h"
 
 enum {
-    A_NAME, A_WARN, A_NONE, A_ONCE, A_EVERY, A_NEW, A_EDIT, A_SAVE, A_CANCEL,
+    A_NAME, A_WARN, A_NONE, A_ONCE, A_EVERY, A_NEW, A_EDIT, A_SAVE,
     A_DELETE, A_LABEL, A_REPEAT, A_SNOOZE, A_DISMISS, A_NEXT_IN, A_FULL,
     A_VIBRATE,
     A_COUNT,
@@ -42,33 +43,33 @@ static const char *const STR[OS_LANG_COUNT][A_COUNT] = {
     [OS_LANG_EN] = {"Alarms",
         "Rings only while the device is powered on — the screen may be off or locked.",
         "No alarms", "Once", "Every day", "New alarm", "Edit alarm", "Save",
-        "Cancel", "Delete alarm", "Label", "Repeat", "Snooze", "Dismiss",
+        "Delete alarm", "Label", "Repeat", "Snooze", "Dismiss",
         "Next in", "24 alarms is the limit", "Vibrate"},
     [OS_LANG_ES] = {"Alarmas",
         "Solo suena con el equipo encendido — la pantalla puede estar apagada o bloqueada.",
         "Sin alarmas", "Una vez", "Todos los días", "Nueva alarma", "Editar alarma",
-        "Guardar", "Cancelar", "Eliminar alarma", "Etiqueta", "Repetir", "Posponer",
+        "Guardar", "Eliminar alarma", "Etiqueta", "Repetir", "Posponer",
         "Descartar", "Dentro de", "El límite son 24 alarmas", "Vibración"},
     [OS_LANG_FR] = {"Alarmes",
         "Sonne uniquement si l'appareil est allumé — l'écran peut être éteint ou verrouillé.",
         "Aucune alarme", "Une fois", "Tous les jours", "Nouvelle alarme",
-        "Modifier l'alarme", "Enregistrer", "Annuler", "Supprimer l'alarme",
+        "Modifier l'alarme", "Enregistrer", "Supprimer l'alarme",
         "Libellé", "Répéter", "Rappel", "Ignorer", "Dans", "La limite est de 24 alarmes",
         "Vibreur"},
     [OS_LANG_DE] = {"Wecker",
         "Klingelt nur bei eingeschaltetem Gerät — der Bildschirm darf aus oder gesperrt sein.",
         "Keine Wecker", "Einmal", "Täglich", "Neuer Wecker", "Wecker bearbeiten",
-        "Sichern", "Abbrechen", "Wecker löschen", "Bezeichnung", "Wiederholen",
+        "Sichern", "Wecker löschen", "Bezeichnung", "Wiederholen",
         "Schlummern", "Beenden", "In", "24 Wecker sind das Maximum", "Vibration"},
     [OS_LANG_IT] = {"Sveglie",
         "Suona solo con il dispositivo acceso — lo schermo può essere spento o bloccato.",
         "Nessuna sveglia", "Una volta", "Ogni giorno", "Nuova sveglia",
-        "Modifica sveglia", "Salva", "Annulla", "Elimina sveglia", "Etichetta",
+        "Modifica sveglia", "Salva", "Elimina sveglia", "Etichetta",
         "Ripeti", "Posticipa", "Ignora", "Tra", "Il limite è 24 sveglie", "Vibrazione"},
     [OS_LANG_PT] = {"Alarmes",
         "Só toca com o equipamento ligado — o ecrã pode estar desligado ou bloqueado.",
         "Sem alarmes", "Uma vez", "Todos os dias", "Novo alarme", "Editar alarme",
-        "Guardar", "Cancelar", "Eliminar alarme", "Etiqueta", "Repetir", "Adiar",
+        "Guardar", "Eliminar alarme", "Etiqueta", "Repetir", "Adiar",
         "Dispensar", "Dentro de", "O limite são 24 alarmes", "Vibração"},
 };
 static const char *T(int id)
@@ -277,6 +278,16 @@ static void day_cb(lv_event_t *e)
                                        LV_PART_MAIN);
 }
 
+/* Snooze length is a device setting, not a per-alarm one — nobody wants a
+ * different nine minutes depending on which alarm woke them. It sits in the
+ * editor because that is where you think about it. */
+static void snooze_len_cb(lv_event_t *e)
+{
+    static const int SNOOZE[6] = {5, 9, 10, 15, 20, 30};
+    uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
+    if (i < 6) svc_alarms_set_snooze_minutes(SNOOZE[i]);
+}
+
 static void vibrate_cb(lv_event_t *e)
 {
     s_draft.vibrate = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
@@ -407,6 +418,25 @@ static void build_editor(lv_obj_t *root)
     if (s_draft.vibrate) lv_obj_add_state(vsw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(vsw, vibrate_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
+    lv_obj_t *srow = lv_obj_create(root);
+    lv_obj_set_size(srow, LV_PCT(100), 56);
+    lv_obj_set_style_bg_color(srow, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_border_width(srow, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(srow, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(srow, 10, LV_PART_MAIN);
+    lv_obj_remove_flag(srow, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *slbl = lv_label_create(srow);
+    lv_label_set_text(slbl, T(A_SNOOZE));
+    lv_obj_align(slbl, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_t *sdd = lv_dropdown_create(srow);
+    lv_obj_set_width(sdd, 130);
+    lv_obj_align(sdd, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_dropdown_set_options(sdd, "5 min\n9 min\n10 min\n15 min\n20 min\n30 min");
+    static const int SNOOZE[6] = {5, 9, 10, 15, 20, 30};
+    int cur = svc_alarms_snooze_minutes();
+    for (int i = 0; i < 6; i++) if (SNOOZE[i] == cur) lv_dropdown_set_selected(sdd, i);
+    lv_obj_add_event_cb(sdd, snooze_len_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
     section(root, T(A_LABEL));
     s_label_ta = lv_textarea_create(root);
     lv_obj_set_width(s_label_ta, LV_PCT(100));
@@ -470,7 +500,17 @@ static void open_editor(int index)
 
 /* --- list --- */
 
-static void new_cb(lv_event_t *e) { (void)e; open_editor(-1); }
+static void new_cb(lv_event_t *e)
+{
+    (void)e;
+    /* svc_alarms_add() returns -1 at the cap. Saying nothing would look like a
+     * broken button. */
+    if (svc_alarms_count() >= ALARM_MAX) {
+        os_notify_post("alarms", OS_NOTE_WARN, T(A_NAME), T(A_FULL));
+        return;
+    }
+    open_editor(-1);
+}
 static void row_cb(lv_event_t *e) { open_editor((int)(intptr_t)lv_event_get_user_data(e)); }
 
 static void toggle_cb(lv_event_t *e)
@@ -496,7 +536,10 @@ static void list_row(lv_obj_t *parent, int index, void *user)
     lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(row, row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
 
-    uint32_t fg = a.enabled ? 0xffffff : 0x6b7480;
+    /* The one that will actually ring next, so "next in 8 h" has something to
+     * point at. Only meaningful among the enabled ones. */
+    bool is_next = (index == svc_alarms_next_index());
+    uint32_t fg = a.enabled ? (is_next ? 0x30d158 : 0xffffff) : 0x6b7480;
 
     char buf[24];
     fmt_time(&a, buf, sizeof(buf));
@@ -547,6 +590,21 @@ static void build_list(lv_obj_t *root)
     lv_label_set_long_mode(wl, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(wl, LV_PCT(100));
     lv_obj_set_style_text_color(wl, lv_color_hex(0xf59f0b), LV_PART_MAIN);
+
+    /* What the service already knows, said out loud. Without it the list is a
+     * set of times and the user does the arithmetic. */
+    int32_t due = svc_alarms_next_in();
+    if (due > 0) {
+        char nx[64];
+        int h = (int)(due / 3600), m = (int)((due % 3600) / 60);
+        if (h > 0) snprintf(nx, sizeof(nx), "%s %d h %d min", T(A_NEXT_IN), h, m);
+        else       snprintf(nx, sizeof(nx), "%s %d min", T(A_NEXT_IN), m < 1 ? 1 : m);
+        lv_obj_t *nl = lv_label_create(root);
+        lv_label_set_text(nl, nx);
+        lv_obj_set_style_text_color(nl, lv_color_hex(0x8a949e), LV_PART_MAIN);
+        lv_obj_set_style_pad_left(nl, 14, LV_PART_MAIN);
+        lv_obj_set_style_pad_top(nl, 8, LV_PART_MAIN);
+    }
 
     lv_obj_t *bar = lv_obj_create(root);
     lv_obj_set_size(bar, LV_PCT(100), 48);

@@ -10,6 +10,7 @@
  * reopening shows where it stopped rather than silently discarding four laps
  * because of a stray tap on Home.
  */
+#include "aether_font.h"
 #include "app_stopwatch.h"
 
 #include <stdlib.h>
@@ -234,7 +235,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
 
     s_display = lv_label_create(root);
-    lv_obj_set_style_text_font(s_display, &lv_font_montserrat_48, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_display, &aether_display_48, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_display, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_pad_top(s_display, 14, LV_PART_MAIN);
     lv_label_set_text(s_display, "00:00,00");
