@@ -153,7 +153,7 @@ static void build_sky(lv_obj_t *tab)
         lv_obj_t *val = lv_label_create(col);
         lv_label_set_text(val, "0");
         lv_obj_set_style_text_color(val, lv_color_hex(0xffffff), LV_PART_MAIN);
-        lv_obj_set_style_text_font(val, &lv_font_montserrat_28, LV_PART_MAIN);
+        lv_obj_set_style_text_font(val, &aether_display_28, LV_PART_MAIN);
         if (i == 0) s_inview_val = val;
         else        s_inuse_val = val;
     }

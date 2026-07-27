@@ -7,6 +7,7 @@
  * shared, so recording and playback are mutually exclusive (the UI enforces it).
  * Runtime-gated on board_info()->has_mic.
  */
+#include "aether_font.h"
 #include "app_recorder.h"
 
 #include <dirent.h>
@@ -378,7 +379,7 @@ static void on_create(lv_obj_t *root)
     s_timer_lbl = lv_label_create(root);
     lv_label_set_text(s_timer_lbl, "0:00");
     lv_obj_set_style_text_color(s_timer_lbl, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_timer_lbl, &lv_font_montserrat_28, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_timer_lbl, &aether_display_28, LV_PART_MAIN);
 
     s_recbtn = lv_button_create(root);
     lv_obj_set_size(s_recbtn, 84, 84);

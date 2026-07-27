@@ -300,10 +300,16 @@ esp_err_t os_ui_init(void)
 
     /* Identical to os_ui.c: Latin-1 accents with a Montserrat fallback for the
      * LVGL symbols still used by the shell. */
-    aether_font_16.fallback = &lv_font_montserrat_14;
-    /* Big readouts carry a deliberate subset of glyphs; falling back to the
-     * UI face means an unexpected character is small rather than a box. */
+    /* No fallback to Montserrat: aether_font_16 now carries the 37 LVGL symbols
+     * this OS draws, baked in from the FontAwesome file LVGL vendors. It used to
+     * borrow them, which meant compiling a whole second font for a handful of
+     * glyphs. Nothing reaches for Montserrat any more, and none of it is built.
+     *
+     * The display faces still fall back to the UI face, so an unexpected
+     * character comes out small rather than as a box. */
     aether_display_48.fallback = &aether_font_16;
+    aether_display_28.fallback = &aether_font_16;
+    aether_display_20.fallback = &aether_font_16;
     lv_theme_t *theme = lv_theme_default_init(
         s_display, lv_palette_main(LV_PALETTE_BLUE),
         lv_palette_main(LV_PALETTE_RED), true, &aether_font_16);

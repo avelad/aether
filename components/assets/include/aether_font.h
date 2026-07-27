@@ -32,6 +32,13 @@ extern lv_font_t aether_font_16;
  * out small rather than as an empty box. `--audit-fonts` will still flag it. */
 extern lv_font_t aether_display_48;
 
+/* The same subset at the two mid sizes, for readouts that are bigger than body
+ * text but not a headline: the Compass dial numbers, a GPS value, the Recorder's
+ * clock, the setup wordmark. They exist so nothing has to reach for Montserrat,
+ * which is no longer compiled in at all. */
+extern lv_font_t aether_display_20;
+extern lv_font_t aether_display_28;
+
 #ifdef __cplusplus
 }
 #endif

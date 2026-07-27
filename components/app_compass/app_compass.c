@@ -273,7 +273,7 @@ static void build_face(lv_obj_t *root)
         double a = (i * 90 - 90) * M_PI / 180.0;
         lv_obj_t *l = lv_label_create(s_dial);
         lv_label_set_text(l, card[i]);
-        lv_obj_set_style_text_font(l, &lv_font_montserrat_20, LV_PART_MAIN);
+        lv_obj_set_style_text_font(l, &aether_display_20, LV_PART_MAIN);
         lv_obj_set_style_text_color(l, lv_color_hex(i == 0 ? 0xe5484d : 0xe6edf3),
                                     LV_PART_MAIN);
         lv_obj_align(l, LV_ALIGN_CENTER, (int)(96 * cos(a)), (int)(96 * sin(a)));

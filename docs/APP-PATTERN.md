@@ -145,11 +145,23 @@ costs roughly nine times what it does at 16. Need another character? Widen
 `aether_font_16`, so a surprise character comes out small rather than as a box —
 and `--audit-fonts` still flags it.
 
-`aether_display_48` carries **full ASCII** plus the degree sign, the ellipsis
-and the maths operators, which is what let LVGL's Montserrat 48 be switched off
-entirely — it cost 94.6 KB of flash, sixty-odd FontAwesome icons among them,
-that nothing ever drew. Montserrat 14/20/28 are still enabled and still fine for
-what already uses them; **never reach for Montserrat for anything new.**
+`aether_display_20`, `_28` and `_48` carry **full ASCII** plus the degree sign,
+the ellipsis and the maths operators, and each falls back to `aether_font_16`.
+
+**Nothing in this OS uses Montserrat any more.** Every size we can turn off is
+off — 152 KB of flash between 20, 28 and 48, much of it FontAwesome glyphs that
+nothing drew. `aether_font_16` now carries the 36 LVGL symbols (`LV_SYMBOL_OK`,
+`LV_SYMBOL_TRASH`…) itself, baked from the FontAwesome file LVGL vendors, so the
+old runtime fallback is gone too.
+
+Montserrat 14 is still *compiled*, and only for that: LVGL hard-wires it as
+`LV_FONT_DEFAULT` and the Kconfig choice offers nothing else. The theme is
+initialised with `aether_font_16`, so every object inherits ours from the first
+frame and nothing is ever drawn with it. 13.4 KB of structural tax.
+
+Adding a new `LV_SYMBOL_*` to the UI means adding its codepoint to
+`SYMBOL_RANGE` in `tools/gen-fonts.sh` — it is no longer inherited from
+anywhere, so a missing one draws as a box.
 
 Watch for these, all of which have bitten:
 

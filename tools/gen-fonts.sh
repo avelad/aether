@@ -115,6 +115,20 @@ TEXT_RANGE="0x20-0x7F,0xA0-0xFF,0x152,0x153,0x2010-0x2015,0x2018,0x2019,0x201C,0
 # Nothing in that list is outside ASCII except the degree sign and the ellipsis.
 DISPLAY_RANGE="0x20-0x7F,0xB0,0xD7,0xF7,0x2026,0x2212"
 
+# The 37 LVGL built-in symbols this OS actually draws, baked into the UI face.
+#
+# They used to arrive through a runtime fallback to Montserrat 14, which meant
+# carrying a whole second font -- 13.4 KB -- for a handful of FontAwesome
+# glyphs. Taking them from the FontAwesome file LVGL already vendors removes
+# both the fallback and the last reason to compile any Montserrat at all.
+#
+# Exactly the 37 in use, resolved from lv_symbol_def.h rather than transcribed.
+# Add one here when a new LV_SYMBOL_* appears, or it draws as a box.
+# LV_SYMBOL_DUMMY (U+F8FF) is deliberately absent: it is a marker LVGL uses to
+# force a label into symbol mode, and FontAwesome has no glyph there.
+SYMBOL_RANGE="0xF001,0xF00B,0xF00C,0xF00D,0xF013,0xF015,0xF019,0xF021,0xF026,0xF028,0xF03E,0xF048,0xF04B,0xF04C,0xF04D,0xF051,0xF053,0xF054,0xF067,0xF068,0xF06E,0xF070,0xF071,0xF077,0xF078,0xF07B,0xF0F3,0xF11C,0xF124,0xF15B,0xF1EB,0xF240,0xF2ED,0xF55A,0xF7C2,0xF8A2"
+FONTAWESOME="$ROOT/managed_components/lvgl__lvgl/scripts/built_in_font/FontAwesome5-Solid+Brands+Regular.woff"
+
 # 18 px: the scientific labels. Full ASCII (sin, cosh, Rand, log…) plus the
 # superscripts, subscripts, root and pi. Labels like "log₁₀" mix both, and a
 # label draws in exactly one font.
@@ -173,8 +187,27 @@ if [ ! -f "$ROBOTO" ]; then
     echo "error: $ROBOTO is missing." >&2
     exit 1
 fi
-gen_font "$ROBOTO" 16 "$TEXT_RANGE" aether_font_16
+# The UI face is the one font built from TWO sources: Roboto for the text and
+# FontAwesome for the symbols LVGL's own macros expand to. gen_font takes a
+# single face, so this call is spelled out.
+echo "Generating aether_font_16.c at 16 px (Roboto + FontAwesome symbols)..."
+npx --yes "lv_font_conv@$LVFC_VERSION" \
+    --font "$ROBOTO" --size 16 --bpp 4 --format lvgl \
+    --range "$TEXT_RANGE" \
+    --font "$FONTAWESOME" --range "$SYMBOL_RANGE" \
+    --no-compress --no-kerning --lv-font-name aether_font_16 \
+    -o "$ROOT/components/assets/aether_font_16.c"
+python3 "$ROOT/tools/fix_font_include.py" "$ROOT/components/assets/aether_font_16.c"
 python3 "$ROOT/tools/unconst_font.py" "$ROOT/components/assets/aether_font_16.c"
+
+# 20 and 28 px: the mid-sized readouts that were still on Montserrat -- the
+# Compass dial numbers, a GPS value, the Recorder clock, the setup wordmark.
+# Un-const like the others: os_ui sets .fallback on each at boot, and writing
+# through a const descriptor faults on real read-only memory.
+gen_font "$ROBOTO" 20 "$DISPLAY_RANGE" aether_display_20
+python3 "$ROOT/tools/unconst_font.py" "$ROOT/components/assets/aether_display_20.c"
+gen_font "$ROBOTO" 28 "$DISPLAY_RANGE" aether_display_28
+python3 "$ROOT/tools/unconst_font.py" "$ROOT/components/assets/aether_display_28.c"
 
 # Un-const too: os_ui gives it aether_font_16 as a fallback, so a readout that
 # grows an unexpected character degrades to small-but-legible instead of a box.

@@ -40,11 +40,14 @@ CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 # --- LVGL widgets + fonts used by the shell ---
 CONFIG_LV_USE_KEYBOARD=y
 CONFIG_LV_USE_TEXTAREA=y
-CONFIG_LV_FONT_MONTSERRAT_20=y
-CONFIG_LV_FONT_MONTSERRAT_28=y
-# Montserrat 48 is deliberately OFF: aether_display_48 covers every 48 px
-# label in the OS and Montserrat cost 94.6 KB of flash for glyphs — 60-odd
-# FontAwesome icons among them — that nothing drew. See tools/gen-fonts.sh.
+# CONFIG_LV_FONT_MONTSERRAT_20 is not set
+# CONFIG_LV_FONT_MONTSERRAT_28 is not set
+Every Montserrat size we can turn off IS off. Our own faces cover every label
+# in the OS: aether_font_16 for text (now carrying the 37 LVGL symbols too,
+# baked from the FontAwesome LVGL vendors) and aether_display_20/28/48 for
+# readouts. Montserrat cost 166 KB of flash between the four sizes, much of
+# it FontAwesome glyphs nothing drew, and it has no Latin-1 at all — which
+# is what made accented text render as empty boxes. See tools/gen-fonts.sh.
 # CONFIG_LV_FONT_MONTSERRAT_48 is not set
 
 # LVGL allocates every object/style from its own pool. The builtin one is a

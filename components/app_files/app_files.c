@@ -16,6 +16,7 @@
 #include "os_core.h"
 #include "os_i18n.h"
 #include "os_list.h"
+#include "os_swipe.h"
 
 #define ROOT_DIR   "/sdcard"
 #define PATHBUF    256
@@ -313,24 +314,48 @@ static void entry_cb(lv_event_t *e)
     }
 }
 
+/* The trash the swipe reveals. Only ever reached on a file row. */
+static void swipe_delete_cb(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i < 0 || i >= s_ecount || s_entries[i].isdir) return;
+    char full[PATHBUF * 2];
+    snprintf(full, sizeof(full), "%s/%s", s_path, s_entries[i].name);
+    remove(full);
+    populate_list();
+}
+
 static void build_row(lv_obj_t *parent, int i, void *user)
 {
     (void)user;
     const entry_t *en = &s_entries[i];
 
-    lv_obj_t *row = lv_button_create(parent);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    /* Files swipe aside to reveal a trash; FOLDERS DELIBERATELY DO NOT.
+     * Deleting a folder deletes everything inside it, and a gesture is the wrong
+     * shape for a decision that size — that one stays in the detail view, behind
+     * a full-width red button you have to go and find. */
+    lv_obj_t *row;
+    if (en->isdir) {
+        row = lv_obj_create(parent);
+        lv_obj_set_width(row, LV_PCT(100));
+        lv_obj_set_height(row, LV_SIZE_CONTENT);
+        lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(row, entry_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+    } else {
+        row = os_swipe_row_create(parent, swipe_delete_cb, entry_cb,
+                                  (void *)(intptr_t)i);
+    }
     lv_obj_set_style_bg_color(row, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_column(row, 10, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_add_event_cb(row, entry_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *ic = lv_label_create(row);
     lv_label_set_text(ic, en->isdir ? LV_SYMBOL_DIRECTORY : LV_SYMBOL_FILE);
@@ -356,6 +381,7 @@ static void build_row(lv_obj_t *parent, int i, void *user)
 
 static void populate_list(void)
 {
+    os_swipe_close_open();
     if (!s_list) return;
     scan_dir();
     os_list_set(s_list, s_ecount, build_row, NULL);

@@ -167,8 +167,10 @@ esp_err_t os_ui_init(void)
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(s_display, flush_cb);
 
-    /* Default UI font: Latin-1 (accents) with a Montserrat fallback for symbols. */
-    aether_font_16.fallback = &lv_font_montserrat_14;
+    /* No fallback: aether_font_16 now carries the 37 LVGL symbols this OS draws,
+     * baked in from the FontAwesome file LVGL vendors. It used to fall back to
+     * Montserrat 14 for exactly those glyphs, which meant compiling a whole
+     * second font for a handful of them. */
     /* Big readouts carry a deliberate subset of glyphs; falling back to the
      * UI face means an unexpected character is small rather than a box. */
     aether_display_48.fallback = &aether_font_16;

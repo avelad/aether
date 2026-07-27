@@ -104,7 +104,17 @@ static void front_click_guard(lv_event_t *e)
 
 static void trash_guard(lv_event_t *e)
 {
-    (void)e;
+    /* You can only delete what you have revealed. The trash sits in the tree
+     * whether or not the row is open — hidden behind an opaque front panel, so
+     * a finger can never reach it — but a synthetic click can, and the smoke
+     * run's click-fuzz duly deleted the simulator's sample files on every pass.
+     * A closed row swallows the click rather than acting on it. */
+    lv_obj_t *outer = lv_obj_get_parent(lv_event_get_target(e));
+    lv_obj_t *front = lv_obj_get_child(outer, 1);
+    if (s_open != front) {
+        lv_event_stop_processing(e);
+        return;
+    }
     /* The row is about to be deleted by the app's handler; forget it first so
      * nothing animates a freed object afterwards. */
     s_open = NULL;
