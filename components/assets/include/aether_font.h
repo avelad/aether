@@ -19,6 +19,19 @@ extern "C" {
 
 extern lv_font_t aether_font_16;
 
+/* The face for big readouts: a compass heading, degrees off level, a clock.
+ *
+ * A deliberate SUBSET — digits, sign and separators, the degree sign, the
+ * ellipsis, and the four compass cardinals. At 48 px a glyph costs roughly nine
+ * times what it does at 16, so this carries what a large readout actually shows
+ * and nothing else. Need another character? Widen DISPLAY_RANGE in
+ * tools/gen-fonts.sh and regenerate — do not reach for Montserrat, which has no
+ * Latin-1 and no typographic punctuation at all.
+ *
+ * os_ui gives it aether_font_16 as a fallback, so an unexpected character comes
+ * out small rather than as an empty box. `--audit-fonts` will still flag it. */
+extern lv_font_t aether_display_48;
+
 #ifdef __cplusplus
 }
 #endif

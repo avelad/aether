@@ -92,6 +92,19 @@ KEYS_BIG_RANGE="0x25,0x28,0x29,0x2B-0x2F,0x30-0x39,0x3D,0x41,0x43,0xD7,0xF7,0x22
 ROBOTO="$ROOT/components/assets/fonts/Roboto.ttf"
 TEXT_RANGE="0x20-0x7F,0xA0-0xFF,0x152,0x153,0x2010-0x2015,0x2018,0x2019,0x201C,0x201D,0x2020-0x2022,0x2026,0x2030,0x2032,0x2033,0x2039,0x203A,0x2070-0x209C,0x00B1,0x2212,0x221A,0x221E,0x2248,0x2260,0x2264,0x2265,0x00A4,0x20A0-0x20BF,0x0300-0x030F"
 
+# 48 px: the big readouts — a compass heading, degrees off level, a clock.
+#
+# These used LVGL's Montserrat 48 purely because no face of ours existed at that
+# size, and Montserrat carries no Latin-1 and no typographic punctuation: the
+# "waiting" ellipsis drew as an empty box, which is what prompted this face.
+#
+# A deliberate SUBSET, like the keypad above: at 48 px every glyph costs roughly
+# nine times what it does at 16, so this carries what a large readout actually
+# shows — digits, sign and separators, the degree sign, the ellipsis, the four
+# compass cardinals — and nothing else. Add to this range when a readout needs a
+# character, rather than widening it to full ASCII on spec.
+DISPLAY_RANGE="0x20,0x28,0x29,0x2B-0x3A,0x45,0x4E,0x53,0x57,0xB0,0xD7,0xF7,0x2026,0x2212"
+
 # 18 px: the scientific labels. Full ASCII (sin, cosh, Rand, log…) plus the
 # superscripts, subscripts, root and pi. Labels like "log₁₀" mix both, and a
 # label draws in exactly one font.
@@ -152,6 +165,11 @@ if [ ! -f "$ROBOTO" ]; then
 fi
 gen_font "$ROBOTO" 16 "$TEXT_RANGE" aether_font_16
 python3 "$ROOT/tools/unconst_font.py" "$ROOT/components/assets/aether_font_16.c"
+
+# Un-const too: os_ui gives it aether_font_16 as a fallback, so a readout that
+# grows an unexpected character degrades to small-but-legible instead of a box.
+gen_font "$ROBOTO" 48 "$DISPLAY_RANGE" aether_display_48
+python3 "$ROOT/tools/unconst_font.py" "$ROOT/components/assets/aether_display_48.c"
 
 echo "Generating aether_keys.h…"
 cat > "$ROOT/components/assets/include/aether_keys.h" <<'HDR'

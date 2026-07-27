@@ -130,10 +130,17 @@ six languages need.
 Prose rendered in Montserrat turns `é ñ ü ç ó` into empty boxes, and — because
 English has no accents — it looks perfect to whoever wrote it.
 
-Montserrat is legitimate for **fixed ASCII digit readouts** where a larger size
-matters and no aether face exists at that size: the clock, the calculator
-display, the stopwatch, the degrees in the Level. The moment such a label can
-hold a word, it needs the UI font.
+For **big readouts** there is `aether_display_48` — a compass heading, degrees
+off level, a clock. It is a deliberate subset (digits, sign and separators, the
+degree sign, the ellipsis, the four compass cardinals) because at 48 px a glyph
+costs roughly nine times what it does at 16. Need another character? Widen
+`DISPLAY_RANGE` in `tools/gen-fonts.sh` and regenerate. It falls back to
+`aether_font_16`, so a surprise character comes out small rather than as a box —
+and `--audit-fonts` still flags it.
+
+Montserrat remains only where a large ASCII-only readout has not been moved
+across yet (the calculator display, the stopwatch, the clocks). Never reach for
+it for anything new.
 
 Watch for these, all of which have bitten:
 
@@ -142,7 +149,7 @@ Watch for these, all of which have bitten:
 | the date under a clock | weekday and month names are localized |
 | a device name | the user typed it, on a keyboard with accents |
 | a "done" message | Spanish is `Se acabó el tiempo` |
-| a `…` placeholder | Montserrat has no U+2026 either — use `--` |
+| a `…` placeholder | Montserrat has no U+2026 either — use `aether_display_48` |
 
 ### The layer-top trap
 

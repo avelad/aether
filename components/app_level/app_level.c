@@ -252,7 +252,7 @@ static void update_cb(lv_timer_t *t)
     int deg = (int)lroundf(shown);
     snprintf(buf, sizeof(buf), "%d\xC2\xB0", deg == 0 ? 0 : deg);
     lv_label_set_text(s_deg, buf);
-    lv_obj_set_style_text_font(s_deg, &lv_font_montserrat_48, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_deg, &aether_display_48, LV_PART_MAIN);
 
     /* Green only after it has *stayed* level for a second, and it tracks the
      * number on screen rather than the line's position: in the surface view the
@@ -375,8 +375,8 @@ static void build_face(lv_obj_t *root)
     /* --- the readout, over everything ----------------------------------- */
     s_deg = lv_label_create(root);
     lv_obj_set_style_text_color(s_deg, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_deg, &lv_font_montserrat_48, LV_PART_MAIN);
-    lv_label_set_text(s_deg, "--\xC2\xB0");   /* Montserrat has no ellipsis */
+    lv_obj_set_style_text_font(s_deg, &aether_display_48, LV_PART_MAIN);
+    lv_label_set_text(s_deg, "\xE2\x80\xA6");
     lv_obj_center(s_deg);
 
     s_hint = lv_label_create(root);

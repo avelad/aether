@@ -255,6 +255,9 @@ esp_err_t os_ui_init(void)
     /* Identical to os_ui.c: Latin-1 accents with a Montserrat fallback for the
      * LVGL symbols still used by the shell. */
     aether_font_16.fallback = &lv_font_montserrat_14;
+    /* Big readouts carry a deliberate subset of glyphs; falling back to the
+     * UI face means an unexpected character is small rather than a box. */
+    aether_display_48.fallback = &aether_font_16;
     lv_theme_t *theme = lv_theme_default_init(
         s_display, lv_palette_main(LV_PALETTE_BLUE),
         lv_palette_main(LV_PALETTE_RED), true, &aether_font_16);

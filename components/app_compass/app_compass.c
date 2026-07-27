@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "aether_font.h"
 #include "aether_icons.h"
 #include "board.h"
 #include "esp_timer.h"
@@ -298,10 +299,10 @@ static void build_face(lv_obj_t *root)
 
     s_heading = lv_label_create(root);
     lv_obj_set_style_text_color(s_heading, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_heading, &lv_font_montserrat_48, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_heading, &aether_display_48, LV_PART_MAIN);
     if (wide) lv_obj_align(s_heading, LV_ALIGN_RIGHT_MID, -60, -40);
     else      lv_obj_align(s_heading, LV_ALIGN_CENTER, 0, 80);
-    lv_label_set_text(s_heading, "--\xC2\xB0");   /* Montserrat has no ellipsis */
+    lv_label_set_text(s_heading, "\xE2\x80\xA6");
 
     s_coords = lv_label_create(root);
     lv_obj_set_style_text_color(s_coords, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
