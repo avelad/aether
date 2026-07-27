@@ -2,7 +2,7 @@
 
 **Status: analysis only. No code, no decisions taken.**
 
-Four questions, answered against the board's actual wiring and the measured
+Five questions, answered against the board's actual wiring and the measured
 sizes of what we already build rather than against how ESP32 projects usually
 look:
 
@@ -12,6 +12,8 @@ look:
    credentials?
 4. can we **download an update over the internet, park it on the microSD, and
    flash the P4 and/or the C6** from there?
+5. what are the C6's **three radios** actually good for here — and which do we
+   adopt, defer, or reject? (§7)
 
 Two of the four hit hard blockers that must be settled before any firmware is
 written. Both are found below, with the evidence.
@@ -395,12 +397,145 @@ of tiles. Prefer the headroom where it gets used.
 > messaging client needs. ARCHITECTURE §9 already scopes v1 to one PSK channel,
 > text, and a node list — generate only those messages.
 
-### 6.4 Found while measuring: 43 KB of SPIFFS nobody uses
+### 6.4 Retracted: the 43 KB of SPIFFS does not exist
 
-`libspiffs` is linked at **43.1 KB** even though `storage` is LittleFS and no
-source of ours mentions SPIFFS. The map file names the culprit: the vendored
-LILYGO driver calls `esp_spiffs_info` from `t_display_p4_driver.cpp`.
+An earlier revision of this section claimed `libspiffs` cost **43.1 KB** of the
+image, read from the linker map, and proposed reclaiming it. **That was wrong,
+and the method was wrong.**
 
-Not actionable without patching a managed component, and not urgent at 43 KB —
-but it is 43 KB of a 4 MB slot spent on a filesystem we deliberately moved away
-from, and worth revisiting if the budget ever tightens.
+The map's archive-member list records what the linker *pulled in to consider*,
+not what survived. ESP-IDF builds with `-ffunction-sections -Wl,--gc-sections`,
+and checking the actual ELF settles it:
+
+```
+$ riscv32-esp-elf-nm build/aether.elf | grep -ci spiffs
+0
+```
+
+**Zero SPIFFS symbols reach the binary.** The vendored driver does have an
+unused `TDisplayP4Driver::InitSpiffs()` and does list `spiffs` in its REQUIRES,
+but nothing calls it, so the linker discards the lot. There is nothing to
+remove.
+
+The lesson generalises to the rest of this document: **map-derived sizes are an
+upper bound, not a measurement.** The font figures elsewhere here survive that
+test — those symbols are present in the ELF and the 99.8 KB saving was measured
+as a binary-size delta, not read off the map — but any future number taken from
+the map should be confirmed against the ELF before it is acted on.
+
+---
+
+## 7. What the C6 can actually do, and what we should use it for
+
+The co-processor has been discussed here as "the Wi-Fi/Remote ID chip". It is
+three radios, and one of them has never been mentioned in any document in this
+repository.
+
+### 7.0 A correction first: there is no classic Bluetooth
+
+ROADMAP Phase 5 says the alternative mode is "normal **Wi-Fi + BT**", and
+ARCHITECTURE §8.1 promises "**BT peripherals**". The ESP32-C6 has **Bluetooth
+5.3 LE only — no BR/EDR**. That rules out, permanently and at the silicon:
+
+- A2DP — no Bluetooth headphones or speakers
+- HFP — no headsets
+- classic HID — no classic Bluetooth keyboard or mouse
+- SPP — no classic serial port profile
+
+Anything Bluetooth on this device is **BLE**, and both documents should say so
+before someone plans a feature on the promise.
+
+### 7.1 The three radios
+
+| Radio | What the C6 has | Notes for this board |
+|---|---|---|
+| **Wi-Fi** | 802.11ax (Wi-Fi 6), **2.4 GHz only** | no 5 GHz — the C5 on the AIR is the dual-band part |
+| **Bluetooth** | **BLE 5.3** — 2 Mbps PHY, Coded PHY (long range), extended advertising | no classic BT, see §7.0 |
+| **802.15.4** | native radio for **Thread / Zigbee / Matter-over-Thread** | shares the 2.4 GHz front end with Wi-Fi; they contend |
+
+The one-radio-at-a-time constraint from ARCHITECTURE §8.1 still governs: 802.15.4
+is a **third contender for the same slot**, not a free extra.
+
+That is a payoff of the single-firmware decision in §1, though. A third mode is
+another branch selected at boot over the link — no new partition, no new image,
+no new flashing story.
+
+### 7.2 What each is worth on *this* device
+
+The question is not what the chip supports but what a **handheld RF field tool
+with a screen, a GPS, LoRa and a Flipper-style accessory** would do with it.
+
+#### Wi-Fi — the reason Normal mode exists
+
+| Use | Verdict |
+|---|---|
+| Internet for **online map tiles** and Phase 4 prefetch | the headline |
+| **OTA updates** (§4) | now has a concrete design |
+| **NTP** time sync | the RTC drifts; the GNSS needs sky |
+| Wi-Fi **scanning / survey** — SSIDs, channels, RSSI, security | cheap: the driver is already there in Normal mode, and it fits the tool identity |
+
+#### BLE — mostly already paid for
+
+The Remote ID sniffer **already needs BLE extended scanning** (legacy
+advertising and Coded PHY, per ARCHITECTURE §8). The scanning infrastructure is
+therefore not a new cost, only a new UI:
+
+| Use | Verdict |
+|---|---|
+| **Remote ID over BLE** | not optional — it is one of the four RID transports |
+| **BLE scanner** — advertisements, RSSI, manufacturer data, name | near-free given the above; strongly on-brand |
+| **Unwanted-tracker detection** — AirTag / SmartTag / Tile following you | a genuinely useful, privacy-positive feature built on the same scan |
+| BLE **GATT peripheral** so a phone app talks to the device | needs a phone app written; large scope, unclear payoff |
+| BLE **HID host** (keyboard/mouse) | the device already has a physical keyboard accessory over I²C |
+| Exposing a **Meshtastic BLE interface** so a phone drives our node | building a product for someone else's app |
+
+#### 802.15.4 — the overlooked one
+
+| Use | Verdict |
+|---|---|
+| **Zigbee / Thread sniffer** — promiscuous capture, channel scan, PAN and device list | the standout. Sits beside CC1101 (sub-GHz) and nRF24 (2.4 GHz) on the keyboard accessory as a third band of the same tool |
+| **Matter controller** — commission and drive smart-home devices | enormous: the Matter stack, certificates, commissioning flows, fabric management, and Thread *and* Wi-Fi at once. Not a feature, a product |
+| **Thread border router** | a border router is stationary mains-powered infrastructure. A battery handheld is the wrong shape |
+| Zigbee end device / coordinator | niche; no story for why this device joins someone's Zigbee network |
+
+### 7.3 The proposal
+
+Three buckets, for a decision rather than a plan:
+
+**Adopt now — Phase 5 as scoped**
+
+- **Wi-Fi**: internet for tiles, OTA, NTP. This is what Normal mode is for.
+- **BLE reception as part of Remote ID.** Not a choice — a RID transport.
+
+**Future, and cheap because the groundwork is already there**
+
+- **BLE scanner + unwanted-tracker detection.** Reuses the extended scanning the
+  RID sniffer needs; the marginal cost is an app and a strings table.
+- **Wi-Fi survey.** Same argument on the other radio.
+- **802.15.4 sniffer** as a *third mode*. More work than the two above — a new
+  firmware branch on the C6 and a new link message type — but it is the one that
+  most enlarges what the device is, and the single-firmware design makes adding
+  a mode cheap.
+
+**Reject**
+
+- **Classic Bluetooth anything.** Not supported by the silicon (§7.0).
+- **Thread border router.** Wrong device shape.
+- **Matter controller.** Out of scale for this project; revisit only if the
+  device's purpose changes.
+- **BLE GATT peripheral / phone companion app.** Not until there is a reason a
+  phone should be involved at all — this device is deliberately standalone.
+
+> The three "future" items share a property worth stating: each is a **read-only
+> receiver**. They observe and display, which is what this device is for, and
+> they avoid the certification, pairing and state-management weight that comes
+> with transmitting or joining networks.
+
+### 7.4 What this changes in the documents
+
+- **ARCHITECTURE §8.1** and **ROADMAP Phase 5**: "Wi-Fi + BT" → "Wi-Fi + BLE",
+  and drop "BT peripherals".
+- **ARCHITECTURE §8**: note that the C6's 802.15.4 radio exists and is a
+  candidate third mode, so the mode selector is not designed as a boolean.
+- **ROADMAP backlog**: add the BLE scanner, tracker detection, Wi-Fi survey and
+  802.15.4 sniffer, with this section as the rationale.
