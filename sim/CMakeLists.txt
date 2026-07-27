@@ -29,6 +29,7 @@ file(GLOB OS_SRC  ${ROOT}/components/os_*/*.c)
 file(GLOB SVC_SRC ${ROOT}/components/svc_*/*.c)
 file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/cal_dates/*.c
+                   ${ROOT}/components/alarm_sched/*.c
                    ${ROOT}/components/calc_engine/*.c
                    ${ROOT}/components/conv_engine/*.c
                    ${ROOT}/components/chrono/*.c

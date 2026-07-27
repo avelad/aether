@@ -37,3 +37,9 @@ cc -std=c11 -Wall -Wextra -O1 \
    test/host/test_conv_engine.c components/conv_engine/conv_engine.c \
    -o /tmp/aether_conv_test -lm
 /tmp/aether_conv_test
+
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/alarm_sched/include \
+   test/host/test_alarm_sched.c components/alarm_sched/alarm_sched.c \
+   -o /tmp/aether_alarm_test -lm
+/tmp/aether_alarm_test
