@@ -169,6 +169,19 @@ static lv_obj_t *small_label(lv_obj_t *parent, const char *text, uint32_t color)
     return l;
 }
 
+/* The same label, pinned to the right of its column. lv_obj_set_style_flex_
+ * cross_place(LV_FLEX_ALIGN_END) was supposed to do this and did not — the
+ * numbers sat some 40 px short of the edge, left-aligned inside their own
+ * column, in both scanner lists. Full width plus an explicit text-align does
+ * not depend on the layout engine agreeing. */
+static lv_obj_t *right_label(lv_obj_t *parent, const char *text, uint32_t color)
+{
+    lv_obj_t *l = small_label(parent, text, color);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    return l;
+}
+
 static void footnote(lv_obj_t *parent, const char *text)
 {
     lv_obj_t *n = lv_obj_create(parent);
@@ -247,14 +260,13 @@ static void view_list(lv_obj_t *parent)
         }
 
         lv_obj_t *right = plain(row);
-        lv_obj_set_size(right, 96, LV_SIZE_CONTENT);
+        lv_obj_set_size(right, 104, LV_SIZE_CONTENT);
         lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_flex_cross_place(right, LV_FLEX_ALIGN_END, LV_PART_MAIN);
 
         snprintf(buf, sizeof buf, "%d dBm", (int)(w->rssi.value - 0.5f));
-        small_label(right, buf, w->rssi.value > -60.0f ? 0x3fb950 : 0xe6edf3);
+        right_label(right, buf, w->rssi.value > -60.0f ? 0x3fb950 : 0xe6edf3);
         snprintf(buf, sizeof buf, "%s %d", T(T_CHANNEL), w->channel);
-        lv_obj_t *ch = small_label(right, buf, 0x6b7480);
+        lv_obj_t *ch = right_label(right, buf, 0x6b7480);
         lv_obj_set_style_pad_top(ch, 3, LV_PART_MAIN);
     }
 }
@@ -606,9 +618,8 @@ static void view_rating(lv_obj_t *parent)
         int here = 0;
         for (size_t i = 0; i < n; i++) if (aps[i].channel == ch) here++;
         snprintf(buf, sizeof buf, "%d dBm · %d", (int)(noise - 0.5f), here);
-        lv_obj_t *cnt = small_label(row, buf, 0x6b7480);
-        lv_obj_set_width(cnt, 96);
-        lv_obj_set_style_text_align(cnt, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+        lv_obj_t *cnt = right_label(row, buf, 0x6b7480);
+        lv_obj_set_width(cnt, 104);
         lv_obj_set_style_pad_left(cnt, 8, LV_PART_MAIN);
     }
 }
