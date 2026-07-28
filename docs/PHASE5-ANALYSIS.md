@@ -909,3 +909,152 @@ The consequence flagged in §9.6 gets stronger, not weaker: **`svc_rid` must be
 born as `svc_scan`** — a link consumer that fans out — because three apps and
 Settings now read from it. Building it RID-first and retrofitting is the
 expensive path, and it is now expensive in four places.
+
+---
+
+## 11. GATT extraction: feasible, but it stops being a scanner
+
+Asked before deciding, which is the right order — because this is not "more of
+§10". It changes a property the whole design rests on.
+
+### 11.1 Mechanically: yes, and less work than it looks
+
+Every piece is already in ESP-IDF 5.5.4, verified rather than assumed:
+
+- **`ble_gattc_read()`, `ble_gattc_disc_all_svcs()`, `peer_disc_all()`** — the
+  NimBLE GATT client. `examples/bluetooth/nimble/blecent` is *exactly* this flow:
+  connect, walk the tree, read a characteristic;
+- **The Device Information Service constants are literally the field list quoted
+  in the requirement** — `ble_svc_dis.h` defines `MODEL_NUMBER` (0x2A24),
+  `SERIAL_NUMBER` (0x2A25), `FIRMWARE_REVISION` (0x2A26), `HARDWARE_REVISION`
+  (0x2A27), `MANUFACTURER_NAME` (0x2A29), `SYSTEM_ID` (0x2A23) and `PNP_ID`
+  (0x2A50);
+- **Battery** is `ble_svc_bas.h`: service 0x180F, characteristic 0x2A19.
+
+So "read model, firmware, hardware, serial and battery level" is not research.
+It is a connect, a discovery walk, and seven reads.
+
+### 11.2 But it is a *transmitter*, and that breaks §8's free lunch
+
+The observation that started §8 was correct and important: **BLE is always a
+receiver**, so the scanner keeps what the Remote ID sniffer already discards and
+costs nothing. **GATT is not that.** A connection means transmitting: the radio
+leaves the sniffer's channel-hopping schedule, negotiates, and then must honour a
+connection interval for as long as it is held.
+
+| | BLE scan (§10) | GATT extraction |
+|---|---|---|
+| radio role | receive only | **transmit + receive** |
+| runs beside Remote ID? | **yes, free** (§8) | **no — the sniffer stops** |
+| touches other people's kit? | no | **yes, actively** |
+| needs the link to be bidirectional? | no | **yes** |
+
+> **The headline cost is not code, it is that Remote ID goes deaf while a
+> connection is open.** For a feature whose purpose is airspace awareness, that
+> means GATT can never be automatic and never be a background sweep.
+
+### 11.3 Where the host runs — and §6 already answered it
+
+Verified: **the P4 has no Bluetooth hardware at all** (`soc_caps.h` for esp32p4
+defines neither `SOC_BT_SUPPORTED` nor `SOC_BLE_SUPPORTED`; the C6 has BLE 5.0+,
+`SOC_ESP_NIMBLE_CONTROLLER`, and no classic BT). So the controller is on the C6.
+The *host* has a choice, and it is not a wash:
+
+| | NimBLE host **on the C6** | Controller on C6, **host on the P4** over HCI |
+|---|---|---|
+| C6 flash | host + client, against a **1.875 MB** slot (§6.1) | ~nothing — VHCI bridge only |
+| C6 RAM | host + connection state, against **512 KB** already holding sniffer buffers | ~nothing |
+| P4 cost | none | host, against a **4 MB** slot and **32 MB PSRAM** |
+| link traffic | parsed results | raw HCI packets, both directions |
+
+**`esp_vhci_host_send_packet()` / `esp_vhci_host_register_callback()` exist on the
+C6**, so the bridge is a supported path, not a hack — it is how esp-hosted
+carries BLE. And §6 established the C6 is the scarce side and the P4 is not.
+**Host on the P4** therefore looks right: it spends the resource we have.
+
+It also means the GATT client is **P4 C code we can host-test the parsers of**,
+rather than C6 firmware we can only debug over a link.
+
+### 11.4 What it actually adds — the example, before deciding
+
+A Xiaomi thermometer, the kind that sits in a hallway. What §10 alone shows:
+
+```
+4C:65:A8:D0:13:9F            −67 dBm    ≈ 5 m
+  service data 0xFE95 …                 (Xiaomi Inc.)
+```
+
+You know it is Xiaomi-ish and roughly five metres away. After a GATT walk:
+
+```
+Manufacturer   Xiaomi Inc.          Battery   43 %
+Model          LYWSD03MMC           Firmware  1.0.0_0130
+Hardware       B1.4                 PnP ID    vid 0x038F pid 0x0001
+
+Services  0x1800 Generic Access · 0x180A Device Information
+          0x180F Battery · 0xEBE0 (vendor) temperature/humidity, notify
+```
+
+That is the difference between *"something Xiaomi is nearby"* and *"that is the
+hallway thermometer, on stock firmware, and its battery is going"*.
+
+### 11.5 The honest half: the headline devices will refuse
+
+This is the part worth knowing before deciding, because it cuts against the
+devices named in §10's own identification list:
+
+| Device | Will a GATT walk work? |
+|---|---|
+| **AirPods (any generation)** | **No.** In an ear they are *in a connection* and no longer connectable; in the case, Apple exposes nothing useful to an unpaired stranger |
+| **Apple Watch, HomePod, Apple TV** | **No.** Continuity advertisements are all you ever get |
+| **AirTag** | Connects, but the interesting surface is behind authentication |
+| **Anything paired and in use** | **No** — most peripherals are single-link and stop advertising as connectable |
+| **Anything demanding bonding** | Reads return "insufficient authentication", and pairing someone else's device is not something this app should do |
+| Idle sensors: thermometers, hygrometers, plant/BBQ probes, RuuviTag, Govee, Inkbird | **Yes** |
+| Fitness bands away from their phone | usually yes |
+| Smart bulbs/plugs before setup (Tuya especially) | **Yes**, and chatty |
+| Beacons, asset tags | yes |
+| **Dev boards and your own firmware** | **Yes — and this is the real use** |
+
+So GATT does **not** make the identification in §10 better for the devices that
+identification is *for*. Those are all identified from advertisements, which is
+exactly why the manufacturer-data parsers exist.
+
+### 11.6 Two products are hiding in one requirement
+
+**(a) A developer's BLE tool** — nRF Connect, on the wrist, no phone. Walk your
+own peripheral's service tree, confirm the DIS strings you flashed, watch a
+notify characteristic. For a handheld built by someone writing firmware, this is
+a genuinely strong fit, and it is the use that survives §11.5 intact.
+
+**(b) An identification enhancer** — "connect to everything nearby to label it
+better". This one **mostly does not work** (§11.5), stops Remote ID while it runs
+(§11.2), and is the intrusive version: a new central connecting can drop a
+device's existing link, so a bulk sweep would actively interrupt strangers'
+headphones and watches.
+
+> **Recommendation: build (a), refuse (b).** One device, chosen deliberately,
+> one connection at a time, an explicit action on the detail screen — never a
+> sweep, never automatic, never on a timer. Say on screen that connecting is an
+> active interaction and that Remote ID pauses. Same on-screen-honesty rule as
+> the Alarms banner, the tracker caveat and the distance estimate.
+
+### 11.7 Verdict and what it costs
+
+**Feasible: yes. Adopt: future, not now** — but with one thing reserved today.
+
+| | |
+|---|---|
+| **Adopt now** | nothing — §10 ships without it |
+| **Reserve now** | the **link must have a request/response class**, not only C6→P4 telemetry. This is the §9.6 lesson a third time: cheap to design in, expensive to retrofit |
+| **Future** | the GATT client itself, as an explicit action inside `app_ble` |
+| **Reject** | bulk/automatic connection sweeps (§11.6b) |
+
+Three things must be **measured on real hardware**, not estimated — the size
+claims in this document have been wrong before when read indirectly (§6.4):
+
+1. NimBLE host flash and RAM wherever it lands, against §6.1's budgets;
+2. whether HCI-over-link latency keeps a connection stable at the intervals real
+   peripherals request;
+3. how fast the sniffer recovers after a connection closes — because that gap is
+   the actual price of the feature.

@@ -475,6 +475,14 @@ card UID; IR learns and replays a remote button.
   > the EMA / distance / channel-rating maths belongs in a host-tested
   > `scan_metrics` component, and the OUI (~35,000 entries, ~1 MB) and Bluetooth
   > SIG company tables must be **files in `storage`**, not arrays in flash.
+  > **GATT extraction (§11)** — reading model/firmware/serial/battery from the
+  > Device Information Service — is **feasible but deferred**, and deliberately
+  > not part of `app_ble` v1. It is the one part of the scanner that *transmits*,
+  > so Remote ID goes deaf while a connection is open, and the headline devices
+  > (AirPods, Watch, HomePod, anything paired and in use) refuse anyway. Scope it
+  > as a developer's tool — one device, explicit action, never a sweep. **What
+  > must be reserved now** is a request/response message class in the link: it is
+  > currently C6→P4 telemetry only.
   > **80/160/320 MHz cannot be observed on the base board** — those widths exist
   > only in 5/6 GHz and the C6 is 2.4 GHz only; HT40 is the ceiling here, and the
   > AIR's dual-band C5 is what lifts it.
