@@ -30,6 +30,7 @@
 #include "app_music.h"
 #include "app_notes.h"
 #include "app_recorder.h"
+#include "app_ble.h"
 #include "app_settings.h"
 #include "app_stopwatch.h"
 #include "app_timer.h"
@@ -49,6 +50,7 @@
 
 void os_ui_sim_pump(void);
 void os_ui_sim_touch(int32_t x, int32_t y, bool pressed);
+bool os_ui_sim_screenshot(const char *path);
 #include "svc_alarms.h"
 #include "svc_gnss.h"
 #include "svc_net.h"
@@ -195,6 +197,7 @@ static void start_shell(void)
     app_music_register();
     app_recorder_register();
     app_files_register();
+    app_ble_register();
     app_settings_register();
 
     os_core_start();
@@ -312,11 +315,20 @@ int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
     long limit = 0;
-    bool smoke = false, audit = false;
+    bool smoke = false, audit = false, shot_wide = false;
+    const char *shot_app = NULL, *shot_out = NULL;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) limit = strtol(argv[i + 1], NULL, 10);
         if (!strcmp(argv[i], "--smoke")) smoke = true;
         if (!strcmp(argv[i], "--audit-fonts")) audit = true;
+        /* --shot <app-id> <out.bmp> [--landscape] renders one app and writes
+         * the frame out. Without it the only way to see whether a screen looks
+         * right is to ask someone to look at it, which is not a check. */
+        if (!strcmp(argv[i], "--shot") && i + 2 < argc) {
+            shot_app = argv[i + 1];
+            shot_out = argv[i + 2];
+        }
+        if (!strcmp(argv[i], "--landscape")) shot_wide = true;
     }
 
     nvs_flash_init();
@@ -341,6 +353,22 @@ int main(int argc, char **argv)
            sd ? "found" : "MISSING - run from the sim/ directory");
 
     os_setup_start(start_shell);
+
+    if (shot_app) {
+        for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }
+        if (os_app_count() == 0) { printf("E shot: shell never started\n"); return 1; }
+        if (shot_wide) {
+            os_ui_set_rotation_mode(90);
+            for (int f = 0; f < 30; f++) { sim_tick(); usleep(2000); }
+        }
+        os_app_open(shot_app);   /* returns void; a bad id simply does nothing */
+        /* Enough frames for the app's own timers to have run at least once —
+         * a scanner that fills its list on a 1 s tick is blank before that. */
+        for (int f = 0; f < 700; f++) { sim_tick(); usleep(2000); }
+        if (!os_ui_sim_screenshot(shot_out)) { printf("E shot: write failed\n"); return 1; }
+        printf("I shot: %s -> %s\n", shot_app, shot_out);
+        return 0;
+    }
 
     if (audit) {
         for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }

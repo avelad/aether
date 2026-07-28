@@ -33,7 +33,10 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/calc_engine/*.c
                    ${ROOT}/components/conv_engine/*.c
                    ${ROOT}/components/chrono/*.c
-                   ${ROOT}/components/maptile/*.c)
+                   ${ROOT}/components/maptile/*.c
+                   ${ROOT}/components/scan_metrics/*.c
+                   ${ROOT}/components/scan_table/*.c
+                   ${ROOT}/components/ble_adv/*.c)
 
 # os_ui talks to MIPI-DSI; the simulator supplies its own with the same API.
 list(FILTER OS_SRC EXCLUDE REGEX "os_ui/os_ui\\.c$")

@@ -63,6 +63,8 @@ GLYPHS=(
     "timer:e425:STOPWATCH"      # Stopwatch
     "hourglass_empty:e88b:TIMER" # Timer
     "tools_level:e77b:LEVEL"    # Digital level — a spirit level, bubble and all
+    "bluetooth_searching:e60f:BLE"  # BLE analyser — the rune with signal arcs
+    "wifi_find:eb31:WIFI"       # Wi-Fi analyser — wifi with a magnifier
 )
 
 # --- calculator keypad -----------------------------------------------------

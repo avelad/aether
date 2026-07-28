@@ -1,0 +1,66 @@
+/*
+ * svc_scan — the one consumer of the radio link, and the owner of what it saw.
+ *
+ * PHASE5-ANALYSIS §9.6 and §10.6: this is deliberately born as svc_scan rather
+ * than svc_rid. Three apps and Settings' network picker read from it, so a
+ * Remote-ID-shaped service retrofitted later would be expensive in four places
+ * at once.
+ *
+ * THE FEED IS SYNTHETIC TODAY. There is no C6 firmware, no SDIO link and no
+ * board, so nothing here has ever seen a real advertisement. The tables, the
+ * parsing and the maths underneath are all real and host-tested; only the
+ * source of the bytes is invented. svc_scan_is_synthetic() reports this and the
+ * apps put it on screen — showing made-up devices as though they were the room
+ * around you would be exactly the dishonesty the rest of this OS avoids.
+ *
+ * When the link lands, the link callback folds sightings in with the same
+ * scan_*_observe() calls the generator uses now, svc_scan_is_synthetic() starts
+ * returning false, and no app changes.
+ *
+ * No LVGL and no ESP-IDF here on purpose: the caller passes the clock in, as
+ * everything else in this subsystem does.
+ */
+#pragma once
+
+#include "scan_table.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* How long a device or network stays listed after its last sighting. Long
+ * enough to survive a missed advertisement or two from a slow beacon, short
+ * enough that "42 nearby" means now and not the last ten minutes. */
+#define SVC_SCAN_DEV_TTL_MS  30000
+#define SVC_SCAN_NET_TTL_MS  60000
+
+void svc_scan_start(void);
+void svc_scan_stop(void);
+bool svc_scan_running(void);
+
+/* True while the tables are being filled by the built-in generator rather than
+ * by a radio. Apps MUST surface this. */
+bool svc_scan_is_synthetic(void);
+
+/* Active scanning transmits a SCAN_REQ, which is small but is not nothing: it
+ * is the difference between "the device cannot know we are here" and "it can",
+ * and it is what §11.8 warns about. Passive is the default and Remote ID's
+ * guarantee depends on it staying that way. */
+void svc_scan_set_active(bool active);
+bool svc_scan_active(void);
+
+/* Fold in everything that has arrived since the last call and age the tables.
+ * `now_ms` is a free-running millisecond clock; it is allowed to wrap. */
+void svc_scan_poll(uint32_t now_ms);
+
+/* The tables. Const because only svc_scan writes them; sort through the
+ * functions below, which are the one sanctioned mutation. */
+const scan_dev_table_t *svc_scan_devices(void);
+const scan_net_table_t *svc_scan_networks(void);
+
+void svc_scan_sort_devices(scan_sort_t how);
+void svc_scan_sort_networks(scan_sort_t how);
+
+#ifdef __cplusplus
+}
+#endif

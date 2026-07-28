@@ -80,10 +80,33 @@ lv_display_t *os_ui_display(void) { return s_display; }
 
 /* --- rendering -------------------------------------------------------- */
 
+/* A full-frame shadow of everything LVGL has drawn, so a screenshot does not
+ * depend on an SDL window existing. The draw buffer itself is only BUF_ROWS
+ * tall, so there is nothing else to read a whole frame out of — and without a
+ * whole frame there is no way to check what a screen actually looks like
+ * except by asking a human to look at it. */
+static uint16_t s_shadow[SCREEN_W * SCREEN_H];
+
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
     SDL_Rect r = {area->x1, area->y1,
                   lv_area_get_width(area), lv_area_get_height(area)};
+
+    /* Stride is the DISPLAY's width, which is not SCREEN_W once rotated. */
+    int32_t stride = lv_display_get_horizontal_resolution(disp);
+    const uint16_t *src = (const uint16_t *)px_map;
+    for (int32_t y = 0; y < r.h; y++) {
+        int32_t dy = area->y1 + y;
+        if (dy < 0 || dy >= lv_display_get_vertical_resolution(disp)) continue;
+        for (int32_t x = 0; x < r.w; x++) {
+            int32_t dx = area->x1 + x;
+            if (dx < 0 || dx >= stride) continue;
+            size_t off = (size_t)dy * (size_t)stride + (size_t)dx;
+            if (off < sizeof s_shadow / sizeof *s_shadow)
+                s_shadow[off] = src[(size_t)y * (size_t)r.w + (size_t)x];
+        }
+    }
+
     SDL_UpdateTexture(s_texture, &r, px_map, r.w * 2);
 
     if (lv_display_flush_is_last(disp)) {
@@ -330,4 +353,56 @@ esp_err_t os_ui_init(void)
 
     lv_tick_set_cb(SDL_GetTicks);
     return ESP_OK;
+}
+
+/* --- screenshot ------------------------------------------------------- */
+
+/* Write the shadow frame as a 24-bit BMP: no library, no compression, and
+ * every viewer opens it. RGB565 is widened to RGB888 by replicating the high
+ * bits, which is what the panel does anyway. */
+bool os_ui_sim_screenshot(const char *path)
+{
+    int32_t w = lv_display_get_horizontal_resolution(s_display);
+    int32_t h = lv_display_get_vertical_resolution(s_display);
+    if (w <= 0 || h <= 0) return false;
+
+    const int32_t row = (w * 3 + 3) & ~3;          /* BMP rows are 4-byte aligned */
+    const uint32_t data = (uint32_t)(row * h);
+    const uint32_t total = 54u + data;
+
+    FILE *f = fopen(path, "wb");
+    if (!f) return false;
+
+    uint8_t hdr[54] = {0};
+    hdr[0] = 'B'; hdr[1] = 'M';
+    hdr[2] = (uint8_t)total; hdr[3] = (uint8_t)(total >> 8);
+    hdr[4] = (uint8_t)(total >> 16); hdr[5] = (uint8_t)(total >> 24);
+    hdr[10] = 54;
+    hdr[14] = 40;
+    hdr[18] = (uint8_t)w; hdr[19] = (uint8_t)(w >> 8);
+    hdr[20] = (uint8_t)(w >> 16); hdr[21] = (uint8_t)(w >> 24);
+    hdr[22] = (uint8_t)h; hdr[23] = (uint8_t)(h >> 8);
+    hdr[24] = (uint8_t)(h >> 16); hdr[25] = (uint8_t)(h >> 24);
+    hdr[26] = 1; hdr[28] = 24;
+    hdr[34] = (uint8_t)data; hdr[35] = (uint8_t)(data >> 8);
+    hdr[36] = (uint8_t)(data >> 16); hdr[37] = (uint8_t)(data >> 24);
+    fwrite(hdr, 1, sizeof hdr, f);
+
+    uint8_t *line = calloc(1, (size_t)row);
+    if (!line) { fclose(f); return false; }
+    for (int32_t y = h - 1; y >= 0; y--) {        /* BMP is bottom-up */
+        for (int32_t x = 0; x < w; x++) {
+            uint16_t c = s_shadow[(size_t)y * (size_t)w + (size_t)x];
+            uint8_t r5 = (uint8_t)((c >> 11) & 0x1f);
+            uint8_t g6 = (uint8_t)((c >> 5)  & 0x3f);
+            uint8_t b5 = (uint8_t)( c        & 0x1f);
+            line[x * 3 + 0] = (uint8_t)((b5 << 3) | (b5 >> 2));   /* BMP is BGR */
+            line[x * 3 + 1] = (uint8_t)((g6 << 2) | (g6 >> 4));
+            line[x * 3 + 2] = (uint8_t)((r5 << 3) | (r5 >> 2));
+        }
+        fwrite(line, 1, (size_t)row, f);
+    }
+    free(line);
+    fclose(f);
+    return true;
 }
