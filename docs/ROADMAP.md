@@ -454,7 +454,8 @@ card UID; IR learns and replays a remote button.
   > purpose: Thread border router (stationary mains infrastructure, wrong device
   > shape) and Matter controller (a product, not a feature).
 
-- **BLE scanner + unwanted-tracker detection, and Wi-Fi survey.** Cheaper than
+- **BLE scanner + unwanted-tracker detection, and Wi-Fi survey.** *(Partly built
+  — see the note at the end of this entry.)* Cheaper than
   they look: PHASE5-ANALYSIS §8 shows they receive *exactly* what the Remote ID
   sniffer already receives and simply keep what it discards, so they run
   concurrently with Remote ID rather than as separate modes. The real cost is
@@ -491,6 +492,15 @@ card UID; IR learns and replays a remote button.
   > **80/160/320 MHz cannot be observed on the base board** — those widths exist
   > only in 5/6 GHz and the C6 is 2.4 GHz only; HT40 is the ceiling here, and the
   > AIR's dual-band C5 is what lifts it.
+
+  > **Built so far (host-tested, no board):** `scan_metrics` (EMA, log-distance,
+  > channel crowding), `ble_adv` (advertisement parser, ASan-clean against
+  > hostile payloads), `scan_table` (dedup, ageing, deterministic order),
+  > `svc_scan`, `app_ble` (list, detail, sort) and `app_wifi` (four views).
+  > **The feed is synthetic and every screen says so** — there is no C6 firmware,
+  > no SDIO link and no board, so nothing here has seen a real advertisement.
+  > Still to come: filters, the identity cache, `svc_trackers` and the alert, and
+  > then everything that needs hardware.
 
 - Meshtastic PKC DMs, multi-channel, telemetry (Phase 5 v2).
 - **Keyboard accessory RF apps:** the physical keyboard itself lands in Phase 1; still backlog are
