@@ -1309,3 +1309,46 @@ los campos de GATT son inmutables salvo la batería (§11.9.4).
 3. **Las limitaciones van en pantalla**, no en la documentación: la distancia es
    una estimación, un rastreador que rota dirección rápido no se detecta, y
    conectarse es una acción activa que puede molestar a un aparato ajeno.
+
+### 11.11 Correction: GATT was tested, and §11.5 overstated the refusals
+
+§11.5 predicted which devices would refuse a GATT walk. That prediction has now
+been tested against real devices, from the simulator, using the same
+CoreBluetooth bridge that feeds the scanners — and **it was too pessimistic.**
+
+Of 40 advertisers in range, **19 were connectable**. Three were walked; three
+answered:
+
+| | What came back |
+|---|---|
+| An unidentified IoT device | a vendor service leaking `ssid`, a MAC and a provisioning UUID |
+| **A robot vacuum** | hostname, software version `p25-705+9.3.6+I3.8.149`, its Wi-Fi MAC, and a full capability JSON — **all unauthenticated** |
+| An Apple accessory | connected, exposed `0x180A`, and returned Manufacturer = "Apple Inc." |
+
+The third one is the correction that matters. §11.5 said Apple kit refuses; this
+one connected and served its Device Information Service. The narrower true
+statement is that **Apple's *interesting* surfaces need pairing** — the identity
+that Continuity already broadcasts is not withheld.
+
+**What does NOT change** is everything §11.2 said about the board, because none
+of that was ever about macOS: a connection transmits, the C6 leaves the
+sniffer's channel-hopping schedule, and Remote ID hears nothing for the
+duration. The simulator has a second radio and a mains supply; the handheld has
+neither. So GATT stays a deliberate, one-device action there.
+
+**Feasible in the simulator: yes, completely.** CoreBluetooth is a full GATT
+client — connect, discover, read, notify — so the seven deferred screens of
+§11.10 can be built and *verified against real hardware* without a board, which
+is a much better position than designing them blind.
+
+> **One constraint found by testing, which the design has to respect:** two
+> `CBCentralManager`s in separate processes do not coexist. With the scan bridge
+> running, a second scanner saw **zero** devices; stopping the bridge, it
+> immediately saw forty. Scanning and GATT must therefore live in the *same*
+> process — which is exactly the shape the C6 will have, where one radio serves
+> both. Discovering that now is cheaper than discovering it after the link
+> protocol is fixed.
+
+And it forces the thing §11.7 said to reserve: a **request/response message
+class** in the link. Building GATT in the bridge makes that shape exist and be
+exercised before the C6 firmware depends on it.

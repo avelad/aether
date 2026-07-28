@@ -32,7 +32,7 @@
 
 enum {
     T_NAME, T_TAB_LIST, T_TAB_CHAN, T_TAB_TIME, T_TAB_RATE,
-    T_COUNT_FMT, T_BAND, T_NOSOURCE, T_OTHERBAND, T_HIDDEN, T_EMPTY,
+    T_COUNT_FMT, T_BAND, T_OTHERBAND, T_HIDDEN, T_EMPTY,
     T_BEST, T_CHANNEL, T_LOAD, T_APS, T_WIDTH_NOTE, T_NO_5G,
     T_WINDOW, T_NOW, T_SECURITY, T_OPEN_WARN,
     T_STR_COUNT,
@@ -41,7 +41,7 @@ enum {
 static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
     [OS_LANG_EN] = {
         "Wi-Fi", "Networks", "Channels", "Time", "Rating",
-        "%d networks", "2.4 GHz", "No source — start sim/bridge to use this Mac's radios", "%lu on 5 GHz, not shown",
+        "%d networks", "2.4 GHz", "%lu on 5 GHz, not shown",
         "hidden", "Nothing on the air",
         "Best channels", "channel", "load", "APs",
         "HT40 is drawn wide. 80/160/320 MHz do not exist in 2.4 GHz.",
@@ -50,7 +50,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
     },
     [OS_LANG_ES] = {
         "Wi-Fi", "Redes", "Canales", "Tiempo", "Valoración",
-        "%d redes", "2,4 GHz", "Sin fuente — arranca sim/bridge para usar las radios de este Mac", "%lu en 5 GHz, no mostradas",
+        "%d redes", "2,4 GHz", "%lu en 5 GHz, no mostradas",
         "oculta", "Nada en el aire",
         "Mejores canales", "canal", "ocupación", "APs",
         "HT40 se dibuja ancho. 80/160/320 MHz no existen en 2,4 GHz.",
@@ -59,7 +59,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
     },
     [OS_LANG_FR] = {
         "Wi-Fi", "Réseaux", "Canaux", "Temps", "Évaluation",
-        "%d réseaux", "2,4 GHz", "Aucune source — lancez sim/bridge pour utiliser les radios de ce Mac", "%lu en 5 GHz, non affichés",
+        "%d réseaux", "2,4 GHz", "%lu en 5 GHz, non affichés",
         "masqué", "Rien sur les ondes",
         "Meilleurs canaux", "canal", "occupation", "PA",
         "HT40 est dessiné large. 80/160/320 MHz n'existent pas en 2,4 GHz.",
@@ -68,7 +68,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
     },
     [OS_LANG_DE] = {
         "WLAN", "Netzwerke", "Kanäle", "Zeit", "Bewertung",
-        "%d Netzwerke", "2,4 GHz", "Keine Quelle — sim/bridge starten, um die Funkmodule dieses Macs zu nutzen", "%lu auf 5 GHz, nicht gezeigt",
+        "%d Netzwerke", "2,4 GHz", "%lu auf 5 GHz, nicht gezeigt",
         "versteckt", "Nichts auf dem Äther",
         "Beste Kanäle", "Kanal", "Auslastung", "APs",
         "HT40 wird breit gezeichnet. 80/160/320 MHz gibt es in 2,4 GHz nicht.",
@@ -77,7 +77,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
     },
     [OS_LANG_IT] = {
         "Wi-Fi", "Reti", "Canali", "Tempo", "Valutazione",
-        "%d reti", "2,4 GHz", "Nessuna sorgente — avvia sim/bridge per usare le radio di questo Mac", "%lu su 5 GHz, non mostrate",
+        "%d reti", "2,4 GHz", "%lu su 5 GHz, non mostrate",
         "nascosta", "Niente in onda",
         "Canali migliori", "canale", "occupazione", "AP",
         "HT40 è disegnato largo. 80/160/320 MHz non esistono in 2,4 GHz.",
@@ -86,7 +86,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
     },
     [OS_LANG_PT] = {
         "Wi-Fi", "Redes", "Canais", "Tempo", "Avaliação",
-        "%d redes", "2,4 GHz", "Sem fonte — inicia sim/bridge para usar os rádios deste Mac", "%lu em 5 GHz, não mostradas",
+        "%d redes", "2,4 GHz", "%lu em 5 GHz, não mostradas",
         "oculta", "Nada no ar",
         "Melhores canais", "canal", "ocupação", "APs",
         "HT40 é desenhado largo. 80/160/320 MHz não existem em 2,4 GHz.",
@@ -110,7 +110,6 @@ static lv_obj_t   *s_root;
 static lv_obj_t   *s_body;
 static lv_obj_t   *s_count;
 static lv_obj_t   *s_band;
-static lv_obj_t   *s_nosrc;
 static lv_obj_t   *s_tabs[VIEW_COUNT];
 static lv_timer_t *s_tick;
 static view_t      s_view = VIEW_LIST;
@@ -674,10 +673,6 @@ static void refresh(void)
         }
         lv_label_set_text(s_band, buf);
     }
-    if (s_nosrc) {
-        if (svc_scan_source() == SCAN_SOURCE_NONE) lv_obj_remove_flag(s_nosrc, LV_OBJ_FLAG_HIDDEN);
-        else                                       lv_obj_add_flag(s_nosrc, LV_OBJ_FLAG_HIDDEN);
-    }
     build_body();
 }
 
@@ -690,24 +685,6 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 0, LV_PART_MAIN);
-
-    {
-        lv_obj_t *warn = lv_obj_create(root);
-        s_nosrc = warn;
-        lv_obj_set_width(warn, LV_PCT(100));
-        lv_obj_set_height(warn, LV_SIZE_CONTENT);
-        lv_obj_set_style_bg_color(warn, lv_color_hex(0x2b2412), LV_PART_MAIN);
-        lv_obj_set_style_border_width(warn, 0, LV_PART_MAIN);
-        lv_obj_set_style_radius(warn, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(warn, 8, LV_PART_MAIN);
-        lv_obj_remove_flag(warn, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_t *wl = lv_label_create(warn);
-        lv_label_set_text(wl, T(T_NOSOURCE));
-        lv_label_set_long_mode(wl, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(wl, LV_PCT(100));
-        lv_obj_set_style_text_color(wl, lv_color_hex(0xf0b849), LV_PART_MAIN);
-        lv_obj_add_flag(warn, LV_OBJ_FLAG_HIDDEN);
-    }
 
     lv_obj_t *bar = plain(root);
     lv_obj_set_width(bar, LV_PCT(100));
@@ -776,7 +753,7 @@ static void on_resize(lv_event_t *ev)
     if (wide == s_was_wide || !s_root) return;
     s_was_wide = wide;
     lv_obj_clean(s_root);
-    s_body = NULL; s_count = NULL; s_band = NULL; s_nosrc = NULL;
+    s_body = NULL; s_count = NULL; s_band = NULL;
     memset(s_tabs, 0, sizeof s_tabs);
     build_face(s_root);
 }
@@ -800,7 +777,7 @@ static void on_destroy(void)
 {
     if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
     svc_scan_stop();
-    s_root = NULL; s_body = NULL; s_count = NULL; s_band = NULL; s_nosrc = NULL;
+    s_root = NULL; s_body = NULL; s_count = NULL; s_band = NULL;
     memset(s_tabs, 0, sizeof s_tabs);
 }
 

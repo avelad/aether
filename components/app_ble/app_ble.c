@@ -30,7 +30,7 @@
 enum {
     T_NAME, T_COUNT_FMT, T_PASSIVE, T_ACTIVE, T_EMPTY, T_EMPTY_HINT,
     T_SORT, T_BY_SIGNAL, T_BY_NAME, T_BY_SEEN, T_CANCEL,
-    T_NOSOURCE, T_DETAIL, T_IDENT, T_SIGNAL, T_DISTANCE, T_APPROX,
+    T_DETAIL, T_IDENT, T_SIGNAL, T_DISTANCE, T_APPROX,
     T_ADDRESS, T_ADDR_OPAQUE, T_ADDR_PUBLIC, T_ADDR_STATIC, T_ADDR_RESOLVABLE, T_ADDR_NONRESOLV,
     T_CONNECTABLE, T_YES, T_NO, T_SIGHTINGS, T_LAST_SEEN, T_FIRST_SEEN,
     T_UNNAMED, T_SECONDS_AGO, T_TX_REF, T_TX_GUESS, T_NO_GATT,
@@ -42,7 +42,6 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Bluetooth", "%d devices", "passive", "active", "Nothing yet",
         "Battery-powered sensors advertise every few seconds. Give it time.",
         "Sort by", "Signal strength", "Name", "Last seen", "Cancel",
-        "No source — start sim/bridge to use this Mac's radios",
         "Detail", "Identification", "Signal", "Distance", "estimate only",
         "Address", "host identifier, not an address", "public", "random static", "random resolvable", "random non-resolvable",
         "Connectable", "yes", "no", "Sightings", "Last seen", "First seen",
@@ -53,7 +52,6 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Bluetooth", "%d aparatos", "pasivo", "activo", "Nada todavía",
         "Los sensores de pila se anuncian cada varios segundos. Dale tiempo.",
         "Ordenar por", "Intensidad de señal", "Nombre", "Último avistamiento", "Cancelar",
-        "Sin fuente — arranca sim/bridge para usar las radios de este Mac",
         "Detalle", "Identificación", "Señal", "Distancia", "solo estimación",
         "Dirección", "identificador del anfitrión, no una dirección", "pública", "aleatoria estática", "aleatoria resoluble", "aleatoria no resoluble",
         "Conectable", "sí", "no", "Avistamientos", "Visto por última vez", "Visto por primera vez",
@@ -64,7 +62,6 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Bluetooth", "%d appareils", "passif", "actif", "Rien pour l'instant",
         "Les capteurs sur pile s'annoncent toutes les quelques secondes. Patientez.",
         "Trier par", "Intensité du signal", "Nom", "Vu en dernier", "Annuler",
-        "Aucune source — lancez sim/bridge pour utiliser les radios de ce Mac",
         "Détail", "Identification", "Signal", "Distance", "estimation seulement",
         "Adresse", "identifiant de l'hôte, pas une adresse", "publique", "aléatoire statique", "aléatoire résoluble", "aléatoire non résoluble",
         "Connectable", "oui", "non", "Observations", "Vu en dernier", "Vu en premier",
@@ -75,7 +72,6 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Bluetooth", "%d Geräte", "passiv", "aktiv", "Noch nichts",
         "Batteriesensoren senden nur alle paar Sekunden. Etwas Geduld.",
         "Sortieren nach", "Signalstärke", "Name", "Zuletzt gesehen", "Abbrechen",
-        "Keine Quelle — sim/bridge starten, um die Funkmodule dieses Macs zu nutzen",
         "Details", "Erkennung", "Signal", "Entfernung", "nur geschätzt",
         "Adresse", "Host-Kennung, keine Adresse", "öffentlich", "zufällig statisch", "zufällig auflösbar", "zufällig nicht auflösbar",
         "Verbindbar", "ja", "nein", "Sichtungen", "Zuletzt gesehen", "Zuerst gesehen",
@@ -86,7 +82,6 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Bluetooth", "%d dispositivi", "passivo", "attivo", "Ancora nulla",
         "I sensori a batteria si annunciano ogni pochi secondi. Dai tempo.",
         "Ordina per", "Intensità del segnale", "Nome", "Visto l'ultima volta", "Annulla",
-        "Nessuna sorgente — avvia sim/bridge per usare le radio di questo Mac",
         "Dettaglio", "Identificazione", "Segnale", "Distanza", "solo stima",
         "Indirizzo", "identificatore dell'host, non un indirizzo", "pubblico", "casuale statico", "casuale risolvibile", "casuale non risolvibile",
         "Connettibile", "sì", "no", "Avvistamenti", "Visto l'ultima volta", "Visto la prima volta",
@@ -97,7 +92,6 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Bluetooth", "%d aparelhos", "passivo", "ativo", "Ainda nada",
         "Os sensores a pilha anunciam-se de poucos em poucos segundos. Dê tempo.",
         "Ordenar por", "Intensidade do sinal", "Nome", "Visto pela última vez", "Cancelar",
-        "Sem fonte — inicia sim/bridge para usar os rádios deste Mac",
         "Detalhe", "Identificação", "Sinal", "Distância", "apenas estimativa",
         "Endereço", "identificador do anfitrião, não um endereço", "público", "aleatório estático", "aleatório resolúvel", "aleatório não resolúvel",
         "Conectável", "sim", "não", "Avistamentos", "Visto pela última vez", "Visto pela primeira vez",
@@ -118,7 +112,6 @@ static const char *ble_name(void) { return T(T_NAME); }
 static lv_obj_t  *s_root;
 static lv_obj_t  *s_list;
 static lv_obj_t  *s_count;
-static lv_obj_t  *s_nosrc;
 static lv_obj_t  *s_sheet;          /* sort sheet, lives on the top layer */
 static lv_timer_t *s_tick;
 static scan_sort_t s_sort = SCAN_SORT_SIGNAL;
@@ -531,11 +524,6 @@ static void refresh(void)
         lv_label_set_text(s_count, line);
     }
 
-    if (s_nosrc) {
-        if (svc_scan_source() == SCAN_SOURCE_NONE) lv_obj_remove_flag(s_nosrc, LV_OBJ_FLAG_HIDDEN);
-        else                                       lv_obj_add_flag(s_nosrc, LV_OBJ_FLAG_HIDDEN);
-    }
-
     lv_obj_clean(s_list);
     build_list(s_list);
 }
@@ -549,28 +537,6 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 0, LV_PART_MAIN);
-
-    /* Built always, shown only when nothing is feeding the tables — refresh()
-     * decides. Deciding here instead meant asking before the first poll had
-     * run, so the banner claimed there was no source while the list underneath
-     * it filled with devices. */
-    {
-        lv_obj_t *warn = lv_obj_create(root);
-        s_nosrc = warn;
-        lv_obj_set_width(warn, LV_PCT(100));
-        lv_obj_set_height(warn, LV_SIZE_CONTENT);
-        lv_obj_set_style_bg_color(warn, lv_color_hex(0x2b2412), LV_PART_MAIN);
-        lv_obj_set_style_border_width(warn, 0, LV_PART_MAIN);
-        lv_obj_set_style_radius(warn, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(warn, 8, LV_PART_MAIN);
-        lv_obj_remove_flag(warn, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_t *wl = lv_label_create(warn);
-        lv_label_set_text(wl, T(T_NOSOURCE));
-        lv_label_set_long_mode(wl, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(wl, LV_PCT(100));
-        lv_obj_set_style_text_color(wl, lv_color_hex(0xf0b849), LV_PART_MAIN);
-        lv_obj_add_flag(warn, LV_OBJ_FLAG_HIDDEN);
-    }
 
     lv_obj_t *bar = lv_obj_create(root);
     lv_obj_set_width(bar, LV_PCT(100));
@@ -622,7 +588,7 @@ static void on_resize(lv_event_t *ev)
     s_was_wide = wide;
     sheet_close();
     lv_obj_clean(s_root);
-    s_list = NULL; s_count = NULL; s_nosrc = NULL;
+    s_list = NULL; s_count = NULL;
     build_face(s_root);
 }
 
@@ -644,7 +610,7 @@ static void on_destroy(void)
     if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
     sheet_close();          /* the top layer outlives the app root */
     svc_scan_stop();
-    s_root = NULL; s_list = NULL; s_count = NULL; s_nosrc = NULL;
+    s_root = NULL; s_list = NULL; s_count = NULL;
 }
 
 /* Coming back from the detail view: os_view_pop does not re-run on_create, so
