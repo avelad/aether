@@ -49,3 +49,25 @@ cc -std=c11 -Wall -Wextra -O1 \
    test/host/test_scan_metrics.c components/scan_metrics/scan_metrics.c \
    -o /tmp/aether_scan_test -lm
 /tmp/aether_scan_test
+
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/ble_adv/include \
+   test/host/test_ble_adv.c components/ble_adv/ble_adv.c \
+   -o /tmp/aether_bleadv_test -lm
+/tmp/aether_bleadv_test
+
+# ble_adv is the only component that parses bytes from strangers: every length
+# inside an advertisement is attacker-controlled. The hostile payloads in its
+# test really do reach past the buffer when the bounds checks are removed, so
+# run them again under the sanitizers where that is an error rather than a
+# quietly wrong answer.
+if echo 'int main(void){return 0;}' | \
+   cc -fsanitize=address,undefined -x c - -o /tmp/aether_san_probe 2>/dev/null; then
+    cc -std=c11 -Wall -Wextra -O1 -g -fsanitize=address,undefined \
+       -I components/ble_adv/include \
+       test/host/test_ble_adv.c components/ble_adv/ble_adv.c \
+       -o /tmp/aether_bleadv_asan -lm
+    /tmp/aether_bleadv_asan >/dev/null && echo "ble_adv: clean under ASan+UBSan"
+else
+    echo "ble_adv: sanitizers unavailable, skipped"
+fi
