@@ -64,6 +64,12 @@ typedef enum {
     SCAN_ADDR_RANDOM_STATIC,
     SCAN_ADDR_RANDOM_RESOLVABLE,
     SCAN_ADDR_RANDOM_NONRESOLVABLE,
+    /* Not an address at all: a stable identity handed over by a host OS that
+     * refuses to disclose the real one. macOS is the case in point —
+     * CoreBluetooth gives a per-host UUID and never a BD_ADDR. The UI must show
+     * it as an identifier, because calling it an address would be a claim about
+     * the device that nothing supports. */
+    SCAN_ADDR_OPAQUE,
 } scan_addr_type_t;
 
 /* Wi-Fi security, mirroring esp_wifi's wifi_auth_mode_t so no translation table

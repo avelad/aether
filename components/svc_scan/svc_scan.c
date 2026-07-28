@@ -1,196 +1,166 @@
 #include "svc_scan.h"
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static scan_dev_table_t s_dev;
 static scan_net_table_t s_net;
 static bool     s_running;
-static bool     s_active;          /* active scanning — off by default, see header */
-static uint32_t s_last_feed_ms;
-static bool     s_seeded;
+static bool     s_active;
+static uint32_t s_last_poll_ms;
+static scan_source_t s_source = SCAN_SOURCE_NONE;
+static uint32_t s_other_band;
 
-/* xorshift32: a few lines, no libc dependency, and deterministic so the
- * simulator shows the same room every run instead of a different one each
- * launch. A scanner demo that reshuffles on every start is impossible to
- * develop a layout against. */
-static uint32_t s_rng = 0x5EED1234u;
-static uint32_t rnd(void)
-{
-    s_rng ^= s_rng << 13; s_rng ^= s_rng >> 17; s_rng ^= s_rng << 5;
-    return s_rng;
-}
-/* A small signed wander, so RSSI moves the way a real one does instead of
- * sitting perfectly still. */
-static int wander(int spread) { return (int)(rnd() % (uint32_t)(2 * spread + 1)) - spread; }
-
-/* ------------------------------------------------------------- the room
+/* ------------------------------------------------------------- host feed
  *
- * The device mix from the app_ble mockups, so the screens can be developed
- * against the thing they were designed for. Each row carries a hand-built
- * advertisement, because the point is to exercise ble_adv's real parser rather
- * than to hand the table a pre-cooked answer. */
+ * On the simulator the radios are the ones in the Mac underneath, reached
+ * through the bridge in sim/bridge: it scans and writes a snapshot, this reads
+ * it. On the board the whole section compiles out, and the C6 link will fill
+ * the same tables through the same scan_*_observe() calls.
+ *
+ * Nothing here invents a device. With no bridge running the tables stay empty
+ * and svc_scan_source() says so — a state the apps can explain, rather than a
+ * fiction they would have to disclaim.
+ */
+#ifndef ESP_PLATFORM
 
-typedef struct {
-    uint8_t     addr_last;
-    scan_addr_type_t addr_type;
-    bool        connectable;
-    int8_t      rssi_base;
-    const char *name;
-    /* Which advertisement to synthesise; mirrors what such a device really
-     * sends, and is fed through ble_adv_parse() rather than around it. */
-    enum { AD_NONE, AD_NAME, AD_APPLE_PODS, AD_APPLE_FINDMY,
-           AD_EDDY_URL, AD_XIAOMI, AD_TUYA, AD_IBEACON } shape;
-} fake_dev_t;
+#define FEED_DEFAULT "/tmp/aether_scan_feed.txt"
 
-static const fake_dev_t ROOM[] = {
-    { 0x01, SCAN_ADDR_RANDOM_RESOLVABLE, false, -41, NULL,        AD_APPLE_PODS   },
-    { 0x02, SCAN_ADDR_RANDOM_RESOLVABLE, true,  -52, NULL,        AD_APPLE_FINDMY },
-    { 0x03, SCAN_ADDR_PUBLIC,            true,  -67, NULL,        AD_XIAOMI       },
-    { 0x04, SCAN_ADDR_PUBLIC,            true,  -58, "Polar H10", AD_NAME         },
-    { 0x05, SCAN_ADDR_PUBLIC,            false, -78, NULL,        AD_EDDY_URL     },
-    { 0x06, SCAN_ADDR_PUBLIC,            true,  -71, "Kettle-8F21", AD_TUYA       },
-    { 0x07, SCAN_ADDR_RANDOM_RESOLVABLE, true,  -84, NULL,        AD_NONE         },
-    { 0x08, SCAN_ADDR_PUBLIC,            false, -74, NULL,        AD_IBEACON      },
-    { 0x09, SCAN_ADDR_PUBLIC,            true,  -63, NULL,        AD_NONE         },
-    { 0x0A, SCAN_ADDR_RANDOM_STATIC,     true,  -55, "Mi Band 7", AD_NAME         },
-};
+static uint8_t hexval(char c)
+{
+    if (c >= '0' && c <= '9') return (uint8_t)(c - '0');
+    if (c >= 'a' && c <= 'f') return (uint8_t)(c - 'a' + 10);
+    if (c >= 'A' && c <= 'F') return (uint8_t)(c - 'A' + 10);
+    return 0xff;
+}
 
-/* Build the advertisement this device would really send, into `buf`.
- * Returns its length. Every one of these is a payload shape the parser's own
- * host test covers. */
-static size_t make_adv(const fake_dev_t *d, uint8_t *buf, size_t cap)
+/* "aabbccddeeff" or "aa:bb:cc:dd:ee:ff" into six bytes. False on anything
+ * else: the feed is a file on disk, so a half-written or hand-edited line must
+ * not be allowed to become a device. */
+static bool parse_addr(const char *s, uint8_t out[6])
+{
+    int n = 0;
+    while (*s && n < 6) {
+        if (*s == ':' || *s == '-') { s++; continue; }
+        uint8_t hi = hexval(s[0]);
+        if (hi == 0xff || !s[1]) return false;
+        uint8_t lo = hexval(s[1]);
+        if (lo == 0xff) return false;
+        out[n++] = (uint8_t)((hi << 4) | lo);
+        s += 2;
+    }
+    return n == 6 && *s == '\0';
+}
+
+static size_t parse_hex_blob(const char *s, uint8_t *out, size_t cap)
 {
     size_t n = 0;
-    if (cap < 31) return 0;
-
-    buf[n++] = 0x02; buf[n++] = 0x01; buf[n++] = 0x06;    /* flags */
-
-    switch (d->shape) {
-    case AD_NAME: {
-        size_t len = strlen(d->name);
-        if (len > 20) len = 20;
-        buf[n++] = (uint8_t)(len + 1); buf[n++] = 0x09;
-        memcpy(buf + n, d->name, len); n += len;
-        break;
-    }
-    case AD_APPLE_PODS:
-        buf[n++] = 0x0a; buf[n++] = 0xff; buf[n++] = 0x4c; buf[n++] = 0x00;
-        buf[n++] = 0x07; buf[n++] = 0x19; buf[n++] = 0x01; buf[n++] = 0x20;
-        buf[n++] = 0x2b; buf[n++] = 0x7b; buf[n++] = 0x41;
-        break;
-    case AD_APPLE_FINDMY:
-        buf[n++] = 0x07; buf[n++] = 0xff; buf[n++] = 0x4c; buf[n++] = 0x00;
-        buf[n++] = 0x12; buf[n++] = 0x19; buf[n++] = 0x01; buf[n++] = 0x00;
-        break;
-    case AD_EDDY_URL:
-        buf[n++] = 0x0e; buf[n++] = 0x16; buf[n++] = 0xaa; buf[n++] = 0xfe;
-        buf[n++] = 0x10; buf[n++] = 0xe2; buf[n++] = 0x03;
-        memcpy(buf + n, "ejemplo", 7); n += 7;
-        buf[n++] = 0x07;                                  /* ".com" */
-        break;
-    case AD_XIAOMI:
-        buf[n++] = 0x09; buf[n++] = 0x16; buf[n++] = 0x95; buf[n++] = 0xfe;
-        buf[n++] = 0x30; buf[n++] = 0x58; buf[n++] = 0x5b; buf[n++] = 0x05;
-        buf[n++] = 0x07; buf[n++] = 0x9f; buf[n++] = 0x13;
-        break;
-    case AD_TUYA:
-        buf[n++] = 0x05; buf[n++] = 0xff; buf[n++] = 0xd0; buf[n++] = 0x07;
-        buf[n++] = 0x01; buf[n++] = 0x02;
-        if (d->name) {
-            size_t len = strlen(d->name);
-            if (len > 16) len = 16;
-            buf[n++] = (uint8_t)(len + 1); buf[n++] = 0x09;
-            memcpy(buf + n, d->name, len); n += len;
-        }
-        break;
-    case AD_IBEACON:
-        buf[n++] = 0x1a; buf[n++] = 0xff; buf[n++] = 0x4c; buf[n++] = 0x00;
-        buf[n++] = 0x02; buf[n++] = 0x15;
-        for (int i = 0; i < 16; i++) buf[n++] = (uint8_t)(0xf0 + i);
-        buf[n++] = 0x2e; buf[n++] = 0x81;                 /* major 11905 */
-        buf[n++] = 0xa4; buf[n++] = 0xcb;                 /* minor 42187 */
-        buf[n++] = 0xc5;                                  /* -59 dBm at 1 m */
-        break;
-    case AD_NONE:
-    default:
-        buf[n++] = 0x03; buf[n++] = 0x02; buf[n++] = 0x0a; buf[n++] = 0x18;
-        break;
+    while (s[0] && s[1] && n < cap) {
+        uint8_t hi = hexval(s[0]), lo = hexval(s[1]);
+        if (hi == 0xff || lo == 0xff) break;
+        out[n++] = (uint8_t)((hi << 4) | lo);
+        s += 2;
     }
     return n;
 }
 
-typedef struct {
-    uint8_t     bssid_last;
-    const char *ssid;
-    uint8_t     channel;
-    scan_sec_t  sec;
-    scan_auth_t auth;
-    uint8_t     phy;
-    int8_t      rssi_base;
-} fake_net_t;
-
-/* The networks from the app_wifi channel-graph mockup: a crowded 1/6/11, one
- * hidden, one HT40 reaching across, and every security generation represented
- * so the badges can actually be seen. */
-static const fake_net_t AIR[] = {
-    { 0x11, "MOVISTAR_A4F2", 1,  SCAN_SEC_NONE,  SCAN_AUTH_WPA2_PSK,
-      SCAN_PHY_11B|SCAN_PHY_11G|SCAN_PHY_11N, -45 },
-    { 0x12, "Cafe_Gratis",   3,  SCAN_SEC_NONE,  SCAN_AUTH_OPEN,
-      SCAN_PHY_11G|SCAN_PHY_11N, -62 },
-    { 0x13, "vodafone9C1B",  6,  SCAN_SEC_ABOVE, SCAN_AUTH_WPA2_WPA3_PSK,
-      SCAN_PHY_11N|SCAN_PHY_11AX, -38 },
-    { 0x14, NULL,            8,  SCAN_SEC_NONE,  SCAN_AUTH_WPA3_PSK,
-      SCAN_PHY_11N|SCAN_PHY_11AX, -71 },
-    { 0x15, "Orange-8821",   11, SCAN_SEC_NONE,  SCAN_AUTH_WPA_WPA2_PSK,
-      SCAN_PHY_11B|SCAN_PHY_11G|SCAN_PHY_11N, -66 },
-    { 0x16, "OficinaCorp",   11, SCAN_SEC_NONE,  SCAN_AUTH_ENTERPRISE,
-      SCAN_PHY_11N|SCAN_PHY_11AX, -74 },
-    { 0x17, "AjustesRouter", 6,  SCAN_SEC_NONE,  SCAN_AUTH_WEP,
-      SCAN_PHY_11B, -80 },
-    { 0x18, "Invitados",     1,  SCAN_SEC_NONE,  SCAN_AUTH_OWE,
-      SCAN_PHY_11N|SCAN_PHY_11AX, -58 },
-};
-
-static void addr_of(uint8_t out[6], uint8_t last, uint8_t kind)
+/* Tab-separated field `idx`. An empty field is data, not an error — a hidden
+ * network genuinely has no SSID. */
+static bool field(const char *line, int idx, char *buf, size_t cap)
 {
-    out[0] = 0x4C; out[1] = 0x65; out[2] = 0xA8;
-    out[3] = 0xD0; out[4] = kind;  out[5] = last;
+    const char *p = line;
+    for (int i = 0; i < idx; i++) {
+        p = strchr(p, '\t');
+        if (!p) return false;
+        p++;
+    }
+    const char *end = strchr(p, '\t');
+    size_t len = end ? (size_t)(end - p) : strlen(p);
+    while (len && (p[len - 1] == '\n' || p[len - 1] == '\r')) len--;
+    if (len >= cap) len = cap - 1;
+    memcpy(buf, p, len);
+    buf[len] = '\0';
+    return true;
 }
 
-static void feed(uint32_t now_ms)
+static void read_feed(uint32_t now_ms)
 {
-    uint8_t buf[31];
-    for (size_t i = 0; i < sizeof ROOM / sizeof *ROOM; i++) {
-        const fake_dev_t *d = &ROOM[i];
-        /* Not every device advertises on every sweep — a slow beacon that only
-         * appears every few seconds is exactly the case the ageing TTL and the
-         * "last seen" column exist for. The first sweep is exempt, or the list
-         * would come up half-empty and fill in over the following seconds. */
-        if (s_seeded && (rnd() % 4) == 0) continue;
+    const char *path = getenv("AETHER_SCAN_FEED");
+    FILE *f = fopen(path ? path : FEED_DEFAULT, "r");
+    if (!f) { s_source = SCAN_SOURCE_NONE; return; }
 
-        uint8_t a[6]; addr_of(a, d->addr_last, 0xB1);
-        size_t len = make_adv(d, buf, sizeof buf);
+    char line[640], fld[256];
+    bool limited = false;
+    s_other_band = 0;
 
-        /* Through the real parser, never around it: the generator's job is to
-         * produce bytes, and everything the table learns is what ble_adv made
-         * of them. */
-        ble_adv_t adv;
-        ble_adv_parse(buf, len, &adv);
-        scan_dev_observe(&s_dev, a, d->addr_type,
-                         (int8_t)(d->rssi_base + wander(4)),
-                         d->connectable, &adv, 0.25f, now_ms);
+    while (fgets(line, sizeof line, f)) {
+        if (line[0] == '#' || line[0] == '\n') continue;
+
+        if (line[0] == 'X') {
+            if (field(line, 2, fld, sizeof fld)) s_other_band = (uint32_t)atoi(fld);
+            continue;
+        }
+
+        if (line[0] == 'W') {
+            uint8_t bssid[6];
+            if (!field(line, 1, fld, sizeof fld)) continue;
+            if (!parse_addr(fld, bssid)) {
+                /* No BSSID means macOS withheld it for want of Location
+                 * permission. Without a key there is nothing to deduplicate on,
+                 * so the row is dropped rather than becoming a fresh entry on
+                 * every sweep — and the degraded state is reported. */
+                limited = true;
+                continue;
+            }
+            char ssid[SCAN_SSID_MAX] = {0};
+            int rssi = 0, ch = 0, sec = 0, auth = 0, phy = 0;
+            if (field(line, 2, fld, sizeof fld)) rssi = atoi(fld);
+            if (field(line, 3, fld, sizeof fld)) ch   = atoi(fld);
+            if (field(line, 4, fld, sizeof fld)) sec  = atoi(fld);
+            if (field(line, 5, fld, sizeof fld)) auth = atoi(fld);
+            if (field(line, 6, fld, sizeof fld)) phy  = atoi(fld);
+            field(line, 7, ssid, sizeof ssid);
+
+            if (auth < 0 || auth >= SCAN_AUTH_COUNT) auth = SCAN_AUTH_OPEN;
+            if (sec < 0 || sec > SCAN_SEC_BELOW) sec = SCAN_SEC_NONE;
+            if (ch < 1 || ch > 14) continue;
+
+            scan_net_observe(&s_net, bssid, ssid[0] ? ssid : NULL, (uint8_t)ch,
+                             (scan_sec_t)sec, (scan_auth_t)auth, (uint8_t)phy,
+                             (int8_t)rssi, 0.25f, now_ms);
+            continue;
+        }
+
+        if (line[0] == 'B') {
+            uint8_t addr[6];
+            if (!field(line, 1, fld, sizeof fld) || !parse_addr(fld, addr)) continue;
+            int rssi = 0, conn = 0;
+            if (field(line, 2, fld, sizeof fld)) rssi = atoi(fld);
+            if (field(line, 3, fld, sizeof fld)) conn = atoi(fld);
+
+            uint8_t raw[BLE_ADV_EXT_MAX];
+            size_t len = 0;
+            if (field(line, 4, fld, sizeof fld)) len = parse_hex_blob(fld, raw, sizeof raw);
+
+            /* Straight through the firmware's own parser — the bridge rebuilt
+             * AD structures precisely so that this step stays real. */
+            ble_adv_t adv;
+            ble_adv_parse(raw, len, &adv);
+
+            /* macOS never discloses a BD_ADDR, so this identity is folded down
+             * from CoreBluetooth's per-host UUID. It is not an address, and
+             * SCAN_ADDR_OPAQUE is what stops the UI calling it one. */
+            scan_dev_observe(&s_dev, addr, SCAN_ADDR_OPAQUE, (int8_t)rssi,
+                             conn != 0, &adv, 0.25f, now_ms);
+            continue;
+        }
     }
+    fclose(f);
 
-    for (size_t i = 0; i < sizeof AIR / sizeof *AIR; i++) {
-        const fake_net_t *w = &AIR[i];
-        uint8_t b[6]; addr_of(b, w->bssid_last, 0xA9);   /* 0xA9 keeps BSSIDs
-                                                          * clear of the 0xB1
-                                                          * BLE addresses */
-        scan_net_observe(&s_net, b, w->ssid, w->channel, w->sec, w->auth,
-                         w->phy, (int8_t)(w->rssi_base + wander(3)), 0.25f, now_ms);
-    }
-    s_seeded = true;
+    s_source = limited ? SCAN_SOURCE_BRIDGE_LIMITED : SCAN_SOURCE_BRIDGE;
 }
+#endif /* !ESP_PLATFORM */
 
 /* ------------------------------------------------------------------- API */
 
@@ -199,22 +169,17 @@ void svc_scan_start(void)
     if (s_running) return;
     scan_dev_reset(&s_dev);
     scan_net_reset(&s_net);
-    s_rng = 0x5EED1234u;
-    s_seeded = false;
-    s_last_feed_ms = 0;
+    s_last_poll_ms = 0;
+    s_other_band = 0;
+    s_source = SCAN_SOURCE_NONE;
     s_running = true;
 }
 
 void svc_scan_stop(void) { s_running = false; }
 bool svc_scan_running(void) { return s_running; }
 
-bool svc_scan_is_synthetic(void)
-{
-    /* There is no radio yet. When the C6 link lands this becomes a check on
-     * whether the link is up, and every screen that shows the banner stops
-     * showing it without being touched. */
-    return true;
-}
+scan_source_t svc_scan_source(void) { return s_source; }
+uint32_t svc_scan_other_band(void) { return s_other_band; }
 
 void svc_scan_set_active(bool active) { s_active = active; }
 bool svc_scan_active(void) { return s_active; }
@@ -223,11 +188,19 @@ void svc_scan_poll(uint32_t now_ms)
 {
     if (!s_running) return;
 
-    /* One sweep a second. Unsigned difference so the wrap is a non-event. */
-    if (s_seeded && (uint32_t)(now_ms - s_last_feed_ms) < 1000) return;
-    s_last_feed_ms = now_ms;
+    /* Once a second, and the unsigned difference makes the millisecond wrap a
+     * non-event — the same discipline scan_table uses. */
+    if (s_last_poll_ms && (uint32_t)(now_ms - s_last_poll_ms) < 1000) return;
+    s_last_poll_ms = now_ms ? now_ms : 1;
 
-    feed(now_ms);
+#ifndef ESP_PLATFORM
+    read_feed(now_ms);
+#else
+    /* The C6 link lands here. Until it does the board has no source at all, and
+     * the apps say exactly that rather than showing anything invented. */
+    s_source = SCAN_SOURCE_NONE;
+#endif
+
     scan_dev_age(&s_dev, now_ms, SVC_SCAN_DEV_TTL_MS);
     scan_net_age(&s_net, now_ms, SVC_SCAN_NET_TTL_MS);
 }

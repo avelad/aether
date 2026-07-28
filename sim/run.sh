@@ -8,5 +8,13 @@ set -e
 cd "$(dirname "$0")"
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug >/dev/null
 cmake --build build -j"$(sysctl -n hw.ncpu 2>/dev/null || nproc)"
+
+# The scanner apps read this Mac's own Wi-Fi and Bluetooth through the bridge.
+# It must be an .app launched by LaunchServices — see sim/bridge/build.sh.
+# Without it the scanners simply show nothing, which is what they should do.
+BRIDGE="bridge/build/AetherScanBridge.app"
+if [ ! -d "$BRIDGE" ]; then ./bridge/build.sh >/dev/null; fi
+pgrep -f AetherScanBridge >/dev/null || open -a "$PWD/$BRIDGE"
+
 echo
 exec ./build/aether_sim

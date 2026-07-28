@@ -6,16 +6,11 @@
  * Remote-ID-shaped service retrofitted later would be expensive in four places
  * at once.
  *
- * THE FEED IS SYNTHETIC TODAY. There is no C6 firmware, no SDIO link and no
- * board, so nothing here has ever seen a real advertisement. The tables, the
- * parsing and the maths underneath are all real and host-tested; only the
- * source of the bytes is invented. svc_scan_is_synthetic() reports this and the
- * apps put it on screen — showing made-up devices as though they were the room
- * around you would be exactly the dishonesty the rest of this OS avoids.
- *
- * When the link lands, the link callback folds sightings in with the same
- * scan_*_observe() calls the generator uses now, svc_scan_is_synthetic() starts
- * returning false, and no app changes.
+ * WHERE THE BYTES COME FROM. On the simulator, the Mac's own Wi-Fi and
+ * Bluetooth radios, through the bridge in sim/bridge — real networks, real
+ * advertisements, parsed by the firmware's own ble_adv. On the board, the C6
+ * link, once it exists; until then the board has no source and the tables stay
+ * empty. Nothing here ever invents a device.
  *
  * No LVGL and no ESP-IDF here on purpose: the caller passes the clock in, as
  * everything else in this subsystem does.
@@ -38,9 +33,23 @@ void svc_scan_start(void);
 void svc_scan_stop(void);
 bool svc_scan_running(void);
 
-/* True while the tables are being filled by the built-in generator rather than
- * by a radio. Apps MUST surface this. */
-bool svc_scan_is_synthetic(void);
+/* Where the rows are coming from. Nothing in this subsystem ever invents a
+ * device, so this is a fact about the plumbing, not a disclaimer about the
+ * data: with no source the tables are simply empty. */
+typedef enum {
+    SCAN_SOURCE_NONE = 0,        /* nothing is feeding us — bridge down, or no C6 */
+    SCAN_SOURCE_BRIDGE,          /* the host Mac's own radios, via sim/bridge */
+    SCAN_SOURCE_BRIDGE_LIMITED,  /* ...but macOS is withholding SSIDs/BSSIDs */
+    SCAN_SOURCE_LINK,            /* the C6, once it exists */
+} scan_source_t;
+
+scan_source_t svc_scan_source(void);
+
+/* How many networks the source saw outside 2.4 GHz and did not report. The C6
+ * has one band, so a 5 GHz network cannot be drawn on a 1-13 axis and would
+ * make the channel rating meaningless — but dropping them silently would be
+ * hiding something the user can see on their phone. */
+uint32_t svc_scan_other_band(void);
 
 /* Active scanning transmits a SCAN_REQ, which is small but is not nothing: it
  * is the difference between "the device cannot know we are here" and "it can",

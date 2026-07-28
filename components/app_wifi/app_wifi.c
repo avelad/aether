@@ -32,7 +32,7 @@
 
 enum {
     T_NAME, T_TAB_LIST, T_TAB_CHAN, T_TAB_TIME, T_TAB_RATE,
-    T_COUNT_FMT, T_BAND, T_SYNTHETIC, T_HIDDEN, T_EMPTY,
+    T_COUNT_FMT, T_BAND, T_NOSOURCE, T_OTHERBAND, T_HIDDEN, T_EMPTY,
     T_BEST, T_CHANNEL, T_LOAD, T_APS, T_WIDTH_NOTE, T_NO_5G,
     T_WINDOW, T_NOW, T_SECURITY, T_OPEN_WARN,
     T_STR_COUNT,
@@ -41,7 +41,7 @@ enum {
 static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
     [OS_LANG_EN] = {
         "Wi-Fi", "Networks", "Channels", "Time", "Rating",
-        "%d networks", "2.4 GHz", "Synthetic data — no radio on this build",
+        "%d networks", "2.4 GHz", "No source — start sim/bridge to use this Mac's radios", "%lu on 5 GHz, not shown",
         "hidden", "Nothing on the air",
         "Best channels", "channel", "load", "APs",
         "HT40 is drawn wide. 80/160/320 MHz do not exist in 2.4 GHz.",
@@ -50,7 +50,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
     },
     [OS_LANG_ES] = {
         "Wi-Fi", "Redes", "Canales", "Tiempo", "Valoración",
-        "%d redes", "2,4 GHz", "Datos simulados — esta compilación no tiene radio",
+        "%d redes", "2,4 GHz", "Sin fuente — arranca sim/bridge para usar las radios de este Mac", "%lu en 5 GHz, no mostradas",
         "oculta", "Nada en el aire",
         "Mejores canales", "canal", "ocupación", "APs",
         "HT40 se dibuja ancho. 80/160/320 MHz no existen en 2,4 GHz.",
@@ -59,7 +59,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
     },
     [OS_LANG_FR] = {
         "Wi-Fi", "Réseaux", "Canaux", "Temps", "Évaluation",
-        "%d réseaux", "2,4 GHz", "Données simulées — pas de radio dans cette version",
+        "%d réseaux", "2,4 GHz", "Aucune source — lancez sim/bridge pour utiliser les radios de ce Mac", "%lu en 5 GHz, non affichés",
         "masqué", "Rien sur les ondes",
         "Meilleurs canaux", "canal", "occupation", "PA",
         "HT40 est dessiné large. 80/160/320 MHz n'existent pas en 2,4 GHz.",
@@ -68,7 +68,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
     },
     [OS_LANG_DE] = {
         "WLAN", "Netzwerke", "Kanäle", "Zeit", "Bewertung",
-        "%d Netzwerke", "2,4 GHz", "Simulierte Daten — dieser Build hat kein Funkmodul",
+        "%d Netzwerke", "2,4 GHz", "Keine Quelle — sim/bridge starten, um die Funkmodule dieses Macs zu nutzen", "%lu auf 5 GHz, nicht gezeigt",
         "versteckt", "Nichts auf dem Äther",
         "Beste Kanäle", "Kanal", "Auslastung", "APs",
         "HT40 wird breit gezeichnet. 80/160/320 MHz gibt es in 2,4 GHz nicht.",
@@ -77,7 +77,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
     },
     [OS_LANG_IT] = {
         "Wi-Fi", "Reti", "Canali", "Tempo", "Valutazione",
-        "%d reti", "2,4 GHz", "Dati simulati — questa build non ha radio",
+        "%d reti", "2,4 GHz", "Nessuna sorgente — avvia sim/bridge per usare le radio di questo Mac", "%lu su 5 GHz, non mostrate",
         "nascosta", "Niente in onda",
         "Canali migliori", "canale", "occupazione", "AP",
         "HT40 è disegnato largo. 80/160/320 MHz non esistono in 2,4 GHz.",
@@ -86,7 +86,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
     },
     [OS_LANG_PT] = {
         "Wi-Fi", "Redes", "Canais", "Tempo", "Avaliação",
-        "%d redes", "2,4 GHz", "Dados simulados — esta compilação não tem rádio",
+        "%d redes", "2,4 GHz", "Sem fonte — inicia sim/bridge para usar os rádios deste Mac", "%lu em 5 GHz, não mostradas",
         "oculta", "Nada no ar",
         "Melhores canais", "canal", "ocupação", "APs",
         "HT40 é desenhado largo. 80/160/320 MHz não existem em 2,4 GHz.",
@@ -109,6 +109,8 @@ typedef enum { VIEW_LIST = 0, VIEW_CHAN, VIEW_TIME, VIEW_RATE, VIEW_COUNT } view
 static lv_obj_t   *s_root;
 static lv_obj_t   *s_body;
 static lv_obj_t   *s_count;
+static lv_obj_t   *s_band;
+static lv_obj_t   *s_nosrc;
 static lv_obj_t   *s_tabs[VIEW_COUNT];
 static lv_timer_t *s_tick;
 static view_t      s_view = VIEW_LIST;
@@ -226,10 +228,12 @@ static void view_list(lv_obj_t *parent)
 
         char buf[80], phy[24];
         phy_str(phy, sizeof phy, w->phy, w->sec);
-        /* The channel lives in the right-hand column; repeating it here left a
-         * dangling "canal" with nothing after it. */
-        snprintf(buf, sizeof buf, "%s · %s",
-                 scan_auth_name((scan_auth_t)w->auth), phy);
+        /* No separator when there is nothing to separate: most sources report
+         * no PHY flags at all, which left every row ending in a bare "·". */
+        if (phy[0]) snprintf(buf, sizeof buf, "%s · %s",
+                             scan_auth_name((scan_auth_t)w->auth), phy);
+        else        snprintf(buf, sizeof buf, "%s",
+                             scan_auth_name((scan_auth_t)w->auth));
         lv_obj_t *meta = small_label(left, buf, 0x8a949e);
         lv_obj_set_style_pad_top(meta, 3, LV_PART_MAIN);
         lv_obj_set_style_pad_left(meta, 11, LV_PART_MAIN);
@@ -372,7 +376,11 @@ static void draw_channels(lv_event_t *ev)
             lab.font = &aether_font_16;
             lab.color = lv_color_hex(series_color(i));
             lab.align = LV_TEXT_ALIGN_CENTER;
-            lv_area_t la = { XOF(centre) - 70, peak_y - 20, XOF(centre) + 70, peak_y - 2 };
+            /* Stagger by series so a stack of routers on one channel does not
+             * print every name on top of the others. Real air does this; the
+             * tidy synthetic room never did. */
+            int32_t lift = 20 + (int32_t)(i % 3) * 17;
+            lv_area_t la = { XOF(centre) - 70, peak_y - lift, XOF(centre) + 70, peak_y - lift + 18 };
             lv_draw_label(layer, &lab, &la);
         }
     }
@@ -654,6 +662,22 @@ static void refresh(void)
         snprintf(buf, sizeof buf, T(T_COUNT_FMT), (int)svc_scan_networks()->n);
         lv_label_set_text(s_count, buf);
     }
+    if (s_band) {
+        uint32_t other = svc_scan_other_band();
+        char buf[80];
+        if (other) {
+            char tail[48];
+            snprintf(tail, sizeof tail, T(T_OTHERBAND), (unsigned long)other);
+            snprintf(buf, sizeof buf, "%s · %s", T(T_BAND), tail);
+        } else {
+            snprintf(buf, sizeof buf, "%s", T(T_BAND));
+        }
+        lv_label_set_text(s_band, buf);
+    }
+    if (s_nosrc) {
+        if (svc_scan_source() == SCAN_SOURCE_NONE) lv_obj_remove_flag(s_nosrc, LV_OBJ_FLAG_HIDDEN);
+        else                                       lv_obj_add_flag(s_nosrc, LV_OBJ_FLAG_HIDDEN);
+    }
     build_body();
 }
 
@@ -667,8 +691,9 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 0, LV_PART_MAIN);
 
-    if (svc_scan_is_synthetic()) {
+    {
         lv_obj_t *warn = lv_obj_create(root);
+        s_nosrc = warn;
         lv_obj_set_width(warn, LV_PCT(100));
         lv_obj_set_height(warn, LV_SIZE_CONTENT);
         lv_obj_set_style_bg_color(warn, lv_color_hex(0x2b2412), LV_PART_MAIN);
@@ -677,10 +702,11 @@ static void build_face(lv_obj_t *root)
         lv_obj_set_style_pad_all(warn, 8, LV_PART_MAIN);
         lv_obj_remove_flag(warn, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_t *wl = lv_label_create(warn);
-        lv_label_set_text(wl, T(T_SYNTHETIC));
+        lv_label_set_text(wl, T(T_NOSOURCE));
         lv_label_set_long_mode(wl, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(wl, LV_PCT(100));
         lv_obj_set_style_text_color(wl, lv_color_hex(0xf0b849), LV_PART_MAIN);
+        lv_obj_add_flag(warn, LV_OBJ_FLAG_HIDDEN);
     }
 
     lv_obj_t *bar = plain(root);
@@ -722,8 +748,8 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_flex_align(sub, LV_FLEX_ALIGN_SPACE_BETWEEN,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     s_count = small_label(sub, "", 0x8a949e);
-    /* The band is stated, not implied. This board has one. */
-    small_label(sub, T(T_BAND), 0x8a949e);
+    /* The band is stated, not implied — and so is what was left out of it. */
+    s_band = small_label(sub, T(T_BAND), 0x8a949e);
 
     s_body = lv_obj_create(root);
     lv_obj_set_width(s_body, LV_PCT(100));
@@ -750,7 +776,7 @@ static void on_resize(lv_event_t *ev)
     if (wide == s_was_wide || !s_root) return;
     s_was_wide = wide;
     lv_obj_clean(s_root);
-    s_body = NULL; s_count = NULL;
+    s_body = NULL; s_count = NULL; s_band = NULL; s_nosrc = NULL;
     memset(s_tabs, 0, sizeof s_tabs);
     build_face(s_root);
 }
@@ -774,7 +800,7 @@ static void on_destroy(void)
 {
     if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
     svc_scan_stop();
-    s_root = NULL; s_body = NULL; s_count = NULL;
+    s_root = NULL; s_body = NULL; s_count = NULL; s_band = NULL; s_nosrc = NULL;
     memset(s_tabs, 0, sizeof s_tabs);
 }
 
