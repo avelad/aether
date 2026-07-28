@@ -1058,3 +1058,87 @@ claims in this document have been wrong before when read indirectly (§6.4):
    peripherals request;
 3. how fast the sniffer recovers after a connection closes — because that gap is
    the actual price of the feature.
+
+### 11.8 Where the boundary actually is (the part §11 left ambiguous)
+
+**GATT always requires a connection. There is no partial GATT, no read without a
+link.** What makes this confusing is that an advertisement can *name* GATT
+services without giving you any of their content — it is a menu, not the food.
+
+There are **three** levels, not two, and only the third is GATT:
+
+| | **Passive scan** | **Active scan** | **Connection** |
+|---|---|---|---|
+| Does our radio transmit? | **no — pure listening** | yes, a tiny `SCAN_REQ` | yes, continuously |
+| What arrives | the ADV payload | + a separate `SCAN_RSP` | the GATT server |
+| Budget | **31 bytes** legacy, 251 extended | +31 bytes | no practical limit |
+| Remote ID keeps working? | **yes, free (§8)** | mostly — brief transmits | **no (§11.2)** |
+| Device knows we exist? | **no** | yes | yes, and may log it |
+
+Verified in the IDF: `BLE_HCI_MAX_ADV_DATA_LEN = 31`,
+`BLE_HCI_MAX_EXT_ADV_DATA_LEN = 251`, `passive:1` in `ble_gap_disc_params`, and
+`BLE_HCI_ADV_RPT_EVTYPE_SCAN_RSP` as a *separate* report type.
+
+> **Refinement to §8's "free lunch":** it is free for **passive** scan.
+> Active scan — which is how you usually learn a device's name — transmits.
+> Small, but not nothing, and `app_ble` should make passive the default so the
+> Remote ID guarantee stays exact.
+
+#### What a decoded advertisement actually contains
+
+Three real payload shapes, decoded field by field:
+
+```
+Pulsómetro — 23 of 31 bytes
+  len= 2 type=0x01 Flags
+  len= 5 type=0x03 Complete 16-bit UUIDs -> 0x180D Heart Rate, 0x180A Device Info
+  len=10 type=0x09 Complete Local Name   -> "Polar H10"
+  len= 2 type=0x0a TX Power              -> -12 dBm
+
+Termómetro Xiaomi — 25 of 31 bytes
+  len= 2 type=0x01 Flags
+  len=21 type=0x16 Service Data          -> 0xFE95 MiBeacon + 18 opaque bytes
+
+Dispositivo mudo — 7 of 31 bytes   (what serious kit usually looks like)
+  len= 2 type=0x01 Flags
+  len= 3 type=0x02 INCOMPLETE UUID list  -> 0x180A Device Info
+```
+
+Three things follow, and they are the whole answer:
+
+1. **`0x180A` in the list means "I have a Device Information Service". It does
+   not give you one byte of it.** Manufacturer, model, firmware, serial are
+   *characteristic values*, and values exist only behind a connection.
+2. **Even the menu is unreliable.** The pulsómetro advertises 0x180D and 0x180A
+   but *not* 0x180F — yet it has a battery service. That is why AD type **0x02 is
+   literally named "incomplete list"**: 31 bytes is not enough, so devices drop
+   entries. You cannot even enumerate services honestly without connecting.
+3. **Service Data (0x16) is not GATT.** It is a blob the vendor *chose* to
+   broadcast. The Xiaomi thermometer broadcasts its temperature because Xiaomi
+   decided to; another vendor's thermometer broadcasts nothing at all. **What you
+   get for free is entirely the device designer's choice, not a protocol
+   guarantee.**
+
+#### The same device, at each level
+
+| | Passive/active scan (no connection) | After connecting (GATT) |
+|---|---|---|
+| Address | `A0:9E:1A:44:2B:07` | same |
+| Name | "Polar H10" *(from SCAN_RSP)* | same |
+| RSSI / distance | −67 dBm, ≈5 m | same |
+| Services | "0x180D, 0x180A" — **names only** | **0x1800, 0x180D, 0x180A, 0x180F** — the real, complete tree |
+| Manufacturer | — | `0x2A29` → "Polar Electro Oy" |
+| Model | — | `0x2A24` → "H10" |
+| Firmware / Hardware | — | `0x2A26`, `0x2A27` |
+| Serial | — | `0x2A25` |
+| Battery | — | `0x2A19` → 87 % |
+| **Heart rate, live** | — | `0x2A37` **notify** — the actual measurement |
+
+*(The GATT column is illustrative of the shape; the exact strings are whatever
+the device reports.)*
+
+**So the honest one-line summary:** without connecting you get identity and
+signal; connecting is what turns *"a Polar strap is nearby"* into *"model H10,
+firmware 5.x, battery 87 %, and here is the live BPM"*. Whether that trade is
+worth stopping Remote ID is exactly the §11.6 decision — and it is why the answer
+was "a developer's tool, on one device, deliberately", not a background sweep.
