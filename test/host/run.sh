@@ -43,3 +43,9 @@ cc -std=c11 -Wall -Wextra -O1 \
    test/host/test_alarm_sched.c components/alarm_sched/alarm_sched.c \
    -o /tmp/aether_alarm_test -lm
 /tmp/aether_alarm_test
+
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/scan_metrics/include \
+   test/host/test_scan_metrics.c components/scan_metrics/scan_metrics.c \
+   -o /tmp/aether_scan_test -lm
+/tmp/aether_scan_test
