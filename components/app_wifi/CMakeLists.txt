@@ -1,0 +1,5 @@
+idf_component_register(
+    SRCS "app_wifi.c"
+    INCLUDE_DIRS "include"
+    REQUIRES assets lvgl__lvgl os_core os_haptic os_i18n svc_scan scan_metrics scan_table
+)

@@ -43,6 +43,7 @@
 #include "app_music.h"
 #include "app_recorder.h"
 #include "app_ble.h"
+#include "app_wifi.h"
 #include "app_settings.h"
 
 static const char *TAG = "aether";
@@ -80,6 +81,7 @@ static void start_shell(void)
     app_recorder_register();
     app_files_register();
     app_ble_register();
+    app_wifi_register();
     app_settings_register();
     os_core_start();
     os_lock_init();  /* lock now if enabled; re-locks on wake */
