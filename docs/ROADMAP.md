@@ -461,13 +461,23 @@ card UID; IR learns and replays a remote button.
   link bandwidth — the C6 must deduplicate and rate-limit before sending — which
   means `rid_link` needs message types for non-RID observations **from the
   start**.
-  > **Shape (§9):** *one* app — `app_scan`, with a Bluetooth tab and a Wi-Fi tab,
-  > since both answer "what is transmitting around me?" in the same list. Tracker
-  > detection is **not** an app: it is `svc_trackers` (a background watch that
-  > correlates a repeated address against the GNSS fix), a Settings toggle, a
-  > notification, and a flag on the row in the BLE tab. The value is the alert,
-  > not a screen. Its limitation — trackers that rotate their address quickly are
-  > not caught — belongs on screen, like the Alarms banner.
+  > **Shape (§10, revised):** **two apps.** §9 proposed a single `app_scan` with
+  > a Bluetooth tab and a Wi-Fi tab; once the requirements became specific — EMA-
+  > smoothed RSSI, log-distance estimates, manufacturer-data parsing, a channel-
+  > overlap graph, a signal-over-time graph and channel rating — Wi-Fi alone
+  > became a four-view app, so `app_ble` and `app_wifi` are separate.
+  > Tracker detection is still **not** an app: it is `svc_trackers` (a background
+  > watch that correlates a repeated address against the GNSS fix), a Settings
+  > toggle, a notification, and a flag on the row in `app_ble`. The value is the
+  > alert, not a screen. Its limitation — trackers that rotate their address
+  > quickly are not caught — belongs on screen, like the Alarms banner.
+  > Two things fall out of §10 and are cheaper to honour early than to retrofit:
+  > the EMA / distance / channel-rating maths belongs in a host-tested
+  > `scan_metrics` component, and the OUI (~35,000 entries, ~1 MB) and Bluetooth
+  > SIG company tables must be **files in `storage`**, not arrays in flash.
+  > **80/160/320 MHz cannot be observed on the base board** — those widths exist
+  > only in 5/6 GHz and the C6 is 2.4 GHz only; HT40 is the ceiling here, and the
+  > AIR's dual-band C5 is what lifts it.
 
 - Meshtastic PKC DMs, multi-channel, telemetry (Phase 5 v2).
 - **Keyboard accessory RF apps:** the physical keyboard itself lands in Phase 1; still backlog are

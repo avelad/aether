@@ -748,3 +748,164 @@ permutation and anyone who dislikes where they fall can drag them.
 - `rid_link` needs the non-RID message types from the start (§8.5).
 - The C6 needs the dedupe/rate-limit policy from the start (§8.2), because the
   P4 cannot fix a firehose after the fact.
+
+---
+
+## 10. Re-analysis: the apps once the requirements are the real ones
+
+§9 concluded "one app, two tabs" from a sketch of a device list and a network
+list. The requirements are now specific — continuous telemetry, EMA-smoothed
+RSSI, distance estimation, manufacturer-data parsing, a channel-overlap graph, a
+signal-over-time graph, channel rating, HT/VHT width and full security detection
+— and that conclusion no longer survives them. **A Wi-Fi analyser is on its own a
+four-view app.** Bolting a BLE analyser onto it as a fifth and sixth tab would be
+the same mistake §9 was trying to avoid, in the other direction.
+
+This section supersedes §9.3 and §9.5.
+
+### 10.1 What the hardware can and cannot deliver
+
+Before designing screens, what the C6 can actually see. Two of the requested
+features are partly out of reach, and it is better to know now:
+
+| Requirement | Deliverable on the base board? |
+|---|---|
+| Open / WEP / WPA / WPA2 / WPA3 detection | **Yes, fully.** `wifi_auth_mode_t` already distinguishes OPEN, WEP, WPA_PSK, WPA2_PSK, WPA_WPA2, WPA3_PSK, WPA2_WPA3, OWE and five Enterprise variants |
+| Channel, RSSI, SSID, BSSID | yes |
+| PHY: 11b / g / n / ac / ax | yes — `wifi_ap_record_t` carries a flag per mode |
+| **HT40** (40 MHz) | yes — the `second` field gives the secondary channel above/below |
+| **80 / 160 / 320 MHz** | **No — and not for a software reason.** Those widths exist only in 5 GHz and 6 GHz, and **the C6 is 2.4 GHz only.** The struct has `bandwidth` and `vht_ch_freq1/2` fields, but nothing on this board can ever tune to a band where they are non-trivial. 320 MHz is Wi-Fi 7 in 6 GHz — further still |
+| A 5 GHz channel graph | **No**, same reason. The reference screenshots show 2.4 GHz for a reason |
+| Vendor name from BSSID ("NETGEAR", "ASUSTEK") | yes, but it needs an **OUI database** — see §10.4 |
+
+> **The AIR changes this.** Its C5 is the dual-band part (2.4/5 GHz), so 80 and
+> 160 MHz become observable there. The app should therefore be written against a
+> capability the service reports, not against an assumption — and the base board
+> should say "2.4 GHz" on screen rather than implying the band list is complete.
+
+### 10.2 Three apps, not two
+
+| App | Views | Why it is not a tab of something else |
+|---|---|---|
+| `app_remoteid` | list, detail, map overlay | aircraft, not devices; regulatory purpose; notifications |
+| **`app_ble`** | list (sortable), detail | continuous telemetry per device, identification, manufacturer parsing |
+| **`app_wifi`** | **AP list · channel graph · time graph · channel rating** | four genuinely different visualisations of one dataset |
+
+Home goes from 17 tiles to 20. B4 makes that a non-event.
+
+#### `app_ble` — what each screen holds
+
+- **List:** name or address, an identification badge (AirPods, AirTag, Tile,
+  Eddystone, iBeacon…), EMA-smoothed RSSI, estimated distance, last seen.
+  Sortable by **signal / name / last seen**, as asked.
+- **Detail:** address and address type (public vs random — which is what makes
+  tracker detection hard, §9.4), advertising interval, PHY (1M / 2M / Coded),
+  connectable or advertising-only, service UUIDs, service data, and the decoded
+  manufacturer payload.
+- **Tracker suspects** stay a flag on the list row, fed by `svc_trackers` (§9.4
+  is unchanged).
+
+#### `app_wifi` — the four views, and which want landscape
+
+- **AP list** — SSID, BSSID, channel, width, security, vendor, RSSI. Portrait.
+- **Channel graph** — the overlapping-parabola view. **Wants landscape**: it is
+  13 channels across an axis, and 540 px of width squeezes it badly.
+- **Time graph** — RSSI per AP over a rolling window. **Wants landscape** for the
+  same reason.
+- **Channel rating** — which channel is least crowded, ranked. Portrait: it is a
+  list, and it is the view that turns the other three into an answer.
+
+> This is the first screen in the project that genuinely *prefers* landscape.
+> APP-PATTERN §5 requires every screen to *work* in both, which stands — but
+> these two should invite the rotation rather than merely survive it.
+
+### 10.3 The maths belongs in a host-tested component
+
+EMA smoothing, the log-distance path-loss model, channel overlap weighting and
+the channel rating are **pure arithmetic on numbers**, exactly like
+`alarm_sched`, `conv_engine` and `cal_dates`. They should live in a
+`scan_metrics` component with host tests, not inside an app:
+
+- `ema(prev, sample, alpha)` — trivial, and trivial to get wrong at the first
+  sample (seed with the reading, do not seed with zero, or every device appears
+  at −100 dBm for a second);
+- `distance_m(rssi, tx_power_at_1m, path_loss_exponent)` — the log-distance
+  model. Testable against hand-computed values;
+- `channel_rating(aps, channel)` — overlap-weighted crowding. The reference apps
+  weight adjacent channels by how much they overlap, which is a table plus a sum,
+  and is exactly the kind of thing that ships subtly wrong.
+
+> **Say what the distance is.** Log-distance RSSI ranging is an *estimate* with
+> error measured in metres, not centimetres: reflections, bodies and orientation
+> move it. The UI should show it as approximate — the same
+> honest-limitation-on-screen rule as the Alarms banner and the tracker caveat.
+
+### 10.4 The databases are data, not code
+
+Two lookup tables are needed, and they have very different weights:
+
+| Table | Entries | As flash | Verdict |
+|---|---|---|---|
+| Bluetooth SIG company identifiers | ~3,600 | ~80 KB | borderline |
+| IEEE OUI → vendor (for BSSIDs) | ~35,000 | **~1 MB** | **impossible in flash** |
+
+The OUI list alone would eat a quarter of the 4 MB app slot §6.3 just sized. But
+this project now has somewhere for exactly this: **`storage`, the 7.81 MB
+LittleFS partition**, with an atomic writer already proven by Alarms.
+
+Both tables should be **files**, not arrays:
+
+- they are **data that changes** — new vendors appear monthly — and a file can be
+  refreshed by the update mechanism in §4 **without a firmware rebuild**;
+- a missing file degrades gracefully: the app shows the raw address, which is
+  what it would show anyway for an unknown vendor;
+- the same argument already settled the C6 image in §6.2.
+
+Format should be a **sorted binary table with a fixed-size index**, so a lookup
+is a binary search over a file rather than a parse — 35,000 entries is too many
+to hold in RAM on a device also holding decoded map tiles.
+
+> **Apple Continuity, Swift Pair, Fast Pair and Tuya parsing is
+> reverse-engineered**, not documented by the vendors. It works, it is what every
+> BLE analyser does, and it will occasionally be wrong or go stale. Worth a line
+> in the code rather than a surprise later.
+
+### 10.5 Settings reuses the service, not the app
+
+The user's instinct is right and it points at the layering:
+
+**`svc_scan` owns the network table; Settings and `app_wifi` are two readers of
+it.** The Wi-Fi setup flow (ROADMAP Phase 5: "scan list, password entry, saved
+credentials, reconnect, forget") needs exactly the SSID/RSSI/security list that
+`app_wifi`'s AP view renders, and it must not scan independently.
+
+There is one wrinkle worth designing around rather than discovering:
+
+| | Sniffer mode (Remote ID on) | Normal mode (Wi-Fi on) |
+|---|---|---|
+| where AP data comes from | promiscuous Beacon capture on the C6 | `esp_wifi_scan` through esp-hosted |
+| `app_wifi` works? | **yes** — this is §8's free lunch | yes |
+| Settings can *connect*? | **no** — there is no station in this mode | yes |
+
+So `app_wifi` is available in both modes, and Settings' Wi-Fi page must say
+**why** it cannot connect while Remote ID is active rather than showing a dead
+list. Same class of on-screen honesty as everywhere else in this OS.
+
+### 10.6 Revised answer
+
+**Three apps, two services, one host-tested maths component, two data files:**
+
+| | Kind |
+|---|---|
+| `app_remoteid` | app |
+| `app_ble` | app |
+| `app_wifi` | app, four views |
+| `svc_scan` | service — one link consumer, three tables (aircraft, devices, networks) |
+| `svc_trackers` | service — background watch, notification, flag in `app_ble` |
+| `scan_metrics` | pure C, host-tested: EMA, distance, channel rating |
+| OUI + SIG company tables | files in `storage`, refreshable by update |
+
+The consequence flagged in §9.6 gets stronger, not weaker: **`svc_rid` must be
+born as `svc_scan`** — a link consumer that fans out — because three apps and
+Settings now read from it. Building it RID-first and retrofitting is the
+expensive path, and it is now expensive in four places.
