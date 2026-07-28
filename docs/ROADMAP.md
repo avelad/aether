@@ -475,6 +475,11 @@ card UID; IR learns and replays a remote button.
   > the EMA / distance / channel-rating maths belongs in a host-tested
   > `scan_metrics` component, and the OUI (~35,000 entries, ~1 MB) and Bluetooth
   > SIG company tables must be **files in `storage`**, not arrays in flash.
+  > **Alcance cerrado de `app_ble` (§11.10):** v1 son 15 pantallas, todas en
+  > escaneo **pasivo** — lista ordenable, ocho detalles (uno por tipo de aparato),
+  > filtros, caché de identidades, ajustes y el aviso de rastreador. Las 7
+  > pantallas de GATT van con el diferido de abajo. El ajuste de polling no se
+  > construye.
   > **GATT extraction (§11)** — reading model/firmware/serial/battery from the
   > Device Information Service — is **feasible but deferred**, and deliberately
   > not part of `app_ble` v1. It is the one part of the scanner that *transmits*,

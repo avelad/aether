@@ -1270,3 +1270,42 @@ Doing this on a timer is materially different from doing it once:
 **So the polling setting should not be built.** What replaces it — a cache plus
 an on-demand refresh — is less work, faster on screen, and does not blind Remote
 ID or disturb the neighbours.
+
+### 11.10 Conclusión final: el alcance de `app_ble`
+
+Las 23 pantallas están dibujadas a las métricas reales del panel (540 × 1168) —
+una cosa por panel, sin mezclar — y verificadas: ninguna desborda el alto del
+panel, así que nada de lo dibujado queda cortado en la placa.
+
+**`app_ble` v1 — se construye:**
+
+| | Pantallas | Radio |
+|---|---|---|
+| Lista con identificación, orden por señal/nombre/último visto | 1 | **pasiva** |
+| Hoja de orden, filtros, estado vacío | 3 | pasiva |
+| Detalle por tipo: Continuity, rastreador, iBeacon, Eddystone, sensor con telemetría, domótica sin configurar, aparato mudo, dirección aleatoria | 8 | **pasiva** |
+| Caché de identidades, ajustes del escáner | 2 | ninguna |
+| Aviso de rastreador (`svc_trackers`) | 1 | pasiva |
+| Horizontal | — | — |
+
+**Diferido a la fase de herramienta de desarrollo:**
+
+| | Pantallas | Por qué no ahora |
+|---|---|---|
+| Confirmación, recorrido, resultado, árbol completo, modo en vivo, fallo por bonding | 6 | transmite; Remote ID queda sordo; el enlace necesita la clase petición/respuesta que aún no existe |
+| «Identificar todo» opt-in | 1 | mismo motivo, y sólo tiene sentido con lo anterior hecho |
+
+**No se construye:** el ajuste de intervalo de polling. Lo sustituye la caché —
+los campos de GATT son inmutables salvo la batería (§11.9.4).
+
+**Tres reglas que el diseño hace cumplir en pantalla**, no sólo en el código:
+
+1. **Pasivo por defecto.** El modo activo es un interruptor explícito en ajustes,
+   con su coste dicho: emite un `SCAN_REQ`. Así la garantía de §8 es exacta y no
+   aproximada.
+2. **Cada dato lleva su procedencia** — anuncio, GATT, caché o cálculo propio.
+   Es la distinción que costó tres rondas de análisis aclarar, así que la
+   interfaz no debería volver a difuminarla.
+3. **Las limitaciones van en pantalla**, no en la documentación: la distancia es
+   una estimación, un rastreador que rota dirección rápido no se detecta, y
+   conectarse es una acción activa que puede molestar a un aparato ajeno.
