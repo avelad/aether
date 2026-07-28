@@ -1142,3 +1142,131 @@ signal; connecting is what turns *"a Polar strap is nearby"* into *"model H10,
 firmware 5.x, battery 87 %, and here is the live BPM"*. Whether that trade is
 worth stopping Remote ID is exactly the §11.6 decision — and it is why the answer
 was "a developer's tool, on one device, deliberately", not a background sweep.
+
+### 11.9 The proposed flow: right shape, wrong scope, wrong trigger
+
+The sequence suggested — *open the app, get the list, connect to the ones with
+GATT, read, disconnect, done; then add a polling setting to refresh* — is
+**half correct, and the correct half is the half usually got wrong.**
+
+#### What is right, and worth stating plainly
+
+**Connect → walk → read → disconnect immediately** is exactly the correct shape.
+The tempting alternative is to hold connections open "so the data stays fresh",
+which would pin the radio, drain both batteries and keep Remote ID deaf
+indefinitely. Taking the reading and dropping the link is the right instinct.
+
+#### 1. "The ones that have GATT" is not a subset — it is all of them
+
+**Every BLE peripheral has a GATT server.** Generic Access (`0x1800`) is
+mandatory in the spec; `ble_svc_gap.h` defines it for exactly that reason. There
+is no "has GATT" flag to filter on.
+
+The only filter the advertisement actually offers is **connectable vs not** —
+`BLE_HCI_ADV_RPT_EVTYPE_ADV_IND` versus `..._NONCONN_IND`. That excludes pure
+beacons and nothing else. So "connect to the ones with GATT" resolves to
+**"connect to everything that will let you"**, which in a flat, a café or a
+street is a dozen to several dozen devices.
+
+#### 2. The sweep is minutes, not seconds — and we do not control the clock
+
+A connect-walk-read is roughly **37 ATT round trips** for a modest device (five
+services, four characteristics each, at the default 23-byte MTU, counting the
+"attribute not found" terminators each discovery phase pays). **Each round trip
+costs at least one connection interval** — and the connection interval is the
+*peripheral's* choice. We may request a faster one; a coin-cell sensor built for
+two years of life will refuse.
+
+The legal range is verified, not estimated: `BLE_HCI_CONN_ITVL = 1250 µs`, min
+`0x0006`, max `0x0c80` — **7.5 ms to 4 seconds**.
+
+| Peripheral's interval | one device | **sweep of 30** |
+|---|---|---|
+| 15 ms — aggressive, phone-like | 0.9 s | 0.5 min |
+| 50 ms — typical accessory | 2.4 s | 1.2 min |
+| 200 ms — low-power sensor | 8.2 s | **4.1 min** |
+| 500 ms — coin-cell sensor | 19.8 s | **9.9 min** |
+| 4000 ms — the legal maximum | 150 s | **75 min** |
+
+**Remote ID is deaf for that entire duration.** A refresh cycle that blinds the
+safety feature for ten minutes is not a refresh cycle, it is an outage.
+
+#### 3. The failures are the slow path, not the fast one
+
+§11.5 established that a large share of nearby devices refuse — already in a
+connection, or demanding bonding. **You do not learn this cheaply.** blecent's
+own connect timeout is **30 seconds**, and a device that is not connectable
+simply never answers. If half of thirty devices refuse, that is **8 minutes of
+pure timeout** on top of the table above, for nothing.
+
+#### 4. Polling refreshes data that cannot change
+
+This is the argument that settles it. Look at what a GATT walk actually returns:
+
+| Field | How often does it change? |
+|---|---|
+| Manufacturer name `0x2A29` | **never** |
+| Model number `0x2A24` | **never** |
+| Serial number `0x2A25` | **never** |
+| Hardware revision `0x2A27` | **never** |
+| Firmware revision `0x2A26` | on a firmware update — perhaps once a year |
+| PnP ID `0x2A50` | **never** |
+| Service tree | only with firmware |
+| **Battery level `0x2A19`** | slowly — days to weeks |
+| Live values (heart rate `0x2A37`…) | constantly — but these want **notify on a held connection**, which polling is the wrong tool for |
+
+**Everything except battery is immutable for the life of the device.** A polling
+interval re-reads, at cost, data that is identical to what is already stored.
+The right mechanism is not a timer, it is a **cache**.
+
+#### 5. The cache key problem — and why it works out
+
+The obvious objection to caching is address randomisation: rotate the address and
+the key is worthless. But note which devices do which:
+
+| | Rotates its address | Answers a GATT walk |
+|---|---|---|
+| Phones, Apple accessories, privacy-conscious kit | **yes** | **no** (§11.5) |
+| Sensors, dev boards, unconfigured smart-home kit | mostly no — public static | **yes** |
+
+**The cache is valid precisely where GATT works.** The devices that would break
+it are the ones that never let you populate it in the first place.
+
+So: a persistent table in `storage`, keyed by address, holding the walk result
+and its timestamp. It survives reboots. Opening the detail screen for a
+known device shows the cached identity **instantly and with the radio idle** —
+which is a better experience than any polling interval could produce.
+
+#### 6. The externality polling creates
+
+Doing this on a timer is materially different from doing it once:
+
+- **Many peripherals are single-link.** A new central connecting can drop the
+  existing connection. Once is rude; every five minutes is a sustained denial of
+  service against the headphones and watches of everyone nearby.
+- **It drains other people's batteries.** A sensor budgeted for two years of
+  advertising did not budget for a stranger connecting on a schedule.
+- Some devices respond visibly — a beep, an LED, or entering pairing mode.
+
+#### 7. The corrected design
+
+| Step | Proposed | **Correct** |
+|---|---|---|
+| List | passive scan | ✅ same |
+| Which devices | all connectable | **one, chosen by the user** |
+| Trigger | automatic on open, then a timer | **explicit tap on the detail screen** |
+| Walk → read → disconnect | yes | ✅ **exactly right** |
+| Freshness | polling interval | **persistent cache in `storage`; it is immutable data** |
+| Battery, the one mutable field | polling | on demand, or offer a refresh when the cached value is stale |
+| Live characteristics | — | a deliberate "live" mode holding the connection **while the screen is open**, with Remote ID visibly paused |
+
+> **The honest middle ground**, if a bulk pass is still wanted: an **opt-in
+> "identify everything" that runs once** — foreground, progress bar, cancel
+> button, Remote ID explicitly paused and shown as paused. In your own workshop
+> with your own devices that is entirely reasonable. As a default, or on a timer,
+> it is not: it blinds the safety feature for minutes and interferes with other
+> people's equipment. Available, opt-in, and honest about what it does.
+
+**So the polling setting should not be built.** What replaces it — a cache plus
+an on-demand refresh — is less work, faster on screen, and does not blind Remote
+ID or disturb the neighbours.
