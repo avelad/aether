@@ -72,6 +72,17 @@ static int count_files_in(const char *dir)
     return n;
 }
 
+/* Largest scroll offset anywhere on the active screen. Reading it back beats
+ * any attempt to find a scrollbar in the pixels, and it is exactly what the
+ * "a refresh loses my place" bug is about. */
+static void walk_scroll(lv_obj_t *o, int32_t *worst)
+{
+    int32_t y = lv_obj_get_scroll_y(o);
+    if (y > *worst) *worst = y;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+        walk_scroll(lv_obj_get_child(o, i), worst);
+}
+
 static uint32_t sim_tick(void)
 {
     os_ui_lock();
@@ -320,6 +331,7 @@ int main(int argc, char **argv)
     bool smoke = false, audit = false, shot_wide = false;
     const char *shot_app = NULL, *shot_out = NULL;
     int tap_x[8], tap_y[8], tap_n = 0, tap_wait[8];
+    int dx1 = -1, dy1 = -1, dx2 = -1, dy2 = -1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) limit = strtol(argv[i + 1], NULL, 10);
         if (!strcmp(argv[i], "--smoke")) smoke = true;
@@ -332,6 +344,11 @@ int main(int argc, char **argv)
             shot_out = argv[i + 2];
         }
         if (!strcmp(argv[i], "--landscape")) shot_wide = true;
+        /* --drag x1,y1,x2,y2 is a real finger: press, move in steps, release.
+         * A scroll cannot be tested with a tap, and the bug being guarded here
+         * is precisely that a refresh threw the scroll away. */
+        if (!strcmp(argv[i], "--drag") && i + 1 < argc)
+            sscanf(argv[i + 1], "%d,%d,%d,%d", &dx1, &dy1, &dx2, &dy2);
         /* --tap x,y[,waitframes] taps before capturing, so a screenshot can
          * reach a tab or a second-level view instead of only ever the first
          * screen. Repeatable: a GATT walk is a row, a button and a modal. */
@@ -376,6 +393,18 @@ int main(int argc, char **argv)
         /* Enough frames for the app's own timers to have run at least once —
          * a scanner that fills its list on a 1 s tick is blank before that. */
         for (int f = 0; f < 700; f++) { sim_tick(); usleep(2000); }
+        if (dx1 >= 0) {
+            os_ui_sim_touch(dx1, dy1, true);
+            for (int f = 0; f < 12; f++) { sim_tick(); usleep(2000); }
+            for (int step = 1; step <= 24; step++) {
+                os_ui_sim_touch(dx1 + (dx2 - dx1) * step / 24,
+                                dy1 + (dy2 - dy1) * step / 24, true);
+                for (int f = 0; f < 3; f++) { sim_tick(); usleep(2000); }
+            }
+            os_ui_sim_touch(dx2, dy2, false);
+            for (int f = 0; f < 200; f++) { sim_tick(); usleep(2000); }
+        }
+
         for (int t = 0; t < tap_n; t++) {
             os_ui_sim_touch(tap_x[t], tap_y[t], true);
             for (int f = 0; f < 40; f++) { sim_tick(); usleep(2000); }
@@ -383,6 +412,13 @@ int main(int argc, char **argv)
             for (int f = 0; f < tap_wait[t]; f++) { sim_tick(); usleep(2000); }
         }
         if (!os_ui_sim_screenshot(shot_out)) { printf("E shot: write failed\n"); return 1; }
+        /* Largest scroll offset anywhere on screen. Reading it back beats any
+         * attempt to spot a scrollbar in the pixels, and it is what the
+         * "refresh loses my place" bug is actually about. */
+        int32_t worst = 0;
+        walk_scroll(lv_screen_active(), &worst);
+        printf("I shot: scroll %d\n", (int)worst);
+
         /* Depth is the only unambiguous answer to "which screen is this?".
          * Every pixel heuristic tried here produced a false positive: the
          * detail view and the walk view share group and note colours. */

@@ -324,7 +324,9 @@ static lv_obj_t   *s_confirm;       /* modal, lives on the top layer */
 static lv_obj_t   *s_gatt_body;     /* the walk view's own container */
 static lv_timer_t *s_gatt_tick;
 
-static void build_list(lv_obj_t *parent);
+
+static void sync_list(lv_obj_t *parent);
+static void reorder_list(lv_obj_t *parent, uint32_t now_ms, bool force);
 
 /* ----------------------------------------------------------- formatting */
 
@@ -948,7 +950,12 @@ static void sheet_pick(lv_event_t *ev)
     s_sort = (scan_sort_t)(intptr_t)lv_event_get_user_data(ev);
     sheet_close();
     os_haptic_tick();
-    if (s_list) { lv_obj_clean(s_list); build_list(s_list); }
+    if (s_list) {
+        svc_scan_sort_devices(s_sort);
+        sync_list(s_list);
+        reorder_list(s_list, lv_tick_get(), true);
+        lv_obj_scroll_to_y(s_list, 0, LV_ANIM_OFF);
+    }
 }
 
 static void sheet_item(lv_obj_t *parent, const char *text, scan_sort_t how, bool sel)
@@ -1028,107 +1035,215 @@ static void sort_open(lv_event_t *ev)
 
 /* ---------------------------------------------------------------- list */
 
-/* Addresses are stored per row so the click handler identifies the device by
- * address rather than by list index, which the next sort invalidates. */
-static uint8_t s_row_addr[SCAN_DEV_MAX][6];
+/* One entry per live row. The list is RECONCILED against the table, never
+ * rebuilt: destroying and recreating every row each second deleted whichever
+ * object a finger happened to be resting on, so most taps never became clicks,
+ * and it threw away the scroll position on every tick. Values change
+ * constantly; the objects showing them must not. */
+typedef struct {
+    uint8_t   addr[6];
+    lv_obj_t *row, *name, *tag, *db, *dist;
+    bool      live;
+} row_t;
+static row_t    s_rows[SCAN_DEV_MAX];
+static size_t   s_row_n;
+static lv_obj_t *s_empty;
+static uint32_t  s_last_reorder_ms;
+static bool      s_need_reorder;   /* the first pass must sort, whatever the clock says */
 
-static void build_list(lv_obj_t *parent)
+/* Fill in one row's labels from the table entry. Text only — nothing is
+ * created, moved or destroyed here, which is the whole point. */
+static void row_paint(row_t *r, const scan_dev_t *d)
 {
-    const scan_dev_table_t *t = svc_scan_devices();
+    char buf[48], addr[24];
+    fmt_addr(addr, sizeof addr, d->addr);
+    lv_label_set_text(r->name, d->has_name ? d->name : addr);
 
-    if (t->n == 0) {
-        lv_obj_t *box = lv_obj_create(parent);
-        lv_obj_set_width(box, LV_PCT(100));
-        lv_obj_set_height(box, LV_SIZE_CONTENT);
-        lv_obj_set_style_bg_opa(box, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_border_width(box, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(box, 24, LV_PART_MAIN);
-        lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+    if (d->kind != BLE_KIND_UNKNOWN) {
+        lv_label_set_text(r->tag, ble_kind_name(d->kind));
+        lv_obj_remove_flag(r->tag, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(r->tag, LV_OBJ_FLAG_HIDDEN);
+    }
 
-        lv_obj_t *a = lv_label_create(box);
+    snprintf(buf, sizeof buf, "%d dBm", (int)(d->rssi.value - 0.5f));
+    lv_label_set_text(r->db, buf);
+    lv_obj_set_style_text_color(r->db, lv_color_hex(rssi_color(d->rssi.value)), LV_PART_MAIN);
+
+    fmt_distance(buf, sizeof buf, d);
+    lv_label_set_text(r->dist, buf);
+}
+
+static void row_build(row_t *r, lv_obj_t *parent)
+{
+    lv_obj_t *row = lv_obj_create(parent);
+    r->row = row;
+    lv_obj_set_width(row, LV_PCT(100));
+    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
+    lv_obj_set_style_border_color(row, lv_color_hex(0x1b2028), LV_PART_MAIN);
+    lv_obj_set_style_radius(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                          LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_add_event_cb(row, row_clicked, LV_EVENT_CLICKED, r->addr);
+
+    lv_obj_t *left = lv_obj_create(row);
+    lv_obj_set_height(left, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(left, 1);
+    lv_obj_set_style_bg_opa(left, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(left, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(left, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(left, LV_OBJ_FLAG_SCROLLABLE);
+    /* A clickable child would swallow the press and do nothing with it. The
+     * row is the target; its columns are decoration. */
+    lv_obj_remove_flag(left, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
+
+    r->name = lv_label_create(left);
+    lv_obj_set_style_text_color(r->name, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_label_set_long_mode(r->name, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(r->name, LV_PCT(100));
+
+    r->tag = lv_label_create(left);
+    lv_obj_set_style_text_color(r->tag, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
+    lv_obj_set_style_pad_top(r->tag, 3, LV_PART_MAIN);
+
+    lv_obj_t *right = lv_obj_create(row);
+    lv_obj_set_size(right, 116, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(right, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(right, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(right, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(right, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(right, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
+
+    /* Full width plus a right text-align, rather than trusting the flex
+     * cross-axis placement: the numbers were sitting some 40 px short of the
+     * edge, left-aligned inside their own column. */
+    r->db = lv_label_create(right);
+    lv_obj_set_width(r->db, LV_PCT(100));
+    lv_obj_set_style_text_align(r->db, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+
+    r->dist = lv_label_create(right);
+    lv_obj_set_width(r->dist, LV_PCT(100));
+    lv_obj_set_style_text_align(r->dist, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    lv_obj_set_style_text_color(r->dist, lv_color_hex(0x6b7480), LV_PART_MAIN);
+    lv_obj_set_style_pad_top(r->dist, 3, LV_PART_MAIN);
+}
+
+static row_t *row_find(const uint8_t addr[6])
+{
+    for (size_t i = 0; i < s_row_n; i++)
+        if (memcmp(s_rows[i].addr, addr, 6) == 0) return &s_rows[i];
+    return NULL;
+}
+
+static void empty_show(lv_obj_t *parent, bool show)
+{
+    if (show && !s_empty) {
+        s_empty = lv_obj_create(parent);
+        lv_obj_set_width(s_empty, LV_PCT(100));
+        lv_obj_set_height(s_empty, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_opa(s_empty, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(s_empty, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(s_empty, 24, LV_PART_MAIN);
+        lv_obj_remove_flag(s_empty, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_flex_flow(s_empty, LV_FLEX_FLOW_COLUMN);
+
+        lv_obj_t *a = lv_label_create(s_empty);
         lv_label_set_text(a, T(T_EMPTY));
         lv_obj_set_style_text_color(a, lv_color_hex(0x8a949e), LV_PART_MAIN);
-        lv_obj_t *b = lv_label_create(box);
+        lv_obj_t *b = lv_label_create(s_empty);
         lv_label_set_text(b, T(T_EMPTY_HINT));
         lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(b, LV_PCT(100));
         lv_obj_set_style_text_color(b, lv_color_hex(0x6b7480), LV_PART_MAIN);
         lv_obj_set_style_pad_top(b, 10, LV_PART_MAIN);
-        return;
+    } else if (!show && s_empty) {
+        lv_obj_delete(s_empty);
+        s_empty = NULL;
     }
+}
+
+/* Reconcile the rows against the table: update what is there, create what
+ * arrived, delete what left. Nothing else is touched. */
+static void sync_list(lv_obj_t *parent)
+{
+    const scan_dev_table_t *t = svc_scan_devices();
+    empty_show(parent, t->n == 0);
+
+    for (size_t i = 0; i < s_row_n; i++) s_rows[i].live = false;
 
     for (size_t i = 0; i < t->n && i < SCAN_DEV_MAX; i++) {
         const scan_dev_t *d = &t->e[i];
-        memcpy(s_row_addr[i], d->addr, 6);
-
-        lv_obj_t *row = lv_obj_create(parent);
-        lv_obj_set_width(row, LV_PCT(100));
-        lv_obj_set_height(row, LV_SIZE_CONTENT);
-        lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
-        lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
-        lv_obj_set_style_border_color(row, lv_color_hex(0x1b2028), LV_PART_MAIN);
-        lv_obj_set_style_radius(row, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
-        lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
-        lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-        /* START on the cross axis, not CENTER. The two columns have different
-         * heights — a row with an identification tag is two lines on the left
-         * and two on the right, a row without one is one and two — and
-         * centering each independently put the name of every unidentified
-         * device BELOW its own signal reading. */
-        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                              LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-        lv_obj_add_event_cb(row, row_clicked, LV_EVENT_CLICKED, s_row_addr[i]);
-
-        lv_obj_t *left = lv_obj_create(row);
-        lv_obj_set_height(left, LV_SIZE_CONTENT);
-        lv_obj_set_flex_grow(left, 1);
-        lv_obj_set_style_bg_opa(left, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_border_width(left, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(left, 0, LV_PART_MAIN);
-        lv_obj_remove_flag(left, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
-
-        char addr[24];
-        fmt_addr(addr, sizeof addr, d->addr);
-        lv_obj_t *nm = lv_label_create(left);
-        lv_label_set_text(nm, d->has_name ? d->name : addr);
-        lv_obj_set_style_text_color(nm, lv_color_hex(0xffffff), LV_PART_MAIN);
-        lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(nm, LV_PCT(100));
-
-        if (d->kind != BLE_KIND_UNKNOWN) {
-            lv_obj_t *tag = lv_label_create(left);
-            lv_label_set_text(tag, ble_kind_name(d->kind));
-            lv_obj_set_style_text_color(tag, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
-            lv_obj_set_style_pad_top(tag, 3, LV_PART_MAIN);
+        row_t *r = row_find(d->addr);
+        if (!r && s_row_n < SCAN_DEV_MAX) {
+            r = &s_rows[s_row_n++];
+            memset(r, 0, sizeof *r);
+            memcpy(r->addr, d->addr, 6);
+            row_build(r, parent);
         }
-
-        lv_obj_t *right = lv_obj_create(row);
-        lv_obj_set_size(right, 108, LV_SIZE_CONTENT);
-        lv_obj_set_style_bg_opa(right, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_border_width(right, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(right, 0, LV_PART_MAIN);
-        lv_obj_remove_flag(right, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_flex_cross_place(right, LV_FLEX_ALIGN_END, LV_PART_MAIN);
-
-        char buf[32];
-        snprintf(buf, sizeof buf, "%d dBm", (int)(d->rssi.value - 0.5f));
-        lv_obj_t *db = lv_label_create(right);
-        lv_label_set_text(db, buf);
-        lv_obj_set_style_text_color(db, lv_color_hex(rssi_color(d->rssi.value)), LV_PART_MAIN);
-
-        fmt_distance(buf, sizeof buf, d);
-        lv_obj_t *ds = lv_label_create(right);
-        lv_label_set_text(ds, buf);
-        lv_obj_set_style_text_color(ds, lv_color_hex(0x6b7480), LV_PART_MAIN);
-        lv_obj_set_style_pad_top(ds, 3, LV_PART_MAIN);
+        if (!r) continue;
+        r->live = true;
+        row_paint(r, d);
     }
+
+    for (size_t i = 0; i < s_row_n; ) {
+        if (s_rows[i].live) { i++; continue; }
+        lv_obj_delete(s_rows[i].row);
+        s_rows[i] = s_rows[--s_row_n];
+    }
+}
+
+/* Put the rows into table order WITHOUT destroying them, so a press in flight
+ * survives and the scroll offset can be restored.
+ *
+ * Held off to once every few seconds: sorted by signal, a live list would
+ * otherwise reshuffle under the finger on every tick as RSSI wanders a dB. */
+#define REORDER_EVERY_MS 5000
+
+static void reorder_list(lv_obj_t *parent, uint32_t now_ms, bool force)
+{
+    /* s_last_reorder_ms starts at zero, so at app open — when the tick is still
+     * under five seconds — the throttle would swallow the very first sort and
+     * the list would come up in arrival order. */
+    if (s_need_reorder) { force = true; s_need_reorder = false; }
+    if (!force && (uint32_t)(now_ms - s_last_reorder_ms) < REORDER_EVERY_MS) return;
+
+    const scan_dev_table_t *t = svc_scan_devices();
+
+    /* If the order already matches there is nothing to do — the common case,
+     * and skipping it keeps the scroll perfectly still. */
+    bool same = true;
+    for (size_t i = 0; i < t->n && i < s_row_n; i++) {
+        lv_obj_t *at = lv_obj_get_child(parent, (int32_t)i);
+        row_t *r = row_find(t->e[i].addr);
+        if (!r || r->row != at) { same = false; break; }
+    }
+    if (same) { s_last_reorder_ms = now_ms; return; }
+
+    int32_t keep = lv_obj_get_scroll_y(parent);
+    for (size_t i = 0; i < t->n && i < s_row_n; i++) {
+        row_t *r = row_find(t->e[i].addr);
+        if (r) lv_obj_move_to_index(r->row, (int32_t)i);
+    }
+    lv_obj_scroll_to_y(parent, keep, LV_ANIM_OFF);
+    s_last_reorder_ms = now_ms;
+}
+
+static void rows_reset(void)
+{
+    s_row_n = 0;
+    s_empty = NULL;
+    s_last_reorder_ms = 0;
+    s_need_reorder = true;
 }
 
 static void refresh(void)
@@ -1146,8 +1261,9 @@ static void refresh(void)
         lv_label_set_text(s_count, line);
     }
 
-    lv_obj_clean(s_list);
-    build_list(s_list);
+    uint32_t now = lv_tick_get();
+    sync_list(s_list);
+    reorder_list(s_list, now, false);
 }
 
 static void tick_cb(lv_timer_t *t) { LV_UNUSED(t); refresh(); }
@@ -1198,6 +1314,7 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
     lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
 
+    rows_reset();
     refresh();
 }
 
@@ -1211,6 +1328,7 @@ static void on_resize(lv_event_t *ev)
     sheet_close();
     lv_obj_clean(s_root);
     s_list = NULL; s_count = NULL;
+    rows_reset();
     build_face(s_root);
 }
 
@@ -1235,6 +1353,7 @@ static void on_destroy(void)
     if (s_gatt_tick) { lv_timer_delete(s_gatt_tick); s_gatt_tick = NULL; }
     svc_gatt_cancel();      /* never let a link outlive the app */
     svc_scan_stop();
+    rows_reset();
     s_root = NULL; s_list = NULL; s_count = NULL;
 }
 

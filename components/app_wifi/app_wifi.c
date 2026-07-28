@@ -640,6 +640,11 @@ static void style_tabs(void)
 static void build_body(void)
 {
     if (!s_body) return;
+    /* The AP list is long enough to scroll and is rebuilt on every tick, so
+     * without this the view snapped back to the top every two seconds — the
+     * same complaint app_ble's list earned. The graphs redraw from a canvas
+     * callback and are unaffected. */
+    int32_t keep = lv_obj_get_scroll_y(s_body);
     lv_obj_clean(s_body);
     style_tabs();
 
@@ -649,6 +654,10 @@ static void build_body(void)
     case VIEW_RATE: view_rating(s_body);   break;
     case VIEW_LIST:
     default:        view_list(s_body);     break;
+    }
+    if (keep > 0) {
+        lv_obj_update_layout(s_body);
+        lv_obj_scroll_to_y(s_body, keep, LV_ANIM_OFF);
     }
 }
 
