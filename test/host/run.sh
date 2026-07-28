@@ -56,6 +56,14 @@ cc -std=c11 -Wall -Wextra -O1 \
    -o /tmp/aether_bleadv_test -lm
 /tmp/aether_bleadv_test
 
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/scan_table/include -I components/ble_adv/include \
+   -I components/scan_metrics/include \
+   test/host/test_scan_table.c components/scan_table/scan_table.c \
+   components/ble_adv/ble_adv.c components/scan_metrics/scan_metrics.c \
+   -o /tmp/aether_scantable_test -lm
+/tmp/aether_scantable_test
+
 # ble_adv is the only component that parses bytes from strangers: every length
 # inside an advertisement is attacker-controlled. The hostile payloads in its
 # test really do reach past the buffer when the bounds checks are removed, so

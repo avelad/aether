@@ -1,0 +1,218 @@
+/*
+ * scan_table — what is out there right now, and what stopped being there.
+ *
+ * Pure C: no LVGL, no ESP-IDF, no radio, no clock of its own. The caller passes
+ * the current instant in, exactly as alarm_sched does, so the whole thing is
+ * host-tested.
+ *
+ * Two tables with the same shape and different payloads: BLE devices keyed by
+ * address, Wi-Fi networks keyed by BSSID. `svc_scan` owns both and app_ble,
+ * app_wifi and Settings' network picker read them (PHASE5-ANALYSIS §10.5).
+ *
+ * The three jobs that look trivial and are not:
+ *
+ *   - DEDUPLICATION. A device advertising every 100 ms produces 600 reports a
+ *     minute. The table holds one row per address and folds every sighting into
+ *     it, smoothing RSSI through scan_metrics rather than showing the latest
+ *     jittery sample.
+ *
+ *   - AGEING. Something seen once and never again must leave, or the list only
+ *     ever grows and "42 devices nearby" becomes a lie about the last hour.
+ *
+ *   - ORDER THAT DOES NOT JITTER. Sorting is what the user actually operates,
+ *     and an unstable sort makes a list unusable: two devices at the same
+ *     smoothed RSSI would swap places on every refresh. Every sort here is
+ *     stable, and ties break on first-seen so rows stay put.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "ble_adv.h"
+#include "scan_metrics.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* A busy café is 40-60 advertisers; 2.4 GHz rarely shows more than 30 APs. Both
+ * tables are fixed-size because a scanner must not let the air decide how much
+ * memory it allocates. */
+#define SCAN_DEV_MAX   64
+#define SCAN_NET_MAX   32
+
+/* Samples kept per network for the signal-over-time graph. At one sweep every
+ * two seconds this is two minutes of history. */
+#define SCAN_HIST_LEN  60
+
+/* How the caller wants the list ordered. */
+typedef enum {
+    SCAN_SORT_SIGNAL = 0,   /* strongest first — the default */
+    SCAN_SORT_NAME,         /* A-Z; unnamed entries always last, never mixed in */
+    SCAN_SORT_LAST_SEEN,    /* most recent first */
+    SCAN_SORT_CHANNEL,      /* networks only: ascending, then by signal */
+} scan_sort_t;
+
+/* Address types, mirroring the BLE spec. The distinction matters far beyond
+ * display: a device using a resolvable random address becomes a different row
+ * every rotation, which is exactly what defeats both tracker detection and the
+ * GATT identity cache (PHASE5-ANALYSIS §11.9.5). */
+typedef enum {
+    SCAN_ADDR_PUBLIC = 0,
+    SCAN_ADDR_RANDOM_STATIC,
+    SCAN_ADDR_RANDOM_RESOLVABLE,
+    SCAN_ADDR_RANDOM_NONRESOLVABLE,
+} scan_addr_type_t;
+
+/* Wi-Fi security, mirroring esp_wifi's wifi_auth_mode_t so no translation table
+ * sits between the driver and this code. The full range the user asked to
+ * distinguish is here: open, WEP, every WPA generation, and the enterprise and
+ * OWE variants. */
+typedef enum {
+    SCAN_AUTH_OPEN = 0,
+    SCAN_AUTH_WEP,
+    SCAN_AUTH_WPA_PSK,
+    SCAN_AUTH_WPA2_PSK,
+    SCAN_AUTH_WPA_WPA2_PSK,
+    SCAN_AUTH_ENTERPRISE,
+    SCAN_AUTH_WPA3_PSK,
+    SCAN_AUTH_WPA2_WPA3_PSK,
+    SCAN_AUTH_WAPI_PSK,
+    SCAN_AUTH_OWE,
+    SCAN_AUTH_WPA3_ENT_192,
+    SCAN_AUTH_COUNT,
+} scan_auth_t;
+
+/* PHY capability bits, as reported per AP. */
+#define SCAN_PHY_11B  (1u << 0)
+#define SCAN_PHY_11G  (1u << 1)
+#define SCAN_PHY_11N  (1u << 2)
+#define SCAN_PHY_11AX (1u << 3)
+
+/* ------------------------------------------------------------ BLE devices */
+
+typedef struct {
+    uint8_t   addr[6];
+    uint8_t   addr_type;          /* scan_addr_type_t */
+    bool      connectable;        /* from the report type, not the payload */
+
+    char      name[BLE_ADV_NAME_MAX];
+    bool      has_name;
+    ble_kind_t kind;
+
+    scan_ema_t rssi;              /* smoothed; .value is what the UI shows */
+    int8_t    rssi_last;          /* the most recent raw sample */
+
+    bool      has_tx_ref;         /* the beacon told us its reference power */
+    int8_t    tx_ref;
+
+    uint32_t  first_seen_ms;
+    uint32_t  last_seen_ms;
+    uint32_t  sightings;          /* how many advertisements folded in here */
+} scan_dev_t;
+
+typedef struct {
+    scan_dev_t e[SCAN_DEV_MAX];
+    size_t     n;
+    uint32_t   dropped;           /* sightings refused because the table was full */
+} scan_dev_table_t;
+
+/* --------------------------------------------------------- Wi-Fi networks */
+
+#define SCAN_SSID_MAX 33          /* 32 octets plus the terminator */
+
+typedef struct {
+    uint8_t   bssid[6];
+    char      ssid[SCAN_SSID_MAX];
+    bool      hidden;             /* beacon carried an empty SSID */
+
+    uint8_t   channel;
+    uint8_t   sec;                /* scan_sec_t — HT40 above/below or none */
+    uint8_t   auth;               /* scan_auth_t */
+    uint8_t   phy;                /* SCAN_PHY_* bits */
+
+    scan_ema_t rssi;
+    int8_t    rssi_last;
+
+    /* Ring of raw samples for the time graph. Raw, not smoothed: the graph is
+     * where you go to see the jitter the list is hiding. */
+    int8_t    hist[SCAN_HIST_LEN];
+    uint8_t   hist_head;          /* next slot to write */
+    uint8_t   hist_count;         /* how many are valid, up to SCAN_HIST_LEN */
+
+    uint32_t  first_seen_ms;
+    uint32_t  last_seen_ms;
+    uint32_t  sightings;
+} scan_net_t;
+
+typedef struct {
+    scan_net_t e[SCAN_NET_MAX];
+    size_t     n;
+    uint32_t   dropped;
+} scan_net_table_t;
+
+/* ------------------------------------------------------------------- API */
+
+void scan_dev_reset(scan_dev_table_t *t);
+void scan_net_reset(scan_net_table_t *t);
+
+/* Fold one BLE sighting in, creating the row if the address is new.
+ *
+ * `adv` may be NULL (a report with no payload is still a sighting). `alpha` is
+ * the EMA weight; pass 0 to accept the default.
+ *
+ * Returns the row, or NULL if the table was full and nothing could be evicted.
+ * When full, the OLDEST-SEEN row is evicted rather than the weakest: a faint
+ * device that is here is real data, while a strong one last heard four minutes
+ * ago has left the room. */
+scan_dev_t *scan_dev_observe(scan_dev_table_t *t,
+                             const uint8_t addr[6], scan_addr_type_t type,
+                             int8_t rssi, bool connectable,
+                             const ble_adv_t *adv, float alpha, uint32_t now_ms);
+
+/* Fold one Wi-Fi sighting in. `ssid` may be NULL or empty for a hidden network.
+ * Appends to the history ring. */
+scan_net_t *scan_net_observe(scan_net_table_t *t,
+                             const uint8_t bssid[6], const char *ssid,
+                             uint8_t channel, scan_sec_t sec, scan_auth_t auth,
+                             uint8_t phy, int8_t rssi, float alpha,
+                             uint32_t now_ms);
+
+/* Drop everything not seen within `ttl_ms`. Returns how many rows went.
+ *
+ * Time is unsigned milliseconds and is allowed to wrap: the comparison is
+ * `now - last_seen`, which stays correct across the 49.7-day rollover for any
+ * gap under 24.8 days. Comparing the raw values instead would silently expire
+ * the entire table once. */
+size_t scan_dev_age(scan_dev_table_t *t, uint32_t now_ms, uint32_t ttl_ms);
+size_t scan_net_age(scan_net_table_t *t, uint32_t now_ms, uint32_t ttl_ms);
+
+/* Order the table in place. Stable: equal keys keep their existing order, and
+ * every comparison falls back to first-seen so a refresh never reshuffles rows
+ * the user is reading. */
+void scan_dev_sort(scan_dev_table_t *t, scan_sort_t how);
+void scan_net_sort(scan_net_table_t *t, scan_sort_t how);
+
+/* Find a row by address, or NULL. */
+scan_dev_t *scan_dev_find(scan_dev_table_t *t, const uint8_t addr[6]);
+scan_net_t *scan_net_find(scan_net_table_t *t, const uint8_t bssid[6]);
+
+/* Read the history ring oldest-first into `out`, returning how many were
+ * written. The ring's own order is an implementation detail; a graph wants time
+ * order and should never index `hist` directly. */
+size_t scan_net_history(const scan_net_t *e, int8_t *out, size_t out_len);
+
+/* A short English label for a security mode, for logs and fallbacks. Screen
+ * text goes through the app's own T(). Never NULL. */
+const char *scan_auth_name(scan_auth_t a);
+
+/* True when the network takes no password at all — the thing a user most needs
+ * to see at a glance, and the one case where OWE must NOT be lumped in with
+ * open: OWE is unauthenticated but encrypted. */
+bool scan_auth_is_open(scan_auth_t a);
+
+#ifdef __cplusplus
+}
+#endif

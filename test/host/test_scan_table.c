@@ -1,0 +1,519 @@
+/* Host test for the device and network tables: no hardware, no radio.
+ *
+ * The clock is a plain variable, so the ageing and rollover cases are ordinary
+ * arithmetic rather than something you wait 49 days to observe. Every expected
+ * ordering is worked out by hand from the inputs.
+ */
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+
+#include "scan_table.h"
+
+static int fails;
+
+#define CHECK(c, m) do { if (!(c)) { printf("  FAIL: %s\n", m); fails++; } } while (0)
+
+static void ieq(long got, long want, const char *msg)
+{
+    if (got != want) { printf("  FAIL: %s -> %ld, want %ld\n", msg, got, want); fails++; }
+}
+static void seq(const char *got, const char *want, const char *msg)
+{
+    if (strcmp(got, want)) { printf("  FAIL: %s -> \"%s\", want \"%s\"\n", msg, got, want); fails++; }
+}
+
+/* Addresses that differ only in the last byte, so ordering can never be an
+ * accident of memcmp on the earlier ones. */
+static void mk_addr(uint8_t out[6], uint8_t last)
+{
+    static const uint8_t base[6] = {0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x00};
+    memcpy(out, base, 6);
+    out[5] = last;
+}
+
+static scan_dev_t *obs(scan_dev_table_t *t, uint8_t id, int8_t rssi, uint32_t ms)
+{
+    uint8_t a[6]; mk_addr(a, id);
+    return scan_dev_observe(t, a, SCAN_ADDR_PUBLIC, rssi, true, NULL, 1.0f, ms);
+}
+
+/* ------------------------------------------------------------ dedup */
+
+static void test_dedup(void)
+{
+    printf("Deduplication\n");
+
+    scan_dev_table_t t; scan_dev_reset(&t);
+
+    /* A device advertising every 100 ms is 600 reports a minute. One row. */
+    for (int i = 0; i < 50; i++) obs(&t, 1, -60, (uint32_t)(1000 + i * 100));
+    ieq((long)t.n, 1, "fifty sightings make one row");
+    ieq((long)t.e[0].sightings, 50, "but the count is kept");
+    ieq(t.e[0].first_seen_ms, 1000, "first seen never moves");
+    ieq(t.e[0].last_seen_ms, 5900, "last seen tracks the newest");
+
+    obs(&t, 2, -70, 6000);
+    ieq((long)t.n, 2, "a different address makes a second row");
+
+    uint8_t a1[6]; mk_addr(a1, 1);
+    CHECK(scan_dev_find(&t, a1) == &t.e[0], "find returns the row");
+    uint8_t a9[6]; mk_addr(a9, 9);
+    CHECK(scan_dev_find(&t, a9) == NULL, "and NULL for a stranger");
+}
+
+static void test_smoothing_and_fields(void)
+{
+    printf("Smoothing and field merging\n");
+
+    scan_dev_table_t t; scan_dev_reset(&t);
+    uint8_t a[6]; mk_addr(a, 1);
+
+    /* alpha 0.5: seed -60, then -40 -> -50, then -40 -> -45. */
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -60, true, NULL, 0.5f, 100);
+    CHECK(fabsf(t.e[0].rssi.value - -60.0f) < 0.01f, "seeded with the first sample");
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -40, true, NULL, 0.5f, 200);
+    CHECK(fabsf(t.e[0].rssi.value - -50.0f) < 0.01f, "smoothed, not replaced");
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -40, true, NULL, 0.5f, 300);
+    CHECK(fabsf(t.e[0].rssi.value - -45.0f) < 0.01f, "and again");
+    ieq(t.e[0].rssi_last, -40, "the raw sample is kept too");
+
+    /* A shortened name arrives, then the complete one: the complete one wins.
+     * Then a payload with no name at all: the name must survive. */
+    ble_adv_t s = {0}; s.has_name = true; s.name_complete = false;
+    strcpy(s.name, "Pol");
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -50, true, &s, 0.5f, 400);
+    seq(t.e[0].name, "Pol", "shortened name taken when nothing better");
+
+    ble_adv_t c = {0}; c.has_name = true; c.name_complete = true;
+    strcpy(c.name, "Polar H10");
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -50, true, &c, 0.5f, 500);
+    seq(t.e[0].name, "Polar H10", "complete name replaces the short one");
+
+    ble_adv_t none = {0};
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -50, true, &none, 0.5f, 600);
+    seq(t.e[0].name, "Polar H10", "a nameless advertisement does not erase it");
+
+    /* Same for the classification: one anonymous frame must not make an
+     * identified device flicker back to Unknown on screen. */
+    ble_adv_t k = {0}; k.kind = BLE_KIND_TILE;
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -50, true, &k, 0.5f, 700);
+    ieq(t.e[0].kind, BLE_KIND_TILE, "kind recorded");
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -50, true, &none, 0.5f, 800);
+    ieq(t.e[0].kind, BLE_KIND_TILE, "and not cleared by an anonymous frame");
+}
+
+static void test_tx_reference(void)
+{
+    printf("Beacon reference power\n");
+
+    scan_dev_table_t t; scan_dev_reset(&t);
+    uint8_t a[6]; mk_addr(a, 1);
+
+    ble_adv_t ib = {0}; ib.kind = BLE_KIND_IBEACON; ib.ibeacon_tx_1m = -59;
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -70, true, &ib, 1.0f, 100);
+    CHECK(t.e[0].has_tx_ref, "iBeacon reference taken");
+    ieq(t.e[0].tx_ref, -59, "at 1 m, used as-is");
+
+    /* Eddystone advertises power at 0 m; the model wants 1 m. The spec's own
+     * correction is -41 dB, and forgetting it makes every Eddystone beacon
+     * appear about a hundred times further away than it is. */
+    uint8_t b[6]; mk_addr(b, 2);
+    ble_adv_t ed = {0}; ed.kind = BLE_KIND_EDDYSTONE_URL; ed.eddy_tx_0m = -18;
+    scan_dev_observe(&t, b, SCAN_ADDR_PUBLIC, -70, true, &ed, 1.0f, 100);
+    CHECK(t.e[1].has_tx_ref, "Eddystone reference taken");
+    ieq(t.e[1].tx_ref, -59, "converted from 0 m to 1 m");
+
+    /* Continuity carries no reference at all, so the app must fall back to a
+     * default rather than to zero. */
+    uint8_t c[6]; mk_addr(c, 3);
+    ble_adv_t ap = {0}; ap.kind = BLE_KIND_APPLE_CONTINUITY;
+    scan_dev_observe(&t, c, SCAN_ADDR_PUBLIC, -70, true, &ap, 1.0f, 100);
+    CHECK(!t.e[2].has_tx_ref, "Continuity offers no reference");
+}
+
+/* -------------------------------------------------------------- ageing */
+
+static void test_ageing(void)
+{
+    printf("Ageing\n");
+
+    scan_dev_table_t t; scan_dev_reset(&t);
+    obs(&t, 1, -50, 1000);
+    obs(&t, 2, -60, 5000);
+    obs(&t, 3, -70, 9000);
+    ieq((long)t.n, 3, "three rows");
+
+    /* At t=12000 with a 5 s TTL: #1 is 11 s old (gone), #2 is 7 s (gone),
+     * #3 is 3 s (stays). */
+    ieq((long)scan_dev_age(&t, 12000, 5000), 2, "two expired");
+    ieq((long)t.n, 1, "one left");
+    ieq(t.e[0].addr[5], 3, "and it is the freshest");
+
+    /* Exactly at the TTL is still alive — the boundary must not be off by one
+     * in the direction that makes rows blink out early. */
+    scan_dev_reset(&t);
+    obs(&t, 1, -50, 1000);
+    ieq((long)scan_dev_age(&t, 6000, 5000), 0, "exactly TTL survives");
+    ieq((long)scan_dev_age(&t, 6001, 5000), 1, "one ms past TTL does not");
+
+    /* Ageing must compact, not leave holes: the rows that remain have to be
+     * contiguous or every consumer reads freed entries. */
+    scan_dev_reset(&t);
+    for (uint8_t i = 1; i <= 5; i++) obs(&t, i, (int8_t)(-50 - i), 1000 * i);
+    scan_dev_age(&t, 3500, 1000);          /* keeps only #3 (3000) */
+    ieq((long)t.n, 1, "compacted to one");
+    ieq(t.e[0].addr[5], 3, "and it is the right one");
+}
+
+static void test_clock_rollover(void)
+{
+    printf("Millisecond rollover\n");
+
+    /* uint32 milliseconds wrap every 49.7 days. A table that compares raw
+     * timestamps instead of unsigned differences expires everything exactly
+     * once, months into an uptime nobody is watching. */
+    scan_dev_table_t t; scan_dev_reset(&t);
+
+    const uint32_t before = 0xFFFFF000u;    /* ~4 s before the wrap */
+    obs(&t, 1, -50, before);
+
+    const uint32_t after = 0x00000400u;     /* ~1 s after it */
+    /* Real gap: (0x100000000 - 0xFFFFF000) + 0x400 = 0x1000 + 0x400 = 5120 ms */
+    ieq((long)scan_dev_age(&t, after, 6000), 0, "survives the wrap within TTL");
+    ieq((long)t.n, 1, "row still there");
+    ieq((long)scan_dev_age(&t, after, 5000), 1, "and expires across it when due");
+
+    /* Observing across the wrap must update, not duplicate. */
+    scan_dev_reset(&t);
+    obs(&t, 1, -50, before);
+    obs(&t, 1, -55, after);
+    ieq((long)t.n, 1, "no duplicate row across the wrap");
+    ieq(t.e[0].last_seen_ms, after, "last seen moved to the wrapped value");
+}
+
+/* ------------------------------------------------------------ eviction */
+
+static void test_eviction(void)
+{
+    printf("Eviction when full\n");
+
+    scan_dev_table_t t; scan_dev_reset(&t);
+
+    /* Fill it so that OLDEST and WEAKEST are deliberately different rows —
+     * otherwise the two policies agree by accident and the test proves nothing.
+     * Row 0 is the strongest signal AND the stalest; the last row is the
+     * faintest AND the freshest. */
+    obs(&t, 0, -30, 1000);                                   /* strong, stale */
+    for (int i = 1; i < SCAN_DEV_MAX - 1; i++)
+        obs(&t, (uint8_t)i, (int8_t)-50, (uint32_t)(2000 + i * 10));
+    obs(&t, (uint8_t)(SCAN_DEV_MAX - 1), -95, 8000);         /* faint, fresh */
+    ieq((long)t.n, SCAN_DEV_MAX, "table full");
+
+    uint8_t nw[6]; mk_addr(nw, 200);
+    scan_dev_t *e = scan_dev_observe(&t, nw, SCAN_ADDR_PUBLIC, -60, true, NULL, 1.0f, 9000);
+    CHECK(e != NULL, "the newcomer got a row");
+    ieq((long)t.n, SCAN_DEV_MAX, "table still full, not grown");
+
+    /* The stale-but-strong row goes. */
+    uint8_t gone[6]; mk_addr(gone, 0);
+    CHECK(scan_dev_find(&t, gone) == NULL, "the oldest-seen row was evicted");
+    /* ...and the faintest row survives, because it is HERE. Evicting by signal
+     * would have thrown away a present device to keep one that left. */
+    uint8_t faint[6]; mk_addr(faint, SCAN_DEV_MAX - 1);
+    CHECK(scan_dev_find(&t, faint) != NULL, "the weakest row survived: it is present");
+    uint8_t kept[6]; mk_addr(kept, 1);
+    CHECK(scan_dev_find(&t, kept) != NULL, "the next-oldest was kept");
+
+    /* When every row is exactly as fresh as the newcomer there is nothing
+     * staler to sacrifice, so the sighting is dropped rather than churning a
+     * live neighbour out. */
+    scan_dev_reset(&t);
+    for (int i = 0; i < SCAN_DEV_MAX; i++)
+        obs(&t, (uint8_t)i, -40, 5000);
+    uint8_t nw2[6]; mk_addr(nw2, 201);
+    CHECK(scan_dev_observe(&t, nw2, SCAN_ADDR_PUBLIC, -50, true, NULL, 1.0f, 5000) == NULL,
+          "saturated table refuses rather than churns");
+    ieq((long)t.dropped, 1, "and counts what it refused");
+
+    /* A device already in the table is never refused, full or not. */
+    uint8_t known[6]; mk_addr(known, 3);
+    CHECK(scan_dev_observe(&t, known, SCAN_ADDR_PUBLIC, -50, true, NULL, 1.0f, 5000) != NULL,
+          "a known device updates even when full");
+}
+
+/* ---------------------------------------------------------------- sort */
+
+static void test_sort_signal(void)
+{
+    printf("Sort by signal\n");
+
+    scan_dev_table_t t; scan_dev_reset(&t);
+    obs(&t, 1, -70, 1000);
+    obs(&t, 2, -40, 1100);
+    obs(&t, 3, -55, 1200);
+
+    scan_dev_sort(&t, SCAN_SORT_SIGNAL);
+    ieq(t.e[0].addr[5], 2, "strongest first");
+    ieq(t.e[1].addr[5], 3, "then middle");
+    ieq(t.e[2].addr[5], 1, "then weakest");
+
+    /* The property that makes the list usable is stronger than stability, and
+     * the distinction matters: insertion sort is stable on its own, so a
+     * stability test would pass with no tiebreak at all. What the tiebreak buys
+     * is DETERMINISM — the same devices must produce the same order no matter
+     * what order they happen to sit in the array, because ageing compacts it
+     * and eviction reuses slots, so array position stops tracking arrival.
+     *
+     * Two tables, identical devices at identical signal and identical time,
+     * inserted in opposite orders. A merely-stable sort would faithfully
+     * preserve both differing orders. */
+    scan_dev_table_t fwd, rev;
+    scan_dev_reset(&fwd); scan_dev_reset(&rev);
+    for (uint8_t i = 5; i <= 9; i++) obs(&fwd, i, -60, 1000);
+    for (uint8_t i = 9; i >= 5; i--) obs(&rev, i, -60, 1000);
+    ieq((long)fwd.n, 5, "both tables hold five");
+    ieq((long)rev.n, 5, "...");
+    CHECK(fwd.e[0].addr[5] != rev.e[0].addr[5], "and really were built in opposite orders");
+
+    scan_dev_sort(&fwd, SCAN_SORT_SIGNAL);
+    scan_dev_sort(&rev, SCAN_SORT_SIGNAL);
+    for (size_t i = 0; i < 5; i++)
+        ieq(fwd.e[i].addr[5], rev.e[i].addr[5], "same devices sort to the same order");
+
+    /* And sorting again cannot move anything. */
+    for (int pass = 0; pass < 5; pass++) {
+        scan_dev_sort(&fwd, SCAN_SORT_SIGNAL);
+        ieq(fwd.e[0].addr[5], 5, "repeated sorts are idempotent");
+        ieq(fwd.e[4].addr[5], 9, "...");
+    }
+}
+
+static void test_sort_name(void)
+{
+    printf("Sort by name\n");
+
+    scan_dev_table_t t; scan_dev_reset(&t);
+    ble_adv_t n = {0}; n.has_name = true; n.name_complete = true;
+
+    uint8_t a[6];
+    mk_addr(a, 1); strcpy(n.name, "zebra");
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -50, true, &n, 1.0f, 1000);
+    mk_addr(a, 2); strcpy(n.name, "AirPods");
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -50, true, &n, 1.0f, 1100);
+    obs(&t, 3, -30, 1200);                       /* no name, strongest signal */
+    mk_addr(a, 4); strcpy(n.name, "airtag");
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -50, true, &n, 1.0f, 1300);
+
+    scan_dev_sort(&t, SCAN_SORT_NAME);
+    /* Case-insensitive, or "AirPods" and "airtag" would sit in two distant
+     * clumps with everything lowercase in between. */
+    seq(t.e[0].name, "AirPods", "case-insensitive A-Z");
+    seq(t.e[1].name, "airtag", "...so mixed case interleaves properly");
+    seq(t.e[2].name, "zebra", "then the rest");
+    /* The unnamed device goes last however strong it is — sorting it by
+     * address string would scatter it into the alphabet. */
+    ieq(t.e[3].addr[5], 3, "unnamed last, regardless of signal");
+    CHECK(!t.e[3].has_name, "and it really is the unnamed one");
+}
+
+static void test_sort_last_seen(void)
+{
+    printf("Sort by last seen\n");
+
+    scan_dev_table_t t; scan_dev_reset(&t);
+    obs(&t, 1, -50, 1000);
+    obs(&t, 2, -50, 3000);
+    obs(&t, 3, -50, 2000);
+
+    scan_dev_sort(&t, SCAN_SORT_LAST_SEEN);
+    ieq(t.e[0].addr[5], 2, "most recent first");
+    ieq(t.e[1].addr[5], 3, "then");
+    ieq(t.e[2].addr[5], 1, "then the stalest");
+}
+
+/* --------------------------------------------------------- Wi-Fi tables */
+
+static void net_obs(scan_net_table_t *t, uint8_t id, const char *ssid,
+                    uint8_t ch, scan_auth_t auth, int8_t rssi, uint32_t ms)
+{
+    uint8_t b[6]; mk_addr(b, id);
+    scan_net_observe(t, b, ssid, ch, SCAN_SEC_NONE, auth, SCAN_PHY_11N, rssi, 1.0f, ms);
+}
+
+static void test_networks(void)
+{
+    printf("Network table\n");
+
+    scan_net_table_t t; scan_net_reset(&t);
+    net_obs(&t, 1, "MOVISTAR_A4F2", 1, SCAN_AUTH_WPA2_PSK, -45, 1000);
+    net_obs(&t, 2, NULL,            6, SCAN_AUTH_WPA3_PSK, -60, 1000);
+    net_obs(&t, 3, "Cafe_Gratis",   11, SCAN_AUTH_OPEN,    -70, 1000);
+
+    ieq((long)t.n, 3, "three networks");
+    CHECK(t.e[1].hidden, "empty SSID marks the network hidden");
+    CHECK(!t.e[0].hidden, "a named one is not");
+    seq(t.e[0].ssid, "MOVISTAR_A4F2", "SSID kept");
+
+    /* PHY capabilities accumulate rather than replace: different beacons from
+     * the same AP advertise different subsets. */
+    uint8_t b[6]; mk_addr(b, 1);
+    scan_net_observe(&t, b, "MOVISTAR_A4F2", 1, SCAN_SEC_NONE, SCAN_AUTH_WPA2_PSK,
+                     SCAN_PHY_11AX, -45, 1.0f, 2000);
+    ieq(t.e[0].phy, SCAN_PHY_11N | SCAN_PHY_11AX, "PHY bits accumulate");
+    ieq((long)t.n, 3, "and no duplicate row");
+
+    /* Control bytes in an SSID reach a screen and a log. */
+    uint8_t c[6]; mk_addr(c, 4);
+    scan_net_observe(&t, c, "bad\x1b[2Jname", 1, SCAN_SEC_NONE, SCAN_AUTH_OPEN,
+                     0, -50, 1.0f, 1000);
+    CHECK(strchr(t.e[3].ssid, 0x1b) == NULL, "escape byte scrubbed from SSID");
+
+    /* An SSID is 32 octets and need not be NUL-terminated on the air. */
+    char long_ssid[64];
+    memset(long_ssid, 'x', sizeof long_ssid - 1);
+    long_ssid[sizeof long_ssid - 1] = '\0';
+    uint8_t d[6]; mk_addr(d, 5);
+    scan_net_observe(&t, d, long_ssid, 1, SCAN_SEC_NONE, SCAN_AUTH_OPEN, 0, -50, 1.0f, 1000);
+    ieq((long)strlen(t.e[4].ssid), SCAN_SSID_MAX - 1, "SSID clamped to 32 octets");
+}
+
+static void test_auth_labels(void)
+{
+    printf("Security classification\n");
+
+    seq(scan_auth_name(SCAN_AUTH_OPEN), "Open", "open");
+    seq(scan_auth_name(SCAN_AUTH_WEP), "WEP", "wep");
+    seq(scan_auth_name(SCAN_AUTH_WPA2_WPA3_PSK), "WPA2/WPA3", "transitional");
+    seq(scan_auth_name(SCAN_AUTH_OWE), "OWE", "owe");
+
+    /* Every mode must have a label — a gap would print "Unknown" for a real
+     * network the user is trying to judge. */
+    for (int a = 0; a < SCAN_AUTH_COUNT; a++)
+        CHECK(strcmp(scan_auth_name((scan_auth_t)a), "Unknown") != 0, "every mode is named");
+
+    CHECK(scan_auth_is_open(SCAN_AUTH_OPEN), "open is open");
+    /* OWE takes no password, so it looks open — but every client gets its own
+     * encrypted link. Showing it as open would be the same wrong advice as
+     * showing WEP as secure. */
+    CHECK(!scan_auth_is_open(SCAN_AUTH_OWE), "OWE is not 'open'");
+    CHECK(!scan_auth_is_open(SCAN_AUTH_WEP), "WEP is not open");
+}
+
+static void test_history(void)
+{
+    printf("Signal history ring\n");
+
+    scan_net_table_t t; scan_net_reset(&t);
+    int8_t out[SCAN_HIST_LEN + 8];
+
+    /* Fewer samples than the ring holds. */
+    for (int i = 0; i < 5; i++) net_obs(&t, 1, "AP", 1, SCAN_AUTH_OPEN,
+                                        (int8_t)(-50 - i), (uint32_t)(1000 + i * 100));
+    ieq((long)scan_net_history(&t.e[0], out, sizeof out), 5, "five samples");
+    ieq(out[0], -50, "oldest first");
+    ieq(out[4], -54, "newest last");
+
+    /* Overflow the ring: it must keep the NEWEST window, in time order. */
+    scan_net_reset(&t);
+    for (int i = 0; i < SCAN_HIST_LEN + 10; i++)
+        net_obs(&t, 1, "AP", 1, SCAN_AUTH_OPEN, (int8_t)(-100 + i), (uint32_t)(1000 + i * 100));
+    size_t n = scan_net_history(&t.e[0], out, sizeof out);
+    ieq((long)n, SCAN_HIST_LEN, "ring caps at its length");
+    /* Samples were -100, -99, ... The last SCAN_HIST_LEN of 70 samples start at
+     * index 10, i.e. value -90, and end at -100 + 69 = -31. */
+    ieq(out[0], -90, "oldest kept sample is right");
+    ieq(out[n - 1], -31, "newest is last");
+    for (size_t i = 1; i < n; i++)
+        CHECK(out[i] == out[i - 1] + 1, "strictly in time order across the wrap");
+
+    /* A short output buffer takes the newest that fit, still in order. */
+    int8_t small[3];
+    ieq((long)scan_net_history(&t.e[0], small, 3), 3, "truncates to the buffer");
+    ieq(small[2], -31, "and keeps the newest at the end");
+    ieq(small[0], -33, "with the two before it");
+
+    ieq((long)scan_net_history(NULL, out, 8), 0, "NULL entry");
+    ieq((long)scan_net_history(&t.e[0], NULL, 8), 0, "NULL out");
+    ieq((long)scan_net_history(&t.e[0], out, 0), 0, "zero length");
+}
+
+static void test_net_sort(void)
+{
+    printf("Network sort\n");
+
+    scan_net_table_t t; scan_net_reset(&t);
+    net_obs(&t, 1, "beta",  11, SCAN_AUTH_WPA2_PSK, -70, 1000);
+    net_obs(&t, 2, "Alpha", 1,  SCAN_AUTH_WPA2_PSK, -50, 1100);
+    net_obs(&t, 3, NULL,    6,  SCAN_AUTH_WPA2_PSK, -30, 1200);
+
+    scan_net_sort(&t, SCAN_SORT_SIGNAL);
+    CHECK(t.e[0].hidden, "strongest first, hidden or not");
+
+    scan_net_sort(&t, SCAN_SORT_NAME);
+    seq(t.e[0].ssid, "Alpha", "case-insensitive A-Z");
+    seq(t.e[1].ssid, "beta", "...");
+    CHECK(t.e[2].hidden, "hidden networks last");
+
+    scan_net_sort(&t, SCAN_SORT_CHANNEL);
+    ieq(t.e[0].channel, 1, "ascending channel");
+    ieq(t.e[1].channel, 6, "...");
+    ieq(t.e[2].channel, 11, "...");
+
+    /* Two APs on one channel order by signal within it — which is what makes
+     * the channel view readable. */
+    scan_net_reset(&t);
+    net_obs(&t, 1, "weak",   6, SCAN_AUTH_OPEN, -80, 1000);
+    net_obs(&t, 2, "strong", 6, SCAN_AUTH_OPEN, -40, 1100);
+    scan_net_sort(&t, SCAN_SORT_CHANNEL);
+    seq(t.e[0].ssid, "strong", "same channel breaks on signal");
+}
+
+static void test_degenerate(void)
+{
+    printf("Degenerate inputs\n");
+
+    scan_dev_table_t t; scan_dev_reset(&t);
+    uint8_t a[6]; mk_addr(a, 1);
+
+    CHECK(scan_dev_observe(NULL, a, SCAN_ADDR_PUBLIC, -50, true, NULL, 1.0f, 0) == NULL,
+          "NULL table");
+    CHECK(scan_dev_observe(&t, NULL, SCAN_ADDR_PUBLIC, -50, true, NULL, 1.0f, 0) == NULL,
+          "NULL address");
+    CHECK(scan_dev_find(NULL, a) == NULL, "find on NULL table");
+    ieq((long)scan_dev_age(NULL, 0, 0), 0, "age on NULL table");
+    scan_dev_sort(NULL, SCAN_SORT_SIGNAL);          /* must not crash */
+    scan_net_sort(NULL, SCAN_SORT_SIGNAL);
+
+    /* An empty table sorts and ages without incident. */
+    scan_dev_sort(&t, SCAN_SORT_NAME);
+    ieq((long)scan_dev_age(&t, 99999, 1000), 0, "empty table ages to nothing");
+
+    /* alpha 0 means "use the default", not "freeze the filter forever". */
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -80, true, NULL, 0.0f, 100);
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -40, true, NULL, 0.0f, 200);
+    CHECK(t.e[0].rssi.value > -80.0f, "alpha 0 falls back to a working default");
+}
+
+int main(void)
+{
+    printf("scan_table host tests\n");
+    test_dedup();
+    test_smoothing_and_fields();
+    test_tx_reference();
+    test_ageing();
+    test_clock_rollover();
+    test_eviction();
+    test_sort_signal();
+    test_sort_name();
+    test_sort_last_seen();
+    test_networks();
+    test_auth_labels();
+    test_history();
+    test_net_sort();
+    test_degenerate();
+
+    if (fails) { printf("%d FAILED\n", fails); return 1; }
+    printf("scan_table: all pass\n");
+    return 0;
+}

@@ -1,0 +1,359 @@
+#include "scan_table.h"
+
+#include <string.h>
+
+#define DEFAULT_ALPHA 0.25f
+
+/* Unsigned difference, correct across the uint32 millisecond rollover for any
+ * gap shorter than 24.8 days. Every age comparison goes through this — writing
+ * `now > last + ttl` inline is how a scanner expires its whole table once every
+ * 49.7 days and nobody ever reproduces it. */
+static uint32_t since(uint32_t now, uint32_t then) { return now - then; }
+
+static bool addr_eq(const uint8_t *a, const uint8_t *b) { return memcmp(a, b, 6) == 0; }
+
+/* ------------------------------------------------------------------ reset */
+
+void scan_dev_reset(scan_dev_table_t *t) { if (t) memset(t, 0, sizeof *t); }
+void scan_net_reset(scan_net_table_t *t) { if (t) memset(t, 0, sizeof *t); }
+
+/* ------------------------------------------------------------------ find */
+
+scan_dev_t *scan_dev_find(scan_dev_table_t *t, const uint8_t addr[6])
+{
+    if (!t || !addr) return NULL;
+    for (size_t i = 0; i < t->n; i++)
+        if (addr_eq(t->e[i].addr, addr)) return &t->e[i];
+    return NULL;
+}
+
+scan_net_t *scan_net_find(scan_net_table_t *t, const uint8_t bssid[6])
+{
+    if (!t || !bssid) return NULL;
+    for (size_t i = 0; i < t->n; i++)
+        if (addr_eq(t->e[i].bssid, bssid)) return &t->e[i];
+    return NULL;
+}
+
+/* --------------------------------------------------------------- eviction */
+
+/* The oldest-seen row, which is the one to sacrifice when the table is full.
+ * Evicting the WEAKEST would be the obvious choice and the wrong one: a faint
+ * device is here now, while a strong entry last heard four minutes ago has
+ * already left. */
+static size_t oldest_dev(const scan_dev_table_t *t, uint32_t now)
+{
+    size_t worst = 0;
+    uint32_t worst_age = 0;
+    for (size_t i = 0; i < t->n; i++) {
+        uint32_t age = since(now, t->e[i].last_seen_ms);
+        if (age > worst_age) { worst_age = age; worst = i; }
+    }
+    return worst;
+}
+
+static size_t oldest_net(const scan_net_table_t *t, uint32_t now)
+{
+    size_t worst = 0;
+    uint32_t worst_age = 0;
+    for (size_t i = 0; i < t->n; i++) {
+        uint32_t age = since(now, t->e[i].last_seen_ms);
+        if (age > worst_age) { worst_age = age; worst = i; }
+    }
+    return worst;
+}
+
+/* ---------------------------------------------------------- BLE  observe */
+
+scan_dev_t *scan_dev_observe(scan_dev_table_t *t,
+                             const uint8_t addr[6], scan_addr_type_t type,
+                             int8_t rssi, bool connectable,
+                             const ble_adv_t *adv, float alpha, uint32_t now_ms)
+{
+    if (!t || !addr) return NULL;
+    if (!(alpha > 0.0f)) alpha = DEFAULT_ALPHA;
+
+    scan_dev_t *e = scan_dev_find(t, addr);
+    if (!e) {
+        if (t->n < SCAN_DEV_MAX) {
+            e = &t->e[t->n++];
+        } else {
+            size_t victim = oldest_dev(t, now_ms);
+            /* Only evict something staler than this sighting. If every row is
+             * as fresh as this one the table is genuinely saturated, and
+             * dropping a live neighbour to make room would just churn. */
+            if (since(now_ms, t->e[victim].last_seen_ms) == 0) {
+                t->dropped++;
+                return NULL;
+            }
+            e = &t->e[victim];
+        }
+        memset(e, 0, sizeof *e);
+        memcpy(e->addr, addr, 6);
+        e->first_seen_ms = now_ms;
+    }
+
+    e->addr_type  = (uint8_t)type;
+    e->connectable = connectable;
+    e->rssi_last  = rssi;
+    e->last_seen_ms = now_ms;
+    e->sightings++;
+    scan_ema_push(&e->rssi, (float)rssi, alpha);
+
+    if (adv) {
+        /* A name only ever improves. A device that sent a shortened name in one
+         * advertisement and the full one in the next must end up with the full
+         * one — and must never lose a name it already gave us because a later
+         * advertisement happened to carry only service data. */
+        if (adv->has_name && (!e->has_name || adv->name_complete)) {
+            memcpy(e->name, adv->name, sizeof e->name);
+            e->has_name = true;
+        }
+        /* Likewise the classification: an identified device that sends one
+         * anonymous frame should not flicker back to Unknown on screen. */
+        if (adv->kind != BLE_KIND_UNKNOWN) e->kind = adv->kind;
+
+        if (adv->kind == BLE_KIND_IBEACON) {
+            e->has_tx_ref = true;
+            e->tx_ref = adv->ibeacon_tx_1m;
+        } else if (ble_kind_has_tx_reference(adv->kind)) {
+            /* Eddystone advertises power at 0 m; the log-distance model wants
+             * it at 1 m. The spec's own correction is -41 dB. */
+            e->has_tx_ref = true;
+            e->tx_ref = (int8_t)(adv->eddy_tx_0m - 41);
+        }
+    }
+    return e;
+}
+
+/* -------------------------------------------------------- Wi-Fi  observe */
+
+scan_net_t *scan_net_observe(scan_net_table_t *t,
+                             const uint8_t bssid[6], const char *ssid,
+                             uint8_t channel, scan_sec_t sec, scan_auth_t auth,
+                             uint8_t phy, int8_t rssi, float alpha,
+                             uint32_t now_ms)
+{
+    if (!t || !bssid) return NULL;
+    if (!(alpha > 0.0f)) alpha = DEFAULT_ALPHA;
+
+    scan_net_t *e = scan_net_find(t, bssid);
+    if (!e) {
+        if (t->n < SCAN_NET_MAX) {
+            e = &t->e[t->n++];
+        } else {
+            size_t victim = oldest_net(t, now_ms);
+            if (since(now_ms, t->e[victim].last_seen_ms) == 0) {
+                t->dropped++;
+                return NULL;
+            }
+            e = &t->e[victim];
+        }
+        memset(e, 0, sizeof *e);
+        memcpy(e->bssid, bssid, 6);
+        e->first_seen_ms = now_ms;
+    }
+
+    if (ssid && ssid[0]) {
+        size_t n = strlen(ssid);
+        if (n > SCAN_SSID_MAX - 1) n = SCAN_SSID_MAX - 1;
+        /* An SSID is 32 arbitrary octets, not a C string, and it reaches a
+         * screen and a log. Control bytes have no business in either. */
+        for (size_t i = 0; i < n; i++) {
+            uint8_t c = (uint8_t)ssid[i];
+            e->ssid[i] = (c < 0x20 || c == 0x7F) ? '.' : (char)c;
+        }
+        e->ssid[n] = '\0';
+        e->hidden = false;
+    } else if (!e->ssid[0]) {
+        e->hidden = true;
+    }
+
+    e->channel = channel;
+    e->sec     = (uint8_t)sec;
+    e->auth    = (uint8_t)auth;
+    e->phy    |= phy;              /* capabilities accumulate across beacons */
+    e->rssi_last = rssi;
+    e->last_seen_ms = now_ms;
+    e->sightings++;
+    scan_ema_push(&e->rssi, (float)rssi, alpha);
+
+    e->hist[e->hist_head] = rssi;
+    e->hist_head = (uint8_t)((e->hist_head + 1) % SCAN_HIST_LEN);
+    if (e->hist_count < SCAN_HIST_LEN) e->hist_count++;
+
+    return e;
+}
+
+size_t scan_net_history(const scan_net_t *e, int8_t *out, size_t out_len)
+{
+    if (!e || !out || out_len == 0) return 0;
+    size_t n = e->hist_count < out_len ? e->hist_count : out_len;
+    /* Walk back n slots from the write head, then forward: oldest first. */
+    size_t start = (size_t)(e->hist_head + SCAN_HIST_LEN - n) % SCAN_HIST_LEN;
+    for (size_t i = 0; i < n; i++)
+        out[i] = e->hist[(start + i) % SCAN_HIST_LEN];
+    return n;
+}
+
+/* ------------------------------------------------------------------ age */
+
+size_t scan_dev_age(scan_dev_table_t *t, uint32_t now_ms, uint32_t ttl_ms)
+{
+    if (!t) return 0;
+    size_t removed = 0, w = 0;
+    for (size_t r = 0; r < t->n; r++) {
+        if (since(now_ms, t->e[r].last_seen_ms) > ttl_ms) { removed++; continue; }
+        if (w != r) t->e[w] = t->e[r];
+        w++;
+    }
+    t->n = w;
+    return removed;
+}
+
+size_t scan_net_age(scan_net_table_t *t, uint32_t now_ms, uint32_t ttl_ms)
+{
+    if (!t) return 0;
+    size_t removed = 0, w = 0;
+    for (size_t r = 0; r < t->n; r++) {
+        if (since(now_ms, t->e[r].last_seen_ms) > ttl_ms) { removed++; continue; }
+        if (w != r) t->e[w] = t->e[r];
+        w++;
+    }
+    t->n = w;
+    return removed;
+}
+
+/* ----------------------------------------------------------------- sort */
+
+/* Case-insensitive, so "airpods" and "AirPods" land together rather than in two
+ * distant clumps the way a plain strcmp would put them. */
+static int ci_cmp(const char *a, const char *b)
+{
+    for (;; a++, b++) {
+        int ca = (*a >= 'A' && *a <= 'Z') ? *a + 32 : (unsigned char)*a;
+        int cb = (*b >= 'A' && *b <= 'Z') ? *b + 32 : (unsigned char)*b;
+        if (ca != cb) return ca - cb;
+        if (!ca) return 0;
+    }
+}
+
+/* Negative when `a` should come first. Every path ends in a first-seen
+ * tiebreak, which is what stops rows swapping on each refresh. */
+static int dev_cmp(const scan_dev_t *a, const scan_dev_t *b, scan_sort_t how)
+{
+    switch (how) {
+    case SCAN_SORT_NAME:
+        /* Unnamed devices go after every named one. Sorting them by address
+         * string would scatter them through the alphabet. */
+        if (a->has_name != b->has_name) return a->has_name ? -1 : 1;
+        if (a->has_name) {
+            int c = ci_cmp(a->name, b->name);
+            if (c) return c;
+        }
+        break;
+    case SCAN_SORT_LAST_SEEN:
+        if (a->last_seen_ms != b->last_seen_ms)
+            return a->last_seen_ms > b->last_seen_ms ? -1 : 1;
+        break;
+    case SCAN_SORT_SIGNAL:
+    default:
+        if (a->rssi.value != b->rssi.value)
+            return a->rssi.value > b->rssi.value ? -1 : 1;
+        break;
+    }
+    if (a->first_seen_ms != b->first_seen_ms)
+        return a->first_seen_ms < b->first_seen_ms ? -1 : 1;
+    return memcmp(a->addr, b->addr, 6);
+}
+
+static int net_cmp(const scan_net_t *a, const scan_net_t *b, scan_sort_t how)
+{
+    switch (how) {
+    case SCAN_SORT_NAME:
+        if (a->hidden != b->hidden) return a->hidden ? 1 : -1;
+        if (!a->hidden) {
+            int c = ci_cmp(a->ssid, b->ssid);
+            if (c) return c;
+        }
+        break;
+    case SCAN_SORT_LAST_SEEN:
+        if (a->last_seen_ms != b->last_seen_ms)
+            return a->last_seen_ms > b->last_seen_ms ? -1 : 1;
+        break;
+    case SCAN_SORT_CHANNEL:
+        if (a->channel != b->channel) return a->channel < b->channel ? -1 : 1;
+        if (a->rssi.value != b->rssi.value)
+            return a->rssi.value > b->rssi.value ? -1 : 1;
+        break;
+    case SCAN_SORT_SIGNAL:
+    default:
+        if (a->rssi.value != b->rssi.value)
+            return a->rssi.value > b->rssi.value ? -1 : 1;
+        break;
+    }
+    if (a->first_seen_ms != b->first_seen_ms)
+        return a->first_seen_ms < b->first_seen_ms ? -1 : 1;
+    return memcmp(a->bssid, b->bssid, 6);
+}
+
+/* Insertion sort, which is stable by construction. The tables are 64 and 32
+ * entries and are already nearly sorted between refreshes, which is the case
+ * insertion sort is fastest at — and qsort() is not stable, so it would
+ * reintroduce exactly the jitter dev_cmp's tiebreak exists to prevent. */
+void scan_dev_sort(scan_dev_table_t *t, scan_sort_t how)
+{
+    if (!t) return;
+    for (size_t i = 1; i < t->n; i++) {
+        scan_dev_t key = t->e[i];
+        size_t j = i;
+        while (j > 0 && dev_cmp(&t->e[j - 1], &key, how) > 0) {
+            t->e[j] = t->e[j - 1];
+            j--;
+        }
+        t->e[j] = key;
+    }
+}
+
+void scan_net_sort(scan_net_table_t *t, scan_sort_t how)
+{
+    if (!t) return;
+    for (size_t i = 1; i < t->n; i++) {
+        scan_net_t key = t->e[i];
+        size_t j = i;
+        while (j > 0 && net_cmp(&t->e[j - 1], &key, how) > 0) {
+            t->e[j] = t->e[j - 1];
+            j--;
+        }
+        t->e[j] = key;
+    }
+}
+
+/* ----------------------------------------------------------------- auth */
+
+const char *scan_auth_name(scan_auth_t a)
+{
+    switch (a) {
+    case SCAN_AUTH_OPEN:          return "Open";
+    case SCAN_AUTH_WEP:           return "WEP";
+    case SCAN_AUTH_WPA_PSK:       return "WPA";
+    case SCAN_AUTH_WPA2_PSK:      return "WPA2";
+    case SCAN_AUTH_WPA_WPA2_PSK:  return "WPA/WPA2";
+    case SCAN_AUTH_ENTERPRISE:    return "WPA2 Enterprise";
+    case SCAN_AUTH_WPA3_PSK:      return "WPA3";
+    case SCAN_AUTH_WPA2_WPA3_PSK: return "WPA2/WPA3";
+    case SCAN_AUTH_WAPI_PSK:      return "WAPI";
+    case SCAN_AUTH_OWE:           return "OWE";
+    case SCAN_AUTH_WPA3_ENT_192:  return "WPA3 Enterprise 192";
+    case SCAN_AUTH_COUNT:
+    default:                      return "Unknown";
+    }
+}
+
+bool scan_auth_is_open(scan_auth_t a)
+{
+    /* OWE is deliberately NOT here. It needs no password, so it looks open, but
+     * every client gets its own encrypted link — calling it open on screen
+     * would be the same wrong advice as calling WEP secure. */
+    return a == SCAN_AUTH_OPEN;
+}
