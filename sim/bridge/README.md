@@ -31,6 +31,30 @@ works. Do not "simplify" this back into a CLI tool.
   process, but every SSID and BSSID comes back `nil`. `svc_scan` reports that
   degraded state rather than piling up unkeyed rows.
 
+## GATT
+
+The bridge also walks a device on request, because CoreBluetooth is a full GATT
+client. `svc_gatt` writes `<feed>.cmd`, the bridge answers in `<feed>.gatt`:
+
+```
+REQ  <seq>  connect  <folded-id>      ->  G <seq> state connecting
+REQ  <seq>  live     <chr-uuid>           G <seq> svc <uuid>
+REQ  <seq>  cancel                        G <seq> chr <svc> <chr> <RWN>
+                                          G <seq> val <chr> <name> <hex>
+                                          G <seq> readerr <chr> <text>
+                                          G <seq> state done|failed
+```
+
+Every answer carries the sequence of the request it belongs to, and anything
+older is ignored — without that a second walk silently inherits the first
+device's model number.
+
+**Scanning and GATT are in this one process on purpose.** Two
+`CBCentralManager`s in separate processes do not coexist: with the scanner
+running, a second one saw *zero* devices; with it stopped, forty. The C6 has the
+same shape — one radio serving both — so the constraint is the hardware's, not
+the host's.
+
 ## What it cannot do, and says so
 
 - **No BD_ADDR.** CoreBluetooth never discloses one; it gives a per-host UUID.

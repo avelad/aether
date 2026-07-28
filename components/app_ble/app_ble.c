@@ -23,6 +23,7 @@
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "scan_metrics.h"
+#include "svc_gatt.h"
 #include "svc_scan.h"
 
 /* ------------------------------------------------------------------ i18n */
@@ -34,6 +35,11 @@ enum {
     T_ADDRESS, T_ADDR_OPAQUE, T_ADDR_PUBLIC, T_ADDR_STATIC, T_ADDR_RESOLVABLE, T_ADDR_NONRESOLV,
     T_CONNECTABLE, T_YES, T_NO, T_SIGHTINGS, T_LAST_SEEN, T_FIRST_SEEN,
     T_UNNAMED, T_SECONDS_AGO, T_TX_REF, T_TX_GUESS, T_NO_GATT,
+    T_CONNECT, T_CONFIRM_TITLE, T_CONFIRM_BODY, T_CONFIRM_RID, T_GO, T_BACK,
+    T_CONNECTING, T_DISCOVERING, T_READING, T_OF, T_WALK, T_TREE, T_LIVE,
+    T_DIS, T_MANUF, T_MODEL, T_SERIAL, T_FIRMWARE, T_HARDWARE, T_BATTERY,
+    T_NOTHING_READ, T_FAIL, T_FAIL_AUTH, T_FAIL_CONN, T_FAIL_GONE, T_FAIL_DROP,
+    T_NOPAIR, T_SERVICES, T_LEGEND, T_UPDATES, T_DISCONNECT, T_IMMUTABLE,
     T_STR_COUNT,
 };
 
@@ -47,6 +53,38 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Connectable", "yes", "no", "Sightings", "Last seen", "First seen",
         "unnamed", "%lu s ago", "reference power", "assumed",
         "Reading its model or firmware would need a connection.",
+        "Connect and read",
+        "Connect to this device",
+        "Connecting is an active step: the device will know you are there, and it may lose the connection it already has.",
+        "Remote ID stops listening for as long as the link is up.",
+        "Connect",
+        "Back",
+        "Connecting…",
+        "Walking services…",
+        "Reading…",
+        "of",
+        "Read",
+        "GATT tree",
+        "Live",
+        "Device Information",
+        "Manufacturer",
+        "Model",
+        "Serial",
+        "Firmware",
+        "Hardware",
+        "Battery",
+        "It connected but offered nothing readable.",
+        "Could not read it",
+        "The device requires pairing before it will give up its characteristics.",
+        "The device refused the connection or is not connectable.",
+        "It left range between the tap and the request.",
+        "The link dropped mid-walk.",
+        "This app does not pair with other people's devices.",
+        "Services",
+        "R read · W write · N notify",
+        "updates",
+        "Disconnect",
+        "Model, hardware and serial never change. Firmware only when you update the device.",
     },
     [OS_LANG_ES] = {
         "Bluetooth", "%d aparatos", "pasivo", "activo", "Nada todavía",
@@ -57,6 +95,38 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Conectable", "sí", "no", "Avistamientos", "Visto por última vez", "Visto por primera vez",
         "sin nombre", "hace %lu s", "potencia de referencia", "supuesta",
         "Leer su modelo o firmware exigiría conectarse.",
+        "Conectar y leer",
+        "Conectar a este aparato",
+        "Conectar es una acción activa: el aparato sabrá que estás ahí y puede perder la conexión que ya tenía.",
+        "Remote ID deja de escuchar mientras dure el enlace.",
+        "Conectar",
+        "Volver",
+        "Conectando…",
+        "Recorriendo servicios…",
+        "Leyendo…",
+        "de",
+        "Lectura",
+        "Árbol GATT",
+        "En vivo",
+        "Información del aparato",
+        "Fabricante",
+        "Modelo",
+        "Serie",
+        "Firmware",
+        "Hardware",
+        "Batería",
+        "Conectó pero no ofreció nada legible.",
+        "No se pudo leer",
+        "El aparato exige emparejamiento antes de entregar sus características.",
+        "El aparato rechazó la conexión o no es conectable.",
+        "Se salió del alcance entre el toque y la petición.",
+        "El enlace se cayó a mitad del recorrido.",
+        "Esta app no se empareja con aparatos ajenos.",
+        "Servicios",
+        "R lectura · W escritura · N notificación",
+        "actualizaciones",
+        "Desconectar",
+        "Modelo, hardware y serie no cambian nunca. El firmware solo si actualizas el aparato.",
     },
     [OS_LANG_FR] = {
         "Bluetooth", "%d appareils", "passif", "actif", "Rien pour l'instant",
@@ -67,6 +137,38 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Connectable", "oui", "non", "Observations", "Vu en dernier", "Vu en premier",
         "sans nom", "il y a %lu s", "puissance de référence", "supposée",
         "Lire son modèle ou son micrologiciel exigerait une connexion.",
+        "Connecter et lire",
+        "Se connecter à cet appareil",
+        "Se connecter est une action active : l'appareil saura que vous êtes là et peut perdre la connexion qu'il avait déjà.",
+        "Remote ID cesse d'écouter tant que le lien est ouvert.",
+        "Connecter",
+        "Retour",
+        "Connexion…",
+        "Parcours des services…",
+        "Lecture…",
+        "sur",
+        "Lecture",
+        "Arbre GATT",
+        "En direct",
+        "Informations sur l'appareil",
+        "Fabricant",
+        "Modèle",
+        "Série",
+        "Micrologiciel",
+        "Matériel",
+        "Batterie",
+        "Connecté mais rien de lisible.",
+        "Lecture impossible",
+        "L'appareil exige un appairage avant de livrer ses caractéristiques.",
+        "L'appareil a refusé la connexion ou n'est pas connectable.",
+        "Il est sorti de portée entre le geste et la requête.",
+        "Le lien est tombé en cours de route.",
+        "Cette app ne s'appaire pas avec les appareils d'autrui.",
+        "Services",
+        "R lecture · W écriture · N notification",
+        "mises à jour",
+        "Déconnecter",
+        "Modèle, matériel et série ne changent jamais. Le micrologiciel seulement si vous mettez à jour.",
     },
     [OS_LANG_DE] = {
         "Bluetooth", "%d Geräte", "passiv", "aktiv", "Noch nichts",
@@ -77,6 +179,38 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Verbindbar", "ja", "nein", "Sichtungen", "Zuletzt gesehen", "Zuerst gesehen",
         "ohne Namen", "vor %lu s", "Referenzleistung", "angenommen",
         "Modell oder Firmware zu lesen erfordert eine Verbindung.",
+        "Verbinden und lesen",
+        "Mit diesem Gerät verbinden",
+        "Verbinden ist ein aktiver Schritt: das Gerät weiß dann, dass Sie da sind, und kann seine bestehende Verbindung verlieren.",
+        "Remote ID hört nicht mehr zu, solange die Verbindung steht.",
+        "Verbinden",
+        "Zurück",
+        "Verbinde…",
+        "Dienste werden durchlaufen…",
+        "Lese…",
+        "von",
+        "Auslesen",
+        "GATT-Baum",
+        "Live",
+        "Geräteinformationen",
+        "Hersteller",
+        "Modell",
+        "Seriennummer",
+        "Firmware",
+        "Hardware",
+        "Akku",
+        "Verbunden, aber nichts Lesbares angeboten.",
+        "Konnte nicht gelesen werden",
+        "Das Gerät verlangt ein Pairing, bevor es seine Merkmale herausgibt.",
+        "Das Gerät hat die Verbindung abgelehnt oder ist nicht verbindbar.",
+        "Es war zwischen Tippen und Anfrage außer Reichweite.",
+        "Die Verbindung brach mittendrin ab.",
+        "Diese App koppelt sich nicht mit fremden Geräten.",
+        "Dienste",
+        "R lesen · W schreiben · N benachrichtigen",
+        "Aktualisierungen",
+        "Trennen",
+        "Modell, Hardware und Seriennummer ändern sich nie. Firmware nur bei einem Update.",
     },
     [OS_LANG_IT] = {
         "Bluetooth", "%d dispositivi", "passivo", "attivo", "Ancora nulla",
@@ -87,6 +221,38 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Connettibile", "sì", "no", "Avvistamenti", "Visto l'ultima volta", "Visto la prima volta",
         "senza nome", "%lu s fa", "potenza di riferimento", "presunta",
         "Leggere modello o firmware richiederebbe una connessione.",
+        "Connetti e leggi",
+        "Connettersi a questo dispositivo",
+        "Connettersi è un'azione attiva: il dispositivo saprà che sei lì e può perdere la connessione che aveva già.",
+        "Remote ID smette di ascoltare finché il collegamento è aperto.",
+        "Connetti",
+        "Indietro",
+        "Connessione…",
+        "Percorrendo i servizi…",
+        "Lettura…",
+        "di",
+        "Lettura",
+        "Albero GATT",
+        "Dal vivo",
+        "Informazioni sul dispositivo",
+        "Produttore",
+        "Modello",
+        "Seriale",
+        "Firmware",
+        "Hardware",
+        "Batteria",
+        "Si è connesso ma non ha offerto nulla di leggibile.",
+        "Impossibile leggerlo",
+        "Il dispositivo richiede l'associazione prima di cedere le sue caratteristiche.",
+        "Il dispositivo ha rifiutato la connessione o non è connettibile.",
+        "È uscito dalla portata tra il tocco e la richiesta.",
+        "Il collegamento è caduto a metà.",
+        "Questa app non si associa ai dispositivi altrui.",
+        "Servizi",
+        "R lettura · W scrittura · N notifica",
+        "aggiornamenti",
+        "Disconnetti",
+        "Modello, hardware e seriale non cambiano mai. Il firmware solo se aggiorni il dispositivo.",
     },
     [OS_LANG_PT] = {
         "Bluetooth", "%d aparelhos", "passivo", "ativo", "Ainda nada",
@@ -97,6 +263,38 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Conectável", "sim", "não", "Avistamentos", "Visto pela última vez", "Visto pela primeira vez",
         "sem nome", "há %lu s", "potência de referência", "assumida",
         "Ler o modelo ou o firmware exigiria uma ligação.",
+        "Ligar e ler",
+        "Ligar a este aparelho",
+        "Ligar é uma ação ativa: o aparelho saberá que estás ali e pode perder a ligação que já tinha.",
+        "O Remote ID deixa de ouvir enquanto a ligação estiver aberta.",
+        "Ligar",
+        "Voltar",
+        "A ligar…",
+        "A percorrer serviços…",
+        "A ler…",
+        "de",
+        "Leitura",
+        "Árvore GATT",
+        "Ao vivo",
+        "Informação do aparelho",
+        "Fabricante",
+        "Modelo",
+        "Série",
+        "Firmware",
+        "Hardware",
+        "Bateria",
+        "Ligou mas não ofereceu nada legível.",
+        "Não foi possível ler",
+        "O aparelho exige emparelhamento antes de ceder as suas características.",
+        "O aparelho recusou a ligação ou não é conectável.",
+        "Saiu de alcance entre o toque e o pedido.",
+        "A ligação caiu a meio.",
+        "Esta app não se emparelha com aparelhos alheios.",
+        "Serviços",
+        "R leitura · W escrita · N notificação",
+        "atualizações",
+        "Desligar",
+        "Modelo, hardware e série nunca mudam. O firmware só se atualizares o aparelho.",
     },
 };
 
@@ -121,6 +319,10 @@ static bool       s_was_wide;
  * re-sorted and aged under the detail view, so the row moves. The address is
  * the identity. */
 static uint8_t    s_detail_addr[6];
+
+static lv_obj_t   *s_confirm;       /* modal, lives on the top layer */
+static lv_obj_t   *s_gatt_body;     /* the walk view's own container */
+static lv_timer_t *s_gatt_tick;
 
 static void build_list(lv_obj_t *parent);
 
@@ -236,6 +438,408 @@ static void note(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg)
     lv_obj_set_style_text_color(l, lv_color_hex(fg), LV_PART_MAIN);
 }
 
+
+/* ==================================================================== GATT
+ *
+ * Everything below transmits. §11.2: on the board a connection makes the C6
+ * leave the Remote ID sniffer's schedule, so nothing here ever starts on its
+ * own — one device, one deliberate tap, and the confirmation says what it
+ * costs before it happens.
+ */
+
+static void gatt_build(lv_obj_t *parent);
+
+static void gatt_tick_cb(lv_timer_t *t)
+{
+    LV_UNUSED(t);
+    svc_gatt_poll(lv_tick_get());
+    if (s_gatt_body) { lv_obj_clean(s_gatt_body); gatt_build(s_gatt_body); }
+}
+
+/* --- the full discovered tree, the developer's view --------------------- */
+
+static void tree_create(lv_obj_t *root)
+{
+    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(root, LV_DIR_VER);
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 2, LV_PART_MAIN);
+
+    const gatt_result_t *g = svc_gatt_result();
+    for (uint8_t si = 0; si < g->svc_count; si++) {
+        lv_obj_t *sl = lv_label_create(root);
+        lv_label_set_text(sl, g->svc[si].uuid);
+        lv_obj_set_style_text_color(sl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
+        lv_obj_set_style_pad_top(sl, 10, LV_PART_MAIN);
+        lv_label_set_long_mode(sl, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(sl, LV_PCT(100));
+
+        for (uint8_t ci = 0; ci < g->chr_count; ci++) {
+            if (g->chr[ci].svc != si) continue;
+            const gatt_chr_t *c = &g->chr[ci];
+            char props[8] = {0};
+            size_t at = 0;
+            if (c->props & GATT_PROP_READ)   props[at++] = 'R';
+            if (c->props & GATT_PROP_WRITE)  props[at++] = 'W';
+            if (c->props & GATT_PROP_NOTIFY) props[at++] = 'N';
+
+            char line[160];
+            if (c->read_failed)
+                snprintf(line, sizeof line, "   %s  %s  —", c->uuid, props);
+            else if (c->has_value)
+                snprintf(line, sizeof line, "   %s  %s  %s", c->uuid, props, c->value);
+            else
+                snprintf(line, sizeof line, "   %s  %s", c->uuid, props);
+
+            lv_obj_t *cl = lv_label_create(root);
+            lv_label_set_text(cl, line);
+            lv_obj_set_style_text_color(cl,
+                lv_color_hex(c->read_failed ? 0xe5484d : 0x8a949e), LV_PART_MAIN);
+            lv_label_set_long_mode(cl, LV_LABEL_LONG_WRAP);
+            lv_obj_set_width(cl, LV_PCT(100));
+        }
+    }
+    note(root, T(T_LEGEND), 0x1c2128, 0x6b7480);
+}
+
+static void tree_open(lv_event_t *ev)
+{
+    LV_UNUSED(ev);
+    os_haptic_tick();
+    os_view_t v = { .title = T(T_TREE), .on_create = tree_create };
+    os_view_push(&v);
+}
+
+/* --- live notify -------------------------------------------------------- */
+
+static void live_start(lv_event_t *ev)
+{
+    const char *uuid = lv_event_get_user_data(ev);
+    os_haptic_tick();
+    svc_gatt_live(uuid);
+}
+
+static void gatt_stop(lv_event_t *ev)
+{
+    LV_UNUSED(ev);
+    os_haptic_tick();
+    svc_gatt_cancel();
+}
+
+/* --- the one view, rendered by state ------------------------------------ */
+
+static void gatt_build(lv_obj_t *parent)
+{
+    const gatt_result_t *g = svc_gatt_result();
+    char buf[160];
+
+    switch (g->state) {
+    case GATT_CONNECTING:
+    case GATT_DISCOVERING:
+    case GATT_READING: {
+        lv_obj_t *l = lv_label_create(parent);
+        lv_label_set_text(l, g->state == GATT_CONNECTING  ? T(T_CONNECTING)
+                           : g->state == GATT_DISCOVERING ? T(T_DISCOVERING)
+                                                          : T(T_READING));
+        lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), LV_PART_MAIN);
+        lv_obj_set_style_pad_top(l, 24, LV_PART_MAIN);
+
+        if (g->read_total) {
+            snprintf(buf, sizeof buf, "%u %s %u",
+                     (unsigned)g->read_done, T(T_OF), (unsigned)g->read_total);
+            lv_obj_t *p2 = lv_label_create(parent);
+            lv_label_set_text(p2, buf);
+            lv_obj_set_style_text_color(p2, lv_color_hex(0x6b7480), LV_PART_MAIN);
+        }
+        if (g->svc_count) {
+            snprintf(buf, sizeof buf, "%s: %u", T(T_SERVICES), (unsigned)g->svc_count);
+            lv_obj_t *sc = lv_label_create(parent);
+            lv_label_set_text(sc, buf);
+            lv_obj_set_style_text_color(sc, lv_color_hex(0x6b7480), LV_PART_MAIN);
+        }
+        /* Remote ID is deaf right now and the screen says so, every second it
+         * is true — not once in a dialog the user has already dismissed. */
+        note(parent, T(T_CONFIRM_RID), 0x2b1416, 0xe3a5a7);
+
+        lv_obj_t *b = lv_button_create(parent);
+        lv_obj_set_width(b, LV_PCT(100));
+        lv_obj_set_height(b, 48);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x3a1416), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(b, gatt_stop, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *bl = lv_label_create(b);
+        lv_label_set_text(bl, T(T_CANCEL));
+        lv_obj_set_style_text_color(bl, lv_color_hex(0xff9d9d), LV_PART_MAIN);
+        lv_obj_center(bl);
+        break;
+    }
+
+    case GATT_DONE:
+    case GATT_LIVE: {
+        if (g->state == GATT_LIVE) {
+            lv_obj_t *v = lv_label_create(parent);
+            /* ASCII "--", not an em dash: U+2014 is not in aether_display_48's
+             * range, so it fell back to the 16 px face and the placeholder came
+             * out tiny beside the value it stands in for. APP-PATTERN §3. */
+            lv_label_set_text(v, g->live_value[0] ? g->live_value : "--");
+            lv_obj_set_style_text_font(v, &aether_display_48, LV_PART_MAIN);
+            lv_obj_set_style_text_color(v, lv_color_hex(0xffffff), LV_PART_MAIN);
+            lv_obj_set_style_pad_top(v, 12, LV_PART_MAIN);
+            lv_obj_set_width(v, LV_PCT(100));
+            lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+            snprintf(buf, sizeof buf, "%s · %lu %s",
+                     g->live_uuid, (unsigned long)g->live_updates, T(T_UPDATES));
+            lv_obj_t *u = lv_label_create(parent);
+            lv_label_set_text(u, buf);
+            lv_obj_set_style_text_color(u, lv_color_hex(0x6b7480), LV_PART_MAIN);
+            lv_label_set_long_mode(u, LV_LABEL_LONG_WRAP);
+            lv_obj_set_width(u, LV_PCT(100));
+            note(parent, T(T_CONFIRM_RID), 0x2b1416, 0xe3a5a7);
+        }
+
+        bool any = g->manufacturer[0] || g->model[0] || g->serial[0] ||
+                   g->firmware[0] || g->hardware[0] || g->has_battery;
+        if (any) {
+            lv_obj_t *grp = group(parent, T(T_DIS));
+            if (g->manufacturer[0]) kv_row(grp, T(T_MANUF),    g->manufacturer, 0xe6edf3);
+            if (g->model[0])        kv_row(grp, T(T_MODEL),    g->model,        0xe6edf3);
+            if (g->firmware[0])     kv_row(grp, T(T_FIRMWARE), g->firmware,     0xe6edf3);
+            if (g->hardware[0])     kv_row(grp, T(T_HARDWARE), g->hardware,     0xe6edf3);
+            if (g->serial[0])       kv_row(grp, T(T_SERIAL),   g->serial,       0xe6edf3);
+            if (g->has_battery) {
+                snprintf(buf, sizeof buf, "%u %%", (unsigned)g->battery);
+                kv_row(grp, T(T_BATTERY), buf, g->battery < 25 ? 0xf0b849 : 0x3fb950);
+            }
+        } else if (g->state == GATT_DONE) {
+            note(parent, T(T_NOTHING_READ), 0x1c2128, 0x8a949e);
+        }
+
+        /* A device that answered some reads and refused others is the common
+         * case §11.5 got wrong, so it gets said plainly rather than leaving
+         * empty rows to be read as "this device has no model number". */
+        if (g->auth_refused) {
+            note(parent, T(T_FAIL_AUTH), 0x2b2412, 0xd9c18a);
+            note(parent, T(T_NOPAIR), 0x1c2128, 0x8a949e);
+        }
+
+        lv_obj_t *grp2 = group(parent, NULL);
+        snprintf(buf, sizeof buf, "%u", (unsigned)g->svc_count);
+        kv_row(grp2, T(T_SERVICES), buf, 0xe6edf3);
+
+        /* The live button only exists if something actually notifies. */
+        if (g->state == GATT_DONE) {
+            static char live_uuid[GATT_UUID_LEN];
+            const gatt_chr_t *n = NULL;
+            for (uint8_t i = 0; i < g->chr_count; i++)
+                if (g->chr[i].props & GATT_PROP_NOTIFY) { n = &g->chr[i]; break; }
+            if (n) {
+                snprintf(live_uuid, sizeof live_uuid, "%s", n->uuid);
+                lv_obj_t *b = lv_button_create(parent);
+                lv_obj_set_width(b, LV_PCT(100));
+                lv_obj_set_height(b, 48);
+                lv_obj_set_style_bg_color(b, lv_color_hex(0x14361f), LV_PART_MAIN);
+                lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+                lv_obj_add_event_cb(b, live_start, LV_EVENT_CLICKED, live_uuid);
+                lv_obj_t *bl = lv_label_create(b);
+                snprintf(buf, sizeof buf, "%s · %s", T(T_LIVE), n->uuid);
+                lv_label_set_text(bl, buf);
+                lv_label_set_long_mode(bl, LV_LABEL_LONG_DOT);
+                lv_obj_set_width(bl, LV_PCT(94));
+                lv_obj_set_style_text_color(bl, lv_color_hex(0x7ee2a0), LV_PART_MAIN);
+                lv_obj_center(bl);
+            }
+        }
+
+        lv_obj_t *tb = lv_button_create(parent);
+        lv_obj_set_width(tb, LV_PCT(100));
+        lv_obj_set_height(tb, 48);
+        lv_obj_set_style_bg_color(tb, lv_color_hex(0x1f3b63), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(tb, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(tb, tree_open, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *tl = lv_label_create(tb);
+        lv_label_set_text(tl, T(T_TREE));
+        lv_obj_set_style_text_color(tl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
+        lv_obj_center(tl);
+
+        if (g->state == GATT_LIVE) {
+            lv_obj_t *b = lv_button_create(parent);
+            lv_obj_set_width(b, LV_PCT(100));
+            lv_obj_set_height(b, 48);
+            lv_obj_set_style_bg_color(b, lv_color_hex(0x3a1416), LV_PART_MAIN);
+            lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+            lv_obj_add_event_cb(b, gatt_stop, LV_EVENT_CLICKED, NULL);
+            lv_obj_t *bl = lv_label_create(b);
+            lv_label_set_text(bl, T(T_DISCONNECT));
+            lv_obj_set_style_text_color(bl, lv_color_hex(0xff9d9d), LV_PART_MAIN);
+            lv_obj_center(bl);
+        } else {
+            /* Why there is no refresh interval here, said once where someone
+             * looking at a stale serial number will read it (§11.9.4). */
+            note(parent, T(T_IMMUTABLE), 0x1c2128, 0x6b7480);
+        }
+        break;
+    }
+
+    case GATT_FAILED: {
+        lv_obj_t *t = lv_label_create(parent);
+        lv_label_set_text(t, T(T_FAIL));
+        lv_obj_set_style_text_font(t, &aether_display_28, LV_PART_MAIN);
+        lv_obj_set_style_text_color(t, lv_color_hex(0xff9d9d), LV_PART_MAIN);
+        lv_obj_set_style_pad_top(t, 20, LV_PART_MAIN);
+
+        const char *why = g->err == GATT_ERR_AUTH    ? T(T_FAIL_AUTH)
+                        : g->err == GATT_ERR_GONE    ? T(T_FAIL_GONE)
+                        : g->err == GATT_ERR_DROPPED ? T(T_FAIL_DROP)
+                                                     : T(T_FAIL_CONN);
+        note(parent, why, 0x2b1416, 0xe3a5a7);
+        if (g->err == GATT_ERR_AUTH) note(parent, T(T_NOPAIR), 0x1c2128, 0x8a949e);
+
+        /* Whatever it did manage before refusing is kept, not thrown away. */
+        if (g->svc_count) {
+            lv_obj_t *grp = group(parent, NULL);
+            snprintf(buf, sizeof buf, "%u", (unsigned)g->svc_count);
+            kv_row(grp, T(T_SERVICES), buf, 0xe6edf3);
+            lv_obj_t *tb = lv_button_create(parent);
+            lv_obj_set_width(tb, LV_PCT(100));
+            lv_obj_set_height(tb, 48);
+            lv_obj_set_style_bg_color(tb, lv_color_hex(0x1f3b63), LV_PART_MAIN);
+            lv_obj_set_style_shadow_width(tb, 0, LV_PART_MAIN);
+            lv_obj_add_event_cb(tb, tree_open, LV_EVENT_CLICKED, NULL);
+            lv_obj_t *tl = lv_label_create(tb);
+            lv_label_set_text(tl, T(T_TREE));
+            lv_obj_set_style_text_color(tl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
+            lv_obj_center(tl);
+        }
+        if (g->err_text[0]) {
+            lv_obj_t *e = lv_label_create(parent);
+            lv_label_set_text(e, g->err_text);
+            lv_label_set_long_mode(e, LV_LABEL_LONG_WRAP);
+            lv_obj_set_width(e, LV_PCT(100));
+            lv_obj_set_style_text_color(e, lv_color_hex(0x6b7480), LV_PART_MAIN);
+        }
+        break;
+    }
+
+    case GATT_CANCELLED:
+    default:
+        note(parent, T(T_NOTHING_READ), 0x1c2128, 0x8a949e);
+        break;
+    }
+}
+
+static void gatt_view_create(lv_obj_t *root)
+{
+    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(root, LV_DIR_VER);
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
+
+    s_gatt_body = root;
+    gatt_build(root);
+
+    if (s_gatt_tick) lv_timer_delete(s_gatt_tick);
+    s_gatt_tick = lv_timer_create(gatt_tick_cb, 400, NULL);
+}
+
+static void gatt_view_destroy(void)
+{
+    if (s_gatt_tick) { lv_timer_delete(s_gatt_tick); s_gatt_tick = NULL; }
+    s_gatt_body = NULL;
+    /* Leaving the screen drops the link. The one thing that must never happen
+     * is a connection outliving the view that asked for it. */
+    svc_gatt_cancel();
+}
+
+/* --- the confirmation, which is the whole ethical surface --------------- */
+
+static void confirm_close(void)
+{
+    if (s_confirm) { lv_obj_delete(s_confirm); s_confirm = NULL; }
+}
+
+static void confirm_dismiss(lv_event_t *ev) { LV_UNUSED(ev); confirm_close(); }
+
+static void confirm_go(lv_event_t *ev)
+{
+    LV_UNUSED(ev);
+    confirm_close();
+    os_haptic_click();
+    svc_gatt_request(s_detail_addr);
+    os_view_t v = { .title = T(T_WALK),
+                    .on_create = gatt_view_create,
+                    .on_destroy = gatt_view_destroy };
+    os_view_push(&v);
+}
+
+static void confirm_open(lv_event_t *ev)
+{
+    LV_UNUSED(ev);
+    if (s_confirm || svc_gatt_busy()) return;
+
+    s_confirm = lv_obj_create(lv_layer_top());
+    /* APP-PATTERN §3: the top layer does not inherit the theme font, and this
+     * modal is nothing but prose in six languages. */
+    lv_obj_set_style_text_font(s_confirm, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_size(s_confirm, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(s_confirm, lv_color_hex(0x000000), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_confirm, LV_OPA_70, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_confirm, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_confirm, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(s_confirm, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_confirm, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_confirm, confirm_dismiss, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *card = lv_obj_create(s_confirm);
+    lv_obj_set_width(card, LV_PCT(88));
+    lv_obj_set_height(card, LV_SIZE_CONTENT);
+    lv_obj_center(card);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x1c2128), LV_PART_MAIN);
+    lv_obj_set_style_border_width(card, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(card, 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(card, 18, LV_PART_MAIN);
+    lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(card, 10, LV_PART_MAIN);
+
+    lv_obj_t *h = lv_label_create(card);
+    lv_label_set_text(h, T(T_CONFIRM_TITLE));
+    lv_obj_set_style_text_color(h, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(h, LV_PCT(100));
+
+    lv_obj_t *b1 = lv_label_create(card);
+    lv_label_set_text(b1, T(T_CONFIRM_BODY));
+    lv_label_set_long_mode(b1, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(b1, LV_PCT(100));
+    lv_obj_set_style_text_color(b1, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
+
+    note(card, T(T_CONFIRM_RID), 0x2b2412, 0xd9c18a);
+
+    lv_obj_t *go = lv_button_create(card);
+    lv_obj_set_width(go, LV_PCT(100));
+    lv_obj_set_height(go, 48);
+    lv_obj_set_style_bg_color(go, lv_color_hex(0x1f3b63), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(go, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(go, confirm_go, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *gl = lv_label_create(go);
+    lv_label_set_text(gl, T(T_GO));
+    lv_obj_set_style_text_color(gl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
+    lv_obj_center(gl);
+
+    lv_obj_t *no = lv_button_create(card);
+    lv_obj_set_width(no, LV_PCT(100));
+    lv_obj_set_height(no, 48);
+    lv_obj_set_style_bg_opa(no, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(no, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(no, confirm_dismiss, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *nl = lv_label_create(no);
+    lv_label_set_text(nl, T(T_CANCEL));
+    lv_obj_set_style_text_color(nl, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_center(nl);
+}
+
 static void detail_create(lv_obj_t *root)
 {
     /* Roots do not scroll unless asked, and this one is far taller than the
@@ -296,7 +900,25 @@ static void detail_create(lv_obj_t *root)
     kv_row(g, T(T_SIGHTINGS), buf, 0xe6edf3);
 
     note(root, T(T_APPROX), 0x2b2412, 0xd9c18a);
-    note(root, T(T_NO_GATT), 0x1c2128, 0x8a949e);
+
+    /* Offered only when the device says it is connectable AND this build can
+     * actually do it. On the board svc_gatt_available() is false until the link
+     * carries the request class, and a button that cannot work is worse than no
+     * button. */
+    if (d->connectable && svc_gatt_available()) {
+        lv_obj_t *b = lv_button_create(root);
+        lv_obj_set_width(b, LV_PCT(100));
+        lv_obj_set_height(b, 50);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x1f3b63), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(b, confirm_open, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *bl = lv_label_create(b);
+        lv_label_set_text(bl, T(T_CONNECT));
+        lv_obj_set_style_text_color(bl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
+        lv_obj_center(bl);
+    } else {
+        note(root, T(T_NO_GATT), 0x1c2128, 0x8a949e);
+    }
 }
 
 static const os_view_t DETAIL_VIEW = {
@@ -609,6 +1231,9 @@ static void on_destroy(void)
 {
     if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
     sheet_close();          /* the top layer outlives the app root */
+    confirm_close();
+    if (s_gatt_tick) { lv_timer_delete(s_gatt_tick); s_gatt_tick = NULL; }
+    svc_gatt_cancel();      /* never let a link outlive the app */
     svc_scan_stop();
     s_root = NULL; s_list = NULL; s_count = NULL;
 }

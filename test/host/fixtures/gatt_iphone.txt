@@ -1,0 +1,23 @@
+G	%S%	state	connecting
+G	%S%	state	discovering
+G	%S%	svc	180A
+G	%S%	svc	180F
+G	%S%	svc	1805
+G	%S%	svc	D0611E78-BBB4-4591-A5F8-487910AE4366
+G	%S%	svc	9FA480E0-4967-4542-9390-D343DC5D04AE
+G	%S%	chr	180A	2A29	R
+G	%S%	chr	180A	2A24	R
+G	%S%	chr	180F	2A19	RN
+G	%S%	chr	1805	2A2B	RN
+G	%S%	chr	1805	2A0F	R
+G	%S%	chr	D0611E78-BBB4-4591-A5F8-487910AE4366	8667556C-9A37-4C91-84ED-54EE27D90049	WN
+G	%S%	chr	9FA480E0-4967-4542-9390-D343DC5D04AE	AF0BADB1-5B99-43CD-917A-A77BC549E3CC	WN
+G	%S%	state	reading
+G	%S%	progress	0	3
+G	%S%	val	2A29	manufacturer	4170706c6520496e632e
+G	%S%	progress	1	3
+G	%S%	val	2A24	model	6950686f6e6531382c31
+G	%S%	progress	2	3
+G	%S%	val	2A19	battery	32
+G	%S%	progress	3	3
+G	%S%	state	done

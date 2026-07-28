@@ -319,7 +319,7 @@ int main(int argc, char **argv)
     long limit = 0;
     bool smoke = false, audit = false, shot_wide = false;
     const char *shot_app = NULL, *shot_out = NULL;
-    int tap_x = -1, tap_y = -1;
+    int tap_x[8], tap_y[8], tap_n = 0, tap_wait[8];
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) limit = strtol(argv[i + 1], NULL, 10);
         if (!strcmp(argv[i], "--smoke")) smoke = true;
@@ -332,10 +332,14 @@ int main(int argc, char **argv)
             shot_out = argv[i + 2];
         }
         if (!strcmp(argv[i], "--landscape")) shot_wide = true;
-        /* --tap x,y taps once before capturing, so a screenshot can reach a
-         * tab or a second-level view instead of only ever the first screen. */
-        if (!strcmp(argv[i], "--tap") && i + 1 < argc)
-            sscanf(argv[i + 1], "%d,%d", &tap_x, &tap_y);
+        /* --tap x,y[,waitframes] taps before capturing, so a screenshot can
+         * reach a tab or a second-level view instead of only ever the first
+         * screen. Repeatable: a GATT walk is a row, a button and a modal. */
+        if (!strcmp(argv[i], "--tap") && i + 1 < argc && tap_n < 8) {
+            tap_wait[tap_n] = 400;
+            sscanf(argv[i + 1], "%d,%d,%d", &tap_x[tap_n], &tap_y[tap_n], &tap_wait[tap_n]);
+            tap_n++;
+        }
     }
 
     nvs_flash_init();
@@ -372,14 +376,17 @@ int main(int argc, char **argv)
         /* Enough frames for the app's own timers to have run at least once —
          * a scanner that fills its list on a 1 s tick is blank before that. */
         for (int f = 0; f < 700; f++) { sim_tick(); usleep(2000); }
-        if (tap_x >= 0 && tap_y >= 0) {
-            os_ui_sim_touch(tap_x, tap_y, true);
-            for (int f = 0; f < 10; f++) { sim_tick(); usleep(2000); }
-            os_ui_sim_touch(tap_x, tap_y, false);
-            for (int f = 0; f < 400; f++) { sim_tick(); usleep(2000); }
+        for (int t = 0; t < tap_n; t++) {
+            os_ui_sim_touch(tap_x[t], tap_y[t], true);
+            for (int f = 0; f < 40; f++) { sim_tick(); usleep(2000); }
+            os_ui_sim_touch(tap_x[t], tap_y[t], false);
+            for (int f = 0; f < tap_wait[t]; f++) { sim_tick(); usleep(2000); }
         }
         if (!os_ui_sim_screenshot(shot_out)) { printf("E shot: write failed\n"); return 1; }
-        printf("I shot: %s -> %s\n", shot_app, shot_out);
+        /* Depth is the only unambiguous answer to "which screen is this?".
+         * Every pixel heuristic tried here produced a false positive: the
+         * detail view and the walk view share group and note colours. */
+        printf("I shot: %s -> %s (view depth %d)\n", shot_app, shot_out, os_view_depth());
         return 0;
     }
 

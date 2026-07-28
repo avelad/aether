@@ -1,0 +1,10 @@
+G	%S%	state	connecting
+G	%S%	state	discovering
+G	%S%	svc	180A
+G	%S%	chr	180A	2A24	R
+G	%S%	chr	180A	2A25	R
+G	%S%	state	reading
+G	%S%	readerr	2A24	The operation failed: Insufficient Authentication
+G	%S%	readerr	2A25	The operation failed: Insufficient Authentication
+G	%S%	err	dropped	link lost
+G	%S%	state	failed

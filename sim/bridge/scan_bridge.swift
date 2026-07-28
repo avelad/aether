@@ -36,15 +36,37 @@ import CoreBluetooth
 
 let feedPath = ProcessInfo.processInfo.environment["AETHER_SCAN_FEED"]
               ?? "/tmp/aether_scan_feed.txt"
+/// The request half of the link. svc_scan writes here; this reads it. On the
+/// board the same two shapes become message types over SDIO — the point of
+/// giving the bridge a request/response channel now is that the C6 firmware
+/// inherits a protocol that has already been exercised (PHASE5-ANALYSIS §11.7).
+let cmdPath  = feedPath + ".cmd"
+let gattPath = feedPath + ".gatt"
+
+/// Fold CoreBluetooth's 128-bit per-host UUID down to the six bytes the
+/// firmware keys its table on. Not a BD_ADDR — macOS never discloses one.
+func foldIdentity(_ uuid: String) -> String {
+    var h: UInt64 = 0xcbf29ce484222325
+    for b in uuid.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+    return (0..<6).map { String(format: "%02x", UInt8(truncatingIfNeeded: h >> (8 * UInt64($0)))) }
+                  .joined()
+}
 
 /// Everything BLE has seen recently, keyed by peripheral identity.
 final class Devices {
-    struct Row { var rssi: Int; var connectable: Bool; var adv: [UInt8]; var at: Date }
+    struct Row { var rssi: Int; var connectable: Bool; var adv: [UInt8]; var at: Date
+                 var peripheral: CBPeripheral }
     private var rows: [String: Row] = [:]
     private let lock = NSLock()
 
     func note(_ key: String, _ row: Row) {
         lock.lock(); rows[key] = row; lock.unlock()
+    }
+    /// Look a device up by the folded identity the firmware sent back.
+    func peripheral(forFolded folded: String) -> CBPeripheral? {
+        lock.lock(); defer { lock.unlock() }
+        for (k, v) in rows where foldIdentity(k) == folded { return v.peripheral }
+        return nil
     }
     /// Drop anything not seen in the last 30 s, mirroring svc_scan's own TTL.
     func snapshot() -> [(String, Row)] {
@@ -59,7 +81,7 @@ let devices = Devices()
 // MARK: - Bluetooth
 
 final class BLE: NSObject, CBCentralManagerDelegate {
-    private var mgr: CBCentralManager!
+    private(set) var mgr: CBCentralManager!
     private(set) var ready = false
 
     func start() { mgr = CBCentralManager(delegate: self, queue: nil) }
@@ -114,6 +136,16 @@ final class BLE: NSObject, CBCentralManagerDelegate {
         return out
     }
 
+    func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
+        gatt.connected(p)
+    }
+    func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
+        gatt.failedToConnect(p, error)
+    }
+    func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
+        gatt.disconnected(p, error)
+    }
+
     func centralManager(_ c: CBCentralManager, didDiscover p: CBPeripheral,
                         advertisementData d: [String: Any], rssi: NSNumber) {
         // -127 is CoreBluetooth's "no reading", not a very distant device.
@@ -123,7 +155,234 @@ final class BLE: NSObject, CBCentralManagerDelegate {
                      .init(rssi: r,
                            connectable: (d[CBAdvertisementDataIsConnectable] as? Bool) ?? false,
                            adv: rebuildAdv(d),
-                           at: Date()))
+                           at: Date(),
+                           peripheral: p))
+    }
+}
+
+
+// MARK: - GATT
+//
+// Scanning and GATT share this one process on purpose, and not for tidiness:
+// two CBCentralManagers in separate processes do not coexist. With the scanner
+// running, a second one saw ZERO devices; with it stopped, forty. The C6 has
+// the same shape — one radio serving both — so the constraint is the hardware's,
+// not the host's (PHASE5-ANALYSIS §11.11).
+//
+// Everything here is driven by an explicit request. Nothing connects on its own,
+// ever: a connection transmits, and on the board that means Remote ID hears
+// nothing for the duration.
+
+/// Names for the handful of characteristics the result screen reads out. The
+/// full SIG list is thousands of entries and belongs in a file, not in code.
+let KNOWN: [String: String] = [
+    "2A29": "manufacturer", "2A24": "model", "2A25": "serial",
+    "2A26": "firmware", "2A27": "hardware", "2A28": "software",
+    "2A50": "pnp", "2A19": "battery", "2A00": "name", "2A01": "appearance",
+]
+
+final class Gatt: NSObject, CBPeripheralDelegate {
+    private(set) var lines: [String] = []
+    private var target: CBPeripheral?
+    private var seq = 0
+    private var pendingSvcs = 0
+    private var reads = 0, readsDone = 0
+    private var finished = false
+    private var notifying: CBCharacteristic?
+    private weak var central: CBCentralManager?
+    private var deadline: DispatchWorkItem?
+
+    var busy: Bool { target != nil }
+
+    private func emit(_ s: String) { lines.append("G\t\(seq)\t" + s); writeGatt() }
+    private func state(_ s: String) { emit("state\t\(s)") }
+
+    func begin(_ p: CBPeripheral, central c: CBCentralManager, seq n: Int) {
+        cancel(silent: true)
+        lines = []; seq = n; finished = false
+        reads = 0; readsDone = 0; pendingSvcs = 0
+        target = p; central = c
+        p.delegate = self
+        state("connecting")
+        c.connect(p, options: nil)
+
+        // blecent's own connect timeout is 30 s and a device that is not
+        // connectable simply never answers, so the wait has to be bounded or
+        // the UI hangs on a device that left the room.
+        let d = DispatchWorkItem { [weak self] in
+            guard let s = self, s.target === p, !s.finished else { return }
+            s.fail("timeout", "no answer")
+        }
+        deadline = d
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: d)
+    }
+
+    func cancel(silent: Bool = false) {
+        deadline?.cancel(); deadline = nil
+        if let p = target {
+            if let n = notifying { p.setNotifyValue(false, for: n) }
+            central?.cancelPeripheralConnection(p)
+        }
+        notifying = nil; target = nil
+        if !silent && !finished { finished = true; state("cancelled") }
+    }
+
+    /// Fail a request we never even started, so every request gets an answer.
+    func reject(seq n: Int, kind: String, text: String) {
+        cancel(silent: true)
+        lines = []; seq = n; finished = false
+        fail(kind, text)
+    }
+
+    func fail(_ kind: String, _ text: String) {
+        guard !finished else { return }
+        finished = true
+        emit("err\t\(kind)\t\(text)")
+        state("failed")
+        cancel(silent: true)
+    }
+
+    func connected(_ p: CBPeripheral) {
+        guard p === target else { return }
+        state("discovering")
+        p.discoverServices(nil)
+    }
+
+    func failedToConnect(_ p: CBPeripheral, _ e: Error?) {
+        guard p === target else { return }
+        fail("connect", e?.localizedDescription ?? "refused")
+    }
+
+    func disconnected(_ p: CBPeripheral, _ e: Error?) {
+        guard p === target, !finished else { return }
+        fail("dropped", e?.localizedDescription ?? "link lost")
+    }
+
+    // MARK: CBPeripheralDelegate
+
+    func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
+        if let e = error { fail("discover", e.localizedDescription); return }
+        let svcs = p.services ?? []
+        guard !svcs.isEmpty else { fail("discover", "no services"); return }
+        pendingSvcs = svcs.count
+        for s in svcs {
+            emit("svc\t\(s.uuid.uuidString)")
+            p.discoverCharacteristics(nil, for: s)
+        }
+    }
+
+    func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
+        for c in s.characteristics ?? [] {
+            var props = ""
+            if c.properties.contains(.read)   { props += "R" }
+            if c.properties.contains(.write) ||
+               c.properties.contains(.writeWithoutResponse) { props += "W" }
+            if c.properties.contains(.notify) ||
+               c.properties.contains(.indicate) { props += "N" }
+            emit("chr\t\(s.uuid.uuidString)\t\(c.uuid.uuidString)\t\(props)")
+
+            // Only the characteristics the result screen names are read. Reading
+            // everything on a chatty device is dozens of round trips at the
+            // PERIPHERAL's connection interval, which is what makes a walk take
+            // seconds rather than milliseconds.
+            if KNOWN[c.uuid.uuidString] != nil, c.properties.contains(.read) {
+                reads += 1
+                p.readValue(for: c)
+            }
+        }
+        pendingSvcs -= 1
+        if pendingSvcs <= 0 {
+            state("reading")
+            emit("progress\t\(readsDone)\t\(reads)")
+            if reads == 0 { complete() }
+            // A device may simply never answer a read it advertised as readable.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+                guard let s = self, s.target === p, !s.finished else { return }
+                s.complete()
+            }
+        }
+    }
+
+    func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
+        let u = c.uuid.uuidString
+        if let e = error {
+            // This is the interesting failure: "insufficient authentication" is
+            // a device demanding a bond, and the app must say so rather than
+            // showing a blank field.
+            emit("readerr\t\(u)\t\(e.localizedDescription)")
+        } else if let v = c.value {
+            let hex = v.map { String(format: "%02x", $0) }.joined()
+            let name = KNOWN[u] ?? "-"
+            emit("val\t\(u)\t\(name)\t\(hex)")
+        }
+        if c === notifying { return }        // live values do not end the walk
+        readsDone += 1
+        emit("progress\t\(readsDone)\t\(reads)")
+        if readsDone >= reads { complete() }
+    }
+
+    private func complete() {
+        guard !finished else { return }
+        finished = true
+        state("done")
+        deadline?.cancel(); deadline = nil
+        if let p = target, notifying == nil {
+            // Read and drop. Holding the link open is what the analysis said not
+            // to do; the live view asks for it explicitly instead.
+            central?.cancelPeripheralConnection(p)
+            target = nil
+        }
+    }
+
+    /// Subscribe to a characteristic and keep the link up while the live screen
+    /// is in front. This is the one case that justifies holding a connection.
+    func live(_ uuid: String) {
+        guard let p = target ?? nil, let svcs = p.services else { return }
+        for s in svcs {
+            for c in s.characteristics ?? [] where c.uuid.uuidString == uuid {
+                notifying = c
+                finished = false
+                p.setNotifyValue(true, for: c)
+                state("live")
+                return
+            }
+        }
+    }
+
+    private func writeGatt() {
+        let text = lines.joined(separator: "\n") + "\n"
+        let tmp = gattPath + ".tmp"
+        try? text.write(toFile: tmp, atomically: false, encoding: .utf8)
+        try? FileManager.default.removeItem(atPath: gattPath)
+        try? FileManager.default.moveItem(atPath: tmp, toPath: gattPath)
+    }
+}
+let gatt = Gatt()
+
+// MARK: - request channel
+
+var lastSeq = -1
+func pollCommand(_ central: CBCentralManager) {
+    guard let text = try? String(contentsOfFile: cmdPath, encoding: .utf8) else { return }
+    for raw in text.split(separator: "\n") {
+        let f = raw.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        guard f.count >= 3, f[0] == "REQ", let n = Int(f[1]), n != lastSeq else { continue }
+        lastSeq = n
+        switch f[2] {
+        case "connect":
+            guard f.count >= 4 else { continue }
+            guard let p = devices.peripheral(forFolded: f[3]) else {
+                // The row aged out of the scan table between the tap and the
+                // request. Report it as a failure rather than silently doing
+                // nothing, or the UI waits forever on a device that has gone.
+                gatt.reject(seq: n, kind: "gone", text: "no longer in range")
+                continue
+            }
+            gatt.begin(p, central: central, seq: n)
+        case "cancel": gatt.cancel()
+        case "live":   if f.count >= 4 { gatt.live(f[3]) }
+        default: break
+        }
     }
 }
 
@@ -216,13 +475,7 @@ func writeFeed() {
     lines += scanWiFi()
 
     for (key, row) in devices.snapshot() {
-        // Fold the 128-bit CoreBluetooth identifier down to six bytes. This is
-        // an identity for deduplication, NOT a BD_ADDR — macOS never discloses
-        // one — so the feed marks it and the app must not call it an address.
-        var h: UInt64 = 0xcbf29ce484222325
-        for b in key.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
-        let a = (0..<6).map { UInt8(truncatingIfNeeded: h >> (8 * UInt64($0))) }
-        let addr = a.map { String(format: "%02x", $0) }.joined()
+        let addr = foldIdentity(key)
         let adv = row.adv.map { String(format: "%02x", $0) }.joined()
         lines.append("B\t\(addr)\t\(row.rssi)\t\(row.connectable ? 1 : 0)\t\(adv)")
     }
@@ -237,5 +490,10 @@ func writeFeed() {
 }
 
 Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { _ in writeFeed() }
+// Requests are polled far faster than the feed: a tap on "connect" that took
+// two seconds to be noticed would read as a dead button.
+Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
+    if let c = ble.mgr { pollCommand(c) }
+}
 writeFeed()
 RunLoop.main.run()
