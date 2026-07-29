@@ -332,8 +332,12 @@ int main(int argc, char **argv)
     long limit = 0;
     bool smoke = false, audit = false, shot_wide = false;
     const char *shot_app = NULL, *shot_out = NULL;
-    int tap_x[8], tap_y[8], tap_n = 0, tap_wait[8];
-    int dx1 = -1, dy1 = -1, dx2 = -1, dy2 = -1;
+    /* One ordered list of gestures: --tap and --drag are applied in the order
+     * they appear on the command line. They used to be two separate phases with
+     * every drag before every tap, which meant a drag meant for a pushed view
+     * was applied to the list that was still on screen. */
+    struct { bool drag; int x1, y1, x2, y2, wait; } act[12];
+    int act_n = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) limit = strtol(argv[i + 1], NULL, 10);
         if (!strcmp(argv[i], "--smoke")) smoke = true;
@@ -349,15 +353,20 @@ int main(int argc, char **argv)
         /* --drag x1,y1,x2,y2 is a real finger: press, move in steps, release.
          * A scroll cannot be tested with a tap, and the bug being guarded here
          * is precisely that a refresh threw the scroll away. */
-        if (!strcmp(argv[i], "--drag") && i + 1 < argc)
-            sscanf(argv[i + 1], "%d,%d,%d,%d", &dx1, &dy1, &dx2, &dy2);
+        if (!strcmp(argv[i], "--drag") && i + 1 < argc && act_n < 12) {
+            act[act_n].drag = true; act[act_n].wait = 300;
+            sscanf(argv[i + 1], "%d,%d,%d,%d,%d", &act[act_n].x1, &act[act_n].y1,
+                   &act[act_n].x2, &act[act_n].y2, &act[act_n].wait);
+            act_n++;
+        }
         /* --tap x,y[,waitframes] taps before capturing, so a screenshot can
          * reach a tab or a second-level view instead of only ever the first
          * screen. Repeatable: a GATT walk is a row, a button and a modal. */
-        if (!strcmp(argv[i], "--tap") && i + 1 < argc && tap_n < 8) {
-            tap_wait[tap_n] = 400;
-            sscanf(argv[i + 1], "%d,%d,%d", &tap_x[tap_n], &tap_y[tap_n], &tap_wait[tap_n]);
-            tap_n++;
+        if (!strcmp(argv[i], "--tap") && i + 1 < argc && act_n < 12) {
+            act[act_n].drag = false; act[act_n].wait = 400;
+            sscanf(argv[i + 1], "%d,%d,%d",
+                   &act[act_n].x1, &act[act_n].y1, &act[act_n].wait);
+            act_n++;
         }
     }
 
@@ -395,24 +404,24 @@ int main(int argc, char **argv)
         /* Enough frames for the app's own timers to have run at least once —
          * a scanner that fills its list on a 1 s tick is blank before that. */
         for (int f = 0; f < 700; f++) { sim_tick(); usleep(2000); }
-        if (dx1 >= 0) {
-            os_ui_sim_touch(dx1, dy1, true);
-            for (int f = 0; f < 12; f++) { sim_tick(); usleep(2000); }
-            for (int step = 1; step <= 24; step++) {
-                os_ui_sim_touch(dx1 + (dx2 - dx1) * step / 24,
-                                dy1 + (dy2 - dy1) * step / 24, true);
-                for (int f = 0; f < 3; f++) { sim_tick(); usleep(2000); }
+        for (int t = 0; t < act_n; t++) {
+            if (act[t].drag) {
+                os_ui_sim_touch(act[t].x1, act[t].y1, true);
+                for (int f = 0; f < 12; f++) { sim_tick(); usleep(2000); }
+                for (int step = 1; step <= 24; step++) {
+                    os_ui_sim_touch(act[t].x1 + (act[t].x2 - act[t].x1) * step / 24,
+                                    act[t].y1 + (act[t].y2 - act[t].y1) * step / 24, true);
+                    for (int f = 0; f < 3; f++) { sim_tick(); usleep(2000); }
+                }
+                os_ui_sim_touch(act[t].x2, act[t].y2, false);
+            } else {
+                os_ui_sim_touch(act[t].x1, act[t].y1, true);
+                for (int f = 0; f < 40; f++) { sim_tick(); usleep(2000); }
+                os_ui_sim_touch(act[t].x1, act[t].y1, false);
             }
-            os_ui_sim_touch(dx2, dy2, false);
-            for (int f = 0; f < 200; f++) { sim_tick(); usleep(2000); }
+            for (int f = 0; f < act[t].wait; f++) { sim_tick(); usleep(2000); }
         }
 
-        for (int t = 0; t < tap_n; t++) {
-            os_ui_sim_touch(tap_x[t], tap_y[t], true);
-            for (int f = 0; f < 40; f++) { sim_tick(); usleep(2000); }
-            os_ui_sim_touch(tap_x[t], tap_y[t], false);
-            for (int f = 0; f < tap_wait[t]; f++) { sim_tick(); usleep(2000); }
-        }
         if (!os_ui_sim_screenshot(shot_out)) { printf("E shot: write failed\n"); return 1; }
         /* Largest scroll offset anywhere on screen. Reading it back beats any
          * attempt to spot a scrollbar in the pixels, and it is what the

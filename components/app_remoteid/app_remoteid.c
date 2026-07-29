@@ -843,7 +843,16 @@ static void detail_create(lv_obj_t *root)
 
     char buf[96];
     lv_obj_t *title = lv_label_create(root);
-    lv_label_set_text(title, a->uas_id[0] ? a->uas_id : T(T_UNKNOWN));
+    if (a->uas_id[0]) {
+        lv_label_set_text(title, a->uas_id);
+    } else {
+        /* Same rule as the list: an aircraft heard only through a Location
+         * message has no identity yet, and its address is more use than the
+         * word "unknown". The two screens disagreed until this was fixed. */
+        snprintf(buf, sizeof buf, "%02X:%02X:%02X:%02X:%02X:%02X",
+                 a->addr[0], a->addr[1], a->addr[2], a->addr[3], a->addr[4], a->addr[5]);
+        lv_label_set_text(title, buf);
+    }
     lv_obj_set_style_text_font(title, &aether_display_28, LV_PART_MAIN);
     lv_obj_set_style_text_color(title, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
