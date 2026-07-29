@@ -35,6 +35,9 @@
 #include "os_core.h"
 #include "os_i18n.h"
 #include "svc_gnss.h"
+#include "aether_font.h"
+#include "rid_table.h"
+#include "svc_scan.h"
 #include "svc_tiles.h"
 
 #define MAPS_ROOT   "/sdcard/maps"
@@ -274,6 +277,7 @@ static int        s_zoom = 14;
 static bool       s_followed;                          /* centred on the fix once */
 static lv_obj_t  *s_stage;
 static lv_obj_t  *s_marker;
+static lv_obj_t  *s_air;      /* aircraft and their tracks, drawn over the tiles */
 static lv_obj_t  *s_hint;
 static lv_obj_t  *s_zlabel;
 static lv_timer_t *s_timer;
@@ -322,6 +326,120 @@ static void check_tiles_present(void)
 }
 
 /* Lay the visible tiles out around the centre and blit whatever the card has. */
+
+/* ------------------------------------------------------- aircraft overlay
+ *
+ * Remote ID aircraft, drawn over the tiles by the same projection the tiles
+ * use. One transparent object with a draw callback rather than an lv_line per
+ * aircraft: the track is up to 128 points that move every second, and a
+ * polyline object would have to be rebuilt each time anyway.
+ *
+ * They are drawn here rather than in a map of app_remoteid's own so that an
+ * aircraft inherits the pan, the zoom and the cached tiles that already work.
+ */
+static void draw_aircraft(lv_event_t *ev)
+{
+    lv_obj_t *cv = lv_event_get_target(ev);
+    lv_layer_t *layer = lv_event_get_layer(ev);
+    lv_area_t a;
+    lv_obj_get_coords(cv, &a);
+
+    const rid_table_t *t = svc_scan_aircraft();
+    if (t->n == 0) return;
+
+    double ppt = tile_screen_px();
+    double cx = lon_to_tilex(s_lon, s_zoom);
+    double cy = lat_to_tiley(s_lat, s_zoom);
+    int32_t vw = lv_area_get_width(&a), vh = lv_area_get_height(&a);
+
+    for (size_t i = 0; i < t->n; i++) {
+        const rid_aircraft_t *ac = &t->e[i];
+        if (!rid_has_position(ac)) continue;
+
+        /* The track first, so the marker sits on top of its own line. */
+        rid_point_t pts[RID_TRACK_POINTS];
+        size_t n = rid_track_read(ac, pts, RID_TRACK_POINTS);
+        if (n >= 2) {
+            lv_draw_line_dsc_t l;
+            lv_draw_line_dsc_init(&l);
+            l.color = lv_color_hex(0xe5484d);
+            l.width = 3;
+            l.opa   = LV_OPA_80;
+            l.round_start = l.round_end = 1;
+            for (size_t k = 1; k < n; k++) {
+                double x0 = (lon_to_tilex(pts[k-1].lon, s_zoom) - cx) * ppt + vw / 2.0;
+                double y0 = (lat_to_tiley(pts[k-1].lat, s_zoom) - cy) * ppt + vh / 2.0;
+                double x1 = (lon_to_tilex(pts[k].lon,   s_zoom) - cx) * ppt + vw / 2.0;
+                double y1 = (lat_to_tiley(pts[k].lat,   s_zoom) - cy) * ppt + vh / 2.0;
+                l.p1.x = (float)(a.x1 + x0); l.p1.y = (float)(a.y1 + y0);
+                l.p2.x = (float)(a.x1 + x1); l.p2.y = (float)(a.y1 + y1);
+                lv_draw_line(layer, &l);
+            }
+        }
+
+        double mx = (lon_to_tilex(ac->odid.Location.Longitude, s_zoom) - cx) * ppt + vw / 2.0;
+        double my = (lat_to_tiley(ac->odid.Location.Latitude,  s_zoom) - cy) * ppt + vh / 2.0;
+        /* Off screen after a pan: skip rather than draw at the edge, which
+         * would claim the aircraft is somewhere it is not. */
+        if (mx < -40 || my < -40 || mx > vw + 40 || my > vh + 40) continue;
+
+        int32_t px = a.x1 + (int32_t)lround(mx);
+        int32_t py = a.y1 + (int32_t)lround(my);
+
+        lv_draw_rect_dsc_t d;
+        lv_draw_rect_dsc_init(&d);
+        d.bg_color    = lv_color_hex(0xe5484d);
+        d.bg_opa      = LV_OPA_COVER;
+        d.radius      = LV_RADIUS_CIRCLE;
+        d.border_color = lv_color_hex(0xffffff);
+        d.border_width = 3;
+        d.border_opa   = LV_OPA_COVER;
+        lv_area_t m = { px - 10, py - 10, px + 10, py + 10 };
+        lv_draw_rect(layer, &d, &m);
+
+        /* A stub in the direction of travel: a drone's heading is the thing a
+         * still marker cannot show, and it is in every Location message. */
+        if (ac->odid.Location.Direction <= 360.0f) {
+            double rad = (ac->odid.Location.Direction - 90.0) * M_PI / 180.0;
+            lv_draw_line_dsc_t h;
+            lv_draw_line_dsc_init(&h);
+            h.color = lv_color_hex(0xffffff);
+            h.width = 3;
+            h.round_start = h.round_end = 1;
+            h.p1.x = (float)px; h.p1.y = (float)py;
+            h.p2.x = (float)(px + cos(rad) * 26.0);
+            h.p2.y = (float)(py + sin(rad) * 26.0);
+            lv_draw_line(layer, &h);
+        }
+
+        if (ac->uas_id[0]) {
+            lv_draw_label_dsc_t lab;
+            lv_draw_label_dsc_init(&lab);
+            lab.text  = ac->uas_id;
+            lab.font  = &aether_font_16;
+            lab.color = lv_color_hex(0xffffff);
+            lv_area_t la = { px + 16, py - 10, px + 240, py + 10 };
+            lv_draw_label(layer, &lab, &la);
+        }
+    }
+}
+
+static void draw(void);
+
+/* Centre the map on a point, for another app to hand over to. Applied on the
+ * next create when Maps is not up, which is the normal case: the caller opens
+ * Maps immediately afterwards. */
+static bool   s_focus_pending;
+static double s_focus_lat, s_focus_lon;
+
+void app_maps_focus(double lat, double lon)
+{
+    s_focus_lat = lat;
+    s_focus_lon = lon;
+    s_focus_pending = true;
+    if (s_stage) { s_lat = lat; s_lon = lon; s_focus_pending = false; draw(); }
+}
+
 static void draw(void)
 {
     if (!s_stage) return;
@@ -410,6 +528,10 @@ static void draw(void)
     } else {
         lv_obj_add_flag(s_marker, LV_OBJ_FLAG_HIDDEN);
     }
+
+    /* The overlay projects with the same numbers the tiles just used, so it
+     * has to be invalidated by the same function that moved them. */
+    if (s_air) lv_obj_invalidate(s_air);
 
     tiles_stats_t ts;
     svc_tiles_stats(&ts);
@@ -576,6 +698,18 @@ static void on_create(lv_obj_t *root)
     lv_obj_remove_flag(s_marker, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(s_marker, LV_OBJ_FLAG_HIDDEN);
 
+    /* Aircraft go above the tiles and the own-position marker, and below the
+     * controls, so a zoom button is never hidden under a drone. */
+    s_air = lv_obj_create(s_stage);
+    lv_obj_set_size(s_air, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_opa(s_air, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_air, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_air, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(s_air, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_air, draw_aircraft, LV_EVENT_DRAW_MAIN, NULL);
+
+    if (s_focus_pending) { s_lat = s_focus_lat; s_lon = s_focus_lon; s_focus_pending = false; }
+
     /* controls */
     round_btn(s_stage, LV_SYMBOL_PLUS, zoom_cb, (void *)(intptr_t)1);
     lv_obj_align(lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1),
@@ -627,7 +761,7 @@ static void on_destroy(void)
     cache_clear();
     memset(s_dsc, 0, sizeof(s_dsc));
     memset(s_pool, 0, sizeof(s_pool));
-    s_stage = s_marker = s_hint = s_zlabel = NULL;
+    s_stage = s_marker = s_hint = s_zlabel = s_air = NULL;
     s_followed = false;
 }
 

@@ -19,6 +19,7 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "app_maps.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
@@ -804,6 +805,16 @@ static void note(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg)
 
 /* --------------------------------------------------------------- detail */
 
+static double s_map_lat, s_map_lon;
+
+static void map_open(lv_event_t *ev)
+{
+    LV_UNUSED(ev);
+    os_haptic_tick();
+    app_maps_focus(s_map_lat, s_map_lon);
+    os_app_open("maps");
+}
+
 static void detail_create(lv_obj_t *root)
 {
     lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
@@ -939,6 +950,27 @@ static void detail_create(lv_obj_t *root)
     }
     snprintf(buf, sizeof buf, "%lu", (unsigned long)a->msg_count);
     kv(g, T(T_MSGS), buf, 0xe6edf3);
+
+    /* Handing the aircraft to Maps rather than drawing a second map here: the
+     * one that exists already has the tiles, the pan and the zoom. Offered only
+     * when there is a position to centre on. */
+    if (rid_has_position(a)) {
+        static double s_go_lat, s_go_lon;
+        s_go_lat = o->Location.Latitude;
+        s_go_lon = o->Location.Longitude;
+        lv_obj_t *b = lv_button_create(root);
+        lv_obj_set_width(b, LV_PCT(100));
+        lv_obj_set_height(b, 50);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x1f3b63), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(b, map_open, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *bl = lv_label_create(b);
+        lv_label_set_text(bl, T(T_MAP));
+        lv_obj_set_style_text_color(bl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
+        lv_obj_center(bl);
+        s_map_lat = s_go_lat;
+        s_map_lon = s_go_lon;
+    }
 
     note(root, T(T_ONLY_BLE), 0x2b2412, 0xd9c18a);
 }

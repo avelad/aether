@@ -151,3 +151,34 @@ machinery. That is the single most valuable screen here, and the reference agree
 
 Steps 1–4 need no hardware. Step 5 is the hardware gate, and it is where the
 four-technology claim gets tested.
+
+---
+
+## 7. Aircraft are drawn on the map that already exists
+
+`app_remoteid`'s detail hands over to `app_maps` through `app_maps_focus()`
+rather than carrying a map of its own. The mockup in §5 showed a dedicated map
+screen; building it that way would have meant a second copy of the tile pool,
+the Web Mercator projection, the pan and the zoom — all of which `app_maps` has
+and all of which an aircraft should inherit.
+
+The overlay is one transparent object with a draw callback, not an `lv_line`
+per aircraft: a track is up to 128 points that move every second, and a polyline
+object would be rebuilt on every one of them anyway. It draws the track, the
+marker, a stub in the direction of travel — a heading is the one thing a still
+marker cannot show, and it is in every Location message — and the UAS ID.
+
+### One consequence worth naming rather than discovering
+
+`svc_scan` is currently **started and stopped by whichever app is open**. That
+is a simulator convenience: on the board it means a radio switching on because
+somebody opened Maps. So `app_maps` deliberately neither starts nor stops it —
+it only reads. The practical effect today is that aircraft appear on the map
+while the scanner is running, and freeze at their last known position when
+Remote ID is closed. Nothing is invented and nothing is lost, but a track stops
+growing.
+
+**The real answer is a background service governed by the control centre**, the
+way the Remote ID and Meshtastic toggles were always meant to work (ROADMAP
+Phase 1). Refcounting the two consumers would be the wrong fix for the right
+symptom.
