@@ -339,6 +339,91 @@ static void swatch_cb(lv_event_t *e)
 
 /* --- detail views --- */
 
+/* ----------------------------------------------------------- mirroring
+ *
+ * Every tile and slider in the control centre has a twin on some Settings
+ * screen, and the shade opens OVER that screen. So changing brightness, the
+ * ringer, rotation lock, GPS or a background service from the shade left the
+ * widget underneath showing the old value: two controls disagreeing about one
+ * setting, with the stale one looking authoritative.
+ *
+ * A screen registers what it mirrors and one timer puts them right. Writing is
+ * untouched — this only ever reads the truth and moves the widget to match.
+ */
+typedef enum { MIRROR_SWITCH, MIRROR_SLIDER, MIRROR_DROPDOWN } mirror_kind_t;
+
+typedef struct {
+    lv_obj_t     *obj;
+    mirror_kind_t kind;
+    int         (*read)(void);   /* the truth: 0/1, a slider value, or an index */
+} mirror_t;
+
+#define MIRROR_MAX 8
+static mirror_t    s_mirror[MIRROR_MAX];
+static int         s_mirror_n;
+static lv_timer_t *s_mirror_timer;
+
+static void mirror_apply(lv_timer_t *t)
+{
+    (void)t;
+    for (int i = 0; i < s_mirror_n; i++) {
+        lv_obj_t *o = s_mirror[i].obj;
+        if (!o) continue;
+        /* Never argue with a finger. A slider being dragged, or a dropdown with
+         * its list open, is the user mid-decision. */
+        if (lv_obj_has_state(o, LV_STATE_PRESSED)) continue;
+        int v = s_mirror[i].read();
+        switch (s_mirror[i].kind) {
+        case MIRROR_SWITCH:
+            /* add/remove_state emits no VALUE_CHANGED, so this cannot loop back
+             * into the handler that writes the setting. */
+            if (v) lv_obj_add_state(o, LV_STATE_CHECKED);
+            else   lv_obj_remove_state(o, LV_STATE_CHECKED);
+            break;
+        case MIRROR_SLIDER:
+            if (lv_slider_get_value(o) != v) lv_slider_set_value(o, v, LV_ANIM_OFF);
+            break;
+        case MIRROR_DROPDOWN:
+            if (lv_dropdown_is_open(o)) continue;
+            if ((int)lv_dropdown_get_selected(o) != v)
+                lv_dropdown_set_selected(o, (uint32_t)v);
+            break;
+        }
+    }
+}
+
+static void mirror_gone(lv_event_t *e)
+{
+    (void)e;
+    if (s_mirror_timer) { lv_timer_delete(s_mirror_timer); s_mirror_timer = NULL; }
+    s_mirror_n = 0;
+}
+
+/* Call once per detail screen, after its widgets exist. `parent` is the screen
+ * whose deletion tears the mirroring down. */
+static void mirror_start(lv_obj_t *parent)
+{
+    if (s_mirror_n == 0) return;
+    mirror_apply(NULL);                    /* right from the first frame */
+    s_mirror_timer = lv_timer_create(mirror_apply, 400, NULL);
+    lv_obj_add_event_cb(parent, mirror_gone, LV_EVENT_DELETE, NULL);
+}
+
+static void mirror_add(lv_obj_t *obj, mirror_kind_t kind, int (*read)(void))
+{
+    if (s_mirror_n >= MIRROR_MAX) return;
+    s_mirror[s_mirror_n++] = (mirror_t){obj, kind, read};
+}
+
+/* Readers. Each returns what the widget should be showing right now. */
+static int rd_rid(void)    { return os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT); }
+static int rd_mesh(void)   { return os_svc_enabled(OS_SVC_MESH, OS_SVC_MESH_DFLT); }
+static int rd_bright(void) { return os_power_brightness(); }
+static int rd_rotlock(void){ return os_ui_rotation_locked(); }
+static int rd_volume(void) { return os_audio_volume(); }
+static int rd_ringer(void) { return (int)os_audio_ringer(); }
+static int rd_gps(void)    { return svc_gnss_enabled(); }
+
 static void display_detail(lv_obj_t *root)
 {
     lv_obj_t *c = detail_root(root);
@@ -349,6 +434,7 @@ static void display_detail(lv_obj_t *root)
     lv_slider_set_range(slider, 5, 100);
     lv_slider_set_value(slider, os_power_brightness(), LV_ANIM_OFF);
     lv_obj_add_event_cb(slider, brightness_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    mirror_add(slider, MIRROR_SLIDER, rd_bright);
 
     lv_obj_t *to = ctl_row(c, T(T_SCREEN_OFF));
     lv_obj_t *dd = lv_dropdown_create(to);
@@ -374,8 +460,10 @@ static void display_detail(lv_obj_t *root)
 
     lv_obj_t *lr = ctl_row(c, D(D_ROTLOCK));
     lv_obj_t *lsw = lv_switch_create(lr);
-    if (os_ui_rotation_locked()) lv_obj_add_state(lsw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(lsw, rotlock_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    mirror_add(lsw, MIRROR_SWITCH, rd_rotlock);
+
+    mirror_start(c);
 }
 
 static void home_detail(lv_obj_t *root)
@@ -934,6 +1022,7 @@ static void sound_detail(lv_obj_t *root)
     lv_slider_set_range(vol, 0, 100);
     lv_slider_set_value(vol, os_audio_volume(), LV_ANIM_OFF);
     lv_obj_add_event_cb(vol, volume_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    mirror_add(vol, MIRROR_SLIDER, rd_volume);
 
     lv_obj_t *rr = ctl_row(c, D(D_RINGER));
     lv_obj_t *rd = lv_dropdown_create(rr);
@@ -943,9 +1032,15 @@ static void sound_detail(lv_obj_t *root)
     lv_dropdown_set_options(rd, opts);
     lv_dropdown_set_selected(rd, (uint32_t)os_audio_ringer());
     lv_obj_add_event_cb(rd, ringer_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    mirror_add(rd, MIRROR_DROPDOWN, rd_ringer);
 
+    /* No early return here: the haptic rows are what is absent, not the rest of
+     * the screen. It used to `return`, which quietly skipped everything added
+     * below it — mirror_start() among them, so the volume and ringer stopped
+     * following the control centre on any device without an actuator. */
     if (!os_haptic_available()) {
         info_row(c, D(D_HAPTIC), D(D_NO_HAPTIC));
+        mirror_start(c);
         return;
     }
 
@@ -965,6 +1060,8 @@ static void sound_detail(lv_obj_t *root)
     lv_slider_set_range(str, 0, 100);
     lv_slider_set_value(str, os_haptic_strength(), LV_ANIM_OFF);
     lv_obj_add_event_cb(str, haptic_str_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    mirror_start(c);
 }
 
 /* --- background services (the control centre's other two toggles) --- */
@@ -980,50 +1077,21 @@ static void mesh_bg_cb(lv_event_t *e)
                        lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 
-/* The same two flags are switchable from the control centre, which can be
- * pulled down OVER this screen. Without this the switch under the shade kept
- * showing the old position, and the two disagreed about the same setting. */
-static lv_obj_t  *s_sw_rid, *s_sw_mesh;
-static lv_timer_t *s_svc_sync;
-
-static void svc_sync_set(lv_obj_t *sw, bool on)
-{
-    if (!sw) return;
-    /* Programmatic only: add/remove_state does not emit VALUE_CHANGED, so this
-     * cannot loop back into the handler that writes the flag. */
-    if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
-    else    lv_obj_remove_state(sw, LV_STATE_CHECKED);
-}
-
-static void svc_sync(lv_timer_t *t)
-{
-    (void)t;
-    svc_sync_set(s_sw_rid,  os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT));
-    svc_sync_set(s_sw_mesh, os_svc_enabled(OS_SVC_MESH, OS_SVC_MESH_DFLT));
-}
-
-static void svc_detail_gone(lv_event_t *e)
-{
-    (void)e;
-    if (s_svc_sync) { lv_timer_delete(s_svc_sync); s_svc_sync = NULL; }
-    s_sw_rid = s_sw_mesh = NULL;
-}
-
 static void services_detail(lv_obj_t *root)
 {
     lv_obj_t *c = detail_root(root);
 
     lv_obj_t *r1 = ctl_row(c, D(D_RID_BG));
-    s_sw_rid = lv_switch_create(r1);
-    lv_obj_add_event_cb(s_sw_rid, rid_bg_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_t *s1 = lv_switch_create(r1);
+    lv_obj_add_event_cb(s1, rid_bg_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    mirror_add(s1, MIRROR_SWITCH, rd_rid);
 
     lv_obj_t *r2 = ctl_row(c, D(D_MESH_BG));
-    s_sw_mesh = lv_switch_create(r2);
-    lv_obj_add_event_cb(s_sw_mesh, mesh_bg_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_t *s2 = lv_switch_create(r2);
+    lv_obj_add_event_cb(s2, mesh_bg_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    mirror_add(s2, MIRROR_SWITCH, rd_mesh);
 
-    svc_sync(NULL);                       /* correct from the first frame */
-    s_svc_sync = lv_timer_create(svc_sync, 400, NULL);
-    lv_obj_add_event_cb(c, svc_detail_gone, LV_EVENT_DELETE, NULL);
+    mirror_start(c);
 }
 
 /* --- GNSS detail --- */
@@ -1053,6 +1121,7 @@ static void gnss_detail(lv_obj_t *root)
 
     lv_obj_t *er = ctl_row(c, D(D_GPS_EN));
     lv_obj_t *sw = lv_switch_create(er);
+    mirror_add(sw, MIRROR_SWITCH, rd_gps);
     if (svc_gnss_enabled()) lv_obj_add_state(sw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw, gps_en_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
@@ -1111,6 +1180,8 @@ static void gnss_detail(lv_obj_t *root)
         lv_label_set_text(l, D(LBL[i]));
         lv_obj_center(l);
     }
+
+    mirror_start(c);
 }
 
 /* --- Maps detail --- */

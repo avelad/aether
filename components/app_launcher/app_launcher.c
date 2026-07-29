@@ -297,12 +297,12 @@ static const char *const WHY_SD[OS_LANG_COUNT] = {
     [OS_LANG_PT] = "Precisa de um cartão microSD. Insira um e tente de novo — esta app guarda lá os seus ficheiros.",
 };
 static const char *const WHY_GPS[OS_LANG_COUNT] = {
-    [OS_LANG_EN] = "GPS is switched off. Turn it on in the control centre — pull down from the top.",
-    [OS_LANG_ES] = "El GPS está desactivado. Actívalo en el centro de control: desliza hacia abajo desde arriba.",
-    [OS_LANG_FR] = "Le GPS est désactivé. Activez-le dans le centre de contrôle : balayez vers le bas depuis le haut.",
-    [OS_LANG_DE] = "GPS ist ausgeschaltet. Schalten Sie es im Kontrollzentrum ein — von oben nach unten wischen.",
-    [OS_LANG_IT] = "Il GPS è disattivato. Attivalo nel centro di controllo: scorri verso il basso dall'alto.",
-    [OS_LANG_PT] = "O GPS está desligado. Ligue-o no centro de controlo — deslize para baixo a partir do topo.",
+    [OS_LANG_EN] = "The GNSS receiver is switched off. Turn it on in the control centre, or in Settings > GNSS.",
+    [OS_LANG_ES] = "El receptor GNSS está desactivado. Actívalo en el centro de control o en Ajustes > GNSS.",
+    [OS_LANG_FR] = "Le récepteur GNSS est désactivé. Activez-le dans le centre de contrôle ou dans Réglages > GNSS.",
+    [OS_LANG_DE] = "Der GNSS-Empfänger ist ausgeschaltet. Schalten Sie ihn im Kontrollzentrum ein oder unter Einstellungen > GNSS.",
+    [OS_LANG_IT] = "Il ricevitore GNSS è disattivato. Attivalo nel centro di controllo o in Impostazioni > GNSS.",
+    [OS_LANG_PT] = "O recetor GNSS está desligado. Ligue-o no centro de controlo ou em Definições > GNSS.",
 };
 static const char *const WHY_RID[OS_LANG_COUNT] = {
     [OS_LANG_EN] = "The Remote ID receiver is switched off, so nothing is listening for aircraft. Turn it on in the control centre, or in Settings > Background services.",

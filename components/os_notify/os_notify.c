@@ -8,7 +8,25 @@
 #include <string.h>
 
 #include "nvs.h"
+#include "os_i18n.h"
 #include "os_ui.h"
+
+/* The one user-visible string in this file. It was an English literal, so the
+ * shade said "No notifications" on a device set to Spanish. */
+enum { N_EMPTY, N_COUNT };
+static const char *const STR[OS_LANG_COUNT][N_COUNT] = {
+    [OS_LANG_EN] = {"No notifications"},
+    [OS_LANG_ES] = {"Sin notificaciones"},
+    [OS_LANG_FR] = {"Aucune notification"},
+    [OS_LANG_DE] = {"Keine Mitteilungen"},
+    [OS_LANG_IT] = {"Nessuna notifica"},
+    [OS_LANG_PT] = {"Sem notificações"},
+};
+static const char *T(int id)
+{
+    const char *s = STR[os_i18n_lang()][id];
+    return s ? s : STR[OS_LANG_EN][id];
+}
 
 #define OS_NOTE_MAX       16
 #define OS_NOTE_ID_LEN    20
@@ -430,7 +448,7 @@ void os_notify_open_shade(void)
 
     if (s_count == 0) {
         lv_obj_t *empty = lv_label_create(panel);
-        lv_label_set_text(empty, "No notifications");
+        lv_label_set_text(empty, T(N_EMPTY));
         lv_obj_set_style_text_color(empty, lv_color_hex(0x7d8590), LV_PART_MAIN);
         return;
     }
