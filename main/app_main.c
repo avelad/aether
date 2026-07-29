@@ -42,6 +42,7 @@
 #include "app_maps.h"
 #include "app_music.h"
 #include "app_recorder.h"
+#include "app_remoteid.h"
 #include "app_ble.h"
 #include "app_wifi.h"
 #include "app_settings.h"
@@ -80,6 +81,7 @@ static void start_shell(void)
     app_music_register();
     app_recorder_register();
     app_files_register();
+    app_remoteid_register();
     app_ble_register();
     app_wifi_register();
     app_settings_register();

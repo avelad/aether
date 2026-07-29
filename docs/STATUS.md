@@ -38,12 +38,22 @@ exists is the **listening infrastructure** that came out of its analysis:
 | `svc_gatt` — the request/response class §11.7 wanted | a real iPhone, byte-for-byte fixture |
 | `app_ble`, `app_wifi` | screenshots against real air |
 
-**Remote ID itself has no code at all:**
+**Remote ID: the receiving half is now built and reads a real transmitter.**
+See [PHASE5-REMOTEID.md](PHASE5-REMOTEID.md). Built since: `odid` (vendored
+libopendroneid plus our container recogniser), `rid_table` (aircraft keyed by
+UAS ID, ODID accumulated, tracks) and `app_remoteid` (list and detail). Its
+fixtures are advertisements captured off the air, and a drone broadcasting
+Remote ID is routed to the aircraft table and kept out of `app_ble`.
+
+**What is still missing is everything with a radio in it:**
 
 - `coproc/firmware-c6` — **does not exist.** No sniffer, no dual-mode, no image.
-- `rid_link` — the SDIO protocol. Does not exist. `svc_gatt` proved the shape a
-  request/response class needs, but nothing carries it yet.
-- `opendroneid`, `aircraft_store`, `svc_rid`, `app_remoteid` — none exist.
+  Without it only BLE 4 legacy is reachable, which is what the Mac gives us.
+- `rid_link` — the C6↔P4 protocol. The reference implementation has a proven one
+  (COBS + CRC-16, with OTA-over-link); nothing of it is ported yet.
+- The map overlay: aircraft marker and track over `app_maps`.
+- `svc_rid` as a service in its own right — today `svc_scan` owns the aircraft
+  table because it owns the feed.
 - The **mode switch**: first-boot question, Settings toggle, C6 reboot on change.
 - The **Wi-Fi setup flow** the analysis called previously under-scoped — scan
   list, password entry, saved credentials, reconnect, forget — plus generalising
