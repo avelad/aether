@@ -37,7 +37,7 @@
 enum {
     T_NAME, T_DISPLAY, T_BRIGHTNESS, T_SCREEN_OFF, T_ROTATION, T_AUTO,
     T_SOUND, T_POWER, T_HOME, T_HOME_BG, T_LANGUAGE, T_NOTIFS, T_ABOUT,
-    T_SOON, T_LOCK, T_LOCK_EN, T_LOCK_PIN, T_SAVE, T_CLEAR,
+    T_LOCK, T_LOCK_EN, T_LOCK_PIN, T_SAVE, T_CLEAR,
     T_NETWORK, T_NET_CONN, T_NET_NA,
     T_PIN_HELP, T_PIN_BAD, T_PIN_OK,
     T_MODEL, T_SCREENRES, T_GATEWAY, T_NETMASK,
@@ -47,7 +47,7 @@ enum {
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
     [OS_LANG_EN] = {"Settings", "Display", "Brightness", "Screen off", "Rotation",
                     "Auto", "Sound & haptics", "Power & battery", "Home & wallpaper",
-                    "Background", "Language", "Notifications", "About", "Coming soon",
+                    "Background", "Language", "Notifications", "About",
                     "Lock screen", "Enable lock", "PIN (6 digits)", "Save", "Clear",
                     "Network", "Connected", "Not available",
                     "Enter a 6-digit PIN", "PIN must be 6 digits", "PIN saved",
@@ -57,7 +57,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Device name", "Also used as the hostname on the network."},
     [OS_LANG_ES] = {"Ajustes", "Pantalla", "Brillo", "Apagar pantalla", "Rotación",
                     "Auto", "Sonido y háptica", "Energía y batería", "Inicio y fondo",
-                    "Fondo", "Idioma", "Notificaciones", "Acerca de", "Próximamente",
+                    "Fondo", "Idioma", "Notificaciones", "Acerca de",
                     "Bloqueo", "Activar bloqueo", "PIN (6 dígitos)", "Guardar", "Borrar",
                     "Red", "Conectado", "No disponible",
                     "Introduce un PIN de 6 dígitos", "El PIN debe tener 6 dígitos",
@@ -67,7 +67,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Nombre del dispositivo", "También se usa como nombre de host en la red."},
     [OS_LANG_FR] = {"Réglages", "Affichage", "Luminosité", "Extinction écran", "Rotation",
                     "Auto", "Son et vibreur", "Alimentation et batterie", "Accueil et fond",
-                    "Fond", "Langue", "Notifications", "À propos", "Bientôt disponible",
+                    "Fond", "Langue", "Notifications", "À propos",
                     "Écran de verrouillage", "Activer le verrouillage", "PIN (6 chiffres)",
                     "Enregistrer", "Effacer", "Réseau", "Connecté", "Non disponible",
                     "Saisissez un PIN à 6 chiffres", "Le PIN doit comporter 6 chiffres",
@@ -77,7 +77,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Nom de l'appareil", "Sert aussi de nom d'hôte sur le réseau."},
     [OS_LANG_DE] = {"Einstellungen", "Anzeige", "Helligkeit", "Bildschirm aus", "Drehung",
                     "Auto", "Ton und Haptik", "Energie und Akku", "Start und Hintergrund",
-                    "Hintergrund", "Sprache", "Mitteilungen", "Über", "Demnächst",
+                    "Hintergrund", "Sprache", "Mitteilungen", "Über",
                     "Sperrbildschirm", "Sperre aktivieren", "PIN (6 Ziffern)", "Speichern",
                     "Löschen", "Netzwerk", "Verbunden", "Nicht verfügbar",
                     "6-stelligen PIN eingeben", "PIN muss 6 Ziffern haben", "PIN gespeichert",
@@ -87,7 +87,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Gerätename", "Wird auch als Hostname im Netzwerk verwendet."},
     [OS_LANG_IT] = {"Impostazioni", "Schermo", "Luminosità", "Spegnimento schermo",
                     "Rotazione", "Auto", "Suono e vibrazione", "Alimentazione e batteria",
-                    "Home e sfondo", "Sfondo", "Lingua", "Notifiche", "Info", "Prossimamente",
+                    "Home e sfondo", "Sfondo", "Lingua", "Notifiche", "Info",
                     "Schermata di blocco", "Attiva blocco", "PIN (6 cifre)", "Salva",
                     "Cancella", "Rete", "Connesso", "Non disponibile",
                     "Inserisci un PIN di 6 cifre", "Il PIN deve avere 6 cifre", "PIN salvato",
@@ -97,7 +97,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Nome del dispositivo", "Usato anche come nome host in rete."},
     [OS_LANG_PT] = {"Definições", "Ecrã", "Brilho", "Desligar ecrã", "Rotação",
                     "Auto", "Som e vibração", "Energia e bateria", "Início e fundo",
-                    "Fundo", "Idioma", "Notificações", "Acerca de", "Brevemente",
+                    "Fundo", "Idioma", "Notificações", "Acerca de",
                     "Ecrã de bloqueio", "Ativar bloqueio", "PIN (6 dígitos)", "Guardar",
                     "Limpar", "Rede", "Ligado", "Não disponível",
                     "Introduza um PIN de 6 dígitos", "O PIN deve ter 6 dígitos",
@@ -976,8 +976,37 @@ static void rid_bg_cb(lv_event_t *e)
 }
 static void mesh_bg_cb(lv_event_t *e)
 {
-    os_svc_set_enabled("mesh_bg",
+    os_svc_set_enabled(OS_SVC_MESH,
                        lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+
+/* The same two flags are switchable from the control centre, which can be
+ * pulled down OVER this screen. Without this the switch under the shade kept
+ * showing the old position, and the two disagreed about the same setting. */
+static lv_obj_t  *s_sw_rid, *s_sw_mesh;
+static lv_timer_t *s_svc_sync;
+
+static void svc_sync_set(lv_obj_t *sw, bool on)
+{
+    if (!sw) return;
+    /* Programmatic only: add/remove_state does not emit VALUE_CHANGED, so this
+     * cannot loop back into the handler that writes the flag. */
+    if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    else    lv_obj_remove_state(sw, LV_STATE_CHECKED);
+}
+
+static void svc_sync(lv_timer_t *t)
+{
+    (void)t;
+    svc_sync_set(s_sw_rid,  os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT));
+    svc_sync_set(s_sw_mesh, os_svc_enabled(OS_SVC_MESH, OS_SVC_MESH_DFLT));
+}
+
+static void svc_detail_gone(lv_event_t *e)
+{
+    (void)e;
+    if (s_svc_sync) { lv_timer_delete(s_svc_sync); s_svc_sync = NULL; }
+    s_sw_rid = s_sw_mesh = NULL;
 }
 
 static void services_detail(lv_obj_t *root)
@@ -985,19 +1014,16 @@ static void services_detail(lv_obj_t *root)
     lv_obj_t *c = detail_root(root);
 
     lv_obj_t *r1 = ctl_row(c, D(D_RID_BG));
-    lv_obj_t *s1 = lv_switch_create(r1);
-    if (os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT)) lv_obj_add_state(s1, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(s1, rid_bg_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    s_sw_rid = lv_switch_create(r1);
+    lv_obj_add_event_cb(s_sw_rid, rid_bg_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *r2 = ctl_row(c, D(D_MESH_BG));
-    lv_obj_t *s2 = lv_switch_create(r2);
-    if (os_svc_enabled("mesh_bg", false)) lv_obj_add_state(s2, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(s2, mesh_bg_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    s_sw_mesh = lv_switch_create(r2);
+    lv_obj_add_event_cb(s_sw_mesh, mesh_bg_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *note = lv_label_create(c);
-    lv_label_set_text(note, T(T_SOON));   /* the services themselves land in Phase 5/6 */
-    lv_obj_set_style_text_color(note, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(note, 8, LV_PART_MAIN);
+    svc_sync(NULL);                       /* correct from the first frame */
+    s_svc_sync = lv_timer_create(svc_sync, 400, NULL);
+    lv_obj_add_event_cb(c, svc_detail_gone, LV_EVENT_DELETE, NULL);
 }
 
 /* --- GNSS detail --- */

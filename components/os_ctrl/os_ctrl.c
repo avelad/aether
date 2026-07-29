@@ -81,8 +81,8 @@ static void gps_cb(lv_event_t *e)
 }
 static void mesh_cb(lv_event_t *e)
 {
-    bool on = !os_svc_enabled("mesh_bg", false);
-    os_svc_set_enabled("mesh_bg", on);
+    bool on = !os_svc_enabled(OS_SVC_MESH, OS_SVC_MESH_DFLT);
+    os_svc_set_enabled(OS_SVC_MESH, on);
     style_tile(lv_event_get_target(e), LV_SYMBOL_WIFI, T(L_MESH), on, 0x7048e8);
 }
 
@@ -187,7 +187,7 @@ void os_ctrl_build(lv_obj_t *parent)
                os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT), 0x2f9e44);
     lv_obj_t *mesh = make_tile(r2, mesh_cb);
     style_tile(mesh, LV_SYMBOL_WIFI, T(L_MESH),
-               os_svc_enabled("mesh_bg", false), 0x7048e8);
+               os_svc_enabled(OS_SVC_MESH, OS_SVC_MESH_DFLT), 0x7048e8);
 
     lv_obj_t *r3 = make_row(box);
     lv_obj_t *gps = make_tile(r3, gps_cb);

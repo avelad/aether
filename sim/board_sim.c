@@ -12,6 +12,8 @@
  *   - GNSS replays a canned NMEA capture, so GPS Info and Maps have a fix;
  *   - the battery reports a plausible, slowly-draining charge.
  */
+#include <sys/stat.h>
+#include <stdlib.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -57,9 +59,21 @@ bool board_screen_flush(int x1, int y1, int x2, int y2, const void *px)
 void board_backlight_on(void) {}
 bool board_touch_read(int *x, int *y) { (void)x; (void)y; return false; }
 
-/* --- microSD: a directory on the host -------------------------------- */
-bool board_sd_mounted(void) { return true; }
-bool board_sd_poll(void) { return true; }
+/* --- microSD: a directory on the host --------------------------------
+ *
+ * "Mounted" follows whether that directory exists, rather than being hardwired
+ * true. It was hardwired, which meant the no-card state — the SD-gated tiles
+ * and everything that explains them — could not be reached in the simulator at
+ * all, and so had never once been looked at. Point AETHER_SIM_SD at a path
+ * that is not there to get it. */
+static bool sd_present(void)
+{
+    const char *p = getenv("AETHER_SIM_SD");
+    struct stat st;
+    return stat(p ? p : "/sdcard", &st) == 0 && S_ISDIR(st.st_mode);
+}
+bool board_sd_mounted(void) { return sd_present(); }
+bool board_sd_poll(void)    { return sd_present(); }
 bool board_sd_usage(uint64_t *total, uint64_t *freeb)
 {
     if (total) *total = 32ULL * 1000 * 1000 * 1000;

@@ -276,6 +276,112 @@ static void tile_released_cb(lv_event_t *e)
     if (s_drag_cell) drag_commit();
 }
 
+/* --- why a dimmed app will not open -------------------------------------
+ *
+ * A dimmed tile that does nothing when tapped leaves the user to guess. Two
+ * standing banners across the top of Home used to carry this instead, which
+ * was the wrong shape: they were there whether or not you had tried anything,
+ * they listed apps you might not care about, they cost a strip of the grid
+ * permanently, and there was never one for Remote ID at all.
+ *
+ * So: say it when it is asked, about the app that was asked about. Five
+ * seconds, or a tap anywhere — including on the message, because the first
+ * instinct on a phone-shaped thing is to tap what just appeared. */
+
+static const char *const WHY_SD[OS_LANG_COUNT] = {
+    [OS_LANG_EN] = "Needs a microSD card. Insert one and try again — this app keeps its files there.",
+    [OS_LANG_ES] = "Necesita una tarjeta microSD. Inserta una y vuelve a intentarlo: esta app guarda ahí sus archivos.",
+    [OS_LANG_FR] = "Nécessite une carte microSD. Insérez-en une et réessayez : cette app y garde ses fichiers.",
+    [OS_LANG_DE] = "Benötigt eine microSD-Karte. Legen Sie eine ein und versuchen Sie es erneut — diese App speichert dort ihre Dateien.",
+    [OS_LANG_IT] = "Richiede una scheda microSD. Inseriscine una e riprova: questa app vi conserva i suoi file.",
+    [OS_LANG_PT] = "Precisa de um cartão microSD. Insira um e tente de novo — esta app guarda lá os seus ficheiros.",
+};
+static const char *const WHY_GPS[OS_LANG_COUNT] = {
+    [OS_LANG_EN] = "GPS is switched off. Turn it on in the control centre — pull down from the top.",
+    [OS_LANG_ES] = "El GPS está desactivado. Actívalo en el centro de control: desliza hacia abajo desde arriba.",
+    [OS_LANG_FR] = "Le GPS est désactivé. Activez-le dans le centre de contrôle : balayez vers le bas depuis le haut.",
+    [OS_LANG_DE] = "GPS ist ausgeschaltet. Schalten Sie es im Kontrollzentrum ein — von oben nach unten wischen.",
+    [OS_LANG_IT] = "Il GPS è disattivato. Attivalo nel centro di controllo: scorri verso il basso dall'alto.",
+    [OS_LANG_PT] = "O GPS está desligado. Ligue-o no centro de controlo — deslize para baixo a partir do topo.",
+};
+static const char *const WHY_RID[OS_LANG_COUNT] = {
+    [OS_LANG_EN] = "The Remote ID receiver is switched off, so nothing is listening for aircraft. Turn it on in the control centre, or in Settings > Background services.",
+    [OS_LANG_ES] = "El receptor Remote ID está desactivado, así que nada está escuchando aeronaves. Actívalo en el centro de control o en Ajustes > Servicios en segundo plano.",
+    [OS_LANG_FR] = "Le récepteur Remote ID est désactivé : rien n'écoute les aéronefs. Activez-le dans le centre de contrôle ou dans Réglages > Services en arrière-plan.",
+    [OS_LANG_DE] = "Der Remote-ID-Empfänger ist ausgeschaltet, es hört also nichts auf Luftfahrzeuge. Schalten Sie ihn im Kontrollzentrum ein oder unter Einstellungen > Hintergrunddienste.",
+    [OS_LANG_IT] = "Il ricevitore Remote ID è disattivato, quindi nulla è in ascolto degli aeromobili. Attivalo nel centro di controllo o in Impostazioni > Servizi in background.",
+    [OS_LANG_PT] = "O recetor Remote ID está desligado, por isso nada está à escuta de aeronaves. Ligue-o no centro de controlo ou em Definições > Serviços em segundo plano.",
+};
+
+static lv_obj_t   *s_why;
+static lv_timer_t *s_why_timer;
+
+static void why_close(void)
+{
+    if (s_why_timer) { lv_timer_delete(s_why_timer); s_why_timer = NULL; }
+    if (s_why) { lv_obj_delete(s_why); s_why = NULL; }
+}
+static void why_timeout(lv_timer_t *t) { (void)t; why_close(); }
+static void why_tap(lv_event_t *e)     { (void)e; why_close(); }
+
+static void why_show(const os_app_t *a)
+{
+    why_close();
+    const char *const *tbl = a->needs_sd  && !board_sd_mounted()   ? WHY_SD
+                           : a->needs_gps && !svc_gnss_enabled()   ? WHY_GPS
+                           : WHY_RID;
+    const char *msg = tbl[os_i18n_lang()] ? tbl[os_i18n_lang()] : tbl[OS_LANG_EN];
+
+    /* On the top layer so it covers the shade too, and so a Home rebuild —
+     * which the SD and GPS pollers do — cannot delete it mid-read. */
+    s_why = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(s_why, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(s_why, lv_color_hex(0x000000), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_why, LV_OPA_50, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_why, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_why, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(s_why, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(s_why, why_tap, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *card = lv_obj_create(s_why);
+    lv_obj_set_width(card, LV_PCT(84));
+    lv_obj_set_height(card, LV_SIZE_CONTENT);
+    lv_obj_center(card);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x1c2128), LV_PART_MAIN);
+    lv_obj_set_style_border_color(card, lv_color_hex(0x30363d), LV_PART_MAIN);
+    lv_obj_set_style_border_width(card, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(card, 14, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(card, 18, LV_PART_MAIN);
+    lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(card, why_tap, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *title = lv_label_create(card);
+    lv_label_set_text(title, a->name());
+    /* lv_layer_top() does not inherit the theme font, so every label here has
+     * to name it or it draws boxes for the accented characters. */
+    lv_obj_set_style_text_font(title, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(title, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    lv_obj_t *l = lv_label_create(card);
+    lv_label_set_text(l, msg);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_obj_set_style_text_font(l, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xadbac7), LV_PART_MAIN);
+    lv_obj_align_to(l, title, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 10);
+
+    s_why_timer = lv_timer_create(why_timeout, 5000, NULL);
+    lv_timer_set_repeat_count(s_why_timer, 1);
+}
+
+static void gated_cb(lv_event_t *e)
+{
+    if (s_drag_moved) { s_drag_moved = false; return; }
+    os_haptic_tick();
+    why_show((const os_app_t *)lv_event_get_user_data(e));
+}
+
 static void tile_cb(lv_event_t *e)
 {
     /* LVGL raises CLICKED on the release that ends a drag — press and release
@@ -286,50 +392,8 @@ static void tile_cb(lv_event_t *e)
 }
 
 /* Shown when there is no card: the SD-backed apps are dimmed and unusable. */
-static const char *const NOSD[OS_LANG_COUNT] = {
-    [OS_LANG_EN] = "No microSD — Files, Music, Recorder, Camera and Gallery are unavailable",
-    [OS_LANG_ES] = "Sin microSD — Archivos, Música, Grabadora, Cámara y Galería no están disponibles",
-    [OS_LANG_FR] = "Pas de microSD — Fichiers, Musique, Dictaphone, Appareil photo et Galerie indisponibles",
-    [OS_LANG_DE] = "Keine microSD — Dateien, Musik, Rekorder, Kamera und Galerie nicht verfügbar",
-    [OS_LANG_IT] = "Nessuna microSD — File, Musica, Registratore, Fotocamera e Galleria non disponibili",
-    [OS_LANG_PT] = "Sem microSD — Ficheiros, Música, Gravador, Câmara e Galeria indisponíveis",
-};
 
-static const char *const NOGPS[OS_LANG_COUNT] = {
-    [OS_LANG_EN] = "GPS is off — GPS Info and Maps are unavailable. Turn it on in the control centre.",
-    [OS_LANG_ES] = "GPS desactivado — Info GPS y Mapas no están disponibles. Actívalo en el centro de control.",
-    [OS_LANG_FR] = "GPS désactivé — Info GPS et Cartes indisponibles. Activez-le dans le centre de contrôle.",
-    [OS_LANG_DE] = "GPS aus — GPS-Info und Karten nicht verfügbar. Im Kontrollzentrum einschalten.",
-    [OS_LANG_IT] = "GPS disattivato — Info GPS e Mappe non disponibili. Attivalo nel centro di controllo.",
-    [OS_LANG_PT] = "GPS desligado — Info GPS e Mapas indisponíveis. Ative-o no centro de controlo.",
-};
 
-static void banner(lv_obj_t *root, const char *const table[])
-{
-    const char *msg = table[os_i18n_lang()] ? table[os_i18n_lang()] : table[OS_LANG_EN];
-    lv_obj_t *b = lv_obj_create(root);
-    lv_obj_set_width(b, LV_PCT(92));
-    lv_obj_set_height(b, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(b, lv_color_hex(0x3b2300), LV_PART_MAIN);
-    lv_obj_set_style_border_color(b, lv_color_hex(0x8a5a00), LV_PART_MAIN);
-    lv_obj_set_style_border_width(b, 1, LV_PART_MAIN);
-    lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(b, 9, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(b, 8, LV_PART_MAIN);
-    lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(b, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
-
-    lv_obj_t *ic = lv_label_create(b);
-    lv_label_set_text(ic, LV_SYMBOL_WARNING);
-    lv_obj_set_style_text_color(ic, lv_color_hex(0xe3902b), LV_PART_MAIN);
-
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, msg);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-    lv_obj_set_flex_grow(l, 1);
-    lv_obj_set_style_text_color(l, lv_color_hex(0xf0d9a8), LV_PART_MAIN);
-}
 
 static void on_create(lv_obj_t *root)
 {
@@ -386,8 +450,13 @@ static void on_create(lv_obj_t *root)
         bool gated = (a->needs_sd && !board_sd_mounted()) ||
                      (a->needs_gps && !svc_gnss_enabled()) ||
                      (a->needs_rid && !os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT));
-        if (gated) lv_obj_set_style_opa(cell, LV_OPA_40, LV_PART_MAIN);
-        else lv_obj_add_event_cb(cell, tile_cb, LV_EVENT_CLICKED, (void *)a->id);
+        if (gated) {
+            lv_obj_set_style_opa(cell, LV_OPA_40, LV_PART_MAIN);
+            /* Still tappable — it explains itself instead of opening. */
+            lv_obj_add_event_cb(cell, gated_cb, LV_EVENT_CLICKED, (void *)a);
+        } else {
+            lv_obj_add_event_cb(cell, tile_cb, LV_EVENT_CLICKED, (void *)a->id);
+        }
 
         /* Rearranging works on gated tiles too: not being able to move an icon
          * because the card is out would be baffling. */
@@ -417,8 +486,6 @@ static void on_create(lv_obj_t *root)
         lv_obj_set_style_text_color(label, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     }
 
-    if (!board_sd_mounted()) banner(root, NOSD);
-    if (!svc_gnss_enabled()) banner(root, NOGPS);
 
     s_timer = lv_timer_create(tick_cb, 1000, NULL);
     tick_cb(NULL);
@@ -426,6 +493,7 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    why_close();
     drag_end();   /* the ghost lives on lv_layer_top and outlives the root */
     if (s_timer != NULL) {
         lv_timer_delete(s_timer);

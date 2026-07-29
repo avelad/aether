@@ -33,10 +33,40 @@ does not copy.
 string literal there would pin the app to whatever language was active when the
 file was written.
 
-Optional gates: `.needs_sd` hides the app while no card is mounted,
-`.needs_gps` while the receiver is off. Use them only when the app is genuinely
-useless without that hardware — the Compass reads a magnetometer and works with
-no GPS at all, so it sets neither.
+### Gates
+
+Three optional flags say the app cannot work right now:
+
+| Flag | Unavailable while | Turned on in |
+|---|---|---|
+| `.needs_sd`  | no microSD is mounted | (insert a card) |
+| `.needs_gps` | the GNSS receiver is switched off | control centre |
+| `.needs_rid` | the Remote ID receiver is switched off | control centre, or Settings › Background services |
+
+Use them only when the app is genuinely useless without that thing — the Compass
+reads a magnetometer and works with no GPS at all, so it sets none of them.
+
+A gated app is **dimmed on Home and refuses to open**: `os_app_open()` returns
+without switching, and the launcher tile is drawn at 40 % opacity. Tapping it
+shows a five-second explanation naming the app and where to turn the thing on,
+dismissed by a tap anywhere. Add a flag and that message appears for free — but
+only if you also add the reason text to `WHY_*` in `app_launcher.c`, which is
+the one thing that is not automatic.
+
+`.needs_rid` is the only one whose underlying state is a stored *preference*
+rather than hardware, so two things follow that the other two do not need:
+
+- **The default is ON** (`OS_SVC_RID_DFLT`). Read it through
+  `os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT)`, never by reading NVS directly —
+  NVS cannot tell "never set" from "set to 0" without checking the return code,
+  and getting that wrong means a factory-fresh device silently does not listen.
+- **`os_core` starts and stops `svc_scan` when it changes**, and sends you Home
+  if you are inside an app that needs it. An app must not start or stop the
+  service itself; a map has no business switching a radio on.
+
+If you add a fourth gate, it belongs in the same three places the existing ones
+are: `os_app_open()`, the launcher's `gated` expression, and `status_tick()`'s
+transition watch in `os_core.c`.
 
 ### Registering
 
