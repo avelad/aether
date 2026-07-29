@@ -1236,7 +1236,6 @@ static void on_create(lv_obj_t *root)
     s_root = root;
     s_was_wide = lv_display_get_horizontal_resolution(NULL) >
                  lv_display_get_vertical_resolution(NULL);
-    svc_scan_start();
     build_face(root);
     lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
     if (s_tick) lv_timer_delete(s_tick);
@@ -1246,7 +1245,6 @@ static void on_create(lv_obj_t *root)
 static void on_destroy(void)
 {
     if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
-    svc_scan_stop();
     rows_reset();
     s_root = NULL; s_list = NULL; s_count = NULL;
 }

@@ -437,7 +437,7 @@ void app_maps_focus(double lat, double lon)
     s_focus_lat = lat;
     s_focus_lon = lon;
     s_focus_pending = true;
-    if (s_stage) { s_lat = lat; s_lon = lon; s_focus_pending = false; draw(); }
+    if (s_stage) { s_lat = lat; s_lon = lon; s_focus_pending = false; s_followed = true; draw(); }
 }
 
 static void draw(void)
@@ -613,6 +613,11 @@ static void prefetch_cb(lv_event_t *e)
 
 static void tick(lv_timer_t *t)
 {
+    /* Keep the aircraft moving while the map is up. The service itself is
+     * started at boot; this only drives its poll, and does not turn anything
+     * on. */
+    svc_scan_poll(lv_tick_get());
+
     (void)t;
     uint32_t gen = svc_tiles_generation();
     bool arrived = (gen != s_seen_gen);
@@ -708,7 +713,15 @@ static void on_create(lv_obj_t *root)
     lv_obj_remove_flag(s_air, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(s_air, draw_aircraft, LV_EVENT_DRAW_MAIN, NULL);
 
-    if (s_focus_pending) { s_lat = s_focus_lat; s_lon = s_focus_lon; s_focus_pending = false; }
+    if (s_focus_pending) {
+        s_lat = s_focus_lat;
+        s_lon = s_focus_lon;
+        s_focus_pending = false;
+        /* And do not let the first GNSS fix drag the map away from it a second
+         * later. Somebody asked to look at a particular place; "centre once on
+         * the first fix" is for when nobody did. */
+        s_followed = true;
+    }
 
     /* controls */
     round_btn(s_stage, LV_SYMBOL_PLUS, zoom_cb, (void *)(intptr_t)1);

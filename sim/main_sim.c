@@ -49,6 +49,7 @@
 #include "os_setup.h"
 #include "os_time.h"
 #include "os_ui.h"
+#include "svc_scan.h"
 
 void os_ui_sim_pump(void);
 void os_ui_sim_touch(int32_t x, int32_t y, bool pressed);
@@ -219,6 +220,10 @@ static void start_shell(void)
     os_lock_init();
     svc_tiles_init();
     svc_gnss_start();
+    /* The scanner is a service, not an app's side effect. Maps needs the
+     * aircraft table too, and a map has no business switching a radio on.
+     * On the board this belongs behind the control centre's toggle. */
+    svc_scan_start();
     svc_timer_init();
     svc_alarms_init();  /* alarms ring with the app closed */
 
@@ -428,7 +433,8 @@ int main(int argc, char **argv)
          * "refresh loses my place" bug is actually about. */
         int32_t worst = 0;
         walk_scroll(lv_screen_active(), &worst);
-        printf("I shot: scroll %d\n", (int)worst);
+        printf("I shot: scroll %d, aircraft %d\n", (int)worst,
+               (int)svc_scan_aircraft()->n);
 
         /* Depth is the only unambiguous answer to "which screen is this?".
          * Every pixel heuristic tried here produced a false positive: the
