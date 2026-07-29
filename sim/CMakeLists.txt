@@ -36,7 +36,10 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/maptile/*.c
                    ${ROOT}/components/scan_metrics/*.c
                    ${ROOT}/components/scan_table/*.c
-                   ${ROOT}/components/ble_adv/*.c)
+                   ${ROOT}/components/ble_adv/*.c
+                   ${ROOT}/components/rid_table/*.c
+                   ${ROOT}/components/odid/*.c
+                   ${ROOT}/components/odid/libopendroneid/opendroneid.c)
 
 # os_ui talks to MIPI-DSI; the simulator supplies its own with the same API.
 list(FILTER OS_SRC EXCLUDE REGEX "os_ui/os_ui\\.c$")
@@ -68,6 +71,9 @@ foreach(d ${COMPONENT_DIRS})
         target_include_directories(aether_sim PRIVATE ${d}/include)
     endif()
 endforeach()
+# libopendroneid is vendored upstream and keeps its own layout, so it is not
+# under an include/ directory and the loop above cannot find it.
+target_include_directories(aether_sim PRIVATE ${ROOT}/components/odid/libopendroneid)
 
 # SHELL: keeps CMake from deduplicating the two identical -include flags and
 # leaving the second path stranded as an input file.

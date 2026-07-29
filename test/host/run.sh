@@ -88,6 +88,21 @@ cc -std=c11 -Wall -Wextra -O1 \
    -o /tmp/aether_odid_test -lm
 /tmp/aether_odid_test
 
+# The aircraft table, and the rule that a drone stays out of the Bluetooth
+# scanner: the same advertisement must not be counted twice, and a drone 60 m up
+# is not a gadget with a distance estimate.
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/rid_table/include -I components/odid/include \
+   -I components/odid/libopendroneid -I components/svc_scan/include \
+   -I components/scan_table/include -I components/ble_adv/include \
+   -I components/scan_metrics/include \
+   test/host/test_rid_table.c components/rid_table/rid_table.c \
+   components/svc_scan/svc_scan.c components/odid/odid_container.c \
+   components/odid/libopendroneid/opendroneid.c components/scan_table/scan_table.c \
+   components/ble_adv/ble_adv.c components/scan_metrics/scan_metrics.c \
+   -o /tmp/aether_rid_test -lm
+/tmp/aether_rid_test
+
 # ble_adv is the only component that parses bytes from strangers: every length
 # inside an advertisement is attacker-controlled. The hostile payloads in its
 # test really do reach past the buffer when the bounds checks are removed, so

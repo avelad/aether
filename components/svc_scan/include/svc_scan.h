@@ -17,6 +17,7 @@
  */
 #pragma once
 
+#include "rid_table.h"
 #include "scan_table.h"
 
 #ifdef __cplusplus
@@ -28,6 +29,9 @@ extern "C" {
  * enough that "42 nearby" means now and not the last ten minutes. */
 #define SVC_SCAN_DEV_TTL_MS  30000
 #define SVC_SCAN_NET_TTL_MS  60000
+/* Longer for aircraft: a transmitter rotating through four technologies is out
+ * of a receiver's reach for minutes at a time without having gone anywhere. */
+#define SVC_SCAN_RID_TTL_MS  600000
 
 void svc_scan_start(void);
 void svc_scan_stop(void);
@@ -66,6 +70,11 @@ void svc_scan_poll(uint32_t now_ms);
  * functions below, which are the one sanctioned mutation. */
 const scan_dev_table_t *svc_scan_devices(void);
 const scan_net_table_t *svc_scan_networks(void);
+
+/* Aircraft broadcasting Remote ID. They are deliberately absent from the device
+ * table: a drone is not a gadget in a Bluetooth list, and the same
+ * advertisement must not be counted twice. */
+const rid_table_t *svc_scan_aircraft(void);
 
 void svc_scan_sort_devices(scan_sort_t how);
 void svc_scan_sort_networks(scan_sort_t how);

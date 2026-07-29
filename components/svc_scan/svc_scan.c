@@ -1,5 +1,8 @@
 #include "svc_scan.h"
 
+#include "odid_container.h"
+#include "rid_table.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +14,8 @@ static bool     s_active;
 static uint32_t s_last_poll_ms;
 static scan_source_t s_source = SCAN_SOURCE_NONE;
 static uint32_t s_other_band;
+static rid_table_t s_rid;
+static uint32_t s_rid_seen;
 
 /* ------------------------------------------------------------- host feed
  *
@@ -143,6 +148,19 @@ static void read_feed(uint32_t now_ms)
             size_t len = 0;
             if (field(line, 4, fld, sizeof fld)) len = parse_hex_blob(fld, raw, sizeof raw);
 
+            /* An aircraft broadcasting Remote ID is not a gadget in a list. It
+             * goes to the aircraft table and NOWHERE ELSE: leaving it in the
+             * device list would put a drone among somebody's earbuds, with a
+             * distance estimate that means nothing for something 60 m up. */
+            size_t odid_len = 0;
+            const uint8_t *odid = odid_from_ble_ad(raw, len, &odid_len);
+            if (odid) {
+                rid_table_ingest(&s_rid, addr, ODID_TECH_BLE_LEGACY,
+                                 (int8_t)rssi, 0, odid, odid_len, now_ms);
+                s_rid_seen++;
+                continue;
+            }
+
             /* Straight through the firmware's own parser — the bridge rebuilt
              * AD structures precisely so that this step stays real. */
             ble_adv_t adv;
@@ -172,6 +190,8 @@ void svc_scan_start(void)
     s_last_poll_ms = 0;
     s_other_band = 0;
     s_source = SCAN_SOURCE_NONE;
+    rid_table_reset(&s_rid);
+    s_rid_seen = 0;
     s_running = true;
 }
 
@@ -203,10 +223,13 @@ void svc_scan_poll(uint32_t now_ms)
 
     scan_dev_age(&s_dev, now_ms, SVC_SCAN_DEV_TTL_MS);
     scan_net_age(&s_net, now_ms, SVC_SCAN_NET_TTL_MS);
+    rid_table_expire(&s_rid, now_ms, SVC_SCAN_RID_TTL_MS);
 }
 
 const scan_dev_table_t *svc_scan_devices(void)  { return &s_dev; }
 const scan_net_table_t *svc_scan_networks(void) { return &s_net; }
+
+const rid_table_t *svc_scan_aircraft(void) { return &s_rid; }
 
 void svc_scan_sort_devices(scan_sort_t how)  { scan_dev_sort(&s_dev, how); }
 void svc_scan_sort_networks(scan_sort_t how) { scan_net_sort(&s_net, how); }
