@@ -168,6 +168,19 @@ object would be rebuilt on every one of them anyway. It draws the track, the
 marker, a stub in the direction of travel — a heading is the one thing a still
 marker cannot show, and it is in every Location message — and the UAS ID.
 
+### Verified against the real transmitter
+
+The marker, its white border and the heading stub all draw at the map centre
+after the hand-off, with the stub pointing north — which is what the Location
+message being decoded at that moment said (`Rumo 0°`). The map itself is black
+because there are no tiles cached for the middle of the Pacific, and it says so.
+
+**The track polyline is not yet verified.** It needs two distinct positions, and
+the ring deliberately skips a repeated fix; with a two-minute window every eight
+minutes, catching an aircraft that has actually moved between two received
+Location messages has not happened yet. The code path is the same one the marker
+proved, but that is an argument, not evidence.
+
 ### One consequence worth naming rather than discovering
 
 `svc_scan` is currently **started and stopped by whichever app is open**. That
