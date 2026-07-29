@@ -355,14 +355,17 @@ static void card_update(void)
     const rid_table_t *t = svc_scan_aircraft();
     const rid_aircraft_t *a = NULL;
     for (size_t i = 0; i < t->n; i++) {
-        const char *id = t->e[i].uas_id;
-        if (s_focus_id[0] && id[0] && strcmp(id, s_focus_id) == 0) { a = &t->e[i]; break; }
+        char key[ODID_ID_SIZE + 1];
+        rid_key(&t->e[i], key, sizeof key);
+        if (s_focus_id[0] && strcmp(key, s_focus_id) == 0) { a = &t->e[i]; break; }
     }
     /* No focus, or it has gone: hide rather than show a stale aircraft. */
     if (!a) { lv_obj_add_flag(s_card, LV_OBJ_FLAG_HIDDEN); return; }
     lv_obj_remove_flag(s_card, LV_OBJ_FLAG_HIDDEN);
 
-    lv_label_set_text(s_card_title, a->uas_id);
+    char key[ODID_ID_SIZE + 1];
+    rid_key(a, key, sizeof key);
+    lv_label_set_text(s_card_title, key);
 
     char buf[96];
     if (rid_has_position(a)) {

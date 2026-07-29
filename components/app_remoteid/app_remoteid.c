@@ -846,10 +846,7 @@ static void detail_build(lv_obj_t *root)
     const rid_aircraft_t *a = NULL;
     for (size_t i = 0; i < t->n; i++) {
         char key[ODID_ID_SIZE + 1];
-        if (t->e[i].uas_id[0]) snprintf(key, sizeof key, "%s", t->e[i].uas_id);
-        else snprintf(key, sizeof key, "%02X%02X%02X%02X%02X%02X",
-                      t->e[i].addr[0], t->e[i].addr[1], t->e[i].addr[2],
-                      t->e[i].addr[3], t->e[i].addr[4], t->e[i].addr[5]);
+        rid_key(&t->e[i], key, sizeof key);
         if (strcmp(key, s_detail_id) == 0) { a = &t->e[i]; break; }
     }
 
@@ -1022,10 +1019,7 @@ static const rid_aircraft_t *detail_find(void)
     const rid_table_t *t = svc_scan_aircraft();
     for (size_t i = 0; i < t->n; i++) {
         char key[ODID_ID_SIZE + 1];
-        if (t->e[i].uas_id[0]) snprintf(key, sizeof key, "%s", t->e[i].uas_id);
-        else snprintf(key, sizeof key, "%02X%02X%02X%02X%02X%02X",
-                      t->e[i].addr[0], t->e[i].addr[1], t->e[i].addr[2],
-                      t->e[i].addr[3], t->e[i].addr[4], t->e[i].addr[5]);
+        rid_key(&t->e[i], key, sizeof key);
         if (strcmp(key, s_detail_id) == 0) return &t->e[i];
     }
     return NULL;
@@ -1246,10 +1240,7 @@ static void sync_list(uint32_t now)
          * identity yet — Location does not carry one — and skipping it left the
          * header counting an aircraft the list refused to show. */
         char key[ODID_ID_SIZE + 1];
-        if (a->uas_id[0]) snprintf(key, sizeof key, "%s", a->uas_id);
-        else snprintf(key, sizeof key, "%02X%02X%02X%02X%02X%02X",
-                      a->addr[0], a->addr[1], a->addr[2],
-                      a->addr[3], a->addr[4], a->addr[5]);
+        rid_key(a, key, sizeof key);
 
         rrow_t *r = rrow_find(key);
         if (!r && s_row_n < RID_MAX) {

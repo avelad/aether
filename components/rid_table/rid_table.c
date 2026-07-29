@@ -7,6 +7,15 @@ static uint32_t since(uint32_t now, uint32_t then) { return now - then; }
 
 void rid_table_reset(rid_table_t *t) { if (t) memset(t, 0, sizeof *t); }
 
+void rid_key(const rid_aircraft_t *a, char *out, size_t cap)
+{
+    if (!out || cap == 0) return;
+    if (!a) { out[0] = '\0'; return; }
+    if (a->uas_id[0]) snprintf(out, cap, "%s", a->uas_id);
+    else snprintf(out, cap, "%02X%02X%02X%02X%02X%02X",
+                  a->addr[0], a->addr[1], a->addr[2], a->addr[3], a->addr[4], a->addr[5]);
+}
+
 rid_aircraft_t *rid_table_find(rid_table_t *t, const char *uas_id)
 {
     if (!t || !uas_id || !uas_id[0]) return NULL;

@@ -257,6 +257,32 @@ static void test_not_in_ble_list(void)
     remove(feed);
 }
 
+static void test_key(void)
+{
+    printf("One key across screens\n");
+
+    rid_table_t t; rid_table_reset(&t);
+    char k[ODID_ID_SIZE + 1];
+
+    /* Heard through a Location only: no identity, so the key is the address.
+     * The list, the detail and the map card each derived this inline and each
+     * drifted — the card matched nothing at all because it compared against the
+     * UAS ID alone, and an aircraft simply never appeared on it. */
+    rid_table_ingest(&t, A1, ODID_TECH_BLE_LEGACY, -29, 0, LOCATION, 25, 1000);
+    rid_key(&t.e[0], k, sizeof k);
+    seq(k, "DEADBEEF0001", "an unidentified aircraft is keyed by its address");
+
+    /* Then its Basic ID arrives and the key becomes the identity. */
+    rid_table_ingest(&t, A1, ODID_TECH_BLE_LEGACY, -29, 0, BASIC_ID, 25, 1100);
+    rid_key(&t.e[0], k, sizeof k);
+    seq(k, "TEST0000000000000001", "and by its UAS ID once it says one");
+
+    rid_key(NULL, k, sizeof k);
+    seq(k, "", "NULL aircraft yields an empty key, not a crash");
+    rid_key(&t.e[0], NULL, 8);       /* must not crash */
+    rid_key(&t.e[0], k, 0);
+}
+
 int main(void)
 {
     printf("rid_table host tests\n");
@@ -265,6 +291,7 @@ int main(void)
     test_track();
     test_expiry();
     test_degenerate();
+    test_key();
     test_not_in_ble_list();
 
     if (fails) { printf("%d FAILED\n", fails); return 1; }

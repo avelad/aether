@@ -99,6 +99,15 @@ size_t rid_table_expire(rid_table_t *t, uint32_t now_ms, uint32_t ttl_ms);
 
 rid_aircraft_t *rid_table_find(rid_table_t *t, const char *uas_id);
 
+/* The string that identifies an aircraft ACROSS SCREENS: its UAS ID when it has
+ * said one, its address until then.
+ *
+ * This exists because deriving it inline drifted three times — the list showed
+ * an aircraft the detail called unknown, and the map card silently matched
+ * nothing at all because it compared against the UAS ID alone. One function, so
+ * the list, the detail and the card cannot disagree again. */
+void rid_key(const rid_aircraft_t *a, char *out, size_t cap);
+
 /* Read the track oldest-first. The ring's own order is an implementation
  * detail; a map wants time order and must not index `track` directly. */
 size_t rid_track_read(const rid_aircraft_t *a, rid_point_t *out, size_t out_len);
