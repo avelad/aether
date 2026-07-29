@@ -763,7 +763,7 @@ static lv_obj_t *group(lv_obj_t *parent, const char *title)
     return g;
 }
 
-static void kv(lv_obj_t *parent, const char *k, const char *v, uint32_t color)
+static lv_obj_t *kv(lv_obj_t *parent, const char *k, const char *v, uint32_t color)
 {
     lv_obj_t *row = plain(parent);
     lv_obj_set_width(row, LV_PCT(100));
@@ -784,6 +784,7 @@ static void kv(lv_obj_t *parent, const char *k, const char *v, uint32_t color)
     lv_label_set_long_mode(vl, LV_LABEL_LONG_WRAP);
     lv_obj_set_flex_grow(vl, 1);
     lv_obj_set_style_text_align(vl, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    return vl;
 }
 
 static void note(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg)
@@ -805,17 +806,35 @@ static void note(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg)
 
 /* --------------------------------------------------------------- detail */
 
+static lv_obj_t *s_detail_root;
+static void detail_build(lv_obj_t *root);
+static uint8_t detail_shape(const rid_aircraft_t *a);
+
 static double s_map_lat, s_map_lon;
+
+/* The detail is live: an aircraft in flight changes every second, and a screen
+ * that froze at the moment it was opened would be quietly wrong. Rebuilding it
+ * each tick would throw away the scroll position — the complaint app_ble's list
+ * already earned — so the labels that change are kept and their text replaced.
+ *
+ * Only the values that a Location message moves are here. The identity, the
+ * classification and the operator do not change while an aircraft is in the
+ * air. */
+static lv_obj_t *s_v_status, *s_v_lat, *s_v_lon, *s_v_baro, *s_v_geo,
+                *s_v_height, *s_v_sh, *s_v_sv, *s_v_dir, *s_v_rssi,
+                *s_v_msgs, *s_v_seen;
+static lv_timer_t *s_detail_tick;
+static uint8_t     s_detail_shape;   /* which groups were built */
 
 static void map_open(lv_event_t *ev)
 {
     LV_UNUSED(ev);
     os_haptic_tick();
-    app_maps_focus(s_map_lat, s_map_lon);
+    app_maps_focus(s_map_lat, s_map_lon, s_detail_id);
     os_app_open("maps");
 }
 
-static void detail_create(lv_obj_t *root)
+static void detail_build(lv_obj_t *root)
 {
     lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
@@ -877,7 +896,7 @@ static void detail_create(lv_obj_t *root)
     }
     kv(g, T(T_TECH), odid_tech_name((odid_tech_t)a->tech), 0xc4b5fd);
     snprintf(buf, sizeof buf, "%d dBm", a->rssi);
-    kv(g, T(T_SIGNAL), buf, a->rssi > -60 ? 0x3fb950 : 0xe6edf3);
+    s_v_rssi = kv(g, T(T_SIGNAL), buf, a->rssi > -60 ? 0x3fb950 : 0xe6edf3);
 
     /* --- classification, only when the aircraft declared one --- */
     if (o->SystemValid && o->System.ClassificationType == ODID_CLASSIFICATION_TYPE_EU) {
@@ -893,19 +912,19 @@ static void detail_create(lv_obj_t *root)
     /* --- position and movement --- */
     if (o->LocationValid) {
         g = group(root, T(T_G_POS));
-        kv(g, T(T_STATUS), status_str(o->Location.Status),
+        s_v_status = kv(g, T(T_STATUS), status_str(o->Location.Status),
            o->Location.Status == ODID_STATUS_AIRBORNE ? 0x7ee2a0 :
            o->Location.Status == ODID_STATUS_EMERGENCY ? 0xff9d9d : 0xe6edf3);
-        fmt_coord(buf, sizeof buf, o->Location.Latitude);  kv(g, T(T_LAT), buf, 0xe6edf3);
-        fmt_coord(buf, sizeof buf, o->Location.Longitude); kv(g, T(T_LON), buf, 0xe6edf3);
-        fmt_1dp(buf, sizeof buf, o->Location.AltitudeBaro, "m"); kv(g, T(T_ALT_BARO), buf, 0xe6edf3);
-        fmt_1dp(buf, sizeof buf, o->Location.AltitudeGeo, "m");  kv(g, T(T_ALT_GEO), buf, 0xe6edf3);
-        fmt_1dp(buf, sizeof buf, o->Location.Height, "m");       kv(g, T(T_HEIGHT), buf, 0xe6edf3);
+        fmt_coord(buf, sizeof buf, o->Location.Latitude);  s_v_lat = kv(g, T(T_LAT), buf, 0xe6edf3);
+        fmt_coord(buf, sizeof buf, o->Location.Longitude); s_v_lon = kv(g, T(T_LON), buf, 0xe6edf3);
+        fmt_1dp(buf, sizeof buf, o->Location.AltitudeBaro, "m"); s_v_baro = kv(g, T(T_ALT_BARO), buf, 0xe6edf3);
+        fmt_1dp(buf, sizeof buf, o->Location.AltitudeGeo, "m");  s_v_geo = kv(g, T(T_ALT_GEO), buf, 0xe6edf3);
+        fmt_1dp(buf, sizeof buf, o->Location.Height, "m");       s_v_height = kv(g, T(T_HEIGHT), buf, 0xe6edf3);
         kv(g, T(T_HEIGHT_REF), height_ref_str(o->Location.HeightType), 0xe6edf3);
-        fmt_1dp(buf, sizeof buf, o->Location.SpeedHorizontal, "m/s"); kv(g, T(T_SPEED_H), buf, 0xe6edf3);
-        fmt_1dp(buf, sizeof buf, o->Location.SpeedVertical, "m/s");   kv(g, T(T_SPEED_V), buf, 0xe6edf3);
+        fmt_1dp(buf, sizeof buf, o->Location.SpeedHorizontal, "m/s"); s_v_sh = kv(g, T(T_SPEED_H), buf, 0xe6edf3);
+        fmt_1dp(buf, sizeof buf, o->Location.SpeedVertical, "m/s");   s_v_sv = kv(g, T(T_SPEED_V), buf, 0xe6edf3);
         snprintf(buf, sizeof buf, "%d°", (int)(o->Location.Direction + 0.5f));
-        kv(g, T(T_DIRECTION), buf, 0xe6edf3);
+        s_v_dir = kv(g, T(T_DIRECTION), buf, 0xe6edf3);
 
         /* --- accuracy --- */
         g = group(root, T(T_G_ACC));
@@ -958,7 +977,7 @@ static void detail_create(lv_obj_t *root)
         kv(g, T(T_CHANNEL), buf, 0xe6edf3);
     }
     snprintf(buf, sizeof buf, "%lu", (unsigned long)a->msg_count);
-    kv(g, T(T_MSGS), buf, 0xe6edf3);
+    s_v_msgs = kv(g, T(T_MSGS), buf, 0xe6edf3);
 
     /* Handing the aircraft to Maps rather than drawing a second map here: the
      * one that exists already has the tiles, the pan and the zoom. Offered only
@@ -982,6 +1001,97 @@ static void detail_create(lv_obj_t *root)
     }
 
     note(root, T(T_ONLY_BLE), 0x2b2412, 0xd9c18a);
+    s_detail_shape = detail_shape(a);
+}
+
+
+/* Which groups a build produced. If the SHAPE changes — the first Location
+ * arrives and a whole section appears — the values cannot simply be replaced
+ * and the view is rebuilt, keeping the scroll offset. That is rare; a moving
+ * aircraft is every second. */
+static uint8_t detail_shape(const rid_aircraft_t *a)
+{
+    const ODID_UAS_Data *o = &a->odid;
+    return (uint8_t)((o->BasicIDValid[0] ? 1 : 0) | (o->LocationValid ? 2 : 0) |
+                     (o->SelfIDValid ? 4 : 0) | (o->SystemValid ? 8 : 0) |
+                     (o->OperatorIDValid ? 16 : 0));
+}
+
+static const rid_aircraft_t *detail_find(void)
+{
+    const rid_table_t *t = svc_scan_aircraft();
+    for (size_t i = 0; i < t->n; i++) {
+        char key[ODID_ID_SIZE + 1];
+        if (t->e[i].uas_id[0]) snprintf(key, sizeof key, "%s", t->e[i].uas_id);
+        else snprintf(key, sizeof key, "%02X%02X%02X%02X%02X%02X",
+                      t->e[i].addr[0], t->e[i].addr[1], t->e[i].addr[2],
+                      t->e[i].addr[3], t->e[i].addr[4], t->e[i].addr[5]);
+        if (strcmp(key, s_detail_id) == 0) return &t->e[i];
+    }
+    return NULL;
+}
+
+static void detail_tick(lv_timer_t *t)
+{
+    LV_UNUSED(t);
+    svc_scan_poll(lv_tick_get());
+
+    lv_obj_t *root = s_detail_root;
+    if (!root) return;
+    const rid_aircraft_t *a = detail_find();
+    if (!a) return;                       /* it aged out; the view stays as it was */
+
+    if (detail_shape(a) != s_detail_shape) {
+        int32_t keep = lv_obj_get_scroll_y(root);
+        lv_obj_clean(root);
+        detail_build(root);
+        lv_obj_update_layout(root);
+        lv_obj_scroll_to_y(root, keep, LV_ANIM_OFF);
+        return;
+    }
+
+    char buf[64];
+    const ODID_UAS_Data *o = &a->odid;
+    if (s_v_rssi) {
+        snprintf(buf, sizeof buf, "%d dBm", a->rssi);
+        lv_label_set_text(s_v_rssi, buf);
+        lv_obj_set_style_text_color(s_v_rssi,
+            lv_color_hex(a->rssi > -60 ? 0x3fb950 : 0xe6edf3), LV_PART_MAIN);
+    }
+    if (s_v_msgs) {
+        snprintf(buf, sizeof buf, "%lu", (unsigned long)a->msg_count);
+        lv_label_set_text(s_v_msgs, buf);
+    }
+    if (!o->LocationValid) return;
+
+    if (s_v_status) lv_label_set_text(s_v_status, status_str(o->Location.Status));
+    if (s_v_lat) { fmt_coord(buf, sizeof buf, o->Location.Latitude);  lv_label_set_text(s_v_lat, buf); }
+    if (s_v_lon) { fmt_coord(buf, sizeof buf, o->Location.Longitude); lv_label_set_text(s_v_lon, buf); }
+    if (s_v_baro)   { fmt_1dp(buf, sizeof buf, o->Location.AltitudeBaro, "m");     lv_label_set_text(s_v_baro, buf); }
+    if (s_v_geo)    { fmt_1dp(buf, sizeof buf, o->Location.AltitudeGeo, "m");      lv_label_set_text(s_v_geo, buf); }
+    if (s_v_height) { fmt_1dp(buf, sizeof buf, o->Location.Height, "m");           lv_label_set_text(s_v_height, buf); }
+    if (s_v_sh)     { fmt_1dp(buf, sizeof buf, o->Location.SpeedHorizontal, "m/s");lv_label_set_text(s_v_sh, buf); }
+    if (s_v_sv)     { fmt_1dp(buf, sizeof buf, o->Location.SpeedVertical, "m/s");  lv_label_set_text(s_v_sv, buf); }
+    if (s_v_dir) {
+        snprintf(buf, sizeof buf, "%d°", (int)(o->Location.Direction + 0.5f));
+        lv_label_set_text(s_v_dir, buf);
+    }
+}
+
+static void detail_create(lv_obj_t *root)
+{
+    s_detail_root = root;
+    detail_build(root);
+    if (s_detail_tick) lv_timer_delete(s_detail_tick);
+    s_detail_tick = lv_timer_create(detail_tick, 1000, NULL);
+}
+
+static void detail_destroy(void)
+{
+    if (s_detail_tick) { lv_timer_delete(s_detail_tick); s_detail_tick = NULL; }
+    s_detail_root = NULL;
+    s_v_status = s_v_lat = s_v_lon = s_v_baro = s_v_geo = s_v_height =
+        s_v_sh = s_v_sv = s_v_dir = s_v_rssi = s_v_msgs = s_v_seen = NULL;
 }
 
 static void row_clicked(lv_event_t *ev)
@@ -989,7 +1099,9 @@ static void row_clicked(lv_event_t *ev)
     const char *id = lv_event_get_user_data(ev);
     snprintf(s_detail_id, sizeof s_detail_id, "%s", id);
     os_haptic_tick();
-    os_view_t v = { .title = T(T_DETAIL), .on_create = detail_create };
+    os_view_t v = { .title = T(T_DETAIL),
+                    .on_create = detail_create,
+                    .on_destroy = detail_destroy };
     os_view_push(&v);
 }
 
@@ -1245,6 +1357,7 @@ static void on_create(lv_obj_t *root)
 static void on_destroy(void)
 {
     if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
+    detail_destroy();
     rows_reset();
     s_root = NULL; s_list = NULL; s_count = NULL;
 }

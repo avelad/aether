@@ -58,20 +58,26 @@
 #define ZOOM_MAX    19
 #define PATHBUF     320
 
-enum { M_NAME, M_NOSD, M_NOTILES, M_NOFIX, M_ATTRIB, M_FETCHING, M_COUNT };
+enum { M_NAME, M_NOSD, M_NOTILES, M_NOFIX, M_ATTRIB, M_FETCHING, M_OPERATOR, M_TRACK_FMT, M_DETAIL, M_COUNT };
 static const char *const STR[OS_LANG_COUNT][M_COUNT] = {
     [OS_LANG_EN] = {"Maps", "microSD not mounted", "No tiles on the card",
-                    "Waiting for a fix", "© OpenStreetMap contributors", "Downloading"},
+                    "Waiting for a fix", "© OpenStreetMap contributors", "Downloading", "operator", "Track: %d points", "Detail"
+                    },
     [OS_LANG_ES] = {"Mapas", "microSD no montada", "Sin teselas en la tarjeta",
-                    "Esperando cobertura", "© OpenStreetMap contributors", "Descargando"},
+                    "Esperando cobertura", "© OpenStreetMap contributors", "Descargando", "operador", "Traza: %d puntos", "Detalle"
+                    },
     [OS_LANG_FR] = {"Cartes", "microSD non montée", "Aucune tuile sur la carte",
-                    "En attente d'un fix", "© OpenStreetMap contributors", "Téléchargement"},
+                    "En attente d'un fix", "© OpenStreetMap contributors", "Téléchargement", "opérateur", "Trace : %d points", "Détail"
+                    },
     [OS_LANG_DE] = {"Karten", "microSD nicht eingebunden", "Keine Kacheln auf der Karte",
-                    "Warte auf Fix", "© OpenStreetMap contributors", "Lädt herunter"},
+                    "Warte auf Fix", "© OpenStreetMap contributors", "Lädt herunter", "Betreiber", "Spur: %d Punkte", "Details"
+                    },
     [OS_LANG_IT] = {"Mappe", "microSD non montata", "Nessuna tessera sulla scheda",
-                    "In attesa del fix", "© OpenStreetMap contributors", "Scaricando"},
+                    "In attesa del fix", "© OpenStreetMap contributors", "Scaricando", "operatore", "Traccia: %d punti", "Dettaglio"
+                    },
     [OS_LANG_PT] = {"Mapas", "microSD não montada", "Sem mosaicos no cartão",
-                    "À espera de fix", "© OpenStreetMap contributors", "A descarregar"},
+                    "À espera de fix", "© OpenStreetMap contributors", "A descarregar", "operador", "Traço: %d pontos", "Detalhe"
+                    },
 };
 static const char *T(int id)
 {
@@ -278,6 +284,8 @@ static bool       s_followed;                          /* centred on the fix onc
 static lv_obj_t  *s_stage;
 static lv_obj_t  *s_marker;
 static lv_obj_t  *s_air;      /* aircraft and their tracks, drawn over the tiles */
+static char       s_focus_id[ODID_ID_SIZE + 1];   /* the aircraft the card is about */
+static lv_obj_t  *s_card, *s_card_title, *s_card_sub, *s_card_trk, *s_card_rssi;
 static lv_obj_t  *s_hint;
 static lv_obj_t  *s_zlabel;
 static lv_timer_t *s_timer;
@@ -337,6 +345,41 @@ static void check_tiles_present(void)
  * They are drawn here rather than in a map of app_remoteid's own so that an
  * aircraft inherits the pan, the zoom and the cached tiles that already work.
  */
+
+/* The card the mockup showed and the first build did not: which aircraft the
+ * map is following, and how much of a track there is. It is the difference
+ * between a red dot and knowing whose red dot it is. */
+static void card_update(void)
+{
+    if (!s_card) return;
+    const rid_table_t *t = svc_scan_aircraft();
+    const rid_aircraft_t *a = NULL;
+    for (size_t i = 0; i < t->n; i++) {
+        const char *id = t->e[i].uas_id;
+        if (s_focus_id[0] && id[0] && strcmp(id, s_focus_id) == 0) { a = &t->e[i]; break; }
+    }
+    /* No focus, or it has gone: hide rather than show a stale aircraft. */
+    if (!a) { lv_obj_add_flag(s_card, LV_OBJ_FLAG_HIDDEN); return; }
+    lv_obj_remove_flag(s_card, LV_OBJ_FLAG_HIDDEN);
+
+    lv_label_set_text(s_card_title, a->uas_id);
+
+    char buf[96];
+    if (rid_has_position(a)) {
+        snprintf(buf, sizeof buf, "%.0f m · %.1f m/s",
+                 (double)a->odid.Location.Height, (double)a->odid.Location.SpeedHorizontal);
+    } else {
+        snprintf(buf, sizeof buf, "%s", odid_tech_name((odid_tech_t)a->tech));
+    }
+    lv_label_set_text(s_card_sub, buf);
+
+    snprintf(buf, sizeof buf, T(M_TRACK_FMT), (int)a->track_len);
+    lv_label_set_text(s_card_trk, buf);
+
+    snprintf(buf, sizeof buf, "%d dBm", a->rssi);
+    lv_label_set_text(s_card_rssi, buf);
+}
+
 static void draw_aircraft(lv_event_t *ev)
 {
     lv_obj_t *cv = lv_event_get_target(ev);
@@ -386,20 +429,31 @@ static void draw_aircraft(lv_event_t *ev)
         int32_t px = a.x1 + (int32_t)lround(mx);
         int32_t py = a.y1 + (int32_t)lround(my);
 
+        /* The marker grows with the zoom. A fixed 20 px dot is the convention
+         * for a map pin, but a drone is a THING WITH A SIZE and at z1 the whole
+         * world is on screen: a full-size marker there claims a footprint of a
+         * thousand kilometres. Small and plain when zoomed out, full detail when
+         * the zoom means something. */
+        int32_t r = s_zoom <= 3 ? 4 : s_zoom <= 7 ? 6 : s_zoom <= 11 ? 8 : 10;
+
         lv_draw_rect_dsc_t d;
         lv_draw_rect_dsc_init(&d);
         d.bg_color    = lv_color_hex(0xe5484d);
         d.bg_opa      = LV_OPA_COVER;
         d.radius      = LV_RADIUS_CIRCLE;
         d.border_color = lv_color_hex(0xffffff);
-        d.border_width = 3;
+        d.border_width = s_zoom <= 3 ? 1 : s_zoom <= 7 ? 2 : 3;
         d.border_opa   = LV_OPA_COVER;
-        lv_area_t m = { px - 10, py - 10, px + 10, py + 10 };
+        lv_area_t m = { px - r, py - r, px + r, py + r };
         lv_draw_rect(layer, &d, &m);
 
         /* A stub in the direction of travel: a drone's heading is the thing a
-         * still marker cannot show, and it is in every Location message. */
-        if (ac->odid.Location.Direction <= 360.0f) {
+         * still marker cannot show, and it is in every Location message.
+         *
+         * Hidden below z8. At world scale a 26 px line spans several thousand
+         * kilometres and reads as a track rather than a heading — which is
+         * exactly how it looked at z1. */
+        if (s_zoom >= 8 && ac->odid.Location.Direction <= 360.0f) {
             double rad = (ac->odid.Location.Direction - 90.0) * M_PI / 180.0;
             lv_draw_line_dsc_t h;
             lv_draw_line_dsc_init(&h);
@@ -407,18 +461,61 @@ static void draw_aircraft(lv_event_t *ev)
             h.width = 3;
             h.round_start = h.round_end = 1;
             h.p1.x = (float)px; h.p1.y = (float)py;
-            h.p2.x = (float)(px + cos(rad) * 26.0);
-            h.p2.y = (float)(py + sin(rad) * 26.0);
+            h.p2.x = (float)(px + cos(rad) * (r + 16.0));
+            h.p2.y = (float)(py + sin(rad) * (r + 16.0));
             lv_draw_line(layer, &h);
         }
 
-        if (ac->uas_id[0]) {
+        /* The operator, when the aircraft declared one, and the point it left
+         * the ground. Both are in the mockup and both are in the messages; a
+         * track without its origin is half the picture. */
+        if (ac->odid.SystemValid && s_zoom >= 6) {
+            double ox = (lon_to_tilex(ac->odid.System.OperatorLongitude, s_zoom) - cx) * ppt + vw / 2.0;
+            double oy = (lat_to_tiley(ac->odid.System.OperatorLatitude,  s_zoom) - cy) * ppt + vh / 2.0;
+            if (ox > -20 && oy > -20 && ox < vw + 20 && oy < vh + 20) {
+                lv_draw_rect_dsc_t o;
+                lv_draw_rect_dsc_init(&o);
+                o.bg_color = lv_color_hex(0xf0b849);
+                o.bg_opa   = LV_OPA_COVER;
+                o.radius   = LV_RADIUS_CIRCLE;
+                lv_area_t om = { a.x1 + (int32_t)ox - 5, a.y1 + (int32_t)oy - 5,
+                                 a.x1 + (int32_t)ox + 5, a.y1 + (int32_t)oy + 5 };
+                lv_draw_rect(layer, &o, &om);
+
+                lv_draw_label_dsc_t ol;
+                lv_draw_label_dsc_init(&ol);
+                ol.text  = T(M_OPERATOR);
+                ol.font  = &aether_font_16;
+                ol.color = lv_color_hex(0xf0b849);
+                lv_area_t ola = { a.x1 + (int32_t)ox + 10, a.y1 + (int32_t)oy - 10,
+                                  a.x1 + (int32_t)ox + 200, a.y1 + (int32_t)oy + 10 };
+                lv_draw_label(layer, &ol, &ola);
+            }
+        }
+        if (n >= 2 && s_zoom >= 6) {
+            double tx = (lon_to_tilex(pts[0].lon, s_zoom) - cx) * ppt + vw / 2.0;
+            double ty = (lat_to_tiley(pts[0].lat, s_zoom) - cy) * ppt + vh / 2.0;
+            if (tx > -20 && ty > -20 && tx < vw + 20 && ty < vh + 20) {
+                lv_draw_rect_dsc_t o;
+                lv_draw_rect_dsc_init(&o);
+                o.bg_opa = LV_OPA_TRANSP;
+                o.radius = LV_RADIUS_CIRCLE;
+                o.border_color = lv_color_hex(0xe5484d);
+                o.border_width = 2;
+                o.border_opa = LV_OPA_COVER;
+                lv_area_t tm = { a.x1 + (int32_t)tx - 6, a.y1 + (int32_t)ty - 6,
+                                 a.x1 + (int32_t)tx + 6, a.y1 + (int32_t)ty + 6 };
+                lv_draw_rect(layer, &o, &tm);
+            }
+        }
+
+        if (ac->uas_id[0] && s_zoom >= 6) {
             lv_draw_label_dsc_t lab;
             lv_draw_label_dsc_init(&lab);
             lab.text  = ac->uas_id;
             lab.font  = &aether_font_16;
             lab.color = lv_color_hex(0xffffff);
-            lv_area_t la = { px + 16, py - 10, px + 240, py + 10 };
+            lv_area_t la = { px + r + 6, py - 10, px + r + 230, py + 10 };
             lv_draw_label(layer, &lab, &la);
         }
     }
@@ -432,8 +529,9 @@ static void draw(void);
 static bool   s_focus_pending;
 static double s_focus_lat, s_focus_lon;
 
-void app_maps_focus(double lat, double lon)
+void app_maps_focus(double lat, double lon, const char *uas_id)
 {
+    snprintf(s_focus_id, sizeof s_focus_id, "%s", uas_id ? uas_id : "");
     s_focus_lat = lat;
     s_focus_lon = lon;
     s_focus_pending = true;
@@ -532,6 +630,7 @@ static void draw(void)
     /* The overlay projects with the same numbers the tiles just used, so it
      * has to be invalidated by the same function that moved them. */
     if (s_air) lv_obj_invalidate(s_air);
+    card_update();
 
     tiles_stats_t ts;
     svc_tiles_stats(&ts);
@@ -723,6 +822,44 @@ static void on_create(lv_obj_t *root)
         s_followed = true;
     }
 
+    s_card = lv_obj_create(s_stage);
+    lv_obj_set_width(s_card, LV_PCT(94));
+    lv_obj_set_height(s_card, LV_SIZE_CONTENT);
+    lv_obj_align(s_card, LV_ALIGN_BOTTOM_MID, 0, -14);
+    lv_obj_set_style_bg_color(s_card, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_card, LV_OPA_90, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_card, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_card, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_card, 12, LV_PART_MAIN);
+    lv_obj_remove_flag(s_card, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_flex_flow(s_card, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(s_card, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                          LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_add_flag(s_card, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_t *cl = lv_obj_create(s_card);
+    lv_obj_set_height(cl, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(cl, 1);
+    lv_obj_set_style_bg_opa(cl, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(cl, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(cl, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(cl, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_flex_flow(cl, LV_FLEX_FLOW_COLUMN);
+
+    s_card_title = lv_label_create(cl);
+    lv_obj_set_style_text_color(s_card_title, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_label_set_long_mode(s_card_title, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(s_card_title, LV_PCT(100));
+    s_card_sub = lv_label_create(cl);
+    lv_obj_set_style_text_color(s_card_sub, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_set_style_pad_top(s_card_sub, 3, LV_PART_MAIN);
+    s_card_trk = lv_label_create(cl);
+    lv_obj_set_style_text_color(s_card_trk, lv_color_hex(0x6b7480), LV_PART_MAIN);
+    lv_obj_set_style_pad_top(s_card_trk, 3, LV_PART_MAIN);
+
+    s_card_rssi = lv_label_create(s_card);
+    lv_obj_set_style_text_color(s_card_rssi, lv_color_hex(0x3fb950), LV_PART_MAIN);
+
     /* controls */
     round_btn(s_stage, LV_SYMBOL_PLUS, zoom_cb, (void *)(intptr_t)1);
     lv_obj_align(lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1),
@@ -775,6 +912,7 @@ static void on_destroy(void)
     memset(s_dsc, 0, sizeof(s_dsc));
     memset(s_pool, 0, sizeof(s_pool));
     s_stage = s_marker = s_hint = s_zlabel = s_air = NULL;
+    s_card = s_card_title = s_card_sub = s_card_trk = s_card_rssi = NULL;
     s_followed = false;
 }
 
