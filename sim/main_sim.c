@@ -222,8 +222,9 @@ static void start_shell(void)
     svc_gnss_start();
     /* The scanner is a service, not an app's side effect. Maps needs the
      * aircraft table too, and a map has no business switching a radio on.
-     * On the board this belongs behind the control centre's toggle. */
-    svc_scan_start();
+     * It is the user's to switch off, so ask before starting it; os_core
+     * watches the same flag and starts or stops it when it changes. */
+    if (os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT)) svc_scan_start();
     svc_timer_init();
     svc_alarms_init();  /* alarms ring with the app closed */
 
@@ -439,7 +440,8 @@ int main(int argc, char **argv)
         /* Depth is the only unambiguous answer to "which screen is this?".
          * Every pixel heuristic tried here produced a false positive: the
          * detail view and the walk view share group and note colours. */
-        printf("I shot: %s -> %s (view depth %d)\n", shot_app, shot_out, os_view_depth());
+        printf("I shot: %s -> %s (view depth %d, showing %s)\n",
+               shot_app, shot_out, os_view_depth(), os_app_current());
         return 0;
     }
 
@@ -447,6 +449,10 @@ int main(int argc, char **argv)
         for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }
         if (os_app_count() == 0) { printf("E audit: shell never started\n"); return 1; }
         static const char *const LANGS[] = {"EN", "ES", "FR", "DE", "IT", "PT"};
+        /* Put it back afterwards. os_i18n_set_lang() persists, so the sweep
+         * used to leave the device in Portuguese — a check that silently
+         * changes your settings. */
+        os_lang_t lang_was = os_i18n_lang();
         for (int l = 0; l < OS_LANG_COUNT; l++) {
             os_i18n_set_lang((os_lang_t)l);
             for (int i = 0; i < os_app_count(); i++) {
@@ -467,6 +473,7 @@ int main(int argc, char **argv)
             os_notify_toggle_shade();
             for (int f = 0; f < 40; f++) { sim_tick(); usleep(1000); }
         }
+        os_i18n_set_lang(lang_was);
         printf(s_audit_bad ? "\nE audit: %d label(s) will draw a box.\n"
                            : "\nI audit: every label resolves every glyph (%d bad).\n",
                s_audit_bad);

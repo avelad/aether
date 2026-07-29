@@ -6,6 +6,7 @@
 #pragma once
 
 #include "lvgl.h"
+#include "os_svc.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -18,6 +19,7 @@ typedef struct os_app {
     uint32_t    color;                 /* icon-tile accent 0xRRGGBB (0 = default) */
     bool        needs_sd;              /* unavailable while no microSD is mounted */
     bool        needs_gps;             /* unavailable while GPS is switched off  */
+    bool        needs_rid;             /* unavailable while Remote ID is switched off */
     void (*on_create)(lv_obj_t *root); /* build UI under `root`                 */
     void (*on_destroy)(void);          /* release resources                     */
     /* Optional. Called when a pushed detail view is popped and the app's own
@@ -43,11 +45,17 @@ void os_core_start(void);
 /* Switch the foreground app by id (no-op if unknown). */
 void os_app_open(const char *id);
 
+/* Which app is in the foreground ("launcher" at Home). Lets a harness tell
+ * "the app opened" apart from "the app refused to open", which depth alone
+ * cannot: an app root and Home are both depth 1. */
+const char *os_app_current(void);
+
 /* Return to the launcher. */
 void os_app_home(void);
 
 /* Re-create the current app (e.g. to re-render after a language change). */
 void os_app_reload(void);
+
 
 /* --- In-app navigation stack (list → detail drill-in) ---
  * An app builds its root view in on_create; from there it can push detail views.

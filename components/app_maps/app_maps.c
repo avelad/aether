@@ -33,6 +33,7 @@
 #include "maptile.h"
 #include "esp_heap_caps.h"
 #include "os_core.h"
+#include "os_haptic.h"
 #include "os_i18n.h"
 #include "svc_gnss.h"
 #include "aether_font.h"
@@ -286,6 +287,19 @@ static lv_obj_t  *s_marker;
 static lv_obj_t  *s_air;      /* aircraft and their tracks, drawn over the tiles */
 static char       s_focus_id[ODID_ID_SIZE + 1];   /* the aircraft the card is about */
 static lv_obj_t  *s_card, *s_card_title, *s_card_sub, *s_card_trk, *s_card_rssi;
+static lv_obj_t  *s_locate;   /* kept, so the card can be got out from under it */
+static lv_obj_t  *s_card_go;  /* card -> the aircraft's full Remote ID detail   */
+static int32_t    s_card_off; /* card's offset from the bottom, clear of the credit */
+static void (*s_detail_handler)(const char *key);
+
+/* Where each aircraft was last drawn, so a tap can be matched to one. Filled by
+ * the draw callback because that is the only place the projection has already
+ * been done; hit-testing by re-projecting would be a second implementation of
+ * the same arithmetic, free to drift from the one that put the dot there. */
+#define HIT_MAX 24
+typedef struct { int32_t x, y; char key[ODID_ID_SIZE + 1]; } air_hit_t;
+static air_hit_t s_hit[HIT_MAX];
+static size_t    s_hit_n;
 static lv_obj_t  *s_hint;
 static lv_obj_t  *s_zlabel;
 static lv_timer_t *s_timer;
@@ -349,6 +363,16 @@ static void check_tiles_present(void)
 /* The card the mockup showed and the first build did not: which aircraft the
  * map is following, and how much of a track there is. It is the difference
  * between a red dot and knowing whose red dot it is. */
+/* Hand back to app_remoteid, which lent us the handler. Nothing happens if it
+ * never did — Maps is usable without the Remote ID app being present. */
+static void detail_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_detail_handler && s_focus_id[0]) s_detail_handler(s_focus_id);
+}
+
+void app_maps_set_detail_handler(void (*fn)(const char *key)) { s_detail_handler = fn; }
+
 static void card_update(void)
 {
     if (!s_card) return;
@@ -360,7 +384,11 @@ static void card_update(void)
         if (s_focus_id[0] && strcmp(key, s_focus_id) == 0) { a = &t->e[i]; break; }
     }
     /* No focus, or it has gone: hide rather than show a stale aircraft. */
-    if (!a) { lv_obj_add_flag(s_card, LV_OBJ_FLAG_HIDDEN); return; }
+    if (!a) {
+        lv_obj_add_flag(s_card, LV_OBJ_FLAG_HIDDEN);
+        if (s_locate) lv_obj_align(s_locate, LV_ALIGN_BOTTOM_RIGHT, -10, -40);
+        return;
+    }
     lv_obj_remove_flag(s_card, LV_OBJ_FLAG_HIDDEN);
 
     char key[ODID_ID_SIZE + 1];
@@ -381,6 +409,17 @@ static void card_update(void)
 
     snprintf(buf, sizeof buf, "%d dBm", a->rssi);
     lv_label_set_text(s_card_rssi, buf);
+
+    /* Get the locate button out from under the card rather than letting it sit
+     * on top: on top it covered the signal reading, and a control that hides
+     * the thing it is next to is worse than one that has moved. The card's
+     * height is not fixed — the sub-line differs with and without a position —
+     * so ask for it after layout rather than assuming. */
+    if (s_locate) {
+        lv_obj_update_layout(s_card);
+        int32_t h = lv_obj_get_height(s_card);
+        lv_obj_align(s_locate, LV_ALIGN_BOTTOM_RIGHT, -10, -(h + s_card_off + 12));
+    }
 }
 
 static void draw_aircraft(lv_event_t *ev)
@@ -390,6 +429,7 @@ static void draw_aircraft(lv_event_t *ev)
     lv_area_t a;
     lv_obj_get_coords(cv, &a);
 
+    s_hit_n = 0;
     const rid_table_t *t = svc_scan_aircraft();
     if (t->n == 0) return;
 
@@ -432,6 +472,13 @@ static void draw_aircraft(lv_event_t *ev)
         int32_t px = a.x1 + (int32_t)lround(mx);
         int32_t py = a.y1 + (int32_t)lround(my);
 
+        if (s_hit_n < HIT_MAX) {
+            s_hit[s_hit_n].x = px;
+            s_hit[s_hit_n].y = py;
+            rid_key(ac, s_hit[s_hit_n].key, sizeof s_hit[s_hit_n].key);
+            s_hit_n++;
+        }
+
         /* The marker grows with the zoom. A fixed 20 px dot is the convention
          * for a map pin, but a drone is a THING WITH A SIZE and at z1 the whole
          * world is on screen: a full-size marker there claims a footprint of a
@@ -449,6 +496,25 @@ static void draw_aircraft(lv_event_t *ev)
         d.border_opa   = LV_OPA_COVER;
         lv_area_t m = { px - r, py - r, px + r, py + r };
         lv_draw_rect(layer, &d, &m);
+
+        /* A ring round the one the card is about. With a single aircraft it is
+         * redundant; with several it is the whole point of being able to tap
+         * one, because otherwise the card names an aircraft and nothing on the
+         * map says which dot that is. */
+        bool selected = (s_focus_id[0] && s_hit_n > 0 &&
+                         strcmp(s_hit[s_hit_n - 1].key, s_focus_id) == 0);
+        if (selected) {
+            lv_draw_rect_dsc_t sel;
+            lv_draw_rect_dsc_init(&sel);
+            sel.bg_opa       = LV_OPA_TRANSP;
+            sel.radius       = LV_RADIUS_CIRCLE;
+            sel.border_color = lv_color_hex(0xffffff);
+            sel.border_width = 2;
+            sel.border_opa   = LV_OPA_70;
+            int32_t rr = r + 7;
+            lv_area_t s = { px - rr, py - rr, px + rr, py + rr };
+            lv_draw_rect(layer, &sel, &s);
+        }
 
         /* A stub in the direction of travel: a drone's heading is the thing a
          * still marker cannot show, and it is in every Location message.
@@ -512,13 +578,26 @@ static void draw_aircraft(lv_event_t *ev)
             }
         }
 
-        if (ac->uas_id[0] && s_zoom >= 6) {
+        /* The name beside the dot — for the SELECTED aircraft only.
+         *
+         * Every aircraft used to be labelled, which reads fine with one and
+         * falls apart with two: at 880 m apart the names overlapped each
+         * other, one ran off the right edge, and the label of the near one was
+         * drawn across the marker of the far one. Naming just the selected one
+         * costs nothing, because the card names it too and tapping any dot
+         * moves the selection — that is what makes the others reachable. */
+        if (ac->uas_id[0] && s_zoom >= 6 && selected) {
             lv_draw_label_dsc_t lab;
             lv_draw_label_dsc_init(&lab);
             lab.text  = ac->uas_id;
             lab.font  = &aether_font_16;
             lab.color = lv_color_hex(0xffffff);
-            lv_area_t la = { px + r + 6, py - 10, px + r + 230, py + 10 };
+            /* Flip to the left of the marker rather than run off the edge. */
+            int32_t tw = (int32_t)strlen(ac->uas_id) * 9 + 8;
+            int32_t lx = px + r + 6;
+            if (lx + tw > a.x2 - 4) lx = px - r - 6 - tw;
+            if (lx < a.x1 + 4) lx = a.x1 + 4;
+            lv_area_t la = { lx, py - 10, lx + tw, py + 10 };
             lv_draw_label(layer, &lab, &la);
         }
     }
@@ -647,12 +726,49 @@ static void draw(void)
 
 /* --- interaction --- */
 
+/* How far the finger travelled while down. A map's whole interaction is
+ * dragging, so "was that a tap?" cannot be answered by the press alone. */
+static int32_t s_drag_px;
+
+static void press_cb(lv_event_t *e) { (void)e; s_drag_px = 0; }
+
+/* Tapping an aircraft makes the card about that one. With several overhead the
+ * card could otherwise only ever describe whichever the Remote ID list handed
+ * over, which is the case where knowing whose dot is whose matters most. */
+static void tap_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_drag_px > 10) return;          /* that was a pan, not a tap */
+    lv_indev_t *indev = lv_indev_active();
+    if (!indev || s_hit_n == 0) return;
+    lv_point_t p;
+    lv_indev_get_point(indev, &p);
+
+    /* Nearest within a fingertip. The marker is 8-20 px across depending on
+     * zoom, which is smaller than a finger, so the target is deliberately
+     * larger than the dot. */
+    const int32_t reach = 34;
+    size_t best = 0;
+    int32_t best_d2 = reach * reach + 1;
+    for (size_t i = 0; i < s_hit_n; i++) {
+        int32_t dx = p.x - s_hit[i].x, dy = p.y - s_hit[i].y;
+        int32_t d2 = dx * dx + dy * dy;
+        if (d2 < best_d2) { best_d2 = d2; best = i; }
+    }
+    if (best_d2 > reach * reach) return;   /* empty map: leave the card alone */
+
+    snprintf(s_focus_id, sizeof s_focus_id, "%s", s_hit[best].key);
+    os_haptic_tick();
+    card_update();
+}
+
 static void drag_cb(lv_event_t *e)
 {
     lv_indev_t *indev = lv_indev_active();
     if (!indev) return;
     lv_point_t v;
     lv_indev_get_vect(indev, &v);
+    s_drag_px += (v.x < 0 ? -v.x : v.x) + (v.y < 0 ? -v.y : v.y);
     if (v.x == 0 && v.y == 0) return;
 
     /* At zoom 0 the whole planet is on screen, so there is nowhere to pan to
@@ -790,6 +906,8 @@ static void on_create(lv_obj_t *root)
      * nav bar's back button and the status bar's tap still reach both. */
     lv_obj_remove_flag(s_stage, LV_OBJ_FLAG_GESTURE_BUBBLE);
     lv_obj_add_event_cb(s_stage, drag_cb, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(s_stage, press_cb, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(s_stage, tap_cb, LV_EVENT_RELEASED, NULL);
 
     for (int i = 0; i < POOL_MAX; i++) {
         s_pool[i] = lv_image_create(s_stage);
@@ -860,8 +978,36 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_text_color(s_card_trk, lv_color_hex(0x6b7480), LV_PART_MAIN);
     lv_obj_set_style_pad_top(s_card_trk, 3, LV_PART_MAIN);
 
-    s_card_rssi = lv_label_create(s_card);
+    /* Right-hand column: the signal, and the way back to everything the map
+     * cannot show. Reaching the full detail otherwise meant Home, Remote ID,
+     * find the row again — for the aircraft already named on screen. */
+    lv_obj_t *cr = lv_obj_create(s_card);
+    lv_obj_set_size(cr, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(cr, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(cr, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(cr, 0, LV_PART_MAIN);
+    /* Not clickable: a clickable container swallows the press meant for the
+     * button inside it. */
+    lv_obj_remove_flag(cr, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_flex_flow(cr, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(cr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END,
+                          LV_FLEX_ALIGN_END);
+
+    s_card_rssi = lv_label_create(cr);
     lv_obj_set_style_text_color(s_card_rssi, lv_color_hex(0x3fb950), LV_PART_MAIN);
+
+    s_card_go = lv_button_create(cr);
+    lv_obj_set_size(s_card_go, LV_SIZE_CONTENT, 36);
+    lv_obj_set_style_pad_hor(s_card_go, 12, LV_PART_MAIN);
+    lv_obj_set_style_margin_top(s_card_go, 8, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_card_go, lv_color_hex(0x1f3b63), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s_card_go, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(s_card_go, detail_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *gl = lv_label_create(s_card_go);
+    lv_label_set_text(gl, T(M_DETAIL));
+    lv_obj_set_style_text_font(gl, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(gl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
+    lv_obj_center(gl);
 
     /* controls */
     round_btn(s_stage, LV_SYMBOL_PLUS, zoom_cb, (void *)(intptr_t)1);
@@ -871,8 +1017,8 @@ static void on_create(lv_obj_t *root)
     lv_obj_align(lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1),
                  LV_ALIGN_TOP_RIGHT, -10, 62);
     round_btn(s_stage, LV_SYMBOL_GPS, locate_cb, NULL);
-    lv_obj_align(lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1),
-                 LV_ALIGN_BOTTOM_RIGHT, -10, -40);
+    s_locate = lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1);
+    lv_obj_align(s_locate, LV_ALIGN_BOTTOM_RIGHT, -10, -40);
     /* Only when there is somewhere to download FROM. Offline — no URL set, or
      * downloading switched off — the button does nothing at all, and a control
      * that silently ignores you is worse than one that is not there. */
@@ -902,6 +1048,13 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_bg_opa(attrib, LV_OPA_70, LV_PART_MAIN);
     lv_obj_set_style_pad_all(attrib, 3, LV_PART_MAIN);
 
+    /* And now lift the card clear of it. ODbL requires the credit be VISIBLE,
+     * and a card pinned 14 px from the bottom sat on top of it. Measured
+     * rather than guessed: the credit is one line of a font that changes. */
+    lv_obj_update_layout(attrib);
+    s_card_off = lv_obj_get_height(attrib) + 10;
+    lv_obj_align(s_card, LV_ALIGN_BOTTOM_MID, 0, -s_card_off);
+
     s_timer = lv_timer_create(tick, 1000, NULL);
     lv_obj_update_layout(root);
     draw();
@@ -915,6 +1068,9 @@ static void on_destroy(void)
     memset(s_dsc, 0, sizeof(s_dsc));
     memset(s_pool, 0, sizeof(s_pool));
     s_stage = s_marker = s_hint = s_zlabel = s_air = NULL;
+    s_card = s_locate = s_card_go = NULL;
+    s_hit_n = 0;
+    s_card_off = 14;
     s_card = s_card_title = s_card_sub = s_card_trk = s_card_rssi = NULL;
     s_followed = false;
 }

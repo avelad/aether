@@ -1,5 +1,5 @@
 idf_component_register(
     SRCS "os_ctrl.c"
     INCLUDE_DIRS "include"
-    REQUIRES os_screenshot lvgl__lvgl os_power os_ui os_audio os_i18n svc_gnss nvs_flash
+    REQUIRES os_screenshot lvgl__lvgl os_power os_ui os_audio os_i18n os_svc svc_gnss nvs_flash
 )

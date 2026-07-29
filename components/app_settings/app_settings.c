@@ -969,32 +969,15 @@ static void sound_detail(lv_obj_t *root)
 
 /* --- background services (the control centre's other two toggles) --- */
 
-static bool svc_bg(const char *key)
-{
-    nvs_handle_t h;
-    int32_t v = 0;
-    if (nvs_open("svc", NVS_READONLY, &h) == ESP_OK) {
-        nvs_get_i32(h, key, &v);
-        nvs_close(h);
-    }
-    return v != 0;
-}
-static void svc_set_bg(const char *key, bool on)
-{
-    nvs_handle_t h;
-    if (nvs_open("svc", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_i32(h, key, on ? 1 : 0);
-        nvs_commit(h);
-        nvs_close(h);
-    }
-}
 static void rid_bg_cb(lv_event_t *e)
 {
-    svc_set_bg("rid_bg", lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+    os_svc_set_enabled(OS_SVC_RID,
+                       lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 static void mesh_bg_cb(lv_event_t *e)
 {
-    svc_set_bg("mesh_bg", lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+    os_svc_set_enabled("mesh_bg",
+                       lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 
 static void services_detail(lv_obj_t *root)
@@ -1003,12 +986,12 @@ static void services_detail(lv_obj_t *root)
 
     lv_obj_t *r1 = ctl_row(c, D(D_RID_BG));
     lv_obj_t *s1 = lv_switch_create(r1);
-    if (svc_bg("rid_bg")) lv_obj_add_state(s1, LV_STATE_CHECKED);
+    if (os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT)) lv_obj_add_state(s1, LV_STATE_CHECKED);
     lv_obj_add_event_cb(s1, rid_bg_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *r2 = ctl_row(c, D(D_MESH_BG));
     lv_obj_t *s2 = lv_switch_create(r2);
-    if (svc_bg("mesh_bg")) lv_obj_add_state(s2, LV_STATE_CHECKED);
+    if (os_svc_enabled("mesh_bg", false)) lv_obj_add_state(s2, LV_STATE_CHECKED);
     lv_obj_add_event_cb(s2, mesh_bg_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *note = lv_label_create(c);

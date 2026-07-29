@@ -17,4 +17,7 @@ if [ ! -d "$BRIDGE" ]; then ./bridge/build.sh >/dev/null; fi
 pgrep -f AetherScanBridge >/dev/null || open -a "$PWD/$BRIDGE"
 
 echo
-exec ./build/aether_sim
+# "$@" matters: without it every flag was silently dropped and the interactive
+# window opened instead, so `run.sh --shot ...` looked like a check that ran and
+# produced nothing. A harness that silently does nothing is worse than none.
+exec ./build/aether_sim "$@"

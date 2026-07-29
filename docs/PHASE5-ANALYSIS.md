@@ -1352,3 +1352,55 @@ is a much better position than designing them blind.
 And it forces the thing §11.7 said to reserve: a **request/response message
 class** in the link. Building GATT in the bridge makes that shape exist and be
 exercised before the C6 firmware depends on it.
+
+
+## 12. The Remote ID switch, and what it turns off
+
+Settings › Services and the control-centre tile both had a Remote ID toggle from Phase 4.
+Neither did anything. Each had its own private copy of the same two NVS accessors, both
+wrote `svc/rid_bg`, and **nothing read it** — the scanner ran regardless. The switch was
+decoration, which is worse than no switch: it tells the user the receiver is off.
+
+The supervisor those copies were waiting for now exists.
+
+- `os_svc` (new component) owns the preference. It is its own component because os_core
+  already depends on os_ctrl, and os_ctrl has to read the flag — putting it in os_core
+  would close a dependency cycle.
+- **The default is ON.** It is a receive-only safety feature, and a handheld that is
+  silently not listening for aircraft is worse than one that says it isn't. This forced a
+  real fix: NVS cannot tell "never set" from "set to 0" unless you check the return code,
+  which neither old copy did.
+- `os_core`'s status tick watches the flag. On a change it starts or stops `svc_scan`, and
+  sends you Home if the app you are in depends on it.
+- `os_app_t.needs_rid` gates the app the same way `needs_sd` and `needs_gps` already did:
+  the launcher tile dims and `os_app_open()` refuses.
+- **`svc_scan_stop()` now clears its tables.** Stopping used to only lower a flag, and Maps
+  reads the aircraft table directly — so switching the receiver off left drones on the map,
+  the one state the toggle exists to prevent.
+
+Verified in the three states that matter, with a two-aircraft feed:
+
+| Stored | Remote ID app | Maps |
+|---|---|---|
+| nothing (untouched device) | opens, 2 aircraft | — |
+| `rid_bg = 0` | **refuses; `showing launcher`** | **0 aircraft** |
+| `rid_bg = 1` | opens, 2 aircraft | — |
+
+## 13. Two defects the tooling was hiding
+
+**The firmware had not compiled since libopendroneid was vendored.** Its printf debug dumps
+use `%u` for `uint32_t` — correct where that is `unsigned int`, wrong on riscv32 where it is
+`long unsigned int` — and IDF builds with `-Werror=format`. Every check run up to this point
+was a *simulator* check, a different toolchain that never saw it. `idf.py build` had simply
+not been run. The fix downgrades the warning for that one vendored file rather than forking
+a dependency that is meant to be updated by copying over it.
+
+**`sim/run.sh` dropped every argument.** It ended `exec ./build/aether_sim` with no `"$@"`,
+so `run.sh --shot ...` built, opened the interactive window, and hung until killed — looking
+exactly like a check that ran and found nothing. Anything that prints headers and no results
+should be suspected of this shape of bug first. The commands are now documented in
+docs/SIMULATOR.md §8.
+
+A third, smaller one: `--audit-fonts` cycles all six languages and `os_i18n_set_lang()`
+persists, so the sweep left the device in Portuguese. A check must not change your settings;
+it now puts the language back.

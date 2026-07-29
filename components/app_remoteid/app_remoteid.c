@@ -42,7 +42,7 @@ enum {
     T_DESC, T_OP_ID, T_OP_LOC, T_OP_LAT,
     T_OP_LON, T_OP_ALT, T_OP_TIME, T_OP_AREA,
     T_TECHS_SEEN, T_CHANNEL, T_FIRST_SEEN, T_MSGS,
-    T_UNKNOWN, T_UNDECLARED, T_ONLY_BLE, T_UA_0,
+    T_UNKNOWN, T_UNDECLARED, T_UA_0,
     T_UA_1, T_UA_2, T_UA_3, T_UA_4,
     T_UA_5, T_UA_6, T_UA_7, T_UA_8,
     T_UA_9, T_UA_10, T_UA_11, T_UA_12,
@@ -114,7 +114,6 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Messages",
         "unknown",
         "not declared",
-        "Only BLE 4 legacy reaches this build: macOS exposes neither Coded PHY nor promiscuous Wi-Fi.",
         "None/undeclared",
         "Aeroplane",
         "Helicopter/Multirotor",
@@ -211,7 +210,6 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Mensajes",
         "desconocido",
         "no declarada",
-        "A esta compilación solo llega BLE 4 legacy: macOS no expone Coded PHY ni Wi-Fi promiscuo.",
         "Ninguno/no declarado",
         "Avión",
         "Helicóptero/Multirotor",
@@ -308,7 +306,6 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Messages",
         "inconnu",
         "non déclarée",
-        "Seul le BLE 4 legacy parvient ici : macOS n'expose ni Coded PHY ni Wi-Fi promiscuité.",
         "Aucun/non déclaré",
         "Avion",
         "Hélicoptère/Multirotor",
@@ -405,7 +402,6 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Nachrichten",
         "unbekannt",
         "nicht angegeben",
-        "Nur BLE 4 legacy kommt hier an: macOS bietet weder Coded PHY noch promiskuitives WLAN.",
         "Keiner/nicht angegeben",
         "Flugzeug",
         "Hubschrauber/Multicopter",
@@ -502,7 +498,6 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Messaggi",
         "sconosciuto",
         "non dichiarata",
-        "Qui arriva solo BLE 4 legacy: macOS non espone né Coded PHY né Wi-Fi promiscuo.",
         "Nessuno/non dichiarato",
         "Aeroplano",
         "Elicottero/Multirotore",
@@ -599,7 +594,6 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Mensagens",
         "desconhecido",
         "não declarada",
-        "A esta compilação só chega BLE 4 legacy: o macOS não expõe Coded PHY nem Wi-Fi promíscuo.",
         "Nenhum/não declarado",
         "Avião",
         "Helicóptero/Multirrotor",
@@ -997,7 +991,6 @@ static void detail_build(lv_obj_t *root)
         s_map_lon = s_go_lon;
     }
 
-    note(root, T(T_ONLY_BLE), 0x2b2412, 0xd9c18a);
     s_detail_shape = detail_shape(a);
 }
 
@@ -1360,9 +1353,31 @@ static const os_app_t REMOTEID_APP = {
     .name       = rid_name,
     .icon       = AETHER_SYM_REMOTEID,
     .color      = 0xe5484d,
+    .needs_rid  = true,
     .on_create  = on_create,
     .on_destroy = on_destroy,
     .on_resume  = on_resume,
 };
 
-void app_remoteid_register(void) { os_app_register(&REMOTEID_APP); }
+/* The map's card asks for this: open Remote ID on the aircraft the card is
+ * about. Same path a list row takes, so the detail arrives live and complete
+ * rather than as a second, thinner copy of itself. */
+static void show_detail(const char *key)
+{
+    if (!key || !key[0]) return;
+    snprintf(s_detail_id, sizeof s_detail_id, "%s", key);
+    os_app_open("remoteid");
+    /* It can refuse: the app is gated on the Remote ID toggle. Pushing the
+     * detail anyway would stack it on whatever app is still in front. */
+    if (strcmp(os_app_current(), "remoteid") != 0) return;
+    os_view_t v = { .title = T(T_DETAIL),
+                    .on_create = detail_create,
+                    .on_destroy = detail_destroy };
+    os_view_push(&v);
+}
+
+void app_remoteid_register(void)
+{
+    os_app_register(&REMOTEID_APP);
+    app_maps_set_detail_handler(show_detail);
+}

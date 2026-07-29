@@ -384,7 +384,8 @@ static void on_create(lv_obj_t *root)
         lv_obj_set_style_pad_row(cell, 7, LV_PART_MAIN);
         lv_obj_remove_flag(cell, LV_OBJ_FLAG_SCROLLABLE);
         bool gated = (a->needs_sd && !board_sd_mounted()) ||
-                     (a->needs_gps && !svc_gnss_enabled());
+                     (a->needs_gps && !svc_gnss_enabled()) ||
+                     (a->needs_rid && !os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT));
         if (gated) lv_obj_set_style_opa(cell, LV_OPA_40, LV_PART_MAIN);
         else lv_obj_add_event_cb(cell, tile_cb, LV_EVENT_CLICKED, (void *)a->id);
 

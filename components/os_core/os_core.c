@@ -10,6 +10,7 @@
 #include "os_input.h"
 #include "os_notify.h"
 #include "svc_gnss.h"
+#include "svc_scan.h"
 #include "os_time.h"
 #include "os_ui.h"
 
@@ -109,6 +110,7 @@ void os_app_open(const char *id)
     /* Apps stay shut while the resource they depend on is unavailable. */
     if (next->needs_sd && !board_sd_mounted()) return;
     if (next->needs_gps && !svc_gnss_enabled()) return;
+    if (next->needs_rid && !os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT)) return;
 
     clear_stack();
     s_current = next;
@@ -153,6 +155,8 @@ void os_view_pop(void)
 }
 
 int os_view_depth(void) { return s_depth; }
+
+const char *os_app_current(void) { return s_current ? s_current->id : ""; }
 
 void os_app_home(void) { os_app_open("launcher"); }
 
@@ -227,9 +231,10 @@ static void status_tick(lv_timer_t *t)
 
     /* No card-detect line, so poll. When the card comes or goes, rebuild Home
      * so the SD-gated apps and the banner follow. */
-    static int sd_was = -1, gps_was = -1;
+    static int sd_was = -1, gps_was = -1, rid_was = -1;
     int sd_now = board_sd_poll() ? 1 : 0;
     int gps_now = svc_gnss_enabled() ? 1 : 0;
+    int rid_now = os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT) ? 1 : 0;
     bool on_home = (s_current != NULL && strcmp(s_current->id, "launcher") == 0);
 
     if (sd_was != -1 && sd_now != sd_was && on_home) os_app_reload();
@@ -239,8 +244,21 @@ static void status_tick(lv_timer_t *t)
         if (!gps_now && s_current != NULL && s_current->needs_gps) os_app_home();
         else if (on_home) os_app_reload();
     }
+    /* Same for Remote ID, and here the service really does stop: the toggle is
+     * off, so nothing may keep listening. svc_scan_start() clears the tables,
+     * so switching back on begins from nothing rather than from what was
+     * overheard before you said no. */
+    if (rid_now != rid_was) {
+        if (rid_now) svc_scan_start();
+        else         svc_scan_stop();
+        if (rid_was != -1) {
+            if (!rid_now && s_current != NULL && s_current->needs_rid) os_app_home();
+            else if (on_home) os_app_reload();
+        }
+    }
     sd_was = sd_now;
     gps_was = gps_now;
+    rid_was = rid_now;
 }
 
 static lv_obj_t *bare_row(lv_obj_t *parent, int h, uint32_t bg)

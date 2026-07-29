@@ -9,6 +9,7 @@
 #include "os_power.h"
 #include "os_screenshot.h"
 #include "os_ui.h"
+#include "os_svc.h"
 #include "svc_gnss.h"
 
 enum { L_ROTLOCK, L_RID, L_MESH, L_SOUND, L_VIBRATE, L_SILENT, L_GPS,
@@ -27,26 +28,6 @@ static const char *T(int id)
     return s ? s : STR[OS_LANG_EN][id];
 }
 
-/* Background-service toggles (read later by the service supervisor). */
-static bool svc_bg(const char *key)
-{
-    nvs_handle_t h;
-    int32_t v = 0;
-    if (nvs_open("svc", NVS_READONLY, &h) == ESP_OK) {
-        nvs_get_i32(h, key, &v);
-        nvs_close(h);
-    }
-    return v != 0;
-}
-static void svc_set_bg(const char *key, bool on)
-{
-    nvs_handle_t h;
-    if (nvs_open("svc", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_i32(h, key, on ? 1 : 0);
-        nvs_commit(h);
-        nvs_close(h);
-    }
-}
 
 /* --- tiles --- */
 
@@ -88,8 +69,8 @@ static void rotlock_cb(lv_event_t *e)
 }
 static void rid_cb(lv_event_t *e)
 {
-    bool on = !svc_bg("rid_bg");
-    svc_set_bg("rid_bg", on);
+    bool on = !os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT);
+    os_svc_set_enabled(OS_SVC_RID, on);
     style_tile(lv_event_get_target(e), LV_SYMBOL_GPS, T(L_RID), on, 0x2f9e44);
 }
 static void gps_cb(lv_event_t *e)
@@ -100,8 +81,8 @@ static void gps_cb(lv_event_t *e)
 }
 static void mesh_cb(lv_event_t *e)
 {
-    bool on = !svc_bg("mesh_bg");
-    svc_set_bg("mesh_bg", on);
+    bool on = !os_svc_enabled("mesh_bg", false);
+    os_svc_set_enabled("mesh_bg", on);
     style_tile(lv_event_get_target(e), LV_SYMBOL_WIFI, T(L_MESH), on, 0x7048e8);
 }
 
@@ -202,9 +183,11 @@ void os_ctrl_build(lv_obj_t *parent)
 
     lv_obj_t *r2 = make_row(box);
     lv_obj_t *rid = make_tile(r2, rid_cb);
-    style_tile(rid, LV_SYMBOL_GPS, T(L_RID), svc_bg("rid_bg"), 0x2f9e44);
+    style_tile(rid, LV_SYMBOL_GPS, T(L_RID),
+               os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT), 0x2f9e44);
     lv_obj_t *mesh = make_tile(r2, mesh_cb);
-    style_tile(mesh, LV_SYMBOL_WIFI, T(L_MESH), svc_bg("mesh_bg"), 0x7048e8);
+    style_tile(mesh, LV_SYMBOL_WIFI, T(L_MESH),
+               os_svc_enabled("mesh_bg", false), 0x7048e8);
 
     lv_obj_t *r3 = make_row(box);
     lv_obj_t *gps = make_tile(r3, gps_cb);

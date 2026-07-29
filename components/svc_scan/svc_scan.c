@@ -195,7 +195,20 @@ void svc_scan_start(void)
     s_running = true;
 }
 
-void svc_scan_stop(void) { s_running = false; }
+void svc_scan_stop(void)
+{
+    /* Stopping drops what was heard, it does not merely stop hearing more.
+     * Maps reads the aircraft table directly, so a stop that only lowered a
+     * flag would leave drones on the map after the user switched the receiver
+     * off — the one state the toggle exists to prevent. */
+    s_running = false;
+    scan_dev_reset(&s_dev);
+    scan_net_reset(&s_net);
+    rid_table_reset(&s_rid);
+    s_rid_seen = 0;
+    s_source = SCAN_SOURCE_NONE;
+    s_other_band = 0;
+}
 bool svc_scan_running(void) { return s_running; }
 
 scan_source_t svc_scan_source(void) { return s_source; }

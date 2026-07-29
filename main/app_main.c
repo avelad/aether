@@ -97,8 +97,9 @@ static void start_shell(void)
     svc_gnss_start();
     /* The scanner is a service, not an app's side effect. Maps needs the
      * aircraft table too, and a map has no business switching a radio on.
-     * On the board this belongs behind the control centre's toggle. */
-    svc_scan_start();
+     * It is the user's to switch off, so ask before starting it; os_core
+     * watches the same flag and starts or stops it when it changes. */
+    if (os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT)) svc_scan_start();
     svc_timer_init();   /* countdown keeps running with the app closed */
     svc_alarms_init();  /* and so does the alarm clock */
     /* The RTC normally carries the time across boots, so the receiver is only
