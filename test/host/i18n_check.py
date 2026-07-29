@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Check every per-app string table for the ways they go wrong silently.
+
+Each app carries its own `static const char *const STR[OS_LANG_COUNT][N]`
+(docs/APP-PATTERN.md §2). There are 22 of them and they are edited by hand, in
+six languages, which invites three failures that a compiler will not catch:
+
+  1. A STRING DROPPED FROM THE MIDDLE OF A ROW.  Everything after it shifts up
+     by one, so that language shows the wrong text for every later id and the
+     last one falls back to English.  This is the one that actually happened,
+     twice, while the scanner apps were being written.
+
+     (A row that is merely SHORT at the end is harmless — the trailing entries
+     are NULL and T() falls back to English.  A row with one too many is a
+     compile error.  Only the middle case is silent, and only a count check
+     against the enum finds it.)
+
+  2. A FORMAT SPECIFIER THAT DIFFERS BETWEEN LANGUAGES.  "%d devices" against
+     "%s aparatos" is undefined behaviour the moment someone switches language:
+     printf reads a pointer where an int was passed.  Nothing warns, because
+     the format string is not a literal at the call site.
+
+  3. A ROW UNDER THE WRONG LANGUAGE.  Designated initialisers ([OS_LANG_ES] =)
+     are what prevent this, so their absence is itself the defect.
+
+This is a source lint rather than a behaviour test, which is why it is a script
+and not another C binary beside test_scan_metrics and friends.
+"""
+
+import re
+import sys
+from pathlib import Path
+
+LANGS = ["EN", "ES", "FR", "DE", "IT", "PT"]
+
+ROOT = Path(__file__).resolve().parents[2]
+
+problems = []
+
+
+def note(path, msg):
+    problems.append(f"{path.relative_to(ROOT)}: {msg}")
+
+
+def strip_comments(src: str) -> str:
+    """Remove C comments without touching the insides of string literals.
+
+    Doing this with a regex mangles any table containing "//" or "/*" in a
+    translation, so it is a small state machine instead.
+    """
+    out = []
+    i, n = 0, len(src)
+    while i < n:
+        c = src[i]
+        if c == '"':
+            out.append(c)
+            i += 1
+            while i < n:
+                out.append(src[i])
+                if src[i] == "\\":
+                    if i + 1 < n:
+                        out.append(src[i + 1])
+                        i += 2
+                        continue
+                elif src[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            continue
+        if c == "'":                      # character literal
+            out.append(c)
+            i += 1
+            while i < n:
+                out.append(src[i])
+                if src[i] == "\\" and i + 1 < n:
+                    out.append(src[i + 1])
+                    i += 2
+                    continue
+                if src[i] == "'":
+                    i += 1
+                    break
+                i += 1
+            continue
+        if src.startswith("//", i):
+            i = src.find("\n", i)
+            if i < 0:
+                break
+            continue
+        if src.startswith("/*", i):
+            end = src.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+            out.append(" ")
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def split_strings(block: str):
+    """Every string literal in `block`, with adjacent literals joined.
+
+    C concatenates "abc" "def" into one string, and a table that wraps a long
+    translation across two lines relies on it. Counting them separately would
+    report a phantom extra entry.
+    """
+    strings = []
+    i, n = 0, len(block)
+    while i < n:
+        if block[i] != '"':
+            i += 1
+            continue
+        piece = []
+        while i < n and block[i] == '"':
+            i += 1
+            while i < n and block[i] != '"':
+                if block[i] == "\\" and i + 1 < n:
+                    piece.append(block[i:i + 2])
+                    i += 2
+                    continue
+                piece.append(block[i])
+                i += 1
+            i += 1                                  # closing quote
+            j = i
+            while j < n and block[j] in " \t\r\n":  # adjacent literal?
+                j += 1
+            if j < n and block[j] == '"':
+                i = j
+                continue
+            break
+        strings.append("".join(piece))
+    return strings
+
+
+def matching_brace(src: str, open_idx: int) -> int:
+    depth = 0
+    i, n = open_idx, len(src)
+    while i < n:
+        if src[i] == '"':
+            i += 1
+            while i < n and src[i] != '"':
+                i += 2 if src[i] == "\\" else 1
+        elif src[i] == "{":
+            depth += 1
+        elif src[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
+def enum_size(src: str, name: str):
+    """How many ids an enum has, given the terminator it ends with."""
+    if name.isdigit():
+        return int(name)
+    for m in re.finditer(r"\benum\b[^{;]*\{", src):
+        end = matching_brace(src, src.index("{", m.start()))
+        if end < 0:
+            continue
+        body = src[src.index("{", m.start()) + 1:end]
+        ids = []
+        for item in body.split(","):
+            item = item.split("=")[0].strip()
+            if re.fullmatch(r"[A-Za-z_]\w*", item):
+                ids.append(item)
+        if name in ids:
+            return ids.index(name)          # ids before the terminator
+    return None
+
+
+SPEC = re.compile(r"%[-+ #0]*[0-9]*(?:\.[0-9]+)*(?:hh|h|ll|l|z|j|t|L)?[diouxXeEfgGaAcspn%]")
+
+
+def specifiers(s: str):
+    return [m.group(0) for m in SPEC.finditer(s) if m.group(0) != "%%"]
+
+
+def check_file(path: Path):
+    raw = path.read_text(encoding="utf-8")
+    src = strip_comments(raw)
+
+    decl = re.search(r"STR\s*\[\s*OS_LANG_COUNT\s*\]\s*\[\s*([A-Za-z_0-9]+)\s*\]", src)
+    if not decl:
+        return
+    dim_name = decl.group(1)
+
+    size = enum_size(src, dim_name)
+    if size is None:
+        note(path, f"cannot resolve the table's dimension '{dim_name}'")
+        return
+
+    open_idx = src.index("{", decl.end())
+    end_idx = matching_brace(src, open_idx)
+    if end_idx < 0:
+        note(path, "the string table's braces do not balance")
+        return
+    table = src[open_idx + 1:end_idx]
+
+    rows = {}
+    for m in re.finditer(r"\[\s*OS_LANG_(\w+)\s*\]\s*=\s*\{", table):
+        lang = m.group(1)
+        o = table.index("{", m.end() - 1)
+        e = matching_brace(table, o)
+        if e < 0:
+            note(path, f"{lang}: unbalanced braces")
+            continue
+        rows[lang] = split_strings(table[o + 1:e])
+
+    # 3. every language present, and by name
+    for lang in LANGS:
+        if lang not in rows:
+            note(path, f"no [OS_LANG_{lang}] row — a positional row can land "
+                       f"under the wrong language")
+    if not rows:
+        return
+
+    # 1. exact count against the enum
+    for lang in LANGS:
+        if lang in rows and len(rows[lang]) != size:
+            note(path, f"{lang} has {len(rows[lang])} strings, the enum has {size}"
+                       f" — a string dropped mid-row shifts every later one")
+
+    # 2. format specifiers must agree with English, id by id
+    if "EN" in rows:
+        base = rows["EN"]
+        for lang in LANGS:
+            if lang == "EN" or lang not in rows:
+                continue
+            for i, s in enumerate(rows[lang]):
+                if i >= len(base):
+                    break
+                want, got = specifiers(base[i]), specifiers(s)
+                if want != got:
+                    note(path, f"{lang}[{i}]: format specifiers {got} do not match "
+                               f"English {want} — printf would read the wrong type")
+
+    # a stray empty string is almost always a dropped translation
+    for lang, strs in rows.items():
+        for i, s in enumerate(strs):
+            if s == "":
+                note(path, f"{lang}[{i}] is empty")
+
+
+def main():
+    files = sorted(ROOT.glob("components/*/*.c"))
+    checked = 0
+    for f in files:
+        if "OS_LANG_COUNT][" in f.read_text(encoding="utf-8").replace(" ", ""):
+            check_file(f)
+            checked += 1
+
+    if checked == 0:
+        print("i18n: no string tables found — the check is looking in the wrong place")
+        return 1
+
+    if problems:
+        print(f"i18n: {len(problems)} problem(s) in {checked} tables")
+        for p in problems:
+            print(f"  {p}")
+        return 1
+
+    print(f"i18n: {checked} tables, {len(LANGS)} languages each, all consistent")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

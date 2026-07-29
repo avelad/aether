@@ -94,10 +94,14 @@ written and compiles the day that changes. Nothing to do but watch.
 
 - **Phase 1 leftovers**, named in the roadmap and still true: the physical
   keyboard accessory, per-app notification mute, an `os_storage` helper.
-- **No i18n completeness test.** 21 files carry `STR[OS_LANG_COUNT]` tables, and
-  a row that is one string short is a silent misalignment — every later string in
-  that language shifts by one. This has been checked by hand, twice, during this
-  work; it should be a host test, and it is cheap.
+- ~~No i18n completeness test.~~ **Built** — `test/host/i18n_check.py`, run
+  first by `run.sh` across all 22 tables. It catches a string dropped from the
+  *middle* of a row (which shifts every later id in that language), a format
+  specifier that differs between languages (undefined behaviour the moment
+  someone switches), a missing designated initialiser, and an empty
+  translation. A row that is merely short at the END is harmless — the trailing
+  entries are NULL and `T()` falls back to English, which this entry previously
+  got wrong.
 - **Backlog, unchanged:** 802.15.4 sniffer (analyse first), keyboard-accessory RF
   apps (CC1101 / nRF24 / NFC, sharing SPI1 with the SX1262), Meshtastic v2,
   cellular on AIR, MIFARE key attacks, CJK/Cyrillic via SD fonts.

@@ -2,6 +2,12 @@
 # Host tests — no ESP-IDF, no board. Run: ./test/host/run.sh
 set -e
 cd "$(dirname "$0")/../.."
+# Every app carries its own six-language string table and there are 22 of them.
+# A string dropped from the MIDDLE of a row shifts every later one in that
+# language, and no compiler warns; nor does one warn when "%d devices" becomes
+# "%s aparatos", which is undefined behaviour the moment the language changes.
+python3 test/host/i18n_check.py
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/svc_gnss/include \
    test/host/test_gnss_parser.c components/svc_gnss/gnss_parser.c \
