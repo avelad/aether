@@ -104,7 +104,10 @@ static lv_obj_t *make_grid(lv_obj_t *box)
     /* One wrapping row rather than hand-built pairs: the column count changes
      * with the orientation, and a fixed two-per-row cannot follow it. */
     lv_obj_set_flex_flow(g, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_flex_align(g, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+    /* Centre along the row, so a last row that is not full sits under the
+     * middle of the ones above instead of hanging off the left edge. A full
+     * row is unaffected — it has no slack to distribute. */
+    lv_obj_set_flex_align(g, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_START);
     lv_obj_remove_flag(g, LV_OBJ_FLAG_SCROLLABLE);
     return g;

@@ -64,6 +64,11 @@ extern const lv_font_t aether_icons_20;
 #define AETHER_SYM_ETHERNET   "\xEE\xA2\xBE"  /* settings_ethernet U+E8BE */
 #define AETHER_SYM_WALLPAPER  "\xEE\x86\xBC"  /* wallpaper U+E1BC */
 #define AETHER_SYM_INFO       "\xEE\xA2\x8E"  /* info U+E88E */
+#define AETHER_SYM_WIFI_0     "\xEF\x82\xB0"  /* signal_wifi_0_bar U+F0B0 */
+#define AETHER_SYM_WIFI_1     "\xEE\xAF\xA4"  /* network_wifi_1_bar U+EBE4 */
+#define AETHER_SYM_WIFI_2     "\xEE\xAF\x96"  /* network_wifi_2_bar U+EBD6 */
+#define AETHER_SYM_WIFI_3     "\xEE\xAF\xA1"  /* network_wifi_3_bar U+EBE1 */
+#define AETHER_SYM_WIFI_4     "\xEF\x81\xA5"  /* signal_wifi_4_bar U+F065 */
 
 #ifdef __cplusplus
 }

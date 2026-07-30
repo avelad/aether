@@ -91,6 +91,14 @@ GLYPHS=(
     "settings_ethernet:e8be:ETHERNET"
     "wallpaper:e1bc:WALLPAPER"
     "info:e88e:INFO"
+    # Wi-Fi signal strength, five steps. Bars rather than a number alone: dBm is
+    # a logarithmic scale most people cannot place, and "is this one any good?"
+    # is the question the list is there to answer.
+    "signal_wifi_0_bar:f0b0:WIFI_0"
+    "network_wifi_1_bar:ebe4:WIFI_1"
+    "network_wifi_2_bar:ebd6:WIFI_2"
+    "network_wifi_3_bar:ebe1:WIFI_3"
+    "signal_wifi_4_bar:f065:WIFI_4"
 )
 
 # --- calculator keypad -----------------------------------------------------

@@ -1129,6 +1129,67 @@ static void radio_note(lv_obj_t *c, const char *text)
     lv_obj_set_style_pad_ver(n, 10, LV_PART_MAIN);
 }
 
+/* Signal as bars, because dBm is a logarithmic scale most people cannot place.
+ * The thresholds are the usual Wi-Fi ones: -55 is excellent, -67 is the floor
+ * for video, -75 is workable, -85 is barely there. */
+static const char *wifi_bars(float dbm)
+{
+    if (dbm >= -55.0f) return AETHER_SYM_WIFI_4;
+    if (dbm >= -67.0f) return AETHER_SYM_WIFI_3;
+    if (dbm >= -75.0f) return AETHER_SYM_WIFI_2;
+    if (dbm >= -85.0f) return AETHER_SYM_WIFI_1;
+    return AETHER_SYM_WIFI_0;
+}
+
+/* One network: name, signal, and whether it will ask for a password.
+ *
+ * The padlock shows only when there IS one — an open network gets no icon
+ * rather than an open padlock, so the eye can find the exceptions. It comes
+ * from scan_auth_is_open(), which deliberately keeps OWE out of "open": OWE
+ * takes no password but is encrypted, and calling it open would be a lie about
+ * the traffic. */
+static void net_row(lv_obj_t *card, const scan_net_t *n)
+{
+    lv_obj_t *r = ctl_row(card, n->ssid[0] ? n->ssid : "—");
+
+    /* The name takes the slack; everything after it sits in fixed columns.
+     * ctl_row spaces its children apart, which is right for a label and one
+     * control and wrong for a table — the readings came out ragged, each row's
+     * dBm at its own x depending on how long the name was. */
+    lv_obj_t *name = lv_obj_get_child(r, 0);
+    lv_obj_set_flex_grow(name, 1);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+
+    /* The padlock's column exists whether or not there is a padlock in it, so
+     * an open network does not pull the whole row left. Open gets no icon
+     * rather than an open padlock, so the eye can find the exceptions.
+     * scan_auth_is_open() keeps OWE out of "open" on purpose: it takes no
+     * password but is encrypted, and calling it open would be a lie about the
+     * traffic. */
+    lv_obj_t *lk = lv_label_create(r);
+    lv_obj_set_width(lk, 22);
+    lv_label_set_text(lk, scan_auth_is_open((scan_auth_t)n->auth)
+                          ? "" : AETHER_SYM_LOCK);
+    lv_obj_set_style_text_font(lk, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(lk, lv_color_hex(0x8b949e), LV_PART_MAIN);
+
+    char sig[16];
+    snprintf(sig, sizeof sig, "%d dBm", (int)lroundf(n->rssi.value));
+    lv_obj_t *db = lv_label_create(r);
+    lv_obj_set_width(db, 76);
+    lv_obj_set_style_text_align(db, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    lv_label_set_text(db, sig);
+    lv_obj_set_style_text_font(db, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(db, lv_color_hex(0x8b949e), LV_PART_MAIN);
+
+    lv_obj_t *bars = lv_label_create(r);
+    lv_obj_set_width(bars, 26);
+    lv_obj_set_style_text_align(bars, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    lv_label_set_text(bars, wifi_bars(n->rssi.value));
+    lv_obj_set_style_text_font(bars, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(bars, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+}
+
 static void wifi_detail(lv_obj_t *root)
 {
     lv_obj_t *c = detail_root(root);
@@ -1139,13 +1200,7 @@ static void wifi_detail(lv_obj_t *root)
      * stack, neither of which exists yet — so this lists what is really there
      * and does not offer a button that would do nothing. */
     const scan_net_table_t *t = svc_scan_networks();
-    for (size_t i = 0; i < t->n && i < 12; i++) {
-        char sig[16];
-        /* rssi is a smoothed EMA, not an int — printing the struct is what
-         * the compiler caught. */
-        snprintf(sig, sizeof sig, "%d dBm", (int)lroundf(t->e[i].rssi.value));
-        info_row(c, t->e[i].ssid[0] ? t->e[i].ssid : "(hidden)", sig);
-    }
+    for (size_t i = 0; i < t->n && i < 16; i++) net_row(c, &t->e[i]);
     radio_note(c, D(D_WIFI_NOTE));
     mirror_start(c);
 }
