@@ -9,18 +9,20 @@
 #include "os_power.h"
 #include "os_screenshot.h"
 #include "os_ui.h"
+#include "aether_icons.h"
+#include "aether_font.h"
 #include "os_svc.h"
 #include "svc_gnss.h"
 
 enum { L_ROTLOCK, L_RID, L_MESH, L_SOUND, L_VIBRATE, L_SILENT, L_GPS,
-       L_SHOT, L_COUNT };
+       L_SHOT, L_WIFI, L_BT, L_AIRPLANE, L_COUNT };
 static const char *const STR[OS_LANG_COUNT][L_COUNT] = {
-    [OS_LANG_EN] = {"Rotate lock", "Remote ID", "Meshtastic", "Sound", "Vibrate", "Silent", "GPS", "Screenshot"},
-    [OS_LANG_ES] = {"Bloq. giro", "Remote ID", "Meshtastic", "Sonido", "Vibración", "Silencio", "GPS", "Captura"},
-    [OS_LANG_FR] = {"Verr. rotation", "Remote ID", "Meshtastic", "Son", "Vibreur", "Silencieux", "GPS", "Capture"},
-    [OS_LANG_DE] = {"Drehsperre", "Remote ID", "Meshtastic", "Ton", "Vibration", "Lautlos", "GPS", "Screenshot"},
-    [OS_LANG_IT] = {"Blocco rot.", "Remote ID", "Meshtastic", "Suono", "Vibrazione", "Silenzioso", "GPS", "Schermata"},
-    [OS_LANG_PT] = {"Bloq. rotação", "Remote ID", "Meshtastic", "Som", "Vibração", "Silêncio", "GPS", "Captura"},
+    [OS_LANG_EN] = {"Rotate lock", "Remote ID", "Meshtastic", "Sound", "Vibrate", "Silent", "GPS", "Screenshot", "Wi-Fi", "Bluetooth", "Airplane"},
+    [OS_LANG_ES] = {"Bloq. giro", "Remote ID", "Meshtastic", "Sonido", "Vibración", "Silencio", "GPS", "Captura", "Wi-Fi", "Bluetooth", "Modo avión"},
+    [OS_LANG_FR] = {"Verr. rotation", "Remote ID", "Meshtastic", "Son", "Vibreur", "Silencieux", "GPS", "Capture", "Wi-Fi", "Bluetooth", "Mode avion"},
+    [OS_LANG_DE] = {"Drehsperre", "Remote ID", "Meshtastic", "Ton", "Vibration", "Lautlos", "GPS", "Screenshot", "WLAN", "Bluetooth", "Flugmodus"},
+    [OS_LANG_IT] = {"Blocco rot.", "Remote ID", "Meshtastic", "Suono", "Vibrazione", "Silenzioso", "GPS", "Schermata", "Wi-Fi", "Bluetooth", "Modalità aereo"},
+    [OS_LANG_PT] = {"Bloq. rotação", "Remote ID", "Meshtastic", "Som", "Vibração", "Silêncio", "GPS", "Captura", "Wi-Fi", "Bluetooth", "Modo avião"},
 };
 static const char *T(int id)
 {
@@ -67,23 +69,33 @@ static void rotlock_cb(lv_event_t *e)
     style_tile(lv_event_get_target(e), LV_SYMBOL_REFRESH, T(L_ROTLOCK),
                os_ui_rotation_locked(), 0x1f6feb);
 }
-static void rid_cb(lv_event_t *e)
+/* Every radio tile, restyled from the truth.
+ *
+ * A callback that restyles only the tile it was on was fine while the toggles
+ * were independent. They are not: the C6 runs one mode, so switching Wi-Fi on
+ * puts Remote ID out, and airplane mode puts all four out. The tile you did not
+ * touch has to change too, or the grid shows a state the device is not in. */
+static lv_obj_t *s_t_rid, *s_t_wifi, *s_t_bt, *s_t_mesh, *s_t_air;
+
+static void refresh_radios(void)
 {
-    bool on = !os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT);
-    os_svc_set_enabled(OS_SVC_RID, on);
-    style_tile(lv_event_get_target(e), LV_SYMBOL_GPS, T(L_RID), on, 0x2f9e44);
+    if (s_t_rid)  style_tile(s_t_rid,  AETHER_SYM_REMOTEID, T(L_RID),
+                             os_radio_on(OS_RADIO_RID), 0x2f9e44);
+    if (s_t_wifi) style_tile(s_t_wifi, AETHER_SYM_WIFI_ON, T(L_WIFI),
+                             os_radio_on(OS_RADIO_WIFI), 0x1f6feb);
+    if (s_t_bt)   style_tile(s_t_bt,   AETHER_SYM_BT_ON, T(L_BT),
+                             os_radio_on(OS_RADIO_BT), 0x4c8dff);
+    if (s_t_mesh) style_tile(s_t_mesh, AETHER_SYM_MESH, T(L_MESH),
+                             os_radio_on(OS_RADIO_MESH), 0x7048e8);
+    if (s_t_air)  style_tile(s_t_air,  AETHER_SYM_AIRPLANE, T(L_AIRPLANE),
+                             os_airplane(), 0xe3902b);
 }
+
 static void gps_cb(lv_event_t *e)
 {
     bool on = !svc_gnss_enabled();
     svc_gnss_set_enabled(on);
     style_tile(lv_event_get_target(e), LV_SYMBOL_GPS, T(L_GPS), on, 0x1f6feb);
-}
-static void mesh_cb(lv_event_t *e)
-{
-    bool on = !os_svc_enabled(OS_SVC_MESH, OS_SVC_MESH_DFLT);
-    os_svc_set_enabled(OS_SVC_MESH, on);
-    style_tile(lv_event_get_target(e), LV_SYMBOL_WIFI, T(L_MESH), on, 0x7048e8);
 }
 
 static lv_obj_t *make_row(lv_obj_t *box)
@@ -113,10 +125,36 @@ static lv_obj_t *make_tile(lv_obj_t *row, lv_event_cb_t cb)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_all(t, 9, LV_PART_MAIN);
     lv_obj_set_style_pad_row(t, 6, LV_PART_MAIN);
-    lv_obj_add_event_cb(t, cb, LV_EVENT_CLICKED, NULL);
+    if (cb) lv_obj_add_event_cb(t, cb, LV_EVENT_CLICKED, NULL);
     lv_label_create(t);  /* child 0: icon */
     lv_label_create(t);  /* child 1: text */
     return t;
+}
+
+/* A tile whose icon comes from the Aether set rather than LVGL's built-ins.
+ * The shade lives on lv_layer_top(), which does not inherit the theme font, so
+ * the glyph has to be named here or it draws a box. */
+static lv_obj_t *make_radio_tile(lv_obj_t *row, lv_event_cb_t cb, os_radio_t r)
+{
+    lv_obj_t *t = make_tile(row, NULL);
+    lv_obj_add_event_cb(t, cb, LV_EVENT_CLICKED, (void *)(uintptr_t)r);
+    lv_obj_set_style_text_font(lv_obj_get_child(t, 0), &aether_icons_20,
+                               LV_PART_MAIN);
+    return t;
+}
+
+static void radio_cb(lv_event_t *e)
+{
+    os_radio_t r = (os_radio_t)(uintptr_t)lv_event_get_user_data(e);
+    os_radio_set(r, !os_radio_on(r));
+    refresh_radios();
+}
+
+static void airplane_cb(lv_event_t *e)
+{
+    (void)e;
+    os_airplane_set(!os_airplane());
+    refresh_radios();
 }
 
 static void brightness_cb(lv_event_t *e)
@@ -181,13 +219,25 @@ void os_ctrl_build(lv_obj_t *parent)
     lv_obj_t *rl = make_tile(r1, rotlock_cb);
     style_tile(rl, LV_SYMBOL_REFRESH, T(L_ROTLOCK), os_ui_rotation_locked(), 0x1f6feb);
 
+    /* Airplane first: it is the one that governs the four below it. */
     lv_obj_t *r2 = make_row(box);
-    lv_obj_t *rid = make_tile(r2, rid_cb);
-    style_tile(rid, LV_SYMBOL_GPS, T(L_RID),
-               os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT), 0x2f9e44);
-    lv_obj_t *mesh = make_tile(r2, mesh_cb);
-    style_tile(mesh, LV_SYMBOL_WIFI, T(L_MESH),
-               os_svc_enabled(OS_SVC_MESH, OS_SVC_MESH_DFLT), 0x7048e8);
+    s_t_air  = make_radio_tile(r2, airplane_cb, 0);
+    s_t_rid  = make_radio_tile(r2, radio_cb, OS_RADIO_RID);
+
+    lv_obj_t *r2b = make_row(box);
+    s_t_wifi = make_radio_tile(r2b, radio_cb, OS_RADIO_WIFI);
+    s_t_bt   = make_radio_tile(r2b, radio_cb, OS_RADIO_BT);
+
+    lv_obj_t *r2c = make_row(box);
+    s_t_mesh = make_radio_tile(r2c, radio_cb, OS_RADIO_MESH);
+    lv_obj_t *pad2 = lv_obj_create(r2c);
+    lv_obj_set_height(pad2, 64);
+    lv_obj_set_flex_grow(pad2, 1);
+    lv_obj_set_style_bg_opa(pad2, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(pad2, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(pad2, LV_OBJ_FLAG_CLICKABLE);
+
+    refresh_radios();
 
     lv_obj_t *r3 = make_row(box);
     lv_obj_t *gps = make_tile(r3, gps_cb);

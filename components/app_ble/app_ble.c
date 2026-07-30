@@ -1364,6 +1364,9 @@ static const os_app_t BLE_APP = {
     .name       = ble_name,
     .icon       = AETHER_SYM_BLE,
     .color      = 0x4c8dff,
+    /* Advertisements arrive whichever mode has the Bluetooth radio powered.
+     * GATT needs hosted mode specifically, and asks for it when you press it. */
+    .needs_radio = OS_RADIO_RID | OS_RADIO_BT,
     .on_create  = on_create,
     .on_destroy = on_destroy,
     .on_resume  = on_resume,

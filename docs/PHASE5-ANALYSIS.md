@@ -1404,3 +1404,58 @@ docs/SIMULATOR.md §8.
 A third, smaller one: `--audit-fonts` cycles all six languages and `os_i18n_set_lang()`
 persists, so the sweep left the device in Portuguese. A check must not change your settings;
 it now puts the language back.
+
+---
+
+## 14. The radio model the toggles actually enforce
+
+Phase 4 shipped two decorative switches. There are now five, and the rules
+between them come from the hardware, not from taste.
+
+| Radio | Chip | Excludes | Airplane mode |
+|---|---|---|---|
+| Remote ID | C6/C5, **sniffer** | Wi-Fi, Bluetooth | off |
+| Wi-Fi (internet) | C6/C5, **hosted** | Remote ID | off |
+| Bluetooth (GATT) | C6/C5, **hosted** | Remote ID | off |
+| Meshtastic | **LoRa** — SX1262 / LR1121, SPI1 | nothing | off (it transmits) |
+| GNSS | its own receiver | nothing | **stays on** |
+| Ethernet | IP101 + the P4's own MAC | nothing | **stays on** |
+
+Three consequences worth stating, because each one was nearly got wrong:
+
+**Internet is not Wi-Fi.** `svc_net` is the base board's wired Ethernet and its
+header says outright that it touches no co-processor. Map tiles, SNTP and OTA
+can therefore run over the cable *while Remote ID is listening* — so nothing in
+the UI may tell the user to switch Wi-Fi on "to get online" as though it were
+the only route. §4 already said updates go "only over Wi-Fi or Ethernet".
+
+**Meshtastic conflicts with nothing.** It is a different chip on a different
+bus, so it runs beside Remote ID or beside Wi-Fi. It does transmit, which is
+the only reason airplane mode turns it off.
+
+**GNSS is a receiver.** Airplane mode is about silencing transmitters, which is
+why iOS and Android both leave GPS running — and why leaving it on is what
+makes the mode useful on a plane at all, where Maps and Compass are exactly
+what you want. Ethernet is a cable and emits nothing either.
+
+Leaving airplane mode **restores nothing**. A mode whose exit silently powers
+radios back up is one that transmits without being asked. Individually
+switching a radio back on while airplane mode stays set is allowed, as on a
+phone.
+
+### Still unverified, and it would change this
+
+ARCHITECTURE §2 leaves open whether the base board's **SKY13453 antenna switch**
+forces LoRa and the C6 to share a path "in a way that breaks concurrent RX". If
+it does, Meshtastic becomes exclusive with Remote ID too and the model above
+needs a third arm. Nothing here can answer that without the board.
+
+### What is policy and what is wiring
+
+All of the above is enforced today in `os_svc` and `os_core`, and is testable:
+the switches, the exclusion, the app gating and the messages all work in the
+simulator. What does **not** exist yet is the half that talks to the hardware —
+`rid_link`, the C6 firmware, the mode negotiation of §1.1, and any LoRa driver
+at all. So `os_radio_set()` currently settles a preference that only `svc_scan`
+reads. That is the right order: the policy is where the mistakes are cheap to
+find, and the transport can land against rules that are already fixed.

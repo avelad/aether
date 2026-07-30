@@ -806,6 +806,9 @@ static const os_app_t WIFI_APP = {
     .name       = wifi_name,
     .icon       = AETHER_SYM_WIFI,
     .color      = 0x30d158,
+    /* Either C6 mode lists networks: promiscuous capture in sniffer mode,
+     * a station scan in hosted mode. */
+    .needs_radio = OS_RADIO_RID | OS_RADIO_WIFI,
     .on_create  = on_create,
     .on_destroy = on_destroy,
     .on_resume  = on_resume,

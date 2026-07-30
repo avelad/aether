@@ -110,7 +110,7 @@ void os_app_open(const char *id)
     /* Apps stay shut while the resource they depend on is unavailable. */
     if (next->needs_sd && !board_sd_mounted()) return;
     if (next->needs_gps && !svc_gnss_enabled()) return;
-    if (next->needs_rid && !os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT)) return;
+    if (next->needs_radio && !os_radio_any(next->needs_radio)) return;
 
     clear_stack();
     s_current = next;
@@ -231,11 +231,20 @@ static void status_tick(lv_timer_t *t)
 
     /* No card-detect line, so poll. When the card comes or goes, rebuild Home
      * so the SD-gated apps and the banner follow. */
-    static int sd_was = -1, gps_was = -1, rid_was = -1;
+    static int sd_was = -1, gps_was = -1;
+    static int32_t radio_was = -1;
     int sd_now = board_sd_poll() ? 1 : 0;
     int gps_now = svc_gnss_enabled() ? 1 : 0;
-    int rid_now = os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT) ? 1 : 0;
     bool on_home = (s_current != NULL && strcmp(s_current->id, "launcher") == 0);
+
+    /* All four radios at once. Watching only Remote ID was enough while it was
+     * the only one; now switching Wi-Fi on turns Remote ID off underneath, and
+     * a watcher that only looked at one flag would miss the app it just
+     * stranded. */
+    int32_t radio_now = (os_radio_on(OS_RADIO_RID)  ? OS_RADIO_RID  : 0)
+                      | (os_radio_on(OS_RADIO_WIFI) ? OS_RADIO_WIFI : 0)
+                      | (os_radio_on(OS_RADIO_BT)   ? OS_RADIO_BT   : 0)
+                      | (os_radio_on(OS_RADIO_MESH) ? OS_RADIO_MESH : 0);
 
     if (sd_was != -1 && sd_now != sd_was && on_home) os_app_reload();
     /* Switching GPS off while a GPS app is open sends you home, so the app
@@ -244,21 +253,24 @@ static void status_tick(lv_timer_t *t)
         if (!gps_now && s_current != NULL && s_current->needs_gps) os_app_home();
         else if (on_home) os_app_reload();
     }
-    /* Same for Remote ID, and here the service really does stop: the toggle is
-     * off, so nothing may keep listening. svc_scan_start() clears the tables,
-     * so switching back on begins from nothing rather than from what was
-     * overheard before you said no. */
-    if (rid_now != rid_was) {
-        if (rid_now) svc_scan_start();
-        else         svc_scan_stop();
-        if (rid_was != -1) {
-            if (!rid_now && s_current != NULL && s_current->needs_rid) os_app_home();
+    if (radio_now != radio_was) {
+        /* Remote ID's service really does stop: the toggle is off, so nothing
+         * may keep listening. svc_scan_start() clears the tables, so switching
+         * back on begins from nothing rather than from what was overheard
+         * before you said no. */
+        if (radio_now & OS_RADIO_RID) svc_scan_start();
+        else                          svc_scan_stop();
+        if (radio_was != -1) {
+            /* Home only if nothing the app accepts is left: the BLE scanner
+             * survives Remote ID going off as long as Bluetooth came up. */
+            if (s_current != NULL && s_current->needs_radio &&
+                !os_radio_any(s_current->needs_radio)) os_app_home();
             else if (on_home) os_app_reload();
         }
     }
     sd_was = sd_now;
     gps_was = gps_now;
-    rid_was = rid_now;
+    radio_was = radio_now;
 }
 
 static lv_obj_t *bare_row(lv_obj_t *parent, int h, uint32_t bg)

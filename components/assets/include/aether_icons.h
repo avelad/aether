@@ -45,6 +45,9 @@ extern const lv_font_t aether_icons_20;
 #define AETHER_SYM_LEVEL     "\xEE\x9D\xBB"  /* tools_level U+E77B */
 #define AETHER_SYM_BLE       "\xEE\x98\x8F"  /* bluetooth_searching U+E60F */
 #define AETHER_SYM_WIFI      "\xEE\xAC\xB1"  /* wifi_find U+EB31 */
+#define AETHER_SYM_WIFI_ON   "\xEE\x98\xBE"  /* wifi U+E63E */
+#define AETHER_SYM_BT_ON     "\xEE\x86\xA7"  /* bluetooth U+E1A7 */
+#define AETHER_SYM_AIRPLANE  "\xEE\x94\xBD"  /* airplanemode_active U+E53D */
 
 #ifdef __cplusplus
 }

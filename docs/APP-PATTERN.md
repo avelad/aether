@@ -35,13 +35,13 @@ file was written.
 
 ### Gates
 
-Three optional flags say the app cannot work right now:
+An app says what it cannot work without, and the OS enforces it in one place.
 
-| Flag | Unavailable while | Turned on in |
+| Field | Unavailable while | Turned on in |
 |---|---|---|
 | `.needs_sd`  | no microSD is mounted | (insert a card) |
-| `.needs_gps` | the GNSS receiver is switched off | control centre |
-| `.needs_rid` | the Remote ID receiver is switched off | control centre, or Settings › Background services |
+| `.needs_gps` | the GNSS receiver is switched off | control centre, or Settings › GNSS |
+| `.needs_radio` | **none** of the radios in the mask is on | control centre, or Settings › Background services |
 
 Use them only when the app is genuinely useless without that thing — the Compass
 reads a magnetometer and works with no GPS at all, so it sets none of them.
@@ -49,22 +49,51 @@ reads a magnetometer and works with no GPS at all, so it sets none of them.
 A gated app is **dimmed on Home and refuses to open**: `os_app_open()` returns
 without switching, and the launcher tile is drawn at 40 % opacity. Tapping it
 shows a five-second explanation naming the app and where to turn the thing on,
-dismissed by a tap anywhere. Add a flag and that message appears for free — but
-only if you also add the reason text to `WHY_*` in `app_launcher.c`, which is
-the one thing that is not automatic.
+dismissed by a tap anywhere. Add a gate and that message appears for free — but
+only if you also add the reason text to the `WHY_*` tables in
+`app_launcher.c`, which is the one part that is not automatic.
 
-`.needs_rid` is the only one whose underlying state is a stored *preference*
-rather than hardware, so two things follow that the other two do not need:
+#### `.needs_radio` is a mask, and any one bit will do
 
-- **The default is ON** (`OS_SVC_RID_DFLT`). Read it through
-  `os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT)`, never by reading NVS directly —
-  NVS cannot tell "never set" from "set to 0" without checking the return code,
-  and getting that wrong means a factory-fresh device silently does not listen.
-- **`os_core` starts and stops `svc_scan` when it changes**, and sends you Home
-  if you are inside an app that needs it. An app must not start or stop the
-  service itself; a map has no business switching a radio on.
+```c
+.needs_radio = OS_RADIO_RID | OS_RADIO_WIFI,   /* either one opens the app */
+```
 
-If you add a fourth gate, it belongs in the same three places the existing ones
+A mask rather than a flag because the answer is genuinely plural. The Wi-Fi
+scanner lists networks from the co-processor's promiscuous capture *or* from a
+station scan; the BLE scanner sees advertisements whichever mode has the
+Bluetooth radio powered. `needs_wifi` would have shut the scanner off exactly
+when Remote ID had the radio running.
+
+| Bit | Radio | Chip |
+|---|---|---|
+| `OS_RADIO_RID`  | Remote ID sniffer | C6/C5, **sniffer mode** |
+| `OS_RADIO_WIFI` | Wi-Fi station — internet | C6/C5, **hosted mode** |
+| `OS_RADIO_BT`   | Bluetooth host — connections, GATT | C6/C5, **hosted mode** |
+| `OS_RADIO_MESH` | Meshtastic | LoRa, its own chip (SX1262 / LR1121) |
+
+**The first three share one chip that runs one mode at a time** (ARCHITECTURE
+§8.1), so Wi-Fi or Bluetooth coming on puts Remote ID out, and vice versa.
+`os_radio_set()` enforces that; never write the NVS keys directly, or the rule
+gets a second copy free to drift from the first.
+
+Two things are deliberately *not* radios here. **GNSS** only receives, which is
+why it has its own gate and why airplane mode leaves it running — as iOS and
+Android do. **Ethernet** is a cable on the P4's own MAC (`svc_net`, base board
+only), so "this needs the internet" does not mean "this needs Wi-Fi": tiles,
+SNTP and OTA can all run over the wire with Remote ID listening.
+
+Remote ID's default is ON. Read it through `os_radio_on()`, never by reading
+NVS directly — NVS cannot tell "never set" from "set to 0" without checking the
+return code, and getting that wrong means a factory-fresh device silently does
+not listen for aircraft.
+
+`os_core`'s status tick watches all four radios together and starts or stops
+`svc_scan` on the change, sending you Home if the app you are in has lost every
+radio it accepts. An app must never start or stop the service itself; a map has
+no business switching a radio on.
+
+If you add a fifth gate, it belongs in the same three places the existing ones
 are: `os_app_open()`, the launcher's `gated` expression, and `status_tick()`'s
 transition watch in `os_core.c`.
 

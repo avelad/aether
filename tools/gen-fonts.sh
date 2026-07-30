@@ -65,6 +65,13 @@ GLYPHS=(
     "tools_level:e77b:LEVEL"    # Digital level — a spirit level, bubble and all
     "bluetooth_searching:e60f:BLE"  # BLE analyser — the rune with signal arcs
     "wifi_find:eb31:WIFI"       # Wi-Fi analyser — wifi with a magnifier
+    # Control-centre radio tiles. Deliberately NOT the two above: those are the
+    # analyser apps (wifi+magnifier, bluetooth+arcs), these are the radios
+    # themselves, and a tile that switches the radio off should not wear the
+    # icon of the app that reads it.
+    "wifi:e63e:WIFI_ON"                  # Wi-Fi radio — internet, not scanning
+    "bluetooth:e1a7:BT_ON"               # Bluetooth radio
+    "airplanemode_active:e53d:AIRPLANE"  # NOT e195; read from the .codepoints file
 )
 
 # --- calculator keypad -----------------------------------------------------

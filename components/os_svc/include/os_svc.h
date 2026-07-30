@@ -1,11 +1,11 @@
 /*
- * os_svc — which background services the user allows to run.
+ * os_svc — which radios and background services the user allows to run.
  *
- * Two places switch these (Settings › Services and the control centre tile) and
- * both wrote straight to NVS through their own private copy of the same two
+ * Two places switch these (Settings and the control-centre tiles) and both used
+ * to write straight to NVS through their own private copy of the same two
  * accessors. Nothing ever read them: the services ran regardless, so the
- * switches were decoration. This is the storage half of the supervisor that was
- * missing; os_core is the half that acts on it.
+ * switches were decoration. This is the storage and policy half of the
+ * supervisor that was missing; os_core is the half that acts on it.
  *
  * It lives in its own component rather than in os_core because os_core already
  * depends on os_ctrl, and os_ctrl needs to read the flags — putting them in
@@ -13,25 +13,90 @@
  *
  * `dflt` is what an untouched device does, and it is a real question here: NVS
  * cannot tell "never set" from "set to 0" unless you look at the return code,
- * which the two old copies did not. Remote ID defaults ON — it is receive-only,
- * and a handheld that is silently not listening for aircraft is worse than one
- * that says it isn't.
+ * which the two old copies did not.
+ *
+ * ---------------------------------------------------------------- the radios
+ *
+ * Four transmitters and two things that only listen. What matters is which
+ * chip each one is, because that is what decides what can run beside what
+ * (ARCHITECTURE §2, §8.1):
+ *
+ *   Remote ID  ] the SAME chip, the C6 (C5 on the AIR), which runs EITHER the
+ *   Wi-Fi      ] Remote ID sniffer OR esp-hosted — never both. Flash holds both
+ *   Bluetooth  ] code paths; RAM only ever holds one.
+ *
+ *   Meshtastic — LoRa on its own chip (SX1262 base / LR1121 AIR, SPI1), so it
+ *                is free to run beside any of the above.
+ *   Ethernet   — the P4's own MAC and an IP101 PHY. Not a radio at all, and
+ *                svc_net touches no co-processor: this is why "I need the
+ *                internet" does not force Wi-Fi on and Remote ID off.
+ *   GNSS       — a receiver. It emits nothing, which is why airplane mode
+ *                leaves it alone, as iOS and Android do.
+ *
+ * So the one exclusion is Wi-Fi/Bluetooth against Remote ID, and it is the
+ * hardware's, not a policy we chose. os_radio_set() enforces it rather than
+ * leaving each caller to remember.
+ *
+ * UNVERIFIED, needs the board: ARCHITECTURE §2 leaves open whether the base
+ * board's SKY13453 antenna switch forces LoRa and the C6 to share a path in a
+ * way that breaks concurrent RX. If it does, Meshtastic becomes exclusive with
+ * Remote ID too and this model needs a third arm.
  */
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+/* --- background services (plain persisted preferences) --- */
+
 bool os_svc_enabled(const char *key, bool dflt);
 void os_svc_set_enabled(const char *key, bool on);
 
+/* --- radios --- */
+
+typedef enum {
+    OS_RADIO_RID  = 1u << 0,   /* C6 sniffer: Remote ID, and the scanner feeds */
+    OS_RADIO_WIFI = 1u << 1,   /* C6 hosted: Wi-Fi station — internet          */
+    OS_RADIO_BT   = 1u << 2,   /* C6 hosted: Bluetooth host — connections/GATT */
+    OS_RADIO_MESH = 1u << 3,   /* LoRa, its own chip                           */
+} os_radio_t;
+
+/* Everything the C6 owns. Turning any of these on settles the chip's mode. */
+#define OS_RADIO_C6 (OS_RADIO_RID | OS_RADIO_WIFI | OS_RADIO_BT)
+/* The hosted-mode pair: these two can be on together, neither with Remote ID. */
+#define OS_RADIO_HOSTED (OS_RADIO_WIFI | OS_RADIO_BT)
+
+bool os_radio_on(os_radio_t r);
+
+/* Switch one radio. Enforces the C6's single-mode rule and clears airplane mode
+ * only if you ask for that separately — turning a radio back on by hand while
+ * airplane mode is set is allowed and remembered, as on a phone. */
+void os_radio_set(os_radio_t r, bool on);
+
+/* True if any of the bits is on. Apps that work off more than one radio ask
+ * with a mask: the Wi-Fi scanner lists networks from the sniffer OR from a
+ * station scan, so either will do. */
+bool os_radio_any(uint32_t mask);
+
+/* Airplane mode: every transmitter off — the whole C6 and LoRa. GNSS and
+ * Ethernet are untouched because neither emits. Setting it off does NOT restore
+ * what was on before; that is deliberate, so leaving airplane mode cannot
+ * surprise anyone by starting a radio. */
+bool os_airplane(void);
+void os_airplane_set(bool on);
+
+#define OS_SVC_MESH      "mesh_bg"
+#define OS_SVC_MESH_DFLT false
+
+/* Remote ID's default is ON: it is a receive-only safety feature, and a
+ * handheld that is silently not listening for aircraft is worse than one that
+ * says it isn't. */
 #define OS_SVC_RID       "rid_bg"
 #define OS_SVC_RID_DFLT  true
-#define OS_SVC_MESH      "mesh_bg"
-#define OS_SVC_MESH_DFLT false   /* Phase 6; nothing to run yet */
 
 #ifdef __cplusplus
 }

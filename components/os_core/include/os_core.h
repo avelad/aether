@@ -19,7 +19,14 @@ typedef struct os_app {
     uint32_t    color;                 /* icon-tile accent 0xRRGGBB (0 = default) */
     bool        needs_sd;              /* unavailable while no microSD is mounted */
     bool        needs_gps;             /* unavailable while GPS is switched off  */
-    bool        needs_rid;             /* unavailable while Remote ID is switched off */
+    /* Radios the app needs — ANY ONE of them will do. 0 means none.
+     *
+     * A mask rather than a flag because the answer is genuinely plural: the
+     * Wi-Fi scanner lists networks from the C6's promiscuous capture OR from a
+     * station scan, and the BLE scanner sees advertisements whichever mode has
+     * the Bluetooth radio powered. Saying "needs Wi-Fi" would have shut the
+     * scanner off exactly when Remote ID had the radio running. */
+    uint32_t    needs_radio;
     void (*on_create)(lv_obj_t *root); /* build UI under `root`                 */
     void (*on_destroy)(void);          /* release resources                     */
     /* Optional. Called when a pushed detail view is popped and the app's own

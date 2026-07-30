@@ -304,6 +304,30 @@ static const char *const WHY_GPS[OS_LANG_COUNT] = {
     [OS_LANG_IT] = "Il ricevitore GNSS è disattivato. Attivalo nel centro di controllo o in Impostazioni > GNSS.",
     [OS_LANG_PT] = "O recetor GNSS está desligado. Ligue-o no centro de controlo ou em Definições > GNSS.",
 };
+static const char *const WHY_AIR[OS_LANG_COUNT] = {
+    [OS_LANG_EN] = "Airplane mode is on, so every transmitter is off. Turn it off in the control centre, or switch just the radio you need back on — the mode stays set.",
+    [OS_LANG_ES] = "El modo avión está activado, así que todos los transmisores están apagados. Desactívalo en el centro de control, o vuelve a encender solo la radio que necesites: el modo sigue puesto.",
+    [OS_LANG_FR] = "Le mode avion est activé : tous les émetteurs sont coupés. Désactivez-le dans le centre de contrôle, ou réactivez seulement la radio dont vous avez besoin — le mode reste actif.",
+    [OS_LANG_DE] = "Der Flugmodus ist an, alle Sender sind aus. Schalten Sie ihn im Kontrollzentrum aus, oder nur das benötigte Funkmodul wieder ein — der Modus bleibt gesetzt.",
+    [OS_LANG_IT] = "La modalità aereo è attiva, quindi tutti i trasmettitori sono spenti. Disattivala nel centro di controllo, o riaccendi solo la radio che ti serve: la modalità resta impostata.",
+    [OS_LANG_PT] = "O modo avião está ligado, por isso todos os transmissores estão desligados. Desligue-o no centro de controlo, ou volte a ligar apenas a rádio de que precisa — o modo mantém-se.",
+};
+static const char *const WHY_WIFI_OR_RID[OS_LANG_COUNT] = {
+    [OS_LANG_EN] = "Needs either the Remote ID receiver or Wi-Fi — both list networks, and either will do. Switch one on in the control centre.",
+    [OS_LANG_ES] = "Necesita el receptor Remote ID o el Wi-Fi: ambos listan redes y cualquiera vale. Enciende uno en el centro de control.",
+    [OS_LANG_FR] = "Nécessite le récepteur Remote ID ou le Wi-Fi : les deux listent les réseaux, l'un ou l'autre suffit. Activez-en un dans le centre de contrôle.",
+    [OS_LANG_DE] = "Benötigt den Remote-ID-Empfänger oder WLAN — beide listen Netze auf, eines genügt. Schalten Sie eines im Kontrollzentrum ein.",
+    [OS_LANG_IT] = "Richiede il ricevitore Remote ID o il Wi-Fi: entrambi elencano le reti, ne basta uno. Attivane uno nel centro di controllo.",
+    [OS_LANG_PT] = "Precisa do recetor Remote ID ou do Wi-Fi — ambos listam redes, qualquer um serve. Ligue um no centro de controlo.",
+};
+static const char *const WHY_BT_OR_RID[OS_LANG_COUNT] = {
+    [OS_LANG_EN] = "Needs the Bluetooth radio powered — either Bluetooth itself or the Remote ID receiver does that, and either will do. Switch one on in the control centre.",
+    [OS_LANG_ES] = "Necesita la radio Bluetooth encendida: la enciende el propio Bluetooth o el receptor Remote ID, y cualquiera vale. Enciende uno en el centro de control.",
+    [OS_LANG_FR] = "Nécessite la radio Bluetooth allumée — le Bluetooth lui-même ou le récepteur Remote ID l'allume, l'un ou l'autre suffit. Activez-en un dans le centre de contrôle.",
+    [OS_LANG_DE] = "Benötigt eingeschaltetes Bluetooth-Funkmodul — das tun Bluetooth selbst oder der Remote-ID-Empfänger, eines genügt. Schalten Sie eines im Kontrollzentrum ein.",
+    [OS_LANG_IT] = "Richiede la radio Bluetooth accesa: la accende il Bluetooth stesso o il ricevitore Remote ID, ne basta uno. Attivane uno nel centro di controllo.",
+    [OS_LANG_PT] = "Precisa da rádio Bluetooth ligada — liga-a o próprio Bluetooth ou o recetor Remote ID, qualquer um serve. Ligue um no centro de controlo.",
+};
 static const char *const WHY_RID[OS_LANG_COUNT] = {
     [OS_LANG_EN] = "The Remote ID receiver is switched off, so nothing is listening for aircraft. Turn it on in the control centre, or in Settings > Background services.",
     [OS_LANG_ES] = "El receptor Remote ID está desactivado, así que nada está escuchando aeronaves. Actívalo en el centro de control o en Ajustes > Servicios en segundo plano.",
@@ -327,9 +351,15 @@ static void why_tap(lv_event_t *e)     { (void)e; why_close(); }
 static void why_show(const os_app_t *a)
 {
     why_close();
-    const char *const *tbl = a->needs_sd  && !board_sd_mounted()   ? WHY_SD
-                           : a->needs_gps && !svc_gnss_enabled()   ? WHY_GPS
-                           : WHY_RID;
+    /* Airplane mode first: it is why every radio is off, and pointing at one
+     * radio's switch would send the user to a tile that is itself blocked. */
+    const char *const *tbl =
+          a->needs_sd  && !board_sd_mounted()          ? WHY_SD
+        : a->needs_gps && !svc_gnss_enabled()          ? WHY_GPS
+        : os_airplane()                                ? WHY_AIR
+        : a->needs_radio == (OS_RADIO_RID | OS_RADIO_WIFI) ? WHY_WIFI_OR_RID
+        : a->needs_radio == (OS_RADIO_RID | OS_RADIO_BT)   ? WHY_BT_OR_RID
+        : WHY_RID;
     const char *msg = tbl[os_i18n_lang()] ? tbl[os_i18n_lang()] : tbl[OS_LANG_EN];
 
     /* On the top layer so it covers the shade too, and so a Home rebuild —
@@ -449,7 +479,7 @@ static void on_create(lv_obj_t *root)
         lv_obj_remove_flag(cell, LV_OBJ_FLAG_SCROLLABLE);
         bool gated = (a->needs_sd && !board_sd_mounted()) ||
                      (a->needs_gps && !svc_gnss_enabled()) ||
-                     (a->needs_rid && !os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT));
+                     (a->needs_radio && !os_radio_any(a->needs_radio));
         if (gated) {
             lv_obj_set_style_opa(cell, LV_OPA_40, LV_PART_MAIN);
             /* Still tappable — it explains itself instead of opening. */

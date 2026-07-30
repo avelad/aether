@@ -175,24 +175,56 @@ def specifiers(s: str):
     return [m.group(0) for m in SPEC.finditer(s) if m.group(0) != "%%"]
 
 
-def check_file(path: Path):
+def check_file(path: Path) -> int:
+    """Check EVERY table in the file. Returns how many it found.
+
+    It used to re.search() for one and stop, so a file with two tables had its
+    second one unchecked — app_settings.c has exactly that (STR for the section
+    list, DSTR for the detail screens, 40-odd strings), and a broken DSTR row
+    sailed through a green run. The count in the summary was really a count of
+    FILES, which is why nothing looked wrong.
+    """
     raw = path.read_text(encoding="utf-8")
     src = strip_comments(raw)
 
-    decl = re.search(r"STR\s*\[\s*OS_LANG_COUNT\s*\]\s*\[\s*([A-Za-z_0-9]+)\s*\]", src)
-    if not decl:
-        return
-    dim_name = decl.group(1)
+    # Any per-language table, whatever it is called and however its width is
+    # written. Matching only names ending in STR missed os_time's MONTHS,
+    # MONTHS_FULL, DAYS_FULL and DAYS_SHORT — four tables where a dropped
+    # entry shifts every later month or weekday in that language, which is the
+    # exact failure this script exists to catch.
+    decls = list(re.finditer(
+        r"\b([A-Za-z_]\w*)\s*\[\s*OS_LANG_COUNT\s*\]\s*\[\s*([A-Za-z_0-9]+)\s*\]\s*=",
+        src))
+    for d in decls:
+        check_table(path, src, d.group(1), d.group(2), d.end())
+    return len(decls)
 
-    size = enum_size(src, dim_name)
+
+def check_table(path: Path, src: str, name: str, dim_name: str, after: int):
+    def note_t(msg):
+        note(path, f"{name}: {msg}")
+
+    # The width is either an enum's last member or a plain number. The enum may
+    # live in another component's header (app_calculator's converter categories
+    # come from conv_engine.h), so fall back to the headers rather than skip a
+    # table because its dimension is declared elsewhere.
+    if dim_name.isdigit():
+        size = int(dim_name)
+    else:
+        size = enum_size(src, dim_name)
+        if size is None:
+            for h in ROOT.glob("components/*/include/*.h"):
+                size = enum_size(strip_comments(h.read_text(encoding="utf-8")), dim_name)
+                if size is not None:
+                    break
     if size is None:
-        note(path, f"cannot resolve the table's dimension '{dim_name}'")
+        note_t(f"cannot resolve the table's dimension '{dim_name}'")
         return
 
-    open_idx = src.index("{", decl.end())
+    open_idx = src.index("{", after)
     end_idx = matching_brace(src, open_idx)
     if end_idx < 0:
-        note(path, "the string table's braces do not balance")
+        note_t("braces do not balance")
         return
     table = src[open_idx + 1:end_idx]
 
@@ -202,23 +234,23 @@ def check_file(path: Path):
         o = table.index("{", m.end() - 1)
         e = matching_brace(table, o)
         if e < 0:
-            note(path, f"{lang}: unbalanced braces")
+            note_t(f"{lang}: unbalanced braces")
             continue
         rows[lang] = split_strings(table[o + 1:e])
 
     # 3. every language present, and by name
     for lang in LANGS:
         if lang not in rows:
-            note(path, f"no [OS_LANG_{lang}] row — a positional row can land "
-                       f"under the wrong language")
+            note_t(f"no [OS_LANG_{lang}] row — a positional row can land "
+                   f"under the wrong language")
     if not rows:
         return
 
     # 1. exact count against the enum
     for lang in LANGS:
         if lang in rows and len(rows[lang]) != size:
-            note(path, f"{lang} has {len(rows[lang])} strings, the enum has {size}"
-                       f" — a string dropped mid-row shifts every later one")
+            note_t(f"{lang} has {len(rows[lang])} strings, the enum has {size}"
+                   f" — a string dropped mid-row shifts every later one")
 
     # 2. format specifiers must agree with English, id by id
     if "EN" in rows:
@@ -231,23 +263,22 @@ def check_file(path: Path):
                     break
                 want, got = specifiers(base[i]), specifiers(s)
                 if want != got:
-                    note(path, f"{lang}[{i}]: format specifiers {got} do not match "
-                               f"English {want} — printf would read the wrong type")
+                    note_t(f"{lang}[{i}]: format specifiers {got} do not match "
+                           f"English {want} — printf would read the wrong type")
 
     # a stray empty string is almost always a dropped translation
     for lang, strs in rows.items():
         for i, s in enumerate(strs):
             if s == "":
-                note(path, f"{lang}[{i}] is empty")
+                note_t(f"{lang}[{i}] is empty")
 
 
 def main():
     files = sorted(ROOT.glob("components/*/*.c"))
-    checked = 0
+    checked = 0      # tables, not files — a file may carry more than one
     for f in files:
         if "OS_LANG_COUNT][" in f.read_text(encoding="utf-8").replace(" ", ""):
-            check_file(f)
-            checked += 1
+            checked += check_file(f)
 
     if checked == 0:
         print("i18n: no string tables found — the check is looking in the wrong place")

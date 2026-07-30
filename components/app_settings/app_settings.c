@@ -117,6 +117,7 @@ enum {
     D_TILE_SRC, D_TILE_NONE, D_TILE_USED, D_TILE_HINT,
     D_VOLUME, D_RINGER, D_R_SOUND, D_R_VIB, D_R_SIL, D_HAPTIC, D_HAPTIC_KEYS,
     D_HAPTIC_STR, D_NO_HAPTIC, D_ROTLOCK, D_RID_BG, D_MESH_BG,
+    D_WIFI, D_BT, D_AIRPLANE, D_RADIO_NOTE,
     D_DL, D_DL_URL, D_DL_KEY, D_DL_STATS, D_DL_NOTE, D_CLEAR, D_CLEAR_OK, D_COUNT
 };
 static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
@@ -133,6 +134,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Build a tile tree with tools/fetch-tiles.py and copy it to /sdcard/maps.",
                     "Volume", "Ringer", "Sound", "Vibrate", "Silent", "Haptics", "Vibrate on keypress",
                     "Strength", "No haptic actuator", "Rotation lock", "Remote ID", "Meshtastic",
+                    "Wi-Fi", "Bluetooth", "Airplane mode", "Wi-Fi and Bluetooth share one co-processor with Remote ID, which runs one at a time — switching either on switches Remote ID off. Airplane mode stops every transmitter, including Meshtastic; GNSS and wired Ethernet keep working because neither transmits.",
                     "Download tiles", "Tile URL", "API key", "Queue / done / failed",
                     "Downloads must serve JPEG: there is no hardware PNG decoder, so a PNG download is rejected. PNG tiles already on the card are still drawn, in software and slowly. Downloading is off until you set a URL you are entitled to use.",
                     "Delete cached tiles", "Tap again to delete"},
@@ -149,6 +151,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Genera el árbol con tools/fetch-tiles.py y cópialo a /sdcard/maps.",
                     "Volumen", "Timbre", "Sonido", "Vibración", "Silencio", "Háptica", "Vibrar al teclear",
                     "Intensidad", "Sin actuador háptico", "Bloqueo de giro", "Remote ID", "Meshtastic",
+                    "Wi-Fi", "Bluetooth", "Modo avión", "Wi-Fi y Bluetooth comparten un coprocesador con Remote ID, que ejecuta uno cada vez: encender cualquiera de los dos apaga Remote ID. El modo avión detiene todos los transmisores, incluido Meshtastic; el GNSS y la Ethernet por cable siguen porque no transmiten.",
                     "Descargar teselas", "URL de teselas", "Clave API", "Cola / hechas / fallidas",
                     "Las descargas deben servir JPEG: no hay decodificador PNG por hardware, así que una descarga PNG se rechaza. Las teselas PNG que ya estén en la tarjeta sí se dibujan, por software y despacio. La descarga está apagada hasta que pongas una URL que tengas derecho a usar.",
                     "Borrar teselas en caché", "Toca de nuevo para borrar"},
@@ -165,6 +168,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Générez l'arborescence avec tools/fetch-tiles.py et copiez-la dans /sdcard/maps.",
                     "Volume", "Sonnerie", "Son", "Vibreur", "Silencieux", "Retour haptique", "Vibrer à la frappe",
                     "Intensité", "Pas d'actionneur haptique", "Verrouillage de rotation", "Remote ID", "Meshtastic",
+                    "Wi-Fi", "Bluetooth", "Mode avion", "Le Wi-Fi et le Bluetooth partagent un coprocesseur avec le Remote ID, qui n'en exécute qu'un à la fois : activer l'un coupe le Remote ID. Le mode avion arrête tous les émetteurs, Meshtastic compris ; le GNSS et l'Ethernet filaire continuent, car ni l'un ni l'autre n'émet.",
                     "Télécharger les tuiles", "URL des tuiles", "Clé API", "File / faites / échouées",
                     "Les téléchargements doivent servir du JPEG : il n'y a pas de décodeur PNG matériel, donc un téléchargement PNG est rejeté. Les tuiles PNG déjà sur la carte sont tout de même affichées, en logiciel et lentement. Le téléchargement reste désactivé tant qu'aucune URL autorisée n'est fournie.",
                     "Supprimer les tuiles en cache", "Touchez à nouveau pour supprimer"},
@@ -181,6 +185,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Baum mit tools/fetch-tiles.py erzeugen und nach /sdcard/maps kopieren.",
                     "Lautstärke", "Klingelton", "Ton", "Vibration", "Lautlos", "Haptik", "Bei Tastendruck vibrieren",
                     "Stärke", "Kein haptischer Aktor", "Rotationssperre", "Remote ID", "Meshtastic",
+                    "WLAN", "Bluetooth", "Flugmodus", "WLAN und Bluetooth teilen sich einen Co-Prozessor mit Remote ID, der immer nur eines ausführt — eines davon einzuschalten schaltet Remote ID aus. Der Flugmodus stoppt jeden Sender, auch Meshtastic; GNSS und kabelgebundenes Ethernet laufen weiter, weil beide nicht senden.",
                     "Kacheln herunterladen", "Kachel-URL", "API-Schlüssel", "Warteschlange / fertig / Fehler",
                     "Downloads müssen JPEG liefern: es gibt keinen PNG-Decoder in Hardware, daher wird ein PNG-Download abgelehnt. Bereits auf der Karte liegende PNG-Kacheln werden trotzdem gezeichnet, in Software und langsam. Der Download bleibt aus, bis eine zulässige URL eingetragen ist.",
                     "Zwischengespeicherte Kacheln löschen", "Zum Löschen erneut tippen"},
@@ -197,6 +202,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Genera l'albero con tools/fetch-tiles.py e copialo in /sdcard/maps.",
                     "Volume", "Suoneria", "Suono", "Vibrazione", "Silenzioso", "Feedback aptico", "Vibra alla digitazione",
                     "Intensità", "Nessun attuatore aptico", "Blocco rotazione", "Remote ID", "Meshtastic",
+                    "Wi-Fi", "Bluetooth", "Modalità aereo", "Wi-Fi e Bluetooth condividono un coprocessore con Remote ID, che ne esegue uno alla volta: attivarne uno spegne Remote ID. La modalità aereo ferma ogni trasmettitore, Meshtastic compreso; GNSS ed Ethernet via cavo continuano perché non trasmettono.",
                     "Scarica tessere", "URL tessere", "Chiave API", "Coda / fatte / fallite",
                     "I download devono servire JPEG: non esiste un decodificatore PNG in hardware, quindi un download PNG viene rifiutato. Le tessere PNG già presenti sulla scheda vengono comunque disegnate, via software e lentamente. Il download resta spento finché non inserisci un URL che hai diritto di usare.",
                     "Elimina tessere in cache", "Tocca di nuovo per eliminare"},
@@ -214,6 +220,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Gera a árvore com tools/fetch-tiles.py e copia para /sdcard/maps.",
                     "Volume", "Toque", "Som", "Vibração", "Silêncio", "Retorno tátil", "Vibrar ao escrever",
                     "Intensidade", "Sem atuador tátil", "Bloqueio de rotação", "Remote ID", "Meshtastic",
+                    "Wi-Fi", "Bluetooth", "Modo avião", "O Wi-Fi e o Bluetooth partilham um coprocessador com o Remote ID, que executa um de cada vez — ligar qualquer um deles desliga o Remote ID. O modo avião para todos os transmissores, incluindo o Meshtastic; o GNSS e a Ethernet com fios continuam porque nenhum transmite.",
                     "Descarregar mosaicos", "URL dos mosaicos", "Chave API", "Fila / feitos / falhados",
                     "As descargas têm de servir JPEG: não há descodificador PNG por hardware, por isso uma descarga PNG é rejeitada. Os mosaicos PNG que já estejam no cartão continuam a ser desenhados, por software e devagar. A descarga fica desligada até indicares um URL que tenhas direito a usar.",
                     "Apagar mosaicos em cache", "Toca novamente para apagar"},
@@ -358,7 +365,7 @@ typedef struct {
     int         (*read)(void);   /* the truth: 0/1, a slider value, or an index */
 } mirror_t;
 
-#define MIRROR_MAX 8
+#define MIRROR_MAX 10
 static mirror_t    s_mirror[MIRROR_MAX];
 static int         s_mirror_n;
 static lv_timer_t *s_mirror_timer;
@@ -416,8 +423,11 @@ static void mirror_add(lv_obj_t *obj, mirror_kind_t kind, int (*read)(void))
 }
 
 /* Readers. Each returns what the widget should be showing right now. */
-static int rd_rid(void)    { return os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT); }
-static int rd_mesh(void)   { return os_svc_enabled(OS_SVC_MESH, OS_SVC_MESH_DFLT); }
+static int rd_rid(void)    { return os_radio_on(OS_RADIO_RID); }
+static int rd_mesh(void)   { return os_radio_on(OS_RADIO_MESH); }
+static int rd_wifi(void)   { return os_radio_on(OS_RADIO_WIFI); }
+static int rd_bt(void)     { return os_radio_on(OS_RADIO_BT); }
+static int rd_air(void)    { return os_airplane(); }
 static int rd_bright(void) { return os_power_brightness(); }
 static int rd_rotlock(void){ return os_ui_rotation_locked(); }
 static int rd_volume(void) { return os_audio_volume(); }
@@ -1066,30 +1076,49 @@ static void sound_detail(lv_obj_t *root)
 
 /* --- background services (the control centre's other two toggles) --- */
 
-static void rid_bg_cb(lv_event_t *e)
+/* One handler for the four radios. os_radio_set() owns the exclusion rule —
+ * the C6 runs one mode — so the switch you did not touch moves on its own, and
+ * the mirror timer is what makes it visible without rebuilding the screen. */
+static void radio_cb(lv_event_t *e)
 {
-    os_svc_set_enabled(OS_SVC_RID,
-                       lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+    os_radio_t r = (os_radio_t)(uintptr_t)lv_event_get_user_data(e);
+    os_radio_set(r, lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
-static void mesh_bg_cb(lv_event_t *e)
+static void airplane_cb(lv_event_t *e)
 {
-    os_svc_set_enabled(OS_SVC_MESH,
-                       lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+    os_airplane_set(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 
 static void services_detail(lv_obj_t *root)
 {
     lv_obj_t *c = detail_root(root);
 
-    lv_obj_t *r1 = ctl_row(c, D(D_RID_BG));
-    lv_obj_t *s1 = lv_switch_create(r1);
-    lv_obj_add_event_cb(s1, rid_bg_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    mirror_add(s1, MIRROR_SWITCH, rd_rid);
+    /* Airplane first: it is the one that governs the four below it. */
+    lv_obj_t *ra = ctl_row(c, D(D_AIRPLANE));
+    lv_obj_t *sa = lv_switch_create(ra);
+    lv_obj_add_event_cb(sa, airplane_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    mirror_add(sa, MIRROR_SWITCH, rd_air);
 
-    lv_obj_t *r2 = ctl_row(c, D(D_MESH_BG));
-    lv_obj_t *s2 = lv_switch_create(r2);
-    lv_obj_add_event_cb(s2, mesh_bg_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    mirror_add(s2, MIRROR_SWITCH, rd_mesh);
+    static const struct { int label; os_radio_t radio; int (*read)(void); } RADIOS[] = {
+        {D_RID_BG,  OS_RADIO_RID,  rd_rid},
+        {D_WIFI,    OS_RADIO_WIFI, rd_wifi},
+        {D_BT,      OS_RADIO_BT,   rd_bt},
+        {D_MESH_BG, OS_RADIO_MESH, rd_mesh},
+    };
+    for (unsigned i = 0; i < sizeof RADIOS / sizeof RADIOS[0]; i++) {
+        lv_obj_t *row = ctl_row(c, D(RADIOS[i].label));
+        lv_obj_t *sw = lv_switch_create(row);
+        lv_obj_add_event_cb(sw, radio_cb, LV_EVENT_VALUE_CHANGED,
+                            (void *)(uintptr_t)RADIOS[i].radio);
+        mirror_add(sw, MIRROR_SWITCH, RADIOS[i].read);
+    }
+
+    lv_obj_t *note = lv_label_create(c);
+    lv_label_set_text(note, D(D_RADIO_NOTE));
+    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(note, LV_PCT(100));
+    lv_obj_set_style_text_color(note, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(note, 10, LV_PART_MAIN);
 
     mirror_start(c);
 }
