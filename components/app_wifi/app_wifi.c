@@ -128,25 +128,6 @@ static void build_body(void);
 
 /* ------------------------------------------------------------ formatting */
 
-/* "b/g/n", not "bgn" — and above all not "nax", which is what simple
- * concatenation makes of 11n plus 11ax. 11ax in 2.4 GHz is Wi-Fi 6, and it is
- * as far as this band goes. */
-static void phy_str(char *out, size_t cap, uint8_t phy, uint8_t sec)
-{
-    static const struct { uint8_t bit; const char *s; } M[] = {
-        { SCAN_PHY_11B, "b" }, { SCAN_PHY_11G, "g" },
-        { SCAN_PHY_11N, "n" }, { SCAN_PHY_11AX, "ax" },
-    };
-    size_t at = 0;
-    out[0] = '\0';
-    for (size_t i = 0; i < sizeof M / sizeof *M; i++) {
-        if (!(phy & M[i].bit)) continue;
-        int w = snprintf(out + at, cap - at, "%s%s", at ? "/" : "", M[i].s);
-        if (w < 0 || (size_t)w >= cap - at) return;
-        at += (size_t)w;
-    }
-    if (sec != SCAN_SEC_NONE) snprintf(out + at, cap - at, "%s HT40", at ? " ·" : "");
-}
 
 /* --------------------------------------------------------------- helpers */
 
@@ -239,7 +220,7 @@ static void view_list(lv_obj_t *parent)
         lv_obj_set_style_pad_left(ssid, 8, LV_PART_MAIN);
 
         char buf[80], phy[24];
-        phy_str(phy, sizeof phy, w->phy, w->sec);
+        scan_phy_str(phy, sizeof phy, w->phy, w->sec);
         /* No separator when there is nothing to separate: most sources report
          * no PHY flags at all, which left every row ending in a bare "·". */
         if (phy[0]) snprintf(buf, sizeof buf, "%s · %s",

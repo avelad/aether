@@ -128,6 +128,9 @@ enum {
     D_HAPTIC_STR, D_NO_HAPTIC, D_ROTLOCK, D_RID_BG, D_MESH_BG,
     D_WIFI, D_BT, D_AIRPLANE, D_RADIO_NOTE,
     D_WIFI_NOTE, D_BT_NOTE, D_RID_NOTE, D_MESH_NOTE,
+    D_SIGNAL, D_NOW, D_LAST60, D_NET, D_SECURITY, D_CHANNEL, D_BAND,
+    D_PHY, D_BSSID, D_SEEN_SINCE, D_BEACONS, D_HIDDEN, D_OPEN_NET,
+    D_JOIN_LATER,
     D_DL, D_DL_URL, D_DL_KEY, D_DL_STATS, D_DL_NOTE, D_CLEAR, D_CLEAR_OK, D_COUNT
 };
 static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
@@ -146,6 +149,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Strength", "No haptic actuator", "Rotation lock", "Remote ID", "Meshtastic",
                     "Wi-Fi", "Bluetooth", "Airplane mode", "Wi-Fi and Bluetooth share one co-processor with Remote ID, which runs one at a time — switching either on switches Remote ID off. Airplane mode stops every transmitter, including Meshtastic; GNSS and wired Ethernet keep working because neither transmits.",
                     "Joining a network needs the co-processor in Wi-Fi mode, which also stops Remote ID. Networks the receiver can hear appear here.", "Powers the Bluetooth radio so the Bluetooth app can list and connect to devices. Remote ID powers the same radio, so the app works with either one on.", "Listens for the identification aircraft are obliged to broadcast. Receive-only: it transmits nothing. On by default, and it shares a co-processor with Wi-Fi and Bluetooth.", "LoRa mesh messaging on its own radio, so it runs beside Remote ID or Wi-Fi. Region, channel and node settings arrive with the LoRa driver; only the switch is real so far.",
+                    "Signal", "Now", "Last 60 s", "Network", "Security", "Channel", "Band", "PHY", "BSSID", "Heard for", "Beacons", "Hidden network", "Open — no password", "Joining a network needs the co-processor, which is not fitted yet. Everything above is what the receiver hears from here.",
                     "Download tiles", "Tile URL", "API key", "Queue / done / failed",
                     "Downloads must serve JPEG: there is no hardware PNG decoder, so a PNG download is rejected. PNG tiles already on the card are still drawn, in software and slowly. Downloading is off until you set a URL you are entitled to use.",
                     "Delete cached tiles", "Tap again to delete"},
@@ -164,6 +168,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Intensidad", "Sin actuador háptico", "Bloqueo de giro", "Remote ID", "Meshtastic",
                     "Wi-Fi", "Bluetooth", "Modo avión", "Wi-Fi y Bluetooth comparten un coprocesador con Remote ID, que ejecuta uno cada vez: encender cualquiera de los dos apaga Remote ID. El modo avión detiene todos los transmisores, incluido Meshtastic; el GNSS y la Ethernet por cable siguen porque no transmiten.",
                     "Unirse a una red requiere el coprocesador en modo Wi-Fi, lo que además detiene Remote ID. Las redes que el receptor oiga aparecen aquí.", "Enciende la radio Bluetooth para que la app Bluetooth pueda listar dispositivos y conectarse. Remote ID enciende la misma radio, así que la app funciona con cualquiera de los dos.", "Escucha la identificación que las aeronaves están obligadas a emitir. Solo recibe: no transmite nada. Activado por defecto, y comparte coprocesador con Wi-Fi y Bluetooth.", "Mensajería en malla LoRa con su propia radio, así que convive con Remote ID o Wi-Fi. La región, el canal y los ajustes de nodo llegan con el driver LoRa; por ahora solo el interruptor es real.",
+                    "Señal", "Ahora", "Últimos 60 s", "Red", "Seguridad", "Canal", "Banda", "PHY", "BSSID", "Escuchada durante", "Balizas", "Red oculta", "Abierta — sin contraseña", "Unirse a una red requiere el coprocesador, que todavía no está montado. Todo lo de arriba es lo que el receptor oye desde aquí.",
                     "Descargar teselas", "URL de teselas", "Clave API", "Cola / hechas / fallidas",
                     "Las descargas deben servir JPEG: no hay decodificador PNG por hardware, así que una descarga PNG se rechaza. Las teselas PNG que ya estén en la tarjeta sí se dibujan, por software y despacio. La descarga está apagada hasta que pongas una URL que tengas derecho a usar.",
                     "Borrar teselas en caché", "Toca de nuevo para borrar"},
@@ -182,6 +187,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Intensité", "Pas d'actionneur haptique", "Verrouillage de rotation", "Remote ID", "Meshtastic",
                     "Wi-Fi", "Bluetooth", "Mode avion", "Le Wi-Fi et le Bluetooth partagent un coprocesseur avec le Remote ID, qui n'en exécute qu'un à la fois : activer l'un coupe le Remote ID. Le mode avion arrête tous les émetteurs, Meshtastic compris ; le GNSS et l'Ethernet filaire continuent, car ni l'un ni l'autre n'émet.",
                     "Rejoindre un réseau exige le coprocesseur en mode Wi-Fi, ce qui arrête aussi le Remote ID. Les réseaux que le récepteur entend apparaissent ici.", "Alimente la radio Bluetooth pour que l'app Bluetooth puisse lister et se connecter. Le Remote ID alimente la même radio, donc l'app marche avec l'un ou l'autre.", "Écoute l'identification que les aéronefs sont tenus d'émettre. Réception seule : il n'émet rien. Activé par défaut, il partage un coprocesseur avec le Wi-Fi et le Bluetooth.", "Messagerie maillée LoRa sur sa propre radio : elle tourne à côté du Remote ID ou du Wi-Fi. Région, canal et réglages de nœud arriveront avec le pilote LoRa ; seul l'interrupteur est réel pour l'instant.",
+                    "Signal", "Maintenant", "60 dernières s", "Réseau", "Sécurité", "Canal", "Bande", "PHY", "BSSID", "Entendu pendant", "Balises", "Réseau masqué", "Ouvert — sans mot de passe", "Rejoindre un réseau exige le coprocesseur, qui n'est pas encore monté. Tout ce qui précède est ce que le récepteur entend d'ici.",
                     "Télécharger les tuiles", "URL des tuiles", "Clé API", "File / faites / échouées",
                     "Les téléchargements doivent servir du JPEG : il n'y a pas de décodeur PNG matériel, donc un téléchargement PNG est rejeté. Les tuiles PNG déjà sur la carte sont tout de même affichées, en logiciel et lentement. Le téléchargement reste désactivé tant qu'aucune URL autorisée n'est fournie.",
                     "Supprimer les tuiles en cache", "Touchez à nouveau pour supprimer"},
@@ -200,6 +206,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Stärke", "Kein haptischer Aktor", "Rotationssperre", "Remote ID", "Meshtastic",
                     "WLAN", "Bluetooth", "Flugmodus", "WLAN und Bluetooth teilen sich einen Co-Prozessor mit Remote ID, der immer nur eines ausführt — eines davon einzuschalten schaltet Remote ID aus. Der Flugmodus stoppt jeden Sender, auch Meshtastic; GNSS und kabelgebundenes Ethernet laufen weiter, weil beide nicht senden.",
                     "Einem Netz beizutreten erfordert den Co-Prozessor im WLAN-Modus, was auch Remote ID stoppt. Netze, die der Empfänger hört, erscheinen hier.", "Schaltet das Bluetooth-Funkmodul ein, damit die Bluetooth-App Geräte auflisten und sich verbinden kann. Remote ID versorgt dasselbe Funkmodul, die App läuft also mit einem von beiden.", "Hört die Kennung, die Luftfahrzeuge senden müssen. Nur Empfang: es sendet nichts. Standardmäßig an, und teilt sich einen Co-Prozessor mit WLAN und Bluetooth.", "LoRa-Mesh-Nachrichten auf eigenem Funkmodul, läuft also neben Remote ID oder WLAN. Region, Kanal und Node-Einstellungen kommen mit dem LoRa-Treiber; bislang ist nur der Schalter echt.",
+                    "Signal", "Jetzt", "Letzte 60 s", "Netz", "Sicherheit", "Kanal", "Band", "PHY", "BSSID", "Gehört seit", "Beacons", "Verstecktes Netz", "Offen — ohne Passwort", "Einem Netz beizutreten erfordert den Co-Prozessor, der noch nicht verbaut ist. Alles oben ist, was der Empfänger von hier hört.",
                     "Kacheln herunterladen", "Kachel-URL", "API-Schlüssel", "Warteschlange / fertig / Fehler",
                     "Downloads müssen JPEG liefern: es gibt keinen PNG-Decoder in Hardware, daher wird ein PNG-Download abgelehnt. Bereits auf der Karte liegende PNG-Kacheln werden trotzdem gezeichnet, in Software und langsam. Der Download bleibt aus, bis eine zulässige URL eingetragen ist.",
                     "Zwischengespeicherte Kacheln löschen", "Zum Löschen erneut tippen"},
@@ -218,6 +225,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Intensità", "Nessun attuatore aptico", "Blocco rotazione", "Remote ID", "Meshtastic",
                     "Wi-Fi", "Bluetooth", "Modalità aereo", "Wi-Fi e Bluetooth condividono un coprocessore con Remote ID, che ne esegue uno alla volta: attivarne uno spegne Remote ID. La modalità aereo ferma ogni trasmettitore, Meshtastic compreso; GNSS ed Ethernet via cavo continuano perché non trasmettono.",
                     "Unirsi a una rete richiede il coprocessore in modalità Wi-Fi, il che ferma anche Remote ID. Le reti che il ricevitore sente compaiono qui.", "Accende la radio Bluetooth perché l'app Bluetooth possa elencare e connettersi. Remote ID accende la stessa radio, quindi l'app funziona con uno qualsiasi dei due.", "Ascolta l'identificazione che gli aeromobili sono obbligati a trasmettere. Solo ricezione: non trasmette nulla. Attivo per impostazione predefinita, condivide un coprocessore con Wi-Fi e Bluetooth.", "Messaggistica mesh LoRa su una radio propria, quindi convive con Remote ID o Wi-Fi. Regione, canale e impostazioni del nodo arriveranno col driver LoRa; per ora solo l'interruttore è reale.",
+                    "Segnale", "Ora", "Ultimi 60 s", "Rete", "Sicurezza", "Canale", "Banda", "PHY", "BSSID", "Ascoltata per", "Beacon", "Rete nascosta", "Aperta — senza password", "Unirsi a una rete richiede il coprocessore, non ancora montato. Tutto quanto sopra è ciò che il ricevitore sente da qui.",
                     "Scarica tessere", "URL tessere", "Chiave API", "Coda / fatte / fallite",
                     "I download devono servire JPEG: non esiste un decodificatore PNG in hardware, quindi un download PNG viene rifiutato. Le tessere PNG già presenti sulla scheda vengono comunque disegnate, via software e lentamente. Il download resta spento finché non inserisci un URL che hai diritto di usare.",
                     "Elimina tessere in cache", "Tocca di nuovo per eliminare"},
@@ -237,6 +245,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Intensidade", "Sem atuador tátil", "Bloqueio de rotação", "Remote ID", "Meshtastic",
                     "Wi-Fi", "Bluetooth", "Modo avião", "O Wi-Fi e o Bluetooth partilham um coprocessador com o Remote ID, que executa um de cada vez — ligar qualquer um deles desliga o Remote ID. O modo avião para todos os transmissores, incluindo o Meshtastic; o GNSS e a Ethernet com fios continuam porque nenhum transmite.",
                     "Aderir a uma rede exige o coprocessador em modo Wi-Fi, o que também para o Remote ID. As redes que o recetor ouvir aparecem aqui.", "Liga a rádio Bluetooth para a app Bluetooth listar e ligar-se a dispositivos. O Remote ID liga a mesma rádio, por isso a app funciona com qualquer um.", "Escuta a identificação que as aeronaves são obrigadas a emitir. Só receção: não transmite nada. Ligado por omissão, e partilha um coprocessador com o Wi-Fi e o Bluetooth.", "Mensagens em malha LoRa numa rádio própria, por isso corre ao lado do Remote ID ou do Wi-Fi. Região, canal e definições de nó chegam com o controlador LoRa; para já só o interruptor é real.",
+                    "Sinal", "Agora", "Últimos 60 s", "Rede", "Segurança", "Canal", "Banda", "PHY", "BSSID", "Ouvida durante", "Beacons", "Rede oculta", "Aberta — sem palavra-passe", "Aderir a uma rede exige o coprocessador, que ainda não está montado. Tudo o que está acima é o que o recetor ouve daqui.",
                     "Descarregar mosaicos", "URL dos mosaicos", "Chave API", "Fila / feitos / falhados",
                     "As descargas têm de servir JPEG: não há descodificador PNG por hardware, por isso uma descarga PNG é rejeitada. Os mosaicos PNG que já estejam no cartão continuam a ser desenhados, por software e devagar. A descarga fica desligada até indicares um URL que tenhas direito a usar.",
                     "Apagar mosaicos em cache", "Toca novamente para apagar"},
@@ -1148,9 +1157,171 @@ static const char *wifi_bars(float dbm)
  * from scan_auth_is_open(), which deliberately keeps OWE out of "open": OWE
  * takes no password but is encrypted, and calling it open would be a lie about
  * the traffic. */
+
+/* ------------------------------------------------- one network, in detail
+ *
+ * Everything here comes from having LISTENED. The fields that only exist once
+ * you are on the network — address, gateway, DNS — are deliberately absent
+ * rather than shown as dashes: a column of dashes does not inform, it just
+ * looks broken. They arrive with the section that can fill them.
+ *
+ * There is no "Join" button either. Joining needs the co-processor, which is
+ * not fitted, and this codebase's own rule is that a control which cannot work
+ * is worse than no control (os_ctrl's screenshot tile follows it too).
+ */
+static uint8_t s_net_bssid[6];
+
+static const scan_net_t *net_selected(void)
+{
+    /* Looked up by BSSID every time rather than held as a pointer: the table
+     * is re-sorted and aged under us, so a pointer taken at build time is a
+     * different network a second later, or freed. */
+    const scan_net_table_t *t = svc_scan_networks();
+    for (size_t i = 0; i < t->n; i++)
+        if (memcmp(t->e[i].bssid, s_net_bssid, 6) == 0) return &t->e[i];
+    return NULL;
+}
+
+/* The last minute of signal, drawn rather than tabulated: the shape is the
+ * point — whether it is steady, drifting or bouncing — and no three numbers
+ * carry that. Scaled to its own min/max, so a flat weak trace still reads as
+ * flat instead of as a line at the bottom. */
+static void spark_draw(lv_event_t *ev)
+{
+    lv_obj_t *o = lv_event_get_target(ev);
+    lv_layer_t *layer = lv_event_get_layer(ev);
+    const scan_net_t *n = net_selected();
+    if (!n) return;
+
+    int8_t h[SCAN_HIST_LEN];
+    size_t cnt = scan_net_history(n, h, SCAN_HIST_LEN);
+    if (cnt < 2) return;
+
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    int32_t w = lv_area_get_width(&a), ht = lv_area_get_height(&a);
+
+    int lo = h[0], hi = h[0];
+    for (size_t i = 1; i < cnt; i++) {
+        if (h[i] < lo) lo = h[i];
+        if (h[i] > hi) hi = h[i];
+    }
+    if (hi - lo < 6) { int mid = (hi + lo) / 2; lo = mid - 3; hi = mid + 3; }
+
+    lv_draw_line_dsc_t l;
+    lv_draw_line_dsc_init(&l);
+    l.color = lv_color_hex(0x58a6ff);
+    l.width = 2;
+    l.opa = LV_OPA_COVER;
+    l.round_start = l.round_end = 1;
+    for (size_t i = 1; i < cnt; i++) {
+        float x0 = (float)(i - 1) * (float)w / (float)(cnt - 1);
+        float x1 = (float)i       * (float)w / (float)(cnt - 1);
+        float y0 = (float)ht - (float)(h[i-1] - lo) * (float)ht / (float)(hi - lo);
+        float y1 = (float)ht - (float)(h[i]   - lo) * (float)ht / (float)(hi - lo);
+        l.p1.x = (float)a.x1 + x0; l.p1.y = (float)a.y1 + y0;
+        l.p2.x = (float)a.x1 + x1; l.p2.y = (float)a.y1 + y1;
+        lv_draw_line(layer, &l);
+    }
+}
+
+/* A small heading above a card, so "what the signal is doing" and "what the
+ * network is" read as two answers rather than one list of nine rows. */
+static void group_head(lv_obj_t *root, const char *text)
+{
+    lv_obj_t *h = lv_label_create(root);
+    lv_label_set_text(h, text);
+    lv_obj_set_style_text_color(h, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_pad_left(h, 4, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(h, 6, LV_PART_MAIN);
+}
+
+/* Seconds while that reads naturally, minutes once it does not. A network heard
+ * for 2 400 s is one heard for 40 minutes, and only one of those is a fact
+ * anybody can hold. */
+static void duration_str(char *out, size_t cap, uint32_t secs)
+{
+    if (secs < 120) snprintf(out, cap, "%lu s", (unsigned long)secs);
+    else            snprintf(out, cap, "%lu min", (unsigned long)(secs / 60));
+}
+
+static void net_info_create(lv_obj_t *root)
+{
+    lv_obj_t *c = detail_root(root);
+    const scan_net_t *n = net_selected();
+    if (!n) { info_row(c, D(D_SIGNAL), "—"); return; }
+
+    /* detail_root() hands back a card already made, so the first heading has to
+     * be moved above it rather than added before it. */
+    group_head(root, D(D_SIGNAL));
+    lv_obj_move_to_index(lv_obj_get_child(root, lv_obj_get_child_count(root) - 1), 0);
+
+    char buf[64];
+
+    /* --- signal --- */
+    lv_obj_t *r = ctl_row(c, D(D_NOW));
+    snprintf(buf, sizeof buf, "%d dBm", (int)lroundf(n->rssi.value));
+    lv_obj_t *v = lv_label_create(r);
+    lv_label_set_text(v, buf);
+    lv_obj_set_style_text_color(v, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_t *bars = lv_label_create(r);
+    lv_label_set_text(bars, wifi_bars(n->rssi.value));
+    lv_obj_set_style_text_font(bars, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(bars, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+    lv_obj_t *sr = ctl_row(c, D(D_LAST60));
+    lv_obj_t *sp = lv_obj_create(sr);
+    lv_obj_set_size(sp, 170, 34);
+    lv_obj_set_style_bg_opa(sp, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(sp, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(sp, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(sp, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(sp, spark_draw, LV_EVENT_DRAW_MAIN, NULL);
+
+    /* --- the network --- */
+    group_head(root, D(D_NET));
+    c = make_card(root);
+    info_row(c, D(D_SECURITY), scan_auth_is_open((scan_auth_t)n->auth)
+                               ? D(D_OPEN_NET) : scan_auth_name((scan_auth_t)n->auth));
+    snprintf(buf, sizeof buf, "%u", n->channel);
+    info_row(c, D(D_CHANNEL), buf);
+    info_row(c, D(D_BAND), "2,4 GHz");
+    scan_phy_str(buf, sizeof buf, n->phy, n->sec);
+    info_row(c, D(D_PHY), buf[0] ? buf : "—");
+    snprintf(buf, sizeof buf, "%02X:%02X:%02X:%02X:%02X:%02X",
+             n->bssid[0], n->bssid[1], n->bssid[2],
+             n->bssid[3], n->bssid[4], n->bssid[5]);
+    info_row(c, D(D_BSSID), buf);
+    duration_str(buf, sizeof buf, (lv_tick_get() - n->first_seen_ms) / 1000);
+    info_row(c, D(D_SEEN_SINCE), buf);
+    snprintf(buf, sizeof buf, "%lu", (unsigned long)n->sightings);
+    info_row(c, D(D_BEACONS), buf);
+
+    lv_obj_t *note = lv_label_create(root);
+    lv_label_set_text(note, D(D_JOIN_LATER));
+    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(note, LV_PCT(100));
+    lv_obj_set_style_text_color(note, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(note, 10, LV_PART_MAIN);
+}
+
+static void net_clicked(lv_event_t *e)
+{
+    const scan_net_t *n = lv_event_get_user_data(e);
+    memcpy(s_net_bssid, n->bssid, 6);
+    os_haptic_tick();
+    /* The title is the SSID, so it has to be copied: os_view_push copies the
+     * string, but the row it came from may be gone by the time we look again. */
+    static char title[SCAN_SSID_MAX];
+    snprintf(title, sizeof title, "%s", n->ssid[0] ? n->ssid : D(D_HIDDEN));
+    os_view_t vw = { .title = title, .on_create = net_info_create };
+    os_view_push(&vw);
+}
+
 static void net_row(lv_obj_t *card, const scan_net_t *n)
 {
-    lv_obj_t *r = ctl_row(card, n->ssid[0] ? n->ssid : "—");
+    lv_obj_t *r = ctl_row(card, n->ssid[0] ? n->ssid : D(D_HIDDEN));
+    lv_obj_add_event_cb(r, net_clicked, LV_EVENT_CLICKED, (void *)n);
 
     /* The name takes the slack; everything after it sits in fixed columns.
      * ctl_row spaces its children apart, which is right for a label and one

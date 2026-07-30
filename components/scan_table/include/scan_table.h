@@ -214,6 +214,12 @@ size_t scan_net_history(const scan_net_t *e, int8_t *out, size_t out_len);
  * text goes through the app's own T(). Never NULL. */
 const char *scan_auth_name(scan_auth_t a);
 
+/* "b/g/n", not "bgn" — and above all not "nax", which is what simple
+ * concatenation makes of 11n plus 11ax. Appends " · HT40" when the network is
+ * bonded. Shared rather than copied: it lived in app_wifi, and a second copy
+ * in Settings is how the "nax" bug would come back. */
+void scan_phy_str(char *out, size_t cap, uint8_t phy, uint8_t sec);
+
 /* True when the network takes no password at all — the thing a user most needs
  * to see at a glance, and the one case where OWE must NOT be lumped in with
  * open: OWE is unauthenticated but encrypted. */

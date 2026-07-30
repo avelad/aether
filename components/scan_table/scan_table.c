@@ -1,5 +1,7 @@
 #include "scan_table.h"
 
+#include <stdio.h>
+
 #include <string.h>
 
 #define DEFAULT_ALPHA 0.25f
@@ -356,4 +358,22 @@ bool scan_auth_is_open(scan_auth_t a)
      * every client gets its own encrypted link — calling it open on screen
      * would be the same wrong advice as calling WEP secure. */
     return a == SCAN_AUTH_OPEN;
+}
+
+void scan_phy_str(char *out, size_t cap, uint8_t phy, uint8_t sec)
+{
+    static const struct { uint8_t bit; const char *s; } M[] = {
+        { SCAN_PHY_11B, "b" }, { SCAN_PHY_11G, "g" },
+        { SCAN_PHY_11N, "n" }, { SCAN_PHY_11AX, "ax" },
+    };
+    size_t at = 0;
+    if (cap == 0) return;
+    out[0] = '\0';
+    for (size_t i = 0; i < sizeof M / sizeof *M; i++) {
+        if (!(phy & M[i].bit)) continue;
+        int w = snprintf(out + at, cap - at, "%s%s", at ? "/" : "", M[i].s);
+        if (w < 0 || (size_t)w >= cap - at) return;
+        at += (size_t)w;
+    }
+    if (sec != SCAN_SEC_NONE) snprintf(out + at, cap - at, "%s HT40", at ? " ·" : "");
 }
