@@ -1271,44 +1271,44 @@ Doing this on a timer is materially different from doing it once:
 an on-demand refresh — is less work, faster on screen, and does not blind Remote
 ID or disturb the neighbours.
 
-### 11.10 Conclusión final: el alcance de `app_ble`
+### 11.10 Final conclusion: the scope of `app_ble`
 
-Las 23 pantallas están dibujadas a las métricas reales del panel (540 × 1168) —
-una cosa por panel, sin mezclar — y verificadas: ninguna desborda el alto del
-panel, así que nada de lo dibujado queda cortado en la placa.
+All 23 screens are drawn to the panel's real metrics (540 × 1168) — one thing
+per panel, nothing mixed — and checked: none overflows the panel height, so
+nothing drawn here ends up cut off on the board.
 
-**`app_ble` v1 — se construye:**
+**`app_ble` v1 — being built:**
 
-| | Pantallas | Radio |
+| | Screens | Radio |
 |---|---|---|
-| Lista con identificación, orden por señal/nombre/último visto | 1 | **pasiva** |
-| Hoja de orden, filtros, estado vacío | 3 | pasiva |
-| Detalle por tipo: Continuity, rastreador, iBeacon, Eddystone, sensor con telemetría, domótica sin configurar, aparato mudo, dirección aleatoria | 8 | **pasiva** |
-| Caché de identidades, ajustes del escáner | 2 | ninguna |
-| Aviso de rastreador (`svc_trackers`) | 1 | pasiva |
-| Horizontal | — | — |
+| List with identification, sorted by signal / name / last seen | 1 | **passive** |
+| Sort sheet, filters, empty state | 3 | passive |
+| Detail per type: Continuity, tracker, iBeacon, Eddystone, sensor with telemetry, unconfigured smart-home device, silent device, random address | 8 | **passive** |
+| Identity cache, scanner settings | 2 | none |
+| Tracker alert (`svc_trackers`) | 1 | passive |
+| Landscape | — | — |
 
-**Diferido a la fase de herramienta de desarrollo:**
+**Deferred to the developer-tool phase:**
 
-| | Pantallas | Por qué no ahora |
+| | Screens | Why not now |
 |---|---|---|
-| Confirmación, recorrido, resultado, árbol completo, modo en vivo, fallo por bonding | 6 | transmite; Remote ID queda sordo; el enlace necesita la clase petición/respuesta que aún no existe |
-| «Identificar todo» opt-in | 1 | mismo motivo, y sólo tiene sentido con lo anterior hecho |
+| Confirmation, walk, result, full tree, live mode, bonding failure | 6 | it transmits; Remote ID goes deaf; the link needs the request/response class that does not exist yet |
+| Opt-in "identify everything" | 1 | same reason, and it only makes sense once the above is done |
 
-**No se construye:** el ajuste de intervalo de polling. Lo sustituye la caché —
-los campos de GATT son inmutables salvo la batería (§11.9.4).
+**Not being built:** the polling-interval setting. The cache replaces it — GATT
+fields are immutable apart from the battery level (§11.9.4).
 
-**Tres reglas que el diseño hace cumplir en pantalla**, no sólo en el código:
+**Three rules the design enforces on screen**, not merely in the code:
 
-1. **Pasivo por defecto.** El modo activo es un interruptor explícito en ajustes,
-   con su coste dicho: emite un `SCAN_REQ`. Así la garantía de §8 es exacta y no
-   aproximada.
-2. **Cada dato lleva su procedencia** — anuncio, GATT, caché o cálculo propio.
-   Es la distinción que costó tres rondas de análisis aclarar, así que la
-   interfaz no debería volver a difuminarla.
-3. **Las limitaciones van en pantalla**, no en la documentación: la distancia es
-   una estimación, un rastreador que rota dirección rápido no se detecta, y
-   conectarse es una acción activa que puede molestar a un aparato ajeno.
+1. **Passive by default.** Active mode is an explicit switch in settings, with
+   its cost stated: it emits a `SCAN_REQ`. That keeps §8's guarantee exact
+   rather than approximate.
+2. **Every field carries its provenance** — advertisement, GATT, cache, or our
+   own arithmetic. That distinction took three rounds of analysis to pin down,
+   so the interface should not blur it again.
+3. **The limitations belong on screen**, not in the documentation: distance is
+   an estimate, a tracker that rotates its address quickly is not detected, and
+   connecting is an active act that can disturb somebody else's device.
 
 ### 11.11 Correction: GATT was tested, and §11.5 overstated the refusals
 

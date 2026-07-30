@@ -1,131 +1,130 @@
-# Unirse a una red Wi-Fi — decisiones y lo que queda por construir
+# Joining a Wi-Fi network — decisions, and what is left to build
 
-La pantalla de **información** de una red está construida. **Acceder** no, y
-espera a que exista el coprocesador. Este documento fija las cinco decisiones
-que se tomaron antes de escribir nada y describe lo aplazado con detalle
-suficiente para implementarlo sin volver a discutirlo.
+The network **information** screen is built. **Joining** is not, and waits for
+the co-processor to exist. This records the five decisions taken before writing
+anything, and specifies the deferred half in enough detail that it need not be
+argued again.
 
-Mockup del flujo completo (siete pantallas y la tabla de errores):
+Mockup of the whole flow — seven screens and the failure table:
 <https://claude.ai/code/artifact/bee28a04-5649-4826-bc8c-1baa8ce7981c>
 
 ---
 
-## 1. Las cinco decisiones
+## 1. The five decisions
 
-| # | Cuestión | Decidido |
+| # | Question | Decided |
 |---|---|---|
-| 1 | Dónde vive la contraseña | **Añadir `nvs_keys` y activar el cifrado de NVS** antes de que exista Wi-Fi |
-| 2 | Redes guardadas | **Guardar la contraseña, no reconectar jamás sin que lo pidan** |
-| 3 | Al desconectar | **Remote ID vuelve automáticamente** |
-| 4 | MAC aleatoria por red | **No: MAC real siempre** |
-| 5 | Campo de contraseña | **Enmascarado, con botón «mostrar»** |
+| 1 | Where the password lives | **Add `nvs_keys` and enable NVS encryption**, before Wi-Fi exists |
+| 2 | Saved networks | **Store the password; never reconnect unasked** |
+| 3 | On disconnect | **Remote ID comes back automatically** |
+| 4 | Per-network random MAC | **No — the real MAC, always** |
+| 5 | Password field | **Masked, with a "show" button** |
 
-### 1.1 El cifrado no está hecho y bloquea el guardado
+### 1.1 The encryption is not there, and it blocks storing anything
 
-`PHASE5-ANALYSIS §3.2` decidió hace tiempo que las credenciales viven en el P4,
-en NVS. Al ir a implementarlo apareció que esa mitad nunca se montó:
+`PHASE5-ANALYSIS §3.2` decided long ago that credentials live on the P4, in NVS.
+Going to implement it revealed that half of that was never built:
 
-- `partitions.csv` **no tiene partición `nvs_keys`**.
-- Ni `CONFIG_NVS_ENCRYPTION` ni `CONFIG_SECURE_FLASH_ENC_ENABLED` están
-  activados. Lo que sí aparece en `sdkconfig` es `CONFIG_SOC_FLASH_ENC_SUPPORTED`
-  y compañía, que son **capacidades del chip**, no configuración: es fácil
-  leerlas por encima y creer que está resuelto.
+- `partitions.csv` has **no `nvs_keys` partition**.
+- Neither `CONFIG_NVS_ENCRYPTION` nor `CONFIG_SECURE_FLASH_ENC_ENABLED` is set.
+  What `sdkconfig` *does* carry is `CONFIG_SOC_FLASH_ENC_SUPPORTED` and its
+  siblings — those are **chip capabilities, not configuration**, and they are
+  easy to skim and mistake for the real thing.
 
-Guardar hoy una contraseña la deja legible para quien vuelque la flash.
+A password stored today is readable by anyone who dumps the flash.
 
-**Esto tiene que aterrizar antes de que exista el primer aparato con datos
-dentro**, porque es un cambio de tabla de particiones: hacerlo ahora no cuesta
-nada, hacerlo después obliga a migrar. No es urgente esta semana —no hay
-aparatos— pero sí es lo primero de la parte de Wi-Fi.
+**This wants doing before the first device holds data**, because it is a
+partition-table change: free now, a migration later. Not urgent this week —
+there are no devices — but it is the first item of the Wi-Fi work.
 
-### 1.2 Por qué no se reconecta sola
+### 1.2 Why it never reconnects on its own
 
-En un teléfono, reconectar al llegar a casa es comodidad. Aquí significa que el
-aparato **apaga el receptor de aeronaves por su cuenta**, sin decirlo, y el
-motivo (estás cerca de tu router) no es evidente cuando lo notes. La contraseña
-se recuerda para no reescribirla; unirse es siempre un acto explícito.
+On a phone, rejoining as you walk in the door is convenience. Here it means the
+device **switches the aircraft receiver off by itself**, silently, and the
+reason — you are near your router — is not evident when you notice. So the
+password is remembered to save retyping it, and joining stays an explicit act.
 
-La simetría con el modo avión es deliberada pero no idéntica: salir del modo
-avión **no** restaura nada, porque restaurar significaría transmitir sin
-permiso. Desconectar del Wi-Fi **sí** devuelve Remote ID, porque ese sólo
-recibe, y porque es lo que hace aceptable el intercambio: el aviso previo puede
-prometerlo.
+The asymmetry with airplane mode is deliberate. Leaving airplane mode restores
+**nothing**, because restoring would mean transmitting unasked. Disconnecting
+from Wi-Fi **does** bring Remote ID back, because it only receives — and because
+that is what makes the trade acceptable: the warning beforehand can promise it.
 
 ---
 
-## 2. Lo construido: la pantalla de información
+## 2. Built: the information screen
 
-Todo lo que muestra viene de **haber escuchado**. Los campos que sólo existen
-estando dentro de la red —dirección, pasarela, DNS— están **ausentes**, no en
-guiones: una columna de guiones no informa, sólo parece rota. Aparecerán con la
-sección que pueda rellenarlos.
+Everything it shows comes from **having listened**. The fields that only exist
+once you are on the network — address, gateway, DNS — are **absent**, not shown
+as dashes: a column of dashes does not inform, it just looks broken. They arrive
+with the section that can fill them.
 
-Tampoco hay botón de «Acceder». Unirse necesita el coprocesador, y la regla de
-esta base de código es que un control que no puede funcionar es peor que ningún
-control (la baldosa de captura de `os_ctrl` la sigue igual).
+There is no "Join" button either. Joining needs the co-processor, and this
+codebase's rule is that a control which cannot work is worse than no control —
+`os_ctrl`'s screenshot tile already follows it.
 
-| Grupo | Campos |
+| Group | Fields |
 |---|---|
-| Señal | Ahora (dBm + barras), últimos 60 s (traza dibujada del anillo `hist[]`) |
-| Red | Seguridad, canal, banda, PHY, BSSID, escuchada durante, balizas |
+| Signal | Now (dBm + bars), last 60 s drawn from the `hist[]` ring |
+| Network | Security, channel, band, PHY, BSSID, heard for, beacons |
 
-La traza se escala a su propio mínimo y máximo, con un suelo de 6 dB, para que
-una señal estable se lea como estable y no como una línea pegada al borde.
+The trace scales to its own min and max with a 6 dB floor, so a steady signal
+reads as steady rather than as a line pinned to the edge.
 
-`scan_phy_str()` se movió de `app_wifi` a `scan_table` al construir esto: una
-segunda copia es exactamente cómo volvería el bug de «nax» (11n + 11ax
-concatenados sin separador).
+`scan_phy_str()` moved from `app_wifi` into `scan_table` while building this. A
+second copy is exactly how the "nax" bug comes back — 11n and 11ax concatenated
+with no separator — and this project has been bitten three times already by one
+derivation living in two places.
 
 ---
 
-## 3. Lo aplazado: acceder a una red
+## 3. Deferred: joining a network
 
-### 3.1 El aviso va antes de la contraseña
+### 3.1 The warning comes before the password
 
-El paso que un teléfono no necesita. Unirse a una red **detiene Remote ID** —el
-C6 ejecuta el sniffer o esp-hosted, nunca los dos (`ARCHITECTURE §8.1`)— y el
-usuario no puede deducirlo. Pedir la contraseña y avisar después es el orden
-equivocado: para entonces ya ha invertido esfuerzo.
+The step a phone does not need. Joining **stops Remote ID** — the C6 runs the
+sniffer or esp-hosted, never both (`ARCHITECTURE §8.1`) — and the user cannot
+deduce that. Asking for the password and warning afterwards is the wrong order:
+by then they have already spent the effort.
 
-El aviso debe prometer que **al desconectar, Remote ID vuelve** (decisión 3), y
-mencionar que **la Ethernet por cable no tiene este coste**: `svc_net` no toca
-el coprocesador, así que da hora, teselas y OTA con el receptor escuchando.
+The warning must promise that **disconnecting brings Remote ID back**
+(decision 3), and say that **wired Ethernet has no such cost**: `svc_net` never
+touches the co-processor, so it serves time, tiles and OTA with the receiver
+still listening.
 
-### 3.2 Estado de conexión: publicar la fase, no un spinner
+### 3.2 Progress must publish the phase, not spin
 
-El progreso debe decir por dónde va —modo cambiado, asociado, IP obtenida—
-porque **tres de las siete causas de fallo sólo se distinguen sabiendo hasta
-dónde llegó**. Un spinner sin fase obliga a adivinar, y adivinar es lo que
-produce el mensaje inútil «no se pudo conectar».
+The connecting state has to say where it got to — mode switched, associated,
+address obtained — because **three of the eight failures are only distinguishable
+by how far it got**. A spinner with no phase forces guessing, and guessing is
+what produces the useless "could not connect".
 
-### 3.3 Errores
+### 3.3 Failures
 
-| Causa | Qué dice | Qué puede hacer el usuario |
+| Cause | What it says | What the user can do |
 |---|---|---|
-| Contraseña rechazada | «Contraseña incorrecta.» | Reescribirla. **El campo conserva lo tecleado**: borrarlo castiga un error de una letra, que en una WPA de 20 caracteres escrita con el pulgar es lo normal. |
-| Fuera de alcance | «No se encuentra la red.» | Acercarse. **Nunca volver a pedir la contraseña**: no es lo que falló. |
-| Asociado, sin IP | «Conectado, pero no dio dirección IP.» | Distinguirlo importa: la contraseña *era* correcta. |
-| Portal cautivo | «Exige iniciar sesión en un navegador.» | Nada — **Aether no tiene navegador**. Hoteles y aeropuertos no van a funcionar, y hay que decirlo. |
-| WPA3 obligatorio | «Exige WPA3, no admitido.» | Nada. Decirlo **al leer la baliza**, antes de pedir contraseña. |
-| Modo avión activo | Ya cubierto por el mensaje de cinco segundos que existe. | Apagarlo, o encender sólo el Wi-Fi. |
-| El coprocesador no responde | «El coprocesador de radio no responde.» | El más feo: hay que **volver al modo sniffer y confirmar que Remote ID revive**. Un cambio de modo a medias deja el aparato sin ninguna radio. |
-| Red oculta | No aparece, por definición. | Necesita «Otra red…» con SSID y seguridad a mano. Pantalla aparte. |
+| Password rejected | "Incorrect password." | Retype it. **The field keeps what was typed** — clearing it punishes a one-letter slip, which on a 20-character WPA key thumbed into a small screen is the norm, not the exception. |
+| Out of range | "Network not found." | Move closer. **Never ask for the password again**: it is not what failed. |
+| Associated, no address | "Connected, but the network gave no address." | Telling this apart matters: the password *was* right. |
+| Captive portal | "This network wants a browser sign-in." | Nothing — **Aether has no browser**. Hotels and airports will not work, and that has to be said. |
+| WPA3 required | "This network requires WPA3, which this device does not support." | Nothing. Say it **when the beacon is read**, before asking for a password. |
+| Airplane mode on | Already covered by the five-second message that exists. | Turn it off, or switch just Wi-Fi back on. |
+| Co-processor not responding | "The radio co-processor is not responding." | The ugly one: it must **return to sniffer mode and confirm Remote ID revives**. A half-finished mode switch leaves the device with no radio at all. |
+| Hidden network | Does not appear in the list, by definition. | Needs "Other network…" with the SSID and security typed by hand. Separate screen. |
 
-### 3.4 Pendiente de decidir con la placa delante
+### 3.4 To settle with the board in hand
 
-- **Redes guardadas en la lista**: iOS separa «Mis redes» de «Otras redes». Con
-  la decisión 2 (no reconectar sola) la separación sigue siendo útil como
-  memoria de contraseña, pero no urge hasta que haya contraseñas.
-- **Reintentos**: cuántos y con qué espera antes de rendirse.
-- **Qué pasa si Remote ID no revive** al volver del modo hosted.
+- **Saved networks in the list.** iOS separates "My networks" from "Other
+  networks". With decision 2 the split is still useful as a record of which
+  passwords are known, but it does not matter until there are passwords.
+- **Retries**: how many, and how long to wait before giving up.
+- **What happens if Remote ID does not revive** on the way back from hosted mode.
 
 ---
 
-## 4. Lo que este trabajo destapó
+## 4. What this work exposed
 
-**`svc_scan` no era del todo un servicio.** El arranque estaba centralizado
-desde hacía tiempo, pero el *sondeo* seguía siendo efecto secundario de una app:
-cuatro apps llamaban a `svc_scan_poll()` desde sus propios temporizadores y nadie
-más. La pantalla de Wi-Fi de Ajustes fue el primer consumidor que no es una app,
-y mostraba cero redes mientras el escáner corría y tenía doce. Ahora lo mueve
-`os_core`.
+**`svc_scan` was not fully a service.** Starting it had been centralised weeks
+earlier, but the *poll* was still an app's side effect: four apps called
+`svc_scan_poll()` from their own timers and nothing else did. The Settings Wi-Fi
+screen was the first non-app consumer, and it showed zero networks while the
+scanner was running and had heard twelve. `os_core` drives it now.
