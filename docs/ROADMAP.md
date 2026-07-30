@@ -348,7 +348,20 @@ mouse validates badly and a thumb decides.
 
 Port the `esp32-p4` detector, replace web/MAVLink with a local LVGL UI.
 
-- Vendored `rid_link`, `opendroneid`, `aircraft_store`; `svc_rid` on the P4.
+- Vendored `rid_link`, `opendroneid`; `svc_rid` on the P4.
+  > **`aircraft_store` is not being ported, and its absence is a decision.** The
+  > reference implementation is the in-RAM table this project already has as
+  > `rid_table` — ingest, expire, track history — plus JSON for a web page and a
+  > MAVLink stream, both of which were dropped. Nothing is missing from the port.
+  >
+  > What was *tried* and rejected is the thing the reference never had:
+  > **persisting the log to flash**. Even folding the live table in once every
+  > 30 s, and only while something is overhead, a device parked under a flight
+  > path rewrites a 20 KB blob continuously. LittleFS wear-levels; it does not
+  > make the writes free. A history worth keeping is worth a design that is not
+  > "write the whole table again" — and it is not what Phase 5 is for.
+  >
+  > Aircraft therefore live in RAM and are gone at reboot, on purpose.
 - `app_remoteid`: live aircraft list (`os_list`) + detail with tech badge, RSSI, IDs, position.
 - New-aircraft → `os_notify`; background toggle honored via the supervisor.
 - **C6 dual-mode:** **Remote ID sniffer** (promiscuous Wi-Fi + BLE) **or** normal **Wi-Fi + BT**
