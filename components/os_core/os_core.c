@@ -271,6 +271,17 @@ static void status_tick(lv_timer_t *t)
     sd_was = sd_now;
     gps_was = gps_now;
     radio_was = radio_now;
+
+    /* Drive the scanner from here, not from whichever app happens to be open.
+     * Starting it was already centralised, but the POLL was still an app's
+     * side effect — four apps called svc_scan_poll() from their own timers and
+     * nothing else did, so any other consumer read empty tables. Settings' new
+     * Wi-Fi screen was the first to notice: the scanner was running and had
+     * heard twelve networks, and the screen showed none.
+     *
+     * The apps still poll on their own faster tick for a list that moves; this
+     * is what makes the tables true when none of them is on screen. */
+    if (svc_scan_running()) svc_scan_poll(lv_tick_get());
 }
 
 static lv_obj_t *bare_row(lv_obj_t *parent, int h, uint32_t bg)

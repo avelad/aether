@@ -30,43 +30,36 @@ static const char *T(int id)
     return s ? s : STR[OS_LANG_EN][id];
 }
 
+/* Defined below with the grid, declared here because the callbacks come first. */
+static void style_tile(lv_obj_t *cell, const char *icon, const char *text,
+                       bool on, uint32_t color);
+static lv_obj_t *make_tile_ud(lv_obj_t *grid, lv_event_cb_t cb, const void *ud);
+
 
 /* --- tiles --- */
 
-static void style_tile(lv_obj_t *tile, const char *icon, const char *text,
-                       bool on, uint32_t color)
-{
-    lv_obj_set_style_bg_color(tile, lv_color_hex(on ? color : 0x21262d), LV_PART_MAIN);
-    lv_color_t fg = lv_color_hex(on ? 0xffffff : 0x8b98a5);
-    lv_obj_t *ic = lv_obj_get_child(tile, 0);
-    lv_obj_t *tx = lv_obj_get_child(tile, 1);
-    lv_label_set_text(ic, icon);
-    lv_obj_set_style_text_color(ic, fg, LV_PART_MAIN);
-    lv_label_set_text(tx, text);
-    lv_obj_set_style_text_color(tx, fg, LV_PART_MAIN);
-}
 
 static void refresh_ringer(lv_obj_t *tile)
 {
     switch (os_audio_ringer()) {
         case OS_RINGER_VIBRATE:
-            style_tile(tile, LV_SYMBOL_BELL, T(L_VIBRATE), true, 0xb8860b); break;
+            style_tile(tile, AETHER_SYM_VIBRATE, T(L_VIBRATE), true, 0xb8860b); break;
         case OS_RINGER_SILENT:
-            style_tile(tile, LV_SYMBOL_MUTE, T(L_SILENT), true, 0x484f58); break;
+            style_tile(tile, AETHER_SYM_SILENT, T(L_SILENT), true, 0x484f58); break;
         default:
-            style_tile(tile, LV_SYMBOL_VOLUME_MAX, T(L_SOUND), true, 0x1f6feb); break;
+            style_tile(tile, AETHER_SYM_VOLUME, T(L_SOUND), true, 0x1f6feb); break;
     }
 }
 
 static void ringer_cb(lv_event_t *e)
 {
     os_audio_cycle_ringer();
-    refresh_ringer(lv_event_get_target(e));
+    refresh_ringer(lv_obj_get_parent(lv_event_get_target(e)));
 }
 static void rotlock_cb(lv_event_t *e)
 {
     os_ui_toggle_rotation_lock();
-    style_tile(lv_event_get_target(e), LV_SYMBOL_REFRESH, T(L_ROTLOCK),
+    style_tile(lv_obj_get_parent(lv_event_get_target(e)), AETHER_SYM_ROTATE, T(L_ROTLOCK),
                os_ui_rotation_locked(), 0x1f6feb);
 }
 /* Every radio tile, restyled from the truth.
@@ -95,40 +88,103 @@ static void gps_cb(lv_event_t *e)
 {
     bool on = !svc_gnss_enabled();
     svc_gnss_set_enabled(on);
-    style_tile(lv_event_get_target(e), LV_SYMBOL_GPS, T(L_GPS), on, 0x1f6feb);
+    style_tile(lv_obj_get_parent(lv_event_get_target(e)), AETHER_SYM_GPS, T(L_GPS), on, 0x1f6feb);
 }
 
-static lv_obj_t *make_row(lv_obj_t *box)
+static lv_obj_t *make_grid(lv_obj_t *box)
 {
-    lv_obj_t *r = lv_obj_create(box);
-    lv_obj_set_width(r, LV_PCT(100));
-    lv_obj_set_height(r, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(r, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(r, 8, LV_PART_MAIN);
-    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
-    return r;
+    lv_obj_t *g = lv_obj_create(box);
+    lv_obj_set_width(g, LV_PCT(100));
+    lv_obj_set_height(g, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(g, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(g, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(g, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(g, 14, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(g, 0, LV_PART_MAIN);
+    /* One wrapping row rather than hand-built pairs: the column count changes
+     * with the orientation, and a fixed two-per-row cannot follow it. */
+    lv_obj_set_flex_flow(g, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(g, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_remove_flag(g, LV_OBJ_FLAG_SCROLLABLE);
+    return g;
 }
 
-static lv_obj_t *make_tile(lv_obj_t *row, lv_event_cb_t cb)
+/* --- the grid: round icons, Android's quick settings ------------------
+ *
+ * The panel was nine full-width half-tiles, 64 px tall, five rows deep. In
+ * landscape the stage is 364 px high and the last row plus both sliders were
+ * simply off the bottom — not cramped, GONE, and there is no scrolling here.
+ * A circle and a caption is a quarter of the area, so the same nine controls
+ * fit twice over and the sliders come back.
+ *
+ * A cell is: [ round button [ icon ] ] [ caption ]. style_tile() reaches
+ * through both, so every caller keeps working. */
+#define TILE_D 56                    /* the circle */
+
+static int grid_cols(void)
 {
-    lv_obj_t *t = lv_button_create(row);
-    lv_obj_set_height(t, 64);
-    lv_obj_set_flex_grow(t, 1);
-    lv_obj_set_style_radius(t, 14, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(t, 0, LV_PART_MAIN);
-    lv_obj_set_style_border_width(t, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(t, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(t, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+    /* Four across portrait's 540 px, eight across landscape's 1168. Read from
+     * the display rather than stored, because rotation rebuilds the shade. */
+    return lv_display_get_horizontal_resolution(NULL) > 700 ? 8 : 4;
+}
+
+static void style_tile(lv_obj_t *cell, const char *icon, const char *text,
+                       bool on, uint32_t color)
+{
+    lv_obj_t *btn = lv_obj_get_child(cell, 0);
+    lv_obj_t *ic  = lv_obj_get_child(btn, 0);
+    lv_obj_t *tx  = lv_obj_get_child(cell, 1);
+    lv_obj_set_style_bg_color(btn, lv_color_hex(on ? color : 0x21262d), LV_PART_MAIN);
+    lv_label_set_text(ic, icon);
+    lv_obj_set_style_text_color(ic, lv_color_hex(on ? 0xffffff : 0x8b98a5),
+                                LV_PART_MAIN);
+    lv_label_set_text(tx, text);
+    /* The caption stays legible whichever way the circle went: dimming it with
+     * the button made the off state hard to read at this size. */
+    lv_obj_set_style_text_color(tx, lv_color_hex(on ? 0xe6edf3 : 0x8b98a5),
+                                LV_PART_MAIN);
+}
+
+static lv_obj_t *make_tile_ud(lv_obj_t *grid, lv_event_cb_t cb, const void *ud)
+{
+    lv_obj_t *cell = lv_obj_create(grid);
+    lv_obj_set_width(cell, LV_PCT(100 / grid_cols() - 1));
+    lv_obj_set_height(cell, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(cell, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(cell, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(cell, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(cell, 5, LV_PART_MAIN);
+    lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_all(t, 9, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(t, 6, LV_PART_MAIN);
-    if (cb) lv_obj_add_event_cb(t, cb, LV_EVENT_CLICKED, NULL);
-    lv_label_create(t);  /* child 0: icon */
-    lv_label_create(t);  /* child 1: text */
-    return t;
+    /* Not clickable: a clickable container eats the press meant for the button
+     * inside it — the same trap the scanner list rows fell into. */
+    lv_obj_remove_flag(cell, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t *btn = lv_button_create(cell);
+    lv_obj_set_size(btn, TILE_D, TILE_D);
+    lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(btn, 0, LV_PART_MAIN);
+    lv_obj_set_style_border_width(btn, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(btn, 0, LV_PART_MAIN);
+    if (cb) lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, (void *)ud);
+
+    lv_obj_t *ic = lv_label_create(btn);
+    lv_obj_set_style_text_font(ic, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_center(ic);
+
+    lv_obj_t *tx = lv_label_create(cell);
+    lv_obj_set_style_text_font(tx, &aether_font_16, LV_PART_MAIN);
+    lv_label_set_long_mode(tx, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(tx, LV_PCT(100));
+    lv_obj_set_style_text_align(tx, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    return cell;
+}
+
+static lv_obj_t *make_tile(lv_obj_t *grid, lv_event_cb_t cb)
+{
+    return make_tile_ud(grid, cb, NULL);
 }
 
 /* A tile whose icon comes from the Aether set rather than LVGL's built-ins.
@@ -136,11 +192,7 @@ static lv_obj_t *make_tile(lv_obj_t *row, lv_event_cb_t cb)
  * the glyph has to be named here or it draws a box. */
 static lv_obj_t *make_radio_tile(lv_obj_t *row, lv_event_cb_t cb, os_radio_t r)
 {
-    lv_obj_t *t = make_tile(row, NULL);
-    lv_obj_add_event_cb(t, cb, LV_EVENT_CLICKED, (void *)(uintptr_t)r);
-    lv_obj_set_style_text_font(lv_obj_get_child(t, 0), &aether_icons_20,
-                               LV_PART_MAIN);
-    return t;
+    return make_tile_ud(row, cb, (void *)(uintptr_t)r);
 }
 
 static void radio_cb(lv_event_t *e)
@@ -214,47 +266,29 @@ void os_ctrl_build(lv_obj_t *parent)
     lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
     lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
 
-    lv_obj_t *r1 = make_row(box);
-    refresh_ringer(make_tile(r1, ringer_cb));
-    lv_obj_t *rl = make_tile(r1, rotlock_cb);
-    style_tile(rl, LV_SYMBOL_REFRESH, T(L_ROTLOCK), os_ui_rotation_locked(), 0x1f6feb);
+    lv_obj_t *g = make_grid(box);
 
-    /* Airplane first: it is the one that governs the four below it. */
-    lv_obj_t *r2 = make_row(box);
-    s_t_air  = make_radio_tile(r2, airplane_cb, 0);
-    s_t_rid  = make_radio_tile(r2, radio_cb, OS_RADIO_RID);
+    refresh_ringer(make_tile(g, ringer_cb));
+    lv_obj_t *rl = make_tile(g, rotlock_cb);
+    style_tile(rl, AETHER_SYM_ROTATE, T(L_ROTLOCK), os_ui_rotation_locked(), 0x1f6feb);
 
-    lv_obj_t *r2b = make_row(box);
-    s_t_wifi = make_radio_tile(r2b, radio_cb, OS_RADIO_WIFI);
-    s_t_bt   = make_radio_tile(r2b, radio_cb, OS_RADIO_BT);
-
-    lv_obj_t *r2c = make_row(box);
-    s_t_mesh = make_radio_tile(r2c, radio_cb, OS_RADIO_MESH);
-    lv_obj_t *pad2 = lv_obj_create(r2c);
-    lv_obj_set_height(pad2, 64);
-    lv_obj_set_flex_grow(pad2, 1);
-    lv_obj_set_style_bg_opa(pad2, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(pad2, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(pad2, LV_OBJ_FLAG_CLICKABLE);
-
+    /* Airplane first: it governs the four that follow it. */
+    s_t_air  = make_tile_ud(g, airplane_cb, NULL);
+    s_t_rid  = make_radio_tile(g, radio_cb, OS_RADIO_RID);
+    s_t_wifi = make_radio_tile(g, radio_cb, OS_RADIO_WIFI);
+    s_t_bt   = make_radio_tile(g, radio_cb, OS_RADIO_BT);
+    s_t_mesh = make_radio_tile(g, radio_cb, OS_RADIO_MESH);
     refresh_radios();
 
-    lv_obj_t *r3 = make_row(box);
-    lv_obj_t *gps = make_tile(r3, gps_cb);
-    style_tile(gps, LV_SYMBOL_GPS, T(L_GPS), svc_gnss_enabled(), 0x1f6feb);
-    /* Screenshot only appears when there is a card to write it to -- an
-     * always-visible button that cannot work is worse than no button. */
+    lv_obj_t *gps = make_tile(g, gps_cb);
+    style_tile(gps, AETHER_SYM_GPS, T(L_GPS), svc_gnss_enabled(), 0x1f6feb);
+
+    /* Screenshot only appears when there is a card to write it to — an
+     * always-visible button that cannot work is worse than no button. No
+     * spacer beside it any more: the grid wraps, so a gap is just a gap. */
     if (os_screenshot_available()) {
-        lv_obj_t *shot = make_tile(r3, shot_cb);
-        style_tile(shot, LV_SYMBOL_IMAGE, T(L_SHOT), false, 0xd29922);
-    } else {
-        /* Empty half so the GPS tile keeps the grid's column width. */
-        lv_obj_t *pad = lv_obj_create(r3);
-        lv_obj_set_height(pad, 64);
-        lv_obj_set_flex_grow(pad, 1);
-        lv_obj_set_style_bg_opa(pad, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_border_width(pad, 0, LV_PART_MAIN);
-        lv_obj_remove_flag(pad, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_t *shot = make_tile(g, shot_cb);
+        style_tile(shot, AETHER_SYM_SCREENSHOT, T(L_SHOT), false, 0xd29922);
     }
 
     make_slider(box, LV_SYMBOL_EYE_OPEN, os_power_brightness(), brightness_cb);

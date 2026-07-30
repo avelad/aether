@@ -6,6 +6,7 @@
 #include "app_settings.h"
 
 #include <stdint.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <dirent.h>
@@ -32,6 +33,7 @@
 #include "os_ui.h"
 #include "svc_gnss.h"
 #include "svc_net.h"
+#include "svc_scan.h"
 #include "svc_tiles.h"
 
 enum {
@@ -42,6 +44,7 @@ enum {
     T_PIN_HELP, T_PIN_BAD, T_PIN_OK,
     T_MODEL, T_SCREENRES, T_GATEWAY, T_NETMASK,
     T_DATETIME, T_RESET, T_STORAGE, T_GNSS, T_MAPS, T_SERVICES,
+    T_S_WIFI, T_S_BT, T_S_RID, T_S_MESH, T_S_AIR, T_ON, T_OFF2, T_CONNECTIONS,
     T_BANNER, T_BANNER_OFF, T_BANNER_HELP, T_DEVNAME, T_DEVNAME_HELP, T_COUNT
 };
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
@@ -53,6 +56,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Enter a 6-digit PIN", "PIN must be 6 digits", "PIN saved",
                     "Model", "Screen", "Gateway", "Netmask",
                     "Date & time", "Factory reset", "Storage", "GNSS", "Maps", "Background services",
+                    "Wi-Fi", "Bluetooth", "Remote ID", "Meshtastic", "Airplane mode", "On", "Off", "Connections",
                     "Banner", "Off", "A banner slides in at the top when a notification arrives. Tap it to open the app, swipe it left to dismiss.",
                     "Device name", "Also used as the hostname on the network."},
     [OS_LANG_ES] = {"Ajustes", "Pantalla", "Brillo", "Apagar pantalla", "Rotación",
@@ -63,6 +67,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Introduce un PIN de 6 dígitos", "El PIN debe tener 6 dígitos",
                     "PIN guardado", "Modelo", "Pantalla", "Puerta de enlace", "Máscara",
                     "Fecha y hora", "Restablecer de fábrica", "Almacenamiento", "GNSS", "Mapas", "Servicios en segundo plano",
+                    "Wi-Fi", "Bluetooth", "Remote ID", "Meshtastic", "Modo avión", "Sí", "No", "Conexiones",
                     "Aviso emergente", "Desactivado", "Al llegar una notificación aparece un aviso arriba. Tócalo para abrir la app, deslízalo a la izquierda para descartarlo.",
                     "Nombre del dispositivo", "También se usa como nombre de host en la red."},
     [OS_LANG_FR] = {"Réglages", "Affichage", "Luminosité", "Extinction écran", "Rotation",
@@ -73,6 +78,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Saisissez un PIN à 6 chiffres", "Le PIN doit comporter 6 chiffres",
                     "PIN enregistré", "Modèle", "Écran", "Passerelle", "Masque",
                     "Date et heure", "Réinitialisation d'usine", "Stockage", "GNSS", "Cartes", "Services en arrière-plan",
+                    "Wi-Fi", "Bluetooth", "Remote ID", "Meshtastic", "Mode avion", "Oui", "Non", "Connexions",
                     "Bannière", "Désactivé", "Une bannière apparaît en haut à l'arrivée d'une notification. Touchez-la pour ouvrir l'app, glissez vers la gauche pour l'écarter.",
                     "Nom de l'appareil", "Sert aussi de nom d'hôte sur le réseau."},
     [OS_LANG_DE] = {"Einstellungen", "Anzeige", "Helligkeit", "Bildschirm aus", "Drehung",
@@ -83,6 +89,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "6-stelligen PIN eingeben", "PIN muss 6 Ziffern haben", "PIN gespeichert",
                     "Modell", "Bildschirm", "Gateway", "Netzmaske",
                     "Datum und Uhrzeit", "Werkseinstellungen", "Speicher", "GNSS", "Karten", "Hintergrunddienste",
+                    "WLAN", "Bluetooth", "Remote ID", "Meshtastic", "Flugmodus", "Ein", "Aus", "Verbindungen",
                     "Banner", "Aus", "Bei einer Benachrichtigung erscheint oben ein Banner. Tippen öffnet die App, nach links wischen blendet es aus.",
                     "Gerätename", "Wird auch als Hostname im Netzwerk verwendet."},
     [OS_LANG_IT] = {"Impostazioni", "Schermo", "Luminosità", "Spegnimento schermo",
@@ -93,6 +100,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Inserisci un PIN di 6 cifre", "Il PIN deve avere 6 cifre", "PIN salvato",
                     "Modello", "Schermo", "Gateway", "Maschera",
                     "Data e ora", "Ripristino di fabbrica", "Archiviazione", "GNSS", "Mappe", "Servizi in background",
+                    "Wi-Fi", "Bluetooth", "Remote ID", "Meshtastic", "Modalità aereo", "Sì", "No", "Connessioni",
                     "Banner", "Disattivato", "All'arrivo di una notifica compare un banner in alto. Toccalo per aprire l'app, scorri a sinistra per chiuderlo.",
                     "Nome del dispositivo", "Usato anche come nome host in rete."},
     [OS_LANG_PT] = {"Definições", "Ecrã", "Brilho", "Desligar ecrã", "Rotação",
@@ -103,6 +111,7 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
                     "Introduza um PIN de 6 dígitos", "O PIN deve ter 6 dígitos",
                     "PIN guardado", "Modelo", "Ecrã", "Gateway", "Máscara",
                     "Data e hora", "Restauro de fábrica", "Armazenamento", "GNSS", "Mapas", "Serviços em segundo plano",
+                    "Wi-Fi", "Bluetooth", "Remote ID", "Meshtastic", "Modo avião", "Sim", "Não", "Ligações",
                     "Faixa", "Desativado", "Ao chegar uma notificação aparece uma faixa no topo. Toque para abrir a app, deslize para a esquerda para dispensar.",
                     "Nome do dispositivo", "Também usado como nome de anfitrião na rede."},
 };
@@ -118,6 +127,7 @@ enum {
     D_VOLUME, D_RINGER, D_R_SOUND, D_R_VIB, D_R_SIL, D_HAPTIC, D_HAPTIC_KEYS,
     D_HAPTIC_STR, D_NO_HAPTIC, D_ROTLOCK, D_RID_BG, D_MESH_BG,
     D_WIFI, D_BT, D_AIRPLANE, D_RADIO_NOTE,
+    D_WIFI_NOTE, D_BT_NOTE, D_RID_NOTE, D_MESH_NOTE,
     D_DL, D_DL_URL, D_DL_KEY, D_DL_STATS, D_DL_NOTE, D_CLEAR, D_CLEAR_OK, D_COUNT
 };
 static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
@@ -135,6 +145,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Volume", "Ringer", "Sound", "Vibrate", "Silent", "Haptics", "Vibrate on keypress",
                     "Strength", "No haptic actuator", "Rotation lock", "Remote ID", "Meshtastic",
                     "Wi-Fi", "Bluetooth", "Airplane mode", "Wi-Fi and Bluetooth share one co-processor with Remote ID, which runs one at a time — switching either on switches Remote ID off. Airplane mode stops every transmitter, including Meshtastic; GNSS and wired Ethernet keep working because neither transmits.",
+                    "Joining a network needs the co-processor in Wi-Fi mode, which also stops Remote ID. Networks the receiver can hear appear here.", "Powers the Bluetooth radio so the Bluetooth app can list and connect to devices. Remote ID powers the same radio, so the app works with either one on.", "Listens for the identification aircraft are obliged to broadcast. Receive-only: it transmits nothing. On by default, and it shares a co-processor with Wi-Fi and Bluetooth.", "LoRa mesh messaging on its own radio, so it runs beside Remote ID or Wi-Fi. Region, channel and node settings arrive with the LoRa driver; only the switch is real so far.",
                     "Download tiles", "Tile URL", "API key", "Queue / done / failed",
                     "Downloads must serve JPEG: there is no hardware PNG decoder, so a PNG download is rejected. PNG tiles already on the card are still drawn, in software and slowly. Downloading is off until you set a URL you are entitled to use.",
                     "Delete cached tiles", "Tap again to delete"},
@@ -152,6 +163,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Volumen", "Timbre", "Sonido", "Vibración", "Silencio", "Háptica", "Vibrar al teclear",
                     "Intensidad", "Sin actuador háptico", "Bloqueo de giro", "Remote ID", "Meshtastic",
                     "Wi-Fi", "Bluetooth", "Modo avión", "Wi-Fi y Bluetooth comparten un coprocesador con Remote ID, que ejecuta uno cada vez: encender cualquiera de los dos apaga Remote ID. El modo avión detiene todos los transmisores, incluido Meshtastic; el GNSS y la Ethernet por cable siguen porque no transmiten.",
+                    "Unirse a una red requiere el coprocesador en modo Wi-Fi, lo que además detiene Remote ID. Las redes que el receptor oiga aparecen aquí.", "Enciende la radio Bluetooth para que la app Bluetooth pueda listar dispositivos y conectarse. Remote ID enciende la misma radio, así que la app funciona con cualquiera de los dos.", "Escucha la identificación que las aeronaves están obligadas a emitir. Solo recibe: no transmite nada. Activado por defecto, y comparte coprocesador con Wi-Fi y Bluetooth.", "Mensajería en malla LoRa con su propia radio, así que convive con Remote ID o Wi-Fi. La región, el canal y los ajustes de nodo llegan con el driver LoRa; por ahora solo el interruptor es real.",
                     "Descargar teselas", "URL de teselas", "Clave API", "Cola / hechas / fallidas",
                     "Las descargas deben servir JPEG: no hay decodificador PNG por hardware, así que una descarga PNG se rechaza. Las teselas PNG que ya estén en la tarjeta sí se dibujan, por software y despacio. La descarga está apagada hasta que pongas una URL que tengas derecho a usar.",
                     "Borrar teselas en caché", "Toca de nuevo para borrar"},
@@ -169,6 +181,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Volume", "Sonnerie", "Son", "Vibreur", "Silencieux", "Retour haptique", "Vibrer à la frappe",
                     "Intensité", "Pas d'actionneur haptique", "Verrouillage de rotation", "Remote ID", "Meshtastic",
                     "Wi-Fi", "Bluetooth", "Mode avion", "Le Wi-Fi et le Bluetooth partagent un coprocesseur avec le Remote ID, qui n'en exécute qu'un à la fois : activer l'un coupe le Remote ID. Le mode avion arrête tous les émetteurs, Meshtastic compris ; le GNSS et l'Ethernet filaire continuent, car ni l'un ni l'autre n'émet.",
+                    "Rejoindre un réseau exige le coprocesseur en mode Wi-Fi, ce qui arrête aussi le Remote ID. Les réseaux que le récepteur entend apparaissent ici.", "Alimente la radio Bluetooth pour que l'app Bluetooth puisse lister et se connecter. Le Remote ID alimente la même radio, donc l'app marche avec l'un ou l'autre.", "Écoute l'identification que les aéronefs sont tenus d'émettre. Réception seule : il n'émet rien. Activé par défaut, il partage un coprocesseur avec le Wi-Fi et le Bluetooth.", "Messagerie maillée LoRa sur sa propre radio : elle tourne à côté du Remote ID ou du Wi-Fi. Région, canal et réglages de nœud arriveront avec le pilote LoRa ; seul l'interrupteur est réel pour l'instant.",
                     "Télécharger les tuiles", "URL des tuiles", "Clé API", "File / faites / échouées",
                     "Les téléchargements doivent servir du JPEG : il n'y a pas de décodeur PNG matériel, donc un téléchargement PNG est rejeté. Les tuiles PNG déjà sur la carte sont tout de même affichées, en logiciel et lentement. Le téléchargement reste désactivé tant qu'aucune URL autorisée n'est fournie.",
                     "Supprimer les tuiles en cache", "Touchez à nouveau pour supprimer"},
@@ -186,6 +199,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Lautstärke", "Klingelton", "Ton", "Vibration", "Lautlos", "Haptik", "Bei Tastendruck vibrieren",
                     "Stärke", "Kein haptischer Aktor", "Rotationssperre", "Remote ID", "Meshtastic",
                     "WLAN", "Bluetooth", "Flugmodus", "WLAN und Bluetooth teilen sich einen Co-Prozessor mit Remote ID, der immer nur eines ausführt — eines davon einzuschalten schaltet Remote ID aus. Der Flugmodus stoppt jeden Sender, auch Meshtastic; GNSS und kabelgebundenes Ethernet laufen weiter, weil beide nicht senden.",
+                    "Einem Netz beizutreten erfordert den Co-Prozessor im WLAN-Modus, was auch Remote ID stoppt. Netze, die der Empfänger hört, erscheinen hier.", "Schaltet das Bluetooth-Funkmodul ein, damit die Bluetooth-App Geräte auflisten und sich verbinden kann. Remote ID versorgt dasselbe Funkmodul, die App läuft also mit einem von beiden.", "Hört die Kennung, die Luftfahrzeuge senden müssen. Nur Empfang: es sendet nichts. Standardmäßig an, und teilt sich einen Co-Prozessor mit WLAN und Bluetooth.", "LoRa-Mesh-Nachrichten auf eigenem Funkmodul, läuft also neben Remote ID oder WLAN. Region, Kanal und Node-Einstellungen kommen mit dem LoRa-Treiber; bislang ist nur der Schalter echt.",
                     "Kacheln herunterladen", "Kachel-URL", "API-Schlüssel", "Warteschlange / fertig / Fehler",
                     "Downloads müssen JPEG liefern: es gibt keinen PNG-Decoder in Hardware, daher wird ein PNG-Download abgelehnt. Bereits auf der Karte liegende PNG-Kacheln werden trotzdem gezeichnet, in Software und langsam. Der Download bleibt aus, bis eine zulässige URL eingetragen ist.",
                     "Zwischengespeicherte Kacheln löschen", "Zum Löschen erneut tippen"},
@@ -203,6 +217,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Volume", "Suoneria", "Suono", "Vibrazione", "Silenzioso", "Feedback aptico", "Vibra alla digitazione",
                     "Intensità", "Nessun attuatore aptico", "Blocco rotazione", "Remote ID", "Meshtastic",
                     "Wi-Fi", "Bluetooth", "Modalità aereo", "Wi-Fi e Bluetooth condividono un coprocessore con Remote ID, che ne esegue uno alla volta: attivarne uno spegne Remote ID. La modalità aereo ferma ogni trasmettitore, Meshtastic compreso; GNSS ed Ethernet via cavo continuano perché non trasmettono.",
+                    "Unirsi a una rete richiede il coprocessore in modalità Wi-Fi, il che ferma anche Remote ID. Le reti che il ricevitore sente compaiono qui.", "Accende la radio Bluetooth perché l'app Bluetooth possa elencare e connettersi. Remote ID accende la stessa radio, quindi l'app funziona con uno qualsiasi dei due.", "Ascolta l'identificazione che gli aeromobili sono obbligati a trasmettere. Solo ricezione: non trasmette nulla. Attivo per impostazione predefinita, condivide un coprocessore con Wi-Fi e Bluetooth.", "Messaggistica mesh LoRa su una radio propria, quindi convive con Remote ID o Wi-Fi. Regione, canale e impostazioni del nodo arriveranno col driver LoRa; per ora solo l'interruttore è reale.",
                     "Scarica tessere", "URL tessere", "Chiave API", "Coda / fatte / fallite",
                     "I download devono servire JPEG: non esiste un decodificatore PNG in hardware, quindi un download PNG viene rifiutato. Le tessere PNG già presenti sulla scheda vengono comunque disegnate, via software e lentamente. Il download resta spento finché non inserisci un URL che hai diritto di usare.",
                     "Elimina tessere in cache", "Tocca di nuovo per eliminare"},
@@ -221,6 +236,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Volume", "Toque", "Som", "Vibração", "Silêncio", "Retorno tátil", "Vibrar ao escrever",
                     "Intensidade", "Sem atuador tátil", "Bloqueio de rotação", "Remote ID", "Meshtastic",
                     "Wi-Fi", "Bluetooth", "Modo avião", "O Wi-Fi e o Bluetooth partilham um coprocessador com o Remote ID, que executa um de cada vez — ligar qualquer um deles desliga o Remote ID. O modo avião para todos os transmissores, incluindo o Meshtastic; o GNSS e a Ethernet com fios continuam porque nenhum transmite.",
+                    "Aderir a uma rede exige o coprocessador em modo Wi-Fi, o que também para o Remote ID. As redes que o recetor ouvir aparecem aqui.", "Liga a rádio Bluetooth para a app Bluetooth listar e ligar-se a dispositivos. O Remote ID liga a mesma rádio, por isso a app funciona com qualquer um.", "Escuta a identificação que as aeronaves são obrigadas a emitir. Só receção: não transmite nada. Ligado por omissão, e partilha um coprocessador com o Wi-Fi e o Bluetooth.", "Mensagens em malha LoRa numa rádio própria, por isso corre ao lado do Remote ID ou do Wi-Fi. Região, canal e definições de nó chegam com o controlador LoRa; para já só o interruptor é real.",
                     "Descarregar mosaicos", "URL dos mosaicos", "Chave API", "Fila / feitos / falhados",
                     "As descargas têm de servir JPEG: não há descodificador PNG por hardware, por isso uma descarga PNG é rejeitada. Os mosaicos PNG que já estejam no cartão continuam a ser desenhados, por software e devagar. A descarga fica desligada até indicares um URL que tenhas direito a usar.",
                     "Apagar mosaicos em cache", "Toca novamente para apagar"},
@@ -1089,37 +1105,72 @@ static void airplane_cb(lv_event_t *e)
     os_airplane_set(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 
-static void services_detail(lv_obj_t *root)
+/* One screen per radio, the way a phone does it, instead of a single
+ * "Background services" list. Each is now a place a radio's own settings can
+ * grow into — Wi-Fi wants a network list and a password, Meshtastic wants a
+ * region and a channel — which the one shared screen had nowhere to put. */
+
+static void radio_switch(lv_obj_t *c, int label, os_radio_t r, int (*read)(void))
+{
+    lv_obj_t *row = ctl_row(c, D(label));
+    lv_obj_t *sw = lv_switch_create(row);
+    lv_obj_add_event_cb(sw, radio_cb, LV_EVENT_VALUE_CHANGED,
+                        (void *)(uintptr_t)r);
+    mirror_add(sw, MIRROR_SWITCH, read);
+}
+
+static void radio_note(lv_obj_t *c, const char *text)
+{
+    lv_obj_t *n = lv_label_create(c);
+    lv_label_set_text(n, text);
+    lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(n, LV_PCT(100));
+    lv_obj_set_style_text_color(n, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(n, 10, LV_PART_MAIN);
+}
+
+static void wifi_detail(lv_obj_t *root)
 {
     lv_obj_t *c = detail_root(root);
+    radio_switch(c, D_WIFI, OS_RADIO_WIFI, rd_wifi);
 
-    /* Airplane first: it is the one that governs the four below it. */
-    lv_obj_t *ra = ctl_row(c, D(D_AIRPLANE));
-    lv_obj_t *sa = lv_switch_create(ra);
-    lv_obj_add_event_cb(sa, airplane_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    mirror_add(sa, MIRROR_SWITCH, rd_air);
-
-    static const struct { int label; os_radio_t radio; int (*read)(void); } RADIOS[] = {
-        {D_RID_BG,  OS_RADIO_RID,  rd_rid},
-        {D_WIFI,    OS_RADIO_WIFI, rd_wifi},
-        {D_BT,      OS_RADIO_BT,   rd_bt},
-        {D_MESH_BG, OS_RADIO_MESH, rd_mesh},
-    };
-    for (unsigned i = 0; i < sizeof RADIOS / sizeof RADIOS[0]; i++) {
-        lv_obj_t *row = ctl_row(c, D(RADIOS[i].label));
-        lv_obj_t *sw = lv_switch_create(row);
-        lv_obj_add_event_cb(sw, radio_cb, LV_EVENT_VALUE_CHANGED,
-                            (void *)(uintptr_t)RADIOS[i].radio);
-        mirror_add(sw, MIRROR_SWITCH, RADIOS[i].read);
+    /* The networks around you, which the scanner already has whichever mode
+     * the co-processor is in. Joining one needs credentials and the hosted
+     * stack, neither of which exists yet — so this lists what is really there
+     * and does not offer a button that would do nothing. */
+    const scan_net_table_t *t = svc_scan_networks();
+    for (size_t i = 0; i < t->n && i < 12; i++) {
+        char sig[16];
+        /* rssi is a smoothed EMA, not an int — printing the struct is what
+         * the compiler caught. */
+        snprintf(sig, sizeof sig, "%d dBm", (int)lroundf(t->e[i].rssi.value));
+        info_row(c, t->e[i].ssid[0] ? t->e[i].ssid : "(hidden)", sig);
     }
+    radio_note(c, D(D_WIFI_NOTE));
+    mirror_start(c);
+}
 
-    lv_obj_t *note = lv_label_create(c);
-    lv_label_set_text(note, D(D_RADIO_NOTE));
-    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(note, LV_PCT(100));
-    lv_obj_set_style_text_color(note, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(note, 10, LV_PART_MAIN);
+static void bt_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = detail_root(root);
+    radio_switch(c, D_BT, OS_RADIO_BT, rd_bt);
+    radio_note(c, D(D_BT_NOTE));
+    mirror_start(c);
+}
 
+static void rid_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = detail_root(root);
+    radio_switch(c, D_RID_BG, OS_RADIO_RID, rd_rid);
+    radio_note(c, D(D_RID_NOTE));
+    mirror_start(c);
+}
+
+static void mesh_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = detail_root(root);
+    radio_switch(c, D_MESH_BG, OS_RADIO_MESH, rd_mesh);
+    radio_note(c, D(D_MESH_NOTE));
     mirror_start(c);
 }
 
@@ -1392,24 +1443,53 @@ typedef struct {
     const char  *icon;
     uint32_t     color;
     void       (*build)(lv_obj_t *root);
+    /* Right-hand text, iOS-style: "Sí", "Sin conexión". NULL for a chevron
+     * with nothing beside it. */
+    const char *(*status)(void);
+    /* A switch in the row itself instead of a drill-in, for the one setting
+     * that is a plain on/off with nothing behind it. build must be NULL. */
+    bool         inline_toggle;
 } section_t;
 
+static const char *st_onoff(bool on) { return on ? T(T_ON) : T(T_OFF2); }
+static const char *st_wifi(void)  { return st_onoff(os_radio_on(OS_RADIO_WIFI)); }
+static const char *st_bt(void)    { return st_onoff(os_radio_on(OS_RADIO_BT)); }
+static const char *st_rid(void)   { return st_onoff(os_radio_on(OS_RADIO_RID)); }
+static const char *st_mesh(void)  { return st_onoff(os_radio_on(OS_RADIO_MESH)); }
+static const char *st_eth(void)
+{
+    if (!svc_net_available()) return T(T_NET_NA);
+    net_status_t n; svc_net_get(&n);
+    return n.connected ? T(T_NET_CONN) : T(T_OFF2);
+}
+static const char *st_gnss(void) { return st_onoff(svc_gnss_enabled()); }
+
+/* Grouped the way a phone groups them: what the device is talking to first,
+ * then the device itself, then the sensors, then the dangerous end. A single
+ * flat list with "Background services" buried in it made the radios the
+ * hardest thing to find and the most often wanted. */
 static const section_t SECTIONS[] = {
-    {T_DISPLAY,  LV_SYMBOL_IMAGE,        0xe3902b, display_detail},
-    {T_DATETIME, LV_SYMBOL_REFRESH,      0x1f6feb, datetime_detail},
-    {T_SOUND,    LV_SYMBOL_VOLUME_MAX,   0xe5484d, sound_detail},
-    {T_POWER,    LV_SYMBOL_BATTERY_FULL, 0x2f9e44, battery_detail},
-    {T_HOME,     LV_SYMBOL_HOME,         0x7048e8, home_detail},
-    {T_LOCK,     LV_SYMBOL_EYE_CLOSE,    0xd29922, lock_detail},
-    {T_LANGUAGE, LV_SYMBOL_LIST,         0x1f6feb, language_detail},
-    {T_NETWORK,  LV_SYMBOL_WIFI,         0x1f9e6e, network_detail},
-    {T_NOTIFS,   LV_SYMBOL_BELL,         0xe5484d, notifs_detail},
-    {T_STORAGE,  LV_SYMBOL_SD_CARD,      0x1f9e6e, storage_detail},
-    {T_GNSS,     LV_SYMBOL_GPS,          0x1f6feb, gnss_detail},
-    {T_MAPS,     LV_SYMBOL_DIRECTORY,    0x2f9e44, maps_detail},
-    {T_SERVICES, LV_SYMBOL_WIFI,         0x7048e8, services_detail},
-    {T_ABOUT,    LV_SYMBOL_SETTINGS,     0x7d8590, about_detail},
-    {T_RESET,    LV_SYMBOL_WARNING,      0xda3633, reset_detail},
+    /* connections */
+    {T_S_AIR,    AETHER_SYM_AIRPLANE,    0xe3902b, NULL,           NULL,     true},
+    {T_S_WIFI,   AETHER_SYM_WIFI_ON,     0x1f6feb, wifi_detail,    st_wifi},
+    {T_S_BT,     AETHER_SYM_BT_ON,       0x4c8dff, bt_detail,      st_bt},
+    {T_S_RID,    AETHER_SYM_REMOTEID,    0x2f9e44, rid_detail,     st_rid},
+    {T_S_MESH,   AETHER_SYM_MESH,        0x7048e8, mesh_detail,    st_mesh},
+    {T_NETWORK,  AETHER_SYM_ETHERNET,    0x1f9e6e, network_detail, st_eth},
+    /* the device */
+    {T_DISPLAY,  AETHER_SYM_DISPLAY,     0xe3902b, display_detail},
+    {T_DATETIME, AETHER_SYM_CLOCK,       0x1f6feb, datetime_detail},
+    {T_SOUND,    AETHER_SYM_VOLUME,      0xe5484d, sound_detail},
+    {T_POWER,    AETHER_SYM_BATTERY,     0x2f9e44, battery_detail},
+    {T_HOME,     AETHER_SYM_WALLPAPER,   0x7048e8, home_detail},
+    {T_LOCK,     AETHER_SYM_LOCK,        0xd29922, lock_detail},
+    {T_LANGUAGE, AETHER_SYM_LANGUAGE,    0x1f6feb, language_detail},
+    {T_NOTIFS,   AETHER_SYM_BELL,        0xe5484d, notifs_detail},
+    {T_STORAGE,  AETHER_SYM_SDCARD,      0x1f9e6e, storage_detail},
+    {T_GNSS,     AETHER_SYM_GPS,         0x1f6feb, gnss_detail,    st_gnss},
+    {T_MAPS,     AETHER_SYM_MAPS,        0x2f9e44, maps_detail},
+    {T_ABOUT,    AETHER_SYM_INFO,        0x7d8590, about_detail},
+    {T_RESET,    AETHER_SYM_WARNING,     0xda3633, reset_detail},
 };
 #define SECTION_COUNT ((int)(sizeof(SECTIONS) / sizeof(SECTIONS[0])))
 
@@ -1437,7 +1517,10 @@ static void add_list_row(lv_obj_t *card, const section_t *s, bool last)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(r, 10, LV_PART_MAIN);
     lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(r, section_cb, LV_EVENT_CLICKED, (void *)s);
+    /* A row carrying its own switch must not also drill in: the tap would do
+     * two things at once. */
+    if (!s->inline_toggle)
+        lv_obj_add_event_cb(r, section_cb, LV_EVENT_CLICKED, (void *)s);
 
     lv_obj_t *icon = lv_obj_create(r);
     lv_obj_set_size(icon, 28, 28);
@@ -1447,6 +1530,10 @@ static void add_list_row(lv_obj_t *card, const section_t *s, bool last)
     lv_obj_remove_flag(icon, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(icon, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *sym = lv_label_create(icon);
+    /* Every section icon comes from the Aether set now. Picking the face by
+     * codepoint range did not work: LVGL's own symbols are FontAwesome mapped
+     * into the same private-use block, so half the list drew blank squares. */
+    lv_obj_set_style_text_font(sym, &aether_icons_20, LV_PART_MAIN);
     lv_label_set_text(sym, s->icon);
     lv_obj_set_style_text_color(sym, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_center(sym);
@@ -1455,6 +1542,20 @@ static void add_list_row(lv_obj_t *card, const section_t *s, bool last)
     lv_label_set_text(label, T(s->title));
     lv_obj_set_style_text_color(label, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     lv_obj_set_flex_grow(label, 1);
+
+    if (s->inline_toggle) {
+        lv_obj_t *sw = lv_switch_create(r);
+        lv_obj_add_event_cb(sw, airplane_cb, LV_EVENT_VALUE_CHANGED, NULL);
+        mirror_add(sw, MIRROR_SWITCH, rd_air);
+        return;                      /* no status text, no chevron */
+    }
+
+    if (s->status) {
+        lv_obj_t *st = lv_label_create(r);
+        lv_label_set_text(st, s->status());
+        lv_obj_set_style_text_font(st, &aether_font_16, LV_PART_MAIN);
+        lv_obj_set_style_text_color(st, lv_color_hex(0x8b949e), LV_PART_MAIN);
+    }
 
     lv_obj_t *chev = lv_label_create(r);
     lv_label_set_text(chev, LV_SYMBOL_RIGHT);
@@ -1483,6 +1584,9 @@ static void on_create(lv_obj_t *root)
     for (int i = 0; i < SECTION_COUNT; i++) {
         add_list_row(card, &SECTIONS[i], i == SECTION_COUNT - 1);
     }
+    /* The airplane switch lives on this list, so the list mirrors too — the
+     * control centre opens straight over it. */
+    mirror_start(root);
 }
 
 static const os_app_t SETTINGS_APP = {

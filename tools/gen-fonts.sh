@@ -72,6 +72,25 @@ GLYPHS=(
     "wifi:e63e:WIFI_ON"                  # Wi-Fi radio — internet, not scanning
     "bluetooth:e1a7:BT_ON"               # Bluetooth radio
     "airplanemode_active:e53d:AIRPLANE"  # NOT e195; read from the .codepoints file
+    # The rest of the control centre, so the whole panel is one icon family
+    # rather than Material glyphs sitting beside LVGL's built-in symbols.
+    "volume_up:e050:VOLUME"
+    "vibration:f2cb:VIBRATE"
+    "volume_off:e04f:SILENT"
+    "screen_rotation:f2d5:ROTATE"
+    "gps_fixed:e55c:GPS"
+    "screenshot:f056:SCREENSHOT"
+    # Settings' own section list, so it is one icon family the way a phone's is
+    "brightness_6:e3ab:DISPLAY"
+    "schedule:efd6:CLOCK"
+    "battery_full:e1a5:BATTERY"
+    "lock:e899:LOCK"
+    "translate:e8e2:LANGUAGE"
+    "sd_card:e623:SDCARD"
+    "warning:f083:WARNING"
+    "settings_ethernet:e8be:ETHERNET"
+    "wallpaper:e1bc:WALLPAPER"
+    "info:e88e:INFO"
 )
 
 # --- calculator keypad -----------------------------------------------------
