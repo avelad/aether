@@ -23,6 +23,7 @@
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_notify.h"
 #include "rid_table.h"
 #include "svc_scan.h"
 
@@ -42,7 +43,7 @@ enum {
     T_DESC, T_OP_ID, T_OP_LOC, T_OP_LAT,
     T_OP_LON, T_OP_ALT, T_OP_TIME, T_OP_AREA,
     T_TECHS_SEEN, T_CHANNEL, T_FIRST_SEEN, T_MSGS,
-    T_UNKNOWN, T_UNDECLARED, T_UA_0,
+    T_UNKNOWN, T_UNDECLARED, T_NEW_AIRCRAFT, T_UA_0,
     T_UA_1, T_UA_2, T_UA_3, T_UA_4,
     T_UA_5, T_UA_6, T_UA_7, T_UA_8,
     T_UA_9, T_UA_10, T_UA_11, T_UA_12,
@@ -114,6 +115,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Messages",
         "unknown",
         "not declared",
+        "New aircraft",
         "None/undeclared",
         "Aeroplane",
         "Helicopter/Multirotor",
@@ -210,6 +212,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Mensajes",
         "desconocido",
         "no declarada",
+        "Nueva aeronave",
         "Ninguno/no declarado",
         "Avión",
         "Helicóptero/Multirotor",
@@ -306,6 +309,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Messages",
         "inconnu",
         "non déclarée",
+        "Nouvel aéronef",
         "Aucun/non déclaré",
         "Avion",
         "Hélicoptère/Multirotor",
@@ -402,6 +406,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Nachrichten",
         "unbekannt",
         "nicht angegeben",
+        "Neues Luftfahrzeug",
         "Keiner/nicht angegeben",
         "Flugzeug",
         "Hubschrauber/Multicopter",
@@ -498,6 +503,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Messaggi",
         "sconosciuto",
         "non dichiarata",
+        "Nuovo aeromobile",
         "Nessuno/non dichiarato",
         "Aeroplano",
         "Elicottero/Multirotore",
@@ -594,6 +600,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Mensagens",
         "desconhecido",
         "não declarada",
+        "Nova aeronave",
         "Nenhum/não declarado",
         "Avião",
         "Helicóptero/Multirrotor",
@@ -1376,8 +1383,17 @@ static void show_detail(const char *key)
     os_view_push(&v);
 }
 
+/* Announced by the OS, not by this app: the whole value of the notification is
+ * that it fires while Remote ID is CLOSED. The string is ours because os_core
+ * has no string table; the timing is os_core's because it owns the tick. */
+static void announce(const char *key)
+{
+    os_notify_post("remoteid", OS_NOTE_ALERT, T(T_NEW_AIRCRAFT), key);
+}
+
 void app_remoteid_register(void)
 {
     os_app_register(&REMOTEID_APP);
     app_maps_set_detail_handler(show_detail);
+    os_core_set_aircraft_notifier(announce);
 }

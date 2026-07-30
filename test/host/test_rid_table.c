@@ -283,6 +283,73 @@ static void test_key(void)
     rid_key(&t.e[0], k, 0);
 }
 
+
+
+/* ------------------------------------------------------- arrivals queue */
+
+/* The captured Basic ID frame with a different UAS ID written into it. Bytes
+ * 2..21 are the ID field; everything else stays the frame that came off the
+ * air, so this tests the real decode path rather than a fabricated one. */
+static void basic_with_id(uint8_t out[25], const char *id)
+{
+    memcpy(out, BASIC_ID, 25);
+    memset(out + 2, 0, 20);
+    size_t n = strlen(id);
+    if (n > 20) n = 20;
+    memcpy(out + 2, id, n);
+}
+
+static void test_arrivals(void)
+{
+    printf("New aircraft are announced once each\n");
+    rid_table_t t = {0};
+    char key[64];
+    uint8_t frame[25];
+
+    CHECK(!rid_table_take_new(&t, key, sizeof key), "an empty table announces nothing");
+
+    basic_with_id(frame, "ALPHA0001");
+    rid_table_ingest(&t, A1, ODID_TECH_BLE_LEGACY, -40, 0, frame, 25, 1000);
+    ieq((long)t.arrivals, 1, "one arrival");
+    CHECK(rid_table_take_new(&t, key, sizeof key), "it is announced");
+    seq(key, "ALPHA0001", "announced by its UAS ID, not by its address");
+    CHECK(!rid_table_take_new(&t, key, sizeof key), "and only once");
+
+    /* More of the same aircraft is not another arrival. */
+    rid_table_ingest(&t, A1, ODID_TECH_BLE_LEGACY, -41, 0, frame, 25, 2000);
+    ieq((long)t.arrivals, 1, "a second message is not a second aircraft");
+    CHECK(!rid_table_take_new(&t, key, sizeof key), "nothing announced");
+
+    /* The same aircraft on a NEW address. rid_table merges it, and a merge is
+     * an aircraft learning its name — not an arrival. Without this, a
+     * transmitter that rotates its address would notify on every rotation,
+     * which is the failure mode this whole queue exists to avoid. */
+    rid_table_ingest(&t, A2, ODID_TECH_BLE_LEGACY, -42, 0, frame, 25, 3000);
+    CHECK(!rid_table_take_new(&t, key, sizeof key),
+          "a rotated address does not announce a second aircraft");
+
+    /* A genuinely different aircraft does. */
+    uint8_t a3[6] = {0xde,0xad,0xbe,0xef,0x00,0x03};
+    basic_with_id(frame, "BRAVO0002");
+    rid_table_ingest(&t, a3, ODID_TECH_BLE_LEGACY, -43, 0, frame, 25, 4000);
+    CHECK(rid_table_take_new(&t, key, sizeof key), "a different aircraft announces");
+    seq(key, "BRAVO0002", "and by its own id");
+
+    /* The queue is deliberately small. Overflowing must drop the excess, not
+     * run off the end of the buffer. */
+    for (int i = 0; i < RID_NEW_QUEUE + 4; i++) {
+        uint8_t a[6] = {0x99,0x99,0x99,0x99,0x99,(uint8_t)i};
+        char id[32];
+        snprintf(id, sizeof id, "SWARM%02d", i);
+        basic_with_id(frame, id);
+        rid_table_ingest(&t, a, ODID_TECH_BLE_LEGACY, -50, 0, frame, 25,
+                         5000 + (uint32_t)i);
+    }
+    int drained = 0;
+    while (rid_table_take_new(&t, key, sizeof key)) drained++;
+    ieq(drained, RID_NEW_QUEUE, "overflow drops the excess, it does not overrun");
+}
+
 int main(void)
 {
     printf("rid_table host tests\n");
@@ -293,6 +360,7 @@ int main(void)
     test_degenerate();
     test_key();
     test_not_in_ble_list();
+    test_arrivals();
 
     if (fails) { printf("%d FAILED\n", fails); return 1; }
     printf("rid_table: all pass\n");

@@ -242,6 +242,11 @@ void svc_scan_poll(uint32_t now_ms)
 const scan_dev_table_t *svc_scan_devices(void)  { return &s_dev; }
 const scan_net_table_t *svc_scan_networks(void) { return &s_net; }
 
+bool svc_scan_take_new_aircraft(char *out, size_t cap)
+{
+    return rid_table_take_new(&s_rid, out, cap);
+}
+
 const rid_table_t *svc_scan_aircraft(void) { return &s_rid; }
 
 void svc_scan_sort_devices(scan_sort_t how)  { scan_dev_sort(&s_dev, how); }

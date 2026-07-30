@@ -174,11 +174,13 @@ rid_aircraft_t *rid_table_ingest(rid_table_t *t,
         a = by_addr;
     }
 
+    bool arrived = false;
     if (!a) {
         if (t->n >= RID_MAX) { t->dropped++; return NULL; }
         a = &t->e[t->n++];
         memset(a, 0, sizeof *a);
         a->first_seen_ms = now_ms;
+        arrived = true;
     }
 
     /* Promote an address-keyed row the moment its identity arrives. */
@@ -193,6 +195,16 @@ rid_aircraft_t *rid_table_ingest(rid_table_t *t,
     a->channel   = channel;
     a->last_seen_ms = now_ms;
     a->msg_count++;
+
+    /* Queued here rather than at allocation, so the key is the best one this
+     * message could give: a pack carrying Basic ID names the aircraft on the
+     * very first sighting, and announcing it by address instead would be worse
+     * information for no reason. */
+    if (arrived) {
+        t->arrivals++;
+        if (t->newq_n < RID_NEW_QUEUE)
+            rid_key(a, t->newq[t->newq_n++], sizeof t->newq[0]);
+    }
 
     if (pack) {
         /* Every message in the pack, each into its own slot. */
@@ -232,4 +244,14 @@ size_t rid_table_expire(rid_table_t *t, uint32_t now_ms, uint32_t ttl_ms)
     }
     t->n = w;
     return removed;
+}
+
+bool rid_table_take_new(rid_table_t *t, char *out, size_t cap)
+{
+    if (!t || t->newq_n == 0 || !out || cap == 0) return false;
+    snprintf(out, cap, "%s", t->newq[0]);
+    for (uint8_t i = 1; i < t->newq_n; i++)
+        memcpy(t->newq[i - 1], t->newq[i], sizeof t->newq[0]);
+    t->newq_n--;
+    return true;
 }

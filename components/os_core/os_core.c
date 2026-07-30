@@ -156,6 +156,12 @@ void os_view_pop(void)
 
 int os_view_depth(void) { return s_depth; }
 
+static void (*s_aircraft_notifier)(const char *key);
+void os_core_set_aircraft_notifier(void (*fn)(const char *key))
+{
+    s_aircraft_notifier = fn;
+}
+
 const char *os_app_current(void) { return s_current ? s_current->id : ""; }
 
 void os_app_home(void) { os_app_open("launcher"); }
@@ -281,7 +287,15 @@ static void status_tick(lv_timer_t *t)
      *
      * The apps still poll on their own faster tick for a list that moves; this
      * is what makes the tables true when none of them is on screen. */
-    if (svc_scan_running()) svc_scan_poll(lv_tick_get());
+    if (svc_scan_running()) {
+        svc_scan_poll(lv_tick_get());
+        /* Drain every arrival, not just one: a pack can introduce several
+         * aircraft inside a single poll, and reporting one of four is worse
+         * than reporting none. */
+        char key[64];
+        while (s_aircraft_notifier && svc_scan_take_new_aircraft(key, sizeof key))
+            s_aircraft_notifier(key);
+    }
 }
 
 static lv_obj_t *bare_row(lv_obj_t *parent, int h, uint32_t bg)

@@ -76,6 +76,11 @@ const scan_net_table_t *svc_scan_networks(void);
  * advertisement must not be counted twice. */
 const rid_table_t *svc_scan_aircraft(void);
 
+/* Take the next aircraft that appeared since the last call, or false.
+ * os_core drains this on its tick and hands it to whoever registered a
+ * notifier — the service itself has no business posting to a UI. */
+bool svc_scan_take_new_aircraft(char *out, size_t cap);
+
 void svc_scan_sort_devices(scan_sort_t how);
 void svc_scan_sort_networks(scan_sort_t how);
 

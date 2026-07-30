@@ -63,6 +63,15 @@ void os_app_home(void);
 /* Re-create the current app (e.g. to re-render after a language change). */
 void os_app_reload(void);
 
+/* Called from the service tick when a new aircraft is first heard, with the
+ * key that identifies it across screens.
+ *
+ * Registered rather than posted from here: os_core has no string table and
+ * should not grow one for a single app's event, and the notification has to
+ * fire with that app CLOSED — which is the whole point of it. app_remoteid
+ * installs this when it registers. */
+void os_core_set_aircraft_notifier(void (*fn)(const char *key));
+
 
 /* --- In-app navigation stack (list → detail drill-in) ---
  * An app builds its root view in on_create; from there it can push detail views.

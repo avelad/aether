@@ -72,11 +72,24 @@ typedef struct {
     uint16_t track_head, track_len;
 } rid_aircraft_t;
 
+/* Aircraft that appeared since somebody last asked.
+ *
+ * A queue rather than the reference implementation's callback: rid_table is
+ * pure logic with no business calling into the UI, and a callback fired from
+ * inside ingest would run while the table is half-updated. Small on purpose —
+ * eight arrivals inside one poll is already a swarm, and dropping the ninth
+ * notification is better than growing a buffer nobody drains. */
+#define RID_NEW_QUEUE 8
+
 typedef struct {
     rid_aircraft_t e[RID_MAX];
     size_t         n;
     uint32_t       dropped;             /* refused because the table was full */
     uint32_t       merged;              /* address-keyed rows folded into a UAS ID */
+
+    char           newq[RID_NEW_QUEUE][ODID_ID_SIZE + 1];
+    uint8_t        newq_n;
+    uint32_t       arrivals;            /* total ever, for tests and diagnostics */
 } rid_table_t;
 
 void rid_table_reset(rid_table_t *t);
@@ -98,6 +111,13 @@ rid_aircraft_t *rid_table_ingest(rid_table_t *t,
 size_t rid_table_expire(rid_table_t *t, uint32_t now_ms, uint32_t ttl_ms);
 
 rid_aircraft_t *rid_table_find(rid_table_t *t, const char *uas_id);
+
+/* Take the next aircraft that appeared, or false when none is waiting.
+ *
+ * Only a NEW ROW counts. An address-keyed row being promoted when its Basic ID
+ * finally arrives is the same aircraft learning its name, not a second one —
+ * that path increments `merged`, never this. */
+bool rid_table_take_new(rid_table_t *t, char *out, size_t cap);
 
 /* The string that identifies an aircraft ACROSS SCREENS: its UAS ID when it has
  * said one, its address until then.
