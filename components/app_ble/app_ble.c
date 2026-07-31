@@ -22,6 +22,7 @@
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_notify.h"
 #include "scan_metrics.h"
 #include "svc_gatt.h"
 #include "svc_scan.h"
@@ -35,6 +36,7 @@ enum {
     T_ADDRESS, T_ADDR_OPAQUE, T_ADDR_PUBLIC, T_ADDR_STATIC, T_ADDR_RESOLVABLE, T_ADDR_NONRESOLV,
     T_CONNECTABLE, T_YES, T_NO, T_SIGHTINGS, T_LAST_SEEN, T_FIRST_SEEN,
     T_UNNAMED, T_SECONDS_AGO, T_TX_REF, T_TX_GUESS, T_NO_GATT,
+    T_TRACKER_ALERT, T_TRACKER_BODY,
     T_CONNECT, T_CONFIRM_TITLE, T_CONFIRM_BODY, T_CONFIRM_RID, T_GO, T_BACK,
     T_CONNECTING, T_DISCOVERING, T_READING, T_OF, T_WALK, T_TREE, T_LIVE,
     T_DIS, T_MANUF, T_MODEL, T_SERIAL, T_FIRMWARE, T_HARDWARE, T_BATTERY,
@@ -53,6 +55,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Connectable", "yes", "no", "Sightings", "Last seen", "First seen",
         "unnamed", "%lu s ago", "reference power", "assumed",
         "Reading its model or firmware would need a connection.",
+                    "A tag has followed you", "It stayed in range while you moved. Trackers that rotate their address quickly are not caught this way.",
         "Connect and read",
         "Connect to this device",
         "Connecting is an active step: the device will know you are there, and it may lose the connection it already has.",
@@ -95,6 +98,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Conectable", "sí", "no", "Avistamientos", "Visto por última vez", "Visto por primera vez",
         "sin nombre", "hace %lu s", "potencia de referencia", "supuesta",
         "Leer su modelo o firmware exigiría conectarse.",
+                    "Una etiqueta te ha seguido", "Ha permanecido a tu alcance mientras te movías. Los rastreadores que rotan su dirección deprisa no se detectan así.",
         "Conectar y leer",
         "Conectar a este aparato",
         "Conectar es una acción activa: el aparato sabrá que estás ahí y puede perder la conexión que ya tenía.",
@@ -137,6 +141,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Connectable", "oui", "non", "Observations", "Vu en dernier", "Vu en premier",
         "sans nom", "il y a %lu s", "puissance de référence", "supposée",
         "Lire son modèle ou son micrologiciel exigerait une connexion.",
+                    "Une balise vous a suivi", "Elle est restée à portée pendant que vous vous déplaciez. Les traceurs qui changent vite d'adresse échappent à cette méthode.",
         "Connecter et lire",
         "Se connecter à cet appareil",
         "Se connecter est une action active : l'appareil saura que vous êtes là et peut perdre la connexion qu'il avait déjà.",
@@ -179,6 +184,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Verbindbar", "ja", "nein", "Sichtungen", "Zuletzt gesehen", "Zuerst gesehen",
         "ohne Namen", "vor %lu s", "Referenzleistung", "angenommen",
         "Modell oder Firmware zu lesen erfordert eine Verbindung.",
+                    "Ein Tag ist Ihnen gefolgt", "Es blieb in Reichweite, während Sie sich bewegten. Tracker, die ihre Adresse schnell wechseln, werden so nicht erkannt.",
         "Verbinden und lesen",
         "Mit diesem Gerät verbinden",
         "Verbinden ist ein aktiver Schritt: das Gerät weiß dann, dass Sie da sind, und kann seine bestehende Verbindung verlieren.",
@@ -221,6 +227,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Connettibile", "sì", "no", "Avvistamenti", "Visto l'ultima volta", "Visto la prima volta",
         "senza nome", "%lu s fa", "potenza di riferimento", "presunta",
         "Leggere modello o firmware richiederebbe una connessione.",
+                    "Un tag ti ha seguito", "È rimasto a portata mentre ti muovevi. I tracker che ruotano rapidamente l'indirizzo non si rilevano così.",
         "Connetti e leggi",
         "Connettersi a questo dispositivo",
         "Connettersi è un'azione attiva: il dispositivo saprà che sei lì e può perdere la connessione che aveva già.",
@@ -263,6 +270,7 @@ static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
         "Conectável", "sim", "não", "Avistamentos", "Visto pela última vez", "Visto pela primeira vez",
         "sem nome", "há %lu s", "potência de referência", "assumida",
         "Ler o modelo ou o firmware exigiria uma ligação.",
+                    "Uma etiqueta seguiu-o", "Manteve-se ao seu alcance enquanto se deslocava. Rastreadores que rodam o endereço depressa não são apanhados assim.",
         "Ligar e ler",
         "Ligar a este aparelho",
         "Ligar é uma ação ativa: o aparelho saberá que estás ali e pode perder a ligação que já tinha.",
@@ -1372,4 +1380,22 @@ static const os_app_t BLE_APP = {
     .on_resume  = on_resume,
 };
 
-void app_ble_register(void) { os_app_register(&BLE_APP); }
+/* The alert is the feature, not a screen — PHASE5-ANALYSIS §9.5. It has to
+ * arrive with the app closed, so the OS raises it and this only supplies the
+ * words. The body carries the limitation on screen rather than in a document:
+ * a tracker that rotates its address every few minutes is not caught, and a
+ * detector implying otherwise is worse than none. */
+static void tracker_alert(const uint8_t addr[6])
+{
+    char body[160];
+    snprintf(body, sizeof body, "%02X:%02X:%02X:%02X:%02X:%02X\n%s",
+             addr[0], addr[1], addr[2], addr[3], addr[4], addr[5],
+             T(T_TRACKER_BODY));
+    os_notify_post("ble", OS_NOTE_WARN, T(T_TRACKER_ALERT), body);
+}
+
+void app_ble_register(void)
+{
+    os_app_register(&BLE_APP);
+    os_core_set_tracker_notifier(tracker_alert);
+}

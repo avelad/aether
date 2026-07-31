@@ -89,6 +89,11 @@ bool os_radio_any(uint32_t mask);
 bool os_airplane(void);
 void os_airplane_set(bool on);
 
+/* The unwanted-tracker watch. On by default: it is receive-only and its whole
+ * value is being on when you did not think to switch it on. */
+#define OS_SVC_TRACKERS      "trk"
+#define OS_SVC_TRACKERS_DFLT true
+
 #define OS_SVC_MESH      "mesh_bg"
 #define OS_SVC_MESH_DFLT false
 

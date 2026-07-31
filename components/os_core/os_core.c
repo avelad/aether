@@ -11,6 +11,7 @@
 #include "os_notify.h"
 #include "svc_gnss.h"
 #include "svc_scan.h"
+#include "svc_trackers.h"
 #include "os_time.h"
 #include "os_ui.h"
 
@@ -157,6 +158,12 @@ void os_view_pop(void)
 int os_view_depth(void) { return s_depth; }
 
 static void (*s_aircraft_notifier)(const char *key);
+static void (*s_tracker_notifier)(const uint8_t addr[6]);
+void os_core_set_tracker_notifier(void (*fn)(const uint8_t addr[6]))
+{
+    s_tracker_notifier = fn;
+}
+
 void os_core_set_aircraft_notifier(void (*fn)(const char *key))
 {
     s_aircraft_notifier = fn;
@@ -295,6 +302,20 @@ static void status_tick(lv_timer_t *t)
         char key[64];
         while (s_aircraft_notifier && svc_scan_take_new_aircraft(key, sizeof key))
             s_aircraft_notifier(key);
+
+        /* The tracker watch rides the same scan — it transmits nothing and
+         * needs no radio of its own. GNSS is what makes it mean anything: with
+         * no fix it accumulates presence and never accuses, because "it was
+         * near me for a while" is a waiting room, not a pursuit. */
+        if (os_svc_enabled(OS_SVC_TRACKERS, OS_SVC_TRACKERS_DFLT)) {
+            gnss_state_t g;
+            svc_gnss_state(&g);
+            svc_trackers_update(svc_scan_devices(), g.valid, g.lat, g.lon,
+                                lv_tick_get());
+            uint8_t addr[6];
+            while (s_tracker_notifier && svc_trackers_take_alert(addr))
+                s_tracker_notifier(addr);
+        }
     }
 }
 

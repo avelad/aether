@@ -72,6 +72,12 @@ void os_app_reload(void);
  * installs this when it registers. */
 void os_core_set_aircraft_notifier(void (*fn)(const char *key));
 
+/* Called when a findable tag has been in range across a real distance — see
+ * svc_trackers.h for why distance and not time. app_ble registers it, for the
+ * same reason app_remoteid registers the other: the string is the app's, the
+ * timing is the OS's, and the alert has to fire with the app closed. */
+void os_core_set_tracker_notifier(void (*fn)(const uint8_t addr[6]));
+
 
 /* --- In-app navigation stack (list → detail drill-in) ---
  * An app builds its root view in on_create; from there it can push detail views.

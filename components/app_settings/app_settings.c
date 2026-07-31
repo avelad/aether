@@ -128,6 +128,7 @@ enum {
     D_HAPTIC_STR, D_NO_HAPTIC, D_ROTLOCK, D_RID_BG, D_MESH_BG,
     D_WIFI, D_BT, D_AIRPLANE, D_RADIO_NOTE,
     D_WIFI_NOTE, D_BT_NOTE, D_RID_NOTE, D_MESH_NOTE,
+    D_TRACKERS, D_TRACKERS_NOTE,
     D_SIGNAL, D_NOW, D_LAST60, D_NET, D_SECURITY, D_CHANNEL, D_BAND,
     D_PHY, D_BSSID, D_SEEN_SINCE, D_BEACONS, D_HIDDEN, D_OPEN_NET,
     D_JOIN_LATER,
@@ -149,6 +150,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Strength", "No haptic actuator", "Rotation lock", "Remote ID", "Meshtastic",
                     "Wi-Fi", "Bluetooth", "Airplane mode", "Wi-Fi and Bluetooth share one co-processor with Remote ID, which runs one at a time — switching either on switches Remote ID off. Airplane mode stops every transmitter, including Meshtastic; GNSS and wired Ethernet keep working because neither transmits.",
                     "Joining a network needs the co-processor in Wi-Fi mode, which also stops Remote ID. Networks the receiver can hear appear here.", "Powers the Bluetooth radio so the Bluetooth app can list and connect to devices. Remote ID powers the same radio, so the app works with either one on.", "Listens for the identification aircraft are obliged to broadcast. Receive-only: it transmits nothing. On by default, and it shares a co-processor with Wi-Fi and Bluetooth.", "LoRa mesh messaging on its own radio, so it runs beside Remote ID or Wi-Fi. Region, channel and node settings arrive with the LoRa driver; only the switch is real so far.",
+                    "Unwanted tracker alerts", "Warns when a findable tag has stayed with you across a real distance. It needs GNSS: without knowing whether you moved, being near a tag proves nothing. Receive-only.",
                     "Signal", "Now", "Last 60 s", "Network", "Security", "Channel", "Band", "PHY", "BSSID", "Heard for", "Beacons", "Hidden network", "Open — no password", "Joining a network needs the co-processor, which is not fitted yet. Everything above is what the receiver hears from here.",
                     "Download tiles", "Tile URL", "API key", "Queue / done / failed",
                     "Downloads must serve JPEG: there is no hardware PNG decoder, so a PNG download is rejected. PNG tiles already on the card are still drawn, in software and slowly. Downloading is off until you set a URL you are entitled to use.",
@@ -168,6 +170,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Intensidad", "Sin actuador háptico", "Bloqueo de giro", "Remote ID", "Meshtastic",
                     "Wi-Fi", "Bluetooth", "Modo avión", "Wi-Fi y Bluetooth comparten un coprocesador con Remote ID, que ejecuta uno cada vez: encender cualquiera de los dos apaga Remote ID. El modo avión detiene todos los transmisores, incluido Meshtastic; el GNSS y la Ethernet por cable siguen porque no transmiten.",
                     "Unirse a una red requiere el coprocesador en modo Wi-Fi, lo que además detiene Remote ID. Las redes que el receptor oiga aparecen aquí.", "Enciende la radio Bluetooth para que la app Bluetooth pueda listar dispositivos y conectarse. Remote ID enciende la misma radio, así que la app funciona con cualquiera de los dos.", "Escucha la identificación que las aeronaves están obligadas a emitir. Solo recibe: no transmite nada. Activado por defecto, y comparte coprocesador con Wi-Fi y Bluetooth.", "Mensajería en malla LoRa con su propia radio, así que convive con Remote ID o Wi-Fi. La región, el canal y los ajustes de nodo llegan con el driver LoRa; por ahora solo el interruptor es real.",
+                    "Avisos de rastreadores", "Avisa cuando una etiqueta localizable te ha acompañado a lo largo de una distancia real. Necesita GNSS: sin saber si te has movido, estar cerca de una etiqueta no prueba nada. Solo recibe.",
                     "Señal", "Ahora", "Últimos 60 s", "Red", "Seguridad", "Canal", "Banda", "PHY", "BSSID", "Escuchada durante", "Balizas", "Red oculta", "Abierta — sin contraseña", "Unirse a una red requiere el coprocesador, que todavía no está montado. Todo lo de arriba es lo que el receptor oye desde aquí.",
                     "Descargar teselas", "URL de teselas", "Clave API", "Cola / hechas / fallidas",
                     "Las descargas deben servir JPEG: no hay decodificador PNG por hardware, así que una descarga PNG se rechaza. Las teselas PNG que ya estén en la tarjeta sí se dibujan, por software y despacio. La descarga está apagada hasta que pongas una URL que tengas derecho a usar.",
@@ -187,6 +190,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Intensité", "Pas d'actionneur haptique", "Verrouillage de rotation", "Remote ID", "Meshtastic",
                     "Wi-Fi", "Bluetooth", "Mode avion", "Le Wi-Fi et le Bluetooth partagent un coprocesseur avec le Remote ID, qui n'en exécute qu'un à la fois : activer l'un coupe le Remote ID. Le mode avion arrête tous les émetteurs, Meshtastic compris ; le GNSS et l'Ethernet filaire continuent, car ni l'un ni l'autre n'émet.",
                     "Rejoindre un réseau exige le coprocesseur en mode Wi-Fi, ce qui arrête aussi le Remote ID. Les réseaux que le récepteur entend apparaissent ici.", "Alimente la radio Bluetooth pour que l'app Bluetooth puisse lister et se connecter. Le Remote ID alimente la même radio, donc l'app marche avec l'un ou l'autre.", "Écoute l'identification que les aéronefs sont tenus d'émettre. Réception seule : il n'émet rien. Activé par défaut, il partage un coprocesseur avec le Wi-Fi et le Bluetooth.", "Messagerie maillée LoRa sur sa propre radio : elle tourne à côté du Remote ID ou du Wi-Fi. Région, canal et réglages de nœud arriveront avec le pilote LoRa ; seul l'interrupteur est réel pour l'instant.",
+                    "Alertes de traceurs indésirables", "Prévient quand une balise localisable vous a accompagné sur une distance réelle. Nécessite le GNSS : sans savoir si vous vous êtes déplacé, être près d'une balise ne prouve rien. Réception seule.",
                     "Signal", "Maintenant", "60 dernières s", "Réseau", "Sécurité", "Canal", "Bande", "PHY", "BSSID", "Entendu pendant", "Balises", "Réseau masqué", "Ouvert — sans mot de passe", "Rejoindre un réseau exige le coprocesseur, qui n'est pas encore monté. Tout ce qui précède est ce que le récepteur entend d'ici.",
                     "Télécharger les tuiles", "URL des tuiles", "Clé API", "File / faites / échouées",
                     "Les téléchargements doivent servir du JPEG : il n'y a pas de décodeur PNG matériel, donc un téléchargement PNG est rejeté. Les tuiles PNG déjà sur la carte sont tout de même affichées, en logiciel et lentement. Le téléchargement reste désactivé tant qu'aucune URL autorisée n'est fournie.",
@@ -206,6 +210,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Stärke", "Kein haptischer Aktor", "Rotationssperre", "Remote ID", "Meshtastic",
                     "WLAN", "Bluetooth", "Flugmodus", "WLAN und Bluetooth teilen sich einen Co-Prozessor mit Remote ID, der immer nur eines ausführt — eines davon einzuschalten schaltet Remote ID aus. Der Flugmodus stoppt jeden Sender, auch Meshtastic; GNSS und kabelgebundenes Ethernet laufen weiter, weil beide nicht senden.",
                     "Einem Netz beizutreten erfordert den Co-Prozessor im WLAN-Modus, was auch Remote ID stoppt. Netze, die der Empfänger hört, erscheinen hier.", "Schaltet das Bluetooth-Funkmodul ein, damit die Bluetooth-App Geräte auflisten und sich verbinden kann. Remote ID versorgt dasselbe Funkmodul, die App läuft also mit einem von beiden.", "Hört die Kennung, die Luftfahrzeuge senden müssen. Nur Empfang: es sendet nichts. Standardmäßig an, und teilt sich einen Co-Prozessor mit WLAN und Bluetooth.", "LoRa-Mesh-Nachrichten auf eigenem Funkmodul, läuft also neben Remote ID oder WLAN. Region, Kanal und Node-Einstellungen kommen mit dem LoRa-Treiber; bislang ist nur der Schalter echt.",
+                    "Warnungen vor fremden Trackern", "Warnt, wenn ein auffindbarer Tag Sie über eine echte Strecke begleitet hat. Braucht GNSS: ohne zu wissen, ob Sie sich bewegt haben, beweist Nähe nichts. Nur Empfang.",
                     "Signal", "Jetzt", "Letzte 60 s", "Netz", "Sicherheit", "Kanal", "Band", "PHY", "BSSID", "Gehört seit", "Beacons", "Verstecktes Netz", "Offen — ohne Passwort", "Einem Netz beizutreten erfordert den Co-Prozessor, der noch nicht verbaut ist. Alles oben ist, was der Empfänger von hier hört.",
                     "Kacheln herunterladen", "Kachel-URL", "API-Schlüssel", "Warteschlange / fertig / Fehler",
                     "Downloads müssen JPEG liefern: es gibt keinen PNG-Decoder in Hardware, daher wird ein PNG-Download abgelehnt. Bereits auf der Karte liegende PNG-Kacheln werden trotzdem gezeichnet, in Software und langsam. Der Download bleibt aus, bis eine zulässige URL eingetragen ist.",
@@ -225,6 +230,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Intensità", "Nessun attuatore aptico", "Blocco rotazione", "Remote ID", "Meshtastic",
                     "Wi-Fi", "Bluetooth", "Modalità aereo", "Wi-Fi e Bluetooth condividono un coprocessore con Remote ID, che ne esegue uno alla volta: attivarne uno spegne Remote ID. La modalità aereo ferma ogni trasmettitore, Meshtastic compreso; GNSS ed Ethernet via cavo continuano perché non trasmettono.",
                     "Unirsi a una rete richiede il coprocessore in modalità Wi-Fi, il che ferma anche Remote ID. Le reti che il ricevitore sente compaiono qui.", "Accende la radio Bluetooth perché l'app Bluetooth possa elencare e connettersi. Remote ID accende la stessa radio, quindi l'app funziona con uno qualsiasi dei due.", "Ascolta l'identificazione che gli aeromobili sono obbligati a trasmettere. Solo ricezione: non trasmette nulla. Attivo per impostazione predefinita, condivide un coprocessore con Wi-Fi e Bluetooth.", "Messaggistica mesh LoRa su una radio propria, quindi convive con Remote ID o Wi-Fi. Regione, canale e impostazioni del nodo arriveranno col driver LoRa; per ora solo l'interruttore è reale.",
+                    "Avvisi di tracker indesiderati", "Avverte quando un tag localizzabile ti ha accompagnato per una distanza reale. Richiede il GNSS: senza sapere se ti sei mosso, essere vicino a un tag non prova nulla. Solo ricezione.",
                     "Segnale", "Ora", "Ultimi 60 s", "Rete", "Sicurezza", "Canale", "Banda", "PHY", "BSSID", "Ascoltata per", "Beacon", "Rete nascosta", "Aperta — senza password", "Unirsi a una rete richiede il coprocessore, non ancora montato. Tutto quanto sopra è ciò che il ricevitore sente da qui.",
                     "Scarica tessere", "URL tessere", "Chiave API", "Coda / fatte / fallite",
                     "I download devono servire JPEG: non esiste un decodificatore PNG in hardware, quindi un download PNG viene rifiutato. Le tessere PNG già presenti sulla scheda vengono comunque disegnate, via software e lentamente. Il download resta spento finché non inserisci un URL che hai diritto di usare.",
@@ -245,6 +251,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     "Intensidade", "Sem atuador tátil", "Bloqueio de rotação", "Remote ID", "Meshtastic",
                     "Wi-Fi", "Bluetooth", "Modo avião", "O Wi-Fi e o Bluetooth partilham um coprocessador com o Remote ID, que executa um de cada vez — ligar qualquer um deles desliga o Remote ID. O modo avião para todos os transmissores, incluindo o Meshtastic; o GNSS e a Ethernet com fios continuam porque nenhum transmite.",
                     "Aderir a uma rede exige o coprocessador em modo Wi-Fi, o que também para o Remote ID. As redes que o recetor ouvir aparecem aqui.", "Liga a rádio Bluetooth para a app Bluetooth listar e ligar-se a dispositivos. O Remote ID liga a mesma rádio, por isso a app funciona com qualquer um.", "Escuta a identificação que as aeronaves são obrigadas a emitir. Só receção: não transmite nada. Ligado por omissão, e partilha um coprocessador com o Wi-Fi e o Bluetooth.", "Mensagens em malha LoRa numa rádio própria, por isso corre ao lado do Remote ID ou do Wi-Fi. Região, canal e definições de nó chegam com o controlador LoRa; para já só o interruptor é real.",
+                    "Alertas de rastreadores", "Avisa quando uma etiqueta localizável o acompanhou ao longo de uma distância real. Precisa de GNSS: sem saber se se deslocou, estar perto de uma etiqueta não prova nada. Só receção.",
                     "Sinal", "Agora", "Últimos 60 s", "Rede", "Segurança", "Canal", "Banda", "PHY", "BSSID", "Ouvida durante", "Beacons", "Rede oculta", "Aberta — sem palavra-passe", "Aderir a uma rede exige o coprocessador, que ainda não está montado. Tudo o que está acima é o que o recetor ouve daqui.",
                     "Descarregar mosaicos", "URL dos mosaicos", "Chave API", "Fila / feitos / falhados",
                     "As descargas têm de servir JPEG: não há descodificador PNG por hardware, por isso uma descarga PNG é rejeitada. Os mosaicos PNG que já estejam no cartão continuam a ser desenhados, por software e devagar. A descarga fica desligada até indicares um URL que tenhas direito a usar.",
@@ -453,6 +460,7 @@ static int rd_mesh(void)   { return os_radio_on(OS_RADIO_MESH); }
 static int rd_wifi(void)   { return os_radio_on(OS_RADIO_WIFI); }
 static int rd_bt(void)     { return os_radio_on(OS_RADIO_BT); }
 static int rd_air(void)    { return os_airplane(); }
+static int rd_trk(void)    { return os_svc_enabled(OS_SVC_TRACKERS, OS_SVC_TRACKERS_DFLT); }
 static int rd_bright(void) { return os_power_brightness(); }
 static int rd_rotlock(void){ return os_ui_rotation_locked(); }
 static int rd_volume(void) { return os_audio_volume(); }
@@ -1109,6 +1117,11 @@ static void radio_cb(lv_event_t *e)
     os_radio_t r = (os_radio_t)(uintptr_t)lv_event_get_user_data(e);
     os_radio_set(r, lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
+static void trackers_cb(lv_event_t *e)
+{
+    os_svc_set_enabled(OS_SVC_TRACKERS,
+                       lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
 static void airplane_cb(lv_event_t *e)
 {
     os_airplane_set(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
@@ -1381,6 +1394,17 @@ static void bt_detail(lv_obj_t *root)
     lv_obj_t *c = detail_root(root);
     radio_switch(c, D_BT, OS_RADIO_BT, rd_bt);
     radio_note(c, D(D_BT_NOTE));
+
+    /* The tracker watch lives here rather than in its own section: it is a
+     * watch over the Bluetooth scan, and it is where somebody looking for
+     * "why did my device warn me about a tag" would go. */
+    lv_obj_t *c2 = make_card(root);
+    lv_obj_t *row = ctl_row(c2, D(D_TRACKERS));
+    lv_obj_t *sw = lv_switch_create(row);
+    lv_obj_add_event_cb(sw, trackers_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    mirror_add(sw, MIRROR_SWITCH, rd_trk);
+    radio_note(root, D(D_TRACKERS_NOTE));
+
     mirror_start(c);
 }
 
