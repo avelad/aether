@@ -28,6 +28,7 @@ enum {
     D_WIFI_NOTE, D_BT_NOTE, D_RID_NOTE, D_MESH_NOTE,
     D_TRACKERS, D_TRACKERS_NOTE,
     D_VENDOR_DB, D_VENDOR_YES, D_VENDOR_NO, D_VENDOR_NOTE,
+    D_RATE_HINT, D_RESTART_HINT, D_RESTART_HOT, D_RESTART_WARM, D_RESTART_COLD,
     D_SIGNAL, D_NOW, D_LAST60, D_NET, D_SECURITY, D_CHANNEL, D_BAND,
     D_PHY, D_BSSID, D_SEEN_SINCE, D_BEACONS, D_HIDDEN, D_OPEN_NET,
     D_JOIN_LATER,
@@ -39,6 +40,12 @@ enum {
 lv_obj_t *settings_card(lv_obj_t *root);
 /* A screen's scrollable root, with its first card already made. */
 lv_obj_t *settings_detail_root(lv_obj_t *root);
+/* A control too wide to share a line with its label: label above, control
+ * full-width below, and room for a hint under that. */
+lv_obj_t *settings_stacked(lv_obj_t *card, const char *label);
+/* The sentence under a control, saying what it is for. */
+void      settings_hint(lv_obj_t *parent, const char *text);
+
 /* A row with a label on the left; the caller adds the control on the right. */
 lv_obj_t *settings_row(lv_obj_t *card, const char *label);
 /* A row whose right-hand side is just text. */

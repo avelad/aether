@@ -8,19 +8,7 @@
 #include <string.h>
 
 #include "nvs.h"
-#include "os_i18n.h"
 #include "os_ui.h"
-
-/* The one user-visible string in this file. It was an English literal, so the
- * shade said "No notifications" on a device set to Spanish. */
-#include "os_notify_i18n_N.inc"
-
-
-static const char *T(int id)
-{
-    const char *s = N_STR[os_i18n_lang()][id];
-    return s ? s : N_STR[OS_LANG_EN][id];
-}
 
 #define OS_NOTE_MAX       16
 #define OS_NOTE_ID_LEN    20
@@ -440,12 +428,10 @@ void os_notify_open_shade(void)
     /* Quick controls (control center) at the top of the shade. */
     if (s_header_builder != NULL) s_header_builder(panel);
 
-    if (s_count == 0) {
-        lv_obj_t *empty = lv_label_create(panel);
-        lv_label_set_text(empty, T(N_EMPTY));
-        lv_obj_set_style_text_color(empty, lv_color_hex(0x7d8590), LV_PART_MAIN);
-        return;
-    }
+    /* Nothing is drawn when there is nothing: an empty space under the control
+     * centre already says there are no notifications, and a line telling you so
+     * is the interface talking about itself. */
+    if (s_count == 0) return;
     for (int i = 0; i < s_count; i++) {
         int idx = (s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX;
         add_row(panel, &s_notes[idx]);

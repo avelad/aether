@@ -83,6 +83,41 @@ lv_obj_t *settings_card(lv_obj_t *root)
     return c;
 }
 
+/* A control that does not fit beside its label: the label on one line, the
+ * control full-width under it, and room for a sentence saying what it does.
+ *
+ * "GPS + GLONASS + BeiDou" in a 170 px dropdown was cut off, and widening it
+ * only moves the problem to whichever language has the longest label — German's
+ * "Konstellationen" is half again as long as "Constelaciones". Stacking fits
+ * every language because nothing has to share the line. */
+lv_obj_t *settings_stacked(lv_obj_t *card, const char *label)
+{
+    lv_obj_t *r = lv_obj_create(card);
+    lv_obj_set_width(r, LV_PCT(100));
+    lv_obj_set_height(r, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(r, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(r, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(r, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_COLUMN);
+    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *l = lv_label_create(r);
+    lv_label_set_text(l, label);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    return r;
+}
+
+/* The sentence under a control, saying what it is for. */
+void settings_hint(lv_obj_t *parent, const char *text)
+{
+    lv_obj_t *h = lv_label_create(parent);
+    lv_label_set_text(h, text);
+    lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(h, LV_PCT(100));
+    lv_obj_set_style_text_color(h, lv_color_hex(0x7d8590), LV_PART_MAIN);
+}
+
 lv_obj_t *settings_row(lv_obj_t *card, const char *label)
 {
     lv_obj_t *r = lv_obj_create(card);
@@ -944,22 +979,23 @@ static void gnss_detail(lv_obj_t *root)
     if (svc_gnss_enabled()) lv_obj_add_state(sw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw, gps_en_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *cr = settings_row(c, settings_d(D_CONS));
+    lv_obj_t *cr = settings_stacked(c, settings_d(D_CONS));
     lv_obj_t *cd = lv_dropdown_create(cr);
-    lv_obj_set_width(cd, 170);
+    lv_obj_set_width(cd, LV_PCT(100));
     lv_dropdown_set_options(cd, "GPS\nGPS + GLONASS\nGPS + BeiDou\nGPS + GLONASS + BeiDou\n"
                                 "GLONASS\nBeiDou\nBeiDou + GLONASS");
     lv_dropdown_set_selected(cd, (uint32_t)svc_gnss_constellations());
     lv_obj_add_event_cb(cd, cons_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *rr = settings_row(c, settings_d(D_RATE));
+    lv_obj_t *rr = settings_stacked(c, settings_d(D_RATE));
     lv_obj_t *rd = lv_dropdown_create(rr);
-    lv_obj_set_width(rd, 100);
+    lv_obj_set_width(rd, LV_PCT(100));
     lv_dropdown_set_options(rd, "1 Hz\n2 Hz\n5 Hz");
     for (int i = 0; i < 3; i++) {
         if (RATES[i] == svc_gnss_rate_hz()) { lv_dropdown_set_selected(rd, i); break; }
     }
     lv_obj_add_event_cb(rd, rate_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    settings_hint(rr, settings_d(D_RATE_HINT));
 
     /* Live readout — this doubles as the field diagnostic when a fix won't come. */
     gnss_state_t st;
@@ -975,6 +1011,7 @@ static void gnss_detail(lv_obj_t *root)
     lv_label_set_text(lbl, settings_d(D_RESTART));
     lv_obj_set_style_text_color(lbl, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     lv_obj_set_style_pad_top(lbl, 8, LV_PART_MAIN);
+    settings_hint(c, settings_d(D_RESTART_HINT));
 
     lv_obj_t *br = lv_obj_create(c);
     lv_obj_set_width(br, LV_PCT(100));
@@ -999,6 +1036,13 @@ static void gnss_detail(lv_obj_t *root)
         lv_label_set_text(l, settings_d(LBL[i]));
         lv_obj_center(l);
     }
+
+    /* One line per mode, in the order somebody should try them. Three buttons
+     * called Hot, Warm and Cold say nothing at all to anyone who has not read a
+     * GNSS datasheet, and the person who needs them is by definition the one
+     * whose receiver is not working. */
+    const int HINTS[] = {D_RESTART_HOT, D_RESTART_WARM, D_RESTART_COLD};
+    for (int i = 0; i < 3; i++) settings_hint(c, settings_d(HINTS[i]));
 
     settings_mirror_start(c);
 }
