@@ -1,0 +1,18 @@
+{
+  "A_DELETE": "Wecker löschen",
+  "A_DISMISS": "Beenden",
+  "A_EDIT": "Wecker bearbeiten",
+  "A_EVERY": "Täglich",
+  "A_FULL": "24 Wecker sind das Maximum",
+  "A_LABEL": "Bezeichnung",
+  "A_NAME": "Wecker",
+  "A_NEW": "Neuer Wecker",
+  "A_NEXT_IN": "In",
+  "A_NONE": "Keine Wecker",
+  "A_ONCE": "Einmal",
+  "A_REPEAT": "Wiederholen",
+  "A_SAVE": "Sichern",
+  "A_SNOOZE": "Schlummern",
+  "A_VIBRATE": "Vibration",
+  "A_WARN": "Klingelt nur bei eingeschaltetem Gerät — der Bildschirm darf aus oder gesperrt sein."
+}

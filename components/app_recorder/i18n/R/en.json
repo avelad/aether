@@ -1,0 +1,9 @@
+{
+  "R_DELETE": "Delete",
+  "R_EMPTY": "No recordings yet",
+  "R_NAME": "Recorder",
+  "R_NOMIC": "No microphone",
+  "R_NOSD": "microSD not mounted",
+  "R_REC": "Record",
+  "R_STOP": "Stop"
+}

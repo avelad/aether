@@ -14,43 +14,13 @@
 
 /* This wizard owns its strings; steps after the language pick show in that
  * language (os_i18n_lang() is set the moment a language is chosen). */
-enum { W_LANG, W_NAME, W_NAME_SUB, W_NEXT, W_LOCK, W_LOCK_SUB, W_LOCK_EN, W_CONT, W_COUNT };
-static const char *const WSTR[OS_LANG_COUNT][W_COUNT] = {
-    [OS_LANG_EN] = {[W_LANG] = "Language", [W_NAME] = "Device name",
-                    [W_NAME_SUB] = "Give this device a name. It is kept for the network later on.",
-                    [W_NEXT] = "Next", [W_LOCK] = "Lock screen",
-                    [W_LOCK_SUB] = "Protect the device with a lock screen? You can change this in Settings.",
-                    [W_LOCK_EN] = "Enable lock screen", [W_CONT] = "Continue"},
-    [OS_LANG_ES] = {[W_LANG] = "Idioma", [W_NAME] = "Nombre del dispositivo",
-                    [W_NAME_SUB] = "Dale un nombre a este dispositivo. Se usará en la red más adelante.",
-                    [W_NEXT] = "Siguiente", [W_LOCK] = "Pantalla de bloqueo",
-                    [W_LOCK_SUB] = "¿Proteger el dispositivo con una pantalla de bloqueo? Puedes cambiarlo en Ajustes.",
-                    [W_LOCK_EN] = "Activar bloqueo", [W_CONT] = "Continuar"},
-    [OS_LANG_FR] = {[W_LANG] = "Langue", [W_NAME] = "Nom de l'appareil",
-                    [W_NAME_SUB] = "Donnez un nom à cet appareil. Il servira pour le réseau plus tard.",
-                    [W_NEXT] = "Suivant", [W_LOCK] = "Écran de verrouillage",
-                    [W_LOCK_SUB] = "Protéger l'appareil avec un écran de verrouillage ? Modifiable dans les Réglages.",
-                    [W_LOCK_EN] = "Activer le verrouillage", [W_CONT] = "Continuer"},
-    [OS_LANG_DE] = {[W_LANG] = "Sprache", [W_NAME] = "Gerätename",
-                    [W_NAME_SUB] = "Gib diesem Gerät einen Namen. Er wird später im Netzwerk verwendet.",
-                    [W_NEXT] = "Weiter", [W_LOCK] = "Sperrbildschirm",
-                    [W_LOCK_SUB] = "Gerät mit einem Sperrbildschirm schützen? Änderbar in den Einstellungen.",
-                    [W_LOCK_EN] = "Sperre aktivieren", [W_CONT] = "Weiter"},
-    [OS_LANG_IT] = {[W_LANG] = "Lingua", [W_NAME] = "Nome dispositivo",
-                    [W_NAME_SUB] = "Dai un nome a questo dispositivo. Servirà per la rete più avanti.",
-                    [W_NEXT] = "Avanti", [W_LOCK] = "Schermata di blocco",
-                    [W_LOCK_SUB] = "Proteggere il dispositivo con una schermata di blocco? Modificabile nelle Impostazioni.",
-                    [W_LOCK_EN] = "Attiva blocco", [W_CONT] = "Continua"},
-    [OS_LANG_PT] = {[W_LANG] = "Idioma", [W_NAME] = "Nome do dispositivo",
-                    [W_NAME_SUB] = "Dê um nome a este dispositivo. Será usado na rede mais tarde.",
-                    [W_NEXT] = "Seguinte", [W_LOCK] = "Ecrã de bloqueio",
-                    [W_LOCK_SUB] = "Proteger o dispositivo com um ecrã de bloqueio? Pode alterar nas Definições.",
-                    [W_LOCK_EN] = "Ativar bloqueio", [W_CONT] = "Continuar"},
-};
+#include "os_setup_i18n_W.inc"
+
+
 static const char *W(int id)
 {
-    const char *s = WSTR[os_i18n_lang()][id];
-    return s ? s : WSTR[OS_LANG_EN][id];
+    const char *s = W_STR[os_i18n_lang()][id];
+    return s ? s : W_STR[OS_LANG_EN][id];
 }
 
 static char        s_name[32] = DEFAULT_NAME;

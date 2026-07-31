@@ -22,27 +22,13 @@
 
 /* --- i18n ------------------------------------------------------------- */
 
-enum { T_NAME, T_START, T_PAUSE, T_RESUME, T_CANCEL, T_DISMISS, T_ENDS, T_DONE, T_COUNT };
+#include "app_timer_i18n_T.inc"
 
-static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
-    [OS_LANG_EN] = {[T_NAME] = "Timer", [T_START] = "Start", [T_PAUSE] = "Pause", [T_RESUME] = "Resume", [T_CANCEL] = "Cancel", [T_DISMISS] = "Dismiss",
-                    [T_ENDS] = "ends at", [T_DONE] = "Time is up"},
-    [OS_LANG_ES] = {[T_NAME] = "Temporizador", [T_START] = "Iniciar", [T_PAUSE] = "Pausa", [T_RESUME] = "Seguir", [T_CANCEL] = "Cancelar", [T_DISMISS] = "Cerrar",
-                    [T_ENDS] = "acaba a las", [T_DONE] = "Se acabó el tiempo"},
-    [OS_LANG_FR] = {[T_NAME] = "Minuteur", [T_START] = "Démarrer", [T_PAUSE] = "Pause", [T_RESUME] = "Reprendre", [T_CANCEL] = "Annuler", [T_DISMISS] = "Fermer",
-                    [T_ENDS] = "se termine à", [T_DONE] = "Temps écoulé"},
-    [OS_LANG_DE] = {[T_NAME] = "Timer", [T_START] = "Start", [T_PAUSE] = "Pause", [T_RESUME] = "Weiter", [T_CANCEL] = "Abbrechen", [T_DISMISS] = "Schließen",
-                    [T_ENDS] = "endet um", [T_DONE] = "Zeit abgelaufen"},
-    [OS_LANG_IT] = {[T_NAME] = "Timer", [T_START] = "Avvia", [T_PAUSE] = "Pausa", [T_RESUME] = "Riprendi", [T_CANCEL] = "Annulla", [T_DISMISS] = "Chiudi",
-                    [T_ENDS] = "finisce alle", [T_DONE] = "Tempo scaduto"},
-    [OS_LANG_PT] = {[T_NAME] = "Temporizador", [T_START] = "Iniciar", [T_PAUSE] = "Pausa", [T_RESUME] = "Continuar", [T_CANCEL] = "Cancelar", [T_DISMISS] = "Fechar",
-                    [T_ENDS] = "acaba às", [T_DONE] = "Acabou o tempo"},
-};
 
 static const char *T(int id)
 {
-    const char *s = STR[os_i18n_lang()][id];
-    return s ? s : STR[OS_LANG_EN][id];
+    const char *s = T_STR[os_i18n_lang()][id];
+    return s ? s : T_STR[OS_LANG_EN][id];
 }
 
 static char dec_sep(void) { return os_i18n_lang() == OS_LANG_EN ? '.' : ','; }

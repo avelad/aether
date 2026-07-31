@@ -1,0 +1,22 @@
+{
+  "T_APS": "APs",
+  "T_BAND": "2,4 GHz",
+  "T_BEST": "Mejores canales",
+  "T_CHANNEL": "canal",
+  "T_COUNT_FMT": "%d redes",
+  "T_EMPTY": "Nada en el aire",
+  "T_HIDDEN": "oculta",
+  "T_LOAD": "ocupación",
+  "T_NAME": "Wi-Fi",
+  "T_NOW": "ahora",
+  "T_NO_5G": "Esta placa es solo 2,4 GHz, así que no hay vista de 5 GHz.",
+  "T_OPEN_WARN": "red abierta",
+  "T_OTHERBAND": "%lu en 5 GHz, no mostradas",
+  "T_SECURITY": "Seguridad",
+  "T_TAB_CHAN": "Canales",
+  "T_TAB_LIST": "Redes",
+  "T_TAB_RATE": "Valoración",
+  "T_TAB_TIME": "Tiempo",
+  "T_WIDTH_NOTE": "HT40 se dibuja ancho. 80/160/320 MHz no existen en 2,4 GHz.",
+  "T_WINDOW": "últimos 2 min"
+}

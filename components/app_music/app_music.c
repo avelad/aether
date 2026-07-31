@@ -36,19 +36,13 @@
 #define MP3_IN      2048
 #define MP3_PCM     2304   /* MAX_NGRAN*MAX_NCHAN*MAX_NSAMP */
 
-enum { M_NAME, M_NOSD, M_NOTRACKS, M_UNKNOWN, M_COUNT };
-static const char *const STR[OS_LANG_COUNT][M_COUNT] = {
-    [OS_LANG_EN] = {[M_NAME] = "Music", [M_NOSD] = "microSD not mounted", [M_NOTRACKS] = "No audio files", [M_UNKNOWN] = "Unknown artist"},
-    [OS_LANG_ES] = {[M_NAME] = "Música", [M_NOSD] = "microSD no montada", [M_NOTRACKS] = "Sin archivos de audio", [M_UNKNOWN] = "Artista desconocido"},
-    [OS_LANG_FR] = {[M_NAME] = "Musique", [M_NOSD] = "microSD non montée", [M_NOTRACKS] = "Aucun fichier audio", [M_UNKNOWN] = "Artiste inconnu"},
-    [OS_LANG_DE] = {[M_NAME] = "Musik", [M_NOSD] = "microSD nicht eingebunden", [M_NOTRACKS] = "Keine Audiodateien", [M_UNKNOWN] = "Unbekannter Interpret"},
-    [OS_LANG_IT] = {[M_NAME] = "Musica", [M_NOSD] = "microSD non montata", [M_NOTRACKS] = "Nessun file audio", [M_UNKNOWN] = "Artista sconosciuto"},
-    [OS_LANG_PT] = {[M_NAME] = "Música", [M_NOSD] = "microSD não montada", [M_NOTRACKS] = "Sem ficheiros de áudio", [M_UNKNOWN] = "Artista desconhecido"},
-};
+#include "app_music_i18n_M.inc"
+
+
 static const char *T(int id)
 {
-    const char *s = STR[os_i18n_lang()][id];
-    return s ? s : STR[OS_LANG_EN][id];
+    const char *s = M_STR[os_i18n_lang()][id];
+    return s ? s : M_STR[OS_LANG_EN][id];
 }
 static const char *music_name(void) { return T(M_NAME); }
 

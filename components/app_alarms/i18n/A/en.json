@@ -1,0 +1,18 @@
+{
+  "A_DELETE": "Delete alarm",
+  "A_DISMISS": "Dismiss",
+  "A_EDIT": "Edit alarm",
+  "A_EVERY": "Every day",
+  "A_FULL": "24 alarms is the limit",
+  "A_LABEL": "Label",
+  "A_NAME": "Alarms",
+  "A_NEW": "New alarm",
+  "A_NEXT_IN": "Next in",
+  "A_NONE": "No alarms",
+  "A_ONCE": "Once",
+  "A_REPEAT": "Repeat",
+  "A_SAVE": "Save",
+  "A_SNOOZE": "Snooze",
+  "A_VIBRATE": "Vibrate",
+  "A_WARN": "Rings only while the device is powered on — the screen may be off or locked."
+}

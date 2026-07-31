@@ -1,0 +1,18 @@
+{
+  "A_DELETE": "Eliminar alarma",
+  "A_DISMISS": "Descartar",
+  "A_EDIT": "Editar alarma",
+  "A_EVERY": "Todos los días",
+  "A_FULL": "El límite son 24 alarmas",
+  "A_LABEL": "Etiqueta",
+  "A_NAME": "Alarmas",
+  "A_NEW": "Nueva alarma",
+  "A_NEXT_IN": "Dentro de",
+  "A_NONE": "Sin alarmas",
+  "A_ONCE": "Una vez",
+  "A_REPEAT": "Repetir",
+  "A_SAVE": "Guardar",
+  "A_SNOOZE": "Posponer",
+  "A_VIBRATE": "Vibración",
+  "A_WARN": "Solo suena con el equipo encendido — la pantalla puede estar apagada o bloqueada."
+}

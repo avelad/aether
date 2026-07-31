@@ -1,0 +1,10 @@
+{
+  "W_CONT": "Continuer",
+  "W_LANG": "Langue",
+  "W_LOCK": "Écran de verrouillage",
+  "W_LOCK_EN": "Activer le verrouillage",
+  "W_LOCK_SUB": "Protéger l'appareil avec un écran de verrouillage ? Modifiable dans les Réglages.",
+  "W_NAME": "Nom de l'appareil",
+  "W_NAME_SUB": "Donnez un nom à cet appareil. Il servira pour le réseau plus tard.",
+  "W_NEXT": "Suivant"
+}

@@ -1,0 +1,19 @@
+{
+  "G_ACC": "Précision (HDOP)",
+  "G_ALT": "Altitude",
+  "G_COURSE": "Cap",
+  "G_FIX2D": "Fix 2D",
+  "G_FIX3D": "Fix 3D",
+  "G_INUSE": "Utilisés",
+  "G_INVIEW": "En vue",
+  "G_LAT": "Latitude",
+  "G_LON": "Longitude",
+  "G_NAME": "Info GPS",
+  "G_NOFIX": "Pas de fix",
+  "G_SEARCHING": "Recherche de satellites…",
+  "G_SIGNAL": "Signal",
+  "G_SKY": "Ciel",
+  "G_SPEED": "Vitesse",
+  "G_STATUS": "État",
+  "G_TIME": "UTC"
+}

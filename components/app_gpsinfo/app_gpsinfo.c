@@ -23,39 +23,13 @@
 #define DOT      14
 #define REFRESH  1000
 
-enum { G_NAME, G_SKY, G_SIGNAL, G_STATUS, G_INVIEW, G_INUSE, G_NOFIX, G_FIX2D,
-       G_FIX3D, G_LAT, G_LON, G_ALT, G_SPEED, G_COURSE, G_ACC, G_TIME,
-       G_SEARCHING, G_COUNT };
-static const char *const STR[OS_LANG_COUNT][G_COUNT] = {
-    [OS_LANG_EN] = {[G_NAME] = "GPS Info", [G_SKY] = "Sky", [G_SIGNAL] = "Signal", [G_STATUS] = "Status", [G_INVIEW] = "In view", [G_INUSE] = "In use",
-                    [G_NOFIX] = "No fix", [G_FIX2D] = "2D fix", [G_FIX3D] = "3D fix", [G_LAT] = "Latitude", [G_LON] = "Longitude",
-                    [G_ALT] = "Altitude", [G_SPEED] = "Speed", [G_COURSE] = "Course", [G_ACC] = "Accuracy (HDOP)", [G_TIME] = "UTC",
-                    [G_SEARCHING] = "Searching for satellites\xE2\x80\xA6"},
-    [OS_LANG_ES] = {[G_NAME] = "Info GPS", [G_SKY] = "Cielo", [G_SIGNAL] = "Señal", [G_STATUS] = "Estado", [G_INVIEW] = "A la vista", [G_INUSE] = "En uso",
-                    [G_NOFIX] = "Sin cobertura", [G_FIX2D] = "Cobertura 2D", [G_FIX3D] = "Cobertura 3D", [G_LAT] = "Latitud", [G_LON] = "Longitud",
-                    [G_ALT] = "Altitud", [G_SPEED] = "Velocidad", [G_COURSE] = "Rumbo", [G_ACC] = "Precisión (HDOP)", [G_TIME] = "UTC",
-                    [G_SEARCHING] = "Buscando satélites\xE2\x80\xA6"},
-    [OS_LANG_FR] = {[G_NAME] = "Info GPS", [G_SKY] = "Ciel", [G_SIGNAL] = "Signal", [G_STATUS] = "État", [G_INVIEW] = "En vue", [G_INUSE] = "Utilisés",
-                    [G_NOFIX] = "Pas de fix", [G_FIX2D] = "Fix 2D", [G_FIX3D] = "Fix 3D", [G_LAT] = "Latitude", [G_LON] = "Longitude",
-                    [G_ALT] = "Altitude", [G_SPEED] = "Vitesse", [G_COURSE] = "Cap", [G_ACC] = "Précision (HDOP)", [G_TIME] = "UTC",
-                    [G_SEARCHING] = "Recherche de satellites\xE2\x80\xA6"},
-    [OS_LANG_DE] = {[G_NAME] = "GPS-Info", [G_SKY] = "Himmel", [G_SIGNAL] = "Signal", [G_STATUS] = "Status", [G_INVIEW] = "Sichtbar", [G_INUSE] = "Verwendet",
-                    [G_NOFIX] = "Kein Fix", [G_FIX2D] = "2D-Fix", [G_FIX3D] = "3D-Fix", [G_LAT] = "Breite", [G_LON] = "Länge",
-                    [G_ALT] = "Höhe", [G_SPEED] = "Geschwindigkeit", [G_COURSE] = "Kurs", [G_ACC] = "Genauigkeit (HDOP)", [G_TIME] = "UTC",
-                    [G_SEARCHING] = "Suche nach Satelliten\xE2\x80\xA6"},
-    [OS_LANG_IT] = {[G_NAME] = "Info GPS", [G_SKY] = "Cielo", [G_SIGNAL] = "Segnale", [G_STATUS] = "Stato", [G_INVIEW] = "In vista", [G_INUSE] = "In uso",
-                    [G_NOFIX] = "Nessun fix", [G_FIX2D] = "Fix 2D", [G_FIX3D] = "Fix 3D", [G_LAT] = "Latitudine", [G_LON] = "Longitudine",
-                    [G_ALT] = "Altitudine", [G_SPEED] = "Velocità", [G_COURSE] = "Rotta", [G_ACC] = "Precisione (HDOP)", [G_TIME] = "UTC",
-                    [G_SEARCHING] = "Ricerca satelliti\xE2\x80\xA6"},
-    [OS_LANG_PT] = {[G_NAME] = "Info GPS", [G_SKY] = "Céu", [G_SIGNAL] = "Sinal", [G_STATUS] = "Estado", [G_INVIEW] = "À vista", [G_INUSE] = "Em uso",
-                    [G_NOFIX] = "Sem fix", [G_FIX2D] = "Fix 2D", [G_FIX3D] = "Fix 3D", [G_LAT] = "Latitude", [G_LON] = "Longitude",
-                    [G_ALT] = "Altitude", [G_SPEED] = "Velocidade", [G_COURSE] = "Rumo", [G_ACC] = "Precisão (HDOP)", [G_TIME] = "UTC",
-                    [G_SEARCHING] = "A procurar satélites\xE2\x80\xA6"},
-};
+#include "app_gpsinfo_i18n_G.inc"
+
+
 static const char *T(int id)
 {
-    const char *s = STR[os_i18n_lang()][id];
-    return s ? s : STR[OS_LANG_EN][id];
+    const char *s = G_STR[os_i18n_lang()][id];
+    return s ? s : G_STR[OS_LANG_EN][id];
 }
 static const char *gpsinfo_name(void) { return T(G_NAME); }
 

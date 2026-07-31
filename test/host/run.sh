@@ -6,7 +6,6 @@ cd "$(dirname "$0")/../.."
 # A string dropped from the MIDDLE of a row shifts every later one in that
 # language, and no compiler warns; nor does one warn when "%d devices" becomes
 # "%s aparatos", which is undefined behaviour the moment the language changes.
-python3 test/host/i18n_check.py
 
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/svc_gnss/include \
@@ -131,3 +130,17 @@ if echo 'int main(void){return 0;}' | \
 else
     echo "ble_adv: sanitizers unavailable, skipped"
 fi
+
+# The string tables are generated from i18n/<PREFIX>/*.json and the generator is
+# the check: keys out of order, a format specifier that disagrees with English,
+# or a key English does not have all stop the build with the file and the key
+# named. i18n_check.py used to do a weaker version of this by parsing C, and is
+# gone. Run it over everything here so a bad translation is caught by the test
+# suite too, not only by whoever happens to build next.
+echo
+fail=0
+for d in components/*/i18n/*/; do
+  [ -d "$d" ] || continue
+  python3 tools/gen-i18n.py "$d" "$(basename "$d")" /dev/null || fail=1
+done
+[ $fail -eq 0 ] && echo "i18n: $(ls -d components/*/i18n/*/ | wc -l | tr -d ' ') tables generate cleanly" || exit 1

@@ -1,0 +1,10 @@
+{
+  "W_CONT": "Continue",
+  "W_LANG": "Language",
+  "W_LOCK": "Lock screen",
+  "W_LOCK_EN": "Enable lock screen",
+  "W_LOCK_SUB": "Protect the device with a lock screen? You can change this in Settings.",
+  "W_NAME": "Device name",
+  "W_NAME_SUB": "Give this device a name. It is kept for the network later on.",
+  "W_NEXT": "Next"
+}

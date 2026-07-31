@@ -1,0 +1,3 @@
+The ids for this table are conv_engine.h's `conv_category_t`, not ours: the
+converter's categories are the engine's, and a second declaration would be a
+second thing to keep in step. The generator emits only the table.

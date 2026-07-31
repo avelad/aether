@@ -4,3 +4,7 @@ idf_component_register(
     REQUIRES os_swipe assets board lvgl__lvgl os_clipboard os_core os_haptic os_i18n
              os_input os_list os_text os_time
 )
+
+# String tables from i18n/<PREFIX>/*.json, regenerated on every build.
+include("${CMAKE_SOURCE_DIR}/cmake/aether_i18n.cmake")
+aether_i18n_generate(${COMPONENT_LIB})

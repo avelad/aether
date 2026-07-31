@@ -22,25 +22,13 @@
 #define PATHBUF    256
 #define TEXT_CAP   4096
 
-enum { T_FILES, T_NOSD, T_EMPTY, T_DELETE, T_SIZE, T_TRUNC, T_BINARY, T_MORE, T_COUNT };
-static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
-    [OS_LANG_EN] = {[T_FILES] = "Files", [T_NOSD] = "microSD not mounted", [T_EMPTY] = "Empty folder", [T_DELETE] = "Delete",
-                    [T_SIZE] = "Size", [T_TRUNC] = "\xE2\x80\xA6 (truncated)", [T_BINARY] = "No preview (binary file)", [T_MORE] = "Show more"},
-    [OS_LANG_ES] = {[T_FILES] = "Archivos", [T_NOSD] = "microSD no montada", [T_EMPTY] = "Carpeta vacía", [T_DELETE] = "Borrar",
-                    [T_SIZE] = "Tamaño", [T_TRUNC] = "\xE2\x80\xA6 (truncado)", [T_BINARY] = "Sin vista previa (binario)", [T_MORE] = "Mostrar más"},
-    [OS_LANG_FR] = {[T_FILES] = "Fichiers", [T_NOSD] = "microSD non montée", [T_EMPTY] = "Dossier vide", [T_DELETE] = "Supprimer",
-                    [T_SIZE] = "Taille", [T_TRUNC] = "\xE2\x80\xA6 (tronqué)", [T_BINARY] = "Aperçu indisponible (binaire)", [T_MORE] = "Afficher plus"},
-    [OS_LANG_DE] = {[T_FILES] = "Dateien", [T_NOSD] = "microSD nicht eingebunden", [T_EMPTY] = "Leerer Ordner", [T_DELETE] = "Löschen",
-                    [T_SIZE] = "Größe", [T_TRUNC] = "\xE2\x80\xA6 (gekürzt)", [T_BINARY] = "Keine Vorschau (Binärdatei)", [T_MORE] = "Mehr anzeigen"},
-    [OS_LANG_IT] = {[T_FILES] = "File", [T_NOSD] = "microSD non montata", [T_EMPTY] = "Cartella vuota", [T_DELETE] = "Elimina",
-                    [T_SIZE] = "Dimensione", [T_TRUNC] = "\xE2\x80\xA6 (troncato)", [T_BINARY] = "Nessuna anteprima (binario)", [T_MORE] = "Mostra altro"},
-    [OS_LANG_PT] = {[T_FILES] = "Ficheiros", [T_NOSD] = "microSD não montada", [T_EMPTY] = "Pasta vazia", [T_DELETE] = "Eliminar",
-                    [T_SIZE] = "Tamanho", [T_TRUNC] = "\xE2\x80\xA6 (truncado)", [T_BINARY] = "Sem pré-visualização (binário)", [T_MORE] = "Mostrar mais"},
-};
+#include "app_files_i18n_T.inc"
+
+
 static const char *T(int id)
 {
-    const char *s = STR[os_i18n_lang()][id];
-    return s ? s : STR[OS_LANG_EN][id];
+    const char *s = T_STR[os_i18n_lang()][id];
+    return s ? s : T_STR[OS_LANG_EN][id];
 }
 static const char *files_name(void) { return T(T_FILES); }
 

@@ -3,3 +3,7 @@ idf_component_register(
     INCLUDE_DIRS "include"
     REQUIRES scan_table os_svc os_setup assets lvgl__lvgl os_core os_power os_ui os_i18n os_input os_lock os_time os_haptic os_audio svc_net svc_gnss svc_tiles app_launcher board nvs_flash esp_system
 )
+
+# String tables from i18n/<PREFIX>/*.json, regenerated on every build.
+include("${CMAKE_SOURCE_DIR}/cmake/aether_i18n.cmake")
+aether_i18n_generate(${COMPONENT_LIB})

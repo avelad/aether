@@ -3,3 +3,7 @@ idf_component_register(
     INCLUDE_DIRS "include"
     REQUIRES assets lvgl__lvgl os_ui os_input os_i18n nvs_flash
 )
+
+# String tables from i18n/<PREFIX>/*.json, regenerated on every build.
+include("${CMAKE_SOURCE_DIR}/cmake/aether_i18n.cmake")
+aether_i18n_generate(${COMPONENT_LIB})

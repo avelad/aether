@@ -1,0 +1,18 @@
+{
+  "A_DELETE": "Eliminar alarme",
+  "A_DISMISS": "Dispensar",
+  "A_EDIT": "Editar alarme",
+  "A_EVERY": "Todos os dias",
+  "A_FULL": "O limite são 24 alarmes",
+  "A_LABEL": "Etiqueta",
+  "A_NAME": "Alarmes",
+  "A_NEW": "Novo alarme",
+  "A_NEXT_IN": "Dentro de",
+  "A_NONE": "Sem alarmes",
+  "A_ONCE": "Uma vez",
+  "A_REPEAT": "Repetir",
+  "A_SAVE": "Guardar",
+  "A_SNOOZE": "Adiar",
+  "A_VIBRATE": "Vibração",
+  "A_WARN": "Só toca com o equipamento ligado — o ecrã pode estar desligado ou bloqueado."
+}

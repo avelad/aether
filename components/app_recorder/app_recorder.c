@@ -32,25 +32,13 @@
 #define SAMPLE_RATE  16000u          /* voice: plenty, and keeps files small */
 #define CHANNELS     2               /* the codec channel is stereo */
 
-enum { R_NAME, R_NOSD, R_NOMIC, R_EMPTY, R_REC, R_STOP, R_DELETE, R_COUNT };
-static const char *const STR[OS_LANG_COUNT][R_COUNT] = {
-    [OS_LANG_EN] = {[R_NAME] = "Recorder", [R_NOSD] = "microSD not mounted", [R_NOMIC] = "No microphone",
-                    [R_EMPTY] = "No recordings yet", [R_REC] = "Record", [R_STOP] = "Stop", [R_DELETE] = "Delete"},
-    [OS_LANG_ES] = {[R_NAME] = "Grabadora", [R_NOSD] = "microSD no montada", [R_NOMIC] = "Sin micrófono",
-                    [R_EMPTY] = "Aún no hay grabaciones", [R_REC] = "Grabar", [R_STOP] = "Parar", [R_DELETE] = "Borrar"},
-    [OS_LANG_FR] = {[R_NAME] = "Dictaphone", [R_NOSD] = "microSD non montée", [R_NOMIC] = "Pas de microphone",
-                    [R_EMPTY] = "Aucun enregistrement", [R_REC] = "Enregistrer", [R_STOP] = "Arrêter", [R_DELETE] = "Supprimer"},
-    [OS_LANG_DE] = {[R_NAME] = "Rekorder", [R_NOSD] = "microSD nicht eingebunden", [R_NOMIC] = "Kein Mikrofon",
-                    [R_EMPTY] = "Noch keine Aufnahmen", [R_REC] = "Aufnehmen", [R_STOP] = "Stopp", [R_DELETE] = "Löschen"},
-    [OS_LANG_IT] = {[R_NAME] = "Registratore", [R_NOSD] = "microSD non montata", [R_NOMIC] = "Nessun microfono",
-                    [R_EMPTY] = "Nessuna registrazione", [R_REC] = "Registra", [R_STOP] = "Ferma", [R_DELETE] = "Elimina"},
-    [OS_LANG_PT] = {[R_NAME] = "Gravador", [R_NOSD] = "microSD não montada", [R_NOMIC] = "Sem microfone",
-                    [R_EMPTY] = "Ainda sem gravações", [R_REC] = "Gravar", [R_STOP] = "Parar", [R_DELETE] = "Eliminar"},
-};
+#include "app_recorder_i18n_R.inc"
+
+
 static const char *T(int id)
 {
-    const char *s = STR[os_i18n_lang()][id];
-    return s ? s : STR[OS_LANG_EN][id];
+    const char *s = R_STR[os_i18n_lang()][id];
+    return s ? s : R_STR[OS_LANG_EN][id];
 }
 static const char *recorder_name(void) { return T(R_NAME); }
 

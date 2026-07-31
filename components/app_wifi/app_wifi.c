@@ -30,75 +30,13 @@
 
 /* ------------------------------------------------------------------ i18n */
 
-enum {
-    T_NAME, T_TAB_LIST, T_TAB_CHAN, T_TAB_TIME, T_TAB_RATE,
-    T_COUNT_FMT, T_BAND, T_OTHERBAND, T_HIDDEN, T_EMPTY,
-    T_BEST, T_CHANNEL, T_LOAD, T_APS, T_WIDTH_NOTE, T_NO_5G,
-    T_WINDOW, T_NOW, T_SECURITY, T_OPEN_WARN,
-    T_STR_COUNT,
-};
+#include "app_wifi_i18n_T.inc"
 
-static const char *const STR[OS_LANG_COUNT][T_STR_COUNT] = {
-    [OS_LANG_EN] = {
-        [T_NAME] = "Wi-Fi", [T_TAB_LIST] = "Networks", [T_TAB_CHAN] = "Channels", [T_TAB_TIME] = "Time", [T_TAB_RATE] = "Rating",
-        [T_COUNT_FMT] = "%d networks", [T_BAND] = "2.4 GHz", [T_OTHERBAND] = "%lu on 5 GHz, not shown",
-        [T_HIDDEN] = "hidden", [T_EMPTY] = "Nothing on the air",
-        [T_BEST] = "Best channels", [T_CHANNEL] = "channel", [T_LOAD] = "load", [T_APS] = "APs",
-        [T_WIDTH_NOTE] = "HT40 is drawn wide. 80/160/320 MHz do not exist in 2.4 GHz.",
-        [T_NO_5G] = "This board is 2.4 GHz only, so there is no 5 GHz view.",
-        [T_WINDOW] = "last 2 min", [T_NOW] = "now", [T_SECURITY] = "Security", [T_OPEN_WARN] = "open network",
-    },
-    [OS_LANG_ES] = {
-        [T_NAME] = "Wi-Fi", [T_TAB_LIST] = "Redes", [T_TAB_CHAN] = "Canales", [T_TAB_TIME] = "Tiempo", [T_TAB_RATE] = "Valoración",
-        [T_COUNT_FMT] = "%d redes", [T_BAND] = "2,4 GHz", [T_OTHERBAND] = "%lu en 5 GHz, no mostradas",
-        [T_HIDDEN] = "oculta", [T_EMPTY] = "Nada en el aire",
-        [T_BEST] = "Mejores canales", [T_CHANNEL] = "canal", [T_LOAD] = "ocupación", [T_APS] = "APs",
-        [T_WIDTH_NOTE] = "HT40 se dibuja ancho. 80/160/320 MHz no existen en 2,4 GHz.",
-        [T_NO_5G] = "Esta placa es solo 2,4 GHz, así que no hay vista de 5 GHz.",
-        [T_WINDOW] = "últimos 2 min", [T_NOW] = "ahora", [T_SECURITY] = "Seguridad", [T_OPEN_WARN] = "red abierta",
-    },
-    [OS_LANG_FR] = {
-        [T_NAME] = "Wi-Fi", [T_TAB_LIST] = "Réseaux", [T_TAB_CHAN] = "Canaux", [T_TAB_TIME] = "Temps", [T_TAB_RATE] = "Évaluation",
-        [T_COUNT_FMT] = "%d réseaux", [T_BAND] = "2,4 GHz", [T_OTHERBAND] = "%lu en 5 GHz, non affichés",
-        [T_HIDDEN] = "masqué", [T_EMPTY] = "Rien sur les ondes",
-        [T_BEST] = "Meilleurs canaux", [T_CHANNEL] = "canal", [T_LOAD] = "occupation", [T_APS] = "PA",
-        [T_WIDTH_NOTE] = "HT40 est dessiné large. 80/160/320 MHz n'existent pas en 2,4 GHz.",
-        [T_NO_5G] = "Cette carte est uniquement 2,4 GHz, donc pas de vue 5 GHz.",
-        [T_WINDOW] = "2 dernières min", [T_NOW] = "maintenant", [T_SECURITY] = "Sécurité", [T_OPEN_WARN] = "réseau ouvert",
-    },
-    [OS_LANG_DE] = {
-        [T_NAME] = "WLAN", [T_TAB_LIST] = "Netzwerke", [T_TAB_CHAN] = "Kanäle", [T_TAB_TIME] = "Zeit", [T_TAB_RATE] = "Bewertung",
-        [T_COUNT_FMT] = "%d Netzwerke", [T_BAND] = "2,4 GHz", [T_OTHERBAND] = "%lu auf 5 GHz, nicht gezeigt",
-        [T_HIDDEN] = "versteckt", [T_EMPTY] = "Nichts auf dem Äther",
-        [T_BEST] = "Beste Kanäle", [T_CHANNEL] = "Kanal", [T_LOAD] = "Auslastung", [T_APS] = "APs",
-        [T_WIDTH_NOTE] = "HT40 wird breit gezeichnet. 80/160/320 MHz gibt es in 2,4 GHz nicht.",
-        [T_NO_5G] = "Dieses Board kann nur 2,4 GHz, daher gibt es keine 5-GHz-Ansicht.",
-        [T_WINDOW] = "letzte 2 Min", [T_NOW] = "jetzt", [T_SECURITY] = "Sicherheit", [T_OPEN_WARN] = "offenes Netz",
-    },
-    [OS_LANG_IT] = {
-        [T_NAME] = "Wi-Fi", [T_TAB_LIST] = "Reti", [T_TAB_CHAN] = "Canali", [T_TAB_TIME] = "Tempo", [T_TAB_RATE] = "Valutazione",
-        [T_COUNT_FMT] = "%d reti", [T_BAND] = "2,4 GHz", [T_OTHERBAND] = "%lu su 5 GHz, non mostrate",
-        [T_HIDDEN] = "nascosta", [T_EMPTY] = "Niente in onda",
-        [T_BEST] = "Canali migliori", [T_CHANNEL] = "canale", [T_LOAD] = "occupazione", [T_APS] = "AP",
-        [T_WIDTH_NOTE] = "HT40 è disegnato largo. 80/160/320 MHz non esistono in 2,4 GHz.",
-        [T_NO_5G] = "Questa scheda è solo 2,4 GHz, quindi non c'è vista a 5 GHz.",
-        [T_WINDOW] = "ultimi 2 min", [T_NOW] = "adesso", [T_SECURITY] = "Sicurezza", [T_OPEN_WARN] = "rete aperta",
-    },
-    [OS_LANG_PT] = {
-        [T_NAME] = "Wi-Fi", [T_TAB_LIST] = "Redes", [T_TAB_CHAN] = "Canais", [T_TAB_TIME] = "Tempo", [T_TAB_RATE] = "Avaliação",
-        [T_COUNT_FMT] = "%d redes", [T_BAND] = "2,4 GHz", [T_OTHERBAND] = "%lu em 5 GHz, não mostradas",
-        [T_HIDDEN] = "oculta", [T_EMPTY] = "Nada no ar",
-        [T_BEST] = "Melhores canais", [T_CHANNEL] = "canal", [T_LOAD] = "ocupação", [T_APS] = "APs",
-        [T_WIDTH_NOTE] = "HT40 é desenhado largo. 80/160/320 MHz não existem em 2,4 GHz.",
-        [T_NO_5G] = "Esta placa é apenas 2,4 GHz, por isso não há vista de 5 GHz.",
-        [T_WINDOW] = "últimos 2 min", [T_NOW] = "agora", [T_SECURITY] = "Segurança", [T_OPEN_WARN] = "rede aberta",
-    },
-};
 
 static const char *T(int id)
 {
-    const char *s = STR[os_i18n_lang()][id];
-    return s ? s : STR[OS_LANG_EN][id];
+    const char *s = T_STR[os_i18n_lang()][id];
+    return s ? s : T_STR[OS_LANG_EN][id];
 }
 static const char *wifi_name(void) { return T(T_NAME); }
 

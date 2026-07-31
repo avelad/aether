@@ -40,29 +40,13 @@
 
 /* --- i18n ------------------------------------------------------------- */
 
-enum { T_NAME, T_EMPTY, T_UNTITLED, T_ALL, T_COPY, T_CUT, T_PASTE, T_DONE,
-       T_UNDO, T_DELETE, T_CONFIRM, T_CANCEL, T_COUNT };
+#include "app_notes_i18n_T.inc"
 
-static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
-    [OS_LANG_EN] = {[T_NAME] = "Notes", [T_EMPTY] = "No notes yet", [T_UNTITLED] = "New note", [T_ALL] = "All", [T_COPY] = "Copy", [T_CUT] = "Cut",
-                    [T_PASTE] = "Paste", [T_DONE] = "Done", [T_UNDO] = "Undo", [T_DELETE] = "Delete note", [T_CONFIRM] = "Delete", [T_CANCEL] = "Cancel"},
-    [OS_LANG_ES] = {[T_NAME] = "Notas", [T_EMPTY] = "Aún no hay notas", [T_UNTITLED] = "Nota nueva", [T_ALL] = "Todo", [T_COPY] = "Copiar", [T_CUT] = "Cortar",
-                    [T_PASTE] = "Pegar", [T_DONE] = "Hecho", [T_UNDO] = "Deshacer", [T_DELETE] = "Borrar nota", [T_CONFIRM] = "Borrar", [T_CANCEL] = "Cancelar"},
-    [OS_LANG_FR] = {[T_NAME] = "Notes", [T_EMPTY] = "Aucune note", [T_UNTITLED] = "Nouvelle note", [T_ALL] = "Tout", [T_COPY] = "Copier", [T_CUT] = "Couper",
-                    [T_PASTE] = "Coller", [T_DONE] = "Terminé", [T_UNDO] = "Annuler", [T_DELETE] = "Supprimer la note", [T_CONFIRM] = "Supprimer", [T_CANCEL] = "Annuler"},
-    [OS_LANG_DE] = {[T_NAME] = "Notizen", [T_EMPTY] = "Noch keine Notizen", [T_UNTITLED] = "Neue Notiz", [T_ALL] = "Alles", [T_COPY] = "Kopieren",
-                    [T_CUT] = "Ausschneiden", [T_PASTE] = "Einfügen", [T_DONE] = "Fertig", [T_UNDO] = "Rückgängig", [T_DELETE] = "Notiz löschen",
-                    [T_CONFIRM] = "Löschen", [T_CANCEL] = "Abbrechen"},
-    [OS_LANG_IT] = {[T_NAME] = "Note", [T_EMPTY] = "Ancora nessuna nota", [T_UNTITLED] = "Nuova nota", [T_ALL] = "Tutto", [T_COPY] = "Copia", [T_CUT] = "Taglia",
-                    [T_PASTE] = "Incolla", [T_DONE] = "Fatto", [T_UNDO] = "Annulla", [T_DELETE] = "Elimina nota", [T_CONFIRM] = "Elimina", [T_CANCEL] = "Annulla"},
-    [OS_LANG_PT] = {[T_NAME] = "Notas", [T_EMPTY] = "Ainda sem notas", [T_UNTITLED] = "Nova nota", [T_ALL] = "Tudo", [T_COPY] = "Copiar", [T_CUT] = "Cortar",
-                    [T_PASTE] = "Colar", [T_DONE] = "Concluído", [T_UNDO] = "Anular", [T_DELETE] = "Apagar nota", [T_CONFIRM] = "Apagar", [T_CANCEL] = "Cancelar"},
-};
 
 static const char *T(int id)
 {
-    const char *s = STR[os_i18n_lang()][id];
-    return s ? s : STR[OS_LANG_EN][id];
+    const char *s = T_STR[os_i18n_lang()][id];
+    return s ? s : T_STR[OS_LANG_EN][id];
 }
 
 /* --- state ------------------------------------------------------------ */

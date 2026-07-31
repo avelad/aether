@@ -14,19 +14,13 @@
 
 #define PIN_MAX 8
 
-enum { L_ENTER_PIN, L_SWIPE, L_COUNT };
-static const char *const STR[OS_LANG_COUNT][L_COUNT] = {
-    [OS_LANG_EN] = {[L_ENTER_PIN] = "Enter PIN", [L_SWIPE] = "Swipe up to unlock"},
-    [OS_LANG_ES] = {[L_ENTER_PIN] = "Introduce el PIN", [L_SWIPE] = "Desliza para desbloquear"},
-    [OS_LANG_FR] = {[L_ENTER_PIN] = "Saisir le PIN", [L_SWIPE] = "Glissez pour déverrouiller"},
-    [OS_LANG_DE] = {[L_ENTER_PIN] = "PIN eingeben", [L_SWIPE] = "Zum Entsperren wischen"},
-    [OS_LANG_IT] = {[L_ENTER_PIN] = "Inserisci il PIN", [L_SWIPE] = "Scorri per sbloccare"},
-    [OS_LANG_PT] = {[L_ENTER_PIN] = "Introduza o PIN", [L_SWIPE] = "Deslize para desbloquear"},
-};
+#include "os_lock_i18n_L.inc"
+
+
 static const char *L(int id)
 {
-    const char *s = STR[os_i18n_lang()][id];
-    return s ? s : STR[OS_LANG_EN][id];
+    const char *s = L_STR[os_i18n_lang()][id];
+    return s ? s : L_STR[OS_LANG_EN][id];
 }
 
 static bool        s_enabled;

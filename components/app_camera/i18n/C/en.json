@@ -1,0 +1,7 @@
+{
+  "C_FAILED": "Couldn't save the photo",
+  "C_NAME": "Camera",
+  "C_NOCAM": "Camera unavailable",
+  "C_NOSD": "microSD not mounted",
+  "C_SAVED": "Photo saved"
+}

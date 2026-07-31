@@ -189,41 +189,73 @@ new one is not there.
 
 ## 2. Text: six languages, always
 
-The OS owns only the *current language*. Each app carries its own strings.
+The OS owns only the *current language*. Each app owns its strings, as JSON:
 
-```c
-enum { T_NAME, T_NOSENSOR, T_TAP_ZERO, T_COUNT };
-static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
-    [OS_LANG_EN] = {"Level",       "no accelerometer",  "Tap to zero"},
-    [OS_LANG_ES] = {"Nivel",       "sin acelerómetro",  "Toca para poner a cero"},
-    [OS_LANG_FR] = {"Niveau",      "pas d'accéléromètre", "Touchez pour mettre à zéro"},
-    [OS_LANG_DE] = {"Wasserwaage", "kein Beschleunigungssensor", "Zum Nullen tippen"},
-    [OS_LANG_IT] = {"Livella",     "nessun accelerometro", "Tocca per azzerare"},
-    [OS_LANG_PT] = {"Nível",       "sem acelerómetro",  "Toque para zerar"},
-};
-static const char *T(int id)
-{
-    const char *s = STR[os_i18n_lang()][id];
-    return s ? s : STR[OS_LANG_EN][id];   /* English is the backstop */
-}
-static const char *level_name(void) { return T(T_NAME); }
+```
+components/app_level/
+├── app_level.c
+└── i18n/
+    └── T/                 ← one folder per table; T is the enum's stem
+        ├── en.json        ← English is the key list AND the fallback
+        ├── es.json
+        └── fr.json …
 ```
 
-Rules:
+```json
+{
+  "T_NAME": "Nivel",
+  "T_NOSENSOR": "sin acelerómetro",
+  "T_TAP_ZERO": "Toca para poner a cero"
+}
+```
 
-- **All six rows, always.** Use designated initialisers (`[OS_LANG_ES] =`) so a
-  row can never land under the wrong language when the enum grows.
-- The `T()` helper always falls back to English, so a gap degrades to English
-  rather than to a null dereference.
-- Never concatenate translated fragments to build a sentence — word order
-  differs. Give each whole sentence its own string.
-- The decimal separator follows the language: comma for ES/FR/DE/IT/PT, period
-  for EN. There is a `dec_sep()` helper in the Calculator.
+One translation per line, **sorted by key**, and the .c holds four lines:
 
-Changing the language **restarts the device**. There is no live re-translation,
-which is exactly why apps may read `os_i18n_lang()` once while building.
+```c
+#include "app_level_i18n_T.inc"     /* generated: the enum and the table */
 
----
+static const char *T(int id)
+{
+    const char *s = T_STR[os_i18n_lang()][id];
+    return s ? s : T_STR[OS_LANG_EN][id];   /* English is the backstop */
+}
+```
+
+`tools/gen-i18n.py` runs from CMake on every build, so a translation cannot be
+edited and forgotten. The generated `.inc` is not versioned: a checked-in
+generated file fails *silently* — the old string simply stays — and a 570-line
+diff for one new string hides the line that changed.
+
+### What the generator refuses to build
+
+Each of these was a real failure mode, and each is now a build error naming the
+file and the key:
+
+| | Why it is fatal |
+|---|---|
+| **Keys out of order** | Sorted keys are what make a translation findable and a diff small. Turning the discipline into something the machine insists on is the same argument as everything else here. |
+| **A format specifier that disagrees with English** | `"%d devices"` against `"%s aparatos"` is undefined behaviour the moment somebody switches language: printf reads a pointer where an int was passed, and nothing warns because the format string is not a literal at the call site. |
+| **A key English does not have** | A typo or a leftover, and it would otherwise sit there translated into nothing. |
+
+A **missing** key is reported and not fatal: the entry is NULL and `T()` falls
+back to English. Adding a string in English and translating it next week must
+not break anyone's build — that is how bad translations get written in a hurry.
+
+### Two tables in one file
+
+Name the folder after the enum's stem: `i18n/T/` and `i18n/D/`. The accessor
+stays in the .c, because a file with two tables cannot have two functions called
+`T()`.
+
+If the ids are declared somewhere else — `app_calculator`'s converter categories
+are `conv_engine.h`'s, and `app_settings`' detail ids live in
+`settings_internal.h` because two files draw from them — put a file called
+`external-enum` in the folder saying so, and the generator emits only the table.
+
+### The one place position still means something
+
+`os_time`'s months and weekdays are positional on purpose: there the index *is*
+January. They are not generated.
 
 ## 3. Fonts: the rule that keeps being broken
 

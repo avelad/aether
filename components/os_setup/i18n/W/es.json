@@ -1,0 +1,10 @@
+{
+  "W_CONT": "Continuar",
+  "W_LANG": "Idioma",
+  "W_LOCK": "Pantalla de bloqueo",
+  "W_LOCK_EN": "Activar bloqueo",
+  "W_LOCK_SUB": "¿Proteger el dispositivo con una pantalla de bloqueo? Puedes cambiarlo en Ajustes.",
+  "W_NAME": "Nombre del dispositivo",
+  "W_NAME_SUB": "Dale un nombre a este dispositivo. Se usará en la red más adelante.",
+  "W_NEXT": "Siguiente"
+}

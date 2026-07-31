@@ -1,0 +1,22 @@
+{
+  "T_APS": "APs",
+  "T_BAND": "2.4 GHz",
+  "T_BEST": "Best channels",
+  "T_CHANNEL": "channel",
+  "T_COUNT_FMT": "%d networks",
+  "T_EMPTY": "Nothing on the air",
+  "T_HIDDEN": "hidden",
+  "T_LOAD": "load",
+  "T_NAME": "Wi-Fi",
+  "T_NOW": "now",
+  "T_NO_5G": "This board is 2.4 GHz only, so there is no 5 GHz view.",
+  "T_OPEN_WARN": "open network",
+  "T_OTHERBAND": "%lu on 5 GHz, not shown",
+  "T_SECURITY": "Security",
+  "T_TAB_CHAN": "Channels",
+  "T_TAB_LIST": "Networks",
+  "T_TAB_RATE": "Rating",
+  "T_TAB_TIME": "Time",
+  "T_WIDTH_NOTE": "HT40 is drawn wide. 80/160/320 MHz do not exist in 2.4 GHz.",
+  "T_WINDOW": "last 2 min"
+}

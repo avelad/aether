@@ -1,0 +1,18 @@
+{
+  "A_DELETE": "Supprimer l'alarme",
+  "A_DISMISS": "Ignorer",
+  "A_EDIT": "Modifier l'alarme",
+  "A_EVERY": "Tous les jours",
+  "A_FULL": "La limite est de 24 alarmes",
+  "A_LABEL": "Libellé",
+  "A_NAME": "Alarmes",
+  "A_NEW": "Nouvelle alarme",
+  "A_NEXT_IN": "Dans",
+  "A_NONE": "Aucune alarme",
+  "A_ONCE": "Une fois",
+  "A_REPEAT": "Répéter",
+  "A_SAVE": "Enregistrer",
+  "A_SNOOZE": "Rappel",
+  "A_VIBRATE": "Vibreur",
+  "A_WARN": "Sonne uniquement si l'appareil est allumé — l'écran peut être éteint ou verrouillé."
+}

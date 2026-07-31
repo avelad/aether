@@ -55,24 +55,13 @@
  * line leaves the screen at roughly the same angle the view itself gives up. */
 #define PITCH_PX_PER_DEG 13
 
-enum { T_NAME, T_NOSENSOR, T_TAP_ZERO, T_ZEROED, T_COUNT };
-static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
-    [OS_LANG_EN] = {[T_NAME] = "Level", [T_NOSENSOR] = "no accelerometer", [T_TAP_ZERO] = "Tap to zero", [T_ZEROED] = "Zeroed · tap to reset"},
-    [OS_LANG_ES] = {[T_NAME] = "Nivel", [T_NOSENSOR] = "sin acelerómetro", [T_TAP_ZERO] = "Toca para poner a cero",
-                    [T_ZEROED] = "A cero · toca para restablecer"},
-    [OS_LANG_FR] = {[T_NAME] = "Niveau", [T_NOSENSOR] = "pas d'accéléromètre", [T_TAP_ZERO] = "Touchez pour mettre à zéro",
-                    [T_ZEROED] = "À zéro · touchez pour réinitialiser"},
-    [OS_LANG_DE] = {[T_NAME] = "Wasserwaage", [T_NOSENSOR] = "kein Beschleunigungssensor",
-                    [T_TAP_ZERO] = "Zum Nullen tippen", [T_ZEROED] = "Genullt · zum Zurücksetzen tippen"},
-    [OS_LANG_IT] = {[T_NAME] = "Livella", [T_NOSENSOR] = "nessun accelerometro", [T_TAP_ZERO] = "Tocca per azzerare",
-                    [T_ZEROED] = "Azzerato · tocca per ripristinare"},
-    [OS_LANG_PT] = {[T_NAME] = "Nível", [T_NOSENSOR] = "sem acelerómetro", [T_TAP_ZERO] = "Toque para zerar",
-                    [T_ZEROED] = "A zero · toque para repor"},
-};
+#include "app_level_i18n_T.inc"
+
+
 static const char *T(int id)
 {
-    const char *s = STR[os_i18n_lang()][id];
-    return s ? s : STR[OS_LANG_EN][id];
+    const char *s = T_STR[os_i18n_lang()][id];
+    return s ? s : T_STR[OS_LANG_EN][id];
 }
 static const char *level_name(void) { return T(T_NAME); }
 

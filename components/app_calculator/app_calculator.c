@@ -31,21 +31,13 @@
 
 /* --- i18n ------------------------------------------------------------- */
 
-enum { T_NAME, T_HISTORY, T_EMPTY, T_MODE_BASIC, T_MODE_SCI, T_MODE_CONV, T_COUNT };
+#include "app_calculator_i18n_T.inc"
 
-static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
-    [OS_LANG_EN] = {[T_NAME] = "Calculator", [T_HISTORY] = "History", [T_EMPTY] = "No calculations yet", [T_MODE_BASIC] = "Basic", [T_MODE_SCI] = "Scientific", [T_MODE_CONV] = "Converter"},
-    [OS_LANG_ES] = {[T_NAME] = "Calculadora", [T_HISTORY] = "Historial", [T_EMPTY] = "Aún no hay cálculos", [T_MODE_BASIC] = "Básica", [T_MODE_SCI] = "Científica", [T_MODE_CONV] = "Conversor"},
-    [OS_LANG_FR] = {[T_NAME] = "Calculatrice", [T_HISTORY] = "Historique", [T_EMPTY] = "Aucun calcul", [T_MODE_BASIC] = "Basique", [T_MODE_SCI] = "Scientifique", [T_MODE_CONV] = "Convertisseur"},
-    [OS_LANG_DE] = {[T_NAME] = "Rechner", [T_HISTORY] = "Verlauf", [T_EMPTY] = "Noch keine Berechnungen", [T_MODE_BASIC] = "Standard", [T_MODE_SCI] = "Wissenschaftl.", [T_MODE_CONV] = "Umrechner"},
-    [OS_LANG_IT] = {[T_NAME] = "Calcolatrice", [T_HISTORY] = "Cronologia", [T_EMPTY] = "Ancora nessun calcolo", [T_MODE_BASIC] = "Base", [T_MODE_SCI] = "Scientifica", [T_MODE_CONV] = "Convertitore"},
-    [OS_LANG_PT] = {[T_NAME] = "Calculadora", [T_HISTORY] = "Histórico", [T_EMPTY] = "Ainda sem cálculos", [T_MODE_BASIC] = "Básica", [T_MODE_SCI] = "Científica", [T_MODE_CONV] = "Conversor"},
-};
 
 static const char *T(int id)
 {
-    const char *s = STR[os_i18n_lang()][id];
-    return s ? s : STR[OS_LANG_EN][id];
+    const char *s = T_STR[os_i18n_lang()][id];
+    return s ? s : T_STR[OS_LANG_EN][id];
 }
 
 /* Comma for every language we ship except English. */
@@ -158,26 +150,14 @@ static int       s_cv_which;               /* 0 = from unit, 1 = to unit */
  * from the engine; unit long-names are ES/EN for now, with the symbol always
  * shown so nothing is ever ambiguous (the other four languages' names are a
  * flagged follow-up — CONVERTER.md). */
-static const char *const CVCAT[OS_LANG_COUNT][CONV_CATEGORY_COUNT] = {
-    [OS_LANG_EN] = {[CONV_LENGTH] = "Length",[CONV_MASS] = "Mass",[CONV_TEMP] = "Temperature",[CONV_SPEED] = "Speed",[CONV_AREA] = "Area",[CONV_VOLUME] = "Volume",[CONV_TIME] = "Time",
-                    [CONV_DATA] = "Data",[CONV_ENERGY] = "Energy",[CONV_POWER] = "Power",[CONV_PRESSURE] = "Pressure",[CONV_FORCE] = "Force",[CONV_ANGLE] = "Angle",[CONV_FUEL] = "Fuel"},
-    [OS_LANG_ES] = {[CONV_LENGTH] = "Longitud",[CONV_MASS] = "Masa",[CONV_TEMP] = "Temperatura",[CONV_SPEED] = "Velocidad",[CONV_AREA] = "Área",[CONV_VOLUME] = "Volumen",[CONV_TIME] = "Tiempo",
-                    [CONV_DATA] = "Datos",[CONV_ENERGY] = "Energía",[CONV_POWER] = "Potencia",[CONV_PRESSURE] = "Presión",[CONV_FORCE] = "Fuerza",[CONV_ANGLE] = "Ángulo",[CONV_FUEL] = "Consumo"},
-    [OS_LANG_FR] = {[CONV_LENGTH] = "Longueur",[CONV_MASS] = "Masse",[CONV_TEMP] = "Température",[CONV_SPEED] = "Vitesse",[CONV_AREA] = "Surface",[CONV_VOLUME] = "Volume",[CONV_TIME] = "Temps",
-                    [CONV_DATA] = "Données",[CONV_ENERGY] = "Énergie",[CONV_POWER] = "Puissance",[CONV_PRESSURE] = "Pression",[CONV_FORCE] = "Force",[CONV_ANGLE] = "Angle",[CONV_FUEL] = "Consommation"},
-    [OS_LANG_DE] = {[CONV_LENGTH] = "Länge",[CONV_MASS] = "Masse",[CONV_TEMP] = "Temperatur",[CONV_SPEED] = "Geschw.",[CONV_AREA] = "Fläche",[CONV_VOLUME] = "Volumen",[CONV_TIME] = "Zeit",
-                    [CONV_DATA] = "Daten",[CONV_ENERGY] = "Energie",[CONV_POWER] = "Leistung",[CONV_PRESSURE] = "Druck",[CONV_FORCE] = "Kraft",[CONV_ANGLE] = "Winkel",[CONV_FUEL] = "Verbrauch"},
-    [OS_LANG_IT] = {[CONV_LENGTH] = "Lunghezza",[CONV_MASS] = "Massa",[CONV_TEMP] = "Temperatura",[CONV_SPEED] = "Velocità",[CONV_AREA] = "Area",[CONV_VOLUME] = "Volume",[CONV_TIME] = "Tempo",
-                    [CONV_DATA] = "Dati",[CONV_ENERGY] = "Energia",[CONV_POWER] = "Potenza",[CONV_PRESSURE] = "Pressione",[CONV_FORCE] = "Forza",[CONV_ANGLE] = "Angolo",[CONV_FUEL] = "Consumo"},
-    [OS_LANG_PT] = {[CONV_LENGTH] = "Comprimento",[CONV_MASS] = "Massa",[CONV_TEMP] = "Temperatura",[CONV_SPEED] = "Velocidade",[CONV_AREA] = "Área",[CONV_VOLUME] = "Volume",[CONV_TIME] = "Tempo",
-                    [CONV_DATA] = "Dados",[CONV_ENERGY] = "Energia",[CONV_POWER] = "Potência",[CONV_PRESSURE] = "Pressão",[CONV_FORCE] = "Força",[CONV_ANGLE] = "Ângulo",[CONV_FUEL] = "Consumo"},
-};
+#include "app_calculator_i18n_CONV_CATEGORY.inc"
+
 
 static const char *cvcat_name(int c)
 {
     if (c < 0 || c >= CONV_CATEGORY_COUNT) return "";
-    const char *s = CVCAT[os_i18n_lang()][c];
-    return s ? s : CVCAT[OS_LANG_EN][c];
+    const char *s = CONV_CATEGORY_STR[os_i18n_lang()][c];
+    return s ? s : CONV_CATEGORY_STR[OS_LANG_EN][c];
 }
 
 /* Unit long-names, in engine order per category, in all six languages. The

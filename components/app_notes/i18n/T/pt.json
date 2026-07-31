@@ -1,0 +1,14 @@
+{
+  "T_ALL": "Tudo",
+  "T_CANCEL": "Cancelar",
+  "T_CONFIRM": "Apagar",
+  "T_COPY": "Copiar",
+  "T_CUT": "Cortar",
+  "T_DELETE": "Apagar nota",
+  "T_DONE": "Concluído",
+  "T_EMPTY": "Ainda sem notas",
+  "T_NAME": "Notas",
+  "T_PASTE": "Colar",
+  "T_UNDO": "Anular",
+  "T_UNTITLED": "Nova nota"
+}

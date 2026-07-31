@@ -33,49 +33,13 @@
 #include "os_ui.h"
 #include "svc_alarms.h"
 
-enum {
-    A_NAME, A_WARN, A_NONE, A_ONCE, A_EVERY, A_NEW, A_EDIT, A_SAVE,
-    A_DELETE, A_LABEL, A_REPEAT, A_SNOOZE, A_DISMISS, A_NEXT_IN, A_FULL,
-    A_VIBRATE,
-    A_COUNT,
-};
-static const char *const STR[OS_LANG_COUNT][A_COUNT] = {
-    [OS_LANG_EN] = {[A_NAME] = "Alarms",
-        [A_WARN] = "Rings only while the device is powered on — the screen may be off or locked.",
-        [A_NONE] = "No alarms", [A_ONCE] = "Once", [A_EVERY] = "Every day", [A_NEW] = "New alarm", [A_EDIT] = "Edit alarm", [A_SAVE] = "Save",
-        [A_DELETE] = "Delete alarm", [A_LABEL] = "Label", [A_REPEAT] = "Repeat", [A_SNOOZE] = "Snooze", [A_DISMISS] = "Dismiss",
-        [A_NEXT_IN] = "Next in", [A_FULL] = "24 alarms is the limit", [A_VIBRATE] = "Vibrate"},
-    [OS_LANG_ES] = {[A_NAME] = "Alarmas",
-        [A_WARN] = "Solo suena con el equipo encendido — la pantalla puede estar apagada o bloqueada.",
-        [A_NONE] = "Sin alarmas", [A_ONCE] = "Una vez", [A_EVERY] = "Todos los días", [A_NEW] = "Nueva alarma", [A_EDIT] = "Editar alarma",
-        [A_SAVE] = "Guardar", [A_DELETE] = "Eliminar alarma", [A_LABEL] = "Etiqueta", [A_REPEAT] = "Repetir", [A_SNOOZE] = "Posponer",
-        [A_DISMISS] = "Descartar", [A_NEXT_IN] = "Dentro de", [A_FULL] = "El límite son 24 alarmas", [A_VIBRATE] = "Vibración"},
-    [OS_LANG_FR] = {[A_NAME] = "Alarmes",
-        [A_WARN] = "Sonne uniquement si l'appareil est allumé — l'écran peut être éteint ou verrouillé.",
-        [A_NONE] = "Aucune alarme", [A_ONCE] = "Une fois", [A_EVERY] = "Tous les jours", [A_NEW] = "Nouvelle alarme",
-        [A_EDIT] = "Modifier l'alarme", [A_SAVE] = "Enregistrer", [A_DELETE] = "Supprimer l'alarme",
-        [A_LABEL] = "Libellé", [A_REPEAT] = "Répéter", [A_SNOOZE] = "Rappel", [A_DISMISS] = "Ignorer", [A_NEXT_IN] = "Dans", [A_FULL] = "La limite est de 24 alarmes",
-        [A_VIBRATE] = "Vibreur"},
-    [OS_LANG_DE] = {[A_NAME] = "Wecker",
-        [A_WARN] = "Klingelt nur bei eingeschaltetem Gerät — der Bildschirm darf aus oder gesperrt sein.",
-        [A_NONE] = "Keine Wecker", [A_ONCE] = "Einmal", [A_EVERY] = "Täglich", [A_NEW] = "Neuer Wecker", [A_EDIT] = "Wecker bearbeiten",
-        [A_SAVE] = "Sichern", [A_DELETE] = "Wecker löschen", [A_LABEL] = "Bezeichnung", [A_REPEAT] = "Wiederholen",
-        [A_SNOOZE] = "Schlummern", [A_DISMISS] = "Beenden", [A_NEXT_IN] = "In", [A_FULL] = "24 Wecker sind das Maximum", [A_VIBRATE] = "Vibration"},
-    [OS_LANG_IT] = {[A_NAME] = "Sveglie",
-        [A_WARN] = "Suona solo con il dispositivo acceso — lo schermo può essere spento o bloccato.",
-        [A_NONE] = "Nessuna sveglia", [A_ONCE] = "Una volta", [A_EVERY] = "Ogni giorno", [A_NEW] = "Nuova sveglia",
-        [A_EDIT] = "Modifica sveglia", [A_SAVE] = "Salva", [A_DELETE] = "Elimina sveglia", [A_LABEL] = "Etichetta",
-        [A_REPEAT] = "Ripeti", [A_SNOOZE] = "Posticipa", [A_DISMISS] = "Ignora", [A_NEXT_IN] = "Tra", [A_FULL] = "Il limite è 24 sveglie", [A_VIBRATE] = "Vibrazione"},
-    [OS_LANG_PT] = {[A_NAME] = "Alarmes",
-        [A_WARN] = "Só toca com o equipamento ligado — o ecrã pode estar desligado ou bloqueado.",
-        [A_NONE] = "Sem alarmes", [A_ONCE] = "Uma vez", [A_EVERY] = "Todos os dias", [A_NEW] = "Novo alarme", [A_EDIT] = "Editar alarme",
-        [A_SAVE] = "Guardar", [A_DELETE] = "Eliminar alarme", [A_LABEL] = "Etiqueta", [A_REPEAT] = "Repetir", [A_SNOOZE] = "Adiar",
-        [A_DISMISS] = "Dispensar", [A_NEXT_IN] = "Dentro de", [A_FULL] = "O limite são 24 alarmes", [A_VIBRATE] = "Vibração"},
-};
+#include "app_alarms_i18n_A.inc"
+
+
 static const char *T(int id)
 {
-    const char *s = STR[os_i18n_lang()][id];
-    return s ? s : STR[OS_LANG_EN][id];
+    const char *s = A_STR[os_i18n_lang()][id];
+    return s ? s : A_STR[OS_LANG_EN][id];
 }
 static const char *alarms_name(void) { return T(A_NAME); }
 

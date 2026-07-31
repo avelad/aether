@@ -1,0 +1,18 @@
+{
+  "A_DELETE": "Elimina sveglia",
+  "A_DISMISS": "Ignora",
+  "A_EDIT": "Modifica sveglia",
+  "A_EVERY": "Ogni giorno",
+  "A_FULL": "Il limite è 24 sveglie",
+  "A_LABEL": "Etichetta",
+  "A_NAME": "Sveglie",
+  "A_NEW": "Nuova sveglia",
+  "A_NEXT_IN": "Tra",
+  "A_NONE": "Nessuna sveglia",
+  "A_ONCE": "Una volta",
+  "A_REPEAT": "Ripeti",
+  "A_SAVE": "Salva",
+  "A_SNOOZE": "Posticipa",
+  "A_VIBRATE": "Vibrazione",
+  "A_WARN": "Suona solo con il dispositivo acceso — lo schermo può essere spento o bloccato."
+}

@@ -13,19 +13,13 @@
 
 /* The one user-visible string in this file. It was an English literal, so the
  * shade said "No notifications" on a device set to Spanish. */
-enum { N_EMPTY, N_COUNT };
-static const char *const STR[OS_LANG_COUNT][N_COUNT] = {
-    [OS_LANG_EN] = {[N_EMPTY] = "No notifications"},
-    [OS_LANG_ES] = {[N_EMPTY] = "Sin notificaciones"},
-    [OS_LANG_FR] = {[N_EMPTY] = "Aucune notification"},
-    [OS_LANG_DE] = {[N_EMPTY] = "Keine Mitteilungen"},
-    [OS_LANG_IT] = {[N_EMPTY] = "Nessuna notifica"},
-    [OS_LANG_PT] = {[N_EMPTY] = "Sem notificações"},
-};
+#include "os_notify_i18n_N.inc"
+
+
 static const char *T(int id)
 {
-    const char *s = STR[os_i18n_lang()][id];
-    return s ? s : STR[OS_LANG_EN][id];
+    const char *s = N_STR[os_i18n_lang()][id];
+    return s ? s : N_STR[OS_LANG_EN][id];
 }
 
 #define OS_NOTE_MAX       16

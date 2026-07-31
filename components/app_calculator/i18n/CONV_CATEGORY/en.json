@@ -1,0 +1,16 @@
+{
+  "CONV_ANGLE": "Angle",
+  "CONV_AREA": "Area",
+  "CONV_DATA": "Data",
+  "CONV_ENERGY": "Energy",
+  "CONV_FORCE": "Force",
+  "CONV_FUEL": "Fuel",
+  "CONV_LENGTH": "Length",
+  "CONV_MASS": "Mass",
+  "CONV_POWER": "Power",
+  "CONV_PRESSURE": "Pressure",
+  "CONV_SPEED": "Speed",
+  "CONV_TEMP": "Temperature",
+  "CONV_TIME": "Time",
+  "CONV_VOLUME": "Volume"
+}

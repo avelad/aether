@@ -1,0 +1,13 @@
+{
+  "L_AIRPLANE": "Modo avión",
+  "L_BT": "Bluetooth",
+  "L_GPS": "GPS",
+  "L_MESH": "Meshtastic",
+  "L_RID": "Remote ID",
+  "L_ROTLOCK": "Bloq. giro",
+  "L_SHOT": "Captura",
+  "L_SILENT": "Silencio",
+  "L_SOUND": "Sonido",
+  "L_VIBRATE": "Vibración",
+  "L_WIFI": "Wi-Fi"
+}

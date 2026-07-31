@@ -59,31 +59,13 @@
 #define ZOOM_MAX    19
 #define PATHBUF     320
 
-enum { M_NAME, M_NOSD, M_NOTILES, M_NOFIX, M_ATTRIB, M_FETCHING, M_OPERATOR, M_TRACK_FMT, M_DETAIL, M_COUNT };
-static const char *const STR[OS_LANG_COUNT][M_COUNT] = {
-    [OS_LANG_EN] = {[M_NAME] = "Maps", [M_NOSD] = "microSD not mounted", [M_NOTILES] = "No tiles on the card",
-                    [M_NOFIX] = "Waiting for a fix", [M_ATTRIB] = "© OpenStreetMap contributors", [M_FETCHING] = "Downloading", [M_OPERATOR] = "operator", [M_TRACK_FMT] = "Track: %d points", [M_DETAIL] = "Detail"
-                    },
-    [OS_LANG_ES] = {[M_NAME] = "Mapas", [M_NOSD] = "microSD no montada", [M_NOTILES] = "Sin teselas en la tarjeta",
-                    [M_NOFIX] = "Esperando cobertura", [M_ATTRIB] = "© OpenStreetMap contributors", [M_FETCHING] = "Descargando", [M_OPERATOR] = "operador", [M_TRACK_FMT] = "Traza: %d puntos", [M_DETAIL] = "Detalle"
-                    },
-    [OS_LANG_FR] = {[M_NAME] = "Cartes", [M_NOSD] = "microSD non montée", [M_NOTILES] = "Aucune tuile sur la carte",
-                    [M_NOFIX] = "En attente d'un fix", [M_ATTRIB] = "© OpenStreetMap contributors", [M_FETCHING] = "Téléchargement", [M_OPERATOR] = "opérateur", [M_TRACK_FMT] = "Trace : %d points", [M_DETAIL] = "Détail"
-                    },
-    [OS_LANG_DE] = {[M_NAME] = "Karten", [M_NOSD] = "microSD nicht eingebunden", [M_NOTILES] = "Keine Kacheln auf der Karte",
-                    [M_NOFIX] = "Warte auf Fix", [M_ATTRIB] = "© OpenStreetMap contributors", [M_FETCHING] = "Lädt herunter", [M_OPERATOR] = "Betreiber", [M_TRACK_FMT] = "Spur: %d Punkte", [M_DETAIL] = "Details"
-                    },
-    [OS_LANG_IT] = {[M_NAME] = "Mappe", [M_NOSD] = "microSD non montata", [M_NOTILES] = "Nessuna tessera sulla scheda",
-                    [M_NOFIX] = "In attesa del fix", [M_ATTRIB] = "© OpenStreetMap contributors", [M_FETCHING] = "Scaricando", [M_OPERATOR] = "operatore", [M_TRACK_FMT] = "Traccia: %d punti", [M_DETAIL] = "Dettaglio"
-                    },
-    [OS_LANG_PT] = {[M_NAME] = "Mapas", [M_NOSD] = "microSD não montada", [M_NOTILES] = "Sem mosaicos no cartão",
-                    [M_NOFIX] = "À espera de fix", [M_ATTRIB] = "© OpenStreetMap contributors", [M_FETCHING] = "A descarregar", [M_OPERATOR] = "operador", [M_TRACK_FMT] = "Traço: %d pontos", [M_DETAIL] = "Detalhe"
-                    },
-};
+#include "app_maps_i18n_M.inc"
+
+
 static const char *T(int id)
 {
-    const char *s = STR[os_i18n_lang()][id];
-    return s ? s : STR[OS_LANG_EN][id];
+    const char *s = M_STR[os_i18n_lang()][id];
+    return s ? s : M_STR[OS_LANG_EN][id];
 }
 static const char *maps_name(void) { return T(M_NAME); }
 

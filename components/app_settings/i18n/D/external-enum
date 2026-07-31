@@ -1,0 +1,7 @@
+The ids for this table are declared in settings_internal.h, because both
+app_settings.c and settings_radios.c draw rows from it — the enum is the seam
+between them, so it cannot live in one of the two files.
+
+A key here that the enum does not have is a compile error, which is the
+direction that matters. An enum member with no key here is a NULL, and the
+accessor falls back to English.

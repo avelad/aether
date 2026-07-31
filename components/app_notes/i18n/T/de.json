@@ -1,0 +1,14 @@
+{
+  "T_ALL": "Alles",
+  "T_CANCEL": "Abbrechen",
+  "T_CONFIRM": "Löschen",
+  "T_COPY": "Kopieren",
+  "T_CUT": "Ausschneiden",
+  "T_DELETE": "Notiz löschen",
+  "T_DONE": "Fertig",
+  "T_EMPTY": "Noch keine Notizen",
+  "T_NAME": "Notizen",
+  "T_PASTE": "Einfügen",
+  "T_UNDO": "Rückgängig",
+  "T_UNTITLED": "Neue Notiz"
+}

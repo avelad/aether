@@ -1,0 +1,11 @@
+{
+  "M_ATTRIB": "© OpenStreetMap contributors",
+  "M_DETAIL": "Detail",
+  "M_FETCHING": "Downloading",
+  "M_NAME": "Maps",
+  "M_NOFIX": "Waiting for a fix",
+  "M_NOSD": "microSD not mounted",
+  "M_NOTILES": "No tiles on the card",
+  "M_OPERATOR": "operator",
+  "M_TRACK_FMT": "Track: %d points"
+}

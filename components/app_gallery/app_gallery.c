@@ -28,25 +28,13 @@
 #define PATHBUF     256
 #define IMG_MAX     (4 * 1024 * 1024)   /* refuse absurd files */
 
-enum { G_NAME, G_NOSD, G_EMPTY, G_DELETE, G_LOADFAIL, G_COUNT };
-static const char *const STR[OS_LANG_COUNT][G_COUNT] = {
-    [OS_LANG_EN] = {[G_NAME] = "Gallery", [G_NOSD] = "microSD not mounted", [G_EMPTY] = "No images", [G_DELETE] = "Delete",
-                    [G_LOADFAIL] = "Can't display this image"},
-    [OS_LANG_ES] = {[G_NAME] = "Galería", [G_NOSD] = "microSD no montada", [G_EMPTY] = "Sin imágenes", [G_DELETE] = "Borrar",
-                    [G_LOADFAIL] = "No se puede mostrar esta imagen"},
-    [OS_LANG_FR] = {[G_NAME] = "Galerie", [G_NOSD] = "microSD non montée", [G_EMPTY] = "Aucune image", [G_DELETE] = "Supprimer",
-                    [G_LOADFAIL] = "Impossible d'afficher cette image"},
-    [OS_LANG_DE] = {[G_NAME] = "Galerie", [G_NOSD] = "microSD nicht eingebunden", [G_EMPTY] = "Keine Bilder", [G_DELETE] = "Löschen",
-                    [G_LOADFAIL] = "Bild kann nicht angezeigt werden"},
-    [OS_LANG_IT] = {[G_NAME] = "Galleria", [G_NOSD] = "microSD non montata", [G_EMPTY] = "Nessuna immagine", [G_DELETE] = "Elimina",
-                    [G_LOADFAIL] = "Impossibile mostrare questa immagine"},
-    [OS_LANG_PT] = {[G_NAME] = "Galeria", [G_NOSD] = "microSD não montada", [G_EMPTY] = "Sem imagens", [G_DELETE] = "Eliminar",
-                    [G_LOADFAIL] = "Não é possível mostrar esta imagem"},
-};
+#include "app_gallery_i18n_G.inc"
+
+
 static const char *T(int id)
 {
-    const char *s = STR[os_i18n_lang()][id];
-    return s ? s : STR[OS_LANG_EN][id];
+    const char *s = G_STR[os_i18n_lang()][id];
+    return s ? s : G_STR[OS_LANG_EN][id];
 }
 static const char *gallery_name(void) { return T(G_NAME); }
 

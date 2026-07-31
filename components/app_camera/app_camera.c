@@ -30,25 +30,13 @@
 #define JPEG_Q    85
 #define THUMB_PX  56
 
-enum { C_NAME, C_NOSD, C_NOCAM, C_SAVED, C_FAILED, C_COUNT };
-static const char *const STR[OS_LANG_COUNT][C_COUNT] = {
-    [OS_LANG_EN] = {[C_NAME] = "Camera", [C_NOSD] = "microSD not mounted", [C_NOCAM] = "Camera unavailable",
-                    [C_SAVED] = "Photo saved", [C_FAILED] = "Couldn't save the photo"},
-    [OS_LANG_ES] = {[C_NAME] = "Cámara", [C_NOSD] = "microSD no montada", [C_NOCAM] = "Cámara no disponible",
-                    [C_SAVED] = "Foto guardada", [C_FAILED] = "No se pudo guardar la foto"},
-    [OS_LANG_FR] = {[C_NAME] = "Appareil photo", [C_NOSD] = "microSD non montée", [C_NOCAM] = "Appareil photo indisponible",
-                    [C_SAVED] = "Photo enregistrée", [C_FAILED] = "Impossible d'enregistrer la photo"},
-    [OS_LANG_DE] = {[C_NAME] = "Kamera", [C_NOSD] = "microSD nicht eingebunden", [C_NOCAM] = "Kamera nicht verfügbar",
-                    [C_SAVED] = "Foto gespeichert", [C_FAILED] = "Foto konnte nicht gespeichert werden"},
-    [OS_LANG_IT] = {[C_NAME] = "Fotocamera", [C_NOSD] = "microSD non montata", [C_NOCAM] = "Fotocamera non disponibile",
-                    [C_SAVED] = "Foto salvata", [C_FAILED] = "Impossibile salvare la foto"},
-    [OS_LANG_PT] = {[C_NAME] = "Câmara", [C_NOSD] = "microSD não montada", [C_NOCAM] = "Câmara indisponível",
-                    [C_SAVED] = "Foto guardada", [C_FAILED] = "Não foi possível guardar a foto"},
-};
+#include "app_camera_i18n_C.inc"
+
+
 static const char *T(int id)
 {
-    const char *s = STR[os_i18n_lang()][id];
-    return s ? s : STR[OS_LANG_EN][id];
+    const char *s = C_STR[os_i18n_lang()][id];
+    return s ? s : C_STR[OS_LANG_EN][id];
 }
 static const char *camera_name(void) { return T(C_NAME); }
 

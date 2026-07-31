@@ -22,6 +22,31 @@ add_custom_target(lvconf DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/sdkconfig_lv.h)
 
 # Glob rather than list, so a new component cannot silently drop out of the
 # simulator and go unlooked-at.
+# Every component's string tables, generated from its i18n/<PREFIX>/*.json.
+# Regenerated on every configure AND on every build, so a translation cannot be
+# edited and forgotten — a checked-in generated file fails silently, with the
+# old string simply still there.
+set(I18N_OUT ${CMAKE_BINARY_DIR}/i18n)
+file(MAKE_DIRECTORY ${I18N_OUT})
+file(GLOB I18N_DIRS LIST_DIRECTORIES true ${ROOT}/components/*/i18n/*)
+set(I18N_INC)
+foreach(d ${I18N_DIRS})
+    if(IS_DIRECTORY ${d})
+        get_filename_component(pfx ${d} NAME)
+        get_filename_component(cdir ${d} DIRECTORY)
+        get_filename_component(cdir ${cdir} DIRECTORY)
+        get_filename_component(cname ${cdir} NAME)
+        set(out ${I18N_OUT}/${cname}_i18n_${pfx}.inc)
+        file(GLOB jsons ${d}/*)
+        add_custom_command(OUTPUT ${out}
+            COMMAND python3 ${ROOT}/tools/gen-i18n.py ${d} ${pfx} ${out}
+            DEPENDS ${jsons} ${ROOT}/tools/gen-i18n.py
+            COMMENT "i18n: ${cname} ${pfx}" VERBATIM)
+        list(APPEND I18N_INC ${out})
+    endif()
+endforeach()
+add_custom_target(aether_i18n DEPENDS ${I18N_INC})
+
 file(GLOB LVGL_SRC ${ROOT}/managed_components/lvgl__lvgl/src/*.c)
 file(GLOB_RECURSE LVGL_SRC_ALL ${ROOT}/managed_components/lvgl__lvgl/src/*.c)
 file(GLOB APP_SRC ${ROOT}/components/app_*/*.c)
@@ -57,6 +82,7 @@ add_executable(aether_sim
 add_dependencies(aether_sim lvconf)
 
 target_include_directories(aether_sim PRIVATE
+    ${I18N_OUT}
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/shims
     ${ROOT}/managed_components/lvgl__lvgl
@@ -83,3 +109,5 @@ target_compile_options(aether_sim PRIVATE
     -Wall -Wno-unused-parameter -Wno-sign-compare -g -O1)
 target_link_libraries(aether_sim PRIVATE ${SDL2_LIBRARIES} m pthread)
 target_link_directories(aether_sim PRIVATE ${SDL2_LIBRARY_DIRS})
+
+add_dependencies(aether_sim aether_i18n)
