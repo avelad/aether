@@ -49,12 +49,6 @@ typedef enum {
 
 scan_source_t svc_scan_source(void);
 
-/* How many networks the source saw outside 2.4 GHz and did not report. The C6
- * has one band, so a 5 GHz network cannot be drawn on a 1-13 axis and would
- * make the channel rating meaningless — but dropping them silently would be
- * hiding something the user can see on their phone. */
-uint32_t svc_scan_other_band(void);
-
 /* Active scanning transmits a SCAN_REQ, which is small but is not nothing: it
  * is the difference between "the device cannot know we are here" and "it can",
  * and it is what §11.8 warns about. Passive is the default and Remote ID's

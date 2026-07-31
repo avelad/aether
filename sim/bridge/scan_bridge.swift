@@ -457,7 +457,6 @@ func scanWiFi() -> [String] {
         let ssid = (n.ssid ?? "").replacingOccurrences(of: "\t", with: " ")
         lines.append("W\t\(n.bssid ?? "")\t\(n.rssiValue)\t\(ch.channelNumber)\t\(sec)\t\(authCode(n))\t\(phy)\t\(ssid)")
     }
-    if dropped > 0 { lines.append("X\t5ghz\t\(dropped)") }
     return lines
 }
 

@@ -13,7 +13,6 @@ static bool     s_running;
 static bool     s_active;
 static uint32_t s_last_poll_ms;
 static scan_source_t s_source = SCAN_SOURCE_NONE;
-static uint32_t s_other_band;
 static rid_table_t s_rid;
 static uint32_t s_rid_seen;
 
@@ -97,15 +96,14 @@ static void read_feed(uint32_t now_ms)
 
     char line[640], fld[256];
     bool limited = false;
-    s_other_band = 0;
 
     while (fgets(line, sizeof line, f)) {
         if (line[0] == '#' || line[0] == '\n') continue;
 
-        if (line[0] == 'X') {
-            if (field(line, 2, fld, sizeof fld)) s_other_band = (uint32_t)atoi(fld);
-            continue;
-        }
+        /* 'X' lines used to carry a count of networks in the other band, for a
+         * "N on 5 GHz, not shown" note. The note is gone — the app names the
+         * bands it actually sees rather than asserting what the hardware can
+         * hear — so the line is ignored. */
 
         if (line[0] == 'W') {
             uint8_t bssid[6];
@@ -188,7 +186,6 @@ void svc_scan_start(void)
     scan_dev_reset(&s_dev);
     scan_net_reset(&s_net);
     s_last_poll_ms = 0;
-    s_other_band = 0;
     s_source = SCAN_SOURCE_NONE;
     rid_table_reset(&s_rid);
     s_rid_seen = 0;
@@ -207,12 +204,10 @@ void svc_scan_stop(void)
     rid_table_reset(&s_rid);
     s_rid_seen = 0;
     s_source = SCAN_SOURCE_NONE;
-    s_other_band = 0;
 }
 bool svc_scan_running(void) { return s_running; }
 
 scan_source_t svc_scan_source(void) { return s_source; }
-uint32_t svc_scan_other_band(void) { return s_other_band; }
 
 void svc_scan_set_active(bool active) { s_active = active; }
 bool svc_scan_active(void) { return s_active; }

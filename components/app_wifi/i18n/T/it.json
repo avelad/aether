@@ -1,6 +1,5 @@
 {
   "T_APS": "AP",
-  "T_BAND": "2,4 GHz",
   "T_BEST": "Canali migliori",
   "T_CHANNEL": "canale",
   "T_COUNT_FMT": "%d reti",
@@ -9,14 +8,11 @@
   "T_LOAD": "occupazione",
   "T_NAME": "Wi-Fi",
   "T_NOW": "adesso",
-  "T_NO_5G": "Questa scheda è solo 2,4 GHz, quindi non c'è vista a 5 GHz.",
   "T_OPEN_WARN": "rete aperta",
-  "T_OTHERBAND": "%lu su 5 GHz, non mostrate",
   "T_SECURITY": "Sicurezza",
   "T_TAB_CHAN": "Canali",
   "T_TAB_LIST": "Reti",
   "T_TAB_RATE": "Valutazione",
   "T_TAB_TIME": "Tempo",
-  "T_WIDTH_NOTE": "HT40 è disegnato largo. 80/160/320 MHz non esistono in 2,4 GHz.",
   "T_WINDOW": "ultimi 2 min"
 }

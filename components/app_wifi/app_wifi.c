@@ -5,9 +5,11 @@
  * because they are four genuinely different questions, and folding them into
  * tabs beside Bluetooth was the conclusion §10 threw out.
  *
- * 2.4 GHz only, and the app says so rather than implying the band list is
- * complete: the C6 has no other radio, so there is no 5 GHz graph and 80, 160
- * and 320 MHz can never be observed here (§10.1). HT40 is the ceiling.
+ * The band is READ, never asserted. This used to state "2.4 GHz only" and
+ * explain that 80/160/320 MHz cannot exist here — true of a C6 and false of a
+ * C5, and a claim about the hardware that the app has no business making. It
+ * shows the channels it was given and names the bands those fall in; a
+ * co-processor that hears 5 GHz will simply produce 5 GHz channels.
  *
  * The channel graph and the time graph are the first screens in this OS that
  * genuinely prefer landscape — thirteen channels across an axis is cramped in
@@ -100,6 +102,28 @@ static lv_obj_t *right_label(lv_obj_t *parent, const char *text, uint32_t color)
     lv_obj_set_width(l, LV_PCT(100));
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     return l;
+}
+
+/* Which bands the networks on screen are actually in.
+ *
+ * Not a constant. "2,4 GHz" was hardcoded, which is right for a C6 and wrong
+ * for a C5, and the app cannot know which co-processor it is talking to — nor
+ * should it need to. Channels 1-14 are 2.4 GHz; everything above is 5 GHz.
+ * Empty when there is nothing to describe. */
+static const char *band_str(void)
+{
+    static char out[24];
+    const scan_net_table_t *t = svc_scan_networks();
+    bool b24 = false, b5 = false;
+    for (size_t i = 0; i < t->n; i++) {
+        if (t->e[i].channel <= 14) b24 = true;
+        else                       b5 = true;
+    }
+    if (b24 && b5) snprintf(out, sizeof out, "2,4 · 5 GHz");
+    else if (b5)   snprintf(out, sizeof out, "5 GHz");
+    else if (b24)  snprintf(out, sizeof out, "2,4 GHz");
+    else           out[0] = '\0';
+    return out;
 }
 
 static void footnote(lv_obj_t *parent, const char *text)
@@ -338,8 +362,6 @@ static void view_channels(lv_obj_t *parent)
     lv_obj_set_height(cv, wide ? 300 : 380);
     lv_obj_add_event_cb(cv, draw_channels, LV_EVENT_DRAW_MAIN, NULL);
 
-    footnote(parent, T(T_WIDTH_NOTE));
-    footnote(parent, T(T_NO_5G));
 }
 
 /* ------------------------------------------------------- view: time graph */
@@ -610,18 +632,7 @@ static void refresh(void)
         snprintf(buf, sizeof buf, T(T_COUNT_FMT), (int)svc_scan_networks()->n);
         lv_label_set_text(s_count, buf);
     }
-    if (s_band) {
-        uint32_t other = svc_scan_other_band();
-        char buf[80];
-        if (other) {
-            char tail[48];
-            snprintf(tail, sizeof tail, T(T_OTHERBAND), (unsigned long)other);
-            snprintf(buf, sizeof buf, "%s · %s", T(T_BAND), tail);
-        } else {
-            snprintf(buf, sizeof buf, "%s", T(T_BAND));
-        }
-        lv_label_set_text(s_band, buf);
-    }
+    if (s_band) lv_label_set_text(s_band, band_str());
     build_body();
 }
 
@@ -675,7 +686,7 @@ static void build_face(lv_obj_t *root)
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     s_count = small_label(sub, "", 0x8a949e);
     /* The band is stated, not implied — and so is what was left out of it. */
-    s_band = small_label(sub, T(T_BAND), 0x8a949e);
+    s_band = small_label(sub, band_str(), 0x8a949e);
 
     s_body = lv_obj_create(root);
     lv_obj_set_width(s_body, LV_PCT(100));

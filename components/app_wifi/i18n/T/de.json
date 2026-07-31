@@ -1,6 +1,5 @@
 {
   "T_APS": "APs",
-  "T_BAND": "2,4 GHz",
   "T_BEST": "Beste Kanäle",
   "T_CHANNEL": "Kanal",
   "T_COUNT_FMT": "%d Netzwerke",
@@ -9,14 +8,11 @@
   "T_LOAD": "Auslastung",
   "T_NAME": "WLAN",
   "T_NOW": "jetzt",
-  "T_NO_5G": "Dieses Board kann nur 2,4 GHz, daher gibt es keine 5-GHz-Ansicht.",
   "T_OPEN_WARN": "offenes Netz",
-  "T_OTHERBAND": "%lu auf 5 GHz, nicht gezeigt",
   "T_SECURITY": "Sicherheit",
   "T_TAB_CHAN": "Kanäle",
   "T_TAB_LIST": "Netzwerke",
   "T_TAB_RATE": "Bewertung",
   "T_TAB_TIME": "Zeit",
-  "T_WIDTH_NOTE": "HT40 wird breit gezeichnet. 80/160/320 MHz gibt es in 2,4 GHz nicht.",
   "T_WINDOW": "letzte 2 Min"
 }

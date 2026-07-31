@@ -213,6 +213,12 @@ implied otherwise would be worse than none.
 A Wi-Fi analyser: the networks in range with signal, channel, width, PHY and
 security; channel crowding; a signal-over-time graph; and a rating.
 
+**The band is read, never asserted.** It used to say "This board is 2.4 GHz
+only" and explain that 80/160/320 MHz cannot exist here — true of a C6, false of
+a C5, and a claim about hardware the app cannot see. It names the bands the
+channels it was given fall in, so a co-processor that hears 5 GHz simply
+produces 5 GHz channels and the label follows.
+
 The channel model is 22 MHz wide, not 20 — the spectral mask is what overlaps,
 not the nominal spacing. A 20 MHz model reports zero overlap at Δ4 and would
 happily recommend channel 5 next to a loud access point on 1. A bonded HT40
