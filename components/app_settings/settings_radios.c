@@ -1,0 +1,341 @@
+/*
+ * Settings — the connections group: the radios, the networks around you, and
+ * the unwanted-tracker watch.
+ *
+ * Split out of app_settings.c, which had reached 1 851 lines holding eighteen
+ * screens and two string tables. Everything here answers one question — what is
+ * this device talking to — and it is the part most likely to keep growing,
+ * because joining a network is still ahead of us.
+ *
+ * The shell's layout vocabulary and its string table come through
+ * settings_internal.h, so nothing here invents a card of its own shape.
+ */
+#include <math.h>
+#include <stdio.h>
+
+#include "settings_internal.h"
+
+#include "aether_font.h"
+#include "aether_icons.h"
+#include "os_core.h"
+#include "os_haptic.h"
+#include "scan_table.h"
+#include "svc_scan.h"
+
+/* --- background services (the control centre's other two toggles) --- */
+
+/* One handler for the four radios. os_radio_set() owns the exclusion rule —
+ * the C6 runs one mode — so the switch you did not touch moves on its own, and
+ * the mirror timer is what makes it visible without rebuilding the screen. */
+static void radio_cb(lv_event_t *e)
+{
+    os_radio_t r = (os_radio_t)(uintptr_t)lv_event_get_user_data(e);
+    os_radio_set(r, lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+static void trackers_cb(lv_event_t *e)
+{
+    os_svc_set_enabled(OS_SVC_TRACKERS,
+                       lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+void settings_airplane_cb(lv_event_t *e)
+{
+    os_airplane_set(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+
+/* One screen per radio, the way a phone does it, instead of a single
+ * "Background services" list. Each is now a place a radio's own settings can
+ * grow into — Wi-Fi wants a network list and a password, Meshtastic wants a
+ * region and a channel — which the one shared screen had nowhere to put. */
+
+static void radio_switch(lv_obj_t *c, int label, os_radio_t r, int (*read)(void))
+{
+    lv_obj_t *row = settings_row(c, settings_d(label));
+    lv_obj_t *sw = lv_switch_create(row);
+    lv_obj_add_event_cb(sw, radio_cb, LV_EVENT_VALUE_CHANGED,
+                        (void *)(uintptr_t)r);
+    settings_mirror_add(sw, MIRROR_SWITCH, read);
+}
+
+static void radio_note(lv_obj_t *c, const char *text)
+{
+    lv_obj_t *n = lv_label_create(c);
+    lv_label_set_text(n, text);
+    lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(n, LV_PCT(100));
+    lv_obj_set_style_text_color(n, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(n, 10, LV_PART_MAIN);
+}
+
+/* Signal as bars, because dBm is a logarithmic scale most people cannot place.
+ * The thresholds are the usual Wi-Fi ones: -55 is excellent, -67 is the floor
+ * for video, -75 is workable, -85 is barely there. */
+static const char *wifi_bars(float dbm)
+{
+    if (dbm >= -55.0f) return AETHER_SYM_WIFI_4;
+    if (dbm >= -67.0f) return AETHER_SYM_WIFI_3;
+    if (dbm >= -75.0f) return AETHER_SYM_WIFI_2;
+    if (dbm >= -85.0f) return AETHER_SYM_WIFI_1;
+    return AETHER_SYM_WIFI_0;
+}
+
+/* One network: name, signal, and whether it will ask for a password.
+ *
+ * The padlock shows only when there IS one — an open network gets no icon
+ * rather than an open padlock, so the eye can find the exceptions. It comes
+ * from scan_auth_is_open(), which deliberately keeps OWE out of "open": OWE
+ * takes no password but is encrypted, and calling it open would be a lie about
+ * the traffic. */
+
+/* ------------------------------------------------- one network, in detail
+ *
+ * Everything here comes from having LISTENED. The fields that only exist once
+ * you are on the network — address, gateway, DNS — are deliberately absent
+ * rather than shown as dashes: a column of dashes does not inform, it just
+ * looks broken. They arrive with the section that can fill them.
+ *
+ * There is no "Join" button either. Joining needs the co-processor, which is
+ * not fitted, and this codebase's own rule is that a control which cannot work
+ * is worse than no control (os_ctrl's screenshot tile follows it too).
+ */
+static uint8_t s_net_bssid[6];
+
+static const scan_net_t *net_selected(void)
+{
+    /* Looked up by BSSID every time rather than held as a pointer: the table
+     * is re-sorted and aged under us, so a pointer taken at build time is a
+     * different network a second later, or freed. */
+    const scan_net_table_t *t = svc_scan_networks();
+    for (size_t i = 0; i < t->n; i++)
+        if (memcmp(t->e[i].bssid, s_net_bssid, 6) == 0) return &t->e[i];
+    return NULL;
+}
+
+/* The last minute of signal, drawn rather than tabulated: the shape is the
+ * point — whether it is steady, drifting or bouncing — and no three numbers
+ * carry that. Scaled to its own min/max, so a flat weak trace still reads as
+ * flat instead of as a line at the bottom. */
+static void spark_draw(lv_event_t *ev)
+{
+    lv_obj_t *o = lv_event_get_target(ev);
+    lv_layer_t *layer = lv_event_get_layer(ev);
+    const scan_net_t *n = net_selected();
+    if (!n) return;
+
+    int8_t h[SCAN_HIST_LEN];
+    size_t cnt = scan_net_history(n, h, SCAN_HIST_LEN);
+    if (cnt < 2) return;
+
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    int32_t w = lv_area_get_width(&a), ht = lv_area_get_height(&a);
+
+    int lo = h[0], hi = h[0];
+    for (size_t i = 1; i < cnt; i++) {
+        if (h[i] < lo) lo = h[i];
+        if (h[i] > hi) hi = h[i];
+    }
+    if (hi - lo < 6) { int mid = (hi + lo) / 2; lo = mid - 3; hi = mid + 3; }
+
+    lv_draw_line_dsc_t l;
+    lv_draw_line_dsc_init(&l);
+    l.color = lv_color_hex(0x58a6ff);
+    l.width = 2;
+    l.opa = LV_OPA_COVER;
+    l.round_start = l.round_end = 1;
+    for (size_t i = 1; i < cnt; i++) {
+        float x0 = (float)(i - 1) * (float)w / (float)(cnt - 1);
+        float x1 = (float)i       * (float)w / (float)(cnt - 1);
+        float y0 = (float)ht - (float)(h[i-1] - lo) * (float)ht / (float)(hi - lo);
+        float y1 = (float)ht - (float)(h[i]   - lo) * (float)ht / (float)(hi - lo);
+        l.p1.x = (float)a.x1 + x0; l.p1.y = (float)a.y1 + y0;
+        l.p2.x = (float)a.x1 + x1; l.p2.y = (float)a.y1 + y1;
+        lv_draw_line(layer, &l);
+    }
+}
+
+/* A small heading above a card, so "what the signal is doing" and "what the
+ * network is" read as two answers rather than one list of nine rows. */
+void settings_group_head(lv_obj_t *root, const char *text)
+{
+    lv_obj_t *h = lv_label_create(root);
+    lv_label_set_text(h, text);
+    lv_obj_set_style_text_color(h, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_pad_left(h, 4, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(h, 6, LV_PART_MAIN);
+}
+
+/* Seconds while that reads naturally, minutes once it does not. A network heard
+ * for 2 400 s is one heard for 40 minutes, and only one of those is a fact
+ * anybody can hold. */
+static void duration_str(char *out, size_t cap, uint32_t secs)
+{
+    if (secs < 120) snprintf(out, cap, "%lu s", (unsigned long)secs);
+    else            snprintf(out, cap, "%lu min", (unsigned long)(secs / 60));
+}
+
+static void net_info_create(lv_obj_t *root)
+{
+    lv_obj_t *c = settings_detail_root(root);
+    const scan_net_t *n = net_selected();
+    if (!n) { settings_info_row(c, settings_d(D_SIGNAL), "—"); return; }
+
+    /* settings_detail_root() hands back a card already made, so the first heading has to
+     * be moved above it rather than added before it. */
+    settings_group_head(root, settings_d(D_SIGNAL));
+    lv_obj_move_to_index(lv_obj_get_child(root, lv_obj_get_child_count(root) - 1), 0);
+
+    char buf[64];
+
+    /* --- signal --- */
+    lv_obj_t *r = settings_row(c, settings_d(D_NOW));
+    snprintf(buf, sizeof buf, "%d dBm", (int)lroundf(n->rssi.value));
+    lv_obj_t *v = lv_label_create(r);
+    lv_label_set_text(v, buf);
+    lv_obj_set_style_text_color(v, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_t *bars = lv_label_create(r);
+    lv_label_set_text(bars, wifi_bars(n->rssi.value));
+    lv_obj_set_style_text_font(bars, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(bars, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+    lv_obj_t *sr = settings_row(c, settings_d(D_LAST60));
+    lv_obj_t *sp = lv_obj_create(sr);
+    lv_obj_set_size(sp, 170, 34);
+    lv_obj_set_style_bg_opa(sp, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(sp, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(sp, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(sp, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(sp, spark_draw, LV_EVENT_DRAW_MAIN, NULL);
+
+    /* --- the network --- */
+    settings_group_head(root, settings_d(D_NET));
+    c = settings_card(root);
+    settings_info_row(c, settings_d(D_SECURITY), scan_auth_is_open((scan_auth_t)n->auth)
+                               ? settings_d(D_OPEN_NET) : scan_auth_name((scan_auth_t)n->auth));
+    snprintf(buf, sizeof buf, "%u", n->channel);
+    settings_info_row(c, settings_d(D_CHANNEL), buf);
+    settings_info_row(c, settings_d(D_BAND), "2,4 GHz");
+    scan_phy_str(buf, sizeof buf, n->phy, n->sec);
+    settings_info_row(c, settings_d(D_PHY), buf[0] ? buf : "—");
+    snprintf(buf, sizeof buf, "%02X:%02X:%02X:%02X:%02X:%02X",
+             n->bssid[0], n->bssid[1], n->bssid[2],
+             n->bssid[3], n->bssid[4], n->bssid[5]);
+    settings_info_row(c, settings_d(D_BSSID), buf);
+    duration_str(buf, sizeof buf, (lv_tick_get() - n->first_seen_ms) / 1000);
+    settings_info_row(c, settings_d(D_SEEN_SINCE), buf);
+    snprintf(buf, sizeof buf, "%lu", (unsigned long)n->sightings);
+    settings_info_row(c, settings_d(D_BEACONS), buf);
+
+    lv_obj_t *note = lv_label_create(root);
+    lv_label_set_text(note, settings_d(D_JOIN_LATER));
+    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(note, LV_PCT(100));
+    lv_obj_set_style_text_color(note, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(note, 10, LV_PART_MAIN);
+}
+
+static void net_clicked(lv_event_t *e)
+{
+    const scan_net_t *n = lv_event_get_user_data(e);
+    memcpy(s_net_bssid, n->bssid, 6);
+    os_haptic_tick();
+    /* The title is the SSID, so it has to be copied: os_view_push copies the
+     * string, but the row it came from may be gone by the time we look again. */
+    static char title[SCAN_SSID_MAX];
+    snprintf(title, sizeof title, "%s", n->ssid[0] ? n->ssid : settings_d(D_HIDDEN));
+    os_view_t vw = { .title = title, .on_create = net_info_create };
+    os_view_push(&vw);
+}
+
+static void net_row(lv_obj_t *card, const scan_net_t *n)
+{
+    lv_obj_t *r = settings_row(card, n->ssid[0] ? n->ssid : settings_d(D_HIDDEN));
+    lv_obj_add_event_cb(r, net_clicked, LV_EVENT_CLICKED, (void *)n);
+
+    /* The name takes the slack; everything after it sits in fixed columns.
+     * settings_row spaces its children apart, which is right for a label and one
+     * control and wrong for a table — the readings came out ragged, each row's
+     * dBm at its own x depending on how long the name was. */
+    lv_obj_t *name = lv_obj_get_child(r, 0);
+    lv_obj_set_flex_grow(name, 1);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+
+    /* The padlock's column exists whether or not there is a padlock in it, so
+     * an open network does not pull the whole row left. Open gets no icon
+     * rather than an open padlock, so the eye can find the exceptions.
+     * scan_auth_is_open() keeps OWE out of "open" on purpose: it takes no
+     * password but is encrypted, and calling it open would be a lie about the
+     * traffic. */
+    lv_obj_t *lk = lv_label_create(r);
+    lv_obj_set_width(lk, 22);
+    lv_label_set_text(lk, scan_auth_is_open((scan_auth_t)n->auth)
+                          ? "" : AETHER_SYM_LOCK);
+    lv_obj_set_style_text_font(lk, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(lk, lv_color_hex(0x8b949e), LV_PART_MAIN);
+
+    char sig[16];
+    snprintf(sig, sizeof sig, "%d dBm", (int)lroundf(n->rssi.value));
+    lv_obj_t *db = lv_label_create(r);
+    lv_obj_set_width(db, 76);
+    lv_obj_set_style_text_align(db, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    lv_label_set_text(db, sig);
+    lv_obj_set_style_text_font(db, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(db, lv_color_hex(0x8b949e), LV_PART_MAIN);
+
+    lv_obj_t *bars = lv_label_create(r);
+    lv_obj_set_width(bars, 26);
+    lv_obj_set_style_text_align(bars, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    lv_label_set_text(bars, wifi_bars(n->rssi.value));
+    lv_obj_set_style_text_font(bars, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(bars, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+}
+
+void settings_wifi_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = settings_detail_root(root);
+    radio_switch(c, D_WIFI, OS_RADIO_WIFI, settings_rd_wifi);
+
+    /* The networks around you, which the scanner already has whichever mode
+     * the co-processor is in. Joining one needs credentials and the hosted
+     * stack, neither of which exists yet — so this lists what is really there
+     * and does not offer a button that would do nothing. */
+    const scan_net_table_t *t = svc_scan_networks();
+    for (size_t i = 0; i < t->n && i < 16; i++) net_row(c, &t->e[i]);
+    radio_note(c, settings_d(D_WIFI_NOTE));
+    settings_mirror_start(c);
+}
+
+void settings_bt_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = settings_detail_root(root);
+    radio_switch(c, D_BT, OS_RADIO_BT, settings_rd_bt);
+    radio_note(c, settings_d(D_BT_NOTE));
+
+    /* The tracker watch lives here rather than in its own section: it is a
+     * watch over the Bluetooth scan, and it is where somebody looking for
+     * "why did my device warn me about a tag" would go. */
+    lv_obj_t *c2 = settings_card(root);
+    lv_obj_t *row = settings_row(c2, settings_d(D_TRACKERS));
+    lv_obj_t *sw = lv_switch_create(row);
+    lv_obj_add_event_cb(sw, trackers_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    settings_mirror_add(sw, MIRROR_SWITCH, settings_rd_trk);
+    radio_note(root, settings_d(D_TRACKERS_NOTE));
+
+    settings_mirror_start(c);
+}
+
+void settings_rid_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = settings_detail_root(root);
+    radio_switch(c, D_RID_BG, OS_RADIO_RID, settings_rd_rid);
+    radio_note(c, settings_d(D_RID_NOTE));
+    settings_mirror_start(c);
+}
+
+void settings_mesh_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = settings_detail_root(root);
+    radio_switch(c, D_MESH_BG, OS_RADIO_MESH, settings_rd_mesh);
+    radio_note(c, settings_d(D_MESH_NOTE));
+    settings_mirror_start(c);
+}
+

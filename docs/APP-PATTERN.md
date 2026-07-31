@@ -88,14 +88,55 @@ NVS directly — NVS cannot tell "never set" from "set to 0" without checking th
 return code, and getting that wrong means a factory-fresh device silently does
 not listen for aircraft.
 
-`os_core`'s status tick watches all four radios together and starts or stops
+`os_core`'s gates_tick watches all four radios together and starts or stops
 `svc_scan` on the change, sending you Home if the app you are in has lost every
 radio it accepts. An app must never start or stop the service itself; a map has
 no business switching a radio on.
 
 If you add a fifth gate, it belongs in the same three places the existing ones
-are: `os_app_open()`, the launcher's `gated` expression, and `status_tick()`'s
-transition watch in `os_core.c`.
+are: `os_app_open()`, the launcher's `gated` expression, and `gates_tick()` in
+`os_core.c`.
+
+### The registration seam
+
+Five things in this codebase are wired the same way, and the sixth should be
+too: **the OS owns the timing, the app owns the words.**
+
+```c
+/* app_remoteid.c */
+void app_remoteid_register(void)
+{
+    os_app_register(&REMOTEID_APP);
+    os_core_set_aircraft_notifier(announce);   /* ← the seam */
+}
+```
+
+| Setter | Who calls it | What the app supplies |
+|---|---|---|
+| `os_notify_set_provider` | os_core | how to resolve an app's icon, colour, name |
+| `os_notify_set_header_builder` | os_core | the control centre inside the shade |
+| `app_maps_set_detail_handler` | app_remoteid | the way back from the map card to the aircraft detail |
+| `os_core_set_aircraft_notifier` | app_remoteid | "New aircraft", in six languages |
+| `os_core_set_tracker_notifier` | app_ble | "A tag has followed you", and the limitation beside it |
+| `os_core_add_tick` | any service | periodic work, run once a second |
+
+**Why a seam and not a direct call.** Two reasons, and both are load-bearing:
+
+1. **It breaks a dependency cycle.** `app_remoteid` includes `app_maps.h` to
+   hand an aircraft over; the map needing a way back would close the loop. The
+   edge already runs one way, so the other direction registers.
+2. **The event fires while the app is closed.** A new aircraft must notify
+   whether or not Remote ID is on screen. os_core has the tick and no string
+   table; the app has the strings and no timing. Neither half works alone.
+
+**The convention**, so the sixth does not invent a sixth spelling:
+
+- Named `<owner>_set_<thing>_<role>` — `role` is `handler` for something asked
+  of the app, `notifier` for something told to it.
+- Installed in the app's `*_register()`, never in `on_create` — an app that has
+  never been opened still has to answer.
+- The owner does nothing if nobody registered. Every one of these is optional,
+  and the OS must run with the app absent.
 
 ### Registering
 

@@ -249,7 +249,11 @@ def check_table(path: Path, src: str, name: str, dim_name: str, after: int):
     else:
         size, ids = enum_size(src, dim_name), enum_members(src, dim_name)
         if size is None:
-            for h in ROOT.glob("components/*/include/*.h"):
+            # include/ first, then the component root: a table's ids may live
+            # in a header that is deliberately NOT public (app_settings keeps
+            # its detail-screen ids in settings_internal.h).
+            for h in list(ROOT.glob("components/*/include/*.h")) + \
+                     list(ROOT.glob("components/*/*.h")):
                 hs = strip_comments(h.read_text(encoding="utf-8"))
                 size, ids = enum_size(hs, dim_name), enum_members(hs, dim_name)
                 if size is not None:

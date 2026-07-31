@@ -1,0 +1,77 @@
+/*
+ * Shared inside app_settings only. Not a public API — nothing outside this
+ * component may include it.
+ *
+ * app_settings.c had grown to 1 851 lines holding eighteen detail screens, two
+ * string tables and the mirroring machinery. The connections group — the five
+ * radios, the network list and the tracker watch — is the newest and most
+ * self-contained third of it, so it moved out. This header is the seam.
+ */
+#pragma once
+
+#include "lvgl.h"
+#include "os_i18n.h"
+#include "os_svc.h"
+
+/* The detail screens' string ids. Shared because both files draw rows from the
+ * same table — settings_d() resolves them. */
+enum {
+    D_CLOCK24, D_TIMEZONE, D_DATEFMT, D_WEEKSTART, D_WK_AUTO, D_BAT_STATUS, D_CHARGING, D_DISCHARGING,
+    D_FULL, D_LEVEL, D_HEALTH, D_CYCLES, D_TOFULL, D_TOEMPTY, D_LASTFULL,
+    D_UNKNOWN, D_BAT_NA, D_RESET_WARN, D_RESET_BTN, D_RESET_CONFIRM,
+    D_SD_NONE, D_SD_TOTAL, D_SD_USED, D_SD_FREE,
+    D_GPS_EN, D_CONS, D_RATE, D_RESTART, D_HOT, D_WARM, D_COLD, D_GNSS_STATE,
+    D_TILE_SRC, D_TILE_NONE, D_TILE_USED, D_TILE_HINT,
+    D_VOLUME, D_RINGER, D_R_SOUND, D_R_VIB, D_R_SIL, D_HAPTIC, D_HAPTIC_KEYS,
+    D_HAPTIC_STR, D_NO_HAPTIC, D_ROTLOCK, D_RID_BG, D_MESH_BG,
+    D_WIFI, D_BT, D_AIRPLANE, D_RADIO_NOTE,
+    D_WIFI_NOTE, D_BT_NOTE, D_RID_NOTE, D_MESH_NOTE,
+    D_TRACKERS, D_TRACKERS_NOTE,
+    D_SIGNAL, D_NOW, D_LAST60, D_NET, D_SECURITY, D_CHANNEL, D_BAND,
+    D_PHY, D_BSSID, D_SEEN_SINCE, D_BEACONS, D_HIDDEN, D_OPEN_NET,
+    D_JOIN_LATER,
+    D_DL, D_DL_URL, D_DL_KEY, D_DL_STATS, D_DL_NOTE, D_CLEAR, D_CLEAR_OK, D_COUNT
+};
+
+/* --- the shell's layout vocabulary, so a screen looks like the others --- */
+
+lv_obj_t *settings_card(lv_obj_t *root);
+/* A screen's scrollable root, with its first card already made. */
+lv_obj_t *settings_detail_root(lv_obj_t *root);
+/* A row with a label on the left; the caller adds the control on the right. */
+lv_obj_t *settings_row(lv_obj_t *card, const char *label);
+/* A row whose right-hand side is just text. */
+void      settings_info_row(lv_obj_t *card, const char *k, const char *v);
+/* A small heading above a card. */
+void      settings_group_head(lv_obj_t *root, const char *text);
+/* The detail-screen string table (DSTR). */
+const char *settings_d(int id);
+
+/* --- mirroring: keeping a screen honest while the shade is over it ---
+ *
+ * Every tile and slider in the control centre has a twin on some Settings
+ * screen, and the shade opens OVER that screen. A widget that read its value
+ * once sits there showing the old position while the tile above says the
+ * opposite. A screen registers what it mirrors; one timer puts them right.
+ */
+typedef enum { MIRROR_SWITCH, MIRROR_SLIDER, MIRROR_DROPDOWN } mirror_kind_t;
+
+void settings_mirror_add(lv_obj_t *obj, mirror_kind_t kind, int (*read)(void));
+/* Call once per screen, after its widgets exist. `parent`'s deletion tears the
+ * mirroring down. */
+void settings_mirror_start(lv_obj_t *parent);
+
+/* --- the connections screens, built in settings_radios.c --- */
+
+void settings_wifi_detail(lv_obj_t *root);
+void settings_bt_detail(lv_obj_t *root);
+void settings_rid_detail(lv_obj_t *root);
+void settings_mesh_detail(lv_obj_t *root);
+void settings_airplane_cb(lv_event_t *e);
+/* Readers the connections screens mirror against. */
+int settings_rd_rid(void);
+int settings_rd_wifi(void);
+int settings_rd_bt(void);
+int settings_rd_mesh(void);
+int settings_rd_air(void);
+int settings_rd_trk(void);

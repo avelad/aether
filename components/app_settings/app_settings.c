@@ -5,6 +5,8 @@
 #include "aether_font.h"
 #include "app_settings.h"
 
+#include "settings_internal.h"
+
 #include <stdint.h>
 #include <math.h>
 #include <stdio.h>
@@ -117,23 +119,6 @@ static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
 };
 
 /* Detail-only strings for the new Date & time / Battery / Reset screens. */
-enum {
-    D_CLOCK24, D_TIMEZONE, D_DATEFMT, D_WEEKSTART, D_WK_AUTO, D_BAT_STATUS, D_CHARGING, D_DISCHARGING,
-    D_FULL, D_LEVEL, D_HEALTH, D_CYCLES, D_TOFULL, D_TOEMPTY, D_LASTFULL,
-    D_UNKNOWN, D_BAT_NA, D_RESET_WARN, D_RESET_BTN, D_RESET_CONFIRM,
-    D_SD_NONE, D_SD_TOTAL, D_SD_USED, D_SD_FREE,
-    D_GPS_EN, D_CONS, D_RATE, D_RESTART, D_HOT, D_WARM, D_COLD, D_GNSS_STATE,
-    D_TILE_SRC, D_TILE_NONE, D_TILE_USED, D_TILE_HINT,
-    D_VOLUME, D_RINGER, D_R_SOUND, D_R_VIB, D_R_SIL, D_HAPTIC, D_HAPTIC_KEYS,
-    D_HAPTIC_STR, D_NO_HAPTIC, D_ROTLOCK, D_RID_BG, D_MESH_BG,
-    D_WIFI, D_BT, D_AIRPLANE, D_RADIO_NOTE,
-    D_WIFI_NOTE, D_BT_NOTE, D_RID_NOTE, D_MESH_NOTE,
-    D_TRACKERS, D_TRACKERS_NOTE,
-    D_SIGNAL, D_NOW, D_LAST60, D_NET, D_SECURITY, D_CHANNEL, D_BAND,
-    D_PHY, D_BSSID, D_SEEN_SINCE, D_BEACONS, D_HIDDEN, D_OPEN_NET,
-    D_JOIN_LATER,
-    D_DL, D_DL_URL, D_DL_KEY, D_DL_STATS, D_DL_NOTE, D_CLEAR, D_CLEAR_OK, D_COUNT
-};
 static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
     [OS_LANG_EN] = {[D_CLOCK24] = "24-hour clock", [D_TIMEZONE] = "Time zone", [D_DATEFMT] = "Date format", [D_WEEKSTART] = "First day of week", [D_WK_AUTO] = "Automatic", [D_BAT_STATUS] = "Status",
                     [D_CHARGING] = "Charging", [D_DISCHARGING] = "On battery", [D_FULL] = "Full", [D_LEVEL] = "Charge", [D_HEALTH] = "Health", [D_CYCLES] = "Cycles",
@@ -257,7 +242,7 @@ static const char *const DSTR[OS_LANG_COUNT][D_COUNT] = {
                     [D_DL_NOTE] = "As descargas têm de servir JPEG: não há descodificador PNG por hardware, por isso uma descarga PNG é rejeitada. Os mosaicos PNG que já estejam no cartão continuam a ser desenhados, por software e devagar. A descarga fica desligada até indicares um URL que tenhas direito a usar.",
                     [D_CLEAR] = "Apagar mosaicos em cache", [D_CLEAR_OK] = "Toca novamente para apagar"},
 };
-static const char *D(int id)
+const char *settings_d(int id)
 {
     const char *s = DSTR[os_i18n_lang()][id];
     return s ? s : DSTR[OS_LANG_EN][id];
@@ -279,7 +264,7 @@ static const uint32_t HOME_SWATCHES[] = {
 
 /* --- shared layout helpers --- */
 
-static lv_obj_t *make_card(lv_obj_t *root)
+lv_obj_t *settings_card(lv_obj_t *root)
 {
     lv_obj_t *c = lv_obj_create(root);
     lv_obj_set_width(c, LV_PCT(100));
@@ -295,7 +280,7 @@ static lv_obj_t *make_card(lv_obj_t *root)
     return c;
 }
 
-static lv_obj_t *ctl_row(lv_obj_t *card, const char *label)
+lv_obj_t *settings_row(lv_obj_t *card, const char *label)
 {
     lv_obj_t *r = lv_obj_create(card);
     lv_obj_set_width(r, LV_PCT(100));
@@ -314,7 +299,7 @@ static lv_obj_t *ctl_row(lv_obj_t *card, const char *label)
     return r;
 }
 
-static lv_obj_t *detail_root(lv_obj_t *root)
+lv_obj_t *settings_detail_root(lv_obj_t *root)
 {
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 14, LV_PART_MAIN);
@@ -323,7 +308,7 @@ static lv_obj_t *detail_root(lv_obj_t *root)
      * nothing -- in portrait the content happened to fit and nobody noticed. */
     lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
-    return make_card(root);
+    return settings_card(root);
 }
 
 static void join_labels(char *dst, size_t cap, const char *const *items, int n)
@@ -389,7 +374,6 @@ static void swatch_cb(lv_event_t *e)
  * A screen registers what it mirrors and one timer puts them right. Writing is
  * untouched — this only ever reads the truth and moves the widget to match.
  */
-typedef enum { MIRROR_SWITCH, MIRROR_SLIDER, MIRROR_DROPDOWN } mirror_kind_t;
 
 typedef struct {
     lv_obj_t     *obj;
@@ -440,7 +424,7 @@ static void mirror_gone(lv_event_t *e)
 
 /* Call once per detail screen, after its widgets exist. `parent` is the screen
  * whose deletion tears the mirroring down. */
-static void mirror_start(lv_obj_t *parent)
+void settings_mirror_start(lv_obj_t *parent)
 {
     if (s_mirror_n == 0) return;
     mirror_apply(NULL);                    /* right from the first frame */
@@ -448,19 +432,23 @@ static void mirror_start(lv_obj_t *parent)
     lv_obj_add_event_cb(parent, mirror_gone, LV_EVENT_DELETE, NULL);
 }
 
-static void mirror_add(lv_obj_t *obj, mirror_kind_t kind, int (*read)(void))
+void settings_mirror_add(lv_obj_t *obj, mirror_kind_t kind, int (*read)(void))
 {
     if (s_mirror_n >= MIRROR_MAX) return;
     s_mirror[s_mirror_n++] = (mirror_t){obj, kind, read};
 }
 
 /* Readers. Each returns what the widget should be showing right now. */
-static int rd_rid(void)    { return os_radio_on(OS_RADIO_RID); }
-static int rd_mesh(void)   { return os_radio_on(OS_RADIO_MESH); }
-static int rd_wifi(void)   { return os_radio_on(OS_RADIO_WIFI); }
-static int rd_bt(void)     { return os_radio_on(OS_RADIO_BT); }
-static int rd_air(void)    { return os_airplane(); }
-static int rd_trk(void)    { return os_svc_enabled(OS_SVC_TRACKERS, OS_SVC_TRACKERS_DFLT); }
+
+/* Readers the connections screens mirror against. They live here with the rest
+ * of the table because settings_radios.c is the only other caller. */
+int settings_rd_rid(void)  { return os_radio_on(OS_RADIO_RID); }
+int settings_rd_wifi(void) { return os_radio_on(OS_RADIO_WIFI); }
+int settings_rd_bt(void)   { return os_radio_on(OS_RADIO_BT); }
+int settings_rd_mesh(void) { return os_radio_on(OS_RADIO_MESH); }
+int settings_rd_air(void)  { return os_airplane(); }
+int settings_rd_trk(void)  { return os_svc_enabled(OS_SVC_TRACKERS, OS_SVC_TRACKERS_DFLT); }
+
 static int rd_bright(void) { return os_power_brightness(); }
 static int rd_rotlock(void){ return os_ui_rotation_locked(); }
 static int rd_volume(void) { return os_audio_volume(); }
@@ -469,17 +457,17 @@ static int rd_gps(void)    { return svc_gnss_enabled(); }
 
 static void display_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = detail_root(root);
+    lv_obj_t *c = settings_detail_root(root);
 
-    lv_obj_t *br = ctl_row(c, T(T_BRIGHTNESS));
+    lv_obj_t *br = settings_row(c, T(T_BRIGHTNESS));
     lv_obj_t *slider = lv_slider_create(br);
     lv_obj_set_width(slider, 150);
     lv_slider_set_range(slider, 5, 100);
     lv_slider_set_value(slider, os_power_brightness(), LV_ANIM_OFF);
     lv_obj_add_event_cb(slider, brightness_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    mirror_add(slider, MIRROR_SLIDER, rd_bright);
+    settings_mirror_add(slider, MIRROR_SLIDER, rd_bright);
 
-    lv_obj_t *to = ctl_row(c, T(T_SCREEN_OFF));
+    lv_obj_t *to = settings_row(c, T(T_SCREEN_OFF));
     lv_obj_t *dd = lv_dropdown_create(to);
     lv_obj_set_width(dd, 130);
     char opts[128];
@@ -490,7 +478,7 @@ static void display_detail(lv_obj_t *root)
     }
     lv_obj_add_event_cb(dd, timeout_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *ro = ctl_row(c, T(T_ROTATION));
+    lv_obj_t *ro = settings_row(c, T(T_ROTATION));
     lv_obj_t *rot = lv_dropdown_create(ro);
     lv_obj_set_width(rot, 130);
     char ropts[48];
@@ -501,18 +489,18 @@ static void display_detail(lv_obj_t *root)
     }
     lv_obj_add_event_cb(rot, rotation_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *lr = ctl_row(c, D(D_ROTLOCK));
+    lv_obj_t *lr = settings_row(c, settings_d(D_ROTLOCK));
     lv_obj_t *lsw = lv_switch_create(lr);
     lv_obj_add_event_cb(lsw, rotlock_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    mirror_add(lsw, MIRROR_SWITCH, rd_rotlock);
+    settings_mirror_add(lsw, MIRROR_SWITCH, rd_rotlock);
 
-    mirror_start(c);
+    settings_mirror_start(c);
 }
 
 static void home_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = detail_root(root);
-    lv_obj_t *r = ctl_row(c, T(T_HOME_BG));
+    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *r = settings_row(c, T(T_HOME_BG));
     lv_obj_t *sw = lv_obj_create(r);
     lv_obj_set_size(sw, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(sw, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -546,8 +534,8 @@ static void banner_cb(lv_event_t *e)
 
 static void notifs_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = detail_root(root);
-    lv_obj_t *r = ctl_row(c, T(T_BANNER));
+    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *r = settings_row(c, T(T_BANNER));
 
     lv_obj_t *dd = lv_dropdown_create(r);
     lv_obj_set_width(dd, 150);
@@ -575,8 +563,8 @@ static void notifs_detail(lv_obj_t *root)
 
 static void language_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = detail_root(root);
-    lv_obj_t *r = ctl_row(c, T(T_LANGUAGE));
+    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_t *r = settings_row(c, T(T_LANGUAGE));
     lv_obj_t *lang = lv_dropdown_create(r);
     lv_obj_set_width(lang, 150);
     char lopts[128];
@@ -586,9 +574,9 @@ static void language_detail(lv_obj_t *root)
     lv_obj_add_event_cb(lang, language_cb, LV_EVENT_VALUE_CHANGED, NULL);
 }
 
-static void info_row(lv_obj_t *c, const char *k, const char *v)
+void settings_info_row(lv_obj_t *c, const char *k, const char *v)
 {
-    lv_obj_t *r = ctl_row(c, k);
+    lv_obj_t *r = settings_row(c, k);
     lv_obj_t *val = lv_label_create(r);
     lv_label_set_text(val, v);
     lv_obj_set_style_text_color(val, lv_color_hex(0x7d8590), LV_PART_MAIN);
@@ -613,10 +601,10 @@ static void name_save_cb(lv_event_t *e)
 static void about_detail(lv_obj_t *root)
 {
     const board_info_t *bi = board_info();
-    lv_obj_t *c = detail_root(root);
+    lv_obj_t *c = settings_detail_root(root);
     char line[48];
 
-    lv_obj_t *nr = ctl_row(c, T(T_DEVNAME));
+    lv_obj_t *nr = settings_row(c, T(T_DEVNAME));
     s_name_ta = lv_textarea_create(nr);
     lv_obj_set_width(s_name_ta, 180);
     lv_textarea_set_one_line(s_name_ta, true);
@@ -637,11 +625,11 @@ static void about_detail(lv_obj_t *root)
     lv_obj_set_width(hn, LV_PCT(100));
     lv_obj_set_style_text_color(hn, lv_color_hex(0x7d8590), LV_PART_MAIN);
 
-    info_row(c, T(T_MODEL), bi->model);
+    settings_info_row(c, T(T_MODEL), bi->model);
     snprintf(line, sizeof(line), "%dx%d", bi->screen_w, bi->screen_h);
-    info_row(c, T(T_SCREENRES), line);
-    info_row(c, "microSD", bi->sd_mounted ? "mounted" : "-");
-    info_row(c, "Firmware", "Aether (Phase 1)");
+    settings_info_row(c, T(T_SCREENRES), line);
+    settings_info_row(c, "microSD", bi->sd_mounted ? "mounted" : "-");
+    settings_info_row(c, "Firmware", "Aether (Phase 1)");
 }
 
 #define PIN_LEN 6
@@ -766,9 +754,9 @@ static void pin_clear_cb(lv_event_t *e)
 }
 static void lock_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = detail_root(root);
+    lv_obj_t *c = settings_detail_root(root);
 
-    lv_obj_t *er = ctl_row(c, T(T_LOCK_EN));
+    lv_obj_t *er = settings_row(c, T(T_LOCK_EN));
     lv_obj_t *sw = lv_switch_create(er);
     if (os_lock_enabled()) lv_obj_add_state(sw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw, lock_en_cb, LV_EVENT_VALUE_CHANGED, NULL);
@@ -815,17 +803,17 @@ static void lock_detail(lv_obj_t *root)
 
 static void network_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = detail_root(root);
+    lv_obj_t *c = settings_detail_root(root);
     if (!svc_net_available()) {
-        info_row(c, "Ethernet", T(T_NET_NA));
+        settings_info_row(c, "Ethernet", T(T_NET_NA));
         return;
     }
     net_status_t st;
     svc_net_get(&st);
-    info_row(c, "Ethernet", st.connected ? T(T_NET_CONN) : "...");
-    info_row(c, "IP", st.connected ? st.ip : "-");
-    info_row(c, T(T_GATEWAY), st.connected ? st.gw : "-");
-    info_row(c, T(T_NETMASK), st.connected ? st.netmask : "-");
+    settings_info_row(c, "Ethernet", st.connected ? T(T_NET_CONN) : "...");
+    settings_info_row(c, "IP", st.connected ? st.ip : "-");
+    settings_info_row(c, T(T_GATEWAY), st.connected ? st.gw : "-");
+    settings_info_row(c, T(T_NETMASK), st.connected ? st.netmask : "-");
 }
 
 /* --- date & time detail --- */
@@ -856,14 +844,14 @@ static void weekstart_cb(lv_event_t *e)
 }
 static void datetime_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = detail_root(root);
+    lv_obj_t *c = settings_detail_root(root);
 
-    lv_obj_t *cr = ctl_row(c, D(D_CLOCK24));
+    lv_obj_t *cr = settings_row(c, settings_d(D_CLOCK24));
     lv_obj_t *sw = lv_switch_create(cr);
     if (os_time_is_24h()) lv_obj_add_state(sw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw, clock24_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *tr = ctl_row(c, D(D_TIMEZONE));
+    lv_obj_t *tr = settings_row(c, settings_d(D_TIMEZONE));
     lv_obj_t *tz = lv_dropdown_create(tr);
     lv_obj_set_width(tz, 150);
     char zopts[512];
@@ -881,14 +869,14 @@ static void datetime_detail(lv_obj_t *root)
     }
     lv_obj_add_event_cb(tz, tz_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *dr = ctl_row(c, D(D_DATEFMT));
+    lv_obj_t *dr = settings_row(c, settings_d(D_DATEFMT));
     lv_obj_t *df = lv_dropdown_create(dr);
     lv_obj_set_width(df, 150);
     lv_dropdown_set_options(df, "31/12/2026\n12/31/2026\n2026-12-31\n31 Dec 2026");
     lv_dropdown_set_selected(df, (uint32_t)os_time_date_fmt());
     lv_obj_add_event_cb(df, datefmt_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *wr = ctl_row(c, D(D_WEEKSTART));
+    lv_obj_t *wr = settings_row(c, settings_d(D_WEEKSTART));
     lv_obj_t *ws = lv_dropdown_create(wr);
     lv_obj_set_width(ws, 150);
     char wopts[160];
@@ -903,7 +891,7 @@ static void datetime_detail(lv_obj_t *root)
     strlcpy(sun, os_time_weekday_name(6), sizeof(sun));
     if (mon[0] >= 'a' && mon[0] <= 'z') mon[0] = (char)(mon[0] - 'a' + 'A');
     if (sun[0] >= 'a' && sun[0] <= 'z') sun[0] = (char)(sun[0] - 'a' + 'A');
-    snprintf(wopts, sizeof(wopts), "%s\n%s\n%s", D(D_WK_AUTO), mon, sun);
+    snprintf(wopts, sizeof(wopts), "%s\n%s\n%s", settings_d(D_WK_AUTO), mon, sun);
     lv_dropdown_set_options(ws, wopts);
     int pref = os_time_week_start_pref();
     lv_dropdown_set_selected(ws, pref == 0 ? 1 : (pref == 6 ? 2 : 0));
@@ -932,33 +920,33 @@ static int64_t battery_last_full(void)
 
 static void battery_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = detail_root(root);
+    lv_obj_t *c = settings_detail_root(root);
 
     board_battery_t b;
     if (!board_battery_read(&b) || !b.present) {
-        info_row(c, D(D_BAT_STATUS), D(D_BAT_NA));
+        settings_info_row(c, settings_d(D_BAT_STATUS), settings_d(D_BAT_NA));
         return;
     }
 
     char v[40];
-    const char *status = b.full ? D(D_FULL) : (b.charging ? D(D_CHARGING) : D(D_DISCHARGING));
-    info_row(c, D(D_BAT_STATUS), status);
+    const char *status = b.full ? settings_d(D_FULL) : (b.charging ? settings_d(D_CHARGING) : settings_d(D_DISCHARGING));
+    settings_info_row(c, settings_d(D_BAT_STATUS), status);
 
     snprintf(v, sizeof(v), "%d%%", b.percent);
-    info_row(c, D(D_LEVEL), v);
+    settings_info_row(c, settings_d(D_LEVEL), v);
 
     fmt_minutes(b.minutes_left, v, sizeof(v));
-    info_row(c, b.charging ? D(D_TOFULL) : D(D_TOEMPTY), v);
+    settings_info_row(c, b.charging ? settings_d(D_TOFULL) : settings_d(D_TOEMPTY), v);
 
-    if (b.health >= 0) { snprintf(v, sizeof(v), "%d%%", b.health); info_row(c, D(D_HEALTH), v); }
-    if (b.cycles >= 0) { snprintf(v, sizeof(v), "%d", b.cycles);   info_row(c, D(D_CYCLES), v); }
+    if (b.health >= 0) { snprintf(v, sizeof(v), "%d%%", b.health); settings_info_row(c, settings_d(D_HEALTH), v); }
+    if (b.cycles >= 0) { snprintf(v, sizeof(v), "%d", b.cycles);   settings_info_row(c, settings_d(D_CYCLES), v); }
 
     int64_t ts = battery_last_full();
     if (ts > 1700000000) {
         os_time_stamp((long long)ts, v, sizeof(v));  /* follows the chosen date format */
-        info_row(c, D(D_LASTFULL), v);
+        settings_info_row(c, settings_d(D_LASTFULL), v);
     } else {
-        info_row(c, D(D_LASTFULL), D(D_UNKNOWN));
+        settings_info_row(c, settings_d(D_LASTFULL), settings_d(D_UNKNOWN));
     }
 }
 
@@ -975,14 +963,14 @@ static void reset_do_cb(lv_event_t *e)
     }
     lv_obj_add_state(btn, LV_STATE_USER_1);          /* first tap: arm */
     lv_obj_set_style_bg_color(btn, lv_color_hex(0xda3633), LV_PART_MAIN);
-    lv_label_set_text(lbl, D(D_RESET_CONFIRM));
+    lv_label_set_text(lbl, settings_d(D_RESET_CONFIRM));
 }
 static void reset_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = detail_root(root);
+    lv_obj_t *c = settings_detail_root(root);
 
     lv_obj_t *warn = lv_label_create(c);
-    lv_label_set_text(warn, D(D_RESET_WARN));
+    lv_label_set_text(warn, settings_d(D_RESET_WARN));
     lv_label_set_long_mode(warn, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(warn, LV_PCT(100));
     lv_obj_set_style_text_color(warn, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
@@ -994,7 +982,7 @@ static void reset_detail(lv_obj_t *root)
     lv_obj_set_style_radius(btn, 10, LV_PART_MAIN);
     lv_obj_add_event_cb(btn, reset_do_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *bl = lv_label_create(btn);
-    lv_label_set_text_fmt(bl, "%s  %s", LV_SYMBOL_TRASH, D(D_RESET_BTN));
+    lv_label_set_text_fmt(bl, "%s  %s", LV_SYMBOL_TRASH, settings_d(D_RESET_BTN));
     lv_obj_center(bl);
 }
 
@@ -1009,16 +997,16 @@ static void gb(uint64_t bytes, char *out, size_t n)
 
 static void storage_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = detail_root(root);
+    lv_obj_t *c = settings_detail_root(root);
     uint64_t total = 0, freeb = 0;
     if (!board_sd_usage(&total, &freeb)) {
-        info_row(c, "microSD", D(D_SD_NONE));
+        settings_info_row(c, "microSD", settings_d(D_SD_NONE));
         return;
     }
     char v[32];
-    gb(total, v, sizeof(v));            info_row(c, D(D_SD_TOTAL), v);
-    gb(total - freeb, v, sizeof(v));    info_row(c, D(D_SD_USED), v);
-    gb(freeb, v, sizeof(v));            info_row(c, D(D_SD_FREE), v);
+    gb(total, v, sizeof(v));            settings_info_row(c, settings_d(D_SD_TOTAL), v);
+    gb(total - freeb, v, sizeof(v));    settings_info_row(c, settings_d(D_SD_USED), v);
+    gb(freeb, v, sizeof(v));            settings_info_row(c, settings_d(D_SD_FREE), v);
 
     lv_obj_t *bar = lv_bar_create(c);
     lv_obj_set_width(bar, LV_PCT(100));
@@ -1057,371 +1045,54 @@ static void haptic_str_cb(lv_event_t *e)
 
 static void sound_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = detail_root(root);
+    lv_obj_t *c = settings_detail_root(root);
 
-    lv_obj_t *vr = ctl_row(c, D(D_VOLUME));
+    lv_obj_t *vr = settings_row(c, settings_d(D_VOLUME));
     lv_obj_t *vol = lv_slider_create(vr);
     lv_obj_set_width(vol, 150);
     lv_slider_set_range(vol, 0, 100);
     lv_slider_set_value(vol, os_audio_volume(), LV_ANIM_OFF);
     lv_obj_add_event_cb(vol, volume_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    mirror_add(vol, MIRROR_SLIDER, rd_volume);
+    settings_mirror_add(vol, MIRROR_SLIDER, rd_volume);
 
-    lv_obj_t *rr = ctl_row(c, D(D_RINGER));
+    lv_obj_t *rr = settings_row(c, settings_d(D_RINGER));
     lv_obj_t *rd = lv_dropdown_create(rr);
     lv_obj_set_width(rd, 130);
     char opts[64];
-    snprintf(opts, sizeof(opts), "%s\n%s\n%s", D(D_R_SOUND), D(D_R_VIB), D(D_R_SIL));
+    snprintf(opts, sizeof(opts), "%s\n%s\n%s", settings_d(D_R_SOUND), settings_d(D_R_VIB), settings_d(D_R_SIL));
     lv_dropdown_set_options(rd, opts);
     lv_dropdown_set_selected(rd, (uint32_t)os_audio_ringer());
     lv_obj_add_event_cb(rd, ringer_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    mirror_add(rd, MIRROR_DROPDOWN, rd_ringer);
+    settings_mirror_add(rd, MIRROR_DROPDOWN, rd_ringer);
 
     /* No early return here: the haptic rows are what is absent, not the rest of
      * the screen. It used to `return`, which quietly skipped everything added
-     * below it — mirror_start() among them, so the volume and ringer stopped
+     * below it — settings_mirror_start() among them, so the volume and ringer stopped
      * following the control centre on any device without an actuator. */
     if (!os_haptic_available()) {
-        info_row(c, D(D_HAPTIC), D(D_NO_HAPTIC));
-        mirror_start(c);
+        settings_info_row(c, settings_d(D_HAPTIC), settings_d(D_NO_HAPTIC));
+        settings_mirror_start(c);
         return;
     }
 
-    lv_obj_t *hr = ctl_row(c, D(D_HAPTIC));
+    lv_obj_t *hr = settings_row(c, settings_d(D_HAPTIC));
     lv_obj_t *hsw = lv_switch_create(hr);
     if (os_haptic_enabled()) lv_obj_add_state(hsw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(hsw, haptic_en_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *kr = ctl_row(c, D(D_HAPTIC_KEYS));
+    lv_obj_t *kr = settings_row(c, settings_d(D_HAPTIC_KEYS));
     lv_obj_t *ksw = lv_switch_create(kr);
     if (os_haptic_keys_enabled()) lv_obj_add_state(ksw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(ksw, haptic_keys_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *sr = ctl_row(c, D(D_HAPTIC_STR));
+    lv_obj_t *sr = settings_row(c, settings_d(D_HAPTIC_STR));
     lv_obj_t *str = lv_slider_create(sr);
     lv_obj_set_width(str, 150);
     lv_slider_set_range(str, 0, 100);
     lv_slider_set_value(str, os_haptic_strength(), LV_ANIM_OFF);
     lv_obj_add_event_cb(str, haptic_str_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    mirror_start(c);
-}
-
-/* --- background services (the control centre's other two toggles) --- */
-
-/* One handler for the four radios. os_radio_set() owns the exclusion rule —
- * the C6 runs one mode — so the switch you did not touch moves on its own, and
- * the mirror timer is what makes it visible without rebuilding the screen. */
-static void radio_cb(lv_event_t *e)
-{
-    os_radio_t r = (os_radio_t)(uintptr_t)lv_event_get_user_data(e);
-    os_radio_set(r, lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
-}
-static void trackers_cb(lv_event_t *e)
-{
-    os_svc_set_enabled(OS_SVC_TRACKERS,
-                       lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
-}
-static void airplane_cb(lv_event_t *e)
-{
-    os_airplane_set(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
-}
-
-/* One screen per radio, the way a phone does it, instead of a single
- * "Background services" list. Each is now a place a radio's own settings can
- * grow into — Wi-Fi wants a network list and a password, Meshtastic wants a
- * region and a channel — which the one shared screen had nowhere to put. */
-
-static void radio_switch(lv_obj_t *c, int label, os_radio_t r, int (*read)(void))
-{
-    lv_obj_t *row = ctl_row(c, D(label));
-    lv_obj_t *sw = lv_switch_create(row);
-    lv_obj_add_event_cb(sw, radio_cb, LV_EVENT_VALUE_CHANGED,
-                        (void *)(uintptr_t)r);
-    mirror_add(sw, MIRROR_SWITCH, read);
-}
-
-static void radio_note(lv_obj_t *c, const char *text)
-{
-    lv_obj_t *n = lv_label_create(c);
-    lv_label_set_text(n, text);
-    lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(n, LV_PCT(100));
-    lv_obj_set_style_text_color(n, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(n, 10, LV_PART_MAIN);
-}
-
-/* Signal as bars, because dBm is a logarithmic scale most people cannot place.
- * The thresholds are the usual Wi-Fi ones: -55 is excellent, -67 is the floor
- * for video, -75 is workable, -85 is barely there. */
-static const char *wifi_bars(float dbm)
-{
-    if (dbm >= -55.0f) return AETHER_SYM_WIFI_4;
-    if (dbm >= -67.0f) return AETHER_SYM_WIFI_3;
-    if (dbm >= -75.0f) return AETHER_SYM_WIFI_2;
-    if (dbm >= -85.0f) return AETHER_SYM_WIFI_1;
-    return AETHER_SYM_WIFI_0;
-}
-
-/* One network: name, signal, and whether it will ask for a password.
- *
- * The padlock shows only when there IS one — an open network gets no icon
- * rather than an open padlock, so the eye can find the exceptions. It comes
- * from scan_auth_is_open(), which deliberately keeps OWE out of "open": OWE
- * takes no password but is encrypted, and calling it open would be a lie about
- * the traffic. */
-
-/* ------------------------------------------------- one network, in detail
- *
- * Everything here comes from having LISTENED. The fields that only exist once
- * you are on the network — address, gateway, DNS — are deliberately absent
- * rather than shown as dashes: a column of dashes does not inform, it just
- * looks broken. They arrive with the section that can fill them.
- *
- * There is no "Join" button either. Joining needs the co-processor, which is
- * not fitted, and this codebase's own rule is that a control which cannot work
- * is worse than no control (os_ctrl's screenshot tile follows it too).
- */
-static uint8_t s_net_bssid[6];
-
-static const scan_net_t *net_selected(void)
-{
-    /* Looked up by BSSID every time rather than held as a pointer: the table
-     * is re-sorted and aged under us, so a pointer taken at build time is a
-     * different network a second later, or freed. */
-    const scan_net_table_t *t = svc_scan_networks();
-    for (size_t i = 0; i < t->n; i++)
-        if (memcmp(t->e[i].bssid, s_net_bssid, 6) == 0) return &t->e[i];
-    return NULL;
-}
-
-/* The last minute of signal, drawn rather than tabulated: the shape is the
- * point — whether it is steady, drifting or bouncing — and no three numbers
- * carry that. Scaled to its own min/max, so a flat weak trace still reads as
- * flat instead of as a line at the bottom. */
-static void spark_draw(lv_event_t *ev)
-{
-    lv_obj_t *o = lv_event_get_target(ev);
-    lv_layer_t *layer = lv_event_get_layer(ev);
-    const scan_net_t *n = net_selected();
-    if (!n) return;
-
-    int8_t h[SCAN_HIST_LEN];
-    size_t cnt = scan_net_history(n, h, SCAN_HIST_LEN);
-    if (cnt < 2) return;
-
-    lv_area_t a;
-    lv_obj_get_coords(o, &a);
-    int32_t w = lv_area_get_width(&a), ht = lv_area_get_height(&a);
-
-    int lo = h[0], hi = h[0];
-    for (size_t i = 1; i < cnt; i++) {
-        if (h[i] < lo) lo = h[i];
-        if (h[i] > hi) hi = h[i];
-    }
-    if (hi - lo < 6) { int mid = (hi + lo) / 2; lo = mid - 3; hi = mid + 3; }
-
-    lv_draw_line_dsc_t l;
-    lv_draw_line_dsc_init(&l);
-    l.color = lv_color_hex(0x58a6ff);
-    l.width = 2;
-    l.opa = LV_OPA_COVER;
-    l.round_start = l.round_end = 1;
-    for (size_t i = 1; i < cnt; i++) {
-        float x0 = (float)(i - 1) * (float)w / (float)(cnt - 1);
-        float x1 = (float)i       * (float)w / (float)(cnt - 1);
-        float y0 = (float)ht - (float)(h[i-1] - lo) * (float)ht / (float)(hi - lo);
-        float y1 = (float)ht - (float)(h[i]   - lo) * (float)ht / (float)(hi - lo);
-        l.p1.x = (float)a.x1 + x0; l.p1.y = (float)a.y1 + y0;
-        l.p2.x = (float)a.x1 + x1; l.p2.y = (float)a.y1 + y1;
-        lv_draw_line(layer, &l);
-    }
-}
-
-/* A small heading above a card, so "what the signal is doing" and "what the
- * network is" read as two answers rather than one list of nine rows. */
-static void group_head(lv_obj_t *root, const char *text)
-{
-    lv_obj_t *h = lv_label_create(root);
-    lv_label_set_text(h, text);
-    lv_obj_set_style_text_color(h, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_set_style_pad_left(h, 4, LV_PART_MAIN);
-    lv_obj_set_style_pad_top(h, 6, LV_PART_MAIN);
-}
-
-/* Seconds while that reads naturally, minutes once it does not. A network heard
- * for 2 400 s is one heard for 40 minutes, and only one of those is a fact
- * anybody can hold. */
-static void duration_str(char *out, size_t cap, uint32_t secs)
-{
-    if (secs < 120) snprintf(out, cap, "%lu s", (unsigned long)secs);
-    else            snprintf(out, cap, "%lu min", (unsigned long)(secs / 60));
-}
-
-static void net_info_create(lv_obj_t *root)
-{
-    lv_obj_t *c = detail_root(root);
-    const scan_net_t *n = net_selected();
-    if (!n) { info_row(c, D(D_SIGNAL), "—"); return; }
-
-    /* detail_root() hands back a card already made, so the first heading has to
-     * be moved above it rather than added before it. */
-    group_head(root, D(D_SIGNAL));
-    lv_obj_move_to_index(lv_obj_get_child(root, lv_obj_get_child_count(root) - 1), 0);
-
-    char buf[64];
-
-    /* --- signal --- */
-    lv_obj_t *r = ctl_row(c, D(D_NOW));
-    snprintf(buf, sizeof buf, "%d dBm", (int)lroundf(n->rssi.value));
-    lv_obj_t *v = lv_label_create(r);
-    lv_label_set_text(v, buf);
-    lv_obj_set_style_text_color(v, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_t *bars = lv_label_create(r);
-    lv_label_set_text(bars, wifi_bars(n->rssi.value));
-    lv_obj_set_style_text_font(bars, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(bars, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-
-    lv_obj_t *sr = ctl_row(c, D(D_LAST60));
-    lv_obj_t *sp = lv_obj_create(sr);
-    lv_obj_set_size(sp, 170, 34);
-    lv_obj_set_style_bg_opa(sp, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(sp, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(sp, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(sp, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(sp, spark_draw, LV_EVENT_DRAW_MAIN, NULL);
-
-    /* --- the network --- */
-    group_head(root, D(D_NET));
-    c = make_card(root);
-    info_row(c, D(D_SECURITY), scan_auth_is_open((scan_auth_t)n->auth)
-                               ? D(D_OPEN_NET) : scan_auth_name((scan_auth_t)n->auth));
-    snprintf(buf, sizeof buf, "%u", n->channel);
-    info_row(c, D(D_CHANNEL), buf);
-    info_row(c, D(D_BAND), "2,4 GHz");
-    scan_phy_str(buf, sizeof buf, n->phy, n->sec);
-    info_row(c, D(D_PHY), buf[0] ? buf : "—");
-    snprintf(buf, sizeof buf, "%02X:%02X:%02X:%02X:%02X:%02X",
-             n->bssid[0], n->bssid[1], n->bssid[2],
-             n->bssid[3], n->bssid[4], n->bssid[5]);
-    info_row(c, D(D_BSSID), buf);
-    duration_str(buf, sizeof buf, (lv_tick_get() - n->first_seen_ms) / 1000);
-    info_row(c, D(D_SEEN_SINCE), buf);
-    snprintf(buf, sizeof buf, "%lu", (unsigned long)n->sightings);
-    info_row(c, D(D_BEACONS), buf);
-
-    lv_obj_t *note = lv_label_create(root);
-    lv_label_set_text(note, D(D_JOIN_LATER));
-    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(note, LV_PCT(100));
-    lv_obj_set_style_text_color(note, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(note, 10, LV_PART_MAIN);
-}
-
-static void net_clicked(lv_event_t *e)
-{
-    const scan_net_t *n = lv_event_get_user_data(e);
-    memcpy(s_net_bssid, n->bssid, 6);
-    os_haptic_tick();
-    /* The title is the SSID, so it has to be copied: os_view_push copies the
-     * string, but the row it came from may be gone by the time we look again. */
-    static char title[SCAN_SSID_MAX];
-    snprintf(title, sizeof title, "%s", n->ssid[0] ? n->ssid : D(D_HIDDEN));
-    os_view_t vw = { .title = title, .on_create = net_info_create };
-    os_view_push(&vw);
-}
-
-static void net_row(lv_obj_t *card, const scan_net_t *n)
-{
-    lv_obj_t *r = ctl_row(card, n->ssid[0] ? n->ssid : D(D_HIDDEN));
-    lv_obj_add_event_cb(r, net_clicked, LV_EVENT_CLICKED, (void *)n);
-
-    /* The name takes the slack; everything after it sits in fixed columns.
-     * ctl_row spaces its children apart, which is right for a label and one
-     * control and wrong for a table — the readings came out ragged, each row's
-     * dBm at its own x depending on how long the name was. */
-    lv_obj_t *name = lv_obj_get_child(r, 0);
-    lv_obj_set_flex_grow(name, 1);
-    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
-
-    /* The padlock's column exists whether or not there is a padlock in it, so
-     * an open network does not pull the whole row left. Open gets no icon
-     * rather than an open padlock, so the eye can find the exceptions.
-     * scan_auth_is_open() keeps OWE out of "open" on purpose: it takes no
-     * password but is encrypted, and calling it open would be a lie about the
-     * traffic. */
-    lv_obj_t *lk = lv_label_create(r);
-    lv_obj_set_width(lk, 22);
-    lv_label_set_text(lk, scan_auth_is_open((scan_auth_t)n->auth)
-                          ? "" : AETHER_SYM_LOCK);
-    lv_obj_set_style_text_font(lk, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(lk, lv_color_hex(0x8b949e), LV_PART_MAIN);
-
-    char sig[16];
-    snprintf(sig, sizeof sig, "%d dBm", (int)lroundf(n->rssi.value));
-    lv_obj_t *db = lv_label_create(r);
-    lv_obj_set_width(db, 76);
-    lv_obj_set_style_text_align(db, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-    lv_label_set_text(db, sig);
-    lv_obj_set_style_text_font(db, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(db, lv_color_hex(0x8b949e), LV_PART_MAIN);
-
-    lv_obj_t *bars = lv_label_create(r);
-    lv_obj_set_width(bars, 26);
-    lv_obj_set_style_text_align(bars, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-    lv_label_set_text(bars, wifi_bars(n->rssi.value));
-    lv_obj_set_style_text_font(bars, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(bars, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-}
-
-static void wifi_detail(lv_obj_t *root)
-{
-    lv_obj_t *c = detail_root(root);
-    radio_switch(c, D_WIFI, OS_RADIO_WIFI, rd_wifi);
-
-    /* The networks around you, which the scanner already has whichever mode
-     * the co-processor is in. Joining one needs credentials and the hosted
-     * stack, neither of which exists yet — so this lists what is really there
-     * and does not offer a button that would do nothing. */
-    const scan_net_table_t *t = svc_scan_networks();
-    for (size_t i = 0; i < t->n && i < 16; i++) net_row(c, &t->e[i]);
-    radio_note(c, D(D_WIFI_NOTE));
-    mirror_start(c);
-}
-
-static void bt_detail(lv_obj_t *root)
-{
-    lv_obj_t *c = detail_root(root);
-    radio_switch(c, D_BT, OS_RADIO_BT, rd_bt);
-    radio_note(c, D(D_BT_NOTE));
-
-    /* The tracker watch lives here rather than in its own section: it is a
-     * watch over the Bluetooth scan, and it is where somebody looking for
-     * "why did my device warn me about a tag" would go. */
-    lv_obj_t *c2 = make_card(root);
-    lv_obj_t *row = ctl_row(c2, D(D_TRACKERS));
-    lv_obj_t *sw = lv_switch_create(row);
-    lv_obj_add_event_cb(sw, trackers_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    mirror_add(sw, MIRROR_SWITCH, rd_trk);
-    radio_note(root, D(D_TRACKERS_NOTE));
-
-    mirror_start(c);
-}
-
-static void rid_detail(lv_obj_t *root)
-{
-    lv_obj_t *c = detail_root(root);
-    radio_switch(c, D_RID_BG, OS_RADIO_RID, rd_rid);
-    radio_note(c, D(D_RID_NOTE));
-    mirror_start(c);
-}
-
-static void mesh_detail(lv_obj_t *root)
-{
-    lv_obj_t *c = detail_root(root);
-    radio_switch(c, D_MESH_BG, OS_RADIO_MESH, rd_mesh);
-    radio_note(c, D(D_MESH_NOTE));
-    mirror_start(c);
+    settings_mirror_start(c);
 }
 
 /* --- GNSS detail --- */
@@ -1447,15 +1118,15 @@ static void restart_cb(lv_event_t *e)
 
 static void gnss_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = detail_root(root);
+    lv_obj_t *c = settings_detail_root(root);
 
-    lv_obj_t *er = ctl_row(c, D(D_GPS_EN));
+    lv_obj_t *er = settings_row(c, settings_d(D_GPS_EN));
     lv_obj_t *sw = lv_switch_create(er);
-    mirror_add(sw, MIRROR_SWITCH, rd_gps);
+    settings_mirror_add(sw, MIRROR_SWITCH, rd_gps);
     if (svc_gnss_enabled()) lv_obj_add_state(sw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw, gps_en_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *cr = ctl_row(c, D(D_CONS));
+    lv_obj_t *cr = settings_row(c, settings_d(D_CONS));
     lv_obj_t *cd = lv_dropdown_create(cr);
     lv_obj_set_width(cd, 170);
     lv_dropdown_set_options(cd, "GPS\nGPS + GLONASS\nGPS + BeiDou\nGPS + GLONASS + BeiDou\n"
@@ -1463,7 +1134,7 @@ static void gnss_detail(lv_obj_t *root)
     lv_dropdown_set_selected(cd, (uint32_t)svc_gnss_constellations());
     lv_obj_add_event_cb(cd, cons_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *rr = ctl_row(c, D(D_RATE));
+    lv_obj_t *rr = settings_row(c, settings_d(D_RATE));
     lv_obj_t *rd = lv_dropdown_create(rr);
     lv_obj_set_width(rd, 100);
     lv_dropdown_set_options(rd, "1 Hz\n2 Hz\n5 Hz");
@@ -1480,10 +1151,10 @@ static void gnss_detail(lv_obj_t *root)
              svc_gnss_running() ? "on" : "idle",
              st.sats_used, st.sats_in_view,
              st.fix == GNSS_FIX_3D ? "3D" : st.fix == GNSS_FIX_2D ? "2D" : "-");
-    info_row(c, D(D_GNSS_STATE), v);
+    settings_info_row(c, settings_d(D_GNSS_STATE), v);
 
     lv_obj_t *lbl = lv_label_create(c);
-    lv_label_set_text(lbl, D(D_RESTART));
+    lv_label_set_text(lbl, settings_d(D_RESTART));
     lv_obj_set_style_text_color(lbl, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     lv_obj_set_style_pad_top(lbl, 8, LV_PART_MAIN);
 
@@ -1507,11 +1178,11 @@ static void gnss_detail(lv_obj_t *root)
         lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
         lv_obj_add_event_cb(b, restart_cb, LV_EVENT_CLICKED, (void *)(intptr_t)MODES[i]);
         lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, D(LBL[i]));
+        lv_label_set_text(l, settings_d(LBL[i]));
         lv_obj_center(l);
     }
 
-    mirror_start(c);
+    settings_mirror_start(c);
 }
 
 /* --- Maps detail --- */
@@ -1581,7 +1252,7 @@ static void clear_tiles_cb(lv_event_t *e)
     if (!lv_obj_has_state(btn, LV_STATE_USER_1)) {
         lv_obj_add_state(btn, LV_STATE_USER_1);
         lv_obj_set_style_bg_color(btn, lv_color_hex(0xda3633), LV_PART_MAIN);
-        lv_label_set_text(lbl, D(D_CLEAR_OK));
+        lv_label_set_text(lbl, settings_d(D_CLEAR_OK));
         return;
     }
     char dir[320];
@@ -1592,9 +1263,9 @@ static void clear_tiles_cb(lv_event_t *e)
 
 static void maps_detail(lv_obj_t *root)
 {
-    lv_obj_t *c = detail_root(root);
+    lv_obj_t *c = settings_detail_root(root);
 
-    if (!board_sd_mounted()) { info_row(c, "microSD", D(D_SD_NONE)); return; }
+    if (!board_sd_mounted()) { settings_info_row(c, "microSD", settings_d(D_SD_NONE)); return; }
 
     /* Sources are just the subdirectories of the tile root. */
     char sources[128] = {0};
@@ -1616,9 +1287,9 @@ static void maps_detail(lv_obj_t *root)
     }
 
     if (nsrc == 0) {
-        info_row(c, D(D_TILE_SRC), D(D_TILE_NONE));
+        settings_info_row(c, settings_d(D_TILE_SRC), settings_d(D_TILE_NONE));
     } else {
-        lv_obj_t *sr = ctl_row(c, D(D_TILE_SRC));
+        lv_obj_t *sr = settings_row(c, settings_d(D_TILE_SRC));
         lv_obj_t *dd = lv_dropdown_create(sr);
         lv_obj_set_width(dd, 150);
         lv_dropdown_set_options(dd, sources);
@@ -1629,17 +1300,17 @@ static void maps_detail(lv_obj_t *root)
     tile_usage(MAPS_ROOT, 0, &count, &bytes);
     char v[48];
     snprintf(v, sizeof(v), "%d  ·  %.1f MB", count, (double)bytes / (1024.0 * 1024.0));
-    info_row(c, D(D_TILE_USED), v);
+    settings_info_row(c, settings_d(D_TILE_USED), v);
 
     /* --- downloads --- */
 
-    lv_obj_t *dr = ctl_row(c, D(D_DL));
+    lv_obj_t *dr = settings_row(c, settings_d(D_DL));
     lv_obj_t *dsw = lv_switch_create(dr);
     if (svc_tiles_enabled()) lv_obj_add_state(dsw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(dsw, dl_en_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *ul = lv_label_create(c);
-    lv_label_set_text(ul, D(D_DL_URL));
+    lv_label_set_text(ul, settings_d(D_DL_URL));
     lv_obj_set_style_text_color(ul, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     lv_obj_set_style_pad_top(ul, 6, LV_PART_MAIN);
 
@@ -1652,7 +1323,7 @@ static void maps_detail(lv_obj_t *root)
     os_input_bind(s_url_ta);
 
     lv_obj_t *kl = lv_label_create(c);
-    lv_label_set_text(kl, D(D_DL_KEY));
+    lv_label_set_text(kl, settings_d(D_DL_KEY));
     lv_obj_set_style_text_color(kl, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
     s_key_ta = lv_textarea_create(c);
@@ -1667,7 +1338,7 @@ static void maps_detail(lv_obj_t *root)
     svc_tiles_stats(&ts);
     char sv[48];
     snprintf(sv, sizeof(sv), "%d / %d / %d", ts.pending, ts.done, ts.failed + ts.rejected);
-    info_row(c, D(D_DL_STATS), sv);
+    settings_info_row(c, settings_d(D_DL_STATS), sv);
 
     lv_obj_t *clr = lv_button_create(c);
     lv_obj_set_width(clr, LV_PCT(100));
@@ -1675,11 +1346,11 @@ static void maps_detail(lv_obj_t *root)
     lv_obj_set_style_radius(clr, 10, LV_PART_MAIN);
     lv_obj_add_event_cb(clr, clear_tiles_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *cl = lv_label_create(clr);
-    lv_label_set_text_fmt(cl, "%s  %s", LV_SYMBOL_TRASH, D(D_CLEAR));
+    lv_label_set_text_fmt(cl, "%s  %s", LV_SYMBOL_TRASH, settings_d(D_CLEAR));
     lv_obj_center(cl);
 
     lv_obj_t *hint = lv_label_create(c);
-    lv_label_set_text(hint, D(D_DL_NOTE));
+    lv_label_set_text(hint, settings_d(D_DL_NOTE));
     lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(hint, LV_PCT(100));
     lv_obj_set_style_text_color(hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
@@ -1721,10 +1392,10 @@ static const char *st_gnss(void) { return st_onoff(svc_gnss_enabled()); }
 static const section_t SECTIONS[] = {
     /* connections */
     {T_S_AIR,    AETHER_SYM_AIRPLANE,    0xe3902b, NULL,           NULL,     true},
-    {T_S_WIFI,   AETHER_SYM_WIFI_ON,     0x1f6feb, wifi_detail,    st_wifi},
-    {T_S_BT,     AETHER_SYM_BT_ON,       0x4c8dff, bt_detail,      st_bt},
-    {T_S_RID,    AETHER_SYM_REMOTEID,    0x2f9e44, rid_detail,     st_rid},
-    {T_S_MESH,   AETHER_SYM_MESH,        0x7048e8, mesh_detail,    st_mesh},
+    {T_S_WIFI,   AETHER_SYM_WIFI_ON,     0x1f6feb, settings_wifi_detail,    st_wifi},
+    {T_S_BT,     AETHER_SYM_BT_ON,       0x4c8dff, settings_bt_detail,      st_bt},
+    {T_S_RID,    AETHER_SYM_REMOTEID,    0x2f9e44, settings_rid_detail,     st_rid},
+    {T_S_MESH,   AETHER_SYM_MESH,        0x7048e8, settings_mesh_detail,    st_mesh},
     {T_NETWORK,  AETHER_SYM_ETHERNET,    0x1f9e6e, network_detail, st_eth},
     /* the device */
     {T_DISPLAY,  AETHER_SYM_DISPLAY,     0xe3902b, display_detail},
@@ -1795,8 +1466,8 @@ static void add_list_row(lv_obj_t *card, const section_t *s, bool last)
 
     if (s->inline_toggle) {
         lv_obj_t *sw = lv_switch_create(r);
-        lv_obj_add_event_cb(sw, airplane_cb, LV_EVENT_VALUE_CHANGED, NULL);
-        mirror_add(sw, MIRROR_SWITCH, rd_air);
+        lv_obj_add_event_cb(sw, settings_airplane_cb, LV_EVENT_VALUE_CHANGED, NULL);
+        settings_mirror_add(sw, MIRROR_SWITCH, settings_rd_air);
         return;                      /* no status text, no chevron */
     }
 
@@ -1830,13 +1501,13 @@ static void on_create(lv_obj_t *root)
     lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
 
-    lv_obj_t *card = make_card(root);
+    lv_obj_t *card = settings_card(root);
     for (int i = 0; i < SECTION_COUNT; i++) {
         add_list_row(card, &SECTIONS[i], i == SECTION_COUNT - 1);
     }
     /* The airplane switch lives on this list, so the list mirrors too — the
      * control centre opens straight over it. */
-    mirror_start(root);
+    settings_mirror_start(root);
 }
 
 static const os_app_t SETTINGS_APP = {
