@@ -34,18 +34,18 @@
 
 enum { R_NAME, R_NOSD, R_NOMIC, R_EMPTY, R_REC, R_STOP, R_DELETE, R_COUNT };
 static const char *const STR[OS_LANG_COUNT][R_COUNT] = {
-    [OS_LANG_EN] = {"Recorder", "microSD not mounted", "No microphone",
-                    "No recordings yet", "Record", "Stop", "Delete"},
-    [OS_LANG_ES] = {"Grabadora", "microSD no montada", "Sin micrófono",
-                    "Aún no hay grabaciones", "Grabar", "Parar", "Borrar"},
-    [OS_LANG_FR] = {"Dictaphone", "microSD non montée", "Pas de microphone",
-                    "Aucun enregistrement", "Enregistrer", "Arrêter", "Supprimer"},
-    [OS_LANG_DE] = {"Rekorder", "microSD nicht eingebunden", "Kein Mikrofon",
-                    "Noch keine Aufnahmen", "Aufnehmen", "Stopp", "Löschen"},
-    [OS_LANG_IT] = {"Registratore", "microSD non montata", "Nessun microfono",
-                    "Nessuna registrazione", "Registra", "Ferma", "Elimina"},
-    [OS_LANG_PT] = {"Gravador", "microSD não montada", "Sem microfone",
-                    "Ainda sem gravações", "Gravar", "Parar", "Eliminar"},
+    [OS_LANG_EN] = {[R_NAME] = "Recorder", [R_NOSD] = "microSD not mounted", [R_NOMIC] = "No microphone",
+                    [R_EMPTY] = "No recordings yet", [R_REC] = "Record", [R_STOP] = "Stop", [R_DELETE] = "Delete"},
+    [OS_LANG_ES] = {[R_NAME] = "Grabadora", [R_NOSD] = "microSD no montada", [R_NOMIC] = "Sin micrófono",
+                    [R_EMPTY] = "Aún no hay grabaciones", [R_REC] = "Grabar", [R_STOP] = "Parar", [R_DELETE] = "Borrar"},
+    [OS_LANG_FR] = {[R_NAME] = "Dictaphone", [R_NOSD] = "microSD non montée", [R_NOMIC] = "Pas de microphone",
+                    [R_EMPTY] = "Aucun enregistrement", [R_REC] = "Enregistrer", [R_STOP] = "Arrêter", [R_DELETE] = "Supprimer"},
+    [OS_LANG_DE] = {[R_NAME] = "Rekorder", [R_NOSD] = "microSD nicht eingebunden", [R_NOMIC] = "Kein Mikrofon",
+                    [R_EMPTY] = "Noch keine Aufnahmen", [R_REC] = "Aufnehmen", [R_STOP] = "Stopp", [R_DELETE] = "Löschen"},
+    [OS_LANG_IT] = {[R_NAME] = "Registratore", [R_NOSD] = "microSD non montata", [R_NOMIC] = "Nessun microfono",
+                    [R_EMPTY] = "Nessuna registrazione", [R_REC] = "Registra", [R_STOP] = "Ferma", [R_DELETE] = "Elimina"},
+    [OS_LANG_PT] = {[R_NAME] = "Gravador", [R_NOSD] = "microSD não montada", [R_NOMIC] = "Sem microfone",
+                    [R_EMPTY] = "Ainda sem gravações", [R_REC] = "Gravar", [R_STOP] = "Parar", [R_DELETE] = "Eliminar"},
 };
 static const char *T(int id)
 {

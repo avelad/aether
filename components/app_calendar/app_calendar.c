@@ -31,12 +31,12 @@
 enum { T_NAME, T_YEARS, T_TODAY, T_WEEK, T_DAYOFYEAR, T_LEFT, T_COUNT };
 
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
-    [OS_LANG_EN] = {"Calendar", "Years", "Today", "week", "day", "left"},
-    [OS_LANG_ES] = {"Calendario", "Años", "Hoy", "semana", "día", "quedan"},
-    [OS_LANG_FR] = {"Calendrier", "Années", "Aujourd'hui", "semaine", "jour", "restants"},
-    [OS_LANG_DE] = {"Kalender", "Jahre", "Heute", "Woche", "Tag", "übrig"},
-    [OS_LANG_IT] = {"Calendario", "Anni", "Oggi", "settimana", "giorno", "rimanenti"},
-    [OS_LANG_PT] = {"Calendário", "Anos", "Hoje", "semana", "dia", "restantes"},
+    [OS_LANG_EN] = {[T_NAME] = "Calendar", [T_YEARS] = "Years", [T_TODAY] = "Today", [T_WEEK] = "week", [T_DAYOFYEAR] = "day", [T_LEFT] = "left"},
+    [OS_LANG_ES] = {[T_NAME] = "Calendario", [T_YEARS] = "Años", [T_TODAY] = "Hoy", [T_WEEK] = "semana", [T_DAYOFYEAR] = "día", [T_LEFT] = "quedan"},
+    [OS_LANG_FR] = {[T_NAME] = "Calendrier", [T_YEARS] = "Années", [T_TODAY] = "Aujourd'hui", [T_WEEK] = "semaine", [T_DAYOFYEAR] = "jour", [T_LEFT] = "restants"},
+    [OS_LANG_DE] = {[T_NAME] = "Kalender", [T_YEARS] = "Jahre", [T_TODAY] = "Heute", [T_WEEK] = "Woche", [T_DAYOFYEAR] = "Tag", [T_LEFT] = "übrig"},
+    [OS_LANG_IT] = {[T_NAME] = "Calendario", [T_YEARS] = "Anni", [T_TODAY] = "Oggi", [T_WEEK] = "settimana", [T_DAYOFYEAR] = "giorno", [T_LEFT] = "rimanenti"},
+    [OS_LANG_PT] = {[T_NAME] = "Calendário", [T_YEARS] = "Anos", [T_TODAY] = "Hoje", [T_WEEK] = "semana", [T_DAYOFYEAR] = "dia", [T_LEFT] = "restantes"},
 };
 
 static const char *T(int id)

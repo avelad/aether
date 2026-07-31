@@ -17,12 +17,12 @@
 enum { L_ROTLOCK, L_RID, L_MESH, L_SOUND, L_VIBRATE, L_SILENT, L_GPS,
        L_SHOT, L_WIFI, L_BT, L_AIRPLANE, L_COUNT };
 static const char *const STR[OS_LANG_COUNT][L_COUNT] = {
-    [OS_LANG_EN] = {"Rotate lock", "Remote ID", "Meshtastic", "Sound", "Vibrate", "Silent", "GPS", "Screenshot", "Wi-Fi", "Bluetooth", "Airplane"},
-    [OS_LANG_ES] = {"Bloq. giro", "Remote ID", "Meshtastic", "Sonido", "Vibración", "Silencio", "GPS", "Captura", "Wi-Fi", "Bluetooth", "Modo avión"},
-    [OS_LANG_FR] = {"Verr. rotation", "Remote ID", "Meshtastic", "Son", "Vibreur", "Silencieux", "GPS", "Capture", "Wi-Fi", "Bluetooth", "Mode avion"},
-    [OS_LANG_DE] = {"Drehsperre", "Remote ID", "Meshtastic", "Ton", "Vibration", "Lautlos", "GPS", "Screenshot", "WLAN", "Bluetooth", "Flugmodus"},
-    [OS_LANG_IT] = {"Blocco rot.", "Remote ID", "Meshtastic", "Suono", "Vibrazione", "Silenzioso", "GPS", "Schermata", "Wi-Fi", "Bluetooth", "Modalità aereo"},
-    [OS_LANG_PT] = {"Bloq. rotação", "Remote ID", "Meshtastic", "Som", "Vibração", "Silêncio", "GPS", "Captura", "Wi-Fi", "Bluetooth", "Modo avião"},
+    [OS_LANG_EN] = {[L_ROTLOCK] = "Rotate lock", [L_RID] = "Remote ID", [L_MESH] = "Meshtastic", [L_SOUND] = "Sound", [L_VIBRATE] = "Vibrate", [L_SILENT] = "Silent", [L_GPS] = "GPS", [L_SHOT] = "Screenshot", [L_WIFI] = "Wi-Fi", [L_BT] = "Bluetooth", [L_AIRPLANE] = "Airplane"},
+    [OS_LANG_ES] = {[L_ROTLOCK] = "Bloq. giro", [L_RID] = "Remote ID", [L_MESH] = "Meshtastic", [L_SOUND] = "Sonido", [L_VIBRATE] = "Vibración", [L_SILENT] = "Silencio", [L_GPS] = "GPS", [L_SHOT] = "Captura", [L_WIFI] = "Wi-Fi", [L_BT] = "Bluetooth", [L_AIRPLANE] = "Modo avión"},
+    [OS_LANG_FR] = {[L_ROTLOCK] = "Verr. rotation", [L_RID] = "Remote ID", [L_MESH] = "Meshtastic", [L_SOUND] = "Son", [L_VIBRATE] = "Vibreur", [L_SILENT] = "Silencieux", [L_GPS] = "GPS", [L_SHOT] = "Capture", [L_WIFI] = "Wi-Fi", [L_BT] = "Bluetooth", [L_AIRPLANE] = "Mode avion"},
+    [OS_LANG_DE] = {[L_ROTLOCK] = "Drehsperre", [L_RID] = "Remote ID", [L_MESH] = "Meshtastic", [L_SOUND] = "Ton", [L_VIBRATE] = "Vibration", [L_SILENT] = "Lautlos", [L_GPS] = "GPS", [L_SHOT] = "Screenshot", [L_WIFI] = "WLAN", [L_BT] = "Bluetooth", [L_AIRPLANE] = "Flugmodus"},
+    [OS_LANG_IT] = {[L_ROTLOCK] = "Blocco rot.", [L_RID] = "Remote ID", [L_MESH] = "Meshtastic", [L_SOUND] = "Suono", [L_VIBRATE] = "Vibrazione", [L_SILENT] = "Silenzioso", [L_GPS] = "GPS", [L_SHOT] = "Schermata", [L_WIFI] = "Wi-Fi", [L_BT] = "Bluetooth", [L_AIRPLANE] = "Modalità aereo"},
+    [OS_LANG_PT] = {[L_ROTLOCK] = "Bloq. rotação", [L_RID] = "Remote ID", [L_MESH] = "Meshtastic", [L_SOUND] = "Som", [L_VIBRATE] = "Vibração", [L_SILENT] = "Silêncio", [L_GPS] = "GPS", [L_SHOT] = "Captura", [L_WIFI] = "Wi-Fi", [L_BT] = "Bluetooth", [L_AIRPLANE] = "Modo avião"},
 };
 static const char *T(int id)
 {

@@ -30,18 +30,18 @@
 
 enum { G_NAME, G_NOSD, G_EMPTY, G_DELETE, G_LOADFAIL, G_COUNT };
 static const char *const STR[OS_LANG_COUNT][G_COUNT] = {
-    [OS_LANG_EN] = {"Gallery", "microSD not mounted", "No images", "Delete",
-                    "Can't display this image"},
-    [OS_LANG_ES] = {"Galería", "microSD no montada", "Sin imágenes", "Borrar",
-                    "No se puede mostrar esta imagen"},
-    [OS_LANG_FR] = {"Galerie", "microSD non montée", "Aucune image", "Supprimer",
-                    "Impossible d'afficher cette image"},
-    [OS_LANG_DE] = {"Galerie", "microSD nicht eingebunden", "Keine Bilder", "Löschen",
-                    "Bild kann nicht angezeigt werden"},
-    [OS_LANG_IT] = {"Galleria", "microSD non montata", "Nessuna immagine", "Elimina",
-                    "Impossibile mostrare questa immagine"},
-    [OS_LANG_PT] = {"Galeria", "microSD não montada", "Sem imagens", "Eliminar",
-                    "Não é possível mostrar esta imagem"},
+    [OS_LANG_EN] = {[G_NAME] = "Gallery", [G_NOSD] = "microSD not mounted", [G_EMPTY] = "No images", [G_DELETE] = "Delete",
+                    [G_LOADFAIL] = "Can't display this image"},
+    [OS_LANG_ES] = {[G_NAME] = "Galería", [G_NOSD] = "microSD no montada", [G_EMPTY] = "Sin imágenes", [G_DELETE] = "Borrar",
+                    [G_LOADFAIL] = "No se puede mostrar esta imagen"},
+    [OS_LANG_FR] = {[G_NAME] = "Galerie", [G_NOSD] = "microSD non montée", [G_EMPTY] = "Aucune image", [G_DELETE] = "Supprimer",
+                    [G_LOADFAIL] = "Impossible d'afficher cette image"},
+    [OS_LANG_DE] = {[G_NAME] = "Galerie", [G_NOSD] = "microSD nicht eingebunden", [G_EMPTY] = "Keine Bilder", [G_DELETE] = "Löschen",
+                    [G_LOADFAIL] = "Bild kann nicht angezeigt werden"},
+    [OS_LANG_IT] = {[G_NAME] = "Galleria", [G_NOSD] = "microSD non montata", [G_EMPTY] = "Nessuna immagine", [G_DELETE] = "Elimina",
+                    [G_LOADFAIL] = "Impossibile mostrare questa immagine"},
+    [OS_LANG_PT] = {[G_NAME] = "Galeria", [G_NOSD] = "microSD não montada", [G_EMPTY] = "Sem imagens", [G_DELETE] = "Eliminar",
+                    [G_LOADFAIL] = "Não é possível mostrar esta imagem"},
 };
 static const char *T(int id)
 {

@@ -61,23 +61,23 @@
 
 enum { M_NAME, M_NOSD, M_NOTILES, M_NOFIX, M_ATTRIB, M_FETCHING, M_OPERATOR, M_TRACK_FMT, M_DETAIL, M_COUNT };
 static const char *const STR[OS_LANG_COUNT][M_COUNT] = {
-    [OS_LANG_EN] = {"Maps", "microSD not mounted", "No tiles on the card",
-                    "Waiting for a fix", "© OpenStreetMap contributors", "Downloading", "operator", "Track: %d points", "Detail"
+    [OS_LANG_EN] = {[M_NAME] = "Maps", [M_NOSD] = "microSD not mounted", [M_NOTILES] = "No tiles on the card",
+                    [M_NOFIX] = "Waiting for a fix", [M_ATTRIB] = "© OpenStreetMap contributors", [M_FETCHING] = "Downloading", [M_OPERATOR] = "operator", [M_TRACK_FMT] = "Track: %d points", [M_DETAIL] = "Detail"
                     },
-    [OS_LANG_ES] = {"Mapas", "microSD no montada", "Sin teselas en la tarjeta",
-                    "Esperando cobertura", "© OpenStreetMap contributors", "Descargando", "operador", "Traza: %d puntos", "Detalle"
+    [OS_LANG_ES] = {[M_NAME] = "Mapas", [M_NOSD] = "microSD no montada", [M_NOTILES] = "Sin teselas en la tarjeta",
+                    [M_NOFIX] = "Esperando cobertura", [M_ATTRIB] = "© OpenStreetMap contributors", [M_FETCHING] = "Descargando", [M_OPERATOR] = "operador", [M_TRACK_FMT] = "Traza: %d puntos", [M_DETAIL] = "Detalle"
                     },
-    [OS_LANG_FR] = {"Cartes", "microSD non montée", "Aucune tuile sur la carte",
-                    "En attente d'un fix", "© OpenStreetMap contributors", "Téléchargement", "opérateur", "Trace : %d points", "Détail"
+    [OS_LANG_FR] = {[M_NAME] = "Cartes", [M_NOSD] = "microSD non montée", [M_NOTILES] = "Aucune tuile sur la carte",
+                    [M_NOFIX] = "En attente d'un fix", [M_ATTRIB] = "© OpenStreetMap contributors", [M_FETCHING] = "Téléchargement", [M_OPERATOR] = "opérateur", [M_TRACK_FMT] = "Trace : %d points", [M_DETAIL] = "Détail"
                     },
-    [OS_LANG_DE] = {"Karten", "microSD nicht eingebunden", "Keine Kacheln auf der Karte",
-                    "Warte auf Fix", "© OpenStreetMap contributors", "Lädt herunter", "Betreiber", "Spur: %d Punkte", "Details"
+    [OS_LANG_DE] = {[M_NAME] = "Karten", [M_NOSD] = "microSD nicht eingebunden", [M_NOTILES] = "Keine Kacheln auf der Karte",
+                    [M_NOFIX] = "Warte auf Fix", [M_ATTRIB] = "© OpenStreetMap contributors", [M_FETCHING] = "Lädt herunter", [M_OPERATOR] = "Betreiber", [M_TRACK_FMT] = "Spur: %d Punkte", [M_DETAIL] = "Details"
                     },
-    [OS_LANG_IT] = {"Mappe", "microSD non montata", "Nessuna tessera sulla scheda",
-                    "In attesa del fix", "© OpenStreetMap contributors", "Scaricando", "operatore", "Traccia: %d punti", "Dettaglio"
+    [OS_LANG_IT] = {[M_NAME] = "Mappe", [M_NOSD] = "microSD non montata", [M_NOTILES] = "Nessuna tessera sulla scheda",
+                    [M_NOFIX] = "In attesa del fix", [M_ATTRIB] = "© OpenStreetMap contributors", [M_FETCHING] = "Scaricando", [M_OPERATOR] = "operatore", [M_TRACK_FMT] = "Traccia: %d punti", [M_DETAIL] = "Dettaglio"
                     },
-    [OS_LANG_PT] = {"Mapas", "microSD não montada", "Sem mosaicos no cartão",
-                    "À espera de fix", "© OpenStreetMap contributors", "A descarregar", "operador", "Traço: %d pontos", "Detalhe"
+    [OS_LANG_PT] = {[M_NAME] = "Mapas", [M_NOSD] = "microSD não montada", [M_NOTILES] = "Sem mosaicos no cartão",
+                    [M_NOFIX] = "À espera de fix", [M_ATTRIB] = "© OpenStreetMap contributors", [M_FETCHING] = "A descarregar", [M_OPERATOR] = "operador", [M_TRACK_FMT] = "Traço: %d pontos", [M_DETAIL] = "Detalhe"
                     },
 };
 static const char *T(int id)

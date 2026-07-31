@@ -15,12 +15,12 @@
  * shade said "No notifications" on a device set to Spanish. */
 enum { N_EMPTY, N_COUNT };
 static const char *const STR[OS_LANG_COUNT][N_COUNT] = {
-    [OS_LANG_EN] = {"No notifications"},
-    [OS_LANG_ES] = {"Sin notificaciones"},
-    [OS_LANG_FR] = {"Aucune notification"},
-    [OS_LANG_DE] = {"Keine Mitteilungen"},
-    [OS_LANG_IT] = {"Nessuna notifica"},
-    [OS_LANG_PT] = {"Sem notificações"},
+    [OS_LANG_EN] = {[N_EMPTY] = "No notifications"},
+    [OS_LANG_ES] = {[N_EMPTY] = "Sin notificaciones"},
+    [OS_LANG_FR] = {[N_EMPTY] = "Aucune notification"},
+    [OS_LANG_DE] = {[N_EMPTY] = "Keine Mitteilungen"},
+    [OS_LANG_IT] = {[N_EMPTY] = "Nessuna notifica"},
+    [OS_LANG_PT] = {[N_EMPTY] = "Sem notificações"},
 };
 static const char *T(int id)
 {

@@ -28,12 +28,12 @@
 enum { T_NAME, T_START, T_STOP, T_RESUME, T_LAP, T_RESET, T_LAPNO, T_COUNT };
 
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
-    [OS_LANG_EN] = {"Stopwatch", "Start", "Stop", "Resume", "Lap", "Reset", "Lap"},
-    [OS_LANG_ES] = {"Cronómetro", "Iniciar", "Parar", "Seguir", "Vuelta", "Reiniciar", "Vuelta"},
-    [OS_LANG_FR] = {"Chronomètre", "Démarrer", "Arrêter", "Reprendre", "Tour", "Réinit.", "Tour"},
-    [OS_LANG_DE] = {"Stoppuhr", "Start", "Stopp", "Weiter", "Runde", "Zurücksetzen", "Runde"},
-    [OS_LANG_IT] = {"Cronometro", "Avvia", "Ferma", "Riprendi", "Giro", "Azzera", "Giro"},
-    [OS_LANG_PT] = {"Cronómetro", "Iniciar", "Parar", "Continuar", "Volta", "Reiniciar", "Volta"},
+    [OS_LANG_EN] = {[T_NAME] = "Stopwatch", [T_START] = "Start", [T_STOP] = "Stop", [T_RESUME] = "Resume", [T_LAP] = "Lap", [T_RESET] = "Reset", [T_LAPNO] = "Lap"},
+    [OS_LANG_ES] = {[T_NAME] = "Cronómetro", [T_START] = "Iniciar", [T_STOP] = "Parar", [T_RESUME] = "Seguir", [T_LAP] = "Vuelta", [T_RESET] = "Reiniciar", [T_LAPNO] = "Vuelta"},
+    [OS_LANG_FR] = {[T_NAME] = "Chronomètre", [T_START] = "Démarrer", [T_STOP] = "Arrêter", [T_RESUME] = "Reprendre", [T_LAP] = "Tour", [T_RESET] = "Réinit.", [T_LAPNO] = "Tour"},
+    [OS_LANG_DE] = {[T_NAME] = "Stoppuhr", [T_START] = "Start", [T_STOP] = "Stopp", [T_RESUME] = "Weiter", [T_LAP] = "Runde", [T_RESET] = "Zurücksetzen", [T_LAPNO] = "Runde"},
+    [OS_LANG_IT] = {[T_NAME] = "Cronometro", [T_START] = "Avvia", [T_STOP] = "Ferma", [T_RESUME] = "Riprendi", [T_LAP] = "Giro", [T_RESET] = "Azzera", [T_LAPNO] = "Giro"},
+    [OS_LANG_PT] = {[T_NAME] = "Cronómetro", [T_START] = "Iniciar", [T_STOP] = "Parar", [T_RESUME] = "Continuar", [T_LAP] = "Volta", [T_RESET] = "Reiniciar", [T_LAPNO] = "Volta"},
 };
 
 static const char *T(int id)

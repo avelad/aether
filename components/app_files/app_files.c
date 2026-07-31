@@ -24,18 +24,18 @@
 
 enum { T_FILES, T_NOSD, T_EMPTY, T_DELETE, T_SIZE, T_TRUNC, T_BINARY, T_MORE, T_COUNT };
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
-    [OS_LANG_EN] = {"Files", "microSD not mounted", "Empty folder", "Delete",
-                    "Size", "\xE2\x80\xA6 (truncated)", "No preview (binary file)", "Show more"},
-    [OS_LANG_ES] = {"Archivos", "microSD no montada", "Carpeta vacía", "Borrar",
-                    "Tamaño", "\xE2\x80\xA6 (truncado)", "Sin vista previa (binario)", "Mostrar más"},
-    [OS_LANG_FR] = {"Fichiers", "microSD non montée", "Dossier vide", "Supprimer",
-                    "Taille", "\xE2\x80\xA6 (tronqué)", "Aperçu indisponible (binaire)", "Afficher plus"},
-    [OS_LANG_DE] = {"Dateien", "microSD nicht eingebunden", "Leerer Ordner", "Löschen",
-                    "Größe", "\xE2\x80\xA6 (gekürzt)", "Keine Vorschau (Binärdatei)", "Mehr anzeigen"},
-    [OS_LANG_IT] = {"File", "microSD non montata", "Cartella vuota", "Elimina",
-                    "Dimensione", "\xE2\x80\xA6 (troncato)", "Nessuna anteprima (binario)", "Mostra altro"},
-    [OS_LANG_PT] = {"Ficheiros", "microSD não montada", "Pasta vazia", "Eliminar",
-                    "Tamanho", "\xE2\x80\xA6 (truncado)", "Sem pré-visualização (binário)", "Mostrar mais"},
+    [OS_LANG_EN] = {[T_FILES] = "Files", [T_NOSD] = "microSD not mounted", [T_EMPTY] = "Empty folder", [T_DELETE] = "Delete",
+                    [T_SIZE] = "Size", [T_TRUNC] = "\xE2\x80\xA6 (truncated)", [T_BINARY] = "No preview (binary file)", [T_MORE] = "Show more"},
+    [OS_LANG_ES] = {[T_FILES] = "Archivos", [T_NOSD] = "microSD no montada", [T_EMPTY] = "Carpeta vacía", [T_DELETE] = "Borrar",
+                    [T_SIZE] = "Tamaño", [T_TRUNC] = "\xE2\x80\xA6 (truncado)", [T_BINARY] = "Sin vista previa (binario)", [T_MORE] = "Mostrar más"},
+    [OS_LANG_FR] = {[T_FILES] = "Fichiers", [T_NOSD] = "microSD non montée", [T_EMPTY] = "Dossier vide", [T_DELETE] = "Supprimer",
+                    [T_SIZE] = "Taille", [T_TRUNC] = "\xE2\x80\xA6 (tronqué)", [T_BINARY] = "Aperçu indisponible (binaire)", [T_MORE] = "Afficher plus"},
+    [OS_LANG_DE] = {[T_FILES] = "Dateien", [T_NOSD] = "microSD nicht eingebunden", [T_EMPTY] = "Leerer Ordner", [T_DELETE] = "Löschen",
+                    [T_SIZE] = "Größe", [T_TRUNC] = "\xE2\x80\xA6 (gekürzt)", [T_BINARY] = "Keine Vorschau (Binärdatei)", [T_MORE] = "Mehr anzeigen"},
+    [OS_LANG_IT] = {[T_FILES] = "File", [T_NOSD] = "microSD non montata", [T_EMPTY] = "Cartella vuota", [T_DELETE] = "Elimina",
+                    [T_SIZE] = "Dimensione", [T_TRUNC] = "\xE2\x80\xA6 (troncato)", [T_BINARY] = "Nessuna anteprima (binario)", [T_MORE] = "Mostra altro"},
+    [OS_LANG_PT] = {[T_FILES] = "Ficheiros", [T_NOSD] = "microSD não montada", [T_EMPTY] = "Pasta vazia", [T_DELETE] = "Eliminar",
+                    [T_SIZE] = "Tamanho", [T_TRUNC] = "\xE2\x80\xA6 (truncado)", [T_BINARY] = "Sem pré-visualização (binário)", [T_MORE] = "Mostrar mais"},
 };
 static const char *T(int id)
 {

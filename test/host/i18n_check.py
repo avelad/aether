@@ -131,6 +131,41 @@ def split_strings(block: str):
     return strings
 
 
+def enum_members(src: str, last: str):
+    """The member names of the enum whose final member is `last`, in order."""
+    for m in re.finditer(r"\benum\b[^{;]*\{", src):
+        o = m.end() - 1
+        e = matching_brace(src, o)
+        if e < 0:
+            continue
+        names = [x.split("=")[0].strip()
+                 for x in re.split(r"[,\n]", src[o + 1:e]) if x.strip()]
+        if names and names[-1] == last:
+            return names[:-1]
+    return None
+
+
+def designated_strings(block: str, ids):
+    """{index: string} for one language row.
+
+    The tables carry a designated initialiser per string — `[T_NAME] = "..."` —
+    so the index comes from the NAME, never from the position. That is the whole
+    point: a string inserted in the wrong place used to shift every later id
+    while keeping the count correct, which no check could see.
+
+    Falls back to positional for the tables that have no enum at all (os_time's
+    months and weekdays, where the position IS the meaning).
+    """
+    out, pos = {}, 0
+    for m in re.finditer(r'(?:\[\s*([A-Za-z_]\w*)\s*\]\s*=\s*)?("(?:[^"\\]|\\.)*"'
+                         r'(?:\s*"(?:[^"\\]|\\.)*")*)', block):
+        name, lit = m.group(1), m.group(2)
+        idx = ids.index(name) if (ids and name in ids) else pos
+        out[idx] = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', lit))
+        pos = idx + 1
+    return out
+
+
 def matching_brace(src: str, open_idx: int) -> int:
     depth = 0
     i, n = open_idx, len(src)
@@ -208,13 +243,15 @@ def check_table(path: Path, src: str, name: str, dim_name: str, after: int):
     # live in another component's header (app_calculator's converter categories
     # come from conv_engine.h), so fall back to the headers rather than skip a
     # table because its dimension is declared elsewhere.
+    ids = None
     if dim_name.isdigit():
         size = int(dim_name)
     else:
-        size = enum_size(src, dim_name)
+        size, ids = enum_size(src, dim_name), enum_members(src, dim_name)
         if size is None:
             for h in ROOT.glob("components/*/include/*.h"):
-                size = enum_size(strip_comments(h.read_text(encoding="utf-8")), dim_name)
+                hs = strip_comments(h.read_text(encoding="utf-8"))
+                size, ids = enum_size(hs, dim_name), enum_members(hs, dim_name)
                 if size is not None:
                     break
     if size is None:
@@ -236,7 +273,7 @@ def check_table(path: Path, src: str, name: str, dim_name: str, after: int):
         if e < 0:
             note_t(f"{lang}: unbalanced braces")
             continue
-        rows[lang] = split_strings(table[o + 1:e])
+        rows[lang] = designated_strings(table[o + 1:e], ids)
 
     # 3. every language present, and by name
     for lang in LANGS:
@@ -246,11 +283,16 @@ def check_table(path: Path, src: str, name: str, dim_name: str, after: int):
     if not rows:
         return
 
-    # 1. exact count against the enum
+    # 1. every id present in every language, by name
     for lang in LANGS:
-        if lang in rows and len(rows[lang]) != size:
-            note_t(f"{lang} has {len(rows[lang])} strings, the enum has {size}"
-                   f" — a string dropped mid-row shifts every later one")
+        if lang not in rows: continue
+        if ids is not None:
+            missing = [ids[i] for i in range(len(ids)) if i not in rows[lang]]
+            if missing:
+                shown = ", ".join(missing[:6]) + ("…" if len(missing) > 6 else "")
+                note_t(f"{lang} is missing {len(missing)} string(s): {shown}")
+        elif len(rows[lang]) != size:
+            note_t(f"{lang} has {len(rows[lang])} strings, the enum has {size}")
 
     # 2. format specifiers must agree with English, id by id
     if "EN" in rows:
@@ -258,9 +300,9 @@ def check_table(path: Path, src: str, name: str, dim_name: str, after: int):
         for lang in LANGS:
             if lang == "EN" or lang not in rows:
                 continue
-            for i, s in enumerate(rows[lang]):
-                if i >= len(base):
-                    break
+            for i, s in sorted(rows[lang].items()):
+                if i not in base:
+                    continue
                 want, got = specifiers(base[i]), specifiers(s)
                 if want != got:
                     note_t(f"{lang}[{i}]: format specifiers {got} do not match "
@@ -268,7 +310,7 @@ def check_table(path: Path, src: str, name: str, dim_name: str, after: int):
 
     # a stray empty string is almost always a dropped translation
     for lang, strs in rows.items():
-        for i, s in enumerate(strs):
+        for i, s in sorted(strs.items()):
             if s == "":
                 note_t(f"{lang}[{i}] is empty")
 

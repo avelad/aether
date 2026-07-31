@@ -37,18 +37,18 @@
 /* This app owns its strings; the OS only tells it the language. */
 enum { T_NAME, T_CAL, T_ROTATE, T_CALIBRATED, T_NOMAG, T_COUNT };
 static const char *const STR[OS_LANG_COUNT][T_COUNT] = {
-    [OS_LANG_EN] = {"Compass", "Calibrate", "Rotate in a figure-8",
-                    "Calibrated", "no magnetometer"},
-    [OS_LANG_ES] = {"Brújula", "Calibrar", "Gira en forma de 8",
-                    "Calibrado", "sin magnetómetro"},
-    [OS_LANG_FR] = {"Boussole", "Étalonner", "Tournez en forme de 8",
-                    "Étalonné", "pas de magnétomètre"},
-    [OS_LANG_DE] = {"Kompass", "Kalibrieren", "In einer 8 drehen",
-                    "Kalibriert", "kein Magnetometer"},
-    [OS_LANG_IT] = {"Bussola", "Calibra", "Ruota a forma di 8",
-                    "Calibrato", "nessun magnetometro"},
-    [OS_LANG_PT] = {"Bússola", "Calibrar", "Gire em forma de 8",
-                    "Calibrado", "sem magnetómetro"},
+    [OS_LANG_EN] = {[T_NAME] = "Compass", [T_CAL] = "Calibrate", [T_ROTATE] = "Rotate in a figure-8",
+                    [T_CALIBRATED] = "Calibrated", [T_NOMAG] = "no magnetometer"},
+    [OS_LANG_ES] = {[T_NAME] = "Brújula", [T_CAL] = "Calibrar", [T_ROTATE] = "Gira en forma de 8",
+                    [T_CALIBRATED] = "Calibrado", [T_NOMAG] = "sin magnetómetro"},
+    [OS_LANG_FR] = {[T_NAME] = "Boussole", [T_CAL] = "Étalonner", [T_ROTATE] = "Tournez en forme de 8",
+                    [T_CALIBRATED] = "Étalonné", [T_NOMAG] = "pas de magnétomètre"},
+    [OS_LANG_DE] = {[T_NAME] = "Kompass", [T_CAL] = "Kalibrieren", [T_ROTATE] = "In einer 8 drehen",
+                    [T_CALIBRATED] = "Kalibriert", [T_NOMAG] = "kein Magnetometer"},
+    [OS_LANG_IT] = {[T_NAME] = "Bussola", [T_CAL] = "Calibra", [T_ROTATE] = "Ruota a forma di 8",
+                    [T_CALIBRATED] = "Calibrato", [T_NOMAG] = "nessun magnetometro"},
+    [OS_LANG_PT] = {[T_NAME] = "Bússola", [T_CAL] = "Calibrar", [T_ROTATE] = "Gire em forma de 8",
+                    [T_CALIBRATED] = "Calibrado", [T_NOMAG] = "sem magnetómetro"},
 };
 static const char *T(int id)
 {

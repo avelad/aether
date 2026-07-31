@@ -32,18 +32,18 @@
 
 enum { C_NAME, C_NOSD, C_NOCAM, C_SAVED, C_FAILED, C_COUNT };
 static const char *const STR[OS_LANG_COUNT][C_COUNT] = {
-    [OS_LANG_EN] = {"Camera", "microSD not mounted", "Camera unavailable",
-                    "Photo saved", "Couldn't save the photo"},
-    [OS_LANG_ES] = {"Cámara", "microSD no montada", "Cámara no disponible",
-                    "Foto guardada", "No se pudo guardar la foto"},
-    [OS_LANG_FR] = {"Appareil photo", "microSD non montée", "Appareil photo indisponible",
-                    "Photo enregistrée", "Impossible d'enregistrer la photo"},
-    [OS_LANG_DE] = {"Kamera", "microSD nicht eingebunden", "Kamera nicht verfügbar",
-                    "Foto gespeichert", "Foto konnte nicht gespeichert werden"},
-    [OS_LANG_IT] = {"Fotocamera", "microSD non montata", "Fotocamera non disponibile",
-                    "Foto salvata", "Impossibile salvare la foto"},
-    [OS_LANG_PT] = {"Câmara", "microSD não montada", "Câmara indisponível",
-                    "Foto guardada", "Não foi possível guardar a foto"},
+    [OS_LANG_EN] = {[C_NAME] = "Camera", [C_NOSD] = "microSD not mounted", [C_NOCAM] = "Camera unavailable",
+                    [C_SAVED] = "Photo saved", [C_FAILED] = "Couldn't save the photo"},
+    [OS_LANG_ES] = {[C_NAME] = "Cámara", [C_NOSD] = "microSD no montada", [C_NOCAM] = "Cámara no disponible",
+                    [C_SAVED] = "Foto guardada", [C_FAILED] = "No se pudo guardar la foto"},
+    [OS_LANG_FR] = {[C_NAME] = "Appareil photo", [C_NOSD] = "microSD non montée", [C_NOCAM] = "Appareil photo indisponible",
+                    [C_SAVED] = "Photo enregistrée", [C_FAILED] = "Impossible d'enregistrer la photo"},
+    [OS_LANG_DE] = {[C_NAME] = "Kamera", [C_NOSD] = "microSD nicht eingebunden", [C_NOCAM] = "Kamera nicht verfügbar",
+                    [C_SAVED] = "Foto gespeichert", [C_FAILED] = "Foto konnte nicht gespeichert werden"},
+    [OS_LANG_IT] = {[C_NAME] = "Fotocamera", [C_NOSD] = "microSD non montata", [C_NOCAM] = "Fotocamera non disponibile",
+                    [C_SAVED] = "Foto salvata", [C_FAILED] = "Impossibile salvare la foto"},
+    [OS_LANG_PT] = {[C_NAME] = "Câmara", [C_NOSD] = "microSD não montada", [C_NOCAM] = "Câmara indisponível",
+                    [C_SAVED] = "Foto guardada", [C_FAILED] = "Não foi possível guardar a foto"},
 };
 static const char *T(int id)
 {

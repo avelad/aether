@@ -16,12 +16,12 @@
 
 enum { L_ENTER_PIN, L_SWIPE, L_COUNT };
 static const char *const STR[OS_LANG_COUNT][L_COUNT] = {
-    [OS_LANG_EN] = {"Enter PIN", "Swipe up to unlock"},
-    [OS_LANG_ES] = {"Introduce el PIN", "Desliza para desbloquear"},
-    [OS_LANG_FR] = {"Saisir le PIN", "Glissez pour déverrouiller"},
-    [OS_LANG_DE] = {"PIN eingeben", "Zum Entsperren wischen"},
-    [OS_LANG_IT] = {"Inserisci il PIN", "Scorri per sbloccare"},
-    [OS_LANG_PT] = {"Introduza o PIN", "Deslize para desbloquear"},
+    [OS_LANG_EN] = {[L_ENTER_PIN] = "Enter PIN", [L_SWIPE] = "Swipe up to unlock"},
+    [OS_LANG_ES] = {[L_ENTER_PIN] = "Introduce el PIN", [L_SWIPE] = "Desliza para desbloquear"},
+    [OS_LANG_FR] = {[L_ENTER_PIN] = "Saisir le PIN", [L_SWIPE] = "Glissez pour déverrouiller"},
+    [OS_LANG_DE] = {[L_ENTER_PIN] = "PIN eingeben", [L_SWIPE] = "Zum Entsperren wischen"},
+    [OS_LANG_IT] = {[L_ENTER_PIN] = "Inserisci il PIN", [L_SWIPE] = "Scorri per sbloccare"},
+    [OS_LANG_PT] = {[L_ENTER_PIN] = "Introduza o PIN", [L_SWIPE] = "Deslize para desbloquear"},
 };
 static const char *L(int id)
 {
