@@ -65,6 +65,18 @@ while IFS='|' read -r name feed app flags expect; do
 done < test/ui/scenarios.txt
 
 rm -rf "$OUT"
+
+# The story is one run, one device, the sequence a person performs. Every
+# scenario above is a slice; this is the only check that fails when the SEAMS
+# between them are wrong.
+echo
+echo "story:"
+if (cd "$ROOT/sim" && AETHER_SCAN_FEED="$ROOT/test/ui/feeds/story.txt" \
+      ./build/aether_sim --story 2>&1) | grep -E "^  |^story:"; then
+  (cd "$ROOT/sim" && AETHER_SCAN_FEED="$ROOT/test/ui/feeds/story.txt" \
+     ./build/aether_sim --story >/dev/null 2>&1) || fail=$((fail+1))
+fi
+
 echo
 echo "ui: $pass ok, $fail failed, $new recorded"
 [ $fail -eq 0 ]

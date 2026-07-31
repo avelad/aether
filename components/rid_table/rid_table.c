@@ -12,7 +12,12 @@ void rid_key(const rid_aircraft_t *a, char *out, size_t cap)
     if (!out || cap == 0) return;
     if (!a) { out[0] = '\0'; return; }
     if (a->uas_id[0]) snprintf(out, cap, "%s", a->uas_id);
-    else snprintf(out, cap, "%02X%02X%02X%02X%02X%02X",
+    /* Colon-separated, because this string is SHOWN, not only compared. The
+     * list drew "DE:AD:BE:EF:00:99" and the map card drew "DEADBEEF0099" — the
+     * same aircraft spelled two ways on two screens the user walks between,
+     * which is the drift this function exists to stop. One spelling, and it is
+     * the readable one. */
+    else snprintf(out, cap, "%02X:%02X:%02X:%02X:%02X:%02X",
                   a->addr[0], a->addr[1], a->addr[2], a->addr[3], a->addr[4], a->addr[5]);
 }
 

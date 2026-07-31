@@ -270,7 +270,7 @@ static void test_key(void)
      * UAS ID alone, and an aircraft simply never appeared on it. */
     rid_table_ingest(&t, A1, ODID_TECH_BLE_LEGACY, -29, 0, LOCATION, 25, 1000);
     rid_key(&t.e[0], k, sizeof k);
-    seq(k, "DEADBEEF0001", "an unidentified aircraft is keyed by its address");
+    seq(k, "DE:AD:BE:EF:00:01", "an unidentified aircraft is keyed by its address,\n                         and spelled the way the list shows it");
 
     /* Then its Basic ID arrives and the key becomes the identity. */
     rid_table_ingest(&t, A1, ODID_TECH_BLE_LEGACY, -29, 0, BASIC_ID, 25, 1100);

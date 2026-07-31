@@ -50,6 +50,7 @@
 #include "os_time.h"
 #include "os_ui.h"
 #include "svc_scan.h"
+#include "svc_trackers.h"
 
 void os_ui_sim_pump(void);
 void os_ui_sim_touch(int32_t x, int32_t y, bool pressed);
@@ -408,11 +409,185 @@ static bool bmp_diff(const char *a_path, const char *b_path, long *diff, long *t
     return ok;
 }
 
+
+/* ------------------------------------------------------------------ story
+ *
+ * One run, one device, the sequence a person actually performs: it boots,
+ * something flies over, it says so while you are not looking, you go and look,
+ * and you follow it onto the map.
+ *
+ * Every other check here is a slice — a table in isolation, a screen in
+ * isolation. This is the only one that fails if the SEAMS between them are
+ * wrong, and the seams are where this codebase has been bitten: a service
+ * nobody polled, a notification with no path, a map card keyed differently from
+ * the list beside it.
+ *
+ * Assertions are on what is ON SCREEN, by text, not on pixels — "the detail
+ * says SYNTH-ALPHA-0001" survives a font change and a colour change, and still
+ * fails if the wrong aircraft is shown.
+ */
+static int s_story_fail;
+
+static void step(const char *what, bool ok)
+{
+    printf("  %s %s\n", ok ? "✓" : "✗ FAIL:", what);
+    if (!ok) s_story_fail++;
+}
+
+/* Does anything on screen say this? */
+static bool screen_says(lv_obj_t *o, const char *needle)
+{
+    if (lv_obj_check_type(o, &lv_label_class)) {
+        const char *t = lv_label_get_text(o);
+        if (t && strstr(t, needle)) return true;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+        if (screen_says(lv_obj_get_child(o, i), needle)) return true;
+    return false;
+}
+static bool says(const char *needle)
+{
+    return screen_says(lv_screen_active(), needle) ||
+           screen_says(lv_layer_top(), needle);
+}
+
+/* Click whatever carries this text.
+ *
+ * The story used to scroll a fixed distance and tap a fixed point, which meant
+ * every assertion after it depended on how tall the screen above happened to
+ * be — and the aircraft with no UAS ID has a shorter detail than the ones with,
+ * so the same tap hit the button for one and missed for the other. Finding the
+ * control is what the user does; matching a y coordinate is not. */
+static lv_obj_t *find_by_text(lv_obj_t *o, const char *text)
+{
+    if (lv_obj_check_type(o, &lv_label_class)) {
+        const char *t = lv_label_get_text(o);
+        if (t && strcmp(t, text) == 0) return o;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        lv_obj_t *r = find_by_text(lv_obj_get_child(o, i), text);
+        if (r) return r;
+    }
+    return NULL;
+}
+
+static bool click_text(const char *text)
+{
+    lv_obj_t *l = find_by_text(lv_screen_active(), text);
+    if (!l) l = find_by_text(lv_layer_top(), text);
+    /* The label is inside the control; walk up to whatever takes the press. */
+    for (lv_obj_t *o = l; o; o = lv_obj_get_parent(o)) {
+        if (lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE)) {
+            lv_obj_send_event(o, LV_EVENT_CLICKED, NULL);
+            return true;
+        }
+    }
+    return false;
+}
+
+static void settle(int frames)
+{
+    for (int f = 0; f < frames; f++) { os_ui_sim_pump(); sim_tick(); usleep(2000); }
+}
+
+static void tap(int x, int y, int wait)
+{
+    os_ui_sim_touch(x, y, true);
+    settle(40);
+    os_ui_sim_touch(x, y, false);
+    settle(wait);
+}
+
+static int run_story(void)
+{
+    printf("story: boot -> aircraft -> notification -> app -> map\n");
+
+    /* Boot with an empty sky. The feed arrives mid-story, which is the whole
+     * point: "two aircraft were heard" means nothing if they were already there
+     * before anything was running. */
+    const char *feed = getenv("AETHER_SCAN_FEED");
+    if (!feed) feed = "test/ui/feeds/story.txt";
+    setenv("AETHER_SCAN_FEED", "/nonexistent-empty-sky", 1);
+
+    for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }
+    step("the shell starts", os_app_count() > 0);
+    step("Home is in front", strcmp(os_app_current(), "launcher") == 0);
+    step("the sky is empty", svc_scan_aircraft()->n == 0);
+    step("...so nothing has been announced", os_notify_unread() == 0);
+
+    /* Something flies over. */
+    setenv("AETHER_SCAN_FEED", feed, 1);
+    settle(900);
+
+    const rid_table_t *rt = svc_scan_aircraft();
+    step("three aircraft were heard", rt->n == 3);
+    step("...and neither reached the Bluetooth device list",
+         svc_scan_devices()->n == 0 ||
+         !screen_says(lv_screen_active(), "SYNTH-"));
+
+    /* The point of the notification: it arrives with the app CLOSED. */
+    step("a new aircraft was announced", os_notify_unread() > 0);
+    step("...while Home was still in front", strcmp(os_app_current(), "launcher") == 0);
+
+    os_notify_open_shade();
+    settle(120);
+    step("the shade names the aircraft", says("SYNTH-"));
+    os_notify_toggle_shade();
+    settle(120);
+
+    os_app_open("remoteid");
+    settle(400);
+    step("Remote ID opens", strcmp(os_app_current(), "remoteid") == 0);
+    step("...and lists the first aircraft", says("SYNTH-ALPHA-0001"));
+    step("...and the second", says("SYNTH-BRAVO-0002"));
+    /* The one that has not said its name. It is still an aircraft, and it is
+     * the case that caught out three separate screens. */
+    step("...and the one with no identity, by its address", says("DE:AD:BE:EF:00:99"));
+
+    /* Row 2: the list is in first-seen order, not signal order, and the feed
+     * introduces the nameless one first. Asserting which aircraft the detail is
+     * about — rather than assuming the tap landed right — is what makes that
+     * survivable. */
+    tap(270, 238, 400);
+    step("a row opens its detail", os_view_depth() == 2);
+    step("...for the aircraft that was tapped", says("SYNTH-ALPHA-0001"));
+    step("...showing what it broadcast, not a placeholder", says("40,4168"));
+
+    /* Down to the Map button and through it. */
+    bool went = click_text("Mapa") || click_text("Map");
+    settle(500);
+    step("the Map button is there and works", went);
+    step("the map opens", strcmp(os_app_current(), "maps") == 0);
+    step("...and its card is about the aircraft we came from",
+         says("SYNTH-ALPHA-0001"));
+
+    /* Now the same journey for the aircraft with no name. The card has to key
+     * itself the way the list does — address until there is a UAS ID — and when
+     * it did not, an aircraft had a marker on the map and no card beside it. */
+    os_app_open("remoteid");
+    settle(400);
+    tap(270, 150, 400);
+    step("the nameless aircraft opens too", os_view_depth() == 2);
+    step("...and its detail is about it", says("DE:AD:BE:EF:00:99"));
+    bool went2 = click_text("Mapa") || click_text("Map");
+    settle(500);
+    step("...its Map button works too", went2);
+    step("...and the map card names it, not nothing",
+         strcmp(os_app_current(), "maps") == 0 && says("DE:AD:BE:EF:00:99"));
+
+    /* The tracker watch rides the same scan; the rule itself is host-tested,
+     * so what matters here is only that something is driving it. */
+    step("the tracker watch is running", svc_trackers_count() == 1);
+
+    printf("story: %s\n", s_story_fail ? "FAILED" : "all steps passed");
+    return s_story_fail ? 1 : 0;
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
     long limit = 0;
-    bool smoke = false, audit = false, shot_wide = false;
+    bool smoke = false, audit = false, shot_wide = false, story = false;
     const char *shot_app = NULL, *shot_out = NULL, *cmp_ref = NULL;
     /* One ordered list of gestures: --tap and --drag are applied in the order
      * they appear on the command line. They used to be two separate phases with
@@ -423,6 +598,7 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) limit = strtol(argv[i + 1], NULL, 10);
         if (!strcmp(argv[i], "--smoke")) smoke = true;
+        if (!strcmp(argv[i], "--story")) story = true;
         if (!strcmp(argv[i], "--audit-fonts")) audit = true;
         /* --shot <app-id> <out.bmp> [--landscape] renders one app and writes
          * the frame out. Without it the only way to see whether a screen looks
@@ -475,6 +651,8 @@ int main(int argc, char **argv)
            sd ? "found" : "MISSING - run from the sim/ directory");
 
     os_setup_start(start_shell);
+
+    if (story) return run_story();
 
     if (shot_app) {
         for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }

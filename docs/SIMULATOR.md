@@ -288,6 +288,39 @@ Icons are excluded from the second check: an icon is one glyph from the
 private-use block sitting in a box measured to it, and flagging those buried the
 one real finding under four false ones.
 
+### `--story`: one run, one device, the whole sequence
+
+```bash
+cd sim && AETHER_SCAN_FEED=../test/ui/feeds/story.txt ./build/aether_sim --story
+```
+
+It boots with an **empty sky**, then the feed arrives mid-run — "two aircraft
+were heard" means nothing if they were already there before anything was
+running. From there: they are announced while Home is still in front, the shade
+names one, Remote ID lists all three, a row opens its detail, the Map button
+leads to a card about the aircraft you came from, and the tracker watch is
+running underneath.
+
+Every other check here is a slice — a table in isolation, a screen in isolation.
+**This is the only one that fails when the seams between them are wrong**, and
+the seams are where this codebase has been bitten: a service nobody polled, a
+notification with no path, a map card keyed differently from the list beside it.
+
+Two things make it worth trusting:
+
+- **Assertions are on text, not pixels.** "The detail says SYNTH-ALPHA-0001"
+  survives a font change and a colour change, and still fails if the wrong
+  aircraft is shown.
+- **Controls are clicked by name**, not by coordinate. It used to scroll a fixed
+  distance and tap a fixed point, so every assertion after it depended on how
+  tall the screen above happened to be — and the aircraft with no UAS ID has a
+  shorter detail, so the same tap hit the button for one and missed for the
+  other.
+
+The feed carries **an aircraft with no UAS ID**, heard only through a Location
+message, on purpose. That is the case that caught out three separate screens,
+and without it the story passes while the map card is keyed wrongly.
+
 ### Two harness bugs worth knowing about
 
 Both were found by the harness on its **second** run, which is the argument for

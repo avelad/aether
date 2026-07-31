@@ -46,6 +46,39 @@ int main(int argc, char **argv)
     printf("# synthetic feed: %s — encoded by libopendroneid\n", what);
     printf("S\tble\t1\n");
 
+    if (!strcmp(what, "story")) {
+        /* Two aircraft AND a findable tag, so one run can walk the whole story:
+         * something appears, it is announced, you go and look at it, and the
+         * tracker watch is running underneath the while. */
+        const uint8_t findmy[] = {
+            0x07, 0xFF, 0x4C, 0x00,   /* manufacturer data, Apple */
+            0x12, 0x19, 0x00, 0x00    /* Find My accessory, separated */
+        };
+        emit_raw("a1:b2:c3:d4:e5:f6", -55, findmy, sizeof findmy);
+
+        /* And one aircraft heard ONLY by Location — no Basic ID, so it has no
+         * UAS ID and is keyed by its address instead. This is the case that
+         * caught out three separate screens: the list skipped it, the detail
+         * called it "unknown", and the map card matched nothing. An aircraft
+         * that has not said its name yet is still an aircraft. */
+        ODID_Location_data nl;
+        memset(&nl, 0, sizeof nl);
+        nl.Status = ODID_STATUS_AIRBORNE;
+        nl.Direction = 15.0f;
+        nl.SpeedHorizontal = 4.0f;
+        nl.Latitude = 40.4190; nl.Longitude = -3.7050;
+        nl.AltitudeBaro = 690.0f; nl.AltitudeGeo = 691.0f;
+        nl.HeightType = ODID_HEIGHT_REF_OVER_TAKEOFF; nl.Height = 90.0f;
+        nl.HorizAccuracy = ODID_HOR_ACC_3_METER; nl.VertAccuracy = ODID_VER_ACC_3_METER;
+        nl.SpeedAccuracy = ODID_SPEED_ACC_1_METERS_PER_SECOND;
+        nl.TSAccuracy = ODID_TIME_ACC_0_5_SECOND; nl.TimeStamp = 200.0f;
+        ODID_Location_encoded nle;
+        if (encodeLocationMessage(&nle, &nl) != ODID_SUCCESS) return 1;
+        emit("de:ad:be:ef:00:99", -90, (const uint8_t *)&nle);
+
+        what = "two";                 /* then fall through to the named pair */
+    }
+
     if (!strcmp(what, "malformed")) {
         /* Every one of these must reach the parser and be refused. A scanner
          * that trusts a length field is a scanner somebody can crash. */

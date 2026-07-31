@@ -863,11 +863,9 @@ static void detail_build(lv_obj_t *root)
     if (a->uas_id[0]) {
         lv_label_set_text(title, a->uas_id);
     } else {
-        /* Same rule as the list: an aircraft heard only through a Location
-         * message has no identity yet, and its address is more use than the
-         * word "unknown". The two screens disagreed until this was fixed. */
-        snprintf(buf, sizeof buf, "%02X:%02X:%02X:%02X:%02X:%02X",
-                 a->addr[0], a->addr[1], a->addr[2], a->addr[3], a->addr[4], a->addr[5]);
+        /* Same rule as the list, and through the same function, so the two
+         * cannot drift apart again. */
+        rid_key(a, buf, sizeof buf);
         lv_label_set_text(title, buf);
     }
     lv_obj_set_style_text_font(title, &aether_display_28, LV_PART_MAIN);
@@ -1167,9 +1165,11 @@ static void rrow_paint(rrow_t *r, const rid_aircraft_t *a, uint32_t now)
     } else {
         /* Heard, located perhaps, but it has not said who it is yet. Showing
          * the address is honest; showing nothing would hide an aircraft that
-         * is demonstrably in the air. */
-        snprintf(buf, sizeof buf, "%02X:%02X:%02X:%02X:%02X:%02X",
-                 a->addr[0], a->addr[1], a->addr[2], a->addr[3], a->addr[4], a->addr[5]);
+         * is demonstrably in the air.
+         *
+         * Through rid_key(), not formatted here: this was the third place that
+         * spelled an address, and the map card spelled it without colons. */
+        rid_key(a, buf, sizeof buf);
         lv_label_set_text(r->title, buf);
         lv_obj_set_style_text_color(r->title, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
     }
