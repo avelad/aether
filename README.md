@@ -41,11 +41,48 @@ accessory of the **base** board (detected at runtime): a physical QWERTY plus a 
 reserves the input and accessory-detection hooks for it. See
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §2.1.
 
+## Building
+
+```bash
+. ~/.espressif/tools/activate_idf_v5.5.4.sh   # ESP-IDF 5.5.4 (EIM), or `. $IDF_PATH/export.sh`
+./build.sh t_display_p4                       # base board  → build_t_display_p4/
+./build.sh t_display_p4 flash monitor
+```
+
+`t_display_p4_air` configures but does not build: LILYGO's v2.1.0 manifest wires
+bus drivers only for the base board, and the AIR needs `stsw-st25rfal002` and
+ES8389, which are not public. Tracked under Phase 8.
+
+**Without a board**, everything runs on a Mac:
+
+```bash
+cd sim && ./run.sh              # the UI, in a window
+./test/host/run.sh              # the pure-logic test suite
+```
+
+The simulator drives the scanner apps from **this Mac's own Wi-Fi and
+Bluetooth**, so a Remote ID transmitter or a real AirTag in the room reaches the
+firmware's own parsers. Its commands are in
+[docs/SIMULATOR.md](docs/SIMULATOR.md) § 8.
+
 ## Documentation
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — system design, component tree, app framework,
-  services, i18n, storage layout, build/multi-target scheme.
-- [docs/ROADMAP.md](docs/ROADMAP.md) — phased delivery plan with acceptance criteria.
+| | |
+|---|---|
+| [ROADMAP.md](docs/ROADMAP.md) | **What is done and what is not.** The single source; if another file disagrees, it is stale. |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | System design, component tree, services, storage, multi-target build. |
+| [APPS.md](docs/APPS.md) | What each app is, and the limitations it states on screen. |
+| [APP-PATTERN.md](docs/APP-PATTERN.md) | How to build an app: descriptor, gates, i18n, lifecycle. |
+| [SIMULATOR.md](docs/SIMULATOR.md) | What the simulator proves, what it cannot, and every command. |
+
+Long-form reasoning, linked from the roadmap phase it belongs to — these carry
+the *why*, never the status:
+
+| | |
+|---|---|
+| [PHASE5-ANALYSIS.md](docs/PHASE5-ANALYSIS.md) | The co-processor: one binary or two, the link, where credentials must not live, what the third radio is good for. |
+| [PHASE5-REMOTEID.md](docs/PHASE5-REMOTEID.md) | Remote ID itself: the fields, and keying by UAS ID. |
+| [PHASE5-WIFI-JOIN.md](docs/PHASE5-WIFI-JOIN.md) | Joining a network: the five decisions, and the eight ways it fails. |
 
 ## License
 

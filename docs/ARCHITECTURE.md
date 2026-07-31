@@ -6,6 +6,19 @@ This is the source of truth for the system design; the delivery plan lives in
 
 ---
 
+
+## Where the other documents are
+
+| | |
+|---|---|
+| [ROADMAP.md](ROADMAP.md) | **What is done and what is not.** The single source. |
+| [APPS.md](APPS.md) | What each app is, and the limitations it states on screen. |
+| [APP-PATTERN.md](APP-PATTERN.md) | **How to build an app** — the descriptor, gates, i18n, lifecycle, and the traps each rule exists because of. Read it before writing one. |
+| [SIMULATOR.md](SIMULATOR.md) | What the simulator proves, what it cannot, and every command. |
+
+This file is the system: the component tree, the services, storage, and the
+multi-target build.
+
 ## 1. Goals and non-goals
 
 **Goals**
@@ -120,7 +133,7 @@ that shape how Aether uses the driver:
   `i2s` and `ledc` APIs changed in 6.0). Verified here: Aether's own code and the CMake/Kconfig
   configure cleanly on 6.0.2, but `cpp_bus_driver`'s low-level sources fail to compile. **Aether
   therefore builds on ESP-IDF 5.5.4** (the driver's supported line) until LILYGO publishes the 6.0
-  port. See [PHASE0.md](PHASE0.md).
+  port. See PHASE0.md (see the README for the build).
   - **Consequences:** the **AIR target is not buildable** on v2.1.0 (its manifest wires the bus
     drivers only for `T_DISPLAY_P4`, and its code needs `stsw-st25rfal002` + ES8389), and **NFC** is
     likewise blocked — both wait on LILYGO publishing `usp_*`/`stsw_*`. The **base target builds

@@ -1,5 +1,12 @@
 # Joining a Wi-Fi network — decisions, and what is left to build
 
+> **This document carries the reasoning, not the status.** What is built and what
+> is not lives in [ROADMAP.md](ROADMAP.md), in one place, because two files that
+> both claim to know end up disagreeing. Read this for *why* a decision went the
+> way it did.
+
+
+
 The network **information** screen is built. **Joining** is not, and waits for
 the co-processor to exist. This records the five decisions taken before writing
 anything, and specifies the deferred half in enough detail that it need not be

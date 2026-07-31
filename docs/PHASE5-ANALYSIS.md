@@ -1,5 +1,12 @@
 # Phase 5 analysis — C6 dual-mode, and updating over the air
 
+> **This document carries the reasoning, not the status.** What is built and what
+> is not lives in [ROADMAP.md](ROADMAP.md), in one place, because two files that
+> both claim to know end up disagreeing. Read this for *why* a decision went the
+> way it did.
+
+
+
 **Status: analysis only. No code, no decisions taken.**
 
 Five questions, answered against the board's actual wiring and the measured

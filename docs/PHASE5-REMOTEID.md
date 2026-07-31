@@ -1,5 +1,12 @@
 # Remote ID — what to build, now that there is something to receive
 
+> **This document carries the reasoning, not the status.** What is built and what
+> is not lives in [ROADMAP.md](ROADMAP.md), in one place, because two files that
+> both claim to know end up disagreeing. Read this for *why* a decision went the
+> way it did.
+
+
+
 Written after two things changed: a **reference implementation** exists at
 `workspace/esp32-p4`, already running on hardware, and a **transmitter is on the
 air** rotating through all four broadcast technologies every two minutes.
@@ -139,20 +146,11 @@ machinery. That is the single most valuable screen here, and the reference agree
 
 ## 6. Order of work
 
-1. **Vendor `opendroneid`** and give it a host test built from *captured air*, not
-   synthetic bytes. The capture above is already the first fixture.
-2. **Teach the bridge to forward 0xFFFA** and `svc_rid` to ingest it. End to end
-   on this Mac, against the real transmitter, in the BLE-legacy window.
-3. **`app_remoteid`** — list and detail, six languages, both orientations.
-4. **Map overlay** — marker plus track.
-5. **`rid_link` for real**, and the C6 firmware, on the board. Everything above
-   is a dry run for this, and none of it is wasted: the decoder, the store and
-   the UI are the same code.
+Steps 1–4 needed no hardware and were the dry run for step 5, which is the C6
+firmware and `rid_link` on the board. None of the dry run is wasted: the decoder,
+the table and the UI are the same code either way.
 
-Steps 1–4 need no hardware. Step 5 is the hardware gate, and it is where the
-four-technology claim gets tested.
-
----
+**Which of them are done is in [ROADMAP.md](ROADMAP.md) Phase 5**, not here.
 
 ## 7. Aircraft are drawn on the map that already exists
 

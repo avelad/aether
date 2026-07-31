@@ -1,12 +1,85 @@
 # Aether — Roadmap
 
-Phased delivery plan. Each phase has a concrete deliverable and an **acceptance gate** —
-something observable on hardware or in a host test before moving on. Design lives in
-[ARCHITECTURE.md](ARCHITECTURE.md).
+Phased delivery plan, and **the single source of what is finished and what is
+not**. If this file and any other disagree, this one is right and the other is
+stale.
+
+Design lives in [ARCHITECTURE.md](ARCHITECTURE.md); what each app is and cannot
+do is [APPS.md](APPS.md); how to build one is [APP-PATTERN.md](APP-PATTERN.md).
+The long analyses linked from the phases below carry the *reasoning* — why one
+C6 binary, why credentials never live on the co-processor — and deliberately no
+longer carry status, because two places that state it end up contradicting each
+other.
 
 Legend: 🟢 low risk · 🟡 medium · 🟠 high (large scope) · ⚙️ needs **external** test gear beyond
-the board itself (a drone/Remote ID transmitter, a Meshtastic node, a GPS signal). Every phase
-needs the board.
+the board itself (a drone/Remote ID transmitter, a Meshtastic node, a GPS signal).
+
+---
+
+## The fact that reframes everything below
+
+**Nothing in this repository has ever run on the board.** 20 apps, 7 services and
+14 host-test binaries, all verified on a Mac. The hardware was due and the
+courier lost it.
+
+That is not a caveat on one phase — it is a caveat on every ✅ below. A tick here
+means *built and verified as far as it can be without hardware*: host tests where
+the logic is pure, screenshots where the question is visual, the Mac's own radios
+where the question is a real advertisement. It does not mean anyone has seen it
+work on a T-Display-P4.
+
+Five hardware assumptions are load-bearing and unverified. They are listed in
+Phase 7.
+
+---
+
+## Status at a glance
+
+| Phase | State | What is missing |
+|---|---|---|
+| 0 · Bring-up | 🟡 partial | Everything hardware-gated; the build skeleton is done |
+| 1 · OS shell | ✅ done | — |
+| 2 · Apps (Compass, Camera, Recorder, Music, Files) | ✅ done | Camera and Recorder unproven without hardware |
+| 3a · GPS + GPS Info | ✅ done | — |
+| 3b · Offline map | ✅ done | — |
+| 4 · Online maps | ✅ done | — |
+| B1–B4 · Pre-Phase-5 blockers | ✅ done | — |
+| 5 · Remote ID + C6 | 🟠 **half** | The whole co-processor half — see below |
+| 6 · Meshtastic | ⛔ not started | Everything; LoRa driver included |
+| 7 · Hardware integration | ⛔ cannot start | The board |
+| 8 · AIR target | ⛔ blocked | LILYGO has not published the driver |
+
+### Phase 5 in detail — the only phase that is genuinely half-built
+
+The P4 side is done and the co-processor side does not exist.
+
+| Piece | State |
+|---|---|
+| `odid` (vendored libopendroneid + container) | ✅ host-tested, ASan-clean |
+| `rid_table` — dedup, ageing, track, UAS-ID keying | ✅ host-tested |
+| `scan_table`, `scan_metrics`, `ble_adv` | ✅ host-tested |
+| `app_remoteid` — list, live detail, map overlay | ✅ built |
+| New-aircraft notification | ✅ built, fires with the app closed |
+| Radio policy — five toggles, C6 exclusion, airplane mode, app gating | ✅ built |
+| `svc_trackers` — unwanted-tracker watch | ✅ host-tested |
+| Settings' Wi-Fi network list and info screen | ✅ built |
+| **`rid_link`** — COBS + CRC16 over SDIO | ⛔ does not exist |
+| **`coproc/firmware-c6`** — the sniffer itself | ⛔ does not exist |
+| **Boot-time mode negotiation** ([analysis](PHASE5-ANALYSIS.md) §1.1) | ⛔ designed, not built |
+| **Joining a Wi-Fi network** ([analysis](PHASE5-WIFI-JOIN.md)) | ⛔ specified, not built |
+| `nvs_keys` partition + NVS encryption | ⛔ **decided**, not done — wanted before any device holds data |
+| `svc_net` generalised to two backends | ⛔ still Ethernet-only |
+| `app_ble` per-type detail screens (8), filters, identity cache | ⛔ blocked on `scan_dev_t` — see below |
+| GATT screens on the board | ⛔ needs `rid_link` first |
+
+> **`app_ble`'s blocker is small and specific.** `scan_dev_t` keeps the device's
+> `kind`, but `ble_adv_t`'s `svc_data` and `mfg_data` point **into the caller's
+> buffer** and do not survive into the table. Until the table carries the decoded
+> per-kind payload there is no iBeacon UUID or Eddystone URL to show. Bounded
+> work, but it comes first.
+
+> **`aircraft_store` is not missing.** See Phase 5 below: the reference
+> implementation is the in-RAM table this project already has.
 
 ---
 
@@ -32,7 +105,7 @@ presence and SD status; a file reads/writes on the SD. (AIR build is gated on th
 
 > LVGL "hello" + touch input land in **Phase 1** (they belong to `os_ui`). The C6↔P4 link
 > heartbeat moves to **Phase 3**, where the C6 sniffer firmware exists to talk back. See
-> [PHASE0.md](PHASE0.md).
+> PHASE0.md (see the README for the build).
 
 ---
 
@@ -275,13 +348,13 @@ line lv_font_conv leaves in the generated `.c`.
 
 Requested as the next build item, **ahead of Phase 5**. Process agreed with the user:
 **functionality analysis first, validate, only then implement.** Analysis lives in
-[NOTES-CALENDAR.md](NOTES-CALENDAR.md), rev. 2; no code starts until it is validated.
+[NOTES-CALENDAR.md](APPS.md), rev. 2; no code starts until it is validated.
 
 **Calendar is done** — three levels (years / year / month), no events, with a continuous
 vertical month scroll and `cal_dates` host-tested underneath. It does not use `lv_calendar`
 after all: the year level needs twelve mini-months the widget cannot draw, and rolling our
 own also makes the first day of the week a runtime locale rule instead of LVGL's
-compile-time constant. **Notes is done too** — see [NOTES.md](NOTES.md). It brought three OS-level pieces with it:
+compile-time constant. **Notes is done too** — see [NOTES.md](APPS.md). It brought three OS-level pieces with it:
 `os_text` (UTF-8 index arithmetic, host-tested, because LVGL reports selections in character
 indices and slicing those as byte offsets corrupts accented text), `os_clipboard` (neither
 LVGL nor this OS had one), and `os_input_bind_multiline` + `os_input_hide` — the keyboard had
@@ -296,7 +369,7 @@ has no caller anywhere in the tree**, so the note editor cannot be sized from th
 ### B3 — Calculator  ✅ done
 
 Basic and scientific, four layouts, modelled on iOS. Analysis and the two departures from
-it in [CALCULATOR.md](CALCULATOR.md).
+it in [CALCULATOR.md](APPS.md).
 
 - `calc_engine` — a recursive-descent evaluator with **no LVGL and no hardware**, so it is
   host-tested: precedence, associativity, angle modes, factorial and percent, the y-th
@@ -407,22 +480,31 @@ through the encode path. **Gate (hardware):** exchange text with a stock Meshtas
 
 ## Phase 7 — Real-hardware integration, field test & soak (base)  ⚙️ 🟠
 
-Full-system validation on the **base** board, beyond the per-feature gates of Phases 3–6.
+⛔ **Cannot start.** The board was due and the courier lost it.
 
-- **Concurrency/stress:** Meshtastic + Remote ID + camera + SD + LVGL running together — verify
-  RAM budget in PSRAM, task priorities, and that the UI never starves.
-- **Soak:** multi-hour run watching for memory leaks and stability; battery discharge and thermal
-  under sustained load (PMIC / fuel gauge).
-- **Field trials:** Remote ID against a real drone/transmitter; Meshtastic against a stock node on
-  the same PSK channel; real GPS fix driving Maps.
-- **Edge cases:** SD hot-removal, low battery, sleep/wake cycles, co-processor link loss/recovery,
-  rotation + keyboard under load.
-- **Per-target regression pass** and a release checklist.
+### The five assumptions everything else rests on
 
-**Gate:** the base board runs the full app set for a sustained soak with no leak or crash; the
-field trials pass; edge cases degrade gracefully.
+Each is load-bearing: if one is false, work already built has to change. None can
+be answered without hardware.
 
----
+| # | Assumption | Where it came from | What breaks if false |
+|---|---|---|---|
+| 1 | `esp_wifi` can switch between promiscuous sniffing and station mode **without a reboot** | [PHASE5-ANALYSIS](PHASE5-ANALYSIS.md) §1.1 | The whole no-reboot mode design; switching Wi-Fi on would restart the co-processor |
+| 2 | The P4 can drive **SDIO2 as a host while SDIO1 runs the microSD** | [PHASE5-ANALYSIS](PHASE5-ANALYSIS.md) §2 | The link transport; back to the UART re-mux that §2 deleted |
+| 3 | The **SDIO2→UART re-mux** on the LILYGO board behaves as documented | [ARCHITECTURE](ARCHITECTURE.md) §2 | The fallback for #2 disappears too |
+| 4 | The **SKY13453 antenna switch** does not force LoRa and the C6 to share a path in a way that breaks concurrent RX | [ARCHITECTURE](ARCHITECTURE.md) §2 | Meshtastic becomes exclusive with Remote ID; the radio model needs a third arm |
+| 5 | `WakeUp` is readable as a GPIO at boot | [PHASE5-ANALYSIS](PHASE5-ANALYSIS.md) §1.1 | Only affects the rejected strapping option — the least costly of the five |
+
+### Then, in order
+
+- Flash both chips; confirm the link comes up and the mode negotiation works.
+- The Phase 5 gate: a real transmitter appears per technology; the notification
+  fires; the toggle stops the receiver; switching to Wi-Fi mode gets an IP and
+  switching back restores Remote ID.
+- Check the two `SIGN CHECK` sites in the Level app against real gravity.
+- Camera and Recorder against real hardware — the simulator deliberately fakes
+  neither.
+- Power budget and a soak run.
 
 ## Phase 8 — T-Display-P4-AIR  ⛔ blocked on the public driver · ⚙️ 🟠
 
