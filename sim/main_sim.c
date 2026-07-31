@@ -123,6 +123,41 @@ static void thrash_scroll(lv_obj_t *o, int depth)
  * find containers whose content genuinely overflows, ask them to move, and
  * check they did. */
 static int s_scroll_stuck;
+static int s_name_bad;
+static int s_clip_bad;
+static const char *const LANG_NAME[] = {"EN", "ES", "FR", "DE", "IT", "PT"};
+
+/* A label wider than the box it sits in is text the user cannot read, and it
+ * looks like a rendering glitch rather than a layout mistake — so it survives
+ * review. LONG_DOT and LONG_SCROLL are deliberate, and excluded. */
+static void check_clipping(lv_obj_t *o, const char *app)
+{
+    if (lv_obj_check_type(o, &lv_label_class)) {
+        lv_label_long_mode_t lm = lv_label_get_long_mode(o);
+        /* Only text a person reads. An icon is one glyph from the private-use
+         * block, and it sits in a box measured to it — flagging those buried
+         * the one real finding under four false ones. */
+        const char *t = lv_label_get_text(o);
+        bool readable = false;
+        for (const char *c = t ? t : ""; *c; c++)
+            if ((*c >= 'A' && *c <= 'z') || (*c >= '0' && *c <= '9')) { readable = true; break; }
+        if (readable && (lm == LV_LABEL_LONG_CLIP || lm == LV_LABEL_LONG_WRAP)) {
+            lv_obj_t *par = lv_obj_get_parent(o);
+            if (par) {
+                int32_t w = lv_obj_get_width(o), pw = lv_obj_get_content_width(par);
+                if (pw > 0 && w > pw + 2) {
+                    char txt[40];
+                    snprintf(txt, sizeof txt, "%s", lv_label_get_text(o));
+                    printf("E clip: %-11s label %d px in a %d px box: \"%s\"\n",
+                           app, (int)w, (int)pw, txt);
+                    s_clip_bad++;
+                }
+            }
+        }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+        check_clipping(lv_obj_get_child(o, i), app);
+}
 
 static void check_scroll(lv_obj_t *o, const char *where, int depth)
 {
@@ -332,12 +367,53 @@ static void sweep_apps(const char *tag)
 
 /* --frames N renders N iterations and exits, so a build can be smoke-tested
  * without anyone watching the window. */
+/* Two 24-bit BMPs of the same size, pixel by pixel.
+ *
+ * Written here rather than shelled out to a tool so the check runs anywhere the
+ * simulator does. Rows are padded to a 4-byte boundary — our widths happen not
+ * to need it, which is luck rather than a reason to assume it. */
+static bool bmp_diff(const char *a_path, const char *b_path, long *diff, long *total)
+{
+    FILE *a = fopen(a_path, "rb"), *b = fopen(b_path, "rb");
+    if (!a || !b) { if (a) fclose(a); if (b) fclose(b); return false; }
+
+    unsigned char ha[54], hb[54];
+    bool ok = fread(ha, 1, 54, a) == 54 && fread(hb, 1, 54, b) == 54;
+    int w = 0, h = 0;
+    if (ok) {
+        int wa, wb, hga, hgb;
+        memcpy(&wa, ha + 18, 4); memcpy(&hga, ha + 22, 4);
+        memcpy(&wb, hb + 18, 4); memcpy(&hgb, hb + 22, 4);
+        if (wa != wb || hga != hgb) {
+            printf("E compare: %dx%d vs %dx%d\n", wa, hga, wb, hgb);
+            ok = false;
+        } else { w = wa; h = hga < 0 ? -hga : hga; }
+    }
+    if (ok) {
+        size_t stride = ((size_t)w * 3 + 3) & ~(size_t)3;
+        unsigned char *ra = malloc(stride), *rb = malloc(stride);
+        *diff = 0;
+        *total = (long)w * h;
+        if (!ra || !rb) ok = false;
+        for (int y = 0; ok && y < h; y++) {
+            if (fread(ra, 1, stride, a) != stride || fread(rb, 1, stride, b) != stride) {
+                ok = false; break;
+            }
+            for (int x = 0; x < w; x++)
+                if (memcmp(ra + (size_t)x * 3, rb + (size_t)x * 3, 3) != 0) (*diff)++;
+        }
+        free(ra); free(rb);
+    }
+    fclose(a); fclose(b);
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
     long limit = 0;
     bool smoke = false, audit = false, shot_wide = false;
-    const char *shot_app = NULL, *shot_out = NULL;
+    const char *shot_app = NULL, *shot_out = NULL, *cmp_ref = NULL;
     /* One ordered list of gestures: --tap and --drag are applied in the order
      * they appear on the command line. They used to be two separate phases with
      * every drag before every tap, which meant a drag meant for a pushed view
@@ -356,6 +432,7 @@ int main(int argc, char **argv)
             shot_out = argv[i + 2];
         }
         if (!strcmp(argv[i], "--landscape")) shot_wide = true;
+        if (!strcmp(argv[i], "--compare") && i + 1 < argc) cmp_ref = argv[i + 1];
         /* --drag x1,y1,x2,y2 is a real finger: press, move in steps, release.
          * A scroll cannot be tested with a tap, and the bug being guarded here
          * is precisely that a refresh threw the scroll away. */
@@ -402,6 +479,12 @@ int main(int argc, char **argv)
     if (shot_app) {
         for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }
         if (os_app_count() == 0) { printf("E shot: shell never started\n"); return 1; }
+        /* The rotation mode is PERSISTED, so turning the device on its side for
+         * one screenshot left it that way for the next process — the scenario
+         * after a --landscape one started sideways and compared a 1168x540
+         * frame against a 540x1168 golden. Same defect --audit-fonts had with
+         * the language: a check must not change your settings. */
+        int rot_was = os_ui_rotation_mode();
         if (shot_wide) {
             os_ui_set_rotation_mode(90);
             for (int f = 0; f < 30; f++) { sim_tick(); usleep(2000); }
@@ -429,6 +512,26 @@ int main(int argc, char **argv)
         }
 
         if (!os_ui_sim_screenshot(shot_out)) { printf("E shot: write failed\n"); return 1; }
+
+        /* --compare <ref.bmp>: how far this frame is from a stored one.
+         *
+         * Everything visual in this project has been checked by a human looking
+         * at a PNG. That finds things green tests cannot — ragged columns, an
+         * icon drawn as a blank square, a panel that does not fit landscape —
+         * and it catches none of them a second time. This does.
+         *
+         * Reported as a percentage of differing pixels rather than a verdict:
+         * the threshold is the caller's business, because a clock in the status
+         * bar changes every minute and a scan list changes every second. */
+        if (cmp_ref) {
+            long diff = 0, total = 0;
+            if (!bmp_diff(shot_out, cmp_ref, &diff, &total)) {
+                printf("E compare: cannot read %s\n", cmp_ref);
+                return 1;
+            }
+            printf("I compare: %ld/%ld pixels differ (%.2f%%)\n",
+                   diff, total, total ? 100.0 * (double)diff / (double)total : 0.0);
+        }
         /* Largest scroll offset anywhere on screen. Reading it back beats any
          * attempt to spot a scrollbar in the pixels, and it is what the
          * "refresh loses my place" bug is actually about. */
@@ -442,6 +545,7 @@ int main(int argc, char **argv)
          * detail view and the walk view share group and note colours. */
         printf("I shot: %s -> %s (view depth %d, showing %s)\n",
                shot_app, shot_out, os_view_depth(), os_app_current());
+        if (shot_wide) os_ui_set_rotation_mode(rot_was);
         return 0;
     }
 
@@ -481,6 +585,7 @@ int main(int argc, char **argv)
     }
 
     if (smoke) {
+        os_lang_t lang_was_smoke = os_i18n_lang();
         /* The shell only exists after the splash timer fires, so wait for it
          * rather than sweeping an empty registry. */
         for (int f = 0; f < 2000 && os_app_count() == 0; f++) {
@@ -490,6 +595,31 @@ int main(int argc, char **argv)
         if (os_app_count() == 0) {
             printf("E smoke: the shell never started (first-boot wizard is up?)\n");
             return 1;
+        }
+
+        /* Every app must have a name in every language.
+         *
+         * "It opened without crashing" was the whole of this check, and an app
+         * whose name() returns "" opens perfectly: the nav bar is simply blank
+         * and the Home tile has no caption. Nobody would notice in the language
+         * they read. */
+        for (int l = 0; l < OS_LANG_COUNT; l++) {
+            os_i18n_set_lang((os_lang_t)l);
+            for (int i = 0; i < os_app_count(); i++) {
+                const os_app_t *a = os_app_at(i);
+                const char *n = a->name ? a->name() : NULL;
+                if (!n || !n[0]) {
+                    printf("E name: %-11s has no name in %s\n", a->id, LANG_NAME[l]);
+                    s_name_bad++;
+                }
+            }
+        }
+        os_i18n_set_lang(lang_was_smoke);
+
+        for (int i = 0; i < os_app_count(); i++) {
+            os_app_open(os_app_at(i)->id);
+            for (int f = 0; f < 25; f++) { sim_tick(); usleep(1000); }
+            check_clipping(lv_screen_active(), os_app_at(i)->id);
         }
 
         sweep_apps("portrait");
@@ -506,6 +636,10 @@ int main(int argc, char **argv)
 
         printf("I smoke: all %d apps opened and scrolled without crashing.\n",
                os_app_count());
+        if (s_name_bad)
+            printf("E smoke: %d app name(s) missing.\n", s_name_bad);
+        if (s_clip_bad)
+            printf("E smoke: %d label(s) wider than the box they sit in.\n", s_clip_bad);
         if (s_scroll_stuck)
             printf("E smoke: %d container(s) have content below the fold and will "
                    "not scroll to it.\n", s_scroll_stuck);

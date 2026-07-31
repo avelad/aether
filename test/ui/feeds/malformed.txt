@@ -1,0 +1,6 @@
+# synthetic feed: malformed — encoded by libopendroneid
+S	ble	1
+B	aa:bb:cc:00:00:11	-50	0	1e16faff0d0002
+B	aa:bb:cc:00:00:12	-50	0	ff16faff0d000212
+B	aa:bb:cc:00:00:13	-50	0	1e16aabb0d000212
+B	aa:bb:cc:00:00:14	-50	0	00

@@ -1,0 +1,37 @@
+# UI scenarios — one line each, run by test/ui/run.sh
+#
+# name | feed | app | flags | expectations
+#
+# `feed` is a file in feeds/, or "-" for none. `expectations` are key=value
+# pairs checked against what --shot prints: showing, depth, aircraft, and
+# compare (the maximum percentage of pixels allowed to differ from the golden
+# image, which is how a clock in the status bar is tolerated and a moved column
+# is not).
+#
+# Every one of these was first typed by hand into a terminal, read off a
+# screenshot, and then forgotten. That is the gap this file closes.
+
+# --- the shell -------------------------------------------------------------
+home                | -         | launcher | | showing=launcher depth=1 compare=3
+home-landscape      | -         | launcher | --landscape | showing=launcher depth=1 compare=3
+settings-root       | -         | settings | | showing=settings depth=1 compare=3
+
+# --- settings: the connections group, after the split ----------------------
+settings-wifi       | -         | settings | --tap 270,208,800 | showing=settings depth=2 compare=100
+settings-bluetooth  | -         | settings | --tap 270,259,700 | showing=settings depth=2 compare=3
+settings-display    | -         | settings | --tap 270,463,600 | showing=settings depth=2 compare=3
+
+# --- the control centre, both orientations ---------------------------------
+shade-portrait      | -         | launcher | --tap 270,14,500 | showing=launcher depth=1 compare=3
+shade-landscape     | -         | launcher | --landscape --tap 584,14,500 | showing=launcher depth=1 compare=3
+
+# --- aircraft: needs a feed, because a real transmitter is out of reach -----
+# six minutes in eight
+rid-two             | two       | remoteid | | showing=remoteid depth=1 aircraft=2 compare=8
+rid-detail          | two       | remoteid | --tap 270,150,400 | showing=remoteid depth=2 aircraft=2 compare=25
+rid-rotating-addr   | rotate    | remoteid | | showing=remoteid depth=1 aircraft=1 compare=8
+rid-malformed       | malformed | remoteid | | showing=remoteid depth=1 aircraft=0 compare=3
+
+# --- the scanners ----------------------------------------------------------
+ble-list            | -         | ble      | | showing=ble depth=1 compare=100
+wifi-list           | -         | wifi     | | showing=wifi depth=1 compare=100

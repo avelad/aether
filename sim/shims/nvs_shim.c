@@ -52,6 +52,17 @@ static void store_save(void)
 
 esp_err_t nvs_flash_init(void) { store_load(); return ESP_OK; }
 
+/* Real NVS has this and the factory-reset path will want it. It exists here
+ * because "never written" is a state a test has to be able to reach: os_svc
+ * turns entirely on telling it apart from "written as 0". */
+esp_err_t nvs_erase_all(nvs_handle_t h)
+{
+    (void)h;
+    s_n = 0;
+    store_save();
+    return ESP_OK;
+}
+
 esp_err_t nvs_flash_erase(void)
 {
     s_n = 0;

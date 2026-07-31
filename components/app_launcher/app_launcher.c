@@ -513,6 +513,18 @@ static void on_create(lv_obj_t *root)
 
         lv_obj_t *label = lv_label_create(cell);
         lv_label_set_text(label, a->name());
+        /* Truncate rather than overflow. "Temporizador" is 100 px in a 96 px
+         * tile and was spilling into its neighbour — invisible in English,
+         * which is why nobody saw it. Six languages means the longest name
+         * decides, and the longest name is not the one you are reading. */
+        lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(label, LV_PCT(100));
+        /* One line, explicitly: LONG_DOT only ellipsizes when the height is
+         * constrained, and with SIZE_CONTENT it wrapped instead — turning
+         * "Temporizador" into "Temporizado / r" and shoving its row out of
+         * alignment. Worse than the overflow it replaced. */
+        lv_obj_set_height(label, lv_font_get_line_height(&aether_font_16));
+        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_set_style_text_color(label, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     }
 

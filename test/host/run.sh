@@ -110,6 +110,12 @@ cc -std=c11 -Wall -Wextra -O1 \
    -o /tmp/aether_trk_test -lm
 /tmp/aether_trk_test
 
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/os_svc/include -I sim/shims -I sim \
+   test/host/test_os_svc.c components/os_svc/os_svc.c sim/shims/nvs_shim.c \
+   -o /tmp/aether_svc_test
+/tmp/aether_svc_test
+
 # ble_adv is the only component that parses bytes from strangers: every length
 # inside an advertisement is attacker-controlled. The hostile payloads in its
 # test really do reach past the buffer when the bounds checks are removed, so
