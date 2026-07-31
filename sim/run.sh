@@ -16,6 +16,15 @@ BRIDGE="bridge/build/AetherScanBridge.app"
 if [ ! -d "$BRIDGE" ]; then ./bridge/build.sh >/dev/null; fi
 pgrep -f AetherScanBridge >/dev/null || open -a "$PWD/$BRIDGE"
 
+# The camera needs an app bundle: macOS refuses a terminal-launched binary
+# before it even asks the user. Everything else — including the whole test
+# harness — runs the plain binary, because a bundle gives back no stdout.
+#
+#   sim/bundle.sh                       build build/Aether.app
+#   open -a "$PWD/build/Aether.app"     run it, answer the camera prompt once
+#
+# Speaker and microphone need none of this; they work from here.
+
 echo
 # "$@" matters: without it every flag was silently dropped and the interactive
 # window opened instead, so `run.sh --shot ...` looked like a check that ran and

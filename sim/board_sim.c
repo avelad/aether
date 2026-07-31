@@ -2,15 +2,24 @@
  *
  * The fakes are deliberately obvious rather than clever: the point is to
  * exercise layout and logic, not to emulate a device. Where a fake could
- * flatter the real thing -- audio, camera, haptics -- it does nothing and says
- * so, because a simulator that pretends to have hardware is worse than one that
- * admits it does not.
+ * flatter the real thing it does nothing and says so, because a simulator that
+ * pretends to have hardware is worse than one that admits it does not.
  *
- * Three fakes are worth the effort and pay for themselves:
+ * What is REAL here, because the host has the same thing:
  *   - the microSD points at sim/sdcard/, so Files, Gallery, Music and Notes
  *     work on real files you can drop in from the Finder;
+ *   - the speaker and the microphone are the host's, through SDL (audio_sim.c);
+ *   - the camera is the host's, through AVFoundation (camera_sim.m), and only
+ *     on macOS — SDL2 has no video capture;
+ *   - Wi-Fi and Bluetooth are the host's radios, through sim/bridge.
+ *
+ * What is still invented, and says so:
  *   - GNSS replays a canned NMEA capture, so GPS Info and Maps have a fix;
- *   - the battery reports a plausible, slowly-draining charge.
+ *   - the battery reports a plausible, slowly-draining charge;
+ *   - haptics do nothing at all.
+ *
+ * Every one of the real ones degrades to the old behaviour when the host has
+ * no such device — or, for the camera, when macOS will not grant access.
  */
 #include <sys/stat.h>
 #include <stdlib.h>
@@ -21,6 +30,8 @@
 
 #include "board.h"
 #include "board_sim.h"
+
+bool sim_audio_has_mic(void);   /* audio_sim.c */
 #include "libs/tjpgd/tjpgd.h"
 
 /* Decoder plumbing: TJPGD hands the caller's pointer back through jd->device. */
@@ -31,7 +42,7 @@ typedef struct {
     uint32_t       w, h;
 } jpeg_src_t;
 
-static const board_info_t INFO = {
+static board_info_t INFO = {
     .target = 0,
     .model = "T-Display-P4 (simulator)",
     .panel = 0,
@@ -42,7 +53,14 @@ static const board_info_t INFO = {
     .sd_mounted = true,
 };
 
-esp_err_t board_init(void) { return ESP_OK; }
+esp_err_t board_init(void)
+{
+    /* Whether this Mac has a microphone at all, asked once. It was hardwired
+     * false, which meant the Recorder said "no microphone" on a machine that
+     * plainly has one. */
+    INFO.has_mic = sim_audio_has_mic();
+    return ESP_OK;
+}
 const board_info_t *board_info(void) { return &INFO; }
 esp_lcd_panel_handle_t board_display_panel(void) { return NULL; }
 
@@ -183,11 +201,17 @@ size_t board_gps_read(char *buf, size_t cap)
     return n;
 }
 
-/* --- camera: absent. Better a blank viewfinder than a fake photo. ----- */
+/* --- camera ----------------------------------------------------------
+ *
+ * On a Mac it is the real one, through AVFoundation in camera_sim.m. Anywhere
+ * else these stand and the viewfinder stays blank, which is what it always did:
+ * better an empty viewfinder than a fake photo. */
+#ifndef __APPLE__
 bool board_camera_start(void) { return false; }
 bool board_camera_get(board_frame_t *out) { (void)out; return false; }
 void board_camera_put(board_frame_t *f) { (void)f; }
 void board_camera_stop(void) {}
+#endif
 
 bool board_jpeg_encode_rgb565(const void *px, uint32_t w, uint32_t h,
                               int quality, uint8_t **out, size_t *out_len)
@@ -342,14 +366,8 @@ bool board_read_accel(float *x, float *y, float *z)
 }
 
 /* --- audio + haptics: silent, and honest about it --------------------- */
-esp_err_t board_set_volume(uint8_t percent) { (void)percent; return ESP_OK; }
-bool board_audio_ready(void) { return false; }
-bool board_audio_play_start(uint32_t sr) { (void)sr; return false; }
-size_t board_audio_play_write(const void *pcm, size_t bytes) { (void)pcm; return bytes; }
-void board_audio_play_stop(void) {}
-bool board_audio_rec_start(uint32_t sr) { (void)sr; return false; }
-size_t board_audio_rec_read(void *pcm, size_t bytes) { (void)pcm; (void)bytes; return 0; }
-void board_audio_rec_stop(void) {}
+/* Speaker and microphone live in audio_sim.c, through SDL — the host's own
+ * devices. board_set_volume is there too: the system mixer owns the level. */
 
 bool board_haptic_available(void) { return false; }
 bool board_haptic_play(board_haptic_t e, uint8_t gain) { (void)e; (void)gain; return false; }

@@ -288,6 +288,39 @@ Icons are excluded from the second check: an icon is one glyph from the
 private-use block sitting in a box measured to it, and flagging those buried the
 one real finding under four false ones.
 
+### The host's own speaker, microphone and camera
+
+Three things that used to do nothing now use the machine underneath, and each
+falls back to doing nothing when it cannot:
+
+| | Through | When it is absent |
+|---|---|---|
+| Speaker | SDL2 audio | `board_audio_play_start()` returns false, as before |
+| Microphone | SDL2 capture | same, and `board_info()->has_mic` follows — it was hardwired false, so the Recorder said "no microphone" on a Mac that plainly has one |
+| Camera | AVFoundation, macOS only | the viewfinder stays blank, as before |
+
+The board's contract is unchanged: 16-bit stereo interleaved for audio, RGB565
+frames borrowed from a pool for the camera. Nothing above the HAL can tell which
+it is talking to.
+
+**The camera needs an app bundle.** macOS grants camera access only to a
+LaunchServices-launched bundle with a usage description; a terminal-launched
+binary is refused *before the user is asked*, and the session then runs happily
+delivering nothing — a black viewfinder with no error, which is the worst
+failure of all. `sim/bundle.sh` builds one:
+
+```bash
+sim/bundle.sh
+open -a "$PWD/sim/build/Aether.app"      # answer the camera prompt once
+```
+
+Everything automated keeps running the plain binary, because a bundle gives back
+no stdout. This is the same wall `sim/bridge` hit for Bluetooth, and the same
+fix.
+
+Speaker and microphone need none of that — they work from a terminal, verified
+by capturing real samples rather than by assuming.
+
 ### `--story`: one run, one device, the whole sequence
 
 ```bash

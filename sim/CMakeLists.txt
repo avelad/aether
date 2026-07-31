@@ -79,7 +79,19 @@ list(FILTER SVC_SRC EXCLUDE REGEX "svc_net/svc_net\\.c$")
 add_executable(aether_sim
     main_sim.c os_ui_sim.c board_sim.c net_stub.c os_store_sim.c
     shims/idf_shim.c shims/nvs_shim.c shims/sdpath.c
-    ${LVGL_SRC_ALL} ${APP_SRC} ${OS_SRC} ${SVC_SRC} ${MISC_SRC})
+    ${LVGL_SRC_ALL} ${APP_SRC} ${OS_SRC} ${SVC_SRC} ${MISC_SRC}
+    audio_sim.c)
+
+# The Mac's camera, through AVFoundation — SDL2 has no video capture. Apple
+# only; elsewhere board_sim.c's stub stands and the viewfinder stays blank.
+if(APPLE)
+    target_sources(aether_sim PRIVATE camera_sim.m)
+    target_link_libraries(aether_sim PRIVATE
+        "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo"
+        "-framework Foundation")
+    set_source_files_properties(camera_sim.m PROPERTIES
+        COMPILE_FLAGS "-fobjc-arc")
+endif()
 add_dependencies(aether_sim lvconf)
 
 target_include_directories(aether_sim PRIVATE
