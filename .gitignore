@@ -36,3 +36,7 @@ sim/sdcard/maps/
 
 # Simulator stand-in for the internal LittleFS partition.
 sim/store/
+
+# Vendor tables: fetched, never committed. tools/fetch-vendor-db.py builds
+# them; the repository ships no third-party data.
+sim/store/*.vdb

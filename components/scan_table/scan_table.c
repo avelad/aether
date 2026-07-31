@@ -115,6 +115,12 @@ scan_dev_t *scan_dev_observe(scan_dev_table_t *t,
          * anonymous frame should not flicker back to Unknown on screen. */
         if (adv->kind != BLE_KIND_UNKNOWN) e->kind = adv->kind;
 
+        /* And the company, for the same reason and with the same rule: a
+         * device that names its maker once has named it. Only the id is kept —
+         * adv->mfg_data points into the caller's buffer and is gone the moment
+         * this returns. */
+        if (adv->has_mfg) { e->company = adv->company; e->has_company = true; }
+
         if (adv->kind == BLE_KIND_IBEACON) {
             e->has_tx_ref = true;
             e->tx_ref = adv->ibeacon_tx_1m;

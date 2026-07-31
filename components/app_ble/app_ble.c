@@ -26,6 +26,7 @@
 #include "scan_metrics.h"
 #include "svc_gatt.h"
 #include "svc_scan.h"
+#include "vendor_db.h"
 
 /* ------------------------------------------------------------------ i18n */
 
@@ -616,6 +617,23 @@ static void detail_create(lv_obj_t *root)
     /* --- identification: everything here came from the advertisement --- */
     lv_obj_t *g = group(root, T(T_IDENT));
     kv_row(g, T(T_IDENT), ble_kind_name(d->kind), 0xe6edf3);
+
+    /* Who made it. Two independent answers, and both are worth having:
+     *
+     *   the Bluetooth SIG company from the manufacturer data — what the device
+     *   SAYS it is, present on most advertisements that carry any;
+     *   the IEEE OUI from the address — what the address block says, which a
+     *   device cannot choose.
+     *
+     * Neither is shown when there is no table on the card, and the OUI is
+     * meaningless for a random or opaque address, so it is not offered there:
+     * a resolvable-random address belongs to nobody. */
+    char vend[48];
+    if (d->has_company && vendor_db_company(d->company, vend, sizeof vend))
+        kv_row(g, T(T_MAKER), vend, 0xe6edf3);
+    if (d->addr_type == SCAN_ADDR_PUBLIC &&
+        vendor_db_oui(d->addr, vend, sizeof vend))
+        kv_row(g, T(T_ADDR_OWNER), vend, 0xe6edf3);
     kv_row(g, T(T_CONNECTABLE), d->connectable ? T(T_YES) : T(T_NO),
            d->connectable ? 0x3fb950 : 0x6b7480);
     kv_row(g, T(T_ADDRESS), addr_type_str(d->addr_type), 0xe6edf3);

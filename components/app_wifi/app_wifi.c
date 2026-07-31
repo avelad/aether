@@ -27,6 +27,7 @@
 #include "os_i18n.h"
 #include "scan_metrics.h"
 #include "svc_scan.h"
+#include "vendor_db.h"
 
 /* ------------------------------------------------------------------ i18n */
 
@@ -157,17 +158,26 @@ static void view_list(lv_obj_t *parent)
         lv_obj_set_style_border_color(ssid, lv_color_hex(series_color(i)), LV_PART_MAIN);
         lv_obj_set_style_pad_left(ssid, 8, LV_PART_MAIN);
 
-        char buf[80], phy[24];
+        char buf[128], phy[24], vendor[48];
         scan_phy_str(phy, sizeof phy, w->phy, w->sec);
+        /* Who made the access point, from its BSSID's OUI. Absent when there is
+         * no table on the card or the block is unlisted — in which case the row
+         * simply says what it always said. */
+        const char *v = vendor_db_oui(w->bssid, vendor, sizeof vendor);
         /* No separator when there is nothing to separate: most sources report
          * no PHY flags at all, which left every row ending in a bare "·". */
-        if (phy[0]) snprintf(buf, sizeof buf, "%s · %s",
-                             scan_auth_name((scan_auth_t)w->auth), phy);
-        else        snprintf(buf, sizeof buf, "%s",
-                             scan_auth_name((scan_auth_t)w->auth));
+        int at = snprintf(buf, sizeof buf, "%s", scan_auth_name((scan_auth_t)w->auth));
+        if (phy[0]) at += snprintf(buf + at, sizeof buf - (size_t)at, " · %s", phy);
+        if (v)            snprintf(buf + at, sizeof buf - (size_t)at, " · %s", v);
         lv_obj_t *meta = small_label(left, buf, 0x8a949e);
         lv_obj_set_style_pad_top(meta, 3, LV_PART_MAIN);
         lv_obj_set_style_pad_left(meta, 11, LV_PART_MAIN);
+        /* Truncate: adding the vendor made this line long enough to overflow —
+         * "AVM Audiovisuelles Marketing und Computersysteme GmbH" is a real
+         * company name, and the row is 401 px. Caught by --smoke on the same
+         * change that caused it. */
+        lv_label_set_long_mode(meta, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(meta, LV_PCT(100));
 
         /* An open network is the one thing a user must see at a glance. OWE is
          * deliberately not counted as open — no password, but every client

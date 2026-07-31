@@ -11,6 +11,7 @@
 #include "board.h"
 #include "os_ui.h"
 #include "os_core.h"
+#include "vendor_db.h"
 #include "os_power.h"
 #include "os_i18n.h"
 #include "os_haptic.h"
@@ -118,6 +119,7 @@ void app_main(void)
     }
 
     os_store_init();
+    vendor_db_init();   /* names a vendor when the tables are on the card */
     os_i18n_init();  /* load saved language + core catalog */
     os_time_init();  /* load clock prefs + apply the saved timezone */
     os_haptic_init();

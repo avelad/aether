@@ -108,6 +108,16 @@ typedef struct {
     bool      has_name;
     ble_kind_t kind;
 
+    /* The Bluetooth SIG company from the manufacturer data, and whether there
+     * was any.
+     *
+     * ble_adv parsed this all along and the table dropped it, so nothing
+     * downstream could name a vendor — the SIG lookup had nothing to look up.
+     * Only the id is kept, never the payload: ble_adv_t's mfg_data points INTO
+     * the caller's buffer and does not outlive the parse. */
+    uint16_t  company;
+    bool      has_company;
+
     scan_ema_t rssi;              /* smoothed; .value is what the UI shows */
     int8_t    rssi_last;          /* the most recent raw sample */
 

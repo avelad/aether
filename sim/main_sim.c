@@ -39,6 +39,7 @@
 #include "board.h"
 #include "os_audio.h"
 #include "os_core.h"
+#include "vendor_db.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_input.h"
@@ -631,6 +632,7 @@ int main(int argc, char **argv)
 
     nvs_flash_init();
     os_store_init();
+    vendor_db_init();
     os_i18n_init();
     os_time_init();
     os_haptic_init();

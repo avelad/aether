@@ -495,6 +495,40 @@ static void test_degenerate(void)
     CHECK(t.e[0].rssi.value > -80.0f, "alpha 0 falls back to a working default");
 }
 
+
+/* The manufacturer's company id must survive into the table.
+ *
+ * It did not, for as long as this table existed: ble_adv parsed it and
+ * scan_dev_observe dropped it, so the SIG lookup downstream had nothing to look
+ * up and no screen could name a vendor. */
+static void test_company_survives(void)
+{
+    printf("The company id reaches the table\n");
+    scan_dev_table_t t = {0};
+    const uint8_t addr[6] = {1,2,3,4,5,6};
+
+    ble_adv_t a;
+    memset(&a, 0, sizeof a);
+    a.has_mfg = true;
+    a.company = 0x004C;                 /* Apple */
+    scan_dev_t *e = scan_dev_observe(&t, addr, SCAN_ADDR_PUBLIC, -50, false, &a, 0, 1000);
+    CHECK(e && e->has_company, "it was kept");
+    ieq(e ? e->company : 0, 0x004C, "and it is the right one");
+
+    /* A later advertisement with no manufacturer data must not erase it — the
+     * same rule the name and the kind already follow. */
+    memset(&a, 0, sizeof a);
+    e = scan_dev_observe(&t, addr, SCAN_ADDR_PUBLIC, -51, false, &a, 0, 2000);
+    CHECK(e && e->has_company, "an anonymous frame does not erase it");
+    ieq(e ? e->company : 0, 0x004C, "and it is still the right one");
+
+    /* A device that never said one has none, rather than a plausible zero. */
+    const uint8_t b[6] = {9,9,9,9,9,9};
+    memset(&a, 0, sizeof a);
+    e = scan_dev_observe(&t, b, SCAN_ADDR_PUBLIC, -60, false, &a, 0, 3000);
+    CHECK(e && !e->has_company, "a device with no manufacturer data has no company");
+}
+
 int main(void)
 {
     printf("scan_table host tests\n");
@@ -512,6 +546,7 @@ int main(void)
     test_history();
     test_net_sort();
     test_degenerate();
+    test_company_survives();
 
     if (fails) { printf("%d FAILED\n", fails); return 1; }
     printf("scan_table: all pass\n");

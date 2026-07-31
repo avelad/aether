@@ -36,6 +36,7 @@
 #include "svc_gnss.h"
 #include "svc_net.h"
 #include "svc_scan.h"
+#include "vendor_db.h"
 #include "svc_tiles.h"
 
 #include "app_settings_i18n_T.inc"
@@ -817,6 +818,21 @@ static void storage_detail(lv_obj_t *root)
     lv_obj_set_style_bg_color(bar, lv_color_hex(0x2f9e44), LV_PART_INDICATOR);
     lv_bar_set_range(bar, 0, 100);
     lv_bar_set_value(bar, total ? (int32_t)(((total - freeb) * 100) / total) : 0, LV_ANIM_OFF);
+
+    /* Whether this device can name a vendor at all. The tables are not part of
+     * the firmware, so "no vendor shown" has two causes — unlisted block, or no
+     * table — and only one of them is worth doing something about. */
+    settings_group_head(root, settings_d(D_VENDOR_DB));
+    lv_obj_t *vc = settings_card(root);
+    settings_info_row(vc, settings_d(D_VENDOR_DB),
+                      vendor_db_available() ? settings_d(D_VENDOR_YES)
+                                            : settings_d(D_VENDOR_NO));
+    lv_obj_t *vn = lv_label_create(root);
+    lv_label_set_text(vn, settings_d(D_VENDOR_NOTE));
+    lv_label_set_long_mode(vn, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(vn, LV_PCT(100));
+    lv_obj_set_style_text_color(vn, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(vn, 10, LV_PART_MAIN);
 }
 
 /* --- Sound & haptics ---

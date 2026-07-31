@@ -63,6 +63,7 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/scan_table/*.c
                    ${ROOT}/components/ble_adv/*.c
                    ${ROOT}/components/rid_table/*.c
+                   ${ROOT}/components/vendor_db/*.c
                    ${ROOT}/components/odid/*.c
                    ${ROOT}/components/odid/libopendroneid/opendroneid.c)
 

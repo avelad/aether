@@ -113,6 +113,12 @@ cc -std=c11 -Wall -Wextra -O1 \
    -I components/os_svc/include -I sim/shims -I sim \
    test/host/test_os_svc.c components/os_svc/os_svc.c sim/shims/nvs_shim.c \
    -o /tmp/aether_svc_test
+
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/vendor_db/include \
+   test/host/test_vendor_db.c components/vendor_db/vendor_db.c \
+   -o /tmp/aether_vdb_test
+/tmp/aether_vdb_test
 /tmp/aether_svc_test
 
 # ble_adv is the only component that parses bytes from strangers: every length

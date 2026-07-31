@@ -69,6 +69,7 @@ The P4 side is done and the co-processor side does not exist.
 | **Joining a Wi-Fi network** ([analysis](PHASE5-WIFI-JOIN.md)) | ⛔ specified, not built |
 | `nvs_keys` partition + NVS encryption | ⛔ **decided**, not done — wanted before any device holds data |
 | `svc_net` generalised to two backends | ⛔ still Ethernet-only |
+| Vendor naming — IEEE OUI and Bluetooth SIG lookups | ✅ built (`vendor_db`); the data is fetched, not shipped |
 | `app_ble` per-type detail screens (8), filters, identity cache | ⛔ blocked on `scan_dev_t` — see below |
 | GATT screens on the board | ⛔ needs `rid_link` first |
 
@@ -77,6 +78,16 @@ The P4 side is done and the co-processor side does not exist.
 > buffer** and do not survive into the table. Until the table carries the decoded
 > per-kind payload there is no iBeacon UUID or Eddystone URL to show. Bounded
 > work, but it comes first.
+>
+> The company id was the same story and is fixed: the table keeps it now, which
+> is what let the SIG lookup name a maker.
+
+> **The vendor tables are data, and the repository ships none of it.** IEEE's OUI
+> registry and the Bluetooth SIG's assigned numbers are published, but published
+> is not redistributable under GPL-3.0, and a megabyte of somebody else's table
+> is not something to vendor on an assumption. `tools/fetch-vendor-db.py` builds
+> both files onto the card; without them the scanners show the address, which is
+> what they show for an unknown vendor anyway.
 
 > **`aircraft_store` is not missing.** See Phase 5 below: the reference
 > implementation is the in-RAM table this project already has.

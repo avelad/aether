@@ -187,6 +187,18 @@ Xiaomi, Tuya — and estimates distance from signal strength.
 ⚠️ **Distance is an estimate**, from a log-distance model over a smoothed RSSI.
 It is a shape, not a measurement.
 
+It names the **maker** two ways where it can, and they answer different
+questions: the Bluetooth SIG company from the manufacturer data is what the
+device *says* it is; the IEEE address block is what its address says, which a
+device cannot choose. The second is only offered for a public address — a
+random or resolvable one belongs to nobody, so naming a vendor for it would be
+a fiction.
+
+⚠️ Both need lookup tables that are **not part of the firmware** — about a
+megabyte, changing monthly. `tools/fetch-vendor-db.py` puts them on the card;
+Settings › Storage says whether they are there. Without them the scanners show
+the address.
+
 The **unwanted-tracker watch** rides this same scan. It warns when a findable
 tag has stayed with you *across a real distance* — not merely for a long time,
 because sitting in a café for an hour would qualify every tag in the room. It
@@ -206,6 +218,9 @@ not the nominal spacing. A 20 MHz model reports zero overlap at Δ4 and would
 happily recommend channel 5 next to a loud access point on 1. A bonded HT40
 network occupies 2 × 22 MHz, not 40: modelling it as exactly 40 leaves it
 covering 0.95 of its own primary.
+
+Each row also names the access point's maker, from its BSSID's address block —
+the same table the Bluetooth scanner uses.
 
 Works off **either** the Remote ID sniffer or a Wi-Fi station scan — both list
 networks, so either will do.

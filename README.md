@@ -60,6 +60,14 @@ cd sim && ./run.sh              # the UI, in a window
 ./test/host/run.sh              # the pure-logic test suite
 ```
 
+To have the scanners name a device's maker, build the vendor tables onto the
+card — they are about a megabyte of published-but-not-redistributable data, so
+the repository ships none of it:
+
+```bash
+python3 tools/fetch-vendor-db.py sim/store
+```
+
 The simulator drives the scanner apps from **this Mac's own Wi-Fi and
 Bluetooth**, so a Remote ID transmitter or a real AirTag in the room reaches the
 firmware's own parsers. Its commands are in
