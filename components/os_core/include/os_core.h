@@ -70,6 +70,13 @@ void os_app_reload(void);
  * should not grow one for a single app's event, and the notification has to
  * fire with that app CLOSED — which is the whole point of it. app_remoteid
  * installs this when it registers. */
+/* Register periodic work, run once a second in registration order.
+ *
+ * status_tick had accreted every recurring concern in the OS behind a name that
+ * promised the status bar. `who` is for diagnostics only; two ticks that must
+ * run in sequence are one tick, not two registrations and a hope. */
+void os_core_add_tick(void (*fn)(void), const char *who);
+
 void os_core_set_aircraft_notifier(void (*fn)(const char *key));
 
 /* Called when a findable tag has been in range across a real distance — see

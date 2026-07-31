@@ -211,44 +211,43 @@ static void gesture_cb(lv_event_t *e)
     else if (dir == LV_DIR_RIGHT) os_view_pop();           /* edge-back      */
 }
 
-static void status_tick(lv_timer_t *t)
+/* --- periodic work ------------------------------------------------------
+ *
+ * status_tick had grown into every recurring concern in the OS: the clock, the
+ * battery, the unread dot, the card poll, the GPS poll, the radio transitions,
+ * the scanner poll, the new-aircraft notification and the tracker watch. Each
+ * new service added another `if`, in a function whose name promised the status
+ * bar.
+ *
+ * A service registers what it needs doing instead, and the chain that grew
+ * becomes a list that reads. Order is registration order, and nothing here may
+ * assume otherwise: two ticks that must run in sequence are one tick. */
+#define OS_MAX_TICKS 8
+
+static struct { void (*fn)(void); const char *who; } s_ticks[OS_MAX_TICKS];
+static int s_tick_n;
+
+void os_core_add_tick(void (*fn)(void), const char *who)
 {
-    (void)t;
-    char b[16];
-    os_time_clock(b, sizeof(b));
-    lv_label_set_text(s_time, b);
-
-    board_battery_t bat;
-    if (board_battery_read(&bat) && bat.present) {
-        snprintf(b, sizeof(b), "%d%%", bat.percent);
-        lv_label_set_text(s_batt, b);
-        /* Record when it reaches full (for Settings "last charged"), on the
-         * 0->1 transition and only once the clock looks set. */
-        static int was_full = -1;
-        time_t now = time(NULL);
-        if (bat.full && was_full == 0 && now > 1700000000) {
-            nvs_handle_t h;
-            if (nvs_open("battery", NVS_READWRITE, &h) == ESP_OK) {
-                nvs_set_i64(h, "lastfull", (int64_t)now);
-                nvs_commit(h);
-                nvs_close(h);
-            }
-        }
-        was_full = bat.full ? 1 : 0;
-    } else {
-        lv_label_set_text(s_batt, LV_SYMBOL_BATTERY_FULL);
+    if (fn && s_tick_n < OS_MAX_TICKS) {
+        s_ticks[s_tick_n].fn = fn;
+        s_ticks[s_tick_n].who = who ? who : "?";
+        s_tick_n++;
     }
+}
 
-    if (os_notify_unread() > 0) lv_obj_remove_flag(s_unread_dot, LV_OBJ_FLAG_HIDDEN);
-    else                        lv_obj_add_flag(s_unread_dot, LV_OBJ_FLAG_HIDDEN);
-
+/* Resources coming and going: the card, the receiver, the four radios. When one
+ * changes, Home is rebuilt so its gated tiles follow, and an app that has just
+ * lost what it needs is sent there. */
+static void gates_tick(void)
+{
+    bool on_home = (s_current != NULL && strcmp(s_current->id, "launcher") == 0);
     /* No card-detect line, so poll. When the card comes or goes, rebuild Home
      * so the SD-gated apps and the banner follow. */
     static int sd_was = -1, gps_was = -1;
     static int32_t radio_was = -1;
     int sd_now = board_sd_poll() ? 1 : 0;
     int gps_now = svc_gnss_enabled() ? 1 : 0;
-    bool on_home = (s_current != NULL && strcmp(s_current->id, "launcher") == 0);
 
     /* All four radios at once. Watching only Remote ID was enough while it was
      * the only one; now switching Wi-Fi on turns Remote ID off underneath, and
@@ -294,29 +293,72 @@ static void status_tick(lv_timer_t *t)
      *
      * The apps still poll on their own faster tick for a list that moves; this
      * is what makes the tables true when none of them is on screen. */
-    if (svc_scan_running()) {
-        svc_scan_poll(lv_tick_get());
-        /* Drain every arrival, not just one: a pack can introduce several
-         * aircraft inside a single poll, and reporting one of four is worse
-         * than reporting none. */
-        char key[64];
-        while (s_aircraft_notifier && svc_scan_take_new_aircraft(key, sizeof key))
-            s_aircraft_notifier(key);
+}
 
-        /* The tracker watch rides the same scan — it transmits nothing and
-         * needs no radio of its own. GNSS is what makes it mean anything: with
-         * no fix it accumulates presence and never accuses, because "it was
-         * near me for a while" is a waiting room, not a pursuit. */
-        if (os_svc_enabled(OS_SVC_TRACKERS, OS_SVC_TRACKERS_DFLT)) {
-            gnss_state_t g;
-            svc_gnss_state(&g);
-            svc_trackers_update(svc_scan_devices(), g.valid, g.lat, g.lon,
-                                lv_tick_get());
-            uint8_t addr[6];
-            while (s_tracker_notifier && svc_trackers_take_alert(addr))
-                s_tracker_notifier(addr);
-        }
+/* The scanner is a service, so it is driven from here rather than by whichever
+ * app happens to be open — four apps used to poll it from their own timers and
+ * nothing else did, so any other consumer read empty tables. */
+static void scan_tick(void)
+{
+    if (!svc_scan_running()) return;
+
+
+    svc_scan_poll(lv_tick_get());
+    /* Drain every arrival, not just one: a pack can introduce several
+     * aircraft inside a single poll, and reporting one of four is worse
+     * than reporting none. */
+    char key[64];
+    while (s_aircraft_notifier && svc_scan_take_new_aircraft(key, sizeof key))
+        s_aircraft_notifier(key);
+
+    /* The tracker watch rides the same scan — it transmits nothing and
+     * needs no radio of its own. GNSS is what makes it mean anything: with
+     * no fix it accumulates presence and never accuses, because "it was
+     * near me for a while" is a waiting room, not a pursuit. */
+    if (os_svc_enabled(OS_SVC_TRACKERS, OS_SVC_TRACKERS_DFLT)) {
+        gnss_state_t g;
+        svc_gnss_state(&g);
+        svc_trackers_update(svc_scan_devices(), g.valid, g.lat, g.lon,
+                            lv_tick_get());
+        uint8_t addr[6];
+        while (s_tracker_notifier && svc_trackers_take_alert(addr))
+            s_tracker_notifier(addr);
     }
+}
+
+static void status_tick(lv_timer_t *t)
+{
+    (void)t;
+    char b[16];
+    os_time_clock(b, sizeof(b));
+    lv_label_set_text(s_time, b);
+
+    board_battery_t bat;
+    if (board_battery_read(&bat) && bat.present) {
+        snprintf(b, sizeof(b), "%d%%", bat.percent);
+        lv_label_set_text(s_batt, b);
+        /* Record when it reaches full (for Settings "last charged"), on the
+         * 0->1 transition and only once the clock looks set. */
+        static int was_full = -1;
+        time_t now = time(NULL);
+        if (bat.full && was_full == 0 && now > 1700000000) {
+            nvs_handle_t h;
+            if (nvs_open("battery", NVS_READWRITE, &h) == ESP_OK) {
+                nvs_set_i64(h, "lastfull", (int64_t)now);
+                nvs_commit(h);
+                nvs_close(h);
+            }
+        }
+        was_full = bat.full ? 1 : 0;
+    } else {
+        lv_label_set_text(s_batt, LV_SYMBOL_BATTERY_FULL);
+    }
+
+    if (os_notify_unread() > 0) lv_obj_remove_flag(s_unread_dot, LV_OBJ_FLAG_HIDDEN);
+    else                        lv_obj_add_flag(s_unread_dot, LV_OBJ_FLAG_HIDDEN);
+
+    /* Everything else periodic belongs to whoever registered it. */
+    for (int i = 0; i < s_tick_n; i++) s_ticks[i].fn();
 }
 
 static lv_obj_t *bare_row(lv_obj_t *parent, int h, uint32_t bg)
@@ -426,6 +468,8 @@ void os_core_start(void)
     os_input_init();
     os_app_open("launcher");
 
+    os_core_add_tick(gates_tick, "gates");
+    os_core_add_tick(scan_tick, "scan");
     lv_timer_create(status_tick, 1000, NULL);
     status_tick(NULL);
 
