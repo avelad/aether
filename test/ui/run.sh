@@ -23,7 +23,34 @@ GOLD="$ROOT/test/ui/golden"
 OUT=$(mktemp -d)
 [ -x "$SIM" ] || { echo "build the simulator first: cd sim && ./run.sh --smoke"; exit 1; }
 
-pass=0 fail=0 new=0
+# A scenario that hangs must be a failure, not a stuck terminal.
+#
+# Twice now a single LVGL refresh has failed to return -- a scaled encoded JPEG
+# in Music's cover art, then the same thing in the Gallery viewer -- and the
+# only symptom either time was a simulator that had to be killed by hand. The
+# suite has no business inheriting that: 60 s is a dozen times the slowest
+# scenario here, so anything past it is hung, not slow.
+SIM_TIMEOUT=${SIM_TIMEOUT:-60}
+
+run_sim() {                                  # prints output, returns 124 if hung
+  local out rc
+  out=$(mktemp)
+  ( "$@" >"$out" 2>&1 ) &
+  local p=$!
+  # >/dev/null on the watchdog is not tidiness. This runs inside $( ), and a
+  # command substitution does not return until every process holding the pipe
+  # has closed it -- so a watchdog that inherits stdout makes each scenario wait
+  # out the full timeout even when the simulator finished in five seconds.
+  ( sleep "$SIM_TIMEOUT"; kill -9 $p 2>/dev/null ) >/dev/null 2>&1 &
+  local w=$!
+  wait $p; rc=$?
+  kill $w 2>/dev/null; wait $w 2>/dev/null
+  cat "$out"; rm -f "$out"
+  [ $rc -eq 137 ] && return 124
+  return $rc
+}
+
+pass=0 fail=0 new=0 hung=0
 while IFS='|' read -r name feed app flags expect; do
   name=$(echo "$name" | xargs); [ -z "$name" ] && continue
   case "$name" in \#*) continue;; esac
@@ -36,7 +63,11 @@ while IFS='|' read -r name feed app flags expect; do
   ref="$GOLD/$name.bmp"; shot="$OUT/$name.bmp"
   cmp_arg=""; [ -f "$ref" ] && [ $UPDATE -eq 0 ] && cmp_arg="--compare $ref"
   # shellcheck disable=SC2086
-  got=$(cd "$ROOT/sim" && "$SIM" --shot "$app" "$shot" $flags $cmp_arg 2>&1)
+  got=$(cd "$ROOT/sim" && run_sim "$SIM" --shot "$app" "$shot" $flags $cmp_arg)
+  if [ $? -eq 124 ]; then
+    printf '  \033[31mHUNG\033[0m %s — no frame in %ss (killed)\n' "$name" "$SIM_TIMEOUT"
+    fail=$((fail+1)); hung=$((hung+1)); continue
+  fi
 
   bad=""
   for kv in $expect; do

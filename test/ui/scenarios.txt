@@ -45,6 +45,14 @@ rid-malformed       | malformed | remoteid | | showing=remoteid depth=1 aircraft
 # At the file's usual compare=3 both bugs sailed through.
 recorder-swipe      | -         | recorder | --drag 400,288,200,288,400 | showing=recorder depth=1 compare=0.2
 
+# --- the gallery viewer, which is where the Camera's thumbnail lands --------
+# Not the list -- the VIEWER, because the bug was in drawing a scaled encoded
+# JPEG and the list never draws one. Opening any photo froze the device with the
+# draw lock held; from outside, a simulator that had to be killed. --smoke could
+# not see it: it clicks by event, so the viewer never rendered a scaled frame.
+# It takes a real tap at real coordinates, which is exactly what this is.
+gallery-view        | -         | gallery  | --tap 270,259,400 | showing=gallery depth=2 compare=0.2
+
 # --- the scanners ----------------------------------------------------------
 ble-list            | -         | ble      | | showing=ble depth=1 compare=100
 wifi-list           | -         | wifi     | | showing=wifi depth=1 compare=100

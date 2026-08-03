@@ -1,10 +1,13 @@
 /*
  * Gallery — views JPEG/PNG off the microSD.
  *
- * LVGL's FS drivers are disabled, so images are read into PSRAM and handed to
- * the decoders as in-memory encoded data (LV_COLOR_FORMAT_RAW), the same way
- * Music shows embedded cover art. Dimensions are parsed here because LVGL
- * needs w/h in the descriptor before it opens a VARIABLE source.
+ * LVGL's FS drivers are disabled, so images are read into PSRAM and handed over
+ * in memory. PNG goes to LODEPNG still encoded (LV_COLOR_FORMAT_RAW); JPEG is
+ * decoded to RGB565 up front by board_jpeg_decode_rgb565(), because the viewer
+ * always scales and LVGL's TJPGD decoder works in areas -- a scaled RAW jpeg
+ * makes the transform re-decode the file for every strip, and the refresh never
+ * finishes. Dimensions are parsed here because LVGL needs w/h in the descriptor
+ * before it opens a VARIABLE source.
  */
 #include "app_gallery.h"
 
@@ -27,6 +30,10 @@
 #define NAME_LEN    64
 #define PATHBUF     256
 #define IMG_MAX     (4 * 1024 * 1024)   /* refuse absurd files */
+/* And what a file may become once decoded: 12 MB is a little over 6 megapixels,
+ * comfortably past anything this camera produces, and still something PSRAM can
+ * hold without starving the rest of the system. */
+#define DECODED_MAX (12u * 1024 * 1024)
 
 #include "app_gallery_i18n_G.inc"
 
@@ -181,6 +188,49 @@ static bool load_image(int idx)
 
     uint32_t w = 0, h = 0;
     if (got != len || !image_size(s_buf, got, &w, &h)) { free_image(); return false; }
+
+    /* Decode JPEG here rather than letting LVGL do it while drawing.
+     *
+     * The viewer always scales -- a photo is never exactly the size of the
+     * stage -- and a scaled LV_COLOR_FORMAT_RAW image is a trap. LVGL's TJPGD
+     * decoder works in areas, not whole frames, so the transform asks it for a
+     * strip, then another, and the whole JPEG is decoded again for each one. It
+     * does not deadlock; the refresh simply never finishes, with the draw lock
+     * held, so the device stops dead and the simulator has to be killed. Every
+     * JPEG did it, not just large ones: opening a photo from the Camera's
+     * thumbnail was enough. Music had the identical bug in its cover art.
+     *
+     * board_jpeg_decode_rgb565() is the decoder Maps already leans on: hardware
+     * on the P4, TJPGD on the host. One decode, one bitmap, and the scale is
+     * then an ordinary transform over real pixels.
+     *
+     * PNG stays encoded on purpose -- LODEPNG decodes a whole frame at once, so
+     * it has never had this problem. */
+    if (w && h && s_buf[0] == 0xFF && s_buf[1] == 0xD8) {
+        /* IMG_MAX bounds the FILE; this bounds what it becomes. A 4 MB JPEG can
+         * be 24 megapixels, which is 48 MB of RGB565 and nowhere to put it. Say
+         * so through the viewer's existing "cannot show this" state rather than
+         * failing an allocation halfway down. */
+        if ((uint64_t)w * h * 2 > DECODED_MAX) { free_image(); return false; }
+
+        uint8_t *px = NULL;
+        size_t   px_len = 0;
+        uint32_t dw = 0, dh = 0;
+        if (!board_jpeg_decode_rgb565(s_buf, got, &px, &px_len, &dw, &dh) || !px) {
+            free_image();
+            return false;
+        }
+        free(s_buf);
+        s_buf = px;
+        s_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+        s_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+        s_dsc.header.w = (uint16_t)dw;
+        s_dsc.header.h = (uint16_t)dh;
+        s_dsc.header.stride = dw * 2;
+        s_dsc.data = s_buf;
+        s_dsc.data_size = (uint32_t)px_len;
+        return true;
+    }
 
     s_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
     s_dsc.header.cf = LV_COLOR_FORMAT_RAW;

@@ -310,6 +310,15 @@ The board's contract is unchanged: 16-bit stereo interleaved for audio, RGB565
 frames borrowed from a pool for the camera. Nothing above the HAL can tell which
 it is talking to.
 
+**A scenario that hangs is a failure, not a stuck terminal.** `test/ui/run.sh`
+gives every scenario 60 s (`SIM_TIMEOUT`) and reports `HUNG` if no frame comes,
+then carries on with the rest. Twice a single LVGL refresh has failed to return
+-- Music's cover art, then the Gallery viewer, both the same scaled encoded JPEG
+-- and both times the only symptom was a simulator that had to be killed by
+hand. `--smoke` cannot see this class at all: it clicks by sending
+`LV_EVENT_CLICKED` to the object, so the viewer never renders a scaled frame.
+It takes a real tap at real coordinates, which is what `gallery-view` is.
+
 **Audio is shut down before the process ends.** A playback task is a detached
 thread that streams until the file runs out, so exit used to find one mid-write
 with CoreAudio still running, and the process simply never ended -- the
