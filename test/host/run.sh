@@ -50,6 +50,13 @@ cc -std=c11 -Wall -Wextra -O1 \
 /tmp/aether_alarm_test
 
 cc -std=c11 -Wall -Wextra -O1 \
+   -I components/codes/include -I components/codes \
+   test/host/test_codes.c components/codes/qr_encode.c \
+   components/codes/gf256.c components/codes/payload.c \
+   -o /tmp/aether_codes_test -lm
+/tmp/aether_codes_test
+
+cc -std=c11 -Wall -Wextra -O1 \
    -I components/scan_metrics/include \
    test/host/test_scan_metrics.c components/scan_metrics/scan_metrics.c \
    -o /tmp/aether_scan_test -lm

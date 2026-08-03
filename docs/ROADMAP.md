@@ -48,6 +48,10 @@ Phase 7.
 | 6 · Meshtastic | ⛔ not started | Everything; LoRa driver included |
 | 7 · Hardware integration | ⛔ cannot start | The board |
 | 8 · AIR target | ⛔ blocked | LILYGO has not published the driver |
+| C1 · Generate QR | ⛔ not started | The whole of it — see below |
+| C2 · Read QR | ⛔ not started | Depends on C1 for its test corpus |
+| C3 · Contacts | ⛔ not started | — |
+| C4 · Calendar events | ⛔ not started | — |
 
 ### Phase 5 in detail — the only phase that is genuinely half-built
 
@@ -537,6 +541,132 @@ Aether's `board/` already has the AIR code path; it compiles once the driver sup
 card UID; IR learns and replays a remote button.
 
 ---
+
+## C · Codes, and the apps they feed  ⛔ not started
+
+Four rounds, agreed 2026-08-03. Reading and writing 2D codes, and the two
+personal-data apps that make a scanned code worth something.
+
+**The library is ours on purpose.** `components/codes/` rather than a vendored
+QR decoder, because the intent is to grow into 1D barcodes and possibly Data
+Matrix, and the parts that would be shared are exactly the parts a QR-only
+dependency hides: adaptive binarisation and GF(256) arithmetic are roughly 40%
+of a barcode reader, and payload parsing does not depend on the symbology at
+all. Adding EAN-13 afterwards should be one file, not a project.
+
+The two halves are not the same size. The encoder is ~800 lines, deterministic,
+and verifiable against any phone. The decoder is ~1800 plus real tuning, and is
+the only part that needs photographs to be believed. Hence the split below.
+
+**Nothing a code says is ever executed on its own.** A code describes something;
+what happens next is always an explicit tap. This is not only a safety position:
+there is no browser here, so a URL could not be opened even if we wanted to.
+
+### C1 — Generate  ⛔
+
+`components/codes/`: `gf256.c`, `qr_encode.c`, `payload.c`. QR model 2, versions
+1–20, all four error-correction levels, numeric/alphanumeric/byte modes.
+
+Three places to share from, and no more: a Wi-Fi network from Settings (you type
+the password — the device does not know it), a note, and the GNSS position as
+`geo:`. One shared code view, screen brightness raised while it is open and
+restored on the way out.
+
+**Capped at version 20** — about 660 bytes in byte mode at ECC M. On a 540 px
+screen that is 5 px per module, which any phone reads. Version 40 would hold
+1273 bytes at 2.8 px per module, which is a lottery. A note longer than the cap
+says so instead of drawing something unreadable.
+
+### C2 — Read  ⛔
+
+`bitmap.c`, `qr_detect.c`, `qr_decode.c`, plus the payload types.
+
+Camera scans whenever it is open, one frame in three, **on its own task** — a
+scan must never run on the LVGL thread. The Gallery scans the RGB565 buffer the
+viewer already decodes, so it costs nothing extra there. One code goes straight
+to its information; several go to a list first.
+
+One information view with nine faces: Wi-Fi, location, link, text, long text,
+contact, event, phone/SMS, and unrecognised — which is the common case in the
+wild and gets shown raw rather than guessed at. Actions that this device cannot
+perform are visible but off, **with the reason written on the button**, because
+a touch screen has no hover to hide an explanation in.
+
+The link screen separates the host from the rest of the address and colours it.
+A QR is unreadable to a person, so the destination is the only defence against a
+code stuck over another one; it is the reason `open` would not exist here even
+with a browser.
+
+Also in this round: `app_notes_create(text)`, so reading a code can end in
+something saved rather than only copied.
+
+**Test corpus comes from C1.** Our own encoder generates the QRs, and rotation,
+perspective, blur, noise and low contrast are applied to them. Reproducible, and
+ships no third-party images — the same rule as the Music fixtures. It proves
+synthetic robustness and *not* real photographs; only the board closes that.
+
+**Not supported, deliberately:** Micro QR, Kanji mode, QR model 1, Structured
+Append, and Data Matrix / Aztec / PDF417.
+
+### C3 — Contacts  ⛔
+
+`/store/contacts.vcf` on the internal LittleFS partition, **not the card**: an
+address book has to survive a missing microSD and an app reflash, which is what
+that partition is for. One file rather than one per contact, because `os_store`
+can only read and write, and because it is how `svc_alarms` already works.
+
+**The file IS a .vcf.** Not a private format with an importer bolted on. Import
+appends, export copies, and — the part that matters — properties we do not model
+survive, because they are never discarded in the first place. `BDAY`, `ADR`,
+`URL`, any `X-`: kept verbatim, shown read-only, re-emitted on export.
+
+Flash wear is not the `aircraft_store` problem: that was a write per aircraft
+sighting, continuously. This is a write per deliberate action, tens per year.
+
+**`os_store` needs `remove()` and `rename()`.** Without write-to-temp-then-rename
+a power cut mid-save takes the whole address book with it.
+
+Reads vCard 2.1 / 3.0 / 4.0 — line unfolding, `QUOTED-PRINTABLE` and `BASE64`
+(2.1 encodes accents that way constantly), `\n \, \;` escapes, structured `N`
+and `ADR`, `CHARSET`, many cards per file, and the `item1.TEL` group prefix iOS
+exports. Writes vCard 3.0 in UTF-8, which both iOS and Android accept.
+
+Fields: given and family name, organisation and title, several phones and emails
+with labels, and a note. The name is split in two rather than vCard's five
+because typing on this screen is expensive and two is the minimum that sorts a
+list correctly.
+
+**Photos are discarded on import**, and the import summary says how many, so it
+is not a silent loss. Initials on a colour derived from the name — the same
+colour for the same contact, always. Storing them whole would need 40 MB for 200
+contacts against a 5.8 MB partition.
+
+Import from Contacts, scanning the card for `.vcf`; a summary of new, duplicate
+and skipped is shown **before anything is written**. Duplicate means same
+display name *and* a shared phone or email; either alone merges relatives.
+Delete by swiping, the gesture Notes, Files, Gallery and Recorder already teach.
+
+Sharing a contact as a code emits **MECARD**, not vCard: MECARD was designed to
+fit in a symbol, and a vCard 3.0 with several fields passes the version-20 cap
+easily.
+
+**Not supported:** photos, groups, favourites, sync of any kind, automatic
+duplicate merging, and calling or texting — there is no telephony and there will
+not be.
+
+### C4 — Calendar with real events  ⛔
+
+The Calendar app becomes able to hold events rather than only draw dates, and
+gains an entry point so a scanned `VEVENT` can become one. It can also read the
+`BDAY` that C3 will already have been preserving without using.
+
+### The property that ties them together
+
+Each round switches a reason off rather than adding a screen. C2's information
+view ships with "save contact" dark and the reason written; C3 lights it up
+without touching that screen. C4 does the same for "add to calendar", and
+associating with a Wi-Fi network — which belongs to Phase 5, not here — would do
+it for "connect".
 
 ## Cross-phase / continuous
 
