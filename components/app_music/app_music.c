@@ -634,6 +634,44 @@ static bool load_art(const track_t *t)
     uint32_t w = 0, h = 0;
     if (got != t->art_len || !image_size(s_art_buf, got, &w, &h)) { free_art(); return false; }
 
+    /* Decode JPEG here rather than handing LVGL the encoded bytes.
+     *
+     * A cover is almost never 140 px, so it is drawn scaled -- and a scaled
+     * LV_COLOR_FORMAT_RAW image is a trap. LVGL's TJPGD decoder works in areas,
+     * not whole frames, so the transform asks it for a strip, then another, and
+     * the JPEG is decoded again for each one. It does not deadlock; it simply
+     * never finishes a frame, and the whole UI stops with the draw lock held.
+     * Opening a track with cover art hung the device, and the first symptom was
+     * the simulator having to be killed.
+     *
+     * board_jpeg_decode_rgb565() is the decoder Maps already leans on: hardware
+     * on the P4, TJPGD on the host. One decode, one bitmap, and the scale is
+     * then an ordinary transform over real pixels.
+     *
+     * PNG stays encoded on purpose -- LODEPNG decodes a whole frame at once, so
+     * it has never had this problem. */
+    if (s_art_buf[0] == 0xFF && s_art_buf[1] == 0xD8) {
+        uint8_t *px = NULL;
+        size_t   px_len = 0;
+        uint32_t dw = 0, dh = 0;
+        if (!board_jpeg_decode_rgb565(s_art_buf, got, &px, &px_len, &dw, &dh) || !px) {
+            free_art();
+            return false;
+        }
+        free(s_art_buf);
+        s_art_buf = px;
+        w = dw;
+        h = dh;
+        s_art_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+        s_art_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+        s_art_dsc.header.w = (uint16_t)w;
+        s_art_dsc.header.h = (uint16_t)h;
+        s_art_dsc.header.stride = (uint32_t)w * 2;
+        s_art_dsc.data = s_art_buf;
+        s_art_dsc.data_size = (uint32_t)px_len;
+        return true;
+    }
+
     s_art_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
     s_art_dsc.header.cf = LV_COLOR_FORMAT_RAW;   /* encoded; the decoder sniffs it */
     s_art_dsc.header.w = (uint16_t)w;
@@ -902,6 +940,11 @@ static void build_row(lv_obj_t *parent, int i, void *user)
     lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(col, 1, LV_PART_MAIN);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    /* lv_obj_create() makes this clickable, and LVGL hit-tests children
+     * before their parent -- so this column sat on top of the row and ate
+     * every press aimed at the title. Only the icon at the left edge, the
+     * one strip of row this box does not cover, actually opened anything. */
+    lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *nm = lv_label_create(col);

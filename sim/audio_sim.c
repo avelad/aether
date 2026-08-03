@@ -26,10 +26,41 @@
 
 static SDL_AudioDeviceID s_out, s_in;
 
+/* Shutting down, and how many streaming threads are inside SDL right now.
+ *
+ * Nothing used to take the speaker down when the process ended. An app's
+ * playback task is a detached thread that streams until the file runs out, so
+ * exit found it mid-write with CoreAudio still running, and the process sat
+ * there instead of ending -- the simulator "hung" and had to be killed, with no
+ * clue on stdout because main had already printed its last line and returned.
+ *
+ * Order matters: raise the flag first so the writers walk out of the
+ * back-pressure loop by themselves, wait a bounded moment for them to leave,
+ * and only then close the device. Closing under a writer is the deadlock. */
+static volatile bool s_closing;
+static volatile int  s_in_sdl;
+
+static void audio_shutdown(void)
+{
+    s_closing = true;
+    /* Bounded on purpose: a shutdown path that can wait forever is the bug
+     * being fixed, not a fix for it. 200 ms is far longer than a write takes. */
+    for (int i = 0; i < 100 && s_in_sdl > 0; i++) SDL_Delay(2);
+
+    /* And that is all. Closing the devices here, or quitting the subsystem,
+     * segfaults: this links sdl2-compat on top of SDL3, where each queued
+     * device owns an SDL_AudioStream, and SDL's own teardown then destroys what
+     * we already destroyed. SDL closes them perfectly well by itself -- what it
+     * could not do was close them while a detached playback thread was still
+     * inside SDL_QueueAudio, which is what left the process unable to exit.
+     * Getting the writers out is the whole job. */
+}
+
 static bool ensure_subsystem(void)
 {
     if (SDL_WasInit(SDL_INIT_AUDIO)) return true;
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) return true;
+    if (s_closing) return false;
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) { atexit(audio_shutdown); return true; }
     printf("I sim: no audio subsystem (%s) — speaker and microphone stay absent\n",
            SDL_GetError());
     return false;
@@ -103,13 +134,19 @@ bool board_audio_play_start(uint32_t sample_rate)
 
 size_t board_audio_play_write(const void *pcm, size_t bytes)
 {
-    if (!s_out || !pcm || !bytes) return 0;
+    if (!s_out || !pcm || !bytes || s_closing) return 0;
+    __atomic_add_fetch(&s_in_sdl, 1, __ATOMIC_SEQ_CST);
+    size_t wrote = 0;
     /* The board's write blocks until the DMA ring has room. Waiting for the
      * queue to drain reproduces that back-pressure, so a caller that streams a
-     * file does not run ahead of the speaker and buffer the whole thing. */
-    while (SDL_GetQueuedAudioSize(s_out) > PLAY_QUEUE_MAX_BYTES) SDL_Delay(2);
-    if (SDL_QueueAudio(s_out, pcm, (Uint32)bytes) != 0) return 0;
-    return bytes;
+     * file does not run ahead of the speaker and buffer the whole thing. The
+     * s_closing test is what lets a streaming task leave when the process is
+     * going down; without it the wait outlives the program. */
+    while (!s_closing && SDL_GetQueuedAudioSize(s_out) > PLAY_QUEUE_MAX_BYTES)
+        SDL_Delay(2);
+    if (!s_closing && SDL_QueueAudio(s_out, pcm, (Uint32)bytes) == 0) wrote = bytes;
+    __atomic_sub_fetch(&s_in_sdl, 1, __ATOMIC_SEQ_CST);
+    return wrote;
 }
 
 void board_audio_play_stop(void)
@@ -137,8 +174,11 @@ bool board_audio_rec_start(uint32_t sample_rate)
 
 size_t board_audio_rec_read(void *pcm, size_t bytes)
 {
-    if (!s_in || !pcm || !bytes) return 0;
-    return SDL_DequeueAudio(s_in, pcm, (Uint32)bytes);
+    if (!s_in || !pcm || !bytes || s_closing) return 0;
+    __atomic_add_fetch(&s_in_sdl, 1, __ATOMIC_SEQ_CST);
+    size_t got = s_closing ? 0 : SDL_DequeueAudio(s_in, pcm, (Uint32)bytes);
+    __atomic_sub_fetch(&s_in_sdl, 1, __ATOMIC_SEQ_CST);
+    return got;
 }
 
 void board_audio_rec_stop(void)

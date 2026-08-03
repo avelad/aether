@@ -97,6 +97,24 @@ if(APPLE)
 endif()
 add_dependencies(aether_sim lvconf)
 
+# The real Helix MP3 decoder -- the same vendored sources the P4 runs, not a
+# second decoder chosen for the host. Music's WAV path always worked here; MP3
+# hit a stub that returned "no frame" forever, so half the library was silent
+# and nothing about ID3, cover art or seeking could be exercised end to end.
+#
+# The one thing that cannot be shared is real/assembly.h: it knows ARM, RISC-V
+# and Xtensa and ends in `#error Unsupported platform`, which is every Mac. The
+# force-included shim defines the same primitives in portable C and claims the
+# _ASSEMBLY_H guard, so the vendored header preprocesses away when the decoder
+# sources reach it. Nothing in managed_components is modified, and the device
+# build still takes its own __riscv branch.
+set(HELIX ${ROOT}/managed_components/chmorgan__esp-libhelix-mp3/libhelix-mp3)
+file(GLOB HELIX_SRC ${HELIX}/*.c ${HELIX}/real/*.c)
+target_sources(aether_sim PRIVATE ${HELIX_SRC})
+target_include_directories(aether_sim PRIVATE ${HELIX}/pub ${HELIX}/real)
+set_source_files_properties(${HELIX_SRC} PROPERTIES COMPILE_OPTIONS
+    "-include;${CMAKE_CURRENT_SOURCE_DIR}/shims/helix/assembly.h;-Wno-unused-but-set-variable;-Wno-unused-variable")
+
 target_include_directories(aether_sim PRIVATE
     ${I18N_OUT}
     ${CMAKE_CURRENT_SOURCE_DIR}

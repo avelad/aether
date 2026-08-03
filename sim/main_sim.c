@@ -75,12 +75,28 @@ static void walk_scroll(lv_obj_t *o, int32_t *worst)
 
 /* Every LVGL turn in this file goes through here, holding the same lock the
  * services take. Without it the render loop and a service task walk LVGL's
- * structures at the same time and corrupt the heap. */
+ * structures at the same time and corrupt the heap.
+ *
+ * The timing is not curiosity. A single refresh that never returns is what a
+ * scaled encoded JPEG did to Music -- the UI stopped dead with the draw lock
+ * held, and from outside it looked like the whole simulator had hung. An
+ * infinite frame cannot be reported after the fact, but the merely slow one
+ * that precedes it can, and that is the warning worth having. */
+static int s_slow_frames;
+
 static uint32_t sim_tick(void)
 {
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
     os_ui_lock();
     uint32_t next = lv_timer_handler();
     os_ui_unlock();
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    double ms = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
+    if (ms > 250) {
+        printf("E frame: one refresh took %.0f ms\n", ms);
+        s_slow_frames++;
+    }
     return next;
 }
 
@@ -148,6 +164,67 @@ static void check_clipping(lv_obj_t *o, const char *app)
     }
     for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
         check_clipping(lv_obj_get_child(o, i), app);
+}
+
+/* A row you cannot tap.
+ *
+ * lv_obj_create() sets LV_OBJ_FLAG_CLICKABLE, and LVGL hit-tests children
+ * before their parent -- so an inert container laid over a button eats the
+ * press and the button never hears it. The text column inside a list row is
+ * exactly that shape, and it made the whole middle of every Music row dead:
+ * the title, the artist, everything but the little icon at the left edge.
+ *
+ * Nothing caught it. --smoke sends LV_EVENT_CLICKED straight to the object, so
+ * it never asked what a finger would have hit; the golden images look right,
+ * because the row draws perfectly well. It took a real touch at real
+ * coordinates, and then it was invisible for as long as this app has existed.
+ *
+ * The rule: a clickable object with no handler of its own, sitting inside one
+ * that does have a click handler, is a hole in that handler's target. */
+/* "Does anything listen to this object at all." LVGL 9 exposes no way to read
+ * back an event descriptor's filter, so the question has to be the coarser one
+ * -- which is enough, because the shape being hunted is a container nobody ever
+ * attached anything to. */
+static bool has_any_cb(lv_obj_t *o)
+{
+    return lv_obj_get_event_count(o) > 0;
+}
+
+static int s_dead_zone;
+
+/* `owner` is the nearest ancestor that actually listens for a press. The first
+ * version of this passed a bare "somewhere under something clickable" flag and
+ * reported 40 boxes an app, because every app root handles the back gesture --
+ * so everything on every screen was under something clickable and the one real
+ * finding drowned. What matters is proportion and size: an inert box that
+ * covers most of a ROW is a row you cannot tap, while the same box over a whole
+ * screen is just a layout container with room around it. */
+static void check_dead_zones(lv_obj_t *o, const char *app, lv_obj_t *owner, int depth)
+{
+    if (!o || depth > 12) return;
+    bool clickable = lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE) &&
+                     !lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN);
+    bool handles = clickable && has_any_cb(o);
+
+    if (owner && clickable && !handles) {
+        lv_area_t a, b;
+        lv_obj_get_coords(o, &a);
+        lv_obj_get_coords(owner, &b);
+        long mine = (long)lv_area_get_width(&a) * lv_area_get_height(&a);
+        long theirs = (long)lv_area_get_width(&b) * lv_area_get_height(&b);
+        /* A control, not a screen; and swallowing half of it or more. */
+        if (theirs > 0 && theirs <= 540L * 240 && mine * 2 >= theirs) {
+            printf("E tap: %-11s %dx%d inert box swallows %ld%% of a %dx%d control\n",
+                   app, (int)lv_area_get_width(&a), (int)lv_area_get_height(&a),
+                   mine * 100 / theirs,
+                   (int)lv_area_get_width(&b), (int)lv_area_get_height(&b));
+            s_dead_zone++;
+        }
+    }
+
+    lv_obj_t *next = handles ? o : owner;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+        check_dead_zones(lv_obj_get_child(o, i), app, next, depth + 1);
 }
 
 static void check_scroll(lv_obj_t *o, const char *where, int depth)
@@ -305,40 +382,51 @@ static void audit_obj(lv_obj_t *o, const char *app, const char *lang)
 static char s_keep[SMOKE_KEEP][SMOKE_NAME];
 static int  s_keep_n;
 
+/* Both directories the sweep can write to: the Recorder writes takes, and now
+ * that the host has a JPEG encoder the Camera and the screenshot button write
+ * images too -- which they never could when this was first written. */
+static const char *const SMOKE_DIRS[] = {"/sdcard/recordings", "/sdcard/DCIM"};
+
 static void smoke_snapshot_takes(void)
 {
-    DIR *d = opendir("/sdcard/recordings");
-    if (!d) return;
-    struct dirent *e;
-    while ((e = readdir(d)) != NULL && s_keep_n < SMOKE_KEEP)
-        snprintf(s_keep[s_keep_n++], SMOKE_NAME, "%s", e->d_name);
-    closedir(d);
+    for (unsigned k = 0; k < sizeof SMOKE_DIRS / sizeof SMOKE_DIRS[0]; k++) {
+        DIR *d = opendir(SMOKE_DIRS[k]);
+        if (!d) continue;
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL && s_keep_n < SMOKE_KEEP)
+            snprintf(s_keep[s_keep_n++], SMOKE_NAME, "%s", e->d_name);
+        closedir(d);
+    }
 }
 
 static void smoke_drop_new_takes(void)
 {
-    /* Two passes: removing entries while the directory stream is open is
-     * undefined, and this ran on the real card too. */
-    char doomed[SMOKE_KEEP][SMOKE_NAME];
-    int n = 0;
-    DIR *d = opendir("/sdcard/recordings");
-    if (!d) return;
-    struct dirent *e;
-    while ((e = readdir(d)) != NULL && n < SMOKE_KEEP) {
-        if (e->d_name[0] == '.') continue;
-        bool known = false;
-        for (int i = 0; i < s_keep_n && !known; i++)
-            known = strcmp(s_keep[i], e->d_name) == 0;
-        if (!known) snprintf(doomed[n++], SMOKE_NAME, "%s", e->d_name);
-    }
-    closedir(d);
+    int total = 0;
+    for (unsigned k = 0; k < sizeof SMOKE_DIRS / sizeof SMOKE_DIRS[0]; k++) {
+        /* Two passes: removing entries while the directory stream is open is
+         * undefined, and this ran on the real card too. */
+        char doomed[SMOKE_KEEP][SMOKE_NAME];
+        int n = 0;
+        DIR *d = opendir(SMOKE_DIRS[k]);
+        if (!d) continue;
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL && n < SMOKE_KEEP) {
+            if (e->d_name[0] == '.') continue;
+            bool known = false;
+            for (int i = 0; i < s_keep_n && !known; i++)
+                known = strcmp(s_keep[i], e->d_name) == 0;
+            if (!known) snprintf(doomed[n++], SMOKE_NAME, "%s", e->d_name);
+        }
+        closedir(d);
 
-    for (int i = 0; i < n; i++) {
-        char p[SMOKE_NAME * 2 + 32];
-        snprintf(p, sizeof p, "/sdcard/recordings/%s", doomed[i]);
-        remove(p);
+        for (int i = 0; i < n; i++) {
+            char p[SMOKE_NAME * 3 + 32];
+            snprintf(p, sizeof p, "%s/%s", SMOKE_DIRS[k], doomed[i]);
+            remove(p);
+        }
+        total += n;
     }
-    if (n) printf("I smoke: removed %d take(s) the sweep recorded.\n", n);
+    if (total) printf("I smoke: removed %d file(s) the sweep created.\n", total);
 }
 
 static void sweep_apps(const char *tag)
@@ -840,6 +928,7 @@ int main(int argc, char **argv)
             os_app_open(os_app_at(i)->id);
             for (int f = 0; f < 25; f++) { sim_tick(); usleep(1000); }
             check_clipping(lv_screen_active(), os_app_at(i)->id);
+            check_dead_zones(lv_screen_active(), os_app_at(i)->id, NULL, 0);
         }
 
         sweep_apps("portrait");
@@ -860,6 +949,11 @@ int main(int argc, char **argv)
             printf("E smoke: %d app name(s) missing.\n", s_name_bad);
         if (s_clip_bad)
             printf("E smoke: %d label(s) wider than the box they sit in.\n", s_clip_bad);
+        if (s_slow_frames)
+            printf("E smoke: %d refresh(es) took longer than 250 ms.\n", s_slow_frames);
+        if (s_dead_zone)
+            printf("E smoke: %d inert box(es) sit on top of something clickable.\n",
+                   s_dead_zone);
         if (s_scroll_stuck)
             printf("E smoke: %d container(s) have content below the fold and will "
                    "not scroll to it.\n", s_scroll_stuck);

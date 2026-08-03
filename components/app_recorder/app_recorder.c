@@ -373,6 +373,11 @@ static void rebuild_list(void)
         lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
         lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+        /* lv_obj_create() makes this clickable, and LVGL hit-tests children
+         * before their parent -- so this column sat on top of the row and ate
+         * every press aimed at the title. Only the icon at the left edge, the
+         * one strip of row this box does not cover, actually opened anything. */
+        lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
 
         lv_obj_t *nm = lv_label_create(col);

@@ -310,6 +310,47 @@ The board's contract is unchanged: 16-bit stereo interleaved for audio, RGB565
 frames borrowed from a pool for the camera. Nothing above the HAL can tell which
 it is talking to.
 
+**Audio is shut down before the process ends.** A playback task is a detached
+thread that streams until the file runs out, so exit used to find one mid-write
+with CoreAudio still running, and the process simply never ended -- the
+simulator "hung" and had to be killed, with nothing on stdout because `main` had
+already returned. `audio_sim.c` now raises a flag that lets the streaming
+threads out of the back-pressure wait, and waits a bounded 200 ms for them. It
+deliberately does **not** close the devices: this links `sdl2-compat` on top of
+SDL3, where a queued device owns an `SDL_AudioStream`, and SDL's own teardown
+then destroys what we already destroyed -- which segfaults. Getting the writers
+out is the whole job; SDL closes its own devices perfectly well.
+
+### MP3, with the decoder the board uses
+
+Music's WAV path always worked here. MP3 hit a stub that reported "no frame"
+forever, so half a library was silent and nothing about ID3, cover art or the
+transport could be exercised end to end.
+
+The simulator now compiles **the same vendored Helix sources the P4 runs**
+(`managed_components/chmorgan__esp-libhelix-mp3`) rather than reaching for a
+second decoder chosen for the host, so a file that decodes here decodes there,
+with the same fixed-point rounding. The one part that cannot be shared is
+`real/assembly.h`: it knows ARM, RISC-V and Xtensa and ends in `#error
+Unsupported platform`, which is every Mac and every Linux box. `sim/shims/helix/`
+supplies the same primitives in portable C and is force-included so the vendored
+header preprocesses away. Nothing under `managed_components/` is modified, and
+the device build still takes its own `__riscv` branch.
+
+`sim/sdcard/Music` holds five fixtures, all synthesised by
+`tools/gen-music-fixtures.py` so the repository ships no recording it does not
+own, and so anyone can regenerate them:
+
+| File | What it is for |
+|---|---|
+| `01 - Sine Sweep.wav` | the WAV path: no decoder, no tags |
+| `02 - Arpeggio.mp3` | ID3v2.3, Latin-1 text, and an APIC front cover |
+| `03 - Chime.mp3` | ID3v1 **only** -- the fallback at the end of the file |
+| `04 - Acordeon Anonimo.mp3` | ID3v2.4, UTF-16 text, accented characters |
+| `05 - Untagged.mp3` | no tags at all: the filename is all there is |
+
+It needs `lame` (`brew install lame`).
+
 **The camera needs an app bundle.** macOS grants camera access only to a
 LaunchServices-launched bundle with a usage description; a terminal-launched
 binary is refused *before the user is asked*, and the session then runs happily
