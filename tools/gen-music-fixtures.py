@@ -94,7 +94,7 @@ def write_wav(path, mono):
 
 # --- cover art ---------------------------------------------------------------
 
-def cover_jpeg(size=240):
+def cover_jpeg(size=240, bands=False):
     """A JPEG cover, drawn here and converted with sips so there is no
     image-library dependency. JPEG rather than PNG because the simulator
     decodes JPEG with the same TJPGD the board uses."""
@@ -103,11 +103,20 @@ def cover_jpeg(size=240):
     for y in range(size):
         row = bytearray()
         for x in range(size):
-            d = math.hypot(x - cx, y - cy) / (size / 2)
-            ring = 0.5 + 0.5 * math.sin(d * 18)
-            r = int(30 + 90 * (1 - d) + 40 * ring)
-            g = int(70 + 120 * (1 - d))
-            b = int(140 + 90 * ring)
+            if bands:
+                # Diagonal bands, so a folder cover is never mistaken for the
+                # embedded one in a screenshot.
+                t = ((x + y) / (size * 2)) * 6
+                band = 0.5 + 0.5 * math.sin(t * math.pi * 2)
+                r = int(200 - 90 * band)
+                g = int(90 + 60 * band)
+                b = int(60 + 40 * band)
+            else:
+                d = math.hypot(x - cx, y - cy) / (size / 2)
+                ring = 0.5 + 0.5 * math.sin(d * 18)
+                r = int(30 + 90 * (1 - d) + 40 * ring)
+                g = int(70 + 120 * (1 - d))
+                b = int(140 + 90 * ring)
             row += bytes((min(255, b), min(255, g), min(255, r)))   # BMP is BGR
         row += b"\0" * ((4 - len(row) % 4) % 4)
         px = row + px                                # BMP rows run bottom-up
@@ -222,6 +231,12 @@ def main():
     # 05 MP3, nothing at all: the filename is the only thing to show.
     with open(os.path.join(OUT, "05 - Untagged.mp3"), "wb") as f:
         f.write(encode_mp3(note(523.25, 1.0) + note(659.25, 1.0)))
+
+    # A sleeve in the folder, for the tracks that carry no APIC. Ripped
+    # libraries are full of these, and without one the fallback path in
+    # load_art() would never be exercised by anything.
+    with open(os.path.join(OUT, "cover.jpg"), "wb") as f:
+        f.write(cover_jpeg(300, bands=True))
 
     for n in sorted(os.listdir(OUT)):
         print(f"  {n}  {os.path.getsize(os.path.join(OUT, n)):>8} bytes")

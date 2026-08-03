@@ -15,6 +15,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "aether_font.h"
 #include "aether_icons.h"
 #include "board.h"
 #include "esp_heap_caps.h"
@@ -22,7 +23,6 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "mp3dec.h"
-#include "os_audio.h"
 #include "os_core.h"
 #include "os_i18n.h"
 #include "os_list.h"
@@ -425,6 +425,48 @@ static void write_pcm(const short *pcm, int samples, int channels)
     }
 }
 
+/* What is actually being decoded, for the line under the title.
+ *
+ * Written by the playback task and read by the LVGL timer, so it is a fixed
+ * buffer with no pointer handed across: a torn string is a cosmetic glitch for
+ * half a second, a dangling one is a crash. Empty until a decoder has seen a
+ * frame -- better a missing line than a guess from the file extension. */
+static char s_fmt[48];
+
+static void set_fmt(const char *codec, uint32_t rate, uint32_t kbps, uint32_t bits)
+{
+    char r[16];
+    /* 44100 -> "44,1 kHz", 16000 -> "16 kHz". The comma is the decimal mark in
+     * every language this ships in. */
+    if (rate % 1000 == 0) snprintf(r, sizeof r, "%u kHz", (unsigned)(rate / 1000));
+    else snprintf(r, sizeof r, "%u,%u kHz", (unsigned)(rate / 1000),
+                  (unsigned)((rate % 1000) / 100));
+
+    if (kbps) snprintf(s_fmt, sizeof s_fmt, "%s  ·  %u kbps  ·  %s", codec,
+                       (unsigned)kbps, r);
+    else if (bits) snprintf(s_fmt, sizeof s_fmt, "%s  ·  %u bits  ·  %s", codec,
+                            (unsigned)bits, r);
+    else snprintf(s_fmt, sizeof s_fmt, "%s  ·  %s", codec, r);
+}
+
+/* Pause hands the codec back.
+ *
+ * It used to only stop writing, leaving the I2S channel open on a track nobody
+ * was listening to -- and that channel is shared, so a paused song meant the
+ * Recorder could not record. Closing the device and reopening it on resume is
+ * what makes "paused" mean the hardware is free, which is what the transport
+ * row now promises: there is no separate stop button to do it instead. */
+static bool pause_gate(uint32_t rate, bool *open)
+{
+    if (s_state != PL_PAUSED) {
+        if (!*open) { board_audio_play_start(rate); *open = true; }
+        return false;
+    }
+    if (*open) { board_audio_play_stop(); *open = false; }
+    vTaskDelay(pdMS_TO_TICKS(60));
+    return true;
+}
+
 static void play_wav_file(const char *path)
 {
     FILE *f = NULL;
@@ -434,11 +476,12 @@ static void play_wav_file(const char *path)
     uint32_t bps = w.sample_rate * w.channels * 2;
     s_dur_sec = bps ? w.data_len / bps : 0;
     s_pos_sec = 0;
-    board_audio_play_start(w.sample_rate);
+    set_fmt("WAV", w.sample_rate, 0, 16);
+    bool open = false;
 
     uint32_t done = 0;
     while (!s_stop_req && !s_changed) {
-        if (s_state == PL_PAUSED) { vTaskDelay(pdMS_TO_TICKS(60)); continue; }
+        if (pause_gate(w.sample_rate, &open)) continue;
         size_t n = fread(s_buf, 1, sizeof(s_buf), f);
         if (n == 0) break;
         write_pcm((const short *)s_buf, (int)(n / 2), w.channels);
@@ -464,12 +507,16 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
     uint8_t *rp = s_mp3in;
     int left = 0;
     bool started = false;
-    uint32_t bitrate = 0, consumed = 0;
+    uint32_t bitrate = 0, consumed = 0, rate = 0;
     s_pos_sec = 0;
     s_dur_sec = 0;
 
     while (!s_stop_req && !s_changed) {
-        if (s_state == PL_PAUSED) { vTaskDelay(pdMS_TO_TICKS(60)); continue; }
+        /* Rate is only known after the first frame, so the gate cannot reopen
+         * the device until then -- which is fine: `started` is false until the
+         * same moment, and nothing has been written yet either. */
+        if (started && pause_gate((uint32_t)rate, &started)) continue;
+        if (!started && s_state == PL_PAUSED) { vTaskDelay(pdMS_TO_TICKS(60)); continue; }
 
         if (left < MP3_IN / 2) {                    /* top the buffer up */
             memmove(s_mp3in, rp, (size_t)left);
@@ -498,8 +545,13 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
         MP3FrameInfo fi;
         MP3GetLastFrameInfo(dec, &fi);
         if (!started) {
-            board_audio_play_start((uint32_t)fi.samprate);
+            rate = (uint32_t)fi.samprate;
+            board_audio_play_start(rate);
             bitrate = (uint32_t)fi.bitrate;
+            /* The FIRST frame's bitrate. On a VBR file the later ones differ,
+             * and a number that flickers while you look at it is worse than one
+             * that is right about how the file starts. */
+            set_fmt("MP3", (uint32_t)fi.samprate, bitrate / 1000, 0);
             s_dur_sec = bitrate ? (uint32_t)(((uint64_t)audio_bytes * 8) / bitrate) : 0;
             started = true;
         }
@@ -509,7 +561,7 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
 
     MP3FreeDecoder(dec);
     fclose(f);
-    board_audio_play_stop();
+    if (started) board_audio_play_stop();
 }
 
 static void play_task(void *arg)
@@ -563,17 +615,21 @@ static void player_start(int index)
     xTaskCreate(play_task, "music", 8192, NULL, 4, &s_task);
 }
 
-static void player_stop(void)
-{
-    if (s_task == NULL) return;
-    s_stop_req = true;
-    s_state = PL_STOPPED;
-}
-
 /* ================= now playing ================= */
 
-#define ART_BOX 140
+/* The cover fills the width it is given. It used to be a fixed 140 px box in
+ * the middle of a 540 px screen -- a stamp floating in empty space, with the
+ * art the smallest thing on a screen that exists to show it.
+ *
+ * ART_MIN only guards the degenerate case: a window so short that a square the
+ * width of the screen would push the transport off the bottom. */
+#define ART_MIN 120
 #define ART_MAX (512 * 1024)
+
+/* What the rest of the portrait column needs below the cover: three lines of
+ * metadata, the format line, the progress bar with its two times, and the
+ * transport row. Measured against the real font, with room to breathe. */
+#define BELOW_ART 300
 
 static uint8_t       *s_art_buf;
 static lv_image_dsc_t s_art_dsc;
@@ -613,26 +669,62 @@ static void free_art(void)
     memset(&s_art_dsc, 0, sizeof(s_art_dsc));
 }
 
+/* A cover sitting next to the music, for the many files that carry no APIC.
+ *
+ * Ripped libraries overwhelmingly put the sleeve in the album folder rather
+ * than inside every track, so without this most real collections show the same
+ * grey placeholder however much art they actually have. Returns the file's
+ * length, and leaves the path in `out`. */
+static size_t folder_art(char *out, size_t cap)
+{
+    static const char *const NAMES[] = {
+        "cover.jpg", "folder.jpg", "album.jpg", "front.jpg",
+        "cover.jpeg", "Cover.jpg", "Folder.jpg", "AlbumArt.jpg",
+        "cover.png", "folder.png",
+    };
+    for (unsigned i = 0; i < sizeof NAMES / sizeof NAMES[0]; i++) {
+        struct stat st;
+        snprintf(out, cap, "%s/%s", s_pl_dir, NAMES[i]);
+        if (stat(out, &st) == 0 && S_ISREG(st.st_mode) &&
+            st.st_size > 0 && st.st_size <= ART_MAX)
+            return (size_t)st.st_size;
+    }
+    out[0] = '\0';
+    return 0;
+}
+
 static bool load_art(const track_t *t)
 {
     free_art();
-    if (!t->is_mp3 || t->art_len == 0 || t->art_len > ART_MAX) return false;
 
     char path[PATHBUF + NAME_LEN];
-    snprintf(path, sizeof(path), "%s/%s", s_pl_dir, t->file);
+    long   off = 0;
+    size_t want = 0;
+
+    if (t->is_mp3 && t->art_len && t->art_len <= ART_MAX) {
+        snprintf(path, sizeof(path), "%s/%s", s_pl_dir, t->file);
+        off = (long)t->art_off;
+        want = t->art_len;
+    } else {
+        /* Embedded art wins when it exists: it is the art for THIS track, and a
+         * folder cover is only ever right for the album as a whole. */
+        want = folder_art(path, sizeof(path));
+        if (!want) return false;
+    }
+
     FILE *f = fopen(path, "rb");
     if (!f) return false;
 
-    s_art_buf = heap_caps_malloc(t->art_len, MALLOC_CAP_SPIRAM);
-    if (!s_art_buf) s_art_buf = heap_caps_malloc(t->art_len, MALLOC_CAP_DEFAULT);
+    s_art_buf = heap_caps_malloc(want, MALLOC_CAP_SPIRAM);
+    if (!s_art_buf) s_art_buf = heap_caps_malloc(want, MALLOC_CAP_DEFAULT);
     if (!s_art_buf) { fclose(f); return false; }
 
-    fseek(f, (long)t->art_off, SEEK_SET);
-    size_t got = fread(s_art_buf, 1, t->art_len, f);
+    fseek(f, off, SEEK_SET);
+    size_t got = fread(s_art_buf, 1, want, f);
     fclose(f);
 
     uint32_t w = 0, h = 0;
-    if (got != t->art_len || !image_size(s_art_buf, got, &w, &h)) { free_art(); return false; }
+    if (got != want || !image_size(s_art_buf, got, &w, &h)) { free_art(); return false; }
 
     /* Decode JPEG here rather than handing LVGL the encoded bytes.
      *
@@ -683,6 +775,10 @@ static bool load_art(const track_t *t)
 
 static lv_obj_t   *s_art_img;
 static lv_obj_t   *s_art_note;
+static lv_obj_t   *s_art_box;      /* the square the cover is drawn into */
+static lv_obj_t   *s_info;         /* everything that is not the cover */
+static lv_obj_t   *s_fmt_lbl;
+static int32_t     s_art_side;     /* current side length, set by relayout() */
 static lv_obj_t   *s_title;
 static lv_obj_t   *s_artist;
 static lv_obj_t   *s_album;
@@ -699,6 +795,73 @@ static void mmss(uint32_t sec, char *out, size_t n)
 
 /* Swap the cover when the track changes (runs in the LVGL timer, so it is safe
  * to touch widgets here). */
+/* Scale the cover to the square it is in. Called both when the track changes
+ * and when the square does, because rotating the device changes the second
+ * without touching the first. */
+static void fit_art(void)
+{
+    if (!s_art_img || !s_art_dsc.data || s_art_side <= 0) return;
+    uint32_t big = s_art_dsc.header.w > s_art_dsc.header.h ? s_art_dsc.header.w
+                                                          : s_art_dsc.header.h;
+    uint32_t zoom = big ? (256u * (uint32_t)s_art_side) / big : 256u;
+    lv_image_set_scale(s_art_img, zoom ? zoom : 1);
+}
+
+/* The cover takes every pixel it can, and which dimension binds depends on how
+ * the device is being held.
+ *
+ * Upright, the width binds: a square as wide as the screen still leaves room
+ * underneath for everything else. On its side there is no height to spare, so
+ * the cover is bounded by that instead and the rest moves alongside it. Driven
+ * off LV_EVENT_SIZE_CHANGED rather than computed once, because rotation is a
+ * resize and a layout decided at build time would be wrong the moment the
+ * device turned. */
+static void relayout(lv_obj_t *root)
+{
+    if (!root || !s_art_box || !s_info) return;
+    lv_obj_update_layout(root);
+    int32_t cw = lv_obj_get_content_width(root);
+    int32_t ch = lv_obj_get_content_height(root);
+    if (cw <= 0 || ch <= 0) return;
+
+    bool wide = cw > ch;
+    int32_t side;
+    if (wide) {
+        side = ch;
+        /* Never more than half the width: past that the metadata column gets
+         * too narrow to read a long title in. */
+        if (side > cw / 2) side = cw / 2;
+        lv_obj_set_flex_flow(root, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+    } else {
+        side = cw;
+        if (side > ch - BELOW_ART) side = ch - BELOW_ART;
+        lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+    }
+    if (side < ART_MIN) side = ART_MIN;
+
+    if (side != s_art_side) {
+        s_art_side = side;
+        lv_obj_set_size(s_art_box, side, side);
+        fit_art();
+    }
+    lv_obj_set_width(s_info, wide ? LV_SIZE_CONTENT : LV_PCT(100));
+    /* Grows either way: across in a row, down in a column. A square cover
+     * capped by the width of a 540x1168 screen cannot fill it, and the slack
+     * has to go somewhere -- centred in the space under the cover, rather than
+     * left as a dead band along the bottom. */
+    lv_obj_set_flex_grow(s_info, 1);
+    lv_obj_set_height(s_info, wide ? LV_SIZE_CONTENT : LV_PCT(100));
+}
+
+static void root_resized_cb(lv_event_t *e)
+{
+    relayout(lv_event_get_target(e));
+}
+
 static void refresh_art(void)
 {
     if (!s_art_img || s_art_shown == s_index) return;
@@ -712,10 +875,7 @@ static void refresh_art(void)
 
     if (have && load_art(&cur)) {
         lv_image_set_src(s_art_img, &s_art_dsc);
-        uint32_t big = s_art_dsc.header.w > s_art_dsc.header.h ? s_art_dsc.header.w
-                                                              : s_art_dsc.header.h;
-        uint32_t zoom = big ? (256u * ART_BOX) / big : 256u;
-        lv_image_set_scale(s_art_img, zoom ? zoom : 1);
+        fit_art();
         lv_obj_remove_flag(s_art_img, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(s_art_note, LV_OBJ_FLAG_HIDDEN);
     } else {
@@ -729,6 +889,8 @@ static void ui_tick(lv_timer_t *t)
     (void)t;
     if (!s_title || s_pl_count == 0) return;
     refresh_art();
+    if (s_fmt_lbl && strcmp(lv_label_get_text(s_fmt_lbl), s_fmt) != 0)
+        lv_label_set_text(s_fmt_lbl, s_fmt);
     pl_lock();
     if (s_index < 0 || s_index >= s_pl_count) { pl_unlock(); return; }
     track_t copy = s_pl[s_index];
@@ -757,11 +919,6 @@ static void playpause_cb(lv_event_t *e)
 }
 static void prev_cb(lv_event_t *e) { (void)e; if (s_index > 0) player_start(s_index - 1); }
 static void next_cb(lv_event_t *e) { (void)e; if (s_index + 1 < s_pl_count) player_start(s_index + 1); }
-static void stop_cb(lv_event_t *e) { (void)e; player_stop(); }
-static void vol_cb(lv_event_t *e)
-{
-    os_audio_set_volume((int)lv_slider_get_value(lv_event_get_target(e)));
-}
 
 static lv_obj_t *round_btn(lv_obj_t *row, const char *sym, int size, uint32_t bg,
                            lv_event_cb_t cb)
@@ -790,42 +947,81 @@ static lv_obj_t *meta_label(lv_obj_t *root, uint32_t color)
 
 static void now_playing(lv_obj_t *root)
 {
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    /* Flow and alignment are set by relayout(); this is only the padding that
+     * holds either arrangement off the edges. */
     lv_obj_set_style_pad_all(root, 16, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
-    lv_obj_set_flex_align(root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(root, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(root, 16, LV_PART_MAIN);
+    lv_obj_add_event_cb(root, root_resized_cb, LV_EVENT_SIZE_CHANGED, NULL);
 
-    lv_obj_t *art = lv_obj_create(root);
-    lv_obj_set_size(art, ART_BOX, ART_BOX);
-    lv_obj_set_style_radius(art, 18, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(art, lv_color_hex(0x161b22), LV_PART_MAIN);
-    lv_obj_set_style_border_width(art, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(art, 0, LV_PART_MAIN);
-    lv_obj_set_style_clip_corner(art, true, LV_PART_MAIN);
-    lv_obj_remove_flag(art, LV_OBJ_FLAG_SCROLLABLE);
+    s_art_box = lv_obj_create(root);
+    s_art_side = 0;
+    lv_obj_set_size(s_art_box, ART_MIN, ART_MIN);      /* relayout() sizes it */
+    lv_obj_set_style_radius(s_art_box, 18, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_art_box, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_art_box, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_art_box, 0, LV_PART_MAIN);
+    lv_obj_set_style_clip_corner(s_art_box, true, LV_PART_MAIN);
+    lv_obj_remove_flag(s_art_box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(s_art_box, LV_OBJ_FLAG_CLICKABLE);
 
-    s_art_note = lv_label_create(art);
+    s_art_note = lv_label_create(s_art_box);
     lv_label_set_text(s_art_note, LV_SYMBOL_AUDIO);
-    lv_obj_set_style_text_color(s_art_note, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_art_note, lv_color_hex(0x30363d), LV_PART_MAIN);
     lv_obj_center(s_art_note);
 
-    s_art_img = lv_image_create(art);           /* embedded ID3 cover, when present */
+    s_art_img = lv_image_create(s_art_box);   /* ID3 cover, or one in the folder */
     lv_obj_center(s_art_img);
     lv_obj_add_flag(s_art_img, LV_OBJ_FLAG_HIDDEN);
     s_art_shown = -1;
 
-    s_title  = meta_label(root, 0xffffff);
-    s_artist = meta_label(root, 0x9aa4b2);
-    s_album  = meta_label(root, 0x7d8590);
+    /* Everything that is not the cover, so the two can sit in a column upright
+     * and a row on the side without any of this being rebuilt. */
+    s_info = lv_obj_create(root);
+    lv_obj_set_height(s_info, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(s_info, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_info, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_info, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_info, 6, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_info, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_info, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(s_info, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(s_info, LV_OBJ_FLAG_CLICKABLE);
 
-    s_bar = lv_bar_create(root);
+    s_title  = meta_label(s_info, 0xffffff);
+    lv_obj_set_style_text_font(s_title, &aether_display_20, LV_PART_MAIN);
+    s_artist = meta_label(s_info, 0x9aa4b2);
+    s_album  = meta_label(s_info, 0x6e7681);
+
+    /* Codec, rate and depth. Real numbers off the decoder, not the file name. */
+    s_fmt_lbl = meta_label(s_info, 0x484f58);
+
+    lv_obj_t *prog = lv_obj_create(s_info);
+    lv_obj_set_width(prog, LV_PCT(100));
+    lv_obj_set_height(prog, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(prog, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(prog, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(prog, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(prog, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(prog, 6, LV_PART_MAIN);
+    lv_obj_set_flex_flow(prog, LV_FLEX_FLOW_COLUMN);
+    lv_obj_remove_flag(prog, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(prog, LV_OBJ_FLAG_CLICKABLE);
+
+    s_bar = lv_bar_create(prog);
     lv_obj_set_width(s_bar, LV_PCT(100));
     lv_obj_set_height(s_bar, 6);
-    lv_obj_set_style_bg_color(s_bar, lv_color_hex(0x21262d), LV_PART_MAIN);
+    /* The unplayed part has to be visible, or the bar reads as a short blue
+     * line floating in the dark rather than as progress through a track. */
+    lv_obj_set_style_bg_color(s_bar, lv_color_hex(0x30363d), LV_PART_MAIN);
+    /* The colour alone did nothing: the theme leaves the bar's MAIN part fully
+     * transparent, so the unplayed portion was not being drawn at all and the
+     * bar looked like a short blue line that stopped in mid-air. */
+    lv_obj_set_style_bg_opa(s_bar, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_bar, lv_color_hex(0x1f6feb), LV_PART_INDICATOR);
 
-    lv_obj_t *times = lv_obj_create(root);
+    lv_obj_t *times = lv_obj_create(prog);
     lv_obj_set_width(times, LV_PCT(100));
     lv_obj_set_height(times, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(times, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -835,33 +1031,34 @@ static void now_playing(lv_obj_t *root)
     lv_obj_set_flex_align(times, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(times, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(times, LV_OBJ_FLAG_CLICKABLE);
     s_elapsed = lv_label_create(times);
     lv_obj_set_style_text_color(s_elapsed, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
     s_total = lv_label_create(times);
     lv_obj_set_style_text_color(s_total, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
 
-    lv_obj_t *ctl = lv_obj_create(root);
+    lv_obj_t *ctl = lv_obj_create(s_info);
     lv_obj_set_width(ctl, LV_PCT(100));
     lv_obj_set_height(ctl, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(ctl, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(ctl, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(ctl, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(ctl, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(ctl, 14, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(ctl, 18, LV_PART_MAIN);
     lv_obj_set_flex_flow(ctl, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(ctl, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(ctl, LV_OBJ_FLAG_SCROLLABLE);
-    round_btn(ctl, LV_SYMBOL_PREV, 46, 0x21262d, prev_cb);
-    s_playbtn = round_btn(ctl, LV_SYMBOL_PAUSE, 60, 0x1f6feb, playpause_cb);
-    round_btn(ctl, LV_SYMBOL_NEXT, 46, 0x21262d, next_cb);
-    round_btn(ctl, LV_SYMBOL_STOP, 46, 0x21262d, stop_cb);
+    lv_obj_remove_flag(ctl, LV_OBJ_FLAG_CLICKABLE);
+    /* No stop button: pause now hands the codec channel back (see pause_gate),
+     * so the two did the same thing under different names. No volume slider
+     * either -- the control centre owns volume for the whole system, and having
+     * it in two places is two places to disagree. */
+    round_btn(ctl, LV_SYMBOL_PREV, 52, 0x21262d, prev_cb);
+    s_playbtn = round_btn(ctl, LV_SYMBOL_PAUSE, 72, 0x1f6feb, playpause_cb);
+    round_btn(ctl, LV_SYMBOL_NEXT, 52, 0x21262d, next_cb);
 
-    lv_obj_t *vol = lv_slider_create(root);
-    lv_obj_set_width(vol, LV_PCT(100));
-    lv_slider_set_range(vol, 0, 100);
-    lv_slider_set_value(vol, os_audio_volume(), LV_ANIM_OFF);
-    lv_obj_add_event_cb(vol, vol_cb, LV_EVENT_VALUE_CHANGED, NULL);
-
+    relayout(root);
     s_ui_timer = lv_timer_create(ui_tick, 500, NULL);
     ui_tick(NULL);
 }
@@ -873,6 +1070,9 @@ static void now_playing_destroy(void)
     s_art_shown = -1;
     s_art_img = s_art_note = NULL;
     s_title = s_artist = s_album = s_bar = s_elapsed = s_total = s_playbtn = NULL;
+    s_art_box = s_info = s_fmt_lbl = NULL;
+    s_art_side = 0;
+    s_fmt[0] = '\0';
 }
 
 /* ================= browser (folders + tracks) ================= */
