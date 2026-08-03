@@ -288,12 +288,20 @@ Icons are excluded from the second check: an icon is one glyph from the
 private-use block sitting in a box measured to it, and flagging those buried the
 one real finding under four false ones.
 
-It also **puts the card back**. Clicking every control means clicking the
-Recorder's record button, so each run used to leave three new takes in
-`sim/sdcard/recordings`, a fixture tracked in git. A check that changes the data
-it is checking is not a check: the golden for the swipe row drifted with every
-smoke run until this existed. Only files the run itself created are removed —
-anything already on the card is snapshotted first and left alone.
+It runs on a **copy of the card**, never the card. Clicking every control means
+clicking the Recorder's record button and the Camera's shutter — and the trash
+that Gallery, Files, Notes and Recorder reveal behind a swipe row, which is a
+button like any other. The sweep therefore both creates files and **destroys**
+them. It cost a photograph off this card before anyone noticed, because a run
+that quietly removes one file out of four looks exactly like a run that removed
+nothing at all.
+
+The first attempt snapshotted the file names and deleted the extras afterwards,
+which only ever covered what the sweep created; nothing brought back what it
+deleted. Pointing `/sdcard` at a throwaway copy (`AETHER_SIM_SD`) covers both,
+and needs no list of which buttons are dangerous — a list that would go stale
+the first time somebody added a delete to a fifth app. Verified by hashing the
+whole card before and after: identical with the copy, changed without it.
 
 ### The host's own speaker, microphone and camera
 

@@ -355,6 +355,7 @@ typedef struct {
     uint16_t channels;
     uint16_t bits;
     uint32_t data_len;
+    long     data_off;   /* where the samples start, so a seek can be absolute */
 } wav_t;
 
 static uint32_t rd32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
@@ -386,6 +387,7 @@ static bool wav_open(const char *path, FILE **f, wav_t *w)
             have_fmt = true;
         } else if (memcmp(ch, "data", 4) == 0) {
             w->data_len = sz;
+            w->data_off = ftell(*f);   /* not a fixed 44: chunks before it vary */
             if (!have_fmt || w->bits != 16 || w->channels < 1 || w->channels > 2) break;
             return true;
         } else {
@@ -400,6 +402,22 @@ static bool wav_open(const char *path, FILE **f, wav_t *w)
 /* ================= player ================= */
 
 typedef enum { PL_STOPPED, PL_PLAYING, PL_PAUSED } play_state_t;
+typedef enum { REP_OFF, REP_ALL, REP_ONE } repeat_t;
+
+/* The order tracks are played in, which is NOT the order they sit in on the
+ * card once shuffle is on. s_order[position] is an index into s_pl, and
+ * s_index is a POSITION in that array rather than a track -- so every rule
+ * about what comes next, what is disabled and what the queue shows is one
+ * question about position, asked once. */
+static int      *s_order;
+static int       s_order_n;
+static bool      s_shuffle;
+static repeat_t  s_repeat = REP_OFF;
+
+/* Seconds the user asked for, or -1. The decoders own their file handles, so
+ * the UI cannot move them itself; it leaves the request here and the playback
+ * task acts on it between frames. */
+static volatile int s_seek_req = -1;
 
 static volatile play_state_t s_state;
 static volatile int          s_index;
@@ -482,6 +500,19 @@ static void play_wav_file(const char *path)
     uint32_t done = 0;
     while (!s_stop_req && !s_changed) {
         if (pause_gate(w.sample_rate, &open)) continue;
+
+        /* PCM is a flat array of samples, so a second IS a byte offset and the
+         * seek lands exactly where it says. */
+        int want = s_seek_req;
+        if (want >= 0) {
+            s_seek_req = -1;
+            uint32_t at = (uint32_t)want * bps;
+            if (at > w.data_len) at = w.data_len;
+            if (fseek(f, (long)(w.data_off + at), SEEK_SET) == 0) {
+                done = at;
+                s_pos_sec = bps ? done / bps : 0;
+            }
+        }
         size_t n = fread(s_buf, 1, sizeof(s_buf), f);
         if (n == 0) break;
         write_pcm((const short *)s_buf, (int)(n / 2), w.channels);
@@ -517,6 +548,28 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
          * same moment, and nothing has been written yet either. */
         if (started && pause_gate((uint32_t)rate, &started)) continue;
         if (!started && s_state == PL_PAUSED) { vTaskDelay(pdMS_TO_TICKS(60)); continue; }
+
+        /* Seek by byte offset, which needs the bitrate -- so nothing can be
+         * asked for until the first frame has been decoded.
+         *
+         * Exact on a constant-bitrate file. On a variable one it is an
+         * estimate, and the clock will disagree with the music by however much
+         * the file's average differs from its first frame. That is the honest
+         * cost of not building a seek table, which would mean reading the whole
+         * file before playing a note of it. MP3FindSyncWord below re-aligns to
+         * a frame boundary either way, so the landing is always clean audio. */
+        int want = s_seek_req;
+        if (want >= 0 && started && bitrate) {
+            s_seek_req = -1;
+            uint32_t at = (uint32_t)(((uint64_t)want * bitrate) / 8);
+            if (at > audio_bytes) at = audio_bytes;
+            if (fseek(f, (long)id3_skip + (long)at, SEEK_SET) == 0) {
+                left = 0;
+                rp = s_mp3in;
+                consumed = at;
+                s_pos_sec = (uint32_t)want;
+            }
+        }
 
         if (left < MP3_IN / 2) {                    /* top the buffer up */
             memmove(s_mp3in, rp, (size_t)left);
@@ -564,13 +617,68 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
     if (started) board_audio_play_stop();
 }
 
+/* The track at a position in the play order, or -1. */
+static int track_at(int pos)
+{
+    if (!s_order || pos < 0 || pos >= s_order_n) return -1;
+    int t = s_order[pos];
+    return (t >= 0 && t < s_pl_count) ? t : -1;
+}
+
+static int cur_track(void) { return track_at(s_index); }
+
+/* Rebuild the play order. Straight through when shuffle is off; a shuffled
+ * deck when it is on, with whatever is playing moved to the position it is
+ * already at -- turning shuffle on should change what comes NEXT, not
+ * interrupt what you are listening to. */
+static void rebuild_order(int keep_track)
+{
+    int *n = realloc(s_order, (size_t)(s_pl_count > 0 ? s_pl_count : 1) * sizeof(int));
+    if (!n) return;
+    s_order = n;
+    s_order_n = s_pl_count;
+    for (int i = 0; i < s_order_n; i++) s_order[i] = i;
+
+    if (s_shuffle && s_order_n > 1) {
+        for (int i = s_order_n - 1; i > 0; i--) {   /* Fisher-Yates */
+            /* rand() is plenty: this decides a listening order, not a key. It
+             * is also what the Calculator's Rand key already uses, so there is
+             * one source of randomness in the tree rather than two. */
+            int j = rand() % (i + 1);
+            int t = s_order[i]; s_order[i] = s_order[j]; s_order[j] = t;
+        }
+    }
+    if (keep_track >= 0) {
+        for (int i = 0; i < s_order_n; i++) {
+            if (s_order[i] != keep_track) continue;
+            int at = (s_index >= 0 && s_index < s_order_n) ? s_index : 0;
+            int t = s_order[at]; s_order[at] = s_order[i]; s_order[i] = t;
+            s_index = at;
+            break;
+        }
+    }
+}
+
+/* Is there anywhere to step from here? With repeat off the ends are ends, and
+ * the buttons that would walk past them are switched off rather than left to
+ * be pressed for nothing. Repeating one track does not pin you to it: you can
+ * still step out either way. */
+static bool can_step(int dir)
+{
+    if (s_order_n <= 0) return false;
+    if (s_repeat == REP_ALL) return s_order_n > 1;
+    int to = s_index + dir;
+    return to >= 0 && to < s_order_n;
+}
+
 static void play_task(void *arg)
 {
     (void)arg;
     while (!s_stop_req) {
         pl_lock();
-        if (s_index < 0 || s_index >= s_pl_count) { pl_unlock(); break; }
-        track_t t = s_pl[s_index];              /* copy: the browser may realloc */
+        int ti = cur_track();
+        if (ti < 0) { pl_unlock(); break; }
+        track_t t = s_pl[ti];                   /* copy: the browser may realloc */
         char path[PATHBUF * 2];
         snprintf(path, sizeof(path), "%s/%s", s_pl_dir, t.file);
         pl_unlock();
@@ -580,7 +688,11 @@ static void play_task(void *arg)
 
         if (s_stop_req) break;
         if (s_changed) { s_changed = false; continue; }
-        if (s_index + 1 < s_count) s_index++;
+        if (s_repeat == REP_ONE) continue;          /* same position again */
+        /* s_order_n, not s_count: browsing to another folder while a track
+         * plays changes what is on screen, never what is in the queue. */
+        if (s_index + 1 < s_order_n) s_index++;
+        else if (s_repeat == REP_ALL) s_index = 0;
         else break;
     }
     s_state = PL_STOPPED;
@@ -600,19 +712,179 @@ static void player_adopt_folder(void)
         for (int i = 0; i < s_count; i++) s_pl[i] = s_tracks[i];
         s_pl_count = s_count;
         strlcpy(s_pl_dir, s_dir, sizeof(s_pl_dir));
+        s_index = 0;
+        rebuild_order(-1);
     }
     pl_unlock();
 }
 
-static void player_start(int index)
+/* Play the track at a POSITION in the order. */
+static void player_start_pos(int pos)
 {
-    if (index < 0 || index >= s_pl_count) return;
-    s_index = index;
+    if (pos < 0 || pos >= s_order_n) return;
+    s_index = pos;
+    s_seek_req = -1;
     if (s_task != NULL) { s_changed = true; s_state = PL_PLAYING; return; }
     s_stop_req = false;
     s_changed = false;
     s_state = PL_PLAYING;
     xTaskCreate(play_task, "music", 8192, NULL, 4, &s_task);
+}
+
+/* Play a track by its place in the folder, which is what a library row knows.
+ * With shuffle on, that track sits somewhere in the deck and this finds it
+ * rather than reshuffling around it. */
+static void player_start(int track)
+{
+    for (int i = 0; i < s_order_n; i++)
+        if (s_order[i] == track) { player_start_pos(i); return; }
+}
+
+static void set_enabled(lv_obj_t *b, bool on);
+static void queue_cb(lv_event_t *e);
+
+/* ================= queue ================= */
+
+static lv_obj_t *s_qlist;
+
+static void qrow_cb(lv_event_t *e)
+{
+    player_start_pos((int)(intptr_t)lv_event_get_user_data(e));
+    os_view_pop();                 /* back to the track you just chose */
+}
+
+/* One row of the queue. `pos` is a position in the play order, so with shuffle
+ * on this lists the deck rather than the folder -- what will actually happen,
+ * not what the card happens to contain. */
+static void queue_row(lv_obj_t *parent, int pos, bool playing)
+{
+    int ti = track_at(pos);
+    if (ti < 0) return;
+    const track_t *tr = &s_pl[ti];
+
+    lv_obj_t *row = lv_button_create(parent);
+    lv_obj_set_width(row, LV_PCT(100));
+    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(row, lv_color_hex(playing ? 0x161b22 : 0x0d1117),
+                              LV_PART_MAIN);
+    lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(row, 9, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(row, 10, LV_PART_MAIN);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    if (playing) {
+        lv_obj_set_style_border_side(row, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);
+        lv_obj_set_style_border_width(row, 3, LV_PART_MAIN);
+        lv_obj_set_style_border_color(row, lv_color_hex(0x1f6feb), LV_PART_MAIN);
+    } else {
+        lv_obj_add_event_cb(row, qrow_cb, LV_EVENT_CLICKED, (void *)(intptr_t)pos);
+    }
+
+    lv_obj_t *ic = lv_label_create(row);
+    lv_label_set_text(ic, playing ? LV_SYMBOL_VOLUME_MAX : LV_SYMBOL_AUDIO);
+    lv_obj_set_style_text_color(ic, lv_color_hex(playing ? 0x1f6feb : 0x4c8dff),
+                                LV_PART_MAIN);
+
+    lv_obj_t *col = lv_obj_create(row);
+    lv_obj_set_height(col, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(col, 1);
+    lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+    /* Same trap as the library rows: a clickable box over the button eats the
+     * press, and the only live strip would be the icon at the left edge. */
+    lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t *nm = lv_label_create(col);
+    lv_label_set_text(nm, disp_title(tr));
+    lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(nm, LV_PCT(100));
+    lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+    lv_obj_t *ar = lv_label_create(col);
+    lv_label_set_text(ar, tr->artist[0] ? tr->artist : T(M_UNKNOWN));
+    lv_label_set_long_mode(ar, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(ar, LV_PCT(100));
+    lv_obj_set_style_text_color(ar, lv_color_hex(0x8b949e), LV_PART_MAIN);
+}
+
+/* os_list counts from zero; the queue starts one past whatever is playing. */
+static void queue_build_row(lv_obj_t *parent, int i, void *user)
+{
+    (void)user;
+    queue_row(parent, s_index + 1 + i, false);
+}
+
+static lv_obj_t *section(lv_obj_t *parent, const char *text)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_color(l, lv_color_hex(0x6e7681), LV_PART_MAIN);
+    lv_obj_set_style_pad_top(l, 10, LV_PART_MAIN);
+    return l;
+}
+
+static void queue_view(lv_obj_t *root)
+{
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(root, 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 6, LV_PART_MAIN);
+
+    pl_lock();
+    section(root, T(M_NOWPLAYING));
+    queue_row(root, s_index, true);
+
+    int left = s_order_n - s_index - 1;
+    if (left < 0) left = 0;
+
+    /* "Siguientes" on the left, how many on the right. */
+    lv_obj_t *hdr = lv_obj_create(root);
+    lv_obj_set_width(hdr, LV_PCT(100));
+    lv_obj_set_height(hdr, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(hdr, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(hdr, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(hdr, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(hdr, 14, LV_PART_MAIN);
+    lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(hdr, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *hl = lv_label_create(hdr);
+    lv_label_set_text(hl, T(M_UPNEXT));
+    lv_obj_set_style_text_color(hl, lv_color_hex(0x6e7681), LV_PART_MAIN);
+    lv_obj_t *hn = lv_label_create(hdr);
+    lv_label_set_text_fmt(hn, T(M_NTRACKS), left);
+    lv_obj_set_style_text_color(hn, lv_color_hex(0x484f58), LV_PART_MAIN);
+
+    s_qlist = os_list_create(root);
+    os_list_set(s_qlist, left, queue_build_row, NULL);
+    pl_unlock();
+
+    /* What happens when the queue runs out, in the same words the repeat
+     * button is saying with a colour. */
+    lv_obj_t *end = lv_label_create(root);
+    lv_label_set_text(end, s_repeat == REP_ONE ? T(M_ENDONE)
+                         : s_repeat == REP_ALL ? T(M_ENDLOOP) : T(M_ENDSTOP));
+    lv_obj_set_style_text_color(end, lv_color_hex(0x484f58), LV_PART_MAIN);
+    lv_obj_set_style_pad_top(end, 12, LV_PART_MAIN);
+}
+
+static void queue_destroy(void) { s_qlist = NULL; }
+
+static void queue_cb(lv_event_t *e)
+{
+    (void)e;
+    static os_view_t v;
+    v.title = T(M_QUEUE);
+    v.on_create = queue_view;
+    v.on_destroy = queue_destroy;
+    os_view_push(&v);
 }
 
 /* ================= now playing ================= */
@@ -778,7 +1050,11 @@ static lv_obj_t   *s_art_note;
 static lv_obj_t   *s_art_box;      /* the square the cover is drawn into */
 static lv_obj_t   *s_info;         /* everything that is not the cover */
 static lv_obj_t   *s_fmt_lbl;
+static lv_obj_t   *s_prevbtn, *s_nextbtn, *s_shufbtn, *s_repbtn;
 static int32_t     s_art_side;     /* current side length, set by relayout() */
+/* The stack depth now-playing sits at. Its timer keeps running while the queue
+ * is pushed on top, and without this the rename below would retitle the queue. */
+static int         s_np_depth;
 static lv_obj_t   *s_title;
 static lv_obj_t   *s_artist;
 static lv_obj_t   *s_album;
@@ -868,9 +1144,10 @@ static void refresh_art(void)
     s_art_shown = s_index;
 
     pl_lock();
-    bool have = (s_index >= 0 && s_index < s_pl_count);
+    int ti = cur_track();
+    bool have = (ti >= 0);
     track_t cur;
-    if (have) cur = s_pl[s_index];
+    if (have) cur = s_pl[ti];
     pl_unlock();
 
     if (have && load_art(&cur)) {
@@ -892,11 +1169,15 @@ static void ui_tick(lv_timer_t *t)
     if (s_fmt_lbl && strcmp(lv_label_get_text(s_fmt_lbl), s_fmt) != 0)
         lv_label_set_text(s_fmt_lbl, s_fmt);
     pl_lock();
-    if (s_index < 0 || s_index >= s_pl_count) { pl_unlock(); return; }
-    track_t copy = s_pl[s_index];
+    int ti = cur_track();
+    if (ti < 0) { pl_unlock(); return; }
+    track_t copy = s_pl[ti];
     pl_unlock();
     const track_t *tr = &copy;
     lv_label_set_text(s_title, disp_title(tr));
+    /* The nav bar names the track, so it has to follow the track -- but only
+     * while this screen is the one on top. */
+    if (os_view_depth() == s_np_depth) os_view_set_title(disp_title(tr));
     lv_label_set_text(s_artist, tr->artist[0] ? tr->artist : T(M_UNKNOWN));
     lv_label_set_text(s_album, tr->album);
 
@@ -905,10 +1186,30 @@ static void ui_tick(lv_timer_t *t)
     lv_label_set_text(s_elapsed, b);
     mmss(s_dur_sec, b, sizeof(b));
     lv_label_set_text(s_total, b);
-    lv_bar_set_range(s_bar, 0, (int32_t)(s_dur_sec ? s_dur_sec : 1));
-    lv_bar_set_value(s_bar, (int32_t)s_pos_sec, LV_ANIM_OFF);
+    /* Never while a finger is on it: the clock and the hand would fight, and
+     * the hand would lose twice a second. */
+    if (!lv_obj_has_state(s_bar, LV_STATE_PRESSED)) {
+        int32_t v = s_dur_sec ? (int32_t)(((uint64_t)s_pos_sec * 1000) / s_dur_sec) : 0;
+        lv_slider_set_value(s_bar, v, LV_ANIM_OFF);
+    }
     lv_label_set_text(lv_obj_get_child(s_playbtn, 0),
                       s_state == PL_PLAYING ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+
+    /* A step that leads nowhere is switched off rather than left to be pressed
+     * for nothing: with repeat off, back on the first track and forward on the
+     * last have no destination. */
+    set_enabled(s_prevbtn, can_step(-1));
+    set_enabled(s_nextbtn, can_step(+1));
+
+    lv_obj_set_style_bg_color(s_shufbtn,
+                              lv_color_hex(s_shuffle ? 0x1f6feb : 0x0d1117), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_repbtn,
+                              lv_color_hex(s_repeat != REP_OFF ? 0x1f6feb : 0x0d1117),
+                              LV_PART_MAIN);
+    /* FontAwesome has no repeat-one glyph, so the count is spelled out beside
+     * the loop rather than mimed with an icon that does not exist. */
+    lv_label_set_text(lv_obj_get_child(s_repbtn, 0),
+                      s_repeat == REP_ONE ? LV_SYMBOL_LOOP "1" : LV_SYMBOL_LOOP);
 }
 
 static void playpause_cb(lv_event_t *e)
@@ -917,8 +1218,68 @@ static void playpause_cb(lv_event_t *e)
     if (s_task == NULL) player_start(s_index);
     else s_state = (s_state == PL_PLAYING) ? PL_PAUSED : PL_PLAYING;
 }
-static void prev_cb(lv_event_t *e) { (void)e; if (s_index > 0) player_start(s_index - 1); }
-static void next_cb(lv_event_t *e) { (void)e; if (s_index + 1 < s_pl_count) player_start(s_index + 1); }
+/* Stepping wraps when the whole list repeats, and refuses at the ends when it
+ * does not -- the same rule can_step() uses to grey the buttons out, so what
+ * they look like and what they do cannot drift apart. */
+static void step(int dir)
+{
+    if (!can_step(dir)) return;
+    int to = s_index + dir;
+    if (to < 0) to = s_order_n - 1;
+    else if (to >= s_order_n) to = 0;
+    player_start_pos(to);
+}
+
+static void prev_cb(lv_event_t *e) { (void)e; step(-1); }
+static void next_cb(lv_event_t *e) { (void)e; step(+1); }
+
+static void seek_by(int delta)
+{
+    if (s_task == NULL || s_dur_sec == 0) return;
+    long to = (long)s_pos_sec + delta;
+    if (to < 0) to = 0;
+    if (to > (long)s_dur_sec - 1) to = (long)s_dur_sec - 1;
+    s_seek_req = (int)to;
+}
+
+static void back10_cb(lv_event_t *e)  { (void)e; seek_by(-10); }
+static void fwd30_cb(lv_event_t *e)   { (void)e; seek_by(+30); }
+
+static void bar_cb(lv_event_t *e)
+{
+    if (s_dur_sec == 0) return;
+    int32_t v = lv_slider_get_value(lv_event_get_target(e));
+    s_seek_req = (int)(((int64_t)v * s_dur_sec) / 1000);
+}
+
+static void shuffle_cb(lv_event_t *e)
+{
+    (void)e;
+    s_shuffle = !s_shuffle;
+    pl_lock();
+    rebuild_order(cur_track());     /* keep playing what is playing */
+    pl_unlock();
+}
+
+static void repeat_cb(lv_event_t *e)
+{
+    (void)e;
+    s_repeat = (s_repeat == REP_OFF) ? REP_ALL : (s_repeat == REP_ALL) ? REP_ONE : REP_OFF;
+}
+
+/* Off means off: not only grey but unclickable, so a button that cannot lead
+ * anywhere does not swallow a press and look broken. */
+static void set_enabled(lv_obj_t *b, bool on)
+{
+    if (!b) return;
+    if (on) {
+        lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+    } else {
+        lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_opa(b, LV_OPA_40, LV_PART_MAIN);
+    }
+}
 
 static lv_obj_t *round_btn(lv_obj_t *row, const char *sym, int size, uint32_t bg,
                            lv_event_cb_t cb)
@@ -1009,9 +1370,19 @@ static void now_playing(lv_obj_t *root)
     lv_obj_remove_flag(prog, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(prog, LV_OBJ_FLAG_CLICKABLE);
 
-    s_bar = lv_bar_create(prog);
+    /* A slider, not a bar: the same shape, but it can be dragged. */
+    s_bar = lv_slider_create(prog);
+    lv_slider_set_range(s_bar, 0, 1000);
+    lv_obj_add_event_cb(s_bar, bar_cb, LV_EVENT_RELEASED, NULL);
     lv_obj_set_width(s_bar, LV_PCT(100));
     lv_obj_set_height(s_bar, 6);
+    lv_obj_set_style_bg_color(s_bar, lv_color_hex(0x1f6feb), LV_PART_KNOB);
+    lv_obj_set_style_pad_all(s_bar, 7, LV_PART_KNOB);   /* a thumb-sized target */
+    /* A drag along the bar IS a horizontal swipe, and a horizontal swipe is how
+     * you go back -- so without this, scrubbing closed the screen instead of
+     * seeking. Same trap os_swipe documents for its front panel and Maps hit
+     * when panning. */
+    lv_obj_remove_flag(s_bar, LV_OBJ_FLAG_GESTURE_BUBBLE);
     /* The unplayed part has to be visible, or the bar reads as a short blue
      * line floating in the dark rather than as progress through a track. */
     lv_obj_set_style_bg_color(s_bar, lv_color_hex(0x30363d), LV_PART_MAIN);
@@ -1054,11 +1425,31 @@ static void now_playing(lv_obj_t *root)
      * so the two did the same thing under different names. No volume slider
      * either -- the control centre owns volume for the whole system, and having
      * it in two places is two places to disagree. */
-    round_btn(ctl, LV_SYMBOL_PREV, 52, 0x21262d, prev_cb);
+    round_btn(ctl, "-10", 44, 0x161b22, back10_cb);
+    s_prevbtn = round_btn(ctl, LV_SYMBOL_PREV, 52, 0x21262d, prev_cb);
     s_playbtn = round_btn(ctl, LV_SYMBOL_PAUSE, 72, 0x1f6feb, playpause_cb);
-    round_btn(ctl, LV_SYMBOL_NEXT, 52, 0x21262d, next_cb);
+    s_nextbtn = round_btn(ctl, LV_SYMBOL_NEXT, 52, 0x21262d, next_cb);
+    round_btn(ctl, "+30", 44, 0x161b22, fwd30_cb);
+
+    lv_obj_t *modes = lv_obj_create(s_info);
+    lv_obj_set_width(modes, LV_PCT(100));
+    lv_obj_set_height(modes, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(modes, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(modes, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(modes, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(modes, 14, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(modes, 34, LV_PART_MAIN);
+    lv_obj_set_flex_flow(modes, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(modes, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(modes, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(modes, LV_OBJ_FLAG_CLICKABLE);
+    s_shufbtn = round_btn(modes, LV_SYMBOL_SHUFFLE, 40, 0x0d1117, shuffle_cb);
+    s_repbtn  = round_btn(modes, LV_SYMBOL_LOOP, 40, 0x0d1117, repeat_cb);
+    round_btn(modes, LV_SYMBOL_LIST, 40, 0x0d1117, queue_cb);
 
     relayout(root);
+    s_np_depth = os_view_depth();
     s_ui_timer = lv_timer_create(ui_tick, 500, NULL);
     ui_tick(NULL);
 }
@@ -1071,6 +1462,7 @@ static void now_playing_destroy(void)
     s_art_img = s_art_note = NULL;
     s_title = s_artist = s_album = s_bar = s_elapsed = s_total = s_playbtn = NULL;
     s_art_box = s_info = s_fmt_lbl = NULL;
+    s_prevbtn = s_nextbtn = s_shufbtn = s_repbtn = NULL;
     s_art_side = 0;
     s_fmt[0] = '\0';
 }

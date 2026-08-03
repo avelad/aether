@@ -1,6 +1,13 @@
 {
+  "M_ENDLOOP": "No fim, recomeça",
+  "M_ENDONE": "Esta faixa repete-se",
+  "M_ENDSTOP": "No fim, para",
   "M_NAME": "Música",
   "M_NOSD": "microSD não montada",
   "M_NOTRACKS": "Sem ficheiros de áudio",
-  "M_UNKNOWN": "Artista desconhecido"
+  "M_NOWPLAYING": "A reproduzir",
+  "M_NTRACKS": "%d faixas",
+  "M_QUEUE": "Fila",
+  "M_UNKNOWN": "Artista desconhecido",
+  "M_UPNEXT": "A seguir"
 }

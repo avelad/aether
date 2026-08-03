@@ -369,64 +369,34 @@ static void audit_obj(lv_obj_t *o, const char *app, const char *lang)
         audit_obj(lv_obj_get_child(o, i), app, lang);
 }
 
-/* --smoke presses every button it can find, and one of them is the Recorder's
- * record button -- so every run left three new takes in sim/sdcard/recordings,
- * which is a fixture tracked in git. A check that changes the data it is
- * checking is not a check: the golden for the swipe row drifted with each smoke
- * run until this existed, and the user's own recordings would pile up too.
+/* --smoke works on a COPY of the card, never the card.
  *
- * Only files this run created are removed. Anything that was on the card before
- * the sweep is in the snapshot and is left alone. */
-#define SMOKE_KEEP  128
-#define SMOKE_NAME  64
-static char s_keep[SMOKE_KEEP][SMOKE_NAME];
-static int  s_keep_n;
-
-/* Both directories the sweep can write to: the Recorder writes takes, and now
- * that the host has a JPEG encoder the Camera and the screenshot button write
- * images too -- which they never could when this was first written. */
-static const char *const SMOKE_DIRS[] = {"/sdcard/recordings", "/sdcard/DCIM"};
-
-static void smoke_snapshot_takes(void)
+ * The sweep clicks every control it can reach, and some controls delete things:
+ * the trash the Gallery, Files, Notes and Recorder reveal behind a swipe row is
+ * a button like any other, and the sweep presses it. It cost a photograph off
+ * this card before anyone noticed, because a run that quietly removes one file
+ * out of four looks exactly like a run that removed nothing.
+ *
+ * Snapshotting names and deleting the extras -- what this used to do -- only
+ * ever covered files the sweep CREATED. Nothing brought back what it destroyed.
+ * Pointing /sdcard at a throwaway copy covers both, and needs no list of which
+ * buttons are dangerous, which is a list that would go stale the first time
+ * somebody added a delete to a fifth app.
+ *
+ * If the copy cannot be made the sweep runs on the real card as before, and
+ * says so, because a smoke test that silently does not run is worse than one
+ * that scribbles. */
+static void smoke_sandbox_card(void)
 {
-    for (unsigned k = 0; k < sizeof SMOKE_DIRS / sizeof SMOKE_DIRS[0]; k++) {
-        DIR *d = opendir(SMOKE_DIRS[k]);
-        if (!d) continue;
-        struct dirent *e;
-        while ((e = readdir(d)) != NULL && s_keep_n < SMOKE_KEEP)
-            snprintf(s_keep[s_keep_n++], SMOKE_NAME, "%s", e->d_name);
-        closedir(d);
+    const char *tmp = "/tmp/aether-smoke-card";
+    char cmd[512];
+    snprintf(cmd, sizeof cmd, "rm -rf %s && mkdir -p %s && cp -R sdcard/. %s/", tmp, tmp, tmp);
+    if (system(cmd) != 0) {
+        printf("E smoke: could not copy the card; running on the real one\n");
+        return;
     }
-}
-
-static void smoke_drop_new_takes(void)
-{
-    int total = 0;
-    for (unsigned k = 0; k < sizeof SMOKE_DIRS / sizeof SMOKE_DIRS[0]; k++) {
-        /* Two passes: removing entries while the directory stream is open is
-         * undefined, and this ran on the real card too. */
-        char doomed[SMOKE_KEEP][SMOKE_NAME];
-        int n = 0;
-        DIR *d = opendir(SMOKE_DIRS[k]);
-        if (!d) continue;
-        struct dirent *e;
-        while ((e = readdir(d)) != NULL && n < SMOKE_KEEP) {
-            if (e->d_name[0] == '.') continue;
-            bool known = false;
-            for (int i = 0; i < s_keep_n && !known; i++)
-                known = strcmp(s_keep[i], e->d_name) == 0;
-            if (!known) snprintf(doomed[n++], SMOKE_NAME, "%s", e->d_name);
-        }
-        closedir(d);
-
-        for (int i = 0; i < n; i++) {
-            char p[SMOKE_NAME * 3 + 32];
-            snprintf(p, sizeof p, "%s/%s", SMOKE_DIRS[k], doomed[i]);
-            remove(p);
-        }
-        total += n;
-    }
-    if (total) printf("I smoke: removed %d file(s) the sweep created.\n", total);
+    setenv("AETHER_SIM_SD", tmp, 1);
+    printf("I smoke: /sdcard -> %s (a copy; the sweep deletes things)\n", tmp);
 }
 
 static void sweep_apps(const char *tag)
@@ -756,6 +726,9 @@ int main(int argc, char **argv)
         }
     }
 
+    /* Before anything opens the card: the sweep must never touch the real one. */
+    if (smoke) smoke_sandbox_card();
+
     nvs_flash_init();
     os_store_init();
     vendor_db_init();
@@ -922,8 +895,6 @@ int main(int argc, char **argv)
         }
         os_i18n_set_lang(lang_was_smoke);
 
-        smoke_snapshot_takes();
-
         for (int i = 0; i < os_app_count(); i++) {
             os_app_open(os_app_at(i)->id);
             for (int f = 0; f < 25; f++) { sim_tick(); usleep(1000); }
@@ -1026,7 +997,6 @@ int main(int argc, char **argv)
             for (int f = 0; f < 30; f++) sim_tick();
         }
         printf("I poke: gallery survived every image.\n");
-        smoke_drop_new_takes();
         return 0;
     }
 

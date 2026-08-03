@@ -105,6 +105,10 @@ void os_view_pop(void);
  * only ever validates each app's first screen. */
 int  os_view_depth(void);
 
+/* Rename the view on top of the stack, for a screen whose subject changes
+ * while it is open (the track playing, say). No-op if the name is unchanged. */
+void os_view_set_title(const char *title);
+
 #ifdef __cplusplus
 }
 #endif

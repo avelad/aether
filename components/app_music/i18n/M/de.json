@@ -1,6 +1,13 @@
 {
+  "M_ENDLOOP": "Am Ende geht es von vorn los",
+  "M_ENDONE": "Dieser Titel wiederholt sich",
+  "M_ENDSTOP": "Am Ende hört es auf",
   "M_NAME": "Musik",
   "M_NOSD": "microSD nicht eingebunden",
   "M_NOTRACKS": "Keine Audiodateien",
-  "M_UNKNOWN": "Unbekannter Interpret"
+  "M_NOWPLAYING": "Läuft",
+  "M_NTRACKS": "%d Titel",
+  "M_QUEUE": "Warteschlange",
+  "M_UNKNOWN": "Unbekannter Interpret",
+  "M_UPNEXT": "Als Nächstes"
 }

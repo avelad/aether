@@ -1,6 +1,13 @@
 {
+  "M_ENDLOOP": "Al terminar, vuelve a empezar",
+  "M_ENDONE": "Esta pista se repite",
+  "M_ENDSTOP": "Al terminar, para",
   "M_NAME": "Música",
   "M_NOSD": "microSD no montada",
   "M_NOTRACKS": "Sin archivos de audio",
-  "M_UNKNOWN": "Artista desconocido"
+  "M_NOWPLAYING": "Reproduciendo",
+  "M_NTRACKS": "%d pistas",
+  "M_QUEUE": "Cola",
+  "M_UNKNOWN": "Artista desconocido",
+  "M_UPNEXT": "Siguientes"
 }

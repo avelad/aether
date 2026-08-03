@@ -155,6 +155,21 @@ void os_view_pop(void)
         s_current->on_resume();
 }
 
+/* Rename the view that is on top.
+ *
+ * The title is copied at push time, which is right for a view about one fixed
+ * thing and wrong for one whose subject changes underneath it: Music's
+ * now-playing screen kept the nav bar on whatever track it was opened with,
+ * so skipping to the next song left the old name sitting above the new cover. */
+void os_view_set_title(const char *title)
+{
+    if (s_depth <= 0) return;
+    char *slot = s_stack[s_depth - 1].title;
+    if (strcmp(slot, title ? title : "") == 0) return;
+    strlcpy(slot, title ? title : "", sizeof(s_stack[s_depth - 1].title));
+    update_navbar();
+}
+
 int os_view_depth(void) { return s_depth; }
 
 static void (*s_aircraft_notifier)(const char *key);
