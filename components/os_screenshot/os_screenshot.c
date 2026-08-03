@@ -36,6 +36,46 @@ static const char *pick(const char *const t[])
 
 bool os_screenshot_available(void) { return board_sd_mounted(); }
 
+/* Alpha-blend the top layer over an RGB565 frame of the app.
+ *
+ * Two snapshots rather than one because LVGL renders a layer, not a display:
+ * there is no call that hands back "what the panel is showing". ARGB8888 for
+ * the overlay so the transparent parts are known to be transparent — which is
+ * the whole point, since most of the top layer usually is. */
+static void overlay_top_layer(lv_draw_buf_t *base)
+{
+    lv_obj_t *top = lv_layer_top();
+    if (!top || lv_obj_get_child_count(top) == 0) return;   /* nothing over the app */
+
+    lv_draw_buf_t *ov = lv_snapshot_take(top, LV_COLOR_FORMAT_ARGB8888);
+    if (!ov) return;                       /* the app alone beats no screenshot */
+    if (ov->header.w != base->header.w || ov->header.h != base->header.h) {
+        lv_draw_buf_destroy(ov);
+        return;
+    }
+
+    for (uint32_t y = 0; y < base->header.h; y++) {
+        uint16_t *d = (uint16_t *)(base->data + (size_t)y * base->header.stride);
+        const uint8_t *s = ov->data + (size_t)y * ov->header.stride;
+        for (uint32_t x = 0; x < base->header.w; x++, s += 4) {
+            uint8_t a = s[3];
+            if (a == 0) continue;
+            uint8_t sb = s[0], sg = s[1], sr = s[2];
+            uint16_t p = d[x];
+            uint8_t dr = (uint8_t)((p >> 11) & 0x1f), dg = (uint8_t)((p >> 5) & 0x3f),
+                    db = (uint8_t)(p & 0x1f);
+            dr = (uint8_t)((dr << 3) | (dr >> 2));
+            dg = (uint8_t)((dg << 2) | (dg >> 4));
+            db = (uint8_t)((db << 3) | (db >> 2));
+            uint8_t r = (uint8_t)((sr * a + dr * (255 - a)) / 255);
+            uint8_t g = (uint8_t)((sg * a + dg * (255 - a)) / 255);
+            uint8_t b = (uint8_t)((sb * a + db * (255 - a)) / 255);
+            d[x] = (uint16_t)(((r & 0xf8) << 8) | ((g & 0xfc) << 3) | (b >> 3));
+        }
+    }
+    lv_draw_buf_destroy(ov);
+}
+
 static void capture(lv_timer_t *t)
 {
     (void)t;
@@ -44,11 +84,17 @@ static void capture(lv_timer_t *t)
     char name[64] = "";
     bool ok = false;
 
-    /* Snapshot the whole screen INCLUDING the top layer, so anything drawn
-     * over the app — a banner, a dialog — is in the shot, which is what the
-     * person pressing the button expects to see. */
-    lv_draw_buf_t *buf = lv_snapshot_take(lv_layer_top(), LV_COLOR_FORMAT_RGB565);
-    if (!buf) buf = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB565);
+    /* The app first, then anything drawn over it.
+     *
+     * This used to snapshot lv_layer_top() alone, on the belief that it held
+     * the whole screen. It does not: the top layer is a sibling of the active
+     * screen holding only overlays, so with no banner up it renders as a fully
+     * transparent frame — and RGB565 has no alpha, so every screenshot came out
+     * pure black. Nobody saw it because the simulator had no JPEG encoder and
+     * the file was never written; the moment one existed, the bug was the
+     * feature. Composing the two layers is what the comment always claimed. */
+    lv_draw_buf_t *buf = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB565);
+    if (buf) overlay_top_layer(buf);
 
     if (buf) {
         uint8_t *jpg = NULL;

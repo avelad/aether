@@ -25,6 +25,33 @@ static void slide_exec(void *obj, int32_t v)
     lv_obj_set_style_translate_x((lv_obj_t *)obj, v, LV_PART_MAIN);
 }
 
+/* Keep the red panel exactly the shape and height of the front, whatever the
+ * caller styled it to be.
+ *
+ * Two bugs lived here, and both showed as red pixels leaking out below a closed
+ * row. The trash was LV_PCT(100) of a parent sized LV_SIZE_CONTENT -- a circular
+ * dependency LVGL resolves against the height of the *previous* layout, so on
+ * any pass where the front grew the red panel was left a few pixels taller. And
+ * the outer clipped with radius 0 while every caller rounds the front to 10, so
+ * the square corners of the panel behind showed past the rounded ones in front.
+ *
+ * Deriving both from the front, on the event that fires when the front settles,
+ * is what makes it hold for any row height and any radius. */
+static void front_settled_cb(lv_event_t *e)
+{
+    lv_obj_t *front = lv_event_get_target(e);
+    lv_obj_t *outer = lv_obj_get_parent(front);
+    lv_obj_t *trash = lv_obj_get_child(outer, 0);
+    if (!trash || trash == front) return;
+
+    int32_t h = lv_obj_get_height(front);
+    if (h > 0 && lv_obj_get_height(trash) != h) lv_obj_set_height(trash, h);
+
+    int32_t r = lv_obj_get_style_radius(front, LV_PART_MAIN);
+    if (lv_obj_get_style_radius(outer, LV_PART_MAIN) != r)
+        lv_obj_set_style_radius(outer, r, LV_PART_MAIN);
+}
+
 static void slide_to(lv_obj_t *front, int32_t to)
 {
     lv_anim_delete(front, slide_exec);
@@ -135,12 +162,12 @@ lv_obj_t *os_swipe_row_create(lv_obj_t *parent, lv_event_cb_t on_delete,
     /* The front slides past the edge; without clipping it would draw over the
      * row beside it. */
     lv_obj_set_style_clip_corner(outer, true, LV_PART_MAIN);
-    lv_obj_add_flag(outer, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-    lv_obj_remove_flag(outer, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
 
-    /* The trash, revealed. Created first so it sits behind the front panel. */
+    /* The trash, revealed. Created first so it sits behind the front panel, and
+     * so front_settled_cb can find it as child 0. Its height is set from the
+     * front rather than as a percentage of a SIZE_CONTENT parent. */
     lv_obj_t *trash = lv_button_create(outer);
-    lv_obj_set_size(trash, REVEAL_PX, LV_PCT(100));
+    lv_obj_set_size(trash, REVEAL_PX, 1);
     lv_obj_align(trash, LV_ALIGN_RIGHT_MID, 0, 0);
     lv_obj_set_style_radius(trash, 0, LV_PART_MAIN);
     lv_obj_set_style_bg_color(trash, lv_color_hex(0xb3272b), LV_PART_MAIN);
@@ -166,6 +193,8 @@ lv_obj_t *os_swipe_row_create(lv_obj_t *parent, lv_event_cb_t on_delete,
     /* Without clearing this the gesture is delivered to the layer, not here —
      * the same trap that makes Maps close itself when you pan. */
     lv_obj_remove_flag(front, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_add_event_cb(front, front_settled_cb, LV_EVENT_SIZE_CHANGED, NULL);
+    lv_obj_add_event_cb(front, front_settled_cb, LV_EVENT_STYLE_CHANGED, NULL);
     lv_obj_add_event_cb(front, front_gesture_cb, LV_EVENT_GESTURE, NULL);
     lv_obj_add_event_cb(front, front_click_guard, LV_EVENT_CLICKED, NULL);
     if (on_click) lv_obj_add_event_cb(front, on_click, LV_EVENT_CLICKED, user);

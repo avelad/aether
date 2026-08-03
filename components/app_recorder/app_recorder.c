@@ -204,7 +204,7 @@ static void playback_stop(void)
 static void playback_start(int idx)
 {
     if (s_recording || idx < 0 || idx >= s_count) return;
-    if (s_playing) { playback_stop(); return; }
+    if (s_playing) return;                  /* one take at a time; play_cb queues */
     snprintf(s_play_path, sizeof(s_play_path), "%s/%s", REC_DIR, s_items[idx]);
     s_play_idx = idx;
     s_play_stop = false;
@@ -221,7 +221,36 @@ static lv_obj_t   *s_recbtn;
 static lv_obj_t   *s_list;
 static lv_timer_t *s_ui_timer;
 
+/* The play icon per row, so the state of the transport can be shown where the
+ * hand already is. Without these the symbol was decided once when the row was
+ * built and never touched again: you pressed play, sound came out, and the
+ * button still said play -- no way to tell a playing take from a stopped one. */
+static lv_obj_t   *s_play_lbl[MAX_ITEMS];
+
+/* A take asked for while another is still winding down. Playback stops
+ * asynchronously (the task notices the flag at its next chunk), so starting the
+ * new one here would put two tasks on one I2S channel. ui_tick picks it up. */
+static int         s_play_next = -1;
+
 static void rebuild_list(void);
+
+static void refresh_play_icons(void)
+{
+    for (int i = 0; i < s_count; i++) {
+        if (!s_play_lbl[i]) continue;
+        /* s_play_stop counts as stopped: the task only notices the flag at its
+         * next chunk, and a button that stays on `pause` for 60 ms after you
+         * pressed it reads as a button that missed the press. */
+        bool on = s_playing && !s_play_stop && s_play_idx == i;
+        const char *want = on ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY;
+        /* Comparing first is what makes this cheap enough to call every tick:
+         * lv_label_set_text reallocates and invalidates even when the text is
+         * identical, and a 64-take library would redraw 64 buttons twice a
+         * second for nothing. */
+        if (strcmp(lv_label_get_text(s_play_lbl[i]), want) != 0)
+            lv_label_set_text(s_play_lbl[i], want);
+    }
+}
 
 static void mmss(uint32_t sec, char *out, size_t n)
 {
@@ -243,6 +272,21 @@ static void ui_tick(lv_timer_t *t)
 
     if (was_recording && !s_recording) rebuild_list();  /* a take just finished */
     was_recording = s_recording;
+
+    /* The channel is free again: either honour the take that was queued, or just
+     * put the icons back. Playback also ends on its own at the end of a file,
+     * and that has to show too. */
+    if (!s_playing && s_play_next >= 0) {
+        int next = s_play_next;
+        s_play_next = -1;
+        playback_start(next);
+    }
+    /* Unconditionally, not on a change of state. A short take starts and ends
+     * between two ticks, so s_playing and s_play_idx come back to exactly the
+     * values they had -- an edge detector sees nothing and the button is left
+     * saying `pause` for a take that finished a second ago. That is the bug the
+     * screenshot caught after this was first written the clever way. */
+    refresh_play_icons();
 }
 
 static void recbtn_cb(lv_event_t *e)
@@ -255,7 +299,15 @@ static void recbtn_cb(lv_event_t *e)
 
 static void play_cb(lv_event_t *e)
 {
-    playback_start((int)(intptr_t)lv_event_get_user_data(e));
+    int idx = (int)(intptr_t)lv_event_get_user_data(e);
+    if (s_playing) {
+        /* Pause on the take that is playing; on any other row, hand over. */
+        playback_stop();
+        s_play_next = (s_play_idx == idx) ? -1 : idx;
+    } else {
+        playback_start(idx);
+    }
+    refresh_play_icons();   /* now, not on the next 500 ms tick */
 }
 
 static void del_cb(lv_event_t *e);
@@ -277,6 +329,10 @@ static void rebuild_list(void)
     os_swipe_close_open();
     if (!s_list) return;
     lv_obj_clean(s_list);
+    /* The labels belonged to rows that no longer exist, and a queued index
+     * pointed into the old order -- after a delete it would play the wrong take. */
+    memset(s_play_lbl, 0, sizeof s_play_lbl);
+    s_play_next = -1;
     scan_recordings();
 
     if (s_count == 0) {
@@ -307,9 +363,8 @@ static void rebuild_list(void)
         lv_obj_set_style_bg_color(pb, lv_color_hex(0x1f6feb), LV_PART_MAIN);
         lv_obj_set_style_shadow_width(pb, 0, LV_PART_MAIN);
         lv_obj_add_event_cb(pb, play_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        lv_obj_t *pl = lv_label_create(pb);
-        lv_label_set_text(pl, (s_playing && s_play_idx == i) ? LV_SYMBOL_STOP : LV_SYMBOL_PLAY);
-        lv_obj_center(pl);
+        s_play_lbl[i] = lv_label_create(pb);
+        lv_obj_center(s_play_lbl[i]);
 
         lv_obj_t *col = lv_obj_create(row);
         lv_obj_set_height(col, LV_SIZE_CONTENT);
@@ -331,17 +386,8 @@ static void rebuild_list(void)
         lv_obj_t *dl = lv_label_create(col);
         lv_label_set_text(dl, dur);
         lv_obj_set_style_text_color(dl, lv_color_hex(0x7d8590), LV_PART_MAIN);
-
-        lv_obj_t *db = lv_button_create(row);
-        lv_obj_set_size(db, 34, 34);
-        lv_obj_set_style_radius(db, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(db, lv_color_hex(0x21262d), LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(db, 0, LV_PART_MAIN);
-        lv_obj_add_event_cb(db, del_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        lv_obj_t *dlb = lv_label_create(db);
-        lv_label_set_text(dlb, LV_SYMBOL_TRASH);
-        lv_obj_center(dlb);
     }
+    refresh_play_icons();
 }
 
 static void message(lv_obj_t *parent, const char *text)

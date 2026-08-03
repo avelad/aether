@@ -88,7 +88,10 @@ if(APPLE)
     target_sources(aether_sim PRIVATE camera_sim.m)
     target_link_libraries(aether_sim PRIVATE
         "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo"
-        "-framework Foundation")
+        "-framework Foundation"
+        # board_jpeg_encode_rgb565 lives in the same file: the camera and the
+        # screenshot both need an encoder, and ImageIO is the one macOS ships.
+        "-framework ImageIO" "-framework CoreGraphics")
     set_source_files_properties(camera_sim.m PROPERTIES
         COMPILE_FLAGS "-fobjc-arc")
 endif()

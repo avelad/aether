@@ -20,6 +20,7 @@
  */
 #import <AVFoundation/AVFoundation.h>
 #import <CoreVideo/CoreVideo.h>
+#import <ImageIO/ImageIO.h>
 
 #include "board.h"
 
@@ -214,4 +215,94 @@ void board_camera_stop(void)
         memset(&s_ring[i], 0, sizeof s_ring[i]);
     }
     [s_lock unlock];
+}
+
+/*
+ * JPEG encoding, through ImageIO.
+ *
+ * The board has a hardware encoder; this Mac has ImageIO, which ships with the
+ * OS and costs no new dependency. It matters for more than the camera: with the
+ * stub that used to stand here returning false, the shutter always ended in
+ * "could not save the photo", and os_screenshot could never write a file
+ * either. Two features that looked broken were one missing function.
+ *
+ * The honest difference from the board is the same one as the decoder: this is
+ * software and the P4's is silicon, so it is slower. Nothing about the file it
+ * produces differs.
+ */
+bool board_jpeg_encode_rgb565(const void *px, uint32_t w, uint32_t h,
+                              int quality, uint8_t **out, size_t *out_len)
+{
+    if (!px || !w || !h || !out || !out_len) return false;
+    *out = NULL;
+    *out_len = 0;
+
+    /* CoreGraphics has no 5-6-5 input, so widen once. The low bits are
+     * replicated into the gap rather than zero-filled, so that full-scale in
+     * stays full-scale out and white does not come back as 0xf8f8f8. */
+    const uint16_t *src = (const uint16_t *)px;
+    size_t npx = (size_t)w * h;
+    uint8_t *rgb = malloc(npx * 3);
+    if (!rgb) return false;
+    for (size_t i = 0; i < npx; i++) {
+        uint16_t v = src[i];
+        uint8_t r = (uint8_t)((v >> 11) & 0x1f);
+        uint8_t g = (uint8_t)((v >> 5) & 0x3f);
+        uint8_t b = (uint8_t)(v & 0x1f);
+        rgb[i * 3 + 0] = (uint8_t)((r << 3) | (r >> 2));
+        rgb[i * 3 + 1] = (uint8_t)((g << 2) | (g >> 4));
+        rgb[i * 3 + 2] = (uint8_t)((b << 3) | (b >> 2));
+    }
+
+    bool ok = false;
+    CGDataProviderRef prov = CGDataProviderCreateWithData(NULL, rgb, npx * 3, NULL);
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGImageRef img = NULL;
+    if (prov && cs)
+        img = CGImageCreate(w, h, 8, 24, (size_t)w * 3, cs,
+                            kCGBitmapByteOrderDefault | kCGImageAlphaNone,
+                            prov, NULL, false, kCGRenderingIntentDefault);
+
+    CFMutableDataRef dst = img ? CFDataCreateMutable(NULL, 0) : NULL;
+    CGImageDestinationRef sink =
+        dst ? CGImageDestinationCreateWithData(dst, CFSTR("public.jpeg"), 1, NULL) : NULL;
+    if (sink) {
+        /* board.h says quality, ImageIO wants 0..1. Clamp: app_camera picks 90,
+         * but a caller that passes 0 should get a small file, not a failure. */
+        int q = quality < 1 ? 1 : (quality > 100 ? 100 : quality);
+        CFNumberRef qn = NULL;
+        double qd = q / 100.0;
+        qn = CFNumberCreate(NULL, kCFNumberDoubleType, &qd);
+        const void *keys[] = {kCGImageDestinationLossyCompressionQuality};
+        const void *vals[] = {qn};
+        CFDictionaryRef props = CFDictionaryCreate(NULL, keys, vals, 1,
+                                                   &kCFTypeDictionaryKeyCallBacks,
+                                                   &kCFTypeDictionaryValueCallBacks);
+        CGImageDestinationAddImage(sink, img, props);
+        ok = CGImageDestinationFinalize(sink);
+        if (props) CFRelease(props);
+        if (qn) CFRelease(qn);
+    }
+
+    if (ok) {
+        CFIndex n = CFDataGetLength(dst);
+        /* board.h's contract: a plain malloc the caller hands to free(). Copying
+         * out of the CFData is what keeps that true. */
+        uint8_t *buf = malloc((size_t)n);
+        if (buf) {
+            memcpy(buf, CFDataGetBytePtr(dst), (size_t)n);
+            *out = buf;
+            *out_len = (size_t)n;
+        } else {
+            ok = false;
+        }
+    }
+
+    if (sink) CFRelease(sink);
+    if (dst) CFRelease(dst);
+    if (img) CGImageRelease(img);
+    if (cs) CGColorSpaceRelease(cs);
+    if (prov) CGDataProviderRelease(prov);
+    free(rgb);
+    return ok;
 }

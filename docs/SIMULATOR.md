@@ -288,6 +288,13 @@ Icons are excluded from the second check: an icon is one glyph from the
 private-use block sitting in a box measured to it, and flagging those buried the
 one real finding under four false ones.
 
+It also **puts the card back**. Clicking every control means clicking the
+Recorder's record button, so each run used to leave three new takes in
+`sim/sdcard/recordings`, a fixture tracked in git. A check that changes the data
+it is checking is not a check: the golden for the swipe row drifted with every
+smoke run until this existed. Only files the run itself created are removed —
+anything already on the card is snapshotted first and left alone.
+
 ### The host's own speaker, microphone and camera
 
 Three things that used to do nothing now use the machine underneath, and each

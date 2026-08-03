@@ -62,20 +62,6 @@ bool os_ui_sim_screenshot(const char *path);
 #include "svc_tiles.h"
 #include "svc_timer.h"
 
-/* Every LVGL turn in this file goes through here, holding the same lock the
- * services take. Without it the render loop and a service task walk LVGL's
- * structures at the same time and corrupt the heap. */
-static int count_files_in(const char *dir)
-{
-    DIR *d = opendir(dir);
-    if (!d) return -1;
-    int n = 0;
-    struct dirent *e;
-    while ((e = readdir(d)) != NULL) if (e->d_name[0] != '.') n++;
-    closedir(d);
-    return n;
-}
-
 /* Largest scroll offset anywhere on the active screen. Reading it back beats
  * any attempt to find a scrollbar in the pixels, and it is exactly what the
  * "a refresh loses my place" bug is about. */
@@ -87,6 +73,9 @@ static void walk_scroll(lv_obj_t *o, int32_t *worst)
         walk_scroll(lv_obj_get_child(o, i), worst);
 }
 
+/* Every LVGL turn in this file goes through here, holding the same lock the
+ * services take. Without it the render loop and a service task walk LVGL's
+ * structures at the same time and corrupt the heap. */
 static uint32_t sim_tick(void)
 {
     os_ui_lock();
@@ -301,6 +290,55 @@ static void audit_obj(lv_obj_t *o, const char *app, const char *lang)
     }
     for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
         audit_obj(lv_obj_get_child(o, i), app, lang);
+}
+
+/* --smoke presses every button it can find, and one of them is the Recorder's
+ * record button -- so every run left three new takes in sim/sdcard/recordings,
+ * which is a fixture tracked in git. A check that changes the data it is
+ * checking is not a check: the golden for the swipe row drifted with each smoke
+ * run until this existed, and the user's own recordings would pile up too.
+ *
+ * Only files this run created are removed. Anything that was on the card before
+ * the sweep is in the snapshot and is left alone. */
+#define SMOKE_KEEP  128
+#define SMOKE_NAME  64
+static char s_keep[SMOKE_KEEP][SMOKE_NAME];
+static int  s_keep_n;
+
+static void smoke_snapshot_takes(void)
+{
+    DIR *d = opendir("/sdcard/recordings");
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL && s_keep_n < SMOKE_KEEP)
+        snprintf(s_keep[s_keep_n++], SMOKE_NAME, "%s", e->d_name);
+    closedir(d);
+}
+
+static void smoke_drop_new_takes(void)
+{
+    /* Two passes: removing entries while the directory stream is open is
+     * undefined, and this ran on the real card too. */
+    char doomed[SMOKE_KEEP][SMOKE_NAME];
+    int n = 0;
+    DIR *d = opendir("/sdcard/recordings");
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL && n < SMOKE_KEEP) {
+        if (e->d_name[0] == '.') continue;
+        bool known = false;
+        for (int i = 0; i < s_keep_n && !known; i++)
+            known = strcmp(s_keep[i], e->d_name) == 0;
+        if (!known) snprintf(doomed[n++], SMOKE_NAME, "%s", e->d_name);
+    }
+    closedir(d);
+
+    for (int i = 0; i < n; i++) {
+        char p[SMOKE_NAME * 2 + 32];
+        snprintf(p, sizeof p, "/sdcard/recordings/%s", doomed[i]);
+        remove(p);
+    }
+    if (n) printf("I smoke: removed %d take(s) the sweep recorded.\n", n);
 }
 
 static void sweep_apps(const char *tag)
@@ -796,6 +834,8 @@ int main(int argc, char **argv)
         }
         os_i18n_set_lang(lang_was_smoke);
 
+        smoke_snapshot_takes();
+
         for (int i = 0; i < os_app_count(); i++) {
             os_app_open(os_app_at(i)->id);
             for (int f = 0; f < 25; f++) { sim_tick(); usleep(1000); }
@@ -892,6 +932,7 @@ int main(int argc, char **argv)
             for (int f = 0; f < 30; f++) sim_tick();
         }
         printf("I poke: gallery survived every image.\n");
+        smoke_drop_new_takes();
         return 0;
     }
 

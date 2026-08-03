@@ -213,12 +213,17 @@ void board_camera_put(board_frame_t *f) { (void)f; }
 void board_camera_stop(void) {}
 #endif
 
+/* On a Mac this is ImageIO, in camera_sim.m. Anywhere else there is no encoder
+ * to hand, and the camera has no frames to encode either -- so the stub stands
+ * and the shutter says it could not save, which is the truth on that host. */
+#ifndef __APPLE__
 bool board_jpeg_encode_rgb565(const void *px, uint32_t w, uint32_t h,
                               int quality, uint8_t **out, size_t *out_len)
 {
     (void)px; (void)w; (void)h; (void)quality; (void)out; (void)out_len;
     return false;
 }
+#endif
 
 /* No hardware decoder here, so map tiles and JPEG photos will not draw. Said
  * plainly rather than faked: a grey tile is a truthful simulator. */

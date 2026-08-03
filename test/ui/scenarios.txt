@@ -32,6 +32,19 @@ rid-detail          | two       | remoteid | --tap 270,150,400 | showing=remotei
 rid-rotating-addr   | rotate    | remoteid | | showing=remoteid depth=1 aircraft=1 compare=8
 rid-malformed       | malformed | remoteid | | showing=remoteid depth=1 aircraft=0 compare=3
 
+# --- swipe-to-delete, the shared row ---------------------------------------
+# Nothing here covered a swipe list, and that is where two bugs got through: a
+# red panel leaking past the row's rounded corners, and a second trash button in
+# the row on top of the one the swipe reveals. One open row guards os_swipe for
+# Recorder, Notes, Files and Gallery at once. The takes are fixtures in git, so
+# the picture is stable.
+# compare=0.2 is measured, not guessed: the whole of the status bar's ink -- the
+# clock and the battery, the only things that move between runs -- is 328 px,
+# 0.05% of the frame. The two bugs above came to 0.49%, so the threshold sits
+# four times above the worst noise and half the smallest defect it must catch.
+# At the file's usual compare=3 both bugs sailed through.
+recorder-swipe      | -         | recorder | --drag 400,288,200,288,400 | showing=recorder depth=1 compare=0.2
+
 # --- the scanners ----------------------------------------------------------
 ble-list            | -         | ble      | | showing=ble depth=1 compare=100
 wifi-list           | -         | wifi     | | showing=wifi depth=1 compare=100
