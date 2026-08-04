@@ -6,6 +6,11 @@
  * with board_camera_put() immediately: the UI never holds a driver buffer, it
  * draws from our own copy. The shutter encodes that copy with the hardware
  * JPEG encoder. Tapping the thumbnail opens the Gallery on the last shot.
+ *
+ * A second task reads codes out of the preview. It has to be a task: a scan is
+ * tens of milliseconds and the preview runs at 30 fps, so doing it in the UI
+ * timer would drop every third frame. Nothing it finds is ever acted on -- it
+ * raises a banner, and what happens next is a tap.
  */
 #include "app_camera.h"
 
@@ -18,10 +23,12 @@
 #include "aether_icons.h"
 #include "app_gallery.h"
 #include "board.h"
+#include "codes.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "os_codeinfo.h"
 #include "os_core.h"
 #include "os_i18n.h"
 
@@ -29,6 +36,14 @@
 #define PATHBUF   256
 #define JPEG_Q    85
 #define THUMB_PX  56
+
+/* Between scans. Four a second is faster than anyone lines a code up, and it
+ * leaves the capture task most of the CPU. */
+#define SCAN_GAP_MS 200
+/* How many scans in a row must come up empty before the banner goes. A code at
+ * arm's length drops out for a frame or two whenever the hand moves, and a
+ * banner that flickers is worse than one that lingers. */
+#define SCAN_FORGET 8
 
 #include "app_camera_i18n_C.inc"
 
@@ -42,9 +57,18 @@ static const char *camera_name(void) { return T(C_NAME); }
 
 /* --- capture task --- */
 
-static volatile bool     s_running;
-static volatile bool     s_stop_req;
-static TaskHandle_t      s_task;
+/* Which opening of the app a task belongs to. A task runs while its epoch is
+ * still the current one and returns as soon as it is not.
+ *
+ * This replaces a stop flag, and not for tidiness. board_camera_get waits for a
+ * frame before giving up, so a task can take a moment to notice it should
+ * stop -- and a plain `if (!s_running) start one` then loses: leave the camera
+ * and come straight back, on_create sees the old task still running and starts
+ * nothing, the old task then exits, and the preview is dead until the app is
+ * left and entered again. With an epoch the new task always starts, and the old
+ * one retires on its own without anybody waiting for it on the UI thread. */
+static volatile uint32_t s_epoch;
+
 static SemaphoreHandle_t s_lock;
 
 static uint8_t      *s_frame;        /* our RGB565 copy of the newest frame */
@@ -58,16 +82,15 @@ static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
 
 static void capture_task(void *arg)
 {
-    (void)arg;
+    uint32_t mine = (uint32_t)(uintptr_t)arg;
+
     if (!board_camera_start()) {
-        s_cam_failed = true;
-        s_running = false;
-        s_task = NULL;
+        if (s_epoch == mine) s_cam_failed = true;
         vTaskDelete(NULL);
         return;
     }
 
-    while (!s_stop_req) {
+    while (s_epoch == mine) {
         board_frame_t f;
         if (!board_camera_get(&f)) { vTaskDelay(pdMS_TO_TICKS(10)); continue; }
 
@@ -90,9 +113,65 @@ static void capture_task(void *arg)
     }
 
     board_camera_stop();
-    s_running = false;
-    s_stop_req = false;
-    s_task = NULL;
+    vTaskDelete(NULL);
+}
+
+/* --- reading codes out of the preview --- */
+
+/* Written by the scan task, read by the UI timer, both under s_lock. The UI
+ * never touches the scanner's working buffers and the scanner never touches an
+ * LVGL object, which is what makes the teardown above safe: a task outliving
+ * the screen can still finish its scan and publish into these, and the only
+ * reader has already stopped looking. */
+static char     s_code[CODES_MAX_TEXT];
+static bool     s_have_code;
+static int      s_misses;
+
+static void scan_task(void *arg)
+{
+    uint32_t mine = (uint32_t)(uintptr_t)arg;
+    uint8_t *buf = NULL;
+    size_t   cap = 0;
+
+    while (s_epoch == mine) {
+        uint32_t w = 0, h = 0;
+        size_t   len = 0;
+
+        /* Take a copy rather than scanning s_frame in place: the capture task
+         * overwrites it thirty times a second, and a scan reading a buffer
+         * being rewritten under it would see half of two frames. */
+        lock();
+        if (s_frame && s_flen) {
+            if (cap < s_flen) {
+                free(buf);
+                buf = heap_caps_malloc(s_flen, MALLOC_CAP_SPIRAM);
+                if (!buf) buf = heap_caps_malloc(s_flen, MALLOC_CAP_DEFAULT);
+                cap = buf ? s_flen : 0;
+            }
+            if (buf) { memcpy(buf, s_frame, s_flen); w = s_fw; h = s_fh; len = s_flen; }
+        }
+        unlock();
+
+        if (!len || !w || !h) { vTaskDelay(pdMS_TO_TICKS(SCAN_GAP_MS)); continue; }
+
+        codes_result_t r;
+        int n = codes_scan_rgb565(buf, (int)w, (int)h, (int)w * 2, &r, 1);
+
+        lock();
+        if (n > 0) {
+            memcpy(s_code, r.text, sizeof(s_code));
+            s_code[sizeof(s_code) - 1] = '\0';
+            s_have_code = true;
+            s_misses = 0;
+        } else if (s_have_code && ++s_misses >= SCAN_FORGET) {
+            s_have_code = false;
+        }
+        unlock();
+
+        vTaskDelay(pdMS_TO_TICKS(SCAN_GAP_MS));
+    }
+
+    free(buf);
     vTaskDelete(NULL);
 }
 
@@ -101,6 +180,7 @@ static void capture_task(void *arg)
 static lv_obj_t      *s_preview;
 static lv_obj_t      *s_thumb;
 static lv_obj_t      *s_hint;
+static lv_obj_t      *s_code_btn;
 static lv_timer_t    *s_ui_timer;
 static lv_image_dsc_t s_preview_dsc;
 static lv_image_dsc_t s_thumb_dsc;
@@ -120,11 +200,43 @@ static void set_hint(const char *msg, uint32_t color)
     lv_obj_set_style_text_color(s_hint, lv_color_hex(color), LV_PART_MAIN);
 }
 
+/* The banner follows whatever the scan task last published. Reading it needs
+ * the lock and drawing it must not hold one, so the text is copied out first. */
+static void refresh_code_btn(void)
+{
+    if (!s_code_btn) return;
+
+    char text[CODES_MAX_TEXT];
+    lock();
+    bool have = s_have_code;
+    if (have) memcpy(text, s_code, sizeof(text));
+    unlock();
+
+    if (!have) { lv_obj_add_flag(s_code_btn, LV_OBJ_FLAG_HIDDEN); return; }
+    lv_obj_remove_flag(s_code_btn, LV_OBJ_FLAG_HIDDEN);
+    const char *kind = os_codeinfo_kind(text);
+    lv_label_set_text_fmt(lv_obj_get_child(s_code_btn, 0), "%s%s%s",
+                          T(C_CODE_FOUND), kind ? "  ·  " : "", kind ? kind : "");
+}
+
+static void code_btn_cb(lv_event_t *e)
+{
+    (void)e;
+    char text[CODES_MAX_TEXT];
+    lock();
+    bool have = s_have_code;
+    if (have) memcpy(text, s_code, sizeof(text));
+    unlock();
+    if (have) os_codeinfo_show(text);
+}
+
 static void ui_tick(lv_timer_t *t)
 {
     (void)t;
     if (!s_preview) return;
     if (s_cam_failed) { set_hint(T(C_NOCAM), 0xe5484d); return; }
+
+    refresh_code_btn();
     if (!s_frame_new) return;
 
     lock();
@@ -248,6 +360,20 @@ static void on_create(lv_obj_t *root)
     s_preview = lv_image_create(stage);
     lv_obj_center(s_preview);
 
+    /* Over the bottom of the preview, only while a code is in view. Never
+     * automatic: it says what was found and waits to be pressed. */
+    s_code_btn = lv_button_create(stage);
+    lv_obj_set_width(s_code_btn, LV_PCT(90));
+    lv_obj_align(s_code_btn, LV_ALIGN_BOTTOM_MID, 0, -10);
+    lv_obj_set_style_bg_color(s_code_btn, lv_color_hex(0x1f6feb), LV_PART_MAIN);
+    lv_obj_set_style_radius(s_code_btn, 10, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s_code_btn, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(s_code_btn, code_btn_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_flag(s_code_btn, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t *code_lbl = lv_label_create(s_code_btn);
+    lv_label_set_text(code_lbl, "");
+    lv_obj_center(code_lbl);
+
     s_hint = lv_label_create(root);
     lv_label_set_text(s_hint, "");
     lv_obj_set_style_text_color(s_hint, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
@@ -295,29 +421,43 @@ static void on_create(lv_obj_t *root)
 
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
     s_cam_failed = false;
-    if (!s_running) {
-        s_running = true;
-        s_stop_req = false;
-        xTaskCreate(capture_task, "camera", 4096, NULL, 4, &s_task);
-    }
+
+    lock();
+    s_have_code = false;
+    s_misses = 0;
+    unlock();
+
+    /* A new epoch retires whatever is left of the last one and starts this
+     * one's pair. The scanner sits below the capture task: a dropped frame is
+     * visible and a scan arriving 200 ms later is not. */
+    uint32_t epoch = ++s_epoch;
+    xTaskCreate(capture_task, "camera", 4096, (void *)(uintptr_t)epoch, 4, NULL);
+    xTaskCreate(scan_task, "cam_scan", 4096, (void *)(uintptr_t)epoch, 3, NULL);
+
     s_ui_timer = lv_timer_create(ui_tick, 33, NULL);   /* ~30 fps ceiling */
 }
 
 static void on_destroy(void)
 {
     if (s_ui_timer) { lv_timer_delete(s_ui_timer); s_ui_timer = NULL; }
-    if (s_running) s_stop_req = true;          /* the task closes the pipeline */
+
+    /* Both tasks retire on the next turn of their loops. Nothing waits for them
+     * here: they touch only the buffers below, under the lock, and no LVGL
+     * object at all. */
+    s_epoch++;
 
     lock();
     free(s_frame);
     s_frame = NULL;
     s_flen = 0;
     s_frame_new = false;
+    s_have_code = false;
+    s_misses = 0;
     unlock();
 
     free_thumb();
     memset(&s_preview_dsc, 0, sizeof(s_preview_dsc));
-    s_preview = s_thumb = s_hint = NULL;
+    s_preview = s_thumb = s_hint = s_code_btn = NULL;
 }
 
 static const os_app_t CAMERA_APP = {

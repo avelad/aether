@@ -49,7 +49,7 @@ Phase 7.
 | 7 · Hardware integration | ⛔ cannot start | The board |
 | 8 · AIR target | ⛔ blocked | LILYGO has not published the driver |
 | C1 · Generate QR | ✅ done | — |
-| C2 · Read QR | 🟡 **part** | 164 of 165 corpus images through the RGB565 path. Gallery reads; camera not yet |
+| C2 · Read QR | ✅ **done** | 164 of 165 corpus images through the RGB565 path. Gallery and camera preview both read |
 | C3 · Contacts | ⛔ not started | — |
 | C4 · Calendar events | ⛔ not started | — |
 
@@ -591,11 +591,11 @@ It raises the panel with `board_set_brightness()` and NOT
 photographed must not rewrite the user's preference. It takes a wake lock for
 the obvious reason.
 
-### C2 — Read  🟡 part
+### C2 — Read  ✅ done
 
 `bitmap.c`, `qr_detect.c`, `qr_decode.c`, plus the payload types.
 
-Camera scans whenever it is open, one frame in three, **on its own task** — a
+Camera scans whenever it is open, four times a second, **on its own task** — a
 scan must never run on the LVGL thread. The Gallery scans the RGB565 buffer the
 viewer already decodes, so it costs nothing extra there. One code goes straight
 to its information; several go to a list first.
@@ -647,9 +647,26 @@ one screen for all nine payload types, with the actions this device can honestly
 perform and the ones it cannot shown off with the reason written on the button.
 `os_notes_import` puts text into Notes from anywhere in the OS.
 
-**The camera does not scan yet.** That is the piece of C2's UI still missing,
-and it is the one needing a worker task: a scan must never run on the LVGL
-thread.
+**The camera scans the preview**, on its own task at four scans a second. It has
+to be a task: a scan is tens of milliseconds against a 30 fps preview, so doing
+it in the UI timer would drop every third frame. The scanner copies the newest
+frame under the lock and scans the copy — the capture task rewrites the shared
+one thirty times a second, and a scan reading it in place would see half of two
+frames. Same banner as the Gallery, same rule: nothing is ever acted on, the
+banner says what was found and waits to be pressed. It clears after eight empty
+scans running, because a code at arm's length drops out for a frame whenever the
+hand moves and a banner that flickers is worse than one that lingers.
+
+Verified in the simulator against a real code held to the Mac's camera.
+
+**A task-lifecycle bug went with it.** `on_destroy` set a stop flag and returned;
+`on_create` started a capture task only `if (!s_running)`. Since
+`board_camera_get` waits for a frame before giving up, leaving the camera and
+coming straight back caught the old task still running, started nothing, and
+then the old task exited — a dead preview until the app was left and entered
+again. Both tasks now carry the epoch of the opening they belong to and retire
+when it is no longer current, so the new pair always starts and nothing waits on
+the UI thread for the old one.
 
 Six separate faults were found in the reading path, and every one of them was
 located by comparing against known truth at a stage rather than by reading the

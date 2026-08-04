@@ -1,4 +1,5 @@
 {
+  "C_CODE_FOUND": "Code detected",
   "C_FAILED": "Couldn't save the photo",
   "C_NAME": "Camera",
   "C_NOCAM": "Camera unavailable",
