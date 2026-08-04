@@ -657,17 +657,33 @@ alignment pattern near the far corner is never found -- so the fourth corner
 falls back to the parallelogram, which is exactly where an affine map stops
 being true, and about 6% of modules land on the wrong side of a boundary.
 
-What was tried, in order, and what it did: a wider search window (nothing); a
-scale-free bullseye test (114 -> 76, matching things that are not alignment
+**The one solid measurement**: an exhaustive search over fourth-corner positions
+on `geo_e1_persp` found one that gives **zero wrong modules out of 625**, 20
+pixels from the parallelogram guess and almost entirely along x. So the geometry
+IS fixable by moving that single point, and the problem is finding it from the
+image rather than anything deeper about the projection.
+
+Eight hypotheses tried and measured, none kept: a wider search window (nothing);
+a scale-free bullseye test (114 -> 76, matching things that are not alignment
 patterns); the same test with tight tolerances (125 -> 67); asking the transform
 for the local module size (nothing -- circular, since that transform is already
 wrong where the pattern is); probing at four scales spanning a keystone's range
-(nothing). None is in the tree.
+(nothing); displacing the corner along the diagonal and letting Reed-Solomon
+choose (nothing -- the needed offset is almost pure x, not diagonal); scoring
+candidate grids by how badly they disagree with the timing patterns and the
+finder rings, then searching coarse-to-fine (nothing, and the scored winner was
+worse than the unrefined grid: 89 wrong modules against 252 for its sibling,
+both far from the 0 the exhaustive search reached).
 
-The next thing to try is the one real decoders use and this does not: re-fit the
-grid from the TIMING patterns. Row 6 and column 6 alternate every module along
-two full edges, so counting their transitions pins the grid without depending on
-three corners or on finding anything near the fourth.
+That last one is the interesting failure. The score is computable without an
+answer key and it does rank grids -- 12 against 25 for two grids the exhaustive
+search rated equally -- but minimising it did not land on a decodable grid. The
+scoring function needs to be checked against known-good and known-bad transforms
+directly before being used to search again.
+
+A caution for whoever picks this up: one measurement in that session was taken
+across two different builds and briefly looked like a contradiction in the
+detector. It was not. Compare like with like.
 
 ### C3 — Contacts  ⛔
 
