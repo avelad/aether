@@ -8,16 +8,62 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* One pass of a 3x3 box blur. Only ever used on a retry: per-pixel noise
+ * destroys the run-length ratios the finder search depends on -- five runs of
+ * 1:1:3:1:1 become nine runs of nonsense -- and averaging over a neighbourhood
+ * puts them back. It costs sharpness, which is why it is not the default: a
+ * small symbol needs every edge it has. */
+static uint8_t *smoothed(const uint8_t *g, int w, int h, int stride)
+{
+    uint8_t *o = malloc((size_t)w * h);
+    if (!o) return NULL;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            unsigned sum = 0, n = 0;
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++) {
+                    int sx = x + dx, sy = y + dy;
+                    if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
+                    sum += g[(size_t)sy * stride + sx];
+                    n++;
+                }
+            o[(size_t)y * w + x] = (uint8_t)(sum / n);
+        }
+    return o;
+}
+
+static int scan_once(const uint8_t *gray, int w, int h, int stride,
+                     codes_result_t *out, int max);
+
 int codes_scan_gray(const uint8_t *gray, int w, int h, int stride,
                     codes_result_t *out, int max)
 {
     if (!gray || !out || max <= 0 || w <= 0 || h <= 0) return 0;
 
+    int n = scan_once(gray, w, h, stride, out, max);
+    if (n > 0) return n;
+
+    /* Nothing found. Try again through a blur, which is the difference between
+     * reading a noisy frame and not. Only on failure, so a clean image never
+     * pays for it. */
+    uint8_t *sm = smoothed(gray, w, h, stride);
+    if (!sm) return 0;
+    n = scan_once(sm, w, h, w, out, max);
+    free(sm);
+    return n;
+}
+
+static int scan_once(const uint8_t *gray, int w, int h, int stride,
+                     codes_result_t *out, int max)
+{
     bin_t *b = bin_from_gray(gray, w, h, stride);
     if (!b) return 0;
 
-    qr_symbol_t sym[8];
-    int n = qr_detect(b, sym, max < 8 ? max : 8);
+    /* More slots than the caller asked for symbols: the detector emits two
+     * candidate grids per symbol when it finds an alignment pattern, and the
+     * dedup below collapses them once one has decoded. */
+    qr_symbol_t sym[16];
+    int n = qr_detect(b, sym, 16);
 
     int got = 0;
     for (int i = 0; i < n && got < max; i++)

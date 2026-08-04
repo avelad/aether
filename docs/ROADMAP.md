@@ -49,7 +49,7 @@ Phase 7.
 | 7 · Hardware integration | ⛔ cannot start | The board |
 | 8 · AIR target | ⛔ blocked | LILYGO has not published the driver |
 | C1 · Generate QR | ✅ done | — |
-| C2 · Read QR | 🟡 **part** | 114 of 165 corpus images; perspective, noise and small targets miss. No UI yet |
+| C2 · Read QR | 🟡 **part** | 145 of 165 corpus images; strong perspective still misses. No UI yet |
 | C3 · Contacts | ⛔ not started | — |
 | C4 · Calendar events | ⛔ not started | — |
 
@@ -622,14 +622,13 @@ synthetic robustness and *not* real photographs; only the board closes that.
 **Not supported, deliberately:** Micro QR, Kanji mode, QR model 1, Structured
 Append, and Data Matrix / Aztec / PDF417.
 
-**Where it stands.** The corpus, the adaptive threshold, detection, Reed-Solomon
-and sampling all work; the reader decodes **114 of 165** corpus images. The 51
-that miss are three exact groups -- 18 perspective, 18 noise, 15 small -- which
-is a good sign rather than a bad one: perspective and small find the right size
-and then get about 6% of modules wrong, an accuracy problem in the fourth
-corner rather than a structural one, and noise breaks the run-length ratios in a
-way a pre-filter would fix. **No UI yet**: the camera task, the Gallery scan and
-the information view are all still to come, as is `app_notes_create()`.
+**Where it stands.** The reader decodes **145 of 165** corpus images. Clean,
+rotated by 7 degrees, rotated by 90, blurred, dimmed, lit by a gradient, small
+at three pixels a module, and 16 of 18 noisy ones all read.
+
+The 20 that miss are 18 strong-perspective images and 2 noisy ones. **No UI
+yet**: the camera task, the Gallery scan and the information view are still to
+come, as is `app_notes_create()`.
 
 Four separate faults were found in the reading path, and every one of them was
 located by comparing against known truth at a stage rather than by reading the
@@ -642,10 +641,24 @@ Through all four, across all 165 images, it produced **zero wrong text and zero
 false positives**. That is the half worth having correct first: what is left is
 a reader that does not yet read, not one that lies.
 
-Two hypotheses were tried on the perspective group and measured to be wrong -- a
-wider alignment search window, and a scale-free bullseye test in place of the
-fixed-offset probe (which made it worse, 114 down to 76, by matching things that
-are not alignment patterns). Neither is in the tree.
+**Perspective is the open one, and five hypotheses have been measured and
+rejected.** The corpus warps the top edge in by 14% of the frame, which is a
+harder keystone than a phone held at a normal angle produces, and under it the
+alignment pattern near the far corner is never found -- so the fourth corner
+falls back to the parallelogram, which is exactly where an affine map stops
+being true, and about 6% of modules land on the wrong side of a boundary.
+
+What was tried, in order, and what it did: a wider search window (nothing); a
+scale-free bullseye test (114 -> 76, matching things that are not alignment
+patterns); the same test with tight tolerances (125 -> 67); asking the transform
+for the local module size (nothing -- circular, since that transform is already
+wrong where the pattern is); probing at four scales spanning a keystone's range
+(nothing). None is in the tree.
+
+The next thing to try is the one real decoders use and this does not: re-fit the
+grid from the TIMING patterns. Row 6 and column 6 alternate every module along
+two full edges, so counting their transitions pins the grid without depending on
+three corners or on finding anything near the fourth.
 
 ### C3 — Contacts  ⛔
 
