@@ -114,7 +114,19 @@ static int find_finders(const bin_t *b, cand_t *c)
                     while (bin_get(b, cx, (int)cy - up - 1)) up++;
                     while (bin_get(b, cx, (int)cy + dn + 1)) dn++;
                     cy += (dn - up) / 2.0f;
-                    n = add_cand(c, n, (float)cx, cy, (mod + m2 + m3 + m4) / 4);
+                    /* Only the row and the column estimate the module size.
+                     * The diagonals confirm that this is a finder and nothing
+                     * else -- they cannot measure it, because check_line counts
+                     * STEPS and a diagonal step covers sqrt(2) pixels, so a
+                     * diagonal reads the same finder about 30% narrower.
+                     *
+                     * Averaging all four dragged the estimate down by an eighth,
+                     * which is invisible at version 1 and rounds the size up by
+                     * exactly one version from version 2 onward. Every symbol
+                     * bigger than the smallest was then sampled on a grid four
+                     * modules too wide. */
+                    (void)m3; (void)m4;
+                    n = add_cand(c, n, (float)cx, cy, (mod + m2) / 2);
                 }
             }
             r[0] = r[1]; r[1] = r[2]; r[2] = r[3]; r[3] = r[4];
