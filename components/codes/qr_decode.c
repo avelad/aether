@@ -110,7 +110,18 @@ static void mark_function(uint8_t *fn, int size, int ver)
             mark(fn, size, a, b);
             mark(fn, size, b, a);
         }
-    mark(fn, size, 8, size - 8);
+
+    /* The format information, and the reason nothing decoded for a whole
+     * session. It lives in row 8 and column 8, which run just OUTSIDE the 8x8
+     * corners marked above -- so every one of its thirty modules was being
+     * counted as data. The zigzag then reads thirty bits that are not data,
+     * every codeword after the first shifts, and Reed-Solomon rejects the lot.
+     * Which looks exactly like a sampling problem, and is not one. */
+    for (int i = 0; i <= 8; i++) { mark(fn, size, 8, i); mark(fn, size, i, 8); }
+    for (int i = 0; i < 8; i++) {
+        mark(fn, size, size - 1 - i, 8);
+        mark(fn, size, 8, size - 1 - i);
+    }
 }
 
 /* --- format information --------------------------------------------------- */
