@@ -18,7 +18,10 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "os_core.h"
+#include "codes.h"
+#include "os_codeview.h"
 #include "os_haptic.h"
+#include "os_input.h"
 #include "scan_table.h"
 #include "svc_scan.h"
 
@@ -98,6 +101,10 @@ static const char *wifi_bars(float dbm)
  * is worse than no control (os_ctrl's screenshot tile follows it too).
  */
 static uint8_t s_net_bssid[6];
+
+/* The password field, alive only while the network screen is up. */
+static lv_obj_t *s_pass;
+static void share_net_cb(lv_event_t *e);
 
 static const scan_net_t *net_selected(void)
 {
@@ -225,12 +232,64 @@ static void net_info_create(lv_obj_t *root)
     snprintf(buf, sizeof buf, "%lu", (unsigned long)n->sightings);
     settings_info_row(c, settings_d(D_BEACONS), buf);
 
+    /* --- hand it to a phone ---
+     *
+     * The device cannot join this network, but it can show a code that lets a
+     * phone join it -- which needs nothing from the co-processor and works
+     * today. The password has to be typed because nothing here knows it: we
+     * heard the beacon, not the credentials. */
+    settings_group_head(root, settings_d(D_SHARE_NET));
+    lv_obj_t *sc = settings_card(root);
+
+    s_pass = lv_textarea_create(sc);
+    lv_obj_set_width(s_pass, LV_PCT(100));
+    lv_textarea_set_one_line(s_pass, true);
+    lv_textarea_set_password_mode(s_pass, true);
+    lv_textarea_set_placeholder_text(s_pass, settings_d(D_PASS_HINT));
+    lv_obj_set_style_bg_color(s_pass, lv_color_hex(0x0d1117), LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_pass, 0, LV_PART_MAIN);
+    os_input_bind(s_pass);
+    /* Open networks take no password, so do not ask for one. */
+    if (scan_auth_is_open((scan_auth_t)n->auth)) lv_obj_add_flag(s_pass, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_t *sb = lv_button_create(sc);
+    lv_obj_set_width(sb, LV_PCT(100));
+    lv_obj_set_style_bg_color(sb, lv_color_hex(0x1f6feb), LV_PART_MAIN);
+    lv_obj_set_style_radius(sb, 10, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(sb, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(sb, share_net_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *sbl = lv_label_create(sb);
+    lv_label_set_text(sbl, settings_d(D_SHARE_QR));
+    lv_obj_center(sbl);
+
     lv_obj_t *note = lv_label_create(root);
     lv_label_set_text(note, settings_d(D_JOIN_LATER));
     lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(note, LV_PCT(100));
     lv_obj_set_style_text_color(note, lv_color_hex(0x7d8590), LV_PART_MAIN);
     lv_obj_set_style_pad_ver(note, 10, LV_PART_MAIN);
+}
+
+static void share_net_cb(lv_event_t *e)
+{
+    (void)e;
+    const scan_net_t *n = net_selected();
+    if (!n) return;
+
+    bool open = scan_auth_is_open((scan_auth_t)n->auth);
+    const char *pass = (!open && s_pass) ? lv_textarea_get_text(s_pass) : "";
+    /* WPA covers WPA2 and WPA3 as far as every phone's parser is concerned;
+     * WEP is the only other thing worth naming, and OWE takes no password but
+     * is not "nopass" either -- it is encrypted, and saying otherwise would be
+     * a lie about the traffic. */
+    const char *sec = open ? "nopass" : "WPA";
+
+    char payload[256];
+    codes_payload_wifi(payload, sizeof payload,
+                       n->ssid[0] ? n->ssid : "", pass, sec, n->ssid[0] == 0);
+    os_input_hide();
+    os_codeview_show(payload, settings_d(D_SHARE_NET),
+                     n->ssid[0] ? n->ssid : settings_d(D_HIDDEN));
 }
 
 static void net_clicked(lv_event_t *e)

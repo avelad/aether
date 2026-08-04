@@ -48,7 +48,7 @@ Phase 7.
 | 6 · Meshtastic | ⛔ not started | Everything; LoRa driver included |
 | 7 · Hardware integration | ⛔ cannot start | The board |
 | 8 · AIR target | ⛔ blocked | LILYGO has not published the driver |
-| C1 · Generate QR | ⛔ not started | The whole of it — see below |
+| C1 · Generate QR | ✅ done | — |
 | C2 · Read QR | ⛔ not started | Depends on C1 for its test corpus |
 | C3 · Contacts | ⛔ not started | — |
 | C4 · Calendar events | ⛔ not started | — |
@@ -562,7 +562,7 @@ the only part that needs photographs to be believed. Hence the split below.
 what happens next is always an explicit tap. This is not only a safety position:
 there is no browser here, so a URL could not be opened even if we wanted to.
 
-### C1 — Generate  ⛔
+### C1 — Generate  ✅ done
 
 `components/codes/`: `gf256.c`, `qr_encode.c`, `payload.c`. QR model 2, versions
 1–20, all four error-correction levels, numeric/alphanumeric/byte modes.
@@ -576,6 +576,20 @@ restored on the way out.
 screen that is 5 px per module, which any phone reads. Version 40 would hold
 1273 bytes at 2.8 px per module, which is a lottery. A note longer than the cap
 says so instead of drawing something unreadable.
+
+Built and verified. The encoder was judged by macOS's Vision detector — 62
+symbols, four correction levels, three modes, seventeen versions, all read back
+byte for byte, with a deliberately corrupted table entry as the control. All
+three sharing points work end to end: the code is read back out of the
+simulator's own framebuffer, so what is verified is what reaches the panel, not
+what the encoder believed it produced.
+
+`os_codeview` draws the symbol at exactly its final size rather than scaling an
+image — LVGL's transform interpolates, and an interpolated QR is a blurred QR.
+It raises the panel with `board_set_brightness()` and NOT
+`os_power_set_brightness()`, which persists: turning the screen up to be
+photographed must not rewrite the user's preference. It takes a wake lock for
+the obvious reason.
 
 ### C2 — Read  ⛔
 

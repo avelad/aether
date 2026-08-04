@@ -26,6 +26,7 @@
 #include "os_clipboard.h"
 #include "os_core.h"
 #include "os_haptic.h"
+#include "os_codeview.h"
 #include "os_i18n.h"
 #include "os_input.h"
 #include "os_list.h"
@@ -351,6 +352,29 @@ static void dismiss_box(lv_event_t *ev)
     if (box) lv_obj_delete(box);
 }
 
+/* Hand the note to a phone.
+ *
+ * This device has no network, so a note written here is stuck here. A code is
+ * the shortest way out that needs nothing on either side -- and the reason the
+ * codeview says so rather than failing when the note is too long: a QR has a
+ * ceiling and a note does not. */
+static void share_cb(lv_event_t *ev)
+{
+    (void)ev;
+    if (!s_editor) return;
+    const char *txt = lv_textarea_get_text(s_editor);
+    if (!txt || !txt[0]) return;
+
+    /* The caption is the first line, which is what the list shows too, so what
+     * is on screen can be recognised without scanning it. */
+    char cap[48];
+    size_t i = 0;
+    while (txt[i] && txt[i] != '\n' && i < sizeof cap - 1) { cap[i] = txt[i]; i++; }
+    cap[i] = '\0';
+
+    os_codeview_show(txt, T(T_SHARE), cap);
+}
+
 static void delete_cb(lv_event_t *ev)
 {
     (void)ev;
@@ -475,6 +499,12 @@ static void show_editor(const char *name)
     lv_obj_set_style_pad_all(right, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(right, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(right, 6, LV_PART_MAIN);
+    /* The rest of this row is FontAwesome, which LVGL's symbols live in and the
+     * text font carries. qr_code is Material, in the icon font -- so this one
+     * label has to name its own face or it draws as an empty box. */
+    lv_obj_t *qb = icon_btn(right, AETHER_SYM_QR, 0xc9d1d9, share_cb);
+    lv_obj_set_style_text_font(lv_obj_get_child(qb, 0), &aether_icons_20,
+                               LV_PART_MAIN);
     icon_btn(right, LV_SYMBOL_REFRESH, 0xc9d1d9, undo_cb);
     icon_btn(right, LV_SYMBOL_KEYBOARD, 0xc9d1d9, hide_kb_cb);
     icon_btn(right, LV_SYMBOL_TRASH, 0xf85149, delete_cb);

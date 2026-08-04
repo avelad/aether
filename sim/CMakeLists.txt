@@ -53,6 +53,7 @@ file(GLOB APP_SRC ${ROOT}/components/app_*/*.c)
 file(GLOB OS_SRC  ${ROOT}/components/os_*/*.c)
 file(GLOB SVC_SRC ${ROOT}/components/svc_*/*.c)
 file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
+                   ${ROOT}/components/codes/*.c
                    ${ROOT}/components/cal_dates/*.c
                    ${ROOT}/components/alarm_sched/*.c
                    ${ROOT}/components/calc_engine/*.c
@@ -134,6 +135,9 @@ endforeach()
 # libopendroneid is vendored upstream and keeps its own layout, so it is not
 # under an include/ directory and the loop above cannot find it.
 target_include_directories(aether_sim PRIVATE ${ROOT}/components/odid/libopendroneid)
+# codes keeps its internals (the Galois field) out of include/, so the sources
+# that use them need the component root as well as its public header.
+target_include_directories(aether_sim PRIVATE ${ROOT}/components/codes)
 
 # SHELL: keeps CMake from deduplicating the two identical -include flags and
 # leaving the second path stranded as an input file.

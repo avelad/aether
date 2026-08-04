@@ -15,6 +15,8 @@
 
 #include "aether_icons.h"
 #include "os_core.h"
+#include "codes.h"
+#include "os_codeview.h"
 #include "os_i18n.h"
 #include "os_list.h"
 #include "svc_gnss.h"
@@ -288,6 +290,21 @@ static lv_obj_t *status_row(lv_obj_t *card, const char *key)
     return v;
 }
 
+static lv_obj_t *s_share;
+
+/* Nothing to share without a fix, and a code holding 0,0 would be worse than no
+ * code at all -- it is a real place in the Gulf of Guinea and somebody would
+ * eventually drive there. */
+static void share_cb(lv_event_t *e)
+{
+    (void)e;
+    if (!s_state.valid) return;
+    char payload[64], caption[64];
+    codes_payload_geo(payload, sizeof payload, s_state.lat, s_state.lon);
+    snprintf(caption, sizeof caption, "%.5f, %.5f", s_state.lat, s_state.lon);
+    os_codeview_show(payload, T(G_SHARE), caption);
+}
+
 static void build_status(lv_obj_t *tab)
 {
     lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_COLUMN);
@@ -312,6 +329,19 @@ static void build_status(lv_obj_t *tab)
 
     static const int KEYS[] = {G_LAT, G_LON, G_ALT, G_SPEED, G_COURSE, G_ACC, G_TIME};
     for (int i = 0; i < 7; i++) s_status_rows[i] = status_row(card, T(KEYS[i]));
+
+    /* Hand the position to a phone. This device knows where it is and the phone
+     * beside it may not; a geo: code is the shortest path between the two, and
+     * it needs no network on either side. */
+    s_share = lv_button_create(tab);
+    lv_obj_set_width(s_share, LV_PCT(100));
+    lv_obj_set_style_bg_color(s_share, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_radius(s_share, 10, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s_share, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(s_share, share_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *sl = lv_label_create(s_share);
+    lv_label_set_text(sl, T(G_SHARE));
+    lv_obj_center(sl);
 }
 
 static void refresh_status(void)
@@ -338,6 +368,17 @@ static void refresh_status(void)
     lv_label_set_text(s_status_rows[5], b);
     snprintf(b, sizeof(b), "%02d:%02d:%02d", s_state.hour, s_state.minute, s_state.second);
     lv_label_set_text(s_status_rows[6], b);
+
+    /* Off until there is something true to put in it, with the reason on the
+     * button rather than hidden behind a press that does nothing. */
+    if (s_share) {
+        lv_obj_t *lbl = lv_obj_get_child(s_share, 0);
+        lv_label_set_text(lbl, s_state.valid ? T(G_SHARE) : T(G_NOFIXYET));
+        lv_obj_set_style_opa(s_share, s_state.valid ? LV_OPA_COVER : LV_OPA_40,
+                             LV_PART_MAIN);
+        if (s_state.valid) lv_obj_add_flag(s_share, LV_OBJ_FLAG_CLICKABLE);
+        else lv_obj_remove_flag(s_share, LV_OBJ_FLAG_CLICKABLE);
+    }
 }
 
 /* --- app --- */

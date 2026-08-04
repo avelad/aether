@@ -90,6 +90,7 @@ GLYPHS=(
     "warning:f083:WARNING"
     "settings_ethernet:e8be:ETHERNET"
     "wallpaper:e1bc:WALLPAPER"
+    "qr_code:ef6b:QR"
     "info:e88e:INFO"
     # Wi-Fi signal strength, five steps. Bars rather than a number alone: dBm is
     # a logarithmic scale most people cannot place, and "is this one any good?"
