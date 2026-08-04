@@ -23,6 +23,8 @@
 #include "os_core.h"
 #include "os_i18n.h"
 #include "os_list.h"
+#include "codes.h"
+#include "os_codeinfo.h"
 #include "os_swipe.h"
 
 #define DCIM_DIR    "/sdcard/DCIM"
@@ -130,6 +132,10 @@ static void scan_start_dir(void)
 static uint8_t       *s_buf;
 static lv_image_dsc_t s_dsc;
 
+/* What the picture on screen holds, refreshed whenever the picture changes. */
+static codes_result_t s_codes[4];
+static int            s_ncodes;
+
 static uint32_t be32(const uint8_t *p)
 {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
@@ -163,6 +169,7 @@ static bool image_size(const uint8_t *d, size_t n, uint32_t *w, uint32_t *h)
 
 static void free_image(void)
 {
+    s_ncodes = 0;
     if (s_buf) { free(s_buf); s_buf = NULL; }
     memset(&s_dsc, 0, sizeof(s_dsc));
 }
@@ -268,6 +275,38 @@ static int image_ordinal(int idx)          /* 1-based position among images */
     return n;
 }
 
+/* --- codes in the picture ---
+ *
+ * Free, or nearly: the viewer has already decoded the image to RGB565, so the
+ * scanner reads the buffer that is on screen rather than touching the file
+ * again. Only for images decoded to pixels -- a PNG still handed over encoded
+ * has nothing to scan. */
+static lv_obj_t      *s_code_btn;
+
+static void code_btn_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_ncodes > 0) os_codeinfo_show(s_codes[0].text);
+}
+
+static void scan_for_codes(void)
+{
+    s_ncodes = 0;
+    if (!s_buf || s_dsc.header.cf != LV_COLOR_FORMAT_RGB565) return;
+    s_ncodes = codes_scan_rgb565(s_buf, s_dsc.header.w, s_dsc.header.h,
+                                 s_dsc.header.stride, s_codes, 4);
+}
+
+static void refresh_code_btn(void)
+{
+    if (!s_code_btn) return;
+    if (s_ncodes <= 0) { lv_obj_add_flag(s_code_btn, LV_OBJ_FLAG_HIDDEN); return; }
+    lv_obj_remove_flag(s_code_btn, LV_OBJ_FLAG_HIDDEN);
+    const char *kind = os_codeinfo_kind(s_codes[0].text);
+    lv_label_set_text_fmt(lv_obj_get_child(s_code_btn, 0), "%s%s%s",
+                          T(G_CODE_FOUND), kind ? "  ·  " : "", kind ? kind : "");
+}
+
 static void show_index(int idx)
 {
     if (!s_img || idx < 0 || idx >= s_count || s_entries[idx].isdir) return;
@@ -289,10 +328,13 @@ static void show_index(int idx)
         lv_image_set_scale(s_img, z ? z : 1);
         lv_obj_remove_flag(s_img, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(s_fail, LV_OBJ_FLAG_HIDDEN);
+        scan_for_codes();
     } else {
         lv_obj_add_flag(s_img, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(s_fail, LV_OBJ_FLAG_HIDDEN);
+        s_ncodes = 0;
     }
+    refresh_code_btn();
     lv_label_set_text_fmt(s_caption, "%s  (%d/%d)", s_entries[idx].name,
                           image_ordinal(idx), s_images);
 }
@@ -368,6 +410,19 @@ static void viewer(lv_obj_t *root)
     lv_obj_set_style_text_color(s_fail, lv_color_hex(0x7d8590), LV_PART_MAIN);
     lv_obj_center(s_fail);
     lv_obj_add_flag(s_fail, LV_OBJ_FLAG_HIDDEN);
+
+    /* A banner over the bottom of the picture, only while there is a code in
+     * it. Never automatic: it says what was found and waits to be pressed. */
+    s_code_btn = lv_button_create(root);
+    lv_obj_set_width(s_code_btn, LV_PCT(100));
+    lv_obj_set_style_bg_color(s_code_btn, lv_color_hex(0x1f6feb), LV_PART_MAIN);
+    lv_obj_set_style_radius(s_code_btn, 10, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s_code_btn, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(s_code_btn, code_btn_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_flag(s_code_btn, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t *cbl = lv_label_create(s_code_btn);
+    lv_label_set_text(cbl, T(G_CODE_FOUND));
+    lv_obj_center(cbl);
 
     s_caption = lv_label_create(root);
     lv_label_set_long_mode(s_caption, LV_LABEL_LONG_DOT);

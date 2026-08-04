@@ -49,7 +49,7 @@ Phase 7.
 | 7 · Hardware integration | ⛔ cannot start | The board |
 | 8 · AIR target | ⛔ blocked | LILYGO has not published the driver |
 | C1 · Generate QR | ✅ done | — |
-| C2 · Read QR | 🟡 **part** | 145 of 165 corpus images; strong perspective still misses. No UI yet |
+| C2 · Read QR | 🟡 **part** | 145 of 165 corpus images; strong perspective misses. Gallery reads; camera not yet |
 | C3 · Contacts | ⛔ not started | — |
 | C4 · Calendar events | ⛔ not started | — |
 
@@ -626,9 +626,18 @@ Append, and Data Matrix / Aztec / PDF417.
 rotated by 7 degrees, rotated by 90, blurred, dimmed, lit by a gradient, small
 at three pixels a module, and 16 of 18 noisy ones all read.
 
-The 20 that miss are 18 strong-perspective images and 2 noisy ones. **No UI
-yet**: the camera task, the Gallery scan and the information view are still to
-come, as is `app_notes_create()`.
+The 20 that miss are 18 strong-perspective images and 2 noisy ones.
+
+**The Gallery reads codes and the information view is built.** Opening a photo
+scans the RGB565 the viewer has already decoded -- so it costs nothing extra --
+and a banner appears over the picture naming what was found. `os_codeinfo` is
+one screen for all nine payload types, with the actions this device can honestly
+perform and the ones it cannot shown off with the reason written on the button.
+`os_notes_import` puts text into Notes from anywhere in the OS.
+
+**The camera does not scan yet.** That is the piece of C2's UI still missing,
+and it is the one needing a worker task: a scan must never run on the LVGL
+thread.
 
 Four separate faults were found in the reading path, and every one of them was
 located by comparing against known truth at a stage rather than by reading the
