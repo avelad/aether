@@ -142,12 +142,19 @@ static void order_corners(cand_t *a, cand_t *b, cand_t *c,
     else if (bc >= ab && bc >= ca) { corner = *a; p = *b; q = *c; }
     else                           { corner = *b; p = *c; q = *a; }
 
-    /* p and q are the other two; which is "top right" is whichever leaves the
-     * triangle wound clockwise. The cross product says which. */
+    /* p and q are the other two, and which is "top right" is whichever makes
+     * the turn from it to the other one go clockwise. The cross product says.
+     *
+     * The sign is the opposite of the textbook one because image Y grows
+     * DOWNWARD: for a symbol sitting square, (tr - tl) x (bl - tl) comes out
+     * positive, not negative. Getting it backwards swaps the two axes, so the
+     * sampled grid is the transpose of the real one -- which reads as roughly a
+     * quarter of the modules being wrong rather than as anything obviously
+     * broken, and every symbol failing Reed-Solomon with no clue why. */
     float cross = (p.x - corner.x) * (q.y - corner.y) -
                   (p.y - corner.y) * (q.x - corner.x);
     *tl = corner;
-    if (cross < 0) { *tr = p; *bl = q; }
+    if (cross > 0) { *tr = p; *bl = q; }
     else           { *tr = q; *bl = p; }
 }
 

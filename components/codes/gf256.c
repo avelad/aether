@@ -84,3 +84,118 @@ void gf_rs_encode(const uint8_t *data, int len, int n, uint8_t *out)
         for (int j = 0; j < n; j++) out[j] ^= gf_mul(div[j], factor);
     }
 }
+
+/* --- the other direction -------------------------------------------------- */
+
+/* Everything below works LOWEST degree first -- p[i] is the coefficient of x^i.
+ * The encoder above works the other way round because that is what its
+ * remainder loop wants; mixing the two conventions in one file is how Forney
+ * goes quietly wrong, so the boundary is here and it is stated. */
+
+static uint8_t gf_inv(uint8_t a) { gf_init(); return gf_exp(255 - s_log[a]); }
+
+static uint8_t poly_eval_lo(const uint8_t *p, int n, uint8_t x)
+{
+    uint8_t y = 0, xp = 1;
+    for (int i = 0; i < n; i++) { y ^= gf_mul(p[i], xp); xp = gf_mul(xp, x); }
+    return y;
+}
+
+bool gf_rs_decode(uint8_t *data, int total, int n)
+{
+    gf_init();
+    if (n <= 0 || n > GF_RS_MAX || total <= n || total > 255) return false;
+
+    /* Syndromes: the received word evaluated at each of the check roots.
+     * data[0] is the highest-degree term, so position i from the end has
+     * weight a^i. All zero means it is already a codeword, which is the common
+     * case and costs one pass to establish. */
+    uint8_t synd[GF_RS_MAX] = {0};
+    bool clean = true;
+    for (int i = 0; i < n; i++) {
+        uint8_t acc = 0;
+        for (int j = 0; j < total; j++)
+            acc ^= gf_mul(data[j], gf_exp((unsigned)(i * (total - 1 - j)) % 255));
+        synd[i] = acc;
+        if (acc) clean = false;
+    }
+    if (clean) return true;
+
+    /* Berlekamp-Massey. lam is the error locator: its roots are the inverses
+     * of the positions that are wrong. */
+    uint8_t lam[GF_RS_MAX + 1] = {1}, prev[GF_RS_MAX + 1] = {1}, tmp[GF_RS_MAX + 1];
+    int lam_n = 1, prev_n = 1, l = 0, m = 1;
+    uint8_t b = 1;
+
+    for (int r = 0; r < n; r++) {
+        uint8_t d = synd[r];
+        for (int i = 1; i < lam_n && i <= r; i++)
+            d ^= gf_mul(lam[i], synd[r - i]);
+        if (d == 0) { m++; continue; }
+
+        uint8_t scale = gf_mul(d, gf_inv(b));
+        int tn = lam_n > prev_n + m ? lam_n : prev_n + m;
+        if (tn > GF_RS_MAX) return false;
+        memset(tmp, 0, sizeof tmp);
+        memcpy(tmp, lam, (size_t)lam_n);
+        for (int i = 0; i < prev_n; i++) tmp[i + m] ^= gf_mul(prev[i], scale);
+
+        if (2 * l <= r) {
+            memcpy(prev, lam, (size_t)lam_n);
+            prev_n = lam_n;
+            l = r + 1 - l;
+            b = d;
+            m = 1;
+        } else {
+            m++;
+        }
+        memcpy(lam, tmp, (size_t)tn);
+        lam_n = tn;
+    }
+    if (l <= 0 || l > n / 2) return false;
+
+    /* Chien search: position p (counted from the end) is wrong when
+     * lam(a^-p) == 0. */
+    int pos[GF_RS_MAX], np = 0;
+    for (int p = 0; p < total; p++)
+        if (poly_eval_lo(lam, lam_n, gf_exp((unsigned)((255 - p) % 255))) == 0) {
+            if (np >= GF_RS_MAX) return false;
+            pos[np++] = p;
+        }
+    /* Fewer roots than the locator's degree means the errors are not where it
+     * says, which means there are more of them than it can see. Refusing here
+     * is what keeps a misread from being handed upward as text. */
+    if (np != l) return false;
+
+    /* omega = S * lam, truncated to n terms. */
+    uint8_t om[GF_RS_MAX] = {0};
+    for (int i = 0; i < n; i++)
+        for (int j = 0; j < lam_n && i + j < n; j++)
+            om[i + j] ^= gf_mul(synd[i], lam[j]);
+
+    for (int k = 0; k < np; k++) {
+        uint8_t xinv = gf_exp((unsigned)((255 - pos[k]) % 255));
+        uint8_t num = poly_eval_lo(om, n, xinv);
+        /* The formal derivative in characteristic 2 keeps only odd terms. */
+        uint8_t den = 0, xp = 1;
+        for (int i = 1; i < lam_n; i += 2) {
+            den ^= gf_mul(lam[i], xp);
+            xp = gf_mul(xp, gf_mul(xinv, xinv));
+        }
+        if (den == 0) return false;
+        uint8_t mag = gf_mul(num, gf_inv(den));
+        /* One more factor of x because the syndromes start at a^0. */
+        mag = gf_mul(mag, gf_exp((unsigned)pos[k] % 255));
+        data[total - 1 - pos[k]] ^= mag;
+    }
+
+    /* Re-check. A correction that does not produce a codeword is a wrong
+     * correction, and that is the failure that would matter. */
+    for (int i = 0; i < n; i++) {
+        uint8_t acc = 0;
+        for (int j = 0; j < total; j++)
+            acc ^= gf_mul(data[j], gf_exp((unsigned)(i * (total - 1 - j)) % 255));
+        if (acc) return false;
+    }
+    return true;
+}
