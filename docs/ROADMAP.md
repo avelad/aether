@@ -49,7 +49,7 @@ Phase 7.
 | 7 · Hardware integration | ⛔ cannot start | The board |
 | 8 · AIR target | ⛔ blocked | LILYGO has not published the driver |
 | C1 · Generate QR | ✅ done | — |
-| C2 · Read QR | ⛔ not started | Depends on C1 for its test corpus |
+| C2 · Read QR | 🟡 **part** | 114 of 165 corpus images; perspective, noise and small targets miss. No UI yet |
 | C3 · Contacts | ⛔ not started | — |
 | C4 · Calendar events | ⛔ not started | — |
 
@@ -591,7 +591,7 @@ It raises the panel with `board_set_brightness()` and NOT
 photographed must not rewrite the user's preference. It takes a wake lock for
 the obvious reason.
 
-### C2 — Read  ⛔
+### C2 — Read  🟡 part
 
 `bitmap.c`, `qr_detect.c`, `qr_decode.c`, plus the payload types.
 
@@ -621,6 +621,31 @@ synthetic robustness and *not* real photographs; only the board closes that.
 
 **Not supported, deliberately:** Micro QR, Kanji mode, QR model 1, Structured
 Append, and Data Matrix / Aztec / PDF417.
+
+**Where it stands.** The corpus, the adaptive threshold, detection, Reed-Solomon
+and sampling all work; the reader decodes **114 of 165** corpus images. The 51
+that miss are three exact groups -- 18 perspective, 18 noise, 15 small -- which
+is a good sign rather than a bad one: perspective and small find the right size
+and then get about 6% of modules wrong, an accuracy problem in the fourth
+corner rather than a structural one, and noise breaks the run-length ratios in a
+way a pre-filter would fix. **No UI yet**: the camera task, the Gallery scan and
+the information view are all still to come, as is `app_notes_create()`.
+
+Four separate faults were found in the reading path, and every one of them was
+located by comparing against known truth at a stage rather than by reading the
+code: a transposed axis (image Y grows downward, so the cross product's sign is
+the opposite of the textbook one), thirty format modules being counted as data
+(they sit in row 8 and column 8, just outside the corners the map was marking),
+and a module size averaged over diagonals whose steps cover sqrt(2) pixels.
+
+Through all four, across all 165 images, it produced **zero wrong text and zero
+false positives**. That is the half worth having correct first: what is left is
+a reader that does not yet read, not one that lies.
+
+Two hypotheses were tried on the perspective group and measured to be wrong -- a
+wider alignment search window, and a scale-free bullseye test in place of the
+fixed-offset probe (which made it worse, 114 down to 76, by matching things that
+are not alignment patterns). Neither is in the tree.
 
 ### C3 — Contacts  ⛔
 
