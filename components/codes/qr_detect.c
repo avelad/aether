@@ -190,9 +190,17 @@ static void order_corners(cand_t *a, cand_t *b, cand_t *c,
 
 /* Modules across, from the distance between finder centres. Centres sit 3.5
  * modules in from each edge, so the span between them is size - 7. Rounded to
- * the 4k+17 a version must be. */
-static int guess_size(const cand_t *tl, const cand_t *tr, float mod)
+ * the 4k+17 a version must be.
+ *
+ * The module width is the one measured at the two finders that bound THIS span,
+ * not the average over all three. Under a keystone the three disagree by a
+ * third, and folding in the far corner's value biases a span it is not on: the
+ * count came up short by a whole version on thirteen of the eighteen tilted
+ * images in the corpus, and every one of them failed to read. */
+static int guess_size(const cand_t *tl, const cand_t *tr)
 {
+    float mod = (tl->mod + tr->mod) / 2;
+    if (mod < 0.5f) return 0;
     float d = sqrtf(dist2(tl, tr));
     int n = (int)(d / mod + 0.5f) + 7;
     n = ((n - 17 + 2) / 4) * 4 + 17;        /* snap to a legal size */
@@ -335,7 +343,7 @@ int qr_detect(const bin_t *b, qr_symbol_t *out, int max)
                 /* Pythagoras, loosely: the right angle has to be a right angle */
                 if (fabsf(hyp - (d1 + d2)) > (d1 + d2) * 0.5f) continue;
 
-                int size = guess_size(&tl, &tr, m);
+                int size = guess_size(&tl, &tr);
                 if (size < 21) continue;
 
                 /* Three points give an affine map. Good enough to go looking
@@ -397,4 +405,93 @@ int qr_detect(const bin_t *b, qr_symbol_t *out, int max)
                 }
             }
     return found;
+}
+
+/* --- putting the fourth corner right, when nothing decoded ----------------- */
+
+/* How crisp the grid is: for every module, how far its 3x3 vote is from
+ * unanimous. A grid that sits right reads nine-for-nine almost everywhere; a
+ * grid that is off samples across module boundaries and the votes split.
+ *
+ * The point of this measure is that it needs NO known modules. Eight earlier
+ * attempts all tried to LOCATE the alignment pattern in the picture and put the
+ * corner there, and all eight failed on the images that need it most -- because
+ * under a strong keystone the pattern is exactly where the guess is worst, so
+ * the search is looking in the wrong place with the wrong probe size. This asks
+ * a different question. Not "where is the pattern", but "which grid explains
+ * the pixels", and it can be asked about the data area too, which is most of
+ * the symbol and is never where the search was looking. */
+static long grid_sharpness(const bin_t *b, const qr_transform_t *t, int size)
+{
+    long s = 0;
+    for (int v = 0; v < size; v++)
+        for (int u = 0; u < size; u++) {
+            int dark = 0;
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++) {
+                    float x, y;
+                    qr_map(t, u + 0.5f + dx * 0.33f, v + 0.5f + dy * 0.33f, &x, &y);
+                    if (bin_get(b, (int)(x + 0.5f), (int)(y + 0.5f))) dark++;
+                }
+            s += dark < 5 ? dark : 9 - dark;
+        }
+    return s;
+}
+
+/* Rebuild the transform with the fourth corner moved by (dx,dy). The other
+ * three are the finder centres and stay put: they are measured, not guessed. */
+static bool with_corner(const qr_symbol_t *s, float dx, float dy,
+                        qr_transform_t *out)
+{
+    float e = s->size - 3.5f;
+    float u[4] = {3.5f, e, 3.5f, e};
+    float v[4] = {3.5f, 3.5f, e, e};
+    float x[4] = {s->cx[0], s->cx[1], s->cx[3],
+                  s->cx[1] + s->cx[3] - s->cx[0] + dx};
+    float y[4] = {s->cy[0], s->cy[1], s->cy[3],
+                  s->cy[1] + s->cy[3] - s->cy[0] + dy};
+    return solve_perspective(u, v, x, y, out->c);
+}
+
+bool qr_refine(const bin_t *b, qr_symbol_t *s)
+{
+    if (s->size < 21 || s->module < 1.0f) return false;
+
+    /* Coarse first, a step of one module, out to eight modules each way. Eight
+     * because that is what the corpus needs: the parallelogram guess for the
+     * far corner of a strongly tilted symbol lands five or six modules out, and
+     * a window sized for a good guess never contains the answer. */
+    float best_dx = 0, best_dy = 0;
+    long best = -1;
+    for (int iy = -8; iy <= 8; iy++)
+        for (int ix = -8; ix <= 8; ix++) {
+            qr_transform_t t;
+            float dx = ix * s->module, dy = iy * s->module;
+            if (!with_corner(s, dx, dy, &t)) continue;
+            long q = grid_sharpness(b, &t, s->size);
+            if (best < 0 || q < best) { best = q; best_dx = dx; best_dy = dy; }
+        }
+    if (best < 0) return false;
+
+    /* Then walk in on the winner, halving the step. Refining the runners-up as
+     * well was measured and never once beat the winner, so it is not done. */
+    float step = s->module / 2;
+    for (int pass = 0; pass < 4; pass++) {
+        float cx = best_dx, cy = best_dy;
+        for (int iy = -2; iy <= 2; iy++)
+            for (int ix = -2; ix <= 2; ix++) {
+                qr_transform_t t;
+                float dx = cx + ix * step, dy = cy + iy * step;
+                if (!with_corner(s, dx, dy, &t)) continue;
+                long q = grid_sharpness(b, &t, s->size);
+                if (q < best) { best = q; best_dx = dx; best_dy = dy; }
+            }
+        step /= 2;
+    }
+
+    qr_transform_t t;
+    if (!with_corner(s, best_dx, best_dy, &t)) return false;
+    s->t = t;
+    qr_map(&t, s->size - 3.5f, s->size - 3.5f, &s->cx[2], &s->cy[2]);
+    return true;
 }

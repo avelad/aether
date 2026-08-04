@@ -23,4 +23,10 @@ void qr_map(const qr_transform_t *t, float u, float v, float *x, float *y);
  * a hit here may still fail Reed-Solomon. */
 int qr_detect(const bin_t *b, qr_symbol_t *out, int max);
 
+/* Move the fourth corner -- the one with no finder under it -- to wherever it
+ * makes the sampled grid crispest, and rebuild the transform. Costs a few
+ * hundred grid samplings, so the scanner only calls it once the cheap grids
+ * have already failed to decode. Returns false if the symbol is unusable. */
+bool qr_refine(const bin_t *b, qr_symbol_t *s);
+
 #endif

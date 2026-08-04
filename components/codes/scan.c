@@ -77,6 +77,32 @@ static int scan_once(const uint8_t *gray, int w, int h, int stride,
             if (!dup) got++;
         }
 
+    /* Located but not read. Two things are wrong with a grid like that, and
+     * measuring said they are wrong together on exactly the same images.
+     *
+     * The version is one out. guess_size divides the span between two finder
+     * centres by a module width averaged over all three, and under a keystone
+     * the span is foreshortened while the average is not -- so the count comes
+     * up short, and short by a whole version on thirteen of the eighteen
+     * tilted images in the corpus. Every one of those failed to read.
+     *
+     * And the fourth corner, the one with no finder under it, is where three
+     * measured points stop being enough.
+     *
+     * So try the neighbouring versions too, and let qr_refine put the corner
+     * where the pixels say it belongs for each. Reed-Solomon adjudicates, as it
+     * does for every other candidate grid here; it has refused every wrong one
+     * it has been handed. Only on failure, so a symbol that already read never
+     * pays for any of it. */
+    static const int VERSION_STEP[3] = {0, 4, -4};
+    for (int i = 0; i < n && got == 0; i++)
+        for (int v = 0; v < 3 && got == 0; v++) {
+            qr_symbol_t r = sym[i];
+            r.size += VERSION_STEP[v];
+            if (r.size < 21 || r.size > CODES_MAX_MODULES) continue;
+            if (qr_refine(b, &r) && qr_decode(b, &r, &out[0])) got = 1;
+        }
+
     bin_free(b);
     return got;
 }

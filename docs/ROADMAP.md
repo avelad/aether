@@ -49,7 +49,7 @@ Phase 7.
 | 7 · Hardware integration | ⛔ cannot start | The board |
 | 8 · AIR target | ⛔ blocked | LILYGO has not published the driver |
 | C1 · Generate QR | ✅ done | — |
-| C2 · Read QR | 🟡 **part** | 145 of 165 corpus images; strong perspective misses. Gallery reads; camera not yet |
+| C2 · Read QR | 🟡 **part** | 164 of 165 corpus images through the RGB565 path. Gallery reads; camera not yet |
 | C3 · Contacts | ⛔ not started | — |
 | C4 · Calendar events | ⛔ not started | — |
 
@@ -622,11 +622,23 @@ synthetic robustness and *not* real photographs; only the board closes that.
 **Not supported, deliberately:** Micro QR, Kanji mode, QR model 1, Structured
 Append, and Data Matrix / Aztec / PDF417.
 
-**Where it stands.** The reader decodes **145 of 165** corpus images. Clean,
-rotated by 7 degrees, rotated by 90, blurred, dimmed, lit by a gradient, small
-at three pixels a module, and 16 of 18 noisy ones all read.
+**Where it stands.** Through `codes_scan_rgb565`, which is the entry point the
+Gallery and the camera actually call, the reader decodes **164 of 165** corpus
+images. Through `codes_scan_gray` it decodes **162**; the difference is two
+noisy images, and it is not luck — 5-6-5 quantisation rounds the luma to six
+bits and that is enough to stop per-pixel noise breaking the finder ratios.
 
-The 20 that miss are 18 strong-perspective images and 2 noisy ones.
+Clean, rotated by 7 degrees, rotated by 90, blurred, dimmed, lit by a gradient,
+small at three pixels a module, noisy, and 17 of 18 strong-perspective images
+all read.
+
+The one that misses is `long_e3_persp`: version 12, 65 modules at 6.4 pixels a
+module, under the full keystone. Its size is now estimated correctly and its
+finders are found, but one homography cannot describe 65 modules that
+accurately — the far modules land near four pixels. Big symbols are normally
+gridded piecewise from *all* their alignment patterns (version 12 has six per
+axis) rather than from a single four-point map, and that is what this last image
+wants. It is a real piece of work, not a tweak.
 
 **The Gallery reads codes and the information view is built.** Opening a photo
 scans the RGB565 the viewer has already decoded -- so it costs nothing extra --
@@ -639,51 +651,68 @@ perform and the ones it cannot shown off with the reason written on the button.
 and it is the one needing a worker task: a scan must never run on the LVGL
 thread.
 
-Four separate faults were found in the reading path, and every one of them was
+Six separate faults were found in the reading path, and every one of them was
 located by comparing against known truth at a stage rather than by reading the
 code: a transposed axis (image Y grows downward, so the cross product's sign is
 the opposite of the textbook one), thirty format modules being counted as data
 (they sit in row 8 and column 8, just outside the corners the map was marking),
 and a module size averaged over diagonals whose steps cover sqrt(2) pixels.
 
-Through all four, across all 165 images, it produced **zero wrong text and zero
-false positives**. That is the half worth having correct first: what is left is
-a reader that does not yet read, not one that lies.
+Through all of them, across all 165 images, it produced **zero wrong text and
+zero false positives**. That was the half worth having correct first, and it
+stayed correct through every change below.
 
-**Perspective is the open one, and five hypotheses have been measured and
-rejected.** The corpus warps the top edge in by 14% of the frame, which is a
-harder keystone than a phone held at a normal angle produces, and under it the
-alignment pattern near the far corner is never found -- so the fourth corner
-falls back to the parallelogram, which is exactly where an affine map stops
-being true, and about 6% of modules land on the wrong side of a boundary.
+**How perspective was actually fixed, after eight wrong guesses.** The corpus
+warps the top edge in by 14% of the frame — a harder keystone than a phone held
+at a normal angle produces. Every one of the eight rejected hypotheses assumed
+the fault was the fourth corner, the one with no finder under it, and every one
+of them tried to *locate the alignment pattern* in the picture and put the
+corner there. All eight failed, because under a strong keystone the pattern sits
+exactly where the current guess is worst: the search looks in the wrong place
+with the wrong probe size.
 
-**The one solid measurement**: an exhaustive search over fourth-corner positions
-on `geo_e1_persp` found one that gives **zero wrong modules out of 625**, 20
-pixels from the parallelogram guess and almost entirely along x. So the geometry
-IS fixable by moving that single point, and the problem is finding it from the
-image rather than anything deeper about the projection.
+Two things were wrong, and neither was the one being chased.
 
-Eight hypotheses tried and measured, none kept: a wider search window (nothing);
-a scale-free bullseye test (114 -> 76, matching things that are not alignment
-patterns); the same test with tight tolerances (125 -> 67); asking the transform
-for the local module size (nothing -- circular, since that transform is already
-wrong where the pattern is); probing at four scales spanning a keystone's range
-(nothing); displacing the corner along the diagonal and letting Reed-Solomon
-choose (nothing -- the needed offset is almost pure x, not diagonal); scoring
-candidate grids by how badly they disagree with the timing patterns and the
-finder rings, then searching coarse-to-fine (nothing, and the scored winner was
-worse than the unrefined grid: 89 wrong modules against 252 for its sibling,
-both far from the 0 the exhaustive search reached).
+*The version was one out.* `guess_size` divided the span between two finder
+centres by a module width averaged over all **three** finders. Under a keystone
+the span is foreshortened while an average that includes the third finder is
+not, so the count came up short — by a whole version on **13 of the 18** tilted
+images, and every one of those 13 failed to read. This had been invisible for
+the whole investigation because nothing ever printed the estimated size next to
+the true one. One line of diagnostic output ended eight hypotheses.
 
-That last one is the interesting failure. The score is computable without an
-answer key and it does rank grids -- 12 against 25 for two grids the exhaustive
-search rated equally -- but minimising it did not land on a decodable grid. The
-scoring function needs to be checked against known-good and known-bad transforms
-directly before being used to search again.
+*The fourth corner was also wrong,* as suspected, but it is findable without
+ever locating the alignment pattern. `qr_refine` scores a candidate grid by
+**crispness**: for every module, how far its 3x3 vote is from unanimous. A grid
+that sits right reads nine-for-nine almost everywhere; a grid that is off
+samples across module boundaries and the votes split. It needs no known modules
+at all, so it can be asked about the data area — which is most of the symbol,
+and is nowhere near where the eight searches were looking. Coarse pass at one
+module per step out to eight modules, then four halvings. On the 18 tilted
+images this finds a perfect grid on 16 and a 2-module-error grid on a 17th.
 
-A caution for whoever picks this up: one measurement in that session was taken
-across two different builds and briefly looked like a contradiction in the
-detector. It was not. Compare like with like.
+Both fixes ship. `scan.c` also tries the neighbouring versions on failure and
+lets Reed-Solomon adjudicate, as this code does everywhere else. All of it runs
+**only after the cheap grids have failed**, so an image that already read pays
+nothing.
+
+**Measured honestly: `guess_size` earned no reads.** It corrects 13 of 18 size
+estimates, but the corpus scores 162 with it and 162 without, because the
+version-retry in the fallback was already absorbing the error. It is kept
+because it is correct at what it computes and makes the first attempt the right
+one, which matters for camera preview — not because it moved the number. Do not
+credit it with the win.
+
+**Also measured and not kept:** refining all four corners rather than only the
+fourth. It costs 25% more time and recovers nothing.
+
+Two cautions for whoever picks this up. One measurement in an earlier session
+was taken across two different builds and briefly looked like a contradiction in
+the detector; it was not — compare like with like. And a scoring function that
+looked useless was simply miswritten: its finder test described a 5x5 alignment
+bullseye rather than a 7x7 finder, so it charged 18 penalties to a *perfect*
+grid and its minimum sat on garbage. Check an objective against a known-good
+input before concluding the objective is wrong.
 
 ### C3 — Contacts  ⛔
 
