@@ -76,6 +76,51 @@ bool codes_qr_encode(const char *text, codes_ecc_t ecc, codes_qr_t *out);
  * warn before the user finishes typing rather than after. */
 size_t codes_qr_capacity(codes_ecc_t ecc);
 
+/* --- reading --------------------------------------------------------------
+ *
+ * The other direction, and the expensive one. Detection is: find the three
+ * corner patterns, work out the perspective they imply, sample the grid that
+ * perspective maps to, then undo the mask and let Reed-Solomon repair whatever
+ * the lens and the light did to it.
+ *
+ * Deliberately NOT supported: Micro QR, Kanji mode, QR model 1, and Structured
+ * Append (one payload split across several symbols). Each is a different
+ * format wearing the same clothes, and none is worth carrying until something
+ * asks for it.
+ */
+
+/* Version 20 at the lightest correction holds ~858 bytes. A result is
+ * therefore about a kilobyte, which is why callers pass their own array rather
+ * than getting one back -- four of these is not a stack allocation. */
+#define CODES_MAX_TEXT 1024
+
+typedef struct {
+    char     text[CODES_MAX_TEXT];  /* NUL-terminated; UTF-8 for byte mode  */
+    uint16_t len;                   /* bytes, which may include an embedded
+                                     * NUL -- a QR can carry arbitrary data */
+    uint8_t  version;
+    uint8_t  ecc;                   /* codes_ecc_t                          */
+    /* Where the symbol sat, clockwise from the top-left finder, in the
+     * coordinates of the image passed in. For drawing a box round it. */
+    int16_t  cx[4], cy[4];
+} codes_result_t;
+
+/* Scan 8-bit greyscale. `stride` is bytes per row.
+ *
+ * Returns how many symbols were decoded, up to `max`. Zero is the ordinary
+ * answer for a picture with no code in it and is not an error.
+ *
+ * The image is not modified. Working memory is allocated and freed internally;
+ * on a device that means PSRAM, and roughly w*h bytes of it.
+ */
+int codes_scan_gray(const uint8_t *gray, int w, int h, int stride,
+                    codes_result_t *out, int max);
+
+/* The same, for the RGB565 the camera and the gallery already hold. Converts
+ * to grey with the usual luma weights and hands over. */
+int codes_scan_rgb565(const void *pixels, int w, int h, int stride_bytes,
+                      codes_result_t *out, int max);
+
 /* --- payloads -------------------------------------------------------------
  *
  * The strings a scanner recognises. Separate from the encoder because they have
