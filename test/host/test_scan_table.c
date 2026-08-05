@@ -338,7 +338,7 @@ static void net_obs(scan_net_table_t *t, uint8_t id, const char *ssid,
                     uint8_t ch, scan_auth_t auth, int8_t rssi, uint32_t ms)
 {
     uint8_t b[6]; mk_addr(b, id);
-    scan_net_observe(t, b, ssid, ch, SCAN_BAND_UNKNOWN, SCAN_SEC_NONE, auth,
+    scan_net_observe(t, b, ssid, ch, SCAN_BAND_UNKNOWN, 0, SCAN_SEC_NONE, auth,
                      SCAN_PHY_11N, rssi, 1.0f, ms);
 }
 
@@ -359,14 +359,14 @@ static void test_networks(void)
     /* PHY capabilities accumulate rather than replace: different beacons from
      * the same AP advertise different subsets. */
     uint8_t b[6]; mk_addr(b, 1);
-    scan_net_observe(&t, b, "MOVISTAR_A4F2", 1, SCAN_BAND_UNKNOWN, SCAN_SEC_NONE, SCAN_AUTH_WPA2_PSK,
+    scan_net_observe(&t, b, "MOVISTAR_A4F2", 1, SCAN_BAND_UNKNOWN, 0, SCAN_SEC_NONE, SCAN_AUTH_WPA2_PSK,
                      SCAN_PHY_11AX, -45, 1.0f, 2000);
     ieq(t.e[0].phy, SCAN_PHY_11N | SCAN_PHY_11AX, "PHY bits accumulate");
     ieq((long)t.n, 3, "and no duplicate row");
 
     /* Control bytes in an SSID reach a screen and a log. */
     uint8_t c[6]; mk_addr(c, 4);
-    scan_net_observe(&t, c, "bad\x1b[2Jname", 1, SCAN_BAND_UNKNOWN, SCAN_SEC_NONE, SCAN_AUTH_OPEN,
+    scan_net_observe(&t, c, "bad\x1b[2Jname", 1, SCAN_BAND_UNKNOWN, 0, SCAN_SEC_NONE, SCAN_AUTH_OPEN,
                      0, -50, 1.0f, 1000);
     CHECK(strchr(t.e[3].ssid, 0x1b) == NULL, "escape byte scrubbed from SSID");
 
@@ -375,7 +375,7 @@ static void test_networks(void)
     memset(long_ssid, 'x', sizeof long_ssid - 1);
     long_ssid[sizeof long_ssid - 1] = '\0';
     uint8_t d[6]; mk_addr(d, 5);
-    scan_net_observe(&t, d, long_ssid, 1, SCAN_BAND_UNKNOWN, SCAN_SEC_NONE,
+    scan_net_observe(&t, d, long_ssid, 1, SCAN_BAND_UNKNOWN, 0, SCAN_SEC_NONE,
                      SCAN_AUTH_OPEN, 0, -50, 1.0f, 1000);
     ieq((long)strlen(t.e[4].ssid), SCAN_SSID_MAX - 1, "SSID clamped to 32 octets");
 }
@@ -551,13 +551,13 @@ static void test_band(void)
     uint8_t a[6] = {1, 2, 3, 4, 5, 6}, b[6] = {1, 2, 3, 4, 5, 7};
 
     /* A source that says nothing gets the inference. */
-    scan_net_observe(&t, a, "inferida", 36, SCAN_BAND_UNKNOWN, SCAN_SEC_NONE,
+    scan_net_observe(&t, a, "inferida", 36, SCAN_BAND_UNKNOWN, 0, SCAN_SEC_NONE,
                      SCAN_AUTH_OPEN, 0, -50, 1.0f, 1000);
     CHECK(t.e[0].band == SCAN_BAND_5G, "an unstated band is inferred from the channel");
 
     /* A source that knows wins — which is the whole reason the field exists.
      * Channel 1 on 6 GHz would infer as 2.4, and the record must not. */
-    scan_net_observe(&t, b, "declarada", 1, SCAN_BAND_6G, SCAN_SEC_NONE,
+    scan_net_observe(&t, b, "declarada", 1, SCAN_BAND_6G, 0, SCAN_SEC_NONE,
                      SCAN_AUTH_OPEN, 0, -50, 1.0f, 1000);
     CHECK(t.e[1].band == SCAN_BAND_6G,
           "a stated band beats the inference, which is what makes 6 GHz possible");
@@ -566,9 +566,54 @@ static void test_band(void)
     CHECK(scan_band_label(SCAN_BAND_UNKNOWN) == NULL, "an unknown band has no label");
 }
 
+
+static void test_width_and_frequency(void)
+{
+    /* Channel numbers are 5 MHz in BOTH bands. That is why adjacent 20 MHz
+     * channels are numbered 4 apart on 5 GHz and 1 apart on 2.4 — and getting
+     * it backwards draws every 5 GHz network a quarter of its true width. */
+    CHECK(scan_chan_freq_mhz(1, SCAN_BAND_2G4) == 2412, "channel 1 is 2412 MHz");
+    CHECK(scan_chan_freq_mhz(6, SCAN_BAND_2G4) == 2437, "channel 6 is 2437 MHz");
+    CHECK(scan_chan_freq_mhz(14, SCAN_BAND_2G4) == 2484,
+          "channel 14 is 2484, not 2477 — it breaks the arithmetic");
+    CHECK(scan_chan_freq_mhz(36, SCAN_BAND_5G) == 5180, "channel 36 is 5180 MHz");
+    CHECK(scan_chan_freq_mhz(100, SCAN_BAND_5G) == 5500, "channel 100 is 5500 MHz");
+    CHECK(scan_chan_freq_mhz(165, SCAN_BAND_5G) == 5825, "channel 165 is 5825 MHz");
+    CHECK(scan_chan_freq_mhz(40, SCAN_BAND_5G) - scan_chan_freq_mhz(36, SCAN_BAND_5G) == 20,
+          "36 to 40 is 20 MHz — four channel numbers, not one");
+
+    /* A wide block is not centred on its primary. 802.11 fixes the blocks;
+     * a 160 MHz network whose primary is 100 occupies 100-128, centre 114. */
+    CHECK(scan_block_center_mhz(100, SCAN_BAND_5G, 160) == 5570,
+          "160 MHz on primary 100 is centred at 5570 (channel 114), not 5500");
+    CHECK(scan_block_center_mhz(36, SCAN_BAND_5G, 160) == 5250,
+          "160 MHz on primary 36 is centred at 5250 (channel 50)");
+    CHECK(scan_block_center_mhz(100, SCAN_BAND_5G, 80) == 5530,
+          "80 MHz on primary 100 is centred at 5530 (channel 106)");
+    CHECK(scan_block_center_mhz(149, SCAN_BAND_5G, 80) == 5775,
+          "80 MHz on primary 149 is centred at 5775 (channel 155)");
+    CHECK(scan_block_center_mhz(100, SCAN_BAND_5G, 20) == 5500,
+          "a 20 MHz network is centred on itself");
+    CHECK(scan_block_center_mhz(6, SCAN_BAND_2G4, 40) == 2437,
+          "2.4 GHz keeps its own centre; `sec` says which side the other half is");
+
+    /* And the width reaches the record. */
+    scan_net_table_t t;
+    scan_net_reset(&t);
+    uint8_t a[6] = {9, 9, 9, 0, 0, 1}, b[6] = {9, 9, 9, 0, 0, 2};
+    scan_net_observe(&t, a, "ancha", 100, SCAN_BAND_5G, 160, SCAN_SEC_NONE,
+                     SCAN_AUTH_WPA2_PSK, 0, -48, 1.0f, 1000);
+    CHECK(t.e[0].width_mhz == 160, "a measured width is stored as measured");
+    scan_net_observe(&t, b, "muda", 36, SCAN_BAND_5G, 0, SCAN_SEC_NONE,
+                     SCAN_AUTH_OPEN, 0, -60, 1.0f, 1000);
+    CHECK(t.e[1].width_mhz == 20,
+          "no width and no secondary is 20 MHz, which is all `sec` can say");
+}
+
 int main(void)
 {
     test_band();
+    test_width_and_frequency();
     printf("scan_table host tests\n");
     test_dedup();
     test_smoothing_and_fields();

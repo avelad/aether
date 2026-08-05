@@ -458,16 +458,25 @@ func scanWiFi() -> [String] {
         // is an inference and the feed says so.
         var sec = 0
         if ch.channelWidth == .width40MHz { sec = ch.channelNumber <= 7 ? 1 : 2 }
-        // 80 and 160 MHz are reported by CoreWLAN and NOT carried: `sec` can
-        // only say "HT40, above or below". A wider channel is drawn as its
-        // primary 20 MHz, which is narrower than the truth and never wider.
+
+        // The measured width, in MHz. `sec` cannot count past 40, and a
+        // 160 MHz network drawn as 20 is a picture that contradicts the
+        // router's own settings page.
+        let width: Int
+        switch ch.channelWidth {
+        case .width20MHz:  width = 20
+        case .width40MHz:  width = 40
+        case .width80MHz:  width = 80
+        case .width160MHz: width = 160
+        default:           width = 0        // "unknown" — the record says so
+        }
 
         // Rate flags are not exposed per network; 11n is implied by a 40 MHz
         // channel and nothing else can be claimed honestly.
         let phy = sec != 0 ? 0x04 : 0x00
 
         let ssid = (n.ssid ?? "").replacingOccurrences(of: "\t", with: " ")
-        lines.append("W\t\(n.bssid ?? "")\t\(n.rssiValue)\t\(ch.channelNumber)\t\(sec)\t\(authCode(n))\t\(phy)\t\(band)\t\(ssid)")
+        lines.append("W\t\(n.bssid ?? "")\t\(n.rssiValue)\t\(ch.channelNumber)\t\(sec)\t\(authCode(n))\t\(phy)\t\(band)\t\(width)\t\(ssid)")
     }
     return lines
 }

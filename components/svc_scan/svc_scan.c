@@ -117,23 +117,31 @@ static void read_feed(uint32_t now_ms)
                 continue;
             }
             char ssid[SCAN_SSID_MAX] = {0};
-            int rssi = 0, ch = 0, sec = 0, auth = 0, phy = 0, band = 0;
+            int rssi = 0, ch = 0, sec = 0, auth = 0, phy = 0, band = 0, width = 0;
             if (field(line, 2, fld, sizeof fld)) rssi = atoi(fld);
             if (field(line, 3, fld, sizeof fld)) ch   = atoi(fld);
             if (field(line, 4, fld, sizeof fld)) sec  = atoi(fld);
             if (field(line, 5, fld, sizeof fld)) auth = atoi(fld);
             if (field(line, 6, fld, sizeof fld)) phy  = atoi(fld);
-            /* Field 7 is the band, added when the app learned to draw more than
-             * one. A feed written before that has the SSID there instead, so a
-             * value that is not a band code is treated as the SSID and the band
-             * is inferred from the channel — old feeds keep working. */
-            if (field(line, 7, fld, sizeof fld)) {
-                if (fld[0] >= '0' && fld[0] <= '3' && fld[1] == '\0') {
-                    band = atoi(fld);
-                    field(line, 8, ssid, sizeof ssid);
-                } else {
-                    snprintf(ssid, sizeof ssid, "%s", fld);
-                }
+            /* The SSID is always LAST, so the field count says which format
+             * this line is and nothing has to be guessed from its contents —
+             * an SSID of "80" would have fooled any sniffing at the values.
+             *
+             *   8 fields  … phy, ssid                  (before bands)
+             *   9 fields  … phy, band, ssid            (bands, no width)
+             *  10 fields  … phy, band, width, ssid     (now)
+             */
+            int nf = 0;
+            while (field(line, nf, fld, sizeof fld)) nf++;
+            if (nf >= 10) {
+                if (field(line, 7, fld, sizeof fld)) band  = atoi(fld);
+                if (field(line, 8, fld, sizeof fld)) width = atoi(fld);
+                field(line, 9, ssid, sizeof ssid);
+            } else if (nf == 9) {
+                if (field(line, 7, fld, sizeof fld)) band = atoi(fld);
+                field(line, 8, ssid, sizeof ssid);
+            } else {
+                field(line, 7, ssid, sizeof ssid);
             }
 
             if (auth < 0 || auth >= SCAN_AUTH_COUNT) auth = SCAN_AUTH_OPEN;
@@ -143,9 +151,10 @@ static void read_feed(uint32_t now_ms)
              * only channels refused are the ones no band uses. */
             if (ch < 1 || ch > 233) continue;
             if (band < 0 || band > SCAN_BAND_6G) band = SCAN_BAND_UNKNOWN;
+            if (width != 20 && width != 40 && width != 80 && width != 160) width = 0;
 
             scan_net_observe(&s_net, bssid, ssid[0] ? ssid : NULL, (uint8_t)ch,
-                             (scan_band_t)band,
+                             (scan_band_t)band, (uint16_t)width,
                              (scan_sec_t)sec, (scan_auth_t)auth, (uint8_t)phy,
                              (int8_t)rssi, 0.25f, now_ms);
             continue;

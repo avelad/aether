@@ -146,6 +146,56 @@ scan_band_t scan_band_from_channel(uint8_t channel)
     return SCAN_BAND_UNKNOWN;
 }
 
+int scan_chan_freq_mhz(uint8_t channel, scan_band_t band)
+{
+    if (band == SCAN_BAND_UNKNOWN) band = scan_band_from_channel(channel);
+    switch (band) {
+    case SCAN_BAND_2G4:
+        if (channel == 14) return 2484;         /* the one that breaks the rule */
+        if (channel >= 1 && channel <= 13) return 2407 + 5 * channel;
+        return 0;
+    case SCAN_BAND_5G:
+        if (channel >= 32 && channel <= 177) return 5000 + 5 * channel;
+        return 0;
+    case SCAN_BAND_6G:
+        /* 5950 + 5n, and channel 2 is the odd one at 5935. Here for the day a
+         * radio that hears it turns up; nothing produces these today. */
+        if (channel == 2) return 5935;
+        if (channel >= 1 && channel <= 233) return 5950 + 5 * channel;
+        return 0;
+    default: return 0;
+    }
+}
+
+int scan_block_center_mhz(uint8_t channel, scan_band_t band, uint16_t width_mhz)
+{
+    int primary = scan_chan_freq_mhz(channel, band);
+    if (!primary) return 0;
+    if (band == SCAN_BAND_UNKNOWN) band = scan_band_from_channel(channel);
+    if (band != SCAN_BAND_5G || width_mhz <= 40) return primary;
+
+    /* The fixed, aligned blocks 802.11 defines. A network says which 20 MHz
+     * channel is its primary; the block it belongs to is the one containing
+     * that primary, and its centre is what has to be drawn. Table rather than
+     * arithmetic because the 5 GHz allocation has a hole in it -- there is
+     * nothing between 64 and 100 -- and arithmetic would invent a block there. */
+    static const struct { uint8_t lo, hi, centre; uint16_t w; } BLOCK[] = {
+        { 36,  48,  42,  80}, { 52,  64,  58,  80},
+        {100, 112, 106,  80}, {116, 128, 122,  80},
+        {132, 144, 138,  80}, {149, 161, 155,  80},
+        { 36,  64,  50, 160}, {100, 128, 114, 160},
+    };
+    for (unsigned i = 0; i < sizeof BLOCK / sizeof BLOCK[0]; i++)
+        if (BLOCK[i].w == width_mhz &&
+            channel >= BLOCK[i].lo && channel <= BLOCK[i].hi)
+            return 5000 + 5 * BLOCK[i].centre;
+
+    /* A width we do not have a block for is drawn on its primary rather than
+     * guessed at: wrong by less than half a block, and never somewhere no
+     * emission is. */
+    return primary;
+}
+
 const char *scan_band_label(scan_band_t b)
 {
     switch (b) {
@@ -158,7 +208,7 @@ const char *scan_band_label(scan_band_t b)
 
 scan_net_t *scan_net_observe(scan_net_table_t *t,
                              const uint8_t bssid[6], const char *ssid,
-                             uint8_t channel, scan_band_t band,
+                             uint8_t channel, scan_band_t band, uint16_t width_mhz,
                              scan_sec_t sec, scan_auth_t auth,
                              uint8_t phy, int8_t rssi, float alpha,
                              uint32_t now_ms)
@@ -202,6 +252,10 @@ scan_net_t *scan_net_observe(scan_net_table_t *t,
     /* A source that knows wins; one that does not gets the inference. */
     e->band = (uint8_t)(band != SCAN_BAND_UNKNOWN ? band
                                                  : scan_band_from_channel(channel));
+    /* A source that measured it wins; otherwise `sec` knows 20 or 40 and no
+     * more, which is the honest ceiling of what HT40-above/below can say. */
+    e->width_mhz = width_mhz ? width_mhz
+                             : (uint16_t)(sec == SCAN_SEC_NONE ? 20 : 40);
     e->sec     = (uint8_t)sec;
     e->auth    = (uint8_t)auth;
     e->phy    |= phy;              /* capabilities accumulate across beacons */

@@ -160,6 +160,23 @@ typedef enum {
  * UNKNOWN rather than guessing when the number could be either. */
 scan_band_t scan_band_from_channel(uint8_t channel);
 
+/* Centre frequency of a channel's 20 MHz PRIMARY, in MHz. 0 when unknown.
+ *
+ * Both bands number channels in 5 MHz steps -- 2.4 GHz is 2407 + 5n and 5 GHz
+ * is 5000 + 5n -- which is why adjacent 20 MHz channels are numbered 4 apart up
+ * there (36, 40, 44) and 1 apart down here. Getting that backwards draws every
+ * 5 GHz network at a quarter of its width. */
+int scan_chan_freq_mhz(uint8_t channel, scan_band_t band);
+
+/* Centre frequency of the WHOLE emission, in MHz, for a network whose primary
+ * is `channel` and whose width is `width_mhz`.
+ *
+ * An 80 or 160 MHz block is not centred on its primary: 802.11 defines fixed,
+ * aligned blocks, and a 160 MHz network with primary 100 occupies channels
+ * 100-128 and is centred on 114. Reporting the primary as the centre puts half
+ * the emission on the wrong side of the axis. */
+int scan_block_center_mhz(uint8_t channel, scan_band_t band, uint16_t width_mhz);
+
 /* "2,4 GHz", "5 GHz", "6 GHz", or NULL when unknown. Not localized: the unit
  * is the unit in every language this OS speaks. */
 const char *scan_band_label(scan_band_t b);
@@ -169,9 +186,15 @@ typedef struct {
     char      ssid[SCAN_SSID_MAX];
     bool      hidden;             /* beacon carried an empty SSID */
 
-    uint8_t   channel;
+    uint8_t   channel;            /* the 20 MHz PRIMARY */
     uint8_t   band;               /* scan_band_t */
     uint8_t   sec;                /* scan_sec_t — HT40 above/below or none */
+    /* How wide the emission really is: 20, 40, 80 or 160. Zero when the source
+     * did not say, in which case `sec` supplies 20 or 40 and nothing wider can
+     * be known. Carried rather than derived from `sec` because `sec` cannot
+     * count past 40, and a 160 MHz network drawn as 20 is a picture that
+     * contradicts the router's own settings page. */
+    uint16_t  width_mhz;
     uint8_t   auth;               /* scan_auth_t */
     uint8_t   phy;                /* SCAN_PHY_* bits */
 
@@ -218,7 +241,7 @@ scan_dev_t *scan_dev_observe(scan_dev_table_t *t,
  * Appends to the history ring. */
 scan_net_t *scan_net_observe(scan_net_table_t *t,
                              const uint8_t bssid[6], const char *ssid,
-                             uint8_t channel, scan_band_t band,
+                             uint8_t channel, scan_band_t band, uint16_t width_mhz,
                              scan_sec_t sec, scan_auth_t auth,
                              uint8_t phy, int8_t rssi, float alpha,
                              uint32_t now_ms);

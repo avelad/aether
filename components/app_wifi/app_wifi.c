@@ -360,10 +360,19 @@ static void draw_channels(lv_event_t *ev)
      *
      * One band at a time, and not by preference: 2.4 GHz beside 5 GHz on one
      * axis is 3% of the width, which is a chart nobody can read. */
+    /* The axis is MEGAHERTZ, not channel numbers.
+     *
+     * Channel numbers looked like the natural unit and are not: they are 5 MHz
+     * apart in both bands, so a 20 MHz channel is four of them on 5 GHz and one
+     * on 2.4, and a 160 MHz block is thirty-two. Drawing in channel numbers
+     * meant picking a different width per band and getting it wrong — every
+     * 5 GHz network came out a quarter of its size. In MHz a width is a width,
+     * and the numbers on the axis are the ones the router's settings page
+     * shows. */
     const scan_band_t drawn = axis_band();
-    const float dom_lo = (drawn == SCAN_BAND_5G) ? 30.0f : -1.5f;
-    const float dom_hi = (drawn == SCAN_BAND_5G) ? 179.0f : 15.5f;
-    #define XOF(chf) (x0 + (int32_t)((((float)(chf) - dom_lo) / (dom_hi - dom_lo)) * (float)w))
+    const float dom_lo = (drawn == SCAN_BAND_5G) ? 5150.0f : 2400.0f;
+    const float dom_hi = (drawn == SCAN_BAND_5G) ? 5850.0f : 2495.0f;
+    #define XOF(mhz) (x0 + (int32_t)((((float)(mhz) - dom_lo) / (dom_hi - dom_lo)) * (float)w))
 
     lv_draw_line_dsc_t grid;
     lv_draw_line_dsc_init(&grid);
@@ -393,10 +402,17 @@ static void draw_channels(lv_event_t *ev)
     grid.p2.x = (float)x1; grid.p2.y = (float)y1;
     lv_draw_line(layer, &grid);
 
-    const int tick_lo   = (drawn == SCAN_BAND_5G) ? 36 : 1;
-    const int tick_hi   = (drawn == SCAN_BAND_5G) ? 165 : 13;
-    const int tick_step = (drawn == SCAN_BAND_5G) ? 16 : 2;
-    for (int ch = tick_lo; ch <= tick_hi; ch += tick_step) {
+    /* Real channels only. The old ticks stepped by 16 and printed 68 and 84,
+     * which are not channels anybody can be on: 5 GHz has a hole between 64 and
+     * 100 and the axis should show the hole, not label it. */
+    static const uint8_t TICK_5G[] = {36, 44, 52, 60, 100, 108, 116, 124,
+                                      132, 140, 149, 157, 165};
+    static const uint8_t TICK_24[] = {1, 3, 5, 7, 9, 11, 13};
+    const uint8_t *ticks = (drawn == SCAN_BAND_5G) ? TICK_5G : TICK_24;
+    const int nticks = (drawn == SCAN_BAND_5G) ? (int)(sizeof TICK_5G)
+                                               : (int)(sizeof TICK_24);
+    for (int ti = 0; ti < nticks; ti++) {
+        const int ch = ticks[ti];
         lv_draw_label_dsc_t lab;
         lv_draw_label_dsc_init(&lab);
         static char tmp[16];
@@ -407,7 +423,8 @@ static void draw_channels(lv_event_t *ev)
         lab.align = LV_TEXT_ALIGN_CENTER;
         /* +-20, not +-12: a 5 GHz channel is three digits and 24 px of box
          * turned 100 into "10". */
-        lv_area_t la = { XOF(ch) - 20, y1 + 4, XOF(ch) + 20, y1 + 22 };
+        const int32_t tx = XOF(scan_chan_freq_mhz((uint8_t)ch, drawn));
+        lv_area_t la = { tx - 20, y1 + 4, tx + 20, y1 + 22 };
         lv_draw_label(layer, &lab, &la);
     }
 
@@ -416,21 +433,27 @@ static void draw_channels(lv_event_t *ev)
         const scan_net_t *n = &t->e[i];
         if (n->band != drawn) continue;
 
-        /* Half-width in CHANNEL NUMBERS, which is not the same thing in both
-         * bands: on 2.4 GHz the numbers are 5 MHz apart so 22 MHz is 2.2 of
-         * them, while on 5 GHz they are 20 MHz apart so the same 20 MHz channel
-         * is 1.0. Using the 2.4 figure on a 5 GHz axis would draw every network
-         * four times too wide and invent overlap that is not there.
+        /* Centre and half-width in MHz, both from the record.
          *
-         * 80 and 160 MHz are not drawn: `sec` can only say "HT40, above or
-         * below", so a wider channel appears as its primary. Narrower than the
-         * truth, never wider — the error a spectrum view can afford. */
-        float centre = (float)n->channel;
-        float half   = (drawn == SCAN_BAND_5G) ? 1.0f : 2.2f;
-        float bond   = (drawn == SCAN_BAND_5G) ? 2.0f : 4.4f;
-        float shift  = (drawn == SCAN_BAND_5G) ? 2.0f : 2.0f;
-        if (n->sec == SCAN_SEC_ABOVE) { centre += shift; half = bond; }
-        else if (n->sec == SCAN_SEC_BELOW) { centre -= shift; half = bond; }
+         * A wide 5 GHz block is not centred on its primary — 802.11 fixes the
+         * blocks, and a 160 MHz network whose primary is 100 occupies 100-128
+         * and is centred on channel 114. Drawing it on 100 put half the
+         * emission on the wrong side of the axis.
+         *
+         * 2.4 GHz keeps the old behaviour: 22 MHz of skirt, and `sec` shifts
+         * the centre to whichever side the secondary half is on, because up
+         * there the pair is not a fixed block. */
+        int cf = scan_block_center_mhz(n->channel, (scan_band_t)n->band,
+                                       n->width_mhz);
+        if (!cf) continue;
+        float centre = (float)cf;
+        float half   = (float)(n->width_mhz ? n->width_mhz : 20) / 2.0f;
+
+        if (drawn == SCAN_BAND_2G4) {
+            half = 11.0f;                       /* 22 MHz of occupied spectrum */
+            if (n->sec == SCAN_SEC_ABOVE) { centre += 10.0f; half = 22.0f; }
+            else if (n->sec == SCAN_SEC_BELOW) { centre -= 10.0f; half = 22.0f; }
+        }
 
         int32_t peak_y = YOF((int)n->rssi.value);
         if (peak_y < y0) peak_y = y0;
@@ -449,7 +472,7 @@ static void draw_channels(lv_event_t *ev)
         for (int s = 0; s <= SEG; s++) {
             float f = (float)s / (float)SEG;               /* 0..1 */
             float off = (f * 2.0f - 1.0f);                 /* -1..1 */
-            float chf = centre + off * half;
+            float chf = centre + off * half;   /* MHz */
             float k = 1.0f - off * off;                    /* parabola */
             float px = (float)XOF(chf);
             float py = (float)y1 - k * (float)(y1 - peak_y);
