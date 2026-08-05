@@ -1,0 +1,61 @@
+BEGIN:VCARD
+VERSION:3.0
+N:Ruiz;Elena;;;
+FN:Elena Ruiz
+ORG:Instituto Cartográfico
+TITLE:Geodesta
+TEL;TYPE=CELL:+34 600 11 22 33
+TEL;TYPE=WORK:+34 910 55 66 77
+EMAIL;TYPE=WORK:elena.ruiz@example.org
+BDAY:1984-03-12
+ADR;TYPE=HOME:;;Calle Mayor 3;Madrid;;28013;España
+URL:https://example.org/elena
+NOTE:Prefiere el correo al teléfono.
+END:VCARD
+BEGIN:VCARD
+VERSION:2.1
+N;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:Mu=C3=B1oz;Jos=C3=A9;;;
+TEL;CELL:600998877
+TITLE;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:Se=C3=B1or de=
+ secci=C3=B3n
+EMAIL;INTERNET:jose@example.org
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+N:Okonkwo;Bruno;;;
+FN:Bruno Okonkwo
+item1.TEL;type=pref:+34911223344
+item1.X-ABLabel:_$!<Home>!$_
+item2.EMAIL;type=INTERNET:bruno@example.org
+item2.X-ABLabel:_$!<Work>!$_
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+N:Nakamura;Carla;;;
+FN:Carla Nakamura
+ORG:Aether
+TEL;TYPE=CELL:+34600445566
+PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgH
+ BwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4z
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+N:Ruiz;Elena;;;
+FN:Elena Ruiz
+TEL;TYPE=CELL:600112233
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+X-NOTHING:at all
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+N:Fernández de la Vega Sanz;María Encarnación;;;
+ORG:Instituto Nacional de Investigación Aeroespacial
+TEL;TYPE=WORK:+34 915 00 00 00
+NOTE:Primera línea\nSegunda línea\; con punto y coma
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+TEL;TYPE=CELL:+34655443322
+END:VCARD

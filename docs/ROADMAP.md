@@ -50,7 +50,7 @@ Phase 7.
 | 8 · AIR target | ⛔ blocked | LILYGO has not published the driver |
 | C1 · Generate QR | ✅ done | — |
 | C2 · Read QR | ✅ **done** | 164 of 165 corpus images through the RGB565 path. Gallery and camera preview both read |
-| C3 · Contacts | ⛔ not started | — |
+| C3 · Contacts | ✅ **done** | vCard 2.1/3.0/4.0 in, 3.0 out, unmodelled properties survive. MECARD to share |
 | C4 · Calendar events | ⛔ not started | — |
 
 ### Phase 5 in detail — the only phase that is genuinely half-built
@@ -731,7 +731,7 @@ bullseye rather than a 7x7 finder, so it charged 18 penalties to a *perfect*
 grid and its minimum sat on garbage. Check an objective against a known-good
 input before concluding the objective is wrong.
 
-### C3 — Contacts  ⛔
+### C3 — Contacts  ✅ done
 
 `/store/contacts.vcf` on the internal LittleFS partition, **not the card**: an
 address book has to survive a missing microSD and an app reflash, which is what
@@ -776,6 +776,55 @@ easily.
 **Not supported:** photos, groups, favourites, sync of any kind, automatic
 duplicate merging, and calling or texting — there is no telephony and there will
 not be.
+
+**Built, and the analysis above holds** — with three corrections worth having
+in writing.
+
+*`os_store` did not need `rename()`.* `os_store_write` already wrote to `.tmp`
+and renamed, so the atomicity the note was worried about was there. What it
+did NOT have was atomicity: it called `remove(path)` first, leaving a window in
+which no file existed under the name the reader looks for — a power cut in that
+gap loses the book the dance exists to protect. LittleFS's rename replaces
+atomically, as POSIX's does, and this partition is only ever LittleFS, so the
+pre-remove is gone. `os_store_remove()` was added and is used to make an empty
+book the file's absence rather than an empty file.
+
+*Duplicate detection compares phone numbers from the right.* Requiring equal
+length called `+34 600 11 22 33` and `600112233` two different numbers, which
+is exactly the pair that arises when one phone stores the country code and the
+other does not. Last nine significant digits, minimum seven.
+
+*Counted lines are phrased "label: n".* "1 fotos" and "1 ya están" were both
+wrong, and with six languages and no plural machinery the only phrasing that is
+right for every number is `Fotos descartadas: %d`. Worth remembering for any
+future screen that counts something.
+
+**Verified**: 15 host-test groups on the parser, all with expectations derived
+from RFC 2426, RFC 6350 and the 2.1 spec rather than from our own output. On
+screen, with a generated fixture carrying the things that actually break a
+parser — 2.1 QUOTED-PRINTABLE with a soft line break, iOS `item1.` group
+prefixes, a photo, a duplicate written without a country code, a card with no
+name — the import summary reported **6 new, 1 already here, 1 without a name,
+1 photo dropped**, which is what the file holds. Sharing round-trips
+end to end: contact → MECARD → QR → screen → read back by our own scanner,
+accents intact.
+
+**Where it went on Home, and why it is not at the end.** Contacts sits fourth in
+the second row, immediately after Notes. The three personal apps — what you
+write down, who you know, when you have to be somewhere — read as one run, and
+that is worth the row boundary it pushes Calendar across. It also fills the grid
+to exactly five rows of four and moves Remote ID down beside the two radio apps,
+where it always belonged.
+
+Inserting rather than appending costs almost nothing, and this is the part worth
+knowing: the stored home order is a list of app **ids**, so anyone who has
+arranged their icons keeps that arrangement and simply finds Contacts appended
+at the end. Only a device with no stored order sees the shipped one at all —
+which is also why the simulator showed Contacts last until its saved order was
+cleared. That is the documented behaviour working, not a bug.
+
+**Not done, and deliberately**: photos, groups, favourites, sync, automatic
+duplicate merging, and calling or texting.
 
 ### C4 — Calendar with real events  ⛔
 

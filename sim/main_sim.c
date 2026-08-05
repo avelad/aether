@@ -29,6 +29,7 @@
 #include "app_maps.h"
 #include "app_music.h"
 #include "app_notes.h"
+#include "app_contacts.h"
 #include "app_recorder.h"
 #include "app_remoteid.h"
 #include "app_ble.h"
@@ -288,11 +289,12 @@ static void start_shell(void)
     printf("I sim: splash finished, building the shell\n");
     app_launcher_register();   /* the Home itself; never in the grid */
     /* Home-screen order, grouped by purpose. The grid wraps every four icons,
-     * so each group of four IS a row:
+     * so each group of four IS a row, and with Contacts there are exactly five:
      *   instruments .. what this device is for: where you are, which way, how level
-     *   capture and reference
-     *   tools, time and sound
-     *   system ....... you go there deliberately, never in a hurry
+     *   capture, and the people and things you write down
+     *   time and tools
+     *   the alarm, the sound apps and the card
+     *   radios and system .. you go there deliberately, never in a hurry
      * Deliberately not alphabetical: with six languages the order would
      * reshuffle itself whenever the language changed, and positional memory is
      * half the value of a grid. */
@@ -304,16 +306,30 @@ static void start_shell(void)
     app_camera_register();
     app_gallery_register();
     app_notes_register();
-    app_calendar_register();
+    /* Contacts sits with Notes, not at the end of the grid. The three personal
+     * apps -- what you write down, who you know, when you have to be somewhere
+     * -- read as one run, and that run is worth more than the row boundary it
+     * pushes Calendar across. It also fills the grid to exactly five rows of
+     * four and moves Remote ID down beside the two radio apps, which is where
+     * it always belonged.
+     *
+     * The cost of inserting rather than appending is close to zero: the stored
+     * home order is a list of app IDS, so anyone who has arranged their icons
+     * keeps that arrangement untouched and simply finds Contacts appended.
+     * Only a device that has never been rearranged sees this order at all,
+     * and that device is accepting our guess anyway. */
+    app_contacts_register();
 
+    app_calendar_register();
     app_calculator_register();
     app_stopwatch_register();
     app_timer_register();
-    app_alarms_register();
 
+    app_alarms_register();
     app_music_register();
     app_recorder_register();
     app_files_register();
+
     app_remoteid_register();
     app_ble_register();
     app_wifi_register();

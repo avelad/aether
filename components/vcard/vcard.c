@@ -1,0 +1,599 @@
+/*
+ * Reading and writing vCard.
+ *
+ * The format is older than most of the things that emit it, and every exporter
+ * disagrees with the others in some small way. What actually has to be handled,
+ * all of it seen in the wild:
+ *
+ *   - Folding. A logical line continues on the next physical one when that
+ *     starts with a space or a tab. The continuation loses exactly one
+ *     whitespace character, not all of them.
+ *   - QUOTED-PRINTABLE, which vCard 2.1 uses for every accent, and whose soft
+ *     line break is a trailing `=` with the continuation NOT indented. So a
+ *     card can fold two different ways in the same file and the rules differ.
+ *   - BASE64, spelled `B` in 3.0 and `BASE64` in 2.1.
+ *   - Bare parameters. 2.1 writes `TEL;CELL:...`; 3.0 writes `TEL;TYPE=CELL:`.
+ *   - Group prefixes. iOS exports `item1.TEL:...` and puts the label in a
+ *     matching `item1.X-ABLabel`.
+ *   - Escapes inside values: \n \, \; \\ — and a `;` that is NOT escaped is a
+ *     structural separator in N, ADR and ORG.
+ *
+ * Anything whose name we do not recognise is copied to `extra` as the complete
+ * logical line and written back out untouched. That is the whole reason a round
+ * trip does not lose somebody's birthday.
+ */
+#include "vcard.h"
+
+#include <stdio.h>
+#include <string.h>
+
+/* --- small helpers -------------------------------------------------------- */
+
+static char up(char c) { return (c >= 'a' && c <= 'z') ? (char)(c - 32) : c; }
+
+static bool ieq(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++) if (up(*a) != up(*b)) return false;
+    return *a == *b;
+}
+
+/* Does `hay` contain `needle`, case-insensitively? */
+static bool ihas(const char *hay, const char *needle)
+{
+    size_t n = strlen(needle);
+    if (!n) return true;
+    for (; *hay; hay++) {
+        size_t i = 0;
+        while (i < n && hay[i] && up(hay[i]) == up(needle[i])) i++;
+        if (i == n) return true;
+    }
+    return false;
+}
+
+static void copy_into(char *dst, size_t cap, const char *src, bool *trunc)
+{
+    size_t n = strlen(src);
+    if (n >= cap) { n = cap - 1; if (trunc) *trunc = true; }
+    memcpy(dst, src, n);
+    dst[n] = '\0';
+}
+
+/* Latin-1 letters folded to their base, so Álvarez files under A and a search
+ * for "muller" finds Müller. Indexed by codepoint - 0xC0, which is exactly the
+ * range a two-byte UTF-8 sequence starting 0xC3 covers. */
+static const char FOLD[] =
+    "AAAAAAACEEEEIIIIDNOOOOO*OUUUUYTSaaaaaaaceeeeiiiidnooooo*ouuuuyty";
+
+/* An uppercase, unaccented copy, for sorting and for matching. */
+static void fold_key(const char *s, char *out, size_t max)
+{
+    size_t o = 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p && o + 1 < max; p++) {
+        unsigned char c = *p;
+        if (c == 0xC3 && p[1] >= 0x80 && p[1] <= 0xBF) {
+            out[o++] = up(FOLD[p[1] - 0x80]);
+            p++;
+        } else if (c < 0x80) {
+            out[o++] = up((char)c);
+        }
+        /* Anything else — CJK, emoji — is dropped from the KEY only; the stored
+         * name keeps every byte. A key is for ordering, not for display. */
+    }
+    out[o] = '\0';
+}
+
+/* --- decoding ------------------------------------------------------------- */
+
+static int hexval(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static void decode_qp(char *s)
+{
+    char *w = s;
+    for (const char *r = s; *r; ) {
+        if (*r == '=' && hexval(r[1]) >= 0 && hexval(r[2]) >= 0) {
+            *w++ = (char)(hexval(r[1]) * 16 + hexval(r[2]));
+            r += 3;
+        } else if (*r == '_') {          /* only legal in headers, but seen */
+            *w++ = ' '; r++;
+        } else {
+            *w++ = *r++;
+        }
+    }
+    *w = '\0';
+}
+
+static void decode_b64(char *s)
+{
+    static const char *A =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    char *w = s;
+    unsigned acc = 0;
+    int bits = 0;
+    for (const char *r = s; *r; r++) {
+        const char *p = (*r == '=') ? NULL : strchr(A, *r);
+        if (!p || !*r) continue;
+        acc = (acc << 6) | (unsigned)(p - A);
+        bits += 6;
+        if (bits >= 8) { bits -= 8; *w++ = (char)((acc >> bits) & 0xff); }
+    }
+    *w = '\0';
+}
+
+/* Undo the value escapes. Done in place; the result is never longer. */
+static void unescape(char *s)
+{
+    char *w = s;
+    for (const char *r = s; *r; ) {
+        if (*r != '\\' || !r[1]) { *w++ = *r++; continue; }
+        r++;
+        switch (*r) {
+        case 'n': case 'N': *w++ = '\n'; break;
+        default:            *w++ = *r;   break;   /* \, \; \\ and anything else */
+        }
+        r++;
+    }
+    *w = '\0';
+}
+
+/* Split a value on unescaped semicolons, returning the `idx`th component. */
+static void component(const char *value, int idx, char *out, size_t max)
+{
+    int at = 0;
+    size_t o = 0;
+    out[0] = '\0';
+    for (const char *r = value; *r; r++) {
+        if (*r == '\\' && r[1]) {
+            if (at == idx && o + 2 < max) { out[o++] = *r; out[o++] = r[1]; }
+            r++;
+            continue;
+        }
+        if (*r == ';') { if (++at > idx) break; continue; }
+        if (at == idx && o + 1 < max) out[o++] = *r;
+    }
+    out[o] = '\0';
+    unescape(out);
+}
+
+/* --- the logical-line reader ---------------------------------------------- */
+
+typedef struct {
+    const char *p, *end;
+} reader_t;
+
+/* One physical line, without its terminator. Returns false at the end. */
+static bool phys_line(reader_t *r, const char **s, size_t *n)
+{
+    if (r->p >= r->end) return false;
+    const char *start = r->p;
+    while (r->p < r->end && *r->p != '\n' && *r->p != '\r') r->p++;
+    *s = start;
+    *n = (size_t)(r->p - start);
+    if (r->p < r->end && *r->p == '\r') r->p++;
+    if (r->p < r->end && *r->p == '\n') r->p++;
+    return true;
+}
+
+/* A whole logical line, folding and QP soft breaks resolved. */
+static bool logical_line(reader_t *r, char *buf, size_t max, bool *trunc)
+{
+    const char *s;
+    size_t n, o = 0;
+    if (!phys_line(r, &s, &n)) return false;
+    if (n >= max) { n = max - 1; if (trunc) *trunc = true; }
+    memcpy(buf, s, n);
+    o = n;
+    buf[o] = '\0';
+
+    for (;;) {
+        /* A QP soft break: this line ends with `=` and the property said so.
+         * The continuation is not indented, which is why it has to be settled
+         * before the folding test below rather than after it. */
+        bool qp = o > 0 && buf[o - 1] == '=' && ihas(buf, "QUOTED-PRINTABLE");
+        reader_t save = *r;
+        if (!phys_line(r, &s, &n)) break;
+
+        if (qp) {
+            o--;                                   /* drop the `=` */
+        } else if (n > 0 && (s[0] == ' ' || s[0] == '\t')) {
+            s++; n--;                              /* folding: one char goes */
+        } else {
+            *r = save;                             /* neither: put it back */
+            break;
+        }
+        if (o + n >= max) { n = (o < max - 1) ? max - 1 - o : 0; if (trunc) *trunc = true; }
+        memcpy(buf + o, s, n);
+        o += n;
+        buf[o] = '\0';
+    }
+    return true;
+}
+
+/* --- parsing -------------------------------------------------------------- */
+
+/* Split `NAME;PARAM=V;PARAM2:value`, dropping any `group.` prefix. */
+static bool split_line(char *line, char **name, char **params, char **value)
+{
+    char *colon = strchr(line, ':');
+    if (!colon) return false;
+    *colon = '\0';
+    *value = colon + 1;
+
+    char *semi = strchr(line, ';');
+    if (semi) { *semi = '\0'; *params = semi + 1; } else { *params = colon; }
+
+    char *dot = strchr(line, '.');
+    *name = dot ? dot + 1 : line;
+    return true;
+}
+
+/* The TYPE, however this exporter chose to spell it. 3.0 writes TYPE=CELL,
+ * 2.1 writes a bare CELL, and both may list several. The first one that is a
+ * recognisable place wins; anything else is ignored rather than shown, because
+ * "PREF" is not a label a person wants to read. */
+static void type_of(const char *params, char *out, size_t max)
+{
+    static const char *KNOWN[] = {"CELL", "MOBILE", "HOME", "WORK", "FAX",
+                                  "MAIN", "OTHER", "IPHONE", NULL};
+    out[0] = '\0';
+    for (int i = 0; KNOWN[i]; i++)
+        if (ihas(params, KNOWN[i])) {
+            copy_into(out, max, KNOWN[i], NULL);
+            return;
+        }
+}
+
+static void add_field(vcard_field_t *arr, int *n, int cap,
+                      const char *params, const char *value, bool *trunc)
+{
+    if (*n >= cap) { if (trunc) *trunc = true; return; }
+    if (!value[0]) return;
+    type_of(params, arr[*n].label, VCARD_LABEL_MAX);
+    copy_into(arr[*n].value, VCARD_VALUE_MAX, value, trunc);
+    (*n)++;
+}
+
+static void keep_extra(vcard_t *c, const char *line)
+{
+    size_t n = strlen(line);
+    if (c->extra_len + n + 1 > VCARD_EXTRA_MAX) { c->truncated = true; return; }
+    memcpy(c->extra + c->extra_len, line, n + 1);
+    c->extra_len += n + 1;
+}
+
+int vcard_parse(const char *text, size_t len, vcard_t *out, int max, int *photos)
+{
+    if (photos) *photos = 0;
+    if (!text || !out || max <= 0) return 0;
+
+    reader_t r = {text, text + len};
+    /* One logical line can be a whole photo before we know it is one, so this
+     * is sized for a line rather than for a field. */
+    static char line[4096];
+    char work[4096];
+
+    int n = 0;
+    bool open = false;
+
+    while (logical_line(&r, line, sizeof line, NULL)) {
+        if (ieq(line, "BEGIN:VCARD")) {
+            if (n >= max) break;
+            memset(&out[n], 0, sizeof(out[n]));
+            open = true;
+            continue;
+        }
+        if (!open) continue;
+        if (ieq(line, "END:VCARD")) {
+            vcard_t *c = &out[n];
+            /* A card with nothing to show is not a contact. */
+            char disp[VCARD_NAME_MAX * 2];
+            vcard_display_name(c, disp, sizeof disp);
+            if (disp[0]) n++;
+            open = false;
+            continue;
+        }
+
+        vcard_t *c = &out[n];
+        memcpy(work, line, strlen(line) + 1);
+
+        char *name, *params, *value;
+        if (!split_line(work, &name, &params, &value)) continue;
+
+        if (ihas(params, "QUOTED-PRINTABLE")) decode_qp(value);
+        else if (ihas(params, "ENCODING=B") || ihas(params, "BASE64")) decode_b64(value);
+
+        if (ieq(name, "VERSION") || ieq(name, "PRODID") || ieq(name, "REV") ||
+            ieq(name, "UID") || ieq(name, "X-ABLABEL")) {
+            /* Structural or per-exporter noise. Dropping it is not data loss:
+             * VERSION is rewritten on export and the rest identify the tool
+             * that made the file, not the person in it. */
+            continue;
+        }
+        if (ieq(name, "PHOTO") || ieq(name, "LOGO")) {
+            if (!c->had_photo && photos) (*photos)++;
+            c->had_photo = true;
+            continue;
+        }
+        if (ieq(name, "N")) {
+            /* Roomier than the field it lands in, on purpose: a component
+             * clipped to the field's own size would arrive exactly full and
+             * copy_into would see nothing to flag, so an overlong name would be
+             * shortened in silence. */
+            char part[256];
+            component(value, 0, part, sizeof part);
+            copy_into(c->family, sizeof c->family, part, &c->truncated);
+            component(value, 1, part, sizeof part);
+            copy_into(c->given, sizeof c->given, part, &c->truncated);
+            continue;
+        }
+        if (ieq(name, "FN")) {
+            /* Only as a fallback. N is structured and FN is whatever the
+             * exporter felt like, so N wins when both are present -- but a 4.0
+             * card is allowed to carry FN alone. */
+            if (!c->given[0] && !c->family[0]) {
+                char full[VCARD_NAME_MAX * 2];
+                copy_into(full, sizeof full, value, NULL);
+                unescape(full);
+                char *sp = strrchr(full, ' ');
+                if (sp) {
+                    *sp = '\0';
+                    copy_into(c->given, sizeof c->given, full, &c->truncated);
+                    copy_into(c->family, sizeof c->family, sp + 1, &c->truncated);
+                } else {
+                    copy_into(c->given, sizeof c->given, full, &c->truncated);
+                }
+            }
+            continue;
+        }
+        if (ieq(name, "ORG")) {
+            char part[256];
+            component(value, 0, part, sizeof part);
+            copy_into(c->org, sizeof c->org, part, &c->truncated);
+            continue;
+        }
+        if (ieq(name, "TITLE") || ieq(name, "ROLE")) {
+            unescape(value);
+            copy_into(c->title, sizeof c->title, value, &c->truncated);
+            continue;
+        }
+        if (ieq(name, "TEL")) {
+            unescape(value);
+            add_field(c->tel, &c->ntel, VCARD_TEL_MAX, params, value, &c->truncated);
+            continue;
+        }
+        if (ieq(name, "EMAIL")) {
+            unescape(value);
+            add_field(c->email, &c->nemail, VCARD_EMAIL_MAX, params, value,
+                      &c->truncated);
+            continue;
+        }
+        if (ieq(name, "NOTE")) {
+            unescape(value);
+            copy_into(c->note, sizeof c->note, value, &c->truncated);
+            continue;
+        }
+        keep_extra(c, line);
+    }
+    return n;
+}
+
+/* --- display and comparison ----------------------------------------------- */
+
+void vcard_display_name(const vcard_t *c, char *out, size_t max)
+{
+    if (!c || !out || !max) return;
+    out[0] = '\0';
+    if (c->given[0] && c->family[0]) snprintf(out, max, "%s %s", c->given, c->family);
+    else if (c->given[0])            snprintf(out, max, "%s", c->given);
+    else if (c->family[0])           snprintf(out, max, "%s", c->family);
+    else if (c->org[0])              snprintf(out, max, "%s", c->org);
+    else if (c->ntel > 0)            snprintf(out, max, "%s", c->tel[0].value);
+    else if (c->nemail > 0)          snprintf(out, max, "%s", c->email[0].value);
+}
+
+/* Two numbers written by two exporters. Digits only, compared from the RIGHT:
+ * +34 600 11 22 33 and 600112233 are one number, and requiring equal length
+ * would call them two -- which is how the same person ends up in the book
+ * twice after importing from a phone that stores the country code and one that
+ * does not. Nine significant digits is a national number nearly everywhere;
+ * fewer than seven is a short code and too weak to merge anyone on. */
+static bool same_number(const char *p, const char *q)
+{
+    char a[VCARD_VALUE_MAX], b[VCARD_VALUE_MAX];
+    size_t x = 0, y = 0;
+    for (; *p && x + 1 < sizeof a; p++) if (*p >= '0' && *p <= '9') a[x++] = *p;
+    for (; *q && y + 1 < sizeof b; q++) if (*q >= '0' && *q <= '9') b[y++] = *q;
+    a[x] = b[y] = '\0';
+
+    size_t n = x < y ? x : y;
+    if (n < 7) return false;
+    if (n > 9) n = 9;
+    return strcmp(a + x - n, b + y - n) == 0;
+}
+
+bool vcard_same_person(const vcard_t *a, const vcard_t *b)
+{
+    if (!a || !b) return false;
+
+    char na[VCARD_NAME_MAX * 2], nb[VCARD_NAME_MAX * 2];
+    vcard_display_name(a, na, sizeof na);
+    vcard_display_name(b, nb, sizeof nb);
+    if (!na[0] || !nb[0]) return false;
+
+    char ka[VCARD_NAME_MAX * 2], kb[VCARD_NAME_MAX * 2];
+    fold_key(na, ka, sizeof ka);
+    fold_key(nb, kb, sizeof kb);
+    if (strcmp(ka, kb) != 0) return false;
+
+    /* And something they can be reached on in common. The name alone merges a
+     * father and son who share it; a shared number alone merges a household. */
+    for (int i = 0; i < a->ntel; i++)
+        for (int j = 0; j < b->ntel; j++)
+            if (same_number(a->tel[i].value, b->tel[j].value)) return true;
+    for (int i = 0; i < a->nemail; i++)
+        for (int j = 0; j < b->nemail; j++) {
+            char ea[VCARD_VALUE_MAX], eb[VCARD_VALUE_MAX];
+            fold_key(a->email[i].value, ea, sizeof ea);
+            fold_key(b->email[j].value, eb, sizeof eb);
+            if (ea[0] && strcmp(ea, eb) == 0) return true;
+        }
+    return false;
+}
+
+int vcard_compare(const vcard_t *a, const vcard_t *b)
+{
+    char ka[VCARD_NAME_MAX * 2], kb[VCARD_NAME_MAX * 2];
+    char na[VCARD_NAME_MAX * 2], nb[VCARD_NAME_MAX * 2];
+
+    /* Family first, which is what a list of people is expected to sort by, and
+     * the display name for anyone who has no family name to sort by. */
+    if (a->family[0] || b->family[0]) {
+        fold_key(a->family, ka, sizeof ka);
+        fold_key(b->family, kb, sizeof kb);
+        int d = strcmp(ka, kb);
+        if (d) return d;
+        fold_key(a->given, ka, sizeof ka);
+        fold_key(b->given, kb, sizeof kb);
+        return strcmp(ka, kb);
+    }
+    vcard_display_name(a, na, sizeof na);
+    vcard_display_name(b, nb, sizeof nb);
+    fold_key(na, ka, sizeof ka);
+    fold_key(nb, kb, sizeof kb);
+    return strcmp(ka, kb);
+}
+
+/* --- emitting ------------------------------------------------------------- */
+
+typedef struct { char *p; size_t left; bool ok; } out_t;
+
+static void put(out_t *o, const char *s)
+{
+    size_t n = strlen(s);
+    if (n >= o->left) { o->ok = false; return; }
+    memcpy(o->p, s, n);
+    o->p += n;
+    o->left -= n;
+    *o->p = '\0';
+}
+
+/* A value, escaped for 3.0. */
+static void put_esc(out_t *o, const char *s)
+{
+    char buf[VCARD_NOTE_MAX * 2 + 4];
+    size_t w = 0;
+    for (const char *r = s; *r && w + 3 < sizeof buf; r++) {
+        if (*r == '\\' || *r == ',' || *r == ';') buf[w++] = '\\';
+        else if (*r == '\n') { buf[w++] = '\\'; buf[w++] = 'n'; continue; }
+        else if (*r == '\r') continue;
+        buf[w++] = *r;
+    }
+    buf[w] = '\0';
+    put(o, buf);
+}
+
+size_t vcard_emit(const vcard_t *c, char *out, size_t max)
+{
+    if (!c || !out || max < 32) return 0;
+    out_t o = {out, max - 1, true};
+    out[0] = '\0';
+
+    put(&o, "BEGIN:VCARD\r\nVERSION:3.0\r\n");
+
+    put(&o, "N:");
+    put_esc(&o, c->family);
+    put(&o, ";");
+    put_esc(&o, c->given);
+    put(&o, ";;;\r\nFN:");
+    {
+        char disp[VCARD_NAME_MAX * 2];
+        vcard_display_name(c, disp, sizeof disp);
+        put_esc(&o, disp);
+    }
+    put(&o, "\r\n");
+
+    if (c->org[0])   { put(&o, "ORG:");   put_esc(&o, c->org);   put(&o, "\r\n"); }
+    if (c->title[0]) { put(&o, "TITLE:"); put_esc(&o, c->title); put(&o, "\r\n"); }
+
+    for (int i = 0; i < c->ntel; i++) {
+        put(&o, "TEL");
+        if (c->tel[i].label[0]) { put(&o, ";TYPE="); put(&o, c->tel[i].label); }
+        put(&o, ":");
+        put_esc(&o, c->tel[i].value);
+        put(&o, "\r\n");
+    }
+    for (int i = 0; i < c->nemail; i++) {
+        put(&o, "EMAIL");
+        if (c->email[i].label[0]) { put(&o, ";TYPE="); put(&o, c->email[i].label); }
+        put(&o, ":");
+        put_esc(&o, c->email[i].value);
+        put(&o, "\r\n");
+    }
+    if (c->note[0]) { put(&o, "NOTE:"); put_esc(&o, c->note); put(&o, "\r\n"); }
+
+    /* Everything we do not model, exactly as it arrived. */
+    for (size_t i = 0; i < c->extra_len; ) {
+        const char *line = c->extra + i;
+        put(&o, line);
+        put(&o, "\r\n");
+        i += strlen(line) + 1;
+    }
+
+    put(&o, "END:VCARD\r\n");
+    return o.ok ? (size_t)(o.p - out) : 0;
+}
+
+size_t vcard_emit_all(const vcard_t *v, int n, char *out, size_t max)
+{
+    if (!v || !out || !max) return 0;
+    size_t used = 0;
+    out[0] = '\0';
+    for (int i = 0; i < n; i++) {
+        size_t got = vcard_emit(&v[i], out + used, max - used);
+        if (!got) return 0;
+        used += got;
+    }
+    return used;
+}
+
+/* MECARD escapes with a backslash, and only these four. */
+static void put_me(out_t *o, const char *s)
+{
+    char buf[VCARD_NOTE_MAX * 2 + 4];
+    size_t w = 0;
+    for (const char *r = s; *r && w + 3 < sizeof buf; r++) {
+        if (*r == '\\' || *r == ';' || *r == ':' || *r == ',') buf[w++] = '\\';
+        else if (*r == '\n' || *r == '\r') { buf[w++] = ' '; continue; }
+        buf[w++] = *r;
+    }
+    buf[w] = '\0';
+    put(o, buf);
+}
+
+size_t vcard_mecard(const vcard_t *c, char *out, size_t max)
+{
+    if (!c || !out || max < 16) return 0;
+    out_t o = {out, max - 1, true};
+    out[0] = '\0';
+
+    put(&o, "MECARD:N:");
+    put_me(&o, c->family);
+    if (c->given[0]) { put(&o, ","); put_me(&o, c->given); }
+    put(&o, ";");
+
+    for (int i = 0; i < c->ntel; i++) {
+        put(&o, "TEL:"); put_me(&o, c->tel[i].value); put(&o, ";");
+    }
+    for (int i = 0; i < c->nemail; i++) {
+        put(&o, "EMAIL:"); put_me(&o, c->email[i].value); put(&o, ";");
+    }
+    if (c->org[0])  { put(&o, "ORG:");  put_me(&o, c->org);  put(&o, ";"); }
+    if (c->note[0]) { put(&o, "NOTE:"); put_me(&o, c->note); put(&o, ";"); }
+    put(&o, ";");
+    return o.ok ? (size_t)(o.p - out) : 0;
+}

@@ -73,13 +73,26 @@ bool os_store_write(const char *path, const void *data, size_t len)
     fclose(f);
 
     if (!ok) { remove(tmp); return false; }
-    remove(path);                    /* rename() will not clobber on all impls */
+    /* Straight over the top. Removing the target first would open a window in
+     * which NEITHER file exists under the name the reader looks for, which is
+     * the very failure the temp-and-rename dance is here to prevent — a power
+     * cut in that gap loses the whole file. LittleFS's rename replaces
+     * atomically, as POSIX's does, and this partition is only ever LittleFS.
+     * (FatFs is the one that will not clobber, and the card is not this.) */
     if (rename(tmp, path) != 0) {
         ESP_LOGE(TAG, "cannot publish %s", path);
         remove(tmp);
         return false;
     }
     return true;
+}
+
+bool os_store_remove(const char *path)
+{
+    if (!s_ready || !path) return false;
+    if (remove(path) == 0) return true;
+    struct stat st;
+    return stat(path, &st) != 0;      /* already absent is the wanted state */
 }
 
 int os_store_read(const char *path, void *out, size_t max)

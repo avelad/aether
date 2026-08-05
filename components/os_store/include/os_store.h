@@ -55,6 +55,11 @@ bool os_store_write(const char *path, const void *data, size_t len);
  * than `max`. */
 int os_store_read(const char *path, void *out, size_t max);
 
+/* Delete a file. True if it is gone afterwards, which includes it never having
+ * been there — a caller clearing something it may never have written should not
+ * have to care which. */
+bool os_store_remove(const char *path);
+
 #ifdef __cplusplus
 }
 #endif

@@ -34,6 +34,7 @@ extern const lv_font_t aether_icons_20;
 #define AETHER_SYM_SETTINGS   "\xEE\xA2\xB8"  /* settings U+E8B8 */
 #define AETHER_SYM_CALENDAR   "\xEE\xAF\x8C"  /* calendar_month U+EBCC */
 #define AETHER_SYM_NOTES      "\xEE\x89\xAC"  /* notes U+E26C */
+#define AETHER_SYM_CONTACTS   "\xEE\x82\xBA"  /* contacts U+E0BA */
 #define AETHER_SYM_CALC       "\xEE\xA9\x9F"  /* calculate U+EA5F */
 #define AETHER_SYM_REMOTEID   "\xEF\x81\x8E"  /* radar U+F04E */
 #define AETHER_SYM_MESH       "\xEE\x83\x89"  /* chat U+E0C9 */

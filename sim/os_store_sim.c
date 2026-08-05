@@ -47,9 +47,19 @@ bool os_store_write(const char *path, const void *data, size_t len)
     if (fflush(f) != 0) ok = false;
     fclose(f);
     if (!ok) { remove(tmp); return false; }
-    remove(path);
+    /* Straight over the top, for the reason the device version gives: removing
+     * the target first leaves a window with no file at all under the name the
+     * reader wants. */
     if (rename(tmp, path) != 0) { remove(tmp); return false; }
     return true;
+}
+
+bool os_store_remove(const char *path)
+{
+    if (!s_ready || !path) return false;
+    if (remove(path) == 0) return true;
+    struct stat st;
+    return stat(path, &st) != 0;
 }
 
 int os_store_read(const char *path, void *out, size_t max)

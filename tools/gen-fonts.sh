@@ -54,6 +54,7 @@ GLYPHS=(
     "settings:e8b8:SETTINGS"
     "calendar_month:ebcc:CALENDAR"
     "notes:e26c:NOTES"
+    "contacts:e0ba:CONTACTS"   # address book — one codepoint, no alias to pick from
     "calculate:ea5f:CALC"
     "radar:f04e:REMOTEID"
     "chat:e0c9:MESH"

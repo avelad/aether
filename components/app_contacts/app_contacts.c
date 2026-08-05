@@ -1,0 +1,892 @@
+/*
+ * Contacts — an address book that is a .vcf on the internal partition.
+ *
+ * On /store and not the card, because an address book has to survive a missing
+ * microSD and a reflash, which is what that partition is for. One file, because
+ * os_store can only read and write whole files and because that is how alarms
+ * already work. Flash wear is not the concern it was for aircraft sightings:
+ * that was a write per sighting, continuously; this is a write per deliberate
+ * action, tens per year.
+ *
+ * Four screens: the list, a contact, the editor, and import. Import is the only
+ * one worth arguing about — it shows what it is ABOUT to do and writes nothing
+ * until the summary is accepted, because "I imported the wrong file" has no
+ * undo when the result is merged into one file.
+ *
+ * No photos. 200 contacts of them would want 40 MB against a 5.8 MB partition,
+ * so they are dropped on import and the summary says how many, which makes it a
+ * decision rather than a silent loss. Initials on a colour derived from the
+ * name stand in, and the same name always gets the same colour.
+ */
+#include "app_contacts.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <dirent.h>
+
+#include "aether_icons.h"
+#include "esp_heap_caps.h"
+#include "lvgl.h"
+#include "os_codeview.h"
+#include "os_core.h"
+#include "os_haptic.h"
+#include "os_i18n.h"
+#include "os_input.h"
+#include "os_list.h"
+#include "os_store.h"
+#include "os_swipe.h"
+#include "vcard.h"
+
+#include "app_contacts_i18n_K.inc"
+
+static const char *T(int id)
+{
+    const char *s = K_STR[os_i18n_lang()][id];
+    return s ? s : K_STR[OS_LANG_EN][id];
+}
+
+#define BOOK_PATH   OS_STORE_ROOT "/contacts.vcf"
+#define MAX_CONTACTS 256
+/* Enough for MAX_CONTACTS fully-populated cards with their preserved extras.
+ * Read and write both use it, so a book that fits in memory always fits back
+ * on disk. */
+#define FILE_MAX    (320u * 1024u)
+
+/* --- the book ------------------------------------------------------------- */
+
+static vcard_t  *s_book;
+static int       s_count;
+static bool      s_dirty;
+
+static void *big_alloc(size_t n)
+{
+    void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+    return p ? p : heap_caps_malloc(n, MALLOC_CAP_DEFAULT);
+}
+
+static int cmp_cards(const void *a, const void *b)
+{
+    return vcard_compare((const vcard_t *)a, (const vcard_t *)b);
+}
+
+static void sort_book(void)
+{
+    if (s_count > 1) qsort(s_book, (size_t)s_count, sizeof(vcard_t), cmp_cards);
+}
+
+static void book_load(void)
+{
+    s_count = 0;
+    if (!s_book || !os_store_ready()) return;
+
+    char *buf = big_alloc(FILE_MAX);
+    if (!buf) return;
+    int n = os_store_read(BOOK_PATH, buf, FILE_MAX);
+    if (n > 0) s_count = vcard_parse(buf, (size_t)n, s_book, MAX_CONTACTS, NULL);
+    free(buf);
+    sort_book();
+}
+
+static bool book_save(void)
+{
+    if (!os_store_ready()) return false;
+    /* An empty book is the file's absence, not an empty file: "never had one"
+     * and "deleted the last one" should look the same on the next boot. */
+    if (s_count == 0) return os_store_remove(BOOK_PATH);
+
+    char *buf = big_alloc(FILE_MAX);
+    if (!buf) return false;
+    size_t n = vcard_emit_all(s_book, s_count, buf, FILE_MAX);
+    bool ok = n && os_store_write(BOOK_PATH, buf, n);
+    free(buf);
+    if (ok) s_dirty = false;
+    return ok;
+}
+
+/* --- the avatar ----------------------------------------------------------- */
+
+/* The same name always gets the same colour, so a face in the list is
+ * recognisable before it is read. Eight hues that all carry white text. */
+static uint32_t name_colour(const char *s)
+{
+    static const uint32_t PALETTE[8] = {
+        0x4c8dff, 0x7c5cff, 0xd6336c, 0x2f9e44,
+        0xe8590c, 0x0c8599, 0xae3ec9, 0xb26a00,
+    };
+    uint32_t h = 2166136261u;                       /* FNV-1a, for spread */
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        h ^= *p;
+        h *= 16777619u;
+    }
+    return PALETTE[h & 7];
+}
+
+/* First letter of the given name and of the family name. UTF-8, so a letter can
+ * be several bytes and taking one would draw half of an Á. */
+static void initials(const vcard_t *c, char *out, size_t max)
+{
+    char disp[VCARD_NAME_MAX * 2];
+    const char *a = c->given[0] ? c->given : NULL;
+    const char *b = c->family[0] ? c->family : NULL;
+    if (!a && !b) {
+        vcard_display_name(c, disp, sizeof disp);
+        a = disp;
+    }
+
+    size_t o = 0;
+    for (int k = 0; k < 2; k++) {
+        const char *s = k ? b : a;
+        if (!s || !s[0]) continue;
+        size_t len = 1;
+        unsigned char ch = (unsigned char)s[0];
+        if (ch >= 0xF0) len = 4; else if (ch >= 0xE0) len = 3; else if (ch >= 0xC0) len = 2;
+        if (o + len >= max) break;
+        memcpy(out + o, s, len);
+        o += len;
+    }
+    out[o] = '\0';
+    if (!out[0]) { out[0] = '?'; out[1] = '\0'; }
+}
+
+static lv_obj_t *avatar(lv_obj_t *parent, const vcard_t *c, int size)
+{
+    char disp[VCARD_NAME_MAX * 2], ini[8];
+    vcard_display_name(c, disp, sizeof disp);
+    initials(c, ini, sizeof ini);
+
+    lv_obj_t *a = lv_obj_create(parent);
+    lv_obj_set_size(a, size, size);
+    lv_obj_set_style_radius(a, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(a, lv_color_hex(name_colour(disp)), LV_PART_MAIN);
+    lv_obj_set_style_border_width(a, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(a, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(a, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(a, LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t *l = lv_label_create(a);
+    lv_label_set_text(l, ini);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_center(l);
+    return a;
+}
+
+/* --- shared furniture ----------------------------------------------------- */
+
+static lv_obj_t *s_root;
+static lv_obj_t *s_list;
+static int       s_open = -1;      /* which contact the detail view is showing */
+
+static lv_obj_t *flat_row(lv_obj_t *parent)
+{
+    lv_obj_t *r = lv_obj_create(parent);
+    lv_obj_set_width(r, LV_PCT(100));
+    lv_obj_set_height(r, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(r, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    return r;
+}
+
+/* `material` picks the face. An AETHER_SYM_* glyph lives in aether_icons_20 and
+ * NOT in the text face, so a label carrying one has to name its own font or it
+ * draws as an empty box -- which is invisible to whoever wrote it, because the
+ * LV_SYMBOL_* glyphs beside it are baked into aether_font_16 and come out fine.
+ * --audit-fonts caught this one; it has caught it before. */
+static lv_obj_t *icon_btn(lv_obj_t *parent, const char *sym, uint32_t colour,
+                          lv_event_cb_t cb, bool material)
+{
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_size(b, 40, 40);
+    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(colour), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, sym);
+    if (material) lv_obj_set_style_text_font(l, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_center(l);
+    return b;
+}
+
+static lv_obj_t *wide_btn(lv_obj_t *parent, const char *text, uint32_t colour,
+                          lv_event_cb_t cb, void *user)
+{
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_width(b, LV_PCT(100));
+    lv_obj_set_style_bg_color(b, lv_color_hex(colour), LV_PART_MAIN);
+    lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, text);
+    lv_obj_center(l);
+    return b;
+}
+
+static lv_obj_t *caption(lv_obj_t *parent, const char *text, uint32_t colour)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(l, LV_PCT(100));
+    return l;
+}
+
+static void column_root(lv_obj_t *root)
+{
+    lv_obj_set_style_bg_color(root, lv_color_hex(0x0d1117), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
+}
+
+/* A screen taller than its root must say so, or in landscape — 392 px once the
+ * bars are out — everything below the fold is simply unreachable. */
+static void scrollable(lv_obj_t *root)
+{
+    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(root, LV_DIR_VER);
+}
+
+static void show_list(void);
+
+/* --- the editor ----------------------------------------------------------- */
+
+static vcard_t    s_edit;          /* what is being edited, before it is kept */
+static bool       s_edit_is_new;
+static lv_obj_t  *s_f_given, *s_f_family, *s_f_org, *s_f_title, *s_f_note;
+static lv_obj_t  *s_f_tel[VCARD_TEL_MAX], *s_f_email[VCARD_EMAIL_MAX];
+
+static lv_obj_t *field(lv_obj_t *parent, const char *label, const char *value,
+                       bool multiline)
+{
+    caption(parent, label, 0x8a949e);
+    lv_obj_t *ta = lv_textarea_create(parent);
+    lv_obj_set_width(ta, LV_PCT(100));
+    lv_textarea_set_one_line(ta, !multiline);
+    if (multiline) lv_obj_set_height(ta, 84);
+    lv_textarea_set_text(ta, value ? value : "");
+    lv_obj_set_style_bg_color(ta, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_border_color(ta, lv_color_hex(0x30363d), LV_PART_MAIN);
+    lv_obj_set_style_border_width(ta, 1, LV_PART_MAIN);
+    lv_obj_set_style_text_color(ta, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    if (multiline) os_input_bind_multiline(ta); else os_input_bind(ta);
+    return ta;
+}
+
+static void pull(lv_obj_t *ta, char *dst, size_t cap)
+{
+    const char *s = ta ? lv_textarea_get_text(ta) : "";
+    size_t n = strlen(s);
+    if (n >= cap) n = cap - 1;
+    memcpy(dst, s, n);
+    dst[n] = '\0';
+}
+
+static void editor_save_cb(lv_event_t *ev)
+{
+    (void)ev;
+    os_haptic_click();
+    os_input_hide();
+
+    pull(s_f_given, s_edit.given, sizeof s_edit.given);
+    pull(s_f_family, s_edit.family, sizeof s_edit.family);
+    pull(s_f_org, s_edit.org, sizeof s_edit.org);
+    pull(s_f_title, s_edit.title, sizeof s_edit.title);
+    pull(s_f_note, s_edit.note, sizeof s_edit.note);
+
+    /* Rebuilt rather than edited in place: a number cleared in the middle must
+     * close the gap, or the next save writes an empty TEL. */
+    vcard_field_t tel[VCARD_TEL_MAX];
+    int ntel = 0;
+    for (int i = 0; i < VCARD_TEL_MAX; i++) {
+        char v[VCARD_VALUE_MAX];
+        pull(s_f_tel[i], v, sizeof v);
+        if (!v[0]) continue;
+        tel[ntel] = s_edit.tel[i];
+        memcpy(tel[ntel].value, v, sizeof v);
+        ntel++;
+    }
+    memcpy(s_edit.tel, tel, sizeof tel);
+    s_edit.ntel = ntel;
+
+    vcard_field_t em[VCARD_EMAIL_MAX];
+    int nem = 0;
+    for (int i = 0; i < VCARD_EMAIL_MAX; i++) {
+        char v[VCARD_VALUE_MAX];
+        pull(s_f_email[i], v, sizeof v);
+        if (!v[0]) continue;
+        em[nem] = s_edit.email[i];
+        memcpy(em[nem].value, v, sizeof v);
+        nem++;
+    }
+    memcpy(s_edit.email, em, sizeof em);
+    s_edit.nemail = nem;
+
+    char disp[VCARD_NAME_MAX * 2];
+    vcard_display_name(&s_edit, disp, sizeof disp);
+    if (!disp[0]) { os_view_pop(); return; }    /* nothing to file it under */
+
+    if (s_edit_is_new) {
+        if (s_count < MAX_CONTACTS) s_book[s_count++] = s_edit;
+    } else if (s_open >= 0 && s_open < s_count) {
+        s_book[s_open] = s_edit;
+    }
+    sort_book();
+    s_dirty = true;
+    book_save();
+    /* The sort has moved things, so the detail view behind us is looking at
+     * the wrong index. Go back to the list, which is always right. */
+    s_open = -1;
+    os_view_pop();
+}
+
+static void editor_cancel_cb(lv_event_t *ev)
+{
+    (void)ev;
+    os_input_hide();
+    os_view_pop();
+}
+
+static void editor_create(lv_obj_t *root)
+{
+    column_root(root);
+    scrollable(root);
+
+    s_f_given  = field(root, T(K_GIVEN), s_edit.given, false);
+    s_f_family = field(root, T(K_FAMILY), s_edit.family, false);
+    s_f_org    = field(root, T(K_ORG), s_edit.org, false);
+    s_f_title  = field(root, T(K_TITLE), s_edit.title, false);
+
+    for (int i = 0; i < VCARD_TEL_MAX; i++) {
+        char lab[48];
+        const char *type = i < s_edit.ntel && s_edit.tel[i].label[0]
+                               ? s_edit.tel[i].label : NULL;
+        snprintf(lab, sizeof lab, "%s %d%s%s", T(K_PHONE), i + 1,
+                 type ? "  ·  " : "", type ? type : "");
+        s_f_tel[i] = field(root, lab, i < s_edit.ntel ? s_edit.tel[i].value : "", false);
+    }
+    for (int i = 0; i < VCARD_EMAIL_MAX; i++) {
+        char lab[48];
+        const char *type = i < s_edit.nemail && s_edit.email[i].label[0]
+                               ? s_edit.email[i].label : NULL;
+        snprintf(lab, sizeof lab, "%s %d%s%s", T(K_EMAIL), i + 1,
+                 type ? "  ·  " : "", type ? type : "");
+        s_f_email[i] = field(root, lab,
+                             i < s_edit.nemail ? s_edit.email[i].value : "", false);
+    }
+
+    s_f_note = field(root, T(K_NOTE), s_edit.note, true);
+
+    if (s_edit.extra_len) {
+        int n = 0;
+        for (size_t i = 0; i < s_edit.extra_len; i += strlen(s_edit.extra + i) + 1) n++;
+        char msg[96];
+        snprintf(msg, sizeof msg, T(K_KEPT), n);
+        caption(root, msg, 0x6e7681);
+    }
+
+    lv_obj_t *row = flat_row(root);
+    lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(row, 6, LV_PART_MAIN);
+    lv_obj_t *cancel = wide_btn(row, T(K_CANCEL), 0x30363d, editor_cancel_cb, NULL);
+    lv_obj_set_flex_grow(cancel, 1);
+    lv_obj_set_width(cancel, LV_SIZE_CONTENT);
+    lv_obj_t *save = wide_btn(row, T(K_SAVE), 0x2f9e44, editor_save_cb, NULL);
+    lv_obj_set_flex_grow(save, 1);
+    lv_obj_set_width(save, LV_SIZE_CONTENT);
+}
+
+static void editor_destroy(void)
+{
+    os_input_hide();
+    s_f_given = s_f_family = s_f_org = s_f_title = s_f_note = NULL;
+    for (int i = 0; i < VCARD_TEL_MAX; i++) s_f_tel[i] = NULL;
+    for (int i = 0; i < VCARD_EMAIL_MAX; i++) s_f_email[i] = NULL;
+}
+
+static void push_editor(void)
+{
+    static os_view_t v;
+    v.title = s_edit_is_new ? T(K_NEW) : T(K_EDIT);
+    v.on_create = editor_create;
+    v.on_destroy = editor_destroy;
+    os_view_push(&v);
+}
+
+/* --- the contact ---------------------------------------------------------- */
+
+static void edit_cb(lv_event_t *ev)
+{
+    (void)ev;
+    if (s_open < 0 || s_open >= s_count) return;
+    os_haptic_click();
+    s_edit = s_book[s_open];
+    s_edit_is_new = false;
+    push_editor();
+}
+
+static void share_cb(lv_event_t *ev)
+{
+    (void)ev;
+    if (s_open < 0 || s_open >= s_count) return;
+    os_haptic_click();
+    char me[1024], disp[VCARD_NAME_MAX * 2];
+    vcard_display_name(&s_book[s_open], disp, sizeof disp);
+    if (vcard_mecard(&s_book[s_open], me, sizeof me))
+        os_codeview_show(me, T(K_MECARD), disp);
+}
+
+static void detail_line(lv_obj_t *root, const char *label, const char *value)
+{
+    if (!value || !value[0]) return;
+    caption(root, label, 0x6e7681);
+    caption(root, value, 0xe6edf3);
+}
+
+static void detail_create(lv_obj_t *root)
+{
+    column_root(root);
+    scrollable(root);
+    if (s_open < 0 || s_open >= s_count) return;
+    const vcard_t *c = &s_book[s_open];
+
+    lv_obj_t *head = flat_row(root);
+    lv_obj_set_style_pad_column(head, 12, LV_PART_MAIN);
+    lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    avatar(head, c, 56);
+
+    lv_obj_t *names = lv_obj_create(head);
+    lv_obj_set_height(names, LV_SIZE_CONTENT);
+    lv_obj_set_width(names, 0);
+    lv_obj_set_flex_grow(names, 1);
+    lv_obj_set_style_bg_opa(names, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(names, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(names, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(names, LV_FLEX_FLOW_COLUMN);
+    lv_obj_remove_flag(names, LV_OBJ_FLAG_SCROLLABLE);
+
+    char disp[VCARD_NAME_MAX * 2];
+    vcard_display_name(c, disp, sizeof disp);
+    caption(names, disp, 0xe6edf3);
+    if (c->title[0]) caption(names, c->title, 0x8a949e);
+    if (c->org[0])   caption(names, c->org, 0x8a949e);
+
+    for (int i = 0; i < c->ntel; i++) {
+        char lab[48];
+        snprintf(lab, sizeof lab, "%s%s%s", T(K_PHONE),
+                 c->tel[i].label[0] ? "  ·  " : "", c->tel[i].label);
+        detail_line(root, lab, c->tel[i].value);
+    }
+    for (int i = 0; i < c->nemail; i++) {
+        char lab[48];
+        snprintf(lab, sizeof lab, "%s%s%s", T(K_EMAIL),
+                 c->email[i].label[0] ? "  ·  " : "", c->email[i].label);
+        detail_line(root, lab, c->email[i].value);
+    }
+    detail_line(root, T(K_NOTE), c->note);
+
+    /* Everything the format carried that this build does not model. Shown
+     * read-only rather than hidden: a contact that silently holds fields you
+     * cannot see is a contact you cannot trust to export. */
+    for (size_t i = 0; i < c->extra_len; ) {
+        const char *line = c->extra + i;
+        i += strlen(line) + 1;
+        const char *colon = strchr(line, ':');
+        if (!colon) continue;
+
+        /* The property name without its parameters: ADR;TYPE=HOME reads as
+         * ADR. The parameters are still stored and still exported -- this is
+         * only what the screen says. */
+        char key[40];
+        size_t kn = 0;
+        while (line + kn < colon && line[kn] != ';' && kn + 1 < sizeof key) kn++;
+        memcpy(key, line, kn);
+        key[kn] = '\0';
+
+        /* And the value with its structural semicolons turned into commas,
+         * because ";;Calle Mayor 3;Madrid;;28013;España" is an address nobody
+         * can read. Empty components collapse rather than leaving gaps. */
+        char val[256];
+        size_t o = 0;
+        bool gap = false;
+        for (const char *r = colon + 1; *r && o + 3 < sizeof val; r++) {
+            if (*r == '\\' && r[1]) { val[o++] = *++r; continue; }
+            if (*r == ';') { gap = (o > 0); continue; }
+            if (gap) { val[o++] = ','; val[o++] = ' '; gap = false; }
+            val[o++] = *r;
+        }
+        val[o] = '\0';
+        detail_line(root, key, val);
+    }
+
+    lv_obj_t *row = flat_row(root);
+    lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(row, 10, LV_PART_MAIN);
+    lv_obj_t *e = wide_btn(row, T(K_EDIT), 0x1f6feb, edit_cb, NULL);
+    lv_obj_set_flex_grow(e, 1);
+    lv_obj_set_width(e, LV_SIZE_CONTENT);
+    lv_obj_t *s = wide_btn(row, T(K_SHARE), 0x30363d, share_cb, NULL);
+    lv_obj_set_flex_grow(s, 1);
+    lv_obj_set_width(s, LV_SIZE_CONTENT);
+}
+
+static void push_detail(int index)
+{
+    if (index < 0 || index >= s_count) return;
+    s_open = index;
+    static os_view_t v;
+    static char title[VCARD_NAME_MAX * 2];
+    vcard_display_name(&s_book[index], title, sizeof title);
+    v.title = title;
+    v.on_create = detail_create;
+    v.on_destroy = NULL;
+    os_view_push(&v);
+}
+
+/* --- import --------------------------------------------------------------- */
+
+#define VCF_MAX 32
+/* A directory entry can be 255 bytes. Sized to hold one whole rather than to
+ * hold most: a name that had to be cut is a name that will not open. */
+typedef struct { char name[256]; } vcf_t;
+static vcf_t s_vcf[VCF_MAX];
+static int   s_nvcf;
+
+static vcard_t *s_incoming;      /* parsed, not yet merged */
+static int      s_nincoming;
+static int      s_new, s_dup, s_photos, s_skipped;
+static char     s_picked[256];
+
+static bool is_vcf(const char *n)
+{
+    size_t l = strlen(n);
+    return l > 4 && (strcasecmp(n + l - 4, ".vcf") == 0);
+}
+
+static void scan_card(void)
+{
+    s_nvcf = 0;
+    DIR *d = opendir("/sdcard");
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d)) && s_nvcf < VCF_MAX)
+        if (e->d_name[0] != '.' && is_vcf(e->d_name))
+            snprintf(s_vcf[s_nvcf++].name, sizeof s_vcf[0].name, "%s", e->d_name);
+    closedir(d);
+}
+
+static void import_commit_cb(lv_event_t *ev)
+{
+    (void)ev;
+    os_haptic_click();
+    int added = 0;
+    for (int i = 0; i < s_nincoming && s_count < MAX_CONTACTS; i++) {
+        bool dup = false;
+        for (int k = 0; k < s_count && !dup; k++)
+            dup = vcard_same_person(&s_book[k], &s_incoming[i]);
+        if (dup) continue;
+        s_book[s_count++] = s_incoming[i];
+        added++;
+    }
+    sort_book();
+    if (added) { s_dirty = true; book_save(); }
+
+    free(s_incoming);
+    s_incoming = NULL;
+    s_nincoming = 0;
+    os_view_pop();                 /* the summary */
+    os_view_pop();                 /* the file list */
+}
+
+static void import_cancel_cb(lv_event_t *ev)
+{
+    (void)ev;
+    free(s_incoming);
+    s_incoming = NULL;
+    s_nincoming = 0;
+    os_view_pop();
+}
+
+static void summary_create(lv_obj_t *root)
+{
+    column_root(root);
+    scrollable(root);
+
+    caption(root, s_picked, 0xe6edf3);
+
+    char line[96];
+    snprintf(line, sizeof line, T(K_SUM_NEW), s_new);
+    caption(root, line, 0x2f9e44);
+    if (s_dup) {
+        snprintf(line, sizeof line, T(K_SUM_DUP), s_dup);
+        caption(root, line, 0x8a949e);
+    }
+    if (s_skipped) {
+        snprintf(line, sizeof line, T(K_SUM_SKIP), s_skipped);
+        caption(root, line, 0x8a949e);
+    }
+    if (s_photos) {
+        snprintf(line, sizeof line, T(K_SUM_PHOTO), s_photos);
+        caption(root, line, 0xe8590c);
+    }
+
+    /* Said plainly, because this screen exists so the answer can still be no. */
+    caption(root, T(K_SUM_ASK), 0x6e7681);
+
+    lv_obj_t *row = flat_row(root);
+    lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(row, 10, LV_PART_MAIN);
+    lv_obj_t *c = wide_btn(row, T(K_CANCEL), 0x30363d, import_cancel_cb, NULL);
+    lv_obj_set_flex_grow(c, 1);
+    lv_obj_set_width(c, LV_SIZE_CONTENT);
+    if (s_new > 0) {
+        lv_obj_t *g = wide_btn(row, T(K_IMPORT), 0x2f9e44, import_commit_cb, NULL);
+        lv_obj_set_flex_grow(g, 1);
+        lv_obj_set_width(g, LV_SIZE_CONTENT);
+    }
+}
+
+static void pick_cb(lv_event_t *ev)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(ev);
+    if (i < 0 || i >= s_nvcf) return;
+    os_haptic_click();
+
+    char path[288];
+    snprintf(path, sizeof path, "/sdcard/%s", s_vcf[i].name);
+    snprintf(s_picked, sizeof s_picked, "%s", s_vcf[i].name);
+
+    char *buf = big_alloc(FILE_MAX);
+    if (!buf) return;
+    FILE *f = fopen(path, "rb");
+    size_t n = f ? fread(buf, 1, FILE_MAX, f) : 0;
+    if (f) fclose(f);
+
+    free(s_incoming);
+    s_incoming = big_alloc(sizeof(vcard_t) * MAX_CONTACTS);
+    s_nincoming = 0;
+    s_new = s_dup = s_photos = s_skipped = 0;
+    if (s_incoming && n)
+        s_nincoming = vcard_parse(buf, n, s_incoming, MAX_CONTACTS, &s_photos);
+
+    /* What the file claimed to hold, against what came back. The difference is
+     * cards with nothing to file them under, and saying so is the difference
+     * between "23 of 25" and quietly importing 23. */
+    int cards = 0;
+    for (size_t k = 0; k + 11 <= n; k++)
+        if (strncasecmp(buf + k, "BEGIN:VCARD", 11) == 0) cards++;
+    if (cards > s_nincoming) s_skipped = cards - s_nincoming;
+    free(buf);
+
+    /* Counted against the book AND against each other, so a file listing the
+     * same person twice does not report two new ones and then add one. */
+    for (int k = 0; k < s_nincoming; k++) {
+        bool dup = false;
+        for (int j = 0; j < s_count && !dup; j++)
+            dup = vcard_same_person(&s_book[j], &s_incoming[k]);
+        for (int j = 0; j < k && !dup; j++)
+            dup = vcard_same_person(&s_incoming[j], &s_incoming[k]);
+        if (dup) s_dup++; else s_new++;
+    }
+
+    static os_view_t v;
+    v.title = T(K_IMPORT_TITLE);
+    v.on_create = summary_create;
+    v.on_destroy = NULL;
+    os_view_push(&v);
+}
+
+static void import_create(lv_obj_t *root)
+{
+    column_root(root);
+    scrollable(root);
+    scan_card();
+
+    if (s_nvcf == 0) { caption(root, T(K_NO_VCF), 0x8a949e); return; }
+    for (int i = 0; i < s_nvcf; i++)
+        wide_btn(root, s_vcf[i].name, 0x161b22, pick_cb, (void *)(intptr_t)i);
+}
+
+static void import_cb(lv_event_t *ev)
+{
+    (void)ev;
+    os_haptic_click();
+    static os_view_t v;
+    v.title = T(K_IMPORT_TITLE);
+    v.on_create = import_create;
+    v.on_destroy = NULL;
+    os_view_push(&v);
+}
+
+/* --- the list ------------------------------------------------------------- */
+
+static void row_open_cb(lv_event_t *ev)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(ev);
+    os_haptic_click();
+    push_detail(i);
+}
+
+static void row_delete_cb(lv_event_t *ev)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(ev);
+    if (i < 0 || i >= s_count) return;
+    os_haptic_click();
+    os_swipe_close_open();
+    memmove(&s_book[i], &s_book[i + 1], sizeof(vcard_t) * (size_t)(s_count - i - 1));
+    s_count--;
+    s_dirty = true;
+    book_save();
+    show_list();
+}
+
+static void build_row(lv_obj_t *parent, int index, void *user)
+{
+    (void)user;
+    if (index < 0 || index >= s_count) return;
+    const vcard_t *c = &s_book[index];
+
+    lv_obj_t *row = os_swipe_row_create(parent, row_delete_cb, row_open_cb,
+                                        (void *)(intptr_t)index);
+    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
+    lv_obj_set_style_border_color(row, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(row, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(row, 2, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(row, 10, LV_PART_MAIN);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+
+    avatar(row, c, 38);
+
+    lv_obj_t *text = lv_obj_create(row);
+    lv_obj_set_height(text, LV_SIZE_CONTENT);
+    /* Width comes from flex_grow. Setting LV_SIZE_CONTENT as well makes the
+     * labels' LV_PCT(100) resolve against a parent whose width depends on
+     * them -- circular, and the long name clips instead of eliding. */
+    lv_obj_set_width(text, 0);
+    lv_obj_set_flex_grow(text, 1);
+    lv_obj_set_style_bg_opa(text, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(text, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(text, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN);
+    lv_obj_remove_flag(text, LV_OBJ_FLAG_SCROLLABLE);
+    /* The row itself is what LVGL must hit-test, not the labels inside it. */
+    lv_obj_remove_flag(text, LV_OBJ_FLAG_CLICKABLE);
+
+    char disp[VCARD_NAME_MAX * 2];
+    vcard_display_name(c, disp, sizeof disp);
+    lv_obj_t *n = lv_label_create(text);
+    lv_label_set_text(n, disp[0] ? disp : T(K_UNNAMED));
+    lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(n, LV_PCT(100));
+    lv_obj_set_style_text_color(n, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+    const char *sub = c->org[0] ? c->org
+                    : c->ntel   ? c->tel[0].value
+                    : c->nemail ? c->email[0].value : NULL;
+    if (sub && strcmp(sub, disp) == 0) sub = NULL;   /* not the name twice */
+    if (sub) {
+        lv_obj_t *s = lv_label_create(text);
+        lv_label_set_text(s, sub);
+        lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(s, LV_PCT(100));
+        lv_obj_set_style_text_color(s, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    }
+}
+
+static void new_cb(lv_event_t *ev)
+{
+    (void)ev;
+    os_haptic_click();
+    memset(&s_edit, 0, sizeof s_edit);
+    s_edit_is_new = true;
+    s_open = -1;
+    push_editor();
+}
+
+static void show_list(void)
+{
+    os_swipe_close_open();
+    lv_obj_clean(s_root);
+    s_list = NULL;
+
+    lv_obj_t *bar = flat_row(s_root);
+    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *title = lv_label_create(bar);
+    lv_label_set_text(title, T(K_NAME));
+    lv_obj_set_style_text_color(title, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+    lv_obj_t *btns = flat_row(bar);
+    lv_obj_set_width(btns, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_column(btns, 8, LV_PART_MAIN);
+    icon_btn(btns, AETHER_SYM_SDCARD, 0x30363d, import_cb, true);
+    icon_btn(btns, LV_SYMBOL_PLUS, 0x4c8dff, new_cb, false);
+
+    if (!os_store_ready()) { caption(s_root, T(K_NOSTORE), 0xe5484d); return; }
+
+    if (s_count == 0) {
+        lv_obj_t *e = caption(s_root, T(K_EMPTY), 0x8a949e);
+        lv_obj_set_style_pad_top(e, 40, LV_PART_MAIN);
+        return;
+    }
+    s_list = os_list_create(s_root);
+    os_list_set(s_list, s_count, build_row, NULL);
+}
+
+/* --- app ------------------------------------------------------------------ */
+
+static void on_create(lv_obj_t *root)
+{
+    s_root = root;
+    s_open = -1;
+    column_root(root);
+    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+
+    if (!s_book) s_book = big_alloc(sizeof(vcard_t) * MAX_CONTACTS);
+    book_load();
+    show_list();
+}
+
+/* The detail view can edit or the editor can add, and both change the order.
+ * Without this the list behind them is the one from before. */
+static void on_resume(void) { if (s_root) show_list(); }
+
+static void on_destroy(void)
+{
+    os_swipe_close_open();
+    os_input_hide();
+    if (s_dirty) book_save();
+    free(s_incoming);
+    s_incoming = NULL;
+    s_nincoming = 0;
+    /* The book itself is kept: it is the app's data, not the screen's, and
+     * re-reading a 300 KB file on every open to rebuild what we already have
+     * is work for nothing. */
+    s_root = s_list = NULL;
+    s_open = -1;
+}
+
+static const char *name(void) { return T(K_NAME); }
+
+static const os_app_t APP = {
+    .id = "contacts",
+    .name = name,
+    .icon = AETHER_SYM_CONTACTS,
+    .color = 0x0c8599,
+    .on_create = on_create,
+    .on_destroy = on_destroy,
+    .on_resume = on_resume,
+};
+
+void app_contacts_register(void) { os_app_register(&APP); }

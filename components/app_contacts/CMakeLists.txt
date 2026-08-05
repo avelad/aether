@@ -1,0 +1,10 @@
+idf_component_register(
+    SRCS "app_contacts.c"
+    INCLUDE_DIRS "include"
+    REQUIRES assets lvgl__lvgl os_core os_i18n os_input os_list os_swipe
+             os_haptic os_store os_codeview vcard
+)
+
+# String tables from i18n/<PREFIX>/*.json, regenerated on every build.
+include("${CMAKE_SOURCE_DIR}/cmake/aether_i18n.cmake")
+aether_i18n_generate(${COMPONENT_LIB})
