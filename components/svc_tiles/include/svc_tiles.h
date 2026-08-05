@@ -50,6 +50,20 @@ void svc_tiles_request(int z, int x, int y);
  * were queued. */
 int svc_tiles_prefetch(int z, int x0, int y0, int x1, int y1);
 
+/* Throw away queued tiles for zoom levels outside [z_lo, z_hi]. Returns how
+ * many went.
+ *
+ * The queue is fed by whatever is missing on screen, and zooming out from 14 to
+ * 5 walks through nine levels, each of which queues a screenful. Nothing used
+ * to remove them, so the worker went on fetching a view nobody was looking at —
+ * at a quarter of a second per tile, that is minutes of somebody else's
+ * bandwidth and a cardful of tiles for a zoom level already left behind.
+ *
+ * Only the caller knows what is still wanted, which is why the service cannot
+ * do this by itself. A tile already being fetched is not interrupted: it is one
+ * request, and cancelling mid-transfer buys nothing but a partial file. */
+int svc_tiles_retain_zoom(int z_lo, int z_hi);
+
 void     svc_tiles_stats(tiles_stats_t *out);
 /* Bumps whenever a tile lands, so the map knows to redraw. */
 uint32_t svc_tiles_generation(void);

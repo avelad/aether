@@ -153,6 +153,29 @@ int svc_tiles_prefetch(int z, int x0, int y0, int x1, int y1)
     return n;
 }
 
+int svc_tiles_retain_zoom(int z_lo, int z_hi)
+{
+    if (z_lo > z_hi) return 0;
+    lock();
+    /* Compacted in place: walk the ring, keep what is wanted, and rewrite the
+     * queue from the head. Cheaper and simpler than shuffling on each removal,
+     * and the order of what survives is preserved. */
+    job_t keep[QUEUE_MAX];
+    int n = 0;
+    for (int i = 0; i < s_len; i++) {
+        const job_t *j = &s_queue[(s_head + i) % QUEUE_MAX];
+        if (j->z >= z_lo && j->z <= z_hi) keep[n++] = *j;
+    }
+    int dropped = s_len - n;
+    for (int i = 0; i < n; i++) s_queue[i] = keep[i];
+    s_head = 0;
+    s_tail = n % QUEUE_MAX;
+    s_len = n;
+    s_stats.pending = s_len;
+    unlock();
+    return dropped;
+}
+
 /* --- fetching --- */
 
 static void mkdir_p(const char *path)

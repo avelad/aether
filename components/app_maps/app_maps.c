@@ -610,6 +610,15 @@ static void draw(void)
     int vh = lv_obj_get_height(s_stage);
     if (vw <= 0 || vh <= 0) return;
 
+    /* Anything still queued for a zoom level we have left is no longer wanted.
+     * Zooming from 14 out to 5 walks through nine levels and each one queues a
+     * screenful; nothing dropped them, so the worker went on fetching views
+     * nobody was looking at, a quarter of a second apiece.
+     *
+     * The window is this level and the next, because that is exactly what the
+     * download button queues -- a deliberate prefetch must survive a redraw. */
+    svc_tiles_retain_zoom(s_zoom, s_zoom + 1);
+
     double cx = lon_to_tilex(s_lon, s_zoom);
     double cy = lat_to_tiley(s_lat, s_zoom);
 

@@ -237,7 +237,18 @@ static void check_scroll(lv_obj_t *o, const char *where, int depth)
         int32_t below = lv_obj_get_scroll_bottom(o);
         /* A container big enough to be a screen area, with real content past its
          * bottom edge. The threshold keeps shadows and one-pixel rounding out. */
-        if (w >= 200 && h >= 150 && below > 24 && lv_obj_get_child_count(o) > 0) {
+        /* A surface that PANS is not a surface that scrolls, and a map is the
+         * one in this OS. Its tiles are placed by absolute position and the
+         * ones at the edge hang past the viewport by design -- LVGL clips them,
+         * the drag handler moves them, and making the container scrollable
+         * would put a scroll gesture in a fight with the pan (APP-PATTERN §4,
+         * which Maps already lost once).
+         *
+         * This only started firing when the simulator got a network and the map
+         * finally had tiles to draw. Silence before that was the check having
+         * nothing to look at, not the check passing. */
+        bool pans = !lv_obj_has_flag(o, LV_OBJ_FLAG_GESTURE_BUBBLE);
+        if (w >= 200 && h >= 150 && below > 24 && lv_obj_get_child_count(o) > 0 && !pans) {
             if (!lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE)) {
                 /* THE bug: content below the fold and no way to reach it. Not
                  * flagged scrollable, so the old check skipped it entirely —
