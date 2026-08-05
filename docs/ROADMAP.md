@@ -992,6 +992,60 @@ it for "connect".
   > Still to come: filters, the identity cache, `svc_trackers` and the alert, and
   > then everything that needs hardware.
 
+- **A "Red" app — who is on this network. Analysed, viable, not committed.**
+  A host list for the LAN: address, name, MAC, vendor, round-trip time, and how
+  the host answered. Plus ping and traceroute against anything, local or not.
+
+  **What made it look worth doing.** The pieces are mostly already here.
+  `vendor_db_oui()` names a maker from a MAC and is host-tested. `esp_ping`
+  ships with ESP-IDF 5.5.4, takes a configurable TTL — which is a traceroute —
+  and reports the reply's TTL and round-trip time. `etharp_get_entry()` walks
+  lwIP's ARP cache, so the MAC of anything on the segment is readable without
+  sending a packet for it. Verified in 5.5.4, not assumed.
+
+  **What the fields are actually worth**, since the obvious list does not
+  survive contact:
+  - *Hostname* is the second most valuable field after the address, because
+    `192.168.1.35` says nothing. It comes from mDNS (which is what names Macs,
+    printers and everything domestic), reverse DNS (works when the router
+    resolves its own DHCP leases) or NetBIOS. **mDNS is not a dependency today.**
+  - *MAC and vendor* are only true for the local segment — anything routed
+    returns the router's MAC — and a phone with a randomised MAC has no vendor.
+    Both need saying on screen or the field lies.
+  - *"Up/down"* is redundant: being in the list IS up. What is worth showing is
+    HOW it answered — ARP, ICMP or TCP — because a host that answers ARP and not
+    ICMP exists and has a firewall, and that is information.
+  - *OS guess* is the one to refuse in its usual form. Real fingerprinting needs
+    crafted packets and a signature database of megabytes. The honest version is
+    the TTL bucket — 64 Linux, 128 Windows, 255 network gear — which is a hint,
+    is defeated by hop count, and must be labelled as one or dropped. Same rule
+    as the opaque RRULE and the carried Wi-Fi band: do not guess in a field that
+    reads like a fact.
+  - Missing from the obvious list and worth more than the OS guess: **open ports
+    from a short fixed set** (631 open is a printer), **advertised mDNS
+    services** (better still — the device saying what it is instead of us
+    inferring), first/last seen for consistency with `scan_table`, and marking
+    the gateway and ourselves.
+
+  **No LAN topology.** On one L2 segment there is nothing to draw: everything is
+  one hop away and the switches are invisible. A star with the router in the
+  middle is decoration. Traceroute IS real topology — a path is genuinely linear
+  and draws itself as a list of hops — so that is where the idea belongs.
+
+  **Two things to settle before building.** An active sweep is different in kind
+  from what this OS does today: the Wi-Fi and BLE scanners are passive, and a
+  host sweep sends packets to machines that did not ask, which trips an IDS on
+  any corporate network. Default to the network we are actually on, derived from
+  address and mask with no free-range field, and say so the first time. And it
+  is Ethernet-only until Phase 5 gives the co-processor Wi-Fi station mode, so
+  the honest promise is "plug in and look", not "walk into a café and scan".
+
+  IPv6 is out: NDP discovery is a different mechanism and half-doing it is worse
+  than saying no. Shape would follow the house pattern — `net_scan` pure C and
+  host-tested, `svc_netscan` owning the sweep so it survives leaving the app,
+  `app_net` for the screens. Roughly a Contacts-sized tranche; traceroute is the
+  part with the edges.
+
 - Meshtastic PKC DMs, multi-channel, telemetry (Phase 5 v2).
 - **Keyboard accessory RF apps:** the physical keyboard itself lands in Phase 1; still backlog are
   the RF apps it unlocks on the base board — **sub-GHz (CC1101)**, **2.4 GHz (nRF24L01)**, and NFC
