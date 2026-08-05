@@ -1,5 +1,6 @@
 {
   "T_APS": "AP",
+  "T_BAND_ALL": "Tutte",
   "T_BEST": "Canali migliori",
   "T_CHANNEL": "canale",
   "T_COUNT_FMT": "%d reti",
@@ -9,6 +10,7 @@
   "T_NAME": "Wi-Fi",
   "T_NOW": "adesso",
   "T_OPEN_WARN": "rete aperta",
+  "T_RATE_OCC": "In 5 GHz questo conta l'occupazione: i canali da 20 MHz non si sovrappongono, e un blocco più ampio non è nei dati.",
   "T_SECURITY": "Sicurezza",
   "T_TAB_CHAN": "Canali",
   "T_TAB_LIST": "Reti",

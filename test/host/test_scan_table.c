@@ -338,7 +338,8 @@ static void net_obs(scan_net_table_t *t, uint8_t id, const char *ssid,
                     uint8_t ch, scan_auth_t auth, int8_t rssi, uint32_t ms)
 {
     uint8_t b[6]; mk_addr(b, id);
-    scan_net_observe(t, b, ssid, ch, SCAN_SEC_NONE, auth, SCAN_PHY_11N, rssi, 1.0f, ms);
+    scan_net_observe(t, b, ssid, ch, SCAN_BAND_UNKNOWN, SCAN_SEC_NONE, auth,
+                     SCAN_PHY_11N, rssi, 1.0f, ms);
 }
 
 static void test_networks(void)
@@ -358,14 +359,14 @@ static void test_networks(void)
     /* PHY capabilities accumulate rather than replace: different beacons from
      * the same AP advertise different subsets. */
     uint8_t b[6]; mk_addr(b, 1);
-    scan_net_observe(&t, b, "MOVISTAR_A4F2", 1, SCAN_SEC_NONE, SCAN_AUTH_WPA2_PSK,
+    scan_net_observe(&t, b, "MOVISTAR_A4F2", 1, SCAN_BAND_UNKNOWN, SCAN_SEC_NONE, SCAN_AUTH_WPA2_PSK,
                      SCAN_PHY_11AX, -45, 1.0f, 2000);
     ieq(t.e[0].phy, SCAN_PHY_11N | SCAN_PHY_11AX, "PHY bits accumulate");
     ieq((long)t.n, 3, "and no duplicate row");
 
     /* Control bytes in an SSID reach a screen and a log. */
     uint8_t c[6]; mk_addr(c, 4);
-    scan_net_observe(&t, c, "bad\x1b[2Jname", 1, SCAN_SEC_NONE, SCAN_AUTH_OPEN,
+    scan_net_observe(&t, c, "bad\x1b[2Jname", 1, SCAN_BAND_UNKNOWN, SCAN_SEC_NONE, SCAN_AUTH_OPEN,
                      0, -50, 1.0f, 1000);
     CHECK(strchr(t.e[3].ssid, 0x1b) == NULL, "escape byte scrubbed from SSID");
 
@@ -374,7 +375,8 @@ static void test_networks(void)
     memset(long_ssid, 'x', sizeof long_ssid - 1);
     long_ssid[sizeof long_ssid - 1] = '\0';
     uint8_t d[6]; mk_addr(d, 5);
-    scan_net_observe(&t, d, long_ssid, 1, SCAN_SEC_NONE, SCAN_AUTH_OPEN, 0, -50, 1.0f, 1000);
+    scan_net_observe(&t, d, long_ssid, 1, SCAN_BAND_UNKNOWN, SCAN_SEC_NONE,
+                     SCAN_AUTH_OPEN, 0, -50, 1.0f, 1000);
     ieq((long)strlen(t.e[4].ssid), SCAN_SSID_MAX - 1, "SSID clamped to 32 octets");
 }
 
@@ -529,8 +531,44 @@ static void test_company_survives(void)
     CHECK(e && !e->has_company, "a device with no manufacturer data has no company");
 }
 
+
+/* --- bands ---------------------------------------------------------------- */
+
+static void test_band(void)
+{
+    /* Inference, for a source that gives no band. The boundaries are the ones
+     * the regulators drew, not ones we picked. */
+    CHECK(scan_band_from_channel(1) == SCAN_BAND_2G4, "channel 1 is 2.4 GHz");
+    CHECK(scan_band_from_channel(13) == SCAN_BAND_2G4, "channel 13 is 2.4 GHz");
+    CHECK(scan_band_from_channel(14) == SCAN_BAND_2G4, "channel 14 is 2.4 GHz (Japan)");
+    CHECK(scan_band_from_channel(36) == SCAN_BAND_5G, "channel 36 is 5 GHz");
+    CHECK(scan_band_from_channel(165) == SCAN_BAND_5G, "channel 165 is 5 GHz");
+    CHECK(scan_band_from_channel(20) == SCAN_BAND_UNKNOWN,
+          "channel 20 belongs to no band and is not guessed at");
+
+    scan_net_table_t t;
+    scan_net_reset(&t);
+    uint8_t a[6] = {1, 2, 3, 4, 5, 6}, b[6] = {1, 2, 3, 4, 5, 7};
+
+    /* A source that says nothing gets the inference. */
+    scan_net_observe(&t, a, "inferida", 36, SCAN_BAND_UNKNOWN, SCAN_SEC_NONE,
+                     SCAN_AUTH_OPEN, 0, -50, 1.0f, 1000);
+    CHECK(t.e[0].band == SCAN_BAND_5G, "an unstated band is inferred from the channel");
+
+    /* A source that knows wins — which is the whole reason the field exists.
+     * Channel 1 on 6 GHz would infer as 2.4, and the record must not. */
+    scan_net_observe(&t, b, "declarada", 1, SCAN_BAND_6G, SCAN_SEC_NONE,
+                     SCAN_AUTH_OPEN, 0, -50, 1.0f, 1000);
+    CHECK(t.e[1].band == SCAN_BAND_6G,
+          "a stated band beats the inference, which is what makes 6 GHz possible");
+
+    CHECK(strcmp(scan_band_label(SCAN_BAND_2G4), "2,4 GHz") == 0, "2.4 reads back");
+    CHECK(scan_band_label(SCAN_BAND_UNKNOWN) == NULL, "an unknown band has no label");
+}
+
 int main(void)
 {
+    test_band();
     printf("scan_table host tests\n");
     test_dedup();
     test_smoothing_and_fields();

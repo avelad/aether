@@ -56,6 +56,46 @@ static lv_timer_t *s_tick;
 static view_t      s_view = VIEW_LIST;
 static bool        s_was_wide;
 
+/* Which band the screen is about. Shared by the list, the graph and the
+ * rating on purpose: they are three views of ONE dataset, and letting the
+ * list say 5 GHz while the graph draws 2.4 would make the colour key between
+ * them a lie. SCAN_BAND_UNKNOWN means "all", which is the only sensible
+ * setting for a list and an impossible one for an axis. */
+static scan_band_t s_pick = SCAN_BAND_UNKNOWN;
+
+/* Which bands are actually on screen, as a bitmask of 1<<scan_band_t. */
+static unsigned bands_present(void)
+{
+    const scan_net_table_t *t = svc_scan_networks();
+    unsigned m = 0;
+    for (size_t i = 0; i < t->n; i++) m |= 1u << t->e[i].band;
+    return m & ~(1u << SCAN_BAND_UNKNOWN);
+}
+
+static int band_count(void)
+{
+    unsigned m = bands_present();
+    int n = 0;
+    while (m) { n += (int)(m & 1u); m >>= 1; }
+    return n;
+}
+
+/* The band an axis should be drawn in: the chosen one, or the only one there
+ * is. An axis cannot show "all" -- 2.4 GHz beside 5 GHz is 3% of the width. */
+static scan_band_t axis_band(void)
+{
+    if (s_pick != SCAN_BAND_UNKNOWN) return s_pick;
+    unsigned m = bands_present();
+    for (int b = SCAN_BAND_2G4; b <= SCAN_BAND_6G; b++)
+        if (m & (1u << b)) return (scan_band_t)b;
+    return SCAN_BAND_2G4;
+}
+
+static bool row_in_band(const scan_net_t *w)
+{
+    return s_pick == SCAN_BAND_UNKNOWN || w->band == s_pick;
+}
+
 /* One colour per network, assigned by table position so a given AP keeps its
  * colour between the channel graph and the time graph. Without that the two
  * graphs cannot be read together. */
@@ -145,13 +185,64 @@ static void footnote(lv_obj_t *parent, const char *text)
 
 /* ------------------------------------------------------------ view: list */
 
+/* The band picker. Only drawn when more than one band is on screen: with a
+ * single band it would be a control with one useful setting, and the app looks
+ * exactly as it did before 5 GHz ever arrived. */
+static void band_pick_cb(lv_event_t *ev)
+{
+    s_pick = (scan_band_t)(intptr_t)lv_event_get_user_data(ev);
+    os_haptic_click();
+    build_body();
+}
+
+static void band_chips(lv_obj_t *parent)
+{
+    if (band_count() < 2) return;
+
+    lv_obj_t *r = plain(parent);
+    lv_obj_set_width(r, LV_PCT(100));
+    lv_obj_set_height(r, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(r, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(r, 6, LV_PART_MAIN);
+
+    unsigned m = bands_present();
+    /* "All" only where an axis is not being drawn. The graph and the rating
+     * need one band; the list is happy with every one at once. */
+    bool allow_all = (s_view == VIEW_LIST);
+
+    for (int b = allow_all ? SCAN_BAND_UNKNOWN : SCAN_BAND_2G4; b <= SCAN_BAND_6G; b++) {
+        if (b != SCAN_BAND_UNKNOWN && !(m & (1u << b))) continue;
+        const char *txt = (b == SCAN_BAND_UNKNOWN) ? T(T_BAND_ALL)
+                                                   : scan_band_label((scan_band_t)b);
+        bool on = (b == SCAN_BAND_UNKNOWN) ? (s_pick == SCAN_BAND_UNKNOWN)
+                                           : (axis_band() == b && s_pick != SCAN_BAND_UNKNOWN);
+        if (!allow_all && b == axis_band()) on = true;
+
+        lv_obj_t *c = lv_button_create(r);
+        lv_obj_set_height(c, 30);
+        lv_obj_set_style_radius(c, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(c, lv_color_hex(on ? 0x1f6feb : 0x161b22), LV_PART_MAIN);
+        lv_obj_set_style_border_color(c, lv_color_hex(0x30363d), LV_PART_MAIN);
+        lv_obj_set_style_border_width(c, on ? 0 : 1, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(c, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(c, band_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)b);
+        lv_obj_t *l = lv_label_create(c);
+        lv_label_set_text(l, txt ? txt : "?");
+        lv_obj_set_style_text_color(l, lv_color_hex(on ? 0xffffff : 0x8a949e), LV_PART_MAIN);
+        lv_obj_center(l);
+    }
+}
+
 static void view_list(lv_obj_t *parent)
 {
     const scan_net_table_t *t = svc_scan_networks();
     if (t->n == 0) { footnote(parent, T(T_EMPTY)); return; }
+    band_chips(parent);
 
     for (size_t i = 0; i < t->n; i++) {
         const scan_net_t *w = &t->e[i];
+        if (!row_in_band(w)) continue;
 
         lv_obj_t *row = plain(parent);
         lv_obj_set_width(row, LV_PCT(100));
@@ -218,9 +309,20 @@ static void view_list(lv_obj_t *parent)
 
         snprintf(buf, sizeof buf, "%d dBm", (int)(w->rssi.value - 0.5f));
         right_label(right, buf, w->rssi.value > -60.0f ? 0x3fb950 : 0xe6edf3);
+        /* The band beside the channel ONLY when there is more than one on
+         * screen: channel 36 and channel 6 are not comparable numbers and the
+         * list is where they sit together. With a single band the header
+         * already names it, and repeating it on every row wrapped the column
+         * onto two lines to say nothing. */
         snprintf(buf, sizeof buf, "%s %d", T(T_CHANNEL), w->channel);
         lv_obj_t *ch = right_label(right, buf, 0x6b7480);
         lv_obj_set_style_pad_top(ch, 3, LV_PART_MAIN);
+        /* On its own line, not appended: the column is 104 px and
+         * "canal 100 · 5 GHz" wrapped onto two of them anyway — so it may as
+         * well wrap where it was meant to. */
+        const char *bl = band_count() > 1 ? scan_band_label((scan_band_t)w->band)
+                                          : NULL;
+        if (bl) right_label(right, bl, 0x6b7480);
     }
 }
 
@@ -245,11 +347,23 @@ static void draw_channels(lv_event_t *ev)
     /* dBm -> y. -30 at the top, -95 at the baseline. */
     const int top = -30, bot = -95;
     #define YOF(dbm) (y1 - (int32_t)(((float)((dbm) - bot) / (float)(top - bot)) * (float)h))
-    /* channel -> x. The domain runs from -1.5 to 15.5, not 0 to 14: a 22 MHz
-     * channel is 2.2 channels wide and a bonded block 4.4, so channel 1's lower
-     * skirt reaches -1.2 and channel 13's upper one reaches 15.2. Mapping only
-     * 0..14 clipped both of them flat against the axis. */
-    #define XOF(chf) (x0 + (int32_t)(((float)(chf) + 1.5f) / 17.0f * (float)w))
+    /* channel -> x, over the domain of the band being drawn.
+     *
+     * 2.4 GHz runs from -1.5 to 15.5, not 0 to 14: a 22 MHz channel is 2.2
+     * channels wide and a bonded block 4.4, so channel 1's lower skirt reaches
+     * -1.2 and channel 13's upper one reaches 15.2. Mapping only 0..14 clipped
+     * both of them flat against the axis.
+     *
+     * 5 GHz runs 32..177 in steps of 4, so the same skirt is a fifth of a
+     * channel number rather than two — the arcs are narrow and separated, which
+     * is what a band with non-overlapping 20 MHz channels actually looks like.
+     *
+     * One band at a time, and not by preference: 2.4 GHz beside 5 GHz on one
+     * axis is 3% of the width, which is a chart nobody can read. */
+    const scan_band_t drawn = axis_band();
+    const float dom_lo = (drawn == SCAN_BAND_5G) ? 30.0f : -1.5f;
+    const float dom_hi = (drawn == SCAN_BAND_5G) ? 179.0f : 15.5f;
+    #define XOF(chf) (x0 + (int32_t)((((float)(chf) - dom_lo) / (dom_hi - dom_lo)) * (float)w))
 
     lv_draw_line_dsc_t grid;
     lv_draw_line_dsc_init(&grid);
@@ -279,30 +393,44 @@ static void draw_channels(lv_event_t *ev)
     grid.p2.x = (float)x1; grid.p2.y = (float)y1;
     lv_draw_line(layer, &grid);
 
-    for (int ch = 1; ch <= 13; ch += 2) {
+    const int tick_lo   = (drawn == SCAN_BAND_5G) ? 36 : 1;
+    const int tick_hi   = (drawn == SCAN_BAND_5G) ? 165 : 13;
+    const int tick_step = (drawn == SCAN_BAND_5G) ? 16 : 2;
+    for (int ch = tick_lo; ch <= tick_hi; ch += tick_step) {
         lv_draw_label_dsc_t lab;
         lv_draw_label_dsc_init(&lab);
-        static char tmp[4];
+        static char tmp[16];
         snprintf(tmp, sizeof tmp, "%d", ch);
         lab.text = tmp;
         lab.font = &aether_font_16;
         lab.color = lv_color_hex(0x8a949e);
         lab.align = LV_TEXT_ALIGN_CENTER;
-        lv_area_t la = { XOF(ch) - 12, y1 + 4, XOF(ch) + 12, y1 + 22 };
+        /* +-20, not +-12: a 5 GHz channel is three digits and 24 px of box
+         * turned 100 into "10". */
+        lv_area_t la = { XOF(ch) - 20, y1 + 4, XOF(ch) + 20, y1 + 22 };
         lv_draw_label(layer, &lab, &la);
     }
 
     const scan_net_table_t *t = svc_scan_networks();
     for (size_t i = 0; i < t->n; i++) {
         const scan_net_t *n = &t->e[i];
-        if (scan_chan_center_mhz(n->channel) == 0) continue;
+        if (n->band != drawn) continue;
 
-        /* Half-width in channel units: 22 MHz is 2.2 channels, a bonded 44 MHz
-         * block is 4.4, and the block's centre shifts to the secondary's side. */
+        /* Half-width in CHANNEL NUMBERS, which is not the same thing in both
+         * bands: on 2.4 GHz the numbers are 5 MHz apart so 22 MHz is 2.2 of
+         * them, while on 5 GHz they are 20 MHz apart so the same 20 MHz channel
+         * is 1.0. Using the 2.4 figure on a 5 GHz axis would draw every network
+         * four times too wide and invent overlap that is not there.
+         *
+         * 80 and 160 MHz are not drawn: `sec` can only say "HT40, above or
+         * below", so a wider channel appears as its primary. Narrower than the
+         * truth, never wider — the error a spectrum view can afford. */
         float centre = (float)n->channel;
-        float half   = 2.2f;
-        if (n->sec == SCAN_SEC_ABOVE) { centre += 2.0f; half = 4.4f; }
-        else if (n->sec == SCAN_SEC_BELOW) { centre -= 2.0f; half = 4.4f; }
+        float half   = (drawn == SCAN_BAND_5G) ? 1.0f : 2.2f;
+        float bond   = (drawn == SCAN_BAND_5G) ? 2.0f : 4.4f;
+        float shift  = (drawn == SCAN_BAND_5G) ? 2.0f : 2.0f;
+        if (n->sec == SCAN_SEC_ABOVE) { centre += shift; half = bond; }
+        else if (n->sec == SCAN_SEC_BELOW) { centre -= shift; half = bond; }
 
         int32_t peak_y = YOF((int)n->rssi.value);
         if (peak_y < y0) peak_y = y0;
@@ -354,6 +482,7 @@ static void draw_channels(lv_event_t *ev)
 
 static void view_channels(lv_obj_t *parent)
 {
+    band_chips(parent);
     bool wide = lv_display_get_horizontal_resolution(NULL) >
                 lv_display_get_vertical_resolution(NULL);
 
@@ -464,23 +593,58 @@ static void view_time(lv_obj_t *parent)
 static void view_rating(lv_obj_t *parent)
 {
     const scan_net_table_t *t = svc_scan_networks();
+    band_chips(parent);
+    const scan_band_t drawn = axis_band();
 
-    /* scan_metrics wants only what the crowding maths needs. */
+    /* scan_metrics wants only what the crowding maths needs, and only from the
+     * band being rated: a 5 GHz network is not competition for channel 6. */
     scan_ap_t aps[SCAN_NET_MAX];
     size_t n = 0;
     for (size_t i = 0; i < t->n && n < SCAN_NET_MAX; i++) {
+        if (t->e[i].band != drawn) continue;
         aps[n].channel  = (int8_t)t->e[i].channel;
         aps[n].rssi     = (int8_t)t->e[i].rssi.value;
         aps[n].sec      = t->e[i].sec;
         n++;
     }
 
-    int rank[13];
-    /* Europe: channels 12 and 13 are legal here. A regulatory question the app
-     * answers, not scan_metrics. */
-    size_t ranked = scan_channel_rank(aps, n, true, rank, 13);
-
     char buf[96];
+    int rank[13];
+    size_t ranked = 0;
+
+    if (drawn == SCAN_BAND_5G) {
+        /* Occupancy, not overlap. On 2.4 GHz the score is about channels
+         * bleeding into their neighbours, which is that band's whole problem.
+         * On 5 GHz the 20 MHz channels do not overlap at all, and the one thing
+         * that WOULD overlap -- an 80 or 160 MHz block -- is not in the record,
+         * because `sec` can only say HT40. So this counts who is sitting where
+         * and says that is what it is doing. Scoring overlap we cannot see
+         * would be a number with nothing behind it. */
+        /* Counted off the TABLE, not off `aps`: scan_ap_t.channel is int8_t,
+         * which cannot hold 165 — it arrives as -91. scan_metrics is a 2.4 GHz
+         * crowding model and its record is sized for that band, so 5 GHz reads
+         * the numbers where they are still whole. The compiler caught this one
+         * before any pixel did. */
+        int used[256] = {0};
+        for (size_t i = 0; i < t->n; i++)
+            if (t->e[i].band == SCAN_BAND_5G) used[t->e[i].channel]++;
+        int best[3] = {0, 0, 0};
+        for (int c = 36; c <= 165; c += 4) {
+            for (int k = 0; k < 3; k++) {
+                if (best[k] && used[c] >= used[best[k]]) continue;
+                for (int j = 2; j > k; j--) best[j] = best[j - 1];
+                best[k] = c;
+                break;
+            }
+        }
+        ranked = (size_t)((best[0] ? 1 : 0) + (best[1] ? 1 : 0) + (best[2] ? 1 : 0));
+        rank[0] = best[0]; rank[1] = best[1]; rank[2] = best[2];
+    } else {
+        /* Europe: channels 12 and 13 are legal here. A regulatory question the
+         * app answers, not scan_metrics. */
+        ranked = scan_channel_rank(aps, n, true, rank, 13);
+    }
+
     snprintf(buf, sizeof buf, "%s: %d, %d, %d", T(T_BEST),
              ranked > 0 ? rank[0] : 0, ranked > 1 ? rank[1] : 0,
              ranked > 2 ? rank[2] : 0);
@@ -629,7 +793,14 @@ static void refresh(void)
     svc_scan_sort_networks(SCAN_SORT_SIGNAL);
     if (s_count) {
         char buf[48];
-        snprintf(buf, sizeof buf, T(T_COUNT_FMT), (int)svc_scan_networks()->n);
+        /* What is on SCREEN, not what is in the table: with the list filtered
+         * to 5 GHz, "12 networks" above two rows is a lie about the filter. */
+        const scan_net_table_t *nt = svc_scan_networks();
+        int shown = 0;
+        for (size_t i = 0; i < nt->n; i++)
+            if (s_view == VIEW_LIST ? row_in_band(&nt->e[i])
+                                    : nt->e[i].band == axis_band()) shown++;
+        snprintf(buf, sizeof buf, T(T_COUNT_FMT), shown);
         lv_label_set_text(s_count, buf);
     }
     if (s_band) lv_label_set_text(s_band, band_str());

@@ -136,9 +136,30 @@ scan_dev_t *scan_dev_observe(scan_dev_table_t *t,
 
 /* -------------------------------------------------------- Wi-Fi  observe */
 
+scan_band_t scan_band_from_channel(uint8_t channel)
+{
+    /* 1-14 is 2.4 GHz — and would also be 6 GHz on a radio that heard it,
+     * which is exactly why the band is carried and this is only the fallback.
+     * 32-177 is 5 GHz and unambiguous. Anything else we will not name. */
+    if (channel >= 1 && channel <= 14) return SCAN_BAND_2G4;
+    if (channel >= 32 && channel <= 177) return SCAN_BAND_5G;
+    return SCAN_BAND_UNKNOWN;
+}
+
+const char *scan_band_label(scan_band_t b)
+{
+    switch (b) {
+    case SCAN_BAND_2G4: return "2,4 GHz";
+    case SCAN_BAND_5G:  return "5 GHz";
+    case SCAN_BAND_6G:  return "6 GHz";
+    default:            return NULL;
+    }
+}
+
 scan_net_t *scan_net_observe(scan_net_table_t *t,
                              const uint8_t bssid[6], const char *ssid,
-                             uint8_t channel, scan_sec_t sec, scan_auth_t auth,
+                             uint8_t channel, scan_band_t band,
+                             scan_sec_t sec, scan_auth_t auth,
                              uint8_t phy, int8_t rssi, float alpha,
                              uint32_t now_ms)
 {
@@ -178,6 +199,9 @@ scan_net_t *scan_net_observe(scan_net_table_t *t,
     }
 
     e->channel = channel;
+    /* A source that knows wins; one that does not gets the inference. */
+    e->band = (uint8_t)(band != SCAN_BAND_UNKNOWN ? band
+                                                 : scan_band_from_channel(channel));
     e->sec     = (uint8_t)sec;
     e->auth    = (uint8_t)auth;
     e->phy    |= phy;              /* capabilities accumulate across beacons */

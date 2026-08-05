@@ -117,19 +117,35 @@ static void read_feed(uint32_t now_ms)
                 continue;
             }
             char ssid[SCAN_SSID_MAX] = {0};
-            int rssi = 0, ch = 0, sec = 0, auth = 0, phy = 0;
+            int rssi = 0, ch = 0, sec = 0, auth = 0, phy = 0, band = 0;
             if (field(line, 2, fld, sizeof fld)) rssi = atoi(fld);
             if (field(line, 3, fld, sizeof fld)) ch   = atoi(fld);
             if (field(line, 4, fld, sizeof fld)) sec  = atoi(fld);
             if (field(line, 5, fld, sizeof fld)) auth = atoi(fld);
             if (field(line, 6, fld, sizeof fld)) phy  = atoi(fld);
-            field(line, 7, ssid, sizeof ssid);
+            /* Field 7 is the band, added when the app learned to draw more than
+             * one. A feed written before that has the SSID there instead, so a
+             * value that is not a band code is treated as the SSID and the band
+             * is inferred from the channel — old feeds keep working. */
+            if (field(line, 7, fld, sizeof fld)) {
+                if (fld[0] >= '0' && fld[0] <= '3' && fld[1] == '\0') {
+                    band = atoi(fld);
+                    field(line, 8, ssid, sizeof ssid);
+                } else {
+                    snprintf(ssid, sizeof ssid, "%s", fld);
+                }
+            }
 
             if (auth < 0 || auth >= SCAN_AUTH_COUNT) auth = SCAN_AUTH_OPEN;
             if (sec < 0 || sec > SCAN_SEC_BELOW) sec = SCAN_SEC_NONE;
-            if (ch < 1 || ch > 14) continue;
+            /* Was `ch > 14`, which threw away every 5 GHz network before it
+             * reached the table. The app draws one band at a time now, so the
+             * only channels refused are the ones no band uses. */
+            if (ch < 1 || ch > 233) continue;
+            if (band < 0 || band > SCAN_BAND_6G) band = SCAN_BAND_UNKNOWN;
 
             scan_net_observe(&s_net, bssid, ssid[0] ? ssid : NULL, (uint8_t)ch,
+                             (scan_band_t)band,
                              (scan_sec_t)sec, (scan_auth_t)auth, (uint8_t)phy,
                              (int8_t)rssi, 0.25f, now_ms);
             continue;

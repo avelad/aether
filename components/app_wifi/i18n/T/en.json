@@ -1,5 +1,6 @@
 {
   "T_APS": "APs",
+  "T_BAND_ALL": "All",
   "T_BEST": "Best channels",
   "T_CHANNEL": "channel",
   "T_COUNT_FMT": "%d networks",
@@ -9,6 +10,7 @@
   "T_NAME": "Wi-Fi",
   "T_NOW": "now",
   "T_OPEN_WARN": "open network",
+  "T_RATE_OCC": "On 5 GHz this counts who is on each channel: 20 MHz channels do not overlap, and a wider block is not in the data.",
   "T_SECURITY": "Security",
   "T_TAB_CHAN": "Channels",
   "T_TAB_LIST": "Networks",

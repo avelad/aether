@@ -436,26 +436,38 @@ func scanWiFi() -> [String] {
     guard let nets = try? iface.scanForNetworks(withSSID: nil) else { return [] }
 
     var lines: [String] = []
-    var dropped = 0
     for n in nets {
         guard let ch = n.wlanChannel else { continue }
-        // The board this simulates has one band. A 5 GHz network cannot be
-        // drawn on a 1-13 axis and would make the channel rating meaningless,
-        // so it is counted and reported rather than silently mixed in.
-        guard ch.channelBand == .band2GHz else { dropped += 1; continue }
+        // Both bands go through. This used to drop everything but 2.4 GHz
+        // because the channel graph had a 1-13 axis and the rating would have
+        // been meaningless — both of which the app has since fixed by drawing
+        // one band at a time. Dropping real data to suit a chart was always
+        // the wrong way round.
+        //
+        // The band is SENT rather than left to be inferred: CoreWLAN knows it,
+        // and a channel number alone cannot express 6 GHz.
+        let band: Int
+        switch ch.channelBand {
+        case .band2GHz: band = 1
+        case .band5GHz: band = 2
+        default:        band = 0        // includes 6 GHz on radios that have it
+        }
 
         // CoreWLAN gives a width but not the secondary's side. Below channel 7
         // the secondary can only realistically sit above, and vice versa; this
         // is an inference and the feed says so.
         var sec = 0
         if ch.channelWidth == .width40MHz { sec = ch.channelNumber <= 7 ? 1 : 2 }
+        // 80 and 160 MHz are reported by CoreWLAN and NOT carried: `sec` can
+        // only say "HT40, above or below". A wider channel is drawn as its
+        // primary 20 MHz, which is narrower than the truth and never wider.
 
         // Rate flags are not exposed per network; 11n is implied by a 40 MHz
         // channel and nothing else can be claimed honestly.
         let phy = sec != 0 ? 0x04 : 0x00
 
         let ssid = (n.ssid ?? "").replacingOccurrences(of: "\t", with: " ")
-        lines.append("W\t\(n.bssid ?? "")\t\(n.rssiValue)\t\(ch.channelNumber)\t\(sec)\t\(authCode(n))\t\(phy)\t\(ssid)")
+        lines.append("W\t\(n.bssid ?? "")\t\(n.rssiValue)\t\(ch.channelNumber)\t\(sec)\t\(authCode(n))\t\(phy)\t\(band)\t\(ssid)")
     }
     return lines
 }

@@ -139,12 +139,38 @@ typedef struct {
 
 #define SCAN_SSID_MAX 33          /* 32 octets plus the terminator */
 
+/* Which band a network is in.
+ *
+ * Carried rather than derived, even though 2.4 and 5 CAN be told apart by
+ * channel number today (1-14 against 32+). Six GHz cannot: its channels are
+ * numbered 1..233 and collide head-on with 2.4's 1..14, so channel 1 would be
+ * ambiguous the day a radio that hears it turns up. The field costs one byte
+ * and it is the only thing that keeps that day from being a protocol change.
+ *
+ * A source that does not know still works: svc_scan infers 2.4 or 5 from the
+ * channel when the band arrives as UNKNOWN. */
+typedef enum {
+    SCAN_BAND_UNKNOWN = 0,
+    SCAN_BAND_2G4,
+    SCAN_BAND_5G,
+    SCAN_BAND_6G,
+} scan_band_t;
+
+/* The band a channel number implies, for a source that gives no band. Returns
+ * UNKNOWN rather than guessing when the number could be either. */
+scan_band_t scan_band_from_channel(uint8_t channel);
+
+/* "2,4 GHz", "5 GHz", "6 GHz", or NULL when unknown. Not localized: the unit
+ * is the unit in every language this OS speaks. */
+const char *scan_band_label(scan_band_t b);
+
 typedef struct {
     uint8_t   bssid[6];
     char      ssid[SCAN_SSID_MAX];
     bool      hidden;             /* beacon carried an empty SSID */
 
     uint8_t   channel;
+    uint8_t   band;               /* scan_band_t */
     uint8_t   sec;                /* scan_sec_t — HT40 above/below or none */
     uint8_t   auth;               /* scan_auth_t */
     uint8_t   phy;                /* SCAN_PHY_* bits */
@@ -192,7 +218,8 @@ scan_dev_t *scan_dev_observe(scan_dev_table_t *t,
  * Appends to the history ring. */
 scan_net_t *scan_net_observe(scan_net_table_t *t,
                              const uint8_t bssid[6], const char *ssid,
-                             uint8_t channel, scan_sec_t sec, scan_auth_t auth,
+                             uint8_t channel, scan_band_t band,
+                             scan_sec_t sec, scan_auth_t auth,
                              uint8_t phy, int8_t rssi, float alpha,
                              uint32_t now_ms);
 

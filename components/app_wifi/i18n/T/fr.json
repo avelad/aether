@@ -1,5 +1,6 @@
 {
   "T_APS": "PA",
+  "T_BAND_ALL": "Toutes",
   "T_BEST": "Meilleurs canaux",
   "T_CHANNEL": "canal",
   "T_COUNT_FMT": "%d réseaux",
@@ -9,6 +10,7 @@
   "T_NAME": "Wi-Fi",
   "T_NOW": "maintenant",
   "T_OPEN_WARN": "réseau ouvert",
+  "T_RATE_OCC": "En 5 GHz ceci compte l'occupation : les canaux de 20 MHz ne se chevauchent pas, et un bloc plus large n'est pas dans les données.",
   "T_SECURITY": "Sécurité",
   "T_TAB_CHAN": "Canaux",
   "T_TAB_LIST": "Réseaux",
