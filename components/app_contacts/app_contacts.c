@@ -1262,4 +1262,21 @@ static const os_app_t APP = {
     .on_resume = on_resume,
 };
 
+int app_contacts_count(void)
+{
+    /* Off the file, not off s_book: Settings asks this without ever having
+     * opened the app, and an in-memory count would read zero. Counting
+     * BEGIN:VCARD rather than parsing is a hundredth of the work and gives the
+     * same number. */
+    if (!os_store_ready()) return 0;
+    char *buf = big_alloc(FILE_MAX);
+    if (!buf) return 0;
+    int n = os_store_read(BOOK_PATH, buf, FILE_MAX);
+    int cards = 0;
+    for (int k = 0; n > 0 && k + 11 <= n; k++)
+        if (strncasecmp(buf + k, "BEGIN:VCARD", 11) == 0) cards++;
+    free(buf);
+    return cards;
+}
+
 void app_contacts_register(void) { os_app_register(&APP); }

@@ -51,7 +51,7 @@ Phase 7.
 | C1 · Generate QR | ✅ done | — |
 | C2 · Read QR | ✅ **done** | 164 of 165 corpus images through the RGB565 path. Gallery and camera preview both read |
 | C3 · Contacts | ✅ **done** | vCard 2.1/3.0/4.0 in, 3.0 out, unmodelled properties survive. MECARD to share |
-| C4 · Calendar events | ⛔ not started | — |
+| C4 · Calendar events | ✅ **done** | iCalendar in and out, an RRULE subset that refuses to guess, reminders, birthdays from Contacts |
 
 ### Phase 5 in detail — the only phase that is genuinely half-built
 
@@ -851,7 +851,64 @@ than not modelling it.
 **Not done, and deliberately**: photos, groups, favourites, sync, automatic
 duplicate merging, and calling or texting.
 
-### C4 — Calendar with real events  ⛔
+### C4 — Calendar with real events  ✅ done
+
+**Built.** `/store/calendar.ics` is a real .ics, for the reason the address book
+is a real .vcf: import appends, export copies, and unmodelled properties
+survive. `svc_calendar` owns the file, the events, the reminders and the
+birthday index; `app_calendar` reads through it, which is what lets a reminder
+fire with the app closed.
+
+**`dirfmt` is shared.** vCard and iCalendar are the same RFC 2425 content-line
+format — folding, the `NAME;PARAM=V:value` split, the group prefix, the
+escapes. One copy, so a folding bug is fixed once. vcard's 18 test groups
+stayed green across the extraction, which is what made it safe.
+
+**The RRULE subset refuses to guess.** FREQ/INTERVAL/BYDAY/COUNT/UNTIL and
+EXDATE are expanded; everything else — BYSETPOS, an ordinal BYDAY like `3MO`,
+BYMONTHDAY lists — is marked opaque, kept verbatim, re-emitted intact, and the
+event shows on its start date alone. Treating `3MO` as every Monday would put
+an appointment on four days it is not on. The editor shows such a rule and
+never offers it, so a tap cannot turn a rule we did not understand into one we
+invented.
+
+**Three timing rules in the service**, each written against a real annoyance. A
+reminder more than an hour late does not fire, so a device switched on after a
+week does not dump yesterday into the shade. A live reminder is UPDATED rather
+than re-posted — `os_notify_update` changes the body in place — and only when
+the phrase would actually read differently, three or four times rather than
+sixty. And birthdays are not scheduled at all: they are a question about the
+address book, asked at boot and on unlock, with the last day shown in NVS.
+Because the lock screen is optional, the day-change tick is the second way in.
+
+**Storage limits, and a bug they exposed.** Settings › Storage grew the
+internal partition: usage, the item counts, and the prune (default one month,
+count first, and an event that still repeats is never deleted whenever it
+started). Writing that surfaced that Contacts discarded every `book_save()`
+result — a contact stayed on screen looking saved and was gone at the next boot.
+See C3. `os_store_read` returning -1 for both "missing" and "too big" was the
+worse half: an unreadable file read as an empty book and the next save
+overwrote it. Neither store writes over a file it could not read now.
+
+**The arithmetic worth knowing**: 512 contacts and 512 events are about 330 KB
+of a 5.8 MB partition, so the record caps bite long before the flash does.
+"Nearly full" is a robustness path, not an everyday one — which is exactly why
+it had to stop being silent.
+
+**Verified on screen**, against a seeded .ics: a weekly MO/WE/FR class lands on
+5, 7, 10, 12, 14, 17, 19, 21, 24, 26, 28 and 31 August; a five-day all-day
+holiday covers the 13th to the 17th and stops; the opaque monthly rule shows on
+the 17th alone. Deleting an event from the day panel took the file from four
+VEVENTs to three and redrew the month. The prune counted 1 of 6 — the 2025
+one-off — and left the 2019 series that still runs, then deleted exactly that
+one.
+
+**Not done, deliberately**: CalDAV or sync of any kind, attendees and
+free/busy, VTODO/VJOURNAL, attachments, several calendars, and per-event time
+zones. And creating an event could not be script-verified in the simulator
+because it needs typing and `--tap` does not type; the refusal path (an event
+with no title is not saved) and the delete path were verified instead.
+
 
 The Calendar app becomes able to hold events rather than only draw dates, and
 gains an entry point so a scanned `VEVENT` can become one. It can also read the

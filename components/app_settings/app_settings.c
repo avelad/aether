@@ -24,7 +24,10 @@
 #include "nvs_flash.h"
 #include "os_core.h"
 #include "os_i18n.h"
+#include "app_contacts.h"
 #include "os_haptic.h"
+#include "os_store.h"
+#include "svc_calendar.h"
 #include "os_input.h"
 #include "os_audio.h"
 #include "os_lock.h"
@@ -833,12 +836,171 @@ static void gb(uint64_t bytes, char *out, size_t n)
     else snprintf(out, n, "%.0f MB", (double)bytes / (1024.0 * 1024.0));
 }
 
+/* --- the internal partition, and taking a broom to it ---------------------
+ *
+ * Here rather than in the Calendar because this is where the number that
+ * explains WHY you would prune already lives, and because one place to do it
+ * beats two that can drift. The full-storage message in Contacts links here.
+ */
+
+/* Days for each cutoff, matching the dropdown below. A month is 30 days: this
+ * decides what to delete, not what to put in a contract. */
+static const int PRUNE_DAYS[] = {30, 90, 180, 365};
+static const int PRUNE_IDS[]  = {D_P_1M, D_P_3M, D_P_6M, D_P_1Y};
+
+static lv_obj_t *s_prune_dd;
+static lv_obj_t *s_prune_btn;
+static lv_obj_t *s_prune_msg;
+static int       s_prune_n = -1;      /* -1 = not counted yet */
+
+static void prune_label(void)
+{
+    if (!s_prune_btn) return;
+    lv_obj_t *l = lv_obj_get_child(s_prune_btn, 0);
+    char b[64];
+    if (s_prune_n < 0)       snprintf(b, sizeof b, "%s", settings_d(D_PRUNE_CHECK));
+    else if (s_prune_n == 0) snprintf(b, sizeof b, "%s", settings_d(D_PRUNE_NONE));
+    else                     snprintf(b, sizeof b, settings_d(D_PRUNE_N), s_prune_n);
+    lv_label_set_text(l, b);
+    lv_obj_set_style_bg_color(s_prune_btn,
+                              lv_color_hex(s_prune_n > 0 ? 0xda3633 : 0x30363d),
+                              LV_PART_MAIN);
+}
+
+static void prune_cutoff_cb(lv_event_t *e)
+{
+    (void)e;
+    /* The count belongs to a cutoff. Changing the cutoff without clearing it
+     * would leave a red "Delete 37 events" button that means a different 37. */
+    s_prune_n = -1;
+    if (s_prune_msg) lv_label_set_text(s_prune_msg, "");
+    prune_label();
+}
+
+static void prune_cb(lv_event_t *e)
+{
+    (void)e;
+    os_haptic_click();
+    int days = PRUNE_DAYS[lv_dropdown_get_selected(s_prune_dd)];
+
+    if (s_prune_n < 0) {
+        /* Count first, always. The second tap is the one that deletes, and it
+         * says the number out loud before it does. */
+        s_prune_n = svc_calendar_prune_count(days);
+        prune_label();
+        return;
+    }
+    if (s_prune_n == 0) return;
+
+    int gone = svc_calendar_prune(days);
+    if (s_prune_msg) {
+        char b[64];
+        snprintf(b, sizeof b, settings_d(D_PRUNE_DONE), gone);
+        lv_label_set_text(s_prune_msg, b);
+    }
+    s_prune_n = -1;
+    prune_label();
+}
+
+static void internal_storage(lv_obj_t *root)
+{
+    settings_group_head(root, settings_d(D_INTERNAL));
+    lv_obj_t *c = settings_card(root);
+
+    size_t total = 0, used = 0;
+    os_store_usage(&total, &used);
+    char v[32];
+    gb(total, v, sizeof v);          settings_info_row(c, settings_d(D_SD_TOTAL), v);
+    gb(used, v, sizeof v);           settings_info_row(c, settings_d(D_SD_USED), v);
+    gb(total - used, v, sizeof v);   settings_info_row(c, settings_d(D_SD_FREE), v);
+
+    lv_obj_t *bar = lv_bar_create(c);
+    lv_obj_set_width(bar, LV_PCT(100));
+    lv_obj_set_height(bar, 8);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(os_store_low() ? 0xda3633 : 0x2f9e44),
+                              LV_PART_INDICATOR);
+    lv_bar_set_range(bar, 0, 100);
+    lv_bar_set_value(bar, total ? (int32_t)((used * 100) / total) : 0, LV_ANIM_OFF);
+
+    char items[64];
+    snprintf(items, sizeof items, settings_d(D_INT_ITEMS),
+             app_contacts_count(), svc_calendar_count());
+    lv_obj_t *it = lv_label_create(c);
+    lv_label_set_text(it, items);
+    lv_obj_set_style_text_color(it, lv_color_hex(0x7d8590), LV_PART_MAIN);
+
+    if (os_store_low()) {
+        lv_obj_t *w = lv_label_create(root);
+        lv_label_set_text(w, settings_d(D_LOW));
+        lv_obj_set_style_text_color(w, lv_color_hex(0xe5484d), LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(w, 6, LV_PART_MAIN);
+    }
+
+    lv_obj_t *n = lv_label_create(root);
+    lv_label_set_text(n, settings_d(D_INT_NOTE));
+    lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(n, LV_PCT(100));
+    lv_obj_set_style_text_color(n, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(n, 8, LV_PART_MAIN);
+
+    /* --- the broom --- */
+    settings_group_head(root, settings_d(D_PRUNE));
+    lv_obj_t *pc = settings_card(root);
+
+    lv_obj_t *rowo = lv_obj_create(pc);
+    lv_obj_set_width(rowo, LV_PCT(100));
+    lv_obj_set_height(rowo, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(rowo, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(rowo, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(rowo, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(rowo, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *ol = lv_label_create(rowo);
+    lv_label_set_text(ol, settings_d(D_PRUNE_OLDER));
+    lv_obj_align(ol, LV_ALIGN_LEFT_MID, 0, 0);
+
+    char opts[128] = "";
+    for (unsigned i = 0; i < sizeof PRUNE_DAYS / sizeof PRUNE_DAYS[0]; i++) {
+        if (i) strncat(opts, "\n", sizeof opts - strlen(opts) - 1);
+        strncat(opts, settings_d(PRUNE_IDS[i]), sizeof opts - strlen(opts) - 1);
+    }
+    s_prune_dd = lv_dropdown_create(rowo);
+    lv_dropdown_set_options(s_prune_dd, opts);
+    lv_dropdown_set_selected(s_prune_dd, 0);      /* one month, as asked for */
+    lv_obj_set_width(s_prune_dd, 150);
+    lv_obj_align(s_prune_dd, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_add_event_cb(s_prune_dd, prune_cutoff_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    s_prune_n = -1;
+    s_prune_btn = lv_button_create(pc);
+    lv_obj_set_width(s_prune_btn, LV_PCT(100));
+    lv_obj_set_style_radius(s_prune_btn, 10, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s_prune_btn, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(s_prune_btn, prune_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *pl = lv_label_create(s_prune_btn);
+    lv_label_set_text(pl, "");
+    lv_obj_center(pl);
+    prune_label();
+
+    s_prune_msg = lv_label_create(pc);
+    lv_label_set_text(s_prune_msg, "");
+    lv_obj_set_style_text_color(s_prune_msg, lv_color_hex(0x2f9e44), LV_PART_MAIN);
+
+    lv_obj_t *k = lv_label_create(root);
+    lv_label_set_text(k, settings_d(D_PRUNE_KEEPS));
+    lv_label_set_long_mode(k, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(k, LV_PCT(100));
+    lv_obj_set_style_text_color(k, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(k, 8, LV_PART_MAIN);
+}
+
 static void storage_detail(lv_obj_t *root)
 {
     lv_obj_t *c = settings_detail_root(root);
     uint64_t total = 0, freeb = 0;
     if (!board_sd_usage(&total, &freeb)) {
         settings_info_row(c, "microSD", settings_d(D_SD_NONE));
+        internal_storage(root);      /* the internal half does not need a card */
         return;
     }
     char v[32];
@@ -868,6 +1030,8 @@ static void storage_detail(lv_obj_t *root)
     lv_obj_set_width(vn, LV_PCT(100));
     lv_obj_set_style_text_color(vn, lv_color_hex(0x7d8590), LV_PART_MAIN);
     lv_obj_set_style_pad_ver(vn, 10, LV_PART_MAIN);
+
+    internal_storage(root);
 }
 
 /* --- Sound & haptics ---
