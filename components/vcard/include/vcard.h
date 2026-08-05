@@ -53,6 +53,11 @@ typedef struct {
 
     char note[VCARD_NOTE_MAX];
 
+    /* Birthday, normalised to "YYYY-MM-DD" — or "--MM-DD" when the card gives a
+     * day and month with no year, which vCard 4.0 allows and which is how most
+     * people actually record one. Empty when there is none. */
+    char bday[12];
+
     /* Unmodelled properties, as complete logical lines, each NUL-terminated,
      * one after another. Re-emitted untouched. */
     char   extra[VCARD_EXTRA_MAX];
@@ -93,6 +98,22 @@ bool vcard_same_person(const vcard_t *a, const vcard_t *b);
 /* Sort key comparison: family name, then given, case-insensitively and
  * accent-blind enough that Álvarez files under A. */
 int vcard_compare(const vcard_t *a, const vcard_t *b);
+
+/* Split a stored birthday into its parts. `year` comes back 0 for a birthday
+ * recorded without one. Returns false when there is no birthday, in which case
+ * the outputs are zeroed. */
+bool vcard_bday_get(const vcard_t *c, int *year, int *month, int *day);
+
+/* Store one. `year` 0 records a day and month with no year; month or day 0
+ * clears the birthday altogether. Rejects impossible dates rather than storing
+ * something no reader will accept. */
+bool vcard_bday_set(vcard_t *c, int year, int month, int day);
+
+/* The vCard TYPE values this build offers for a phone or an email, as a
+ * NULL-terminated list. The app shows them translated and stores what is here,
+ * so the file stays a file anyone else can read. */
+extern const char *const VCARD_TEL_TYPES[];
+extern const char *const VCARD_EMAIL_TYPES[];
 
 #ifdef __cplusplus
 }

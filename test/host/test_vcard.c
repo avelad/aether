@@ -212,6 +212,7 @@ static void test_round_trip_keeps_unknowns(void)
     check(n > 0, "and emits");
 
     check(strstr(out, "BDAY:1984-03-12") != NULL, "BDAY survives the round trip");
+    check(c[0].bday[0] != 0, "…as a modelled field, not as an unknown");
     check(strstr(out, "ADR;TYPE=HOME:;;Calle Mayor 3;Madrid;;28013;España") != NULL,
           "ADR survives verbatim, structure and all");
     check(strstr(out, "URL:https://example.org/elena") != NULL, "URL survives");
@@ -295,7 +296,72 @@ static void test_sorting(void)
     check(vcard_compare(&a, &c) < 0, "an accent does not throw a name to the end");
 }
 
+
+/* --- birthdays ------------------------------------------------------------ */
+
+static void test_birthday(void)
+{
+    /* The three spellings a card really arrives in. 3.0 dates, 2.1's basic
+     * form, and 4.0's year-less birthday. */
+    static const char *CARDS =
+        "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ana Tres\r\nBDAY:1984-03-12\r\nEND:VCARD\r\n"
+        "BEGIN:VCARD\r\nVERSION:2.1\r\nFN:Bruno Dos\r\nBDAY:19731129\r\nEND:VCARD\r\n"
+        "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Carla Uno\r\nBDAY:--0229\r\nEND:VCARD\r\n";
+
+    vcard_t c[4];
+    check(vcard_parse(CARDS, strlen(CARDS), c, 4, NULL) == 3, "three dated cards");
+
+    int y, m, d;
+    check(vcard_bday_get(&c[0], &y, &m, &d) && y == 1984 && m == 3 && d == 12,
+          "3.0's 1984-03-12");
+    check(vcard_bday_get(&c[1], &y, &m, &d) && y == 1973 && m == 11 && d == 29,
+          "2.1's basic 19731129 is the same date");
+    check(vcard_bday_get(&c[2], &y, &m, &d) && y == 0 && m == 2 && d == 29,
+          "4.0's --0229 is a birthday with no year");
+
+    /* And each comes back out in a form any reader accepts. */
+    char out[1024];
+    check(vcard_emit(&c[1], out, sizeof out) > 0, "the 2.1 card emits");
+    check(strstr(out, "BDAY:1973-11-29") != NULL, "…normalised to 3.0's spelling");
+    check(vcard_emit(&c[2], out, sizeof out) > 0, "the year-less card emits");
+    check(strstr(out, "BDAY:--02-29") != NULL, "…keeping its missing year");
+}
+
+static void test_birthday_validation(void)
+{
+    vcard_t c;
+    memset(&c, 0, sizeof c);
+
+    check(vcard_bday_set(&c, 2000, 2, 29), "2000 was a leap year");
+    check(!vcard_bday_set(&c, 1900, 2, 29), "1900 was not — the century rule");
+    check(!vcard_bday_set(&c, 1985, 2, 29), "nor was 1985");
+    check(vcard_bday_set(&c, 0, 2, 29), "but --02-29 with no year is a real birthday");
+    check(!vcard_bday_set(&c, 1984, 13, 1), "there is no thirteenth month");
+    check(!vcard_bday_set(&c, 1984, 4, 31), "nor a 31st of April");
+
+    check(vcard_bday_set(&c, 1984, 3, 12), "a date sets");
+    check(vcard_bday_set(&c, 0, 0, 0), "and zero clears it");
+    check(!vcard_bday_get(&c, NULL, NULL, NULL), "…leaving no birthday");
+}
+
+static void test_bad_birthday_is_kept(void)
+{
+    /* A BDAY we cannot read must survive as an unknown rather than vanish:
+     * losing data we merely failed to understand is worse than not modelling
+     * it at all. */
+    static const char *CARD =
+        "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Dora Cuatro\r\n"
+        "BDAY;X-APPLE-OMIT-YEAR=1604:sometime in spring\r\nEND:VCARD\r\n";
+    vcard_t c[1];
+    check(vcard_parse(CARD, strlen(CARD), c, 1, NULL) == 1, "unreadable BDAY parses");
+    check(!vcard_bday_get(&c[0], NULL, NULL, NULL), "…as no birthday");
+    char out[1024];
+    check(vcard_emit(&c[0], out, sizeof out) > 0, "and emits");
+    check(strstr(out, "sometime in spring") != NULL, "…with the original kept verbatim");
+}
+
 /* --- MECARD --------------------------------------------------------------- */
+
 
 static void test_mecard(void)
 {
@@ -432,6 +498,9 @@ int main(void)
     test_no_name();
     test_round_trip_keeps_unknowns();
     test_emit_escapes();
+    test_birthday();
+    test_birthday_validation();
+    test_bad_birthday_is_kept();
     test_duplicates();
     test_sorting();
     test_mecard();

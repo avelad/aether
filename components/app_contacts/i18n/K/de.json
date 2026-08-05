@@ -1,5 +1,10 @@
 {
+  "K_ADD_BDAY": "Geburtstag hinzufügen",
+  "K_ADD_EMAIL": "E-Mail hinzufügen",
+  "K_ADD_PHONE": "Telefon hinzufügen",
+  "K_BDAY": "Geburtstag",
   "K_CANCEL": "Abbrechen",
+  "K_DAY": "TT",
   "K_EDIT": "Bearbeiten",
   "K_EMAIL": "E-Mail",
   "K_EMPTY": "Noch keine Kontakte",
@@ -9,6 +14,7 @@
   "K_IMPORT_TITLE": "Kontakte importieren",
   "K_KEPT": "Weitere Felder behalten, nicht angezeigt: %d",
   "K_MECARD": "Kontakt",
+  "K_MONTH": "MM",
   "K_NAME": "Kontakte",
   "K_NEW": "Neuer Kontakt",
   "K_NOSTORE": "Speicher nicht verfügbar",
@@ -24,5 +30,12 @@
   "K_SUM_PHOTO": "Verworfene Fotos: %d",
   "K_SUM_SKIP": "Ohne Namen: %d",
   "K_TITLE": "Position",
-  "K_UNNAMED": "Kein Name"
+  "K_T_CELL": "Mobil",
+  "K_T_FAX": "Fax",
+  "K_T_HOME": "Privat",
+  "K_T_MAIN": "Haupt",
+  "K_T_OTHER": "Andere",
+  "K_T_WORK": "Arbeit",
+  "K_UNNAMED": "Kein Name",
+  "K_YEAR": "JJJJ"
 }

@@ -377,6 +377,27 @@ int vcard_parse(const char *text, size_t len, vcard_t *out, int max, int *photos
             copy_into(c->note, sizeof c->note, value, &c->truncated);
             continue;
         }
+        if (ieq(name, "BDAY")) {
+            /* Every spelling in the wild: 3.0 writes 1984-03-12, 2.1 writes
+             * 19840312, and 4.0 allows --0312 for a birthday with no year.
+             * Anything else is kept as an unmodelled property instead of
+             * being half-understood. */
+            int y = 0, m = 0, d = 0;
+            const char *v = value;
+            if (v[0] == '-' && v[1] == '-') {
+                v += 2;
+                if (sscanf(v, "%2d-%2d", &m, &d) != 2) sscanf(v, "%2d%2d", &m, &d);
+            } else if (sscanf(v, "%4d-%2d-%2d", &y, &m, &d) != 3) {
+                y = m = d = 0;
+                sscanf(v, "%4d%2d%2d", &y, &m, &d);
+            }
+            /* Only when it actually read as a date. bday_set treats a zero
+             * month or day as "clear it", which would swallow an unrecognised
+             * BDAY instead of preserving it -- and preserving what we do not
+             * understand is the whole point of `extra`. */
+            if (m && d && vcard_bday_set(c, y, m, d)) continue;
+            /* fall through: unrecognised, so keep it verbatim */
+        }
         keep_extra(c, line);
     }
     return n;
@@ -468,6 +489,52 @@ int vcard_compare(const vcard_t *a, const vcard_t *b)
     return strcmp(ka, kb);
 }
 
+/* --- birthdays ------------------------------------------------------------ */
+
+static bool date_ok(int y, int m, int d)
+{
+    static const int DAYS[13] = {0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (m < 1 || m > 12 || d < 1 || d > DAYS[m]) return false;
+    /* February's 29th is allowed with no year on purpose: a birthday recorded
+     * as --02-29 is a real thing a person has. With a year it has to be a leap
+     * year, and the Gregorian rule is the Gregorian rule. */
+    if (m == 2 && d == 29 && y) {
+        bool leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+        if (!leap) return false;
+    }
+    if (y && (y < 1000 || y > 9999)) return false;
+    return true;
+}
+
+bool vcard_bday_set(vcard_t *c, int year, int month, int day)
+{
+    if (!c) return false;
+    if (month == 0 || day == 0) { c->bday[0] = '\0'; return true; }
+    if (!date_ok(year, month, day)) return false;
+    if (year) snprintf(c->bday, sizeof c->bday, "%04d-%02d-%02d", year, month, day);
+    else      snprintf(c->bday, sizeof c->bday, "--%02d-%02d", month, day);
+    return true;
+}
+
+bool vcard_bday_get(const vcard_t *c, int *year, int *month, int *day)
+{
+    int y = 0, m = 0, d = 0;
+    if (c && c->bday[0]) {
+        if (c->bday[0] == '-') sscanf(c->bday, "--%2d-%2d", &m, &d);
+        else                   sscanf(c->bday, "%4d-%2d-%2d", &y, &m, &d);
+    }
+    if (year) *year = y;
+    if (month) *month = m;
+    if (day) *day = d;
+    return m != 0 && d != 0;
+}
+
+/* The types offered, and no more. Every one is a vCard TYPE any other reader
+ * understands; a free-text label would round-trip through us and mean nothing
+ * to the phone this card lands on. */
+const char *const VCARD_TEL_TYPES[] = {"CELL", "HOME", "WORK", "MAIN", "FAX", "OTHER", NULL};
+const char *const VCARD_EMAIL_TYPES[] = {"HOME", "WORK", "OTHER", NULL};
+
 /* --- emitting ------------------------------------------------------------- */
 
 typedef struct { char *p; size_t left; bool ok; } out_t;
@@ -535,6 +602,7 @@ size_t vcard_emit(const vcard_t *c, char *out, size_t max)
         put(&o, "\r\n");
     }
     if (c->note[0]) { put(&o, "NOTE:"); put_esc(&o, c->note); put(&o, "\r\n"); }
+    if (c->bday[0]) { put(&o, "BDAY:"); put(&o, c->bday); put(&o, "\r\n"); }
 
     /* Everything we do not model, exactly as it arrived. */
     for (size_t i = 0; i < c->extra_len; ) {

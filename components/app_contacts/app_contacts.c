@@ -260,13 +260,185 @@ static void show_list(void);
 
 static vcard_t    s_edit;          /* what is being edited, before it is kept */
 static bool       s_edit_is_new;
+static lv_obj_t  *s_edit_root;
 static lv_obj_t  *s_f_given, *s_f_family, *s_f_org, *s_f_title, *s_f_note;
-static lv_obj_t  *s_f_tel[VCARD_TEL_MAX], *s_f_email[VCARD_EMAIL_MAX];
+static lv_obj_t  *s_f_tel[VCARD_TEL_MAX],   *s_dd_tel[VCARD_TEL_MAX];
+static lv_obj_t  *s_f_email[VCARD_EMAIL_MAX], *s_dd_email[VCARD_EMAIL_MAX];
+static lv_obj_t  *s_f_bd, *s_f_bm, *s_f_by;
+static bool       s_bday_shown;
+
+/* The vCard TYPE this build offers, in the language on screen. The FILE keeps
+ * the raw type -- "CELL", not "móvil" -- so the card still means something to
+ * whatever reads it next. */
+static const char *type_name(const char *raw)
+{
+    if (!raw || !raw[0]) return T(K_T_OTHER);
+    if (!strcasecmp(raw, "CELL") || !strcasecmp(raw, "MOBILE") ||
+        !strcasecmp(raw, "IPHONE"))    return T(K_T_CELL);
+    if (!strcasecmp(raw, "HOME"))      return T(K_T_HOME);
+    if (!strcasecmp(raw, "WORK"))      return T(K_T_WORK);
+    if (!strcasecmp(raw, "MAIN"))      return T(K_T_MAIN);
+    if (!strcasecmp(raw, "FAX"))       return T(K_T_FAX);
+    return T(K_T_OTHER);
+}
+
+/* Options for the picker, and the index the current value sits at. A type the
+ * card carried that we do not offer -- iOS writes plenty -- lands on "other"
+ * rather than being dropped from the list and silently changing on save. */
+static int type_options(const char *const *types, const char *cur,
+                        char *out, size_t max)
+{
+    size_t o = 0;
+    int sel = 0;
+    out[0] = '\0';
+    for (int i = 0; types[i]; i++) {
+        const char *n = type_name(types[i]);
+        int add = snprintf(out + o, max - o, "%s%s", i ? "\n" : "", n);
+        if (add > 0 && (size_t)add < max - o) o += (size_t)add;
+        if (cur && !strcasecmp(cur, types[i])) sel = i;
+    }
+    return sel;
+}
+
+static void field_pull(lv_obj_t *ta, char *dst, size_t cap)
+{
+    const char *s = ta ? lv_textarea_get_text(ta) : "";
+    size_t n = strlen(s);
+    if (n >= cap) n = cap - 1;
+    memcpy(dst, s, n);
+    dst[n] = '\0';
+}
+
+static int field_int(lv_obj_t *ta)
+{
+    return ta ? atoi(lv_textarea_get_text(ta)) : 0;
+}
+
+/* Everything on screen back into s_edit. Called before every rebuild and
+ * before saving, so adding a row never costs what was already typed. */
+static void editor_pull(void)
+{
+    if (!s_edit_root) return;
+    field_pull(s_f_given, s_edit.given, sizeof s_edit.given);
+    field_pull(s_f_family, s_edit.family, sizeof s_edit.family);
+    field_pull(s_f_org, s_edit.org, sizeof s_edit.org);
+    field_pull(s_f_title, s_edit.title, sizeof s_edit.title);
+    field_pull(s_f_note, s_edit.note, sizeof s_edit.note);
+
+    for (int i = 0; i < s_edit.ntel; i++) {
+        field_pull(s_f_tel[i], s_edit.tel[i].value, VCARD_VALUE_MAX);
+        if (s_dd_tel[i]) {
+            uint32_t k = lv_dropdown_get_selected(s_dd_tel[i]);
+            snprintf(s_edit.tel[i].label, VCARD_LABEL_MAX, "%s", VCARD_TEL_TYPES[k]);
+        }
+    }
+    for (int i = 0; i < s_edit.nemail; i++) {
+        field_pull(s_f_email[i], s_edit.email[i].value, VCARD_VALUE_MAX);
+        if (s_dd_email[i]) {
+            uint32_t k = lv_dropdown_get_selected(s_dd_email[i]);
+            snprintf(s_edit.email[i].label, VCARD_LABEL_MAX, "%s", VCARD_EMAIL_TYPES[k]);
+        }
+    }
+    if (s_bday_shown) {
+        /* A date that is not a date leaves the stored one alone. Clearing it
+         * on a typo would lose a birthday nobody asked to remove -- the way to
+         * remove one is the button that says so. */
+        vcard_bday_set(&s_edit, field_int(s_f_by), field_int(s_f_bm), field_int(s_f_bd));
+    }
+}
+
+static void editor_build(lv_obj_t *root);
+static void editor_save_cb(lv_event_t *ev);
+static void editor_cancel_cb(lv_event_t *ev);
+
+static void editor_rebuild(void)
+{
+    if (!s_edit_root) return;
+    editor_pull();
+    os_input_hide();
+    lv_obj_clean(s_edit_root);
+    editor_build(s_edit_root);
+}
+
+static void add_tel_cb(lv_event_t *ev)
+{
+    (void)ev;
+    os_haptic_click();
+    editor_pull();
+    if (s_edit.ntel < VCARD_TEL_MAX) {
+        memset(&s_edit.tel[s_edit.ntel], 0, sizeof s_edit.tel[0]);
+        snprintf(s_edit.tel[s_edit.ntel].label, VCARD_LABEL_MAX, "%s",
+                 VCARD_TEL_TYPES[0]);
+        s_edit.ntel++;
+    }
+    editor_rebuild();
+}
+
+static void add_email_cb(lv_event_t *ev)
+{
+    (void)ev;
+    os_haptic_click();
+    editor_pull();
+    if (s_edit.nemail < VCARD_EMAIL_MAX) {
+        memset(&s_edit.email[s_edit.nemail], 0, sizeof s_edit.email[0]);
+        snprintf(s_edit.email[s_edit.nemail].label, VCARD_LABEL_MAX, "%s",
+                 VCARD_EMAIL_TYPES[0]);
+        s_edit.nemail++;
+    }
+    editor_rebuild();
+}
+
+static void del_tel_cb(lv_event_t *ev)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(ev);
+    os_haptic_click();
+    editor_pull();
+    if (i >= 0 && i < s_edit.ntel) {
+        memmove(&s_edit.tel[i], &s_edit.tel[i + 1],
+                sizeof(vcard_field_t) * (size_t)(s_edit.ntel - i - 1));
+        s_edit.ntel--;
+    }
+    editor_rebuild();
+}
+
+static void del_email_cb(lv_event_t *ev)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(ev);
+    os_haptic_click();
+    editor_pull();
+    if (i >= 0 && i < s_edit.nemail) {
+        memmove(&s_edit.email[i], &s_edit.email[i + 1],
+                sizeof(vcard_field_t) * (size_t)(s_edit.nemail - i - 1));
+        s_edit.nemail--;
+    }
+    editor_rebuild();
+}
+
+static void add_bday_cb(lv_event_t *ev)
+{
+    (void)ev;
+    os_haptic_click();
+    editor_pull();
+    s_bday_shown = true;
+    editor_rebuild();
+}
+
+static void del_bday_cb(lv_event_t *ev)
+{
+    (void)ev;
+    os_haptic_click();
+    editor_pull();
+    s_bday_shown = false;
+    s_edit.bday[0] = '\0';
+    editor_rebuild();
+}
+
+/* --- the pieces a row is made of ------------------------------------------ */
 
 static lv_obj_t *field(lv_obj_t *parent, const char *label, const char *value,
                        bool multiline)
 {
-    caption(parent, label, 0x8a949e);
+    if (label) caption(parent, label, 0x8a949e);
     lv_obj_t *ta = lv_textarea_create(parent);
     lv_obj_set_width(ta, LV_PCT(100));
     lv_textarea_set_one_line(ta, !multiline);
@@ -280,53 +452,181 @@ static lv_obj_t *field(lv_obj_t *parent, const char *label, const char *value,
     return ta;
 }
 
-static void pull(lv_obj_t *ta, char *dst, size_t cap)
+/* A round − at the head of a row, the way a phone does it. */
+static void minus_btn(lv_obj_t *parent, lv_event_cb_t cb, int index)
 {
-    const char *s = ta ? lv_textarea_get_text(ta) : "";
-    size_t n = strlen(s);
-    if (n >= cap) n = cap - 1;
-    memcpy(dst, s, n);
-    dst[n] = '\0';
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_size(b, 30, 30);
+    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(0xda3633), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, LV_SYMBOL_MINUS);
+    lv_obj_center(l);
+}
+
+/* And the green + row that adds one, which is the whole point of not showing
+ * four empty slots. */
+static void add_row(lv_obj_t *parent, const char *text, lv_event_cb_t cb)
+{
+    lv_obj_t *r = flat_row(parent);
+    lv_obj_set_style_pad_column(r, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(r, 4, LV_PART_MAIN);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *b = lv_button_create(r);
+    lv_obj_set_size(b, 30, 30);
+    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(0x2f9e44), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *pl = lv_label_create(b);
+    lv_label_set_text(pl, LV_SYMBOL_PLUS);
+    lv_obj_center(pl);
+
+    lv_obj_t *l = lv_label_create(r);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+}
+
+/* One phone or email: [−] [type ▾] over the value. The picker is above rather
+ * than beside because 540 px will not hold a readable type, a number and two
+ * buttons on one line, and the number is what has to stay readable. */
+static void contact_row(lv_obj_t *root, const char *const *types,
+                        vcard_field_t *f, int index, bool email,
+                        lv_obj_t **out_dd, lv_obj_t **out_ta)
+{
+    lv_obj_t *head = flat_row(root);
+    lv_obj_set_style_pad_column(head, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(head, 6, LV_PART_MAIN);
+    lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    minus_btn(head, email ? del_email_cb : del_tel_cb, index);
+
+    char opts[192];
+    int sel = type_options(types, f->label, opts, sizeof opts);
+    lv_obj_t *dd = lv_dropdown_create(head);
+    lv_dropdown_set_options(dd, opts);
+    lv_dropdown_set_selected(dd, (uint32_t)sel);
+    lv_obj_set_width(dd, 150);
+    lv_obj_set_style_bg_color(dd, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_border_color(dd, lv_color_hex(0x30363d), LV_PART_MAIN);
+    lv_obj_set_style_text_color(dd, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    *out_dd = dd;
+
+    *out_ta = field(root, NULL, f->value, false);
+}
+
+static void editor_build(lv_obj_t *root)
+{
+    s_f_given  = field(root, T(K_GIVEN), s_edit.given, false);
+    s_f_family = field(root, T(K_FAMILY), s_edit.family, false);
+    s_f_org    = field(root, T(K_ORG), s_edit.org, false);
+    s_f_title  = field(root, T(K_TITLE), s_edit.title, false);
+
+    /* Only the ones that exist, and a button to add another. Four empty slots
+     * apiece filled the screen with nothing and made the note unreachable. */
+    for (int i = 0; i < VCARD_TEL_MAX; i++) s_f_tel[i] = s_dd_tel[i] = NULL;
+    for (int i = 0; i < s_edit.ntel; i++)
+        contact_row(root, VCARD_TEL_TYPES, &s_edit.tel[i], i, false,
+                    &s_dd_tel[i], &s_f_tel[i]);
+    if (s_edit.ntel < VCARD_TEL_MAX) add_row(root, T(K_ADD_PHONE), add_tel_cb);
+
+    for (int i = 0; i < VCARD_EMAIL_MAX; i++) s_f_email[i] = s_dd_email[i] = NULL;
+    for (int i = 0; i < s_edit.nemail; i++)
+        contact_row(root, VCARD_EMAIL_TYPES, &s_edit.email[i], i, true,
+                    &s_dd_email[i], &s_f_email[i]);
+    if (s_edit.nemail < VCARD_EMAIL_MAX) add_row(root, T(K_ADD_EMAIL), add_email_cb);
+
+    s_f_bd = s_f_bm = s_f_by = NULL;
+    if (s_bday_shown) {
+        lv_obj_t *head = flat_row(root);
+        lv_obj_set_style_pad_column(head, 8, LV_PART_MAIN);
+        lv_obj_set_style_pad_top(head, 6, LV_PART_MAIN);
+        lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        minus_btn(head, del_bday_cb, 0);
+        lv_obj_t *l = lv_label_create(head);
+        lv_label_set_text(l, T(K_BDAY));
+        lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+        int y = 0, m = 0, d = 0;
+        vcard_bday_get(&s_edit, &y, &m, &d);
+        char sd[8] = "", sm[8] = "", sy[8] = "";
+        if (d) snprintf(sd, sizeof sd, "%d", d);
+        if (m) snprintf(sm, sizeof sm, "%d", m);
+        if (y) snprintf(sy, sizeof sy, "%d", y);
+
+        lv_obj_t *row = flat_row(root);
+        lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
+        struct { lv_obj_t **out; const char *ph; const char *val; int grow; }
+        parts[3] = { {&s_f_bd, T(K_DAY), sd, 1},
+                     {&s_f_bm, T(K_MONTH), sm, 1},
+                     {&s_f_by, T(K_YEAR), sy, 2} };
+        for (int i = 0; i < 3; i++) {
+            lv_obj_t *ta = field(row, NULL, parts[i].val, false);
+            lv_textarea_set_placeholder_text(ta, parts[i].ph);
+            lv_textarea_set_accepted_chars(ta, "0123456789");
+            lv_obj_set_width(ta, 0);
+            lv_obj_set_flex_grow(ta, parts[i].grow);
+            os_input_bind_number(ta);
+            *parts[i].out = ta;
+        }
+        /* The year may be left empty on purpose: vCard records a day and month
+         * with no year, and plenty of people know the date and not the year. */
+    } else {
+        add_row(root, T(K_ADD_BDAY), add_bday_cb);
+    }
+
+    s_f_note = field(root, T(K_NOTE), s_edit.note, true);
+
+    if (s_edit.extra_len) {
+        int n = 0;
+        for (size_t i = 0; i < s_edit.extra_len; i += strlen(s_edit.extra + i) + 1) n++;
+        char msg[96];
+        snprintf(msg, sizeof msg, T(K_KEPT), n);
+        caption(root, msg, 0x6e7681);
+    }
+
+    lv_obj_t *row = flat_row(root);
+    lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(row, 6, LV_PART_MAIN);
+    lv_obj_t *cancel = wide_btn(row, T(K_CANCEL), 0x30363d, editor_cancel_cb, NULL);
+    lv_obj_set_flex_grow(cancel, 1);
+    lv_obj_set_width(cancel, LV_SIZE_CONTENT);
+    lv_obj_t *save = wide_btn(row, T(K_SAVE), 0x2f9e44, editor_save_cb, NULL);
+    lv_obj_set_flex_grow(save, 1);
+    lv_obj_set_width(save, LV_SIZE_CONTENT);
 }
 
 static void editor_save_cb(lv_event_t *ev)
 {
     (void)ev;
     os_haptic_click();
+    editor_pull();
     os_input_hide();
 
-    pull(s_f_given, s_edit.given, sizeof s_edit.given);
-    pull(s_f_family, s_edit.family, sizeof s_edit.family);
-    pull(s_f_org, s_edit.org, sizeof s_edit.org);
-    pull(s_f_title, s_edit.title, sizeof s_edit.title);
-    pull(s_f_note, s_edit.note, sizeof s_edit.note);
-
-    /* Rebuilt rather than edited in place: a number cleared in the middle must
-     * close the gap, or the next save writes an empty TEL. */
+    /* Rows left blank are not fields. Rebuilt rather than edited in place so a
+     * value cleared in the middle closes the gap instead of writing an empty
+     * TEL on the next save. */
     vcard_field_t tel[VCARD_TEL_MAX];
     int ntel = 0;
-    for (int i = 0; i < VCARD_TEL_MAX; i++) {
-        char v[VCARD_VALUE_MAX];
-        pull(s_f_tel[i], v, sizeof v);
-        if (!v[0]) continue;
-        tel[ntel] = s_edit.tel[i];
-        memcpy(tel[ntel].value, v, sizeof v);
-        ntel++;
-    }
-    memcpy(s_edit.tel, tel, sizeof tel);
+    for (int i = 0; i < s_edit.ntel; i++)
+        if (s_edit.tel[i].value[0]) tel[ntel++] = s_edit.tel[i];
+    memcpy(s_edit.tel, tel, sizeof(vcard_field_t) * (size_t)ntel);
     s_edit.ntel = ntel;
 
     vcard_field_t em[VCARD_EMAIL_MAX];
     int nem = 0;
-    for (int i = 0; i < VCARD_EMAIL_MAX; i++) {
-        char v[VCARD_VALUE_MAX];
-        pull(s_f_email[i], v, sizeof v);
-        if (!v[0]) continue;
-        em[nem] = s_edit.email[i];
-        memcpy(em[nem].value, v, sizeof v);
-        nem++;
-    }
-    memcpy(s_edit.email, em, sizeof em);
+    for (int i = 0; i < s_edit.nemail; i++)
+        if (s_edit.email[i].value[0]) em[nem++] = s_edit.email[i];
+    memcpy(s_edit.email, em, sizeof(vcard_field_t) * (size_t)nem);
     s_edit.nemail = nem;
 
     char disp[VCARD_NAME_MAX * 2];
@@ -358,58 +658,21 @@ static void editor_create(lv_obj_t *root)
 {
     column_root(root);
     scrollable(root);
-
-    s_f_given  = field(root, T(K_GIVEN), s_edit.given, false);
-    s_f_family = field(root, T(K_FAMILY), s_edit.family, false);
-    s_f_org    = field(root, T(K_ORG), s_edit.org, false);
-    s_f_title  = field(root, T(K_TITLE), s_edit.title, false);
-
-    for (int i = 0; i < VCARD_TEL_MAX; i++) {
-        char lab[48];
-        const char *type = i < s_edit.ntel && s_edit.tel[i].label[0]
-                               ? s_edit.tel[i].label : NULL;
-        snprintf(lab, sizeof lab, "%s %d%s%s", T(K_PHONE), i + 1,
-                 type ? "  ·  " : "", type ? type : "");
-        s_f_tel[i] = field(root, lab, i < s_edit.ntel ? s_edit.tel[i].value : "", false);
-    }
-    for (int i = 0; i < VCARD_EMAIL_MAX; i++) {
-        char lab[48];
-        const char *type = i < s_edit.nemail && s_edit.email[i].label[0]
-                               ? s_edit.email[i].label : NULL;
-        snprintf(lab, sizeof lab, "%s %d%s%s", T(K_EMAIL), i + 1,
-                 type ? "  ·  " : "", type ? type : "");
-        s_f_email[i] = field(root, lab,
-                             i < s_edit.nemail ? s_edit.email[i].value : "", false);
-    }
-
-    s_f_note = field(root, T(K_NOTE), s_edit.note, true);
-
-    if (s_edit.extra_len) {
-        int n = 0;
-        for (size_t i = 0; i < s_edit.extra_len; i += strlen(s_edit.extra + i) + 1) n++;
-        char msg[96];
-        snprintf(msg, sizeof msg, T(K_KEPT), n);
-        caption(root, msg, 0x6e7681);
-    }
-
-    lv_obj_t *row = flat_row(root);
-    lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_top(row, 6, LV_PART_MAIN);
-    lv_obj_t *cancel = wide_btn(row, T(K_CANCEL), 0x30363d, editor_cancel_cb, NULL);
-    lv_obj_set_flex_grow(cancel, 1);
-    lv_obj_set_width(cancel, LV_SIZE_CONTENT);
-    lv_obj_t *save = wide_btn(row, T(K_SAVE), 0x2f9e44, editor_save_cb, NULL);
-    lv_obj_set_flex_grow(save, 1);
-    lv_obj_set_width(save, LV_SIZE_CONTENT);
+    s_edit_root = root;
+    s_bday_shown = s_edit.bday[0] != '\0';
+    editor_build(root);
 }
 
 static void editor_destroy(void)
 {
     os_input_hide();
+    s_edit_root = NULL;
     s_f_given = s_f_family = s_f_org = s_f_title = s_f_note = NULL;
-    for (int i = 0; i < VCARD_TEL_MAX; i++) s_f_tel[i] = NULL;
-    for (int i = 0; i < VCARD_EMAIL_MAX; i++) s_f_email[i] = NULL;
+    s_f_bd = s_f_bm = s_f_by = NULL;
+    for (int i = 0; i < VCARD_TEL_MAX; i++) s_f_tel[i] = s_dd_tel[i] = NULL;
+    for (int i = 0; i < VCARD_EMAIL_MAX; i++) s_f_email[i] = s_dd_email[i] = NULL;
 }
+
 
 static void push_editor(void)
 {
@@ -490,6 +753,16 @@ static void detail_create(lv_obj_t *root)
         snprintf(lab, sizeof lab, "%s%s%s", T(K_EMAIL),
                  c->email[i].label[0] ? "  ·  " : "", c->email[i].label);
         detail_line(root, lab, c->email[i].value);
+    }
+    {
+        int y = 0, m = 0, d = 0;
+        if (vcard_bday_get(c, &y, &m, &d)) {
+            char when[24];
+            /* No year is a real answer, not a missing one. */
+            if (y) snprintf(when, sizeof when, "%02d/%02d/%04d", d, m, y);
+            else   snprintf(when, sizeof when, "%02d/%02d", d, m);
+            detail_line(root, T(K_BDAY), when);
+        }
     }
     detail_line(root, T(K_NOTE), c->note);
 

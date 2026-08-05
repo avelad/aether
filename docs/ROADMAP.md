@@ -823,6 +823,31 @@ at the end. Only a device with no stored order sees the shipped one at all —
 which is also why the simulator showed Contacts last until its saved order was
 cleared. That is the documented behaviour working, not a bug.
 
+**The editor follows the phone convention, after a round of review.** Three
+things were wrong with the first cut, all of them visible the moment it was put
+beside iOS's:
+
+*A phone's type has to be editable.* It was shown in the field's caption and
+could not be changed, so a number imported as WORK stayed WORK. It is a picker
+now — mobile, home, work, main, fax, other for a phone; home, work, other for an
+email. The screen shows them translated and the FILE keeps the raw vCard TYPE,
+so the card still means something to whatever reads it next. A type the card
+carried that we do not offer (iOS writes plenty) lands on "other" rather than
+disappearing from the list and changing silently on save.
+
+*Only the rows that exist are shown,* with a green + to add another. Four empty
+slots each for phone and email filled the screen with nothing and pushed the
+note off the bottom. Each row carries a red − of its own.
+
+*Birthdays are a modelled field.* BDAY used to survive as an unmodelled property
+— preserved, but not editable and not shown as a date. It now parses every
+spelling that arrives: 3.0's `1984-03-12`, 2.1's basic `19731129`, and 4.0's
+`--0229` for a birthday with no year, which is how plenty of people record one
+and which the editor keeps by leaving the year blank. The leap-year rule is the
+Gregorian one, so 1900 is rejected and 2000 is not. A BDAY we cannot read is
+still kept verbatim, because losing what we merely failed to understand is worse
+than not modelling it.
+
 **Not done, and deliberately**: photos, groups, favourites, sync, automatic
 duplicate merging, and calling or texting.
 
