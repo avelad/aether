@@ -1,14 +1,120 @@
-/* svc_net drives an Ethernet PHY that is not here. The apps still ask it
- * whether there is a network, and the honest answer in the simulator is no --
- * which usefully exercises the offline paths in Maps and the time sync. */
+/*
+ * svc_net in the simulator: the host's own connectivity, reported as Ethernet.
+ *
+ * The board has exactly one wired backend, so "is there internet" and "is the
+ * PHY up" are the same question up there. Down here the Mac may be on Wi-Fi, on
+ * a cable or on a phone's hotspot, and none of that is a distinction this OS
+ * models. Presenting whatever the host has as the Ethernet link is the only
+ * mapping that keeps the screens meaning what they say.
+ *
+ * This used to answer "no network" flatly, which exercised the offline paths
+ * and nothing else -- so the online tile fetcher could not be run at all, and
+ * the network settings screen only ever showed one of its four states.
+ *
+ * What it does NOT do is pretend. If the host is offline, so is this: turn the
+ * Mac's Wi-Fi off and Maps goes back to the card, which is the behaviour worth
+ * being able to try.
+ */
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <stdint.h>
+#include <stdio.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <time.h>
 
 #include "svc_net.h"
 
-bool svc_net_start(void) { return false; }
-bool svc_net_available(void) { return false; }
+static net_status_t s_st;
+static time_t       s_checked;
+
+/* The default gateway, from the routing table.
+ *
+ * Asked of `route` rather than parsed out of a PF_ROUTE sysctl: this is a
+ * simulator, it runs at most once a second, and forty lines of sockaddr
+ * arithmetic to learn one string is forty lines that can be wrong. */
+static void read_gateway(char *out, size_t max)
+{
+    out[0] = '\0';
+    FILE *p = popen("route -n get default 2>/dev/null", "r");
+    if (!p) return;
+    char line[256];
+    while (fgets(line, sizeof line, p)) {
+        const char *g = strstr(line, "gateway:");
+        if (!g) continue;
+        g += 8;
+        while (*g == ' ' || *g == '\t') g++;
+        snprintf(out, max, "%s", g);
+        char *nl = strchr(out, '\n');
+        if (nl) *nl = '\0';
+        break;
+    }
+    pclose(p);
+}
+
+/* Anything up, running, not loopback, with a real IPv4 address. The first one
+ * that qualifies is the one in use. */
+static void refresh(void)
+{
+    time_t now = time(NULL);
+    /* Cached: svc_tiles asks this per tile decision, and shelling out for every
+     * one of those would be absurd. A second is faster than anybody can switch
+     * Wi-Fi off and look. */
+    if (now == s_checked) return;
+    s_checked = now;
+
+    memset(&s_st, 0, sizeof s_st);
+
+    struct ifaddrs *list = NULL;
+    if (getifaddrs(&list) != 0) return;
+
+    for (struct ifaddrs *ia = list; ia; ia = ia->ifa_next) {
+        if (!ia->ifa_addr || ia->ifa_addr->sa_family != AF_INET) continue;
+        if (!(ia->ifa_flags & IFF_UP) || !(ia->ifa_flags & IFF_RUNNING)) continue;
+        if (ia->ifa_flags & IFF_LOOPBACK) continue;
+
+        const struct sockaddr_in *sin = (const struct sockaddr_in *)(void *)ia->ifa_addr;
+        uint32_t a = ntohl(sin->sin_addr.s_addr);
+        /* 169.254/16 is a link-local address, which means DHCP did not answer.
+         * A machine holding one of those is not on a network. */
+        if ((a >> 16) == 0xA9FE) continue;
+
+        inet_ntop(AF_INET, &sin->sin_addr, s_st.ip, sizeof s_st.ip);
+        if (ia->ifa_netmask) {
+            const struct sockaddr_in *nm =
+                (const struct sockaddr_in *)(void *)ia->ifa_netmask;
+            inet_ntop(AF_INET, &nm->sin_addr, s_st.netmask, sizeof s_st.netmask);
+        }
+        s_st.connected = true;
+        break;
+    }
+    freeifaddrs(list);
+
+    if (s_st.connected) read_gateway(s_st.gw, sizeof s_st.gw);
+    /* An address with no route to anywhere is a subnet, not the internet. */
+    if (!s_st.gw[0]) s_st.connected = false;
+}
+
+bool svc_net_start(void)
+{
+    refresh();
+    printf("I sim: net -> host is %s (%s), reported as Ethernet\n",
+           s_st.connected ? "online" : "offline",
+           s_st.connected ? s_st.ip : "no default route");
+    return s_st.connected;
+}
+
+/* The "PHY" is always installed here: the host has a network stack whether or
+ * not it is plugged into anything. Saying otherwise would hide the settings
+ * screen's connected and disconnected states behind a third one the board
+ * cannot reach while it is switched on. */
+bool svc_net_available(void) { return true; }
 
 void svc_net_get(net_status_t *out)
 {
-    if (out) memset(out, 0, sizeof *out);
+    if (!out) return;
+    refresh();
+    *out = s_st;
 }

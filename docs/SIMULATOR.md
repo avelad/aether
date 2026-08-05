@@ -338,6 +338,42 @@ SDL3, where a queued device owns an `SDL_AudioStream`, and SDL's own teardown
 then destroys what we already destroyed -- which segfaults. Getting the writers
 out is the whole job; SDL closes its own devices perfectly well.
 
+### The host's network, reported as Ethernet
+
+`svc_net` used to answer "no network" flatly. That exercised the offline paths
+and nothing else — so the online tile fetcher **could not be run at all**, and
+the network settings screen only ever showed one of its four states.
+
+The board has exactly one wired backend, so "is there internet" and "is the PHY
+up" are the same question up there. Down here the Mac may be on Wi-Fi, a cable
+or a phone's hotspot, and none of that is a distinction this OS models.
+Presenting whatever the host has as the Ethernet link is the only mapping that
+keeps the screens meaning what they say.
+
+It does not pretend: `getifaddrs` for the address and mask, `route -n get
+default` for the gateway, and an address with no default route counts as
+offline. Turn the Mac's Wi-Fi off and Maps goes back to the card — which is the
+behaviour worth being able to try.
+
+`sim/http_sim.c` implements `esp_http_client` over libcurl. The whole body is
+fetched on `open()` and `read()` serves it from memory: the streaming shape of
+the ESP API exists for a device with 512 KB of RAM, and a map tile is tens of
+kilobytes. Certificate verification stays **on** — a simulator that skipped it
+would be testing something the board does not do, and the self-check confirms an
+expired certificate is refused.
+
+**Two things to know before trusting a green tile run.** The device decodes
+JPEG in hardware and `svc_tiles` rejects anything else loudly, so a PNG tile
+source will fetch and then be thrown away; that is a product constraint, not a
+simulator one. And what this does NOT reproduce is the device's TLS stack, its
+certificate bundle, its timeouts on a flaky RMII link, or its memory pressure —
+anything that turns on those is still a hardware claim.
+
+To try it without touching anybody's tile server, serve a 256×256 JPEG locally
+and point Settings › Maps at `http://127.0.0.1:PORT/{z}/{x}/{y}.jpg`. Tiles that
+are not square cache fine and draw wrong, which is worth knowing before blaming
+the renderer.
+
 ### MP3, with the decoder the board uses
 
 Music's WAV path always worked here. MP3 hit a stub that reported "no frame"

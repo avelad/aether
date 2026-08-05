@@ -82,7 +82,7 @@ list(FILTER OS_SRC EXCLUDE REGEX "os_store/os_store\\.c$")
 list(FILTER SVC_SRC EXCLUDE REGEX "svc_net/svc_net\\.c$")
 
 add_executable(aether_sim
-    main_sim.c os_ui_sim.c board_sim.c net_stub.c os_store_sim.c
+    main_sim.c os_ui_sim.c board_sim.c net_stub.c os_store_sim.c http_sim.c
     shims/idf_shim.c shims/nvs_shim.c shims/sdpath.c
     ${LVGL_SRC_ALL} ${APP_SRC} ${OS_SRC} ${SVC_SRC} ${MISC_SRC}
     audio_sim.c)
@@ -100,6 +100,11 @@ if(APPLE)
     set_source_files_properties(camera_sim.m PROPERTIES
         COMPILE_FLAGS "-fobjc-arc")
 endif()
+find_package(CURL REQUIRED)
+# The tile fetcher is real here, so it needs a real HTTP client. macOS ships
+# libcurl with TLS; the device uses esp_http_client and its own bundle.
+target_link_libraries(aether_sim PRIVATE CURL::libcurl)
+
 add_dependencies(aether_sim lvconf)
 
 # The real Helix MP3 decoder -- the same vendored sources the P4 runs, not a
