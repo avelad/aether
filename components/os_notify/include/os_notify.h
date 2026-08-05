@@ -9,6 +9,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "lvgl.h"
@@ -40,6 +41,23 @@ void os_notify_set_header_builder(void (*builder)(lv_obj_t *parent));
 /* Post a notification (safe from any task; runs under the UI lock). */
 void os_notify_post(const char *app_id, os_note_level_t level,
                     const char *title, const char *body);
+
+/* Change the body of a notification already posted, in place.
+ *
+ * For a line that goes stale while it sits there: a calendar reminder saying
+ * "in 15 minutes" is wrong five minutes later. Posting again would stack a
+ * second copy AND slide the banner in again, which for a countdown means a
+ * banner a minute -- so this replaces the text where it is, silently, keeping
+ * its position in the shade and not touching the unread count.
+ *
+ * Matched on app id and title, so the title has to be the stable part.
+ * Returns false when there is no such notification, which is the ordinary
+ * answer once the user has swiped it away. */
+bool os_notify_update(const char *app_id, const char *title, const char *body);
+
+/* Remove one. The event has passed, the reminder has served its purpose, and a
+ * shade that only ever grows is a shade nobody reads. */
+void os_notify_drop(const char *app_id, const char *title);
 
 /* Pull the notification shade down. */
 void os_notify_open_shade(void);

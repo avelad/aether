@@ -55,6 +55,18 @@ bool os_store_write(const char *path, const void *data, size_t len);
  * than `max`. */
 int os_store_read(const char *path, void *out, size_t max);
 
+/* Free bytes, or 0 when the store is not mounted. */
+size_t os_store_free(void);
+
+/* True when the internal partition is nearly full — under a tenth free.
+ *
+ * Worth stating plainly, because the number surprises people: 5.8 MB holds
+ * tens of thousands of contacts and events, so this is a robustness path and
+ * not an everyday one. It exists because a write that fails must not fail
+ * silently, which is a different problem from running out of room.
+ */
+bool os_store_low(void);
+
 /* Delete a file. True if it is gone afterwards, which includes it never having
  * been there — a caller clearing something it may never have written should not
  * have to care which. */

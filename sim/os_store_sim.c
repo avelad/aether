@@ -11,7 +11,9 @@
  */
 #include "os_store.h"
 
+#include <dirent.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 
@@ -31,8 +33,27 @@ bool os_store_ready(void) { return s_ready; }
 
 void os_store_usage(size_t *total, size_t *used)
 {
-    if (total) *total = 5U * 1024 * 1024;   /* the partition's rough size */
-    if (used) *used = 0;
+    /* Really walked, not reported as zero. A "nearly full" warning that can
+     * never be true here is a warning nobody can check before it ships, and
+     * this is the only place it can be checked at all. AETHER_SIM_STORE_TOTAL
+     * shrinks the pretend partition so the path can be reached on purpose. */
+    if (total) {
+        const char *env = getenv("AETHER_SIM_STORE_TOTAL");
+        *total = env ? (size_t)strtoul(env, NULL, 10) : 5U * 1024 * 1024;
+    }
+    if (!used) return;
+    *used = 0;
+    DIR *d = opendir(OS_STORE_ROOT);
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] == '.') continue;
+        char p[512];
+        snprintf(p, sizeof p, "%s/%s", OS_STORE_ROOT, e->d_name);
+        struct stat st;
+        if (stat(p, &st) == 0 && S_ISREG(st.st_mode)) *used += (size_t)st.st_size;
+    }
+    closedir(d);
 }
 
 bool os_store_write(const char *path, const void *data, size_t len)
@@ -52,6 +73,21 @@ bool os_store_write(const char *path, const void *data, size_t len)
      * reader wants. */
     if (rename(tmp, path) != 0) { remove(tmp); return false; }
     return true;
+}
+
+size_t os_store_free(void)
+{
+    size_t total = 0, used = 0;
+    os_store_usage(&total, &used);
+    return total > used ? total - used : 0;
+}
+
+bool os_store_low(void)
+{
+    size_t total = 0, used = 0;
+    os_store_usage(&total, &used);
+    if (!total) return false;
+    return (total - used) < total / 10;
 }
 
 bool os_store_remove(const char *path)

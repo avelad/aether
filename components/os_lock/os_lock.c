@@ -244,11 +244,20 @@ void os_lock_lock(void)
     os_ui_unlock();
 }
 
+static void (*s_unlock_notifier)(void);
+
+void os_lock_set_unlock_notifier(void (*fn)(void)) { s_unlock_notifier = fn; }
+
 void os_lock_unlock(void)
 {
     os_ui_lock();
+    bool was = s_locked;
     hide();
     os_ui_unlock();
+    /* Outside the UI lock, and only on a real transition: a listener that
+     * posts a notification would otherwise re-enter the lock we are holding,
+     * and unlocking something already unlocked is not an unlock. */
+    if (was && s_unlock_notifier) s_unlock_notifier();
 }
 
 bool os_lock_is_locked(void) { return s_locked; }

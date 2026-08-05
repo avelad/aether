@@ -50,10 +50,16 @@ cc -std=c11 -Wall -Wextra -O1 \
 /tmp/aether_alarm_test
 
 cc -std=c11 -Wall -Wextra -O1 \
-   -I components/vcard/include \
-   test/host/test_vcard.c components/vcard/vcard.c \
+   -I components/vcard/include -I components/dirfmt/include \
+   test/host/test_vcard.c components/vcard/vcard.c components/dirfmt/dirfmt.c \
    -o /tmp/aether_vcard_test -lm
 /tmp/aether_vcard_test
+
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/ical/include -I components/dirfmt/include \
+   test/host/test_ical.c components/ical/ical.c components/dirfmt/dirfmt.c \
+   -o /tmp/aether_ical_test -lm
+/tmp/aether_ical_test
 
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/codes/include -I components/codes \

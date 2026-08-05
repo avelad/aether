@@ -438,6 +438,36 @@ void os_notify_open_shade(void)
     }
 }
 
+bool os_notify_update(const char *app_id, const char *title, const char *body)
+{
+    if (!app_id || !title) return false;
+    bool found = false;
+    os_ui_lock();
+    for (int i = 0; i < s_count; i++) {
+        int idx = (s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX;
+        if (strcmp(s_notes[idx].app_id, app_id) != 0) continue;
+        if (strcmp(s_notes[idx].title, title) != 0) continue;
+        strlcpy(s_notes[idx].body, body ? body : "", sizeof(s_notes[idx].body));
+        found = true;
+        break;
+    }
+    /* The shade is built when it opens and destroyed when it closes, so there
+     * is nothing to redraw here: the new text is what it shows next time it is
+     * pulled down. Updating a note while the shade is open and being read is a
+     * coincidence, and inventing an incremental redraw for it would add a path
+     * that runs almost never -- which is the kind of path that rots. */
+    os_ui_unlock();
+    return found;
+}
+
+void os_notify_drop(const char *app_id, const char *title)
+{
+    if (!app_id) return;
+    os_ui_lock();
+    drop_note(app_id, title);
+    os_ui_unlock();
+}
+
 void os_notify_post(const char *app_id, os_note_level_t level,
                     const char *title, const char *body)
 {

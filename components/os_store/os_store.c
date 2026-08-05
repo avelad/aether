@@ -87,6 +87,21 @@ bool os_store_write(const char *path, const void *data, size_t len)
     return true;
 }
 
+size_t os_store_free(void)
+{
+    size_t total = 0, used = 0;
+    os_store_usage(&total, &used);
+    return total > used ? total - used : 0;
+}
+
+bool os_store_low(void)
+{
+    size_t total = 0, used = 0;
+    os_store_usage(&total, &used);
+    if (!total) return false;
+    return (total - used) < total / 10;
+}
+
 bool os_store_remove(const char *path)
 {
     if (!s_ready || !path) return false;

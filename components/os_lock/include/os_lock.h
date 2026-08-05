@@ -29,6 +29,18 @@ bool os_lock_has_pin(void);
 bool os_lock_check_pin(const char *pin);
 void os_lock_set_pin(const char *pin);    /* NULL/"" clears the PIN */
 
+/* Told when the screen is unlocked.
+ *
+ * Registered rather than called directly, for the reason every other seam in
+ * this codebase is: os_lock has no business knowing that a calendar exists,
+ * and the thing that wants to know has to work with its app closed. Optional —
+ * the OS runs with nobody listening.
+ *
+ * Note for whoever uses it: the lock screen is OPTIONAL. On a device with it
+ * switched off this never fires, so anything that depends on it needs a second
+ * way in. */
+void os_lock_set_unlock_notifier(void (*fn)(void));
+
 #ifdef __cplusplus
 }
 #endif
