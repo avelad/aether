@@ -61,6 +61,7 @@ bool os_ui_sim_screenshot(const char *path);
 #include "svc_gnss.h"
 #include "svc_net.h"
 #include "svc_tiles.h"
+#include "svc_calendar.h"
 #include "svc_timer.h"
 
 /* Largest scroll offset anywhere on the active screen. Reading it back beats
@@ -346,6 +347,7 @@ static void start_shell(void)
     if (os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT)) svc_scan_start();
     svc_timer_init();
     svc_alarms_init();  /* alarms ring with the app closed */
+    svc_calendar_init(); /* event reminders, and the birthday check */
 
 }
 

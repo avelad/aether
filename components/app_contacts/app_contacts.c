@@ -48,17 +48,35 @@ static const char *T(int id)
 }
 
 #define BOOK_PATH   OS_STORE_ROOT "/contacts.vcf"
-#define MAX_CONTACTS 256
+#define MAX_CONTACTS 512
 /* Enough for MAX_CONTACTS fully-populated cards with their preserved extras.
  * Read and write both use it, so a book that fits in memory always fits back
- * on disk. */
-#define FILE_MAX    (320u * 1024u)
+ * on disk -- which is load-bearing: a book that emitted larger than this could
+ * be written and then never read again. */
+#define FILE_MAX    (640u * 1024u)
 
 /* --- the book ------------------------------------------------------------- */
+
+/* Why a save did not happen. Every one of these used to be the same silent
+ * `false` that nobody checked, so a contact stayed on screen looking saved and
+ * was gone at the next boot. They are separate because they call for different
+ * things from the person holding the device. */
+typedef enum {
+    BOOK_OK = 0,
+    BOOK_NO_SPACE,     /* the write failed and the partition is nearly full */
+    BOOK_UNREADABLE,   /* the file exists but would not read; never write over
+                        * it, because overwriting what we failed to read is how
+                        * an address book disappears untouched */
+    BOOK_FAILED,       /* the write failed for some other reason */
+} book_err_t;
 
 static vcard_t  *s_book;
 static int       s_count;
 static bool      s_dirty;
+static bool      s_unreadable;
+static book_err_t s_err;          /* what the list should be saying, if anything */
+static bool       s_cap_hit;      /* the list is full and something did not fit */
+static int        s_imported = -1; /* how many the last import added; -1 = not an import */
 
 static void *big_alloc(size_t n)
 {
@@ -79,30 +97,46 @@ static void sort_book(void)
 static void book_load(void)
 {
     s_count = 0;
+    s_unreadable = false;
     if (!s_book || !os_store_ready()) return;
 
     char *buf = big_alloc(FILE_MAX);
     if (!buf) return;
     int n = os_store_read(BOOK_PATH, buf, FILE_MAX);
-    if (n > 0) s_count = vcard_parse(buf, (size_t)n, s_book, MAX_CONTACTS, NULL);
+    if (n > 0) {
+        s_count = vcard_parse(buf, (size_t)n, s_book, MAX_CONTACTS, NULL);
+    } else if (n < 0) {
+        /* os_store_read returns -1 for "missing" AND for "larger than the
+         * buffer", and those want opposite behaviour: one is an empty book,
+         * the other is a book that must not be written over. Read as empty,
+         * this was one save away from being destroyed. The file either opens
+         * or it does not. */
+        FILE *f = fopen(BOOK_PATH, "rb");
+        if (f) { s_unreadable = true; fclose(f); }
+    }
     free(buf);
     sort_book();
 }
 
-static bool book_save(void)
+static book_err_t book_save(void)
 {
-    if (!os_store_ready()) return false;
+    if (!os_store_ready()) return BOOK_FAILED;
+    if (s_unreadable) return BOOK_UNREADABLE;
     /* An empty book is the file's absence, not an empty file: "never had one"
      * and "deleted the last one" should look the same on the next boot. */
-    if (s_count == 0) return os_store_remove(BOOK_PATH);
+    if (s_count == 0) {
+        bool ok = os_store_remove(BOOK_PATH);
+        if (ok) s_dirty = false;
+        return ok ? BOOK_OK : BOOK_FAILED;
+    }
 
     char *buf = big_alloc(FILE_MAX);
-    if (!buf) return false;
+    if (!buf) return BOOK_FAILED;
     size_t n = vcard_emit_all(s_book, s_count, buf, FILE_MAX);
     bool ok = n && os_store_write(BOOK_PATH, buf, n);
     free(buf);
-    if (ok) s_dirty = false;
-    return ok;
+    if (ok) { s_dirty = false; return BOOK_OK; }
+    return os_store_low() ? BOOK_NO_SPACE : BOOK_FAILED;
 }
 
 /* --- the avatar ----------------------------------------------------------- */
@@ -634,13 +668,22 @@ static void editor_save_cb(lv_event_t *ev)
     if (!disp[0]) { os_view_pop(); return; }    /* nothing to file it under */
 
     if (s_edit_is_new) {
-        if (s_count < MAX_CONTACTS) s_book[s_count++] = s_edit;
+        if (s_count >= MAX_CONTACTS) {
+            /* The cap, and it is the one that actually bites: 512 contacts is
+             * about 180 KB of a 5.8 MB partition, so the list fills long
+             * before the flash does. */
+            s_cap_hit = true;
+            s_imported = -1;
+            os_view_pop();
+            return;
+        }
+        s_book[s_count++] = s_edit;
     } else if (s_open >= 0 && s_open < s_count) {
         s_book[s_open] = s_edit;
     }
     sort_book();
     s_dirty = true;
-    book_save();
+    s_err = book_save();
     /* The sort has moved things, so the detail view behind us is looking at
      * the wrong index. Go back to the list, which is always right. */
     s_open = -1;
@@ -861,16 +904,22 @@ static void import_commit_cb(lv_event_t *ev)
     (void)ev;
     os_haptic_click();
     int added = 0;
-    for (int i = 0; i < s_nincoming && s_count < MAX_CONTACTS; i++) {
+    s_cap_hit = false;
+    for (int i = 0; i < s_nincoming; i++) {
         bool dup = false;
         for (int k = 0; k < s_count && !dup; k++)
             dup = vcard_same_person(&s_book[k], &s_incoming[i]);
         if (dup) continue;
+        /* The summary promised N new. If the cap stops us short of that, say
+         * so -- importing fewer than the number just shown, silently, is the
+         * kind of thing nobody notices until the contact is missing. */
+        if (s_count >= MAX_CONTACTS) { s_cap_hit = true; break; }
         s_book[s_count++] = s_incoming[i];
         added++;
     }
+    s_imported = added;
     sort_book();
-    if (added) { s_dirty = true; book_save(); }
+    if (added) { s_dirty = true; s_err = book_save(); }
 
     free(s_incoming);
     s_incoming = NULL;
@@ -999,6 +1048,44 @@ static void import_cb(lv_event_t *ev)
     os_view_push(&v);
 }
 
+/* --- when something could not be saved ------------------------------------ */
+
+static void freeup_cb(lv_event_t *ev)
+{
+    (void)ev;
+    os_haptic_click();
+    /* Settings owns the internal-storage readout and the prune, so this hands
+     * over rather than growing a second place to do the same thing. */
+    os_app_open("settings");
+}
+
+static void banner(lv_obj_t *root)
+{
+    if (s_unreadable) {
+        caption(root, T(K_UNREADABLE), 0xe5484d);
+        return;                      /* nothing else matters while this is true */
+    }
+    if (s_cap_hit) {
+        char msg[96];
+        /* After an import the useful number is how many actually arrived, not
+         * how many the book holds -- the summary a moment ago promised more. */
+        if (s_imported >= 0) snprintf(msg, sizeof msg, T(K_SUM_CAP), s_imported);
+        else                 snprintf(msg, sizeof msg, T(K_CAP), MAX_CONTACTS);
+        caption(root, msg, 0xe8590c);
+    }
+    switch (s_err) {
+    case BOOK_NO_SPACE: {
+        caption(root, T(K_NOSPACE), 0xe5484d);
+        lv_obj_t *b = wide_btn(root, T(K_FREEUP), 0x30363d, freeup_cb, NULL);
+        lv_obj_set_height(b, 38);
+        break;
+    }
+    case BOOK_FAILED:     caption(root, T(K_SAVEFAIL), 0xe5484d); break;
+    case BOOK_UNREADABLE: caption(root, T(K_UNREADABLE), 0xe5484d); break;
+    default: break;
+    }
+}
+
 /* --- the list ------------------------------------------------------------- */
 
 static void row_open_cb(lv_event_t *ev)
@@ -1017,7 +1104,15 @@ static void row_delete_cb(lv_event_t *ev)
     memmove(&s_book[i], &s_book[i + 1], sizeof(vcard_t) * (size_t)(s_count - i - 1));
     s_count--;
     s_dirty = true;
-    book_save();
+    s_err = book_save();
+    /* A delete that could not be written is a delete that did not happen, so
+     * put the row back rather than leave the screen claiming otherwise.
+     *
+     * The editor deliberately does NOT do this: reloading there would throw
+     * away what was just typed, and losing an edit to be truthful about it is
+     * a worse trade than showing an unsaved one with the reason underneath.
+     * Here it costs nothing. */
+    if (s_err != BOOK_OK) book_load();
     show_list();
 }
 
@@ -1108,6 +1203,11 @@ static void show_list(void)
 
     if (!os_store_ready()) { caption(s_root, T(K_NOSTORE), 0xe5484d); return; }
 
+    /* Whatever the last write had to say. Shown here and not where it happened
+     * because every path out of an editor lands back on this list, and a
+     * message that appears on a screen being popped is a message nobody sees. */
+    banner(s_root);
+
     if (s_count == 0) {
         lv_obj_t *e = caption(s_root, T(K_EMPTY), 0x8a949e);
         lv_obj_set_style_pad_top(e, 40, LV_PART_MAIN);
@@ -1139,7 +1239,7 @@ static void on_destroy(void)
 {
     os_swipe_close_open();
     os_input_hide();
-    if (s_dirty) book_save();
+    if (s_dirty) s_err = book_save();
     free(s_incoming);
     s_incoming = NULL;
     s_nincoming = 0;

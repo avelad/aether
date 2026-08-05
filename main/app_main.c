@@ -26,6 +26,7 @@
 #include "svc_gnss.h"
 #include "svc_tiles.h"
 #include "svc_scan.h"
+#include "svc_calendar.h"
 #include "svc_timer.h"
 #include "svc_net.h"
 #include "app_launcher.h"
@@ -119,6 +120,7 @@ static void start_shell(void)
     if (os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT)) svc_scan_start();
     svc_timer_init();   /* countdown keeps running with the app closed */
     svc_alarms_init();  /* and so does the alarm clock */
+    svc_calendar_init(); /* event reminders, and the birthday check */
     /* The RTC normally carries the time across boots, so the receiver is only
      * needed when it has never been set (or its cell died) and there is no
      * network to ask instead. */
