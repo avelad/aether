@@ -142,9 +142,10 @@ half of it. Meshtastic is not "text over LoRa".
 | Node list with **hop count** | `hop_start − hop_limit` from the header, plus the neighbour it arrived through |
 | **Node position** | Latitude, longitude, altitude, and distance/bearing against our own GNSS |
 | **Nodes on the map, with a layers button** | The map already draws Remote ID aircraft on `s_air` with the same projection; mesh nodes are a second layer. The button says what is DRAWN, never what the radio listens to |
-| Our own position broadcast, with precision | See §5 — this is a privacy decision, not a setting |
+| Our own position broadcast, with precision | See §6 — a privacy decision with a Settings screen, off by default |
 | **Rebroadcast mode** | Whether we relay other people's traffic. On a battery handheld this is the single biggest power and airtime decision |
-| Device role (CLIENT / CLIENT_MUTE) | The honest pair for a handheld. `ROUTER` on a battery device is antisocial |
+| Device role — **CLIENT or CLIENT_MUTE** | See §5.1. Default CLIENT, because that is Meshtastic's own default and deviating quietly would surprise |
+| **Telemetry** | Other nodes' battery and voltage, and **channel utilisation** — the number that tells you the mesh is congested rather than broken. Ours goes out on an interval that is configurable and can be off, because it is airtime like anything else |
 | Duty-cycle and airtime budget | A 10 % limit is a real constraint; the radio screen shows what is spent |
 | Message notification | Fires with the app closed, through `os_notify` |
 
