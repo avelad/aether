@@ -110,6 +110,58 @@ Stand up the project on the base T-Display-P4 and prove the two-target build wor
   target is blocked** on the public driver (v2.1.0 doesn't wire AIR deps and needs the unpublished
   `usp_*`/`stsw_*`) — deferred to Phase 8. The `board/` AIR path is written and compiles once the
   driver supports it.
+
+> ### Why the driver is pinned to v2.1.0, and what unblocks it
+>
+> **Pointing at a commit instead of a tag is not the problem.** A `git:`
+> dependency takes any ref in `version:` — tag, branch or SHA — so
+> [`7df1280`](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/commit/7df12807dbcb9d463812689bafaf5e7dfba06cbe)
+> could be pinned tomorrow if it were fetchable. It is not, and the reason is
+> one line of its own `idf_component.yml`:
+>
+> ```yaml
+> usp_cpp_bus_driver:
+>   path: "../usp_cpp_bus_driver"
+> ```
+>
+> A **local sibling path**, not a registry name and not a git URL — so the
+> component manager has nowhere to look. Verified rather than assumed:
+> `usp_cpp_bus_driver` is 404 on GitHub under Xinyuan-LilyGO and 404 on the
+> Espressif registry, as are `stsw-st25rfal002_cpp_bus_driver` and
+> `bhi2xy_sensorapi_cpp_bus_driver`. And it is not only an AIR problem: that
+> first one is matched for `T_DISPLAY_P4`, our base target.
+>
+> **The ask, tracked in [issue #1](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/issues/1):**
+> publish `usp_cpp_bus_driver`, or reference it by git/registry rather than by
+> `path:`. Either one makes the pin a one-line change.
+>
+> ### What 66 commits of `main` would buy us
+>
+> Worth knowing, because most of it is power and we have nowhere else to get it.
+> v2.1.0 offers `SetSleep(SleepLevel, bool)` and little else; the target commit
+> has a per-peripheral surface:
+>
+> | New API | What it is for here |
+> |---|---|
+> | `SetEsp32c6PowerEnabled(bool)` | **Airplane mode that actually cuts the co-processor**, rather than only telling it to stop |
+> | `SetScreenSleep(bool)` | The panel half of screen-off, which `board_screen_off()` currently does with the backlight alone |
+> | `SetPowerState(PowerState)` | A whole-device state instead of one sleep level |
+> | `SetL76kSleep`, `SetIcm20948Sleep` | GNSS and IMU, both of which we already power on demand |
+> | `SetEs8311PowerState` | The audio codec, idle most of the time |
+> | `SetSx1262/Lr2021/Cc1101/Nrf24l01PowerState` | Per-radio, for Phase 6 and the keyboard accessory |
+> | `IsBq27220Ready()`, `IsXl9535Ready()`, … | Presence probes for chips we currently assume are there |
+> | `Deinit*` / per-peripheral `Init*` | Bring a thing down and back without a reboot |
+>
+> **One measured number worth copying out before it is lost:** commit `a8220bc`
+> says `kUsbPhyPowerEn` must be left permanently ON on the ESP32-P4 or the board
+> draws **an extra 20 mA**. That is a vendor measurement nobody derives from a
+> schematic.
+>
+> **The migration will touch `board/`, but only there** — it is the one file
+> that talks to the driver. Renames to expect: `kNs4150PowerEn` → `kAudioPowerEn`
+> and `st25r3916` → `st25r3916x`. Wiring the two APIs we actually want
+> (`SetEsp32c6PowerEnabled` into airplane mode, `SetScreenSleep` into
+> `board_screen_off`) is one line each once the dependency resolves.
 - Partition table: single app partition + dedicated **NVS** (settings survive a reflash), no
   dual-OTA (updates are over cable — ARCHITECTURE §7.7).
 - Prove the display with a **direct-draw test pattern** to the esp_lcd panel; log device info.
