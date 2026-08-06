@@ -1,7 +1,13 @@
 /*
- * os_lock — the lock screen. Optional (chosen at first-boot, changeable in
- * Settings). Swipe up to unlock, or enter a numeric PIN if one is set. Re-locks
- * whenever the screen wakes from auto-off. State + PIN persist in NVS.
+ * os_lock — the lock screen. ALWAYS there; what is optional is the PIN.
+ *
+ * It used to be switchable off entirely, which made "is the screen locked" a
+ * question with three answers instead of two and left every caller to handle a
+ * device that simply never locks. A screen that wakes straight into whatever
+ * app was open is also the wrong default for something carried in a pocket.
+ *
+ * So: waking always lands here. Swipe up to get in, or enter the PIN if one is
+ * set. Setting a PIN is a choice; having a lock screen is not.
  */
 #pragma once
 
@@ -19,13 +25,10 @@ void os_lock_lock(void);     /* show the lock screen (if enabled) */
 void os_lock_unlock(void);
 bool os_lock_is_locked(void);
 
-bool os_lock_enabled(void);
-void os_lock_set_enabled(bool enabled);   /* persist; lock/unlock accordingly */
-
 bool os_lock_has_pin(void);
 /* True when `pin` matches the stored one, or when no PIN is set. Needed so
- * turning the lock off can ask for it -- a lock you can switch off without
- * knowing the PIN is not a lock. */
+ * clearing the PIN can ask for it -- a PIN you can remove without knowing it
+ * is not a PIN. */
 bool os_lock_check_pin(const char *pin);
 void os_lock_set_pin(const char *pin);    /* NULL/"" clears the PIN */
 

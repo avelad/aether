@@ -624,6 +624,8 @@ static void tap(int x, int y, int wait)
     settle(wait);
 }
 
+static void harness_unlock(void);
+
 static int run_story(void)
 {
     printf("story: boot -> aircraft -> notification -> app -> map\n");
@@ -637,6 +639,10 @@ static int run_story(void)
 
     for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }
     step("the shell starts", os_app_count() > 0);
+    /* AFTER the shell, not before: os_lock_init() runs as part of starting it
+     * and puts the lock screen up, so unlocking any earlier unlocks nothing.
+     * Every tap from here on was landing on the lock screen. */
+    harness_unlock();
     step("Home is in front", strcmp(os_app_current(), "launcher") == 0);
     step("the sky is empty", svc_scan_aircraft()->n == 0);
     step("...so nothing has been announced", os_notify_unread() == 0);
@@ -707,6 +713,22 @@ static int run_story(void)
 
     printf("story: %s\n", s_story_fail ? "FAILED" : "all steps passed");
     return s_story_fail ? 1 : 0;
+}
+
+/* The lock screen is always there now, so every harness run would otherwise
+ * capture and poke at IT instead of the app it asked for. The harness drives
+ * apps; a person running the simulator by hand still gets the real boot path
+ * and still sees the lock screen. */
+static void harness_unlock(void)
+{
+    os_ui_lock();
+    os_lock_unlock();
+    os_ui_unlock();
+    /* And keep it awake. A --story run is long enough to hit the auto-off
+     * timeout, which now really locks -- so halfway through, every remaining
+     * tap landed on the lock screen instead of the aircraft detail it was
+     * aiming at. Seven steps failed and none of them was about power. */
+    os_power_wake_lock();
 }
 
 int main(int argc, char **argv)
@@ -797,6 +819,7 @@ int main(int argc, char **argv)
             os_ui_set_rotation_mode(90);
             for (int f = 0; f < 30; f++) { sim_tick(); usleep(2000); }
         }
+        harness_unlock();
         os_app_open(shot_app);   /* returns void; a bad id simply does nothing */
         /* Enough frames for the app's own timers to have run at least once —
          * a scanner that fills its list on a 1 s tick is blank before that. */
@@ -858,6 +881,7 @@ int main(int argc, char **argv)
     }
 
     if (audit) {
+        harness_unlock();
         for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }
         if (os_app_count() == 0) { printf("E audit: shell never started\n"); return 1; }
         static const char *const LANGS[] = {"EN", "ES", "FR", "DE", "IT", "PT"};
@@ -893,6 +917,7 @@ int main(int argc, char **argv)
     }
 
     if (smoke) {
+        harness_unlock();
         os_lang_t lang_was_smoke = os_i18n_lang();
         /* The shell only exists after the splash timer fires, so wait for it
          * rather than sweeping an empty registry. */

@@ -511,13 +511,15 @@ static void unlock_ok_cb(lv_event_t *e)
         lv_textarea_set_text(s_unlock_ta, "");
         return;
     }
-    os_lock_set_enabled(false);
+    os_lock_set_pin("");
+    if (s_pin_ta) lv_textarea_set_text(s_pin_ta, "");
     unlock_dismiss();
 }
 
-/* Turning the lock OFF asks for the PIN first. Otherwise anyone holding the
- * unlocked device can simply switch the lock away, which makes it decorative. */
-static void ask_pin_to_disable(lv_obj_t *parent)
+/* Clearing the PIN asks for it first. Otherwise anyone holding the unlocked
+ * device can simply remove it, which makes it decorative. The lock screen
+ * itself is no longer switchable — only the PIN is. */
+static void ask_pin_to_clear(lv_obj_t *parent)
 {
     s_unlock_box = lv_obj_create(lv_layer_top());
     lv_obj_set_size(s_unlock_box, LV_PCT(86), LV_SIZE_CONTENT);
@@ -564,15 +566,6 @@ static void ask_pin_to_disable(lv_obj_t *parent)
     lv_obj_center(ol);
 }
 
-static void lock_en_cb(lv_event_t *e)
-{
-    lv_obj_t *sw = lv_event_get_target(e);
-    bool want = lv_obj_has_state(sw, LV_STATE_CHECKED);
-    s_lock_sw = sw;
-
-    if (!want && os_lock_has_pin()) { ask_pin_to_disable(sw); return; }
-    os_lock_set_enabled(want);
-}
 static void pin_save_cb(lv_event_t *e)
 {
     (void)e;
@@ -589,6 +582,7 @@ static void pin_save_cb(lv_event_t *e)
 static void pin_clear_cb(lv_event_t *e)
 {
     (void)e;
+    if (os_lock_has_pin()) { ask_pin_to_clear(lv_event_get_target(e)); return; }
     os_lock_set_pin("");
     if (s_pin_ta) lv_textarea_set_text(s_pin_ta, "");
     set_hint(T_PIN_HELP, 0x7d8590);
@@ -597,11 +591,8 @@ static void lock_detail(lv_obj_t *root)
 {
     lv_obj_t *c = settings_detail_root(root);
 
-    lv_obj_t *er = settings_row(c, T(T_LOCK_EN));
-    lv_obj_t *sw = lv_switch_create(er);
-    if (os_lock_enabled()) lv_obj_add_state(sw, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(sw, lock_en_cb, LV_EVENT_VALUE_CHANGED, NULL);
-
+    /* No switch: the lock screen is always there. What this screen sets is
+     * whether getting past it needs a PIN. */
     lv_obj_t *pl = lv_label_create(c);
     lv_label_set_text(pl, T(T_LOCK_PIN));
     lv_obj_set_style_text_color(pl, lv_color_hex(0xe6edf3), LV_PART_MAIN);

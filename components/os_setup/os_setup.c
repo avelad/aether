@@ -24,10 +24,8 @@ static const char *W(int id)
 }
 
 static char        s_name[32] = DEFAULT_NAME;
-static bool        s_lock_enabled;
 static void      (*s_done)(void);
 static lv_obj_t   *s_name_ta;
-static lv_obj_t   *s_lock_sw;
 
 /* --- persistence --- */
 
@@ -48,9 +46,6 @@ static void load_prefs(void)
     if (nvs_open("setup", NVS_READONLY, &h) == ESP_OK) {
         size_t len = sizeof(s_name);
         nvs_get_str(h, "name", s_name, &len);
-        int32_t l = 0;
-        nvs_get_i32(h, "lock", &l);
-        s_lock_enabled = l != 0;
         nvs_close(h);
     }
 }
@@ -60,7 +55,6 @@ static void save_prefs(void)
     nvs_handle_t h;
     if (nvs_open("setup", NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_str(h, "name", s_name);
-        nvs_set_i32(h, "lock", s_lock_enabled ? 1 : 0);
         nvs_set_i32(h, "done", 1);
         nvs_commit(h);
         nvs_close(h);
@@ -80,7 +74,6 @@ void os_setup_set_device_name(const char *name)
         nvs_close(h);
     }
 }
-bool os_setup_lock_enabled(void) { return s_lock_enabled; }
 
 /* --- small UI helpers --- */
 
@@ -127,12 +120,17 @@ static lv_obj_t *primary_button(lv_obj_t *p, const char *text, lv_event_cb_t cb)
     return b;
 }
 
-/* --- step 3: lock screen choice --- */
+/* --- step 3: what the lock screen is ---
+ *
+ * It used to ask whether to have one. It does not any more: a device carried
+ * in a pocket that wakes straight into whatever app was open is the wrong
+ * default, and making it optional turned "is this locked" into a question with
+ * three answers. So the step tells rather than asks -- and says where the PIN
+ * lives, which is the part that IS a choice. */
 
 static void lock_continue_cb(lv_event_t *e)
 {
     (void)e;
-    s_lock_enabled = lv_obj_has_state(s_lock_sw, LV_STATE_CHECKED);
     save_prefs();
     if (s_done) s_done();  /* hands the screen to the shell */
 }
@@ -142,22 +140,6 @@ static void show_lock(void)
     lv_obj_t *scr = page(LV_FLEX_ALIGN_START);
     title(scr, W(W_LOCK));
     subtitle(scr, W(W_LOCK_SUB));
-
-    lv_obj_t *row = lv_obj_create(scr);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(row, lv_color_hex(0x161b22), LV_PART_MAIN);
-    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(row, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(row, 12, LV_PART_MAIN);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *rl = lv_label_create(row);
-    lv_label_set_text(rl, W(W_LOCK_EN));
-    lv_obj_set_style_text_color(rl, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-    s_lock_sw = lv_switch_create(row);
 
     primary_button(scr, W(W_CONT), lock_continue_cb);
 }

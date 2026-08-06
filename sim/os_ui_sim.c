@@ -26,6 +26,7 @@
 #include "board_sim.h"
 #include "esp_err.h"
 #include "lvgl.h"
+#include "os_power.h"
 #include "nvs.h"
 #include "os_ui.h"
 
@@ -87,6 +88,38 @@ lv_display_t *os_ui_display(void) { return s_display; }
  * except by asking a human to look at it. */
 static uint16_t s_shadow[SCREEN_W * SCREEN_H];
 
+/* The panel's backlight, as far as this simulator can have one.
+ *
+ * board_screen_off() used to be a no-op, so the auto-off timeout "worked"
+ * without anything visibly happening -- the one behaviour on this device that
+ * cannot be checked by reading code, and the screenshot looked identical
+ * either way. With the window really going black, the whole path is visible:
+ * idle, blank, touch, lock screen. */
+static bool s_blank;
+
+void os_ui_sim_set_blank(bool blank)
+{
+    if (blank == s_blank) return;
+    s_blank = blank;
+    if (!s_renderer) return;
+    if (blank) {
+        SDL_SetRenderDrawColor(s_renderer, 0, 0, 0, 255);
+        SDL_RenderClear(s_renderer);
+        SDL_RenderPresent(s_renderer);
+    } else {
+        /* Repaint from the shadow rather than waiting for LVGL to notice:
+         * nothing has changed on screen, so nothing would be redrawn and the
+         * window would stay black until the first animation. */
+        SDL_UpdateTexture(s_texture, NULL, s_shadow,
+                          (int)lv_display_get_horizontal_resolution(s_display) * 2);
+        SDL_RenderClear(s_renderer);
+        SDL_RenderCopy(s_renderer, s_texture, NULL, NULL);
+        SDL_RenderPresent(s_renderer);
+    }
+}
+
+bool os_ui_sim_is_blank(void) { return s_blank; }
+
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
     SDL_Rect r = {area->x1, area->y1,
@@ -109,7 +142,11 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 
     SDL_UpdateTexture(s_texture, &r, px_map, r.w * 2);
 
-    if (lv_display_flush_is_last(disp)) {
+    /* Drawing carries on while blank -- LVGL has no idea the panel is off, and
+     * the device behaves the same way -- but nothing is presented, so the
+     * window stays black. The shadow keeps up, which is what lets the wake
+     * repaint be instant. */
+    if (lv_display_flush_is_last(disp) && !s_blank) {
         SDL_RenderClear(s_renderer);
         SDL_RenderCopy(s_renderer, s_texture, NULL, NULL);
         SDL_RenderPresent(s_renderer);
@@ -163,6 +200,17 @@ void os_ui_sim_pump(void)
             case SDL_MOUSEBUTTONDOWN:
             case SDL_MOUSEBUTTONUP:
                 if (e.button.button != SDL_BUTTON_LEFT) break;
+                /* A press on a dark panel wakes it and goes no further. Passed
+                 * through, it would land on whatever app was open in the
+                 * instant before the lock screen appears — pressing a button
+                 * nobody could see. The wake is asked for directly rather than
+                 * left to the inactivity poll, because reporting no press
+                 * means LVGL registers no activity to notice. */
+                if (s_blank) {
+                    if (e.type == SDL_MOUSEBUTTONDOWN) os_power_wake();
+                    s_pressed = false;
+                    break;
+                }
                 s_mx = (int32_t)((float)e.button.x * s_backing);
                 s_my = (int32_t)((float)e.button.y * s_backing);
                 s_pressed = (e.type == SDL_MOUSEBUTTONDOWN);

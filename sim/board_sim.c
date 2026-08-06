@@ -66,7 +66,13 @@ esp_lcd_panel_handle_t board_display_panel(void) { return NULL; }
 
 /* --- screen: owned by os_ui_sim through SDL, so these are inert ------- */
 esp_err_t board_set_brightness(uint8_t percent) { (void)percent; return ESP_OK; }
-void board_screen_off(bool off) { (void)off; }
+/* Declared in os_ui_sim.c: the simulator's stand-in for a backlight. */
+void os_ui_sim_set_blank(bool blank);
+
+/* The panel really goes dark now. It was a no-op, which meant the auto-off
+ * timeout could be "working" with nothing to see -- and screen off is the one
+ * behaviour on this device that cannot be checked by reading the code. */
+void board_screen_off(bool off) { os_ui_sim_set_blank(off); }
 int  board_screen_bpp(void) { return 16; }
 bool board_screen_ready(void) { return true; }
 bool board_screen_flush(int x1, int y1, int x2, int y2, const void *px)

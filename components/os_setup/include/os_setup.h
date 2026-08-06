@@ -19,7 +19,6 @@ const char *os_setup_device_name(void);
 /* Rename the device. Persisted; the network hostname follows it on the next
  * connection, since svc_net reads this when it attaches. */
 void os_setup_set_device_name(const char *name);  /* saved name, or the default */
-bool os_setup_lock_enabled(void);        /* saved lock-screen preference */
 
 #ifdef __cplusplus
 }

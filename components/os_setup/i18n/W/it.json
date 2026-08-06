@@ -2,8 +2,7 @@
   "W_CONT": "Continua",
   "W_LANG": "Lingua",
   "W_LOCK": "Schermata di blocco",
-  "W_LOCK_EN": "Attiva blocco",
-  "W_LOCK_SUB": "Proteggere il dispositivo con una schermata di blocco? Modificabile nelle Impostazioni.",
+  "W_LOCK_SUB": "Lo schermo si blocca quando si spegne. Scorri verso l'alto per rientrare, e puoi aggiungere un PIN nelle Impostazioni quando vuoi.",
   "W_NAME": "Nome dispositivo",
   "W_NAME_SUB": "Dai un nome a questo dispositivo. Servirà per la rete più avanti.",
   "W_NEXT": "Avanti"

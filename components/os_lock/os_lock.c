@@ -23,7 +23,6 @@ static const char *L(int id)
     return s ? s : L_STR[OS_LANG_EN][id];
 }
 
-static bool        s_enabled;
 static char        s_pin[PIN_MAX + 1];
 static bool        s_locked;
 
@@ -42,7 +41,6 @@ static void save(void)
 {
     nvs_handle_t h;
     if (nvs_open("lock", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_i32(h, "en", s_enabled ? 1 : 0);
         nvs_set_str(h, "pin", s_pin);
         nvs_commit(h);
         nvs_close(h);
@@ -238,7 +236,6 @@ static void hide(void)
 
 void os_lock_lock(void)
 {
-    if (!s_enabled) return;
     os_ui_lock();
     show();
     os_ui_unlock();
@@ -261,20 +258,7 @@ void os_lock_unlock(void)
 }
 
 bool os_lock_is_locked(void) { return s_locked; }
-bool os_lock_enabled(void) { return s_enabled; }
 bool os_lock_has_pin(void) { return s_pin[0] != '\0'; }
-
-void os_lock_set_enabled(bool enabled)
-{
-    s_enabled = enabled;
-    save();
-    /* Turning it ON used to lock immediately, which threw the user out of
-     * Settings the instant they flipped the switch. It takes effect the next
-     * time the screen goes off, which is what "lock screen" means. Turning it
-     * OFF does take effect now -- otherwise a lock screen could be left up
-     * that nothing would dismiss. */
-    if (!enabled) os_lock_unlock();
-}
 
 bool os_lock_check_pin(const char *pin)
 {
@@ -292,19 +276,15 @@ void os_lock_set_pin(const char *pin)
 void os_lock_init(void)
 {
     nvs_handle_t h;
-    bool have_en = false;
     if (nvs_open("lock", NVS_READONLY, &h) == ESP_OK) {
-        int32_t en = 0;
-        if (nvs_get_i32(h, "en", &en) == ESP_OK) { s_enabled = en != 0; have_en = true; }
         size_t len = sizeof(s_pin);
         nvs_get_str(h, "pin", s_pin, &len);
         nvs_close(h);
     }
-    if (!have_en) {                       /* first run: take the first-boot choice */
-        s_enabled = os_setup_lock_enabled();
-        save();
-    }
+    /* The "en" key is not read any more. A device that had the lock switched
+     * off keeps the key in NVS and simply gets a lock screen from now on,
+     * which is the point of the change rather than a migration to write. */
 
     os_power_set_wake_cb(os_lock_lock);
-    if (s_enabled) os_lock_lock();
+    os_lock_lock();
 }

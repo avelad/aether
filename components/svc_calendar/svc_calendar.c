@@ -374,11 +374,9 @@ static void tick(void)
     if (today != last_day) {
         last_day = today;
         svc_calendar_refresh_birthdays();
-        /* A device with the lock screen switched off never gets an unlock, so
-         * the day-change is the second way in. It cannot be the only one: on a
-         * locked device this would fire at midnight into a shade nobody is
-         * looking at, which is why the unlock hook exists and runs first. */
-        if (!os_lock_enabled()) birthday_check();
+        /* No second way in is needed any more: the lock screen is always
+         * there, so an unlock always happens before anybody looks at the
+         * screen. This used to cover a device with it switched off. */
     }
     reminder_tick();
 }
