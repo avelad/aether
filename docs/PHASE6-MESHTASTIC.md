@@ -105,6 +105,17 @@ SFNarrow is a first-class row like any other.
 `AQ==` is the **default key**: it encrypts, it does not protect. Anyone on the
 same preset reads the traffic. The channel screen says so.
 
+**All EU868 presets ship, and they live in exactly one file.**
+`components/meshtastic/mesh_presets.c` holds a plain table — name, bandwidth,
+spreading factor, coding rate, optional frequency override, and whether it is a
+stock Meshtastic preset or a community one. One file so a correction is one
+diff, and a host test asserts the invariants that a table invites: unique
+names, legal BW/SF/CR combinations, and any override inside the region's band.
+
+A card override (`/sdcard/Meshtastic/presets.txt`, same shape) is worth having
+so a new community config can be tried in the field without a reflash — the
+built-in table stays the fallback, exactly as the vendor tables work.
+
 **The stock presets** (ShortTurbo through LongSlow) must be **pinned against the
 Meshtastic version we target** before a single number is written into code. They
 are widely published and easy to get almost right, which is the dangerous kind
@@ -145,10 +156,10 @@ half of it. Meshtastic is not "text over LoRa".
 - **Waypoints** — shared map pins. Pairs naturally with the Maps layer and is
   genuinely useful in the field; it is v2 only because it needs the map layer
   from v1 to exist first.
+- **Emoji reactions** (the tapback flag on the Data payload). The font work in
+  §5.2 is the prerequisite.
 - **Traceroute** — asks the mesh for the actual path to a node. The best answer
   to "how does this reach me", and a small module.
-- **Telemetry** — other nodes' battery and voltage, plus channel utilisation,
-  which is what tells you the mesh is congested rather than broken.
 - **Canned messages** — fixed quick replies. An on-screen keyboard is slow and
   a glove makes it slower; this is worth more here than on a phone.
 - Favourites and ignored nodes.
@@ -167,12 +178,98 @@ half of it. Meshtastic is not "text over LoRa".
 
 ---
 
-## 5. Position privacy is a decision, not a checkbox
+## 5.1 CLIENT and CLIENT_MUTE, since the names do not say it
+
+Both take part in the mesh fully: both send, both receive, both appear in
+everyone's node list. **The only difference is whether we repeat other people's
+packets.**
+
+- **CLIENT** relays. A packet that arrives with hops left is retransmitted, so
+  our node extends the mesh's reach for everybody else. That costs battery and
+  eats our share of the duty cycle, and neither is small: relaying is
+  transmitting, and transmitting is the expensive thing a LoRa radio does.
+- **CLIENT_MUTE** does not relay. It is a leaf: it talks for itself and stays
+  quiet for everyone else. Cheaper, and invisible to the mesh's routing.
+
+The trade is not obvious in either direction, which is why it is a setting and
+not a default we hide. A handheld in a pocket with a small internal antenna
+often adds little coverage by relaying, and in a dense area it can make things
+*worse* by adding collisions to a channel that already has enough. But a mesh
+where everyone is muted does not route at all.
+
+**Default CLIENT**, because that is Meshtastic's own default and a client that
+silently refuses to relay is a bad citizen nobody asked to be. The screen says
+what the choice costs in one line, and CLIENT_MUTE is one tap away for anyone
+watching their battery.
+
+`ROUTER` is deliberately not offered: it tells the mesh to prefer you as a relay
+and belongs to a mains-powered node with a real antenna, not to something
+running off a battery in a rucksack.
+
+## 5.2 Emoji, because the mesh already speaks in them
+
+Spanish Meshtastic traffic is full of emoji and this OS currently renders every
+one of them as a box. Worse, that is *silent*: `--audit-fonts` checks the
+strings we ship, not the text somebody else sends us.
+
+**Monochrome, not colour.** LVGL fonts are alpha bitmaps, so colour emoji are
+not an option without an image pipeline nobody needs. **Noto Emoji** (the
+monochrome family, SIL OFL 1.1) is the right source and is compatible with
+shipping under GPL-3.0.
+
+**It slots into machinery that already exists**, which is what makes this small:
+
+- `aether_font_16` currently has **no fallback** — it carries the LVGL symbols
+  itself. So `aether_font_16.fallback = &aether_emoji_16` is one line in
+  `os_ui.c` and one in `os_ui_sim.c`, and every label in the OS gains emoji at
+  once without a single call site changing.
+- `tools/gen-fonts.sh` already builds ranges by codepoint, and `lv_font_conv`
+  takes values above the BMP, so a 4-byte emoji is just another range entry.
+- The keyboard already replaces the maps for `SPECIAL` and `USER_1`, which
+  leaves **`USER_2` free** for an emoji page. No new widget.
+
+**Cost:** roughly 40 glyphs at 16 px and 4 bpp is a few KB of flash. Trivial.
+
+**A proposed set of ~40**, chosen for what a mesh conversation actually needs
+rather than for what is popular on a phone — to be confirmed against real
+Spanish traffic before anything is generated:
+
+| Group | |
+|---|---|
+| Answers | 👍 👎 ✅ ❌ ❓ ❗ 🆗 🙏 |
+| Trouble | ⚠️ 🆘 🔥 🚑 |
+| Faces | 😀 😂 🙂 😉 😅 😎 🤔 😢 ❤️ 🎉 |
+| Where | 📍 🗺️ 🧭 🚶 🚗 🏍️ 🚲 🏔️ 🌲 |
+| Weather and time | ☀️ 🌧️ ⛈️ ❄️ 🌙 ⏰ |
+| Kit | 🔋 📡 🔦 🎒 ☕ 🍺 |
+
+**Two details that will bite if they are not planned for.**
+
+*Variation selectors.* Several of these are a base character plus U+FE0F —
+❤️ is U+2764 U+FE0F, ⚠️ is U+26A0 U+FE0F. The renderer must **skip U+FE0F**
+rather than look it up, or a heart draws as a heart followed by a box.
+
+*What we do not have.* A small set means incoming messages will carry emoji we
+have never seen, and LVGL's answer to a missing glyph is a box. The message
+renderer should substitute a single neutral placeholder for any codepoint the
+font cannot draw, so an unknown emoji reads as "something we cannot show"
+instead of as corruption. That is a message-path job, not a font one.
+
+Worth knowing while we are here: Meshtastic carries an **emoji flag** on the
+Data payload for reactions — a "tapback". Not v1, but the field exists and the
+font work is a prerequisite for ever using it.
+
+## 6. Position privacy is a decision, not a checkbox
 
 Broadcasting our own position puts a person's location on an unencrypted-by-
 default channel that anyone within range can hear. Meshtastic offers a precision
-control; we should surface it as a *choice with a stated consequence*, defaulting
-to **off**, and never turn it on as a side effect of anything else.
+control; we surface it as a *choice with a stated consequence*, defaulting to
+**off**, and never turn it on as a side effect of anything else.
+
+**It is configurable in Settings**, not hard-wired: a switch to broadcast at
+all, the precision to broadcast at (a deliberately coarse option matters — many
+people want to be findable to within a kilometre and not to within ten metres),
+and the interval. Off by default; everything else is the user's call.
 
 The same argument applies to the channel QR: it carries the key, so whoever
 photographs it is in. The sharing screen says that on the screen, not in a
@@ -180,7 +277,7 @@ manual.
 
 ---
 
-## 6. Storage
+## 7. Storage
 
 - **Configuration → internal flash** (`/store`), beside contacts and the
   calendar. Survives a missing card and a reflash.
@@ -193,7 +290,7 @@ the same rule `os_store_write` already follows for the internal partition.
 
 ---
 
-## 7. Where the app goes
+## 8. Where the app goes
 
 **Called "Meshtastic"** — it is the name of the network it joins, and calling it
 anything else would leave people wondering whether it interoperates.
@@ -212,14 +309,14 @@ at all.
 
 ---
 
-## 8. Tranches
+## 9. Tranches
 
 | | What | Gate |
 |---|---|---|
 | **M1** | `mesh_phy` + fake PHY, packet header, AES-CTR (mbedTLS), nanopb from the pinned `.proto`, flood router, NodeDB | **Host**: decrypt and decode known-good captured packets; round-trip a text message through the encode path |
 | **M2** | `mesh_phy_radiolib` on `InitSx1262()`, duty-cycle accounting, config applied | **Hardware**: exchange text with a stock Meshtastic node on SFNarrow |
-| **M3** | Settings: region, presets, custom parameters, channels, join/share by QR, node identity, rebroadcast mode, position privacy | Config survives a reboot; a scanned channel QR joins the right slot without touching the primary |
-| **M4** | The app: conversations, channel threads, direct messages, node list, node detail | A message with no ack is visibly unacknowledged |
+| **M3** | Settings: region, presets, custom parameters, channels, join/share by QR, node identity, device role, rebroadcast mode, position broadcasting and its precision | Config survives a reboot; a scanned channel QR joins the right slot without touching the primary |
+| **M4** | The app: conversations, channel threads, direct messages, node list, node detail, telemetry, **emoji font and keyboard page** | A message with no ack is visibly unacknowledged |
 | **M5** | Maps: mesh node layer and the layers button | A layer switched off stops being drawn and changes nothing about the radio |
 
 M1 is the majority of the work and **none of it needs hardware**, which is the
@@ -227,10 +324,12 @@ whole reason the seam in §1 comes first.
 
 ---
 
-## 9. Still to settle
+## 10. Still to settle
 
 1. The stock EU868 preset table, pinned against a named Meshtastic version.
 2. Whether the driver's RadioLib path exposes the SX1262 high-power PA, and the
    real conducted power at each setting.
 3. Whether `mesh_phy` needs a second entry point for the LR1121's different
    command set, or whether RadioLib hides that difference completely.
+4. The emoji set, against real Spanish mesh traffic rather than against a
+   general popularity list.
