@@ -45,7 +45,7 @@ Phase 7.
 | 4 · Online maps | ✅ done | — |
 | B1–B4 · Pre-Phase-5 blockers | ✅ done | — |
 | 5 · Remote ID + C6 | 🟠 **half** | The whole co-processor half — see below |
-| 6 · Meshtastic | ⛔ not started | Everything; LoRa driver included |
+| 6 · Meshtastic | ⛔ not started | Everything. Analysed and scoped — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
 | 7 · Hardware integration | ⛔ cannot start | The board |
 | 8 · AIR target | ⛔ blocked | LILYGO has not published the driver |
 | C1 · Generate QR | ✅ done | — |
@@ -526,22 +526,47 @@ C6 and the device gets an IP; switching back restores Remote ID.
 
 ---
 
-## Phase 6 — Meshtastic (subset)  🟠
+## Phase 6 — Meshtastic over LoRa  🟠
 
-See ARCHITECTURE §9. Build bottom-up with host tests before hardware.
+**The analysis and every decision taken live in
+[PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md).** Summary only here.
 
-- `meshtastic_proto` (nanopb from official `.proto`, pinned).
-- `svc_mesh`: RadioLib PHY (SX1262) → header parse → AES-CTR (mbedTLS) → nanopb decode → flood
-  router → NodeDB.
-- **v1:** primary PSK channel, TX/RX text, node list + positions (Maps overlay), message
-  notifications. `app_mesh` UI with on-screen keyboard. Ships the **SFNarrow** default config
-  (EU868 custom BW 62.5/SF 7/CR 4/5, 869.618 MHz — ARCHITECTURE §9), fully editable in Settings.
+**Scope: LoRa only. MQTT is out** — no internet bridge and none of the config
+tree hanging off it.
 
-**Gate (host):** parse + decrypt + decode known-good captured packets; round-trip a text message
-through the encode path. **Gate (hardware):** exchange text with a stock Meshtastic node on the
-**SFNarrow** config; nodes and positions populate; message raises a notification.
+The radio is behind a seam. `mesh_phy` has three implementations —
+**RadioLib today** (the only file in the project that touches Arduino), our own
+SX1262 later, and a fake one that makes the whole stack host-testable before any
+hardware exists. Swapping the first for the second is one file.
 
-- **v2 (later):** multi-channel, PKC DMs (X25519 + AES-CCM), telemetry views.
+Five tranches: **M1** the stack with a fake PHY (the majority of the work, none
+of it needing hardware) · **M2** the real radio · **M3** Settings, including
+**joining and sharing a channel by QR**, which reuses C1 and C2 outright ·
+**M4** the app: channels, direct messages, node list with hop counts and
+positions · **M5** the mesh layer in Maps, behind a new layers button.
+
+**Gate (host):** decrypt and decode known-good captured packets; round-trip a
+text message. **Gate (hardware):** exchange text with a stock Meshtastic node on
+**SFNarrow**; nodes and positions populate; a message raises a notification.
+
+Two things worth carrying up here because they are easy to get wrong:
+
+> **27 dBm is a chip limit, not a legal one.** 869.618 MHz sits in the
+> 869.4–869.65 sub-band, which permits the higher power at a 10 % duty cycle —
+> that is *why* SFNarrow uses it. An earlier note in this repository claimed it
+> exceeded the EU868 limit; that was wrong and is corrected in the analysis. The
+> real ceiling is the **SX1262 and LR1121 PAs at +22 dBm**, so a node asking for
+> 27 transmits 22 — and must say so instead of displaying a number it does not
+> emit.
+
+> **SFNarrow is not a preset.** It is `use_preset = false` plus hand-entered
+> BW/SF/CR and a frequency override, so the preset list has to be ours rather
+> than Meshtastic's enum. The stock EU868 table is **unverified** until pinned
+> against a named firmware version: a wrong coding rate does not fail loudly, it
+> just never decodes.
+
+- **v2 (later):** PKC direct messages (X25519 + AES-CCM), waypoints, traceroute,
+  telemetry, canned messages, favourites.
 
 ---
 
