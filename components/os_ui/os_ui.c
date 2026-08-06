@@ -3,6 +3,7 @@
 #include <math.h>
 
 #include "aether_font.h"
+#include "emoji.h"
 #include "board.h"
 
 #include "esp_heap_caps.h"
@@ -167,10 +168,13 @@ esp_err_t os_ui_init(void)
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(s_display, flush_cb);
 
-    /* No fallback: aether_font_16 now carries the 37 LVGL symbols this OS draws,
-     * baked in from the FontAwesome file LVGL vendors. It used to fall back to
-     * Montserrat 14 for exactly those glyphs, which meant compiling a whole
-     * second font for a handful of them. */
+    /* The UI face carries the 37 LVGL symbols this OS draws, baked in from the
+     * FontAwesome file LVGL vendors, so it no longer needs a Montserrat behind
+     * it for those. What it does need is emoji: this one line puts colour emoji
+     * into EVERY label in the OS — a note, a contact, a mesh message — because
+     * lv_font_get_glyph_dsc() walks the fallback chain for any codepoint the
+     * primary face lacks. See components/emoji. */
+    aether_font_16.fallback = emoji_font_text();
     /* Big readouts carry a deliberate subset of glyphs; falling back to the
      * UI face means an unexpected character is small rather than a box. */
     aether_display_48.fallback = &aether_font_16;

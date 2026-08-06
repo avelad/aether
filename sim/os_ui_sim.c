@@ -23,6 +23,7 @@
 #include <stdlib.h>
 
 #include "aether_font.h"
+#include "emoji.h"
 #include "board_sim.h"
 #include "esp_err.h"
 #include "lvgl.h"
@@ -377,7 +378,11 @@ esp_err_t os_ui_init(void)
      * glyphs. Nothing reaches for Montserrat any more, and none of it is built.
      *
      * The display faces still fall back to the UI face, so an unexpected
-     * character comes out small rather than as a box. */
+     * character comes out small rather than as a box.
+     *
+     * And the UI face falls back to the colour emoji set, which is what gives
+     * every label in the OS emoji at once. See components/emoji. */
+    aether_font_16.fallback = emoji_font_text();
     aether_display_48.fallback = &aether_font_16;
     aether_display_28.fallback = &aether_font_16;
     aether_display_20.fallback = &aether_font_16;

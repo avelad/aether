@@ -213,23 +213,51 @@ Spanish Meshtastic traffic is full of emoji and this OS currently renders every
 one of them as a box. Worse, that is *silent*: `--audit-fonts` checks the
 strings we ship, not the text somebody else sends us.
 
-**Monochrome, not colour.** LVGL fonts are alpha bitmaps, so colour emoji are
-not an option without an image pipeline nobody needs. **Noto Emoji** (the
-monochrome family, SIL OFL 1.1) is the right source and is compatible with
-shipping under GPL-3.0.
+**Colour, and the first answer here was wrong.** This section originally said
+monochrome, on the grounds that LVGL fonts are alpha bitmaps and colour emoji
+would need "an image pipeline nobody needs". Both halves of that were worth
+checking, and only the first survived.
+
+The font part is true: `lv_font_conv --bpp 4` stores four bits of *alpha* per
+pixel and the colour comes from the label at draw time, so a font has nowhere to
+put a second colour. But LVGL ships `lv_imgfont`, which maps a codepoint to an
+image and hands back an `lv_font_t*` that drops into the same `.fallback` chain.
+It is a Kconfig option, not a port.
+
+What settled it was building the monochrome version and looking at it. At 16 px
+the boxed-letter glyphs read fine — 🆗 and 🆘 were legible, against expectation —
+but 😀 😂 🙂 😉 😅 collapse into five near-identical circles, ❤ comes out as a
+hatched outline, and the skin-tone modifiers render as cross-hatched squares.
+A picker of five indistinguishable faces is not a picker.
+
+Two facts made the colour path safe, both read out of LVGL rather than assumed:
+
+- `lv_draw_sw_letter.c` passes the label's text colour as `img_dsc.recolor`, but
+  `lv_draw_image_dsc_init()` memzeroes the descriptor and nothing sets
+  `recolor_opa`, so it stays `LV_OPA_TRANSP` and the image keeps its colours.
+  **If a future LVGL starts setting `recolor_opa`, every emoji becomes a
+  silhouette.** That is the line to watch on an upgrade.
+- `lv_imgfont`'s callback returning NULL lets the fallback walk continue, so a
+  codepoint we do not carry still reaches LVGL's placeholder box.
+
+**Noto Color Emoji** (SIL OFL 1.1) is the source, in its **CBDT bitmap** form —
+not the COLRv1 build from `google/fonts`, which Pillow's FreeType rasterises to
+an empty bitmap. CBDT carries a single 109 px strike and FreeType refuses every
+other size, so `tools/gen-emoji.py` renders at 109 and resamples down.
 
 **It slots into machinery that already exists**, which is what makes this small:
 
-- `aether_font_16` currently has **no fallback** — it carries the LVGL symbols
-  itself. So `aether_font_16.fallback = &aether_emoji_16` is one line in
-  `os_ui.c` and one in `os_ui_sim.c`, and every label in the OS gains emoji at
-  once without a single call site changing.
-- `tools/gen-fonts.sh` already builds ranges by codepoint, and `lv_font_conv`
-  takes values above the BMP, so a 4-byte emoji is just another range entry.
+- `aether_font_16` had **no fallback** — it carries the LVGL symbols itself. So
+  `aether_font_16.fallback = emoji_font_text()` is one line in `os_ui.c` and one
+  in `os_ui_sim.c`, and every label in the OS gained emoji at once without a
+  single call site changing.
 - The keyboard already replaces the maps for `SPECIAL` and `USER_1`, which
-  leaves **`USER_2` free** for an emoji page. No new widget.
+  leaves **`USER_2` free** for the picker. No new widget.
 
-**Cost:** roughly 40 glyphs at 16 px and 4 bpp is a few KB of flash. Trivial.
+**Cost:** 44 glyphs at two sizes is **143 KB** — 1.4 % of the 10 MB app
+partition, against a 1.4 MB binary. Two sizes because LVGL images are fixed
+bitmaps: 18 px sits on a line of the 21 px UI font, 28 px is the picker, where an
+18 px glyph on an 84 px key looks like a mistake.
 
 **A proposed set of ~40**, chosen for what a mesh conversation actually needs
 rather than for what is popular on a phone — to be confirmed against real
@@ -244,17 +272,24 @@ Spanish traffic before anything is generated:
 | Weather and time | ☀️ 🌧️ ⛈️ ❄️ 🌙 ⏰ |
 | Kit | 🔋 📡 🔦 🎒 ☕ 🍺 |
 
-**Two details that will bite if they are not planned for.**
+**Two details that would have bitten, and how they were dealt with.**
 
 *Variation selectors.* Several of these are a base character plus U+FE0F —
-❤️ is U+2764 U+FE0F, ⚠️ is U+26A0 U+FE0F. The renderer must **skip U+FE0F**
-rather than look it up, or a heart draws as a heart followed by a box.
+❤️ is U+2764 U+FE0F, ⚠️ is U+26A0 U+FE0F. LVGL's `lv_text_is_marker()` skips
+U+200B–200F (so the **ZWJ** in 👨‍👩‍👧 is already dropped for us) and U+FEFF, but
+**not** U+FE0F, so a heart would draw as a heart followed by a box. Rather than
+filter strings on every path, U+FE0F is carried as a **1×1 transparent image**:
+it resolves, occupies nothing, and no call site has to know. The skin-tone
+modifiers U+1F3FB–1F3FF get the same treatment, so 👍🏽 degrades to 👍 — which is
+what Unicode says a modifier means when it cannot be applied, and Android users
+send it constantly.
 
 *What we do not have.* A small set means incoming messages will carry emoji we
-have never seen, and LVGL's answer to a missing glyph is a box. The message
-renderer should substitute a single neutral placeholder for any codepoint the
-font cannot draw, so an unknown emoji reads as "something we cannot show"
-instead of as corruption. That is a message-path job, not a font one.
+have never seen, and LVGL's answer is a box. That is the honest signal and it is
+kept. A ZWJ sequence we do not carry reads as one box per person rather than as
+one box per codepoint, because LVGL drops the joiners itself. If that turns out
+to read as corruption in real traffic, collapsing a run of boxes into a single
+placeholder is a message-path job, not a font one.
 
 Worth knowing while we are here: Meshtastic carries an **emoji flag** on the
 Data payload for reactions — a "tapback". Not v1, but the field exists and the
@@ -314,10 +349,11 @@ at all.
 
 | | What | Gate |
 |---|---|---|
+| **M0** | ✅ **Done.** Colour emoji set, `lv_imgfont` binding, picker on the keyboard's `USER_2` page | A note shows ❤️ as one glyph, 👍🏽 as 👍, and an emoji we do not carry as a box |
 | **M1** | `mesh_phy` + fake PHY, packet header, AES-CTR (mbedTLS), nanopb from the pinned `.proto`, flood router, NodeDB | **Host**: decrypt and decode known-good captured packets; round-trip a text message through the encode path |
 | **M2** | `mesh_phy_radiolib` on `InitSx1262()`, duty-cycle accounting, config applied | **Hardware**: exchange text with a stock Meshtastic node on SFNarrow |
 | **M3** | Settings: region, presets, custom parameters, channels, join/share by QR, node identity, device role, rebroadcast mode, position broadcasting and its precision | Config survives a reboot; a scanned channel QR joins the right slot without touching the primary |
-| **M4** | The app: conversations, channel threads, direct messages, node list, node detail, telemetry, **emoji font and keyboard page** | A message with no ack is visibly unacknowledged |
+| **M4** | The app: conversations, channel threads, direct messages, node list, node detail, telemetry | A message with no ack is visibly unacknowledged |
 | **M5** | Maps: mesh node layer and the layers button | A layer switched off stops being drawn and changes nothing about the radio |
 
 M1 is the majority of the work and **none of it needs hardware**, which is the
@@ -333,4 +369,6 @@ whole reason the seam in §1 comes first.
 3. Whether `mesh_phy` needs a second entry point for the LR1121's different
    command set, or whether RadioLib hides that difference completely.
 4. The emoji set, against real Spanish mesh traffic rather than against a
-   general popularity list.
+   general popularity list. The 43 in §5.2 are built and on screen; adding or
+   removing one is an edit to `GROUPS` in `tools/gen-emoji.py` and a regenerate,
+   because that list emits both the images and the keyboard palette.

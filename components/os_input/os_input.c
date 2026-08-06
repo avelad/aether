@@ -2,7 +2,9 @@
 
 #include <string.h>
 
+#include "aether_emoji.h"
 #include "aether_font.h"
+#include "emoji.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
 
@@ -41,8 +43,8 @@ static bool      s_long_fired;
 static char s_action_key[8] = LV_SYMBOL_OK;
 static bool s_multiline;      /* the focused field accepts newlines */
 
-#define BOTTOM_LETTERS "123", ",", " ", ".", s_action_key, ""
-#define BOTTOM_SYMBOLS "abc", ",", " ", ".", s_action_key, ""
+#define BOTTOM_LETTERS "123", AETHER_EMOJI_KEY, ",", " ", ".", s_action_key, ""
+#define BOTTOM_SYMBOLS "abc", AETHER_EMOJI_KEY, ",", " ", ".", s_action_key, ""
 
 /* --- English / Italian (QWERTY) --- */
 static const char *const map_en_lc[] = {
@@ -59,7 +61,7 @@ static const lv_buttonmatrix_ctrl_t ctrl_en[] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1,
     2, 1, 1, 1, 1, 1, 1, 1, 2,
-    2, 1, 5, 1, 2};
+    2, 1, 1, 4, 1, 2};
 
 /* --- Spanish (QWERTY + ñ) --- */
 static const char *const map_es_lc[] = {
@@ -102,7 +104,7 @@ static const lv_buttonmatrix_ctrl_t ctrl_10[] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     2, 1, 1, 1, 1, 1, 1, 1, 2,
-    2, 1, 5, 1, 2};
+    2, 1, 1, 4, 1, 2};
 
 /* --- German (QWERTZ + ä ö ü ß) --- */
 static const char *const map_de_lc[] = {
@@ -119,7 +121,7 @@ static const lv_buttonmatrix_ctrl_t ctrl_de[] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     2, 1, 1, 1, 1, 1, 1, 1, 1, 2,
-    2, 1, 5, 1, 2};
+    2, 1, 1, 4, 1, 2};
 
 /* --- Symbols / numbers (shared, two pages like iOS) ---
  *
@@ -142,7 +144,7 @@ static const lv_buttonmatrix_ctrl_t ctrl_sym[] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     2, 1, 1, 1, 1, 1, 2,
-    2, 1, 5, 1, 2};
+    2, 1, 1, 4, 1, 2};
 
 static const char *const map_sym2[] = {
     "[", "]", "{", "}", "#", "%", "^", "*", "+", "=", "\n",
@@ -153,7 +155,7 @@ static const lv_buttonmatrix_ctrl_t ctrl_sym2[] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     2, 1, 1, 1, 1, 1, 2,
-    2, 1, 5, 1, 2};
+    2, 1, 1, 4, 1, 2};
 
 /* --- Numeric keypad (PIN and number fields) --- */
 static const char *const map_num[] = {
@@ -167,9 +169,61 @@ static const lv_buttonmatrix_ctrl_t ctrl_num[] = {
     1, 1, 1,
     1, 1, 1};
 
+/* --- Emoji picker (LV_KEYBOARD_MODE_USER_2) ---
+ *
+ * Built at runtime rather than written out, because the contents come from
+ * aether_emoji_palette[] — the same generated list that produced the images. A
+ * hand-written map here could offer a glyph the build does not carry, and it
+ * would draw as an empty box with nothing to explain why.
+ *
+ * EMOJI_COLS wide. The set does not divide evenly, so the last row is padded
+ * with hidden buttons: LVGL still gives them their share of the width, which
+ * keeps every emoji the same size instead of stretching the short row. */
+#define EMOJI_COLS 9
+#define AETHER_EMOJI_MAX 64   /* generous: the palette is generated, not fixed */
+
+static const char       *emoji_map[AETHER_EMOJI_MAX + 16];
+static lv_buttonmatrix_ctrl_t emoji_ctrl[AETHER_EMOJI_MAX + 8];
+
+static void build_emoji_map(void)
+{
+    uint16_t n = aether_emoji_palette_len;
+    if (n > AETHER_EMOJI_MAX) n = AETHER_EMOJI_MAX;
+
+    const uint16_t rows = (uint16_t)((n + EMOJI_COLS - 1) / EMOJI_COLS);
+    const uint16_t slots = (uint16_t)(rows * EMOJI_COLS);
+
+    uint16_t m = 0, c = 0;
+    for (uint16_t i = 0; i < slots; i++) {
+        emoji_map[m++] = (i < n) ? aether_emoji_palette[i] : " ";
+        emoji_ctrl[c++] = (i < n) ? 1
+                                  : (lv_buttonmatrix_ctrl_t)(1 | LV_BUTTONMATRIX_CTRL_HIDDEN);
+        if ((i + 1) % EMOJI_COLS == 0) emoji_map[m++] = "\n";
+    }
+    /* Same furniture as every other page, so leaving the picker is where the
+     * thumb already expects it to be. */
+    emoji_map[m++] = "abc";      emoji_ctrl[c++] = 2;
+    emoji_map[m++] = " ";        emoji_ctrl[c++] = 5;
+    emoji_map[m++] = LV_SYMBOL_BACKSPACE; emoji_ctrl[c++] = 2;
+    emoji_map[m] = "";
+}
+
+/* The picker draws its keys in the 28 px emoji face; everything else stays on
+ * the UI font. Both faces carry identical metrics, so "abc" and the backspace
+ * land in the same place on either page. */
+static void set_mode(lv_keyboard_mode_t mode)
+{
+    lv_obj_set_style_text_font(s_keyboard,
+                               mode == LV_KEYBOARD_MODE_USER_2 ? emoji_font_key()
+                                                               : &aether_font_16,
+                               0);
+    lv_keyboard_set_mode(s_keyboard, mode);
+}
+
 static void apply_language_map(os_lang_t lang)
 {
     if (!s_keyboard) return;
+    lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_USER_2, emoji_map, emoji_ctrl);
     /* Both symbol pages are language-independent, but they carry the shared
      * action key, whose glyph flips between "done" and newline — so they are
      * re-applied here with the letter maps rather than once at init. */
@@ -332,15 +386,19 @@ static void handle_key(const char *txt)
 
     if (strcmp(txt, "123") == 0) {
         /* From the letters, and from the second symbol page back to the first. */
-        lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_SPECIAL);
+        set_mode(LV_KEYBOARD_MODE_SPECIAL);
+    } else if (strcmp(txt, AETHER_EMOJI_KEY) == 0) {
+        /* The key's own glyph is deliberately outside the palette, so this can
+         * never collide with typing an emoji from the picker. */
+        set_mode(LV_KEYBOARD_MODE_USER_2);
     } else if (strcmp(txt, "#+=") == 0) {
-        lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_USER_1);
+        set_mode(LV_KEYBOARD_MODE_USER_1);
     } else if (strcmp(txt, "abc") == 0) {
-        lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
+        set_mode(LV_KEYBOARD_MODE_TEXT_LOWER);
     } else if (strcmp(txt, LV_SYMBOL_UP) == 0) {
-        lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_TEXT_UPPER);
+        set_mode(LV_KEYBOARD_MODE_TEXT_UPPER);
     } else if (strcmp(txt, LV_SYMBOL_DOWN) == 0) {
-        lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
+        set_mode(LV_KEYBOARD_MODE_TEXT_LOWER);
     } else if (strcmp(txt, LV_SYMBOL_NEW_LINE) == 0) {
         /* Only ever on the map while a multiline field has focus. */
         if (ta) lv_textarea_add_text(ta, "\n");
@@ -412,7 +470,7 @@ static void textarea_event_multi(lv_event_t *e)
     if (code == LV_EVENT_FOCUSED) {
         set_action_key(true);
         apply_language_map(os_i18n_lang());
-        lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
+        set_mode(LV_KEYBOARD_MODE_TEXT_LOWER);
         lv_keyboard_set_textarea(s_keyboard, ta);
         show_kb(true);
     } else if (code == LV_EVENT_DEFOCUSED) {
@@ -427,7 +485,7 @@ static void textarea_event(lv_event_t *e)
     if (code == LV_EVENT_FOCUSED) {
         set_action_key(false);
         apply_language_map(os_i18n_lang());  /* match the active language */
-        lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
+        set_mode(LV_KEYBOARD_MODE_TEXT_LOWER);
         lv_keyboard_set_textarea(s_keyboard, ta);
         show_kb(true);
     } else if (code == LV_EVENT_DEFOCUSED) {
@@ -440,7 +498,7 @@ static void textarea_event_num(lv_event_t *e)
     lv_event_code_t code = lv_event_get_code(e);
     lv_obj_t *ta = lv_event_get_target(e);
     if (code == LV_EVENT_FOCUSED) {
-        lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_NUMBER);
+        set_mode(LV_KEYBOARD_MODE_NUMBER);
         lv_keyboard_set_textarea(s_keyboard, ta);
         show_kb(true);
     } else if (code == LV_EVENT_DEFOCUSED) {
@@ -461,6 +519,7 @@ void os_input_init(void)
     lv_obj_remove_event_cb(s_keyboard, lv_keyboard_def_event_cb);
     lv_obj_add_event_cb(s_keyboard, keyboard_event, LV_EVENT_ALL, NULL);
 
+    build_emoji_map();
     apply_language_map(os_i18n_lang());
     lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_NUMBER, map_num, ctrl_num);
 }

@@ -45,7 +45,7 @@ Phase 7.
 | 4 · Online maps | ✅ done | — |
 | B1–B4 · Pre-Phase-5 blockers | ✅ done | — |
 | 5 · Remote ID + C6 | 🟠 **half** | The whole co-processor half — see below |
-| 6 · Meshtastic | ⛔ not started | Everything. Analysed and scoped — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
+| 6 · Meshtastic | 🟠 M0 done | Colour emoji shipped OS-wide; the radio stack (M1–M5) not started — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
 | 7 · Hardware integration | ⛔ cannot start | The board |
 | 8 · AIR target | ⛔ blocked | LILYGO has not published the driver |
 | C1 · Generate QR | ✅ done | — |
@@ -539,8 +539,18 @@ The radio is behind a seam. `mesh_phy` has three implementations —
 SX1262 later, and a fake one that makes the whole stack host-testable before any
 hardware exists. Swapping the first for the second is one file.
 
-Five tranches: **M1** the stack with a fake PHY (the majority of the work, none
-of it needing hardware) · **M2** the real radio · **M3** Settings, including
+**M0 is done and shipped**: colour emoji, everywhere in the OS. Not a
+Meshtastic feature as such, but Spanish mesh traffic is full of them and the OS
+used to draw every one as a box. `lv_imgfont` binds 43 Noto Color Emoji images
+(SIL OFL 1.1, 143 KB at two sizes) to codepoints and hangs them off
+`aether_font_16.fallback`, so **every label in the OS gained emoji from one
+line** — notes, contacts, calendar events, and mesh messages when they arrive.
+The keyboard's free `USER_2` page became the picker. The first analysis said
+monochrome; building it proved that wrong, and the reversal with its evidence is
+in [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) §5.2.
+
+Then five tranches: **M1** the stack with a fake PHY (the majority of the work,
+none of it needing hardware) · **M2** the real radio · **M3** Settings, including
 **joining and sharing a channel by QR**, which reuses C1 and C2 outright ·
 **M4** the app: channels, direct messages, node list with hop counts and
 positions · **M5** the mesh layer in Maps, behind a new layers button.
