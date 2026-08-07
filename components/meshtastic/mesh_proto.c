@@ -1,0 +1,265 @@
+#include "mesh_proto.h"
+
+#include <string.h>
+
+/* A varint is at most ten bytes for a 64-bit value. Anything longer is
+ * malformed and must be rejected rather than read forever. */
+#define VARINT_MAX_BYTES 10
+
+/* ------------------------------------------------------------------ read -- */
+
+void mesh_pb_reader_init(mesh_pb_reader_t *r, const uint8_t *buf, size_t len)
+{
+    r->buf = buf;
+    r->len = (buf == NULL) ? 0 : len;
+    r->pos = 0;
+}
+
+bool mesh_pb_ok(const mesh_pb_reader_t *r)
+{
+    return r->pos <= r->len;
+}
+
+/* Marks the reader spent, so one bad field stops everything after it rather
+ * than letting the loop wander through the rest of the buffer. */
+static bool fail(mesh_pb_reader_t *r)
+{
+    r->pos = r->len + 1;
+    return false;
+}
+
+static bool read_varint(mesh_pb_reader_t *r, uint64_t *out)
+{
+    uint64_t v = 0;
+    int shift = 0;
+    for (int i = 0; i < VARINT_MAX_BYTES; i++) {
+        if (r->pos >= r->len) return fail(r);
+        const uint8_t b = r->buf[r->pos++];
+        /* The tenth byte may only contribute one bit; anything more has
+         * overflowed 64 bits and the sender is not speaking protobuf. */
+        if (shift < 64) v |= (uint64_t)(b & 0x7F) << shift;
+        else if ((b & 0x7F) != 0) return fail(r);
+        if ((b & 0x80) == 0) { *out = v; return true; }
+        shift += 7;
+    }
+    return fail(r);   /* no terminator inside ten bytes */
+}
+
+bool mesh_pb_tag(mesh_pb_reader_t *r, uint32_t *field, uint8_t *wire)
+{
+    if (r->pos >= r->len) return false;          /* clean end of buffer */
+    uint64_t key;
+    if (!read_varint(r, &key)) return false;
+
+    const uint32_t f = (uint32_t)(key >> 3);
+    const uint8_t  w = (uint8_t)(key & 0x07);
+    /* Field 0 is illegal, and wire types 3/4 are the deprecated group markers
+     * that nothing emits any more. Both mean the buffer is not what we think. */
+    if (f == 0 || w == 3 || w == 4 || w == 6 || w == 7) return fail(r);
+
+    *field = f;
+    *wire = w;
+    return true;
+}
+
+bool mesh_pb_varint(mesh_pb_reader_t *r, uint64_t *out)
+{
+    return read_varint(r, out);
+}
+
+bool mesh_pb_fixed32(mesh_pb_reader_t *r, uint32_t *out)
+{
+    if (r->pos + 4 > r->len) return fail(r);
+    *out = (uint32_t)r->buf[r->pos] |
+           ((uint32_t)r->buf[r->pos + 1] << 8) |
+           ((uint32_t)r->buf[r->pos + 2] << 16) |
+           ((uint32_t)r->buf[r->pos + 3] << 24);
+    r->pos += 4;
+    return true;
+}
+
+bool mesh_pb_bytes(mesh_pb_reader_t *r, const uint8_t **out, size_t *out_len)
+{
+    uint64_t n;
+    if (!read_varint(r, &n)) return false;
+    /* Checked against the remaining bytes, not against a constant: a length
+     * that claims more than the buffer holds is the classic way to walk a
+     * parser off the end of a radio packet. */
+    if (n > (uint64_t)(r->len - r->pos)) return fail(r);
+    *out = r->buf + r->pos;
+    *out_len = (size_t)n;
+    r->pos += (size_t)n;
+    return true;
+}
+
+bool mesh_pb_skip(mesh_pb_reader_t *r, uint8_t wire)
+{
+    switch (wire) {
+        case MESH_PB_VARINT: { uint64_t v; return read_varint(r, &v); }
+        case MESH_PB_I64:
+            if (r->pos + 8 > r->len) return fail(r);
+            r->pos += 8;
+            return true;
+        case MESH_PB_BYTES: {
+            const uint8_t *p; size_t n;
+            return mesh_pb_bytes(r, &p, &n);
+        }
+        case MESH_PB_I32:
+            if (r->pos + 4 > r->len) return fail(r);
+            r->pos += 4;
+            return true;
+        default:
+            return fail(r);
+    }
+}
+
+/* ----------------------------------------------------------------- write -- */
+
+void mesh_pb_writer_init(mesh_pb_writer_t *w, uint8_t *buf, size_t cap)
+{
+    w->buf = buf;
+    w->cap = (buf == NULL) ? 0 : cap;
+    w->len = 0;
+    w->overflow = (buf == NULL);
+}
+
+bool mesh_pb_writer_ok(const mesh_pb_writer_t *w) { return !w->overflow; }
+
+static void put_byte(mesh_pb_writer_t *w, uint8_t b)
+{
+    if (w->overflow) return;
+    if (w->len >= w->cap) { w->overflow = true; return; }
+    w->buf[w->len++] = b;
+}
+
+static void put_raw_varint(mesh_pb_writer_t *w, uint64_t v)
+{
+    while (v >= 0x80) {
+        put_byte(w, (uint8_t)(v | 0x80));
+        v >>= 7;
+    }
+    put_byte(w, (uint8_t)v);
+}
+
+static void put_tag(mesh_pb_writer_t *w, uint32_t field, uint8_t wire)
+{
+    put_raw_varint(w, ((uint64_t)field << 3) | wire);
+}
+
+void mesh_pb_put_varint(mesh_pb_writer_t *w, uint32_t field, uint64_t v)
+{
+    put_tag(w, field, MESH_PB_VARINT);
+    put_raw_varint(w, v);
+}
+
+void mesh_pb_put_fixed32(mesh_pb_writer_t *w, uint32_t field, uint32_t v)
+{
+    put_tag(w, field, MESH_PB_I32);
+    put_byte(w, (uint8_t)(v & 0xFF));
+    put_byte(w, (uint8_t)((v >> 8) & 0xFF));
+    put_byte(w, (uint8_t)((v >> 16) & 0xFF));
+    put_byte(w, (uint8_t)((v >> 24) & 0xFF));
+}
+
+void mesh_pb_put_bytes(mesh_pb_writer_t *w, uint32_t field,
+                       const uint8_t *b, size_t n)
+{
+    put_tag(w, field, MESH_PB_BYTES);
+    put_raw_varint(w, (uint64_t)n);
+    if (w->overflow) return;
+    if (w->len + n > w->cap) { w->overflow = true; return; }
+    if (n > 0) memcpy(w->buf + w->len, b, n);
+    w->len += n;
+}
+
+/* ------------------------------------------------------------------ Data -- */
+
+size_t mesh_data_encode(const mesh_data_t *d, uint8_t *out, size_t cap)
+{
+    if (d == NULL) return 0;
+
+    mesh_pb_writer_t w;
+    mesh_pb_writer_init(&w, out, cap);
+
+    /* proto3: a field equal to its default is not written at all. This is not
+     * an optimisation — a real node omits them, so writing zeros would make our
+     * bytes differ from theirs for the same message, and any comparison against
+     * a capture would fail for a reason that is not a bug. Field 9 is the one
+     * exception: it is `optional`, so "absent" and "zero" are different and the
+     * caller says which it means. */
+    if (d->portnum != 0)         mesh_pb_put_varint(&w, 1, d->portnum);
+    if (d->payload_len > 0)      mesh_pb_put_bytes(&w, 2, d->payload, d->payload_len);
+    if (d->want_response)        mesh_pb_put_varint(&w, 3, 1);
+    if (d->dest != 0)            mesh_pb_put_fixed32(&w, 4, d->dest);
+    if (d->source != 0)          mesh_pb_put_fixed32(&w, 5, d->source);
+    if (d->request_id != 0)      mesh_pb_put_fixed32(&w, 6, d->request_id);
+    if (d->reply_id != 0)        mesh_pb_put_fixed32(&w, 7, d->reply_id);
+    if (d->emoji != 0)           mesh_pb_put_fixed32(&w, 8, d->emoji);
+    if (d->has_bitfield)         mesh_pb_put_varint(&w, 9, d->bitfield);
+
+    return mesh_pb_writer_ok(&w) ? w.len : 0;
+}
+
+/* Everything below leaves `out` FULLY ZEROED on any failure, which is not
+ * tidiness. A decode that stops half way has already written a payload pointer
+ * and a length taken from the wire, and if the length was the thing that was
+ * wrong then that pair points outside the caller's buffer. Returning false with
+ * it still in place hands a loaded gun to anybody who logs the payload before
+ * checking the result — and a negative control proved the tests could not see
+ * that happening, because nothing in them dereferences it. */
+static bool decode_failed(mesh_data_t *out)
+{
+    memset(out, 0, sizeof *out);
+    return false;
+}
+
+bool mesh_data_decode(const uint8_t *buf, size_t len, mesh_data_t *out)
+{
+    if (out == NULL) return false;
+    memset(out, 0, sizeof *out);
+    if (buf == NULL && len > 0) return false;
+
+    mesh_pb_reader_t r;
+    mesh_pb_reader_init(&r, buf, len);
+
+    uint32_t field;
+    uint8_t  wire;
+    while (mesh_pb_tag(&r, &field, &wire)) {
+        uint64_t v;
+        uint32_t f32;
+        switch (field) {
+            case 1:
+                if (wire != MESH_PB_VARINT || !mesh_pb_varint(&r, &v)) return decode_failed(out);
+                out->portnum = (uint32_t)v;
+                break;
+            case 2:
+                if (wire != MESH_PB_BYTES ||
+                    !mesh_pb_bytes(&r, &out->payload, &out->payload_len)) return decode_failed(out);
+                break;
+            case 3:
+                if (wire != MESH_PB_VARINT || !mesh_pb_varint(&r, &v)) return decode_failed(out);
+                out->want_response = (v != 0);
+                break;
+            case 4: case 5: case 6: case 7: case 8:
+                if (wire != MESH_PB_I32 || !mesh_pb_fixed32(&r, &f32)) return decode_failed(out);
+                if (field == 4) out->dest = f32;
+                else if (field == 5) out->source = f32;
+                else if (field == 6) out->request_id = f32;
+                else if (field == 7) out->reply_id = f32;
+                else out->emoji = f32;
+                break;
+            case 9:
+                if (wire != MESH_PB_VARINT || !mesh_pb_varint(&r, &v)) return decode_failed(out);
+                out->bitfield = (uint32_t)v;
+                out->has_bitfield = true;
+                break;
+            default:
+                /* A field from a newer Meshtastic than we were written against.
+                 * Skipping it is the whole reason this is safe to hand-write. */
+                if (!mesh_pb_skip(&r, wire)) return decode_failed(out);
+                break;
+        }
+    }
+    if (!mesh_pb_ok(&r)) return decode_failed(out);
+    return true;
+}

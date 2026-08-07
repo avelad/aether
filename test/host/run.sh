@@ -176,6 +176,15 @@ cc -std=c11 -Wall -Wextra -Werror -O1 \
    components/meshtastic/mesh_crypto.c \
    -o /tmp/aether_mesh_test -lm
 /tmp/aether_mesh_test
+# The protobuf codec is hand-written rather than generated (see mesh_proto.h),
+# so it runs under the sanitizers with a bounded fuzz: its input arrives from
+# strangers over a radio, and "malformed" is not a list anyone thinks of in
+# advance.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -I components/meshtastic/include \
+   test/host/test_mesh_proto.c components/meshtastic/mesh_proto.c \
+   -o /tmp/aether_meshproto_test -lm
+/tmp/aether_meshproto_test
 
 # The channel cipher links the SAME mbedTLS aes.c the firmware compiles, so the
 # host exercises the device's implementation rather than a lookalike. That needs

@@ -373,7 +373,7 @@ at all.
 | | What | Gate |
 |---|---|---|
 | **M0** | ✅ **Done.** Colour emoji set, `lv_imgfont` binding, picker on the keyboard's `USER_2` page | A note shows ❤️ as one glyph, 👍🏽 as 👍, and an emoji we do not carry as a box |
-| **M1** | 🟠 **started.** Done: the `mesh_phy` seam, the 16-byte header, PSK expansion, channel hash and the AES-CTR nonce, all host-tested against firmware `v2.7.26.54e0d8d`. Left: nanopb from the pinned `.proto`, the AES-CTR call itself, flood router, NodeDB | **Host**: decrypt and decode known-good captured packets; round-trip a text message through the encode path |
+| **M1** | 🟠 **started.** Done: the `mesh_phy` seam, the 16-byte header, PSK expansion, channel hash, the AES-CTR nonce, the cipher, and the protobuf codec for `Data` — all host-tested against `v2.7.26`. Left: the flood router and the NodeDB | **Host**: decrypt and decode known-good captured packets; round-trip a text message through the encode path |
 | **M2** | `mesh_phy_sx1262` on `InitSx1262()` + Semtech's `sx126x_*`, duty-cycle accounting from `sx126x_get_lora_time_on_air_in_ms`, config applied | **Hardware**: exchange text with a stock Meshtastic node on SFNarrow |
 | **M3** | Settings: region, presets, custom parameters, channels, join/share by QR, node identity, device role, rebroadcast mode, position broadcasting and its precision | Config survives a reboot; a scanned channel QR joins the right slot without touching the primary |
 | **M4** | The app: conversations, channel threads, direct messages, node list, node detail, telemetry | A message with no ack is visibly unacknowledged |
@@ -410,6 +410,38 @@ uint32, the cipher calling `setkey_dec` instead of `setkey_enc`, the nonce
 replaced by zeros — and the suite fails on every one. Every one of those mistakes still
 round-trips against itself, which is exactly why a round-trip test would have
 passed and meant nothing.
+
+### Protobuf, hand-written rather than generated
+
+Meshtastic uses **nanopb**, which is not in the Espressif registry — checked —
+so taking it would mean a sixth vendored dependency plus a Python code generator
+in the build. ESP-IDF does ship `protobuf-c`, but that needs `protoc-c`
+installed and allocates freely on the heap.
+
+Against that, the surface required is small and flat: `Data`, the payload of
+every channel message, is **nine scalar fields with no nesting**, and the rest
+of v1 is the same shape. Protobuf's wire format is deliberately simple and,
+crucially, self-describing enough to skip what it does not recognise — a field
+from a newer firmware is stepped over by wire type, which is the property that
+makes a targeted reader safe rather than brittle.
+
+So `mesh_proto.c` is ~200 lines, allocates nothing, and keeps the host suite
+dependency-free. **The risk being accepted is interoperability**: a generated
+codec cannot get a field number wrong and this can. It is pinned field by field
+against `meshtastic/protobufs` **v2.7.26**, tested against hand-computed wire
+bytes, and fuzzed with 200 000 random buffers under ASan and UBSan.
+
+*One finding worth keeping.* A negative control — deleting the bounds check in
+`mesh_pb_bytes` — did **not** fail the suite, twice over. First because a failed
+decode left `out` holding a payload pointer and a length taken from the wire,
+which run past the caller's buffer, and nothing in the tests dereferenced it, so
+not even the sanitizers saw it; the decoder now scrubs its output on every
+failure path. Then because the check turned out to be *redundant* inside
+`mesh_data_decode` — the reader's end-of-buffer test catches it afterwards — so
+the exposure lives one layer down, in the public `mesh_pb_bytes`/`mesh_pb_skip`
+primitives, and that is where the test now sits. Both times the control found a
+real hole in the tests rather than in the code; the second time it showed the
+test had been aimed at the wrong layer entirely.
 
 **The gate is not met yet, and the reason is worth stating.** It asks to
 "decrypt and decode known-good captured packets", and we have none. Nothing

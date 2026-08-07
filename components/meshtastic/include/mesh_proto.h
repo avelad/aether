@@ -1,0 +1,144 @@
+/*
+ * Protobuf, the small part of it this project needs.
+ *
+ * WHY NOT NANOPB, WHICH IS WHAT MESHTASTIC USES
+ *
+ * It is not in the Espressif component registry (checked), so it would arrive
+ * as a sixth vendored dependency plus a Python code generator in the build.
+ * ESP-IDF does ship protobuf-c, but that needs `protoc-c` installed to generate
+ * anything and allocates freely on the heap.
+ *
+ * Against that, the surface actually required is small and flat. `Data` — the
+ * payload of every channel message — is nine scalar fields with no nesting, and
+ * the rest of v1 (User, Position, NodeInfo, Routing, Telemetry) is the same
+ * shape. Protobuf's wire format is deliberately simple and, crucially,
+ * self-describing enough to skip what it does not recognise: a field it has
+ * never seen is skipped by wire type, which is the property this file relies on
+ * and the reason a targeted reader is safe rather than brittle.
+ *
+ * Three things follow that are worth having on their own terms:
+ *
+ *  - the host suite stays dependency-free, which is how every bug in this stack
+ *    has been caught so far;
+ *  - packets from strangers go through a parser we own, can bound and can fuzz,
+ *    with no allocation anywhere;
+ *  - no code generator in the build.
+ *
+ * The risk being accepted is interoperability: a generated codec cannot get a
+ * field number wrong and this can. Mitigated by pinning every field against
+ * meshtastic/protobufs **v2.7.26** below, and by tests built from hand-computed
+ * wire bytes rather than from our own round trip.
+ *
+ * NOTHING HERE ALLOCATES. Decoded bytes fields point INTO the caller's buffer
+ * and are valid only as long as it is.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Wire types, from the protobuf encoding spec. */
+#define MESH_PB_VARINT  0
+#define MESH_PB_I64     1
+#define MESH_PB_BYTES   2
+#define MESH_PB_I32     5
+
+/* ------------------------------------------------------------------ read -- */
+
+typedef struct {
+    const uint8_t *buf;
+    size_t         len;
+    size_t         pos;
+} mesh_pb_reader_t;
+
+void mesh_pb_reader_init(mesh_pb_reader_t *r, const uint8_t *buf, size_t len);
+
+/* True while a tag was read. `field` is the field number, `wire` the wire type.
+ * Returns false at the end of the buffer AND on a malformed tag — callers that
+ * need to tell those apart check mesh_pb_ok(). */
+bool mesh_pb_tag(mesh_pb_reader_t *r, uint32_t *field, uint8_t *wire);
+
+bool mesh_pb_varint(mesh_pb_reader_t *r, uint64_t *out);
+bool mesh_pb_fixed32(mesh_pb_reader_t *r, uint32_t *out);
+
+/* Points into the reader's buffer; nothing is copied. */
+bool mesh_pb_bytes(mesh_pb_reader_t *r, const uint8_t **out, size_t *out_len);
+
+/* Step over a field of `wire` type without interpreting it. This is what makes
+ * a hand-written reader forward-compatible: a newer Meshtastic adding a field
+ * we have never heard of is skipped, not fatal. */
+bool mesh_pb_skip(mesh_pb_reader_t *r, uint8_t wire);
+
+/* False once anything has run off the end or been malformed. */
+bool mesh_pb_ok(const mesh_pb_reader_t *r);
+
+/* ----------------------------------------------------------------- write -- */
+
+typedef struct {
+    uint8_t *buf;
+    size_t   cap;
+    size_t   len;
+    bool     overflow;   /* sticky: once set, every later write is a no-op */
+} mesh_pb_writer_t;
+
+void mesh_pb_writer_init(mesh_pb_writer_t *w, uint8_t *buf, size_t cap);
+
+void mesh_pb_put_varint(mesh_pb_writer_t *w, uint32_t field, uint64_t v);
+void mesh_pb_put_fixed32(mesh_pb_writer_t *w, uint32_t field, uint32_t v);
+void mesh_pb_put_bytes(mesh_pb_writer_t *w, uint32_t field,
+                       const uint8_t *b, size_t n);
+
+/* True if everything fit. ALWAYS check this: the writer never errors mid-way,
+ * it marks itself and keeps going, so a truncated packet is silent otherwise. */
+bool mesh_pb_writer_ok(const mesh_pb_writer_t *w);
+
+/* ------------------------------------------------------------------ Data -- */
+
+/* PortNum, from meshtastic/portnums.proto v2.7.26. Only the ones this project
+ * has a use for; the field is an enum on the wire, so an unknown value decodes
+ * fine and is simply not one of these. */
+typedef enum {
+    MESH_PORT_UNKNOWN       = 0,
+    MESH_PORT_TEXT_MESSAGE  = 1,
+    MESH_PORT_POSITION      = 3,
+    MESH_PORT_NODEINFO      = 4,
+    MESH_PORT_ROUTING       = 5,
+    MESH_PORT_TELEMETRY     = 67,
+} mesh_port_t;
+
+/* meshtastic.Data, from meshtastic/mesh.proto v2.7.26. This is what sits
+ * encrypted inside a packet's payload.
+ *
+ * `payload` points into the buffer that was decoded and does not outlive it.
+ * On encode it is copied. */
+typedef struct {
+    uint32_t       portnum;        /* mesh_port_t, but any value can arrive */
+    const uint8_t *payload;
+    size_t         payload_len;
+    bool           want_response;
+    uint32_t       dest;
+    uint32_t       source;
+    uint32_t       request_id;
+    uint32_t       reply_id;
+    uint32_t       emoji;          /* non-zero marks a reaction — v2 */
+    uint32_t       bitfield;
+    bool           has_bitfield;   /* field 9 is `optional`; absent != 0 */
+} mesh_data_t;
+
+/* Returns the number of bytes written, or 0 if it did not fit. Fields equal to
+ * their default are omitted, which is what proto3 requires and what makes our
+ * output byte-identical to a real node's for the same message. */
+size_t mesh_data_encode(const mesh_data_t *d, uint8_t *out, size_t cap);
+
+/* Zeroes `out` first, so an absent field reads as its proto3 default. Returns
+ * false only on malformed input; unknown fields are skipped. */
+bool mesh_data_decode(const uint8_t *buf, size_t len, mesh_data_t *out);
+
+#ifdef __cplusplus
+}
+#endif
