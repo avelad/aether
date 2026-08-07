@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <errno.h>
 #include <string.h>
 #include <dirent.h>
 #include <sys/stat.h>
@@ -633,8 +634,29 @@ static int run_story(void)
     /* Boot with an empty sky. The feed arrives mid-story, which is the whole
      * point: "two aircraft were heard" means nothing if they were already there
      * before anything was running. */
+    /* The default is relative to sim/, because that is where the binary is run
+     * from -- the microSD and the screenshot paths resolve from there too. It
+     * used to be "test/ui/feeds/story.txt", which resolves from the repo root
+     * and therefore never opened: every run without AETHER_SCAN_FEED set flew
+     * through an empty sky and failed seventeen steps, none of which said
+     * anything about a missing file. Twenty minutes were spent hunting a
+     * RemoteID regression that did not exist. */
     const char *feed = getenv("AETHER_SCAN_FEED");
-    if (!feed) feed = "test/ui/feeds/story.txt";
+    if (!feed) feed = "../test/ui/feeds/story.txt";
+
+    /* And say so out loud rather than asserting our way to it. A story that
+     * cannot open its corpus is not a failing story, it is a broken harness,
+     * and the two should not look the same. */
+    FILE *probe = fopen(feed, "r");
+    if (!probe) {
+        printf("story: cannot open the radio feed '%s' (%s).\n"
+               "       Run from sim/, or point AETHER_SCAN_FEED at a corpus in\n"
+               "       test/ui/feeds/. Every aircraft step below would fail for\n"
+               "       this reason alone.\n", feed, strerror(errno));
+        return 1;
+    }
+    fclose(probe);
+
     setenv("AETHER_SCAN_FEED", "/nonexistent-empty-sky", 1);
 
     for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }

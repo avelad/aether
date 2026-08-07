@@ -55,12 +55,19 @@ import urllib.request
 # Chosen for what a mesh conversation needs rather than for what is popular on
 # a phone: an answer, a problem, a place, the weather, and the kit you are
 # carrying. Order within a group is the order the keyboard shows them.
+#
+# The count is deliberately a multiple of the picker's column count (9), so the
+# grid comes out square with no short last row. 👋 and 🏠 were the two that took
+# it from 43 to 45: a greeting is how a mesh conversation starts, and "home" is
+# the destination people report reaching. If you add one, add nine — or accept
+# a ragged row, which the hidden-button padding in os_input.c will space evenly
+# but cannot make look deliberate.
 # --------------------------------------------------------------------------
 GROUPS = [
     ("answers", [
         (0x1F44D, "THUMBS_UP"), (0x1F44E, "THUMBS_DOWN"), (0x2705, "CHECK"),
         (0x274C, "CROSS"), (0x2753, "QUESTION"), (0x2757, "EXCLAMATION"),
-        (0x1F197, "OK"), (0x1F64F, "PLEASE"),
+        (0x1F197, "OK"), (0x1F64F, "PLEASE"), (0x1F44B, "WAVE"),
     ]),
     ("trouble", [
         (0x26A0, "WARNING"), (0x1F198, "SOS"), (0x1F525, "FIRE"),
@@ -76,6 +83,7 @@ GROUPS = [
         (0x1F4CD, "PIN"), (0x1F5FA, "MAP"), (0x1F9ED, "COMPASS"),
         (0x1F6B6, "WALKING"), (0x1F697, "CAR"), (0x1F3CD, "MOTORCYCLE"),
         (0x1F6B2, "BICYCLE"), (0x1F3D4, "MOUNTAIN"), (0x1F332, "TREE"),
+        (0x1F3E0, "HOME"),
     ]),
     ("weather", [
         (0x2600, "SUN"), (0x1F327, "RAIN"), (0x26C8, "STORM"),

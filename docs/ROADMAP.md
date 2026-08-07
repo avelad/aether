@@ -107,9 +107,10 @@ Stand up the project on the base T-Display-P4 and prove the two-target build wor
 - Bring up: display (MIPI-DSI) + LVGL + touch, backlight PWM, SD mount, power/PMIC + fuel gauge,
   I2C bus scan.
 - Multi-target selection wired to the driver's Kconfig choice. **Base target builds**; the **AIR
-  target is blocked** on the public driver (v2.1.0 doesn't wire AIR deps and needs the unpublished
-  `usp_*`/`stsw_*`) — deferred to Phase 8. The `board/` AIR path is written and compiles once the
-  driver supports it.
+  target is blocked** on the public driver (v2.1.0 doesn't wire AIR deps and needs `usp_*`/`stsw_*`,
+  which are not in the registry) — deferred to Phase 8. The `board/` AIR path is written and compiles
+  once the driver supports it. **This gate is now liftable**: those libraries turned out to be public
+  and GPL-3.0 under the `Llgok` account, reachable as submodules — see the driver note below.
 
 > ### Why the driver is pinned to v2.1.0, and what unblocks it
 >
@@ -131,9 +132,52 @@ Stand up the project on the base T-Display-P4 and prove the two-target build wor
 > `bhi2xy_sensorapi_cpp_bus_driver`. And it is not only an AIR problem: that
 > first one is matched for `T_DISPLAY_P4`, our base target.
 >
-> **The ask, tracked in [issue #1](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/issues/1):**
-> publish `usp_cpp_bus_driver`, or reference it by git/registry rather than by
-> `path:`. Either one makes the pin a one-line change.
+> **The ask, tracked in [issue #1](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/issues/1),
+> has been answered — and the answer is no, with a workable alternative.**
+>
+> LilyGO [replied on 2026-08-07](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/issues/1#issuecomment-5210931002).
+> They confirm the driver cannot be consumed as a standalone `git:` dependency,
+> and they **will not** publish the supporting libraries to the Espressif
+> registry. That is deliberate, not an oversight: several are hardware-specific
+> bridge components released in lockstep with the driver, and keeping them as
+> submodules is how they pin compatible revisions together.
+>
+> **Two things in our own analysis above need correcting.** The 404s were real
+> but the conclusion drawn from them was too strong: the libraries are not
+> unpublished, they are published **under the `Llgok` account** rather than
+> under `Xinyuan-LilyGO`, which is the only place we looked. Verified:
+>
+> | Repository | | |
+> |---|---|---|
+> | [`Llgok/cpp_bus_driver`](https://github.com/Llgok/cpp_bus_driver) | public | GPL-3.0 |
+> | [`Llgok/usp_cpp_bus_driver`](https://github.com/Llgok/usp_cpp_bus_driver) | public | GPL-3.0 |
+> | [`Llgok/stsw-st25rfal002_cpp_bus_driver`](https://github.com/Llgok/stsw-st25rfal002_cpp_bus_driver) | public | GPL-3.0 |
+> | [`Llgok/bhi2xy_sensorapi_cpp_bus_driver`](https://github.com/Llgok/bhi2xy_sensorapi_cpp_bus_driver) | public | GPL-3.0 |
+>
+> **All four are GPL-3.0, so vendoring them alongside this repo is clean.**
+>
+> **The supported route is git submodules in a sibling layout**, demonstrated by
+> [`lilygo_device_driver_example`](https://github.com/Xinyuan-LilyGO/lilygo_device_driver_example):
+> every library sits under `libraries/` as a sibling, so the driver's own
+> `path: "../usp_cpp_bus_driver"` resolves, and `main/idf_component.yml` points
+> at the driver with `override_path`. Pinning `7df1280` is then a `git -C
+> libraries/lilygo_device_driver checkout 7df1280`.
+>
+> **What this changes for us:**
+>
+> - **The pin is achievable.** Everything in the table below becomes reachable —
+>   including `SetEsp32c6PowerEnabled` for a real airplane mode and
+>   `SetScreenSleep` for the panel half of screen-off.
+> - **The AIR target stops being blocked.** The note further up says AIR is
+>   deferred to Phase 8 "gated on the public driver". The deps are public and
+>   GPL-3.0; that gate can go. The `board/` AIR path is already written.
+> - **The cost is the clone.** Building stops being `git clone && idf.py build`
+>   and becomes `git clone --recursive`, with a `libraries/` tree and four
+>   submodules to keep in step. That is a real change for anyone building this
+>   and belongs in the README before it belongs in the build.
+>
+> **Not done yet — this is a decision, not a chore.** Weigh the power APIs and
+> AIR against pinning ourselves to four submodules under a personal account.
 >
 > ### What 66 commits of `main` would buy us
 >

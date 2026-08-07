@@ -39,10 +39,10 @@ extern const uint16_t    aether_emoji_palette_len;
 
 
 /* The set, for reference. */
-/* answers: 👍 👎 ✅ ❌ ❓ ❗ 🆗 🙏 */
+/* answers: 👍 👎 ✅ ❌ ❓ ❗ 🆗 🙏 👋 */
 /* trouble: ⚠ 🆘 🔥 🚑 */
 /* faces:   😀 😂 🙂 😉 😅 😎 🤔 😢 ❤ 🎉 */
-/* where:   📍 🗺 🧭 🚶 🚗 🏍 🚲 🏔 🌲 */
+/* where:   📍 🗺 🧭 🚶 🚗 🏍 🚲 🏔 🌲 🏠 */
 /* weather: ☀ 🌧 ⛈ ❄ 🌙 ⏰ */
 /* kit:     🔋 📡 🔦 🎒 ☕ 🍺 */
 
