@@ -127,6 +127,37 @@ target_include_directories(aether_sim PRIVATE ${HELIX}/pub ${HELIX}/real)
 set_source_files_properties(${HELIX_SRC} PROPERTIES COMPILE_OPTIONS
     "-include;${CMAKE_CURRENT_SOURCE_DIR}/shims/helix/assembly.h;-Wno-unused-but-set-variable;-Wno-unused-variable")
 
+# mbedTLS's AES, for the Meshtastic channel cipher.
+#
+# Taken from the ESP-IDF checkout rather than from Homebrew, so the simulator
+# encrypts with the SAME implementation the firmware compiles -- a lookalike
+# would make "it decodes in the simulator" mean nothing about the device. Only
+# aes.c and its two helpers: this is one cipher, not a TLS stack.
+#
+# aesce.c is the ARM crypto-extension path, needed on Apple silicon and absent
+# on the RISC-V target, which takes the software path in the same file. Both are
+# AES-128; test/host/test_mesh_crypt.c pins whichever one is linked to the NIST
+# vector, so the two cannot drift apart unnoticed.
+if(NOT DEFINED ENV{IDF_PATH})
+    set(IDF_ROOT "$ENV{HOME}/.espressif/v5.5.4/esp-idf")
+else()
+    set(IDF_ROOT "$ENV{IDF_PATH}")
+endif()
+set(MBEDTLS_DIR ${IDF_ROOT}/components/mbedtls/mbedtls)
+if(NOT EXISTS ${MBEDTLS_DIR}/library/aes.c)
+    message(FATAL_ERROR
+        "mbedTLS not found at ${MBEDTLS_DIR}. The Meshtastic channel cipher "
+        "needs it. Set IDF_PATH, or install ESP-IDF 5.5.4 -- see the README.")
+endif()
+set(MBEDTLS_SRC ${MBEDTLS_DIR}/library/aes.c ${MBEDTLS_DIR}/library/platform_util.c)
+if(EXISTS ${MBEDTLS_DIR}/library/aesce.c)
+    list(APPEND MBEDTLS_SRC ${MBEDTLS_DIR}/library/aesce.c)
+endif()
+target_sources(aether_sim PRIVATE ${MBEDTLS_SRC})
+set_source_files_properties(${MBEDTLS_SRC} PROPERTIES COMPILE_OPTIONS "-w")
+target_include_directories(aether_sim PRIVATE
+    ${MBEDTLS_DIR}/include ${MBEDTLS_DIR}/library)
+
 target_include_directories(aether_sim PRIVATE
     ${I18N_OUT}
     ${CMAKE_CURRENT_SOURCE_DIR}

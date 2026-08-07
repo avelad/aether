@@ -18,13 +18,35 @@ the public driver (v2.1.0) drives them through **RadioLib**, which is an Arduino
 library — its header is `radiolib_cpp_bus_driver_library.h` and the entry point
 is `InitSx1262()` over a `RadioLibHal`.
 
-The driver's `main` has already moved off RadioLib (commits `c7f7140`,
-`b4bd873`, `e702c56`), but onto `usp_cpp_bus_driver`, which
-[cannot be fetched by anyone outside LILYGO](ROADMAP.md#phase-0). So the choice
-today is RadioLib or writing our own SX1262 command layer.
+> **Superseded, and in the best possible direction.** That paragraph was written
+> when the driver was pinned to v2.1.0. Since the pin moved to `main` commit
+> `2a039bd` and `usp_cpp_bus_driver` was vendored (see
+> [ROADMAP](ROADMAP.md#phase-0)), **RadioLib and Arduino are gone from this
+> project entirely** — verified, not assumed: zero references to either in the
+> pinned driver's sources, and `managed_components/` no longer contains
+> `llgok__arduino_cpp_bus_driver`, `llgok__radiolib_cpp_bus_driver` or
+> `jgromes__radiolib`. They were transitive dependencies of v2.1.0 and the pin
+> dropped them.
+>
+> What the driver offers instead is `InitSx1262()` / `InitLr1121()` over
+> **Semtech's own SX126x driver** (`usp_cpp_bus_driver/third_party/usp`, the
+> Lora-net reference code): `sx126x_set_lora_mod_params`,
+> `sx126x_set_rf_freq`, `sx126x_set_lora_pkt_params`, `sx126x_cfg_rx_boosted`,
+> `sx126x_get_lora_time_on_air_in_ms` — the last of which hands us the
+> duty-cycle accounting instead of us estimating it.
+>
+> **So `mesh_phy_radiolib.cpp` will never be written.** The seam below is still
+> worth having — the LR1121 on the AIR is a different chip behind the same
+> interface, and the fake PHY is what makes M1 testable — but the "one Arduino
+> file" it was designed to quarantine no longer exists. That was the original
+> requirement for this phase, and it is met by accident of the driver update.
 
-**Decision: RadioLib now, behind a seam.** Everything above the radio talks to
-one interface:
+The driver's `main` had already moved off RadioLib (commits `c7f7140`,
+`b4bd873`, `e702c56`) onto `usp_cpp_bus_driver`, which at the time
+could not be fetched by anyone outside LILYGO.
+
+**Decision: one seam, native implementations.** Everything above the radio talks
+to one interface:
 
 ```c
 typedef struct {
@@ -39,8 +61,9 @@ Two implementations, never both linked:
 
 | | When | Notes |
 |---|---|---|
-| `mesh_phy_radiolib.cpp` | now | over the driver's `RadioLibHal`; the ONLY file in the project that touches Arduino |
-| `mesh_phy_sx1262.c` | later | our own commands, or the driver's `SetSx1262*` once `usp_cpp_bus_driver` is published |
+| ~~`mesh_phy_radiolib.cpp`~~ | never | **Dropped.** RadioLib is no longer in the project — see the note above |
+| `mesh_phy_sx1262.c` | M2 | over the driver's `InitSx1262()` and Semtech's `sx126x_*` calls. No Arduino |
+| `mesh_phy_lr1121.c` | later | the AIR's chip, same interface |
 | `mesh_phy_fake.c` | tests | reads and writes packets from files; the whole stack is host-testable with it |
 
 RadioLib already arrives through `llgok/arduino_cpp_bus_driver`, which v2.1.0
@@ -351,7 +374,7 @@ at all.
 |---|---|---|
 | **M0** | ✅ **Done.** Colour emoji set, `lv_imgfont` binding, picker on the keyboard's `USER_2` page | A note shows ❤️ as one glyph, 👍🏽 as 👍, and an emoji we do not carry as a box |
 | **M1** | 🟠 **started.** Done: the `mesh_phy` seam, the 16-byte header, PSK expansion, channel hash and the AES-CTR nonce, all host-tested against firmware `v2.7.26.54e0d8d`. Left: nanopb from the pinned `.proto`, the AES-CTR call itself, flood router, NodeDB | **Host**: decrypt and decode known-good captured packets; round-trip a text message through the encode path |
-| **M2** | `mesh_phy_radiolib` on `InitSx1262()`, duty-cycle accounting, config applied | **Hardware**: exchange text with a stock Meshtastic node on SFNarrow |
+| **M2** | `mesh_phy_sx1262` on `InitSx1262()` + Semtech's `sx126x_*`, duty-cycle accounting from `sx126x_get_lora_time_on_air_in_ms`, config applied | **Hardware**: exchange text with a stock Meshtastic node on SFNarrow |
 | **M3** | Settings: region, presets, custom parameters, channels, join/share by QR, node identity, device role, rebroadcast mode, position broadcasting and its precision | Config survives a reboot; a scanned channel QR joins the right slot without touching the primary |
 | **M4** | The app: conversations, channel threads, direct messages, node list, node detail, telemetry | A message with no ack is visibly unacknowledged |
 | **M5** | Maps: mesh node layer and the layers button | A layer switched off stops being drawn and changes nothing about the radio |
@@ -383,7 +406,8 @@ out of the firmware at tag **v2.7.26.54e0d8d** rather than from documentation:
 
 Each of those was checked with a negative control — the header written
 big-endian, the PSK index bumping the first byte, the nonce writing the id as a
-uint32 — and the suite fails on all three. Every one of those mistakes still
+uint32, the cipher calling `setkey_dec` instead of `setkey_enc`, the nonce
+replaced by zeros — and the suite fails on every one. Every one of those mistakes still
 round-trips against itself, which is exactly why a round-trip test would have
 passed and meant nothing.
 

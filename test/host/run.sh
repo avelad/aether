@@ -176,3 +176,23 @@ cc -std=c11 -Wall -Wextra -Werror -O1 \
    components/meshtastic/mesh_crypto.c \
    -o /tmp/aether_mesh_test -lm
 /tmp/aether_mesh_test
+
+# The channel cipher links the SAME mbedTLS aes.c the firmware compiles, so the
+# host exercises the device's implementation rather than a lookalike. That needs
+# an ESP-IDF checkout; without one this test is skipped LOUDLY, because the rest
+# of this suite deliberately has no dependencies at all and that is worth keeping.
+MBEDTLS="${IDF_PATH:-$HOME/.espressif/v5.5.4/esp-idf}/components/mbedtls/mbedtls"
+if [ -f "$MBEDTLS/library/aes.c" ]; then
+  AESCE=""
+  [ -f "$MBEDTLS/library/aesce.c" ] && AESCE="$MBEDTLS/library/aesce.c"
+  cc -std=c11 -Wall -Wextra -O1 \
+     -I components/meshtastic/include -I "$MBEDTLS/include" -I "$MBEDTLS/library" \
+     test/host/test_mesh_crypt.c components/meshtastic/mesh_crypt.c \
+     components/meshtastic/mesh_crypto.c \
+     "$MBEDTLS/library/aes.c" $AESCE "$MBEDTLS/library/platform_util.c" \
+     -o /tmp/aether_meshcrypt_test -lm
+  /tmp/aether_meshcrypt_test
+else
+  echo "mesh_crypt: SKIPPED — no mbedTLS at $MBEDTLS (set IDF_PATH)." >&2
+  echo "            The channel cipher was NOT tested by this run." >&2
+fi
