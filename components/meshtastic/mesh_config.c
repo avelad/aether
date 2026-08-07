@@ -1,0 +1,327 @@
+#include "mesh_config.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "mesh_presets.h"
+
+/* Big enough for eight channels with 32-byte keys and every scalar, with room
+ * to grow. The store is 6 MB; this is not the thing to economise on. */
+#define CONFIG_TEXT_MAX 4096
+
+/* ---------------------------------------------------------------- base64 -- */
+/*
+ * Local rather than shared with components/dirfmt, whose decoder works in place
+ * on a C string and therefore cannot carry a PSK: key bytes contain 0x00 and a
+ * NUL-terminated result would truncate at the first one.
+ */
+static const char B64[] =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+static size_t b64_encode(const uint8_t *in, size_t n, char *out, size_t cap)
+{
+    const size_t need = ((n + 2) / 3) * 4;
+    if (need + 1 > cap) return 0;
+
+    size_t o = 0;
+    for (size_t i = 0; i < n; i += 3) {
+        const uint32_t a = in[i];
+        const uint32_t b = (i + 1 < n) ? in[i + 1] : 0;
+        const uint32_t c = (i + 2 < n) ? in[i + 2] : 0;
+        const uint32_t v = (a << 16) | (b << 8) | c;
+        out[o++] = B64[(v >> 18) & 0x3F];
+        out[o++] = B64[(v >> 12) & 0x3F];
+        out[o++] = (i + 1 < n) ? B64[(v >> 6) & 0x3F] : '=';
+        out[o++] = (i + 2 < n) ? B64[v & 0x3F] : '=';
+    }
+    out[o] = '\0';
+    return o;
+}
+
+static int b64_value(char c)
+{
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+}
+
+/* Returns the byte count, or -1 if the text is not base64. Padding is optional
+ * on input: "AQ" and "AQ==" both give one byte, because both turn up in the
+ * wild and rejecting the first would reject a config somebody pasted. */
+static int b64_decode(const char *s, uint8_t *out, size_t cap)
+{
+    uint32_t acc = 0;
+    int bits = 0;
+    size_t o = 0;
+
+    for (; *s; s++) {
+        if (*s == '=' || *s == ' ' || *s == '\t') continue;
+        const int v = b64_value(*s);
+        if (v < 0) return -1;
+        acc = (acc << 6) | (uint32_t)v;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            if (o >= cap) return -1;
+            out[o++] = (uint8_t)((acc >> bits) & 0xFF);
+        }
+    }
+    return (int)o;
+}
+
+/* ------------------------------------------------------------- identity -- */
+
+uint32_t mesh_config_node_num_from_mac(const uint8_t mac[6])
+{
+    if (mac == NULL) return 0;
+    /* NodeDB::pickNewNodeNum(): the low four bytes of the MAC, big-endian. */
+    const uint32_t n = ((uint32_t)mac[2] << 24) | ((uint32_t)mac[3] << 16) |
+                       ((uint32_t)mac[4] << 8) | (uint32_t)mac[5];
+    /* NUM_RESERVED is 4, and the broadcast address is not a node. The firmware
+     * picks a random replacement; we report 0 and let the caller decide, so a
+     * device does not quietly change identity on every boot. */
+    if (n == MESH_NODE_BROADCAST || n < 4) return 0;
+    return n;
+}
+
+void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num)
+{
+    if (cfg == NULL) return;
+    memset(cfg, 0, sizeof *cfg);
+
+    cfg->node_num = node_num;
+    if (node_num != 0) {
+        /* The names Meshtastic gives itself, from NodeDB::installDefaultOwner. */
+        snprintf(cfg->long_name, sizeof cfg->long_name, "Meshtastic %04x",
+                 (unsigned)(node_num & 0xFFFF));
+        snprintf(cfg->short_name, sizeof cfg->short_name, "%04x",
+                 (unsigned)(node_num & 0xFFFF));
+    }
+
+    cfg->role = MESH_ROLE_CLIENT;      /* Meshtastic's own default */
+    snprintf(cfg->preset, sizeof cfg->preset, "%s", "LongFast");
+    cfg->slot = 0;                     /* derive from the channel name */
+    cfg->tx_power_dbm = 22;            /* what both fitted PAs actually reach */
+
+    /* Off, and never turned on as a side effect of anything else. */
+    cfg->position_enabled = false;
+    cfg->position_precision = MESH_POS_PRECISION_OFF;
+    cfg->position_interval_s = 900;
+
+    cfg->telemetry_enabled = false;
+    cfg->telemetry_interval_s = 1800;
+
+    /* Channel 0: the public default. Empty name, PSK index 1 — which is the
+     * published key, so this channel is readable by anyone. */
+    cfg->channels[0].enabled = true;
+    cfg->channels[0].name[0] = '\0';
+    cfg->channels[0].preset_name = "LongFast";
+    cfg->channels[0].psk[0] = 0x01;
+    cfg->channels[0].psk_len = 1;
+    mesh_config_reprepare(cfg);
+}
+
+void mesh_config_reprepare(mesh_config_t *cfg)
+{
+    if (cfg == NULL) return;
+    /* The preset's name is what an empty channel name resolves to, so it has to
+     * reach every channel before its hash is computed. Pointing at the table's
+     * own string rather than copying keeps the two from drifting. */
+    const mesh_preset_t *pre = mesh_preset_by_name(cfg->preset);
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
+        cfg->channels[i].preset_name = pre ? pre->name : NULL;
+        if (cfg->channels[i].enabled) mesh_channel_prepare(&cfg->channels[i]);
+    }
+}
+
+/* ------------------------------------------------------------- parsing --- */
+
+static void trim(char *s)
+{
+    char *p = s;
+    while (*p == ' ' || *p == '\t') p++;
+    if (p != s) memmove(s, p, strlen(p) + 1);
+    size_t n = strlen(s);
+    while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r')) {
+        s[--n] = '\0';
+    }
+}
+
+static bool key_is(const char *key, const char *want) { return strcmp(key, want) == 0; }
+
+/* "ch3.psk" -> index 3, tail "psk". Returns -1 if the key is not a channel. */
+static int channel_key(const char *key, const char **tail)
+{
+    if (strncmp(key, "ch", 2) != 0) return -1;
+    if (key[2] < '0' || key[2] > '9') return -1;
+    const int idx = key[2] - '0';
+    if (key[3] != '.') return -1;
+    if (idx >= MESH_CHANNEL_SLOTS) return -1;
+    *tail = key + 4;
+    return idx;
+}
+
+bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
+{
+    if (text == NULL || cfg == NULL) return false;
+
+    /* Start from the defaults so a config missing a key gets a sane value
+     * rather than a zero, and so an empty file is a working configuration. */
+    mesh_config_defaults(cfg, 0);
+    int bad = 0;
+
+    const char *p = text;
+    while (*p) {
+        char line[256];
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        if (len >= sizeof line) len = sizeof line - 1;
+        memcpy(line, p, len);
+        line[len] = '\0';
+        p = nl ? nl + 1 : p + strlen(p);
+
+        trim(line);
+        if (line[0] == '\0' || line[0] == '#') continue;
+
+        char *eq = strchr(line, '=');
+        if (eq == NULL) { bad++; continue; }
+        *eq = '\0';
+        char *key = line;
+        char *val = eq + 1;
+        trim(key);
+        trim(val);
+        if (key[0] == '\0') { bad++; continue; }
+
+        const char *tail;
+        const int ch = channel_key(key, &tail);
+        if (ch >= 0) {
+            mesh_channel_t *c = &cfg->channels[ch];
+            if (key_is(tail, "name")) {
+                snprintf(c->name, sizeof c->name, "%s", val);
+                c->enabled = true;
+            } else if (key_is(tail, "psk")) {
+                const int n = b64_decode(val, c->psk, sizeof c->psk);
+                if (n < 0) { bad++; continue; }
+                c->psk_len = (size_t)n;
+                c->enabled = true;
+            } else if (key_is(tail, "off")) {
+                c->enabled = false;
+            } else {
+                /* Unknown channel key from a later version. Not an error. */
+            }
+            continue;
+        }
+
+        if      (key_is(key, "node"))      cfg->node_num = (uint32_t)strtoul(val, NULL, 0);
+        else if (key_is(key, "long"))      snprintf(cfg->long_name, sizeof cfg->long_name, "%s", val);
+        else if (key_is(key, "short"))     snprintf(cfg->short_name, sizeof cfg->short_name, "%s", val);
+        else if (key_is(key, "role"))      cfg->role = key_is(val, "mute") ? MESH_ROLE_CLIENT_MUTE
+                                                                          : MESH_ROLE_CLIENT;
+        else if (key_is(key, "preset"))    snprintf(cfg->preset, sizeof cfg->preset, "%s", val);
+        else if (key_is(key, "slot"))      cfg->slot = (uint8_t)strtoul(val, NULL, 10);
+        else if (key_is(key, "tx"))        cfg->tx_power_dbm = (int8_t)strtol(val, NULL, 10);
+        else if (key_is(key, "pos"))       cfg->position_enabled = key_is(val, "on");
+        else if (key_is(key, "pos_bits"))  cfg->position_precision = (uint8_t)strtoul(val, NULL, 10);
+        else if (key_is(key, "pos_every")) cfg->position_interval_s = (uint16_t)strtoul(val, NULL, 10);
+        else if (key_is(key, "tel"))       cfg->telemetry_enabled = key_is(val, "on");
+        else if (key_is(key, "tel_every")) cfg->telemetry_interval_s = (uint16_t)strtoul(val, NULL, 10);
+        /* else: a key from a later version. Ignored on purpose. */
+    }
+
+    /* Position off and a precision of 0 are the same statement; keep them from
+     * disagreeing, because two switches for one fact is how a device ends up
+     * broadcasting a location its owner turned off. */
+    if (!cfg->position_enabled) cfg->position_precision = MESH_POS_PRECISION_OFF;
+    if (cfg->position_precision > MESH_POS_PRECISION_EXACT) {
+        cfg->position_precision = MESH_POS_PRECISION_EXACT;
+    }
+
+    mesh_config_reprepare(cfg);
+
+    if (bad_lines) *bad_lines = bad;
+    return true;
+}
+
+size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
+{
+    if (cfg == NULL || out == NULL || cap == 0) return 0;
+
+    char b64[64];
+    int n = snprintf(out, cap,
+        "# Aether Meshtastic configuration.\n"
+        "# Data lives on the microSD; this is the part that must survive it.\n"
+        "node = %u\n"
+        "long = %s\n"
+        "short = %s\n"
+        "role = %s\n"
+        "preset = %s\n"
+        "slot = %u\n"
+        "tx = %d\n"
+        "pos = %s\n"
+        "pos_bits = %u\n"
+        "pos_every = %u\n"
+        "tel = %s\n"
+        "tel_every = %u\n",
+        (unsigned)cfg->node_num, cfg->long_name, cfg->short_name,
+        cfg->role == MESH_ROLE_CLIENT_MUTE ? "mute" : "client",
+        cfg->preset, (unsigned)cfg->slot, (int)cfg->tx_power_dbm,
+        cfg->position_enabled ? "on" : "off",
+        (unsigned)cfg->position_precision, (unsigned)cfg->position_interval_s,
+        cfg->telemetry_enabled ? "on" : "off",
+        (unsigned)cfg->telemetry_interval_s);
+
+    if (n < 0 || (size_t)n >= cap) return 0;
+    size_t used = (size_t)n;
+
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
+        const mesh_channel_t *c = &cfg->channels[i];
+        if (!c->enabled) continue;
+        if (b64_encode(c->psk, c->psk_len, b64, sizeof b64) == 0 && c->psk_len > 0) {
+            return 0;                          /* a key we cannot write down */
+        }
+        n = snprintf(out + used, cap - used,
+                     "ch%d.name = %s\nch%d.psk = %s\n",
+                     i, c->name, i, c->psk_len ? b64 : "");
+        if (n < 0 || (size_t)n >= cap - used) return 0;   /* never truncate */
+        used += (size_t)n;
+    }
+    return used;
+}
+
+/* ---------------------------------------------------------------- files -- */
+
+#ifndef MESH_CONFIG_NO_STORE
+#include "os_store.h"
+
+bool mesh_config_load(mesh_config_t *cfg)
+{
+    if (cfg == NULL) return false;
+
+    /* A device with no config file yet is not an error — it is a new device,
+     * and it gets the defaults. */
+    mesh_config_defaults(cfg, 0);
+    if (!os_store_ready()) return false;
+
+    char text[CONFIG_TEXT_MAX];
+    const int n = os_store_read(MESH_CONFIG_PATH, text, sizeof text - 1);
+    if (n <= 0) return false;
+    text[n] = '\0';
+
+    return mesh_config_parse(text, cfg, NULL);
+}
+
+bool mesh_config_save(const mesh_config_t *cfg)
+{
+    if (cfg == NULL || !os_store_ready()) return false;
+
+    char text[CONFIG_TEXT_MAX];
+    const size_t n = mesh_config_format(cfg, text, sizeof text);
+    if (n == 0) return false;
+
+    return os_store_write(MESH_CONFIG_PATH, text, n);
+}
+#endif

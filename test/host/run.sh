@@ -223,6 +223,20 @@ if [ -f "$MBEDTLS/library/aes.c" ]; then
      "$MBEDTLS/library/aes.c" $AESCE "$MBEDTLS/library/platform_util.c" \
      -o /tmp/aether_meshmsg_test -lm
   /tmp/aether_meshmsg_test
+
+  # MESH_CONFIG_NO_STORE keeps os_store out: parsing and formatting are pure
+  # string work on purpose, so they can be tested with no board underneath.
+  cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+     -DMESH_CONFIG_NO_STORE \
+     -I components/meshtastic/include -I "$MBEDTLS/include" -I "$MBEDTLS/library" \
+     test/host/test_mesh_config.c components/meshtastic/mesh_config.c \
+     components/meshtastic/mesh_msg.c components/meshtastic/mesh_presets.c \
+     components/meshtastic/mesh_proto.c components/meshtastic/mesh_crypto.c \
+     components/meshtastic/mesh_crypt.c components/meshtastic/mesh_packet.c \
+     components/meshtastic/mesh_router.c \
+     "$MBEDTLS/library/aes.c" $AESCE "$MBEDTLS/library/platform_util.c" \
+     -o /tmp/aether_meshconfig_test -lm
+  /tmp/aether_meshconfig_test
 else
   echo "mesh_crypt: SKIPPED — no mbedTLS at $MBEDTLS (set IDF_PATH)." >&2
   echo "            The channel cipher and whole frames were NOT tested." >&2

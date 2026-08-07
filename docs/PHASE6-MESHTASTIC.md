@@ -382,6 +382,37 @@ manual.
 
 ## 7. Storage
 
+**Done for configuration.** `/store/mesh.cfg`, text, one `key = value` per line,
+PSKs in base64 exactly as every Meshtastic app shows them — not a protobuf blob,
+because this file is the one thing a person may need to read or repair by hand
+when a radio will not talk to the mesh, and `AQ==` beside a channel name is a
+diagnosis where `0x01` in a hex dump is a puzzle. Parsing and formatting are
+pure string functions with no dependency on `os_store`, which is what makes them
+host-testable.
+
+Three behaviours worth stating because they are decisions, not details:
+
+- **A bad line is counted and skipped, never fatal.** Refusing a whole
+  configuration over one unreadable line strands a device with no way back. The
+  count is returned so a caller can say the load was not clean rather than
+  pretend it was.
+- **`mesh_config_format()` never truncates.** A half-written config would load
+  as a perfectly valid one with channels missing, which is worse than no file.
+- **Position off and precision 0 are one fact**, reconciled on load. Two
+  switches for one thing is how a device ends up broadcasting a location its
+  owner turned off.
+
+And the coupling that fell out of building it: **changing the preset changes the
+default channel's hash**, because an empty channel name resolves to the preset's
+name. `mesh_config_reprepare()` exists to make forgetting that hard; the
+round-trip test found it before the hardware would have.
+
+The node number follows `NodeDB::pickNewNodeNum()` — bytes 2..5 of the MAC,
+big-endian — and is persisted rather than recomputed, because everyone else's
+node list is keyed on it and a node that changes number appears to the whole
+mesh as a second, ghost node.
+
+
 - **Configuration → internal flash** (`/store`), beside contacts and the
   calendar. Survives a missing card and a reflash.
 - **Data → microSD**: messages, NodeDB, positions. The app therefore sets

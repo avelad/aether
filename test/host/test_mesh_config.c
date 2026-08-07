@@ -1,0 +1,318 @@
+/*
+ * Configuration: identity, defaults, and the round trip through text.
+ *
+ * The gate for M3 is "config survives a reboot", and a reboot is exactly
+ * format-then-parse. But a round trip alone would pass on a config that saves
+ * and loads its own private nonsense, so the identity rule and the defaults are
+ * pinned against the firmware, and the parser is checked against text nobody
+ * from this project wrote.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "mesh_config.h"
+#include "mesh_presets.h"
+
+static int fails;
+
+#define CHECK(cond, ...)                                                      \
+    do {                                                                      \
+        if (!(cond)) {                                                        \
+            printf("  FAIL %s:%d: ", __FILE__, __LINE__);                     \
+            printf(__VA_ARGS__);                                              \
+            printf("\n");                                                     \
+            fails++;                                                          \
+        }                                                                     \
+    } while (0)
+
+/* NodeDB::pickNewNodeNum(): bytes 2..5 of the MAC, big-endian. */
+static void test_node_num(void)
+{
+    printf("config: the node number comes from the MAC, the firmware's way\n");
+
+    const uint8_t mac[6] = {0x24, 0x6F, 0x28, 0xB5, 0x1A, 0x3C};
+    CHECK(mesh_config_node_num_from_mac(mac) == 0x28B51A3Cu,
+          "got %08x, expected 28b51a3c", mesh_config_node_num_from_mac(mac));
+
+    /* Bytes 0 and 1 are NOT part of it. A node number built from the whole MAC
+     * would still be unique and still be wrong — nobody else would agree. */
+    const uint8_t other[6] = {0xFF, 0xFF, 0x28, 0xB5, 0x1A, 0x3C};
+    CHECK(mesh_config_node_num_from_mac(other) == 0x28B51A3Cu,
+          "the first two MAC bytes must not affect the node number");
+
+    /* Reserved values. The firmware re-rolls at random; we report 0 so a device
+     * cannot quietly change identity on every boot. */
+    const uint8_t bcast[6] = {0, 0, 0xFF, 0xFF, 0xFF, 0xFF};
+    CHECK(mesh_config_node_num_from_mac(bcast) == 0, "broadcast is not a node");
+    const uint8_t low[6] = {0, 0, 0x00, 0x00, 0x00, 0x03};
+    CHECK(mesh_config_node_num_from_mac(low) == 0, "below 4 is reserved");
+    const uint8_t four[6] = {0, 0, 0x00, 0x00, 0x00, 0x04};
+    CHECK(mesh_config_node_num_from_mac(four) == 4, "4 is the first usable");
+
+    CHECK(mesh_config_node_num_from_mac(NULL) == 0, "NULL mac");
+}
+
+static void test_defaults(void)
+{
+    printf("config: a new device matches Meshtastic's own defaults\n");
+
+    mesh_config_t c;
+    mesh_config_defaults(&c, 0x28B51A3Cu);
+
+    /* NodeDB::installDefaultOwner(): "Meshtastic %04x" and "%04x". */
+    CHECK(strcmp(c.long_name, "Meshtastic 1a3c") == 0,
+          "long name is \"%s\"", c.long_name);
+    CHECK(strcmp(c.short_name, "1a3c") == 0, "short name is \"%s\"", c.short_name);
+
+    CHECK(c.role == MESH_ROLE_CLIENT, "the default role must be CLIENT");
+    CHECK(strcmp(c.preset, "LongFast") == 0, "the default preset is LongFast");
+
+    /* The one that matters most, and the one a refactor could quietly flip. */
+    CHECK(!c.position_enabled, "position broadcasting must default to OFF");
+    CHECK(c.position_precision == MESH_POS_PRECISION_OFF,
+          "position precision must default to off, got %u", c.position_precision);
+    CHECK(!c.telemetry_enabled, "telemetry must default to off");
+
+    /* Channel 0 is the public default: empty name, PSK index 1, and a hash that
+     * resolves through the preset name rather than the empty string. */
+    CHECK(c.channels[0].enabled, "channel 0 should be on");
+    CHECK(c.channels[0].name[0] == '\0', "channel 0's name is stored empty");
+    CHECK(c.channels[0].psk_len == 1 && c.channels[0].psk[0] == 0x01,
+          "channel 0 should carry PSK index 1");
+    CHECK(c.channels[0].key_len == 16, "which expands to AES-128");
+    CHECK(strcmp(mesh_channel_effective_name(&c.channels[0]), "LongFast") == 0,
+          "channel 0 must hash as LongFast, not as \"\"");
+    for (int i = 1; i < MESH_CHANNEL_SLOTS; i++) {
+        CHECK(!c.channels[i].enabled, "channel %d should be off", i);
+    }
+}
+
+/* The gate: a reboot is format then parse. */
+static void test_round_trip(void)
+{
+    printf("config: everything survives being written and read back\n");
+
+    mesh_config_t a;
+    mesh_config_defaults(&a, 0x28B51A3Cu);
+    a.role = MESH_ROLE_CLIENT_MUTE;
+    snprintf(a.preset, sizeof a.preset, "%s", "SFNarrow");
+    a.slot = 4;
+    a.tx_power_dbm = 17;
+    a.position_enabled = true;
+    a.position_precision = 13;
+    a.position_interval_s = 600;
+    a.telemetry_enabled = true;
+    a.telemetry_interval_s = 3600;
+    snprintf(a.long_name, sizeof a.long_name, "%s", "Refugio Norte");
+    snprintf(a.short_name, sizeof a.short_name, "%s", "RfNo");
+
+    /* A second channel with a real 16-byte key, so the base64 path carries
+     * something that is not one byte. */
+    a.channels[1].enabled = true;
+    snprintf(a.channels[1].name, sizeof a.channels[1].name, "%s", "Ruta");
+    for (int i = 0; i < 16; i++) a.channels[1].psk[i] = (uint8_t)(0x10 + i);
+    a.channels[1].psk_len = 16;
+    /* The preset changed above, and an empty channel name hashes the PRESET
+     * name — so every channel has to be re-derived. Forgetting this is the bug
+     * mesh_config_reprepare() exists to make hard. */
+    mesh_config_reprepare(&a);
+
+    char text[4096];
+    size_t n = mesh_config_format(&a, text, sizeof text);
+    CHECK(n > 0, "format produced nothing");
+
+    mesh_config_t b;
+    int bad = 0;
+    CHECK(mesh_config_parse(text, &b, &bad), "parse failed");
+    CHECK(bad == 0, "%d lines of our own output did not parse", bad);
+
+    CHECK(b.node_num == a.node_num, "node number lost");
+    CHECK(strcmp(b.long_name, a.long_name) == 0, "long name lost: \"%s\"", b.long_name);
+    CHECK(strcmp(b.short_name, a.short_name) == 0, "short name lost");
+    CHECK(b.role == MESH_ROLE_CLIENT_MUTE, "role lost — a muted node came back relaying");
+    CHECK(strcmp(b.preset, "SFNarrow") == 0, "preset lost");
+    CHECK(b.slot == 4, "slot lost");
+    CHECK(b.tx_power_dbm == 17, "tx power lost");
+    CHECK(b.position_enabled && b.position_precision == 13, "position settings lost");
+    CHECK(b.position_interval_s == 600, "position interval lost");
+    CHECK(b.telemetry_enabled && b.telemetry_interval_s == 3600, "telemetry lost");
+
+    CHECK(b.channels[1].enabled, "channel 1 lost");
+    CHECK(strcmp(b.channels[1].name, "Ruta") == 0, "channel 1 name lost");
+    CHECK(b.channels[1].psk_len == 16, "channel 1 PSK is %zu bytes", b.channels[1].psk_len);
+    CHECK(memcmp(b.channels[1].psk, a.channels[1].psk, 16) == 0,
+          "channel 1 PSK did not survive base64");
+    /* And the derived values must be rebuilt, not left zero — a channel that
+     * loads with a stale hash matches nothing and looks like a dead radio. */
+    CHECK(b.channels[1].hash == a.channels[1].hash,
+          "channel 1's hash was not recomputed on load");
+    CHECK(b.channels[0].hash == a.channels[0].hash,
+          "channel 0's hash was not recomputed on load");
+}
+
+/* The coupling that the round-trip test found: an empty channel name resolves
+ * to the preset's name, so changing the preset changes the default channel's
+ * hash. Surprising enough to deserve its own test. */
+static void test_preset_changes_default_channel_hash(void)
+{
+    printf("config: changing the preset changes the default channel's hash\n");
+
+    mesh_config_t c;
+    mesh_config_defaults(&c, 0x28B51A3Cu);
+    const uint8_t was = c.channels[0].hash;
+    CHECK(strcmp(mesh_channel_effective_name(&c.channels[0]), "LongFast") == 0,
+          "setup: channel 0 should start on LongFast");
+
+    snprintf(c.preset, sizeof c.preset, "%s", "SFNarrow");
+    mesh_config_reprepare(&c);
+
+    CHECK(strcmp(mesh_channel_effective_name(&c.channels[0]), "SFNarrow") == 0,
+          "the default channel did not follow the preset");
+    CHECK(c.channels[0].hash != was,
+          "the hash did not change with the preset — it would match nothing");
+
+    /* A channel with its OWN name is unaffected: the preset only fills in for
+     * an empty one. */
+    snprintf(c.channels[0].name, sizeof c.channels[0].name, "%s", "Ruta");
+    mesh_config_reprepare(&c);
+    const uint8_t named = c.channels[0].hash;
+    snprintf(c.preset, sizeof c.preset, "%s", "LongFast");
+    mesh_config_reprepare(&c);
+    CHECK(c.channels[0].hash == named,
+          "a named channel must not move when the preset changes");
+}
+
+/* Text this project did not write. */
+static void test_foreign_text(void)
+{
+    printf("config: hand-written and future files load\n");
+
+    const char *text =
+        "# somebody's notes\n"
+        "\n"
+        "  role   =   mute  \n"          /* whitespace everywhere */
+        "preset = SFNarrow\n"
+        "future_key = 42\n"              /* from a later version */
+        "ch0.name = \n"
+        "ch0.psk = AQ==\n"               /* padded */
+        "ch2.name = Emergencia\n"
+        "ch2.psk = AQ\n"                 /* unpadded — both turn up in the wild */
+        "ch2.future = whatever\n";
+
+    mesh_config_t c;
+    int bad = -1;
+    CHECK(mesh_config_parse(text, &c, &bad), "parse failed");
+    CHECK(bad == 0, "%d lines rejected; unknown keys must be ignored", bad);
+    CHECK(c.role == MESH_ROLE_CLIENT_MUTE, "whitespace broke the role");
+    CHECK(c.channels[2].enabled && strcmp(c.channels[2].name, "Emergencia") == 0,
+          "channel 2 not read");
+    CHECK(c.channels[2].psk_len == 1 && c.channels[2].psk[0] == 0x01,
+          "unpadded base64 was not accepted");
+    CHECK(c.channels[0].psk_len == 1, "padded base64 was not accepted");
+
+    /* A broken line is counted and skipped, not fatal: refusing the whole
+     * configuration over one bad line would strand a device. */
+    const char *broken =
+        "role = mute\n"
+        "this line has no equals sign\n"
+        "ch1.psk = not!base64!\n"
+        "preset = LongFast\n";
+    CHECK(mesh_config_parse(broken, &c, &bad), "a broken line made the load fail");
+    CHECK(bad == 2, "expected 2 bad lines, got %d", bad);
+    CHECK(c.role == MESH_ROLE_CLIENT_MUTE, "a good line before the bad one was lost");
+    CHECK(strcmp(c.preset, "LongFast") == 0, "a good line after the bad one was lost");
+
+    /* An empty file is a working configuration, not a broken one. */
+    CHECK(mesh_config_parse("", &c, &bad), "an empty config should load");
+    CHECK(c.role == MESH_ROLE_CLIENT && !c.position_enabled,
+          "an empty config should be the defaults");
+}
+
+/* Position off and precision 0 are one fact. Two switches for one fact is how a
+ * device ends up broadcasting a location its owner turned off. */
+static void test_position_cannot_disagree(void)
+{
+    printf("config: position off wins over any precision left behind\n");
+
+    const char *text = "pos = off\npos_bits = 32\n";
+    mesh_config_t c;
+    CHECK(mesh_config_parse(text, &c, NULL), "parse failed");
+    CHECK(!c.position_enabled, "position should be off");
+    CHECK(c.position_precision == MESH_POS_PRECISION_OFF,
+          "precision %u survived with broadcasting off", c.position_precision);
+
+    const char *silly = "pos = on\npos_bits = 200\n";
+    CHECK(mesh_config_parse(silly, &c, NULL), "parse failed");
+    CHECK(c.position_precision == MESH_POS_PRECISION_EXACT,
+          "precision should clamp to 32, got %u", c.position_precision);
+}
+
+static void test_never_truncates(void)
+{
+    printf("config: a buffer that is too small yields nothing, not half a config\n");
+
+    mesh_config_t c;
+    mesh_config_defaults(&c, 0x28B51A3Cu);
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
+        c.channels[i].enabled = true;
+        c.channels[i].psk_len = 32;
+        memset(c.channels[i].psk, (uint8_t)(0x40 + i), 32);
+        snprintf(c.channels[i].name, sizeof c.channels[i].name, "ch%d", i);
+        mesh_channel_prepare(&c.channels[i]);
+    }
+
+    char small[200];
+    CHECK(mesh_config_format(&c, small, sizeof small) == 0,
+          "a truncated config must return 0 — it would load as a valid one "
+          "missing channels");
+
+    /* The case above stops in the HEADER, so it never reaches the channel
+     * loop — a negative control showed the loop's own bounds check could be
+     * deleted without failing anything. Size a buffer to fit the header and
+     * nothing else, which is the truncation that would actually be dangerous:
+     * a config that loads cleanly with channels missing. */
+    mesh_config_t bare;
+    mesh_config_defaults(&bare, 0x28B51A3Cu);
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) bare.channels[i].enabled = false;
+    char probe[4096];
+    const size_t header_len = mesh_config_format(&bare, probe, sizeof probe);
+    CHECK(header_len > 0, "a config with no channels should still format");
+
+    for (size_t cap = header_len + 1; cap < header_len + 40; cap++) {
+        char buf[4096];
+        memset(buf, 0x7F, sizeof buf);
+        const size_t got = mesh_config_format(&c, buf, cap);
+        CHECK(got == 0, "a %zu-byte buffer returned %zu bytes instead of "
+              "refusing — the channels cannot fit", cap, got);
+        if (got != 0) break;
+    }
+
+    char big[4096];
+    size_t n = mesh_config_format(&c, big, sizeof big);
+    CHECK(n > 0, "eight full channels should fit in 4 KB");
+    mesh_config_t back;
+    mesh_config_parse(big, &back, NULL);
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
+        CHECK(back.channels[i].psk_len == 32, "channel %d lost its 32-byte key", i);
+        CHECK(back.channels[i].key_len == 32, "channel %d should be AES-256", i);
+    }
+}
+
+int main(void)
+{
+    printf("mesh_config: persistence\n");
+    test_node_num();
+    test_defaults();
+    test_round_trip();
+    test_preset_changes_default_channel_hash();
+    test_foreign_text();
+    test_position_cannot_disagree();
+    test_never_truncates();
+
+    if (fails) {
+        printf("mesh_config: %d FAILED\n", fails);
+        return 1;
+    }
+    printf("mesh_config: all checks passed\n");
+    return 0;
+}

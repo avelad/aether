@@ -1,0 +1,127 @@
+/*
+ * Meshtastic configuration, and where it lives.
+ *
+ * Internal flash (`/store/mesh.cfg`), beside contacts and the calendar, because
+ * it must survive a missing microSD and a reflash. The *data* — messages, the
+ * node database, positions — goes to the card; see docs/PHASE6-MESHTASTIC.md §7.
+ *
+ * The format is text, one `key = value` per line, PSKs in base64 exactly as
+ * every Meshtastic app shows them. Not a protobuf blob: this file is the one
+ * thing a person may need to read or repair by hand when a radio will not talk
+ * to the mesh, and "AQ==" beside a channel name is a diagnosis where 0x01 in a
+ * hex dump is a puzzle.
+ *
+ * PARSING IS DELIBERATELY SEPARATE FROM FILE I/O. mesh_config_parse() and
+ * mesh_config_format() are pure string functions with no dependency on
+ * os_store, which is what lets them be tested on a host with no board, the same
+ * shape vcard and ical already use here.
+ *
+ * UNKNOWN KEYS ARE IGNORED, not fatal. A config written by a later version of
+ * this firmware must still load, minus whatever it gained.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "mesh_msg.h"
+#include "mesh_router.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define MESH_CONFIG_PATH      "/store/mesh.cfg"
+
+/* Meshtastic's own field sizes, from meshtastic/mesh.proto v2.7.26. */
+#define MESH_LONG_NAME_MAX    40
+#define MESH_SHORT_NAME_MAX   5
+
+/* Position precision is a number of BITS kept in the latitude and longitude
+ * that go out in a position packet, not a distance. Zero means no position is
+ * sent at all; 32 means the full value. Anything between masks off low bits,
+ * which is what makes a deliberately coarse choice possible — "findable to
+ * within a kilometre" rather than "findable to within ten metres".
+ *
+ * The exact ladder of bits-to-distance the phone apps show has NOT been
+ * verified against the firmware and must be before it is put on a screen. */
+#define MESH_POS_PRECISION_OFF   0
+#define MESH_POS_PRECISION_EXACT 32
+
+typedef struct {
+    /* Identity. `node_num` is derived once from the MAC and then never
+     * changes — see mesh_config_node_num_from_mac(). Persisting it matters:
+     * everyone else's node list is keyed on it, and a node that changes number
+     * appears as a second, ghost node to the whole mesh. */
+    uint32_t node_num;
+    char     long_name[MESH_LONG_NAME_MAX];
+    char     short_name[MESH_SHORT_NAME_MAX];
+
+    mesh_role_t role;               /* CLIENT by default — Meshtastic's own */
+
+    /* Radio. `preset` is a name from mesh_presets[]; `slot` of 0 means derive
+     * it from the channel name, as the firmware does. */
+    char     preset[MESH_CHANNEL_NAME_MAX];
+    uint8_t  slot;
+    int8_t   tx_power_dbm;          /* what we ask for; the PA may be lower */
+
+    /* Position. OFF by default and never turned on as a side effect of
+     * anything — see docs/PHASE6-MESHTASTIC.md §6. */
+    bool     position_enabled;
+    uint8_t  position_precision;
+    uint16_t position_interval_s;
+
+    /* Telemetry is airtime like anything else, so it has an interval and an
+     * off switch. */
+    bool     telemetry_enabled;
+    uint16_t telemetry_interval_s;
+
+    mesh_channel_t channels[MESH_CHANNEL_SLOTS];
+} mesh_config_t;
+
+/* Meshtastic's rule, from NodeDB::pickNewNodeNum(): bytes 2..5 of the MAC,
+ * big-endian. Returns 0 if the result is one of the reserved values — the
+ * broadcast address or anything below 4 — which the firmware re-rolls at
+ * random; the caller decides what to do about that rather than this silently
+ * inventing a number. */
+uint32_t mesh_config_node_num_from_mac(const uint8_t mac[6]);
+
+/* Meshtastic's defaults for a node that has never been configured: role CLIENT,
+ * LongFast, position off, the default channel on slot 0, and the names it would
+ * pick for itself ("Meshtastic a1b2" / "a1b2"). `node_num` may be 0, in which
+ * case the names are left empty for the caller to fill once it has a MAC. */
+void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num);
+
+/* Re-derive every channel's cached key and hash from the current preset.
+ *
+ * MUST be called after changing `preset` or any channel's name or PSK. It is
+ * not housekeeping: a channel whose stored name is empty hashes the PRESET's
+ * name, so switching from LongFast to SFNarrow changes the default channel's
+ * hash — and a channel left with the old hash silently matches nothing. The
+ * radio then looks dead rather than misconfigured.
+ *
+ * mesh_config_parse() calls this, so a freshly loaded config is always
+ * consistent; it is the in-memory edits that need it. */
+void mesh_config_reprepare(mesh_config_t *cfg);
+
+/* Parse a config file. Returns false only if `text` or `cfg` is NULL — a file
+ * with unreadable lines loads what it can, because refusing the whole
+ * configuration over one bad line would strand a device with no way back.
+ * `*bad_lines` (optional) receives how many were skipped, so a caller can say
+ * so rather than pretending the load was clean. */
+bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines);
+
+/* Render to text. Returns the length written, or 0 if it did not fit — never a
+ * truncated config, which would load as a valid one missing channels. */
+size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap);
+
+/* Load from / save to MESH_CONFIG_PATH. Returns false if the store is
+ * unavailable or the write failed; a caller that ignores that will believe a
+ * setting was kept when it was not. */
+bool mesh_config_load(mesh_config_t *cfg);
+bool mesh_config_save(const mesh_config_t *cfg);
+
+#ifdef __cplusplus
+}
+#endif
