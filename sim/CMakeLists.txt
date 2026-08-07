@@ -69,6 +69,7 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/dirfmt/*.c
                    ${ROOT}/components/ical/*.c
                    ${ROOT}/components/emoji/*.c
+                   ${ROOT}/components/meshtastic/*.c
                    ${ROOT}/components/svc_calendar/*.c
                    ${ROOT}/components/odid/*.c
                    ${ROOT}/components/odid/libopendroneid/opendroneid.c)

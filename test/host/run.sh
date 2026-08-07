@@ -169,3 +169,10 @@ for d in components/*/i18n/*/; do
   python3 tools/gen-i18n.py "$d" "$(basename "$d")" /dev/null || fail=1
 done
 [ $fail -eq 0 ] && echo "i18n: $(ls -d components/*/i18n/*/ | wc -l | tr -d ' ') tables generate cleanly" || exit 1
+
+cc -std=c11 -Wall -Wextra -Werror -O1 \
+   -I components/meshtastic/include \
+   test/host/test_meshtastic.c components/meshtastic/mesh_packet.c \
+   components/meshtastic/mesh_crypto.c \
+   -o /tmp/aether_mesh_test -lm
+/tmp/aether_mesh_test

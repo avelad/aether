@@ -350,7 +350,7 @@ at all.
 | | What | Gate |
 |---|---|---|
 | **M0** | ✅ **Done.** Colour emoji set, `lv_imgfont` binding, picker on the keyboard's `USER_2` page | A note shows ❤️ as one glyph, 👍🏽 as 👍, and an emoji we do not carry as a box |
-| **M1** | `mesh_phy` + fake PHY, packet header, AES-CTR (mbedTLS), nanopb from the pinned `.proto`, flood router, NodeDB | **Host**: decrypt and decode known-good captured packets; round-trip a text message through the encode path |
+| **M1** | 🟠 **started.** Done: the `mesh_phy` seam, the 16-byte header, PSK expansion, channel hash and the AES-CTR nonce, all host-tested against firmware `v2.7.26.54e0d8d`. Left: nanopb from the pinned `.proto`, the AES-CTR call itself, flood router, NodeDB | **Host**: decrypt and decode known-good captured packets; round-trip a text message through the encode path |
 | **M2** | `mesh_phy_radiolib` on `InitSx1262()`, duty-cycle accounting, config applied | **Hardware**: exchange text with a stock Meshtastic node on SFNarrow |
 | **M3** | Settings: region, presets, custom parameters, channels, join/share by QR, node identity, device role, rebroadcast mode, position broadcasting and its precision | Config survives a reboot; a scanned channel QR joins the right slot without touching the primary |
 | **M4** | The app: conversations, channel threads, direct messages, node list, node detail, telemetry | A message with no ack is visibly unacknowledged |
@@ -360,6 +360,39 @@ M1 is the majority of the work and **none of it needs hardware**, which is the
 whole reason the seam in §1 comes first.
 
 ---
+
+## 9.1 What M1 has, and the one thing its gate still lacks
+
+Built and host-tested (`test/host/test_meshtastic.c`), every expected value read
+out of the firmware at tag **v2.7.26.54e0d8d** rather than from documentation:
+
+- the **16-byte header** — `src/mesh/RadioInterface.h`, whose struct carries the
+  comment "has to exactly match the wire layout". Packed and parsed byte by
+  byte rather than memcpy'd, so the format is stated in code and cannot drift
+  with a compiler flag;
+- **PSK expansion** — `Channels::getKey`. The stored PSK is *not* the key: a
+  single byte is an index into the published default key, so the ubiquitous
+  `AQ==` means "the default key unchanged" and index 2 bumps only its **last**
+  byte;
+- the **channel hash** — `Channels::generateHash`, an XOR of the name and the
+  *expanded* key. The primary channel's name is stored as `""`, so a channel
+  actually named "Default" does not hash like the default channel;
+- the **AES-CTR nonce** — `CryptoEngine::initNonce`: the packet id as a
+  little-endian **uint64** (the wire field is 32 bits; the top four bytes are
+  zero), then the node number, then four zero bytes that are the counter.
+
+Each of those was checked with a negative control — the header written
+big-endian, the PSK index bumping the first byte, the nonce writing the id as a
+uint32 — and the suite fails on all three. Every one of those mistakes still
+round-trips against itself, which is exactly why a round-trip test would have
+passed and meant nothing.
+
+**The gate is not met yet, and the reason is worth stating.** It asks to
+"decrypt and decode known-good captured packets", and we have none. Nothing
+above is verified against a real transmission — only against the source that
+produces them. A transcription error shared with no one would still pass. Either
+a capture from a real node or a byte-exact vector from the firmware's own test
+suite has to arrive before M1 can be called done.
 
 ## 10. Still to settle
 
