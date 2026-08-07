@@ -186,6 +186,13 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    -o /tmp/aether_meshproto_test -lm
 /tmp/aether_meshproto_test
 
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -I components/meshtastic/include \
+   test/host/test_mesh_router.c components/meshtastic/mesh_router.c \
+   components/meshtastic/mesh_packet.c \
+   -o /tmp/aether_meshrouter_test -lm
+/tmp/aether_meshrouter_test
+
 # The channel cipher links the SAME mbedTLS aes.c the firmware compiles, so the
 # host exercises the device's implementation rather than a lookalike. That needs
 # an ESP-IDF checkout; without one this test is skipped LOUDLY, because the rest
@@ -201,7 +208,16 @@ if [ -f "$MBEDTLS/library/aes.c" ]; then
      "$MBEDTLS/library/aes.c" $AESCE "$MBEDTLS/library/platform_util.c" \
      -o /tmp/aether_meshcrypt_test -lm
   /tmp/aether_meshcrypt_test
+
+  cc -std=c11 -D_GNU_SOURCE -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+     -I components/meshtastic/include -I "$MBEDTLS/include" -I "$MBEDTLS/library" \
+     test/host/test_mesh_msg.c components/meshtastic/mesh_msg.c \
+     components/meshtastic/mesh_proto.c components/meshtastic/mesh_crypto.c \
+     components/meshtastic/mesh_crypt.c components/meshtastic/mesh_packet.c \
+     "$MBEDTLS/library/aes.c" $AESCE "$MBEDTLS/library/platform_util.c" \
+     -o /tmp/aether_meshmsg_test -lm
+  /tmp/aether_meshmsg_test
 else
   echo "mesh_crypt: SKIPPED — no mbedTLS at $MBEDTLS (set IDF_PATH)." >&2
-  echo "            The channel cipher was NOT tested by this run." >&2
+  echo "            The channel cipher and whole frames were NOT tested." >&2
 fi

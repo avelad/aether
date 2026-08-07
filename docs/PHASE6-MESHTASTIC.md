@@ -373,7 +373,7 @@ at all.
 | | What | Gate |
 |---|---|---|
 | **M0** | ✅ **Done.** Colour emoji set, `lv_imgfont` binding, picker on the keyboard's `USER_2` page | A note shows ❤️ as one glyph, 👍🏽 as 👍, and an emoji we do not carry as a box |
-| **M1** | 🟠 **started.** Done: the `mesh_phy` seam, the 16-byte header, PSK expansion, channel hash, the AES-CTR nonce, the cipher, and the protobuf codec for `Data` — all host-tested against `v2.7.26`. Left: the flood router and the NodeDB | **Host**: decrypt and decode known-good captured packets; round-trip a text message through the encode path |
+| **M1** | 🟢 **code complete, gate open.** The `mesh_phy` seam, the header, PSK expansion, channel hash, the nonce, the cipher, the `Data` codec, whole-frame build/parse and the flood router — all host-tested. The NodeDB moves to M4, where the node list it feeds is built. **The gate still needs captured packets** (see below) | **Host**: decrypt and decode known-good captured packets; round-trip a text message through the encode path |
 | **M2** | `mesh_phy_sx1262` on `InitSx1262()` + Semtech's `sx126x_*`, duty-cycle accounting from `sx126x_get_lora_time_on_air_in_ms`, config applied | **Hardware**: exchange text with a stock Meshtastic node on SFNarrow |
 | **M3** | Settings: region, presets, custom parameters, channels, join/share by QR, node identity, device role, rebroadcast mode, position broadcasting and its precision | Config survives a reboot; a scanned channel QR joins the right slot without touching the primary |
 | **M4** | The app: conversations, channel threads, direct messages, node list, node detail, telemetry | A message with no ack is visibly unacknowledged |
@@ -443,6 +443,38 @@ primitives, and that is where the test now sits. Both times the control found a
 real hole in the tests rather than in the code; the second time it showed the
 test had been aimed at the wrong layer entirely.
 
+### Whole frames, and the flood router
+
+`mesh_msg.c` is where the pieces meet: build a frame from a `Data`, or take one
+apart. Receiving is not obvious and is worth stating, because it is not
+"decrypt with the channel key" — the header carries a one-byte channel **hash**,
+collisions are expected, so a receiver walks every configured channel whose hash
+matches, decrypts a **copy** with that key, and asks the protobuf parser whether
+the result makes sense. The first channel that yields a parseable `Data` wins.
+Decrypting in place would corrupt the frame for the second attempt, which the
+tests check with a deliberately colliding decoy channel.
+
+Which means **a successful decode proves very little**. A wrong key produces
+plausible rubbish and the only thing between rubbish and acceptance is whether
+it happens to parse. Nothing above that layer may treat "it decoded" as "the
+sender is who the header says" — that is the PKC work listed as v2.
+
+`mesh_router.c` is the flood router, and the failure it guards against is not a
+wrong answer but a **storm**: two nodes in range of each other bouncing one
+message back and forth until the hop limit expires, on a channel with a 10 %
+duty cycle. What prevents it is that every node remembers what it has already
+seen, so the tests are mostly about the *second* sighting of a packet. Three
+things there are easy to get wrong and each has a test with a negative control:
+
+- a packet's identity is **(from, id)**, not either alone — two nodes may pick
+  the same packet id and that is not a duplicate;
+- **`hop_start` is not touched when relaying.** It records what the original
+  sender allowed, and overwriting it makes every later receiver compute zero
+  hops travelled, for the whole mesh;
+- **CLIENT_MUTE is checked last, not first.** A muted node still has to record
+  what it saw, or the app shows the same message once per neighbour that
+  repeats it.
+
 **The gate is not met yet, and the reason is worth stating.** It asks to
 "decrypt and decode known-good captured packets", and we have none. Nothing
 above is verified against a real transmission — only against the source that
@@ -459,5 +491,10 @@ suite has to arrive before M1 can be called done.
    command set, or whether RadioLib hides that difference completely.
 4. The emoji set, against real Spanish mesh traffic rather than against a
    general popularity list. The 43 in §5.2 are built and on screen; adding or
+   removing one is an edit to `GROUPS` in `tools/gen-emoji.py` and a regenerate,
+   because that list emits both the images and the keyboard palette.
+5. **Captured packets.** Everything in M1 is verified against the source that
+   produces packets, not against a packet. This is the one thing M2 must bring
+   back before any of it can be called interoperable. The 43 in §5.2 are built and on screen; adding or
    removing one is an edit to `GROUPS` in `tools/gen-emoji.py` and a regenerate,
    because that list emits both the images and the keyboard palette.
