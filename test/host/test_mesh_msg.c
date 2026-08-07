@@ -29,6 +29,7 @@ static mesh_channel_t make_channel(const char *name, const uint8_t *psk, size_t 
 {
     mesh_channel_t ch;
     memset(&ch, 0, sizeof ch);
+    ch.preset_name = "LongFast";        /* what an empty name resolves to */
     snprintf(ch.name, sizeof ch.name, "%s", name);
     memcpy(ch.psk, psk, n);
     ch.psk_len = n;
@@ -200,6 +201,40 @@ static void test_disabled_and_edges(void)
 static void test_prepare_failure(void)
 {
     printf("frame: a bad PSK disables the channel rather than half-setting it\n");
+
+    /* First, the rule that decides the hash. An empty stored name is NOT
+     * hashed empty: it resolves to the preset, exactly as Channels::getName()
+     * does, and getting this wrong makes every default-channel message from
+     * every other node look like a hash miss. */
+    mesh_channel_t def;
+    memset(&def, 0, sizeof def);
+    def.preset_name = "LongFast";
+    def.enabled = true;
+    def.psk[0] = 0x01; def.psk_len = 1;
+    mesh_channel_prepare(&def);
+    CHECK(strcmp(mesh_channel_effective_name(&def), "LongFast") == 0,
+          "an empty name should resolve to the preset, got \"%s\"",
+          mesh_channel_effective_name(&def));
+    CHECK(def.hash == mesh_channel_hash("LongFast", def.key, def.key_len),
+          "the default channel hashed something other than its preset name");
+    CHECK(def.hash != mesh_channel_hash("", def.key, def.key_len),
+          "the default channel hashed the empty string");
+
+    /* No preset and no name is a custom modem config, which the firmware calls
+     * "Custom" and hashes as such. */
+    mesh_channel_t custom;
+    memset(&custom, 0, sizeof custom);
+    custom.enabled = true;
+    custom.psk[0] = 0x01; custom.psk_len = 1;
+    mesh_channel_prepare(&custom);
+    CHECK(strcmp(mesh_channel_effective_name(&custom), "Custom") == 0,
+          "no name and no preset should be \"Custom\", got \"%s\"",
+          mesh_channel_effective_name(&custom));
+
+    /* A stored name always wins over the preset. */
+    mesh_channel_t named = make_channel("SFNarrow", (const uint8_t[]){0x01}, 1);
+    CHECK(strcmp(mesh_channel_effective_name(&named), "SFNarrow") == 0,
+          "a stored name must win over the preset name");
 
     const uint8_t aq[] = {0x01};
     mesh_channel_t ch = make_channel("Ruta", aq, 1);

@@ -179,20 +179,22 @@ static void test_channel_hash(void)
     uint8_t k[MESH_KEY_MAX];
     int n = mesh_key_expand((const uint8_t[]){0x01}, 1, k);
 
-    /* The default channel: the firmware rewrites the name "Default" to "" and
-     * hashes the empty string, so the hash is the key's XOR alone. Computed by
-     * hand from the published default PSK. */
+    /* The default channel. Its name is STORED as "" but the firmware hashes what
+     * Channels::getName() returns, which substitutes the preset display name --
+     * so the string that matters is "LongFast". Computed by hand. */
     uint8_t want = 0;
+    for (const char *c = "LongFast"; *c; c++) want ^= (uint8_t)*c;
     for (int i = 0; i < 16; i++) want ^= MESH_DEFAULT_PSK[i];
-    CHECK(mesh_channel_hash("", k, (size_t)n) == want,
+    CHECK(mesh_channel_hash("LongFast", k, (size_t)n) == want,
           "default channel hash: got %02x want %02x",
-          mesh_channel_hash("", k, (size_t)n), want);
+          mesh_channel_hash("LongFast", k, (size_t)n), want);
 
-    /* And the trap that motivates the comment in the header: a channel actually
-     * NAMED "Default" is a different channel from the default one. */
-    CHECK(mesh_channel_hash("Default", k, (size_t)n) !=
-          mesh_channel_hash("", k, (size_t)n),
-          "a channel named \"Default\" must not hash like the default channel");
+    /* And the mistake this replaced: hashing the stored empty string gives a
+     * byte no real node ever puts in a header, so every default-channel message
+     * would be skipped as a hash miss and the radio would look broken. */
+    CHECK(mesh_channel_hash("", k, (size_t)n) !=
+          mesh_channel_hash("LongFast", k, (size_t)n),
+          "hashing the stored empty name must not accidentally match");
 
     /* SFNarrow, the preset this whole phase started from. */
     uint8_t sf = mesh_channel_hash("SFNarrow", k, (size_t)n);

@@ -4,6 +4,17 @@
 
 #include "mesh_crypt.h"
 
+const char *mesh_channel_effective_name(const mesh_channel_t *ch)
+{
+    if (ch == NULL) return "";
+    if (ch->name[0] != '\0') return ch->name;
+    /* Channels::getName(): an empty stored name resolves to the preset's
+     * display name, or to "Custom" when there is no preset. The empty string
+     * itself is never what gets hashed. */
+    if (ch->preset_name != NULL && ch->preset_name[0] != '\0') return ch->preset_name;
+    return "Custom";
+}
+
 bool mesh_channel_prepare(mesh_channel_t *ch)
 {
     if (ch == NULL) return false;
@@ -24,7 +35,7 @@ bool mesh_channel_prepare(mesh_channel_t *ch)
     }
 
     ch->key_len = (size_t)n;
-    ch->hash = mesh_channel_hash(ch->name, ch->key, ch->key_len);
+    ch->hash = mesh_channel_hash(mesh_channel_effective_name(ch), ch->key, ch->key_len);
     return true;
 }
 

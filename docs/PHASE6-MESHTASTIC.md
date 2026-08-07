@@ -139,8 +139,52 @@ A card override (`/sdcard/Meshtastic/presets.txt`, same shape) is worth having
 so a new community config can be tried in the field without a reflash — the
 built-in table stays the fallback, exactly as the vendor tables work.
 
-**The stock presets** (ShortTurbo through LongSlow) must be **pinned against the
-Meshtastic version we target** before a single number is written into code. They
+**The stock presets are now pinned** against `modemPresetToParams()` in
+`src/mesh/MeshRadio.h` at **v2.7.26.54e0d8d**, and checking them turned up three
+things the earlier plan had wrong.
+
+**ShortTurbo and LongTurbo cannot be offered in Europe.** Both are 500 kHz, and
+EU868's whole span is 250 kHz — `RDEF(EU_868, 869.4f, 869.65f, 10, 0, 27, …)`.
+The firmware checks exactly this (`if ((freqEnd - freqStart) < bw / 1000)`) and
+responds by *silently* refusing the setting and falling back to LongFast.
+Offering them would be offering a choice that quietly becomes a different one,
+so the table ships **seven** stock presets plus SFNarrow, not nine.
+
+**SFNarrow's frequency is not arbitrary.** `numChannels = floor(span / bw)`
+gives EU868 four slots at 62.5 kHz, and `freq = freqStart + bw/2 + (slot-1)*bw`
+puts slot 4 on **869.61875 MHz** — the 869.618 the community document quotes.
+The slot and the frequency are the same fact, not two settings that have to
+agree.
+
+**LONG_MODERATE is called `LongMod`**, not "LongModerate"
+(`DisplayFormatters::getModemPresetDisplayName`). That is not cosmetic: see
+below.
+
+### The channel name is not the channel name
+
+The single most dangerous thing found so far, and it was already written into
+this codebase before it was caught.
+
+`Channels::generateHash()` hashes `getName()`, **not** the stored name field —
+and `getName()` substitutes the preset's display name whenever the stored name
+is empty. The primary channel stores `""`. So the default channel's hash is
+`xorHash("LongFast") ^ xorHash(key)`, **not** `xorHash("") ^ xorHash(key)`,
+which is what this document and the first implementation both said.
+
+The consequence of getting it wrong is not a crash. It is a channel byte no real
+node ever transmits, so every default-channel message from every other node is
+skipped as a hash miss — a radio that looks broken rather than misconfigured,
+with nothing in any log to say why. The same substitution feeds the frequency
+slot, so the two must come from one function; that is
+`mesh_channel_effective_name()`.
+
+Which is also why the preset names have to be the firmware's exact strings.
+"LongModerate" would hash to a different channel *and* a different frequency
+slot than "LongMod".
+
+*(Superseded plan: the stock table was to be checked against `RadioInterface`
+and meshtastic.es before any number was written. It was, and this is the
+result.)* They
 are widely published and easy to get almost right, which is the dangerous kind
 of easy: a wrong coding rate does not fail, it just never decodes. Treat the
 table as unverified until it is checked against the firmware's own

@@ -60,10 +60,12 @@ int mesh_key_expand(const uint8_t *psk, size_t psk_len, uint8_t out[MESH_KEY_MAX
  * identifier: collisions are expected and a receiver tries every channel whose
  * hash matches.
  *
- * `name` is the channel name as stored, and the empty string is meaningful --
- * the firmware rewrites the primary channel's name "Default" to "" and hashes
- * the empty string, so a channel named "Default" and the default channel do NOT
- * hash alike. Pass what is stored, not what is displayed.
+ * `name` is the channel's EFFECTIVE name, which is not always the stored one:
+ * the firmware stores the primary channel's name as "" and then hashes whatever
+ * Channels::getName() returns, which substitutes the preset's display name
+ * ("LongFast") or "Custom". Use mesh_channel_effective_name() rather than
+ * reaching for the stored field -- hashing "" produces a channel byte no real
+ * node ever sends.
  *
  * `key`/`key_len` must be the output of mesh_key_expand(), not the stored PSK. */
 uint8_t mesh_channel_hash(const char *name, const uint8_t *key, size_t key_len);

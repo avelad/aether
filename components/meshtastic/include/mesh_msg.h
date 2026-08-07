@@ -39,14 +39,25 @@ extern "C" {
 
 /* A configured channel, with the values derived from its PSK cached.
  *
- * `name` is the STORED name, and the empty string is meaningful: the primary
- * channel's name is stored empty and hashed empty, so a channel called
- * "Default" is a different channel. See mesh_channel_hash().
+ * `name` is the STORED name, and an empty one does NOT hash as empty. The
+ * firmware stores the primary channel's name as "" but hashes what
+ * Channels::getName() returns, and that substitutes the preset's display name —
+ * so the default channel hashes "LongFast", not "". Set `preset_name` to the
+ * preset in use and mesh_channel_prepare() applies the same rule.
+ *
+ * This was got wrong once and is worth spelling out: hashing the empty string
+ * produces a channel byte no real node ever sends, so every default-channel
+ * message from every other node is skipped as a hash miss, and the radio looks
+ * broken rather than misconfigured.
  *
  * Call mesh_channel_prepare() after changing name or psk, or the cached key and
  * hash go stale and the channel silently stops matching anything. */
 typedef struct {
     char     name[MESH_CHANNEL_NAME_MAX];
+    /* The preset's display name, used when `name` is empty. NULL or empty with
+     * an empty `name` means a custom modem config, which the firmware calls
+     * "Custom" and hashes as such. */
+    const char *preset_name;
     uint8_t  psk[MESH_KEY_MAX];
     size_t   psk_len;
     bool     enabled;
@@ -57,9 +68,15 @@ typedef struct {
     uint8_t  hash;
 } mesh_channel_t;
 
-/* Fill in key, key_len and hash from name and psk. Returns false if the PSK is
- * malformed, in which case the channel is left disabled rather than half-set. */
+/* Fill in key, key_len and hash from name, preset_name and psk. Returns false if
+ * the PSK is malformed, in which case the channel is left disabled rather than
+ * half-set. */
 bool mesh_channel_prepare(mesh_channel_t *ch);
+
+/* What this channel's name resolves to for hashing — the stored name, or the
+ * preset name, or "Custom". Never NULL. Exposed because the frequency slot is
+ * derived from the same string, so the two cannot be allowed to disagree. */
+const char *mesh_channel_effective_name(const mesh_channel_t *ch);
 
 /* What came off the air, once a channel claimed it. */
 typedef struct {

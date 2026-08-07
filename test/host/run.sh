@@ -188,6 +188,12 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
 
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    -I components/meshtastic/include \
+   test/host/test_mesh_presets.c components/meshtastic/mesh_presets.c \
+   -o /tmp/aether_meshpresets_test -lm
+/tmp/aether_meshpresets_test
+
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -I components/meshtastic/include \
    test/host/test_mesh_router.c components/meshtastic/mesh_router.c \
    components/meshtastic/mesh_packet.c \
    -o /tmp/aether_meshrouter_test -lm
