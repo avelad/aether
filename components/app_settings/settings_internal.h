@@ -30,6 +30,10 @@ enum {
     D_HAPTIC_STR, D_NO_HAPTIC, D_ROTLOCK, D_RID_BG, D_MESH_BG,
     D_WIFI, D_BT, D_AIRPLANE, D_RADIO_NOTE,
     D_WIFI_NOTE, D_BT_NOTE, D_RID_NOTE, D_MESH_NOTE,
+    /* Meshtastic's own radio settings. The note ids above are the background
+     * service; these are what the radio is configured with. */
+    D_MESH_REGION, D_MESH_PRESET, D_MESH_HOPS, D_MESH_TX, D_MESH_TX_NOTE,
+    D_MESH_ROLE, D_MESH_ROLE_CLIENT, D_MESH_ROLE_MUTE, D_MESH_ROLE_NOTE,
     D_TRACKERS, D_TRACKERS_NOTE,
     D_VENDOR_DB, D_VENDOR_YES, D_VENDOR_NO, D_VENDOR_NOTE,
     D_RATE_HINT, D_RESTART_HINT, D_RESTART_HOT, D_RESTART_WARM, D_RESTART_COLD,

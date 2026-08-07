@@ -12,6 +12,7 @@
  */
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "settings_internal.h"
 
@@ -24,6 +25,8 @@
 #include "os_input.h"
 #include "scan_table.h"
 #include "svc_scan.h"
+#include "mesh_config.h"
+#include "mesh_presets.h"
 
 /* --- background services (the control centre's other two toggles) --- */
 
@@ -390,10 +393,165 @@ void settings_rid_detail(lv_obj_t *root)
     settings_mirror_start(c);
 }
 
+/* --- Meshtastic: the radio's own settings ---
+ *
+ * The screen the file header above anticipated ("Meshtastic wants a region and
+ * a channel"). It edits mesh_config_t and writes it straight through: there is
+ * no apply button because there is nothing to apply it to yet, and a settings
+ * screen that remembered changes in RAM until some future Save would lose them
+ * on the first back-swipe.
+ *
+ * Every parameter shown under the preset is DERIVED, never typed. The bandwidth,
+ * spreading factor, coding rate and frequency all come from mesh_presets[] and
+ * the firmware's own slot arithmetic, so the line cannot drift from what the
+ * radio would actually be configured with.
+ */
+static mesh_config_t s_mesh_cfg;
+static lv_obj_t     *s_mesh_params;
+
+/* "62.5 kHz · SF7 · CR 4/5 · 869.618 MHz · slot 4" — what the chosen preset
+ * resolves to. Written out because a preset name means nothing to somebody
+ * comparing against another node's screen. */
+static void mesh_params_text(char *out, size_t cap, const mesh_preset_t *p)
+{
+    if (p == NULL) { snprintf(out, cap, "-"); return; }
+
+    const uint8_t slot = p->slot ? p->slot : 1;
+    const uint32_t hz = mesh_preset_freq_hz(p->bandwidth_hz, slot);
+
+    char bw[16];
+    if (p->bandwidth_hz % 1000 == 0) {
+        snprintf(bw, sizeof bw, "%u kHz", (unsigned)(p->bandwidth_hz / 1000));
+    } else {
+        /* 62 500 Hz is 62.5 kHz, and rounding it to 62 or 63 would print a
+         * bandwidth that does not exist. */
+        snprintf(bw, sizeof bw, "%u.%u kHz", (unsigned)(p->bandwidth_hz / 1000),
+                 (unsigned)((p->bandwidth_hz % 1000) / 100));
+    }
+
+    snprintf(out, cap, "%s " LV_SYMBOL_BULLET " SF%u " LV_SYMBOL_BULLET
+                       " CR 4/%u " LV_SYMBOL_BULLET " %u.%03u MHz",
+             bw, p->spread_factor, p->coding_rate,
+             (unsigned)(hz / 1000000u), (unsigned)((hz / 1000u) % 1000u));
+}
+
+static void mesh_params_refresh(void)
+{
+    if (s_mesh_params == NULL) return;
+    char line[96];
+    mesh_params_text(line, sizeof line, mesh_preset_by_name(s_mesh_cfg.preset));
+    lv_label_set_text(s_mesh_params, line);
+}
+
+static void mesh_preset_cb(lv_event_t *e)
+{
+    const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
+    if (i >= mesh_preset_count) return;
+
+    snprintf(s_mesh_cfg.preset, sizeof s_mesh_cfg.preset, "%s",
+             mesh_presets[i].name);
+    s_mesh_cfg.slot = mesh_presets[i].slot;
+    /* Not housekeeping: a channel with an empty name hashes the PRESET's name,
+     * so changing the preset moves the default channel's hash. Leaving the old
+     * one behind would match nothing and look like a dead radio. */
+    mesh_config_reprepare(&s_mesh_cfg);
+    mesh_config_save(&s_mesh_cfg);
+    mesh_params_refresh();
+}
+
+static void mesh_role_cb(lv_event_t *e)
+{
+    s_mesh_cfg.role = lv_dropdown_get_selected(lv_event_get_target(e)) == 1
+                          ? MESH_ROLE_CLIENT_MUTE : MESH_ROLE_CLIENT;
+    mesh_config_save(&s_mesh_cfg);
+}
+
+static void mesh_hops_cb(lv_event_t *e)
+{
+    s_mesh_cfg.hop_limit = (uint8_t)lv_dropdown_get_selected(lv_event_get_target(e));
+    mesh_config_save(&s_mesh_cfg);
+}
+
+static void mesh_tx_cb(lv_event_t *e)
+{
+    s_mesh_cfg.tx_power_dbm = (int8_t)lv_slider_get_value(lv_event_get_target(e));
+    mesh_config_save(&s_mesh_cfg);
+    lv_obj_t *lbl = (lv_obj_t *)lv_event_get_user_data(e);
+    if (lbl) {
+        char v[16];
+        snprintf(v, sizeof v, "%d dBm", s_mesh_cfg.tx_power_dbm);
+        lv_label_set_text(lbl, v);
+    }
+}
+
 void settings_mesh_detail(lv_obj_t *root)
 {
     lv_obj_t *c = settings_detail_root(root);
     radio_switch(c, D_MESH_BG, OS_RADIO_MESH, settings_rd_mesh);
+
+    mesh_config_load(&s_mesh_cfg);
+
+    /* Region is a label, not a control: the preset table, its slot arithmetic
+     * and the 250 kHz span it is checked against are all EU868. Offering a
+     * dropdown with one entry would imply the others were coming. */
+    settings_info_row(c, settings_d(D_MESH_REGION), "EU 868");
+
+    lv_obj_t *pr = settings_row(c, settings_d(D_MESH_PRESET));
+    lv_obj_t *dd = lv_dropdown_create(pr);
+    lv_obj_set_width(dd, 130);
+    char opts[192];
+    size_t o = 0;
+    for (size_t i = 0; i < mesh_preset_count && o < sizeof opts; i++) {
+        o += (size_t)snprintf(opts + o, sizeof opts - o, "%s%s",
+                              i ? "\n" : "", mesh_presets[i].name);
+    }
+    lv_dropdown_set_options(dd, opts);
+    for (size_t i = 0; i < mesh_preset_count; i++) {
+        if (strcmp(mesh_presets[i].name, s_mesh_cfg.preset) == 0) {
+            lv_dropdown_set_selected(dd, (uint32_t)i);
+            break;
+        }
+    }
+    lv_obj_add_event_cb(dd, mesh_preset_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    s_mesh_params = lv_label_create(c);
+    lv_obj_set_style_text_color(s_mesh_params, lv_color_hex(0x6e7681), 0);
+    lv_obj_set_width(s_mesh_params, LV_PCT(100));
+    lv_label_set_long_mode(s_mesh_params, LV_LABEL_LONG_WRAP);
+    mesh_params_refresh();
+
+    lv_obj_t *hr = settings_row(c, settings_d(D_MESH_HOPS));
+    lv_obj_t *hd = lv_dropdown_create(hr);
+    lv_obj_set_width(hd, 90);
+    lv_dropdown_set_options(hd, "0\n1\n2\n3\n4\n5\n6\n7");
+    lv_dropdown_set_selected(hd, s_mesh_cfg.hop_limit);
+    lv_obj_add_event_cb(hd, mesh_hops_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *tr = settings_row(c, settings_d(D_MESH_TX));
+    lv_obj_t *tv = lv_label_create(tr);
+    char v[16];
+    snprintf(v, sizeof v, "%d dBm", s_mesh_cfg.tx_power_dbm);
+    lv_label_set_text(tv, v);
+    lv_obj_t *ts = lv_slider_create(c);
+    lv_obj_set_width(ts, LV_PCT(100));
+    /* The floor is where a LoRa link stops being useful; the ceiling is the
+     * PA, not the regulation. */
+    lv_slider_set_range(ts, 0, 22);
+    lv_slider_set_value(ts, s_mesh_cfg.tx_power_dbm, LV_ANIM_OFF);
+    lv_obj_add_event_cb(ts, mesh_tx_cb, LV_EVENT_VALUE_CHANGED, tv);
+    radio_note(c, settings_d(D_MESH_TX_NOTE));
+
+    lv_obj_t *rr = settings_row(c, settings_d(D_MESH_ROLE));
+    lv_obj_t *rd = lv_dropdown_create(rr);
+    lv_obj_set_width(rd, 160);
+    char ropts[128];
+    snprintf(ropts, sizeof ropts, "%s\n%s", settings_d(D_MESH_ROLE_CLIENT),
+             settings_d(D_MESH_ROLE_MUTE));
+    lv_dropdown_set_options(rd, ropts);
+    lv_dropdown_set_selected(rd, s_mesh_cfg.role == MESH_ROLE_CLIENT_MUTE ? 1 : 0);
+    lv_obj_add_event_cb(rd, mesh_role_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    radio_note(c, settings_d(D_MESH_ROLE_NOTE));
+
     radio_note(c, settings_d(D_MESH_NOTE));
     settings_mirror_start(c);
 }

@@ -106,6 +106,7 @@ void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num)
     snprintf(cfg->preset, sizeof cfg->preset, "%s", "LongFast");
     cfg->slot = 0;                     /* derive from the channel name */
     cfg->tx_power_dbm = 22;            /* what both fitted PAs actually reach */
+    cfg->hop_limit = 3;                /* Meshtastic's default */
 
     /* Off, and never turned on as a side effect of anything else. */
     cfg->position_enabled = false;
@@ -224,6 +225,7 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
         else if (key_is(key, "preset"))    snprintf(cfg->preset, sizeof cfg->preset, "%s", val);
         else if (key_is(key, "slot"))      cfg->slot = (uint8_t)strtoul(val, NULL, 10);
         else if (key_is(key, "tx"))        cfg->tx_power_dbm = (int8_t)strtol(val, NULL, 10);
+        else if (key_is(key, "hops"))      cfg->hop_limit = (uint8_t)strtoul(val, NULL, 10);
         else if (key_is(key, "pos"))       cfg->position_enabled = key_is(val, "on");
         else if (key_is(key, "pos_bits"))  cfg->position_precision = (uint8_t)strtoul(val, NULL, 10);
         else if (key_is(key, "pos_every")) cfg->position_interval_s = (uint16_t)strtoul(val, NULL, 10);
@@ -235,6 +237,7 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
     /* Position off and a precision of 0 are the same statement; keep them from
      * disagreeing, because two switches for one fact is how a device ends up
      * broadcasting a location its owner turned off. */
+    if (cfg->hop_limit > MESH_HOP_MAX) cfg->hop_limit = MESH_HOP_MAX;
     if (!cfg->position_enabled) cfg->position_precision = MESH_POS_PRECISION_OFF;
     if (cfg->position_precision > MESH_POS_PRECISION_EXACT) {
         cfg->position_precision = MESH_POS_PRECISION_EXACT;
@@ -261,6 +264,7 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
         "preset = %s\n"
         "slot = %u\n"
         "tx = %d\n"
+        "hops = %u\n"
         "pos = %s\n"
         "pos_bits = %u\n"
         "pos_every = %u\n"
@@ -269,6 +273,7 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
         (unsigned)cfg->node_num, cfg->long_name, cfg->short_name,
         cfg->role == MESH_ROLE_CLIENT_MUTE ? "mute" : "client",
         cfg->preset, (unsigned)cfg->slot, (int)cfg->tx_power_dbm,
+        (unsigned)cfg->hop_limit,
         cfg->position_enabled ? "on" : "off",
         (unsigned)cfg->position_precision, (unsigned)cfg->position_interval_s,
         cfg->telemetry_enabled ? "on" : "off",

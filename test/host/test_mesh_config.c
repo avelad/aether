@@ -72,6 +72,14 @@ static void test_defaults(void)
     CHECK(c.position_precision == MESH_POS_PRECISION_OFF,
           "position precision must default to off, got %u", c.position_precision);
     CHECK(!c.telemetry_enabled, "telemetry must default to off");
+    CHECK(c.hop_limit == 3, "the default hop limit should be 3, got %u", c.hop_limit);
+
+    /* Three bits on the wire. A config asking for 9 must clamp, not smear into
+     * the neighbouring flag bits when the header is packed. */
+    mesh_config_t big;
+    CHECK(mesh_config_parse("hops = 9\n", &big, NULL), "parse failed");
+    CHECK(big.hop_limit == MESH_HOP_MAX, "hops 9 should clamp to %u, got %u",
+          MESH_HOP_MAX, big.hop_limit);
 
     /* Channel 0 is the public default: empty name, PSK index 1, and a hash that
      * resolves through the preset name rather than the empty string. */
@@ -98,6 +106,7 @@ static void test_round_trip(void)
     snprintf(a.preset, sizeof a.preset, "%s", "SFNarrow");
     a.slot = 4;
     a.tx_power_dbm = 17;
+    a.hop_limit = 5;
     a.position_enabled = true;
     a.position_precision = 13;
     a.position_interval_s = 600;
@@ -133,6 +142,7 @@ static void test_round_trip(void)
     CHECK(strcmp(b.preset, "SFNarrow") == 0, "preset lost");
     CHECK(b.slot == 4, "slot lost");
     CHECK(b.tx_power_dbm == 17, "tx power lost");
+    CHECK(b.hop_limit == 5, "hop limit lost");
     CHECK(b.position_enabled && b.position_precision == 13, "position settings lost");
     CHECK(b.position_interval_s == 600, "position interval lost");
     CHECK(b.telemetry_enabled && b.telemetry_interval_s == 3600, "telemetry lost");

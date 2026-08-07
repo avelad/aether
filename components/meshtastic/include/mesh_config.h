@@ -65,6 +65,7 @@ typedef struct {
     char     preset[MESH_CHANNEL_NAME_MAX];
     uint8_t  slot;
     int8_t   tx_power_dbm;          /* what we ask for; the PA may be lower */
+    uint8_t  hop_limit;             /* 0-7 — three bits on the wire, not a policy */
 
     /* Position. OFF by default and never turned on as a side effect of
      * anything — see docs/PHASE6-MESHTASTIC.md §6. */
