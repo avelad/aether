@@ -277,8 +277,19 @@ extern "C" bool board_read_mag(float *x, float *y, float *z)
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
     if (!d.chip().icm20948) return false;
-    xyzFloat mag{};
-    d.chip().icm20948->getMagValues(&mag);
+    /* The 2.2.0 API replaced getMagValues(), which returned void and could not
+     * tell a live reading from a dead bus. This one reports both, so a failed
+     * transfer now surfaces as "no heading" instead of as (0,0,0) north.
+     *
+     * `overflow` is honoured because AK09916 sets it when the field saturates
+     * and the datasheet calls the sample invalid — near a speaker magnet, say.
+     * `data_ready` deliberately is NOT: the magnetometer samples slower than we
+     * poll, so gating on it would blink the compass off between samples for no
+     * gain. Repeating the last sample is what the old code did and it is right. */
+    cpp_bus_driver::Icm20948::Vector3 mag{};
+    bool ready = false, overrun = false, overflow = false;
+    if (!d.chip().icm20948->ReadMagnetometer(mag, ready, overrun, overflow)) return false;
+    if (overflow) return false;
     *x = mag.x;
     *y = mag.y;
     *z = mag.z;
@@ -294,8 +305,11 @@ extern "C" bool board_read_accel(float *x, float *y, float *z)
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
     if (!d.chip().icm20948) return false;
-    xyzFloat g{};
-    d.chip().icm20948->getGValues(&g);
+    /* Same shape as board_read_mag: the 2.2.0 call reports bus failure where
+     * getGValues() could not. Auto-rotate reads this, and a stuck (0,0,0) reads
+     * as "flat" -- which is exactly the orientation that keeps the last one. */
+    cpp_bus_driver::Icm20948::Vector3 g{};
+    if (!d.chip().icm20948->ReadAcceleration(g)) return false;
     *x = g.x;
     *y = g.y;
     *z = g.z;
@@ -407,13 +421,13 @@ extern "C" bool board_eth_reset(void)
 #if BOARD_IS_BASE
     namespace xg = lilygo_device_driver::t_display_p4::gpio::xl9535;
     using Mode = cpp_bus_driver::Xl95x5::Mode;
-    using Value = cpp_bus_driver::Xl95x5::Value;
+    /* 2.2.0 dropped the Xl95x5::Value enum; GpioWrite takes a plain level. */
     auto &d = Driver::GetInstance();
     if (!d.chip().xl9535) return false;
     d.chip().xl9535->SetGpioMode(xg::kEthernetRst, Mode::kOutput);
-    d.chip().xl9535->GpioWrite(xg::kEthernetRst, Value::kLow);
+    d.chip().xl9535->GpioWrite(xg::kEthernetRst, 0);
     vTaskDelay(pdMS_TO_TICKS(20));
-    d.chip().xl9535->GpioWrite(xg::kEthernetRst, Value::kHigh);
+    d.chip().xl9535->GpioWrite(xg::kEthernetRst, 1);
     vTaskDelay(pdMS_TO_TICKS(60));
     return true;
 #else

@@ -107,18 +107,22 @@ Stand up the project on the base T-Display-P4 and prove the two-target build wor
 - Bring up: display (MIPI-DSI) + LVGL + touch, backlight PWM, SD mount, power/PMIC + fuel gauge,
   I2C bus scan.
 - Multi-target selection wired to the driver's Kconfig choice. **Base target builds**; the **AIR
-  target is blocked** on the public driver (v2.1.0 doesn't wire AIR deps and needs `usp_*`/`stsw_*`,
-  which are not in the registry) — deferred to Phase 8. The `board/` AIR path is written and compiles
-  once the driver supports it. **This gate is now liftable**: those libraries turned out to be public
-  and GPL-3.0 under the `Llgok` account, reachable as submodules — see the driver note below.
+  target **now builds** (`build_t_display_p4_air/aether.bin`, 2.5 MB) — the driver deps it needed are
+  vendored as submodules under `libraries/`. It has never run on hardware, and `board/` still returns
+  nothing for the AIR magnetometer and IMU (`TODO(phase8)`). Linking is not working.
 
-> ### Why the driver is pinned to v2.1.0, and what unblocks it
+> ### The driver: pinned to a `main` commit, vendored as submodules
 >
-> **Pointing at a commit instead of a tag is not the problem.** A `git:`
-> dependency takes any ref in `version:` — tag, branch or SHA — so
-> [`7df1280`](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/commit/7df12807dbcb9d463812689bafaf5e7dfba06cbe)
-> could be pinned tomorrow if it were fetchable. It is not, and the reason is
-> one line of its own `idf_component.yml`:
+> **Done.** The driver is pinned to
+> [`2a039bd`](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/commit/2a039bda881b8ec07b15ae3d6b39134af4b5a65e)
+> (`main`, 2026-08-07, version 2.1.1), vendored under `libraries/` as a git
+> submodule together with the four libraries it needs. **Both targets build,
+> including AIR for the first time.** History below, because the reasoning
+> matters and one conclusion in it was wrong.
+>
+> A `git:` dependency takes any ref in `version:` — tag, branch or SHA — so a
+> commit could always have been pinned if it were fetchable. It was not, and the
+> reason is one line of the driver's own `idf_component.yml`:
 >
 > ```yaml
 > usp_cpp_bus_driver:
@@ -160,8 +164,9 @@ Stand up the project on the base T-Display-P4 and prove the two-target build wor
 > [`lilygo_device_driver_example`](https://github.com/Xinyuan-LilyGO/lilygo_device_driver_example):
 > every library sits under `libraries/` as a sibling, so the driver's own
 > `path: "../usp_cpp_bus_driver"` resolves, and `main/idf_component.yml` points
-> at the driver with `override_path`. Pinning `7df1280` is then a `git -C
-> libraries/lilygo_device_driver checkout 7df1280`.
+> at the driver with `override_path`. Pinning a commit is then a `git -C
+> libraries/lilygo_device_driver checkout <sha>` — which is how `2a039bd` above
+> is pinned.
 >
 > **What this changes for us:**
 >
@@ -189,7 +194,7 @@ Stand up the project on the base T-Display-P4 and prove the two-target build wor
 > |---|---|
 > | `SetEsp32c6PowerEnabled(bool)` | **Airplane mode that actually cuts the co-processor**, rather than only telling it to stop |
 > | `SetScreenSleep(bool)` | The panel half of screen-off, which `board_screen_off()` currently does with the backlight alone |
-> | `SetPowerState(PowerState)` | A whole-device state instead of one sleep level |
+> | `SetRadioPowerState`, `SetAudioPowerEnabled`, `SetCameraPowerEnabled`, `SetEthernetPowerEnabled`, `SetSdPowerEnabled`, `SetUsbHostPowerEnabled` | Per-subsystem rails. Wider than this table originally claimed |
 > | `SetL76kSleep`, `SetIcm20948Sleep` | GNSS and IMU, both of which we already power on demand |
 > | `SetEs8311PowerState` | The audio codec, idle most of the time |
 > | `SetSx1262/Lr2021/Cc1101/Nrf24l01PowerState` | Per-radio, for Phase 6 and the keyboard accessory |
@@ -201,11 +206,28 @@ Stand up the project on the base T-Display-P4 and prove the two-target build wor
 > draws **an extra 20 mA**. That is a vendor measurement nobody derives from a
 > schematic.
 >
-> **The migration will touch `board/`, but only there** — it is the one file
-> that talks to the driver. Renames to expect: `kNs4150PowerEn` → `kAudioPowerEn`
-> and `st25r3916` → `st25r3916x`. Wiring the two APIs we actually want
-> (`SetEsp32c6PowerEnabled` into airplane mode, `SetScreenSleep` into
-> `board_screen_off`) is one line each once the dependency resolves.
+> **It touched `board/` and only `board/`**, as predicted. What actually broke
+> was not the renames listed here but the `cpp_bus_driver` 2.2.0 rewrite:
+> `xyzFloat` became `Icm20948::Vector3`, `getMagValues`/`getGValues` became
+> `ReadMagnetometer`/`ReadAcceleration`, and `Xl95x5::Value` was dropped for a
+> plain level. Nine errors, all in `board.cpp`.
+>
+> One thing improved in passing: the old accessors returned `void` and could not
+> distinguish a live reading from a dead bus, so a failed transfer surfaced as
+> (0,0,0) — a valid-looking "north" and a valid-looking "flat". The 2.2.0 calls
+> return `bool` and `board_read_mag`/`board_read_accel` now propagate it, plus
+> the magnetometer's `overflow` flag, which the datasheet says invalidates the
+> sample.
+>
+> **Not wired yet, deliberately:** `SetEsp32c6PowerEnabled` into airplane mode
+> and `SetScreenSleep` into `board_screen_off`. Both are one line, and both cut
+> power to something that has to come back. That needs a board on a desk, not a
+> compiler — Phase 8.
+>
+> **What it costs.** Cloning is `--recursive` (the driver has nested submodules
+> of its own, via `usp_cpp_bus_driver` → `Lora-net/usp`), and five pinned
+> submodules now have to be moved in step. Four of the five are under a personal
+> account, `Llgok`. All GPL-3.0.
 - Partition table: single app partition + dedicated **NVS** (settings survive a reflash), no
   dual-OTA (updates are over cable — ARCHITECTURE §7.7).
 - Prove the display with a **direct-draw test pattern** to the esp_lcd panel; log device info.

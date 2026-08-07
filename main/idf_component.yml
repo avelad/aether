@@ -1,19 +1,57 @@
 ## Aether managed dependencies.
 ##
-## Pinned to the LILYGO driver's last PUBLIC release, v2.1.0. The driver's `main`
-## branch and the official example migrated to `usp_cpp_bus_driver` +
-## `stsw-st25rfal002_cpp_bus_driver`, which are NOT public yet, so `main` is not
-## buildable outside LILYGO right now.
+## The LILYGO driver is a SUBMODULE, not a registry or `git:` dependency, and
+## that is not a preference — it is the only supported way.
 ##
-## IMPORTANT: v2.1.0 (and its `cpp_bus_driver`) target ESP-IDF **5.5.x** and do NOT
-## compile against 6.0.x (esp_lcd MIPI-DSI / i2s / ledc API breaks). Build Aether
-## with ESP-IDF 5.5.4 until LILYGO publishes the 6.0 port. See docs/PHASE0.md.
+## `lilygo_device_driver` declares three of its own dependencies as local
+## sibling paths (`path: "../usp_cpp_bus_driver"` and two more), so the
+## component manager has nowhere to fetch them from and a `git:` dependency on
+## the driver alone cannot resolve. LILYGO confirmed in
+## https://github.com/Xinyuan-LilyGO/lilygo_device_driver/issues/1 that they
+## will NOT publish those to the Espressif registry: they are hardware-specific
+## bridge components released in lockstep with the driver, and submodules are
+## how compatible revisions stay pinned together.
+##
+## Hence libraries/ — the sibling layout the driver's own `../` paths expect,
+## mirroring Xinyuan-LilyGO/lilygo_device_driver_example. Cloning this repo
+## needs `--recursive`; see the README.
+##
+## FIVE submodules, not three. The driver's three `path:` siblings are the
+## obvious ones, but `cpp_bus_driver` needs vendoring too: this driver commit
+## requires **2.2.0** and the registry stops at 2.1.0, so `override_path`
+## redirects that registry name at the submodule. Checked, not guessed — the
+## registry lists 1.1.0, 1.2.0, 2.0.0, 2.1.0 and nothing more.
+##
+## The AIR-only siblings carry `matches:` so a base-target build does not drag
+## in an NFC stack and a sensor API it will never call.
+##
+## IMPORTANT: this driver targets ESP-IDF **5.5.x** and does NOT compile against
+## 6.0.x (esp_lcd MIPI-DSI / i2s / ledc API breaks). Build Aether with ESP-IDF
+## 5.5.4 until LILYGO publishes the 6.0 port. See docs/PHASE0.md.
 dependencies:
   idf: ">=5.5.3"
 
+  cpp_bus_driver:
+    override_path: "../libraries/cpp_bus_driver"
+
   lilygo_device_driver:
-    git: "https://github.com/Xinyuan-LilyGO/lilygo_device_driver.git"
-    version: "v2.1.0"
+    override_path: "../libraries/lilygo_device_driver"
+
+  usp_cpp_bus_driver:
+    path: "../libraries/usp_cpp_bus_driver"
+    matches:
+      - if: "$CONFIG{LILYGO_DEVICE_DRIVER_T_DISPLAY_P4} == True"
+      - if: "$CONFIG{LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR} == True"
+
+  stsw-st25rfal002_cpp_bus_driver:
+    path: "../libraries/stsw-st25rfal002_cpp_bus_driver"
+    matches:
+      - if: "$CONFIG{LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR} == True"
+
+  bhi2xy_sensorapi_cpp_bus_driver:
+    path: "../libraries/bhi2xy_sensorapi_cpp_bus_driver"
+    matches:
+      - if: "$CONFIG{LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR} == True"
 
   lvgl/lvgl:
     version: "^9.2.0"

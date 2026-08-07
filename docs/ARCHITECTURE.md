@@ -125,20 +125,22 @@ base + keyboard is backlog** — NFC ships on the AIR only for now.
 Findings from the official [`lilygo_device_driver_example`](https://github.com/Xinyuan-LilyGO/lilygo_device_driver_example)
 that shape how Aether uses the driver:
 
-- **Version pin — v2.1.0, and ESP-IDF 5.5.x (not 6.0.2).** The driver's `main` branch and the
-  example migrated to `usp_cpp_bus_driver` + `stsw-st25rfal002_cpp_bus_driver`, which are **not
-  published publicly yet** (repos 404, not on the registry), so `main` is not buildable outside
-  LILYGO. The last public release is **v2.1.0**, which uses the public `cpp_bus_driver` — but **that
-  stack targets ESP-IDF 5.5.x and does not compile on 6.0.2** (the `esp_lcd` MIPI-DSI DPI config,
-  `i2s` and `ledc` APIs changed in 6.0). Verified here: Aether's own code and the CMake/Kconfig
-  configure cleanly on 6.0.2, but `cpp_bus_driver`'s low-level sources fail to compile. **Aether
-  therefore builds on ESP-IDF 5.5.4** (the driver's supported line) until LILYGO publishes the 6.0
-  port. See PHASE0.md (see the README for the build).
-  - **Consequences:** the **AIR target is not buildable** on v2.1.0 (its manifest wires the bus
-    drivers only for `T_DISPLAY_P4`, and its code needs `stsw-st25rfal002` + ES8389), and **NFC** is
-    likewise blocked — both wait on LILYGO publishing `usp_*`/`stsw_*`. The **base target builds
-    clean** on 5.5.4. Aether's IDF (5.5.4) differs from the `esp32-p4` co-processor project (6.0.2) —
-    fine, they are separate builds.
+- **Version pin — `main` commit `2a039bd` (2.1.1), vendored; ESP-IDF 5.5.x (not 6.0.2).** The
+  driver is a **git submodule under `libraries/`**, not a registry or `git:` dependency, because it
+  declares three of its own dependencies as local sibling paths and LILYGO have confirmed those will
+  not be published to the registry ([issue #1](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/issues/1)).
+  Five submodules in total; `cpp_bus_driver` is among them because this commit needs **2.2.0** and
+  the registry stops at 2.1.0. Cloning is `--recursive` — `usp_cpp_bus_driver` nests
+  `Lora-net/usp`. All GPL-3.0.
+  **The stack still targets ESP-IDF 5.5.x and does not compile on 6.0.2** (the `esp_lcd` MIPI-DSI
+  DPI config, `i2s` and `ledc` APIs changed in 6.0). Verified: Aether's own code and the
+  CMake/Kconfig configure cleanly on 6.0.2, but `cpp_bus_driver`'s low-level sources fail. **Aether
+  builds on ESP-IDF 5.5.4** until LILYGO publishes the 6.0 port. See PHASE0.md.
+  - **Consequences:** **both targets now build** — base and AIR. AIR has never run on hardware and
+    `board/` still returns nothing for its magnetometer and IMU, so building is not working. **NFC**
+    is no longer blocked on availability: `stsw-st25rfal002_cpp_bus_driver` is vendored, and what
+    remains is writing the app (Phase 8). Aether's IDF (5.5.4) differs from the `esp32-p4`
+    co-processor project (6.0.2) — fine, they are separate builds.
 - **LVGL port pattern** (adopted for Phase 1 `os_ui`, from `common_lvgl.cpp`): a hand-rolled port,
   **not** `esp_lvgl_port`. `lv_display_set_buffers(..., LV_DISPLAY_RENDER_MODE_PARTIAL)` with a
   PSRAM draw buffer; flush via the driver's `screen->SendColorStreamCoordinate(x1,y1,x2,y2,px)`;
@@ -157,13 +159,14 @@ that shape how Aether uses the driver:
   (§8) — so we forgo the stock Wi-Fi-over-esp_hosted path, consistent with dedicating the C6/C5 to
   Remote ID.
 
-- **⚠️ Driver-version watch (maintenance task).** The v2.1.0 pin + ESP-IDF 5.5.4 are a *temporary*
-  consequence of the public driver lagging. **When LILYGO publishes a newer release** (`usp_*` /
-  `stsw-st25rfal002` public, or a tag that builds on ESP-IDF 6.0), we should: bump the
-  `lilygo_device_driver` pin in `main/idf_component.yml`, re-evaluate moving Aether to **ESP-IDF
-  6.0.x**, drop the `main/Kconfig.projbuild` shim if the driver moves those options back into its
-  own Kconfig, and **unblock the AIR target + NFC (Phase 8)**. Check the driver's
-  [releases](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/releases) periodically.
+- **⚠️ Driver-version watch (maintenance task).** Five submodules now move together, and nothing
+  tells us when they diverge — a `git submodule update --remote` that builds is the only check
+  there is. **When LILYGO tags a release that builds on ESP-IDF 6.0**, re-evaluate moving Aether to
+  **6.0.x** and drop the `main/Kconfig.projbuild` shim if the driver moves those options back into
+  its own Kconfig. Bumping the pin is now `git -C libraries/<lib> checkout <sha>` plus a build, not
+  a manifest edit. Watch
+  [commits](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/commits/main) rather than
+  releases — this project pins a commit, and the interesting changes land there first.
 
 ---
 
@@ -581,9 +584,11 @@ sub-GHz (CC1101), 2.4 GHz (nRF24L01), and **NFC** (ST25R3916 over SPI).
 
 - **ESP-IDF 5.5.4**; `idf.py set-target esp32p4` for both boards (same host MCU); the
   co-processor sub-projects target `esp32c6` (base) / `esp32c5` (AIR).
-- **Driver dependency:** `lilygo_device_driver` pinned to **v2.1.0** (git); transitive deps
-  (`cpp_bus_driver`, arduino/radiolib/icm20948) resolve from the component registry. This stack
-  requires **ESP-IDF 5.5.x** (it does not compile on 6.0.2) — see §2.2.
+- **Driver dependency:** `lilygo_device_driver` pinned to **`2a039bd`** as a git submodule under
+  `libraries/`, alongside `cpp_bus_driver`, `usp_cpp_bus_driver`,
+  `stsw-st25rfal002_cpp_bus_driver` and `bhi2xy_sensorapi_cpp_bus_driver`. The remaining transitive
+  deps (arduino/radiolib/icm20948) resolve from the component registry. Clone `--recursive`. This
+  stack requires **ESP-IDF 5.5.x** (it does not compile on 6.0.2) — see §2.2.
 - **Board selection** is driven off the LILYGO driver's Kconfig choice
   (`LILYGO_DEVICE_DRIVER_T_DISPLAY_P4` vs `_AIR`), pinned per target via
   `sdkconfig.defaults.t_display_p4` / `.t_display_p4_air` fed through `SDKCONFIG_DEFAULTS`.

@@ -43,15 +43,38 @@ reserves the input and accessory-detection hooks for it. See
 
 ## Building
 
+**Clone recursively.** The LILYGO driver lives in `libraries/` as a git
+submodule, not as a registry dependency, and it has nested submodules of its
+own:
+
+```bash
+git clone --recursive https://github.com/<you>/aether.git
+```
+
+Already cloned flat? `git submodule update --init --recursive`.
+
+This is not a preference. `lilygo_device_driver` declares three of its
+dependencies as local sibling paths, so it cannot resolve as a standalone
+Component Manager dependency, and LILYGO have confirmed they will not publish
+those to the Espressif registry — see
+[issue #1](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/issues/1).
+`libraries/` is the sibling layout those `../` paths expect.
+
 ```bash
 . ~/.espressif/tools/activate_idf_v5.5.4.sh   # ESP-IDF 5.5.4 (EIM), or `. $IDF_PATH/export.sh`
 ./build.sh t_display_p4                       # base board  → build_t_display_p4/
 ./build.sh t_display_p4 flash monitor
 ```
 
-`t_display_p4_air` configures but does not build: LILYGO's v2.1.0 manifest wires
-bus drivers only for the base board, and the AIR needs `stsw-st25rfal002` and
-ES8389, which are not public. Tracked under Phase 8.
+```bash
+./build.sh t_display_p4_air                   # AIR board → build_t_display_p4_air/
+```
+
+`t_display_p4_air` **now builds** — the driver dependencies it needed are
+vendored under `libraries/`, so the "not public" blocker is gone. It has never
+run on hardware, and `board/` still has AIR gaps marked `TODO(phase8)` (the
+QMC6310N magnetometer and BHI260AP IMU return nothing). A binary that links is
+not a board that works.
 
 **Without a board**, everything runs on a Mac:
 
