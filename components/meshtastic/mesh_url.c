@@ -82,6 +82,23 @@ static const struct { uint32_t id; const char *name; } PRESET_ENUM[] = {
 };
 #define PRESET_ENUM_COUNT ((int)(sizeof PRESET_ENUM / sizeof *PRESET_ENUM))
 
+uint32_t mesh_url_bandwidth_hz(uint32_t code)
+{
+    /* bwCodeToKHz(), MeshRadio.h v2.7.26.54e0d8d. The six special cases are the
+     * fractional bandwidths, which cannot be written as an integer kHz -- that
+     * is the whole reason a code exists rather than a number. */
+    switch (code) {
+        case 0:    return 0;
+        case 31:   return 31250;
+        case 62:   return 62500;
+        case 200:  return 203125;
+        case 400:  return 406250;
+        case 800:  return 812500;
+        case 1600: return 1625000;
+        default:   return code * 1000u;   /* a plain kHz value */
+    }
+}
+
 const char *mesh_url_preset_name(uint32_t modem_preset)
 {
     for (int i = 0; i < PRESET_ENUM_COUNT; i++) {
@@ -161,7 +178,7 @@ static bool parse_lora(const uint8_t *buf, size_t len, mesh_url_t *out)
                 if (w != MESH_PB_VARINT || !mesh_pb_varint(&r, &v)) return false;
                 if (f == 1)       out->use_preset = (v != 0);
                 else if (f == 2)  out->modem_preset = (uint32_t)v;
-                else if (f == 3)  out->bandwidth_khz = (uint32_t)v;
+                else if (f == 3)  out->bandwidth_code = (uint32_t)v;
                 else if (f == 4)  out->spread_factor = (uint8_t)v;
                 else if (f == 5)  out->coding_rate = (uint8_t)v;
                 else if (f == 7)  out->region = (uint32_t)v;

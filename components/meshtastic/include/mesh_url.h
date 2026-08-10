@@ -67,7 +67,15 @@ typedef struct {
     bool     has_lora;
     bool     use_preset;
     uint32_t modem_preset;      /* the raw enum; mesh_url_preset_name() maps it */
-    uint32_t bandwidth_khz;     /* only when use_preset is false */
+    /* The BANDWIDTH CODE, not kilohertz, and the difference is not cosmetic.
+     * bwCodeToKHz() in MeshRadio.h maps 31 -> 31.25, 62 -> 62.5, 200 -> 203.125,
+     * 400 -> 406.25, 800 -> 812.5, 1600 -> 1625; anything else is taken as
+     * plain kHz. A real T-Deck running SFNarrow shows "62" in its bandwidth
+     * field, which is 62.5 kHz — reading it as 62 000 Hz would be off by 800
+     * parts per thousand and decode nothing.
+     *
+     * Only meaningful when use_preset is false. */
+    uint32_t bandwidth_code;
     uint8_t  spread_factor;
     uint8_t  coding_rate;
     uint32_t region;            /* RegionCode; 3 is EU_868 */
@@ -101,6 +109,11 @@ size_t mesh_url_encode(const mesh_config_t *cfg, bool add_only, char *out, size_
  * carry that preset. NULL is the honest answer for a link built on a preset
  * this device cannot use — the two 500 kHz ones cannot work in EU868 at all. */
 const char *mesh_url_preset_name(uint32_t modem_preset);
+
+/* A bandwidth code in Hz, following bwCodeToKHz(). Returns 0 for code 0.
+ * Exposed because a link with use_preset off carries the code, and every other
+ * bandwidth in this project is in Hz. */
+uint32_t mesh_url_bandwidth_hz(uint32_t code);
 
 #ifdef __cplusplus
 }

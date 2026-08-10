@@ -305,6 +305,32 @@ static void test_add_mode(void)
     CHECK(uq.add_only, "the add flag was missed when it sat before the fragment");
 }
 
+/* The bandwidth field is a CODE. A real T-Deck Plus running SFNarrow shows 62
+ * in that box, and 62 means 62.5 kHz — reading it as 62 000 Hz would put the
+ * radio 800 ppt off and decode nothing. Screenshots of that device are what
+ * prompted this test. */
+static void test_bandwidth_code(void)
+{
+    printf("url: bandwidth is a code, not kilohertz\n");
+
+    CHECK(mesh_url_bandwidth_hz(62) == 62500,
+          "code 62 is 62.5 kHz, got %u Hz", mesh_url_bandwidth_hz(62));
+    CHECK(mesh_url_bandwidth_hz(31) == 31250, "code 31");
+    CHECK(mesh_url_bandwidth_hz(200) == 203125, "code 200 is 203.125 kHz");
+    CHECK(mesh_url_bandwidth_hz(400) == 406250, "code 400 is 406.25 kHz");
+    CHECK(mesh_url_bandwidth_hz(800) == 812500, "code 800 is 812.5 kHz");
+    CHECK(mesh_url_bandwidth_hz(1600) == 1625000, "code 1600 is 1625 kHz");
+
+    /* Everything else is plain kHz, which is how 125 and 250 arrive. */
+    CHECK(mesh_url_bandwidth_hz(125) == 125000, "code 125 is plain kHz");
+    CHECK(mesh_url_bandwidth_hz(250) == 250000, "code 250 is plain kHz");
+    CHECK(mesh_url_bandwidth_hz(0) == 0, "code 0 means unset");
+
+    /* The trap, asserted directly: the naive reading. */
+    CHECK(mesh_url_bandwidth_hz(62) != 62000,
+          "code 62 must not be read as 62 kHz");
+}
+
 int main(void)
 {
     printf("mesh_url: channel links, against protobufs v2.7.26\n");
@@ -313,6 +339,7 @@ int main(void)
     test_add_mode();
     test_named_channel();
     test_round_trip();
+    test_bandwidth_code();
     test_preset_we_cannot_run();
     test_malformed();
 

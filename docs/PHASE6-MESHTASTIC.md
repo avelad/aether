@@ -613,6 +613,66 @@ produces them. A transcription error shared with no one would still pass. Either
 a capture from a real node or a byte-exact vector from the firmware's own test
 suite has to arrive before M1 can be called done.
 
+## 9.2 Evidence from a real device
+
+Screenshots of `client.meshtastic.org` driving a **LILYGO T-Deck Plus** on
+firmware `2.7.26.54e0d8d`, with 107 nodes in its list. This is the first look at
+the thing we are interoperating with rather than at its source code, and it
+settles several open items — and contradicts two.
+
+### What it confirms
+
+- **Eight channel slots**, and the first three named (`SFNarrow`, `Iberia`,
+  `Madrid`) with the rest `Cnl 3`…`Cnl 7`. Matches `MESH_CHANNEL_SLOTS`.
+- **"Longitudes PSK soportadas: 256-bit, 128-bit, 8-bit, Vacío (0-bit)"** —
+  exactly the four forms `mesh_key_expand()` implements, including the 8-bit
+  index.
+- **"Un nombre único para el canal <12 bytes, dejar en blanco por defecto"** —
+  the 12-byte limit and, more importantly, *blank means default*, which is the
+  empty-name rule that the channel hash turns on.
+- **Long name 1–40 characters, short name 2–4.** Ours are 40 and 5 (4 + NUL).
+  The **minimum of 2** on the short name is new and should be validated.
+- Channel role is `PRIMARY` / `SECONDARY` / `DISABLED`, "only one PRIMARY
+  allowed", and device telemetry goes out on the primary.
+
+### What it contradicts
+
+- **The bandwidth field is a CODE, not kilohertz.** The LoRa screen of a device
+  running SFNarrow shows **62**, and `bwCodeToKHz()` maps 62 → 62.5 kHz (also
+  31→31.25, 200→203.125, 400→406.25, 800→812.5, 1600→1625). `mesh_url.c` was
+  reading it as kHz; reading 62 as 62 000 Hz is 800 ppt off and decodes nothing.
+  Fixed, with a test, and the field renamed `bandwidth_code` so the mistake
+  cannot be made again by reading the struct.
+- **Position broadcast defaults are far coarser than ours.** The device ships
+  with a **7 200 s** (two hour) broadcast interval; ours defaults to 900. And it
+  has **smart position** — send when you have moved 100 m, no more often than
+  every 300 s — which is a genuinely better idea than a fixed timer on a device
+  that spends hours stationary, and which we do not have. Worth adding.
+
+### What it adds to the node list
+
+The real list carries columns we had not planned: **hardware model**
+(`T_DECK`, `HELTEC_V3`, `TRACKER_T1000_E`, `SEEED_SOLAR_NODE`…), **MAC
+address**, an **encrypted** padlock per node, and **SNR shown as dB *and* a
+percentage**. Hops read as "2 Saltos away"; the map's node card shows "1 Salto"
+with a distance in metres, a favourite star, and "Heard hace 12 días". The map
+has a **filter** button beside the layers button, and the layers button carries
+a **count badge**.
+
+### And the emoji question, answered
+
+§5.2 has been carrying "confirm the set against real Spanish traffic" as an open
+item since M0. The node list answers it: real names include **AGILA 🚐**,
+**Owl 🦉 Trafic 🚐**, **MU_JJP1🏔️🌍☀️**, **Gardoqui Solar ☀️✏️**.
+
+Two things follow. **Emoji appear in node names, not only in messages**, so they
+are needed in the node list and on the map — which the global font fallback
+already gives us. And **four of the observed glyphs are not in our 45**: 🚐 van,
+🦉 owl, 🌍 globe, ✏️ pencil. 🏔️ and ☀️ are. That is the first real evidence
+about the set, and 🚐 in particular looks like a convention for a mobile node.
+Adding them is an edit to `GROUPS` in `tools/gen-emoji.py` — but the count wants
+to stay a multiple of nine, so it is +9 or a swap, not +4.
+
 ## 10. Still to settle
 
 1. The stock EU868 preset table, pinned against a named Meshtastic version.
@@ -620,8 +680,8 @@ suite has to arrive before M1 can be called done.
    real conducted power at each setting.
 3. Whether `mesh_phy` needs a second entry point for the LR1121's different
    command set, or whether RadioLib hides that difference completely.
-4. The emoji set, against real Spanish mesh traffic rather than against a
-   general popularity list. The 43 in §5.2 are built and on screen; adding or
+4. The emoji set. **Partly answered** by §9.2 — real Spanish node names use
+   🚐 🦉 🌍 ✏️, none of which we carry. The 45 in §5.2 are built and on screen; adding or
    removing one is an edit to `GROUPS` in `tools/gen-emoji.py` and a regenerate,
    because that list emits both the images and the keyboard palette.
 5. **Captured packets.** Everything in M1 is verified against the source that
