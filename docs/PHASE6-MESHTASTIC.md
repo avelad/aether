@@ -643,7 +643,7 @@ at all.
 | **M2** | `mesh_phy_sx1262` on `InitSx1262()` + Semtech's `sx126x_*`, duty-cycle accounting from `sx126x_get_lora_time_on_air_in_ms`, config applied | **Hardware**: exchange text with a stock Meshtastic node on SFNarrow |
 | **M3** | 🟢 **code complete, both gates met.** The preset table, persisted config, node identity from the MAC, the radio screen (region, preset with derived parameters, hop limit, TX power, role), position broadcasting with movement, and joining and sharing by QR through `os_codeinfo` — which describes a scanned code and waits for an explicit tap. A channels *browser* is the one thing left, and it only lists what join and share already manage | Config survives a reboot ✅; a scanned channel QR joins the right slot without touching the primary ✅ |
 | **M4** | 🟠 **the app exists.** Conversations and the node list, on the model built below — history with acknowledgements, NodeDB with favourites and a monthly prune, and the notification reference that opens the right conversation. Conversations, threads, the node list and node detail are on screen, with pinning. **Left: sending** — the UI has nowhere to hand a message until `mesh_phy` has a radio behind it, which is M2 | A message with no ack is visibly unacknowledged ✅ — green *entregado*, red *sin acuse*, and the reason underneath |
-| **M5** | 🟢 **done.** Maps draws the node layer from the same NodeDB the app uses — green dots, amber for a favourite, nodes with no position skipped rather than put on null island. A layers button opens a sheet with Aircraft and Mesh nodes, and the note that a layer only controls what is drawn. Tapping a node puts it on the map's card (name, `!number`, battery, hops, RSSI) with a button into the app's node detail | A layer switched off stops being drawn and changes nothing about the radio ✅ — verified by counting the drawn dots with the switch on and off |
+| **M5** | 🟢 **done.** Maps draws the node layer from the same NodeDB the app uses — green dots, amber for a favourite, nodes with no position skipped rather than put on null island. A layers button opens a sheet with Aircraft and Mesh nodes, and the note that a layer only controls what is drawn. Tapping a node puts it on the map's card (name, `!number`, battery, hops, RSSI) with a button into the app's node detail, and the card closes by tapping the map off it or by its X | A layer switched off stops being drawn and changes nothing about the radio ✅ — verified by counting the drawn dots with the switch on and off |
 
 M1 is the majority of the work and **none of it needs hardware**, which is the
 whole reason the seam in §1 comes first.
@@ -660,6 +660,12 @@ is the legend dot inside the sheet itself.
 
 Two things were found by looking rather than by building:
 
+- **The card had no way out.** It could be opened by a tap and, from Remote ID,
+  by another app handing an aircraft over — and then it stayed. Tapping the map
+  off it now dismisses it, which is what maps do and costs no chrome, and an X
+  makes that visible for the case where nobody tapped anything to summon it.
+  Taps that land ON the card are excluded, or touching it would dismiss it; a
+  pan cannot dismiss it either, which was the risk worth checking and was.
 - **Maps never loaded the node list.** It drew from `mesh_nodedb`, which nothing
   populated unless the Meshtastic app had already been opened. On a fresh boot
   the layer was empty, and an empty layer looks exactly like a quiet mesh.

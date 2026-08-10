@@ -391,6 +391,8 @@ void app_maps_set_detail_handler(void (*fn)(const char *key)) { s_detail_handler
  * and neither has to include the other's screens. */
 void app_maps_set_mesh_handler(void (*fn)(uint32_t num)) { s_mesh_handler = fn; }
 
+static void card_update(void);
+
 /* Get the locate button out from under the card rather than letting it sit on
  * top: on top it covered the signal reading, and a control that hides the thing
  * it is next to is worse than one that has moved. The card's height is not
@@ -407,6 +409,33 @@ static void card_shift_locate(void)
      * apart as when there is no card. */
     if (s_prefetch)
         lv_obj_align(s_prefetch, LV_ALIGN_BOTTOM_RIGHT, -10, -(h + s_card_off + 12 + 52));
+}
+
+/* Nothing is selected any more. Both focuses, always: leaving one set would put
+ * the card straight back up on the next frame. */
+static void card_forget(void)
+{
+    s_focus_id[0] = '\0';
+    s_focus_node = 0;
+    card_update();
+}
+
+static void card_close_cb(lv_event_t *e)
+{
+    (void)e;
+    card_forget();
+}
+
+/* Is the point on the card itself? The card is not clickable -- a clickable
+ * container here swallowed the press meant for the button inside it -- so taps
+ * on it fall through to the stage, and without this touching the card would
+ * dismiss it. */
+static bool card_covers(const lv_point_t *p)
+{
+    if (!s_card || lv_obj_has_flag(s_card, LV_OBJ_FLAG_HIDDEN)) return false;
+    lv_area_t a;
+    lv_obj_get_coords(s_card, &a);
+    return p->x >= a.x1 && p->x <= a.x2 && p->y >= a.y1 && p->y <= a.y2;
 }
 
 static void card_hide(void)
@@ -917,8 +946,13 @@ static void tap_cb(lv_event_t *e)
         if (d2 < nbest_d2) { nbest_d2 = d2; nbest = i; }
     }
 
-    if (best_d2 > reach * reach && nbest_d2 > reach * reach)
-        return;                            /* empty map: leave the card alone */
+    if (best_d2 > reach * reach && nbest_d2 > reach * reach) {
+        /* Empty map: that IS how you put the card away, the way it works on
+         * every other map. A pan cannot reach here -- s_drag_px stopped it
+         * above -- so this is a deliberate tap on nothing. */
+        if (!card_covers(&p)) card_forget();
+        return;
+    }
 
     if (nbest_d2 < best_d2) {
         s_focus_node = s_nhit[nbest].num;
@@ -1243,6 +1277,21 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_flow(cr, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(cr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END,
                           LV_FLEX_ALIGN_END);
+
+    /* The X. Tapping the map off the card does the same thing, but that gesture
+     * is invisible, and the card can arrive without anybody having tapped
+     * anything -- app_remoteid hands an aircraft over and the map opens with it
+     * already selected. Someone landing there needs a way out they can see. */
+    lv_obj_t *cx = lv_button_create(cr);
+    lv_obj_set_size(cx, 30, 30);
+    lv_obj_set_style_bg_opa(cx, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(cx, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(cx, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(cx, card_close_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *xl = lv_label_create(cx);
+    lv_label_set_text(xl, LV_SYMBOL_CLOSE);
+    lv_obj_set_style_text_color(xl, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_center(xl);
 
     s_card_rssi = lv_label_create(cr);
     lv_obj_set_style_text_color(s_card_rssi, lv_color_hex(0x3fb950), LV_PART_MAIN);
