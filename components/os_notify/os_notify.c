@@ -14,13 +14,25 @@
 #define OS_NOTE_ID_LEN    20
 #define OS_NOTE_TITLE_LEN 48
 #define OS_NOTE_BODY_LEN  96
+/* Long enough for a channel name and a message id together, and short enough
+ * that OS_NOTE_MAX of them is not worth thinking about. */
+#define OS_NOTE_REF_LEN   40
 
 typedef struct {
     char            app_id[OS_NOTE_ID_LEN];
     char            title[OS_NOTE_TITLE_LEN];
     char            body[OS_NOTE_BODY_LEN];
+    char            ref[OS_NOTE_REF_LEN];   /* opaque to us; see the header */
     os_note_level_t level;
 } note_t;
+
+/* The reference of the notification whose app is being opened right now.
+ *
+ * One slot, not a queue: only one notification can be acted on at a time, and
+ * the app reads it as it comes forward. Cleared on read so that opening the
+ * same app by hand afterwards does not land back on the same conversation. */
+static char s_open_ref[OS_NOTE_REF_LEN];
+static char s_open_app[OS_NOTE_ID_LEN];
 
 /* Remove one stored notification, keeping the ring compact. */
 static void drop_note(const char *app_id, const char *title);
@@ -28,6 +40,20 @@ static void drop_note(const char *app_id, const char *title);
 static note_t s_notes[OS_NOTE_MAX];
 static int    s_count;   /* stored, capped at OS_NOTE_MAX */
 static int    s_head;    /* next write slot */
+
+/* The stored notification matching an app id and (optionally) a title, or NULL.
+ * Used to recover a reference just before the notification is dropped. */
+static const note_t *find_note(const char *app_id, const char *title)
+{
+    if (app_id == NULL || app_id[0] == '\0') return NULL;
+    for (int i = 0; i < s_count; i++) {
+        const note_t *n = &s_notes[i];
+        if (strcmp(n->app_id, app_id) != 0) continue;
+        if (title != NULL && strcmp(n->title, title) != 0) continue;
+        return n;
+    }
+    return NULL;
+}
 static int    s_unread;
 
 static const os_notify_provider_t *s_provider;
@@ -121,6 +147,12 @@ static void banner_open_async(void *p)
     /* Acting on a notification consumes it. Leaving it in the shade after the
      * user has already tapped it and been taken to the app is how the shade
      * fills with things everyone has dealt with. */
+    /* Published BEFORE the app is opened, because the app reads it in its
+     * create path — which runs inside that open() call. */
+    const note_t *n = find_note(id, title[0] ? title : NULL);
+    strlcpy(s_open_ref, n ? n->ref : "", sizeof s_open_ref);
+    strlcpy(s_open_app, n && n->ref[0] ? id : "", sizeof s_open_app);
+
     if (id[0]) drop_note(id, title[0] ? title : NULL);
     if (s_provider && s_provider->open && id[0]) s_provider->open(id);
 }
@@ -274,6 +306,11 @@ static void row_cb(lv_event_t *e)
 
     lv_obj_t *card = lv_event_get_target(e);
     note_t *n = (note_t *)lv_obj_get_user_data(card);
+    /* Captured from the tapped card, not looked up by app id: the shade can
+     * hold several notifications from one app, and opening the newest when the
+     * oldest was tapped would take somebody to the wrong conversation. */
+    strlcpy(s_open_ref, n ? n->ref : "", sizeof s_open_ref);
+    strlcpy(s_open_app, (n && n->ref[0]) ? n->app_id : "", sizeof s_open_app);
     if (n) drop_note(n->app_id, n->title);
 
     lv_async_call(open_close_async, NULL);
@@ -471,12 +508,36 @@ void os_notify_drop(const char *app_id, const char *title)
 void os_notify_post(const char *app_id, os_note_level_t level,
                     const char *title, const char *body)
 {
+    os_notify_post_ref(app_id, level, title, body, NULL);
+}
+
+const char *os_notify_take_ref(const char *app_id)
+{
+    if (app_id == NULL || s_open_ref[0] == '\0') return NULL;
+    /* Belongs to whoever it was posted for. An app reading somebody else's
+     * reference would act on an id that means nothing to it. */
+    if (strcmp(s_open_app, app_id) != 0) return NULL;
+
+    /* Consumed: handed back once, then gone. A reference left behind would
+     * re-open the same conversation the next time this app is opened by hand,
+     * which reads as the app refusing to go anywhere else. */
+    static char out[OS_NOTE_REF_LEN];
+    strlcpy(out, s_open_ref, sizeof out);
+    s_open_ref[0] = '\0';
+    s_open_app[0] = '\0';
+    return out;
+}
+
+void os_notify_post_ref(const char *app_id, os_note_level_t level,
+                        const char *title, const char *body, const char *ref)
+{
     os_ui_lock();
     note_t *slot = &s_notes[s_head];
     slot->level = level;
     strlcpy(slot->app_id, app_id ? app_id : "", sizeof(slot->app_id));
     strlcpy(slot->title, title ? title : "", sizeof(slot->title));
     strlcpy(slot->body, body ? body : "", sizeof(slot->body));
+    strlcpy(slot->ref, ref ? ref : "", sizeof(slot->ref));
     s_head = (s_head + 1) % OS_NOTE_MAX;
     if (s_count < OS_NOTE_MAX) s_count++;
     s_unread++;

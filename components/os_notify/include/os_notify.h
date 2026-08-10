@@ -42,6 +42,30 @@ void os_notify_set_header_builder(void (*builder)(lv_obj_t *parent));
 void os_notify_post(const char *app_id, os_note_level_t level,
                     const char *title, const char *body);
 
+/* The same, carrying a reference the app gets back when this notification is
+ * opened.
+ *
+ * Tapping a notification brings its app forward, which for a Calendar reminder
+ * or a mesh message is only half an answer: the app then has to guess which
+ * event or which conversation was meant, and it cannot. `ref` is an opaque
+ * string — a message id, an event uid, a channel name — that the OS stores
+ * beside the notification and hands back through os_notify_take_ref() when the
+ * app comes forward. Nothing here interprets it.
+ *
+ * It is CONSUMED on read, so it fires once. An app opened from the launcher
+ * rather than from a notification gets NULL and shows whatever it normally
+ * shows, which is the behaviour that must not regress. */
+void os_notify_post_ref(const char *app_id, os_note_level_t level,
+                        const char *title, const char *body, const char *ref);
+
+/* The reference of the notification that just opened this app, or NULL.
+ *
+ * Call it once, early, in the app's create path. Reading it clears it: a
+ * reference left lying around would re-open the same conversation the next time
+ * the app is opened by hand, which looks like the app refusing to go anywhere
+ * else. */
+const char *os_notify_take_ref(const char *app_id);
+
 /* Change the body of a notification already posted, in place.
  *
  * For a line that goes stale while it sits there: a calendar reminder saying
