@@ -214,7 +214,45 @@ half of it. Meshtastic is not "text over LoRa".
 | Device role — **CLIENT or CLIENT_MUTE** | See §5.1. Default CLIENT, because that is Meshtastic's own default and deviating quietly would surprise |
 | **Telemetry** | Other nodes' battery and voltage, and **channel utilisation** — the number that tells you the mesh is congested rather than broken. Ours goes out on an interval that is configurable and can be off, because it is airtime like anything else |
 | Duty-cycle and airtime budget | A 10 % limit is a real constraint; the radio screen shows what is spent |
-| Message notification | Fires with the app closed, through `os_notify` |
+| Message notification | Fires with the app closed, through `os_notify`. **Per channel and for direct messages separately** — see §4.1 |
+
+### 4.1 Notifications, favourites, and two things the OS does not do yet
+
+Settled while drawing M4, and two of them are OS work rather than app work.
+
+**Notifications are configurable per conversation.** One switch for direct
+messages and one per channel, in *Settings › Meshtastic › Avisos* **and** on a
+long-press of the conversation row — the same setting in both places, because
+nobody walks to Settings to silence a channel that is bothering them right now.
+Silencing is not leaving: a muted channel still receives and still counts
+unread, and the difference shows the moment it is opened.
+
+**Tapping a notification must open the conversation it came from**, and today it
+cannot. `os_notify` opens the *app* by id; a notification carries no reference
+its app could act on. That is a new seam — an opaque token posted with the
+notification and handed back when it is opened — and it belongs in `os_notify`,
+not here, because the Calendar wants exactly the same thing for an event.
+
+**Many notifications collapse into one.** A busy mesh cannot give a banner per
+packet. The rule is: one unread conversation posts its own line and opens that
+thread; two or more become a single "7 unread messages in 3 conversations" that
+opens the list. The mechanism already exists — `os_notify_update()` replaces a
+notification in place, matched on app id and *title*, without re-sliding the
+banner or adding another unread — so the title stays "Meshtastic" and only the
+body changes.
+
+**Favourites.** The node list is 107 entries on a real Spanish mesh, and sorting
+by last-heard buries exactly the node somebody cares about. A favourite pins to
+the top **even when it has not been heard for days**, which is precisely when it
+is worth seeing. Nothing in this OS has favourites yet, so this is new state to
+store, not a flag to set.
+
+**No microSD is not our screen to draw.** `.needs_sd` is the established
+pattern: the launcher tile dims to 40 %, the app refuses to open, and a tap
+shows a five-second explanation. An earlier M4 mockup invented an in-app "insert
+a card" screen, which would have been a second answer to a question the OS
+already answers. The only hand-written part is the `WHY_*` entry in
+`app_launcher.c` — see [APP-PATTERN.md](APP-PATTERN.md).
 
 ### In v2, deliberately not v1
 
