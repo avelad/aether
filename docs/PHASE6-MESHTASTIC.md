@@ -766,7 +766,10 @@ settles several open items — and contradicts two.
   the 12-byte limit and, more importantly, *blank means default*, which is the
   empty-name rule that the channel hash turns on.
 - **Long name 1–40 characters, short name 2–4.** Ours are 40 and 5 (4 + NUL).
-  The **minimum of 2** on the short name is new and should be validated.
+  The **minimum of 2** is enforced now: a one-character entry is refused and
+  said, rather than stored. Both names are editable in Settings — an earlier
+  version showed the long one read-only and the short one not at all, which
+  meant a device could only ever be on the mesh as "Meshtastic 1d02".
 - Channel role is `PRIMARY` / `SECONDARY` / `DISABLED`, "only one PRIMARY
   allowed", and device telemetry goes out on the primary.
 

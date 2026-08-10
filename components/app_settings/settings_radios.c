@@ -412,6 +412,41 @@ void settings_rid_detail(lv_obj_t *root)
 static mesh_config_t s_mesh_cfg;
 static lv_obj_t     *s_mesh_params;
 static lv_obj_t     *s_mesh_prec;
+static lv_obj_t     *s_mesh_long;
+static lv_obj_t     *s_mesh_short;
+static lv_obj_t     *s_mesh_name_note;
+
+/* Both names travel over the air, so what is stored has to be what other nodes
+ * will see. The short one has a MINIMUM as well as a maximum — the real client
+ * says "2 to 4 characters" — and one character is not an abbreviation of
+ * anything, so a too-short entry is refused and said rather than padded. */
+static void mesh_name_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_mesh_long == NULL || s_mesh_short == NULL) return;
+
+    const char *ln = lv_textarea_get_text(s_mesh_long);
+    const char *sn = lv_textarea_get_text(s_mesh_short);
+
+    snprintf(s_mesh_cfg.long_name, sizeof s_mesh_cfg.long_name, "%s", ln ? ln : "");
+
+    const size_t n = sn ? strlen(sn) : 0;
+    if (n >= 2) {
+        snprintf(s_mesh_cfg.short_name, sizeof s_mesh_cfg.short_name, "%s", sn);
+        lv_label_set_text(s_mesh_name_note, settings_d(D_MESH_NAME_NOTE));
+        lv_obj_set_style_text_color(s_mesh_name_note, lv_color_hex(0x7d8590),
+                                    LV_PART_MAIN);
+    } else if (n > 0) {
+        /* Left as it was, and said. Silently keeping the old value while the
+         * box shows something else is how somebody ends up on the mesh under a
+         * name they thought they had changed. */
+        lv_label_set_text(s_mesh_name_note, settings_d(D_MESH_SHORT_BAD));
+        lv_obj_set_style_text_color(s_mesh_name_note, lv_color_hex(0xe5484d),
+                                    LV_PART_MAIN);
+        lv_textarea_set_text(s_mesh_short, s_mesh_cfg.short_name);
+    }
+    mesh_config_save(&s_mesh_cfg);
+}
 static lv_obj_t     *s_mesh_every;
 static lv_obj_t     *s_mesh_smart;
 static lv_obj_t     *s_mesh_dist;
@@ -633,8 +668,38 @@ void settings_mesh_detail(lv_obj_t *root)
         snprintf(idbuf, sizeof idbuf, "%s", settings_d(D_MESH_NOID));
     }
     settings_info_row(c, settings_d(D_MESH_ID), idbuf);
-    settings_info_row(c, settings_d(D_MESH_NAME),
-                      s_mesh_cfg.long_name[0] ? s_mesh_cfg.long_name : "-");
+
+    /* Both names, and both editable. They travel over the air — every node in
+     * range keeps them in its list — so they are the one part of this screen
+     * that other people read. The short one is what fits beside a node on a
+     * map, which is why it exists at all and why it is capped so tightly. */
+    lv_obj_t *lr = settings_row(c, settings_d(D_MESH_LONG));
+    s_mesh_long = lv_textarea_create(lr);
+    lv_obj_set_width(s_mesh_long, 190);
+    lv_textarea_set_one_line(s_mesh_long, true);
+    lv_textarea_set_max_length(s_mesh_long, MESH_LONG_NAME_MAX - 1);
+    lv_textarea_set_text(s_mesh_long, s_mesh_cfg.long_name);
+    os_input_bind(s_mesh_long);
+
+    lv_obj_t *sr = settings_row(c, settings_d(D_MESH_SHORT));
+    s_mesh_short = lv_textarea_create(sr);
+    lv_obj_set_width(s_mesh_short, 90);
+    lv_textarea_set_one_line(s_mesh_short, true);
+    lv_textarea_set_max_length(s_mesh_short, MESH_SHORT_NAME_MAX - 1);
+    lv_textarea_set_text(s_mesh_short, s_mesh_cfg.short_name);
+    os_input_bind(s_mesh_short);
+
+    /* Saved when the field loses focus rather than behind a button: every other
+     * control on this screen writes through, and one that needed a separate
+     * Save would be the only place a change could be silently lost. */
+    lv_obj_add_event_cb(s_mesh_long, mesh_name_cb, LV_EVENT_DEFOCUSED, NULL);
+    lv_obj_add_event_cb(s_mesh_short, mesh_name_cb, LV_EVENT_DEFOCUSED, NULL);
+
+    s_mesh_name_note = lv_label_create(c);
+    lv_label_set_long_mode(s_mesh_name_note, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(s_mesh_name_note, LV_PCT(100));
+    lv_label_set_text(s_mesh_name_note, settings_d(D_MESH_NAME_NOTE));
+    lv_obj_set_style_text_color(s_mesh_name_note, lv_color_hex(0x7d8590), LV_PART_MAIN);
 
     /* Region is a label, not a control: the preset table, its slot arithmetic
      * and the 250 kHz span it is checked against are all EU868. Offering a
