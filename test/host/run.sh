@@ -218,6 +218,15 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    -o /tmp/aether_meshrouter_test -lm
 /tmp/aether_meshrouter_test
 
+# The P4<->co-processor framing. Under ASan because the COBS decoder's whole job
+# is to survive a truncated frame without reading past the buffer, and a bounds
+# check nobody stresses is a comment.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -I components/rid_link/include \
+   test/host/test_rid_link.c components/rid_link/rid_link.c \
+   -o /tmp/aether_ridlink_test -lm
+/tmp/aether_ridlink_test
+
 # The channel cipher links the SAME mbedTLS aes.c the firmware compiles, so the
 # host exercises the device's implementation rather than a lookalike. That needs
 # an ESP-IDF checkout; without one this test is skipped LOUDLY, because the rest

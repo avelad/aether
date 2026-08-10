@@ -1,0 +1,170 @@
+/*
+ * rid_link — the P4↔co-processor protocol.
+ *
+ * Two chips, one wire. The C6 listens (Remote ID, and everything else that
+ * arrives on the same reception) and the P4 decides, draws and stores. This is
+ * the only thing between them, so it has to carry more than aircraft from the
+ * first line of code: retrofitting a message type into a shipped protocol means
+ * flashing both chips in lockstep for ever after.
+ *
+ * FRAMING: COBS, then CRC16, delimited by a zero byte.
+ *
+ * SDIO is a packet channel and makes the framing redundant — PHASE5-ANALYSIS §2
+ * says so and keeps it anyway, because it stays diff-compatible with the
+ * `esp32-p4` project this is ported from, and because a UART fallback exists in
+ * ARCHITECTURE §2 if SDIO2 turns out not to be drivable beside the microSD.
+ * A few bytes per frame is the whole cost of not having to choose yet.
+ *
+ * COBS (Consistent Overhead Byte Stuffing) removes every zero from the payload,
+ * so a zero byte means "frame boundary" and nothing else. That is what lets a
+ * receiver that joined halfway through, or one that just saw corruption,
+ * resynchronise on the next boundary instead of guessing at lengths.
+ *
+ * WHAT IT CARRIES, and why all of it is here on day one:
+ *
+ *  - Remote ID containers, the reason the link exists.
+ *  - BLE and Wi-Fi observations. PHASE5-ANALYSIS §8 found these are the SAME
+ *    reception filtered differently, not a second mode — so they are message
+ *    types, decided "from the start" (§8.5) rather than bolted on.
+ *  - Mode negotiation. §1.1's boot handshake needs a link that exists BEFORE a
+ *    mode is chosen; a transport that appears after the choice cannot carry it.
+ *  - A request/response class. Nothing uses it yet. GATT extraction (ROADMAP
+ *    backlog) is the known caller, and the link is C6→P4 telemetry only today,
+ *    so the class is reserved now — that is the cheap moment.
+ *
+ * Everything here is pure C on buffers: no SDIO, no FreeRTOS, no board. The
+ * transport plugs in above it, and this is host-tested without either chip.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* An OpenDroneID container is 25 bytes per message, up to 9 in a pack. 250
+ * leaves room for the pack plus the observation types below, and keeps a frame
+ * inside one SDIO transfer. */
+#define RID_LINK_PAYLOAD_MAX  250
+
+/* COBS adds one byte per 254, plus the leading code byte; then 2 for the CRC
+ * and 1 for the delimiter. Sized so encoding can never fail for lack of room —
+ * a framer that can fail on a valid payload is a framer with an untested path. */
+#define RID_LINK_FRAME_MAX    (RID_LINK_PAYLOAD_MAX + (RID_LINK_PAYLOAD_MAX / 254) + 5)
+
+/* Bumped only when a change is not backward compatible. The P4 refuses a frame
+ * from a C6 it cannot parse rather than reading fields at the wrong offsets:
+ * two chips flashed at different times is the normal case, not the exception. */
+#define RID_LINK_VERSION      1
+
+typedef enum {
+    /* --- C6 -> P4: what was heard ------------------------------------- */
+    RID_LINK_MSG_ODID     = 0x01,  /* OpenDroneID container bytes, verbatim */
+    RID_LINK_MSG_BLE_OBS  = 0x02,  /* one BLE device, already deduplicated */
+    RID_LINK_MSG_WIFI_OBS = 0x03,  /* one Wi-Fi AP or station, likewise */
+
+    /* --- C6 -> P4: what it is doing ----------------------------------- */
+    RID_LINK_MSG_STATUS   = 0x10,  /* mode, uptime, counters, drop count */
+    RID_LINK_MSG_LOG      = 0x11,  /* a line of the co-processor's own log */
+
+    /* --- P4 -> C6: what to do ----------------------------------------- */
+    RID_LINK_MSG_MODE_GET = 0x20,  /* the boot handshake, PHASE5-ANALYSIS §1.1 */
+    RID_LINK_MSG_MODE_SET = 0x21,
+    RID_LINK_MSG_PING     = 0x22,  /* liveness, and the round-trip number */
+
+    /* --- either way: request/response ---------------------------------- */
+    /* Reserved, unused, and deliberately allocated now. The link is one-way
+     * telemetry today; GATT extraction is the known future caller and it needs
+     * a correlated reply, which a telemetry stream cannot express. */
+    RID_LINK_MSG_REQ      = 0x30,
+    RID_LINK_MSG_RSP      = 0x31,
+} rid_link_msg_t;
+
+/* The co-processor's mode. An enumeration and not a boolean, because §8.5 found
+ * a third: 802.15.4 capture cannot run beside Wi-Fi promiscuous, so it is a mode
+ * rather than another filter on the same reception. */
+typedef enum {
+    RID_LINK_MODE_RID_SCAN = 0,  /* Remote ID + BLE + Wi-Fi observations */
+    RID_LINK_MODE_WIFI_STA = 1,  /* normal Wi-Fi/BT via esp-hosted */
+    RID_LINK_MODE_154      = 2,  /* IEEE 802.15.4 capture (backlog) */
+} rid_link_mode_t;
+
+/* The header every frame carries, ahead of the message's own bytes. Four bytes,
+ * packed by hand rather than by a struct cast: the two chips are both
+ * little-endian today and that is exactly the assumption that rots quietly. */
+#define RID_LINK_HDR_LEN 4
+typedef struct {
+    uint8_t version;
+    uint8_t type;      /* rid_link_msg_t */
+    uint8_t seq;       /* wraps; gaps mean the other side dropped frames */
+    uint8_t len;       /* bytes of message body following the header */
+} rid_link_hdr_t;
+
+/* --- CRC ---------------------------------------------------------------- */
+
+/* CRC-16/CCITT-FALSE: init 0xFFFF, poly 0x1021, no reflection, no final xor.
+ * Named exactly because "CRC16" alone describes at least nine incompatible
+ * things, and the other chip's implementation has to match this one bit for
+ * bit. */
+uint16_t rid_link_crc16(const uint8_t *data, size_t len);
+
+/* --- COBS --------------------------------------------------------------- */
+
+/* Encode `len` bytes so the result contains no zero. Returns the encoded
+ * length, or 0 if it would not fit in `cap`.
+ *
+ * The delimiter is NOT appended: framing owns that, so these two stay testable
+ * against the reference implementation's vectors on their own. */
+size_t rid_link_cobs_encode(const uint8_t *in, size_t len, uint8_t *out, size_t cap);
+
+/* The inverse. Returns the decoded length, or 0 when the input is not valid
+ * COBS — a code byte that runs past the end is the common corruption, and it
+ * must be rejected rather than read off the end of the buffer. */
+size_t rid_link_cobs_decode(const uint8_t *in, size_t len, uint8_t *out, size_t cap);
+
+/* --- Frames ------------------------------------------------------------- */
+
+/* Build a whole frame: header + body, CRC appended, COBS applied, delimiter
+ * added. Returns the frame length, or 0 if the body is too long or `cap` is too
+ * small.
+ *
+ * `seq` is the caller's — the link layer above owns the counter, because it is
+ * the thing that knows what a retransmission means. */
+size_t rid_link_frame(uint8_t type, uint8_t seq, const uint8_t *body, size_t body_len,
+                      uint8_t *out, size_t cap);
+
+/* --- Receiving ---------------------------------------------------------- */
+
+/* Byte-at-a-time, because that is what arrives.
+ *
+ * A packet transport can hand whole frames over, but a byte stream cannot, and
+ * writing the parser twice is how the two drift. The packet path just feeds the
+ * bytes in a loop. */
+typedef struct {
+    uint8_t  buf[RID_LINK_FRAME_MAX];
+    size_t   n;
+    bool     overrun;   /* the frame in progress went past the buffer */
+    uint32_t bad_crc;   /* counters, because a link that degrades silently */
+    uint32_t bad_cobs;  /* is the one nobody notices until it is dead */
+    uint32_t bad_ver;
+    uint32_t overruns;
+    uint32_t frames;
+} rid_link_rx_t;
+
+void rid_link_rx_init(rid_link_rx_t *rx);
+
+/* Feed one byte. Returns true when a complete, valid frame has just been
+ * decoded, and fills `hdr` and `body`.
+ *
+ * `body` must have room for RID_LINK_PAYLOAD_MAX. A false return is the normal
+ * case (mid-frame) and is not an error; the counters distinguish "still
+ * arriving" from "arrived broken". */
+bool rid_link_rx_byte(rid_link_rx_t *rx, uint8_t byte,
+                      rid_link_hdr_t *hdr, uint8_t *body);
+
+#ifdef __cplusplus
+}
+#endif

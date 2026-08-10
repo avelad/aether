@@ -47,7 +47,7 @@ Phase 7.
 | 5 · Remote ID + C6 | 🟠 **half** | The whole co-processor half — see below |
 | 6 · Meshtastic | 🟠 M0, M1, M3, M4, M5 done | Colour emoji OS-wide; protocol stack, configuration, the app and the Maps layer all host-tested and on screen. **M2 (the radio) needs the board**, and M1's gate and M4's sending both wait on it — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
 | 7 · Hardware integration | ⛔ cannot start | The board |
-| 8 · AIR target | ⛔ blocked | LILYGO has not published the driver |
+| 8 · AIR target | 🟠 unblocked, not started | The vendored driver supports AIR and the target builds; the board, the AIR sensors and the C5 sniffer remain |
 | C1 · Generate QR | ✅ done | — |
 | C2 · Read QR | ✅ **done** | 164 of 165 corpus images through the RGB565 path. Gallery and camera preview both read |
 | C3 · Contacts | ✅ **done** | vCard 2.1/3.0/4.0 in, 3.0 out, unmodelled properties survive. MECARD to share |
@@ -67,11 +67,11 @@ The P4 side is done and the co-processor side does not exist.
 | Radio policy — five toggles, C6 exclusion, airplane mode, app gating | ✅ built |
 | `svc_trackers` — unwanted-tracker watch | ✅ host-tested |
 | Settings' Wi-Fi network list and info screen | ✅ built |
-| **`rid_link`** — COBS + CRC16 over SDIO | ⛔ does not exist |
+| **`rid_link`** — COBS + CRC16 over SDIO | 🟡 **framing built and host-tested**, ASan-clean. Frame codec, header, the message-type table (including BLE/Wi-Fi observations and the reserved request/response class) and a streaming receiver with error counters. **Left: the SDIO binding, the message body layouts, and the C6 that speaks it** |
 | **`coproc/firmware-c6`** — the sniffer itself | ⛔ does not exist |
 | **Boot-time mode negotiation** ([analysis](PHASE5-ANALYSIS.md) §1.1) | ⛔ designed, not built |
 | **Joining a Wi-Fi network** ([analysis](PHASE5-WIFI-JOIN.md)) | ⛔ specified, not built |
-| `nvs_keys` partition + NVS encryption | ⛔ **decided**, not done — wanted before any device holds data |
+| `nvs_keys` partition + NVS encryption | 🟡 **partition reserved, encryption off.** It sits in alignment padding, so `factory` never has to move later. Both key-protection schemes burn eFuses irreversibly and need a board and a person — [ARCHITECTURE §7.8](ARCHITECTURE.md) |
 | `svc_net` generalised to two backends | ⛔ still Ethernet-only |
 | Vendor naming — IEEE OUI and Bluetooth SIG lookups | ✅ built (`vendor_db`); the data is fetched, not shipped |
 | `app_ble` per-type detail screens (8), filters, identity cache | ⛔ blocked on `scan_dev_t` — see below |
@@ -107,9 +107,9 @@ Stand up the project on the base T-Display-P4 and prove the two-target build wor
 - Bring up: display (MIPI-DSI) + LVGL + touch, backlight PWM, SD mount, power/PMIC + fuel gauge,
   I2C bus scan.
 - Multi-target selection wired to the driver's Kconfig choice. **Base target builds**; the **AIR
-  target **now builds** (`build_t_display_p4_air/aether.bin`, 2.5 MB) — the driver deps it needed are
+  target **now builds** (`build_t_display_p4_air/aether.bin`, 2.7 MB) — the driver deps it needed are
   vendored as submodules under `libraries/`. It has never run on hardware, and `board/` still returns
-  nothing for the AIR magnetometer and IMU (`TODO(phase8)`). Linking is not working.
+  nothing for the AIR magnetometer, IMU and audio codec (`TODO(phase8)` at board.cpp:308, :328, :338).
 
 > ### The driver: pinned to a `main` commit, vendored as submodules
 >
@@ -674,13 +674,16 @@ be answered without hardware.
   neither.
 - Power budget and a soak run.
 
-## Phase 8 — T-Display-P4-AIR  ⛔ blocked on the public driver · ⚙️ 🟠
+## Phase 8 — T-Display-P4-AIR  ⚙️ 🟠 · no longer blocked on the driver
 
-Deferred to the end: the public LILYGO driver (v2.1.0) **does not support the AIR target** (its
-manifest wires bus drivers only for `T_DISPLAY_P4`), and the AIR peripherals need `usp_*` /
-`stsw-st25rfal002` components that **aren't published yet** (ARCHITECTURE §2.2). Start this phase
-once LILYGO releases a driver that supports AIR (see the driver-version watch in §2.2 / PHASE0.md).
-Aether's `board/` already has the AIR code path; it compiles once the driver supports it.
+**The driver blocker is gone.** It was real of the published v2.1.0, whose manifest wired bus
+drivers only for `T_DISPLAY_P4`. The commit now vendored under `libraries/`
+([`2a039bd`](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/commit/2a039bda881b8ec07b15ae3d6b39134af4b5a65e),
+v2.1.1) supports AIR, and the `usp_*` / `stsw-st25rfal002` components it needs are vendored beside
+it as submodules. **The AIR target builds and links** — `build_t_display_p4_air/aether.bin`,
+2.7 MB, 74% of the app partition free.
+
+What remains is hardware and the peripherals nobody has wired yet, not a missing driver.
 
 - Complete AIR bring-up in `board/` (LR1121, GNSS, QMC6310N/BHI260AP, ES8389, AXP517).
 - **C5 sniffer** (`coproc/firmware-c5`) for Remote ID on AIR (dual-band).
@@ -695,7 +698,7 @@ card UID; IR learns and replays a remote button.
 
 ---
 
-## C · Codes, and the apps they feed  ⛔ not started
+## C · Codes, and the apps they feed  ✅ all four rounds done
 
 Four rounds, agreed 2026-08-03. Reading and writing 2D codes, and the two
 personal-data apps that make a scanned code worth something.
@@ -1142,8 +1145,10 @@ it for "connect".
   > `svc_scan`, `app_ble` (list, detail, sort) and `app_wifi` (four views).
   > **The feed is synthetic and every screen says so** — there is no C6 firmware,
   > no SDIO link and no board, so nothing here has seen a real advertisement.
-  > Still to come: filters, the identity cache, `svc_trackers` and the alert, and
-  > then everything that needs hardware.
+  > `svc_trackers` and its alert are **built** — host-tested, and the story
+  > asserts the watch is running. Still to come: filters, the identity cache,
+  > the decoded per-kind payload `app_ble`'s detail screens need, and then
+  > everything that needs hardware.
 
 - **A "Red" app — who is on this network. Analysed, viable, not committed.**
   A host list for the LAN: address, name, MAC, vendor, round-trip time, and how

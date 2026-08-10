@@ -22,12 +22,22 @@
 # power-fail-safe by design. Changing the subtype re-formats the partition, which
 # cost nothing here: it had never been mounted, so there was nothing in it.
 #
-# App partitions must start on a 64 KB boundary, so 0x2A000..0x30000 (24 KB) is
-# unavoidable alignment padding. Everything else is allocated: the table ends
-# exactly at 0x1000000.
+# App partitions must start on a 64 KB boundary, so 0x2A000..0x30000 (24 KB) was
+# unavoidable alignment padding; `nvs_keys` now uses 4 KB of it and costs nothing.
+# Everything else is allocated: the table ends exactly at 0x1000000.
 #
-# Name,     Type, SubType,  Offset,    Size
+# `nvs_keys` is RESERVED, NOT YET USED. NVS is unencrypted today. Reserving the
+# partition now is free — it lives in padding — and turning it on later without
+# it would move `factory`, which means a full reflash of a device that has data
+# on it. That is the whole reason the space is claimed before the decision.
+#
+# Enabling encryption is a HARDWARE decision and cannot be flipped from here:
+# CONFIG_NVS_ENCRYPTION needs one of two key-protection schemes, and both burn
+# eFuses irreversibly on the first boot that uses them. See ARCHITECTURE §7.8.
+#
+# Name,     Type, SubType,  Offset,    Size,      Flags
 nvs,        data, nvs,      0x9000,    0x20000,
 phy_init,   data, phy,      0x29000,   0x1000,
+nvs_keys,   data, nvs_keys, 0x2A000,   0x1000,    encrypted
 factory,    app,  factory,  0x30000,   0xA00000,
 storage,    data, littlefs, 0xA30000,  0x5D0000,

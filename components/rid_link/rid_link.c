@@ -1,0 +1,199 @@
+#include "rid_link.h"
+
+#include <string.h>
+
+/* ==========================================================================
+ * CRC-16/CCITT-FALSE.
+ *
+ * Bitwise rather than table-driven: a 512-byte table to save microseconds on a
+ * 250-byte frame that arrives a few times a second is the wrong trade on a chip
+ * where RAM is the scarce thing. If profiling ever disagrees, the table version
+ * must reproduce these test vectors exactly.
+ * ========================================================================== */
+uint16_t rid_link_crc16(const uint8_t *data, size_t len)
+{
+    uint16_t crc = 0xFFFF;
+    if (data == NULL) return crc;
+    for (size_t i = 0; i < len; i++) {
+        crc ^= (uint16_t)data[i] << 8;
+        for (int b = 0; b < 8; b++)
+            crc = (crc & 0x8000) ? (uint16_t)((crc << 1) ^ 0x1021) : (uint16_t)(crc << 1);
+    }
+    return crc;
+}
+
+/* ==========================================================================
+ * COBS.
+ *
+ * The code byte says how far to the next zero. A run of 254 non-zero bytes is
+ * the special case: it emits 0xFF and starts a new group WITHOUT consuming a
+ * zero from the input, which is the part everyone gets wrong first.
+ * ========================================================================== */
+size_t rid_link_cobs_encode(const uint8_t *in, size_t len, uint8_t *out, size_t cap)
+{
+    if (in == NULL || out == NULL || cap == 0) return 0;
+
+    size_t  read = 0, write = 1;   /* write starts at 1: [0] is the first code */
+    size_t  code_at = 0;
+    uint8_t code = 1;
+
+    while (read < len) {
+        if (in[read] == 0) {
+            if (code_at >= cap) return 0;
+            out[code_at] = code;
+            code_at = write++;
+            code = 1;
+            read++;
+        } else {
+            if (write >= cap) return 0;
+            out[write++] = in[read++];
+            code++;
+            if (code == 0xFF && read < len) {
+                /* Group full and there is more to come: close it and open
+                 * another, without eating an input byte.
+                 *
+                 * `read < len` is the whole subtlety. The reference
+                 * implementation everyone copies omits it and emits a trailing
+                 * empty group, so 254 non-zero bytes come out as 256 rather
+                 * than the 255 in the paper's own table (example 6). Both
+                 * decode, but only one matches the published vectors, and the
+                 * two chips have to agree with something written down. */
+                if (code_at >= cap) return 0;
+                out[code_at] = code;
+                code_at = write++;
+                code = 1;
+            }
+        }
+    }
+    if (code_at >= cap) return 0;
+    out[code_at] = code;
+    return write;
+}
+
+size_t rid_link_cobs_decode(const uint8_t *in, size_t len, uint8_t *out, size_t cap)
+{
+    if (in == NULL || out == NULL || len == 0) return 0;
+
+    size_t read = 0, write = 0;
+    while (read < len) {
+        const uint8_t code = in[read];
+        /* A zero code byte cannot occur in valid COBS: the encoder never emits
+         * one. Seeing it means corruption, or a delimiter that leaked into the
+         * payload. */
+        if (code == 0) return 0;
+        /* The run must fit in what is left. Without this check a truncated
+         * frame reads off the end of the input — the classic COBS bug, and the
+         * one a fuzzer finds in seconds. */
+        if (read + code > len) return 0;
+        read++;
+
+        for (uint8_t i = 1; i < code; i++) {
+            /* Valid COBS output contains no zero ANYWHERE, not just in the code
+             * bytes — that is the entire property the delimiter relies on. A
+             * zero here is corruption, and decoding it into the payload would
+             * hand the caller bytes nobody sent. */
+            if (in[read] == 0) return 0;
+            if (write >= cap) return 0;
+            out[write++] = in[read++];
+        }
+        /* A group shorter than 0xFF stood for a zero in the original — except
+         * at the very end, where there is nothing after it. */
+        if (code != 0xFF && read < len) {
+            if (write >= cap) return 0;
+            out[write++] = 0;
+        }
+    }
+    return write;
+}
+
+/* ==========================================================================
+ * Frames
+ * ========================================================================== */
+size_t rid_link_frame(uint8_t type, uint8_t seq, const uint8_t *body, size_t body_len,
+                      uint8_t *out, size_t cap)
+{
+    if (out == NULL) return 0;
+    if (body_len > 0 && body == NULL) return 0;
+    if (body_len > RID_LINK_PAYLOAD_MAX - RID_LINK_HDR_LEN - 2) return 0;
+
+    uint8_t raw[RID_LINK_PAYLOAD_MAX];
+    raw[0] = RID_LINK_VERSION;
+    raw[1] = type;
+    raw[2] = seq;
+    raw[3] = (uint8_t)body_len;
+    if (body_len) memcpy(raw + RID_LINK_HDR_LEN, body, body_len);
+
+    /* The CRC covers the header too. Covering only the body would let a
+     * corrupted length through, and the length is what says where the body
+     * ends. */
+    const size_t n = RID_LINK_HDR_LEN + body_len;
+    const uint16_t crc = rid_link_crc16(raw, n);
+    raw[n]     = (uint8_t)(crc >> 8);
+    raw[n + 1] = (uint8_t)(crc & 0xFF);
+
+    const size_t enc = rid_link_cobs_encode(raw, n + 2, out, cap ? cap - 1 : 0);
+    if (enc == 0) return 0;
+    out[enc] = 0x00;              /* the delimiter COBS guarantees is unique */
+    return enc + 1;
+}
+
+/* ==========================================================================
+ * Receiving
+ * ========================================================================== */
+void rid_link_rx_init(rid_link_rx_t *rx)
+{
+    if (rx != NULL) memset(rx, 0, sizeof *rx);
+}
+
+bool rid_link_rx_byte(rid_link_rx_t *rx, uint8_t byte,
+                      rid_link_hdr_t *hdr, uint8_t *body)
+{
+    if (rx == NULL || hdr == NULL || body == NULL) return false;
+
+    if (byte != 0x00) {
+        if (rx->n < sizeof rx->buf) {
+            rx->buf[rx->n++] = byte;
+        } else {
+            /* Remember it rather than resetting here. Resetting mid-frame would
+             * treat the REST of an over-long frame as the start of a new one,
+             * and then its delimiter would end a frame nobody sent. */
+            rx->overrun = true;
+        }
+        return false;
+    }
+
+    /* A delimiter: whatever we have is a candidate frame. */
+    const size_t n = rx->n;
+    const bool over = rx->overrun;
+    rx->n = 0;
+    rx->overrun = false;
+
+    if (over)  { rx->overruns++; return false; }
+    if (n == 0) return false;      /* back-to-back delimiters, or idle line */
+
+    uint8_t raw[RID_LINK_FRAME_MAX];
+    const size_t dec = rid_link_cobs_decode(rx->buf, n, raw, sizeof raw);
+    if (dec < RID_LINK_HDR_LEN + 2) { rx->bad_cobs++; return false; }
+
+    const size_t payload = dec - 2;
+    const uint16_t want = (uint16_t)((uint16_t)raw[payload] << 8 | raw[payload + 1]);
+    if (rid_link_crc16(raw, payload) != want) { rx->bad_crc++; return false; }
+
+    /* Version before fields. A frame from a co-processor flashed at a different
+     * time must be refused, not read at the wrong offsets. */
+    if (raw[0] != RID_LINK_VERSION) { rx->bad_ver++; return false; }
+
+    const uint8_t len = raw[3];
+    /* The declared length has to match what actually arrived. The CRC already
+     * makes disagreement improbable, but "improbable" is not the same as
+     * "cannot", and this is the field that decides how many bytes get copied. */
+    if ((size_t)len + RID_LINK_HDR_LEN != payload) { rx->bad_cobs++; return false; }
+
+    hdr->version = raw[0];
+    hdr->type    = raw[1];
+    hdr->seq     = raw[2];
+    hdr->len     = len;
+    if (len) memcpy(body, raw + RID_LINK_HDR_LEN, len);
+    rx->frames++;
+    return true;
+}

@@ -469,6 +469,37 @@ partition and a single app partition — no dual-OTA slots are needed without ne
 path that clears settings is the **factory reset** in Settings (NVS only; SD is never wiped). The
 co-processor (C6/C5) is flashed separately over its own link (§8).
 
+### 7.8 NVS encryption — reserved, deliberately not enabled
+
+**NVS is not encrypted today**, and turning it on is not a configuration flag we
+can flip from a laptop. The reasoning, from ESP-IDF 5.5.4's own Kconfig rather
+than from memory:
+
+`CONFIG_NVS_ENCRYPTION` needs one of two key-protection schemes, and **both burn
+eFuses irreversibly** on the first boot that uses them:
+
+| Scheme | What it needs | Cost |
+|---|---|---|
+| `NVS_SEC_KEY_PROTECT_USING_FLASH_ENC` (default) | `CONFIG_SECURE_FLASH_ENC_ENABLED` plus a separate `nvs_keys` partition, which flash encryption then encrypts | Flash encryption is permanent. A device with it on cannot be given plaintext firmware again over the cable, and §7.7's whole update story is a cable |
+| `NVS_SEC_KEY_PROTECT_USING_HMAC` | An eFuse block key with purpose `HMAC_UP`. The ESP32-P4 has the HMAC peripheral (`SOC_HMAC_SUPPORTED`), so this one does **not** require flash encryption | Burns one of six eFuse key blocks, permanently |
+
+**Enabling NVS encryption without either would be theatre**: the keys partition
+would sit in plaintext next to the data it protects. That is worse than not
+claiming encryption, because a status line saying "encrypted" is something
+somebody trusts.
+
+**What is done now:** the `nvs_keys` partition is **reserved** in the 24 KB of
+alignment padding between `phy_init` and `factory`. It costs nothing — `factory`
+and `storage` do not move — and it means the decision, when it is taken on a real
+board, does not also mean relocating the app partition and reflashing a device
+that already holds someone's data.
+
+**What has to be decided on hardware, and by a person, not by this document:**
+which scheme, and whether the device's threat model justifies a permanent eFuse
+burn at all. The data at stake is settings, saved Wi-Fi credentials, the
+Meshtastic channel PSKs and the lock PIN — the credentials are the part that
+argues for yes.
+
 ---
 
 ## 8. Remote ID service (`svc_rid`)

@@ -1,0 +1,334 @@
+/* Host test for the P4↔co-processor link: no SDIO, no C6, no board.
+ *
+ * The framing is the one piece of Phase 5 that can be finished and proven with
+ * neither chip present, and it is also the piece that is most expensive to get
+ * wrong: both firmwares have to agree bit for bit, and they are flashed
+ * separately.
+ *
+ * TWO FOREIGN VECTORS carry this file, and they are the only checks here that
+ * could catch a mistake made identically in the code and in the test:
+ *
+ *   - CRC-16/CCITT-FALSE over "123456789" is 0x29B1. That is the published
+ *     check value for the algorithm, not something derived from this code.
+ *   - The COBS encodings below are the canonical examples from the original
+ *     Cheshire & Baker paper's table, transcribed by hand.
+ *
+ * Everything else is round-trip and negative control. The negative controls are
+ * the point: a receiver that accepts a corrupted frame is worse than one that
+ * accepts nothing, because the aircraft it invents look exactly like real ones.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "rid_link.h"
+
+static int fails;
+
+#define CHECK(c, m) do { if (!(c)) { printf("  FAIL: %s\n", m); fails++; } } while (0)
+
+static void ieq(long got, long want, const char *msg)
+{
+    if (got != want) { printf("  FAIL: %s -> %ld, want %ld\n", msg, got, want); fails++; }
+}
+
+static void beq(const uint8_t *got, const uint8_t *want, size_t n, const char *msg)
+{
+    if (memcmp(got, want, n) != 0) {
+        printf("  FAIL: %s -> ", msg);
+        for (size_t i = 0; i < n; i++) printf("%02x ", got[i]);
+        printf("| want ");
+        for (size_t i = 0; i < n; i++) printf("%02x ", want[i]);
+        printf("\n");
+        fails++;
+    }
+}
+
+/* --- the published CRC check value -------------------------------------- */
+
+static void test_crc(void)
+{
+    printf("crc:\n");
+    const uint8_t check[] = "123456789";
+    ieq(rid_link_crc16(check, 9), 0x29B1,
+        "CRC-16/CCITT-FALSE published check value");
+
+    /* Not a vector, but the property that matters on a wire: a single flipped
+     * bit anywhere must change it. */
+    uint8_t a[] = {0x01, 0x02, 0x03, 0x04};
+    uint8_t b[] = {0x01, 0x02, 0x03, 0x05};
+    CHECK(rid_link_crc16(a, 4) != rid_link_crc16(b, 4), "one changed byte changes the CRC");
+
+    /* An empty message still has a defined CRC — the init value. A framer that
+     * special-cases zero length is a framer with an untested branch. */
+    ieq(rid_link_crc16(a, 0), 0xFFFF, "empty input is the init value");
+}
+
+/* --- the canonical COBS table ------------------------------------------- */
+
+static void cobs_case(const uint8_t *in, size_t n, const uint8_t *want, size_t wn,
+                      const char *name)
+{
+    uint8_t enc[512], dec[512];
+    const size_t e = rid_link_cobs_encode(in, n, enc, sizeof enc);
+    ieq((long)e, (long)wn, name);
+    if (e == wn) beq(enc, want, wn, name);
+
+    const size_t d = rid_link_cobs_decode(enc, e, dec, sizeof dec);
+    ieq((long)d, (long)n, "round trip length");
+    if (d == n && n) beq(dec, in, n, "round trip bytes");
+
+    /* The property the whole scheme rests on. If a zero survives encoding, the
+     * delimiter is not unique and every frame boundary is a guess. */
+    for (size_t i = 0; i < e; i++)
+        if (enc[i] == 0) { printf("  FAIL: %s emitted a zero at %zu\n", name, i); fails++; break; }
+}
+
+static void test_cobs_vectors(void)
+{
+    printf("cobs (paper's table):\n");
+
+    const uint8_t i1[] = {0x00};
+    const uint8_t o1[] = {0x01, 0x01};
+    cobs_case(i1, 1, o1, 2, "single zero");
+
+    const uint8_t i2[] = {0x00, 0x00};
+    const uint8_t o2[] = {0x01, 0x01, 0x01};
+    cobs_case(i2, 2, o2, 3, "two zeros");
+
+    const uint8_t i3[] = {0x11, 0x22, 0x00, 0x33};
+    const uint8_t o3[] = {0x03, 0x11, 0x22, 0x02, 0x33};
+    cobs_case(i3, 4, o3, 5, "zero in the middle");
+
+    const uint8_t i4[] = {0x11, 0x22, 0x33, 0x44};
+    const uint8_t o4[] = {0x05, 0x11, 0x22, 0x33, 0x44};
+    cobs_case(i4, 4, o4, 5, "no zeros at all");
+
+    const uint8_t i5[] = {0x11, 0x00, 0x00, 0x00};
+    const uint8_t o5[] = {0x02, 0x11, 0x01, 0x01, 0x01};
+    cobs_case(i5, 4, o5, 5, "trailing zeros");
+
+    /* The 254-byte group boundary — the branch that closes a full group without
+     * consuming an input byte. Encoders that skip it are correct for every
+     * short payload and wrong for exactly this one. */
+    uint8_t big[254], want[255];
+    for (int i = 0; i < 254; i++) big[i] = (uint8_t)(i + 1);
+    want[0] = 0xFF;
+    memcpy(want + 1, big, 254);
+    cobs_case(big, 254, want, 255, "254 non-zero bytes");
+
+    /* One past it, so a second group has to open. */
+    uint8_t big2[255], want2[257];
+    for (int i = 0; i < 255; i++) big2[i] = (uint8_t)(i + 1);
+    want2[0] = 0xFF;
+    memcpy(want2 + 1, big2, 254);
+    want2[255] = 0x02;
+    want2[256] = big2[254];
+    cobs_case(big2, 255, want2, 257, "255 non-zero bytes");
+}
+
+static void test_cobs_hostile(void)
+{
+    printf("cobs (refusals):\n");
+    uint8_t out[512];
+
+    /* A code byte pointing past the end. This is what a truncated frame looks
+     * like, and a decoder that trusts it reads off the buffer. Under ASan this
+     * check is the difference between a test and a demonstration. */
+    const uint8_t past[] = {0x05, 0x11, 0x22};
+    ieq((long)rid_link_cobs_decode(past, 3, out, sizeof out), 0, "code runs past the end");
+
+    /* A zero inside the payload cannot be valid: the encoder never emits one. */
+    const uint8_t zero[] = {0x03, 0x11, 0x00};
+    ieq((long)rid_link_cobs_decode(zero, 3, out, sizeof out), 0, "zero byte in COBS data");
+
+    /* Output that will not fit must be refused, not truncated. */
+    const uint8_t four[] = {0x05, 0x11, 0x22, 0x33, 0x44};
+    ieq((long)rid_link_cobs_decode(four, 5, out, 2), 0, "decode into too small a buffer");
+    ieq((long)rid_link_cobs_encode(four, 5, out, 3), 0, "encode into too small a buffer");
+}
+
+/* --- whole frames, a byte at a time ------------------------------------- */
+
+/* Push a buffer through the receiver and report how many frames came out. */
+static int feed(rid_link_rx_t *rx, const uint8_t *buf, size_t n,
+                rid_link_hdr_t *hdr, uint8_t *body)
+{
+    int got = 0;
+    for (size_t i = 0; i < n; i++)
+        if (rid_link_rx_byte(rx, buf[i], hdr, body)) got++;
+    return got;
+}
+
+static void test_frame_roundtrip(void)
+{
+    printf("frames:\n");
+    const uint8_t odid[] = {0x0D, 0x00, 0x11, 0x22, 0x33, 0x00, 0x00, 0xAF};
+    uint8_t frame[RID_LINK_FRAME_MAX];
+
+    const size_t n = rid_link_frame(RID_LINK_MSG_ODID, 7, odid, sizeof odid,
+                                    frame, sizeof frame);
+    CHECK(n > 0, "a frame was built");
+    ieq(frame[n - 1], 0x00, "frame ends with the delimiter");
+    for (size_t i = 0; i < n - 1; i++)
+        if (frame[i] == 0) { printf("  FAIL: zero inside the frame at %zu\n", i); fails++; break; }
+
+    rid_link_rx_t rx;
+    rid_link_hdr_t hdr;
+    uint8_t body[RID_LINK_PAYLOAD_MAX];
+    rid_link_rx_init(&rx);
+
+    ieq(feed(&rx, frame, n, &hdr, body), 1, "one frame in, one frame out");
+    ieq(hdr.version, RID_LINK_VERSION, "version");
+    ieq(hdr.type, RID_LINK_MSG_ODID, "type");
+    ieq(hdr.seq, 7, "seq");
+    ieq(hdr.len, sizeof odid, "length");
+    beq(body, odid, sizeof odid, "body survived the round trip");
+
+    /* A message with no body at all — MODE_GET is exactly that. */
+    const size_t z = rid_link_frame(RID_LINK_MSG_MODE_GET, 0, NULL, 0, frame, sizeof frame);
+    CHECK(z > 0, "an empty-bodied frame was built");
+    rid_link_rx_init(&rx);
+    ieq(feed(&rx, frame, z, &hdr, body), 1, "empty body decodes");
+    ieq(hdr.len, 0, "empty body has length 0");
+
+    /* And the largest one that fits, since that is the boundary the buffer
+     * sizes were chosen for. */
+    uint8_t max[RID_LINK_PAYLOAD_MAX - RID_LINK_HDR_LEN - 2];
+    for (size_t i = 0; i < sizeof max; i++) max[i] = (uint8_t)(i | 1);  /* no zeros */
+    const size_t m = rid_link_frame(RID_LINK_MSG_WIFI_OBS, 1, max, sizeof max,
+                                    frame, sizeof frame);
+    CHECK(m > 0, "the largest payload still fits in a frame");
+    rid_link_rx_init(&rx);
+    ieq(feed(&rx, frame, m, &hdr, body), 1, "largest payload decodes");
+    beq(body, max, sizeof max, "largest payload survived");
+
+    /* One byte more must be refused rather than silently truncated. */
+    uint8_t over[RID_LINK_PAYLOAD_MAX];
+    ieq((long)rid_link_frame(RID_LINK_MSG_WIFI_OBS, 1, over, sizeof max + 1,
+                             frame, sizeof frame), 0, "an over-long body is refused");
+}
+
+static void test_frame_refusals(void)
+{
+    printf("frames (refusals):\n");
+    const uint8_t body_in[] = {0xAA, 0xBB, 0xCC, 0xDD};
+    uint8_t frame[RID_LINK_FRAME_MAX];
+    rid_link_rx_t rx;
+    rid_link_hdr_t hdr;
+    uint8_t body[RID_LINK_PAYLOAD_MAX];
+
+    const size_t n = rid_link_frame(RID_LINK_MSG_BLE_OBS, 3, body_in, sizeof body_in,
+                                    frame, sizeof frame);
+
+    /* Corruption in the middle: the CRC must catch it. Flipping a bit rather
+     * than replacing a byte, because that is what a marginal wire does. */
+    for (size_t i = 0; i + 1 < n; i++) {
+        uint8_t bad[RID_LINK_FRAME_MAX];
+        memcpy(bad, frame, n);
+        bad[i] ^= 0x01;
+        if (bad[i] == 0) continue;          /* that would make it a delimiter */
+        rid_link_rx_init(&rx);
+        if (feed(&rx, bad, n, &hdr, body) != 0) {
+            printf("  FAIL: a frame with byte %zu corrupted was accepted\n", i);
+            fails++;
+        }
+    }
+    printf("  (every single-bit corruption refused)\n");
+
+    /* A frame from a co-processor speaking another version. */
+    uint8_t old[RID_LINK_FRAME_MAX];
+    {
+        uint8_t raw[16];
+        raw[0] = RID_LINK_VERSION + 1;
+        raw[1] = RID_LINK_MSG_ODID;
+        raw[2] = 0;
+        raw[3] = 2;
+        raw[4] = 0x11; raw[5] = 0x22;
+        const uint16_t crc = rid_link_crc16(raw, 6);
+        raw[6] = (uint8_t)(crc >> 8);
+        raw[7] = (uint8_t)(crc & 0xFF);
+        const size_t e = rid_link_cobs_encode(raw, 8, old, sizeof old - 1);
+        old[e] = 0;
+        rid_link_rx_init(&rx);
+        ieq(feed(&rx, old, e + 1, &hdr, body), 0, "a frame with a future version is refused");
+        ieq(rx.bad_ver, 1, "and counted as a version mismatch, not a CRC error");
+    }
+
+    /* A length field that disagrees with what arrived. The CRC is recomputed
+     * so it stays valid — this is the case a CRC alone does NOT catch, which is
+     * exactly why the check exists. */
+    {
+        uint8_t raw[16];
+        raw[0] = RID_LINK_VERSION;
+        raw[1] = RID_LINK_MSG_ODID;
+        raw[2] = 0;
+        raw[3] = 9;                     /* claims 9, carries 2 */
+        raw[4] = 0x11; raw[5] = 0x22;
+        const uint16_t crc = rid_link_crc16(raw, 6);
+        raw[6] = (uint8_t)(crc >> 8);
+        raw[7] = (uint8_t)(crc & 0xFF);
+        uint8_t lie[RID_LINK_FRAME_MAX];
+        const size_t e = rid_link_cobs_encode(raw, 8, lie, sizeof lie - 1);
+        lie[e] = 0;
+        rid_link_rx_init(&rx);
+        ieq(feed(&rx, lie, e + 1, &hdr, body), 0, "a lying length field is refused");
+    }
+
+    /* Noise, then good frames. A receiver that cannot resynchronise dies at the
+     * first glitch and stays dead — but resynchronisation happens ON a
+     * delimiter and nowhere else, so noise carrying none of its own MERGES with
+     * the frame behind it and costs exactly that one frame. That is the real
+     * contract and it is worth writing down: "one frame lost per burst of
+     * noise", not "no frames lost". */
+    {
+        rid_link_rx_init(&rx);
+        const uint8_t noise[] = {0x7F, 0x12, 0x99, 0xA0, 0x03};
+        feed(&rx, noise, sizeof noise, &hdr, body);
+        ieq(feed(&rx, frame, n, &hdr, body), 0, "noise swallows the frame it ran into");
+        ieq(feed(&rx, frame, n, &hdr, body), 1, "and the next one arrives");
+        ieq(hdr.seq, 3, "with the right contents");
+
+        /* Noise that does contain a delimiter costs nothing at all. */
+        rid_link_rx_init(&rx);
+        const uint8_t bounded[] = {0x7F, 0x12, 0x99, 0x00};
+        feed(&rx, bounded, sizeof bounded, &hdr, body);
+        ieq(feed(&rx, frame, n, &hdr, body), 1, "delimited noise costs no frame");
+    }
+
+    /* Back-to-back delimiters, which an idle line produces. Not an error and
+     * not a frame. */
+    {
+        rid_link_rx_init(&rx);
+        const uint8_t idle[] = {0x00, 0x00, 0x00};
+        ieq(feed(&rx, idle, sizeof idle, &hdr, body), 0, "idle delimiters yield nothing");
+        ieq(rx.bad_cobs, 0, "and are not counted as errors");
+        ieq(feed(&rx, frame, n, &hdr, body), 1, "a frame after idle still arrives");
+    }
+
+    /* A frame longer than the buffer. The next one must still be found: the
+     * failure mode being guarded against is treating the tail of an over-long
+     * frame as the head of the next. */
+    {
+        rid_link_rx_init(&rx);
+        uint8_t flood[RID_LINK_FRAME_MAX * 2];
+        memset(flood, 0x5A, sizeof flood);
+        ieq(feed(&rx, flood, sizeof flood, &hdr, body), 0, "an over-long frame yields nothing");
+        const uint8_t delim = 0;
+        rid_link_rx_byte(&rx, delim, &hdr, body);
+        ieq(rx.overruns, 1, "and is counted as an overrun");
+        ieq(feed(&rx, frame, n, &hdr, body), 1, "the frame after an overrun still arrives");
+    }
+}
+
+int main(void)
+{
+    test_crc();
+    test_cobs_vectors();
+    test_cobs_hostile();
+    test_frame_roundtrip();
+    test_frame_refusals();
+
+    if (fails) { printf("%d FAILED\n", fails); return 1; }
+    printf("rid_link: all pass\n");
+    return 0;
+}
