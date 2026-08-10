@@ -23,6 +23,10 @@ const mesh_preset_t mesh_presets[] = {
     {"MediumSlow",       250000,   10,  5,  0,   false},
     {"LongFast",         250000,   11,  5,  0,   false},  /* Meshtastic's default */
     {"LongMod",          125000,   11,  8,  0,   false},  /* the firmware's own name */
+    /* LONG_SLOW = 1 is marked [deprecated = true] in config.proto, but
+     * modemPresetToParams() still carries its case, so a node configured with it
+     * still interoperates. Kept for that reason and no other — do not offer it
+     * as a suggestion. */
     {"LongSlow",         125000,   12,  8,  0,   false},
 
     /* The Spanish community configuration. Not a Meshtastic preset — it is

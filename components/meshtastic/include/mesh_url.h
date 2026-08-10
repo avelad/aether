@@ -1,0 +1,82 @@
+/*
+ * Channel URLs — the thing behind a Meshtastic QR code.
+ *
+ *     https://meshtastic.org/e/#<base64url of a ChannelSet protobuf>
+ *
+ * This is the best-value integration in the phase: the camera already reads QR
+ * codes (C2) and we already generate them (C1), so joining somebody's channel
+ * is a decode away and sharing ours is an encode.
+ *
+ * WHAT A CHANNEL URL ACTUALLY CONTAINS, and it is more than people expect:
+ * every channel's NAME and its PSK, plus the whole LoRa configuration — preset,
+ * region, hop limit, frequency slot. That is why sharing one is not like
+ * sharing a network name. Whoever photographs the code is in the channel and
+ * can read everything on it. The sharing screen has to say so on the screen.
+ *
+ * Field numbers are pinned against meshtastic/protobufs v2.7.26:
+ *   ChannelSet      1 repeated ChannelSettings, 2 Config.LoRaConfig
+ *   ChannelSettings 2 psk, 3 name, 4 id, 5 uplink, 6 downlink, 7 module
+ *   LoRaConfig      1 use_preset, 2 modem_preset, 3 bandwidth, 4 spread_factor,
+ *                   5 coding_rate, 7 region, 8 hop_limit, 11 channel_num,
+ *                   14 override_frequency
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "mesh_config.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define MESH_URL_PREFIX "https://meshtastic.org/e/#"
+
+/* Longest URL we will build or accept. Eight channels with 32-byte keys and
+ * 11-byte names, base64'd, plus the LoRa config and the prefix. */
+#define MESH_URL_MAX 512
+
+/* What a decoded URL yielded. Channels are in the order they appeared, which is
+ * the order the sender had them in — slot 0 is their PRIMARY. */
+typedef struct {
+    mesh_channel_t channels[MESH_CHANNEL_SLOTS];
+    int            channel_count;
+
+    /* From the LoRaConfig, when present. `has_lora` is false for a URL that
+     * carried channels only, in which case none of these mean anything and the
+     * receiver keeps its own radio settings. */
+    bool     has_lora;
+    bool     use_preset;
+    uint32_t modem_preset;      /* the raw enum; mesh_url_preset_name() maps it */
+    uint32_t bandwidth_khz;     /* only when use_preset is false */
+    uint8_t  spread_factor;
+    uint8_t  coding_rate;
+    uint32_t region;            /* RegionCode; 3 is EU_868 */
+    uint8_t  hop_limit;
+    uint8_t  slot;              /* channel_num, 1-based as the firmware stores it */
+    float    override_freq_mhz; /* 0 when not overridden */
+} mesh_url_t;
+
+/* Decode a channel URL. Accepts the full https:// form and a bare fragment,
+ * because a QR code sometimes carries one and sometimes the other, and both
+ * mean the same thing.
+ *
+ * Returns false on anything malformed. A URL is somebody else's data arriving
+ * through a camera, so this refuses rather than salvages: a half-parsed channel
+ * would join the wrong thing silently. */
+bool mesh_url_decode(const char *url, mesh_url_t *out);
+
+/* Build a URL that shares `cfg`'s channels and radio settings. Returns the
+ * length written, or 0 if it did not fit — never a truncated URL, which would
+ * scan cleanly and decode to the wrong channel. */
+size_t mesh_url_encode(const mesh_config_t *cfg, char *out, size_t cap);
+
+/* Our preset table's name for a ModemPreset enum value, or NULL if we do not
+ * carry that preset. NULL is the honest answer for a link built on a preset
+ * this device cannot use — the two 500 kHz ones cannot work in EU868 at all. */
+const char *mesh_url_preset_name(uint32_t modem_preset);
+
+#ifdef __cplusplus
+}
+#endif

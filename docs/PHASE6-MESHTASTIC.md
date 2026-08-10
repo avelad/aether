@@ -202,7 +202,7 @@ half of it. Meshtastic is not "text over LoRa".
 | Feature | Why it earns its place |
 |---|---|
 | Primary + secondary channels (8 slots) | The mesh has them; a client that only does channel 0 cannot join a group |
-| **Join / share a channel by QR** | The `meshtastic.org/e/#…` link is base64 protobuf — **we already have the reader (C2) and the generator (C1)**. Best-value integration in the phase |
+| **Join / share a channel by QR** | The `meshtastic.org/e/#…` link is base64url protobuf — **we already have the reader (C2) and the generator (C1)**. Best-value integration in the phase. **Codec done** (`mesh_url.c`); what remains is the two screens |
 | Text on a channel | The point |
 | **Direct messages** | Addressed to a node number instead of broadcast. Works **without PKC** |
 | Acknowledgements and retries | `want_ack`; a message with no ack must say so rather than look sent |
@@ -485,7 +485,7 @@ at all.
 | **M0** | ✅ **Done.** Colour emoji set, `lv_imgfont` binding, picker on the keyboard's `USER_2` page | A note shows ❤️ as one glyph, 👍🏽 as 👍, and an emoji we do not carry as a box |
 | **M1** | 🟢 **code complete, gate open.** The `mesh_phy` seam, the header, PSK expansion, channel hash, the nonce, the cipher, the `Data` codec, whole-frame build/parse and the flood router — all host-tested. The NodeDB moves to M4, where the node list it feeds is built. **The gate still needs captured packets** (see below) | **Host**: decrypt and decode known-good captured packets; round-trip a text message through the encode path |
 | **M2** | `mesh_phy_sx1262` on `InitSx1262()` + Semtech's `sx126x_*`, duty-cycle accounting from `sx126x_get_lora_time_on_air_in_ms`, config applied | **Hardware**: exchange text with a stock Meshtastic node on SFNarrow |
-| **M3** | 🟠 **in progress.** Done: the preset table, persisted config, node identity from the MAC, and the radio screen (region, preset with derived parameters, hop limit, TX power, role, position broadcasting) — **the reboot half of the gate is met**. Left: channels, join/share by QR | Config survives a reboot ✅; a scanned channel QR joins the right slot without touching the primary |
+| **M3** | 🟠 **in progress.** Done: the preset table, persisted config, node identity from the MAC, and the radio screen (region, preset with derived parameters, hop limit, TX power, role, position broadcasting) — **the reboot half of the gate is met**. Left: the channels screen and wiring the QR to the camera — the URL codec itself is done | Config survives a reboot ✅; a scanned channel QR joins the right slot without touching the primary |
 | **M4** | The app: conversations, channel threads, direct messages, node list, node detail, telemetry | A message with no ack is visibly unacknowledged |
 | **M5** | Maps: mesh node layer and the layers button | A layer switched off stops being drawn and changes nothing about the radio |
 

@@ -1,0 +1,231 @@
+/*
+ * Channel URLs.
+ *
+ * The decode side is checked against a byte string built by hand from the
+ * protobuf spec and the field numbers in meshtastic/protobufs v2.7.26 — not
+ * against our own encoder. This is data arriving through a camera from somebody
+ * else's device, so "we agree with ourselves" is worth nothing.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "mesh_url.h"
+
+static int fails;
+
+#define CHECK(cond, ...)                                                      \
+    do {                                                                      \
+        if (!(cond)) {                                                        \
+            printf("  FAIL %s:%d: ", __FILE__, __LINE__);                     \
+            printf(__VA_ARGS__);                                              \
+            printf("\n");                                                     \
+            fails++;                                                          \
+        }                                                                     \
+    } while (0)
+
+/* base64url, unpadded — what the encoder emits and what the tests below feed
+ * back in. Written here too so a bug in the codec's own base64 cannot hide by
+ * being symmetric. */
+static const char *B64U =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+static void to_url(const uint8_t *blob, size_t n, char *out)
+{
+    size_t o = 0;
+    strcpy(out, MESH_URL_PREFIX);
+    o = strlen(out);
+    uint32_t acc = 0;
+    int bits = 0;
+    for (size_t i = 0; i < n; i++) {
+        acc = (acc << 8) | blob[i];
+        bits += 8;
+        while (bits >= 6) { bits -= 6; out[o++] = B64U[(acc >> bits) & 0x3F]; }
+    }
+    if (bits) out[o++] = B64U[(acc << (6 - bits)) & 0x3F];
+    out[o] = '\0';
+}
+
+/* A ChannelSet with one channel (PSK "AQ==", no name) and a LoRaConfig saying
+ * use_preset with LONG_FAST on EU_868. Every byte hand-computed:
+ *
+ *   field 1 (channel), bytes: 0x0A len
+ *     field 2 (psk), bytes:   0x12 0x01 0x01
+ *   field 2 (lora), bytes:    0x12 len
+ *     field 1 use_preset=1:   0x08 0x01
+ *     field 7 region=3:       0x38 0x03
+ */
+static void test_decode_hand_built(void)
+{
+    printf("url: a hand-built ChannelSet decodes\n");
+
+    const uint8_t blob[] = {
+        0x0A, 0x03, 0x12, 0x01, 0x01,
+        0x12, 0x04, 0x08, 0x01, 0x38, 0x03,
+    };
+    char url[MESH_URL_MAX];
+    to_url(blob, sizeof blob, url);
+
+    mesh_url_t u;
+    CHECK(mesh_url_decode(url, &u), "decode failed for %s", url);
+    CHECK(u.channel_count == 1, "channel count %d", u.channel_count);
+    CHECK(u.channels[0].psk_len == 1 && u.channels[0].psk[0] == 0x01,
+          "the PSK did not survive");
+    CHECK(u.channels[0].key_len == 16, "PSK index 1 should expand to AES-128");
+    CHECK(u.channels[0].name[0] == '\0', "the name should be empty");
+    CHECK(u.has_lora && u.use_preset, "the LoRa config was not read");
+    CHECK(u.region == 3, "region %u, expected 3 (EU_868)", u.region);
+    CHECK(u.modem_preset == 0, "preset %u, expected 0 (LONG_FAST)", u.modem_preset);
+
+    /* An empty channel name hashes the SENDER's preset, not ours. */
+    CHECK(strcmp(mesh_channel_effective_name(&u.channels[0]), "LongFast") == 0,
+          "an unnamed channel should resolve to the sender's preset, got \"%s\"",
+          mesh_channel_effective_name(&u.channels[0]));
+
+    /* A bare fragment means the same thing — a QR carries either form. */
+    const char *frag = strchr(url, '#') + 1;
+    mesh_url_t v;
+    CHECK(mesh_url_decode(frag, &v), "a bare fragment was refused");
+    CHECK(v.channel_count == 1 && v.channels[0].hash == u.channels[0].hash,
+          "the fragment decoded differently from the full URL");
+}
+
+static void test_named_channel(void)
+{
+    printf("url: a named channel with a real key\n");
+
+    /* field 1 len 21:
+     *   field 2 psk, 16 bytes of 0x41..0x50
+     *   field 3 name "Ruta"  */
+    uint8_t blob[64];
+    size_t o = 0;
+    blob[o++] = 0x0A; blob[o++] = 0x18;
+    blob[o++] = 0x12; blob[o++] = 0x10;
+    for (int i = 0; i < 16; i++) blob[o++] = (uint8_t)(0x41 + i);
+    blob[o++] = 0x1A; blob[o++] = 0x04;
+    memcpy(blob + o, "Ruta", 4); o += 4;
+
+    char url[MESH_URL_MAX];
+    to_url(blob, o, url);
+
+    mesh_url_t u;
+    CHECK(mesh_url_decode(url, &u), "decode failed");
+    CHECK(u.channel_count == 1, "channel count %d", u.channel_count);
+    CHECK(strcmp(u.channels[0].name, "Ruta") == 0, "name \"%s\"", u.channels[0].name);
+    CHECK(u.channels[0].psk_len == 16, "psk len %zu", u.channels[0].psk_len);
+    CHECK(u.channels[0].psk[0] == 0x41 && u.channels[0].psk[15] == 0x50,
+          "the key bytes did not survive");
+    CHECK(!u.has_lora, "there was no LoRa config in this URL");
+    /* With no LoRa config there is no sender preset, so a NAMED channel is
+     * unaffected — it hashes its own name. */
+    CHECK(u.channels[0].hash ==
+          mesh_channel_hash("Ruta", u.channels[0].key, u.channels[0].key_len),
+          "a named channel hashed something other than its name");
+}
+
+static void test_round_trip(void)
+{
+    printf("url: our own config shares and comes back\n");
+
+    mesh_config_t cfg;
+    mesh_config_defaults(&cfg, 0x5A111D02u);
+    snprintf(cfg.preset, sizeof cfg.preset, "%s", "SFNarrow");
+    cfg.slot = 4;
+    cfg.hop_limit = 5;
+    cfg.channels[1].enabled = true;
+    snprintf(cfg.channels[1].name, sizeof cfg.channels[1].name, "%s", "Ruta");
+    for (int i = 0; i < 16; i++) cfg.channels[1].psk[i] = (uint8_t)(0x20 + i);
+    cfg.channels[1].psk_len = 16;
+    mesh_config_reprepare(&cfg);
+
+    char url[MESH_URL_MAX];
+    const size_t n = mesh_url_encode(&cfg, url, sizeof url);
+    CHECK(n > 0, "encode produced nothing");
+    CHECK(strncmp(url, MESH_URL_PREFIX, strlen(MESH_URL_PREFIX)) == 0,
+          "the URL does not start with the Meshtastic prefix");
+    /* base64url must not contain the standard alphabet's + or / or padding,
+     * which would break the moment somebody put the link in a query string.
+     * Checked on the FRAGMENT only — the prefix legitimately contains slashes. */
+    for (const char *p = strchr(url, '#') + 1; *p; p++) {
+        CHECK(*p != '+' && *p != '/' && *p != '=',
+              "the fragment is not url-safe: found '%c'", *p);
+    }
+
+    mesh_url_t u;
+    CHECK(mesh_url_decode(url, &u), "our own URL did not decode");
+    CHECK(u.channel_count == 2, "channel count %d, expected 2", u.channel_count);
+    CHECK(u.channels[1].psk_len == 16 &&
+          memcmp(u.channels[1].psk, cfg.channels[1].psk, 16) == 0,
+          "the second channel's key did not survive");
+    CHECK(strcmp(u.channels[1].name, "Ruta") == 0, "the second channel's name");
+    CHECK(u.hop_limit == 5, "hop limit %u", u.hop_limit);
+    CHECK(u.slot == 4, "slot %u", u.slot);
+    CHECK(u.region == 3, "region %u", u.region);
+}
+
+/* The 500 kHz presets exist in the enum and cannot work here. A link built on
+ * one must be RECOGNISED and refused with a reason, not silently misread as
+ * something else. */
+static void test_preset_we_cannot_run(void)
+{
+    printf("url: a preset this region cannot use is named, not guessed\n");
+
+    CHECK(mesh_url_preset_name(0) != NULL, "LONG_FAST should map");
+    CHECK(strcmp(mesh_url_preset_name(0), "LongFast") == 0, "LONG_FAST name");
+    CHECK(strcmp(mesh_url_preset_name(7), "LongMod") == 0,
+          "LONG_MODERATE should map to the firmware's own name");
+    CHECK(mesh_url_preset_name(8) == NULL, "ShortTurbo is 500 kHz — not usable here");
+    CHECK(mesh_url_preset_name(9) == NULL, "LongTurbo is 500 kHz — not usable here");
+    CHECK(mesh_url_preset_name(99) == NULL, "an unknown enum value must not map");
+    /* Deprecated upstream but still decodable, because its parameters are still
+     * in modemPresetToParams(). */
+    CHECK(mesh_url_preset_name(1) != NULL, "LONG_SLOW still interoperates");
+}
+
+static void test_malformed(void)
+{
+    printf("url: rubbish from a camera is refused, not salvaged\n");
+
+    mesh_url_t u;
+    CHECK(!mesh_url_decode(NULL, &u), "NULL");
+    CHECK(!mesh_url_decode("", &u), "empty");
+    CHECK(!mesh_url_decode(MESH_URL_PREFIX, &u), "prefix with no payload");
+    CHECK(!mesh_url_decode("https://meshtastic.org/e/#!!!!", &u),
+          "non-base64 characters were accepted");
+    CHECK(!mesh_url_decode("https://example.com/nothing", &u),
+          "a URL with no fragment and no protobuf was accepted");
+
+    /* Valid base64 that is not a ChannelSet. */
+    CHECK(!mesh_url_decode("https://meshtastic.org/e/#AAAA", &u),
+          "field 0 is illegal protobuf and must be refused");
+
+    /* A ChannelSet with a LoRa config and no channels is not a channel to
+     * join. */
+    const uint8_t nochan[] = {0x12, 0x02, 0x08, 0x01};
+    char url[MESH_URL_MAX];
+    to_url(nochan, sizeof nochan, url);
+    CHECK(!mesh_url_decode(url, &u), "a set with no channels was accepted");
+
+    /* A name longer than the field must be refused, not truncated into a
+     * different channel. */
+    uint8_t longname[40];
+    size_t o = 0;
+    longname[o++] = 0x0A; longname[o++] = 0x12;
+    longname[o++] = 0x1A; longname[o++] = 0x10;
+    for (int i = 0; i < 16; i++) longname[o++] = 'x';
+    to_url(longname, o, url);
+    CHECK(!mesh_url_decode(url, &u), "an over-long channel name was truncated");
+}
+
+int main(void)
+{
+    printf("mesh_url: channel links, against protobufs v2.7.26\n");
+    test_decode_hand_built();
+    test_named_channel();
+    test_round_trip();
+    test_preset_we_cannot_run();
+    test_malformed();
+
+    if (fails) { printf("mesh_url: %d FAILED\n", fails); return 1; }
+    printf("mesh_url: all checks passed\n");
+    return 0;
+}
