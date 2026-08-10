@@ -246,6 +246,15 @@ static void maps_cb(lv_event_t *e)
  * A channel arriving with a preset we cannot run (the two 500 kHz ones cannot
  * fit EU868) keeps OUR preset rather than storing a setting the radio would
  * silently ignore. */
+/* Joining is one call, and deliberately not spelled out here.
+ *
+ * This used to carry its own slot-filling loop. mesh_url_join() now holds the
+ * same rules in the component that owns them, where they are host-tested: add
+ * mode never touches slot 0 or the radio settings, a channel whose name we
+ * already have is updated rather than duplicated, and a full list refuses
+ * instead of evicting somebody. Two copies of that would drift, and the copy
+ * that drifted would be the one nothing tests.
+ */
 static void mesh_join_cb(lv_event_t *e)
 {
     (void)e;
@@ -254,30 +263,7 @@ static void mesh_join_cb(lv_event_t *e)
 
     mesh_config_t cfg;
     mesh_config_load(&cfg);
-
-    if (!u.add_only) {
-        for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) cfg.channels[i].enabled = false;
-        if (u.has_lora) {
-            const char *p = u.use_preset ? mesh_url_preset_name(u.modem_preset) : NULL;
-            if (p) snprintf(cfg.preset, sizeof cfg.preset, "%s", p);
-            if (u.hop_limit) cfg.hop_limit = u.hop_limit;
-            if (u.slot) cfg.slot = u.slot;
-        }
-    }
-
-    /* Add mode fills the first free slots and never slot 0, so somebody else's
-     * link cannot take over the primary channel by accident. */
-    int slot = u.add_only ? 1 : 0;
-    for (int i = 0; i < u.channel_count && slot < MESH_CHANNEL_SLOTS; i++) {
-        while (u.add_only && slot < MESH_CHANNEL_SLOTS && cfg.channels[slot].enabled) slot++;
-        if (slot >= MESH_CHANNEL_SLOTS) break;
-        cfg.channels[slot] = u.channels[i];
-        cfg.channels[slot].enabled = true;
-        slot++;
-    }
-
-    /* The preset may have changed, and an empty channel name hashes it. */
-    mesh_config_reprepare(&cfg);
+    if (!mesh_url_join(&u, &cfg, NULL)) return;   /* nothing placed; stay put */
     mesh_config_save(&cfg);
     os_view_pop();
 }

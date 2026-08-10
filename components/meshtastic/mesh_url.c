@@ -1,5 +1,6 @@
 #include "mesh_url.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "mesh_presets.h"
@@ -111,12 +112,35 @@ const char *mesh_url_preset_name(uint32_t modem_preset)
     return NULL;
 }
 
-static uint32_t preset_enum_of(const char *name)
+/* Returns the enum id, or -1 for a preset Meshtastic has no value for.
+ *
+ * -1 is the SFNarrow case and it is not an edge: a community preset is
+ * `use_preset = false` with hand-entered parameters, which is exactly why our
+ * table carries full parameters instead of an enum. Returning LONG_FAST for it
+ * -- which an earlier version of this did -- means sharing an SFNarrow
+ * configuration hands the other person LongFast, and neither of you finds out
+ * except by not hearing each other. */
+static int preset_enum_of(const char *name)
 {
     for (int i = 0; i < PRESET_ENUM_COUNT; i++) {
-        if (strcmp(PRESET_ENUM[i].name, name) == 0) return PRESET_ENUM[i].id;
+        if (strcmp(PRESET_ENUM[i].name, name) == 0) return (int)PRESET_ENUM[i].id;
     }
-    return 0;   /* LONG_FAST, which is also the firmware's fallback */
+    return -1;
+}
+
+/* The inverse of mesh_url_bandwidth_hz(): what goes in the `bandwidth` field.
+ * The fractional widths have codes; everything else is plain kHz. */
+static uint32_t bandwidth_code_of(uint32_t hz)
+{
+    switch (hz) {
+        case 31250:   return 31;
+        case 62500:   return 62;
+        case 203125:  return 200;
+        case 406250:  return 400;
+        case 812500:  return 800;
+        case 1625000: return 1600;
+        default:      return hz / 1000u;
+    }
 }
 
 /* --- decode --- */
@@ -301,9 +325,21 @@ size_t mesh_url_encode(const mesh_config_t *cfg, bool add_only, char *out, size_
         uint8_t lora[64];
         mesh_pb_writer_t lw;
         mesh_pb_writer_init(&lw, lora, sizeof lora);
-        mesh_pb_put_varint(&lw, 1, 1);                      /* use_preset */
-        const uint32_t pe = preset_enum_of(cfg->preset);
-        if (pe) mesh_pb_put_varint(&lw, 2, pe);             /* modem_preset */
+        const int pe = preset_enum_of(cfg->preset);
+        if (pe >= 0) {
+            mesh_pb_put_varint(&lw, 1, 1);                  /* use_preset */
+            if (pe) mesh_pb_put_varint(&lw, 2, (uint64_t)pe);
+        } else {
+            /* A community preset. Meshtastic has no enum value for it, so it
+             * travels the way the community configures it by hand: use_preset
+             * off, with the three parameters spelled out. */
+            const mesh_preset_t *p = mesh_preset_by_name(cfg->preset);
+            if (p == NULL) return 0;
+            mesh_pb_put_varint(&lw, 1, 0);                  /* use_preset = off */
+            mesh_pb_put_varint(&lw, 3, bandwidth_code_of(p->bandwidth_hz));
+            mesh_pb_put_varint(&lw, 4, p->spread_factor);
+            mesh_pb_put_varint(&lw, 5, p->coding_rate);
+        }
         mesh_pb_put_varint(&lw, 7, 3);                      /* region EU_868 */
         if (cfg->hop_limit) mesh_pb_put_varint(&lw, 8, cfg->hop_limit);
         if (cfg->slot) mesh_pb_put_varint(&lw, 11, cfg->slot);  /* channel_num */
@@ -328,4 +364,84 @@ size_t mesh_url_encode(const mesh_config_t *cfg, bool add_only, char *out, size_
         total += qn;
     }
     return total;
+}
+
+/* --- joining --- */
+
+static int slot_for(const mesh_config_t *cfg, const char *name)
+{
+    /* A channel we already have, by name: update rather than duplicate. Slot 0
+     * is included in the search because re-scanning the code that set up your
+     * primary should refresh it, not add a second copy beside it. */
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
+        if (cfg->channels[i].enabled &&
+            strcmp(cfg->channels[i].name, name) == 0) return i;
+    }
+    /* Otherwise the first free slot ABOVE zero: slot 0 is the primary and is
+     * not somebody else's to take. */
+    for (int i = 1; i < MESH_CHANNEL_SLOTS; i++) {
+        if (!cfg->channels[i].enabled) return i;
+    }
+    return -1;
+}
+
+bool mesh_url_join(const mesh_url_t *u, mesh_config_t *cfg, int *placed)
+{
+    if (u == NULL || cfg == NULL) return false;
+    if (placed) *placed = 0;
+    if (u->channel_count == 0) return false;
+
+    int n = 0;
+
+    if (!u->add_only) {
+        /* Replace: their list becomes ours, in their order, and slot 0 is
+         * theirs to set because that is what the link says. */
+        for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
+            memset(&cfg->channels[i], 0, sizeof cfg->channels[i]);
+        }
+        for (int i = 0; i < u->channel_count && i < MESH_CHANNEL_SLOTS; i++) {
+            cfg->channels[i] = u->channels[i];
+            n++;
+        }
+        /* And the radio, when the link carried one. */
+        if (u->has_lora && u->use_preset) {
+            const char *name = mesh_url_preset_name(u->modem_preset);
+            /* A preset we cannot run -- the 500 kHz ones in EU868 -- leaves the
+             * radio alone rather than silently picking something else. */
+            if (name != NULL) snprintf(cfg->preset, sizeof cfg->preset, "%s", name);
+        } else if (u->has_lora) {
+            /* use_preset off: the link spelled the parameters out. Match them
+             * against our table rather than inventing a custom entry, so what
+             * the screen shows is a name we can also explain. */
+            const uint32_t hz = mesh_url_bandwidth_hz(u->bandwidth_code);
+            for (size_t i = 0; i < mesh_preset_count; i++) {
+                if (mesh_presets[i].bandwidth_hz == hz &&
+                    mesh_presets[i].spread_factor == u->spread_factor &&
+                    mesh_presets[i].coding_rate == u->coding_rate) {
+                    snprintf(cfg->preset, sizeof cfg->preset, "%s",
+                             mesh_presets[i].name);
+                    break;
+                }
+            }
+        }
+        if (u->has_lora) {
+            if (u->hop_limit) cfg->hop_limit = u->hop_limit;
+            if (u->slot) cfg->slot = u->slot;
+        }
+    } else {
+        /* Add: the primary and the radio settings are untouched. */
+        for (int i = 0; i < u->channel_count; i++) {
+            const int slot = slot_for(cfg, u->channels[i].name);
+            if (slot < 0) continue;               /* full; say so, do not evict */
+            cfg->channels[slot] = u->channels[i];
+            n++;
+        }
+    }
+
+    if (n == 0) return false;
+    /* The incoming channels carried the SENDER'S preset name for hashing. Ours
+     * is what they must hash against now, so every cached hash is rebuilt. */
+    mesh_config_reprepare(cfg);
+    if (placed) *placed = n;
+    return true;
 }

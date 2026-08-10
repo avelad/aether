@@ -115,6 +115,30 @@ const char *mesh_url_preset_name(uint32_t modem_preset);
  * bandwidth in this project is in Hz. */
 uint32_t mesh_url_bandwidth_hz(uint32_t code);
 
+/* Merge a decoded link into a configuration.
+ *
+ * THE RULE THAT MATTERS: in add mode the PRIMARY CHANNEL IS NEVER TOUCHED, and
+ * neither are the radio settings. Somebody sharing their group channel is not
+ * offering to reconfigure your device, and a join that quietly moved your
+ * primary would take you off the mesh you were already on — with no symptom but
+ * silence.
+ *
+ * Add mode places each incoming channel in the first free slot ABOVE zero. A
+ * channel whose name already exists is updated in place rather than duplicated,
+ * because scanning a friend's code twice should not fill your list.
+ *
+ * Replace mode does what it says: the whole channel list and, if the link
+ * carried one, the radio configuration. That is the mode that needs a
+ * confirmation in front of it.
+ *
+ * `*placed` (optional) receives how many channels were actually written, which
+ * is what a screen should report — "joined 1 of 3, no free slots" is the honest
+ * answer when the list is full.
+ *
+ * Returns false if there was nothing to do: no channels, or add mode with every
+ * slot taken. */
+bool mesh_url_join(const mesh_url_t *u, mesh_config_t *cfg, int *placed);
+
 #ifdef __cplusplus
 }
 #endif

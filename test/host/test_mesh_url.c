@@ -331,6 +331,107 @@ static void test_bandwidth_code(void)
           "code 62 must not be read as 62 kHz");
 }
 
+/* M3's gate: "a scanned channel QR joins the right slot without touching the
+ * primary". */
+static void test_join(void)
+{
+    printf("url: joining puts a channel in a free slot and leaves slot 0 alone\n");
+
+    mesh_config_t mine;
+    mesh_config_defaults(&mine, 0x5A111D02u);
+    snprintf(mine.preset, sizeof mine.preset, "%s", "SFNarrow");
+    mesh_config_reprepare(&mine);
+    const uint8_t primary_hash = mine.channels[0].hash;
+    const size_t  primary_psk  = mine.channels[0].psk_len;
+
+    /* Somebody shares one channel in ADD mode. */
+    mesh_config_t theirs;
+    mesh_config_defaults(&theirs, 0x11112222u);
+    snprintf(theirs.preset, sizeof theirs.preset, "%s", "LongFast");
+    theirs.channels[0].enabled = false;          /* share only the named one */
+    theirs.channels[1].enabled = true;
+    snprintf(theirs.channels[1].name, sizeof theirs.channels[1].name, "%s", "Ruta");
+    for (int i = 0; i < 16; i++) theirs.channels[1].psk[i] = (uint8_t)(0x60 + i);
+    theirs.channels[1].psk_len = 16;
+    mesh_config_reprepare(&theirs);
+
+    char url[MESH_URL_MAX];
+    CHECK(mesh_url_encode(&theirs, true, url, sizeof url) > 0, "encode failed");
+
+    mesh_url_t u;
+    CHECK(mesh_url_decode(url, &u), "decode failed");
+
+    int placed = 0;
+    CHECK(mesh_url_join(&u, &mine, &placed), "join failed");
+    CHECK(placed == 1, "placed %d channels, expected 1", placed);
+
+    /* THE GATE. */
+    CHECK(mine.channels[0].hash == primary_hash,
+          "the primary channel's hash moved during an add-mode join");
+    CHECK(mine.channels[0].psk_len == primary_psk, "the primary's key changed");
+    CHECK(strcmp(mine.preset, "SFNarrow") == 0,
+          "an add-mode join changed the radio preset to \"%s\"", mine.preset);
+
+    CHECK(mine.channels[1].enabled &&
+          strcmp(mine.channels[1].name, "Ruta") == 0,
+          "the new channel did not land in slot 1");
+    CHECK(mine.channels[1].psk_len == 16, "the new channel's key was lost");
+    /* And it hashes against OUR preset now, not theirs. */
+    CHECK(mine.channels[1].preset_name != NULL &&
+          strcmp(mine.channels[1].preset_name, "SFNarrow") == 0,
+          "the joined channel kept the sender's preset for hashing");
+
+    /* Scanning the same code again updates in place rather than filling the
+     * list with copies. */
+    CHECK(mesh_url_join(&u, &mine, &placed) && placed == 1, "second join failed");
+    int used = 0;
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) if (mine.channels[i].enabled) used++;
+    CHECK(used == 2, "re-scanning duplicated the channel: %d slots used", used);
+
+    /* A full list refuses rather than evicting somebody. */
+    mesh_config_t full;
+    mesh_config_defaults(&full, 1);
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
+        full.channels[i].enabled = true;
+        snprintf(full.channels[i].name, sizeof full.channels[i].name, "c%d", i);
+        full.channels[i].psk[0] = 0x01; full.channels[i].psk_len = 1;
+    }
+    mesh_config_reprepare(&full);
+    CHECK(!mesh_url_join(&u, &full, &placed), "a full list should refuse");
+    CHECK(placed == 0, "a refused join still placed %d", placed);
+    CHECK(strcmp(full.channels[0].name, "c0") == 0, "the primary was evicted");
+}
+
+/* Replace mode is the other half, and it is a much bigger thing to agree to. */
+static void test_join_replace(void)
+{
+    printf("url: replace mode takes the whole list and the radio with it\n");
+
+    mesh_config_t mine;
+    mesh_config_defaults(&mine, 0x5A111D02u);
+    mine.hop_limit = 3;
+
+    mesh_config_t theirs;
+    mesh_config_defaults(&theirs, 0x11112222u);
+    snprintf(theirs.preset, sizeof theirs.preset, "%s", "SFNarrow");
+    theirs.slot = 4;
+    theirs.hop_limit = 5;
+    mesh_config_reprepare(&theirs);
+
+    char url[MESH_URL_MAX];
+    mesh_url_encode(&theirs, false, url, sizeof url);
+    mesh_url_t u;
+    CHECK(mesh_url_decode(url, &u), "decode failed");
+    CHECK(!u.add_only, "this should be a replace link");
+
+    int placed = 0;
+    CHECK(mesh_url_join(&u, &mine, &placed), "join failed");
+    CHECK(strcmp(mine.preset, "SFNarrow") == 0,
+          "replace mode should have taken the preset, got \"%s\"", mine.preset);
+    CHECK(mine.hop_limit == 5, "replace mode should have taken the hop limit");
+    CHECK(mine.slot == 4, "replace mode should have taken the slot");
+}
+
 int main(void)
 {
     printf("mesh_url: channel links, against protobufs v2.7.26\n");
@@ -341,6 +442,8 @@ int main(void)
     test_round_trip();
     test_bandwidth_code();
     test_preset_we_cannot_run();
+    test_join();
+    test_join_replace();
     test_malformed();
 
     if (fails) { printf("mesh_url: %d FAILED\n", fails); return 1; }
