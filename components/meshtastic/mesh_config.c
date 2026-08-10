@@ -126,6 +126,27 @@ void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num)
     mesh_config_reprepare(cfg);
 }
 
+bool mesh_config_adopt_identity(mesh_config_t *cfg, const uint8_t mac[6])
+{
+    if (cfg == NULL) return false;
+    if (cfg->node_num != 0) return true;      /* already has one; leave it */
+
+    const uint32_t n = mesh_config_node_num_from_mac(mac);
+    if (n == 0) return false;                 /* reserved or no MAC */
+
+    cfg->node_num = n;
+    /* Only fill what is empty: a name the owner typed outlives this. */
+    if (cfg->long_name[0] == '\0') {
+        snprintf(cfg->long_name, sizeof cfg->long_name, "Meshtastic %04x",
+                 (unsigned)(n & 0xFFFF));
+    }
+    if (cfg->short_name[0] == '\0') {
+        snprintf(cfg->short_name, sizeof cfg->short_name, "%04x",
+                 (unsigned)(n & 0xFFFF));
+    }
+    return true;
+}
+
 void mesh_config_reprepare(mesh_config_t *cfg)
 {
     if (cfg == NULL) return;

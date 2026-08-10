@@ -52,6 +52,49 @@ static void test_node_num(void)
     CHECK(mesh_config_node_num_from_mac(NULL) == 0, "NULL mac");
 }
 
+static void test_adopt_identity(void)
+{
+    printf("config: identity is adopted once and then left alone\n");
+
+    const uint8_t mac[6] = {0x24, 0x6F, 0x28, 0xB5, 0x1A, 0x3C};
+
+    mesh_config_t c;
+    mesh_config_defaults(&c, 0);
+    CHECK(c.node_num == 0 && c.long_name[0] == '\0',
+          "a config with no MAC should have no identity");
+
+    CHECK(mesh_config_adopt_identity(&c, mac), "adoption failed");
+    CHECK(c.node_num == 0x28B51A3Cu, "node number %08x", c.node_num);
+    CHECK(strcmp(c.long_name, "Meshtastic 1a3c") == 0, "long name \"%s\"", c.long_name);
+    CHECK(strcmp(c.short_name, "1a3c") == 0, "short name \"%s\"", c.short_name);
+
+    /* A DIFFERENT MAC must not move a node that already has a number. Changing
+     * it would make us a ghost node in everyone else's list. */
+    const uint8_t other[6] = {0x24, 0x6F, 0x99, 0x88, 0x77, 0x66};
+    CHECK(mesh_config_adopt_identity(&c, other), "should still report an identity");
+    CHECK(c.node_num == 0x28B51A3Cu,
+          "an existing node number was overwritten: %08x", c.node_num);
+
+    /* A chosen name survives adoption. */
+    mesh_config_t named;
+    mesh_config_defaults(&named, 0);
+    snprintf(named.long_name, sizeof named.long_name, "%s", "Refugio Norte");
+    mesh_config_adopt_identity(&named, mac);
+    CHECK(strcmp(named.long_name, "Refugio Norte") == 0,
+          "a chosen name was overwritten by the default");
+    CHECK(strcmp(named.short_name, "1a3c") == 0,
+          "the empty short name should still have been filled");
+
+    /* An unusable MAC leaves no identity AND says so, rather than settling on
+     * node 0 -- which is not a node. */
+    const uint8_t bad[6] = {0, 0, 0xFF, 0xFF, 0xFF, 0xFF};
+    mesh_config_t nope;
+    mesh_config_defaults(&nope, 0);
+    CHECK(!mesh_config_adopt_identity(&nope, bad), "a reserved MAC was accepted");
+    CHECK(nope.node_num == 0, "a rejected MAC still set a node number");
+    CHECK(!mesh_config_adopt_identity(&nope, NULL), "NULL mac was accepted");
+}
+
 static void test_defaults(void)
 {
     printf("config: a new device matches Meshtastic's own defaults\n");
@@ -313,6 +356,7 @@ int main(void)
     printf("mesh_config: persistence\n");
     test_node_num();
     test_defaults();
+    test_adopt_identity();
     test_round_trip();
     test_preset_changes_default_channel_hash();
     test_foreign_text();

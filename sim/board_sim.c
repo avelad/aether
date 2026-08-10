@@ -96,6 +96,38 @@ static bool sd_present(void)
     struct stat st;
     return stat(p ? p : "/sdcard", &st) == 0 && S_ISDIR(st.st_mode);
 }
+/* A MAC for the simulator, and it has to be STABLE.
+ *
+ * Meshtastic's node number is derived from this, and everyone else's node list
+ * is keyed on that number — so a simulator that made one up per run would show
+ * up on the mesh as a new ghost node every time it started, which is exactly
+ * the failure board.h warns about.
+ *
+ * Locally-administered (bit 1 of the first byte) and obviously synthetic, so it
+ * cannot be mistaken for a real LILYGO unit in a capture. AETHER_SIM_MAC
+ * overrides it — two simulators on one mesh would otherwise collide, and
+ * testing that collision is a legitimate thing to want.
+ */
+bool board_mac(uint8_t out[6])
+{
+    if (out == NULL) return false;
+
+    static const uint8_t fallback[6] = {0x02, 0x00, 0x5A, 0x11, 0x1D, 0x02};
+    memcpy(out, fallback, 6);
+
+    const char *env = getenv("AETHER_SIM_MAC");
+    if (env != NULL) {
+        unsigned b[6];
+        if (sscanf(env, "%2x:%2x:%2x:%2x:%2x:%2x",
+                   &b[0], &b[1], &b[2], &b[3], &b[4], &b[5]) == 6) {
+            for (int i = 0; i < 6; i++) out[i] = (uint8_t)b[i];
+        }
+        /* A malformed override keeps the fallback rather than half-applying:
+         * a partly-parsed MAC is a different node, silently. */
+    }
+    return true;
+}
+
 bool board_sd_mounted(void) { return sd_present(); }
 bool board_sd_poll(void)    { return sd_present(); }
 bool board_sd_usage(uint64_t *total, uint64_t *freeb)

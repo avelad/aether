@@ -14,6 +14,7 @@
 
 #include "sdkconfig.h"
 #include "esp_log.h"
+#include "esp_mac.h"
 #include "esp_timer.h"
 #include "driver/jpeg_decode.h"
 #include "driver/jpeg_encode.h"
@@ -103,6 +104,15 @@ extern "C" esp_err_t board_set_brightness(uint8_t percent)
 }
 
 /* ---- microSD ---- */
+
+extern "C" bool board_mac(uint8_t out[6])
+{
+    if (out == nullptr) return false;
+    /* The efuse base MAC, which is burned at the factory and identical across
+     * reboots and reflashes -- unlike esp_read_mac(ESP_MAC_WIFI_STA), which on
+     * this board would ask about a radio that lives on the co-processor. */
+    return esp_efuse_mac_get_default(out) == ESP_OK;
+}
 
 extern "C" bool board_sd_mounted(void) { return s_info.sd_mounted; }
 

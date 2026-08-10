@@ -94,6 +94,22 @@ uint32_t mesh_config_node_num_from_mac(const uint8_t mac[6]);
  * case the names are left empty for the caller to fill once it has a MAC. */
 void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num);
 
+/* Give a config an identity from the device's MAC, if it does not have one.
+ *
+ * Does NOTHING if node_num is already set. That is the whole point: the number
+ * is derived once and then persisted, because everyone else's node list is
+ * keyed on it and a device that re-derives on every boot would be fine only for
+ * as long as its MAC never changed — and would appear as a second, ghost node
+ * the moment it did.
+ *
+ * Fills the default names ("Meshtastic 1a3c" / "1a3c") only if they are empty,
+ * so a name the owner chose survives.
+ *
+ * Returns true if the config now HAS an identity — including when it already
+ * did. False means the MAC was unusable and the caller has no identity to work
+ * with, which is a state to report, not to paper over with zeros. */
+bool mesh_config_adopt_identity(mesh_config_t *cfg, const uint8_t mac[6]);
+
 /* Re-derive every channel's cached key and hash from the current preset.
  *
  * MUST be called after changing `preset` or any channel's name or PSK. It is

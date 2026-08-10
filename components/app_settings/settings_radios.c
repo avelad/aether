@@ -25,6 +25,7 @@
 #include "os_input.h"
 #include "scan_table.h"
 #include "svc_scan.h"
+#include "board.h"
 #include "mesh_config.h"
 #include "mesh_presets.h"
 
@@ -490,6 +491,27 @@ void settings_mesh_detail(lv_obj_t *root)
     radio_switch(c, D_MESH_BG, OS_RADIO_MESH, settings_rd_mesh);
 
     mesh_config_load(&s_mesh_cfg);
+
+    /* Identity, adopted from the MAC the first time this screen is opened and
+     * then never again — the number is what everyone else's node list is keyed
+     * on. Written back immediately, so it survives even if nothing else here is
+     * touched. */
+    uint8_t mac[6];
+    if (board_mac(mac) && mesh_config_adopt_identity(&s_mesh_cfg, mac)) {
+        mesh_config_save(&s_mesh_cfg);
+    }
+
+    char idbuf[16];
+    if (s_mesh_cfg.node_num != 0) {
+        /* "!7c3d19af" — Meshtastic's own presentation, so it can be read out
+         * loud against another node's screen. */
+        snprintf(idbuf, sizeof idbuf, "!%08x", (unsigned)s_mesh_cfg.node_num);
+    } else {
+        snprintf(idbuf, sizeof idbuf, "%s", settings_d(D_MESH_NOID));
+    }
+    settings_info_row(c, settings_d(D_MESH_ID), idbuf);
+    settings_info_row(c, settings_d(D_MESH_NAME),
+                      s_mesh_cfg.long_name[0] ? s_mesh_cfg.long_name : "-");
 
     /* Region is a label, not a control: the preset table, its slot arithmetic
      * and the 250 kHz span it is checked against are all EU868. Offering a

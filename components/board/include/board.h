@@ -66,6 +66,18 @@ void board_screen_off(bool off);
  * mount point stops answering), so don't pull a card while writing. */
 
 /* Live mounted state (same value as board_info()->sd_mounted, kept current). */
+/* The device's factory MAC, six bytes.
+ *
+ * Not for networking — the P4 has no radio of its own. It is here because
+ * Meshtastic derives a node's identity from it (bytes 2..5, big-endian), and
+ * that identity has to be the SAME on every boot: everyone else's node list is
+ * keyed on it, so a device that re-rolls appears to the whole mesh as a second,
+ * ghost node.
+ *
+ * False if the MAC cannot be read, which the caller must treat as "no identity
+ * yet" rather than substituting zeros. */
+bool board_mac(uint8_t out[6]);
+
 bool board_sd_mounted(void);
 
 /* Poll the card: retries the mount when absent, notices removal when present.
