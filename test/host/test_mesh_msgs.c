@@ -32,7 +32,7 @@ static void test_ack_states(void)
     printf("msgs: three outgoing states, because \"sent\" would be a lie\n");
     mesh_msgs_clear();
 
-    mesh_msg_t *m = mesh_msgs_add_tx(&CH0, 0x1111u, 1000, "Yo subo a las 8");
+    mesh_hist_t *m = mesh_msgs_add_tx(&CH0, 0x1111u, 1000, "Yo subo a las 8");
     CHECK(m != NULL && m->state == MESH_MSG_SENDING, "ours starts as SENDING");
     CHECK(m->tries == 1, "the first attempt counts as a try, got %u", m->tries);
 
@@ -48,7 +48,7 @@ static void test_ack_states(void)
     CHECK(m->state == MESH_MSG_DELIVERED, "a duplicate ack changed the state");
 
     /* And the one the gate is really about: retries run out. */
-    mesh_msg_t *dead = mesh_msgs_add_tx(&CH0, 0x2222u, 1000, "Nos vemos arriba");
+    mesh_hist_t *dead = mesh_msgs_add_tx(&CH0, 0x2222u, 1000, "Nos vemos arriba");
     mesh_msgs_retried(0x2222u, 3);
     CHECK(dead->state == MESH_MSG_SENDING, "still trying at 2 of 3");
     CHECK(mesh_msgs_retried(0x2222u, 3) == 3, "third attempt");
@@ -148,7 +148,7 @@ static void test_round_trip(void)
      * is not hypothetical, and a raw newline would split one message into two —
      * the second of which would fail to parse and vanish. */
     mesh_msgs_add_rx(&DM, 0x99u, 0x12u, 1001, 5, "linea uno\nlinea dos\\fin");
-    mesh_msg_t *tx = mesh_msgs_add_tx(&CH0, 0x13u, 1002, "vale 👍");
+    mesh_hist_t *tx = mesh_msgs_add_tx(&CH0, 0x13u, 1002, "vale 👍");
     mesh_msgs_ack(0x13u);
     CHECK(tx->state == MESH_MSG_DELIVERED, "setup");
 

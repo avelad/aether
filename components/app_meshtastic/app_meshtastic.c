@@ -1,0 +1,371 @@
+/*
+ * Meshtastic — the conversations and the nodes.
+ *
+ * The model underneath is done and tested: mesh_msgs holds the history and its
+ * acknowledgements, mesh_nodedb holds who is out there. This file is the part
+ * that has to be looked at rather than asserted, so it stays thin — every
+ * question it answers ("how many hops", "was this delivered") is answered by a
+ * function that already has a test.
+ *
+ * NEEDS THE CARD. Messages and the node list live on the microSD (§7), so the
+ * descriptor sets .needs_sd and the OS does the rest: the tile dims, the app
+ * refuses to open, and a tap explains why. There is deliberately no in-app
+ * "insert a card" screen — that would be a second answer to a question the OS
+ * already answers, and the two would drift.
+ */
+#include "app_meshtastic.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "aether_icons.h"
+#include "mesh_config.h"
+#include "mesh_msgs.h"
+#include "mesh_nodedb.h"
+#include "os_core.h"
+#include "os_i18n.h"
+#include "os_list.h"
+#include "os_notify.h"
+#include <time.h>
+
+#include "os_time.h"
+
+#include "app_meshtastic_i18n_M.inc"
+
+/* Missing translation falls back to English, never to a null. */
+static const char *M(int id)
+{
+    const char *s = M_STR[os_i18n_lang()][id];
+    return s ? s : M_STR[OS_LANG_EN][id];
+}
+
+/* The wall clock, in seconds. os_time has no "now" of its own -- it formats
+ * timestamps rather than producing them -- so this is time(), which os_time_init
+ * has already pointed at the RTC. Zero until something has synced, and every
+ * caller here treats zero as "do not judge age". */
+static uint32_t now_s(void) { return (uint32_t)time(NULL); }
+
+static mesh_config_t s_cfg;
+static lv_obj_t     *s_list;
+static int           s_tab;      /* 0 all, 1 channels, 2 directs */
+static bool          s_nodes;    /* the nodes tab rather than conversations */
+
+/* ---------------------------------------------------------------- helpers -- */
+
+/* "hace 4 min". Coarse on purpose: a node heard eleven days ago is not usefully
+ * different from one heard twelve, and the precision would imply we know more
+ * than we do about a clock that only syncs when a GNSS fix lands. */
+static void ago(char *out, size_t cap, uint32_t then_s, uint32_t now_s)
+{
+    if (then_s == 0 || now_s < then_s) { snprintf(out, cap, "—"); return; }
+    const uint32_t d = now_s - then_s;
+    if (d < 90)        snprintf(out, cap, "%us", (unsigned)d);
+    else if (d < 5400) snprintf(out, cap, "%um", (unsigned)(d / 60));
+    else if (d < 172800) snprintf(out, cap, "%uh", (unsigned)(d / 3600));
+    else               snprintf(out, cap, "%ud", (unsigned)(d / 86400));
+}
+
+/* "2 saltos" / "directo" / "—". Never "0 saltos": mesh_header_hops_away()
+ * reports -1 for a sender that did not tell us, and showing that as zero would
+ * claim a direct neighbour we cannot claim. */
+static void hops_text(char *out, size_t cap, int hops)
+{
+    if (hops < 0)      snprintf(out, cap, "%s", M(M_UNKNOWN));
+    else if (hops == 0) snprintf(out, cap, "%s", M(M_DIRECTLNK));
+    else if (hops == 1) snprintf(out, cap, "1 %s", M(M_HOP));
+    else                snprintf(out, cap, "%d %s", hops, M(M_HOPS));
+}
+
+static lv_obj_t *row_card(lv_obj_t *parent)
+{
+    lv_obj_t *c = lv_obj_create(parent);
+    lv_obj_set_width(c, LV_PCT(100));
+    lv_obj_set_height(c, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(c, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_border_width(c, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(c, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(c, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(c, 2, LV_PART_MAIN);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+    lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    return c;
+}
+
+static lv_obj_t *line(lv_obj_t *parent, const char *text, uint32_t colour)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_label_set_text(l, text);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
+    return l;
+}
+
+static void empty(lv_obj_t *root, const char *what, const char *why)
+{
+    /* "Empty" and "broken" look identical on a radio. Saying the radio is on is
+     * the difference between waiting and going to look for a fault. */
+    lv_obj_t *c = row_card(root);
+    line(c, what, 0xe6edf3);
+    lv_obj_t *l = line(c, why, 0x6e7681);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+}
+
+/* ---------------------------------------------------- the conversations -- */
+
+/* Which conversations have anything in them, newest first. Built on demand
+ * rather than kept: there are at most eight channels plus a handful of
+ * directs, and a cached index is one more thing to invalidate. */
+#define CONV_MAX 24
+static mesh_conv_t s_conv[CONV_MAX];
+static int         s_conv_n;
+
+static bool conv_wanted(const mesh_conv_t *c)
+{
+    if (s_tab == 1) return !c->dm;
+    if (s_tab == 2) return c->dm;
+    return true;
+}
+
+static void collect_convs(void)
+{
+    s_conv_n = 0;
+    /* Newest message first, so walking the history backwards gives the order
+     * the list wants without a sort. */
+    for (int i = mesh_msgs_count() - 1; i >= 0 && s_conv_n < CONV_MAX; i--) {
+        const mesh_hist_t *m = mesh_msgs_at(i);
+        if (!conv_wanted(&m->conv)) continue;
+        bool seen = false;
+        for (int k = 0; k < s_conv_n; k++) {
+            if (mesh_conv_same(&s_conv[k], &m->conv)) { seen = true; break; }
+        }
+        if (!seen) s_conv[s_conv_n++] = m->conv;
+    }
+}
+
+static const mesh_hist_t *last_in(const mesh_conv_t *c)
+{
+    for (int i = mesh_msgs_count() - 1; i >= 0; i--) {
+        const mesh_hist_t *m = mesh_msgs_at(i);
+        if (mesh_conv_same(&m->conv, c)) return m;
+    }
+    return NULL;
+}
+
+static void conv_title(const mesh_conv_t *c, char *out, size_t cap)
+{
+    if (!c->dm) {
+        const char *nm = (c->channel < MESH_CHANNEL_SLOTS)
+                             ? mesh_channel_effective_name(&s_cfg.channels[c->channel])
+                             : "";
+        snprintf(out, cap, "#%s", nm[0] ? nm : "?");
+        return;
+    }
+    const mesh_node_t *n = mesh_nodedb_find(c->node);
+    char buf[48];
+    snprintf(out, cap, "%s", n ? mesh_nodedb_name(n, buf, sizeof buf) : "");
+    if (out[0] == '\0') snprintf(out, cap, "!%08x", (unsigned)c->node);
+}
+
+static void conv_row(lv_obj_t *parent, int index, void *user)
+{
+    (void)user;
+    if (index < 0 || index >= s_conv_n) return;
+    const mesh_conv_t *c = &s_conv[index];
+
+    lv_obj_t *card = row_card(parent);
+
+    char title[64];
+    conv_title(c, title, sizeof title);
+
+    lv_obj_t *head = lv_obj_create(card);
+    lv_obj_set_size(head, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(head, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(head, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(head, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(head, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *t = lv_label_create(head);
+    lv_label_set_text(t, title);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_set_flex_grow(t, 1);
+    lv_obj_set_style_text_color(t, lv_color_hex(c->dm ? 0x9d7cff : 0xe6edf3),
+                                LV_PART_MAIN);
+
+    const int unread = mesh_msgs_unread(c);
+    if (unread > 0) {
+        lv_obj_t *b = lv_label_create(head);
+        char n[12];
+        snprintf(n, sizeof n, "%d", unread);
+        lv_label_set_text(b, n);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0xe5484d), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_radius(b, 8, LV_PART_MAIN);
+        lv_obj_set_style_pad_hor(b, 6, LV_PART_MAIN);
+        lv_obj_set_style_text_color(b, lv_color_hex(0xffffff), LV_PART_MAIN);
+    }
+
+    const mesh_hist_t *m = last_in(c);
+    if (m == NULL) return;
+
+    /* A message is up to MESH_TEXT_MAX, and the prefix is a name or a state, so
+     * the buffer has to hold both. The device compiler refuses -- rightly -- to
+     * let a preview silently lose its end; the LABEL still elides, which is the
+     * right place for that decision. */
+    char sub[MESH_TEXT_MAX + 96];
+    if (m->from == 0) {
+        /* Ours. The state is the thing worth showing, because "sent" alone
+         * would be the lie the whole model exists to avoid. */
+        const char *st = (m->state == MESH_MSG_DELIVERED) ? M(M_DELIVERED)
+                       : (m->state == MESH_MSG_SENDING)   ? M(M_SENDING)
+                                                          : M(M_UNACKED);
+        snprintf(sub, sizeof sub, "%s · %s", st, m->text);
+        line(card, sub, m->state == MESH_MSG_UNACKED ? 0xe5484d : 0x8a949e);
+    } else if (c->dm) {
+        /* In a direct conversation the sender is the title. Repeating it on the
+         * line below is noise — and on a 540 px screen it is noise that pushes
+         * the message itself off the end. */
+        line(card, m->text, 0x8a949e);
+    } else {
+        /* On a channel the sender is the whole point: several nodes talk and
+         * "who said that" is the first question. */
+        const mesh_node_t *n = mesh_nodedb_find(m->from);
+        char who[48], nm[48];
+        snprintf(who, sizeof who, "%s",
+                 n ? mesh_nodedb_name(n, nm, sizeof nm) : "");
+        if (who[0] == '\0') snprintf(who, sizeof who, "!%08x", (unsigned)m->from);
+        snprintf(sub, sizeof sub, "%s: %s", who, m->text);
+        line(card, sub, 0x8a949e);
+    }
+}
+
+/* ------------------------------------------------------------- the nodes -- */
+
+static void node_row(lv_obj_t *parent, int index, void *user)
+{
+    (void)user;
+    const mesh_node_t *n = mesh_nodedb_at(index);
+    if (n == NULL) return;
+
+    lv_obj_t *card = row_card(parent);
+
+    char nm[48], name[64];
+    snprintf(name, sizeof name, "%s%s",
+             n->favourite ? "* " : "", mesh_nodedb_name(n, nm, sizeof nm));
+    line(card, name, n->favourite ? 0xd29922 : 0xe6edf3);
+
+    /* Wide enough for the worst case the compiler can prove: an rssi is at most
+     * four characters but snprintf cannot know that, and -Werror=format-truncation
+     * is right to insist rather than let a node's line silently lose its end. */
+    char hops[32], seen[16], sub[160];
+    hops_text(hops, sizeof hops, n->hops);
+    ago(seen, sizeof seen, n->last_heard_s, now_s());
+    if (n->long_name[0] == '\0' && n->short_name[0] == '\0') {
+        snprintf(sub, sizeof sub, "%s · %s · %s", hops, seen, M(M_NEVER));
+    } else {
+        snprintf(sub, sizeof sub, "%s · %s · %d dBm", hops, seen, n->rssi_dbm);
+    }
+    line(card, sub, 0x8a949e);
+}
+
+/* ---------------------------------------------------------------- screen -- */
+
+static void rebuild(lv_obj_t *root);
+
+static void tab_cb(lv_event_t *e)
+{
+    const int which = (int)(intptr_t)lv_event_get_user_data(e);
+    if (which < 0) { s_nodes = true; }
+    else           { s_nodes = false; s_tab = which; }
+    rebuild(lv_obj_get_parent(lv_obj_get_parent(lv_event_get_target(e))));
+}
+
+static void chip(lv_obj_t *bar, const char *text, bool on, int which)
+{
+    lv_obj_t *b = lv_button_create(bar);
+    lv_obj_set_height(b, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(b, lv_color_hex(on ? 0x1f6feb : 0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_radius(b, 12, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(b, 5, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(b, 12, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, tab_cb, LV_EVENT_CLICKED, (void *)(intptr_t)which);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_color(l, lv_color_hex(on ? 0xffffff : 0x8a949e), LV_PART_MAIN);
+    lv_obj_center(l);
+}
+
+static void rebuild(lv_obj_t *root)
+{
+    lv_obj_clean(root);
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
+
+    lv_obj_t *bar = lv_obj_create(root);
+    lv_obj_set_size(bar, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(bar, 6, LV_PART_MAIN);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+
+    chip(bar, M(M_ALL),      !s_nodes && s_tab == 0, 0);
+    chip(bar, M(M_CHANNELS), !s_nodes && s_tab == 1, 1);
+    chip(bar, M(M_DIRECTS),  !s_nodes && s_tab == 2, 2);
+    chip(bar, M(M_NODES),    s_nodes,               -1);
+
+    if (s_nodes) {
+        if (mesh_nodedb_count() == 0) { empty(root, M(M_NONODES), M(M_QUIET)); return; }
+        s_list = os_list_create(root);
+        os_list_set(s_list, mesh_nodedb_count(), node_row, NULL);
+        return;
+    }
+
+    collect_convs();
+    if (s_conv_n == 0) { empty(root, M(M_NOMSG), M(M_QUIET)); return; }
+    s_list = os_list_create(root);
+    os_list_set(s_list, s_conv_n, conv_row, NULL);
+}
+
+static void on_create(lv_obj_t *root)
+{
+    mesh_config_load(&s_cfg);
+    const uint32_t now = now_s();
+    mesh_nodedb_load(now);
+    mesh_msgs_load(now);
+
+    /* Opened from a notification? Then go where it points rather than to the
+     * list — the reference is consumed, so opening the app by hand afterwards
+     * lands here as usual. */
+    const char *ref = os_notify_take_ref("meshtastic");
+    if (ref != NULL && ref[0] != '\0') {
+        /* The thread view lands next; for now the reference selects the tab so
+         * the wiring is exercised end to end rather than left untested. */
+        s_nodes = false;
+        s_tab = (ref[0] == 'd') ? 2 : 1;
+    }
+
+    rebuild(root);
+}
+
+static void on_destroy(void) { s_list = NULL; }
+
+static const char *app_name(void) { return M(M_APP); }
+
+static const os_app_t APP = {
+    .id         = "meshtastic",
+    .name       = app_name,
+    .icon       = AETHER_SYM_MESH,
+    .color      = 0x7048e8,
+    .needs_sd   = true,          /* messages and the node list live on the card */
+    .on_create  = on_create,
+    .on_destroy = on_destroy,
+};
+
+void app_meshtastic_register(void) { os_app_register(&APP); }

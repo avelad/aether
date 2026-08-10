@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static mesh_msg_t s_msgs[MESH_MSGS_MAX];
+static mesh_hist_t s_msgs[MESH_MSGS_MAX];
 static int        s_count;
 
 /* When each conversation was last opened, so "unread" is a count and not a
@@ -31,7 +31,7 @@ void mesh_msgs_clear(void)
 
 int mesh_msgs_count(void) { return s_count; }
 
-mesh_msg_t *mesh_msgs_at(int i)
+mesh_hist_t *mesh_msgs_at(int i)
 {
     return (i < 0 || i >= s_count) ? NULL : &s_msgs[i];
 }
@@ -40,24 +40,24 @@ mesh_msg_t *mesh_msgs_at(int i)
  * storage order. Full drops the oldest: on a device listening for a month the
  * interesting messages are the recent ones, and refusing new traffic to keep
  * old traffic would be the wrong way round. */
-static mesh_msg_t *append(void)
+static mesh_hist_t *append(void)
 {
     if (s_count == MESH_MSGS_MAX) {
-        memmove(&s_msgs[0], &s_msgs[1], sizeof(mesh_msg_t) * (MESH_MSGS_MAX - 1));
+        memmove(&s_msgs[0], &s_msgs[1], sizeof(mesh_hist_t) * (MESH_MSGS_MAX - 1));
         s_count--;
     }
-    mesh_msg_t *m = &s_msgs[s_count++];
+    mesh_hist_t *m = &s_msgs[s_count++];
     memset(m, 0, sizeof *m);
     m->hops = -1;
     return m;
 }
 
-static mesh_msg_t *add(const mesh_conv_t *conv, uint32_t from, uint32_t id,
+static mesh_hist_t *add(const mesh_conv_t *conv, uint32_t from, uint32_t id,
                        uint32_t now_s, int hops, const char *text,
                        mesh_msg_state_t state)
 {
     if (conv == NULL || text == NULL) return NULL;
-    mesh_msg_t *m = append();
+    mesh_hist_t *m = append();
     m->conv = *conv;
     m->from = from;
     m->id = id;
@@ -68,16 +68,16 @@ static mesh_msg_t *add(const mesh_conv_t *conv, uint32_t from, uint32_t id,
     return m;
 }
 
-mesh_msg_t *mesh_msgs_add_rx(const mesh_conv_t *conv, uint32_t from, uint32_t id,
+mesh_hist_t *mesh_msgs_add_rx(const mesh_conv_t *conv, uint32_t from, uint32_t id,
                              uint32_t now_s, int hops, const char *text)
 {
     return add(conv, from, id, now_s, hops, text, MESH_MSG_RECEIVED);
 }
 
-mesh_msg_t *mesh_msgs_add_tx(const mesh_conv_t *conv, uint32_t id,
+mesh_hist_t *mesh_msgs_add_tx(const mesh_conv_t *conv, uint32_t id,
                              uint32_t now_s, const char *text)
 {
-    mesh_msg_t *m = add(conv, 0, id, now_s, -1, text, MESH_MSG_SENDING);
+    mesh_hist_t *m = add(conv, 0, id, now_s, -1, text, MESH_MSG_SENDING);
     if (m) m->tries = 1;
     return m;
 }
@@ -222,7 +222,7 @@ size_t mesh_msgs_format(char *out, size_t cap)
     size_t used = (size_t)n;
 
     for (int i = 0; i < s_count; i++) {
-        const mesh_msg_t *m = &s_msgs[i];
+        const mesh_hist_t *m = &s_msgs[i];
         char esc[MESH_TEXT_MAX * 2 + 4];
         escape(m->text, esc, sizeof esc);
 
@@ -277,7 +277,7 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
 
         if (state < MESH_MSG_RECEIVED || state > MESH_MSG_UNACKED) { bad++; continue; }
 
-        mesh_msg_t *m = append();
+        mesh_hist_t *m = append();
         m->id = id;
         m->conv = c;
         m->from = from;

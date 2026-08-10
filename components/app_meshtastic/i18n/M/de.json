@@ -1,0 +1,18 @@
+{
+  "M_ALL": "Alle",
+  "M_APP": "Meshtastic",
+  "M_CHANNELS": "Kanäle",
+  "M_DELIVERED": "zugestellt",
+  "M_DIRECTLNK": "direkt",
+  "M_DIRECTS": "Direkt",
+  "M_HOP": "Hop",
+  "M_HOPS": "Hops",
+  "M_NEVER": "noch nicht vorgestellt",
+  "M_NODES": "Knoten",
+  "M_NOMSG": "Noch keine Nachrichten",
+  "M_NONODES": "Noch nichts gehört",
+  "M_QUIET": "Das Funkmodul ist an. Ein ruhiges Mesh kann Minuten brauchen.",
+  "M_SENDING": "senden",
+  "M_UNACKED": "keine Bestätigung",
+  "M_UNKNOWN": "unbekannt"
+}

@@ -1,0 +1,9 @@
+idf_component_register(
+    SRCS "app_meshtastic.c"
+    INCLUDE_DIRS "include"
+    REQUIRES lvgl__lvgl assets meshtastic os_core os_i18n os_list os_notify os_time board
+)
+
+# String tables from i18n/<PREFIX>/*.json, regenerated on every build.
+include("${CMAKE_SOURCE_DIR}/cmake/aether_i18n.cmake")
+aether_i18n_generate(${COMPONENT_LIB})

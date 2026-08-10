@@ -1,0 +1,18 @@
+{
+  "M_ALL": "Tudo",
+  "M_APP": "Meshtastic",
+  "M_CHANNELS": "Canais",
+  "M_DELIVERED": "entregue",
+  "M_DIRECTLNK": "direto",
+  "M_DIRECTS": "Diretos",
+  "M_HOP": "salto",
+  "M_HOPS": "saltos",
+  "M_NEVER": "ainda sem se apresentar",
+  "M_NODES": "Nós",
+  "M_NOMSG": "Ainda sem mensagens",
+  "M_NONODES": "Nada ouvido ainda",
+  "M_QUIET": "O rádio está ligado. Uma malha tranquila pode demorar minutos.",
+  "M_SENDING": "a enviar",
+  "M_UNACKED": "sem confirmação",
+  "M_UNKNOWN": "desconhecido"
+}

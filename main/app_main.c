@@ -35,6 +35,7 @@
 #include "app_calendar.h"
 #include "app_notes.h"
 #include "app_contacts.h"
+#include "app_meshtastic.h"
 #include "app_stopwatch.h"
 #include "app_timer.h"
 #include "app_compass.h"
@@ -89,6 +90,7 @@ static void start_shell(void)
      * Only a device that has never been rearranged sees this order at all,
      * and that device is accepting our guess anyway. */
     app_contacts_register();
+    app_meshtastic_register();
 
     app_calendar_register();
     app_calculator_register();

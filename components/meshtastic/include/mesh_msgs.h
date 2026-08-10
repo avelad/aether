@@ -57,21 +57,25 @@ typedef struct {
     uint8_t          tries;
     int8_t           hops;      /* -1 unknown, as everywhere else */
     char             text[MESH_TEXT_MAX];
-} mesh_msg_t;
+} mesh_hist_t;
+/* Named for the history rather than for a message: mesh_msg.h already has
+ * mesh_msg_t for a frame taken off the air. One is what arrived; this is what
+ * we kept. The collision was a compile error rather than a silent one, which is
+ * the good kind. */
 
 void mesh_msgs_clear(void);
 int  mesh_msgs_count(void);
-mesh_msg_t *mesh_msgs_at(int index);        /* oldest first */
+mesh_hist_t *mesh_msgs_at(int index);        /* oldest first */
 
 /* Record an incoming message. Returns NULL only if `text` is NULL. The ring is
  * full-drops-oldest: on a device that has been listening for a month the
  * interesting messages are the recent ones, and refusing new traffic to keep
  * old traffic would be the wrong way round. */
-mesh_msg_t *mesh_msgs_add_rx(const mesh_conv_t *conv, uint32_t from, uint32_t id,
+mesh_hist_t *mesh_msgs_add_rx(const mesh_conv_t *conv, uint32_t from, uint32_t id,
                              uint32_t now_s, int hops, const char *text);
 
 /* Record one of ours, in MESH_MSG_SENDING. */
-mesh_msg_t *mesh_msgs_add_tx(const mesh_conv_t *conv, uint32_t id,
+mesh_hist_t *mesh_msgs_add_tx(const mesh_conv_t *conv, uint32_t id,
                              uint32_t now_s, const char *text);
 
 /* An acknowledgement arrived for this packet id. Returns false when no message

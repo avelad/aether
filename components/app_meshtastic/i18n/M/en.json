@@ -1,0 +1,18 @@
+{
+  "M_ALL": "All",
+  "M_APP": "Meshtastic",
+  "M_CHANNELS": "Channels",
+  "M_DELIVERED": "delivered",
+  "M_DIRECTLNK": "direct",
+  "M_DIRECTS": "Direct",
+  "M_HOP": "hop",
+  "M_HOPS": "hops",
+  "M_NEVER": "not introduced yet",
+  "M_NODES": "Nodes",
+  "M_NOMSG": "No messages yet",
+  "M_NONODES": "Nothing heard yet",
+  "M_QUIET": "The radio is on. A quiet mesh can take minutes.",
+  "M_SENDING": "sending",
+  "M_UNACKED": "no acknowledgement",
+  "M_UNKNOWN": "unknown"
+}
