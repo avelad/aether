@@ -1,4 +1,7 @@
 #pragma once
+
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -17,6 +20,12 @@ void app_maps_focus(double lat, double lon, const char *uas_id);
  * other way — app_remoteid includes this header to hand an aircraft over — and
  * a second edge back would be a dependency cycle between the two apps. */
 void app_maps_set_detail_handler(void (*fn)(const char *key));
+
+/* Same seam for the mesh layer: tapping a node puts it on that card, and the
+ * button hands the node NUMBER to app_meshtastic, which opens its detail. The
+ * number and not a name, because a name is a label somebody chose and two nodes
+ * can share one — the number is the identity the whole mesh keys on. */
+void app_maps_set_mesh_handler(void (*fn)(uint32_t num));
 #ifdef __cplusplus
 }
 #endif

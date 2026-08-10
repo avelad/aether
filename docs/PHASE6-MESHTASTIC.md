@@ -643,10 +643,38 @@ at all.
 | **M2** | `mesh_phy_sx1262` on `InitSx1262()` + Semtech's `sx126x_*`, duty-cycle accounting from `sx126x_get_lora_time_on_air_in_ms`, config applied | **Hardware**: exchange text with a stock Meshtastic node on SFNarrow |
 | **M3** | 🟢 **code complete, both gates met.** The preset table, persisted config, node identity from the MAC, the radio screen (region, preset with derived parameters, hop limit, TX power, role), position broadcasting with movement, and joining and sharing by QR through `os_codeinfo` — which describes a scanned code and waits for an explicit tap. A channels *browser* is the one thing left, and it only lists what join and share already manage | Config survives a reboot ✅; a scanned channel QR joins the right slot without touching the primary ✅ |
 | **M4** | 🟠 **the app exists.** Conversations and the node list, on the model built below — history with acknowledgements, NodeDB with favourites and a monthly prune, and the notification reference that opens the right conversation. Conversations, threads, the node list and node detail are on screen, with pinning. **Left: sending** — the UI has nowhere to hand a message until `mesh_phy` has a radio behind it, which is M2 | A message with no ack is visibly unacknowledged ✅ — green *entregado*, red *sin acuse*, and the reason underneath |
-| **M5** | Maps: mesh node layer and the layers button | A layer switched off stops being drawn and changes nothing about the radio |
+| **M5** | 🟢 **done.** Maps draws the node layer from the same NodeDB the app uses — green dots, amber for a favourite, nodes with no position skipped rather than put on null island. A layers button opens a sheet with Aircraft and Mesh nodes, and the note that a layer only controls what is drawn. Tapping a node puts it on the map's card (name, `!number`, battery, hops, RSSI) with a button into the app's node detail | A layer switched off stops being drawn and changes nothing about the radio ✅ — verified by counting the drawn dots with the switch on and off |
 
 M1 is the majority of the work and **none of it needs hardware**, which is the
 whole reason the seam in §1 comes first.
+
+### 9.3 What M5 was actually checked against
+
+The node dots were not accepted because dots appeared. Their screen positions
+were predicted from the seeded coordinates and the projection — the favourite
+was expected at (186, 510) in portrait — and the rendered frame put it at
+(186, 511). That is the check that catches a projection that is plausible but
+wrong; counting dots is not. The layer switch was checked the same way: five
+node clusters on screen with it on, exactly one left with it off, and that one
+is the legend dot inside the sheet itself.
+
+Two things were found by looking rather than by building:
+
+- **Maps never loaded the node list.** It drew from `mesh_nodedb`, which nothing
+  populated unless the Meshtastic app had already been opened. On a fresh boot
+  the layer was empty, and an empty layer looks exactly like a quiet mesh.
+- **A use-after-free in Settings, older than M5.** The smoke sweep died with
+  SIGSEGV in landscape Settings — on a clean tree too, which is how it was ruled
+  out as M5's. `settings_mesh_detail()` keeps eight pointers into its own
+  screen, `os_view_pop()` frees that screen without telling anyone, and the
+  second visit called `mesh_pos_sync()` on the first visit's dropdown.
+  AddressSanitizer named it in one run, after guesswork had already produced two
+  fixes that changed nothing. `sim/` now takes a `build-asan` configuration:
+
+  ```
+  cmake -S . -B build-asan -DCMAKE_C_FLAGS="-fsanitize=address -g -O1" \
+        -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
+  ```
 
 ---
 

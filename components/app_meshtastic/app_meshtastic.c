@@ -22,6 +22,7 @@
 #include "aether_icons.h"
 #include "mesh_config.h"
 #include "mesh_msgs.h"
+#include "app_maps.h"
 #include "mesh_nodedb.h"
 #include "os_core.h"
 #include "os_i18n.h"
@@ -611,4 +612,29 @@ static const os_app_t APP = {
     .on_destroy = on_destroy,
 };
 
-void app_meshtastic_register(void) { os_app_register(&APP); }
+/* Handed a node number by the map's card. The map knows where the dot is; only
+ * this app knows the rest, and this is the way in without Home > Meshtastic >
+ * Nodes > find the row again for a node already under the thumb. */
+static void map_open_node(uint32_t num)
+{
+    const mesh_node_t *n = mesh_nodedb_find(num);
+    if (n == NULL) return;
+    s_node = num;
+
+    os_app_open("meshtastic");
+    /* It can refuse -- the app is gated on the microSD -- and pushing the
+     * detail anyway would stack it on whatever app is still in front. */
+    if (strcmp(os_app_current(), "meshtastic") != 0) return;
+
+    static char title[64];
+    char nm[48];
+    snprintf(title, sizeof title, "%s", mesh_nodedb_name(n, nm, sizeof nm));
+    const os_view_t v = {.title = title, .on_create = node_detail_create};
+    os_view_push(&v);
+}
+
+void app_meshtastic_register(void)
+{
+    os_app_register(&APP);
+    app_maps_set_mesh_handler(map_open_node);
+}

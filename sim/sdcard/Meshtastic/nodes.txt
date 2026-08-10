@@ -1,0 +1,13 @@
+# Aether Meshtastic node list -- simulator fixture.
+# num heard hops rssi fav lat lon batt name
+#
+# Positions sit around the simulated GNSS fix (40.41872, -3.69280), which
+# is where Maps centres, so the mesh layer has something to draw. `heard`
+# is absolute epoch seconds: after a month the app's loader prunes these
+# as stale, which is correct behaviour and not a broken fixture. Re-seed
+# by bumping the numbers.
+5a111d02 1786379199 2 -71 1 404260000 -37000000 62 AGILA 🚐
+7c3d19af 1786378839 1 -96 0 404230000 -36820000 0 LoRD
+a4f2c8d1 1786378539 3 -103 0 404090000 -37050000 0 GQB0
+b1c2d3e4 1786378239 5 -88 0 404120000 -36800000 0 JAS2
+c5d6e7f8 1786379349 0 -62 0 404210000 -36890000 78 EA4RCT repetidor

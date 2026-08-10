@@ -488,6 +488,24 @@ static void set_action_key(bool multiline)
             sizeof s_action_key);
 }
 
+/* The keyboard outlives every screen: it is parented to lv_layer_top(), while
+ * the textarea it types into belongs to whatever view is up. Pop that view and
+ * lv_keyboard keeps the freed pointer, and keyboard_event() below types into
+ * whatever lv_keyboard_get_textarea() returns. Not the crash the smoke sweep
+ * was hitting -- that one was Settings' own statics, and ASan named it -- but a
+ * dangling pointer with a live path to it, closed here while it is cheap.
+ *
+ * So every bound textarea is watched for its own deletion, and the keyboard is
+ * told to let go. Cheap, and it belongs here rather than in each screen: a
+ * screen that forgot would crash the device, and screens are written often. */
+static void unbind_if_current(lv_obj_t *ta)
+{
+    if (s_keyboard == NULL) return;
+    if (lv_keyboard_get_textarea(s_keyboard) != ta) return;
+    lv_keyboard_set_textarea(s_keyboard, NULL);
+    show_kb(false);
+}
+
 static void textarea_event_multi(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
@@ -500,6 +518,8 @@ static void textarea_event_multi(lv_event_t *e)
         show_kb(true);
     } else if (code == LV_EVENT_DEFOCUSED) {
         show_kb(false);
+    } else if (code == LV_EVENT_DELETE) {
+        unbind_if_current(ta);
     }
 }
 
@@ -515,6 +535,8 @@ static void textarea_event(lv_event_t *e)
         show_kb(true);
     } else if (code == LV_EVENT_DEFOCUSED) {
         show_kb(false);
+    } else if (code == LV_EVENT_DELETE) {
+        unbind_if_current(ta);
     }
 }
 
@@ -528,6 +550,8 @@ static void textarea_event_num(lv_event_t *e)
         show_kb(true);
     } else if (code == LV_EVENT_DEFOCUSED) {
         show_kb(false);
+    } else if (code == LV_EVENT_DELETE) {
+        unbind_if_current(ta);
     }
 }
 

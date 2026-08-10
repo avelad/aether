@@ -38,6 +38,7 @@
 #include "svc_gnss.h"
 #include "aether_font.h"
 #include "rid_table.h"
+#include "mesh_nodedb.h"
 #include "svc_scan.h"
 #include "svc_tiles.h"
 
@@ -267,7 +268,22 @@ static bool       s_followed;                          /* centred on the fix onc
 static lv_obj_t  *s_stage;
 static lv_obj_t  *s_marker;
 static lv_obj_t  *s_air;      /* aircraft and their tracks, drawn over the tiles */
+static lv_obj_t  *s_mesh;     /* mesh nodes, the same projection one layer up   */
+static lv_obj_t  *s_layers;   /* the layers sheet, hidden until asked for       */
+
+/* WHAT A LAYER SWITCH MEANS, and it is worth being strict about: it controls
+ * what is DRAWN and nothing else. The Remote ID scanner and the mesh radio keep
+ * running either way. A control on a map that quietly turned a radio off would
+ * be the worst kind of surprise — somebody hides a layer to see the road better
+ * and stops receiving messages.
+ *
+ * Not persisted, deliberately. Hiding a layer is a "while I look at this"
+ * action, and a map that opened with somebody's aircraft still hidden a week
+ * later would look broken. */
+static bool s_show_air  = true;
+static bool s_show_mesh = true;
 static char       s_focus_id[ODID_ID_SIZE + 1];   /* the aircraft the card is about */
+static lv_obj_t  *s_prefetch; /* moves with the card, like s_locate */
 static lv_obj_t  *s_card, *s_card_title, *s_card_sub, *s_card_trk, *s_card_rssi;
 static lv_obj_t  *s_locate;   /* kept, so the card can be got out from under it */
 static lv_obj_t  *s_card_go;  /* card -> the aircraft's full Remote ID detail   */
@@ -280,8 +296,19 @@ static void (*s_detail_handler)(const char *key);
  * the same arithmetic, free to drift from the one that put the dot there. */
 #define HIT_MAX 24
 typedef struct { int32_t x, y; char key[ODID_ID_SIZE + 1]; } air_hit_t;
+/* The same idea for mesh nodes, keyed on the node number rather than a string:
+ * the number IS the identity on a mesh, and it is what the app's detail view
+ * wants. Two arrays and not one tagged union, because the two layers are drawn
+ * by two callbacks and each owns its own list. */
+typedef struct { int32_t x, y; uint32_t num; } node_hit_t;
 static air_hit_t s_hit[HIT_MAX];
 static size_t    s_hit_n;
+static node_hit_t s_nhit[HIT_MAX];
+static size_t     s_nhit_n;
+/* Which mesh node the card is about, 0 for none. Never set at the same time as
+ * s_focus_id: one card, one subject. */
+static uint32_t   s_focus_node;
+static void (*s_mesh_handler)(uint32_t num);
 static lv_obj_t  *s_hint;
 static lv_obj_t  *s_zlabel;
 static lv_timer_t *s_timer;
@@ -350,14 +377,91 @@ static void check_tiles_present(void)
 static void detail_cb(lv_event_t *e)
 {
     (void)e;
+    if (s_focus_node != 0) {
+        if (s_mesh_handler) s_mesh_handler(s_focus_node);
+        return;
+    }
     if (s_detail_handler && s_focus_id[0]) s_detail_handler(s_focus_id);
 }
 
 void app_maps_set_detail_handler(void (*fn)(const char *key)) { s_detail_handler = fn; }
 
+/* app_meshtastic plugs in here, the same way app_remoteid plugs into the one
+ * above: the map knows where a node is, the app knows everything else about it,
+ * and neither has to include the other's screens. */
+void app_maps_set_mesh_handler(void (*fn)(uint32_t num)) { s_mesh_handler = fn; }
+
+/* Get the locate button out from under the card rather than letting it sit on
+ * top: on top it covered the signal reading, and a control that hides the thing
+ * it is next to is worse than one that has moved. The card's height is not
+ * fixed -- the lines differ between an aircraft and a node, and between a node
+ * with a hop count and one without -- so ask for it after layout. */
+static void card_shift_locate(void)
+{
+    if (!s_locate) return;
+    lv_obj_update_layout(s_card);
+    int32_t h = lv_obj_get_height(s_card);
+    lv_obj_align(s_locate, LV_ALIGN_BOTTOM_RIGHT, -10, -(h + s_card_off + 12));
+    /* The prefetch button moves too. It used to stay put and sit ON the card,
+     * covering the right-hand column -- "-71 dBm" read as "-71 dP". Same 52 px
+     * apart as when there is no card. */
+    if (s_prefetch)
+        lv_obj_align(s_prefetch, LV_ALIGN_BOTTOM_RIGHT, -10, -(h + s_card_off + 12 + 52));
+}
+
+static void card_hide(void)
+{
+    lv_obj_add_flag(s_card, LV_OBJ_FLAG_HIDDEN);
+    if (s_locate)   lv_obj_align(s_locate, LV_ALIGN_BOTTOM_RIGHT, -10, -40);
+    if (s_prefetch) lv_obj_align(s_prefetch, LV_ALIGN_BOTTOM_RIGHT, -10, -92);
+}
+
+/* The card, about a mesh node. Deliberately the SAME card as the aircraft's:
+ * one thing on screen that describes whatever you last tapped, rather than two
+ * that can both be up at once and disagree about which dot you meant. */
+static void card_update_node(void)
+{
+    const mesh_node_t *nd = mesh_nodedb_find(s_focus_node);
+    /* Pruned, or it stopped reporting a position: hide rather than describe a
+     * node the map is no longer drawing. */
+    if (nd == NULL || !nd->has_pos) { card_hide(); return; }
+    lv_obj_remove_flag(s_card, LV_OBJ_FLAG_HIDDEN);
+
+    char nm[MESH_LONG_NAME_MAX + 8];
+    lv_label_set_text(s_card_title, mesh_nodedb_name(nd, nm, sizeof nm));
+
+    /* The number, because that is what every other node list keys on and what
+     * makes two devices with the same long name tellable apart. */
+    char buf[96];
+    int k = snprintf(buf, sizeof buf, "!%08x", (unsigned)nd->num);
+    if (nd->has_battery && k > 0 && (size_t)k < sizeof buf)
+        snprintf(buf + k, sizeof buf - (size_t)k, " · %u%%", nd->battery_pct);
+    lv_label_set_text(s_card_sub, buf);
+
+    /* -1 is "the sender told us nothing", which is not the same as 0 hops. */
+    if (nd->hops < 0)       lv_label_set_text(s_card_trk, "");
+    else if (nd->hops == 0) lv_label_set_text(s_card_trk, T(M_NODE_DIRECT));
+    else if (nd->hops == 1) lv_label_set_text(s_card_trk, T(M_NODE_HOP1));
+    else {
+        snprintf(buf, sizeof buf, T(M_NODE_HOPS), (int)nd->hops);
+        lv_label_set_text(s_card_trk, buf);
+    }
+
+    /* Only a reading somebody actually took. A node read back from the card
+     * file with no RSSI would otherwise claim a confident 0 dBm. */
+    if (nd->rssi_dbm != 0) {
+        snprintf(buf, sizeof buf, "%d dBm", (int)nd->rssi_dbm);
+        lv_label_set_text(s_card_rssi, buf);
+    } else {
+        lv_label_set_text(s_card_rssi, "");
+    }
+    card_shift_locate();
+}
+
 static void card_update(void)
 {
     if (!s_card) return;
+    if (s_focus_node != 0) { card_update_node(); return; }
     const rid_table_t *t = svc_scan_aircraft();
     const rid_aircraft_t *a = NULL;
     for (size_t i = 0; i < t->n; i++) {
@@ -366,11 +470,7 @@ static void card_update(void)
         if (s_focus_id[0] && strcmp(key, s_focus_id) == 0) { a = &t->e[i]; break; }
     }
     /* No focus, or it has gone: hide rather than show a stale aircraft. */
-    if (!a) {
-        lv_obj_add_flag(s_card, LV_OBJ_FLAG_HIDDEN);
-        if (s_locate) lv_obj_align(s_locate, LV_ALIGN_BOTTOM_RIGHT, -10, -40);
-        return;
-    }
+    if (!a) { card_hide(); return; }
     lv_obj_remove_flag(s_card, LV_OBJ_FLAG_HIDDEN);
 
     char key[ODID_ID_SIZE + 1];
@@ -392,15 +492,74 @@ static void card_update(void)
     snprintf(buf, sizeof buf, "%d dBm", a->rssi);
     lv_label_set_text(s_card_rssi, buf);
 
-    /* Get the locate button out from under the card rather than letting it sit
-     * on top: on top it covered the signal reading, and a control that hides
-     * the thing it is next to is worse than one that has moved. The card's
-     * height is not fixed — the sub-line differs with and without a position —
-     * so ask for it after layout rather than assuming. */
-    if (s_locate) {
-        lv_obj_update_layout(s_card);
-        int32_t h = lv_obj_get_height(s_card);
-        lv_obj_align(s_locate, LV_ALIGN_BOTTOM_RIGHT, -10, -(h + s_card_off + 12));
+    card_shift_locate();
+}
+
+/* Mesh nodes. The same projection as the tiles and the aircraft, because a
+ * second implementation of it would be a second thing to get wrong — and the
+ * one that drifted would be the one nobody was looking at.
+ *
+ * A node with no position is not drawn AT ALL rather than drawn at (0,0): null
+ * island is a real place, and a cluster of nodes in the Gulf of Guinea is a
+ * bug that looks like data. mesh_node_t.has_pos is what says which. */
+static void draw_mesh(lv_event_t *ev)
+{
+    if (!s_show_mesh) { s_nhit_n = 0; return; }
+
+    lv_obj_t *cv = lv_event_get_target(ev);
+    lv_layer_t *layer = lv_event_get_layer(ev);
+    lv_area_t a;
+    lv_obj_get_coords(cv, &a);
+
+    /* Rebuilt every frame, like the aircraft's: a node that moved or went away
+     * must not leave a tappable ghost behind. Cleared before the early return
+     * so an emptied list clears the targets too. */
+    s_nhit_n = 0;
+
+    const int n = mesh_nodedb_count();
+    if (n == 0) return;
+
+    const double ppt = tile_screen_px();
+    const double cx = lon_to_tilex(s_lon, s_zoom);
+    const double cy = lat_to_tiley(s_lat, s_zoom);
+    const int32_t vw = lv_area_get_width(&a), vh = lv_area_get_height(&a);
+
+    for (int i = 0; i < n; i++) {
+        const mesh_node_t *nd = mesh_nodedb_at(i);
+        if (nd == NULL || !nd->has_pos) continue;
+
+        const double lat = nd->lat / 1e7, lon = nd->lon / 1e7;
+        const double mx = (lon_to_tilex(lon, s_zoom) - cx) * ppt + vw / 2.0;
+        const double my = (lat_to_tiley(lat, s_zoom) - cy) * ppt + vh / 2.0;
+        /* Off screen after a pan: skipped, not clamped to the edge, which would
+         * claim the node is somewhere it is not. Same rule as the aircraft. */
+        if (mx < -40 || my < -40 || mx > vw + 40 || my > vh + 40) continue;
+
+        const int32_t px = a.x1 + (int32_t)lround(mx);
+        const int32_t py = a.y1 + (int32_t)lround(my);
+        const int32_t r = s_zoom <= 3 ? 3 : s_zoom <= 7 ? 5 : 7;
+
+        lv_draw_rect_dsc_t d;
+        lv_draw_rect_dsc_init(&d);
+        /* Green circles, against the aircraft's red triangles: different shape
+         * as well as different colour, so the two layers stay apart for anybody
+         * who cannot rely on the colour. A favourite gets the amber it has in
+         * the node list. */
+        d.bg_color = lv_color_hex(nd->favourite ? 0xd29922 : 0x2f9e44);
+        d.bg_opa = LV_OPA_COVER;
+        d.radius = LV_RADIUS_CIRCLE;
+        d.border_color = lv_color_hex(0x0d1117);
+        d.border_width = 2;
+        d.border_opa = LV_OPA_COVER;
+        const lv_area_t dot = {px - r, py - r, px + r, py + r};
+        lv_draw_rect(layer, &d, &dot);
+
+        if (s_nhit_n < HIT_MAX) {
+            s_nhit[s_nhit_n].x = px;
+            s_nhit[s_nhit_n].y = py;
+            s_nhit[s_nhit_n].num = nd->num;
+            s_nhit_n++;
+        }
     }
 }
 
@@ -413,7 +572,7 @@ static void draw_aircraft(lv_event_t *ev)
 
     s_hit_n = 0;
     const rid_table_t *t = svc_scan_aircraft();
-    if (t->n == 0) return;
+    if (t->n == 0 || !s_show_air) return;
 
     double ppt = tile_screen_px();
     double cx = lon_to_tilex(s_lon, s_zoom);
@@ -731,7 +890,7 @@ static void tap_cb(lv_event_t *e)
     (void)e;
     if (s_drag_px > 10) return;          /* that was a pan, not a tap */
     lv_indev_t *indev = lv_indev_active();
-    if (!indev || s_hit_n == 0) return;
+    if (!indev || (s_hit_n == 0 && s_nhit_n == 0)) return;
     lv_point_t p;
     lv_indev_get_point(indev, &p);
 
@@ -746,9 +905,28 @@ static void tap_cb(lv_event_t *e)
         int32_t d2 = dx * dx + dy * dy;
         if (d2 < best_d2) { best_d2 = d2; best = i; }
     }
-    if (best_d2 > reach * reach) return;   /* empty map: leave the card alone */
 
-    snprintf(s_focus_id, sizeof s_focus_id, "%s", s_hit[best].key);
+    /* Mesh nodes compete on the same distance rather than being checked only
+     * when no aircraft matched: with a node and an aircraft near each other,
+     * "whichever layer I wrote first" is not what the thumb meant. */
+    size_t nbest = 0;
+    int32_t nbest_d2 = reach * reach + 1;
+    for (size_t i = 0; i < s_nhit_n; i++) {
+        int32_t dx = p.x - s_nhit[i].x, dy = p.y - s_nhit[i].y;
+        int32_t d2 = dx * dx + dy * dy;
+        if (d2 < nbest_d2) { nbest_d2 = d2; nbest = i; }
+    }
+
+    if (best_d2 > reach * reach && nbest_d2 > reach * reach)
+        return;                            /* empty map: leave the card alone */
+
+    if (nbest_d2 < best_d2) {
+        s_focus_node = s_nhit[nbest].num;
+        s_focus_id[0] = '\0';              /* one card, one subject */
+    } else {
+        snprintf(s_focus_id, sizeof s_focus_id, "%s", s_hit[best].key);
+        s_focus_node = 0;
+    }
     os_haptic_tick();
     card_update();
 }
@@ -857,6 +1035,88 @@ static lv_obj_t *round_btn(lv_obj_t *parent, const char *sym, lv_event_cb_t cb, 
     lv_label_set_text(l, sym);
     lv_obj_center(l);
     return b;
+}
+
+/* --- the layers sheet --- */
+
+static void layer_toggle_cb(lv_event_t *e)
+{
+    bool *flag = (bool *)lv_event_get_user_data(e);
+    *flag = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    /* Only the drawing changes. Nothing here touches a radio or a service --
+     * see the comment on s_show_air. */
+    if (s_air)  lv_obj_invalidate(s_air);
+    if (s_mesh) lv_obj_invalidate(s_mesh);
+}
+
+static void layers_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_layers == NULL) return;
+    if (lv_obj_has_flag(s_layers, LV_OBJ_FLAG_HIDDEN))
+        lv_obj_remove_flag(s_layers, LV_OBJ_FLAG_HIDDEN);
+    else
+        lv_obj_add_flag(s_layers, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void layer_row(lv_obj_t *parent, const char *label, uint32_t dot,
+                      bool on, bool *flag)
+{
+    lv_obj_t *row = lv_obj_create(parent);
+    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *d = lv_obj_create(row);
+    lv_obj_set_size(d, 12, 12);
+    lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(d, lv_color_hex(dot), LV_PART_MAIN);
+    lv_obj_set_style_border_width(d, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(d, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t *l = lv_label_create(row);
+    lv_label_set_text(l, label);
+    lv_obj_set_flex_grow(l, 1);
+    lv_obj_set_style_pad_left(l, 8, LV_PART_MAIN);
+
+    lv_obj_t *sw = lv_switch_create(row);
+    if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(sw, layer_toggle_cb, LV_EVENT_VALUE_CHANGED, flag);
+}
+
+static void build_layers_sheet(void)
+{
+    s_layers = lv_obj_create(s_stage);
+    lv_obj_set_width(s_layers, 300);
+    lv_obj_set_height(s_layers, LV_SIZE_CONTENT);
+    /* BELOW the button column, not beside it. At 158 the sheet covered the
+     * zoom and layers buttons in portrait -- including the very button that
+     * closes it. 246 clears the third button's bottom edge. */
+    lv_obj_align(s_layers, LV_ALIGN_TOP_RIGHT, -10, 246);
+    lv_obj_set_style_bg_color(s_layers, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_layers, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_layers, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_layers, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_layers, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_layers, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_layers, LV_FLEX_FLOW_COLUMN);
+    lv_obj_remove_flag(s_layers, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_layers, LV_OBJ_FLAG_HIDDEN);
+
+    layer_row(s_layers, T(M_LYR_AIR),  0xe5484d, s_show_air,  &s_show_air);
+    layer_row(s_layers, T(M_LYR_MESH), 0x2f9e44, s_show_mesh, &s_show_mesh);
+
+    /* The sentence that stops somebody thinking this switches a radio off. */
+    lv_obj_t *note = lv_label_create(s_layers);
+    lv_label_set_text(note, T(M_LYR_NOTE));
+    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(note, LV_PCT(100));
+    lv_obj_set_style_text_color(note, lv_color_hex(0x6e7681), LV_PART_MAIN);
 }
 
 static void message(lv_obj_t *parent, const char *text)
@@ -1000,6 +1260,24 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_text_color(gl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
     lv_obj_center(gl);
 
+    /* The node list has to be READ here. Maps draws from mesh_nodedb, and
+     * nothing had loaded it unless somebody had already opened the Meshtastic
+     * app — so the layer was empty on a fresh boot and looked like a mesh with
+     * no nodes rather than a list nobody had opened. Found by looking at the
+     * map, not by reading the code. Zero for the clock: the map has no business
+     * pruning somebody's node list as a side effect of being opened. */
+    mesh_nodedb_load(0);
+
+    /* The mesh layer, above the tiles and below the controls. Its own canvas
+     * rather than a branch inside draw_aircraft(): two layers that share a
+     * draw callback share a redraw, and a mesh node moving would repaint every
+     * aircraft track for nothing. */
+    s_mesh = lv_obj_create(s_stage);
+    lv_obj_remove_style_all(s_mesh);
+    lv_obj_set_size(s_mesh, LV_PCT(100), LV_PCT(100));
+    lv_obj_remove_flag(s_mesh, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(s_mesh, draw_mesh, LV_EVENT_DRAW_MAIN, NULL);
+
     /* controls */
     round_btn(s_stage, LV_SYMBOL_PLUS, zoom_cb, (void *)(intptr_t)1);
     lv_obj_align(lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1),
@@ -1015,8 +1293,15 @@ static void on_create(lv_obj_t *root)
      * that silently ignores you is worse than one that is not there. */
     if (svc_tiles_online())
         round_btn(s_stage, LV_SYMBOL_DOWNLOAD, prefetch_cb, NULL);
+    s_prefetch = svc_tiles_online()
+               ? lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1) : NULL;
     lv_obj_align(lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1),
                  LV_ALIGN_BOTTOM_RIGHT, -10, -92);
+
+    round_btn(s_stage, LV_SYMBOL_LIST, layers_cb, NULL);
+    lv_obj_align(lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1),
+                 LV_ALIGN_TOP_RIGHT, -10, 114);
+    build_layers_sheet();
 
     s_zlabel = lv_label_create(s_stage);
     lv_obj_align(s_zlabel, LV_ALIGN_TOP_LEFT, 10, 10);
@@ -1059,7 +1344,12 @@ static void on_destroy(void)
     memset(s_dsc, 0, sizeof(s_dsc));
     memset(s_pool, 0, sizeof(s_pool));
     s_stage = s_marker = s_hint = s_zlabel = s_air = NULL;
-    s_card = s_locate = s_card_go = NULL;
+    s_mesh = s_layers = NULL;
+    /* The hit lists point at nothing now, and a focus kept across a close would
+     * pop the card up over the next map the moment it was built. */
+    s_hit_n = s_nhit_n = 0;
+    s_focus_node = 0;
+    s_card = s_locate = s_card_go = s_prefetch = NULL;
     s_hit_n = 0;
     s_card_off = 14;
     s_card = s_card_title = s_card_sub = s_card_trk = s_card_rssi = NULL;

@@ -512,6 +512,26 @@ static uint32_t prec_index(uint8_t bits)
 
 /* Greyed out when broadcasting is off, because a precision that is not being
  * used is not a setting, it is a decoy. */
+/* Every pointer below belongs to the detail screen, and os_view_pop() frees
+ * that screen without telling anyone. Read one afterwards and it is a
+ * use-after-free -- which is exactly what happened: the smoke sweep opened this
+ * screen twice, and the second build called mesh_pos_sync() while s_mesh_every
+ * still pointed at the first screen's dropdown. AddressSanitizer named it.
+ *
+ * So they are dropped both when the screen dies and before it is rebuilt. The
+ * NULL guards in mesh_pos_sync() are only real once somebody does this. */
+static void mesh_detail_forget(void)
+{
+    s_mesh_params = s_mesh_prec = s_mesh_long = s_mesh_short = NULL;
+    s_mesh_name_note = s_mesh_every = s_mesh_smart = s_mesh_dist = NULL;
+}
+
+static void mesh_detail_gone(lv_event_t *e)
+{
+    (void)e;
+    mesh_detail_forget();
+}
+
 static void mesh_pos_sync(void)
 {
     /* Everything below the switch is greyed out when broadcasting is off, and
@@ -645,6 +665,9 @@ static void mesh_tx_cb(lv_event_t *e)
 
 void settings_mesh_detail(lv_obj_t *root)
 {
+    mesh_detail_forget();
+    lv_obj_add_event_cb(root, mesh_detail_gone, LV_EVENT_DELETE, NULL);
+
     lv_obj_t *c = settings_detail_root(root);
     radio_switch(c, D_MESH_BG, OS_RADIO_MESH, settings_rd_mesh);
 
@@ -786,7 +809,8 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_dropdown_set_selected(s_mesh_prec, prec_index(s_mesh_cfg.position_precision));
     lv_obj_add_event_cb(s_mesh_prec, mesh_prec_cb, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(psw, mesh_pos_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    mesh_pos_sync();
+    /* No sync here: two of the three controls it greys out do not exist yet.
+     * The call after the last of them is the one that can tell the truth. */
     radio_note(c, settings_d(D_MESH_POS_NOTE));
 
     /* When to send it. The plain timer, then movement on top of it. */

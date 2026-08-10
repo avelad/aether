@@ -45,7 +45,7 @@ Phase 7.
 | 4 · Online maps | ✅ done | — |
 | B1–B4 · Pre-Phase-5 blockers | ✅ done | — |
 | 5 · Remote ID + C6 | 🟠 **half** | The whole co-processor half — see below |
-| 6 · Meshtastic | 🟠 M0 done | Colour emoji shipped OS-wide; the radio stack (M1–M5) not started — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
+| 6 · Meshtastic | 🟠 M0, M1, M3, M4, M5 done | Colour emoji OS-wide; protocol stack, configuration, the app and the Maps layer all host-tested and on screen. **M2 (the radio) needs the board**, and M1's gate and M4's sending both wait on it — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
 | 7 · Hardware integration | ⛔ cannot start | The board |
 | 8 · AIR target | ⛔ blocked | LILYGO has not published the driver |
 | C1 · Generate QR | ✅ done | — |
