@@ -103,6 +103,45 @@ typedef struct {
     uint8_t len;       /* bytes of message body following the header */
 } rid_link_hdr_t;
 
+/* --- STATUS, and why the P4 must not assume which chip it is talking to ---
+ *
+ * ONE co-processor firmware is built for two chips (ARCHITECTURE §11): C6 on the
+ * base board, C5 on AIR. The difference is a build target and a band table, not
+ * a fork — but it IS a difference in what the device can hear, and one P4 image
+ * runs on both boards.
+ *
+ * So the bands are reported, not compiled in. A P4 that assumed 2.4 GHz would
+ * under-report an AIR; one that assumed dual-band would show a Wi-Fi survey with
+ * a permanently empty 5 GHz half on the base board, which reads as "nothing is
+ * transmitting there" rather than "this device cannot hear it". */
+typedef enum {
+    RID_LINK_CHIP_UNKNOWN = 0,
+    RID_LINK_CHIP_C6      = 6,
+    RID_LINK_CHIP_C5      = 5,
+} rid_link_chip_t;
+
+#define RID_LINK_BAND_2G4  0x01
+#define RID_LINK_BAND_5G   0x02
+
+#define RID_LINK_STATUS_LEN 16
+typedef struct {
+    uint8_t  chip;        /* rid_link_chip_t */
+    uint8_t  mode;        /* rid_link_mode_t */
+    uint8_t  bands;       /* RID_LINK_BAND_* bitmask */
+    uint32_t uptime_s;
+    uint32_t heard;       /* observations forwarded since boot */
+    /* Dropped by the co-processor's own dedupe and rate limit. PHASE5-ANALYSIS
+     * §8.2 makes that filtering mandatory — a busy street would swamp the link
+     * otherwise — and a filter that never says how much it discarded is
+     * indistinguishable from a quiet street. */
+    uint32_t dropped;
+} rid_link_status_t;
+
+/* Both hand-packed little-endian, like the header, and for the same reason: the
+ * two chips agree today and a struct cast is how that stops being checked. */
+size_t rid_link_status_encode(const rid_link_status_t *st, uint8_t *out, size_t cap);
+bool   rid_link_status_decode(const uint8_t *in, size_t len, rid_link_status_t *st);
+
 /* --- CRC ---------------------------------------------------------------- */
 
 /* CRC-16/CCITT-FALSE: init 0xFFFF, poly 0x1021, no reflection, no final xor.

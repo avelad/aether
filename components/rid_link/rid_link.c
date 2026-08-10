@@ -107,6 +107,52 @@ size_t rid_link_cobs_decode(const uint8_t *in, size_t len, uint8_t *out, size_t 
 }
 
 /* ==========================================================================
+ * STATUS
+ * ========================================================================== */
+static void put_u32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)(v);
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
+}
+
+static uint32_t get_u32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 |
+           (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+size_t rid_link_status_encode(const rid_link_status_t *st, uint8_t *out, size_t cap)
+{
+    if (st == NULL || out == NULL || cap < RID_LINK_STATUS_LEN) return 0;
+    out[0] = st->chip;
+    out[1] = st->mode;
+    out[2] = st->bands;
+    out[3] = 0;                       /* reserved; zero so a future field is 0 */
+    put_u32(out + 4,  st->uptime_s);
+    put_u32(out + 8,  st->heard);
+    put_u32(out + 12, st->dropped);
+    return RID_LINK_STATUS_LEN;
+}
+
+bool rid_link_status_decode(const uint8_t *in, size_t len, rid_link_status_t *st)
+{
+    if (in == NULL || st == NULL || len < RID_LINK_STATUS_LEN) return false;
+    st->chip     = in[0];
+    st->mode     = in[1];
+    st->bands    = in[2];
+    st->uptime_s = get_u32(in + 4);
+    st->heard    = get_u32(in + 8);
+    st->dropped  = get_u32(in + 12);
+    /* Longer than we know about is FINE and must stay fine: it is a newer
+     * co-processor with a field appended, and the version only bumps when a
+     * change breaks the fields above. Refusing here would make every additive
+     * change a flag-day for two chips flashed separately. */
+    return true;
+}
+
+/* ==========================================================================
  * Frames
  * ========================================================================== */
 size_t rid_link_frame(uint8_t type, uint8_t seq, const uint8_t *body, size_t body_len,

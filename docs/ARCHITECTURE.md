@@ -257,8 +257,7 @@ aether/
 │   ├── app_nfc/                       AIR only (Kconfig-gated); base+keyboard NFC is backlog
 │   └── app_ir/                        AIR only (Kconfig-gated)
 ├── coproc/
-│   ├── firmware-c6/                   ESP32-C6 sniffer (T-Display-P4) — ported from esp32-p4
-│   └── firmware-c5/                   ESP32-C5 sniffer (T-Display-P4-AIR)
+│   └── firmware/                      ONE sniffer, two build targets: C6 (base) / C5 (AIR)
 └── docs/
 ```
 
@@ -469,36 +468,34 @@ partition and a single app partition — no dual-OTA slots are needed without ne
 path that clears settings is the **factory reset** in Settings (NVS only; SD is never wiped). The
 co-processor (C6/C5) is flashed separately over its own link (§8).
 
-### 7.8 NVS encryption — reserved, deliberately not enabled
+### 7.8 NVS encryption — not enabled, and not a decision for a laptop
 
-**NVS is not encrypted today**, and turning it on is not a configuration flag we
-can flip from a laptop. The reasoning, from ESP-IDF 5.5.4's own Kconfig rather
-than from memory:
+**NVS is not encrypted.** Recording why, because the finding cost a read of
+ESP-IDF 5.5.4's Kconfig and the answer is not the obvious one.
 
-`CONFIG_NVS_ENCRYPTION` needs one of two key-protection schemes, and **both burn
-eFuses irreversibly** on the first boot that uses them:
+`CONFIG_NVS_ENCRYPTION` is not a flag that can be turned on by itself. It needs
+one of two key-protection schemes, and **both burn eFuses irreversibly** the
+first time a device boots with them:
 
-| Scheme | What it needs | Cost |
+| Scheme | What it needs | What it costs, permanently |
 |---|---|---|
-| `NVS_SEC_KEY_PROTECT_USING_FLASH_ENC` (default) | `CONFIG_SECURE_FLASH_ENC_ENABLED` plus a separate `nvs_keys` partition, which flash encryption then encrypts | Flash encryption is permanent. A device with it on cannot be given plaintext firmware again over the cable, and §7.7's whole update story is a cable |
-| `NVS_SEC_KEY_PROTECT_USING_HMAC` | An eFuse block key with purpose `HMAC_UP`. The ESP32-P4 has the HMAC peripheral (`SOC_HMAC_SUPPORTED`), so this one does **not** require flash encryption | Burns one of six eFuse key blocks, permanently |
+| `NVS_SEC_KEY_PROTECT_USING_FLASH_ENC` (the default) | `CONFIG_SECURE_FLASH_ENC_ENABLED`, plus a separate `nvs_keys` partition that flash encryption then encrypts | Flash encryption cannot be undone. §7.7's update story is a USB cable and plaintext images, and this ends that |
+| `NVS_SEC_KEY_PROTECT_USING_HMAC` | An eFuse block key with purpose `HMAC_UP`. The ESP32-P4 has the HMAC peripheral, so this one does **not** require flash encryption | One of six eFuse key blocks, gone |
 
-**Enabling NVS encryption without either would be theatre**: the keys partition
-would sit in plaintext next to the data it protects. That is worse than not
-claiming encryption, because a status line saying "encrypted" is something
-somebody trusts.
+**Turning it on without either would be theatre**: the keys would sit in
+plaintext beside the data they protect, and a status line reading "encrypted" is
+something a person then trusts.
 
-**What is done now:** the `nvs_keys` partition is **reserved** in the 24 KB of
-alignment padding between `phy_init` and `factory`. It costs nothing — `factory`
-and `storage` do not move — and it means the decision, when it is taken on a real
-board, does not also mean relocating the app partition and reflashing a device
-that already holds someone's data.
+So it waits for hardware — there is nothing to validate a scheme against without
+a board, and the first boot that gets it wrong cannot be taken back. **The
+`nvs_keys` partition is not reserved either.** That is a deliberate consequence
+of waiting rather than an oversight: adding it later moves `factory`, which means
+a full reflash. On a device that has not shipped, that is a cheap bill, and
+paying it later beats guessing the scheme now.
 
-**What has to be decided on hardware, and by a person, not by this document:**
-which scheme, and whether the device's threat model justifies a permanent eFuse
-burn at all. The data at stake is settings, saved Wi-Fi credentials, the
-Meshtastic channel PSKs and the lock PIN — the credentials are the part that
-argues for yes.
+What is at stake, for whoever takes the decision: settings, saved Wi-Fi
+credentials, the Meshtastic channel PSKs and the lock PIN. The credentials are
+the part that argues for yes.
 
 ---
 
@@ -506,7 +503,7 @@ argues for yes.
 
 Direct reuse of the `esp32-p4` project with the network/web/MAVLink layers removed:
 
-- **Co-processor firmware** (`coproc/firmware-c6`, and a C5 port for AIR) does the 2.4 GHz (and,
+- **Co-processor firmware** (`coproc/firmware`, built for C6 or C5) does the 2.4 GHz (and,
   on C5, 5 GHz) sniffing: Wi-Fi promiscuous (Beacon + NAN) and BLE ext-scan (legacy + Coded PHY),
   extracts the OpenDroneID *container* bytes and forwards them over `rid_link`.
 - **P4 side** decodes once with `opendroneid` into `aircraft_store` (thread-safe table of
@@ -630,8 +627,28 @@ sub-GHz (CC1101), 2.4 GHz (nRF24L01), and **NFC** (ST25R3916 over SPI).
 - **Partitions:** a single app partition + a dedicated **NVS** data partition (settings survive a
   reflash) + phy_init; **no dual-OTA slots** (updates are over cable, §7.7). User data lives on the
   SD, which is never touched by a reflash.
-- **Co-processor firmware** is a separate sub-project per target (`coproc/firmware-c6` for
-  esp32c6, `coproc/firmware-c5` for esp32c5), built and flashed independently.
+- **Co-processor firmware is ONE sub-project, `coproc/firmware`, built twice.** The chip is a
+  build target — `idf.py set-target esp32c6` or `esp32c5` with the matching
+  `sdkconfig.defaults.<chip>` — exactly as the P4 side already selects base or AIR. It is built and
+  flashed independently of the P4.
+
+  **This is a constraint, not an observation.** Two source trees for one sniffer would drift: a fix
+  to the container extraction, the dedupe policy or the link framing would have to be made twice,
+  and the second one would be made late or not at all. The parts that genuinely differ are narrow
+  enough to be compile-time constants:
+
+  | | C6 (base) | C5 (AIR) |
+  |---|---|---|
+  | Bands | 2.4 GHz | 2.4 + 5 GHz |
+  | Wi-Fi widths observable | 20 / HT40 | up to 80/160 in 5 GHz |
+  | Everything else — BLE scanning, ODID extraction, dedupe, `rid_link` | identical | identical |
+
+  **The band list is data, and the scan loop iterates it.** A `#if` around the channel table is the
+  whole difference; a `#if` inside the packet path would be the smell that the split was wrong.
+
+  **The P4 must not assume which one it is talking to.** The band and chip are reported in
+  `rid_link`'s STATUS message rather than compiled into the P4, because one P4 image runs on both
+  boards and a UI that promises 5 GHz on a device that cannot hear it is lying about coverage.
 - Suggested wrapper: a `build.sh <target>` that selects the right defaults and builds host + the
   matching co-processor image.
 

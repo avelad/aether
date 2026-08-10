@@ -68,10 +68,10 @@ The P4 side is done and the co-processor side does not exist.
 | `svc_trackers` — unwanted-tracker watch | ✅ host-tested |
 | Settings' Wi-Fi network list and info screen | ✅ built |
 | **`rid_link`** — COBS + CRC16 over SDIO | 🟡 **framing built and host-tested**, ASan-clean. Frame codec, header, the message-type table (including BLE/Wi-Fi observations and the reserved request/response class) and a streaming receiver with error counters. **Left: the SDIO binding, the message body layouts, and the C6 that speaks it** |
-| **`coproc/firmware-c6`** — the sniffer itself | ⛔ does not exist |
+| **`coproc/firmware`** — the sniffer itself, ONE tree built for C6 or C5 | ⛔ does not exist. The chip is a build target, not a fork — see [ARCHITECTURE §11](ARCHITECTURE.md) |
 | **Boot-time mode negotiation** ([analysis](PHASE5-ANALYSIS.md) §1.1) | ⛔ designed, not built |
 | **Joining a Wi-Fi network** ([analysis](PHASE5-WIFI-JOIN.md)) | ⛔ specified, not built |
-| `nvs_keys` partition + NVS encryption | 🟡 **partition reserved, encryption off.** It sits in alignment padding, so `factory` never has to move later. Both key-protection schemes burn eFuses irreversibly and need a board and a person — [ARCHITECTURE §7.8](ARCHITECTURE.md) |
+| `nvs_keys` partition + NVS encryption | ⛔ **not done, and waiting on hardware on purpose.** Both key-protection schemes burn eFuses irreversibly and cannot be validated without a board — [ARCHITECTURE §7.8](ARCHITECTURE.md) has the cost of each |
 | `svc_net` generalised to two backends | ⛔ still Ethernet-only |
 | Vendor naming — IEEE OUI and Bluetooth SIG lookups | ✅ built (`vendor_db`); the data is fetched, not shipped |
 | `app_ble` per-type detail screens (8), filters, identity cache | ⛔ blocked on `scan_dev_t` — see below |
@@ -686,7 +686,7 @@ it as submodules. **The AIR target builds and links** — `build_t_display_p4_ai
 What remains is hardware and the peripherals nobody has wired yet, not a missing driver.
 
 - Complete AIR bring-up in `board/` (LR1121, GNSS, QMC6310N/BHI260AP, ES8389, AXP517).
-- **C5 sniffer** (`coproc/firmware-c5`) for Remote ID on AIR (dual-band).
+- **The C5 build** of `coproc/firmware` for Remote ID on AIR. Not a port: the same tree with `esp32c5` as the target and the 5 GHz channels in the band table.
 - **NFC** (`app_nfc`, ST25R3916 via ST RFAL over I2C): read UID/dump ISO14443A/B + ISO15693, save
   to `/sdcard/nfc`, emulate saved cards. v1 = read/save/emulate; MIFARE key attacks later. AIR
   first (the base+keyboard variant, ST25R3916 on SPI, stays backlog).

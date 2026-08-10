@@ -320,6 +320,68 @@ static void test_frame_refusals(void)
     }
 }
 
+/* --- STATUS: what the P4 is not allowed to assume ------------------------ */
+
+static void test_status(void)
+{
+    printf("status:\n");
+    const rid_link_status_t air = {
+        .chip = RID_LINK_CHIP_C5,
+        .mode = RID_LINK_MODE_RID_SCAN,
+        .bands = RID_LINK_BAND_2G4 | RID_LINK_BAND_5G,
+        .uptime_s = 0x01020304,
+        .heard = 4000,
+        .dropped = 123456,
+    };
+    uint8_t buf[RID_LINK_STATUS_LEN];
+    ieq((long)rid_link_status_encode(&air, buf, sizeof buf), RID_LINK_STATUS_LEN, "encoded");
+
+    /* The wire order is little-endian and is checked here byte by byte, not by
+     * round-tripping: a round trip passes just as happily if both ends are
+     * wrong together, and the other end of this wire is a different chip. */
+    ieq(buf[4], 0x04, "uptime byte 0 is the low byte");
+    ieq(buf[5], 0x03, "uptime byte 1");
+    ieq(buf[6], 0x02, "uptime byte 2");
+    ieq(buf[7], 0x01, "uptime byte 3 is the high byte");
+
+    rid_link_status_t got;
+    CHECK(rid_link_status_decode(buf, sizeof buf, &got), "decoded");
+    ieq(got.chip, RID_LINK_CHIP_C5, "chip");
+    ieq(got.bands, RID_LINK_BAND_2G4 | RID_LINK_BAND_5G, "bands");
+    ieq((long)got.uptime_s, 0x01020304, "uptime");
+    ieq((long)got.dropped, 123456, "drop count survives");
+
+    /* The base board says 2.4 only, and that has to be distinguishable from
+     * "AIR with nothing on 5 GHz" — the whole reason this is reported. */
+    const rid_link_status_t base = {.chip = RID_LINK_CHIP_C6,
+                                    .bands = RID_LINK_BAND_2G4};
+    rid_link_status_encode(&base, buf, sizeof buf);
+    CHECK(rid_link_status_decode(buf, sizeof buf, &got), "base decoded");
+    CHECK((got.bands & RID_LINK_BAND_5G) == 0, "the base board does not claim 5 GHz");
+
+    /* Short is refused; longer is accepted, because a newer co-processor
+     * appending a field must not become a flag day for two separately flashed
+     * chips. */
+    CHECK(!rid_link_status_decode(buf, RID_LINK_STATUS_LEN - 1, &got), "a truncated status is refused");
+    uint8_t longer[RID_LINK_STATUS_LEN + 4] = {0};
+    memcpy(longer, buf, RID_LINK_STATUS_LEN);
+    CHECK(rid_link_status_decode(longer, sizeof longer, &got), "a longer status is accepted");
+    ieq(got.chip, RID_LINK_CHIP_C6, "and reads the fields it knows");
+
+    /* And through a real frame, since that is how it actually travels. */
+    uint8_t frame[RID_LINK_FRAME_MAX], body[RID_LINK_PAYLOAD_MAX];
+    rid_link_status_encode(&air, buf, sizeof buf);
+    const size_t n = rid_link_frame(RID_LINK_MSG_STATUS, 0, buf, sizeof buf,
+                                    frame, sizeof frame);
+    rid_link_rx_t rx;
+    rid_link_hdr_t hdr;
+    rid_link_rx_init(&rx);
+    ieq(feed(&rx, frame, n, &hdr, body), 1, "status survives a frame");
+    ieq(hdr.type, RID_LINK_MSG_STATUS, "as a STATUS frame");
+    CHECK(rid_link_status_decode(body, hdr.len, &got), "and decodes out of it");
+    ieq(got.chip, RID_LINK_CHIP_C5, "still a C5 at the other end");
+}
+
 int main(void)
 {
     test_crc();
@@ -327,6 +389,7 @@ int main(void)
     test_cobs_hostile();
     test_frame_roundtrip();
     test_frame_refusals();
+    test_status();
 
     if (fails) { printf("%d FAILED\n", fails); return 1; }
     printf("rid_link: all pass\n");
