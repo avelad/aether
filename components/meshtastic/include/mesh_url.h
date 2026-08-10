@@ -2,6 +2,18 @@
  * Channel URLs — the thing behind a Meshtastic QR code.
  *
  *     https://meshtastic.org/e/#<base64url of a ChannelSet protobuf>
+ *     https://meshtastic.org/e/#<payload>?add=true
+ *
+ * TWO MODES, AND THE DIFFERENCE IS THE WHOLE POINT OF THE JOIN SCREEN.
+ * Without `add`, the link REPLACES the receiver's channel list and its radio
+ * settings — that is how somebody hands you a whole configuration. With
+ * `?add=true` it adds channels and carries NO LoRa config, so joining a friend's
+ * group does not silently move your radio onto their preset.
+ *
+ * Both were read out of Meshtastic-Apple's MeshtasticChannelURL.swift and its
+ * tests rather than guessed: the query may sit INSIDE the fragment (after the
+ * payload) or as an ordinary URL query, and the parser accepts either, so we
+ * accept either too.
  *
  * This is the best-value integration in the phase: the camera already reads QR
  * codes (C2) and we already generate them (C1), so joining somebody's channel
@@ -43,6 +55,12 @@ typedef struct {
     mesh_channel_t channels[MESH_CHANNEL_SLOTS];
     int            channel_count;
 
+    /* True for "?add=true": these channels are to be ADDED to what the receiver
+     * already has, and the radio settings are theirs to keep. False means the
+     * sender is handing over a whole configuration, which is a different and
+     * much larger thing to agree to — the join screen must say which. */
+    bool add_only;
+
     /* From the LoRaConfig, when present. `has_lora` is false for a URL that
      * carried channels only, in which case none of these mean anything and the
      * receiver keeps its own radio settings. */
@@ -67,10 +85,17 @@ typedef struct {
  * would join the wrong thing silently. */
 bool mesh_url_decode(const char *url, mesh_url_t *out);
 
-/* Build a URL that shares `cfg`'s channels and radio settings. Returns the
- * length written, or 0 if it did not fit — never a truncated URL, which would
- * scan cleanly and decode to the wrong channel. */
-size_t mesh_url_encode(const mesh_config_t *cfg, char *out, size_t cap);
+/* Build a URL that shares `cfg`'s channels.
+ *
+ * `add_only` picks the mode, and it is not cosmetic: false emits the LoRa
+ * config too, so whoever scans it takes on our whole radio configuration; true
+ * appends "?add=true" and OMITS the LoRa config, which is what "join my
+ * channel" ought to mean. The sharing screen has to offer the choice, because
+ * only the sender knows which they meant.
+ *
+ * Returns the length written, or 0 if it did not fit — never a truncated URL,
+ * which would scan cleanly and decode to the wrong channel. */
+size_t mesh_url_encode(const mesh_config_t *cfg, bool add_only, char *out, size_t cap);
 
 /* Our preset table's name for a ModemPreset enum value, or NULL if we do not
  * carry that preset. NULL is the honest answer for a link built on a preset

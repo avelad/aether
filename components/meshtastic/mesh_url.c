@@ -195,8 +195,22 @@ bool mesh_url_decode(const char *url, mesh_url_t *out)
     if (*frag == '\0') return false;
     if (strlen(frag) > MESH_URL_MAX) return false;
 
+    /* "?add=true" may sit inside the fragment, after the payload, or as an
+     * ordinary query before it — MeshtasticChannelURL.swift accepts both, so a
+     * link from either place has to work here. Look at the whole string for the
+     * flag, and cut the payload at the first '?'. */
+    out->add_only = strstr(url, "add=true") != NULL;
+
+    char payload[MESH_URL_MAX + 1];
+    size_t plen = 0;
+    for (const char *p = frag; *p && *p != '?' && plen < MESH_URL_MAX; p++) {
+        payload[plen++] = *p;
+    }
+    payload[plen] = '\0';
+    if (plen == 0) return false;
+
     uint8_t blob[384];
-    const int n = b64u_decode(frag, blob, sizeof blob);
+    const int n = b64u_decode(payload, blob, sizeof blob);
     if (n <= 0) return false;
 
     mesh_pb_reader_t r;
@@ -237,7 +251,7 @@ bool mesh_url_decode(const char *url, mesh_url_t *out)
 
 /* --- encode --- */
 
-size_t mesh_url_encode(const mesh_config_t *cfg, char *out, size_t cap)
+size_t mesh_url_encode(const mesh_config_t *cfg, bool add_only, char *out, size_t cap)
 {
     if (cfg == NULL || out == NULL) return 0;
 
@@ -262,17 +276,23 @@ size_t mesh_url_encode(const mesh_config_t *cfg, char *out, size_t cap)
         mesh_pb_put_bytes(&w, 1, sub, sw.len);
     }
 
-    uint8_t lora[64];
-    mesh_pb_writer_t lw;
-    mesh_pb_writer_init(&lw, lora, sizeof lora);
-    mesh_pb_put_varint(&lw, 1, 1);                          /* use_preset */
-    const uint32_t pe = preset_enum_of(cfg->preset);
-    if (pe) mesh_pb_put_varint(&lw, 2, pe);                 /* modem_preset */
-    mesh_pb_put_varint(&lw, 7, 3);                          /* region EU_868 */
-    if (cfg->hop_limit) mesh_pb_put_varint(&lw, 8, cfg->hop_limit);
-    if (cfg->slot) mesh_pb_put_varint(&lw, 11, cfg->slot);  /* channel_num */
-    if (!mesh_pb_writer_ok(&lw)) return 0;
-    mesh_pb_put_bytes(&w, 2, lora, lw.len);
+    /* The LoRa config goes in ONLY when this link replaces the receiver's
+     * configuration. In add mode its absence is the promise: their radio
+     * settings are not ours to change. Meshtastic-Apple's own test asserts
+     * hasLoraConfig is false for an add link. */
+    if (!add_only) {
+        uint8_t lora[64];
+        mesh_pb_writer_t lw;
+        mesh_pb_writer_init(&lw, lora, sizeof lora);
+        mesh_pb_put_varint(&lw, 1, 1);                      /* use_preset */
+        const uint32_t pe = preset_enum_of(cfg->preset);
+        if (pe) mesh_pb_put_varint(&lw, 2, pe);             /* modem_preset */
+        mesh_pb_put_varint(&lw, 7, 3);                      /* region EU_868 */
+        if (cfg->hop_limit) mesh_pb_put_varint(&lw, 8, cfg->hop_limit);
+        if (cfg->slot) mesh_pb_put_varint(&lw, 11, cfg->slot);  /* channel_num */
+        if (!mesh_pb_writer_ok(&lw)) return 0;
+        mesh_pb_put_bytes(&w, 2, lora, lw.len);
+    }
 
     if (!mesh_pb_writer_ok(&w)) return 0;
 
@@ -281,5 +301,14 @@ size_t mesh_url_encode(const mesh_config_t *cfg, char *out, size_t cap)
     memcpy(out, MESH_URL_PREFIX, plen);
     const size_t n = b64u_encode(blob, w.len, out + plen, cap - plen);
     if (n == 0) return 0;                                   /* never truncate */
-    return plen + n;
+
+    size_t total = plen + n;
+    if (add_only) {
+        const char *q = "?add=true";
+        const size_t qn = strlen(q);
+        if (total + qn + 1 > cap) return 0;
+        memcpy(out + total, q, qn + 1);
+        total += qn;
+    }
+    return total;
 }

@@ -138,7 +138,7 @@ static void test_round_trip(void)
     mesh_config_reprepare(&cfg);
 
     char url[MESH_URL_MAX];
-    const size_t n = mesh_url_encode(&cfg, url, sizeof url);
+    const size_t n = mesh_url_encode(&cfg, false, url, sizeof url);
     CHECK(n > 0, "encode produced nothing");
     CHECK(strncmp(url, MESH_URL_PREFIX, strlen(MESH_URL_PREFIX)) == 0,
           "the URL does not start with the Meshtastic prefix");
@@ -216,10 +216,101 @@ static void test_malformed(void)
     CHECK(!mesh_url_decode(url, &u), "an over-long channel name was truncated");
 }
 
+/* THE ONE VECTOR IN THIS PROJECT THAT ANOTHER PROJECT PRODUCED.
+ *
+ * Lifted from Meshtastic-Apple's MeshtasticChannelURLTests.swift. Everything
+ * else in the Meshtastic work here is checked against the SOURCE that makes
+ * packets and links; this is a link an entirely different implementation
+ * actually emitted, which is the only kind of evidence that catches a mistake
+ * we and our own tests share.
+ *
+ * Decoded by hand to know what to expect:
+ *   0A 03 12 01 01           field 1 channel, len 3: field 2 psk = {0x01}
+ *   12 06 08 01 40 03 48 01  field 2 lora, len 6: use_preset=1, hop_limit=3,
+ *                            tx_enabled=1
+ */
+static void test_foreign_vector(void)
+{
+    printf("url: a link emitted by Meshtastic-Apple\n");
+
+    const char *url = "https://meshtastic.org/e/#CgMSAQESBggBQANIAQ";
+
+    mesh_url_t u;
+    CHECK(mesh_url_decode(url, &u), "the official client's URL did not decode");
+    CHECK(!u.add_only, "no ?add= means replace mode");
+    CHECK(u.channel_count == 1, "channel count %d, expected 1", u.channel_count);
+    CHECK(u.channels[0].psk_len == 1 && u.channels[0].psk[0] == 0x01,
+          "the PSK should be index 1");
+    CHECK(u.channels[0].key_len == 16, "which expands to the default AES-128 key");
+    CHECK(u.channels[0].name[0] == '\0', "the channel is unnamed");
+    CHECK(u.has_lora, "the LoRa config should be present in replace mode");
+    CHECK(u.use_preset, "use_preset should be set");
+    CHECK(u.modem_preset == 0, "preset %u, expected LONG_FAST", u.modem_preset);
+    CHECK(u.hop_limit == 3, "hop limit %u, expected 3", u.hop_limit);
+    /* No region field in this vector, so it must stay unset rather than being
+     * invented. */
+    CHECK(u.region == 0, "region %u should be unset, not guessed", u.region);
+}
+
+/* Add mode: the channels come, the radio settings do not. */
+static void test_add_mode(void)
+{
+    printf("url: ?add=true adds channels and leaves the radio alone\n");
+
+    mesh_config_t cfg;
+    mesh_config_defaults(&cfg, 0x5A111D02u);
+    snprintf(cfg.preset, sizeof cfg.preset, "%s", "SFNarrow");
+    cfg.slot = 4;
+    cfg.channels[1].enabled = true;
+    snprintf(cfg.channels[1].name, sizeof cfg.channels[1].name, "%s", "Ruta");
+    cfg.channels[1].psk[0] = 0x02;
+    cfg.channels[1].psk_len = 1;
+    mesh_config_reprepare(&cfg);
+
+    char add[MESH_URL_MAX], rep[MESH_URL_MAX];
+    CHECK(mesh_url_encode(&cfg, true, add, sizeof add) > 0, "add encode failed");
+    CHECK(mesh_url_encode(&cfg, false, rep, sizeof rep) > 0, "replace encode failed");
+
+    CHECK(strstr(add, "?add=true") != NULL, "add mode must carry ?add=true: %s", add);
+    CHECK(strstr(rep, "?add=") == NULL, "replace mode must not carry the query");
+
+    mesh_url_t ua, ur;
+    CHECK(mesh_url_decode(add, &ua), "add URL did not decode");
+    CHECK(mesh_url_decode(rep, &ur), "replace URL did not decode");
+
+    CHECK(ua.add_only, "the add flag was lost");
+    CHECK(!ur.add_only, "replace mode came back as add");
+
+    /* The promise of add mode, asserted: no radio settings travel with it. */
+    CHECK(!ua.has_lora, "an add link must NOT carry a LoRa config");
+    CHECK(ur.has_lora, "a replace link must carry one");
+
+    /* Both carry the same channels. */
+    CHECK(ua.channel_count == ur.channel_count && ua.channel_count == 2,
+          "channels differ between modes: %d vs %d", ua.channel_count, ur.channel_count);
+    CHECK(strcmp(ua.channels[1].name, "Ruta") == 0, "add mode lost the name");
+
+    /* An add link has no sender preset, so an unnamed channel cannot resolve
+     * one — it falls back to "Custom", exactly as the firmware does. */
+    CHECK(strcmp(mesh_channel_effective_name(&ua.channels[0]), "Custom") == 0,
+          "with no LoRa config an unnamed channel should be \"Custom\", got \"%s\"",
+          mesh_channel_effective_name(&ua.channels[0]));
+
+    /* The flag is also accepted as an ordinary query, which is the other form
+     * the official parser takes. */
+    char q[MESH_URL_MAX];
+    snprintf(q, sizeof q, "https://meshtastic.org/e/?add=true#CgMSAQESBggBQANIAQ");
+    mesh_url_t uq;
+    CHECK(mesh_url_decode(q, &uq), "query-form add URL did not decode");
+    CHECK(uq.add_only, "the add flag was missed when it sat before the fragment");
+}
+
 int main(void)
 {
     printf("mesh_url: channel links, against protobufs v2.7.26\n");
+    test_foreign_vector();
     test_decode_hand_built();
+    test_add_mode();
     test_named_channel();
     test_round_trip();
     test_preset_we_cannot_run();

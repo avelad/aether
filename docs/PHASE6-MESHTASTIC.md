@@ -202,7 +202,7 @@ half of it. Meshtastic is not "text over LoRa".
 | Feature | Why it earns its place |
 |---|---|
 | Primary + secondary channels (8 slots) | The mesh has them; a client that only does channel 0 cannot join a group |
-| **Join / share a channel by QR** | The `meshtastic.org/e/#…` link is base64url protobuf — **we already have the reader (C2) and the generator (C1)**. Best-value integration in the phase. **Codec done** (`mesh_url.c`); what remains is the two screens |
+| **Join / share a channel by QR** | The `meshtastic.org/e/#…` link is base64url protobuf — **we already have the reader (C2) and the generator (C1)**. Best-value integration in the phase. **Codec done** (`mesh_url.c`), in Meshtastic's own two modes; what remains is the two screens |
 | Text on a channel | The point |
 | **Direct messages** | Addressed to a node number instead of broadcast. Works **without PKC** |
 | Acknowledgements and retries | `want_ack`; a message with no ack must say so rather than look sent |
@@ -413,6 +413,27 @@ The same argument applies to the channel QR: it carries the key, so whoever
 photographs it is in. The sharing screen says that on the screen, not in a
 manual.
 
+**And the link has two modes, which is a bigger distinction than it looks.**
+Read out of Meshtastic-Apple's `MeshtasticChannelURL.swift` and its tests:
+
+- `#<payload>` **replaces** the receiver's channel list *and their radio
+  configuration*. It is how somebody hands over a whole setup.
+- `#<payload>?add=true` **adds** channels and carries **no LoRa config at all**,
+  so joining a friend's group cannot silently move your radio onto their preset.
+
+Only the sender knows which they meant, so the sharing screen has to offer the
+choice and the join screen has to say which arrived. The `?add=` may sit inside
+the fragment or as an ordinary query — the official parser takes either, so we
+take either.
+
+**Where Meshtastic and we differ on position, deliberately.**
+`Channels::initDefaultChannel()` sets `position_precision = 13` on the primary
+channel, with the comment *"default to sending location on the primary
+channel"* — so a stock Meshtastic node broadcasts its position at about 5.8 km
+out of the box. Ours is off until somebody turns it on. That is a real
+divergence and worth knowing: a user arriving from Meshtastic will expect their
+position to be shared and will find it is not.
+
 ---
 
 ## 7. Storage
@@ -604,7 +625,11 @@ suite has to arrive before M1 can be called done.
    removing one is an edit to `GROUPS` in `tools/gen-emoji.py` and a regenerate,
    because that list emits both the images and the keyboard palette.
 5. **Captured packets.** Everything in M1 is verified against the source that
-   produces packets, not against a packet. This is the one thing M2 must bring
+   produces packets, not against a packet. *(One exception now exists and it is
+   worth naming: `test_mesh_url.c` decodes a link taken verbatim from
+   Meshtastic-Apple's own test suite — a string another implementation actually
+   emitted. That is the only evidence in this phase that catches a mistake we
+   and our own tests would share, and the packet path still has no equivalent.)* This is the one thing M2 must bring
    back before any of it can be called interoperable. The 43 in §5.2 are built and on screen; adding or
    removing one is an edit to `GROUPS` in `tools/gen-emoji.py` and a regenerate,
    because that list emits both the images and the keyboard palette.
