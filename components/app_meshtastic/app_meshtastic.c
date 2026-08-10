@@ -16,6 +16,7 @@
 #include "app_meshtastic.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "aether_icons.h"
@@ -360,6 +361,130 @@ static void conv_row(lv_obj_t *parent, int index, void *user)
 
 /* ------------------------------------------------------------- the nodes -- */
 
+static uint32_t s_node;      /* which node the detail view shows */
+
+static void kv(lv_obj_t *c, const char *k, const char *v)
+{
+    lv_obj_t *row = lv_obj_create(c);
+    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *a = lv_label_create(row);
+    lv_label_set_text(a, k);
+    lv_obj_set_flex_grow(a, 1);
+    lv_obj_set_style_text_color(a, lv_color_hex(0x8a949e), LV_PART_MAIN);
+
+    lv_obj_t *b = lv_label_create(row);
+    lv_label_set_text(b, v);
+    lv_label_set_long_mode(b, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_color(b, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+}
+
+static void node_detail_create(lv_obj_t *root);
+
+static void fav_cb(lv_event_t *e)
+{
+    (void)e;
+    const mesh_node_t *n = mesh_nodedb_find(s_node);
+    if (n == NULL) return;
+    mesh_nodedb_set_favourite(s_node, !n->favourite);
+    mesh_nodedb_save();
+    /* Rebuilt rather than patched: pinning moves the node in the list behind
+     * this view, and a detail screen showing a state its list disagrees with is
+     * the kind of thing nobody notices until it matters. */
+    lv_obj_t *r = lv_obj_get_parent(lv_obj_get_parent(lv_event_get_target(e)));
+    lv_obj_clean(r);
+    node_detail_create(r);
+}
+
+static void node_detail_create(lv_obj_t *root)
+{
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
+
+    const mesh_node_t *n = mesh_nodedb_find(s_node);
+    if (n == NULL) { empty(root, M(M_NONODES), M(M_QUIET)); return; }
+
+    lv_obj_t *c = row_card(root);
+
+    char v[80], id[16];
+    snprintf(id, sizeof id, "!%08x", (unsigned)n->num);
+    kv(c, "ID", id);
+    if (n->short_name[0]) kv(c, M(M_APP), n->short_name);
+    if (n->hw_model[0])   kv(c, "Hardware", n->hw_model);
+
+    char hops[32];
+    hops_text(hops, sizeof hops, n->hops);
+    kv(c, M(M_HOPS_LBL), hops);
+
+    /* The SNR only when we have one. It is not stored in the node file, so a
+     * reloaded node has 0.0 — and printing "SNR 0.0" claims a measurement
+     * nobody made. A missing number said missing beats a plausible zero. */
+    if (n->snr_db != 0.0f) {
+        snprintf(v, sizeof v, "%d dBm · SNR %.1f", n->rssi_dbm, (double)n->snr_db);
+    } else {
+        snprintf(v, sizeof v, "%d dBm", n->rssi_dbm);
+    }
+    kv(c, M(M_SIGNAL), v);
+
+    if (n->has_pos) {
+        /* Their coordinates, and how far — the distance is what somebody
+         * actually wants and the coordinates are what they can check. */
+        snprintf(v, sizeof v, "%d.%04d %d.%04d",
+                 (int)(n->lat / 10000000), (int)(labs(n->lat) % 10000000 / 1000),
+                 (int)(n->lon / 10000000), (int)(labs(n->lon) % 10000000 / 1000));
+        kv(c, M(M_POS), v);
+        if (s_cfg.position_enabled) {
+            /* Only when we have a position of our own to measure from — a
+             * distance from a place we do not know is a made-up number. */
+            kv(c, M(M_DIST), "—");
+        }
+    } else {
+        kv(c, M(M_POS), M(M_NOPOS));
+    }
+
+    if (n->has_battery) {
+        snprintf(v, sizeof v, "%u %%", n->battery_pct);
+        kv(c, M(M_BATT), v);
+    }
+
+    char seen[16];
+    ago(seen, sizeof seen, n->last_heard_s, now_s());
+    kv(c, M(M_SEEN), seen);
+
+    lv_obj_t *b = lv_button_create(root);
+    lv_obj_set_width(b, LV_PCT(100));
+    lv_obj_set_style_bg_color(b, lv_color_hex(n->favourite ? 0x30363d : 0xd29922),
+                              LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, fav_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *bl = lv_label_create(b);
+    lv_label_set_text(bl, M(n->favourite ? M_FAV_OFF : M_FAV_ON));
+    lv_obj_center(bl);
+
+    lv_obj_t *why = line(root, M(M_FAV_WHY), 0x6e7681);
+    lv_label_set_long_mode(why, LV_LABEL_LONG_WRAP);
+}
+
+static void node_open_cb(lv_event_t *e)
+{
+    const int index = (int)(intptr_t)lv_event_get_user_data(e);
+    const mesh_node_t *n = mesh_nodedb_at(index);
+    if (n == NULL) return;
+    s_node = n->num;
+
+    static char title[64];
+    char nm[48];
+    snprintf(title, sizeof title, "%s", mesh_nodedb_name(n, nm, sizeof nm));
+    const os_view_t v = {.title = title, .on_create = node_detail_create};
+    os_view_push(&v);
+}
+
 static void node_row(lv_obj_t *parent, int index, void *user)
 {
     (void)user;
@@ -367,6 +492,8 @@ static void node_row(lv_obj_t *parent, int index, void *user)
     if (n == NULL) return;
 
     lv_obj_t *card = row_card(parent);
+    lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(card, node_open_cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
 
     char nm[48], name[64];
     snprintf(name, sizeof name, "%s%s",
