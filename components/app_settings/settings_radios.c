@@ -28,6 +28,7 @@
 #include "board.h"
 #include "mesh_config.h"
 #include "mesh_position.h"
+#include "mesh_url.h"
 #include "mesh_presets.h"
 
 /* --- background services (the control centre's other two toggles) --- */
@@ -445,6 +446,15 @@ static void mesh_pos_sync(void)
     else                             lv_obj_add_state(s_mesh_prec, LV_STATE_DISABLED);
 }
 
+static void mesh_share_cb(lv_event_t *e)
+{
+    const bool add_only = (uintptr_t)lv_event_get_user_data(e) != 0;
+    char url[MESH_URL_MAX];
+    if (mesh_url_encode(&s_mesh_cfg, add_only, url, sizeof url) == 0) return;
+    os_codeview_show(url, settings_d(D_MESH_SHARE),
+                     mesh_channel_effective_name(&s_mesh_cfg.channels[0]));
+}
+
 static void mesh_prec_cb(lv_event_t *e)
 {
     const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
@@ -657,6 +667,18 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_obj_add_event_cb(psw, mesh_pos_cb, LV_EVENT_VALUE_CHANGED, NULL);
     mesh_pos_sync();
     radio_note(c, settings_d(D_MESH_POS_NOTE));
+
+    /* Sharing, and the mode is the choice. Only the sender knows whether they
+     * meant "join my channel" or "take my whole configuration", so both are
+     * offered rather than one being guessed at. */
+    lv_obj_t *sh = settings_row(c, settings_d(D_MESH_SHARE));
+    lv_obj_t *sb = lv_button_create(sh);
+    lv_label_set_text(lv_label_create(sb), settings_d(D_MESH_SHARE_ADD));
+    lv_obj_add_event_cb(sb, mesh_share_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)1);
+    lv_obj_t *rb = lv_button_create(sh);
+    lv_label_set_text(lv_label_create(rb), settings_d(D_MESH_SHARE));
+    lv_obj_add_event_cb(rb, mesh_share_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)0);
+    radio_note(c, settings_d(D_MESH_SHARE_NOTE));
 
     radio_note(c, settings_d(D_MESH_NOTE));
     settings_mirror_start(c);

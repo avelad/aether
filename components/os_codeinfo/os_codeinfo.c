@@ -9,16 +9,19 @@
 #include "os_clipboard.h"
 #include "os_core.h"
 #include "os_i18n.h"
+#include "mesh_config.h"
+#include "mesh_url.h"
 #include "os_notes_import.h"
 
 typedef enum {
-    K_WIFI, K_GEO, K_URL, K_TEL, K_SMS, K_CONTACT, K_EVENT, K_TEXT, K_UNKNOWN
+    K_WIFI, K_GEO, K_URL, K_TEL, K_SMS, K_CONTACT, K_EVENT, K_TEXT, K_MESH,
+    K_UNKNOWN
 } kind_t;
 
 #define S(en, es, fr, de, it, pt) {[OS_LANG_EN]=en,[OS_LANG_ES]=es,[OS_LANG_FR]=fr,\
                                    [OS_LANG_DE]=de,[OS_LANG_IT]=it,[OS_LANG_PT]=pt}
 
-static const char *const KIND[9][OS_LANG_COUNT] = {
+static const char *const KIND[10][OS_LANG_COUNT] = {
     S("Wi-Fi network", "Red Wi-Fi", "Réseau Wi-Fi", "WLAN-Netz", "Rete Wi-Fi", "Rede Wi-Fi"),
     S("Location", "Ubicación", "Position", "Standort", "Posizione", "Localização"),
     S("Link", "Enlace", "Lien", "Link", "Collegamento", "Ligação"),
@@ -27,6 +30,8 @@ static const char *const KIND[9][OS_LANG_COUNT] = {
     S("Contact", "Contacto", "Contact", "Kontakt", "Contatto", "Contacto"),
     S("Event", "Evento", "Événement", "Termin", "Evento", "Evento"),
     S("Text", "Texto", "Texte", "Text", "Testo", "Texto"),
+    S("Meshtastic channel", "Canal Meshtastic", "Canal Meshtastic",
+      "Meshtastic-Kanal", "Canale Meshtastic", "Canal Meshtastic"),
     S("Not recognised", "Sin reconocer", "Non reconnu", "Nicht erkannt",
       "Non riconosciuto", "Não reconhecido"),
 };
@@ -48,6 +53,35 @@ static const char *const T_NO_JOIN[OS_LANG_COUNT] =
     S("Connect — not available yet", "Conectar — aún no disponible",
       "Se connecter — pas encore", "Verbinden — noch nicht",
       "Connetti — non ancora", "Ligar — ainda não");
+static const char *const T_MESH_JOIN[OS_LANG_COUNT] =
+    S("Join this channel", "Unirse a este canal", "Rejoindre ce canal",
+      "Diesem Kanal beitreten", "Unisciti a questo canale", "Juntar-se a este canal");
+static const char *const T_MESH_REPLACE[OS_LANG_COUNT] =
+    S("Replaces every channel and the radio settings",
+      "Sustituye todos los canales y los ajustes de radio",
+      "Remplace tous les canaux et les réglages radio",
+      "Ersetzt alle Kanäle und die Funkeinstellungen",
+      "Sostituisce tutti i canali e le impostazioni radio",
+      "Substitui todos os canais e as definições de rádio");
+static const char *const T_MESH_ADD[OS_LANG_COUNT] =
+    S("Adds channels; your radio settings stay",
+      "Añade canales; tus ajustes de radio se quedan",
+      "Ajoute des canaux ; vos réglages radio restent",
+      "Fügt Kanäle hinzu; deine Funkeinstellungen bleiben",
+      "Aggiunge canali; le tue impostazioni radio restano",
+      "Adiciona canais; as tuas definições de rádio ficam");
+static const char *const T_MESH_KEY[OS_LANG_COUNT] =
+    S("This code carries the key. Whoever scans it can read the channel.",
+      "Este código lleva la clave. Quien lo escanee puede leer el canal.",
+      "Ce code contient la clé. Quiconque le scanne peut lire le canal.",
+      "Dieser Code enthält den Schlüssel. Wer ihn scannt, liest den Kanal mit.",
+      "Questo codice contiene la chiave. Chi lo scansiona può leggere il canale.",
+      "Este código leva a chave. Quem o ler consegue ler o canal.");
+static const char *const T_MESH_CHANS[OS_LANG_COUNT] =
+    S("Channels", "Canales", "Canaux", "Kanäle", "Canali", "Canais");
+static const char *const T_MESH_MODE[OS_LANG_COUNT] =
+    S("What it does", "Qué hace", "Ce qu'il fait", "Was er tut",
+      "Cosa fa", "O que faz");
 static const char *const T_NO_BROWSER[OS_LANG_COUNT] =
     S("Open — there is no browser", "Abrir — no hay navegador",
       "Ouvrir — pas de navigateur", "Öffnen — kein Browser",
@@ -115,6 +149,9 @@ static kind_t classify(const char *p)
     if (!p || !*p) return K_UNKNOWN;
     if (starts(p, "WIFI:"))    return K_WIFI;
     if (starts(p, "geo:"))     return K_GEO;
+    /* Before K_URL, because a channel link IS a URL and calling it "Link" would
+     * hide the only thing about it that matters. */
+    if (strstr(p, "meshtastic.org/e/#") != NULL) return K_MESH;
     if (starts(p, "http://") || starts(p, "https://")) return K_URL;
     if (starts(p, "tel:"))     return K_TEL;
     if (starts(p, "sms:") || starts(p, "smsto:")) return K_SMS;
@@ -197,6 +234,52 @@ static void maps_cb(lv_event_t *e)
     double lat = 0, lon = 0;
     if (sscanf(s_payload + 4, "%lf,%lf", &lat, &lon) == 2)
         app_maps_focus(lat, lon, NULL);
+}
+
+/* Joining is the one action here that changes the device, so it is spelled out.
+ *
+ * ADD mode touches only the channel slots. REPLACE mode is what the sender
+ * meant by handing over a whole configuration, and it takes the radio settings
+ * with it — which is why the row above says which one arrived before the button
+ * is pressed.
+ *
+ * A channel arriving with a preset we cannot run (the two 500 kHz ones cannot
+ * fit EU868) keeps OUR preset rather than storing a setting the radio would
+ * silently ignore. */
+static void mesh_join_cb(lv_event_t *e)
+{
+    (void)e;
+    mesh_url_t u;
+    if (!mesh_url_decode(s_payload, &u)) return;
+
+    mesh_config_t cfg;
+    mesh_config_load(&cfg);
+
+    if (!u.add_only) {
+        for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) cfg.channels[i].enabled = false;
+        if (u.has_lora) {
+            const char *p = u.use_preset ? mesh_url_preset_name(u.modem_preset) : NULL;
+            if (p) snprintf(cfg.preset, sizeof cfg.preset, "%s", p);
+            if (u.hop_limit) cfg.hop_limit = u.hop_limit;
+            if (u.slot) cfg.slot = u.slot;
+        }
+    }
+
+    /* Add mode fills the first free slots and never slot 0, so somebody else's
+     * link cannot take over the primary channel by accident. */
+    int slot = u.add_only ? 1 : 0;
+    for (int i = 0; i < u.channel_count && slot < MESH_CHANNEL_SLOTS; i++) {
+        while (u.add_only && slot < MESH_CHANNEL_SLOTS && cfg.channels[slot].enabled) slot++;
+        if (slot >= MESH_CHANNEL_SLOTS) break;
+        cfg.channels[slot] = u.channels[i];
+        cfg.channels[slot].enabled = true;
+        slot++;
+    }
+
+    /* The preset may have changed, and an empty channel name hashes it. */
+    mesh_config_reprepare(&cfg);
+    mesh_config_save(&cfg);
+    os_view_pop();
 }
 
 static void note_cb(lv_event_t *e)
@@ -293,6 +376,35 @@ static void on_create(lv_obj_t *root)
     case K_SMS:
         key_row(c, pick(T_NUMBER), s_payload + (k == K_TEL ? 4 : 4), NULL);
         break;
+    case K_MESH: {
+        mesh_url_t u;
+        if (mesh_url_decode(s_payload, &u)) {
+            /* Name every channel it carries, because "a channel" and "eight
+             * channels plus my radio configuration" are very different things
+             * to agree to and the link looks identical either way. */
+            a[0] = '\0';
+            for (int i = 0; i < u.channel_count; i++) {
+                const char *nm = mesh_channel_effective_name(&u.channels[i]);
+                snprintf(a + strlen(a), sizeof a - strlen(a), "%s%s",
+                         i ? ", " : "", nm[0] ? nm : "?");
+            }
+            key_row(c, pick(T_MESH_CHANS), a, NULL);
+            key_row(c, pick(T_MESH_MODE),
+                    pick(u.add_only ? T_MESH_ADD : T_MESH_REPLACE), NULL);
+            /* The thing a channel QR does not look like it does. Whoever holds
+             * this code holds the key, so it belongs on the screen where the
+             * code is, not in a manual — and it is as true of a code we are
+             * showing as of one we just read. */
+            lv_obj_t *warn = lv_label_create(c);
+            lv_label_set_text(warn, pick(T_MESH_KEY));
+            lv_label_set_long_mode(warn, LV_LABEL_LONG_WRAP);
+            lv_obj_set_width(warn, LV_PCT(100));
+            lv_obj_set_style_text_color(warn, lv_color_hex(0xe8590c), LV_PART_MAIN);
+        } else {
+            key_row(c, pick(T_RAW), s_payload, NULL);
+        }
+        break;
+    }
     case K_CONTACT:
         field(s_payload, "N:", a, sizeof a);
         key_row(c, pick(T_NAME), a[0] ? a : s_payload, NULL);
@@ -321,6 +433,11 @@ static void on_create(lv_obj_t *root)
     } else if (k == K_TEL || k == K_SMS) {
         action(root, pick(T_COPY), true, copy_cb, s_payload);
         action(root, pick(T_NO_PHONE), false, NULL, NULL);
+    } else if (k == K_MESH) {
+        mesh_url_t probe;
+        action(root, pick(T_MESH_JOIN), mesh_url_decode(s_payload, &probe),
+               mesh_join_cb, NULL);
+        action(root, pick(T_COPY), true, copy_cb, s_payload);
     } else if (k == K_CONTACT) {
         action(root, pick(T_COPY), true, copy_cb, s_payload);
         action(root, pick(T_NOTE), true, note_cb, NULL);
