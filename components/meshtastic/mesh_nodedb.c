@@ -125,6 +125,37 @@ mesh_node_t *mesh_nodedb_heard(uint32_t num, uint32_t now_s,
     return mesh_nodedb_find(num);
 }
 
+int mesh_nodedb_prune(uint32_t now_s, uint32_t older_than_s)
+{
+    if (older_than_s == 0) return 0;      /* "never forget" is a legal setting */
+
+    int removed = 0;
+    int w = 0;
+    for (int r = 0; r < s_count; r++) {
+        const mesh_node_t *n = &s_nodes[r];
+
+        bool stale = false;
+        if (!n->favourite) {
+            /* Only look backwards. A timestamp in the future means the clock
+             * moved, not that the node is old, and treating it as age would
+             * empty the whole list on one SNTP step. */
+            if (now_s >= n->last_heard_s) {
+                stale = (now_s - n->last_heard_s) > older_than_s;
+            }
+        }
+
+        if (stale) { removed++; continue; }
+        if (w != r) s_nodes[w] = s_nodes[r];
+        w++;
+    }
+
+    /* The survivors kept their relative order, which was already the display
+     * order, so nothing needs re-sorting. */
+    for (int i = w; i < s_count; i++) memset(&s_nodes[i], 0, sizeof s_nodes[i]);
+    s_count = w;
+    return removed;
+}
+
 bool mesh_nodedb_set_favourite(uint32_t num, bool on)
 {
     mesh_node_t *n = mesh_nodedb_find(num);

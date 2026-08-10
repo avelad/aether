@@ -258,6 +258,22 @@ The order is computed on insert, not on read: a list that re-sorts while
 somebody is scrolling moves the row out from under their thumb, and on a mesh
 where a packet lands every few seconds that would be constant.
 
+**And it gets cleaned out.** Eviction only fires when the table is full, which
+on a quiet mesh is never — so a device left running for a year would show a
+hundred nodes that stopped existing months ago. `mesh_nodedb_prune()` forgets
+anything unheard for **a month**, the same cutoff the Calendar's prune uses, and
+returns the count so a screen can say "forgot 34 nodes" rather than silently
+shrinking.
+
+Two rules, both with negative controls. **A favourite is never pruned** — a
+repeater somebody depends on going quiet for a month is exactly when they want
+to see that, not to have the evidence deleted. And **a clock that jumped
+backwards prunes nobody**: `last_heard_s` is wall clock, so an SNTP step or a
+GNSS fix correcting the RTC puts every timestamp in the future, and unsigned
+arithmetic would then make every node look ancient and empty the list in one
+call. Same class of bug as the position timer, opposite safe direction — there
+the answer was "send anyway", here it is "touch nothing".
+
 **No microSD is not our screen to draw.** `.needs_sd` is the established
 pattern: the launcher tile dims to 40 %, the app refuses to open, and a tap
 shows a five-second explanation. An earlier M4 mockup invented an in-app "insert

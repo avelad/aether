@@ -62,6 +62,32 @@ typedef struct {
     bool     encrypted;                    /* the packet we heard was encrypted */
 } mesh_node_t;
 
+/* How long a node can go unheard before it is forgotten.
+ *
+ * One month, the same cutoff the Calendar's prune uses — a device that has not
+ * been heard in a month is not on this mesh any more, and a list of a hundred
+ * of those is a list nobody can read. Kept as a constant rather than tuned per
+ * mesh because the number that matters is "longer than a holiday, shorter than
+ * a season". */
+#define MESH_NODE_STALE_S (30u * 24u * 3600u)
+
+/* Forget nodes not heard for `older_than_s`, and return how many went.
+ *
+ * NEVER a favourite, for the same reason a full table never evicts one: pinning
+ * a node means "keep telling me about this one", and a month of silence from a
+ * repeater somebody depends on is exactly when they want to see that it has
+ * gone quiet — not to have the evidence deleted.
+ *
+ * A CLOCK THAT WENT BACKWARDS PRUNES NOTHING. `last_heard_s` is wall clock, so
+ * an SNTP step or a GNSS fix correcting the RTC can put every timestamp in the
+ * future; unsigned arithmetic would then make every node look ancient and empty
+ * the list in one call. A node whose last-heard is after `now_s` is treated as
+ * heard now.
+ *
+ * Returns the number removed, which is what a screen should report — "forgot 34
+ * nodes" is information, and a list that silently shrinks is not. */
+int mesh_nodedb_prune(uint32_t now_s, uint32_t older_than_s);
+
 /* Reset to empty. */
 void mesh_nodedb_clear(void);
 

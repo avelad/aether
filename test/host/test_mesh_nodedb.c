@@ -169,6 +169,74 @@ static void test_name(void)
     CHECK(mesh_nodedb_name(NULL, buf, sizeof buf)[0] == '\0', "NULL node");
 }
 
+/* A list that only ever grows is a list nobody can read. */
+static void test_prune(void)
+{
+    printf("nodedb: nodes unheard for a month are forgotten\n");
+    mesh_nodedb_clear();
+
+    const uint32_t now = 100u * 24u * 3600u;    /* day 100 */
+    const uint32_t day = 24u * 3600u;
+
+    mesh_nodedb_heard(0xA1u, now - 2 * day,  -90, 1.0f, 1);   /* recent  */
+    mesh_nodedb_heard(0xA2u, now - 40 * day, -90, 1.0f, 1);   /* ancient */
+    mesh_nodedb_heard(0xA3u, now - 29 * day, -90, 1.0f, 1);   /* just inside */
+    mesh_nodedb_heard(0xA4u, now - 31 * day, -90, 1.0f, 1);   /* just outside */
+    CHECK(mesh_nodedb_count() == 4, "setup");
+
+    const int gone = mesh_nodedb_prune(now, MESH_NODE_STALE_S);
+    CHECK(gone == 2, "removed %d, expected 2", gone);
+    CHECK(mesh_nodedb_find(0xA1u) && mesh_nodedb_find(0xA3u),
+          "a node inside the window was forgotten");
+    CHECK(!mesh_nodedb_find(0xA2u) && !mesh_nodedb_find(0xA4u),
+          "a node outside the window survived");
+    CHECK(mesh_nodedb_count() == 2, "the count was not updated");
+
+    /* Order survives: the list was already sorted and pruning keeps it so. */
+    CHECK(mesh_nodedb_at(0)->num == 0xA1u, "the newest should still lead");
+    CHECK(mesh_nodedb_at(1)->num == 0xA3u, "order broke during the prune");
+}
+
+/* A favourite that has gone quiet is the case somebody most wants to see. */
+static void test_prune_keeps_favourites(void)
+{
+    printf("nodedb: a prune never forgets a favourite\n");
+    mesh_nodedb_clear();
+
+    const uint32_t now = 100u * 24u * 3600u;
+    mesh_nodedb_heard(0xF1u, now - 90u * 24u * 3600u, -90, 1.0f, 1);
+    mesh_nodedb_set_favourite(0xF1u, true);
+    mesh_nodedb_heard(0xF2u, now - 90u * 24u * 3600u, -90, 1.0f, 1);
+
+    const int gone = mesh_nodedb_prune(now, MESH_NODE_STALE_S);
+    CHECK(gone == 1, "removed %d, expected only the ordinary one", gone);
+    CHECK(mesh_nodedb_find(0xF1u) != NULL,
+          "a favourite silent for three months was deleted — that is exactly "
+          "when somebody wants to see it has gone quiet");
+    CHECK(mesh_nodedb_find(0xF2u) == NULL, "the ordinary one should have gone");
+}
+
+/* An SNTP step or a GNSS fix correcting the RTC puts every timestamp in the
+ * future. Unsigned arithmetic would make every node look ancient. */
+static void test_prune_backwards_clock(void)
+{
+    printf("nodedb: a clock that jumped backwards forgets nobody\n");
+    mesh_nodedb_clear();
+
+    mesh_nodedb_heard(0xB1u, 5000000, -90, 1.0f, 1);
+    mesh_nodedb_heard(0xB2u, 5000001, -90, 1.0f, 1);
+
+    /* "now" is before everything we recorded. */
+    const int gone = mesh_nodedb_prune(1000, MESH_NODE_STALE_S);
+    CHECK(gone == 0, "a backwards clock emptied the list: removed %d", gone);
+    CHECK(mesh_nodedb_count() == 2, "count is %d", mesh_nodedb_count());
+
+    /* And zero means never forget, which is a legal choice. */
+    mesh_nodedb_clear();
+    mesh_nodedb_heard(0xC1u, 0, -90, 1.0f, 1);
+    CHECK(mesh_nodedb_prune(999999999u, 0) == 0, "a cutoff of 0 must forget nobody");
+}
+
 int main(void)
 {
     printf("mesh_nodedb: who is out there\n");
@@ -177,6 +245,9 @@ int main(void)
     test_order();
     test_favourites();
     test_full();
+    test_prune();
+    test_prune_keeps_favourites();
+    test_prune_backwards_clock();
     test_name();
 
     if (fails) { printf("mesh_nodedb: %d FAILED\n", fails); return 1; }
