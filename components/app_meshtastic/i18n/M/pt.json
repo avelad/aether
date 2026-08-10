@@ -5,14 +5,17 @@
   "M_DELIVERED": "entregue",
   "M_DIRECTLNK": "direto",
   "M_DIRECTS": "Diretos",
+  "M_DM_WARN": "Cifrado com a chave do canal, não a dela: dirigido a esta pessoa, não oculto do canal.",
   "M_HOP": "salto",
   "M_HOPS": "saltos",
   "M_NEVER": "ainda sem se apresentar",
+  "M_NOACK_WHY": "Ninguém o repetiu. Pode não ter chegado a ninguém.",
   "M_NODES": "Nós",
   "M_NOMSG": "Ainda sem mensagens",
   "M_NONODES": "Nada ouvido ainda",
   "M_QUIET": "O rádio está ligado. Uma malha tranquila pode demorar minutos.",
   "M_SENDING": "a enviar",
+  "M_TRIES": "tentativa",
   "M_UNACKED": "sem confirmação",
   "M_UNKNOWN": "desconhecido"
 }

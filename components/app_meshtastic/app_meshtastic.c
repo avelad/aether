@@ -167,6 +167,120 @@ static void conv_title(const mesh_conv_t *c, char *out, size_t cap)
     if (out[0] == '\0') snprintf(out, cap, "!%08x", (unsigned)c->node);
 }
 
+/* ------------------------------------------------------------- the thread -- */
+
+static mesh_conv_t s_open;      /* which conversation the thread view shows */
+
+/* A bubble. Ours on the right, theirs on the left, which is the one convention
+ * everybody already knows and costs nothing to honour. */
+static void bubble(lv_obj_t *root, const mesh_hist_t *m)
+{
+    const bool mine = (m->from == 0);
+
+    lv_obj_t *row = lv_obj_create(root);
+    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START,
+                          mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START,
+                          mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+
+    /* On a channel, who said it. Not on a direct: there are two people and one
+     * of them is the title. */
+    if (!mine && !s_open.dm) {
+        const mesh_node_t *n = mesh_nodedb_find(m->from);
+        char nm[48], who[80], hops[32];
+        hops_text(hops, sizeof hops, m->hops);
+        snprintf(who, sizeof who, "%s · %s",
+                 n ? mesh_nodedb_name(n, nm, sizeof nm) : "?", hops);
+        lv_obj_t *l = line(row, who, 0x6e7681);
+        lv_obj_set_width(l, LV_SIZE_CONTENT);
+    }
+
+    lv_obj_t *b = lv_obj_create(row);
+    lv_obj_set_width(b, LV_PCT(78));
+    lv_obj_set_height(b, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(b, lv_color_hex(mine ? 0x1f6feb : 0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_border_width(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(b, 9, LV_PART_MAIN);
+    lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *t = lv_label_create(b);
+    lv_label_set_text(t, m->text);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(t, LV_PCT(100));
+    lv_obj_set_style_text_color(t, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+    /* THE GATE, per message. Three states and not two: an outgoing message that
+     * only ever said "sent" would be claiming something the mesh never told
+     * us. */
+    if (!mine) return;
+    char foot[96];
+    uint32_t colour = 0x6e7681;
+    switch (m->state) {
+        case MESH_MSG_DELIVERED:
+            snprintf(foot, sizeof foot, "%s", M(M_DELIVERED));
+            colour = 0x2f9e44;
+            break;
+        case MESH_MSG_SENDING:
+            snprintf(foot, sizeof foot, "%s · %s %u", M(M_SENDING), M(M_TRIES),
+                     m->tries);
+            colour = 0xe8590c;
+            break;
+        default:
+            snprintf(foot, sizeof foot, "%s", M(M_UNACKED));
+            colour = 0xe5484d;
+            break;
+    }
+    lv_obj_t *f = line(row, foot, colour);
+    lv_obj_set_width(f, LV_SIZE_CONTENT);
+}
+
+static void thread_create(lv_obj_t *root)
+{
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
+
+    /* Said once, at the top, where somebody decides what to type — not in a
+     * manual and not after they have sent it. */
+    if (s_open.dm) {
+        lv_obj_t *c = row_card(root);
+        lv_obj_t *w = line(c, M(M_DM_WARN), 0xe8590c);
+        lv_label_set_long_mode(w, LV_LABEL_LONG_WRAP);
+    }
+
+    for (int i = 0; i < mesh_msgs_count(); i++) {
+        const mesh_hist_t *m = mesh_msgs_at(i);
+        if (!mesh_conv_same(&m->conv, &s_open)) continue;
+        bubble(root, m);
+        if (m->from == 0 && m->state == MESH_MSG_UNACKED) {
+            /* Why, not just what. "No acknowledgement" is a status; "nobody
+             * repeated it" is the thing somebody can act on. */
+            lv_obj_t *l = line(root, M(M_NOACK_WHY), 0x6e7681);
+            lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+        }
+    }
+
+    /* Opening a conversation is what reading it means. */
+    mesh_msgs_mark_read(&s_open, now_s());
+}
+
+static void conv_open_cb(lv_event_t *e)
+{
+    const int index = (int)(intptr_t)lv_event_get_user_data(e);
+    if (index < 0 || index >= s_conv_n) return;
+    s_open = s_conv[index];
+
+    static char title[64];
+    conv_title(&s_open, title, sizeof title);
+    const os_view_t v = {.title = title, .on_create = thread_create};
+    os_view_push(&v);
+}
+
 static void conv_row(lv_obj_t *parent, int index, void *user)
 {
     (void)user;
@@ -174,6 +288,8 @@ static void conv_row(lv_obj_t *parent, int index, void *user)
     const mesh_conv_t *c = &s_conv[index];
 
     lv_obj_t *card = row_card(parent);
+    lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(card, conv_open_cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
 
     char title[64];
     conv_title(c, title, sizeof title);

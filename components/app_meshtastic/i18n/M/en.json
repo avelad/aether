@@ -5,14 +5,17 @@
   "M_DELIVERED": "delivered",
   "M_DIRECTLNK": "direct",
   "M_DIRECTS": "Direct",
+  "M_DM_WARN": "Encrypted with the channel key, not theirs: addressed to this person, not hidden from the channel.",
   "M_HOP": "hop",
   "M_HOPS": "hops",
   "M_NEVER": "not introduced yet",
+  "M_NOACK_WHY": "Nobody repeated it. It may not have reached anyone.",
   "M_NODES": "Nodes",
   "M_NOMSG": "No messages yet",
   "M_NONODES": "Nothing heard yet",
   "M_QUIET": "The radio is on. A quiet mesh can take minutes.",
   "M_SENDING": "sending",
+  "M_TRIES": "attempt",
   "M_UNACKED": "no acknowledgement",
   "M_UNKNOWN": "unknown"
 }
