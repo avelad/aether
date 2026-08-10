@@ -237,6 +237,95 @@ static void test_prune_backwards_clock(void)
     CHECK(mesh_nodedb_prune(999999999u, 0) == 0, "a cutoff of 0 must forget nobody");
 }
 
+/* The card. A reboot is format-then-parse, exactly as it is for the config. */
+static void test_round_trip(void)
+{
+    printf("nodedb: the list survives a reboot\n");
+    mesh_nodedb_clear();
+
+    const uint32_t now = 100u * 24u * 3600u;
+    mesh_node_t *a = mesh_nodedb_heard(0x5A111D02u, now - 60, -71, 8.5f, 2);
+    snprintf(a->long_name, sizeof a->long_name, "%s", "AGILA \xF0\x9F\x9A\x90");
+    a->has_pos = true; a->lat = 404168000; a->lon = -37038000;
+    a->has_battery = true; a->battery_pct = 62;
+    mesh_nodedb_set_favourite(0x5A111D02u, true);
+
+    mesh_nodedb_heard(0x7C3D19AFu, now - 120, -96, 4.8f, -1);
+
+    char text[4096];
+    const size_t n = mesh_nodedb_format(text, sizeof text);
+    CHECK(n > 0, "format produced nothing");
+
+    int bad = -1;
+    CHECK(mesh_nodedb_parse(text, &bad) == 2, "expected 2 nodes back");
+    CHECK(bad == 0, "%d lines of our own output did not parse", bad);
+
+    mesh_node_t *b = mesh_nodedb_find(0x5A111D02u);
+    CHECK(b != NULL, "the node was lost");
+    /* The emoji in the name is the case that would break a naive tokeniser --
+     * real Spanish node names carry them, and the name is last on the line for
+     * exactly that reason. */
+    CHECK(strcmp(b->long_name, "AGILA \xF0\x9F\x9A\x90") == 0,
+          "the name with emoji did not survive: \"%s\"", b->long_name);
+    CHECK(b->favourite, "the favourite flag was lost");
+    CHECK(b->hops == 2 && b->rssi_dbm == -71, "link fields lost");
+    CHECK(b->has_pos && b->lat == 404168000 && b->lon == -37038000, "position lost");
+    CHECK(b->has_battery && b->battery_pct == 62, "battery lost");
+    CHECK(mesh_nodedb_at(0)->num == 0x5A111D02u,
+          "the favourite did not lead after loading");
+
+    /* Unknown hops has to survive the file too, or every old node reloads as a
+     * direct neighbour. */
+    mesh_node_t *c = mesh_nodedb_find(0x7C3D19AFu);
+    CHECK(c->hops == -1, "unknown hops came back as %d", c->hops);
+    CHECK(c->long_name[0] == '\0' || c->long_name[0] == '!',
+          "a node with no name should not invent one");
+}
+
+/* A file is a packet somebody could have edited. */
+static void test_parse_hostile(void)
+{
+    printf("nodedb: a hand-edited file loads what it can\n");
+
+    const char *text =
+        "# a comment\n"
+        "\n"
+        "0000abcd 5000 2 -80 0 0 0 0 Bien\n"
+        "this line is nonsense\n"
+        "00000000 5000 1 -80 0 0 0 0 NodeZero\n"     /* 0 is not a node */
+        "ffffffff 5000 1 -80 0 0 0 0 Broadcast\n"    /* nor is broadcast */
+        "0000dcba 5000 99 -80 0 0 0 0 TooManyHops\n";
+
+    int bad = -1;
+    const int loaded = mesh_nodedb_parse(text, &bad);
+    CHECK(loaded == 2, "loaded %d, expected 2 usable nodes", loaded);
+    CHECK(bad == 3, "expected 3 rejected lines, got %d", bad);
+    CHECK(mesh_nodedb_find(0xABCDu) != NULL, "the good line was lost");
+    CHECK(mesh_nodedb_find(0) == NULL, "node 0 got in from the file");
+    CHECK(mesh_nodedb_find(0xFFFFFFFFu) == NULL, "broadcast got in from the file");
+    /* The same clamp as the air path: a file must not be trusted more than a
+     * packet. */
+    CHECK(mesh_nodedb_find(0xDCBAu)->hops == MESH_HOP_MAX,
+          "99 hops from a file was not clamped");
+
+    CHECK(mesh_nodedb_parse("", &bad) == 0, "an empty file should load nothing");
+    CHECK(mesh_nodedb_parse(NULL, &bad) == 0, "NULL");
+}
+
+static void test_format_never_truncates(void)
+{
+    printf("nodedb: a small buffer yields nothing, not half a list\n");
+    mesh_nodedb_clear();
+    for (uint32_t i = 0; i < 20; i++) {
+        mesh_node_t *n = mesh_nodedb_heard(0x1000u + i, 5000 + i, -90, 1.0f, 1);
+        snprintf(n->long_name, sizeof n->long_name, "Nodo numero %u largo", i);
+    }
+    char small[200];
+    CHECK(mesh_nodedb_format(small, sizeof small) == 0,
+          "a truncated list must return 0 — a half-written last line loads as a "
+          "node with somebody else's name");
+}
+
 int main(void)
 {
     printf("mesh_nodedb: who is out there\n");
@@ -248,6 +337,9 @@ int main(void)
     test_prune();
     test_prune_keeps_favourites();
     test_prune_backwards_clock();
+    test_round_trip();
+    test_parse_hostile();
+    test_format_never_truncates();
     test_name();
 
     if (fails) { printf("mesh_nodedb: %d FAILED\n", fails); return 1; }

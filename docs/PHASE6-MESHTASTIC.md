@@ -542,6 +542,48 @@ mesh as a second, ghost node.
 The NodeDB is rewritten often. It must be written **to a temporary file and
 renamed**, not updated in place, or one power cut takes the whole node list —
 the same rule `os_store_write` already follows for the internal partition.
+**Done**, and the list is text for the same reason the config is: a node list
+that will not load is exactly the thing somebody wants to look at, and a
+half-written line costs one node where a truncated struct array costs the file.
+The name goes **last on the line** because real Spanish node names contain
+spaces and emoji.
+
+Loading **prunes as it goes** — the file is the only place a month-old node
+survives a reboot — and is skipped when the clock is not yet trustworthy, or a
+device that has not synced since boot would decide everybody is ancient. Lines
+from the file go through the same `mesh_nodedb_heard()` as packets do: **a file
+is a packet somebody could have edited**, so node 0, the broadcast address and a
+99-hop entry are rejected or clamped identically.
+
+### exFAT: we do not support it, and that is not a small thing
+
+**ESP-IDF 5.5.4 cannot mount exFAT at all.** Verified rather than assumed:
+`FF_FS_EXFAT` is hard-set to `0` in the FatFs the IDF vendors
+(`components/fatfs/src/ffconf.h`), and there is **no Kconfig option** to turn it
+on — `grep EXFAT components/fatfs/Kconfig` returns nothing. Long filenames, its
+prerequisite, we do have.
+
+The consequence is concrete and will bite: **cards over 32 GB ship formatted
+exFAT**, because that is what the SD Association specifies for SDXC and what
+Windows and macOS produce by default. So a new 64 GB card does not mount, and
+today that is indistinguishable from no card at all — which sends somebody
+looking for a second card or a broken slot.
+
+Three ways out, in order of cost:
+
+1. **Say so.** When mounting fails, read sector 0 and look for the `EXFAT `
+   signature at offset 3; if it is there, the message is "this card is exFAT,
+   format it as FAT32" instead of "no card". Cheap, and it turns a dead end into
+   an instruction. This is the one to do.
+2. **Vendor FatFs** with `FF_FS_EXFAT 1` instead of using the IDF component.
+   That is taking ownership of a filesystem driver, and it would need
+   `FF_LBA64` too.
+3. **Wait for upstream.** Espressif have not enabled it, and exFAT stopped being
+   patent-encumbered in 2019, so the reason is probably code size rather than
+   licensing.
+
+Until then the honest position is: **FAT32 only, said out loud, with the fix
+named on the screen.**
 
 ---
 

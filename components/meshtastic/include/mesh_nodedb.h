@@ -122,6 +122,36 @@ mesh_node_t *mesh_nodedb_at(int index);
  * speak more recently. */
 bool mesh_nodedb_set_favourite(uint32_t num, bool on);
 
+/* --- the card ------------------------------------------------------------ */
+
+/* Render the table to text, and read it back. Pure string functions, like
+ * mesh_config's, so the format can be tested with no card and no board.
+ *
+ * Text and not a binary dump: a node list that will not load is the kind of
+ * thing somebody wants to look at, and two hundred lines of `num name hops` can
+ * be read in any editor. It also survives a truncated write — a half-written
+ * line is one lost node, where a truncated struct array is a lost file.
+ *
+ * mesh_nodedb_format() returns the length, or 0 if it did not fit.
+ * mesh_nodedb_parse() replaces the whole table and returns how many loaded;
+ * unreadable lines are skipped and counted in `*bad`, never fatal. */
+size_t mesh_nodedb_format(char *out, size_t cap);
+int    mesh_nodedb_parse(const char *text, int *bad);
+
+/* Load from and save to MESH_NODEDB_PATH on the microSD.
+ *
+ * Load PRUNES as it goes, which is the natural moment: the file is the only
+ * place a month-old node can survive a reboot, so cleaning on the way in means
+ * nothing stale ever reaches the list. `now_s` is the wall clock; pass 0 to
+ * skip pruning when the clock is not yet trustworthy — a device that has not
+ * had a GNSS fix or an SNTP sync since boot would otherwise decide every node
+ * is ancient.
+ *
+ * Both return false when the card is absent, which is a state and not an error:
+ * the configuration lives in flash and the device still knows who it is. */
+bool mesh_nodedb_load(uint32_t now_s);
+bool mesh_nodedb_save(void);
+
 /* The display name, never NULL and never empty: the long name if we have one,
  * else the short name, else "!7c3d19af" — Meshtastic's own way of writing a
  * node that has not introduced itself. */

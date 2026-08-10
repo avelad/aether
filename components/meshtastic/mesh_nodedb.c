@@ -1,6 +1,7 @@
 #include "mesh_nodedb.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static mesh_node_t s_nodes[MESH_NODES_MAX];
@@ -176,3 +177,147 @@ const char *mesh_nodedb_name(const mesh_node_t *n, char *buf, size_t cap)
     snprintf(buf, cap, "!%08x", (unsigned)n->num);
     return buf;
 }
+
+/* --- the card ------------------------------------------------------------ */
+
+/* One line per node, space separated, name last because it can contain spaces
+ * and emoji. Numbers are hex where they are identities and decimal where they
+ * are quantities, which is how they read on every other screen in this OS. */
+size_t mesh_nodedb_format(char *out, size_t cap)
+{
+    if (out == NULL || cap == 0) return 0;
+
+    int n = snprintf(out, cap,
+                     "# Aether Meshtastic node list. Learned from packets.\n"
+                     "# num heard hops rssi fav lat lon batt name\n");
+    if (n < 0 || (size_t)n >= cap) return 0;
+    size_t used = (size_t)n;
+
+    for (int i = 0; i < s_count; i++) {
+        const mesh_node_t *e = &s_nodes[i];
+        char name[MESH_LONG_NAME_MAX + 8];
+        const char *nm = mesh_nodedb_name(e, name, sizeof name);
+
+        n = snprintf(out + used, cap - used,
+                     "%08x %u %d %d %d %d %d %u %s\n",
+                     (unsigned)e->num, (unsigned)e->last_heard_s, (int)e->hops,
+                     (int)e->rssi_dbm, e->favourite ? 1 : 0,
+                     e->has_pos ? (int)e->lat : 0, e->has_pos ? (int)e->lon : 0,
+                     e->has_battery ? e->battery_pct : 0, nm);
+        /* Never a partial line: a truncated last entry would load as a node
+         * with somebody else's name. */
+        if (n < 0 || (size_t)n >= cap - used) return 0;
+        used += (size_t)n;
+    }
+    return used;
+}
+
+int mesh_nodedb_parse(const char *text, int *bad_lines)
+{
+    mesh_nodedb_clear();
+    if (bad_lines) *bad_lines = 0;
+    if (text == NULL) return 0;
+
+    int bad = 0;
+    const char *p = text;
+    while (*p) {
+        char line[192];
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        if (len >= sizeof line) len = sizeof line - 1;
+        memcpy(line, p, len);
+        line[len] = '\0';
+        p = nl ? nl + 1 : p + strlen(p);
+
+        if (line[0] == '\0' || line[0] == '#') continue;
+
+        unsigned num = 0, heard = 0, batt = 0;
+        int hops = -1, rssi = 0, fav = 0, lat = 0, lon = 0, consumed = 0;
+        if (sscanf(line, "%8x %u %d %d %d %d %d %u %n",
+                   &num, &heard, &hops, &rssi, &fav, &lat, &lon, &batt,
+                   &consumed) != 8) {
+            bad++;
+            continue;
+        }
+
+        /* Straight through mesh_nodedb_heard() so the ordering, the reserved
+         * numbers and the hop clamp are the same rules on the way in from the
+         * card as on the way in from the air. A file is not more trustworthy
+         * than a packet -- it is a packet somebody could have edited. */
+        mesh_node_t *e = mesh_nodedb_heard(num, heard, (int16_t)rssi, 0.0f, hops);
+        if (e == NULL) { bad++; continue; }
+
+        e->favourite = (fav != 0);
+        if (lat != 0 || lon != 0) {
+            e->has_pos = true;
+            e->lat = lat;
+            e->lon = lon;
+        }
+        if (batt > 0 && batt <= 100) {
+            e->has_battery = true;
+            e->battery_pct = (uint8_t)batt;
+        }
+        if (consumed > 0 && line[consumed] != '\0') {
+            snprintf(e->long_name, sizeof e->long_name, "%s", line + consumed);
+        }
+        /* The favourite flag changed after the insert placed it, so its slot
+         * may be wrong until it is put back. */
+        mesh_nodedb_set_favourite(num, e->favourite);
+    }
+
+    if (bad_lines) *bad_lines = bad;
+    return s_count;
+}
+
+#ifndef MESH_NODEDB_NO_STORE
+#include "board.h"
+#include "os_store.h"
+
+/* Big enough for MESH_NODES_MAX lines at their longest. */
+#define NODEDB_TEXT_MAX (MESH_NODES_MAX * 100)
+
+bool mesh_nodedb_load(uint32_t now_s)
+{
+    mesh_nodedb_clear();
+    if (!board_sd_mounted()) return false;
+
+    FILE *f = fopen(MESH_NODEDB_PATH, "r");
+    if (f == NULL) return false;                 /* no file yet is not an error */
+
+    static char text[NODEDB_TEXT_MAX];
+    const size_t n = fread(text, 1, sizeof text - 1, f);
+    fclose(f);
+    text[n] = '\0';
+
+    mesh_nodedb_parse(text, NULL);
+
+    /* Cleaned on the way in, which is the natural moment: the file is the only
+     * place a month-old node survives a reboot. Skipped when the clock is not
+     * trustworthy yet, or a device that has not synced since boot would decide
+     * everybody is ancient. */
+    if (now_s != 0) mesh_nodedb_prune(now_s, MESH_NODE_STALE_S);
+    return true;
+}
+
+bool mesh_nodedb_save(void)
+{
+    if (!board_sd_mounted()) return false;
+
+    static char text[NODEDB_TEXT_MAX];
+    const size_t n = mesh_nodedb_format(text, sizeof text);
+    if (n == 0) return false;
+
+    /* Write and rename, never in place. The node list is rewritten often and a
+     * power cut during a rewrite would otherwise take the whole file -- the
+     * same rule os_store_write follows on the internal partition (§7). */
+    const char *tmp = MESH_NODEDB_PATH ".tmp";
+    FILE *f = fopen(tmp, "w");
+    if (f == NULL) return false;
+    const size_t w = fwrite(text, 1, n, f);
+    const bool ok = (fclose(f) == 0) && (w == n);
+    if (!ok) { remove(tmp); return false; }
+
+    remove(MESH_NODEDB_PATH);
+    return rename(tmp, MESH_NODEDB_PATH) == 0;
+}
+#endif
