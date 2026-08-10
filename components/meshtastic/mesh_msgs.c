@@ -1,0 +1,338 @@
+#include "mesh_msgs.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static mesh_msg_t s_msgs[MESH_MSGS_MAX];
+static int        s_count;
+
+/* When each conversation was last opened, so "unread" is a count and not a
+ * flag somebody has to remember to clear. Small and fixed: eight channels plus
+ * the direct conversations worth tracking. */
+#define READ_MARKS 24
+static struct { mesh_conv_t conv; uint32_t at_s; } s_read[READ_MARKS];
+static int s_read_n;
+
+bool mesh_conv_same(const mesh_conv_t *a, const mesh_conv_t *b)
+{
+    if (a == NULL || b == NULL) return false;
+    if (a->dm != b->dm) return false;
+    return a->dm ? (a->node == b->node) : (a->channel == b->channel);
+}
+
+void mesh_msgs_clear(void)
+{
+    memset(s_msgs, 0, sizeof s_msgs);
+    memset(s_read, 0, sizeof s_read);
+    s_count = 0;
+    s_read_n = 0;
+}
+
+int mesh_msgs_count(void) { return s_count; }
+
+mesh_msg_t *mesh_msgs_at(int i)
+{
+    return (i < 0 || i >= s_count) ? NULL : &s_msgs[i];
+}
+
+/* Oldest first, so appending is the common case and the display order is the
+ * storage order. Full drops the oldest: on a device listening for a month the
+ * interesting messages are the recent ones, and refusing new traffic to keep
+ * old traffic would be the wrong way round. */
+static mesh_msg_t *append(void)
+{
+    if (s_count == MESH_MSGS_MAX) {
+        memmove(&s_msgs[0], &s_msgs[1], sizeof(mesh_msg_t) * (MESH_MSGS_MAX - 1));
+        s_count--;
+    }
+    mesh_msg_t *m = &s_msgs[s_count++];
+    memset(m, 0, sizeof *m);
+    m->hops = -1;
+    return m;
+}
+
+static mesh_msg_t *add(const mesh_conv_t *conv, uint32_t from, uint32_t id,
+                       uint32_t now_s, int hops, const char *text,
+                       mesh_msg_state_t state)
+{
+    if (conv == NULL || text == NULL) return NULL;
+    mesh_msg_t *m = append();
+    m->conv = *conv;
+    m->from = from;
+    m->id = id;
+    m->time_s = now_s;
+    m->state = state;
+    m->hops = (hops < 0) ? -1 : (int8_t)hops;
+    snprintf(m->text, sizeof m->text, "%s", text);
+    return m;
+}
+
+mesh_msg_t *mesh_msgs_add_rx(const mesh_conv_t *conv, uint32_t from, uint32_t id,
+                             uint32_t now_s, int hops, const char *text)
+{
+    return add(conv, from, id, now_s, hops, text, MESH_MSG_RECEIVED);
+}
+
+mesh_msg_t *mesh_msgs_add_tx(const mesh_conv_t *conv, uint32_t id,
+                             uint32_t now_s, const char *text)
+{
+    mesh_msg_t *m = add(conv, 0, id, now_s, -1, text, MESH_MSG_SENDING);
+    if (m) m->tries = 1;
+    return m;
+}
+
+bool mesh_msgs_ack(uint32_t id)
+{
+    for (int i = s_count - 1; i >= 0; i--) {
+        if (s_msgs[i].id != id) continue;
+        /* Only ours, and only while it is still waiting. A duplicate ack for
+         * something already delivered is ordinary mesh noise, not an error, and
+         * must not resurrect a message that was already given up on either --
+         * that would make the screen flicker between states. */
+        if (s_msgs[i].from != 0) continue;
+        if (s_msgs[i].state != MESH_MSG_SENDING) return false;
+        s_msgs[i].state = MESH_MSG_DELIVERED;
+        return true;
+    }
+    return false;
+}
+
+int mesh_msgs_retried(uint32_t id, int max_tries)
+{
+    for (int i = s_count - 1; i >= 0; i--) {
+        if (s_msgs[i].id != id || s_msgs[i].from != 0) continue;
+        if (s_msgs[i].state != MESH_MSG_SENDING) return s_msgs[i].tries;
+        s_msgs[i].tries++;
+        /* A spinner that never stops is a worse answer than "this did not get
+         * through". */
+        if (max_tries > 0 && s_msgs[i].tries >= (uint8_t)max_tries) {
+            s_msgs[i].state = MESH_MSG_UNACKED;
+        }
+        return s_msgs[i].tries;
+    }
+    return 0;
+}
+
+int mesh_msgs_prune(uint32_t now_s, uint32_t older_than_s)
+{
+    if (older_than_s == 0) return 0;
+    int removed = 0, w = 0;
+    for (int r = 0; r < s_count; r++) {
+        bool stale = false;
+        /* Only look backwards: a timestamp in the future means the clock moved,
+         * not that the message is old. */
+        if (now_s >= s_msgs[r].time_s) {
+            stale = (now_s - s_msgs[r].time_s) > older_than_s;
+        }
+        if (stale) { removed++; continue; }
+        if (w != r) s_msgs[w] = s_msgs[r];
+        w++;
+    }
+    for (int i = w; i < s_count; i++) memset(&s_msgs[i], 0, sizeof s_msgs[i]);
+    s_count = w;
+    return removed;
+}
+
+int mesh_msgs_forget(const mesh_conv_t *conv)
+{
+    if (conv == NULL) return 0;
+    int removed = 0, w = 0;
+    for (int r = 0; r < s_count; r++) {
+        if (mesh_conv_same(&s_msgs[r].conv, conv)) { removed++; continue; }
+        if (w != r) s_msgs[w] = s_msgs[r];
+        w++;
+    }
+    for (int i = w; i < s_count; i++) memset(&s_msgs[i], 0, sizeof s_msgs[i]);
+    s_count = w;
+    return removed;
+}
+
+static uint32_t read_mark(const mesh_conv_t *conv)
+{
+    for (int i = 0; i < s_read_n; i++) {
+        if (mesh_conv_same(&s_read[i].conv, conv)) return s_read[i].at_s;
+    }
+    return 0;
+}
+
+void mesh_msgs_mark_read(const mesh_conv_t *conv, uint32_t now_s)
+{
+    if (conv == NULL) return;
+    for (int i = 0; i < s_read_n; i++) {
+        if (mesh_conv_same(&s_read[i].conv, conv)) { s_read[i].at_s = now_s; return; }
+    }
+    if (s_read_n < READ_MARKS) {
+        s_read[s_read_n].conv = *conv;
+        s_read[s_read_n].at_s = now_s;
+        s_read_n++;
+    }
+    /* Out of marks: the conversation simply keeps counting from zero, which
+     * over-reports rather than under-reports. Missing a message is worse than
+     * seeing a badge that is too big. */
+}
+
+int mesh_msgs_unread(const mesh_conv_t *conv)
+{
+    if (conv == NULL) return 0;
+    const uint32_t since = read_mark(conv);
+    int n = 0;
+    for (int i = 0; i < s_count; i++) {
+        if (s_msgs[i].state != MESH_MSG_RECEIVED) continue;   /* ours is read */
+        if (!mesh_conv_same(&s_msgs[i].conv, conv)) continue;
+        if (s_msgs[i].time_s > since) n++;
+    }
+    return n;
+}
+
+/* --- the card ------------------------------------------------------------ */
+
+/* A message can contain a newline: the keyboard has one, and a note pasted into
+ * a channel will carry them. Escaped rather than rejected, because refusing to
+ * store a message somebody successfully sent would be the worst of both. */
+static void escape(const char *in, char *out, size_t cap)
+{
+    size_t o = 0;
+    for (const char *p = in; *p && o + 2 < cap; p++) {
+        if (*p == '\n')      { out[o++] = '\\'; out[o++] = 'n'; }
+        else if (*p == '\\') { out[o++] = '\\'; out[o++] = '\\'; }
+        else                 { out[o++] = *p; }
+    }
+    out[o] = '\0';
+}
+
+static void unescape(const char *in, char *out, size_t cap)
+{
+    size_t o = 0;
+    for (const char *p = in; *p && o + 1 < cap; p++) {
+        if (*p == '\\' && p[1] == 'n')      { out[o++] = '\n'; p++; }
+        else if (*p == '\\' && p[1] == '\\') { out[o++] = '\\'; p++; }
+        else                                 { out[o++] = *p; }
+    }
+    out[o] = '\0';
+}
+
+size_t mesh_msgs_format(char *out, size_t cap)
+{
+    if (out == NULL || cap == 0) return 0;
+    int n = snprintf(out, cap,
+                     "# Aether Meshtastic messages.\n"
+                     "# id conv from time state tries hops text\n");
+    if (n < 0 || (size_t)n >= cap) return 0;
+    size_t used = (size_t)n;
+
+    for (int i = 0; i < s_count; i++) {
+        const mesh_msg_t *m = &s_msgs[i];
+        char esc[MESH_TEXT_MAX * 2 + 4];
+        escape(m->text, esc, sizeof esc);
+
+        /* The conversation is one token: "c3" for a channel, "d5a111d02" for a
+         * direct. One field rather than two keeps the line shape fixed. */
+        char conv[16];
+        if (m->conv.dm) snprintf(conv, sizeof conv, "d%08x", (unsigned)m->conv.node);
+        else            snprintf(conv, sizeof conv, "c%u", m->conv.channel);
+
+        n = snprintf(out + used, cap - used, "%08x %s %08x %u %d %u %d %s\n",
+                     (unsigned)m->id, conv, (unsigned)m->from,
+                     (unsigned)m->time_s, (int)m->state, m->tries,
+                     (int)m->hops, esc);
+        if (n < 0 || (size_t)n >= cap - used) return 0;   /* never truncate */
+        used += (size_t)n;
+    }
+    return used;
+}
+
+int mesh_msgs_parse(const char *text, int *bad_lines)
+{
+    mesh_msgs_clear();
+    if (bad_lines) *bad_lines = 0;
+    if (text == NULL) return 0;
+
+    int bad = 0;
+    const char *p = text;
+    while (*p) {
+        char line[MESH_TEXT_MAX * 2 + 96];
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        if (len >= sizeof line) len = sizeof line - 1;
+        memcpy(line, p, len);
+        line[len] = '\0';
+        p = nl ? nl + 1 : p + strlen(p);
+        if (line[0] == '\0' || line[0] == '#') continue;
+
+        unsigned id = 0, from = 0, when = 0, tries = 0;
+        char conv[16] = {0};
+        int state = 0, hops = -1, consumed = 0;
+        if (sscanf(line, "%8x %15s %8x %u %d %u %d %n",
+                   &id, conv, &from, &when, &state, &tries, &hops,
+                   &consumed) != 7) {
+            bad++;
+            continue;
+        }
+
+        mesh_conv_t c = {0};
+        if (conv[0] == 'd')      { c.dm = true;  c.node = (uint32_t)strtoul(conv + 1, NULL, 16); }
+        else if (conv[0] == 'c') { c.dm = false; c.channel = (uint8_t)strtoul(conv + 1, NULL, 10); }
+        else { bad++; continue; }
+
+        if (state < MESH_MSG_RECEIVED || state > MESH_MSG_UNACKED) { bad++; continue; }
+
+        mesh_msg_t *m = append();
+        m->id = id;
+        m->conv = c;
+        m->from = from;
+        m->time_s = when;
+        m->state = (mesh_msg_state_t)state;
+        m->tries = (uint8_t)tries;
+        m->hops = (hops < 0) ? -1 : (int8_t)hops;
+        if (consumed > 0) unescape(line + consumed, m->text, sizeof m->text);
+
+        /* A message left SENDING when the device was switched off is not still
+         * being retried -- nothing is retrying it. Reloading it as SENDING
+         * would show a spinner that can never finish. */
+        if (m->state == MESH_MSG_SENDING) m->state = MESH_MSG_UNACKED;
+    }
+
+    if (bad_lines) *bad_lines = bad;
+    return s_count;
+}
+
+#ifndef MESH_MSGS_NO_STORE
+#include "board.h"
+
+#define MSGS_TEXT_MAX (MESH_MSGS_MAX * 120)
+
+bool mesh_msgs_load(uint32_t now_s)
+{
+    mesh_msgs_clear();
+    if (!board_sd_mounted()) return false;
+
+    FILE *f = fopen(MESH_MSGS_PATH, "r");
+    if (f == NULL) return false;
+    static char text[MSGS_TEXT_MAX];
+    const size_t n = fread(text, 1, sizeof text - 1, f);
+    fclose(f);
+    text[n] = '\0';
+
+    mesh_msgs_parse(text, NULL);
+    if (now_s != 0) mesh_msgs_prune(now_s, MESH_MSG_STALE_S);
+    return true;
+}
+
+bool mesh_msgs_save(void)
+{
+    if (!board_sd_mounted()) return false;
+    static char text[MSGS_TEXT_MAX];
+    const size_t n = mesh_msgs_format(text, sizeof text);
+    if (n == 0) return false;
+
+    const char *tmp = MESH_MSGS_PATH ".tmp";
+    FILE *f = fopen(tmp, "w");
+    if (f == NULL) return false;
+    const size_t w = fwrite(text, 1, n, f);
+    const bool ok = (fclose(f) == 0) && (w == n);
+    if (!ok) { remove(tmp); return false; }
+    remove(MESH_MSGS_PATH);
+    return rename(tmp, MESH_MSGS_PATH) == 0;
+}
+#endif

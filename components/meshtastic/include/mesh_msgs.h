@@ -1,0 +1,119 @@
+/*
+ * The messages, and whether they arrived.
+ *
+ * ONE FILE FOR EVERY CONVERSATION, on the microSD beside the node list. LoRa
+ * traffic is rare — a busy Spanish channel is a few messages an hour, not a few
+ * a second — so a single file with a conversation key per line stays small,
+ * loads in one read, and makes "delete this conversation" a rewrite rather than
+ * a directory walk.
+ *
+ * THE STATE IS THE POINT. M4's gate is "a message with no ack is visibly
+ * unacknowledged", and that needs three outgoing states rather than two:
+ * SENDING while retries remain, DELIVERED when somebody acknowledged it, and
+ * UNACKED when they ran out. "Sent" alone would be a lie — on a mesh, leaving
+ * the antenna is not arriving.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* A LoRa frame is 255 bytes, the header takes 16 and the protobuf wrapper a
+ * few more, so this is the ceiling rather than a choice. */
+#define MESH_TEXT_MAX      200
+#define MESH_MSGS_MAX      300
+#define MESH_MSGS_PATH     "/sdcard/Meshtastic/messages.txt"
+
+/* Same cutoff as the node list and the Calendar: a month. */
+#define MESH_MSG_STALE_S   (30u * 24u * 3600u)
+
+typedef enum {
+    MESH_MSG_RECEIVED = 0,  /* somebody else's */
+    MESH_MSG_SENDING,       /* ours, still trying */
+    MESH_MSG_DELIVERED,     /* ours, acknowledged */
+    MESH_MSG_UNACKED,       /* ours, retries exhausted — say so, do not hide it */
+} mesh_msg_state_t;
+
+/* Which thread a message belongs to. A channel message is keyed by its slot; a
+ * direct message by the OTHER node, whichever direction it went, so a
+ * conversation reads as one thread rather than two half-threads. */
+typedef struct {
+    bool     dm;
+    uint8_t  channel;   /* when !dm */
+    uint32_t node;      /* when dm */
+} mesh_conv_t;
+
+typedef struct {
+    uint32_t         id;        /* packet id — the key an ack is matched on */
+    mesh_conv_t      conv;
+    uint32_t         from;      /* 0 when it is ours */
+    uint32_t         time_s;
+    mesh_msg_state_t state;
+    uint8_t          tries;
+    int8_t           hops;      /* -1 unknown, as everywhere else */
+    char             text[MESH_TEXT_MAX];
+} mesh_msg_t;
+
+void mesh_msgs_clear(void);
+int  mesh_msgs_count(void);
+mesh_msg_t *mesh_msgs_at(int index);        /* oldest first */
+
+/* Record an incoming message. Returns NULL only if `text` is NULL. The ring is
+ * full-drops-oldest: on a device that has been listening for a month the
+ * interesting messages are the recent ones, and refusing new traffic to keep
+ * old traffic would be the wrong way round. */
+mesh_msg_t *mesh_msgs_add_rx(const mesh_conv_t *conv, uint32_t from, uint32_t id,
+                             uint32_t now_s, int hops, const char *text);
+
+/* Record one of ours, in MESH_MSG_SENDING. */
+mesh_msg_t *mesh_msgs_add_tx(const mesh_conv_t *conv, uint32_t id,
+                             uint32_t now_s, const char *text);
+
+/* An acknowledgement arrived for this packet id. Returns false when no message
+ * of ours is waiting on it — which is the ordinary answer for a duplicate ack,
+ * and must not be treated as an error. */
+bool mesh_msgs_ack(uint32_t id);
+
+/* Another attempt went out. Returns the number of tries so far.
+ *
+ * When it reaches `max_tries` the message becomes UNACKED rather than staying
+ * SENDING for ever: a spinner that never stops is a worse answer than "this did
+ * not get through". */
+int mesh_msgs_retried(uint32_t id, int max_tries);
+
+/* Forget messages older than `older_than_s`, returning how many went.
+ *
+ * A clock that jumped backwards prunes nothing, for the same reason as the node
+ * list: wall-clock timestamps in the future would otherwise make everything
+ * look ancient and empty the history in one call. */
+int mesh_msgs_prune(uint32_t now_s, uint32_t older_than_s);
+
+/* Forget one conversation. Returns how many went. */
+int mesh_msgs_forget(const mesh_conv_t *conv);
+
+/* How many unread — messages received since the conversation was last opened.
+ * `mesh_msgs_mark_read()` is what an open does. */
+int  mesh_msgs_unread(const mesh_conv_t *conv);
+void mesh_msgs_mark_read(const mesh_conv_t *conv, uint32_t now_s);
+
+bool mesh_conv_same(const mesh_conv_t *a, const mesh_conv_t *b);
+
+/* Text form, for the card. Pure, so it is testable with no card and no board.
+ *
+ * A message can contain a newline — the keyboard has a newline key — so text is
+ * escaped on the way out. A raw newline would split one message into two, the
+ * second of which would fail to parse and be silently dropped. */
+size_t mesh_msgs_format(char *out, size_t cap);
+int    mesh_msgs_parse(const char *text, int *bad);
+
+bool mesh_msgs_load(uint32_t now_s);
+bool mesh_msgs_save(void);
+
+#ifdef __cplusplus
+}
+#endif

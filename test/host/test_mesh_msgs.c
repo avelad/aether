@@ -1,0 +1,224 @@
+/*
+ * Messages, and whether they arrived.
+ *
+ * M4's gate is one sentence — "a message with no ack is visibly
+ * unacknowledged" — and it lives in the state machine below, so that is what
+ * most of this file is about.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "mesh_msgs.h"
+
+static int fails;
+
+#define CHECK(cond, ...)                                                      \
+    do {                                                                      \
+        if (!(cond)) {                                                        \
+            printf("  FAIL %s:%d: ", __FILE__, __LINE__);                     \
+            printf(__VA_ARGS__);                                              \
+            printf("\n");                                                     \
+            fails++;                                                          \
+        }                                                                     \
+    } while (0)
+
+static const mesh_conv_t CH0 = {.dm = false, .channel = 0};
+static const mesh_conv_t CH1 = {.dm = false, .channel = 1};
+static const mesh_conv_t DM  = {.dm = true,  .node = 0x5A111D02u};
+
+/* THE GATE. */
+static void test_ack_states(void)
+{
+    printf("msgs: three outgoing states, because \"sent\" would be a lie\n");
+    mesh_msgs_clear();
+
+    mesh_msg_t *m = mesh_msgs_add_tx(&CH0, 0x1111u, 1000, "Yo subo a las 8");
+    CHECK(m != NULL && m->state == MESH_MSG_SENDING, "ours starts as SENDING");
+    CHECK(m->tries == 1, "the first attempt counts as a try, got %u", m->tries);
+
+    CHECK(mesh_msgs_retried(0x1111u, 3) == 2, "second attempt");
+    CHECK(m->state == MESH_MSG_SENDING, "still trying at attempt 2 of 3");
+
+    CHECK(mesh_msgs_ack(0x1111u), "the ack was not matched");
+    CHECK(m->state == MESH_MSG_DELIVERED, "an acked message must say delivered");
+
+    /* A duplicate ack is ordinary mesh noise. It must not be an error and must
+     * not make anything flicker. */
+    CHECK(!mesh_msgs_ack(0x1111u), "a duplicate ack should report nothing to do");
+    CHECK(m->state == MESH_MSG_DELIVERED, "a duplicate ack changed the state");
+
+    /* And the one the gate is really about: retries run out. */
+    mesh_msg_t *dead = mesh_msgs_add_tx(&CH0, 0x2222u, 1000, "Nos vemos arriba");
+    mesh_msgs_retried(0x2222u, 3);
+    CHECK(dead->state == MESH_MSG_SENDING, "still trying at 2 of 3");
+    CHECK(mesh_msgs_retried(0x2222u, 3) == 3, "third attempt");
+    CHECK(dead->state == MESH_MSG_UNACKED,
+          "after the last attempt it must read as unacknowledged, not as a "
+          "spinner that never stops");
+
+    /* A late ack must not resurrect it: the screen already said it failed. */
+    CHECK(!mesh_msgs_ack(0x2222u), "a late ack should not be accepted");
+    CHECK(dead->state == MESH_MSG_UNACKED, "a late ack flipped the state back");
+}
+
+/* An ack is for OUR message. Somebody else's packet carrying the same id must
+ * not be turned into a delivery report. */
+static void test_ack_only_ours(void)
+{
+    printf("msgs: an ack only settles our own message\n");
+    mesh_msgs_clear();
+
+    mesh_msgs_add_rx(&CH0, 0x9999u, 0x3333u, 1000, 2, "hola");
+    CHECK(!mesh_msgs_ack(0x3333u), "an ack matched somebody else's message");
+    CHECK(mesh_msgs_at(0)->state == MESH_MSG_RECEIVED, "a received message changed state");
+}
+
+static void test_conversations(void)
+{
+    printf("msgs: channels and directs are separate threads\n");
+    mesh_msgs_clear();
+
+    mesh_msgs_add_rx(&CH0, 0xAAu, 1, 1000, 1, "canal cero");
+    mesh_msgs_add_rx(&CH1, 0xAAu, 2, 1001, 1, "canal uno");
+    mesh_msgs_add_rx(&DM,  0xAAu, 3, 1002, 5, "directo");
+    CHECK(mesh_msgs_count() == 3, "count");
+
+    CHECK(mesh_msgs_unread(&CH0) == 1, "channel 0 unread");
+    CHECK(mesh_msgs_unread(&DM) == 1, "the direct unread");
+
+    /* Opening one clears only that one. */
+    mesh_msgs_mark_read(&CH0, 2000);
+    CHECK(mesh_msgs_unread(&CH0) == 0, "opening did not clear the unread count");
+    CHECK(mesh_msgs_unread(&CH1) == 1, "opening one conversation cleared another");
+
+    /* Our own message is not unread to us. */
+    mesh_msgs_add_tx(&CH0, 0xBBu, 3000, "mio");
+    CHECK(mesh_msgs_unread(&CH0) == 0, "our own message counted as unread");
+
+    /* Forgetting a conversation takes only its messages. */
+    CHECK(mesh_msgs_forget(&CH1) == 1, "forget should have removed one");
+    CHECK(mesh_msgs_count() == 3, "forget removed the wrong number");
+    CHECK(mesh_msgs_unread(&DM) == 1, "forgetting a channel touched the direct");
+}
+
+static void test_ring(void)
+{
+    printf("msgs: a full history drops the oldest, not the newest\n");
+    mesh_msgs_clear();
+    for (uint32_t i = 0; i < MESH_MSGS_MAX + 10; i++) {
+        char t[32];
+        snprintf(t, sizeof t, "m%u", i);
+        mesh_msgs_add_rx(&CH0, 0xAAu, i, 1000 + i, 1, t);
+    }
+    CHECK(mesh_msgs_count() == MESH_MSGS_MAX, "count is %d", mesh_msgs_count());
+    CHECK(strcmp(mesh_msgs_at(0)->text, "m10") == 0,
+          "the oldest survivor should be m10, got \"%s\"", mesh_msgs_at(0)->text);
+    CHECK(mesh_msgs_at(MESH_MSGS_MAX - 1)->id == MESH_MSGS_MAX + 9,
+          "the newest message was dropped instead of the oldest");
+}
+
+static void test_prune(void)
+{
+    printf("msgs: a month old and gone, unless the clock lied\n");
+    mesh_msgs_clear();
+    const uint32_t now = 100u * 24u * 3600u, day = 24u * 3600u;
+
+    mesh_msgs_add_rx(&CH0, 0xAAu, 1, now - 2 * day,  1, "reciente");
+    mesh_msgs_add_rx(&CH0, 0xAAu, 2, now - 40 * day, 1, "antiguo");
+    CHECK(mesh_msgs_prune(now, MESH_MSG_STALE_S) == 1, "should have removed one");
+    CHECK(mesh_msgs_count() == 1 && strcmp(mesh_msgs_at(0)->text, "reciente") == 0,
+          "the wrong message was removed");
+
+    /* Same trap as the node list, same answer: touch nothing. */
+    mesh_msgs_clear();
+    mesh_msgs_add_rx(&CH0, 0xAAu, 1, 5000000, 1, "futuro");
+    CHECK(mesh_msgs_prune(1000, MESH_MSG_STALE_S) == 0,
+          "a backwards clock emptied the history");
+    CHECK(mesh_msgs_prune(999999999u, 0) == 0, "a cutoff of 0 must forget nothing");
+}
+
+/* The card. */
+static void test_round_trip(void)
+{
+    printf("msgs: history survives a reboot, newlines and emoji included\n");
+    mesh_msgs_clear();
+
+    mesh_msgs_add_rx(&CH0, 0x5A111D02u, 0x11u, 1000, 2, "AGILA \xF0\x9F\x9A\x90 dice hola");
+    /* A message with a newline in it. The keyboard has a newline key, so this
+     * is not hypothetical, and a raw newline would split one message into two —
+     * the second of which would fail to parse and vanish. */
+    mesh_msgs_add_rx(&DM, 0x99u, 0x12u, 1001, 5, "linea uno\nlinea dos\\fin");
+    mesh_msg_t *tx = mesh_msgs_add_tx(&CH0, 0x13u, 1002, "vale 👍");
+    mesh_msgs_ack(0x13u);
+    CHECK(tx->state == MESH_MSG_DELIVERED, "setup");
+
+    char text[65536];
+    const size_t n = mesh_msgs_format(text, sizeof text);
+    CHECK(n > 0, "format produced nothing");
+
+    int bad = -1;
+    CHECK(mesh_msgs_parse(text, &bad) == 3, "expected 3 back");
+    CHECK(bad == 0, "%d lines of our own output did not parse", bad);
+
+    CHECK(strcmp(mesh_msgs_at(0)->text, "AGILA \xF0\x9F\x9A\x90 dice hola") == 0,
+          "emoji did not survive: \"%s\"", mesh_msgs_at(0)->text);
+    CHECK(strcmp(mesh_msgs_at(1)->text, "linea uno\nlinea dos\\fin") == 0,
+          "the newline or the backslash did not survive: \"%s\"",
+          mesh_msgs_at(1)->text);
+    CHECK(mesh_msgs_at(1)->conv.dm, "the direct came back as a channel");
+    CHECK(mesh_msgs_at(1)->conv.node == DM.node,
+          "the direct's node came back as %08x, expected %08x",
+          mesh_msgs_at(1)->conv.node, DM.node);
+    CHECK(!mesh_msgs_at(0)->conv.dm && mesh_msgs_at(0)->conv.channel == 0,
+          "the channel message came back as a direct");
+    CHECK(mesh_msgs_at(2)->state == MESH_MSG_DELIVERED, "the delivered state was lost");
+}
+
+/* Nothing is retrying a message that was in flight when the device switched
+ * off, so reloading it as SENDING would show a spinner that can never finish. */
+static void test_sending_does_not_survive(void)
+{
+    printf("msgs: an in-flight message reloads as unacknowledged\n");
+    mesh_msgs_clear();
+    mesh_msgs_add_tx(&CH0, 0x77u, 1000, "en vuelo");
+
+    char text[8192];
+    mesh_msgs_format(text, sizeof text);
+    mesh_msgs_parse(text, NULL);
+
+    CHECK(mesh_msgs_at(0)->state == MESH_MSG_UNACKED,
+          "a message left SENDING came back as SENDING — a spinner nothing "
+          "will ever stop");
+}
+
+static void test_parse_hostile(void)
+{
+    printf("msgs: a hand-edited file loads what it can\n");
+    const char *text =
+        "# comment\n"
+        "00000001 c0 000000aa 1000 0 1 2 bien\n"
+        "nonsense\n"
+        "00000002 x9 000000aa 1000 0 1 2 mala conversacion\n"
+        "00000003 c0 000000aa 1000 9 1 2 estado imposible\n";
+    int bad = -1;
+    CHECK(mesh_msgs_parse(text, &bad) == 1, "expected 1 usable message");
+    CHECK(bad == 3, "expected 3 rejected, got %d", bad);
+    CHECK(strcmp(mesh_msgs_at(0)->text, "bien") == 0, "the good line was lost");
+}
+
+int main(void)
+{
+    printf("mesh_msgs: the history and its acknowledgements\n");
+    test_ack_states();
+    test_ack_only_ours();
+    test_conversations();
+    test_ring();
+    test_prune();
+    test_round_trip();
+    test_sending_does_not_survive();
+    test_parse_hostile();
+
+    if (fails) { printf("mesh_msgs: %d FAILED\n", fails); return 1; }
+    printf("mesh_msgs: all checks passed\n");
+    return 0;
+}

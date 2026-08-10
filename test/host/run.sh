@@ -187,6 +187,12 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
 /tmp/aether_meshproto_test
 
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -DMESH_MSGS_NO_STORE -I components/meshtastic/include \
+   test/host/test_mesh_msgs.c components/meshtastic/mesh_msgs.c \
+   -o /tmp/aether_meshmsgs_test -lm
+/tmp/aether_meshmsgs_test
+
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    -I components/meshtastic/include \
    -DMESH_NODEDB_NO_STORE \
    test/host/test_mesh_nodedb.c components/meshtastic/mesh_nodedb.c \

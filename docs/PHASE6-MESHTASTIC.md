@@ -555,7 +555,31 @@ from the file go through the same `mesh_nodedb_heard()` as packets do: **a file
 is a packet somebody could have edited**, so node 0, the broadcast address and a
 99-hop entry are rejected or clamped identically.
 
-### exFAT: we do not support it, and that is not a small thing
+**Messages are one file for every conversation**, not one per thread. LoRa
+traffic is rare — a busy Spanish channel is a few messages an hour — so a single
+file with a conversation key per line stays small, loads in one read, and makes
+"delete this conversation" a rewrite rather than a directory walk. Same
+write-and-rename, same month-long prune, same "a file is a packet somebody could
+have edited".
+
+Two details that are not obvious:
+
+- **Text is escaped.** A message can contain a newline: the keyboard has a
+  newline key. A raw one would split a message into two lines, the second of
+  which would fail to parse and vanish. Backslash too, or unescaping would eat
+  it. There is a test carrying both plus an emoji.
+- **A message left SENDING does not reload as SENDING.** Nothing is retrying it
+  — the device was switched off — so it comes back UNACKED. Reloading it as
+  in-flight would show a spinner that can never finish, which is the opposite of
+  what the gate asks for.
+
+**M4's gate is met at the model level.** Three outgoing states, not two:
+SENDING while attempts remain, DELIVERED on an acknowledgement, UNACKED when
+they run out. A late ack does not resurrect a message already given up on, and a
+duplicate ack is ordinary mesh noise rather than an error — both would otherwise
+make the screen flicker between states. The screens are what is left.
+
+### exFAT: not supported, and not going to be
 
 **ESP-IDF 5.5.4 cannot mount exFAT at all.** Verified rather than assumed:
 `FF_FS_EXFAT` is hard-set to `0` in the FatFs the IDF vendors
@@ -582,8 +606,12 @@ Three ways out, in order of cost:
    patent-encumbered in 2019, so the reason is probably code size rather than
    licensing.
 
-Until then the honest position is: **FAT32 only, said out loud, with the fix
-named on the screen.**
+**Decided: FAT32 only.** Vendoring a filesystem driver to support a format
+Espressif have chosen not to ship is not a trade worth making for this project.
+What is worth doing is option 1 — detect it and say so — so that a 64 GB card
+out of the box produces "this card is exFAT, format it as FAT32" instead of
+"no card", which is the message that sends somebody looking for a broken slot.
+Not built yet.
 
 ---
 
