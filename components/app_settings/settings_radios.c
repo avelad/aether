@@ -27,6 +27,7 @@
 #include "svc_scan.h"
 #include "board.h"
 #include "mesh_config.h"
+#include "mesh_position.h"
 #include "mesh_presets.h"
 
 /* --- background services (the control centre's other two toggles) --- */
@@ -409,6 +410,62 @@ void settings_rid_detail(lv_obj_t *root)
  */
 static mesh_config_t s_mesh_cfg;
 static lv_obj_t     *s_mesh_params;
+static lv_obj_t     *s_mesh_prec;
+
+/* The precisions worth offering. Not every value 1..32: most are squares nobody
+ * would choose, and a list of thirty-two entries is not a choice, it is a
+ * puzzle. These span "a city" to "a street" plus exact, and the labels are
+ * computed from the truncation rule rather than written down beside it. */
+static const uint8_t MESH_PREC_BITS[] = {11, 12, 13, 14, 16, 19, 32};
+#define MESH_PREC_COUNT ((int)(sizeof MESH_PREC_BITS / sizeof *MESH_PREC_BITS))
+
+static void prec_label(char *out, size_t cap, uint8_t bits)
+{
+    if (bits >= 32) { snprintf(out, cap, "%s", settings_d(D_MESH_POS_EXACT)); return; }
+    const uint64_t cm = mesh_position_bucket_cm(bits);
+    const uint32_t m = (uint32_t)(cm / 100u);
+    if (m >= 1000) snprintf(out, cap, "~%u km", (unsigned)((m + 500) / 1000));
+    else           snprintf(out, cap, "~%u m", (unsigned)m);
+}
+
+static uint32_t prec_index(uint8_t bits)
+{
+    for (int i = 0; i < MESH_PREC_COUNT; i++) {
+        if (MESH_PREC_BITS[i] == bits) return (uint32_t)i;
+    }
+    return 0;   /* the coarsest — the safe end to land on */
+}
+
+/* Greyed out when broadcasting is off, because a precision that is not being
+ * used is not a setting, it is a decoy. */
+static void mesh_pos_sync(void)
+{
+    if (s_mesh_prec == NULL) return;
+    if (s_mesh_cfg.position_enabled) lv_obj_remove_state(s_mesh_prec, LV_STATE_DISABLED);
+    else                             lv_obj_add_state(s_mesh_prec, LV_STATE_DISABLED);
+}
+
+static void mesh_prec_cb(lv_event_t *e)
+{
+    const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
+    if (i >= (uint32_t)MESH_PREC_COUNT) return;
+    s_mesh_cfg.position_precision = MESH_PREC_BITS[i];
+    mesh_config_save(&s_mesh_cfg);
+}
+
+static void mesh_pos_cb(lv_event_t *e)
+{
+    const bool on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    s_mesh_cfg.position_enabled = on;
+    /* Turning it on must not silently mean "exact": land on the coarsest of the
+     * offered options unless a precision was already chosen. */
+    if (on && s_mesh_cfg.position_precision == MESH_POS_PRECISION_OFF) {
+        s_mesh_cfg.position_precision = MESH_PREC_BITS[0];
+        if (s_mesh_prec) lv_dropdown_set_selected(s_mesh_prec, 0);
+    }
+    mesh_config_save(&s_mesh_cfg);
+    mesh_pos_sync();
+}
 
 /* "62.5 kHz · SF7 · CR 4/5 · 869.618 MHz · slot 4" — what the chosen preset
  * resolves to. Written out because a preset name means nothing to somebody
@@ -573,6 +630,33 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_dropdown_set_selected(rd, s_mesh_cfg.role == MESH_ROLE_CLIENT_MUTE ? 1 : 0);
     lv_obj_add_event_cb(rd, mesh_role_cb, LV_EVENT_VALUE_CHANGED, NULL);
     radio_note(c, settings_d(D_MESH_ROLE_NOTE));
+
+    /* Position, last and off. §6 of the analysis: a choice with a stated
+     * consequence, never a side effect of anything else. */
+    lv_obj_t *pw = settings_row(c, settings_d(D_MESH_POS));
+    lv_obj_t *psw = lv_switch_create(pw);
+    if (s_mesh_cfg.position_enabled) lv_obj_add_state(psw, LV_STATE_CHECKED);
+
+    lv_obj_t *pp = settings_row(c, settings_d(D_MESH_POS_PREC));
+    s_mesh_prec = lv_dropdown_create(pp);
+    lv_obj_set_width(s_mesh_prec, 150);
+    /* The consequence in metres, not the mechanism in bits. Built from
+     * mesh_position_bucket_cm() so the labels cannot drift from what the
+     * truncation actually does. */
+    char popts[192];
+    size_t po = 0;
+    for (int i = 0; i < MESH_PREC_COUNT; i++) {
+        char one[32];
+        prec_label(one, sizeof one, MESH_PREC_BITS[i]);
+        po += (size_t)snprintf(popts + po, sizeof popts - po, "%s%s",
+                               i ? "\n" : "", one);
+    }
+    lv_dropdown_set_options(s_mesh_prec, popts);
+    lv_dropdown_set_selected(s_mesh_prec, prec_index(s_mesh_cfg.position_precision));
+    lv_obj_add_event_cb(s_mesh_prec, mesh_prec_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(psw, mesh_pos_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    mesh_pos_sync();
+    radio_note(c, settings_d(D_MESH_POS_NOTE));
 
     radio_note(c, settings_d(D_MESH_NOTE));
     settings_mirror_start(c);

@@ -374,6 +374,41 @@ all, the precision to broadcast at (a deliberately coarse option matters — man
 people want to be findable to within a kilometre and not to within ten metres),
 and the interval. Off by default; everything else is the user's call.
 
+**Built, and the rule is the firmware's** (`truncateCoordinate()` in
+`src/mesh/PositionPrecision.cpp`, v2.7.26.54e0d8d):
+
+```
+truncated = coord & (UINT32_MAX << (32 - precision));
+truncated += (1UL << (31 - precision));
+```
+
+The second line is the one that would be left out, and leaving it out is a leak
+rather than a rounding detail: masking alone snaps every position to the **low
+corner** of its square, so a listener who knows the precision knows you are
+north-east of the reported point and never south-west of it. Adding half a
+bucket reports the middle, and the error says nothing extra. There is a negative
+control for exactly that.
+
+Two things came out of building it:
+
+- **Upstream had this bug and fixed it.** `getPositionPrecisionForChannel()`
+  now carries the comment *"No module settings: fail closed. A PRIMARY channel
+  used to default to 32 here, leaking an exact position on a sharing-disabled
+  channel."* Anything of ours that cannot determine a precision returns 0 — no
+  position — never 32. Turning the switch on lands on the **coarsest** offered
+  option, never on exact.
+- **The screen says metres, not bits.** "13 bits" tells nobody anything; "~6 km"
+  tells them what they are agreeing to. The labels are computed from the same
+  bucket arithmetic the truncation uses, so they cannot drift from it. A first
+  attempt returned metres and floored sub-metre squares to 0 — which already
+  meant both "nothing sent" and "exact", one value carrying three meanings; the
+  test caught it and the unit is centimetres.
+
+**Where we diverge, deliberately:** Meshtastic stores precision *per channel*.
+Ours is one device-wide choice, because it is a statement about the person
+carrying the device rather than about a channel, and v1 has one primary channel.
+`mesh_position.h` is the seam it would move behind.
+
 The same argument applies to the channel QR: it carries the key, so whoever
 photographs it is in. The sharing screen says that on the screen, not in a
 manual.
@@ -450,7 +485,7 @@ at all.
 | **M0** | ✅ **Done.** Colour emoji set, `lv_imgfont` binding, picker on the keyboard's `USER_2` page | A note shows ❤️ as one glyph, 👍🏽 as 👍, and an emoji we do not carry as a box |
 | **M1** | 🟢 **code complete, gate open.** The `mesh_phy` seam, the header, PSK expansion, channel hash, the nonce, the cipher, the `Data` codec, whole-frame build/parse and the flood router — all host-tested. The NodeDB moves to M4, where the node list it feeds is built. **The gate still needs captured packets** (see below) | **Host**: decrypt and decode known-good captured packets; round-trip a text message through the encode path |
 | **M2** | `mesh_phy_sx1262` on `InitSx1262()` + Semtech's `sx126x_*`, duty-cycle accounting from `sx126x_get_lora_time_on_air_in_ms`, config applied | **Hardware**: exchange text with a stock Meshtastic node on SFNarrow |
-| **M3** | 🟠 **in progress.** Done: the preset table, persisted config, node identity from the MAC, and the radio screen (region, preset with derived parameters, hop limit, TX power, role) — **the reboot half of the gate is met**. Left: channels, join/share by QR, position broadcasting | Config survives a reboot ✅; a scanned channel QR joins the right slot without touching the primary |
+| **M3** | 🟠 **in progress.** Done: the preset table, persisted config, node identity from the MAC, and the radio screen (region, preset with derived parameters, hop limit, TX power, role, position broadcasting) — **the reboot half of the gate is met**. Left: channels, join/share by QR | Config survives a reboot ✅; a scanned channel QR joins the right slot without touching the primary |
 | **M4** | The app: conversations, channel threads, direct messages, node list, node detail, telemetry | A message with no ack is visibly unacknowledged |
 | **M5** | Maps: mesh node layer and the layers button | A layer switched off stops being drawn and changes nothing about the radio |
 
