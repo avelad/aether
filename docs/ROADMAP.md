@@ -74,14 +74,21 @@ The P4 side is done and the co-processor side does not exist.
 | `nvs_keys` partition + NVS encryption | ⛔ **not done, and waiting on hardware on purpose.** Both key-protection schemes burn eFuses irreversibly and cannot be validated without a board — [ARCHITECTURE §7.8](ARCHITECTURE.md) has the cost of each |
 | `svc_net` generalised to two backends | ⛔ still Ethernet-only |
 | Vendor naming — IEEE OUI and Bluetooth SIG lookups | ✅ built (`vendor_db`); the data is fetched, not shipped |
-| `app_ble` per-type detail screens (8), filters, identity cache | ⛔ blocked on `scan_dev_t` — see below |
+| `app_ble` per-type detail screens (8), filters, identity cache | 🟡 **unblocked.** `scan_dev_t` now carries the decoded payload, and the detail screen shows it — iBeacon UUID and major/minor, Eddystone URL and telemetry, the named Continuity message. **Left: the remaining per-type screens, filters and the identity cache** |
 | GATT screens on the board | ⛔ needs `rid_link` first |
 
-> **`app_ble`'s blocker is small and specific.** `scan_dev_t` keeps the device's
-> `kind`, but `ble_adv_t`'s `svc_data` and `mfg_data` point **into the caller's
-> buffer** and do not survive into the table. Until the table carries the decoded
-> per-kind payload there is no iBeacon UUID or Eddystone URL to show. Bounded
-> work, but it comes first.
+> **`app_ble`'s blocker is gone.** `scan_dev_t` kept the device's `kind` and
+> nothing under it, because `ble_adv_t`'s `svc_data` and `mfg_data` point into
+> the caller's buffer and do not survive the parse. The table now keeps the
+> DECODED payload — iBeacon UUID and major/minor, Eddystone URL and telemetry,
+> the Apple Continuity type — in separate slots rather than a union.
+>
+> The union is what makes it interesting. It would have saved ~76 bytes a device
+> and been wrong: an Eddystone beacon **rotates** UID, URL and TLM from one
+> address, so last-wins storage shows the URL for about a second in three and
+> nothing the rest of the time, which reads as a broken radio. The same rotation
+> was relabelling the row "Eddystone TLM" every few seconds; telemetry now says
+> how a beacon is doing without changing what it is.
 >
 > The company id was the same story and is fixed: the table keeps it now, which
 > is what let the SIG lookup name a maker.

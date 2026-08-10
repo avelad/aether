@@ -187,6 +187,14 @@ bool ble_adv_parse(const uint8_t *data, size_t len, ble_adv_t *out);
  * this component has no business owning translations. */
 const char *ble_kind_name(ble_kind_t k);
 
+/* The name of an Apple Continuity message type, or NULL when it is one we do
+ * not have a name for.
+ *
+ * NULL rather than a "0x16" string, so the caller decides how to render the
+ * unknown case — and these names are protocol names, not prose: AirDrop is
+ * AirDrop in every language, so they do not belong in an i18n catalogue. */
+const char *ble_apple_type_name(uint8_t type);
+
 /* True when the kind is a beacon format that broadcasts its own reference power,
  * meaning scan_distance_m() can use a measured value rather than a guess. */
 bool ble_kind_has_tx_reference(ble_kind_t k);

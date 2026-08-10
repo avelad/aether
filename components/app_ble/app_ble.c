@@ -638,6 +638,77 @@ static void detail_create(lv_obj_t *root)
            d->connectable ? 0x3fb950 : 0x6b7480);
     kv_row(g, T(T_ADDRESS), addr_type_str(d->addr_type), 0xe6edf3);
 
+    /* --- what it actually said ------------------------------------------
+     *
+     * The classification above named a format; this is the content. Until the
+     * table carried the decoded payload there was nothing to put here, and the
+     * screen could tell you a thing was an iBeacon without telling you WHICH
+     * iBeacon — which is the only question anybody has about one.
+     *
+     * The group appears only when there is something in it. An empty "What it
+     * broadcasts" heading would say the device is silent, and it is not: it is
+     * a kind we do not decode. */
+    if (d->has_ibeacon || d->has_url || d->has_tlm || d->has_apple_type) {
+        lv_obj_t *b = group(root, T(T_BROADCAST));
+
+        if (d->has_ibeacon) {
+            /* Canonical 8-4-4-4-12. An iBeacon UUID is compared against a
+             * deployment's list by eye as often as by machine, and the grouped
+             * form is the one those lists are written in. */
+            snprintf(buf, sizeof buf,
+                     "%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X",
+                     d->ibeacon_uuid[0],  d->ibeacon_uuid[1],  d->ibeacon_uuid[2],
+                     d->ibeacon_uuid[3],  d->ibeacon_uuid[4],  d->ibeacon_uuid[5],
+                     d->ibeacon_uuid[6],  d->ibeacon_uuid[7],  d->ibeacon_uuid[8],
+                     d->ibeacon_uuid[9],  d->ibeacon_uuid[10], d->ibeacon_uuid[11],
+                     d->ibeacon_uuid[12], d->ibeacon_uuid[13], d->ibeacon_uuid[14],
+                     d->ibeacon_uuid[15]);
+            kv_row(b, T(T_UUID), buf, 0xe6edf3);
+            snprintf(buf, sizeof buf, "%u / %u",
+                     (unsigned)d->ibeacon_major, (unsigned)d->ibeacon_minor);
+            kv_row(b, T(T_MAJORMINOR), buf, 0xe6edf3);
+        }
+
+        if (d->has_url) kv_row(b, T(T_URL), d->url, 0x8ab4f8);
+
+        if (d->has_tlm) {
+            snprintf(buf, sizeof buf, "%u mV", (unsigned)d->tlm_batt_mv);
+            kv_row(b, T(T_BATTERY), buf, d->tlm_batt_mv < 2400 ? 0xf0b849 : 0x3fb950);
+            if (d->tlm_has_temp) {
+                snprintf(buf, sizeof buf, "%.1f °C", (double)d->tlm_temp_c);
+                kv_row(b, T(T_TEMP), buf, 0xe6edf3);
+            }
+            /* Days and hours: a beacon's uptime is measured in weeks and
+             * "1209600 s" is not a number anybody reads. */
+            /* Cast, because uint32_t is `unsigned long` on the P4's RISC-V
+             * and plain `unsigned` on the host that runs the tests — %u is
+             * right on one and an error on the other. */
+            const uint32_t up = d->tlm_uptime_s;
+            if (up >= 86400)
+                snprintf(buf, sizeof buf, "%ud %uh",
+                         (unsigned)(up / 86400), (unsigned)((up % 86400) / 3600));
+            else if (up >= 3600)
+                snprintf(buf, sizeof buf, "%uh %um",
+                         (unsigned)(up / 3600), (unsigned)((up % 3600) / 60));
+            else
+                snprintf(buf, sizeof buf, "%um", (unsigned)(up / 60));
+            kv_row(b, T(T_UPTIME), buf, 0xe6edf3);
+        }
+
+        if (d->has_apple_type) {
+            /* The name when we have one. "0x16" is not information to anybody
+             * looking at their own earbuds; "Proximity Pair" is. Hex stays for
+             * the ones we cannot name, because inventing a label would be worse
+             * than admitting the gap. */
+            const char *an = ble_apple_type_name(d->apple_type);
+            if (an == NULL) {
+                snprintf(buf, sizeof buf, "0x%02X", d->apple_type);
+                an = buf;
+            }
+            kv_row(b, T(T_APPLE_MSG), an, 0xe6edf3);
+        }
+    }
+
     /* --- signal --- */
     g = group(root, T(T_SIGNAL));
     snprintf(buf, sizeof buf, "%d dBm", (int)(d->rssi.value - 0.5f));

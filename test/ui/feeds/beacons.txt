@@ -1,0 +1,18 @@
+# Beacons, for looking at what the device table now keeps.
+#
+# Real AD structures, not a shortcut: svc_scan runs these through the same
+# ble_adv_parse the firmware uses, so what reaches the screen went through the
+# whole path. Hand-assembled from the iBeacon and Eddystone specifications.
+#
+# TAB-separated, like every other feed here: B <addr> <rssi> <connectable> <hex>
+#
+# 1. iBeacon. 1A FF <4C00 Apple> 02 15 <16-byte UUID> <major> <minor> <tx@1m>
+#    UUID F0F1..FF, major 42, minor 7, measured power -59 dBm (0xC5).
+# 2. Eddystone-URL, then 3. Eddystone-TLM from the SAME address -- which is how
+#    Eddystone actually behaves, and the case the device table had to stop
+#    losing. 0303AAFE is the service UUID list, 16 is service data.
+#    URL: frame 0x10, tx@0m -10, scheme 0x03 (https://), "example", 0x00 (.com/)
+#    TLM: frame 0x20, vbatt 2900 mV, temp 21.5 C, adv count 1000, 9000 s up.
+B	aa:bb:cc:11:22:33	-58	0	1aff4c000215f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff002a0007c5
+B	de:ad:be:ef:00:01	-66	0	0303aafe0e16aafe10f6036578616d706c6500
+B	de:ad:be:ef:00:01	-66	0	0303aafe1116aafe20000b541580000003e800015f90

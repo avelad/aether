@@ -124,6 +124,42 @@ typedef struct {
     bool      has_tx_ref;         /* the beacon told us its reference power */
     int8_t    tx_ref;
 
+    /* --- what it actually broadcast, decoded -----------------------------
+     *
+     * ble_adv decoded all of this and the table dropped it, so the detail
+     * screens had a classification and nothing to show under it: an iBeacon
+     * row that could not name its UUID, an Eddystone-URL beacon that could not
+     * show the URL.
+     *
+     * NOT A UNION, and that is the whole design decision here. A union saves
+     * ~76 bytes a device and would be wrong: an Eddystone beacon ROTATES its
+     * frame types — UID, then URL, then TLM, from one address — so last-wins
+     * storage means the URL is present only in the fraction of a second before
+     * the next TLM frame overwrites it. Separate slots let one beacon
+     * accumulate everything it has said. At 64 devices the whole cost is about
+     * 5 KB, which is the right trade for a field that is otherwise absent half
+     * the time and present the other half with nothing to explain the
+     * difference.
+     *
+     * Each has its own has_* for the same reason as ble_adv_t's: a beacon
+     * really can report 0 % battery, and "absent" must not read as "zero". */
+    bool      has_ibeacon;
+    uint8_t   ibeacon_uuid[16];
+    uint16_t  ibeacon_major;
+    uint16_t  ibeacon_minor;
+
+    bool      has_url;
+    char      url[BLE_ADV_URL_MAX];
+
+    bool      has_tlm;
+    uint16_t  tlm_batt_mv;
+    bool      tlm_has_temp;
+    float     tlm_temp_c;
+    uint32_t  tlm_uptime_s;
+
+    bool      has_apple_type;
+    uint8_t   apple_type;         /* BLE_APPLE_* */
+
     uint32_t  first_seen_ms;
     uint32_t  last_seen_ms;
     uint32_t  sightings;          /* how many advertisements folded in here */

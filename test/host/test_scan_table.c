@@ -103,6 +103,101 @@ static void test_smoothing_and_fields(void)
     ieq(t.e[0].kind, BLE_KIND_TILE, "and not cleared by an anonymous frame");
 }
 
+/* An Eddystone beacon does not send one kind of frame. It rotates UID, URL and
+ * TLM from a single address, seconds apart, and that is the case the table has
+ * to survive: the obvious storage — one union, last frame wins — makes the URL
+ * visible for about a second in every three and absent the rest of the time,
+ * which on screen looks like a bug in the radio rather than a bug here. */
+static void test_eddystone_rotation(void)
+{
+    printf("eddystone rotation:\n");
+    scan_dev_table_t t;
+    scan_dev_reset(&t);
+    const uint8_t a[6] = {0xAA, 0xBB, 0xCC, 0x01, 0x02, 0x03};
+
+    ble_adv_t url = {0};
+    url.kind = BLE_KIND_EDDYSTONE_URL;
+    url.eddy_tx_0m = -20;
+    snprintf(url.eddy_url, sizeof url.eddy_url, "https://aether.example/p");
+
+    ble_adv_t tlm = {0};
+    tlm.kind = BLE_KIND_EDDYSTONE_TLM;
+    tlm.eddy_batt_mv = 2900;
+    tlm.has_eddy_temp = true;
+    tlm.eddy_temp_c = 21.5f;
+    tlm.eddy_uptime_s = 86400;
+
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -55, false, &url, 0.5f, 1000);
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -55, false, &tlm, 0.5f, 2000);
+
+    const scan_dev_t *d = &t.e[0];
+    ieq(t.n, 1, "one beacon, not two");
+
+    /* The point of the whole change. */
+    CHECK(d->has_url, "the URL survived the TLM frame that followed it");
+    seq(d->url, "https://aether.example/p", "and it is the URL that was sent");
+    CHECK(d->has_tlm, "the telemetry was kept too");
+    ieq(d->tlm_batt_mv, 2900, "battery");
+    ieq((long)d->tlm_uptime_s, 86400, "uptime");
+
+    /* And the row must not have been relabelled by the telemetry. */
+    ieq(d->kind, BLE_KIND_EDDYSTONE_URL, "TLM did not rename a URL beacon");
+
+    /* The other order, because a device is not guaranteed to introduce itself
+     * first — we might tune in mid-rotation. */
+    scan_dev_reset(&t);
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -55, false, &tlm, 0.5f, 1000);
+    ieq(t.e[0].kind, BLE_KIND_EDDYSTONE_TLM, "TLM alone is all we know at first");
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -55, false, &url, 0.5f, 2000);
+    ieq(t.e[0].kind, BLE_KIND_EDDYSTONE_URL, "and the URL frame identifies it");
+    CHECK(t.e[0].has_tlm && t.e[0].has_url, "both halves kept, whichever came first");
+}
+
+/* iBeacon and Apple Continuity: the fields the detail screens exist to show. */
+static void test_payload_kept(void)
+{
+    printf("payload:\n");
+    scan_dev_table_t t;
+    scan_dev_reset(&t);
+    const uint8_t a[6] = {1, 2, 3, 4, 5, 6};
+
+    ble_adv_t ib = {0};
+    ib.kind = BLE_KIND_IBEACON;
+    ib.ibeacon_major = 42;
+    ib.ibeacon_minor = 7;
+    ib.ibeacon_tx_1m = -59;
+    for (int i = 0; i < 16; i++) ib.ibeacon_uuid[i] = (uint8_t)(0xF0 + i);
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -70, false, &ib, 0.5f, 100);
+
+    CHECK(t.e[0].has_ibeacon, "the iBeacon payload reached the table");
+    ieq(t.e[0].ibeacon_major, 42, "major");
+    ieq(t.e[0].ibeacon_minor, 7, "minor");
+    ieq(t.e[0].ibeacon_uuid[0], 0xF0, "UUID first byte");
+    ieq(t.e[0].ibeacon_uuid[15], 0xFF, "UUID last byte");
+
+    /* A later anonymous advertisement from the same beacon must not erase it —
+     * the same rule the name and the company already follow. */
+    ble_adv_t none = {0};
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -70, false, &none, 0.5f, 200);
+    CHECK(t.e[0].has_ibeacon, "an anonymous frame did not erase the payload");
+    ieq(t.e[0].ibeacon_major, 42, "and did not blank the major");
+
+    const uint8_t b[6] = {9, 9, 9, 9, 9, 9};
+    ble_adv_t ap = {0};
+    ap.kind = BLE_KIND_APPLE_CONTINUITY;
+    ap.apple_type = BLE_APPLE_PROXIMITY_PAIR;
+    scan_dev_observe(&t, b, SCAN_ADDR_RANDOM_STATIC, -50, false, &ap, 0.5f, 300);
+    CHECK(t.e[1].has_apple_type, "the Continuity type reached the table");
+    ieq(t.e[1].apple_type, BLE_APPLE_PROXIMITY_PAIR, "and is the one sent");
+
+    /* A device that never said any of this must not claim it did. */
+    const uint8_t c[6] = {7, 7, 7, 7, 7, 7};
+    scan_dev_observe(&t, c, SCAN_ADDR_PUBLIC, -80, true, &none, 0.5f, 400);
+    CHECK(!t.e[2].has_ibeacon, "a plain device claims no iBeacon");
+    CHECK(!t.e[2].has_url && !t.e[2].has_tlm, "nor a URL nor telemetry");
+    CHECK(!t.e[2].has_apple_type, "nor a Continuity type");
+}
+
 static void test_tx_reference(void)
 {
     printf("Beacon reference power\n");
@@ -617,6 +712,8 @@ int main(void)
     printf("scan_table host tests\n");
     test_dedup();
     test_smoothing_and_fields();
+    test_eddystone_rotation();
+    test_payload_kept();
     test_tx_reference();
     test_ageing();
     test_clock_rollover();

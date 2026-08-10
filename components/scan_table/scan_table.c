@@ -67,6 +67,14 @@ static size_t oldest_net(const scan_net_table_t *t, uint32_t now)
 
 /* ---------------------------------------------------------- BLE  observe */
 
+/* Is this one of the Eddystone frame types? They share an address and rotate,
+ * which is why the classification below treats them as one device. */
+static bool is_eddystone(ble_kind_t k)
+{
+    return k == BLE_KIND_EDDYSTONE_UID || k == BLE_KIND_EDDYSTONE_URL ||
+           k == BLE_KIND_EDDYSTONE_TLM || k == BLE_KIND_EDDYSTONE_EID;
+}
+
 scan_dev_t *scan_dev_observe(scan_dev_table_t *t,
                              const uint8_t addr[6], scan_addr_type_t type,
                              int8_t rssi, bool connectable,
@@ -112,14 +120,47 @@ scan_dev_t *scan_dev_observe(scan_dev_table_t *t,
             e->has_name = true;
         }
         /* Likewise the classification: an identified device that sends one
-         * anonymous frame should not flicker back to Unknown on screen. */
-        if (adv->kind != BLE_KIND_UNKNOWN) e->kind = adv->kind;
+         * anonymous frame should not flicker back to Unknown on screen.
+         *
+         * TLM is the exception, and it is not a corner case — it is how every
+         * Eddystone beacon behaves. Telemetry frames are interleaved with the
+         * identifying ones from the SAME address, so last-wins would relabel a
+         * URL beacon "Eddystone TLM" every second or two and the row would
+         * flicker between two names for one thing. A beacon that has told us
+         * what it IS keeps that; TLM says how it is doing, not who it is. */
+        if (adv->kind != BLE_KIND_UNKNOWN &&
+            !(adv->kind == BLE_KIND_EDDYSTONE_TLM && is_eddystone(e->kind)))
+            e->kind = adv->kind;
 
         /* And the company, for the same reason and with the same rule: a
          * device that names its maker once has named it. Only the id is kept —
          * adv->mfg_data points into the caller's buffer and is gone the moment
          * this returns. */
         if (adv->has_mfg) { e->company = adv->company; e->has_company = true; }
+
+        /* The payload, kept per kind and never cleared by a later frame that
+         * happens not to carry it — see the comment on scan_dev_t. */
+        if (adv->kind == BLE_KIND_IBEACON) {
+            memcpy(e->ibeacon_uuid, adv->ibeacon_uuid, sizeof e->ibeacon_uuid);
+            e->ibeacon_major = adv->ibeacon_major;
+            e->ibeacon_minor = adv->ibeacon_minor;
+            e->has_ibeacon = true;
+        }
+        if (adv->kind == BLE_KIND_EDDYSTONE_URL && adv->eddy_url[0] != '\0') {
+            memcpy(e->url, adv->eddy_url, sizeof e->url);
+            e->has_url = true;
+        }
+        if (adv->kind == BLE_KIND_EDDYSTONE_TLM) {
+            e->tlm_batt_mv  = adv->eddy_batt_mv;
+            e->tlm_has_temp = adv->has_eddy_temp;
+            e->tlm_temp_c   = adv->eddy_temp_c;
+            e->tlm_uptime_s = adv->eddy_uptime_s;
+            e->has_tlm = true;
+        }
+        if (adv->kind == BLE_KIND_APPLE_CONTINUITY || adv->kind == BLE_KIND_APPLE_FINDMY) {
+            e->apple_type = adv->apple_type;
+            e->has_apple_type = true;
+        }
 
         if (adv->kind == BLE_KIND_IBEACON) {
             e->has_tx_ref = true;

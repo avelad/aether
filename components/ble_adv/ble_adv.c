@@ -306,6 +306,23 @@ const char *ble_kind_name(ble_kind_t k)
     }
 }
 
+const char *ble_apple_type_name(uint8_t type)
+{
+    /* Reverse-engineered, like everything else Continuity — see the note at the
+     * top of the header. Only the types worth naming on a screen; the rest
+     * render as hex, which is honest about not knowing. */
+    switch (type) {
+    case BLE_APPLE_AIRPRINT:       return "AirPrint";
+    case BLE_APPLE_AIRDROP:        return "AirDrop";
+    case BLE_APPLE_PROXIMITY_PAIR: return "Proximity Pair";
+    case BLE_APPLE_HANDOFF:        return "Handoff";
+    case BLE_APPLE_NEARBY_ACTION:  return "Nearby Action";
+    case BLE_APPLE_NEARBY_INFO:    return "Nearby Info";
+    case BLE_APPLE_FINDMY:         return "Find My";
+    default:                       return NULL;
+    }
+}
+
 bool ble_kind_has_tx_reference(ble_kind_t k)
 {
     /* iBeacon advertises power at 1 m; Eddystone advertises power at 0 m and
