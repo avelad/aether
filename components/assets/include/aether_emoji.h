@@ -29,9 +29,12 @@ typedef struct {
 extern const aether_emoji_entry_t aether_emoji_table[];
 extern const uint16_t             aether_emoji_table_len;
 
-/* The picker's contents, in the order it shows them, as UTF-8 strings. */
+/* The picker's two pages, in the order it shows them, as UTF-8 strings.
+ * Page 1 is what a mesh conversation needs; page 2 is what a person needs. */
 extern const char *const aether_emoji_palette[];
 extern const uint16_t    aether_emoji_palette_len;
+extern const char *const aether_emoji_palette2[];
+extern const uint16_t    aether_emoji_palette2_len;
 
 /* The key that opens the picker. Deliberately outside the palette so the
  * keyboard can tell "open the emoji page" from "type this emoji". */
@@ -45,6 +48,11 @@ extern const uint16_t    aether_emoji_palette_len;
 /* where:   📍 🗺 🧭 🚶 🚗 🏍 🚲 🏔 🌲 🏠 */
 /* weather: ☀ 🌧 ⛈ ❄ 🌙 ⏰ */
 /* kit:     🔋 📡 🔦 🎒 ☕ 🍺 */
+/* hands:   🤝 ✋ 👌 ✌ 🤞 💪 🙌 👏 🤚 */
+/* faces2:  😊 😍 🤣 😭 😱 😴 🤢 🥶 🥵 */
+/* nature:  🦉 🐕 🐈 🐦 🐝 🌊 🌵 🍄 🌻 */
+/* travel:  🚐 🚙 🚚 🚌 🚂 ✈ 🚁 ⛵ 🛴 */
+/* things:  🌍 ✏ 📷 🔧 🔑 💧 🍞 🧀 ⚡ */
 
 #ifdef __cplusplus
 }

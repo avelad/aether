@@ -136,6 +136,122 @@ static void test_bucket_metres(void)
     }
 }
 
+/* --- when to send ------------------------------------------------------- */
+
+/* Roughly Madrid; 1e-7 degrees. */
+#define LAT0 404168000
+#define LON0 (-37038000)
+
+/* Units of 1e-7 degrees per metre of latitude: 1 / 111 320 degrees is
+ * 8.98e-6, which is 89.8 units. Getting this wrong by a factor of ten is
+ * exactly what the first version of this test did, and it made "100 m" mean a
+ * kilometre — the code was right and the test was not. */
+#define UNITS_PER_M_LAT 90
+
+static void test_distance(void)
+{
+    printf("position: distance, with the latitude cosine that matters\n");
+
+    /* A degree of latitude is ~111 320 m, so 100 m north is ~898 units. */
+    const uint32_t d = mesh_position_distance_m(LAT0, LON0,
+                                                LAT0 + 100 * UNITS_PER_M_LAT, LON0);
+    CHECK(d >= 98 && d <= 102, "100 m north measured %u m", d);
+
+    CHECK(mesh_position_distance_m(LAT0, LON0, LAT0, LON0) == 0,
+          "the same point is not zero metres apart");
+
+    /* Symmetric: A to B must equal B to A, or a node list shows two distances
+     * for one pair depending which way it was computed. */
+    const int32_t lat2 = LAT0 + 50000, lon2 = LON0 + 90000;
+    CHECK(mesh_position_distance_m(LAT0, LON0, lat2, lon2) ==
+          mesh_position_distance_m(lat2, lon2, LAT0, LON0),
+          "distance is not symmetric");
+
+    /* THE COSINE. At 40 degrees a degree of longitude is ~0.77 of a degree of
+     * latitude, so the same number of units east is markedly SHORTER than the
+     * same number north. Omitting the cosine makes them equal, which overstates
+     * east-west movement by about 23 % and fires the trigger early. */
+    const uint32_t north = mesh_position_distance_m(LAT0, LON0, LAT0 + 100000, LON0);
+    const uint32_t east  = mesh_position_distance_m(LAT0, LON0, LAT0, LON0 + 100000);
+    CHECK(east < north, "east (%u m) should be shorter than north (%u m) at 40 deg",
+          east, north);
+    CHECK(east * 100 / north >= 72 && east * 100 / north <= 82,
+          "east/north ratio is %u%%, expected about 77%%", east * 100 / north);
+}
+
+static void test_should_send(void)
+{
+    printf("position: movement, the floor, and the plain timer\n");
+
+    const mesh_pos_when_t cfg = {
+        .smart = true, .min_distance_m = 100,
+        .min_interval_s = 300, .max_interval_s = 7200,
+    };
+
+    /* Nothing of ours is out there yet. Always send: a node with no position is
+     * invisible on everyone's map. */
+    CHECK(mesh_position_should_send(&cfg, false, 0, 0, 0, LAT0, LON0, 0),
+          "the first position must go out immediately");
+
+    /* Stationary, inside the timer: nothing. */
+    CHECK(!mesh_position_should_send(&cfg, true, LAT0, LON0, 1000,
+                                     LAT0, LON0, 1000 + 3600),
+          "a stationary node should not transmit inside the timer");
+
+    /* Stationary, past the timer: send anyway, so we do not go silent. */
+    CHECK(mesh_position_should_send(&cfg, true, LAT0, LON0, 1000,
+                                    LAT0, LON0, 1000 + 7200),
+          "the plain timer should fire even standing still");
+
+    /* Moved 200 m, and past the floor: send. */
+    const int32_t moved = LAT0 + 200 * UNITS_PER_M_LAT;
+    CHECK(mesh_position_should_send(&cfg, true, LAT0, LON0, 1000,
+                                    moved, LON0, 1000 + 400),
+          "200 m of movement past the floor should send");
+
+    /* Moved 200 m but only 60 s ago. THE FLOOR: without it, a brisk walk
+     * transmits continuously and spends the whole duty cycle on itself. */
+    CHECK(!mesh_position_should_send(&cfg, true, LAT0, LON0, 1000,
+                                     moved, LON0, 1000 + 60),
+          "movement inside the minimum interval must NOT send");
+
+    /* Barely moved, past the floor: nothing. */
+    const int32_t nudge = LAT0 + 20 * UNITS_PER_M_LAT;
+    CHECK(!mesh_position_should_send(&cfg, true, LAT0, LON0, 1000,
+                                     nudge, LON0, 1000 + 400),
+          "20 m is not movement");
+
+    /* Smart off: only the timer, however far you go. */
+    mesh_pos_when_t dumb = cfg;
+    dumb.smart = false;
+    CHECK(!mesh_position_should_send(&dumb, true, LAT0, LON0, 1000,
+                                     moved, LON0, 1000 + 400),
+          "with smart off, movement alone must not send");
+    CHECK(mesh_position_should_send(&dumb, true, LAT0, LON0, 1000,
+                                    LAT0, LON0, 1000 + 7200),
+          "with smart off the timer still fires");
+
+    /* A clock that jumps BACKWARDS -- an SNTP step, or a GNSS fix correcting
+     * the RTC. Unsigned subtraction gives a huge elapsed time, so this sends
+     * rather than wrapping into "never again", which is the failure that would
+     * take a node silently off the map until reboot. */
+    CHECK(mesh_position_should_send(&cfg, true, LAT0, LON0, 5000,
+                                    LAT0, LON0, 1000),
+          "a backwards clock must not silence the node forever");
+
+    /* max_interval 0 means no plain timer at all: movement only. */
+    mesh_pos_when_t no_timer = cfg;
+    no_timer.max_interval_s = 0;
+    CHECK(!mesh_position_should_send(&no_timer, true, LAT0, LON0, 1000,
+                                     LAT0, LON0, 1000 + 100000),
+          "with no timer, standing still must never send");
+    CHECK(mesh_position_should_send(&no_timer, true, LAT0, LON0, 1000,
+                                    moved, LON0, 1000 + 400),
+          "with no timer, movement still sends");
+
+    CHECK(!mesh_position_should_send(NULL, true, 0, 0, 0, 0, 0, 0), "NULL config");
+}
+
 int main(void)
 {
     printf("mesh_position: precision against firmware v2.7.26.54e0d8d\n");
@@ -145,6 +261,8 @@ int main(void)
     test_negative_coordinates();
     test_bucket_is_monotonic();
     test_bucket_metres();
+    test_distance();
+    test_should_send();
 
     if (fails) {
         printf("mesh_position: %d FAILED\n", fails);

@@ -64,6 +64,46 @@ int32_t mesh_position_truncate(int32_t coord, uint8_t precision);
  * sent) and 32 (exact). */
 uint64_t mesh_position_bucket_cm(uint8_t precision);
 
+/* --- when to send one at all -------------------------------------------- */
+
+/* "Smart position": send when you have MOVED, not when a timer says so.
+ *
+ * A handheld spends hours stationary. A fixed timer spends airtime saying
+ * nothing new; a distance trigger spends it exactly when the information has
+ * changed. A real T-Deck ships with 100 m and a 300 s floor, against a 7200 s
+ * plain timer — those numbers are the observed defaults, not invented ones.
+ *
+ * The floor matters as much as the distance: without it, walking briskly past
+ * the threshold would transmit continuously, which on a 10 % duty cycle is a
+ * way to spend the whole budget on your own position. */
+typedef struct {
+    bool     smart;            /* trigger on movement as well as on the clock */
+    uint32_t min_distance_m;   /* how far before movement counts */
+    uint32_t min_interval_s;   /* never more often than this, however fast you move */
+    uint32_t max_interval_s;   /* send anyway after this, however still you are */
+} mesh_pos_when_t;
+
+/* Should a position go out now?
+ *
+ * `ever_sent` false means nothing of ours is on the mesh yet, which is the one
+ * case that always sends — a node with no position is invisible on everyone's
+ * map, and waiting two hours to appear is worse than one packet.
+ *
+ * Coordinates are Meshtastic's 1e-7 degrees. Times are seconds from any fixed
+ * epoch; only the differences are used. */
+bool mesh_position_should_send(const mesh_pos_when_t *cfg, bool ever_sent,
+                               int32_t last_lat, int32_t last_lon, uint32_t last_sent_s,
+                               int32_t lat, int32_t lon, uint32_t now_s);
+
+/* Distance between two points in metres, for the node list as well as for the
+ * decision above. Equirectangular rather than haversine: over the tens of
+ * kilometres a LoRa link spans the error is well under a metre, and the
+ * cosine of the latitude — which is what stops longitude being overstated —
+ * is the part that actually matters. At 40 degrees, omitting it would
+ * overstate east-west movement by 23 %. */
+uint32_t mesh_position_distance_m(int32_t lat1, int32_t lon1,
+                                  int32_t lat2, int32_t lon2);
+
 #ifdef __cplusplus
 }
 #endif

@@ -95,6 +95,46 @@ GROUPS = [
     ]),
 ]
 
+# --------------------------------------------------------------------------
+# PAGE TWO. The first page is what a mesh conversation needs; this is what a
+# person needs. Split rather than merged because ninety glyphs on one screen is
+# a search, not a choice — the keyboard shows one page at a time and steps
+# between them.
+#
+# Four of these are here on evidence rather than taste. A real Spanish mesh,
+# seen through a T-Deck Plus with 107 nodes in its list, has node names like
+# "AGILA 🚐", "Owl 🦉 Trafic 🚐", "MU_JJP1🏔️🌍☀️" and "Gardoqui Solar ☀️✏️".
+# The van, the owl, the globe and the pencil were all in use and none of them
+# were in the set. 🚐 in particular reads as a convention for a mobile node.
+# --------------------------------------------------------------------------
+GROUPS2 = [
+    ("hands", [
+        (0x1F91D, "HANDSHAKE"), (0x270B, "HAND"), (0x1F44C, "OK_HAND"),
+        (0x270C, "VICTORY"), (0x1F91E, "CROSSED"), (0x1F4AA, "MUSCLE"),
+        (0x1F64C, "RAISED"), (0x1F44F, "CLAP"), (0x1F91A, "WAVE_BACK"),
+    ]),
+    ("faces2", [
+        (0x1F60A, "BLUSH"), (0x1F60D, "HEARTEYES"), (0x1F923, "ROFL"),
+        (0x1F62D, "SOBBING"), (0x1F631, "SCREAM"), (0x1F634, "SLEEPING"),
+        (0x1F922, "NAUSEA"), (0x1F976, "COLD"), (0x1F975, "HOT"),
+    ]),
+    ("nature", [
+        (0x1F989, "OWL"), (0x1F415, "DOG"), (0x1F408, "CAT"),
+        (0x1F426, "BIRD"), (0x1F41D, "BEE"), (0x1F30A, "WAVE_SEA"),
+        (0x1F335, "CACTUS"), (0x1F344, "MUSHROOM"), (0x1F33B, "SUNFLOWER"),
+    ]),
+    ("travel", [
+        (0x1F690, "MINIBUS"), (0x1F699, "SUV"), (0x1F69A, "LORRY"),
+        (0x1F68C, "BUS"), (0x1F682, "TRAIN"), (0x2708, "PLANE"),
+        (0x1F681, "HELICOPTER"), (0x26F5, "SAILBOAT"), (0x1F6F4, "SCOOTER"),
+    ]),
+    ("things", [
+        (0x1F30D, "GLOBE"), (0x270F, "PENCIL"), (0x1F4F7, "CAMERA"),
+        (0x1F527, "SPANNER"), (0x1F511, "KEY"), (0x1F4A7, "DROPLET"),
+        (0x1F35E, "BREAD"), (0x1F9C0, "CHEESE"), (0x26A1, "BOLT"),
+    ]),
+]
+
 # The keyboard's own key, deliberately NOT in the palette above: handle_key()
 # tells "switch to the emoji page" from "type this emoji" by comparing the key
 # label, so the two sets must not overlap.
@@ -207,7 +247,9 @@ def main():
 
     font = ImageFont.truetype(CACHE, STRIKE)
 
-    visible = [e for _, group in GROUPS for e in group] + [KB_KEY]
+    page1 = [e for _, group in GROUPS for e in group]
+    page2 = [e for _, group in GROUPS2 for e in group]
+    visible = page1 + page2 + [KB_KEY]
     all_entries = visible + INVISIBLE
 
     src = []
@@ -268,17 +310,20 @@ def main():
 
     # The picker's order: groups in the order declared above, which is also the
     # order the header documents. The keyboard key is NOT here.
-    src.append("/* Keyboard picker order — grouped by purpose, not by codepoint. */")
-    src.append("const char *const aether_emoji_palette[] = {")
-    for gname, group in GROUPS:
-        src.append("    /* %s */" % gname)
-        line = "    "
-        for cp, _ in group:
-            line += '"%s", ' % "".join("\\x%02X" % b for b in chr(cp).encode())
-        src.append(line.rstrip())
-    src.append("};")
-    src.append("const uint16_t aether_emoji_palette_len = "
-               "(uint16_t)(sizeof aether_emoji_palette / sizeof *aether_emoji_palette);")
+    for which, groups in (("", GROUPS), ("2", GROUPS2)):
+        src.append("/* Keyboard picker page %s — grouped by purpose, not by codepoint. */"
+                   % (which or "1"))
+        src.append("const char *const aether_emoji_palette%s[] = {" % which)
+        for gname, group in groups:
+            src.append("    /* %s */" % gname)
+            line = "    "
+            for cp, _ in group:
+                line += '"%s", ' % "".join("\\x%02X" % b for b in chr(cp).encode())
+            src.append(line.rstrip())
+        src.append("};")
+        src.append("const uint16_t aether_emoji_palette%s_len = "
+                   "(uint16_t)(sizeof aether_emoji_palette%s / "
+                   "sizeof *aether_emoji_palette%s);" % (which, which, which))
 
     out_c = os.path.join(ROOT, "components/assets/aether_emoji.c")
     with open(out_c, "w", encoding="utf-8") as f:
@@ -316,16 +361,19 @@ typedef struct {
 extern const aether_emoji_entry_t aether_emoji_table[];
 extern const uint16_t             aether_emoji_table_len;
 
-/* The picker's contents, in the order it shows them, as UTF-8 strings. */
+/* The picker's two pages, in the order it shows them, as UTF-8 strings.
+ * Page 1 is what a mesh conversation needs; page 2 is what a person needs. */
 extern const char *const aether_emoji_palette[];
 extern const uint16_t    aether_emoji_palette_len;
+extern const char *const aether_emoji_palette2[];
+extern const uint16_t    aether_emoji_palette2_len;
 
 /* The key that opens the picker. Deliberately outside the palette so the
  * keyboard can tell "open the emoji page" from "type this emoji". */
 #define AETHER_EMOJI_KEY "%s"
 ''' % (SIZES[0], 16, SIZES[1], SIZES[0], SIZES[1], utf8(KB_KEY[0]))]
     hdr.append("\n/* The set, for reference. */")
-    for gname, group in GROUPS:
+    for gname, group in GROUPS + GROUPS2:
         names = " ".join(chr(cp) for cp, _ in group)
         hdr.append("/* %-8s %s */" % (gname + ":", names))
     hdr.append('''

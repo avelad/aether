@@ -412,6 +412,44 @@ void settings_rid_detail(lv_obj_t *root)
 static mesh_config_t s_mesh_cfg;
 static lv_obj_t     *s_mesh_params;
 static lv_obj_t     *s_mesh_prec;
+static lv_obj_t     *s_mesh_every;
+static lv_obj_t     *s_mesh_smart;
+static lv_obj_t     *s_mesh_dist;
+
+/* The intervals worth offering, in seconds, and the distances in metres. The
+ * device's own defaults (7200 s, 100 m) are in both lists so a stock config
+ * lands on a real entry rather than being rounded to the nearest offer. */
+static const uint16_t POS_EVERY_S[] = {900, 1800, 3600, 7200, 14400};
+static const uint16_t POS_DIST_M[]  = {50, 100, 250, 500, 1000};
+#define POS_EVERY_COUNT ((int)(sizeof POS_EVERY_S / sizeof *POS_EVERY_S))
+#define POS_DIST_COUNT  ((int)(sizeof POS_DIST_M / sizeof *POS_DIST_M))
+
+static uint32_t every_index(uint16_t s)
+{
+    for (int i = 0; i < POS_EVERY_COUNT; i++) if (POS_EVERY_S[i] == s) return (uint32_t)i;
+    return 3;   /* 2 h, the device's own */
+}
+static uint32_t dist_index(uint16_t m)
+{
+    for (int i = 0; i < POS_DIST_COUNT; i++) if (POS_DIST_M[i] == m) return (uint32_t)i;
+    return 1;   /* 100 m */
+}
+
+static void mesh_every_cb(lv_event_t *e)
+{
+    const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
+    if (i >= (uint32_t)POS_EVERY_COUNT) return;
+    s_mesh_cfg.position_interval_s = POS_EVERY_S[i];
+    mesh_config_save(&s_mesh_cfg);
+}
+static void mesh_dist_cb(lv_event_t *e)
+{
+    const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
+    if (i >= (uint32_t)POS_DIST_COUNT) return;
+    s_mesh_cfg.position_min_distance_m = POS_DIST_M[i];
+    mesh_config_save(&s_mesh_cfg);
+}
+static void mesh_smart_cb(lv_event_t *e);
 
 /* The precisions worth offering. Not every value 1..32: most are squares nobody
  * would choose, and a list of thirty-two entries is not a choice, it is a
@@ -441,9 +479,27 @@ static uint32_t prec_index(uint8_t bits)
  * used is not a setting, it is a decoy. */
 static void mesh_pos_sync(void)
 {
-    if (s_mesh_prec == NULL) return;
-    if (s_mesh_cfg.position_enabled) lv_obj_remove_state(s_mesh_prec, LV_STATE_DISABLED);
-    else                             lv_obj_add_state(s_mesh_prec, LV_STATE_DISABLED);
+    /* Everything below the switch is greyed out when broadcasting is off, and
+     * the movement distance is greyed out when movement is off: a control that
+     * cannot affect anything is a decoy, not a setting. */
+    const bool on = s_mesh_cfg.position_enabled;
+    lv_obj_t *const gated[] = {s_mesh_prec, s_mesh_every, s_mesh_smart};
+    for (size_t i = 0; i < sizeof gated / sizeof *gated; i++) {
+        if (gated[i] == NULL) continue;
+        if (on) lv_obj_remove_state(gated[i], LV_STATE_DISABLED);
+        else    lv_obj_add_state(gated[i], LV_STATE_DISABLED);
+    }
+    if (s_mesh_dist != NULL) {
+        if (on && s_mesh_cfg.position_smart) lv_obj_remove_state(s_mesh_dist, LV_STATE_DISABLED);
+        else                                 lv_obj_add_state(s_mesh_dist, LV_STATE_DISABLED);
+    }
+}
+
+static void mesh_smart_cb(lv_event_t *e)
+{
+    s_mesh_cfg.position_smart = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    mesh_config_save(&s_mesh_cfg);
+    mesh_pos_sync();
 }
 
 static void mesh_share_cb(lv_event_t *e)
@@ -667,6 +723,28 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_obj_add_event_cb(psw, mesh_pos_cb, LV_EVENT_VALUE_CHANGED, NULL);
     mesh_pos_sync();
     radio_note(c, settings_d(D_MESH_POS_NOTE));
+
+    /* When to send it. The plain timer, then movement on top of it. */
+    lv_obj_t *er = settings_row(c, settings_d(D_MESH_POS_EVERY));
+    s_mesh_every = lv_dropdown_create(er);
+    lv_obj_set_width(s_mesh_every, 110);
+    lv_dropdown_set_options(s_mesh_every, "15 min\n30 min\n1 h\n2 h\n4 h");
+    lv_dropdown_set_selected(s_mesh_every, every_index(s_mesh_cfg.position_interval_s));
+    lv_obj_add_event_cb(s_mesh_every, mesh_every_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *mr = settings_row(c, settings_d(D_MESH_POS_MOVE));
+    s_mesh_smart = lv_switch_create(mr);
+    if (s_mesh_cfg.position_smart) lv_obj_add_state(s_mesh_smart, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(s_mesh_smart, mesh_smart_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *dr = settings_row(c, settings_d(D_MESH_POS_DIST));
+    s_mesh_dist = lv_dropdown_create(dr);
+    lv_obj_set_width(s_mesh_dist, 110);
+    lv_dropdown_set_options(s_mesh_dist, "50 m\n100 m\n250 m\n500 m\n1 km");
+    lv_dropdown_set_selected(s_mesh_dist, dist_index(s_mesh_cfg.position_min_distance_m));
+    lv_obj_add_event_cb(s_mesh_dist, mesh_dist_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    mesh_pos_sync();
+    radio_note(c, settings_d(D_MESH_POS_MOVE_NOTE));
 
     /* Sharing, and the mode is the choice. Only the sender knows whether they
      * meant "join my channel" or "take my whole configuration", so both are

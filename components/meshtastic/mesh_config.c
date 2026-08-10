@@ -111,7 +111,10 @@ void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num)
     /* Off, and never turned on as a side effect of anything else. */
     cfg->position_enabled = false;
     cfg->position_precision = MESH_POS_PRECISION_OFF;
-    cfg->position_interval_s = 900;
+    cfg->position_interval_s = 7200;        /* the real device's default */
+    cfg->position_smart = true;             /* movement beats a timer */
+    cfg->position_min_distance_m = 100;
+    cfg->position_min_interval_s = 300;
 
     cfg->telemetry_enabled = false;
     cfg->telemetry_interval_s = 1800;
@@ -250,6 +253,9 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
         else if (key_is(key, "pos"))       cfg->position_enabled = key_is(val, "on");
         else if (key_is(key, "pos_bits"))  cfg->position_precision = (uint8_t)strtoul(val, NULL, 10);
         else if (key_is(key, "pos_every")) cfg->position_interval_s = (uint16_t)strtoul(val, NULL, 10);
+        else if (key_is(key, "pos_smart")) cfg->position_smart = key_is(val, "on");
+        else if (key_is(key, "pos_move"))  cfg->position_min_distance_m = (uint16_t)strtoul(val, NULL, 10);
+        else if (key_is(key, "pos_floor")) cfg->position_min_interval_s = (uint16_t)strtoul(val, NULL, 10);
         else if (key_is(key, "tel"))       cfg->telemetry_enabled = key_is(val, "on");
         else if (key_is(key, "tel_every")) cfg->telemetry_interval_s = (uint16_t)strtoul(val, NULL, 10);
         /* else: a key from a later version. Ignored on purpose. */
@@ -289,6 +295,9 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
         "pos = %s\n"
         "pos_bits = %u\n"
         "pos_every = %u\n"
+        "pos_smart = %s\n"
+        "pos_move = %u\n"
+        "pos_floor = %u\n"
         "tel = %s\n"
         "tel_every = %u\n",
         (unsigned)cfg->node_num, cfg->long_name, cfg->short_name,
@@ -297,6 +306,8 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
         (unsigned)cfg->hop_limit,
         cfg->position_enabled ? "on" : "off",
         (unsigned)cfg->position_precision, (unsigned)cfg->position_interval_s,
+        cfg->position_smart ? "on" : "off",
+        (unsigned)cfg->position_min_distance_m, (unsigned)cfg->position_min_interval_s,
         cfg->telemetry_enabled ? "on" : "off",
         (unsigned)cfg->telemetry_interval_s);
 

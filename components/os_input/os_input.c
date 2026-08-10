@@ -184,10 +184,19 @@ static const lv_buttonmatrix_ctrl_t ctrl_num[] = {
 
 static const char       *emoji_map[AETHER_EMOJI_MAX + 16];
 static lv_buttonmatrix_ctrl_t emoji_ctrl[AETHER_EMOJI_MAX + 8];
+static const char       *emoji_map2[AETHER_EMOJI_MAX + 16];
+static lv_buttonmatrix_ctrl_t emoji_ctrl2[AETHER_EMOJI_MAX + 8];
 
-static void build_emoji_map(void)
+/* Two pages rather than one long one. Ninety glyphs on a screen is a search,
+ * not a choice, and a picker you have to read is slower than the keyboard it
+ * was meant to save you from. Page 1 is what a mesh conversation needs — an
+ * answer, a problem, a place; page 2 is everything else. The arrow steps
+ * between them and is in the same place on both. */
+static void build_one_emoji_map(const char *const *palette, uint16_t count,
+                                const char **map, lv_buttonmatrix_ctrl_t *ctrl,
+                                const char *step)
 {
-    uint16_t n = aether_emoji_palette_len;
+    uint16_t n = count;
     if (n > AETHER_EMOJI_MAX) n = AETHER_EMOJI_MAX;
 
     const uint16_t rows = (uint16_t)((n + EMOJI_COLS - 1) / EMOJI_COLS);
@@ -195,17 +204,27 @@ static void build_emoji_map(void)
 
     uint16_t m = 0, c = 0;
     for (uint16_t i = 0; i < slots; i++) {
-        emoji_map[m++] = (i < n) ? aether_emoji_palette[i] : " ";
-        emoji_ctrl[c++] = (i < n) ? 1
-                                  : (lv_buttonmatrix_ctrl_t)(1 | LV_BUTTONMATRIX_CTRL_HIDDEN);
-        if ((i + 1) % EMOJI_COLS == 0) emoji_map[m++] = "\n";
+        map[m++] = (i < n) ? palette[i] : " ";
+        ctrl[c++] = (i < n) ? 1
+                            : (lv_buttonmatrix_ctrl_t)(1 | LV_BUTTONMATRIX_CTRL_HIDDEN);
+        if ((i + 1) % EMOJI_COLS == 0) map[m++] = "\n";
     }
     /* Same furniture as every other page, so leaving the picker is where the
-     * thumb already expects it to be. */
-    emoji_map[m++] = "abc";      emoji_ctrl[c++] = 2;
-    emoji_map[m++] = " ";        emoji_ctrl[c++] = 5;
-    emoji_map[m++] = LV_SYMBOL_BACKSPACE; emoji_ctrl[c++] = 2;
-    emoji_map[m] = "";
+     * thumb already expects it to be. The step arrow takes its width from the
+     * space bar, which is the one key with room to give. */
+    map[m++] = "abc";                   ctrl[c++] = 2;
+    map[m++] = step;                    ctrl[c++] = 1;
+    map[m++] = " ";                     ctrl[c++] = 4;
+    map[m++] = LV_SYMBOL_BACKSPACE;     ctrl[c++] = 2;
+    map[m] = "";
+}
+
+static void build_emoji_map(void)
+{
+    build_one_emoji_map(aether_emoji_palette, aether_emoji_palette_len,
+                        emoji_map, emoji_ctrl, LV_SYMBOL_RIGHT);
+    build_one_emoji_map(aether_emoji_palette2, aether_emoji_palette2_len,
+                        emoji_map2, emoji_ctrl2, LV_SYMBOL_LEFT);
 }
 
 /* The picker draws its keys in the 28 px emoji face; everything else stays on
@@ -214,7 +233,8 @@ static void build_emoji_map(void)
 static void set_mode(lv_keyboard_mode_t mode)
 {
     lv_obj_set_style_text_font(s_keyboard,
-                               mode == LV_KEYBOARD_MODE_USER_2 ? emoji_font_key()
+                               (mode == LV_KEYBOARD_MODE_USER_2 ||
+                                mode == LV_KEYBOARD_MODE_USER_3) ? emoji_font_key()
                                                                : &aether_font_16,
                                0);
     lv_keyboard_set_mode(s_keyboard, mode);
@@ -224,6 +244,7 @@ static void apply_language_map(os_lang_t lang)
 {
     if (!s_keyboard) return;
     lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_USER_2, emoji_map, emoji_ctrl);
+    lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_USER_3, emoji_map2, emoji_ctrl2);
     /* Both symbol pages are language-independent, but they carry the shared
      * action key, whose glyph flips between "done" and newline — so they are
      * re-applied here with the letter maps rather than once at init. */
@@ -387,6 +408,10 @@ static void handle_key(const char *txt)
     if (strcmp(txt, "123") == 0) {
         /* From the letters, and from the second symbol page back to the first. */
         set_mode(LV_KEYBOARD_MODE_SPECIAL);
+    } else if (strcmp(txt, LV_SYMBOL_RIGHT) == 0) {
+        set_mode(LV_KEYBOARD_MODE_USER_3);      /* the picker's second page */
+    } else if (strcmp(txt, LV_SYMBOL_LEFT) == 0) {
+        set_mode(LV_KEYBOARD_MODE_USER_2);
     } else if (strcmp(txt, AETHER_EMOJI_KEY) == 0) {
         /* The key's own glyph is deliberately outside the palette, so this can
          * never collide with typing an emoji from the picker. */

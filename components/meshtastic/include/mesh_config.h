@@ -71,7 +71,16 @@ typedef struct {
      * anything — see docs/PHASE6-MESHTASTIC.md §6. */
     bool     position_enabled;
     uint8_t  position_precision;
+    /* The plain timer. 7200 s to match what a real T-Deck ships with — the 900
+     * this used to be was invented, and eight times the airtime for a device
+     * that spends most of its life stationary. */
     uint16_t position_interval_s;
+    /* Smart position: send on movement instead of only on the clock. The floor
+     * is what stops a brisk walk transmitting continuously. Observed defaults,
+     * not chosen ones. */
+    bool     position_smart;
+    uint16_t position_min_distance_m;
+    uint16_t position_min_interval_s;
 
     /* Telemetry is airtime like anything else, so it has an interval and an
      * off switch. */

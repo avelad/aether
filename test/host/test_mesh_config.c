@@ -115,6 +115,12 @@ static void test_defaults(void)
     CHECK(c.position_precision == MESH_POS_PRECISION_OFF,
           "position precision must default to off, got %u", c.position_precision);
     CHECK(!c.telemetry_enabled, "telemetry must default to off");
+    /* Aligned to the real device: 7200 s, not the 900 that was invented here. */
+    CHECK(c.position_interval_s == 7200, "plain timer is %u s, expected 7200",
+          c.position_interval_s);
+    CHECK(c.position_smart && c.position_min_distance_m == 100 &&
+          c.position_min_interval_s == 300,
+          "smart position defaults should be on, 100 m, 300 s");
     CHECK(c.hop_limit == 3, "the default hop limit should be 3, got %u", c.hop_limit);
 
     /* Three bits on the wire. A config asking for 9 must clamp, not smear into
@@ -153,6 +159,9 @@ static void test_round_trip(void)
     a.position_enabled = true;
     a.position_precision = 13;
     a.position_interval_s = 600;
+    a.position_smart = false;
+    a.position_min_distance_m = 250;
+    a.position_min_interval_s = 120;
     a.telemetry_enabled = true;
     a.telemetry_interval_s = 3600;
     snprintf(a.long_name, sizeof a.long_name, "%s", "Refugio Norte");
@@ -188,6 +197,9 @@ static void test_round_trip(void)
     CHECK(b.hop_limit == 5, "hop limit lost");
     CHECK(b.position_enabled && b.position_precision == 13, "position settings lost");
     CHECK(b.position_interval_s == 600, "position interval lost");
+    CHECK(!b.position_smart, "smart position came back ON after being turned off");
+    CHECK(b.position_min_distance_m == 250 && b.position_min_interval_s == 120,
+          "the smart-position thresholds were lost");
     CHECK(b.telemetry_enabled && b.telemetry_interval_s == 3600, "telemetry lost");
 
     CHECK(b.channels[1].enabled, "channel 1 lost");

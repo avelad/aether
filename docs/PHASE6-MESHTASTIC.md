@@ -643,11 +643,18 @@ settles several open items — and contradicts two.
   reading it as kHz; reading 62 as 62 000 Hz is 800 ppt off and decodes nothing.
   Fixed, with a test, and the field renamed `bandwidth_code` so the mistake
   cannot be made again by reading the struct.
-- **Position broadcast defaults are far coarser than ours.** The device ships
-  with a **7 200 s** (two hour) broadcast interval; ours defaults to 900. And it
-  has **smart position** — send when you have moved 100 m, no more often than
-  every 300 s — which is a genuinely better idea than a fixed timer on a device
-  that spends hours stationary, and which we do not have. Worth adding.
+- **Position broadcast defaults were far coarser than ours.** The device ships
+  with a **7 200 s** (two hour) interval; ours was 900, which was invented here
+  and eight times the airtime. **Aligned.** And it has **smart position** — send
+  after moving 100 m, no more often than every 300 s — which is a better idea
+  than a fixed timer on something that spends hours stationary. **Built**
+  (`mesh_position_should_send()`), with three details that are the whole point:
+  the **floor** is checked before the distance, or a brisk walk transmits
+  continuously; the distance uses the **cosine of the latitude**, without which
+  east-west movement is overstated by 23 % at Spanish latitudes and the trigger
+  fires early; and a clock that jumps **backwards** — an SNTP step, a GNSS fix
+  correcting the RTC — must send rather than wrap into "never again" and take
+  the node silently off the map until reboot.
 
 ### What it adds to the node list
 
@@ -670,8 +677,18 @@ are needed in the node list and on the map — which the global font fallback
 already gives us. And **four of the observed glyphs are not in our 45**: 🚐 van,
 🦉 owl, 🌍 globe, ✏️ pencil. 🏔️ and ☀️ are. That is the first real evidence
 about the set, and 🚐 in particular looks like a convention for a mobile node.
-Adding them is an edit to `GROUPS` in `tools/gen-emoji.py` — but the count wants
-to stay a multiple of nine, so it is +9 or a swap, not +4.
+**Done, as a second picker page.** `GROUPS2` in `tools/gen-emoji.py` adds 45
+more on `USER_3`, stepped to with an arrow in the same place on both pages —
+ninety glyphs on one screen is a search, not a choice, and a picker you have to
+read is slower than the keyboard it was meant to save you from. Page 1 is what a
+mesh conversation needs; page 2 is hands, more faces, animals, vehicles and
+objects, and the four observed glyphs open their groups: 🚐 leads transport, 🦉
+leads nature, 🌍 and ✏️ lead objects.
+
+**Cost:** 91 glyphs at two sizes is **295 KB** of pixels, and the firmware went
+from 2.44 MB to 2.62 MB — 75 % of the app partition still free. That is the
+largest single thing in this OS that is not code, and it buys a picker nobody
+has to scroll.
 
 ## 10. Still to settle
 
