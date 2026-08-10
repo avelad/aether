@@ -1,0 +1,106 @@
+/*
+ * The node database: who is out there, and what we know about them.
+ *
+ * Everything here is learned from packets — nothing is configured. A node
+ * appears the moment we hear anything from it, even before it has told us its
+ * name, and the list has to be honest about that: `!a4f2c8d1` with no name is a
+ * real entry, not a broken one.
+ *
+ * WHERE IT LIVES: the microSD, with the messages. A real Spanish mesh had 107
+ * nodes in its list; that is data, and data goes on the card (§7). The
+ * configuration stays in flash, so a device with no card still knows who it is
+ * — it just does not remember who anybody else is.
+ *
+ * WHAT "LAST HEARD" MEANS. The clock. Not a packet counter, because the useful
+ * question is "is this node still there" and the answer decays with time
+ * whether or not anything else is talking.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "mesh_config.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* A real mesh had 107. Two hundred leaves room and costs about 20 KB, which is
+ * a card file rather than RAM once the store lands. */
+#define MESH_NODES_MAX      200
+#define MESH_NODEDB_PATH    "/sdcard/Meshtastic/nodes.txt"
+
+typedef struct {
+    uint32_t num;                          /* the identity everyone keys on */
+    char     long_name[MESH_LONG_NAME_MAX];
+    char     short_name[MESH_SHORT_NAME_MAX];
+    char     hw_model[20];                 /* "HELTEC_V3" — theirs, not ours */
+
+    /* Link, from the last packet heard. */
+    int16_t  rssi_dbm;
+    float    snr_db;
+    int8_t   hops;                         /* -1 when the sender sent no hop_start */
+    uint8_t  relay_low_byte;               /* who repeated it, ambiguously */
+
+    /* Position, if they broadcast one. `has_pos` is not the same as being at
+     * (0,0): null island is a real place and a node with no position must not
+     * be drawn there. */
+    bool     has_pos;
+    int32_t  lat;                          /* 1e-7 degrees */
+    int32_t  lon;
+    int32_t  altitude_m;
+
+    /* Telemetry, if they send it. */
+    bool     has_battery;
+    uint8_t  battery_pct;
+    float    voltage;
+
+    uint32_t last_heard_s;                 /* wall clock, seconds */
+    bool     favourite;                    /* pinned to the top; see below */
+    bool     encrypted;                    /* the packet we heard was encrypted */
+} mesh_node_t;
+
+/* Reset to empty. */
+void mesh_nodedb_clear(void);
+
+/* Note that we heard from a node, creating its entry if this is the first time.
+ *
+ * Returns the entry, or NULL when the table is full AND every slot is either a
+ * favourite or more recently heard than this one — a full table evicts the
+ * stalest ordinary node, never a favourite, because a favourite that vanished
+ * from the list the moment the mesh got busy would be the opposite of pinned.
+ *
+ * Only the link fields are touched here. Names, position and telemetry arrive
+ * in their own packets and have their own calls, because a node heard through a
+ * relay tells us nothing new about its battery. */
+mesh_node_t *mesh_nodedb_heard(uint32_t num, uint32_t now_s,
+                               int16_t rssi, float snr, int hops);
+
+/* Look one up without creating it. */
+mesh_node_t *mesh_nodedb_find(uint32_t num);
+
+/* How many entries, and indexed access in the list's own order — favourites
+ * first, then by last heard, newest first. The order is computed on insert
+ * rather than on read: a list that re-sorts while somebody is scrolling it
+ * moves the row under their thumb. */
+int          mesh_nodedb_count(void);
+mesh_node_t *mesh_nodedb_at(int index);
+
+/* Pin or unpin. Returns false if there is no such node.
+ *
+ * A favourite stays at the top even when it has not been heard for days, which
+ * is precisely when it is worth seeing — sorting purely by last-heard buries
+ * the one node somebody actually cares about under a hundred that happened to
+ * speak more recently. */
+bool mesh_nodedb_set_favourite(uint32_t num, bool on);
+
+/* The display name, never NULL and never empty: the long name if we have one,
+ * else the short name, else "!7c3d19af" — Meshtastic's own way of writing a
+ * node that has not introduced itself. */
+const char *mesh_nodedb_name(const mesh_node_t *n, char *buf, size_t cap);
+
+#ifdef __cplusplus
+}
+#endif

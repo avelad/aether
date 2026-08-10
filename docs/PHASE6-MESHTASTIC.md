@@ -227,11 +227,15 @@ nobody walks to Settings to silence a channel that is bothering them right now.
 Silencing is not leaving: a muted channel still receives and still counts
 unread, and the difference shows the moment it is opened.
 
-**Tapping a notification must open the conversation it came from**, and today it
-cannot. `os_notify` opens the *app* by id; a notification carries no reference
-its app could act on. That is a new seam — an opaque token posted with the
-notification and handed back when it is opened — and it belongs in `os_notify`,
-not here, because the Calendar wants exactly the same thing for an event.
+**Tapping a notification opens the conversation it came from — the seam is
+built.** `os_notify_post_ref()` stores an opaque string beside the notification
+and `os_notify_take_ref()` hands it back as the app comes forward; nothing in
+`os_notify` interprets it. It is consumed on read, so opening the app by hand
+afterwards does not land back on the same conversation, and the **shade path
+captures it from the tapped card** rather than by looking up the app id —
+several notifications from one app can be waiting, and opening the newest when
+the oldest was tapped is the wrong conversation. The Calendar wants the same
+thing for an event, which is why it lives there and not here.
 
 **Many notifications collapse into one.** A busy mesh cannot give a banner per
 packet. The rule is: one unread conversation posts its own line and opens that
@@ -241,11 +245,18 @@ notification in place, matched on app id and *title*, without re-sliding the
 banner or adding another unread — so the title stays "Meshtastic" and only the
 body changes.
 
-**Favourites.** The node list is 107 entries on a real Spanish mesh, and sorting
+**Favourites — built** (`mesh_nodedb.c`). The node list is 107 entries on a real Spanish mesh, and sorting
 by last-heard buries exactly the node somebody cares about. A favourite pins to
 the top **even when it has not been heard for days**, which is precisely when it
-is worth seeing. Nothing in this OS has favourites yet, so this is new state to
-store, not a flag to set.
+is worth seeing. Two rules fell out of building it, and both have negative
+controls: a **full table never evicts a favourite** — one that vanished the
+moment the mesh got busy would be the opposite of pinned, and on 107 nodes busy
+is normal — and when *every* slot is pinned, a new node is **refused rather than
+swapped in**, which is honest and rarer than losing the nodes somebody chose.
+
+The order is computed on insert, not on read: a list that re-sorts while
+somebody is scrolling moves the row out from under their thumb, and on a mesh
+where a packet lands every few seconds that would be constant.
 
 **No microSD is not our screen to draw.** `.needs_sd` is the established
 pattern: the launcher tile dims to 40 %, the app refuses to open, and a tap
