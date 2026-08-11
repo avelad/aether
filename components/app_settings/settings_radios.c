@@ -663,6 +663,166 @@ static void mesh_tx_cb(lv_event_t *e)
     }
 }
 
+/* ==========================================================================
+ * The channel browser.
+ *
+ * It only lists what joining and sharing already manage — no editor, because a
+ * channel is joined from a QR or a URL and hand-typing a base64 key on a phone
+ * keyboard is how people end up on a mesh they cannot reach.
+ *
+ * WHAT IT IS FOR is the key. Meshtastic's stored PSK is not a key: a single
+ * byte 0x01 — the ubiquitous "AQ==" — means "the published default key,
+ * unchanged", and a channel using it is readable by anyone with the app. That
+ * is not a fault, it is what the public channel IS, but a browser that lists
+ * eight channels and says nothing about which of them are private is a browser
+ * that lets somebody believe the wrong thing about where they are typing.
+ * ========================================================================== */
+
+typedef enum { CHAN_EMPTY, CHAN_CLEAR, CHAN_PUBLIC, CHAN_PRIVATE } chan_kind_t;
+
+static chan_kind_t chan_kind(const mesh_channel_t *ch)
+{
+    if (ch == NULL || !ch->enabled) return CHAN_EMPTY;
+    if (ch->psk_len == 0) return CHAN_CLEAR;
+    /* Length 1 is an INDEX into the published key, not a key — see
+     * mesh_key_expand(). Index 0 means encryption off. */
+    if (ch->psk_len == 1) return ch->psk[0] == 0 ? CHAN_CLEAR : CHAN_PUBLIC;
+    return CHAN_PRIVATE;
+}
+
+static const char *chan_kind_text(chan_kind_t k)
+{
+    switch (k) {
+    case CHAN_CLEAR:   return settings_d(D_MESH_CHAN_CLEAR);
+    case CHAN_PUBLIC:  return settings_d(D_MESH_CHAN_PUBLIC);
+    case CHAN_PRIVATE: return settings_d(D_MESH_CHAN_PRIVATE);
+    default:           return settings_d(D_MESH_CHAN_EMPTY);
+    }
+}
+
+static uint32_t chan_kind_colour(chan_kind_t k)
+{
+    /* Amber for the published key rather than red: it is the normal, correct
+     * setting for the public channel and colouring it as a fault would train
+     * people to ignore the colour. Red is for no encryption at all. */
+    switch (k) {
+    case CHAN_CLEAR:   return 0xe5484d;
+    case CHAN_PUBLIC:  return 0xd29922;
+    case CHAN_PRIVATE: return 0x3fb950;
+    default:           return 0x6e7681;
+    }
+}
+
+static int s_chan_slot;   /* which slot the detail view is about */
+
+static void chan_forget_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_chan_slot <= 0 || s_chan_slot >= MESH_CHANNEL_SLOTS) return;
+    memset(&s_mesh_cfg.channels[s_chan_slot], 0, sizeof s_mesh_cfg.channels[0]);
+    mesh_config_reprepare(&s_mesh_cfg);
+    mesh_config_save(&s_mesh_cfg);
+    os_view_pop();
+}
+
+static void chan_detail_create(lv_obj_t *root)
+{
+    lv_obj_t *c = settings_detail_root(root);
+    if (s_chan_slot < 0 || s_chan_slot >= MESH_CHANNEL_SLOTS) return;
+    const mesh_channel_t *ch = &s_mesh_cfg.channels[s_chan_slot];
+    const chan_kind_t k = chan_kind(ch);
+
+    char buf[64];
+    snprintf(buf, sizeof buf, "%d%s", s_chan_slot,
+             s_chan_slot == 0 ? "" : "");
+    lv_obj_t *r = settings_row(c, settings_d(D_MESH_CHAN_SLOT));
+    lv_obj_t *v = lv_label_create(r);
+    lv_label_set_text(v, buf);
+
+    r = settings_row(c, settings_d(D_MESH_CHAN_KEY));
+    v = lv_label_create(r);
+    lv_label_set_text(v, chan_kind_text(k));
+    lv_obj_set_style_text_color(v, lv_color_hex(chan_kind_colour(k)), LV_PART_MAIN);
+
+    /* The hash is what the radio actually matches on, and it is the first thing
+     * to look at when two nodes cannot hear each other on a channel they both
+     * think they have. */
+    snprintf(buf, sizeof buf, "0x%02X", ch->hash);
+    r = settings_row(c, settings_d(D_MESH_CHAN_HASH));
+    v = lv_label_create(r);
+    lv_label_set_text(v, buf);
+
+    if (k == CHAN_PUBLIC) radio_note(c, settings_d(D_MESH_CHAN_PUBLIC_NOTE));
+    if (k == CHAN_CLEAR)  radio_note(c, settings_d(D_MESH_CHAN_CLEAR_NOTE));
+
+    /* Slot 0 is the primary and cannot be forgotten: a node with no primary
+     * channel is a node that talks to nobody, and there is no screen here to
+     * build one back from nothing. */
+    if (s_chan_slot > 0 && k != CHAN_EMPTY) {
+        lv_obj_t *b = lv_button_create(c);
+        lv_obj_set_width(b, LV_PCT(100));
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x2b1416), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(b, chan_forget_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *l = lv_label_create(b);
+        lv_label_set_text(l, settings_d(D_MESH_CHAN_FORGET));
+        lv_obj_set_style_text_color(l, lv_color_hex(0xff9d9d), LV_PART_MAIN);
+        lv_obj_center(l);
+    }
+}
+
+static void chan_open_cb(lv_event_t *e)
+{
+    s_chan_slot = (int)(intptr_t)lv_event_get_user_data(e);
+    if (s_chan_slot < 0 || s_chan_slot >= MESH_CHANNEL_SLOTS) return;
+    if (chan_kind(&s_mesh_cfg.channels[s_chan_slot]) == CHAN_EMPTY) return;
+
+    static char title[48];
+    snprintf(title, sizeof title, "%s",
+             mesh_channel_effective_name(&s_mesh_cfg.channels[s_chan_slot]));
+    const os_view_t v = {.title = title, .on_create = chan_detail_create};
+    os_view_push(&v);
+}
+
+static void chan_list_create(lv_obj_t *root)
+{
+    lv_obj_t *c = settings_detail_root(root);
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
+        const mesh_channel_t *ch = &s_mesh_cfg.channels[i];
+        const chan_kind_t k = chan_kind(ch);
+
+        char label[64];
+        if (k == CHAN_EMPTY) snprintf(label, sizeof label, "%d", i);
+        else snprintf(label, sizeof label, "%d · %s", i,
+                      mesh_channel_effective_name(ch));
+
+        lv_obj_t *r = settings_row(c, label);
+        lv_obj_t *v = lv_label_create(r);
+        /* Slot 0 says "primary" as well as its key kind: it is the one every
+         * node has and the one a stranger's message arrives on. */
+        if (i == 0 && k != CHAN_EMPTY) {
+            char both[64];
+            snprintf(both, sizeof both, "%s · %s",
+                     settings_d(D_MESH_CHAN_PRIMARY), chan_kind_text(k));
+            lv_label_set_text(v, both);
+        } else {
+            lv_label_set_text(v, chan_kind_text(k));
+        }
+        lv_obj_set_style_text_color(v, lv_color_hex(chan_kind_colour(k)), LV_PART_MAIN);
+        if (k != CHAN_EMPTY) {
+            lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_event_cb(r, chan_open_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        }
+    }
+}
+
+static void chan_list_open(lv_event_t *e)
+{
+    (void)e;
+    const os_view_t v = {.title = settings_d(D_MESH_CHANS), .on_create = chan_list_create};
+    os_view_push(&v);
+}
+
 void settings_mesh_detail(lv_obj_t *root)
 {
     mesh_detail_forget();
@@ -834,6 +994,21 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_obj_add_event_cb(s_mesh_dist, mesh_dist_cb, LV_EVENT_VALUE_CHANGED, NULL);
     mesh_pos_sync();
     radio_note(c, settings_d(D_MESH_POS_MOVE_NOTE));
+
+    /* The channels themselves, before the sharing buttons that add to them. */
+    lv_obj_t *cr2 = settings_row(c, settings_d(D_MESH_CHANS));
+    lv_obj_add_flag(cr2, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(cr2, chan_list_open, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *cch = lv_label_create(cr2);
+    {
+        int n = 0;
+        for (int i = 0; i < MESH_CHANNEL_SLOTS; i++)
+            if (chan_kind(&s_mesh_cfg.channels[i]) != CHAN_EMPTY) n++;
+        char cnt[16];
+        snprintf(cnt, sizeof cnt, "%d", n);
+        lv_label_set_text(cch, cnt);
+    }
+    lv_obj_set_style_text_color(cch, lv_color_hex(0x6e7681), LV_PART_MAIN);
 
     /* Sharing, and the mode is the choice. Only the sender knows whether they
      * meant "join my channel" or "take my whole configuration", so both are
