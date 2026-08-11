@@ -110,6 +110,62 @@ void os_notify_set_banner_seconds(int secs)
     }
 }
 
+/* --- per-app mute ------------------------------------------------------- */
+
+/* MUTE MEANS QUIET, NOT GONE. A muted app still reaches the shade; what it
+ * loses is the banner over whatever you were doing and the buzz.
+ *
+ * The alternative — dropping the notification — is tempting and wrong here.
+ * The things that notify on this device include a new aircraft overhead and an
+ * unwanted tracker following you, and "I turned off the interruptions" is not
+ * the same sentence as "I chose not to be told". Silencing is reversible by
+ * opening the shade; discarding is not reversible at all.
+ *
+ * One NVS key per app rather than a bitmask over the app list: the list is not
+ * stable — apps come and go between firmware versions — and a bitmask would
+ * silently re-point at whatever moved into that slot. */
+static void mute_key(char *out, size_t cap, const char *app_id)
+{
+    /* NVS keys are 15 characters. "m_" plus the slug fits every app id we have
+     * and is truncated rather than rejected if one ever gets long — two apps
+     * would then share a key, so the prefix is deliberately short. */
+    snprintf(out, cap, "m_%s", app_id ? app_id : "");
+}
+
+bool os_notify_app_muted(const char *app_id)
+{
+    if (app_id == NULL || app_id[0] == '\0') return false;
+    char key[16];
+    mute_key(key, sizeof key, app_id);
+
+    bool muted = false;
+    nvs_handle_t h;
+    if (nvs_open("notify", NVS_READONLY, &h) == ESP_OK) {
+        /* i32 like the banner setting above, not u8: one integer type in this
+         * namespace, and the simulator's NVS shim implements exactly that one.
+         * A second type here would compile on the board and silently do
+         * nothing on the host, where every test runs. */
+        int32_t v = 0;
+        if (nvs_get_i32(h, key, &v) == ESP_OK) muted = (v != 0);
+        nvs_close(h);
+    }
+    return muted;
+}
+
+void os_notify_set_app_muted(const char *app_id, bool muted)
+{
+    if (app_id == NULL || app_id[0] == '\0') return;
+    char key[16];
+    mute_key(key, sizeof key, app_id);
+
+    nvs_handle_t h;
+    if (nvs_open("notify", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, key, muted ? 1 : 0);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
 static void banner_close(void)
 {
     if (s_banner_timer) { lv_timer_delete(s_banner_timer); s_banner_timer = NULL; }
@@ -541,9 +597,12 @@ void os_notify_post_ref(const char *app_id, os_note_level_t level,
     s_head = (s_head + 1) % OS_NOTE_MAX;
     if (s_count < OS_NOTE_MAX) s_count++;
     s_unread++;
-    banner_show(slot);
+    /* Still counted, still in the shade — see the note on mute above. Only the
+     * two things that interrupt are skipped. */
+    const bool quiet = os_notify_app_muted(slot->app_id);
+    if (!quiet) banner_show(slot);
     os_ui_unlock();
 
     /* Buzz outside the UI lock — os_haptic talks I2C and shouldn't hold it. */
-    os_haptic_alert();
+    if (!quiet) os_haptic_alert();
 }

@@ -664,6 +664,7 @@ static const os_app_t GALLERY_APP = {
     .needs_sd = true,
     .on_create = on_create,
     .on_destroy = on_destroy,
+    .notifies = true,
 };
 
 void app_gallery_register(void) { os_app_register(&GALLERY_APP); }

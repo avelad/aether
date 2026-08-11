@@ -373,6 +373,15 @@ static void banner_cb(lv_event_t *e)
     if ((int)sel < BANNER_OPTS) os_notify_set_banner_seconds(BANNER_SECS[sel]);
 }
 
+/* The app id is the user data — it is a string literal owned by the app's own
+ * static descriptor, so it outlives this screen without being copied. */
+static void mute_cb(lv_event_t *e)
+{
+    const char *app_id = (const char *)lv_event_get_user_data(e);
+    os_notify_set_app_muted(app_id,
+        lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+
 static void notifs_detail(lv_obj_t *root)
 {
     lv_obj_t *c = settings_detail_root(root);
@@ -400,6 +409,41 @@ static void notifs_detail(lv_obj_t *root)
     lv_label_set_long_mode(help, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(help, LV_PCT(100));
     lv_obj_set_style_text_color(help, lv_color_hex(0x7d8590), LV_PART_MAIN);
+
+    /* Per app, and only the apps that can actually raise one. Listing all
+     * twenty-odd would bury the four that matter under switches that do
+     * nothing, and a control that cannot affect anything is a decoy. */
+    lv_obj_t *hdr = lv_label_create(c);
+    lv_label_set_text(hdr, T(T_MUTE_APPS));
+    lv_obj_set_style_text_color(hdr, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_set_style_pad_top(hdr, 18, LV_PART_MAIN);
+
+    int shown = 0;
+    for (int i = 0; i < os_app_count(); i++) {
+        const os_app_t *a = os_app_at(i);
+        if (a == NULL || !a->notifies) continue;
+        lv_obj_t *row = settings_row(c, a->name ? a->name() : a->id);
+        lv_obj_t *sw = lv_switch_create(row);
+        /* CHECKED means silenced, which is the way round the heading reads.
+         * The other way round — a switch that is on for "notifications
+         * allowed" — inverts under a heading that says "silence", and
+         * somebody would mute the lot trying to unmute one. */
+        if (os_notify_app_muted(a->id)) lv_obj_add_state(sw, LV_STATE_CHECKED);
+        lv_obj_add_event_cb(sw, mute_cb, LV_EVENT_VALUE_CHANGED, (void *)a->id);
+        shown++;
+    }
+    if (shown == 0) {
+        lv_obj_t *n = lv_label_create(c);
+        lv_label_set_text(n, T(T_MUTE_NONE));
+        lv_obj_set_style_text_color(n, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    }
+
+    lv_obj_t *mn = lv_label_create(c);
+    lv_label_set_text(mn, T(T_MUTE_NOTE));
+    lv_label_set_long_mode(mn, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(mn, LV_PCT(100));
+    lv_obj_set_style_text_color(mn, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_pad_top(mn, 8, LV_PART_MAIN);
 }
 
 static void language_detail(lv_obj_t *root)

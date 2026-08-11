@@ -373,6 +373,7 @@ static const os_app_t APP = {
     .color = 0xc2410c,
     .on_create = on_create,
     .on_destroy = on_destroy,
+    .notifies = true,
 };
 
 void app_timer_register(void) { os_app_register(&APP); }

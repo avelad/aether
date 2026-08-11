@@ -610,6 +610,7 @@ static const os_app_t APP = {
     .needs_sd   = true,          /* messages and the node list live on the card */
     .on_create  = on_create,
     .on_destroy = on_destroy,
+    .notifies = true,
 };
 
 /* Handed a node number by the map's card. The map knows where the dot is; only

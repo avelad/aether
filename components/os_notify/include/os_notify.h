@@ -104,6 +104,17 @@ void os_notify_set_banner_seconds(int s);   /* persisted */
 /* Unread count (for a status-bar indicator). Cleared when the shade opens. */
 int os_notify_unread(void);
 
+/* Per-app silence, persisted.
+ *
+ * MUTED MEANS QUIET, NOT GONE: the notification still reaches the shade and
+ * still counts as unread; what it loses is the banner and the buzz. The things
+ * that notify here include an aircraft overhead and a tracker following you,
+ * and turning off interruptions is not the same decision as choosing not to be
+ * told. Settings says this on screen, because a switch labelled only "mute"
+ * would be read the other way. */
+bool os_notify_app_muted(const char *app_id);
+void os_notify_set_app_muted(const char *app_id, bool muted);
+
 #ifdef __cplusplus
 }
 #endif

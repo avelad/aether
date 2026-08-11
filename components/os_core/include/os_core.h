@@ -38,6 +38,11 @@ typedef struct os_app {
      * the detail view can change needs telling, or it shows a stale list: add
      * an alarm, come back, and the new one is not there. */
     void (*on_resume)(void);
+    /* This app can raise notifications, so Settings offers a switch to silence
+     * it. Declared rather than detected: an app that has not notified yet still
+     * needs to be mutable BEFORE the first time it interrupts somebody, which
+     * is precisely when they want the switch. */
+    bool        notifies;
 } os_app_t;
 
 /* Register an app (call before os_core_start; the descriptor must be static). */

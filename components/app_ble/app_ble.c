@@ -1411,6 +1411,7 @@ static const os_app_t BLE_APP = {
     .on_create  = on_create,
     .on_destroy = on_destroy,
     .on_resume  = on_resume,
+    .notifies = true,
 };
 
 /* The alert is the feature, not a screen — PHASE5-ANALYSIS §9.5. It has to

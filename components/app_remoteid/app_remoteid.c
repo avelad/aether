@@ -754,6 +754,7 @@ static const os_app_t REMOTEID_APP = {
     .on_create  = on_create,
     .on_destroy = on_destroy,
     .on_resume  = on_resume,
+    .notifies = true,
 };
 
 /* The map's card asks for this: open Remote ID on the aircraft the card is

@@ -1209,6 +1209,7 @@ static const os_app_t APP = {
     .on_create = on_create,
     .on_destroy = on_destroy,
     .on_resume = on_resume,
+    .notifies = true,
 };
 
 

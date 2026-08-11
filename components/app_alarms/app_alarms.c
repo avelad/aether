@@ -637,6 +637,7 @@ static const os_app_t ALARMS_APP = {
     .on_create = on_create,
     .on_destroy = on_destroy,
     .on_resume = on_resume,
+    .notifies = true,
 };
 
 void app_alarms_register(void)

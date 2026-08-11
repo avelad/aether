@@ -288,9 +288,12 @@ presence and SD status; a file reads/writes on the SD. (AIR build is gated on th
 >   longer buries the field being typed into. Everything else already adapts — the shade is a
 >   percentage, viewers and the map use flex-grow, and Settings details scroll.
 >
-> **Phase 1 is feature-complete (builds clean on 5.5.4).** Still open: physical keyboard
-> (accessory), per-app notification mute, an `os_storage` helper, and — the big one —
-> **on-device validation** (nothing is hardware-tested yet).
+> **Phase 1 is feature-complete (builds clean on 5.5.4).** **Per-app notification mute is done**:
+> Settings → Notifications lists the apps that can actually raise one and silences them
+> individually, where silenced means no banner and no buzz but still in the shade and still
+> counted — with the sentence saying so next to the switches. Still open: physical keyboard
+> (accessory), an `os_storage` helper, and — the big one — **on-device validation** (nothing is
+> hardware-tested yet).
 
 The app framework and everything non-app-specific.
 
