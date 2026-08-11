@@ -107,7 +107,11 @@ static void test_defaults(void)
           "long name is \"%s\"", c.long_name);
     CHECK(strcmp(c.short_name, "1a3c") == 0, "short name is \"%s\"", c.short_name);
 
-    CHECK(c.role == MESH_ROLE_CLIENT, "the default role must be CLIENT");
+    /* CLIENT_MUTE, deliberately NOT Meshtastic's own CLIENT default.
+     * meshtastic.es asks for mute on personal and indoor nodes, and this is a
+     * handheld. Pinned here because it is a decision, not an accident: anyone
+     * flipping it back should have to change this line and read why. */
+    CHECK(c.role == MESH_ROLE_CLIENT_MUTE, "the default role must be CLIENT_MUTE");
     CHECK(strcmp(c.preset, "LongFast") == 0, "the default preset is LongFast");
 
     /* The one that matters most, and the one a refactor could quietly flip. */
@@ -118,9 +122,15 @@ static void test_defaults(void)
     /* Aligned to the real device: 7200 s, not the 900 that was invented here. */
     CHECK(c.position_interval_s == 7200, "plain timer is %u s, expected 7200",
           c.position_interval_s);
+    /* The floor is 1800 s, the community guide's minimum for a mobile node.
+     * Smart position stays ON: the guide says disable it, but the floor already
+     * gets its result — at most one position every half hour — and keeps the
+     * part that beats a timer, which is that a node sitting still says nothing. */
     CHECK(c.position_smart && c.position_min_distance_m == 100 &&
-          c.position_min_interval_s == 300,
-          "smart position defaults should be on, 100 m, 300 s");
+          c.position_min_interval_s == 1800,
+          "smart position defaults should be on, 100 m, 1800 s");
+    CHECK(c.telemetry_interval_s == 43200,
+          "device metrics should default to 12 h, got %u", c.telemetry_interval_s);
     CHECK(c.hop_limit == 3, "the default hop limit should be 3, got %u", c.hop_limit);
 
     /* Three bits on the wire. A config asking for 9 must clamp, not smear into
@@ -289,7 +299,7 @@ static void test_foreign_text(void)
 
     /* An empty file is a working configuration, not a broken one. */
     CHECK(mesh_config_parse("", &c, &bad), "an empty config should load");
-    CHECK(c.role == MESH_ROLE_CLIENT && !c.position_enabled,
+    CHECK(c.role == MESH_ROLE_CLIENT_MUTE && !c.position_enabled,
           "an empty config should be the defaults");
 }
 

@@ -102,7 +102,18 @@ void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num)
                  (unsigned)(node_num & 0xFFFF));
     }
 
-    cfg->role = MESH_ROLE_CLIENT;      /* Meshtastic's own default */
+    /* CLIENT_MUTE, which is NOT Meshtastic's own default (CLIENT).
+     *
+     * meshtastic.es's best-practice guide asks for CLIENT_MUTE on "most
+     * personal nodes, indoor, or poor connectivity", and this is a handheld
+     * with a whip antenna that spends its life in a pocket — exactly that
+     * shape. A node that repeats from inside a bag costs its own battery and
+     * everybody else's airtime to relay packets it barely heard.
+     *
+     * The setting is one tap away and the screen explains both sides, so
+     * somebody putting this on a rooftop can turn repeating on deliberately.
+     * The default is for where the device actually is. */
+    cfg->role = MESH_ROLE_CLIENT_MUTE;
     snprintf(cfg->preset, sizeof cfg->preset, "%s", "LongFast");
     cfg->slot = 0;                     /* derive from the channel name */
     cfg->tx_power_dbm = 22;            /* what both fitted PAs actually reach */
@@ -114,10 +125,21 @@ void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num)
     cfg->position_interval_s = 7200;        /* the real device's default */
     cfg->position_smart = true;             /* movement beats a timer */
     cfg->position_min_distance_m = 100;
-    cfg->position_min_interval_s = 300;
+    /* Thirty minutes, not five.
+     *
+     * The floor is what stops smart position turning a walk into a broadcast
+     * every few hundred metres, and the community guide's number for a mobile
+     * node is 1800 s. Their advice is to disable smart position outright; the
+     * floor gets the same result — at most one position every half hour — while
+     * keeping the part that is strictly better than a timer, which is that a
+     * node sitting still says nothing at all. */
+    cfg->position_min_interval_s = 1800;
 
     cfg->telemetry_enabled = false;
-    cfg->telemetry_interval_s = 1800;
+    /* Twelve hours, the guide's number for device metrics. The old 1800 was
+     * dormant — telemetry ships off — but a dormant wrong number is the one
+     * somebody turns on. */
+    cfg->telemetry_interval_s = 43200;
 
     /* Channel 0: the public default. Empty name, PSK index 1 — which is the
      * published key, so this channel is readable by anyone. */

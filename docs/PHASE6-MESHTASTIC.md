@@ -648,6 +648,88 @@ at all.
 M1 is the majority of the work and **none of it needs hardware**, which is the
 whole reason the seam in §1 comes first.
 
+### 9.2b Checked against two outside sources
+
+#### The community configuration generator
+
+[meshtastic.es's generator](https://meshtastic.es/docs/generador-configuracion) was
+asked for SFNarrow, Madrid, regional, and its URL fed to `mesh_url_decode()`
+unchanged:
+
+```
+https://meshtastic.org/e/#ChESAQEaCFNGTmFycm93KAEwARIYCAAYPiAHKAU4A0ADSAFoAXWNZ1lEyAYB
+```
+
+Everything came out as the page describes it: one channel named `SFNarrow`, PSK
+one byte `0x01`, `use_preset=false`, spreading factor 7, coding rate 5, region 3
+(EU_868), hop limit 3. The bandwidth decoded as code **62 → 62 500 Hz**, which is
+the rule §3 pinned from `bwCodeToKHz()` — reading that field as 62 kHz would have
+put us 800 ppt off and decoded nothing. This is the second foreign vector the
+URL codec has, and the first produced by a generator rather than a test suite.
+
+**One field is decoded and then dropped: `override_frequency`.** The generator
+sets 869.617 98 MHz explicitly rather than relying on slot arithmetic. We parse
+it into `mesh_url_t.override_freq_mhz`, and nothing reads it — `mesh_url_join()`
+does not carry it into `mesh_config_t`, which has no field for it. Our own slot
+arithmetic lands on 869.618 75 MHz, 0.77 kHz away, which a 62.5 kHz LoRa receiver
+tolerates comfortably; so this is not "we cannot talk to them". It is a sender's
+explicit instruction being silently discarded, and the next URL that sets a
+frequency our arithmetic does not agree with would put us quietly on the wrong
+one. **Open, and named here rather than left in a struct.**
+
+#### The best-practice guide
+
+[meshtastic.es/docs/buenas-practicas](https://meshtastic.es/docs/buenas-practicas),
+against what this firmware ships:
+
+| Guidance | Was | Now |
+|---|---|---|
+| Hop limit 3, never 7 | 3 | unchanged ✅ |
+| CLIENT_MUTE for personal and indoor nodes | CLIENT — Meshtastic's own default | **CLIENT_MUTE** |
+| Mobile position: 1800 s minimum, smart position off | smart on, 300 s floor | smart on, **1800 s floor** |
+| Device metrics 43200 s | 1800 s (dormant) | **43200 s** |
+| Environmental metrics off | off | unchanged ✅ |
+
+Two deliberate departures, both recorded rather than glossed:
+
+- **The role default now differs from Meshtastic's.** This is a handheld with a
+  whip antenna that lives in a pocket, which is the exact shape the guide asks
+  to mute; a node repeating from inside a bag spends its battery and everyone's
+  airtime relaying packets it barely heard. The setting is one tap away and the
+  screen argues both sides, so a rooftop install is a deliberate change.
+- **Smart position stays on.** The guide says disable it for mobile nodes; the
+  1800 s floor reaches the same ceiling — at most one position per half hour —
+  while keeping the part that beats a timer, which is that a node sitting still
+  says nothing at all.
+
+### 9.2c Direct messages are NOT private, and that is our gap
+
+The app has always said direct messages are encrypted with the channel key
+rather than the recipient's. That is accurate for what is built, and it is the
+**pre-2.5 Meshtastic behaviour**.
+
+[Meshtastic 2.5.0](https://meshtastic.org/blog/introducing-new-public-key-cryptography-in-v2_5/)
+changed it. Each node generates an X25519 key pair on first boot and publishes
+the public half in its NodeInfo; a direct message is then encrypted and
+authenticated with **AES-CCM** under a key derived from the sender's private key
+and the recipient's public one, with four extra bytes of nonce. Only the
+recipient can read it. Before 2.5, in the project's own words, *anyone in the
+channel could read all your direct messages*.
+
+So the true statement about this firmware is sharper than the one the screen was
+making:
+
+- A direct message here is readable by **everyone on the channel it went out
+  on**.
+- On the default channel, whose key is published, that is **everyone**.
+- Real Meshtastic has not had this weakness since 2024, so a user comparing us
+  to their T-Deck is comparing against something stronger.
+
+The thread screen now says all three, including whose gap it is. **PKC moves out
+of the backlog and becomes the named prerequisite for calling direct messages
+private.** Until it exists, the honest description of this feature is "addressed
+to one person", not "private".
+
 ### 9.3 What M5 was actually checked against
 
 The node dots were not accepted because dots appeared. Their screen positions

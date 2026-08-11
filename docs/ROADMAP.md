@@ -1215,7 +1215,12 @@ it for "connect".
   `app_net` for the screens. Roughly a Contacts-sized tranche; traceroute is the
   part with the edges.
 
-- Meshtastic PKC DMs, multi-channel, telemetry (Phase 5 v2).
+- **Meshtastic PKC direct messages — no longer a nice-to-have.** Firmware 2.5.0 encrypts DMs with
+  the recipient's X25519 public key under AES-CCM; we do the pre-2.5 thing and encrypt them with
+  the CHANNEL key, so on the default channel a direct message is readable by everyone. The app
+  says so on the thread screen, but saying it is not fixing it: until PKC exists, "direct" here
+  means addressed, not private — [PHASE6 §9.2c](PHASE6-MESHTASTIC.md).
+- Meshtastic multi-channel and telemetry (Phase 5 v2).
 - **Keyboard accessory RF apps:** the physical keyboard itself lands in Phase 1; still backlog are
   the RF apps it unlocks on the base board — **sub-GHz (CC1101)**, **2.4 GHz (nRF24L01)**, and NFC
   via its ST25R3916. Note these RF chips share SPI1 with the SX1262 (LoRa), so bus arbitration is
