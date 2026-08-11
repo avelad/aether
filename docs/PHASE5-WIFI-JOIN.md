@@ -84,7 +84,23 @@ derivation living in two places.
 
 ---
 
-## 3. Deferred: joining a network
+## 3. Built: joining a network
+
+**Built, with one deliberate omission.** The three screens exist, the eight
+failures are distinguished, and `svc_net` carries two backends behind one
+status. What is NOT built is **saving the password** — §1.1 made encrypted NVS
+the prerequisite for keeping one, and that is deliberately deferred (the two key
+protection schemes both burn eFuses and need a board; ARCHITECTURE §7.8). So the
+password is used and forgotten, the screen says so where it is typed, and
+"saved networks" waits for the encryption rather than shipping a plaintext one.
+
+The Wi-Fi radio does not exist either. `net_wifi_ops` is a seam in the shape of
+`mesh_phy`: the simulator fills it, the co-processor fills it when it lands, and
+nothing above changes. `AETHER_WIFI_RESULT` picks the outcome, which is what
+makes the seven failure screens reachable at all — you cannot ask a café to put
+up a captive portal at the moment you want to check the wording.
+
+
 
 ### 3.1 The warning comes before the password
 

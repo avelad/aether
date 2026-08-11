@@ -87,7 +87,7 @@ list(FILTER SVC_SRC EXCLUDE REGEX "svc_net/svc_net\\.c$")
 
 add_executable(aether_sim
     main_sim.c os_ui_sim.c board_sim.c net_stub.c os_store_sim.c http_sim.c
-    shims/idf_shim.c shims/nvs_shim.c shims/sdpath.c
+    shims/idf_shim.c shims/nvs_shim.c shims/sdpath.c wifi_stub.c
     ${LVGL_SRC_ALL} ${APP_SRC} ${OS_SRC} ${SVC_SRC} ${MISC_SRC}
     audio_sim.c)
 

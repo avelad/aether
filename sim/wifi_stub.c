@@ -1,0 +1,152 @@
+/*
+ * A Wi-Fi backend for the simulator, so the join screens can be finished and
+ * looked at before the co-processor exists.
+ *
+ * It does NOT touch the Mac's Wi-Fi. Joining a real network from here would be
+ * a different thing from what the board does — the board switches a radio out
+ * of sniffer mode and back — and a stub that half-does the real thing is worse
+ * than one that is honestly scripted.
+ *
+ * WHAT IT IS FOR is the failures. PHASE5-WIFI-JOIN §3.3 lists eight, each with
+ * a different answer for the person holding the device, and seven of them
+ * cannot be produced on demand with real hardware — you cannot ask a café to
+ * put up a captive portal at the moment you want to check the wording. So the
+ * outcome is chosen by AETHER_WIFI_RESULT, which makes every one of those
+ * screens reachable in a single command and testable in the smoke run.
+ *
+ *   ok | bad_password | not_found | no_address | captive | wpa3 | coproc
+ *
+ * Unset behaves as `ok`. The phases are stepped over real time rather than
+ * jumped, because §3.2's whole point is that the screen shows WHERE it got to,
+ * and a state machine that arrives instantly never renders the middle.
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/time.h>
+
+#include "svc_net.h"
+
+static net_err_t s_scripted;
+static uint32_t  s_t0_ms;
+static bool      s_running;
+static char      s_ssid[NET_SSID_MAX];
+
+static uint32_t now_ms(void)
+{
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return (uint32_t)(tv.tv_sec * 1000 + tv.tv_usec / 1000);
+}
+
+static net_err_t scripted(void)
+{
+    const char *r = getenv("AETHER_WIFI_RESULT");
+    if (r == NULL || strcmp(r, "ok") == 0)   return NET_ERR_NONE;
+    if (strcmp(r, "bad_password") == 0)      return NET_ERR_BAD_PASSWORD;
+    if (strcmp(r, "not_found") == 0)         return NET_ERR_NOT_FOUND;
+    if (strcmp(r, "no_address") == 0)        return NET_ERR_NO_ADDRESS;
+    if (strcmp(r, "captive") == 0)           return NET_ERR_CAPTIVE;
+    if (strcmp(r, "wpa3") == 0)              return NET_ERR_WPA3;
+    if (strcmp(r, "coproc") == 0)            return NET_ERR_COPROC;
+    return NET_ERR_OTHER;
+}
+
+static bool sim_begin(const char *ssid, const char *password)
+{
+    /* The password is looked at only to prove it arrived, and then forgotten,
+     * which is what the real backend must also do until encrypted NVS exists. */
+    (void)password;
+    snprintf(s_ssid, sizeof s_ssid, "%s", ssid ? ssid : "");
+    s_scripted = scripted();
+    s_t0_ms    = now_ms();
+    s_running  = true;
+    return true;
+}
+
+/* Where each failure stops. This is the table §3.2 exists for: a password
+ * rejection happens while associating, a DHCP failure only after association
+ * succeeded, and the difference is the whole diagnosis. */
+static net_join_state_t fail_phase(net_err_t e)
+{
+    switch (e) {
+    case NET_ERR_COPROC:                        return NET_JOIN_SWITCHING;
+    case NET_ERR_NOT_FOUND:
+    case NET_ERR_WPA3:
+    case NET_ERR_BAD_PASSWORD:                  return NET_JOIN_ASSOCIATING;
+    case NET_ERR_NO_ADDRESS:
+    case NET_ERR_CAPTIVE:                       return NET_JOIN_GETTING_IP;
+    default:                                    return NET_JOIN_ASSOCIATING;
+    }
+}
+
+static void sim_poll(net_join_t *out, net_status_t *status)
+{
+    if (out == NULL || status == NULL) return;
+    if (!s_running) return;
+
+    const uint32_t dt = now_ms() - s_t0_ms;
+
+    /* Roughly what a real join feels like: a second or so per phase. Slow
+     * enough that the middle states are actually on screen. */
+    net_join_state_t phase = NET_JOIN_SWITCHING;
+    if (dt > 2400)      phase = NET_JOIN_GETTING_IP;
+    else if (dt > 1200) phase = NET_JOIN_ASSOCIATING;
+
+    snprintf(out->ssid, sizeof out->ssid, "%s", s_ssid);
+
+    if (s_scripted != NET_ERR_NONE) {
+        const net_join_state_t stop = fail_phase(s_scripted);
+        const bool reached = (phase >= stop);
+        if (reached) {
+            out->state = NET_JOIN_FAILED;
+            out->err   = s_scripted;
+            s_running  = false;
+            /* NET_ERR_COPROC is the one that leaves the device with no radio at
+             * all if nobody puts it back. The real backend has to return to
+             * sniffer mode here; the stub records that it would. */
+            if (s_scripted == NET_ERR_COPROC)
+                printf("I sim: wifi -> co-processor failed; would restore sniffer mode\n");
+            return;
+        }
+        out->state = phase;
+        return;
+    }
+
+    if (dt > 3400) {
+        out->state = NET_JOIN_DONE;
+        out->err   = NET_ERR_NONE;
+        s_running  = false;
+        status->connected = true;
+        status->backend   = NET_BACKEND_WIFI;
+        snprintf(status->ip,      sizeof status->ip,      "192.168.1.74");
+        snprintf(status->gw,      sizeof status->gw,      "192.168.1.1");
+        snprintf(status->netmask, sizeof status->netmask, "255.255.255.0");
+        snprintf(status->ssid,    sizeof status->ssid,    "%s", s_ssid);
+        return;
+    }
+    out->state = phase;
+}
+
+static void sim_disconnect(void)
+{
+    s_running = false;
+    s_ssid[0] = '\0';
+}
+
+static bool sim_available(void) { return true; }
+
+static const net_wifi_ops_t SIM_WIFI = {
+    .begin      = sim_begin,
+    .poll       = sim_poll,
+    .disconnect = sim_disconnect,
+    .available  = sim_available,
+};
+
+void sim_wifi_install(void)
+{
+    svc_net_set_wifi_ops(&SIM_WIFI);
+    const char *r = getenv("AETHER_WIFI_RESULT");
+    printf("I sim: wifi backend installed (AETHER_WIFI_RESULT=%s)\n", r ? r : "ok");
+}

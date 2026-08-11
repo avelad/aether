@@ -1,5 +1,7 @@
 #include "svc_net.h"
 
+#include <stdio.h>
+
 #include <string.h>
 
 #include "board.h"
@@ -46,6 +48,7 @@ static void on_got_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
     esp_ip4addr_ntoa(&ev->ip_info.gw, s_status.gw, sizeof(s_status.gw));
     esp_ip4addr_ntoa(&ev->ip_info.netmask, s_status.netmask, sizeof(s_status.netmask));
     s_status.connected = true;
+    s_status.backend   = NET_BACKEND_ETH;
     ESP_LOGI(TAG, "ethernet up: %s", s_status.ip);
 
     if (!s_sntp_started) {
@@ -64,6 +67,7 @@ static void on_eth_event(void *arg, esp_event_base_t base, int32_t id, void *dat
     (void)arg; (void)base; (void)data;
     if (id == ETHERNET_EVENT_DISCONNECTED) {
         s_status.connected = false;
+        s_status.backend   = NET_BACKEND_NONE;
         s_status.ip[0] = '\0';
     }
 }
@@ -141,4 +145,8 @@ bool svc_net_available(void) { return s_available; }
 void svc_net_get(net_status_t *out)
 {
     if (out != NULL) *out = s_status;
+
+    /* Wired wins. Only if there is no cable does the radio's address show. */
+    if (!out->connected) svc_net_wifi_status(out);
 }
+

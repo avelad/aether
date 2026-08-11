@@ -24,6 +24,7 @@
 #include "os_haptic.h"
 #include "os_input.h"
 #include "scan_table.h"
+#include "svc_net.h"
 #include "svc_scan.h"
 #include "board.h"
 #include "mesh_config.h"
@@ -186,6 +187,237 @@ static void duration_str(char *out, size_t cap, uint32_t secs)
     else            snprintf(out, cap, "%lu min", (unsigned long)(secs / 60));
 }
 
+/* ==========================================================================
+ * Joining a Wi-Fi network.
+ *
+ * Three screens and not one, in this order for a reason PHASE5-WIFI-JOIN §3.1
+ * spells out: joining STOPS REMOTE ID, the person cannot deduce that, and
+ * asking for the password first means warning them after they have already
+ * spent the effort of thumbing in twenty characters.
+ * ========================================================================== */
+
+static lv_obj_t *s_wj_body;     /* swapped between form, progress and result */
+static lv_obj_t *s_wj_pass;
+static lv_timer_t *s_wj_tick;
+static char       s_wj_ssid[NET_SSID_MAX];
+/* What was typed, kept across the rebuild that a failure causes.
+ *
+ * §3.3: the field KEEPS what was typed on a rejected password. Clearing it
+ * punishes a one-letter slip, and on a twenty-character WPA key thumbed into a
+ * small screen a one-letter slip is the norm, not the exception. The rebuild
+ * destroys the textarea, so the text has to live somewhere else. */
+static char       s_wj_typed[NET_PASS_MAX];
+
+static void wj_build(lv_obj_t *parent);
+
+static void wj_rebuild(void)
+{
+    if (s_wj_body == NULL) return;
+    if (s_wj_pass != NULL)
+        snprintf(s_wj_typed, sizeof s_wj_typed, "%s", lv_textarea_get_text(s_wj_pass));
+    lv_obj_clean(s_wj_body);
+    s_wj_pass = NULL;
+    wj_build(s_wj_body);
+}
+
+static void wj_tick_cb(lv_timer_t *t)
+{
+    (void)t;
+    svc_net_poll();
+    static net_join_state_t last = NET_JOIN_IDLE;
+    net_join_t j;
+    svc_net_wifi_join_state(&j);
+    /* Only when the phase actually moves. Rebuilding every tick would delete
+     * the password field under the finger, which is the bug the BLE list
+     * already learned the hard way. */
+    if (j.state != last) { last = j.state; wj_rebuild(); }
+}
+
+static void wj_show_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_wj_pass == NULL) return;
+    const bool hidden = lv_textarea_get_password_mode(s_wj_pass);
+    lv_textarea_set_password_mode(s_wj_pass, !hidden);
+}
+
+static void wj_join_cb(lv_event_t *e)
+{
+    (void)e;
+    const char *pass = s_wj_pass ? lv_textarea_get_text(s_wj_pass) : "";
+    os_input_hide();
+    svc_net_wifi_join(s_wj_ssid, pass);
+    wj_rebuild();
+}
+
+static void wj_disconnect_cb(lv_event_t *e)
+{
+    (void)e;
+    svc_net_wifi_disconnect();
+    wj_rebuild();
+}
+
+static const char *wj_phase_text(net_join_state_t st)
+{
+    switch (st) {
+    case NET_JOIN_SWITCHING:   return settings_d(D_WJ_SWITCHING);
+    case NET_JOIN_ASSOCIATING: return settings_d(D_WJ_ASSOC);
+    case NET_JOIN_GETTING_IP:  return settings_d(D_WJ_DHCP);
+    default:                   return settings_d(D_WJ_DONE);
+    }
+}
+
+static const char *wj_err_text(net_err_t e)
+{
+    switch (e) {
+    case NET_ERR_BAD_PASSWORD: return settings_d(D_WJ_E_PASS);
+    case NET_ERR_NOT_FOUND:    return settings_d(D_WJ_E_NOTFOUND);
+    case NET_ERR_NO_ADDRESS:   return settings_d(D_WJ_E_NOADDR);
+    case NET_ERR_CAPTIVE:      return settings_d(D_WJ_E_CAPTIVE);
+    case NET_ERR_WPA3:         return settings_d(D_WJ_E_WPA3);
+    case NET_ERR_COPROC:       return settings_d(D_WJ_E_COPROC);
+    default:                   return settings_d(D_WJ_E_OTHER);
+    }
+}
+
+static void wj_build(lv_obj_t *parent)
+{
+    net_join_t j;
+    svc_net_wifi_join_state(&j);
+
+    if (j.state == NET_JOIN_SWITCHING || j.state == NET_JOIN_ASSOCIATING ||
+        j.state == NET_JOIN_GETTING_IP) {
+        /* The phase, not a spinner. §3.2: three of the eight failures are only
+         * tellable apart by how far it got, so how far it got is on screen. */
+        lv_obj_t *sp = lv_spinner_create(parent);
+        lv_obj_set_size(sp, 40, 40);
+        lv_obj_t *l = lv_label_create(parent);
+        lv_label_set_text(l, wj_phase_text(j.state));
+        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(l, LV_PCT(100));
+        return;
+    }
+
+    if (j.state == NET_JOIN_DONE) {
+        /* The Wi-Fi backend's own address, not svc_net_get()'s merged answer.
+         * Ethernet wins that merge — correctly — so on a device with a cable in
+         * it this screen would otherwise report the wired address as the result
+         * of the join that just happened. */
+        net_status_t st;
+        if (!svc_net_wifi_status(&st)) svc_net_get(&st);
+        lv_obj_t *c = settings_card(parent);
+        settings_info_row(c, settings_d(D_WJ_DONE), st.ip[0] ? st.ip : "—");
+        lv_obj_t *b = lv_button_create(parent);
+        lv_obj_set_width(b, LV_PCT(100));
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x2b1416), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(b, wj_disconnect_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *bl = lv_label_create(b);
+        lv_label_set_text(bl, settings_d(D_WJ_DISCONNECT));
+        lv_obj_set_style_text_color(bl, lv_color_hex(0xff9d9d), LV_PART_MAIN);
+        lv_obj_center(bl);
+        return;
+    }
+
+    if (j.state == NET_JOIN_FAILED) {
+        radio_note(parent, wj_err_text(j.err));
+        /* Which failures get the form back is the whole of §3.3. Out of range,
+         * WPA3 and a dead co-processor are not password problems, and offering
+         * the field again would tell somebody to retype something that was
+         * never wrong. */
+        const bool retype = (j.err == NET_ERR_BAD_PASSWORD || j.err == NET_ERR_OTHER);
+        if (!retype) return;
+    }
+
+    /* The form. */
+    lv_obj_t *c = settings_card(parent);
+    lv_obj_t *r = settings_row(c, settings_d(D_WJ_PASS));
+    s_wj_pass = lv_textarea_create(r);
+    lv_obj_set_width(s_wj_pass, 170);
+    lv_textarea_set_one_line(s_wj_pass, true);
+    lv_textarea_set_password_mode(s_wj_pass, true);
+    lv_textarea_set_max_length(s_wj_pass, NET_PASS_MAX - 1);
+    if (s_wj_typed[0]) lv_textarea_set_text(s_wj_pass, s_wj_typed);
+    os_input_bind(s_wj_pass);
+
+    lv_obj_t *sh = lv_button_create(r);
+    lv_obj_set_style_bg_opa(sh, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(sh, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(sh, wj_show_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *shl = lv_label_create(sh);
+    lv_label_set_text(shl, settings_d(D_WJ_SHOW));
+    lv_obj_set_style_text_color(shl, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_center(shl);
+
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_width(b, LV_PCT(100));
+    lv_obj_set_style_bg_color(b, lv_color_hex(0x238636), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, wj_join_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *bl = lv_label_create(b);
+    lv_label_set_text(bl, settings_d(D_WJ_JOIN));
+    lv_obj_center(bl);
+
+    /* Said where the password is typed, not in a manual. */
+    radio_note(parent, settings_d(D_WJ_NOSAVE));
+}
+
+static void wj_create(lv_obj_t *root)
+{
+    lv_obj_t *c = settings_detail_root(root);
+    s_wj_body = c;
+    wj_build(c);
+    if (s_wj_tick) lv_timer_delete(s_wj_tick);
+    s_wj_tick = lv_timer_create(wj_tick_cb, 250, NULL);
+}
+
+static void wj_destroy(void)
+{
+    if (s_wj_tick) { lv_timer_delete(s_wj_tick); s_wj_tick = NULL; }
+    s_wj_body = NULL;
+    s_wj_pass = NULL;
+    /* Wiped on the way out. It is only here to survive a retype, and a password
+     * sitting in RAM after the screen is gone is the same mistake as storing
+     * one in plain flash, just smaller. */
+    memset(s_wj_typed, 0, sizeof s_wj_typed);
+}
+
+static void wj_open(lv_event_t *e)
+{
+    (void)e;
+    const os_view_t v = {.title = settings_d(D_WJ_TITLE),
+                         .on_create = wj_create, .on_destroy = wj_destroy};
+    os_view_push(&v);
+}
+
+/* The screen a phone does not need. */
+static void wifi_warn_create(lv_obj_t *root)
+{
+    lv_obj_t *c = settings_detail_root(root);
+    radio_note(c, settings_d(D_WJ_COST));
+    radio_note(c, settings_d(D_WJ_BACK));
+    radio_note(c, settings_d(D_WJ_ETH_FREE));
+
+    lv_obj_t *b = lv_button_create(c);
+    lv_obj_set_width(b, LV_PCT(100));
+    lv_obj_set_style_bg_color(b, lv_color_hex(0x1f6feb), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, wj_open, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *bl = lv_label_create(b);
+    lv_label_set_text(bl, settings_d(D_WJ_CONTINUE));
+    lv_obj_center(bl);
+}
+
+static void wifi_warn_open(lv_event_t *e)
+{
+    (void)e;
+    const scan_net_t *n = net_selected();
+    if (n == NULL) return;
+    snprintf(s_wj_ssid, sizeof s_wj_ssid, "%s", n->ssid);
+    const os_view_t v = {.title = settings_d(D_WJ_TITLE), .on_create = wifi_warn_create};
+    os_view_push(&v);
+}
+
 static void net_info_create(lv_obj_t *root)
 {
     lv_obj_t *c = settings_detail_root(root);
@@ -268,12 +500,23 @@ static void net_info_create(lv_obj_t *root)
     lv_label_set_text(sbl, settings_d(D_SHARE_QR));
     lv_obj_center(sbl);
 
-    lv_obj_t *note = lv_label_create(root);
-    lv_label_set_text(note, settings_d(D_JOIN_LATER));
-    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(note, LV_PCT(100));
-    lv_obj_set_style_text_color(note, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(note, 10, LV_PART_MAIN);
+    /* Joining. Behind a warning screen, never straight to a password field —
+     * see wifi_warn_create(). */
+    lv_obj_t *jb = lv_button_create(sc);
+    lv_obj_set_width(jb, LV_PCT(100));
+    lv_obj_set_style_bg_color(jb, lv_color_hex(0x238636), LV_PART_MAIN);
+    lv_obj_set_style_radius(jb, 10, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(jb, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(jb, wifi_warn_open, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *jbl = lv_label_create(jb);
+    lv_label_set_text(jbl, settings_d(D_WJ_TITLE));
+    lv_obj_center(jbl);
+
+    /* No radio yet: say that instead of offering a button that does nothing. */
+    if (!svc_net_wifi_available()) {
+        lv_obj_add_state(jb, LV_STATE_DISABLED);
+        radio_note(root, settings_d(D_WJ_NOBACKEND));
+    }
 }
 
 static void share_net_cb(lv_event_t *e)

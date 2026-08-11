@@ -354,6 +354,7 @@ static void start_shell(void)
     os_lock_init();
     svc_tiles_init();
     svc_gnss_start();
+    { void sim_wifi_install(void); sim_wifi_install(); }
     /* The scanner is a service, not an app's side effect. Maps needs the
      * aircraft table too, and a map has no business switching a radio on.
      * It is the user's to switch off, so ask before starting it; os_core

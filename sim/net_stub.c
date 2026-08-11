@@ -117,4 +117,7 @@ void svc_net_get(net_status_t *out)
     if (!out) return;
     refresh();
     *out = s_st;
+
+    /* Wired wins. Only if there is no cable does the radio's address show. */
+    if (!out->connected) svc_net_wifi_status(out);
 }
