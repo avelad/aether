@@ -533,6 +533,31 @@ bool scan_auth_is_open(scan_auth_t a)
     return a == SCAN_AUTH_OPEN;
 }
 
+scan_cred_t scan_auth_credentials(scan_auth_t a)
+{
+    switch (a) {
+    /* Nothing to type. OWE still encrypts — see scan_auth_is_open() — it just
+     * does the key agreement without a shared secret. */
+    case SCAN_AUTH_OPEN:
+    case SCAN_AUTH_OWE:
+        return SCAN_CRED_NONE;
+
+    /* A username as well as a password, and a certificate question underneath
+     * it. Its own shape, not a longer version of the one above. */
+    case SCAN_AUTH_ENTERPRISE:
+    case SCAN_AUTH_WPA3_ENT_192:
+        return SCAN_CRED_ENTERPRISE;
+
+    /* Everything else is one password, INCLUDING WPA3. The C5 and C6 both do
+     * WPA3-Personal (SAE) with CONFIG_ESP_WIFI_ENABLE_WPA3_SAE on by default,
+     * and both pick WPA3 automatically on a transition-mode network, so from
+     * this screen's point of view a WPA3 network is a WPA2 network with a
+     * better handshake. There is nothing extra to ask for. */
+    default:
+        return SCAN_CRED_PSK;
+    }
+}
+
 void scan_phy_str(char *out, size_t cap, uint8_t phy, uint8_t sec)
 {
     static const struct { uint8_t bit; const char *s; } M[] = {

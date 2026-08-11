@@ -1,0 +1,14 @@
+# Networks covering every credential shape the join screen has.
+#
+# The auth column (field 5) is scan_auth_t: 0 open, 5 enterprise, 6 WPA3-PSK,
+# 7 WPA2/WPA3 transition, 9 OWE. Between them these five reach all three
+# shapes -- nothing to type, one password, and identity+user+password -- which
+# is otherwise unreachable: a real capture has whatever the street has, and no
+# street reliably offers an enterprise network when you want to check a form.
+#
+# TAB-separated: W <bssid> <rssi> <channel> <sec> <auth> <phy> <width> <ssid>
+W	aa:00:00:00:00:01	-52	36	0	6	2	80	Casa WPA3
+W	aa:00:00:00:00:02	-58	44	0	7	2	80	Transicion 2y3
+W	aa:00:00:00:00:03	-61	11	0	5	1	40	eduroam
+W	aa:00:00:00:00:04	-66	6	0	9	1	20	Enhanced Open
+W	aa:00:00:00:00:05	-70	1	0	0	1	20	Wifi Gratis

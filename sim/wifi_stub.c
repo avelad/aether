@@ -14,7 +14,10 @@
  * outcome is chosen by AETHER_WIFI_RESULT, which makes every one of those
  * screens reachable in a single command and testable in the smoke run.
  *
- *   ok | bad_password | not_found | no_address | captive | wpa3 | coproc
+ *   ok | bad_password | not_found | no_address | captive | coproc
+ *
+ * There is no `wpa3` outcome: both chips do WPA3-Personal with SAE enabled by
+ * default, so refusing one would be simulating a limitation we do not have.
  *
  * Unset behaves as `ok`. The phases are stepped over real time rather than
  * jumped, because §3.2's whole point is that the screen shows WHERE it got to,
@@ -48,7 +51,6 @@ static net_err_t scripted(void)
     if (strcmp(r, "not_found") == 0)         return NET_ERR_NOT_FOUND;
     if (strcmp(r, "no_address") == 0)        return NET_ERR_NO_ADDRESS;
     if (strcmp(r, "captive") == 0)           return NET_ERR_CAPTIVE;
-    if (strcmp(r, "wpa3") == 0)              return NET_ERR_WPA3;
     if (strcmp(r, "coproc") == 0)            return NET_ERR_COPROC;
     return NET_ERR_OTHER;
 }
@@ -73,7 +75,6 @@ static net_join_state_t fail_phase(net_err_t e)
     switch (e) {
     case NET_ERR_COPROC:                        return NET_JOIN_SWITCHING;
     case NET_ERR_NOT_FOUND:
-    case NET_ERR_WPA3:
     case NET_ERR_BAD_PASSWORD:                  return NET_JOIN_ASSOCIATING;
     case NET_ERR_NO_ADDRESS:
     case NET_ERR_CAPTIVE:                       return NET_JOIN_GETTING_IP;

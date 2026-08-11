@@ -64,6 +64,8 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/scan_table/*.c
                    ${ROOT}/components/ident_cache/*.c
                    ${ROOT}/components/os_storage/*.c
+                   ${ROOT}/components/svc_net/net_creds.c
+                   ${ROOT}/components/svc_net/svc_net_wifi.c
                    ${ROOT}/components/ble_adv/*.c
                    ${ROOT}/components/rid_table/*.c
                    ${ROOT}/components/vendor_db/*.c

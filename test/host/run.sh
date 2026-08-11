@@ -218,6 +218,14 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    -o /tmp/aether_meshrouter_test -lm
 /tmp/aether_meshrouter_test
 
+# Saved Wi-Fi networks. The passwords in there are plain text on purpose and
+# under protest, which makes the format's edges matter more, not less.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -I components/svc_net/include -I components/os_store/include \
+   test/host/test_net_creds.c components/svc_net/net_creds.c \
+   /tmp/aether_store_stub.c -o /tmp/aether_creds_test -lm
+/tmp/aether_creds_test
+
 # The microSD helper. Against a real temporary directory, because what it does
 # to a filesystem is the whole component and a mock would test the mock.
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \

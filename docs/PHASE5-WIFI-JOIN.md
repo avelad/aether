@@ -86,13 +86,42 @@ derivation living in two places.
 
 ## 3. Built: joining a network
 
-**Built, with one deliberate omission.** The three screens exist, the eight
-failures are distinguished, and `svc_net` carries two backends behind one
-status. What is NOT built is **saving the password** — §1.1 made encrypted NVS
-the prerequisite for keeping one, and that is deliberately deferred (the two key
-protection schemes both burn eFuses and need a board; ARCHITECTURE §7.8). So the
-password is used and forgotten, the screen says so where it is typed, and
-"saved networks" waits for the encryption rather than shipping a plaintext one.
+**Built.** Three screens, every failure distinguished, `svc_net` carrying two
+backends behind one status, and passwords remembered.
+
+**Decision 1 is overruled, deliberately and with the debt written down.** §1.1
+made encrypted NVS the prerequisite for storing a password. The encryption needs
+a board — both key-protection schemes burn eFuses irreversibly (ARCHITECTURE
+§7.8) — and holding the feature hostage to it means retyping a twenty-character
+WPA key every single time on a device that has not shipped and holds nobody's
+data. So passwords are stored in **plain text**, in `os_store`, and:
+
+- the screen where a password is typed says so, in as many words;
+- the file itself carries the warning in its header comment;
+- `net_creds.h` opens with what must happen when the board arrives.
+
+The thing §1.2 forbids is still forbidden: remembering the password and
+remembering to *connect* are different promises, and only the first is kept. A
+saved network comes back with its password in the field and still waits to be
+told to join, because rejoining unasked would switch the aircraft receiver off
+by itself.
+
+**Decision 5's "WPA3 unsupported" failure is gone, because it was wrong.** The
+[C5](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c5/api-guides/wifi-security.html)
+and
+[C6](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c6/api-guides/wifi-security.html)
+both support WPA2, WPA3-Personal (SAE) with `CONFIG_ESP_WIFI_ENABLE_WPA3_SAE` on
+by default, WPA2/WPA3 transition selected automatically, WPA3-Enterprise, OWE,
+PMF optional and required, SAE-PK and H2E. The only thing this device genuinely
+cannot join is a **captive portal**, because it has no browser.
+
+So the join form has three shapes, chosen by `scan_auth_credentials()`:
+
+| Shape | Networks | What is asked |
+|---|---|---|
+| `SCAN_CRED_NONE` | open, OWE | nothing — but opposite warnings: open traffic is readable by anyone, OWE gives every client its own key |
+| `SCAN_CRED_PSK` | WPA, WPA2, **WPA3**, transition, WAPI, WEP | one password. WPA3 is a WPA2 network with a better handshake and needs no extra field |
+| `SCAN_CRED_ENTERPRISE` | WPA3-Enterprise, the 192-bit suite | identity, username, password — and the warning that without a CA certificate nothing checks who is at the other end |
 
 The Wi-Fi radio does not exist either. `net_wifi_ops` is a seam in the shape of
 `mesh_phy`: the simulator fills it, the co-processor fills it when it lands, and

@@ -369,6 +369,19 @@ void scan_phy_str(char *out, size_t cap, uint8_t phy, uint8_t sec);
  * open: OWE is unauthenticated but encrypted. */
 bool scan_auth_is_open(scan_auth_t a);
 
+/* Does joining this network need a password typed in?
+ *
+ * Not the same question as "is it open". OWE needs no password and is still
+ * encrypted; enterprise needs a username AND a password, which is a different
+ * form. Three answers, because the join screen has three shapes. */
+typedef enum {
+    SCAN_CRED_NONE = 0,      /* open, or OWE: nothing to type */
+    SCAN_CRED_PSK,           /* one password — WPA/WPA2/WPA3/WAPI/WEP */
+    SCAN_CRED_ENTERPRISE,    /* identity, username, password */
+} scan_cred_t;
+
+scan_cred_t scan_auth_credentials(scan_auth_t a);
+
 #ifdef __cplusplus
 }
 #endif

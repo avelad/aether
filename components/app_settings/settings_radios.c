@@ -24,6 +24,9 @@
 #include "os_haptic.h"
 #include "os_input.h"
 #include "scan_table.h"
+#include <time.h>
+
+#include "net_creds.h"
 #include "svc_net.h"
 #include "svc_scan.h"
 #include "board.h"
@@ -207,6 +210,12 @@ static char       s_wj_ssid[NET_SSID_MAX];
  * small screen a one-letter slip is the norm, not the exception. The rebuild
  * destroys the textarea, so the text has to live somewhere else. */
 static char       s_wj_typed[NET_PASS_MAX];
+static lv_obj_t  *s_wj_ident;
+static lv_obj_t  *s_wj_user;
+static scan_cred_t s_wj_cred;
+static bool       s_wj_open;                     /* open, as opposed to OWE */
+static char       s_wj_ident_txt[NET_IDENT_MAX];
+static char       s_wj_user_txt[NET_IDENT_MAX];
 
 static void wj_build(lv_obj_t *parent);
 
@@ -215,8 +224,12 @@ static void wj_rebuild(void)
     if (s_wj_body == NULL) return;
     if (s_wj_pass != NULL)
         snprintf(s_wj_typed, sizeof s_wj_typed, "%s", lv_textarea_get_text(s_wj_pass));
+    if (s_wj_ident != NULL)
+        snprintf(s_wj_ident_txt, sizeof s_wj_ident_txt, "%s", lv_textarea_get_text(s_wj_ident));
+    if (s_wj_user != NULL)
+        snprintf(s_wj_user_txt, sizeof s_wj_user_txt, "%s", lv_textarea_get_text(s_wj_user));
     lv_obj_clean(s_wj_body);
-    s_wj_pass = NULL;
+    s_wj_pass = s_wj_ident = s_wj_user = NULL;
     wj_build(s_wj_body);
 }
 
@@ -244,9 +257,28 @@ static void wj_show_cb(lv_event_t *e)
 static void wj_join_cb(lv_event_t *e)
 {
     (void)e;
-    const char *pass = s_wj_pass ? lv_textarea_get_text(s_wj_pass) : "";
+    const char *pass  = s_wj_pass  ? lv_textarea_get_text(s_wj_pass)  : "";
+    const char *ident = s_wj_ident ? lv_textarea_get_text(s_wj_ident) : "";
+    const char *user  = s_wj_user  ? lv_textarea_get_text(s_wj_user)  : "";
     os_input_hide();
+
+    /* Remembered on the ATTEMPT, not on success. A password that was right and
+     * a network that was out of range look identical from here, and making
+     * somebody retype a correct password because the join failed for an
+     * unrelated reason is the annoyance the store exists to remove. A wrong one
+     * is overwritten by the next attempt. */
+    net_creds_put(s_wj_ssid, pass, ident, user, (uint32_t)time(NULL));
+    net_creds_save();
+
     svc_net_wifi_join(s_wj_ssid, pass);
+    wj_rebuild();
+}
+
+static void wj_forget_cb(lv_event_t *e)
+{
+    (void)e;
+    if (net_creds_forget(s_wj_ssid)) net_creds_save();
+    s_wj_typed[0] = s_wj_ident_txt[0] = s_wj_user_txt[0] = '\0';
     wj_rebuild();
 }
 
@@ -274,7 +306,6 @@ static const char *wj_err_text(net_err_t e)
     case NET_ERR_NOT_FOUND:    return settings_d(D_WJ_E_NOTFOUND);
     case NET_ERR_NO_ADDRESS:   return settings_d(D_WJ_E_NOADDR);
     case NET_ERR_CAPTIVE:      return settings_d(D_WJ_E_CAPTIVE);
-    case NET_ERR_WPA3:         return settings_d(D_WJ_E_WPA3);
     case NET_ERR_COPROC:       return settings_d(D_WJ_E_COPROC);
     default:                   return settings_d(D_WJ_E_OTHER);
     }
@@ -287,14 +318,39 @@ static void wj_build(lv_obj_t *parent)
 
     if (j.state == NET_JOIN_SWITCHING || j.state == NET_JOIN_ASSOCIATING ||
         j.state == NET_JOIN_GETTING_IP) {
-        /* The phase, not a spinner. §3.2: three of the eight failures are only
-         * tellable apart by how far it got, so how far it got is on screen. */
-        lv_obj_t *sp = lv_spinner_create(parent);
+        /* The phase, not a spinner alone. §3.2: three of the failures are only
+         * tellable apart by how far it got, so how far it got is on screen.
+         *
+         * Both centred. The parent is a flex column whose default cross-axis
+         * alignment is START, so the spinner sat against the left edge with the
+         * text under it — which reads as a layout accident rather than a
+         * deliberate waiting screen. */
+        /* In its own full-width box. A flex column IGNORES an alignment style
+         * on the child — it places children by its own cross-axis rule — so
+         * LV_ALIGN_CENTER on the spinner did nothing and it sat against the
+         * left edge. Setting the alignment on the parent instead would leak
+         * into the form state, which shares this container. */
+        lv_obj_t *box = lv_obj_create(parent);
+        lv_obj_set_width(box, LV_PCT(100));
+        lv_obj_set_height(box, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_opa(box, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(box, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(box, 0, LV_PART_MAIN);
+        lv_obj_set_style_margin_top(box, 24, LV_PART_MAIN);
+        lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+
+        lv_obj_t *sp = lv_spinner_create(box);
         lv_obj_set_size(sp, 40, 40);
+
         lv_obj_t *l = lv_label_create(parent);
         lv_label_set_text(l, wj_phase_text(j.state));
         lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(l, LV_PCT(100));
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_style_margin_top(l, 16, LV_PART_MAIN);
         return;
     }
 
@@ -329,8 +385,48 @@ static void wj_build(lv_obj_t *parent)
         if (!retype) return;
     }
 
-    /* The form. */
+    /* The form, in whichever of its three shapes this network needs.
+     *
+     * WPA3 is NOT one of the shapes, and that is the point: both chips do
+     * WPA3-Personal with SAE on by default and pick it automatically on a
+     * transition-mode network, so a WPA3 network is a WPA2 network with a
+     * better handshake and exactly the same single field. */
+    if (s_wj_cred == SCAN_CRED_NONE) {
+        /* Nothing to type — but the two reasons for that are opposite, and a
+         * screen that treats them the same is giving bad advice about the
+         * traffic. */
+        radio_note(parent, settings_d(s_wj_open ? D_WJ_OPENNET : D_WJ_OWE));
+        lv_obj_t *ob = lv_button_create(parent);
+        lv_obj_set_width(ob, LV_PCT(100));
+        lv_obj_set_style_bg_color(ob, lv_color_hex(0x238636), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(ob, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(ob, wj_join_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *obl = lv_label_create(ob);
+        lv_label_set_text(obl, settings_d(D_WJ_JOIN));
+        lv_obj_center(obl);
+        return;
+    }
+
     lv_obj_t *c = settings_card(parent);
+
+    if (s_wj_cred == SCAN_CRED_ENTERPRISE) {
+        lv_obj_t *ir = settings_row(c, settings_d(D_WJ_IDENT));
+        s_wj_ident = lv_textarea_create(ir);
+        lv_obj_set_width(s_wj_ident, 200);
+        lv_textarea_set_one_line(s_wj_ident, true);
+        lv_textarea_set_max_length(s_wj_ident, NET_IDENT_MAX - 1);
+        if (s_wj_ident_txt[0]) lv_textarea_set_text(s_wj_ident, s_wj_ident_txt);
+        os_input_bind(s_wj_ident);
+
+        lv_obj_t *ur = settings_row(c, settings_d(D_WJ_USER));
+        s_wj_user = lv_textarea_create(ur);
+        lv_obj_set_width(s_wj_user, 200);
+        lv_textarea_set_one_line(s_wj_user, true);
+        lv_textarea_set_max_length(s_wj_user, NET_IDENT_MAX - 1);
+        if (s_wj_user_txt[0]) lv_textarea_set_text(s_wj_user, s_wj_user_txt);
+        os_input_bind(s_wj_user);
+    }
+
     lv_obj_t *r = settings_row(c, settings_d(D_WJ_PASS));
     s_wj_pass = lv_textarea_create(r);
     lv_obj_set_width(s_wj_pass, 170);
@@ -359,7 +455,20 @@ static void wj_build(lv_obj_t *parent)
     lv_obj_center(bl);
 
     /* Said where the password is typed, not in a manual. */
+    if (s_wj_cred == SCAN_CRED_ENTERPRISE) radio_note(parent, settings_d(D_WJ_ENT_NOTE));
     radio_note(parent, settings_d(D_WJ_NOSAVE));
+
+    if (net_creds_find(s_wj_ssid) != NULL) {
+        lv_obj_t *fb = lv_button_create(parent);
+        lv_obj_set_width(fb, LV_PCT(100));
+        lv_obj_set_style_bg_opa(fb, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(fb, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(fb, wj_forget_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *fl = lv_label_create(fb);
+        lv_label_set_text(fl, settings_d(D_WJ_FORGET));
+        lv_obj_set_style_text_color(fl, lv_color_hex(0xff9d9d), LV_PART_MAIN);
+        lv_obj_center(fl);
+    }
 }
 
 static void wj_create(lv_obj_t *root)
@@ -380,6 +489,8 @@ static void wj_destroy(void)
      * sitting in RAM after the screen is gone is the same mistake as storing
      * one in plain flash, just smaller. */
     memset(s_wj_typed, 0, sizeof s_wj_typed);
+    memset(s_wj_ident_txt, 0, sizeof s_wj_ident_txt);
+    memset(s_wj_user_txt, 0, sizeof s_wj_user_txt);
 }
 
 static void wj_open(lv_event_t *e)
@@ -414,6 +525,22 @@ static void wifi_warn_open(lv_event_t *e)
     const scan_net_t *n = net_selected();
     if (n == NULL) return;
     snprintf(s_wj_ssid, sizeof s_wj_ssid, "%s", n->ssid);
+    s_wj_cred = scan_auth_credentials((scan_auth_t)n->auth);
+    s_wj_open = scan_auth_is_open((scan_auth_t)n->auth);
+
+    /* A network joined before comes back with its password already in the
+     * field. Remembering the password and remembering to CONNECT are different
+     * promises — §1.2 forbids the second, because rejoining unasked would switch
+     * the aircraft receiver off by itself. */
+    net_creds_load();
+    const net_cred_t *saved = net_creds_find(s_wj_ssid);
+    if (saved != NULL) {
+        snprintf(s_wj_typed, sizeof s_wj_typed, "%s", saved->password);
+        snprintf(s_wj_ident_txt, sizeof s_wj_ident_txt, "%s", saved->identity);
+        snprintf(s_wj_user_txt, sizeof s_wj_user_txt, "%s", saved->username);
+    } else {
+        s_wj_typed[0] = s_wj_ident_txt[0] = s_wj_user_txt[0] = '\0';
+    }
     const os_view_t v = {.title = settings_d(D_WJ_TITLE), .on_create = wifi_warn_create};
     os_view_push(&v);
 }

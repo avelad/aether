@@ -324,6 +324,40 @@ static void test_services(void)
     CHECK(ble_svc_name(0x1234) == NULL, "an unnamed one returns NULL, not a guess");
 }
 
+/* Which networks need what typed in. The C5 and C6 both support WPA3-Personal
+ * and OWE out of the box, so the only thing this device genuinely cannot do is
+ * a captive portal — it has no browser. Nothing here may answer "unsupported". */
+static void test_credentials(void)
+{
+    printf("credentials:\n");
+    ieq(scan_auth_credentials(SCAN_AUTH_OPEN), SCAN_CRED_NONE, "open needs nothing");
+    ieq(scan_auth_credentials(SCAN_AUTH_OWE),  SCAN_CRED_NONE, "OWE needs nothing typed");
+    /* ...but OWE is NOT open, and the two questions must not collapse into one:
+     * one decides whether to show a field, the other whether to warn about the
+     * traffic being readable. */
+    CHECK(!scan_auth_is_open(SCAN_AUTH_OWE), "OWE is still not an open network");
+    CHECK(scan_auth_is_open(SCAN_AUTH_OPEN), "open is");
+
+    ieq(scan_auth_credentials(SCAN_AUTH_WPA2_PSK),      SCAN_CRED_PSK, "WPA2");
+    ieq(scan_auth_credentials(SCAN_AUTH_WPA3_PSK),      SCAN_CRED_PSK, "WPA3 is one password too");
+    ieq(scan_auth_credentials(SCAN_AUTH_WPA2_WPA3_PSK), SCAN_CRED_PSK, "and so is transition mode");
+    ieq(scan_auth_credentials(SCAN_AUTH_WAPI_PSK),      SCAN_CRED_PSK, "WAPI");
+    ieq(scan_auth_credentials(SCAN_AUTH_WEP),           SCAN_CRED_PSK, "WEP");
+
+    ieq(scan_auth_credentials(SCAN_AUTH_ENTERPRISE),    SCAN_CRED_ENTERPRISE, "enterprise");
+    ieq(scan_auth_credentials(SCAN_AUTH_WPA3_ENT_192),  SCAN_CRED_ENTERPRISE, "and the 192-bit suite");
+
+    /* Every value in the enum must be answerable. A new auth type that falls
+     * through to a screen with no fields is one nobody can join. */
+    for (int a = 0; a < SCAN_AUTH_COUNT; a++) {
+        const scan_cred_t c = scan_auth_credentials((scan_auth_t)a);
+        if (c != SCAN_CRED_NONE && c != SCAN_CRED_PSK && c != SCAN_CRED_ENTERPRISE) {
+            printf("  FAIL: auth %d has no credential shape\n", a);
+            fails++;
+        }
+    }
+}
+
 static void test_tx_reference(void)
 {
     printf("Beacon reference power\n");
@@ -840,6 +874,7 @@ int main(void)
     test_smoothing_and_fields();
     test_eddystone_rotation();
     test_payload_kept();
+    test_credentials();
     test_services();
     test_filters();
     test_tx_reference();

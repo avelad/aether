@@ -75,8 +75,13 @@ typedef enum {
     NET_ERR_BAD_PASSWORD,   /* retype it — and the field KEEPS what was typed */
     NET_ERR_NOT_FOUND,      /* out of range. Do NOT ask for the password again */
     NET_ERR_NO_ADDRESS,     /* associated, no DHCP: the password was right */
+    /* The ONLY thing this device genuinely cannot join. Everything else the
+     * C5 and C6 advertise — WPA2, WPA3-Personal (SAE), WPA2/WPA3 transition,
+     * OWE, WPA3-Enterprise, PMF, SAE-PK, H2E — is supported, so there is no
+     * "unsupported security" failure any more. There used to be a WPA3 one,
+     * which was wrong: CONFIG_ESP_WIFI_ENABLE_WPA3_SAE is on by default on
+     * both chips and transition-mode networks pick WPA3 automatically. */
     NET_ERR_CAPTIVE,        /* wants a browser sign-in, and we have no browser */
-    NET_ERR_WPA3,           /* unsupported — said when the beacon is read */
     NET_ERR_AIRPLANE,
     NET_ERR_COPROC,         /* the ugly one: must return to sniffer mode */
     NET_ERR_OTHER,
