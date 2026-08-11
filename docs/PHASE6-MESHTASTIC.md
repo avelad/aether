@@ -725,6 +725,43 @@ making:
 - Real Meshtastic has not had this weakness since 2024, so a user comparing us
   to their T-Deck is comparing against something stronger.
 
+### The wire format, read out of the firmware
+
+`mesh_pkc` implements it. Every number below is from meshtastic/firmware's
+`CryptoEngine.cpp`, not from memory, because the two ends produce different
+ciphertext if any of them is wrong and neither notices until nothing decodes:
+
+| | |
+|---|---|
+| Key agreement | X25519, then **SHA-256 of the shared point** — the raw point is never the key |
+| Nonce | a 16-byte buffer of which **only the first 8 are used**: packet id (LE u64) at 0, sender node at 8, and the extra nonce at **4**, overwriting the packet id's high half when non-zero |
+| AEAD | AES-CCM, 32-byte key, 8-byte nonce, **no associated data**, 8-byte tag |
+| Trailer | ciphertext ‖ tag(8) ‖ extra nonce(4); the decoder reads it at `len - 12` |
+
+**The sender's node number never reaches the cipher.** It is written at offset 8
+and AES-CCM is handed eight bytes, so nonce uniqueness rests entirely on the
+packet id's low 32 bits and the extra nonce — which is presumably why the extra
+four bytes exist at all, since 32 bits alone would collide well within a
+device's life.
+
+Three foreign vectors hold it down: RFC 7748 §6.1's key exchange (Alice's and
+Bob's keys and the secret they must agree on), the same document's clamping
+rules, and SHA-256 of the RFC's shared secret. Byte order is X25519's classic
+bug — mbedTLS is big-endian, X25519 is little-endian — and a reversed
+implementation returns 32 perfectly plausible bytes that agree with nobody. Only
+somebody else's vectors catch that.
+
+Two things were found while writing it. `mbedtls_ecp_mul` **refuses to run on a
+Montgomery curve without an RNG** and fails rather than skipping the blinding,
+which surfaced as the RFC vectors coming back as uninitialised stack. And the
+first "a third party cannot read this" test failed because it flipped bit 0 of a
+private key — which clamping erases, so the third party derived the identical
+key. That is the clamp working, and it now has an assertion of its own.
+
+**Still to build for 6v2:** the key pair in `mesh_config`, public keys in the
+NodeDB, the router choosing PKC when it has one, and the thread screen's warning
+turning into a statement. The maths is done and proven; the plumbing is not.
+
 **This is phase 6v2 in the ROADMAP, committed rather than wished for**, with PKC as its first item; multi-channel and telemetry ride along because they touch the same code.
 
 The thread screen now says all three, including whose gap it is. **PKC moves out

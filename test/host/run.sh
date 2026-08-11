@@ -283,6 +283,21 @@ if [ -f "$MBEDTLS/library/aes.c" ]; then
      -o /tmp/aether_meshmsg_test -lm
   /tmp/aether_meshmsg_test
 
+  # Direct-message encryption. Needs more of mbedTLS than the channel cipher —
+  # CCM goes through the cipher layer, which without a trimmed config drags in
+  # every algorithm the library has — so it carries its own minimal config.
+  cc -std=c11 -Wall -Wextra -O1 -DMESH_PKC_HOST_TEST \
+     -DMBEDTLS_CONFIG_FILE='"test/host/mbedtls_host_config.h"' -I. \
+     -I components/meshtastic/include -I "$MBEDTLS/include" -I "$MBEDTLS/library" \
+     test/host/test_mesh_pkc.c components/meshtastic/mesh_pkc.c \
+     "$MBEDTLS/library/ccm.c" "$MBEDTLS/library/aes.c" $AESCE \
+     "$MBEDTLS/library/sha256.c" "$MBEDTLS/library/ecp.c" \
+     "$MBEDTLS/library/ecp_curves.c" "$MBEDTLS/library/bignum.c" \
+     "$MBEDTLS/library/bignum_core.c" "$MBEDTLS/library/cipher.c" \
+     "$MBEDTLS/library/cipher_wrap.c" "$MBEDTLS/library/platform_util.c" \
+     "$MBEDTLS/library/constant_time.c" -o /tmp/aether_meshpkc_test -lm
+  /tmp/aether_meshpkc_test
+
   # MESH_CONFIG_NO_STORE keeps os_store out: parsing and formatting are pure
   # string work on purpose, so they can be tested with no board underneath.
   cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
