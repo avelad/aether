@@ -15,6 +15,8 @@
   "T_BY_NAME": "Name",
   "T_BY_SEEN": "Zuletzt gesehen",
   "T_BY_SIGNAL": "Signalstärke",
+  "T_CACHED": "Früher gelesen",
+  "T_CACHED_NOTE": "Einmal über GATT gelesen und behalten. Diese ändern sich nicht; der Akkustand schon, darum steht sein Alter dabei.",
   "T_CANCEL": "Abbrechen",
   "T_CONFIRM_BODY": "Verbinden ist ein aktiver Schritt: das Gerät weiß dann, dass Sie da sind, und kann seine bestehende Verbindung verlieren.",
   "T_CONFIRM_RID": "Remote ID hört nicht mehr zu, solange die Verbindung steht.",

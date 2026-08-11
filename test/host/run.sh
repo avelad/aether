@@ -218,6 +218,21 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    -o /tmp/aether_meshrouter_test -lm
 /tmp/aether_meshrouter_test
 
+# The identity cache. os_store is stubbed: the table and the file format are
+# what is under test, and they are pure.
+cat > /tmp/aether_store_stub.c <<'STUB'
+#include <stdbool.h>
+#include <stddef.h>
+bool os_store_ready(void) { return false; }
+bool os_store_write(const char *p, const void *d, size_t n) { (void)p;(void)d;(void)n; return false; }
+int  os_store_read(const char *p, void *o, size_t m) { (void)p;(void)o;(void)m; return -1; }
+STUB
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -I components/ident_cache/include -I components/os_store/include \
+   test/host/test_ident_cache.c components/ident_cache/ident_cache.c \
+   /tmp/aether_store_stub.c -o /tmp/aether_ident_test -lm
+/tmp/aether_ident_test
+
 # The P4<->co-processor framing. Under ASan because the COBS decoder's whole job
 # is to survive a truncated frame without reading past the buffer, and a bounds
 # check nobody stresses is a comment.

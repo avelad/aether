@@ -15,6 +15,8 @@
   "T_BY_NAME": "Nome",
   "T_BY_SEEN": "Visto pela última vez",
   "T_BY_SIGNAL": "Intensidade do sinal",
+  "T_CACHED": "Lido antes",
+  "T_CACHED_NOTE": "Lido por GATT uma vez e guardado. Estes não mudam; a bateria muda, por isso leva a sua idade.",
   "T_CANCEL": "Cancelar",
   "T_CONFIRM_BODY": "Ligar é uma ação ativa: o aparelho saberá que estás ali e pode perder a ligação que já tinha.",
   "T_CONFIRM_RID": "O Remote ID deixa de ouvir enquanto a ligação estiver aberta.",

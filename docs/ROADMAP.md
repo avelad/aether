@@ -74,7 +74,7 @@ The P4 side is done and the co-processor side does not exist.
 | `nvs_keys` partition + NVS encryption | ⛔ **not done, and waiting on hardware on purpose.** Both key-protection schemes burn eFuses irreversibly and cannot be validated without a board — [ARCHITECTURE §7.8](ARCHITECTURE.md) has the cost of each |
 | `svc_net` generalised to two backends | ⛔ still Ethernet-only |
 | Vendor naming — IEEE OUI and Bluetooth SIG lookups | ✅ built (`vendor_db`); the data is fetched, not shipped |
-| `app_ble` per-type detail screens (8), filters, identity cache | 🟡 **unblocked, and filters are in.** `scan_dev_t` carries the decoded payload and the detail screen shows it — iBeacon UUID and major/minor, Eddystone URL and telemetry, the named Continuity message. Four filters (named, connectable, near, identified) with the count reading "8 of 20" and an empty state that says a filter is the reason. **Left: the remaining per-type screens and the identity cache** |
+| `app_ble` per-type detail screens (8), filters, identity cache | 🟢 **filters and the identity cache are in.** `scan_dev_t` carries the decoded payload and the detail shows it; four filters with an honest count and empty state; `ident_cache` persists a GATT walk in `storage` so a known device shows its identity instantly with the radio idle. **Left: the remaining per-type detail screens** |
 | GATT screens on the board | ⛔ needs `rid_link` first |
 
 > **`app_ble`'s blocker is gone.** `scan_dev_t` kept the device's `kind` and

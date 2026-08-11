@@ -15,6 +15,8 @@
   "T_BY_NAME": "Nome",
   "T_BY_SEEN": "Visto l'ultima volta",
   "T_BY_SIGNAL": "Intensità del segnale",
+  "T_CACHED": "Letto in precedenza",
+  "T_CACHED_NOTE": "Letto una volta via GATT e conservato. Questi non cambiano; la batteria sì, per questo porta la sua età.",
   "T_CANCEL": "Annulla",
   "T_CONFIRM_BODY": "Connettersi è un'azione attiva: il dispositivo saprà che sei lì e può perdere la connessione che aveva già.",
   "T_CONFIRM_RID": "Remote ID smette di ascoltare finché il collegamento è aperto.",

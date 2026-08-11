@@ -14,11 +14,13 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "lvgl.h"
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "ident_cache.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
@@ -47,6 +49,11 @@ static lv_obj_t  *s_list;
 static lv_obj_t  *s_count;
 static lv_obj_t  *s_sheet;          /* sort sheet, lives on the top layer */
 static lv_timer_t *s_tick;
+/* Wall clock in seconds, the same way app_meshtastic gets it: the cache
+ * stamps a battery reading with when it was taken, and that has to survive a
+ * reboot, so it cannot be the tick. */
+static uint32_t now_s(void) { return (uint32_t)time(NULL); }
+
 static scan_sort_t s_sort = SCAN_SORT_SIGNAL;
 /* Not persisted, on purpose. A filter is a way of looking at the room you are
  * standing in; coming back tomorrow to a list that is hiding things because of
@@ -345,6 +352,21 @@ static void gatt_build(lv_obj_t *parent)
             lv_label_set_long_mode(u, LV_LABEL_LONG_WRAP);
             lv_obj_set_width(u, LV_PCT(100));
             note(parent, T(T_CONFIRM_RID), 0x2b1416, 0xe3a5a7);
+        }
+
+        /* Kept, so it never has to be read again. §11.9 replaced a polling
+         * interval with exactly this: the Device Information fields do not
+         * change for the life of the device, and re-reading them costs a
+         * connection that takes the co-processor off the sniffer's schedule.
+         *
+         * On DONE only. A walk still in progress has half the fields and would
+         * write a partial identity over a complete one — set_if() protects the
+         * strings, but there is no reason to hand it the chance. */
+        if (g->state == GATT_DONE) {
+            ident_cache_put(g->addr, now_s(), g->manufacturer, g->model,
+                            g->serial, g->firmware, g->hardware,
+                            g->has_battery, g->battery);
+            ident_cache_save();
         }
 
         bool any = g->manufacturer[0] || g->model[0] || g->serial[0] ||
@@ -649,6 +671,41 @@ static void detail_create(lv_obj_t *root)
     kv_row(g, T(T_CONNECTABLE), d->connectable ? T(T_YES) : T(T_NO),
            d->connectable ? 0x3fb950 : 0x6b7480);
     kv_row(g, T(T_ADDRESS), addr_type_str(d->addr_type), 0xe6edf3);
+
+    /* --- what we already know about it -----------------------------------
+     *
+     * A device we have walked before shows its identity IMMEDIATELY and with
+     * the radio untouched, which is the thing §11.9 chose a cache over polling
+     * to get. Only when there is no live walk on screen — the live result is
+     * fresher by definition and gets its own group below.
+     *
+     * Every row says where it came from. Rule 2 of §11.10: a field whose
+     * provenance is invisible is a field somebody will read as current. */
+    const ident_t *cached = ident_cache_find(d->addr);
+    if (cached && svc_gatt_result()->state == GATT_IDLE) {
+        ident_cache_touch(d->addr, now_s());
+        lv_obj_t *cg = group(root, T(T_CACHED));
+        if (cached->manufacturer[0]) kv_row(cg, T(T_MANUF),    cached->manufacturer, 0xe6edf3);
+        if (cached->model[0])        kv_row(cg, T(T_MODEL),    cached->model,        0xe6edf3);
+        if (cached->firmware[0])     kv_row(cg, T(T_FIRMWARE), cached->firmware,     0xe6edf3);
+        if (cached->hardware[0])     kv_row(cg, T(T_HARDWARE), cached->hardware,     0xe6edf3);
+        if (cached->serial[0])       kv_row(cg, T(T_SERIAL),   cached->serial,       0xe6edf3);
+
+        /* The battery is the one field that moves, so it carries its age. A
+         * cached level shown as a bare percentage is a measurement presented as
+         * a reading, and on a coin cell those are months apart. */
+        if (cached->has_battery) {
+            const uint32_t age = ident_battery_age_s(cached, now_s());
+            if (age >= 86400u)     snprintf(buf, sizeof buf, "%u %% · %ud",
+                                            (unsigned)cached->battery, (unsigned)(age / 86400u));
+            else if (age >= 3600u) snprintf(buf, sizeof buf, "%u %% · %uh",
+                                            (unsigned)cached->battery, (unsigned)(age / 3600u));
+            else                   snprintf(buf, sizeof buf, "%u %% · %um",
+                                            (unsigned)cached->battery, (unsigned)(age / 60u));
+            kv_row(cg, T(T_BATTERY), buf, cached->battery < 25 ? 0xf0b849 : 0x3fb950);
+        }
+        note(root, T(T_CACHED_NOTE), 0x1c2128, 0x6b7480);
+    }
 
     /* --- what it actually said ------------------------------------------
      *
@@ -1313,6 +1370,11 @@ static void on_resize(lv_event_t *ev)
 
 static void on_create(lv_obj_t *root)
 {
+    /* Read once per app open, not per detail screen: the whole point is that a
+     * known device's identity is on screen with no radio and no waiting, and a
+     * file read on the way into a detail view is a stutter for no reason. */
+    ident_cache_load();
+
     s_root = root;
     s_was_wide = lv_display_get_horizontal_resolution(NULL) >
                  lv_display_get_vertical_resolution(NULL);

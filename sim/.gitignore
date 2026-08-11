@@ -4,3 +4,4 @@ build-asan/
 sdkconfig_lv.h
 sim_nvs.txt
 sdcard/**/.DS_Store
+sim/store/ble_ident.txt
