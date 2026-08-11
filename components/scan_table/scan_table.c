@@ -175,6 +175,35 @@ scan_dev_t *scan_dev_observe(scan_dev_table_t *t,
     return e;
 }
 
+/* ------------------------------------------------------------------ filters */
+
+bool scan_dev_passes(const scan_dev_t *d, const scan_filter_t *f)
+{
+    if (d == NULL) return false;
+    if (f == NULL) return true;
+    if (f->named       && !d->has_name) return false;
+    if (f->connectable && !d->connectable) return false;
+    /* The SMOOTHED value, not the last sample. Filtering on the raw reading
+     * makes rows at the boundary blink in and out as RSSI wanders a dB, which
+     * is exactly what the EMA exists to stop. */
+    if (f->near        && d->rssi.value < (float)SCAN_NEAR_DBM) return false;
+    if (f->identified  && d->kind == BLE_KIND_UNKNOWN) return false;
+    return true;
+}
+
+size_t scan_dev_count_passing(const scan_dev_table_t *t, const scan_filter_t *f)
+{
+    if (t == NULL) return 0;
+    size_t n = 0;
+    for (size_t i = 0; i < t->n; i++) if (scan_dev_passes(&t->e[i], f)) n++;
+    return n;
+}
+
+bool scan_filter_any(const scan_filter_t *f)
+{
+    return f != NULL && (f->named || f->connectable || f->near || f->identified);
+}
+
 /* -------------------------------------------------------- Wi-Fi  observe */
 
 scan_band_t scan_band_from_channel(uint8_t channel)

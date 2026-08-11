@@ -48,6 +48,14 @@ static lv_obj_t  *s_count;
 static lv_obj_t  *s_sheet;          /* sort sheet, lives on the top layer */
 static lv_timer_t *s_tick;
 static scan_sort_t s_sort = SCAN_SORT_SIGNAL;
+/* Not persisted, on purpose. A filter is a way of looking at the room you are
+ * standing in; coming back tomorrow to a list that is hiding things because of
+ * a switch flicked last week is how somebody concludes the scanner is broken. */
+static scan_filter_t s_filter;
+static lv_obj_t   *s_filter_btn;
+/* Declared here rather than with the row table below: the filter sheet has to
+ * force a reorder the moment a switch moves, and it is defined above it. */
+static bool        s_need_reorder;
 static bool       s_was_wide;
 
 /* The device the detail view is showing. An index would be wrong: the table is
@@ -61,6 +69,10 @@ static lv_timer_t *s_gatt_tick;
 
 
 static void sync_list(lv_obj_t *parent);
+static void refresh(void);
+static void sheet_close(void);
+static void sheet_cancel(lv_event_t *ev);
+static void filter_btn_paint(void);
 static void reorder_list(lv_obj_t *parent, uint32_t now_ms, bool force);
 
 /* ----------------------------------------------------------- formatting */
@@ -805,11 +817,10 @@ static void sheet_cancel(lv_event_t *ev)
     sheet_close();
 }
 
-static void sort_open(lv_event_t *ev)
+/* The overlay both sheets share: dimmed backdrop, bottom card, heading. Was
+ * inline in sort_open until a second sheet needed exactly the same thing. */
+static lv_obj_t *sheet_shell(const char *heading)
 {
-    LV_UNUSED(ev);
-    if (s_sheet) return;
-
     s_sheet = lv_obj_create(lv_layer_top());
     /* The layer-top trap, APP-PATTERN §3: nothing parented here inherits the
      * theme font, so "Último avistamiento" would come out as boxes. */
@@ -835,10 +846,99 @@ static void sort_open(lv_event_t *ev)
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
 
     lv_obj_t *h = lv_label_create(card);
-    lv_label_set_text(h, T(T_SORT));
+    lv_label_set_text(h, heading);
     lv_obj_set_style_text_color(h, lv_color_hex(0x6b7480), LV_PART_MAIN);
     lv_obj_set_style_pad_all(h, 12, LV_PART_MAIN);
     lv_obj_set_style_align(h, LV_ALIGN_CENTER, LV_PART_MAIN);
+    return card;
+}
+
+/* The button says whether anything is hidden. A filter you cannot see is on is
+ * the same bug as an empty list with no explanation. */
+static void filter_btn_paint(void)
+{
+    if (!s_filter_btn) return;
+    lv_obj_t *l = lv_obj_get_child(s_filter_btn, 0);
+    if (l) lv_obj_set_style_text_color(
+               l, lv_color_hex(scan_filter_any(&s_filter) ? 0xf0b849 : 0x4c8dff),
+               LV_PART_MAIN);
+}
+
+/* --- the filter sheet ---------------------------------------------------- */
+
+static void filter_toggled(lv_event_t *ev)
+{
+    bool *flag = (bool *)lv_event_get_user_data(ev);
+    *flag = lv_obj_has_state(lv_event_get_target(ev), LV_STATE_CHECKED);
+    /* Rows appear and disappear, so the order has to be redone now rather than
+     * at the next five-second tick — otherwise the list sits visibly wrong for
+     * several seconds after every switch. */
+    s_need_reorder = true;
+    refresh();
+    filter_btn_paint();
+}
+
+static void filter_clear(lv_event_t *ev)
+{
+    LV_UNUSED(ev);
+    memset(&s_filter, 0, sizeof s_filter);
+    s_need_reorder = true;
+    sheet_close();
+    refresh();
+    filter_btn_paint();
+}
+
+static void filter_row(lv_obj_t *parent, const char *label, bool *flag)
+{
+    lv_obj_t *row = lv_obj_create(parent);
+    lv_obj_set_width(row, LV_PCT(100));
+    lv_obj_set_height(row, 52);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(row, 14, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(row, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t *l = lv_label_create(row);
+    lv_label_set_text(l, label);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+    lv_obj_t *sw = lv_switch_create(row);
+    if (*flag) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(sw, filter_toggled, LV_EVENT_VALUE_CHANGED, flag);
+}
+
+static void filter_open(lv_event_t *ev)
+{
+    LV_UNUSED(ev);
+    if (s_sheet) return;
+    lv_obj_t *card = sheet_shell(T(T_FILTER));
+
+    filter_row(card, T(T_F_NAMED), &s_filter.named);
+    filter_row(card, T(T_F_CONN),  &s_filter.connectable);
+    filter_row(card, T(T_F_NEAR),  &s_filter.near);
+    filter_row(card, T(T_F_IDENT), &s_filter.identified);
+
+    lv_obj_t *c = lv_button_create(card);
+    lv_obj_set_width(c, LV_PCT(100));
+    lv_obj_set_height(c, 52);
+    lv_obj_set_style_bg_opa(c, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(c, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(c, filter_clear, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *cl = lv_label_create(c);
+    lv_label_set_text(cl, T(T_F_CLEAR));
+    lv_obj_set_style_text_color(cl, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_center(cl);
+}
+
+static void sort_open(lv_event_t *ev)
+{
+    LV_UNUSED(ev);
+    if (s_sheet) return;
+    lv_obj_t *card = sheet_shell(T(T_SORT));
 
     sheet_item(card, T(T_BY_SIGNAL), SCAN_SORT_SIGNAL,    s_sort == SCAN_SORT_SIGNAL);
     sheet_item(card, T(T_BY_NAME),   SCAN_SORT_NAME,      s_sort == SCAN_SORT_NAME);
@@ -871,8 +971,9 @@ typedef struct {
 static row_t    s_rows[SCAN_DEV_MAX];
 static size_t   s_row_n;
 static lv_obj_t *s_empty;
-static uint32_t  s_last_reorder_ms;
-static bool      s_need_reorder;   /* the first pass must sort, whatever the clock says */
+static uint32_t  s_last_reorder_ms;   /* s_need_reorder is up top: the first pass
+                                       * must sort whatever the clock says, and the
+                                       * filter sheet sets it too */
 
 /* Fill in one row's labels from the table entry. Text only — nothing is
  * created, moved or destroyed here, which is the whole point. */
@@ -970,7 +1071,16 @@ static row_t *row_find(const uint8_t addr[6])
 
 static void empty_show(lv_obj_t *parent, bool show)
 {
+    /* Rebuilt when the REASON changes, not only when it appears: the text
+     * differs between the two empties and a cached box would keep the wrong
+     * one. */
+    static bool s_empty_filtered;
+    if (show && s_empty && s_empty_filtered != scan_filter_any(&s_filter)) {
+        lv_obj_delete(s_empty);
+        s_empty = NULL;
+    }
     if (show && !s_empty) {
+        s_empty_filtered = scan_filter_any(&s_filter);
         s_empty = lv_obj_create(parent);
         lv_obj_set_width(s_empty, LV_PCT(100));
         lv_obj_set_height(s_empty, LV_SIZE_CONTENT);
@@ -980,11 +1090,24 @@ static void empty_show(lv_obj_t *parent, bool show)
         lv_obj_remove_flag(s_empty, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_flex_flow(s_empty, LV_FLEX_FLOW_COLUMN);
 
+        /* "Nothing yet" and "nothing passes your filter" are different
+         * situations and only one of them is about the radio. Showing the
+         * first when the second is true is how a filter gets mistaken for a
+         * dead scanner. */
+        const bool filtered = scan_filter_any(&s_filter);
+        const int heard = (int)svc_scan_devices()->n;
+        char fbuf[128];
+
         lv_obj_t *a = lv_label_create(s_empty);
-        lv_label_set_text(a, T(T_EMPTY));
+        lv_label_set_text(a, filtered ? T(T_EMPTY_FILT) : T(T_EMPTY));
         lv_obj_set_style_text_color(a, lv_color_hex(0x8a949e), LV_PART_MAIN);
         lv_obj_t *b = lv_label_create(s_empty);
-        lv_label_set_text(b, T(T_EMPTY_HINT));
+        if (filtered) {
+            snprintf(fbuf, sizeof fbuf, T(T_EMPTY_FILT_HINT), heard);
+            lv_label_set_text(b, fbuf);
+        } else {
+            lv_label_set_text(b, T(T_EMPTY_HINT));
+        }
         lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(b, LV_PCT(100));
         lv_obj_set_style_text_color(b, lv_color_hex(0x6b7480), LV_PART_MAIN);
@@ -1000,12 +1123,17 @@ static void empty_show(lv_obj_t *parent, bool show)
 static void sync_list(lv_obj_t *parent)
 {
     const scan_dev_table_t *t = svc_scan_devices();
-    empty_show(parent, t->n == 0);
+    empty_show(parent, scan_dev_count_passing(t, &s_filter) == 0);
 
     for (size_t i = 0; i < s_row_n; i++) s_rows[i].live = false;
 
     for (size_t i = 0; i < t->n && i < SCAN_DEV_MAX; i++) {
         const scan_dev_t *d = &t->e[i];
+        /* Filtered out: leave it un-live, and the sweep below deletes its row.
+         * Not hidden with a flag — a hidden row still takes part in the flex
+         * layout's bookkeeping and in the reorder's index arithmetic, and that
+         * is two chances to be subtly wrong for no gain. */
+        if (!scan_dev_passes(d, &s_filter)) continue;
         row_t *r = row_find(d->addr);
         if (!r && s_row_n < SCAN_DEV_MAX) {
             r = &s_rows[s_row_n++];
@@ -1044,18 +1172,27 @@ static void reorder_list(lv_obj_t *parent, uint32_t now_ms, bool force)
 
     /* If the order already matches there is nothing to do — the common case,
      * and skipping it keeps the scroll perfectly still. */
+    /* Child index and table index are NOT the same once a filter is on: the
+     * table still holds everything, the list holds what passed. Walking the
+     * table and moving to index i would leave gaps and put rows in an order
+     * that matches nothing. */
     bool same = true;
-    for (size_t i = 0; i < t->n && i < s_row_n; i++) {
-        lv_obj_t *at = lv_obj_get_child(parent, (int32_t)i);
+    int32_t at_i = 0;
+    for (size_t i = 0; i < t->n; i++) {
+        if (!scan_dev_passes(&t->e[i], &s_filter)) continue;
         row_t *r = row_find(t->e[i].addr);
-        if (!r || r->row != at) { same = false; break; }
+        if (!r) continue;
+        if (r->row != lv_obj_get_child(parent, at_i)) { same = false; break; }
+        at_i++;
     }
     if (same) { s_last_reorder_ms = now_ms; return; }
 
     int32_t keep = lv_obj_get_scroll_y(parent);
-    for (size_t i = 0; i < t->n && i < s_row_n; i++) {
+    at_i = 0;
+    for (size_t i = 0; i < t->n; i++) {
+        if (!scan_dev_passes(&t->e[i], &s_filter)) continue;
         row_t *r = row_find(t->e[i].addr);
-        if (r) lv_obj_move_to_index(r->row, (int32_t)i);
+        if (r) lv_obj_move_to_index(r->row, at_i++);
     }
     lv_obj_scroll_to_y(parent, keep, LV_ANIM_OFF);
     s_last_reorder_ms = now_ms;
@@ -1075,8 +1212,16 @@ static void refresh(void)
     svc_scan_poll(lv_tick_get());
     svc_scan_sort_devices(s_sort);
 
-    char buf[48];
-    snprintf(buf, sizeof buf, T(T_COUNT_FMT), (int)svc_scan_devices()->n);
+    char buf[64];
+    const scan_dev_table_t *dt = svc_scan_devices();
+    /* "8 of 24" whenever a filter is on. A bare "8" would be a lie of omission:
+     * the point of the count is to know how busy the room is, and a filter must
+     * never make the room look emptier than it is. */
+    if (scan_filter_any(&s_filter))
+        snprintf(buf, sizeof buf, T(T_COUNT_FILT_FMT),
+                 (int)scan_dev_count_passing(dt, &s_filter), (int)dt->n);
+    else
+        snprintf(buf, sizeof buf, T(T_COUNT_FMT), (int)dt->n);
     if (s_count) {
         char line[80];
         snprintf(line, sizeof line, "%s · %s", buf,
@@ -1116,6 +1261,17 @@ static void build_face(lv_obj_t *root)
     lv_label_set_text(s_count, "");
     lv_obj_set_style_text_color(s_count, lv_color_hex(0x8a949e), LV_PART_MAIN);
 
+    s_filter_btn = lv_button_create(bar);
+    lv_obj_set_height(s_filter_btn, 32);
+    lv_obj_set_style_bg_opa(s_filter_btn, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s_filter_btn, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(s_filter_btn, 6, LV_PART_MAIN);
+    lv_obj_add_event_cb(s_filter_btn, filter_open, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *fl = lv_label_create(s_filter_btn);
+    lv_label_set_text(fl, T(T_FILTER));
+    lv_obj_center(fl);
+    filter_btn_paint();
+
     lv_obj_t *sb = lv_button_create(bar);
     lv_obj_set_height(sb, 32);
     lv_obj_set_style_bg_opa(sb, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -1150,7 +1306,7 @@ static void on_resize(lv_event_t *ev)
     s_was_wide = wide;
     sheet_close();
     lv_obj_clean(s_root);
-    s_list = NULL; s_count = NULL;
+    s_list = NULL; s_count = NULL; s_filter_btn = NULL;
     rows_reset();
     build_face(s_root);
 }
@@ -1175,7 +1331,7 @@ static void on_destroy(void)
     if (s_gatt_tick) { lv_timer_delete(s_gatt_tick); s_gatt_tick = NULL; }
     svc_gatt_cancel();      /* never let a link outlive the app */
     rows_reset();
-    s_root = NULL; s_list = NULL; s_count = NULL;
+    s_root = NULL; s_list = NULL; s_count = NULL; s_filter_btn = NULL;
 }
 
 /* Coming back from the detail view: os_view_pop does not re-run on_create, so

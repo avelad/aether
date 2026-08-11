@@ -198,6 +198,67 @@ static void test_payload_kept(void)
     CHECK(!t.e[2].has_apple_type, "nor a Continuity type");
 }
 
+/* Filters. Every one has to be derivable from what an advertisement offers, and
+ * the interesting assertions here are the ones that prove a filter does NOT
+ * quietly hide something it has no business hiding. */
+static void test_filters(void)
+{
+    printf("filters:\n");
+    scan_dev_table_t t;
+    scan_dev_reset(&t);
+
+    ble_adv_t named = {0};
+    named.has_name = true;
+    named.name_complete = true;
+    snprintf(named.name, sizeof named.name, "Polar H10");
+    named.kind = BLE_KIND_UNKNOWN;
+
+    ble_adv_t beacon = {0};
+    beacon.kind = BLE_KIND_IBEACON;
+
+    const uint8_t a[6] = {1,1,1,1,1,1};   /* named, connectable, strong, unknown */
+    const uint8_t b[6] = {2,2,2,2,2,2};   /* anonymous, not connectable, weak, iBeacon */
+    const uint8_t c[6] = {3,3,3,3,3,3};   /* nothing at all */
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -40, true,  &named,  1.0f, 100);
+    scan_dev_observe(&t, b, SCAN_ADDR_PUBLIC, -88, false, &beacon, 1.0f, 100);
+    scan_dev_observe(&t, c, SCAN_ADDR_PUBLIC, -60, true,  NULL,    1.0f, 100);
+
+    const scan_filter_t none = {0};
+    CHECK(!scan_filter_any(&none), "an empty filter is not a filter");
+    ieq((long)scan_dev_count_passing(&t, &none), 3, "and passes everything");
+    ieq((long)scan_dev_count_passing(&t, NULL), 3, "as does no filter at all");
+
+    const scan_filter_t f_named = {.named = true};
+    ieq((long)scan_dev_count_passing(&t, &f_named), 1, "only the named one");
+
+    const scan_filter_t f_conn = {.connectable = true};
+    ieq((long)scan_dev_count_passing(&t, &f_conn), 2, "the two connectable ones");
+
+    const scan_filter_t f_near = {.near = true};
+    ieq((long)scan_dev_count_passing(&t, &f_near), 2, "-40 and -60 are near, -88 is not");
+
+    const scan_filter_t f_ident = {.identified = true};
+    ieq((long)scan_dev_count_passing(&t, &f_ident), 1, "only the iBeacon was identified");
+
+    /* Combined, and the combination is AND: a device must satisfy all of them.
+     * The beacon is identified but neither named nor connectable. */
+    const scan_filter_t both = {.identified = true, .connectable = true};
+    ieq((long)scan_dev_count_passing(&t, &both), 0, "filters combine with AND, not OR");
+
+    /* The EMA, not the last sample. A device sitting on the boundary must not
+     * blink in and out of the list as the signal wanders a dB — which is the
+     * whole reason the table smooths at all. */
+    scan_dev_reset(&t);
+    const uint8_t d[6] = {4,4,4,4,4,4};
+    scan_dev_observe(&t, d, SCAN_ADDR_PUBLIC, -60, true, NULL, 0.25f, 100);
+    scan_dev_observe(&t, d, SCAN_ADDR_PUBLIC, -95, true, NULL, 0.25f, 200);
+    CHECK(t.e[0].rssi_last < SCAN_NEAR_DBM, "the raw sample dropped below the line");
+    CHECK(scan_dev_passes(&t.e[0], &f_near),
+          "but one bad sample does not drop it out of the near list");
+
+    CHECK(!scan_dev_passes(NULL, &none), "a NULL device passes nothing");
+}
+
 static void test_tx_reference(void)
 {
     printf("Beacon reference power\n");
@@ -714,6 +775,7 @@ int main(void)
     test_smoothing_and_fields();
     test_eddystone_rotation();
     test_payload_kept();
+    test_filters();
     test_tx_reference();
     test_ageing();
     test_clock_rollover();

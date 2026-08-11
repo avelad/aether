@@ -171,6 +171,40 @@ typedef struct {
     uint32_t   dropped;           /* sightings refused because the table was full */
 } scan_dev_table_t;
 
+/* ------------------------------------------------------------------ filters
+ *
+ * A street produces dozens of rows and most of them are one anonymous
+ * randomised address advertising once. Filtering is what makes the list
+ * readable — but every one of these has to be derivable from what an
+ * advertisement ACTUALLY offers, or it is a promise the radio cannot keep.
+ *
+ * PHASE5-ANALYSIS §11 is explicit that connectable-versus-not is the only
+ * filter the advertisement itself gives us. The other three are filters on what
+ * we managed to learn, which is a different claim and is why they are named for
+ * knowledge ("has a name", "we identified it") rather than for the device.
+ *
+ * Kept here, next to the table, so it is host-tested rather than living in an
+ * LVGL callback where the only way to check it is to look at a screen. */
+#define SCAN_NEAR_DBM  (-70)      /* about a room away; see scan_distance_m() */
+
+typedef struct {
+    bool named;         /* it told us a name */
+    bool connectable;   /* it will accept a connection */
+    bool near;          /* smoothed RSSI at or above SCAN_NEAR_DBM */
+    bool identified;    /* we recognised the format — kind != UNKNOWN */
+} scan_filter_t;
+
+/* True when `d` survives `f`. A filter with nothing set passes everything, so
+ * "no filter" needs no special case at the call site. */
+bool scan_dev_passes(const scan_dev_t *d, const scan_filter_t *f);
+
+/* How many entries pass — for the "8 of 24" line, which is the thing that stops
+ * a filter from quietly looking like an empty room. */
+size_t scan_dev_count_passing(const scan_dev_table_t *t, const scan_filter_t *f);
+
+/* True when any field is set. */
+bool scan_filter_any(const scan_filter_t *f);
+
 /* --------------------------------------------------------- Wi-Fi networks */
 
 #define SCAN_SSID_MAX 33          /* 32 octets plus the terminator */
