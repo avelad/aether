@@ -11,6 +11,7 @@
  * and dragging is also how a long note is scrolled — they cannot both be the
  * default, so the mode makes which one is active visible.
  */
+#include "os_storage.h"
 #include "app_notes.h"
 
 #include <dirent.h>
@@ -77,8 +78,7 @@ static void show_list(void);
 
 static void ensure_dir(void)
 {
-    struct stat st;
-    if (stat(NOTES_DIR, &st) != 0) mkdir(NOTES_DIR, 0777);
+    os_storage_ensure(NOTES_DIR);
 }
 
 static void note_path(const char *name, char *out, size_t n)

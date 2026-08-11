@@ -1,3 +1,4 @@
+#include "os_storage.h"
 #include "os_screenshot.h"
 
 #include <stdio.h>
@@ -101,7 +102,7 @@ static void capture(lv_timer_t *t)
         size_t   jpg_len = 0;
         if (board_jpeg_encode_rgb565(buf->data, buf->header.w, buf->header.h,
                                      SHOT_Q, &jpg, &jpg_len) && jpg) {
-            mkdir(DCIM_DIR, 0777);
+            os_storage_ensure(DCIM_DIR);
             time_t now = time(NULL);
             struct tm tm;
             localtime_r(&now, &tm);

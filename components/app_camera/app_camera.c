@@ -12,6 +12,7 @@
  * timer would drop every third frame. Nothing it finds is ever acted on -- it
  * raises a banner, and what happens next is a tap.
  */
+#include "os_storage.h"
 #include "app_camera.h"
 
 #include <stdio.h>
@@ -287,7 +288,7 @@ static void shutter_cb(lv_event_t *e)
     bool ok = board_jpeg_encode_rgb565(shot, w, h, JPEG_Q, &jpg, &jpg_len);
 
     if (ok) {
-        mkdir(DCIM_DIR, 0777);
+        os_storage_ensure(DCIM_DIR);
         time_t now = time(NULL);
         struct tm tm;
         localtime_r(&now, &tm);

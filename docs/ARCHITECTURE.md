@@ -411,19 +411,37 @@ deep sleep.
 
 ### 7.4 Storage (`os_storage`) — SD layout
 
+**The names below are the ones in `os_storage.h`, and that header is the only
+place they are written down.** This section described `captures/` and `mesh/`
+for months while the code wrote `DCIM/` and `Meshtastic/` — the layout was
+twelve string literals scattered across as many components, so there was nothing
+to keep the document and the card in step. There is now.
+
 ```
 /sdcard/
 ├── maps/{z}/{x}/{y}.jpg    slippy-map tiles — JPEG (HW-decoded on the P4; chosen for speed +
 │                           size). PNG works but decodes in software; raw RGB565 is an option
 │                           for zero-decode panning at ~128 KB/tile.
-├── captures/               camera photos (JPEG)
+├── DCIM/                   camera photos and screenshots (JPEG/PNG)
 ├── recordings/             voice memos (WAV, mono PCM)
-├── mesh/                    message log + NodeDB cache
-├── rid/rid_log.csv         Remote ID detections
-├── nfc/                     saved NFC dumps            (AIR)
-├── ir/                      saved IR code sets         (AIR)
-└── config/                 optional settings backups
+├── notes/                  plain-text notes
+├── Music/                  audio the Music app plays
+├── Meshtastic/             message log + node database
+├── nfc/                    saved NFC dumps            (AIR, not built)
+└── ir/                     saved IR code sets         (AIR, not built)
 ```
+
+**DCIM and Music are capitalised deliberately.** A camera or a music player put
+in front of this card expects those names, and the card is a shared object — it
+is not ours to rename.
+
+`os_storage` also owns the two things every app was doing by hand:
+`os_storage_ensure()` creates a directory and every missing level above it
+(six components had their own `mkdir`, with different rules, and `svc_tiles` had
+grown a private recursive one), and `os_storage_dir_bytes()` walks a directory
+so Settings can say **where** the card went rather than only how much of it is
+gone. Not `os_store` — that is the internal LittleFS partition for what must
+survive a missing card.
 
 ### 7.5 Input & virtual keyboard (`os_input`)
 

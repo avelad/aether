@@ -63,6 +63,7 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/scan_metrics/*.c
                    ${ROOT}/components/scan_table/*.c
                    ${ROOT}/components/ident_cache/*.c
+                   ${ROOT}/components/os_storage/*.c
                    ${ROOT}/components/ble_adv/*.c
                    ${ROOT}/components/rid_table/*.c
                    ${ROOT}/components/vendor_db/*.c

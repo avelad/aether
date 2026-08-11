@@ -7,6 +7,7 @@
  * shared, so recording and playback are mutually exclusive (the UI enforces it).
  * Runtime-gated on board_info()->has_mic.
  */
+#include "os_storage.h"
 #include "aether_font.h"
 #include "app_recorder.h"
 
@@ -109,7 +110,7 @@ static uint8_t           s_rec_buf[CHUNK];
 static void rec_task(void *arg)
 {
     (void)arg;
-    mkdir(REC_DIR, 0777);
+    os_storage_ensure(REC_DIR);
 
     FILE *f = fopen(s_rec_path, "wb");
     if (!f) { s_recording = false; s_rec_task = NULL; vTaskDelete(NULL); return; }

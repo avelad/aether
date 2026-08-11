@@ -1,0 +1,117 @@
+#include "os_storage.h"
+
+#include <dirent.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+
+bool os_storage_ensure(const char *dir)
+{
+    if (dir == NULL || dir[0] == '\0') return false;
+
+    struct stat st;
+    if (stat(dir, &st) == 0) return S_ISDIR(st.st_mode);
+
+    /* Walk the path creating each level. A copy, because the separators are
+     * temporarily overwritten and the caller's string is very often a literal
+     * in read-only memory — writing to that is a crash, not a bug you find
+     * later. */
+    char tmp[256];
+    const size_t n = strlen(dir);
+    if (n == 0 || n >= sizeof tmp) return false;
+    memcpy(tmp, dir, n + 1);
+
+    /* A trailing slash would make the last mkdir() target an empty name. */
+    size_t end = n;
+    while (end > 1 && tmp[end - 1] == '/') tmp[--end] = '\0';
+
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p != '/') continue;
+        *p = '\0';
+        /* Ignoring the result: it fails when the level already exists, which is
+         * the normal case. The final stat is what actually decides. */
+        mkdir(tmp, 0777);
+        *p = '/';
+    }
+    mkdir(tmp, 0777);
+
+    return stat(tmp, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+bool os_storage_ensure_parent(const char *file_path)
+{
+    if (file_path == NULL) return false;
+    const char *slash = strrchr(file_path, '/');
+    /* No slash means a bare filename with no directory to make, and a leading
+     * slash at position 0 means the root, which always exists. Both are "the
+     * parent is there", not a failure. */
+    if (slash == NULL || slash == file_path) return true;
+
+    char dir[256];
+    const size_t n = (size_t)(slash - file_path);
+    if (n >= sizeof dir) return false;
+    memcpy(dir, file_path, n);
+    dir[n] = '\0';
+    return os_storage_ensure(dir);
+}
+
+size_t os_storage_dir_bytes(const char *dir, int *files_out)
+{
+    if (files_out) *files_out = 0;
+    if (dir == NULL) return 0;
+
+    DIR *d = opendir(dir);
+    if (d == NULL) return 0;          /* absent or no card: nothing here */
+
+    size_t total = 0;
+    int    files = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+
+        char path[512];
+        const int n = snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        if (n < 0 || (size_t)n >= sizeof path) continue;   /* too deep to reach */
+
+        struct stat st;
+        if (stat(path, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            int sub = 0;
+            total += os_storage_dir_bytes(path, &sub);
+            files += sub;
+        } else {
+            total += (size_t)st.st_size;
+            files++;
+        }
+    }
+    closedir(d);
+    if (files_out) *files_out = files;
+    return total;
+}
+
+void os_storage_format_bytes(size_t bytes, char *out, size_t cap)
+{
+    if (out == NULL || cap == 0) return;
+    /* One decimal from a megabyte up, none below: "1,4 MB" is a useful number
+     * and "18,3 kB" is noise. Integer arithmetic — the tenth is computed
+     * separately rather than trusting a float to round a size that can be
+     * several gigabytes. */
+    if (bytes >= 1024u * 1024u) {
+        const size_t unit = (bytes >= 1024u * 1024u * 1024u)
+                          ? 1024u * 1024u * 1024u : 1024u * 1024u;
+        const char *suffix = (unit == 1024u * 1024u) ? "MB" : "GB";
+        size_t whole = bytes / unit;
+        /* Rounded to nearest, not truncated. Truncation always understates —
+         * 2.7999 GB of tiles would read "2,7 GB", which is a tenth of a
+         * gigabyte the person cannot account for. */
+        size_t tenth = ((bytes % unit) * 10u + unit / 2u) / unit;
+        /* And the carry that rounding creates: 1.97 GB rounds to ten tenths,
+         * which must become 2,0 rather than "1,10". */
+        if (tenth >= 10u) { whole++; tenth = 0; }
+        snprintf(out, cap, "%zu,%zu %s", whole, tenth, suffix);
+    } else if (bytes >= 1024u) {
+        snprintf(out, cap, "%zu kB", bytes / 1024u);
+    } else {
+        snprintf(out, cap, "%zu B", bytes);
+    }
+}

@@ -1,3 +1,4 @@
+#include "os_storage.h"
 #include "os_notes_import.h"
 
 #include <stdio.h>
@@ -17,8 +18,7 @@ bool os_notes_import(const char *text)
 {
     if (!text || !board_sd_mounted()) return false;
 
-    struct stat st;
-    if (stat(NOTES_DIR, &st) != 0) mkdir(NOTES_DIR, 0777);
+    os_storage_ensure(NOTES_DIR);
 
     char path[128];
     snprintf(path, sizeof path, "%s/%lld.txt", NOTES_DIR, (long long)time(NULL));

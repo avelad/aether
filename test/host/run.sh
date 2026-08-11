@@ -218,6 +218,14 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    -o /tmp/aether_meshrouter_test -lm
 /tmp/aether_meshrouter_test
 
+# The microSD helper. Against a real temporary directory, because what it does
+# to a filesystem is the whole component and a mock would test the mock.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -I components/os_storage/include \
+   test/host/test_os_storage.c components/os_storage/os_storage.c \
+   -o /tmp/aether_storage_test -lm
+/tmp/aether_storage_test
+
 # The identity cache. os_store is stubbed: the table and the file format are
 # what is under test, and they are pure.
 cat > /tmp/aether_store_stub.c <<'STUB'

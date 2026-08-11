@@ -1,3 +1,4 @@
+#include "os_storage.h"
 #include "svc_tiles.h"
 
 #include <stdio.h>
@@ -178,17 +179,6 @@ int svc_tiles_retain_zoom(int z_lo, int z_hi)
 
 /* --- fetching --- */
 
-static void mkdir_p(const char *path)
-{
-    char tmp[320];
-    strlcpy(tmp, path, sizeof(tmp));
-    for (char *p = tmp + 1; *p; p++) {
-        if (*p != '/') continue;
-        *p = '\0';
-        mkdir(tmp, 0777);
-        *p = '/';
-    }
-}
 
 /* Substitute {z} {x} {y} {apikey} into the template. */
 static void build_url(const job_t *j, char *out, size_t cap)
@@ -243,7 +233,7 @@ static bool fetch(const job_t *j)
         esp_http_client_fetch_headers(c);
         int status = esp_http_client_get_status_code(c);
         if (status == 200) {
-            mkdir_p(path);
+            os_storage_ensure(path);
             FILE *f = fopen(tmp, "wb");
             if (f) {
                 int total = 0;

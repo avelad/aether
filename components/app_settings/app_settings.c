@@ -26,6 +26,7 @@
 #include "os_i18n.h"
 #include "app_contacts.h"
 #include "os_haptic.h"
+#include "os_storage.h"
 #include "os_store.h"
 #include "svc_calendar.h"
 #include "os_input.h"
@@ -1050,6 +1051,30 @@ static void storage_detail(lv_obj_t *root)
     lv_obj_set_style_bg_color(bar, lv_color_hex(0x2f9e44), LV_PART_INDICATOR);
     lv_bar_set_range(bar, 0, 100);
     lv_bar_set_value(bar, total ? (int32_t)(((total - freeb) * 100) / total) : 0, LV_ANIM_OFF);
+
+    /* WHERE it went, not just how much. "3,1 GB used" is a number nobody can
+     * act on; "Mapas 2,8 GB" is the one line that tells somebody what to
+     * delete. Walked when the screen opens and never on a tick — a tile cache
+     * is thousands of files and this is not free. */
+    settings_group_head(root, settings_d(D_SD_BREAKDOWN));
+    lv_obj_t *bc = settings_card(root);
+    static const struct { int id; const char *dir; } WHERE[] = {
+        {D_SD_TILES,  OS_SD_MAPS},
+        {D_SD_PHOTOS, OS_SD_DCIM},
+        {D_SD_MUSIC,  OS_SD_MUSIC},
+        {D_SD_RECS,   OS_SD_RECORDINGS},
+        {D_SD_MESH,   OS_SD_MESH},
+        {D_SD_NOTES,  OS_SD_NOTES},
+    };
+    for (size_t i = 0; i < sizeof WHERE / sizeof *WHERE; i++) {
+        const size_t b = os_storage_dir_bytes(WHERE[i].dir, NULL);
+        /* A directory that holds nothing is not listed. Six rows of "0 B" on a
+         * fresh card says nothing and hides the one row that matters. */
+        if (b == 0) continue;
+        char sz[32];
+        os_storage_format_bytes(b, sz, sizeof sz);
+        settings_info_row(bc, settings_d(WHERE[i].id), sz);
+    }
 
     /* Whether this device can name a vendor at all. The tables are not part of
      * the firmware, so "no vendor shown" has two causes — unlisted block, or no
