@@ -160,6 +160,20 @@ typedef struct {
     bool      has_apple_type;
     uint8_t   apple_type;         /* BLE_APPLE_* */
 
+    /* The 16-bit service UUIDs it advertised. A MENU, NOT THE FOOD
+     * (PHASE5-ANALYSIS §11.8): 0x180A here means "I have a Device Information
+     * Service", not one byte of its contents — those are characteristic values
+     * and only exist behind a connection.
+     *
+     * `uuid16_complete` is why the list is kept at all rather than summarised.
+     * AD type 0x02 is literally named "incomplete list": 31 bytes is not enough
+     * and devices drop entries, so an absent UUID proves nothing. A screen that
+     * does not say which kind of list this was invites exactly that wrong
+     * conclusion. */
+    uint16_t  uuid16[BLE_ADV_UUID16_MAX];
+    uint8_t   uuid16_count;
+    bool      uuid16_complete;
+
     uint32_t  first_seen_ms;
     uint32_t  last_seen_ms;
     uint32_t  sightings;          /* how many advertisements folded in here */

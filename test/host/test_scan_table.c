@@ -259,6 +259,71 @@ static void test_filters(void)
     CHECK(!scan_dev_passes(NULL, &none), "a NULL device passes nothing");
 }
 
+/* Advertised services. The list is a menu, and the interesting behaviour is how
+ * two advertisements from one device combine — because a device alternates
+ * between frames and last-wins would blank the list every other time. */
+static void test_services(void)
+{
+    printf("services:\n");
+    scan_dev_table_t t;
+    scan_dev_reset(&t);
+    const uint8_t a[6] = {5,5,5,5,5,5};
+
+    /* First frame: an INCOMPLETE list, which is what a busy 31 bytes produces. */
+    ble_adv_t f1 = {0};
+    f1.uuid16_count = 2;
+    f1.uuid16[0] = 0x180D;              /* Heart Rate */
+    f1.uuid16[1] = 0x180A;              /* Device Information */
+    f1.uuid16_complete = false;
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -60, true, &f1, 1.0f, 100);
+
+    ieq(t.e[0].uuid16_count, 2, "two services from the first frame");
+    CHECK(!t.e[0].uuid16_complete, "and the list is marked incomplete");
+
+    /* Second frame: the name and nothing else. The services must survive. */
+    ble_adv_t f2 = {0};
+    f2.has_name = true; f2.name_complete = true;
+    snprintf(f2.name, sizeof f2.name, "Polar H10");
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -60, true, &f2, 1.0f, 200);
+    ieq(t.e[0].uuid16_count, 2, "a frame carrying no services did not blank them");
+
+    /* Third frame: a repeat plus one new. Merged, not duplicated. */
+    ble_adv_t f3 = {0};
+    f3.uuid16_count = 2;
+    f3.uuid16[0] = 0x180D;              /* already known */
+    f3.uuid16[1] = 0x180F;              /* Battery -- the one §11.8 says gets dropped */
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -60, true, &f3, 1.0f, 300);
+    ieq(t.e[0].uuid16_count, 3, "the new one was added, the repeat was not");
+
+    /* A COMPLETE list supersedes: it is authoritative, where the others were
+     * whatever fitted. */
+    ble_adv_t f4 = {0};
+    f4.uuid16_count = 1;
+    f4.uuid16[0] = 0x1812;              /* HID, and nothing else */
+    f4.uuid16_complete = true;
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -60, true, &f4, 1.0f, 400);
+    ieq(t.e[0].uuid16_count, 1, "a complete list replaces the accumulated guesses");
+    ieq(t.e[0].uuid16[0], 0x1812, "with what it actually said");
+    CHECK(t.e[0].uuid16_complete, "and the list is now complete");
+
+    /* More services than the table can hold must not run off the end. */
+    scan_dev_reset(&t);
+    ble_adv_t big = {0};
+    big.uuid16_count = BLE_ADV_UUID16_MAX;
+    for (int i = 0; i < BLE_ADV_UUID16_MAX; i++) big.uuid16[i] = (uint16_t)(0x1800 + i);
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -60, true, &big, 1.0f, 100);
+    ble_adv_t more = {0};
+    more.uuid16_count = 2;
+    more.uuid16[0] = 0xFE59; more.uuid16[1] = 0xFEAA;
+    scan_dev_observe(&t, a, SCAN_ADDR_PUBLIC, -60, true, &more, 1.0f, 200);
+    ieq(t.e[0].uuid16_count, BLE_ADV_UUID16_MAX, "the list stops at its capacity");
+
+    /* The names, since the screen shows those rather than hex where it can. */
+    seq(ble_svc_name(0x180D), "Heart Rate", "a named service");
+    seq(ble_svc_name(0x180A), "Device Information", "another");
+    CHECK(ble_svc_name(0x1234) == NULL, "an unnamed one returns NULL, not a guess");
+}
+
 static void test_tx_reference(void)
 {
     printf("Beacon reference power\n");
@@ -775,6 +840,7 @@ int main(void)
     test_smoothing_and_fields();
     test_eddystone_rotation();
     test_payload_kept();
+    test_services();
     test_filters();
     test_tx_reference();
     test_ageing();

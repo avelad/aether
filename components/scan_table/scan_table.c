@@ -157,6 +157,25 @@ scan_dev_t *scan_dev_observe(scan_dev_table_t *t,
             e->tlm_uptime_s = adv->eddy_uptime_s;
             e->has_tlm = true;
         }
+        /* Services, merged rather than replaced. A device alternates between
+         * advertisements — one carrying the name, another the service list —
+         * so last-wins would blank the list on every other frame. A COMPLETE
+         * list is authoritative and replaces; an incomplete one only ever
+         * adds. */
+        if (adv->uuid16_count > 0) {
+            if (adv->uuid16_complete && !e->uuid16_complete) {
+                e->uuid16_count = 0;      /* the real list supersedes guesses */
+                e->uuid16_complete = true;
+            }
+            for (uint8_t i = 0; i < adv->uuid16_count; i++) {
+                bool seen = false;
+                for (uint8_t j = 0; j < e->uuid16_count; j++)
+                    if (e->uuid16[j] == adv->uuid16[i]) { seen = true; break; }
+                if (!seen && e->uuid16_count < BLE_ADV_UUID16_MAX)
+                    e->uuid16[e->uuid16_count++] = adv->uuid16[i];
+            }
+        }
+
         if (adv->kind == BLE_KIND_APPLE_CONTINUITY || adv->kind == BLE_KIND_APPLE_FINDMY) {
             e->apple_type = adv->apple_type;
             e->has_apple_type = true;

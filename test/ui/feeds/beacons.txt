@@ -1,18 +1,21 @@
-# Beacons, for looking at what the device table now keeps.
+# Beacons and the shapes a detail screen has to survive.
 #
-# Real AD structures, not a shortcut: svc_scan runs these through the same
-# ble_adv_parse the firmware uses, so what reaches the screen went through the
-# whole path. Hand-assembled from the iBeacon and Eddystone specifications.
+# Real AD structures run through the same ble_adv_parse the firmware uses.
+# TAB-separated: B <addr> <rssi> <connectable> <hex>
 #
-# TAB-separated, like every other feed here: B <addr> <rssi> <connectable> <hex>
-#
-# 1. iBeacon. 1A FF <4C00 Apple> 02 15 <16-byte UUID> <major> <minor> <tx@1m>
-#    UUID F0F1..FF, major 42, minor 7, measured power -59 dBm (0xC5).
-# 2. Eddystone-URL, then 3. Eddystone-TLM from the SAME address -- which is how
-#    Eddystone actually behaves, and the case the device table had to stop
-#    losing. 0303AAFE is the service UUID list, 16 is service data.
-#    URL: frame 0x10, tx@0m -10, scheme 0x03 (https://), "example", 0x00 (.com/)
-#    TLM: frame 0x20, vbatt 2900 mV, temp 21.5 C, adv count 1000, 9000 s up.
+# 1. A sensor -- PHASE5-ANALYSIS section 11.8's worked example byte for byte:
+#    flags, an incomplete UUID list (Heart Rate + Device Information), the
+#    complete local name "Polar H10", TX power -12.
+# 2. The "mudo" example from the same section: flags plus an incomplete list
+#    naming one service and nothing else.
+# 3. Nothing but the mandatory flags. No name, no kind, no service -- which is
+#    what serious equipment usually looks like, and must not read as a fault.
+# 4. iBeacon: UUID F0F1..FF, major 42, minor 7, measured power -59 dBm.
+# 5/6. Eddystone-URL then Eddystone-TLM from the SAME address, which is how
+#    Eddystone behaves and the case the device table had to stop losing.
+B	a0:9e:1a:44:2b:07	-67	1	02010605030d180a180a09506f6c617220483130020af4
+B	c8:11:22:33:44:55	-74	1	02010603020a18
+B	d4:00:00:11:22:33	-81	0	020106
 B	aa:bb:cc:11:22:33	-58	0	1aff4c000215f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff002a0007c5
 B	de:ad:be:ef:00:01	-66	0	0303aafe0e16aafe10f6036578616d706c6500
 B	de:ad:be:ef:00:01	-66	0	0303aafe1116aafe20000b541580000003e800015f90

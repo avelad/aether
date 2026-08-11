@@ -28,6 +28,7 @@
 #include "scan_metrics.h"
 #include "svc_gatt.h"
 #include "svc_scan.h"
+#include "svc_trackers.h"
 #include "vendor_db.h"
 
 /* ------------------------------------------------------------------ i18n */
@@ -611,6 +612,16 @@ static void confirm_open(lv_event_t *ev)
     lv_obj_center(nl);
 }
 
+/* ble_kind_name() is English by contract — its header says screen text goes
+ * through the app's own T(). Only one of the thirteen kinds needs translating:
+ * the rest are brand and protocol names, and "iBeacon" is iBeacon in every
+ * language. UNKNOWN is a sentence about what we failed to work out, and it was
+ * appearing as "Unknown" on a Spanish screen. */
+static const char *kind_label(ble_kind_t k)
+{
+    return (k == BLE_KIND_UNKNOWN) ? T(T_KIND_UNKNOWN) : ble_kind_name(k);
+}
+
 static void detail_create(lv_obj_t *root)
 {
     /* Roots do not scroll unless asked, and this one is far taller than the
@@ -648,9 +659,18 @@ static void detail_create(lv_obj_t *root)
     lv_label_set_text(sub, buf);
     lv_obj_set_style_text_color(sub, lv_color_hex(0x6b7480), LV_PART_MAIN);
 
+    /* A tracker warning goes ABOVE everything. It is the only thing on this
+     * screen that is about the person holding the device rather than about the
+     * device being looked at, and burying it under six rows of signal readings
+     * would be the wrong way round. */
+    if (svc_trackers_is_suspect(d->addr)) {
+        note(root, T(T_TRACKER), 0x2b1416, 0xff9d9d);
+        note(root, T(T_TRACKER_NOTE), 0x1c2128, 0x8a949e);
+    }
+
     /* --- identification: everything here came from the advertisement --- */
     lv_obj_t *g = group(root, T(T_IDENT));
-    kv_row(g, T(T_IDENT), ble_kind_name(d->kind), 0xe6edf3);
+    kv_row(g, T(T_IDENT), kind_label(d->kind), 0xe6edf3);
 
     /* Who made it. Two independent answers, and both are worth having:
      *
@@ -671,6 +691,41 @@ static void detail_create(lv_obj_t *root)
     kv_row(g, T(T_CONNECTABLE), d->connectable ? T(T_YES) : T(T_NO),
            d->connectable ? 0x3fb950 : 0x6b7480);
     kv_row(g, T(T_ADDRESS), addr_type_str(d->addr_type), 0xe6edf3);
+    /* Saying "random" is only half of it. The consequences are that the vendor
+     * lookup above is absent for a reason and that this row will be a different
+     * device tomorrow — both of which are otherwise read as the scanner being
+     * poor rather than the address being private by design. */
+    if (d->addr_type == SCAN_ADDR_RANDOM_STATIC ||
+        d->addr_type == SCAN_ADDR_RANDOM_RESOLVABLE ||
+        d->addr_type == SCAN_ADDR_RANDOM_NONRESOLVABLE)
+        note(root, T(T_RANDOM_NOTE), 0x1c2128, 0x6b7480);
+    /* NOT for SCAN_ADDR_OPAQUE. That is the simulator's CoreBluetooth host
+     * identifier, which is stable rather than rotating — the row above already
+     * says it is not an address, and claiming it will change on its own would
+     * be a different and false statement. */
+
+    /* --- the menu, which is not the food ---------------------------------
+     *
+     * §11.8: a service UUID in an advertisement means "I have this service" and
+     * gives no byte of its contents. Worth showing anyway — it is how you tell
+     * a heart-rate strap from a thermometer without touching the radio — as
+     * long as the screen says what it is and is not. */
+    if (d->uuid16_count > 0) {
+        lv_obj_t *sg = group(root, T(T_ADVERTISED));
+        for (uint8_t i = 0; i < d->uuid16_count; i++) {
+            const char *nm = ble_svc_name(d->uuid16[i]);
+            char id[16];
+            snprintf(id, sizeof id, "0x%04X", d->uuid16[i]);
+            /* The hex is the label and the name is the value, not the other way
+             * round: two unnamed services would otherwise be two rows both
+             * headed with the same placeholder. */
+            kv_row(sg, id, nm ? nm : "", 0xe6edf3);
+        }
+        /* An incomplete list is the norm, not the exception, and saying so is
+         * what stops "no battery service" being read as a fact. */
+        if (!d->uuid16_complete) note(root, T(T_ADV_INCOMPLETE), 0x1c2128, 0x6b7480);
+        note(root, T(T_ADV_MENU), 0x1c2128, 0x6b7480);
+    }
 
     /* --- what we already know about it -----------------------------------
      *
@@ -705,6 +760,16 @@ static void detail_create(lv_obj_t *root)
             kv_row(cg, T(T_BATTERY), buf, cached->battery < 25 ? 0xf0b849 : 0x3fb950);
         }
         note(root, T(T_CACHED_NOTE), 0x1c2128, 0x6b7480);
+    }
+
+    /* A device that gave us a name, a kind, a maker, a service or a payload has
+     * something on this screen. One that gave us none of those looks broken,
+     * and is not: §11.8's third example is seven bytes of flags, and that is
+     * what serious equipment usually looks like. */
+    if (!d->has_name && d->kind == BLE_KIND_UNKNOWN && !d->has_company &&
+        d->uuid16_count == 0 && !d->has_ibeacon && !d->has_url && !d->has_tlm) {
+        note(root, T(T_SILENT), 0x1c2128, 0x8a949e);
+        note(root, T(T_SILENT_NOTE), 0x1c2128, 0x6b7480);
     }
 
     /* --- what it actually said ------------------------------------------
@@ -1041,7 +1106,9 @@ static void row_paint(row_t *r, const scan_dev_t *d)
     lv_label_set_text(r->name, d->has_name ? d->name : addr);
 
     if (d->kind != BLE_KIND_UNKNOWN) {
-        lv_label_set_text(r->tag, ble_kind_name(d->kind));
+        /* The list row shows nothing at all for an unidentified device --
+         * a column of "Sin identificar" would be noise. The detail says it. */
+        lv_label_set_text(r->tag, d->kind == BLE_KIND_UNKNOWN ? "" : ble_kind_name(d->kind));
         lv_obj_remove_flag(r->tag, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_add_flag(r->tag, LV_OBJ_FLAG_HIDDEN);

@@ -323,6 +323,35 @@ const char *ble_apple_type_name(uint8_t type)
     }
 }
 
+const char *ble_svc_name(uint16_t uuid)
+{
+    switch (uuid) {
+    /* The GATT services a passive scan meets over and over. */
+    case 0x1800: return "Generic Access";
+    case 0x1801: return "Generic Attribute";
+    case 0x180A: return "Device Information";
+    case 0x180D: return "Heart Rate";
+    case 0x180F: return "Battery";
+    case 0x1812: return "HID";
+    case 0x1826: return "Fitness Machine";
+    case 0x181A: return "Environmental Sensing";
+    case 0x1809: return "Health Thermometer";
+    case 0x1808: return "Glucose";
+    case 0x1816: return "Cycling Speed";
+    case 0x1818: return "Cycling Power";
+    case 0x1819: return "Location and Navigation";
+    case 0xFE59: return "Nordic DFU";
+    /* And the vendor formats that identify a device rather than a capability;
+     * the constants are already named at the top of the header. */
+    case BLE_SVC_EDDYSTONE: return "Eddystone";
+    case BLE_SVC_FAST_PAIR: return "Google Fast Pair";
+    case BLE_SVC_TILE:      return "Tile";
+    case BLE_SVC_XIAOMI:    return "Xiaomi MiBeacon";
+    case BLE_SVC_FINDMY:    return "Apple Find My";
+    default: return NULL;
+    }
+}
+
 bool ble_kind_has_tx_reference(ble_kind_t k)
 {
     /* iBeacon advertises power at 1 m; Eddystone advertises power at 0 m and

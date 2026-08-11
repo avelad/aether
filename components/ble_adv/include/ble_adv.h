@@ -195,6 +195,14 @@ const char *ble_kind_name(ble_kind_t k);
  * AirDrop in every language, so they do not belong in an i18n catalogue. */
 const char *ble_apple_type_name(uint8_t type);
 
+/* The name of a 16-bit service UUID, or NULL for one we do not name.
+ *
+ * A handful, not the SIG's whole assigned-numbers list — that is a file on the
+ * card (§10.4), and these few are the ones a scanner meets constantly. NULL
+ * rather than a "0x181C" string so the caller decides how to show the unknown
+ * case. Names, not translations: "Heart Rate" is what the SIG calls it. */
+const char *ble_svc_name(uint16_t uuid);
+
 /* True when the kind is a beacon format that broadcasts its own reference power,
  * meaning scan_distance_m() can use a measured value rather than a guess. */
 bool ble_kind_has_tx_reference(ble_kind_t k);
