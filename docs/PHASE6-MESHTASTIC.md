@@ -725,6 +725,8 @@ making:
 - Real Meshtastic has not had this weakness since 2024, so a user comparing us
   to their T-Deck is comparing against something stronger.
 
+**This is phase 6v2 in the ROADMAP, committed rather than wished for**, with PKC as its first item; multi-channel and telemetry ride along because they touch the same code.
+
 The thread screen now says all three, including whose gap it is. **PKC moves out
 of the backlog and becomes the named prerequisite for calling direct messages
 private.** Until it exists, the honest description of this feature is "addressed

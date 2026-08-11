@@ -46,6 +46,7 @@ Phase 7.
 | B1–B4 · Pre-Phase-5 blockers | ✅ done | — |
 | 5 · Remote ID + C6 | 🟠 **half** | The whole co-processor half — see below |
 | 6 · Meshtastic | 🟠 M0, M1, M3, M4, M5 done | Colour emoji OS-wide; protocol stack, configuration, the app and the Maps layer all host-tested and on screen. **M2 (the radio) needs the board**, and M1's gate and M4's sending both wait on it — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
+| 6v2 · Meshtastic v2 | 🔴 **committed, not started** | **PKC direct messages** (X25519 + AES-CCM, firmware 2.5.0's scheme) — until it exists a "direct" message is readable by everyone on the channel. Plus multi-channel and telemetry. [PHASE6 §9.2c](PHASE6-MESHTASTIC.md) |
 | 7 · Hardware integration | ⛔ cannot start | The board |
 | 8 · AIR target | 🟠 unblocked, not started | The vendored driver supports AIR and the target builds; the board, the AIR sensors and the C5 sniffer remain |
 | C1 · Generate QR | ✅ done | — |
@@ -1215,12 +1216,8 @@ it for "connect".
   `app_net` for the screens. Roughly a Contacts-sized tranche; traceroute is the
   part with the edges.
 
-- **Meshtastic PKC direct messages — no longer a nice-to-have.** Firmware 2.5.0 encrypts DMs with
-  the recipient's X25519 public key under AES-CCM; we do the pre-2.5 thing and encrypt them with
-  the CHANNEL key, so on the default channel a direct message is readable by everyone. The app
-  says so on the thread screen, but saying it is not fixing it: until PKC exists, "direct" here
-  means addressed, not private — [PHASE6 §9.2c](PHASE6-MESHTASTIC.md).
-- Meshtastic multi-channel and telemetry (Phase 5 v2).
+- Meshtastic v2 is **no longer backlog** — it is phase 6v2 in the table above, because the DM
+  privacy gap is a correctness problem rather than a feature somebody might want.
 - **Keyboard accessory RF apps:** the physical keyboard itself lands in Phase 1; still backlog are
   the RF apps it unlocks on the base board — **sub-GHz (CC1101)**, **2.4 GHz (nRF24L01)**, and NFC
   via its ST25R3916. Note these RF chips share SPI1 with the SX1262 (LoRa), so bus arbitration is
