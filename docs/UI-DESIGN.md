@@ -153,9 +153,20 @@ spends width, which is the axis with room.
 - **Navigation bar / rail — back and home, 96 × 96 each.** Nothing else. There
   is no recents: `os_app_open()` replaces, there is no multitasking to switch
   between.
-- **Order is preserved through rotation.** In portrait, back is at the left
-  end of the bar and home beside it; in landscape they are at the same end of
-  the rail, so the chrome turns with the device instead of rearranging itself.
+- **Portrait puts them side by side; landscape centres home.** Back is at the
+  left end of the bar and home beside it; in the rail, back stays at the top and
+  **home sits in the middle**. This is a departure from the first version of
+  this line, which said "the same end of the rail" — built, it looked like the
+  chrome had fallen over: two keys stacked at one end of 528 px. Back belongs
+  where the eye returns from the title, home where the thumb rests.
+- **Both keys come from our own icon set**, not LVGL's FontAwesome. Mixing them
+  put the two 11 px out of line with each other — measured on a frame, the arrow
+  sat on its key's centre and the house sat below it, because FontAwesome draws
+  arrows on the em and its house on the baseline. Material Symbols draws every
+  glyph on one grid, which is why the launcher's tiles line up.
+- **The bar carries no padding and no gap.** The theme's own inset the keys by
+  11 px and put 11 more between them — the same defect §3 names in the old back
+  button, a target that stops before the glass does.
 
 **Home is a dedicated control for the first time.** Today the only way back to
 the launcher is the rightward flick, or tapping back until it runs out — there

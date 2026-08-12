@@ -40,6 +40,7 @@ extern const lv_font_t aether_icons_20;
 #define AETHER_SYM_MESH       "\xEE\x83\x89"  /* chat U+E0C9 */
 #define AETHER_SYM_BELL       "\xEE\x9F\xB5"  /* notifications U+E7F5 */
 #define AETHER_SYM_HOME       "\xEE\xA6\xB2"  /* home U+E9B2 */
+#define AETHER_SYM_BACK       "\xEE\x8B\xAA"  /* arrow_back_ios_new U+E2EA */
 #define AETHER_SYM_HISTORY    "\xEE\xA2\xB3"  /* history U+E8B3 */
 #define AETHER_SYM_STOPWATCH  "\xEE\x90\xA5"  /* timer U+E425 */
 #define AETHER_SYM_TIMER      "\xEE\xA2\x8B"  /* hourglass_empty U+E88B */

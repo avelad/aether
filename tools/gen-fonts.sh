@@ -59,7 +59,15 @@ GLYPHS=(
     "radar:f04e:REMOTEID"
     "chat:e0c9:MESH"
     "notifications:e7f5:BELL"   # fallback badge for a notification with no app icon
-    "home:e9b2:HOME"            # the launcher's own descriptor; never drawn today
+    "home:e9b2:HOME"            # the navigation bar's home key
+    # The navigation bar's back key. It used to be LVGL's FontAwesome
+    # LV_SYMBOL_LEFT, and mixing that set with this one is what put the two
+    # nav keys 11 px out of line with each other: measured on a real frame,
+    # the arrow sat on its key's centre and the house sat below it, because
+    # FontAwesome draws arrows on the em and its house on the baseline. Both
+    # keys now come from Material Symbols, which is the set the launcher
+    # already proves centres correctly.
+    "arrow_back_ios_new:e2ea:BACK"
     "history:e8b3:HISTORY"      # Calculator's session-history button
     "timer:e425:STOPWATCH"      # Stopwatch
     "hourglass_empty:e88b:TIMER" # Timer

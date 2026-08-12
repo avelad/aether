@@ -1,3 +1,4 @@
+#include "aether_icons.h"
 #include "os_core.h"
 
 #include <stdio.h>
@@ -126,10 +127,25 @@ static void reflow_chrome(void)
         lv_obj_set_size(s_navbar, 96, LV_PCT(100));
         lv_obj_set_style_border_side(s_navbar, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);
         lv_obj_set_size(s_content, LV_SIZE_CONTENT, LV_PCT(100));
+        /* HOME SITS IN THE MIDDLE OF THE RAIL, and back stays at the top.
+         *
+         * A rail is 528 px tall and two keys stacked at one end of it leaves
+         * the chrome looking like it fell over — which is what it looked like,
+         * and the reason this is not simply "the same end as portrait" the way
+         * UI-DESIGN §4 first put it. Back belongs where the eye returns from
+         * the title; home belongs where the thumb rests.
+         *
+         * IGNORE_LAYOUT because the rail is a flex column: without it the
+         * alignment is overwritten by the flow on the next layout pass. */
+        lv_obj_add_flag(s_home, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_obj_align(s_home, LV_ALIGN_CENTER, 0, 0);
     } else {
         lv_obj_set_size(s_navbar, LV_PCT(100), 96);
         lv_obj_set_style_border_side(s_navbar, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
         lv_obj_set_size(s_content, LV_PCT(100), LV_SIZE_CONTENT);
+        /* Portrait puts them side by side again: the bar is 96 px tall, so
+         * there is no middle to sit in. */
+        lv_obj_remove_flag(s_home, LV_OBJ_FLAG_IGNORE_LAYOUT);
     }
     lv_obj_set_flex_grow(s_content, 1);
 }
@@ -159,6 +175,12 @@ static lv_obj_t *nav_key(lv_obj_t *parent, const char *glyph, lv_event_cb_t cb)
 
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, glyph);
+    /* OUR icon set, not LVGL's FontAwesome. Mixing the two is what put the two
+     * keys 11 px out of line with each other — measured on a frame, the arrow
+     * sat on its key's centre and the house sat below it, because FontAwesome
+     * draws arrows on the em and its house on the baseline. Material Symbols
+     * draws every glyph on one grid, which is why the launcher's tiles line up. */
+    lv_obj_set_style_text_font(l, &aether_icons_28, LV_PART_MAIN);
     lv_obj_set_style_text_color(l, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
     lv_obj_center(l);
     return b;
@@ -566,9 +588,16 @@ void os_core_start(void)
     lv_obj_set_flex_flow(s_navbar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(s_navbar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
+    /* No padding and no gap: the keys are 96 px squares that must reach the
+     * edge of the screen. The theme's own padding was insetting them by 11 px
+     * and putting 11 more between them, which is the same defect §3 names in
+     * the old back button — a target that stops before the glass does, at the
+     * corner where the thumb is already off the panel. */
+    lv_obj_set_style_pad_all(s_navbar, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_gap(s_navbar, 0, LV_PART_MAIN);
 
-    s_back = nav_key(s_navbar, LV_SYMBOL_LEFT, back_event_cb);
-    s_home = nav_key(s_navbar, LV_SYMBOL_HOME, home_event_cb);
+    s_back = nav_key(s_navbar, AETHER_SYM_BACK, back_event_cb);
+    s_home = nav_key(s_navbar, AETHER_SYM_HOME, home_event_cb);
 
     lv_obj_add_event_cb(scr, band_resize_cb, LV_EVENT_SIZE_CHANGED, NULL);
     reflow_chrome();
