@@ -1095,6 +1095,35 @@ it for "connect".
 - Host unit tests kept green (`rid_link`, mesh crypto/parse, i18n completeness).
 - Each app ships its i18n catalog with all initial languages.
 - Power budget tracked as services are added (RAM in PSRAM, task priorities, sleep behavior).
+- **UI metrics — specified, not built.** 🟠 [UI-DESIGN.md](UI-DESIGN.md) states
+  what a layout has to hit: this is a 2× panel, so Material's 48 dp minimum
+  touch target is **96 px**, and almost nothing in the OS meets it — the nav
+  bar's back button is 52 × 45 px, a quarter of the recommended area. The
+  document is written and **none of the shell work it describes has started**:
+  the 40 px status bar carrying the title, the 96 px bottom bar with back and
+  home, the landscape rail with a configurable side, paged Home, the spacing
+  and type scales, and `--audit-touch` to enforce any of it. The type scale is
+  additionally blocked on generating a second Latin-1 font face (APP-PATTERN
+  §3). Sequence it as its own phase before the next batch of apps: every app
+  built to the old metrics is another one to re-measure.
+- **Shared UI components — analysed, not built.** 🟠 UI-DESIGN.md Part 2. Every
+  modal in the OS is hand-built on `lv_layer_top()`: five of them, with five
+  card widths, four radii, three card colours and two that have no scrim and so
+  are not modal at all. The analysis says build `os_modal` (with a bottom-sheet
+  variant, which covers the filter panel case), `os_empty` for the thirteen
+  apps that have an empty state, and `os_actionbar` *after* the shell above;
+  and it says **not** to build a configurable dialog or a confirmation
+  component, with the reasons. Enforced by one greppable rule: outside
+  `os_modal`, `os_notify` and `os_input`, nothing calls
+  `lv_obj_create(lv_layer_top())`.
+- **Bug: the PIN modal draws boxes instead of accents.** 🔴 Confirmed on screen.
+  `ask_pin_to_clear()` in `app_settings.c` pins no font on a top-layer overlay,
+  so Settings › Bloqueo › Borrar shows `PIN (6 d□gitos)` in Spanish and
+  Portuguese — the fourth instance of the APP-PATTERN §3 layer-top trap.
+  `--audit-fonts` reports `0 bad` because it cannot reach a modal that needs a
+  PIN set and a tap to appear. A one-line fix where it is; UI-DESIGN §13 is the
+  fix that stops it recurring. Very likely a fifth: the lock screen's French
+  swipe hint, unverified because no check in the repo can render that screen.
 
 ## Deferred / backlog
 
@@ -1106,7 +1135,7 @@ it for "connect".
   It is a genuine third **mode**: unlike the BLE and Wi-Fi listeners below, it
   cannot run alongside Remote ID, because 802.15.4 and Wi-Fi promiscuous capture
   time-slice the same 2.4 GHz front end (§8.3). Analyse before committing: what a
-  useful capture UI looks like on a 540×1168 screen, and whether the C6 has the
+  useful capture UI looks like on a screen 43 mm wide, and whether the C6 has the
   RAM for a device table alongside the sniffer's.
   > Rejected in the same analysis and not to be revisited without a change of
   > purpose: Thread border router (stationary mains infrastructure, wrong device

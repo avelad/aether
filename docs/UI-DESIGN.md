@@ -1,0 +1,504 @@
+# How a screen is laid out
+
+APP-PATTERN says how an app is *built*. This says how big things have to be,
+and why — the numbers a layout has to hit before anyone can use it with a
+thumb.
+
+It takes Material Design as the starting point, because Material is the only
+mainstream system that states its touch minimums as **physical** sizes rather
+than pixel counts, and physical is the only thing that survives a change of
+panel. It does not take Material's components: this is a 43 mm-wide instrument
+with 24 apps, not a phone.
+
+Part 1 (§1–§9) is metrics: how big a thing has to be. Part 2 (§10–§17) is
+ownership: which of these things an app should not be building at all.
+
+> **Status.** §1–§3 and §11–§12 describe the device and the code as it stands,
+> measured. §4–§8 and §13–§16 are the target and **none of it is built yet** —
+> the shell still has a 28 px status bar, a 48 px nav bar with the back button
+> in it, and an unpaginated Home. ROADMAP is the only place that says what is
+> done.
+>
+> §12 documents a **live bug**, confirmed on screen, that fixing §13 would
+> close: the PIN modal in Settings draws its accented characters as boxes.
+
+---
+
+## 1. The device, in millimetres
+
+Two panels ship, and they are not the same size (ARCHITECTURE §2.1):
+
+| Panel | Pixels | Diagonal | Density | Glass |
+|---|---|---|---|---|
+| HI8561 (TFT) | 540 × 1168 | 4.05″ | 318 ppi | 43.2 × 93.4 mm |
+| RM69A10 (AMOLED) | 568 × 1232 | 4.1″ | 331 ppi | 43.6 × 94.6 mm |
+
+Physically they are nearly the same piece of glass — about **43.5 × 94 mm**,
+two thirds the width of a phone. The AMOLED just puts 5 % more pixels on it.
+
+**Two conversions, and everything else follows from them:**
+
+| | TFT | AMOLED | Use |
+|---|---|---|---|
+| pixels per dp | 1.99 | 2.07 | **2** |
+| pixels per mm | 12.51 | 13.03 | **12.5** |
+
+So **this is a 2× display, and every number in Material doubles.** 48 dp is not
+48 px here, it is 96. That one sentence is the whole reason this file exists:
+the codebase was written as though 1 px were 1 dp, so everything in it is
+roughly half the physical size it was meant to be.
+
+Both conversions round the same way on both panels, so a size expressed in dp
+or mm is portable and a size expressed in px is not quite. **Design in the
+table above; write px into the code.** And never write 540: read the panel.
+
+```c
+int32_t w = lv_display_get_horizontal_resolution(NULL);
+```
+
+## 2. What a finger needs
+
+A fingertip is 8–10 mm across and does not shrink because the screen did. Both
+major systems put the minimum in the same place — Material 48 dp = 7.62 mm,
+Apple 44 pt ≈ 7.0 mm — and on this panel that is:
+
+| | px | mm | Where |
+|---|---|---|---|
+| **Absolute floor** | **88** | 7.0 | nothing tappable may be smaller |
+| **Standard** | **96** | 7.7 | list rows, buttons, bar controls |
+| **Comfortable** | **112** | 9.0 | primary actions, anything used while walking |
+| **Gap between targets** | **16** | 1.3 | two controls closer than this merge under a thumb |
+
+### The visual size and the touch size are different numbers
+
+This is the rule that makes the rest affordable, and it is Material's own: a
+24 dp checkbox carries a 48 dp touch target. Density on screen and density
+under a finger are separate decisions, and only the second one is a hard
+minimum.
+
+LVGL does this directly, and **the OS does not use it once**:
+
+```c
+lv_obj_set_ext_click_area(icon, 24);   /* grows the hit area, not the drawing */
+```
+
+So a 48 px icon button in a toolbar is fine as long as its hit area reaches 96.
+Reach for padding first — a target that is big because the row around it is big
+is also visibly big, which is better — and for `ext_click_area` when the visual
+really must stay small.
+
+### The exemption, so the rule keeps its authority
+
+> A control that is the **only** way to do something must meet the floor. A
+> control that duplicates a gesture, or an action reachable elsewhere, may sit
+> below it.
+
+Without this clause half the small toggles in the OS are violations nobody will
+ever fix, and a rule that is broken everywhere stops being read. With it, the
+28 px status bar stays legal — tapping it opens the shade, and so does swiping
+down — while a 30 px delete button that exists nowhere else does not.
+
+## 3. Where the code stands today
+
+Measured off real frames, not read off the source:
+
+| | Today | In mm | Against the 96 px standard |
+|---|---|---|---|
+| Nav-bar back button | 52 × 45 | 4.2 × 3.6 | **25 % of the area** |
+| Settings row | 51 px pitch | 4.1 | 53 % |
+| Notes / Contacts buttons | 30 × 30 | 2.4 | 10 % of the area |
+| Launcher tile | 96 × 110 | 7.7 × 8.8 | **already right** |
+| Body text (`aether_font_16`) | 16 px em | 1.28 | Android's smallest body is 2.22 mm |
+
+The launcher is the one place someone picked the right number. Everything else
+— including the back button, the most-used control in the OS, 12 px from the
+screen edge — is about half of what it should be.
+
+The reason this survived so long is worth stating, because it will happen
+again: **on a desktop it looks correct.** The simulator draws 540 px on a
+monitor where they span 140 mm, not the 43 mm they span in the hand. Judging a
+touch target from a screenshot is judging it at three times its real size.
+
+## 4. The canvas
+
+The shell owns two bars and hands the rest to the app.
+
+**Portrait** — a 40 px status bar at the top, a 96 px navigation bar at the
+bottom:
+
+| | Status | Nav | App gets |
+|---|---|---|---|
+| TFT | 40 | 96 | **540 × 1032** |
+| AMOLED | 40 | 96 | **568 × 1096** |
+
+**Landscape** — the status bar stays across the top, the navigation becomes a
+96 px **rail** down one side (Material calls this a navigation rail, and it is
+its documented answer to a wide viewport):
+
+| | Status | Rail | App gets |
+|---|---|---|---|
+| TFT | 40 | 96 | **1072 × 500** |
+| AMOLED | 40 | 96 | **1136 × 528** |
+
+Landscape ends up with *more* height than the 464 px it has today, which is the
+point: height is the scarce axis when the screen is on its side, and a rail
+spends width, which is the axis with room.
+
+### What goes where
+
+- **Status bar — the clock, the unread dot, the battery, and the title.**
+  Always. It is the same bar in both orientations and the clock never appears
+  anywhere else. It is read, not operated, so the 40 px is a type decision, not
+  a touch one; tapping it to open the shade is exempt under §2.
+- **Navigation bar / rail — back and home, 96 × 96 each.** Nothing else. There
+  is no recents: `os_app_open()` replaces, there is no multitasking to switch
+  between.
+- **Order is preserved through rotation.** In portrait, back is at the left
+  end of the bar and home beside it; in landscape they are at the same end of
+  the rail, so the chrome turns with the device instead of rearranging itself.
+
+**Home is a dedicated control for the first time.** Today the only way back to
+the launcher is the rightward flick, or tapping back until it runs out — there
+is no visible affordance at all, which is a gap, not a simplification.
+
+### Which side the rail is on
+
+Configurable in **Settings › Display › Rail side**, default **right**.
+
+The side is relative to **the screen**, not to the device: "right" is the right
+of what you are looking at, so turning 90° versus 270° puts it on opposite
+physical edges. That is what every other system does and it is the predictable
+answer; anchoring it to a physical edge means knowing which way you turned.
+
+### The shade
+
+Swiping down still opens it. The status bar is still the tap target, in both
+orientations, because that is where the clock is. Nothing about the shade moves.
+
+### The keyboard covers the bar
+
+`os_input`'s keyboard is parented to `lv_layer_top()` and aligned to the bottom,
+so while it is up it sits over the navigation bar. That is the same trade iOS
+makes, and the flick gesture still works — but it means **the bar is not a
+guaranteed way out while typing**, and any flow that traps the user behind a
+keyboard has to provide its own escape.
+
+## 5. Home
+
+Home is **paged, 4 × 6 = 24 slots per page**, swiped horizontally, with page
+dots above the bottom edge. Today's 21 apps fit on one page with three spare;
+dots appear once there is a second page.
+
+The bar hides on Home — you are already home, and back has nowhere to go —
+which returns its 96 px to the grid.
+
+| | Today | Here |
+|---|---|---|
+| Icon | 66 px (5.3 mm) | **96 px** (7.7 mm) |
+| Cell | 96 × 110 | 104 × 130, 20 px apart |
+| Side margin | 45 px | 32 px |
+| Label | 16 px | 20 px |
+
+**Four columns, still.** APP-PATTERN §1 makes registration order the home
+layout — "four calls make a row" — and three columns would reshuffle every row
+in the file. Paging extends that contract rather than replacing it: four per
+row, six rows, then a new page.
+
+**The gesture is free, which is what makes paging viable at all.** Horizontal
+flicks are heavily overloaded — `LV_DIR_RIGHT` means back at the shell level,
+previous month in Calendar, and close-row in `os_swipe` — but on Home
+specifically, a rightward flick reaches `os_view_pop()` at depth 1, which just
+rebuilds Home ([os_core.c:144](../components/os_core/os_core.c:144)). It does
+nothing visible today, and leftward does nothing at all. Paging costs no
+gesture that anything else wanted.
+
+It also fits what the launcher already is: the home order is stored in NVS as a
+list of app ids and can be rearranged by dragging. A page is another dimension
+on that list, not a new mechanism.
+
+## 6. Spacing
+
+Five values. Nothing else.
+
+| Token | px | dp | Use |
+|---|---|---|---|
+| xs | **8** | 4 | inside a control; icon to its label |
+| s | **16** | 8 | between related rows; the minimum gap between targets |
+| m | **24** | 12 | between controls in a form |
+| l | **32** | 16 | screen margin — the left and right edge of everything |
+| xl | **48** | 24 | between sections |
+
+The point is the shortness of the list. Every integer from 0 to 18 currently
+appears as a padding somewhere in the codebase, which is why no two screens
+have the same rhythm: 2, 3, 4, 6, 7, 8, 9, 10, 12, 14, 16, 18 are all in use,
+most of them once.
+
+**32 px is the screen margin.** Content starts 32 px from the edge, on both
+panels. The back button currently starts 12 px in — 1 mm from the bezel, where
+the digitiser is least reliable and the thumb is already off the glass.
+
+## 7. Type
+
+The scale we want, and it is not the scale we can render today:
+
+| Role | px | ≈sp | em, mm | Use |
+|---|---|---|---|---|
+| caption | 20 | 10 | 1.6 | metadata, secondary values, page labels |
+| body | **26** | 13 | 2.1 | anything a person reads as prose |
+| title | 32 | 16 | 2.6 | screen and section headings |
+| display | 48 / 64 | | | clocks, headings, a compass bearing |
+
+`aether_font_16` is **8 sp** — half of Android's smallest body style and below
+its smallest label. It reads on a monitor and is fatiguing in the hand.
+
+### The debt this depends on
+
+**There is exactly one face in this OS that can render Spanish, and it is
+16 px.** `DISPLAY_RANGE` in
+[tools/gen-fonts.sh:154](../tools/gen-fonts.sh:154) is ASCII only, so
+`aether_display_20`, `_28` and `_48` cannot draw *avión* — see APP-PATTERN §3.
+A type scale is therefore **blocked on generating a second Latin-1 text face**,
+and no screen can adopt body-26 before that exists.
+
+It is not blocked on space. Measured from the linker map, `aether_font_16`
+costs **23.5 KB** of flash for ~230 glyphs plus 39 symbols; the same range at
+26 px is roughly 60 KB. The image is 2.44 MB in a 10 MB partition. The cost is
+noise.
+
+## 8. Landscape, still
+
+Everything APP-PATTERN §5 says continues to apply, with better numbers: every
+screen must work on its side, roots do not scroll unless asked, absolute
+offsets only add up at one aspect ratio, and a layout that must genuinely
+differ has to be rebuilt on `LV_EVENT_SIZE_CHANGED`.
+
+What changes is that there are now **four** canvases, not two — two
+orientations on each of two panels — and the smallest of them is the TFT in
+landscape at 1072 × 500. Fit that one and the rest follow.
+
+## 9. Checking it
+
+A rule with no tool rots. Everything else here that matters is enforced by
+something that fails: `gen-i18n.py` refuses to build unsorted keys,
+`--audit-fonts` counts boxes, `--smoke` finds content below an unscrollable
+fold. Touch targets need the same.
+
+**`--audit-touch`** belongs in `check_dead_zones()`
+([sim/main_sim.c:206](../sim/main_sim.c:206)), which already walks every
+clickable object in every app with its coordinates, in both orientations. The
+check is: an object with a click handler whose hit area — including
+`ext_click_area` — is under 88 × 88 px, and which is not exempt under §2.
+
+Until it exists, this file is a document people have to remember, which is the
+weakest kind.
+
+And the standing rule from APP-PATTERN §8 applies double here: **looking at a
+screenshot is not checking a touch target.** On the desk it is three times its
+real size. The only honest check is the number.
+
+---
+
+# Part 2 — What the shell should own
+
+Everything above is a number an app has to hit. This part is the other half of
+the same problem: **which of these things should an app be building at all?**
+
+## 10. The bar for extracting a component
+
+This codebase has done it twice, and both times for the same reason.
+
+`os_list` exists because LVGL has no virtual list and every app with a few
+hundred rows would have built its own paging. `os_swipe` exists because Notes
+and the Recorder each grew a swipe-to-delete, and in **both** the gesture *was*
+the deletion — one careless flick and the item was gone (APP-PATTERN §4).
+
+So the bar is not "these look similar". It is:
+
+> **Two or more apps have independently got the same thing wrong, and the
+> duplication is what made it possible.**
+
+Applied honestly, that bar says yes to some of the candidates below and no to
+others. The no's matter as much: a component nobody needs is a second thing to
+keep in step with the first.
+
+## 11. Five modals, and five of everything else
+
+Every modal in the OS is hand-built on `lv_layer_top()`. Here is what they
+actually are:
+
+| | Scrim | Card width | Radius | Card colour | Font pinned |
+|---|---|---|---|---|---|
+| Launcher, "why is this dimmed" | black 50 % | 84 % | 14 | `1c2128` | per label |
+| BLE, confirm GATT walk | black 70 % | 88 % | 16 | `1c2128` | on root |
+| BLE, filter sheet | black 60 % | 92 % | 14 | `1c2128` | on root |
+| Settings, PIN to clear PIN | **none** | 86 % | 12 | `161b22` | **nowhere** |
+| Calculator, overflow menu | **none** | 210 px | 14 | `2a2a2c` | on root |
+
+Five widths, four radii, three card colours, three scrim opacities, and two
+with no scrim at all. **Not one of those differences is a decision.** They are
+the residue of starting from a blank `lv_obj_create()` five times.
+
+Two of them are not merely inconsistent:
+
+- **A modal with no scrim is not modal.** Settings' PIN box and the
+  Calculator's menu leave the screen behind them live and touchable. The
+  Calculator's gets away with it because its menu closes on any tap; the PIN
+  box does not.
+- **The scrim is also the dismiss target.** Where there is one, tapping it
+  closes the modal. Where there is not, there is no way out except the button.
+
+## 12. And one of them is broken on screen right now
+
+`ask_pin_to_clear()`
+([app_settings.c:567](../components/app_settings/app_settings.c:567)) builds
+its box on `lv_layer_top()` and **pins no font at all**. Its first label is
+`T_LOCK_PIN`, which in Spanish is `PIN (6 dígitos)`.
+
+Settings › Bloqueo › Borrar, in Spanish, with a PIN set:
+
+```
+PIN (6 d□gitos)          ← the modal
+PIN (6 dígitos)          ← the same string, one row above, on the app root
+```
+
+That is APP-PATTERN §3's layer-top trap, live, in a shipping screen. It is the
+**fourth** instance: the converter's unit picker, the keyboard's accent
+popover and a message in the Level app were the first three, and each was
+fixed where it was found.
+
+**Nothing caught it, and nothing could have.** `--audit-fonts` reports `0 bad`
+because it only inspects text that is on screen during its sweep — the blind
+spot APP-PATTERN §3 states in as many words. This modal needs a PIN to exist
+and a tap on *Borrar* to appear, so the audit never renders it.
+
+A fifth is very likely and is **not confirmed**: the lock screen's swipe hint
+([os_lock.c:215](../components/os_lock/os_lock.c:215)) is a label on the
+top-layer overlay with no font pinned, and `L_SWIPE` in French is
+`Glissez pour déverrouiller`. It is stated here as unverified because no check
+in this repo can reach that screen at all — `harness_unlock()`
+([main_sim.c:756](../sim/main_sim.c:756)) unlocks on purpose so the rest of
+the sweep can get past it, which means the lock screen is the one surface
+every automated check is guaranteed to miss.
+
+**This is the argument, and it is not about tidiness.** The trap is documented,
+the documentation is good, and the documentation has now failed five times.
+Nine of the twelve top-layer overlays pin the font correctly; the other three
+did not, and no reviewer and no tool noticed. A rule you have to remember has
+been given four chances.
+
+## 13. What to build
+
+### `os_modal` — yes, first
+
+It owns the scrim, the card, the font, the dismissal and the teardown, and
+nothing else:
+
+```c
+/* A card over a scrim on the top layer. Returns the card to fill; the scrim,
+ * the font, tap-outside-to-close and the teardown belong to os_modal. */
+lv_obj_t *os_modal_open(os_modal_pos_t pos);   /* CENTRE or SHEET (bottom) */
+void      os_modal_close(void);
+bool      os_modal_is_open(void);
+```
+
+What it makes structural instead of remembered:
+
+| | Today | With it |
+|---|---|---|
+| Theme font on the top layer | remembered 9 times out of 12 | set once, on the root every card descends from |
+| Scrim | 3 of 5 | always, and it is the dismiss target |
+| Teardown in `on_destroy` | per app; the top layer outlives the app root | one owner, one close |
+| Z-order against the lock screen and the shade | `app_alarms` re-asserts on a timer; nobody else does | one place that knows |
+| §2 metrics on the buttons | per app | one card, one set of numbers |
+
+Five call sites today, and the sixth is the one that will otherwise repeat the
+bug in §12. **`SHEET` is the bottom-panel case** — the BLE filter sheet is
+already exactly that, a card aligned to the bottom instead of centred, so it is
+one enum value rather than a second component.
+
+### `os_empty` — yes, and it is smaller than it looks
+
+Thirteen apps have an empty state. They are drawn three different ways in two
+different greys with three different top paddings — Notes `8a949e` at 40 px,
+the Recorder `7d8590` at 16 px, BLE a two-label container.
+
+But the reason to build it is the second line, not the first. Only **BLE and
+Remote ID** explain *why* the list is empty:
+
+> "Battery-powered sensors advertise every few seconds. Give it time."
+
+Every other app says "No notes yet" and stops. A component with a mandatory
+title and an optional hint makes "does this need explaining?" a question the
+author has to answer, which is the part a style guide cannot do.
+
+```c
+void os_empty(lv_obj_t *parent, const char *title, const char *hint);
+```
+
+### `os_actionbar` — yes, but not yet
+
+Gallery's prev/delete/next row, Notes' editing toolbar and the Recorder's
+transport are all in-flow strips of buttons at the bottom of a screen, each
+`LV_SIZE_CONTENT` with its own padding.
+
+It has to wait for §4. An action bar's whole job is to sit above the
+navigation bar, and until the navigation bar exists there is nothing to define
+it against. Build the shell first, then this, or it gets built twice.
+
+## 14. What not to build
+
+- **A configurable dialog.** No `os_dialog(title, body, n_buttons, ...)`.
+  `os_modal` hands back a card and gets out of the way; the moment it starts
+  taking a button list it starts needing an escape hatch, and the escape hatch
+  is what everyone will use.
+- **A confirmation component.** There is exactly one confirmation in the OS
+  (BLE's GATT walk). The other five destructive actions go through `os_swipe`,
+  where the deliberate second tap *is* the confirmation, and that was decided
+  on purpose. One instance is not a pattern.
+- **Anything covering the Calculator's converter picker or the ringing alarm.**
+  Both are full screens that happen to live on the top layer, not cards over a
+  scrim. Forcing them through `os_modal` would mean widening it until it fits
+  everything, which is how a shared component becomes a worse version of five
+  bespoke ones.
+- **The keyboard and its accent popover.** `os_input` already owns them and
+  already gets them right.
+
+## 15. The rule that makes it stick
+
+A component only helps the code written after it. What keeps the next author
+from opening a blank overlay is that this is **greppable**:
+
+> Outside `os_modal`, `os_notify` and `os_input`, nothing may call
+> `lv_obj_create(lv_layer_top())`.
+
+That is one line in a check, it names the three legitimate owners, and unlike
+"remember to pin the font" it cannot be forgotten quietly. It belongs next to
+`--audit-touch` (§9), and between them they cover the two failures this
+document was written about: things too small to hit, and things drawn in the
+wrong font because they were built somewhere unusual.
+
+## 16. Order
+
+1. **The shell** (§4) — bottom bar, rail, status bar. Everything else measures
+   itself against it.
+2. **`os_modal`**, and move the five modals onto it. This is where the live bug
+   in §12 gets fixed, and fixed in a way that cannot come back.
+3. **`os_empty`**, thirteen call sites, no dependencies — it can be done at any
+   point.
+4. **`os_actionbar`**, once 1 exists.
+5. **The checks** — `--audit-touch` and the top-layer grep — with 2, not after
+   the whole list. A component with no check is a convention.
+
+## 17. Still open after this
+
+- **Sliders.** Six of them, and the minimum applies to the whole track, not the
+  knob. Music's is 6 px tall with 7 px of knob padding — a 20 × 20 px grab
+  handle, 1.6 mm, under a comment calling it "a thumb-sized target"
+  ([app_music.c:1380](../components/app_music/app_music.c:1380)). The clearest
+  case in the codebase of a number that was right on a monitor. Whether that
+  wants a component or just a style is not answered here.
+- **The lock screen and the shade** against §2 and §7. Both predate all of it,
+  and the lock screen is the surface no automated check can see.
+- **Landscape for the modals.** A card at 84 % of the width is 900 px wide when
+  the screen is on its side, which is a line length nobody can read. `os_modal`
+  needs a maximum width in dp, and this document does not yet say what it is.

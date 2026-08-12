@@ -104,6 +104,7 @@ firmware's own parsers. Its commands are in
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | System design, component tree, services, storage, multi-target build. |
 | [APPS.md](docs/APPS.md) | What each app is, and the limitations it states on screen. |
 | [APP-PATTERN.md](docs/APP-PATTERN.md) | How to build an app: descriptor, gates, i18n, lifecycle. |
+| [UI-DESIGN.md](docs/UI-DESIGN.md) | How to lay a screen out: the panel in millimetres, touch minimums, spacing and type — and which of it the shell should own rather than each app. |
 | [SIMULATOR.md](docs/SIMULATOR.md) | What the simulator proves, what it cannot, and every command. |
 
 Long-form reasoning, linked from the roadmap phase it belongs to — these carry
