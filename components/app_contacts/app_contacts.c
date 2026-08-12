@@ -280,7 +280,7 @@ static void column_root(lv_obj_t *root)
     lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
 }
 
-/* A screen taller than its root must say so, or in landscape — 392 px once the
+/* A screen taller than its root must say so, or in landscape — 464 px once the
  * bars are out — everything below the fold is simply unreachable. */
 static void scrollable(lv_obj_t *root)
 {

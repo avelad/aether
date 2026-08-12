@@ -625,7 +625,7 @@ static const char *kind_label(ble_kind_t k)
 static void detail_create(lv_obj_t *root)
 {
     /* Roots do not scroll unless asked, and this one is far taller than the
-     * 392 px landscape leaves. APP-PATTERN §5. */
+     * 464 px landscape leaves. APP-PATTERN §5. */
     lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);

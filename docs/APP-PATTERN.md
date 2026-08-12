@@ -412,16 +412,31 @@ per-app opt-in, so a screen that only adds up in portrait is broken — and it
 will be found by a user, because the simulator's smoke run now sweeps both
 orientations and will not.
 
-The numbers are what make this bite. Portrait gives an app **540 × 1092**;
-landscape gives **1168 × 392** once the status and nav bars are taken out. The
-height nearly triples in scarcity. A layout that comfortably stacks a heading,
-a control, a text field and two buttons in portrait has less than 400 px for the
-same in landscape.
+The numbers are what make this bite. The shell takes **76 px** off the top —
+a 28 px status bar and a 48 px nav bar — whichever way round the screen is, so
+on the smaller panel portrait gives an app **540 × 1092** and landscape gives
+**1168 × 464**. The height more than halves. A layout that comfortably stacks a
+heading, a control, a text field and two buttons in portrait has under 470 px
+for the same in landscape.
+
+Two panels ship, and the app gets a different canvas on each — the AMOLED is
+**568 × 1156** portrait, **1232 × 492** landscape. Read the numbers off the
+display, never off this page:
+
+```c
+int32_t h = lv_display_get_vertical_resolution(NULL);
+```
+
+> This section said **392 px** for years, and four apps copied it into their own
+> comments. The real figure, measured off a frame, is 464: the same 76 px of
+> chrome as portrait, not the 148 the wrong number implied. Everything the
+> section argues still holds — it is a habit worth keeping that the number in a
+> doc is one somebody measured, not one somebody remembered.
 
 Three failures, all of which shipped:
 
 **Roots do not scroll unless you say so.** `os_core` hands out view roots with
-`LV_OBJ_FLAG_SCROLLABLE` cleared. The alarm editor is far taller than 392 px, so
+`LV_OBJ_FLAG_SCROLLABLE` cleared. The alarm editor is far taller than 464 px, so
 in landscape everything below the day circles was simply unreachable — no error,
 no clipping indicator, just content nobody could get to. If a screen can be
 taller than its root:

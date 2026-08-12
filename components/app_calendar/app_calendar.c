@@ -449,7 +449,7 @@ static void build_month(void)
     }
 
     /* In landscape the panel is a column beside the grid rather than a strip
-     * under it: 392 px of height will not hold six rows of dates and three
+     * under it: 464 px of height will not hold six rows of dates and three
      * events, and the width is going spare. */
     s_panel = plain(landscape() ? s_body : s_body);
     lv_obj_set_width(s_panel, LV_PCT(100));
@@ -564,7 +564,7 @@ static void event_line(lv_obj_t *parent, const char *when, const char *title,
  * day's events in it. There is nothing to dismiss because nothing appeared.
  *
  * Three events at most. A month grid and an unbounded list cannot both have
- * the screen, and in landscape there are 392 px for the pair of them. */
+ * the screen, and in landscape there are 464 px for the pair of them. */
 #define PANEL_ROWS 3
 
 static void refresh_panel(void)
