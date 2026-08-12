@@ -495,6 +495,22 @@ wrong font because they were built somewhere unusual.
 
 ## 16. Order
 
+> **Step 1 is done.** The status bar carries the title at 40 px, the navigation
+> bar is 96 px with back and home at 96 × 96 each, it hides on Home, and in
+> landscape it becomes a rail down the right — one band that re-flows on
+> `LV_EVENT_SIZE_CHANGED` rather than two layouts.
+>
+> The rail is not decoration, and the sweep proved it before anyone looked at a
+> screenshot. Putting the bar at the bottom in **both** orientations spends
+> height, which is the scarce axis sideways: it left Camera, Gallery and the
+> Stopwatch each with **153 px** of content below an unscrollable fold. Turning
+> it into a rail spends width instead and three of the four went away.
+>
+> **Two remain and are app work, not shell work:** Gallery and Meshtastic each
+> have 105 px below the fold in landscape. They are named here rather than left
+> in a log.
+
+
 1. **The shell** (§4) — bottom bar, rail, status bar. Everything else measures
    itself against it.
 2. **`os_modal`**, and move the five modals onto it. This is where the live bug

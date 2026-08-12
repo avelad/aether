@@ -25,6 +25,9 @@ static const os_app_t *s_current;
 static lv_obj_t *s_content;
 static lv_obj_t *s_title;
 static lv_obj_t *s_back;
+static lv_obj_t *s_home;
+static lv_obj_t *s_navbar;
+static lv_obj_t *s_band;
 static lv_obj_t *s_time;
 static lv_obj_t *s_batt;
 static lv_obj_t *s_unread_dot;
@@ -84,11 +87,14 @@ static void update_navbar(void)
     if (home) lv_obj_add_flag(s_back, LV_OBJ_FLAG_HIDDEN);
     else      lv_obj_remove_flag(s_back, LV_OBJ_FLAG_HIDDEN);
 
-    /* The whole bar goes on Home: there is nothing to go back to and the
-     * launcher already says what it is. It reclaims 48 px for the grid. */
-    lv_obj_t *bar = lv_obj_get_parent(s_title);
-    if (home) lv_obj_add_flag(bar, LV_OBJ_FLAG_HIDDEN);
-    else      lv_obj_remove_flag(bar, LV_OBJ_FLAG_HIDDEN);
+    /* The whole bar goes on Home: back has nowhere to go and you are already
+     * home. It returns its 96 px to the grid — UI-DESIGN §5.
+     *
+     * The STATUS bar stays, because the clock lives there and it is the shade's
+     * tap target in both orientations. Only the navigation bar hides. */
+    if (s_navbar == NULL) return;
+    if (home) lv_obj_add_flag(s_navbar, LV_OBJ_FLAG_HIDDEN);
+    else      lv_obj_remove_flag(s_navbar, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void clear_stack(void)
@@ -102,7 +108,61 @@ static void clear_stack(void)
     s_depth = 0;
 }
 
+/* Portrait: a column, bar across the bottom, 96 px tall.
+ * Landscape: a row, rail down one side, 96 px wide.
+ *
+ * Called on every size change rather than once at boot, because the simulator
+ * and the device both rotate live. */
+static void reflow_chrome(void)
+{
+    if (s_band == NULL || s_navbar == NULL) return;
+    const bool wide = lv_display_get_horizontal_resolution(NULL) >
+                      lv_display_get_vertical_resolution(NULL);
+
+    lv_obj_set_flex_flow(s_band, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_flow(s_navbar, wide ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+
+    if (wide) {
+        lv_obj_set_size(s_navbar, 96, LV_PCT(100));
+        lv_obj_set_style_border_side(s_navbar, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);
+        lv_obj_set_size(s_content, LV_SIZE_CONTENT, LV_PCT(100));
+    } else {
+        lv_obj_set_size(s_navbar, LV_PCT(100), 96);
+        lv_obj_set_style_border_side(s_navbar, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
+        lv_obj_set_size(s_content, LV_PCT(100), LV_SIZE_CONTENT);
+    }
+    lv_obj_set_flex_grow(s_content, 1);
+}
+
+static void band_resize_cb(lv_event_t *e) { (void)e; reflow_chrome(); }
+
 static void back_event_cb(lv_event_t *e) { (void)e; os_view_pop(); }
+
+/* Home is a jump, not a pop: from three views deep inside Settings it goes
+ * straight to the launcher rather than unwinding one screen per tap. */
+static void home_event_cb(lv_event_t *e) { (void)e; os_app_open("launcher"); }
+
+/* One navigation key: 96 x 96, transparent so it takes the bar's colour, and
+ * filled only while pressed. The whole square is the target — the glyph is
+ * centred in it rather than being it. */
+static lv_obj_t *nav_key(lv_obj_t *parent, const char *glyph, lv_event_cb_t cb)
+{
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_size(b, 96, 96);
+    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(0x21262d), LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, glyph);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
+    lv_obj_center(l);
+    return b;
+}
 
 void os_app_open(const char *id)
 {
@@ -408,8 +468,14 @@ void os_core_start(void)
                           LV_FLEX_ALIGN_START);
     lv_obj_add_event_cb(scr, gesture_cb, LV_EVENT_GESTURE, NULL);
 
-    /* Status bar: time (left) + unread dot + battery (right). */
-    lv_obj_t *sb = bare_row(scr, 28, 0x0b0e12);
+    /* Status bar: time (left) + title (centre) + unread dot and battery (right).
+     *
+     * 40 px, and the title moved up here from the old nav bar — UI-DESIGN §4.
+     * It is the same bar in both orientations and the clock never appears
+     * anywhere else. It is READ, not operated, so 40 px is a type decision
+     * rather than a touch one; tapping it to open the shade is exempt under §2
+     * because the whole width of the screen is the target. */
+    lv_obj_t *sb = bare_row(scr, 40, 0x0b0e12);
     lv_obj_set_flex_flow(sb, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(sb, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -418,6 +484,15 @@ void os_core_start(void)
     s_time = lv_label_create(sb);
     lv_obj_set_style_text_color(s_time, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     lv_label_set_text(s_time, "--:--");
+
+    /* Centred on the BAR, not between its neighbours: the clock and the battery
+     * are different widths, so a flex-centred title would sit off-centre by
+     * half their difference and wander as the battery percentage changed. */
+    s_title = lv_label_create(sb);
+    lv_obj_set_style_text_color(s_title, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_label_set_long_mode(s_title, LV_LABEL_LONG_DOT);
+    lv_obj_add_flag(s_title, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_align(s_title, LV_ALIGN_CENTER, 0, 0);
 
     lv_obj_t *right = lv_obj_create(sb);
     lv_obj_set_size(right, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -442,41 +517,61 @@ void os_core_start(void)
     lv_obj_set_style_text_color(s_batt, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     lv_label_set_text(s_batt, LV_SYMBOL_BATTERY_FULL);
 
-    /* Nav bar: back (left) + title (centre). */
-    lv_obj_t *bar = bare_row(scr, 48, 0x161b22);
-    /* Sits on the bar rather than on top of it: the theme's default filled
-     * accent button shouted louder than the title it sits beside. Transparent
-     * so it takes the bar's own colour, with a hairline to keep it a target,
-     * and the pressed state is the only time it fills in. */
-    s_back = lv_button_create(bar);
-    lv_obj_align(s_back, LV_ALIGN_LEFT_MID, 0, 0);
-    lv_obj_set_style_bg_opa(s_back, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_back, lv_color_hex(0x30363d), LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_back, 1, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_back, 8, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(s_back, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_back, lv_color_hex(0x30363d), LV_PART_MAIN | LV_STATE_PRESSED);
-    lv_obj_set_style_bg_opa(s_back, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_PRESSED);
-    lv_obj_add_event_cb(s_back, back_event_cb, LV_EVENT_CLICKED, NULL);
+    /* Everything below the status bar lives in one band, and ROTATION ONLY
+     * RE-FLOWS THAT BAND: a column in portrait so the bar sits under the app, a
+     * row in landscape so the rail sits beside it.
+     *
+     * The rail is not a nicety. Putting the 96 px bar at the bottom in
+     * landscape spends height, and height is the scarce axis when the screen is
+     * on its side — it left Camera, Gallery and the Stopwatch each with 153 px
+     * of content below an unscrollable fold, which the smoke sweep reported
+     * before any of this was looked at. A rail spends width, which is the axis
+     * with room. */
+    s_band = lv_obj_create(scr);
+    lv_obj_set_width(s_band, LV_PCT(100));
+    lv_obj_set_flex_grow(s_band, 1);
+    lv_obj_set_style_radius(s_band, 0, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_band, 0, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_band, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_band, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(s_band, LV_OBJ_FLAG_SCROLLABLE);
 
-    lv_obj_t *back_lbl = lv_label_create(s_back);
-    lv_label_set_text(back_lbl, LV_SYMBOL_LEFT);
-    lv_obj_set_style_text_color(back_lbl, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
-    lv_obj_center(back_lbl);
-
-    s_title = lv_label_create(bar);
-    lv_obj_set_style_text_color(s_title, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_center(s_title);
-
-    /* Content fills the rest. */
-    s_content = lv_obj_create(scr);
-    lv_obj_set_width(s_content, LV_PCT(100));
+    /* Content fills the band. Created BEFORE the bar so back and home come
+     * after it in both flows — the order survives rotation instead of the
+     * chrome rearranging itself. */
+    s_content = lv_obj_create(s_band);
     lv_obj_set_flex_grow(s_content, 1);
     lv_obj_set_style_radius(s_content, 0, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_content, 0, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_content, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_content, 0, LV_PART_MAIN);
     lv_obj_remove_flag(s_content, LV_OBJ_FLAG_SCROLLABLE);
+
+    /* Navigation bar: back and home, 96 x 96 each, at the BOTTOM — UI-DESIGN
+     * §4. Nothing else goes here.
+     *
+     * There is no recents because there is no multitasking to switch between:
+     * os_app_open() replaces. And home is a dedicated control for the first
+     * time — until now the only way back to the launcher was a rightward flick
+     * with no affordance anywhere on screen, which is a gap rather than a
+     * simplification.
+     *
+     * 96 px is 48 dp on this 2x panel. The old back button was 52 x 45, a
+     * quarter of the area, twelve pixels from the bezel where the digitiser is
+     * least reliable and the thumb is already off the glass. */
+    s_navbar = bare_row(s_band, 96, 0x10151c);
+    lv_obj_set_style_border_side(s_navbar, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_navbar, lv_color_hex(0x1f2630), LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_navbar, 1, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_navbar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(s_navbar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+
+    s_back = nav_key(s_navbar, LV_SYMBOL_LEFT, back_event_cb);
+    s_home = nav_key(s_navbar, LV_SYMBOL_HOME, home_event_cb);
+
+    lv_obj_add_event_cb(scr, band_resize_cb, LV_EVENT_SIZE_CHANGED, NULL);
+    reflow_chrome();
 
     os_notify_set_provider(&PROVIDER);
     os_notify_set_header_builder(os_ctrl_build);  /* control center in the shade */
