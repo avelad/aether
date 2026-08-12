@@ -131,12 +131,20 @@ target_include_directories(aether_sim PRIVATE ${HELIX}/pub ${HELIX}/real)
 set_source_files_properties(${HELIX_SRC} PROPERTIES COMPILE_OPTIONS
     "-include;${CMAKE_CURRENT_SOURCE_DIR}/shims/helix/assembly.h;-Wno-unused-but-set-variable;-Wno-unused-variable")
 
-# mbedTLS's AES, for the Meshtastic channel cipher.
+# mbedTLS, for the two Meshtastic ciphers.
 #
 # Taken from the ESP-IDF checkout rather than from Homebrew, so the simulator
 # encrypts with the SAME implementation the firmware compiles -- a lookalike
-# would make "it decodes in the simulator" mean nothing about the device. Only
-# aes.c and its two helpers: this is one cipher, not a TLS stack.
+# would make "it decodes in the simulator" mean nothing about the device. Still
+# a list rather than a glob: this is two ciphers and a curve, not a TLS stack,
+# and a glob would quietly pull in the whole handshake the day someone touched
+# it.
+#
+# The second group is mesh_pkc's: X25519 (ecp + bignum) for the shared secret,
+# SHA-256 to derive the key from it, and AES-CCM to use it. It was added with
+# mesh_pkc.c and not here, which broke the simulator build for anyone who
+# reconfigured -- the stale object in an existing build directory kept linking,
+# so the breakage was invisible to whoever already had one.
 #
 # aesce.c is the ARM crypto-extension path, needed on Apple silicon and absent
 # on the RISC-V target, which takes the software path in the same file. Both are
@@ -153,10 +161,32 @@ if(NOT EXISTS ${MBEDTLS_DIR}/library/aes.c)
         "mbedTLS not found at ${MBEDTLS_DIR}. The Meshtastic channel cipher "
         "needs it. Set IDF_PATH, or install ESP-IDF 5.5.4 -- see the README.")
 endif()
-set(MBEDTLS_SRC ${MBEDTLS_DIR}/library/aes.c ${MBEDTLS_DIR}/library/platform_util.c)
-if(EXISTS ${MBEDTLS_DIR}/library/aesce.c)
-    list(APPEND MBEDTLS_SRC ${MBEDTLS_DIR}/library/aesce.c)
-endif()
+set(MBEDTLS_SRC
+    ${MBEDTLS_DIR}/library/aes.c
+    ${MBEDTLS_DIR}/library/platform_util.c
+    ${MBEDTLS_DIR}/library/ccm.c
+    ${MBEDTLS_DIR}/library/cipher.c
+    ${MBEDTLS_DIR}/library/cipher_wrap.c
+    ${MBEDTLS_DIR}/library/constant_time.c
+    ${MBEDTLS_DIR}/library/sha256.c
+    ${MBEDTLS_DIR}/library/ecp.c
+    ${MBEDTLS_DIR}/library/ecp_curves.c
+    ${MBEDTLS_DIR}/library/bignum.c
+    ${MBEDTLS_DIR}/library/bignum_core.c
+    ${MBEDTLS_DIR}/library/platform.c)
+# cipher_wrap.c is a table of every cipher the config enables, and it names all
+# of them whether or not anything calls them. The device builds against
+# ESP-IDF's trimmed mbedTLS config; reproducing that config here by hand is the
+# drift hazard SIMULATOR.md §4 is about, so instead we compile what the stock
+# config's table references. Nothing below is reachable from Aether -- only the
+# linker ever asks for them.
+foreach(opt aesce.c bignum_mod.c bignum_mod_raw.c ecp_curves_new.c
+            aria.c camellia.c chacha20.c chachapoly.c poly1305.c des.c gcm.c
+            cmac.c nist_kw.c)
+    if(EXISTS ${MBEDTLS_DIR}/library/${opt})
+        list(APPEND MBEDTLS_SRC ${MBEDTLS_DIR}/library/${opt})
+    endif()
+endforeach()
 target_sources(aether_sim PRIVATE ${MBEDTLS_SRC})
 set_source_files_properties(${MBEDTLS_SRC} PROPERTIES COMPILE_OPTIONS "-w")
 target_include_directories(aether_sim PRIVATE
