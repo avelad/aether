@@ -79,6 +79,25 @@ static const int32_t ROW6[] = {
     LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST
 };
 
+/* The MONTH view's rows, in pixels rather than fractions — UI-DESIGN §2.
+ *
+ * 88 px is the floor, and a day has to meet it: picking a date is what this app
+ * is for and there is no other way to do it, so §2's exemption does not apply.
+ *
+ * WIDTH CANNOT MEET IT, AND THAT IS ARITHMETIC. Seven columns at 88 px is 616
+ * px on a 540 px panel. A week has seven days and the panel is the width it is,
+ * so the cell is 69 x 88: short on one axis, and as close as the geometry
+ * allows. §2 records this rather than pretending it is a bug someone will fix.
+ *
+ * Fixed rather than FR(1) for a second reason. The height was `rows * 46` while
+ * the descriptor always split it six ways, so a four-week month drew 30 px days
+ * and left 64 px of empty grid underneath — every month a different day size.
+ * A fixed row makes the block `rows * 88` and every day the same. */
+#define DAY_ROW 88
+static const int32_t ROW6_DAY[] = {
+    DAY_ROW, DAY_ROW, DAY_ROW, DAY_ROW, DAY_ROW, DAY_ROW, LV_GRID_TEMPLATE_LAST
+};
+
 static void build(void);
 static void refresh_panel(void);
 static lv_obj_t *cap(lv_obj_t *p, const char *t, uint32_t c);
@@ -120,6 +139,36 @@ static lv_obj_t *day_cell(lv_obj_t *grid, int col, int row, const char *txt)
     lv_obj_t *l = lv_label_create(grid);
     lv_label_set_text(l, txt);
     lv_obj_set_grid_cell(l, LV_GRID_ALIGN_CENTER, col, 1, LV_GRID_ALIGN_CENTER, row, 1);
+    return l;
+}
+
+/* A TAPPABLE day. The grid square carries the tap; the number sits centred
+ * inside it and is what gets returned, because mark_cell() and day_dot() style
+ * the NUMBER, not the cell — today's circle is drawn around the digits, and
+ * stretching it would turn it into a 77 px disc.
+ *
+ * It used to be the label itself: centred in the cell, sized to its own text,
+ * with the click handler on it. So the 1st of the month was a 9 x 21 px target
+ * — 0.7 mm across, against a fingertip of 8 to 10 — and the ~68 px of cell
+ * around every date did nothing at all.
+ *
+ * --audit-touch found this on its first run, and no screenshot could have:
+ * APP-PATTERN §8, on a desk the panel is three times its real size and every
+ * one of these looked perfectly comfortable. */
+static lv_obj_t *day_hit(lv_obj_t *grid, int col, int row, const char *txt,
+                         lv_event_cb_t cb, void *data)
+{
+    lv_obj_t *pad = lv_obj_create(grid);
+    lv_obj_remove_style_all(pad);
+    lv_obj_set_grid_cell(pad, LV_GRID_ALIGN_STRETCH, col, 1,
+                              LV_GRID_ALIGN_STRETCH, row, 1);
+    lv_obj_remove_flag(pad, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(pad, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(pad, cb, LV_EVENT_CLICKED, data);
+
+    lv_obj_t *l = lv_label_create(pad);
+    lv_label_set_text(l, txt);
+    lv_obj_center(l);
     return l;
 }
 
@@ -285,11 +334,24 @@ static lv_obj_t *month_block(lv_obj_t *parent, int y, int m, uint32_t index)
 
     lv_obj_t *g = plain(blk);
     lv_obj_set_width(g, LV_PCT(100));
-    lv_obj_set_height(g, rows * 46);
-    /* The grid descriptor is shared and 6 rows long; a 4- or 5-row month simply
-     * leaves the tail empty, and the explicit height above keeps the block
-     * honest so the scroll fixups can trust it. */
-    lv_obj_set_grid_dsc_array(g, COL7, ROW6);
+    lv_obj_set_height(g, rows * DAY_ROW);
+    /* NO GAPS BETWEEN CELLS, and this line is load-bearing. `pad_all` does not
+     * touch `pad_row`/`pad_column` — in a grid those are the gutters — and the
+     * theme supplies its own. With FR rows that was invisible, because LVGL
+     * subtracts the gutters and then divides what is left. With rows fixed at
+     * 88 the arithmetic runs the other way: six rows plus five gutters no
+     * longer fit in `rows * DAY_ROW`, and the last row is clipped. August 2026
+     * lost its 31st, which is exactly the kind of thing a screenshot catches
+     * and a passing build does not.
+     *
+     * Zero is also the right answer on its own terms: gutters are dead pixels
+     * between two targets, and §2 wants the cells to tile. */
+    lv_obj_set_style_pad_row(g, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(g, 0, LV_PART_MAIN);
+    /* The descriptor is 6 rows long; a 4- or 5-row month leaves the tail empty,
+     * and the explicit height above keeps the block honest so the scroll fixups
+     * can trust it. With DAY_ROW fixed, height and rows finally agree. */
+    lv_obj_set_grid_dsc_array(g, COL7, ROW6_DAY);
     lv_obj_set_layout(g, LV_LAYOUT_GRID);
 
     int off = cal_month_offset(y, m, week_start);
@@ -300,11 +362,9 @@ static lv_obj_t *month_block(lv_obj_t *parent, int y, int m, uint32_t index)
          * from here, and -Werror=format-truncation is on. */
         char t[12];
         snprintf(t, sizeof t, "%d", d);
-        lv_obj_t *c = day_cell(g, idx % 7, idx / 7, t);
+        lv_obj_t *c = day_hit(g, idx % 7, idx / 7, t, pick_day,
+                              (void *)(intptr_t)(y * 10000 + m * 100 + d));
         lv_obj_set_style_text_color(c, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-        lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(c, pick_day, LV_EVENT_CLICKED,
-                            (void *)(intptr_t)(y * 10000 + m * 100 + d));
         if (y == s_today_y && m == s_today_m && d == s_today_d)
             mark_cell(c, 0xe5484d, 0xffffff, 6);
         else if (y == s_sel_y && m == s_sel_m && d == s_sel_d)
@@ -482,10 +542,13 @@ static void day_dot(lv_obj_t *cell, int y, int m, int d)
     lv_obj_set_style_border_width(dot, 0, LV_PART_MAIN);
     lv_obj_remove_flag(dot, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
-    /* Out of the layout, then aligned to the cell. A child of a grid container
-     * is a GRID ITEM: the layout assigns it a square and quietly overrides any
-     * align, which put every dot in the top-left corner of the month instead
-     * of under its date. */
+    /* Out of the layout, then aligned to the cell. It used to be a child of the
+     * grid, and a child of a grid container is a GRID ITEM: the layout assigns
+     * it a square and quietly overrides any align, which put every dot in the
+     * top-left corner of the month instead of under its date. It now lands
+     * inside the day's hit pad alongside the number, where there is no layout
+     * to fight — the flag stays because the year view's cells are still grid
+     * children. */
     lv_obj_add_flag(dot, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_align_to(dot, cell, LV_ALIGN_OUT_BOTTOM_MID, 0, -1);
 }

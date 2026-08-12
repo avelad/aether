@@ -296,6 +296,24 @@ static const os_notify_provider_t PROVIDER = {
     notif_icon, notif_color, notif_name, os_app_open,
 };
 
+/* --- the §2 touch exemption ---
+ *
+ * A user flag rather than a list inside the checker, because a list in the
+ * checker is a place to add names to make a build go green, and this has to
+ * read as a claim made where the control is built. LV_OBJ_FLAG_USER_1 is
+ * otherwise unused in this OS. */
+#define OS_TOUCH_EXEMPT_FLAG LV_OBJ_FLAG_USER_1
+
+void os_touch_exempt(lv_obj_t *obj)
+{
+    if (obj) lv_obj_add_flag(obj, OS_TOUCH_EXEMPT_FLAG);
+}
+
+bool os_touch_is_exempt(const lv_obj_t *obj)
+{
+    return obj && lv_obj_has_flag((lv_obj_t *)obj, OS_TOUCH_EXEMPT_FLAG);
+}
+
 /* --- status bar --- */
 
 static void statusbar_cb(lv_event_t *e) { (void)e; os_notify_toggle_shade(); }
@@ -495,13 +513,16 @@ void os_core_start(void)
      * 40 px, and the title moved up here from the old nav bar — UI-DESIGN §4.
      * It is the same bar in both orientations and the clock never appears
      * anywhere else. It is READ, not operated, so 40 px is a type decision
-     * rather than a touch one; tapping it to open the shade is exempt under §2
-     * because the whole width of the screen is the target. */
+     * rather than a touch one. */
     lv_obj_t *sb = bare_row(scr, 40, 0x0b0e12);
     lv_obj_set_flex_flow(sb, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(sb, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_add_event_cb(sb, statusbar_cb, LV_EVENT_CLICKED, NULL);
+    /* 40 px tall, and legally so: a downward swipe opens the same shade this
+     * tap does, which is §2's exemption word for word. Declared rather than
+     * described, so --audit-touch can read it. */
+    os_touch_exempt(sb);
 
     s_time = lv_label_create(sb);
     lv_obj_set_style_text_color(s_time, lv_color_hex(0xe6edf3), LV_PART_MAIN);

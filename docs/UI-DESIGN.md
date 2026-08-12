@@ -95,8 +95,24 @@ really must stay small.
 
 Without this clause half the small toggles in the OS are violations nobody will
 ever fix, and a rule that is broken everywhere stops being read. With it, the
-28 px status bar stays legal — tapping it opens the shade, and so does swiping
+40 px status bar stays legal — tapping it opens the shade, and so does swiping
 down — while a 30 px delete button that exists nowhere else does not.
+
+**Declared, not described.** The status bar carried exactly that sentence as a
+prose comment for months while nothing on earth checked it. The exemption is now
+`os_touch_exempt(obj)`, called where the control is built: a claim about *why*
+this one is allowed to be small, in a form a checker can read.
+
+### And one case the floor cannot reach: arithmetic
+
+> Seven columns of 88 px is **616 px on a 540 px panel**.
+
+A month grid has seven columns because a week has seven days, and the panel is
+the width it is. The calendar's day cell is **69 × 88** — it meets the floor on
+the axis that is free and misses on the axis that is spoken for. That is written
+down here rather than left as a violation someone keeps re-discovering, and it
+is the *only* place in the OS where the geometry, not the design, is the
+constraint.
 
 ## 3. Where the code stands today
 
@@ -310,14 +326,35 @@ something that fails: `gen-i18n.py` refuses to build unsorted keys,
 `--audit-fonts` counts boxes, `--smoke` finds content below an unscrollable
 fold. Touch targets need the same.
 
-**`--audit-touch`** belongs in `check_dead_zones()`
-([sim/main_sim.c:206](../sim/main_sim.c:206)), which already walks every
-clickable object in every app with its coordinates, in both orientations. The
-check is: an object with a click handler whose hit area — including
-`ext_click_area` — is under 88 × 88 px, and which is not exempt under §2.
+**`--audit-touch` exists.** It walks every app in both orientations and asks
+`lv_obj_get_click_area()` — the expanded rectangle, so a 46 px circle with
+`ext_click_area 24` is legal at 94 — of every object that is clickable, visible,
+has a handler, and is not `os_touch_exempt`. It also runs inside `--smoke`.
 
-Until it exists, this file is a document people have to remember, which is the
-weakest kind.
+**It found the worst touch bug in the OS on its first run.** The calendar put
+the click handler on the day *label*, centred in its grid cell and sized to its
+own text: **the 1st of the month was a 9 × 21 px target**, 0.7 mm across against
+a fingertip of 8–10, with ~68 px of dead cell around every date. It is now a
+69 × 88 cell that fills the square — **32× the area**. Two more fell out of the
+same look: August lost its 31st when the rows were fixed (grid *gutters* are
+`pad_row`, which `pad_all` does not touch, so six rows plus five gutters no
+longer fit), and every month drew a different day size because the height was
+`rows × 46` while the descriptor always divided by six.
+
+**The gate is a ratchet on shapes, not on controls.** 525-odd controls in this
+OS are under the floor; a gate that failed on all of them would be switched off
+within a day. And counting *instances* does not work either — BLE came back 15,
+17, 18 and 22 on four consecutive runs, because its list has one row per
+Bluetooth device in the room, which is not a property of this code. So the unit
+is the set of distinct `(app, width, height)` pairs quantised to 8 px: a list of
+forty short rows is one defect, because the row builder is one place. **65
+shapes**, recorded per app, and any app that grows past its number fails.
+
+What it does not catch, said plainly rather than left to be discovered: a
+control shrinking inside an app whose shape count is unchanged.
+
+The negative control: `DAY_ROW` 88 → 40 fails with `calendar has 8, baseline 7`;
+restoring it passes.
 
 And the standing rule from APP-PATTERN §8 applies double here: **looking at a
 screenshot is not checking a touch target.** On the desk it is three times its
@@ -462,15 +499,33 @@ author has to answer, which is the part a style guide cannot do.
 void os_empty(lv_obj_t *parent, const char *title, const char *hint);
 ```
 
-### `os_actionbar` — yes, but not yet
+### `os_actionbar` — measured, and **not** built
 
-Gallery's prev/delete/next row, Notes' editing toolbar and the Recorder's
-transport are all in-flow strips of buttons at the bottom of a screen, each
-`LV_SIZE_CONTENT` with its own padding.
+The shell exists now, so this was the moment to build it. Measuring the three
+call sites first is what stopped it, because the premise above was wrong on two
+of the three:
 
-It has to wait for §4. An action bar's whole job is to sit above the
-navigation bar, and until the navigation bar exists there is nothing to define
-it against. Build the shell first, then this, or it gets built twice.
+| | Gallery viewer | Notes toolbar | Recorder transport |
+|---|---|---|---|
+| where | bottom, above the nav bar | **above the editor** | **top of the screen** |
+| what | 3 round icon buttons, 46 px | 5 text buttons | **1** round button, 84 px |
+| background | transparent | `161b22`, radius 8 | none |
+| padding / gap | 0 / 14 | 4 / `SPACE_BETWEEN` | — |
+| when | always | hidden until a selection | always |
+
+Only Gallery's is a bottom strip of buttons. Notes' is a **contextual selection
+toolbar** that appears above a text editor when text is selected — which is
+where both major systems put it too — and the Recorder's is a **single primary
+button**, not a bar at all.
+
+So the count is one, and §14's own rule applies: *one instance is not a
+pattern.* Building a shared component here would mean widening it until it fits
+a selection toolbar and a record button, which is how a shared component becomes
+a worse version of three bespoke ones.
+
+**What measuring them did find**, and what to do instead: Gallery's three
+buttons are **46 px** and sit directly above the nav bar's **96 px** keys. That
+is §2's problem, not §13's, and `--audit-touch` now has it on its list.
 
 ## 14. What not to build
 
@@ -582,9 +637,21 @@ wrong font because they were built somewhere unusual.
    been visible. And it was built in `on_create`, so walking into an empty
    folder gave a blank screen. It now lives inside the list, in `refresh_view`,
    and follows navigation.
-4. **`os_actionbar`**, once 1 exists.
-5. **The checks** — `--audit-touch` and the top-layer grep — with 2, not after
-   the whole list. A component with no check is a convention.
+4. ~~**`os_actionbar`**, once 1 exists.~~ **Measured and dropped** — see §13.
+   The three call sites turned out to be three different things, only one of
+   which is an action bar. Measuring them cost an hour and saved a component.
+5. **The checks** — **both exist.** The top-layer grep gates `test/host/run.sh`;
+   `--audit-touch` runs standalone and inside `--smoke`, and its first run found
+   a 9 × 21 px tap target in the calendar.
+
+   **The debt it measured, in shapes** (§9 explains the unit): calendar 7,
+   contacts 7, meshtastic 5, music 5, recorder 5, BLE 4, gallery 4, maps 4,
+   notes 4, wifi 4, files 3, gpsinfo 3, settings 3, camera 2, timer 2, alarms 1,
+   calculator 1, compass 1. **65 in total**, and the ratchet means the number can
+   only go down.
+
+   Most of them are one thing: **list rows between 39 and 77 px tall**. §2 wants
+   96. That is the next fix, and it is a handful of places rather than 500.
 
 ## 17. Still open after this
 

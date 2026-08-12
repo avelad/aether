@@ -236,6 +236,167 @@ static void check_dead_zones(lv_obj_t *o, const char *app, lv_obj_t *owner, int 
         check_dead_zones(lv_obj_get_child(o, i), app, next, depth + 1);
 }
 
+/* --------------------------------------------------------------- touch
+ *
+ * UI-DESIGN §9: the floor from §2 is 88 px, which is 7.0 mm on this panel and
+ * the smaller of Material's 48 dp and Apple's 44 pt.
+ *
+ * THE NUMBER IS THE HIT AREA, NOT THE DRAWING. §2's central point is that the
+ * two are separate decisions: a 46 px circle with ext_click_area 24 reaches 94
+ * and is legal. lv_obj_get_click_area() returns exactly that expanded
+ * rectangle, so this asks LVGL the same question the touch layer asks.
+ *
+ * And the reason this check has to exist at all, from APP-PATTERN §8: LOOKING
+ * AT A SCREENSHOT IS NOT CHECKING A TOUCH TARGET. On a desk the panel is three
+ * times its real size, and every one of these buttons looks comfortable. */
+#define TOUCH_FLOOR 88
+
+static int s_small_target;
+static int s_touch_grown;
+
+/* THE RATCHET, and why the gate is a shape rather than a zero.
+ *
+ * The first run of this check found 421 controls under the floor. A gate that
+ * failed on all of them would be switched off inside a day, and a check that
+ * only prints is precisely what §9 calls the weakest kind of document. So the
+ * gate is the DEBT AS MEASURED: any app that grows past its number fails.
+ *
+ * What it catches: every control added below the floor from here on, which is
+ * the failure mode that produced 421 in the first place.
+ *
+ * What it does not: a control shrinking inside an app whose total is unchanged.
+ * Said plainly rather than left for someone to discover.
+ *
+ * LOWER A NUMBER WHEN YOU FIX ONE. The run prints when an app comes in under
+ * its baseline, because a ratchet nobody tightens is a ratchet that rots. */
+/* WHY THE UNIT IS A SHAPE AND NOT A CONTROL.
+ *
+ * The first ratchet counted instances, and BLE came back 15, 17, 18 and 22 on
+ * four consecutive runs — because its list has one row per Bluetooth device in
+ * the room, and how many of those there are is not a property of this code. A
+ * gate that fails on a busy café is a gate somebody disables.
+ *
+ * A list of forty short rows is ONE defect anyway, not forty: the row builder
+ * is a single place, and fixing it fixes all of them. So the tally is the set
+ * of distinct (app, width, height) pairs, quantised to 8 px so that a 68 px
+ * cell and a 69 px cell — the same defect, differing by rounding — count once.
+ *
+ * The per-instance lines above still print. They are the map of the debt; this
+ * is the wall in front of adding to it. */
+#define SHAPE_BUCKET 8
+#define SHAPE_MAX    256
+
+static struct { const char *app; int w, h; } s_shapes[SHAPE_MAX];
+static int s_nshapes;
+
+/* True if this (app, size) has not been seen this run. */
+static bool shape_is_new(const char *app, int w, int h)
+{
+    int wb = w / SHAPE_BUCKET, hb = h / SHAPE_BUCKET;
+    for (int i = 0; i < s_nshapes; i++)
+        if (s_shapes[i].w == wb && s_shapes[i].h == hb &&
+            !strcmp(s_shapes[i].app, app)) return false;
+    if (s_nshapes < SHAPE_MAX)
+        s_shapes[s_nshapes++] = (typeof(*s_shapes)){app, wb, hb};
+    return true;
+}
+
+static struct { const char *app; int max; bool soft; int seen; } TOUCH_BASELINE[] = {
+    /* 275 of these are 69 x 88 day cells, and the 69 is ARITHMETIC: seven
+     * columns at 88 px is 616 px on a 540 px panel. A week has seven days and
+     * the panel is the width it is — see DAY_ROW in app_calendar.c. */
+    {"calendar",    7}, {"contacts",    7}, {"meshtastic",  5},
+    {"recorder",    5}, {"gallery",     4}, {"maps",        4},
+    {"notes",       4}, {"wifi",        4}, {"files",       3},
+    {"gpsinfo",     3}, {"settings",    3}, {"camera",      2},
+    {"timer",       2}, {"alarms",      1}, {"calculator",  1},
+    {"compass",     1},
+
+    /* These two draw their lists from live radios, so a shape can be ABSENT on
+     * a quiet run — BLE's device rows and Music's track rows only exist when
+     * there is something to put in them. `soft` silences the "lower the
+     * baseline" nudge for them, which would otherwise fire on any quiet room
+     * and teach people to ignore it. The ceiling still holds. */
+    {"ble",         4, true}, {"music", 5, true},
+};
+
+static int s_touch_unbaselined;
+
+static void touch_tally(const char *app)
+{
+    for (size_t i = 0; i < sizeof TOUCH_BASELINE / sizeof *TOUCH_BASELINE; i++)
+        if (!strcmp(TOUCH_BASELINE[i].app, app)) { TOUCH_BASELINE[i].seen++; return; }
+    /* No row means this app has never had one under the floor, so its baseline
+     * is zero and this is a regression. Counted once per app, not per finding. */
+    s_touch_unbaselined++;
+}
+
+/* Returns the number of apps that grew. Prints both directions. */
+static int touch_verdict(void)
+{
+    int grown = s_touch_unbaselined ? 1 : 0;
+    if (s_touch_unbaselined)
+        printf("E touch: %d control(s) under the floor in app(s) with no "
+               "baseline row -- fix them, or add the row and say why\n",
+               s_touch_unbaselined);
+
+    for (size_t i = 0; i < sizeof TOUCH_BASELINE / sizeof *TOUCH_BASELINE; i++) {
+        int seen = TOUCH_BASELINE[i].seen, max = TOUCH_BASELINE[i].max;
+        if (seen > max) {
+            printf("E touch: %-11s has %d control(s) under %d px, baseline %d\n",
+                   TOUCH_BASELINE[i].app, seen, TOUCH_FLOOR, max);
+            grown++;
+        } else if (seen < max && !TOUCH_BASELINE[i].soft) {
+            printf("I touch: %-11s is down to %d from %d -- lower the baseline\n",
+                   TOUCH_BASELINE[i].app, seen, max);
+        }
+    }
+    return grown;
+}
+
+/* What to call the thing in the report. A bare "46x46 button" in an app with
+ * nine of them is a finding nobody can act on. */
+static const char *touch_name(lv_obj_t *o, char *buf, size_t n)
+{
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        lv_obj_t *c = lv_obj_get_child(o, i);
+        if (lv_obj_check_type(c, &lv_label_class)) {
+            const char *t = lv_label_get_text(c);
+            if (t && t[0]) { snprintf(buf, n, "\"%s\"", t); return buf; }
+        }
+    }
+    if (lv_obj_check_type(o, &lv_label_class)) {
+        const char *t = lv_label_get_text(o);
+        if (t && t[0]) { snprintf(buf, n, "\"%s\"", t); return buf; }
+    }
+    return "unlabelled";
+}
+
+static void check_touch(lv_obj_t *o, const char *app, const char *where, int depth)
+{
+    if (!o || depth > 12) return;
+
+    if (!lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) &&
+        lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE) && has_any_cb(o) &&
+        !os_touch_is_exempt(o)) {
+        lv_area_t a;
+        lv_obj_get_click_area(o, &a);
+        int32_t w = lv_area_get_width(&a), h = lv_area_get_height(&a);
+        /* Zero-sized means not laid out yet -- a hidden tab's contents, say.
+         * Reporting those would bury the real ones. */
+        if (w > 0 && h > 0 && (w < TOUCH_FLOOR || h < TOUCH_FLOOR)) {
+            char nm[64];
+            printf("E touch: %-11s %-8s %3dx%-3d %s\n", app, where,
+                   (int)w, (int)h, touch_name(o, nm, sizeof nm));
+            s_small_target++;
+            if (shape_is_new(app, (int)w, (int)h)) touch_tally(app);
+        }
+    }
+
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+        check_touch(lv_obj_get_child(o, i), app, where, depth + 1);
+}
+
 static void check_scroll(lv_obj_t *o, const char *where, int depth)
 {
     if (!o || depth > 8) return;
@@ -879,6 +1040,7 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IOLBF, 0);
     long limit = 0;
     bool smoke = false, audit = false, shot_wide = false, story = false;
+    bool touch = false;   /* --audit-touch: the §9 check on its own */
     const char *shot_app = NULL, *shot_out = NULL, *cmp_ref = NULL;
     /* One ordered list of gestures: --tap and --drag are applied in the order
      * they appear on the command line. They used to be two separate phases with
@@ -891,6 +1053,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--smoke")) smoke = true;
         if (!strcmp(argv[i], "--story")) story = true;
         if (!strcmp(argv[i], "--audit-fonts")) audit = true;
+        if (!strcmp(argv[i], "--audit-touch")) touch = true;
         /* --shot <app-id> <out.bmp> [--landscape] renders one app and writes
          * the frame out. Without it the only way to see whether a screen looks
          * right is to ask someone to look at it, which is not a check. */
@@ -1068,6 +1231,39 @@ int main(int argc, char **argv)
         return bad ? 1 : 0;
     }
 
+    /* --audit-touch, the mode §9 asks for by name. The same check runs inside
+     * --smoke; this is the one you run while fixing them, because it takes
+     * seconds instead of minutes and prints nothing else. */
+    if (touch) {
+        harness_unlock();
+        for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }
+        if (os_app_count() == 0) { printf("E touch: shell never started\n"); return 1; }
+
+        /* BOTH ORIENTATIONS. Sideways is not a smaller portrait: the rail takes
+         * width instead of height, rows reflow, and a control that cleared the
+         * floor standing up can drop under it on its side. */
+        for (int pass = 0; pass < 2; pass++) {
+            if (pass) {
+                os_ui_set_rotation_mode(90);
+                for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
+            }
+            for (int i = 0; i < os_app_count(); i++) {
+                os_app_open(os_app_at(i)->id);
+                for (int f = 0; f < 25; f++) { sim_tick(); usleep(1000); }
+                check_touch(lv_screen_active(), os_app_at(i)->id,
+                            pass ? "landscape" : "portrait", 0);
+            }
+        }
+        os_ui_set_rotation_mode(-1);
+        for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
+
+        int grown = touch_verdict();
+        printf("\nI touch: %d control(s) under %d px, in %d distinct shape(s); "
+               "%s\n", s_small_target, TOUCH_FLOOR, s_nshapes,
+               grown ? "SOME APP GREW PAST ITS BASELINE" : "no app grew past its baseline");
+        return grown ? 1 : 0;
+    }
+
     if (smoke) {
         harness_unlock();
         os_lang_t lang_was_smoke = os_i18n_lang();
@@ -1106,6 +1302,7 @@ int main(int argc, char **argv)
             for (int f = 0; f < 25; f++) { sim_tick(); usleep(1000); }
             check_clipping(lv_screen_active(), os_app_at(i)->id);
             check_dead_zones(lv_screen_active(), os_app_at(i)->id, NULL, 0);
+            check_touch(lv_screen_active(), os_app_at(i)->id, "portrait", 0);
         }
 
         sweep_apps("portrait");
@@ -1116,6 +1313,16 @@ int main(int argc, char **argv)
          * digits, neither of which portrait could have shown. */
         os_ui_set_rotation_mode(90);
         for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
+        /* The touch floor sideways too, and not as a formality: the rail takes
+         * width instead of height, rows reflow, and a control that cleared 88
+         * standing up can drop under it on its side. Leaving this out made
+         * --smoke and --audit-touch disagree by fourteen shapes, which is worse
+         * than either number on its own. */
+        for (int i = 0; i < os_app_count(); i++) {
+            os_app_open(os_app_at(i)->id);
+            for (int f = 0; f < 25; f++) { sim_tick(); usleep(1000); }
+            check_touch(lv_screen_active(), os_app_at(i)->id, "landscape", 0);
+        }
         sweep_apps("landscape");
         os_ui_set_rotation_mode(-1);
         for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
@@ -1134,6 +1341,12 @@ int main(int argc, char **argv)
         if (s_scroll_stuck)
             printf("E smoke: %d container(s) have content below the fold and will "
                    "not scroll to it.\n", s_scroll_stuck);
+        /* Only the count against the baseline fails. The individual lines above
+         * are the map of the debt; this is the wall in front of adding to it. */
+        s_touch_grown = touch_verdict();
+        if (s_touch_grown)
+            printf("E smoke: %d app(s) have more controls under the %d px floor "
+                   "than the baseline allows.\n", s_touch_grown, TOUCH_FLOOR);
         /* The sweep is the only thing that CLICKS, so it is the only thing that
          * ever sees a modal. Reporting a font problem it found without failing
          * on it would be printing a line nobody notices. */
@@ -1214,7 +1427,7 @@ int main(int argc, char **argv)
         /* A font problem found while clicking is a failure, not a note. This
          * is the only path that opens modals, so it is the only one that can
          * catch the class of bug that put boxes in the PIN screen. */
-        return (s_audit_bad || s_theme_bad) ? 1 : 0;
+        return (s_audit_bad || s_theme_bad || s_touch_grown) ? 1 : 0;
     }
 
     for (long frame = 0; !limit || frame < limit; frame++) {

@@ -114,6 +114,25 @@ int  os_view_depth(void);
  * while it is open (the track playing, say). No-op if the name is unchanged. */
 void os_view_set_title(const char *title);
 
+
+/* --- The 88 px touch floor, and the one way out of it ---
+ *
+ * UI-DESIGN §2 puts a hard floor of 88 px (7.0 mm) on anything tappable, and
+ * gives it exactly one exemption:
+ *
+ *   "A control that duplicates a gesture, or an action reachable elsewhere,
+ *    may sit below it."
+ *
+ * That is a claim about WHY a control is allowed to be small, and no checker
+ * can infer it from a tree. So it is DECLARED, here, on the control, by the
+ * person who knows — and `--audit-touch` reports everything that has not been.
+ *
+ * The status bar carried exactly this exemption as a prose comment for months
+ * while nothing on earth checked it. A comment is a note to a human; this is
+ * the same sentence in a form that survives being forgotten. */
+void os_touch_exempt(lv_obj_t *obj);
+bool os_touch_is_exempt(const lv_obj_t *obj);
+
 #ifdef __cplusplus
 }
 #endif
