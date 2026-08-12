@@ -31,15 +31,18 @@
 #include "nvs.h"
 #include "os_ui.h"
 
-#define SCREEN_W 540
-#define SCREEN_H 1168
+/* The larger of the two panels, for anything that has to be sized at compile
+ * time. Which one this run actually is comes from sim_panel_size(). */
+#define PANEL_MAX_W 568
+#define PANEL_MAX_H 1232
 #define BUF_ROWS 120
 
 static lv_display_t *s_display;
 static SDL_Window   *s_window;
 static SDL_Renderer *s_renderer;
 static SDL_Texture  *s_texture;
-static int32_t       s_res_w = SCREEN_W, s_res_h = SCREEN_H;
+static int32_t       s_pw = PANEL_MAX_W, s_ph = PANEL_MAX_H;  /* this panel, portrait */
+static int32_t       s_res_w = PANEL_MAX_W, s_res_h = PANEL_MAX_H;
 static float         s_backing = 1.0f;   /* drawable pixels per window point */
 static lv_color_t   *s_buf;
 static int           s_rot_mode = -1;
@@ -87,7 +90,7 @@ lv_display_t *os_ui_display(void) { return s_display; }
  * tall, so there is nothing else to read a whole frame out of — and without a
  * whole frame there is no way to check what a screen actually looks like
  * except by asking a human to look at it. */
-static uint16_t s_shadow[SCREEN_W * SCREEN_H];
+static uint16_t s_shadow[PANEL_MAX_W * PANEL_MAX_H];
 
 /* The panel's backlight, as far as this simulator can have one.
  *
@@ -126,7 +129,7 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
     SDL_Rect r = {area->x1, area->y1,
                   lv_area_get_width(area), lv_area_get_height(area)};
 
-    /* Stride is the DISPLAY's width, which is not SCREEN_W once rotated. */
+    /* Stride is the DISPLAY's width, which is not the panel's once rotated. */
     int32_t stride = lv_display_get_horizontal_resolution(disp);
     const uint16_t *src = (const uint16_t *)px_map;
     for (int32_t y = 0; y < r.h; y++) {
@@ -269,8 +272,8 @@ static void apply_rotation(int deg)
     if (!s_display) return;
     s_applied_deg = deg;
     bool landscape = (deg == 90 || deg == 270);
-    s_res_w = landscape ? SCREEN_H : SCREEN_W;
-    s_res_h = landscape ? SCREEN_W : SCREEN_H;
+    s_res_w = landscape ? s_ph : s_pw;
+    s_res_h = landscape ? s_pw : s_ph;
 
     lv_display_set_resolution(s_display, s_res_w, s_res_h);
     rebuild_texture();
@@ -304,6 +307,15 @@ void os_ui_toggle_rotation_lock(void)
 
 esp_err_t os_ui_init(void)
 {
+    /* Ask which panel before anything is sized to it. Everything below —
+     * window, texture, draw buffer, LVGL display — follows these two numbers,
+     * so a run pinned to the other panel is a different screen all the way
+     * down rather than a stretched copy of this one. */
+    int pw = 0, ph = 0;
+    sim_panel_size(&pw, &ph);
+    s_pw = pw; s_ph = ph;
+    s_res_w = s_pw; s_res_h = s_ph;
+
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         fprintf(stderr, "E sim: SDL_Init failed: %s\n", SDL_GetError());
         return ESP_FAIL;
@@ -314,7 +326,7 @@ esp_err_t os_ui_init(void)
 
     s_window = SDL_CreateWindow("Aether — simulator",
                                 SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                SCREEN_W / 2, SCREEN_H / 2,
+                                s_pw / 2, s_ph / 2,
                                 SDL_WINDOW_ALLOW_HIGHDPI);
     if (!s_window) {
         fprintf(stderr, "E sim: could not open a window: %s\n", SDL_GetError());
@@ -364,10 +376,10 @@ esp_err_t os_ui_init(void)
     lv_display_set_flush_cb(s_display, flush_cb);
 
     /* Sized for the longer edge so a rotation needs no reallocation. */
-    s_buf = malloc((size_t)SCREEN_H * BUF_ROWS * 2);
+    s_buf = malloc((size_t)s_ph * BUF_ROWS * 2);
     if (!s_buf) return ESP_FAIL;
     lv_display_set_buffers(s_display, s_buf, NULL,
-                           (uint32_t)(SCREEN_H * BUF_ROWS * 2),
+                           (uint32_t)(s_ph * BUF_ROWS * 2),
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
 
     /* Identical to os_ui.c: Latin-1 accents with a Montserrat fallback for the

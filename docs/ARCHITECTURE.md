@@ -67,7 +67,7 @@ selection from the same switch.
 | Function | T-Display-P4 | T-Display-P4-AIR |
 |---|---|---|
 | Host MCU | ESP32-P4 (RISC-V dual, no radio) | ESP32-P4 |
-| Display | HI8561 MIPI-DSI 540×1168 (2 lanes, RGB565/888), auto-detect AMOLED(HI8561 touch)/TFT(GT9895) | HI8561 MIPI-DSI 540×1168 |
+| Display | MIPI-DSI (2 lanes, RGB565/888), auto-detected: **HI8561 TFT 540×1168** or **RM69A10 AMOLED 568×1232** — see §2.1 | same two |
 | Backlight | PWM (GPIO51) | PWM (GPIO50) |
 | Remote ID radio | **ESP32-C6** on SDIO2 (GPIO14–19), `kEsp32c6En`/`WakeUp` via XL9535 | **ESP32-C5** on SDIO2 (dual-band 2.4/5 GHz) |
 | LoRa (Meshtastic) | **SX1262** (SPI1, `cs=24 busy=6`), RadioLib | **LR1121** (SPI1, `cs=7 busy=6`), RadioLib |
@@ -147,11 +147,23 @@ that shape how Aether uses the driver:
   flush-ready signalled by `esp_lcd_dpi_panel_register_event_callbacks()` on the MIPI-DSI **panel
   handle** (`bus().screen_mipi_bus->device_handle()`). This resolves the earlier open question — no
   separate panel-IO handle is needed.
-- **Panels are HI8561 or RM69A10** (both AMOLED-family), auto-detected; `GT9895` is a touch
-  controller, not a panel. Brightness differs: **HI8561 → PWM backlight** (`chip().hi8561_backlight`),
-  **RM69A10 → panel command** (`chip().rm69a10->SetBrightness()`). `board_set_brightness()` abstracts
-  the two. (The "TFT" variant the product page mentions is not a distinct controller in the driver —
-  to clarify with LILYGO.)
+- **Panels are HI8561 or RM69A10**, auto-detected; `GT9895` is a touch controller, not a panel.
+  **They are different sizes**, which is not a detail the UI may ignore:
+
+  | Panel | Resolution | Diagonal | Density | Glass |
+  |---|---|---|---|---|
+  | HI8561 (TFT) | **540 × 1168** | 4.05″ | ≈318 ppi | ≈43.2 × 93.4 mm |
+  | RM69A10 (AMOLED) | **568 × 1232** | 4.1″ | ≈331 ppi | ≈43.6 × 94.6 mm |
+
+  Both figures are the driver's own (`t_display_p4_config.h`, namespaces `hi8561` and
+  `rm69a10`); the diagonals are LILYGO's. Physically the two are nearly the same piece of
+  glass — the AMOLED just puts 5 % more pixels on it. **Nothing may hardcode 540**: the
+  firmware reads `board_info()->screen_w/h`, and the simulator can boot as either
+  (SIMULATOR.md § 8). See [UI-DESIGN.md](UI-DESIGN.md) for what that costs a layout.
+
+  Brightness also differs: **HI8561 → PWM backlight** (`chip().hi8561_backlight`),
+  **RM69A10 → panel command** (`chip().rm69a10->SetBrightness()`). `board_set_brightness()`
+  abstracts the two.
 - **Camera** uses `espressif/esp_video` (submodule `esp-video-components`), configured by
   `CONFIG_CAMERA_*` Kconfig (e.g. `CONFIG_CAMERA_OV2710`), *not* the driver's camera Kconfig.
 - **Stock C6/C5 firmware is esp_hosted** ("network_adapter", over SDIO), updatable from a
@@ -193,8 +205,8 @@ that shape how Aether uses the driver:
 
 - **UI:** LVGL 9 with a **hand-rolled port** following the LILYGO reference (`common_lvgl`, see
   §2.2): partial-render draw buffer in PSRAM, flush via the driver's `SendColorStreamCoordinate`,
-  flush-ready via `esp_lcd_dpi_panel_register_event_callbacks()` on the DSI panel handle. Portrait
-  540×1168 (matches the phone-like form factor).
+  flush-ready via `esp_lcd_dpi_panel_register_event_callbacks()` on the DSI panel handle. Portrait,
+  at whichever of the two panel sizes §2.1 detected (matches the phone-like form factor).
 - **Board layer:** a thin `board/` component wraps the LILYGO driver singleton so the rest of
   the OS never hardcodes pins — it asks `board_*()` for the display handle, an I2C bus, the LoRa
   module, the GPS UART, etc. This is where the two targets diverge.
@@ -208,7 +220,8 @@ that shape how Aether uses the driver:
 
 On the P4 the binding constraint is **PSRAM bandwidth, not size** (32 MB is ample). Several
 masters hit PSRAM at once: the MIPI-DSI controller scans the framebuffer out every refresh
-(540×1168×2 B ≈ 1.26 MB/frame, ~76 MB/s at 60 fps), LVGL renders into it, the PPA rotates, and the
+(568×1232×2 B ≈ 1.40 MB/frame on the AMOLED, ~84 MB/s at 60 fps; 1.26 MB and ~76 MB/s on the
+smaller TFT), LVGL renders into it, the PPA rotates, and the
 camera writes CSI frames (1080p ≈ 4 MB/frame). Design rules, tracked from Phase 0 rather than
 discovered in Phase 7:
 
@@ -455,7 +468,7 @@ One central input method, so **no app implements its own keyboard**. Provided fr
   into the focused textarea; when a physical keyboard is present the on-screen one auto-hides.
   Apps are agnostic to the source.
 - **Orientation coupling:** while any keyboard is active, the screen is forced **landscape**
-  (typing on a 540-px-wide portrait panel is cramped; 1168-px landscape is far better, and the
+  (typing on a ~550-px-wide portrait panel is cramped; the long edge in landscape is far better, and the
   physical accessory is landscape by construction). The prior orientation is restored on dismiss.
   See §7.6.
 
@@ -464,8 +477,8 @@ One central input method, so **no app implements its own keyboard**. Provided fr
 Rotation is a first-class, day-one capability of the display + input layer (retrofitting later
 is expensive). Backed by the P4's **PPA** (2D accelerator) via `esp_lvgl_port`: 0°/180° via the
 panel (`MADCTL`), 90°/270° via PPA framebuffer rotation — cheap on the P4, no CPU-bound software
-rotate. Pixel count is identical either way (540×1168 ↔ 1168×540), so the PSRAM framebuffer
-budget is unchanged. Touch coordinates are transformed to match.
+rotate. Pixel count is identical either way (540×1168 ↔ 1168×540, or 568×1232 ↔ 1232×568), so
+the PSRAM framebuffer budget is unchanged. Touch coordinates are transformed to match.
 
 - **Modes (Settings → Display → Rotation):** **Fixed** (0/90/180/270) or **Auto** (driven by the
   accelerometer — ICM20948 / BHI260AP). **Portrait is the default.**

@@ -26,6 +26,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #include "board.h"
@@ -42,12 +43,45 @@ typedef struct {
     uint32_t       w, h;
 } jpeg_src_t;
 
+/* --- which panel this run is ------------------------------------------
+ *
+ * This was hardwired to 540x1168, which is only one of the two panels the
+ * board ships with. The other is 5 % larger in both axes, and 5 % is exactly
+ * the margin a fixed pixel offset eats: pinned to the small one, the simulator
+ * cannot show a layout leaving a band of dead screen on the big one; pinned to
+ * the big one, it cannot show one overflowing the small one. Both failures are
+ * silent, so neither panel can be the only one anybody ever looks at.
+ *
+ * The default is the AMOLED and the golden suite pins the TFT (test/ui/run.sh),
+ * so between what a person opens and what CI compares, both get exercised —
+ * and the goldens, all captured at 540x1168, do not churn.
+ */
+static board_panel_t s_panel = BOARD_PANEL_UNKNOWN;
+
+board_panel_t sim_panel(void)
+{
+    if (s_panel == BOARD_PANEL_UNKNOWN) {
+        const char *p = getenv("AETHER_PANEL");
+        s_panel = (p && (!strcasecmp(p, "tft") || !strcasecmp(p, "hi8561")))
+                      ? BOARD_PANEL_TFT
+                      : BOARD_PANEL_AMOLED;
+    }
+    return s_panel;
+}
+
+void sim_panel_size(int *w, int *h)
+{
+    bool tft = (sim_panel() == BOARD_PANEL_TFT);
+    if (w) *w = tft ? 540 : 568;
+    if (h) *h = tft ? 1168 : 1232;
+}
+
 static board_info_t INFO = {
     .target = 0,
     .model = "T-Display-P4 (simulator)",
-    .panel = 0,
-    .screen_w = 540,
-    .screen_h = 1168,
+    .panel = BOARD_PANEL_AMOLED,
+    .screen_w = 568,
+    .screen_h = 1232,
     .has_keyboard = false,
     .has_mic = false,
     .sd_mounted = true,
@@ -59,6 +93,11 @@ esp_err_t board_init(void)
      * false, which meant the Recorder said "no microphone" on a machine that
      * plainly has one. */
     INFO.has_mic = sim_audio_has_mic();
+    INFO.panel = sim_panel();
+    sim_panel_size(&INFO.screen_w, &INFO.screen_h);
+    printf("I sim: panel %s, %dx%d\n",
+           INFO.panel == BOARD_PANEL_TFT ? "HI8561 TFT" : "RM69A10 AMOLED",
+           INFO.screen_w, INFO.screen_h);
     return ESP_OK;
 }
 const board_info_t *board_info(void) { return &INFO; }

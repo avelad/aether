@@ -10,6 +10,22 @@
  */
 #pragma once
 
+#include "board.h"
+
+/* Which of the two shipping panels this run pretends to be.
+ *
+ * They are not the same size — RM69A10 AMOLED 568x1232, HI8561 TFT 540x1168
+ * (ARCHITECTURE §2.1) — and a simulator pinned to one of them cannot see a
+ * layout that only adds up on the other. Chosen by AETHER_PANEL or --panel,
+ * read once; resolved here rather than at each call site so board_sim.c and
+ * os_ui_sim.c cannot disagree about how big the screen is.
+ *
+ * Valid before board_init(): it reads the environment, not the board. */
+board_panel_t sim_panel(void);
+
+/* Its resolution, in portrait. */
+void sim_panel_size(int *w, int *h);
+
 /* Tip the imaginary device. pitch: 0 = face up, 90 = upright. roll: rotation
  * about the screen normal. Both in degrees, accumulated and clamped. */
 void board_sim_tilt_nudge(float d_pitch, float d_roll);

@@ -216,8 +216,12 @@ static void check_dead_zones(lv_obj_t *o, const char *app, lv_obj_t *owner, int 
         lv_obj_get_coords(owner, &b);
         long mine = (long)lv_area_get_width(&a) * lv_area_get_height(&a);
         long theirs = (long)lv_area_get_width(&b) * lv_area_get_height(&b);
-        /* A control, not a screen; and swallowing half of it or more. */
-        if (theirs > 0 && theirs <= 540L * 240 && mine * 2 >= theirs) {
+        /* A control, not a screen; and swallowing half of it or more. The
+         * threshold is a screen-width strip 240 px tall, taken from the panel
+         * rather than from a hardcoded 540 — the two panels differ by 5 %, and
+         * a fixed number would mean this check was subtly stricter on one. */
+        long strip = (long)board_info()->screen_w * 240;
+        if (theirs > 0 && theirs <= strip && mine * 2 >= theirs) {
             printf("E tap: %-11s %dx%d inert box swallows %ld%% of a %dx%d control\n",
                    app, (int)lv_area_get_width(&a), (int)lv_area_get_height(&a),
                    mine * 100 / theirs,
@@ -516,7 +520,12 @@ static bool bmp_diff(const char *a_path, const char *b_path, long *diff, long *t
         memcpy(&wa, ha + 18, 4); memcpy(&hga, ha + 22, 4);
         memcpy(&wb, hb + 18, 4); memcpy(&hgb, hb + 22, 4);
         if (wa != wb || hga != hgb) {
-            printf("E compare: %dx%d vs %dx%d\n", wa, hga, wb, hgb);
+            /* Names the usual cause. Since the simulator can be either panel,
+             * the commonest way to get here is running the goldens against the
+             * one they were not recorded on -- which otherwise presents as
+             * every scenario failing at once for no stated reason. */
+            printf("E compare: %dx%d vs %dx%d — different sizes, so nothing was "
+                   "compared (wrong --panel?)\n", wa, hga, wb, hgb);
             ok = false;
         } else { w = wa; h = hga < 0 ? -hga : hga; }
     }
@@ -781,6 +790,12 @@ int main(int argc, char **argv)
             shot_out = argv[i + 2];
         }
         if (!strcmp(argv[i], "--landscape")) shot_wide = true;
+        /* --panel amoled|tft picks which of the two shipping screens this run
+         * is. Set into the environment rather than passed down: board_sim and
+         * os_ui_sim both need the answer, and the environment is the one place
+         * they can both read it without one of them initialising first. */
+        if (!strcmp(argv[i], "--panel") && i + 1 < argc)
+            setenv("AETHER_PANEL", argv[i + 1], 1);
         if (!strcmp(argv[i], "--compare") && i + 1 < argc) cmp_ref = argv[i + 1];
         /* --drag x1,y1,x2,y2 is a real finger: press, move in steps, release.
          * A scroll cannot be tested with a tap, and the bug being guarded here
@@ -882,7 +897,7 @@ int main(int argc, char **argv)
         if (cmp_ref) {
             long diff = 0, total = 0;
             if (!bmp_diff(shot_out, cmp_ref, &diff, &total)) {
-                printf("E compare: cannot read %s\n", cmp_ref);
+                printf("E compare: %s was not compared\n", cmp_ref);
                 return 1;
             }
             printf("I compare: %ld/%ld pixels differ (%.2f%%)\n",

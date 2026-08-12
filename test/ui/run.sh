@@ -23,6 +23,15 @@ GOLD="$ROOT/test/ui/golden"
 OUT=$(mktemp -d)
 [ -x "$SIM" ] || { echo "build the simulator first: cd sim && ./run.sh --smoke"; exit 1; }
 
+# Pinned to the TFT on purpose.
+#
+# The two panels are different sizes (540x1168 vs 568x1232), so the golden
+# images belong to one of them or they mean nothing. Pinning here also splits
+# the coverage usefully: the interactive simulator defaults to the AMOLED, so
+# the panel a person looks at and the panel CI compares are not the same one.
+# Change this and every golden has to be re-recorded.
+export AETHER_PANEL=tft
+
 # A scenario that hangs must be a failure, not a stuck terminal.
 #
 # Twice now a single LVGL refresh has failed to return -- a scaled encoded JPEG
