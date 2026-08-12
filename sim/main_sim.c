@@ -46,6 +46,7 @@
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_input.h"
+#include "aether_font.h"
 #include "os_lock.h"
 #include "os_notify.h"
 #include "os_power.h"
@@ -382,28 +383,130 @@ static void start_shell(void)
  * a box on the screen there. */
 static int s_audit_bad;
 
-static void audit_obj(lv_obj_t *o, const char *app, const char *lang)
+/* One string against one font. Split out because the widgets below hold text in
+ * five different places and every one of them draws with the same renderer. */
+/* Set while walking lv_layer_top(), so audit_text can apply the extra rule that
+ * only holds there. */
+static bool s_on_top_layer;
+static int  s_theme_bad;
+
+static void audit_text(const char *txt, const lv_font_t *font,
+                       const char *app, const char *lang, const char *where)
 {
-    if (lv_obj_check_type(o, &lv_label_class)) {
-        const char *txt = lv_label_get_text(o);
-        const lv_font_t *font = lv_obj_get_style_text_font(o, LV_PART_MAIN);
-        if (txt && font) {
-            uint32_t i = 0;
-            while (txt[i]) {
-                uint32_t cp = lv_text_encoded_next(txt, &i);
-                if (cp < 0x20) continue;
-                lv_font_glyph_dsc_t g;
-                if (!lv_font_get_glyph_dsc(font, &g, cp, 0)) {
-                    printf("E font: %-10s %s  U+%04X missing  in \"%s\"\n",
-                           app, lang, cp, txt);
-                    s_audit_bad++;
-                    break;      /* one report per label is enough to act on */
-                }
-            }
+    if (txt == NULL || font == NULL || txt[0] == '\0') return;
+
+    /* THE CAUSE, not just the symptom.
+     *
+     * Everything below finds a missing glyph, which only shows up in a language
+     * that happens to use one: the PIN modal was fine in English and broken in
+     * Spanish, French, Italian and Portuguese, from ONE missing line.
+     *
+     * The cause is structural and language-independent. An object parented to
+     * lv_layer_top() does not inherit the theme's font, so unless somebody sets
+     * one it resolves to LVGL's built-in Montserrat, which has no Latin-1.
+     * Catching THAT finds the trap the moment it is laid, in any language,
+     * without needing a character that exposes it.
+     *
+     * Checked here rather than in a separate walk because the text is already
+     * in hand — and an empty label is not a defect. A version that flagged
+     * every top-layer object regardless of its text reported 496 problems on a
+     * UI with one. */
+    if (s_on_top_layer && font == LV_FONT_DEFAULT && font != &aether_font_16) {
+        /* One report per distinct string. The same label is walked on every
+         * click of every sweep, and 6976 copies of six problems is a report
+         * nobody reads. */
+        static char seen[24][48];
+        static int  seen_n;
+        bool dup = false;
+        for (int k = 0; k < seen_n; k++)
+            if (strncmp(seen[k], txt, sizeof seen[0] - 1) == 0) { dup = true; break; }
+        if (!dup) {
+            if (seen_n < 24) snprintf(seen[seen_n++], sizeof seen[0], "%s", txt);
+            printf("E theme: %-10s %s  %s on lv_layer_top() uses LVGL's default font, "
+                   "not ours — Latin-1 renders as boxes: \"%s\"\n",
+                   app, lang, where, txt);
+            s_theme_bad++;
+        }
+        return;
+    }
+
+    uint32_t i = 0;
+    while (txt[i]) {
+        const uint32_t cp = lv_text_encoded_next(txt, &i);
+        if (cp < 0x20) continue;
+        lv_font_glyph_dsc_t g;
+        if (!lv_font_get_glyph_dsc(font, &g, cp, 0)) {
+            printf("E font: %-10s %s  U+%04X missing  in %s \"%s\"\n",
+                   app, lang, cp, where, txt);
+            s_audit_bad++;
+            return;             /* one report per string is enough to act on */
         }
     }
+}
+
+/* WHICH PART draws the text, which is not LV_PART_MAIN for everything. A
+ * button matrix — and therefore the keyboard — puts its keys through
+ * LV_PART_ITEMS, so asking MAIN about it returns the container's font and says
+ * "LVGL default" for a widget that is perfectly fine. That mistake made the
+ * first version of this check fire 496 times with nothing wrong. */
+static lv_part_t text_part(lv_obj_t *o)
+{
+    return lv_obj_check_type(o, &lv_buttonmatrix_class) ? LV_PART_ITEMS
+                                                        : LV_PART_MAIN;
+}
+
+static void audit_obj(lv_obj_t *o, const char *app, const char *lang)
+{
+    const lv_font_t *font = lv_obj_get_style_text_font(o, text_part(o));
+
+    /* A LABEL is not the only thing that draws text, and assuming it was is why
+     * this audit reported zero while "PIN (6 dígitos)" was rendering as
+     * "PIN (6 d□gitos)" in a modal. Every widget below puts characters on the
+     * panel through the same renderer, so every one of them can show a box. */
+    if (lv_obj_check_type(o, &lv_label_class)) {
+        audit_text(lv_label_get_text(o), font, app, lang, "label");
+
+    } else if (lv_obj_check_type(o, &lv_buttonmatrix_class)) {
+        /* Keyboards and keypads. Their text lives in a map, not in children,
+         * so a walker that only recurses finds nothing at all here. */
+        const char *const *map = lv_buttonmatrix_get_map(o);
+        for (uint32_t i = 0; map && map[i] && map[i][0] != '\0'; i++)
+            audit_text(map[i], font, app, lang, "key");
+
+    } else if (lv_obj_check_type(o, &lv_dropdown_class)) {
+        audit_text(lv_dropdown_get_options(o), font, app, lang, "dropdown");
+
+    } else if (lv_obj_check_type(o, &lv_roller_class)) {
+        audit_text(lv_roller_get_options(o), font, app, lang, "roller");
+
+    } else if (lv_obj_check_type(o, &lv_textarea_class)) {
+        audit_text(lv_textarea_get_text(o), font, app, lang, "textarea");
+        audit_text(lv_textarea_get_placeholder_text(o), font, app, lang, "placeholder");
+    }
+
     for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
         audit_obj(lv_obj_get_child(o, i), app, lang);
+}
+
+/* THE ACTIVE SCREEN IS NOT THE WHOLE UI.
+ *
+ * Modals, sheets, banners, the keyboard and the control centre all live on
+ * lv_layer_top(), and nothing parented there inherits the theme font — a trap
+ * this codebase documents in three separate comments and which still produced
+ * the PIN modal's boxes, because the audit never looked at that layer.
+ *
+ * Auditing the screen alone was checking the half of the UI that was already
+ * right. */
+static void audit_all_layers(const char *app, const char *lang)
+{
+    s_on_top_layer = false;
+    audit_obj(lv_screen_active(), app, lang);
+    /* The screen inherits the theme font correctly; only the top layer has the
+     * trap, so only there does the extra rule apply. */
+    s_on_top_layer = true;
+    audit_obj(lv_layer_top(), app, lang);
+    audit_obj(lv_layer_sys(), app, lang);
+    s_on_top_layer = false;
 }
 
 /* --smoke works on a COPY of the card, never the card.
@@ -481,13 +584,19 @@ static void sweep_apps(const char *tag)
 
         lv_obj_send_event(ctl[slot], LV_EVENT_CLICKED, NULL);
         for (int f = 0; f < 25; f++) { sim_tick(); usleep(1000); }
+
+        /* After EVERY click, not only when a subsection opened. A click that
+         * raises a modal changes no view depth, and the modal is exactly the
+         * thing the old audit never saw. */
+        audit_all_layers(a->id, "tap");
+
         if (os_view_depth() <= 1) continue;   /* not a subsection */
 
         subs++;
         subs_total++;
         thrash_scroll(lv_screen_active(), 0);
         for (int f = 0; f < 15; f++) { sim_tick(); usleep(1000); }
-        audit_obj(lv_screen_active(), a->id, "sub");
+        audit_all_layers(a->id, "sub");
                 check_scroll(lv_screen_active(), a->id, 0);
         while (os_view_depth() > 1) {
             os_view_pop();
@@ -950,10 +1059,13 @@ int main(int argc, char **argv)
             for (int f = 0; f < 40; f++) { sim_tick(); usleep(1000); }
         }
         os_i18n_set_lang(lang_was);
-        printf(s_audit_bad ? "\nE audit: %d label(s) will draw a box.\n"
-                           : "\nI audit: every label resolves every glyph (%d bad).\n",
-               s_audit_bad);
-        return s_audit_bad ? 1 : 0;
+        const int bad = s_audit_bad + s_theme_bad;
+        printf(bad ? "\nE audit: %d font problem(s) — %d missing glyph, "
+                     "%d on lv_layer_top() with the wrong font.\n"
+                   : "\nI audit: every string resolves every glyph, and nothing on "
+                     "lv_layer_top() draws in LVGL's font (%d bad, %d %d).\n",
+               bad, s_audit_bad, s_theme_bad);
+        return bad ? 1 : 0;
     }
 
     if (smoke) {
@@ -1022,6 +1134,14 @@ int main(int argc, char **argv)
         if (s_scroll_stuck)
             printf("E smoke: %d container(s) have content below the fold and will "
                    "not scroll to it.\n", s_scroll_stuck);
+        /* The sweep is the only thing that CLICKS, so it is the only thing that
+         * ever sees a modal. Reporting a font problem it found without failing
+         * on it would be printing a line nobody notices. */
+        if (s_audit_bad)
+            printf("E smoke: %d string(s) will draw a box.\n", s_audit_bad);
+        if (s_theme_bad)
+            printf("E smoke: %d thing(s) on lv_layer_top() draw in LVGL's font.\n",
+                   s_theme_bad);
 
         /* Open -> back -> open -> back, twice, because "back stops working
          * after the second app" is the sort of thing only a sequence finds. */
@@ -1091,7 +1211,10 @@ int main(int argc, char **argv)
             for (int f = 0; f < 30; f++) sim_tick();
         }
         printf("I poke: gallery survived every image.\n");
-        return 0;
+        /* A font problem found while clicking is a failure, not a note. This
+         * is the only path that opens modals, so it is the only one that can
+         * catch the class of bug that put boxes in the PIN screen. */
+        return (s_audit_bad || s_theme_bad) ? 1 : 0;
     }
 
     for (long frame = 0; !limit || frame < limit; frame++) {

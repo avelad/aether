@@ -176,6 +176,12 @@ static void show(void)
     if (s_overlay != NULL) return;
 
     s_overlay = lv_obj_create(lv_layer_top());
+    /* THE LAYER-TOP TRAP, APP-PATTERN §3. Nothing parented here inherits the
+     * theme font, so without this the PIN prompt and every digit render in
+     * LVGL's Montserrat — which has no Latin-1, and "Introduce el PIN" is fine
+     * while "PIN (6 dígitos)" is not. Set on the root so the whole tree gets
+     * it. */
+    lv_obj_set_style_text_font(s_overlay, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_size(s_overlay, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(s_overlay, lv_color_hex(0x101826), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_overlay, LV_OPA_COVER, LV_PART_MAIN);

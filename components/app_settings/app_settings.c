@@ -567,6 +567,10 @@ static void unlock_ok_cb(lv_event_t *e)
 static void ask_pin_to_clear(lv_obj_t *parent)
 {
     s_unlock_box = lv_obj_create(lv_layer_top());
+    /* The one line this modal was missing. Every other top-layer user in this
+     * codebase sets it; this one did not, and that is the whole of the
+     * "PIN (6 d□gitos)" bug. */
+    lv_obj_set_style_text_font(s_unlock_box, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_size(s_unlock_box, LV_PCT(86), LV_SIZE_CONTENT);
     lv_obj_center(s_unlock_box);
     lv_obj_set_style_bg_color(s_unlock_box, lv_color_hex(0x161b22), LV_PART_MAIN);

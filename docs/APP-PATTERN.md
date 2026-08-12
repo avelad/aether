@@ -309,8 +309,10 @@ Watch for these, all of which have bitten:
 **An object parented to `lv_layer_top()` does not inherit the display theme's
 font.** It falls back to LVGL's default Montserrat.
 
-This has caused three separate bugs: the converter's unit picker, the
-keyboard's accent popover, and a message in the Level app. Overlays, menus,
+This has caused **five** separate bugs: the converter's unit picker, the
+keyboard's accent popover, a message in the Level app, and — with the rule
+already written on this page — the lock screen and the PIN modal in Settings,
+where "PIN (6 dígitos)" rendered as "PIN (6 d□gitos)". Overlays, menus,
 popovers and pickers all live on the top layer, because a child of a flex root
 is laid out in flow instead of floating — so this trap is on the path you must
 take.
@@ -325,6 +327,18 @@ lv_obj_set_style_text_font(s_picker, &aether_font_16, LV_PART_ITEMS); /* matrice
 
 Widgets that name a font in their own theme style (`lv_keyboard`) escape this;
 bare `lv_obj` and `lv_buttonmatrix` do not.
+
+**The simulator now enforces this rather than relying on you remembering it.**
+`--smoke` and `--audit-fonts` both fail on any string drawn on `lv_layer_top()`
+in LVGL's default font. That check is language-independent on purpose: the
+missing-glyph check only fires in a language that happens to use the character,
+so the PIN modal was correct in English and broken in four other languages from
+one absent line. Catching the wrong FONT finds the trap the moment it is laid.
+
+Two things had to be true for it to be usable. It ignores objects with no text —
+an empty label cannot draw a box, and flagging them reported 496 problems on a
+screen with none. And it reads the part each widget actually draws with:
+`LV_PART_ITEMS` for a button matrix, `LV_PART_MAIN` for everything else.
 
 Also remember to tear overlays down in `on_destroy` — the top layer outlives
 the app root, so an overlay left behind survives into the next app.
