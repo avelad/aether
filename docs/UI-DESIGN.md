@@ -260,10 +260,26 @@ its smallest label. It reads on a monitor and is fatiguing in the hand.
 A type scale is therefore **blocked on generating a second Latin-1 text face**,
 and no screen can adopt body-26 before that exists.
 
-It is not blocked on space. Measured from the linker map, `aether_font_16`
-costs **23.5 KB** of flash for ~230 glyphs plus 39 symbols; the same range at
-26 px is roughly 60 KB. The image is 2.44 MB in a 10 MB partition. The cost is
-noise.
+It is not blocked on space, and **it is no longer blocked at all** — the three
+faces exist. `tools/gen-fonts.sh` now builds the UI scale from one function, so
+every size carries Latin-1 *and* the 37 LVGL symbols; a size that cannot draw a
+chevron is a size nobody can use.
+
+Measured from the target objects rather than estimated:
+
+| Face | Flash | Role |
+|---|---|---|
+| `aether_font_16` | 17.4 KB | what everything uses today |
+| `aether_font_20` | 25.2 KB | caption |
+| `aether_font_26` | **39.1 KB** | body |
+| `aether_font_32` | 55.7 KB | title |
+
+The three new ones total **120 KB** in a 10 MB partition holding a 2.67 MB
+image — 1.2 %. The 60 KB estimated above for the 26 px face was pessimistic by
+half; the real number is 39.1 KB.
+
+Regenerating left `aether_font_16.c` **byte for byte identical**, which is what
+says the refactor changed the spelling and not the recipe.
 
 ## 8. Landscape, still
 

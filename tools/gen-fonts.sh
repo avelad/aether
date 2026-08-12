@@ -230,18 +230,49 @@ if [ ! -f "$ROBOTO" ]; then
     echo "error: $ROBOTO is missing." >&2
     exit 1
 fi
-# The UI face is the one font built from TWO sources: Roboto for the text and
-# FontAwesome for the symbols LVGL's own macros expand to. gen_font takes a
-# single face, so this call is spelled out.
-echo "Generating aether_font_16.c at 16 px (Roboto + FontAwesome symbols)..."
-npx --yes "lv_font_conv@$LVFC_VERSION" \
-    --font "$ROBOTO" --size 16 --bpp 4 --format lvgl \
-    --range "$TEXT_RANGE" \
-    --font "$FONTAWESOME" --range "$SYMBOL_RANGE" \
-    --no-compress --no-kerning --lv-font-name aether_font_16 \
-    -o "$ROOT/components/assets/aether_font_16.c"
-python3 "$ROOT/tools/fix_font_include.py" "$ROOT/components/assets/aether_font_16.c"
-python3 "$ROOT/tools/unconst_font.py" "$ROOT/components/assets/aether_font_16.c"
+# A UI face is built from TWO sources: Roboto for the text and FontAwesome for
+# the symbols LVGL's own macros expand to. gen_font takes a single face, so this
+# one is spelled out — and it is a function because there are now four sizes of
+# it rather than one.
+#
+# EVERY UI SIZE CARRIES THE SYMBOLS, and that is not padding. A label at any of
+# these sizes can contain LV_SYMBOL_*, and a face without them draws an empty
+# rectangle — the exact failure that made SHUFFLE and LOOP ship as two blank
+# buttons in Music. A size that cannot be used for a row with a chevron in it is
+# a size nobody can use.
+gen_ui_font() {
+    local size="$1" name="$2"
+    local out="$ROOT/components/assets/${name}.c"
+    echo "Generating $(basename "$out") at ${size} px (Roboto + FontAwesome symbols)…"
+    npx --yes "lv_font_conv@$LVFC_VERSION" \
+        --font "$ROBOTO" --size "$size" --bpp 4 --format lvgl \
+        --range "$TEXT_RANGE" \
+        --font "$FONTAWESOME" --range "$SYMBOL_RANGE" \
+        --no-compress --no-kerning --lv-font-name "$name" \
+        -o "$out"
+    python3 "$ROOT/tools/fix_font_include.py" "$out"
+    python3 "$ROOT/tools/unconst_font.py" "$out"
+}
+
+# THE TYPE SCALE, from docs/UI-DESIGN.md §7.
+#
+# The device is 2x, so every Material number doubles and the 16 px this OS was
+# written in is 8 sp — half of Android's smallest body style. The scale below is
+# what a person can actually read in the hand:
+#
+#   20  caption   metadata, secondary values, page labels
+#   26  body      anything read as prose            <- the new default
+#   32  title     screen and section headings
+#
+# All three in Latin-1, which is the whole point: until now there was exactly
+# ONE face in this OS that could render Spanish and it was 16 px, so no screen
+# could adopt a larger size without "avión" turning into "avi□n". The display
+# faces below stay ASCII — they draw numbers and cardinals, and that set was
+# measured rather than assumed.
+gen_ui_font 16 aether_font_16
+gen_ui_font 20 aether_font_20
+gen_ui_font 26 aether_font_26
+gen_ui_font 32 aether_font_32
 
 # 20 and 28 px: the mid-sized readouts that were still on Montserrat -- the
 # Compass dial numbers, a GPS value, the Recorder clock, the setup wordmark.

@@ -19,6 +19,23 @@ extern "C" {
 
 extern lv_font_t aether_font_16;
 
+/* The type scale from docs/UI-DESIGN.md §7, all in Latin-1 with the 37 LVGL
+ * symbols baked in — the same recipe as the 16 px face, because any of these
+ * can carry a row with a chevron in it.
+ *
+ *   aether_font_20   caption   metadata, secondary values, page labels
+ *   aether_font_26   body      anything read as prose — the intended default
+ *   aether_font_32   title     screen and section headings
+ *
+ * The device is 2x, so 16 px is 8 sp: half of Android's smallest body style.
+ * These exist so a screen can be legible in the hand rather than on a monitor.
+ *
+ * Not const: os_ui sets .fallback on the UI faces at boot, and writing through
+ * a const descriptor faults on real read-only memory. */
+extern lv_font_t aether_font_20;
+extern lv_font_t aether_font_26;
+extern lv_font_t aether_font_32;
+
 /* The face for big readouts: a compass heading, degrees off level, a clock.
  *
  * A deliberate SUBSET — digits, sign and separators, the degree sign, the
