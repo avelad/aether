@@ -27,6 +27,7 @@
 #include "nvs.h"
 #include "os_core.h"
 #include "os_haptic.h"
+#include "os_modal.h"
 #include "os_i18n.h"
 
 /* --- i18n ------------------------------------------------------------- */
@@ -1157,13 +1158,7 @@ static lv_obj_t *s_menu;   /* the backdrop holding the mode menu, or NULL */
 
 static void menu_close(void)
 {
-    if (s_menu) { lv_obj_delete(s_menu); s_menu = NULL; }
-}
-
-static void menu_backdrop_cb(lv_event_t *e)
-{
-    /* Tap anywhere off the menu to dismiss. */
-    if (lv_event_get_target(e) == s_menu) menu_close();
+    if (s_menu) { os_modal_close(); s_menu = NULL; }
 }
 
 static void menu_pick_cb(lv_event_t *e)
@@ -1180,26 +1175,27 @@ static void open_mode_menu(lv_event_t *e)
     os_haptic_click();
     menu_close();
 
-    /* A full-screen transparent backdrop on the top layer catches the
-     * outside-tap and floats the menu above the flex-laid root. */
-    s_menu = lv_obj_create(lv_layer_top());
-    lv_obj_set_size(s_menu, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_opa(s_menu, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_menu, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_menu, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(s_menu, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(s_menu, menu_backdrop_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_set_style_text_font(s_menu, &aether_font_16, LV_PART_MAIN);
+    /* os_modal owns the scrim, the font, the outside-tap and the teardown.
+     *
+     * THE POSITION IS THE CALLER'S, and that is the whole reason os_modal hands
+     * the card back instead of taking a description of one. An overflow menu is
+     * anchored to the control that opened it; a menu that appears in the middle
+     * of the screen is not an overflow menu. §14 says not to widen the
+     * component until it fits everything, so this re-aligns the card it was
+     * given rather than asking for a third enum value.
+     *
+     * What it gains is the scrim it never had. §11 is right that a modal
+     * without one is not modal — this menu got away with it only because it
+     * closes on any tap, which is the scrim's job done by accident. */
+    lv_obj_t *menu = os_modal_open(OS_MODAL_CENTRE);
+    s_menu = lv_obj_get_parent(menu);
 
-    lv_obj_t *menu = lv_obj_create(s_menu);
+    lv_obj_set_style_max_width(menu, LV_COORD_MAX, LV_PART_MAIN);
     lv_obj_set_width(menu, 210);
-    lv_obj_set_height(menu, LV_SIZE_CONTENT);
     lv_obj_align(menu, LV_ALIGN_TOP_RIGHT, -14, 66);
     lv_obj_set_style_bg_color(menu, lv_color_hex(0x2a2a2c), LV_PART_MAIN);
-    lv_obj_set_style_radius(menu, 14, LV_PART_MAIN);
-    lv_obj_set_style_border_width(menu, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(menu, 6, LV_PART_MAIN);
-    lv_obj_set_flex_flow(menu, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(menu, 0, LV_PART_MAIN);
 
     const char *labels[3] = {T(T_MODE_BASIC), T(T_MODE_SCI), T(T_MODE_CONV)};
     for (int i = 0; i < 3; i++) {

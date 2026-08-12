@@ -531,16 +531,25 @@ wrong font because they were built somewhere unusual.
    scrim (black 60 %), all chosen from the five that existed rather than
    invented.
 
-   **Moved so far:** Settings' PIN box — the one that shipped `PIN (6 d□gitos)`,
-   now with a scrim it never had and a font it cannot lose — and both of BLE's
-   sheets, which prove the `SHEET` enum.
+   **All five have moved**, plus BLE's sort sheet, which was a sixth nobody had
+   counted. Settings' PIN box got a scrim it never had and a font it cannot
+   lose; both BLE sheets prove `SHEET` is one enum value rather than a second
+   component; the launcher's explainer shed three `set_style_text_font` calls;
+   and the Calculator's overflow menu kept its top-right anchor and its 210 px
+   while gaining the scrim §11 says it was missing.
 
-   **Left:** the launcher's dimmed-app explainer, BLE's GATT confirmation and
-   the Calculator's overflow menu. `test/host/run.sh` names all three on every
-   run, alongside the three that stay put by §14 and §17 — the ringing alarm,
-   the converter picker and the lock overlay, which are full screens rather than
-   cards over a scrim. It **reports** today and becomes a gate when the three
-   have moved.
+   **That last one is why `os_modal_open()` returns the card instead of taking a
+   description of one.** An overflow menu is anchored to the control that opened
+   it, and a menu in the middle of the screen is not an overflow menu — so the
+   caller re-aligns the card it was handed. No third enum value, and §14's rule
+   against widening holds.
+
+   **The check is now a gate.** `test/host/run.sh` fails on any
+   `lv_obj_create(lv_layer_top())` outside the three owners and four documented
+   exemptions — the ringing alarm, the converter picker and the lock overlay are
+   full screens under §14 and §17, and the launcher's drag ghost is a proxy that
+   follows a finger and carries no text at all. Adding to that list needs a line
+   saying why.
 3. **`os_empty`**, thirteen call sites, no dependencies — it can be done at any
    point.
 4. **`os_actionbar`**, once 1 exists.

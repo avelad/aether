@@ -223,30 +223,38 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
 # "Outside os_modal, os_notify and os_input, nothing may call
 #  lv_obj_create(lv_layer_top())."
 #
-# One line, three named owners, and unlike "remember to pin the font" it cannot
-# be forgotten quietly. The layer-top trap has landed five times with the rule
-# written down in APP-PATTERN §3 every time; a component with no check is a
-# convention, and a convention is what failed.
+# One line, and unlike "remember to pin the font" it cannot be forgotten
+# quietly. The layer-top trap landed FIVE times with that rule written down in
+# APP-PATTERN §3 every time. A component with no check is a convention, and a
+# convention is exactly what failed.
+#
+# FOUR FILES ARE EXEMPT, each for a reason §14 or §17 states rather than because
+# they were there first. Every one of them is a FULL SCREEN or a floating proxy
+# — not a card over a scrim — and forcing them through os_modal would mean
+# widening it until it fits everything, which is how a shared component becomes
+# a worse version of the bespoke ones it replaced.
+#
+#   app_alarms      the ringing alarm     — a full screen (§14)
+#   app_calculator  the converter picker  — a full screen (§14)
+#   app_launcher    the drag ghost        — a proxy that follows a finger,
+#                                           and it has no text at all
+#   os_lock         the lock overlay      — a full screen (§17)
+#
+# Adding a file here needs a line saying why. Anything else is a bug.
 echo "Checking nobody opens the top layer behind os_modal's back…"
 TOP_OFFENDERS=$(grep -rln "lv_obj_create(lv_layer_top())" components 2>/dev/null \
-  | grep -vE "components/(os_modal|os_notify|os_input)/" || true)
+  | grep -vE "components/(os_modal|os_notify|os_input)/" \
+  | grep -vE "components/(app_alarms/app_alarms|app_calculator/app_calculator|app_launcher/app_launcher|os_lock/os_lock)\.c" \
+  || true)
 if [ -n "$TOP_OFFENDERS" ]; then
-  echo "E layer-top: these build on lv_layer_top() outside the three owners:"
-  echo "$TOP_OFFENDERS" | sed 's/^/  /'
-  echo "  Use os_modal_open(), or add the file to the owners list in this check"
-  echo "  and say in a comment why it cannot."
-  echo "  Known, and tracked in UI-DESIGN §16:"
-  echo "    app_launcher   the dimmed-app explainer   -> os_modal, not yet moved"
-  echo "    app_ble        the GATT walk confirmation -> os_modal, not yet moved"
-  echo "    app_calculator the overflow menu          -> os_modal, not yet moved"
-  echo "    app_alarms     the ringing alarm          -> stays: a full screen (§14)"
-  echo "    app_calculator the converter picker       -> stays: a full screen (§14)"
-  echo "    os_lock        the lock overlay           -> stays: a full screen (§17)"
-  echo "  REPORTS, does not fail, until the three above have moved — at which"
-  echo "  point the remaining three go in the owners list and this becomes a gate."
-else
-  echo "layer-top: only os_modal, os_notify and os_input open it"
+  echo "E layer-top: these build on lv_layer_top() outside the owners and the"
+  echo "  four documented exemptions:"
+  echo "$TOP_OFFENDERS" | sed 's/^/    /'
+  echo "  Use os_modal_open(). If it genuinely cannot be a card over a scrim,"
+  echo "  add it to the exemption list in this file WITH the reason."
+  exit 1
 fi
+echo "layer-top: only os_modal, os_notify, os_input and the four full screens"
 
 # Saved Wi-Fi networks. The passwords in there are plain text on purpose and
 # under protest, which makes the format's edges matter more, not less.

@@ -529,7 +529,7 @@ static void gatt_view_destroy(void)
 
 static void confirm_close(void)
 {
-    if (s_confirm) { lv_obj_delete(s_confirm); s_confirm = NULL; }
+    if (s_confirm) { os_modal_close(); s_confirm = NULL; }
 }
 
 static void confirm_dismiss(lv_event_t *ev) { LV_UNUSED(ev); confirm_close(); }
@@ -551,30 +551,12 @@ static void confirm_open(lv_event_t *ev)
     LV_UNUSED(ev);
     if (s_confirm || svc_gatt_busy()) return;
 
-    s_confirm = lv_obj_create(lv_layer_top());
-    /* APP-PATTERN §3: the top layer does not inherit the theme font, and this
-     * modal is nothing but prose in six languages. */
-    lv_obj_set_style_text_font(s_confirm, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_size(s_confirm, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(s_confirm, lv_color_hex(0x000000), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(s_confirm, LV_OPA_70, LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_confirm, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_confirm, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(s_confirm, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_confirm, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(s_confirm, confirm_dismiss, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t *card = lv_obj_create(s_confirm);
-    lv_obj_set_width(card, LV_PCT(88));
-    lv_obj_set_height(card, LV_SIZE_CONTENT);
-    lv_obj_center(card);
-    lv_obj_set_style_bg_color(card, lv_color_hex(0x1c2128), LV_PART_MAIN);
-    lv_obj_set_style_border_width(card, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(card, 16, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(card, 18, LV_PART_MAIN);
-    lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(card, 10, LV_PART_MAIN);
+    /* os_modal owns the scrim, the card, the font and the teardown. This one
+     * already had a scrim and already pinned its font — it is here because a
+     * sixth hand-built modal is a sixth chance to forget, not because this one
+     * was wrong. */
+    lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
+    s_confirm = lv_obj_get_parent(card);
 
     lv_obj_t *h = lv_label_create(card);
     lv_label_set_text(h, T(T_CONFIRM_TITLE));

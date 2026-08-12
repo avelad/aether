@@ -15,6 +15,7 @@
 #include "board.h"
 #include "os_core.h"
 #include "os_haptic.h"
+#include "os_modal.h"
 #include "os_i18n.h"
 #include "os_time.h"
 #include "svc_gnss.h"
@@ -343,7 +344,7 @@ static lv_timer_t *s_why_timer;
 static void why_close(void)
 {
     if (s_why_timer) { lv_timer_delete(s_why_timer); s_why_timer = NULL; }
-    if (s_why) { lv_obj_delete(s_why); s_why = NULL; }
+    if (s_why) { os_modal_close(); s_why = NULL; }
 }
 static void why_timeout(lv_timer_t *t) { (void)t; why_close(); }
 static void why_tap(lv_event_t *e)     { (void)e; why_close(); }
@@ -362,44 +363,25 @@ static void why_show(const os_app_t *a)
         : WHY_RID;
     const char *msg = tbl[os_i18n_lang()] ? tbl[os_i18n_lang()] : tbl[OS_LANG_EN];
 
-    /* On the top layer so it covers the shade too, and so a Home rebuild —
-     * which the SD and GPS pollers do — cannot delete it mid-read. */
-    s_why = lv_obj_create(lv_layer_top());
-    lv_obj_set_size(s_why, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(s_why, lv_color_hex(0x000000), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(s_why, LV_OPA_50, LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_why, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_why, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(s_why, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(s_why, why_tap, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t *card = lv_obj_create(s_why);
-    lv_obj_set_width(card, LV_PCT(84));
-    lv_obj_set_height(card, LV_SIZE_CONTENT);
-    lv_obj_center(card);
-    lv_obj_set_style_bg_color(card, lv_color_hex(0x1c2128), LV_PART_MAIN);
-    lv_obj_set_style_border_color(card, lv_color_hex(0x30363d), LV_PART_MAIN);
-    lv_obj_set_style_border_width(card, 1, LV_PART_MAIN);
-    lv_obj_set_style_radius(card, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(card, 18, LV_PART_MAIN);
-    lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(card, why_tap, LV_EVENT_CLICKED, NULL);
+    /* os_modal owns the scrim, the card, the font and the teardown. It is on
+     * the top layer for the same two reasons it always was: it covers the shade,
+     * and a Home rebuild — which the SD and GPS pollers do — cannot delete it
+     * mid-read. */
+    lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
+    s_why = lv_obj_get_parent(card);        /* the scrim, for why_timeout() */
 
     lv_obj_t *title = lv_label_create(card);
     lv_label_set_text(title, a->name());
-    /* lv_layer_top() does not inherit the theme font, so every label here has
-     * to name it or it draws boxes for the accented characters. */
-    lv_obj_set_style_text_font(title, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_style_text_color(title, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
 
     lv_obj_t *l = lv_label_create(card);
     lv_label_set_text(l, msg);
     lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(l, LV_PCT(100));
-    lv_obj_set_style_text_font(l, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_style_text_color(l, lv_color_hex(0xadbac7), LV_PART_MAIN);
-    lv_obj_align_to(l, title, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 10);
+
+    /* Three lv_obj_set_style_text_font() calls went with the old version. Not a
+     * saving — the point is that forgetting one is no longer possible. */
 
     s_why_timer = lv_timer_create(why_timeout, 5000, NULL);
     lv_timer_set_repeat_count(s_why_timer, 1);
