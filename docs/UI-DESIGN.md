@@ -550,8 +550,20 @@ wrong font because they were built somewhere unusual.
    full screens under §14 and §17, and the launcher's drag ghost is a proxy that
    follows a finger and carries no text at all. Adding to that list needs a line
    saying why.
-3. **`os_empty`**, thirteen call sites, no dependencies — it can be done at any
-   point.
+3. **`os_empty`** — **built**, three of the thirteen moved.
+
+   The component takes `title` and `hint`, and `hint` is a **parameter rather
+   than an option** for the reason §13 gives: only two apps in this OS explain
+   why a list is empty, and the difference matters most exactly where the cause
+   is invisible — a radio that has heard nothing looks identical to a radio that
+   is off. Passing NULL is allowed and correct for Notes, but it is now a
+   decision somebody made.
+
+   Moved: Notes (no hint, deliberately), Remote ID and BLE — the two that
+   already explained themselves, plus the one that did not.
+
+   **Left:** Contacts, Gallery, the Recorder, Wi-Fi, the Calculator and
+   Settings' radio screens. No dependencies, so they can go at any time.
 4. **`os_actionbar`**, once 1 exists.
 5. **The checks** — `--audit-touch` and the top-layer grep — with 2, not after
    the whole list. A component with no check is a convention.

@@ -20,6 +20,7 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "app_maps.h"
+#include "os_empty.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
@@ -596,20 +597,9 @@ static void rrow_paint(rrow_t *r, const rid_aircraft_t *a, uint32_t now)
 static void empty_show(lv_obj_t *parent, bool show)
 {
     if (show && !s_empty) {
-        s_empty = plain(parent);
-        lv_obj_set_width(s_empty, LV_PCT(100));
-        lv_obj_set_height(s_empty, LV_SIZE_CONTENT);
-        lv_obj_set_style_pad_all(s_empty, 24, LV_PART_MAIN);
-        lv_obj_set_flex_flow(s_empty, LV_FLEX_FLOW_COLUMN);
-        lv_obj_t *a = lv_label_create(s_empty);
-        lv_label_set_text(a, T(T_EMPTY));
-        lv_obj_set_style_text_color(a, lv_color_hex(0x8a949e), LV_PART_MAIN);
-        lv_obj_t *b = lv_label_create(s_empty);
-        lv_label_set_text(b, T(T_EMPTY_HINT));
-        lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(b, LV_PCT(100));
-        lv_obj_set_style_text_color(b, lv_color_hex(0x6b7480), LV_PART_MAIN);
-        lv_obj_set_style_pad_top(b, 10, LV_PART_MAIN);
+        /* One of the two apps in the OS that says WHY the list is empty, which
+         * is the reason os_empty takes a hint at all. */
+        s_empty = os_empty(parent, T(T_EMPTY), T(T_EMPTY_HINT));
     } else if (!show && s_empty) {
         lv_obj_delete(s_empty);
         s_empty = NULL;

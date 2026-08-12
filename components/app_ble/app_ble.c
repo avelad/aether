@@ -24,6 +24,7 @@
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_empty.h"
 #include "os_modal.h"
 #include "os_notify.h"
 #include "scan_metrics.h"
@@ -1185,20 +1186,9 @@ static void empty_show(lv_obj_t *parent, bool show)
         const int heard = (int)svc_scan_devices()->n;
         char fbuf[128];
 
-        lv_obj_t *a = lv_label_create(s_empty);
-        lv_label_set_text(a, filtered ? T(T_EMPTY_FILT) : T(T_EMPTY));
-        lv_obj_set_style_text_color(a, lv_color_hex(0x8a949e), LV_PART_MAIN);
-        lv_obj_t *b = lv_label_create(s_empty);
-        if (filtered) {
-            snprintf(fbuf, sizeof fbuf, T(T_EMPTY_FILT_HINT), heard);
-            lv_label_set_text(b, fbuf);
-        } else {
-            lv_label_set_text(b, T(T_EMPTY_HINT));
-        }
-        lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(b, LV_PCT(100));
-        lv_obj_set_style_text_color(b, lv_color_hex(0x6b7480), LV_PART_MAIN);
-        lv_obj_set_style_pad_top(b, 10, LV_PART_MAIN);
+        if (filtered) snprintf(fbuf, sizeof fbuf, T(T_EMPTY_FILT_HINT), heard);
+        os_empty(s_empty, filtered ? T(T_EMPTY_FILT) : T(T_EMPTY),
+                 filtered ? fbuf : T(T_EMPTY_HINT));
     } else if (!show && s_empty) {
         lv_obj_delete(s_empty);
         s_empty = NULL;

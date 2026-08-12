@@ -30,6 +30,7 @@
 #include "os_codeview.h"
 #include "os_i18n.h"
 #include "os_input.h"
+#include "os_empty.h"
 #include "os_list.h"
 #include "os_swipe.h"
 #include "os_text.h"
@@ -631,10 +632,10 @@ static void show_list(void)
     icon_btn(bar, LV_SYMBOL_PLUS, 0x4c8dff, new_cb);
 
     if (s_ecount == 0) {
-        lv_obj_t *empty = lv_label_create(s_root);
-        lv_label_set_text(empty, T(T_EMPTY));
-        lv_obj_set_style_text_color(empty, lv_color_hex(0x8a949e), LV_PART_MAIN);
-        lv_obj_set_style_pad_top(empty, 40, LV_PART_MAIN);
+        /* NULL hint on purpose: an empty notebook is empty because nobody has
+         * written anything, and saying so would be filler. The parameter exists
+         * so that is a decision somebody made — see os_empty.h. */
+        os_empty(s_root, T(T_EMPTY), NULL);
         return;
     }
 

@@ -347,7 +347,7 @@ static void why_close(void)
     if (s_why) { os_modal_close(); s_why = NULL; }
 }
 static void why_timeout(lv_timer_t *t) { (void)t; why_close(); }
-static void why_tap(lv_event_t *e)     { (void)e; why_close(); }
+/* why_tap is gone: os_modal's scrim is the dismiss target now. */
 
 static void why_show(const os_app_t *a)
 {
