@@ -524,8 +524,23 @@ wrong font because they were built somewhere unusual.
 
 1. **The shell** (§4) — bottom bar, rail, status bar. Everything else measures
    itself against it.
-2. **`os_modal`**, and move the five modals onto it. This is where the live bug
-   in §12 gets fixed, and fixed in a way that cannot come back.
+2. **`os_modal`** — **built**, and it answers §17's open question with a
+   number: the card is 92 % wide up to a **640 px ceiling**, about 51 mm and
+   roughly 70 characters, because a percentage that is fine in portrait is 900
+   px of line length sideways. One radius (16), one card colour (`1c2128`), one
+   scrim (black 60 %), all chosen from the five that existed rather than
+   invented.
+
+   **Moved so far:** Settings' PIN box — the one that shipped `PIN (6 d□gitos)`,
+   now with a scrim it never had and a font it cannot lose — and both of BLE's
+   sheets, which prove the `SHEET` enum.
+
+   **Left:** the launcher's dimmed-app explainer, BLE's GATT confirmation and
+   the Calculator's overflow menu. `test/host/run.sh` names all three on every
+   run, alongside the three that stay put by §14 and §17 — the ringing alarm,
+   the converter picker and the lock overlay, which are full screens rather than
+   cards over a scrim. It **reports** today and becomes a gate when the three
+   have moved.
 3. **`os_empty`**, thirteen call sites, no dependencies — it can be done at any
    point.
 4. **`os_actionbar`**, once 1 exists.

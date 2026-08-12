@@ -32,6 +32,7 @@
 #include "os_input.h"
 #include "os_audio.h"
 #include "os_lock.h"
+#include "os_modal.h"
 #include "os_notify.h"
 #include "os_power.h"
 #include "os_setup.h"
@@ -536,7 +537,7 @@ static lv_obj_t *s_lock_sw;
 
 static void unlock_dismiss(void)
 {
-    if (s_unlock_box) { lv_obj_delete(s_unlock_box); s_unlock_box = NULL; }
+    if (s_unlock_box) { os_modal_close(); s_unlock_box = NULL; }
     s_unlock_ta = NULL;
 }
 
@@ -566,20 +567,14 @@ static void unlock_ok_cb(lv_event_t *e)
  * itself is no longer switchable — only the PIN is. */
 static void ask_pin_to_clear(lv_obj_t *parent)
 {
-    s_unlock_box = lv_obj_create(lv_layer_top());
-    /* The one line this modal was missing. Every other top-layer user in this
-     * codebase sets it; this one did not, and that is the whole of the
-     * "PIN (6 d□gitos)" bug. */
-    lv_obj_set_style_text_font(s_unlock_box, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_size(s_unlock_box, LV_PCT(86), LV_SIZE_CONTENT);
-    lv_obj_center(s_unlock_box);
-    lv_obj_set_style_bg_color(s_unlock_box, lv_color_hex(0x161b22), LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_unlock_box, lv_color_hex(0x30363d), LV_PART_MAIN);
-    lv_obj_set_style_radius(s_unlock_box, 12, LV_PART_MAIN);
-    lv_obj_set_flex_flow(s_unlock_box, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(s_unlock_box, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(s_unlock_box, 10, LV_PART_MAIN);
     (void)parent;
+    /* os_modal owns the scrim, the card, the FONT and the teardown.
+     *
+     * This is the modal that shipped "PIN (6 d□gitos)": it had no scrim, so the
+     * screen behind it stayed touchable, and no font, so on the top layer —
+     * where nothing inherits the theme's — every accented character drew as a
+     * box. Both were one forgotten line each. Neither can be forgotten now. */
+    s_unlock_box = os_modal_open(OS_MODAL_CENTRE);
 
     lv_obj_t *q = lv_label_create(s_unlock_box);
     lv_label_set_text(q, T(T_LOCK_PIN));

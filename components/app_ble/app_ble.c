@@ -24,6 +24,7 @@
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_modal.h"
 #include "os_notify.h"
 #include "scan_metrics.h"
 #include "svc_gatt.h"
@@ -899,7 +900,7 @@ static void row_clicked(lv_event_t *ev)
 
 static void sheet_close(void)
 {
-    if (s_sheet) { lv_obj_delete(s_sheet); s_sheet = NULL; }
+    if (s_sheet) { os_modal_close(); s_sheet = NULL; }
 }
 
 static void sheet_pick(lv_event_t *ev)
@@ -939,38 +940,18 @@ static void sheet_cancel(lv_event_t *ev)
     sheet_close();
 }
 
-/* The overlay both sheets share: dimmed backdrop, bottom card, heading. Was
- * inline in sort_open until a second sheet needed exactly the same thing. */
+/* Both sheets are os_modal SHEETs now. What used to be forty lines of backdrop,
+ * card, radius and font here is one call — and the differences that were never
+ * decisions (this one 92 % wide with a 60 % scrim, the sort sheet the same by
+ * copy-paste, the Settings PIN box neither) are gone with them. */
 static lv_obj_t *sheet_shell(const char *heading)
 {
-    s_sheet = lv_obj_create(lv_layer_top());
-    /* The layer-top trap, APP-PATTERN §3: nothing parented here inherits the
-     * theme font, so "Último avistamiento" would come out as boxes. */
-    lv_obj_set_style_text_font(s_sheet, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_size(s_sheet, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(s_sheet, lv_color_hex(0x000000), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(s_sheet, LV_OPA_60, LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_sheet, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_sheet, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(s_sheet, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_sheet, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(s_sheet, sheet_cancel, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t *card = lv_obj_create(s_sheet);
-    lv_obj_set_width(card, LV_PCT(92));
-    lv_obj_set_height(card, LV_SIZE_CONTENT);
-    lv_obj_align(card, LV_ALIGN_BOTTOM_MID, 0, -12);
-    lv_obj_set_style_bg_color(card, lv_color_hex(0x1c2128), LV_PART_MAIN);
-    lv_obj_set_style_border_width(card, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(card, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(card, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
+    s_sheet = lv_obj_get_parent(card);      /* the scrim, for sheet_close() */
 
     lv_obj_t *h = lv_label_create(card);
     lv_label_set_text(h, heading);
     lv_obj_set_style_text_color(h, lv_color_hex(0x6b7480), LV_PART_MAIN);
-    lv_obj_set_style_pad_all(h, 12, LV_PART_MAIN);
     lv_obj_set_style_align(h, LV_ALIGN_CENTER, LV_PART_MAIN);
     return card;
 }
