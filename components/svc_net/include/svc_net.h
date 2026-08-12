@@ -115,11 +115,9 @@ bool svc_net_wifi_available(void);
 /* Start joining. Returns false if there is no backend, or a join is already in
  * flight — only one at a time, because two would fight over one radio.
  *
- * THE PASSWORD IS NOT STORED. PHASE5-WIFI-JOIN §1.1 made encrypted NVS the
- * prerequisite for keeping one, and that is deliberately not built (see
- * ARCHITECTURE §7.8: both key-protection schemes burn eFuses and need a board).
- * So the password is used and forgotten, and the join screen says so rather
- * than letting somebody assume it was saved. */
+ * THE PASSWORD IS NOT KEPT HERE — see net_creds, which stores it, in PLAIN
+ * TEXT, with the debt written down. This function only hands it to the backend
+ * for one attempt. */
 bool svc_net_wifi_join(const char *ssid, const char *password);
 
 /* Where the join has got to. Safe to call every tick; it is what drives the

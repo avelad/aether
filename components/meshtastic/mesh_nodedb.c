@@ -183,13 +183,43 @@ const char *mesh_nodedb_name(const mesh_node_t *n, char *buf, size_t cap)
 /* One line per node, space separated, name last because it can contain spaces
  * and emoji. Numbers are hex where they are identities and decimal where they
  * are quantities, which is how they read on every other screen in this OS. */
+bool mesh_nodedb_set_pkc(uint32_t num, const uint8_t pub[32])
+{
+    if (pub == NULL) return false;
+    mesh_node_t *e = mesh_nodedb_find(num);
+    if (e == NULL) return false;
+
+    /* An all-zero key is not a key. A node that sends one has not generated an
+     * identity yet, and storing it would claim we can encrypt to somebody who
+     * cannot decrypt. */
+    uint8_t any = 0;
+    for (int i = 0; i < 32; i++) any = (uint8_t)(any | pub[i]);
+    if (any == 0) return false;
+
+    if (e->has_pkc) {
+        /* Same key again is the normal case — NodeInfo repeats. A different one
+         * is refused; see the header for why silence would be the wrong
+         * answer. */
+        return memcmp(e->pkc_public, pub, 32) == 0;
+    }
+    memcpy(e->pkc_public, pub, 32);
+    e->has_pkc = true;
+    return true;
+}
+
+bool mesh_nodedb_has_pkc(uint32_t num)
+{
+    const mesh_node_t *e = mesh_nodedb_find(num);
+    return e != NULL && e->has_pkc;
+}
+
 size_t mesh_nodedb_format(char *out, size_t cap)
 {
     if (out == NULL || cap == 0) return 0;
 
     int n = snprintf(out, cap,
                      "# Aether Meshtastic node list. Learned from packets.\n"
-                     "# num heard hops rssi fav lat lon batt name\n");
+                     "# num heard hops rssi fav lat lon batt key name\n");
     if (n < 0 || (size_t)n >= cap) return 0;
     size_t used = (size_t)n;
 
@@ -198,12 +228,31 @@ size_t mesh_nodedb_format(char *out, size_t cap)
         char name[MESH_LONG_NAME_MAX + 8];
         const char *nm = mesh_nodedb_name(e, name, sizeof name);
 
+        /* The public key, or "-" for none.
+         *
+         * PERSISTED, and that is not optional: without it every reboot forgets
+         * every peer's key, and the next direct message silently falls back to
+         * channel encryption — readable by everyone, with nothing on screen
+         * having changed. A privacy downgrade nobody is told about is the worst
+         * shape a bug of this kind can take. */
+        char key[70];
+        if (e->has_pkc) {
+            static const char D[] = "0123456789abcdef";
+            for (int k = 0; k < 32; k++) {
+                key[k * 2]     = D[e->pkc_public[k] >> 4];
+                key[k * 2 + 1] = D[e->pkc_public[k] & 15];
+            }
+            key[64] = '\0';
+        } else {
+            key[0] = '-'; key[1] = '\0';
+        }
+
         n = snprintf(out + used, cap - used,
-                     "%08x %u %d %d %d %d %d %u %s\n",
+                     "%08x %u %d %d %d %d %d %u %s %s\n",
                      (unsigned)e->num, (unsigned)e->last_heard_s, (int)e->hops,
                      (int)e->rssi_dbm, e->favourite ? 1 : 0,
                      e->has_pos ? (int)e->lat : 0, e->has_pos ? (int)e->lon : 0,
-                     e->has_battery ? e->battery_pct : 0, nm);
+                     e->has_battery ? e->battery_pct : 0, key, nm);
         /* Never a partial line: a truncated last entry would load as a node
          * with somebody else's name. */
         if (n < 0 || (size_t)n >= cap - used) return 0;
@@ -240,6 +289,36 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
             continue;
         }
 
+        /* The key column, added after the format shipped. A file written before
+         * it simply has the name here instead — 64 hex characters followed by a
+         * space is specific enough to tell apart, and anything else is a name
+         * and is left to the code below. */
+        uint8_t pkc[32];
+        bool have_pkc = false;
+        if (consumed > 0) {
+            const char *k = line + consumed;
+            if (k[0] == '-' && k[1] == ' ') {
+                consumed += 2;
+            } else {
+                int good = 1;
+                for (int c = 0; c < 64 && good; c++) {
+                    const char ch = k[c];
+                    if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') ||
+                          (ch >= 'A' && ch <= 'F'))) good = 0;
+                }
+                if (good && k[64] == ' ') {
+                    for (int c = 0; c < 32; c++) {
+                        int hi = k[c * 2], lo = k[c * 2 + 1];
+                        hi = (hi <= '9') ? hi - '0' : (hi | 32) - 'a' + 10;
+                        lo = (lo <= '9') ? lo - '0' : (lo | 32) - 'a' + 10;
+                        pkc[c] = (uint8_t)((hi << 4) | lo);
+                    }
+                    have_pkc = true;
+                    consumed += 65;
+                }
+            }
+        }
+
         /* Straight through mesh_nodedb_heard() so the ordering, the reserved
          * numbers and the hop clamp are the same rules on the way in from the
          * card as on the way in from the air. A file is not more trustworthy
@@ -256,6 +335,10 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
         if (batt > 0 && batt <= 100) {
             e->has_battery = true;
             e->battery_pct = (uint8_t)batt;
+        }
+        if (have_pkc) {
+            memcpy(e->pkc_public, pkc, 32);
+            e->has_pkc = true;
         }
         if (consumed > 0 && line[consumed] != '\0') {
             snprintf(e->long_name, sizeof e->long_name, "%s", line + consumed);

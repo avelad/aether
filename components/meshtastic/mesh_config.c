@@ -212,6 +212,38 @@ static int channel_key(const char *key, const char **tail)
     return idx;
 }
 
+/* The private key travels as 64 hex characters. Base64 like the PSKs would have
+ * been consistent, but a key is not something anybody retypes and hex is the
+ * form every other tool prints one in when something has gone wrong. */
+static void hex_out(char *out, const uint8_t *in, size_t n)
+{
+    static const char D[] = "0123456789abcdef";
+    for (size_t i = 0; i < n; i++) {
+        out[i * 2]     = D[in[i] >> 4];
+        out[i * 2 + 1] = D[in[i] & 15];
+    }
+    out[n * 2] = '\0';
+}
+
+static bool hex_in(const char *s, uint8_t *out, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        int hi = -1, lo = -1;
+        const char a = s[i * 2], b = s[i * 2 + 1];
+        if (a >= '0' && a <= '9') hi = a - '0';
+        else if (a >= 'a' && a <= 'f') hi = a - 'a' + 10;
+        else if (a >= 'A' && a <= 'F') hi = a - 'A' + 10;
+        if (b >= '0' && b <= '9') lo = b - '0';
+        else if (b >= 'a' && b <= 'f') lo = b - 'a' + 10;
+        else if (b >= 'A' && b <= 'F') lo = b - 'A' + 10;
+        /* A short or malformed key is refused WHOLE. Half a key is not a key,
+         * and accepting one means adopting an identity nobody can decrypt to. */
+        if (hi < 0 || lo < 0) return false;
+        out[i] = (uint8_t)((hi << 4) | lo);
+    }
+    return true;
+}
+
 bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
 {
     if (text == NULL || cfg == NULL) return false;
@@ -264,6 +296,7 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
         }
 
         if      (key_is(key, "node"))      cfg->node_num = (uint32_t)strtoul(val, NULL, 0);
+        else if (key_is(key, "pkc_key"))   cfg->has_pkc_key = hex_in(val, cfg->pkc_private, 32);
         else if (key_is(key, "long"))      snprintf(cfg->long_name, sizeof cfg->long_name, "%s", val);
         else if (key_is(key, "short"))     snprintf(cfg->short_name, sizeof cfg->short_name, "%s", val);
         else if (key_is(key, "role"))      cfg->role = key_is(val, "mute") ? MESH_ROLE_CLIENT_MUTE
@@ -346,6 +379,17 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
                      "ch%d.name = %s\nch%d.psk = %s\n",
                      i, c->name, i, c->psk_len ? b64 : "");
         if (n < 0 || (size_t)n >= cap - used) return 0;   /* never truncate */
+        used += (size_t)n;
+    }
+
+    /* Last, and only when there is one. A config written before this existed
+     * has no key line and must still load — which it does, because an unknown
+     * key is ignored and a missing one leaves has_pkc_key false. */
+    if (cfg->has_pkc_key) {
+        char hex[65];
+        hex_out(hex, cfg->pkc_private, 32);
+        n = snprintf(out + used, cap - used, "pkc_key = %s\n", hex);
+        if (n < 0 || (size_t)n >= cap - used) return 0;
         used += (size_t)n;
     }
     return used;

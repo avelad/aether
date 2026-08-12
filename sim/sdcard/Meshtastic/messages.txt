@@ -1,0 +1,3 @@
+# id conv from time state tries hops text
+00000001 d5a111d02 5a111d02 1786513840 0 0 2 Nos vemos alli
+00000002 d7c3d19af 7c3d19af 1786513940 0 0 1 Buenas

@@ -373,11 +373,44 @@ static void test_never_truncates(void)
     }
 }
 
+/* The X25519 identity. Stored as hex, and the failure that matters is a partial
+ * one: half a key is not a key, and adopting one means every peer encrypts to
+ * an identity nobody can decrypt to. */
+static void test_pkc_key(void)
+{
+    printf("mesh_config: pkc key\n");
+    mesh_config_t a, b;
+    mesh_config_defaults(&a, 0x1a3c5e70);
+    CHECK(!a.has_pkc_key, "a fresh config has no key yet");
+
+    for (int i = 0; i < 32; i++) a.pkc_private[i] = (uint8_t)(0xA0 + i);
+    a.has_pkc_key = true;
+
+    static char text[4096];
+    CHECK(mesh_config_format(&a, text, sizeof text) > 0, "formatted");
+    int bad = 0;
+    CHECK(mesh_config_parse(text, &b, &bad), "parsed back");
+    CHECK(b.has_pkc_key, "the key came back");
+    CHECK(memcmp(b.pkc_private, a.pkc_private, 32) == 0, "byte for byte");
+
+    /* A config written before keys existed still loads, without one. */
+    CHECK(mesh_config_parse("node = 5\nlong = x\n", &b, &bad), "an older config loads");
+    CHECK(!b.has_pkc_key, "and simply has no key");
+
+    /* Truncated and malformed keys are refused rather than half-read. */
+    CHECK(mesh_config_parse("node = 5\npkc_key = a0a1a2\n", &b, &bad), "a short key still parses the file");
+    CHECK(!b.has_pkc_key, "but the key itself is refused");
+    CHECK(mesh_config_parse("node = 5\npkc_key = zz" "00000000000000000000000000000000000000000000000000000000000000\n",
+                            &b, &bad), "a non-hex key parses the file");
+    CHECK(!b.has_pkc_key, "and is refused too");
+}
+
 int main(void)
 {
     printf("mesh_config: persistence\n");
     test_node_num();
     test_defaults();
+    test_pkc_key();
     test_adopt_identity();
     test_round_trip();
     test_preset_changes_default_channel_hash();

@@ -758,9 +758,33 @@ first "a third party cannot read this" test failed because it flipped bit 0 of a
 private key — which clamping erases, so the third party derived the identical
 key. That is the clamp working, and it now has an assertion of its own.
 
-**Still to build for 6v2:** the key pair in `mesh_config`, public keys in the
-NodeDB, the router choosing PKC when it has one, and the thread screen's warning
-turning into a statement. The maths is done and proven; the plumbing is not.
+### The plumbing, and what the screen now says
+
+- **The key pair lives in `mesh_config`**, private half only — the public one is
+  derived, because a stored pair can disagree with itself. Written as hex and
+  refused whole if it is short or malformed: half a key is not a key, and
+  adopting one means every peer encrypts to an identity nobody can decrypt to.
+  **In plain text, same debt as the Wi-Fi passwords, and worse** — this key
+  opens every direct message ever sent to this node.
+- **Peers' public keys live in the NodeDB, and persist to the card.** That is not
+  a nicety: without persistence every reboot forgets every key and the next
+  direct message silently falls back to channel encryption, readable by
+  everyone, with nothing on screen having changed. A privacy downgrade nobody is
+  told about is the worst shape this bug can take.
+- **A second, different key for a number we already know is REFUSED.** A node
+  does not change its key in normal operation, so a new one is either that node
+  factory-reset or somebody standing in the middle — and the two are identical
+  bytes. Taking the new one silently would make the second case free.
+- **The thread screen stopped generalising.** It used to say what Meshtastic can
+  do and we cannot; it now says what is true of *this* conversation: green and
+  "encrypted with this person's own key" when the NodeDB has one, or the three
+  orange lines when it does not — no key yet, channel-encrypted, and on a
+  published-key channel, hidden from nobody.
+
+**Still to build:** the send path calling `mesh_pkc` — which is M2-blocked
+anyway, since nothing can transmit — and NodeInfo carrying the public key over
+the air. The crypto, the storage and the screens are done; nothing has yet put a
+PKC packet on a wire because there is no wire.
 
 **This is phase 6v2 in the ROADMAP, committed rather than wished for**, with PKC as its first item; multi-channel and telemetry ride along because they touch the same code.
 

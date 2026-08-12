@@ -326,10 +326,80 @@ static void test_format_never_truncates(void)
           "node with somebody else's name");
 }
 
+/* Public keys. The interesting case is the second, different key for a number
+ * we already know: the innocent explanation and the alarming one are the same
+ * bytes, so it is refused rather than taken. */
+static void test_pkc_keys(void)
+{
+    printf("public keys:\n");
+    mesh_nodedb_clear();
+    uint8_t k1[32], k2[32], zero[32] = {0};
+    for (int i = 0; i < 32; i++) { k1[i] = (uint8_t)(i + 1); k2[i] = (uint8_t)(0xF0 + i); }
+
+    CHECK(!mesh_nodedb_set_pkc(0xAABBCCDD, k1), "a node we have never heard has no key to set");
+    CHECK(!mesh_nodedb_has_pkc(0xAABBCCDD), "and reports none");
+
+    mesh_nodedb_heard(0xAABBCCDD, 1000, -70, 0.0f, 2);
+    CHECK(!mesh_nodedb_has_pkc(0xAABBCCDD), "a node heard but not introduced has no key");
+    CHECK(!mesh_nodedb_set_pkc(0xAABBCCDD, zero), "an all-zero key is refused");
+    CHECK(!mesh_nodedb_has_pkc(0xAABBCCDD), "and did not take");
+
+    CHECK(mesh_nodedb_set_pkc(0xAABBCCDD, k1), "a real key is stored");
+    CHECK(mesh_nodedb_has_pkc(0xAABBCCDD), "and reported");
+    CHECK(mesh_nodedb_set_pkc(0xAABBCCDD, k1), "the same key again is fine — NodeInfo repeats");
+
+    /* The one that matters. */
+    CHECK(!mesh_nodedb_set_pkc(0xAABBCCDD, k2), "a DIFFERENT key for the same node is refused");
+    const mesh_node_t *e = mesh_nodedb_find(0xAABBCCDD);
+    CHECK(e && memcmp(e->pkc_public, k1, 32) == 0, "and the original key is untouched");
+}
+
+/* The key has to survive the card, or every reboot silently downgrades every
+ * direct message to channel encryption with nothing on screen changing. */
+static void test_pkc_persists(void)
+{
+    printf("keys on the card:\n");
+    mesh_nodedb_clear();
+    uint8_t k[32];
+    for (int i = 0; i < 32; i++) k[i] = (uint8_t)(0x10 + i);
+
+    mesh_nodedb_heard(0x5a111d02, 1000, -71, 0.0f, 2);
+    mesh_nodedb_set_pkc(0x5a111d02, k);
+    mesh_nodedb_heard(0x7c3d19af, 2000, -96, 0.0f, 1);   /* no key */
+
+    static char text[8192];
+    CHECK(mesh_nodedb_format(text, sizeof text) > 0, "formatted");
+
+    int bad = 0;
+    CHECK(mesh_nodedb_parse(text, &bad) == 2, "both nodes came back");
+    CHECK(bad == 0, "nothing rejected");
+
+    const mesh_node_t *a = mesh_nodedb_find(0x5a111d02);
+    CHECK(a && a->has_pkc, "the key survived");
+    CHECK(a && memcmp(a->pkc_public, k, 32) == 0, "byte for byte");
+    const mesh_node_t *b = mesh_nodedb_find(0x7c3d19af);
+    CHECK(b && !b->has_pkc, "a node without one does not gain one");
+
+    /* A file written before the key column existed. The name sat where the key
+     * now sits, so it must not be mistaken for one. */
+    const char *old_format =
+        "5a111d02 1000 2 -71 0 0 0 0 AGILA\n"
+        "7c3d19af 2000 1 -96 0 0 0 0 LoRD\n";
+    CHECK(mesh_nodedb_parse(old_format, &bad) == 2, "an older file still loads");
+    CHECK(bad == 0, "without complaint");
+    a = mesh_nodedb_find(0x5a111d02);
+    CHECK(a && !a->has_pkc, "and yields no key");
+    char nm[64];
+    CHECK(a && strcmp(mesh_nodedb_name(a, nm, sizeof nm), "AGILA") == 0,
+          "with the name still the name, not a mangled key");
+}
+
 int main(void)
 {
     printf("mesh_nodedb: who is out there\n");
     test_hearing();
+    test_pkc_keys();
+    test_pkc_persists();
     test_unknown_hops();
     test_order();
     test_favourites();

@@ -251,29 +251,32 @@ static void thread_create(lv_obj_t *root)
      * manual and not after they have sent it. */
     if (s_open.dm) {
         lv_obj_t *c = row_card(root);
-        lv_obj_t *w = line(c, M(M_DM_WARN), 0xe8590c);
-        lv_label_set_long_mode(w, LV_LABEL_LONG_WRAP);
 
-        /* "Not hidden from the channel" is a different sentence depending on
-         * WHICH channel. On one with a key somebody chose it means a handful of
-         * people; on the default channel the key is published, so it means
-         * nobody at all. Saying only the first would let somebody on the public
-         * channel read the milder meaning into it. */
-        mesh_config_t cfg;
-        mesh_config_load(&cfg);
-        const mesh_channel_t *ch = &cfg.channels[0];
-        if (ch->psk_len == 1 && ch->psk[0] != 0) {
-            lv_obj_t *p = line(c, M(M_DM_PUBLIC), 0xe5484d);
+        /* Two completely different sentences, decided by one fact: whether we
+         * have this person's public key. The warning stopped being "Meshtastic
+         * cannot do better" and became "can we, with this node, right now" —
+         * which is the only version that is true of a particular thread. */
+        if (mesh_nodedb_has_pkc(s_open.node)) {
+            lv_obj_t *p = line(c, M(M_DM_PRIVATE), 0x3fb950);
             lv_label_set_long_mode(p, LV_LABEL_LONG_WRAP);
-        }
+        } else {
+            lv_obj_t *w = line(c, M(M_DM_NOKEY), 0xe8590c);
+            lv_label_set_long_mode(w, LV_LABEL_LONG_WRAP);
+            w = line(c, M(M_DM_WARN), 0xe8590c);
+            lv_label_set_long_mode(w, LV_LABEL_LONG_WRAP);
 
-        /* And that this is OUR gap, not Meshtastic's. Firmware 2.5.0 encrypts
-         * direct messages with the recipient's own key (X25519 + AES-CCM);
-         * everything above describes the pre-2.5 behaviour, which is what this
-         * implementation still does. Without this line the warning reads as
-         * "Meshtastic cannot do better", which stopped being true in 2024. */
-        lv_obj_t *k = line(c, M(M_DM_PKC), 0x6e7681);
-        lv_label_set_long_mode(k, LV_LABEL_LONG_WRAP);
+            /* "Not hidden from the channel" is a different sentence depending
+             * on WHICH channel. On one with a key somebody chose it means a
+             * handful of people; on the default channel the key is published,
+             * so it means nobody at all. */
+            mesh_config_t cfg;
+            mesh_config_load(&cfg);
+            const mesh_channel_t *ch = &cfg.channels[0];
+            if (ch->psk_len == 1 && ch->psk[0] != 0) {
+                lv_obj_t *pu = line(c, M(M_DM_PUBLIC), 0xe5484d);
+                lv_label_set_long_mode(pu, LV_LABEL_LONG_WRAP);
+            }
+        }
     }
 
     for (int i = 0; i < mesh_msgs_count(); i++) {

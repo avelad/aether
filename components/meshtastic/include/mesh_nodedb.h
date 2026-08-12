@@ -57,6 +57,19 @@ typedef struct {
     uint8_t  battery_pct;
     float    voltage;
 
+    /* Their X25519 public key, from NodeInfo. Without it a direct message to
+     * this node falls back to channel encryption — which on the default channel
+     * means everybody reads it — so `has_pkc` is not a detail, it is the
+     * difference between private and not. The node list says so.
+     *
+     * NEVER OVERWRITTEN once set, except by a key that arrives with a newer
+     * NodeInfo. A node's key does not change in normal operation, so a DIFFERENT
+     * key from the same number is either that node reset and lost its identity
+     * or somebody standing in the middle — and the two look identical from
+     * here. Taking the new one silently would make the second case free. */
+    bool     has_pkc;
+    uint8_t  pkc_public[32];
+
     uint32_t last_heard_s;                 /* wall clock, seconds */
     bool     favourite;                    /* pinned to the top; see below */
     bool     encrypted;                    /* the packet we heard was encrypted */
@@ -121,6 +134,19 @@ mesh_node_t *mesh_nodedb_at(int index);
  * the one node somebody actually cares about under a hundred that happened to
  * speak more recently. */
 bool mesh_nodedb_set_favourite(uint32_t num, bool on);
+
+/* Record a node's public key, learned from its NodeInfo.
+ *
+ * Returns true when the key was stored, false when there is no such node OR
+ * when this node already has a DIFFERENT key — the caller is expected to treat
+ * that second case as worth telling somebody about, because the innocent
+ * explanation (a factory reset) and the alarming one (an impostor on the
+ * number) produce exactly the same bytes. */
+bool mesh_nodedb_set_pkc(uint32_t num, const uint8_t pub[32]);
+
+/* Does a direct message to this node get encrypted to THEM, or only to the
+ * channel? The one question the DM screen needs answered. */
+bool mesh_nodedb_has_pkc(uint32_t num);
 
 /* --- the card ------------------------------------------------------------ */
 
