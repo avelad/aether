@@ -5,6 +5,8 @@
   "T_CHANNEL": "channel",
   "T_COUNT_FMT": "%d networks",
   "T_EMPTY": "Nothing on the air",
+  "T_EMPTY_HINT": "Access points beacon every few seconds. Give it a moment.",
+  "T_EMPTY_NOSRC": "No receiver is running, so nothing can appear here.",
   "T_HIDDEN": "hidden",
   "T_LOAD": "load",
   "T_NAME": "Wi-Fi",

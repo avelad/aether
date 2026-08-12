@@ -5,6 +5,8 @@
   "T_CHANNEL": "canale",
   "T_COUNT_FMT": "%d reti",
   "T_EMPTY": "Niente in onda",
+  "T_EMPTY_HINT": "Gli access point si annunciano ogni pochi secondi. Dagli un momento.",
+  "T_EMPTY_NOSRC": "Nessun ricevitore attivo: qui non puo comparire nulla.",
   "T_HIDDEN": "nascosta",
   "T_LOAD": "occupazione",
   "T_NAME": "Wi-Fi",

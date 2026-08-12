@@ -20,6 +20,7 @@
 #include "aether_icons.h"
 #include "board.h"
 #include "esp_heap_caps.h"
+#include "os_empty.h"
 #include "os_core.h"
 #include "os_i18n.h"
 #include "os_list.h"
@@ -569,7 +570,23 @@ static void refresh_view(void)
 {
     os_swipe_close_open();
     update_header();
-    if (s_list) os_list_set(s_list, s_count, build_row, NULL);
+    if (!s_list) return;
+    os_list_set(s_list, s_count, build_row, NULL);
+
+    /* INSIDE the list, not beside it, and here rather than in on_create. Two
+     * bugs older than os_empty, both found by opening the app against an empty
+     * card rather than by reading it:
+     *
+     *   os_list_create() takes flex_grow 1, so it eats every remaining pixel
+     *   and a sibling added after it is pushed off the bottom of the screen.
+     *   The "no images" message has never once been visible.
+     *
+     *   It was drawn once, when the app opened. Walking into an empty folder
+     *   gave a blank screen with no message at all.
+     *
+     * os_list_set() cleans the list before rendering, so this is rebuilt on
+     * every navigation and never accumulates. */
+    if (s_count == 0) os_empty(s_list, T(G_EMPTY), NULL);
 }
 
 static void up_cb(lv_event_t *e)
@@ -628,8 +645,7 @@ static void on_create(lv_obj_t *root)
     s_list = os_list_create(root);
 
     scan_start_dir();
-    refresh_view();
-    if (s_count == 0) message(root, T(G_EMPTY));
+    refresh_view();      /* draws the empty state too, and on every navigation */
 
     /* Opened via app_gallery_show(): jump straight to that image. */
     if (s_pending[0]) {

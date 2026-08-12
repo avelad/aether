@@ -5,6 +5,8 @@
   "T_CHANNEL": "Kanal",
   "T_COUNT_FMT": "%d Netzwerke",
   "T_EMPTY": "Nichts auf dem Äther",
+  "T_EMPTY_HINT": "Access Points melden sich alle paar Sekunden. Gib ihm einen Moment.",
+  "T_EMPTY_NOSRC": "Kein Empfänger aktiv, hier kann nichts erscheinen.",
   "T_HIDDEN": "versteckt",
   "T_LOAD": "Auslastung",
   "T_NAME": "WLAN",

@@ -29,6 +29,7 @@
 #include "aether_icons.h"
 #include "esp_heap_caps.h"
 #include "lvgl.h"
+#include "os_empty.h"
 #include "os_codeview.h"
 #include "os_core.h"
 #include "os_haptic.h"
@@ -1208,11 +1209,9 @@ static void show_list(void)
      * message that appears on a screen being popped is a message nobody sees. */
     banner(s_root);
 
-    if (s_count == 0) {
-        lv_obj_t *e = caption(s_root, T(K_EMPTY), 0x8a949e);
-        lv_obj_set_style_pad_top(e, 40, LV_PART_MAIN);
-        return;
-    }
+    /* No hint, deliberately: a contact book is empty because nobody has been
+     * added, and the two buttons directly above are how you add one. */
+    if (s_count == 0) { os_empty(s_root, T(K_EMPTY), NULL); return; }
     s_list = os_list_create(s_root);
     os_list_set(s_list, s_count, build_row, NULL);
 }

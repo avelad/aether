@@ -5,6 +5,8 @@
   "T_CHANNEL": "canal",
   "T_COUNT_FMT": "%d redes",
   "T_EMPTY": "Nada en el aire",
+  "T_EMPTY_HINT": "Los puntos de acceso se anuncian cada pocos segundos. Dale un momento.",
+  "T_EMPTY_NOSRC": "No hay ningún receptor en marcha, así que aquí no puede aparecer nada.",
   "T_HIDDEN": "oculta",
   "T_LOAD": "ocupación",
   "T_NAME": "Wi-Fi",

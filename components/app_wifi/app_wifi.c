@@ -24,6 +24,7 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "os_empty.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
@@ -166,23 +167,6 @@ static const char *band_str(void)
     return out;
 }
 
-static void footnote(lv_obj_t *parent, const char *text)
-{
-    lv_obj_t *n = lv_obj_create(parent);
-    lv_obj_set_width(n, LV_PCT(100));
-    lv_obj_set_height(n, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(n, lv_color_hex(0x1c2128), LV_PART_MAIN);
-    lv_obj_set_style_border_width(n, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(n, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(n, 10, LV_PART_MAIN);
-    lv_obj_remove_flag(n, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *l = lv_label_create(n);
-    lv_label_set_text(l, text);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(l, LV_PCT(100));
-    lv_obj_set_style_text_color(l, lv_color_hex(0x8a949e), LV_PART_MAIN);
-}
-
 /* ------------------------------------------------------------ view: list */
 
 /* The band picker. Only drawn when more than one band is on screen: with a
@@ -237,7 +221,18 @@ static void band_chips(lv_obj_t *parent)
 static void view_list(lv_obj_t *parent)
 {
     const scan_net_table_t *t = svc_scan_networks();
-    if (t->n == 0) { footnote(parent, T(T_EMPTY)); return; }
+    /* THE ONE PLACE IN THIS OS WHERE THE HINT IS NOT DECORATION — UI-DESIGN §13.
+     *
+     * An empty list of networks has two completely different causes and they
+     * look identical: the receiver is listening and the air is quiet, or there
+     * is no receiver at all. svc_scan_source() knows which, and until now
+     * nothing asked it. On a board with no C6 link the honest answer is not
+     * "give it a moment" — waiting will never help. */
+    if (t->n == 0) {
+        bool no_src = svc_scan_source() == SCAN_SOURCE_NONE;
+        os_empty(parent, T(T_EMPTY), no_src ? T(T_EMPTY_NOSRC) : T(T_EMPTY_HINT));
+        return;
+    }
     band_chips(parent);
 
     for (size_t i = 0; i < t->n; i++) {

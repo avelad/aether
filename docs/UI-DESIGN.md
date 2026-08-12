@@ -559,11 +559,29 @@ wrong font because they were built somewhere unusual.
    is off. Passing NULL is allowed and correct for Notes, but it is now a
    decision somebody made.
 
-   Moved: Notes (no hint, deliberately), Remote ID and BLE — the two that
-   already explained themselves, plus the one that did not.
+   **All eight moved**, and every one was photographed against an empty store
+   rather than declared done because it compiled: Notes, Contacts, the Recorder,
+   the Calculator's history, Gallery, Wi-Fi, Remote ID and BLE.
 
-   **Left:** Contacts, Gallery, the Recorder, Wi-Fi, the Calculator and
-   Settings' radio screens. No dependencies, so they can go at any time.
+   Eight, not thirteen — the earlier count was an estimate and the grep behind
+   it was loose. Two of the five it over-counted are not empty states at all:
+   Settings' `D_MESH_CHAN_EMPTY` labels an unused channel slot in a row, and
+   BLE's detail view reuses the same string for "this device aged out while you
+   were reading about it", which means *gone*, not *not yet*. Gallery's "no SD
+   card" is an error, not an emptiness. They stay as they are.
+
+   **Wi-Fi is the one that earns the second line.** An empty network list has
+   two causes that look identical — the receiver is listening and the air is
+   quiet, or there is no receiver — and `svc_scan_source()` has known which
+   since it was written, with nothing in the OS ever asking. It does now, and
+   the honest answer on a board with no C6 is not "give it a moment".
+
+   **Looking at Gallery found two bugs older than this component.**
+   `os_list_create()` takes `flex_grow 1`, so the message, added as a sibling
+   *after* the list, was pushed off the bottom of the screen: it has never once
+   been visible. And it was built in `on_create`, so walking into an empty
+   folder gave a blank screen. It now lives inside the list, in `refresh_view`,
+   and follows navigation.
 4. **`os_actionbar`**, once 1 exists.
 5. **The checks** — `--audit-touch` and the top-layer grep — with 2, not after
    the whole list. A component with no check is a convention.

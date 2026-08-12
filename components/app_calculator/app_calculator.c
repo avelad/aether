@@ -25,6 +25,7 @@
 #include "calc_engine.h"
 #include "conv_engine.h"
 #include "nvs.h"
+#include "os_empty.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_modal.h"
@@ -730,12 +731,9 @@ static void open_history(lv_event_t *ev)
     lv_label_set_text(cl, LV_SYMBOL_CLOSE);
     lv_obj_center(cl);
 
-    if (s_nhist == 0) {
-        lv_obj_t *empty = lv_label_create(s_histpanel);
-        lv_label_set_text(empty, T(T_EMPTY));
-        lv_obj_set_style_text_color(empty, lv_color_hex(0x8a949e), LV_PART_MAIN);
-        return;
-    }
+    /* No hint: the history is empty until something is calculated, and the
+     * keypad behind this panel is the whole explanation. */
+    if (s_nhist == 0) { os_empty(s_histpanel, T(T_EMPTY), NULL); return; }
 
     lv_obj_t *list = lv_obj_create(s_histpanel);
     lv_obj_set_width(list, LV_PCT(100));

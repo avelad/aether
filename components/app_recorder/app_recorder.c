@@ -7,6 +7,7 @@
  * shared, so recording and playback are mutually exclusive (the UI enforces it).
  * Runtime-gated on board_info()->has_mic.
  */
+#include "os_empty.h"
 #include "os_storage.h"
 #include "aether_font.h"
 #include "app_recorder.h"
@@ -336,13 +337,8 @@ static void rebuild_list(void)
     s_play_next = -1;
     scan_recordings();
 
-    if (s_count == 0) {
-        lv_obj_t *l = lv_label_create(s_list);
-        lv_label_set_text(l, T(R_EMPTY));
-        lv_obj_set_style_text_color(l, lv_color_hex(0x7d8590), LV_PART_MAIN);
-        lv_obj_set_style_pad_top(l, 16, LV_PART_MAIN);
-        return;
-    }
+    /* No hint: nothing has been recorded because nobody has pressed record. */
+    if (s_count == 0) { os_empty(s_list, T(R_EMPTY), NULL); return; }
 
     for (int i = 0; i < s_count; i++) {
         /* Swipe reveals a trash button; deleting is a second, deliberate tap on
