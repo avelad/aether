@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "app_stopwatch.c"
     INCLUDE_DIRS "include"
-    REQUIRES assets chrono esp_timer lvgl__lvgl os_core os_haptic os_i18n
+    REQUIRES os_metrics assets chrono esp_timer lvgl__lvgl os_core os_haptic os_i18n
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

@@ -19,6 +19,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "aether_font.h"
 #include "aether_icons.h"
 #include "cal_dates.h"
 #include "ical.h"
@@ -1153,14 +1154,16 @@ static void on_resize(lv_event_t *ev)
 static lv_obj_t *icon_button(lv_obj_t *parent, const char *sym, lv_event_cb_t cb)
 {
     lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, 38, 34);
-    lv_obj_set_style_radius(b, 8, LV_PART_MAIN);
+    /* §2: 38 x 34 was 3.0 x 2.7 mm, and these are how you change month. */
+    lv_obj_set_size(b, OS_ROW_MIN, OS_ROW_MIN);
+    lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, sym);
+    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(l, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
     lv_obj_center(l);
     return b;
@@ -1206,16 +1209,19 @@ static void build(void)
     lv_obj_t *right = plain(bar);
     lv_obj_set_size(right, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(right, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(right, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(right, 12, LV_PART_MAIN);
 
     lv_obj_t *today = lv_button_create(right);
-    lv_obj_set_height(today, 34);
-    lv_obj_set_style_radius(today, 8, LV_PART_MAIN);
+    lv_obj_set_height(today, OS_ROW_MIN);   /* §2: a bar control */
+    lv_obj_set_style_min_width(today, OS_TOUCH_FLOOR, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(today, 20, LV_PART_MAIN);
+    lv_obj_set_style_radius(today, 16, LV_PART_MAIN);
     lv_obj_set_style_bg_color(today, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(today, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(today, today_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *tl = lv_label_create(today);
     lv_label_set_text(tl, T(T_TODAY));
+    lv_obj_set_style_text_font(tl, &aether_font_20, LV_PART_MAIN);   /* §7 */
     lv_obj_set_style_text_color(tl, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
     lv_obj_center(tl);
 

@@ -115,13 +115,31 @@ static lv_obj_t *pill(lv_obj_t *parent, const char *txt, uint32_t bg, uint32_t f
                       lv_event_cb_t cb)
 {
     lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, 104, 104);
+    /* A PILL, NOT A CIRCLE, and the reason is the text.
+     *
+     * It was a 104 px circle with 16 px text in it, which the audit flagged as
+     * reading like a caption in an empty disc. Growing the text to §7's `body`
+     * then overflowed it: "Reiniciar" is 99 px at 26 px, in a content box of
+     * 64 — and German's "Zurücksetzen" is longer still. A circle can only hold
+     * a word that happens to be short in the language you are testing in.
+     *
+     * So the width comes from the label and the height is §2's COMFORTABLE 112,
+     * which these earn: starting and resetting a timer is the primary action on
+     * the screen. The radius keeps the round end caps. */
+    lv_obj_set_height(b, OS_TOUCH_COMFY);
+    lv_obj_set_width(b, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_width(b, OS_TOUCH_COMFY, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(b, 28, LV_PART_MAIN);
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, txt);
+    /* §7's `body`. The pill is 104 px across and was carrying 16 px text, which
+     * reads as a big empty circle with a caption in it rather than as the
+     * primary action on the screen. */
+    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(l, lv_color_hex(fg), LV_PART_MAIN);
     lv_obj_center(l);
     return b;
@@ -230,22 +248,30 @@ static void build_idle(void)
     lv_obj_set_style_bg_opa(presets, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(presets, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(presets, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(presets, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_flow(presets, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(presets, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(presets, 6, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(presets, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(presets, OS_TOUCH_GAP, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(presets, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_remove_flag(presets, LV_OBJ_FLAG_SCROLLABLE);
 
     for (int i = 0; i < PRESET_COUNT; i++) {
         lv_obj_t *b = lv_button_create(presets);
-        lv_obj_set_height(b, 34);
-        lv_obj_set_style_radius(b, 17, LV_PART_MAIN);
+        lv_obj_set_height(b, OS_ROW_MIN);          /* §2: a bar control */
+        /* Share the row rather than each taking its content width. At 96 px
+         * tall a content-width preset becomes a circle and five of them wrap
+         * onto two lines — which is how "bigger target" turned into a worse
+         * control. Equal shares keep one row, and 20 px of radius keeps them
+         * reading as buttons instead of as tokens. */
+        lv_obj_set_flex_grow(b, 1);
+        lv_obj_set_style_radius(b, 20, LV_PART_MAIN);
+        lv_obj_set_style_pad_hor(b, 4, LV_PART_MAIN);
         lv_obj_set_style_bg_color(b, lv_color_hex(0x161b22), LV_PART_MAIN);
         lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
         lv_obj_add_event_cb(b, preset_cb, LV_EVENT_CLICKED, (void *)(intptr_t)PRESETS[i]);
         lv_obj_t *l = lv_label_create(b);
         lv_label_set_text_fmt(l, "%d min", PRESETS[i]);
+        lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);   /* §7 */
         lv_obj_set_style_text_color(l, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
         lv_obj_center(l);
     }

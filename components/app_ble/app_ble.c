@@ -1342,7 +1342,10 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_text_color(s_count, lv_color_hex(0x8a949e), LV_PART_MAIN);
 
     s_filter_btn = lv_button_create(bar);
-    lv_obj_set_height(s_filter_btn, 32);
+    /* §2: a bar control. 53 x 32 was 4.2 x 2.6 mm. The floor applies to BOTH
+     * axes, and "Filtrar" is short enough that the width was still under it. */
+    lv_obj_set_height(s_filter_btn, OS_ROW_MIN);
+    lv_obj_set_style_min_width(s_filter_btn, OS_TOUCH_FLOOR, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_filter_btn, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(s_filter_btn, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(s_filter_btn, 6, LV_PART_MAIN);
@@ -1353,7 +1356,7 @@ static void build_face(lv_obj_t *root)
     filter_btn_paint();
 
     lv_obj_t *sb = lv_button_create(bar);
-    lv_obj_set_height(sb, 32);
+    lv_obj_set_height(sb, OS_ROW_MIN);   /* §2: a bar control */
     lv_obj_set_style_bg_opa(sb, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(sb, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(sb, 6, LV_PART_MAIN);

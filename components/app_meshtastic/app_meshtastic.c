@@ -563,15 +563,19 @@ static void tab_cb(lv_event_t *e)
 static void chip(lv_obj_t *bar, const char *text, bool on, int which)
 {
     lv_obj_t *b = lv_button_create(bar);
-    lv_obj_set_height(b, LV_SIZE_CONTENT);
+    /* §2's standard for a bar control. It was 31 px tall — 2.5 mm — and there
+     * are four of them side by side, which is the shape §2's 16 px gap rule is
+     * about: small targets in a row are worse than one small target. */
+    lv_obj_set_height(b, OS_ROW_MIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(on ? 0x1f6feb : 0x21262d), LV_PART_MAIN);
     lv_obj_set_style_radius(b, 12, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(b, 5, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(b, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(b, 20, LV_PART_MAIN);
+    lv_obj_set_style_radius(b, OS_ROW_MIN / 2, LV_PART_MAIN);
     lv_obj_add_event_cb(b, tab_cb, LV_EVENT_CLICKED, (void *)(intptr_t)which);
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);   /* §7: body */
     lv_obj_set_style_text_color(l, lv_color_hex(on ? 0xffffff : 0x8a949e), LV_PART_MAIN);
     lv_obj_center(l);
 }
@@ -588,7 +592,7 @@ static void rebuild(lv_obj_t *root)
     lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(bar, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(bar, OS_TOUCH_GAP, LV_PART_MAIN);   /* §2 */
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
 

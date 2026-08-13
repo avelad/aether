@@ -777,11 +777,30 @@ Meshtastic**, and those are now on §7's scale too — `body` on the row so icon
 and avatars grow with it, `caption` on the line underneath. Contacts' avatar
 went 38 → 56 px in the same breath.
 
-**Still at 16 px, named rather than left to be re-found:** the Alarms banner,
-Calendar's header and its "Hoy" chip, GPS Info's tabs and readouts, Remote ID's
-empty state, the Timer's presets, Wi-Fi's network list, the Stopwatch's two
-buttons, Maps' controls and the Calculator's history panel. None of them is a
-list row, which is why they were not caught by the row pass; several are the
-same **36 shapes `--audit-touch` still reports**, so the two lists want fixing
-together rather than twice.
+**The two lists were then closed together**, because they were the same list:
+every tab bar and chip row was both under §2's floor and under §7's scale.
+Wi-Fi's tabs and band chips, Meshtastic's four tabs, the Timer's presets,
+Calendar's month arrows and its "Hoy" chip, BLE's filter and sort — all now
+96 px with `body` or `caption` on them. **36 shapes → 22**, and six apps
+(Wi-Fi, Meshtastic, the Timer, BLE, Music, Files) dropped out entirely.
+
+**`ext_click_area` is finally used**, on Maps' overlay controls, which is the
+case §2 wrote it for: they sit *on* the map, so growing them to 88 px would
+cover a quarter of what the person is looking at. The drawing stays 44 px and
+the hit area reaches 88. The OS had not used it once.
+
+**The type change broke two buttons and the check caught it.** The Stopwatch's
+and the Timer's actions were 104 px circles; at `body`-26 "Reiniciar" is 99 px
+in a 64 px content box, and German's *Zurücksetzen* is longer still. A circle
+only holds a word that happens to be short in the language you are testing in.
+They are **pills** now — width from the label, height §2's *comfortable* 112 —
+which is what a label-bearing action should have been.
+
+**Still at 16 px:** the Alarms banner, Calendar's header labels, GPS Info's
+readouts, Remote ID's empty state, and the isolated icon buttons in Notes,
+Contacts, Gallery, Music, the Calculator, Alarms, Settings and the Recorder.
+Those last are the **22 shapes that remain**, and they want the Maps treatment —
+`ext_click_area` where the drawing must stay small, a bigger button where it
+need not. Contacts' pair sits 8 px apart, so that one needs §2's 16 px gap
+before either can grow, or they will steal each other's taps.
 

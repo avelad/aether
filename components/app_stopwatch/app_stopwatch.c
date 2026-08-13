@@ -202,13 +202,28 @@ static lv_obj_t *action(lv_obj_t *parent, uint32_t bg, uint32_t fg, lv_event_cb_
                         lv_obj_t **out_label)
 {
     lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, 104, 104);
+    /* A PILL, NOT A CIRCLE, and the reason is the text.
+     *
+     * It was a 104 px circle with 16 px text in it, which the audit flagged as
+     * reading like a caption in an empty disc. Growing the text to §7's `body`
+     * then overflowed it: "Reiniciar" is 99 px at 26 px, in a content box of
+     * 64 — and German's "Zurücksetzen" is longer still. A circle can only hold
+     * a word that happens to be short in the language you are testing in.
+     *
+     * So the width comes from the label and the height is §2's COMFORTABLE 112,
+     * which these earn: starting and resetting a timer is the primary action on
+     * the screen. The radius keeps the round end caps. */
+    lv_obj_set_height(b, OS_TOUCH_COMFY);
+    lv_obj_set_width(b, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_width(b, OS_TOUCH_COMFY, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(b, 28, LV_PART_MAIN);
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *l = lv_label_create(b);
+    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);   /* §7: body */
     lv_obj_set_style_text_color(l, lv_color_hex(fg), LV_PART_MAIN);
     lv_obj_center(l);
     if (out_label) *out_label = l;

@@ -1060,6 +1060,14 @@ static lv_obj_t *round_btn(lv_obj_t *parent, const char *sym, lv_event_cb_t cb, 
 {
     lv_obj_t *b = lv_button_create(parent);
     lv_obj_set_size(b, 44, 44);
+    /* THE FIRST USE OF ext_click_area IN THIS OS, and the case §2 wrote it for:
+     * "the visual size and the touch size are different numbers". These sit ON
+     * the map. Growing them to 88 px would cover a quarter of what the person
+     * is looking at, so the DRAWING stays 44 and the HIT AREA reaches 88.
+     *
+     * 22 on each side, and it does not steal from its neighbour: the controls
+     * are stacked with a gap, and LVGL hit-tests the topmost child first. */
+    lv_obj_set_ext_click_area(b, (OS_TOUCH_FLOOR - 44) / 2);
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(0x21262d), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(b, LV_OPA_90, LV_PART_MAIN);

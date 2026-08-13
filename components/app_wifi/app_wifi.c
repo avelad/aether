@@ -187,8 +187,11 @@ static void band_chips(lv_obj_t *parent)
     lv_obj_set_width(r, LV_PCT(100));
     lv_obj_set_height(r, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(r, 6, LV_PART_MAIN);
-    lv_obj_set_style_pad_bottom(r, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(r, OS_TOUCH_GAP, LV_PART_MAIN);   /* §2 */
+    /* The chips grow to share the row, so the row itself has to stop at the
+     * screen margin — without this the third one ran off the right edge. */
+    lv_obj_set_style_pad_hor(r, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(r, OS_TOUCH_GAP, LV_PART_MAIN);
 
     unsigned m = bands_present();
     /* "All" only where an axis is not being drawn. The graph and the rating
@@ -204,8 +207,9 @@ static void band_chips(lv_obj_t *parent)
         if (!allow_all && b == axis_band()) on = true;
 
         lv_obj_t *c = lv_button_create(r);
-        lv_obj_set_height(c, 30);
-        lv_obj_set_style_radius(c, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+        lv_obj_set_height(c, OS_ROW_MIN);          /* §2: a bar control */
+        lv_obj_set_flex_grow(c, 1);                /* share the row, one line */
+        lv_obj_set_style_radius(c, 20, LV_PART_MAIN);
         lv_obj_set_style_bg_color(c, lv_color_hex(on ? 0x1f6feb : 0x161b22), LV_PART_MAIN);
         lv_obj_set_style_border_color(c, lv_color_hex(0x30363d), LV_PART_MAIN);
         lv_obj_set_style_border_width(c, on ? 0 : 1, LV_PART_MAIN);
@@ -213,6 +217,7 @@ static void band_chips(lv_obj_t *parent)
         lv_obj_add_event_cb(c, band_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)b);
         lv_obj_t *l = lv_label_create(c);
         lv_label_set_text(l, txt ? txt : "?");
+        lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);   /* §7 */
         lv_obj_set_style_text_color(l, lv_color_hex(on ? 0xffffff : 0x8a949e), LV_PART_MAIN);
         lv_obj_center(l);
     }
@@ -847,7 +852,9 @@ static void build_face(lv_obj_t *root)
     static const int TAB_STR[VIEW_COUNT] = { T_TAB_LIST, T_TAB_CHAN, T_TAB_TIME, T_TAB_RATE };
     for (int i = 0; i < VIEW_COUNT; i++) {
         lv_obj_t *b = lv_button_create(bar);
-        lv_obj_set_height(b, 40);
+        /* §2: a bar control is 96. Four tabs at 40 px tall was 3.2 mm, and they
+         * are the only way between the app's four views. */
+        lv_obj_set_height(b, OS_ROW_MIN);
         lv_obj_set_flex_grow(b, 1);
         lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
         lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
@@ -856,6 +863,7 @@ static void build_face(lv_obj_t *root)
         lv_obj_add_event_cb(b, tab_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_t *l = lv_label_create(b);
         lv_label_set_text(l, T(TAB_STR[i]));
+        lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);   /* §7 */
         lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
         lv_obj_set_width(l, LV_PCT(100));
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
