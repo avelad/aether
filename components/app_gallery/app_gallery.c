@@ -21,6 +21,7 @@
 #include "board.h"
 #include "esp_heap_caps.h"
 #include "os_empty.h"
+#include "os_dirwalk.h"
 #include "os_core.h"
 #include "os_i18n.h"
 #include "os_list.h"
@@ -80,10 +81,22 @@ static lv_obj_t *s_up_btn;
 
 static bool is_image(const char *name)
 {
-    const char *dot = strrchr(name, '.');
-    if (!dot) return false;
-    return strcasecmp(dot, ".jpg") == 0 || strcasecmp(dot, ".jpeg") == 0 ||
-           strcasecmp(dot, ".png") == 0;
+    return os_dirwalk_ext_is(name, ".jpg") || os_dirwalk_ext_is(name, ".jpeg") ||
+           os_dirwalk_ext_is(name, ".png");
+}
+
+static void take_entry(const os_dir_entry_t *de, void *user)
+{
+    (void)user;
+    /* Folders, and only pictures. That filter is the whole difference between
+     * this app's listing and the Files app's. */
+    if (!de->isdir && !is_image(de->name)) return;
+    entry_t *en = entry_push();
+    if (!en) return;
+    strlcpy(en->name, de->name, NAME_LEN);
+    en->isdir = de->isdir;
+    en->size = de->size;
+    if (!de->isdir) s_images++;
 }
 
 static void scan_dir(void)
@@ -91,32 +104,7 @@ static void scan_dir(void)
     s_count = 0;
     s_images = 0;
     if (!board_sd_mounted()) return;
-
-    DIR *d = opendir(s_dir);
-    if (!d) return;
-    for (int pass = 0; pass < 2; pass++) {      /* folders first, then images */
-        rewinddir(d);
-        struct dirent *e;
-        while ((e = readdir(d)) != NULL) {
-            if (e->d_name[0] == '.') continue;
-            char full[PATHBUF * 2];
-            if (snprintf(full, sizeof(full), "%s/%s", s_dir, e->d_name)
-                >= (int)sizeof(full)) continue;
-            struct stat st;
-            if (stat(full, &st) != 0) continue;
-            bool isdir = S_ISDIR(st.st_mode);
-            if ((pass == 0) != isdir) continue;
-            if (!isdir && !is_image(e->d_name)) continue;
-
-            entry_t *en = entry_push();
-            if (!en) break;
-            strlcpy(en->name, e->d_name, NAME_LEN);
-            en->isdir = isdir;
-            en->size = isdir ? 0 : (long)st.st_size;
-            if (!isdir) s_images++;
-        }
-    }
-    closedir(d);
+    os_dirwalk(s_dir, take_entry, NULL);
 }
 
 /* Start in DCIM when it exists — that's where the Camera saves. */
@@ -469,12 +457,6 @@ static void open_viewer(int idx)
 
 static void refresh_view(void);
 
-static void human_size(long b, char *out, size_t n)
-{
-    if (b < 1024) snprintf(out, n, "%ld B", b);
-    else if (b < 1024 * 1024) snprintf(out, n, "%.1f KB", b / 1024.0);
-    else snprintf(out, n, "%.1f MB", b / (1024.0 * 1024.0));
-}
 
 static void row_cb(lv_event_t *e)
 {
@@ -552,7 +534,7 @@ static void build_row(lv_obj_t *parent, int i, void *user)
         lv_label_set_text(tr, LV_SYMBOL_RIGHT);
     } else {
         char sz[24];
-        human_size(en->size, sz, sizeof(sz));
+        os_dirwalk_size_text(en->size, sz, sizeof(sz));
         lv_label_set_text(tr, sz);
     }
     lv_obj_set_style_text_color(tr, lv_color_hex(0x7d8590), LV_PART_MAIN);

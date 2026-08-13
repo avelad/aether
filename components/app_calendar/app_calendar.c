@@ -852,7 +852,7 @@ static void build_editor(lv_obj_t *r)
     /* §2's floor here and not in row(): row() is a generic layout helper used
      * all over the editor, and a 96 px minimum on every one of them would turn
      * a form into a ladder. This one carries a switch, so it is a target. */
-    lv_obj_set_style_min_height(ar, OS_ROW_MIN, LV_PART_MAIN);
+    lv_obj_set_height(ar, OS_ROW_MIN);   /* §2's floor -- a HEIGHT, see os_metrics.h */
     lv_obj_set_flex_align(ar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     cap(ar, T(T_ALLDAY), 0xe6edf3);

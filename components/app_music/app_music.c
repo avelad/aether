@@ -23,6 +23,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "mp3dec.h"
+#include "os_dirwalk.h"
 #include "os_core.h"
 #include "os_i18n.h"
 #include "os_list.h"
@@ -281,10 +282,40 @@ static void id3_read(FILE *f, track_t *t)
 
 /* ================= library ================= */
 
-static bool ext_is(const char *name, const char *ext)
+
+static void take_entry(const os_dir_entry_t *de, void *user)
 {
-    const char *dot = strrchr(name, '.');
-    return dot && strcasecmp(dot, ext) == 0;
+    (void)user;
+    if (de->isdir) {
+        entry_t *en = entry_push();
+        if (!en) return;
+        strlcpy(en->name, de->name, NAME_LEN);
+        en->isdir = true;
+        en->track = -1;
+        return;
+    }
+
+    /* Audio only, and a parallel track table with the ID3 tags read out of it.
+     * That second table is why this app keeps its own callback rather than
+     * sharing one: Gallery and Files have nothing like it. */
+    bool mp3 = os_dirwalk_ext_is(de->name, ".mp3");
+    if (!mp3 && !os_dirwalk_ext_is(de->name, ".wav")) return;
+
+    track_t *t = track_push();
+    if (!t) return;
+    memset(t, 0, sizeof(*t));
+    strlcpy(t->file, de->name, NAME_LEN);
+    t->is_mp3 = mp3;
+    if (mp3) {
+        /* de->path is the join the walker already built and bounded. */
+        FILE *f = fopen(de->path, "rb");
+        if (f) { id3_read(f, t); fclose(f); }
+    }
+    entry_t *en = entry_push();
+    if (!en) return;
+    strlcpy(en->name, de->name, NAME_LEN);
+    en->isdir = false;
+    en->track = s_count - 1;
 }
 
 static void scan_dir(void)
@@ -292,51 +323,7 @@ static void scan_dir(void)
     s_count = 0;
     s_ecount = 0;
     if (!board_sd_mounted()) return;
-
-    DIR *d = opendir(s_dir);
-    if (!d) return;
-    for (int pass = 0; pass < 2; pass++) {      /* folders first, then audio */
-        rewinddir(d);
-        struct dirent *e;
-        while ((e = readdir(d)) != NULL) {
-            if (e->d_name[0] == '.') continue;
-            char full[PATHBUF * 2];
-            if (snprintf(full, sizeof(full), "%s/%s", s_dir, e->d_name)
-                >= (int)sizeof(full)) continue;
-            struct stat st;
-            if (stat(full, &st) != 0) continue;
-            bool isdir = S_ISDIR(st.st_mode);
-            if ((pass == 0) != isdir) continue;
-
-            if (isdir) {
-                entry_t *en = entry_push();
-                if (!en) break;
-                strlcpy(en->name, e->d_name, NAME_LEN);
-                en->isdir = true;
-                en->track = -1;
-                continue;
-            }
-
-            bool mp3 = ext_is(e->d_name, ".mp3");
-            if (!mp3 && !ext_is(e->d_name, ".wav")) continue;
-
-            track_t *t = track_push();
-            if (!t) break;
-            memset(t, 0, sizeof(*t));
-            strlcpy(t->file, e->d_name, NAME_LEN);
-            t->is_mp3 = mp3;
-            if (mp3) {
-                FILE *f = fopen(full, "rb");
-                if (f) { id3_read(f, t); fclose(f); }
-            }
-            entry_t *en = entry_push();
-            if (!en) break;
-            strlcpy(en->name, e->d_name, NAME_LEN);
-            en->isdir = false;
-            en->track = s_count - 1;
-        }
-    }
-    closedir(d);
+    os_dirwalk(s_dir, take_entry, NULL);
 }
 
 /* Start in /sdcard/Music when it exists. */
@@ -765,7 +752,7 @@ static void queue_row(lv_obj_t *parent, int pos, bool playing)
     lv_obj_t *row = lv_button_create(parent);
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);   /* §2's floor */
+    lv_obj_set_height(row, OS_ROW_MIN);   /* §2's floor -- a HEIGHT, see os_metrics.h */
     lv_obj_set_style_bg_color(row, lv_color_hex(playing ? 0x161b22 : 0x0d1117),
                               LV_PART_MAIN);
     lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
@@ -1510,7 +1497,7 @@ static void build_row(lv_obj_t *parent, int i, void *user)
     lv_obj_t *row = lv_button_create(parent);
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);   /* §2's floor */
+    lv_obj_set_height(row, OS_ROW_MIN);   /* §2's floor -- a HEIGHT, see os_metrics.h */
     lv_obj_set_style_bg_color(row, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);

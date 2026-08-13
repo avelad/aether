@@ -13,6 +13,7 @@
 
 #include "aether_icons.h"
 #include "board.h"
+#include "os_dirwalk.h"
 #include "os_core.h"
 #include "os_i18n.h"
 #include "os_list.h"
@@ -106,12 +107,6 @@ static bool image_dims(const uint8_t *d, size_t n, uint32_t *w, uint32_t *h)
 
 /* --- helpers --- */
 
-static void human_size(long b, char *out, size_t n)
-{
-    if (b < 1024) snprintf(out, n, "%ld B", b);
-    else if (b < 1024 * 1024) snprintf(out, n, "%.1f KB", b / 1024.0);
-    else snprintf(out, n, "%.1f MB", b / (1024.0 * 1024.0));
-}
 
 static bool looks_binary(const char *buf, size_t n)
 {
@@ -148,7 +143,7 @@ static void file_detail(lv_obj_t *root)
     struct stat st;
     long size = (stat(s_file, &st) == 0) ? (long)st.st_size : 0;
     char sz[32];
-    human_size(size, sz, sizeof(sz));
+    os_dirwalk_size_text(size, sz, sizeof(sz));
 
     lv_obj_t *info = lv_label_create(root);
     lv_label_set_text_fmt(info, "%s: %s", T(T_SIZE), sz);
@@ -253,32 +248,23 @@ static void update_header(void)
     else lv_obj_remove_flag(s_up_btn, LV_OBJ_FLAG_HIDDEN);
 }
 
+static void take_entry(const os_dir_entry_t *de, void *user)
+{
+    (void)user;
+    entry_t *en = entry_push();
+    if (!en) return;
+    strlcpy(en->name, de->name, sizeof(en->name));
+    en->isdir = de->isdir;
+    en->size = de->size;
+}
+
 static void scan_dir(void)
 {
     s_ecount = 0;
     if (!board_sd_mounted()) return;
-    DIR *d = opendir(s_path);
-    if (!d) return;
-    for (int pass = 0; pass < 2; pass++) {   /* dirs first, then files */
-        rewinddir(d);
-        struct dirent *e;
-        while ((e = readdir(d)) != NULL) {
-            if (e->d_name[0] == '.') continue;
-            char full[PATHBUF * 2];
-            if (snprintf(full, sizeof(full), "%s/%s", s_path, e->d_name)
-                >= (int)sizeof(full)) continue;
-            struct stat st;
-            if (stat(full, &st) != 0) continue;
-            bool isdir = S_ISDIR(st.st_mode);
-            if ((pass == 0) != isdir) continue;
-            entry_t *en = entry_push();
-            if (!en) break;
-            strlcpy(en->name, e->d_name, sizeof(en->name));
-            en->isdir = isdir;
-            en->size = isdir ? 0 : (long)st.st_size;
-        }
-    }
-    closedir(d);
+    /* The walk is os_dirwalk's; what to keep is ours. Files keeps everything,
+     * which is the whole difference between this app and the other two. */
+    os_dirwalk(s_path, take_entry, NULL);
 }
 
 static void entry_cb(lv_event_t *e)
@@ -329,7 +315,7 @@ static void build_row(lv_obj_t *parent, int i, void *user)
         lv_obj_set_height(row, LV_SIZE_CONTENT);
         /* §2's floor. Folder rows do not go through os_swipe (deleting a folder
          * is not a gesture), so they need it stated here. */
-        lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
+        lv_obj_set_height(row, OS_ROW_MIN);   /* §2's floor -- a HEIGHT, see os_metrics.h */
         lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(row, entry_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     } else {
@@ -364,7 +350,7 @@ static void build_row(lv_obj_t *parent, int i, void *user)
         lv_label_set_text(tr, LV_SYMBOL_RIGHT);
     } else {
         char sz[32];
-        human_size(en->size, sz, sizeof(sz));
+        os_dirwalk_size_text(en->size, sz, sizeof(sz));
         lv_label_set_text(tr, sz);
     }
     lv_obj_set_style_text_color(tr, lv_color_hex(0x7d8590), LV_PART_MAIN);

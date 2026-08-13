@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "app_gallery.c"
     INCLUDE_DIRS "include"
-    REQUIRES codes os_codeinfo os_swipe assets lvgl__lvgl os_core os_empty os_i18n os_list board
+    REQUIRES os_dirwalk codes os_codeinfo os_swipe assets lvgl__lvgl os_core os_empty os_i18n os_list board
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

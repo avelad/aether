@@ -287,6 +287,15 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    /tmp/aether_store_stub.c -o /tmp/aether_ident_test -lm
 /tmp/aether_ident_test
 
+# The one directory walk the three card browsers share. Under ASan because its
+# reason for existing is the path join: a truncated dir+"/"+name stats a
+# DIFFERENT file, silently, and the test drives a name long enough to trigger it.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -I components/os_dirwalk/include \
+   test/host/test_dirwalk.c components/os_dirwalk/os_dirwalk.c \
+   -o /tmp/aether_dirwalk_test -lm
+/tmp/aether_dirwalk_test
+
 # The P4<->co-processor framing. Under ASan because the COBS decoder's whole job
 # is to survive a truncated frame without reading past the buffer, and a bounds
 # check nobody stresses is a comment.
