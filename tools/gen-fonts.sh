@@ -34,7 +34,7 @@ OUT_H="$ROOT/components/assets/include/aether_icons.h"
 # Two sizes because LVGL fonts are fixed-size bitmaps, not scalable: 28 px fills
 # the 66 px launcher tile, 20 px fits the 38 px notification badge. Rendering the
 # 28 px face into the badge overflows it.
-SIZES=(28 20)
+SIZES=(40 28 20)
 
 # App icons. Material Symbols Outlined glyph name -> codepoint -> macro suffix.
 # Codepoints come from the upstream .codepoints file; do not guess them, several

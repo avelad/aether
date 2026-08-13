@@ -20,6 +20,7 @@
 extern "C" {
 #endif
 
+extern const lv_font_t aether_icons_40;
 extern const lv_font_t aether_icons_28;
 extern const lv_font_t aether_icons_20;
 

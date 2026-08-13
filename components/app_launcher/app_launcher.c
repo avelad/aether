@@ -138,6 +138,113 @@ static void order_load(void)
  * top layer follows the finger. Reordering is lv_obj_move_to_index() on the
  * cell, which makes flex reflow the others around it — the gap travels without
  * anything having to compute a grid. */
+/* HOME, FROM UI-DESIGN §5. Four columns because APP-PATTERN §1 makes
+ * registration order the home layout — "four calls make a row" — and three
+ * would reshuffle every row in that file. Paging extends the contract rather
+ * than replacing it: four per row, six rows, then a new page.
+ *
+ * The icon goes 66 -> 96 px, which is 5.3 mm -> 7.7 mm. It was the only thing
+ * on Home a finger aims at and it was under §2's floor.
+ *
+ * The width works out: 4 x 104 = 416, plus three 20 px gaps is 476, in a 540 px
+ * panel with §6's 32 px margins on both sides. Exactly. */
+#define HOME_COLS    4
+#define HOME_ROWS    6
+#define HOME_SLOTS   (HOME_COLS * HOME_ROWS)
+#define HOME_ICON    96
+#define HOME_CELL_W  104
+#define HOME_CELL_H  130
+#define HOME_GAP     20
+#define HOME_MARGIN  32
+
+static lv_obj_t *s_pager;         /* the horizontal snap-scroller of pages */
+static lv_obj_t *s_dots;          /* the page dots, or NULL with one page  */
+
+/* One page: a 4-wide wrap grid that fills the pager and never scrolls itself in
+ * portrait. Six rows of 130 plus five 20 px gaps is 880 px, which fits under
+ * the clock on both panels; sideways it does not, so the page keeps its own
+ * vertical scroll and the pager keeps the horizontal one. LVGL is happy to have
+ * the two axes owned by different objects — it is the same axis on two objects
+ * that fights, which is what APP-PATTERN §4 warns about. */
+static lv_obj_t *new_page(lv_obj_t *pager)
+{
+    lv_obj_t *page = lv_obj_create(pager);
+    lv_obj_set_size(page, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_opa(page, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(page, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(page, HOME_MARGIN, LV_PART_MAIN);   /* §6 */
+    lv_obj_set_style_pad_top(page, HOME_GAP, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(page, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(page, HOME_GAP, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(page, HOME_GAP, LV_PART_MAIN);
+    lv_obj_set_flex_flow(page, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(page, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_scroll_dir(page, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(page, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_remove_flag(page, LV_OBJ_FLAG_CLICKABLE);
+    /* Do not let a vertical drag on a page turn into a horizontal page flick,
+     * or the other way round. */
+    lv_obj_remove_flag(page, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
+    return page;
+}
+
+/* Which page is centred, from the scroll position. Read rather than counted,
+ * because a flick can cross two pages and a counter would drift. */
+static int page_current(void)
+{
+    if (!s_pager) return 0;
+    int32_t w = lv_obj_get_width(s_pager);
+    if (w <= 0) return 0;
+    return (int)((lv_obj_get_scroll_x(s_pager) + w / 2) / w);
+}
+
+static void page_dots_refresh(void)
+{
+    if (!s_dots) return;
+    int cur = page_current();
+    for (uint32_t i = 0; i < lv_obj_get_child_count(s_dots); i++) {
+        lv_obj_t *d = lv_obj_get_child(s_dots, i);
+        lv_obj_set_style_bg_color(d,
+            lv_color_hex((int)i == cur ? 0xe6edf3 : 0x484f58), LV_PART_MAIN);
+    }
+}
+
+static void page_scrolled_cb(lv_event_t *e) { (void)e; page_dots_refresh(); }
+
+/* The dots, and ONLY when there is a second page. §5: "dots appear once there
+ * is a second page" — a single dot under a single page is a control that says
+ * nothing, and today's 21 apps fit on one page with three slots spare. */
+static void build_dots(lv_obj_t *root, int pages)
+{
+    s_dots = NULL;
+    if (pages < 2) return;
+
+    lv_obj_t *row = lv_obj_create(root);
+    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(row, 16, LV_PART_MAIN);   /* §6: `s` */
+    lv_obj_set_style_pad_column(row, 12, LV_PART_MAIN);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
+
+    for (int i = 0; i < pages; i++) {
+        lv_obj_t *d = lv_obj_create(row);
+        lv_obj_set_size(d, 10, 10);
+        lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+        lv_obj_set_style_border_width(d, 0, LV_PART_MAIN);
+        lv_obj_remove_flag(d, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_remove_flag(d, LV_OBJ_FLAG_SCROLLABLE);
+    }
+    s_dots = row;
+    page_dots_refresh();
+}
+
 static lv_obj_t *s_drag_cell;     /* the placeholder left in the grid  */
 static lv_obj_t *s_drag_ghost;    /* what the finger carries           */
 static lv_obj_t *s_drag_grid;
@@ -164,12 +271,20 @@ static void drag_end(void)
 static void drag_commit(void)
 {
     if (!s_drag_grid) { drag_end(); return; }
-    /* Read the arrangement back out of the tree: the children ARE the order. */
+    /* Read the arrangement back out of the tree: the children ARE the order.
+     *
+     * EVERY PAGE, not just the one the finger was on. This used to walk the
+     * single grid, and with paging that would have saved 24 apps and silently
+     * dropped the rest — the drop happens in NVS, so it survives a reboot and
+     * looks like the apps were uninstalled. */
     int n = 0;
-    for (uint32_t i = 0; i < lv_obj_get_child_count(s_drag_grid) && n < ORDER_MAX; i++) {
-        const char *id = lv_obj_get_user_data(lv_obj_get_child(s_drag_grid, i));
-        const os_app_t *a = id ? os_app_find(id) : NULL;
-        if (a) s_order[n++] = a;
+    for (uint32_t p = 0; s_pager && p < lv_obj_get_child_count(s_pager); p++) {
+        lv_obj_t *page = lv_obj_get_child(s_pager, p);
+        for (uint32_t i = 0; i < lv_obj_get_child_count(page) && n < ORDER_MAX; i++) {
+            const char *id = lv_obj_get_user_data(lv_obj_get_child(page, i));
+            const os_app_t *a = id ? os_app_find(id) : NULL;
+            if (a) s_order[n++] = a;
+        }
     }
     if (n) { s_order_n = n; order_save(); }
     drag_end();
@@ -429,35 +544,48 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_text_font(s_date, &aether_font_16, LV_PART_MAIN);
     lv_label_set_text(s_date, "");
 
-    lv_obj_t *grid = lv_obj_create(root);
-    lv_obj_set_width(grid, LV_PCT(100));
-    lv_obj_set_flex_grow(grid, 1);
-    lv_obj_set_style_bg_opa(grid, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(grid, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_top(grid, 24, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(grid, 20, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(grid, 22, LV_PART_MAIN);
+    /* THE PAGER: one horizontal snap-scroller holding a grid per page.
+     *
+     * §5 says the gesture is free, and that is what makes this viable at all.
+     * A rightward flick on Home reaches os_view_pop() at depth 1, which just
+     * rebuilds Home — it does nothing visible — and leftward does nothing at
+     * all. Paging costs no gesture that anything else wanted. */
+    s_pager = lv_obj_create(root);
+    lv_obj_set_width(s_pager, LV_PCT(100));
+    lv_obj_set_flex_grow(s_pager, 1);
+    lv_obj_set_style_bg_opa(s_pager, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_pager, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_pager, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_pager, LV_FLEX_FLOW_ROW);
+    lv_obj_remove_flag(s_pager, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scroll_dir(s_pager, LV_DIR_HOR);
+    lv_obj_set_scroll_snap_x(s_pager, LV_SCROLL_SNAP_CENTER);
+    lv_obj_set_scrollbar_mode(s_pager, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_add_event_cb(s_pager, page_scrolled_cb, LV_EVENT_SCROLL_END, NULL);
 
     order_load();
     s_drag_grid = NULL;
+    int pages = (s_order_n + HOME_SLOTS - 1) / HOME_SLOTS;
+    if (pages < 1) pages = 1;
+
+    lv_obj_t *page = NULL;
     for (int i = 0; i < s_order_n; i++) {
         const os_app_t *a = s_order[i];
 
-        lv_obj_t *cell = lv_obj_create(grid);
+        if (i % HOME_SLOTS == 0) page = new_page(s_pager);
+
+        lv_obj_t *cell = lv_obj_create(page);
         /* The id lives on the object, so the arrangement can be read straight
          * back out of the child order after a drag. */
         lv_obj_set_user_data(cell, (void *)a->id);
-        lv_obj_set_size(cell, 96, 110);
+        lv_obj_set_size(cell, HOME_CELL_W, HOME_CELL_H);
         lv_obj_set_style_bg_opa(cell, LV_OPA_TRANSP, LV_PART_MAIN);
         lv_obj_set_style_border_width(cell, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_all(cell, 0, LV_PART_MAIN);
         lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                               LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_row(cell, 7, LV_PART_MAIN);
+        lv_obj_set_style_pad_row(cell, 8, LV_PART_MAIN);   /* §6: `xs` */
         lv_obj_remove_flag(cell, LV_OBJ_FLAG_SCROLLABLE);
         bool gated = (a->needs_sd && !board_sd_mounted()) ||
                      (a->needs_gps && !svc_gnss_enabled()) ||
@@ -479,8 +607,8 @@ static void on_create(lv_obj_t *root)
         lv_obj_add_event_cb(cell, tile_released_cb, LV_EVENT_PRESS_LOST, NULL);
 
         lv_obj_t *icon = lv_obj_create(cell);
-        lv_obj_set_size(icon, 66, 66);
-        lv_obj_set_style_radius(icon, 18, LV_PART_MAIN);
+        lv_obj_set_size(icon, HOME_ICON, HOME_ICON);
+        lv_obj_set_style_radius(icon, 22, LV_PART_MAIN);
         lv_obj_set_style_bg_color(icon, lv_color_hex(a->color ? a->color : 0x30363d),
                                   LV_PART_MAIN);
         lv_obj_set_style_border_width(icon, 0, LV_PART_MAIN);
@@ -489,7 +617,7 @@ static void on_create(lv_obj_t *root)
 
         lv_obj_t *sym = lv_label_create(icon);
         lv_label_set_text(sym, a->icon ? a->icon : LV_SYMBOL_DUMMY);
-        lv_obj_set_style_text_font(sym, &aether_icons_28, LV_PART_MAIN);
+        lv_obj_set_style_text_font(sym, &aether_icons_40, LV_PART_MAIN);
         lv_obj_set_style_text_color(sym, lv_color_hex(0xffffff), LV_PART_MAIN);
         lv_obj_center(sym);
 
@@ -505,11 +633,14 @@ static void on_create(lv_obj_t *root)
          * constrained, and with SIZE_CONTENT it wrapped instead — turning
          * "Temporizador" into "Temporizado / r" and shoving its row out of
          * alignment. Worse than the overflow it replaced. */
-        lv_obj_set_height(label, lv_font_get_line_height(&aether_font_16));
+        lv_obj_set_style_text_font(label, &aether_font_20, LV_PART_MAIN);  /* §5 */
+        lv_obj_set_height(label, lv_font_get_line_height(&aether_font_20));
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_set_style_text_color(label, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     }
 
+
+    build_dots(root, pages);
 
     s_timer = lv_timer_create(tick_cb, 1000, NULL);
     tick_cb(NULL);
@@ -525,6 +656,7 @@ static void on_destroy(void)
     }
     s_root = NULL;
     s_clock = s_date = NULL;
+    s_pager = s_dots = NULL;
 }
 
 static const char *launcher_name(void) { return "Aether"; }

@@ -210,11 +210,27 @@ makes, and the flick gesture still works — but it means **the bar is not a
 guaranteed way out while typing**, and any flow that traps the user behind a
 keyboard has to provide its own escape.
 
-## 5. Home
+## 5. Home — **built**
 
 Home is **paged, 4 × 6 = 24 slots per page**, swiped horizontally, with page
 dots above the bottom edge. Today's 21 apps fit on one page with three spare;
 dots appear once there is a second page.
+
+> **Built, and the paging was verified by forcing it.** With 21 apps and 24
+> slots the second page never exists, so the whole feature would have shipped
+> unexercised: `HOME_ROWS` was temporarily set to 3, which puts 12 apps on page
+> one and 9 on page two, and the swipe, the snap and the dot that follows it
+> were photographed before it was set back.
+>
+> **One thing paging could have broken silently, and did not**: `drag_commit()`
+> read the new order out of the grid's children, and with pages that would have
+> saved 24 apps and dropped the rest — into NVS, so it survives a reboot and
+> looks like the apps were uninstalled. It walks every page now.
+>
+> The 96 px icon needed a 40 px glyph face; `aether_icons_40` is generated from
+> the same recipe. Regenerating produced **byte-identical output for every
+> existing face**, which is worth recording: the build is reproducible even
+> though `gen-fonts.sh` fetches Material Symbols from `master`.
 
 The bar hides on Home — you are already home, and back has nowhere to go —
 which returns its 96 px to the grid.

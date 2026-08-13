@@ -399,6 +399,21 @@ static void check_touch(lv_obj_t *o, const char *app, const char *where, int dep
         check_touch(lv_obj_get_child(o, i), app, where, depth + 1);
 }
 
+/* "camera" is not enough to act on: the sweep CLICKS, so by the time this runs
+ * it may be two screens deep in the app, and which screen depends on where the
+ * clicks landed. That is not hypothetical — changing Home's children changed
+ * which apps this reported, while the apps themselves rendered pixel for pixel
+ * identically. Name the depth so a reader knows whether to look at the app's
+ * root or at something it drilled into. */
+static const char *scroll_where(const char *app)
+{
+    static char buf[48];
+    int d = os_view_depth();
+    if (d <= 1) snprintf(buf, sizeof buf, "%s", app);
+    else        snprintf(buf, sizeof buf, "%s (%d deep)", app, d);
+    return buf;
+}
+
 static void check_scroll(lv_obj_t *o, const char *where, int depth)
 {
     if (!o || depth > 8) return;
@@ -722,7 +737,7 @@ static void sweep_apps(const char *tag)
         for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
         thrash_scroll(lv_screen_active(), 0);
         for (int f = 0; f < 30; f++) { sim_tick(); usleep(2000); }
-        check_scroll(lv_screen_active(), a->id, 0);
+        check_scroll(lv_screen_active(), scroll_where(a->id), 0);
         printf("ok (%d objects)", count_objects(lv_screen_active()));
 
         int subs = 0;
@@ -760,7 +775,7 @@ static void sweep_apps(const char *tag)
         thrash_scroll(lv_screen_active(), 0);
         for (int f = 0; f < 15; f++) { sim_tick(); usleep(1000); }
         audit_all_layers(a->id, "sub");
-                check_scroll(lv_screen_active(), a->id, 0);
+                check_scroll(lv_screen_active(), scroll_where(a->id), 0);
         while (os_view_depth() > 1) {
             os_view_pop();
             for (int f = 0; f < 15; f++) { sim_tick(); usleep(1000); }
