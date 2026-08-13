@@ -107,6 +107,21 @@ static void overlay_gesture_cb(lv_event_t *e)
     }
 }
 
+static lv_obj_t *s_head;    /* clock + date + prompt + dots, as one block */
+
+/* Stacked in portrait, side by side sideways. Called on every size change and
+ * once at build time, because the first layout happens before any event. */
+static void overlay_reflow_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_overlay == NULL) return;
+    bool wide = lv_obj_get_width(s_overlay) > lv_obj_get_height(s_overlay);
+    lv_obj_set_flex_flow(s_overlay, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    /* Sideways the two blocks want room between them; stacked they do not, and
+     * 48 px of it would push the keypad off the bottom of the shorter axis. */
+    lv_obj_set_style_pad_column(s_overlay, wide ? 48 : 0, LV_PART_MAIN);
+}
+
 /* THE PIN KEY, and why it is the COMFORTABLE number and not the floor.
  *
  * It was 52 x 52 — 4.2 mm against a fingertip of 8 to 10, and eleven of them
@@ -124,9 +139,9 @@ static void overlay_gesture_cb(lv_event_t *e)
  * the lock screen FIRST, before unlocking. */
 #define PIN_KEY  OS_TOUCH_COMFY
 
-static void build_keypad(lv_obj_t *parent)
+static void build_keypad(lv_obj_t *head, lv_obj_t *parent)
 {
-    lv_obj_t *dots = lv_obj_create(parent);
+    lv_obj_t *dots = lv_obj_create(head);
     lv_obj_set_size(dots, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(dots, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(dots, 0, LV_PART_MAIN);
@@ -234,10 +249,29 @@ static void show(void)
     lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_GESTURE_BUBBLE);
     lv_obj_add_event_cb(s_overlay, overlay_gesture_cb, LV_EVENT_GESTURE, NULL);
 
-    s_clock = lv_label_create(s_overlay);
+    /* THE CLOCK AND THE KEYPAD ARE TWO BLOCKS, so they can sit one above the
+     * other or side by side. Everything used to be a direct child of one flex
+     * column, and sideways that column is 496 px of keypad plus 160 px of clock
+     * in 568 px of screen: the time went off the top and the 0 and the delete
+     * key went off the bottom. The device was unusable on its side — you could
+     * not finish typing the PIN.
+     *
+     * Same answer the shell already uses for the nav bar: one tree, reflowed on
+     * LV_EVENT_SIZE_CHANGED, rather than two layouts to keep in step. */
+    lv_obj_t *head = lv_obj_create(s_overlay);
+    lv_obj_remove_style_all(head);
+    lv_obj_set_size(head, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(head, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(head, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(head, 8, LV_PART_MAIN);
+    lv_obj_remove_flag(head, LV_OBJ_FLAG_SCROLLABLE);
+    s_head = head;
+
+    s_clock = lv_label_create(head);
     lv_obj_set_style_text_color(s_clock, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_text_font(s_clock, &aether_display_48, LV_PART_MAIN);
-    s_date = lv_label_create(s_overlay);
+    s_date = lv_label_create(head);
     lv_obj_set_style_text_color(s_date, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
     /* Localized: the date carries weekday and month names. */
     lv_obj_set_style_text_font(s_date, &aether_font_16, LV_PART_MAIN);
@@ -245,17 +279,19 @@ static void show(void)
     s_entry_len = 0;
     s_entry[0] = '\0';
     if (s_pin[0] != '\0') {
-        lv_obj_t *hint = lv_label_create(s_overlay);
+        lv_obj_t *hint = lv_label_create(head);
         lv_label_set_text(hint, L(L_ENTER_PIN));
         lv_obj_set_style_text_color(hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
         lv_obj_set_style_pad_top(hint, 12, LV_PART_MAIN);
-        build_keypad(s_overlay);
+        build_keypad(head, s_overlay);
     } else {
-        lv_obj_t *hint = lv_label_create(s_overlay);
+        lv_obj_t *hint = lv_label_create(head);
         lv_label_set_text_fmt(hint, LV_SYMBOL_UP "  %s", L(L_SWIPE));
         lv_obj_set_style_text_color(hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
         lv_obj_set_style_pad_top(hint, 24, LV_PART_MAIN);
     }
+    lv_obj_add_event_cb(s_overlay, overlay_reflow_cb, LV_EVENT_SIZE_CHANGED, NULL);
+    overlay_reflow_cb(NULL);
 
     s_timer = lv_timer_create(tick_cb, 1000, NULL);
     tick_cb(NULL);
@@ -266,7 +302,7 @@ static void hide(void)
 {
     if (s_timer != NULL) { lv_timer_delete(s_timer); s_timer = NULL; }
     if (s_overlay != NULL) { lv_obj_delete(s_overlay); s_overlay = NULL; }
-    s_clock = s_date = NULL;
+    s_clock = s_date = s_head = NULL;
     s_dot_count = 0;
     s_locked = false;
 }

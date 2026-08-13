@@ -1262,11 +1262,20 @@ int main(int argc, char **argv)
          * It lives on lv_layer_top(), so the walk starts there. */
         for (int f = 0; f < 30; f++) { sim_tick(); usleep(2000); }
         check_touch(lv_layer_top(), "lock", "portrait", 0);
-        /* Portrait only, and deliberately. Rotating while the lock overlay is
-         * up left the shell in a state the app sweep never recovered from —
-         * the calendar came back with 12 findings instead of 275, because its
-         * month scroller was empty. One orientation of the lock screen checked
-         * is worth more than two plus a sweep that silently stops working. */
+        /* PORTRAIT ONLY, AND THAT IS A FINDING, NOT A SHORTCUT.
+         *
+         * Rotating to landscape and back WHILE THE LOCK IS UP leaves the shell
+         * in a state the app sweep never recovers from: the calendar comes back
+         * with 12 findings instead of 287, because its month scroller is empty.
+         * Rotating ONCE is fine — `--shot <app> --landscape` does exactly that
+         * before unlocking and produces correct frames — so it is the return
+         * trip, under the overlay, that loses something.
+         *
+         * Whether a person can reach it (rotate while locked, rotate back,
+         * unlock) is an open question in UI-DESIGN §17. Until it is answered,
+         * one orientation checked here beats two plus a sweep that has quietly
+         * stopped working. The landscape lock screen is verified by photograph
+         * instead: `--shot lock --landscape`. */
 
         harness_unlock();
 

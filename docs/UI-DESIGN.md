@@ -361,10 +361,14 @@ ever looked at. This document said so and nothing acted on it; the PIN keys were
 **52 × 52**, and it took somebody noticing by eye. `--audit-touch` now walks
 `lv_layer_top()` **first, before unlocking**, and `--shot lock` photographs it.
 
-Portrait only, deliberately: rotating with the lock overlay up left the shell in
+Portrait only, and that is a FINDING rather than a shortcut: rotating with the lock overlay up left the shell in
 a state the app sweep never recovered from — the calendar came back with 12
-findings instead of 275 because its month scroller was empty. One orientation
-checked beats two plus a sweep that has quietly stopped working.
+findings instead of 287 because its month scroller was empty. Rotating ONCE is
+fine — `--shot <app> --landscape` does exactly that before unlocking — so it is
+the return trip, under the overlay, that loses something. **Whether a person can
+reach it** (rotate while locked, rotate back, unlock) is now an open question in
+§17. One orientation checked beats two plus a sweep that has quietly stopped
+working; the landscape lock screen is verified by photograph instead.
 
 The negative controls, both of them: `DAY_ROW` 88 → 40 fails with `calendar has
 8, baseline 7`; `PIN_KEY` 112 → 52 makes the lock walk name every key and fails
@@ -731,3 +735,16 @@ wrong font because they were built somewhere unusual.
 - **Landscape for the modals.** A card at 84 % of the width is 900 px wide when
   the screen is on its side, which is a line length nobody can read. `os_modal`
   needs a maximum width in dp, and this document does not yet say what it is.
+### Rotating while locked, and back
+
+`--audit-touch` found this and cannot check it: rotate the lock screen to
+landscape, rotate back, then unlock, and the shell comes up **mislaid** — the
+calendar's month scroller renders empty (12 tappable shapes instead of 287).
+Rotating *once* is fine, which is why every landscape screenshot in this
+document is correct. It is the return trip, under the overlay, that loses
+something.
+
+Whether a person can actually reach it is the open part. The lock screen has no
+rotation control of its own, so it depends on whether the auto-rotate sensor
+runs while locked. **Nobody has checked.**
+
