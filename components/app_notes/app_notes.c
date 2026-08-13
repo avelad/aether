@@ -22,6 +22,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "aether_font.h"
 #include "aether_icons.h"
 #include "board.h"
 #include "os_clipboard.h"
@@ -589,6 +590,10 @@ static void build_row(lv_obj_t *parent, int index, void *user)
      * rather than once in os_swipe. */
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
+    /* §7's `body`, on the row so the title inherits and the date can step down
+     * from it. A 96 px row with 16 px text in it is the defect this whole pass
+     * is about: the cell was made bigger for a finger, the text was not. */
+    lv_obj_set_style_text_font(row, &aether_font_26, LV_PART_MAIN);
 
     lv_obj_t *t = lv_label_create(row);
     lv_label_set_text(t, e->title[0] ? e->title : T(T_UNTITLED));
@@ -601,6 +606,7 @@ static void build_row(lv_obj_t *parent, int index, void *user)
     os_time_stamp(e->mtime, when, sizeof when);
     lv_obj_t *d = lv_label_create(row);
     lv_label_set_text(d, when);
+    lv_obj_set_style_text_font(d, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
     lv_obj_set_style_text_color(d, lv_color_hex(0x8a949e), LV_PART_MAIN);
 }
 

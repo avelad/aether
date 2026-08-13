@@ -351,6 +351,9 @@ static void rebuild_list(void)
         lv_obj_set_style_pad_ver(row, 8, LV_PART_MAIN);
         lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        /* §7's `body`: the take's name at reading size, its length below it
+         * one step down. */
+        lv_obj_set_style_text_font(row, &aether_font_26, LV_PART_MAIN);
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                               LV_FLEX_ALIGN_CENTER);
 
@@ -386,6 +389,7 @@ static void rebuild_list(void)
         char dur[16];
         mmss(secs_of(s_sizes[i]), dur, sizeof(dur));
         lv_obj_t *dl = lv_label_create(col);
+        lv_obj_set_style_text_font(dl, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
         lv_label_set_text(dl, dur);
         lv_obj_set_style_text_color(dl, lv_color_hex(0x7d8590), LV_PART_MAIN);
     }

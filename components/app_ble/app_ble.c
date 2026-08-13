@@ -1100,6 +1100,7 @@ static void row_build(row_t *r, lv_obj_t *parent)
     lv_obj_set_style_border_color(row, lv_color_hex(0x1b2028), LV_PART_MAIN);
     lv_obj_set_style_radius(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(row, &aether_font_26, LV_PART_MAIN);   /* §7: body */
     lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);

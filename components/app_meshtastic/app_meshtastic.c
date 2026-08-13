@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "aether_font.h"
 #include "aether_icons.h"
 #include "mesh_config.h"
 #include "mesh_msgs.h"
@@ -96,6 +97,7 @@ static lv_obj_t *row_card(lv_obj_t *parent)
      * without this the text sits at the top of it. */
     lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
+    lv_obj_set_style_text_font(c, &aether_font_26, LV_PART_MAIN);   /* §7: body */
     lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
     return c;
 }

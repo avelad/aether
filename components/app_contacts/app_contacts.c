@@ -26,6 +26,7 @@
 #include <strings.h>
 #include <dirent.h>
 
+#include "aether_font.h"
 #include "aether_icons.h"
 #include "esp_heap_caps.h"
 #include "lvgl.h"
@@ -1130,12 +1131,16 @@ static void build_row(lv_obj_t *parent, int index, void *user)
     lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(row, 2, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(row, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(row, OS_TOUCH_GAP, LV_PART_MAIN);   /* §6 */
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
+    /* §7's `body` on the row: the name inherits it, the organisation under it
+     * steps down to `caption`. A 96 px row with 16 px text in it was the
+     * defect this pass is about. */
+    lv_obj_set_style_text_font(row, &aether_font_26, LV_PART_MAIN);
 
-    avatar(row, c, 38);
+    avatar(row, c, 56);   /* in proportion to a 96 px row */
 
     lv_obj_t *text = lv_obj_create(row);
     lv_obj_set_height(text, LV_SIZE_CONTENT);
@@ -1166,6 +1171,7 @@ static void build_row(lv_obj_t *parent, int index, void *user)
     if (sub && strcmp(sub, disp) == 0) sub = NULL;   /* not the name twice */
     if (sub) {
         lv_obj_t *s = lv_label_create(text);
+        lv_obj_set_style_text_font(s, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
         lv_label_set_text(s, sub);
         lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
         lv_obj_set_width(s, LV_PCT(100));

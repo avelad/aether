@@ -764,3 +764,24 @@ Whether a person can actually reach it is the open part. The lock screen has no
 rotation control of its own, so it depends on whether the auto-rotate sensor
 runs while locked. **Nobody has checked.**
 
+### The audit of all twenty-two apps
+
+Every registered app was photographed at once, as a contact sheet, which is the
+only way this kind of drift is visible — a single screenshot always looks fine.
+
+**What it found is one defect, repeated.** The rows grew to 96 px for a finger
+and the text inside them stayed 16 px, so a bigger cell read as a mistake rather
+than as bigger. It was already fixed in Settings and the three card browsers;
+the sheet showed the same thing in **Notes, Contacts, the Recorder, BLE and
+Meshtastic**, and those are now on §7's scale too — `body` on the row so icons
+and avatars grow with it, `caption` on the line underneath. Contacts' avatar
+went 38 → 56 px in the same breath.
+
+**Still at 16 px, named rather than left to be re-found:** the Alarms banner,
+Calendar's header and its "Hoy" chip, GPS Info's tabs and readouts, Remote ID's
+empty state, the Timer's presets, Wi-Fi's network list, the Stopwatch's two
+buttons, Maps' controls and the Calculator's history panel. None of them is a
+list row, which is why they were not caught by the row pass; several are the
+same **36 shapes `--audit-touch` still reports**, so the two lists want fixing
+together rather than twice.
+
