@@ -796,11 +796,30 @@ only holds a word that happens to be short in the language you are testing in.
 They are **pills** now — width from the label, height §2's *comfortable* 112 —
 which is what a label-bearing action should have been.
 
-**Still at 16 px:** the Alarms banner, Calendar's header labels, GPS Info's
-readouts, Remote ID's empty state, and the isolated icon buttons in Notes,
-Contacts, Gallery, Music, the Calculator, Alarms, Settings and the Recorder.
-Those last are the **22 shapes that remain**, and they want the Maps treatment —
-`ext_click_area` where the drawing must stay small, a bigger button where it
-need not. Contacts' pair sits 8 px apart, so that one needs §2's 16 px gap
-before either can grow, or they will steal each other's taps.
+### What the first pass got wrong, and the number that came out of it
+
+**Growing the drawing was the wrong tool for a chip.** Every tab and chip was
+taken to 96 px *drawn*, and it came back as "horrible y enormes": three band
+filters the size of landing-page buttons, month arrows bigger than the dates
+they scroll. Android draws a chip at 32 dp and iOS at 32 pt — **64 px here** —
+and both reach the floor with an invisible margin instead. `OS_CHIP_H`,
+`OS_CHIP_EXT` and `OS_CHIP_GAP` in `os_metrics.h` are that, with the gap set to
+exactly twice the reach so two chips' hit areas **meet without overlapping**.
+
+**`os_touch_reach()`** is the general form: pass the size you just set and it
+grows the hit area to the floor. Its comment carries the two things that bite —
+padding first, because a target that is big because its row is big is *visibly*
+big; and check the gap, because `ext_click_area` grows all four sides. Contacts'
+two header buttons sat 8 px apart and had to be spaced to 24 before either could
+reach, or the one drawn last would have swallowed the other's taps.
+
+**36 shapes → 11.** What remains: Calendar's five (four of them labels that
+carry a callback rather than controls, plus the 79 × 88 day cell whose width is
+arithmetic), and one each in Alarms, Camera, Gallery, Maps, Music and Settings.
+
+**And one flake, fixed by measuring a settled screen.** The ratchet failed about
+one run in four with `recorder 4x4` and `24x24` — not small targets, but a row
+caught mid-layout, because the Recorder rebuilds its list on a timer and 25
+ticks was not enough. It settles for 90 now. A check that fails at random is a
+check people learn to re-run.
 

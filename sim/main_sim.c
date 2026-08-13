@@ -305,14 +305,11 @@ static struct { const char *app; int max; bool soft; int seen; } TOUCH_BASELINE[
     /* 275 of these are 69 x 88 day cells, and the 69 is ARITHMETIC: seven
      * columns at 88 px is 616 px on a 540 px panel. A week has seven days and
      * the panel is the width it is — see DAY_ROW in app_calendar.c. */
-    {"calendar",    5}, {"maps",        3}, {"camera",      2},
-    {"gpsinfo",     2}, {"recorder",    2}, {"alarms",      1},
-    {"calculator",  1}, {"compass",     1}, {"contacts",    1},
-    {"gallery",     1}, {"notes",       1}, {"settings",    1},
+    {"calendar",    5}, {"alarms",      1}, {"camera",      1},
+    {"gallery",     1}, {"maps",        1}, {"settings",    1},
 
-    /* `ble`, `music`, `wifi`, `meshtastic`, `timer` and `files` have no row:
-     * they reached zero, and a baseline of zero is what the missing-row branch
-     * already enforces. Music keeps one because its list is live. */
+    /* Live-content lists keep a ceiling rather than a count — a shape can be
+     * absent on a quiet run because there is nothing to put in the row. */
     {"music",       1, true},
 };
 
@@ -1298,7 +1295,13 @@ int main(int argc, char **argv)
             }
             for (int i = 0; i < os_app_count(); i++) {
                 os_app_open(os_app_at(i)->id);
-                for (int f = 0; f < 25; f++) { sim_tick(); usleep(1000); }
+                /* LET IT SETTLE. 25 ticks was not enough for an app that
+                 * rebuilds its list on a timer: the Recorder was caught
+                 * mid-layout and reported 4 x 4 and 24 x 24 "controls" on about
+                 * one run in four. Those are not small targets, they are a row
+                 * measured before it had a size — and a check that fails at
+                 * random is a check people learn to re-run. */
+                for (int f = 0; f < 90; f++) { sim_tick(); usleep(1000); }
                 check_touch(lv_screen_active(), os_app_at(i)->id,
                             pass ? "landscape" : "portrait", 0);
             }

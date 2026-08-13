@@ -305,6 +305,8 @@ static void build_face(lv_obj_t *root)
     lv_label_set_text(s_alt, "");
 
     s_cal_btn = lv_button_create(root);
+    lv_obj_set_height(s_cal_btn, OS_CHIP_H);
+    lv_obj_set_ext_click_area(s_cal_btn, OS_CHIP_EXT);   /* a chip: os_metrics.h */
     if (wide) lv_obj_align(s_cal_btn, LV_ALIGN_BOTTOM_RIGHT, -60, -16);
     else      lv_obj_align(s_cal_btn, LV_ALIGN_BOTTOM_MID, 0, -16);
     lv_obj_add_event_cb(s_cal_btn, cal_start, LV_EVENT_CLICKED, NULL);

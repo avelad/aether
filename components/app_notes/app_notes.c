@@ -462,6 +462,7 @@ static lv_obj_t *icon_btn(lv_obj_t *bar, const char *sym, uint32_t colour,
 {
     lv_obj_t *b = lv_button_create(bar);
     lv_obj_set_size(b, 38, 32);
+    os_touch_reach(b, 38, 32);   /* §2: drawing stays, target reaches */
     lv_obj_set_style_radius(b, 8, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);

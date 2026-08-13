@@ -7,7 +7,8 @@
  * `LV_SIZE_CONTENT`, so its height was whatever the text happened to need. A
  * rule the code cannot reference is a rule the code cannot follow.
  *
- * It is header-only and requires nothing, deliberately. The first attempt put
+ * It is header-only and requires only LVGL, which every file that draws
+ * anything already has. The first attempt put
  * these in os_core.h, which would have made a swipe row — a leaf widget —
  * depend on the shell, the GNSS service and the board. A number about fingers
  * should not drag the operating system in behind it.
@@ -17,6 +18,8 @@
  * Apple 44 pt = 7.0 mm — and this panel is 2x, so 1 dp is 2 px.
  */
 #pragma once
+
+#include "lvgl.h"
 
 /* Nothing tappable may be smaller. 7.0 mm. `--audit-touch` fails on it. */
 #define OS_TOUCH_FLOOR   88
@@ -53,3 +56,47 @@
 
 /* Two controls closer than this merge under a thumb. 1.3 mm. */
 #define OS_TOUCH_GAP     16
+
+/* A CHIP: a tab, a band filter, a preset. 64 px drawn, 5.1 mm.
+ *
+ * This is not an exemption from the floor, it is the OTHER half of §2 — "the
+ * visual size and the touch size are different numbers" — and the first attempt
+ * got it wrong in a way worth writing down. Every chip and tab in the OS was
+ * grown to 96 px DRAWN, and the result was reported back as "horrible y
+ * enormes": three band filters the size of buttons on a landing page, month
+ * arrows bigger than the dates they scroll.
+ *
+ * A chip is a secondary control. Android draws them at 32 dp and iOS at 32 pt —
+ * 64 px here — and both reach the floor with an invisible margin instead. So:
+ * draw 64, and use OS_CHIP_EXT to reach 88.
+ *
+ * THE GAP HAS TO BE 24, NOT 16. ext_click_area grows all four sides, so two
+ * chips 16 px apart with 12 px of reach each would overlap by 8 px and steal
+ * taps from one another near the seam. 24 makes the hit areas meet exactly. */
+#define OS_CHIP_H        64
+#define OS_CHIP_EXT      ((OS_TOUCH_FLOOR - OS_CHIP_H) / 2)   /* 12 */
+#define OS_CHIP_GAP      (OS_CHIP_EXT * 2)                    /* 24 */
+
+/* REACH THE FLOOR WITHOUT CHANGING THE DRAWING — §2's other half.
+ *
+ * "The visual size and the touch size are different numbers", and it is
+ * Material's own rule: a 24 dp checkbox carries a 48 dp target. Pass the size
+ * you just gave the object and this grows its HIT AREA to OS_TOUCH_FLOOR.
+ *
+ * TWO THINGS TO KNOW BEFORE REACHING FOR IT.
+ *
+ * §2 says padding first: a target that is big because the row around it is big
+ * is also VISIBLY big, which is better. Use this only where the drawing must
+ * stay small — a control sitting on a map, an icon inside a list row.
+ *
+ * And ext_click_area grows all four sides equally, so two controls closer than
+ * twice the padding will overlap and steal each other's taps near the seam.
+ * Check the gap. Contacts' two header buttons sit 8 px apart, which is why
+ * they had to be spaced before either could reach. */
+static inline void os_touch_reach(lv_obj_t *obj, int32_t w, int32_t h)
+{
+    int32_t need_w = (OS_TOUCH_FLOOR - w + 1) / 2;
+    int32_t need_h = (OS_TOUCH_FLOOR - h + 1) / 2;
+    int32_t pad = need_w > need_h ? need_w : need_h;
+    if (obj != NULL && pad > 0) lv_obj_set_ext_click_area(obj, pad);
+}

@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "app_gpsinfo.c"
     INCLUDE_DIRS "include"
-    REQUIRES codes os_codeview assets lvgl__lvgl os_core os_i18n os_list svc_gnss board
+    REQUIRES os_metrics codes os_codeview assets lvgl__lvgl os_core os_i18n os_list svc_gnss board
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

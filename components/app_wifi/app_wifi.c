@@ -187,7 +187,7 @@ static void band_chips(lv_obj_t *parent)
     lv_obj_set_width(r, LV_PCT(100));
     lv_obj_set_height(r, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(r, OS_TOUCH_GAP, LV_PART_MAIN);   /* §2 */
+    lv_obj_set_style_pad_column(r, OS_CHIP_GAP, LV_PART_MAIN);   /* hit areas meet, never overlap */
     /* The chips grow to share the row, so the row itself has to stop at the
      * screen margin — without this the third one ran off the right edge. */
     lv_obj_set_style_pad_hor(r, 12, LV_PART_MAIN);
@@ -207,9 +207,13 @@ static void band_chips(lv_obj_t *parent)
         if (!allow_all && b == axis_band()) on = true;
 
         lv_obj_t *c = lv_button_create(r);
-        lv_obj_set_height(c, OS_ROW_MIN);          /* §2: a bar control */
+        /* Drawn as a chip, tappable as a control — os_metrics.h. Three of these
+         * at 96 px were "horrible y enormes", and they are a secondary filter:
+         * the tab bar above is the primary way around this app. */
+        lv_obj_set_height(c, OS_CHIP_H);
+        lv_obj_set_ext_click_area(c, OS_CHIP_EXT);
         lv_obj_set_flex_grow(c, 1);                /* share the row, one line */
-        lv_obj_set_style_radius(c, 20, LV_PART_MAIN);
+        lv_obj_set_style_radius(c, OS_CHIP_H / 2, LV_PART_MAIN);
         lv_obj_set_style_bg_color(c, lv_color_hex(on ? 0x1f6feb : 0x161b22), LV_PART_MAIN);
         lv_obj_set_style_border_color(c, lv_color_hex(0x30363d), LV_PART_MAIN);
         lv_obj_set_style_border_width(c, on ? 0 : 1, LV_PART_MAIN);

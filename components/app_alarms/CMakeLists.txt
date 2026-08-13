@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "app_alarms.c"
     INCLUDE_DIRS "include"
-    REQUIRES svc_alarms alarm_sched assets os_ui os_notify lvgl__lvgl os_core os_list os_i18n os_input os_time os_power os_audio
+    REQUIRES os_metrics svc_alarms alarm_sched assets os_ui os_notify lvgl__lvgl os_core os_list os_i18n os_input os_time os_power os_audio
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

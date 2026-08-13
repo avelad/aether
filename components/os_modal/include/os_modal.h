@@ -54,6 +54,18 @@ lv_obj_t *os_modal_open(os_modal_pos_t pos);
 /* Close whatever is open. Safe when nothing is. */
 void os_modal_close(void);
 
+/* Ask THIS, do not keep your own copy.
+ *
+ * BLE kept an `s_sheet` pointer and guarded its sort button with `if (s_sheet)
+ * return;`. Dismissing the sheet by tapping the scrim closes it HERE — the app
+ * never hears about it — so the pointer stayed non-NULL against a deleted
+ * object and the button did nothing for the rest of the session. Reported by a
+ * person: "tap sort, tap outside, tap sort again, nothing happens."
+ *
+ * The state lives in this component because the dismiss does. A caller keeping
+ * a shadow of it is keeping a copy that only this file can invalidate. Hold the
+ * CARD if you need to fill it — that pointer is yours for as long as you are
+ * building — but ask this when you want to know whether one is open. */
 bool os_modal_is_open(void);
 
 #ifdef __cplusplus

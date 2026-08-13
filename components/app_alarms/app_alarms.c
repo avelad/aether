@@ -579,7 +579,8 @@ static void build_list(lv_obj_t *root)
 
     lv_obj_t *add = lv_button_create(bar);
     lv_obj_set_size(add, 44, 36);
-    lv_obj_align(add, LV_ALIGN_RIGHT_MID, 0, 0);
+
+    os_touch_reach(add, 44, 36);   /* §2: drawing stays, target reaches */    lv_obj_align(add, LV_ALIGN_RIGHT_MID, 0, 0);
     lv_obj_set_style_bg_color(add, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(add, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(add, new_cb, LV_EVENT_CLICKED, NULL);

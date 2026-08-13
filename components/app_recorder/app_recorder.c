@@ -358,7 +358,13 @@ static void rebuild_list(void)
                               LV_FLEX_ALIGN_CENTER);
 
         lv_obj_t *pb = lv_button_create(row);
-        lv_obj_set_size(pb, 34, 34);
+        /* THE ROW'S FONT REACHES IN HERE. Putting §7's `body` on the row grew
+         * the play glyph with the name beside it, and a 26 px symbol does not
+         * fit a 34 px circle — it spilled over the blue. The circle is now a
+         * chip: 64 px drawn, 88 px reached (os_metrics.h), which fixes both the
+         * spill and the 2.7 mm target it was underneath. */
+        lv_obj_set_size(pb, OS_CHIP_H, OS_CHIP_H);
+        lv_obj_set_ext_click_area(pb, OS_CHIP_EXT);
         lv_obj_set_style_radius(pb, LV_RADIUS_CIRCLE, LV_PART_MAIN);
         lv_obj_set_style_bg_color(pb, lv_color_hex(0x1f6feb), LV_PART_MAIN);
         lv_obj_set_style_shadow_width(pb, 0, LV_PART_MAIN);
@@ -423,7 +429,8 @@ static void on_create(lv_obj_t *root)
 
     s_recbtn = lv_button_create(root);
     lv_obj_set_size(s_recbtn, 84, 84);
-    lv_obj_set_style_radius(s_recbtn, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+
+    os_touch_reach(s_recbtn, 84, 84);   /* §2: drawing stays, target reaches */    lv_obj_set_style_radius(s_recbtn, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_recbtn, lv_color_hex(0xda3633), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(s_recbtn, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(s_recbtn, recbtn_cb, LV_EVENT_CLICKED, NULL);

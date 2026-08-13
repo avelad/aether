@@ -50,7 +50,6 @@ static const char *ble_name(void) { return T(T_NAME); }
 static lv_obj_t  *s_root;
 static lv_obj_t  *s_list;
 static lv_obj_t  *s_count;
-static lv_obj_t  *s_sheet;          /* sort sheet, lives on the top layer */
 static lv_timer_t *s_tick;
 /* Wall clock in seconds, the same way app_meshtastic gets it: the cache
  * stamps a battery reading with when it was taken, and that has to survive a
@@ -73,7 +72,6 @@ static bool       s_was_wide;
  * the identity. */
 static uint8_t    s_detail_addr[6];
 
-static lv_obj_t   *s_confirm;       /* modal, lives on the top layer */
 static lv_obj_t   *s_gatt_body;     /* the walk view's own container */
 static lv_timer_t *s_gatt_tick;
 
@@ -530,7 +528,7 @@ static void gatt_view_destroy(void)
 
 static void confirm_close(void)
 {
-    if (s_confirm) { os_modal_close(); s_confirm = NULL; }
+    os_modal_close();
 }
 
 static void confirm_dismiss(lv_event_t *ev) { LV_UNUSED(ev); confirm_close(); }
@@ -550,14 +548,13 @@ static void confirm_go(lv_event_t *ev)
 static void confirm_open(lv_event_t *ev)
 {
     LV_UNUSED(ev);
-    if (s_confirm || svc_gatt_busy()) return;
+    if (os_modal_is_open() || svc_gatt_busy()) return;
 
     /* os_modal owns the scrim, the card, the font and the teardown. This one
      * already had a scrim and already pinned its font — it is here because a
      * sixth hand-built modal is a sixth chance to forget, not because this one
      * was wrong. */
     lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
-    s_confirm = lv_obj_get_parent(card);
 
     lv_obj_t *h = lv_label_create(card);
     lv_label_set_text(h, T(T_CONFIRM_TITLE));
@@ -883,7 +880,7 @@ static void row_clicked(lv_event_t *ev)
 
 static void sheet_close(void)
 {
-    if (s_sheet) { os_modal_close(); s_sheet = NULL; }
+    os_modal_close();
 }
 
 static void sheet_pick(lv_event_t *ev)
@@ -930,7 +927,6 @@ static void sheet_cancel(lv_event_t *ev)
 static lv_obj_t *sheet_shell(const char *heading)
 {
     lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
-    s_sheet = lv_obj_get_parent(card);      /* the scrim, for sheet_close() */
 
     lv_obj_t *h = lv_label_create(card);
     lv_label_set_text(h, heading);
@@ -1000,7 +996,7 @@ static void filter_row(lv_obj_t *parent, const char *label, bool *flag)
 static void filter_open(lv_event_t *ev)
 {
     LV_UNUSED(ev);
-    if (s_sheet) return;
+    if (os_modal_is_open()) return;
     lv_obj_t *card = sheet_shell(T(T_FILTER));
 
     filter_row(card, T(T_F_NAMED), &s_filter.named);
@@ -1023,7 +1019,7 @@ static void filter_open(lv_event_t *ev)
 static void sort_open(lv_event_t *ev)
 {
     LV_UNUSED(ev);
-    if (s_sheet) return;
+    if (os_modal_is_open()) return;
     lv_obj_t *card = sheet_shell(T(T_SORT));
 
     sheet_item(card, T(T_BY_SIGNAL), SCAN_SORT_SIGNAL,    s_sort == SCAN_SORT_SIGNAL);

@@ -547,12 +547,11 @@ static void set_hint(int str_id, uint32_t color)
 }
 
 static lv_obj_t *s_unlock_ta;
-static lv_obj_t *s_unlock_box;
 static lv_obj_t *s_lock_sw;
 
 static void unlock_dismiss(void)
 {
-    if (s_unlock_box) { os_modal_close(); s_unlock_box = NULL; }
+    os_modal_close();
     s_unlock_ta = NULL;
 }
 
@@ -589,20 +588,20 @@ static void ask_pin_to_clear(lv_obj_t *parent)
      * screen behind it stayed touchable, and no font, so on the top layer —
      * where nothing inherits the theme's — every accented character drew as a
      * box. Both were one forgotten line each. Neither can be forgotten now. */
-    s_unlock_box = os_modal_open(OS_MODAL_CENTRE);
+    lv_obj_t *box = os_modal_open(OS_MODAL_CENTRE);
 
-    lv_obj_t *q = lv_label_create(s_unlock_box);
+    lv_obj_t *q = lv_label_create(box);
     lv_label_set_text(q, T(T_LOCK_PIN));
     lv_obj_set_style_text_color(q, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
-    s_unlock_ta = lv_textarea_create(s_unlock_box);
+    s_unlock_ta = lv_textarea_create(box);
     lv_obj_set_width(s_unlock_ta, LV_PCT(100));
     lv_textarea_set_one_line(s_unlock_ta, true);
     lv_textarea_set_password_mode(s_unlock_ta, true);
     lv_textarea_set_max_length(s_unlock_ta, PIN_LEN);
     os_input_bind_number(s_unlock_ta);
 
-    lv_obj_t *row = lv_obj_create(s_unlock_box);
+    lv_obj_t *row = lv_obj_create(box);
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);

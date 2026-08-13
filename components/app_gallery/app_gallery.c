@@ -364,6 +364,7 @@ static lv_obj_t *bar_btn(lv_obj_t *row, const char *sym, uint32_t bg, lv_event_c
 {
     lv_obj_t *b = lv_button_create(row);
     lv_obj_set_size(b, 46, 46);
+    os_touch_reach(b, 46, 46);   /* §2: drawing stays, target reaches */
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);

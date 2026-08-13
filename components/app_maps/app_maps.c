@@ -1292,6 +1292,7 @@ static void on_create(lv_obj_t *root)
      * already selected. Someone landing there needs a way out they can see. */
     lv_obj_t *cx = lv_button_create(cr);
     lv_obj_set_size(cx, 30, 30);
+    os_touch_reach(cx, 30, 30);   /* §2: drawing stays, target reaches */
     lv_obj_set_style_bg_opa(cx, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(cx, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(cx, 0, LV_PART_MAIN);
@@ -1305,7 +1306,8 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_text_color(s_card_rssi, lv_color_hex(0x3fb950), LV_PART_MAIN);
 
     s_card_go = lv_button_create(cr);
-    lv_obj_set_size(s_card_go, LV_SIZE_CONTENT, 36);
+    lv_obj_set_size(s_card_go, LV_SIZE_CONTENT, OS_CHIP_H);
+    lv_obj_set_ext_click_area(s_card_go, OS_CHIP_EXT);   /* it sits on the map */
     lv_obj_set_style_pad_hor(s_card_go, 12, LV_PART_MAIN);
     lv_obj_set_style_margin_top(s_card_go, 8, LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_card_go, lv_color_hex(0x1f3b63), LV_PART_MAIN);

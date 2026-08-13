@@ -404,7 +404,11 @@ static void on_create(lv_obj_t *root)
     svc_gnss_acquire();      /* released on close; the receiver then lingers */
 
     lv_obj_t *tv = lv_tabview_create(root);
-    lv_tabview_set_tab_bar_size(tv, 42);
+    /* §2: a tab bar is a bar control, and these three are the only way between
+     * this app's views. 42 px was 3.4 mm. A tabview draws its own buttons, so
+     * the height is the one knob it offers — there is nothing here to reach
+     * with, which is why this one grows rather than being padded. */
+    lv_tabview_set_tab_bar_size(tv, OS_ROW_MIN);
     lv_obj_set_size(tv, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_opa(tv, LV_OPA_TRANSP, LV_PART_MAIN);
 

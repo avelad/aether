@@ -784,6 +784,7 @@ static lv_obj_t *round_button(lv_obj_t *parent, const char *sym, lv_event_cb_t c
 {
     lv_obj_t *b = lv_button_create(parent);
     lv_obj_set_size(b, 40, 40);
+    os_touch_reach(b, 40, 40);   /* §2: drawing stays, target reaches */
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(0x1c1c1e), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);

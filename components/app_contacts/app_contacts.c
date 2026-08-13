@@ -237,6 +237,7 @@ static lv_obj_t *icon_btn(lv_obj_t *parent, const char *sym, uint32_t colour,
 {
     lv_obj_t *b = lv_button_create(parent);
     lv_obj_set_size(b, 40, 40);
+    os_touch_reach(b, 40, 40);   /* §2: drawing stays, target reaches */
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(colour), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
@@ -1204,7 +1205,11 @@ static void show_list(void)
 
     lv_obj_t *btns = flat_row(bar);
     lv_obj_set_width(btns, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_column(btns, 8, LV_PART_MAIN);
+    /* 24, not 8. The two buttons below reach for the floor with
+     * ext_click_area, which grows all four sides — at 8 px apart their hit
+     * areas would overlap by 40 px and the one drawn last would swallow taps
+     * meant for the other. OS_CHIP_GAP is exactly twice the reach. */
+    lv_obj_set_style_pad_column(btns, OS_CHIP_GAP, LV_PART_MAIN);
     icon_btn(btns, AETHER_SYM_SDCARD, 0x30363d, import_cb, true);
     icon_btn(btns, LV_SYMBOL_PLUS, 0x4c8dff, new_cb, false);
 

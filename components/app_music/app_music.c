@@ -1274,6 +1274,7 @@ static lv_obj_t *round_btn(lv_obj_t *row, const char *sym, int size, uint32_t bg
 {
     lv_obj_t *b = lv_button_create(row);
     lv_obj_set_size(b, size, size);
+    os_touch_reach(b, size, size);   /* §2: drawing stays, target reaches */
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);

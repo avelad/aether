@@ -407,6 +407,7 @@ static void on_create(lv_obj_t *root)
 
     lv_obj_t *shutter = lv_button_create(bar);
     lv_obj_set_size(shutter, 72, 72);
+    os_touch_reach(shutter, 72, 72);   /* §2: drawing stays, target reaches */
     lv_obj_set_style_radius(shutter, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(shutter, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_border_color(shutter, lv_color_hex(0x8b98a5), LV_PART_MAIN);
