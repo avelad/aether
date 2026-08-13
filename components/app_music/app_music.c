@@ -751,7 +751,6 @@ static void queue_row(lv_obj_t *parent, int pos, bool playing)
 
     lv_obj_t *row = lv_button_create(parent);
     lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
     lv_obj_set_height(row, OS_ROW_MIN);   /* §2's floor -- a HEIGHT, see os_metrics.h */
     lv_obj_set_style_bg_color(row, lv_color_hex(playing ? 0x161b22 : 0x0d1117),
                               LV_PART_MAIN);
@@ -796,6 +795,7 @@ static void queue_row(lv_obj_t *parent, int pos, bool playing)
 
     lv_obj_t *ar = lv_label_create(col);
     lv_label_set_text(ar, tr->artist[0] ? tr->artist : T(M_UNKNOWN));
+    lv_obj_set_style_text_font(ar, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
     lv_label_set_long_mode(ar, LV_LABEL_LONG_DOT);
     lv_obj_set_width(ar, LV_PCT(100));
     lv_obj_set_style_text_color(ar, lv_color_hex(0x8b949e), LV_PART_MAIN);
@@ -1496,17 +1496,17 @@ static void build_row(lv_obj_t *parent, int i, void *user)
 
     lv_obj_t *row = lv_button_create(parent);
     lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
     lv_obj_set_height(row, OS_ROW_MIN);   /* §2's floor -- a HEIGHT, see os_metrics.h */
     lv_obj_set_style_bg_color(row, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 9, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(row, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(row, OS_TOUCH_GAP, LV_PART_MAIN);   /* §6 */
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_text_font(row, &aether_font_26, LV_PART_MAIN);   /* §7: body */
     lv_obj_add_event_cb(row, row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
 
     lv_obj_t *ic = lv_label_create(row);

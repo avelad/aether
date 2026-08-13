@@ -17,6 +17,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "aether_font.h"
 #include "aether_icons.h"
 #include "board.h"
 #include "esp_heap_caps.h"
@@ -513,11 +514,12 @@ static void build_row(lv_obj_t *parent, int i, void *user)
     lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(row, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(row, OS_TOUCH_GAP, LV_PART_MAIN);   /* §6 */
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_text_font(row, &aether_font_26, LV_PART_MAIN);   /* §7: body */
 
     lv_obj_t *ic = lv_label_create(row);
     lv_label_set_text(ic, en->isdir ? LV_SYMBOL_DIRECTORY : LV_SYMBOL_IMAGE);

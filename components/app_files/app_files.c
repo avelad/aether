@@ -11,6 +11,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "aether_font.h"
 #include "aether_icons.h"
 #include "board.h"
 #include "os_dirwalk.h"
@@ -328,11 +329,15 @@ static void build_row(lv_obj_t *parent, int i, void *user)
     lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(row, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(row, OS_TOUCH_GAP, LV_PART_MAIN);   /* §6 */
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    /* §7's `body`, on the ROW so the folder glyph grows with the name. A 16 px
+     * label in a 96 px cell reads as a mistake: the cell was made bigger for a
+     * finger and the text stayed the size it was for a smaller one. */
+    lv_obj_set_style_text_font(row, &aether_font_26, LV_PART_MAIN);
 
     lv_obj_t *ic = lv_label_create(row);
     lv_label_set_text(ic, en->isdir ? LV_SYMBOL_DIRECTORY : LV_SYMBOL_FILE);
@@ -353,6 +358,7 @@ static void build_row(lv_obj_t *parent, int i, void *user)
         os_dirwalk_size_text(en->size, sz, sizeof(sz));
         lv_label_set_text(tr, sz);
     }
+    lv_obj_set_style_text_font(tr, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
     lv_obj_set_style_text_color(tr, lv_color_hex(0x7d8590), LV_PART_MAIN);
 }
 
