@@ -335,6 +335,7 @@ static void build_status(lv_obj_t *tab)
      * it needs no network on either side. */
     s_share = lv_button_create(tab);
     lv_obj_set_width(s_share, LV_PCT(100));
+    lv_obj_set_style_min_height(s_share, OS_ROW_MIN, LV_PART_MAIN);  /* §2's floor */
     lv_obj_set_style_bg_color(s_share, lv_color_hex(0x21262d), LV_PART_MAIN);
     lv_obj_set_style_radius(s_share, 10, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(s_share, 0, LV_PART_MAIN);

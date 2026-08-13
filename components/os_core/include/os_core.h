@@ -6,6 +6,7 @@
 #pragma once
 
 #include "lvgl.h"
+#include "os_metrics.h"
 #include "os_svc.h"
 
 #ifdef __cplusplus
@@ -132,6 +133,10 @@ void os_view_set_title(const char *title);
  * the same sentence in a form that survives being forgotten. */
 void os_touch_exempt(lv_obj_t *obj);
 bool os_touch_is_exempt(const lv_obj_t *obj);
+
+/* The §2 numbers live in os_metrics.h, which depends on nothing. Re-exported
+ * here because every app already has os_core, and OS_ROW_MIN is wanted at
+ * exactly the places os_core is. */
 
 #ifdef __cplusplus
 }

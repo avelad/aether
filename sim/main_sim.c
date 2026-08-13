@@ -305,19 +305,21 @@ static struct { const char *app; int max; bool soft; int seen; } TOUCH_BASELINE[
     /* 275 of these are 69 x 88 day cells, and the 69 is ARITHMETIC: seven
      * columns at 88 px is 616 px on a 540 px panel. A week has seven days and
      * the panel is the width it is — see DAY_ROW in app_calendar.c. */
-    {"calendar",    7}, {"contacts",    7}, {"meshtastic",  5},
-    {"recorder",    5}, {"gallery",     4}, {"maps",        4},
-    {"notes",       4}, {"wifi",        4}, {"files",       3},
-    {"gpsinfo",     3}, {"settings",    3}, {"camera",      2},
-    {"timer",       2}, {"alarms",      1}, {"calculator",  1},
-    {"compass",     1},
+    {"calendar",    7}, {"maps",        4}, {"wifi",        4},
+    {"meshtastic",  3}, {"camera",      2}, {"gpsinfo",     2},
+    {"recorder",    2}, {"timer",       2}, {"alarms",      1},
+    {"calculator",  1}, {"compass",     1}, {"contacts",    1},
+    {"gallery",     1}, {"notes",       1}, {"settings",    1},
+
+    /* `files` has no row: it reached zero when os_swipe grew its floor, and a
+     * baseline of zero is what the missing-row branch already enforces. */
 
     /* These two draw their lists from live radios, so a shape can be ABSENT on
      * a quiet run — BLE's device rows and Music's track rows only exist when
      * there is something to put in them. `soft` silences the "lower the
      * baseline" nudge for them, which would otherwise fire on any quiet room
      * and teach people to ignore it. The ceiling still holds. */
-    {"ble",         4, true}, {"music", 5, true},
+    {"ble",         2, true}, {"music", 1, true},
 };
 
 static int s_touch_unbaselined;

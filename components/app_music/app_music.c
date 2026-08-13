@@ -765,6 +765,7 @@ static void queue_row(lv_obj_t *parent, int pos, bool playing)
     lv_obj_t *row = lv_button_create(parent);
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);   /* §2's floor */
     lv_obj_set_style_bg_color(row, lv_color_hex(playing ? 0x161b22 : 0x0d1117),
                               LV_PART_MAIN);
     lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
@@ -1509,6 +1510,7 @@ static void build_row(lv_obj_t *parent, int i, void *user)
     lv_obj_t *row = lv_button_create(parent);
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);   /* §2's floor */
     lv_obj_set_style_bg_color(row, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);

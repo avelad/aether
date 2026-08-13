@@ -83,12 +83,19 @@ static lv_obj_t *row_card(lv_obj_t *parent)
     lv_obj_t *c = lv_obj_create(parent);
     lv_obj_set_width(c, LV_PCT(100));
     lv_obj_set_height(c, LV_SIZE_CONTENT);
+    /* §2's floor, once for both lists: conversations and nodes share this. */
+    lv_obj_set_style_min_height(c, OS_ROW_MIN, LV_PART_MAIN);
     lv_obj_set_style_bg_color(c, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_border_width(c, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(c, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(c, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_row(c, 2, LV_PART_MAIN);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+    /* Centred on the MAIN axis, which in a column is the vertical one — the
+     * 96 px floor above gives a two-line card slack it did not have, and
+     * without this the text sits at the top of it. */
+    lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
     lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
     return c;
 }

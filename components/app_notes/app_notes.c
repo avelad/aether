@@ -581,6 +581,14 @@ static void build_row(lv_obj_t *parent, int index, void *user)
     lv_obj_set_style_pad_ver(row, 9, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(row, 2, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+    /* Centred on the MAIN axis, which in a column is the vertical one. The row
+     * now has a 96 px floor under it (§2), so for a short note there is slack
+     * where there used to be none, and title-plus-date sat at the top of it
+     * with the space underneath. The four other swipe lists flow as ROWS, where
+     * the same job is the CROSS argument — which is why this is set per caller
+     * rather than once in os_swipe. */
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
 
     lv_obj_t *t = lv_label_create(row);
     lv_label_set_text(t, e->title[0] ? e->title : T(T_UNTITLED));

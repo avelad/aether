@@ -100,6 +100,7 @@ lv_obj_t *settings_stacked(lv_obj_t *card, const char *label)
     lv_obj_t *r = lv_obj_create(card);
     lv_obj_set_width(r, LV_PCT(100));
     lv_obj_set_height(r, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(r, OS_ROW_MIN, LV_PART_MAIN);   /* §2's floor */
     lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(r, 10, LV_PART_MAIN);
@@ -1511,6 +1512,10 @@ static void add_list_row(lv_obj_t *card, const section_t *s, bool last)
     lv_obj_t *r = lv_obj_create(card);
     lv_obj_set_width(r, LV_PCT(100));
     lv_obj_set_height(r, LV_SIZE_CONTENT);
+    /* §2's floor. THE most-tapped list in the OS — eighteen rows, every one of
+     * them 49 px, which is a line of text plus its padding and was never a
+     * decision about a finger. */
+    lv_obj_set_style_min_height(r, OS_ROW_MIN, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_radius(r, 0, LV_PART_MAIN);
     lv_obj_set_style_border_width(r, last ? 0 : 1, LV_PART_MAIN);

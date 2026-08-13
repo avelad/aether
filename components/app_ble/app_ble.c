@@ -1092,6 +1092,8 @@ static void row_build(row_t *r, lv_obj_t *parent)
     r->row = row;
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
+    /* §2's floor. A device row was 77 px — close, and still under. */
+    lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);

@@ -327,6 +327,9 @@ static void build_row(lv_obj_t *parent, int i, void *user)
         row = lv_obj_create(parent);
         lv_obj_set_width(row, LV_PCT(100));
         lv_obj_set_height(row, LV_SIZE_CONTENT);
+        /* §2's floor. Folder rows do not go through os_swipe (deleting a folder
+         * is not a gesture), so they need it stated here. */
+        lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
         lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(row, entry_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     } else {

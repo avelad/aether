@@ -644,14 +644,37 @@ wrong font because they were built somewhere unusual.
    `--audit-touch` runs standalone and inside `--smoke`, and its first run found
    a 9 × 21 px tap target in the calendar.
 
-   **The debt it measured, in shapes** (§9 explains the unit): calendar 7,
-   contacts 7, meshtastic 5, music 5, recorder 5, BLE 4, gallery 4, maps 4,
-   notes 4, wifi 4, files 3, gpsinfo 3, settings 3, camera 2, timer 2, alarms 1,
-   calculator 1, compass 1. **65 in total**, and the ratchet means the number can
-   only go down.
+   **The debt it measured, in shapes** (§9 explains the unit): 65 at first
+   measurement, **36 now** — see step 6.
+6. **The list rows**, which were most of the debt. §2 asks for 96 px; every row
+   in the OS was `LV_SIZE_CONTENT`, so its height was whatever the text happened
+   to need — 39 px in Music, 41 in Gallery and Files, 49 in Settings, 64 in
+   Meshtastic, 77 in BLE. Not one of those was a decision about a finger.
 
-   Most of them are one thing: **list rows between 39 and 77 px tall**. §2 wants
-   96. That is the next fix, and it is a handful of places rather than 500.
+   **65 shapes → 36, and 526 controls → 379, in eight edits.** The largest was
+   one line: `os_swipe_row_create()` builds the rows for Contacts, Files,
+   Gallery, Notes and the Recorder, and a minimum there fixed five apps at once
+   — including the revealed delete buttons, which `--audit-touch` had been
+   reporting as "88 × 41" because they copy the height of the row they hang off.
+
+   The number now lives in **`os_metrics.h`**, which depends on nothing. It had
+   been three things that could not see each other: prose in §2, a `TOUCH_FLOOR`
+   in the checker, and nothing at all in the apps. Putting it in `os_core.h`
+   would have made a swipe row — a leaf widget — depend on the shell, the GNSS
+   service and the board.
+
+   **A minimum, not a height**, so a two-line row still gets its second line.
+   And two lists needed their content re-centred afterwards: Notes and
+   Meshtastic flow as **columns**, where the vertical axis is the *main* one, so
+   the argument that centres them is the first — the other four flow as rows,
+   where it is the second. That is why the alignment is set per caller and not
+   once inside `os_swipe`.
+
+   **What is left is no longer rows.** 36 shapes, and they are chips, icon
+   buttons and toolbar controls: Wi-Fi's band chips at 85 × 30, the Timer's
+   presets at 80 × 34, Maps' 44 × 44 controls, the Calculator's 40 × 40. Those
+   want `ext_click_area` (§2: the visual size and the touch size are different
+   numbers) rather than a bigger drawing.
 
 ## 17. Still open after this
 
