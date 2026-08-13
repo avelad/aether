@@ -1133,6 +1133,17 @@ int main(int argc, char **argv)
             os_ui_set_rotation_mode(90);
             for (int f = 0; f < 30; f++) { sim_tick(); usleep(2000); }
         }
+        /* `--shot lock` photographs the lock screen instead of an app. It is
+         * the first thing anybody sees and there was no way to look at it: the
+         * shot mode unlocks before it draws anything, which is the same reason
+         * --audit-touch never saw the 52 px PIN keys. */
+        if (!strcmp(shot_app, "lock")) {
+            for (int f = 0; f < 200; f++) { sim_tick(); usleep(2000); }
+            os_ui_sim_screenshot(shot_out);
+            printf("I shot: lock -> %s\n", shot_out);
+            os_ui_set_rotation_mode(rot_was);
+            return 0;
+        }
         harness_unlock();
         os_app_open(shot_app);   /* returns void; a bad id simply does nothing */
         /* Enough frames for the app's own timers to have run at least once —
@@ -1237,9 +1248,27 @@ int main(int argc, char **argv)
      * --smoke; this is the one you run while fixing them, because it takes
      * seconds instead of minutes and prints nothing else. */
     if (touch) {
-        harness_unlock();
         for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }
         if (os_app_count() == 0) { printf("E touch: shell never started\n"); return 1; }
+
+        /* THE LOCK SCREEN FIRST, BEFORE UNLOCKING IT.
+         *
+         * harness_unlock() dismisses the lock so the rest of the sweep can get
+         * at the apps — which means the one surface every user meets before
+         * anything else was the one surface no check had ever looked at. The
+         * mockup said so in as many words and nothing acted on it; the PIN keys
+         * were 52 x 52, and it took somebody noticing by eye.
+         *
+         * It lives on lv_layer_top(), so the walk starts there. */
+        for (int f = 0; f < 30; f++) { sim_tick(); usleep(2000); }
+        check_touch(lv_layer_top(), "lock", "portrait", 0);
+        /* Portrait only, and deliberately. Rotating while the lock overlay is
+         * up left the shell in a state the app sweep never recovered from —
+         * the calendar came back with 12 findings instead of 275, because its
+         * month scroller was empty. One orientation of the lock screen checked
+         * is worth more than two plus a sweep that silently stops working. */
+
+        harness_unlock();
 
         /* BOTH ORIENTATIONS. Sideways is not a smaller portrait: the rail takes
          * width instead of height, rows reflow, and a control that cleared the

@@ -77,6 +77,14 @@ lv_obj_t *settings_card(lv_obj_t *root)
     lv_obj_t *c = lv_obj_create(root);
     lv_obj_set_width(c, LV_PCT(100));
     lv_obj_set_height(c, LV_SIZE_CONTENT);
+    /* §7's `caption` as the card's baseline, so a VALUE grows with its row
+     * without ten dropdowns each being told. The labels above pin `body`
+     * explicitly and keep it; anything that does not — a dropdown's text, its
+     * open list — is a value, and a value reads one step down from its label.
+     *
+     * On the card rather than at each lv_dropdown_create() because there are
+     * ten of those and no helper between them. */
+    lv_obj_set_style_text_font(c, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_style_bg_color(c, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_border_width(c, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(c, 14, LV_PART_MAIN);
@@ -110,6 +118,7 @@ lv_obj_t *settings_stacked(lv_obj_t *card, const char *label)
     lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *l = lv_label_create(r);
     lv_label_set_text(l, label);
+    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);   /* §7: body */
     lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     return r;
 }
@@ -121,6 +130,7 @@ void settings_hint(lv_obj_t *parent, const char *text)
     lv_label_set_text(h, text);
     lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(h, LV_PCT(100));
+    lv_obj_set_style_text_font(h, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
     lv_obj_set_style_text_color(h, lv_color_hex(0x7d8590), LV_PART_MAIN);
 }
 
@@ -129,6 +139,7 @@ lv_obj_t *settings_row(lv_obj_t *card, const char *label)
     lv_obj_t *r = lv_obj_create(card);
     lv_obj_set_width(r, LV_PCT(100));
     lv_obj_set_height(r, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(r, OS_ROW_MIN, LV_PART_MAIN);   /* §2's floor */
     lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(r, 10, LV_PART_MAIN);
@@ -139,6 +150,9 @@ lv_obj_t *settings_row(lv_obj_t *card, const char *label)
     lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *l = lv_label_create(r);
     lv_label_set_text(l, label);
+    /* §7's `body`, the same as the top-level list. Two type scales inside one
+     * app is the inconsistency this whole exercise is about. */
+    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     return r;
 }
@@ -1526,16 +1540,23 @@ static void add_list_row(lv_obj_t *card, const section_t *s, bool last)
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(r, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(r, 24, LV_PART_MAIN);   /* §6: `m` */
     lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
     /* A row carrying its own switch must not also drill in: the tap would do
      * two things at once. */
     if (!s->inline_toggle)
         lv_obj_add_event_cb(r, section_cb, LV_EVENT_CLICKED, (void *)s);
 
+    /* THE ROW GREW; THE THINGS IN IT HAVE TO GROW WITH IT. A 96 px row with a
+     * 28 px icon and 16 px text in it is not a bigger row, it is the same row
+     * with air around it — which is what the first pass at §2 produced, and it
+     * looked worse than the 49 px one it replaced.
+     *
+     * 56 px is a little over half the row, which is the proportion the mockup
+     * draws and roughly what both major systems use for a settings glyph. */
     lv_obj_t *icon = lv_obj_create(r);
-    lv_obj_set_size(icon, 28, 28);
-    lv_obj_set_style_radius(icon, 7, LV_PART_MAIN);
+    lv_obj_set_size(icon, 56, 56);
+    lv_obj_set_style_radius(icon, 14, LV_PART_MAIN);
     lv_obj_set_style_bg_color(icon, lv_color_hex(s->color), LV_PART_MAIN);
     lv_obj_set_style_border_width(icon, 0, LV_PART_MAIN);
     lv_obj_remove_flag(icon, LV_OBJ_FLAG_CLICKABLE);
@@ -1544,13 +1565,17 @@ static void add_list_row(lv_obj_t *card, const section_t *s, bool last)
     /* Every section icon comes from the Aether set now. Picking the face by
      * codepoint range did not work: LVGL's own symbols are FontAwesome mapped
      * into the same private-use block, so half the list drew blank squares. */
-    lv_obj_set_style_text_font(sym, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_set_style_text_font(sym, &aether_icons_28, LV_PART_MAIN);
     lv_label_set_text(sym, s->icon);
     lv_obj_set_style_text_color(sym, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_center(sym);
 
     lv_obj_t *label = lv_label_create(r);
     lv_label_set_text(label, T(s->title));
+    /* §7's `body`. The type scale was blocked on a Latin-1 face at anything
+     * above 16 px — aether_font_26 is that face, so this is the first screen
+     * that can read at the size the scale asks for. */
+    lv_obj_set_style_text_font(label, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(label, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     lv_obj_set_flex_grow(label, 1);
 
@@ -1564,12 +1589,13 @@ static void add_list_row(lv_obj_t *card, const section_t *s, bool last)
     if (s->status) {
         lv_obj_t *st = lv_label_create(r);
         lv_label_set_text(st, s->status());
-        lv_obj_set_style_text_font(st, &aether_font_16, LV_PART_MAIN);
+        lv_obj_set_style_text_font(st, &aether_font_20, LV_PART_MAIN);  /* §7: caption */
         lv_obj_set_style_text_color(st, lv_color_hex(0x8b949e), LV_PART_MAIN);
     }
 
     lv_obj_t *chev = lv_label_create(r);
     lv_label_set_text(chev, LV_SYMBOL_RIGHT);
+    lv_obj_set_style_text_font(chev, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(chev, lv_color_hex(0x484f58), LV_PART_MAIN);
 }
 
@@ -1581,10 +1607,10 @@ static void on_create(lv_obj_t *root)
     lv_obj_t *dev = lv_label_create(root);
     lv_label_set_text(dev, os_setup_device_name());
     /* The user typed this on a keyboard with accents and a symbol page. */
-    lv_obj_set_style_text_font(dev, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_font(dev, &aether_font_32, LV_PART_MAIN);   /* §7: title */
     lv_obj_set_style_text_color(dev, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_pad_left(dev, 4, LV_PART_MAIN);
-    lv_obj_set_style_pad_bottom(dev, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(dev, 16, LV_PART_MAIN);   /* §6: `s` */
 
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 14, LV_PART_MAIN);

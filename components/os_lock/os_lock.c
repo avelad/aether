@@ -1,4 +1,5 @@
 #include "aether_font.h"
+#include "os_metrics.h"
 #include "os_lock.h"
 
 #include <string.h>
@@ -106,6 +107,23 @@ static void overlay_gesture_cb(lv_event_t *e)
     }
 }
 
+/* THE PIN KEY, and why it is the COMFORTABLE number and not the floor.
+ *
+ * It was 52 x 52 — 4.2 mm against a fingertip of 8 to 10, and eleven of them
+ * 14 px apart. §2 puts the floor at 88 and reserves 112 for "primary actions,
+ * anything used while walking", which is this key exactly: a PIN is typed in
+ * the rain, one-handed, in a hurry, and a wrong digit costs the whole entry.
+ *
+ * Nothing was forcing 52. The grid was pinned to 200 px wide for no stated
+ * reason; three 112 px keys and two 16 px gaps is 368 px, on a panel 540 px
+ * across, and the four rows fit the height with room to spare.
+ *
+ * WHY NOBODY CAUGHT IT. --audit-touch never saw this screen: harness_unlock()
+ * dismisses the lock before every check so the rest of the sweep can get past
+ * it, which the mockup called out and nothing acted on. The checker now walks
+ * the lock screen FIRST, before unlocking. */
+#define PIN_KEY  OS_TOUCH_COMFY
+
 static void build_keypad(lv_obj_t *parent)
 {
     lv_obj_t *dots = lv_obj_create(parent);
@@ -119,7 +137,7 @@ static void build_keypad(lv_obj_t *parent)
     s_dot_count = (int)strlen(s_pin);
     for (int i = 0; i < s_dot_count && i < PIN_MAX; i++) {
         lv_obj_t *d = lv_obj_create(dots);
-        lv_obj_set_size(d, 12, 12);
+        lv_obj_set_size(d, 16, 16);   /* in proportion to a 112 px key */
         lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, LV_PART_MAIN);
         lv_obj_set_style_bg_color(d, lv_color_hex(0x30363d), LV_PART_MAIN);
         lv_obj_set_style_border_width(d, 0, LV_PART_MAIN);
@@ -133,26 +151,40 @@ static void build_keypad(lv_obj_t *parent)
     lv_obj_set_style_bg_opa(grid, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(grid, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(grid, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(grid, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(grid, 14, LV_PART_MAIN);
+    /* §2's gap: two controls closer than 16 px merge under a thumb. */
+    lv_obj_set_style_pad_row(grid, OS_TOUCH_GAP, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(grid, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_width(grid, 200);
+    /* Three keys and two gaps. It was 200 px wide, which is what forced the
+     * 52 px key in the first place. */
+    lv_obj_set_width(grid, PIN_KEY * 3 + OS_TOUCH_GAP * 2);
     lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
 
     for (int i = 0; i < 11; i++) {
         lv_obj_t *b = lv_button_create(grid);
-        lv_obj_set_size(b, 52, 52);
+        lv_obj_set_size(b, PIN_KEY, PIN_KEY);
         lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
         lv_obj_set_style_bg_color(b, lv_color_hex(0x21262d), LV_PART_MAIN);
         lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
         lv_obj_t *l = lv_label_create(b);
+        /* §7's `title`. A 16 px digit in a 112 px circle reads as a mistake —
+         * the key grew and the number in it did not. */
+        lv_obj_set_style_text_font(l, &aether_font_32, LV_PART_MAIN);
         if (i < 9) {
             lv_label_set_text(l, DIGITS[i]);
             lv_obj_add_event_cb(b, digit_cb, LV_EVENT_CLICKED, (void *)DIGITS[i]);
         } else if (i == 9) {
-            lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);  /* spacer under 8 */
+            /* INVISIBLE, NOT HIDDEN. LV_OBJ_FLAG_HIDDEN takes the object out of
+             * the flex layout entirely, so the last row became [0][del] and
+             * centred itself — putting the zero under the 1, where no keypad on
+             * earth puts it. Transparent and unclickable keeps the column. */
+            lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
+            lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE);
+            /* And empty. A label with no text set draws LVGL's own "Text",
+             * which nobody saw while the spacer was hidden. */
+            lv_label_set_text(l, "");
         } else {
             lv_label_set_text(l, "0");
             lv_obj_add_event_cb(b, digit_cb, LV_EVENT_CLICKED, (void *)"0");
@@ -161,12 +193,13 @@ static void build_keypad(lv_obj_t *parent)
     }
     /* Delete key after 0. */
     lv_obj_t *del = lv_button_create(grid);
-    lv_obj_set_size(del, 52, 52);
+    lv_obj_set_size(del, PIN_KEY, PIN_KEY);
     lv_obj_set_style_radius(del, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(del, lv_color_hex(0x21262d), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(del, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(del, del_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *dl = lv_label_create(del);
+    lv_obj_set_style_text_font(dl, &aether_font_32, LV_PART_MAIN);
     lv_label_set_text(dl, LV_SYMBOL_BACKSPACE);
     lv_obj_center(dl);
 }
@@ -181,7 +214,7 @@ static void show(void)
      * LVGL's Montserrat — which has no Latin-1, and "Introduce el PIN" is fine
      * while "PIN (6 dígitos)" is not. Set on the root so the whole tree gets
      * it. */
-    lv_obj_set_style_text_font(s_overlay, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_overlay, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_size(s_overlay, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(s_overlay, lv_color_hex(0x101826), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_overlay, LV_OPA_COVER, LV_PART_MAIN);

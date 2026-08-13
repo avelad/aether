@@ -278,17 +278,18 @@ The scale we want, and it is not the scale we can render today:
 `aether_font_16` is **8 sp** — half of Android's smallest body style and below
 its smallest label. It reads on a monitor and is fatiguing in the hand.
 
-### The debt this depends on
+### The debt this depended on, and what it cost to clear
 
-**There is exactly one face in this OS that can render Spanish, and it is
-16 px.** `DISPLAY_RANGE` in
-[tools/gen-fonts.sh:154](../tools/gen-fonts.sh:154) is ASCII only, so
-`aether_display_20`, `_28` and `_48` cannot draw *avión* — see APP-PATTERN §3.
-A type scale is therefore **blocked on generating a second Latin-1 text face**,
-and no screen can adopt body-26 before that exists.
+It used to be that **exactly one face in this OS could render Spanish, and it
+was 16 px**: `DISPLAY_RANGE` in [tools/gen-fonts.sh](../tools/gen-fonts.sh) is
+ASCII only, so `aether_display_20`, `_28` and `_48` cannot draw *avión* — see
+APP-PATTERN §3. A type scale was blocked on generating a second Latin-1 text
+face, and no screen could adopt body-26 before that existed.
 
-It is not blocked on space, and **it is no longer blocked at all** — the three
-faces exist. `tools/gen-fonts.sh` now builds the UI scale from one function, so
+**It is no longer blocked** — the three faces exist, and **Settings is the first
+screen to use them** (§16 step 8). The cost, measured rather than guessed: the
+binary went from `0x28dab0` to `0x2abbd0`, **122 KB** against the ~60 KB
+estimated here, with 73 % of the partition still free. `tools/gen-fonts.sh` now builds the UI scale from one function, so
 every size carries Latin-1 *and* the 37 LVGL symbols; a size that cannot draw a
 chevron is a size nobody can use.
 
@@ -353,8 +354,21 @@ shapes**, recorded per app, and any app that grows past its number fails.
 What it does not catch, said plainly rather than left to be discovered: a
 control shrinking inside an app whose shape count is unchanged.
 
-The negative control: `DAY_ROW` 88 → 40 fails with `calendar has 8, baseline 7`;
-restoring it passes.
+**The hole it had, now closed.** `harness_unlock()` dismisses the lock screen
+before every check so the rest of the sweep can reach the apps — so the one
+surface every user meets *before anything else* was the one surface no check had
+ever looked at. This document said so and nothing acted on it; the PIN keys were
+**52 × 52**, and it took somebody noticing by eye. `--audit-touch` now walks
+`lv_layer_top()` **first, before unlocking**, and `--shot lock` photographs it.
+
+Portrait only, deliberately: rotating with the lock overlay up left the shell in
+a state the app sweep never recovered from — the calendar came back with 12
+findings instead of 275 because its month scroller was empty. One orientation
+checked beats two plus a sweep that has quietly stopped working.
+
+The negative controls, both of them: `DAY_ROW` 88 → 40 fails with `calendar has
+8, baseline 7`; `PIN_KEY` 112 → 52 makes the lock walk name every key and fails
+the run. Restoring either passes.
 
 And the standing rule from APP-PATTERN §8 applies double here: **looking at a
 screenshot is not checking a touch target.** On the desk it is three times its
@@ -675,6 +689,34 @@ wrong font because they were built somewhere unusual.
    presets at 80 × 34, Maps' 44 × 44 controls, the Calculator's 40 × 40. Those
    want `ext_click_area` (§2: the visual size and the touch size are different
    numbers) rather than a bigger drawing.
+7. **The lock screen**, which no check had ever seen. Its PIN keys were 52 × 52
+   — 4.2 mm — and eleven of them 14 px apart. They are now **112**, §2's
+   *comfortable*, because a PIN is typed one-handed in a hurry and a wrong digit
+   costs the whole entry. Nothing had been forcing 52: the grid was pinned to
+   200 px wide for no stated reason, and three 112 px keys with two 16 px gaps
+   is 368 px on a 540 px panel.
+
+   Making the keys bigger exposed two things hiding behind them. The spacer
+   under the 8 was `LV_OBJ_FLAG_HIDDEN`, which takes an object **out of the flex
+   layout**, so the last row collapsed to `[0][del]` and centred itself — the
+   zero sat under the 1, where no keypad on earth puts it. And its label had no
+   text, so making it visible drew LVGL's own placeholder, `Text`.
+8. **§7's type scale, adopted — Settings first.** This document said no screen
+   could take `body`-26 before a second Latin-1 face existed. **It exists**:
+   `aether_font_20/26/32` are generated from the same range as the 16, so
+   *Rotación* and *Sí* draw. Settings' rows now read at 26 with 20 px values,
+   56 px icons and a 32 px device name — because a 96 px row holding a 28 px
+   icon and 16 px text is not a bigger row, it is **the same row with air around
+   it**, which is what the first pass at §2 produced and it looked worse than
+   the 49 px row it replaced.
+
+   The value font is set **on the card**, not at each control: there are ten
+   `lv_dropdown_create()` calls in Settings and no helper between them, so the
+   card carries `caption` as its baseline and the labels pin `body` over it.
+
+   **The cost, measured rather than estimated**: the binary went from
+   `0x28dab0` to `0x2abbd0` — **122 KB** for the two new faces, against the
+   ~60 KB this document guessed. 73 % of the partition is still free.
 
 ## 17. Still open after this
 
