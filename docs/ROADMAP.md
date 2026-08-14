@@ -1,5 +1,10 @@
 # Aether — Roadmap
 
+> **The board arrives.** `docs/BOARD-BRINGUP.md` is the day-one list: what to
+> measure, in what order, and what would count as a failure. Two of its items
+> can invalidate a design decision already in this file — the SKY13453 antenna
+> question, and whether the screen-off timeout actually cuts the backlight.
+
 Phased delivery plan, and **the single source of what is finished and what is
 not**. If this file and any other disagree, this one is right and the other is
 stale.
