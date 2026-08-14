@@ -599,6 +599,10 @@ static void event_line(lv_obj_t *parent, const char *when, const char *title,
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(r, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(r, 3, LV_PART_MAIN);
+    /* §2, but only when it is a control: an event you can open is a list row,
+     * and a birthday line you cannot is text. `cb` is exactly that difference,
+     * so the floor follows it rather than being applied to both. */
+    if (cb) lv_obj_set_height(r, OS_ROW_MIN);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     if (cb) {
@@ -682,6 +686,11 @@ static void refresh_panel(void)
     }
 
     lv_obj_t *add = lv_label_create(s_panel);
+    /* A text link is still a control. Set the height rather than padding it:
+     * a label's pad does not reach the size the audit measures. */
+    lv_obj_set_height(add, OS_CHIP_H);
+    lv_obj_set_style_text_align(add, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
+    lv_obj_set_ext_click_area(add, OS_CHIP_EXT);
     lv_label_set_text_fmt(add, "%s  %s", LV_SYMBOL_PLUS, T(T_ADD));
     lv_obj_set_style_text_color(add, lv_color_hex(0x2f9e44), LV_PART_MAIN);
     lv_obj_set_style_pad_top(add, 2, LV_PART_MAIN);
@@ -1062,6 +1071,11 @@ static void build_day(lv_obj_t *r)
     if (!nb && !s_nday) cap(r, T(T_NOEVENTS), 0x8a949e);
 
     lv_obj_t *a = lv_label_create(r);
+    /* A text link is still a control. Set the height rather than padding it:
+     * a label's pad does not reach the size the audit measures. */
+    lv_obj_set_height(a, OS_CHIP_H);
+    lv_obj_set_style_text_align(a, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
+    lv_obj_set_ext_click_area(a, OS_CHIP_EXT);
     lv_label_set_text_fmt(a, "%s  %s", LV_SYMBOL_PLUS, T(T_ADD));
     lv_obj_set_style_text_color(a, lv_color_hex(0x2f9e44), LV_PART_MAIN);
     lv_obj_set_style_pad_top(a, 8, LV_PART_MAIN);
@@ -1192,6 +1206,11 @@ static void build(void)
     lv_obj_set_style_pad_column(left, 8, LV_PART_MAIN);
     lv_obj_add_flag(left, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(left, go_up, LV_EVENT_CLICKED, NULL);
+    /* The whole strip is the target, not the words in it: "agosto 2026" and the
+     * up-link beside it are one tap that goes up a level. 151 x 21 was 12 x 1.7
+     * mm — long enough to look tappable and far too thin to be. */
+    lv_obj_set_height(left, OS_CHIP_H);
+    lv_obj_set_ext_click_area(left, OS_CHIP_EXT);
 
     s_title = lv_label_create(left);
     lv_obj_set_style_text_color(s_title, lv_color_hex(0xe6edf3), LV_PART_MAIN);

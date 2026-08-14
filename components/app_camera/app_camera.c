@@ -392,6 +392,9 @@ static void on_create(lv_obj_t *root)
 
     lv_obj_t *thumb_box = lv_obj_create(bar);
     lv_obj_set_size(thumb_box, THUMB_PX, THUMB_PX);
+    /* It shows the last shot and opens the Gallery. The picture stays 56 px —
+     * it is a preview, not a button — and the target reaches the floor. */
+    os_touch_reach(thumb_box, THUMB_PX, THUMB_PX);
     lv_obj_set_style_radius(thumb_box, 10, LV_PART_MAIN);
     lv_obj_set_style_bg_color(thumb_box, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_border_width(thumb_box, 0, LV_PART_MAIN);

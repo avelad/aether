@@ -305,12 +305,7 @@ static struct { const char *app; int max; bool soft; int seen; } TOUCH_BASELINE[
     /* 275 of these are 69 x 88 day cells, and the 69 is ARITHMETIC: seven
      * columns at 88 px is 616 px on a 540 px panel. A week has seven days and
      * the panel is the width it is — see DAY_ROW in app_calendar.c. */
-    {"calendar",    5}, {"alarms",      1}, {"camera",      1},
-    {"gallery",     1}, {"maps",        1}, {"settings",    1},
-
-    /* Live-content lists keep a ceiling rather than a count — a shape can be
-     * absent on a quiet run because there is nothing to put in the row. */
-    {"music",       1, true},
+    {"calendar",    2}, {"maps",        1}, {"settings",    1},
 };
 
 static int s_touch_unbaselined;
@@ -379,8 +374,13 @@ static void check_touch(lv_obj_t *o, const char *app, const char *where, int dep
          * Reporting those would bury the real ones. */
         if (w > 0 && h > 0 && (w < TOUCH_FLOOR || h < TOUCH_FLOOR)) {
             char nm[64];
-            printf("E touch: %-11s %-8s %3dx%-3d %s\n", app, where,
-                   (int)w, (int)h, touch_name(o, nm, sizeof nm));
+            /* WITH ITS POSITION. "settings 52x30 unlabelled" names a size and
+             * nothing else; two apps reported the identical shape and neither
+             * could be found from the line. The top-left corner is what lets a
+             * reader put a finger on it in a screenshot. */
+            printf("E touch: %-11s %-8s %3dx%-3d @%d,%d %s\n", app, where,
+                   (int)w, (int)h, (int)a.x1, (int)a.y1,
+                   touch_name(o, nm, sizeof nm));
             s_small_target++;
             if (shape_is_new(app, (int)w, (int)h)) touch_tally(app);
         }
@@ -1351,7 +1351,11 @@ int main(int argc, char **argv)
 
         for (int i = 0; i < os_app_count(); i++) {
             os_app_open(os_app_at(i)->id);
-            for (int f = 0; f < 25; f++) { sim_tick(); usleep(1000); }
+            /* 90, not 25 — the same settle --audit-touch needs. An app that
+             * rebuilds its list on a timer gets measured mid-layout otherwise,
+             * and the Recorder duly reported 4 x 4 and 24 x 24 "controls". The
+             * two paths run the same check and must wait the same. */
+            for (int f = 0; f < 90; f++) { sim_tick(); usleep(1000); }
             check_clipping(lv_screen_active(), os_app_at(i)->id);
             check_dead_zones(lv_screen_active(), os_app_at(i)->id, NULL, 0);
             check_touch(lv_screen_active(), os_app_at(i)->id, "portrait", 0);
@@ -1372,7 +1376,7 @@ int main(int argc, char **argv)
          * than either number on its own. */
         for (int i = 0; i < os_app_count(); i++) {
             os_app_open(os_app_at(i)->id);
-            for (int f = 0; f < 25; f++) { sim_tick(); usleep(1000); }
+            for (int f = 0; f < 90; f++) { sim_tick(); usleep(1000); }
             check_touch(lv_screen_active(), os_app_at(i)->id, "landscape", 0);
         }
         sweep_apps("landscape");

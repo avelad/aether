@@ -813,9 +813,25 @@ big; and check the gap, because `ext_click_area` grows all four sides. Contacts'
 two header buttons sat 8 px apart and had to be spaced to 24 before either could
 reach, or the one drawn last would have swallowed the other's taps.
 
-**36 shapes → 11.** What remains: Calendar's five (four of them labels that
-carry a callback rather than controls, plus the 79 × 88 day cell whose width is
-arithmetic), and one each in Alarms, Camera, Gallery, Maps, Music and Settings.
+**36 shapes → 4.** The rest went the same two ways: a chip where the drawing
+should stay small, an explicit height where it should not. Calendar's day panel,
+its month header and the "+ añadir evento" link; the Camera's thumbnail, which
+is a preview rather than a button and keeps its 56 px; Gallery's and Music's
+folder-up buttons; Alarms' add.
+
+**What is left, with where to find it** — the report now prints the corner, which
+is what turns "settings 52x30 unlabelled" into something a reader can put a
+finger on:
+
+| | | |
+|---|---|---|
+| calendar | 79 × 88 day cells | arithmetic: 7 × 88 = 616 on a 540 px panel |
+| calendar | 1105 × 58 @10,172 | landscape only, unlabelled |
+| maps | 52 × 30 @494,298 | transparent, over the map — nothing is drawn there |
+| settings | 52 × 30 @488,157 | unlabelled |
+
+The last three are invisible objects, not controls somebody sees and misses.
+They want identifying before they want resizing.
 
 **And one flake, fixed by measuring a settled screen.** The ratchet failed about
 one run in four with `recorder 4x4` and `24x24` — not small targets, but a row

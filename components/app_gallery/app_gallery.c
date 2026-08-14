@@ -614,6 +614,8 @@ static void on_create(lv_obj_t *root)
     lv_obj_remove_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
 
     s_up_btn = lv_button_create(hdr);
+    lv_obj_set_size(s_up_btn, OS_CHIP_H, OS_CHIP_H);
+    lv_obj_set_ext_click_area(s_up_btn, OS_CHIP_EXT);   /* §2 */
     lv_obj_set_style_bg_color(s_up_btn, lv_color_hex(0x21262d), LV_PART_MAIN);
     lv_obj_set_style_radius(s_up_btn, 8, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(s_up_btn, 0, LV_PART_MAIN);
