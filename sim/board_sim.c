@@ -455,3 +455,20 @@ bool board_haptic_available(void) { return false; }
 bool board_haptic_play(board_haptic_t e, uint8_t gain) { (void)e; (void)gain; return false; }
 
 bool board_eth_reset(void) { return true; }
+
+/* ---- Radio power ----
+ *
+ * The simulator has no rails to cut, so these report success and REMEMBER, and
+ * the remembering is the point: airplane mode's whole job is to leave nothing
+ * transmitting, and a stub that silently returns true would let a regression
+ * there pass unnoticed on the host. board_sim_coproc_powered() lets the story
+ * assert it. */
+static bool s_coproc_powered = true;
+static bool s_lora_asleep;
+
+bool board_coproc_power(bool on)   { s_coproc_powered = on;    return true; }
+bool board_lora_sleep(bool sleep)  { s_lora_asleep = sleep;    return true; }
+bool board_prepare_power_off(void) { return true; }
+
+bool board_sim_coproc_powered(void) { return s_coproc_powered; }
+bool board_sim_lora_asleep(void)    { return s_lora_asleep; }

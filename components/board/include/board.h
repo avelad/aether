@@ -295,6 +295,32 @@ bool board_haptic_play(board_haptic_t effect, uint8_t gain);
  * false if unavailable. */
 bool board_eth_reset(void);
 
+/* ---- Radio power ----
+ *
+ * AIRPLANE MODE HAS TO REACH THE HARDWARE. Until now it wrote a preference and
+ * nothing else: every transmitter stayed powered, and the only thing that
+ * changed was whether our own code chose to talk to them. That is a mode that
+ * looks like airplane mode to a reader of the settings screen and not to a
+ * radio.
+ *
+ * TWO CHIPS, ONE NAME. The base board's co-processor is an ESP32-C6 and the
+ * AIR's is an ESP32-C5 — `SetEsp32c6PowerEnabled` and `SetEsp32c5PowerEnabled`
+ * in the driver — which is exactly the difference this layer exists to absorb.
+ *
+ * `on == false` cuts the rail. Everything the co-processor was doing stops, and
+ * whoever turns it back on is starting a chip from cold: it reboots, and the
+ * link has to be brought up again. That is the honest cost of the mode. */
+bool board_coproc_power(bool on);
+
+/* LoRa to sleep and back. Its configuration survives — the driver documents the
+ * SX1262's sleep as warm, keeping the RF settings — so this is cheap both ways,
+ * unlike the co-processor above. Returns false where there is no LoRa. */
+bool board_lora_sleep(bool sleep);
+
+/* Everything the driver wants done before the power button cuts the rails.
+ * Safe to call more than once. */
+bool board_prepare_power_off(void);
+
 #ifdef __cplusplus
 }
 #endif

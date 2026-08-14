@@ -1,5 +1,6 @@
 #include "os_svc.h"
 
+#include "board.h"
 #include "nvs.h"
 
 bool os_svc_enabled(const char *key, bool dflt)
@@ -61,6 +62,41 @@ bool os_radio_any(uint32_t mask)
     return false;
 }
 
+/* THE ONE PLACE THAT TOUCHES THE RAILS.
+ *
+ * Everything above this line is a preference in NVS; this is what makes the
+ * preference true of the hardware. It is a single function on purpose: three
+ * callers each remembering to cut power is three chances to forget, and the
+ * one that forgets is the one that leaves a transmitter running inside a mode
+ * called airplane.
+ *
+ * Called after every change rather than being folded into each branch, so the
+ * rule is "the rails follow the preferences" and not a list of special cases.
+ *
+ * THE CO-PROCESSOR IS NOT FREE TO CYCLE. Cutting its rail reboots the chip, so
+ * this only moves it when the answer actually changes -- os_svc_set_enabled()
+ * is called on paths that often set what was already set. */
+static int s_coproc_applied = -1;   /* -1 = never applied */
+static int s_lora_applied   = -1;
+
+static void rails_follow(void)
+{
+
+    const bool want_coproc = os_radio_any(OS_RADIO_C6);
+    const bool want_lora   = os_radio_on(OS_RADIO_MESH);
+
+    if ((int)want_coproc != s_coproc_applied) {
+        board_coproc_power(want_coproc);
+        s_coproc_applied = want_coproc;
+    }
+    /* Sleep, not power: the radio keeps its configuration and comes back
+     * without being reprogrammed. Airplane mode wants it silent, not gone. */
+    if ((int)want_lora != s_lora_applied) {
+        board_lora_sleep(!want_lora);
+        s_lora_applied = want_lora;
+    }
+}
+
 void os_radio_set(os_radio_t r, bool on)
 {
     const char *k = radio_key(r);
@@ -82,6 +118,7 @@ void os_radio_set(os_radio_t r, bool on)
     } else if ((uint32_t)r & OS_RADIO_HOSTED) {
         os_svc_set_enabled(OS_SVC_RID, false);
     }
+    rails_follow();
 }
 
 bool os_airplane(void) { return os_svc_enabled("airplane", false); }
@@ -103,4 +140,24 @@ void os_airplane_set(bool on)
     os_svc_set_enabled(radio_key(OS_RADIO_WIFI), false);
     os_svc_set_enabled(radio_key(OS_RADIO_BT), false);
     os_svc_set_enabled(OS_SVC_MESH, false);
+
+    /* AND CUT THE RAILS. Without this line the mode was a note to ourselves:
+     * the C6 stayed powered and transmitting whatever it had been asked for
+     * before, and only our own code politely stopped talking to it. */
+    rails_follow();
+}
+
+void os_radio_apply(void)
+{
+    /* AFTER A REBOOT NOTHING HAS BEEN APPLIED. The preferences survive in NVS
+     * and the hardware does not: a device that was left in airplane mode comes
+     * back with its co-processor powered, because power-on is the rail's
+     * default and nobody had told it otherwise. rails_follow() only acts on a
+     * CHANGE, so without this the first reconcile never happens.
+     *
+     * Forgetting what was applied is the whole point — it turns the next
+     * rails_follow() into an unconditional write. */
+    s_coproc_applied = -1;
+    s_lora_applied = -1;
+    rails_follow();
 }

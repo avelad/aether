@@ -200,15 +200,35 @@ static inline bool panel_is_hi8561(Driver &d)
 }
 #endif
 
+/* The touch read, against cpp_bus_driver's rewritten touch API (b080f64).
+ *
+ * `TouchPoint` and `GetSingleTouchPoint()` are gone; both controllers now share
+ * one `TouchFrame` and return a `TouchReadStatus`. ReadPrimaryTouch() is the
+ * cheap path -- it transfers only the bytes a single-pointer UI needs and skips
+ * the full report checksum -- which is exactly what this is.
+ *
+ * ID ZERO IS NOT A TOUCH. The new header reserves contact id 0 for an EDGE
+ * EVENT carrying no coordinates, so a frame can arrive with contact_count > 0
+ * and nothing to point at. Reading contacts[0].x without checking would put the
+ * cursor at (0,0) -- the top-left corner, where the status bar is -- every time
+ * a palm brushed the bezel. */
 template <typename Touch>
 static bool read_touch_point(Touch *touch, int *x, int *y)
 {
     if (touch == nullptr) return false;
-    typename Touch::TouchPoint tp;
-    if (!touch->GetSingleTouchPoint(tp) || tp.info.empty()) return false;
-    *x = tp.info[0].x;
-    *y = tp.info[0].y;
-    return true;
+
+    cpp_bus_driver::TouchFrame frame;
+    if (touch->ReadPrimaryTouch(&frame) != cpp_bus_driver::TouchReadStatus::kSuccess)
+        return false;
+    if (frame.contact_count == 0) return false;
+
+    for (uint8_t i = 0; i < frame.contact_count && i < frame.contacts.size(); i++) {
+        if (frame.contacts[i].id == 0) continue;   /* an edge event, not a finger */
+        *x = frame.contacts[i].x;
+        *y = frame.contacts[i].y;
+        return true;
+    }
+    return false;
 }
 
 extern "C" int board_screen_bpp(void)
@@ -255,7 +275,16 @@ extern "C" void board_backlight_on(void)
     }
 #endif
     if (d.chip().hi8561_backlight) {
-        d.chip().hi8561_backlight->StartGradientTime(100, 500);
+        /* The LEDC wrapper was redesigned (cpp_bus_driver e1255cc): duty is now
+         * a value/scale ratio rather than a 0..100 integer, and the fade says
+         * whether it blocks. kNoWait, because this runs on the UI task during
+         * boot and half a second of blocking there is half a second of nothing
+         * on screen. */
+        cpp_bus_driver::Pwm::DutyCycle full;
+        full.value = 100;
+        full.scale = 100;
+        d.chip().hi8561_backlight->FadeTo(
+            full, 500, cpp_bus_driver::Pwm::FadeMode::kNoWait);
     }
 }
 
@@ -943,4 +972,36 @@ extern "C" bool board_haptic_play(board_haptic_t effect, uint8_t gain)
     (void)effect; (void)gain;
     return false;
 #endif
+}
+
+/* ---- Radio power -------------------------------------------------------- */
+
+extern "C" bool board_coproc_power(bool on)
+{
+    auto &d = Driver::GetInstance();
+#if BOARD_IS_BASE
+    return d.SetEsp32c6PowerEnabled(on);
+#else
+    return d.SetEsp32c5PowerEnabled(on);
+#endif
+}
+
+extern "C" bool board_lora_sleep(bool sleep)
+{
+    auto &d = Driver::GetInstance();
+#if BOARD_IS_BASE
+    /* SetRadioOperatingMode() covers whichever radio this board was populated
+     * with, which is the point of asking the driver rather than the chip: the
+     * base board ships with an SX1262 and the schematic allows others. */
+    using Mode = Driver::RadioOperatingMode;
+    return d.SetRadioOperatingMode(sleep ? Mode::kSleep : Mode::kStandby);
+#else
+    using Mode = Driver::Lr1121OperatingMode;
+    return d.SetLr1121OperatingMode(sleep ? Mode::kSleep : Mode::kStandby);
+#endif
+}
+
+extern "C" bool board_prepare_power_off(void)
+{
+    return Driver::GetInstance().PrepareForPowerOff();
 }

@@ -8,6 +8,21 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <stdbool.h>
+
+/* THE RAILS, AS THE HOST CAN SEE THEM.
+ *
+ * os_svc now calls into board to cut the co-processor and sleep LoRa, which is
+ * what makes airplane mode true of the hardware rather than true of NVS. These
+ * record what they were told so the rule can be asserted here — fast, and
+ * without a simulator. */
+static int g_coproc_calls, g_lora_calls;
+static bool g_coproc_on = true, g_lora_asleep;
+
+bool board_coproc_power(bool on)  { g_coproc_on = on;  g_coproc_calls++; return true; }
+bool board_lora_sleep(bool sleep) { g_lora_asleep = sleep; g_lora_calls++; return true; }
+
+
 #include "os_svc.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -118,6 +133,33 @@ static void test_any_mask(void)
     CHECK(!os_radio_any(0), "an empty mask matches nothing");
 }
 
+/* Airplane mode against the hardware, not against the preference. */
+static void test_airplane_cuts_the_rails(void)
+{
+    reset();
+    g_coproc_on = true; g_lora_asleep = false;
+    g_coproc_calls = g_lora_calls = 0;
+
+    os_radio_apply();          /* as startup does, from a known-nothing state */
+    os_radio_set(OS_RADIO_RID, true);
+    CHECK(g_coproc_on, "a radio on powers the co-processor");
+
+    os_airplane_set(true);
+    CHECK(!g_coproc_on, "airplane mode cuts the co-processor rail");
+    CHECK(g_lora_asleep, "...and sleeps LoRa rather than cutting it");
+
+    /* THE RAIL IS NOT FREE TO CYCLE: powering the co-processor down and up
+     * reboots it and drops the link, so a settings screen that writes the same
+     * preference twice must not bounce it. */
+    int before = g_coproc_calls;
+    os_airplane_set(true);
+    CHECK(g_coproc_calls == before, "setting the same mode twice does not cycle the rail");
+
+    os_radio_set(OS_RADIO_WIFI, true);
+    CHECK(g_coproc_on, "asking for Wi-Fi powers it again");
+    CHECK(g_lora_asleep, "...and does not wake LoRa, which was not asked for");
+}
+
 int main(void)
 {
     printf("os_svc host tests\n");
@@ -127,6 +169,7 @@ int main(void)
     test_c6_is_one_chip();
     test_mesh_is_a_different_chip();
     test_airplane();
+    test_airplane_cuts_the_rails();
     test_any_mask();
     reset();
     if (fails) { printf("%d FAILED\n", fails); return 1; }

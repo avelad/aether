@@ -129,7 +129,7 @@ cc -std=c11 -Wall -Wextra -O1 \
 /tmp/aether_trk_test
 
 cc -std=c11 -Wall -Wextra -O1 \
-   -I components/os_svc/include -I sim/shims -I sim \
+   -I components/os_svc/include -I components/board/include -I sim/shims -I sim \
    test/host/test_os_svc.c components/os_svc/os_svc.c sim/shims/nvs_shim.c \
    -o /tmp/aether_svc_test
 

@@ -149,6 +149,15 @@ void app_main(void)
         return;
     }
 
+    /* MAKE THE RAILS AGREE WITH WHAT WAS SAVED, before anything can transmit.
+     *
+     * The preferences live in NVS and survive a reboot; the rails do not. A
+     * device left in airplane mode came back with its co-processor powered,
+     * because power-on is what the rail does by default and nothing had told it
+     * otherwise. Here, immediately after board_init() and before any service
+     * starts. */
+    os_radio_apply();
+
     const board_info_t *bi = board_info();
     ESP_LOGI(TAG, "Aether on %s (%s) — %dx%d  kbd=%s mic=%s sd=%s bat=%d%%",
              bi->model, bi->target == BOARD_TARGET_T_DISPLAY_P4 ? "base" : "AIR",

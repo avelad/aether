@@ -89,6 +89,12 @@ bool os_radio_any(uint32_t mask);
 bool os_airplane(void);
 void os_airplane_set(bool on);
 
+/* Make the hardware agree with the preferences. Call once at startup, after
+ * board_init(): NVS survives a reboot and the rails do not, so a device left in
+ * airplane mode otherwise comes back with its co-processor powered. Every
+ * os_radio_set() and os_airplane_set() reconciles on its own from then on. */
+void os_radio_apply(void);
+
 /* The unwanted-tracker watch. On by default: it is receive-only and its whole
  * value is being on when you did not think to switch it on. */
 #define OS_SVC_TRACKERS      "trk"

@@ -58,8 +58,12 @@
 #include "svc_trackers.h"
 
 void os_ui_sim_pump(void);
+/* What the board stub was told; see sim/board_sim.c. */
+bool board_sim_coproc_powered(void);
+bool board_sim_lora_asleep(void);
 void os_ui_sim_touch(int32_t x, int32_t y, bool pressed);
 bool os_ui_sim_screenshot(const char *path);
+#include "os_svc.h"
 #include "svc_alarms.h"
 #include "svc_gnss.h"
 #include "svc_net.h"
@@ -1111,6 +1115,33 @@ static int run_story(void)
     /* The tracker watch rides the same scan; the rule itself is host-tested,
      * so what matters here is only that something is driving it. */
     step("the tracker watch is running", svc_trackers_count() == 1);
+
+    /* AIRPLANE MODE, AGAINST THE RAILS AND NOT AGAINST THE PREFERENCE.
+     *
+     * It used to write four NVS keys and stop, so the C6 stayed powered and
+     * carried on doing whatever it had last been asked for — the mode was a
+     * note to ourselves. The stub records what board_coproc_power() was told,
+     * which is the only way a host build can tell "we cut it" from "we meant
+     * to". Both directions, because the interesting failure is not that it
+     * never switches off but that it never switches back on. */
+    os_radio_set(OS_RADIO_RID, true);
+    settle(60);
+    step("a radio on powers the co-processor", board_sim_coproc_powered());
+
+    os_airplane_set(true);
+    settle(60);
+    step("airplane mode cuts the co-processor", !board_sim_coproc_powered());
+    step("...and puts LoRa to sleep rather than cutting it",
+         board_sim_lora_asleep());
+    step("...and every transmitter preference is off",
+         !os_radio_on(OS_RADIO_RID) && !os_radio_on(OS_RADIO_WIFI) &&
+         !os_radio_on(OS_RADIO_BT) && !os_radio_on(OS_RADIO_MESH));
+
+    /* GNSS receives and emits nothing, so it is untouched — the reason the mode
+     * is useful on a plane at all, where Maps and Compass are what you want. */
+    os_radio_set(OS_RADIO_RID, true);
+    settle(60);
+    step("switching a radio back on powers it again", board_sim_coproc_powered());
 
     printf("story: %s\n", s_story_fail ? "FAILED" : "all steps passed");
     return s_story_fail ? 1 : 0;
