@@ -401,6 +401,38 @@ real size. The only honest check is the number.
 Everything above is a number an app has to hit. This part is the other half of
 the same problem: **which of these things should an app be building at all?**
 
+
+### `--audit-fonts` checks two more things, and one of them nearly did not
+
+**Clipping, in every language.** `--smoke` reports labels wider than their box,
+but only in whatever language the device is set to — one of six, and never the
+longest. German's compounds are what overflow. `--audit-fonts` already opens
+every app in every language, so the check costs nothing there and now runs in
+all six.
+
+**Text off the side of the panel**, which is the check that actually bites.
+Comparing a label to its parent turned out to be far weaker than it reads: most
+parents are `LV_SIZE_CONTENT`, so a label that grows simply takes its parent
+with it, off the edge, and the comparison stays happy. Setting the theme to
+32 px — which visibly ruins screens — produced **zero** findings from it.
+
+> This matters beyond the check, because "smoke reports zero clipped labels" had
+> been offered several times in this document as evidence that a type change was
+> safe. It was weaker evidence than it sounded.
+
+The new one asks the question that cannot be argued with: is the ink inside the
+display? **Its negative control took three attempts and each failure was the
+same mistake** — an exception broad enough to excuse everything:
+
+1. Excusing anything with `GESTURE_BUBBLE` cleared, meaning to spare Maps' pan
+   surface. That is most of the OS.
+2. Excusing any scrollable ancestor — and LVGL's default `scroll_dir` is
+   `LV_DIR_ALL`, so *almost every container* qualified.
+3. Excusing an ancestor with **real horizontal content to scroll to**, which is
+   what a horizontal scroller actually has. This one fires.
+
+A label parked at x = -400 is invisible to the first two and reported by the
+third. Without that control all three would have shipped as "zero findings".
 ## 10. The bar for extracting a component
 
 This codebase has done it twice, and both times for the same reason.

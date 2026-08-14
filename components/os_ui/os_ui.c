@@ -175,12 +175,28 @@ esp_err_t os_ui_init(void)
      * lv_font_get_glyph_dsc() walks the fallback chain for any codepoint the
      * primary face lacks. See components/emoji. */
     aether_font_16.fallback = emoji_font_text();
+    aether_font_20.fallback = emoji_font_text();
+    aether_font_26.fallback = emoji_font_text();
+    aether_font_32.fallback = emoji_font_text();
     /* Big readouts carry a deliberate subset of glyphs; falling back to the
      * UI face means an unexpected character is small rather than a box. */
     aether_display_48.fallback = &aether_font_16;
     lv_theme_t *theme = lv_theme_default_init(
         s_display, lv_palette_main(LV_PALETTE_BLUE),
-        lv_palette_main(LV_PALETTE_RED), true, &aether_font_16);
+        /* §7's `body` IS THE DEFAULT NOW, not a size screens opt into.
+         *
+         * Twenty-two screens were audited and the same defect came back from
+         * each: a control grown for a finger with 16 px text still in it. The
+         * ones that mattered were fixed by hand, and the tail — an Alarms
+         * banner, a GPS readout, a Remote ID hint — would have been chased one
+         * label at a time forever.
+         *
+         * A type scale that every screen has to opt into is not a scale, it is
+         * a suggestion. This is the opt-out: anything that pins its own font
+         * keeps it, and everything else reads at the size the document asked
+         * for. What it costs is measured rather than assumed — `--smoke`
+         * reports every label wider than its box, in six languages. */
+        lv_palette_main(LV_PALETTE_RED), true, &aether_font_26);
     lv_display_set_theme(s_display, theme);
 
     lv_indev_t *indev = lv_indev_create();

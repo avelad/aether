@@ -171,6 +171,67 @@ static void check_clipping(lv_obj_t *o, const char *app)
         check_clipping(lv_obj_get_child(o, i), app);
 }
 
+/* TEXT THAT RUNS OFF THE SCREEN.
+ *
+ * check_clipping() compares a label with its PARENT, and that turned out to be
+ * a much weaker test than it reads as: most parents are LV_SIZE_CONTENT, so a
+ * label that grows simply makes its parent grow with it — off the edge of the
+ * panel, where the check is still perfectly happy. Setting the theme font to
+ * 32 px, which visibly breaks screens, produced zero findings from it.
+ *
+ * This one asks the only question that cannot be argued with: is the text
+ * inside the display? A label whose ink starts left of zero or ends past the
+ * panel is unreadable, full stop.
+ *
+ * SCROLLABLE ANCESTORS ARE THE EXCEPTION: a horizontally scrollable container
+ * is supposed to hold more than fits — Home's pager is one — so walk up and let
+ * that through.
+ *
+ * THE FIRST VERSION ALSO EXCUSED ANYTHING WITH GESTURE_BUBBLE CLEARED, meaning
+ * to spare Maps' pan surface, and that clause was so broad it excused the whole
+ * OS: a label parked at x = -400 produced no finding at all. The negative
+ * control caught it. Maps' tiles are not labels, so they were never at risk in
+ * the first place. */
+static int s_offscreen;
+
+static bool scrolls_horizontally(lv_obj_t *o)
+{
+    for (lv_obj_t *p = o; p != NULL; p = lv_obj_get_parent(p)) {
+        /* Scrollable is not enough: LVGL's default scroll_dir is LV_DIR_ALL,
+         * and almost every container is scrollable, so testing the FLAG excused
+         * the entire OS — the negative control's label at x = -400 produced
+         * nothing. What matters is whether there is real content to the side,
+         * which is what a horizontal scroller actually has. */
+        if (lv_obj_has_flag(p, LV_OBJ_FLAG_SCROLLABLE) &&
+            (lv_obj_get_scroll_left(p) > 0 || lv_obj_get_scroll_right(p) > 0))
+            return true;
+    }
+    return false;
+}
+
+static void check_offscreen(lv_obj_t *o, const char *app, const char *lang)
+{
+    if (lv_obj_check_type(o, &lv_label_class) &&
+        !lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) {
+        const char *t = lv_label_get_text(o);
+        if (t && t[0] && !scrolls_horizontally(o)) {
+            lv_area_t a;
+            lv_obj_get_coords(o, &a);
+            int32_t scr = lv_display_get_horizontal_resolution(NULL);
+            /* 2 px of slack for rounding; a real overflow is never that small. */
+            if (a.x1 < -2 || a.x2 > scr + 2) {
+                char txt[40];
+                snprintf(txt, sizeof txt, "%s", t);
+                printf("E offscreen: %-11s %s  x %d..%d of %d: \"%s\"\n",
+                       app, lang, (int)a.x1, (int)a.x2, (int)scr, txt);
+                s_offscreen++;
+            }
+        }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+        check_offscreen(lv_obj_get_child(o, i), app, lang);
+}
+
 /* A row you cannot tap.
  *
  * lv_obj_create() sets LV_OBJ_FLAG_CLICKABLE, and LVGL hit-tests children
@@ -1256,6 +1317,17 @@ int main(int argc, char **argv)
                 for (int f = 0; f < 40; f++) { sim_tick(); usleep(1000); }
                 audit_obj(lv_screen_active(), a->id, LANGS[l]);
                 audit_obj(lv_layer_top(), a->id, LANGS[l]);
+                /* AND IN THIS LANGUAGE. --smoke checks for clipped labels in
+                 * whatever language the device is set to, which is one of six,
+                 * and never the longest: German's compounds are what overflow.
+                 * This loop already opens every app in every language, so the
+                 * check costs nothing here and covers the case that matters.
+                 *
+                 * The type scale is what made it urgent — moving the theme from
+                 * 16 px to 26 reported zero clipped labels, and "zero" meant
+                 * zero in Spanish. */
+                check_clipping(lv_screen_active(), a->id);
+                check_offscreen(lv_screen_active(), a->id, LANGS[l]);
             }
             /* The shade and its control centre only EXIST while open, so a
              * sweep of lv_layer_top() with them closed sees nothing — which is
@@ -1275,7 +1347,13 @@ int main(int argc, char **argv)
                    : "\nI audit: every string resolves every glyph, and nothing on "
                      "lv_layer_top() draws in LVGL's font (%d bad, %d %d).\n",
                bad, s_audit_bad, s_theme_bad);
-        return bad ? 1 : 0;
+        if (s_clip_bad)
+            printf("E audit: %d label(s) wider than the box they sit in.\n",
+                   s_clip_bad);
+        if (s_offscreen)
+            printf("E audit: %d label(s) run off the side of the panel.\n",
+                   s_offscreen);
+        return (bad || s_clip_bad || s_offscreen) ? 1 : 0;
     }
 
     /* --audit-touch, the mode §9 asks for by name. The same check runs inside
