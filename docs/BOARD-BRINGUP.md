@@ -1,6 +1,6 @@
 # Bring-up: what to do the day the board arrives
 
-Written against the LILYGO driver at `ecba963` / `cpp_bus_driver 24d8e10`, with
+Written against the LILYGO driver at `7d01866` / `cpp_bus_driver 24d8e10`, with
 the API surface read rather than remembered. Every item below names what to
 measure and what would count as a failure, because a bring-up list whose items
 cannot fail is a wish list.
@@ -78,7 +78,7 @@ never make. None is speculative; the signatures are in
 | GNSS | always on | `SetL76kSleep(bool)` | airplane mode leaves GNSS running *by design*; nothing sleeps it when the screen is off and no app wants a fix |
 | IMU | always on | `SetIcm20948Sleep(bool)` | only Compass and Level read it |
 | Audio | I2S enable/disable | `SetEs8311OperatingMode(kSleep/kPlayback/kCapture)` | we stop the I2S channel and leave the ADC, DAC and analogue bias powered after every recording |
-| Power off | — | `PrepareForPowerOff()` | `board_prepare_power_off()` exists and **nothing calls it** |
+| Power off | — | `PrepareDriversForPowerOff()` | `board_prepare_power_off()` exists and **nothing calls it** |
 | Boot | `Init(kSync)` | `Init(kAsync)` | serialises every peripheral bring-up; worth timing both |
 | Logs | — | runtime log levels (`80e74fc`) | turn the driver's chatter down in a release build without recompiling |
 
@@ -144,7 +144,7 @@ changed their minds, before we choose.
 1. §1's two measurements. Both can invalidate a design decision, and finding
    that out after building on top of it is the expensive path.
 2. Airplane mode against a real rail (§2).
-3. `PrepareForPowerOff()` on the power button — the smallest item here, and the
+3. `board_prepare_power_off()` on the power button — the smallest item here, and the
    one whose absence risks a corrupt card.
 4. The sleep calls in §3, cheapest first, each with a current measurement either
    side. **A power change nobody measured is a power change nobody made.**
