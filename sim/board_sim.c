@@ -390,6 +390,7 @@ bool board_battery_read(board_battery_t *out)
     out->health = 98;
     out->cycles = 12;
     out->charging = false;
+    out->external = false;
     out->full = false;
     out->minutes_left = 214;
     return true;

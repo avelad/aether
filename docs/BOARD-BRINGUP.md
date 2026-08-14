@@ -24,14 +24,26 @@ Count packets received on each with the other idle, then with the other active.
 
 **Does `board_screen_off(true)` cut the backlight, or only the panel?** We call
 `hi8561->SetScreenOff()`, which blanks the display. The backlight is a separate
-PWM object and we never stop it — `board_set_brightness()` is the only thing
-that touches its duty. If the LED string stays lit behind a black panel, the
-screen-off timeout saves almost nothing, which is the single largest battery
-draw on the device.
+PWM object and nothing stops it. If the LED string stays lit behind a black
+panel, the screen-off timeout saves almost nothing, on the single largest draw
+the device has.
 
 *Measure:* current draw with the screen on, after the auto-off timeout, and with
 `hi8561_backlight->DisableOutput()` called by hand.
 *Fails if* the second and third differ.
+
+> **Half of this one is already answered, and it was a bug.** Both panels answer
+> `SetBrightness()` by writing DCS `WRDISBV` — right for an AMOLED, which emits
+> its own light, and meaningless on a TFT whose light comes from an LED string
+> the panel does not drive. **The brightness slider was writing to the wrong
+> chip**, and the backlight sat wherever the boot fade left it: 100 %.
+>
+> Found by reading LILYGO's own application, `lilygobox-espidf`, which drives
+> this panel through the PWM and not through the panel command. It is fixed
+> here, with their quadratic map (perceived brightness goes as roughly the
+> square root of luminance, so a linear duty wastes the bottom of the slider)
+> and their 10 % floor. **Still needs the board to confirm the slider now moves
+> anything.**
 
 ---
 
@@ -93,7 +105,41 @@ the simulator can reproduce.
 
 ---
 
-## 5. The order to do them in
+## 5. What LILYGO's own application does that we do not
+
+`lilygobox-espidf` runs on this driver, and its recent history is a list of
+problems we have not hit yet because we have no board. Read as evidence, not as
+a shopping list.
+
+**Power-off charging.** `db6d89c` boots into a minimal charging screen when the
+device is plugged in while off — five seconds of display at 30 % brightness,
+then dark. This is what the driver's new `InitMinimal()` (`7d01866`) exists for:
+it brings up the expander, the power path, the regulator and the gauge, and
+nothing else. **We have no story for a device that is plugged in while off**, and
+right now that state does nothing at all.
+
+**Restart is not power-off.** `6e39211` — a restart must not run the power-off
+sequence, because dropping the rails and coming straight back is a slower, more
+fragile reboot than `esp_restart()`. Worth knowing before wiring
+`board_prepare_power_off()` to anything.
+
+**Double-tap to wake**, with real numbers: `ea92927` uses a 350 ms maximum tap,
+550 ms between taps, and a 100 px radius. Our power button is the only way in;
+the new touch API exposes both a gesture field and `SetGestureWakeEnabled()`.
+
+**The charging indicator, twice.** `56d657d` and `0c78da4` both fix the same
+class of bug on the AIR's AXP517: the charging status went false the moment the
+battery reported full, so a device sitting on a cable at 100 % stopped saying
+so. **We had the same defect** — `charging` was `!discharging && !full_charged`,
+which is literally correct and not what any screen wants. There is now an
+`external` field, and Settings uses it; the time estimate no longer counts down
+to empty while plugged in.
+
+**Touch failure, both ways.** `9d74c11` made the AIR *tolerate* a failed touch
+init; `a07d5da`, later, made it *block startup* on one. Worth knowing that they
+changed their minds, before we choose.
+
+## 6. The order to do them in
 
 1. §1's two measurements. Both can invalidate a design decision, and finding
    that out after building on top of it is the expensive path.
@@ -102,3 +148,5 @@ the simulator can reproduce.
    one whose absence risks a corrupt card.
 4. The sleep calls in §3, cheapest first, each with a current measurement either
    side. **A power change nobody measured is a power change nobody made.**
+5. Then §5's list, in the order it is written: power-off charging is the one
+   with a user-visible hole behind it.

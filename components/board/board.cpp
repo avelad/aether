@@ -90,16 +90,52 @@ extern "C" esp_lcd_panel_handle_t board_display_panel(void)
 extern "C" esp_err_t board_set_brightness(uint8_t percent)
 {
     if (percent > 100) percent = 100;
-    const uint8_t level = static_cast<uint8_t>((int)percent * 255 / 100);
     auto &d = Driver::GetInstance();
+
 #if BOARD_IS_BASE
     if (d.screen_type() !=
         lilygo_device_driver::t_display_p4::device::ScreenType::kHi8561) {
+        /* AMOLED: the panel IS the light source, so the DCS brightness command
+         * is the right and only control. */
+        const uint8_t level = static_cast<uint8_t>((int)percent * 255 / 100);
         if (d.chip().rm69a10) { d.chip().rm69a10->SetBrightness(level); return ESP_OK; }
         return ESP_ERR_INVALID_STATE;
     }
 #endif
-    if (d.chip().hi8561) { d.chip().hi8561->SetBrightness(level); return ESP_OK; }
+
+    /* TFT: THE PANEL COMMAND IS THE WRONG KNOB.
+     *
+     * Both panels answer SetBrightness by writing DCS WRDISBV (0x51), which on
+     * an AMOLED sets emission and on a TFT asks the panel to dim a backlight it
+     * does not drive. The HI8561's light comes from an LED string on a separate
+     * PWM -- `hi8561_backlight` -- which this code was leaving wherever the
+     * boot fade put it: 100 %.
+     *
+     * LILYGO's own reference application drives this panel through that PWM and
+     * not through the panel command, which is the evidence that decided it.
+     *
+     * THE MAP IS QUADRATIC, and that is not decoration. Perceived brightness is
+     * roughly the square root of luminance, so a linear duty makes the bottom
+     * of the slider useless and the top indistinguishable. Squaring the input
+     * spreads the useful range across the travel. Same shape LILYGO uses.
+     *
+     * The 10 % floor is theirs too, and it is a safety rather than a taste: a
+     * backlight at 1 % on this panel is a screen you cannot read to find the
+     * slider you just moved. */
+    if (d.chip().hi8561_backlight) {
+        static constexpr uint32_t kScale = 1000;
+        static constexpr uint32_t kFloorPercent = 10;
+
+        uint32_t p = percent;
+        if (p > 0 && p < kFloorPercent) p = kFloorPercent;
+
+        cpp_bus_driver::Pwm::DutyCycle duty;
+        duty.scale = kScale;
+        /* value = p^2 * scale / 100^2, rounded rather than truncated. */
+        duty.value = (p * p * kScale + (100u * 100u) / 2) / (100u * 100u);
+        d.chip().hi8561_backlight->SetDuty(duty);
+        return ESP_OK;
+    }
     return ESP_ERR_INVALID_STATE;
 }
 
@@ -170,13 +206,26 @@ extern "C" bool board_battery_read(board_battery_t *out)
 
     out->present = st.flag.battery_present;
     out->full = st.flag.full_charged;
+    /* DSG clear means the pack is not supplying the system, which is true both
+     * while charging AND while sitting full on a cable. `charging` keeps its
+     * narrow meaning -- current going IN -- and `external` is the one the UI
+     * actually wants. LILYGO hit this on the AIR's AXP517 and fixed it twice
+     * (56d657d, 0c78da4): the charging indicator vanished the moment the
+     * battery reported full, with the cable still in. */
+    out->external = !st.flag.discharging;
     out->charging = !st.flag.discharging && !st.flag.full_charged;
     out->percent = static_cast<int>(g.GetStatusOfCharge());
     out->health = static_cast<int>(g.GetStatusOfHealth());
     out->cycles = static_cast<int>(g.GetCycleCount());
 
-    uint16_t mins = out->charging ? g.GetTimeToFull() : g.GetTimeToEmpty();
-    out->minutes_left = (mins == 0xFFFF) ? -1 : static_cast<int>(mins);
+    /* And no estimate at all on a charger at 100 %: this asked the gauge for a
+     * time-to-EMPTY, which is a countdown to nothing while the cable is in. */
+    if (out->external && out->full) {
+        out->minutes_left = -1;
+    } else {
+        uint16_t mins = out->charging ? g.GetTimeToFull() : g.GetTimeToEmpty();
+        out->minutes_left = (mins == 0xFFFF) ? -1 : static_cast<int>(mins);
+    }
     return true;
 #else
     return false;
@@ -1003,5 +1052,12 @@ extern "C" bool board_lora_sleep(bool sleep)
 
 extern "C" bool board_prepare_power_off(void)
 {
-    return Driver::GetInstance().PrepareForPowerOff();
+    /* Renamed in 7d01866, which also gave it teeth: it now deinitialises the
+     * backlight, touch, screen, haptics, codec, IMU, GNSS and radio, cuts the
+     * camera, co-processor and Ethernet rails, unmounts the card, and drives
+     * every reset and enable line to a safe level before dropping LDO 3 and 4.
+     * That last part is why this belongs on the power button rather than being
+     * left to the rails going away on their own -- an unmounted card is a card
+     * that survives. */
+    return Driver::GetInstance().PrepareDriversForPowerOff();
 }

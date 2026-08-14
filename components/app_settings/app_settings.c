@@ -819,14 +819,19 @@ static void battery_detail(lv_obj_t *root)
     }
 
     char v[40];
-    const char *status = b.full ? settings_d(D_FULL) : (b.charging ? settings_d(D_CHARGING) : settings_d(D_DISCHARGING));
+    /* `external`, not `charging`: a pack sitting full on a cable reports neither
+     * discharging nor charging, and calling that "discharging" is how a device
+     * on a charger tells you it is running down. */
+    const char *status = b.full ? settings_d(D_FULL)
+                       : (b.external ? settings_d(D_CHARGING)
+                                     : settings_d(D_DISCHARGING));
     settings_info_row(c, settings_d(D_BAT_STATUS), status);
 
     snprintf(v, sizeof(v), "%d%%", b.percent);
     settings_info_row(c, settings_d(D_LEVEL), v);
 
     fmt_minutes(b.minutes_left, v, sizeof(v));
-    settings_info_row(c, b.charging ? settings_d(D_TOFULL) : settings_d(D_TOEMPTY), v);
+    settings_info_row(c, b.external ? settings_d(D_TOFULL) : settings_d(D_TOEMPTY), v);
 
     if (b.health >= 0) { snprintf(v, sizeof(v), "%d%%", b.health); settings_info_row(c, settings_d(D_HEALTH), v); }
     if (b.cycles >= 0) { snprintf(v, sizeof(v), "%d", b.cycles);   settings_info_row(c, settings_d(D_CYCLES), v); }

@@ -52,7 +52,12 @@ const board_info_t *board_info(void);
  * Phase 0 draws to it directly; Phase 1 (os_ui) wraps it in LVGL. */
 esp_lcd_panel_handle_t board_display_panel(void);
 
-/* Screen brightness 0..100 (panel SetBrightness command on both HI8561/RM69A10). */
+/* Screen brightness 0..100.
+ *
+ * TWO PANELS, TWO MECHANISMS. The AMOLED emits its own light, so this is the
+ * panel's DCS brightness. The TFT's light is an LED string on a separate PWM,
+ * and the panel command does not reach it — see board.cpp. The mapping is
+ * quadratic on the TFT because perceived brightness is not linear in duty. */
 esp_err_t board_set_brightness(uint8_t percent);
 
 /* Turn the display off (pixels off, low power) or back on. Touch still works,
@@ -217,7 +222,10 @@ typedef struct {
     int  percent;       /* state of charge %, -1 if unavailable               */
     int  health;        /* state of health %, -1 if unavailable               */
     int  cycles;        /* charge cycle count, -1 if unavailable              */
-    bool charging;      /* current is flowing into the battery                */
+    bool charging;      /* current is flowing INTO the battery                */
+    bool external;      /* running on external power — true while charging AND */
+                        /* while sitting full on a cable, which `charging` is  */
+                        /* not. The UI wants this one.                        */
     bool full;          /* fully charged                                      */
     int  minutes_left;  /* time-to-full when charging, else time-to-empty;    */
                         /* -1 if the gauge can't estimate it yet              */
