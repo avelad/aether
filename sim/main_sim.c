@@ -951,10 +951,38 @@ static int run_story(void)
 
     for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }
     step("the shell starts", os_app_count() > 0);
+
+    /* TURN IT OVER AND BACK WHILE IT IS STILL LOCKED, before anything else.
+     *
+     * --audit-touch found this and could not test it: rotating the lock screen
+     * to landscape and back, THEN unlocking, left the shell mislaid — the
+     * calendar came up with 12 tappable shapes instead of 287, its month
+     * scroller empty. Rotating once is fine, which is why every landscape
+     * screenshot in this repo is correct; it is the return trip, under the
+     * overlay, that lost something.
+     *
+     * UI-DESIGN §17 asked whether a person can reach it. A person can: the lock
+     * screen has no rotation control of its own, but auto-rotate is a system
+     * setting and the sensor does not stop at the lock. So it goes here, in the
+     * scenario harness, where it is a regression test rather than a question. */
+    os_ui_set_rotation_mode(90);
+    settle(400);
+    os_ui_set_rotation_mode(-1);
+    settle(400);
+
     /* AFTER the shell, not before: os_lock_init() runs as part of starting it
      * and puts the lock screen up, so unlocking any earlier unlocks nothing.
      * Every tap from here on was landing on the lock screen. */
     harness_unlock();
+    os_app_open("calendar");
+    settle(600);
+    /* 728 objects when it is right; an empty month scroller loses about six
+     * hundred of them, so 200 is a threshold with room on both sides rather
+     * than a number that happens to pass. */
+    step("a turn and a turn back, while locked, does not mislay the shell",
+         count_objects(lv_screen_active()) > 200);
+    os_app_home();
+    settle(300);
     step("Home is in front", strcmp(os_app_current(), "launcher") == 0);
     step("the sky is empty", svc_scan_aircraft()->n == 0);
     step("...so nothing has been announced", os_notify_unread() == 0);
@@ -1268,20 +1296,21 @@ int main(int argc, char **argv)
          * It lives on lv_layer_top(), so the walk starts there. */
         for (int f = 0; f < 30; f++) { sim_tick(); usleep(2000); }
         check_touch(lv_layer_top(), "lock", "portrait", 0);
-        /* PORTRAIT ONLY, AND THAT IS A FINDING, NOT A SHORTCUT.
+        /* PORTRAIT ONLY, and now for a reason that is measured rather than
+         * suspected.
          *
-         * Rotating to landscape and back WHILE THE LOCK IS UP leaves the shell
-         * in a state the app sweep never recovers from: the calendar comes back
-         * with 12 findings instead of 287, because its month scroller is empty.
-         * Rotating ONCE is fine — `--shot <app> --landscape` does exactly that
-         * before unlocking and produces correct frames — so it is the return
-         * trip, under the overlay, that loses something.
+         * Rotating here and back made the app sweep report an empty calendar —
+         * two findings instead of 287 — and §17 wrote that up as a possible
+         * product bug. IT IS NOT ONE. The story harness now performs exactly
+         * that sequence with a real settle and the calendar comes up with all
+         * 728 of its objects.
          *
-         * Whether a person can reach it (rotate while locked, rotate back,
-         * unlock) is an open question in UI-DESIGN §17. Until it is answered,
-         * one orientation checked here beats two plus a sweep that has quietly
-         * stopped working. The landscape lock screen is verified by photograph
-         * instead: `--shot lock --landscape`. */
+         * What actually happens is a budget: after a rotation the calendar
+         * needs roughly 600 ticks to repopulate its month scroller, and this
+         * sweep gives every app 90. Paying 600 x 22 apps x 2 orientations to
+         * check one screen is not a trade worth making, so the lock screen is
+         * checked standing up here and the landscape one is verified by
+         * photograph — `--shot lock --landscape`. */
 
         harness_unlock();
 

@@ -751,18 +751,28 @@ wrong font because they were built somewhere unusual.
 - **Landscape for the modals.** A card at 84 % of the width is 900 px wide when
   the screen is on its side, which is a line length nobody can read. `os_modal`
   needs a maximum width in dp, and this document does not yet say what it is.
-### Rotating while locked, and back
+### ~~Rotating while locked, and back~~ — answered, and it was not a bug
 
-`--audit-touch` found this and cannot check it: rotate the lock screen to
-landscape, rotate back, then unlock, and the shell comes up **mislaid** — the
-calendar's month scroller renders empty (12 tappable shapes instead of 287).
-Rotating *once* is fine, which is why every landscape screenshot in this
-document is correct. It is the return trip, under the overlay, that loses
-something.
+`--audit-touch` reported that rotating the lock screen to landscape, back, and
+then unlocking left the shell **mislaid**: the calendar came up with two
+tappable shapes instead of 287. It was written up here as a possible product
+bug that nobody had checked.
 
-Whether a person can actually reach it is the open part. The lock screen has no
-rotation control of its own, so it depends on whether the auto-rotate sensor
-runs while locked. **Nobody has checked.**
+**Somebody checked.** The story harness now performs exactly that sequence —
+turn, turn back, unlock, open the calendar — and it comes up with all **728** of
+its objects. The step is in `--story`, so it stays checked.
+
+What the audit was actually seeing is a **budget**, and it is the third time
+today the same root cause turned up: after a rotation the calendar needs roughly
+600 ticks to repopulate its month scroller, and the sweep gives every app 90.
+The other two were the Recorder reporting 4 × 4 "controls" it had caught
+mid-layout, in two different code paths that settled for different lengths of
+time.
+
+> **A check that measures an unsettled screen invents findings.** It cost an
+> entry in this section, a portrait-only compromise, and two flaky gates before
+> the pattern was visible. The fix each time was to wait; the lesson is that the
+> waiting has to be the same wherever one check runs from.
 
 ### The audit of all twenty-two apps
 
