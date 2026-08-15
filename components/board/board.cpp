@@ -156,13 +156,29 @@ extern "C" bool board_sd_poll(void)
 {
     static int64_t next_try_us = 0;
 
+    auto &drv = Driver::GetInstance();
+
     if (s_info.sd_mounted) {
         /* No card-detect line: the only cheap symptom of removal is the mount
          * point going away. */
         struct stat st;
         if (stat("/sdcard", &st) != 0) {
             ESP_LOGW(TAG, "microSD went away — unmounting");
-            esp_vfs_fat_sdmmc_unmount();
+            /* THROUGH THE DRIVER, NOT esp_vfs_fat_sdmmc_unmount().
+             *
+             * This used to call the legacy global unmount, which frees the
+             * sdmmc_card_t the driver is still holding in sd_card_ — and the
+             * driver never hears that it happened. Two things then followed:
+             *
+             *   The card's power enable stayed on. DeinitSdmmc() is what raises
+             *   kSdPowerEn, and we were not calling it.
+             *
+             *   RE-INSERTING THE CARD NEVER WORKED AGAIN. InitSdmmc() begins
+             *   with `if (sd_card_ != nullptr && !DeinitSdmmc()) return false;`
+             *   so every retry went straight into unmounting a pointer we had
+             *   already freed — a use-after-free on the happy path of taking a
+             *   card out and putting it back. */
+            drv.DeinitSdmmc();
             s_info.sd_mounted = false;
             next_try_us = esp_timer_get_time() + 1000000;
         }
@@ -173,7 +189,7 @@ extern "C" bool board_sd_poll(void)
     if (now < next_try_us) return false;      /* don't hammer the SDMMC host */
     next_try_us = now + 2000000;              /* retry about every 2 s */
 
-    if (Driver::GetInstance().InitSdmmc("/sdcard")) {
+    if (drv.InitSdmmc("/sdcard")) {
         ESP_LOGI(TAG, "microSD mounted");
         s_info.sd_mounted = true;
     }
@@ -427,6 +443,8 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
     /* The driver brings the codec up at 256x / 44.1k / 16-bit; retune the
      * clock for this track, then open the channel. */
     if (!d.chip().es8311->SetClockReconfig(256, sample_rate)) return false;
+    /* The DAC and the headphone driver, and only those. */
+    d.SetEs8311OperatingMode(Driver::Es8311OperatingMode::kPlayback);
     return d.chip().es8311->SetI2sChannelEnable(true);
 #else
     (void)sample_rate;
@@ -451,6 +469,15 @@ extern "C" void board_audio_play_stop(void)
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
     if (d.chip().es8311) d.chip().es8311->SetI2sChannelEnable(false);
+    /* AND PUT THE CODEC BACK TO SLEEP.
+     *
+     * Stopping the I2S channel stops the DATA; it powers nothing down. The
+     * ES8311's ADC, DAC and analogue bias stayed on after every recording and
+     * every track, drawing continuously on a device whose screen had probably
+     * already timed out. The driver's enum spells the three paths out — kSleep
+     * closes the ADC, the DAC and the bias — and nothing here had ever asked
+     * for it. */
+    d.SetEs8311OperatingMode(Driver::Es8311OperatingMode::kSleep);
 #endif
 }
 
@@ -462,6 +489,8 @@ extern "C" bool board_audio_rec_start(uint32_t sample_rate)
     auto &d = Driver::GetInstance();
     if (!d.chip().es8311) return false;
     if (!d.chip().es8311->SetClockReconfig(256, sample_rate)) return false;
+    /* The PGA and the ADC, and only those. */
+    d.SetEs8311OperatingMode(Driver::Es8311OperatingMode::kCapture);
     return d.chip().es8311->SetI2sChannelEnable(true);
 #else
     (void)sample_rate;
@@ -486,6 +515,15 @@ extern "C" void board_audio_rec_stop(void)
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
     if (d.chip().es8311) d.chip().es8311->SetI2sChannelEnable(false);
+    /* AND PUT THE CODEC BACK TO SLEEP.
+     *
+     * Stopping the I2S channel stops the DATA; it powers nothing down. The
+     * ES8311's ADC, DAC and analogue bias stayed on after every recording and
+     * every track, drawing continuously on a device whose screen had probably
+     * already timed out. The driver's enum spells the three paths out — kSleep
+     * closes the ADC, the DAC and the bias — and nothing here had ever asked
+     * for it. */
+    d.SetEs8311OperatingMode(Driver::Es8311OperatingMode::kSleep);
 #endif
 }
 
@@ -1047,6 +1085,16 @@ extern "C" bool board_lora_sleep(bool sleep)
 #else
     using Mode = Driver::Lr1121OperatingMode;
     return d.SetLr1121OperatingMode(sleep ? Mode::kSleep : Mode::kStandby);
+#endif
+}
+
+extern "C" bool board_imu_sleep(bool sleep)
+{
+#if BOARD_IS_BASE
+    return Driver::GetInstance().SetIcm20948Sleep(sleep);
+#else
+    (void)sleep;
+    return false;
 #endif
 }
 

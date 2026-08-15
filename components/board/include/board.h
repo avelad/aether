@@ -329,6 +329,15 @@ bool board_lora_sleep(bool sleep);
  * Safe to call more than once. */
 bool board_prepare_power_off(void);
 
+/* The IMU to sleep and back.
+ *
+ * It cannot simply be switched off when no app is looking: auto-rotate reads
+ * the accelerometer continuously, from os_ui, whatever is on screen. What it
+ * CAN be is asleep whenever the screen is — a device in a pocket has nothing to
+ * rotate — which is where os_power calls this. Returns false where there is no
+ * IMU. */
+bool board_imu_sleep(bool sleep);
+
 #ifdef __cplusplus
 }
 #endif

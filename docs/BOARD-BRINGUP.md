@@ -72,19 +72,18 @@ Each of these is a call that exists, on a peripheral we already own, that we
 never make. None is speculative; the signatures are in
 `t_display_p4_driver.h`.
 
-| | We do | The driver offers | Why it matters |
-|---|---|---|---|
-| Screen | `SetScreenOff()` | `SetScreenSleep(bool)` | see §1 — off may not be asleep |
-| GNSS | always on | `SetL76kSleep(bool)` | airplane mode leaves GNSS running *by design*; nothing sleeps it when the screen is off and no app wants a fix |
-| IMU | always on | `SetIcm20948Sleep(bool)` | only Compass and Level read it |
-| Audio | I2S enable/disable | `SetEs8311OperatingMode(kSleep/kPlayback/kCapture)` | we stop the I2S channel and leave the ADC, DAC and analogue bias powered after every recording |
-| Power off | — | `PrepareDriversForPowerOff()` | `board_prepare_power_off()` exists and **nothing calls it** |
-| Boot | `Init(kSync)` | `Init(kAsync)` | serialises every peripheral bring-up; worth timing both |
-| Logs | — | runtime log levels (`80e74fc`) | turn the driver's chatter down in a release build without recompiling |
+| | State | Why it matters |
+|---|---|---|
+| Audio | **done** | `SetEs8311OperatingMode()` on all four paths: `kPlayback` when a track starts, `kCapture` when recording, `kSleep` on both stops. Stopping the I2S channel stops the *data* and powers nothing down — the ADC, DAC and analogue bias had been staying on after every track. |
+| IMU | **done** | It follows the screen. It cannot be slept "when no app needs it", because auto-rotate reads the accelerometer from `os_ui` continuously whatever is on screen — but a device in a pocket has nothing to rotate, so `os_power` sleeps it with the display. |
+| GNSS | **already correct** | Checked rather than assumed: `board_gps_stop()` calls `l76k->Sleep(true)` and `svc_gnss` already runs a hold-based power policy. Nothing to do. |
+| Screen | open | `SetScreenSleep(bool)` — see §1: off may not be asleep |
+| Power off | open | `board_prepare_power_off()` exists and nothing calls it, because **there is no power-off UI at all** — see §5 |
+| Boot | open | `Init(kSync)` serialises every peripheral bring-up; `kAsync` is worth timing |
+| Logs | open | runtime log levels (`80e74fc`) — turn the driver's chatter down in a release build |
 
-**The audio one is the most likely to be measurable.** A codec left with its
-bias on is a constant draw, and the Recorder is exactly the app someone leaves
-running.
+*Each of the two done above needs a current measurement either side to be worth
+anything. **A power change nobody measured is a power change nobody made.***
 
 ---
 
@@ -139,6 +138,37 @@ to empty while plugged in.
 init; `a07d5da`, later, made it *block startup* on one. Worth knowing that they
 changed their minds, before we choose.
 
+## 5b. The microSD, and one bug that was already there
+
+**Removal and re-insertion never worked.** `board_sd_poll()` noticed the card go
+away and called `esp_vfs_fat_sdmmc_unmount()` — the legacy global unmount, which
+frees the `sdmmc_card_t` the *driver* is still holding in `sd_card_`, and the
+driver never hears about it. Two things followed:
+
+- The card's power enable stayed on. `DeinitSdmmc()` is what raises
+  `kSdPowerEn`, and we were not calling it.
+- **Every retry then failed.** `InitSdmmc()` opens with
+  `if (sd_card_ != nullptr && !DeinitSdmmc()) return false;`, so each attempt
+  went straight into unmounting a pointer we had already freed — a
+  use-after-free on the ordinary path of taking a card out and putting it back.
+
+Fixed: `board_sd_poll()` unmounts through the driver.
+
+**What is still worth doing here**, in order:
+
+1. **Removal is detected by `stat("/sdcard")`**, and a mount point can survive
+   the card that backs it. The driver mounts with `disk_status_check_enable =
+   true`, so FATFS knows; we are asking the wrong layer. *Measure with a card
+   yanked mid-write.*
+2. **Cutting the co-processor while esp-hosted holds a bus.** LILYGO bumped
+   `esp_hosted` specifically for "SDMMC deinit handling" (`9d05654`). Our
+   airplane mode now cuts the C6's enable line, and when the hosted link exists
+   it will have to be torn down *first* — the card is on SDMMC slot 0 and the
+   C6 on its own interface, but a host driver left waiting on a chip that
+   vanished is the shape of the bug they fixed.
+3. **USB mass storage** (`1d4f883`) — they added flash-drive support and made
+   the menu survive insertion and removal. Files is the app that would want it.
+
 ## 6. The order to do them in
 
 1. §1's two measurements. Both can invalidate a design decision, and finding
@@ -146,7 +176,7 @@ changed their minds, before we choose.
 2. Airplane mode against a real rail (§2).
 3. `board_prepare_power_off()` on the power button — the smallest item here, and the
    one whose absence risks a corrupt card.
-4. The sleep calls in §3, cheapest first, each with a current measurement either
-   side. **A power change nobody measured is a power change nobody made.**
+4. ~~The sleep calls in §3~~ — audio and the IMU are done, GNSS was already
+   right. What remains there is the screen, which §1 has to answer first.
 5. Then §5's list, in the order it is written: power-off charging is the one
    with a user-visible hole behind it.

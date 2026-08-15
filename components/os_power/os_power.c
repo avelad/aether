@@ -56,6 +56,12 @@ static void set_screen(bool on)
     if (on == s_screen_on) return;
     s_screen_on = on;
     board_screen_off(!on);
+    /* THE IMU FOLLOWS THE SCREEN. Auto-rotate reads the accelerometer from
+     * os_ui continuously, whatever is on screen, so the IMU cannot be slept
+     * when "no app needs it" — os_ui always does. What it can be is asleep
+     * whenever the screen is: a device in a pocket has nothing to rotate, and
+     * this was the one sensor running around the clock for no reader. */
+    board_imu_sleep(!on);
     if (on) {
         board_set_brightness((uint8_t)s_brightness);
         if (s_wake_cb != NULL) s_wake_cb();  /* re-lock on wake */

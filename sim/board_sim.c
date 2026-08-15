@@ -473,3 +473,5 @@ bool board_prepare_power_off(void) { return true; }
 
 bool board_sim_coproc_powered(void) { return s_coproc_powered; }
 bool board_sim_lora_asleep(void)    { return s_lora_asleep; }
+
+bool board_imu_sleep(bool sleep) { (void)sleep; return true; }
