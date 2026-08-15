@@ -242,19 +242,24 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
 #
 # Adding a file here needs a line saying why. Anything else is a bug.
 echo "Checking nobody opens the top layer behind os_modal's back…"
+# os_powermenu is the fifth exemption, added 2026-08-15: its "Apagando…" curtain
+# is a FULL SCREEN and not a card over a scrim. A scrim implies a way out, and by
+# the time that screen is up the card is being unmounted and the rails are going
+# — there is nothing to go back to. Same class as the ringing alarm and the lock
+# overlay. Its MENU is an os_modal SHEET like everything else.
 TOP_OFFENDERS=$(grep -rln "lv_obj_create(lv_layer_top())" components 2>/dev/null \
   | grep -vE "components/(os_modal|os_notify|os_input)/" \
-  | grep -vE "components/(app_alarms/app_alarms|app_calculator/app_calculator|app_launcher/app_launcher|os_lock/os_lock)\.c" \
+  | grep -vE "components/(app_alarms/app_alarms|app_calculator/app_calculator|app_launcher/app_launcher|os_lock/os_lock|os_powermenu/os_powermenu)\.c" \
   || true)
 if [ -n "$TOP_OFFENDERS" ]; then
   echo "E layer-top: these build on lv_layer_top() outside the owners and the"
-  echo "  four documented exemptions:"
+  echo "  five documented exemptions:"
   echo "$TOP_OFFENDERS" | sed 's/^/    /'
   echo "  Use os_modal_open(). If it genuinely cannot be a card over a scrim,"
   echo "  add it to the exemption list in this file WITH the reason."
   exit 1
 fi
-echo "layer-top: only os_modal, os_notify, os_input and the four full screens"
+echo "layer-top: only os_modal, os_notify, os_input and the five full screens"
 
 # Saved Wi-Fi networks. The passwords in there are plain text on purpose and
 # under protest, which makes the format's edges matter more, not less.
@@ -286,6 +291,15 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    test/host/test_ident_cache.c components/ident_cache/ident_cache.c \
    /tmp/aether_store_stub.c -o /tmp/aether_ident_test -lm
 /tmp/aether_ident_test
+
+# The power button's state machine, which is a pure function of (pressed, now_ms)
+# precisely so the awkward cases can be produced here: a bounce, a press that was
+# already down when the device booted, and the 49.7-day tick wrap.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -I components/os_power/include \
+   test/host/test_pwrbtn.c components/os_power/os_pwrbtn.c \
+   -o /tmp/aether_pwrbtn_test -lm
+/tmp/aether_pwrbtn_test
 
 # The one directory walk the three card browsers share. Under ASan because its
 # reason for existing is the path join: a truncated dir+"/"+name stats a

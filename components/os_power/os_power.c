@@ -1,12 +1,23 @@
 #include "os_power.h"
 
 #include "board.h"
+#include "os_powermenu.h"
+#include "os_pwrbtn.h"
 #include "os_ui.h"
 
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "lvgl.h"
 #include "nvs.h"
+
+/* The button task polls a GPIO and lives on a FreeRTOS task, neither of which
+ * the simulator has. The state machine it drives is in os_pwrbtn.c, which is
+ * portable on purpose and host-tested. */
+#ifdef ESP_PLATFORM
+#include "driver/gpio.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#endif
 
 static const char *TAG = "os_power";
 static const char *NVS_NS = "power";
@@ -145,3 +156,91 @@ void os_power_wake(void)
 }
 
 bool os_power_screen_is_on(void) { return s_screen_on; }
+
+/* --- the power button ---------------------------------------------------- */
+#ifdef ESP_PLATFORM
+
+/* THE ONE NUMBER THAT NEEDS THE SCHEMATIC.
+ *
+ * The T-Display-P4's power key is not on the XL9535 expander — its pins are all
+ * accounted for in t_display_p4_config.h and none of them is a key — so it is a
+ * plain GPIO, and the schematics in hardware/ are what say which. A text search
+ * of those PDFs does not find it, because their net labels are placed
+ * graphically; somebody has to read the sheet.
+ *
+ * Everything else here is written so that only this constant changes when they
+ * do, and the state machine it feeds is host-tested without any of it.
+ *
+ * -1 disables the task rather than polling a pin nobody has confirmed. A wrong
+ * guess here does not fail loudly: it reads whatever that pin happens to be and
+ * opens the power menu when somebody touches a header. */
+#ifndef OS_POWER_BUTTON_GPIO
+#define OS_POWER_BUTTON_GPIO (-1)
+#endif
+/* Most keys on these boards pull to ground. */
+#ifndef OS_POWER_BUTTON_ACTIVE_LOW
+#define OS_POWER_BUTTON_ACTIVE_LOW 1
+#endif
+
+static void pwrbtn_task(void *arg)
+{
+    (void)arg;
+    const gpio_num_t pin = (gpio_num_t)OS_POWER_BUTTON_GPIO;
+
+    gpio_config_t cfg = {
+        .pin_bit_mask = 1ULL << OS_POWER_BUTTON_GPIO,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = OS_POWER_BUTTON_ACTIVE_LOW ? GPIO_PULLUP_ENABLE : GPIO_PULLUP_DISABLE,
+        .pull_down_en = OS_POWER_BUTTON_ACTIVE_LOW ? GPIO_PULLDOWN_DISABLE : GPIO_PULLDOWN_ENABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    gpio_config(&cfg);
+
+    os_pwrbtn_t btn;
+    bool down = (gpio_get_level(pin) == 0) == (OS_POWER_BUTTON_ACTIVE_LOW != 0);
+    os_pwrbtn_reset(&btn, down, (uint32_t)(esp_timer_get_time() / 1000));
+
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(OS_PWRBTN_POLL_MS));
+        down = (gpio_get_level(pin) == 0) == (OS_POWER_BUTTON_ACTIVE_LOW != 0);
+        uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+
+        switch (os_pwrbtn_poll(&btn, down, now)) {
+        case OS_PWRBTN_SHORT:
+            /* The screen, and nothing else. If the menu is open, a short press
+             * is how you get rid of it — the same button that opened it. */
+            os_ui_lock();
+            if (os_powermenu_is_open()) os_powermenu_close();
+            else if (os_power_screen_is_on()) set_screen(false);
+            else os_power_wake();
+            os_ui_unlock();
+            break;
+        case OS_PWRBTN_LONG:
+            /* Wake first: a long press in a pocket should not open a menu onto
+             * a dark screen and then act on the next thing that touches it. */
+            os_ui_lock();
+            os_power_wake();
+            os_powermenu_open();
+            os_ui_unlock();
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+void os_power_button_start(void)
+{
+    if (OS_POWER_BUTTON_GPIO < 0) {
+        ESP_LOGW(TAG, "power button GPIO unknown — see hardware/README.md; "
+                      "long-press menu disabled");
+        return;
+    }
+    xTaskCreate(pwrbtn_task, "pwrbtn", 3072, NULL, 5, NULL);
+}
+#else
+void os_power_button_start(void)
+{
+    /* The simulator has no button. `--shot power` opens the menu directly. */
+}
+#endif

@@ -1,0 +1,13 @@
+{
+  "P_OFF": "Power off",
+  "P_OFFING": "Powering off…",
+  "P_OFFING_SUB": "Unmounting the card",
+  "P_OFF_ARM": "Tap again to power off",
+  "P_OFF_ARM_SUB": "Disarms on its own in 3 s",
+  "P_OFF_SUB": "Unmounts the card first",
+  "P_RESTART": "Restart",
+  "P_RESTARTING": "Restarting…",
+  "P_RESTARTING_SUB": "Letting the rails discharge",
+  "P_RESTART_SUB": "Takes about 5 seconds",
+  "P_TITLE": "Turn the device off"
+}

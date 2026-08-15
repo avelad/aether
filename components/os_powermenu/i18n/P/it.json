@@ -1,0 +1,13 @@
+{
+  "P_OFF": "Spegni",
+  "P_OFFING": "Spegnimento…",
+  "P_OFFING_SUB": "Smontaggio della scheda",
+  "P_OFF_ARM": "Tocca di nuovo per spegnere",
+  "P_OFF_ARM_SUB": "Si disarma da solo in 3 s",
+  "P_OFF_SUB": "Smonta prima la scheda",
+  "P_RESTART": "Riavvia",
+  "P_RESTARTING": "Riavvio…",
+  "P_RESTARTING_SUB": "Scarica delle linee",
+  "P_RESTART_SUB": "Circa 5 secondi",
+  "P_TITLE": "Spegnere il dispositivo"
+}

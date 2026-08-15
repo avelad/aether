@@ -68,6 +68,11 @@ GLYPHS=(
     # keys now come from Material Symbols, which is the set the launcher
     # already proves centres correctly.
     "arrow_back_ios_new:e2ea:BACK"
+    # The power menu. Codepoints read from the upstream .codepoints file, as the
+    # comment above insists: power_settings_new is f8c7, not the e-something you
+    # would expect from its neighbours.
+    "power_settings_new:f8c7:POWER"
+    "restart_alt:f053:RESTART"
     "history:e8b3:HISTORY"      # Calculator's session-history button
     "timer:e425:STOPWATCH"      # Stopwatch
     "hourglass_empty:e88b:TIMER" # Timer

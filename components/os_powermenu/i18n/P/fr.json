@@ -1,0 +1,13 @@
+{
+  "P_OFF": "Éteindre",
+  "P_OFFING": "Extinction…",
+  "P_OFFING_SUB": "Démontage de la carte",
+  "P_OFF_ARM": "Touchez encore pour éteindre",
+  "P_OFF_ARM_SUB": "Se désarme seul en 3 s",
+  "P_OFF_SUB": "Démonte la carte d'abord",
+  "P_RESTART": "Redémarrer",
+  "P_RESTARTING": "Redémarrage…",
+  "P_RESTARTING_SUB": "Décharge des rails",
+  "P_RESTART_SUB": "Environ 5 secondes",
+  "P_TITLE": "Éteindre l'appareil"
+}

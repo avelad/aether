@@ -50,6 +50,7 @@
 #include "os_lock.h"
 #include "os_notify.h"
 #include "os_power.h"
+#include "os_powermenu.h"
 #include "os_store.h"
 #include "os_setup.h"
 #include "os_time.h"
@@ -1263,6 +1264,26 @@ int main(int argc, char **argv)
          * the first thing anybody sees and there was no way to look at it: the
          * shot mode unlocks before it draws anything, which is the same reason
          * --audit-touch never saw the 52 px PIN keys. */
+        /* `--shot power` opens the long-press menu. It is not an app, so the
+         * ordinary path cannot reach it, and a screen with no way to photograph
+         * it is a screen nobody checks. */
+        if (!strcmp(shot_app, "power")) {
+            harness_unlock();
+            for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
+            os_powermenu_open();
+            for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
+            for (int t = 0; t < act_n; t++) {          /* --tap arms the row */
+                os_ui_sim_touch(act[t].x1, act[t].y1, true);
+                for (int f = 0; f < 12; f++) { sim_tick(); usleep(2000); }
+                os_ui_sim_touch(act[t].x1, act[t].y1, false);
+                for (int f = 0; f < act[t].wait / 2; f++) { sim_tick(); usleep(2000); }
+            }
+            os_ui_sim_screenshot(shot_out);
+            printf("I shot: power -> %s\n", shot_out);
+            os_ui_set_rotation_mode(rot_was);
+            return 0;
+        }
+
         if (!strcmp(shot_app, "lock")) {
             for (int f = 0; f < 200; f++) { sim_tick(); usleep(2000); }
             os_ui_sim_screenshot(shot_out);

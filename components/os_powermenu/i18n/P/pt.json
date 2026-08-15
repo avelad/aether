@@ -1,0 +1,13 @@
+{
+  "P_OFF": "Desligar",
+  "P_OFFING": "A desligar…",
+  "P_OFFING_SUB": "A desmontar o cartão",
+  "P_OFF_ARM": "Toca outra vez para desligar",
+  "P_OFF_ARM_SUB": "Desarma sozinho em 3 s",
+  "P_OFF_SUB": "Desmonta o cartão primeiro",
+  "P_RESTART": "Reiniciar",
+  "P_RESTARTING": "A reiniciar…",
+  "P_RESTARTING_SUB": "A descarregar as linhas",
+  "P_RESTART_SUB": "Demora cerca de 5 segundos",
+  "P_TITLE": "Desligar o aparelho"
+}

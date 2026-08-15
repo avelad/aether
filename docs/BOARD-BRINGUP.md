@@ -78,7 +78,7 @@ never make. None is speculative; the signatures are in
 | IMU | **done** | It follows the screen. It cannot be slept "when no app needs it", because auto-rotate reads the accelerometer from `os_ui` continuously whatever is on screen — but a device in a pocket has nothing to rotate, so `os_power` sleeps it with the display. |
 | GNSS | **already correct** | Checked rather than assumed: `board_gps_stop()` calls `l76k->Sleep(true)` and `svc_gnss` already runs a hold-based power policy. Nothing to do. |
 | Screen | open | `SetScreenSleep(bool)` — see §1: off may not be asleep |
-| Power off | open | `board_prepare_power_off()` exists and nothing calls it, because **there is no power-off UI at all** — see §5 |
+| Power off | **built, untested on hardware** | The long-press menu exists (`os_powermenu`), and `board_prepare_power_off()` is called from it. **The button's GPIO is still unknown** — `OS_POWER_BUTTON_GPIO` is -1 and the task does not start, so on the board this menu is unreachable until somebody reads the pin off `hardware/`. |
 | Boot | open | `Init(kSync)` serialises every peripheral bring-up; `kAsync` is worth timing |
 | Logs | open | runtime log levels (`80e74fc`) — turn the driver's chatter down in a release build |
 
@@ -168,6 +168,23 @@ Fixed: `board_sd_poll()` unmounts through the driver.
    vanished is the shape of the bug they fixed.
 3. **USB mass storage** (`1d4f883`) — they added flash-drive support and made
    the menu survive insertion and removal. Files is the app that would want it.
+
+## 5c. The power button's GPIO
+
+The one number the schematics in `hardware/` have to give up. It is not on the
+XL9535 — every pin of that expander is accounted for in
+`t_display_p4_config.h` and none is a key — so it is a plain GPIO.
+
+A text search of the PDFs does not find it: their net labels are placed
+graphically, so this needs a person reading the sheet at zoom. **Guessing is
+worse than waiting**, which is why `OS_POWER_BUTTON_GPIO` defaults to -1 and
+`os_power_button_start()` logs and returns rather than polling a pin nobody has
+confirmed. A wrong pin would open the power menu when a header is touched, and
+that does not look like a bug — it looks like a haunted device.
+
+Everything downstream is written so only that constant changes: the state
+machine is in `os_pwrbtn.c`, has no hardware in it, and is host-tested through
+a bounce, a press held at boot, and the 49.7-day tick wrap.
 
 ## 6. The order to do them in
 

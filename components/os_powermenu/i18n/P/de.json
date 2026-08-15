@@ -1,0 +1,13 @@
+{
+  "P_OFF": "Ausschalten",
+  "P_OFFING": "Wird ausgeschaltet…",
+  "P_OFFING_SUB": "Karte wird ausgehängt",
+  "P_OFF_ARM": "Zum Ausschalten erneut tippen",
+  "P_OFF_ARM_SUB": "Entschärft sich in 3 s",
+  "P_OFF_SUB": "Hängt zuerst die Karte aus",
+  "P_RESTART": "Neu starten",
+  "P_RESTARTING": "Neustart…",
+  "P_RESTARTING_SUB": "Schienen entladen sich",
+  "P_RESTART_SUB": "Dauert etwa 5 Sekunden",
+  "P_TITLE": "Gerät ausschalten"
+}

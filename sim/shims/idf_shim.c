@@ -192,3 +192,11 @@ int xSemaphoreGive(SemaphoreHandle_t s)
 
 int xSemaphoreTakeRecursive(SemaphoreHandle_t s, TickType_t w) { return xSemaphoreTake(s, w); }
 int xSemaphoreGiveRecursive(SemaphoreHandle_t s) { return xSemaphoreGive(s); }
+
+/* Powering off on the host would end the simulator mid-screenshot. Say so and
+ * keep running: the point of --shot power is to LOOK at the curtain. */
+#include <stdio.h>
+void esp_deep_sleep_start(void)
+{
+    printf("I sim: deep sleep requested (the device would be off now)\n");
+}

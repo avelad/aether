@@ -170,6 +170,7 @@ void app_main(void)
         return;
     }
     os_power_init();  /* screen auto-off + brightness */
+    os_power_button_start();  /* short press: screen. long press: the power menu */
     os_audio_init();  /* volume + ringer */
     os_input_init();  /* shared keyboard (needed by the first-boot wizard) */
 

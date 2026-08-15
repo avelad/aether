@@ -45,6 +45,13 @@ bool os_power_screen_is_on(void);
 /* Called each time the screen turns back on (used to re-show the lock screen). */
 void os_power_set_wake_cb(void (*cb)(void));
 
+/* Start watching the power button: short press toggles the screen, long press
+ * opens the power menu. A no-op until somebody reads the button's GPIO off the
+ * schematics in hardware/ — it logs and returns rather than polling a pin
+ * nobody has confirmed, because a wrong guess would open the power menu when a
+ * header is touched and would not look like a bug. */
+void os_power_button_start(void);
+
 #ifdef __cplusplus
 }
 #endif

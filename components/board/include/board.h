@@ -90,6 +90,14 @@ bool board_sd_mounted(void);
  * Returns the (possibly updated) mounted state. */
 bool board_sd_poll(void);
 
+/* Unmount the card, through the driver, and leave it unmounted.
+ *
+ * Wanted by the restart path: a restart must NOT run the power-off sequence
+ * (dropping the rails and coming straight back is a slower, more fragile reboot
+ * than asking for one — lilygobox-espidf 6e39211), but a torn FAT survives a
+ * reboot perfectly well, so the card still has to come down first. */
+void board_sd_unmount(void);
+
 /* Total/free bytes on the card. False if no card is mounted. */
 bool board_sd_usage(uint64_t *total_bytes, uint64_t *free_bytes);
 

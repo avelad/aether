@@ -475,3 +475,8 @@ bool board_sim_coproc_powered(void) { return s_coproc_powered; }
 bool board_sim_lora_asleep(void)    { return s_lora_asleep; }
 
 bool board_imu_sleep(bool sleep) { (void)sleep; return true; }
+
+/* The restart path unmounts before rebooting. On the host there is nothing
+ * mounted, but the call has to exist or the menu will not link — and a menu
+ * that only links on the device is a menu nobody photographs. */
+void board_sd_unmount(void) { }

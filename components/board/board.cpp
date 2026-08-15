@@ -196,6 +196,13 @@ extern "C" bool board_sd_poll(void)
     return s_info.sd_mounted;
 }
 
+extern "C" void board_sd_unmount(void)
+{
+    if (!s_info.sd_mounted) return;
+    Driver::GetInstance().DeinitSdmmc();
+    s_info.sd_mounted = false;
+}
+
 extern "C" bool board_sd_usage(uint64_t *total_bytes, uint64_t *free_bytes)
 {
     if (!s_info.sd_mounted) return false;
