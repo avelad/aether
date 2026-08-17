@@ -79,9 +79,18 @@ extern "C" esp_err_t board_init(void)
         ESP_LOGW(TAG, "microSD not mounted (card absent or InitSdmmc failed)");
     }
 
-    /* Panel AMOLED/TFT classification and a real mic-presence probe land in
-     * Phase 1 (they drive board_set_brightness and the Recorder gate). */
-    s_info.panel   = BOARD_PANEL_UNKNOWN;
+    /* The board answered this the moment it booted, so stop logging `panel=0`:
+     * the driver detects the screen and board_set_brightness already dispatches
+     * on it. A real mic-presence probe still lands in Phase 1 (it gates the
+     * Recorder). */
+#if BOARD_IS_BASE
+    s_info.panel = (d.screen_type() ==
+                    lilygo_device_driver::t_display_p4::device::ScreenType::kHi8561)
+                       ? BOARD_PANEL_TFT
+                       : BOARD_PANEL_AMOLED;
+#else
+    s_info.panel = BOARD_PANEL_AMOLED;
+#endif
     s_info.has_mic = false;
 #if BOARD_IS_BASE
     s_info.has_keyboard = d.keyboard_connected();
@@ -91,21 +100,32 @@ extern "C" esp_err_t board_init(void)
 
     /* Name what did not come up, one line per part, at WARN so it stands out in
      * a boot log. `board_degraded()` carries the same answer to the UI. */
-    static const struct { const char *what; bool (Driver::*ready)() const; } PARTS[] = {
-        {"touch",     &Driver::IsTouchReady},
-        {"backlight", &Driver::IsHi8561BacklightReady},
-        {"gauge",     &Driver::IsBq27220Ready},
-        {"expander",  &Driver::IsXl9535Ready},
-        {"regulator", &Driver::IsSgm38121Ready},
-        {"RTC",       &Driver::IsPcf8563Ready},
-        {"haptics",   &Driver::IsAw86224Ready},
-        {"codec",     &Driver::IsEs8311Ready},
-        {"GNSS",      &Driver::IsL76kReady},
-        {"IMU",       &Driver::IsIcm20948Ready},
-        {"radio",     &Driver::IsRadioReady},
+    static const struct {
+        const char *what;
+        bool (Driver::*ready)() const;
+        bool tft_only;
+    } PARTS[] = {
+        {"touch",     &Driver::IsTouchReady,             false},
+        /* THE AMOLED HAS NO BACKLIGHT: it is the light source, and its
+         * brightness is a DCS command. Asking IsHi8561BacklightReady() on one
+         * is asking whether a part that does not exist came up, and the answer
+         * is always no -- which is exactly what the first boot on real hardware
+         * printed, and what Settings would have shown as a red fault row on a
+         * perfectly healthy device. */
+        {"backlight", &Driver::IsHi8561BacklightReady,   true},
+        {"gauge",     &Driver::IsBq27220Ready,           false},
+        {"expander",  &Driver::IsXl9535Ready,           false},
+        {"regulator", &Driver::IsSgm38121Ready,         false},
+        {"RTC",       &Driver::IsPcf8563Ready,          false},
+        {"haptics",   &Driver::IsAw86224Ready,          false},
+        {"codec",     &Driver::IsEs8311Ready,           false},
+        {"GNSS",      &Driver::IsL76kReady,             false},
+        {"IMU",       &Driver::IsIcm20948Ready,         false},
+        {"radio",     &Driver::IsRadioReady,            false},
     };
     s_missing[0] = '\0';
     for (const auto &p : PARTS) {
+        if (p.tft_only && s_info.panel != BOARD_PANEL_TFT) continue;
         if ((d.*(p.ready))()) continue;
         ESP_LOGW(TAG, "peripheral not ready: %s", p.what);
         if (s_missing[0]) strlcat(s_missing, ", ", sizeof s_missing);
