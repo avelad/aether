@@ -23,8 +23,10 @@ than from a datasheet:
 | PSRAM | 32 MB, hex (x16), 200 MHz, AP vendor die |
 | Radio | SX1262, auto-detected by the driver |
 | Gauge | works: 98–99 % on first read |
-| microSD | no card present (`send_op_cond` → `0x107`, timeout) |
+| microSD | mounts and reads: 500 MB card, 4-bit bus, sector 512 |
 | Internal heap after boot | ~198 KiB free, plus the 32 MB PSRAM pool |
+| Screen | **lights, and shows the UI** — after the fix below |
+| Ethernet | comes up ~13 s in |
 
 **Two of the questions below are answered by that table, and one of them is
 answered by being made irrelevant.**
@@ -48,9 +50,63 @@ entry implies: **the device shows nothing for the first five seconds**, and the
 driver is the whole of it — LVGL is up 0.7 s later. This moves `kAsync` from
 "worth timing" to the largest single boot cost we have measured.
 
+### The screen was black, and every instrument said it was fine
+
+Worth writing down because the diagnosis had nothing to hold on to. The driver
+reported `InitRm69a10 success`. The DPI callbacks registered `ESP_OK`. Every
+DCS write returned true, every DSI transfer completed and signalled
+flush-ready, LVGL redrew partial regions on schedule, and the frame buffer held
+the right pixels. Four full-screen solid colours pushed straight at the panel
+at brightness 255 showed nothing.
+
+`Rm69a10::Init()` ends its sequence with `SLPOUT` and `DISPON` — and *then*
+calls `StartTransmit()` to bring the DPI stream up. `DISPON` therefore arrives
+with no video behind it, and this panel does not stay on through that. The
+sequence also sets brightness to 0 deliberately (the vendor's own comment says
+so), so nothing downstream could compensate.
+
+**LILYGO's application was the evidence, for the third time.** `InitDevice()`
+waits for the screen and then calls `SetScreenSleep(false)` — `SLPOUT` then
+`DISPON`, re-issued with the stream running. That one call was the whole
+difference between their firmware lighting this board and ours not.
+
+*The generalisation worth keeping:* every check we had confirmed that **we had
+sent the right things**. None of them confirmed that **the panel was emitting**.
+The probe that finally split the problem in two — solid colours, before LVGL
+draws anything — took ten minutes and should have been the first thing tried.
+
+### Three stack frames larger than the stacks under them
+
+The first boot with a microSD card in the slot was a panic loop:
+`Stack protection fault`, task `lvgl`, stack pointer ~12 KB below its bounds.
+`reminder_tick()` declares `ical_event_t day[32]`, and `sizeof(ical_event_t)`
+is 880 bytes — **a 27.5 KB frame on a 16 KB task**.
+
+It needed the card because it needed *data*: with an empty calendar,
+`svc_calendar_on_day()` returns without writing a byte into the array, so
+nothing ever touches the overflowed part of the frame. The board had already
+run 100 s idle and a 55 s screen-off test without a murmur.
+
+A frame that only faults once there is data in it will not be found by reading,
+so the tree was **measured**: `-Wframe-larger-than=4096`. Two more, both fatal,
+neither reachable from any host test — `qr_decode()` at **16,656 bytes** and
+`qr_detect()` at 4,360, running on the camera's 4 KB `cam_scan` task and on the
+LVGL task from Gallery. The first QR code either app resolved would have taken
+the device down. Two frames were left alone after measuring them: `vcard_parse()`
+at 4,384 and `draw_aircraft()` at 4,168, both LVGL-task-only, where 16 KB has
+room.
+
+**Re-run that build flag after any work that adds buffers.** It is cheap, and
+it is the only check here that found bugs nobody had a symptom for.
+
+---
+
 **Still unanswered, and still blocking:** the power button's GPIO (§5c), which
 no log can reveal — it needs a person reading `hardware/` at zoom. And §1's
 antenna question, which needs two radios and a known sender.
+
+**New and unexplained:** `board: open /dev/video0 failed`, seen once at 54 s.
+The camera is next on the list regardless.
 
 ---
 
