@@ -314,7 +314,9 @@ static bool find_align(const bin_t *b, const qr_transform_t *approx,
 
 int qr_detect(const bin_t *b, qr_symbol_t *out, int max)
 {
-    cand_t c[MAX_CAND];
+    /* 4.3 KB, on a task with a 4 KB stack — see the note in qr_decode(). Same
+     * single-scanner-at-a-time constraint applies. */
+    static cand_t c[MAX_CAND];
     int n = find_finders(b, c);
     if (n < 3) return 0;
 

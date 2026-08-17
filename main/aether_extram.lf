@@ -48,3 +48,20 @@ entries:
 archive: libident_cache.a
 entries:
     * (aether_cold_bss)
+
+# The reminder scan's 27.5 KB event buffer, which used to be a stack frame on
+# the 16 KB LVGL task until a microSD card with events in it faulted the board.
+[mapping:aether_calendar_extram]
+archive: libsvc_calendar.a
+entries:
+    * (aether_cold_bss)
+
+# The QR pipeline's scratch: the sampled grid, the function-pattern mask, the
+# codeword and block buffers, the finder candidates. ~48 KB of workspace that is
+# touched only while a scanner is open, and which the same stack audit moved off
+# the stack. Scanning is paced by SCAN_GAP_MS, not per-frame, so PSRAM's latency
+# does not show.
+[mapping:aether_codes_extram]
+archive: libcodes.a
+entries:
+    * (aether_cold_bss)

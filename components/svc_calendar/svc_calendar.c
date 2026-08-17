@@ -275,9 +275,21 @@ static void reminder_tick(void)
     now_parts(&y, &m, &d, &nowmin);
 
     /* Only today's and tomorrow's occurrences can have a live reminder, and a
-     * reminder never leads by more than four weeks. */
-    ical_event_t day[32];
-    int n = svc_calendar_on_day(y, m, d, day, 32);
+     * reminder never leads by more than four weeks.
+     *
+     * NOT ON THE STACK. sizeof(ical_event_t) is 880 bytes, so thirty-two of
+     * them is 27.5 KB -- and this runs on the LVGL task, whose stack is 16 KB.
+     * It crashed the board with a stack-protection fault the first time a
+     * microSD card was in the slot, and only then: with no card the calendar
+     * has no events, svc_calendar_on_day() returns without writing a byte into
+     * the array, and nothing ever touches the overflowed part of the frame. A
+     * 27.5 KB frame that only faults once there is data in it is exactly the
+     * kind of bug no host test finds.
+     *
+     * Static is safe here: os_core drives every registered tick from the one
+     * LVGL task, so there is no second caller. */
+    static ical_event_t day[32];
+    int n = svc_calendar_on_day(y, m, d, day, (int)(sizeof day / sizeof day[0]));
 
     for (int i = 0; i < n; i++) {
         const ical_event_t *e = &day[i];

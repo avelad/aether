@@ -435,9 +435,14 @@ static void on_create(lv_obj_t *root)
     /* A new epoch retires whatever is left of the last one and starts this
      * one's pair. The scanner sits below the capture task: a dropped frame is
      * visible and a scan arriving 200 ms later is not. */
+    /* 8 KB, not 4. The scanner calls the whole QR pipeline, and 4 KB left it
+     * no room for the ordinary frames on top of it — the decoder's own buffers
+     * are off the stack now, but a task doing real work with 4 KB is a bet
+     * rather than a budget. The capture task matches it: both touch the same
+     * driver and camera paths. */
     uint32_t epoch = ++s_epoch;
-    xTaskCreate(capture_task, "camera", 4096, (void *)(uintptr_t)epoch, 4, NULL);
-    xTaskCreate(scan_task, "cam_scan", 4096, (void *)(uintptr_t)epoch, 3, NULL);
+    xTaskCreate(capture_task, "camera", 8192, (void *)(uintptr_t)epoch, 4, NULL);
+    xTaskCreate(scan_task, "cam_scan", 8192, (void *)(uintptr_t)epoch, 3, NULL);
 
     s_ui_timer = lv_timer_create(ui_tick, 33, NULL);   /* ~30 fps ceiling */
 }

@@ -313,8 +313,14 @@ bool qr_decode(const bin_t *b, const qr_symbol_t *sym, codes_result_t *out)
     int shortlen = ndata / nblk, nlong = ndata % nblk;
     if (nblk > 64) return false;
 
-    uint8_t blk[64][256];
-    int dlen[64];
+    /* 16 KB, AND IT WAS ON THE STACK. This decoder runs on the camera's
+     * `cam_scan` task, whose stack is 4 KB, and on the LVGL task from Gallery,
+     * whose stack is 16 KB — so the first QR code either of them resolved would
+     * have taken the device down. `cw`, `grid`, `fn` and `data` above were
+     * already static, so this function was never reentrant; these two were
+     * simply left behind. Only one scanner is ever open at a time. */
+    static uint8_t blk[64][256];
+    static int dlen[64];
     for (int i = 0; i < nblk; i++) dlen[i] = shortlen + (i >= nblk - nlong ? 1 : 0);
 
     int o = 0;
