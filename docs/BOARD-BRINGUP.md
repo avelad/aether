@@ -10,6 +10,50 @@ first.
 
 ---
 
+## 0. What the board answered on day one
+
+The board arrived on 2026-08-17 and booted. Facts, from its own log rather
+than from a datasheet:
+
+| | |
+|---|---|
+| Silicon | **ESP32-P4 rev v1.0** — pre-production. efuse block rev v0.3 |
+| MAC | `30:ed:a0:e1:c2:ca` |
+| Panel | **RM69A10 AMOLED, 568×1232** — *not* the HI8561 TFT |
+| PSRAM | 32 MB, hex (x16), 200 MHz, AP vendor die |
+| Radio | SX1262, auto-detected by the driver |
+| Gauge | works: 98–99 % on first read |
+| microSD | no card present (`send_op_cond` → `0x107`, timeout) |
+| Internal heap after boot | ~198 KiB free, plus the 32 MB PSRAM pool |
+
+**Two of the questions below are answered by that table, and one of them is
+answered by being made irrelevant.**
+
+**The panel is an AMOLED, so §1's backlight question does not apply to this
+board.** There is no LED string: the panel is the light source and brightness
+is a DCS command, which is what `board_set_brightness` already does when
+`screen_type()` is not `kHi8561`. The question stays in §1 because a HI8561
+variant exists and the code still supports it — but nothing on *this* device
+depends on the answer.
+
+*It also produced a bug.* The readiness table asked
+`IsHi8561BacklightReady()` unconditionally, so the first boot reported
+`missing=backlight` on a device with nothing wrong with it — and
+`board_degraded()` feeds Settings › Acerca de, which would have drawn a red
+fault row. Fixed; the same boot now reports no missing peripherals at all.
+
+**`Init(kSync)` costs 5180 ms.** §3 listed timing `kAsync` as open and had no
+number to compare it against. Now it does, and the number is worse than the
+entry implies: **the device shows nothing for the first five seconds**, and the
+driver is the whole of it — LVGL is up 0.7 s later. This moves `kAsync` from
+"worth timing" to the largest single boot cost we have measured.
+
+**Still unanswered, and still blocking:** the power button's GPIO (§5c), which
+no log can reveal — it needs a person reading `hardware/` at zoom. And §1's
+antenna question, which needs two radios and a known sender.
+
+---
+
 ## 1. The two questions nothing in this repo can answer
 
 **The antenna switch.** `os_svc.h` has carried this since it was written:
@@ -77,9 +121,9 @@ never make. None is speculative; the signatures are in
 | Audio | **done** | `SetEs8311OperatingMode()` on all four paths: `kPlayback` when a track starts, `kCapture` when recording, `kSleep` on both stops. Stopping the I2S channel stops the *data* and powers nothing down — the ADC, DAC and analogue bias had been staying on after every track. |
 | IMU | **done** | It follows the screen. It cannot be slept "when no app needs it", because auto-rotate reads the accelerometer from `os_ui` continuously whatever is on screen — but a device in a pocket has nothing to rotate, so `os_power` sleeps it with the display. |
 | GNSS | **already correct** | Checked rather than assumed: `board_gps_stop()` calls `l76k->Sleep(true)` and `svc_gnss` already runs a hold-based power policy. Nothing to do. |
-| Screen | open | `SetScreenSleep(bool)` — see §1: off may not be asleep |
+| Screen | open | `SetScreenSleep(bool)` — see §1. **On this board the panel is the light**, so there is no LED string left lit behind a black screen; what is left to measure is whether sleep beats off on an AMOLED |
 | Power off | **built, untested on hardware** | The long-press menu exists (`os_powermenu`), and `board_prepare_power_off()` is called from it. **The button's GPIO is still unknown** — `OS_POWER_BUTTON_GPIO` is -1 and the task does not start, so on the board this menu is unreachable until somebody reads the pin off `hardware/`. |
-| Boot | open | `Init(kSync)` serialises every peripheral bring-up; `kAsync` is worth timing |
+| Boot | **measured: 5180 ms** | `Init(kSync)` serialises every peripheral bring-up, and on real hardware that is five seconds of black screen before LVGL even starts. `kAsync` is now the biggest boot win available — see §0 |
 | Logs | open | runtime log levels (`80e74fc`) — turn the driver's chatter down in a release build |
 
 *Each of the two done above needs a current measurement either side to be worth
