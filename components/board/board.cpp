@@ -29,6 +29,9 @@
 static const char *TAG = "board";
 static board_info_t s_info;
 
+/* Which peripherals did not come up, for board_degraded(). Empty when all did. */
+static char s_missing[160];
+
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
 using Driver = lilygo_device_driver::TDisplayP4Driver;
 static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4;
@@ -44,8 +47,25 @@ static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4_AIR;
 extern "C" esp_err_t board_init(void)
 {
     auto &d = Driver::GetInstance();
-    if (!d.Init(Driver::InitMode::kSync)) {
-        ESP_LOGE(TAG, "device driver Init() failed");
+    const bool full = d.Init(Driver::InitMode::kSync);
+
+    /* A FAILED Init() IS NOT A REASON TO STOP.
+     *
+     * This used to return ESP_FAIL, and app_main halts on that — so one sulking
+     * peripheral took the whole device down to a log line over serial. On a
+     * board that arrives in three days that is the worst possible behaviour:
+     * the first thing you want from new hardware is a screen telling you which
+     * part of it did not come up.
+     *
+     * The driver gained per-peripheral status and rollback in 5ed269f, so we
+     * can ask instead of guessing. THE SCREEN IS THE ONLY THING WE CANNOT DO
+     * WITHOUT — with no panel there is nowhere to report anything, and that is
+     * the one case still worth refusing. */
+    if (!full) {
+        ESP_LOGE(TAG, "device driver Init() reported a failure — booting degraded");
+    }
+    if (!d.IsScreenReady()) {
+        ESP_LOGE(TAG, "no panel: nothing could be shown, so there is nothing to do");
         return ESP_FAIL;
     }
 
@@ -69,10 +89,39 @@ extern "C" esp_err_t board_init(void)
     s_info.has_keyboard = false;  /* no keyboard accessory on AIR */
 #endif
 
-    ESP_LOGI(TAG, "%s ready — %dx%d panel=%d kbd=%d mic=%d sd=%d",
+    /* Name what did not come up, one line per part, at WARN so it stands out in
+     * a boot log. `board_degraded()` carries the same answer to the UI. */
+    static const struct { const char *what; bool (Driver::*ready)() const; } PARTS[] = {
+        {"touch",     &Driver::IsTouchReady},
+        {"backlight", &Driver::IsHi8561BacklightReady},
+        {"gauge",     &Driver::IsBq27220Ready},
+        {"expander",  &Driver::IsXl9535Ready},
+        {"regulator", &Driver::IsSgm38121Ready},
+        {"RTC",       &Driver::IsPcf8563Ready},
+        {"haptics",   &Driver::IsAw86224Ready},
+        {"codec",     &Driver::IsEs8311Ready},
+        {"GNSS",      &Driver::IsL76kReady},
+        {"IMU",       &Driver::IsIcm20948Ready},
+        {"radio",     &Driver::IsRadioReady},
+    };
+    s_missing[0] = '\0';
+    for (const auto &p : PARTS) {
+        if ((d.*(p.ready))()) continue;
+        ESP_LOGW(TAG, "peripheral not ready: %s", p.what);
+        if (s_missing[0]) strlcat(s_missing, ", ", sizeof s_missing);
+        strlcat(s_missing, p.what, sizeof s_missing);
+    }
+
+    ESP_LOGI(TAG, "%s ready — %dx%d panel=%d kbd=%d mic=%d sd=%d%s%s",
              s_info.model, s_info.screen_w, s_info.screen_h, s_info.panel,
-             s_info.has_keyboard, s_info.has_mic, s_info.sd_mounted);
+             s_info.has_keyboard, s_info.has_mic, s_info.sd_mounted,
+             s_missing[0] ? " missing=" : "", s_missing);
     return ESP_OK;
+}
+
+extern "C" const char *board_degraded(void)
+{
+    return s_missing[0] ? s_missing : NULL;
 }
 
 extern "C" const board_info_t *board_info(void)

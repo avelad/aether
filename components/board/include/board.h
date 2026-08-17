@@ -48,6 +48,16 @@ esp_err_t board_init(void);
 /* Static board facts, valid after board_init(). */
 const board_info_t *board_info(void);
 
+/* What did not come up, as a comma-separated list, or NULL when everything did.
+ *
+ * board_init() no longer refuses to boot on a peripheral failure — the driver
+ * has per-peripheral status and rollback since 5ed269f, so one sulking chip
+ * takes itself out rather than the device. The screen is the exception: with no
+ * panel there is nowhere to report anything.
+ *
+ * The string is owned here and lives for the whole run. */
+const char *board_degraded(void);
+
 /* esp_lcd panel handle for the on-board display, or NULL if not ready.
  * Phase 0 draws to it directly; Phase 1 (os_ui) wraps it in LVGL. */
 esp_lcd_panel_handle_t board_display_panel(void);

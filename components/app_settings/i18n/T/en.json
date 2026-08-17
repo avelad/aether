@@ -15,6 +15,7 @@
   "T_GNSS": "GNSS",
   "T_HOME": "Home & wallpaper",
   "T_HOME_BG": "Background",
+  "T_HW_MISSING": "Not detected",
   "T_LANGUAGE": "Language",
   "T_LOCK": "Lock screen",
   "T_LOCK_EN": "Enable lock",

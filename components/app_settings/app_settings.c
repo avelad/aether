@@ -532,6 +532,22 @@ static void about_detail(lv_obj_t *root)
     settings_info_row(c, T(T_SCREENRES), line);
     settings_info_row(c, "microSD", bi->sd_mounted ? "mounted" : "-");
     settings_info_row(c, "Firmware", "Aether (Phase 1)");
+
+    /* WHAT DID NOT COME UP, where a person can see it.
+     *
+     * board_init() no longer halts the device when a peripheral fails, so
+     * without this row the only trace of a dead chip is a line on a serial
+     * console nobody has attached. "Booting degraded" is only useful if the
+     * device says which part is degraded. Absent, not blank, when all is well:
+     * an empty row invites the question it cannot answer. */
+    const char *missing = board_degraded();
+    if (missing != NULL) {
+        lv_obj_t *r = settings_row(c, T(T_HW_MISSING));
+        lv_obj_t *val = lv_label_create(r);
+        lv_label_set_text(val, missing);
+        lv_label_set_long_mode(val, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_color(val, lv_color_hex(0xe5484d), LV_PART_MAIN);
+    }
 }
 
 #define PIN_LEN 6

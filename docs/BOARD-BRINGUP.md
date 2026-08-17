@@ -89,11 +89,20 @@ anything. **A power change nobody measured is a power change nobody made.***
 
 ## 4. Two things the update exposed that are worth a second look
 
-**Per-peripheral init status.** The new driver added idempotent deinit and
-rollback on a failed init, and every peripheral has an `Is…Ready()`. Our
-`board_init()` still treats `Init()` as all-or-nothing and halts the boot. With
-the status flags we could boot degraded — no card, no radio — and *say so*,
-which is the behaviour `board_info()`'s flags already imply we have.
+**Per-peripheral init status — done.** `board_init()` used to return `ESP_FAIL`
+when the driver's `Init()` did, and `app_main` halts on that: **one sulking
+peripheral took the whole device down to a line on a serial console**. On a
+board arriving in three days that is the worst possible behaviour — the first
+thing you want from new hardware is a screen telling you which part of it did
+not come up.
+
+It boots degraded now and names what is missing, in the log at WARN and in
+Settings › Acerca de as a red row. **The screen is the one exception**: with no
+panel there is nowhere to report anything, so that still refuses.
+
+`AETHER_SIM_DEGRADED="haptics, GNSS, radio"` makes the row visible in the
+simulator — otherwise the only screen that reports a hardware fault would be the
+one screen nobody can photograph.
 
 **Touch gestures.** The rewritten touch API exposes `gesture`, `edge_touch` and
 `SetGestureWakeEnabled(bool)`. A double-tap to wake is a real feature on a
@@ -158,8 +167,13 @@ Fixed: `board_sd_poll()` unmounts through the driver.
 
 1. **Removal is detected by `stat("/sdcard")`**, and a mount point can survive
    the card that backs it. The driver mounts with `disk_status_check_enable =
-   true`, so FATFS knows; we are asking the wrong layer. *Measure with a card
-   yanked mid-write.*
+   true`, so FATFS knows; we are asking the wrong layer.
+
+   **Deliberately not changed yet.** Which call actually notices — `stat`,
+   `opendir`, `statvfs`, or none of them until a read fails — is a property of
+   this filesystem on this card, and swapping one unverified call for another
+   unverified call is not an improvement, it is a different guess. *Measure with
+   a card yanked mid-write, then fix.*
 2. **Cutting the co-processor while esp-hosted holds a bus.** LILYGO bumped
    `esp_hosted` specifically for "SDMMC deinit handling" (`9d05654`). Our
    airplane mode now cuts the C6's enable line, and when the hosted link exists

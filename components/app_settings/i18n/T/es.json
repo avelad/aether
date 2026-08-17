@@ -15,6 +15,7 @@
   "T_GNSS": "GNSS",
   "T_HOME": "Inicio y fondo",
   "T_HOME_BG": "Fondo",
+  "T_HW_MISSING": "No detectado",
   "T_LANGUAGE": "Idioma",
   "T_LOCK": "Bloqueo",
   "T_LOCK_EN": "Activar bloqueo",

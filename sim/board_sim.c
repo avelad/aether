@@ -480,3 +480,12 @@ bool board_imu_sleep(bool sleep) { (void)sleep; return true; }
  * mounted, but the call has to exist or the menu will not link — and a menu
  * that only links on the device is a menu nobody photographs. */
 void board_sd_unmount(void) { }
+
+/* The simulator has no peripherals to fail. AETHER_SIM_DEGRADED lets the
+ * degraded row be SEEN without a broken board — otherwise the only screen that
+ * reports a hardware fault is the one screen nobody can photograph. */
+const char *board_degraded(void)
+{
+    const char *e = getenv("AETHER_SIM_DEGRADED");
+    return (e && e[0]) ? e : NULL;
+}
