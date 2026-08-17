@@ -261,6 +261,19 @@ if [ -n "$TOP_OFFENDERS" ]; then
 fi
 echo "layer-top: only os_modal, os_notify, os_input and the five full screens"
 
+# The os_store stub, shared by the two tests below that do not want a real
+# store. WRITTEN HERE, ABOVE ITS FIRST USE — it used to be created thirteen
+# lines AFTER the Wi-Fi credentials test that compiles against it, and only ever
+# worked because a previous run had left the file in /tmp. On a clean machine
+# the suite failed at its first attempt and passed at the second.
+cat > /tmp/aether_store_stub.c <<'STUB'
+#include <stdbool.h>
+#include <stddef.h>
+bool os_store_ready(void) { return false; }
+bool os_store_write(const char *p, const void *d, size_t n) { (void)p;(void)d;(void)n; return false; }
+int  os_store_read(const char *p, void *o, size_t m) { (void)p;(void)o;(void)m; return -1; }
+STUB
+
 # Saved Wi-Fi networks. The passwords in there are plain text on purpose and
 # under protest, which makes the format's edges matter more, not less.
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
@@ -279,13 +292,6 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
 
 # The identity cache. os_store is stubbed: the table and the file format are
 # what is under test, and they are pure.
-cat > /tmp/aether_store_stub.c <<'STUB'
-#include <stdbool.h>
-#include <stddef.h>
-bool os_store_ready(void) { return false; }
-bool os_store_write(const char *p, const void *d, size_t n) { (void)p;(void)d;(void)n; return false; }
-int  os_store_read(const char *p, void *o, size_t m) { (void)p;(void)o;(void)m; return -1; }
-STUB
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    -I components/ident_cache/include -I components/os_store/include \
    test/host/test_ident_cache.c components/ident_cache/ident_cache.c \

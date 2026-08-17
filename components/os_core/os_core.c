@@ -9,6 +9,7 @@
 #include "nvs.h"
 #include "os_ctrl.h"
 #include "os_input.h"
+#include "os_modal.h"
 #include "os_notify.h"
 #include "svc_gnss.h"
 #include "svc_scan.h"
@@ -28,6 +29,7 @@ static lv_obj_t *s_title;
 static lv_obj_t *s_back;
 static lv_obj_t *s_home;
 static lv_obj_t *s_navbar;
+static void publish_bottom_inset(void);
 static lv_obj_t *s_band;
 static lv_obj_t *s_time;
 static lv_obj_t *s_batt;
@@ -96,6 +98,19 @@ static void update_navbar(void)
     if (s_navbar == NULL) return;
     if (home) lv_obj_add_flag(s_navbar, LV_OBJ_FLAG_HIDDEN);
     else      lv_obj_remove_flag(s_navbar, LV_OBJ_FLAG_HIDDEN);
+    publish_bottom_inset();
+}
+
+/* What a bottom sheet has to clear. Nothing sideways — the bar is a rail at the
+ * side then — and nothing on Home, where it is hidden. os_modal cannot work
+ * this out for itself without depending on the shell, so the shell says it. */
+static void publish_bottom_inset(void)
+{
+    const bool wide = lv_display_get_horizontal_resolution(NULL) >
+                      lv_display_get_vertical_resolution(NULL);
+    const bool showing = s_navbar != NULL &&
+                         !lv_obj_has_flag(s_navbar, LV_OBJ_FLAG_HIDDEN);
+    os_modal_set_bottom_inset((!wide && showing) ? 96 : 0);
 }
 
 static void clear_stack(void)
@@ -148,6 +163,7 @@ static void reflow_chrome(void)
         lv_obj_remove_flag(s_home, LV_OBJ_FLAG_IGNORE_LAYOUT);
     }
     lv_obj_set_flex_grow(s_content, 1);
+    publish_bottom_inset();
 }
 
 static void band_resize_cb(lv_event_t *e) { (void)e; reflow_chrome(); }

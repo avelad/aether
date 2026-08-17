@@ -66,6 +66,19 @@ void os_modal_close(void);
  * a shadow of it is keeping a copy that only this file can invalidate. Hold the
  * CARD if you need to fill it — that pointer is yours for as long as you are
  * building — but ask this when you want to know whether one is open. */
+/* How much chrome sits below a SHEET, in pixels — 96 for the navigation bar in
+ * portrait, 0 when it is hidden and 0 sideways, where it is a rail at the side
+ * and nothing is under the sheet at all.
+ *
+ * PUSHED BY THE SHELL RATHER THAN PULLED FROM IT, so this component keeps its
+ * two dependencies (LVGL and the fonts) instead of taking on os_core — the same
+ * reason os_metrics.h exists. os_core calls this whenever the bar hides, shows
+ * or reflows; an already-open sheet moves with it.
+ *
+ * It was a hard-coded -128 until somebody noticed a sheet floating a bar's
+ * height above an empty edge on Home. */
+void os_modal_set_bottom_inset(int32_t px);
+
 bool os_modal_is_open(void);
 
 #ifdef __cplusplus

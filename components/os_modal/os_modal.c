@@ -4,6 +4,25 @@
 
 /* One at a time. The scrim owns the card, so closing is one delete. */
 static lv_obj_t *s_scrim;
+static lv_obj_t *s_card;
+
+/* How much chrome sits below a bottom sheet, in pixels. Told to us by the
+ * shell — see os_modal_set_bottom_inset(). */
+static int32_t s_bottom_inset;
+
+static void place_sheet(void)
+{
+    if (s_card == NULL) return;
+    lv_obj_align(s_card, LV_ALIGN_BOTTOM_MID, 0, -s_bottom_inset);
+}
+
+void os_modal_set_bottom_inset(int32_t px)
+{
+    if (px < 0) px = 0;
+    if (px == s_bottom_inset) return;
+    s_bottom_inset = px;
+    place_sheet();          /* an open sheet moves with it */
+}
 
 /* THE CARD'S CEILING, which UI-DESIGN §17 left open.
  *
@@ -67,10 +86,20 @@ lv_obj_t *os_modal_open(os_modal_pos_t pos)
     lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
 
     if (pos == OS_MODAL_SHEET) {
-        /* Clear of the navigation bar, which is 96 px and sits under it — a
-         * sheet flush to the bottom would put its last button under the one
-         * control the person needs to leave with. */
-        lv_obj_align(card, LV_ALIGN_BOTTOM_MID, 0, -128);
+        /* Clear whatever is actually below it, which is NOT a constant.
+         *
+         * This used to be a flat -128, chosen to clear a 96 px navigation bar.
+         * The bar is not always there: it HIDES ON HOME (UI-DESIGN §5, so the
+         * grid gets its 96 px back) and sideways it is a rail down the right,
+         * with nothing under the sheet at all. In both of those the sheet
+         * floated a bar's height above an empty edge — reported as "there is a
+         * margin, and on Home there is no rail for it to be about".
+         *
+         * The shell tells us the number; here we only honour it. Flush against
+         * the chrome, with no extra gap: the sheet sits ON the bar the way it
+         * does on every phone, and on Home it sits on the bottom of the glass. */
+        s_card = card;
+        place_sheet();
     } else {
         lv_obj_align(card, LV_ALIGN_CENTER, 0, 0);
     }
@@ -82,6 +111,7 @@ void os_modal_close(void)
     if (s_scrim == NULL) return;
     lv_obj_delete(s_scrim);
     s_scrim = NULL;
+    s_card = NULL;
 }
 
 bool os_modal_is_open(void) { return s_scrim != NULL; }
