@@ -15,6 +15,10 @@ CONFIG_SPIRAM_MODE_HEX=y
 CONFIG_SPIRAM_SPEED_200M=y
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=n
+# Lets main/aether_extram.lf put our big cold tables in PSRAM. Without it the
+# pre-production P4's split SRAM cannot hold them and the link discards
+# sections instead of reporting an overflow. Also moves lwip's .bss out.
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 
 # --- P4 L2 cache (matches the LILYGO reference example) ---
 CONFIG_CACHE_L2_CACHE_256KB=y

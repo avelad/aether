@@ -1,2 +1,19 @@
 # Aether — T-Display-P4 (base board, AMOLED/TFT). Selects the driver's device.
 CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4=y
+
+# THE SILICON ON THIS BOARD IS PRE-PRODUCTION, and the choice is exclusive.
+#
+# The unit here reads back as ESP32-P4 revision v1.0. ESP-IDF 5.5 defaults to a
+# minimum of v3.1, so the bootloader refused to flash: "requires chip revision
+# in range [v3.1 - v3.99] (this chip is revision v1.0)".
+#
+# NOT --force. The IDF's own Kconfig says support for <3.0 and >=3.0 is MUTUALLY
+# EXCLUSIVE -- "huge hardware difference... not compatible" -- and the switch
+# changes bootloader clock init, image format, flash encryption, core dump and
+# the CPU power-down path in light sleep. Forcing a v3.1 bootloader onto v1.0
+# silicon is not a shortcut, it is a different chip's boot code.
+#
+# So the build targets what we actually have. If a later board reads back v3.x,
+# this pair comes out again -- one binary cannot serve both.
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_100=y

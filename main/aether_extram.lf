@@ -1,0 +1,50 @@
+# Cold, large, fixed-size tables live in PSRAM, not in internal SRAM.
+#
+# WHY THIS FILE EXISTS: the board we actually received carries pre-production
+# ESP32-P4 silicon (rev v1.0). On rev <3.0 the internal SRAM is NOT contiguous
+# — ESP-IDF splits it into sram_low (~179 KB) and sram_high (256 KB) and links
+# with --enable-non-contiguous-regions. Our static demand was ~524 KB of DIRAM,
+# so the link did not merely overflow: it silently DISCARDED sections, and the
+# only symptom was a handful of four-byte kernel variables going missing
+# (`.sbss.s_cpu_up`, `.sbss.s_burn_counter`, ...) with no "region overflowed"
+# anywhere in the output.
+#
+# The archives below hold the tables that caused it. Every one of them is a
+# cache or a history: written when a packet arrives or a screen is drawn, read
+# when a list is rendered. None is touched from an ISR — there is no IRAM_ATTR
+# in any of them — and none is a DMA buffer, which are the two things that
+# would make PSRAM the wrong answer.
+#
+#   libsvc_scan.a     ~120 KB  scan result tables (s_rid alone is 97 KB)
+#   libmeshtastic.a   ~173 KB  message ring, node DB, and their text scratch
+#   libident_cache.a   ~37 KB  resolved identity cache
+#
+# If CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY is ever turned off, IDF's own
+# scheme maps `extram_bss -> dram0_bss` and these simply go back to internal
+# RAM — this file degrades rather than breaks.
+
+# IDF ships `[scheme:extram_bss]` inside esp_wifi/linker.lf, and we do not build
+# esp_wifi — the Wi-Fi lives on the C6 behind esp-hosted — so that scheme is not
+# in our fragment set. Referencing it does not fail the build: ldgen accepts the
+# name and quietly places nothing, which is how the first attempt at this file
+# linked exactly as badly as no file at all. Define our own, under our own name
+# so it cannot collide if esp_wifi is ever pulled in.
+[scheme:aether_cold_bss]
+entries:
+    bss -> extern_ram
+    common -> extern_ram
+
+[mapping:aether_scan_extram]
+archive: libsvc_scan.a
+entries:
+    * (aether_cold_bss)
+
+[mapping:aether_mesh_extram]
+archive: libmeshtastic.a
+entries:
+    * (aether_cold_bss)
+
+[mapping:aether_ident_extram]
+archive: libident_cache.a
+entries:
+    * (aether_cold_bss)
