@@ -69,6 +69,24 @@ extern "C" esp_err_t board_init(void)
         return ESP_FAIL;
     }
 
+    /* WAKE THE PANEL AFTER THE VIDEO STREAM IS LIVE, NOT BEFORE.
+     *
+     * The panel's own init sequence ends with SLPOUT and DISPON -- but that
+     * runs inside Rm69a10::Init(), which then calls StartTransmit() to bring up
+     * the DPI stream. So DISPON is issued while there is still no video, and
+     * this AMOLED does not stay on through that. Every write succeeded, every
+     * DSI transfer completed, the frame buffer held the right pixels, and the
+     * screen was black.
+     *
+     * LILYGO's own application does exactly this and no more: InitDevice()
+     * finishes with SetScreenSleep(false) after waiting for the screen to be
+     * ready. That is SLPOUT followed by DISPON, re-issued with the stream
+     * running. Their firmware lights this board; ours did not, and this was the
+     * whole difference. */
+    if (!d.SetScreenSleep(false)) {
+        ESP_LOGE(TAG, "panel would not wake (SetScreenSleep(false) failed)");
+    }
+
     s_info.target = kTarget;
     s_info.model  = d.device_model_info().name;
     const auto &si = d.screen_info();

@@ -210,7 +210,16 @@ esp_err_t os_ui_init(void)
         esp_lcd_dpi_panel_event_callbacks_t cbs = {
             .on_color_trans_done = dpi_trans_done,
         };
-        esp_lcd_dpi_panel_register_event_callbacks(panel, &cbs, s_display);
+        /* This return used to be dropped. It is the only thing that calls
+         * lv_display_flush_ready on the normal path, so a failure here is a
+         * screen that freezes after one frame with nothing said about why. */
+        esp_err_t rc = esp_lcd_dpi_panel_register_event_callbacks(panel, &cbs, s_display);
+        if (rc != ESP_OK) {
+            ESP_LOGE(TAG, "DPI callbacks: %s — flushes will never complete",
+                     esp_err_to_name(rc));
+        }
+    } else {
+        ESP_LOGE(TAG, "no DPI panel handle — flush completion cannot be signalled");
     }
 
     const esp_timer_create_args_t tick_args = {
