@@ -1,9 +1,12 @@
 # Aether — Roadmap
 
-> **The board arrives.** `docs/BOARD-BRINGUP.md` is the day-one list: what to
-> measure, in what order, and what would count as a failure. Two of its items
-> can invalidate a design decision already in this file — the SKY13453 antenna
-> question, and whether the screen-off timeout actually cuts the backlight.
+> **The board is here, and the firmware runs on it** (2026-08-17).
+> `docs/BOARD-BRINGUP.md` §0 records what it answered on first boot.
+> Its remaining items are still the day-one list: what to measure, in what
+> order, and what would count as a failure. One of them can still invalidate a
+> design decision already in this file — the SKY13453 antenna question. The
+> other, whether screen-off cuts the backlight, turned out not to apply: this
+> board is the AMOLED, and the panel is the light.
 
 Phased delivery plan, and **the single source of what is finished and what is
 not**. If this file and any other disagree, this one is right and the other is
@@ -23,15 +26,25 @@ the board itself (a drone/Remote ID transmitter, a Meshtastic node, a GPS signal
 
 ## The fact that reframes everything below
 
-**Nothing in this repository has ever run on the board.** 20 apps, 7 services and
-14 host-test binaries, all verified on a Mac. The hardware was due and the
-courier lost it.
+**This repository now boots on the board — and that is all it has been seen to
+do.** On 2026-08-17 the firmware was flashed to a T-Display-P4 and came up:
+driver init, all peripherals reporting ready, LVGL running at 568×1232, the
+fuel gauge reading, the screen-off timeout firing on schedule, and 100 s of
+idle without a watchdog. `docs/BOARD-BRINGUP.md` §0 has the full first-boot
+record.
 
-That is not a caveat on one phase — it is a caveat on every ✅ below. A tick here
-means *built and verified as far as it can be without hardware*: host tests where
-the logic is pure, screenshots where the question is visual, the Mac's own radios
-where the question is a real advertisement. It does not mean anyone has seen it
-work on a T-Display-P4.
+**Every ✅ below is still a caveat, just a smaller one.** A tick means *built,
+and verified as far as the tooling allows*: host tests where the logic is pure,
+screenshots where the question is visual, the Mac's own radios where the
+question is a real advertisement — and now, for the boot path only, a board.
+Nobody has yet driven an app through a real touchscreen, sent a LoRa packet,
+recorded audio, or taken a photograph on this hardware.
+
+Getting there took two fixes that no amount of host testing could have found:
+the board carries **pre-production rev v1.0 silicon**, whose internal SRAM is
+split in two and could not hold our static tables, and it is the **AMOLED**
+variant, which was being reported as having a broken backlight it does not
+have.
 
 Five hardware assumptions are load-bearing and unverified. They are listed in
 Phase 7.
