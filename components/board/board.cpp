@@ -22,6 +22,7 @@
 #include "esp_vfs_fat.h"
 #include "driver/i2c_master.h"
 #include "esp_video_init.h"
+#include "esp_video_ioctl.h"
 #include "linux/videodev2.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -877,13 +878,21 @@ extern "C" bool board_camera_start(void)
      * G/S round trip is that rewrite -- reading the format back and setting it
      * again makes the driver push the whole configuration down. */
     if (reopened) {
-        struct v4l2_ext_controls dummy = {};
-        (void)dummy;
-        struct v4l2_format sensor_fmt = {};
-        sensor_fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-        if (ioctl(s_cam_fd, VIDIOC_G_FMT, &sensor_fmt) == 0 &&
-            ioctl(s_cam_fd, VIDIOC_S_FMT, &sensor_fmt) != 0) {
-            ESP_LOGW(TAG, "sensor reconfigure after power-up failed");
+        /* The SENSOR format, not the pixel format. VIDIOC_G_FMT/S_FMT describe
+         * what the video device hands the application; these two private ioctls
+         * are the ones that walk the sensor's own register tables, which is
+         * what a part that just lost power needs re-sent. */
+        esp_cam_sensor_format_t sensor_fmt = {};
+        if (ioctl(s_cam_fd, VIDIOC_G_SENSOR_FMT, &sensor_fmt) != 0 ||
+            ioctl(s_cam_fd, VIDIOC_S_SENSOR_FMT, &sensor_fmt) != 0) {
+            ESP_LOGW(TAG, "sensor reconfigure after power-up failed — reopening cold");
+            close(s_cam_fd);
+            s_cam_fd = -1;
+            esp_video_deinit_with_flags(ESP_VIDEO_INIT_FLAGS_MIPI_CSI |
+                                        ESP_VIDEO_INIT_FLAGS_ISP);
+            s_video_inited = false;
+            drv.SetCameraPowerEnabled(false);
+            return false;
         }
     }
 

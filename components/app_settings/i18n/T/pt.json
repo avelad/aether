@@ -18,6 +18,8 @@
   "T_GNSS": "GNSS",
   "T_HOME": "Início e fundo",
   "T_HOME_BG": "Fundo",
+  "T_HOME_RESET": "Repor o ecrã inicial",
+  "T_HOME_RESET_DONE": "Ecrã inicial reposto",
   "T_HW_MISSING": "Não detetado",
   "T_LANGUAGE": "Idioma",
   "T_LOCK": "Ecrã de bloqueio",

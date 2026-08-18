@@ -83,6 +83,20 @@ static void tick_cb(lv_timer_t *t)
 static const os_app_t *s_order[ORDER_MAX];
 static int             s_order_n;
 
+void app_launcher_reset_order(void)
+{
+    /* Drop the stored permutation; order_load() falls back to registration
+     * order, which is the shipped grouping. The live list is rebuilt from that
+     * the next time the home screen is created. */
+    nvs_handle_t h;
+    if (nvs_open("launcher", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_erase_key(h, "order");
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    s_order_n = 0;
+}
+
 static void order_save(void)
 {
     char buf[ORDER_BUF];

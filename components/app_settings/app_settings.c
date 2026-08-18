@@ -356,6 +356,27 @@ static void display_detail(lv_obj_t *root)
     settings_mirror_start(c);
 }
 
+/* The home order is the only thing on this device laid out by dragging, and a
+ * drag that lands somewhere unintended has no undo. This is that undo. */
+static lv_obj_t *s_home_reset_hint;
+
+static void home_reset_cb(lv_event_t *e)
+{
+    (void)e;
+    app_launcher_reset_order();
+    if (s_home_reset_hint) {
+        lv_label_set_text(s_home_reset_hint, T(T_HOME_RESET_DONE));
+        lv_obj_set_style_text_color(s_home_reset_hint, lv_color_hex(0x2f9e44),
+                                    LV_PART_MAIN);
+    }
+}
+
+static void home_reset_hint_gone(lv_event_t *e)
+{
+    (void)e;
+    s_home_reset_hint = NULL;
+}
+
 static void home_detail(lv_obj_t *root)
 {
     lv_obj_t *c = settings_detail_root(root);
@@ -365,7 +386,7 @@ static void home_detail(lv_obj_t *root)
     lv_obj_set_style_bg_opa(sw, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(sw, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(sw, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(sw, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(sw, 16, LV_PART_MAIN);
     lv_obj_set_flex_flow(sw, LV_FLEX_FLOW_ROW);
     lv_obj_remove_flag(sw, LV_OBJ_FLAG_SCROLLABLE);
     /* Read it fresh every time this screen is built, so returning here shows
@@ -373,13 +394,24 @@ static void home_detail(lv_obj_t *root)
     uint32_t cur = app_launcher_bg();
     for (int i = 0; i < SWATCH_COUNT; i++) {
         lv_obj_t *dot = lv_obj_create(sw);
-        lv_obj_set_size(dot, 28, 28);
+        /* 64, not 28. These are the control, so §2's "padding first" applies:
+         * make the drawing big rather than reaching for ext_click_area, which
+         * at this spacing would have neighbours stealing each other's taps.
+         * Six of these at 64 with a 16 gap is 464 px on a 568 px screen. */
+        lv_obj_set_size(dot, 64, 64);
         lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, LV_PART_MAIN);
         lv_obj_set_style_bg_color(dot, lv_color_hex(HOME_SWATCHES[i]), LV_PART_MAIN);
         lv_obj_set_style_border_color(dot, lv_color_hex(0x58a6ff), LV_PART_MAIN);
         lv_obj_set_style_border_width(dot, HOME_SWATCHES[i] == cur ? 2 : 0, LV_PART_MAIN);
         lv_obj_add_event_cb(dot, swatch_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)HOME_SWATCHES[i]);
     }
+
+    lv_obj_t *rr = settings_row(c, T(T_HOME_RESET));
+    lv_obj_add_flag(rr, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(rr, home_reset_cb, LV_EVENT_CLICKED, NULL);
+    s_home_reset_hint = lv_label_create(rr);
+    lv_label_set_text(s_home_reset_hint, "");
+    lv_obj_add_event_cb(s_home_reset_hint, home_reset_hint_gone, LV_EVENT_DELETE, NULL);
 }
 
 static const int BANNER_SECS[] = {0, 3, 5, 8, 15};

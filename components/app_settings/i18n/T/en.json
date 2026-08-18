@@ -18,6 +18,8 @@
   "T_GNSS": "GNSS",
   "T_HOME": "Home & wallpaper",
   "T_HOME_BG": "Background",
+  "T_HOME_RESET": "Reset home layout",
+  "T_HOME_RESET_DONE": "Home layout reset",
   "T_HW_MISSING": "Not detected",
   "T_LANGUAGE": "Language",
   "T_LOCK": "Lock screen",

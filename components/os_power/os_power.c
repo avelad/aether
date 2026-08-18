@@ -94,15 +94,32 @@ static void set_screen(bool on)
 {
     if (on == s_screen_on) return;
     s_screen_on = on;
-    board_screen_off(!on);
     imu_apply();
     /* Gate the touchscreen for exactly as long as the screen is dark, so the
      * tap that wakes the device is consumed rather than delivered — see
      * os_ui_gate_input(). */
     os_ui_gate_input(!on);
+
     if (on) {
-        board_set_brightness((uint8_t)s_brightness);
+        /* LOCK FIRST, DRAW, THEN LIGHT THE PANEL.
+         *
+         * Turning the display on before this showed whatever was on screen when
+         * it went dark -- the home screen, an open app -- for the instant it
+         * took to build the lock screen and for LVGL to get round to drawing
+         * it. On a device whose whole point is that it locks in a pocket, a
+         * frame of the unlocked screen is not a cosmetic problem.
+         *
+         * lv_refr_now() is what closes the gap: building the lock screen only
+         * queues an invalidation, and the panel would come back before the next
+         * timer handler rendered it. */
         if (s_wake_cb != NULL) s_wake_cb();  /* re-lock on wake */
+        os_ui_lock();
+        lv_refr_now(os_ui_display());
+        os_ui_unlock();
+        board_screen_off(false);
+        board_set_brightness((uint8_t)s_brightness);
+    } else {
+        board_screen_off(true);
     }
     ESP_LOGI(TAG, "screen %s", on ? "on" : "off");
 }

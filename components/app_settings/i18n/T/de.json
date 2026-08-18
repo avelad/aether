@@ -18,6 +18,8 @@
   "T_GNSS": "GNSS",
   "T_HOME": "Start und Hintergrund",
   "T_HOME_BG": "Hintergrund",
+  "T_HOME_RESET": "Startbildschirm zurücksetzen",
+  "T_HOME_RESET_DONE": "Startbildschirm zurückgesetzt",
   "T_HW_MISSING": "Nicht erkannt",
   "T_LANGUAGE": "Sprache",
   "T_LOCK": "Sperrbildschirm",
