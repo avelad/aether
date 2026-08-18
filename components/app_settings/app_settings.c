@@ -380,15 +380,29 @@ static void home_reset_hint_gone(lv_event_t *e)
 static void home_detail(lv_obj_t *root)
 {
     lv_obj_t *c = settings_detail_root(root);
-    lv_obj_t *r = settings_row(c, T(T_HOME_BG));
-    lv_obj_t *sw = lv_obj_create(r);
-    lv_obj_set_size(sw, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+
+    /* NOT settings_row(). That helper is a fixed-height row with the label and
+     * one control side by side, which is right for a switch or a dropdown and
+     * wrong for a 464 px strip of swatches: the label and the circles simply
+     * overlapped, and so did the reset row and its confirmation. Anything wider
+     * than a dropdown needs its caption on its own line. */
+    lv_obj_t *cap = lv_label_create(c);
+    lv_label_set_text(cap, T(T_HOME_BG));
+    lv_obj_set_style_text_font(cap, &aether_font_26, LV_PART_MAIN);
+    lv_obj_set_style_text_color(cap, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+    lv_obj_t *sw = lv_obj_create(c);
+    lv_obj_set_size(sw, LV_PCT(100), OS_TOUCH_FLOOR);
     lv_obj_set_style_bg_opa(sw, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(sw, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(sw, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(sw, 16, LV_PART_MAIN);
     lv_obj_set_flex_flow(sw, LV_FLEX_FLOW_ROW);
+    /* Spread across the width instead of a fixed gap, so the strip fits
+     * whatever the orientation gives it. */
+    lv_obj_set_flex_align(sw, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(sw, LV_OBJ_FLAG_SCROLLABLE);
+
     /* Read it fresh every time this screen is built, so returning here shows
      * the colour actually in force rather than whatever was picked first. */
     uint32_t cur = app_launcher_bg();
@@ -396,20 +410,35 @@ static void home_detail(lv_obj_t *root)
         lv_obj_t *dot = lv_obj_create(sw);
         /* 64, not 28. These are the control, so §2's "padding first" applies:
          * make the drawing big rather than reaching for ext_click_area, which
-         * at this spacing would have neighbours stealing each other's taps.
-         * Six of these at 64 with a 16 gap is 464 px on a 568 px screen. */
+         * at this spacing would have neighbours stealing each other's taps. */
         lv_obj_set_size(dot, 64, 64);
         lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, LV_PART_MAIN);
         lv_obj_set_style_bg_color(dot, lv_color_hex(HOME_SWATCHES[i]), LV_PART_MAIN);
         lv_obj_set_style_border_color(dot, lv_color_hex(0x58a6ff), LV_PART_MAIN);
-        lv_obj_set_style_border_width(dot, HOME_SWATCHES[i] == cur ? 2 : 0, LV_PART_MAIN);
+        lv_obj_set_style_border_width(dot, HOME_SWATCHES[i] == cur ? 3 : 0, LV_PART_MAIN);
+        lv_obj_remove_flag(dot, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_event_cb(dot, swatch_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)HOME_SWATCHES[i]);
     }
 
-    lv_obj_t *rr = settings_row(c, T(T_HOME_RESET));
-    lv_obj_add_flag(rr, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(rr, home_reset_cb, LV_EVENT_CLICKED, NULL);
-    s_home_reset_hint = lv_label_create(rr);
+    /* A button rather than a row: this one does something the moment it is
+     * touched, and a row that looks like a label with a value is the wrong
+     * shape for that. */
+    lv_obj_t *rb = lv_button_create(c);
+    lv_obj_set_size(rb, LV_PCT(100), OS_ROW_MIN);
+    lv_obj_set_style_bg_color(rb, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_radius(rb, 14, LV_PART_MAIN);
+    lv_obj_add_event_cb(rb, home_reset_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *rl = lv_label_create(rb);
+    lv_label_set_text(rl, T(T_HOME_RESET));
+    lv_obj_set_style_text_font(rl, &aether_font_26, LV_PART_MAIN);
+    lv_obj_center(rl);
+
+    /* Under the button, on its own line: beside it, the confirmation ran
+     * straight through the label. */
+    s_home_reset_hint = lv_label_create(c);
+    lv_obj_set_width(s_home_reset_hint, LV_PCT(100));
+    lv_label_set_long_mode(s_home_reset_hint, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(s_home_reset_hint, &aether_font_20, LV_PART_MAIN);
     lv_label_set_text(s_home_reset_hint, "");
     lv_obj_add_event_cb(s_home_reset_hint, home_reset_hint_gone, LV_EVENT_DELETE, NULL);
 }

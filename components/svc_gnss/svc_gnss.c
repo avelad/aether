@@ -31,6 +31,9 @@ static TaskHandle_t       s_task;
 
 static bool     s_enabled = true;         /* user toggle, persisted */
 static int      s_holds;                  /* apps currently needing a fix */
+/* True until the receiver has been told our constellation and rate at least
+ * once, and again whenever either preference changes. See the gnss task. */
+static bool     s_cfg_dirty = true;
 static int64_t  s_linger_until_us;
 static bool     s_sync_pending;
 static bool     s_synced;
@@ -118,7 +121,10 @@ void svc_gnss_set_constellations(int set)
     if (set < 0 || set >= BOARD_GNSS_SET_COUNT || set == s_cons) return;
     s_cons = set;
     save_pref();
+    /* Apply it now if the receiver is listening; otherwise leave it owed, and
+     * the next power-up sends it. Either way it is sent exactly once. */
     if (s_powered) board_gps_set_constellations((board_gnss_set_t)s_cons);
+    else           s_cfg_dirty = true;
 }
 
 void svc_gnss_set_rate_hz(int hz)
@@ -128,6 +134,7 @@ void svc_gnss_set_rate_hz(int hz)
     s_rate = hz;
     save_pref();
     if (s_powered) board_gps_set_rate_hz(s_rate);
+    else           s_cfg_dirty = true;
 }
 
 void svc_gnss_restart(int mode)
@@ -202,9 +209,22 @@ static void gnss_task(void *arg)
 
         if (want && !s_powered) {
             s_powered = board_gps_start();
-            if (s_powered) {              /* re-apply the stored configuration */
+            /* PUSHING THE CONFIGURATION RESTARTS THE RECEIVER, so only push it
+             * when it is actually different.
+             *
+             * The constellation command is PCAS04, and on this receiver family
+             * that restarts the positioning engine. Re-applying it on every
+             * power-up meant every single session began with a cold acquire:
+             * the ephemeris the last one collected was thrown away before the
+             * first sentence. Eight satellites in view and never a fix, beside
+             * another device that simply left its receiver alone.
+             *
+             * board_gps_stop() sleeps the module rather than cutting its power,
+             * so what we sent last time is still in force. */
+            if (s_powered && s_cfg_dirty) {
                 board_gps_set_constellations((board_gnss_set_t)s_cons);
                 board_gps_set_rate_hz(s_rate);
+                s_cfg_dirty = false;
             }
         } else if (!want && s_powered) {
             board_gps_stop();
