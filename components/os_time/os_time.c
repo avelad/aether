@@ -8,6 +8,9 @@
 #include <sys/time.h>
 
 #include "board.h"
+#include "esp_log.h"
+
+static const char *TAG = "os_time";
 #include "nvs.h"
 #include "os_i18n.h"
 
@@ -173,6 +176,12 @@ void os_time_restore_from_rtc(void)
         };
         settimeofday(&tv, NULL);
         s_clock_set = true;
+        ESP_LOGI(TAG, "clock restored from RTC: %04d-%02d-%02d %02d:%02d:%02d UTC",
+                 r.year, r.month, r.day, r.hour, r.minute, r.second);
+    } else {
+        /* Said out loud, because "the clock is wrong" and "the clock was never
+         * set" look identical from the outside and need different answers. */
+        ESP_LOGW(TAG, "no time from the RTC — waiting for GNSS or the network");
     }
 }
 

@@ -818,6 +818,12 @@ extern "C" bool board_camera_start(void)
      * to open with "csi_video: failed to init LDO". */
     csi.dont_init_ldo = true;
 
+    /* ANSWERING ON I2C IS NOT THE SAME AS BEING READY. The sensor ACKs its
+     * address before its register file is up: the same part read back
+     * PID=0x2710 on one boot and PID=0x4810 on the next, with only the high
+     * byte wrong. Give it a moment after it starts answering. */
+    vTaskDelay(pdMS_TO_TICKS(120));
+
     const bool first_init = !s_video_inited;
     if (!s_video_inited) {
         esp_video_init_config_t cfg = {};
@@ -829,13 +835,32 @@ extern "C" bool board_camera_start(void)
             ESP_LOGE(TAG, "esp_video_init failed");
             return false;
         }
-        s_video_inited = true;      /* one-shot: the component exposes no deinit */
+        s_video_inited = true;
     }
 
     const bool reopened = s_video_inited && !first_init;
 
     s_cam_fd = open(CAM_DEVICE, O_RDONLY);
-    if (s_cam_fd < 0) { ESP_LOGE(TAG, "open %s failed", CAM_DEVICE); return false; }
+    if (s_cam_fd < 0) {
+        /* THIS IS WHY IT WORKED ONCE AND NEVER AGAIN.
+         *
+         * esp_video_init_with_flags() returns OK even when it failed to detect
+         * the sensor -- it logs "Failed to detect camera sensor" and hands back
+         * success with no device node created. We then set s_video_inited and
+         * every later attempt skipped the init and went straight to an open
+         * that could not possibly work.
+         *
+         * Tearing the component back down is what makes a retry mean anything,
+         * and it is what LILYGO do on this same path. */
+        ESP_LOGE(TAG, "open %s failed — no camera device was registered", CAM_DEVICE);
+        if (first_init) {
+            esp_video_deinit_with_flags(ESP_VIDEO_INIT_FLAGS_MIPI_CSI |
+                                        ESP_VIDEO_INIT_FLAGS_ISP);
+            s_video_inited = false;
+        }
+        drv.SetCameraPowerEnabled(false);
+        return false;
+    }
 
     /* A REOPENED SENSOR HAS FORGOTTEN EVERYTHING, and this is why the camera
      * worked exactly once per boot.
@@ -1142,9 +1167,22 @@ extern "C" bool board_rtc_read(board_rtc_time_t *out)
     auto &d = Driver::GetInstance();
     if (!d.chip().pcf8563) return false;
 
-    /* The chip raises this when its oscillator has stopped — first power-up or
-     * a dead backup cell — meaning whatever it reports is meaningless. */
-    if (d.chip().pcf8563->CheckClockIntegrityFlag()) return false;
+    /* INVERTED, AND IT MADE THE RTC USELESS EXACTLY WHEN IT WORKED.
+     *
+     * The name reads like "is the VL flag raised", and the flag means the
+     * oscillator stopped -- so the obvious reading is "true means the time is
+     * rubbish". It is the other way round: the driver returns
+     * !((reg & 0x80) >> 7), which is TRUE when integrity is GOOD.
+     *
+     * So this refused to read the clock whenever it was valid, and read it
+     * whenever it was not. board_rtc_write() ends with ClearClockIntegrityFlag(),
+     * which makes integrity good -- meaning setting the time guaranteed that
+     * the next boot would reject it. The RTC could never work, and could only
+     * ever have been found on hardware. */
+    if (!d.chip().pcf8563->CheckClockIntegrityFlag()) {
+        ESP_LOGW(TAG, "RTC has not been set since it last lost power");
+        return false;
+    }
 
     cpp_bus_driver::Pcf8563x::Time t;
     if (!d.chip().pcf8563->GetTime(t)) return false;
@@ -1276,7 +1314,17 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
 
     jpeg_decode_memory_alloc_cfg_t out_cfg = {};
     out_cfg.buffer_direction = JPEG_DEC_ALLOC_OUTPUT_BUFFER;
-    size_t need = (size_t)info.width * info.height * 2;
+    /* THE HARDWARE ROUNDS THE PICTURE UP, AND THE BUFFER HAS TO KNOW.
+     *
+     * The JPEG decoder aligns both dimensions up to 16 and writes that much:
+     * a 568x1232 screenshot comes back as 576x1232, which is 1419264 bytes
+     * against the 1399552 that w*h*2 asks for. The driver said so plainly --
+     * "Given buffer size 1399552 is smaller than actual jpeg decode output
+     * size 1419264" -- and the decode failed, so every screenshot this device
+     * took was saved correctly and then refused to open in the Gallery. */
+    const uint32_t aligned_w = (info.width  + 15u) & ~15u;
+    const uint32_t aligned_h = (info.height + 15u) & ~15u;
+    size_t need = (size_t)aligned_w * aligned_h * 2;
     size_t out_alloc = 0;
     uint8_t *out_buf = (uint8_t *)jpeg_alloc_decoder_mem(need, &out_cfg, &out_alloc);
 
@@ -1294,12 +1342,24 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
         uint32_t written = 0;
         if (jpeg_decoder_process(dec, &cfg, in_buf, (uint32_t)len, out_buf,
                                  (uint32_t)out_alloc, &written) == ESP_OK && written > 0) {
-            uint8_t *copy = (uint8_t *)heap_caps_malloc(written, MALLOC_CAP_SPIRAM);
-            if (!copy) copy = (uint8_t *)malloc(written);
+            /* REPACK TO THE WIDTH WE PROMISE. The hardware wrote rows of
+             * aligned_w pixels; callers are handed info.width and will compute
+             * their stride from it, so handing back the padded buffer would
+             * shear the picture one row at a time. Copying row by row costs one
+             * pass and keeps the contract honest -- the alternative, returning
+             * the padded width, puts a strip of garbage down the side of every
+             * photo. */
+            const size_t src_stride = (size_t)aligned_w * 2;
+            const size_t dst_stride = (size_t)info.width * 2;
+            const size_t tight = dst_stride * info.height;
+            uint8_t *copy = (uint8_t *)heap_caps_malloc(tight, MALLOC_CAP_SPIRAM);
+            if (!copy) copy = (uint8_t *)malloc(tight);
             if (copy) {
-                memcpy(copy, out_buf, written);
+                for (uint32_t y = 0; y < info.height; y++) {
+                    memcpy(copy + y * dst_stride, out_buf + y * src_stride, dst_stride);
+                }
                 *out = copy;
-                *out_len = written;
+                *out_len = tight;
                 if (w) *w = info.width;
                 if (h) *h = info.height;
                 ok = true;
