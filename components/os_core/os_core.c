@@ -9,6 +9,7 @@
 #include "nvs.h"
 #include "os_ctrl.h"
 #include "os_input.h"
+#include "os_metrics.h"
 #include "os_modal.h"
 #include "os_notify.h"
 #include "svc_gnss.h"
@@ -164,6 +165,11 @@ static void reflow_chrome(void)
     }
     lv_obj_set_flex_grow(s_content, 1);
     publish_bottom_inset();
+    /* The control centre lives on lv_layer_top() and is built at open time, so
+     * nothing here would otherwise reach it: rotating with it showing left it
+     * in the previous orientation's geometry until it was closed and reopened
+     * by hand. */
+    os_notify_reflow_shade();
 }
 
 static void band_resize_cb(lv_event_t *e) { (void)e; reflow_chrome(); }
@@ -530,11 +536,22 @@ void os_core_start(void)
      * It is the same bar in both orientations and the clock never appears
      * anywhere else. It is READ, not operated, so 40 px is a type decision
      * rather than a touch one. */
-    lv_obj_t *sb = bare_row(scr, 40, 0x0b0e12);
+    lv_obj_t *sb = bare_row(scr, OS_STATUSBAR_H, 0x0b0e12);
+    /* Clear the panel's rounded corners — see os_metrics.h. bare_row() gives
+     * every row 12 px, which is right for a row inside the content area and
+     * not for one that runs into the corner of the glass. */
+    lv_obj_set_style_pad_hor(sb, OS_CORNER_INSET, LV_PART_MAIN);
     lv_obj_set_flex_flow(sb, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(sb, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_add_event_cb(sb, statusbar_cb, LV_EVENT_CLICKED, NULL);
+    /* A DRAG FROM THE TOP, which is what people reach for and what the tap was
+     * standing in for. The screen already had a downward-gesture handler, but
+     * it sits on the root object and almost every container between here and
+     * there is scrollable — the scroll claims the drag and the gesture never
+     * bubbles up. The status bar is the top 48 px of the glass and is not
+     * scrollable, so a drag that starts on it is seen. The tap still works. */
+    lv_obj_add_event_cb(sb, gesture_cb, LV_EVENT_GESTURE, NULL);
     /* 40 px tall, and legally so: a downward swipe opens the same shade this
      * tap does, which is §2's exemption word for word. Declared rather than
      * described, so --audit-touch can read it. */

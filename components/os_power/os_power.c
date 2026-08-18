@@ -73,6 +73,10 @@ static void set_screen(bool on)
      * whenever the screen is: a device in a pocket has nothing to rotate, and
      * this was the one sensor running around the clock for no reader. */
     board_imu_sleep(!on);
+    /* Gate the touchscreen for exactly as long as the screen is dark, so the
+     * tap that wakes the device is consumed rather than delivered — see
+     * os_ui_gate_input(). */
+    os_ui_gate_input(!on);
     if (on) {
         board_set_brightness((uint8_t)s_brightness);
         if (s_wake_cb != NULL) s_wake_cb();  /* re-lock on wake */
@@ -97,10 +101,16 @@ static void poll_cb(void *arg)
             idle >= (uint32_t)s_timeout_s * 1000u) {
             set_screen(false);
         }
-    } else if (idle < OS_POWER_POLL_MS) {
-        /* Fresh input arrived while off — wake up. */
-        set_screen(true);
     }
+    /* Waking is no longer this poll's job: gated input never reaches LVGL, so
+     * its inactivity timer does not move and there is nothing here to see. The
+     * touch driver calls on_touch_while_off() the moment a finger lands. */
+}
+
+/* Runs on the LVGL task, from os_ui's read callback. */
+static void on_touch_while_off(void)
+{
+    if (!s_screen_on) set_screen(true);
 }
 
 esp_err_t os_power_init(void)
@@ -122,6 +132,7 @@ esp_err_t os_power_init(void)
      * *change* and therefore the first time anyone told the IMU anything. It
      * looked like hardware warming up. It was a boot path that never ran. */
     board_imu_sleep(false);
+    os_ui_set_activity_cb(on_touch_while_off);
 
     const esp_timer_create_args_t args = {
         .callback = poll_cb,

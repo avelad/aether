@@ -184,11 +184,35 @@ static bool dpi_trans_done(esp_lcd_panel_handle_t panel,
     return false;
 }
 
+static bool s_input_gated;
+static bool s_swallow_press;
+static void (*s_activity_cb)(void);
+
+void os_ui_gate_input(bool gate) { s_input_gated = gate; }
+void os_ui_set_activity_cb(void (*fn)(void)) { s_activity_cb = fn; }
+
 static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void)indev;
     int x = 0, y = 0;
-    if (board_touch_read(&x, &y)) {
+    const bool down = board_touch_read(&x, &y);
+
+    if (s_input_gated) {
+        /* Screen is off: this touch is the wake, and nothing else. */
+        if (down) {
+            s_swallow_press = true;      /* keep eating it after the ungate */
+            if (s_activity_cb) s_activity_cb();
+        }
+        data->state = LV_INDEV_STATE_RELEASED;
+        return;
+    }
+    if (s_swallow_press) {
+        /* Still the same finger that woke the device. */
+        if (down) { data->state = LV_INDEV_STATE_RELEASED; return; }
+        s_swallow_press = false;
+    }
+
+    if (down) {
         data->point.x = x;
         data->point.y = y;
         data->state = LV_INDEV_STATE_PRESSED;

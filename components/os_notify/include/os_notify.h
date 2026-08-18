@@ -89,6 +89,13 @@ void os_notify_open_shade(void);
 /* Open it, or close it if it is already open. */
 void os_notify_toggle_shade(void);
 
+/* Rebuild the shade at the current display size, if it is open.
+ *
+ * The shade is built when it is opened and never re-laid-out, so rotating the
+ * device with the control centre showing left it in the old orientation's
+ * geometry. os_core calls this from its rotation reflow. */
+void os_notify_reflow_shade(void);
+
 /* --- banner ----------------------------------------------------------------
  *
  * A posted notification also slides in at the top of the screen. Exactly one

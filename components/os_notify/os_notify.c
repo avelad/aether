@@ -463,6 +463,24 @@ void os_notify_toggle_shade(void)
     os_notify_open_shade();
 }
 
+/* Close and rebuild, rather than trying to re-lay-out in place: the shade is
+ * built top-down from the display size in a dozen places, and one rebuild is
+ * both simpler and exactly what open already does correctly. Async because this
+ * is called from a layout callback, and deleting the object being laid out is
+ * not something to do from inside the pass that is walking it. */
+static void reopen_async(void *p)
+{
+    (void)p;
+    if (s_shade == NULL) return;
+    close_shade();
+    os_notify_open_shade();
+}
+
+void os_notify_reflow_shade(void)
+{
+    if (s_shade != NULL) lv_async_call(reopen_async, NULL);
+}
+
 void os_notify_open_shade(void)
 {
     if (s_shade != NULL) return;

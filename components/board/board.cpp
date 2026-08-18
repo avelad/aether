@@ -913,10 +913,19 @@ extern "C" bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_
     *out = nullptr;
     *out_len = 0;
 
+    /* SAY WHICH STEP FAILED. This returned a bare false for every one of five
+     * different failures, so "saving the photo failed" was all anyone -- user
+     * or log -- could ever learn. A 1920x1080 frame needs a 4 MB DMA-capable
+     * input buffer and a 2 MB output one, which is the interesting way for this
+     * to go wrong, and it looked identical to the encoder not existing. */
     jpeg_encoder_handle_t enc = nullptr;
     jpeg_encode_engine_cfg_t eng = {};
     eng.timeout_ms = 5000;
-    if (jpeg_new_encoder_engine(&eng, &enc) != ESP_OK) return false;
+    esp_err_t rc = jpeg_new_encoder_engine(&eng, &enc);
+    if (rc != ESP_OK) {
+        ESP_LOGE(TAG, "jpeg: no encoder engine: %s", esp_err_to_name(rc));
+        return false;
+    }
 
     /* The encoder DMAs both ways, so its buffers need aligned memory. */
     size_t in_size = (size_t)w * h * 2;
@@ -931,6 +940,11 @@ extern "C" bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_
     size_t out_alloc = 0;
     uint8_t *out_buf = (uint8_t *)jpeg_alloc_encoder_mem(out_cap, &mem_out, &out_alloc);
 
+    if (!in_buf) ESP_LOGE(TAG, "jpeg: input buffer alloc failed (%u bytes for %ux%u)",
+                          (unsigned)in_size, (unsigned)w, (unsigned)h);
+    if (!out_buf) ESP_LOGE(TAG, "jpeg: output buffer alloc failed (%u bytes)",
+                           (unsigned)out_cap);
+
     bool ok = false;
     if (in_buf && out_buf) {
         memcpy(in_buf, pixels, in_size);
@@ -942,8 +956,11 @@ extern "C" bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_
         cfg.image_quality = (quality > 0 && quality <= 100) ? (uint32_t)quality : 80;
 
         uint32_t written = 0;
-        if (jpeg_encoder_process(enc, &cfg, in_buf, in_size, out_buf,
-                                 (uint32_t)out_alloc, &written) == ESP_OK && written > 0) {
+        esp_err_t prc = jpeg_encoder_process(enc, &cfg, in_buf, in_size, out_buf,
+                                             (uint32_t)out_alloc, &written);
+        if (prc != ESP_OK) ESP_LOGE(TAG, "jpeg: encode failed: %s", esp_err_to_name(prc));
+        else if (written == 0) ESP_LOGE(TAG, "jpeg: encoder produced nothing");
+        if (prc == ESP_OK && written > 0) {
             uint8_t *copy = (uint8_t *)malloc(written);   /* plain heap for callers */
             if (copy) {
                 memcpy(copy, out_buf, written);
@@ -1223,6 +1240,11 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
     size_t need = (size_t)info.width * info.height * 2;
     size_t out_alloc = 0;
     uint8_t *out_buf = (uint8_t *)jpeg_alloc_decoder_mem(need, &out_cfg, &out_alloc);
+
+    if (!in_buf) ESP_LOGE(TAG, "jpeg: decode input alloc failed (%u bytes)",
+                          (unsigned)len);
+    if (!out_buf) ESP_LOGE(TAG, "jpeg: decode output alloc failed (%u bytes for %ux%u)",
+                           (unsigned)need, (unsigned)info.width, (unsigned)info.height);
 
     bool ok = false;
     if (in_buf && out_buf) {

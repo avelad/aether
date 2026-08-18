@@ -38,6 +38,23 @@ int  os_ui_rotation_mode(void);
 bool os_ui_rotation_locked(void);
 void os_ui_toggle_rotation_lock(void);
 
+/* THE TOUCH THAT WAKES THE SCREEN MUST NOT ALSO PRESS SOMETHING.
+ *
+ * os_power notices a wake by watching LVGL's inactivity timer, which only moves
+ * once LVGL has already delivered the press -- so by the time the screen comes
+ * back, the tap has landed on whatever was underneath. The lock screen appeared
+ * and something behind it had already been operated.
+ *
+ * Gating is therefore done here, in the read callback, where the touch is seen
+ * first. While gated, LVGL is told the panel is untouched and the activity
+ * callback is fired instead; os_power turns the screen on from that. The press
+ * stays swallowed until the finger actually lifts, so ungating mid-press cannot
+ * deliver the second half of the same tap. */
+void os_ui_gate_input(bool gate);
+
+/* Called (from the LVGL task) when a touch arrives while input is gated. */
+void os_ui_set_activity_cb(void (*fn)(void));
+
 #ifdef __cplusplus
 }
 #endif

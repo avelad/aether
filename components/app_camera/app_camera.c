@@ -258,9 +258,15 @@ static void ui_tick(lv_timer_t *t)
     lv_image_set_src(s_preview, &s_preview_dsc);
     int32_t vw = lv_obj_get_width(lv_obj_get_parent(s_preview));
     int32_t vh = lv_obj_get_height(lv_obj_get_parent(s_preview));
+    /* COVER, NOT CONTAIN. The sensor gives 16:9 and the screen is a tall
+     * portrait rectangle, so fitting the whole frame inside it left a small
+     * letterboxed strip floating in the middle with black above and below --
+     * about a third of the viewport in use. A viewfinder should fill the
+     * viewfinder; the parent clips what hangs over the sides, which is what
+     * every phone camera does with a sensor that does not match the screen. */
     uint32_t zx = s_fw ? (uint32_t)(256 * vw) / s_fw : 256;
     uint32_t zy = s_fh ? (uint32_t)(256 * vh) / s_fh : 256;
-    uint32_t z = zx < zy ? zx : zy;
+    uint32_t z = zx > zy ? zx : zy;
     lv_image_set_scale(s_preview, z ? z : 1);
     lv_obj_invalidate(s_preview);
 }

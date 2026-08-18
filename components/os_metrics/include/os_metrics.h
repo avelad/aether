@@ -77,6 +77,23 @@
 #define OS_CHIP_EXT      ((OS_TOUCH_FLOOR - OS_CHIP_H) / 2)   /* 12 */
 #define OS_CHIP_GAP      (OS_CHIP_EXT * 2)                    /* 24 */
 
+/* THE PANEL HAS ROUNDED CORNERS, AND THEY EAT THE STATUS BAR.
+ *
+ * The screen is a rounded rectangle, so the top-left and top-right of a
+ * full-width bar are not on the glass. The clock lost its hour digits and the
+ * battery lost its percent sign -- on the device only, because nothing in the
+ * simulator has a corner radius to clip against.
+ *
+ * 40 px is LILYGO's number for this panel, not ours: their own status bar runs
+ * at 50 px tall with pad_hor 40 and their clock is not clipped. Ours is now the
+ * same shape for the same reason. Any chrome that puts content in a top or
+ * bottom corner needs this inset; anything centred does not.
+ *
+ * NOT A STYLE CHOICE. If the panel ever changes, this is measured again against
+ * a device rather than adjusted until a screenshot looks right. */
+#define OS_CORNER_INSET  40
+#define OS_STATUSBAR_H   48   /* was 40: the text now clears the curve */
+
 /* REACH THE FLOOR WITHOUT CHANGING THE DRAWING — §2's other half.
  *
  * "The visual size and the touch size are different numbers", and it is

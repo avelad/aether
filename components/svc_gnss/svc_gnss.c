@@ -159,7 +159,18 @@ static void try_time_sync(void)
     gnss_parser_state(s_parser, &st);
     unlock();
 
-    if (!st.valid || st.year < 2024) return;      /* no usable date yet */
+    /* TIME DOES NOT NEED A POSITION FIX, and requiring one is why the clock
+     * never moved: this waited on st.valid, which is the RMC's *position*
+     * status. A receiver decodes UTC out of the navigation message from a
+     * single satellite, long before it has the three or four it needs to solve
+     * for a position -- so indoors, or in the first minute outdoors, the app
+     * showed a perfectly good UTC time beside a system clock that stayed wrong.
+     *
+     * The parser already stores the date and time regardless of fix (do_rmc
+     * keeps those two blocks outside the validity check), so the only thing
+     * standing in the way was this condition. The year bound stays: it rejects
+     * the epoch a cold receiver reports before it has decoded anything. */
+    if (st.year < 2024) return;                   /* no usable date yet */
 
     /* The fix is UTC. newlib has no timegm, and mktime would fold in whatever
      * timezone is loaded, so the conversion is done arithmetically. */
