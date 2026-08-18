@@ -176,6 +176,16 @@ typedef enum {
 
 bool   board_gps_available(void);
 /* Wake the module and turn on RMC/GGA/GSA/GSV + GPS|GLONASS|BeiDou. */
+/* THE RF SWITCH ON THE BASE BOARD (SKY13453), which nothing has ever driven.
+ *
+ * The driver writes VCTL high once as a safe state and never touches it again,
+ * and exposes no way to change it. ARCHITECTURE §2 and BOARD-BRINGUP §1 have
+ * carried the question of what it actually routes since before the board
+ * existed. This is the control needed to answer it.
+ *
+ * `alt` false = VCTL low, true = VCTL high (the driver's power-on state). */
+bool   board_rf_switch(bool alt);
+
 bool   board_gps_start(void);
 /* Drain pending NMEA bytes; returns how many were copied (0 when idle). */
 size_t board_gps_read(char *buf, size_t cap);

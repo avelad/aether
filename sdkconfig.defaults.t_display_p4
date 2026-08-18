@@ -37,3 +37,15 @@ CONFIG_ESP32P4_REV_MIN_100=y
 # probes the SCCB bus before handing over to esp_video, and this unit answers
 # at 0x36 within 60 ms of its rails coming up. That is an OV2710.
 CONFIG_CAMERA_OV2710=y
+
+# 1280x720, NOT 1920x1080.
+#
+# The panel is 568 px wide. A 1080p frame is 4 MB of RGB565 that gets copied
+# three times before anything is drawn -- driver buffer, our preview copy, the
+# shutter's snapshot -- and then handed to the JPEG encoder as another 4 MB
+# input. That is the most expensive configuration the sensor offers, for
+# detail no part of this device can show.
+CONFIG_CAMERA_OV2710_MIPI_RAW10_1280X720_25FPS=y
+# Enabling the format is not the same as selecting it: the list above is a set
+# of menu booleans and this choice is what the sensor actually starts in.
+CONFIG_CAMERA_OV2710_MIPI_DEFAULT_FMT_RAW10_1280X720_25FPS=y

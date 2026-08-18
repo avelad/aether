@@ -825,7 +825,6 @@ extern "C" bool board_camera_start(void)
      * byte wrong. Give it a moment after it starts answering. */
     vTaskDelay(pdMS_TO_TICKS(120));
 
-    const bool first_init = !s_video_inited;
     if (!s_video_inited) {
         esp_video_init_config_t cfg = {};
         cfg.csi = &csi;
@@ -838,8 +837,6 @@ extern "C" bool board_camera_start(void)
         }
         s_video_inited = true;
     }
-
-    const bool reopened = s_video_inited && !first_init;
 
     s_cam_fd = open(CAM_DEVICE, O_RDONLY);
     if (s_cam_fd < 0) {
@@ -854,11 +851,9 @@ extern "C" bool board_camera_start(void)
          * Tearing the component back down is what makes a retry mean anything,
          * and it is what LILYGO do on this same path. */
         ESP_LOGE(TAG, "open %s failed — no camera device was registered", CAM_DEVICE);
-        if (first_init) {
-            esp_video_deinit_with_flags(ESP_VIDEO_INIT_FLAGS_MIPI_CSI |
-                                        ESP_VIDEO_INIT_FLAGS_ISP);
-            s_video_inited = false;
-        }
+        esp_video_deinit_with_flags(ESP_VIDEO_INIT_FLAGS_MIPI_CSI |
+                                    ESP_VIDEO_INIT_FLAGS_ISP);
+        s_video_inited = false;
         drv.SetCameraPowerEnabled(false);
         return false;
     }
@@ -877,25 +872,8 @@ extern "C" bool board_camera_start(void)
      * register configuration through the component's public interface". The
      * G/S round trip is that rewrite -- reading the format back and setting it
      * again makes the driver push the whole configuration down. */
-    if (reopened) {
-        /* The SENSOR format, not the pixel format. VIDIOC_G_FMT/S_FMT describe
-         * what the video device hands the application; these two private ioctls
-         * are the ones that walk the sensor's own register tables, which is
-         * what a part that just lost power needs re-sent. */
-        esp_cam_sensor_format_t sensor_fmt = {};
-        if (ioctl(s_cam_fd, VIDIOC_G_SENSOR_FMT, &sensor_fmt) != 0 ||
-            ioctl(s_cam_fd, VIDIOC_S_SENSOR_FMT, &sensor_fmt) != 0) {
-            ESP_LOGW(TAG, "sensor reconfigure after power-up failed — reopening cold");
-            close(s_cam_fd);
-            s_cam_fd = -1;
-            esp_video_deinit_with_flags(ESP_VIDEO_INIT_FLAGS_MIPI_CSI |
-                                        ESP_VIDEO_INIT_FLAGS_ISP);
-            s_video_inited = false;
-            drv.SetCameraPowerEnabled(false);
-            return false;
-        }
-    }
-
+    /* No reopen path any more: stop() deinitialises the video system, so every
+     * open is a cold one and esp_video configures the sensor from scratch. */
     /* Ask for RGB565 so the preview can go straight to the panel. */
     struct v4l2_format fmt = {};
     fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
@@ -973,9 +951,20 @@ extern "C" void board_camera_stop(void)
         close(s_cam_fd);
         s_cam_fd = -1;
     }
-    /* Always, not just on the path where nothing was opened: the sensor's rails
-     * are the largest thing this app leaves running, and start() now restores
-     * the registers that cutting them loses. LILYGO power it down here too. */
+    /* TEAR THE WHOLE PIPELINE DOWN, NOT JUST THE FILE DESCRIPTOR.
+     *
+     * Restoring a powered-down sensor through the private format ioctls is the
+     * clever answer, and after three attempts it still left the second open
+     * showing the previous preview and the third black. A cold reopen costs
+     * about a second and removes the entire class of "sensor half configured".
+     * esp_video 2.3 can be deinitialised, which is what makes this possible --
+     * the version we started from could not. Correctness first; a second is
+     * cheap to spend. */
+    if (s_video_inited) {
+        esp_video_deinit_with_flags(ESP_VIDEO_INIT_FLAGS_MIPI_CSI |
+                                    ESP_VIDEO_INIT_FLAGS_ISP);
+        s_video_inited = false;
+    }
     Driver::GetInstance().SetCameraPowerEnabled(false);
 }
 
@@ -1058,6 +1047,19 @@ extern "C" bool board_gps_available(void)
     return Driver::GetInstance().chip().l76k != nullptr;
 #else
     return false;   /* AIR has an onboard GNSS behind a different part */
+#endif
+}
+
+extern "C" bool board_rf_switch(bool alt)
+{
+#if BOARD_IS_BASE
+    namespace xg = lilygo_device_driver::t_display_p4::gpio::xl9535;
+    auto &d = Driver::GetInstance();
+    if (!d.chip().xl9535) return false;
+    return d.chip().xl9535->GpioWrite(xg::kSky13453Vctl, alt ? 1 : 0);
+#else
+    (void)alt;
+    return false;
 #endif
 }
 
