@@ -1,6 +1,7 @@
 /* Host test for the NMEA parser: no hardware, no ESP-IDF. Build+run with
  * test/host/run.sh — the only part of Aether verifiable off-device. */
 #include <math.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -135,11 +136,79 @@ static void test_epoch(void)
     gnss_parser_destroy(NULL);
 }
 
+/* THREE CONSTELLATIONS, THREE GSA SENTENCES, ONE CYCLE.
+ *
+ * This is the shape a multi-constellation receiver actually emits, and the
+ * shape that used to break: the parser cleared its used-list before every GSA,
+ * so only the last talker's satellites were ever marked, and which one that was
+ * depended on arrival order. On the device, BeiDou satellites appeared in the
+ * sky view and then vanished a second later.
+ *
+ * The BeiDou numbers are deliberately global here (201..237, as $GNGSA reports
+ * them) while $BDGSV numbers the same satellites 1..37, because that mismatch
+ * is the other half of the bug: unnormalised, a BeiDou satellite is in view
+ * forever and never in use. Note PRN 5 exists in both GPS and BeiDou -- if the
+ * two are compared by number alone, the wrong one lights up. */
+static const char *MULTI =
+    "$GNRMC,093000.000,A,4025.1234,N,00341.5678,W,0.10,0.0,210726,,,A*XX\r\n"
+    "$GNGGA,093000.000,4025.1234,N,00341.5678,W,1,12,0.80,667.3,M,49.2,M,,*XX\r\n"
+    "$GPGSV,1,1,02,05,68,045,44,07,35,120,40*XX\r\n"
+    "$GLGSV,1,1,02,86,55,190,45,66,12,300,38*XX\r\n"
+    "$BDGSV,1,1,02,05,40,150,42,12,25,210,36*XX\r\n"
+    "$GPGSA,A,3,05,07,,,,,,,,,,,1.80,0.94,1.53*XX\r\n"
+    "$GLGSA,A,3,86,,,,,,,,,,,,1.80,0.94,1.53*XX\r\n"
+    "$GNGSA,A,3,205,,,,,,,,,,,,1.80,0.94,1.53*XX\r\n";
+
+static void test_multi_constellation(void)
+{
+    printf("GSA across GPS, GLONASS and BeiDou in one cycle\n");
+    gnss_parser_t *p = gnss_parser_create();
+    gnss_parser_feed(p, MULTI, strlen(MULTI));
+
+    gnss_sat_t sats[GNSS_MAX_SATS];
+    int n = gnss_parser_sats(p, sats, GNSS_MAX_SATS);
+    CHECK(n == 6, "2 GPS + 2 GLONASS + 2 BeiDou in view");
+
+    int used_gps = 0, used_glo = 0, used_bds = 0;
+    bool gps5_used = false, bds5_used = false, bds12_used = false;
+    for (int i = 0; i < n; i++) {
+        if (!sats[i].used) continue;
+        if (sats[i].cons == GNSS_CONS_GPS)     { used_gps++; if (sats[i].prn == 5) gps5_used = true; }
+        if (sats[i].cons == GNSS_CONS_GLONASS)   used_glo++;
+        if (sats[i].cons == GNSS_CONS_BEIDOU)  { used_bds++;
+            if (sats[i].prn == 5)  bds5_used = true;
+            if (sats[i].prn == 12) bds12_used = true; }
+    }
+
+    /* The whole point: every constellation's GSA survives the cycle. */
+    CHECK(used_gps == 2, "both GPS satellites from $GPGSA are in use");
+    CHECK(used_glo == 1, "the GLONASS satellite from $GLGSA is in use");
+    CHECK(used_bds == 1, "the BeiDou satellite from $GNGSA is in use");
+
+    /* 205 in $GNGSA is 5 in $BDGSV -- the same satellite. */
+    CHECK(bds5_used,  "BeiDou 205 (global) matches BeiDou 5 (local)");
+    CHECK(gps5_used,  "GPS 5 is used on its own account, from $GPGSA");
+    CHECK(!bds12_used, "BeiDou 12 was never in a GSA and must stay unused");
+
+    /* A second cycle replaces the first rather than accumulating: this time
+     * only GPS 7 is in the solution, so GPS 5 must go out. */
+    static const char *CYCLE2 =
+        "$GPGSA,A,3,07,,,,,,,,,,,,1.80,0.94,1.53*XX\r\n";
+    gnss_parser_feed(p, CYCLE2, strlen(CYCLE2));
+    n = gnss_parser_sats(p, sats, GNSS_MAX_SATS);
+    int still_used = 0;
+    for (int i = 0; i < n; i++) if (sats[i].used) still_used++;
+    CHECK(still_used == 1, "a repeated talker starts a new cycle and clears the last");
+
+    gnss_parser_destroy(p);
+}
+
 int main(void)
 {
     test_fix();
     test_epoch();
     test_satellites();
+    test_multi_constellation();
     test_robustness();
     if (fails == 0) { printf("\nAll GNSS parser tests passed.\n"); return 0; }
     printf("\n%d check(s) failed.\n", fails);

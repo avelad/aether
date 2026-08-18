@@ -32,7 +32,14 @@ struct gnss_parser {
     int         staging_count;
     gnss_cons_t staging_cons;
 
-    uint16_t    used_prn[USED_MAX];       /* from GSA */
+    /* From GSA. A bare PRN is not an identity: GPS 5 and BeiDou 5 are different
+     * satellites, and GSA does not say which it means. The constellation is
+     * carried alongside so mark_used() can compare both. */
+    uint16_t    used_prn[USED_MAX];
+    gnss_cons_t used_cons[USED_MAX];
+    /* Which constellations have contributed a GSA since the last clear. A
+     * repeat is how a new cycle announces itself -- see do_gsa(). */
+    uint32_t    used_seen;
     int         used_count;
 };
 
@@ -94,12 +101,51 @@ static bool is_type(const char *s, const char *type)
     return strlen(s) >= 6 && memcmp(s + 3, type, 3) == 0;
 }
 
+/* NMEA numbers satellites in blocks, and only some sentences say which block
+ * they meant.
+ *
+ *   1..32    GPS          65..96   GLONASS      301..336  Galileo
+ *   201..237 BeiDou (4.10)         401..437 BeiDou (4.11)
+ *
+ * A talker-specific sentence ($BDGSA, $GLGSV) names the constellation and may
+ * number from 1; a combined one ($GNGSA) names nothing and numbers globally.
+ * This puts both on the same footing: the constellation is taken from the
+ * talker when there is one and from the range when there is not, and the block
+ * offset is stripped so the same satellite has the same number wherever it was
+ * mentioned. Without it a BeiDou satellite listed as 205 in $GNGSA never
+ * matches the same satellite listed as 5 in $BDGSV -- it is in view forever and
+ * never in use. */
+static uint16_t canon_prn(uint16_t prn, gnss_cons_t talker, gnss_cons_t *out)
+{
+    gnss_cons_t c = talker;
+    if (c == GNSS_CONS_UNKNOWN) {
+        if      (prn >= 401 && prn <= 437) c = GNSS_CONS_BEIDOU;
+        else if (prn >= 301 && prn <= 336) c = GNSS_CONS_GALILEO;
+        else if (prn >= 201 && prn <= 237) c = GNSS_CONS_BEIDOU;
+        else if (prn >= 65  && prn <= 96)  c = GNSS_CONS_GLONASS;
+        else if (prn >= 1   && prn <= 32)  c = GNSS_CONS_GPS;
+    }
+    if      (prn >= 401 && prn <= 437) prn -= 400;
+    else if (prn >= 201 && prn <= 237) prn -= 200;
+    if (out) *out = c;
+    return prn;
+}
+
 static void mark_used(gnss_parser_t *p)
 {
     for (int i = 0; i < p->sat_count; i++) {
         p->sats[i].used = false;
         for (int u = 0; u < p->used_count; u++) {
-            if (p->sats[i].prn == p->used_prn[u]) { p->sats[i].used = true; break; }
+            if (p->sats[i].prn != p->used_prn[u]) continue;
+            /* An unclassified entry on either side still matches on the number
+             * alone -- better a satellite wrongly marked used than a receiver
+             * whose sentences we do not recognise showing nothing at all. */
+            if (p->sats[i].cons == p->used_cons[u] ||
+                p->sats[i].cons == GNSS_CONS_UNKNOWN ||
+                p->used_cons[u] == GNSS_CONS_UNKNOWN) {
+                p->sats[i].used = true;
+                break;
+            }
         }
     }
 }
@@ -138,23 +184,43 @@ static void do_gga(gnss_parser_t *p, char *f[], int n)
     p->state.altitude_m = to_float(f[9]);
 }
 
-static void do_gsa(gnss_parser_t *p, char *f[], int n)
+static void do_gsa(gnss_parser_t *p, char *f[], int n, gnss_cons_t talker)
 {
     if (n < 18) return;
     int mode = to_int(f[2]);
     p->state.fix = (mode == 3) ? GNSS_FIX_3D : (mode == 2) ? GNSS_FIX_2D : GNSS_FIX_NONE;
 
-    /* Fields 3..14 are the PRNs in the solution. Several GSA sentences arrive
-     * per cycle (one per constellation), so accumulate rather than replace —
-     * the RMC/GGA at the end of the cycle is where a reset would belong, but
-     * capping at USED_MAX keeps this bounded either way. */
+    /* ONE GSA PER CONSTELLATION, ONE CLEAR PER CYCLE.
+     *
+     * Several GSA sentences arrive per cycle -- one for each constellation in
+     * the solution -- and the caller used to clear the list before every one of
+     * them, so only the last talker's satellites were ever marked used and
+     * which one that was depended on arrival order. Satellites appeared and
+     * disappeared from the sky view a second at a time.
+     *
+     * A constellation repeating is what tells us a new cycle has begun, which
+     * needs no assumption about how many there are or what order they come in.
+     */
+    const uint32_t bit = 1u << (unsigned)talker;
+    if (p->used_seen & bit) { p->used_count = 0; p->used_seen = 0; }
+    p->used_seen |= bit;
+
+    /* Fields 3..14 are the PRNs in the solution. */
     for (int i = 3; i <= 14 && i < n; i++) {
         if (!f[i][0]) continue;
-        uint16_t prn = (uint16_t)to_int(f[i]);
-        if (!prn) continue;
+        uint16_t raw = (uint16_t)to_int(f[i]);
+        if (!raw) continue;
+        gnss_cons_t c;
+        uint16_t prn = canon_prn(raw, talker, &c);
         bool seen = false;
-        for (int u = 0; u < p->used_count; u++) if (p->used_prn[u] == prn) { seen = true; break; }
-        if (!seen && p->used_count < USED_MAX) p->used_prn[p->used_count++] = prn;
+        for (int u = 0; u < p->used_count; u++) {
+            if (p->used_prn[u] == prn && p->used_cons[u] == c) { seen = true; break; }
+        }
+        if (!seen && p->used_count < USED_MAX) {
+            p->used_prn[p->used_count] = prn;
+            p->used_cons[p->used_count] = c;
+            p->used_count++;
+        }
     }
     if (n > 15) p->state.pdop = to_float(f[15]);
     if (n > 16) p->state.hdop = to_float(f[16]);
@@ -178,7 +244,9 @@ static void do_gsv(gnss_parser_t *p, char *f[], int n, gnss_cons_t cons)
         if (p->staging_count >= GNSS_MAX_SATS) break;
         if (!f[i][0]) continue;
         gnss_sat_t *s = &p->staging[p->staging_count++];
-        s->prn = (uint16_t)to_int(f[i]);
+        /* Same normalisation as GSA, so a satellite carries one number here
+         * whether its own talker numbered it locally or globally. */
+        s->prn = canon_prn((uint16_t)to_int(f[i]), cons, NULL);
         s->elevation = (uint8_t)to_int(f[i + 1]);
         s->azimuth = (uint16_t)to_int(f[i + 2]);
         s->cno = (uint8_t)to_int(f[i + 3]);
@@ -222,7 +290,7 @@ static void handle(gnss_parser_t *p, char *line)
 
     if (is_type(f[0], "RMC"))      do_rmc(p, f, n);
     else if (is_type(f[0], "GGA")) do_gga(p, f, n);
-    else if (is_type(f[0], "GSA")) { p->used_count = 0; do_gsa(p, f, n); }
+    else if (is_type(f[0], "GSA")) do_gsa(p, f, n, talker_of(f[0]));
     else if (is_type(f[0], "GSV")) do_gsv(p, f, n, talker_of(f[0]));
 }
 
