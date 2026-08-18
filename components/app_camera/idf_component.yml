@@ -1,5 +1,21 @@
 ## Camera pipeline. The LILYGO driver ships no camera code (only IPA JSON), so
-## the CSI/sensor stack comes from Espressif — same approach as the official
-## screen_camera example, which drives esp_video through V4L2 ioctls.
+## the CSI/sensor stack comes from Espressif.
+##
+## VENDORED, NOT FROM THE REGISTRY, and pinned to the same commit LILYGO build
+## against (esp-video-components 58d4c6e, esp_video 2.3.0). The registry's
+## `^0.1.0` is what this used to pull, and on this board it could not open the
+## camera at all: it initialises the MIPI-CSI LDO unconditionally, the display
+## already owns that rail, and the sensor came up only to fail with
+## "csi_video: failed to init LDO". 2.3.0 has `dont_init_ldo` for exactly this,
+## plus `esp_video_init_with_flags()` so only the CSI and ISP devices are
+## registered rather than every video device the component knows about.
+##
+## Overriding `esp_video` alone is enough: its own manifest carries
+## `override_path` for `esp_cam_sensor` and `esp_ipa`, so the sibling
+## components come from the same submodule and stay in lockstep. That is also
+## why the pin is a submodule commit and not a version range — these four are
+## released together, and mixing a vendored esp_video with a registry
+## esp_cam_sensor is how the versions drift apart.
 dependencies:
-  espressif/esp_video: "^0.1.0"
+  espressif/esp_video:
+    override_path: "../../libraries/esp-video-components/esp_video"

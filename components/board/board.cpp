@@ -20,6 +20,7 @@
 #include "driver/jpeg_encode.h"
 #include "esp_heap_caps.h"
 #include "esp_vfs_fat.h"
+#include "driver/i2c_master.h"
 #include "esp_video_init.h"
 #include "linux/videodev2.h"
 #include "freertos/FreeRTOS.h"
@@ -28,6 +29,10 @@
 
 static const char *TAG = "board";
 static board_info_t s_info;
+
+/* Last DAC volume written, in ES8311 register units, so playback can re-assert
+ * it after a codec re-init. See board_set_volume(). */
+static uint8_t s_volume_reg = 191;   /* 0 dB until somebody sets a preference */
 
 /* Which peripherals did not come up, for board_degraded(). Empty when all did. */
 static char s_missing[160];
@@ -558,6 +563,12 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
     if (!d.chip().es8311->SetClockReconfig(256, sample_rate)) return false;
     /* The DAC and the headphone driver, and only those. */
     d.SetEs8311OperatingMode(Driver::Es8311OperatingMode::kPlayback);
+    /* Re-assert the volume here rather than trusting the one write at boot:
+     * SetEs8311OperatingMode() calls InitEs8311() whenever the codec is not
+     * ready, and a re-init takes the DAC volume register back to its own
+     * default. Cheap, and it removes a way for the device to go quiet that
+     * nobody would think to look for. */
+    d.chip().es8311->SetDacVolume(s_volume_reg);
     return d.chip().es8311->SetI2sChannelEnable(true);
 #else
     (void)sample_rate;
@@ -646,8 +657,28 @@ extern "C" esp_err_t board_set_volume(uint8_t percent)
     if (percent > 100) percent = 100;
     auto &d = Driver::GetInstance();
     if (!d.chip().es8311) return ESP_ERR_INVALID_STATE;
-    /* ES8311 DAC volume: 0..255, 0 dB = 191. Map 0..100% -> 0..191. */
-    d.chip().es8311->SetDacVolume(static_cast<uint8_t>((int)percent * 191 / 100));
+    /* THAT REGISTER IS DECIBELS, NOT AMPLITUDE, and mapping 0..100% straight
+     * onto 0..191 made the device almost silent at any ordinary setting.
+     *
+     * The ES8311's DAC volume is 0.5 dB per step with 191 = 0 dB, so the old
+     * map put the 60% default at 114 -- that is (114-191)/2 = -38.5 dB, which
+     * on a speaker this size is nothing. Playback "worked" and could not be
+     * heard. The bottom two thirds of the slider were below audibility, so the
+     * whole control did nothing until the last few percent.
+     *
+     * Decibels are already perceptual, so a slider should be linear in them.
+     * This spreads 1..100% over a 48 dB window ending at 0 dB, and reserves 0%
+     * for a real mute. The 60% default now lands at about -19 dB. */
+    uint8_t reg;
+    if (percent == 0) {
+        reg = 0;                                  /* mute */
+    } else {
+        constexpr int kFullScale = 191;           /* 0 dB */
+        constexpr int kRangeSteps = 96;           /* 48 dB at 0.5 dB/step */
+        reg = static_cast<uint8_t>(kFullScale - (100 - (int)percent) * kRangeSteps / 100);
+    }
+    s_volume_reg = reg;
+    d.chip().es8311->SetDacVolume(reg);
     return ESP_OK;
 #else
     (void)percent;
@@ -697,19 +728,97 @@ extern "C" bool board_camera_start(void)
 {
     if (s_cam_fd >= 0) return true;
 
+    /* THE SCCB BUS ALREADY EXISTS, AND ASKING FOR IT AGAIN FAILED THE WHOLE
+     * PIPELINE. This used to set init_sccb = true and hand esp_video the pins,
+     * so esp_video tried to create I2C master bus port 1 -- which the LILYGO
+     * driver had already created and is using for the IMU, the touch
+     * controller, the gauge and the codec. The board answered
+     * "esp_video_init: failed to initialize I2C master bus port 1", every call,
+     * and the Camera app reported "not available".
+     *
+     * esp_video takes an existing handle for exactly this case. The camera sits
+     * on the driver's "port 2" (GPIO 20/21), which is ESP-IDF I2C port 1 -- the
+     * same bus the ICM20948 is on, so its handle is the one to lend. */
+    auto &drv = Driver::GetInstance();
+
+    /* POWER THE SENSOR FIRST. The camera's rails come off the SGM38121, and
+     * the driver has SetCameraPowerEnabled() for exactly this -- which nothing
+     * here had ever called. With the rails down the sensor cannot answer SCCB,
+     * so detection failed with "Get sensor ID failed" on a board where
+     * LILYGO's own firmware shows a picture. The settle is because a sensor
+     * needs its supplies up before it will talk. */
+    if (!drv.SetCameraPowerEnabled(true)) {
+        ESP_LOGE(TAG, "camera power rails would not come up");
+        return false;
+    }
+
+    auto shared_i2c = drv.bus().icm20948_i2c_bus;
+    if (!shared_i2c || shared_i2c->bus_handle() == nullptr) {
+        ESP_LOGE(TAG, "no shared I2C bus for the camera SCCB");
+        return false;
+    }
+
+    /* WAIT FOR THE SENSOR TO ANSWER BEFORE ASKING esp_video TO FIND IT.
+     *
+     * A sensor does not respond the instant its rails come up, and
+     * esp_video_init() probes exactly once and gives up -- so a fixed delay is
+     * a guess that is either too short (detection fails) or wasted. LILYGO
+     * poll the sensor's SCCB address for up to three seconds for the same
+     * reason.
+     *
+     * Both addresses are probed because the sensor fitted to this unit has
+     * still not been confirmed, and the answer is worth having in the log: it
+     * separates "the module is not there or not powered" from "it is there and
+     * esp_video cannot drive it", which are completely different problems. */
+    {
+        static const struct { uint16_t addr; const char *name; } SENSORS[] = {
+            {0x36, "OV2710"}, {0x30, "SC2336"},
+        };
+        const uint32_t kTimeoutMs = 3000, kPollMs = 20;
+        uint32_t waited = 0;
+        const char *found = NULL;
+        while (waited < kTimeoutMs && found == NULL) {
+            for (const auto &sn : SENSORS) {
+                if (i2c_master_probe(shared_i2c->bus_handle(), sn.addr, kPollMs) == ESP_OK) {
+                    found = sn.name;
+                    ESP_LOGI(TAG, "camera sensor answered: %s at %#04x after %u ms",
+                             sn.name, sn.addr, (unsigned)waited);
+                    break;
+                }
+            }
+            if (found) break;
+            vTaskDelay(pdMS_TO_TICKS(kPollMs));
+            waited += kPollMs * 2 + kPollMs;   /* two probes plus the delay */
+        }
+        if (found == NULL) {
+            ESP_LOGE(TAG, "no camera sensor on SCCB after %u ms (tried OV2710 %#04x, "
+                          "SC2336 %#04x) — module absent, unpowered, or a different part",
+                     (unsigned)kTimeoutMs, 0x36, 0x30);
+            drv.SetCameraPowerEnabled(false);
+            return false;
+        }
+    }
+
     esp_video_init_csi_config_t csi = {};
-    csi.sccb_config.init_sccb = true;
-    csi.sccb_config.i2c_config.port = 1;              /* board I2C port 2 */
-    csi.sccb_config.i2c_config.sda_pin = 20;
-    csi.sccb_config.i2c_config.scl_pin = 21;
-    csi.sccb_config.i2c_config.freq = 100000;
-    csi.reset_pin = -1;                               /* wired to the rail */
-    csi.pwdn_pin = -1;
+    csi.sccb_config.init_sccb = false;
+    csi.sccb_config.i2c_handle = shared_i2c->bus_handle();
+    csi.sccb_config.freq = 100000;   /* its own field since esp_video 2.x */
+    csi.reset_pin = GPIO_NUM_NC;                      /* wired to the rail */
+    csi.pwdn_pin = GPIO_NUM_NC;
+    /* THE DISPLAY ALREADY OWNS THAT LDO. esp_video brings the MIPI-CSI PHY
+     * supply up itself unless told not to, and on this board the MIPI-DSI
+     * panel has had it since boot -- so the sensor was detected
+     * ("ov2710: Detected Camera sensor PID=0x2710") and then the device failed
+     * to open with "csi_video: failed to init LDO". */
+    csi.dont_init_ldo = true;
 
     if (!s_video_inited) {
         esp_video_init_config_t cfg = {};
         cfg.csi = &csi;
-        if (esp_video_init(&cfg) != ESP_OK) {
+        /* Only the two devices this app uses. The plain esp_video_init()
+         * registers every kind the component was built with. */
+        if (esp_video_init_with_flags(
+                &cfg, ESP_VIDEO_INIT_FLAGS_MIPI_CSI | ESP_VIDEO_INIT_FLAGS_ISP) != ESP_OK) {
             ESP_LOGE(TAG, "esp_video_init failed");
             return false;
         }
@@ -784,7 +893,7 @@ extern "C" void board_camera_put(board_frame_t *frame)
 
 extern "C" void board_camera_stop(void)
 {
-    if (s_cam_fd < 0) return;
+    if (s_cam_fd < 0) { Driver::GetInstance().SetCameraPowerEnabled(false); return; }
     if (s_cam_streaming) {
         int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
         ioctl(s_cam_fd, VIDIOC_STREAMOFF, &type);

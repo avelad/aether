@@ -27,9 +27,13 @@ CONFIG_ESP32P4_REV_MIN_100=y
 # created, and the Camera app reported "not available" on a board where
 # LILYGO's own firmware shows a picture.
 #
-# Both are enabled because the sensor fitted to this unit has not been
-# confirmed, and these are the two this board ships with. They are probed by
-# SCCB address, so only the one that is actually there answers -- this is a
-# smaller cost than guessing wrong.
+# EXACTLY ONE SENSOR, AND ENABLING A SECOND BREAKS DETECTION. esp_video_init()
+# walks the detect-function table and returns ESP_FAIL on the FIRST entry that
+# does not answer -- it does not try the next one. Enabling SC2336 as well
+# therefore guaranteed failure: SC2336 sorts first, nothing answers at 0x30,
+# and the loop gave up before ever reaching the sensor that is fitted.
+#
+# Which one is fitted is measured rather than assumed: board_camera_start()
+# probes the SCCB bus before handing over to esp_video, and this unit answers
+# at 0x36 within 60 ms of its rails coming up. That is an OV2710.
 CONFIG_CAMERA_OV2710=y
-CONFIG_CAMERA_SC2336=y

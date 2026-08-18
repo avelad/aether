@@ -84,3 +84,13 @@ CONFIG_CAMERA_TYPE_OV2710=y
 CONFIG_CAMERA_PIXEL_FORMAT_RGB565=y
 CONFIG_LILYGO_DEVICE_DRIVER_LOG_LEVEL_INFO=y
 CONFIG_LV_USE_SNAPSHOT=y
+
+# THE VFS TABLE FILLS UP, AND THE SYMPTOM IS A BOOT LOOP IN lwip.
+#
+# The default is 8, and this device registers: the console, LittleFS for
+# `storage`, FATFS for the microSD, lwip's socket range, and -- once the camera
+# is opened -- one entry per video device (/dev/video0 and the ISP). The eighth
+# registration fails with ESP_ERR_NO_MEM, and lwip's is wrapped in an
+# ESP_ERROR_CHECK, so the device aborted and rebooted forever the first time
+# the camera pipeline came up before the network stack.
+CONFIG_VFS_MAX_COUNT=16
