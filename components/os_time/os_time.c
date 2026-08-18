@@ -142,6 +142,19 @@ void os_time_init(void)
     }
     apply_tz();
 
+    /* The RTC read moved out of here — see os_time_restore_from_rtc(). */
+}
+
+/* THE RTC CANNOT BE READ BEFORE THE BOARD EXISTS, and this ran in os_time_init()
+ * which app_main calls BEFORE board_init(). board_rtc_read() asks the driver for
+ * a PCF8563 that has not been created yet, so it failed on every boot: the clock
+ * was never restored, os_time_is_set() was always false, and the device behaved
+ * as though it had no RTC at all.
+ *
+ * The prefs and the timezone still have to be applied early -- everything that
+ * formats a time needs them -- so the split is deliberate rather than a move. */
+void os_time_restore_from_rtc(void)
+{
     /* The RTC keeps time across power cycles, so it is the cheap primary
      * source — no radio, no satellites, no waiting. */
     board_rtc_time_t r;

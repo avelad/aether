@@ -1217,10 +1217,36 @@ static void sound_detail(lv_obj_t *root)
  * pointing at the wrong wall until somebody found it and knew what it was for.
  * Setup now does it once (os_setup) and this is where it is done again when it
  * drifts -- near a speaker magnet, say. */
+/* The row has to be told, or it keeps saying "not calibrated" at somebody who
+ * has just calibrated it and only corrects itself when the page is left and
+ * reopened -- which reads as the calibration not having been saved. */
+static lv_obj_t *s_cal_state;
+
+static void cal_state_paint(void)
+{
+    if (!s_cal_state) return;
+    const bool ok = os_magcal_is_calibrated();
+    lv_label_set_text(s_cal_state, ok ? T(T_CAL_OK) : T(T_CAL_NONE));
+    lv_obj_set_style_text_color(s_cal_state,
+        lv_color_hex(ok ? 0x2f9e44 : 0x8a949e), LV_PART_MAIN);
+}
+
+static void cal_finished_cb(bool ok)
+{
+    (void)ok;
+    cal_state_paint();
+}
+
 static void cal_again_cb(lv_event_t *e)
 {
     (void)e;
-    os_magcal_open(NULL, false);
+    os_magcal_open(cal_finished_cb, false);
+}
+
+static void cal_row_gone(lv_event_t *e)
+{
+    (void)e;
+    s_cal_state = NULL;   /* the page is being torn down; do not paint it later */
 }
 
 static void sensors_detail(lv_obj_t *root)
@@ -1228,10 +1254,9 @@ static void sensors_detail(lv_obj_t *root)
     lv_obj_t *c = settings_detail_root(root);
 
     lv_obj_t *r = settings_row(c, T(T_COMPASS_CAL));
-    lv_obj_t *state = lv_label_create(r);
-    lv_label_set_text(state, os_magcal_is_calibrated() ? T(T_CAL_OK) : T(T_CAL_NONE));
-    lv_obj_set_style_text_color(state,
-        lv_color_hex(os_magcal_is_calibrated() ? 0x2f9e44 : 0x8a949e), LV_PART_MAIN);
+    s_cal_state = lv_label_create(r);
+    lv_obj_add_event_cb(s_cal_state, cal_row_gone, LV_EVENT_DELETE, NULL);
+    cal_state_paint();
     lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(r, cal_again_cb, LV_EVENT_CLICKED, NULL);
 }

@@ -26,6 +26,10 @@ typedef enum {
  * any clock is shown). */
 void os_time_init(void);
 
+/* Restore the clock from the hardware RTC. Call AFTER board_init(): the RTC is
+ * a chip on the driver's I2C bus and does not exist before then. */
+void os_time_restore_from_rtc(void);
+
 /* Adopt an authoritative UTC time (SNTP or GNSS): sets the system clock and
  * writes it back to the RTC so it survives the next power cycle. */
 void os_time_set_utc(int64_t epoch);

@@ -165,6 +165,11 @@ void app_main(void)
         return;
     }
 
+    /* Now that the PCF8563 exists. os_time_init() above loaded the prefs and
+     * applied the timezone, which everything that formats a time needs first;
+     * the clock itself can only come from a chip the driver has created. */
+    os_time_restore_from_rtc();
+
     /* MAKE THE RAILS AGREE WITH WHAT WAS SAVED, before anything can transmit.
      *
      * The preferences live in NVS and survive a reboot; the rails do not. A

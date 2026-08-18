@@ -8,7 +8,17 @@
 #include "freertos/task.h"
 #include "nvs.h"
 
-#define OS_AUDIO_DEFAULT_VOLUME 60
+/* THIS SPEAKER LIVES AT THE TOP OF THE REGISTER.
+ *
+ * The ES8311's DAC volume is 0.5 dB per step with 191 = 0 dB, and the driver
+ * initialises it to exactly that -- full scale -- because a tiny speaker behind
+ * a fixed-gain NS4150 has nothing else to give. LILYGO's own application maps
+ * the slider straight onto 0..192 for the same reason.
+ *
+ * 60 was chosen when nobody had heard the device. It is about -19 dB, which on
+ * this hardware is a whisper. Loud is the useful default here and quiet is the
+ * choice somebody makes. */
+#define OS_AUDIO_DEFAULT_VOLUME 90
 
 static int         s_volume = OS_AUDIO_DEFAULT_VOLUME;
 static os_ringer_t s_ringer = OS_RINGER_SOUND;

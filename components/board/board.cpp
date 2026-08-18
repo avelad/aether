@@ -674,7 +674,13 @@ extern "C" esp_err_t board_set_volume(uint8_t percent)
         reg = 0;                                  /* mute */
     } else {
         constexpr int kFullScale = 191;           /* 0 dB */
-        constexpr int kRangeSteps = 96;           /* 48 dB at 0.5 dB/step */
+        /* 24 dB, not 48. The wider window was right in principle and wrong for
+         * this hardware: at -19 dB the device could barely be heard, because a
+         * fixed-gain amp and a speaker this size have no headroom to give back.
+         * The whole useful range lives near the top of the register, which is
+         * why the driver initialises to 0 dB and why LILYGO map straight onto
+         * it. A NUMBER THAT NEEDS EARS, not a screenshot. */
+        constexpr int kRangeSteps = 48;           /* 24 dB at 0.5 dB/step */
         reg = static_cast<uint8_t>(kFullScale - (100 - (int)percent) * kRangeSteps / 100);
     }
     s_volume_reg = reg;
@@ -812,6 +818,7 @@ extern "C" bool board_camera_start(void)
      * to open with "csi_video: failed to init LDO". */
     csi.dont_init_ldo = true;
 
+    const bool first_init = !s_video_inited;
     if (!s_video_inited) {
         esp_video_init_config_t cfg = {};
         cfg.csi = &csi;
@@ -825,8 +832,35 @@ extern "C" bool board_camera_start(void)
         s_video_inited = true;      /* one-shot: the component exposes no deinit */
     }
 
+    const bool reopened = s_video_inited && !first_init;
+
     s_cam_fd = open(CAM_DEVICE, O_RDONLY);
     if (s_cam_fd < 0) { ESP_LOGE(TAG, "open %s failed", CAM_DEVICE); return false; }
+
+    /* A REOPENED SENSOR HAS FORGOTTEN EVERYTHING, and this is why the camera
+     * worked exactly once per boot.
+     *
+     * esp_video configures the sensor's registers during esp_video_init(),
+     * which is one-shot -- the component cannot be re-initialised, so the
+     * second open got a sensor that had been powered down and never told
+     * anything since. It opened, it streamed, and the frames were rubbish or
+     * absent.
+     *
+     * LILYGO hit the same wall and their comment says what to do about it:
+     * "after the camera is powered up again, rewrite the sensor's full
+     * register configuration through the component's public interface". The
+     * G/S round trip is that rewrite -- reading the format back and setting it
+     * again makes the driver push the whole configuration down. */
+    if (reopened) {
+        struct v4l2_ext_controls dummy = {};
+        (void)dummy;
+        struct v4l2_format sensor_fmt = {};
+        sensor_fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        if (ioctl(s_cam_fd, VIDIOC_G_FMT, &sensor_fmt) == 0 &&
+            ioctl(s_cam_fd, VIDIOC_S_FMT, &sensor_fmt) != 0) {
+            ESP_LOGW(TAG, "sensor reconfigure after power-up failed");
+        }
+    }
 
     /* Ask for RGB565 so the preview can go straight to the panel. */
     struct v4l2_format fmt = {};
@@ -893,17 +927,22 @@ extern "C" void board_camera_put(board_frame_t *frame)
 
 extern "C" void board_camera_stop(void)
 {
-    if (s_cam_fd < 0) { Driver::GetInstance().SetCameraPowerEnabled(false); return; }
-    if (s_cam_streaming) {
-        int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-        ioctl(s_cam_fd, VIDIOC_STREAMOFF, &type);
-        s_cam_streaming = false;
+    if (s_cam_fd >= 0) {
+        if (s_cam_streaming) {
+            int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+            ioctl(s_cam_fd, VIDIOC_STREAMOFF, &type);
+            s_cam_streaming = false;
+        }
+        for (int i = 0; i < CAM_BUFFERS; i++) {
+            if (s_cam_buf[i]) { munmap(s_cam_buf[i], s_cam_len[i]); s_cam_buf[i] = nullptr; }
+        }
+        close(s_cam_fd);
+        s_cam_fd = -1;
     }
-    for (int i = 0; i < CAM_BUFFERS; i++) {
-        if (s_cam_buf[i]) { munmap(s_cam_buf[i], s_cam_len[i]); s_cam_buf[i] = nullptr; }
-    }
-    close(s_cam_fd);
-    s_cam_fd = -1;
+    /* Always, not just on the path where nothing was opened: the sensor's rails
+     * are the largest thing this app leaves running, and start() now restores
+     * the registers that cutting them loses. LILYGO power it down here too. */
+    Driver::GetInstance().SetCameraPowerEnabled(false);
 }
 
 extern "C" bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_t h,
