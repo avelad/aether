@@ -146,18 +146,21 @@ static void finish_setup(void)
     if (s_done) s_done();  /* hands the screen to the shell */
 }
 
-static void cal_done_cb(bool ok)
-{
-    (void)ok;              /* skipped, failed or stored -- setup is over either way */
-    finish_setup();
-}
-
 static void lock_continue_cb(lv_event_t *e)
 {
     (void)e;
-    /* Already calibrated (a re-run of setup on a device that was) skips it. */
-    if (os_magcal_is_calibrated()) { finish_setup(); return; }
-    os_magcal_open(cal_done_cb, true);
+    /* HAND THE SCREEN OVER FIRST, THEN OFFER THE CALIBRATION ON TOP OF IT.
+     *
+     * The obvious order -- calibrate, and finish setup when it returns -- makes
+     * the shell's very existence depend on a modal completing. Anything that
+     * stops that modal appearing or closing leaves a new device on a black
+     * screen with no way forward and nothing in the log, which is the worst
+     * failure this wizard could have and is not worth one saved frame.
+     *
+     * Finishing first also puts the card over a real home screen, so skipping
+     * lands somewhere rather than nowhere. */
+    finish_setup();
+    if (!os_magcal_is_calibrated()) os_magcal_open(NULL, true);
 }
 
 static void show_lock(void)

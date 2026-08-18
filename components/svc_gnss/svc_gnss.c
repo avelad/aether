@@ -152,7 +152,17 @@ static bool should_power(void)
  * turns that into local time everywhere else. */
 static void try_time_sync(void)
 {
-    if (!s_sync_pending) return;
+    /* POWERING THE RECEIVER FOR A SYNC IS TIME-LIMITED; TAKING THE TIME IS NOT.
+     *
+     * s_sync_pending exists to hold the receiver on at boot, and it expires so
+     * a cold start cannot keep it powered forever -- that is a power decision
+     * and it stays. But gating the *clock* on it meant that once the window
+     * closed, a receiver running because GPS Info was open would show a
+     * perfectly good UTC beside a system clock nobody would ever correct.
+     *
+     * Once per boot is enough, and it costs nothing: the receiver is already
+     * on, or there is no state to read. */
+    if (s_synced) return;
 
     gnss_state_t st;
     lock();

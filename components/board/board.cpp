@@ -484,14 +484,14 @@ extern "C" bool board_touch_read(int *x, int *y)
 
 extern "C" void board_screen_off(bool off)
 {
-    auto &d = Driver::GetInstance();
-#if BOARD_IS_BASE
-    if (!panel_is_hi8561(d)) {
-        if (d.chip().rm69a10) d.chip().rm69a10->SetScreenOff(off);
-        return;
-    }
-#endif
-    if (d.chip().hi8561) d.chip().hi8561->SetScreenOff(off);
+    /* DISPON ALONE DOES NOT BRING THIS PANEL BACK — the same lesson as the
+     * black screen at boot, in the other direction. SetScreenOff() sends only
+     * DISPOFF/DISPON, so the screen-off timeout blanked the display and waking
+     * it left it dark: the panel needs SLPOUT before DISPON, which is the
+     * composite the driver already has and the one LILYGO's application uses
+     * for its own screen on and off. Sleeping the panel is also the deeper
+     * saving of the two, which is what a screen-off timeout is for. */
+    Driver::GetInstance().SetScreenSleep(off);
 }
 
 extern "C" bool board_read_mag(float *x, float *y, float *z)

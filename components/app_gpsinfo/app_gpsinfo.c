@@ -367,7 +367,19 @@ static void refresh_status(void)
     lv_label_set_text(s_status_rows[4], b);
     snprintf(b, sizeof(b), "%.2f", (double)s_state.hdop);
     lv_label_set_text(s_status_rows[5], b);
-    snprintf(b, sizeof(b), "%02d:%02d:%02d", s_state.hour, s_state.minute, s_state.second);
+    /* Date as well as time. A UTC clock with no date cannot be checked against
+     * anything -- and this row is now the one place to see what the receiver
+     * actually decoded, which is exactly what was needed to work out why the
+     * system clock was not following it. ISO order, because this is a readout
+     * and not a locale-formatted date. */
+    if (s_state.year >= 2000) {
+        snprintf(b, sizeof(b), "%04d-%02d-%02d %02d:%02d:%02d",
+                 s_state.year, s_state.month, s_state.day,
+                 s_state.hour, s_state.minute, s_state.second);
+    } else {
+        snprintf(b, sizeof(b), "%02d:%02d:%02d",
+                 s_state.hour, s_state.minute, s_state.second);
+    }
     lv_label_set_text(s_status_rows[6], b);
 
     /* Off until there is something true to put in it, with the reason on the
