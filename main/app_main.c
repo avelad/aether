@@ -16,6 +16,7 @@
 #include "os_i18n.h"
 #include "os_haptic.h"
 #include "os_notify.h"
+#include "os_magcal.h"
 #include "os_time.h"
 #include "os_audio.h"
 #include "os_input.h"
@@ -132,16 +133,31 @@ static void start_shell(void)
 
 void app_main(void)
 {
+    /* A SILENT NVS LOOKS EXACTLY LIKE "NOTHING IS SAVED".
+     *
+     * Every preference in this OS -- volume, brightness, language, timezone,
+     * rotation lock -- is an nvs_open() away, and every one of those call sites
+     * treats a failure as "use the default" without a word. So one unhandled
+     * error here presents as the device forgetting everything on every boot,
+     * with nothing anywhere to say why. The two recoverable cases were handled;
+     * anything else was dropped on the floor. */
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_LOGW(TAG, "NVS needs erasing (%s) — settings will start from defaults",
+                 esp_err_to_name(ret));
         ESP_ERROR_CHECK(nvs_flash_erase());
-        ESP_ERROR_CHECK(nvs_flash_init());
+        ret = nvs_flash_init();
+    }
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "NVS unavailable (%s) — NOTHING WILL PERSIST this boot",
+                 esp_err_to_name(ret));
     }
 
     os_store_init();
     vendor_db_init();   /* names a vendor when the tables are on the card */
     os_i18n_init();  /* load saved language + core catalog */
     os_time_init();  /* load clock prefs + apply the saved timezone */
+    os_magcal_init();   /* compass calibration, so the app is right when opened */
     os_haptic_init();
 
     if (board_init() != ESP_OK) {

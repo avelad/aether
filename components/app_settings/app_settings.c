@@ -24,6 +24,7 @@
 #include "nvs_flash.h"
 #include "os_core.h"
 #include "os_i18n.h"
+#include "os_magcal.h"
 #include "app_contacts.h"
 #include "os_haptic.h"
 #include "os_storage.h"
@@ -1206,6 +1207,35 @@ static void sound_detail(lv_obj_t *root)
     settings_mirror_start(c);
 }
 
+/* --- sensors detail ---
+ *
+ * One row today, and a page rather than a row somewhere else because the
+ * compass calibration is the first of a family: the IMU has an accelerometer
+ * and a gyroscope behind it and neither has a home yet.
+ *
+ * It used to be a button inside the Compass, which meant the app opened
+ * pointing at the wrong wall until somebody found it and knew what it was for.
+ * Setup now does it once (os_setup) and this is where it is done again when it
+ * drifts -- near a speaker magnet, say. */
+static void cal_again_cb(lv_event_t *e)
+{
+    (void)e;
+    os_magcal_open(NULL, false);
+}
+
+static void sensors_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = settings_detail_root(root);
+
+    lv_obj_t *r = settings_row(c, T(T_COMPASS_CAL));
+    lv_obj_t *state = lv_label_create(r);
+    lv_label_set_text(state, os_magcal_is_calibrated() ? T(T_CAL_OK) : T(T_CAL_NONE));
+    lv_obj_set_style_text_color(state,
+        lv_color_hex(os_magcal_is_calibrated() ? 0x2f9e44 : 0x8a949e), LV_PART_MAIN);
+    lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(r, cal_again_cb, LV_EVENT_CLICKED, NULL);
+}
+
 /* --- GNSS detail --- */
 
 static void gps_en_cb(lv_event_t *e)
@@ -1528,6 +1558,7 @@ static const section_t SECTIONS[] = {
     {T_NOTIFS,   AETHER_SYM_BELL,        0xe5484d, notifs_detail},
     {T_STORAGE,  AETHER_SYM_SDCARD,      0x1f9e6e, storage_detail},
     {T_GNSS,     AETHER_SYM_GPS,         0x1f6feb, gnss_detail,    st_gnss},
+    {T_SENSORS,  AETHER_SYM_COMPASS,     0xe3902b, sensors_detail},
     {T_MAPS,     AETHER_SYM_MAPS,        0x2f9e44, maps_detail},
     {T_ABOUT,    AETHER_SYM_INFO,        0x7d8590, about_detail},
     {T_RESET,    AETHER_SYM_WARNING,     0xda3633, reset_detail},

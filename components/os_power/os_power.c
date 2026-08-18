@@ -62,17 +62,40 @@ static int32_t nvs_load(const char *key, int32_t fallback)
     return v;
 }
 
+/* Who wants the IMU, and whether it is therefore running. See os_power.h. */
+static int  s_imu_holds;
+static bool s_imu_awake = true;    /* the driver leaves it asleep; boot syncs it */
+
+static void imu_apply(void)
+{
+    /* Rotation lock is os_ui's to know, and os_ui must not call back into here
+     * (it is the layer below), so this asks rather than being told. It runs
+     * from the 1 Hz poll as well as on every event, which is latency nobody can
+     * feel on a power policy and saves a dependency edge. */
+    const bool want = s_screen_on && (!os_ui_rotation_locked() || s_imu_holds > 0);
+    if (want == s_imu_awake) return;
+    s_imu_awake = want;
+    board_imu_sleep(!want);
+}
+
+void os_power_imu_hold(void)
+{
+    s_imu_holds++;
+    imu_apply();
+}
+
+void os_power_imu_release(void)
+{
+    if (s_imu_holds > 0) s_imu_holds--;
+    imu_apply();
+}
+
 static void set_screen(bool on)
 {
     if (on == s_screen_on) return;
     s_screen_on = on;
     board_screen_off(!on);
-    /* THE IMU FOLLOWS THE SCREEN. Auto-rotate reads the accelerometer from
-     * os_ui continuously, whatever is on screen, so the IMU cannot be slept
-     * when "no app needs it" — os_ui always does. What it can be is asleep
-     * whenever the screen is: a device in a pocket has nothing to rotate, and
-     * this was the one sensor running around the clock for no reader. */
-    board_imu_sleep(!on);
+    imu_apply();
     /* Gate the touchscreen for exactly as long as the screen is dark, so the
      * tap that wakes the device is consumed rather than delivered — see
      * os_ui_gate_input(). */
@@ -105,6 +128,9 @@ static void poll_cb(void *arg)
     /* Waking is no longer this poll's job: gated input never reaches LVGL, so
      * its inactivity timer does not move and there is nothing here to see. The
      * touch driver calls on_touch_while_off() the moment a finger lands. */
+
+    /* Catches the rotation lock being toggled, which os_ui does not report. */
+    imu_apply();
 }
 
 /* Runs on the LVGL task, from os_ui's read callback. */
@@ -131,7 +157,14 @@ esp_err_t os_power_init(void)
      * screen timed out and was woken by hand, because that was the first state
      * *change* and therefore the first time anyone told the IMU anything. It
      * looked like hardware warming up. It was a boot path that never ran. */
-    board_imu_sleep(false);
+    /* Push the boot state at the hardware rather than assuming it: the driver's
+     * InitIcm20948() deliberately ends with SetSleep(true), so without this the
+     * device booted with the accelerometer and magnetometer asleep and there was
+     * no compass, no level and no auto-rotate until the screen was cycled by
+     * hand. s_imu_awake starts true precisely so this first call disagrees with
+     * it and something is actually sent. */
+    s_imu_awake = true;
+    imu_apply();
     os_ui_set_activity_cb(on_touch_while_off);
 
     const esp_timer_create_args_t args = {

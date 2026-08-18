@@ -1,0 +1,11 @@
+{
+  "M_BODY": "Éloignez l'appareil du métal et tournez-le en forme de huit.",
+  "M_CANCEL": "Annuler",
+  "M_DONE": "Boussole calibrée",
+  "M_FAILED": "Mouvement insuffisant — réessayez",
+  "M_NOMAG": "Pas de magnétomètre sur cet appareil",
+  "M_ROTATE": "Continuez à tourner…",
+  "M_SKIP": "Ignorer",
+  "M_START": "Démarrer",
+  "M_TITLE": "Calibrer la boussole"
+}

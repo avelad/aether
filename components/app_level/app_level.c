@@ -34,6 +34,7 @@
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_power.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -393,6 +394,9 @@ static void on_resize(lv_event_t *ev)
 
 static void on_create(lv_obj_t *root)
 {
+    /* This app reads the IMU, so it says so: with rotation locked the sensor
+     * is otherwise asleep. See os_power.h. */
+    os_power_imu_hold();
     s_root = root;
     s_was_wide = lv_display_get_horizontal_resolution(NULL) >
                  lv_display_get_vertical_resolution(NULL);
@@ -406,6 +410,7 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    os_power_imu_release();
     if (s_timer) { lv_timer_delete(s_timer); s_timer = NULL; }
     s_root = s_plane = s_edge = s_ref_l = s_ref_r = NULL;
     s_ring = s_bubble = s_deg = s_hint = NULL;

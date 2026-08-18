@@ -1,0 +1,11 @@
+{
+  "M_BODY": "Aleja el dispositivo del metal y gíralo en forma de ocho.",
+  "M_CANCEL": "Cancelar",
+  "M_DONE": "Brújula calibrada",
+  "M_FAILED": "Movimiento insuficiente — inténtalo de nuevo",
+  "M_NOMAG": "Este dispositivo no tiene magnetómetro",
+  "M_ROTATE": "Sigue girando…",
+  "M_SKIP": "Omitir",
+  "M_START": "Empezar",
+  "M_TITLE": "Calibrar la brújula"
+}

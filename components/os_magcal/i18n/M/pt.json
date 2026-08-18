@@ -1,0 +1,11 @@
+{
+  "M_BODY": "Afasta o dispositivo do metal e roda-o em forma de oito.",
+  "M_CANCEL": "Cancelar",
+  "M_DONE": "Bússola calibrada",
+  "M_FAILED": "Movimento insuficiente — tenta de novo",
+  "M_NOMAG": "Este dispositivo não tem magnetómetro",
+  "M_ROTATE": "Continua a rodar…",
+  "M_SKIP": "Ignorar",
+  "M_START": "Começar",
+  "M_TITLE": "Calibrar a bússola"
+}

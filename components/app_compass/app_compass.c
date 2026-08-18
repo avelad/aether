@@ -26,13 +26,14 @@
 #include "nvs.h"
 #include "os_core.h"
 #include "os_i18n.h"
+#include "os_magcal.h"
+#include "os_power.h"
 #include "svc_gnss.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
 
-#define CAL_DURATION_US (15 * 1000000LL)
 
 /* This app owns its strings; the OS only tells it the language. */
 #include "app_compass_i18n_T.inc"
@@ -50,40 +51,8 @@ static lv_obj_t   *s_heading;
 static lv_obj_t   *s_coords;    /* only filled when there is a fix */
 static lv_obj_t   *s_alt;
 static lv_obj_t   *s_hint;
-static lv_obj_t   *s_cal_btn;
 static lv_timer_t *s_timer;
 
-static float s_offset[3] = {0, 0, 0};
-static float s_scale[3]  = {1, 1, 1};
-
-static bool    s_calibrating;
-static int64_t s_cal_end_us;
-static float   s_min[3], s_max[3];
-
-static void cal_load(void)
-{
-    nvs_handle_t h;
-    if (nvs_open("compass", NVS_READONLY, &h) != ESP_OK) return;
-    float buf[6];
-    size_t len = sizeof(buf);
-    if (nvs_get_blob(h, "cal", buf, &len) == ESP_OK && len == sizeof(buf)) {
-        memcpy(s_offset, buf, sizeof(s_offset));
-        memcpy(s_scale, buf + 3, sizeof(s_scale));
-    }
-    nvs_close(h);
-}
-
-static void cal_save(void)
-{
-    nvs_handle_t h;
-    if (nvs_open("compass", NVS_READWRITE, &h) != ESP_OK) return;
-    float buf[6];
-    memcpy(buf, s_offset, sizeof(s_offset));
-    memcpy(buf + 3, s_scale, sizeof(s_scale));
-    nvs_set_blob(h, "cal", buf, sizeof(buf));
-    nvs_commit(h);
-    nvs_close(h);
-}
 
 static const char *cardinal(float heading_deg)
 {
@@ -91,28 +60,6 @@ static const char *cardinal(float heading_deg)
     return dirs[(int)((heading_deg + 22.5f) / 45.0f) & 7];
 }
 
-static void cal_start(lv_event_t *e)
-{
-    (void)e;
-    s_calibrating = true;
-    s_cal_end_us = esp_timer_get_time() + CAL_DURATION_US;
-    for (int i = 0; i < 3; i++) { s_min[i] = 1e9f; s_max[i] = -1e9f; }
-    lv_obj_add_state(s_cal_btn, LV_STATE_DISABLED);
-    lv_label_set_text(s_hint, T(T_ROTATE));
-}
-
-static void cal_finish(void)
-{
-    for (int i = 0; i < 3; i++) {
-        s_offset[i] = (s_max[i] + s_min[i]) * 0.5f;
-        float half = (s_max[i] - s_min[i]) * 0.5f;
-        s_scale[i] = (half > 1e-3f) ? half : 1.0f;
-    }
-    cal_save();
-    s_calibrating = false;
-    lv_obj_remove_state(s_cal_btn, LV_STATE_DISABLED);
-    lv_label_set_text(s_hint, T(T_CALIBRATED));
-}
 
 static void update_cb(lv_timer_t *t)
 {
@@ -130,23 +77,14 @@ static void update_cb(lv_timer_t *t)
     }
     lv_obj_set_style_text_font(s_heading, &aether_display_48, LV_PART_MAIN);
 
-    if (s_calibrating) {
-        for (int i = 0; i < 3; i++) {
-            if (m[i] < s_min[i]) s_min[i] = m[i];
-            if (m[i] > s_max[i]) s_max[i] = m[i];
-        }
-        int64_t left = (s_cal_end_us - esp_timer_get_time()) / 1000000LL;
-        if (left <= 0) { cal_finish(); }
-        else {
-            char b[64];
-            snprintf(b, sizeof(b), "%s  %llds", T(T_ROTATE), (long long)left);
-            lv_label_set_text(s_hint, b);
-        }
-        return;
-    }
-
-    float x = (m[0] - s_offset[0]) / s_scale[0];
-    float y = (m[1] - s_offset[1]) / s_scale[1];
+    /* CALIBRATION IS NOT THIS APP'S JOB ANY MORE. It runs once in first-run
+     * setup and again from Settings when it drifts, so the compass is simply
+     * correct the first time it is opened instead of pointing at a wall until
+     * somebody finds a button in here. See os_magcal. */
+    float c[3];
+    os_magcal_correct(m, c);
+    float x = c[0];
+    float y = c[1];
     float heading = atan2f(y, x) * 180.0f / (float)M_PI;
     if (heading < 0) heading += 360.0f;
 
@@ -197,6 +135,9 @@ static void on_resize(lv_event_t *ev)
 
 static void on_create(lv_obj_t *root)
 {
+    /* This app reads the IMU, so it says so: with rotation locked the sensor
+     * is otherwise asleep. See os_power.h. */
+    os_power_imu_hold();
     s_croot = root;
     s_was_wide = lv_display_get_horizontal_resolution(NULL) >
                  lv_display_get_vertical_resolution(NULL);
@@ -212,8 +153,6 @@ static void build_face(lv_obj_t *root)
      * receiver at all -- position is a bonus that simply stays blank. */
     svc_gnss_acquire();
 
-    cal_load();
-    s_calibrating = false;
 
     lv_obj_t *face = lv_obj_create(root);
     lv_obj_set_size(face, 300, 300);
@@ -311,15 +250,6 @@ static void build_face(lv_obj_t *root)
     else      lv_obj_align(s_alt, LV_ALIGN_CENTER, 0, 170);
     lv_label_set_text(s_alt, "");
 
-    s_cal_btn = lv_button_create(root);
-    lv_obj_set_height(s_cal_btn, OS_CHIP_H);
-    lv_obj_set_ext_click_area(s_cal_btn, OS_CHIP_EXT);   /* a chip: os_metrics.h */
-    if (wide) lv_obj_align(s_cal_btn, LV_ALIGN_BOTTOM_RIGHT, -60, -16);
-    else      lv_obj_align(s_cal_btn, LV_ALIGN_BOTTOM_MID, 0, -16);
-    lv_obj_add_event_cb(s_cal_btn, cal_start, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *cb_lbl = lv_label_create(s_cal_btn);
-    lv_label_set_text(cb_lbl, T(T_CAL));
-
     s_hint = lv_label_create(root);
     lv_obj_set_style_text_color(s_hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
     lv_obj_align(s_hint, LV_ALIGN_BOTTOM_MID, 0, -64);
@@ -333,13 +263,13 @@ static void build_face(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    os_power_imu_release();
     svc_gnss_release();
     if (s_timer != NULL) {
         lv_timer_delete(s_timer);
         s_timer = NULL;
     }
-    s_dial = s_heading = s_hint = s_cal_btn = s_coords = s_alt = NULL;
-    s_calibrating = false;
+    s_dial = s_heading = s_hint = s_coords = s_alt = NULL;
 }
 
 static const os_app_t COMPASS_APP = {

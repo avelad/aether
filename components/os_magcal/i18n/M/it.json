@@ -1,0 +1,11 @@
+{
+  "M_BODY": "Allontana il dispositivo dal metallo e ruotalo a forma di otto.",
+  "M_CANCEL": "Annulla",
+  "M_DONE": "Bussola calibrata",
+  "M_FAILED": "Movimento insufficiente — riprova",
+  "M_NOMAG": "Nessun magnetometro su questo dispositivo",
+  "M_ROTATE": "Continua a ruotare…",
+  "M_SKIP": "Salta",
+  "M_START": "Inizia",
+  "M_TITLE": "Calibrare la bussola"
+}

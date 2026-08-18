@@ -7,6 +7,7 @@
 #include "nvs.h"
 #include "os_i18n.h"
 #include "os_input.h"
+#include "os_magcal.h"
 #include "os_ui.h"
 
 #define DEFAULT_NAME "Aether-P4"
@@ -128,11 +129,35 @@ static lv_obj_t *primary_button(lv_obj_t *p, const char *text, lv_event_cb_t cb)
  * three answers. So the step tells rather than asks -- and says where the PIN
  * lives, which is the part that IS a choice. */
 
+/* --- last step: calibrate the compass ---
+ *
+ * IT BELONGS HERE, not behind a button in the Compass. Before this, the app
+ * opened on a heading that pointed at the wrong wall and stayed that way until
+ * somebody found the calibrate button and knew what it was for -- so the first
+ * impression of the compass was that it was broken. Doing it once at setup
+ * means the app is simply right the first time it is opened.
+ *
+ * Skippable, and skipped silently if the hardware has no magnetometer: this is
+ * the last thing between a new device and its home screen, and nothing here is
+ * worth trapping somebody in. Settings offers it again whenever it drifts. */
+static void finish_setup(void)
+{
+    save_prefs();
+    if (s_done) s_done();  /* hands the screen to the shell */
+}
+
+static void cal_done_cb(bool ok)
+{
+    (void)ok;              /* skipped, failed or stored -- setup is over either way */
+    finish_setup();
+}
+
 static void lock_continue_cb(lv_event_t *e)
 {
     (void)e;
-    save_prefs();
-    if (s_done) s_done();  /* hands the screen to the shell */
+    /* Already calibrated (a re-run of setup on a device that was) skips it. */
+    if (os_magcal_is_calibrated()) { finish_setup(); return; }
+    os_magcal_open(cal_done_cb, true);
 }
 
 static void show_lock(void)

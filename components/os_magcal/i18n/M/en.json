@@ -1,0 +1,11 @@
+{
+  "M_BODY": "Hold the device away from metal and turn it in a figure of eight.",
+  "M_CANCEL": "Cancel",
+  "M_DONE": "Compass calibrated",
+  "M_FAILED": "Not enough movement — try again",
+  "M_NOMAG": "No magnetometer on this device",
+  "M_ROTATE": "Keep turning…",
+  "M_SKIP": "Skip",
+  "M_START": "Start",
+  "M_TITLE": "Calibrate the compass"
+}

@@ -35,6 +35,25 @@ int  os_power_brightness(void);
 /* Per-app wake lock: while any lock is held the screen never auto-offs. An app
  * that must stay lit (camera preview, map navigation) takes one in on_create and
  * releases it in on_destroy. Reference-counted. */
+/* THE IMU RUNS WHEN SOMEBODY IS ACTUALLY READING IT.
+ *
+ * The policy, in one place:
+ *
+ *   - screen off              -> asleep, always. A device in a pocket has
+ *                                nothing to rotate and nobody looking at a
+ *                                heading.
+ *   - screen on, auto-rotate  -> awake. os_ui polls gravity continuously and
+ *                                the whole point is that it reacts.
+ *   - screen on, rotation lock-> awake only while an app holds it.
+ *
+ * That last line is the one that was missing: with rotation locked nothing in
+ * the OS reads the accelerometer, and the sensor was still running whenever the
+ * screen was. Compass and Level take a hold for as long as they are open.
+ *
+ * Holds nest; release what you hold. */
+void os_power_imu_hold(void);
+void os_power_imu_release(void);
+
 void os_power_wake_lock(void);
 void os_power_wake_unlock(void);
 
