@@ -109,6 +109,20 @@ esp_err_t os_power_init(void)
     s_brightness = nvs_load("bright", OS_POWER_DEFAULT_BRIGHTNESS);
     board_set_brightness((uint8_t)s_brightness);
 
+    /* APPLY THE BOOT STATE, DO NOT ASSUME IT.
+     *
+     * s_screen_on starts true and set_screen() early-returns when the state
+     * already matches, so at boot nothing ever pushed that state at the
+     * hardware — brightness above was the only part being applied explicitly.
+     *
+     * The IMU was not, and the driver's InitIcm20948() deliberately ends with
+     * SetSleep(true). So the device booted with the accelerometer and the
+     * magnetometer asleep: no compass, no level, no auto-rotate — until the
+     * screen timed out and was woken by hand, because that was the first state
+     * *change* and therefore the first time anyone told the IMU anything. It
+     * looked like hardware warming up. It was a boot path that never ran. */
+    board_imu_sleep(false);
+
     const esp_timer_create_args_t args = {
         .callback = poll_cb,
         .name = "os_power",

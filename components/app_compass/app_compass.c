@@ -119,9 +119,16 @@ static void update_cb(lv_timer_t *t)
     (void)t;
     float m[3] = {0, 0, 0};
     if (!board_read_mag(&m[0], &m[1], &m[2])) {
+        /* A SENTENCE IS NOT A READOUT. aether_display_48 carries ASCII plus
+         * five symbols and no accented Latin -- it is sized for "127° NW", not
+         * for prose -- so "sin magnetometro" drew its accent through the 16 px
+         * fallback: one glyph three sizes smaller than the rest of the line.
+         * Body size is both the fix and the right typography. */
+        lv_obj_set_style_text_font(s_heading, &aether_font_26, LV_PART_MAIN);
         lv_label_set_text(s_heading, T(T_NOMAG));
         return;
     }
+    lv_obj_set_style_text_font(s_heading, &aether_display_48, LV_PART_MAIN);
 
     if (s_calibrating) {
         for (int i = 0; i < 3; i++) {

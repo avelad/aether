@@ -17,3 +17,19 @@ CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4=y
 # this pair comes out again -- one binary cannot serve both.
 CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
 CONFIG_ESP32P4_REV_MIN_100=y
+
+# THE CAMERA HAD NO SENSOR DRIVER COMPILED IN.
+#
+# CONFIG_LILYGO_DEVICE_DRIVER_CAMERA_TYPE_OV2710 was set, but that only tells
+# LILYGO's driver what to expect -- the actual sensor drivers live in the
+# esp_cam_sensor component, and every single one of them was off. So
+# esp_video_init() succeeded with nothing to probe with, /dev/video0 was never
+# created, and the Camera app reported "not available" on a board where
+# LILYGO's own firmware shows a picture.
+#
+# Both are enabled because the sensor fitted to this unit has not been
+# confirmed, and these are the two this board ships with. They are probed by
+# SCCB address, so only the one that is actually there answers -- this is a
+# smaller cost than guessing wrong.
+CONFIG_CAMERA_OV2710=y
+CONFIG_CAMERA_SC2336=y
