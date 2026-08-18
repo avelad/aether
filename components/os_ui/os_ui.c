@@ -90,12 +90,67 @@ void os_ui_toggle_rotation_lock(void)
     else                  os_ui_set_rotation_mode(-1);            /* back to Auto     */
 }
 
-/* LVGL asks us to blit a rectangle. board_screen_flush starts a DSI transfer; the
- * panel's on_color_trans_done callback (below) then signals flush-ready. If the
- * transfer didn't start, signal ready right away so LVGL doesn't stall. */
+/* ROTATION IS OURS TO DO, AND NOT DOING IT CRASHED THE BOARD.
+ *
+ * In LV_DISPLAY_RENDER_MODE_PARTIAL, lv_display_set_rotation() only swaps the
+ * logical resolution: call_flush_cb() hands us the area in *logical*
+ * coordinates and does not touch a pixel. So at 90 degrees LVGL asks for x up
+ * to 1231 on a panel that is 568 wide, and esp_lcd_panel_draw_bitmap copies
+ * 2464 bytes into frame-buffer lines that are 1136 — straight past the end of
+ * the buffer. Turning the device was memory corruption, every time.
+ *
+ * LVGL's own drivers all do the same two steps, and so does LILYGO's
+ * application: map the area with lv_display_rotate_area(), and rotate the
+ * pixels into a second buffer. One buffer is enough because LVGL will not
+ * issue the next flush until flush-ready, which the DSI transfer signals.
+ *
+ * (LILYGO reach for the P4's PPA block first and fall back to exactly this
+ * lv_draw_sw_rotate. The accelerator is worth having and is not needed for
+ * correctness — see BOARD-BRINGUP.md.) */
+static void *s_rot_buf;
+static size_t s_rot_cap;
+
+static void *rot_buf(size_t need)
+{
+    if (s_rot_buf && s_rot_cap >= need) return s_rot_buf;
+    void *p = heap_caps_malloc(need, MALLOC_CAP_SPIRAM);
+    if (!p) return NULL;
+    free(s_rot_buf);
+    s_rot_buf = p;
+    s_rot_cap = need;
+    return p;
+}
+
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
 {
-    if (!board_screen_flush(area->x1, area->y1, area->x2 + 1, area->y2 + 1, px)) {
+    lv_area_t out = *area;
+    uint8_t  *src = px;
+
+    lv_display_rotation_t rot = lv_display_get_rotation(disp);
+    if (rot != LV_DISPLAY_ROTATION_0) {
+        lv_display_rotate_area(disp, &out);
+
+        const lv_color_format_t cf = lv_display_get_color_format(disp);
+        const int32_t sw = lv_area_get_width(area);
+        const int32_t sh = lv_area_get_height(area);
+        const uint32_t sstride = lv_draw_buf_width_to_stride((uint32_t)sw, cf);
+        const uint32_t dstride =
+            lv_draw_buf_width_to_stride((uint32_t)lv_area_get_width(&out), cf);
+        const size_t need = (size_t)dstride * (size_t)lv_area_get_height(&out);
+
+        void *dest = rot_buf(need);
+        if (dest == NULL) {
+            /* Dropping the frame is the only safe answer: flushing the
+             * unrotated pixels is what wrote off the end of the panel. */
+            ESP_LOGE(TAG, "rotation buffer alloc failed (%u bytes)", (unsigned)need);
+            lv_display_flush_ready(disp);
+            return;
+        }
+        lv_draw_sw_rotate(px, dest, sw, sh, (int32_t)sstride, (int32_t)dstride, rot, cf);
+        src = dest;
+    }
+
+    if (!board_screen_flush(out.x1, out.y1, out.x2 + 1, out.y2 + 1, src)) {
         lv_display_flush_ready(disp);
     }
 }

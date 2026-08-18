@@ -109,7 +109,13 @@ extern "C" esp_err_t board_init(void)
 #else
     s_info.panel = BOARD_PANEL_AMOLED;
 #endif
-    s_info.has_mic = false;
+    /* THE MICROPHONE IS THE CODEC'S ADC, and this was hard-coded false with a
+     * "Phase 1" note on it — so the Recorder answered "no microphone" on a
+     * board whose ES8311 had just reported success, and board_record_start()
+     * below has been driving that same codec into kCapture all along. There is
+     * no separate part to probe: if the codec came up, the capture path is
+     * there. */
+    s_info.has_mic = d.IsEs8311Ready();
 #if BOARD_IS_BASE
     s_info.has_keyboard = d.keyboard_connected();
 #else
@@ -409,6 +415,19 @@ extern "C" bool board_screen_ready(void)
 extern "C" bool board_screen_flush(int x1, int y1, int x2, int y2, const void *px)
 {
     auto &d = Driver::GetInstance();
+
+    /* THE PANEL'S EDGE IS NOT A SUGGESTION. esp_lcd_panel_draw_bitmap copies
+     * (x2 - x1) pixels into frame-buffer lines that are screen_w wide and does
+     * not check, so an area past the edge writes past the buffer. That is
+     * exactly what an unrotated 1232-wide flush did to this 568-wide panel, and
+     * it presented as a random crash rather than as a bad argument. Refusing
+     * costs one frame; the alternative costs the heap. */
+    if (x1 < 0 || y1 < 0 || x2 <= x1 || y2 <= y1 ||
+        x2 > s_info.screen_w || y2 > s_info.screen_h) {
+        ESP_LOGE(TAG, "flush (%d,%d)-(%d,%d) outside %dx%d — dropped",
+                 x1, y1, x2, y2, s_info.screen_w, s_info.screen_h);
+        return false;
+    }
 #if BOARD_IS_BASE
     if (!panel_is_hi8561(d)) {
         return d.chip().rm69a10 &&
