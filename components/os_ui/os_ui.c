@@ -53,18 +53,38 @@ static void apply_rotation(int deg)
     s_applied_deg = deg;
 }
 
-/* Auto-rotate: pick an orientation from the gravity vector. Axis mapping is
- * hardware-dependent and needs confirming on a real board. */
+/* Auto-rotate: pick an orientation from the gravity vector.
+ *
+ * THE AXIS MAPPING IS MEASURED, not guessed -- the placeholder that shipped
+ * here had the two pairs swapped, so a device held normally reported 90 and the
+ * screen turned itself sideways in your hands. Held still in each of the four
+ * poses, this board reads:
+ *
+ *     upright        gx=+0.99      90 deg clockwise   gy=-0.99
+ *     upside down    gx=-1.00      90 deg counter-cw  gy=+0.98
+ *
+ * so the IMU's X axis carries the portrait pair and Y carries the landscape
+ * one. Which half of Y is which comes from LVGL's own geometry rather than
+ * from trying it: under LV_DISPLAY_ROTATION_90, lv_display_rotate_area() sends
+ * the logical point (X,Y) to the physical (Y, ver_res-X-1), which puts the
+ * content's "up" along the panel's left edge -- the pose you are in after
+ * turning the device clockwise. Gravity then lies along the panel's +X, and
+ * that is the pose measured at gy=-0.99. */
 static void rotation_poll_cb(void *arg)
 {
     (void)arg;
     if (s_rot_mode != -1) return;
     float gx, gy, gz;
     if (!board_read_accel(&gx, &gy, &gz)) return;
+    /* Flat on a table is not an orientation. gz carries nearly all of gravity
+     * there, so the in-plane component is small and its direction is noise --
+     * without this a device lying still would flip orientation on a nudge. */
+    if (fabsf(gx) < 0.4f && fabsf(gy) < 0.4f) return;
+
     int deg;
-    if (fabsf(gx) > fabsf(gy) + 0.2f)      deg = (gx > 0) ? 90 : 270;
-    else if (fabsf(gy) > fabsf(gx) + 0.2f) deg = (gy > 0) ? 180 : 0;
-    else return;  /* near-flat: keep current */
+    if (fabsf(gx) > fabsf(gy) + 0.2f)      deg = (gx > 0) ? 0 : 180;
+    else if (fabsf(gy) > fabsf(gx) + 0.2f) deg = (gy > 0) ? 270 : 90;
+    else return;  /* diagonal: keep current */
     apply_rotation(deg);
 }
 
