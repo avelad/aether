@@ -132,23 +132,6 @@ many satellites it lists. GPS reading 25–34 outdoors while GLONASS reads above
 35 would say the antenna favours the GLONASS end of the band (1598–1606 MHz)
 over GPS (1575.42) — **a reading to take, not a conclusion already drawn.**
 
-### Recording the wire, because the fault is where the cable is not
-
-Every GNSS conclusion so far was argued from a screen two layers above the
-wire, and each one was settled — usually against me — the first time somebody
-dumped the actual sentences. But a GNSS fault only shows itself under open sky,
-which is precisely where this device has no cable attached.
-
-So Settings › GNSS can now write every sentence the receiver sends to
-`/sdcard/gnss`, capped at 16 MB, with the receiver held on through a dark
-screen and a closed app. `tools/nmea-report.py` reads the file back and answers
-the three questions that keep recurring: whether elevation and azimuth are ever
-populated (no almanac is a different fault from a weak antenna, with a
-different fix), what the C/N0 distribution actually is per constellation, and
-how often each satellite appears and disappears — a satellite dropping while
-its neighbours in the same sentence stay put is ours; whole constellations
-fading together is the sky.
-
 ### What the first outdoor capture said: the signal is ~10 dB short
 
 `20260819-134130.nmea`, 4 min 40 s outdoors, 2584 sentences, **0 failed
@@ -189,14 +172,21 @@ the visible set barely changes over that span. Both are the signature of a
 receiver correlating **noise** and reporting the peaks. That is why the list
 oscillates: there is nothing stable to report.
 
-*So the fault is the RF path, not software.* The cheap checks, in order: whether
-a GNSS antenna is physically attached (these boards carry a u.FL for it), and
-then LILYGO's own firmware outdoors in the same spot as a negative control — if
-theirs does not fix either, ours is exonerated completely.
+**CONFIRMED: it was the antenna.** The RF path, not the software — none of the
+parser, the constellation configuration, the restart policy or the driver had
+anything to do with any of it.
 
-**A-GNSS is not the first move.** It would supply the ephemeris this receiver
-cannot demodulate and might well produce a fix, but at 27 dB-Hz a fragile one,
-and it would be papering over an antenna problem with software.
+Worth keeping in view for how much it cost: this was chased for days through
+the parser, the constellation IDs, PCAS commands, a factory reset and a
+normalisation that got reverted, all of it argued from a satellite list on a
+screen. One capture of the actual sentences ended it. **The wire was available
+the whole time.**
+
+The capture was taken with a throwaway recorder in Settings › GNSS that wrote
+`/sdcard/gnss/*.nmea`, plus a `tools/nmea-report.py` to read it back. Both were
+removed once they had done their job — they were an instrument, not a feature,
+and the reasoning above is what they were for. Bring them back from
+`9acd94a` if a GNSS question ever needs the wire again.
 
 ### Why not ESP-IDF's `nmea_parser`
 

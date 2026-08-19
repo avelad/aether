@@ -1108,8 +1108,6 @@ extern "C" bool board_gps_start(void)
         /* The return only says the UART write went out, never that the module
          * acted on it -- the proof is $BDGSV appearing in the stream. */
         s_cons_sent = g.SetGnssConstellation(GC::kGpsBeidou);
-        ESP_LOGI(TAG, "GNSS: PCAS04,3 (GPS + BeiDou) write %s",
-                 s_cons_sent ? "accepted" : "FAILED");
         vTaskDelay(pdMS_TO_TICKS(500));   /* the engine restarts on this */
     }
 
