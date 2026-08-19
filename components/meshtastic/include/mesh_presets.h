@@ -76,6 +76,24 @@ uint32_t mesh_preset_freq_hz(uint32_t bandwidth_hz, uint8_t slot);
  * channel names and are hashed byte for byte. */
 const mesh_preset_t *mesh_preset_by_name(const char *name);
 
+/* The slot a preset actually tunes to.
+ *
+ * ONE RULE, IN ONE PLACE. Settings resolved `slot ? slot : 1` to draw the
+ * frequency and svc_mesh was about to resolve it differently to tune the radio,
+ * which is how a screen ends up showing one number while the antenna is on
+ * another. A caught-in-review bug, and only caught because a negative control
+ * asked what LongFast resolves to: `slot == 0` fed straight to
+ * mesh_preset_freq_hz() returns 0 Hz, so every stock preset would have tuned
+ * the radio to nothing.
+ *
+ * KNOWN GAP, recorded rather than papered over: the stock firmware derives the
+ * slot for these from a hash of the CHANNEL NAME, and this returns 1. That is
+ * correct for the community presets, which pin a slot explicitly -- SFNarrow is
+ * slot 4 -- and it is a guess for the rest. Interoperating on LongFast needs
+ * the real hash, and needs it pinned against a named firmware version, because
+ * a wrong slot does not fail loudly: it just never hears anybody. */
+uint8_t mesh_preset_slot(const mesh_preset_t *p);
+
 #ifdef __cplusplus
 }
 #endif

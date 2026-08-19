@@ -25,6 +25,7 @@
 #include "os_lock.h"
 #include "svc_alarms.h"
 #include "svc_gnss.h"
+#include "svc_mesh.h"
 #include "svc_tiles.h"
 #include "svc_scan.h"
 #include "svc_calendar.h"
@@ -121,6 +122,12 @@ static void start_shell(void)
      * It is the user's to switch off, so ask before starting it; os_core
      * watches the same flag and starts or stops it when it changes. */
     if (os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT)) svc_scan_start();
+    /* The LoRa supervisor. It reconciles itself with the mesh radio gate and
+     * with airplane mode, so starting it here costs nothing on a device with
+     * Meshtastic switched off -- and on one with it switched on, the radio
+     * starts listening without an app having to be opened, which is the only
+     * arrangement under which a mesh node is any use. */
+    svc_mesh_start();
     svc_timer_init();   /* countdown keeps running with the app closed */
     svc_alarms_init();  /* and so does the alarm clock */
     svc_calendar_init(); /* event reminders, and the birthday check */
