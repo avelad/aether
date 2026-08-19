@@ -52,6 +52,22 @@ struct gnss_parser {
      * clock, so this stays testable on the host. */
     uint32_t    cycle;
     uint32_t    cons_cycle[GNSS_CONS_QZSS + 1];
+
+    /* A GROUP IS PUBLISHED WHOLE, AND ONE BUFFER PER CONSTELLATION IS WHAT
+     * MAKES THAT SAFE.
+     *
+     * GSV arrives as "message k of N". Merging each message straight into the
+     * live list fixed interleaving but broke atomicity: a reader landing
+     * between "1 of 2" and "2 of 2" saw half a sky, and on this receiver that
+     * is once a second. Measured, sent[bd=1] steady against held[bd] swinging
+     * 2..7.
+     *
+     * Staging per constellation gives both: a group accumulates on its own and
+     * replaces that constellation's published entries only when its last
+     * message lands, and two constellations interleaving cannot touch each
+     * other's buffer. */
+    gnss_sat_t  staging[GNSS_CONS_QZSS + 1][GNSS_MAX_SATS];
+    uint8_t     staging_count[GNSS_CONS_QZSS + 1];
     int         used_count;
 };
 
@@ -304,33 +320,18 @@ static void do_gsa(gnss_parser_t *p, char *f[], int n, gnss_cons_t talker)
 static void do_gsv(gnss_parser_t *p, char *f[], int n, gnss_cons_t cons)
 {
     if (n < 4) return;
-    int index = to_int(f[2]);
+    if (cons > GNSS_CONS_QZSS) return;          /* nothing to stage into */
+    const int total = to_int(f[1]);
+    const int index = to_int(f[2]);
 
-    /* NO STAGING BUFFER. It was one buffer shared by every constellation, reset
-     * whenever any of them sent "message 1 of N" -- so a receiver that
-     * interleaves its groups ($GPGSV 1/3, $GLGSV 1/1, $GPGSV 2/3 ...) wiped the
-     * satellites of the group already in progress. GLONASS sends one short
-     * group and always survived; GPS and BeiDou send several and kept losing
-     * theirs, which is exactly "GLONASS is always there and the others come and
-     * go".
-     *
-     * Merging straight into the live list needs no staging and does not care
-     * about ordering: the first message of a group clears that constellation,
-     * every message appends its own. A group that is interrupted and resumed
-     * still ends up complete. */
-    if (index == 1) {
-        int m = 0;
-        for (int i = 0; i < p->sat_count; i++) {
-            if (p->sats[i].cons != cons) p->sats[m++] = p->sats[i];
-        }
-        p->sat_count = m;
-    }
+    gnss_sat_t *stage = p->staging[cons];
+    if (index <= 1) p->staging_count[cons] = 0;
 
-    /* Then repeating quads: prn, elevation, azimuth, C/N0. */
+    /* Repeating quads: prn, elevation, azimuth, C/N0. */
     for (int i = 4; i + 3 < n; i += 4) {
-        if (p->sat_count >= GNSS_MAX_SATS) break;
+        if (p->staging_count[cons] >= GNSS_MAX_SATS) break;
         if (!f[i][0]) continue;
-        gnss_sat_t *s = &p->sats[p->sat_count++];
+        gnss_sat_t *s = &stage[p->staging_count[cons]++];
         /* Same normalisation as GSA, so a satellite carries one number here
          * whether its own talker numbered it locally or globally. */
         s->prn = canon_prn((uint16_t)to_int(f[i]), cons, NULL);
@@ -341,8 +342,22 @@ static void do_gsv(gnss_parser_t *p, char *f[], int n, gnss_cons_t cons)
         s->used = false;
     }
 
-    p->state.sats_in_view = p->sat_count;
-    if (cons <= GNSS_CONS_QZSS) p->cons_cycle[cons] = p->cycle;
+    if (index < total) return;                  /* group still arriving */
+
+    /* Complete: swap this constellation's entries for the staged ones, leaving
+     * every other constellation exactly as it was. */
+    gnss_sat_t merged[GNSS_MAX_SATS];
+    int m = 0;
+    for (int i = 0; i < p->sat_count && m < GNSS_MAX_SATS; i++) {
+        if (p->sats[i].cons != cons) merged[m++] = p->sats[i];
+    }
+    for (int i = 0; i < p->staging_count[cons] && m < GNSS_MAX_SATS; i++) {
+        merged[m++] = stage[i];
+    }
+    memcpy(p->sats, merged, (size_t)m * sizeof(gnss_sat_t));
+    p->sat_count = m;
+    p->state.sats_in_view = m;
+    p->cons_cycle[cons] = p->cycle;
     mark_used(p);
 }
 

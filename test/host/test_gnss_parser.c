@@ -315,6 +315,42 @@ static void test_gnGsa_system_id(void)
     gnss_parser_destroy(p);
 }
 
+/* A GROUP IS PUBLISHED WHOLE, OR NOT AT ALL.
+ *
+ * Measured on the device: the receiver sent BeiDou GSV at a steady rate while
+ * the parser's own count swung between 2 and 7 every second. Merging each
+ * message straight into the live list meant a reader landing between "1 of 2"
+ * and "2 of 2" saw half a sky -- which on screen is satellites appearing and
+ * vanishing while the device sits still on a table. */
+static void test_gsv_group_is_atomic(void)
+{
+    printf("a half-arrived GSV group does not change what readers see\n");
+    gnss_parser_t *p = gnss_parser_create();
+
+    static const char *FULL =
+        "$BDGSV,1,1,03,05,40,150,42,12,25,210,36,20,10,300,30*XX\r\n";
+    gnss_parser_feed(p, FULL, strlen(FULL));
+
+    gnss_sat_t sats[GNSS_MAX_SATS];
+    CHECK(gnss_parser_sats(p, sats, GNSS_MAX_SATS) == 3, "three to begin with");
+
+    /* First half of a new two-message group. Nothing may change yet. */
+    static const char *HALF =
+        "$BDGSV,2,1,05,05,40,150,42,12,25,210,36,20,10,300,30,28,55,020,41*XX\r\n";
+    gnss_parser_feed(p, HALF, strlen(HALF));
+    CHECK(gnss_parser_sats(p, sats, GNSS_MAX_SATS) == 3,
+          "a half-delivered group must not be visible");
+
+    /* The rest arrives; now all five appear at once. */
+    static const char *REST =
+        "$BDGSV,2,2,05,41,30,110,33*XX\r\n";
+    gnss_parser_feed(p, REST, strlen(REST));
+    CHECK(gnss_parser_sats(p, sats, GNSS_MAX_SATS) == 5,
+          "the complete group replaces the old one in one step");
+
+    gnss_parser_destroy(p);
+}
+
 int main(void)
 {
     test_fix();
@@ -324,6 +360,7 @@ int main(void)
     test_stale_constellation();
     test_interleaved_gsv();
     test_gnGsa_system_id();
+    test_gsv_group_is_atomic();
     test_robustness();
     if (fails == 0) { printf("\nAll GNSS parser tests passed.\n"); return 0; }
     printf("\n%d check(s) failed.\n", fails);
