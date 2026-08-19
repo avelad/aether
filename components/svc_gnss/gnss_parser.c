@@ -51,7 +51,7 @@ struct gnss_parser {
      * constellation that has not completed a GSV group in a while is gone. No
      * clock, so this stays testable on the host. */
     uint32_t    cycle;
-    uint32_t    cons_cycle[GNSS_CONS_BEIDOU + 1];
+    uint32_t    cons_cycle[GNSS_CONS_QZSS + 1];
     int         used_count;
 };
 
@@ -130,6 +130,9 @@ static bool is_type(const char *s, const char *type)
 static uint16_t canon_prn(uint16_t prn, gnss_cons_t talker, gnss_cons_t *out)
 {
     gnss_cons_t c = talker;
+    /* QZSS rides inside the GPS talker on this receiver -- 193..199 in $GPGSV --
+     * so the block wins over the talker for that one range. */
+    if (prn >= 193 && prn <= 199) { if (out) *out = GNSS_CONS_QZSS; return prn; }
     if (c == GNSS_CONS_UNKNOWN) {
         if      (prn >= 401 && prn <= 437) c = GNSS_CONS_BEIDOU;
         else if (prn >= 301 && prn <= 336) c = GNSS_CONS_GALILEO;
@@ -177,7 +180,7 @@ static void drop_stale(gnss_parser_t *p)
         gnss_cons_t c = p->sats[i].cons;
         /* Anything we could not classify is kept: it has no constellation to
          * age, and dropping it would hide a receiver we simply do not know. */
-        if (c > GNSS_CONS_BEIDOU || c == GNSS_CONS_UNKNOWN ||
+        if (c > GNSS_CONS_QZSS || c == GNSS_CONS_UNKNOWN ||
             p->cycle - p->cons_cycle[c] <= CONS_STALE_CYCLES) {
             p->sats[m++] = p->sats[i];
         }
@@ -306,7 +309,7 @@ static void do_gsv(gnss_parser_t *p, char *f[], int n, gnss_cons_t cons)
     }
 
     p->state.sats_in_view = p->sat_count;
-    if (cons <= GNSS_CONS_BEIDOU) p->cons_cycle[cons] = p->cycle;
+    if (cons <= GNSS_CONS_QZSS) p->cons_cycle[cons] = p->cycle;
     mark_used(p);
 }
 

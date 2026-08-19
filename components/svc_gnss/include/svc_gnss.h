@@ -34,6 +34,9 @@ typedef enum {
     GNSS_CONS_GLONASS,    /* $GL */
     GNSS_CONS_GALILEO,    /* $GA */
     GNSS_CONS_BEIDOU,     /* $GB/$BD */
+    /* Reported inside $GPGSV by this receiver, numbered 193..199, and not GPS.
+     * Without it the sky view called a QZSS satellite NAVSTAR. */
+    GNSS_CONS_QZSS,
 } gnss_cons_t;
 
 typedef struct {

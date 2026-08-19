@@ -39,7 +39,20 @@ static bool     s_sync_pending;
 static bool     s_synced;
 static int64_t  s_sync_deadline_us;
 static bool     s_powered;
-static int      s_cons = 3;              /* BOARD_GNSS_ALL */
+/* GPS + BEIDOU, BECAUSE THAT IS WHAT THE MODULE IS.
+ *
+ * The L76K datasheet (table 1) gives its default constellation configuration
+ * as GPS + BeiDou, and characterises exactly three combinations -- GPS,
+ * GPS + BeiDou, GPS + GLONASS. There is no column anywhere for all three at
+ * once: not in the current table, not in the sensitivity figures. We were
+ * asking for a mode the module is not specified to do, and the symptoms
+ * matched -- constellations arriving and leaving every few seconds and never a
+ * fix, with three bands 45 MHz apart (BeiDou 1561, GPS 1575, GLONASS 1598-1606)
+ * behind one SAW filter.
+ *
+ * LILYGO's own application never sends PCAS04 at all; it takes the module as it
+ * comes. So do we now, for the default. */
+static int      s_cons = BOARD_GNSS_GPS_BEIDOU;
 static int      s_rate = 1;              /* Hz */
 static int      s_restart_req = -1;
 
@@ -239,7 +252,13 @@ static void gnss_task(void *arg)
              * board_gps_stop() sleeps the module rather than cutting its power,
              * so what we sent last time is still in force. */
             if (s_powered && s_cfg_dirty) {
-                board_gps_set_constellations((board_gnss_set_t)s_cons);
+                /* Only if it differs from what the module already is. Sending
+                 * PCAS04 restarts the positioning engine, and sending it to ask
+                 * for the setting it already has is a restart bought for
+                 * nothing -- which is how every session used to begin. */
+                if (s_cons != BOARD_GNSS_GPS_BEIDOU) {
+                    board_gps_set_constellations((board_gnss_set_t)s_cons);
+                }
                 board_gps_set_rate_hz(s_rate);
                 s_cfg_dirty = false;
             }
@@ -258,7 +277,9 @@ static void gnss_task(void *arg)
             /* The receiver needs a moment to come back before it will accept
              * anything, and then it needs to be told what it just forgot. */
             vTaskDelay(pdMS_TO_TICKS(500));
-            board_gps_set_constellations((board_gnss_set_t)s_cons);
+            if (s_cons != BOARD_GNSS_GPS_BEIDOU) {
+                board_gps_set_constellations((board_gnss_set_t)s_cons);
+            }
             board_gps_set_rate_hz(s_rate);
             s_cfg_dirty = false;
         }

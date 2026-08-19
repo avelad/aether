@@ -43,6 +43,7 @@ static uint32_t cons_color(gnss_cons_t c)
         case GNSS_CONS_GLONASS: return 0xe5484d;
         case GNSS_CONS_GALILEO: return 0x2f9e44;
         case GNSS_CONS_BEIDOU:  return 0xe3902b;
+        case GNSS_CONS_QZSS:    return 0xd29922;
         default:                return 0x8b98a5;
     }
 }
@@ -53,6 +54,7 @@ static const char *cons_name(gnss_cons_t c)
         case GNSS_CONS_GLONASS: return "GLONASS";
         case GNSS_CONS_GALILEO: return "GALILEO";
         case GNSS_CONS_BEIDOU:  return "BEIDOU";
+        case GNSS_CONS_QZSS:    return "QZSS";
         default:                return "-";
     }
 }
