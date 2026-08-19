@@ -59,6 +59,7 @@
 #include "svc_trackers.h"
 
 void os_ui_sim_pump(void);
+void os_ui_sim_run_after_refresh(void);
 /* What the board stub was told; see sim/board_sim.c. */
 bool board_sim_coproc_powered(void);
 bool board_sim_lora_asleep(void);
@@ -101,6 +102,7 @@ static uint32_t sim_tick(void)
     os_ui_lock();
     uint32_t next = lv_timer_handler();
     os_ui_unlock();
+    os_ui_sim_run_after_refresh();   /* outside the handler, as on the board */
     clock_gettime(CLOCK_MONOTONIC, &t1);
     double ms = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
     if (ms > 250) {

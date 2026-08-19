@@ -63,6 +63,24 @@ esp_err_t nvs_erase_all(nvs_handle_t h)
     return ESP_OK;
 }
 
+/* One key, not the whole namespace. app_launcher's "reset the home order"
+ * needs it, and without it here the simulator simply would not link -- which is
+ * how it had been left: broken on a function the board build got from the real
+ * NVS. Returns NOT_FOUND when the key was never written, like the real one, so
+ * a caller can tell "erased" from "was not there". */
+esp_err_t nvs_erase_key(nvs_handle_t h, const char *key)
+{
+    if (h == 0 || h >= (nvs_handle_t)s_nhandles || !key) return ESP_ERR_INVALID_ARG;
+    const char *ns = s_ns[h];
+    for (int i = 0; i < s_n; i++) {
+        if (strcmp(s_rec[i].ns, ns) != 0 || strcmp(s_rec[i].key, key) != 0) continue;
+        s_rec[i] = s_rec[--s_n];      /* order is not part of the contract */
+        store_save();
+        return ESP_OK;
+    }
+    return ESP_ERR_NOT_FOUND;
+}
+
 esp_err_t nvs_flash_erase(void)
 {
     s_n = 0;

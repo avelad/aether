@@ -163,9 +163,47 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 static int32_t s_mx, s_my;
 static bool    s_pressed;
 
+/* THREE FUNCTIONS os_ui GREW AND THIS FILE DID NOT.
+ *
+ * The simulator supplies its own os_ui with "the same API", which is only true
+ * for as long as somebody keeps it that way. os_ui_gate_input(),
+ * os_ui_set_activity_cb() and os_ui_after_refresh() arrived with the
+ * touch-to-wake work on the board and were never added here, so the simulator
+ * had stopped LINKING -- it was not a stale build, it was broken on main and
+ * nothing said so. Implemented rather than stubbed, because the behaviour they
+ * carry (a tap on a dark panel wakes and is swallowed) is exactly the sort of
+ * thing the simulator exists to exercise. */
+static bool  s_input_gated;
+static void (*s_activity_cb)(void);
+static void (*s_after_refresh)(void);
+
+void os_ui_gate_input(bool gate) { s_input_gated = gate; }
+void os_ui_set_activity_cb(void (*fn)(void)) { s_activity_cb = fn; }
+void os_ui_after_refresh(void (*fn)(void)) { s_after_refresh = fn; }
+
+/* Run whatever was deferred, from OUTSIDE lv_timer_handler(). On the board the
+ * equivalent call sits in the LVGL task loop for the same reason: doing it from
+ * inside the handler re-enters LVGL's refresh and freezes the UI. */
+void os_ui_sim_run_after_refresh(void)
+{
+    void (*fn)(void) = s_after_refresh;
+    if (!fn) return;
+    s_after_refresh = NULL;
+    fn();
+}
+
 static void mouse_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void)indev;
+    /* Gated means the screen is dark: the press that wakes it is consumed here
+     * rather than delivered to whatever app was open when it went out. */
+    if (s_input_gated) {
+        if (s_pressed && s_activity_cb) s_activity_cb();
+        data->point.x = s_mx;
+        data->point.y = s_my;
+        data->state = LV_INDEV_STATE_RELEASED;
+        return;
+    }
     data->point.x = s_mx;
     data->point.y = s_my;
     data->state = s_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
