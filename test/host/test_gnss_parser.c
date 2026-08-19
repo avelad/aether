@@ -351,6 +351,49 @@ static void test_gsv_group_is_atomic(void)
     gnss_parser_destroy(p);
 }
 
+/* A SATELLITE HEARD A MOMENT AGO STAYS LISTED FOR A FEW SECONDS.
+ *
+ * Captured indoors from this board's receiver, one second apart:
+ *   $BDGSV,1,1,02,01,,,37,40,,,36,0*72
+ *   $BDGSV,1,1,00,0*74
+ *   $BDGSV,1,1,01,40,,,36,0*74
+ * It has no almanac -- elevation and azimuth come back empty -- so it lists
+ * only what it is correlating this instant, and that changes every cycle.
+ * Following it literally makes the list flash on and off on a device sitting
+ * still, which reads as a fault. */
+static void test_satellite_hold(void)
+{
+    printf("a satellite that drops out for a cycle stays listed\n");
+    gnss_parser_t *p = gnss_parser_create();
+
+    static const char *TWO = "$BDGSV,1,1,02,01,,,37,40,,,36,0*XX\r\n";
+    static const char *NONE = "$BDGSV,1,1,00,0*XX\r\n";
+    static const char *TICK =
+        "$GPRMC,093000.000,V,,,,,,,210726,,,N*XX\r\n";   /* one cycle, no fix */
+
+    gnss_parser_feed(p, TWO, strlen(TWO));
+    gnss_sat_t sats[GNSS_MAX_SATS];
+    CHECK(gnss_parser_sats(p, sats, GNSS_MAX_SATS) == 2, "two to begin with");
+
+    /* The receiver stops mentioning them; they must not blink out. */
+    gnss_parser_feed(p, TICK, strlen(TICK));
+    gnss_parser_feed(p, NONE, strlen(NONE));
+    CHECK(gnss_parser_sats(p, sats, GNSS_MAX_SATS) == 2,
+          "a one-cycle gap does not empty the list");
+    /* And the level shown is the one last actually measured, not invented. */
+    CHECK(sats[0].cno == 37 || sats[1].cno == 37, "the held entry keeps its real C/N0");
+
+    /* Long enough without a mention and they do go. */
+    for (int i = 0; i < 8; i++) {
+        gnss_parser_feed(p, TICK, strlen(TICK));
+        gnss_parser_feed(p, NONE, strlen(NONE));
+    }
+    CHECK(gnss_parser_sats(p, sats, GNSS_MAX_SATS) == 0,
+          "a satellite really gone leaves the list");
+
+    gnss_parser_destroy(p);
+}
+
 int main(void)
 {
     test_fix();
@@ -361,6 +404,7 @@ int main(void)
     test_interleaved_gsv();
     test_gnGsa_system_id();
     test_gsv_group_is_atomic();
+    test_satellite_hold();
     test_robustness();
     if (fails == 0) { printf("\nAll GNSS parser tests passed.\n"); return 0; }
     printf("\n%d check(s) failed.\n", fails);

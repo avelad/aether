@@ -68,6 +68,9 @@ struct gnss_parser {
      * other's buffer. */
     gnss_sat_t  staging[GNSS_CONS_QZSS + 1][GNSS_MAX_SATS];
     uint8_t     staging_count[GNSS_CONS_QZSS + 1];
+
+    /* When each published satellite was last actually reported. See SAT_HOLD. */
+    uint32_t    sat_cycle[GNSS_MAX_SATS];
     int         used_count;
 };
 
@@ -189,6 +192,12 @@ static void mark_used(gnss_parser_t *p)
  * constellation clears in about ten seconds at 1 Hz. */
 #define CONS_STALE_CYCLES 10
 
+/* How long a satellite stays listed after its last mention, in RMC cycles
+ * (1 Hz here). Five seconds is long enough to ride out a receiver that is
+ * correlating at the edge of its sensitivity and short enough that a satellite
+ * which has genuinely set leaves while somebody is still looking. */
+#define SAT_HOLD_CYCLES 5
+
 static void drop_stale(gnss_parser_t *p)
 {
     int m = 0;
@@ -198,6 +207,7 @@ static void drop_stale(gnss_parser_t *p)
          * age, and dropping it would hide a receiver we simply do not know. */
         if (c > GNSS_CONS_QZSS || c == GNSS_CONS_UNKNOWN ||
             p->cycle - p->cons_cycle[c] <= CONS_STALE_CYCLES) {
+            p->sat_cycle[m] = p->sat_cycle[i];
             p->sats[m++] = p->sats[i];
         }
     }
@@ -344,17 +354,50 @@ static void do_gsv(gnss_parser_t *p, char *f[], int n, gnss_cons_t cons)
 
     if (index < total) return;                  /* group still arriving */
 
-    /* Complete: swap this constellation's entries for the staged ones, leaving
-     * every other constellation exactly as it was. */
+    /* A SATELLITE HEARD A MOMENT AGO IS STILL WORTH SHOWING.
+     *
+     * Captured indoors, this receiver reports 00, then 01, then 02, then 00
+     * again, one second apart -- it has no almanac (GSV comes back with
+     * elevation and azimuth empty) so it lists only what it is correlating
+     * right now, and that changes every cycle. Following it literally makes the
+     * list flash on and off while the device sits still on a table, which reads
+     * as a fault and hides the numbers somebody is trying to compare.
+     *
+     * Entries therefore persist for a few seconds past their last mention.
+     * This is not smoothing away the truth -- GSV is a rolling view by nature,
+     * and "heard within the last few seconds" is the honest reading of it. What
+     * would be dishonest is inventing a signal level, so a held entry keeps the
+     * last one actually measured and nothing else. */
     gnss_sat_t merged[GNSS_MAX_SATS];
+    uint32_t   merged_cycle[GNSS_MAX_SATS];
     int m = 0;
+
+    /* Other constellations, untouched. */
     for (int i = 0; i < p->sat_count && m < GNSS_MAX_SATS; i++) {
-        if (p->sats[i].cons != cons) merged[m++] = p->sats[i];
+        if (p->sats[i].cons == cons) continue;
+        merged_cycle[m] = p->sat_cycle[i];
+        merged[m++] = p->sats[i];
     }
+    /* This constellation, as just reported. */
     for (int i = 0; i < p->staging_count[cons] && m < GNSS_MAX_SATS; i++) {
+        merged_cycle[m] = p->cycle;
         merged[m++] = stage[i];
     }
+    /* And the ones it stopped mentioning, until they go stale. */
+    for (int i = 0; i < p->sat_count && m < GNSS_MAX_SATS; i++) {
+        if (p->sats[i].cons != cons) continue;
+        if (p->cycle - p->sat_cycle[i] > SAT_HOLD_CYCLES) continue;
+        bool back = false;
+        for (int k = 0; k < p->staging_count[cons]; k++) {
+            if (stage[k].prn == p->sats[i].prn) { back = true; break; }
+        }
+        if (back) continue;
+        merged_cycle[m] = p->sat_cycle[i];
+        merged[m++] = p->sats[i];
+    }
+
     memcpy(p->sats, merged, (size_t)m * sizeof(gnss_sat_t));
+    memcpy(p->sat_cycle, merged_cycle, (size_t)m * sizeof(uint32_t));
     p->sat_count = m;
     p->state.sats_in_view = m;
     p->cons_cycle[cons] = p->cycle;
