@@ -1459,6 +1459,249 @@ extern "C" bool board_lora_sleep(bool sleep)
 #endif
 }
 
+/* --- LoRa, for Meshtastic (M2) -------------------------------------------- */
+
+#if BOARD_IS_BASE
+static board_lora_kind_t s_lora_kind = BOARD_LORA_NONE;
+static board_lora_cfg_t  s_lora_cfg;
+static bool              s_lora_cfg_valid;
+
+/* The three enum mappings, each with a fallback rather than a silent zero: a
+ * bandwidth we do not recognise must not quietly become 7.8 kHz. */
+static sx126x_lora_bw_t bw_of(uint32_t hz)
+{
+    switch (hz) {
+    case 500000: return SX126X_LORA_BW_500;
+    case 250000: return SX126X_LORA_BW_250;
+    case 125000: return SX126X_LORA_BW_125;
+    case  62500: return SX126X_LORA_BW_062;
+    case  41700: return SX126X_LORA_BW_041;
+    case  31250: return SX126X_LORA_BW_031;
+    default:     return SX126X_LORA_BW_125;
+    }
+}
+
+static sx126x_lora_sf_t sf_of(uint8_t sf)
+{
+    if (sf < 5) sf = 5;
+    if (sf > 12) sf = 12;
+    return (sx126x_lora_sf_t)sf;          /* the enum is the number itself */
+}
+
+static sx126x_lora_cr_t cr_of(uint8_t cr)
+{
+    switch (cr) {
+    case 5:  return SX126X_LORA_CR_4_5;
+    case 6:  return SX126X_LORA_CR_4_6;
+    case 7:  return SX126X_LORA_CR_4_7;
+    case 8:  return SX126X_LORA_CR_4_8;
+    default: return SX126X_LORA_CR_4_5;
+    }
+}
+
+/* Low data-rate optimisation. Mandatory when a symbol lasts longer than 16 ms,
+ * which is SF11 and SF12 at 125 kHz -- and at 62.5 kHz, which is SFNarrow's
+ * bandwidth, it starts biting a factor of two earlier. Getting this wrong does
+ * not fail loudly: the link simply does not decode. */
+static uint8_t ldro_of(uint8_t sf, uint32_t bw_hz)
+{
+    const uint32_t symbol_us = ((1u << sf) * 1000000u) / (bw_hz ? bw_hz : 125000u);
+    return symbol_us > 16000u ? 1u : 0u;
+}
+#endif
+
+extern "C" board_lora_kind_t board_lora_kind(void)
+{
+#if BOARD_IS_BASE
+    return s_lora_kind;
+#else
+    return BOARD_LORA_NONE;
+#endif
+}
+
+extern "C" board_lora_kind_t board_lora_start(void)
+{
+#if BOARD_IS_BASE
+    if (s_lora_kind != BOARD_LORA_NONE) return s_lora_kind;
+
+    auto &d = Driver::GetInstance();
+    /* ASK, DO NOT ASSUME. The driver refuses to bring up one radio while the
+     * other is ready, so which of these succeeds is the answer to "what is
+     * actually fitted" -- a question the schematic leaves open. */
+    if (d.InitSx1262() && d.IsSx1262Ready()) {
+        s_lora_kind = BOARD_LORA_SX1262;
+    } else if (d.IsLr2021Ready()) {
+        /* Reported rather than hidden. Nothing here drives an LR2021 yet, and a
+         * screen saying "no radio" on a board that has one would send somebody
+         * looking for a hardware fault that is not there. */
+        s_lora_kind = BOARD_LORA_LR2021;
+    } else {
+        s_lora_kind = BOARD_LORA_NONE;
+    }
+    ESP_LOGI(TAG, "LoRa: %s", s_lora_kind == BOARD_LORA_SX1262 ? "SX1262"
+                            : s_lora_kind == BOARD_LORA_LR2021 ? "LR2021 (unsupported)"
+                                                               : "none");
+    return s_lora_kind;
+#else
+    return BOARD_LORA_NONE;
+#endif
+}
+
+extern "C" void board_lora_stop(void)
+{
+#if BOARD_IS_BASE
+    if (s_lora_kind == BOARD_LORA_SX1262) {
+        auto &d = Driver::GetInstance();
+        if (d.chip().sx1262) d.chip().sx1262->SetSleep();
+    }
+    s_lora_cfg_valid = false;
+#endif
+}
+
+extern "C" bool board_lora_configure(const board_lora_cfg_t *cfg)
+{
+#if BOARD_IS_BASE
+    if (!cfg || s_lora_kind != BOARD_LORA_SX1262) return false;
+    auto &d = Driver::GetInstance();
+    if (!d.chip().sx1262) return false;
+    auto &r = *d.chip().sx1262;
+
+    /* InitSx1262() ends by putting the chip to sleep -- the same pattern the
+     * GPS and the IMU follow -- so the first thing any use of it must do is
+     * wake it. Missing this is a radio that answers every command with nothing. */
+    r.Wakeup();
+
+    usp_cpp_bus_driver::Sx126x::LoraConfig lc;
+    lc.frequency_hz      = cfg->freq_hz;
+    lc.spreading_factor  = sf_of(cfg->spread_factor);
+    lc.bandwidth         = bw_of(cfg->bandwidth_hz);
+    lc.coding_rate       = cr_of(cfg->coding_rate);
+    lc.preamble_length   = cfg->preamble_len;
+    lc.sync_word         = cfg->sync_word;
+    lc.rx_boosted        = cfg->boosted_rx;
+    /* The PA is the ceiling, not the request. See board_lora_max_power_dbm. */
+    lc.output_power_dbm  = cfg->tx_power_dbm > board_lora_max_power_dbm()
+                         ? board_lora_max_power_dbm() : cfg->tx_power_dbm;
+    /* Image calibration is a band, and the default in the driver is the 902-928
+     * one for US915. Leaving it there on 869 MHz miscalibrates the receiver. */
+    lc.image_calibration_min_mhz = 863;
+    lc.image_calibration_max_mhz = 870;
+
+    if (!r.Configure(lc)) {
+        ESP_LOGE(TAG, "LoRa: configure failed (%lu Hz, BW %lu, SF%u, CR4/%u)",
+                 (unsigned long)cfg->freq_hz, (unsigned long)cfg->bandwidth_hz,
+                 cfg->spread_factor, cfg->coding_rate);
+        return false;
+    }
+    s_lora_cfg = *cfg;
+    s_lora_cfg_valid = true;
+
+    /* Straight back to listening: everything this radio is for starts with
+     * hearing somebody else. */
+    return r.StartReceive();
+#else
+    (void)cfg;
+    return false;
+#endif
+}
+
+extern "C" size_t board_lora_receive(uint8_t *buf, size_t cap,
+                                     board_lora_rx_info_t *info)
+{
+#if BOARD_IS_BASE
+    if (!buf || cap == 0 || s_lora_kind != BOARD_LORA_SX1262) return 0;
+    auto &d = Driver::GetInstance();
+    if (!d.chip().sx1262) return 0;
+    auto &r = *d.chip().sx1262;
+
+    sx126x_irq_mask_t irq = 0;
+    if (!r.GetIrqStatus(irq)) return 0;
+    if (irq == 0) return 0;
+
+    size_t out = 0;
+    if (irq & SX126X_IRQ_RX_DONE) {
+        /* A CRC error still raises RX_DONE on this part, and the payload behind
+         * it is corrupt. Dropping it here rather than upstream keeps the router
+         * from ever seeing a packet the radio already knows is broken. */
+        if (!(irq & (SX126X_IRQ_CRC_ERROR | SX126X_IRQ_HEADER_ERROR))) {
+            uint8_t n = 0;
+            usp_cpp_bus_driver::Sx126x::PacketMetrics m;
+            if (r.ReadPacket(buf, cap, n, &m) && n > 0) {
+                out = n;
+                if (info) {
+                    info->rssi_dbm = m.rssi_dbm;
+                    info->snr_db = (float)m.snr_db;
+                    info->signal_rssi_dbm = m.signal_rssi_dbm;
+                }
+            }
+        }
+    }
+    /* Cleared whatever happened, including the errors: an uncleared IRQ is
+     * reported again on the next poll for ever. RX is continuous, so the radio
+     * is still listening and does not need re-arming. */
+    r.ClearIrqStatus(SX126X_IRQ_ALL);
+    return out;
+#else
+    (void)buf; (void)cap; (void)info;
+    return 0;
+#endif
+}
+
+extern "C" bool board_lora_send(const uint8_t *buf, size_t len, uint32_t timeout_ms)
+{
+#if BOARD_IS_BASE
+    if (!buf || len == 0 || s_lora_kind != BOARD_LORA_SX1262) return false;
+    auto &d = Driver::GetInstance();
+    if (!d.chip().sx1262) return false;
+    auto &r = *d.chip().sx1262;
+
+    const bool ok = r.StartTransmit(buf, len, timeout_ms);
+    /* Back to listening either way. A radio left in standby after a failed
+     * transmit is a node that silently stops hearing the mesh. */
+    r.StartReceive();
+    return ok;
+#else
+    (void)buf; (void)len; (void)timeout_ms;
+    return false;
+#endif
+}
+
+extern "C" int8_t board_lora_max_power_dbm(void)
+{
+    /* +22 for both the SX1262 and the LR1121. Not a legal limit -- the
+     * 869.4-869.65 sub-band permits 27 at a 10% duty cycle, which is why
+     * SFNarrow sits there -- but a part limit, and the one that decides what
+     * actually leaves the antenna. */
+    return 22;
+}
+
+extern "C" uint32_t board_lora_airtime_ms(const board_lora_cfg_t *cfg, size_t len)
+{
+#if BOARD_IS_BASE
+    if (!cfg) return 0;
+    sx126x_mod_params_lora_t mod = {};
+    mod.sf = sf_of(cfg->spread_factor);
+    mod.bw = bw_of(cfg->bandwidth_hz);
+    mod.cr = cr_of(cfg->coding_rate);
+    mod.ldro = ldro_of(cfg->spread_factor, cfg->bandwidth_hz);
+
+    sx126x_pkt_params_lora_t pkt = {};
+    pkt.preamble_len_in_symb = cfg->preamble_len;
+    pkt.header_type = SX126X_LORA_PKT_EXPLICIT;
+    pkt.pld_len_in_bytes = (uint8_t)(len > 255 ? 255 : len);
+    pkt.crc_is_on = true;
+    pkt.invert_iq_is_on = false;
+
+    /* The radio driver's own model rather than an estimate of ours. The 10%
+     * duty cycle on this sub-band is a budget somebody has to account for
+     * honestly, and arithmetic we invented would be the wrong place to start. */
+    return sx126x_get_lora_time_on_air_in_ms(&pkt, &mod);
+#else
+    (void)cfg; (void)len;
+    return 0;
+#endif
+}
+
 extern "C" bool board_imu_sleep(bool sleep)
 {
 #if BOARD_IS_BASE

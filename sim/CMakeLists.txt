@@ -89,6 +89,11 @@ list(FILTER OS_SRC EXCLUDE REGEX "os_store/os_store\\.c$")
 # svc_net is Ethernet on a board that is not here.
 list(FILTER SVC_SRC EXCLUDE REGEX "svc_net/svc_net\\.c$")
 
+# The radio is the board's; the simulator links the fake instead. Both define
+# mesh_phy(), so leaving this out is a duplicate-symbol link error rather than a
+# silent wrong choice -- which is the way round it should fail.
+list(FILTER MISC_SRC EXCLUDE REGEX "meshtastic/mesh_phy_sx1262\\.c$")
+
 add_executable(aether_sim
     main_sim.c os_ui_sim.c board_sim.c net_stub.c os_store_sim.c http_sim.c
     shims/idf_shim.c shims/nvs_shim.c shims/sdpath.c wifi_stub.c

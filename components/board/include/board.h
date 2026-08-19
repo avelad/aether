@@ -357,6 +357,79 @@ bool board_coproc_power(bool on);
  * unlike the co-processor above. Returns false where there is no LoRa. */
 bool board_lora_sleep(bool sleep);
 
+/* --- LoRa, for Meshtastic (M2) ---------------------------------------------
+ *
+ * The radio is NOT brought up by board_init(). The driver's InitSx1262() sits
+ * outside its Init() chain and ends by putting the chip to sleep, the same
+ * pattern as the GPS and the IMU -- so nothing here costs anything until
+ * something asks for it.
+ *
+ * WHICH CHIP IS FITTED IS A QUESTION, NOT AN ASSUMPTION. The base board ships
+ * with an SX1262 and the schematic allows an LR2021 instead; the driver refuses
+ * to initialise one while the other is ready. board_lora_kind() answers with
+ * what actually came up, and every screen that mentions the radio should say
+ * that rather than the part number we expected.
+ *
+ * RECEIVING IS THE FIRST MILESTONE, AND DELIBERATELY SO. After the GNSS -- days
+ * spent above a radio whose antenna was the fault -- the honest order is to
+ * prove the chain can hear real traffic before trusting anything built on top
+ * of it, and before transmitting anything at all. */
+typedef enum {
+    BOARD_LORA_NONE = 0,
+    BOARD_LORA_SX1262,
+    BOARD_LORA_LR2021,
+} board_lora_kind_t;
+
+/* What the radio is asked to be. Frequency in Hz because the values that matter
+ * are not round -- SFNarrow sits on 869.61875 MHz. */
+typedef struct {
+    uint32_t freq_hz;
+    uint32_t bandwidth_hz;   /* 62500, 125000, 250000, 500000 */
+    uint8_t  spread_factor;  /* 7..12  */
+    uint8_t  coding_rate;    /* 5..8, meaning 4/5 .. 4/8 */
+    int8_t   tx_power_dbm;   /* asked for; the PA clamps -- see board_lora_max_power_dbm */
+    uint16_t preamble_len;
+    uint8_t  sync_word;      /* 0x2B for Meshtastic, NOT LoRaWAN's 0x34 */
+    bool     boosted_rx;
+} board_lora_cfg_t;
+
+typedef struct {
+    int   rssi_dbm;
+    float snr_db;
+    int   signal_rssi_dbm;
+} board_lora_rx_info_t;
+
+/* Power the radio up and find out what it is. Safe to call more than once;
+ * returns BOARD_LORA_NONE where there is no radio or it would not start. */
+board_lora_kind_t board_lora_start(void);
+board_lora_kind_t board_lora_kind(void);
+void              board_lora_stop(void);
+
+/* Apply a configuration and go back to listening. Idempotent, and it must not
+ * be assumed cheap: it reconfigures the modem and restarts receive. */
+bool board_lora_configure(const board_lora_cfg_t *cfg);
+
+/* Non-blocking. Returns the payload length, or 0 when nothing has arrived.
+ * `info` may be NULL, but a receiver that ignores RSSI and SNR cannot tell a
+ * good link from a nearby interferer. */
+size_t board_lora_receive(uint8_t *buf, size_t cap, board_lora_rx_info_t *info);
+
+/* Transmit, then return to receive. Blocks until the packet is out or the
+ * timeout expires, which at SF12 is seconds -- never call it from the UI task. */
+bool board_lora_send(const uint8_t *buf, size_t len, uint32_t timeout_ms);
+
+/* THE CEILING THE FITTED PA ACTUALLY REACHES, which is not what a community
+ * configuration may ask for. Both the SX1262 and the LR1121 stop at +22 dBm, so
+ * a config asking for the 27 that the 869.4-869.65 sub-band legally permits
+ * transmits 22 -- and has to say so instead of displaying a number it does not
+ * emit. */
+int8_t board_lora_max_power_dbm(void);
+
+/* Airtime, in milliseconds, that a packet of `len` bytes would occupy under
+ * `cfg`. From the radio driver's own model rather than an estimate of ours,
+ * because the 10% duty cycle on this sub-band is a real budget. */
+uint32_t board_lora_airtime_ms(const board_lora_cfg_t *cfg, size_t len);
+
 /* Everything the driver wants done before the power button cuts the rails.
  * Safe to call more than once. */
 bool board_prepare_power_off(void);
