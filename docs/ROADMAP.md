@@ -63,7 +63,7 @@ Phase 7.
 | 4 · Online maps | ✅ done | — |
 | B1–B4 · Pre-Phase-5 blockers | ✅ done | — |
 | 5 · Remote ID + C6 | 🟠 **half** | The whole co-processor half — see below |
-| 6 · Meshtastic | 🟠 M0, M1, M3, M4, M5 done | Colour emoji OS-wide; protocol stack, configuration, the app and the Maps layer all host-tested and on screen. **M2 (the radio) needs the board**, and M1's gate and M4's sending both wait on it — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
+| 6 · Meshtastic | 🟠 M0, M1, M3, M4, M5 done; **M2 receives on hardware** | Colour emoji OS-wide; protocol stack, configuration, the app and the Maps layer all host-tested and on screen. **M2 (the radio) needs the board**, and M1's gate and M4's sending both wait on it — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
 | 6v2 · Meshtastic v2 | 🔴 **committed, not started** | **PKC direct messages** (X25519 + AES-CCM, firmware 2.5.0's scheme) — until it exists a "direct" message is readable by everyone on the channel. Plus multi-channel and telemetry. [PHASE6 §9.2c](PHASE6-MESHTASTIC.md) |
 | 7 · Hardware integration | ⛔ cannot start | The board |
 | 8 · AIR target | 🟠 unblocked, not started | The vendored driver supports AIR and the target builds; the board, the AIR sensors and the C5 sniffer remain |
@@ -654,6 +654,15 @@ positions · **M5** the mesh layer in Maps, behind a new layers button.
 **Gate (host):** decrypt and decode known-good captured packets; round-trip a
 text message. **Gate (hardware):** exchange text with a stock Meshtastic node on
 **SFNarrow**; nodes and positions populate; a message raises a notification.
+
+> **Half of the hardware gate is passed.** On 2026-08-19 the board decoded real
+> SFNarrow traffic from a stock node: `board: LoRa: SX1262`, tuned to
+> 869618750 Hz at BW 62500 / SF7 / CR4/5 with sync word 0x2B, and **12 packets
+> decoded against 0 heard-but-undecodable** at -35 dBm, SNR +12 dB. That zero is
+> the part that matters -- a wrong sync word, coding rate or slot shows up as
+> the second counter climbing while the first stays put, so the tune is exact
+> rather than approximately right. **Receiving works. Sending is still to do**,
+> and with it M4's other half.
 
 Two things worth carrying up here because they are easy to get wrong:
 
