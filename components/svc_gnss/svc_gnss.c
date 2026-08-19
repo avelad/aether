@@ -66,7 +66,11 @@ static void load_pref(void)
     if (nvs_open("gnss", NVS_READONLY, &h) == ESP_OK) {
         int32_t v = 1;
         if (nvs_get_i32(h, "en", &v) == ESP_OK) s_enabled = (v != 0);
-        if (nvs_get_i32(h, "cons", &v) == ESP_OK && v >= 0 && v <= 3) s_cons = v;
+        /* <= 3 rejected the four sets that do not include GPS, so choosing
+         * GLONASS, BeiDou or BeiDou+GLONASS in Settings never survived a
+         * reboot. The enum has seven members; the bound is the enum. */
+        if (nvs_get_i32(h, "cons", &v) == ESP_OK && v >= 0 && v < BOARD_GNSS_SET_COUNT)
+            s_cons = v;
         if (nvs_get_i32(h, "rate", &v) == ESP_OK && (v == 1 || v == 2 || v == 5)) s_rate = v;
         nvs_close(h);
     }
@@ -139,6 +143,19 @@ void svc_gnss_set_rate_hz(int hz)
 
 void svc_gnss_restart(int mode)
 {
+    /* A RESTART THROWS THE CONFIGURATION AWAY, so it has to be owed again.
+     *
+     * Sending PCAS04 only when the preference changes is right across sleep --
+     * the module keeps what it was told. It is wrong across a restart: a cold
+     * one wipes the receiver back to its factory defaults, and this module's
+     * default constellation set does not include everything. The symptom was
+     * NAVSTAR disappearing after a cold restart from Settings and never coming
+     * back, on a device configured for GPS + GLONASS + BeiDou.
+     *
+     * That was a regression from the change that stopped the restart loop, and
+     * this is the half of it that was missing. */
+    s_cfg_dirty = true;
+
     /* Handled by the task, so the restart lands with the receiver powered. */
     s_restart_req = mode;
     svc_gnss_acquire();          /* make sure it is on to receive the command */
@@ -238,6 +255,12 @@ static void gnss_task(void *arg)
                             : s_restart_req == 1 ? BOARD_GPS_WARM
                                                  : BOARD_GPS_HOT);
             s_restart_req = -1;
+            /* The receiver needs a moment to come back before it will accept
+             * anything, and then it needs to be told what it just forgot. */
+            vTaskDelay(pdMS_TO_TICKS(500));
+            board_gps_set_constellations((board_gnss_set_t)s_cons);
+            board_gps_set_rate_hz(s_rate);
+            s_cfg_dirty = false;
         }
 
         size_t n = board_gps_read(buf, sizeof(buf));
