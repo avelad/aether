@@ -149,6 +149,55 @@ how often each satellite appears and disappears — a satellite dropping while
 its neighbours in the same sentence stay put is ours; whole constellations
 fading together is the sky.
 
+### What the first outdoor capture said: the signal is ~10 dB short
+
+`20260819-134130.nmea`, 4 min 40 s outdoors, 2584 sentences, **0 failed
+checksums**. It ends the GNSS investigation, and not where any of the software
+hypotheses pointed.
+
+Ruled out, by measurement rather than argument:
+
+* **Restarts** — the `MA=CASIC` banner appears exactly **once**. No restart storm.
+* **Constellation** — `$GPTXT,…,MO=GB` : GPS + BeiDou, which is what we asked for.
+* **The receiver** — `IC=AT6558R-5N-52-1C580901`, `SW=URANUS5,V5.3.0.0`.
+* **Antenna detect** — `ANTENNA OK`, once a second, 285 times. That only means
+  the detect circuit sees the DC load it expects; it says nothing about whether
+  anything is radiating.
+* **Our parser** — the oscillation is in the receiver's own output. Consecutive
+  `$GPGSV` groups go 03 satellites, 02, 02 with PRNs entering and leaving.
+
+What the capture actually shows:
+
+```
+$GPGSV,1,1,03,12,,,27,26,,,29,30,,,31,0*6E     <- elev and azim EMPTY
+$GNGGA,114612.000,,,,,0,00,25.5,,,,,,*7B       <- quality 0, 00 sats used
+```
+
+Elevation and azimuth are empty in **all 265** reports. GGA never leaves quality
+0 with zero satellites used and HDOP pinned at the 25.5 placeholder.
+
+**Median C/N0 27 dB-Hz. GPS peaks at 33, with 0% above 35.** Demodulating the
+50 bps navigation message needs roughly 35–40. No demodulation means no
+ephemeris, no ephemeris means no almanac, and no almanac means no fix however
+many satellites get listed.
+
+**Two observations settle what those listed satellites are.** The capture
+reports **PRN 195 at 26–27 dB-Hz** — that is QZSS, regional over Japan and the
+Asia-Pacific, and not visible from Spain at all. And it reports **21 distinct
+GPS PRNs in five minutes**, where a fixed point sees at most about twelve and
+the visible set barely changes over that span. Both are the signature of a
+receiver correlating **noise** and reporting the peaks. That is why the list
+oscillates: there is nothing stable to report.
+
+*So the fault is the RF path, not software.* The cheap checks, in order: whether
+a GNSS antenna is physically attached (these boards carry a u.FL for it), and
+then LILYGO's own firmware outdoors in the same spot as a negative control — if
+theirs does not fix either, ours is exonerated completely.
+
+**A-GNSS is not the first move.** It would supply the ephemeris this receiver
+cannot demodulate and might well produce a fix, but at 27 dB-Hz a fragile one,
+and it would be papering over an antenna problem with software.
+
 ### Why not ESP-IDF's `nmea_parser`
 
 `examples/peripherals/uart/nmea0183_parser` was considered and rejected on the
