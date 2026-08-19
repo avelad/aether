@@ -450,6 +450,18 @@ static void on_destroy(void)
     /* Drop our hold. svc_gnss keeps the receiver warm for GNSS_LINGER_S so
      * bouncing in and out of the app doesn't pay for a fresh acquisition. */
     svc_gnss_release();
+    /* THE COUNT IS A CACHE, AND IT OUTLIVED THE LIST IT DESCRIBED.
+     *
+     * The signal list is only rebuilt when the satellite count changes -- it is
+     * a list of rows, and rebuilding it every second would fight the scroll.
+     * But s_sat_count is a file static that survived closing the app, so
+     * reopening built an empty list and then the first tick saw the same number
+     * as before and decided nothing had changed. Sky kept working because it
+     * redraws its dots unconditionally; Signal stayed blank until a satellite
+     * happened to come or go.
+     *
+     * -1 is a count no reading can equal, so the next tick always rebuilds. */
+    s_sat_count = -1;
     s_sky = s_siglist = s_fix_lbl = NULL;
     s_inview_val = s_inuse_val = NULL;
     memset(s_dots, 0, sizeof(s_dots));
