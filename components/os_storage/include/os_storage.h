@@ -36,6 +36,7 @@ extern "C" {
 #define OS_SD_MUSIC       OS_SD_ROOT "/Music"
 #define OS_SD_MAPS        OS_SD_ROOT "/maps"          /* {z}/{x}/{y}.jpg tiles  */
 #define OS_SD_MESH        OS_SD_ROOT "/Meshtastic"    /* messages, node list    */
+#define OS_SD_GNSS        OS_SD_ROOT "/gnss"           /* raw NMEA recordings    */
 
 /* Make sure a directory exists, creating every missing level.
  *

@@ -1322,6 +1322,75 @@ static void sensors_detail(lv_obj_t *root)
     lv_obj_add_event_cb(r, cal_again_cb, LV_EVENT_CLICKED, NULL);
 }
 
+/* THE RECORDER.
+ *
+ * A GNSS fault only shows itself under open sky, which is the one place this
+ * device has no cable attached to it. Everything known about this receiver so
+ * far was inferred from a screen two layers above the wire, and the first
+ * capture taken off the UART settled more than all of that inference had. This
+ * puts the same capture on the card: switch it on, walk outside, bring the
+ * card back.
+ *
+ * The switch is mirrored against the service rather than left where a finger
+ * put it, so when a recording stops by itself -- card pulled, cap reached --
+ * the control says so instead of claiming to still be running. */
+static lv_obj_t   *s_rec_state;
+static lv_timer_t *s_rec_timer;
+
+static void rec_state_paint(void)
+{
+    if (!s_rec_state) return;
+
+    char txt[64];
+    uint32_t colour = 0x7d8590;
+
+    switch (svc_gnss_log_state()) {
+    case SVC_GNSS_LOG_ON: {
+        char sz[16];
+        os_storage_format_bytes(svc_gnss_log_bytes(), sz, sizeof(sz));
+        snprintf(txt, sizeof(txt), "%s  ·  %s", svc_gnss_log_name(), sz);
+        colour = 0x2f9e44;
+        break;
+    }
+    case SVC_GNSS_LOG_STARTING:
+        snprintf(txt, sizeof(txt), "%s", settings_d(D_GNSS_REC_WAIT));
+        break;
+    case SVC_GNSS_LOG_FULL:
+        snprintf(txt, sizeof(txt), "%s", settings_d(D_GNSS_REC_FULL));
+        colour = 0xd29922;
+        break;
+    case SVC_GNSS_LOG_ERROR:
+        snprintf(txt, sizeof(txt), "%s", settings_d(D_GNSS_REC_ERR));
+        colour = 0xda3633;
+        break;
+    default:
+        snprintf(txt, sizeof(txt), "%s", settings_d(D_GNSS_REC_OFF));
+        break;
+    }
+    lv_label_set_text(s_rec_state, txt);
+    lv_obj_set_style_text_color(s_rec_state, lv_color_hex(colour), LV_PART_MAIN);
+}
+
+static void rec_tick(lv_timer_t *t) { (void)t; rec_state_paint(); }
+
+static void rec_gone(lv_event_t *e)
+{
+    (void)e;
+    /* The page is going away; the recording is not. It belongs to the service
+     * precisely so that closing Settings -- or the screen timing out in a
+     * pocket, which is what a field session looks like -- does not end it. */
+    s_rec_state = NULL;
+    if (s_rec_timer) { lv_timer_delete(s_rec_timer); s_rec_timer = NULL; }
+}
+
+static void rec_en_cb(lv_event_t *e)
+{
+    svc_gnss_set_logging(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+    rec_state_paint();                 /* an error has to answer immediately */
+}
+
+static int rd_gnss_rec(void) { return svc_gnss_logging(); }
+
 /* --- GNSS detail --- */
 
 static void gps_en_cb(lv_event_t *e)
@@ -1364,6 +1433,24 @@ static void gnss_detail(lv_obj_t *root)
              st.sats_used, st.sats_in_view,
              st.fix == GNSS_FIX_3D ? "3D" : st.fix == GNSS_FIX_2D ? "2D" : "-");
     settings_info_row(c, settings_d(D_GNSS_STATE), v);
+
+    lv_obj_t *rr = settings_row(c, settings_d(D_GNSS_REC));
+    lv_obj_t *rsw = lv_switch_create(rr);
+    settings_mirror_add(rsw, MIRROR_SWITCH, rd_gnss_rec);
+    if (svc_gnss_logging()) lv_obj_add_state(rsw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(rsw, rec_en_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    s_rec_state = lv_label_create(c);
+    lv_label_set_long_mode(s_rec_state, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(s_rec_state, LV_PCT(100));
+    lv_obj_set_style_text_font(s_rec_state, &aether_font_20, LV_PART_MAIN);
+    lv_obj_add_event_cb(s_rec_state, rec_gone, LV_EVENT_DELETE, NULL);
+    rec_state_paint();
+    /* Once a second: the only thing moving here is a byte count, and seeing it
+     * move is the whole point -- it is how you know the card is taking it. */
+    s_rec_timer = lv_timer_create(rec_tick, 1000, NULL);
+
+    settings_hint(c, settings_d(D_GNSS_REC_NOTE));
 
     lv_obj_t *lbl = lv_label_create(c);
     lv_label_set_text(lbl, settings_d(D_RESTART));

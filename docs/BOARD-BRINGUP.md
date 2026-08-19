@@ -132,6 +132,48 @@ many satellites it lists. GPS reading 25–34 outdoors while GLONASS reads above
 35 would say the antenna favours the GLONASS end of the band (1598–1606 MHz)
 over GPS (1575.42) — **a reading to take, not a conclusion already drawn.**
 
+### Recording the wire, because the fault is where the cable is not
+
+Every GNSS conclusion so far was argued from a screen two layers above the
+wire, and each one was settled — usually against me — the first time somebody
+dumped the actual sentences. But a GNSS fault only shows itself under open sky,
+which is precisely where this device has no cable attached.
+
+So Settings › GNSS can now write every sentence the receiver sends to
+`/sdcard/gnss`, capped at 16 MB, with the receiver held on through a dark
+screen and a closed app. `tools/nmea-report.py` reads the file back and answers
+the three questions that keep recurring: whether elevation and azimuth are ever
+populated (no almanac is a different fault from a weak antenna, with a
+different fix), what the C/N0 distribution actually is per constellation, and
+how often each satellite appears and disappears — a satellite dropping while
+its neighbours in the same sentence stay put is ours; whole constellations
+fading together is the sky.
+
+### Why not ESP-IDF's `nmea_parser`
+
+`examples/peripherals/uart/nmea0183_parser` was considered and rejected on the
+code, not on preference. In `parse_gsv`:
+
+```c
+index = 4 * (esp_gps->sat_num - 1) + item_num / 4;
+```
+
+The slot depends only on the message number **within its own GSV group**, with
+no constellation dimension anywhere. `$GBGSV,3,1,…` therefore overwrites the
+slots `$GPGSV,2,1,…` has just filled, and `sats_in_view` keeps whichever group
+arrived last — an oscillating list beside a count that does not match it, which
+is the exact defect this receiver was reported with. Beyond that: `num` is
+`uint8_t`, so BeiDou's 401–437 block truncates (401 → 145); the array holds 16
+where three constellations routinely exceed it; it installs and owns the UART
+(`uart_driver_install`, its own task) that LILYGO's driver already owns along
+with the wake sequencing; and it is an example, not a registered component —
+no `idf_component.yml`, behaviour gated by the example's own `Kconfig.projbuild`
+— so adopting it means maintaining a vendored copy regardless.
+
+The deciding argument is simpler than any of those. GSV arrives here with
+elevation and azimuth **empty**, which is a receiver with no almanac. No parser
+can invent those fields, so no parser swap can fix it.
+
 ---
 
 **Still unanswered, and still blocking:** the power button's GPIO (§5c), which

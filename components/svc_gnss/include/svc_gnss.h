@@ -104,6 +104,39 @@ void svc_gnss_restart(int mode);
 
 /* Ask for a one-shot clock sync from GNSS (no-op if the clock already looks
  * set). Call at boot when no network time source is available. */
+/* --- recording ---
+ *
+ * WRITE EVERY SENTENCE THE RECEIVER SENDS TO THE microSD.
+ *
+ * A GNSS fault only shows itself where there is sky, and that is exactly where
+ * the device has no cable attached. Days went into inferring this receiver's
+ * behaviour from a screen two layers above the wire, and the first capture
+ * taken off the UART settled more than all of it. This is that capture,
+ * without the cable: leave it recording, walk outside, bring the card back.
+ *
+ * Recording keeps the receiver powered on its own -- with the app closed and
+ * the screen off -- because a log that stops when the screen does would record
+ * the one situation nobody is asking about. Files land in /sdcard/gnss and are
+ * capped, so an afternoon in a pocket cannot fill the card.
+ */
+typedef enum {
+    SVC_GNSS_LOG_OFF = 0,
+    SVC_GNSS_LOG_STARTING,   /* asked for; the GNSS task has not opened it yet */
+    SVC_GNSS_LOG_ON,
+    SVC_GNSS_LOG_FULL,       /* hit the cap and closed itself, file is good    */
+    SVC_GNSS_LOG_ERROR,      /* no card, or the file would not open            */
+} svc_gnss_log_state_t;
+
+/* Asking is not opening: the file is opened on the GNSS task, so that every
+ * access to it happens on one task and none of it lands on the UI. Poll
+ * svc_gnss_log_state() to see whether it took. */
+void svc_gnss_set_logging(bool on);
+
+svc_gnss_log_state_t svc_gnss_log_state(void);
+bool        svc_gnss_logging(void);    /* STARTING or ON */
+const char *svc_gnss_log_name(void);   /* "" until the file exists */
+size_t      svc_gnss_log_bytes(void);
+
 void svc_gnss_request_time_sync(void);
 bool svc_gnss_time_synced(void);
 void svc_gnss_state(gnss_state_t *out);

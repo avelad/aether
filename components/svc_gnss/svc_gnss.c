@@ -9,6 +9,7 @@
  */
 #include "svc_gnss.h"
 
+#include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
 #include <time.h>
@@ -20,6 +21,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nvs.h"
+#include "os_storage.h"
 #include "os_time.h"
 
 static const char *TAG = "svc_gnss";
@@ -52,6 +54,14 @@ static bool     s_powered;
  * PCAS commands if a reason to send one ever turns up -- but it should come
  * with a measurement, because the last one cost several days. */
 static int      s_restart_req = -1;
+
+/* Recording, all of it owned by the GNSS task except s_log_want. */
+static volatile bool  s_log_want;
+static volatile svc_gnss_log_state_t s_log_state;
+static FILE   *s_log;
+static char    s_log_name[32];
+static size_t  s_log_bytes;
+static int64_t s_log_flush_us;
 
 static void lock(void)   { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
@@ -89,6 +99,7 @@ void svc_gnss_set_enabled(bool on)
         s_holds = 0;
         s_linger_until_us = 0;
         s_sync_pending = false;
+        s_log_want = false;       /* the task closes the file on its next pass */
     }
 }
 
@@ -140,11 +151,147 @@ void svc_gnss_restart(int mode)
     svc_gnss_release();          /* ...and let the linger cover the re-acquire */
 }
 
+/* --- recording ------------------------------------------------------------
+ *
+ * Everything below runs on the GNSS task except svc_gnss_set_logging(), which
+ * only sets a flag. That is deliberate: the FILE is touched by exactly one
+ * task, so it needs no lock, and an SD write can never land on the UI task.
+ * The last time file work was done from a UI callback the screen froze, and
+ * the fix was to move the work, not to add a mutex. */
+
+#define LOG_MAX_BYTES  (16u * 1024u * 1024u)   /* ~8 h at 1 Hz with a full sky */
+#define LOG_FLUSH_MS   2000
+
+void svc_gnss_set_logging(bool on)
+{
+    if (!on) { s_log_want = false; return; }
+
+    /* Fail the two hopeless cases here, where the switch can answer at once.
+     * Everything else is the task's to discover. */
+    if (!s_task || !board_sd_mounted()) {
+        s_log_want = false;
+        s_log_state = SVC_GNSS_LOG_ERROR;
+        return;
+    }
+    s_log_want = true;
+    s_log_state = SVC_GNSS_LOG_STARTING;
+}
+
+svc_gnss_log_state_t svc_gnss_log_state(void) { return s_log_state; }
+
+bool svc_gnss_logging(void)
+{
+    return s_log_state == SVC_GNSS_LOG_ON || s_log_state == SVC_GNSS_LOG_STARTING;
+}
+
+const char *svc_gnss_log_name(void) { return s_log ? s_log_name : ""; }
+size_t      svc_gnss_log_bytes(void) { return s_log_bytes; }
+
+static void log_open(void)
+{
+    if (!os_storage_ensure(OS_SD_GNSS)) {
+        ESP_LOGW(TAG, "NMEA log: no card");
+        s_log_want = false;
+        s_log_state = SVC_GNSS_LOG_ERROR;
+        return;
+    }
+
+    /* Named for when it was recorded, so a card with a week of walks on it
+     * sorts itself. Before the clock is set there is no such thing as when,
+     * and inventing a plausible-looking date would be worse than admitting
+     * it -- those are the logs taken during a cold start, which are exactly
+     * the ones worth telling apart. */
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    if (tm.tm_year + 1900 >= 2024) {
+        /* strftime rather than snprintf: the fields are ints, so the compiler
+         * has to assume "%04d" can print eleven characters and rejects the
+         * buffer. strftime carries its own bounds. */
+        strftime(s_log_name, sizeof(s_log_name), "%Y%m%d-%H%M%S.nmea", &tm);
+    } else {
+        snprintf(s_log_name, sizeof(s_log_name), "noclock-%u.nmea",
+                 (unsigned)(esp_timer_get_time() / 1000000));
+    }
+
+    char path[96];
+    snprintf(path, sizeof(path), OS_SD_GNSS "/%s", s_log_name);
+    s_log = fopen(path, "w");
+    if (!s_log) {
+        ESP_LOGW(TAG, "NMEA log: cannot open %s", path);
+        s_log_name[0] = '\0';
+        s_log_want = false;
+        s_log_state = SVC_GNSS_LOG_ERROR;
+        return;
+    }
+
+    /* A stamp, because a log arrives without the session that produced it and
+     * "which build was this?" is the first thing anybody asks of it. NMEA
+     * readers skip lines that do not begin with '$'. */
+    s_log_bytes = (size_t)fprintf(s_log,
+        "# aether GNSS capture\n"
+        "# started %04d-%02d-%02d %02d:%02d:%02d local (clock %s)\n"
+        "# uptime %u s\n",
+        tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+        tm.tm_hour, tm.tm_min, tm.tm_sec,
+        s_synced ? "GNSS-synced" : "unsynced",
+        (unsigned)(esp_timer_get_time() / 1000000));
+
+    s_log_flush_us = esp_timer_get_time() + (int64_t)LOG_FLUSH_MS * 1000;
+    s_log_state = SVC_GNSS_LOG_ON;
+    ESP_LOGI(TAG, "NMEA log: recording to %s", path);
+}
+
+static void log_close(svc_gnss_log_state_t end_state)
+{
+    if (s_log) {
+        fclose(s_log);
+        ESP_LOGI(TAG, "NMEA log: closed %s, %u bytes",
+                 s_log_name, (unsigned)s_log_bytes);
+    }
+    s_log = NULL;
+    s_log_name[0] = '\0';
+    s_log_bytes = 0;
+    s_log_want = false;
+    s_log_state = end_state;
+}
+
+/* Called with whatever the last read produced, before the parser sees it. */
+static void log_write(const char *buf, size_t n)
+{
+    if (!s_log || n == 0) return;
+
+    if (fwrite(buf, 1, n, s_log) != n) {
+        ESP_LOGW(TAG, "NMEA log: write failed — card gone?");
+        log_close(SVC_GNSS_LOG_ERROR);
+        return;
+    }
+    s_log_bytes += n;
+
+    /* Flushed on a clock rather than every write, so that pulling the power --
+     * which is how these sessions actually end -- costs a couple of seconds of
+     * sky and not the whole walk. */
+    int64_t now = esp_timer_get_time();
+    if (now >= s_log_flush_us) {
+        fflush(s_log);
+        s_log_flush_us = now + (int64_t)LOG_FLUSH_MS * 1000;
+    }
+
+    if (s_log_bytes >= LOG_MAX_BYTES) {
+        ESP_LOGI(TAG, "NMEA log: reached the cap");
+        log_close(SVC_GNSS_LOG_FULL);
+    }
+}
+
 /* --- policy --- */
 
 static bool should_power(void)
 {
     if (!s_enabled) return false;
+    /* A recording that stopped when the screen did would miss the only
+     * situation anybody wants a recording of. It outranks the linger and the
+     * holds; the user switch above still turns everything off. */
+    if (s_log_want) return true;
     if (s_holds > 0) return true;
     if (s_sync_pending && esp_timer_get_time() < s_sync_deadline_us) return true;
     return esp_timer_get_time() < s_linger_until_us;
@@ -214,7 +361,14 @@ static void gnss_task(void *arg)
             s_powered = false;
         }
 
-        if (!s_powered) { vTaskDelay(pdMS_TO_TICKS(IDLE_MS)); continue; }
+        if (!s_powered) {
+            if (s_log) log_close(SVC_GNSS_LOG_OFF);   /* receiver went away */
+            vTaskDelay(pdMS_TO_TICKS(IDLE_MS));
+            continue;
+        }
+
+        if (s_log_want && !s_log)      log_open();
+        else if (!s_log_want && s_log) log_close(SVC_GNSS_LOG_OFF);
 
         if (s_restart_req >= 0) {
             /* Worth a line: a restart is a deliberate act with a visible
@@ -230,6 +384,7 @@ static void gnss_task(void *arg)
 
         size_t n = board_gps_read(buf, sizeof(buf));
         if (n > 0) {
+            log_write(buf, n);        /* the wire, before anything interprets it */
             lock();
             gnss_parser_feed(s_parser, buf, n);
             unlock();
