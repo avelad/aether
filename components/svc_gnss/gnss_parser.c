@@ -7,9 +7,10 @@
  *   GSA  fix type (2D/3D), the PRNs used in the fix, DOPs
  *   GSV  satellites in view: PRN, elevation, azimuth, C/N0  (several per cycle)
  *
- * GSV arrives as a numbered group ("message 2 of 3"); satellites are collected
- * into a staging list and published when the last message lands, so the view
- * never shows a half-updated sky.
+ * GSV arrives as a numbered group ("message 2 of 3"), and several
+ * constellations interleave theirs. Messages are merged straight into the live
+ * list -- the first of a group clears that constellation, each one appends its
+ * own -- so ordering does not matter and no group can wipe another's work.
  */
 #include "svc_gnss.h"
 
@@ -28,9 +29,6 @@ struct gnss_parser {
 
     gnss_sat_t  sats[GNSS_MAX_SATS];      /* published */
     int         sat_count;
-    gnss_sat_t  staging[GNSS_MAX_SATS];   /* filling from the current GSV group */
-    int         staging_count;
-    gnss_cons_t staging_cons;
 
     /* From GSA. A bare PRN is not an identity: GPS 5 and BeiDou 5 are different
      * satellites, and GSA does not say which it means. The constellation is
@@ -270,19 +268,33 @@ static void do_gsa(gnss_parser_t *p, char *f[], int n, gnss_cons_t talker)
 static void do_gsv(gnss_parser_t *p, char *f[], int n, gnss_cons_t cons)
 {
     if (n < 4) return;
-    int total = to_int(f[1]);
     int index = to_int(f[2]);
 
-    if (index == 1) {                    /* first message of the group */
-        p->staging_count = 0;
-        p->staging_cons = cons;
+    /* NO STAGING BUFFER. It was one buffer shared by every constellation, reset
+     * whenever any of them sent "message 1 of N" -- so a receiver that
+     * interleaves its groups ($GPGSV 1/3, $GLGSV 1/1, $GPGSV 2/3 ...) wiped the
+     * satellites of the group already in progress. GLONASS sends one short
+     * group and always survived; GPS and BeiDou send several and kept losing
+     * theirs, which is exactly "GLONASS is always there and the others come and
+     * go".
+     *
+     * Merging straight into the live list needs no staging and does not care
+     * about ordering: the first message of a group clears that constellation,
+     * every message appends its own. A group that is interrupted and resumed
+     * still ends up complete. */
+    if (index == 1) {
+        int m = 0;
+        for (int i = 0; i < p->sat_count; i++) {
+            if (p->sats[i].cons != cons) p->sats[m++] = p->sats[i];
+        }
+        p->sat_count = m;
     }
 
     /* Then repeating quads: prn, elevation, azimuth, C/N0. */
     for (int i = 4; i + 3 < n; i += 4) {
-        if (p->staging_count >= GNSS_MAX_SATS) break;
+        if (p->sat_count >= GNSS_MAX_SATS) break;
         if (!f[i][0]) continue;
-        gnss_sat_t *s = &p->staging[p->staging_count++];
+        gnss_sat_t *s = &p->sats[p->sat_count++];
         /* Same normalisation as GSA, so a satellite carries one number here
          * whether its own talker numbered it locally or globally. */
         s->prn = canon_prn((uint16_t)to_int(f[i]), cons, NULL);
@@ -293,22 +305,9 @@ static void do_gsv(gnss_parser_t *p, char *f[], int n, gnss_cons_t cons)
         s->used = false;
     }
 
-    if (index >= total) {                /* group complete — publish */
-        /* Keep satellites from other constellations, replace this one's. */
-        gnss_sat_t merged[GNSS_MAX_SATS];
-        int m = 0;
-        for (int i = 0; i < p->sat_count && m < GNSS_MAX_SATS; i++) {
-            if (p->sats[i].cons != cons) merged[m++] = p->sats[i];
-        }
-        for (int i = 0; i < p->staging_count && m < GNSS_MAX_SATS; i++) {
-            merged[m++] = p->staging[i];
-        }
-        memcpy(p->sats, merged, (size_t)m * sizeof(gnss_sat_t));
-        if (cons <= GNSS_CONS_BEIDOU) p->cons_cycle[cons] = p->cycle;
-        p->sat_count = m;
-        p->state.sats_in_view = m;
-        mark_used(p);
-    }
+    p->state.sats_in_view = p->sat_count;
+    if (cons <= GNSS_CONS_BEIDOU) p->cons_cycle[cons] = p->cycle;
+    mark_used(p);
 }
 
 static void handle(gnss_parser_t *p, char *line)

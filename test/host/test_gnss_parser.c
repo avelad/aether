@@ -250,6 +250,37 @@ static void test_stale_constellation(void)
     gnss_parser_destroy(p);
 }
 
+/* GROUPS THAT INTERLEAVE MUST NOT WIPE EACH OTHER.
+ *
+ * GSV arrives as "message k of N" and a multi-constellation receiver can put
+ * another constellation's group in the middle of one. The parser used to stage
+ * into a single shared buffer that any "message 1" reset, so the interrupted
+ * group lost everything it had collected. GLONASS sends one short group and
+ * always survived; GPS and BeiDou send several and kept losing theirs. */
+static void test_interleaved_gsv(void)
+{
+    printf("interleaved GSV groups keep all their satellites\n");
+    gnss_parser_t *p = gnss_parser_create();
+
+    static const char *INTERLEAVED =
+        "$GPGSV,2,1,04,05,68,045,44,07,35,120,40*XX\r\n"
+        "$GLGSV,1,1,02,70,55,190,45,86,12,300,38*XX\r\n"   /* cuts in */
+        "$GPGSV,2,2,04,13,20,220,31,15,10,300,28*XX\r\n";
+    gnss_parser_feed(p, INTERLEAVED, strlen(INTERLEAVED));
+
+    gnss_sat_t sats[GNSS_MAX_SATS];
+    int n = gnss_parser_sats(p, sats, GNSS_MAX_SATS);
+    int gps = 0, glo = 0;
+    for (int i = 0; i < n; i++) {
+        if (sats[i].cons == GNSS_CONS_GPS)     gps++;
+        if (sats[i].cons == GNSS_CONS_GLONASS) glo++;
+    }
+    CHECK(gps == 4, "both halves of the interrupted GPS group survive");
+    CHECK(glo == 2, "and the group that cut in is there too");
+
+    gnss_parser_destroy(p);
+}
+
 int main(void)
 {
     test_fix();
@@ -257,6 +288,7 @@ int main(void)
     test_satellites();
     test_multi_constellation();
     test_stale_constellation();
+    test_interleaved_gsv();
     test_robustness();
     if (fails == 0) { printf("\nAll GNSS parser tests passed.\n"); return 0; }
     printf("\n%d check(s) failed.\n", fails);

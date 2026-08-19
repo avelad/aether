@@ -16,7 +16,11 @@
 extern "C" {
 #endif
 
-#define GNSS_MAX_SATS 32
+/* 32 was one constellation's worth. Outdoors with GPS, GLONASS and BeiDou all
+ * reporting there are comfortably more than that in view, and the list simply
+ * stopped -- whichever constellation arrived once the array was full had no
+ * room left and vanished from the sky view. */
+#define GNSS_MAX_SATS 48
 
 typedef enum {
     GNSS_FIX_NONE = 0,
