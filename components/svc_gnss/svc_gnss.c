@@ -14,12 +14,15 @@
 #include <time.h>
 
 #include "board.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nvs.h"
 #include "os_time.h"
+
+static const char *TAG = "svc_gnss";
 
 #define READ_CHUNK  512
 #define IDLE_MS     500
@@ -214,6 +217,10 @@ static void gnss_task(void *arg)
         if (!s_powered) { vTaskDelay(pdMS_TO_TICKS(IDLE_MS)); continue; }
 
         if (s_restart_req >= 0) {
+            /* Worth a line: a restart is a deliberate act with a visible
+             * consequence, and "did it actually go out" was the first
+             * question every time one did not seem to work. */
+            ESP_LOGI(TAG, "GNSS restart, mode %d", s_restart_req);
             board_gps_restart(s_restart_req == 3 ? BOARD_GPS_FACTORY
                             : s_restart_req == 2 ? BOARD_GPS_COLD
                             : s_restart_req == 1 ? BOARD_GPS_WARM

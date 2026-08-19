@@ -1113,11 +1113,25 @@ extern "C" bool board_gps_restart(board_gps_restart_t mode)
     auto &d = Driver::GetInstance();
     if (!d.chip().l76k) return false;
     using RM = cpp_bus_driver::L76k::RestartMode;
+    /* A FACTORY RESET ALSO WIPES THE SENTENCE CONFIGURATION.
+     *
+     * board_gps_start() asks for RMC, GGA, GSA and GSV, and those settings live
+     * in the module. After PCAS10,3 they are gone: captured from the wire, the
+     * receiver stopped emitting GSV entirely and the sky view went empty with
+     * nothing to say why. Whatever restart is asked for, the output we depend on
+     * is asked for again afterwards. */
     RM m = (mode == BOARD_GPS_FACTORY) ? RM::kColdStartFactoryReset
          : (mode == BOARD_GPS_COLD)     ? RM::kColdStart
          : (mode == BOARD_GPS_WARM)     ? RM::kWarmStart
                                         : RM::kHotStart;
-    return d.chip().l76k->SetRestartMode(m);
+    if (!d.chip().l76k->SetRestartMode(m)) return false;
+    vTaskDelay(pdMS_TO_TICKS(500));      /* it has to come back first */
+    auto &g = *d.chip().l76k;
+    g.SetNmeaSentenceOutput(cpp_bus_driver::L76k::NmeaSentence::kRmc, 1);
+    g.SetNmeaSentenceOutput(cpp_bus_driver::L76k::NmeaSentence::kGga, 1);
+    g.SetNmeaSentenceOutput(cpp_bus_driver::L76k::NmeaSentence::kGsa, 1);
+    g.SetNmeaSentenceOutput(cpp_bus_driver::L76k::NmeaSentence::kGsv, 2);
+    return true;
 #else
     (void)mode;
     return false;

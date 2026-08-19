@@ -281,6 +281,40 @@ static void test_interleaved_gsv(void)
     gnss_parser_destroy(p);
 }
 
+/* GSA UNDER THE COMBINED TALKER, TOLD APART BY THE SYSTEM ID.
+ *
+ * Taken from a capture off this board's own receiver: every GSA arrives as
+ * $GNGSA and the constellations are distinguished only by the last field --
+ * 1 GPS, 2 GLONASS. Keying the per-cycle reset on the talker made the second
+ * sentence look like a repeat of the first and wipe it, which is why "in use"
+ * kept collapsing to one constellation on real hardware after the talker-based
+ * fix had supposedly solved it. */
+static void test_gnGsa_system_id(void)
+{
+    printf("GSA under $GN, separated by the system id field\n");
+    gnss_parser_t *p = gnss_parser_create();
+
+    static const char *CAPTURE =
+        "$GPGSV,1,1,02,05,68,045,44,07,35,120,40*XX\r\n"
+        "$GLGSV,1,1,02,70,55,190,45,86,12,300,38*XX\r\n"
+        "$GNGSA,A,3,05,07,,,,,,,,,,,2.1,1.1,1.8,1*XX\r\n"    /* system 1 = GPS */
+        "$GNGSA,A,3,70,86,,,,,,,,,,,2.1,1.1,1.8,2*XX\r\n";   /* system 2 = GLONASS */
+    gnss_parser_feed(p, CAPTURE, strlen(CAPTURE));
+
+    gnss_sat_t sats[GNSS_MAX_SATS];
+    int n = gnss_parser_sats(p, sats, GNSS_MAX_SATS);
+    int used_gps = 0, used_glo = 0;
+    for (int i = 0; i < n; i++) {
+        if (!sats[i].used) continue;
+        if (sats[i].cons == GNSS_CONS_GPS)     used_gps++;
+        if (sats[i].cons == GNSS_CONS_GLONASS) used_glo++;
+    }
+    CHECK(used_gps == 2, "the GPS GSA survives the GLONASS one that follows it");
+    CHECK(used_glo == 2, "and the GLONASS GSA is applied too");
+
+    gnss_parser_destroy(p);
+}
+
 int main(void)
 {
     test_fix();
@@ -289,6 +323,7 @@ int main(void)
     test_multi_constellation();
     test_stale_constellation();
     test_interleaved_gsv();
+    test_gnGsa_system_id();
     test_robustness();
     if (fails == 0) { printf("\nAll GNSS parser tests passed.\n"); return 0; }
     printf("\n%d check(s) failed.\n", fails);

@@ -224,10 +224,43 @@ static void do_gga(gnss_parser_t *p, char *f[], int n)
     p->state.altitude_m = to_float(f[9]);
 }
 
+/* NMEA 4.10 puts a system id in GSA's last field: 1 GPS, 2 GLONASS, 3 Galileo,
+ * 4 BeiDou, 5 QZSS. It is the only thing that tells the constellations apart on
+ * a receiver that sends every GSA under the combined $GN talker -- which is
+ * what this one does, and what made the talker-based version below useless on
+ * real hardware. */
+static gnss_cons_t cons_of_system_id(int id)
+{
+    switch (id) {
+        case 1:  return GNSS_CONS_GPS;
+        case 2:  return GNSS_CONS_GLONASS;
+        case 3:  return GNSS_CONS_GALILEO;
+        case 4:  return GNSS_CONS_BEIDOU;
+        case 5:  return GNSS_CONS_QZSS;
+        default: return GNSS_CONS_UNKNOWN;
+    }
+}
+
 static void do_gsa(gnss_parser_t *p, char *f[], int n, gnss_cons_t talker)
 {
     if (n < 18) return;
     int mode = to_int(f[2]);
+
+    /* THE TALKER IS NOT ENOUGH, AND ON THIS RECEIVER IT IS NOTHING AT ALL.
+     *
+     * Captured from the wire:
+     *   $GNGSA,A,1,,,,,,,,,,,,,25.5,25.5,25.5,1*01
+     *   $GNGSA,A,1,,,,,,,,,,,,,25.5,25.5,25.5,2*02
+     *
+     * Two constellations, both under $GN, told apart only by that last field.
+     * Keying the per-cycle reset on the talker meant every GSA after the first
+     * looked like a repeat and wiped the one before it -- the exact bug this
+     * code was written to fix, still present because it was fixed against an
+     * assumption rather than against a capture. */
+    if (n > 18) {
+        gnss_cons_t sys = cons_of_system_id(to_int(f[18]));
+        if (sys != GNSS_CONS_UNKNOWN) talker = sys;
+    }
     p->state.fix = (mode == 3) ? GNSS_FIX_3D : (mode == 2) ? GNSS_FIX_2D : GNSS_FIX_NONE;
 
     /* ONE GSA PER CONSTELLATION, ONE CLEAR PER CYCLE.
