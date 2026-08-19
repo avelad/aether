@@ -129,6 +129,16 @@ static bool radio_up(void)
     s_configured = true;
     /* Named from what came up rather than from the schematic. */
     s_radio_name = "SX1262";
+
+    /* Once, and only after the deepest call this task makes has been made:
+     * what is actually left. A margin printed at boot is what stops the number
+     * above from drifting back to a guess. */
+    static bool reported;
+    if (!reported) {
+        reported = true;
+        ESP_LOGI(TAG, "stack headroom after configure: %u bytes",
+                 (unsigned)(uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)));
+    }
     ESP_LOGI(TAG, "listening: %s, %lu Hz, BW %lu, SF%u, CR4/%u",
              s_preset, (unsigned long)s_radio.freq_hz,
              (unsigned long)s_radio.bandwidth_hz,
@@ -163,7 +173,20 @@ void svc_mesh_start(void)
 {
     if (s_task) return;
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
-    xTaskCreate(mesh_task, "mesh", 4096, NULL, 4, &s_task);
+    /* EIGHT KILOBYTES, AND THE ARITHMETIC IS WHY.
+     *
+     * 4096 crashed on the first boot that reached it -- "Stack protection
+     * fault ... in task mesh", the stack pointer 1076 bytes below its own
+     * floor. build_radio_cfg() holds a mesh_config_t (1080 bytes) and calls
+     * mesh_config_load(), which puts CONFIG_TEXT_MAX -- 4096 -- on the stack
+     * and then calls mesh_config_parse() with another 256. That is 5432 before
+     * anything FreeRTOS or the logger wants, on a 4096-byte stack.
+     *
+     * -Wframe-larger-than would not have caught it: no single frame here is
+     * large, the depth is. What catches it is knowing what the callee costs,
+     * which is why the number is written down rather than rounded up until it
+     * stopped crashing. */
+    xTaskCreate(mesh_task, "mesh", 8192, NULL, 4, &s_task);
 }
 
 void svc_mesh_stop(void) { radio_down(); }
