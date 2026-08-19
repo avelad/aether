@@ -139,6 +139,42 @@ size_t mesh_data_encode(const mesh_data_t *d, uint8_t *out, size_t cap);
  * false only on malformed input; unknown fields are skipped. */
 bool mesh_data_decode(const uint8_t *buf, size_t len, mesh_data_t *out);
 
+/* --- what rides inside a Data, for the two ports that populate a node list ---
+ *
+ * These were the missing half of the receive path: the stack could decrypt a
+ * packet and tell you its port number, and then had nowhere to put what was
+ * inside. Written against real traffic captured off the air rather than against
+ * the .proto alone -- the byte layouts below were confirmed against NodeInfo
+ * and Position packets from the Extremadura mesh. */
+
+/* NODEINFO_APP (port 4). Meshtastic's User message. */
+typedef struct {
+    char    id[16];          /* "!a1daeddc" — their own rendering, kept as sent */
+    char    long_name[40];
+    char    short_name[8];
+    uint32_t hw_model;       /* their HardwareModel enum; we do not interpret it */
+    bool    is_licensed;
+    uint32_t role;
+    uint8_t public_key[32];  /* PKC, when they publish one */
+    size_t  public_key_len;
+} mesh_user_t;
+
+bool mesh_user_decode(const uint8_t *buf, size_t len, mesh_user_t *out);
+
+/* POSITION_APP (port 3). Only the fields a map and a node list need; the rest
+ * (satellites, DOP, ground speed) are skipped rather than half-stored. */
+typedef struct {
+    bool    has_latlon;      /* NOT the same as (0,0): null island is a place */
+    int32_t latitude_i;      /* 1e-7 degrees, signed */
+    int32_t longitude_i;
+    bool    has_altitude;
+    int32_t altitude_m;
+    uint32_t time_s;         /* their clock, Unix seconds; 0 when absent */
+    uint8_t precision_bits;  /* 0 when they did not say */
+} mesh_pos_t;
+
+bool mesh_pos_decode(const uint8_t *buf, size_t len, mesh_pos_t *out);
+
 #ifdef __cplusplus
 }
 #endif

@@ -8,6 +8,11 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "mesh_config.h"
+#include <time.h>
+
+#include "mesh_msg.h"
+#include "mesh_msgs.h"
+#include "mesh_nodedb.h"
 #include "mesh_packet.h"
 #include "mesh_phy.h"
 #include "mesh_presets.h"
@@ -17,6 +22,7 @@
 static const char *TAG = "svc_mesh";
 
 #define POLL_MS 500
+#define SAVE_EVERY_TICKS (60000 / POLL_MS)   /* a minute */
 
 /* Meshtastic's own RF constants, and neither is ours to choose.
  *
@@ -37,7 +43,15 @@ static char              s_preset[24];
 static const char       *s_radio_name = "none";
 static bool              s_want_reconfigure;
 
-static uint32_t s_heard, s_malformed;
+/* THE CHANNELS, CACHED. The receive path must never touch storage:
+ * mesh_config_load() puts 4096 bytes of config text on the stack, which is what
+ * crashed the supervisor task an hour ago, and doing it per packet would be
+ * worse than that. Copied once when the radio is tuned, read-only after. */
+static mesh_channel_t s_channels[MESH_CHANNEL_SLOTS];
+static size_t         s_channel_n;
+
+static uint32_t s_heard, s_malformed, s_decoded;
+static volatile bool s_dirty;   /* node list or history changed since the last save */
 static int      s_last_rssi;
 static float    s_last_snr;
 static int64_t  s_last_heard_us;
@@ -72,7 +86,106 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
     /* The router decides what this packet is to us -- ours, a repeat, or
      * something to relay. Relaying is not wired up yet; nothing transmits in
      * this tranche. */
-    (void)mesh_router_rx(&s_router, &h);
+    const mesh_rx_t verdict = mesh_router_rx(&s_router, &h);
+
+    /* TEMPORARY PROBE -- REMOVE BEFORE THIS TRANCHE IS CALLED DONE.
+     *
+     * One line per packet, off the wire, so the decode can be checked against
+     * what is actually flying rather than against a counter. Runs on the PHY's
+     * receive task, never on the LVGL one. */
+    /* THE PROBE IS GONE, THE INSTRUMENT STAYS.
+     *
+     * These four lines are how the receive path was proved against a real mesh
+     * -- text "uhm" from !f6973ca4, a position that resolved to Caceres, and
+     * three nodes naming themselves. At ESP_LOGD they compile out of a normal
+     * build entirely, so a busy mesh costs nothing, and the next investigation
+     * does not have to write them again. The user-facing readout is the six
+     * live rows in Settings > Meshtastic, which need no console at all. */
+    static const char *const VERDICT[] = { "dup", "ours", "accept", "relay" };
+
+    /* Try the channels we hold keys for. Failing is the NORMAL outcome for
+     * traffic on somebody else's channel -- mesh_msg.h says so in as many words
+     * -- so it is counted, not complained about. */
+    uint8_t    scratch[MESH_MAX_PAYLOAD_LEN];
+    mesh_msg_t msg;
+    const bool decoded = mesh_msg_parse(buf, len, s_channels, s_channel_n,
+                                        scratch, sizeof scratch, &msg);
+    if (decoded) {
+        lock();
+        s_decoded++;
+        unlock();
+    }
+
+    ESP_LOGD(TAG, "rx !%08x -> !%08x id %08x ch %02x hop %u/%u%s%s  %ub  "
+                  "%d dBm SNR %.1f  %s  %s",
+             (unsigned)h.from, (unsigned)h.to, (unsigned)h.id,
+             h.channel, h.hop_limit, h.hop_start,
+             h.want_ack ? " ack" : "", h.via_mqtt ? " mqtt" : "",
+             (unsigned)(len - MESH_HEADER_LEN), rssi, (double)snr,
+             verdict <= MESH_RX_RELAY ? VERDICT[verdict] : "?",
+             decoded ? "DECRYPTED" : "sealed");
+    /* THE NODE LIST LEARNS FROM EVERY PACKET, INCLUDING DUPLICATES.
+     *
+     * A repeat arriving through a nearer relay is better link information than
+     * the original -- one of these was heard at -107 dBm and again at -27 -- so
+     * the link fields take it. What must NOT be taken twice is the content, and
+     * that is gated on the router's verdict below. */
+    const uint32_t now_s = (uint32_t)time(NULL);
+    const int hops = mesh_header_hops_away(&h);
+    mesh_nodedb_heard(h.from, now_s, (int16_t)rssi, snr, hops);
+
+    if (decoded && verdict != MESH_RX_DUPLICATE) {
+        switch (msg.data.portnum) {
+        case MESH_PORT_NODEINFO: {
+            mesh_user_t u;
+            if (mesh_user_decode(msg.data.payload, msg.data.payload_len, &u)) {
+                mesh_nodedb_set_user(h.from, u.long_name, u.short_name, u.hw_model);
+                ESP_LOGD(TAG, "   node !%08x is \"%s\" (%s)",
+                         (unsigned)h.from, u.long_name, u.short_name);
+            }
+            break;
+        }
+        case MESH_PORT_POSITION: {
+            mesh_pos_t pos;
+            if (mesh_pos_decode(msg.data.payload, msg.data.payload_len, &pos) &&
+                pos.has_latlon) {
+                mesh_nodedb_set_position(h.from, pos.latitude_i, pos.longitude_i,
+                                         pos.has_altitude, pos.altitude_m);
+                ESP_LOGD(TAG, "   pos !%08x %+.5f, %+.5f%s",
+                         (unsigned)h.from, pos.latitude_i / 1e7,
+                         pos.longitude_i / 1e7,
+                         pos.has_altitude ? " (with altitude)" : "");
+            }
+            break;
+        }
+        case MESH_PORT_TEXT_MESSAGE: {
+            /* Not NUL-terminated on the wire, and not necessarily printable
+             * either -- it is bytes until proven otherwise. */
+            char text[MESH_TEXT_MAX];
+            size_t n = msg.data.payload_len;
+            if (n >= sizeof text) n = sizeof text - 1;
+            memcpy(text, msg.data.payload, n);
+            text[n] = '\0';
+
+            const bool dm = (h.to != MESH_NODE_BROADCAST);
+            mesh_conv_t conv = {
+                .dm = dm,
+                .channel = dm ? 0 : (uint8_t)(msg.channel < 0 ? 0 : msg.channel),
+                .node = dm ? h.from : 0,
+            };
+            mesh_msgs_add_rx(&conv, h.from, h.id, now_s, hops, text);
+            ESP_LOGD(TAG, "   text from !%08x%s: \"%s\"",
+                     (unsigned)h.from, dm ? " (direct)" : "", text);
+            break;
+        }
+        default:
+            ESP_LOGD(TAG, "   port %lu, %ub payload, slot %d",
+                     (unsigned long)msg.data.portnum,
+                     (unsigned)msg.data.payload_len, msg.channel);
+            break;
+        }
+        s_dirty = true;
+    }
 }
 
 /* --- tuning --------------------------------------------------------------- */
@@ -105,7 +218,28 @@ static bool build_radio_cfg(void)
     s_radio.tx_power_dbm   = mesh_phy()->max_power_dbm();
     snprintf(s_preset, sizeof s_preset, "%s", p->name);
 
+    /* Keys and hashes derived before the copy: the preset name is what an empty
+     * channel name hashes as, so it has to reach every channel first. The
+     * preset_name pointer is into the static preset table, so it survives. */
+    mesh_config_reprepare(&cfg);
+    s_channel_n = 0;
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
+        if (!cfg.channels[i].enabled) continue;
+        s_channels[s_channel_n++] = cfg.channels[i];
+    }
+    ESP_LOGI(TAG, "%u channel(s) with keys", (unsigned)s_channel_n);
+
     mesh_router_init(&s_router, cfg.node_num, cfg.role);
+
+    /* What we already knew, so a reboot does not empty the node list. */
+    static bool loaded;
+    if (!loaded) {
+        loaded = true;
+        mesh_nodedb_load((uint32_t)time(NULL));
+        mesh_msgs_load((uint32_t)time(NULL));
+        ESP_LOGI(TAG, "%d node(s), %d message(s) restored",
+                 mesh_nodedb_count(), mesh_msgs_count());
+    }
     return true;
 }
 
@@ -156,6 +290,7 @@ static bool should_run(void)
 static void mesh_task(void *arg)
 {
     (void)arg;
+    int ticks = 0;
     for (;;) {
         const bool want = should_run();
 
@@ -164,6 +299,17 @@ static void mesh_task(void *arg)
             radio_up();
         } else if (!want && s_configured) {
             radio_down();
+        }
+
+        /* SAVED FROM HERE, NOT FROM THE RECEIVE PATH. Writing flash inside the
+         * radio callback would put a filesystem in the way of the next packet,
+         * and a busy mesh would rewrite the same file several times a second.
+         * A minute's worth of node list is a cheap thing to lose. */
+        if (s_dirty && ++ticks >= SAVE_EVERY_TICKS) {
+            ticks = 0;
+            s_dirty = false;
+            mesh_nodedb_save();
+            mesh_msgs_save();
         }
         vTaskDelay(pdMS_TO_TICKS(POLL_MS));
     }

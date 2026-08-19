@@ -137,7 +137,11 @@ static bool phy_configure(const mesh_radio_cfg_t *cfg)
     /* Started once and left running. Reconfiguring must not lose queued
      * receives -- mesh_phy.h asks for exactly that -- and tearing the task down
      * to build it again is how that promise gets broken. */
-    if (!s_rx_task) xTaskCreate(rx_task, "mesh_rx", 4096, NULL, 5, &s_rx_task);
+    /* 6144, not 4096: the handler this task calls decrypts into a 239-byte
+     * scratch and builds an 88-byte mesh_msg_t on top of the 256-byte frame
+     * buffer below, and ESP_LOG wants its own. Measured rather than guessed --
+     * the supervisor task's 4096 was not enough for what IT called either. */
+    if (!s_rx_task) xTaskCreate(rx_task, "mesh_rx", 6144, NULL, 5, &s_rx_task);
     return true;
 }
 

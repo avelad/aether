@@ -299,6 +299,7 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
 
 #ifndef MESH_MSGS_NO_STORE
 #include "board.h"
+#include "os_storage.h"
 
 #define MSGS_TEXT_MAX (MESH_MSGS_MAX * 120)
 
@@ -322,6 +323,9 @@ bool mesh_msgs_load(uint32_t now_s)
 bool mesh_msgs_save(void)
 {
     if (!board_sd_mounted()) return false;
+    /* Same as the node list: /sdcard/Meshtastic does not create itself, and a
+     * save that fails at fopen() has nobody to tell. */
+    if (!os_storage_ensure_parent(MESH_MSGS_PATH)) return false;
     static char text[MSGS_TEXT_MAX];
     const size_t n = mesh_msgs_format(text, sizeof text);
     if (n == 0) return false;

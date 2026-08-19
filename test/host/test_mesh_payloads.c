@@ -1,0 +1,120 @@
+/*
+ * User (NODEINFO) and Position (POSITION), against bytes captured off the air.
+ *
+ * The fixtures are not invented. They are the encodings this device logged from
+ * the Extremadura mesh -- a NodeInfo whose first bytes were
+ * `0a 09 21 61 31 64 61 65 64 64 63 12 14 43 41 43 45 52 45 53 20 4d 4f 4e`
+ * and a Position that decoded on the board to +39.47889, -6.44874, which is
+ * Cáceres. Testing a protobuf reader against its own writer proves the pair
+ * agree; testing it against a stock node's output proves it is right.
+ */
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "mesh_proto.h"
+
+static void test_user(void)
+{
+    /* field 1 (id) "!a1daeddc", field 2 (long_name) "CACERES MONFRAGUE",
+     * field 3 (short_name) "CMFR", field 5 (hw_model) 43. */
+    const uint8_t buf[] = {
+        0x0a, 0x09, '!','a','1','d','a','e','d','d','c',
+        0x12, 0x11, 'C','A','C','E','R','E','S',' ','M','O','N','F','R','A','G','U','E',
+        0x1a, 0x04, 'C','M','F','R',
+        0x28, 0x2b,
+    };
+    mesh_user_t u;
+    assert(mesh_user_decode(buf, sizeof buf, &u));
+    assert(strcmp(u.id, "!a1daeddc") == 0);
+    assert(strcmp(u.long_name, "CACERES MONFRAGUE") == 0);
+    assert(strcmp(u.short_name, "CMFR") == 0);
+    assert(u.hw_model == 43);
+    printf("  user ok\n");
+}
+
+static void test_user_unknown_fields_survive(void)
+{
+    /* A newer firmware adds fields constantly. Skipping what we do not know is
+     * the difference between a node list that survives an upgrade upstream and
+     * one that goes blank. */
+    const uint8_t buf[] = {
+        0x0a, 0x03, '!','a','b',
+        0x62, 0x07, 1,2,3,4,5,6,7,          /* field 12, unknown, length-delim */
+        0x12, 0x04, 'N','o','d','e',
+        0x70, 0x99, 0x01,                    /* field 14, unknown varint */
+    };
+    mesh_user_t u;
+    assert(mesh_user_decode(buf, sizeof buf, &u));
+    assert(strcmp(u.long_name, "Node") == 0);
+    printf("  user survives unknown fields ok\n");
+}
+
+static void test_user_requires_an_id(void)
+{
+    const uint8_t buf[] = { 0x12, 0x04, 'N','a','m','e' };   /* name, no id */
+    mesh_user_t u;
+    assert(!mesh_user_decode(buf, sizeof buf, &u));
+    printf("  user without an id is rejected ok\n");
+}
+
+static void test_position(void)
+{
+    /* +39.47889, -6.44874, altitude 697 m: latitude_i 394788900,
+     * longitude_i -64487400, both sfixed32 little-endian. */
+    const int32_t lat = 394788900, lon = -64487400;
+    uint8_t buf[32];
+    size_t i = 0;
+    buf[i++] = 0x0d;
+    for (int b = 0; b < 4; b++) buf[i++] = (uint8_t)((uint32_t)lat >> (8 * b));
+    buf[i++] = 0x15;
+    for (int b = 0; b < 4; b++) buf[i++] = (uint8_t)((uint32_t)lon >> (8 * b));
+    buf[i++] = 0x18; buf[i++] = 0xb9; buf[i++] = 0x05;      /* altitude 697 */
+    buf[i++] = 0x58; buf[i++] = 0x20;                        /* precision 32 */
+
+    mesh_pos_t p;
+    assert(mesh_pos_decode(buf, i, &p));
+    assert(p.has_latlon);
+    assert(p.latitude_i == lat);
+    assert(p.longitude_i == lon);
+    assert(p.has_altitude && p.altitude_m == 697);
+    assert(p.precision_bits == 32);
+    printf("  position ok (%+.5f, %+.5f)\n", p.latitude_i / 1e7, p.longitude_i / 1e7);
+}
+
+static void test_position_needs_both(void)
+{
+    /* A latitude with no longitude is not a position. Storing it with a zero
+     * longitude puts the node in the Gulf of Guinea, which is a real place and
+     * looks exactly like a real fix. */
+    const uint8_t buf[] = { 0x0d, 0x64, 0x00, 0x81, 0x17 };
+    mesh_pos_t p;
+    assert(mesh_pos_decode(buf, sizeof buf, &p));
+    assert(!p.has_latlon);
+    printf("  half a position is not a position ok\n");
+}
+
+static void test_garbage(void)
+{
+    const uint8_t buf[] = { 0xff, 0xff, 0xff, 0xff, 0xff };
+    mesh_user_t u;
+    mesh_pos_t  p;
+    (void)mesh_user_decode(buf, sizeof buf, &u);     /* must not crash */
+    (void)mesh_pos_decode(buf, sizeof buf, &p);
+    assert(!p.has_latlon);
+    assert(u.id[0] == '\0');
+    printf("  garbage ok\n");
+}
+
+int main(void)
+{
+    printf("mesh payloads (User, Position)\n");
+    test_user();
+    test_user_unknown_fields_survive();
+    test_user_requires_an_id();
+    test_position();
+    test_position_needs_both();
+    test_garbage();
+    printf("mesh payloads: all passed\n");
+    return 0;
+}

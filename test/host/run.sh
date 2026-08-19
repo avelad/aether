@@ -13,6 +13,14 @@ cc -std=c11 -Wall -Wextra -O1 \
    -o /tmp/aether_gnss_test -lm
 /tmp/aether_gnss_test
 
+# User and Position, against byte layouts captured from a real mesh rather than
+# round-tripped through our own writer.
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/meshtastic/include \
+   test/host/test_mesh_payloads.c components/meshtastic/mesh_proto.c \
+   -o /tmp/aether_mesh_payloads -lm
+/tmp/aether_mesh_payloads
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/calc_engine/include \
    test/host/test_calc_engine.c components/calc_engine/calc_engine.c \

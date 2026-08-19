@@ -157,6 +157,62 @@ int mesh_nodedb_prune(uint32_t now_s, uint32_t older_than_s)
     return removed;
 }
 
+/* Shared by the two setters below: find the node, or make room for it. A name
+ * or a position arriving for somebody we have not heard from directly is still
+ * worth keeping -- it came over the air, so they exist. */
+static mesh_node_t *ensure(uint32_t num)
+{
+    if (num == 0 || num == MESH_NODE_BROADCAST) return NULL;
+    mesh_node_t *n = mesh_nodedb_find(num);
+    if (n != NULL) return n;
+
+    int slot;
+    if (s_count < MESH_NODES_MAX) {
+        slot = s_count++;
+    } else {
+        slot = victim();
+        if (slot < 0) return NULL;
+    }
+    memset(&s_nodes[slot], 0, sizeof s_nodes[slot]);
+    s_nodes[slot].num = num;
+    s_nodes[slot].hops = -1;
+    return &s_nodes[slot];
+}
+
+bool mesh_nodedb_set_user(uint32_t num, const char *long_name,
+                          const char *short_name, uint32_t hw_model)
+{
+    mesh_node_t *n = ensure(num);
+    if (n == NULL) return false;
+
+    /* An empty name does not overwrite one we already have. Some firmwares send
+     * a NodeInfo with only the short name filled in, and taking that literally
+     * would blank a name that took a relay to reach us. */
+    if (long_name != NULL && long_name[0] != '\0') {
+        snprintf(n->long_name, sizeof n->long_name, "%s", long_name);
+    }
+    if (short_name != NULL && short_name[0] != '\0') {
+        snprintf(n->short_name, sizeof n->short_name, "%s", short_name);
+    }
+    if (hw_model != 0) {
+        snprintf(n->hw_model, sizeof n->hw_model, "%lu", (unsigned long)hw_model);
+    }
+    return true;
+}
+
+bool mesh_nodedb_set_position(uint32_t num, int32_t lat, int32_t lon,
+                              bool has_alt, int32_t alt_m)
+{
+    mesh_node_t *n = ensure(num);
+    if (n == NULL) return false;
+
+    n->lat = lat;
+    n->lon = lon;
+    n->has_pos = true;
+    if (has_alt) n->altitude_m = alt_m;
+    return true;
+}
+
 bool mesh_nodedb_set_favourite(uint32_t num, bool on)
 {
     mesh_node_t *n = mesh_nodedb_find(num);
@@ -354,6 +410,7 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
 
 #ifndef MESH_NODEDB_NO_STORE
 #include "board.h"
+#include "os_storage.h"
 #include "os_store.h"
 
 /* Big enough for MESH_NODES_MAX lines at their longest. */
@@ -385,6 +442,14 @@ bool mesh_nodedb_load(uint32_t now_s)
 bool mesh_nodedb_save(void)
 {
     if (!board_sd_mounted()) return false;
+
+    /* /sdcard/Meshtastic does not create itself. Camera, Notes, Tiles,
+     * Screenshots and the Recorder all ensure their directory and this never
+     * did, so every save here failed at fopen() -- silently, because a save
+     * that returns false has nobody to tell. It only showed once something
+     * finally had a node to write: three learned off the air, none of them
+     * there after a reboot. */
+    if (!os_storage_ensure_parent(MESH_NODEDB_PATH)) return false;
 
     static char text[NODEDB_TEXT_MAX];
     const size_t n = mesh_nodedb_format(text, sizeof text);

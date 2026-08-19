@@ -263,3 +263,121 @@ bool mesh_data_decode(const uint8_t *buf, size_t len, mesh_data_t *out)
     if (!mesh_pb_ok(&r)) return decode_failed(out);
     return true;
 }
+
+/* --- User and Position ----------------------------------------------------
+ *
+ * Both are ordinary protobuf messages and both are read with the reader above.
+ * Unknown fields are SKIPPED, not treated as errors: a newer firmware adds
+ * fields to these constantly, and a node list that went blank every time
+ * somebody upgraded would be worse than one that ignores what it does not know.
+ */
+
+static void copy_str(char *dst, size_t cap, const uint8_t *src, size_t len)
+{
+    if (len >= cap) len = cap - 1;
+    memcpy(dst, src, len);
+    dst[len] = '\0';
+}
+
+bool mesh_user_decode(const uint8_t *buf, size_t len, mesh_user_t *out)
+{
+    if (out == NULL) return false;
+    memset(out, 0, sizeof *out);
+    if (buf == NULL) return false;
+
+    mesh_pb_reader_t r;
+    mesh_pb_reader_init(&r, buf, len);
+    uint32_t field;
+    uint8_t  wire;
+    while (mesh_pb_tag(&r, &field, &wire)) {
+        const uint8_t *b;
+        size_t n;
+        uint64_t v;
+        switch (field) {
+        case 1:  /* id, "!a1daeddc" */
+            if (!mesh_pb_bytes(&r, &b, &n)) return false;
+            copy_str(out->id, sizeof out->id, b, n);
+            break;
+        case 2:
+            if (!mesh_pb_bytes(&r, &b, &n)) return false;
+            copy_str(out->long_name, sizeof out->long_name, b, n);
+            break;
+        case 3:
+            if (!mesh_pb_bytes(&r, &b, &n)) return false;
+            copy_str(out->short_name, sizeof out->short_name, b, n);
+            break;
+        case 5:
+            if (!mesh_pb_varint(&r, &v)) return false;
+            out->hw_model = (uint32_t)v;
+            break;
+        case 6:
+            if (!mesh_pb_varint(&r, &v)) return false;
+            out->is_licensed = (v != 0);
+            break;
+        case 7:
+            if (!mesh_pb_varint(&r, &v)) return false;
+            out->role = (uint32_t)v;
+            break;
+        case 8:
+            if (!mesh_pb_bytes(&r, &b, &n)) return false;
+            if (n > sizeof out->public_key) n = sizeof out->public_key;
+            memcpy(out->public_key, b, n);
+            out->public_key_len = n;
+            break;
+        default:
+            if (!mesh_pb_skip(&r, wire)) return false;
+            break;
+        }
+    }
+    return mesh_pb_ok(&r) && out->id[0] != '\0';
+}
+
+bool mesh_pos_decode(const uint8_t *buf, size_t len, mesh_pos_t *out)
+{
+    if (out == NULL) return false;
+    memset(out, 0, sizeof *out);
+    if (buf == NULL) return false;
+
+    mesh_pb_reader_t r;
+    mesh_pb_reader_init(&r, buf, len);
+    bool got_lat = false, got_lon = false;
+    uint32_t field;
+    uint8_t  wire;
+    while (mesh_pb_tag(&r, &field, &wire)) {
+        uint32_t f32;
+        uint64_t v;
+        switch (field) {
+        case 1:  /* latitude_i, sfixed32 */
+            if (!mesh_pb_fixed32(&r, &f32)) return false;
+            out->latitude_i = (int32_t)f32;
+            got_lat = true;
+            break;
+        case 2:
+            if (!mesh_pb_fixed32(&r, &f32)) return false;
+            out->longitude_i = (int32_t)f32;
+            got_lon = true;
+            break;
+        case 3:
+            if (!mesh_pb_varint(&r, &v)) return false;
+            out->altitude_m = (int32_t)(int64_t)v;
+            out->has_altitude = true;
+            break;
+        case 4:
+            if (!mesh_pb_fixed32(&r, &f32)) return false;
+            out->time_s = f32;
+            break;
+        case 11:
+            if (!mesh_pb_varint(&r, &v)) return false;
+            out->precision_bits = (uint8_t)v;
+            break;
+        default:
+            if (!mesh_pb_skip(&r, wire)) return false;
+            break;
+        }
+    }
+    /* BOTH or neither. A packet carrying only a latitude is not a position, and
+     * storing it with a zero longitude would put the node in the Gulf of
+     * Guinea -- which is a real place and looks exactly like a real fix. */
+    out->has_latlon = got_lat && got_lon;
+    return mesh_pb_ok(&r);
+}

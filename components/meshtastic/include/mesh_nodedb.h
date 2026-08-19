@@ -133,6 +133,25 @@ mesh_node_t *mesh_nodedb_at(int index);
  * is precisely when it is worth seeing — sorting purely by last-heard buries
  * the one node somebody actually cares about under a hundred that happened to
  * speak more recently. */
+/* Names and hardware, from a NODEINFO packet.
+ *
+ * SEPARATE FROM mesh_nodedb_heard() ON PURPOSE, and the header above already
+ * said why: a node heard through a relay tells us nothing new about who it is.
+ * These two calls were described there from the start and never written, which
+ * is why a decoded NodeInfo had nowhere to go and the node list stayed empty
+ * however much traffic the radio decoded.
+ *
+ * Creates the entry if it does not exist -- learning a name is learning a node.
+ * Returns false only when the table is full of favourites. */
+bool mesh_nodedb_set_user(uint32_t num, const char *long_name,
+                          const char *short_name, uint32_t hw_model);
+
+/* Position, from a POSITION packet. `lat`/`lon` are Meshtastic's 1e-7 degrees.
+ * Altitude is only stored when the sender sent one: a node that reports no
+ * altitude is not at sea level. */
+bool mesh_nodedb_set_position(uint32_t num, int32_t lat, int32_t lon,
+                              bool has_alt, int32_t alt_m);
+
 bool mesh_nodedb_set_favourite(uint32_t num, bool on);
 
 /* Record a node's public key, learned from its NodeInfo.

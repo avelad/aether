@@ -4,6 +4,6 @@ idf_component_register(
 # translation unit: the SX1262 here, the fake in the simulator and the host
 # tests. Linking both is a duplicate-symbol error, which is the failure mode
 # this arrangement wants -- silently getting the wrong radio would not be.
-    REQUIRES mbedtls os_store board esp_timer
+    REQUIRES mbedtls os_store board os_storage esp_timer
     INCLUDE_DIRS "include"
 )
