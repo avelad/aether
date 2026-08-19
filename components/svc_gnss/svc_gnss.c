@@ -31,29 +31,23 @@ static TaskHandle_t       s_task;
 
 static bool     s_enabled = true;         /* user toggle, persisted */
 static int      s_holds;                  /* apps currently needing a fix */
-/* True until the receiver has been told our constellation and rate at least
- * once, and again whenever either preference changes. See the gnss task. */
-static bool     s_cfg_dirty = true;
 static int64_t  s_linger_until_us;
 static bool     s_sync_pending;
 static bool     s_synced;
 static int64_t  s_sync_deadline_us;
 static bool     s_powered;
-/* GPS + BEIDOU, BECAUSE THAT IS WHAT THE MODULE IS.
+/* THE MODULE'S OWN CONFIGURATION IS THE ONE WE USE.
  *
- * The L76K datasheet (table 1) gives its default constellation configuration
- * as GPS + BeiDou, and characterises exactly three combinations -- GPS,
- * GPS + BeiDou, GPS + GLONASS. There is no column anywhere for all three at
- * once: not in the current table, not in the sensitivity figures. We were
- * asking for a mode the module is not specified to do, and the symptoms
- * matched -- constellations arriving and leaving every few seconds and never a
- * fix, with three bands 45 MHz apart (BeiDou 1561, GPS 1575, GLONASS 1598-1606)
- * behind one SAW filter.
+ * The L76K datasheet gives its defaults as GPS + BeiDou at 1 Hz, and
+ * characterises no other rate and only two other constellation sets. LILYGO's
+ * application never sends either command. Neither do we now: there is nothing
+ * to store, nothing to re-send after a restart, and no way for a stale
+ * preference to leave the receiver in a mode nobody chose.
  *
- * LILYGO's own application never sends PCAS04 at all; it takes the module as it
- * comes. So do we now, for the default. */
-static int      s_cons = BOARD_GNSS_GPS_BEIDOU;
-static int      s_rate = 1;              /* Hz */
+ * board_gps_set_constellations() and board_gps_set_rate_hz() went with the
+ * settings that drove them. The driver still has SetGnssConstellation() and the
+ * PCAS commands if a reason to send one ever turns up -- but it should come
+ * with a measurement, because the last one cost several days. */
 static int      s_restart_req = -1;
 
 static void lock(void)   { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
@@ -66,8 +60,6 @@ static void save_pref(void)
     nvs_handle_t h;
     if (nvs_open("gnss", NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_i32(h, "en", s_enabled ? 1 : 0);
-        nvs_set_i32(h, "cons", s_cons);
-        nvs_set_i32(h, "rate", s_rate);
         nvs_commit(h);
         nvs_close(h);
     }
@@ -79,12 +71,6 @@ static void load_pref(void)
     if (nvs_open("gnss", NVS_READONLY, &h) == ESP_OK) {
         int32_t v = 1;
         if (nvs_get_i32(h, "en", &v) == ESP_OK) s_enabled = (v != 0);
-        /* <= 3 rejected the four sets that do not include GPS, so choosing
-         * GLONASS, BeiDou or BeiDou+GLONASS in Settings never survived a
-         * reboot. The enum has seven members; the bound is the enum. */
-        if (nvs_get_i32(h, "cons", &v) == ESP_OK && v >= 0 && v < BOARD_GNSS_SET_COUNT)
-            s_cons = v;
-        if (nvs_get_i32(h, "rate", &v) == ESP_OK && (v == 1 || v == 2 || v == 5)) s_rate = v;
         nvs_close(h);
     }
 }
@@ -130,29 +116,6 @@ void svc_gnss_request_time_sync(void)
 
 bool svc_gnss_time_synced(void) { return s_synced; }
 
-int  svc_gnss_constellations(void) { return s_cons; }
-int  svc_gnss_rate_hz(void) { return s_rate; }
-
-void svc_gnss_set_constellations(int set)
-{
-    if (set < 0 || set >= BOARD_GNSS_SET_COUNT || set == s_cons) return;
-    s_cons = set;
-    save_pref();
-    /* Apply it now if the receiver is listening; otherwise leave it owed, and
-     * the next power-up sends it. Either way it is sent exactly once. */
-    if (s_powered) board_gps_set_constellations((board_gnss_set_t)s_cons);
-    else           s_cfg_dirty = true;
-}
-
-void svc_gnss_set_rate_hz(int hz)
-{
-    if (hz != 1 && hz != 2 && hz != 5) return;
-    if (hz == s_rate) return;
-    s_rate = hz;
-    save_pref();
-    if (s_powered) board_gps_set_rate_hz(s_rate);
-    else           s_cfg_dirty = true;
-}
 
 void svc_gnss_restart(int mode)
 {
@@ -167,7 +130,6 @@ void svc_gnss_restart(int mode)
      *
      * That was a regression from the change that stopped the restart loop, and
      * this is the half of it that was missing. */
-    s_cfg_dirty = true;
 
     /* Handled by the task, so the restart lands with the receiver powered. */
     s_restart_req = mode;
@@ -238,30 +200,12 @@ static void gnss_task(void *arg)
         bool want = should_power();
 
         if (want && !s_powered) {
+            /* Started, and nothing else. The module comes up in the
+             * configuration its own datasheet describes -- GPS + BeiDou at
+             * 1 Hz -- and that is the one we use. Nothing is sent, so nothing
+             * restarts the positioning engine and nothing has to be re-sent
+             * after a restart. */
             s_powered = board_gps_start();
-            /* PUSHING THE CONFIGURATION RESTARTS THE RECEIVER, so only push it
-             * when it is actually different.
-             *
-             * The constellation command is PCAS04, and on this receiver family
-             * that restarts the positioning engine. Re-applying it on every
-             * power-up meant every single session began with a cold acquire:
-             * the ephemeris the last one collected was thrown away before the
-             * first sentence. Eight satellites in view and never a fix, beside
-             * another device that simply left its receiver alone.
-             *
-             * board_gps_stop() sleeps the module rather than cutting its power,
-             * so what we sent last time is still in force. */
-            if (s_powered && s_cfg_dirty) {
-                /* Only if it differs from what the module already is. Sending
-                 * PCAS04 restarts the positioning engine, and sending it to ask
-                 * for the setting it already has is a restart bought for
-                 * nothing -- which is how every session used to begin. */
-                if (s_cons != BOARD_GNSS_GPS_BEIDOU) {
-                    board_gps_set_constellations((board_gnss_set_t)s_cons);
-                }
-                board_gps_set_rate_hz(s_rate);
-                s_cfg_dirty = false;
-            }
         } else if (!want && s_powered) {
             board_gps_stop();
             s_powered = false;
@@ -274,14 +218,6 @@ static void gnss_task(void *arg)
                             : s_restart_req == 1 ? BOARD_GPS_WARM
                                                  : BOARD_GPS_HOT);
             s_restart_req = -1;
-            /* The receiver needs a moment to come back before it will accept
-             * anything, and then it needs to be told what it just forgot. */
-            vTaskDelay(pdMS_TO_TICKS(500));
-            if (s_cons != BOARD_GNSS_GPS_BEIDOU) {
-                board_gps_set_constellations((board_gnss_set_t)s_cons);
-            }
-            board_gps_set_rate_hz(s_rate);
-            s_cfg_dirty = false;
         }
 
         size_t n = board_gps_read(buf, sizeof(buf));

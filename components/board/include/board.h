@@ -209,9 +209,7 @@ typedef enum {
     BOARD_GNSS_SET_COUNT,
 } board_gnss_set_t;
 
-bool board_gps_set_constellations(board_gnss_set_t set);
 /* Fix rate in Hz; the L76K supports 1, 2 and 5. */
-bool board_gps_set_rate_hz(int hz);
 
 /* ---- Camera (MIPI-CSI) ----
  * The LILYGO driver ships no camera code, so this wraps Espressif's esp_video

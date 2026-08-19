@@ -1084,43 +1084,6 @@ extern "C" bool board_gps_start(void)
 #endif
 }
 
-extern "C" bool board_gps_set_constellations(board_gnss_set_t set)
-{
-#if BOARD_IS_BASE
-    auto &d = Driver::GetInstance();
-    if (!d.chip().l76k) return false;
-    using GC = cpp_bus_driver::L76k::GnssConstellation;
-    GC c;
-    switch (set) {
-        case BOARD_GNSS_GPS:             c = GC::kGps; break;
-        case BOARD_GNSS_GPS_GLONASS:     c = GC::kGpsGlonass; break;
-        case BOARD_GNSS_GPS_BEIDOU:      c = GC::kGpsBeidou; break;
-        case BOARD_GNSS_GLONASS:         c = GC::kGlonass; break;
-        case BOARD_GNSS_BEIDOU:          c = GC::kBeidou; break;
-        case BOARD_GNSS_BEIDOU_GLONASS:  c = GC::kBeidouGlonass; break;
-        default:                         c = GC::kGpsBeidouGlonass; break;
-    }
-    return d.chip().l76k->SetGnssConstellation(c);
-#else
-    (void)set;
-    return false;
-#endif
-}
-
-extern "C" bool board_gps_set_rate_hz(int hz)
-{
-#if BOARD_IS_BASE
-    auto &d = Driver::GetInstance();
-    if (!d.chip().l76k) return false;
-    using UF = cpp_bus_driver::L76k::UpdateFreq;
-    UF f = (hz >= 5) ? UF::kFreq5Hz : (hz >= 2) ? UF::kFreq2Hz : UF::kFreq1Hz;
-    return d.chip().l76k->SetUpdateFrequency(f);
-#else
-    (void)hz;
-    return false;
-#endif
-}
-
 extern "C" size_t board_gps_read(char *buf, size_t cap)
 {
 #if BOARD_IS_BASE

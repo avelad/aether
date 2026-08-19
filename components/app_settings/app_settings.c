@@ -1328,16 +1328,6 @@ static void gps_en_cb(lv_event_t *e)
 {
     svc_gnss_set_enabled(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
-static void cons_cb(lv_event_t *e)
-{
-    svc_gnss_set_constellations((int)lv_dropdown_get_selected(lv_event_get_target(e)));
-}
-static const int RATES[] = {1, 2, 5};
-static void rate_cb(lv_event_t *e)
-{
-    uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
-    if (i < 3) svc_gnss_set_rate_hz(RATES[i]);
-}
 static void restart_cb(lv_event_t *e)
 {
     svc_gnss_restart((int)(intptr_t)lv_event_get_user_data(e));
@@ -1353,23 +1343,17 @@ static void gnss_detail(lv_obj_t *root)
     if (svc_gnss_enabled()) lv_obj_add_state(sw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw, gps_en_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *cr = settings_stacked(c, settings_d(D_CONS));
-    lv_obj_t *cd = lv_dropdown_create(cr);
-    lv_obj_set_width(cd, LV_PCT(100));
-    lv_dropdown_set_options(cd, "GPS\nGPS + GLONASS\nGPS + BeiDou\nGPS + GLONASS + BeiDou\n"
-                                "GLONASS\nBeiDou\nBeiDou + GLONASS");
-    lv_dropdown_set_selected(cd, (uint32_t)svc_gnss_constellations());
-    lv_obj_add_event_cb(cd, cons_cb, LV_EVENT_VALUE_CHANGED, NULL);
-
-    lv_obj_t *rr = settings_stacked(c, settings_d(D_RATE));
-    lv_obj_t *rd = lv_dropdown_create(rr);
-    lv_obj_set_width(rd, LV_PCT(100));
-    lv_dropdown_set_options(rd, "1 Hz\n2 Hz\n5 Hz");
-    for (int i = 0; i < 3; i++) {
-        if (RATES[i] == svc_gnss_rate_hz()) { lv_dropdown_set_selected(rd, i); break; }
-    }
-    lv_obj_add_event_cb(rd, rate_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    settings_hint(rr, settings_d(D_RATE_HINT));
+    /* NO CONSTELLATION OR RATE PICKER.
+     *
+     * The L76K datasheet gives the module's defaults as GPS + BeiDou at 1 Hz,
+     * and characterises no other rate and only two other constellation sets --
+     * there is no specification anywhere for all three at once, which is what
+     * this dropdown offered and defaulted to. LILYGO's own application sends
+     * neither command and takes the receiver as it comes.
+     *
+     * Every setting here was a way to put the receiver into a state nobody had
+     * measured, and each change restarted its positioning engine. Removing them
+     * removes both. Restart stays: that one is a diagnostic, not a mode. */
 
     /* Live readout — this doubles as the field diagnostic when a fix won't come. */
     gnss_state_t st;
