@@ -221,7 +221,17 @@ static void build_signal_row(lv_obj_t *parent, int i, void *user)
 
     lv_obj_t *prn = lv_label_create(row);
     lv_label_set_text_fmt(prn, "%u", (unsigned)s->prn);
-    lv_obj_set_width(prn, 32);
+    /* 32 px was two digits' worth, and NMEA has three-digit satellites --
+     * Galileo runs 301..336 and QZSS 193..199 -- so those rows overflowed and
+     * shoved the rest of the line sideways.
+     *
+     * Content-sized with a floor rather than a bigger fixed number: the floor
+     * keeps the column lined up for the ordinary one and two digit cases, and
+     * content means no width can ever be too small again. The bar beside it has
+     * flex_grow, so whatever this takes comes out of the bar rather than out of
+     * the layout. */
+    lv_obj_set_width(prn, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_width(prn, 52, LV_PART_MAIN);
     lv_obj_set_style_text_color(prn, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
     lv_obj_t *fix = lv_label_create(row);
