@@ -203,12 +203,60 @@ static void test_multi_constellation(void)
     gnss_parser_destroy(p);
 }
 
+/* A CONSTELLATION THAT STOPS TALKING HAS TO LEAVE THE SKY VIEW.
+ *
+ * do_gsv() replaces the satellites of whichever constellation just reported and
+ * keeps the others, which is right while all of them are reporting. Turn one
+ * off in Settings and its sentences simply stop -- so without ageing, its
+ * satellites stay listed for ever. Selecting GPS + GLONASS and restarting cold
+ * still showed BeiDou. */
+static void test_stale_constellation(void)
+{
+    printf("a constellation that stops reporting drops out\n");
+    gnss_parser_t *p = gnss_parser_create();
+
+    static const char *BOTH =
+        "$GPGSV,1,1,02,05,68,045,44,07,35,120,40*XX\r\n"
+        "$BDGSV,1,1,02,12,40,150,42,41,25,210,36*XX\r\n";
+    gnss_parser_feed(p, BOTH, strlen(BOTH));
+
+    gnss_sat_t sats[GNSS_MAX_SATS];
+    CHECK(gnss_parser_sats(p, sats, GNSS_MAX_SATS) == 4, "2 GPS + 2 BeiDou to start");
+
+    /* BeiDou goes quiet; GPS keeps reporting, one RMC per cycle. */
+    static const char *GPS_ONLY_CYCLE =
+        "$GPRMC,093000.000,A,4025.1234,N,00341.5678,W,0.1,0.0,210726,,,A*XX\r\n"
+        "$GPGSV,1,1,02,05,68,045,44,07,35,120,40*XX\r\n";
+    for (int i = 0; i < 15; i++) gnss_parser_feed(p, GPS_ONLY_CYCLE, strlen(GPS_ONLY_CYCLE));
+
+    int n = gnss_parser_sats(p, sats, GNSS_MAX_SATS);
+    int gps = 0, bds = 0;
+    for (int i = 0; i < n; i++) {
+        if (sats[i].cons == GNSS_CONS_GPS)    gps++;
+        if (sats[i].cons == GNSS_CONS_BEIDOU) bds++;
+    }
+    CHECK(bds == 0, "BeiDou stopped reporting and must leave the list");
+    CHECK(gps == 2, "GPS is still reporting and must stay");
+
+    /* And it comes back the moment it speaks again. */
+    static const char *BDS_AGAIN =
+        "$BDGSV,1,1,01,12,40,150,42*XX\r\n";
+    gnss_parser_feed(p, BDS_AGAIN, strlen(BDS_AGAIN));
+    n = gnss_parser_sats(p, sats, GNSS_MAX_SATS);
+    bds = 0;
+    for (int i = 0; i < n; i++) if (sats[i].cons == GNSS_CONS_BEIDOU) bds++;
+    CHECK(bds == 1, "a constellation that speaks again is listed again");
+
+    gnss_parser_destroy(p);
+}
+
 int main(void)
 {
     test_fix();
     test_epoch();
     test_satellites();
     test_multi_constellation();
+    test_stale_constellation();
     test_robustness();
     if (fails == 0) { printf("\nAll GNSS parser tests passed.\n"); return 0; }
     printf("\n%d check(s) failed.\n", fails);

@@ -40,6 +40,20 @@ struct gnss_parser {
     /* Which constellations have contributed a GSA since the last clear. A
      * repeat is how a new cycle announces itself -- see do_gsa(). */
     uint32_t    used_seen;
+
+    /* SATELLITES HAVE TO BE ABLE TO LEAVE.
+     *
+     * do_gsv() replaces the satellites of the constellation whose group just
+     * arrived and keeps the rest, which is right while every constellation is
+     * still talking. Switch one off and its sentences simply stop -- nothing
+     * replaces its entries and they stay in the sky view for ever. Selecting
+     * GPS + GLONASS and restarting still showed BeiDou.
+     *
+     * A cycle counter, bumped once per RMC, is enough to notice: a
+     * constellation that has not completed a GSV group in a while is gone. No
+     * clock, so this stays testable on the host. */
+    uint32_t    cycle;
+    uint32_t    cons_cycle[GNSS_CONS_BEIDOU + 1];
     int         used_count;
 };
 
@@ -152,9 +166,34 @@ static void mark_used(gnss_parser_t *p)
 
 /* --- sentence handlers --- */
 
+/* GSV is emitted every other fix here (board_gps_start asks for that), so a
+ * live constellation reappears within a couple of cycles. Ten is loose enough
+ * to ride out a lost sentence and tight enough that a switched-off
+ * constellation clears in about ten seconds at 1 Hz. */
+#define CONS_STALE_CYCLES 10
+
+static void drop_stale(gnss_parser_t *p)
+{
+    int m = 0;
+    for (int i = 0; i < p->sat_count; i++) {
+        gnss_cons_t c = p->sats[i].cons;
+        /* Anything we could not classify is kept: it has no constellation to
+         * age, and dropping it would hide a receiver we simply do not know. */
+        if (c > GNSS_CONS_BEIDOU || c == GNSS_CONS_UNKNOWN ||
+            p->cycle - p->cons_cycle[c] <= CONS_STALE_CYCLES) {
+            p->sats[m++] = p->sats[i];
+        }
+    }
+    p->sat_count = m;
+    if (p->state.sats_in_view > m) p->state.sats_in_view = m;
+}
+
 static void do_rmc(gnss_parser_t *p, char *f[], int n)
 {
     if (n < 10) return;
+    /* One RMC, one cycle. */
+    p->cycle++;
+    drop_stale(p);
     p->state.valid = (f[2][0] == 'A');
     if (p->state.valid) {
         p->state.lat = to_degrees(f[3], f[4]);
@@ -265,6 +304,7 @@ static void do_gsv(gnss_parser_t *p, char *f[], int n, gnss_cons_t cons)
             merged[m++] = p->staging[i];
         }
         memcpy(p->sats, merged, (size_t)m * sizeof(gnss_sat_t));
+        if (cons <= GNSS_CONS_BEIDOU) p->cons_cycle[cons] = p->cycle;
         p->sat_count = m;
         p->state.sats_in_view = m;
         mark_used(p);
