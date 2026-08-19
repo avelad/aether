@@ -30,7 +30,9 @@
 
 #define MUSIC_DIR   "/sdcard/Music"
 #define ROOT_DIR    "/sdcard"
-#define NAME_LEN    64
+/* A FAT long name, not a guess. 64 truncated a real album folder and
+ * left this app browsing a directory that does not exist. */
+#define NAME_LEN    OS_DIR_NAME_MAX
 #define TAG_LEN     64
 #define PATHBUF     256
 #define CHUNK       4096

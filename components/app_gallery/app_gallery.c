@@ -32,7 +32,9 @@
 
 #define DCIM_DIR    "/sdcard/DCIM"
 #define ROOT_DIR    "/sdcard"
-#define NAME_LEN    64
+/* A FAT long name, not a guess. 64 truncated a real album folder and
+ * left this app browsing a directory that does not exist. */
+#define NAME_LEN    OS_DIR_NAME_MAX
 #define PATHBUF     256
 #define IMG_MAX     (4 * 1024 * 1024)   /* refuse absurd files */
 /* And what a file may become once decoded: 12 MB is a little over 6 megapixels,

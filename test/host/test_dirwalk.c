@@ -42,6 +42,19 @@ static void count(const os_dir_entry_t *e, void *user)
     }
 }
 
+/* Records the order entries arrive in, so the sort can be checked rather than
+ * assumed. */
+typedef struct {
+    char names[32][OS_DIR_NAME_MAX];
+    int  n;
+} order_t;
+
+static void record(const os_dir_entry_t *e, void *user)
+{
+    order_t *o = user;
+    if (o->n < 32) snprintf(o->names[o->n++], OS_DIR_NAME_MAX, "%s", e->name);
+}
+
 static void touch(const char *path, size_t bytes)
 {
     FILE *f = fopen(path, "wb");
@@ -64,6 +77,56 @@ int main(void)
     snprintf(p, sizeof p, "%s/b.JPG", root); touch(p, 2048);
     /* A dotfile, which every caller skipped and none of them tested. */
     snprintf(p, sizeof p, "%s/.hidden", root); touch(p, 5);
+
+    /* ALPHABETICAL, AND THE FIXTURE IS BUILT OUT OF ORDER ON PURPOSE.
+     *
+     * Created 04, 05, 02, 12, 07 -- the same shape as the album that exposed
+     * this, where FAT handed back creation order and all three browsers showed
+     * it. If the sort were removed this would fail rather than quietly pass on
+     * a filesystem that happens to answer in order. */
+    {
+        char sp[] = "/tmp/aether_dirsort_XXXXXX";
+        assert(mkdtemp(sp));
+        const char *made[] = {"04_Medley.mp3", "05_Ben.mp3", "02_Never.mp3",
+                              "12_Workin.mp3", "07_Beat_It.mp3"};
+        for (int i = 0; i < 5; i++) {
+            char f[600];
+            snprintf(f, sizeof f, "%s/%s", sp, made[i]);
+            touch(f, 1);
+        }
+        /* Two folders, also out of order, to pin "folders first, then sorted". */
+        char d[600];
+        snprintf(d, sizeof d, "%s/zz_disc2", sp); mkdir(d, 0755);
+        snprintf(d, sizeof d, "%s/aa_disc1", sp); mkdir(d, 0755);
+
+        order_t o = {0};
+        int sn = os_dirwalk(sp, record, &o);
+        assert(sn == 7);
+        assert(strcmp(o.names[0], "aa_disc1") == 0);
+        assert(strcmp(o.names[1], "zz_disc2") == 0);
+        assert(strcmp(o.names[2], "02_Never.mp3") == 0);
+        assert(strcmp(o.names[3], "04_Medley.mp3") == 0);
+        assert(strcmp(o.names[4], "05_Ben.mp3") == 0);
+        assert(strcmp(o.names[5], "07_Beat_It.mp3") == 0);
+        assert(strcmp(o.names[6], "12_Workin.mp3") == 0);
+        printf("  ok   folders then files, each alphabetically\n");
+
+        /* Case must not split the list into two blocks. */
+        char c1[600], c2[600], c3[600];
+        snprintf(c1, sizeof c1, "%s/Beta.txt", sp);  touch(c1, 1);
+        snprintf(c2, sizeof c2, "%s/alpha.txt", sp); touch(c2, 1);
+        snprintf(c3, sizeof c3, "%s/Gamma.txt", sp); touch(c3, 1);
+        order_t o2 = {0};
+        os_dirwalk(sp, record, &o2);
+        int ia = -1, ib = -1, ig = -1;
+        for (int i = 0; i < o2.n; i++) {
+            if (!strcmp(o2.names[i], "alpha.txt")) ia = i;
+            if (!strcmp(o2.names[i], "Beta.txt"))  ib = i;
+            if (!strcmp(o2.names[i], "Gamma.txt")) ig = i;
+        }
+        assert(ia >= 0 && ib > ia && ig > ib);
+        printf("  ok   ...case-insensitively\n");
+    }
 
     tally_t t = {.dir_before_file = 1, .order_ok = 1, .path_joined_ok = 1};
     int n = os_dirwalk(root, count, &t);

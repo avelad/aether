@@ -33,6 +33,17 @@ extern "C" {
  * several nested folders and a 255-byte name, which is what FAT allows. */
 #define OS_DIR_PATH_MAX  512
 
+/* The longest single entry name, which is what FAT's long-file-name support
+ * allows plus the terminator.
+ *
+ * IT IS HERE BECAUSE THREE APPS EACH PICKED THEIR OWN AND TWO PICKED WRONG.
+ * Music and Gallery used 64, Files used 128. A folder called "Michael Jackson -
+ * Michael_ Songs From The Motion Picture 2026 Mp3" is 65 characters, so Music
+ * copied 63 of them, built a path to a directory that does not exist, and
+ * showed an empty list -- while Files, three apps over, listed the same folder
+ * perfectly. It was reported as "Music does not show my music". */
+#define OS_DIR_NAME_MAX  256
+
 typedef struct {
     const char *name;   /* the entry alone: "IMG_0001.JPG" */
     const char *path;   /* dir + "/" + name, already joined and bounded */
@@ -40,8 +51,14 @@ typedef struct {
     long        size;   /* bytes; 0 for a directory */
 } os_dir_entry_t;
 
-/* Called once per entry. Directories come first, then files — both in whatever
- * order the filesystem gives, which is what every caller already relied on. */
+/* Called once per entry. DIRECTORIES FIRST, THEN FILES, EACH ALPHABETICALLY —
+ * case-insensitively, so "abba" and "ABBA" land together rather than in two
+ * blocks either side of the lowercase letters.
+ *
+ * It used to be "whatever order the filesystem gives", which on FAT is creation
+ * order: an album copied to the card listed as 04, 05, 02, 12, 07 in all three
+ * browsers. Sorting has to happen here rather than in each app, because it is
+ * the only place that sees every entry. */
 typedef void (*os_dir_cb)(const os_dir_entry_t *e, void *user);
 
 /* Walk `dir`, calling `cb` for each entry that is not a dotfile.

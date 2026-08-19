@@ -1,10 +1,30 @@
 #include "os_dirwalk.h"
 
 #include <dirent.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+
+/* One entry, held just long enough to sort it. The name is strdup'ed rather
+ * than kept in a fixed 256-byte slot: a folder of a thousand files would cost a
+ * quarter of a megabyte that way, and almost every name is short. */
+typedef struct {
+    char *name;
+    bool  isdir;
+    long  size;
+} walk_ent_t;
+
+static int walk_cmp(const void *a, const void *b)
+{
+    const walk_ent_t *x = a, *y = b;
+    if (x->isdir != y->isdir) return x->isdir ? -1 : 1;   /* folders first */
+    int c = strcasecmp(x->name, y->name);
+    /* Two names differing only in case still need a stable order, or qsort is
+     * free to swap them between one listing and the next. */
+    return c != 0 ? c : strcmp(x->name, y->name);
+}
 
 int os_dirwalk(const char *dir, os_dir_cb cb, void *user)
 {
@@ -13,42 +33,69 @@ int os_dirwalk(const char *dir, os_dir_cb cb, void *user)
     DIR *d = opendir(dir);
     if (d == NULL) return -1;      /* NOT the same as empty — see the header */
 
-    int seen = 0;
-    /* Two passes so folders come out first. rewinddir rather than sorting: the
-     * lists are read once and drawn once, and a sort would need the whole
-     * directory in memory before anything could be shown. */
-    for (int pass = 0; pass < 2; pass++) {
-        rewinddir(d);
-        struct dirent *e;
-        while ((e = readdir(d)) != NULL) {
-            if (e->d_name[0] == '.') continue;   /* . .. and hidden, together */
+    /* COLLECT, SORT, THEN REPORT.
+     *
+     * This used to make two passes with rewinddir, emitting directories and
+     * then files in whatever order the filesystem answered in. On FAT that is
+     * creation order, so an album copied to the card came out 04, 05, 02, 12 --
+     * in Files, Gallery and Music alike, because all three walk through here.
+     *
+     * The old comment argued a sort "would need the whole directory in memory
+     * before anything could be shown". Every caller already builds exactly that
+     * array before it draws a single row, so the memory was always being spent;
+     * it was just being spent unsorted. */
+    walk_ent_t *ents = NULL;
+    int n = 0, cap = 0;
 
-            char full[OS_DIR_PATH_MAX];
-            /* THE GUARD. snprintf returns what it WOULD have written, so a
-             * return at or past the buffer size means the join was truncated —
-             * and a truncated path names a different file, which stat() will
-             * happily answer about. */
-            int n = snprintf(full, sizeof full, "%s/%s", dir, e->d_name);
-            if (n < 0 || n >= (int)sizeof full) continue;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.') continue;   /* . .. and hidden, together */
 
-            struct stat st;
-            if (stat(full, &st) != 0) continue;
+        char full[OS_DIR_PATH_MAX];
+        /* THE GUARD. snprintf returns what it WOULD have written, so a return
+         * at or past the buffer size means the join was truncated — and a
+         * truncated path names a different file, which stat() will happily
+         * answer about. */
+        int len = snprintf(full, sizeof full, "%s/%s", dir, e->d_name);
+        if (len < 0 || len >= (int)sizeof full) continue;
 
-            bool isdir = S_ISDIR(st.st_mode);
-            if ((pass == 0) != isdir) continue;
+        struct stat st;
+        if (stat(full, &st) != 0) continue;
 
-            os_dir_entry_t ent = {
-                .name  = e->d_name,
-                .path  = full,
-                .isdir = isdir,
-                .size  = isdir ? 0 : (long)st.st_size,
-            };
-            cb(&ent, user);
-            seen++;
+        if (n == cap) {
+            int ncap = cap ? cap * 2 : 64;
+            walk_ent_t *grown = realloc(ents, (size_t)ncap * sizeof *ents);
+            if (grown == NULL) break;        /* report what we have, not nothing */
+            ents = grown;
+            cap = ncap;
         }
+        char *copy = strdup(e->d_name);
+        if (copy == NULL) break;
+        ents[n].name = copy;
+        ents[n].isdir = S_ISDIR(st.st_mode);
+        ents[n].size = ents[n].isdir ? 0 : (long)st.st_size;
+        n++;
     }
     closedir(d);
-    return seen;
+
+    if (n > 1) qsort(ents, (size_t)n, sizeof *ents, walk_cmp);
+
+    for (int i = 0; i < n; i++) {
+        char full[OS_DIR_PATH_MAX];
+        int len = snprintf(full, sizeof full, "%s/%s", dir, ents[i].name);
+        if (len < 0 || len >= (int)sizeof full) continue;
+        os_dir_entry_t ent = {
+            .name  = ents[i].name,
+            .path  = full,
+            .isdir = ents[i].isdir,
+            .size  = ents[i].size,
+        };
+        cb(&ent, user);
+    }
+
+    for (int i = 0; i < n; i++) free(ents[i].name);
+    free(ents);
+    return n;
 }
 
 bool os_dirwalk_ext_is(const char *name, const char *ext)

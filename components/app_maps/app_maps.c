@@ -1056,18 +1056,37 @@ static void tick(lv_timer_t *t)
 
 /* --- UI --- */
 
+/* THE MAP CONTROLS, and the arithmetic §2 asks for.
+ *
+ * These were 44 px drawn with a 22 px ext_click_area, and the comment that used
+ * to sit here claimed the hit areas did not steal from each other because the
+ * controls "are stacked with a gap". THEY DID STEAL. The stack was 52 px apart,
+ * so each 88 px hit box overlapped its neighbour's by 36 px, and LVGL hit-tests
+ * the topmost child first -- which is the one added LAST. The consequences were
+ * not subtle:
+ *
+ *   * the bottom 14 px of the visible + zoomed OUT;
+ *   * the bottom 14 px of the visible - opened the layers sheet;
+ *   * the top 14 px of "locate me" started a tile DOWNLOAD.
+ *
+ * Reported as "the buttons are too small", which is what a control that does
+ * its neighbour's job feels like from the outside.
+ *
+ * So the numbers are derived now instead of chosen. §2's standard target is 96,
+ * and its rule that two targets closer than OS_TOUCH_GAP merge under a thumb is
+ * what sets the spacing: hit boxes 96 tall, 16 apart, so anchors go every 112.
+ * The drawing grows 44 -> 64 (OS_CHIP_H, the same chip metric the rest of the
+ * OS uses for a floating control) because you aim at what you can SEE, and an
+ * invisible hit area only helps once the finger is already close. */
+#define MAP_BTN         OS_CHIP_H                        /* 64, drawn           */
+#define MAP_BTN_EXT     ((OS_ROW_MIN - MAP_BTN) / 2)     /* 16, -> 96 target    */
+#define MAP_BTN_STEP    (OS_ROW_MIN + OS_TOUCH_GAP)      /* 112 between anchors */
+
 static lv_obj_t *round_btn(lv_obj_t *parent, const char *sym, lv_event_cb_t cb, void *ud)
 {
     lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, 44, 44);
-    /* THE FIRST USE OF ext_click_area IN THIS OS, and the case §2 wrote it for:
-     * "the visual size and the touch size are different numbers". These sit ON
-     * the map. Growing them to 88 px would cover a quarter of what the person
-     * is looking at, so the DRAWING stays 44 and the HIT AREA reaches 88.
-     *
-     * 22 on each side, and it does not steal from its neighbour: the controls
-     * are stacked with a gap, and LVGL hit-tests the topmost child first. */
-    lv_obj_set_ext_click_area(b, (OS_TOUCH_FLOOR - 44) / 2);
+    lv_obj_set_size(b, MAP_BTN, MAP_BTN);
+    lv_obj_set_ext_click_area(b, MAP_BTN_EXT);
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(0x21262d), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(b, LV_OPA_90, LV_PART_MAIN);
@@ -1343,7 +1362,7 @@ static void on_create(lv_obj_t *root)
                  LV_ALIGN_TOP_RIGHT, -10, 10);
     round_btn(s_stage, LV_SYMBOL_MINUS, zoom_cb, (void *)(intptr_t)-1);
     lv_obj_align(lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1),
-                 LV_ALIGN_TOP_RIGHT, -10, 62);
+                 LV_ALIGN_TOP_RIGHT, -10, 10 + MAP_BTN_STEP);
     round_btn(s_stage, LV_SYMBOL_GPS, locate_cb, NULL);
     s_locate = lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1);
     lv_obj_align(s_locate, LV_ALIGN_BOTTOM_RIGHT, -10, -40);
@@ -1355,11 +1374,11 @@ static void on_create(lv_obj_t *root)
     s_prefetch = svc_tiles_online()
                ? lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1) : NULL;
     lv_obj_align(lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1),
-                 LV_ALIGN_BOTTOM_RIGHT, -10, -92);
+                 LV_ALIGN_BOTTOM_RIGHT, -10, -(40 + MAP_BTN_STEP));
 
     round_btn(s_stage, LV_SYMBOL_LIST, layers_cb, NULL);
     lv_obj_align(lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1),
-                 LV_ALIGN_TOP_RIGHT, -10, 114);
+                 LV_ALIGN_TOP_RIGHT, -10, 10 + 2 * MAP_BTN_STEP);
     build_layers_sheet();
 
     s_zlabel = lv_label_create(s_stage);

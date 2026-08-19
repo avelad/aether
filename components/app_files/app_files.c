@@ -41,7 +41,7 @@ static lv_obj_t  *s_path_lbl;
 static lv_obj_t  *s_up_btn;
 static char       s_textbuf[TEXT_CAP + 8];
 typedef struct {
-    char name[128];
+    char name[OS_DIR_NAME_MAX];
     bool isdir;
     long size;
 } entry_t;
