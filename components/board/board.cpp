@@ -1072,6 +1072,33 @@ extern "C" bool board_gps_start(void)
 
     g.Sleep(false);
 
+    /* BEIDOU, WHICH THIS BOARD'S WIRING LEAVES OUT.
+     *
+     * Pin 18 (SET) selects the constellations in hardware -- floating is
+     * BeiDou + GPS, low is GPS + GLONASS -- and this board pulls it low. A
+     * capture off the module's own UART shows exactly that: $GPGSV and $GLGSV,
+     * never BeiDou. PCAS04 is the only way past it.
+     *
+     * ONCE PER BOOT, NOT PER SESSION. The command restarts the positioning
+     * engine, and sending it every time an app opens the receiver is what used
+     * to throw away the ephemeris of the session before -- eight satellites in
+     * view and never a fix. It does not persist across power loss (the manual
+     * is explicit: 掉电不保存) but it does survive the sleep that
+     * board_gps_stop() uses, so one send per power-up is both necessary and
+     * sufficient.
+     *
+     * GPS + BeiDou rather than BeiDou alone: it is the pairing the datasheet
+     * characterises, and the sensitivity figures quoted there (-148 dBm
+     * acquisition, -162 tracking) are for exactly this combination. */
+    static bool s_cons_sent;
+    if (!s_cons_sent) {
+        using GC = cpp_bus_driver::L76k::GnssConstellation;
+        s_cons_sent = g.SetGnssConstellation(GC::kGpsBeidou);
+        ESP_LOGI(TAG, "GNSS constellations -> GPS + BeiDou (%s)",
+                 s_cons_sent ? "sent" : "FAILED");
+        vTaskDelay(pdMS_TO_TICKS(500));   /* the engine restarts on this */
+    }
+
     /* One fix per second; GSV a little slower — it is several sentences per
      * cycle and the satellite geometry barely moves. */
     g.SetNmeaSentenceOutput(cpp_bus_driver::L76k::NmeaSentence::kRmc, 1);
