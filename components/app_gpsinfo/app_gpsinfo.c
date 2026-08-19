@@ -261,6 +261,18 @@ static void build_signal_row(lv_obj_t *parent, int i, void *user)
     lv_obj_set_style_radius(fill, 3, LV_PART_MAIN);
     lv_obj_remove_flag(fill, LV_OBJ_FLAG_SCROLLABLE);
 
+    /* THE NUMBER, NOT JUST THE COLOUR.
+     *
+     * A bar says "strong" or "weak"; C/N0 says which side of usable. Above
+     * about 35 dB-Hz a satellite can carry its navigation message, below 30 it
+     * cannot -- and a receiver that cannot demodulate ephemeris never fixes no
+     * matter how many satellites it lists. That distinction is the whole
+     * difference between "no sky" and "the signal is arriving too weak", and a
+     * coloured bar cannot make it. */
+    lv_obj_t *db = lv_label_create(row);
+    lv_label_set_text_fmt(db, "%2u", (unsigned)s->cno);
+    lv_obj_set_style_text_color(db, lv_color_hex(0x8a949e), LV_PART_MAIN);
+
     lv_obj_t *type = lv_label_create(row);
     lv_label_set_text(type, cons_name(s->cons));
     lv_obj_set_style_text_color(type, lv_color_hex(cons_color(s->cons)), LV_PART_MAIN);

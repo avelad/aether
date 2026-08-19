@@ -101,6 +101,39 @@ it is the only check here that found bugs nobody had a symptom for.
 
 ---
 
+### The GNSS constellation is a hardware pin, not a setting
+
+L76K hardware manual §3.2, pin 18 `SET` (星系设置): **floating selects
+BeiDou + GPS, low selects GPS + GLONASS.** This board pulls it low, which is
+why the receiver emits `$GPGSV` and `$GLGSV` and no BeiDou — confirmed against
+a capture of its own output.
+
+Two things follow, and both correct earlier guesses of mine:
+
+* Our constellation setting was always arguing with a pin. Removing it was
+  right for a better reason than the one given at the time.
+* **PCAS04 does not persist.** The same manual says so in as many words —
+  「掉电不保存」, not saved across power loss. A commit message here previously
+  claimed the module remembered mode 7 in its backup domain and that a factory
+  reset was needed to take it back. That was wrong: what looked like a
+  remembered setting was the pin, all along.
+
+*Still unexplained, and worth writing down rather than dressing up:* GLONASS 70
+and 86 have been reported at the same strength, nearly the same position, for
+more than a day. Satellites in an 11 h 15 m orbit cannot do that. Nothing in
+this manual accounts for it and neither does the parser, which now ages entries
+out and rebuilds them from each GSV group. **It is an anomaly with no
+explanation yet, not a solved question.**
+
+*What the C/N0 numbers are for:* the signal view now prints dB-Hz beside each
+bar. Above roughly 35 a satellite can carry its navigation message; below 30 it
+cannot, and a receiver that never demodulates an ephemeris never fixes however
+many satellites it lists. GPS reading 25–34 outdoors while GLONASS reads above
+35 would say the antenna favours the GLONASS end of the band (1598–1606 MHz)
+over GPS (1575.42) — **a reading to take, not a conclusion already drawn.**
+
+---
+
 **Still unanswered, and still blocking:** the power button's GPIO (§5c), which
 no log can reveal — it needs a person reading `hardware/` at zoom. And §1's
 antenna question, which needs two radios and a known sender.
