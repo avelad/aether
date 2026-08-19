@@ -90,6 +90,13 @@ void os_power_imu_release(void)
     imu_apply();
 }
 
+/* The tail of waking up, run once the lock screen has actually been drawn. */
+static void light_the_panel(void)
+{
+    board_screen_off(false);
+    board_set_brightness((uint8_t)s_brightness);
+}
+
 static void set_screen(bool on)
 {
     if (on == s_screen_on) return;
@@ -101,23 +108,20 @@ static void set_screen(bool on)
     os_ui_gate_input(!on);
 
     if (on) {
-        /* LOCK FIRST, DRAW, THEN LIGHT THE PANEL.
+        /* LOCK FIRST, DRAW, THEN LIGHT THE PANEL -- BUT NOT WITH lv_refr_now().
          *
-         * Turning the display on before this showed whatever was on screen when
-         * it went dark -- the home screen, an open app -- for the instant it
-         * took to build the lock screen and for LVGL to get round to drawing
-         * it. On a device whose whole point is that it locks in a pocket, a
-         * frame of the unlocked screen is not a cosmetic problem.
+         * Turning the display on before the lock screen exists showed whatever
+         * was on it when it went dark, for the instant it took to build and
+         * draw. The first attempt closed that gap with lv_refr_now(), and that
+         * FROZE THE UI: this function is reached from the touch read callback,
+         * which LVGL calls from inside lv_timer_handler(), so lv_refr_now()
+         * re-entered LVGL's refresh from within its own handler.
          *
-         * lv_refr_now() is what closes the gap: building the lock screen only
-         * queues an invalidation, and the panel would come back before the next
-         * timer handler rendered it. */
+         * os_ui_after_refresh() runs the last step where a refresh has actually
+         * finished -- in the task loop, after the handler returns. Same result,
+         * no re-entry. */
         if (s_wake_cb != NULL) s_wake_cb();  /* re-lock on wake */
-        os_ui_lock();
-        lv_refr_now(os_ui_display());
-        os_ui_unlock();
-        board_screen_off(false);
-        board_set_brightness((uint8_t)s_brightness);
+        os_ui_after_refresh(light_the_panel);
     } else {
         board_screen_off(true);
     }
@@ -170,16 +174,9 @@ esp_err_t os_power_init(void)
      *
      * The IMU was not, and the driver's InitIcm20948() deliberately ends with
      * SetSleep(true). So the device booted with the accelerometer and the
-     * magnetometer asleep: no compass, no level, no auto-rotate — until the
-     * screen timed out and was woken by hand, because that was the first state
-     * *change* and therefore the first time anyone told the IMU anything. It
-     * looked like hardware warming up. It was a boot path that never ran. */
-    /* Push the boot state at the hardware rather than assuming it: the driver's
-     * InitIcm20948() deliberately ends with SetSleep(true), so without this the
-     * device booted with the accelerometer and magnetometer asleep and there was
-     * no compass, no level and no auto-rotate until the screen was cycled by
-     * hand. s_imu_awake starts true precisely so this first call disagrees with
-     * it and something is actually sent. */
+     * magnetometer asleep: no compass, no level, no auto-rotate, until the
+     * screen timed out and was woken by hand. s_imu_awake starts true precisely
+     * so this first call disagrees with it and something is actually sent. */
     s_imu_awake = true;
     imu_apply();
     os_ui_set_activity_cb(on_touch_while_off);

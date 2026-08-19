@@ -55,6 +55,15 @@ void os_ui_gate_input(bool gate);
 /* Called (from the LVGL task) when a touch arrives while input is gated. */
 void os_ui_set_activity_cb(void (*fn)(void));
 
+/* Run `fn` once, on the LVGL task, AFTER the next full refresh has finished.
+ *
+ * For work that must happen with the screen already drawn but which cannot be
+ * done from inside lv_timer_handler() -- lighting the panel after the lock
+ * screen exists, say. Calling lv_refr_now() for that instead re-enters LVGL's
+ * refresh from within its own handler and hangs the UI, which is how the screen
+ * froze on wake. */
+void os_ui_after_refresh(void (*fn)(void));
+
 #ifdef __cplusplus
 }
 #endif

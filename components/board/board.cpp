@@ -1072,6 +1072,18 @@ extern "C" bool board_gps_start(void)
 
     g.Sleep(false);
 
+    /* WAKING IS NOT BEING AWAKE, AND EVERY COMMAND BELOW WAS BEING LOST.
+     *
+     * L76k::Sleep(false) drives the WAKE_UP pin high and returns -- that is the
+     * whole function. The module then has to leave Standby and bring its core,
+     * RF, LNA and TCXO back, and the manual's power-on diagram marks the UART
+     * INVALID for more than 200 ms. We were writing the constellation select
+     * and the sentence configuration into that window, so the receiver came up
+     * in whatever its SET pin says (GPS + GLONASS here) and kept its own
+     * sentence defaults, which is exactly what the capture showed and exactly
+     * what BeiDou never appearing looks like. */
+    vTaskDelay(pdMS_TO_TICKS(300));
+
     /* BEIDOU, WHICH THIS BOARD'S WIRING LEAVES OUT.
      *
      * Pin 18 (SET) selects the constellations in hardware -- floating is
@@ -1093,9 +1105,11 @@ extern "C" bool board_gps_start(void)
     static bool s_cons_sent;
     if (!s_cons_sent) {
         using GC = cpp_bus_driver::L76k::GnssConstellation;
+        /* The return only says the UART write went out, never that the module
+         * acted on it -- the proof is $BDGSV appearing in the stream. */
         s_cons_sent = g.SetGnssConstellation(GC::kGpsBeidou);
-        ESP_LOGI(TAG, "GNSS constellations -> GPS + BeiDou (%s)",
-                 s_cons_sent ? "sent" : "FAILED");
+        ESP_LOGI(TAG, "GNSS: PCAS04,3 (GPS + BeiDou) write %s",
+                 s_cons_sent ? "accepted" : "FAILED");
         vTaskDelay(pdMS_TO_TICKS(500));   /* the engine restarts on this */
     }
 

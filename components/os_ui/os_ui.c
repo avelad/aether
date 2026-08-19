@@ -191,6 +191,9 @@ static void (*s_activity_cb)(void);
 void os_ui_gate_input(bool gate) { s_input_gated = gate; }
 void os_ui_set_activity_cb(void (*fn)(void)) { s_activity_cb = fn; }
 
+static void (*s_after_refresh)(void);
+void os_ui_after_refresh(void (*fn)(void)) { s_after_refresh = fn; }
+
 static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void)indev;
@@ -229,6 +232,10 @@ static void lvgl_task(void *arg)
     for (;;) {
         os_ui_lock();
         uint32_t next_ms = lv_timer_handler();
+        /* One-shot work that needed the frame to exist first. Out here, not
+         * inside the handler: this is where a refresh has actually finished. */
+        void (*after)(void) = s_after_refresh;
+        if (after) { s_after_refresh = NULL; after(); }
         os_ui_unlock();
         if (next_ms < OS_UI_MIN_DELAY_MS) next_ms = OS_UI_MIN_DELAY_MS;
         vTaskDelay(pdMS_TO_TICKS(next_ms));
