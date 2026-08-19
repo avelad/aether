@@ -1113,9 +1113,10 @@ extern "C" bool board_gps_restart(board_gps_restart_t mode)
     auto &d = Driver::GetInstance();
     if (!d.chip().l76k) return false;
     using RM = cpp_bus_driver::L76k::RestartMode;
-    RM m = (mode == BOARD_GPS_COLD) ? RM::kColdStart
-         : (mode == BOARD_GPS_WARM) ? RM::kWarmStart
-                                    : RM::kHotStart;
+    RM m = (mode == BOARD_GPS_FACTORY) ? RM::kColdStartFactoryReset
+         : (mode == BOARD_GPS_COLD)     ? RM::kColdStart
+         : (mode == BOARD_GPS_WARM)     ? RM::kWarmStart
+                                        : RM::kHotStart;
     return d.chip().l76k->SetRestartMode(m);
 #else
     (void)mode;

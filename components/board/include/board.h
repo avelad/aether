@@ -172,6 +172,12 @@ typedef enum {
     BOARD_GPS_HOT = 0,
     BOARD_GPS_WARM,
     BOARD_GPS_COLD,
+    /* PCAS10,3 — a cold start that also wipes the module's OWN configuration
+     * back to its factory state. The L76K keeps what it was told in its backup
+     * domain, so a constellation or rate command from an earlier firmware
+     * survives reflashing the ESP32 and outlives the code that sent it. This is
+     * the only way to take one back. */
+    BOARD_GPS_FACTORY,
 } board_gps_restart_t;
 
 bool   board_gps_available(void);

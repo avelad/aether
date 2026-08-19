@@ -214,7 +214,8 @@ static void gnss_task(void *arg)
         if (!s_powered) { vTaskDelay(pdMS_TO_TICKS(IDLE_MS)); continue; }
 
         if (s_restart_req >= 0) {
-            board_gps_restart(s_restart_req == 2 ? BOARD_GPS_COLD
+            board_gps_restart(s_restart_req == 3 ? BOARD_GPS_FACTORY
+                            : s_restart_req == 2 ? BOARD_GPS_COLD
                             : s_restart_req == 1 ? BOARD_GPS_WARM
                                                  : BOARD_GPS_HOT);
             s_restart_req = -1;

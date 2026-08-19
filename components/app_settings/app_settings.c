@@ -1382,9 +1382,9 @@ static void gnss_detail(lv_obj_t *root)
     lv_obj_set_flex_flow(br, LV_FLEX_FLOW_ROW);
     lv_obj_remove_flag(br, LV_OBJ_FLAG_SCROLLABLE);
 
-    static const int MODES[] = {0, 1, 2};
-    const int LBL[] = {D_HOT, D_WARM, D_COLD};
-    for (int i = 0; i < 3; i++) {
+    static const int MODES[] = {0, 1, 2, 3};
+    const int LBL[] = {D_HOT, D_WARM, D_COLD, D_FACTORY};
+    for (int i = 0; i < 4; i++) {
         lv_obj_t *b = lv_button_create(br);
         lv_obj_set_flex_grow(b, 1);
         lv_obj_set_style_bg_color(b, lv_color_hex(0x21262d), LV_PART_MAIN);
@@ -1395,12 +1395,13 @@ static void gnss_detail(lv_obj_t *root)
         lv_obj_center(l);
     }
 
-    /* One line per mode, in the order somebody should try them. Three buttons
-     * called Hot, Warm and Cold say nothing at all to anyone who has not read a
-     * GNSS datasheet, and the person who needs them is by definition the one
-     * whose receiver is not working. */
-    const int HINTS[] = {D_RESTART_HOT, D_RESTART_WARM, D_RESTART_COLD};
-    for (int i = 0; i < 3; i++) settings_hint(c, settings_d(HINTS[i]));
+    /* One line per mode, in the order somebody should try them. Four buttons
+     * called Hot, Warm, Cold and Factory say nothing at all to anyone who has
+     * not read a GNSS datasheet, and the person who needs them is by definition
+     * the one whose receiver is not working. */
+    const int HINTS[] = {D_RESTART_HOT, D_RESTART_WARM, D_RESTART_COLD,
+                         D_RESTART_FACTORY};
+    for (int i = 0; i < 4; i++) settings_hint(c, settings_d(HINTS[i]));
 
     settings_mirror_start(c);
 }
