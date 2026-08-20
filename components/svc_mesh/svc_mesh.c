@@ -271,7 +271,7 @@ static bool radio_up(void)
     s_radio_name = "SX1262";
 
     /* INTERNAL EVERY TIME THE RADIO COMES UP, and that is the safety rule, not
-     * a default anybody may override in NVS. Transmitting into an empty SMA
+     * a default anybody may override in NVS. Transmitting into an empty MMCX
      * socket is what damages a PA, so a device that remembered "external" would
      * do exactly that the first time somebody unscrewed the antenna. Choosing
      * external is a session decision and it dies with the session. */

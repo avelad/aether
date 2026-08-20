@@ -1267,7 +1267,7 @@ static void radio_row_tick(lv_timer_t *t) { (void)t; radio_row_paint(); }
 
 /* THE ANTENNA, AND WHY IT IS NOT A SETTING.
  *
- * The SKY13453 picks between the antenna soldered to the board and the SMA
+ * The SKY13453 picks between the antenna soldered to the board and the MMCX
  * socket. On-board is chosen again every time the radio comes up, because
  * transmitting into an empty socket is what damages a power amplifier -- so
  * this control is a session choice with no NVS behind it, and unplugging the

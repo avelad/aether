@@ -38,7 +38,7 @@
   "D_LEVEL": "Carga",
   "D_LOW": "El almacenamiento interno está casi lleno.",
   "D_MESH_ANT": "Antena",
-  "D_MESH_ANT_EXT": "Externa (SMA)",
+  "D_MESH_ANT_EXT": "Externa (MMCX)",
   "D_MESH_ANT_INT": "De placa",
   "D_MESH_ANT_NOTE": "Qué antena usa la radio LoRa. La de placa está siempre conectada y se selecciona de nuevo en cada arranque, porque transmitir con el conector vacío daña el amplificador: por eso «Externa» vale sólo para esta sesión y no se recuerda. Medido en este dispositivo: la externa oyó un nodo 4 dB más fuerte.",
   "D_MESH_BG": "Meshtastic",

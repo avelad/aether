@@ -699,7 +699,7 @@ be answered without hardware.
 | 1 | `esp_wifi` can switch between promiscuous sniffing and station mode **without a reboot** | [PHASE5-ANALYSIS](PHASE5-ANALYSIS.md) §1.1 | The whole no-reboot mode design; switching Wi-Fi on would restart the co-processor |
 | 2 | The P4 can drive **SDIO2 as a host while SDIO1 runs the microSD** | [PHASE5-ANALYSIS](PHASE5-ANALYSIS.md) §2 | The link transport; back to the UART re-mux that §2 deleted |
 | 3 | The **SDIO2→UART re-mux** on the LILYGO board behaves as documented | [ARCHITECTURE](ARCHITECTURE.md) §2 | The fallback for #2 disappears too |
-| 4 | ~~The **SKY13453 antenna switch** does not force LoRa and the C6 to share a path~~ **ANSWERED — it selects between the on-board LoRa antenna and the SMA socket, and has nothing to do with the co-processor.** Measured on the device; see [BOARD-BRINGUP](BOARD-BRINGUP.md) | [ARCHITECTURE](ARCHITECTURE.md) §2 | — nothing; the radio model stands |
+| 4 | ~~The **SKY13453 antenna switch** does not force LoRa and the C6 to share a path~~ **ANSWERED — it selects between the on-board LoRa antenna and the MMCX socket, and has nothing to do with the co-processor.** Measured on the device; see [BOARD-BRINGUP](BOARD-BRINGUP.md) | [ARCHITECTURE](ARCHITECTURE.md) §2 | — nothing; the radio model stands |
 | 5 | `WakeUp` is readable as a GPIO at boot | [PHASE5-ANALYSIS](PHASE5-ANALYSIS.md) §1.1 | Only affects the rejected strapping option — the least costly of the five |
 
 ### Then, in order

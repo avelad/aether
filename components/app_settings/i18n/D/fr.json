@@ -38,7 +38,7 @@
   "D_LEVEL": "Charge",
   "D_LOW": "Le stockage interne est presque plein.",
   "D_MESH_ANT": "Antenne",
-  "D_MESH_ANT_EXT": "Externe (SMA)",
+  "D_MESH_ANT_EXT": "Externe (MMCX)",
   "D_MESH_ANT_INT": "Intégrée",
   "D_MESH_ANT_NOTE": "L'antenne utilisée par la radio LoRa. L'intégrée est toujours raccordée et redevient active à chaque démarrage, car émettre sur un connecteur vide endommage l'amplificateur : « Externe » ne vaut donc que pour cette session et n'est jamais mémorisée. Mesuré sur cet appareil : l'antenne externe a entendu un nœud 4 dB plus fort.",
   "D_MESH_BG": "Meshtastic",

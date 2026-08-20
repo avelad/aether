@@ -221,7 +221,7 @@ can invent those fields, so no parser swap can fix it.
 §2 and the assumption table in Phase 7 both asked whether this switch forces
 LoRa and the co-processor to share a path, with "Meshtastic becomes exclusive
 with Remote ID" as the cost if it did. It does not. VCTL picks between two LoRa
-antennas: RF1 soldered to the board, and RF2 on the SMA socket.
+antennas: RF1 soldered to the board, and RF2 on the MMCX socket.
 
 Found in `ALLFATHER-BV/wadamesh`, another firmware for this board, which drives
 it through the same XL9535 pin we have (`IO_RF_SWITCH = 1`, our
@@ -250,6 +250,83 @@ socket damages a PA and a device that remembered "external" would do exactly
 that the first time somebody unscrewed the antenna. External is a session
 choice, in Settings › Meshtastic, and it dies with the session. And whichever is
 chosen serves both directions: one antenna, transmit and receive.
+
+### The GPS issue next door, and what it is not
+
+`wadamesh` issue 268 is a T-Display-P4 that cannot get a GNSS fix. It is closed
+with no visible resolution, and **none of it applies here** — worth recording so
+nobody chases it again:
+
+* Their symptom is `610 bytes, 10 lines in 1.2 s @ 9600 baud` with **no complete
+  `$` sentence**, which is a baud or framing fault. We decode NMEA cleanly and
+  always have; our fault was the antenna.
+* The `voltage value 0 is out of the recommended range [500, 2700]` in their log
+  is the **P4's own internal LDO** — that millivolt range is the chip's — and
+  not an antenna bias. An earlier reading of this as active-antenna power was a
+  guess with nothing behind it.
+* Their GPS wake finding matches ours: XL9535 **IO11 must be HIGH** or the
+  module sleeps and the UART goes silent. We raise it through
+  `l76k->Sleep(false)`, which is why we get sentences at all.
+
+*What is worth keeping is a disagreement in the pin map.* Theirs and LILYGO's
+agree on fourteen of sixteen XL9535 pins and differ on two:
+
+| Pin | wadamesh | LILYGO driver |
+|---|---|---|
+| IO6 | `IO_5V_EN` | `kAudioPowerEn` |
+| IO10 | `IO_VCCA_EN` | `kUsbPhyPowerEn` |
+
+Both maps are reverse-engineered from the same board, one by the vendor. Nothing
+here needs the answer today and **nothing in issue 268 settles it** — but if a
+power-rail question ever appears, this is the pair to be suspicious of. They
+also power-CYCLE the rails at boot (VCCA low; 5 V high/low/high; 3V3
+low/high/low, 200 ms apart), which our driver does not, and which nothing we
+have measured says we need.
+
+### The GPS issue next door: both its lessons were already true here
+
+`wadamesh` issue 268 is a T-Display-P4 that could not get a GNSS fix. It turns
+on two things, and this firmware already does both — worth recording, because
+one of them we found the hard way and did not know had a name.
+
+**The baud is 115200, not 9600.** The issue's resolution is a comment: *"GPS fix
+obtained when baud is set to 115200. Everything that I had seen posted
+previously had indicated that it should be set at 9600."* Their symptom at 9600
+was `610 bytes, 10 lines in 1.2 s` with **no complete `$` sentence** — bytes
+without framing, which is what a wrong baud looks like. LILYGO's driver tries
+`Init()` and falls back to putting both the bus and the module at
+`kBr115200Bps`, so we have been at the right rate from the start, which is why
+we decode clean NMEA and they did not.
+
+**The GPS wake pin is parked LOW by the driver itself.** `InitL76k()` writes
+`kGpsWakeUp` (XL9535 IO11) to 0, and wadamesh's note for the same pin says
+plainly that low means "module in sleep -> UART silent -> no GPS detected". Ours
+recovers because `board_gps_start()` calls `l76k->Sleep(false)` to raise it —
+and this is where the **300 ms settle** in that function comes from: `Sleep(false)`
+only raises the pin and returns, and the UART is not valid for a while after. We
+arrived at that number by measurement without knowing anyone else had hit the
+same wall.
+
+**A guess of mine that the issue does not support**, recorded so it is not
+repeated: the `voltage value 0 is out of the recommended range [500, 2700]` in
+their log is the **P4's own internal LDO** — that millivolt range is the chip's
+— and I read it as active-antenna bias, which it is not. Our GNSS fault was the
+antenna, and nothing in issue 268 speaks to it.
+
+*One difference worth keeping.* The two pin maps agree on fourteen of sixteen
+XL9535 pins and differ on two:
+
+| Pin | wadamesh | LILYGO driver |
+|---|---|---|
+| IO6 | `IO_5V_EN` | `kAudioPowerEn` |
+| IO10 | `IO_VCCA_EN` | `kUsbPhyPowerEn` |
+
+Both were reverse-engineered from the same board, one of them by the vendor.
+Nothing needs the answer today and issue 268 does not settle it — but if a
+power-rail question ever appears, this is the pair to be suspicious of. They
+also power-CYCLE the rails at boot (VCCA low; 5 V high/low/high; 3V3
+low/high/low, 200 ms apart) where our driver does not, and nothing we have
+measured says we need to.
 
 ---
 

@@ -188,7 +188,7 @@ bool   board_gps_available(void);
  * switch routes since before the board existed, and the guess recorded there --
  * that it might force LoRa and the co-processor to share a path -- was wrong.
  * VCTL picks between two LoRa antennas: RF1, the one soldered to the board, and
- * RF2, the external SMA socket.
+ * RF2, the external MMCX socket.
  *
  *   VCTL high -> internal, on-board
  *   VCTL low  -> external socket
@@ -209,7 +209,7 @@ bool   board_gps_available(void);
  * antenna is fitted. One antenna, both directions. */
 typedef enum {
     BOARD_ANT_INTERNAL = 0,   /* RF1, on the board. Always attached, always safe. */
-    BOARD_ANT_EXTERNAL,       /* RF2, the SMA socket. Needs something screwed in. */
+    BOARD_ANT_EXTERNAL,       /* RF2, the MMCX socket. Needs something screwed in. */
 } board_lora_ant_t;
 
 bool             board_lora_set_antenna(board_lora_ant_t which);

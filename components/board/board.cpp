@@ -1066,7 +1066,7 @@ extern "C" bool board_lora_set_antenna(board_lora_ant_t which)
                                                which == BOARD_ANT_EXTERNAL ? 0 : 1);
     if (ok) s_ant = which;
     ESP_LOGI(TAG, "LoRa antenna: %s%s",
-             which == BOARD_ANT_EXTERNAL ? "external (SMA)" : "internal (on-board)",
+             which == BOARD_ANT_EXTERNAL ? "external (MMCX)" : "internal (on-board)",
              ok ? "" : " -- WRITE FAILED");
     return ok;
 #else
