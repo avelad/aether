@@ -3,6 +3,7 @@
   "M_APP": "Meshtastic",
   "M_BATT": "Bateria",
   "M_CHANNELS": "Canais",
+  "M_COMPOSE": "Escreve uma mensagem",
   "M_DELIVERED": "entregue",
   "M_DIRECTLNK": "direto",
   "M_DIRECTS": "Diretos",
@@ -29,6 +30,7 @@
   "M_QUIET": "O rádio está ligado. Uma malha tranquila pode demorar minutos.",
   "M_SEARCH": "Procurar por nome ou ID",
   "M_SEEN": "Ouvido",
+  "M_SEND": "Enviar",
   "M_SENDING": "a enviar",
   "M_SIGNAL": "Sinal",
   "M_SORT_HOPS": "Saltos",
@@ -36,6 +38,10 @@
   "M_SORT_RECENT": "Recentes",
   "M_SORT_SIGNAL": "Sinal",
   "M_TRIES": "tentativa",
+  "M_TX_BUSY": "O anterior ainda está a sair",
+  "M_TX_DUTY": "O tempo de antena desta hora esgotou",
+  "M_TX_LONG": "Demasiado longo",
+  "M_TX_NORADIO": "O rádio está desligado",
   "M_UNACKED": "sem confirmação",
   "M_UNKNOWN": "desconhecido"
 }

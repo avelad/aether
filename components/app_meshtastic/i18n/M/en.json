@@ -3,6 +3,7 @@
   "M_APP": "Meshtastic",
   "M_BATT": "Battery",
   "M_CHANNELS": "Channels",
+  "M_COMPOSE": "Write a message",
   "M_DELIVERED": "delivered",
   "M_DIRECTLNK": "direct",
   "M_DIRECTS": "Direct",
@@ -29,6 +30,7 @@
   "M_QUIET": "The radio is on. A quiet mesh can take minutes.",
   "M_SEARCH": "Search by name or ID",
   "M_SEEN": "Heard",
+  "M_SEND": "Send",
   "M_SENDING": "sending",
   "M_SIGNAL": "Signal",
   "M_SORT_HOPS": "Hops",
@@ -36,6 +38,10 @@
   "M_SORT_RECENT": "Recent",
   "M_SORT_SIGNAL": "Signal",
   "M_TRIES": "attempt",
+  "M_TX_BUSY": "Still sending the last one",
+  "M_TX_DUTY": "This hour's airtime is spent",
+  "M_TX_LONG": "Too long",
+  "M_TX_NORADIO": "The radio is off",
   "M_UNACKED": "no acknowledgement",
   "M_UNKNOWN": "unknown"
 }

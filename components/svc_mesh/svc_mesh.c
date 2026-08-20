@@ -17,6 +17,7 @@
 #include "mesh_packet.h"
 #include "mesh_phy.h"
 #include "mesh_presets.h"
+#include "esp_random.h"
 #include "mesh_router.h"
 #include "os_svc.h"
 
@@ -52,7 +53,34 @@ static mesh_channel_t s_channels[MESH_CHANNEL_SLOTS];
 static size_t         s_channel_n;
 
 static uint32_t s_heard, s_malformed, s_decoded;
-static volatile bool s_dirty;   /* node list or history changed since the last save */
+static volatile bool s_dirty;
+
+/* THE TRANSMIT QUEUE.
+ *
+ * Four slots, because a person cannot type faster than the radio can send and
+ * anything deeper would only make a backlog somebody has to be told about. The
+ * UI fills it, the radio task drains it -- a transmit blocks for the packet's
+ * airtime and that must never happen on the task drawing the screen. */
+#define TXQ_SLOTS 4
+
+typedef struct {
+    mesh_conv_t conv;
+    uint32_t    id;
+    char        text[MESH_TEXT_MAX];
+    bool        nodeinfo;      /* an announcement rather than a text message */
+} txq_item_t;
+
+static txq_item_t s_txq[TXQ_SLOTS];
+static int        s_txq_head, s_txq_count;
+static uint32_t   s_node_num;
+
+/* WHAT A TRANSMIT NEEDS, CACHED. tx_one() used to call mesh_config_load() on
+ * every packet, which puts CONFIG_TEXT_MAX -- 4096 bytes -- on the stack of a
+ * task that has already been shown to be sensitive to exactly that. Nothing in
+ * here changes between packets, so it is read once when the radio is tuned. */
+static uint8_t s_hop_limit;
+static char    s_long_name[MESH_LONG_NAME_MAX];
+static char    s_short_name[MESH_SHORT_NAME_MAX];   /* node list or history changed since the last save */
 static int      s_last_rssi;
 static float    s_last_snr;
 static int64_t  s_last_heard_us;
@@ -235,6 +263,10 @@ static bool build_radio_cfg(void)
     }
     ESP_LOGI(TAG, "%u channel(s) with keys", (unsigned)s_channel_n);
 
+    s_node_num = cfg.node_num;
+    s_hop_limit = cfg.hop_limit;
+    snprintf(s_long_name, sizeof s_long_name, "%s", cfg.long_name);
+    snprintf(s_short_name, sizeof s_short_name, "%s", cfg.short_name);
     mesh_router_init(&s_router, cfg.node_num, cfg.role);
 
     /* What we already knew, so a reboot does not empty the node list. */
@@ -298,6 +330,128 @@ static bool radio_up(void)
     return true;
 }
 
+/* --- transmitting --------------------------------------------------------- */
+
+/* The channel a conversation belongs to. A direct message still rides a
+ * channel -- Meshtastic has no separate DM path in v1, the addressing is in the
+ * header -- so both cases resolve to a channel we hold a key for. */
+static const mesh_channel_t *conv_channel(const mesh_conv_t *conv)
+{
+    if (s_channel_n == 0) return NULL;
+    if (conv->dm) return &s_channels[0];        /* the primary */
+    const int slot = conv->channel;
+    if (slot < 0 || (size_t)slot >= s_channel_n) return &s_channels[0];
+    return &s_channels[slot];
+}
+
+/* Put one queued item on the air. Runs on the mesh task, never on the UI. */
+static void tx_one(const txq_item_t *it)
+{
+    const mesh_channel_t *ch = conv_channel(&it->conv);
+    if (ch == NULL) return;
+
+    mesh_header_t h;
+    memset(&h, 0, sizeof h);
+    h.from = s_node_num;
+    h.id = it->id;
+    h.channel = ch->hash;
+
+    h.hop_limit = s_hop_limit;
+    h.hop_start = s_hop_limit;
+
+    uint8_t payload[MESH_MAX_PAYLOAD_LEN];
+    mesh_data_t d;
+    memset(&d, 0, sizeof d);
+
+    if (it->nodeinfo) {
+        /* Our User message. Meshtastic's own field order, and the id is the
+         * "!hex" string rather than the number -- that is what goes on the
+         * wire and what every other node stores. */
+        mesh_pb_writer_t w;
+        mesh_pb_writer_init(&w, payload, sizeof payload);
+        char id[16];
+        snprintf(id, sizeof id, "!%08x", (unsigned)s_node_num);
+        mesh_pb_put_bytes(&w, 1, (const uint8_t *)id, strlen(id));
+        mesh_pb_put_bytes(&w, 2, (const uint8_t *)s_long_name, strlen(s_long_name));
+        mesh_pb_put_bytes(&w, 3, (const uint8_t *)s_short_name, strlen(s_short_name));
+        if (!mesh_pb_writer_ok(&w)) return;
+
+        d.portnum = MESH_PORT_NODEINFO;
+        d.payload = payload;
+        d.payload_len = w.len;
+        h.to = MESH_NODE_BROADCAST;
+        h.want_ack = false;
+    } else {
+        d.portnum = MESH_PORT_TEXT_MESSAGE;
+        d.payload = (const uint8_t *)it->text;
+        d.payload_len = strlen(it->text);
+        h.to = it->conv.dm ? it->conv.node : MESH_NODE_BROADCAST;
+        /* Only a direct message asks for an acknowledgement. A broadcast that
+         * wanted one would ask everybody in earshot at once, which is how a
+         * channel gets flooded by its own politeness. */
+        h.want_ack = it->conv.dm;
+    }
+
+    uint8_t frame[MESH_MAX_LORA_LEN];
+    const size_t n = mesh_msg_build(ch, &h, &d, frame, sizeof frame);
+    if (n == 0) {
+        ESP_LOGW(TAG, "tx: would not build");
+        return;
+    }
+
+    const bool ok = mesh_phy()->send(frame, n);
+    ESP_LOGI(TAG, "tx %s id %08x to !%08x, %ub  %s",
+             it->nodeinfo ? "nodeinfo" : "text", (unsigned)it->id,
+             (unsigned)h.to, (unsigned)n, ok ? "sent" : "REFUSED");
+
+    /* The router must know what we sent, or our own packet coming back through
+     * a relaying neighbour looks like somebody else's and gets shown twice. */
+    if (ok) mesh_router_sent(&s_router, &h);
+}
+
+static svc_mesh_tx_t txq_push(const txq_item_t *it)
+{
+    if (!s_configured) return SVC_MESH_TX_NO_RADIO;
+    if (mesh_phy()->airtime_ms() >= 360000u) return SVC_MESH_TX_DUTY_SPENT;
+    lock();
+    if (s_txq_count >= TXQ_SLOTS) { unlock(); return SVC_MESH_TX_BUSY; }
+    s_txq[(s_txq_head + s_txq_count) % TXQ_SLOTS] = *it;
+    s_txq_count++;
+    unlock();
+    return SVC_MESH_TX_OK;
+}
+
+svc_mesh_tx_t svc_mesh_send_text(const mesh_conv_t *conv, const char *text)
+{
+    if (conv == NULL || text == NULL || text[0] == '\0') return SVC_MESH_TX_TOO_LONG;
+    if (strlen(text) >= MESH_TEXT_MAX) return SVC_MESH_TX_TOO_LONG;
+
+    txq_item_t it;
+    memset(&it, 0, sizeof it);
+    it.conv = *conv;
+    it.id = esp_random();
+    snprintf(it.text, sizeof it.text, "%s", text);
+
+    const svc_mesh_tx_t r = txq_push(&it);
+    if (r != SVC_MESH_TX_OK) return r;
+
+    /* In the history straight away, in SENDING. A message that only appeared
+     * once the radio had finished would leave the thread blank for the whole
+     * airtime, which reads as the app having lost it. */
+    mesh_msgs_add_tx(conv, it.id, (uint32_t)time(NULL), text);
+    s_dirty = true;
+    return SVC_MESH_TX_OK;
+}
+
+svc_mesh_tx_t svc_mesh_announce(void)
+{
+    txq_item_t it;
+    memset(&it, 0, sizeof it);
+    it.nodeinfo = true;
+    it.id = esp_random();
+    return txq_push(&it);
+}
+
 /* --- the supervisor ------------------------------------------------------- */
 
 static bool should_run(void)
@@ -317,6 +471,18 @@ static void mesh_task(void *arg)
             radio_up();
         } else if (!want && s_configured) {
             radio_down();
+        }
+
+        /* Drain one packet per pass: the send blocks for its airtime, and a
+         * loop that emptied the queue in one go would hold the supervisor for
+         * seconds at a slow spreading factor. */
+        if (s_configured && s_txq_count > 0) {
+            lock();
+            txq_item_t it = s_txq[s_txq_head];
+            s_txq_head = (s_txq_head + 1) % TXQ_SLOTS;
+            s_txq_count--;
+            unlock();
+            tx_one(&it);
         }
 
         /* SAVED FROM HERE, NOT FROM THE RECEIVE PATH. Writing flash inside the

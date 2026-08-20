@@ -3,6 +3,7 @@
   "M_APP": "Meshtastic",
   "M_BATT": "Akku",
   "M_CHANNELS": "Kanäle",
+  "M_COMPOSE": "Nachricht schreiben",
   "M_DELIVERED": "zugestellt",
   "M_DIRECTLNK": "direkt",
   "M_DIRECTS": "Direkt",
@@ -29,6 +30,7 @@
   "M_QUIET": "Das Funkmodul ist an. Ein ruhiges Mesh kann Minuten brauchen.",
   "M_SEARCH": "Nach Name oder ID suchen",
   "M_SEEN": "Gehört",
+  "M_SEND": "Senden",
   "M_SENDING": "senden",
   "M_SIGNAL": "Signal",
   "M_SORT_HOPS": "Hops",
@@ -36,6 +38,10 @@
   "M_SORT_RECENT": "Zuletzt",
   "M_SORT_SIGNAL": "Signal",
   "M_TRIES": "Versuch",
+  "M_TX_BUSY": "Die vorige geht noch raus",
+  "M_TX_DUTY": "Die Sendezeit dieser Stunde ist aufgebraucht",
+  "M_TX_LONG": "Zu lang",
+  "M_TX_NORADIO": "Der Funk ist aus",
   "M_UNACKED": "keine Bestätigung",
   "M_UNKNOWN": "unbekannt"
 }

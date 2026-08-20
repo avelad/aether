@@ -18,6 +18,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "mesh_msgs.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -58,6 +60,37 @@ bool svc_mesh_running(void);
 void svc_mesh_reconfigure(void);
 
 void svc_mesh_stats(svc_mesh_stats_t *out);
+
+/* --- transmitting ---------------------------------------------------------
+ *
+ * QUEUED, NOT SENT. The caller is the UI task and a transmit blocks for the
+ * packet's whole airtime -- a couple of hundred milliseconds at SF7, seconds at
+ * SF12 -- so this hands the message to the radio task and returns. What the
+ * screen shows is the message in MESH_MSG_SENDING, which is the truth: it is
+ * ours, it is not out yet, and nobody has acknowledged it.
+ *
+ * Returns false when the queue is full, the radio is not up, or the duty-cycle
+ * budget is spent. Each of those is worth a different thing on screen, so the
+ * caller gets a reason rather than a bare failure. */
+typedef enum {
+    SVC_MESH_TX_OK = 0,
+    SVC_MESH_TX_NO_RADIO,     /* switched off, or no SX1262 */
+    SVC_MESH_TX_BUSY,         /* queue full */
+    SVC_MESH_TX_DUTY_SPENT,   /* the 10% hour is gone */
+    SVC_MESH_TX_TOO_LONG,
+} svc_mesh_tx_t;
+
+/* Send a text message to a channel or a node. The message is recorded in the
+ * history immediately so it appears in the thread the moment it is typed. */
+svc_mesh_tx_t svc_mesh_send_text(const mesh_conv_t *conv, const char *text);
+
+/* Announce who we are: our NodeInfo, broadcast to the primary channel.
+ *
+ * WHY IT IS ALSO WORTH SENDING FOR OUR OWN SAKE. A node list fills from other
+ * people's NODEINFO packets, which a stock node broadcasts every few hours, so
+ * a listener that never speaks learns names very slowly. Announcing ourselves
+ * is what makes us appear on everybody else's screen. */
+svc_mesh_tx_t svc_mesh_announce(void);
 
 #ifdef __cplusplus
 }

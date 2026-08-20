@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "app_meshtastic.c"
     INCLUDE_DIRS "include"
-    REQUIRES os_metrics app_maps lvgl__lvgl assets meshtastic os_core os_i18n os_input os_list os_notify os_time board
+    REQUIRES os_metrics app_maps lvgl__lvgl assets meshtastic svc_mesh os_core os_i18n os_input os_list os_notify os_time board
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

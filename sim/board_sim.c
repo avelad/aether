@@ -248,6 +248,24 @@ bool board_rtc_alarm_fired(void)
 
 bool board_rtc_write(const board_rtc_time_t *t) { (void)t; return true; }
 
+/* --- the LoRa antenna switch ------------------------------------------
+ *
+ * No radio here, but the state is real: Settings draws which antenna is
+ * selected from it, and a stub that always answered "internal" would make that
+ * control look broken on the host. Not persisted, exactly as on the board --
+ * the safety rule is that a reboot always lands on the on-board antenna. */
+static board_lora_ant_t s_sim_ant = BOARD_ANT_INTERNAL;
+
+bool board_lora_set_antenna(board_lora_ant_t which)
+{
+    s_sim_ant = which;
+    printf("I sim: LoRa antenna -> %s\n",
+           which == BOARD_ANT_EXTERNAL ? "external (MMCX)" : "internal (on-board)");
+    return true;
+}
+
+board_lora_ant_t board_lora_antenna(void) { return s_sim_ant; }
+
 /* --- GNSS: a canned capture, replayed --------------------------------- */
 
 /* The same Madrid-ish 3D fix the parser is tested against, so GPS Info shows

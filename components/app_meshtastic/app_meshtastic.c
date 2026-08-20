@@ -33,6 +33,7 @@
 #include <time.h>
 
 #include "os_input.h"
+#include "svc_mesh.h"
 #include "os_time.h"
 
 #include "app_meshtastic_i18n_M.inc"
@@ -288,6 +289,47 @@ static void bubble(lv_obj_t *root, const mesh_hist_t *m)
     lv_obj_set_width(f, LV_SIZE_CONTENT);
 }
 
+static lv_obj_t *s_compose, *s_tx_err, *s_thread_root, *s_compose_bar;
+
+static void send_cb(lv_event_t *e)
+{
+    (void)e;
+    if (!s_compose) return;
+    const char *t = lv_textarea_get_text(s_compose);
+    if (t == NULL || t[0] == '\0') return;
+
+    const svc_mesh_tx_t r = svc_mesh_send_text(&s_open, t);
+    if (r == SVC_MESH_TX_OK) {
+        lv_textarea_set_text(s_compose, "");
+        if (s_tx_err) lv_label_set_text(s_tx_err, "");
+
+        /* Drawn immediately, in SENDING. It is in the history already, and a
+         * thread that showed nothing until the radio finished would look like
+         * the tap had been lost -- which at SF12 is several seconds of looking
+         * lost. The bubble is appended and the compose bar moved back to the
+         * bottom, rather than rebuilding the whole view, so the scroll position
+         * and the keyboard survive. */
+        if (s_thread_root != NULL) {
+            for (int i = mesh_msgs_count() - 1; i >= 0; i--) {
+                const mesh_hist_t *m = mesh_msgs_at(i);
+                if (m == NULL || !mesh_conv_same(&m->conv, &s_open)) continue;
+                bubble(s_thread_root, m);
+                break;
+            }
+            if (s_compose_bar) lv_obj_move_to_index(s_compose_bar, -1);
+            if (s_tx_err)      lv_obj_move_to_index(s_tx_err, -1);
+        }
+        return;
+    }
+    if (s_tx_err) {
+        lv_label_set_text(s_tx_err,
+            r == SVC_MESH_TX_NO_RADIO   ? M(M_TX_NORADIO)
+          : r == SVC_MESH_TX_BUSY       ? M(M_TX_BUSY)
+          : r == SVC_MESH_TX_DUTY_SPENT ? M(M_TX_DUTY)
+                                        : M(M_TX_LONG));
+    }
+}
+
 static void thread_create(lv_obj_t *root)
 {
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
@@ -340,6 +382,53 @@ static void thread_create(lv_obj_t *root)
 
     /* Opening a conversation is what reading it means. */
     mesh_msgs_mark_read(&s_open, now_s());
+
+    /* --- writing one -----------------------------------------------------
+     *
+     * NOTHING LEAVES THE ANTENNA THAT SOMEBODY DID NOT ASK FOR. This is the
+     * first thing in the project that transmits, and it does so only on a tap.
+     * The radio gate in Settings still governs whether it may, the duty-cycle
+     * budget still governs whether it can, and both say no by returning a
+     * REASON -- shown under the field rather than swallowed, because a message
+     * that silently did not go is worse than one that visibly did not. */
+    s_thread_root = root;
+    lv_obj_t *bar = lv_obj_create(root);
+    s_compose_bar = bar;
+    lv_obj_set_size(bar, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(bar, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+
+    s_compose = lv_textarea_create(bar);
+    lv_obj_set_flex_grow(s_compose, 1);
+    lv_textarea_set_one_line(s_compose, true);
+    lv_textarea_set_placeholder_text(s_compose, M(M_COMPOSE));
+    lv_textarea_set_max_length(s_compose, MESH_TEXT_MAX - 1);
+    os_input_bind(s_compose);
+
+    lv_obj_t *sb = lv_button_create(bar);
+    lv_obj_set_height(sb, OS_CHIP_H);
+    lv_obj_set_ext_click_area(sb, OS_CHIP_EXT);
+    lv_obj_set_style_radius(sb, OS_CHIP_H / 2, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(sb, lv_color_hex(0x1f6feb), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(sb, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(sb, 16, LV_PART_MAIN);
+    lv_obj_add_event_cb(sb, send_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *sl = lv_label_create(sb);
+    lv_label_set_text(sl, M(M_SEND));
+    lv_obj_set_style_text_color(sl, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_center(sl);
+
+    s_tx_err = lv_label_create(root);
+    lv_label_set_text(s_tx_err, "");
+    lv_label_set_long_mode(s_tx_err, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(s_tx_err, LV_PCT(100));
+    lv_obj_set_style_text_color(s_tx_err, lv_color_hex(0xe8590c), LV_PART_MAIN);
 }
 
 static void conv_open_cb(lv_event_t *e)
