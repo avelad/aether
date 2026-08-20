@@ -291,6 +291,19 @@ static void bubble(lv_obj_t *root, const mesh_hist_t *m)
 
 static lv_obj_t *s_compose, *s_tx_err, *s_thread_root, *s_compose_bar;
 
+/* THE ROOT IS REMEMBERED, NOT DEDUCED.
+ *
+ * Three callbacks used to find the view root by walking up exactly two parents
+ * from the widget that was tapped, and that only works while nobody changes the
+ * nesting. Adding rows to these screens changed it, and the unpin button then
+ * cleaned and redrew into whatever object happened to be two levels up -- which
+ * put a node detail on top of the home screen, reported with a photograph.
+ *
+ * A root that is handed to on_create() does not need to be inferred from the
+ * tree afterwards. */
+static lv_obj_t *s_main_root;      /* the tab screen */
+static lv_obj_t *s_detail_root;    /* the node detail */
+
 static void send_cb(lv_event_t *e)
 {
     (void)e;
@@ -316,8 +329,9 @@ static void send_cb(lv_event_t *e)
                 bubble(s_thread_root, m);
                 break;
             }
-            if (s_compose_bar) lv_obj_move_to_index(s_compose_bar, -1);
-            if (s_tx_err)      lv_obj_move_to_index(s_tx_err, -1);
+            /* And scroll to it: a message you cannot see was, from where the
+             * person is sitting, not sent. */
+            lv_obj_scroll_to_y(s_thread_root, LV_COORD_MAX, LV_ANIM_ON);
         }
         return;
     }
@@ -336,10 +350,28 @@ static void thread_create(lv_obj_t *root)
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
 
+    /* THE MESSAGES SCROLL, THE COMPOSE BAR DOES NOT.
+     *
+     * The bubbles used to go straight into the view root, which does not
+     * scroll: a conversation longer than the screen simply had its older half
+     * off the top with no way to reach it. They go in their own container now,
+     * which takes the leftover height and scrolls vertically, and the compose
+     * bar sits outside it so it stays put and stays reachable however long the
+     * thread gets. */
+    lv_obj_t *feed = lv_obj_create(root);
+    lv_obj_set_width(feed, LV_PCT(100));
+    lv_obj_set_flex_grow(feed, 1);
+    lv_obj_set_style_bg_opa(feed, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(feed, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(feed, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(feed, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(feed, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(feed, LV_DIR_VER);
+
     /* Said once, at the top, where somebody decides what to type — not in a
      * manual and not after they have sent it. */
     if (s_open.dm) {
-        lv_obj_t *c = row_card(root);
+        lv_obj_t *c = row_card(feed);
 
         /* Two completely different sentences, decided by one fact: whether we
          * have this person's public key. The warning stopped being "Meshtastic
@@ -371,17 +403,22 @@ static void thread_create(lv_obj_t *root)
     for (int i = 0; i < mesh_msgs_count(); i++) {
         const mesh_hist_t *m = mesh_msgs_at(i);
         if (!mesh_conv_same(&m->conv, &s_open)) continue;
-        bubble(root, m);
+        bubble(feed, m);
         if (m->from == 0 && m->state == MESH_MSG_UNACKED) {
             /* Why, not just what. "No acknowledgement" is a status; "nobody
              * repeated it" is the thing somebody can act on. */
-            lv_obj_t *l = line(root, M(M_NOACK_WHY), 0x6e7681);
+            lv_obj_t *l = line(feed, M(M_NOACK_WHY), 0x6e7681);
             lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
         }
     }
 
     /* Opening a conversation is what reading it means. */
     mesh_msgs_mark_read(&s_open, now_s());
+
+    /* At the bottom, where the newest message is. A thread that opened at its
+     * oldest message would make somebody scroll past a month to read a reply. */
+    lv_obj_update_layout(feed);
+    lv_obj_scroll_to_y(feed, LV_COORD_MAX, LV_ANIM_OFF);
 
     /* --- writing one -----------------------------------------------------
      *
@@ -391,7 +428,7 @@ static void thread_create(lv_obj_t *root)
      * budget still governs whether it can, and both say no by returning a
      * REASON -- shown under the field rather than swallowed, because a message
      * that silently did not go is worse than one that visibly did not. */
-    s_thread_root = root;
+    s_thread_root = feed;
     lv_obj_t *bar = lv_obj_create(root);
     s_compose_bar = bar;
     lv_obj_set_size(bar, LV_PCT(100), LV_SIZE_CONTENT);
@@ -547,6 +584,28 @@ static void kv(lv_obj_t *c, const char *k, const char *v)
 
 static void node_detail_create(lv_obj_t *root);
 
+/* THE WAY INTO A DIRECT MESSAGE, which the app did not have.
+ *
+ * Conversations, threads and the direct-message warnings were all built, and
+ * the only way to reach a direct thread was for somebody to message US first.
+ * A node detail is where a person already is when they decide to write to
+ * someone, so it is where the button belongs. */
+static void dm_cb(lv_event_t *e)
+{
+    (void)e;
+    const mesh_node_t *n = mesh_nodedb_find(s_node);
+    if (n == NULL) return;
+
+    s_open.dm = true;
+    s_open.channel = 0;
+    s_open.node = s_node;
+
+    static char title[64];
+    conv_title(&s_open, title, sizeof title);
+    const os_view_t v = {.title = title, .on_create = thread_create};
+    os_view_push(&v);
+}
+
 static void fav_cb(lv_event_t *e)
 {
     (void)e;
@@ -557,13 +616,14 @@ static void fav_cb(lv_event_t *e)
     /* Rebuilt rather than patched: pinning moves the node in the list behind
      * this view, and a detail screen showing a state its list disagrees with is
      * the kind of thing nobody notices until it matters. */
-    lv_obj_t *r = lv_obj_get_parent(lv_obj_get_parent(lv_event_get_target(e)));
-    lv_obj_clean(r);
-    node_detail_create(r);
+    if (s_detail_root == NULL) return;
+    lv_obj_clean(s_detail_root);
+    node_detail_create(s_detail_root);
 }
 
 static void node_detail_create(lv_obj_t *root)
 {
+    s_detail_root = root;
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
@@ -617,6 +677,19 @@ static void node_detail_create(lv_obj_t *root)
     char seen[16];
     ago(seen, sizeof seen, n->last_heard_s, now_s());
     kv(c, M(M_SEEN), seen);
+
+    /* Message first: writing to somebody is what a node detail is usually
+     * opened for, and pinning is the housekeeping beside it. */
+    lv_obj_t *mb = lv_button_create(root);
+    lv_obj_set_width(mb, LV_PCT(100));
+    lv_obj_set_height(mb, OS_ROW_MIN);
+    lv_obj_set_style_bg_color(mb, lv_color_hex(0x1f6feb), LV_PART_MAIN);
+    lv_obj_set_style_radius(mb, 10, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(mb, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(mb, dm_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *ml = lv_label_create(mb);
+    lv_label_set_text(ml, M(M_MESSAGE));
+    lv_obj_center(ml);
 
     lv_obj_t *b = lv_button_create(root);
     lv_obj_set_width(b, LV_PCT(100));
@@ -796,7 +869,7 @@ static void search_cb(lv_event_t *e)
 static void sort_cb(lv_event_t *e)
 {
     s_sort = (node_sort_t)(intptr_t)lv_event_get_user_data(e);
-    rebuild(lv_obj_get_parent(lv_obj_get_parent(lv_event_get_target(e))));
+    if (s_main_root) rebuild(s_main_root);
 }
 
 /* The tab chips call tab_cb; these call sort_cb. Same shape, different verb --
@@ -824,7 +897,7 @@ static void tab_cb(lv_event_t *e)
     const int which = (int)(intptr_t)lv_event_get_user_data(e);
     if (which < 0) { s_nodes = true; }
     else           { s_nodes = false; s_tab = which; }
-    rebuild(lv_obj_get_parent(lv_obj_get_parent(lv_event_get_target(e))));
+    if (s_main_root) rebuild(s_main_root);
 }
 
 static void chip(lv_obj_t *bar, const char *text, bool on, int which)
@@ -850,6 +923,7 @@ static void chip(lv_obj_t *bar, const char *text, bool on, int which)
 
 static void rebuild(lv_obj_t *root)
 {
+    s_main_root = root;
     lv_obj_clean(root);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
@@ -928,7 +1002,15 @@ static void on_create(lv_obj_t *root)
     rebuild(root);
 }
 
-static void on_destroy(void) { s_list = NULL; }
+static void on_destroy(void)
+{
+    /* Every pointer this file keeps into the tree, dropped together. A stale
+     * one is how a screen ends up drawn into another screen. */
+    s_list = NULL;
+    s_main_root = s_detail_root = NULL;
+    s_thread_root = s_compose_bar = s_compose = s_tx_err = NULL;
+    s_search_ta = NULL;
+}
 
 static const char *app_name(void) { return M(M_APP); }
 

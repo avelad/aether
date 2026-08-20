@@ -18,6 +18,7 @@
   "M_HOP": "hop",
   "M_HOPS": "hops",
   "M_HOPS_LBL": "Hops",
+  "M_MESSAGE": "Message",
   "M_NEVER": "not introduced yet",
   "M_NOACK_WHY": "Nobody repeated it. It may not have reached anyone.",
   "M_NODES": "Nodes",

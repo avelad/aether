@@ -19,6 +19,7 @@
 #include "mesh_presets.h"
 #include "esp_random.h"
 #include "mesh_router.h"
+#include "os_notify.h"
 #include "os_svc.h"
 
 static const char *TAG = "svc_mesh";
@@ -52,7 +53,20 @@ static bool              s_want_reconfigure;
 static mesh_channel_t s_channels[MESH_CHANNEL_SLOTS];
 static size_t         s_channel_n;
 
-static uint32_t s_heard, s_malformed, s_decoded;
+/* WRITTEN BY THE RADIO TASK, READ BY THE SCREEN, AND DELIBERATELY UNLOCKED.
+ *
+ * These used to be guarded by the same mutex the receive path holds, which made
+ * the Settings screen visibly slow on a busy mesh -- the LVGL task blocked on a
+ * radio -- and set up a deadlock waiting to happen: the UI takes the LVGL lock
+ * and then the mesh lock, while a notification from the receive path takes the
+ * mesh lock and then the LVGL lock. Opposite order, two tasks, one hang.
+ *
+ * There is exactly one writer for each of these and the reader is a display.
+ * The worst a torn read can do is show a counter one behind for one frame. */
+static volatile uint32_t s_heard, s_malformed, s_decoded;
+static volatile int      s_last_rssi_v;
+static volatile float    s_last_snr_v;
+static volatile int64_t  s_last_heard_v;
 static volatile bool s_dirty;
 
 /* THE TRANSMIT QUEUE.
@@ -81,9 +95,6 @@ static uint32_t   s_node_num;
 static uint8_t s_hop_limit;
 static char    s_long_name[MESH_LONG_NAME_MAX];
 static char    s_short_name[MESH_SHORT_NAME_MAX];   /* node list or history changed since the last save */
-static int      s_last_rssi;
-static float    s_last_snr;
-static int64_t  s_last_heard_us;
 
 static void lock(void)   { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
@@ -95,10 +106,9 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
     (void)user;
     mesh_header_t h;
 
-    lock();
-    s_last_rssi = rssi;
-    s_last_snr = snr;
-    s_last_heard_us = esp_timer_get_time();
+    s_last_rssi_v = rssi;
+    s_last_snr_v = snr;
+    s_last_heard_v = esp_timer_get_time();
 
     /* A packet the radio decoded cleanly can still be somebody else's network,
      * or our own coding rate being wrong. Counted apart rather than dropped
@@ -106,11 +116,9 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
      * radio has ever been able to offer. */
     if (!mesh_header_unpack(buf, len, &h)) {
         s_malformed++;
-        unlock();
         return;
     }
     s_heard++;
-    unlock();
 
 
     /* The router decides what this packet is to us -- ours, a repeat, or
@@ -140,11 +148,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
     mesh_msg_t msg;
     const bool decoded = mesh_msg_parse(buf, len, s_channels, s_channel_n,
                                         scratch, sizeof scratch, &msg);
-    if (decoded) {
-        lock();
-        s_decoded++;
-        unlock();
-    }
+    if (decoded) s_decoded++;
 
     ESP_LOGD(TAG, "rx !%08x -> !%08x id %08x ch %02x hop %u/%u%s%s  %ub  "
                   "%d dBm SNR %.1f  %s  %s",
@@ -208,6 +212,32 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
                 .node = dm ? h.from : 0,
             };
             mesh_msgs_add_rx(&conv, h.from, h.id, now_s, hops, text);
+
+            /* THE NOTIFICATION, WHICH THIS PATH WENT WITHOUT.
+             *
+             * The receive path was called complete without it: the app already
+             * read a notification reference and acted on it, and nothing ever
+             * posted one, so the Phase 6 gate line "a message raises a
+             * notification" was simply not met.
+             *
+             * POSTED OUTSIDE EVERY MESH LOCK, and that is not incidental.
+             * os_notify_post_ref() takes the LVGL lock itself, and the screen
+             * takes the LVGL lock and then reads from here -- so holding a mesh
+             * lock across this call is two tasks taking two locks in opposite
+             * orders, which is a hang rather than a slowdown.
+             *
+             * The reference is what the app already expects: 'd' for a direct
+             * message, anything else for a channel. */
+            char who[48], nm[48], ref[16];
+            const mesh_node_t *sender = mesh_nodedb_find(h.from);
+            if (sender != NULL) {
+                snprintf(who, sizeof who, "%s", mesh_nodedb_name(sender, nm, sizeof nm));
+            } else {
+                snprintf(who, sizeof who, "!%08x", (unsigned)h.from);
+            }
+            if (dm) snprintf(ref, sizeof ref, "d%08x", (unsigned)h.from);
+            else    snprintf(ref, sizeof ref, "c%d", conv.channel);
+            os_notify_post_ref("meshtastic", OS_NOTE_INFO, who, text, ref);
             ESP_LOGD(TAG, "   text from !%08x%s: \"%s\"",
                      (unsigned)h.from, dm ? " (direct)" : "", text);
             break;
@@ -529,7 +559,6 @@ void svc_mesh_stats(svc_mesh_stats_t *out)
 {
     if (!out) return;
     memset(out, 0, sizeof *out);
-    lock();
     out->radio = s_radio_name;
     out->configured = s_configured;
     snprintf(out->preset, sizeof out->preset, "%s", s_preset);
@@ -540,9 +569,8 @@ void svc_mesh_stats(svc_mesh_stats_t *out)
     out->tx_power_dbm  = s_radio.tx_power_dbm;
     out->heard         = s_heard;
     out->malformed     = s_malformed;
-    out->last_rssi     = s_last_rssi;
-    out->last_snr      = s_last_snr;
-    out->last_heard_us = s_last_heard_us;
-    unlock();
-    out->airtime_ms = mesh_phy()->airtime_ms();
+    out->last_rssi     = s_last_rssi_v;
+    out->last_snr      = s_last_snr_v;
+    out->last_heard_us = s_last_heard_v;
+    out->airtime_ms    = mesh_phy()->airtime_ms();
 }

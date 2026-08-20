@@ -18,6 +18,7 @@
   "M_HOP": "salto",
   "M_HOPS": "salti",
   "M_HOPS_LBL": "Salti",
+  "M_MESSAGE": "Messaggio",
   "M_NEVER": "non ancora presentato",
   "M_NOACK_WHY": "Nessuno l'ha ripetuto. Potrebbe non essere arrivato a nessuno.",
   "M_NODES": "Nodi",
