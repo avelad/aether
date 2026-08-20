@@ -126,6 +126,16 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
     }
     s_heard++;
 
+    /* The same sixteen bytes, arriving -- comparing the two is what found
+     * the relay_node byte. */
+    {
+        char hex[64];
+        for (int i = 0; i < 16 && i < (int)len; i++)
+            snprintf(hex + i * 3, sizeof hex - i * 3, "%02x ", buf[i]);
+        ESP_LOGD(TAG, "   RX hdr [%s] from=!%08x ch=%02x hop=%u/%u",
+                 hex, (unsigned)h.from, h.channel, h.hop_limit, h.hop_start);
+    }
+
 
     /* The router decides what this packet is to us -- ours, a repeat, or
      * something to relay. Relaying is not wired up yet; nothing transmits in
@@ -449,6 +459,21 @@ static void tx_one(const txq_item_t *it)
     h.hop_limit = s_hop_limit;
     h.hop_start = s_hop_limit;
 
+    /* RELAY_NODE: THE ONE BYTE OURS DID NOT SET.
+     *
+     * Comparing sixteen transmitted header bytes against three captured off the
+     * air, everything matched -- broadcast address, channel hash 0x20, the
+     * flags byte decoding to the right hop counts -- except byte 15. Every real
+     * packet carried a non-zero value there and every one of ours carried zero.
+     *
+     * It is the low byte of whoever put this hop on the air, which for a packet
+     * we originate is ours. Zero means "unset", and a stock node reading that
+     * has nothing to route by. This is the only difference between our packets
+     * and the mesh's, so it is the first thing to correct -- whether it is the
+     * whole reason the T-Deck stayed silent is a question the next test
+     * answers, not this comment. */
+    h.relay_node = (uint8_t)(s_node_num & 0xFFu);
+
     uint8_t payload[MESH_MAX_PAYLOAD_LEN];
     mesh_data_t d;
     memset(&d, 0, sizeof d);
@@ -496,6 +521,17 @@ static void tx_one(const txq_item_t *it)
     ESP_LOGI(TAG, "tx %s id %08x to !%08x, %ub  %s",
              it->nodeinfo ? "nodeinfo" : "text", (unsigned)it->id,
              (unsigned)h.to, (unsigned)n, ok ? "sent" : "REFUSED");
+
+    /* The header we actually put on the air, beside the one
+     * field that decides whether anybody can decrypt it. A stock node ignores
+     * a packet whose channel hash it does not hold, and silence is what that
+     * looks like from here. */
+    {
+        char hex[64];
+        for (int i = 0; i < 16; i++) snprintf(hex + i * 3, sizeof hex - i * 3, "%02x ", frame[i]);
+        ESP_LOGD(TAG, "   hdr [%s] from=!%08x ch=%02x hop=%u/%u",
+                 hex, (unsigned)s_node_num, ch->hash, h.hop_limit, h.hop_start);
+    }
 
     /* The router must know what we sent, or our own packet coming back through
      * a relaying neighbour looks like somebody else's and gets shown twice. */
