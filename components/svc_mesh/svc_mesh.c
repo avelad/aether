@@ -82,6 +82,8 @@ typedef struct {
     uint32_t    id;
     char        text[MESH_TEXT_MAX];
     bool        nodeinfo;      /* an announcement rather than a text message */
+    uint32_t    to;            /* 0 = broadcast */
+    bool        want_response; /* "and tell me who YOU are" */
 } txq_item_t;
 
 static txq_item_t s_txq[TXQ_SLOTS];
@@ -95,6 +97,10 @@ static uint32_t   s_node_num;
 static uint8_t s_hop_limit;
 static char    s_long_name[MESH_LONG_NAME_MAX];
 static char    s_short_name[MESH_SHORT_NAME_MAX];   /* node list or history changed since the last save */
+
+/* Defined with the rest of the transmit path further down; the receive path
+ * needs it to answer a "who are you". */
+static svc_mesh_tx_t txq_push(const txq_item_t *it);
 
 static void lock(void)   { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
@@ -178,6 +184,20 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
             mesh_user_t u;
             if (mesh_user_decode(msg.data.payload, msg.data.payload_len, &u)) {
                 mesh_nodedb_set_user(h.from, u.long_name, u.short_name, u.hw_model);
+
+                /* ANSWERING IS HALF THE MECHANISM. A node that asks who we are
+                 * and gets nothing back keeps us as "!a0e1c2ca" for ever, and
+                 * we would be the badly-behaved node on somebody else's screen.
+                 * Addressed back to the asker rather than broadcast: they are
+                 * the one who wants it. */
+                if (msg.data.want_response) {
+                    txq_item_t reply;
+                    memset(&reply, 0, sizeof reply);
+                    reply.nodeinfo = true;
+                    reply.to = h.from;
+                    reply.id = esp_random();
+                    txq_push(&reply);
+                }
                 ESP_LOGD(TAG, "   node !%08x is \"%s\" (%s)",
                          (unsigned)h.from, u.long_name, u.short_name);
             }
@@ -409,7 +429,10 @@ static void tx_one(const txq_item_t *it)
         d.portnum = MESH_PORT_NODEINFO;
         d.payload = payload;
         d.payload_len = w.len;
-        h.to = MESH_NODE_BROADCAST;
+        /* want_response is the whole mechanism: there is no request packet in
+         * this protocol, only "here is mine, now yours". */
+        d.want_response = it->want_response;
+        h.to = it->to ? it->to : MESH_NODE_BROADCAST;
         h.want_ack = false;
     } else {
         d.portnum = MESH_PORT_TEXT_MESSAGE;
@@ -478,6 +501,17 @@ svc_mesh_tx_t svc_mesh_announce(void)
     txq_item_t it;
     memset(&it, 0, sizeof it);
     it.nodeinfo = true;
+    it.id = esp_random();
+    return txq_push(&it);
+}
+
+svc_mesh_tx_t svc_mesh_request_nodeinfo(uint32_t node)
+{
+    txq_item_t it;
+    memset(&it, 0, sizeof it);
+    it.nodeinfo = true;
+    it.want_response = true;
+    it.to = node;
     it.id = esp_random();
     return txq_push(&it);
 }

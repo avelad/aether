@@ -33,6 +33,7 @@
 #include <time.h>
 
 #include "os_input.h"
+#include "os_modal.h"
 #include "svc_mesh.h"
 #include "os_time.h"
 
@@ -204,6 +205,49 @@ static void clock_text(char *out, size_t cap, uint32_t when_s)
     }
 }
 
+static void bubble_long_cb(lv_event_t *e);
+
+/* NAMES ARRIVE AFTER THE MESSAGES DO.
+ *
+ * A channel message is drawn the moment it lands, and at that point its sender
+ * is usually still "!56852932" -- their NODEINFO comes minutes or hours later,
+ * or when somebody presses "ask who this is". Rebuilding the thread to pick the
+ * name up would throw away the scroll position and the keyboard, so the sender
+ * labels are remembered instead and repainted in place.
+ *
+ * Bounded, and the bound is the screen: a thread deeper than this has its older
+ * labels off the top where nobody is reading them. */
+#define SENDER_LABELS 24
+
+static struct { lv_obj_t *label; uint32_t node; uint32_t when; } s_senders[SENDER_LABELS];
+static int         s_sender_n;
+static lv_timer_t *s_sender_timer;
+
+static void sender_text(char *out, size_t cap, uint32_t num, uint32_t when)
+{
+    char nm[48], clock[16];
+    clock_text(clock, sizeof clock, when);
+    const mesh_node_t *n = mesh_nodedb_find(num);
+    if (n != NULL && (n->long_name[0] || n->short_name[0])) {
+        snprintf(out, cap, "%s · %s", mesh_nodedb_name(n, nm, sizeof nm), clock);
+    } else {
+        snprintf(out, cap, "!%08x · %s", (unsigned)num, clock);
+    }
+}
+
+static void senders_tick(lv_timer_t *t)
+{
+    (void)t;
+    for (int i = 0; i < s_sender_n; i++) {
+        if (s_senders[i].label == NULL) continue;
+        char want[80];
+        sender_text(want, sizeof want, s_senders[i].node, s_senders[i].when);
+        if (strcmp(lv_label_get_text(s_senders[i].label), want) != 0) {
+            lv_label_set_text(s_senders[i].label, want);
+        }
+    }
+}
+
 static void bubble(lv_obj_t *root, const mesh_hist_t *m)
 {
     const bool mine = (m->from == 0);
@@ -234,15 +278,16 @@ static void bubble(lv_obj_t *root, const mesh_hist_t *m)
     clock_text(when, sizeof when, m->time_s);
 
     if (!mine && !s_open.dm) {
-        const mesh_node_t *n = mesh_nodedb_find(m->from);
-        char nm[48], who[80];
-        if (n != NULL) {
-            snprintf(who, sizeof who, "%s · %s", mesh_nodedb_name(n, nm, sizeof nm), when);
-        } else {
-            snprintf(who, sizeof who, "!%08x · %s", (unsigned)m->from, when);
-        }
+        char who[80];
+        sender_text(who, sizeof who, m->from, m->time_s);
         lv_obj_t *l = line(row, who, 0x6e7681);
         lv_obj_set_width(l, LV_SIZE_CONTENT);
+        if (s_sender_n < SENDER_LABELS) {
+            s_senders[s_sender_n].label = l;
+            s_senders[s_sender_n].node = m->from;
+            s_senders[s_sender_n].when = m->time_s;
+            s_sender_n++;
+        }
     } else if (mine || s_open.dm) {
         /* Ours, or a direct where the name is already the title: the clock is
          * still the useful half. */
@@ -251,6 +296,13 @@ static void bubble(lv_obj_t *root, const mesh_hist_t *m)
     }
 
     lv_obj_t *b = lv_obj_create(row);
+    /* The sender travels with the bubble, so a long press knows whose it was
+     * without the handler having to find the message again. */
+    if (!mine && !s_open.dm) {
+        lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(b, bubble_long_cb, LV_EVENT_LONG_PRESSED,
+                            (void *)(uintptr_t)m->from);
+    }
     lv_obj_set_width(b, LV_PCT(78));
     lv_obj_set_height(b, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_color(b, lv_color_hex(mine ? 0x1f6feb : 0x161b22), LV_PART_MAIN);
@@ -352,7 +404,26 @@ static void thread_kb_cb(int32_t height)
     if (s_thread_root == NULL) return;
     lv_obj_t *root = lv_obj_get_parent(s_thread_root);
     if (root == NULL) return;
-    lv_obj_set_style_pad_bottom(root, 10 + height, LV_PART_MAIN);
+
+    /* PAD BY THE OVERLAP, NOT BY THE KEYBOARD.
+     *
+     * The first version padded by the keyboard's full height, which left a
+     * visible band of nothing between the input and the keys -- the root
+     * already ends above the bottom of the screen, so most of that padding was
+     * clearing space that was never covered.
+     *
+     * What is wanted is the part of the root the keyboard actually sits on top
+     * of: its bottom edge in screen coordinates, minus where the keyboard
+     * starts. Anything at or below zero means it does not reach us. */
+    int32_t pad = 0;
+    if (height > 0) {
+        lv_area_t a;
+        lv_obj_get_coords(root, &a);
+        const int32_t kb_top = lv_display_get_vertical_resolution(NULL) - height;
+        pad = a.y2 - kb_top;
+        if (pad < 0) pad = 0;
+    }
+    lv_obj_set_style_pad_bottom(root, 10 + pad, LV_PART_MAIN);
     lv_obj_update_layout(root);
     lv_obj_scroll_to_y(s_thread_root, LV_COORD_MAX, LV_ANIM_OFF);
 }
@@ -361,12 +432,15 @@ static void thread_gone(lv_event_t *e)
 {
     (void)e;
     os_input_set_kb_cb(NULL);       /* the screen is going; stop calling it */
+    if (s_sender_timer) { lv_timer_delete(s_sender_timer); s_sender_timer = NULL; }
+    s_sender_n = 0;
     s_thread_root = s_compose_bar = s_compose = s_tx_err = NULL;
 }
 
 static void thread_create(lv_obj_t *root)
 {
     lv_obj_add_event_cb(root, thread_gone, LV_EVENT_DELETE, NULL);
+    s_sender_n = 0;
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
@@ -467,6 +541,9 @@ static void thread_create(lv_obj_t *root)
     lv_obj_update_layout(feed);
     lv_obj_scroll_to_y(feed, LV_COORD_MAX, LV_ANIM_OFF);
     os_input_set_kb_cb(thread_kb_cb);
+    /* Three seconds: a name that appears is not urgent, and a timer that runs
+     * more often than the screen changes is just work. */
+    s_sender_timer = lv_timer_create(senders_tick, 3000, NULL);
 
     /* --- writing one -----------------------------------------------------
      *
@@ -638,6 +715,82 @@ static void node_detail_create(lv_obj_t *root);
  * the only way to reach a direct thread was for somebody to message US first.
  * A node detail is where a person already is when they decide to write to
  * someone, so it is where the button belongs. */
+static void node_open(uint32_t num);
+static void dm_cb(lv_event_t *e);
+
+/* --- long press on a message -------------------------------------------
+ *
+ * A channel is where you meet somebody you have never spoken to: their name
+ * appears above a message and there is nothing to do with it. Holding the
+ * message is the natural reach -- the sender is already under the thumb -- and
+ * it opens the two things anybody wants at that moment.
+ *
+ * Only on a channel. In a direct conversation there is one other person and
+ * their detail is one tap up in the title. */
+static uint32_t s_press_node;
+
+static void press_info_cb(lv_event_t *e)
+{
+    (void)e;
+    os_modal_close();
+    node_open(s_press_node);
+}
+
+static void press_dm_cb(lv_event_t *e)
+{
+    (void)e;
+    os_modal_close();
+    s_node = s_press_node;
+    dm_cb(NULL);
+}
+
+static void bubble_long_cb(lv_event_t *e)
+{
+    const uint32_t num = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    if (num == 0 || s_open.dm) return;
+    s_press_node = num;
+
+    lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
+
+    char nm[48], title[64];
+    const mesh_node_t *n = mesh_nodedb_find(num);
+    if (n != NULL) snprintf(title, sizeof title, "%s", mesh_nodedb_name(n, nm, sizeof nm));
+    else           snprintf(title, sizeof title, "!%08x", (unsigned)num);
+
+    lv_obj_t *h = lv_label_create(card);
+    lv_label_set_text(h, title);
+    lv_obj_set_style_text_color(h, lv_color_hex(0x6b7480), LV_PART_MAIN);
+    lv_obj_set_style_align(h, LV_ALIGN_CENTER, LV_PART_MAIN);
+
+    const struct { const char *t; lv_event_cb_t cb; uint32_t bg; } ROWS[] = {
+        { M(M_NODEINFO), press_info_cb, 0x21262d },
+        { M(M_DMTO),     press_dm_cb,   0x1f6feb },
+    };
+    for (unsigned i = 0; i < 2; i++) {
+        lv_obj_t *b = lv_button_create(card);
+        lv_obj_set_width(b, LV_PCT(100));
+        lv_obj_set_height(b, OS_ROW_MIN);
+        lv_obj_set_style_bg_color(b, lv_color_hex(ROWS[i].bg), LV_PART_MAIN);
+        lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(b, ROWS[i].cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *l = lv_label_create(b);
+        lv_label_set_text(l, ROWS[i].t);
+        lv_obj_center(l);
+    }
+}
+
+static void whois_cb(lv_event_t *e)
+{
+    lv_obj_t *btn = lv_event_get_target(e);
+    lv_obj_t *l = lv_obj_get_child(btn, 0);
+    if (svc_mesh_request_nodeinfo(s_node) == SVC_MESH_TX_OK && l != NULL) {
+        /* Answered on the button, where the eye already is. The name arrives
+         * when it arrives -- usually seconds, and the list updates itself. */
+        lv_label_set_text(l, M(M_ASKED));
+    }
+}
+
 static void dm_cb(lv_event_t *e)
 {
     (void)e;
@@ -683,8 +836,20 @@ static void node_detail_create(lv_obj_t *root)
 
     char v[80], id[16];
     snprintf(id, sizeof id, "!%08x", (unsigned)n->num);
+    /* BOTH NAMES, AND UNDER THEIR OWN LABELS.
+     *
+     * The long name was never shown at all, and the short one was drawn under
+     * M_APP -- which is the string "Meshtastic". A node called ADAN appeared as
+     * "Meshtastic: ADAN". Both names travel over the air and both are what
+     * somebody reads against another device's screen, so both get a row.
+     *
+     * Said missing rather than left out: a node that has not introduced itself
+     * is a different thing from one whose name we forgot to draw, and the
+     * button below is what does something about it. */
+    if (n->long_name[0])  kv(c, M(M_LONGNAME), n->long_name);
+    else                  kv(c, M(M_LONGNAME), M(M_NONAME));
+    if (n->short_name[0]) kv(c, M(M_SHORTNAME), n->short_name);
     kv(c, "ID", id);
-    if (n->short_name[0]) kv(c, M(M_APP), n->short_name);
     if (n->hw_model[0])   kv(c, "Hardware", n->hw_model);
 
     char hops[32];
@@ -726,6 +891,21 @@ static void node_detail_create(lv_obj_t *root)
     ago(seen, sizeof seen, n->last_heard_s, now_s());
     kv(c, M(M_SEEN), seen);
 
+    /* Only worth offering when we do not already know. One transmission for a
+     * name, against hours of waiting for their own periodic broadcast. */
+    if (n->long_name[0] == '\0' && n->short_name[0] == '\0') {
+        lv_obj_t *wb = lv_button_create(root);
+        lv_obj_set_width(wb, LV_PCT(100));
+        lv_obj_set_height(wb, OS_ROW_MIN);
+        lv_obj_set_style_bg_color(wb, lv_color_hex(0x1f3b63), LV_PART_MAIN);
+        lv_obj_set_style_radius(wb, 10, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(wb, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(wb, whois_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *wl = lv_label_create(wb);
+        lv_label_set_text(wl, M(M_WHOIS));
+        lv_obj_center(wl);
+    }
+
     /* Message first: writing to somebody is what a node detail is usually
      * opened for, and pinning is the housekeeping beside it. */
     lv_obj_t *mb = lv_button_create(root);
@@ -753,18 +933,26 @@ static void node_detail_create(lv_obj_t *root)
     lv_label_set_long_mode(why, LV_LABEL_LONG_WRAP);
 }
 
-static void node_open_cb(lv_event_t *e)
+/* Pushing a node detail, in one place. The row, the map's card and a long
+ * press on a message all want the same thing. */
+static void node_open(uint32_t num)
 {
-    const int index = (int)(intptr_t)lv_event_get_user_data(e);
-    const mesh_node_t *n = mesh_nodedb_at(index);
+    const mesh_node_t *n = mesh_nodedb_find(num);
     if (n == NULL) return;
-    s_node = n->num;
+    s_node = num;
 
     static char title[64];
     char nm[48];
     snprintf(title, sizeof title, "%s", mesh_nodedb_name(n, nm, sizeof nm));
     const os_view_t v = {.title = title, .on_create = node_detail_create};
     os_view_push(&v);
+}
+
+static void node_open_cb(lv_event_t *e)
+{
+    const int index = (int)(intptr_t)lv_event_get_user_data(e);
+    const mesh_node_t *n = mesh_nodedb_at(index);
+    if (n != NULL) node_open(n->num);
 }
 
 /* --- searching and sorting the node list ----------------------------------

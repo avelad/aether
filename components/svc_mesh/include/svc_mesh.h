@@ -92,6 +92,18 @@ svc_mesh_tx_t svc_mesh_send_text(const mesh_conv_t *conv, const char *text);
  * is what makes us appear on everybody else's screen. */
 svc_mesh_tx_t svc_mesh_announce(void);
 
+/* Ask one node who it is.
+ *
+ * Meshtastic has no "request" packet: you send YOUR NodeInfo with
+ * want_response set, and a well-behaved node answers with its own. So this
+ * costs one transmission and usually earns a name back within seconds --
+ * against the hours of waiting for the node's own periodic broadcast, which is
+ * why two thirds of a fresh node list reads "!49b66db0".
+ *
+ * `node` of MESH_NODE_BROADCAST asks everybody in earshot, which fills a list
+ * fast and is a lot of other people's airtime. Offered, not done by itself. */
+svc_mesh_tx_t svc_mesh_request_nodeinfo(uint32_t node);
+
 #ifdef __cplusplus
 }
 #endif

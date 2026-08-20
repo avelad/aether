@@ -31,6 +31,7 @@
 #include "svc_scan.h"
 #include "board.h"
 #include "mesh_config.h"
+#include "esp_random.h"
 #include "svc_mesh.h"
 #include "esp_timer.h"
 #include "mesh_position.h"
@@ -1156,6 +1157,174 @@ static void chan_open_cb(lv_event_t *e)
     os_view_push(&v);
 }
 
+/* --- the channel editor ----------------------------------------------------
+ *
+ * WHY THIS DID NOT EXIST. Channels could only arrive by scanning somebody
+ * else's share QR, which is fine for joining a group that already exists and no
+ * use at all for starting one -- or for typing in a channel a friend read out
+ * over the air. The detail screen was read-only.
+ *
+ * THE NAME IS THE HARD PART, and the note says so on screen: Meshtastic derives
+ * the channel hash from the name, so "Granada" and "granada" are two different
+ * channels that will never hear each other. Nothing here can check that for
+ * somebody; the most it can do is say it plainly before they type. */
+static int        s_ce_slot;
+static lv_obj_t  *s_ce_name;
+static chan_kind_t s_ce_kind;
+static lv_obj_t  *s_ce_chips[3];
+
+static void ce_paint(void)
+{
+    static const chan_kind_t K[3] = { CHAN_PUBLIC, CHAN_PRIVATE, CHAN_CLEAR };
+    for (int i = 0; i < 3; i++) {
+        if (!s_ce_chips[i]) continue;
+        lv_obj_set_style_bg_color(s_ce_chips[i],
+            lv_color_hex(s_ce_kind == K[i] ? 0x1f6feb : 0x21262d), LV_PART_MAIN);
+    }
+}
+
+static void ce_kind_cb(lv_event_t *e)
+{
+    s_ce_kind = (chan_kind_t)(intptr_t)lv_event_get_user_data(e);
+    ce_paint();
+}
+
+static void ce_save_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_ce_slot < 0 || s_ce_slot >= MESH_CHANNEL_SLOTS) return;
+    mesh_channel_t *ch = &s_mesh_cfg.channels[s_ce_slot];
+
+    const char *nm = s_ce_name ? lv_textarea_get_text(s_ce_name) : "";
+    snprintf(ch->name, sizeof ch->name, "%s", nm ? nm : "");
+
+    switch (s_ce_kind) {
+    case CHAN_PUBLIC:
+        /* Length 1 is an INDEX into the published key, not a key. Index 1 is
+         * the one every stock node ships with. */
+        ch->psk[0] = 1;
+        ch->psk_len = 1;
+        break;
+    case CHAN_CLEAR:
+        ch->psk_len = 0;
+        break;
+    default: {
+        /* A key only this device knows until somebody shares it. Generated
+         * here rather than typed: a key a person can remember is a key an
+         * attacker can guess. */
+        for (size_t i = 0; i < 32; i += 4) {
+            const uint32_t r = esp_random();
+            memcpy(&ch->psk[i], &r, 4);
+        }
+        ch->psk_len = 32;
+        break;
+    }
+    }
+    ch->enabled = true;
+
+    /* The hash and the derived key come from the name and the preset, so they
+     * have to be recomputed before anything is saved or transmitted. */
+    mesh_config_reprepare(&s_mesh_cfg);
+    mesh_config_save(&s_mesh_cfg);
+    svc_mesh_reconfigure();
+    os_view_pop();
+}
+
+static void ce_delete_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_ce_slot <= 0 || s_ce_slot >= MESH_CHANNEL_SLOTS) return;   /* never slot 0 */
+    memset(&s_mesh_cfg.channels[s_ce_slot], 0, sizeof(mesh_channel_t));
+    mesh_config_reprepare(&s_mesh_cfg);
+    mesh_config_save(&s_mesh_cfg);
+    svc_mesh_reconfigure();
+    os_view_pop();
+}
+
+static lv_obj_t *ce_chip(lv_obj_t *bar, const char *text, chan_kind_t k)
+{
+    lv_obj_t *b = lv_button_create(bar);
+    lv_obj_set_flex_grow(b, 1);
+    lv_obj_set_height(b, OS_CHIP_H);
+    lv_obj_set_style_radius(b, OS_CHIP_H / 2, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, ce_kind_cb, LV_EVENT_CLICKED, (void *)(intptr_t)k);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);
+    lv_obj_center(l);
+    return b;
+}
+
+static void chan_edit_create(lv_obj_t *root)
+{
+    lv_obj_t *c = settings_detail_root(root);
+    const mesh_channel_t *ch = &s_mesh_cfg.channels[s_ce_slot];
+
+    char slot[24];
+    snprintf(slot, sizeof slot, "%d", s_ce_slot);
+    settings_info_row(c, settings_d(D_MESH_CHAN_SLOT), slot);
+
+    lv_obj_t *nr = settings_stacked(c, settings_d(D_MESH_CHAN_NAME));
+    s_ce_name = lv_textarea_create(nr);
+    lv_obj_set_width(s_ce_name, LV_PCT(100));
+    lv_textarea_set_one_line(s_ce_name, true);
+    lv_textarea_set_max_length(s_ce_name, MESH_CHANNEL_NAME_MAX - 1);
+    lv_textarea_set_text(s_ce_name, ch->name);
+    os_input_bind(s_ce_name);
+
+    lv_obj_t *kb = lv_obj_create(c);
+    lv_obj_set_size(kb, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(kb, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(kb, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(kb, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(kb, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(kb, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(kb, LV_FLEX_FLOW_ROW);
+    lv_obj_remove_flag(kb, LV_OBJ_FLAG_SCROLLABLE);
+    s_ce_chips[0] = ce_chip(kb, settings_d(D_MESH_CHAN_PUBLIC),  CHAN_PUBLIC);
+    s_ce_chips[1] = ce_chip(kb, settings_d(D_MESH_CHAN_PRIVATE), CHAN_PRIVATE);
+    s_ce_chips[2] = ce_chip(kb, settings_d(D_MESH_CHAN_CLEAR),   CHAN_CLEAR);
+    ce_paint();
+
+    settings_hint(c, settings_d(D_MESH_CHAN_NEW_NOTE));
+
+    lv_obj_t *sv = lv_button_create(c);
+    lv_obj_set_width(sv, LV_PCT(100));
+    lv_obj_set_height(sv, OS_ROW_MIN);
+    lv_obj_set_style_bg_color(sv, lv_color_hex(0x1f6feb), LV_PART_MAIN);
+    lv_obj_set_style_radius(sv, 10, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(sv, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(sv, ce_save_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_center(lv_label_create(sv));
+    lv_label_set_text(lv_obj_get_child(sv, 0), settings_d(D_MESH_CHAN_SAVE));
+
+    /* Slot 0 is the primary: every node has one and a message from a stranger
+     * lands on it, so it is emptied by a factory reset and not by a button. */
+    if (s_ce_slot > 0 && chan_kind(ch) != CHAN_EMPTY) {
+        lv_obj_t *dl = lv_button_create(c);
+        lv_obj_set_width(dl, LV_PCT(100));
+        lv_obj_set_height(dl, OS_ROW_MIN);
+        lv_obj_set_style_bg_color(dl, lv_color_hex(0x5a1e1e), LV_PART_MAIN);
+        lv_obj_set_style_radius(dl, 10, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(dl, 0, LV_PART_MAIN);
+        lv_obj_set_style_margin_top(dl, 8, LV_PART_MAIN);
+        lv_obj_add_event_cb(dl, ce_delete_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_center(lv_label_create(dl));
+        lv_label_set_text(lv_obj_get_child(dl, 0), settings_d(D_MESH_CHAN_DELETE));
+    }
+}
+
+static void chan_edit_open(lv_event_t *e)
+{
+    s_ce_slot = (int)(intptr_t)lv_event_get_user_data(e);
+    s_ce_kind = chan_kind(&s_mesh_cfg.channels[s_ce_slot]);
+    if (s_ce_kind == CHAN_EMPTY) s_ce_kind = CHAN_PUBLIC;   /* the usual answer */
+    const os_view_t v = {.title = settings_d(D_MESH_CHAN_NEW),
+                         .on_create = chan_edit_create};
+    os_view_push(&v);
+}
+
 static void chan_list_create(lv_obj_t *root)
 {
     lv_obj_t *c = settings_detail_root(root);
@@ -1181,9 +1350,13 @@ static void chan_list_create(lv_obj_t *root)
             lv_label_set_text(v, chan_kind_text(k));
         }
         lv_obj_set_style_text_color(v, lv_color_hex(chan_kind_colour(k)), LV_PART_MAIN);
+        lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
         if (k != CHAN_EMPTY) {
-            lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
             lv_obj_add_event_cb(r, chan_open_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        } else {
+            /* An empty slot is the "add" button. A separate one would have to
+             * pick the slot itself, and the slot is the thing being chosen. */
+            lv_obj_add_event_cb(r, chan_edit_open, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         }
     }
 }
