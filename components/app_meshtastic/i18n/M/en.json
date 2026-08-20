@@ -39,6 +39,7 @@
   "M_SEEN": "Heard",
   "M_SEND": "Send",
   "M_SENDING": "sending",
+  "M_SENT": "Sent",
   "M_SHORTNAME": "Short name",
   "M_SIGNAL": "Signal",
   "M_SORT_HOPS": "Hops",

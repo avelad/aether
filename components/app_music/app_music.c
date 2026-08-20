@@ -1202,6 +1202,35 @@ static void ui_tick(lv_timer_t *t)
                       s_repeat == REP_ONE ? LV_SYMBOL_LOOP "1" : LV_SYMBOL_LOOP);
 }
 
+static void now_playing(lv_obj_t *root);
+static void now_playing_destroy(void);
+
+static void nowplaying_cb(lv_event_t *e)
+{
+    (void)e;
+    pl_lock();
+    const int ti = cur_track();
+    pl_unlock();
+    if (ti < 0) return;
+
+    static os_view_t v;
+    v.title = disp_title(&s_pl[ti]);
+    v.on_create = now_playing;
+    v.on_destroy = now_playing_destroy;
+    os_view_push(&v);
+}
+
+static void stop_cb(lv_event_t *e)
+{
+    (void)e;
+    s_stop_req = true;
+    s_state = PL_STOPPED;
+    /* Back to the list: the screen this button is on is about a track that is
+     * no longer playing, and leaving somebody looking at it would be the same
+     * confusion the bar below is meant to remove. */
+    os_view_pop();
+}
+
 static void playpause_cb(lv_event_t *e)
 {
     (void)e;
@@ -1412,10 +1441,18 @@ static void now_playing(lv_obj_t *root)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(ctl, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(ctl, LV_OBJ_FLAG_CLICKABLE);
-    /* No stop button: pause now hands the codec channel back (see pause_gate),
-     * so the two did the same thing under different names. No volume slider
-     * either -- the control centre owns volume for the whole system, and having
-     * it in two places is two places to disagree. */
+    /* STOP IS NOT PAUSE, once the browser has a way back here.
+     *
+     * The note that used to sit here said a stop button would duplicate pause,
+     * because pause already hands the codec channel back. That was true while
+     * "now playing" could only be reached by starting a track: there was no
+     * state to leave. There is now -- the browser shows a bar while something
+     * is loaded -- and stop is what makes that bar go away. Pause keeps your
+     * place; stop says you are done.
+     *
+     * Still no volume slider: the control centre owns volume for the whole
+     * system, and having it in two places is two places to disagree. */
+    round_btn(ctl, LV_SYMBOL_STOP, 44, 0x161b22, stop_cb);
     round_btn(ctl, "-10", 44, 0x161b22, back10_cb);
     s_prevbtn = round_btn(ctl, LV_SYMBOL_PREV, 52, 0x21262d, prev_cb);
     s_playbtn = round_btn(ctl, LV_SYMBOL_PAUSE, 72, 0x1f6feb, playpause_cb);
@@ -1620,6 +1657,43 @@ static void on_create(lv_obj_t *root)
     lv_label_set_long_mode(s_path_lbl, LV_LABEL_LONG_DOT);
     lv_obj_set_flex_grow(s_path_lbl, 1);
     lv_obj_set_style_text_color(s_path_lbl, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
+
+    /* A WAY BACK TO WHAT IS PLAYING.
+     *
+     * Starting a track pushes the now-playing view; pressing Back returns to
+     * the list and the music keeps going -- which is right -- but there was
+     * then no way to reach it again short of restarting the track from the
+     * beginning. A bar at the top of the list, only while something is loaded,
+     * and it disappears on Stop. */
+    if (s_state != PL_STOPPED) {
+        pl_lock();
+        const int ti = cur_track();
+        track_t cur;
+        const bool have = (ti >= 0);
+        if (have) cur = s_pl[ti];
+        pl_unlock();
+
+        if (have) {
+            lv_obj_t *np = lv_button_create(root);
+            lv_obj_set_width(np, LV_PCT(100));
+            lv_obj_set_height(np, OS_ROW_MIN);
+            lv_obj_set_style_bg_color(np, lv_color_hex(0x1f3b63), LV_PART_MAIN);
+            lv_obj_set_style_radius(np, 10, LV_PART_MAIN);
+            lv_obj_set_style_shadow_width(np, 0, LV_PART_MAIN);
+            lv_obj_set_style_pad_hor(np, 12, LV_PART_MAIN);
+            lv_obj_add_event_cb(np, nowplaying_cb, LV_EVENT_CLICKED, NULL);
+
+            char head[96];
+            snprintf(head, sizeof head, "%s  %s  ·  %s",
+                     s_state == PL_PLAYING ? LV_SYMBOL_VOLUME_MAX : LV_SYMBOL_PAUSE,
+                     T(M_NOWPLAYING), disp_title(&cur));
+            lv_obj_t *hl = lv_label_create(np);
+            lv_label_set_text(hl, head);
+            lv_label_set_long_mode(hl, LV_LABEL_LONG_DOT);
+            lv_obj_set_width(hl, LV_PCT(100));
+            lv_obj_center(hl);
+        }
+    }
 
     s_list = os_list_create(root);
 

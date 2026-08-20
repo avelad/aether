@@ -536,6 +536,25 @@ static void tx_one(const txq_item_t *it)
     /* The router must know what we sent, or our own packet coming back through
      * a relaying neighbour looks like somebody else's and gets shown twice. */
     if (ok) mesh_router_sent(&s_router, &h);
+
+    /* OUT OF "SENDING", BECAUSE NOTHING EVER TOOK IT OUT.
+     *
+     * A broadcast is not acknowledged by anybody -- that is what broadcast
+     * means -- so a channel message sat in MESH_MSG_SENDING for ever waiting
+     * for something that was never coming. Now that board_lora_send() waits for
+     * TX_DONE, its true return means the packet left the antenna, and that is
+     * the most anyone can honestly say about a broadcast. The thread labels it
+     * "sent" rather than "delivered": one is a fact about our radio, the other
+     * a claim about somebody else's.
+     *
+     * A DIRECT MESSAGE IS LEFT ALONE. It asked for an ack and deserves to show
+     * as unacknowledged until one arrives -- claiming otherwise here would make
+     * the acknowledgement model decorative. Wiring the routing ack is the next
+     * piece of work, not something to paper over. */
+    if (ok && !it->nodeinfo && h.to == MESH_NODE_BROADCAST) {
+        mesh_msgs_ack(it->id);
+        s_dirty = true;
+    }
 }
 
 static svc_mesh_tx_t txq_push(const txq_item_t *it)

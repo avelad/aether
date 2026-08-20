@@ -554,11 +554,17 @@ extern "C" bool board_audio_ready(void)
 
 /* ---- speaker playback ---- */
 
+/* Whether the DAC path is already powered and settled. See below. */
+#if BOARD_IS_BASE
+static bool s_play_open;
+#endif
+
 extern "C" bool board_audio_play_start(uint32_t sample_rate)
 {
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
     if (!d.chip().es8311) return false;
+    const bool cold = !s_play_open;
     /* The driver brings the codec up at 256x / 44.1k / 16-bit; retune the
      * clock for this track, then open the channel. */
     if (!d.chip().es8311->SetClockReconfig(256, sample_rate)) return false;
@@ -570,7 +576,24 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
      * default. Cheap, and it removes a way for the device to go quiet that
      * nobody would think to look for. */
     d.chip().es8311->SetDacVolume(s_volume_reg);
-    return d.chip().es8311->SetI2sChannelEnable(true);
+    if (!d.chip().es8311->SetI2sChannelEnable(true)) return false;
+
+    /* LET VMID CHARGE BEFORE THE FIRST SAMPLE.
+     *
+     * SetEs8311OperatingMode(kPlayback) brings the analog side up with
+     * Vmid::kStartUpVmidNormalSpeedCharge -- a reference capacitor that has to
+     * charge, and does not do it instantly. Writing samples into a DAC whose
+     * reference is still coming up produces nothing audible.
+     *
+     * That is the whole of "the first song is silent, and after a pause and a
+     * play it works": by the second start the analog path was already up, so
+     * the delay had already happened, in the pause.
+     *
+     * Only on a cold start -- a pause and resume within a track costs nothing,
+     * which is the case where a delay would be heard as a gap. */
+    if (cold) vTaskDelay(pdMS_TO_TICKS(180));
+    s_play_open = true;
+    return true;
 #else
     (void)sample_rate;
     return false;
@@ -591,6 +614,9 @@ extern "C" size_t board_audio_play_write(const void *pcm, size_t bytes)
 
 extern "C" void board_audio_play_stop(void)
 {
+#if BOARD_IS_BASE
+    s_play_open = false;
+#endif
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
     if (d.chip().es8311) d.chip().es8311->SetI2sChannelEnable(false);
@@ -1480,6 +1506,10 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
     bool ok = false;
     if (in_buf && out_buf) {
         memcpy(in_buf, src, src_len);
+        /* The hardware has its own copy now; the cleaned one is 90 KB that does
+         * not need to be held across the decode. */
+        free(clean);
+        clean = nullptr;
         jpeg_decode_cfg_t cfg = {};
         cfg.output_format = JPEG_DECODE_OUT_FORMAT_RGB565;
         cfg.rgb_order = JPEG_DEC_RGB_ELEMENT_ORDER_BGR;
@@ -1493,21 +1523,31 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
              * pass and keeps the contract honest -- the alternative, returning
              * the padded width, puts a strip of garbage down the side of every
              * photo. */
+            /* REPACKED IN PLACE, NOT INTO A SECOND BUFFER.
+             *
+             * A 500x500 cover was costing 512 KB of aligned output plus another
+             * 488 KB for the tight copy, on top of the input -- about 1.2 MB
+             * held at once. Whether that succeeded depended on how fragmented
+             * PSRAM happened to be, which is why the same cover appeared some
+             * times and not others.
+             *
+             * The tight rows are SHORTER than the padded ones and every row
+             * moves toward the start of the buffer, so the destination is
+             * always at or before the source and a forward pass cannot
+             * overwrite what it has yet to read. memmove for the y == 0 case,
+             * where the two are the same address. The caller gets out_buf
+             * itself and frees it as before. */
             const size_t src_stride = (size_t)aligned_w * 2;
             const size_t dst_stride = (size_t)info.width * 2;
-            const size_t tight = dst_stride * info.height;
-            uint8_t *copy = (uint8_t *)heap_caps_malloc(tight, MALLOC_CAP_SPIRAM);
-            if (!copy) copy = (uint8_t *)malloc(tight);
-            if (copy) {
-                for (uint32_t y = 0; y < info.height; y++) {
-                    memcpy(copy + y * dst_stride, out_buf + y * src_stride, dst_stride);
-                }
-                *out = copy;
-                *out_len = tight;
-                if (w) *w = info.width;
-                if (h) *h = info.height;
-                ok = true;
+            for (uint32_t y = 1; y < info.height; y++) {
+                memmove(out_buf + y * dst_stride, out_buf + y * src_stride, dst_stride);
             }
+            *out = out_buf;
+            *out_len = dst_stride * info.height;
+            if (w) *w = info.width;
+            if (h) *h = info.height;
+            ok = true;
+            out_buf = nullptr;       /* handed over; not ours to free */
         }
     }
 

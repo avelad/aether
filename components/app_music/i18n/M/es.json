@@ -8,6 +8,7 @@
   "M_NOWPLAYING": "Reproduciendo",
   "M_NTRACKS": "%d pistas",
   "M_QUEUE": "Cola",
+  "M_STOP": "Parar",
   "M_UNKNOWN": "Artista desconocido",
   "M_UPNEXT": "Siguientes"
 }

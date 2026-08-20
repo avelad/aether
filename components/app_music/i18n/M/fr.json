@@ -8,6 +8,7 @@
   "M_NOWPLAYING": "Lecture",
   "M_NTRACKS": "%d pistes",
   "M_QUEUE": "File d'attente",
+  "M_STOP": "Arrêter",
   "M_UNKNOWN": "Artiste inconnu",
   "M_UPNEXT": "À suivre"
 }

@@ -8,6 +8,7 @@
   "M_NOWPLAYING": "A reproduzir",
   "M_NTRACKS": "%d faixas",
   "M_QUEUE": "Fila",
+  "M_STOP": "Parar",
   "M_UNKNOWN": "Artista desconhecido",
   "M_UPNEXT": "A seguir"
 }

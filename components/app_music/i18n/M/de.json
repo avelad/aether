@@ -8,6 +8,7 @@
   "M_NOWPLAYING": "Läuft",
   "M_NTRACKS": "%d Titel",
   "M_QUEUE": "Warteschlange",
+  "M_STOP": "Stopp",
   "M_UNKNOWN": "Unbekannter Interpret",
   "M_UPNEXT": "Als Nächstes"
 }

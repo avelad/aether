@@ -8,6 +8,7 @@
   "M_NOWPLAYING": "Playing",
   "M_NTRACKS": "%d tracks",
   "M_QUEUE": "Queue",
+  "M_STOP": "Stop",
   "M_UNKNOWN": "Unknown artist",
   "M_UPNEXT": "Up next"
 }

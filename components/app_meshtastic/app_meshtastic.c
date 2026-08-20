@@ -679,7 +679,11 @@ static void conv_row(lv_obj_t *parent, int index, void *user)
     if (m->from == 0) {
         /* Ours. The state is the thing worth showing, because "sent" alone
          * would be the lie the whole model exists to avoid. */
-        const char *st = (m->state == MESH_MSG_DELIVERED) ? M(M_DELIVERED)
+        /* "Delivered" is a claim about somebody else's radio and only a direct
+         * message ever earns it. A broadcast that left the antenna is "sent",
+         * which is all anybody can know about one. */
+        const char *st = (m->state == MESH_MSG_DELIVERED)
+                             ? (m->conv.dm ? M(M_DELIVERED) : M(M_SENT))
                        : (m->state == MESH_MSG_SENDING)   ? M(M_SENDING)
                                                           : M(M_UNACKED);
         snprintf(sub, sizeof sub, "%s · %s", st, m->text);

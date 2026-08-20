@@ -8,6 +8,7 @@
   "M_NOWPLAYING": "In riproduzione",
   "M_NTRACKS": "%d brani",
   "M_QUEUE": "Coda",
+  "M_STOP": "Ferma",
   "M_UNKNOWN": "Artista sconosciuto",
   "M_UPNEXT": "A seguire"
 }
