@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
 #include "aether_font.h"
 #include "aether_icons.h"
@@ -31,6 +32,7 @@
 #include "os_notify.h"
 #include <time.h>
 
+#include "os_input.h"
 #include "os_time.h"
 
 #include "app_meshtastic_i18n_M.inc"
@@ -184,6 +186,23 @@ static mesh_conv_t s_open;      /* which conversation the thread view shows */
 
 /* A bubble. Ours on the right, theirs on the left, which is the one convention
  * everybody already knows and costs nothing to honour. */
+/* HH:MM for a message, in the format this device is set to. A mesh thread is
+ * read against somebody else's screen -- the reply that matters is the one that
+ * came in at 17:28 -- and a bubble with no clock cannot be lined up with one. */
+static void clock_text(char *out, size_t cap, uint32_t when_s)
+{
+    if (when_s == 0) { snprintf(out, cap, "--:--"); return; }
+    const time_t t = (time_t)when_s;
+    struct tm tm;
+    localtime_r(&t, &tm);
+    if (os_time_is_24h()) {
+        snprintf(out, cap, "%02d:%02d", tm.tm_hour, tm.tm_min);
+    } else {
+        const int h12 = tm.tm_hour % 12 == 0 ? 12 : tm.tm_hour % 12;
+        snprintf(out, cap, "%d:%02d %s", h12, tm.tm_min, tm.tm_hour < 12 ? "AM" : "PM");
+    }
+}
+
 static void bubble(lv_obj_t *root, const mesh_hist_t *m)
 {
     const bool mine = (m->from == 0);
@@ -199,15 +218,34 @@ static void bubble(lv_obj_t *root, const mesh_hist_t *m)
                           mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* On a channel, who said it. Not on a direct: there are two people and one
-     * of them is the title. */
+    /* WHO AND WHEN, NOT WHO AND HOW FAR.
+     *
+     * This used to read "name · 3 saltos". The hop count belongs on the node
+     * list, where it says something about the link; in a conversation it is
+     * noise in the one place a clock is wanted, because a thread gets read
+     * against somebody else's screen.
+     *
+     * And the fallback was "?", which is worse than useless -- every
+     * unintroduced node looked like the same anonymous one. mesh_nodedb_name()
+     * already falls back to Meshtastic's own "!49b66db0", which can at least be
+     * read out loud against another device. */
+    char when[16];
+    clock_text(when, sizeof when, m->time_s);
+
     if (!mine && !s_open.dm) {
         const mesh_node_t *n = mesh_nodedb_find(m->from);
-        char nm[48], who[80], hops[32];
-        hops_text(hops, sizeof hops, m->hops);
-        snprintf(who, sizeof who, "%s · %s",
-                 n ? mesh_nodedb_name(n, nm, sizeof nm) : "?", hops);
+        char nm[48], who[80];
+        if (n != NULL) {
+            snprintf(who, sizeof who, "%s · %s", mesh_nodedb_name(n, nm, sizeof nm), when);
+        } else {
+            snprintf(who, sizeof who, "!%08x · %s", (unsigned)m->from, when);
+        }
         lv_obj_t *l = line(row, who, 0x6e7681);
+        lv_obj_set_width(l, LV_SIZE_CONTENT);
+    } else if (mine || s_open.dm) {
+        /* Ours, or a direct where the name is already the title: the clock is
+         * still the useful half. */
+        lv_obj_t *l = line(row, when, 0x6e7681);
         lv_obj_set_width(l, LV_SIZE_CONTENT);
     }
 
@@ -519,15 +557,101 @@ static void node_open_cb(lv_event_t *e)
     os_view_push(&v);
 }
 
+/* --- searching and sorting the node list ----------------------------------
+ *
+ * WHY AN INDEX RATHER THAN SORTING THE TABLE. mesh_nodedb keeps its own order
+ * -- favourites first, then most recently heard -- and computes it on insert
+ * precisely so a list does not re-sort under a finger. Reordering the table to
+ * suit a screen would break that for everybody, and would make the node the
+ * router refers to by index a moving target. So the screen keeps its own view
+ * of the table and the table stays as it was.
+ *
+ * A search matches the NAME OR THE ID, because most nodes here have no name
+ * yet: they only arrive in NODEINFO packets, which a stock node broadcasts
+ * every few hours. Searching a list where two thirds of the entries read
+ * "!49b66db0" has to be able to match that too. */
+typedef enum { SORT_RECENT = 0, SORT_NAME, SORT_HOPS, SORT_SIGNAL, SORT_COUNT } node_sort_t;
+
+static node_sort_t s_sort;
+static char        s_search[24];
+static uint8_t     s_idx[MESH_NODES_MAX];
+static int         s_idx_n;
+
+/* Case-insensitive substring, ASCII. Node names are Latin here and a full
+ * Unicode fold would be a lot of table for a search box. */
+static bool contains_ci(const char *hay, const char *needle)
+{
+    if (needle[0] == '\0') return true;
+    const size_t nl = strlen(needle);
+    for (const char *p = hay; *p; p++) {
+        size_t i = 0;
+        while (i < nl && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) i++;
+        if (i == nl) return true;
+    }
+    return false;
+}
+
+static int cmp_nodes(const void *a, const void *b)
+{
+    const mesh_node_t *x = mesh_nodedb_at(*(const uint8_t *)a);
+    const mesh_node_t *y = mesh_nodedb_at(*(const uint8_t *)b);
+    if (x == NULL || y == NULL) return 0;
+
+    char xb[48], yb[48];
+    switch (s_sort) {
+    case SORT_NAME:
+        return strcasecmp(mesh_nodedb_name(x, xb, sizeof xb),
+                          mesh_nodedb_name(y, yb, sizeof yb));
+    case SORT_HOPS: {
+        /* Unknown sorts last, not first: -1 would otherwise put every node that
+         * never told us its hop start at the top of a list about nearness. */
+        const int hx = x->hops < 0 ? 99 : x->hops;
+        const int hy = y->hops < 0 ? 99 : y->hops;
+        if (hx != hy) return hx - hy;
+        break;
+    }
+    case SORT_SIGNAL:
+        if (x->rssi_dbm != y->rssi_dbm) return y->rssi_dbm - x->rssi_dbm;
+        break;
+    default:
+        break;
+    }
+    /* Ties, and SORT_RECENT itself: newest first. */
+    if (x->last_heard_s != y->last_heard_s)
+        return (y->last_heard_s > x->last_heard_s) ? 1 : -1;
+    return 0;
+}
+
+static void rebuild_index(void)
+{
+    s_idx_n = 0;
+    const int n = mesh_nodedb_count();
+    for (int i = 0; i < n && i < MESH_NODES_MAX; i++) {
+        const mesh_node_t *nd = mesh_nodedb_at(i);
+        if (nd == NULL) continue;
+        if (s_search[0] != '\0') {
+            char nm[48], id[16];
+            snprintf(id, sizeof id, "!%08x", (unsigned)nd->num);
+            if (!contains_ci(mesh_nodedb_name(nd, nm, sizeof nm), s_search) &&
+                !contains_ci(id, s_search) &&
+                !contains_ci(nd->short_name, s_search)) continue;
+        }
+        s_idx[s_idx_n++] = (uint8_t)i;
+    }
+    if (s_idx_n > 1) qsort(s_idx, (size_t)s_idx_n, sizeof s_idx[0], cmp_nodes);
+}
+
 static void node_row(lv_obj_t *parent, int index, void *user)
 {
     (void)user;
-    const mesh_node_t *n = mesh_nodedb_at(index);
+    if (index < 0 || index >= s_idx_n) return;
+    const int real = s_idx[index];
+    const mesh_node_t *n = mesh_nodedb_at(real);
     if (n == NULL) return;
 
     lv_obj_t *card = row_card(parent);
     lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(card, node_open_cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
+    lv_obj_add_event_cb(card, node_open_cb, LV_EVENT_CLICKED, (void *)(intptr_t)real);
 
     char nm[48], name[64];
     snprintf(name, sizeof name, "%s%s",
@@ -546,11 +670,65 @@ static void node_row(lv_obj_t *parent, int index, void *user)
         snprintf(sub, sizeof sub, "%s · %s · %d dBm", hops, seen, n->rssi_dbm);
     }
     line(card, sub, 0x8a949e);
+
+    /* THE THIRD IDENTITY, so this list can be read against another device.
+     * Meshtastic shows a short name on a map and an "!id" in its node list, and
+     * somebody comparing two screens needs whichever one the other screen is
+     * using. Only drawn when the name above is not already the id. */
+    if (n->long_name[0] != '\0' || n->short_name[0] != '\0') {
+        char ident[40];
+        if (n->short_name[0] != '\0') {
+            snprintf(ident, sizeof ident, "%s · !%08x", n->short_name, (unsigned)n->num);
+        } else {
+            snprintf(ident, sizeof ident, "!%08x", (unsigned)n->num);
+        }
+        line(card, ident, 0x6e7681);
+    }
 }
 
 /* ---------------------------------------------------------------- screen -- */
 
 static void rebuild(lv_obj_t *root);
+
+static lv_obj_t *s_search_ta;
+
+/* Retyping re-filters as you go: on a list of two hundred nodes, having to
+ * confirm a search before seeing whether it matched anything is most of the
+ * cost of using one. */
+static void search_cb(lv_event_t *e)
+{
+    lv_obj_t *ta = lv_event_get_target(e);
+    const char *t = lv_textarea_get_text(ta);
+    snprintf(s_search, sizeof s_search, "%s", t ? t : "");
+    rebuild_index();
+    if (s_list) os_list_set(s_list, s_idx_n, node_row, NULL);
+}
+
+static void sort_cb(lv_event_t *e)
+{
+    s_sort = (node_sort_t)(intptr_t)lv_event_get_user_data(e);
+    rebuild(lv_obj_get_parent(lv_obj_get_parent(lv_event_get_target(e))));
+}
+
+/* The tab chips call tab_cb; these call sort_cb. Same shape, different verb --
+ * a chip that changed the sort AND the tab because it shared a handler is the
+ * sort of thing that only shows up under a finger. */
+static void sort_chip(lv_obj_t *bar, const char *text, bool on, node_sort_t which)
+{
+    lv_obj_t *b = lv_button_create(bar);
+    lv_obj_set_height(b, OS_CHIP_H);
+    lv_obj_set_ext_click_area(b, OS_CHIP_EXT);
+    lv_obj_set_style_bg_color(b, lv_color_hex(on ? 0x1f6feb : 0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(b, 16, LV_PART_MAIN);
+    lv_obj_set_style_radius(b, OS_CHIP_H / 2, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, sort_cb, LV_EVENT_CLICKED, (void *)(intptr_t)which);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(on ? 0xffffff : 0x8a949e), LV_PART_MAIN);
+    lv_obj_center(l);
+}
 
 static void tab_cb(lv_event_t *e)
 {
@@ -604,8 +782,33 @@ static void rebuild(lv_obj_t *root)
 
     if (s_nodes) {
         if (mesh_nodedb_count() == 0) { empty(root, M(M_NONODES), M(M_QUIET)); return; }
+
+        s_search_ta = lv_textarea_create(root);
+        lv_obj_set_width(s_search_ta, LV_PCT(100));
+        lv_textarea_set_one_line(s_search_ta, true);
+        lv_textarea_set_placeholder_text(s_search_ta, M(M_SEARCH));
+        lv_textarea_set_max_length(s_search_ta, (uint32_t)sizeof s_search - 1);
+        lv_textarea_set_text(s_search_ta, s_search);
+        lv_obj_add_event_cb(s_search_ta, search_cb, LV_EVENT_VALUE_CHANGED, NULL);
+        os_input_bind(s_search_ta);
+
+        lv_obj_t *sb = lv_obj_create(root);
+        lv_obj_set_size(sb, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_opa(sb, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(sb, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(sb, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_column(sb, OS_CHIP_EXT, LV_PART_MAIN);
+        lv_obj_set_flex_flow(sb, LV_FLEX_FLOW_ROW);
+        lv_obj_remove_flag(sb, LV_OBJ_FLAG_SCROLLABLE);
+        sort_chip(sb, M(M_SORT_RECENT), s_sort == SORT_RECENT, SORT_RECENT);
+        sort_chip(sb, M(M_SORT_NAME),   s_sort == SORT_NAME,   SORT_NAME);
+        sort_chip(sb, M(M_SORT_HOPS),   s_sort == SORT_HOPS,   SORT_HOPS);
+        sort_chip(sb, M(M_SORT_SIGNAL), s_sort == SORT_SIGNAL, SORT_SIGNAL);
+
+        rebuild_index();
+        if (s_idx_n == 0) { empty(root, M(M_NOMATCH), M(M_NOMATCH_HINT)); return; }
         s_list = os_list_create(root);
-        os_list_set(s_list, mesh_nodedb_count(), node_row, NULL);
+        os_list_set(s_list, s_idx_n, node_row, NULL);
         return;
     }
 

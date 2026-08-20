@@ -267,12 +267,17 @@ static bool radio_up(void)
     /* Once, and only after the deepest call this task makes has been made:
      * what is actually left. A margin printed at boot is what stops the number
      * above from drifting back to a guess. */
+#ifdef ESP_PLATFORM
+    /* Device only: the simulator's FreeRTOS shim has no high-water mark, and a
+     * number measured on a host stack would say nothing about the one that
+     * actually overflowed. */
     static bool reported;
     if (!reported) {
         reported = true;
         ESP_LOGI(TAG, "stack headroom after configure: %u bytes",
                  (unsigned)(uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)));
     }
+#endif
     ESP_LOGI(TAG, "listening: %s, %lu Hz, BW %lu, SF%u, CR4/%u",
              s_preset, (unsigned long)s_radio.freq_hz,
              (unsigned long)s_radio.bandwidth_hz,
