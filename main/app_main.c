@@ -25,6 +25,7 @@
 #include "os_lock.h"
 #include "svc_alarms.h"
 #include "svc_gnss.h"
+#include "os_powermenu.h"
 #include "svc_mesh.h"
 #include "svc_tiles.h"
 #include "svc_scan.h"
@@ -108,6 +109,10 @@ static void start_shell(void)
     app_ble_register();
     app_wifi_register();
     app_settings_register();
+    /* LAST, so it lands at the end of the home grid. The board has no power
+     * button -- OS_POWER_BUTTON_GPIO is -1 because there is nothing to poll --
+     * so the shutdown panel had no way in at all until now. */
+    os_powermenu_register_app();
     os_core_start();
     os_lock_init();  /* lock now if enabled; re-locks on wake */
     svc_net_start(); /* wired Ethernet (base only; no-op elsewhere) */

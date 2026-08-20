@@ -9,6 +9,7 @@
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_metrics.h"
+#include "os_core.h"
 #include "os_modal.h"
 
 #include "os_powermenu_i18n_P.inc"
@@ -231,3 +232,46 @@ void os_powermenu_close(void)
     forget_armed();
     os_modal_close();
 }
+
+/* --- the launcher entry --------------------------------------------------- */
+
+static lv_timer_t *s_watch;
+
+/* The sheet can go away four ways -- power, restart, tapping outside, the
+ * navigation bar -- and polling for its absence covers all of them without
+ * threading a callback through os_modal for one caller. Quarter-second, which
+ * nobody can perceive against a screen that is about to change anyway. */
+static void power_watch(lv_timer_t *t)
+{
+    (void)t;
+    if (os_powermenu_is_open()) return;
+    lv_timer_delete(s_watch);
+    s_watch = NULL;
+    os_app_open("launcher");
+}
+
+static void power_app_create(lv_obj_t *root)
+{
+    (void)root;
+    os_powermenu_open();
+    if (s_watch == NULL) s_watch = lv_timer_create(power_watch, 250, NULL);
+}
+
+static void power_app_destroy(void)
+{
+    if (s_watch) { lv_timer_delete(s_watch); s_watch = NULL; }
+    if (os_powermenu_is_open()) os_powermenu_close();
+}
+
+static const char *power_app_name(void) { return T(P_APP); }
+
+static const os_app_t POWER_APP = {
+    .id         = "power",
+    .name       = power_app_name,
+    .icon       = AETHER_SYM_POWER,
+    .color      = 0x8e2a2a,
+    .on_create  = power_app_create,
+    .on_destroy = power_app_destroy,
+};
+
+void os_powermenu_register_app(void) { os_app_register(&POWER_APP); }

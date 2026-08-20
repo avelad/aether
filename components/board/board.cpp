@@ -1391,11 +1391,32 @@ static size_t jpeg_strip_app(const uint8_t *in, size_t len, uint8_t *out)
     return w + (len - r);
 }
 
+/* ONE HARDWARE UNIT, ONE USER AT A TIME.
+ *
+ * The P4 has a single JPEG accelerator and three callers -- Gallery, Music's
+ * cover art, and the map tiles, the last of which decodes on its own task. Each
+ * call created its own engine and none of them took a lock, so two decodes
+ * could overlap and one would lose.
+ *
+ * The symptom was an album cover that appeared sometimes and not others FOR THE
+ * SAME FILE, which is what sent me looking at the file for two rounds. A parse
+ * that works or fails on the same bytes is not a parse problem; intermittency
+ * is a clue about who else is running. */
+static SemaphoreHandle_t s_jpeg_lock;
+
 extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
                                          uint8_t **out, size_t *out_len,
                                          uint32_t *w, uint32_t *h)
 {
     if (!jpeg || !len || !out || !out_len) return false;
+
+    if (s_jpeg_lock == nullptr) {
+        static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+        taskENTER_CRITICAL(&mux);
+        if (s_jpeg_lock == nullptr) s_jpeg_lock = xSemaphoreCreateMutex();
+        taskEXIT_CRITICAL(&mux);
+    }
+    if (s_jpeg_lock != nullptr) xSemaphoreTake(s_jpeg_lock, portMAX_DELAY);
     *out = nullptr;
     *out_len = 0;
 
@@ -1411,14 +1432,23 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
     jpeg_decode_picture_info_t info = {};
     if (jpeg_decoder_get_info(src, (uint32_t)src_len, &info) != ESP_OK) {
         free(clean);
+        if (s_jpeg_lock) xSemaphoreGive(s_jpeg_lock);
         return false;
     }
-    if (!info.width || !info.height) { free(clean); return false; }
+    if (!info.width || !info.height) {
+        free(clean);
+        if (s_jpeg_lock) xSemaphoreGive(s_jpeg_lock);
+        return false;
+    }
 
     jpeg_decoder_handle_t dec = nullptr;
     jpeg_decode_engine_cfg_t eng = {};
     eng.timeout_ms = 2000;
-    if (jpeg_new_decoder_engine(&eng, &dec) != ESP_OK) { free(clean); return false; }
+    if (jpeg_new_decoder_engine(&eng, &dec) != ESP_OK) {
+        free(clean);
+        if (s_jpeg_lock) xSemaphoreGive(s_jpeg_lock);
+        return false;
+    }
 
     /* Both sides are DMA'd, so they need the driver's aligned allocator. */
     jpeg_decode_memory_alloc_cfg_t in_cfg = {};
@@ -1485,6 +1515,7 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
     if (in_buf) free(in_buf);
     if (out_buf) free(out_buf);
     jpeg_del_decoder_engine(dec);
+    if (s_jpeg_lock) xSemaphoreGive(s_jpeg_lock);
     return ok;
 }
 
@@ -1742,11 +1773,50 @@ extern "C" bool board_lora_send(const uint8_t *buf, size_t len, uint32_t timeout
     if (!d.chip().sx1262) return false;
     auto &r = *d.chip().sx1262;
 
-    const bool ok = r.StartTransmit(buf, len, timeout_ms);
+    if (!r.StartTransmit(buf, len, timeout_ms)) {
+        r.StartReceive();
+        return false;
+    }
+
+    /* WAIT FOR IT TO ACTUALLY GO OUT.
+     *
+     * StartTransmit() is exactly what it says: it loads the buffer, puts the
+     * chip in TX and returns. It does NOT wait. And StartReceive() begins with
+     * sx126x_set_standby() -- so calling it straight afterwards, as this did,
+     * knocked the radio out of transmit microseconds after entering it. The
+     * packet never reached the air.
+     *
+     * Every log line said "sent", because every call had succeeded: the frame
+     * built, the buffer loaded, TX entered. Nothing reported the abort, which
+     * is why this looked like a protocol problem for two rounds of comparing
+     * header bytes -- and the header was fine.
+     *
+     * TX_DONE or TIMEOUT, then back to listening. Polled rather than waiting on
+     * DIO1, which is on the XL9535 and would cost an I2C round trip per check;
+     * 5 ms is far finer than the ~150 ms a short packet takes at SF7, and the
+     * bound is the caller's airtime estimate plus a margin. */
+    const uint32_t deadline_ms = timeout_ms + 500u;
+    uint32_t waited = 0;
+    bool sent = false;
+    while (waited < deadline_ms) {
+        sx126x_irq_mask_t irq = 0;
+        if (r.GetIrqStatus(irq)) {
+            if (irq & SX126X_IRQ_TX_DONE) { sent = true; break; }
+            if (irq & SX126X_IRQ_TIMEOUT) break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(5));
+        waited += 5;
+    }
+    if (!sent) {
+        ESP_LOGW(TAG, "LoRa: transmit did not complete in %u ms",
+                 (unsigned)deadline_ms);
+    }
+    r.ClearIrqStatus(SX126X_IRQ_ALL);
+
     /* Back to listening either way. A radio left in standby after a failed
      * transmit is a node that silently stops hearing the mesh. */
     r.StartReceive();
-    return ok;
+    return sent;
 #else
     (void)buf; (void)len; (void)timeout_ms;
     return false;
