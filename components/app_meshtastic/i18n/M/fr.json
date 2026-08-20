@@ -20,6 +20,7 @@
   "M_HOPS_LBL": "Sauts",
   "M_MESSAGE": "Message",
   "M_NEVER": "pas encore présenté",
+  "M_NEWLINE": "Nouveaux messages",
   "M_NOACK_WHY": "Personne ne l'a relayé. Il n'est peut-être arrivé nulle part.",
   "M_NODES": "Nœuds",
   "M_NOMATCH": "Aucun nœud ne correspond",

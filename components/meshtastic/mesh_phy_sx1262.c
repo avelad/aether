@@ -24,7 +24,20 @@ static const char *TAG = "mesh_phy";
 
 /* A Meshtastic packet is at most 256 bytes on the wire. */
 #define RX_MAX        256
-#define RX_POLL_MS    20
+/* BELOW THE UI, AND NOT BY ACCIDENT.
+ *
+ * This task ran at priority 5 while the LVGL task runs at 4, so a radio poll
+ * pre-empted the screen fifty times a second -- and every packet added a
+ * decrypt, a protobuf decode and a notification that takes the LVGL lock. The
+ * symptom was the on-screen keyboard lagging behind a finger, anywhere in the
+ * OS, which is a strange place to find a radio.
+ *
+ * The chip holds a received packet in its buffer until it is read and RX is
+ * continuous, so a few milliseconds of latency costs nothing here. A keyboard
+ * that stutters is felt immediately. 50 ms is still far below the shortest
+ * packet this modem can produce. */
+#define RX_POLL_MS    50
+#define RX_TASK_PRIO  3
 
 /* THE DUTY CYCLE IS A BUDGET, NOT A FORMALITY.
  *
@@ -141,7 +154,7 @@ static bool phy_configure(const mesh_radio_cfg_t *cfg)
      * scratch and builds an 88-byte mesh_msg_t on top of the 256-byte frame
      * buffer below, and ESP_LOG wants its own. Measured rather than guessed --
      * the supervisor task's 4096 was not enough for what IT called either. */
-    if (!s_rx_task) xTaskCreate(rx_task, "mesh_rx", 6144, NULL, 5, &s_rx_task);
+    if (!s_rx_task) xTaskCreate(rx_task, "mesh_rx", 6144, NULL, RX_TASK_PRIO, &s_rx_task);
     return true;
 }
 

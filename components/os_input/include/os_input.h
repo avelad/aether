@@ -31,6 +31,19 @@ void os_input_bind_multiline(lv_obj_t *textarea);
  * a multiline field has no such key, so its app must offer the control. */
 void os_input_hide(void);
 
+/* --- getting out of the keyboard's way -------------------------------------
+ *
+ * The keyboard lives on the top layer, aligned to the bottom of the screen, and
+ * nothing underneath is told it arrived. For most screens that is fine: they
+ * are lists, and LVGL scrolls the focused field into view. It is NOT fine for a
+ * conversation, where the field somebody is typing into has a Send button
+ * beside it and both sit at the bottom — exactly where the keyboard lands.
+ *
+ * A screen that needs to move registers here and is told the height to clear.
+ * Zero means the keyboard has gone down. */
+int32_t os_input_kb_height(void);
+void    os_input_set_kb_cb(void (*fn)(int32_t height));
+
 void os_input_bind_number(lv_obj_t *textarea);
 
 #ifdef __cplusplus

@@ -20,6 +20,7 @@
   "M_HOPS_LBL": "Hops",
   "M_MESSAGE": "Nachricht",
   "M_NEVER": "noch nicht vorgestellt",
+  "M_NEWLINE": "Neue Nachrichten",
   "M_NOACK_WHY": "Niemand hat sie weitergeleitet. Vielleicht kam sie nirgends an.",
   "M_NODES": "Knoten",
   "M_NOMATCH": "Kein Knoten passt dazu",

@@ -20,6 +20,7 @@
   "M_HOPS_LBL": "Hops",
   "M_MESSAGE": "Message",
   "M_NEVER": "not introduced yet",
+  "M_NEWLINE": "New messages",
   "M_NOACK_WHY": "Nobody repeated it. It may not have reached anyone.",
   "M_NODES": "Nodes",
   "M_NOMATCH": "No node matches that",

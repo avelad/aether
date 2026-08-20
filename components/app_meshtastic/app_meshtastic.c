@@ -344,8 +344,29 @@ static void send_cb(lv_event_t *e)
     }
 }
 
+/* The compose bar is the last child of a column, so padding at the bottom of
+ * the root lifts it -- and the feed above it shrinks to match, which is what
+ * keeps the newest message visible while somebody types a reply to it. */
+static void thread_kb_cb(int32_t height)
+{
+    if (s_thread_root == NULL) return;
+    lv_obj_t *root = lv_obj_get_parent(s_thread_root);
+    if (root == NULL) return;
+    lv_obj_set_style_pad_bottom(root, 10 + height, LV_PART_MAIN);
+    lv_obj_update_layout(root);
+    lv_obj_scroll_to_y(s_thread_root, LV_COORD_MAX, LV_ANIM_OFF);
+}
+
+static void thread_gone(lv_event_t *e)
+{
+    (void)e;
+    os_input_set_kb_cb(NULL);       /* the screen is going; stop calling it */
+    s_thread_root = s_compose_bar = s_compose = s_tx_err = NULL;
+}
+
 static void thread_create(lv_obj_t *root)
 {
+    lv_obj_add_event_cb(root, thread_gone, LV_EVENT_DELETE, NULL);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
@@ -400,9 +421,35 @@ static void thread_create(lv_obj_t *root)
         }
     }
 
+    /* WHERE THE READING STOPPED LAST TIME.
+     *
+     * Counted before mark_read() below wipes it: the divider goes above the
+     * first message that arrived since this conversation was last opened, which
+     * on a channel that has been talking all afternoon is the only thing
+     * somebody actually wants to scroll to. */
+    const int unread = mesh_msgs_unread(&s_open);
+    int received = 0;
+    for (int i = 0; i < mesh_msgs_count(); i++) {
+        const mesh_hist_t *m = mesh_msgs_at(i);
+        if (m != NULL && mesh_conv_same(&m->conv, &s_open) &&
+            m->state == MESH_MSG_RECEIVED) received++;
+    }
+    const int first_unread = (unread > 0) ? (received - unread) : -1;
+    int seen_received = 0;
+
     for (int i = 0; i < mesh_msgs_count(); i++) {
         const mesh_hist_t *m = mesh_msgs_at(i);
         if (!mesh_conv_same(&m->conv, &s_open)) continue;
+
+        if (m->state == MESH_MSG_RECEIVED) {
+            if (first_unread >= 0 && seen_received == first_unread) {
+                lv_obj_t *d = line(feed, M(M_NEWLINE), 0xe8590c);
+                lv_obj_set_width(d, LV_PCT(100));
+                lv_obj_set_style_text_align(d, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+                lv_obj_set_style_pad_ver(d, 6, LV_PART_MAIN);
+            }
+            seen_received++;
+        }
         bubble(feed, m);
         if (m->from == 0 && m->state == MESH_MSG_UNACKED) {
             /* Why, not just what. "No acknowledgement" is a status; "nobody
@@ -419,6 +466,7 @@ static void thread_create(lv_obj_t *root)
      * oldest message would make somebody scroll past a month to read a reply. */
     lv_obj_update_layout(feed);
     lv_obj_scroll_to_y(feed, LV_COORD_MAX, LV_ANIM_OFF);
+    os_input_set_kb_cb(thread_kb_cb);
 
     /* --- writing one -----------------------------------------------------
      *
@@ -1002,6 +1050,11 @@ static void on_create(lv_obj_t *root)
     rebuild(root);
 }
 
+static void on_resume(void)
+{
+    if (s_main_root != NULL) rebuild(s_main_root);
+}
+
 static void on_destroy(void)
 {
     /* Every pointer this file keeps into the tree, dropped together. A stale
@@ -1022,6 +1075,12 @@ static const os_app_t APP = {
     .needs_sd   = true,          /* messages and the node list live on the card */
     .on_create  = on_create,
     .on_destroy = on_destroy,
+    /* WITHOUT THIS THE UNREAD BADGE NEVER CLEARED. os_core.h warns about
+     * exactly this case in as many words: os_view_pop() reveals the root as it
+     * was left rather than rebuilding it, so a list whose rows a detail view
+     * can change shows stale ones. Reading a conversation marks it read and the
+     * badge beside it kept its old number until the app was closed. */
+    .on_resume  = on_resume,
     .notifies = true,
 };
 

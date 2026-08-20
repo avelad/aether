@@ -20,6 +20,7 @@
   "M_HOPS_LBL": "Saltos",
   "M_MESSAGE": "Mensaje",
   "M_NEVER": "aún sin presentarse",
+  "M_NEWLINE": "Mensajes nuevos",
   "M_NOACK_WHY": "Nadie lo repitió. Puede que no haya llegado a nadie.",
   "M_NODES": "Nodos",
   "M_NOMATCH": "Ningún nodo coincide",

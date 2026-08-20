@@ -546,7 +546,9 @@ void svc_mesh_start(void)
      * large, the depth is. What catches it is knowing what the callee costs,
      * which is why the number is written down rather than rounded up until it
      * stopped crashing. */
-    xTaskCreate(mesh_task, "mesh", 8192, NULL, 4, &s_task);
+    /* Also below the UI: this one writes the node list to the SD card once a
+     * minute and blocks for a packet's whole airtime when it transmits. */
+    xTaskCreate(mesh_task, "mesh", 8192, NULL, 3, &s_task);
 }
 
 void svc_mesh_stop(void) { radio_down(); }

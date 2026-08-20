@@ -386,6 +386,20 @@ static void spawn_accent_popover(const char **accents)
 /* ==========================================================================
  * 3. Keyboard driving (our own handler, so tap = base char, hold = accents).
  * ========================================================================== */
+/* Whoever wants to know how much room the keyboard is taking. */
+static void (*s_kb_cb)(int32_t);
+static int32_t s_kb_shown;
+
+int32_t os_input_kb_height(void) { return s_kb_shown; }
+
+void os_input_set_kb_cb(void (*fn)(int32_t height))
+{
+    s_kb_cb = fn;
+    /* Told immediately, so a screen created while the keyboard is already up
+     * does not have to wait for it to be lowered and raised again. */
+    if (fn != NULL) fn(s_kb_shown);
+}
+
 static void show_kb(bool show)
 {
     if (show) {
@@ -394,10 +408,13 @@ static void show_kb(bool show)
         lv_obj_set_height(s_keyboard, kb_height());
         lv_obj_align(s_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
         lv_obj_remove_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
+        s_kb_shown = kb_height();
     } else {
         close_popover();
         lv_obj_add_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
+        s_kb_shown = 0;
     }
+    if (s_kb_cb != NULL) s_kb_cb(s_kb_shown);
 }
 
 static void handle_key(const char *txt)
