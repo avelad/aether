@@ -1050,16 +1050,37 @@ extern "C" bool board_gps_available(void)
 #endif
 }
 
-extern "C" bool board_rf_switch(bool alt)
+/* VCTL high is internal, low is external -- see board.h. The driver's own init
+ * writes it high, which is the safe state and the one this agrees with. */
+#if BOARD_IS_BASE
+static board_lora_ant_t s_ant = BOARD_ANT_INTERNAL;
+#endif
+
+extern "C" bool board_lora_set_antenna(board_lora_ant_t which)
 {
 #if BOARD_IS_BASE
     namespace xg = lilygo_device_driver::t_display_p4::gpio::xl9535;
     auto &d = Driver::GetInstance();
     if (!d.chip().xl9535) return false;
-    return d.chip().xl9535->GpioWrite(xg::kSky13453Vctl, alt ? 1 : 0);
+    const bool ok = d.chip().xl9535->GpioWrite(xg::kSky13453Vctl,
+                                               which == BOARD_ANT_EXTERNAL ? 0 : 1);
+    if (ok) s_ant = which;
+    ESP_LOGI(TAG, "LoRa antenna: %s%s",
+             which == BOARD_ANT_EXTERNAL ? "external (SMA)" : "internal (on-board)",
+             ok ? "" : " -- WRITE FAILED");
+    return ok;
 #else
-    (void)alt;
+    (void)which;
     return false;
+#endif
+}
+
+extern "C" board_lora_ant_t board_lora_antenna(void)
+{
+#if BOARD_IS_BASE
+    return s_ant;
+#else
+    return BOARD_ANT_INTERNAL;
 #endif
 }
 

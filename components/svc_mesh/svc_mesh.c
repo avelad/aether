@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "board.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -83,6 +84,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
     s_heard++;
     unlock();
 
+
     /* The router decides what this packet is to us -- ours, a repeat, or
      * something to relay. Relaying is not wired up yet; nothing transmits in
      * this tranche. */
@@ -130,6 +132,10 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
      * the original -- one of these was heard at -107 dBm and again at -27 -- so
      * the link fields take it. What must NOT be taken twice is the content, and
      * that is gated on the router's verdict below. */
+    /* TEMPORARY PROBE -- the SKY13453 experiment. Remove with the alternation
+     * below once the mapping is measured. */
+
+
     const uint32_t now_s = (uint32_t)time(NULL);
     const int hops = mesh_header_hops_away(&h);
     mesh_nodedb_heard(h.from, now_s, (int16_t)rssi, snr, hops);
@@ -263,6 +269,13 @@ static bool radio_up(void)
     s_configured = true;
     /* Named from what came up rather than from the schematic. */
     s_radio_name = "SX1262";
+
+    /* INTERNAL EVERY TIME THE RADIO COMES UP, and that is the safety rule, not
+     * a default anybody may override in NVS. Transmitting into an empty SMA
+     * socket is what damages a PA, so a device that remembered "external" would
+     * do exactly that the first time somebody unscrewed the antenna. Choosing
+     * external is a session decision and it dies with the session. */
+    board_lora_set_antenna(BOARD_ANT_INTERNAL);
 
     /* Once, and only after the deepest call this task makes has been made:
      * what is actually left. A margin printed at boot is what stops the number

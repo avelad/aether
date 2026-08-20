@@ -182,15 +182,38 @@ typedef enum {
 
 bool   board_gps_available(void);
 /* Wake the module and turn on RMC/GGA/GSA/GSV + GPS|GLONASS|BeiDou. */
-/* THE RF SWITCH ON THE BASE BOARD (SKY13453), which nothing has ever driven.
+/* THE SKY13453 SELECTS AN ANTENNA, NOT A RADIO.
  *
- * The driver writes VCTL high once as a safe state and never touches it again,
- * and exposes no way to change it. ARCHITECTURE §2 and BOARD-BRINGUP §1 have
- * carried the question of what it actually routes since before the board
- * existed. This is the control needed to answer it.
+ * ARCHITECTURE §2 and BOARD-BRINGUP §1 have carried the question of what this
+ * switch routes since before the board existed, and the guess recorded there --
+ * that it might force LoRa and the co-processor to share a path -- was wrong.
+ * VCTL picks between two LoRa antennas: RF1, the one soldered to the board, and
+ * RF2, the external SMA socket.
  *
- * `alt` false = VCTL low, true = VCTL high (the driver's power-on state). */
-bool   board_rf_switch(bool alt);
+ *   VCTL high -> internal, on-board
+ *   VCTL low  -> external socket
+ *
+ * The driver writes it HIGH once at init and never touches it again, so every
+ * build so far has listened on the on-board antenna whatever was screwed to the
+ * socket.
+ *
+ * INTERNAL IS THE DEFAULT AND IS NOT NEGOTIABLE AT BOOT. Transmitting into an
+ * unfitted socket is what damages a PA, and a device that remembered "external"
+ * across a reboot would do exactly that the first time somebody unscrewed the
+ * antenna. So external is a session choice: chosen deliberately, never
+ * persisted, gone on the next power-up.
+ *
+ * AND THE TWO MUST MATCH. An earlier implementation elsewhere toggled this per
+ * transmit -- sending on one antenna and listening on the other -- which is not
+ * a PA hazard but does guarantee a weak outbound signal whenever an external
+ * antenna is fitted. One antenna, both directions. */
+typedef enum {
+    BOARD_ANT_INTERNAL = 0,   /* RF1, on the board. Always attached, always safe. */
+    BOARD_ANT_EXTERNAL,       /* RF2, the SMA socket. Needs something screwed in. */
+} board_lora_ant_t;
+
+bool             board_lora_set_antenna(board_lora_ant_t which);
+board_lora_ant_t board_lora_antenna(void);
 
 bool   board_gps_start(void);
 /* Drain pending NMEA bytes; returns how many were copied (0 when idle). */

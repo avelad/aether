@@ -215,6 +215,44 @@ can invent those fields, so no parser swap can fix it.
 
 ---
 
+### The SKY13453 answered: it picks an antenna, not a radio
+
+**§1's antenna question is closed, and the guess in it was wrong.** ARCHITECTURE
+§2 and the assumption table in Phase 7 both asked whether this switch forces
+LoRa and the co-processor to share a path, with "Meshtastic becomes exclusive
+with Remote ID" as the cost if it did. It does not. VCTL picks between two LoRa
+antennas: RF1 soldered to the board, and RF2 on the SMA socket.
+
+Found in `ALLFATHER-BV/wadamesh`, another firmware for this board, which drives
+it through the same XL9535 pin we have (`IO_RF_SWITCH = 1`, our
+`kSky13453Vctl`) and states the polarity plainly: **high is the on-board
+antenna, low is the socket.** Their code also carries the bug they found by
+getting it wrong — a per-transmit toggle that "reads as send on the on-board
+antenna, listen on the external one", which is not a PA hazard but guarantees a
+weak outbound signal whenever an external antenna is fitted.
+
+*Measured here rather than taken on trust.* Alternating the two once a minute
+for eight minutes, so both saw the same sky, and logging the sender with each
+packet — because a median across mixed senders compares populations, not
+antennas. Only one node was heard by both with a usable sample, `!f6973ca4` at
+26 packets internal and 18 external, and on it **the external antenna is 4 dB
+stronger** (-31 vs -35 dBm). One node is one node; what the experiment settles
+firmly is that moving VCTL changes what we hear, so it is the antenna switch and
+the polarity is as documented.
+
+Our driver writes VCTL **high** once at init and never touches it again, so
+every build before this one listened on the on-board antenna whatever was
+screwed to the socket.
+
+*The rule that follows is a safety rule, not a preference.* On-board is
+selected again every time the radio comes up, because transmitting into an empty
+socket damages a PA and a device that remembered "external" would do exactly
+that the first time somebody unscrewed the antenna. External is a session
+choice, in Settings › Meshtastic, and it dies with the session. And whichever is
+chosen serves both directions: one antenna, transmit and receive.
+
+---
+
 **Still unanswered, and still blocking:** the power button's GPIO (§5c), which
 no log can reveal — it needs a person reading `hardware/` at zoom. And §1's
 antenna question, which needs two radios and a known sender.

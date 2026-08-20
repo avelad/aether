@@ -1265,10 +1265,55 @@ static void radio_row_paint(void)
 
 static void radio_row_tick(lv_timer_t *t) { (void)t; radio_row_paint(); }
 
+/* THE ANTENNA, AND WHY IT IS NOT A SETTING.
+ *
+ * The SKY13453 picks between the antenna soldered to the board and the SMA
+ * socket. On-board is chosen again every time the radio comes up, because
+ * transmitting into an empty socket is what damages a power amplifier -- so
+ * this control is a session choice with no NVS behind it, and unplugging the
+ * antenna and rebooting always lands somewhere safe.
+ *
+ * Issue 205 on the wadamesh tracker asks for exactly this as an indicator; the
+ * chips ARE the indicator, because a control that shows its own state needs no
+ * second widget agreeing with it. */
+static lv_obj_t *s_ant_int, *s_ant_ext;
+
+static void ant_paint(void)
+{
+    if (!s_ant_int || !s_ant_ext) return;
+    const bool ext = (board_lora_antenna() == BOARD_ANT_EXTERNAL);
+    lv_obj_set_style_bg_color(s_ant_int, lv_color_hex(ext ? 0x21262d : 0x1f6feb), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_ant_ext, lv_color_hex(ext ? 0x1f6feb : 0x21262d), LV_PART_MAIN);
+}
+
+static void ant_cb(lv_event_t *e)
+{
+    board_lora_set_antenna((board_lora_ant_t)(intptr_t)lv_event_get_user_data(e));
+    ant_paint();
+}
+
+static lv_obj_t *ant_chip(lv_obj_t *bar, const char *text, board_lora_ant_t which)
+{
+    lv_obj_t *b = lv_button_create(bar);
+    lv_obj_set_height(b, OS_CHIP_H);
+    lv_obj_set_ext_click_area(b, OS_CHIP_EXT);
+    lv_obj_set_style_radius(b, OS_CHIP_H / 2, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(b, 16, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, ant_cb, LV_EVENT_CLICKED, (void *)(intptr_t)which);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_center(l);
+    return b;
+}
+
 static void radio_row_gone(lv_event_t *e)
 {
     (void)e;
     s_rr_radio = s_rr_tuned = s_rr_mod = s_rr_pkts = s_rr_other = s_rr_sig = NULL;
+    s_ant_int = s_ant_ext = NULL;
     if (s_rr_timer) { lv_timer_delete(s_rr_timer); s_rr_timer = NULL; }
 }
 
@@ -1300,6 +1345,25 @@ void settings_mesh_detail(lv_obj_t *root)
     s_rr_other = live_row(c, settings_d(D_MESH_PKTS_OTHER));
     s_rr_sig   = live_row(c, settings_d(D_MESH_LASTSIG));
     settings_hint(c, settings_d(D_MESH_RADIO_NOTE));
+
+    lv_obj_t *al = lv_label_create(c);
+    lv_label_set_text(al, settings_d(D_MESH_ANT));
+    lv_obj_set_style_text_color(al, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_pad_top(al, 8, LV_PART_MAIN);
+
+    lv_obj_t *ab = lv_obj_create(c);
+    lv_obj_set_size(ab, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(ab, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(ab, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(ab, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(ab, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(ab, OS_CHIP_GAP, LV_PART_MAIN);
+    lv_obj_set_flex_flow(ab, LV_FLEX_FLOW_ROW);
+    lv_obj_remove_flag(ab, LV_OBJ_FLAG_SCROLLABLE);
+    s_ant_int = ant_chip(ab, settings_d(D_MESH_ANT_INT), BOARD_ANT_INTERNAL);
+    s_ant_ext = ant_chip(ab, settings_d(D_MESH_ANT_EXT), BOARD_ANT_EXTERNAL);
+    ant_paint();
+    settings_hint(c, settings_d(D_MESH_ANT_NOTE));
     lv_obj_add_event_cb(s_rr_radio, radio_row_gone, LV_EVENT_DELETE, NULL);
     radio_row_paint();
     s_rr_timer = lv_timer_create(radio_row_tick, 1000, NULL);
