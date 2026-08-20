@@ -82,13 +82,32 @@ bool os_audio_vibrate_allowed(void) { return s_ringer != OS_RINGER_SILENT; }
 
 /* --- alert tone ------------------------------------------------------------
  *
- * A 1 kHz sine at 16 kHz gives exactly 16 samples per cycle, so a 10 ms chunk
- * holds ten whole cycles and can be looped with no phase discontinuity — which
- * is what stops a repeated buffer from clicking on every seam.
+ * NOBODY COULD HEAR IT, and there were two reasons rather than one.
+ *
+ * AMPLITUDE. The sine was written at 9000 of 32767 -- eleven decibels below
+ * full scale -- with a comment about leaving the codec headroom. Music decodes
+ * at full scale, so an alert sat eleven dB under everything else the device
+ * plays and vanished at any sensible speaker volume. The headroom argument is
+ * real but eleven dB of it is a giveaway; three is enough.
+ *
+ * FREQUENCY. 1 kHz was chosen because 16 kHz divides by it exactly, which
+ * matters -- a chunk holding whole cycles loops with no phase step, and that is
+ * what stops a repeated buffer clicking on every seam. But a speaker this size
+ * is poor at 1 kHz: its response climbs into the low thousands, and human
+ * hearing is most sensitive between 2 and 5 kHz. The tone was in the weakest
+ * part of both.
+ *
+ * 2000 Hz and 3200 Hz divide 16000 exactly too -- 8 and 5 samples per cycle --
+ * so the no-click property survives. Alternating them is what makes this
+ * audible without being loud: a two-tone chirp is heard as a signal where a
+ * flat beep of the same level is heard as a hum, which is the difference
+ * between "audible" and "annoying".
  */
 
 #define TONE_SR      16000
-#define TONE_HZ      1000
+#define TONE_LO_HZ   2000               /* 8 samples per cycle, exact */
+#define TONE_HI_HZ   3200               /* 5 samples per cycle, exact */
+#define TONE_AMP     24000.0f           /* about -2.7 dBFS */
 #define CHUNK_FRAMES (TONE_SR / 100)    /* 10 ms */
 #define BEEP_CHUNKS  15                 /* 150 ms of tone */
 #define GAP_MS       110
@@ -99,25 +118,28 @@ bool os_audio_vibrate_allowed(void) { return s_ringer != OS_RINGER_SILENT; }
 
 static TaskHandle_t     s_alert_task;
 static volatile bool    s_alert_run;
-static int16_t          s_tone[CHUNK_FRAMES * 2];   /* stereo interleaved */
+static int16_t          s_tone[2][CHUNK_FRAMES * 2];   /* low, high; stereo */
 
 static void tone_fill(void)
 {
-    for (int i = 0; i < CHUNK_FRAMES; i++) {
-        float ph = 2.0f * (float)M_PI * (float)TONE_HZ * (float)i / (float)TONE_SR;
-        int16_t v = (int16_t)(sinf(ph) * 9000.0f);   /* headroom: the codec
-                                                      * volume is applied after */
-        s_tone[i * 2] = v;
-        s_tone[i * 2 + 1] = v;
+    static const int hz[2] = { TONE_LO_HZ, TONE_HI_HZ };
+    for (int t = 0; t < 2; t++) {
+        for (int i = 0; i < CHUNK_FRAMES; i++) {
+            const float ph = 2.0f * (float)M_PI * (float)hz[t] *
+                             (float)i / (float)TONE_SR;
+            const int16_t v = (int16_t)(sinf(ph) * TONE_AMP);
+            s_tone[t][i * 2] = v;
+            s_tone[t][i * 2 + 1] = v;
+        }
     }
 }
 
 /* Copy with a linear fade so the first and last chunk of a beep do not step
  * from silence to full amplitude in one sample. */
-static void write_chunk(bool fade_in, bool fade_out)
+static void write_chunk(int tone, bool fade_in, bool fade_out)
 {
     int16_t buf[CHUNK_FRAMES * 2];
-    memcpy(buf, s_tone, sizeof buf);
+    memcpy(buf, s_tone[tone & 1], sizeof buf);
     if (fade_in || fade_out) {
         for (int i = 0; i < RAMP_FRAMES && i < CHUNK_FRAMES; i++) {
             float g = (float)i / (float)RAMP_FRAMES;
@@ -145,8 +167,11 @@ static void alert_task(void *arg)
 
     for (int burst = 0; burst < MAX_BURSTS && s_alert_run; burst++) {
         for (int b = 0; b < BURST_BEEPS && s_alert_run; b++) {
+            /* Low then high within one beep: the pitch step is what the ear
+             * picks out of a room, and it costs no extra loudness. */
             for (int c = 0; c < BEEP_CHUNKS && s_alert_run; c++)
-                write_chunk(c == 0, c == BEEP_CHUNKS - 1);
+                write_chunk(c < BEEP_CHUNKS / 2 ? 0 : 1,
+                            c == 0, c == BEEP_CHUNKS - 1);
             vTaskDelay(pdMS_TO_TICKS(GAP_MS));
         }
         for (int t = 0; t < BURST_GAP_MS / 50 && s_alert_run; t++)

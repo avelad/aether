@@ -1338,6 +1338,59 @@ extern "C" bool board_rtc_alarm_fired(void)
 #endif
 }
 
+/* STRIP THE APP SEGMENTS BEFORE THE DECODER SEES THEM.
+ *
+ * esp_driver_jpeg's jpeg_decoder_get_info() finds the frame header by sliding a
+ * two-byte window over the buffer looking for FF C0. It does NOT skip segment
+ * payloads -- the comment in its source says "only read SOF marker is enough"
+ * -- so any FF C0 that happens to occur inside an earlier segment is taken as
+ * the start of the picture.
+ *
+ * Which happens. An album cover written by GIMP carries a 16 674-byte Exif
+ * block, and 396 bytes into it lie the bytes FF C0. The driver read the image
+ * as 1x2049 with zero components and the cover never appeared, while a
+ * different cover on the same device decoded perfectly -- it simply had no such
+ * pair before its real header. Camera photos carry Exif too, so this is not a
+ * music problem.
+ *
+ * APP0 through APP15 hold JFIF, Exif, colour profiles and thumbnails. The
+ * decoder needs none of them: the quantisation tables, Huffman tables, frame
+ * header and scan all live in their own markers. Dropping them removes the
+ * false headers without touching anything that decodes the picture.
+ *
+ * Returns the length of the cleaned copy, or 0 to use the original. */
+static size_t jpeg_strip_app(const uint8_t *in, size_t len, uint8_t *out)
+{
+    if (len < 4 || in[0] != 0xFF || in[1] != 0xD8) return 0;   /* not a JPEG */
+
+    size_t r = 2, w = 2;
+    out[0] = in[0];
+    out[1] = in[1];
+    while (r + 4 <= len) {
+        if (in[r] != 0xFF) break;                 /* not a marker: give up */
+        const uint8_t m = in[r + 1];
+        if (m == 0xD8 || (m >= 0xD0 && m <= 0xD7) || m == 0x01) {
+            out[w++] = in[r];
+            out[w++] = in[r + 1];
+            r += 2;
+            continue;
+        }
+        const size_t seg = ((size_t)in[r + 2] << 8) | in[r + 3];
+        if (seg < 2 || r + 2 + seg > len) break;
+        if (m >= 0xE0 && m <= 0xEF) {             /* APPn: drop it whole */
+            r += 2 + seg;
+            continue;
+        }
+        memcpy(out + w, in + r, 2 + seg);
+        w += 2 + seg;
+        r += 2 + seg;
+        if (m == 0xDA) break;                     /* scan: the rest is entropy */
+    }
+    if (r >= len) return w;
+    memcpy(out + w, in + r, len - r);             /* the compressed data */
+    return w + (len - r);
+}
+
 extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
                                          uint8_t **out, size_t *out_len,
                                          uint32_t *w, uint32_t *h)
@@ -1346,20 +1399,32 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
     *out = nullptr;
     *out_len = 0;
 
+    /* One scratch copy, used for the header probe and the decode alike -- they
+     * must agree about where the frame header is. */
+    uint8_t *clean = (uint8_t *)heap_caps_malloc(len, MALLOC_CAP_SPIRAM);
+    if (!clean) clean = (uint8_t *)malloc(len);
+    size_t clean_len = 0;
+    if (clean) clean_len = jpeg_strip_app((const uint8_t *)jpeg, len, clean);
+    const uint8_t *src = clean_len ? clean : (const uint8_t *)jpeg;
+    const size_t   src_len = clean_len ? clean_len : len;
+
     jpeg_decode_picture_info_t info = {};
-    if (jpeg_decoder_get_info((const uint8_t *)jpeg, (uint32_t)len, &info) != ESP_OK) return false;
-    if (!info.width || !info.height) return false;
+    if (jpeg_decoder_get_info(src, (uint32_t)src_len, &info) != ESP_OK) {
+        free(clean);
+        return false;
+    }
+    if (!info.width || !info.height) { free(clean); return false; }
 
     jpeg_decoder_handle_t dec = nullptr;
     jpeg_decode_engine_cfg_t eng = {};
     eng.timeout_ms = 2000;
-    if (jpeg_new_decoder_engine(&eng, &dec) != ESP_OK) return false;
+    if (jpeg_new_decoder_engine(&eng, &dec) != ESP_OK) { free(clean); return false; }
 
     /* Both sides are DMA'd, so they need the driver's aligned allocator. */
     jpeg_decode_memory_alloc_cfg_t in_cfg = {};
     in_cfg.buffer_direction = JPEG_DEC_ALLOC_INPUT_BUFFER;
     size_t in_alloc = 0;
-    uint8_t *in_buf = (uint8_t *)jpeg_alloc_decoder_mem(len, &in_cfg, &in_alloc);
+    uint8_t *in_buf = (uint8_t *)jpeg_alloc_decoder_mem(src_len, &in_cfg, &in_alloc);
 
     jpeg_decode_memory_alloc_cfg_t out_cfg = {};
     out_cfg.buffer_direction = JPEG_DEC_ALLOC_OUTPUT_BUFFER;
@@ -1384,12 +1449,12 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
 
     bool ok = false;
     if (in_buf && out_buf) {
-        memcpy(in_buf, jpeg, len);
+        memcpy(in_buf, src, src_len);
         jpeg_decode_cfg_t cfg = {};
         cfg.output_format = JPEG_DECODE_OUT_FORMAT_RGB565;
         cfg.rgb_order = JPEG_DEC_RGB_ELEMENT_ORDER_BGR;
         uint32_t written = 0;
-        if (jpeg_decoder_process(dec, &cfg, in_buf, (uint32_t)len, out_buf,
+        if (jpeg_decoder_process(dec, &cfg, in_buf, (uint32_t)src_len, out_buf,
                                  (uint32_t)out_alloc, &written) == ESP_OK && written > 0) {
             /* REPACK TO THE WIDTH WE PROMISE. The hardware wrote rows of
              * aligned_w pixels; callers are handed info.width and will compute
@@ -1416,6 +1481,7 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
         }
     }
 
+    free(clean);
     if (in_buf) free(in_buf);
     if (out_buf) free(out_buf);
     jpeg_del_decoder_engine(dec);
