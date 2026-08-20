@@ -258,7 +258,7 @@ void svc_alarms_init(void)
     prefs_load();
     store_load();
     recompute();
-    xTaskCreate(alarms_task, "alarms", 4096, NULL, 4, &s_task);
+    xTaskCreatePinnedToCore(alarms_task, "alarms", 4096, NULL, 4, &s_task, 1);
 }
 
 int svc_alarms_count(void) { return s_count; }

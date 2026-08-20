@@ -308,7 +308,7 @@ void os_power_button_start(void)
                       "long-press menu disabled");
         return;
     }
-    xTaskCreate(pwrbtn_task, "pwrbtn", 3072, NULL, 5, NULL);
+    xTaskCreatePinnedToCore(pwrbtn_task, "pwrbtn", 3072, NULL, 5, NULL, 1);
 }
 #else
 void os_power_button_start(void)

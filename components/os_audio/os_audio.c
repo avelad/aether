@@ -166,7 +166,7 @@ static void alert_begin(bool force)
     if (!force && !os_audio_sound_allowed()) return;
     if (!board_audio_ready()) return;
     s_alert_run = true;
-    if (xTaskCreate(alert_task, "alert", 3072, NULL, 4, &s_alert_task) != pdPASS) {
+    if (xTaskCreatePinnedToCore(alert_task, "alert", 3072, NULL, 4, &s_alert_task, 1) != pdPASS) {
         s_alert_run = false;
         s_alert_task = NULL;
     }

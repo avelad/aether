@@ -717,7 +717,7 @@ static void player_start_pos(int pos)
     s_stop_req = false;
     s_changed = false;
     s_state = PL_PLAYING;
-    xTaskCreate(play_task, "music", 8192, NULL, 4, &s_task);
+    xTaskCreatePinnedToCore(play_task, "music", 8192, NULL, 4, &s_task, 1);
 }
 
 /* Play a track by its place in the folder, which is what a library row knows.

@@ -139,28 +139,25 @@ static void reflow_chrome(void)
     lv_obj_set_flex_flow(s_band, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_flow(s_navbar, wide ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
 
+    /* Thirds along whichever axis the rail runs. */
+    lv_obj_set_size(s_back, wide ? LV_PCT(100) : LV_PCT(33),
+                            wide ? LV_PCT(33)  : LV_PCT(100));
+    lv_obj_set_size(s_home, wide ? LV_PCT(100) : LV_PCT(33),
+                            wide ? LV_PCT(33)  : LV_PCT(100));
+
     if (wide) {
         lv_obj_set_size(s_navbar, 96, LV_PCT(100));
         lv_obj_set_style_border_side(s_navbar, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);
         lv_obj_set_size(s_content, LV_SIZE_CONTENT, LV_PCT(100));
-        /* HOME SITS IN THE MIDDLE OF THE RAIL, and back stays at the top.
-         *
-         * A rail is 528 px tall and two keys stacked at one end of it leaves
-         * the chrome looking like it fell over — which is what it looked like,
-         * and the reason this is not simply "the same end as portrait" the way
-         * UI-DESIGN §4 first put it. Back belongs where the eye returns from
-         * the title; home belongs where the thumb rests.
-         *
-         * IGNORE_LAYOUT because the rail is a flex column: without it the
-         * alignment is overwritten by the flow on the next layout pass. */
-        lv_obj_add_flag(s_home, LV_OBJ_FLAG_IGNORE_LAYOUT);
-        lv_obj_align(s_home, LV_ALIGN_CENTER, 0, 0);
+        /* Home used to be centred by hand here, with IGNORE_LAYOUT to stop the
+         * flex flow undoing it. The thirds do that on their own now, in both
+         * orientations and with one rule: back first, home second, the last
+         * third empty. */
+        lv_obj_remove_flag(s_home, LV_OBJ_FLAG_IGNORE_LAYOUT);
     } else {
         lv_obj_set_size(s_navbar, LV_PCT(100), 96);
         lv_obj_set_style_border_side(s_navbar, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
         lv_obj_set_size(s_content, LV_PCT(100), LV_SIZE_CONTENT);
-        /* Portrait puts them side by side again: the bar is 96 px tall, so
-         * there is no middle to sit in. */
         lv_obj_remove_flag(s_home, LV_OBJ_FLAG_IGNORE_LAYOUT);
     }
     lv_obj_set_flex_grow(s_content, 1);
@@ -185,8 +182,20 @@ static void home_event_cb(lv_event_t *e) { (void)e; os_app_open("launcher"); }
  * centred in it rather than being it. */
 static lv_obj_t *nav_key(lv_obj_t *parent, const char *glyph, lv_event_cb_t cb)
 {
+    /* A THIRD OF THE BAR, NOT A 96 PX SQUARE.
+     *
+     * Two keys sat at one end as squares, which left most of the bar dead and
+     * both icons crowded into a corner -- and this screen HAS rounded corners,
+     * so a target near one is partly outside the glass.
+     *
+     * The bar is divided in three whether or not there are three keys: back
+     * takes the first third, home the second, and the third stays empty against
+     * the day something belongs there. Each key is the whole third, so the
+     * touch area is a third of the bar rather than a 96 px island in it, and
+     * the icon sits in the middle of its own third -- at one sixth and one half
+     * of the width, both comfortably clear of the curve. */
     lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, 96, 96);
+    lv_obj_set_size(b, LV_PCT(33), LV_PCT(100));
     lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(b, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(b, 0, LV_PART_MAIN);

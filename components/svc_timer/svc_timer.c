@@ -103,7 +103,7 @@ void svc_timer_init(void)
     if (s_task) return;
     if (!s_wake) s_wake = xSemaphoreCreateBinary();
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
-    xTaskCreate(worker, "timer", 3584, NULL, 5, &s_task);
+    xTaskCreatePinnedToCore(worker, "timer", 3584, NULL, 5, &s_task, 1);
 }
 
 void svc_timer_start(uint32_t seconds)

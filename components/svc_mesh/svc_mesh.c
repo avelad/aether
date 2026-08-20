@@ -132,6 +132,19 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
      * this tranche. */
     const mesh_rx_t verdict = mesh_router_rx(&s_router, &h);
 
+    /* OUR OWN PACKET, REPEATED BY SOMEBODY. Nothing ever took a message out of
+     * MESH_MSG_SENDING, so every message we sent said "sending, attempt 1" for
+     * ever -- whether or not it had gone out.
+     *
+     * A broadcast is never acknowledged in this protocol, so there is no ack to
+     * wait for. What there IS, and what means something, is hearing our own
+     * packet come back through a relaying neighbour: it left the antenna and at
+     * least one node thought it worth repeating. That is what this marks, and
+     * it is the strongest claim the air can support. */
+    if (verdict == MESH_RX_OURS) {
+        if (mesh_msgs_ack(h.id)) s_dirty = true;
+    }
+
     /* TEMPORARY PROBE -- REMOVE BEFORE THIS TRANCHE IS CALLED DONE.
      *
      * One line per packet, off the wire, so the decode can be checked against
@@ -369,6 +382,22 @@ static bool radio_up(void)
      * do exactly that the first time somebody unscrewed the antenna. Choosing
      * external is a session decision and it dies with the session. */
     board_lora_set_antenna(BOARD_ANT_INTERNAL);
+
+    /* ANNOUNCE ONCE PER POWER-UP.
+     *
+     * An earlier tranche kept every transmission behind a tap, on the argument
+     * that the person holding the device decides when it first speaks. Asked
+     * for and overruled, and the reasoning holds: a mesh node that never says
+     * who it is stays "!a0e1c2ca" on everybody else's screen for ever, and one
+     * NodeInfo per boot is what every stock node does.
+     *
+     * Still gated on the mesh radio being switched on -- this only runs at all
+     * once should_run() says so -- so a device with Meshtastic off is silent. */
+    static bool announced;
+    if (!announced) {
+        announced = true;
+        svc_mesh_announce();
+    }
 
     /* Once, and only after the deepest call this task makes has been made:
      * what is actually left. A margin printed at boot is what stops the number

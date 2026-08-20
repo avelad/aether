@@ -447,8 +447,8 @@ static void on_create(lv_obj_t *root)
      * rather than a budget. The capture task matches it: both touch the same
      * driver and camera paths. */
     uint32_t epoch = ++s_epoch;
-    xTaskCreate(capture_task, "camera", 8192, (void *)(uintptr_t)epoch, 4, NULL);
-    xTaskCreate(scan_task, "cam_scan", 8192, (void *)(uintptr_t)epoch, 3, NULL);
+    xTaskCreatePinnedToCore(capture_task, "camera", 8192, (void *)(uintptr_t)epoch, 4, NULL, 1);
+    xTaskCreatePinnedToCore(scan_task, "cam_scan", 8192, (void *)(uintptr_t)epoch, 3, NULL, 1);
 
     s_ui_timer = lv_timer_create(ui_tick, 33, NULL);   /* ~30 fps ceiling */
 }

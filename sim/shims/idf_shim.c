@@ -111,6 +111,13 @@ int xTaskCreate(TaskFunction_t fn, const char *name, uint32_t stack,
     return pdPASS;
 }
 
+int xTaskCreatePinnedToCore(TaskFunction_t fn, const char *name, uint32_t stack,
+                            void *arg, uint32_t prio, TaskHandle_t *out, int core)
+{
+    (void)core;   /* one core here; the pinning is the board's business */
+    return xTaskCreate(fn, name, stack, arg, prio, out);
+}
+
 void vTaskDelay(TickType_t ticks) { usleep((useconds_t)ticks * 1000); }
 
 void vTaskDelete(TaskHandle_t t)

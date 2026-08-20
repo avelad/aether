@@ -250,7 +250,7 @@ void svc_gnss_start(void)
     if (!s_parser) s_parser = gnss_parser_create();
     if (!s_parser) return;
 
-    xTaskCreate(gnss_task, "gnss", 4096, NULL, 3, &s_task);
+    xTaskCreatePinnedToCore(gnss_task, "gnss", 4096, NULL, 3, &s_task, 1);
 }
 
 void svc_gnss_stop(void)

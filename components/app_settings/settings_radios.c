@@ -1412,19 +1412,6 @@ static void ant_cb(lv_event_t *e)
     ant_paint();
 }
 
-/* The one deliberate transmission in Settings. Confirmed on the button itself
- * rather than in a toast: it is where the eye already is. */
-static void announce_cb(lv_event_t *e)
-{
-    lv_obj_t *btn = lv_event_get_target(e);
-    lv_obj_t *l = lv_obj_get_child(btn, 0);
-    if (svc_mesh_announce() == SVC_MESH_TX_OK) {
-        if (l) lv_label_set_text(l, settings_d(D_MESH_ANNOUNCE_OK));
-    } else if (l) {
-        lv_label_set_text(l, settings_d(D_MESH_RADIO_OFF));
-    }
-}
-
 static lv_obj_t *ant_chip(lv_obj_t *bar, const char *text, board_lora_ant_t which)
 {
     lv_obj_t *b = lv_button_create(bar);
@@ -1485,18 +1472,6 @@ void settings_mesh_detail(lv_obj_t *root)
     ant_paint();
     settings_hint(c, settings_d(D_MESH_ANT_NOTE));
 
-    lv_obj_t *anb = lv_button_create(c);
-    lv_obj_set_width(anb, LV_PCT(100));
-    lv_obj_set_height(anb, OS_ROW_MIN);
-    lv_obj_set_style_bg_color(anb, lv_color_hex(0x1f3b63), LV_PART_MAIN);
-    lv_obj_set_style_radius(anb, 10, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(anb, 0, LV_PART_MAIN);
-    lv_obj_set_style_margin_top(anb, 8, LV_PART_MAIN);
-    lv_obj_add_event_cb(anb, announce_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *anl = lv_label_create(anb);
-    lv_label_set_text(anl, settings_d(D_MESH_ANNOUNCE));
-    lv_obj_center(anl);
-    settings_hint(c, settings_d(D_MESH_ANNOUNCE_NOTE));
 
     mesh_config_load(&s_mesh_cfg);
 

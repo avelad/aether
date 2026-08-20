@@ -157,7 +157,7 @@ static void recording_start(void)
     s_rec_secs = 0;
     s_rec_stop = false;
     s_recording = true;
-    xTaskCreate(rec_task, "rec", 4096, NULL, 5, &s_rec_task);
+    xTaskCreatePinnedToCore(rec_task, "rec", 4096, NULL, 5, &s_rec_task, 1);
 }
 
 static void recording_stop(void)
@@ -211,7 +211,7 @@ static void playback_start(int idx)
     s_play_idx = idx;
     s_play_stop = false;
     s_playing = true;
-    xTaskCreate(play_task, "recplay", 4096, NULL, 4, &s_play_task);
+    xTaskCreatePinnedToCore(play_task, "recplay", 4096, NULL, 4, &s_play_task, 1);
 }
 
 /* --- UI --- */

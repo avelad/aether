@@ -302,7 +302,7 @@ void svc_tiles_init(void)
     if (s_task) return;
     load();
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
-    xTaskCreate(worker, "tiles", 6144, NULL, 2, &s_task);
+    xTaskCreatePinnedToCore(worker, "tiles", 6144, NULL, 2, &s_task, 1);
 }
 
 void svc_tiles_stats(tiles_stats_t *out)
