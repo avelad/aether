@@ -455,6 +455,14 @@ static void card_update_node(void)
      * node the map is no longer drawing. */
     if (nd == NULL || !nd->has_pos) { card_hide(); return; }
     lv_obj_remove_flag(s_card, LV_OBJ_FLAG_HIDDEN);
+    /* IN FRONT OF THE DOTS IT DESCRIBES.
+     *
+     * The card is created before the mesh layer, so the node dots drew over
+     * the card that names one of them -- reported with a photograph, green dots
+     * sitting on top of the text. Raised on every reveal rather than reordered
+     * once at build time: the aircraft and mesh layers are rebuilt as their
+     * data changes, and each rebuild would put them back on top. */
+    lv_obj_move_foreground(s_card);
 
     char nm[MESH_LONG_NAME_MAX + 8];
     lv_label_set_text(s_card_title, mesh_nodedb_name(nd, nm, sizeof nm));
@@ -501,6 +509,14 @@ static void card_update(void)
     /* No focus, or it has gone: hide rather than show a stale aircraft. */
     if (!a) { card_hide(); return; }
     lv_obj_remove_flag(s_card, LV_OBJ_FLAG_HIDDEN);
+    /* IN FRONT OF THE DOTS IT DESCRIBES.
+     *
+     * The card is created before the mesh layer, so the node dots drew over
+     * the card that names one of them -- reported with a photograph, green dots
+     * sitting on top of the text. Raised on every reveal rather than reordered
+     * once at build time: the aircraft and mesh layers are rebuilt as their
+     * data changes, and each rebuild would put them back on top. */
+    lv_obj_move_foreground(s_card);
 
     char key[ODID_ID_SIZE + 1];
     rid_key(a, key, sizeof key);

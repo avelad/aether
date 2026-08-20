@@ -34,6 +34,8 @@ static void publish_bottom_inset(void);
 static lv_obj_t *s_band;
 static lv_obj_t *s_time;
 static lv_obj_t *s_batt;
+static lv_obj_t *s_batt_icon;
+static lv_obj_t *s_mesh_icon;
 static lv_obj_t *s_unread_dot;
 
 typedef struct {
@@ -500,6 +502,25 @@ static void status_tick(lv_timer_t *t)
     if (board_battery_read(&bat) && bat.present) {
         snprintf(b, sizeof(b), "%d%%", bat.percent);
         lv_label_set_text(s_batt, b);
+
+        /* AN ICON AND A COLOUR, NOT FIVE GLYPHS.
+         *
+         * There is one battery glyph in the icon set, so the level is carried
+         * by colour instead: it reads at a glance from further away than a
+         * slightly-emptier outline does, and it cannot be confused with the
+         * unread dot sitting next to it -- which is what the red pill beside
+         * the percentage actually was.
+         *
+         * On a cable is its own state and outranks the level, because a device
+         * at 15% and charging is not in the trouble that 15% alone means. */
+        uint32_t col = 0x3fb950;                       /* comfortable */
+        if (bat.external)        col = 0x58a6ff;       /* on a cable  */
+        else if (bat.percent < 15) col = 0xe5484d;     /* find a cable */
+        else if (bat.percent < 35) col = 0xd29922;
+        if (s_batt_icon) {
+            lv_obj_set_style_text_color(s_batt_icon, lv_color_hex(col), LV_PART_MAIN);
+            lv_obj_remove_flag(s_batt_icon, LV_OBJ_FLAG_HIDDEN);
+        }
         /* Record when it reaches full (for Settings "last charged"), on the
          * 0->1 transition and only once the clock looks set. */
         static int was_full = -1;
@@ -514,7 +535,21 @@ static void status_tick(lv_timer_t *t)
         }
         was_full = bat.full ? 1 : 0;
     } else {
-        lv_label_set_text(s_batt, LV_SYMBOL_BATTERY_FULL);
+        /* No gauge: say nothing rather than draw a full battery that is a
+         * guess. */
+        lv_label_set_text(s_batt, "");
+        if (s_batt_icon) lv_obj_add_flag(s_batt_icon, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    /* Meshtastic, on or off. A mesh node whose radio is off looks exactly like
+     * one nobody is talking to, and the two want telling apart without opening
+     * Settings to find out. */
+    if (s_mesh_icon != NULL) {
+        if (!os_airplane() && os_radio_on(OS_RADIO_MESH)) {
+            lv_obj_remove_flag(s_mesh_icon, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(s_mesh_icon, LV_OBJ_FLAG_HIDDEN);
+        }
     }
 
     if (os_notify_unread() > 0) lv_obj_remove_flag(s_unread_dot, LV_OBJ_FLAG_HIDDEN);
@@ -608,6 +643,13 @@ void os_core_start(void)
     lv_obj_remove_flag(right, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(right, LV_OBJ_FLAG_SCROLLABLE);
 
+    /* Order across the cluster: mesh, unread, battery icon, percentage. */
+    s_mesh_icon = lv_label_create(right);
+    lv_label_set_text(s_mesh_icon, AETHER_SYM_MESH);
+    lv_obj_set_style_text_font(s_mesh_icon, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_mesh_icon, lv_color_hex(0x7048e8), LV_PART_MAIN);
+    lv_obj_add_flag(s_mesh_icon, LV_OBJ_FLAG_HIDDEN);
+
     s_unread_dot = lv_obj_create(right);
     lv_obj_set_size(s_unread_dot, 8, 8);
     lv_obj_set_style_radius(s_unread_dot, LV_RADIUS_CIRCLE, LV_PART_MAIN);
@@ -615,9 +657,14 @@ void os_core_start(void)
     lv_obj_set_style_border_width(s_unread_dot, 0, LV_PART_MAIN);
     lv_obj_add_flag(s_unread_dot, LV_OBJ_FLAG_HIDDEN);
 
+    s_batt_icon = lv_label_create(right);
+    lv_label_set_text(s_batt_icon, AETHER_SYM_BATTERY);
+    lv_obj_set_style_text_font(s_batt_icon, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_batt_icon, lv_color_hex(0x3fb950), LV_PART_MAIN);
+
     s_batt = lv_label_create(right);
     lv_obj_set_style_text_color(s_batt, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-    lv_label_set_text(s_batt, LV_SYMBOL_BATTERY_FULL);
+    lv_label_set_text(s_batt, "");
 
     /* Everything below the status bar lives in one band, and ROTATION ONLY
      * RE-FLOWS THAT BAND: a column in portrait so the bar sits under the app, a
