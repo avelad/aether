@@ -185,6 +185,17 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
             if (mesh_user_decode(msg.data.payload, msg.data.payload_len, &u)) {
                 mesh_nodedb_set_user(h.from, u.long_name, u.short_name, u.hw_model);
 
+                /* THE PUBLIC KEY, WHICH WAS DECODED AND THROWN AWAY.
+                 *
+                 * mesh_user_decode() reads field 8 and nothing stored it, so
+                 * every direct message said "we do not know their public key"
+                 * and fell back to channel encryption -- readable by everyone
+                 * on the channel. The warning was correct; what was missing was
+                 * the reason for it to stop appearing. */
+                if (u.public_key_len == 32) {
+                    mesh_nodedb_set_pkc(h.from, u.public_key);
+                }
+
                 /* ANSWERING IS HALF THE MECHANISM. A node that asks who we are
                  * and gets nothing back keeps us as "!a0e1c2ca" for ever, and
                  * we would be the badly-behaved node on somebody else's screen.
@@ -582,7 +593,7 @@ void svc_mesh_start(void)
      * stopped crashing. */
     /* Also below the UI: this one writes the node list to the SD card once a
      * minute and blocks for a packet's whole airtime when it transmits. */
-    xTaskCreate(mesh_task, "mesh", 8192, NULL, 3, &s_task);
+    xTaskCreatePinnedToCore(mesh_task, "mesh", 8192, NULL, 3, &s_task, 1);
 }
 
 void svc_mesh_stop(void) { radio_down(); }

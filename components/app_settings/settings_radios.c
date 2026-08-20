@@ -1168,6 +1168,12 @@ static void chan_open_cb(lv_event_t *e)
  * the channel hash from the name, so "Granada" and "granada" are two different
  * channels that will never hear each other. Nothing here can check that for
  * somebody; the most it can do is say it plainly before they type. */
+/* The list this editor was opened from. os_view_pop() reveals it as it was
+ * left rather than rebuilding it, so a channel saved here would not appear in
+ * the list behind until the whole screen was left and re-entered -- reported
+ * exactly that way. */
+static void chan_list_create(lv_obj_t *root);
+static lv_obj_t  *s_chan_list_root;
 static int        s_ce_slot;
 static lv_obj_t  *s_ce_name;
 static chan_kind_t s_ce_kind;
@@ -1228,6 +1234,11 @@ static void ce_save_cb(lv_event_t *e)
     mesh_config_save(&s_mesh_cfg);
     svc_mesh_reconfigure();
     os_view_pop();
+    /* And redraw what we just came back to. */
+    if (s_chan_list_root != NULL) {
+        lv_obj_clean(s_chan_list_root);
+        chan_list_create(s_chan_list_root);
+    }
 }
 
 static void ce_delete_cb(lv_event_t *e)
@@ -1239,6 +1250,10 @@ static void ce_delete_cb(lv_event_t *e)
     mesh_config_save(&s_mesh_cfg);
     svc_mesh_reconfigure();
     os_view_pop();
+    if (s_chan_list_root != NULL) {
+        lv_obj_clean(s_chan_list_root);
+        chan_list_create(s_chan_list_root);
+    }
 }
 
 static lv_obj_t *ce_chip(lv_obj_t *bar, const char *text, chan_kind_t k)
@@ -1327,6 +1342,7 @@ static void chan_edit_open(lv_event_t *e)
 
 static void chan_list_create(lv_obj_t *root)
 {
+    s_chan_list_root = root;
     lv_obj_t *c = settings_detail_root(root);
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
         const mesh_channel_t *ch = &s_mesh_cfg.channels[i];
@@ -1368,75 +1384,6 @@ static void chan_list_open(lv_event_t *e)
     os_view_push(&v);
 }
 
-/* THE FIELD DIAGNOSTIC FOR M2.
- *
- * There is no console on this device -- the USB port strands the chip in
- * download mode -- so if the radio's state is not on screen it is not knowable.
- * The GNSS spent days being reasoned about from two layers above the wire; this
- * is the same information one layer down, and it is what a first field test
- * reads.
- *
- * Five rows and a sentence, repainted once a second because the only thing
- * moving is a counter and watching it move IS the test. */
-static lv_obj_t   *s_rr_radio, *s_rr_tuned, *s_rr_mod, *s_rr_pkts,
-                  *s_rr_other, *s_rr_sig;
-static lv_timer_t *s_rr_timer;
-
-static void radio_row_paint(void)
-{
-    if (!s_rr_radio) return;
-
-    svc_mesh_stats_t st;
-    svc_mesh_stats(&st);
-
-    lv_label_set_text(s_rr_radio,
-        st.configured ? st.radio
-      : os_radio_on(OS_RADIO_MESH) ? settings_d(D_MESH_RADIO_NONE)
-                                   : settings_d(D_MESH_RADIO_OFF));
-    lv_obj_set_style_text_color(s_rr_radio,
-        lv_color_hex(st.configured ? 0x2f9e44 : 0x8a949e), LV_PART_MAIN);
-
-    char v[72];
-    if (st.configured) {
-        /* Hz with three decimals of MHz: 869.619, not 869.6, because the whole
-         * point of SFNarrow is which slot it sits in. */
-        snprintf(v, sizeof v, "%s  ·  %lu.%03lu MHz", st.preset,
-                 (unsigned long)(st.freq_hz / 1000000u),
-                 (unsigned long)((st.freq_hz % 1000000u) / 1000u));
-    } else {
-        snprintf(v, sizeof v, "-");
-    }
-    lv_label_set_text(s_rr_tuned, v);
-
-    if (st.configured) {
-        snprintf(v, sizeof v, "%lu.%lu kHz  ·  SF%u  ·  CR4/%u",
-                 (unsigned long)(st.bandwidth_hz / 1000u),
-                 (unsigned long)((st.bandwidth_hz % 1000u) / 100u),
-                 st.spread_factor, st.coding_rate);
-    } else {
-        snprintf(v, sizeof v, "-");
-    }
-    lv_label_set_text(s_rr_mod, v);
-
-    snprintf(v, sizeof v, "%lu", (unsigned long)st.heard);
-    lv_label_set_text(s_rr_pkts, v);
-    lv_obj_set_style_text_color(s_rr_pkts,
-        lv_color_hex(st.heard > 0 ? 0x2f9e44 : 0x7d8590), LV_PART_MAIN);
-
-    snprintf(v, sizeof v, "%lu", (unsigned long)st.malformed);
-    lv_label_set_text(s_rr_other, v);
-
-    if (st.last_heard_us > 0) {
-        const long ago = (long)((esp_timer_get_time() - st.last_heard_us) / 1000000);
-        snprintf(v, sizeof v, "%d dBm  ·  SNR %.1f dB  ·  %ld s",
-                 st.last_rssi, (double)st.last_snr, ago);
-    } else {
-        snprintf(v, sizeof v, "%s", settings_d(D_MESH_NOTHING));
-    }
-    lv_label_set_text(s_rr_sig, v);
-}
-
-static void radio_row_tick(lv_timer_t *t) { (void)t; radio_row_paint(); }
 
 /* THE ANTENNA, AND WHY IT IS NOT A SETTING.
  *
@@ -1495,23 +1442,10 @@ static lv_obj_t *ant_chip(lv_obj_t *bar, const char *text, board_lora_ant_t whic
     return b;
 }
 
-static void radio_row_gone(lv_event_t *e)
+static void ant_gone(lv_event_t *e)
 {
     (void)e;
-    s_rr_radio = s_rr_tuned = s_rr_mod = s_rr_pkts = s_rr_other = s_rr_sig = NULL;
     s_ant_int = s_ant_ext = NULL;
-    if (s_rr_timer) { lv_timer_delete(s_rr_timer); s_rr_timer = NULL; }
-}
-
-/* settings_info_row() draws its value and forgets it; this needs the label
- * back so a timer can keep writing to it. */
-static lv_obj_t *live_row(lv_obj_t *c, const char *k)
-{
-    lv_obj_t *r = settings_row(c, k);
-    lv_obj_t *val = lv_label_create(r);
-    lv_label_set_text(val, "-");
-    lv_obj_set_style_text_color(val, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    return val;
 }
 
 void settings_mesh_detail(lv_obj_t *root)
@@ -1522,15 +1456,14 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_obj_t *c = settings_detail_root(root);
     radio_switch(c, D_MESH_BG, OS_RADIO_MESH, settings_rd_mesh);
 
-    /* Before the identity, because "is it hearing anything" comes before "what
-     * am I called". */
-    s_rr_radio = live_row(c, settings_d(D_MESH_RADIO));
-    s_rr_tuned = live_row(c, settings_d(D_MESH_TUNED));
-    s_rr_mod   = live_row(c, settings_d(D_MESH_MOD));
-    s_rr_pkts  = live_row(c, settings_d(D_MESH_PKTS));
-    s_rr_other = live_row(c, settings_d(D_MESH_PKTS_OTHER));
-    s_rr_sig   = live_row(c, settings_d(D_MESH_LASTSIG));
-    settings_hint(c, settings_d(D_MESH_RADIO_NOTE));
+    /* THE LIVE RADIO READOUT IS GONE.
+     *
+     * Six rows repainting once a second were the instrument that proved M2
+     * could hear a real mesh, and they earned their place while that was the
+     * open question. It is not open any more: the node list fills, messages
+     * arrive, and the numbers had become a debug panel on a settings screen
+     * that everybody else has to scroll past. svc_mesh_stats() is still there
+     * for the next investigation. */
 
     lv_obj_t *al = lv_label_create(c);
     lv_label_set_text(al, settings_d(D_MESH_ANT));
@@ -1548,6 +1481,7 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_obj_remove_flag(ab, LV_OBJ_FLAG_SCROLLABLE);
     s_ant_int = ant_chip(ab, settings_d(D_MESH_ANT_INT), BOARD_ANT_INTERNAL);
     s_ant_ext = ant_chip(ab, settings_d(D_MESH_ANT_EXT), BOARD_ANT_EXTERNAL);
+    lv_obj_add_event_cb(s_ant_int, ant_gone, LV_EVENT_DELETE, NULL);
     ant_paint();
     settings_hint(c, settings_d(D_MESH_ANT_NOTE));
 
@@ -1563,9 +1497,6 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_label_set_text(anl, settings_d(D_MESH_ANNOUNCE));
     lv_obj_center(anl);
     settings_hint(c, settings_d(D_MESH_ANNOUNCE_NOTE));
-    lv_obj_add_event_cb(s_rr_radio, radio_row_gone, LV_EVENT_DELETE, NULL);
-    radio_row_paint();
-    s_rr_timer = lv_timer_create(radio_row_tick, 1000, NULL);
 
     mesh_config_load(&s_mesh_cfg);
 

@@ -340,8 +340,15 @@ esp_err_t os_ui_init(void)
 
     board_backlight_on();
 
-    if (xTaskCreate(lvgl_task, "lvgl", OS_UI_TASK_STACK, NULL,
-                    OS_UI_TASK_PRIO, NULL) != pdPASS) {
+    /* PINNED, ON A CHIP THAT HAS TWO CORES.
+     *
+     * The P4 is dual-core and nothing was pinned, so the scheduler was free to
+     * put the screen and a radio on the same core and did. Priority alone got
+     * the keyboard usable again; giving the UI a core of its own is what stops
+     * the question coming back every time a background service grows. Core 0
+     * draws, core 1 does the rest. */
+    if (xTaskCreatePinnedToCore(lvgl_task, "lvgl", OS_UI_TASK_STACK, NULL,
+                                OS_UI_TASK_PRIO, NULL, 0) != pdPASS) {
         return ESP_FAIL;
     }
 

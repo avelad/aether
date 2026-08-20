@@ -156,6 +156,26 @@ static void collect_convs(void)
         }
         if (!seen) s_conv[s_conv_n++] = m->conv;
     }
+
+    /* AND EVERY CHANNEL WE ARE ON, TALKING OR NOT.
+     *
+     * This walked the message history and nothing else, so a channel joined a
+     * minute ago was invisible until somebody else spoke on it -- which is
+     * exactly backwards: the reason to add a channel is usually to say the
+     * first thing on it. Appended after the ones with traffic, so the busy
+     * conversations still come first. */
+    if (s_tab != 2) {
+        for (int i = 0; i < MESH_CHANNEL_SLOTS && s_conv_n < CONV_MAX; i++) {
+            if (!s_cfg.channels[i].enabled) continue;
+            const mesh_conv_t ch = { .dm = false, .channel = (uint8_t)i, .node = 0 };
+            if (!conv_wanted(&ch)) continue;
+            bool seen = false;
+            for (int k = 0; k < s_conv_n; k++) {
+                if (mesh_conv_same(&s_conv[k], &ch)) { seen = true; break; }
+            }
+            if (!seen) s_conv[s_conv_n++] = ch;
+        }
+    }
 }
 
 static const mesh_hist_t *last_in(const mesh_conv_t *c)
@@ -1093,13 +1113,34 @@ static lv_obj_t *s_search_ta;
 /* Retyping re-filters as you go: on a list of two hundred nodes, having to
  * confirm a search before seeing whether it matched anything is most of the
  * cost of using one. */
+/* DEBOUNCED, BECAUSE A LETTER COSTS SIXTY ROWS.
+ *
+ * os_list_set() renders a page of 60, and a node row is a card and three
+ * labels -- so re-filtering on every keystroke destroyed and rebuilt some two
+ * hundred and forty LVGL objects between one letter and the next. Measured from
+ * the outside as three seconds of a keyboard that had stopped responding.
+ *
+ * Nobody needs the list to settle between two letters of the same word. It
+ * settles 300 ms after the typing stops, which reads as instant and does the
+ * work once instead of once per character. */
+static lv_timer_t *s_search_timer;
+
+static void search_apply(lv_timer_t *t)
+{
+    lv_timer_delete(t);
+    s_search_timer = NULL;
+    rebuild_index();
+    if (s_list) os_list_set(s_list, s_idx_n, node_row, NULL);
+}
+
 static void search_cb(lv_event_t *e)
 {
     lv_obj_t *ta = lv_event_get_target(e);
     const char *t = lv_textarea_get_text(ta);
     snprintf(s_search, sizeof s_search, "%s", t ? t : "");
-    rebuild_index();
-    if (s_list) os_list_set(s_list, s_idx_n, node_row, NULL);
+
+    if (s_search_timer != NULL) lv_timer_delete(s_search_timer);
+    s_search_timer = lv_timer_create(search_apply, 300, NULL);
 }
 
 static void sort_cb(lv_event_t *e)
@@ -1160,6 +1201,9 @@ static void chip(lv_obj_t *bar, const char *text, bool on, int which)
 static void rebuild(lv_obj_t *root)
 {
     s_main_root = root;
+    /* Re-read: a channel added in Settings while this app was open would
+     * otherwise not exist as far as the list is concerned. */
+    mesh_config_load(&s_cfg);
     lv_obj_clean(root);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
@@ -1207,6 +1251,10 @@ static void rebuild(lv_obj_t *root)
         rebuild_index();
         if (s_idx_n == 0) { empty(root, M(M_NOMATCH), M(M_NOMATCH_HINT)); return; }
         s_list = os_list_create(root);
+        /* Three lines a row here against one elsewhere, so a page of sixty is
+         * three times the work it is on every other list. Twenty fills the
+         * screen twice over and the rest arrives on scroll. */
+        os_list_set_page_size(s_list, 20);
         os_list_set(s_list, s_idx_n, node_row, NULL);
         return;
     }
@@ -1248,6 +1296,7 @@ static void on_destroy(void)
     /* Every pointer this file keeps into the tree, dropped together. A stale
      * one is how a screen ends up drawn into another screen. */
     s_list = NULL;
+    if (s_search_timer) { lv_timer_delete(s_search_timer); s_search_timer = NULL; }
     s_main_root = s_detail_root = NULL;
     s_thread_root = s_compose_bar = s_compose = s_tx_err = NULL;
     s_search_ta = NULL;

@@ -154,7 +154,8 @@ static bool phy_configure(const mesh_radio_cfg_t *cfg)
      * scratch and builds an 88-byte mesh_msg_t on top of the 256-byte frame
      * buffer below, and ESP_LOG wants its own. Measured rather than guessed --
      * the supervisor task's 4096 was not enough for what IT called either. */
-    if (!s_rx_task) xTaskCreate(rx_task, "mesh_rx", 6144, NULL, RX_TASK_PRIO, &s_rx_task);
+    if (!s_rx_task) xTaskCreatePinnedToCore(rx_task, "mesh_rx", 6144, NULL,
+                                            RX_TASK_PRIO, &s_rx_task, 1);
     return true;
 }
 
