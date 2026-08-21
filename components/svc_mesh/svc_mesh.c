@@ -522,6 +522,24 @@ static void tx_one(const txq_item_t *it)
              it->nodeinfo ? "nodeinfo" : "text", (unsigned)it->id,
              (unsigned)h.to, (unsigned)n, ok ? "sent" : "REFUSED");
 
+    /* PROBE (temporary): everything about this transmission at once. */
+    {
+        char hx[100];
+        const size_t shown = n < 32 ? n : 32;
+        for (size_t i = 0; i < shown; i++)
+            snprintf(hx + i * 3, sizeof hx - i * 3, "%02x ", frame[i]);
+        const bool dm = (h.to != MESH_NODE_BROADCAST);
+        ESP_LOGW(TAG, "TXPROBE %ub key=%u hash=%02x node=!%08x hop=%u/%u to=!%08x "
+                      "%s%s ack=%d [%s]",
+                 (unsigned)n, (unsigned)ch->key_len, ch->hash,
+                 (unsigned)s_node_num, h.hop_limit, h.hop_start,
+                 (unsigned)h.to,
+                 dm ? "DM" : "bcast",
+                 dm ? (mesh_nodedb_has_pkc(h.to) ? " theirPubKey=YES" : " theirPubKey=no")
+                    : "",
+                 (int)h.want_ack, hx);
+    }
+
     /* The header we actually put on the air, beside the one
      * field that decides whether anybody can decrypt it. A stock node ignores
      * a packet whose channel hash it does not hold, and silence is what that

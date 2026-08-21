@@ -1847,9 +1847,15 @@ extern "C" bool board_lora_send(const uint8_t *buf, size_t len, uint32_t timeout
         vTaskDelay(pdMS_TO_TICKS(5));
         waited += 5;
     }
-    if (!sent) {
-        ESP_LOGW(TAG, "LoRa: transmit did not complete in %u ms",
-                 (unsigned)deadline_ms);
+    /* PROBE (temporary): what the radio itself says happened. */
+    {
+        sx126x_irq_mask_t irq = 0;
+        r.GetIrqStatus(irq);
+        sx126x_chip_status_t st = {};
+        r.GetChipStatus(st);
+        ESP_LOGW(TAG, "TXRADIO %s after %ums irq=%04x cmd=%d mode=%d",
+                 sent ? "TX_DONE" : "NO-TX_DONE", (unsigned)waited,
+                 (unsigned)irq, (int)st.cmd_status, (int)st.chip_mode);
     }
     r.ClearIrqStatus(SX126X_IRQ_ALL);
 

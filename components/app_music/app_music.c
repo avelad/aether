@@ -1498,6 +1498,7 @@ static void now_playing_destroy(void)
 /* ================= browser (folders + tracks) ================= */
 
 static lv_obj_t *s_list;
+static lv_obj_t *s_browser_root;
 static lv_obj_t *s_path_lbl;
 static lv_obj_t *s_up_btn;
 
@@ -1628,6 +1629,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
 
+    s_browser_root = root;
     if (!board_sd_mounted()) { message(root, T(M_NOSD)); return; }
 
     lv_obj_t *hdr = lv_obj_create(root);
@@ -1702,12 +1704,21 @@ static void on_create(lv_obj_t *root)
     if (s_ecount == 0) message(root, T(M_NOTRACKS));
 }
 
+static void on_resume(void)
+{
+    if (s_browser_root == NULL) return;
+    lv_obj_clean(s_browser_root);
+    s_list = NULL;
+    on_create(s_browser_root);
+}
+
 static void on_destroy(void)
 {
     now_playing_destroy();
     s_list = NULL;
     s_path_lbl = NULL;
     s_up_btn = NULL;
+    s_browser_root = NULL;
 }
 
 static const os_app_t MUSIC_APP = {
@@ -1718,6 +1729,14 @@ static const os_app_t MUSIC_APP = {
     .needs_sd = true,
     .on_create = on_create,
     .on_destroy = on_destroy,
+    /* THE SAME TRAP MESHTASTIC FELL INTO, in the app next door.
+     *
+     * os_view_pop() reveals the app's root as it was left rather than
+     * rebuilding it, so coming back from the now-playing view showed a list
+     * built before anything was playing -- and the bar that says what IS
+     * playing only appeared after closing and reopening the whole app, which is
+     * exactly how it was reported. */
+    .on_resume = on_resume,
 };
 
 void app_music_register(void)
