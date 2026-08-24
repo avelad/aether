@@ -83,6 +83,11 @@ mesh_hist_t *mesh_msgs_add_tx(const mesh_conv_t *conv, uint32_t id,
  * and must not be treated as an error. */
 bool mesh_msgs_ack(uint32_t id);
 
+/* The mesh reported it could not deliver this one — a Routing packet with a
+ * non-zero error. Moves it straight to MESH_MSG_UNACKED instead of leaving it
+ * spinning until the retries expire. Same return convention as the ack. */
+bool mesh_msgs_nak(uint32_t id);
+
 /* Another attempt went out. Returns the number of tries so far.
  *
  * When it reaches `max_tries` the message becomes UNACKED rather than staying

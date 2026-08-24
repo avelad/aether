@@ -1467,14 +1467,41 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
         return false;
     }
 
-    jpeg_decoder_handle_t dec = nullptr;
-    jpeg_decode_engine_cfg_t eng = {};
-    eng.timeout_ms = 2000;
-    if (jpeg_new_decoder_engine(&eng, &dec) != ESP_OK) {
-        free(clean);
-        if (s_jpeg_lock) xSemaphoreGive(s_jpeg_lock);
-        return false;
+    /* THE ENGINE IS BUILT ONCE AND KEPT, and that is a memory decision rather
+     * than a speed one.
+     *
+     * jpeg_new_decoder_engine() allocates DMA descriptors out of INTERNAL RAM,
+     * which is the same scarce pool the I2S audio path takes its buffers from.
+     * Creating and destroying it per decode meant the allocation had to succeed
+     * again every time, against whatever else happened to be starting -- and
+     * the console caught it losing:
+     *
+     *   E i2s_std: i2s_channel_reconfig_std_clock(): invalid state
+     *   E jpeg.decoder: jpeg_new_decoder_engine(82): no memory for rxlink
+     *   W app_music: art: jpeg decode failed, 500x500, 89973 bytes
+     *
+     * 185 ms apart. That is the cover of the song the user had just opened:
+     * starting playback and decoding the artwork raced for internal RAM, and
+     * the artwork lost -- every time on the FIRST open, never on the second,
+     * because by then the audio buffers were already placed. The symptom was
+     * "a veces se muestra y a veces no para el mismo archivo".
+     *
+     * Held for the life of the process, so it is claimed once when memory is
+     * plentiful. A failure is NOT cached: if it ever loses the race, the next
+     * decode tries again rather than disabling JPEG until reboot. Serialising
+     * is already handled by s_jpeg_lock, which every caller passes through. */
+    static jpeg_decoder_handle_t s_dec = nullptr;
+    if (s_dec == nullptr) {
+        jpeg_decode_engine_cfg_t eng = {};
+        eng.timeout_ms = 2000;
+        if (jpeg_new_decoder_engine(&eng, &s_dec) != ESP_OK) {
+            s_dec = nullptr;
+            free(clean);
+            if (s_jpeg_lock) xSemaphoreGive(s_jpeg_lock);
+            return false;
+        }
     }
+    jpeg_decoder_handle_t dec = s_dec;
 
     /* Both sides are DMA'd, so they need the driver's aligned allocator. */
     jpeg_decode_memory_alloc_cfg_t in_cfg = {};
@@ -1554,7 +1581,7 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
     free(clean);
     if (in_buf) free(in_buf);
     if (out_buf) free(out_buf);
-    jpeg_del_decoder_engine(dec);
+    /* dec is the cached engine -- deliberately not deleted. See above. */
     if (s_jpeg_lock) xSemaphoreGive(s_jpeg_lock);
     return ok;
 }

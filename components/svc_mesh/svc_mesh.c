@@ -179,7 +179,10 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
                                         scratch, sizeof scratch, &msg);
     if (decoded) s_decoded++;
 
-    ESP_LOGD(TAG, "rx !%08x -> !%08x id %08x ch %02x hop %u/%u%s%s  %ub  "
+    /* PROBE (temporary): raised from LOGD so reception is visible at all --
+     * CONFIG_LOG_MAXIMUM_LEVEL=3 compiles debug out entirely, so "no rx lines"
+     * was a fact about the build, not about the radio. */
+    ESP_LOGI(TAG, "rx !%08x -> !%08x id %08x ch %02x hop %u/%u%s%s  %ub  "
                   "%d dBm SNR %.1f  %s  %s",
              (unsigned)h.from, (unsigned)h.to, (unsigned)h.id,
              h.channel, h.hop_limit, h.hop_start,
@@ -294,6 +297,44 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
             os_notify_post_ref("meshtastic", OS_NOTE_INFO, who, text, ref);
             ESP_LOGD(TAG, "   text from !%08x%s: \"%s\"",
                      (unsigned)h.from, dm ? " (direct)" : "", text);
+            break;
+        }
+        case MESH_PORT_ROUTING: {
+            /* THE OTHER HALF OF want_ack, AND THE REASON A DIRECT MESSAGE
+             * NEVER STOPPED SAYING "SENDING".
+             *
+             * tx_one() clears a broadcast the moment the radio reports
+             * TX_DONE, because nobody acknowledges a broadcast and that is the
+             * most that can honestly be claimed about one. A direct message
+             * asks for an acknowledgement, so it was deliberately left in
+             * MESH_MSG_SENDING until one arrived -- and nothing here ever
+             * looked for one. The spinner was correct about our knowledge and
+             * wrong about the message.
+             *
+             * The acknowledgement is a Routing packet addressed back to us
+             * whose Data.request_id is the id we sent. Not the packet id: that
+             * one is the ack's own. */
+            if (h.to != s_node_num) break;      /* somebody else's delivery */
+
+            uint32_t err = 0;
+            if (!mesh_routing_decode(msg.data.payload, msg.data.payload_len, &err))
+                break;
+
+            const uint32_t rid = msg.data.request_id;
+            if (rid == 0) break;
+
+            if (err == 0) {
+                if (mesh_msgs_ack(rid)) s_dirty = true;
+                ESP_LOGI(TAG, "ack for %08x from !%08x", (unsigned)rid,
+                         (unsigned)h.from);
+            } else {
+                /* A refusal is information the sender is owed. Leaving it in
+                 * SENDING until the retries run out would show a spinner for
+                 * a message the mesh has already given up on. */
+                if (mesh_msgs_nak(rid)) s_dirty = true;
+                ESP_LOGW(TAG, "delivery failed for %08x, routing error %lu",
+                         (unsigned)rid, (unsigned long)err);
+            }
             break;
         }
         default:

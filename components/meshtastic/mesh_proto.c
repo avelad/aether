@@ -381,3 +381,26 @@ bool mesh_pos_decode(const uint8_t *buf, size_t len, mesh_pos_t *out)
     out->has_latlon = got_lat && got_lon;
     return mesh_pb_ok(&r);
 }
+
+bool mesh_routing_decode(const uint8_t *buf, size_t len, uint32_t *error)
+{
+    if (error == NULL) return false;
+    *error = 0;                    /* absent means NONE, and NONE is the ack */
+    if (len == 0) return true;
+    if (buf == NULL) return false;
+
+    mesh_pb_reader_t r;
+    mesh_pb_reader_init(&r, buf, len);
+    uint32_t field;
+    uint8_t  wire;
+    while (mesh_pb_tag(&r, &field, &wire)) {
+        if (field == 3 && wire == MESH_PB_VARINT) {
+            uint64_t v;
+            if (!mesh_pb_varint(&r, &v)) return false;
+            *error = (uint32_t)v;
+        } else if (!mesh_pb_skip(&r, wire)) {
+            return false;
+        }
+    }
+    return mesh_pb_ok(&r);
+}

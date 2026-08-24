@@ -19,6 +19,7 @@
 #include "aether_icons.h"
 #include "board.h"
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -33,6 +34,9 @@
 /* A FAT long name, not a guess. 64 truncated a real album folder and
  * left this app browsing a directory that does not exist. */
 #define NAME_LEN    OS_DIR_NAME_MAX
+/* TAG is the log tag; TAG_LEN below is an ID3 tag field, unrelated. */
+static const char *TAG = "app_music";
+
 #define TAG_LEN     64
 #define PATHBUF     256
 #define CHUNK       4096
@@ -971,22 +975,29 @@ static bool load_art(const track_t *t)
         /* Embedded art wins when it exists: it is the art for THIS track, and a
          * folder cover is only ever right for the album as a whole. */
         want = folder_art(path, sizeof(path));
-        if (!want) return false;
+        if (!want) { ESP_LOGD(TAG, "art: none (no APIC, no folder cover)"); return false; }
     }
 
     FILE *f = fopen(path, "rb");
-    if (!f) return false;
+    if (!f) { ESP_LOGW(TAG, "art: open failed, %s", path); return false; }
 
     s_art_buf = heap_caps_malloc(want, MALLOC_CAP_SPIRAM);
     if (!s_art_buf) s_art_buf = heap_caps_malloc(want, MALLOC_CAP_DEFAULT);
-    if (!s_art_buf) { fclose(f); return false; }
+    if (!s_art_buf) {
+        ESP_LOGW(TAG, "art: no room for %u bytes", (unsigned)want);
+        fclose(f); return false;
+    }
 
     fseek(f, off, SEEK_SET);
     size_t got = fread(s_art_buf, 1, want, f);
     fclose(f);
 
     uint32_t w = 0, h = 0;
-    if (got != want || !image_size(s_art_buf, got, &w, &h)) { free_art(); return false; }
+    if (got != want || !image_size(s_art_buf, got, &w, &h)) {
+        ESP_LOGW(TAG, "art: read %u/%u, size %s", (unsigned)got, (unsigned)want,
+                 got == want ? "unreadable" : "short");
+        free_art(); return false;
+    }
 
     /* Decode JPEG here rather than handing LVGL the encoded bytes.
      *
@@ -1009,6 +1020,8 @@ static bool load_art(const track_t *t)
         size_t   px_len = 0;
         uint32_t dw = 0, dh = 0;
         if (!board_jpeg_decode_rgb565(s_art_buf, got, &px, &px_len, &dw, &dh) || !px) {
+            ESP_LOGW(TAG, "art: jpeg decode failed, %ux%u, %u bytes",
+                     (unsigned)w, (unsigned)h, (unsigned)got);
             free_art();
             return false;
         }

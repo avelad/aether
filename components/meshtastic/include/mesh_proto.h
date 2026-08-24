@@ -139,6 +139,18 @@ size_t mesh_data_encode(const mesh_data_t *d, uint8_t *out, size_t cap);
  * false only on malformed input; unknown fields are skipped. */
 bool mesh_data_decode(const uint8_t *buf, size_t len, mesh_data_t *out);
 
+/* Routing (portnum 5) — the acknowledgement path.
+ *
+ * The message is a oneof: a route request, a route reply, or an error code.
+ * Only the error code matters to us, and the subtlety is that an ACK carries
+ * error_reason = NONE, which is zero, which proto3 DOES NOT SERIALIZE. So the
+ * commonest acknowledgement on the mesh is a Routing payload of zero bytes,
+ * and reading "empty" as "malformed" would throw away every one of them.
+ *
+ * `*error` is 0 when the field is absent — that is the ack. Non-zero is a
+ * delivery failure the sender is entitled to see. */
+bool mesh_routing_decode(const uint8_t *buf, size_t len, uint32_t *error);
+
 /* --- what rides inside a Data, for the two ports that populate a node list ---
  *
  * These were the missing half of the receive path: the stack could decrypt a

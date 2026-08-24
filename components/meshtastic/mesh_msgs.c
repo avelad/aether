@@ -98,6 +98,22 @@ bool mesh_msgs_ack(uint32_t id)
     return false;
 }
 
+bool mesh_msgs_nak(uint32_t id)
+{
+    /* The mesh said it could not deliver this. That is a fact, and a worse one
+     * to hide than to show: without it the message sat in SENDING until the
+     * retries ran out, which is minutes of spinner for something already
+     * refused. Same guards as the ack -- ours, and only while still waiting. */
+    for (int i = s_count - 1; i >= 0; i--) {
+        if (s_msgs[i].id != id) continue;
+        if (s_msgs[i].from != 0) continue;
+        if (s_msgs[i].state != MESH_MSG_SENDING) return false;
+        s_msgs[i].state = MESH_MSG_UNACKED;
+        return true;
+    }
+    return false;
+}
+
 int mesh_msgs_retried(uint32_t id, int max_tries)
 {
     for (int i = s_count - 1; i >= 0; i--) {
