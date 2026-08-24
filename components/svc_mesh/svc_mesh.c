@@ -336,9 +336,30 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
             } else {
                 snprintf(who, sizeof who, "!%08x", (unsigned)h.from);
             }
-            if (dm) snprintf(ref, sizeof ref, "d%08x", (unsigned)h.from);
-            else    snprintf(ref, sizeof ref, "c%d", conv.channel);
-            os_notify_post_ref("meshtastic", OS_NOTE_INFO, who, text, ref);
+
+            /* THE TITLE IS THE CONVERSATION, NOT THE SPEAKER -- on a channel.
+             *
+             * Notifications now collapse to one per conversation, and a channel
+             * where five people are talking would otherwise show the last one's
+             * name over everybody's words. The channel is what the entry is
+             * about; who said it belongs with what they said. A direct message
+             * has only one possible speaker, so there the two are the same and
+             * the sender stays the title. */
+            char title[48], body[MESH_TEXT_MAX + 56];
+            if (dm) {
+                snprintf(ref, sizeof ref, "d%08x", (unsigned)h.from);
+                snprintf(title, sizeof title, "%s", who);
+                snprintf(body, sizeof body, "%s", text);
+            } else {
+                const int ci = (int)conv.channel;
+                const char *cname = (ci >= 0 && ci < (int)s_channel_n)
+                                        ? mesh_channel_effective_name(&s_channels[ci])
+                                        : NULL;
+                snprintf(ref, sizeof ref, "c%d", ci);
+                snprintf(title, sizeof title, "%s", cname ? cname : "?");
+                snprintf(body, sizeof body, "%s: %s", who, text);
+            }
+            os_notify_post_ref("meshtastic", OS_NOTE_INFO, title, body, ref);
             ESP_LOGD(TAG, "   text from !%08x%s: \"%s\"",
                      (unsigned)h.from, dm ? " (direct)" : "", text);
             break;

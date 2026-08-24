@@ -30,6 +30,7 @@
   "M_NONAME": "has not said",
   "M_NONODES": "Nothing heard yet",
   "M_NOPOS": "has not shared one",
+  "M_OLDER": "Show earlier",
   "M_POS": "Position",
   "M_QUIET": "The radio is on. A quiet mesh can take minutes.",
   "M_SEARCH": "Search by name or ID",

@@ -282,6 +282,20 @@ static void bubble_long_cb(lv_event_t *e);
 
 static struct { lv_obj_t *label; uint32_t node; uint32_t when; } s_senders[SENDER_LABELS];
 static int         s_sender_n;
+/* HOW MANY BUBBLES A THREAD BUILDS AT ONCE.
+ *
+ * It used to build every message in the conversation, and the store holds 300.
+ * Each bubble is a container, a wrapped label and a state glyph, so opening a
+ * busy channel meant several hundred objects laid out before the screen
+ * appeared -- which is the slowness that was reported, and also why the view
+ * did not reliably land on the newest message: the scroll was set before that
+ * much wrapped text had settled on a height.
+ *
+ * The newest THREAD_PAGE are drawn, oldest first above them on request. A chat
+ * is read from the bottom, so the window belongs at the bottom. */
+#define THREAD_PAGE 40
+static int s_thread_shown;
+
 static lv_timer_t *s_sender_timer;
 static lv_timer_t *s_thread_timer;
 static uint32_t    s_thread_rev;
@@ -484,9 +498,26 @@ static void thread_gone(lv_event_t *e)
     s_thread_root = s_compose_bar = s_compose = s_tx_err = NULL;
 }
 
+/* The reference svc_mesh posts notifications under. The two have to agree, so
+ * the format lives in one sentence in each file and nowhere else. */
+static void conv_ref(const mesh_conv_t *c, char *out, size_t cap)
+{
+    if (c->dm) snprintf(out, cap, "d%08x", (unsigned)c->node);
+    else       snprintf(out, cap, "c%d", (int)c->channel);
+}
+
 /* The bubbles, and only the bubbles. Split out of thread_create() so a message
  * arriving while the thread is open can redraw the conversation without
  * rebuilding the compose bar underneath somebody's fingers. */
+static void thread_fill(lv_obj_t *feed);
+
+static void thread_older_cb(lv_event_t *e)
+{
+    (void)e;
+    s_thread_shown += THREAD_PAGE;
+    if (s_thread_root) thread_fill(s_thread_root);
+}
+
 static void thread_fill(lv_obj_t *feed)
 {
     s_sender_n = 0;
@@ -500,20 +531,55 @@ static void thread_fill(lv_obj_t *feed)
      * somebody actually wants to scroll to. */
     const int unread = mesh_msgs_unread(&s_open);
     int received = 0;
-    for (int i = 0; i < mesh_msgs_count(); i++) {
+    int total = 0;
+    const int count = mesh_msgs_count();
+    for (int i = 0; i < count; i++) {
         const mesh_hist_t *m = mesh_msgs_at(i);
-        if (m != NULL && mesh_conv_same(&m->conv, &s_open) &&
-            m->state == MESH_MSG_RECEIVED) received++;
+        if (m == NULL || !mesh_conv_same(&m->conv, &s_open)) continue;
+        total++;
+        if (m->state == MESH_MSG_RECEIVED) received++;
     }
+
+    /* The window, counted in messages of THIS conversation. Widened enough to
+     * always reach the unread divider: opening a thread with sixty new
+     * messages and showing forty would hide the very mark somebody came for. */
+    int want = s_thread_shown > 0 ? s_thread_shown : THREAD_PAGE;
+    if (unread > 0 && want < unread + 1) want = unread + 1;
+    if (want > total) want = total;
+    const int skip = total - want;
+
+    if (skip > 0) {
+        /* Not a scroll trap: the count says how much is behind it, so the
+         * choice to load it is somebody\'s rather than the app\'s. */
+        char more[64];
+        snprintf(more, sizeof more, "%s (%d)", M(M_OLDER), skip);
+        lv_obj_t *b = lv_button_create(feed);
+        lv_obj_set_width(b, LV_PCT(100));
+        lv_obj_set_height(b, OS_CHIP_H);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x21262d), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+        lv_obj_set_style_radius(b, OS_CHIP_H / 2, LV_PART_MAIN);
+        lv_obj_add_event_cb(b, thread_older_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *bl = lv_label_create(b);
+        lv_label_set_text(bl, more);
+        lv_obj_set_style_text_color(bl, lv_color_hex(0x8a949e), LV_PART_MAIN);
+        lv_obj_center(bl);
+    }
+
     const int first_unread = (unread > 0) ? (received - unread) : -1;
     int seen_received = 0;
+    int seen_total = 0;
+    lv_obj_t *last = NULL;
 
-    for (int i = 0; i < mesh_msgs_count(); i++) {
+    for (int i = 0; i < count; i++) {
         const mesh_hist_t *m = mesh_msgs_at(i);
-        if (!mesh_conv_same(&m->conv, &s_open)) continue;
+        if (m == NULL || !mesh_conv_same(&m->conv, &s_open)) continue;
+
+        const bool drawn = (seen_total >= skip);
+        seen_total++;
 
         if (m->state == MESH_MSG_RECEIVED) {
-            if (first_unread >= 0 && seen_received == first_unread) {
+            if (drawn && first_unread >= 0 && seen_received == first_unread) {
                 lv_obj_t *d = line(feed, M(M_NEWLINE), 0xe8590c);
                 lv_obj_set_width(d, LV_PCT(100));
                 lv_obj_set_style_text_align(d, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
@@ -521,7 +587,9 @@ static void thread_fill(lv_obj_t *feed)
             }
             seen_received++;
         }
+        if (!drawn) continue;
         bubble(feed, m);
+        last = lv_obj_get_child(feed, -1);
     }
 
     /* Opening a conversation is what reading it means -- and the service is
@@ -530,8 +598,26 @@ static void thread_fill(lv_obj_t *feed)
     mesh_msgs_mark_read(&s_open, now_s());
     svc_mesh_touch();
 
+    /* AND THE NOTIFICATION GOES, because it has now been seen. It used to
+     * survive being read whenever the thread was reached by hand rather than
+     * by tapping the banner -- os_notify_take_ref() only clears the one that
+     * OPENED the app. A notification that outlives reading is one nobody
+     * trusts afterwards. */
+    {
+        char ref[24];
+        conv_ref(&s_open, ref, sizeof ref);
+        os_notify_drop_ref("meshtastic", ref);
+    }
+
+    /* SCROLLED TO THE LAST BUBBLE, NOT TO A COORDINATE.
+     *
+     * scroll_to_y(LV_COORD_MAX) asks for the bottom of a content height that
+     * wrapped labels have not necessarily finished computing, so a long thread
+     * landed near the end rather than at it. Asking for the object itself is a
+     * question LVGL can answer after one layout pass. */
     lv_obj_update_layout(feed);
-    lv_obj_scroll_to_y(feed, LV_COORD_MAX, LV_ANIM_OFF);
+    if (last != NULL) lv_obj_scroll_to_view(last, LV_ANIM_OFF);
+    else              lv_obj_scroll_to_y(feed, LV_COORD_MAX, LV_ANIM_OFF);
 }
 
 /* Redraws an open thread when the store moves under it. Same revision gate as
@@ -554,6 +640,9 @@ static void thread_live_tick(lv_timer_t *t)
 static void thread_create(lv_obj_t *root)
 {
     lv_obj_add_event_cb(root, thread_gone, LV_EVENT_DELETE, NULL);
+    /* A fresh open starts at the newest page. Kept across a live refresh, so
+     * loading older messages and then receiving one does not throw them away. */
+    s_thread_shown = 0;
     s_sender_n = 0;
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);

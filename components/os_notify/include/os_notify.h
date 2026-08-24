@@ -83,6 +83,19 @@ bool os_notify_update(const char *app_id, const char *title, const char *body);
  * shade that only ever grows is a shade nobody reads. */
 void os_notify_drop(const char *app_id, const char *title);
 
+/* Drop every notification from `app_id` carrying this reference.
+ *
+ * The counterpart to os_notify_post_ref(), and the way an app says "the user
+ * has now seen this". Opening a conversation should clear its notification
+ * whether or not that is HOW it was opened -- going to the app directly and
+ * reading a thread leaves nothing new to be told about, and a notification
+ * that survives being read is one nobody trusts afterwards.
+ *
+ * By reference rather than by title because a channel's notifications carry
+ * the sender's name as the title: five people talking is five titles and one
+ * conversation, and only the reference identifies the conversation. */
+void os_notify_drop_ref(const char *app_id, const char *ref);
+
 /* Pull the notification shade down. */
 void os_notify_open_shade(void);
 

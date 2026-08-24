@@ -332,6 +332,42 @@ static void backdrop_cb(lv_event_t *e)
 
 /* The ring is oldest-to-newest around s_head; removing means shifting the
  * survivors down so the order the shade renders stays right. */
+/* Drop every notification from an app carrying this reference.
+ *
+ * BY REFERENCE AND NOT BY TITLE, because for a message the title is whoever
+ * sent it and the reference is which conversation it belongs to. Those are the
+ * same thing in a direct message and completely different on a channel, where
+ * five people talking produced five notifications no single title could clear.
+ *
+ * Returns how many went, so the unread count can be corrected by the caller. */
+static int drop_note_ref(const char *app_id, const char *ref)
+{
+    if (app_id == NULL || ref == NULL || ref[0] == '\0') return 0;
+    int gone = 0;
+    /* Restart the walk after each removal: the compaction below moves entries,
+     * so an index kept across one is not the entry it was. */
+    for (;;) {
+        int found = -1;
+        for (int i = 0; i < s_count; i++) {
+            int idx = (s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX;
+            if (strcmp(s_notes[idx].app_id, app_id) != 0) continue;
+            if (strcmp(s_notes[idx].ref, ref) != 0) continue;
+            found = i;
+            break;
+        }
+        if (found < 0) break;
+        for (int k = found; k < s_count - 1; k++) {
+            int dst = (s_head - 1 - k + OS_NOTE_MAX) % OS_NOTE_MAX;
+            int src = (s_head - 2 - k + OS_NOTE_MAX) % OS_NOTE_MAX;
+            s_notes[dst] = s_notes[src];
+        }
+        s_head = (s_head - 1 + OS_NOTE_MAX) % OS_NOTE_MAX;
+        s_count--;
+        gone++;
+    }
+    return gone;
+}
+
 static void drop_note(const char *app_id, const char *title)
 {
     for (int i = 0; i < s_count; i++) {
@@ -579,6 +615,21 @@ void os_notify_drop(const char *app_id, const char *title)
     os_ui_unlock();
 }
 
+void os_notify_drop_ref(const char *app_id, const char *ref)
+{
+    if (!app_id || !ref || ref[0] == '\0') return;
+    os_ui_lock();
+    const int gone = drop_note_ref(app_id, ref);
+    if (gone > 0) {
+        s_unread -= gone;
+        if (s_unread < 0) s_unread = 0;
+    }
+    os_ui_unlock();
+    /* If the shade is open while this happens, it is showing entries that no
+     * longer exist. reflow reopens it from the current list. */
+    if (gone > 0) os_notify_reflow_shade();
+}
+
 void os_notify_post(const char *app_id, os_note_level_t level,
                     const char *title, const char *body)
 {
@@ -606,6 +657,24 @@ void os_notify_post_ref(const char *app_id, os_note_level_t level,
                         const char *title, const char *body, const char *ref)
 {
     os_ui_lock();
+
+    /* ONE NOTIFICATION PER CONVERSATION, not one per message.
+     *
+     * A channel that had been talking for ten minutes produced ten entries in
+     * the shade, all from the same conversation, which is a list nobody reads
+     * and which buries every other app. Anything already posted for this
+     * reference is removed first, so what remains is the newest message of that
+     * conversation, in the newest position. The unread count is adjusted by
+     * what actually went, so replacing one leaves the total unchanged rather
+     * than counting the conversation twice. */
+    if (ref != NULL && ref[0] != '\0') {
+        const int gone = drop_note_ref(app_id ? app_id : "", ref);
+        if (gone > 0) {
+            s_unread -= gone;
+            if (s_unread < 0) s_unread = 0;
+        }
+    }
+
     note_t *slot = &s_notes[s_head];
     slot->level = level;
     strlcpy(slot->app_id, app_id ? app_id : "", sizeof(slot->app_id));

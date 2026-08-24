@@ -30,6 +30,7 @@
   "M_NONAME": "hat es nicht gesagt",
   "M_NONODES": "Noch nichts gehört",
   "M_NOPOS": "nicht geteilt",
+  "M_OLDER": "Ältere anzeigen",
   "M_POS": "Position",
   "M_QUIET": "Das Funkmodul ist an. Ein ruhiges Mesh kann Minuten brauchen.",
   "M_SEARCH": "Nach Name oder ID suchen",
