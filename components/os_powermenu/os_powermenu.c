@@ -8,6 +8,10 @@
 #include "esp_system.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_ui.h"
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "os_metrics.h"
 #include "os_core.h"
 #include "os_modal.h"
@@ -86,6 +90,23 @@ static void do_restart(lv_timer_t *t)
      * (lilygobox-espidf 6e39211): running the shutdown sequence and coming
      * straight back is a slower and more fragile reboot than asking for one.
      * The card still gets unmounted, because a torn FAT survives a reboot. */
+    /* THE SCREEN GOES DARK BEFORE THE CHIP GOES.
+     *
+     * A reset does not stop the panel: it keeps scanning whatever is in its
+     * own framebuffer while the host comes back up, which on this AMOLED is
+     * the blue field that was reported. LILYGO's Application::RestartSystem()
+     * blocks input, takes the brightness to zero, pauses the flush and sleeps
+     * the panel before esp_restart(), and the first of those is the one doing
+     * the work.
+     *
+     * No flush to pause here: this runs ON the LVGL task, from a timer, so
+     * nothing else is drawing while we are inside it. The delay is for the
+     * panel's own dimming to land -- normally forbidden on this task, and
+     * acceptable in the one function whose next statement is a reset. */
+    os_ui_gate_input(true);
+    board_set_brightness(0);
+    vTaskDelay(pdMS_TO_TICKS(80));
+
     board_sd_unmount();
     esp_restart();
 }

@@ -960,6 +960,11 @@ static void reset_detail(lv_obj_t *root)
     lv_obj_center(bl);
 }
 
+/* Defined with the maps section below, used by the storage breakdown above
+ * it: the tile tree is the one directory whose size cannot be measured on a
+ * UI task, so both screens describe it the same way. */
+static void tile_zooms(const char *dir, char *out, size_t cap);
+
 /* --- storage detail --- */
 
 static void gb(uint64_t bytes, char *out, size_t n)
@@ -1171,6 +1176,18 @@ static void storage_detail(lv_obj_t *root)
      * gets 250 ms and says "≥" when that was not enough: a floor is honest,
      * and a number presented as exact when it is a tenth of the truth is not. */
     for (size_t i = 0; i < sizeof WHERE / sizeof *WHERE; i++) {
+        /* TILES ARE COUNTED IN ZOOM LEVELS, NOT MEGABYTES. It is the one
+         * directory that can hold a million files, so it is the one whose size
+         * cannot be had cheaply -- and the levels are the thing worth knowing
+         * before leaving signal anyway. The other five are small enough to
+         * measure and their sizes are what this screen is for. */
+        if (WHERE[i].id == D_SD_TILES) {
+            char z[64], zd[256];
+            snprintf(zd, sizeof zd, "%s/%s", OS_SD_MAPS, svc_tiles_source());
+            tile_zooms(zd, z, sizeof z);
+            if (z[0]) settings_info_row(bc, settings_d(WHERE[i].id), z);
+            continue;
+        }
         bool complete = true;
         const size_t b = os_storage_dir_bytes_within(WHERE[i].dir, 250, NULL,
                                                      &complete);
@@ -1421,33 +1438,41 @@ static void gnss_detail(lv_obj_t *root)
 
 #define MAPS_ROOT "/sdcard/maps"
 
-/* Walk the tile tree once: how many tiles and how much card they take.
+/* WHICH ZOOM LEVELS THE CARD HOLDS, which is both cheaper and more useful
+ * than the megabytes it used to print.
  *
- * ON A DEADLINE, because this is the tree that gets big. A card filled with
- * tiles holds close to a million files, and stat()ing all of them from the
- * LVGL task is why this section stopped opening at all. `*done` comes back
- * false when the budget ran out, and the caller then presents the numbers as
- * floors rather than as counts. */
-static void tile_usage(const char *dir, int depth, int *count, uint64_t *bytes,
-                       int64_t deadline_us, bool *done)
+ * The old version stat()ed every tile to add up bytes and count files. On a
+ * card holding close to a million tiles that is why this screen stopped
+ * opening -- and the number it produced was not one anybody could act on.
+ * What matters when you are about to leave signal is which zooms you have.
+ *
+ * A tile lives at maps/<source>/<z>/<x>/<y>, so the levels are the immediate
+ * subdirectories of the source: about twenty readdir entries, no recursion,
+ * no stat of a single tile. Writes "z2 – z16 · 9" into `out`, or an empty
+ * string when there is nothing cached. */
+static void tile_zooms(const char *dir, char *out, size_t cap)
 {
-    if (depth > 3 || !*done) return;
+    out[0] = '\0';
     DIR *d = opendir(dir);
     if (!d) return;
+
+    int lo = 99, hi = -1, n = 0;
     struct dirent *e;
     while ((e = readdir(d)) != NULL) {
-        if (esp_timer_get_time() > deadline_us) { *done = false; break; }
         if (e->d_name[0] == '.') continue;
-        char sub[512];
-        if (snprintf(sub, sizeof(sub), "%s/%s", dir, e->d_name) >= (int)sizeof(sub)) continue;
-        struct stat st;
-        if (stat(sub, &st) != 0) continue;
-        if (S_ISDIR(st.st_mode)) {
-            tile_usage(sub, depth + 1, count, bytes, deadline_us, done);
-            if (!*done) break;
-        } else { (*count)++; *bytes += (uint64_t)st.st_size; }
+        char *end = NULL;
+        const long z = strtol(e->d_name, &end, 10);
+        /* A directory whose whole name is a number. Anything else in here is
+         * not a zoom level and must not widen the range. */
+        if (end == e->d_name || *end != '\0' || z < 0 || z > 30) continue;
+        if ((int)z < lo) lo = (int)z;
+        if ((int)z > hi) hi = (int)z;
+        n++;
     }
     closedir(d);
+    if (n == 0) return;
+    if (lo == hi) snprintf(out, cap, "z%d", lo);
+    else          snprintf(out, cap, "z%d \xE2\x80\x93 z%d  \xC2\xB7  %d", lo, hi, n);
 }
 
 static lv_obj_t *s_url_ta;
@@ -1537,17 +1562,11 @@ static void maps_detail(lv_obj_t *root)
         lv_dropdown_set_options(dd, sources);
     }
 
-    int count = 0;
-    uint64_t bytes = 0;
-    bool counted = true;
-    /* 400 ms and no more. See tile_usage(): the alternative is a screen that
-     * does not open on a card full of tiles. */
-    tile_usage(MAPS_ROOT, 0, &count, &bytes,
-               esp_timer_get_time() + 400 * 1000, &counted);
     char v[64];
-    snprintf(v, sizeof(v), "%s%d  ·  %s%.1f MB", counted ? "" : "≥ ", count,
-             counted ? "" : "≥ ", (double)bytes / (1024.0 * 1024.0));
-    settings_info_row(c, settings_d(D_TILE_USED), v);
+    char zdir[256];
+    snprintf(zdir, sizeof zdir, "%s/%s", MAPS_ROOT, svc_tiles_source());
+    tile_zooms(zdir, v, sizeof v);
+    settings_info_row(c, settings_d(D_TILE_USED), v[0] ? v : "—");
 
     /* --- downloads --- */
 

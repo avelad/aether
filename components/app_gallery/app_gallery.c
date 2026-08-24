@@ -595,8 +595,29 @@ static void message(lv_obj_t *parent, const char *text)
     lv_obj_set_style_pad_top(l, 24, LV_PART_MAIN);
 }
 
+/* The list root, kept so returning to it can redraw it. */
+static lv_obj_t *s_grid_root;
+
+static void on_create(lv_obj_t *root);
+
+/* DELETING A PICTURE AND PRESSING BACK LEFT IT IN THE GRID.
+ *
+ * The viewer removes the file and rescans, so the model was right the whole
+ * time -- the list underneath simply kept the thumbnails it had built when it
+ * was opened, and os_view_pop() reveals a screen rather than rebuilding one.
+ * Rescanned and redrawn here, which is also correct for a photo arriving from
+ * the camera while the app sat open. */
+static void on_resume(void)
+{
+    if (s_grid_root == NULL) return;
+    lv_obj_clean(s_grid_root);
+    scan_dir();
+    on_create(s_grid_root);
+}
+
 static void on_create(lv_obj_t *root)
 {
+    s_grid_root = root;
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
@@ -659,6 +680,8 @@ static void on_destroy(void)
     s_list = NULL;
     s_path_lbl = NULL;
     s_up_btn = NULL;
+    /* The root is gone; on_resume() must not clean a freed object. */
+    s_grid_root = NULL;
 }
 
 static const os_app_t GALLERY_APP = {
@@ -668,6 +691,7 @@ static const os_app_t GALLERY_APP = {
     .color = 0x1f9e6e,
     .needs_sd = true,
     .on_create = on_create,
+    .on_resume = on_resume,
     .on_destroy = on_destroy,
     .notifies = true,
 };

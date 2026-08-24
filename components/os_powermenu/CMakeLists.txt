@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "os_powermenu.c"
     INCLUDE_DIRS "include"
-    REQUIRES assets lvgl__lvgl board os_core os_haptic os_i18n os_metrics os_modal
+    REQUIRES assets lvgl__lvgl board os_core os_haptic os_i18n os_metrics os_modal os_ui
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

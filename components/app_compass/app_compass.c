@@ -83,9 +83,28 @@ static void update_cb(lv_timer_t *t)
      * somebody finds a button in here. See os_magcal. */
     float c[3];
     os_magcal_correct(m, c);
-    float x = c[0];
-    float y = c[1];
-    float heading = atan2f(y, x) * 180.0f / (float)M_PI;
+    /* FILTERED AS A VECTOR, NOT AS AN ANGLE.
+     *
+     * heading was atan2() of the raw reading every tick, so magnetometer noise
+     * arrived on screen unattenuated -- the needle never settled, wandering a
+     * couple of degrees with the device flat on a table.
+     *
+     * The smoothing is applied to x and y rather than to the heading, and that
+     * is the whole trick: averaging degrees is wrong at the wrap, where 359
+     * and 1 average to 180 and the needle flips south. A vector has no seam.
+     *
+     * 0.15 is roughly a half-second constant at this tick rate: enough to kill
+     * the jitter, short enough that turning the device still feels immediate. */
+    static float fx, fy;
+    static bool  primed;
+    if (!primed) { fx = c[0]; fy = c[1]; primed = true; }
+    else {
+        const float a = 0.15f;
+        fx += a * (c[0] - fx);
+        fy += a * (c[1] - fy);
+    }
+
+    float heading = atan2f(fy, fx) * 180.0f / (float)M_PI;
     if (heading < 0) heading += 360.0f;
 
     /* The bezel turns and the pointer stays put -- that is what a real compass
@@ -94,8 +113,20 @@ static void update_cb(lv_timer_t *t)
     lv_obj_set_style_transform_rotation(s_dial, (int32_t)(-heading * 10.0f),
                                         LV_PART_MAIN);
 
+    /* AND THE NUMBER HOLDS STILL. Even filtered, a heading sitting on a
+     * boundary rounds to two different integers on consecutive ticks, so the
+     * readout flickers between 181 and 182 while nothing moves. The shown
+     * value only changes once the filtered heading is more than a degree and a
+     * half away from it -- through the short way round, so the wrap is not a
+     * jump of 359. */
+    static float shown = -1.0f;
+    float delta = heading - shown;
+    if (delta > 180.0f)  delta -= 360.0f;
+    if (delta < -180.0f) delta += 360.0f;
+    if (shown < 0.0f || fabsf(delta) > 1.5f) shown = heading;
+
     char buf[32];
-    snprintf(buf, sizeof(buf), "%3.0f\xC2\xB0 %s", (double)heading, cardinal(heading));
+    snprintf(buf, sizeof(buf), "%3.0f\xC2\xB0 %s", (double)shown, cardinal(shown));
     lv_label_set_text(s_heading, buf);
 
     /* Position is a bonus, not a requirement: the compass works with no GNSS
