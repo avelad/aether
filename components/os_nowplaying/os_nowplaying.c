@@ -6,6 +6,7 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "os_notify.h"
 
 #define TITLE_MAX   64
 #define ARTIST_MAX  48
@@ -49,14 +50,60 @@ void os_nowplaying_set_controls(void (*open)(void), void (*toggle)(void))
     s_toggle = toggle;
 }
 
-static void open_cb(lv_event_t *e)   { (void)e; if (s_open)   s_open(); }
+/* The glyph of the bar most recently built, so a toggle can correct it.
+ *
+ * Cleared when that label dies: the control centre's bar is destroyed with the
+ * shade, and a stale pointer here would be written into freed memory the next
+ * time somebody pressed pause. */
+static lv_obj_t *s_glyph;
+
+static void glyph_gone(lv_event_t *e)
+{
+    if (lv_event_get_target(e) == s_glyph) s_glyph = NULL;
+}
+
+/* THE SHADE HAS TO GET OUT OF THE WAY FIRST.
+ *
+ * Tapping this row in the control centre opened Music UNDERNEATH the shade,
+ * which from the front looks like nothing happening -- so it was tapped again,
+ * and again, and the app only appeared when the shade was finally dismissed by
+ * hand. Reported as "either nothing happens or it takes ages".
+ *
+ * Done asynchronously because this callback belongs to an object INSIDE the
+ * shade: closing it here would delete the widget whose event is still being
+ * dispatched. One deferred call does the close and the open in the right
+ * order, after the event has finished. */
+static bool s_open_pending;
+
+static void open_async(void *p)
+{
+    (void)p;
+    s_open_pending = false;
+    os_notify_close_shade();          /* no-op when it is not up */
+    if (s_open) s_open();
+}
+
+static void open_cb(lv_event_t *e)
+{
+    (void)e;
+    /* Repeated taps while the first is still queued would open the app several
+     * times over, which is the other half of what "many clicks" produced. */
+    if (s_open == NULL || s_open_pending) return;
+    s_open_pending = true;
+    lv_async_call(open_async, NULL);
+}
 
 static void toggle_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_toggle) s_toggle();
-    /* The glyph is corrected by the caller rebuilding the bar. Flipping it
-     * here would show "playing" for a player that refused to start. */
+    if (!s_toggle) return;
+    s_toggle();
+    /* READ BACK, NOT FLIPPED. s_toggle() publishes the state it actually
+     * reached, so a player that refused to start does not get drawn as
+     * playing. Without this the control centre's bar kept showing "pause"
+     * after pausing -- the widget is not rebuilt while the shade is open. */
+    if (s_glyph != NULL)
+        lv_label_set_text(s_glyph, s_playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
 }
 
 lv_obj_t *os_nowplaying_bar(lv_obj_t *parent)
@@ -127,6 +174,8 @@ lv_obj_t *os_nowplaying_bar(lv_obj_t *parent)
         lv_obj_set_style_text_font(g, &aether_font_26, LV_PART_MAIN);
         lv_obj_set_style_text_color(g, lv_color_hex(0xcddffa), LV_PART_MAIN);
         lv_obj_center(g);
+        s_glyph = g;
+        lv_obj_add_event_cb(g, glyph_gone, LV_EVENT_DELETE, NULL);
     }
     return bar;
 }

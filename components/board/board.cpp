@@ -742,7 +742,20 @@ extern "C" esp_err_t board_set_volume(uint8_t percent)
     if (percent == 0) {
         reg = 0;                                  /* mute */
     } else {
-        constexpr int kFullScale = 191;           /* 0 dB */
+        /* NOT 0 dB ANY MORE, BECAUSE 0 dB DISTORTS. Measured rather than
+         * assumed: the digital path was checked clean end to end -- right
+         * rate, right width, right slots, no dropped writes in 140 s, and a
+         * room recording with no clipping, no discontinuities and no comb --
+         * and the distortion still vanished the moment the volume came down.
+         * That is an analog limit, not a data one: a fixed-gain amp and a
+         * speaker this size have nowhere to put a full-scale pop master.
+         *
+         * 12 steps is 6 dB of headroom at the top of the slider. Clean was
+         * confirmed around -12 dB and distorted at 0, so this is the midpoint
+         * and A NUMBER THAT NEEDS EARS -- like the range below it, and for the
+         * same reason. Lower it if loud passages still break up. */
+        constexpr int kHeadroomSteps = 12;        /* 6 dB at 0.5 dB/step */
+        constexpr int kFullScale = 191 - kHeadroomSteps;
         /* 24 dB, not 48. The wider window was right in principle and wrong for
          * this hardware: at -19 dB the device could barely be heard, because a
          * fixed-gain amp and a speaker this size have no headroom to give back.

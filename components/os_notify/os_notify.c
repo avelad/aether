@@ -491,6 +491,15 @@ static void add_row(lv_obj_t *panel, note_t *n)
     }
 }
 
+void os_notify_close_shade(void)
+{
+    /* Idempotent, so a caller that does not know whether the shade is up can
+     * just ask. close_shade() already returns immediately when it is not. */
+    os_ui_lock();
+    close_shade();
+    os_ui_unlock();
+}
+
 void os_notify_toggle_shade(void)
 {
     /* The status bar opens it, so the status bar should close it -- having to

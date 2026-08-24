@@ -102,6 +102,10 @@ void os_notify_open_shade(void);
 /* Open it, or close it if it is already open. */
 void os_notify_toggle_shade(void);
 
+/* Put it away. Does nothing when it is not open, so anything that is about to
+ * take the user somewhere else may call it without checking first. */
+void os_notify_close_shade(void);
+
 /* Rebuild the shade at the current display size, if it is open.
  *
  * The shade is built when it is opened and never re-laid-out, so rotating the

@@ -236,6 +236,16 @@ static lv_obj_t *make_slider(lv_obj_t *box, const char *icon, int value, lv_even
 
     lv_obj_t *sl = lv_slider_create(r);
     lv_obj_set_flex_grow(sl, 1);
+    /* LVGL'S DEFAULT SLIDER IS ABOUT TEN PIXELS TALL, which on a 2x display is
+     * five device-independent pixels of target. Reported as the sliders being
+     * slow and often ignoring a touch: they were not slow, they were being
+     * missed. A taller track, a knob big enough to see, and an extended click
+     * area so the grab does not have to be precise. */
+    lv_obj_set_height(sl, 28);
+    lv_obj_set_style_radius(sl, 14, LV_PART_MAIN);
+    lv_obj_set_style_radius(sl, 14, LV_PART_INDICATOR);
+    lv_obj_set_style_pad_all(sl, 8, LV_PART_KNOB);   /* knob grows with padding */
+    lv_obj_set_ext_click_area(sl, 20);
     lv_slider_set_range(sl, 0, 100);
     lv_slider_set_value(sl, value, LV_ANIM_OFF);
     lv_obj_add_event_cb(sl, cb, LV_EVENT_VALUE_CHANGED, NULL);
