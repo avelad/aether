@@ -68,9 +68,11 @@ lv_obj_t *os_nowplaying_bar(lv_obj_t *parent)
     lv_obj_set_height(bar, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_color(bar, lv_color_hex(0x1f3b63), LV_PART_MAIN);
     lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(bar, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(bar, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(bar, 10, LV_PART_MAIN);
+    lv_obj_set_style_radius(bar, 14, LV_PART_MAIN);
+    /* Half again the original, which was cramped enough that the artist line
+     * read as a footnote rather than as part of the same object. */
+    lv_obj_set_style_pad_all(bar, 15, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(bar, 15, LV_PART_MAIN);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -85,7 +87,7 @@ lv_obj_t *os_nowplaying_bar(lv_obj_t *parent)
      * to a track change; the mark is only here to say "music". */
     lv_obj_t *ic = lv_label_create(bar);
     lv_label_set_text(ic, AETHER_SYM_MUSIC);
-    lv_obj_set_style_text_font(ic, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_set_style_text_font(ic, &aether_icons_28, LV_PART_MAIN);
     lv_obj_set_style_text_color(ic, lv_color_hex(0xcddffa), LV_PART_MAIN);
 
     lv_obj_t *col = lv_obj_create(bar);
@@ -101,7 +103,7 @@ lv_obj_t *os_nowplaying_bar(lv_obj_t *parent)
     lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
     lv_obj_set_width(t, LV_PCT(100));
     /* The text face, not the display one: titles carry accents. */
-    lv_obj_set_style_text_font(t, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_font(t, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(t, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
     if (s_artist[0] != '\0') {
@@ -109,7 +111,7 @@ lv_obj_t *os_nowplaying_bar(lv_obj_t *parent)
         lv_label_set_text(a, s_artist);
         lv_label_set_long_mode(a, LV_LABEL_LONG_DOT);
         lv_obj_set_width(a, LV_PCT(100));
-        lv_obj_set_style_text_font(a, &aether_font_16, LV_PART_MAIN);
+        lv_obj_set_style_text_font(a, &aether_font_20, LV_PART_MAIN);
         lv_obj_set_style_text_color(a, lv_color_hex(0x8fb0dd), LV_PART_MAIN);
     }
 
@@ -117,11 +119,12 @@ lv_obj_t *os_nowplaying_bar(lv_obj_t *parent)
         lv_obj_t *b = lv_button_create(bar);
         lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
         lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(b, 6, LV_PART_MAIN);
-        lv_obj_set_ext_click_area(b, 12);
+        lv_obj_set_style_pad_all(b, 9, LV_PART_MAIN);
+        lv_obj_set_ext_click_area(b, 18);
         lv_obj_add_event_cb(b, toggle_cb, LV_EVENT_CLICKED, NULL);
         lv_obj_t *g = lv_label_create(b);
         lv_label_set_text(g, s_playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+        lv_obj_set_style_text_font(g, &aether_font_26, LV_PART_MAIN);
         lv_obj_set_style_text_color(g, lv_color_hex(0xcddffa), LV_PART_MAIN);
         lv_obj_center(g);
     }
