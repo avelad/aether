@@ -285,8 +285,19 @@ esp_err_t os_ui_init(void)
     aether_font_26.fallback = emoji_font_text();
     aether_font_32.fallback = emoji_font_text();
     /* Big readouts carry a deliberate subset of glyphs; falling back to the
-     * UI face means an unexpected character is small rather than a box. */
-    aether_display_48.fallback = &aether_font_16;
+     * UI face means an unexpected character is small rather than a box.
+     *
+     * ALL THREE, WHICH IS WHAT THE COMMENT ALWAYS CLAIMED. Only the 48 px face
+     * was ever given one, so the 20 and 28 px readouts -- the Compass dial, a
+     * GPS value, the Recorder clock -- drew a box for anything outside ASCII
+     * with nothing behind them to catch it. Reported as accents turning into
+     * squares in Music, which was a symptom of this rather than of Music.
+     *
+     * The size below each is deliberate: a fallback glyph should look like a
+     * smaller version of the readout, not a different one. */
+    aether_display_20.fallback = &aether_font_16;
+    aether_display_28.fallback = &aether_font_20;
+    aether_display_48.fallback = &aether_font_32;
     lv_theme_t *theme = lv_theme_default_init(
         s_display, lv_palette_main(LV_PALETTE_BLUE),
         /* §7's `body` IS THE DEFAULT NOW, not a size screens opt into.

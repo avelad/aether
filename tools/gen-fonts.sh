@@ -299,6 +299,10 @@ gen_ui_font 32 aether_font_32
 # Compass dial numbers, a GPS value, the Recorder clock, the setup wordmark.
 # Un-const like the others: os_ui sets .fallback on each at boot, and writing
 # through a const descriptor faults on real read-only memory.
+#
+# That claim was true of the code only for the 48 px face until now; the other
+# two had no fallback and drew boxes for anything outside DISPLAY_RANGE. Fixed
+# in os_ui, not here -- the point of these faces is that they stay small.
 gen_font "$ROBOTO" 20 "$DISPLAY_RANGE" aether_display_20
 python3 "$ROOT/tools/unconst_font.py" "$ROOT/components/assets/aether_display_20.c"
 gen_font "$ROBOTO" 28 "$DISPLAY_RANGE" aether_display_28

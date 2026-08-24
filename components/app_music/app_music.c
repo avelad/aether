@@ -28,6 +28,7 @@
 #include "os_core.h"
 #include "os_i18n.h"
 #include "os_list.h"
+#include "os_nowplaying.h"
 
 #define MUSIC_DIR   "/sdcard/Music"
 #define ROOT_DIR    "/sdcard"
@@ -711,17 +712,20 @@ static void player_adopt_folder(void)
     pl_unlock();
 }
 
+static void publish_np(void);
+
 /* Play the track at a POSITION in the order. */
 static void player_start_pos(int pos)
 {
     if (pos < 0 || pos >= s_order_n) return;
     s_index = pos;
     s_seek_req = -1;
-    if (s_task != NULL) { s_changed = true; s_state = PL_PLAYING; return; }
+    if (s_task != NULL) { s_changed = true; s_state = PL_PLAYING; publish_np(); return; }
     s_stop_req = false;
     s_changed = false;
     s_state = PL_PLAYING;
     xTaskCreatePinnedToCore(play_task, "music", 8192, NULL, 4, &s_task, 1);
+    publish_np();
 }
 
 /* Play a track by its place in the folder, which is what a library row knows.
@@ -1215,8 +1219,48 @@ static void ui_tick(lv_timer_t *t)
                       s_repeat == REP_ONE ? LV_SYMBOL_LOOP "1" : LV_SYMBOL_LOOP);
 }
 
+/* THE ONE PLACE THAT TELLS THE REST OF THE OS WHAT IS PLAYING.
+ *
+ * Called after every transition rather than at each of them, so a new state
+ * cannot be added without the control centre learning about it. */
+static void publish_np(void)
+{
+    pl_lock();
+    const int ti = cur_track();
+    const bool have = (ti >= 0) && (s_state != PL_STOPPED);
+    track_t cur;
+    if (have) cur = s_pl[ti];
+    const bool playing = (s_state == PL_PLAYING);
+    pl_unlock();
+
+    if (have) os_nowplaying_set(disp_title(&cur), cur.artist, playing);
+    else      os_nowplaying_clear();
+}
+
 static void now_playing(lv_obj_t *root);
 static void now_playing_destroy(void);
+
+/* WHAT THE SHARED BAR DOES WHEN IT IS TOUCHED, from wherever it is drawn.
+ *
+ * From Music's own list this is a view push and nothing more. From the control
+ * centre the app is not even open, so it is opened first -- os_app_open()
+ * clears the view stack and builds the list, and the now-playing view then
+ * goes on top of it, which leaves Back working the way it does everywhere
+ * else. */
+static void np_push(void);
+
+static void np_open_cb(void)
+{
+    os_app_open("music");
+    np_push();
+}
+
+static void np_toggle_cb(void)
+{
+    if (s_task == NULL) player_start(s_index);
+    else s_state = (s_state == PL_PLAYING) ? PL_PAUSED : PL_PLAYING;
+    publish_np();
+}
 
 static void nowplaying_cb(lv_event_t *e)
 {
@@ -1233,11 +1277,25 @@ static void nowplaying_cb(lv_event_t *e)
     os_view_push(&v);
 }
 
+static void np_push(void)
+{
+    pl_lock();
+    const int ti = cur_track();
+    pl_unlock();
+    if (ti < 0) return;
+    static os_view_t v;
+    v.title = disp_title(&s_pl[ti]);
+    v.on_create = now_playing;
+    v.on_destroy = now_playing_destroy;
+    os_view_push(&v);
+}
+
 static void stop_cb(lv_event_t *e)
 {
     (void)e;
     s_stop_req = true;
     s_state = PL_STOPPED;
+    publish_np();
     /* Back to the list: the screen this button is on is about a track that is
      * no longer playing, and leaving somebody looking at it would be the same
      * confusion the bar below is meant to remove. */
@@ -1249,6 +1307,7 @@ static void playpause_cb(lv_event_t *e)
     (void)e;
     if (s_task == NULL) player_start(s_index);
     else s_state = (s_state == PL_PLAYING) ? PL_PAUSED : PL_PLAYING;
+    publish_np();
 }
 /* Stepping wraps when the whole list repeats, and refuses at the ends when it
  * does not -- the same rule can_step() uses to grey the buttons out, so what
@@ -1384,7 +1443,11 @@ static void now_playing(lv_obj_t *root)
     lv_obj_remove_flag(s_info, LV_OBJ_FLAG_CLICKABLE);
 
     s_title  = meta_label(s_info, 0xffffff);
-    lv_obj_set_style_text_font(s_title, &aether_display_20, LV_PART_MAIN);
+    /* THE TEXT FACE, NOT THE DISPLAY ONE. A song title is text -- it is exactly
+     * the case the display faces were not drawn for, and their glyph set was
+     * chosen for numbers and cardinals. Same Roboto at the same size, so this
+     * costs nothing and gains every accented character. */
+    lv_obj_set_style_text_font(s_title, &aether_font_20, LV_PART_MAIN);
     s_artist = meta_label(s_info, 0x9aa4b2);
     s_album  = meta_label(s_info, 0x6e7681);
 
@@ -1678,37 +1741,11 @@ static void on_create(lv_obj_t *root)
      * Starting a track pushes the now-playing view; pressing Back returns to
      * the list and the music keeps going -- which is right -- but there was
      * then no way to reach it again short of restarting the track from the
-     * beginning. A bar at the top of the list, only while something is loaded,
-     * and it disappears on Stop. */
-    if (s_state != PL_STOPPED) {
-        pl_lock();
-        const int ti = cur_track();
-        track_t cur;
-        const bool have = (ti >= 0);
-        if (have) cur = s_pl[ti];
-        pl_unlock();
-
-        if (have) {
-            lv_obj_t *np = lv_button_create(root);
-            lv_obj_set_width(np, LV_PCT(100));
-            lv_obj_set_height(np, OS_ROW_MIN);
-            lv_obj_set_style_bg_color(np, lv_color_hex(0x1f3b63), LV_PART_MAIN);
-            lv_obj_set_style_radius(np, 10, LV_PART_MAIN);
-            lv_obj_set_style_shadow_width(np, 0, LV_PART_MAIN);
-            lv_obj_set_style_pad_hor(np, 12, LV_PART_MAIN);
-            lv_obj_add_event_cb(np, nowplaying_cb, LV_EVENT_CLICKED, NULL);
-
-            char head[96];
-            snprintf(head, sizeof head, "%s  %s  ·  %s",
-                     s_state == PL_PLAYING ? LV_SYMBOL_VOLUME_MAX : LV_SYMBOL_PAUSE,
-                     T(M_NOWPLAYING), disp_title(&cur));
-            lv_obj_t *hl = lv_label_create(np);
-            lv_label_set_text(hl, head);
-            lv_label_set_long_mode(hl, LV_LABEL_LONG_DOT);
-            lv_obj_set_width(hl, LV_PCT(100));
-            lv_obj_center(hl);
-        }
-    }
+     * beginning.
+     *
+     * The bar itself now lives in os_nowplaying, because the control centre
+     * wants the same one and two copies would drift. */
+    os_nowplaying_bar(root);
 
     s_list = os_list_create(root);
 
@@ -1756,4 +1793,8 @@ void app_music_register(void)
 {
     if (!s_pl_lock) s_pl_lock = xSemaphoreCreateMutex();
     os_app_register(&MUSIC_APP);
+    /* Registered once at boot rather than when the app opens: the control
+     * centre may draw the bar long after Music has been closed, and a player
+     * that is still running should still be reachable from it. */
+    os_nowplaying_set_controls(np_open_cb, np_toggle_cb);
 }

@@ -560,6 +560,7 @@ extern "C" bool board_audio_ready(void)
 /* Whether the DAC path is already powered and settled. See below. */
 #if BOARD_IS_BASE
 static bool s_play_open;
+static uint32_t s_codec_rate;      /* what the codec is actually clocked at */
 #endif
 
 extern "C" bool board_audio_play_start(uint32_t sample_rate)
@@ -568,9 +569,35 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
     auto &d = Driver::GetInstance();
     if (!d.chip().es8311) return false;
     const bool cold = !s_play_open;
-    /* The driver brings the codec up at 256x / 44.1k / 16-bit; retune the
-     * clock for this track, then open the channel. */
-    if (!d.chip().es8311->SetClockReconfig(256, sample_rate)) return false;
+
+    /* THE CHANNEL HAS TO BE DOWN TO RETUNE THE CLOCK, and ours was not.
+     *
+     * ESP-IDF refuses the reconfiguration outright while the channel is
+     * enabled, and it said so on every track:
+     *
+     *   E i2s_std: i2s_channel_reconfig_std_clock(381): invalid state,
+     *              I2S should be disabled before reconfiguring the clock
+     *   es8311.cpp:662: SetClockReconfig failed
+     *
+     * The call failing meant the codec kept whatever rate it already had, so a
+     * 48 kHz track was clocked at 44.1 and came out distorted -- reported as
+     * "se escucha muy distorsionada" and blamed on the decoder twice.
+     *
+     * LILYGO's own application does it the other way round and has no such
+     * problem; their Configure() disables the channel, retunes, and re-enables,
+     * with the comment that ESP-IDF only permits it that way.
+     *
+     * Skipped entirely when the rate has not changed and the codec is up: a
+     * disable/enable cycle per track is an audible click for no gain, and
+     * theirs guards it the same way. */
+    if (!d.IsEs8311Ready() || s_codec_rate != sample_rate) {
+        d.chip().es8311->SetI2sChannelEnable(false);
+        if (!d.chip().es8311->SetClockReconfig(256, sample_rate)) {
+            s_codec_rate = 0;      /* unknown now; force a retry next time */
+            return false;
+        }
+        s_codec_rate = sample_rate;
+    }
     /* The DAC and the headphone driver, and only those. */
     d.SetEs8311OperatingMode(Driver::Es8311OperatingMode::kPlayback);
     /* Re-assert the volume here rather than trusting the one write at boot:
@@ -642,7 +669,15 @@ extern "C" bool board_audio_rec_start(uint32_t sample_rate)
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
     if (!d.chip().es8311) return false;
-    if (!d.chip().es8311->SetClockReconfig(256, sample_rate)) return false;
+    /* Same rule as playback, and the same failure if it is ignored -- see
+     * board_audio_play_start(). Capture is always opened cold, so there is no
+     * unchanged-rate case to skip here. */
+    d.chip().es8311->SetI2sChannelEnable(false);
+    if (!d.chip().es8311->SetClockReconfig(256, sample_rate)) {
+        s_codec_rate = 0;
+        return false;
+    }
+    s_codec_rate = sample_rate;
     /* The PGA and the ADC, and only those. */
     d.SetEs8311OperatingMode(Driver::Es8311OperatingMode::kCapture);
     return d.chip().es8311->SetI2sChannelEnable(true);

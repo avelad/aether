@@ -8,6 +8,7 @@
 #include "os_notify.h"
 #include "os_power.h"
 #include "os_screenshot.h"
+#include "os_nowplaying.h"
 #include "os_ui.h"
 #include "aether_icons.h"
 #include "aether_font.h"
@@ -286,6 +287,11 @@ void os_ctrl_build(lv_obj_t *parent)
         lv_obj_t *shot = make_tile(g, shot_cb);
         style_tile(shot, AETHER_SYM_SCREENSHOT, T(L_SHOT), false, 0xd29922);
     }
+
+    /* ONLY WHEN THERE IS SOMETHING TO REACH. os_nowplaying_bar() returns NULL
+     * when nothing is loaded, so a silent device gets no row and no gap --
+     * the same rule the screenshot tile above follows. */
+    os_nowplaying_bar(box);
 
     make_slider(box, LV_SYMBOL_EYE_OPEN, os_power_brightness(), brightness_cb);
     make_slider(box, LV_SYMBOL_VOLUME_MAX, os_audio_volume(), volume_cb);
