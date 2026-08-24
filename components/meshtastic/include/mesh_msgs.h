@@ -65,6 +65,15 @@ typedef struct {
 
 void mesh_msgs_clear(void);
 int  mesh_msgs_count(void);
+
+/* A number that changes whenever anything a list would draw has changed — a
+ * message arriving, one of ours being acknowledged or refused, a conversation
+ * being marked read. Meaningless on its own; the point is only that it differs.
+ *
+ * This exists so a screen can poll without doing work: rebuilding a list every
+ * tick to see whether it moved is exactly the pattern that froze the node
+ * search, so views compare this instead and rebuild only on a change. */
+uint32_t mesh_msgs_revision(void);
 mesh_hist_t *mesh_msgs_at(int index);        /* oldest first */
 
 /* Record an incoming message. Returns NULL only if `text` is NULL. The ring is

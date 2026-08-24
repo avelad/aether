@@ -114,6 +114,14 @@ GLYPHS=(
     "network_wifi_2_bar:ebd6:WIFI_2"
     "network_wifi_3_bar:ebe1:WIFI_3"
     "signal_wifi_4_bar:f065:WIFI_4"
+    # Message delivery, as a phone messenger draws it: a clock while it is in
+    # flight, one tick when it left the antenna, two when somebody acknowledged
+    # it, a cross when the mesh gave up. CLOCK above is reused for the first.
+    # check is e668 and NOT e5ca, which is what the classic Material Icons set
+    # used -- read from the .codepoints file, like the note on airplanemode.
+    "check:e668:CHECK"
+    "done_all:e877:CHECK_ALL"
+    "close:e5cd:CLOSE"
 )
 
 # --- calculator keypad -----------------------------------------------------

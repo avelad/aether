@@ -104,6 +104,12 @@ svc_mesh_tx_t svc_mesh_announce(void);
  * fast and is a lot of other people's airtime. Offered, not done by itself. */
 svc_mesh_tx_t svc_mesh_request_nodeinfo(uint32_t node);
 
+/* Something outside the service changed stored state — the app marking a
+ * conversation read is the case this exists for. The write is deferred to the
+ * service's own tick rather than done here, so a UI callback never puts a
+ * filesystem between two packets. */
+void svc_mesh_touch(void);
+
 #ifdef __cplusplus
 }
 #endif

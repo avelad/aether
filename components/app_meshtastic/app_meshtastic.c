@@ -116,6 +116,47 @@ static lv_obj_t *line(lv_obj_t *parent, const char *text, uint32_t colour)
     return l;
 }
 
+/* DELIVERY AS A GLYPH, the way a phone messenger draws it.
+ *
+ * The three states carry more meaning than "sent" ever could, and spelling
+ * them out cost a whole line of a 540 px screen per message. The mapping is
+ * the familiar one, and it keeps the distinction the model exists for:
+ *
+ *   clock       in flight
+ *   one tick    left our antenna -- all anybody can say about a BROADCAST,
+ *               because nobody acknowledges one
+ *   two ticks   somebody acknowledged it; only a direct message earns this
+ *   cross       the mesh gave up
+ *
+ * Returns the glyph and writes its colour out. Never NULL. */
+static const char *state_icon(const mesh_hist_t *m, uint32_t *colour)
+{
+    switch (m->state) {
+        case MESH_MSG_SENDING:
+            *colour = 0x8a949e;
+            return AETHER_SYM_CLOCK;
+        case MESH_MSG_DELIVERED:
+            if (m->conv.dm) { *colour = 0x2f9e44; return AETHER_SYM_CHECK_ALL; }
+            *colour = 0x8a949e;
+            return AETHER_SYM_CHECK;
+        default:
+            *colour = 0xe5484d;
+            return AETHER_SYM_CLOSE;
+    }
+}
+
+/* The glyph as a label in the icon face. The text font has no tick in it. */
+static lv_obj_t *state_label(lv_obj_t *parent, const mesh_hist_t *m)
+{
+    uint32_t colour = 0x8a949e;
+    const char *sym = state_icon(m, &colour);
+    lv_obj_t *l = lv_label_create(parent);
+    lv_label_set_text(l, sym);
+    lv_obj_set_style_text_font(l, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
+    return l;
+}
+
 static void empty(lv_obj_t *root, const char *what, const char *why)
 {
     /* "Empty" and "broken" look identical on a radio. Saying the radio is on is
@@ -242,6 +283,8 @@ static void bubble_long_cb(lv_event_t *e);
 static struct { lv_obj_t *label; uint32_t node; uint32_t when; } s_senders[SENDER_LABELS];
 static int         s_sender_n;
 static lv_timer_t *s_sender_timer;
+static lv_timer_t *s_thread_timer;
+static uint32_t    s_thread_rev;
 
 static void sender_text(char *out, size_t cap, uint32_t num, uint32_t when)
 {
@@ -338,26 +381,9 @@ static void bubble(lv_obj_t *root, const mesh_hist_t *m)
 
     /* THE GATE, per message. Three states and not two: an outgoing message that
      * only ever said "sent" would be claiming something the mesh never told
-     * us. */
+     * us. Now a glyph rather than a sentence -- see state_icon(). */
     if (!mine) return;
-    char foot[96];
-    uint32_t colour = 0x6e7681;
-    switch (m->state) {
-        case MESH_MSG_DELIVERED:
-            snprintf(foot, sizeof foot, "%s", M(M_DELIVERED));
-            colour = 0x2f9e44;
-            break;
-        case MESH_MSG_SENDING:
-            snprintf(foot, sizeof foot, "%s · %s %u", M(M_SENDING), M(M_TRIES),
-                     m->tries);
-            colour = 0xe8590c;
-            break;
-        default:
-            snprintf(foot, sizeof foot, "%s", M(M_UNACKED));
-            colour = 0xe5484d;
-            break;
-    }
-    lv_obj_t *f = line(row, foot, colour);
+    lv_obj_t *f = state_label(row, m);
     lv_obj_set_width(f, LV_SIZE_CONTENT);
 }
 
@@ -453,67 +479,18 @@ static void thread_gone(lv_event_t *e)
     (void)e;
     os_input_set_kb_cb(NULL);       /* the screen is going; stop calling it */
     if (s_sender_timer) { lv_timer_delete(s_sender_timer); s_sender_timer = NULL; }
+    if (s_thread_timer) { lv_timer_delete(s_thread_timer); s_thread_timer = NULL; }
     s_sender_n = 0;
     s_thread_root = s_compose_bar = s_compose = s_tx_err = NULL;
 }
 
-static void thread_create(lv_obj_t *root)
+/* The bubbles, and only the bubbles. Split out of thread_create() so a message
+ * arriving while the thread is open can redraw the conversation without
+ * rebuilding the compose bar underneath somebody's fingers. */
+static void thread_fill(lv_obj_t *feed)
 {
-    lv_obj_add_event_cb(root, thread_gone, LV_EVENT_DELETE, NULL);
     s_sender_n = 0;
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
-
-    /* THE MESSAGES SCROLL, THE COMPOSE BAR DOES NOT.
-     *
-     * The bubbles used to go straight into the view root, which does not
-     * scroll: a conversation longer than the screen simply had its older half
-     * off the top with no way to reach it. They go in their own container now,
-     * which takes the leftover height and scrolls vertically, and the compose
-     * bar sits outside it so it stays put and stays reachable however long the
-     * thread gets. */
-    lv_obj_t *feed = lv_obj_create(root);
-    lv_obj_set_width(feed, LV_PCT(100));
-    lv_obj_set_flex_grow(feed, 1);
-    lv_obj_set_style_bg_opa(feed, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(feed, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(feed, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(feed, 8, LV_PART_MAIN);
-    lv_obj_set_flex_flow(feed, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scroll_dir(feed, LV_DIR_VER);
-
-    /* Said once, at the top, where somebody decides what to type — not in a
-     * manual and not after they have sent it. */
-    if (s_open.dm) {
-        lv_obj_t *c = row_card(feed);
-
-        /* Two completely different sentences, decided by one fact: whether we
-         * have this person's public key. The warning stopped being "Meshtastic
-         * cannot do better" and became "can we, with this node, right now" —
-         * which is the only version that is true of a particular thread. */
-        if (mesh_nodedb_has_pkc(s_open.node)) {
-            lv_obj_t *p = line(c, M(M_DM_PRIVATE), 0x3fb950);
-            lv_label_set_long_mode(p, LV_LABEL_LONG_WRAP);
-        } else {
-            lv_obj_t *w = line(c, M(M_DM_NOKEY), 0xe8590c);
-            lv_label_set_long_mode(w, LV_LABEL_LONG_WRAP);
-            w = line(c, M(M_DM_WARN), 0xe8590c);
-            lv_label_set_long_mode(w, LV_LABEL_LONG_WRAP);
-
-            /* "Not hidden from the channel" is a different sentence depending
-             * on WHICH channel. On one with a key somebody chose it means a
-             * handful of people; on the default channel the key is published,
-             * so it means nobody at all. */
-            mesh_config_t cfg;
-            mesh_config_load(&cfg);
-            const mesh_channel_t *ch = &cfg.channels[0];
-            if (ch->psk_len == 1 && ch->psk[0] != 0) {
-                lv_obj_t *pu = line(c, M(M_DM_PUBLIC), 0xe5484d);
-                lv_label_set_long_mode(pu, LV_LABEL_LONG_WRAP);
-            }
-        }
-    }
+    lv_obj_clean(feed);
 
     /* WHERE THE READING STOPPED LAST TIME.
      *
@@ -545,16 +522,72 @@ static void thread_create(lv_obj_t *root)
             seen_received++;
         }
         bubble(feed, m);
-        if (m->from == 0 && m->state == MESH_MSG_UNACKED) {
-            /* Why, not just what. "No acknowledgement" is a status; "nobody
-             * repeated it" is the thing somebody can act on. */
-            lv_obj_t *l = line(feed, M(M_NOACK_WHY), 0x6e7681);
-            lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-        }
     }
 
-    /* Opening a conversation is what reading it means. */
+    /* Opening a conversation is what reading it means -- and the service is
+     * told, because the mark has to reach the card. Without this the badge came
+     * back at the next launch with its old number. */
     mesh_msgs_mark_read(&s_open, now_s());
+    svc_mesh_touch();
+
+    lv_obj_update_layout(feed);
+    lv_obj_scroll_to_y(feed, LV_COORD_MAX, LV_ANIM_OFF);
+}
+
+/* Redraws an open thread when the store moves under it. Same revision gate as
+ * the list: a message arriving, or one of ours being acknowledged, and nothing
+ * otherwise. Only the feed is touched, so the compose bar and whatever is
+ * typed in it survive. */
+static void thread_live_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (s_thread_root == NULL) return;
+    if (mesh_msgs_revision() == s_thread_rev) return;
+    thread_fill(s_thread_root);
+    /* AFTER the fill, not before. thread_fill() marks the conversation read,
+     * which is itself a change to the store -- so recording the revision first
+     * would leave our own write looking like news and redraw the thread every
+     * tick, for ever. */
+    s_thread_rev = mesh_msgs_revision();
+}
+
+static void thread_create(lv_obj_t *root)
+{
+    lv_obj_add_event_cb(root, thread_gone, LV_EVENT_DELETE, NULL);
+    s_sender_n = 0;
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
+
+    /* THE MESSAGES SCROLL, THE COMPOSE BAR DOES NOT.
+     *
+     * The bubbles used to go straight into the view root, which does not
+     * scroll: a conversation longer than the screen simply had its older half
+     * off the top with no way to reach it. They go in their own container now,
+     * which takes the leftover height and scrolls vertically, and the compose
+     * bar sits outside it so it stays put and stays reachable however long the
+     * thread gets. */
+    lv_obj_t *feed = lv_obj_create(root);
+    lv_obj_set_width(feed, LV_PCT(100));
+    lv_obj_set_flex_grow(feed, 1);
+    lv_obj_set_style_bg_opa(feed, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(feed, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(feed, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(feed, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(feed, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(feed, LV_DIR_VER);
+
+    /* FOUR SENTENCES REPLACED BY A DISABLED BUTTON.
+     *
+     * They explained, at the top of every direct thread, which of two kinds of
+     * encryption this one would get and who could read it. All four described a
+     * situation that can no longer arise: a direct message without the other
+     * node's key is not weaker now, it is REFUSED -- upstream drops it as a
+     * "legacy DM" and it reaches nobody. Sending one anyway and narrating the
+     * consequence is worse than not offering it, so the compose bar goes
+     * unavailable and says why in one line. See compose_enable(). */
+
+    thread_fill(feed);
 
     /* At the bottom, where the newest message is. A thread that opened at its
      * oldest message would make somebody scroll past a month to read a reply. */
@@ -564,6 +597,11 @@ static void thread_create(lv_obj_t *root)
     /* Three seconds: a name that appears is not urgent, and a timer that runs
      * more often than the screen changes is just work. */
     s_sender_timer = lv_timer_create(senders_tick, 3000, NULL);
+    /* Faster, because a message arriving IS the screen changing. Taken after
+     * thread_fill() above for the reason given in thread_live_tick(). */
+    s_thread_rev = mesh_msgs_revision();
+    if (s_thread_timer == NULL)
+        s_thread_timer = lv_timer_create(thread_live_tick, 700, NULL);
 
     /* --- writing one -----------------------------------------------------
      *
@@ -611,6 +649,27 @@ static void thread_create(lv_obj_t *root)
     lv_label_set_long_mode(s_tx_err, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(s_tx_err, LV_PCT(100));
     lv_obj_set_style_text_color(s_tx_err, lv_color_hex(0xe8590c), LV_PART_MAIN);
+
+    /* A DIRECT MESSAGE WITHOUT THEIR KEY CANNOT BE SENT, so it is not offered.
+     *
+     * It used to be sent with the channel key and explained away in three
+     * lines of small print. That explanation described a message which, on any
+     * current firmware, is DISCARDED at the far end -- upstream calls it a
+     * legacy DM and drops it before anyone sees it. Offering a button that
+     * produces a message nobody receives, and describing the privacy of a
+     * thing that never arrives, is worse than not offering it.
+     *
+     * We learn the key from their NodeInfo, so this clears itself: the request
+     * below asks for one, and re-entering the thread finds it. */
+    if (s_open.dm && !mesh_nodedb_has_pkc(s_open.node)) {
+        lv_obj_add_state(sb, LV_STATE_DISABLED);
+        lv_obj_add_state(s_compose, LV_STATE_DISABLED);
+        lv_textarea_set_placeholder_text(s_compose, "");
+        lv_label_set_text(s_tx_err, M(M_DM_WAITKEY));
+        /* Asking costs one small packet and is the only way out of this
+         * state. Their reply carries the key. */
+        svc_mesh_request_nodeinfo(s_open.node);
+    }
 }
 
 static void conv_open_cb(lv_event_t *e)
@@ -682,12 +741,22 @@ static void conv_row(lv_obj_t *parent, int index, void *user)
         /* "Delivered" is a claim about somebody else's radio and only a direct
          * message ever earns it. A broadcast that left the antenna is "sent",
          * which is all anybody can know about one. */
-        const char *st = (m->state == MESH_MSG_DELIVERED)
-                             ? (m->conv.dm ? M(M_DELIVERED) : M(M_SENT))
-                       : (m->state == MESH_MSG_SENDING)   ? M(M_SENDING)
-                                                          : M(M_UNACKED);
-        snprintf(sub, sizeof sub, "%s · %s", st, m->text);
-        line(card, sub, m->state == MESH_MSG_UNACKED ? 0xe5484d : 0x8a949e);
+        /* The glyph and the text share a row: the state is a small mark in
+         * front of the message, not a word competing with it for the width. */
+        lv_obj_t *r = lv_obj_create(card);
+        lv_obj_remove_style_all(r);
+        lv_obj_set_width(r, LV_PCT(100));
+        lv_obj_set_height(r, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(r, 8, LV_PART_MAIN);
+        lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+        state_label(r, m);
+        snprintf(sub, sizeof sub, "%s", m->text);
+        lv_obj_t *tl = line(r, sub, 0x8a949e);
+        lv_obj_set_flex_grow(tl, 1);
+        lv_obj_set_width(tl, 0);
     } else if (c->dm) {
         /* In a direct conversation the sender is the title. Repeating it on the
          * line below is noise — and on a 540 px screen it is noise that pushes
@@ -994,6 +1063,11 @@ static void node_open_cb(lv_event_t *e)
  * "!49b66db0" has to be able to match that too. */
 typedef enum { SORT_RECENT = 0, SORT_NAME, SORT_HOPS, SORT_SIGNAL, SORT_COUNT } node_sort_t;
 
+/* A FILTER, not a fifth sort, and it lives on its own chip for that reason.
+ * Favourites already sort to the top; this is for when the list is long enough
+ * that "the top" is still two hundred nodes away from the ones that matter. */
+static bool s_fav_only;
+
 static node_sort_t s_sort;
 static char        s_search[24];
 static uint8_t     s_idx[MESH_NODES_MAX];
@@ -1051,6 +1125,7 @@ static void rebuild_index(void)
     for (int i = 0; i < n && i < MESH_NODES_MAX; i++) {
         const mesh_node_t *nd = mesh_nodedb_at(i);
         if (nd == NULL) continue;
+        if (s_fav_only && !nd->favourite) continue;
         if (s_search[0] != '\0') {
             char nm[48], id[16];
             snprintf(id, sizeof id, "!%08x", (unsigned)nd->num);
@@ -1111,6 +1186,9 @@ static void node_row(lv_obj_t *parent, int index, void *user)
 /* ---------------------------------------------------------------- screen -- */
 
 static void rebuild(lv_obj_t *root);
+static void live_tick(lv_timer_t *t);
+static lv_timer_t *s_live_timer;
+static uint32_t    s_seen_rev;
 
 static lv_obj_t *s_search_ta;
 
@@ -1151,6 +1229,34 @@ static void sort_cb(lv_event_t *e)
 {
     s_sort = (node_sort_t)(intptr_t)lv_event_get_user_data(e);
     if (s_main_root) rebuild(s_main_root);
+}
+
+static void favonly_cb(lv_event_t *e)
+{
+    (void)e;
+    s_fav_only = !s_fav_only;
+    if (s_main_root) rebuild(s_main_root);
+}
+
+/* Amber when on, matching the star on a favourite row and the pin button in
+ * the node detail — the same idea should not be three colours. */
+static void favonly_chip(lv_obj_t *bar)
+{
+    lv_obj_t *b = lv_button_create(bar);
+    lv_obj_set_height(b, OS_CHIP_H);
+    lv_obj_set_ext_click_area(b, OS_CHIP_EXT);
+    lv_obj_set_style_bg_color(b, lv_color_hex(s_fav_only ? 0xd29922 : 0x21262d),
+                              LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(b, 16, LV_PART_MAIN);
+    lv_obj_set_style_radius(b, OS_CHIP_H / 2, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, favonly_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, M(M_FAV_ONLY));
+    lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(l,
+        lv_color_hex(s_fav_only ? 0x1c1917 : 0x8a949e), LV_PART_MAIN);
+    lv_obj_center(l);
 }
 
 /* The tab chips call tab_cb; these call sort_cb. Same shape, different verb --
@@ -1205,6 +1311,10 @@ static void chip(lv_obj_t *bar, const char *text, bool on, int which)
 static void rebuild(lv_obj_t *root)
 {
     s_main_root = root;
+    /* Whatever this draw is about to show IS the current revision -- recorded
+     * here so the watcher below does not immediately redraw it again. */
+    s_seen_rev = mesh_msgs_revision();
+    if (s_live_timer == NULL) s_live_timer = lv_timer_create(live_tick, 700, NULL);
     /* Re-read: a channel added in Settings while this app was open would
      * otherwise not exist as far as the list is concerned. */
     mesh_config_load(&s_cfg);
@@ -1251,9 +1361,16 @@ static void rebuild(lv_obj_t *root)
         sort_chip(sb, M(M_SORT_NAME),   s_sort == SORT_NAME,   SORT_NAME);
         sort_chip(sb, M(M_SORT_HOPS),   s_sort == SORT_HOPS,   SORT_HOPS);
         sort_chip(sb, M(M_SORT_SIGNAL), s_sort == SORT_SIGNAL, SORT_SIGNAL);
+        favonly_chip(sb);
 
         rebuild_index();
-        if (s_idx_n == 0) { empty(root, M(M_NOMATCH), M(M_NOMATCH_HINT)); return; }
+        if (s_idx_n == 0) {
+            /* Saying "nothing matched" while a filter is quietly on is how
+             * somebody concludes the mesh is empty. */
+            empty(root, M(M_NOMATCH),
+                  s_fav_only ? M(M_NOMATCH_FAV) : M(M_NOMATCH_HINT));
+            return;
+        }
         s_list = os_list_create(root);
         /* Three lines a row here against one elsewhere, so a page of sixty is
          * three times the work it is on every other list. Twenty fills the
@@ -1290,6 +1407,31 @@ static void on_create(lv_obj_t *root)
     rebuild(root);
 }
 
+/* THE LIST REDRAWS ITSELF WHEN THE MESH MOVES.
+ *
+ * It did not: standing on the conversation list while a message arrived showed
+ * the old list, with the old unread counts and the old delivery marks, until
+ * the app was left and re-entered. Everything needed was already in the store;
+ * nothing was looking.
+ *
+ * Gated on the store's revision rather than done every tick. Rebuilding this
+ * list unconditionally at 1 Hz would throw away the scroll position and redo
+ * the whole index for nothing, which is the shape of the bug that made the
+ * node search unusable. */
+static void live_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (s_main_root == NULL) return;
+    /* A thread on top owns the screen; the list underneath is redrawn by
+     * on_resume() when it comes back. Rebuilding it here would be work nobody
+     * can see, once per message. */
+    if (s_thread_root != NULL) return;
+    const uint32_t rev = mesh_msgs_revision();
+    if (rev == s_seen_rev) return;
+    s_seen_rev = rev;
+    rebuild(s_main_root);
+}
+
 static void on_resume(void)
 {
     if (s_main_root != NULL) rebuild(s_main_root);
@@ -1301,6 +1443,7 @@ static void on_destroy(void)
      * one is how a screen ends up drawn into another screen. */
     s_list = NULL;
     if (s_search_timer) { lv_timer_delete(s_search_timer); s_search_timer = NULL; }
+    if (s_live_timer)   { lv_timer_delete(s_live_timer);   s_live_timer = NULL; }
     s_main_root = s_detail_root = NULL;
     s_thread_root = s_compose_bar = s_compose = s_tx_err = NULL;
     s_search_ta = NULL;

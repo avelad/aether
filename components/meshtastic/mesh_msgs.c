@@ -14,6 +14,17 @@ static int        s_count;
 static struct { mesh_conv_t conv; uint32_t at_s; } s_read[READ_MARKS];
 static int s_read_n;
 
+/* WHAT CHANGED, COUNTED. The screen cannot poll this store cheaply -- comparing
+ * message lists every tick is the sort of work that made the node search freeze
+ * for three seconds. One number, bumped by anything that alters what a list
+ * would draw, lets a view rebuild only when there is something new to draw. It
+ * only has to differ, never to mean anything, so wrapping is harmless. */
+static uint32_t s_rev;
+
+static void bump(void) { s_rev++; }
+
+uint32_t mesh_msgs_revision(void) { return s_rev; }
+
 bool mesh_conv_same(const mesh_conv_t *a, const mesh_conv_t *b)
 {
     if (a == NULL || b == NULL) return false;
@@ -49,6 +60,7 @@ static mesh_hist_t *append(void)
     mesh_hist_t *m = &s_msgs[s_count++];
     memset(m, 0, sizeof *m);
     m->hops = -1;
+    bump();          /* every add_rx and add_tx comes through here */
     return m;
 }
 
@@ -93,6 +105,7 @@ bool mesh_msgs_ack(uint32_t id)
         if (s_msgs[i].from != 0) continue;
         if (s_msgs[i].state != MESH_MSG_SENDING) return false;
         s_msgs[i].state = MESH_MSG_DELIVERED;
+        bump();
         return true;
     }
     return false;
@@ -109,6 +122,7 @@ bool mesh_msgs_nak(uint32_t id)
         if (s_msgs[i].from != 0) continue;
         if (s_msgs[i].state != MESH_MSG_SENDING) return false;
         s_msgs[i].state = MESH_MSG_UNACKED;
+        bump();
         return true;
     }
     return false;
@@ -176,12 +190,19 @@ void mesh_msgs_mark_read(const mesh_conv_t *conv, uint32_t now_s)
 {
     if (conv == NULL) return;
     for (int i = 0; i < s_read_n; i++) {
-        if (mesh_conv_same(&s_read[i].conv, conv)) { s_read[i].at_s = now_s; return; }
+        if (mesh_conv_same(&s_read[i].conv, conv)) {
+            /* Only when it actually moves. Re-marking an open conversation at
+             * the same second is not news, and a revision that ticks for
+             * nothing makes every watcher redraw for nothing. */
+            if (s_read[i].at_s != now_s) { s_read[i].at_s = now_s; bump(); }
+            return;
+        }
     }
     if (s_read_n < READ_MARKS) {
         s_read[s_read_n].conv = *conv;
         s_read[s_read_n].at_s = now_s;
         s_read_n++;
+        bump();
     }
     /* Out of marks: the conversation simply keeps counting from zero, which
      * over-reports rather than under-reports. Missing a message is worse than
@@ -233,9 +254,32 @@ size_t mesh_msgs_format(char *out, size_t cap)
     if (out == NULL || cap == 0) return 0;
     int n = snprintf(out, cap,
                      "# Aether Meshtastic messages.\n"
-                     "# id conv from time state tries hops text\n");
+                     "# id conv from time state tries hops text\n"
+                     "# r conv time   -- how far this conversation was read\n");
     if (n < 0 || (size_t)n >= cap) return 0;
     size_t used = (size_t)n;
+
+    /* WHERE THE READING GOT TO, WHICH NOTHING USED TO WRITE DOWN.
+     *
+     * The unread count is "received later than this mark", and the marks lived
+     * only in RAM. So opening the app after a restart re-counted every message
+     * ever received as new: the badge came back with the same number, on a
+     * conversation that had been read, with nothing having arrived. Reported as
+     * exactly that.
+     *
+     * Written first so a truncated file still carries them -- a lost message is
+     * a lost message, but a lost mark makes every remaining one shout. */
+    for (int i = 0; i < s_read_n; i++) {
+        char conv[16];
+        if (s_read[i].conv.dm)
+            snprintf(conv, sizeof conv, "d%08x", (unsigned)s_read[i].conv.node);
+        else
+            snprintf(conv, sizeof conv, "c%u", s_read[i].conv.channel);
+        n = snprintf(out + used, cap - used, "r %s %u\n", conv,
+                     (unsigned)s_read[i].at_s);
+        if (n < 0 || (size_t)n >= cap - used) return 0;
+        used += (size_t)n;
+    }
 
     for (int i = 0; i < s_count; i++) {
         const mesh_hist_t *m = &s_msgs[i];
@@ -275,6 +319,20 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
         line[len] = '\0';
         p = nl ? nl + 1 : p + strlen(p);
         if (line[0] == '\0' || line[0] == '#') continue;
+
+        /* A read mark rather than a message. Distinguished by the leading
+         * "r ", which no message line can produce: an id is eight hex digits. */
+        if (line[0] == 'r' && line[1] == ' ') {
+            char rconv[16] = {0};
+            unsigned at = 0;
+            if (sscanf(line + 2, "%15s %u", rconv, &at) != 2) { bad++; continue; }
+            mesh_conv_t rc = {0};
+            if (rconv[0] == 'd')      { rc.dm = true;  rc.node = (uint32_t)strtoul(rconv + 1, NULL, 16); }
+            else if (rconv[0] == 'c') { rc.dm = false; rc.channel = (uint8_t)strtoul(rconv + 1, NULL, 10); }
+            else { bad++; continue; }
+            mesh_msgs_mark_read(&rc, at);
+            continue;
+        }
 
         unsigned id = 0, from = 0, when = 0, tries = 0;
         char conv[16] = {0};

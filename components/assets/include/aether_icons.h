@@ -75,6 +75,9 @@ extern const lv_font_t aether_icons_20;
 #define AETHER_SYM_WIFI_2     "\xEE\xAF\x96"  /* network_wifi_2_bar U+EBD6 */
 #define AETHER_SYM_WIFI_3     "\xEE\xAF\xA1"  /* network_wifi_3_bar U+EBE1 */
 #define AETHER_SYM_WIFI_4     "\xEF\x81\xA5"  /* signal_wifi_4_bar U+F065 */
+#define AETHER_SYM_CHECK      "\xEE\x99\xA8"  /* check U+E668 */
+#define AETHER_SYM_CHECK_ALL  "\xEE\xA1\xB7"  /* done_all U+E877 */
+#define AETHER_SYM_CLOSE      "\xEE\x97\x8D"  /* close U+E5CD */
 
 #ifdef __cplusplus
 }

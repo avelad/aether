@@ -783,6 +783,11 @@ svc_mesh_tx_t svc_mesh_send_text(const mesh_conv_t *conv, const char *text)
     return SVC_MESH_TX_OK;
 }
 
+void svc_mesh_touch(void)
+{
+    s_dirty = true;
+}
+
 svc_mesh_tx_t svc_mesh_announce(void)
 {
     txq_item_t it;
