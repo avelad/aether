@@ -85,6 +85,13 @@ typedef struct {
     bool        nodeinfo;      /* an announcement rather than a text message */
     uint32_t    to;            /* 0 = broadcast */
     bool        want_response; /* "and tell me who YOU are" */
+    /* AN ACKNOWLEDGEMENT WE OWE SOMEBODY. The other half of want_ack, and the
+     * half this service went without: acks were decoded and never sent, so
+     * every direct message anyone sent US stayed unacknowledged on their
+     * screen for ever and was retried until they gave up. */
+    bool        ack;
+    uint32_t    ack_id;        /* the packet id being acknowledged */
+    bool        ack_pkc;       /* it arrived sealed, so the reply is too */
 } txq_item_t;
 
 static txq_item_t s_txq[TXQ_SLOTS];
@@ -247,6 +254,42 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
     const uint32_t now_s = (uint32_t)time(NULL);
     const int hops = mesh_header_hops_away(&h);
     mesh_nodedb_heard(h.from, now_s, (int16_t)rssi, snr, hops);
+
+    /* THE ACKNOWLEDGEMENT WE OWE THEM.
+     *
+     * want_ack has two halves and this service only had one: acks were decoded
+     * so our own messages could leave SENDING, and none were ever sent, so
+     * every direct message anybody sent US sat unacknowledged on their screen
+     * and was retried until they gave up. On a T-Deck that is a message stuck
+     * amber for ever.
+     *
+     * SENT FOR DUPLICATES TOO, deliberately. A duplicate means they did not
+     * hear our first ack -- staying quiet because we have seen the content
+     * before is exactly how a retry loop never ends. It is the cheapest packet
+     * on the mesh and it is the one they are waiting for.
+     *
+     * Never for a broadcast: want_ack on one asks everybody in earshot to
+     * answer at once. Never for a Routing packet: acknowledging an
+     * acknowledgement does not terminate. */
+    if (decoded && h.want_ack && h.to == s_node_num &&
+        msg.data.portnum != MESH_PORT_ROUTING) {
+        txq_item_t a;
+        memset(&a, 0, sizeof a);
+        a.ack = true;
+        a.ack_id = h.id;
+        a.to = h.from;
+        a.id = esp_random();
+        /* Sealed if theirs was. msg.channel is -1 exactly when the PKC path
+         * opened it, and the channel it came in on is the one to answer on. */
+        a.ack_pkc = (msg.channel < 0);
+        a.conv.dm = true;
+        a.conv.node = h.from;
+        if (!a.ack_pkc && msg.channel >= 0) {
+            a.conv.dm = false;
+            a.conv.channel = (uint8_t)msg.channel;
+        }
+        txq_push(&a);
+    }
 
     if (decoded && verdict != MESH_RX_DUPLICATE) {
         switch (msg.data.portnum) {
@@ -637,7 +680,17 @@ static void tx_one(const txq_item_t *it)
     mesh_data_t d;
     memset(&d, 0, sizeof d);
 
-    if (it->nodeinfo) {
+    if (it->ack) {
+        /* Routing with error_reason NONE. Proto3 does not serialise a zero, so
+         * the Routing message is EMPTY and the whole content of the reply is
+         * Data.request_id -- which is the id of their packet, not ours. */
+        d.portnum = MESH_PORT_ROUTING;
+        d.payload = NULL;
+        d.payload_len = 0;
+        d.request_id = it->ack_id;
+        h.to = it->to;
+        h.want_ack = false;         /* acknowledging an acknowledgement never ends */
+    } else if (it->nodeinfo) {
         /* Our User message. Meshtastic's own field order, and the id is the
          * "!hex" string rather than the number -- that is what goes on the
          * wire and what every other node stores. */
@@ -688,7 +741,8 @@ static void tx_one(const txq_item_t *it)
      * so encrypting it to a key the other end has not got yet would be a
      * chicken and egg with no way in. */
     uint8_t their_pub[32];
-    const bool pkc = !it->nodeinfo && it->conv.dm && s_has_key &&
+    const bool pkc = s_has_key && !it->nodeinfo &&
+                     (it->ack ? it->ack_pkc : it->conv.dm) &&
                      mesh_nodedb_pkc(h.to, their_pub);
     if (pkc) {
         uint8_t shared[32];
@@ -708,8 +762,9 @@ static void tx_one(const txq_item_t *it)
 
     const bool ok = mesh_phy()->send(frame, n);
     ESP_LOGI(TAG, "tx %s id %08x to !%08x, %ub  %s",
-             it->nodeinfo ? "nodeinfo" : "text", (unsigned)it->id,
-             (unsigned)h.to, (unsigned)n, ok ? "sent" : "REFUSED");
+             it->ack ? "ack" : it->nodeinfo ? "nodeinfo" : "text",
+             (unsigned)it->id, (unsigned)h.to, (unsigned)n,
+             ok ? "sent" : "REFUSED");
 
 
     /* The header we actually put on the air, beside the one
@@ -741,7 +796,7 @@ static void tx_one(const txq_item_t *it)
      * as unacknowledged until one arrives -- claiming otherwise here would make
      * the acknowledgement model decorative. Wiring the routing ack is the next
      * piece of work, not something to paper over. */
-    if (ok && !it->nodeinfo && h.to == MESH_NODE_BROADCAST) {
+    if (ok && !it->nodeinfo && !it->ack && h.to == MESH_NODE_BROADCAST) {
         mesh_msgs_ack(it->id);
         s_dirty = true;
     }
