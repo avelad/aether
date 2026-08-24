@@ -45,6 +45,11 @@ typedef struct {
  * mount the microSD. Call once, early in app_main. */
 esp_err_t board_init(void);
 
+/* Claim the JPEG decoder's DMA descriptors now rather than at the first
+ * decode. Cheap, and it keeps the artwork of the first song played from
+ * racing the audio path for internal RAM. Safe to call more than once. */
+void board_jpeg_warm(void);
+
 /* Static board facts, valid after board_init(). */
 const board_info_t *board_info(void);
 

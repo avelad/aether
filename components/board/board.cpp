@@ -162,6 +162,9 @@ extern "C" esp_err_t board_init(void)
         strlcat(s_missing, p.what, sizeof s_missing);
     }
 
+    /* While internal RAM is at its emptiest. See board_jpeg_warm(). */
+    board_jpeg_warm();
+
     ESP_LOGI(TAG, "%s ready — %dx%d panel=%d kbd=%d mic=%d sd=%d%s%s",
              s_info.model, s_info.screen_w, s_info.screen_h, s_info.panel,
              s_info.has_keyboard, s_info.has_mic, s_info.sd_mounted,
@@ -1430,6 +1433,38 @@ static size_t jpeg_strip_app(const uint8_t *in, size_t len, uint8_t *out)
  * is a clue about who else is running. */
 static SemaphoreHandle_t s_jpeg_lock;
 
+/* Built once and kept for the life of the process. Callers go through
+ * board_jpeg_warm() at startup so the DMA descriptors are claimed while
+ * internal RAM is still plentiful; a failure is never cached, so losing the
+ * race once does not disable JPEG until the next reboot. */
+static jpeg_decoder_handle_t s_jpeg_dec;
+
+static jpeg_decoder_handle_t jpeg_engine(void)
+{
+    if (s_jpeg_dec == nullptr) {
+        jpeg_decode_engine_cfg_t eng = {};
+        eng.timeout_ms = 2000;
+        if (jpeg_new_decoder_engine(&eng, &s_jpeg_dec) != ESP_OK) s_jpeg_dec = nullptr;
+    }
+    return s_jpeg_dec;
+}
+
+extern "C" void board_jpeg_warm(void)
+{
+    /* CLAIMED AT BOOT, BECAUSE THE FIRST DECODE IS THE ONE THAT LOSES.
+     *
+     * Making the engine persistent fixed every decode after the first and left
+     * the first exactly as it was -- and the first is the one that happens
+     * while a song is starting, which is the case that was reported. The
+     * console showed the two errors 1 ms apart:
+     *
+     *   E i2s_std: i2s_channel_reconfig_std_clock(): invalid state
+     *   E jpeg.decoder: jpeg_new_decoder_engine(82): no memory for rxlink
+     *
+     * Nothing is decoded here; this only takes the memory while it is there. */
+    if (jpeg_engine() == nullptr) ESP_LOGW(TAG, "JPEG engine not available yet");
+}
+
 extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
                                          uint8_t **out, size_t *out_len,
                                          uint32_t *w, uint32_t *h)
@@ -1490,18 +1525,12 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
      * plentiful. A failure is NOT cached: if it ever loses the race, the next
      * decode tries again rather than disabling JPEG until reboot. Serialising
      * is already handled by s_jpeg_lock, which every caller passes through. */
-    static jpeg_decoder_handle_t s_dec = nullptr;
-    if (s_dec == nullptr) {
-        jpeg_decode_engine_cfg_t eng = {};
-        eng.timeout_ms = 2000;
-        if (jpeg_new_decoder_engine(&eng, &s_dec) != ESP_OK) {
-            s_dec = nullptr;
-            free(clean);
-            if (s_jpeg_lock) xSemaphoreGive(s_jpeg_lock);
-            return false;
-        }
+    jpeg_decoder_handle_t dec = jpeg_engine();
+    if (dec == nullptr) {
+        free(clean);
+        if (s_jpeg_lock) xSemaphoreGive(s_jpeg_lock);
+        return false;
     }
-    jpeg_decoder_handle_t dec = s_dec;
 
     /* Both sides are DMA'd, so they need the driver's aligned allocator. */
     jpeg_decode_memory_alloc_cfg_t in_cfg = {};
@@ -1873,16 +1902,6 @@ extern "C" bool board_lora_send(const uint8_t *buf, size_t len, uint32_t timeout
         }
         vTaskDelay(pdMS_TO_TICKS(5));
         waited += 5;
-    }
-    /* PROBE (temporary): what the radio itself says happened. */
-    {
-        sx126x_irq_mask_t irq = 0;
-        r.GetIrqStatus(irq);
-        sx126x_chip_status_t st = {};
-        r.GetChipStatus(st);
-        ESP_LOGW(TAG, "TXRADIO %s after %ums irq=%04x cmd=%d mode=%d",
-                 sent ? "TX_DONE" : "NO-TX_DONE", (unsigned)waited,
-                 (unsigned)irq, (int)st.cmd_status, (int)st.chip_mode);
     }
     r.ClearIrqStatus(SX126X_IRQ_ALL);
 

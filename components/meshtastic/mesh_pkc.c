@@ -153,7 +153,7 @@ bool mesh_pkc_shared(const uint8_t priv[MESH_PKC_KEY_LEN],
  * The nonce. See the header for why it looks like this.
  * ========================================================================== */
 void mesh_pkc_nonce(uint32_t from_node, uint64_t packet_id, uint32_t extra,
-                    uint8_t out[8])
+                    uint8_t out[MESH_PKC_NONCE_LEN])
 {
     if (out == NULL) return;
 
@@ -161,16 +161,16 @@ void mesh_pkc_nonce(uint32_t from_node, uint64_t packet_id, uint32_t extra,
     memset(buf, 0, sizeof buf);
 
     for (int i = 0; i < 8; i++) buf[i] = (uint8_t)(packet_id >> (8 * i));
-    /* Offset 8, and AES-CCM is handed only the first eight bytes — so this
-     * never reaches the cipher. Written anyway because upstream writes it, and
-     * a future nonce length would start reading it. */
+    /* Offset 8, and INSIDE the thirteen bytes the cipher is handed. This was
+     * documented as unreachable when the nonce was believed to be eight long;
+     * it is not, and leaving it out of the cipher was why nothing decoded. */
     for (int i = 0; i < 4; i++) buf[8 + i] = (uint8_t)(from_node >> (8 * i));
     /* Offset 4, ON TOP of the packet id's high half, and only when non-zero.
      * That is the part nobody would guess. */
     if (extra != 0)
         for (int i = 0; i < 4; i++) buf[4 + i] = (uint8_t)(extra >> (8 * i));
 
-    memcpy(out, buf, 8);
+    memcpy(out, buf, MESH_PKC_NONCE_LEN);
 }
 
 /* ==========================================================================
@@ -183,7 +183,7 @@ size_t mesh_pkc_encrypt(const uint8_t key[MESH_PKC_KEY_LEN],
     if (key == NULL || out == NULL || (len > 0 && in == NULL)) return 0;
     if (cap < len + MESH_PKC_OVERHEAD) return 0;
 
-    uint8_t nonce[8];
+    uint8_t nonce[MESH_PKC_NONCE_LEN];
     mesh_pkc_nonce(from_node, packet_id, extra, nonce);
 
     mbedtls_ccm_context ctx;
@@ -222,7 +222,7 @@ size_t mesh_pkc_decrypt(const uint8_t key[MESH_PKC_KEY_LEN],
     uint32_t e = 0;
     for (int i = 0; i < 4; i++) e |= (uint32_t)extra[i] << (8 * i);
 
-    uint8_t nonce[8];
+    uint8_t nonce[MESH_PKC_NONCE_LEN];
     mesh_pkc_nonce(from_node, packet_id, e, nonce);
 
     mbedtls_ccm_context ctx;

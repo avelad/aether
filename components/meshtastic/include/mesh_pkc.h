@@ -15,21 +15,29 @@
  *         and the 32-byte hash IS the AES key. The raw DH output is never used
  *         directly.
  *
- *   NONCE A 16-byte buffer is built, and then ONLY ITS FIRST 8 BYTES are used:
+ *   NONCE A 16-byte buffer is built, and its FIRST THIRTEEN BYTES are used:
  *
  *           offset 0..7   packet id, little-endian uint64
- *           offset 8..11  sender node number      <- written, never used
+ *           offset 8..11  sender node number
  *           offset 4..7   extra nonce, WHEN NON-ZERO, overwriting the top
  *                         half of the packet id
  *
- *         So the effective 8-byte CCM nonce is the packet id's low four bytes
- *         followed by the extra nonce. THE SENDER'S NODE NUMBER DOES NOT ENTER
- *         IT: it lands at offset 8, past the length passed to AES-CCM. That is
- *         upstream's behaviour and therefore ours; it also explains why the
- *         extra nonce exists at all, since 32 bits of packet id alone would
- *         collide long before a device's lifetime is out.
+ *         THIRTEEN, AND THIS FILE SAID EIGHT. Upstream's call reads
  *
- *   AEAD  AES-CCM, 32-byte key, 8-byte nonce, NO associated data, 8-byte tag.
+ *             aes_ccm_ae(shared_key, 32, nonce, 8, bytes, numBytes,
+ *                        nullptr, 0, bytesOut, auth);
+ *
+ *         and that 8 is hostap's `M` -- the TAG length -- not a nonce length.
+ *         Its CCM takes a fixed 13-byte nonce (L = 2), which upstream confirms
+ *         in its own trace: printBytes("...nonce: ", nonce, 13). Reading the
+ *         argument as a nonce length produced a cipher that agreed perfectly
+ *         with itself and with nothing else, so a round trip passed and every
+ *         real node came back sealed, in BOTH directions at once.
+ *
+ *         The sender's node number therefore DOES enter the nonce, at offset
+ *         8..11, which is inside thirteen and was outside eight.
+ *
+ *   AEAD  AES-CCM, 32-byte key, 13-byte nonce, NO associated data, 8-byte tag.
  *
  *   FRAME ciphertext ‖ tag(8) ‖ extra nonce(4). Twelve bytes of overhead, and
  *         the decoder finds the trailer at `len - 12`.
@@ -50,6 +58,7 @@ extern "C" {
 #endif
 
 #define MESH_PKC_KEY_LEN    32   /* X25519 public and private, and the AES key */
+#define MESH_PKC_NONCE_LEN  13   /* what AES-CCM is handed; see the note below */
 #define MESH_PKC_TAG_LEN     8
 #define MESH_PKC_EXTRA_LEN   4
 #define MESH_PKC_OVERHEAD   (MESH_PKC_TAG_LEN + MESH_PKC_EXTRA_LEN)
@@ -74,7 +83,7 @@ bool mesh_pkc_shared(const uint8_t priv[MESH_PKC_KEY_LEN],
 /* The 8 bytes AES-CCM actually gets. Exposed because it is the single most
  * breakable thing in this file and a test that cannot see it cannot pin it. */
 void mesh_pkc_nonce(uint32_t from_node, uint64_t packet_id, uint32_t extra,
-                    uint8_t out[8]);
+                    uint8_t out[MESH_PKC_NONCE_LEN]);
 
 /* Encrypt `len` bytes into `out`, which needs len + MESH_PKC_OVERHEAD room.
  * Returns the written length, or 0.

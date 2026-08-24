@@ -226,10 +226,11 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
                                            scratch, sizeof scratch, &msg);
     if (decoded) s_decoded++;
 
-    /* PROBE (temporary): raised from LOGD so reception is visible at all --
-     * CONFIG_LOG_MAXIMUM_LEVEL=3 compiles debug out entirely, so "no rx lines"
-     * was a fact about the build, not about the radio. */
-    ESP_LOGI(TAG, "rx !%08x -> !%08x id %08x ch %02x hop %u/%u%s%s  %ub  "
+    /* LOGD, AND WORTH KNOWING WHY NOTHING PRINTS: CONFIG_LOG_MAXIMUM_LEVEL is
+     * 3, so this is compiled out entirely rather than merely filtered. An
+     * empty log is a fact about the build and not about the radio -- which
+     * cost a wrong conclusion once already. */
+    ESP_LOGD(TAG, "rx !%08x -> !%08x id %08x ch %02x hop %u/%u%s%s  %ub  "
                   "%d dBm SNR %.1f  %s  %s",
              (unsigned)h.from, (unsigned)h.to, (unsigned)h.id,
              h.channel, h.hop_limit, h.hop_start,
@@ -243,10 +244,6 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
      * the original -- one of these was heard at -107 dBm and again at -27 -- so
      * the link fields take it. What must NOT be taken twice is the content, and
      * that is gated on the router's verdict below. */
-    /* TEMPORARY PROBE -- the SKY13453 experiment. Remove with the alternation
-     * below once the mapping is measured. */
-
-
     const uint32_t now_s = (uint32_t)time(NULL);
     const int hops = mesh_header_hops_away(&h);
     mesh_nodedb_heard(h.from, now_s, (int16_t)rssi, snr, hops);
@@ -461,14 +458,16 @@ static bool build_radio_cfg(void)
             ESP_LOGW(TAG, "no random source for a key pair");
         }
     }
-    /* PROBE (temporary): RFC 7748 known-answer test.
+    /* RFC 7748 KNOWN-ANSWER TEST, KEPT, AND SILENT UNLESS IT FAILS.
      *
      * A round trip against ourselves proves nothing here -- both ends would
      * make the same mistake and agree perfectly. X25519 mixes byte orders
      * between mbedtls and the wire, and getting that wrong yields a shared
-     * secret that is self-consistent and useless against anybody else, which
-     * is indistinguishable from the failure being diagnosed. This pins it to
-     * the standard's own numbers instead. */
+     * secret that is self-consistent and useless against anybody else -- which
+     * is exactly the failure this had, in both directions, for a whole
+     * afternoon. Pinned to the standard's own numbers instead. One scalar
+     * multiplication per boot, and nothing on the console unless the answer
+     * ever stops matching. */
     {
         static const uint8_t A_PRIV[32] = {
             0x77,0x07,0x6d,0x0a,0x73,0x18,0xa5,0x7d,0x3c,0x16,0xc1,0x72,0x51,0xb2,0x66,0x45,
@@ -479,7 +478,7 @@ static bool build_radio_cfg(void)
         uint8_t got[32];
         const bool ok = mesh_pkc_public(A_PRIV, got) &&
                         memcmp(got, A_PUB, 32) == 0;
-        ESP_LOGW(TAG, "PKCTEST rfc7748 base point: %s", ok ? "PASS" : "FAIL");
+        if (!ok) ESP_LOGE(TAG, "X25519 fails RFC 7748 — direct messages will not work");
     }
 
     s_has_key = cfg.has_pkc_key && mesh_pkc_public(cfg.pkc_private, s_pkc_pub);
@@ -691,23 +690,6 @@ static void tx_one(const txq_item_t *it)
              it->nodeinfo ? "nodeinfo" : "text", (unsigned)it->id,
              (unsigned)h.to, (unsigned)n, ok ? "sent" : "REFUSED");
 
-    /* PROBE (temporary): everything about this transmission at once. */
-    {
-        char hx[100];
-        const size_t shown = n < 32 ? n : 32;
-        for (size_t i = 0; i < shown; i++)
-            snprintf(hx + i * 3, sizeof hx - i * 3, "%02x ", frame[i]);
-        const bool dm = (h.to != MESH_NODE_BROADCAST);
-        ESP_LOGW(TAG, "TXPROBE %ub key=%u hash=%02x node=!%08x hop=%u/%u to=!%08x "
-                      "%s%s ack=%d [%s]",
-                 (unsigned)n, (unsigned)ch->key_len, ch->hash,
-                 (unsigned)s_node_num, h.hop_limit, h.hop_start,
-                 (unsigned)h.to,
-                 dm ? "DM" : "bcast",
-                 dm ? (mesh_nodedb_has_pkc(h.to) ? " theirPubKey=YES" : " theirPubKey=no")
-                    : "",
-                 (int)h.want_ack, hx);
-    }
 
     /* The header we actually put on the air, beside the one
      * field that decides whether anybody can decrypt it. A stock node ignores
