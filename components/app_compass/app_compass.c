@@ -99,9 +99,23 @@ static void update_cb(lv_timer_t *t)
     static bool  primed;
     if (!primed) { fx = c[0]; fy = c[1]; primed = true; }
     else {
-        const float a = 0.15f;
-        fx += a * (c[0] - fx);
-        fy += a * (c[1] - fy);
+        /* ADAPTIVE, BECAUSE ONE CONSTANT CANNOT DO BOTH JOBS. A fixed 0.15 cut
+         * the wander without removing it, and simply lowering it would buy the
+         * rest at the price of a needle that lags behind the device.
+         *
+         * So the constant follows the size of the change: a reading close to
+         * where the filter already is looks like noise and is dragged in
+         * slowly; one far away looks like the device actually turning and is
+         * followed almost at once. `ref` normalises against field strength, so
+         * this behaves the same in a strong field as in a weak one. */
+        const float dx = c[0] - fx, dy = c[1] - fy;
+        const float ref = sqrtf(fx * fx + fy * fy) + 1e-6f;
+        const float rel = sqrtf(dx * dx + dy * dy) / ref;
+        float a = rel * 2.0f;                 /* 5 % of field -> 0.10 */
+        if (a < 0.03f) a = 0.03f;             /* never fully frozen */
+        if (a > 0.60f) a = 0.60f;             /* a real turn arrives fast */
+        fx += a * dx;
+        fy += a * dy;
     }
 
     float heading = atan2f(fy, fx) * 180.0f / (float)M_PI;
@@ -123,7 +137,7 @@ static void update_cb(lv_timer_t *t)
     float delta = heading - shown;
     if (delta > 180.0f)  delta -= 360.0f;
     if (delta < -180.0f) delta += 360.0f;
-    if (shown < 0.0f || fabsf(delta) > 1.5f) shown = heading;
+    if (shown < 0.0f || fabsf(delta) > 2.5f) shown = heading;
 
     char buf[32];
     snprintf(buf, sizeof(buf), "%3.0f\xC2\xB0 %s", (double)shown, cardinal(shown));

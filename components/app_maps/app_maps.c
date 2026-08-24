@@ -332,6 +332,79 @@ static int tile_screen_px(void)
     return fit > TILE_PX ? fit : TILE_PX;
 }
 
+/* Does this zoom level actually hold a tile?
+ *
+ * Cheap on purpose: first x directory, first file inside it, stop. A level
+ * that exists as an empty tree -- which a cancelled download leaves behind --
+ * is not a level you can look at. */
+static bool zoom_has_tile(const char *root, int z)
+{
+    char zp[PATHBUF];
+    snprintf(zp, sizeof(zp), "%s/%d", root, z);
+    DIR *zd = opendir(zp);
+    if (!zd) return false;
+
+    bool found = false;
+    struct dirent *xe;
+    while (!found && (xe = readdir(zd)) != NULL) {
+        if (xe->d_name[0] == '.') continue;
+        char xp[PATHBUF];
+        if (snprintf(xp, sizeof(xp), "%s/%s", zp, xe->d_name) >= (int)sizeof(xp)) continue;
+        DIR *xd = opendir(xp);
+        if (!xd) continue;                       /* a stray file, not an x dir */
+        struct dirent *ye;
+        while ((ye = readdir(xd)) != NULL) {
+            if (ye->d_name[0] == '.') continue;
+            found = true;                        /* one tile is enough */
+            break;
+        }
+        closedir(xd);
+    }
+    closedir(zd);
+    return found;
+}
+
+/* THE ZOOM THE CARD CAN ACTUALLY DRAW.
+ *
+ * s_zoom starts at 14, and with no network that is a guess: a card holding
+ * z8-z11 opens on an empty grid and the only clue is "no tiles", with the
+ * user left to find the right level by pressing minus. Offline, the cached
+ * levels are the only ones that exist, so one of them is the right place to
+ * start.
+ *
+ * Nearest to the current zoom rather than the highest or the lowest: it keeps
+ * whatever the user last chose when that still works, and moves as little as
+ * possible when it does not. Ties go to the closer-in level, which is the one
+ * with more detail. */
+static void pick_cached_zoom(void)
+{
+    char root[PATHBUF];
+    snprintf(root, sizeof(root), "%s/%s", MAPS_ROOT, s_source);
+    if (zoom_has_tile(root, s_zoom)) return;     /* what we have is fine */
+
+    DIR *d = opendir(root);
+    if (!d) return;
+
+    int best = -1, best_dist = 99;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.') continue;
+        char *end = NULL;
+        const long z = strtol(e->d_name, &end, 10);
+        if (end == e->d_name || *end != '\0' || z < 0 || z > 22) continue;
+        int dist = (int)z - s_zoom;
+        if (dist < 0) dist = -dist;
+        /* Strictly nearer, or equally near and deeper. */
+        if (dist < best_dist || (dist == best_dist && (int)z > best)) {
+            if (!zoom_has_tile(root, (int)z)) continue;
+            best = (int)z;
+            best_dist = dist;
+        }
+    }
+    closedir(d);
+    if (best >= 0) s_zoom = best;
+}
+
 static void check_tiles_present(void)
 {
     /* The download service owns the source name; follow it so cached and
@@ -354,6 +427,11 @@ static void check_tiles_present(void)
         }
     }
     closedir(d);
+
+    /* Only when the card is all there is. With downloads on, z14 is a
+     * reasonable place to start and the missing tiles will arrive; with them
+     * off, an empty grid is all that is ever going to be there. */
+    if (s_have_tiles && !svc_tiles_enabled()) pick_cached_zoom();
 }
 
 /* Lay the visible tiles out around the centre and blit whatever the card has. */
@@ -915,6 +993,11 @@ static void draw(void)
     else if (missing > 0)              lv_label_set_text(s_hint, T(M_NOTILES));
     else if (!st.valid)                lv_label_set_text(s_hint, T(M_NOFIX));
     else                               lv_label_set_text(s_hint, "");
+    /* Hidden rather than emptied: the plate above would otherwise sit on the
+     * map as a small dark smudge with nothing in it. */
+    const char *ht = lv_label_get_text(s_hint);
+    if (ht != NULL && ht[0] != '\0') lv_obj_remove_flag(s_hint, LV_OBJ_FLAG_HIDDEN);
+    else                             lv_obj_add_flag(s_hint, LV_OBJ_FLAG_HIDDEN);
 
     lv_label_set_text_fmt(s_zlabel, "z%d", s_zoom);
 }
@@ -1405,9 +1488,21 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_pad_all(s_zlabel, 4, LV_PART_MAIN);
     lv_obj_set_style_radius(s_zlabel, 4, LV_PART_MAIN);
 
+    /* THE SAME PLATE THE ATTRIBUTION ALREADY HAD.
+     *
+     * Pale gold on nothing is legible over the empty stage and invisible over
+     * a rendered map, which is the only time the message matters -- "waiting
+     * for a fix" printed across a village is a colour, not a sentence. The
+     * label below this one solved it years ago; this is that solution. */
     s_hint = lv_label_create(s_stage);
     lv_obj_align(s_hint, LV_ALIGN_TOP_MID, 0, 10);
     lv_obj_set_style_text_color(s_hint, lv_color_hex(0xf0d9a8), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_hint, lv_color_hex(0x0b0e12), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_hint, LV_OPA_80, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(s_hint, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(s_hint, 4, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_hint, 6, LV_PART_MAIN);
+    lv_obj_add_flag(s_hint, LV_OBJ_FLAG_HIDDEN);   /* nothing to say yet */
 
     /* ODbL: credit contributors whenever OSM-derived tiles are on screen. */
     lv_obj_t *attrib = lv_label_create(s_stage);
