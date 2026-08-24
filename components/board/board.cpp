@@ -593,10 +593,14 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
     if (!d.IsEs8311Ready() || s_codec_rate != sample_rate) {
         d.chip().es8311->SetI2sChannelEnable(false);
         if (!d.chip().es8311->SetClockReconfig(256, sample_rate)) {
+            ESP_LOGW(TAG, "codec would not retune to %u Hz", (unsigned)sample_rate);
             s_codec_rate = 0;      /* unknown now; force a retry next time */
             return false;
         }
         s_codec_rate = sample_rate;
+        /* Once per rate change, and the line that proves this path works: a
+         * silent failure here is a track played at the previous rate. */
+        ESP_LOGI(TAG, "codec at %u Hz", (unsigned)sample_rate);
     }
     /* The DAC and the headphone driver, and only those. */
     d.SetEs8311OperatingMode(Driver::Es8311OperatingMode::kPlayback);
