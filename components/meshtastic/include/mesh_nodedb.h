@@ -167,6 +167,11 @@ bool mesh_nodedb_set_pkc(uint32_t num, const uint8_t pub[32]);
  * channel? The one question the DM screen needs answered. */
 bool mesh_nodedb_has_pkc(uint32_t num);
 
+/* Their public key, copied out. False when the node is unknown or has never
+ * published one — in which case a direct message to them cannot be sealed, and
+ * upstream would refuse it if we sent it on a channel key instead. */
+bool mesh_nodedb_pkc(uint32_t num, uint8_t out[32]);
+
 /* --- the card ------------------------------------------------------------ */
 
 /* Render the table to text, and read it back. Pure string functions, like

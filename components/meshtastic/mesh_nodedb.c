@@ -269,6 +269,17 @@ bool mesh_nodedb_has_pkc(uint32_t num)
     return e != NULL && e->has_pkc;
 }
 
+bool mesh_nodedb_pkc(uint32_t num, uint8_t out[32])
+{
+    if (out == NULL) return false;
+    const mesh_node_t *e = mesh_nodedb_find(num);
+    if (e == NULL || !e->has_pkc) return false;
+    /* Copied rather than handed out by pointer: the table is compacted when it
+     * fills, so an entry's address is not a thing a caller may keep. */
+    memcpy(out, e->pkc_public, 32);
+    return true;
+}
+
 size_t mesh_nodedb_format(char *out, size_t cap)
 {
     if (out == NULL || cap == 0) return 0;

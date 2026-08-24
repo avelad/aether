@@ -16,6 +16,7 @@
 #include "mesh_nodedb.h"
 #include "mesh_packet.h"
 #include "mesh_phy.h"
+#include "mesh_pkc.h"
 #include "mesh_presets.h"
 #include "esp_random.h"
 #include "mesh_router.h"
@@ -95,12 +96,39 @@ static uint32_t   s_node_num;
  * task that has already been shown to be sensitive to exactly that. Nothing in
  * here changes between packets, so it is read once when the radio is tuned. */
 static uint8_t s_hop_limit;
+/* OUR IDENTITY FOR DIRECT MESSAGES. The private half is read once here and
+ * never leaves; the public half is derived rather than stored so the two can
+ * never disagree. s_has_key false means every DM falls back to the channel
+ * key -- which upstream now refuses, so it means DMs do not work at all. */
+static bool    s_has_key;
+static uint8_t s_pkc_priv[32];
+static uint8_t s_pkc_pub[32];
 static char    s_long_name[MESH_LONG_NAME_MAX];
 static char    s_short_name[MESH_SHORT_NAME_MAX];   /* node list or history changed since the last save */
 
 /* Defined with the rest of the transmit path further down; the receive path
  * needs it to answer a "who are you". */
 static svc_mesh_tx_t txq_push(const txq_item_t *it);
+
+/* WHO HAS ALREADY HAD OUR KEY THIS BOOT. Small on purpose: it is an
+ * optimisation, not a record, and the cost of forgetting is one extra packet.
+ * Oldest is evicted, so a long conversation with two people cannot push each
+ * other out repeatedly. */
+#define GREET_SLOTS 8
+static uint32_t s_greeted[GREET_SLOTS];
+static uint8_t  s_greet_next;
+
+static bool greeted(uint32_t node)
+{
+    for (int i = 0; i < GREET_SLOTS; i++) if (s_greeted[i] == node) return true;
+    return false;
+}
+
+static void greet_remember(uint32_t node)
+{
+    s_greeted[s_greet_next] = node;
+    s_greet_next = (uint8_t)((s_greet_next + 1u) % GREET_SLOTS);
+}
 
 static void lock(void)   { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
@@ -175,8 +203,27 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
      * -- so it is counted, not complained about. */
     uint8_t    scratch[MESH_MAX_PAYLOAD_LEN];
     mesh_msg_t msg;
-    const bool decoded = mesh_msg_parse(buf, len, s_channels, s_channel_n,
-                                        scratch, sizeof scratch, &msg);
+
+    /* A CHANNEL BYTE OF ZERO MEANS "SEALED TO A PERSON", and it is tried first
+     * for the same reason upstream tries it first: no channel hashes to zero,
+     * so there is nothing to confuse it with. Only for traffic addressed to
+     * us -- a sealed message to somebody else is undecryptable by design, and
+     * failing to open it is the correct outcome, not an error.
+     *
+     * Falls through to the channel path on failure, which is what carries a
+     * node that has not learned our key yet. */
+    bool decoded = false;
+    if (h.channel == 0 && h.to == s_node_num && s_has_key) {
+        uint8_t their_pub[32], shared[32];
+        if (mesh_nodedb_pkc(h.from, their_pub) &&
+            mesh_pkc_shared(s_pkc_priv, their_pub, shared)) {
+            decoded = mesh_msg_parse_pkc(buf, len, shared, scratch,
+                                         sizeof scratch, &msg);
+            memset(shared, 0, sizeof shared);
+        }
+    }
+    if (!decoded) decoded = mesh_msg_parse(buf, len, s_channels, s_channel_n,
+                                           scratch, sizeof scratch, &msg);
     if (decoded) s_decoded++;
 
     /* PROBE (temporary): raised from LOGD so reception is visible at all --
@@ -388,6 +435,57 @@ static bool build_radio_cfg(void)
     }
     ESP_LOGI(TAG, "%u channel(s) with keys", (unsigned)s_channel_n);
 
+    /* THE KEY PAIR, MADE ONCE AND KEPT.
+     *
+     * Generated on the first boot that needs it and written straight back, so
+     * the node number and the key stay together -- everyone else's node list
+     * pairs them, and a device that re-derived on every boot would look like a
+     * different person each time.
+     *
+     * A failing RNG is fatal to the attempt rather than silently producing a
+     * key pair that looks fine and protects nothing. */
+    if (!cfg.has_pkc_key) {
+        uint8_t pub[32];
+        if (mesh_pkc_keypair(cfg.pkc_private, pub)) {
+            cfg.has_pkc_key = true;
+            if (mesh_config_save(&cfg)) {
+                ESP_LOGI(TAG, "generated this node's key pair");
+            } else {
+                /* Not saved means not ours: keeping it in RAM would publish a
+                 * public key that dies at the next reboot, and every node that
+                 * cached it would then send us mail we cannot open. */
+                cfg.has_pkc_key = false;
+                ESP_LOGW(TAG, "could not save the key pair, direct messages stay off");
+            }
+        } else {
+            ESP_LOGW(TAG, "no random source for a key pair");
+        }
+    }
+    /* PROBE (temporary): RFC 7748 known-answer test.
+     *
+     * A round trip against ourselves proves nothing here -- both ends would
+     * make the same mistake and agree perfectly. X25519 mixes byte orders
+     * between mbedtls and the wire, and getting that wrong yields a shared
+     * secret that is self-consistent and useless against anybody else, which
+     * is indistinguishable from the failure being diagnosed. This pins it to
+     * the standard's own numbers instead. */
+    {
+        static const uint8_t A_PRIV[32] = {
+            0x77,0x07,0x6d,0x0a,0x73,0x18,0xa5,0x7d,0x3c,0x16,0xc1,0x72,0x51,0xb2,0x66,0x45,
+            0xdf,0x4c,0x2f,0x87,0xeb,0xc0,0x99,0x2a,0xb1,0x77,0xfb,0xa5,0x1d,0xb9,0x2c,0x2a };
+        static const uint8_t A_PUB[32] = {
+            0x85,0x20,0xf0,0x09,0x89,0x30,0xa7,0x54,0x74,0x8b,0x7d,0xdc,0xb4,0x3e,0xf7,0x5a,
+            0x0d,0xbf,0x3a,0x0d,0x26,0x38,0x1a,0xf4,0xeb,0xa4,0xa9,0x8e,0xaa,0x9b,0x4e,0x6a };
+        uint8_t got[32];
+        const bool ok = mesh_pkc_public(A_PRIV, got) &&
+                        memcmp(got, A_PUB, 32) == 0;
+        ESP_LOGW(TAG, "PKCTEST rfc7748 base point: %s", ok ? "PASS" : "FAIL");
+    }
+
+    s_has_key = cfg.has_pkc_key && mesh_pkc_public(cfg.pkc_private, s_pkc_pub);
+    if (s_has_key) memcpy(s_pkc_priv, cfg.pkc_private, 32);
+    else           memset(s_pkc_priv, 0, sizeof s_pkc_priv);
+
     s_node_num = cfg.node_num;
     s_hop_limit = cfg.hop_limit;
     snprintf(s_long_name, sizeof s_long_name, "%s", cfg.long_name);
@@ -530,6 +628,11 @@ static void tx_one(const txq_item_t *it)
         mesh_pb_put_bytes(&w, 1, (const uint8_t *)id, strlen(id));
         mesh_pb_put_bytes(&w, 2, (const uint8_t *)s_long_name, strlen(s_long_name));
         mesh_pb_put_bytes(&w, 3, (const uint8_t *)s_short_name, strlen(s_short_name));
+        /* FIELD 8, WITHOUT WHICH NOBODY CAN WRITE TO US. Upstream will only
+         * attempt a PKI decode when it holds a public key for BOTH ends, so a
+         * node that never publishes one can send direct messages and never
+         * receive a reply to them. */
+        if (s_has_key) mesh_pb_put_bytes(&w, 8, s_pkc_pub, sizeof s_pkc_pub);
         if (!mesh_pb_writer_ok(&w)) return;
 
         d.portnum = MESH_PORT_NODEINFO;
@@ -552,7 +655,32 @@ static void tx_one(const txq_item_t *it)
     }
 
     uint8_t frame[MESH_MAX_LORA_LEN];
-    const size_t n = mesh_msg_build(ch, &h, &d, frame, sizeof frame);
+    size_t n = 0;
+
+    /* A DIRECT MESSAGE GOES TO THE PERSON, NOT THE CHANNEL -- and not because
+     * it is nicer, but because upstream drops the alternative. A text message
+     * that decrypts with a channel key and is addressed to that node hits
+     * "Rejecting legacy DM" in Router.cpp and is thrown away; that is why
+     * broadcasts arrived and every direct message vanished.
+     *
+     * Both halves are needed: our private key, and theirs from their NodeInfo.
+     * A NodeInfo is never sent this way -- it is what CARRIES the public key,
+     * so encrypting it to a key the other end has not got yet would be a
+     * chicken and egg with no way in. */
+    uint8_t their_pub[32];
+    const bool pkc = !it->nodeinfo && it->conv.dm && s_has_key &&
+                     mesh_nodedb_pkc(h.to, their_pub);
+    if (pkc) {
+        uint8_t shared[32];
+        if (mesh_pkc_shared(s_pkc_priv, their_pub, shared)) {
+            n = mesh_msg_build_pkc(shared, &h, &d, esp_random(),
+                                   frame, sizeof frame);
+            memset(shared, 0, sizeof shared);
+        }
+        if (n == 0) ESP_LOGW(TAG, "tx: could not seal to !%08x", (unsigned)h.to);
+    } else {
+        n = mesh_msg_build(ch, &h, &d, frame, sizeof frame);
+    }
     if (n == 0) {
         ESP_LOGW(TAG, "tx: would not build");
         return;
@@ -632,6 +760,29 @@ svc_mesh_tx_t svc_mesh_send_text(const mesh_conv_t *conv, const char *text)
 {
     if (conv == NULL || text == NULL || text[0] == '\0') return SVC_MESH_TX_TOO_LONG;
     if (strlen(text) >= MESH_TEXT_MAX) return SVC_MESH_TX_TOO_LONG;
+
+    /* THEY CANNOT READ US UNTIL THEY HAVE OUR KEY, and one broadcast at boot
+     * is a thin way to deliver it -- a node that was transmitting at that
+     * moment, or powered on afterwards, never got it. Upstream only attempts a
+     * PKI decode when it holds a public key for BOTH ends, so the message is
+     * not merely unreadable, it is refused.
+     *
+     * So a direct message to somebody we have not greeted this session is
+     * preceded by our NodeInfo, addressed to them and asking for theirs back.
+     * That is the same exchange Meshtastic uses, it costs one small packet per
+     * correspondent per boot, and the queue is FIFO so the key lands first.
+     *
+     * Bounded and self-healing: the list is small and forgetting somebody only
+     * means greeting them again. */
+    if (conv->dm && conv->node != 0 && !greeted(conv->node)) {
+        txq_item_t hello;
+        memset(&hello, 0, sizeof hello);
+        hello.nodeinfo = true;
+        hello.to = conv->node;
+        hello.want_response = true;
+        hello.id = esp_random();
+        if (txq_push(&hello) == SVC_MESH_TX_OK) greet_remember(conv->node);
+    }
 
     txq_item_t it;
     memset(&it, 0, sizeof it);

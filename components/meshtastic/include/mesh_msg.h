@@ -110,6 +110,22 @@ bool mesh_msg_parse(const uint8_t *frame, size_t len,
                     const mesh_channel_t *channels, size_t n_channels,
                     uint8_t *scratch, size_t scratch_len, mesh_msg_t *out);
 
+/* The same two, for a direct message encrypted to a NODE instead of a channel.
+ *
+ * `key` is the shared AES key from mesh_pkc_shared(), not a raw public key.
+ * Both mark and expect a channel byte of zero, which is how upstream tells the
+ * two apart. `extra` is the four-byte wire nonce: callers pass a fresh random
+ * one per message, and the decoder recovers it from the trailer.
+ *
+ * These exist because upstream drops channel-encrypted direct text messages
+ * outright -- see the block comment in mesh_msg.c for the code that does it. */
+size_t mesh_msg_build_pkc(const uint8_t key[32], const mesh_header_t *hdr,
+                          const mesh_data_t *data, uint32_t extra,
+                          uint8_t *out, size_t cap);
+
+bool mesh_msg_parse_pkc(const uint8_t *frame, size_t len, const uint8_t key[32],
+                        uint8_t *scratch, size_t scratch_len, mesh_msg_t *out);
+
 #ifdef __cplusplus
 }
 #endif
