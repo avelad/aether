@@ -1532,8 +1532,7 @@ void settings_mesh_detail(lv_obj_t *root)
     settings_info_row(c, settings_d(D_MESH_REGION), "EU 868");
 
     lv_obj_t *pr = settings_row(c, settings_d(D_MESH_PRESET));
-    lv_obj_t *dd = lv_dropdown_create(pr);
-    lv_obj_set_width(dd, 130);
+    lv_obj_t *dd = settings_dropdown(pr, 130);
     char opts[192];
     size_t o = 0;
     for (size_t i = 0; i < mesh_preset_count && o < sizeof opts; i++) {
@@ -1556,8 +1555,7 @@ void settings_mesh_detail(lv_obj_t *root)
     mesh_params_refresh();
 
     lv_obj_t *hr = settings_row(c, settings_d(D_MESH_HOPS));
-    lv_obj_t *hd = lv_dropdown_create(hr);
-    lv_obj_set_width(hd, 90);
+    lv_obj_t *hd = settings_dropdown(hr, 90);
     lv_dropdown_set_options(hd, "0\n1\n2\n3\n4\n5\n6\n7");
     lv_dropdown_set_selected(hd, s_mesh_cfg.hop_limit);
     lv_obj_add_event_cb(hd, mesh_hops_cb, LV_EVENT_VALUE_CHANGED, NULL);
@@ -1577,8 +1575,7 @@ void settings_mesh_detail(lv_obj_t *root)
     radio_note(c, settings_d(D_MESH_TX_NOTE));
 
     lv_obj_t *rr = settings_row(c, settings_d(D_MESH_ROLE));
-    lv_obj_t *rd = lv_dropdown_create(rr);
-    lv_obj_set_width(rd, 160);
+    lv_obj_t *rd = settings_dropdown(rr, 160);
     char ropts[128];
     snprintf(ropts, sizeof ropts, "%s\n%s", settings_d(D_MESH_ROLE_CLIENT),
              settings_d(D_MESH_ROLE_MUTE));
@@ -1594,8 +1591,7 @@ void settings_mesh_detail(lv_obj_t *root)
     if (s_mesh_cfg.position_enabled) lv_obj_add_state(psw, LV_STATE_CHECKED);
 
     lv_obj_t *pp = settings_row(c, settings_d(D_MESH_POS_PREC));
-    s_mesh_prec = lv_dropdown_create(pp);
-    lv_obj_set_width(s_mesh_prec, 150);
+    s_mesh_prec = settings_dropdown(pp, 150);
     /* The consequence in metres, not the mechanism in bits. Built from
      * mesh_position_bucket_cm() so the labels cannot drift from what the
      * truncation actually does. */
@@ -1617,8 +1613,7 @@ void settings_mesh_detail(lv_obj_t *root)
 
     /* When to send it. The plain timer, then movement on top of it. */
     lv_obj_t *er = settings_row(c, settings_d(D_MESH_POS_EVERY));
-    s_mesh_every = lv_dropdown_create(er);
-    lv_obj_set_width(s_mesh_every, 110);
+    s_mesh_every = settings_dropdown(er, 110);
     lv_dropdown_set_options(s_mesh_every, "15 min\n30 min\n1 h\n2 h\n4 h");
     lv_dropdown_set_selected(s_mesh_every, every_index(s_mesh_cfg.position_interval_s));
     lv_obj_add_event_cb(s_mesh_every, mesh_every_cb, LV_EVENT_VALUE_CHANGED, NULL);
@@ -1629,8 +1624,7 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_obj_add_event_cb(s_mesh_smart, mesh_smart_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *dr = settings_row(c, settings_d(D_MESH_POS_DIST));
-    s_mesh_dist = lv_dropdown_create(dr);
-    lv_obj_set_width(s_mesh_dist, 110);
+    s_mesh_dist = settings_dropdown(dr, 110);
     lv_dropdown_set_options(s_mesh_dist, "50 m\n100 m\n250 m\n500 m\n1 km");
     lv_dropdown_set_selected(s_mesh_dist, dist_index(s_mesh_cfg.position_min_distance_m));
     lv_obj_add_event_cb(s_mesh_dist, mesh_dist_cb, LV_EVENT_VALUE_CHANGED, NULL);

@@ -27,6 +27,7 @@
 #include "os_magcal.h"
 #include "app_contacts.h"
 #include "os_haptic.h"
+#include "esp_app_desc.h"
 #include "esp_timer.h"
 #include "os_storage.h"
 #include "os_store.h"
@@ -84,8 +85,8 @@ lv_obj_t *settings_card(lv_obj_t *root)
      * explicitly and keep it; anything that does not — a dropdown's text, its
      * open list — is a value, and a value reads one step down from its label.
      *
-     * On the card rather than at each lv_dropdown_create() because there are
-     * ten of those and no helper between them. */
+     * On the card rather than at each settings_dropdown() because there are
+     * ten of those and this is a font, not geometry. */
     lv_obj_set_style_text_font(c, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_style_bg_color(c, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_border_width(c, 0, LV_PART_MAIN);
@@ -328,8 +329,7 @@ static void display_detail(lv_obj_t *root)
     settings_mirror_add(slider, MIRROR_SLIDER, rd_bright);
 
     lv_obj_t *to = settings_row(c, T(T_SCREEN_OFF));
-    lv_obj_t *dd = lv_dropdown_create(to);
-    lv_obj_set_width(dd, 130);
+    lv_obj_t *dd = settings_dropdown(to, 130);
     char opts[128];
     join_labels(opts, sizeof(opts), OS_POWER_TIMEOUT_LABELS, OS_POWER_TIMEOUT_COUNT);
     lv_dropdown_set_options(dd, opts);
@@ -339,8 +339,7 @@ static void display_detail(lv_obj_t *root)
     lv_obj_add_event_cb(dd, timeout_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *ro = settings_row(c, T(T_ROTATION));
-    lv_obj_t *rot = lv_dropdown_create(ro);
-    lv_obj_set_width(rot, 130);
+    lv_obj_t *rot = settings_dropdown(ro, 130);
     char ropts[48];
     snprintf(ropts, sizeof(ropts), "%s\n0\n90\n180\n270", T(T_AUTO));
     lv_dropdown_set_options(rot, ropts);
@@ -467,8 +466,7 @@ static void notifs_detail(lv_obj_t *root)
     lv_obj_t *c = settings_detail_root(root);
     lv_obj_t *r = settings_row(c, T(T_BANNER));
 
-    lv_obj_t *dd = lv_dropdown_create(r);
-    lv_obj_set_width(dd, 150);
+    lv_obj_t *dd = settings_dropdown(r, 150);
     /* "Off" first, then durations. Zero seconds is a real choice -- some people
      * want the shade and nothing popping over their work. */
     lv_dropdown_set_options(dd, T(T_BANNER_OFF));
@@ -530,13 +528,53 @@ static void language_detail(lv_obj_t *root)
 {
     lv_obj_t *c = settings_detail_root(root);
     lv_obj_t *r = settings_row(c, T(T_LANGUAGE));
-    lv_obj_t *lang = lv_dropdown_create(r);
-    lv_obj_set_width(lang, 150);
+    lv_obj_t *lang = settings_dropdown(r, 150);
     char lopts[128];
     join_labels(lopts, sizeof(lopts), OS_LANG_LABELS, OS_LANG_COUNT);
     lv_dropdown_set_options(lang, lopts);
     lv_dropdown_set_selected(lang, (uint32_t)os_i18n_lang());
     lv_obj_add_event_cb(lang, language_cb, LV_EVENT_VALUE_CHANGED, NULL);
+}
+
+/* Keep an opened dropdown list inside the screen. Deferred: LV_EVENT_READY
+ * fires near the TOP of lv_dropdown_open(), before the list has been sized or
+ * positioned, so measuring there measures nothing. By the time the async runs
+ * the list is laid out and can be corrected. */
+static void dd_fit_cb(void *p)
+{
+    lv_obj_t *list = (lv_obj_t *)p;
+    if (list == NULL || !lv_obj_is_valid(list)) return;
+
+    lv_obj_update_layout(list);
+    const int32_t sw = lv_display_get_horizontal_resolution(NULL);
+    const int32_t margin = 8;
+
+    int32_t w = lv_obj_get_width(list);
+    if (w > sw - 2 * margin) {
+        w = sw - 2 * margin;
+        lv_obj_set_width(list, w);
+        lv_obj_update_layout(list);
+    }
+    int32_t x = lv_obj_get_x(list);
+    if (x + w > sw - margin) x = sw - margin - w;
+    if (x < margin) x = margin;
+    lv_obj_set_x(list, x);
+}
+
+static void dd_ready_cb(lv_event_t *e)
+{
+    lv_async_call(dd_fit_cb, lv_dropdown_get_list(lv_event_get_target(e)));
+}
+
+lv_obj_t *settings_dropdown(lv_obj_t *parent, int32_t width)
+{
+    lv_obj_t *dd = lv_dropdown_create(parent);
+    lv_obj_set_width(dd, width);
+    /* Room for the arrow, so a long value is clipped before it rather than
+     * printed underneath it. The indicator is about 16 px plus its own pad. */
+    lv_obj_set_style_pad_right(dd, 30, LV_PART_MAIN);
+    lv_obj_add_event_cb(dd, dd_ready_cb, LV_EVENT_READY, NULL);
+    return dd;
 }
 
 void settings_info_row(lv_obj_t *c, const char *k, const char *v)
@@ -593,8 +631,24 @@ static void about_detail(lv_obj_t *root)
     settings_info_row(c, T(T_MODEL), bi->model);
     snprintf(line, sizeof(line), "%dx%d", bi->screen_w, bi->screen_h);
     settings_info_row(c, T(T_SCREENRES), line);
-    settings_info_row(c, "microSD", bi->sd_mounted ? "mounted" : "-");
-    settings_info_row(c, "Firmware", "Aether (Phase 1)");
+    /* THE BUILD, NOT A PHASE NUMBER SOMEBODY TYPED. "Aether (Phase 1)" was
+     * hardcoded when there was a phase 1 and never touched again -- it read
+     * as the firmware's version and was a fact about 2025.
+     *
+     * esp_app_get_description() carries what the build system actually
+     * stamped: with no PROJECT_VER set, ESP-IDF fills it from git describe,
+     * so this is the commit the running image came from. The date beside it
+     * is the one question a version string cannot answer on its own -- "is
+     * this the one I just flashed?"
+     *
+     * The microSD row went with it: "mounted" duplicated the card's own
+     * section, which says the same thing with the space it is using. */
+    const esp_app_desc_t *app = esp_app_get_description();
+    if (app != NULL) {
+        char fw[80];
+        snprintf(fw, sizeof fw, "%s  \xC2\xB7  %s", app->version, app->date);
+        settings_info_row(c, T(T_FIRMWARE), fw);
+    }
 
     /* WHAT DID NOT COME UP, where a person can see it.
      *
@@ -821,8 +875,7 @@ static void datetime_detail(lv_obj_t *root)
     lv_obj_add_event_cb(sw, clock24_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *tr = settings_row(c, settings_d(D_TIMEZONE));
-    lv_obj_t *tz = lv_dropdown_create(tr);
-    lv_obj_set_width(tz, 150);
+    lv_obj_t *tz = settings_dropdown(tr, 150);
     char zopts[512];
     zopts[0] = '\0';
     for (int i = 0; i < os_time_zone_count(); i++) {
@@ -839,15 +892,13 @@ static void datetime_detail(lv_obj_t *root)
     lv_obj_add_event_cb(tz, tz_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *dr = settings_row(c, settings_d(D_DATEFMT));
-    lv_obj_t *df = lv_dropdown_create(dr);
-    lv_obj_set_width(df, 150);
+    lv_obj_t *df = settings_dropdown(dr, 150);
     lv_dropdown_set_options(df, "31/12/2026\n12/31/2026\n2026-12-31\n31 Dec 2026");
     lv_dropdown_set_selected(df, (uint32_t)os_time_date_fmt());
     lv_obj_add_event_cb(df, datefmt_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *wr = settings_row(c, settings_d(D_WEEKSTART));
-    lv_obj_t *ws = lv_dropdown_create(wr);
-    lv_obj_set_width(ws, 150);
+    lv_obj_t *ws = settings_dropdown(wr, 150);
     char wopts[160];
     /* The weekday names come from os_time, so they are already localized and
      * already agree with whatever the calendar draws in its header. They arrive
@@ -1102,10 +1153,9 @@ static void internal_storage(lv_obj_t *root)
         if (i) strncat(opts, "\n", sizeof opts - strlen(opts) - 1);
         strncat(opts, settings_d(PRUNE_IDS[i]), sizeof opts - strlen(opts) - 1);
     }
-    s_prune_dd = lv_dropdown_create(rowo);
+    s_prune_dd = settings_dropdown(rowo, 150);
     lv_dropdown_set_options(s_prune_dd, opts);
     lv_dropdown_set_selected(s_prune_dd, 0);      /* one month, as asked for */
-    lv_obj_set_width(s_prune_dd, 150);
     lv_obj_align(s_prune_dd, LV_ALIGN_RIGHT_MID, 0, 0);
     lv_obj_add_event_cb(s_prune_dd, prune_cutoff_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
@@ -1257,8 +1307,7 @@ static void sound_detail(lv_obj_t *root)
     settings_mirror_add(vol, MIRROR_SLIDER, rd_volume);
 
     lv_obj_t *rr = settings_row(c, settings_d(D_RINGER));
-    lv_obj_t *rd = lv_dropdown_create(rr);
-    lv_obj_set_width(rd, 130);
+    lv_obj_t *rd = settings_dropdown(rr, 130);
     char opts[64];
     snprintf(opts, sizeof(opts), "%s\n%s\n%s", settings_d(D_R_SOUND), settings_d(D_R_VIB), settings_d(D_R_SIL));
     lv_dropdown_set_options(rd, opts);
@@ -1557,8 +1606,7 @@ static void maps_detail(lv_obj_t *root)
         settings_info_row(c, settings_d(D_TILE_SRC), settings_d(D_TILE_NONE));
     } else {
         lv_obj_t *sr = settings_row(c, settings_d(D_TILE_SRC));
-        lv_obj_t *dd = lv_dropdown_create(sr);
-        lv_obj_set_width(dd, 150);
+        lv_obj_t *dd = settings_dropdown(sr, 150);
         lv_dropdown_set_options(dd, sources);
     }
 

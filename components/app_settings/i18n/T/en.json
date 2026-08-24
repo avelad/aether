@@ -14,6 +14,7 @@
   "T_DEVNAME": "Device name",
   "T_DEVNAME_HELP": "Also used as the hostname on the network.",
   "T_DISPLAY": "Display",
+  "T_FIRMWARE": "Firmware",
   "T_GATEWAY": "Gateway",
   "T_GNSS": "GNSS",
   "T_HOME": "Home & wallpaper",

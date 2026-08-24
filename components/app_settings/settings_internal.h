@@ -77,6 +77,23 @@ void      settings_hint(lv_obj_t *parent, const char *text);
 lv_obj_t *settings_row(lv_obj_t *card, const char *label);
 /* A row whose right-hand side is just text. */
 void      settings_info_row(lv_obj_t *card, const char *k, const char *v);
+
+/* A dropdown that behaves on this screen.
+ *
+ * lv_dropdown_create() alone has two faults here, both visible and both
+ * LVGL's rather than ours:
+ *
+ *   - The arrow is drawn over the content area, so a value longer than the
+ *     box runs UNDER it instead of being clipped before it.
+ *   - lv_dropdown_open() sizes the open list to its content and aligns it to
+ *     the dropdown's LEFT edge. It clamps vertically -- it will drop upwards
+ *     when there is no room below -- and does nothing at all horizontally, so
+ *     a wide list on a right-hand control runs off the side of the screen.
+ *
+ * Both are fixed here, once, for the ten dropdowns that used to be created by
+ * hand. `width` is the closed width; the open list sizes itself and is kept
+ * on screen. */
+lv_obj_t *settings_dropdown(lv_obj_t *parent, int32_t width);
 /* A small heading above a card. */
 void      settings_group_head(lv_obj_t *root, const char *text);
 /* The detail-screen string table (DSTR). */

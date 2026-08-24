@@ -14,6 +14,7 @@
   "T_DEVNAME": "Nome do dispositivo",
   "T_DEVNAME_HELP": "Também usado como nome de anfitrião na rede.",
   "T_DISPLAY": "Ecrã",
+  "T_FIRMWARE": "Firmware",
   "T_GATEWAY": "Gateway",
   "T_GNSS": "GNSS",
   "T_HOME": "Início e fundo",
