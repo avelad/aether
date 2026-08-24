@@ -63,8 +63,8 @@ Phase 7.
 | 4 · Online maps | ✅ done | — |
 | B1–B4 · Pre-Phase-5 blockers | ✅ done | — |
 | 5 · Remote ID + C6 | 🟠 **half** | The whole co-processor half — see below |
-| 6 · Meshtastic | 🟠 M0, M1, M3, M4, M5 done; **M2 receives on hardware** | Colour emoji OS-wide; protocol stack, configuration, the app and the Maps layer all host-tested and on screen. **M2 (the radio) needs the board**, and M1's gate and M4's sending both wait on it — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
-| 6v2 · Meshtastic v2 | 🔴 **committed, not started** | **PKC direct messages** (X25519 + AES-CCM, firmware 2.5.0's scheme) — until it exists a "direct" message is readable by everyone on the channel. Plus multi-channel and telemetry. [PHASE6 §9.2c](PHASE6-MESHTASTIC.md) |
+| 6 · Meshtastic | 🟢 **M0–M5 done on hardware** | Colour emoji OS-wide; protocol stack, configuration, the app and the Maps layer all on screen. **M2 verified against a T-Deck Plus**: channel traffic and direct messages both ways, acknowledged, with PKC — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
+| 6v2 · Meshtastic v2 | 🟠 **PKC done, the rest not started** | **PKC direct messages are in and working** — they had to be: upstream's `perhapsDecode()` drops a channel-encrypted DM outright ("Rejecting legacy DM"), so without PKC a direct message is not merely public, it is refused. Remaining: multi-channel and telemetry. [PHASE6 §9.2c](PHASE6-MESHTASTIC.md) |
 | 7 · Hardware integration | ⛔ cannot start | The board |
 | 8 · AIR target | 🟠 unblocked, not started | The vendored driver supports AIR and the target builds; the board, the AIR sensors and the C5 sniffer remain |
 | C1 · Generate QR | ✅ done | — |
@@ -680,7 +680,7 @@ Two things worth carrying up here because they are easy to get wrong:
 > against a named firmware version: a wrong coding rate does not fail loudly, it
 > just never decodes.
 
-- **v2 (later):** PKC direct messages (X25519 + AES-CCM), waypoints, traceroute,
+- **v2 (later):** ~~PKC direct messages~~ (done — X25519 + AES-CCM), waypoints, traceroute,
   telemetry, canned messages, favourites.
 
 ---
