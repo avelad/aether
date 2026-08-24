@@ -319,6 +319,32 @@ esp_err_t os_ui_init(void)
     lv_indev_t *indev = lv_indev_create();
     lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(indev, touch_read_cb);
+    /* INPUT FASTER THAN DRAWING.
+     *
+     * LVGL gives the input device a timer whose period defaults to
+     * LV_DEF_REFR_PERIOD -- 33 ms here, so the touchscreen was sampled 30
+     * times a second and a drag moved in 33 ms steps. That is the "sliders
+     * feel slow" report: not the widget, the sampling.
+     *
+     * Only the READ timer is shortened. Halving the refresh period as well
+     * would double the drawing on a 568x1232 panel to fix an input problem. */
+    lv_timer_t *rt = lv_indev_get_read_timer(indev);
+    if (rt != NULL) lv_timer_set_period(rt, 12);
+
+    /* TEN PIXELS OF SCROLL LIMIT IS FIVE dp ON THIS PANEL, and that is the
+     * same 1 px = 1 dp mistake UI-DESIGN.md records everywhere else -- only
+     * here it is LVGL's own default rather than ours.
+     *
+     * Past this many pixels of travel a press becomes a scroll and the click
+     * is cancelled. At 331 ppi, ten pixels is about 0.77 mm: less than a
+     * finger moves just being lifted. Inside a scrollable container -- which
+     * the notification shade is -- most taps were therefore thrown away. A
+     * probe caught it exactly as reported: five presses on the now-playing
+     * row, one LV_EVENT_CLICKED.
+     *
+     * 20 px is the 10 dp LVGL intends at 1x. Deliberate scrolling is
+     * unaffected; a finger that means to scroll travels much further. */
+    lv_indev_set_scroll_limit(indev, 20);
     lv_indev_set_display(indev, s_display);
 
 
