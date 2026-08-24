@@ -23,6 +23,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -63,6 +64,21 @@ bool os_storage_ensure_parent(const char *file_path);
  * It WALKS, so it costs real time on a tile cache with thousands of files. Call
  * it when a screen opens, not on a tick. */
 size_t os_storage_dir_bytes(const char *dir, int *files_out);
+
+/* The same walk, abandoned when `budget_ms` of wall clock is spent.
+ *
+ * THE UNBOUNDED ONE IS NOT SAFE ON A UI TASK. It stats every file in the
+ * tree, and a map tile cache is not thousands of files -- a card filled with
+ * tiles holds close to a million, which is a million stat() calls over SDMMC
+ * and a screen that never opens. Reported as Settings' storage and maps
+ * sections refusing to appear.
+ *
+ * `*complete_out` is false when the budget ran out, and then the size and
+ * count are FLOORS rather than answers. A caller that shows them must say so;
+ * a number presented as exact when it is a tenth of the truth is worse than
+ * no number. */
+size_t os_storage_dir_bytes_within(const char *dir, uint32_t budget_ms,
+                                   int *files_out, bool *complete_out);
 
 /* Format a byte count the way the storage screens do — "2,8 GB", "240 MB",
  * "18 kB". Here rather than in app_settings because two screens now show sizes

@@ -1,5 +1,7 @@
 #include "os_storage.h"
 
+#include "esp_timer.h"
+
 #include <dirent.h>
 #include <stdio.h>
 #include <string.h>
@@ -53,6 +55,60 @@ bool os_storage_ensure_parent(const char *file_path)
     memcpy(dir, file_path, n);
     dir[n] = '\0';
     return os_storage_ensure(dir);
+}
+
+/* Shared body. `deadline_us` of 0 means no limit. Returns false when it gave
+ * up, which propagates up through every level of the recursion. */
+static bool dir_bytes_walk(const char *dir, int64_t deadline_us,
+                           size_t *total, int *files)
+{
+    DIR *d = opendir(dir);
+    if (d == NULL) return true;       /* absent or no card: nothing here */
+
+    bool complete = true;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (deadline_us != 0 && esp_timer_get_time() > deadline_us) {
+            complete = false;
+            break;
+        }
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+
+        char path[512];
+        const int n = snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        if (n < 0 || (size_t)n >= sizeof path) continue;   /* too deep to reach */
+
+        struct stat st;
+        if (stat(path, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            if (!dir_bytes_walk(path, deadline_us, total, files)) {
+                complete = false;
+                break;
+            }
+        } else {
+            *total += (size_t)st.st_size;
+            (*files)++;
+        }
+    }
+    closedir(d);
+    return complete;
+}
+
+size_t os_storage_dir_bytes_within(const char *dir, uint32_t budget_ms,
+                                   int *files_out, bool *complete_out)
+{
+    if (files_out) *files_out = 0;
+    if (complete_out) *complete_out = true;
+    if (dir == NULL) return 0;
+
+    size_t total = 0;
+    int files = 0;
+    const int64_t deadline = budget_ms ? esp_timer_get_time() + (int64_t)budget_ms * 1000
+                                       : 0;
+    const bool complete = dir_bytes_walk(dir, deadline, &total, &files);
+    if (files_out) *files_out = files;
+    if (complete_out) *complete_out = complete;
+    return total;
 }
 
 size_t os_storage_dir_bytes(const char *dir, int *files_out)

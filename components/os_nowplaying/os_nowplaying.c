@@ -83,12 +83,51 @@ static void open_async(void *p)
     if (s_open) s_open();
 }
 
-static void open_cb(lv_event_t *e)
+/* A TAP WE JUDGE OURSELVES, rather than LV_EVENT_CLICKED.
+ *
+ * LVGL cancels a click as soon as the press travels past the scroll limit,
+ * and this bar sits inside the notification shade, which scrolls. Raising the
+ * limit to a sane figure for a 2x panel helped and did not finish the job: a
+ * press that drifts while a finger lifts is still a scroll to LVGL, and four
+ * taps in five were being thrown away.
+ *
+ * So the whole surface is a target and the rule is ours: press here, release
+ * within TAP_SLOP of where it started, and that is a tap -- whatever the
+ * ancestors thought was happening. Deliberate scrolling still travels much
+ * further and is still ignored.
+ *
+ * The play/pause button is untouched: it is a real button, it sits on top,
+ * and its own handler runs first. */
+#define TAP_SLOP 40         /* 20 dp on this panel */
+
+static lv_point_t s_press;
+static bool       s_pressed;
+
+static void press_lost_cb(lv_event_t *e) { (void)e; s_pressed = false; }
+
+static void press_cb(lv_event_t *e)
 {
     (void)e;
-    /* Repeated taps while the first is still queued would open the app several
-     * times over, which is the other half of what "many clicks" produced. */
+    lv_indev_t *in = lv_indev_active();
+    if (in == NULL) return;
+    lv_indev_get_point(in, &s_press);
+    s_pressed = true;
+}
+
+static void release_cb(lv_event_t *e)
+{
+    (void)e;
+    if (!s_pressed) return;
+    s_pressed = false;
     if (s_open == NULL || s_open_pending) return;
+
+    lv_indev_t *in = lv_indev_active();
+    if (in != NULL) {
+        lv_point_t p;
+        lv_indev_get_point(in, &p);
+        const int32_t dx = p.x - s_press.x, dy = p.y - s_press.y;
+        if (dx * dx + dy * dy > TAP_SLOP * TAP_SLOP) return;   /* a drag */
+    }
     s_open_pending = true;
     lv_async_call(open_async, NULL);
 }
@@ -126,7 +165,11 @@ lv_obj_t *os_nowplaying_bar(lv_obj_t *parent)
     lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
     if (s_open != NULL) {
         lv_obj_add_flag(bar, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(bar, open_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_add_event_cb(bar, press_cb, LV_EVENT_PRESSED, NULL);
+        lv_obj_add_event_cb(bar, release_cb, LV_EVENT_RELEASED, NULL);
+        /* LV_EVENT_PRESS_LOST fires when the press is stolen -- by a scroll,
+         * or by the finger leaving the object. Either way it is not a tap. */
+        lv_obj_add_event_cb(bar, press_lost_cb, LV_EVENT_PRESS_LOST, NULL);
     }
 
     /* A glyph rather than the cover. The artwork lives in the player's own
@@ -144,6 +187,18 @@ lv_obj_t *os_nowplaying_bar(lv_obj_t *parent)
     lv_obj_set_height(col, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
     lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+    /* AND NOT CLICKABLE, WHICH IS WHY THE MIDDLE OF THE BAR WAS DEAD.
+     *
+     * lv_obj_create() sets LV_OBJ_FLAG_CLICKABLE by default -- lv_obj.c:584 --
+     * and this container has flex_grow 1, so it covers everything between the
+     * icon and the button and swallowed every press that landed on the title.
+     * What still worked was the narrow icon and the padding either side of it,
+     * which is exactly the one-in-five that got through.
+     *
+     * The bubble flag is belt and braces: anything that does reach a child is
+     * passed up to the bar rather than stopping here. */
+    lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(col, LV_OBJ_FLAG_EVENT_BUBBLE);
 
     lv_obj_t *t = lv_label_create(col);
     lv_label_set_text(t, s_title);

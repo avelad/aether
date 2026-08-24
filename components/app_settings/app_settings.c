@@ -27,6 +27,7 @@
 #include "os_magcal.h"
 #include "app_contacts.h"
 #include "os_haptic.h"
+#include "esp_timer.h"
 #include "os_storage.h"
 #include "os_store.h"
 #include "svc_calendar.h"
@@ -1162,14 +1163,24 @@ static void storage_detail(lv_obj_t *root)
         {D_SD_MESH,   OS_SD_MESH},
         {D_SD_NOTES,  OS_SD_NOTES},
     };
+    /* A BUDGET PER DIRECTORY, because one of them can be a million files.
+     *
+     * This walked each tree to the end, stat()ing every file, on the LVGL
+     * task -- fine for the "thousands of files" the note above assumed, and a
+     * screen that never opens once a card is full of map tiles. Each row now
+     * gets 250 ms and says "≥" when that was not enough: a floor is honest,
+     * and a number presented as exact when it is a tenth of the truth is not. */
     for (size_t i = 0; i < sizeof WHERE / sizeof *WHERE; i++) {
-        const size_t b = os_storage_dir_bytes(WHERE[i].dir, NULL);
+        bool complete = true;
+        const size_t b = os_storage_dir_bytes_within(WHERE[i].dir, 250, NULL,
+                                                     &complete);
         /* A directory that holds nothing is not listed. Six rows of "0 B" on a
          * fresh card says nothing and hides the one row that matters. */
         if (b == 0) continue;
-        char sz[32];
+        char sz[40], row[48];
         os_storage_format_bytes(b, sz, sizeof sz);
-        settings_info_row(bc, settings_d(WHERE[i].id), sz);
+        snprintf(row, sizeof row, "%s%s", complete ? "" : "≥ ", sz);
+        settings_info_row(bc, settings_d(WHERE[i].id), row);
     }
 
     /* Whether this device can name a vendor at all. The tables are not part of
@@ -1410,21 +1421,31 @@ static void gnss_detail(lv_obj_t *root)
 
 #define MAPS_ROOT "/sdcard/maps"
 
-/* Walk the tile tree once: how many tiles and how much card they take. */
-static void tile_usage(const char *dir, int depth, int *count, uint64_t *bytes)
+/* Walk the tile tree once: how many tiles and how much card they take.
+ *
+ * ON A DEADLINE, because this is the tree that gets big. A card filled with
+ * tiles holds close to a million files, and stat()ing all of them from the
+ * LVGL task is why this section stopped opening at all. `*done` comes back
+ * false when the budget ran out, and the caller then presents the numbers as
+ * floors rather than as counts. */
+static void tile_usage(const char *dir, int depth, int *count, uint64_t *bytes,
+                       int64_t deadline_us, bool *done)
 {
-    if (depth > 3) return;
+    if (depth > 3 || !*done) return;
     DIR *d = opendir(dir);
     if (!d) return;
     struct dirent *e;
     while ((e = readdir(d)) != NULL) {
+        if (esp_timer_get_time() > deadline_us) { *done = false; break; }
         if (e->d_name[0] == '.') continue;
         char sub[512];
         if (snprintf(sub, sizeof(sub), "%s/%s", dir, e->d_name) >= (int)sizeof(sub)) continue;
         struct stat st;
         if (stat(sub, &st) != 0) continue;
-        if (S_ISDIR(st.st_mode)) tile_usage(sub, depth + 1, count, bytes);
-        else { (*count)++; *bytes += (uint64_t)st.st_size; }
+        if (S_ISDIR(st.st_mode)) {
+            tile_usage(sub, depth + 1, count, bytes, deadline_us, done);
+            if (!*done) break;
+        } else { (*count)++; *bytes += (uint64_t)st.st_size; }
     }
     closedir(d);
 }
@@ -1518,9 +1539,14 @@ static void maps_detail(lv_obj_t *root)
 
     int count = 0;
     uint64_t bytes = 0;
-    tile_usage(MAPS_ROOT, 0, &count, &bytes);
-    char v[48];
-    snprintf(v, sizeof(v), "%d  ·  %.1f MB", count, (double)bytes / (1024.0 * 1024.0));
+    bool counted = true;
+    /* 400 ms and no more. See tile_usage(): the alternative is a screen that
+     * does not open on a card full of tiles. */
+    tile_usage(MAPS_ROOT, 0, &count, &bytes,
+               esp_timer_get_time() + 400 * 1000, &counted);
+    char v[64];
+    snprintf(v, sizeof(v), "%s%d  ·  %s%.1f MB", counted ? "" : "≥ ", count,
+             counted ? "" : "≥ ", (double)bytes / (1024.0 * 1024.0));
     settings_info_row(c, settings_d(D_TILE_USED), v);
 
     /* --- downloads --- */

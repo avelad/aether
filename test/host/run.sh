@@ -292,9 +292,12 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
 
 # The microSD helper. Against a real temporary directory, because what it does
 # to a filesystem is the whole component and a mock would test the mock.
+# sim/shims for esp_timer: the bounded directory walk needs a clock, and the
+# walk is what a card full of map tiles made necessary.
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
-   -I components/os_storage/include \
+   -I components/os_storage/include -I sim/shims \
    test/host/test_os_storage.c components/os_storage/os_storage.c \
+   sim/shims/idf_shim.c \
    -o /tmp/aether_storage_test -lm
 /tmp/aether_storage_test
 
