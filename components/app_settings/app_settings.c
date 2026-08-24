@@ -332,7 +332,7 @@ static void display_detail(lv_obj_t *root)
     lv_obj_t *dd = settings_dropdown(to, 130);
     char opts[128];
     join_labels(opts, sizeof(opts), OS_POWER_TIMEOUT_LABELS, OS_POWER_TIMEOUT_COUNT);
-    lv_dropdown_set_options(dd, opts);
+    settings_dropdown_options(dd, opts);
     for (int i = 0; i < OS_POWER_TIMEOUT_COUNT; i++) {
         if (OS_POWER_TIMEOUTS[i] == os_power_screen_timeout()) { lv_dropdown_set_selected(dd, i); break; }
     }
@@ -342,7 +342,7 @@ static void display_detail(lv_obj_t *root)
     lv_obj_t *rot = settings_dropdown(ro, 130);
     char ropts[48];
     snprintf(ropts, sizeof(ropts), "%s\n0\n90\n180\n270", T(T_AUTO));
-    lv_dropdown_set_options(rot, ropts);
+    settings_dropdown_options(rot, ropts);
     for (int i = 0; i < ROT_COUNT; i++) {
         if (ROT_VALUES[i] == os_ui_rotation_mode()) { lv_dropdown_set_selected(rot, i); break; }
     }
@@ -469,7 +469,7 @@ static void notifs_detail(lv_obj_t *root)
     lv_obj_t *dd = settings_dropdown(r, 150);
     /* "Off" first, then durations. Zero seconds is a real choice -- some people
      * want the shade and nothing popping over their work. */
-    lv_dropdown_set_options(dd, T(T_BANNER_OFF));
+    settings_dropdown_options(dd, T(T_BANNER_OFF));
 
     int cur = os_notify_banner_seconds();
     for (int i = 0; i < BANNER_OPTS; i++) {
@@ -531,7 +531,7 @@ static void language_detail(lv_obj_t *root)
     lv_obj_t *lang = settings_dropdown(r, 150);
     char lopts[128];
     join_labels(lopts, sizeof(lopts), OS_LANG_LABELS, OS_LANG_COUNT);
-    lv_dropdown_set_options(lang, lopts);
+    settings_dropdown_options(lang, lopts);
     lv_dropdown_set_selected(lang, (uint32_t)os_i18n_lang());
     lv_obj_add_event_cb(lang, language_cb, LV_EVENT_VALUE_CHANGED, NULL);
 }
@@ -569,12 +569,73 @@ static void dd_ready_cb(lv_event_t *e)
 lv_obj_t *settings_dropdown(lv_obj_t *parent, int32_t width)
 {
     lv_obj_t *dd = lv_dropdown_create(parent);
+    /* A floor, not the answer: settings_dropdown_options() widens it to fit
+     * whatever it is given. A dropdown that is never given options keeps
+     * this. */
     lv_obj_set_width(dd, width);
-    /* Room for the arrow, so a long value is clipped before it rather than
-     * printed underneath it. The indicator is about 16 px plus its own pad. */
-    lv_obj_set_style_pad_right(dd, 30, LV_PART_MAIN);
     lv_obj_add_event_cb(dd, dd_ready_cb, LV_EVENT_READY, NULL);
     return dd;
+}
+
+/* THE ARROW AND THE TEXT SHARE A RIGHT EDGE, so the box must fit the text.
+ *
+ * lv_dropdown draws its symbol at `coords.x2 - pad_right` and its text out to
+ * exactly the same x -- lv_dropdown.c, draw_main(). They are not laid out
+ * against each other at all, so the arrow always sits on top of the last
+ * glyphs of a value too long for the box, and increasing pad_right moves BOTH
+ * inward and separates nothing. Reported as "Automático" and "31/12/2026"
+ * with a chevron through their tails.
+ *
+ * There is no ellipsis to turn on and no reserved space to ask for, so the
+ * only honest fix is a box wide enough for its own contents. Measured rather
+ * than guessed, which is also what makes it survive a language change -- the
+ * objection that made the previous fixed widths wrong. */
+void settings_dropdown_options(lv_obj_t *dd, const char *opts)
+{
+    lv_dropdown_set_options(dd, opts);
+    if (opts == NULL) return;
+
+    /* MEASURED WITH A THROWAWAY LABEL, not with lv_text_get_width(): that one
+     * lives in lv_text_private.h, and reaching into LVGL's internals to lay
+     * out a settings screen is a dependency nobody would expect to have. A
+     * label parented to the dropdown inherits the same face this widget will
+     * draw with, which is the property that has to match. */
+    lv_obj_t *probe = lv_label_create(lv_obj_get_parent(dd));
+    lv_obj_add_flag(probe, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_width(probe, LV_SIZE_CONTENT);
+
+    int32_t widest = 0;
+    const char *p = opts;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        const size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        char one[96];
+        size_t n = len < sizeof one - 1 ? len : sizeof one - 1;
+        memcpy(one, p, n);
+        one[n] = '\0';
+        lv_label_set_text(probe, one);
+        lv_obj_update_layout(probe);
+        const int32_t w = lv_obj_get_width(probe);
+        if (w > widest) widest = w;
+        if (!nl) break;
+        p = nl + 1;
+    }
+
+    /* The arrow, measured the same way and in the same face. */
+    lv_label_set_text(probe, LV_SYMBOL_DOWN);
+    lv_obj_update_layout(probe);
+    const int32_t arrow = lv_obj_get_width(probe);
+    lv_obj_delete(probe);
+
+    const int32_t pad = lv_obj_get_style_pad_left(dd, LV_PART_MAIN)
+                      + lv_obj_get_style_pad_right(dd, LV_PART_MAIN);
+    int32_t want = widest + arrow + 12 + pad;
+
+    /* Never past half the screen: beyond that the row's label has nowhere to
+     * go, and a value that long belongs on its own line. */
+    const int32_t cap = lv_display_get_horizontal_resolution(NULL) / 2;
+    if (want > cap) want = cap;
+    if (want > lv_obj_get_width(dd)) lv_obj_set_width(dd, want);
 }
 
 void settings_info_row(lv_obj_t *c, const char *k, const char *v)
@@ -882,7 +943,7 @@ static void datetime_detail(lv_obj_t *root)
         strlcat(zopts, os_time_zone_label(i), sizeof(zopts));
         if (i + 1 < os_time_zone_count()) strlcat(zopts, "\n", sizeof(zopts));
     }
-    lv_dropdown_set_options(tz, zopts);
+    settings_dropdown_options(tz, zopts);
     for (int i = 0; i < os_time_zone_count(); i++) {
         if (strcmp(os_time_zone_label(i), os_time_tz_label()) == 0) {
             lv_dropdown_set_selected(tz, i);
@@ -893,7 +954,7 @@ static void datetime_detail(lv_obj_t *root)
 
     lv_obj_t *dr = settings_row(c, settings_d(D_DATEFMT));
     lv_obj_t *df = settings_dropdown(dr, 150);
-    lv_dropdown_set_options(df, "31/12/2026\n12/31/2026\n2026-12-31\n31 Dec 2026");
+    settings_dropdown_options(df, "31/12/2026\n12/31/2026\n2026-12-31\n31 Dec 2026");
     lv_dropdown_set_selected(df, (uint32_t)os_time_date_fmt());
     lv_obj_add_event_cb(df, datefmt_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
@@ -912,7 +973,7 @@ static void datetime_detail(lv_obj_t *root)
     if (mon[0] >= 'a' && mon[0] <= 'z') mon[0] = (char)(mon[0] - 'a' + 'A');
     if (sun[0] >= 'a' && sun[0] <= 'z') sun[0] = (char)(sun[0] - 'a' + 'A');
     snprintf(wopts, sizeof(wopts), "%s\n%s\n%s", settings_d(D_WK_AUTO), mon, sun);
-    lv_dropdown_set_options(ws, wopts);
+    settings_dropdown_options(ws, wopts);
     int pref = os_time_week_start_pref();
     lv_dropdown_set_selected(ws, pref == 0 ? 1 : (pref == 6 ? 2 : 0));
     lv_obj_add_event_cb(ws, weekstart_cb, LV_EVENT_VALUE_CHANGED, NULL);
@@ -1154,7 +1215,7 @@ static void internal_storage(lv_obj_t *root)
         strncat(opts, settings_d(PRUNE_IDS[i]), sizeof opts - strlen(opts) - 1);
     }
     s_prune_dd = settings_dropdown(rowo, 150);
-    lv_dropdown_set_options(s_prune_dd, opts);
+    settings_dropdown_options(s_prune_dd, opts);
     lv_dropdown_set_selected(s_prune_dd, 0);      /* one month, as asked for */
     lv_obj_align(s_prune_dd, LV_ALIGN_RIGHT_MID, 0, 0);
     lv_obj_add_event_cb(s_prune_dd, prune_cutoff_cb, LV_EVENT_VALUE_CHANGED, NULL);
@@ -1310,7 +1371,7 @@ static void sound_detail(lv_obj_t *root)
     lv_obj_t *rd = settings_dropdown(rr, 130);
     char opts[64];
     snprintf(opts, sizeof(opts), "%s\n%s\n%s", settings_d(D_R_SOUND), settings_d(D_R_VIB), settings_d(D_R_SIL));
-    lv_dropdown_set_options(rd, opts);
+    settings_dropdown_options(rd, opts);
     lv_dropdown_set_selected(rd, (uint32_t)os_audio_ringer());
     lv_obj_add_event_cb(rd, ringer_cb, LV_EVENT_VALUE_CHANGED, NULL);
     settings_mirror_add(rd, MIRROR_DROPDOWN, rd_ringer);
@@ -1607,7 +1668,7 @@ static void maps_detail(lv_obj_t *root)
     } else {
         lv_obj_t *sr = settings_row(c, settings_d(D_TILE_SRC));
         lv_obj_t *dd = settings_dropdown(sr, 150);
-        lv_dropdown_set_options(dd, sources);
+        settings_dropdown_options(dd, sources);
     }
 
     char v[64];

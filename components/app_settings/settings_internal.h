@@ -94,6 +94,14 @@ void      settings_info_row(lv_obj_t *card, const char *k, const char *v);
  * hand. `width` is the closed width; the open list sizes itself and is kept
  * on screen. */
 lv_obj_t *settings_dropdown(lv_obj_t *parent, int32_t width);
+
+/* Set a dropdown's options AND size the box to the longest of them.
+ *
+ * Use this instead of lv_dropdown_set_options() on this screen. A fixed width
+ * cannot be right: the value has to fit in whichever language is loaded, and
+ * German is not Spanish. Measuring is the only version of "wide enough" that
+ * survives a translation. */
+void settings_dropdown_options(lv_obj_t *dd, const char *opts);
 /* A small heading above a card. */
 void      settings_group_head(lv_obj_t *root, const char *text);
 /* The detail-screen string table (DSTR). */
