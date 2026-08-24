@@ -1,7 +1,4 @@
 {
-  "T_CAL": "Calibrate",
-  "T_CALIBRATED": "Calibrated",
   "T_NAME": "Compass",
-  "T_NOMAG": "no magnetometer",
-  "T_ROTATE": "Rotate in a figure-8"
+  "T_NOMAG": "no magnetometer"
 }

@@ -1271,12 +1271,6 @@ static void build_layers_sheet(void)
     layer_row(s_layers, T(M_LYR_AIR),  0xe5484d, s_show_air,  &s_show_air);
     layer_row(s_layers, T(M_LYR_MESH), 0x2f9e44, s_show_mesh, &s_show_mesh);
 
-    /* The sentence that stops somebody thinking this switches a radio off. */
-    lv_obj_t *note = lv_label_create(s_layers);
-    lv_label_set_text(note, T(M_LYR_NOTE));
-    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(note, LV_PCT(100));
-    lv_obj_set_style_text_color(note, lv_color_hex(0x6e7681), LV_PART_MAIN);
 }
 
 static void message(lv_obj_t *parent, const char *text)

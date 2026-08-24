@@ -1,7 +1,4 @@
 {
-  "T_CAL": "Calibrar",
-  "T_CALIBRATED": "Calibrado",
   "T_NAME": "Bússola",
-  "T_NOMAG": "sem magnetómetro",
-  "T_ROTATE": "Gire em forma de 8"
+  "T_NOMAG": "sem magnetómetro"
 }

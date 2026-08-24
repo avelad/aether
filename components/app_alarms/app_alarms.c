@@ -540,21 +540,6 @@ static void build_list(lv_obj_t *root)
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
 
-    /* The limitation, stated rather than discovered. It stays on screen: this
-     * is not a first-run tip, it is what the feature does and does not do. */
-    lv_obj_t *warn = lv_obj_create(root);
-    lv_obj_set_size(warn, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(warn, lv_color_hex(0x1c2128), LV_PART_MAIN);
-    lv_obj_set_style_border_width(warn, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(warn, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(warn, 12, LV_PART_MAIN);
-    lv_obj_remove_flag(warn, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *wl = lv_label_create(warn);
-    lv_label_set_text(wl, T(A_WARN));
-    lv_label_set_long_mode(wl, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(wl, LV_PCT(100));
-    lv_obj_set_style_text_color(wl, lv_color_hex(0xf59f0b), LV_PART_MAIN);
-
     /* What the service already knows, said out loud. Without it the list is a
      * set of times and the user does the arithmetic. */
     int32_t due = svc_alarms_next_in();

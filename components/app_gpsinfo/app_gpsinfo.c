@@ -336,7 +336,7 @@ static void build_status(lv_obj_t *tab)
     lv_obj_set_style_pad_row(tab, 10, LV_PART_MAIN);
 
     s_fix_lbl = lv_label_create(tab);
-    lv_label_set_text(s_fix_lbl, T(G_SEARCHING));
+    lv_label_set_text(s_fix_lbl, T(G_NOFIX));
     lv_obj_set_style_text_color(s_fix_lbl, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
     lv_obj_set_style_text_font(s_fix_lbl, &aether_font_16, LV_PART_MAIN);
 
@@ -376,7 +376,7 @@ static void refresh_status(void)
     const char *fix = s_state.fix == GNSS_FIX_3D ? T(G_FIX3D)
                     : s_state.fix == GNSS_FIX_2D ? T(G_FIX2D)
                                                  : T(G_NOFIX);
-    lv_label_set_text(s_fix_lbl, s_state.valid ? fix : T(G_SEARCHING));
+    lv_label_set_text(s_fix_lbl, s_state.valid ? fix : T(G_NOFIX));
     lv_obj_set_style_text_color(s_fix_lbl,
         lv_color_hex(s_state.valid ? 0x2f9e44 : 0x9aa4b2), LV_PART_MAIN);
 
@@ -406,11 +406,10 @@ static void refresh_status(void)
     }
     lv_label_set_text(s_status_rows[6], b);
 
-    /* Off until there is something true to put in it, with the reason on the
-     * button rather than hidden behind a press that does nothing. */
+    /* Off until there is something true to share. The dimming and the dead
+     * press say so; the button used to relabel itself as well, and testing
+     * showed the affordance was enough on its own. */
     if (s_share) {
-        lv_obj_t *lbl = lv_obj_get_child(s_share, 0);
-        lv_label_set_text(lbl, s_state.valid ? T(G_SHARE) : T(G_NOFIXYET));
         lv_obj_set_style_opa(s_share, s_state.valid ? LV_OPA_COVER : LV_OPA_40,
                              LV_PART_MAIN);
         if (s_state.valid) lv_obj_add_flag(s_share, LV_OBJ_FLAG_CLICKABLE);

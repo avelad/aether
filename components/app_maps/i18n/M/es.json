@@ -5,7 +5,6 @@
   "M_LAYERS": "Capas",
   "M_LYR_AIR": "Aeronaves",
   "M_LYR_MESH": "Nodos de la malla",
-  "M_LYR_NOTE": "Una capa apagada no se dibuja. Su servicio sigue igual: esto es qué ves, no qué escucha la radio.",
   "M_NAME": "Mapas",
   "M_NODE_DIRECT": "directo",
   "M_NODE_HOP1": "1 salto",

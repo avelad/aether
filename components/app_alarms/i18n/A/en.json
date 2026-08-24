@@ -13,6 +13,5 @@
   "A_REPEAT": "Repeat",
   "A_SAVE": "Save",
   "A_SNOOZE": "Snooze",
-  "A_VIBRATE": "Vibrate",
-  "A_WARN": "Rings only while the device is powered on — the screen may be off or locked."
+  "A_VIBRATE": "Vibrate"
 }

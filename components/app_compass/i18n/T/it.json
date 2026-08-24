@@ -1,7 +1,4 @@
 {
-  "T_CAL": "Calibra",
-  "T_CALIBRATED": "Calibrato",
   "T_NAME": "Bussola",
-  "T_NOMAG": "nessun magnetometro",
-  "T_ROTATE": "Ruota a forma di 8"
+  "T_NOMAG": "nessun magnetometro"
 }

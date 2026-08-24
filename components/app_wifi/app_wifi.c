@@ -239,7 +239,7 @@ static void view_list(lv_obj_t *parent)
      * "give it a moment" — waiting will never help. */
     if (t->n == 0) {
         bool no_src = svc_scan_source() == SCAN_SOURCE_NONE;
-        os_empty(parent, T(T_EMPTY), no_src ? T(T_EMPTY_NOSRC) : T(T_EMPTY_HINT));
+        os_empty(parent, T(T_EMPTY), no_src ? T(T_EMPTY_NOSRC) : "");
         return;
     }
     band_chips(parent);

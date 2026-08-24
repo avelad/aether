@@ -5,7 +5,6 @@
   "M_LAYERS": "Calques",
   "M_LYR_AIR": "Aéronefs",
   "M_LYR_MESH": "Nœuds du maillage",
-  "M_LYR_NOTE": "Un calque désactivé n'est pas dessiné. Son service continue : ceci est ce que vous voyez, pas ce que la radio écoute.",
   "M_NAME": "Cartes",
   "M_NODE_DIRECT": "direct",
   "M_NODE_HOP1": "1 saut",

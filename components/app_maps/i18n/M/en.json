@@ -5,7 +5,6 @@
   "M_LAYERS": "Layers",
   "M_LYR_AIR": "Aircraft",
   "M_LYR_MESH": "Mesh nodes",
-  "M_LYR_NOTE": "A layer that is off is not drawn. Its service keeps running: this is what you see, not what the radio listens to.",
   "M_NAME": "Maps",
   "M_NODE_DIRECT": "direct",
   "M_NODE_HOP1": "1 hop",
