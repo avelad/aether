@@ -24,6 +24,8 @@ static bool s_active;
 static bool s_playing;
 static void (*s_open)(void);
 static void (*s_toggle)(void);
+static void (*s_prev)(void);
+static void (*s_next)(void);
 
 void os_nowplaying_set(const char *title, const char *artist, bool playing)
 {
@@ -49,6 +51,15 @@ void os_nowplaying_set_controls(void (*open)(void), void (*toggle)(void))
     s_open = open;
     s_toggle = toggle;
 }
+
+void os_nowplaying_set_steps(void (*prev)(void), void (*next)(void))
+{
+    s_prev = prev;
+    s_next = next;
+}
+
+static void prev_cb(lv_event_t *e) { (void)e; if (s_prev) s_prev(); }
+static void next_cb(lv_event_t *e) { (void)e; if (s_next) s_next(); }
 
 /* The glyph of the bar most recently built, so a toggle can correct it.
  *
@@ -145,7 +156,23 @@ static void toggle_cb(lv_event_t *e)
         lv_label_set_text(s_glyph, s_playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
 }
 
-lv_obj_t *os_nowplaying_bar(lv_obj_t *parent)
+/* Same shape as the play/pause button, so the three read as one control. */
+static void step_button(lv_obj_t *bar, const char *sym, lv_event_cb_t cb)
+{
+    lv_obj_t *b = lv_button_create(bar);
+    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(b, 9, LV_PART_MAIN);
+    lv_obj_set_ext_click_area(b, 18);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *g = lv_label_create(b);
+    lv_label_set_text(g, sym);
+    lv_obj_set_style_text_font(g, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(g, lv_color_hex(0xcddffa), LV_PART_MAIN);
+    lv_obj_center(g);
+}
+
+static lv_obj_t *build_bar(lv_obj_t *parent, bool with_steps)
 {
     if (parent == NULL || !s_active) return NULL;
 
@@ -217,6 +244,11 @@ lv_obj_t *os_nowplaying_bar(lv_obj_t *parent)
         lv_obj_set_style_text_color(a, lv_color_hex(0x8fb0dd), LV_PART_MAIN);
     }
 
+    /* Previous sits BEFORE play/pause, which is the order every transport has
+     * had since cassette decks; drawing it after would put the button that
+     * goes back on the right of the one that goes forward. */
+    if (with_steps && s_prev != NULL) step_button(bar, LV_SYMBOL_PREV, prev_cb);
+
     if (s_toggle != NULL) {
         lv_obj_t *b = lv_button_create(bar);
         lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -232,5 +264,10 @@ lv_obj_t *os_nowplaying_bar(lv_obj_t *parent)
         s_glyph = g;
         lv_obj_add_event_cb(g, glyph_gone, LV_EVENT_DELETE, NULL);
     }
+
+    if (with_steps && s_next != NULL) step_button(bar, LV_SYMBOL_NEXT, next_cb);
     return bar;
 }
+
+lv_obj_t *os_nowplaying_bar(lv_obj_t *parent)      { return build_bar(parent, false); }
+lv_obj_t *os_nowplaying_bar_full(lv_obj_t *parent) { return build_bar(parent, true); }

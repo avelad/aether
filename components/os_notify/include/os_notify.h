@@ -18,6 +18,17 @@
 extern "C" {
 #endif
 
+/* The store's field sizes. Public because os_notify_at() hands out pointers
+ * into buffers of exactly these lengths, and a caller that has to copy one --
+ * which every caller must, since the pointers die on the next post -- needs
+ * somewhere to copy it into. */
+#define OS_NOTE_ID_LEN    20
+#define OS_NOTE_TITLE_LEN 48
+#define OS_NOTE_BODY_LEN  96
+/* Long enough for a channel name and a message id together, and short enough
+ * that OS_NOTE_MAX of them is not worth thinking about. */
+#define OS_NOTE_REF_LEN   40
+
 typedef enum {
     OS_NOTE_INFO,
     OS_NOTE_WARN,
@@ -124,6 +135,51 @@ void os_notify_reflow_shade(void);
  */
 int  os_notify_banner_seconds(void);        /* 0 disables banners entirely */
 void os_notify_set_banner_seconds(int s);   /* persisted */
+
+/* ---- reading what is stored, for a screen that is not the shade ----
+ *
+ * The lock screen needs the notifications themselves, and until now the only
+ * thing anybody outside this component could ask was how many were unread.
+ *
+ * WHAT A LOCKED DEVICE MAY SHOW IS NOT DECIDED HERE. This hands over title and
+ * body; whether a stranger gets to read the body is the lock screen's
+ * judgement, because it is the only code that knows whether a PIN is set. Said
+ * plainly because a future caller will be tempted to print both. */
+typedef struct {
+    const char     *app_id;
+    const char     *title;
+    const char     *body;
+    const char     *ref;      /* what the app gets back if this is opened */
+    os_note_level_t level;
+} os_note_view_t;
+
+/* How many are stored. Not the unread count -- that one resets when the shade
+ * is pulled down and this does not. */
+int os_notify_count(void);
+
+/* The `index`-th stored notification, NEWEST FIRST. False when out of range.
+ *
+ * The pointers are INTO THE STORE and stay valid only until the next post or
+ * drop. Copy anything that has to outlive the call; a screen built from these
+ * and left standing while a message arrives is reading freed meaning. */
+bool os_notify_at(int index, os_note_view_t *out);
+
+/* The app's display name, icon and colour for a notification -- what the shell
+ * resolver returns, or sensible fallbacks. Exposed so a screen that draws
+ * notifications outside the shade renders them the same way it does. */
+const char *os_notify_app_name(const char *app_id);
+const char *os_notify_app_icon(const char *app_id);
+uint32_t    os_notify_app_color(const char *app_id);
+
+/* Act on the `index`-th notification exactly as tapping its card does:
+ * publish its reference for the app to read, remove it, and ask the shell to
+ * bring that app forward.
+ *
+ * Exists so the lock screen does not reimplement any of that. It is three
+ * steps in a specific order -- the reference has to be published BEFORE the
+ * app is opened, because the app reads it in its create path, which runs
+ * inside the open call -- and one copy of that order is enough. */
+void os_notify_activate(int index);
 
 /* Unread count (for a status-bar indicator). Cleared when the shade opens. */
 int os_notify_unread(void);

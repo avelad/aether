@@ -42,6 +42,20 @@ bool os_nowplaying_playing(void);
  * is the honest behaviour for a player that has gone away. */
 void os_nowplaying_set_controls(void (*open)(void), void (*toggle)(void));
 
+/* Stepping, for a bar that shows transport controls. Registered separately
+ * from the two above because not every player has a next: a voice memo does
+ * not, and a bar drawn for one should not offer buttons that do nothing.
+ * Either may be NULL and that button is then simply not built. */
+void os_nowplaying_set_steps(void (*prev)(void), void (*next)(void));
+
+/* Build the bar with previous/next beside play/pause.
+ *
+ * A separate entry point rather than a flag on the state: the same player,
+ * on the same screen, is drawn compactly in a list and fully on the lock
+ * screen, and that is the caller's decision about its own layout rather than
+ * something the player should have an opinion about. */
+lv_obj_t *os_nowplaying_bar_full(lv_obj_t *parent);
+
 /* Build the bar into `parent`, or return NULL when nothing is playing.
  *
  * Returning NULL rather than an empty row is deliberate: the caller decides

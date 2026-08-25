@@ -10,6 +10,8 @@
 #include "os_i18n.h"
 #include "os_power.h"
 #include "os_setup.h"
+#include "os_notify.h"
+#include "os_nowplaying.h"
 #include "os_time.h"
 #include "os_ui.h"
 
@@ -138,6 +140,140 @@ static void overlay_reflow_cb(lv_event_t *e)
  * it, which the mockup called out and nothing acted on. The checker now walks
  * the lock screen FIRST, before unlocking. */
 #define PIN_KEY  OS_TOUCH_COMFY
+
+/* ------------------------------------------------- notifications ----------
+ *
+ * WHAT A STRANGER HOLDING THIS DEVICE GETS TO READ.
+ *
+ * Without a PIN there is nothing to protect: the device is one swipe from
+ * open, so hiding the text would be theatre. The card shows what arrived and
+ * tapping it unlocks and goes there, which is the whole point of putting it
+ * here.
+ *
+ * With a PIN, the same cards say WHO and HOW MANY and never WHAT. That is a
+ * deliberate middle: a locked device still tells you there are two Meshtastic
+ * messages waiting, and still does not read them out to whoever picked it up.
+ * It is not silence -- the app name and the count do leak that somebody wrote
+ * to you -- and that trade was chosen rather than fallen into.
+ *
+ * Three at most. A lock screen is a glance, and the fourth card is where a
+ * glance turns into a list. */
+#define LOCK_NOTES_MAX 3
+
+static void note_tap_cb(lv_event_t *e)
+{
+    const int index = (int)(intptr_t)lv_event_get_user_data(e);
+    /* Unlock FIRST: os_notify_activate() asks the shell to bring the app
+     * forward, and opening an app underneath a lock overlay would put it
+     * exactly where the control centre used to put Music. */
+    os_lock_unlock();
+    os_notify_activate(index);
+}
+
+/* One card: an app-coloured dot, then a line of text. */
+static lv_obj_t *note_card(lv_obj_t *parent, const char *app_id)
+{
+    lv_obj_t *card = lv_obj_create(parent);
+    lv_obj_set_width(card, LV_PCT(100));
+    lv_obj_set_height(card, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(card, LV_OPA_90, LV_PART_MAIN);
+    lv_obj_set_style_border_width(card, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(card, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(card, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(card, 9, LV_PART_MAIN);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *dot = lv_obj_create(card);
+    lv_obj_set_size(dot, 10, 10);
+    lv_obj_set_style_radius(dot, 5, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(dot, lv_color_hex(os_notify_app_color(app_id)),
+                              LV_PART_MAIN);
+    lv_obj_set_style_border_width(dot, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(dot, LV_OBJ_FLAG_SCROLLABLE);
+    /* Not clickable, so it cannot swallow a tap meant for the card -- the
+     * exact fault that made the now-playing row dead in its middle. */
+    lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+    return card;
+}
+
+static void card_text(lv_obj_t *card, const char *text, uint32_t colour)
+{
+    lv_obj_t *l = lv_label_create(card);
+    lv_label_set_text(l, text);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_flex_grow(l, 1);
+    lv_obj_set_width(l, 0);
+    lv_obj_set_style_text_font(l, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
+}
+
+static void build_notifications(lv_obj_t *head, bool has_pin)
+{
+    const int total = os_notify_count();
+    if (total <= 0) return;
+
+    lv_obj_t *box = lv_obj_create(head);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_width(box, LV_PCT(100));
+    lv_obj_set_height(box, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(box, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(box, 14, LV_PART_MAIN);
+    lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+
+    if (!has_pin) {
+        for (int i = 0; i < total && i < LOCK_NOTES_MAX; i++) {
+            os_note_view_t v;
+            if (!os_notify_at(i, &v)) break;
+            lv_obj_t *card = note_card(box, v.app_id);
+            char line[OS_NOTE_TITLE_LEN + OS_NOTE_BODY_LEN + 4];
+            if (v.body[0]) snprintf(line, sizeof line, "%s: %s", v.title, v.body);
+            else           snprintf(line, sizeof line, "%s", v.title);
+            card_text(card, line, 0xe6edf3);
+            lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_event_cb(card, note_tap_cb, LV_EVENT_CLICKED,
+                                (void *)(intptr_t)i);
+        }
+        return;
+    }
+
+    /* WITH A PIN: one row per app, not one per message. Five messages from a
+     * channel are one fact -- somebody wrote -- and five identical locked
+     * rows would push everything else off a screen that is already sharing
+     * itself with a keypad. */
+    char seen[LOCK_NOTES_MAX][OS_NOTE_ID_LEN];
+    int  count[LOCK_NOTES_MAX];
+    int  groups = 0;
+
+    for (int i = 0; i < total; i++) {
+        os_note_view_t v;
+        if (!os_notify_at(i, &v)) break;
+        int g = -1;
+        for (int k = 0; k < groups; k++) {
+            if (strcmp(seen[k], v.app_id) == 0) { g = k; break; }
+        }
+        if (g >= 0) { count[g]++; continue; }
+        if (groups >= LOCK_NOTES_MAX) continue;   /* the rest stay uncounted */
+        strlcpy(seen[groups], v.app_id, sizeof seen[groups]);
+        count[groups] = 1;
+        groups++;
+    }
+
+    for (int k = 0; k < groups; k++) {
+        lv_obj_t *card = note_card(box, seen[k]);
+        char line[80];
+        snprintf(line, sizeof line, LV_SYMBOL_EYE_CLOSE "  %s  \xC2\xB7  %d",
+                 os_notify_app_name(seen[k]), count[k]);
+        card_text(card, line, 0xb9c1cb);
+        /* Deliberately not clickable. There is nothing a tap could do that
+         * does not require the PIN first, and a card that responds to a press
+         * by doing nothing reads as a broken screen. */
+    }
+}
 
 static void build_keypad(lv_obj_t *head, lv_obj_t *parent)
 {
@@ -268,17 +404,36 @@ static void show(void)
     lv_obj_remove_flag(head, LV_OBJ_FLAG_SCROLLABLE);
     s_head = head;
 
+    const bool has_pin = (s_pin[0] != '\0');
+
     s_clock = lv_label_create(head);
     lv_obj_set_style_text_color(s_clock, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_clock, &aether_display_48, LV_PART_MAIN);
+    /* THE CLOCK GIVES WAY TO THE KEYPAD. 48 px is right when the time is all
+     * there is; with eleven keys and the notifications below it, it is the one
+     * element that can afford to shrink -- nobody is reading the hour to the
+     * pixel while typing a PIN. */
+    lv_obj_set_style_text_font(s_clock,
+        has_pin ? &aether_display_28 : &aether_display_48, LV_PART_MAIN);
     s_date = lv_label_create(head);
     lv_obj_set_style_text_color(s_date, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
     /* Localized: the date carries weekday and month names. */
     lv_obj_set_style_text_font(s_date, &aether_font_16, LV_PART_MAIN);
 
+    build_notifications(head, has_pin);
+
+    /* Reused, not redrawn: the same bar Music and the control centre build, so
+     * three places cannot disagree about what paused looks like. The full
+     * variant carries previous and next, which is what a device in a pocket
+     * needs from a locked screen. */
+    lv_obj_t *np = os_nowplaying_bar_full(head);
+    if (np != NULL) {
+        lv_obj_set_width(np, LV_PCT(100));
+        lv_obj_set_style_pad_top(np, 10, LV_PART_MAIN);
+    }
+
     s_entry_len = 0;
     s_entry[0] = '\0';
-    if (s_pin[0] != '\0') {
+    if (has_pin) {
         lv_obj_t *hint = lv_label_create(head);
         lv_label_set_text(hint, L(L_ENTER_PIN));
         lv_obj_set_style_text_color(hint, lv_color_hex(0x7d8590), LV_PART_MAIN);

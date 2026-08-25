@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "os_lock.c"
     INCLUDE_DIRS "include"
-    REQUIRES assets lvgl__lvgl os_metrics os_ui os_power os_setup os_i18n os_time nvs_flash
+    REQUIRES assets lvgl__lvgl os_metrics os_ui os_power os_setup os_i18n os_notify os_nowplaying os_time nvs_flash
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

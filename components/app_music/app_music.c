@@ -1321,6 +1321,12 @@ static void step(int dir)
     player_start_pos(to);
 }
 
+/* Stepping from a bar somewhere else in the OS -- the control centre, the lock
+ * screen. Same can_step() gate as the buttons in this app, so a bar cannot
+ * walk off the end of a playlist that the app itself refuses to. */
+static void np_prev_cb(void) { step(-1); }
+static void np_next_cb(void) { step(1); }
+
 static void prev_cb(lv_event_t *e) { (void)e; step(-1); }
 static void next_cb(lv_event_t *e) { (void)e; step(+1); }
 
@@ -1797,4 +1803,5 @@ void app_music_register(void)
      * centre may draw the bar long after Music has been closed, and a player
      * that is still running should still be reachable from it. */
     os_nowplaying_set_controls(np_open_cb, np_toggle_cb);
+    os_nowplaying_set_steps(np_prev_cb, np_next_cb);
 }

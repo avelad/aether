@@ -11,12 +11,6 @@
 #include "os_ui.h"
 
 #define OS_NOTE_MAX       16
-#define OS_NOTE_ID_LEN    20
-#define OS_NOTE_TITLE_LEN 48
-#define OS_NOTE_BODY_LEN  96
-/* Long enough for a channel name and a message id together, and short enough
- * that OS_NOTE_MAX of them is not worth thinking about. */
-#define OS_NOTE_REF_LEN   40
 
 typedef struct {
     char            app_id[OS_NOTE_ID_LEN];
@@ -77,6 +71,57 @@ void os_notify_set_header_builder(void (*builder)(lv_obj_t *parent))
 }
 
 int os_notify_unread(void) { return s_unread; }
+
+int os_notify_count(void) { return s_count; }
+
+const char *os_notify_app_name(const char *app_id)
+{
+    const char *n = (s_provider && s_provider->name) ? s_provider->name(app_id) : NULL;
+    return n ? n : (app_id ? app_id : "");
+}
+
+const char *os_notify_app_icon(const char *app_id)
+{
+    return (s_provider && s_provider->icon) ? s_provider->icon(app_id) : NULL;
+}
+
+uint32_t os_notify_app_color(const char *app_id)
+{
+    return (s_provider && s_provider->color) ? s_provider->color(app_id) : 0x30363d;
+}
+
+void os_notify_activate(int index)
+{
+    os_note_view_t v;
+    if (!os_notify_at(index, &v)) return;
+
+    /* Copied before anything is dropped: drop_note() compacts the ring, so the
+     * pointers in `v` would then describe a different notification. The same
+     * trap row_cb() documents, and the reason this is one function. */
+    char id[OS_NOTE_ID_LEN], title[OS_NOTE_TITLE_LEN];
+    strlcpy(id, v.app_id, sizeof id);
+    strlcpy(title, v.title, sizeof title);
+    strlcpy(s_open_ref, v.ref, sizeof s_open_ref);
+    strlcpy(s_open_app, v.ref[0] ? id : "", sizeof s_open_app);
+
+    if (id[0]) drop_note(id, title[0] ? title : NULL);
+    if (s_provider && s_provider->open && id[0]) s_provider->open(id);
+}
+
+bool os_notify_at(int index, os_note_view_t *out)
+{
+    if (out == NULL || index < 0 || index >= s_count) return false;
+    /* The store is a ring written forward from s_head, so the newest entry is
+     * the one behind the write cursor. Same walk drop_note() uses. */
+    const int idx = (s_head - 1 - index + OS_NOTE_MAX) % OS_NOTE_MAX;
+    const note_t *n = &s_notes[idx];
+    out->app_id = n->app_id;
+    out->title  = n->title;
+    out->body   = n->body;
+    out->ref    = n->ref;
+    out->level  = n->level;
+    return true;
+}
 
 /* --- banner ----------------------------------------------------------- */
 
