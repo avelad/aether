@@ -41,7 +41,11 @@ static const char *TAG = "app_music";
 #define TAG_LEN     64
 #define PATHBUF     256
 #define CHUNK       4096
-#define MP3_IN      2048
+/* 8 KB, matching LILYGO's own reader. 2 KB meant an SD read every couple of
+ * frames, and each of those is a chance for the decode task to arrive after
+ * the DMA has already run out -- which is the moment a write gets truncated.
+ * Reading further ahead costs 6 KB and removes most of those chances. */
+#define MP3_IN      8192
 #define MP3_PCM     2304   /* MAX_NGRAN*MAX_NCHAN*MAX_NSAMP */
 
 #include "app_music_i18n_M.inc"
@@ -429,13 +433,20 @@ static short   s_pcm[MP3_PCM];
 /* Write `samples` 16-bit samples, upmixing mono to the codec's stereo channel. */
 static void write_pcm(const short *pcm, int samples, int channels)
 {
+    const void *src = pcm;
+    size_t want = (size_t)samples * 2;
     if (channels == 1) {
         short *out = (short *)s_stereo;
         for (int i = 0; i < samples; i++) { out[2 * i] = pcm[i]; out[2 * i + 1] = pcm[i]; }
-        board_audio_play_write(s_stereo, (size_t)samples * 4);
-    } else {
-        board_audio_play_write(pcm, (size_t)samples * 2);
+        src = s_stereo;
+        want = (size_t)samples * 4;
     }
+    /* The return was thrown away, and a short write is exactly the event worth
+     * knowing about: it means audio went missing rather than late. Rare enough
+     * to log, loud enough that it should never be silent. */
+    const size_t wrote = board_audio_play_write(src, want);
+    if (wrote != want)
+        ESP_LOGW(TAG, "audio: wrote %u of %u bytes", (unsigned)wrote, (unsigned)want);
 }
 
 /* What is actually being decoded, for the line under the title.

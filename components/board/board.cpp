@@ -694,7 +694,30 @@ extern "C" size_t board_audio_play_write(const void *pcm, size_t bytes)
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
     if (!d.chip().es8311 || pcm == nullptr) return 0;
-    return d.chip().es8311->WriteI2s(pcm, bytes);
+
+    /* WRITTEN IN FULL, NOT ONCE.
+     *
+     * WriteI2s() goes to i2s_channel_write() with a timeout, and a timeout
+     * comes back as a SHORT write -- fewer bytes accepted than offered. This
+     * returned whatever it managed and every caller ignored the number, so the
+     * remainder was simply dropped on the floor: a hole in the middle of the
+     * stream, which is a click.
+     *
+     * It only bites when the producer is late, which is why WAV never did it
+     * and MP3 did it occasionally: a WAV chunk is an SD read, an MP3 chunk is
+     * an SD read AND a decode, and when that lands after the DMA has run dry
+     * the next write is the one that gets truncated.
+     *
+     * Bounded, because a codec that has genuinely stopped must not hang the
+     * decode task for ever. */
+    const uint8_t *p = (const uint8_t *)pcm;
+    size_t done = 0;
+    for (int tries = 0; done < bytes && tries < 8; tries++) {
+        const size_t n = d.chip().es8311->WriteI2s(p + done, bytes - done);
+        if (n == 0) break;
+        done += n;
+    }
+    return done;
 #else
     (void)pcm; (void)bytes;
     return 0;

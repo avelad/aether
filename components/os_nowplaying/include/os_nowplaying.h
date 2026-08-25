@@ -58,13 +58,7 @@ void os_nowplaying_set_steps(void (*prev)(void), void (*next)(void));
  * NULL leaves the bar as a plain row that does not swipe. */
 void os_nowplaying_set_stop(void (*stop)(void));
 
-/* Build the bar with previous/next beside play/pause.
- *
- * A separate entry point rather than a flag on the state: the same player,
- * on the same screen, is drawn compactly in a list and fully on the lock
- * screen, and that is the caller's decision about its own layout rather than
- * something the player should have an opinion about. */
-lv_obj_t *os_nowplaying_bar_full(lv_obj_t *parent);
+
 
 /* Build the bar into `parent`, or return NULL when nothing is playing.
  *
@@ -72,6 +66,13 @@ lv_obj_t *os_nowplaying_bar_full(lv_obj_t *parent);
  * what an absent bar means for its layout, and a zero-height placeholder in a
  * flex column is a gap nobody asked for. */
 lv_obj_t *os_nowplaying_bar(lv_obj_t *parent);
+
+/* THERE IS ONE BAR AND IT IS THE SAME EVERYWHERE. There used to be two -- a
+ * compact one for lists and a full one for the lock screen -- and the result
+ * was three screens showing the same player with different controls on it.
+ * Which buttons you get should not depend on which way you reached the music.
+ * The full set is the one that survives: previous and next are the reason to
+ * have a bar somewhere other than the app. */
 
 #ifdef __cplusplus
 }

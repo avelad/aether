@@ -7,6 +7,7 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "os_lock.h"
+#include "os_metrics.h"
 #include "os_notify.h"
 #include "os_swipe.h"
 
@@ -232,12 +233,22 @@ static void step_button(lv_obj_t *bar, const char *sym, lv_event_cb_t cb)
     lv_obj_t *b = lv_button_create(bar);
     lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(b, 9, LV_PART_MAIN);
-    lv_obj_set_ext_click_area(b, 18);
+    /* §2's floor, stated as a SIZE. These were sized by their glyph plus
+     * padding and came out at 57x66 -- and an ext_click_area cannot rescue a
+     * transport control: unlike an icon inside a list row, this IS the thing
+     * you aim at, and three of them sit side by side where a near-miss hits
+     * the wrong one. os_touch_reach() would compute a SMALLER pad than the one
+     * already set here, which is how an earlier attempt made them worse. */
+    lv_obj_set_size(b, OS_TOUCH_FLOOR, OS_TOUCH_FLOOR);
+    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *g = lv_label_create(b);
     lv_label_set_text(g, sym);
-    lv_obj_set_style_text_font(g, &aether_font_20, LV_PART_MAIN);
+    /* THE SAME FACE AS PLAY/PAUSE. At font_20 these came out 72x79 -- under
+     * §2's 88 px floor, which the sweep flagged, and visibly smaller than the
+     * button between them. Three transport controls of two different sizes is
+     * the opposite of the uniformity this widget exists to provide. */
+    lv_obj_set_style_text_font(g, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(g, lv_color_hex(0xcddffa), LV_PART_MAIN);
     lv_obj_center(g);
 }
@@ -360,8 +371,9 @@ static lv_obj_t *build_bar(lv_obj_t *parent, bool with_steps)
         lv_obj_t *b = lv_button_create(bar);
         lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
         lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(b, 9, LV_PART_MAIN);
-        lv_obj_set_ext_click_area(b, 18);
+        /* Same floor as the two beside it -- see step_button(). */
+        lv_obj_set_size(b, OS_TOUCH_FLOOR, OS_TOUCH_FLOOR);
+        lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
         lv_obj_add_event_cb(b, toggle_cb, LV_EVENT_CLICKED, NULL);
         lv_obj_t *g = lv_label_create(b);
         lv_label_set_text(g, s_playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
@@ -376,5 +388,4 @@ static lv_obj_t *build_bar(lv_obj_t *parent, bool with_steps)
     return row ? row : bar;
 }
 
-lv_obj_t *os_nowplaying_bar(lv_obj_t *parent)      { return build_bar(parent, false); }
-lv_obj_t *os_nowplaying_bar_full(lv_obj_t *parent) { return build_bar(parent, true); }
+lv_obj_t *os_nowplaying_bar(lv_obj_t *parent) { return build_bar(parent, true); }

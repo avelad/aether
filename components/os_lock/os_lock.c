@@ -478,7 +478,7 @@ static void show(void)
     lv_obj_remove_flag(s_spacer, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(s_spacer, LV_OBJ_FLAG_CLICKABLE);
 
-    lv_obj_t *np = os_nowplaying_bar_full(head);
+    lv_obj_t *np = os_nowplaying_bar(head);
     s_np_bar = np;
     if (np != NULL) {
         /* Height pinned: the bar is LV_SIZE_CONTENT and a flex column with a
