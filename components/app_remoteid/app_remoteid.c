@@ -22,6 +22,7 @@
 #include "app_maps.h"
 #include "os_empty.h"
 #include "os_core.h"
+#include "os_power.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_notify.h"
@@ -716,6 +717,12 @@ static void on_resize(lv_event_t *ev)
 
 static void on_create(lv_obj_t *root)
 {
+    /* THE SCREEN STAYS ON WHILE THIS APP IS OPEN. It is here to be watched --
+     * a reading that changes as you move, or a scan filling in front of you --
+     * and a screen that goes dark mid-look is the app failing at its one job.
+     * Released on the way out, which restarts the user's own timeout from that
+     * moment. */
+    os_power_wake_lock();
     s_root = root;
     s_was_wide = lv_display_get_horizontal_resolution(NULL) >
                  lv_display_get_vertical_resolution(NULL);
@@ -727,6 +734,7 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    os_power_wake_unlock();
     if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
     detail_destroy();
     rows_reset();

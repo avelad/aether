@@ -220,6 +220,15 @@ void os_power_wake_lock(void)
 void os_power_wake_unlock(void)
 {
     if (s_wake_locks > 0) s_wake_locks--;
+    /* THE COUNTDOWN RESTARTS WHEN THE HOLD ENDS, not from whenever the screen
+     * was last touched.
+     *
+     * Idle time is LVGL's inactivity counter, and only input resets it -- so a
+     * hold released after ten untouched minutes in the Compass handed back a
+     * screen that was already ten minutes idle and went dark immediately. The
+     * user's timeout is meant to start counting when they stop looking at the
+     * thing that was holding it. */
+    if (s_wake_locks == 0) lv_display_trigger_activity(os_ui_display());
 }
 
 void os_power_wake(void)

@@ -22,6 +22,7 @@
 #include "aether_icons.h"
 #include "ident_cache.h"
 #include "os_core.h"
+#include "os_power.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_empty.h"
@@ -1392,6 +1393,12 @@ static void on_resize(lv_event_t *ev)
 
 static void on_create(lv_obj_t *root)
 {
+    /* THE SCREEN STAYS ON WHILE THIS APP IS OPEN. It is here to be watched --
+     * a reading that changes as you move, or a scan filling in front of you --
+     * and a screen that goes dark mid-look is the app failing at its one job.
+     * Released on the way out, which restarts the user's own timeout from that
+     * moment. */
+    os_power_wake_lock();
     /* Read once per app open, not per detail screen: the whole point is that a
      * known device's identity is on screen with no radio and no waiting, and a
      * file read on the way into a detail view is a stutter for no reason. */
@@ -1409,6 +1416,7 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    os_power_wake_unlock();
     if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
     sheet_close();          /* the top layer outlives the app root */
     confirm_close();

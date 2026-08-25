@@ -50,6 +50,7 @@ static int     s_snooze_min = 9;      /* the traditional nine minutes */
 static int     s_next_index = -1;
 static int32_t s_next_in    = -1;
 static bool    s_ringing;
+static bool    s_wake_held;   /* the screen hold taken while it rings */
 static int     s_ring_index = -1;
 static int64_t s_snooze_until_us;     /* 0 unless snoozed */
 static int     s_snooze_index = -1;   /* which alarm is snoozed */
@@ -164,8 +165,18 @@ static void fire(int index)
     s_snooze_until_us = 0;
 
     /* Screen first: the point of an alarm is to be noticed, and the shell hangs
-     * its full-screen alert off the same wake. */
+     * its full-screen alert off the same wake.
+     *
+     * AND IT STAYS ON UNTIL SOMEBODY ANSWERS IT. os_power_wake() only resets
+     * the idle countdown, so a ringing alarm went dark again after the user's
+     * timeout -- still audible, with the buttons that stop it behind a screen
+     * that had to be woken first. A hold keeps it lit until dismiss or snooze
+     * releases it, and releasing restarts the countdown from that moment.
+     *
+     * Taken once per ring, not once per fire(): a second alarm going off while
+     * the first is still sounding must not leave a hold nobody will release. */
     os_power_wake();
+    if (!s_wake_held) { os_power_wake_lock(); s_wake_held = true; }
     /* Alarms ring through Silent — the one deliberate hole in the ringer
      * policy. os_audio_alert_start() would go quiet exactly when it matters. */
     os_audio_alarm_start();
@@ -185,6 +196,8 @@ static void stop_ringing(void)
     os_audio_alert_stop();
     s_ringing = false;
     s_ring_index = -1;
+    /* The screen goes back to the user's timeout, counting from now. */
+    if (s_wake_held) { os_power_wake_unlock(); s_wake_held = false; }
 }
 
 /* --- the worker --- */

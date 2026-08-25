@@ -15,6 +15,7 @@
 
 #include "aether_icons.h"
 #include "os_core.h"
+#include "os_power.h"
 #include "codes.h"
 #include "os_codeview.h"
 #include "os_i18n.h"
@@ -436,6 +437,12 @@ static void tick(lv_timer_t *t)
 
 static void on_create(lv_obj_t *root)
 {
+    /* THE SCREEN STAYS ON WHILE THIS APP IS OPEN. It is here to be watched --
+     * a reading that changes as you move, or a scan filling in front of you --
+     * and a screen that goes dark mid-look is the app failing at its one job.
+     * Released on the way out, which restarts the user's own timeout from that
+     * moment. */
+    os_power_wake_lock();
     svc_gnss_acquire();      /* released on close; the receiver then lingers */
 
     lv_obj_t *tv = lv_tabview_create(root);
@@ -457,6 +464,7 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    os_power_wake_unlock();
     if (s_timer) { lv_timer_delete(s_timer); s_timer = NULL; }
     /* Drop our hold. svc_gnss keeps the receiver warm for GNSS_LINGER_S so
      * bouncing in and out of the app doesn't pay for a fresh acquisition. */

@@ -23,6 +23,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "os_core.h"
+#include "os_power.h"
 #include "os_i18n.h"
 #include "os_swipe.h"
 
@@ -102,6 +103,7 @@ static void wav_header(uint8_t *h, uint32_t data_len)
 /* --- capture task --- */
 
 static volatile bool     s_recording;
+static bool              s_wake_held;   /* screen hold, only while recording */
 static volatile bool     s_rec_stop;
 static volatile uint32_t s_rec_secs;
 static TaskHandle_t      s_rec_task;
@@ -140,6 +142,9 @@ static void rec_task(void *arg)
 
     s_recording = false;
     s_rec_stop = false;
+    /* Belt and braces: a take that ends by itself -- the card filling, the
+     * task unwinding -- releases the same hold recording_stop() would have. */
+    if (s_wake_held) { os_power_wake_unlock(); s_wake_held = false; }
     s_rec_task = NULL;
     vTaskDelete(NULL);
 }
@@ -157,6 +162,11 @@ static void recording_start(void)
     s_rec_secs = 0;
     s_rec_stop = false;
     s_recording = true;
+    /* ONLY WHILE IT RECORDS. Browsing the list of takes is ordinary screen
+     * time and should time out like anything else; a recording in progress
+     * must not, because the screen going dark is how somebody loses track of
+     * whether it is still running, and the button that stops it with it. */
+    if (!s_wake_held) { os_power_wake_lock(); s_wake_held = true; }
     xTaskCreatePinnedToCore(rec_task, "rec", 4096, NULL, 5, &s_rec_task, 1);
 }
 
@@ -164,6 +174,9 @@ static void recording_stop(void)
 {
     if (!s_recording) return;
     s_rec_stop = true;
+    /* Released here rather than in the task: this is the moment the user
+     * asked for it to end, and the countdown should start from that. */
+    if (s_wake_held) { os_power_wake_unlock(); s_wake_held = false; }
 }
 
 /* --- playback task --- */
@@ -412,6 +425,9 @@ static void message(lv_obj_t *parent, const char *text)
 
 static void on_create(lv_obj_t *root)
 {
+    /* Still going from before this screen was rebuilt: take the hold back so
+     * a recording in progress keeps the screen up, as it does when started. */
+    if (s_recording && !s_wake_held) { os_power_wake_lock(); s_wake_held = true; }
     s_root = root;
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
@@ -457,6 +473,13 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    /* A HOLD MUST NOT OUTLIVE THE SCREEN THAT TOOK IT. Leaving with it still
+     * taken would leave the device unable to sleep at all, for the rest of the
+     * boot, with nothing on screen explaining why. The take carries on in the
+     * background; what stops is the device being kept awake for it, which is
+     * the right trade on a battery. on_create() takes it back if a recording
+     * is still running when the app is reopened. */
+    if (s_wake_held) { os_power_wake_unlock(); s_wake_held = false; }
     if (s_ui_timer) { lv_timer_delete(s_ui_timer); s_ui_timer = NULL; }
     recording_stop();
     playback_stop();

@@ -180,6 +180,12 @@ static void on_resize(lv_event_t *ev)
 
 static void on_create(lv_obj_t *root)
 {
+    /* THE SCREEN STAYS ON WHILE THIS APP IS OPEN. It is here to be watched --
+     * a reading that changes as you move, or a scan filling in front of you --
+     * and a screen that goes dark mid-look is the app failing at its one job.
+     * Released on the way out, which restarts the user's own timeout from that
+     * moment. */
+    os_power_wake_lock();
     /* This app reads the IMU, so it says so: with rotation locked the sensor
      * is otherwise asleep. See os_power.h. */
     os_power_imu_hold();
@@ -308,6 +314,7 @@ static void build_face(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    os_power_wake_unlock();
     os_power_imu_release();
     svc_gnss_release();
     if (s_timer != NULL) {

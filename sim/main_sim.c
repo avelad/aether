@@ -478,6 +478,17 @@ static void check_scroll(lv_obj_t *o, const char *where, int depth)
 {
     if (!o || depth > 8) return;
     if (!lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) {
+        /* Measure a settled layout. Idempotent, and free on a screen that is
+         * already settled -- but a geometry check has no business reading
+         * coordinates it has not asked to be recomputed.
+         *
+         * It did NOT explain the Meshtastic report that prompted it: that one
+         * survives this, and the thread draws correctly in every screenshot
+         * taken of it, feed above and compose bar pinned below. Whatever the
+         * numbers there describe, it is not what reaches the panel. Left
+         * standing rather than silenced, and left unexplained rather than
+         * given a cause that was not demonstrated. */
+        lv_obj_update_layout(o);
         int32_t w = lv_obj_get_width(o), h = lv_obj_get_height(o);
         int32_t below = lv_obj_get_scroll_bottom(o);
         /* A container big enough to be a screen area, with real content past its
@@ -493,7 +504,34 @@ static void check_scroll(lv_obj_t *o, const char *where, int depth)
          * finally had tiles to draw. Silence before that was the check having
          * nothing to look at, not the check passing. */
         bool pans = !lv_obj_has_flag(o, LV_OBJ_FLAG_GESTURE_BUBBLE);
-        if (w >= 200 && h >= 150 && below > 24 && lv_obj_get_child_count(o) > 0 && !pans) {
+
+        /* A SCALED IMAGE DOES NOT MEASURE WHAT IT DRAWS, and this check works
+         * on geometry. lv_image_set_scale() is a draw-time transform: the
+         * object keeps its SOURCE width and height, so a 4000 px photo shrunk
+         * to fit a 400 px stage still reports 4000, and
+         * lv_obj_get_scroll_bottom() reads that as thousands of pixels of
+         * unreachable content.
+         *
+         * That is what the Camera, the Gallery and the Files preview were all
+         * being reported for -- three viewers doing exactly the right thing.
+         * The Camera even overflows on purpose: it fills the frame with
+         * max(zx, zy), which is what a phone does when the sensor does not
+         * match the screen.
+         *
+         * Same shape of exception as the map above: a container whose overflow
+         * is a transformed image cannot be judged by these numbers. */
+        bool scaled_child = false;
+        for (uint32_t ci = 0; ci < lv_obj_get_child_count(o); ci++) {
+            lv_obj_t *c = lv_obj_get_child(o, (int32_t)ci);
+            if (lv_obj_check_type(c, &lv_image_class) &&
+                lv_image_get_scale(c) != LV_SCALE_NONE) {
+                scaled_child = true;
+                break;
+            }
+        }
+
+        if (w >= 200 && h >= 150 && below > 24 && lv_obj_get_child_count(o) > 0 &&
+            !pans && !scaled_child) {
             if (!lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE)) {
                 /* THE bug: content below the fold and no way to reach it. Not
                  * flagged scrollable, so the old check skipped it entirely —
@@ -512,6 +550,29 @@ static void check_scroll(lv_obj_t *o, const char *where, int depth)
                        where, (int)below, (int)w, (int)h,
                        (int)lv_obj_get_x(o), (int)lv_obj_get_y(o),
                        (int)lv_obj_get_child_count(o));
+                /* The first words found inside, which name the screen faster
+                 * than any amount of geometry does. */
+                {
+                    lv_obj_t *st[24]; int sp = 0; st[sp++] = o;
+                    while (sp > 0) {
+                        lv_obj_t *c = st[--sp];
+                        if (lv_obj_check_type(c, &lv_label_class)) {
+                            const char *t = lv_label_get_text(c);
+                            if (t && t[0]) { printf("        text: \"%.40s\"\n", t); break; }
+                        }
+                        for (uint32_t k = 0; k < lv_obj_get_child_count(c) && sp < 24; k++)
+                            st[sp++] = lv_obj_get_child(c, (int32_t)k);
+                    }
+                }
+                /* And what is inside it. The container's own geometry says
+                 * where the overflow is; the children say what caused it. */
+                for (uint32_t ci = 0; ci < lv_obj_get_child_count(o) && ci < 6; ci++) {
+                    lv_obj_t *c = lv_obj_get_child(o, (int32_t)ci);
+                    printf("        child %u: %dx%d @%d,%d  %s\n", ci,
+                           (int)lv_obj_get_width(c), (int)lv_obj_get_height(c),
+                           (int)lv_obj_get_x(c), (int)lv_obj_get_y(c),
+                           lv_obj_has_flag(c, LV_OBJ_FLAG_SCROLLABLE) ? "scrollable" : "fixed");
+                }
                 s_scroll_stuck++;
             } else {
                 int32_t before = lv_obj_get_scroll_y(o);

@@ -20,6 +20,7 @@
 #include "chrono.h"
 #include "esp_timer.h"
 #include "os_core.h"
+#include "os_power.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
 
@@ -39,6 +40,7 @@ static char dec_sep(void) { return os_i18n_lang() == OS_LANG_EN ? '.' : ','; }
 /* --- state (survives on_destroy on purpose) --------------------------- */
 
 static bool     s_running;
+static bool     s_wake_held;   /* screen hold, only while it runs */
 static int64_t  s_start_us;        /* when the current run began */
 static int64_t  s_accum_us;        /* completed runs before it */
 static int64_t *s_laps;            /* each lap's own duration, ms */
@@ -168,9 +170,13 @@ static void toggle_cb(lv_event_t *ev)
     if (s_running) {
         s_accum_us += esp_timer_get_time() - s_start_us;
         s_running = false;
+        if (s_wake_held) { os_power_wake_unlock(); s_wake_held = false; }
     } else {
         s_start_us = esp_timer_get_time();
         s_running = true;
+        /* A stopwatch you are watching must not go dark. A stopped one is just
+         * a number on a screen and times out like any other. */
+        if (!s_wake_held) { os_power_wake_lock(); s_wake_held = true; }
     }
     refresh_buttons();
     tick_cb(NULL);
@@ -278,6 +284,10 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    /* A HOLD MUST NOT OUTLIVE THE SCREEN THAT TOOK IT. Leaving with it still
+     * taken would leave the device unable to sleep at all, for the rest of the
+     * boot, with nothing on screen explaining why. */
+    if (s_wake_held) { os_power_wake_unlock(); s_wake_held = false; }
     /* Decided: closing stops the count. The elapsed value and the laps stay in
      * their statics, so reopening resumes the reading rather than the run. */
     if (s_running) {

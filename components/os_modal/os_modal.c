@@ -83,7 +83,20 @@ lv_obj_t *os_modal_open(os_modal_pos_t pos)
     lv_obj_set_style_pad_all(card, 32, LV_PART_MAIN);   /* §6: the screen margin */
     lv_obj_set_style_pad_row(card, 24, LV_PART_MAIN);   /* §6: between controls */
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    /* TALLER THAN THE SCREEN MEANS SCROLLABLE, NOT LOST.
+     *
+     * The card is SIZE_CONTENT and the scrim behind it is a fixed 100%, so a
+     * card with more in it than the screen is tall simply hung past the bottom
+     * with no way to reach it -- and the scrim, being fixed, could not scroll
+     * to it either. Sideways this is most of them: the sweep found it in the
+     * Camera, the Gallery and the Stopwatch, all reporting the same 109 px of
+     * unreachable card.
+     *
+     * Capped at the scrim and allowed to scroll itself. On a card that fits,
+     * which is the common case, nothing changes: there is no overflow to
+     * scroll. */
+    lv_obj_set_style_max_height(card, LV_PCT(100), LV_PART_MAIN);
+    lv_obj_set_scroll_dir(card, LV_DIR_VER);
 
     if (pos == OS_MODAL_SHEET) {
         /* Clear whatever is actually below it, which is NOT a constant.

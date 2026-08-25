@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "app_remoteid.c"
     INCLUDE_DIRS "include"
-    REQUIRES os_empty os_notify app_maps assets lvgl__lvgl os_core os_haptic os_i18n svc_scan rid_table odid
+    REQUIRES os_power os_empty os_notify app_maps assets lvgl__lvgl os_core os_haptic os_i18n svc_scan rid_table odid
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

@@ -135,6 +135,34 @@ static void delete_cb(lv_event_t *e)
     os_view_pop();
 }
 
+/* Scale the preview to fit its stage, whenever the stage settles.
+ *
+ * `e` is NULL for the initial call, so the objects come from statics rather
+ * than from the event -- the same handler serves both and cannot disagree
+ * with itself. */
+static lv_obj_t *s_img_obj, *s_img_stage;
+
+static void fit_image_cb(lv_event_t *e)
+{
+    if (e != NULL) {
+        s_img_stage = lv_event_get_target(e);
+        s_img_obj = (lv_obj_t *)lv_event_get_user_data(e);
+    }
+    if (s_img_obj == NULL || s_img_stage == NULL) return;
+    if (!lv_obj_is_valid(s_img_obj) || !lv_obj_is_valid(s_img_stage)) return;
+
+    const int32_t vw = lv_obj_get_content_width(s_img_stage);
+    const int32_t vh = lv_obj_get_content_height(s_img_stage);
+    const uint32_t iw = s_imgdsc.header.w, ih = s_imgdsc.header.h;
+    if (vw <= 0 || vh <= 0 || iw == 0 || ih == 0) return;
+
+    uint32_t zx = (uint32_t)(256 * vw) / iw;
+    uint32_t zy = (uint32_t)(256 * vh) / ih;
+    uint32_t z = zx < zy ? zx : zy;
+    if (z > 256) z = 256;                 /* never upscale past 1:1 */
+    lv_image_set_scale(s_img_obj, z ? z : 1);
+}
+
 static void file_detail(lv_obj_t *root)
 {
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
@@ -222,14 +250,21 @@ static void file_detail(lv_obj_t *root)
                 lv_obj_t *img = lv_image_create(stage);
                 lv_image_set_src(img, &s_imgdsc);
                 lv_obj_center(img);
-                lv_obj_update_layout(stage);      /* measure before scaling */
-                int32_t vw = lv_obj_get_width(stage);
-                int32_t vh = lv_obj_get_height(stage);
-                uint32_t zx = iw ? (uint32_t)(256 * vw) / iw : 256;
-                uint32_t zy = ih ? (uint32_t)(256 * vh) / ih : 256;
-                uint32_t z = zx < zy ? zx : zy;
-                if (z > 256) z = 256;
-                lv_image_set_scale(img, z ? z : 1);
+                /* FITTED WHENEVER THE STAGE CHANGES, not once while it is
+                 * still settling. The stage takes its height from flex_grow,
+                 * so measuring it here reads whatever it happens to be before
+                 * the labels above have claimed theirs -- and a `min` fit
+                 * computed against a too-tall stage produces an image taller
+                 * than the box it is in. The sweep saw it as 45 px of picture
+                 * below the fold, sideways, with nothing able to scroll to it.
+                 *
+                 * A rotation is the same problem arriving later, so this is a
+                 * handler rather than a second measurement. */
+                s_img_stage = stage;
+                s_img_obj = img;
+                lv_obj_add_event_cb(stage, fit_image_cb, LV_EVENT_SIZE_CHANGED, img);
+                lv_obj_update_layout(stage);
+                fit_image_cb(NULL);               /* and once for the first draw */
                 goto actions;
             }
 not_an_image:

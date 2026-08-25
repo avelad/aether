@@ -31,6 +31,7 @@
 #include "freertos/task.h"
 #include "os_codeinfo.h"
 #include "os_core.h"
+#include "os_power.h"
 #include "os_i18n.h"
 
 #define DCIM_DIR  "/sdcard/DCIM"
@@ -346,6 +347,12 @@ static void message(lv_obj_t *parent, const char *text)
 
 static void on_create(lv_obj_t *root)
 {
+    /* THE SCREEN STAYS ON WHILE THIS APP IS OPEN. It is here to be watched --
+     * a reading that changes as you move, or a scan filling in front of you --
+     * and a screen that goes dark mid-look is the app failing at its one job.
+     * Released on the way out, which restarts the user's own timeout from that
+     * moment. */
+    os_power_wake_lock();
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
@@ -455,6 +462,7 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    os_power_wake_unlock();
     if (s_ui_timer) { lv_timer_delete(s_ui_timer); s_ui_timer = NULL; }
 
     /* Both tasks retire on the next turn of their loops. Nothing waits for them
