@@ -471,30 +471,40 @@ static void keyboard_event(lv_event_t *e)
              * finger, otherwise it feels like lag rather than confirmation. */
             os_haptic_tick();
 
-            /* AND SO DOES THE LETTER, for the same reason.
-             *
-             * Insertion used to wait for LV_EVENT_RELEASED, which costs a
-             * whole finger-lift before anything appears -- and worse, a button
-             * matrix tracks ONE press at a time. Typing quickly means pressing
-             * the next key before releasing the last, and every one of those
-             * overlaps was a key that never arrived. That is the dropped
-             * letters; the delay was only the half you could see.
-             *
-             * The long-press accent picker still works: it takes the base
-             * character back below before opening. */
-            const uint32_t id = lv_buttonmatrix_get_selected_button(kb);
-            s_active_btn = id;
+            /* The key itself is NOT read here. See LV_EVENT_VALUE_CHANGED. */
+            s_active_btn = LV_BUTTONMATRIX_BUTTON_NONE;
             s_inserted = false;
-            if (id != LV_BUTTONMATRIX_BUTTON_NONE)
-                s_inserted = handle_key(lv_buttonmatrix_get_button_text(kb, id));
             break;
         }
 
-        case LV_EVENT_VALUE_CHANGED:  /* selection settled on a key */
+        case LV_EVENT_VALUE_CHANGED: {
+            /* SELECTION SETTLED -- and this, not PRESSED, is when the button
+             * is known.
+             *
+             * Reading it on PRESSED looked equivalent and was not: the
+             * selection is not always resolved that early, so some presses
+             * found LV_BUTTONMATRIX_BUTTON_NONE and typed nothing at all. The
+             * original code captured the id here for exactly this reason and
+             * said so -- "selection settled on a key" -- and moving the read
+             * earlier threw that away. This is still press time: no finger has
+             * to lift.
+             *
+             * ONCE PER PRESS. VALUE_CHANGED fires again if the finger slides
+             * onto another key, and typing every key crossed on the way is not
+             * what anybody means by a swipe. */
+            const uint32_t id = lv_buttonmatrix_get_selected_button(kb);
+            if (id == LV_BUTTONMATRIX_BUTTON_NONE) break;
+            if (s_active_btn != LV_BUTTONMATRIX_BUTTON_NONE) break;
+            s_active_btn = id;
+            s_inserted = handle_key(lv_buttonmatrix_get_button_text(kb, id));
             break;
+        }
 
         case LV_EVENT_LONG_PRESSED: {
-            uint32_t id = lv_buttonmatrix_get_selected_button(kb);
+            /* The id captured when the press settled, not a fresh query: by
+             * now the matrix may have cleared its selection, and asking again
+             * is how holding "a" stopped offering its accents. */
+            const uint32_t id = s_active_btn;
             if (id == LV_BUTTONMATRIX_BUTTON_NONE) break;
             const char **acc = accents_for(lv_buttonmatrix_get_button_text(kb, id));
             if (acc) {
