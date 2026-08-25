@@ -39,6 +39,19 @@ typedef struct os_app {
      * the detail view can change needs telling, or it shows a stale list: add
      * an alarm, come back, and the new one is not there. */
     void (*on_resume)(void);
+    /* Optional. Back was pressed while THIS app owns the screen -- no detail
+     * view on top of it. Return true if the app dealt with it.
+     *
+     * Exists for apps that navigate INSIDE one view. A file browser two folders
+     * deep is somewhere the user walked to, and Back meant "up one" -- but the
+     * view stack has never left depth 1, so Back closed the whole app and threw
+     * the position away. Their own "up" button was the workaround, and it can
+     * go now that the obvious gesture does the obvious thing.
+     *
+     * Only consulted at depth 1: with a detail view open, Back belongs to the
+     * stack, and an app answering over it would strand the user on a screen
+     * they could not leave. */
+    bool (*on_back)(void);
     /* This app can raise notifications, so Settings offers a switch to silence
      * it. Declared rather than detected: an app that has not notified yet still
      * needs to be mutable BEFORE the first time it interrupts somebody, which

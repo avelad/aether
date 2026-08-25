@@ -73,6 +73,7 @@ typedef struct {
 } entry_t;
 
 static char     s_dir[PATHBUF] = ROOT_DIR;  /* folder being browsed */
+static bool     s_fresh_open = true;        /* opening the app, not returning to it */
 static entry_t *s_entries;                  /* grown on demand, no ceiling */
 static int      s_ecount, s_ecap;
 static track_t *s_tracks;                   /* audio in the browsed folder */
@@ -1577,7 +1578,6 @@ static void now_playing_destroy(void)
 static lv_obj_t *s_list;
 static lv_obj_t *s_browser_root;
 static lv_obj_t *s_path_lbl;
-static lv_obj_t *s_up_btn;
 
 static void refresh_view(void);
 
@@ -1671,8 +1671,6 @@ static void update_header(void)
 {
     if (!s_path_lbl) return;
     lv_label_set_text(s_path_lbl, s_dir);
-    if (strcmp(s_dir, ROOT_DIR) == 0) lv_obj_add_flag(s_up_btn, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_remove_flag(s_up_btn, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void refresh_view(void)
@@ -1681,15 +1679,18 @@ static void refresh_view(void)
     if (s_list) os_list_set(s_list, s_ecount, build_row, NULL);
 }
 
-static void up_cb(lv_event_t *e)
+/* Back means "up one folder" while there is one to go up to. The rail's Back
+ * used to close the app, because browsing never leaves view depth 1, and the
+ * dedicated up button existed only to work around that. Both fixed together. */
+static bool on_back(void)
 {
-    (void)e;
-    if (strcmp(s_dir, ROOT_DIR) == 0) return;
+    if (strcmp(s_dir, ROOT_DIR) == 0) return false;
     char *slash = strrchr(s_dir, '/');
     if (slash && slash != s_dir) *slash = '\0';
     if (strlen(s_dir) < strlen(ROOT_DIR)) strcpy(s_dir, ROOT_DIR);
     scan_dir();
     refresh_view();
+    return true;
 }
 
 static void message(lv_obj_t *parent, const char *text)
@@ -1721,17 +1722,6 @@ static void on_create(lv_obj_t *root)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
 
-    s_up_btn = lv_button_create(hdr);
-    lv_obj_set_size(s_up_btn, OS_CHIP_H, OS_CHIP_H);
-    lv_obj_set_ext_click_area(s_up_btn, OS_CHIP_EXT);   /* §2 */
-    lv_obj_set_style_bg_color(s_up_btn, lv_color_hex(0x21262d), LV_PART_MAIN);
-    lv_obj_set_style_radius(s_up_btn, 8, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(s_up_btn, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(s_up_btn, up_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *ul = lv_label_create(s_up_btn);
-    lv_label_set_text(ul, LV_SYMBOL_UP);
-    lv_obj_center(ul);
-
     s_path_lbl = lv_label_create(hdr);
     lv_label_set_long_mode(s_path_lbl, LV_LABEL_LONG_DOT);
     lv_obj_set_flex_grow(s_path_lbl, 1);
@@ -1750,7 +1740,12 @@ static void on_create(lv_obj_t *root)
 
     s_list = os_list_create(root);
 
-    scan_start_dir();
+    /* ONLY ON A FRESH OPEN. on_resume() rebuilds through here when the
+     * now-playing view is popped, and scan_start_dir() resets the browser to
+     * /sdcard/Music -- so picking a song three folders in and pressing Back
+     * landed on the root, with the folder you were in nowhere in sight. */
+    if (s_fresh_open) { scan_start_dir(); s_fresh_open = false; }
+    else              scan_dir();
     refresh_view();
     if (s_ecount == 0) message(root, T(M_NOTRACKS));
 }
@@ -1758,6 +1753,7 @@ static void on_create(lv_obj_t *root)
 static void on_resume(void)
 {
     if (s_browser_root == NULL) return;
+    s_fresh_open = false;          /* keep the folder the user walked to */
     lv_obj_clean(s_browser_root);
     s_list = NULL;
     on_create(s_browser_root);
@@ -1765,10 +1761,12 @@ static void on_resume(void)
 
 static void on_destroy(void)
 {
+    /* Next time the app is OPENED it starts at its own folder again; only a
+     * return from a pushed view keeps where the user was. */
+    s_fresh_open = true;
     now_playing_destroy();
     s_list = NULL;
     s_path_lbl = NULL;
-    s_up_btn = NULL;
     s_browser_root = NULL;
 }
 
@@ -1779,6 +1777,7 @@ static const os_app_t MUSIC_APP = {
     .color = 0xd9480f,
     .needs_sd = true,
     .on_create = on_create,
+    .on_back = on_back,
     .on_destroy = on_destroy,
     /* THE SAME TRAP MESHTASTIC FELL INTO, in the app next door.
      *

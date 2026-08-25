@@ -27,6 +27,7 @@
 #include "board.h"
 #include "os_clipboard.h"
 #include "os_core.h"
+#include "os_metrics.h"
 #include "os_haptic.h"
 #include "os_codeview.h"
 #include "os_i18n.h"
@@ -444,7 +445,16 @@ static void hide_kb_cb(lv_event_t *ev)
 static lv_obj_t *tool(lv_obj_t *bar, const char *txt, lv_event_cb_t cb)
 {
     lv_obj_t *b = lv_button_create(bar);
+    /* §2, WHICH THE ICON BUTTON BESIDE IT ALREADY FOLLOWED. 30 px is 2.4 mm
+     * against a fingertip of 8 to 10, and UI-DESIGN.md names these buttons
+     * outright as "10 % of the area" they should have.
+     *
+     * The drawing stays -- a text tool button that grew to 96 px would dominate
+     * a bar it is meant to sit quietly in -- and only the TARGET reaches the
+     * floor, which is exactly the split the spec insists on: "the visual size
+     * and the touch size are different numbers". */
     lv_obj_set_height(b, 30);
+    os_touch_reach(b, 60, 30);
     lv_obj_set_style_radius(b, 7, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);

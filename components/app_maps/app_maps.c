@@ -1145,6 +1145,11 @@ static void tick(lv_timer_t *t)
     (void)arrived;
     gnss_state_t st;
     svc_gnss_state(&st);
+    /* Appears with the first fix and stays: a receiver that loses lock still
+     * has a last known position worth returning to, and a button that comes
+     * and goes under a thumb is worse than one that is briefly stale. */
+    if (s_locate != NULL && st.valid)
+        lv_obj_remove_flag(s_locate, LV_OBJ_FLAG_HIDDEN);
     if (st.valid && !s_followed) {      /* centre once, on the first fix */
         s_lat = st.lat;
         s_lon = st.lon;
@@ -1459,6 +1464,15 @@ static void on_create(lv_obj_t *root)
     round_btn(s_stage, LV_SYMBOL_GPS, locate_cb, NULL);
     s_locate = lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1);
     lv_obj_align(s_locate, LV_ALIGN_BOTTOM_RIGHT, -10, -40);
+    /* HIDDEN UNTIL THERE IS SOMEWHERE TO GO. Without a fix this button has no
+     * coordinates to centre on, so it does nothing -- the same argument the
+     * download button beside it already makes for itself. The tick below shows
+     * it the moment a fix lands. */
+    {
+        gnss_state_t st0;
+        svc_gnss_state(&st0);
+        if (!st0.valid) lv_obj_add_flag(s_locate, LV_OBJ_FLAG_HIDDEN);
+    }
     /* Only when there is somewhere to download FROM. Offline — no URL set, or
      * downloading switched off — the button does nothing at all, and a control
      * that silently ignores you is worse than one that is not there. */

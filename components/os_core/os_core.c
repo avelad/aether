@@ -256,7 +256,13 @@ void os_view_push(const os_view_t *view)
 
 void os_view_pop(void)
 {
-    if (s_depth <= 1) { os_app_home(); return; }
+    if (s_depth <= 1) {
+        /* The app gets first refusal, but only here -- see on_back's note. */
+        if (s_current != NULL && s_current->on_back != NULL && s_current->on_back())
+            return;
+        os_app_home();
+        return;
+    }
     int top = s_depth - 1;
     if (s_stack[top].on_destroy != NULL) s_stack[top].on_destroy();
     if (s_stack[top].root != NULL) lv_obj_delete(s_stack[top].root);

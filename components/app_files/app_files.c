@@ -38,7 +38,6 @@ static char       s_path[PATHBUF] = ROOT_DIR;  /* directory being listed */
 static char       s_file[PATHBUF];             /* file open in the detail view */
 static lv_obj_t  *s_list;
 static lv_obj_t  *s_path_lbl;
-static lv_obj_t  *s_up_btn;
 static char       s_textbuf[TEXT_CAP + 8];
 typedef struct {
     char name[OS_DIR_NAME_MAX];
@@ -322,8 +321,6 @@ static void update_header(void)
 {
     if (!s_path_lbl) return;
     lv_label_set_text(s_path_lbl, s_path);
-    if (strcmp(s_path, ROOT_DIR) == 0) lv_obj_add_flag(s_up_btn, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_remove_flag(s_up_btn, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void take_entry(const os_dir_entry_t *de, void *user)
@@ -448,15 +445,24 @@ static void populate_list(void)
 }
 
 
-static void up_cb(lv_event_t *e)
+/* Back means "up one folder" while there is one to go up to.
+ *
+ * The rail's Back used to close the app outright, because folder navigation
+ * never leaves view depth 1 -- so walking three folders in and pressing the
+ * only obvious control threw the whole position away. The dedicated up button
+ * beside the path existed to work around exactly that, and is gone with it.
+ *
+ * At the root there is nothing above, so this returns false and Back does what
+ * it always did. */
+static bool on_back(void)
 {
-    (void)e;
-    if (strcmp(s_path, ROOT_DIR) == 0) return;
+    if (strcmp(s_path, ROOT_DIR) == 0) return false;
     char *slash = strrchr(s_path, '/');
     if (slash && slash != s_path) *slash = '\0';
     if (strlen(s_path) < strlen(ROOT_DIR)) strcpy(s_path, ROOT_DIR);
     populate_list();
     update_header();
+    return true;
 }
 
 static void on_create(lv_obj_t *root)
@@ -480,14 +486,6 @@ static void on_create(lv_obj_t *root)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
 
-    s_up_btn = lv_button_create(hdr);
-    lv_obj_set_style_bg_color(s_up_btn, lv_color_hex(0x21262d), LV_PART_MAIN);
-    lv_obj_set_style_radius(s_up_btn, 8, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(s_up_btn, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(s_up_btn, up_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *ul = lv_label_create(s_up_btn);
-    lv_label_set_text(ul, LV_SYMBOL_UP);
-    lv_obj_center(ul);
 
     s_path_lbl = lv_label_create(hdr);
     lv_label_set_long_mode(s_path_lbl, LV_LABEL_LONG_DOT);
@@ -505,7 +503,6 @@ static void on_destroy(void)
     free(s_entries);
     s_entries = NULL;
     s_ecount = s_ecap = 0;
-    s_list = s_path_lbl = s_up_btn = NULL;
 }
 
 /* Back from the file detail: whatever it did — deleting, most obviously — the
@@ -522,6 +519,7 @@ static const os_app_t FILES_APP = {
     .color = 0x2f9e44,
     .needs_sd = true,
     .on_create = on_create,
+    .on_back = on_back,
     .on_destroy = on_destroy,
     .on_resume = on_resume,
 };

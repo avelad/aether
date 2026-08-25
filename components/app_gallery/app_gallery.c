@@ -76,11 +76,11 @@ static entry_t *entry_push(void)
 }
 static int       s_images;             /* image entries only */
 static char      s_dir[PATHBUF] = ROOT_DIR;
+static bool      s_fresh_open = true;   /* opening, not returning */
 static int       s_index;              /* entry index open in the viewer */
 static char      s_pending[PATHBUF * 2];
 static lv_obj_t *s_list;
 static lv_obj_t *s_path_lbl;
-static lv_obj_t *s_up_btn;
 
 static bool is_image(const char *name)
 {
@@ -549,8 +549,6 @@ static void update_header(void)
 {
     if (!s_path_lbl) return;
     lv_label_set_text(s_path_lbl, s_dir);
-    if (strcmp(s_dir, ROOT_DIR) == 0) lv_obj_add_flag(s_up_btn, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_remove_flag(s_up_btn, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void refresh_view(void)
@@ -576,15 +574,18 @@ static void refresh_view(void)
     if (s_count == 0) os_empty(s_list, T(G_EMPTY), NULL);
 }
 
-static void up_cb(lv_event_t *e)
+/* Back means "up one folder" while there is one to go up to. The rail's Back
+ * used to close the app, because browsing never leaves view depth 1, and the
+ * dedicated up button existed only to work around that. Both fixed together. */
+static bool on_back(void)
 {
-    (void)e;
-    if (strcmp(s_dir, ROOT_DIR) == 0) return;
+    if (strcmp(s_dir, ROOT_DIR) == 0) return false;
     char *slash = strrchr(s_dir, '/');
     if (slash && slash != s_dir) *slash = '\0';
     if (strlen(s_dir) < strlen(ROOT_DIR)) strcpy(s_dir, ROOT_DIR);
     scan_dir();
     refresh_view();
+    return true;
 }
 
 static void message(lv_obj_t *parent, const char *text)
@@ -610,6 +611,7 @@ static void on_create(lv_obj_t *root);
 static void on_resume(void)
 {
     if (s_grid_root == NULL) return;
+    s_fresh_open = false;
     lv_obj_clean(s_grid_root);
     scan_dir();
     on_create(s_grid_root);
@@ -636,17 +638,6 @@ static void on_create(lv_obj_t *root)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
 
-    s_up_btn = lv_button_create(hdr);
-    lv_obj_set_size(s_up_btn, OS_CHIP_H, OS_CHIP_H);
-    lv_obj_set_ext_click_area(s_up_btn, OS_CHIP_EXT);   /* §2 */
-    lv_obj_set_style_bg_color(s_up_btn, lv_color_hex(0x21262d), LV_PART_MAIN);
-    lv_obj_set_style_radius(s_up_btn, 8, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(s_up_btn, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(s_up_btn, up_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *ul = lv_label_create(s_up_btn);
-    lv_label_set_text(ul, LV_SYMBOL_UP);
-    lv_obj_center(ul);
-
     s_path_lbl = lv_label_create(hdr);
     lv_label_set_long_mode(s_path_lbl, LV_LABEL_LONG_DOT);
     lv_obj_set_flex_grow(s_path_lbl, 1);
@@ -654,7 +645,10 @@ static void on_create(lv_obj_t *root)
 
     s_list = os_list_create(root);
 
-    scan_start_dir();
+    /* Only on a fresh open -- on_resume() rebuilds through here and would
+     * otherwise walk the user back out of whatever folder they opened. */
+    if (s_fresh_open) { scan_start_dir(); s_fresh_open = false; }
+    else              scan_dir();
     refresh_view();      /* draws the empty state too, and on every navigation */
 
     /* Opened via app_gallery_show(): jump straight to that image. */
@@ -673,13 +667,15 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    /* Next time the app is OPENED it starts at its own folder again; only a
+     * return from a pushed view keeps where the user was. */
+    s_fresh_open = true;
     viewer_destroy();
     free(s_entries);
     s_entries = NULL;
     s_count = s_ecap = 0;
     s_list = NULL;
     s_path_lbl = NULL;
-    s_up_btn = NULL;
     /* The root is gone; on_resume() must not clean a freed object. */
     s_grid_root = NULL;
 }
@@ -691,6 +687,7 @@ static const os_app_t GALLERY_APP = {
     .color = 0x1f9e6e,
     .needs_sd = true,
     .on_create = on_create,
+    .on_back = on_back,
     .on_resume = on_resume,
     .on_destroy = on_destroy,
     .notifies = true,
