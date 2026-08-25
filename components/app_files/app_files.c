@@ -387,7 +387,6 @@ static void build_row(lv_obj_t *parent, int i, void *user)
     if (en->isdir) {
         row = lv_obj_create(parent);
         lv_obj_set_width(row, LV_PCT(100));
-        lv_obj_set_height(row, LV_SIZE_CONTENT);
         /* §2's floor. Folder rows do not go through os_swipe (deleting a folder
          * is not a gesture), so they need it stated here. */
         lv_obj_set_height(row, OS_ROW_MIN);   /* §2's floor -- a HEIGHT, see os_metrics.h */

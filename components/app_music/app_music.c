@@ -1481,6 +1481,14 @@ static void now_playing(lv_obj_t *root)
      * seeking. Same trap os_swipe documents for its front panel and Maps hit
      * when panning. */
     lv_obj_remove_flag(s_bar, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    /* AND THE FLAG ON THE BAR ALONE WAS NOT ENOUGH, because the finger does
+     * not always land ON the bar: it is 6 px tall, and a press a few pixels
+     * off lands on the container behind it, whose gesture still bubbles all
+     * the way to the screen -- and out of the screen. So the container is
+     * silenced too, and the bar is given a target a thumb can actually hit;
+     * scrubbing a six-pixel line was never going to work anyway. */
+    lv_obj_remove_flag(prog, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    os_touch_reach(s_bar, 200, 6);
     /* The unplayed part has to be visible, or the bar reads as a short blue
      * line floating in the dark rather than as progress through a track. */
     lv_obj_set_style_bg_color(s_bar, lv_color_hex(0x30363d), LV_PART_MAIN);

@@ -24,6 +24,7 @@
 #include "os_empty.h"
 #include "os_dirwalk.h"
 #include "os_core.h"
+#include "os_metrics.h"
 #include "os_i18n.h"
 #include "os_list.h"
 #include "codes.h"
@@ -504,7 +505,13 @@ static void build_row(lv_obj_t *parent, int i, void *user)
     if (en->isdir) {
         row = lv_obj_create(parent);
         lv_obj_set_width(row, LV_PCT(100));
-        lv_obj_set_height(row, LV_SIZE_CONTENT);
+        /* §2's floor, which this row was the only one of the three browsers
+         * missing. File rows go through os_swipe and inherit it; folder rows do
+         * not -- deleting a folder is not a gesture -- so it has to be stated,
+         * exactly as Files states it. Without it a folder row was as tall as
+         * its text happened to be, so the same list looked different depending
+         * on which app was showing it. */
+        lv_obj_set_height(row, OS_ROW_MIN);
         lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(row, row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     } else {

@@ -6,6 +6,7 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "os_lock.h"
 #include "os_notify.h"
 #include "os_swipe.h"
 
@@ -30,6 +31,9 @@ static void (*s_next)(void);
 static void (*s_stop)(void);
 static lv_obj_t *s_row;      /* the swipe row, so stopping can take it away */
 
+/* Defined with the widget below; os_nowplaying_set() needs it above. */
+static void push_state(void);
+
 void os_nowplaying_set(const char *title, const char *artist, bool playing)
 {
     if (title == NULL || title[0] == '\0') { os_nowplaying_clear(); return; }
@@ -37,6 +41,7 @@ void os_nowplaying_set(const char *title, const char *artist, bool playing)
     strlcpy(s_artist, artist ? artist : "", sizeof s_artist);
     s_playing = playing;
     s_active = true;
+    push_state();
 }
 
 void os_nowplaying_clear(void)
@@ -96,10 +101,36 @@ static void stop_cb(lv_event_t *e)
  * shade, and a stale pointer here would be written into freed memory the next
  * time somebody pressed pause. */
 static lv_obj_t *s_glyph;
+/* The labels of the bar currently on screen, so a track change or a pause
+ * reaches it without anybody rebuilding anything. */
+static lv_obj_t *s_title_lbl;
+static lv_obj_t *s_artist_lbl;
 
 static void glyph_gone(lv_event_t *e)
 {
     if (lv_event_get_target(e) == s_glyph) s_glyph = NULL;
+}
+
+static void label_gone(lv_event_t *e)
+{
+    lv_obj_t *o = lv_event_get_target(e);
+    if (o == s_title_lbl)  s_title_lbl = NULL;
+    if (o == s_artist_lbl) s_artist_lbl = NULL;
+}
+
+/* Push the current state into whatever bar is on screen.
+ *
+ * A BAR IS NOT REBUILT WHEN THE MUSIC CHANGES. The control centre and the lock
+ * screen each build one and leave it standing, so pausing from elsewhere -- or
+ * a track simply ending and the next starting -- left them showing a name
+ * nobody was playing and a glyph pointing the wrong way. The lock screen is
+ * the worst of it: built once and up for hours. */
+static void push_state(void)
+{
+    if (s_title_lbl)  lv_label_set_text(s_title_lbl, s_title);
+    if (s_artist_lbl) lv_label_set_text(s_artist_lbl, s_artist);
+    if (s_glyph)      lv_label_set_text(s_glyph,
+                          s_playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
 }
 
 /* THE SHADE HAS TO GET OUT OF THE WAY FIRST.
@@ -120,6 +151,16 @@ static void open_async(void *p)
     (void)p;
     s_open_pending = false;
     os_notify_close_shade();          /* no-op when it is not up */
+    /* AND THE LOCK SCREEN -- the same trap one overlay along. Tapping the bar
+     * there opened Music UNDERNEATH a full-screen lock overlay, so from the
+     * front nothing happened at all.
+     *
+     * Only without a PIN. With one, a tap on a music bar must not be a way
+     * into the device: the glyph still pauses, and that is all it may do. */
+    if (os_lock_is_locked()) {
+        if (os_lock_has_pin()) return;
+        os_lock_unlock();
+    }
     if (s_open) s_open();
 }
 
@@ -290,6 +331,8 @@ static lv_obj_t *build_bar(lv_obj_t *parent, bool with_steps)
     lv_obj_add_flag(col, LV_OBJ_FLAG_EVENT_BUBBLE);
 
     lv_obj_t *t = lv_label_create(col);
+    s_title_lbl = t;
+    lv_obj_add_event_cb(t, label_gone, LV_EVENT_DELETE, NULL);
     lv_label_set_text(t, s_title);
     lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
     lv_obj_set_width(t, LV_PCT(100));
@@ -299,6 +342,8 @@ static lv_obj_t *build_bar(lv_obj_t *parent, bool with_steps)
 
     if (s_artist[0] != '\0') {
         lv_obj_t *a = lv_label_create(col);
+        s_artist_lbl = a;
+        lv_obj_add_event_cb(a, label_gone, LV_EVENT_DELETE, NULL);
         lv_label_set_text(a, s_artist);
         lv_label_set_long_mode(a, LV_LABEL_LONG_DOT);
         lv_obj_set_width(a, LV_PCT(100));
