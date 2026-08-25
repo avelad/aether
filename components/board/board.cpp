@@ -666,7 +666,16 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
      * ready, and a re-init takes the DAC volume register back to its own
      * default. Cheap, and it removes a way for the device to go quiet that
      * nobody would think to look for. */
-    d.chip().es8311->SetDacVolume(s_volume_reg);
+    /* MUTED ACROSS THE WHOLE UNSTABLE WINDOW, and this is the ordering I got
+     * wrong when I added the settle below: the volume was restored HERE, so
+     * the DAC sat at full output for the entire 180 ms it was supposed to be
+     * settling in. Whatever the codec emits while its clock and bias come up
+     * was therefore audible -- which is a better description of "distorted
+     * occasionally, mostly after a track change" than any amount of delay.
+     *
+     * Silence costs nothing and does not depend on guessing how long the
+     * analog side takes. The real volume goes back on after the wait. */
+    d.chip().es8311->SetDacVolume(0);
     if (!d.chip().es8311->SetI2sChannelEnable(true)) return false;
 
     /* LET VMID CHARGE BEFORE THE FIRST SAMPLE.
@@ -699,7 +708,16 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
      * logging was the delay.
      *
      * Same 180 ms, for the same reason, at the moment that reason applies. */
-    if (cold || retuned) vTaskDelay(pdMS_TO_TICKS(180));
+    /* 200, not 180: raised on the user's own reading of it, and cheap. With
+     * the mute above it is a belt-and-braces figure rather than the thing the
+     * fix rests on. */
+    if (cold || retuned) vTaskDelay(pdMS_TO_TICKS(200));
+
+    /* Now it may be heard. Re-asserted from s_volume_reg rather than restored
+     * from a saved copy: SetEs8311OperatingMode() re-inits the codec whenever
+     * it was not ready, and a re-init takes the DAC register back to its own
+     * default -- which is the other way this device has gone quiet. */
+    d.chip().es8311->SetDacVolume(s_volume_reg);
     s_play_open = true;
     return true;
 #else
