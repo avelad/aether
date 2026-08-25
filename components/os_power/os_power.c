@@ -157,7 +157,21 @@ static void poll_cb(void *arg)
 /* Runs on the LVGL task, from os_ui's read callback. */
 static void on_touch_while_off(void)
 {
-    if (!s_screen_on) set_screen(true);
+    if (!s_screen_on) {
+        set_screen(true);
+        /* AND THE CLOCK STARTS AGAIN, or the screen goes straight back off.
+         *
+         * Input is gated while the screen is dark, so this touch never reaches
+         * LVGL and its inactivity timer keeps counting from whenever the user
+         * last touched anything -- which is already past the timeout, or the
+         * screen would not have slept. The next poll therefore turned it right
+         * back off: one tap lit the lock screen and lost it, two taps worked,
+         * because the second one arrived with the screen on and reset the
+         * counter the ordinary way. */
+        os_ui_lock();
+        lv_display_trigger_activity(os_ui_display());
+        os_ui_unlock();
+    }
 }
 
 esp_err_t os_power_init(void)
@@ -234,6 +248,13 @@ void os_power_wake_unlock(void)
 void os_power_wake(void)
 {
     if (!s_screen_on) set_screen(true);
+    /* THE SECOND HALF OF WHAT THE HEADER PROMISES: "force the screen on and
+     * reset the idle timer". It only ever did the first, so anything that woke
+     * the device without a finger -- an alarm, a notification -- got a screen
+     * that was already past its timeout and went dark at the next poll. */
+    os_ui_lock();
+    lv_display_trigger_activity(os_ui_display());
+    os_ui_unlock();
 }
 
 bool os_power_screen_is_on(void) { return s_screen_on; }

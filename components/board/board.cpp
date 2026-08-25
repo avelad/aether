@@ -386,22 +386,60 @@ static inline bool panel_is_hi8561(Driver &d)
  * and nothing to point at. Reading contacts[0].x without checking would put the
  * cursor at (0,0) -- the top-left corner, where the status bar is -- every time
  * a palm brushed the bezel. */
+/* THE LAST GOOD POINT, AND HOW LONG IT IS WORTH.
+ *
+ * A finger held still is not one continuous report: samples are missed, the
+ * controller answers an I2C read with nothing, and near the edges it answers
+ * with an EDGE EVENT THAT CARRIES NO COORDINATES -- id 0, which its own header
+ * reserves for exactly that ("0 保留给上层表示无坐标的边缘事件"). Treating any
+ * of those as "no finger" turns one press into press-release-press, which is
+ * how a key at the edge of the keyboard refuses to register and how typing
+ * feels sticky rather than fast.
+ *
+ * So a gap is a gap, not a lift: while a press is in progress, a frame with no
+ * usable coordinate repeats the last one for GRACE_MS. Beyond that it really
+ * is a release. LILYGO's port does the same thing with a pending edge hint and
+ * a lifetime; this is the same idea with one timer instead of three flags.
+ *
+ * The grace only ever extends an EXISTING press. It cannot invent one, so a
+ * stray edge event on an untouched screen still reports nothing. */
+#define TOUCH_GRACE_MS 70
+
+static bool     s_touch_down;
+static int      s_touch_x, s_touch_y;
+static int64_t  s_touch_last_us;
+
 template <typename Touch>
 static bool read_touch_point(Touch *touch, int *x, int *y)
 {
     if (touch == nullptr) return false;
 
     cpp_bus_driver::TouchFrame frame;
-    if (touch->ReadPrimaryTouch(&frame) != cpp_bus_driver::TouchReadStatus::kSuccess)
-        return false;
-    if (frame.contact_count == 0) return false;
+    const bool got = (touch->ReadPrimaryTouch(&frame) ==
+                      cpp_bus_driver::TouchReadStatus::kSuccess);
 
-    for (uint8_t i = 0; i < frame.contact_count && i < frame.contacts.size(); i++) {
-        if (frame.contacts[i].id == 0) continue;   /* an edge event, not a finger */
-        *x = frame.contacts[i].x;
-        *y = frame.contacts[i].y;
+    if (got) {
+        for (uint8_t i = 0; i < frame.contact_count && i < frame.contacts.size(); i++) {
+            if (frame.contacts[i].id == 0) continue;   /* edge event, no coords */
+            s_touch_x = frame.contacts[i].x;
+            s_touch_y = frame.contacts[i].y;
+            s_touch_down = true;
+            s_touch_last_us = esp_timer_get_time();
+            *x = s_touch_x;
+            *y = s_touch_y;
+            return true;
+        }
+    }
+
+    /* Nothing usable this time. Only a press already under way gets the
+     * benefit of the doubt, and only briefly. */
+    if (s_touch_down &&
+        esp_timer_get_time() - s_touch_last_us < TOUCH_GRACE_MS * 1000) {
+        *x = s_touch_x;
+        *y = s_touch_y;
         return true;
     }
+    s_touch_down = false;
     return false;
 }
 
