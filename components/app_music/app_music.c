@@ -424,6 +424,9 @@ static volatile bool         s_stop_req;
 static volatile bool         s_changed;
 static volatile uint32_t     s_pos_sec, s_dur_sec;
 static TaskHandle_t          s_task;
+/* Set by play_task on its way out, cleared by whoever starts the next one.
+ * Never cleared by the task itself -- that is the race it exists to close. */
+static volatile bool         s_task_done;
 
 static uint8_t s_buf[CHUNK];
 static uint8_t s_stereo[CHUNK * 2];
@@ -695,16 +698,39 @@ static void play_task(void *arg)
         if (s_stop_req) break;
         if (s_changed) { s_changed = false; continue; }
         if (s_repeat == REP_ONE) continue;          /* same position again */
-        /* s_order_n, not s_count: browsing to another folder while a track
+        /* UNDER THE LOCK, because this is a read-modify-write and the UI can
+         * assign s_index at any moment. `volatile` stops the compiler caching
+         * it and does nothing at all about two writers: a track ending at the
+         * same instant somebody taps another one could step from the value
+         * they had just set, landing on neither. The lock already guards the
+         * queue this walks through; the position belongs with it.
+         *
+         * s_order_n, not s_count: browsing to another folder while a track
          * plays changes what is on screen, never what is in the queue. */
+        pl_lock();
         if (s_index + 1 < s_order_n) s_index++;
         else if (s_repeat == REP_ALL) s_index = 0;
-        else break;
+        else { pl_unlock(); break; }
+        pl_unlock();
     }
     s_state = PL_STOPPED;
     s_pos_sec = 0;
     s_stop_req = false;
-    s_task = NULL;
+    /* THE TASK MUST NOT DECLARE ITSELF GONE, because it is still running when
+     * it says so.
+     *
+     * This cleared s_task and THEN called vTaskDelete(NULL). Between those two
+     * lines the task is alive and still owns the codec -- and a tap on another
+     * track in that window found s_task == NULL, took the "no player running"
+     * branch, and started a SECOND decode task. Two of them interleaving PCM
+     * into one I2S channel is garbled audio, occasionally, and only ever when
+     * somebody touched the screen at the wrong moment. Which is exactly how
+     * the distortion was described.
+     *
+     * So the handle is left set and the exit is announced separately. The UI
+     * side clears the handle when it sees the announcement, by which time this
+     * task is really gone. */
+    s_task_done = true;
     vTaskDelete(NULL);
 }
 
@@ -732,7 +758,15 @@ static void player_start_pos(int pos)
     if (pos < 0 || pos >= s_order_n) return;
     s_index = pos;
     s_seek_req = -1;
+    /* A task that has announced its exit is not a task that can take work. It
+     * may still be executing its last instructions, so its handle is dropped
+     * here -- on the UI side, after the announcement -- and a fresh one is
+     * started below. Reaping it here rather than in the task is the whole
+     * point: see the note at the end of play_task(). */
+    if (s_task != NULL && s_task_done) s_task = NULL;
+
     if (s_task != NULL) { s_changed = true; s_state = PL_PLAYING; publish_np(); return; }
+    s_task_done = false;
     s_stop_req = false;
     s_changed = false;
     s_state = PL_PLAYING;
@@ -1180,6 +1214,21 @@ static void refresh_art(void)
     }
 }
 
+/* Write only when it changed.
+ *
+ * lv_label_set_text() copies into the label's own heap allocation every time,
+ * so a 2 Hz timer rewriting a title that changes once a song is a steady churn
+ * of malloc/free for nothing -- and on a device with no MMU that is
+ * fragmentation, not just waste. The format label two lines below already
+ * guarded itself this way; the rest did not. */
+static void set_text_if(lv_obj_t *lbl, const char *txt)
+{
+    if (lbl == NULL || txt == NULL) return;
+    const char *cur = lv_label_get_text(lbl);
+    if (cur != NULL && strcmp(cur, txt) == 0) return;
+    lv_label_set_text(lbl, txt);
+}
+
 static void ui_tick(lv_timer_t *t)
 {
     (void)t;
@@ -1193,26 +1242,26 @@ static void ui_tick(lv_timer_t *t)
     track_t copy = s_pl[ti];
     pl_unlock();
     const track_t *tr = &copy;
-    lv_label_set_text(s_title, disp_title(tr));
+    set_text_if(s_title, disp_title(tr));
     /* The nav bar names the track, so it has to follow the track -- but only
      * while this screen is the one on top. */
     if (os_view_depth() == s_np_depth) os_view_set_title(disp_title(tr));
-    lv_label_set_text(s_artist, tr->artist[0] ? tr->artist : T(M_UNKNOWN));
-    lv_label_set_text(s_album, tr->album);
+    set_text_if(s_artist, tr->artist[0] ? tr->artist : T(M_UNKNOWN));
+    set_text_if(s_album, tr->album);
 
     char b[16];
     mmss(s_pos_sec, b, sizeof(b));
-    lv_label_set_text(s_elapsed, b);
+    set_text_if(s_elapsed, b);
     mmss(s_dur_sec, b, sizeof(b));
-    lv_label_set_text(s_total, b);
+    set_text_if(s_total, b);
     /* Never while a finger is on it: the clock and the hand would fight, and
      * the hand would lose twice a second. */
     if (!lv_obj_has_state(s_bar, LV_STATE_PRESSED)) {
         int32_t v = s_dur_sec ? (int32_t)(((uint64_t)s_pos_sec * 1000) / s_dur_sec) : 0;
         lv_slider_set_value(s_bar, v, LV_ANIM_OFF);
     }
-    lv_label_set_text(lv_obj_get_child(s_playbtn, 0),
-                      s_state == PL_PLAYING ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+    set_text_if(lv_obj_get_child(s_playbtn, 0),
+                s_state == PL_PLAYING ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
 
     /* A step that leads nowhere is switched off rather than left to be pressed
      * for nothing: with repeat off, back on the first track and forward on the
