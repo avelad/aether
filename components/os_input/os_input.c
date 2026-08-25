@@ -512,6 +512,27 @@ static void keyboard_event(lv_event_t *e)
             break;
         }
 
+        case LV_EVENT_LONG_PRESSED_REPEAT: {
+            /* HOLD BACKSPACE AND IT KEEPS DELETING. Every other key repeating
+             * would be wrong -- nobody holds "a" to get "aaaa", and the ones
+             * that carry accents open a picker instead -- but a delete that
+             * takes one character per press means clearing a line is thirty
+             * deliberate taps.
+             *
+             * The base delete already happened on the press, so this only adds
+             * the ones after it, at LVGL's repeat interval. */
+            if (s_active_btn == LV_BUTTONMATRIX_BUTTON_NONE) break;
+            const char *t = lv_buttonmatrix_get_button_text(kb, s_active_btn);
+            if (t && strcmp(t, LV_SYMBOL_BACKSPACE) == 0) {
+                lv_obj_t *ta = lv_keyboard_get_textarea(s_keyboard);
+                if (ta) {
+                    lv_textarea_delete_char(ta);
+                    os_haptic_tick();
+                }
+            }
+            break;
+        }
+
         case LV_EVENT_RELEASED:
             /* Nothing to insert here any more -- the press did it. The release
              * only clears the state the long-press handler reads. */
