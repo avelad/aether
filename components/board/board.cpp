@@ -431,9 +431,20 @@ static bool read_touch_point(Touch *touch, int *x, int *y)
         }
     }
 
-    /* Nothing usable this time. Only a press already under way gets the
-     * benefit of the doubt, and only briefly. */
-    if (s_touch_down &&
+    /* A CLEAN "NO CONTACTS" IS A REAL LIFT, and must be reported at once.
+     *
+     * This is the half I got wrong first time round: extending every empty
+     * frame by 70 ms made a release arrive late, so the next key pressed
+     * inside that window looked like a DRAG from the previous one rather than
+     * a new press -- and fast typing lost letters. Exactly what the edge fix
+     * was supposed to help.
+     *
+     * The benefit of the doubt belongs only to the two cases that are genuinely
+     * ambiguous: a read that FAILED, and an edge event that the controller
+     * itself says is a touch it cannot put coordinates on. A frame that
+     * successfully reports zero contacts is not ambiguous at all. */
+    const bool ambiguous = !got || frame.edge_touch;
+    if (ambiguous && s_touch_down &&
         esp_timer_get_time() - s_touch_last_us < TOUCH_GRACE_MS * 1000) {
         *x = s_touch_x;
         *y = s_touch_y;

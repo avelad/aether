@@ -28,6 +28,7 @@ static lv_obj_t *s_keyboard;
 static lv_obj_t *s_popover;   /* iOS-style accent picker, spawned on long-press */
 static uint32_t  s_active_btn = LV_BUTTONMATRIX_BUTTON_NONE;
 static bool      s_long_fired;
+static bool      s_inserted;   /* the press put a character in, and it can be taken back */
 
 /* ==========================================================================
  * 1. Layouts — real per-language maps (QWERTY / AZERTY / QWERTZ), iOS-like.
@@ -417,9 +418,9 @@ static void show_kb(bool show)
     if (s_kb_cb != NULL) s_kb_cb(s_kb_shown);
 }
 
-static void handle_key(const char *txt)
+static bool handle_key(const char *txt)
 {
-    if (!txt || !txt[0]) return;
+    if (!txt || !txt[0]) return false;
     lv_obj_t *ta = lv_keyboard_get_textarea(s_keyboard);
 
     if (strcmp(txt, "123") == 0) {
@@ -447,12 +448,14 @@ static void handle_key(const char *txt)
     } else if (strcmp(txt, LV_SYMBOL_OK) == 0) {
         show_kb(false);
     } else if (!ta) {
-        return;
+        return false;
     } else if (strcmp(txt, LV_SYMBOL_BACKSPACE) == 0) {
         lv_textarea_delete_char(ta);
     } else {
         lv_textarea_add_text(ta, txt);
+        return true;                  /* a literal character went in */
     }
+    return false;
 }
 
 static void keyboard_event(lv_event_t *e)
@@ -461,16 +464,33 @@ static void keyboard_event(lv_event_t *e)
     lv_obj_t *kb = lv_event_get_target(e);
 
     switch (code) {
-        case LV_EVENT_PRESSED:
+        case LV_EVENT_PRESSED: {
             s_long_fired = false;
             if (s_popover) close_popover();
             /* On press, not on release: the feedback has to land with the
              * finger, otherwise it feels like lag rather than confirmation. */
             os_haptic_tick();
+
+            /* AND SO DOES THE LETTER, for the same reason.
+             *
+             * Insertion used to wait for LV_EVENT_RELEASED, which costs a
+             * whole finger-lift before anything appears -- and worse, a button
+             * matrix tracks ONE press at a time. Typing quickly means pressing
+             * the next key before releasing the last, and every one of those
+             * overlaps was a key that never arrived. That is the dropped
+             * letters; the delay was only the half you could see.
+             *
+             * The long-press accent picker still works: it takes the base
+             * character back below before opening. */
+            const uint32_t id = lv_buttonmatrix_get_selected_button(kb);
+            s_active_btn = id;
+            s_inserted = false;
+            if (id != LV_BUTTONMATRIX_BUTTON_NONE)
+                s_inserted = handle_key(lv_buttonmatrix_get_button_text(kb, id));
             break;
+        }
 
         case LV_EVENT_VALUE_CHANGED:  /* selection settled on a key */
-            s_active_btn = lv_buttonmatrix_get_selected_button(kb);
             break;
 
         case LV_EVENT_LONG_PRESSED: {
@@ -478,18 +498,25 @@ static void keyboard_event(lv_event_t *e)
             if (id == LV_BUTTONMATRIX_BUTTON_NONE) break;
             const char **acc = accents_for(lv_buttonmatrix_get_button_text(kb, id));
             if (acc) {
-                s_long_fired = true;   /* suppress the base char on release */
+                s_long_fired = true;
+                /* The base character already went in on press, so take it back
+                 * before offering its accents. Only when a character is what
+                 * went in -- a shift or a page switch has nothing to undo. */
+                if (s_inserted) {
+                    lv_obj_t *ta = lv_keyboard_get_textarea(s_keyboard);
+                    if (ta) lv_textarea_delete_char(ta);
+                    s_inserted = false;
+                }
                 spawn_accent_popover(acc);
             }
             break;
         }
 
         case LV_EVENT_RELEASED:
-            if (!s_long_fired && !s_popover &&
-                s_active_btn != LV_BUTTONMATRIX_BUTTON_NONE) {
-                handle_key(lv_buttonmatrix_get_button_text(kb, s_active_btn));
-            }
+            /* Nothing to insert here any more -- the press did it. The release
+             * only clears the state the long-press handler reads. */
             s_active_btn = LV_BUTTONMATRIX_BUTTON_NONE;
+            s_inserted = false;
             break;
 
         default:
