@@ -18,6 +18,7 @@
 
 #include <SDL.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* Deeper than one write, shallow enough that stopping is not a long fade. At
@@ -132,8 +133,29 @@ bool board_audio_play_start(uint32_t sample_rate)
     return true;
 }
 
+/* AETHER_PCM_DUMP=<path> writes every byte the app hands the codec.
+ *
+ * The decoder was cleared by comparing it against ffmpeg in isolation, which
+ * says nothing about what the APP does with what it decodes -- the ID3 skip,
+ * the chunking, the stereo upmix, the seek path. This taps the exact bytes
+ * that would reach the speaker, so those can be compared against the same
+ * reference instead of against a memory of the sound. */
+static FILE *pcm_dump(void)
+{
+    static FILE *f;
+    static bool tried;
+    if (!tried) {
+        tried = true;
+        const char *p = getenv("AETHER_PCM_DUMP");
+        if (p && *p) f = fopen(p, "wb");
+    }
+    return f;
+}
+
 size_t board_audio_play_write(const void *pcm, size_t bytes)
 {
+    FILE *d = pcm_dump();
+    if (d && pcm && bytes) { fwrite(pcm, 1, bytes, d); fflush(d); }
     if (!s_out || !pcm || !bytes || s_closing) return 0;
     __atomic_add_fetch(&s_in_sdl, 1, __ATOMIC_SEQ_CST);
     size_t wrote = 0;

@@ -624,6 +624,7 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
     auto &d = Driver::GetInstance();
     if (!d.chip().es8311) return false;
     const bool cold = !s_play_open;
+    bool retuned = false;
 
     /* THE CHANNEL HAS TO BE DOWN TO RETUNE THE CLOCK, and ours was not.
      *
@@ -653,6 +654,7 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
             return false;
         }
         s_codec_rate = sample_rate;
+        retuned = true;
         /* Once per rate change, and the line that proves this path works: a
          * silent failure here is a track played at the previous rate. */
         ESP_LOGI(TAG, "codec at %u Hz", (unsigned)sample_rate);
@@ -680,7 +682,24 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
      *
      * Only on a cold start -- a pause and resume within a track costs nothing,
      * which is the case where a delay would be heard as a gap. */
-    if (cold) vTaskDelay(pdMS_TO_TICKS(180));
+    /* A RETUNE IS A COLD START FOR THE ANALOG SIDE, and it was not being
+     * treated as one.
+     *
+     * The wait below existed for the first open, where the reference capacitor
+     * has to charge. But a rate change disables the I2S channel, re-establishes
+     * the clock and enables it again -- and then this returned immediately and
+     * the first samples of the new track went into a codec that had just had
+     * its clock pulled out from under it.
+     *
+     * That is where the console said the distortion lives: playback ran clean
+     * for thousands of frames (err=0 resync=0 shortread=0 across the whole
+     * capture) while the tracks that misbehaved were the ones that followed a
+     * "codec at N Hz" line -- 48000 to 44100 and back, because this library is
+     * mixed-rate. It also explains why adding log lines made it go away: the
+     * logging was the delay.
+     *
+     * Same 180 ms, for the same reason, at the moment that reason applies. */
+    if (cold || retuned) vTaskDelay(pdMS_TO_TICKS(180));
     s_play_open = true;
     return true;
 #else
