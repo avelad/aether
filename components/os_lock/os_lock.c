@@ -110,6 +110,14 @@ static void overlay_gesture_cb(lv_event_t *e)
 }
 
 static lv_obj_t *s_head;    /* clock + date + prompt + dots, as one block */
+/* Sized by the reflow, not by a percentage: s_head is LV_SIZE_CONTENT, and a
+ * percentage width inside a content-sized parent is circular. LVGL resolves it
+ * by collapsing the child -- which is exactly how the music bar came out as a
+ * 400 px blue rectangle with no text in it. Caught in the simulator. */
+static lv_obj_t *s_notes_box;
+static lv_obj_t *s_np_bar;
+static lv_obj_t *s_spacer;   /* pushes the bar and the hint to the bottom */
+static bool      s_has_content;   /* anything besides the clock */
 
 /* Stacked in portrait, side by side sideways. Called on every size change and
  * once at build time, because the first layout happens before any event. */
@@ -122,6 +130,34 @@ static void overlay_reflow_cb(lv_event_t *e)
     /* Sideways the two blocks want room between them; stacked they do not, and
      * 48 px of it would push the keypad off the bottom of the shorter axis. */
     lv_obj_set_style_pad_column(s_overlay, wide ? 48 : 0, LV_PART_MAIN);
+
+    /* THE CARDS GET A REAL WIDTH HERE. Sideways they share the screen with the
+     * keypad and may have half of it; stacked they have all of it. Either way
+     * it is a number of pixels, because their parent has no width of its own
+     * for a percentage to be a percentage OF. */
+    /* CONTENT width, not the object's: lv_obj_get_width() includes the 24 px
+     * padding either side, so sizing to it pushed the bar past both edges of
+     * the screen. */
+    const int32_t avail = lv_obj_get_content_width(s_overlay);
+    const int32_t w = wide ? (avail / 2 - 24) : avail;
+    if (s_notes_box) lv_obj_set_width(s_notes_box, w);
+    if (s_np_bar)    lv_obj_set_width(s_np_bar, w);
+
+    /* WITH CONTENT, THE CLOCK MOVES UP. Centring one small block on a 1232 px
+     * screen is right when the block IS the clock; with notifications and a
+     * music bar under it, the same centring leaves a third of the screen empty
+     * above and below and the whole thing floating in the middle. */
+    const bool spread = s_has_content && !wide;
+    lv_obj_set_flex_align(s_overlay,
+        spread ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER,
+        LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_top(s_overlay, spread ? 48 : 24, LV_PART_MAIN);
+
+    /* The block takes the whole column only when it has something to spread;
+     * with a keypad beside it sideways, or nothing but a clock, it goes back
+     * to hugging its contents. */
+    if (s_head) lv_obj_set_height(s_head, spread ? LV_PCT(100) : LV_SIZE_CONTENT);
+    if (s_spacer) lv_obj_set_flex_grow(s_spacer, spread ? 1 : 0);
 }
 
 /* THE PIN KEY, and why it is the COMFORTABLE number and not the floor.
@@ -174,10 +210,16 @@ static void note_tap_cb(lv_event_t *e)
 static lv_obj_t *note_card(lv_obj_t *parent, const char *app_id)
 {
     lv_obj_t *card = lv_obj_create(parent);
-    lv_obj_set_width(card, LV_PCT(100));
+    lv_obj_set_width(card, LV_PCT(100));       /* of the box, which has one */
     lv_obj_set_height(card, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(card, lv_color_hex(0x161b22), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(card, LV_OPA_90, LV_PART_MAIN);
+    /* A WASH, NOT A COLOUR. 0x161b22 was invisible here: this overlay's
+     * background is 0x101826, a blue-tinted dark of almost the same
+     * luminance, so the card and the screen behind it measured the same and
+     * the panel simply did not appear -- the cards read as loose text. White
+     * at low opacity lightens whatever is under it, which is the property
+     * wanted, and it survives a change to the backdrop. */
+    lv_obj_set_style_bg_color(card, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(card, LV_OPA_10, LV_PART_MAIN);
     lv_obj_set_style_border_width(card, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(card, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(card, 10, LV_PART_MAIN);
@@ -217,9 +259,9 @@ static void build_notifications(lv_obj_t *head, bool has_pin)
     if (total <= 0) return;
 
     lv_obj_t *box = lv_obj_create(head);
+    s_notes_box = box;
     lv_obj_remove_style_all(box);
-    lv_obj_set_width(box, LV_PCT(100));
-    lv_obj_set_height(box, LV_SIZE_CONTENT);
+    lv_obj_set_height(box, LV_SIZE_CONTENT);   /* width from the reflow */
     lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(box, 6, LV_PART_MAIN);
     lv_obj_set_style_pad_top(box, 14, LV_PART_MAIN);
@@ -425,11 +467,27 @@ static void show(void)
      * three places cannot disagree about what paused looks like. The full
      * variant carries previous and next, which is what a device in a pocket
      * needs from a locked screen. */
+    /* THE MOCKUP PUTS THE MUSIC AT THE BOTTOM, and a content-sized column
+     * cannot: everything packs at the top and a third of the screen is empty
+     * under it. One growing spacer, and a real height on the block in the
+     * reflow, is what turns a stack into a layout. */
+    s_spacer = lv_obj_create(head);
+    lv_obj_remove_style_all(s_spacer);
+    lv_obj_set_width(s_spacer, 1);
+    lv_obj_set_height(s_spacer, 0);
+    lv_obj_remove_flag(s_spacer, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(s_spacer, LV_OBJ_FLAG_CLICKABLE);
+
     lv_obj_t *np = os_nowplaying_bar_full(head);
+    s_np_bar = np;
     if (np != NULL) {
-        lv_obj_set_width(np, LV_PCT(100));
-        lv_obj_set_style_pad_top(np, 10, LV_PART_MAIN);
+        /* Height pinned: the bar is LV_SIZE_CONTENT and a flex column with a
+         * keypad under it stretched it to fill, which is how it became a tall
+         * blue panel. Its own contents decide, and nothing else may. */
+        lv_obj_set_height(np, LV_SIZE_CONTENT);
+        lv_obj_set_style_margin_top(np, 12, LV_PART_MAIN);
     }
+    s_has_content = (np != NULL) || (os_notify_count() > 0);
 
     s_entry_len = 0;
     s_entry[0] = '\0';
@@ -458,6 +516,10 @@ static void hide(void)
     if (s_timer != NULL) { lv_timer_delete(s_timer); s_timer = NULL; }
     if (s_overlay != NULL) { lv_obj_delete(s_overlay); s_overlay = NULL; }
     s_clock = s_date = s_head = NULL;
+    /* Cleared with the rest: the reflow runs on size changes and would size
+     * two freed objects. */
+    s_notes_box = s_np_bar = s_spacer = NULL;
+    s_has_content = false;
     s_dot_count = 0;
     s_locked = false;
 }

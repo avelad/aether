@@ -48,6 +48,16 @@ void os_nowplaying_set_controls(void (*open)(void), void (*toggle)(void));
  * Either may be NULL and that button is then simply not built. */
 void os_nowplaying_set_steps(void (*prev)(void), void (*next)(void));
 
+/* Stopping, which is what swiping the bar aside offers.
+ *
+ * When this is registered the bar becomes an os_swipe row: the gesture only
+ * REVEALS a trash, and stopping takes a second deliberate tap on it. That is
+ * the OS's one idiom for "swipe to remove", and it is the right one here --
+ * a careless flick while scrolling a list should not silence the music.
+ *
+ * NULL leaves the bar as a plain row that does not swipe. */
+void os_nowplaying_set_stop(void (*stop)(void));
+
 /* Build the bar with previous/next beside play/pause.
  *
  * A separate entry point rather than a flag on the state: the same player,

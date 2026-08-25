@@ -1262,21 +1262,6 @@ static void np_toggle_cb(void)
     publish_np();
 }
 
-static void nowplaying_cb(lv_event_t *e)
-{
-    (void)e;
-    pl_lock();
-    const int ti = cur_track();
-    pl_unlock();
-    if (ti < 0) return;
-
-    static os_view_t v;
-    v.title = disp_title(&s_pl[ti]);
-    v.on_create = now_playing;
-    v.on_destroy = now_playing_destroy;
-    os_view_push(&v);
-}
-
 static void np_push(void)
 {
     pl_lock();
@@ -1326,6 +1311,16 @@ static void step(int dir)
  * walk off the end of a playlist that the app itself refuses to. */
 static void np_prev_cb(void) { step(-1); }
 static void np_next_cb(void) { step(1); }
+
+/* Swiping the bar aside and tapping the trash means STOP -- not pause. The
+ * same request the app's own stop button makes, so there is one way to end
+ * playback and it behaves identically wherever it is asked for. */
+static void np_stop_cb(void)
+{
+    s_stop_req = true;
+    s_state = PL_STOPPED;
+    publish_np();
+}
 
 static void prev_cb(lv_event_t *e) { (void)e; step(-1); }
 static void next_cb(lv_event_t *e) { (void)e; step(+1); }
@@ -1804,4 +1799,5 @@ void app_music_register(void)
      * that is still running should still be reachable from it. */
     os_nowplaying_set_controls(np_open_cb, np_toggle_cb);
     os_nowplaying_set_steps(np_prev_cb, np_next_cb);
+    os_nowplaying_set_stop(np_stop_cb);
 }

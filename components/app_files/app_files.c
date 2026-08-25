@@ -150,9 +150,25 @@ static void file_detail(lv_obj_t *root)
     lv_label_set_text_fmt(info, "%s: %s", T(T_SIZE), sz);
     lv_obj_set_style_text_color(info, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
 
-    /* An image gets shown, not called a binary file. LVGL decodes JPEG and PNG
-     * from the raw bytes, so this is the same path the Gallery uses -- no extra
-     * decoder and it works in the simulator too. */
+    /* An image gets shown, not called a binary file.
+     *
+     * "THE SAME PATH THE GALLERY USES" WAS THE HALF THAT MATTERED LEAST. The
+     * Gallery reads the bytes in, yes -- and then DECODES a JPEG to RGB565
+     * before handing it over, because it always scales, and a scaled
+     * LV_COLOR_FORMAT_RAW jpeg is the trap its own header warns about: LVGL's
+     * TJPGD decoder works in areas, so the transform asks it for a strip, then
+     * another, and re-decodes the whole file for each one. The refresh never
+     * finishes, with the draw lock held.
+     *
+     * This preview kept the RAW descriptor and scaled it anyway. The simulator
+     * hung on the Files sweep and a sampled stack pointed straight at
+     * lv_draw_sw_transform re-entering the image decoder. On the device it is
+     * the screen going dead.
+     *
+     * That header also notes "Music had the identical bug in its cover art".
+     * Three now, so the rule is worth stating flatly: nothing hands LVGL an
+     * encoded image it also scales. PNG stays encoded on purpose -- LODEPNG
+     * decodes whole frames and has never had this problem. */
     if (is_image(s_file) && size > 0 && size <= IMG_CAP) {
         FILE *imf = fopen(s_file, "rb");
         if (imf) {
@@ -164,11 +180,36 @@ static void file_detail(lv_obj_t *root)
             if (rd == (size_t)size && image_dims(s_imgbuf, rd, &iw, &ih)) {
                 memset(&s_imgdsc, 0, sizeof(s_imgdsc));
                 s_imgdsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-                s_imgdsc.header.cf = LV_COLOR_FORMAT_RAW;
                 s_imgdsc.header.w = (uint16_t)iw;
                 s_imgdsc.header.h = (uint16_t)ih;
                 s_imgdsc.data = s_imgbuf;
                 s_imgdsc.data_size = rd;
+                s_imgdsc.header.cf = LV_COLOR_FORMAT_RAW;
+
+                if (s_imgbuf[0] == 0xFF && s_imgbuf[1] == 0xD8) {
+                    uint8_t *px = NULL;
+                    size_t   px_len = 0;
+                    uint32_t dw = 0, dh = 0;
+                    if (board_jpeg_decode_rgb565(s_imgbuf, rd, &px, &px_len,
+                                                 &dw, &dh) && px) {
+                        free(s_imgbuf);
+                        s_imgbuf = px;
+                        iw = dw;
+                        ih = dh;
+                        s_imgdsc.header.cf = LV_COLOR_FORMAT_RGB565;
+                        s_imgdsc.header.w = (uint16_t)dw;
+                        s_imgdsc.header.h = (uint16_t)dh;
+                        s_imgdsc.header.stride = (uint32_t)dw * 2;
+                        s_imgdsc.data = s_imgbuf;
+                        s_imgdsc.data_size = (uint32_t)px_len;
+                    } else {
+                        /* Undecodable: show the file as a file rather than
+                         * scaling something that would hang the screen. */
+                        free(s_imgbuf);
+                        s_imgbuf = NULL;
+                        goto not_an_image;
+                    }
+                }
 
                 lv_obj_t *stage = lv_obj_create(root);
                 lv_obj_set_width(stage, LV_PCT(100));
@@ -191,6 +232,7 @@ static void file_detail(lv_obj_t *root)
                 lv_image_set_scale(img, z ? z : 1);
                 goto actions;
             }
+not_an_image:
             free(s_imgbuf);
             s_imgbuf = NULL;
         }

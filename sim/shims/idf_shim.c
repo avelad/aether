@@ -207,3 +207,16 @@ void esp_deep_sleep_start(void)
 {
     printf("I sim: deep sleep requested (the device would be off now)\n");
 }
+
+#include "esp_app_desc.h"
+
+const esp_app_desc_t *esp_app_get_description(void)
+{
+    static const esp_app_desc_t d = {
+        .version = "simulator",
+        .project_name = "aether",
+        .date = __DATE__,
+        .time = __TIME__,
+    };
+    return &d;
+}

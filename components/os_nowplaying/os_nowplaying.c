@@ -7,6 +7,7 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "os_notify.h"
+#include "os_swipe.h"
 
 #define TITLE_MAX   64
 #define ARTIST_MAX  48
@@ -26,6 +27,8 @@ static void (*s_open)(void);
 static void (*s_toggle)(void);
 static void (*s_prev)(void);
 static void (*s_next)(void);
+static void (*s_stop)(void);
+static lv_obj_t *s_row;      /* the swipe row, so stopping can take it away */
 
 void os_nowplaying_set(const char *title, const char *artist, bool playing)
 {
@@ -60,6 +63,32 @@ void os_nowplaying_set_steps(void (*prev)(void), void (*next)(void))
 
 static void prev_cb(lv_event_t *e) { (void)e; if (s_prev) s_prev(); }
 static void next_cb(lv_event_t *e) { (void)e; if (s_next) s_next(); }
+
+void os_nowplaying_set_stop(void (*stop)(void)) { s_stop = stop; }
+
+static void row_gone(lv_event_t *e)
+{
+    if (lv_event_get_target(e) == s_row) s_row = NULL;
+}
+
+static void row_delete_async(void *p)
+{
+    lv_obj_t *row = (lv_obj_t *)p;
+    if (row != NULL && lv_obj_is_valid(row)) lv_obj_delete(row);
+}
+
+static void stop_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_stop) s_stop();
+    /* AND THE BAR GOES WITH IT. The player publishes "nothing is playing" and
+     * every screen that builds a bar from scratch will then not build one --
+     * but this one is already on screen, and the lock screen builds its cards
+     * once. Removing it here is what makes the gesture look like it worked.
+     *
+     * Deferred, because this runs from a button INSIDE the row being removed. */
+    if (s_row != NULL) lv_async_call(row_delete_async, s_row);
+}
 
 /* The glyph of the bar most recently built, so a toggle can correct it.
  *
@@ -176,9 +205,42 @@ static lv_obj_t *build_bar(lv_obj_t *parent, bool with_steps)
 {
     if (parent == NULL || !s_active) return NULL;
 
-    lv_obj_t *bar = lv_obj_create(parent);
+    /* With somewhere to stop, the bar rides in a swipe row and the caller is
+     * handed the ROW: it is what has to be sized and positioned, and handing
+     * back the inner panel would leave callers styling something inside a
+     * container they did not know existed. */
+    lv_obj_t *host = parent, *row = NULL;
+    if (s_stop != NULL) {
+        lv_obj_t *front = os_swipe_row_create(parent, stop_cb, NULL, NULL);
+        if (front != NULL) {
+            host = front;
+            row = lv_obj_get_parent(front);
+            s_row = row;
+            lv_obj_add_event_cb(row, row_gone, LV_EVENT_DELETE, NULL);
+            /* The front is opaque by default so a closed row genuinely hides
+             * its trash. Here the bar itself is opaque and fills the front, so
+             * that job is already done -- and leaving the panel visible put a
+             * dark frame around the bar, which the simulator showed plainly.
+             * Stripped to nothing, and the bar below is told to fill it. */
+            lv_obj_set_style_bg_opa(front, LV_OPA_TRANSP, LV_PART_MAIN);
+            lv_obj_set_style_border_width(front, 0, LV_PART_MAIN);
+            lv_obj_set_style_pad_all(front, 0, LV_PART_MAIN);
+            /* The row clips to its own corners, and the trash behind is
+             * square: without matching the bar's radius, red showed along the
+             * edge where the bar curved away from it. */
+            lv_obj_set_style_radius(row, 14, LV_PART_MAIN);
+            lv_obj_set_style_radius(front, 14, LV_PART_MAIN);
+        }
+    }
+
+    lv_obj_t *bar = lv_obj_create(host);
     lv_obj_set_width(bar, LV_PCT(100));
-    lv_obj_set_height(bar, LV_SIZE_CONTENT);
+    /* Inside a swipe row the bar must FILL it, not hug its text: os_swipe
+     * gives its front OS_ROW_MIN as a floor and copies that height onto the
+     * revealed trash, so a shorter bar leaves a red sliver showing along the
+     * bottom of a row that is supposed to look closed. Seen in the simulator,
+     * which is the only reason it was seen at all. */
+    lv_obj_set_height(bar, row ? LV_PCT(100) : LV_SIZE_CONTENT);
     lv_obj_set_style_bg_color(bar, lv_color_hex(0x1f3b63), LV_PART_MAIN);
     lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(bar, 14, LV_PART_MAIN);
@@ -266,7 +328,7 @@ static lv_obj_t *build_bar(lv_obj_t *parent, bool with_steps)
     }
 
     if (with_steps && s_next != NULL) step_button(bar, LV_SYMBOL_NEXT, next_cb);
-    return bar;
+    return row ? row : bar;
 }
 
 lv_obj_t *os_nowplaying_bar(lv_obj_t *parent)      { return build_bar(parent, false); }

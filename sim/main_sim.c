@@ -50,6 +50,7 @@
 #include "os_lock.h"
 #include "os_notify.h"
 #include "os_power.h"
+#include "os_nowplaying.h"
 #include "os_powermenu.h"
 #include "os_store.h"
 #include "os_setup.h"
@@ -498,8 +499,19 @@ static void check_scroll(lv_obj_t *o, const char *where, int depth)
                  * flagged scrollable, so the old check skipped it entirely —
                  * which is why it stayed silent on the very case it was written
                  * for. */
-                printf("E scroll: %s has %d px below the fold and is not scrollable\n",
-                       where, (int)below);
+                /* NAMING THE OBJECT, because "somewhere in this app" is the
+                 * first thing anybody has to work out by hand otherwise. The
+                 * class and the geometry are enough to find it in the source. */
+                /* GEOMETRY, because "somewhere in this app" is the first
+                 * thing anybody has to work out by hand otherwise. Size,
+                 * position and child count are enough to find the object in
+                 * the source. The class name is not available: lv_obj_class_t
+                 * is opaque outside LVGL. */
+                printf("E scroll: %s has %d px below the fold and is not scrollable"
+                       "  [%dx%d @%d,%d, %d children]\n",
+                       where, (int)below, (int)w, (int)h,
+                       (int)lv_obj_get_x(o), (int)lv_obj_get_y(o),
+                       (int)lv_obj_get_child_count(o));
                 s_scroll_stuck++;
             } else {
                 int32_t before = lv_obj_get_scroll_y(o);
@@ -1176,6 +1188,7 @@ int main(int argc, char **argv)
     bool smoke = false, audit = false, shot_wide = false, story = false;
     bool touch = false;   /* --audit-touch: the §9 check on its own */
     const char *shot_app = NULL, *shot_out = NULL, *cmp_ref = NULL;
+    bool lock_notes = false, lock_music = false, lock_pin = false;
     /* One ordered list of gestures: --tap and --drag are applied in the order
      * they appear on the command line. They used to be two separate phases with
      * every drag before every tap, which meant a drag meant for a pushed view
@@ -1196,6 +1209,12 @@ int main(int argc, char **argv)
             shot_out = argv[i + 2];
         }
         if (!strcmp(argv[i], "--landscape")) shot_wide = true;
+        /* The lock screen is only interesting with something ON it. Without
+         * these it photographs an empty clock, which is the one state that
+         * never needed checking. */
+        if (!strcmp(argv[i], "--lock-notes")) lock_notes = true;
+        if (!strcmp(argv[i], "--lock-music")) lock_music = true;
+        if (!strcmp(argv[i], "--lock-pin"))   lock_pin = true;
         /* --panel amoled|tft picks which of the two shipping screens this run
          * is. Set into the environment rather than passed down: board_sim and
          * os_ui_sim both need the answer, and the environment is the one place
@@ -1290,6 +1309,19 @@ int main(int argc, char **argv)
         }
 
         if (!strcmp(shot_app, "lock")) {
+            /* Seeded BEFORE the overlay is rebuilt: os_lock builds its cards
+             * once, at show(), so anything posted afterwards is not on the
+             * screenshot. */
+            if (lock_notes) {
+                os_notify_post_ref("meshtastic", OS_NOTE_INFO, "SFNarrow",
+                                   "LDVN: nos vemos en 10", "c1");
+                os_notify_post_ref("alarms", OS_NOTE_WARN, "07:00",
+                                   "Mañana", "a0");
+            }
+            if (lock_music) os_nowplaying_set("Decode", "Paramore", true);
+            os_lock_set_pin(lock_pin ? "1234" : "");
+            os_lock_unlock();
+            os_lock_lock();
             for (int f = 0; f < 200; f++) { sim_tick(); usleep(2000); }
             os_ui_sim_screenshot(shot_out);
             printf("I shot: lock -> %s\n", shot_out);
