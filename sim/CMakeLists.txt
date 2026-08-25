@@ -232,3 +232,6 @@ target_link_libraries(aether_sim PRIVATE ${SDL2_LIBRARIES} m pthread)
 target_link_directories(aether_sim PRIVATE ${SDL2_LIBRARY_DIRS})
 
 add_dependencies(aether_sim aether_i18n)
+
+# Lets code tell a host build from the firmware -- used by temporary probes.
+target_compile_definitions(aether_sim PRIVATE AETHER_SIM)

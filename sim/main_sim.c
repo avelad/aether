@@ -1254,7 +1254,11 @@ int main(int argc, char **argv)
      * they appear on the command line. They used to be two separate phases with
      * every drag before every tap, which meant a drag meant for a pushed view
      * was applied to the list that was still on screen. */
-    struct { bool drag; int x1, y1, x2, y2, wait; } act[12];
+    /* ZEROED. --tap does not set hold_ms and --drag does not set it either, so
+     * an uninitialised array left taps inheriting whatever was on the stack --
+     * one of them came out as "hold for 0 frames", which is not a press at all
+     * and silently swallowed the action. */
+    struct { bool drag; int x1, y1, x2, y2, wait; int hold_ms; } act[12] = {0};
     int act_n = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) limit = strtol(argv[i + 1], NULL, 10);
@@ -1295,6 +1299,16 @@ int main(int argc, char **argv)
         /* --tap x,y[,waitframes] taps before capturing, so a screenshot can
          * reach a tab or a second-level view instead of only ever the first
          * screen. Repeatable: a GATT walk is a row, a button and a modal. */
+        /* --hold x,y[,ms] presses and KEEPS PRESSING. A tap holds for 80 ms
+         * and LVGL's long-press threshold is 400, so nothing in this harness
+         * could reach a long press at all -- which is most of why the accent
+         * picker was debugged three times on hardware instead of here. */
+        if (!strcmp(argv[i], "--hold") && i + 1 < argc && act_n < 12) {
+            act[act_n].drag = false; act[act_n].hold_ms = 700; act[act_n].wait = 400;
+            sscanf(argv[i + 1], "%d,%d,%d", &act[act_n].x1, &act[act_n].y1,
+                   &act[act_n].hold_ms);
+            act_n++;
+        }
         if (!strcmp(argv[i], "--tap") && i + 1 < argc && act_n < 12) {
             act[act_n].drag = false; act[act_n].wait = 400;
             sscanf(argv[i + 1], "%d,%d,%d",
@@ -1405,8 +1419,15 @@ int main(int argc, char **argv)
                 }
                 os_ui_sim_touch(act[t].x2, act[t].y2, false);
             } else {
+                const int frames = act[t].hold_ms > 0 ? act[t].hold_ms / 2 : 40;
                 os_ui_sim_touch(act[t].x1, act[t].y1, true);
-                for (int f = 0; f < 40; f++) { sim_tick(); usleep(2000); }
+                for (int f = 0; f < frames; f++) {
+                    /* Re-asserted every frame: the read callback samples the
+                     * driver, and a press that is not still being reported is
+                     * a release. */
+                    os_ui_sim_touch(act[t].x1, act[t].y1, true);
+                    sim_tick(); usleep(2000);
+                }
                 os_ui_sim_touch(act[t].x1, act[t].y1, false);
             }
             for (int f = 0; f < act[t].wait; f++) { sim_tick(); usleep(2000); }

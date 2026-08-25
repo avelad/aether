@@ -403,7 +403,22 @@ static inline bool panel_is_hi8561(Driver &d)
  *
  * The grace only ever extends an EXISTING press. It cannot invent one, so a
  * stray edge event on an untouched screen still reports nothing. */
-#define TOUCH_GRACE_MS 70
+/* 30 ms: two missed samples at the 12 ms read period, and no more.
+ *
+ * It was 70, applied to every empty frame, and that delayed a real release
+ * enough that the next key pressed inside the window read as a drag from the
+ * last one -- fast typing lost letters. Narrowing it to only "read failed or
+ * edge event" fixed the typing and broke the accent picker on HARDWARE: a
+ * finger held still there does intermittently produce a clean zero-contact
+ * frame, that was reported as a lift, and LVGL's long-press timer restarted
+ * every time. The simulator cannot show this -- its touch stream is
+ * synthetic and never drops a sample -- which is why it took three rounds on
+ * the device.
+ *
+ * So the grace covers every gap again, and the fix is the LENGTH. 30 ms
+ * bridges a dropped sample or two; two deliberate taps are never that close,
+ * and a release arriving 30 ms late is not something a finger can feel. */
+#define TOUCH_GRACE_MS 30
 
 static bool     s_touch_down;
 static int      s_touch_x, s_touch_y;
@@ -431,20 +446,11 @@ static bool read_touch_point(Touch *touch, int *x, int *y)
         }
     }
 
-    /* A CLEAN "NO CONTACTS" IS A REAL LIFT, and must be reported at once.
-     *
-     * This is the half I got wrong first time round: extending every empty
-     * frame by 70 ms made a release arrive late, so the next key pressed
-     * inside that window looked like a DRAG from the previous one rather than
-     * a new press -- and fast typing lost letters. Exactly what the edge fix
-     * was supposed to help.
-     *
-     * The benefit of the doubt belongs only to the two cases that are genuinely
-     * ambiguous: a read that FAILED, and an edge event that the controller
-     * itself says is a touch it cannot put coordinates on. A frame that
-     * successfully reports zero contacts is not ambiguous at all. */
-    const bool ambiguous = !got || frame.edge_touch;
-    if (ambiguous && s_touch_down &&
+    /* Nothing usable this time -- a failed read, an edge event with no
+     * coordinates, or a frame that momentarily reports nothing at all. On this
+     * hardware all three happen mid-press, and only a press already under way
+     * gets the benefit of the doubt. See TOUCH_GRACE_MS for why it is short. */
+    if (s_touch_down &&
         esp_timer_get_time() - s_touch_last_us < TOUCH_GRACE_MS * 1000) {
         *x = s_touch_x;
         *y = s_touch_y;
