@@ -21,6 +21,14 @@ extern "C" {
 esp_err_t os_ui_init(void);
 
 /* Guard every lv_* call made outside the LVGL task with this lock. */
+/* Stop the auto-rotate poll from touching the IMU.
+ *
+ * The accelerometer is on I2C port 2 (GPIO 20/21) and so is the camera's
+ * SCCB, so a 700 ms poll lands in the middle of esp_video's sensor detection
+ * often enough to matter. The camera app locks rotation while it is open in
+ * any case, so nothing is lost by holding the poll for that time. */
+void os_ui_rotation_poll_pause(bool pause);
+
 void os_ui_lock(void);
 void os_ui_unlock(void);
 

@@ -20,6 +20,7 @@
 #include "board.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -430,6 +431,10 @@ static volatile bool         s_task_done;
 
 static uint8_t s_buf[CHUNK];
 static uint8_t s_stereo[CHUNK * 2];
+/* TEMPORARY probe state -- see the report at the end of play_task(). */
+static int64_t s_probe_read_us, s_probe_read_tot, s_probe_dec_us, s_probe_dec_tot;
+static uint32_t s_probe_frames;
+
 static uint8_t s_mp3in[MP3_IN];
 static short   s_pcm[MP3_PCM];
 
@@ -583,7 +588,11 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
         if (left < MP3_IN / 2) {                    /* top the buffer up */
             memmove(s_mp3in, rp, (size_t)left);
             rp = s_mp3in;
+            const int64_t t_r0 = esp_timer_get_time();
             size_t got = fread(s_mp3in + left, 1, (size_t)(MP3_IN - left), f);
+            const int64_t r_us = esp_timer_get_time() - t_r0;
+            if (r_us > s_probe_read_us) s_probe_read_us = r_us;
+            s_probe_read_tot += r_us;
             left += (int)got;
             if (got == 0 && left == 0) break;       /* end of file */
         }
@@ -595,7 +604,12 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
         consumed += (uint32_t)off;
 
         int before = left;
+        const int64_t t_d0 = esp_timer_get_time();
         int err = MP3Decode(dec, &rp, &left, s_pcm, 0);
+        const int64_t d_us = esp_timer_get_time() - t_d0;
+        if (d_us > s_probe_dec_us) s_probe_dec_us = d_us;
+        s_probe_dec_tot += d_us;
+        s_probe_frames++;
         consumed += (uint32_t)(before - left);
 
         if (err) {
@@ -624,6 +638,18 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
     MP3FreeDecoder(dec);
     fclose(f);
     if (started) board_audio_play_stop();
+
+    /* TEMPORARY, paired with the ring probe in board.cpp. -O2 moved the worst
+     * producer gap only from 51.8 ms to 45.4 ms, so whatever the decode task
+     * is waiting on is not arithmetic. This says whether it is the card or the
+     * codec, which are opposite fixes. */
+    if (s_probe_frames) {
+        ESP_LOGW("music", "probe: %u frames, read max %lld us tot %lld ms, "
+                 "decode max %lld us tot %lld ms",
+                 (unsigned)s_probe_frames,
+                 (long long)s_probe_read_us, (long long)(s_probe_read_tot / 1000),
+                 (long long)s_probe_dec_us,  (long long)(s_probe_dec_tot / 1000));
+    }
 }
 
 /* The track at a position in the play order, or -1. */

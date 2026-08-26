@@ -70,9 +70,14 @@ static void apply_rotation(int deg)
  * content's "up" along the panel's left edge -- the pose you are in after
  * turning the device clockwise. Gravity then lies along the panel's +X, and
  * that is the pose measured at gy=-0.99. */
+static volatile bool s_rot_poll_paused;
+
+void os_ui_rotation_poll_pause(bool pause) { s_rot_poll_paused = pause; }
+
 static void rotation_poll_cb(void *arg)
 {
     (void)arg;
+    if (s_rot_poll_paused) return;
     if (s_rot_mode != -1) return;
     float gx, gy, gz;
     if (!board_read_accel(&gx, &gy, &gz)) return;

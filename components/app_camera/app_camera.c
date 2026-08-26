@@ -31,6 +31,7 @@
 #include "freertos/task.h"
 #include "os_codeinfo.h"
 #include "os_core.h"
+#include "os_ui.h"
 #include "os_power.h"
 #include "os_i18n.h"
 
@@ -86,7 +87,15 @@ static void capture_task(void *arg)
 {
     uint32_t mine = (uint32_t)(uintptr_t)arg;
 
+    /* THE ACCELEROMETER SHARES THE CAMERA'S I2C BUS. Both the ICM20948 and the
+     * camera's SCCB are on port 2, and the auto-rotate poll reads the IMU every
+     * 700 ms -- which lands inside esp_video's sensor detection often enough to
+     * be the difference between detecting the part and reading nonsense out of
+     * it. Rotation is locked while this app is open anyway. */
+    os_ui_rotation_poll_pause(true);
+
     if (!board_camera_start()) {
+        os_ui_rotation_poll_pause(false);
         if (s_epoch == mine) s_cam_failed = true;
         vTaskDelete(NULL);
         return;
@@ -115,6 +124,7 @@ static void capture_task(void *arg)
     }
 
     board_camera_stop();
+    os_ui_rotation_poll_pause(false);
     vTaskDelete(NULL);
 }
 
@@ -259,15 +269,17 @@ static void ui_tick(lv_timer_t *t)
     lv_image_set_src(s_preview, &s_preview_dsc);
     int32_t vw = lv_obj_get_width(lv_obj_get_parent(s_preview));
     int32_t vh = lv_obj_get_height(lv_obj_get_parent(s_preview));
-    /* COVER, NOT CONTAIN. The sensor gives 16:9 and the screen is a tall
-     * portrait rectangle, so fitting the whole frame inside it left a small
-     * letterboxed strip floating in the middle with black above and below --
-     * about a third of the viewport in use. A viewfinder should fill the
-     * viewfinder; the parent clips what hangs over the sides, which is what
-     * every phone camera does with a sensor that does not match the screen. */
+    /* CONTAIN, NOT COVER. This filled the viewport and let the parent clip
+     * the overhang, on the reasoning that a viewfinder should fill the
+     * viewfinder. That is what a phone does, and a phone can afford it because
+     * its sensor and its screen are the same way round. Ours are not: the
+     * sensor is 1280x720 and the panel is 568x1232, so covering threw away
+     * more than half the frame horizontally -- you framed a shot you could not
+     * see. Showing all of it and accepting the letterbox is the lesser cost,
+     * because what is on screen is then what gets saved. */
     uint32_t zx = s_fw ? (uint32_t)(256 * vw) / s_fw : 256;
     uint32_t zy = s_fh ? (uint32_t)(256 * vh) / s_fh : 256;
-    uint32_t z = zx > zy ? zx : zy;
+    uint32_t z = zx < zy ? zx : zy;
     lv_image_set_scale(s_preview, z ? z : 1);
     lv_obj_invalidate(s_preview);
 }

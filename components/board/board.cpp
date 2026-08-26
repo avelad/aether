@@ -953,222 +953,298 @@ extern "C" bool board_eth_reset(void)
 #endif
 }
 
-/* ================== camera (esp_video / V4L2) ==================
- * The LILYGO driver has no camera support, so we drive Espressif's stack
- * ourselves, the same way the official screen_camera example does. */
+/* ====================== camera =========================================
+ *
+ * A step-by-step port of the camera path in Xinyuan-LilyGO/lilygobox-espidf
+ * (TDisplayP4Device::InitializeCameraPreview and the functions it calls).
+ * Written this way deliberately: the previous implementation accumulated one
+ * local fix per symptom -- a fixed settling delay, a full teardown on every
+ * stop, an SCCB probe of our own, a bus scan -- and each of them was a guess
+ * that made the next symptom harder to read. Their firmware brings this
+ * sensor up in under a second, every time, on this exact board. So this
+ * follows their order of operations, their constants, and their retry policy,
+ * and where it deviates the comment says why.
+ *
+ * The shape of it:
+ *
+ *   board_camera_start()      <- InitializeCameraPreview()
+ *     loop until 3000 ms:
+ *       cam_attempt()         <- InitializeCameraPreviewAttempt()
+ *         power on
+ *         cam_wait_sensor_ready()   <- WaitForCameraSensorReady()
+ *         esp_video_init  (ONCE for the life of the firmware)
+ *         open /dev/video0
+ *         on a reopen: G_SENSOR_FMT / S_SENSOR_FMT to rewrite the sensor
+ *         G_FMT / S_FMT, REQBUFS, QUERYBUF, mmap, QBUF, STREAMON
+ *       on failure: tear down, wait, and start again from the rails
+ */
 
-/* esp_video ships a trimmed sys/mman.h that omits this. */
-#ifndef MAP_FAILED
-#define MAP_FAILED ((void *)-1)
+#define CAM_DEVICE              "/dev/video0"
+#define CAM_BUFFERS             2       /* kCameraBufferCount */
+#define CAM_STARTUP_TIMEOUT_MS  3000    /* kCameraStartupTimeoutMs */
+#define CAM_SENSOR_POLL_MS      100     /* kCameraSensorReadyPollIntervalMs */
+#define CAM_POWER_OFF_MS        20      /* kCameraPowerCycleOffDelayMs */
+
+/* Their kCameraSensorI2cAddress, chosen by the same Kconfig that chooses the
+ * power rails, so the two cannot disagree. */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_CAMERA_TYPE_SC2336)
+#  define CAM_SENSOR_ADDR 0x30
+#elif defined(CONFIG_LILYGO_DEVICE_DRIVER_CAMERA_TYPE_OV5645)
+#  define CAM_SENSOR_ADDR 0x3c
+#else
+#  define CAM_SENSOR_ADDR 0x36
 #endif
-
-#define CAM_DEVICE   "/dev/video0"
-#define CAM_BUFFERS  2
 
 static int      s_cam_fd = -1;
 static void    *s_cam_buf[CAM_BUFFERS];
 static size_t   s_cam_len[CAM_BUFFERS];
 static uint32_t s_cam_w, s_cam_h;
 static bool     s_cam_streaming;
-static bool     s_video_inited;   /* esp_video 0.1.2 has no deinit */
+static bool     s_video_up;      /* their camera_preview_.video_system_initialized */
+static esp_cam_sensor_format_t s_sensor_fmt;   /* their camera_preview_.sensor_format */
 
-extern "C" bool board_camera_start(void)
+typedef enum { CAM_OK, CAM_POWER_CYCLE, CAM_STOP } cam_result_t;
+
+/* IsRetryableCameraIoError */
+static bool cam_io_retryable(int e)
 {
-    if (s_cam_fd >= 0) return true;
+    switch (e) {
+    case EAGAIN: case EBUSY: case EIO: case ENODEV:
+    case ENOENT: case ENXIO: case ETIMEDOUT: return true;
+    default: return false;
+    }
+}
 
-    /* THE SCCB BUS ALREADY EXISTS, AND ASKING FOR IT AGAIN FAILED THE WHOLE
-     * PIPELINE. This used to set init_sccb = true and hand esp_video the pins,
-     * so esp_video tried to create I2C master bus port 1 -- which the LILYGO
-     * driver had already created and is using for the IMU, the touch
-     * controller, the gauge and the codec. The board answered
-     * "esp_video_init: failed to initialize I2C master bus port 1", every call,
-     * and the Camera app reported "not available".
-     *
-     * esp_video takes an existing handle for exactly this case. The camera sits
-     * on the driver's "port 2" (GPIO 20/21), which is ESP-IDF I2C port 1 -- the
-     * same bus the ICM20948 is on, so its handle is the one to lend. */
+/* IsRetryableCameraVideoError */
+static bool cam_video_retryable(esp_err_t e)
+{
+    return e == ESP_FAIL || e == ESP_ERR_NOT_FOUND || e == ESP_ERR_TIMEOUT;
+}
+
+/* WaitForCameraSensorReady: poll the sensor's own address until it answers,
+ * rather than waiting out a guessed settling time. One address, because the
+ * Kconfig already decided which part this build is for -- an earlier version
+ * of this scanned the bus and its answers were fiction. */
+static bool cam_wait_sensor_ready(i2c_master_bus_handle_t bus, int64_t deadline_us)
+{
+    unsigned attempt = 0;
+    while (esp_timer_get_time() < deadline_us) {
+        attempt++;
+        const int64_t left_ms = (deadline_us - esp_timer_get_time()) / 1000;
+        const uint32_t to = (uint32_t)(left_ms < CAM_SENSOR_POLL_MS ? left_ms : CAM_SENSOR_POLL_MS);
+        const esp_err_t rc = i2c_master_probe(bus, CAM_SENSOR_ADDR, to ? to : 1);
+        if (rc == ESP_OK) return true;
+        if (rc != ESP_ERR_NOT_FOUND && rc != ESP_ERR_TIMEOUT) {
+            ESP_LOGW(TAG, "camera: SCCB probe of %#04x failed: %s",
+                     CAM_SENSOR_ADDR, esp_err_to_name(rc));
+            return false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    ESP_LOGW(TAG, "camera: %#04x never answered (%u probes)", CAM_SENSOR_ADDR, attempt);
+    return false;
+}
+
+static void cam_release_buffers(void)
+{
+    for (int i = 0; i < CAM_BUFFERS; i++) {
+        if (s_cam_buf[i]) { munmap(s_cam_buf[i], s_cam_len[i]); s_cam_buf[i] = nullptr; }
+        s_cam_len[i] = 0;
+    }
+}
+
+/* InitializeCameraPreviewAttempt */
+static cam_result_t cam_attempt(int64_t deadline_us)
+{
     auto &drv = Driver::GetInstance();
 
-    /* POWER THE SENSOR FIRST. The camera's rails come off the SGM38121, and
-     * the driver has SetCameraPowerEnabled() for exactly this -- which nothing
-     * here had ever called. With the rails down the sensor cannot answer SCCB,
-     * so detection failed with "Get sensor ID failed" on a board where
-     * LILYGO's own firmware shows a picture. The settle is because a sensor
-     * needs its supplies up before it will talk. */
     if (!drv.SetCameraPowerEnabled(true)) {
-        ESP_LOGE(TAG, "camera power rails would not come up");
-        return false;
+        ESP_LOGW(TAG, "camera: power enable failed");
+        return CAM_POWER_CYCLE;
     }
 
-    auto shared_i2c = drv.bus().icm20948_i2c_bus;
-    if (!shared_i2c || shared_i2c->bus_handle() == nullptr) {
-        ESP_LOGE(TAG, "no shared I2C bus for the camera SCCB");
-        return false;
+    /* Their csi_config.sccb_config.i2c_handle is the SGM38121 bus. Every I2C
+     * device on this board is chained off that one handle, so the ICM20948's
+     * is the same bus -- but take it from the same place they do, so there is
+     * nothing to wonder about later. */
+    auto i2c = drv.bus().sgm38121_i2c_bus;
+    if (!i2c || i2c->bus_handle() == nullptr) {
+        ESP_LOGE(TAG, "camera: no I2C bus for the SCCB");
+        return CAM_STOP;
     }
 
-    /* WAIT FOR THE SENSOR TO ANSWER BEFORE ASKING esp_video TO FIND IT.
-     *
-     * A sensor does not respond the instant its rails come up, and
-     * esp_video_init() probes exactly once and gives up -- so a fixed delay is
-     * a guess that is either too short (detection fails) or wasted. LILYGO
-     * poll the sensor's SCCB address for up to three seconds for the same
-     * reason.
-     *
-     * Both addresses are probed because the sensor fitted to this unit has
-     * still not been confirmed, and the answer is worth having in the log: it
-     * separates "the module is not there or not powered" from "it is there and
-     * esp_video cannot drive it", which are completely different problems. */
-    {
-        static const struct { uint16_t addr; const char *name; } SENSORS[] = {
-            {0x36, "OV2710"}, {0x30, "SC2336"},
-        };
-        const uint32_t kTimeoutMs = 3000, kPollMs = 20;
-        uint32_t waited = 0;
-        const char *found = NULL;
-        while (waited < kTimeoutMs && found == NULL) {
-            for (const auto &sn : SENSORS) {
-                if (i2c_master_probe(shared_i2c->bus_handle(), sn.addr, kPollMs) == ESP_OK) {
-                    found = sn.name;
-                    ESP_LOGI(TAG, "camera sensor answered: %s at %#04x after %u ms",
-                             sn.name, sn.addr, (unsigned)waited);
-                    break;
-                }
-            }
-            if (found) break;
-            vTaskDelay(pdMS_TO_TICKS(kPollMs));
-            waited += kPollMs * 2 + kPollMs;   /* two probes plus the delay */
-        }
-        if (found == NULL) {
-            ESP_LOGE(TAG, "no camera sensor on SCCB after %u ms (tried OV2710 %#04x, "
-                          "SC2336 %#04x) — module absent, unpowered, or a different part",
-                     (unsigned)kTimeoutMs, 0x36, 0x30);
-            drv.SetCameraPowerEnabled(false);
-            return false;
-        }
-    }
+    if (!cam_wait_sensor_ready(i2c->bus_handle(), deadline_us)) return CAM_STOP;
 
-    esp_video_init_csi_config_t csi = {};
-    csi.sccb_config.init_sccb = false;
-    csi.sccb_config.i2c_handle = shared_i2c->bus_handle();
-    csi.sccb_config.freq = 100000;   /* its own field since esp_video 2.x */
-    csi.reset_pin = GPIO_NUM_NC;                      /* wired to the rail */
-    csi.pwdn_pin = GPIO_NUM_NC;
-    /* THE DISPLAY ALREADY OWNS THAT LDO. esp_video brings the MIPI-CSI PHY
-     * supply up itself unless told not to, and on this board the MIPI-DSI
-     * panel has had it since boot -- so the sensor was detected
-     * ("ov2710: Detected Camera sensor PID=0x2710") and then the device failed
-     * to open with "csi_video: failed to init LDO". */
-    csi.dont_init_ldo = true;
+    const bool video_was_up = s_video_up;
+    if (!s_video_up) {
+        esp_video_init_csi_config_t csi = {};
+        csi.sccb_config.init_sccb  = false;
+        csi.sccb_config.i2c_handle = i2c->bus_handle();
+        csi.sccb_config.freq       = 100000;
+        csi.reset_pin = GPIO_NUM_NC;
+        csi.pwdn_pin  = GPIO_NUM_NC;
+        /* The MIPI-DSI panel has owned this LDO since boot; letting esp_video
+         * bring it up again fails the open with "csi_video: failed to init
+         * LDO". Their dont_init_ldo is set for the same reason. */
+        csi.dont_init_ldo = true;
 
-    /* ANSWERING ON I2C IS NOT THE SAME AS BEING READY. The sensor ACKs its
-     * address before its register file is up: the same part read back
-     * PID=0x2710 on one boot and PID=0x4810 on the next, with only the high
-     * byte wrong. Give it a moment after it starts answering. */
-    vTaskDelay(pdMS_TO_TICKS(120));
-
-    if (!s_video_inited) {
         esp_video_init_config_t cfg = {};
         cfg.csi = &csi;
-        /* Only the two devices this app uses. The plain esp_video_init()
-         * registers every kind the component was built with. */
-        if (esp_video_init_with_flags(
-                &cfg, ESP_VIDEO_INIT_FLAGS_MIPI_CSI | ESP_VIDEO_INIT_FLAGS_ISP) != ESP_OK) {
-            ESP_LOGE(TAG, "esp_video_init failed");
-            return false;
+        const esp_err_t rc = esp_video_init_with_flags(
+            &cfg, ESP_VIDEO_INIT_FLAGS_MIPI_CSI | ESP_VIDEO_INIT_FLAGS_ISP);
+        if (rc != ESP_OK) {
+            ESP_LOGW(TAG, "camera: esp_video_init failed: %s", esp_err_to_name(rc));
+            return cam_video_retryable(rc) ? CAM_POWER_CYCLE : CAM_STOP;
         }
-        s_video_inited = true;
+        /* Registered once and never taken down again -- see board_camera_stop(). */
+        s_video_up = true;
     }
 
     s_cam_fd = open(CAM_DEVICE, O_RDONLY);
     if (s_cam_fd < 0) {
-        /* THIS IS WHY IT WORKED ONCE AND NEVER AGAIN.
+        const int e = errno;
+        ESP_LOGW(TAG, "camera: open %s failed: %s", CAM_DEVICE, strerror(e));
+        /* UNDO AN INIT THIS ATTEMPT PERFORMED, and only that one.
          *
-         * esp_video_init_with_flags() returns OK even when it failed to detect
-         * the sensor -- it logs "Failed to detect camera sensor" and hands back
-         * success with no device node created. We then set s_video_inited and
-         * every later attempt skipped the init and went straight to an open
-         * that could not possibly work.
+         * esp_video_init_with_flags() returns ESP_OK even when it detected
+         * nothing -- it logs "Failed to detect camera sensor" per driver and
+         * hands back success with no device node. Leaving s_video_up set after
+         * that makes every later attempt skip the init and fail at open, which
+         * is exactly what happened: 86 attempts, all of them "No such file or
+         * directory", none of them ever retrying detection.
          *
-         * Tearing the component back down is what makes a retry mean anything,
-         * and it is what LILYGO do on this same path. */
-        ESP_LOGE(TAG, "open %s failed — no camera device was registered", CAM_DEVICE);
-        esp_video_deinit_with_flags(ESP_VIDEO_INIT_FLAGS_MIPI_CSI |
-                                    ESP_VIDEO_INIT_FLAGS_ISP);
-        s_video_inited = false;
-        drv.SetCameraPowerEnabled(false);
-        return false;
+         * Their code does this and it is not a contradiction of the "register
+         * once" rule -- a registration that never produced a node is not the
+         * one that must be preserved. */
+        if (!video_was_up) {
+            esp_video_deinit_with_flags(ESP_VIDEO_INIT_FLAGS_MIPI_CSI |
+                                        ESP_VIDEO_INIT_FLAGS_ISP);
+            s_video_up = false;
+        }
+        return cam_io_retryable(e) ? CAM_POWER_CYCLE : CAM_STOP;
     }
 
-    /* A REOPENED SENSOR HAS FORGOTTEN EVERYTHING, and this is why the camera
-     * worked exactly once per boot.
-     *
-     * esp_video configures the sensor's registers during esp_video_init(),
-     * which is one-shot -- the component cannot be re-initialised, so the
-     * second open got a sensor that had been powered down and never told
-     * anything since. It opened, it streamed, and the frames were rubbish or
-     * absent.
-     *
-     * LILYGO hit the same wall and their comment says what to do about it:
-     * "after the camera is powered up again, rewrite the sensor's full
-     * register configuration through the component's public interface". The
-     * G/S round trip is that rewrite -- reading the format back and setting it
-     * again makes the driver push the whole configuration down. */
-    /* No reopen path any more: stop() deinitialises the video system, so every
-     * open is a cold one and esp_video configures the sensor from scratch. */
-    /* Ask for RGB565 so the preview can go straight to the panel. */
+    if (video_was_up) {
+        /* "摄像头重新上电后，通过组件公开接口重写传感器的完整寄存器配置" --
+         * after the camera is powered up again, rewrite the sensor's whole
+         * register configuration through the component's public interface.
+         * esp_video only programs the sensor during esp_video_init(), which
+         * now happens once, so without this a reopened sensor streams
+         * whatever survived the power cycle. */
+        if (ioctl(s_cam_fd, VIDIOC_G_SENSOR_FMT, &s_sensor_fmt) != 0 ||
+            ioctl(s_cam_fd, VIDIOC_S_SENSOR_FMT, &s_sensor_fmt) != 0) {
+            const int e = errno;
+            ESP_LOGW(TAG, "camera: sensor format restore failed: %s", strerror(e));
+            return cam_io_retryable(e) ? CAM_POWER_CYCLE : CAM_STOP;
+        }
+    }
+
     struct v4l2_format fmt = {};
     fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-    if (ioctl(s_cam_fd, VIDIOC_G_FMT, &fmt) != 0) { board_camera_stop(); return false; }
-    fmt.fmt.pix.pixelformat = V4L2_PIX_FMT_RGB565;
-    if (ioctl(s_cam_fd, VIDIOC_S_FMT, &fmt) != 0) { board_camera_stop(); return false; }
+    if (ioctl(s_cam_fd, VIDIOC_G_FMT, &fmt) != 0) {
+        const int e = errno;
+        ESP_LOGW(TAG, "camera: VIDIOC_G_FMT failed: %s", strerror(e));
+        return cam_io_retryable(e) ? CAM_POWER_CYCLE : CAM_STOP;
+    }
+    fmt.fmt.pix.pixelformat = V4L2_PIX_FMT_RGB565;   /* straight to the panel */
+    if (ioctl(s_cam_fd, VIDIOC_S_FMT, &fmt) != 0) {
+        const int e = errno;
+        ESP_LOGW(TAG, "camera: VIDIOC_S_FMT failed: %s", strerror(e));
+        return cam_io_retryable(e) ? CAM_POWER_CYCLE : CAM_STOP;
+    }
     s_cam_w = fmt.fmt.pix.width;
     s_cam_h = fmt.fmt.pix.height;
 
     struct v4l2_requestbuffers req = {};
-    req.count = CAM_BUFFERS;
-    req.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    req.count  = CAM_BUFFERS;
+    req.type   = V4L2_BUF_TYPE_VIDEO_CAPTURE;
     req.memory = V4L2_MEMORY_MMAP;
-    if (ioctl(s_cam_fd, VIDIOC_REQBUFS, &req) != 0) { board_camera_stop(); return false; }
+    if (ioctl(s_cam_fd, VIDIOC_REQBUFS, &req) != 0 || req.count < CAM_BUFFERS) {
+        ESP_LOGW(TAG, "camera: VIDIOC_REQBUFS gave %u buffers", (unsigned)req.count);
+        return CAM_STOP;
+    }
 
     for (int i = 0; i < CAM_BUFFERS; i++) {
         struct v4l2_buffer b = {};
         b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
         b.memory = V4L2_MEMORY_MMAP;
         b.index = i;
-        if (ioctl(s_cam_fd, VIDIOC_QUERYBUF, &b) != 0) { board_camera_stop(); return false; }
+        if (ioctl(s_cam_fd, VIDIOC_QUERYBUF, &b) != 0) {
+            ESP_LOGW(TAG, "camera: VIDIOC_QUERYBUF %d failed", i);
+            return CAM_STOP;
+        }
         s_cam_len[i] = b.length;
         s_cam_buf[i] = mmap(nullptr, b.length, PROT_READ | PROT_WRITE, MAP_SHARED,
                             s_cam_fd, b.m.offset);
-        if (s_cam_buf[i] == MAP_FAILED) { s_cam_buf[i] = nullptr; board_camera_stop(); return false; }
-        if (ioctl(s_cam_fd, VIDIOC_QBUF, &b) != 0) { board_camera_stop(); return false; }
+        if (s_cam_buf[i] == MAP_FAILED) {
+            s_cam_buf[i] = nullptr;
+            ESP_LOGW(TAG, "camera: mmap %d failed", i);
+            return CAM_STOP;
+        }
+        if (ioctl(s_cam_fd, VIDIOC_QBUF, &b) != 0) {
+            ESP_LOGW(TAG, "camera: VIDIOC_QBUF %d failed", i);
+            return CAM_STOP;
+        }
     }
 
     int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-    if (ioctl(s_cam_fd, VIDIOC_STREAMON, &type) != 0) { board_camera_stop(); return false; }
+    if (ioctl(s_cam_fd, VIDIOC_STREAMON, &type) != 0) {
+        const int e = errno;
+        ESP_LOGW(TAG, "camera: VIDIOC_STREAMON failed: %s", strerror(e));
+        return cam_io_retryable(e) ? CAM_POWER_CYCLE : CAM_STOP;
+    }
     s_cam_streaming = true;
 
     ESP_LOGI(TAG, "camera streaming %ux%u RGB565", (unsigned)s_cam_w, (unsigned)s_cam_h);
-    return true;
+    return CAM_OK;
+}
+
+/* InitializeCameraPreview: every attempt starts from the rails coming up, and
+ * the whole thing is bounded rather than each step being bounded. A sensor
+ * that sometimes fails its power-on reset is answered by trying again, not by
+ * lengthening a delay. */
+extern "C" bool board_camera_start(void)
+{
+    if (s_cam_fd >= 0) return true;
+
+    const int64_t deadline = esp_timer_get_time() + CAM_STARTUP_TIMEOUT_MS * 1000;
+    unsigned attempt = 0;
+    for (;;) {
+        attempt++;
+        const cam_result_t r = cam_attempt(deadline);
+        if (r == CAM_OK) {
+            if (attempt > 1) ESP_LOGI(TAG, "camera came up on attempt %u", attempt);
+            return true;
+        }
+        board_camera_stop();
+        if (r == CAM_STOP || esp_timer_get_time() >= deadline) break;
+        vTaskDelay(pdMS_TO_TICKS(CAM_POWER_OFF_MS));
+    }
+    ESP_LOGE(TAG, "camera did not come up (%u attempt%s)",
+             attempt, attempt == 1 ? "" : "s");
+    return false;
 }
 
 extern "C" bool board_camera_get(board_frame_t *out)
 {
-    if (s_cam_fd < 0 || !s_cam_streaming || out == nullptr) return false;
+    if (!out || s_cam_fd < 0 || !s_cam_streaming) return false;
+
     struct v4l2_buffer b = {};
     b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
     b.memory = V4L2_MEMORY_MMAP;
     if (ioctl(s_cam_fd, VIDIOC_DQBUF, &b) != 0) return false;
-    out->slot = (int)b.index;
-    out->data = s_cam_buf[b.index];
-    out->len = b.bytesused ? b.bytesused : s_cam_len[b.index];
-    out->width = s_cam_w;
+
+    out->slot   = (int)b.index;
+    out->data   = s_cam_buf[b.index];
+    out->len    = b.bytesused;
+    out->width  = s_cam_w;
     out->height = s_cam_h;
     return true;
 }
 
 extern "C" void board_camera_put(board_frame_t *frame)
 {
-    if (s_cam_fd < 0 || frame == nullptr || frame->slot < 0) return;
+    if (!frame || frame->slot < 0 || s_cam_fd < 0) return;
     struct v4l2_buffer b = {};
     b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
     b.memory = V4L2_MEMORY_MMAP;
@@ -1178,6 +1254,20 @@ extern "C" void board_camera_put(board_frame_t *frame)
     frame->data = nullptr;
 }
 
+/* DeinitializeCameraPreview, minus the one thing it must never do.
+ *
+ * THE VIDEO SYSTEM IS NOT TAKEN DOWN HERE. esp_video registers /dev/video0
+ * with the VFS and cannot register it a second time; their source says so in
+ * as many words --
+ *
+ *   // video0 和 video20 只注册一次，避免组件反初始化后无法重复注册 VFS。
+ *   ("video0 and video20 are registered only once, to avoid being unable to
+ *     re-register the VFS after the component is deinitialised.")
+ *
+ * -- and this used to call esp_video_deinit_with_flags() on every stop, which
+ * is why the camera worked on the first open after a boot and never again.
+ * Bringing a powered-down sensor back is cam_attempt()'s job, through the
+ * sensor-format round trip. */
 extern "C" void board_camera_stop(void)
 {
     if (s_cam_fd >= 0) {
@@ -1186,29 +1276,36 @@ extern "C" void board_camera_stop(void)
             ioctl(s_cam_fd, VIDIOC_STREAMOFF, &type);
             s_cam_streaming = false;
         }
-        for (int i = 0; i < CAM_BUFFERS; i++) {
-            if (s_cam_buf[i]) { munmap(s_cam_buf[i], s_cam_len[i]); s_cam_buf[i] = nullptr; }
-        }
+        cam_release_buffers();
+
+        /* GIVE THE DRIVER ITS BUFFERS BACK BEFORE CLOSING.
+         *
+         * unmapping our side is not the same as releasing the pool: the
+         * driver still holds the allocation, and the next VIDIOC_REQBUFS
+         * meets the previous one. Their teardown says why in one line --
+         *
+         *   // 显式归还驱动缓冲区，避免下次打开预览时残留旧缓冲状态
+         *   ("explicitly return the driver buffers, to avoid stale buffer
+         *     state when the preview is next opened")
+         *
+         * -- and leaving it out is what made the camera work on alternate
+         * opens: one open allocates, the close leaves the pool standing, the
+         * next open trips over it, and that failure frees it in time for the
+         * one after. A count of zero is the release. */
+        struct v4l2_requestbuffers rel = {};
+        rel.count  = 0;
+        rel.type   = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        rel.memory = V4L2_MEMORY_MMAP;
+        if (ioctl(s_cam_fd, VIDIOC_REQBUFS, &rel) != 0)
+            ESP_LOGW(TAG, "camera: buffer release failed: %s", strerror(errno));
+
         close(s_cam_fd);
         s_cam_fd = -1;
-    }
-    /* TEAR THE WHOLE PIPELINE DOWN, NOT JUST THE FILE DESCRIPTOR.
-     *
-     * Restoring a powered-down sensor through the private format ioctls is the
-     * clever answer, and after three attempts it still left the second open
-     * showing the previous preview and the third black. A cold reopen costs
-     * about a second and removes the entire class of "sensor half configured".
-     * esp_video 2.3 can be deinitialised, which is what makes this possible --
-     * the version we started from could not. Correctness first; a second is
-     * cheap to spend. */
-    if (s_video_inited) {
-        esp_video_deinit_with_flags(ESP_VIDEO_INIT_FLAGS_MIPI_CSI |
-                                    ESP_VIDEO_INIT_FLAGS_ISP);
-        s_video_inited = false;
+    } else {
+        cam_release_buffers();
     }
     Driver::GetInstance().SetCameraPowerEnabled(false);
 }
-
 extern "C" bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_t h,
                                          int quality, uint8_t **out, size_t *out_len)
 {

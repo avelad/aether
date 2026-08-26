@@ -18,53 +18,47 @@ CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4=y
 CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
 CONFIG_ESP32P4_REV_MIN_100=y
 
-# THE CAMERA HAD NO SENSOR DRIVER COMPILED IN.
+# EVERY SENSOR DRIVER, AND LET THE RUNTIME PICK -- exactly as LILYGO do.
 #
-# CONFIG_LILYGO_DEVICE_DRIVER_CAMERA_TYPE_OV2710 was set, but that only tells
-# LILYGO's driver what to expect -- the actual sensor drivers live in the
-# esp_cam_sensor component, and every single one of them was off. So
-# esp_video_init() succeeded with nothing to probe with, /dev/video0 was never
-# created, and the Camera app reported "not available" on a board where
-# LILYGO's own firmware shows a picture.
+# This file used to say the opposite, at length: "EXACTLY ONE SENSOR, AND
+# ENABLING A SECOND BREAKS DETECTION... esp_video_init() walks the detect
+# table and returns ESP_FAIL on the FIRST entry that does not answer." That
+# was read out of managed_components/espressif__esp_video, which is an older
+# copy that IS NOT COMPILED -- the build uses the vendored
+# libraries/esp-video-components/esp_video, and its loop does the opposite:
 #
-# EXACTLY ONE SENSOR, AND ENABLING A SECOND BREAKS DETECTION. esp_video_init()
-# walks the detect-function table and returns ESP_FAIL on the FIRST entry that
-# does not answer -- it does not try the next one. Enabling SC2336 as well
-# therefore guaranteed failure: SC2336 sorts first, nothing answers at 0x30,
-# and the loop gave up before ever reaching the sensor that is fitted.
+#     cam_dev = config->sensor_cfg.detect->detect(&cfg);
+#     if (!cam_dev) {
+#         ret = ESP_OK;                <-- not an error
+#         ESP_LOGE(TAG, "Failed to detect camera sensor with address=%x", ...);
+#         goto fail_2;                 <-- cleans up, returns ESP_OK
+#     }
 #
-# Which one is fitted is measured rather than assumed: board_camera_start()
-# probes the SCCB bus before handing over to esp_video, and this unit answers
-# at 0x36 within 60 ms of its rails coming up. That is an OV2710.
+# A sensor that does not answer is skipped and the next one is tried, and
+# s_video_device_inited_flags stops the search once one comes up. The ESP_LOGE
+# is noise. So detection is automatic, one binary covers boards fitted with
+# different parts, and the OV2710 driver being built in costs nothing.
+CONFIG_CAMERA_SC2336=y
 CONFIG_CAMERA_OV2710=y
+CONFIG_CAMERA_OV5645=y
 
-# 1280x720, NOT 1920x1080.
+# THE POWER RAILS ARE A SINGLE COMPILE-TIME CHOICE, and they are not a label:
 #
-# The panel is 568 px wide. A 1080p frame is 4 MB of RGB565 that gets copied
-# three times before anything is drawn -- driver buffer, our preview copy, the
-# shutter's snapshot -- and then handed to the JPEG encoder as another 4 MB
-# input. That is the most expensive configuration the sensor offers, for
-# detail no part of this device can show.
-CONFIG_CAMERA_OV2710_MIPI_RAW10_1280X720_25FPS=y
-# Enabling the format is not the same as selecting it: the list above is a set
-# of menu booleans and this choice is what the sensor actually starts in.
-CONFIG_CAMERA_OV2710_MIPI_DEFAULT_FMT_RAW10_1280X720_25FPS=y
+#   SC2336: AVDD1 1800 mV, AVDD2 2800 mV          -- no DVDD1 at all
+#   OV2710: DVDD1 1500 mV, AVDD1 1800 mV, AVDD2 3000 mV
+#
+# It is OV2710 here, which is what the case says and what LILYGO's own
+# T-Display-P4 page says, and the missing rail explains what the bus shows.
+# Under the SC2336 profile the part answers at 0x36 -- the OV2710 address --
+# and then reads back PID 0xf610 instead of 0x2710, identically on fifteen
+# consecutive power-on attempts. A sensor whose SCCB block acknowledges its
+# address while its register file returns nonsense is a sensor whose analog
+# side is powered and whose digital core is not, and DVDD1 is the digital
+# core supply that the SC2336 profile never switches on.
+CONFIG_LILYGO_DEVICE_DRIVER_CAMERA_TYPE_OV2710=y
 
-# 1080p OFF, not merely unselected. The note above says why we do not want it,
-# but saying nothing left the esp_cam_sensor Kconfig default -- which is on --
-# to register the format anyway. LILYGO disable it explicitly on this board.
-CONFIG_CAMERA_OV2710_MIPI_RAW10_1920X1080_25FPS=n
-
-# THE ISP HAS NOBODY DRIVING IT.
-#
-# The sensor delivers RAW10 and board_camera_start() asks V4L2 for RGB565, so
-# every frame goes through the ISP -- and CONFIG_ESP_VIDEO_ENABLE_ISP is on.
-# What was missing is the controller that runs auto-exposure, auto-gain and
-# auto-white-balance on top of it. Without it the pipeline is configured once
-# at start and never adapts, which is not a fixed picture quality but a
-# pipeline whose correctness depends on the light it happened to start in.
-#
-# LILYGO enable this on the same board with the same sensor. Aligning with the
-# reference configuration is the claim here -- not a diagnosed root cause for
-# the intermittent failure, which still needs a log when it next happens.
+# The ISP still has nobody driving it without this: the sensor delivers RAW10
+# and board_camera_start() asks V4L2 for RGB565, so every frame goes through
+# the ISP, and this is the controller that runs auto-exposure, auto-gain and
+# auto-white-balance on top of it. LILYGO enable it on the same board.
 CONFIG_ESP_VIDEO_ENABLE_ISP_PIPELINE_CONTROLLER=y

@@ -80,7 +80,7 @@ CONFIG_LV_USE_LODEPNG=y
 # a clean build compiles the wrong device (t_glasses_p4_config.h #errors on us).
 CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4=y
 CONFIG_SCREEN_PIXEL_FORMAT_RGB565=y
-CONFIG_CAMERA_TYPE_OV2710=y
+CONFIG_CAMERA_TYPE_SC2336=y
 CONFIG_CAMERA_PIXEL_FORMAT_RGB565=y
 CONFIG_LILYGO_DEVICE_DRIVER_LOG_LEVEL_INFO=y
 CONFIG_LV_USE_SNAPSHOT=y
@@ -117,3 +117,11 @@ CONFIG_LV_DEF_REFR_PERIOD=10
 CONFIG_LV_USE_CLIB_MALLOC=y
 CONFIG_LV_USE_CLIB_STRING=y
 CONFIG_LV_USE_SYSMON=y
+
+# The FreeRTOS timer service task gets 8 KB, as LILYGO give it.
+#
+# 2048 was the IDF default and it overflowed: "Stack protection fault, task
+# Tmr Svc", with the dump showing 1536 bytes of bounds. This was noticed
+# earlier while diffing their config and left alone as "sized for what each
+# project runs" -- which was a guess, and the wrong one.
+CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=8192
