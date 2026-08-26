@@ -122,6 +122,7 @@ void os_ui_set_rotation_mode(int mode)
 }
 
 int os_ui_rotation_mode(void) { return s_rot_mode; }
+int os_ui_rotation_applied(void) { return s_applied_deg; }
 
 bool os_ui_rotation_locked(void) { return s_rot_mode != -1; }
 

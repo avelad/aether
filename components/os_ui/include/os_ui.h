@@ -48,6 +48,12 @@ lv_display_t *os_ui_display(void);
 void os_ui_set_rotation_mode(int mode);
 int  os_ui_rotation_mode(void);
 
+/* The angle the display is ACTUALLY at right now, which is not the same as
+ * the mode: auto resolves to an angle, and an override replaces it. Anything
+ * that has to undo the screen's rotation -- the camera's 2D transform -- must
+ * ask this rather than assume. */
+int  os_ui_rotation_applied(void);
+
 /* Rotation lock for the control center: locked = a fixed angle (not Auto).
  * Toggling locks to the current orientation, or returns to Auto. */
 bool os_ui_rotation_locked(void);

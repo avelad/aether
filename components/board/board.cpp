@@ -23,6 +23,7 @@
 #include "driver/i2c_master.h"
 #include "esp_video_init.h"
 #include "esp_video_ioctl.h"
+#include "driver/ppa.h"
 #include "linux/videodev2.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -978,6 +979,84 @@ extern "C" bool board_eth_reset(void)
  *         G_FMT / S_FMT, REQBUFS, QUERYBUF, mmap, QBUF, STREAMON
  *       on failure: tear down, wait, and start again from the rails
  */
+
+static ppa_client_handle_t s_ppa;
+
+extern "C" bool board_ppa_init(void)
+{
+    if (s_ppa) return true;
+    ppa_client_config_t c = {};
+    c.oper_type = PPA_OPERATION_SRM;
+    c.max_pending_trans_num = 1;
+    if (ppa_register_client(&c, &s_ppa) != ESP_OK) { s_ppa = nullptr; return false; }
+    return true;
+}
+
+extern "C" void board_ppa_deinit(void)
+{
+    if (s_ppa) { ppa_unregister_client(s_ppa); s_ppa = nullptr; }
+}
+
+extern "C" size_t board_ppa_align(void)
+{
+    /* PSRAM output has to clear both cache lines, and this build runs an L2
+     * line of 128 bytes (CONFIG_CACHE_L2_CACHE_LINE_128B). esp_cache_get_
+     * alignment() would say so at run time but lives behind esp_private/,
+     * which is not worth depending on for a number the config already fixes. */
+    return 128;
+}
+
+extern "C" bool board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
+                              void *dst, size_t dst_size, uint32_t dw, uint32_t dh,
+                              int screen_rot_deg)
+{
+    if (!s_ppa || !src || !dst || !sw || !sh || !dw || !dh) return false;
+
+    /* Turning the frame swaps which of its sides has to fit which of the
+     * destination's. */
+    const bool swap = (screen_rot_deg == 90 || screen_rot_deg == 270);
+    const uint32_t rw = swap ? sh : sw;
+    const uint32_t rh = swap ? sw : sh;
+
+    float sx = (float)dw / (float)rw, sy = (float)dh / (float)rh;
+    const float scale = sx < sy ? sx : sy;          /* contain, never crop */
+    uint32_t ow = (uint32_t)(rw * scale + 0.5f), oh = (uint32_t)(rh * scale + 0.5f);
+    if (!ow) ow = 1;
+    if (!oh) oh = 1;
+
+    ppa_srm_oper_config_t op = {};
+    op.in.buffer   = src;
+    op.in.pic_w    = sw;      op.in.pic_h    = sh;
+    op.in.block_w  = sw;      op.in.block_h  = sh;
+    op.in.srm_cm   = PPA_SRM_COLOR_MODE_RGB565;
+    op.out.buffer  = dst;     op.out.buffer_size = dst_size;
+    op.out.pic_w   = dw;      op.out.pic_h   = dh;
+    op.out.block_offset_x = dw > ow ? (dw - ow) / 2 : 0;
+    op.out.block_offset_y = dh > oh ? (dh - oh) / 2 : 0;
+    op.out.srm_cm  = PPA_SRM_COLOR_MODE_RGB565;
+    /* The inverse of the screen angle, which is the mapping LILYGO use. */
+    op.rotation_angle = screen_rot_deg == 90  ? PPA_SRM_ROTATION_ANGLE_270 :
+                        screen_rot_deg == 180 ? PPA_SRM_ROTATION_ANGLE_180 :
+                        screen_rot_deg == 270 ? PPA_SRM_ROTATION_ANGLE_90  :
+                                                PPA_SRM_ROTATION_ANGLE_0;
+    op.scale_x = scale;
+    op.scale_y = scale;
+    op.mode = PPA_TRANS_MODE_BLOCKING;
+    const esp_err_t rc = ppa_do_scale_rotate_mirror(s_ppa, &op);
+    if (rc != ESP_OK) {
+        /* Once, not per frame: a transform that fails fails every time, and
+         * a log line in the preview loop would be its own problem. */
+        static bool told = false;
+        if (!told) {
+            told = true;
+            ESP_LOGW(TAG, "ppa: %s — %ux%u -> %ux%u, scale %.3f, rot %d",
+                     esp_err_to_name(rc), (unsigned)sw, (unsigned)sh,
+                     (unsigned)dw, (unsigned)dh, (double)scale, screen_rot_deg);
+        }
+        return false;
+    }
+    return true;
+}
 
 #define CAM_DEVICE              "/dev/video0"
 #define CAM_BUFFERS             2       /* kCameraBufferCount */

@@ -32,6 +32,7 @@
 #include "os_codeinfo.h"
 #include "os_core.h"
 #include "os_ui.h"
+#include "esp_log.h"
 #include "os_power.h"
 #include "os_i18n.h"
 
@@ -83,6 +84,22 @@ static volatile bool s_cam_failed;
 static void lock(void)   { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
 
+/* The stage's pixel size, measured once the layout is settled. The capture
+ * task needs it and cannot ask LVGL for it. */
+static uint32_t s_out_w = 568, s_out_h = 320;
+static bool s_letterbox_clear = true;
+
+/* TWO BUFFERS, BECAUSE THEY ARE TWO DIFFERENT PICTURES.
+ *
+ * s_frame is the sensor's own frame, and it is what the shutter encodes and
+ * what the QR scanner reads -- full resolution, no letterbox. s_view is the
+ * preview: rotated, scaled and centred by the PPA to the size of the stage.
+ * Collapsing them into one is what made the shutter save a black picture,
+ * because it was handed the transformed buffer at the stage's dimensions. */
+static uint8_t *s_view;
+static size_t   s_view_len;   /* the pixels: out_w * out_h * 2 */
+static size_t   s_view_cap;   /* the allocation, rounded up to the cache line */
+
 static void capture_task(void *arg)
 {
     uint32_t mine = (uint32_t)(uintptr_t)arg;
@@ -105,6 +122,22 @@ static void capture_task(void *arg)
         board_frame_t f;
         if (!board_camera_get(&f)) { vTaskDelay(pdMS_TO_TICKS(10)); continue; }
 
+        /* ROTATED AND SCALED HERE, IN HARDWARE, ON THIS TASK.
+         *
+         * What used to happen was a straight copy, and then lv_image_set_scale()
+         * resampled 1280x720 down to the stage on the LVGL task for every single
+         * frame. Turning the app sideways made the display rotation software
+         * too, and between them the interface stopped answering -- back and
+         * home took seconds, the shutter did nothing, and the preview tore.
+         *
+         * The PPA does rotate, scale and centre in one pass, which is what
+         * LILYGO put their preview through. The result already matches the
+         * stage, so LVGL draws it 1:1. */
+        const size_t need = (size_t)s_out_w * s_out_h * 2;
+        /* The angle the display is at, asked rather than assumed -- the
+         * rotation setting is the user's and can change under us. */
+        const int rot = os_ui_rotation_applied();
+
         lock();
         if (s_frame == NULL || s_flen != f.len) {
             free(s_frame);
@@ -112,11 +145,32 @@ static void capture_task(void *arg)
             if (!s_frame) s_frame = heap_caps_malloc(f.len, MALLOC_CAP_DEFAULT);
             s_flen = s_frame ? f.len : 0;
         }
+        if (s_view == NULL || s_view_len != need) {
+            free(s_view);
+            /* BOTH THE ADDRESS AND THE SIZE HAVE TO CLEAR THE CACHE LINE.
+             * Rounding the allocation up and then handing the PPA the
+             * unrounded length is what it rejected, every frame:
+             * "out.buffer addr or out.buffer_size not aligned to cache line
+             * size". 1013x497x2 is 1006922, which 128 does not divide. */
+            const size_t align = board_ppa_align();
+            const size_t cap = (need + align - 1) / align * align;
+            s_view = heap_caps_aligned_calloc(align, 1, cap, MALLOC_CAP_SPIRAM);
+            s_view_len = s_view ? need : 0;
+            s_view_cap = s_view ? cap : 0;
+            s_letterbox_clear = true;
+        }
         if (s_frame) {
-            memcpy(s_frame, f.data, f.len);   /* copy, then hand the buffer back */
+            memcpy(s_frame, f.data, f.len);   /* the shutter's and scanner's copy */
             s_fw = f.width;
             s_fh = f.height;
-            s_frame_new = true;
+        }
+        if (s_view) {
+            /* Only when the margins are new: the transform writes the picture,
+             * not the bars around it. */
+            if (s_letterbox_clear) { memset(s_view, 0, s_view_cap); s_letterbox_clear = false; }
+            if (board_ppa_fit(f.data, f.width, f.height, s_view, s_view_cap,
+                              s_out_w, s_out_h, rot))
+                s_frame_new = true;
         }
         unlock();
 
@@ -253,34 +307,26 @@ static void ui_tick(lv_timer_t *t)
 
     lock();
     s_frame_new = false;
-    bool have = (s_frame != NULL && s_fw && s_fh);
+    /* The PREVIEW buffer, already the size of the stage. s_frame is the
+     * sensor's frame and belongs to the shutter and the scanner. */
+    bool have = (s_view != NULL && s_out_w && s_out_h);
     if (have) {
         s_preview_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
         s_preview_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
-        s_preview_dsc.header.w = (uint16_t)s_fw;
-        s_preview_dsc.header.h = (uint16_t)s_fh;
-        s_preview_dsc.header.stride = s_fw * 2;
-        s_preview_dsc.data = s_frame;
-        s_preview_dsc.data_size = s_flen;
+        s_preview_dsc.header.w = (uint16_t)s_out_w;
+        s_preview_dsc.header.h = (uint16_t)s_out_h;
+        s_preview_dsc.header.stride = s_out_w * 2;
+        s_preview_dsc.data = s_view;
+        s_preview_dsc.data_size = s_view_len;
     }
     unlock();
     if (!have) return;
 
     lv_image_set_src(s_preview, &s_preview_dsc);
-    int32_t vw = lv_obj_get_width(lv_obj_get_parent(s_preview));
-    int32_t vh = lv_obj_get_height(lv_obj_get_parent(s_preview));
-    /* CONTAIN, NOT COVER. This filled the viewport and let the parent clip
-     * the overhang, on the reasoning that a viewfinder should fill the
-     * viewfinder. That is what a phone does, and a phone can afford it because
-     * its sensor and its screen are the same way round. Ours are not: the
-     * sensor is 1280x720 and the panel is 568x1232, so covering threw away
-     * more than half the frame horizontally -- you framed a shot you could not
-     * see. Showing all of it and accepting the letterbox is the lesser cost,
-     * because what is on screen is then what gets saved. */
-    uint32_t zx = s_fw ? (uint32_t)(256 * vw) / s_fw : 256;
-    uint32_t zy = s_fh ? (uint32_t)(256 * vh) / s_fh : 256;
-    uint32_t z = zx < zy ? zx : zy;
-    lv_image_set_scale(s_preview, z ? z : 1);
+    /* DRAWN 1:1. The PPA already fitted it to the stage, so asking LVGL to
+     * scale as well would put the software resampler back in the UI task --
+     * which is the thing that made the interface stop answering. */
+    lv_image_set_scale(s_preview, 256);
     lv_obj_invalidate(s_preview);
 }
 
@@ -375,7 +421,7 @@ static void on_create(lv_obj_t *root)
      * The override does not touch the stored preference, and the app already
      * held rotation still while it was open, so this only changes which angle
      * it is held at. */
-    os_ui_rotation_override(90);
+    os_ui_rotation_override(270);
 
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
@@ -465,6 +511,23 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_border_width(spacer, 0, LV_PART_MAIN);
     lv_obj_remove_flag(spacer, LV_OBJ_FLAG_CLICKABLE);
 
+    /* MEASURE THE STAGE BEFORE THE CAPTURE TASK EXISTS. It sizes the buffer
+     * the PPA writes into, and the task cannot ask LVGL anything. The layout
+     * has to be forced: sizes are not final until a refresh has run. */
+    lv_obj_update_layout(root);
+    const int32_t stage_w = lv_obj_get_width(stage);
+    const int32_t stage_h = lv_obj_get_height(stage);
+    if (stage_w > 1 && stage_h > 1) {
+        /* Even, because the 2D engine works in pixel pairs and a stage is as
+         * likely to measure 1013 as 1012. One pixel of stage is not worth a
+         * transform that refuses to run. */
+        s_out_w = (uint32_t)(stage_w & ~1);
+        s_out_h = (uint32_t)(stage_h & ~1);
+    }
+    s_letterbox_clear = true;
+    if (!board_ppa_init())
+        ESP_LOGW("camera", "no PPA client; the preview will not be transformed");
+
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
     s_cam_failed = false;
 
@@ -492,6 +555,7 @@ static void on_destroy(void)
 {
     os_power_wake_unlock();
     os_ui_rotation_override_clear();   /* back to the user's own preference */
+    board_ppa_deinit();
     if (s_ui_timer) { lv_timer_delete(s_ui_timer); s_ui_timer = NULL; }
 
     /* Both tasks retire on the next turn of their loops. Nothing waits for them
@@ -500,6 +564,9 @@ static void on_destroy(void)
     s_epoch++;
 
     lock();
+    free(s_view);
+    s_view = NULL;
+    s_view_len = s_view_cap = 0;
     free(s_frame);
     s_frame = NULL;
     s_flen = 0;

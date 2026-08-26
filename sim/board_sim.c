@@ -301,6 +301,21 @@ size_t board_gps_read(char *buf, size_t cap)
  * On a Mac it is the real one, through AVFoundation in camera_sim.m. Anywhere
  * else these stand and the viewfinder stays blank, which is what it always did:
  * better an empty viewfinder than a fake photo. */
+/* The PPA is an ESP32-P4 2D engine; the simulator has no equivalent and the
+ * preview path checks the return, so this simply declines and the frame is
+ * left untransformed. */
+bool   board_ppa_init(void) { return false; }
+void   board_ppa_deinit(void) {}
+size_t board_ppa_align(void) { return 128; }
+bool   board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
+                     void *dst, size_t dst_size, uint32_t dw, uint32_t dh,
+                     int screen_rot_deg)
+{
+    (void)src; (void)sw; (void)sh; (void)dst; (void)dst_size;
+    (void)dw; (void)dh; (void)screen_rot_deg;
+    return false;
+}
+
 #ifndef __APPLE__
 bool board_camera_start(void) { return false; }
 bool board_camera_get(board_frame_t *out) { (void)out; return false; }
