@@ -13,5 +13,12 @@ idf_component_register(
 #
 # Only the printf helpers are affected, and nothing here calls them. The
 # encoders and decoders we actually use are untouched.
+#
+# stringop-truncation joins it for the same reason, and only appears at -O2:
+# GCC can see the string lengths once it inlines. The three sites it flags copy
+# exactly 20, 23 and 20 bytes into fields of the same size, which is what ASTM
+# F3411 asks for -- those are fixed-width ASCII fields that are NOT terminated,
+# and a NUL in the last byte would be a protocol error, not a fix.
 set_source_files_properties(libopendroneid/opendroneid.c
-    PROPERTIES COMPILE_OPTIONS "-Wno-error=format;-Wno-format")
+    PROPERTIES COMPILE_OPTIONS
+    "-Wno-error=format;-Wno-format;-Wno-error=stringop-truncation;-Wno-stringop-truncation")

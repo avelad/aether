@@ -347,8 +347,15 @@ bool vcard_bday_set(vcard_t *c, int year, int month, int day)
     if (!c) return false;
     if (month == 0 || day == 0) { c->bday[0] = '\0'; return true; }
     if (!date_ok(year, month, day)) return false;
-    if (year) snprintf(c->bday, sizeof c->bday, "%04d-%02d-%02d", year, month, day);
-    else      snprintf(c->bday, sizeof c->bday, "--%02d-%02d", month, day);
+    /* date_ok() has already bounded these, but that is a fact about another
+     * function and the compiler cannot carry it here: it has to assume an int
+     * needs eleven characters, and the field holds ten. The remainders change
+     * nothing at run time and say the same thing in a form GCC can check. */
+    const unsigned yr = (unsigned)year  % 10000u;
+    const unsigned mo = (unsigned)month % 100u;
+    const unsigned dy = (unsigned)day   % 100u;
+    if (year) snprintf(c->bday, sizeof c->bday, "%04u-%02u-%02u", yr, mo, dy);
+    else      snprintf(c->bday, sizeof c->bday, "--%02u-%02u", mo, dy);
     return true;
 }
 

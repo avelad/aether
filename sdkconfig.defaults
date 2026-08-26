@@ -94,3 +94,26 @@ CONFIG_LV_USE_SNAPSHOT=y
 # ESP_ERROR_CHECK, so the device aborted and rebooted forever the first time
 # the camera pipeline came up before the network stack.
 CONFIG_VFS_MAX_COUNT=16
+
+# -O2, not -Og. Nothing ever chose the debug level: it was the IDF default
+# falling through, and it made the MP3 decoder miss real time -- 29 ms of work
+# for a 24 ms frame, so the I2S ring sat empty and the gaps came out as a
+# metallic buzz. It slows the whole UI for the same reason.
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# LVGL: refresh at 10 ms, and use the C library for strings and allocation.
+#
+# Nothing chose 33 ms -- it is the LVGL Kconfig default, and it caps the whole
+# interface at 30 fps, so a touch can wait a frame and a drag moves in 33 ms
+# steps. That is the "everything feels slow" this has been described as, and
+# LILYGO run 10 on the same panel.
+#
+# 10 ms exposed a real bug of ours rather than causing one: os_input_init()
+# built the keyboard from the main task with the LVGL task already running and
+# no lock, and a layout pass landing inside lv_buttonmatrix_set_map() -- after
+# it fills the button areas, before it stores the map -- re-entered update_map()
+# with map_p still NULL. That is fixed at the source; see os_input.c.
+CONFIG_LV_DEF_REFR_PERIOD=10
+CONFIG_LV_USE_CLIB_MALLOC=y
+CONFIG_LV_USE_CLIB_STRING=y
+CONFIG_LV_USE_SYSMON=y

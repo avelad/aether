@@ -49,3 +49,22 @@ CONFIG_CAMERA_OV2710_MIPI_RAW10_1280X720_25FPS=y
 # Enabling the format is not the same as selecting it: the list above is a set
 # of menu booleans and this choice is what the sensor actually starts in.
 CONFIG_CAMERA_OV2710_MIPI_DEFAULT_FMT_RAW10_1280X720_25FPS=y
+
+# 1080p OFF, not merely unselected. The note above says why we do not want it,
+# but saying nothing left the esp_cam_sensor Kconfig default -- which is on --
+# to register the format anyway. LILYGO disable it explicitly on this board.
+CONFIG_CAMERA_OV2710_MIPI_RAW10_1920X1080_25FPS=n
+
+# THE ISP HAS NOBODY DRIVING IT.
+#
+# The sensor delivers RAW10 and board_camera_start() asks V4L2 for RGB565, so
+# every frame goes through the ISP -- and CONFIG_ESP_VIDEO_ENABLE_ISP is on.
+# What was missing is the controller that runs auto-exposure, auto-gain and
+# auto-white-balance on top of it. Without it the pipeline is configured once
+# at start and never adapts, which is not a fixed picture quality but a
+# pipeline whose correctness depends on the light it happened to start in.
+#
+# LILYGO enable this on the same board with the same sensor. Aligning with the
+# reference configuration is the claim here -- not a diagnosed root cause for
+# the intermittent failure, which still needs a log when it next happens.
+CONFIG_ESP_VIDEO_ENABLE_ISP_PIPELINE_CONTROLLER=y

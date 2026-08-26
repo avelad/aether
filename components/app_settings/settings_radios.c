@@ -805,7 +805,11 @@ static void mesh_name_cb(lv_event_t *e)
 
     const size_t n = sn ? strlen(sn) : 0;
     if (n >= 2) {
-        snprintf(s_mesh_cfg.short_name, sizeof s_mesh_cfg.short_name, "%s", sn);
+        /* Truncation is the point -- a Meshtastic short name is four bytes --
+         * so the cap is written down rather than left to snprintf's return
+         * value, which nothing here reads. */
+        snprintf(s_mesh_cfg.short_name, sizeof s_mesh_cfg.short_name, "%.*s",
+                 (int)(sizeof s_mesh_cfg.short_name - 1), sn);
         lv_label_set_text(s_mesh_name_note, settings_d(D_MESH_NAME_NOTE));
         lv_obj_set_style_text_color(s_mesh_name_note, lv_color_hex(0x7d8590),
                                     LV_PART_MAIN);

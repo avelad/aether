@@ -7,6 +7,7 @@
 #include "emoji.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_ui.h"
 
 /* The keyboard is sized as a fraction of the screen, not a constant: rotating
  * to landscape leaves only ~464 px of content, where a fixed 420 px keyboard
@@ -624,6 +625,30 @@ void os_input_init(void)
 {
     if (s_keyboard != NULL) return;
 
+    /* THE LVGL TASK IS ALREADY RUNNING WHEN THIS IS CALLED.
+     *
+     * app_main() calls this after os_ui_init(), which creates the LVGL task
+     * before it returns, and os_core calls it later still -- so every lv_*
+     * call below races lv_timer_handler(). The header says to guard them and
+     * this file did not, anywhere.
+     *
+     * It crashed exactly where the race predicts. lv_buttonmatrix_set_map()
+     * fills the button areas BEFORE it stores the map:
+     *
+     *     allocate_button_areas_and_controls(obj, map);
+     *     btnm->map_p = map;
+     *
+     * A layout pass landing between those two lines re-enters update_map()
+     * with map_p still NULL and loads through it. That is the boot loop --
+     * "Load access fault, MTVAL 0x0, update_map at lv_buttonmatrix.c:1044".
+     *
+     * The window was always there. It only became certain when the refresh
+     * period dropped from 33 ms to 10 ms and started sampling three times as
+     * often; at 33 ms it was rare enough to look like nothing.
+     *
+     * The lock is recursive, so callers already on the LVGL task pay nothing. */
+    os_ui_lock();
+
     s_keyboard = lv_keyboard_create(lv_layer_top());
     lv_obj_set_size(s_keyboard, LV_PCT(100), kb_height());
     lv_obj_align(s_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
@@ -636,29 +661,39 @@ void os_input_init(void)
     build_emoji_map();
     apply_language_map(os_i18n_lang());
     lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_NUMBER, map_num, ctrl_num);
+
+    os_ui_unlock();
 }
 
 void os_input_bind(lv_obj_t *textarea)
 {
     if (textarea == NULL) return;
+    os_ui_lock();
     lv_obj_add_event_cb(textarea, textarea_event, LV_EVENT_ALL, NULL);
+    os_ui_unlock();
 }
 
 void os_input_hide(void)
 {
     /* A multiline field has no "done" key -- the bottom-right one types a
      * newline -- so the app needs a way to put the keyboard away. */
+    os_ui_lock();
     show_kb(false);
+    os_ui_unlock();
 }
 
 void os_input_bind_multiline(lv_obj_t *textarea)
 {
     if (textarea == NULL) return;
+    os_ui_lock();
     lv_obj_add_event_cb(textarea, textarea_event_multi, LV_EVENT_ALL, NULL);
+    os_ui_unlock();
 }
 
 void os_input_bind_number(lv_obj_t *textarea)
 {
     if (textarea == NULL) return;
+    os_ui_lock();
     lv_obj_add_event_cb(textarea, textarea_event_num, LV_EVENT_ALL, NULL);
+    os_ui_unlock();
 }

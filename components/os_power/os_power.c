@@ -242,7 +242,16 @@ void os_power_wake_unlock(void)
      * screen that was already ten minutes idle and went dark immediately. The
      * user's timeout is meant to start counting when they stop looking at the
      * thing that was holding it. */
-    if (s_wake_locks == 0) lv_display_trigger_activity(os_ui_display());
+    if (s_wake_locks == 0) {
+        /* Guarded like every other lv_* call here, and unlike this one, which
+         * was the single exception in the file -- os_power_wake() three lines
+         * below makes the identical call under the lock. A wake lock is
+         * released wherever the holder finishes, and the recorder and the
+         * stopwatch release theirs off the LVGL task. */
+        os_ui_lock();
+        lv_display_trigger_activity(os_ui_display());
+        os_ui_unlock();
+    }
 }
 
 void os_power_wake(void)
