@@ -123,6 +123,11 @@ static void scan_start_dir(void)
 /* --- image loading --- */
 
 static uint8_t       *s_buf;
+/* The decoded photo fitted to the stage by the 2D engine and drawn 1:1. Kept
+ * across images; only reallocated when the stage changes size. */
+static uint32_t       s_full_w, s_full_h;   /* the decoded picture's own size */
+static uint8_t       *s_fit;
+static size_t         s_fit_cap;
 static lv_image_dsc_t s_dsc;
 
 /* What the picture on screen holds, refreshed whenever the picture changes. */
@@ -164,6 +169,8 @@ static void free_image(void)
 {
     s_ncodes = 0;
     if (s_buf) { free(s_buf); s_buf = NULL; }
+    /* s_fit is not freed here: it is sized by the stage, not by the picture,
+     * and the next image wants the same one. It goes with the app. */
     memset(&s_dsc, 0, sizeof(s_dsc));
 }
 
@@ -229,6 +236,8 @@ static bool load_image(int idx)
         s_dsc.header.stride = dw * 2;
         s_dsc.data = s_buf;
         s_dsc.data_size = (uint32_t)px_len;
+        s_full_w = dw;
+        s_full_h = dh;
         return true;
     }
 
@@ -282,12 +291,47 @@ static void code_btn_cb(lv_event_t *e)
     if (s_ncodes > 0) os_codeinfo_show(s_codes[0].text);
 }
 
+/* Small enough to finish, big enough to read. See the camera's scan task: the
+ * decoder handed a full frame never returns at all -- the task watchdog fired
+ * with "CPU 1: cam_scan" holding the core past five seconds -- so nothing was
+ * ever decoded, in either app. */
+#define GAL_SCAN_W 360
+#define GAL_SCAN_H 640
+
+static uint8_t *s_scan;
+static size_t   s_scan_cap;
+
 static void scan_for_codes(void)
 {
     s_ncodes = 0;
     if (!s_buf || s_dsc.header.cf != LV_COLOR_FORMAT_RGB565) return;
-    s_ncodes = codes_scan_rgb565(s_buf, s_dsc.header.w, s_dsc.header.h,
-                                 s_dsc.header.stride, s_codes, 4);
+
+    /* THE DIMENSIONS AND THE BUFFER HAVE TO BE THE SAME PICTURE.
+     *
+     * This read s_buf -- the whole decoded bitmap -- using s_dsc's width,
+     * height and stride, which stopped being the same thing the moment the
+     * viewer started fitting the image to the stage. A 548x932 walk over a
+     * 1280x720 buffer runs off the end of it, which is what crashed the viewer
+     * when a photo was opened from the camera. */
+    const uint32_t sw = s_full_w, sh = s_full_h;
+    if (!sw || !sh) return;
+
+    const size_t need = (size_t)GAL_SCAN_W * GAL_SCAN_H * 2;
+    const size_t align = board_ppa_align();
+    const size_t want = (need + align - 1) / align * align;
+    if (s_scan == NULL || s_scan_cap != want) {
+        free(s_scan);
+        s_scan = heap_caps_aligned_calloc(align, 1, want, MALLOC_CAP_SPIRAM);
+        s_scan_cap = s_scan ? want : 0;
+    }
+    if (!s_scan || !board_ppa_init()) return;
+    memset(s_scan, 0, s_scan_cap);
+    if (!board_ppa_fit(s_buf, sw, sh, s_scan, s_scan_cap,
+                       GAL_SCAN_W, GAL_SCAN_H, 0))
+        return;
+
+    s_ncodes = codes_scan_rgb565(s_scan, GAL_SCAN_W, GAL_SCAN_H,
+                                 GAL_SCAN_W * 2, s_codes, 4);
 }
 
 static void refresh_code_btn(void)
@@ -314,11 +358,52 @@ static void show_index(int idx)
         lv_obj_update_layout(stage);
         int32_t vw = lv_obj_get_width(stage);
         int32_t vh = lv_obj_get_height(stage);
-        uint32_t zx = s_dsc.header.w ? (uint32_t)(256 * vw) / s_dsc.header.w : 256;
-        uint32_t zy = s_dsc.header.h ? (uint32_t)(256 * vh) / s_dsc.header.h : 256;
-        uint32_t z = zx < zy ? zx : zy;
-        if (z > 256) z = 256;                 /* never upscale past 1:1 */
-        lv_image_set_scale(s_img, z ? z : 1);
+
+        /* FIT IT ONCE, IN HARDWARE, AND THEN DRAW IT 1:1.
+         *
+         * lv_image_set_scale() leaves the resampling to the LVGL task, which
+         * redoes it for every redraw of a 1280x720 bitmap. That is what made
+         * opening a photo crawl and flash -- the same fault the camera preview
+         * had before the PPA, and it looks the same from the outside.
+         *
+         * The scale is only ever down: a photo smaller than the stage is left
+         * alone, which is what the old `z > 256` guard said. */
+        bool fitted = false;
+        if ((int32_t)s_dsc.header.w > vw || (int32_t)s_dsc.header.h > vh) {
+            const uint32_t ow = (uint32_t)(vw & ~1), oh = (uint32_t)(vh & ~1);
+            const size_t need = (size_t)ow * oh * 2;
+            const size_t align = board_ppa_align();
+            const size_t cap = (need + align - 1) / align * align;
+            if (ow > 1 && oh > 1 && board_ppa_init()) {
+                if (s_fit == NULL || s_fit_cap != cap) {
+                    free(s_fit);
+                    s_fit = heap_caps_aligned_calloc(align, 1, cap, MALLOC_CAP_SPIRAM);
+                    s_fit_cap = s_fit ? cap : 0;
+                }
+                if (s_fit) {
+                    memset(s_fit, 0, s_fit_cap);       /* the letterbox */
+                    if (board_ppa_fit(s_buf, s_dsc.header.w, s_dsc.header.h,
+                                      s_fit, s_fit_cap, ow, oh, 0)) {
+                        s_dsc.header.w = (uint16_t)ow;
+                        s_dsc.header.h = (uint16_t)oh;
+                        s_dsc.header.stride = ow * 2;
+                        s_dsc.data = s_fit;
+                        s_dsc.data_size = (uint32_t)need;
+                        lv_image_set_src(s_img, &s_dsc);
+                        lv_image_set_scale(s_img, 256);
+                        fitted = true;
+                    }
+                }
+            }
+        }
+        if (!fitted) {
+            /* No 2D engine, or it declined: the software path, unchanged. */
+            uint32_t zx = s_dsc.header.w ? (uint32_t)(256 * vw) / s_dsc.header.w : 256;
+            uint32_t zy = s_dsc.header.h ? (uint32_t)(256 * vh) / s_dsc.header.h : 256;
+            uint32_t z = zx < zy ? zx : zy;
+            if (z > 256) z = 256;                 /* never upscale past 1:1 */
+            lv_image_set_scale(s_img, z ? z : 1);
+        }
         lv_obj_remove_flag(s_img, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(s_fail, LV_OBJ_FLAG_HIDDEN);
         scan_for_codes();

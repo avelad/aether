@@ -86,6 +86,12 @@ static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
 
 /* The stage's pixel size, measured once the layout is settled. The capture
  * task needs it and cannot ask LVGL for it. */
+/* The camera module sits a quarter turn out from the panel, and it is the
+ * turn that puts the picture the right way up -- 90 fills the stage exactly
+ * as well and lands it upside down along the other axis. Both give a portrait
+ * buffer, so only the direction was ever in question. */
+#define CAM_MOUNT_TURN 270
+
 static uint32_t s_out_w = 568, s_out_h = 320;
 static bool s_letterbox_clear = true;
 
@@ -133,12 +139,21 @@ static void capture_task(void *arg)
          * The PPA does rotate, scale and centre in one pass, which is what
          * LILYGO put their preview through. The result already matches the
          * stage, so LVGL draws it 1:1. */
-        const size_t need = (size_t)s_out_w * s_out_h * 2;
-        /* The angle the display is at, asked rather than assumed -- the
-         * rotation setting is the user's and can change under us. */
-        const int rot = os_ui_rotation_applied();
+        /* A QUARTER TURN, ALWAYS, AND IT IS NOT THE SCREEN'S ANGLE.
+         *
+         * This passed os_ui_rotation_applied() on the theory that the display
+         * rotation turns what is drawn, so the frame had to be turned back.
+         * It does not: LVGL renders into a canvas of the rotated shape, so
+         * what a buffer holds is what the eye sees, whichever way the display
+         * is set. The only turn needed is the fixed one between the camera
+         * module and the panel, and 90 is the value that came out upright on
+         * the device. */
+        const int rot = CAM_MOUNT_TURN;
 
         lock();
+        /* Read under the lock: ui_tick() writes these when the stage resizes. */
+        const uint32_t out_w = s_out_w, out_h = s_out_h;
+        const size_t need = (size_t)out_w * out_h * 2;
         if (s_frame == NULL || s_flen != f.len) {
             free(s_frame);
             s_frame = heap_caps_malloc(f.len, MALLOC_CAP_SPIRAM);
@@ -169,7 +184,7 @@ static void capture_task(void *arg)
              * not the bars around it. */
             if (s_letterbox_clear) { memset(s_view, 0, s_view_cap); s_letterbox_clear = false; }
             if (board_ppa_fit(f.data, f.width, f.height, s_view, s_view_cap,
-                              s_out_w, s_out_h, rot))
+                              out_w, out_h, rot))
                 s_frame_new = true;
         }
         unlock();
@@ -193,6 +208,22 @@ static char     s_code[CODES_MAX_TEXT];
 static bool     s_have_code;
 static int      s_misses;
 
+/* SCAN A SMALL FRAME, NOT THE SENSOR'S.
+ *
+ * This handed the decoder the full 1280x720 -- 921,600 pixels -- and it never
+ * finished one. The task watchdog said so plainly: "Task watchdog got
+ * triggered... IDLE1 (CPU 1)" with "CPU 1: cam_scan" holding the core for over
+ * five seconds at a time. Nothing was ever decoded because nothing was ever
+ * decoded to the end, which is why a phone read the same code instantly and
+ * this did not.
+ *
+ * 360x640 is 230,400 pixels, a quarter of the work, and a QR filling a useful
+ * part of the frame still has several pixels per module at that size. The 2D
+ * engine produces it for nothing on the way past, and it comes out the right
+ * way up, which the sensor's own frame is not. */
+#define SCAN_W 360
+#define SCAN_H 640
+
 static void scan_task(void *arg)
 {
     uint32_t mine = (uint32_t)(uintptr_t)arg;
@@ -207,14 +238,19 @@ static void scan_task(void *arg)
          * overwrites it thirty times a second, and a scan reading a buffer
          * being rewritten under it would see half of two frames. */
         lock();
-        if (s_frame && s_flen) {
-            if (cap < s_flen) {
+        if (s_frame && s_flen && s_fw && s_fh) {
+            const size_t need = (size_t)SCAN_W * SCAN_H * 2;
+            const size_t align = board_ppa_align();
+            const size_t want = (need + align - 1) / align * align;
+            if (cap != want) {
                 free(buf);
-                buf = heap_caps_malloc(s_flen, MALLOC_CAP_SPIRAM);
-                if (!buf) buf = heap_caps_malloc(s_flen, MALLOC_CAP_DEFAULT);
-                cap = buf ? s_flen : 0;
+                buf = heap_caps_aligned_calloc(align, 1, want, MALLOC_CAP_SPIRAM);
+                cap = buf ? want : 0;
             }
-            if (buf) { memcpy(buf, s_frame, s_flen); w = s_fw; h = s_fh; len = s_flen; }
+            if (buf && board_ppa_fit(s_frame, s_fw, s_fh, buf, cap,
+                                     SCAN_W, SCAN_H, CAM_MOUNT_TURN)) {
+                w = SCAN_W; h = SCAN_H; len = need;
+            }
         }
         unlock();
 
@@ -222,6 +258,15 @@ static void scan_task(void *arg)
 
         codes_result_t r;
         int n = codes_scan_rgb565(buf, (int)w, (int)h, (int)w * 2, &r, 1);
+        /* TEMPORARY: the scanner reads a frame nobody has confirmed it ever
+         * sees. One line every fifty passes says whether it runs, on what, and
+         * whether it finds anything. REMOVE WITH THE ANSWER. */
+        {
+            static uint32_t passes;
+            if ((passes++ % 50) == 0)
+                ESP_LOGW("camera", "scan: pass %u on %ux%u, found %d",
+                         (unsigned)passes, (unsigned)w, (unsigned)h, n);
+        }
 
         lock();
         if (n > 0) {
@@ -301,6 +346,29 @@ static void ui_tick(lv_timer_t *t)
     (void)t;
     if (!s_preview) return;
     if (s_cam_failed) { set_hint(T(C_NOCAM), 0xe5484d); return; }
+
+    /* MEASURE THE STAGE EVERY TICK, NOT ONCE AT on_create().
+     *
+     * Measuring it once was wrong twice over. The rotation is applied at the
+     * top of on_create() but the display has not resized by the time the
+     * layout is forced, so the stage still measured portrait -- and the PPA
+     * then wrote a portrait picture that got drawn 1:1 in the middle of a
+     * landscape stage, upright and a quarter of the size it should be. And it
+     * would have stayed wrong if the rotation setting changed underneath.
+     *
+     * Reading it here costs two integers on a timer that already runs, and
+     * the capture task reallocates when it sees the number move. */
+    {
+        lv_obj_t *stage = lv_obj_get_parent(s_preview);
+        const int32_t w = lv_obj_get_width(stage) & ~1;
+        const int32_t h = lv_obj_get_height(stage) & ~1;
+        if (w > 1 && h > 1 && ((uint32_t)w != s_out_w || (uint32_t)h != s_out_h)) {
+            lock();
+            s_out_w = (uint32_t)w;
+            s_out_h = (uint32_t)h;
+            unlock();
+        }
+    }
 
     refresh_code_btn();
     if (!s_frame_new) return;
@@ -412,27 +480,31 @@ static void on_create(lv_obj_t *root)
      * moment. */
     os_power_wake_lock();
 
-    /* HELD SIDEWAYS, BECAUSE THE SENSOR IS. It gives 1280x720 and the panel is
-     * 568x1232, so a frame shown whole in portrait is 568x320 -- a quarter of
-     * the screen, with black above and below. Turned, the same frame is
-     * 1011x568: the full height of the display and 82% of its width, because
-     * 16:9 and the panel's 2.17:1 are close enough to nearly meet.
+    /* PORTRAIT, BECAUSE THE CAMERA IS -- and it is not the same thing as the
+     * sensor's buffer being 1280x720.
      *
-     * The override does not touch the stored preference, and the app already
-     * held rotation still while it was open, so this only changes which angle
-     * it is held at. */
-    os_ui_rotation_override(270);
-
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_ROW);
+     * This app was turned sideways on the reasoning that a 16:9 sensor wants a
+     * wide screen. The measurement says otherwise: the module is mounted
+     * turned, so the picture has to be rotated a quarter turn to be the right
+     * way up, and once it is, it is 720x1280. The field of view is portrait.
+     *
+     *   src 1280x720 -> dst 1012x500, rotated src 720x1280, scale 0.391,
+     *   placed 281x500
+     *
+     * That is a 281 px strip in a 1012 px stage. Upright in a portrait stage
+     * it is 543x966 of a 552x966 one. The 82% figure that justified turning
+     * the app was computed from the buffer's shape without checking how the
+     * sensor sits in the device. */
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(root, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
 
     if (!board_sd_mounted()) { message(root, T(C_NOSD)); return; }
 
     lv_obj_t *stage = lv_obj_create(root);
-    lv_obj_set_height(stage, LV_PCT(100));
+    lv_obj_set_width(stage, LV_PCT(100));
     lv_obj_set_flex_grow(stage, 1);
     lv_obj_set_style_bg_color(stage, lv_color_hex(0x000000), LV_PART_MAIN);
     lv_obj_set_style_border_width(stage, 0, LV_PART_MAIN);
@@ -462,17 +534,13 @@ static void on_create(lv_obj_t *root)
     lv_label_set_text(s_hint, "");
     lv_obj_set_style_text_color(s_hint, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
 
-    /* THE CONTROLS GO DOWN THE SIDE, NOT ALONG THE BOTTOM. A bottom bar costs
-     * 108 px of a 568 px height once the app is sideways, which comes straight
-     * out of the picture; the same controls in a column cost width, and width
-     * is what there is a surplus of. */
     lv_obj_t *bar = lv_obj_create(root);
-    lv_obj_set_height(bar, LV_PCT(100));
-    lv_obj_set_width(bar, LV_SIZE_CONTENT);
+    lv_obj_set_width(bar, LV_PCT(100));
+    lv_obj_set_height(bar, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
@@ -511,19 +579,12 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_border_width(spacer, 0, LV_PART_MAIN);
     lv_obj_remove_flag(spacer, LV_OBJ_FLAG_CLICKABLE);
 
-    /* MEASURE THE STAGE BEFORE THE CAPTURE TASK EXISTS. It sizes the buffer
-     * the PPA writes into, and the task cannot ask LVGL anything. The layout
-     * has to be forced: sizes are not final until a refresh has run. */
+    /* The real size comes from ui_tick(), which measures the stage on every
+     * turn -- the display has not finished resizing to the rotation by now,
+     * and measuring here once is what put a portrait picture in a landscape
+     * stage. This only has to be even and non-zero so the first frame has
+     * somewhere to go. */
     lv_obj_update_layout(root);
-    const int32_t stage_w = lv_obj_get_width(stage);
-    const int32_t stage_h = lv_obj_get_height(stage);
-    if (stage_w > 1 && stage_h > 1) {
-        /* Even, because the 2D engine works in pixel pairs and a stage is as
-         * likely to measure 1013 as 1012. One pixel of stage is not worth a
-         * transform that refuses to run. */
-        s_out_w = (uint32_t)(stage_w & ~1);
-        s_out_h = (uint32_t)(stage_h & ~1);
-    }
     s_letterbox_clear = true;
     if (!board_ppa_init())
         ESP_LOGW("camera", "no PPA client; the preview will not be transformed");
@@ -554,8 +615,6 @@ static void on_create(lv_obj_t *root)
 static void on_destroy(void)
 {
     os_power_wake_unlock();
-    os_ui_rotation_override_clear();   /* back to the user's own preference */
-    board_ppa_deinit();
     if (s_ui_timer) { lv_timer_delete(s_ui_timer); s_ui_timer = NULL; }
 
     /* Both tasks retire on the next turn of their loops. Nothing waits for them

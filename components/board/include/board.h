@@ -268,7 +268,7 @@ typedef struct {
  * the opposite way to cancel it. The result is letterboxed and centred, so
  * `dst` should be cleared once when the margins first appear.
  * board_ppa_align() is the allocation alignment `dst` needs. */
-bool   board_ppa_init(void);
+bool   board_ppa_init(void);   /* idempotent; the client outlives any one app */
 void   board_ppa_deinit(void);
 size_t board_ppa_align(void);
 bool   board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,

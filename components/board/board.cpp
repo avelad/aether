@@ -987,7 +987,9 @@ extern "C" bool board_ppa_init(void)
     if (s_ppa) return true;
     ppa_client_config_t c = {};
     c.oper_type = PPA_OPERATION_SRM;
-    c.max_pending_trans_num = 1;
+    /* The preview task and the code scanner both drive it, so one in flight
+     * is not enough -- the second caller would be refused with ESP_FAIL. */
+    c.max_pending_trans_num = 2;
     if (ppa_register_client(&c, &s_ppa) != ESP_OK) { s_ppa = nullptr; return false; }
     return true;
 }
@@ -1041,6 +1043,22 @@ extern "C" bool board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
                                                 PPA_SRM_ROTATION_ANGLE_0;
     op.scale_x = scale;
     op.scale_y = scale;
+    /* TEMPORARY: the geometry, once, because the preview comes out upright and
+     * a quarter of the size and reasoning about it from a photograph has been
+     * wrong twice. REMOVE WITH THE ANSWER. */
+    {
+        static uint32_t told_dw, told_dh;
+        if (told_dw != dw || told_dh != dh) {
+            told_dw = dw; told_dh = dh;
+            ESP_LOGW(TAG, "ppa geom: src %ux%u -> dst %ux%u, rot %d, "
+                          "rotated src %ux%u, scale %.3f, placed %ux%u at %u,%u",
+                     (unsigned)sw, (unsigned)sh, (unsigned)dw, (unsigned)dh,
+                     screen_rot_deg, (unsigned)rw, (unsigned)rh, (double)scale,
+                     (unsigned)ow, (unsigned)oh,
+                     (unsigned)op.out.block_offset_x, (unsigned)op.out.block_offset_y);
+        }
+    }
+
     op.mode = PPA_TRANS_MODE_BLOCKING;
     const esp_err_t rc = ppa_do_scale_rotate_mirror(s_ppa, &op);
     if (rc != ESP_OK) {
