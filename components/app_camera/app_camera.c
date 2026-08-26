@@ -33,6 +33,7 @@
 #include "os_core.h"
 #include "os_ui.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "os_power.h"
 #include "os_i18n.h"
 
@@ -86,10 +87,20 @@ static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
 
 /* The stage's pixel size, measured once the layout is settled. The capture
  * task needs it and cannot ask LVGL for it. */
-/* The camera module sits a quarter turn out from the panel, and it is the
- * turn that puts the picture the right way up -- 90 fills the stage exactly
- * as well and lands it upside down along the other axis. Both give a portrait
- * buffer, so only the direction was ever in question. */
+/* No turn. The sensor is mounted the same way round as the panel is wide, so
+ * its frame is already upright -- it is the DEVICE that is portrait and the
+ * picture that is landscape, which is why nothing could make both fill the
+ * screen and read the right way up at once. 90 and 270 both filled a portrait
+ * stage, and both filled it with a picture lying on its side.
+ *
+ * If it comes out upside down, this is 180: those are the only two values that
+ * leave a landscape frame landscape. */
+/* 270, established by showing all four on the device and being told which one
+ * looked right -- after four attempts at deducing it from photographs of a
+ * screen photographing a screen, all four wrong. The sensor and the panel are
+ * a quarter turn apart, so upright and filling the screen cannot both happen:
+ * upright is what this buys, and the app is held sideways to give it the
+ * better of the two shapes. */
 #define CAM_MOUNT_TURN 270
 
 static uint32_t s_out_w = 568, s_out_h = 320;
@@ -258,15 +269,6 @@ static void scan_task(void *arg)
 
         codes_result_t r;
         int n = codes_scan_rgb565(buf, (int)w, (int)h, (int)w * 2, &r, 1);
-        /* TEMPORARY: the scanner reads a frame nobody has confirmed it ever
-         * sees. One line every fifty passes says whether it runs, on what, and
-         * whether it finds anything. REMOVE WITH THE ANSWER. */
-        {
-            static uint32_t passes;
-            if ((passes++ % 50) == 0)
-                ESP_LOGW("camera", "scan: pass %u on %ux%u, found %d",
-                         (unsigned)passes, (unsigned)w, (unsigned)h, n);
-        }
 
         lock();
         if (n > 0) {
@@ -480,7 +482,20 @@ static void on_create(lv_obj_t *root)
      * moment. */
     os_power_wake_lock();
 
-    /* PORTRAIT, BECAUSE THE CAMERA IS -- and it is not the same thing as the
+    /* SIDEWAYS, BECAUSE THE SENSOR IS AND THE DEVICE IS NOT.
+     *
+     * The camera is landscape and the device is portrait, and no arrangement
+     * makes that free: upright in a portrait stage is a letterboxed strip
+     * using about 40% of the screen, upright in a landscape one fills about
+     * 63%. Filling a portrait screen completely, as this did for a while, only
+     * looked better because the picture was lying on its side.
+     *
+     * Rotation is held for as long as the app is open and the preference is
+     * left alone -- os_ui_set_rotation_mode() writes to NVS, which is right
+     * for a setting and wrong for this. */
+    os_ui_rotation_override(270);
+
+    /* (superseded) PORTRAIT, BECAUSE THE CAMERA IS -- and it is not the same thing as the
      * sensor's buffer being 1280x720.
      *
      * This app was turned sideways on the reasoning that a 16:9 sensor wants a
@@ -495,16 +510,16 @@ static void on_create(lv_obj_t *root)
      * it is 543x966 of a 552x966 one. The 82% figure that justified turning
      * the app was computed from the buffer's shape without checking how the
      * sensor sits in the device. */
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(root, 10, LV_PART_MAIN);
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
 
     if (!board_sd_mounted()) { message(root, T(C_NOSD)); return; }
 
     lv_obj_t *stage = lv_obj_create(root);
-    lv_obj_set_width(stage, LV_PCT(100));
+    lv_obj_set_height(stage, LV_PCT(100));
     lv_obj_set_flex_grow(stage, 1);
     lv_obj_set_style_bg_color(stage, lv_color_hex(0x000000), LV_PART_MAIN);
     lv_obj_set_style_border_width(stage, 0, LV_PART_MAIN);
@@ -534,13 +549,15 @@ static void on_create(lv_obj_t *root)
     lv_label_set_text(s_hint, "");
     lv_obj_set_style_text_color(s_hint, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
 
+    /* Down the side: a bottom bar costs 108 px of a 568 px height once the app
+     * is sideways, and that comes out of the picture. Width is the surplus. */
     lv_obj_t *bar = lv_obj_create(root);
-    lv_obj_set_width(bar, LV_PCT(100));
-    lv_obj_set_height(bar, LV_SIZE_CONTENT);
+    lv_obj_set_height(bar, LV_PCT(100));
+    lv_obj_set_width(bar, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
@@ -615,6 +632,7 @@ static void on_create(lv_obj_t *root)
 static void on_destroy(void)
 {
     os_power_wake_unlock();
+    os_ui_rotation_override_clear();
     if (s_ui_timer) { lv_timer_delete(s_ui_timer); s_ui_timer = NULL; }
 
     /* Both tasks retire on the next turn of their loops. Nothing waits for them

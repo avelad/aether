@@ -1010,13 +1010,13 @@ extern "C" size_t board_ppa_align(void)
 
 extern "C" bool board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
                               void *dst, size_t dst_size, uint32_t dw, uint32_t dh,
-                              int screen_rot_deg)
+                              int turn_deg)
 {
     if (!s_ppa || !src || !dst || !sw || !sh || !dw || !dh) return false;
 
     /* Turning the frame swaps which of its sides has to fit which of the
      * destination's. */
-    const bool swap = (screen_rot_deg == 90 || screen_rot_deg == 270);
+    const bool swap = (turn_deg == 90 || turn_deg == 270);
     const uint32_t rw = swap ? sh : sw;
     const uint32_t rh = swap ? sw : sh;
 
@@ -1036,29 +1036,17 @@ extern "C" bool board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
     op.out.block_offset_x = dw > ow ? (dw - ow) / 2 : 0;
     op.out.block_offset_y = dh > oh ? (dh - oh) / 2 : 0;
     op.out.srm_cm  = PPA_SRM_COLOR_MODE_RGB565;
-    /* The inverse of the screen angle, which is the mapping LILYGO use. */
-    op.rotation_angle = screen_rot_deg == 90  ? PPA_SRM_ROTATION_ANGLE_270 :
-                        screen_rot_deg == 180 ? PPA_SRM_ROTATION_ANGLE_180 :
-                        screen_rot_deg == 270 ? PPA_SRM_ROTATION_ANGLE_90  :
+    /* The caller names the turn it wants applied; the engine counts the other
+     * way, so the mapping is the inverse. This used to be handed the screen's
+     * angle on the theory that the display rotation turns what is drawn -- it
+     * does not, and the only turn that matters is the fixed one between the
+     * camera module and the panel. */
+    op.rotation_angle = turn_deg == 90  ? PPA_SRM_ROTATION_ANGLE_270 :
+                        turn_deg == 180 ? PPA_SRM_ROTATION_ANGLE_180 :
+                        turn_deg == 270 ? PPA_SRM_ROTATION_ANGLE_90  :
                                                 PPA_SRM_ROTATION_ANGLE_0;
     op.scale_x = scale;
     op.scale_y = scale;
-    /* TEMPORARY: the geometry, once, because the preview comes out upright and
-     * a quarter of the size and reasoning about it from a photograph has been
-     * wrong twice. REMOVE WITH THE ANSWER. */
-    {
-        static uint32_t told_dw, told_dh;
-        if (told_dw != dw || told_dh != dh) {
-            told_dw = dw; told_dh = dh;
-            ESP_LOGW(TAG, "ppa geom: src %ux%u -> dst %ux%u, rot %d, "
-                          "rotated src %ux%u, scale %.3f, placed %ux%u at %u,%u",
-                     (unsigned)sw, (unsigned)sh, (unsigned)dw, (unsigned)dh,
-                     screen_rot_deg, (unsigned)rw, (unsigned)rh, (double)scale,
-                     (unsigned)ow, (unsigned)oh,
-                     (unsigned)op.out.block_offset_x, (unsigned)op.out.block_offset_y);
-        }
-    }
-
     op.mode = PPA_TRANS_MODE_BLOCKING;
     const esp_err_t rc = ppa_do_scale_rotate_mirror(s_ppa, &op);
     if (rc != ESP_OK) {
@@ -1069,7 +1057,7 @@ extern "C" bool board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
             told = true;
             ESP_LOGW(TAG, "ppa: %s — %ux%u -> %ux%u, scale %.3f, rot %d",
                      esp_err_to_name(rc), (unsigned)sw, (unsigned)sh,
-                     (unsigned)dw, (unsigned)dh, (double)scale, screen_rot_deg);
+                     (unsigned)dw, (unsigned)dh, (double)scale, turn_deg);
         }
         return false;
     }

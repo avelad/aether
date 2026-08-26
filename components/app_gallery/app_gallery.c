@@ -10,6 +10,11 @@
  * before it opens a VARIABLE source.
  */
 #include "app_gallery.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/semphr.h"
+#include "esp_timer.h"
+#include "esp_log.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -301,38 +306,81 @@ static void code_btn_cb(lv_event_t *e)
 static uint8_t *s_scan;
 static size_t   s_scan_cap;
 
+/* OFF THE UI TASK, AND ON ITS OWN COPY. Measured on a photograph of a
+ * screenful of text:
+ *
+ *   gallery open: decode 286 ms, fit 57 ms, scan 8938 ms
+ *
+ * Nine seconds of it, on the task that draws. The picture is ready after the
+ * first 343 ms and there is no reason to make it wait.
+ *
+ * THE TASK OWNS ITS BUFFER. The first version of this read s_buf from the
+ * scanning task while the UI task was free to call free_image() on it the
+ * moment another picture was opened -- a use-after-free with a nine-second
+ * window to hit. So the shrink happens here, on the UI task, into a buffer
+ * handed over outright: the scanner then touches nothing anyone else can
+ * free, and closing the viewer or moving to the next photo needs no
+ * cancellation at all. The epoch only decides whether the answer is still
+ * wanted. */
+static SemaphoreHandle_t s_code_lock;
+static volatile uint32_t s_scan_epoch;
+
+typedef struct { uint8_t *px; uint32_t epoch; } scan_job_t;
+
+static void scan_task_entry(void *arg)
+{
+    scan_job_t *job = (scan_job_t *)arg;
+    /* ONE CODE, NOT FOUR. Asking for four is what took nine seconds and held
+     * CPU 1 long enough that IDLE1 never ran and the task watchdog fired --
+     * "CPU 1: gal_scan", over and over, with the screen flashing. On a photo
+     * of a screenful of text the search has hundreds of false candidates to
+     * group, and asking for more answers makes it explore all of them. The
+     * viewer has only ever shown s_codes[0]. */
+    codes_result_t found[4];
+    const int n = codes_scan_rgb565(job->px, GAL_SCAN_W, GAL_SCAN_H,
+                                    GAL_SCAN_W * 2, found, 1);
+    if (s_code_lock) xSemaphoreTake(s_code_lock, portMAX_DELAY);
+    if (job->epoch == s_scan_epoch) {         /* still the picture on screen */
+        memcpy(s_codes, found, sizeof(found));
+        s_ncodes = n;
+    }
+    if (s_code_lock) xSemaphoreGive(s_code_lock);
+    free(job->px);
+    free(job);
+    vTaskDelete(NULL);
+}
+
 static void scan_for_codes(void)
 {
+    const uint32_t mine = ++s_scan_epoch;
+    if (s_code_lock) xSemaphoreTake(s_code_lock, portMAX_DELAY);
     s_ncodes = 0;
-    if (!s_buf || s_dsc.header.cf != LV_COLOR_FORMAT_RGB565) return;
+    if (s_code_lock) xSemaphoreGive(s_code_lock);
 
-    /* THE DIMENSIONS AND THE BUFFER HAVE TO BE THE SAME PICTURE.
-     *
-     * This read s_buf -- the whole decoded bitmap -- using s_dsc's width,
-     * height and stride, which stopped being the same thing the moment the
-     * viewer started fitting the image to the stage. A 548x932 walk over a
-     * 1280x720 buffer runs off the end of it, which is what crashed the viewer
-     * when a photo was opened from the camera. */
-    const uint32_t sw = s_full_w, sh = s_full_h;
-    if (!sw || !sh) return;
+    if (!s_buf || s_dsc.header.cf != LV_COLOR_FORMAT_RGB565) return;
+    if (!s_full_w || !s_full_h || !board_ppa_init()) return;
 
     const size_t need = (size_t)GAL_SCAN_W * GAL_SCAN_H * 2;
     const size_t align = board_ppa_align();
-    const size_t want = (need + align - 1) / align * align;
-    if (s_scan == NULL || s_scan_cap != want) {
-        free(s_scan);
-        s_scan = heap_caps_aligned_calloc(align, 1, want, MALLOC_CAP_SPIRAM);
-        s_scan_cap = s_scan ? want : 0;
-    }
-    if (!s_scan || !board_ppa_init()) return;
-    memset(s_scan, 0, s_scan_cap);
-    if (!board_ppa_fit(s_buf, sw, sh, s_scan, s_scan_cap,
-                       GAL_SCAN_W, GAL_SCAN_H, 0))
-        return;
+    const size_t cap = (need + align - 1) / align * align;
+    uint8_t *px = heap_caps_aligned_calloc(align, 1, cap, MALLOC_CAP_SPIRAM);
+    if (!px) return;
+    if (!board_ppa_fit(s_buf, s_full_w, s_full_h, px, cap,
+                       GAL_SCAN_W, GAL_SCAN_H, 0)) { free(px); return; }
 
-    s_ncodes = codes_scan_rgb565(s_scan, GAL_SCAN_W, GAL_SCAN_H,
-                                 GAL_SCAN_W * 2, s_codes, 4);
+    scan_job_t *job = malloc(sizeof *job);
+    if (!job) { free(px); return; }
+    job->px = px;
+    job->epoch = mine;
+    if (xTaskCreatePinnedToCore(scan_task_entry, "gal_scan", 8192, job, 3, NULL, 1)
+            != pdPASS) { free(px); free(job); }
 }
+
+static lv_timer_t *s_code_timer;
+
+/* The scan finishes on its own task, so the button has to be told to look
+ * again rather than being told once at open time. */
+static void code_poll_cb(lv_timer_t *t);
 
 static void refresh_code_btn(void)
 {
@@ -342,6 +390,13 @@ static void refresh_code_btn(void)
     const char *kind = os_codeinfo_kind(s_codes[0].text);
     lv_label_set_text_fmt(lv_obj_get_child(s_code_btn, 0), "%s%s%s",
                           T(G_CODE_FOUND), kind ? "  ·  " : "", kind ? kind : "");
+}
+
+static void code_poll_cb(lv_timer_t *t)
+{
+    (void)t;
+    static int last = -1;
+    if (s_ncodes != last) { last = s_ncodes; refresh_code_btn(); }
 }
 
 static void show_index(int idx)
@@ -711,6 +766,8 @@ static void on_resume(void)
 
 static void on_create(lv_obj_t *root)
 {
+    if (!s_code_lock) s_code_lock = xSemaphoreCreateMutex();
+    if (!s_code_timer) s_code_timer = lv_timer_create(code_poll_cb, 300, NULL);
     s_grid_root = root;
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
@@ -759,6 +816,8 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    if (s_code_timer) { lv_timer_delete(s_code_timer); s_code_timer = NULL; }
+    s_scan_epoch++;                     /* retire any scan still running */
     /* Next time the app is OPENED it starts at its own folder again; only a
      * return from a pushed view keeps where the user was. */
     s_fresh_open = true;

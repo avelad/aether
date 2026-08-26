@@ -264,8 +264,10 @@ typedef struct {
  * with lv_image_set_scale() means the UI task resamples 1280x720 for every
  * frame, which is what made the interface stop answering.
  *
- * `screen_rot_deg` is the angle the DISPLAY is held at; the frame is turned
- * the opposite way to cancel it. The result is letterboxed and centred, so
+ * `turn_deg` is how far the frame should be turned -- for the camera that is
+ * the fixed offset between the module and the panel, not the display's angle:
+ * rotating the display does not turn what is drawn. The result is letterboxed
+ * and centred, so
  * `dst` should be cleared once when the margins first appear.
  * board_ppa_align() is the allocation alignment `dst` needs. */
 bool   board_ppa_init(void);   /* idempotent; the client outlives any one app */
@@ -273,7 +275,7 @@ void   board_ppa_deinit(void);
 size_t board_ppa_align(void);
 bool   board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
                      void *dst, size_t dst_size, uint32_t dw, uint32_t dh,
-                     int screen_rot_deg);
+                     int turn_deg);
 
 bool board_camera_start(void);
 bool board_camera_get(board_frame_t *out);   /* blocks briefly for a frame */

@@ -309,10 +309,10 @@ void   board_ppa_deinit(void) {}
 size_t board_ppa_align(void) { return 128; }
 bool   board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
                      void *dst, size_t dst_size, uint32_t dw, uint32_t dh,
-                     int screen_rot_deg)
+                     int turn_deg)
 {
     (void)src; (void)sw; (void)sh; (void)dst; (void)dst_size;
-    (void)dw; (void)dh; (void)screen_rot_deg;
+    (void)dw; (void)dh; (void)turn_deg;
     return false;
 }
 
