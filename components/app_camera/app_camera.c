@@ -365,16 +365,28 @@ static void on_create(lv_obj_t *root)
      * Released on the way out, which restarts the user's own timeout from that
      * moment. */
     os_power_wake_lock();
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+
+    /* HELD SIDEWAYS, BECAUSE THE SENSOR IS. It gives 1280x720 and the panel is
+     * 568x1232, so a frame shown whole in portrait is 568x320 -- a quarter of
+     * the screen, with black above and below. Turned, the same frame is
+     * 1011x568: the full height of the display and 82% of its width, because
+     * 16:9 and the panel's 2.17:1 are close enough to nearly meet.
+     *
+     * The override does not touch the stored preference, and the app already
+     * held rotation still while it was open, so this only changes which angle
+     * it is held at. */
+    os_ui_rotation_override(90);
+
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(root, 10, LV_PART_MAIN);
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
 
     if (!board_sd_mounted()) { message(root, T(C_NOSD)); return; }
 
     lv_obj_t *stage = lv_obj_create(root);
-    lv_obj_set_width(stage, LV_PCT(100));
+    lv_obj_set_height(stage, LV_PCT(100));
     lv_obj_set_flex_grow(stage, 1);
     lv_obj_set_style_bg_color(stage, lv_color_hex(0x000000), LV_PART_MAIN);
     lv_obj_set_style_border_width(stage, 0, LV_PART_MAIN);
@@ -404,13 +416,17 @@ static void on_create(lv_obj_t *root)
     lv_label_set_text(s_hint, "");
     lv_obj_set_style_text_color(s_hint, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
 
+    /* THE CONTROLS GO DOWN THE SIDE, NOT ALONG THE BOTTOM. A bottom bar costs
+     * 108 px of a 568 px height once the app is sideways, which comes straight
+     * out of the picture; the same controls in a column cost width, and width
+     * is what there is a surplus of. */
     lv_obj_t *bar = lv_obj_create(root);
-    lv_obj_set_width(bar, LV_PCT(100));
-    lv_obj_set_height(bar, LV_SIZE_CONTENT);
+    lv_obj_set_height(bar, LV_PCT(100));
+    lv_obj_set_width(bar, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
@@ -475,6 +491,7 @@ static void on_create(lv_obj_t *root)
 static void on_destroy(void)
 {
     os_power_wake_unlock();
+    os_ui_rotation_override_clear();   /* back to the user's own preference */
     if (s_ui_timer) { lv_timer_delete(s_ui_timer); s_ui_timer = NULL; }
 
     /* Both tasks retire on the next turn of their loops. Nothing waits for them

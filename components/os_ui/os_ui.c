@@ -71,13 +71,29 @@ static void apply_rotation(int deg)
  * turning the device clockwise. Gravity then lies along the panel's +X, and
  * that is the pose measured at gy=-0.99. */
 static volatile bool s_rot_poll_paused;
+static int s_rot_override = -2;         /* -2: none */
+
+void os_ui_rotation_override(int deg)
+{
+    s_rot_override = deg;
+    apply_rotation(deg);
+}
+
+void os_ui_rotation_override_clear(void)
+{
+    if (s_rot_override == -2) return;
+    s_rot_override = -2;
+    /* Back to the stored preference. In auto mode the next poll picks it up;
+     * applying the last angle it chose avoids a frame at the wrong one. */
+    apply_rotation(s_rot_mode >= 0 ? s_rot_mode : s_applied_deg);
+}
 
 void os_ui_rotation_poll_pause(bool pause) { s_rot_poll_paused = pause; }
 
 static void rotation_poll_cb(void *arg)
 {
     (void)arg;
-    if (s_rot_poll_paused) return;
+    if (s_rot_poll_paused || s_rot_override != -2) return;
     if (s_rot_mode != -1) return;
     float gx, gy, gz;
     if (!board_read_accel(&gx, &gy, &gz)) return;

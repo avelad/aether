@@ -332,6 +332,25 @@ void os_ui_set_rotation_mode(int mode)
     if (mode >= 0) apply_rotation(mode);
 }
 
+/* The firmware's temporary, non-persisting hold -- see os_ui.h. The simulator
+ * keeps no preference to protect, so this is just an apply and a restore. */
+void os_ui_rotation_poll_pause(bool pause) { (void)pause; }
+
+static int s_rot_override = -2;
+
+void os_ui_rotation_override(int deg)
+{
+    s_rot_override = deg;
+    apply_rotation(deg);
+}
+
+void os_ui_rotation_override_clear(void)
+{
+    if (s_rot_override == -2) return;
+    s_rot_override = -2;
+    apply_rotation(s_rot_mode >= 0 ? s_rot_mode : s_applied_deg);
+}
+
 int  os_ui_rotation_mode(void) { return s_rot_mode; }
 bool os_ui_rotation_locked(void) { return s_rot_mode != -1; }
 

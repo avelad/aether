@@ -29,6 +29,13 @@ esp_err_t os_ui_init(void);
  * any case, so nothing is lost by holding the poll for that time. */
 void os_ui_rotation_poll_pause(bool pause);
 
+/* Hold the display at one angle for as long as a screen needs it, WITHOUT
+ * touching the user's stored preference -- os_ui_set_rotation_mode() writes to
+ * NVS, which is right for a setting and wrong for an app that wants to be held
+ * sideways while it is open. Clearing restores whatever the preference was. */
+void os_ui_rotation_override(int deg);
+void os_ui_rotation_override_clear(void);
+
 void os_ui_lock(void);
 void os_ui_unlock(void);
 
