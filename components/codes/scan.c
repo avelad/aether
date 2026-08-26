@@ -46,6 +46,7 @@ int codes_scan_gray(const uint8_t *gray, int w, int h, int stride,
     /* Nothing found. Try again through a blur, which is the difference between
      * reading a noisy frame and not. Only on failure, so a clean image never
      * pays for it. */
+    codes_yield();               /* the second pass is a whole detector again */
     uint8_t *sm = smoothed(gray, w, h, stride);
     if (!sm) return 0;
     n = scan_once(sm, w, h, w, out, max);
@@ -107,6 +108,9 @@ static int scan_once(const uint8_t *gray, int w, int h, int stride,
     return got;
 }
 
+/* Weak, so a platform can replace it and a host build needs nothing. */
+__attribute__((weak)) void codes_yield(void) { }
+
 int codes_scan_rgb565(const void *pixels, int w, int h, int stride_bytes,
                       codes_result_t *out, int max)
 {
@@ -116,6 +120,7 @@ int codes_scan_rgb565(const void *pixels, int w, int h, int stride_bytes,
 
     const uint8_t *row = pixels;
     for (int y = 0; y < h; y++) {
+        if ((y & 63) == 0) codes_yield();      /* greyscaling a whole frame */
         const uint16_t *p = (const uint16_t *)(const void *)row;
         for (int x = 0; x < w; x++) {
             uint16_t v = p[x];

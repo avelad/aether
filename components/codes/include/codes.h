@@ -118,6 +118,11 @@ int codes_scan_gray(const uint8_t *gray, int w, int h, int stride,
 
 /* The same, for the RGB565 the camera and the gallery already hold. Converts
  * to grey with the usual luma weights and hands over. */
+/* Called by the detector between decode attempts, so a scan that takes twenty
+ * seconds on a cluttered frame does not hold a core for all of them. The
+ * default does nothing; a platform that needs to yield defines its own. */
+void codes_yield(void);
+
 int codes_scan_rgb565(const void *pixels, int w, int h, int stride_bytes,
                       codes_result_t *out, int max);
 

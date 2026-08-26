@@ -13,6 +13,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "misc/cache/instance/lv_image_cache.h"
 #include "esp_timer.h"
 #include "esp_log.h"
 
@@ -303,8 +304,6 @@ static void code_btn_cb(lv_event_t *e)
 #define GAL_SCAN_W 360
 #define GAL_SCAN_H 640
 
-static uint8_t *s_scan;
-static size_t   s_scan_cap;
 
 /* OFF THE UI TASK, AND ON ITS OWN COPY. Measured on a photograph of a
  * screenful of text:
@@ -405,7 +404,18 @@ static void show_index(int idx)
     s_index = idx;
 
     if (load_image(idx)) {
-        lv_image_set_src(s_img, &s_dsc);
+        /* THE SOURCE IS SET ONCE, AT THE END, AND THE CACHE IS DROPPED FIRST.
+         *
+         * This handed s_img the descriptor here and then handed it the SAME
+         * POINTER again after fitting, with a different width, height, stride
+         * and buffer behind it. LVGL 9 caches decoded images by source
+         * pointer, so the second call found the first call's entry and drew a
+         * 1280x720 picture out of a 548x932 buffer -- off the end of it. That
+         * is the crash on opening a photo.
+         *
+         * Dropping the entry is needed even with one call, because every
+         * picture in the folder arrives through this same &s_dsc. */
+
         /* On the first open the stage has not been laid out yet, so its size
          * reads 0 and the zoom below collapses the image to nothing -- which is
          * why it only appeared after some other interaction forced a relayout. */
@@ -444,14 +454,16 @@ static void show_index(int idx)
                         s_dsc.header.stride = ow * 2;
                         s_dsc.data = s_fit;
                         s_dsc.data_size = (uint32_t)need;
-                        lv_image_set_src(s_img, &s_dsc);
-                        lv_image_set_scale(s_img, 256);
                         fitted = true;
                     }
                 }
             }
         }
-        if (!fitted) {
+        lv_image_cache_drop(&s_dsc);
+        lv_image_set_src(s_img, &s_dsc);
+        if (fitted) {
+            lv_image_set_scale(s_img, 256);       /* already stage-sized */
+        } else {
             /* No 2D engine, or it declined: the software path, unchanged. */
             uint32_t zx = s_dsc.header.w ? (uint32_t)(256 * vw) / s_dsc.header.w : 256;
             uint32_t zy = s_dsc.header.h ? (uint32_t)(256 * vh) / s_dsc.header.h : 256;
@@ -585,7 +597,13 @@ static void viewer(lv_obj_t *root)
 static void viewer_destroy(void)
 {
     free_image();
-    s_img = s_fail = s_caption = NULL;
+    /* s_code_btn belongs here too. It was left dangling, which cost nothing
+     * while refresh_code_btn() only ever ran immediately after an image was
+     * opened -- the button was alive by construction. Polling for a result
+     * that now arrives on another task made the window real, and the poll
+     * walked into a freed object: "Load access fault" in lv_obj_invalidate
+     * by way of lv_obj_get_parent. */
+    s_img = s_fail = s_caption = s_code_btn = NULL;
 }
 
 static void open_viewer(int idx)

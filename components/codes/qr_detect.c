@@ -18,12 +18,28 @@
  * express perspective.
  */
 #include "qr_detect.h"
+#include "codes.h"
 
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define MAX_CAND 256
+/* How many of them the cubic search below is allowed to consider. */
+#define DETECT_CAND 32
+/* And how many triples may go on to the decoding that follows it.
+ *
+ * Ten, not twenty-four, and the number comes from a measurement: a scan that
+ * found nothing took 15788 ms, which is 48 attempts -- twenty-four per pass,
+ * twice, because a failed scan runs the detector again through a blur -- at
+ * roughly 300 ms each. Ten holds the worst case near five seconds.
+ *
+ * It costs something, and it is worth saying what: a code that only decodes
+ * from a late triple will now be missed. Candidates are sorted largest first
+ * and a real symbol's three finders are the biggest things in the frame, so
+ * its triple comes early -- but "early" is an argument, not a measurement, and
+ * if codes start going unread this is the number that did it. */
+#define DETECT_TRIES 10
 
 typedef struct { float x, y, mod; int n; } cand_t;
 
@@ -108,6 +124,11 @@ static int find_finders(const bin_t *b, cand_t *c)
 {
     int n = 0;
     for (int y = 0; y < b->h; y++) {
+        /* The yield between decode attempts was not enough: a frame where no
+         * triple survives the shape tests never reaches one, and the watchdog
+         * kept firing on scans that spent all their time right here. Every
+         * thirty-two rows, which is a handful of yields per pass. */
+        if ((y & 31) == 0) codes_yield();
         int r[5] = {0}, k = 0;
         bool dark = false;
         for (int x = 0; x <= b->w; x++) {
@@ -320,10 +341,49 @@ int qr_detect(const bin_t *b, qr_symbol_t *out, int max)
     int n = find_finders(b, c);
     if (n < 3) return 0;
 
+    /* THE BIGGEST FEW, BECAUSE THE LOOP BELOW IS CUBIC.
+     *
+     * "n is small in practice" was the assumption, and it is false for the one
+     * thing a camera is most often pointed at: a screenful of text produces
+     * hundreds of small dark blobs, every one finder-like enough to survive
+     * find_finders(). At the 256 this array holds, the triple loop is 2.8
+     * million iterations of floating-point work -- and codes_scan_gray() runs
+     * the whole detector twice when nothing is found, once more through a
+     * blur. That is where the seconds went: the task watchdog fired with
+     * "CPU 1: cam_scan" holding the core, and a scan never returned at all.
+     *
+     * A real code's three finders are among the largest candidates in the
+     * frame -- they are a seventh of the symbol each, and the symbol is the
+     * subject. Keeping the largest 32 bounds the loop at 4,960 triples,
+     * roughly five hundred times less, and leaves a code that is actually
+     * being photographed comfortably inside the set. */
+    if (n > DETECT_CAND) {
+        /* Partial selection sort: only the first DETECT_CAND need be in place. */
+        for (int i = 0; i < DETECT_CAND; i++) {
+            int best = i;
+            for (int j = i + 1; j < n; j++)
+                if (c[j].mod > c[best].mod) best = j;
+            if (best != i) { cand_t t = c[i]; c[i] = c[best]; c[best] = t; }
+        }
+        n = DETECT_CAND;
+    }
+
     int found = 0;
-    /* Every triple, cheapest test first. n is small in practice: a picture with
-     * more than a handful of finder-like things in it is not a picture of a
-     * code. */
+    /* A BUDGET, BECAUSE GEOMETRY IS NOT THE EXPENSIVE PART.
+     *
+     * Capping the candidates bounded this loop, and the scan still never
+     * returned: what costs is what happens AFTER a triple passes the shape
+     * tests -- solving a perspective, hunting the alignment pattern, sampling
+     * a grid and running Reed-Solomon over it. A cluttered frame yields many
+     * plausible-looking squares and every one of them is paid for in full, and
+     * then paid for again, because codes_scan_gray() runs the whole detector a
+     * second time through a blur when the first pass finds nothing.
+     *
+     * Twenty-four attempts is far more than a frame with a code in it needs;
+     * the real symbol's finders are the largest candidates and its triple is
+     * reached early. It is a bound on the worst case, not on the good one. */
+    int attempts = 0;
+    /* Every triple, cheapest test first. */
     for (int i = 0; i < n && found < max; i++)
         for (int j = i + 1; j < n && found < max; j++)
             for (int k = j + 1; k < n && found < max; k++) {
@@ -347,6 +407,14 @@ int qr_detect(const bin_t *b, qr_symbol_t *out, int max)
 
                 int size = guess_size(&tl, &tr);
                 if (size < 21) continue;
+
+                if (++attempts > DETECT_TRIES) return found;
+                /* What follows -- perspective, alignment hunt, grid sampling,
+                 * Reed-Solomon -- is hundreds of milliseconds on a cluttered
+                 * frame. Measured: 264 ms for a whole scan with few
+                 * candidates, 20276 ms for one that had to work for it. Give
+                 * the core back before each. */
+                codes_yield();
 
                 /* Three points give an affine map. Good enough to go looking
                  * for the alignment pattern, not good enough to sample with. */

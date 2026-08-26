@@ -232,8 +232,16 @@ static int      s_misses;
  * part of the frame still has several pixels per module at that size. The 2D
  * engine produces it for nothing on the way past, and it comes out the right
  * way up, which the sensor's own frame is not. */
-#define SCAN_W 360
-#define SCAN_H 640
+/* 288x512, not 360x640. The cost is not in the pixels but in what the finder
+ * makes of them: a scene full of text produces thousands of small dark blobs,
+ * every one a candidate corner, and the grouping that follows grows far faster
+ * than linearly. Halving the linear size takes a quarter of the pixels and
+ * roughly a sixteenth of the grouping.
+ *
+ * It has to stay big enough to read: a code filling a third of the frame is
+ * ~96 px across here, which is three pixels per module for a 25-module code. */
+#define SCAN_W 288
+#define SCAN_H 512
 
 static void scan_task(void *arg)
 {

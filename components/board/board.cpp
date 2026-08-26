@@ -24,6 +24,7 @@
 #include "esp_video_init.h"
 #include "esp_video_ioctl.h"
 #include "driver/ppa.h"
+#include "codes.h"
 #include "linux/videodev2.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -2365,4 +2366,14 @@ extern "C" bool board_prepare_power_off(void)
      * left to the rails going away on their own -- an unmounted card is a card
      * that survives. */
     return Driver::GetInstance().PrepareDriversForPowerOff();
+}
+
+/* The scanner's yield hook. A code scan is a long compute run -- twenty
+ * seconds on a cluttered frame -- and pinned to a core it starves the idle
+ * task, which is what the task watchdog kept reporting: "IDLE1 (CPU 1)" with
+ * "CPU 1: cam_scan" holding it. One tick between decode attempts costs the
+ * scan nothing it will notice and gives the system its core back. */
+extern "C" void codes_yield(void)
+{
+    vTaskDelay(1);
 }
