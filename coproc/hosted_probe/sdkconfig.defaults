@@ -1,0 +1,41 @@
+# Pre-production silicon on this unit: v1.0, and the two options are exclusive.
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_100=y
+
+# The C6 hangs off SDIO2 on the T-Display-P4: CLK 18, CMD 19, D0-D3 on 14-17.
+# From the driver's own pin map (t_display_p4_config.h, namespace esp32c6).
+#
+# The symbol names carry HOST_ in the middle. The shorter spellings are the
+# component's OLD names -- it ships a sdkconfig.rename mapping them -- and
+# setting those silently changes nothing.
+# These are the 2.x spellings. The HOST_ ones belong to 3.x, and each series
+# ignores the other's silently -- which is worth knowing, because on this board
+# the 2.x defaults already happen to be 18/19/14-17 and a wrong name would look
+# like it had worked.
+CONFIG_ESP_HOSTED_SDIO_PIN_CLK=18
+CONFIG_ESP_HOSTED_SDIO_PIN_CMD=19
+CONFIG_ESP_HOSTED_SDIO_PIN_D0=14
+CONFIG_ESP_HOSTED_SDIO_PIN_D1=15
+CONFIG_ESP_HOSTED_SDIO_PIN_D2=16
+CONFIG_ESP_HOSTED_SDIO_PIN_D3=17
+
+# THE RESET LINE IS A DECOY, AND IT HAS TO BE.
+#
+# esp_hosted resets the co-processor over a host GPIO. On this board it cannot:
+# the C6's EN sits on the XL9535 I2C expander (IO14), where the component has
+# no reach, and the default of GPIO 54 is something else entirely.
+#
+# -1 does not work either -- ensure_slave_bus_ready() asserts on it
+# unconditionally, before it tries anything:
+#
+#   assert failed: ensure_slave_bus_ready eh_host_bus_sdio.c:1977 (reset_pin.pin != -1)
+#
+# So it gets GPIO 37, which the board's pin map never mentions and which the
+# P4 does have. Paired with ONLY_IF_NECESSARY below, the pin is never driven
+# while the co-processor answers on its own -- the card is initialised first
+# and the reset path is only reached if that fails.
+#
+# For the real integration this is not good enough: Aether must reset the C6
+# itself through the XL9535 before bringing the link up, rather than leaving a
+# component believing it owns a line it cannot see.
+CONFIG_ESP_HOSTED_SDIO_GPIO_RESET_SLAVE=37

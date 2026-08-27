@@ -1,0 +1,15 @@
+dependencies:
+  idf: ">=5.5.3"
+  espressif/esp_wifi_remote:
+    version: ">=1.3.1"
+    rules:
+      - if: "target in [esp32p4]"
+  ## 2.x, NOT 3.x. The registry's newest is 3.0.6 and esp-hosted 3.0 was a
+  ## rewrite -- with it the SDIO card enumerates and the transport reports
+  ## RX_ACTIVE, and then esp_hosted_connect_to_slave() returns ESP_FAIL,
+  ## because the slave on this board is LILYGO's v2.12.3 network adapter.
+  ## The host has to speak the protocol the co-processor already speaks.
+  espressif/esp_hosted:
+    version: "~2.12.0"
+    rules:
+      - if: "target in [esp32p4]"
