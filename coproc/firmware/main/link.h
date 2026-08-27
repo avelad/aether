@@ -31,3 +31,8 @@ bool link_init(void);
 int  link_recv(uint8_t *type, uint8_t *body, size_t cap, uint32_t timeout_ms);
 
 bool link_send(uint8_t type, const void *body, size_t len);
+
+/* Same, but returns as soon as the frame is queued. Use it for anything the
+ * host has not asked for: a blocking send of an unsolicited frame stops this
+ * chip until somebody happens to read it. */
+bool link_send_queued(uint8_t type, const void *body, size_t len);

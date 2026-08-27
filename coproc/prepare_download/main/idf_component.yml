@@ -1,0 +1,12 @@
+## The same driver Aether pins, by the same means: submodules under
+## libraries/, because the LILYGO driver declares three of its dependencies as
+## local sibling paths and cannot resolve from the registry alone. See
+## main/idf_component.yml at the repository root for the full reasoning.
+dependencies:
+  idf: ">=5.5.3"
+  cpp_bus_driver:
+    override_path: "../../../libraries/cpp_bus_driver"
+  lilygo_device_driver:
+    override_path: "../../../libraries/lilygo_device_driver"
+  usp_cpp_bus_driver:
+    path: "../../../libraries/usp_cpp_bus_driver"

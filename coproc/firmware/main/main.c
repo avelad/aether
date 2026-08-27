@@ -96,8 +96,15 @@ void app_main(void)
     }
 
     /* Say what is running the moment the wire is up, so the P4 never has to
-     * ask to find out whether an update took. */
-    link_send(RID_LINK_MSG_STATUS, me->version, strnlen(me->version, 31));
+     * ask to find out whether an update took.
+     *
+     * QUEUED, NOT TRANSMITTED. sdio_slave_transmit() blocks until the host
+     * takes the packet, and a greeting is exactly the frame the host may not
+     * be waiting for -- which held this loop before it reached its first
+     * request, and made a working link look like a co-processor that never
+     * answers. If nobody ever collects it, the queue drops it and nothing
+     * else is affected. */
+    link_send_queued(RID_LINK_MSG_STATUS, me->version, strnlen(me->version, 31));
 
     /* THE LINK WORKING IS THE PROOF. Only now is the running image confirmed:
      * it booted, it reached its main loop, and it can be spoken to -- which is

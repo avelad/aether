@@ -16,3 +16,13 @@ CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 
 CONFIG_FREERTOS_HZ=1000
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# The console goes to UART0, where the flashing adapter already is.
+#
+# The C6 defaults to its USB-Serial-JTAG, which this board does not expose --
+# so the firmware was running with nowhere to say anything, and the first
+# end-to-end failure had to be guessed at. UART0 costs nothing here: the link
+# is SDIO, so the port is free.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_UART_NUM_0=y
+CONFIG_LOG_DEFAULT_LEVEL_DEBUG=y

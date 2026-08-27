@@ -118,29 +118,51 @@ static bool request(uint8_t op, const void *arg, size_t arglen,
      * wants no reply passes NULL. */
     if (!status) return true;
 
-    uint8_t pkt[PACKET_MAX];
-    size_t got = 0;
-    if (essl_get_packet(s_essl, pkt, sizeof pkt, &got, wait_ms) != ESP_OK) return false;
-
+    /* DRAIN UNTIL THE ANSWER, DO NOT READ ONCE.
+     *
+     * The co-processor greets the link the moment it is up -- a STATUS frame
+     * carrying its firmware version -- and anything else it has to say arrives
+     * on the same channel. Reading a single packet and discarding it for not
+     * being the reply threw that greeting away AND left the request
+     * unanswered.
+     *
+     * Worse, it stalled the far side: sdio_slave_transmit() blocks until the
+     * host takes the packet, so a greeting nobody reads holds the
+     * co-processor's main loop before it ever reaches its first request. The
+     * link came up, the version query timed out, and both were the same
+     * unread frame. */
     static rid_link_rx_t rx;
     static bool rx_ready;
     if (!rx_ready) { rid_link_rx_init(&rx); rx_ready = true; }
 
+    uint8_t pkt[PACKET_MAX];
     uint8_t rxbody[RID_LINK_PAYLOAD_MAX];
     rid_link_hdr_t hdr;
-    for (size_t i = 0; i < got; i++) {
-        if (!rid_link_rx_byte(&rx, pkt[i], &hdr, rxbody)) continue;
-        if (hdr.type != RID_LINK_MSG_RSP || hdr.len < 2) continue;
-        if (rxbody[0] != op) continue;              /* an answer to something else */
-        *status = rxbody[1];
-        if (out && outlen) {
-            const size_t extra = hdr.len - 2;
-            if (extra > *outlen) return false;
-            memcpy(out, rxbody + 2, extra);
-            *outlen = extra;
+
+    for (int packets = 0; packets < 8; packets++) {
+        size_t got = 0;
+        if (essl_get_packet(s_essl, pkt, sizeof pkt, &got, wait_ms) != ESP_OK)
+            return false;
+
+        for (size_t i = 0; i < got; i++) {
+            if (!rid_link_rx_byte(&rx, pkt[i], &hdr, rxbody)) continue;
+            if (hdr.type == RID_LINK_MSG_STATUS) {
+                ESP_LOGI(TAG, "co-processor says: %.*s", (int)hdr.len, rxbody);
+                continue;
+            }
+            if (hdr.type != RID_LINK_MSG_RSP || hdr.len < 2) continue;
+            if (rxbody[0] != op) continue;          /* an answer to something else */
+            *status = rxbody[1];
+            if (out && outlen) {
+                const size_t extra = hdr.len - 2;
+                if (extra > *outlen) return false;
+                memcpy(out, rxbody + 2, extra);
+                *outlen = extra;
+            }
+            return true;
         }
-        return true;
     }
+    ESP_LOGW(TAG, "no reply to request 0x%02x in eight packets", op);
     return false;
 }
 

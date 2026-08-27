@@ -73,6 +73,16 @@ bool link_send(uint8_t type, const void *body, size_t len)
     return sdio_slave_transmit(frame, n) == ESP_OK;
 }
 
+bool link_send_queued(uint8_t type, const void *body, size_t len)
+{
+    /* Its own buffer: the queue keeps the pointer until the transfer happens,
+     * so it must not be the one link_send() is about to overwrite. */
+    static uint8_t frame[RID_LINK_FRAME_MAX] __attribute__((aligned(4)));
+    const size_t n = rid_link_frame(type, s_seq++, body, len, frame, sizeof frame);
+    if (n == 0) return false;
+    return sdio_slave_send_queue(frame, n, NULL, 0) == ESP_OK;
+}
+
 int link_recv(uint8_t *type, uint8_t *body, size_t cap, uint32_t timeout_ms)
 {
     sdio_slave_buf_handle_t h;
