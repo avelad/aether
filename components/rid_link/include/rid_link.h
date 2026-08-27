@@ -83,6 +83,32 @@ typedef enum {
     RID_LINK_MSG_RSP      = 0x31,
 } rid_link_msg_t;
 
+/* --- what a REQ carries -------------------------------------------------
+ *
+ * The request/response class was reserved with nothing using it. This is its
+ * first caller, and it is the one that cannot wait: the P4 cannot put the
+ * co-processor into download mode -- only EN and WakeUp reach it, and neither
+ * is the GPIO9 boot strap -- so after a single manual flash, an update over
+ * this link is the ONLY way the co-processor's firmware ever changes again.
+ *
+ * The opcode is the first byte of a REQ body; the rest is the opcode's own.
+ * An RSP echoes the opcode and follows it with a status byte. */
+typedef enum {
+    RID_LINK_REQ_VERSION   = 0x01,  /* -> version string in the RSP */
+    RID_LINK_REQ_OTA_BEGIN = 0x02,  /* + uint32 total length, little-endian */
+    RID_LINK_REQ_OTA_DATA  = 0x03,  /* + image bytes */
+    RID_LINK_REQ_OTA_END   = 0x04,  /* + 32-byte SHA-256 of the whole image */
+} rid_link_req_t;
+
+/* Status byte in an RSP. Protocol; do not renumber. */
+typedef enum {
+    RID_LINK_ST_OK          = 0x00,
+    RID_LINK_ST_BAD_STATE   = 0x01,  /* begin/data/end out of order */
+    RID_LINK_ST_TOO_BIG     = 0x02,  /* larger than the slot */
+    RID_LINK_ST_WRITE_FAIL  = 0x03,
+    RID_LINK_ST_VERIFY_FAIL = 0x04,  /* not a valid image, or the hash differs */
+} rid_link_status_code_t;
+
 /* The co-processor's mode. An enumeration and not a boolean, because §8.5 found
  * a third: 802.15.4 capture cannot run beside Wi-Fi promiscuous, so it is a mode
  * rather than another filter on the same reception. */

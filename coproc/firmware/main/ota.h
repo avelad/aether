@@ -15,14 +15,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Status codes carried in LINK_MSG_OTA_STATUS. Protocol; do not renumber. */
-typedef enum {
-    OTA_OK          = 0x00,
-    OTA_ERR_STATE   = 0x01,  /* begin/data/end out of order */
-    OTA_ERR_SIZE    = 0x02,  /* larger than the slot */
-    OTA_ERR_WRITE   = 0x03,
-    OTA_ERR_VERIFY  = 0x04,  /* the image is not valid, or the hash disagrees */
-} ota_status_t;
+/* The status codes live in rid_link.h: they go on the wire, and a protocol
+ * value defined on one side only is a protocol value that drifts. */
+#include "rid_link.h"
+typedef rid_link_status_code_t ota_status_t;
+#define OTA_OK         RID_LINK_ST_OK
+#define OTA_ERR_STATE  RID_LINK_ST_BAD_STATE
+#define OTA_ERR_SIZE   RID_LINK_ST_TOO_BIG
+#define OTA_ERR_WRITE  RID_LINK_ST_WRITE_FAIL
+#define OTA_ERR_VERIFY RID_LINK_ST_VERIFY_FAIL
 
 /* Called once at boot: confirms the running image so the bootloader stops
  * counting it as on trial. Nothing else may do this -- an image that marks

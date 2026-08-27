@@ -1,37 +1,26 @@
-/* The link to the P4.
+/* The wire to the P4.
  *
- * THE TRANSPORT IS A SEAM ON PURPOSE. Everything above this header speaks
- * frames; what carries them is one file. ARCHITECTURE §8.1 and
- * PHASE5-ANALYSIS §2 chose SDIO, on the reasoning that the link must exist
- * before a mode is negotiated and that esp-hosted needs SDIO for Wi-Fi. The
- * first of those still holds; the second no longer applies, since the
- * esp-hosted route was abandoned once it turned out no shipped board runs it.
+ * ONLY THE TRANSPORT LIVES HERE. Framing, message types, sequence numbers and
+ * the CRC are `rid_link`, shared with the P4 and host-tested; this file moves
+ * bytes and nothing else. An earlier version of it carried its own COBS and
+ * CRC16, which is how two ends of one protocol quietly stop agreeing.
  *
- * So this starts on UART, which is the transport already proven between these
- * two chips, and the seam is here for the day SDIO earns its way back in.
- *
- * The framing is rid_link's -- COBS with a CRC16 -- because it is written and
- * host-tested (components/rid_link) and a byte stream needs exactly that. */
+ * UART for now. ARCHITECTURE §8.1 and PHASE5-ANALYSIS §2 chose SDIO, because
+ * the link must exist before a mode is negotiated and because esp-hosted needs
+ * SDIO for Wi-Fi. The first reason still holds and the second no longer
+ * applies -- no shipped board runs esp-hosted -- so this starts on the
+ * transport already proven between these two chips, behind a seam.
+ */
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-
-/* Message classes. Values are protocol; do not renumber. */
-typedef enum {
-    LINK_MSG_HELLO      = 0x01,  /* co-processor -> P4, on boot */
-    LINK_MSG_PING       = 0x02,
-    LINK_MSG_PONG       = 0x03,
-    LINK_MSG_OTA_BEGIN  = 0x10,  /* P4 -> co-processor */
-    LINK_MSG_OTA_DATA   = 0x11,
-    LINK_MSG_OTA_END    = 0x12,
-    LINK_MSG_OTA_STATUS = 0x13,  /* co-processor -> P4 */
-} link_msg_t;
+#include "rid_link.h"
 
 bool link_init(void);
 
 /* Blocks until a whole frame arrives or `timeout_ms` passes. Returns the body
- * length, or -1. `type` is set on success. */
-int  link_recv(link_msg_t *type, uint8_t *body, size_t cap, uint32_t timeout_ms);
+ * length and sets `type`, or -1. */
+int  link_recv(uint8_t *type, uint8_t *body, size_t cap, uint32_t timeout_ms);
 
-bool link_send(link_msg_t type, const void *body, size_t len);
+bool link_send(uint8_t type, const void *body, size_t len);

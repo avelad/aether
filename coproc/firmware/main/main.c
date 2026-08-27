@@ -23,16 +23,58 @@
 
 static const char *TAG = "coproc";
 
-/* Body layouts. Little-endian, packed, and shared with the P4 -- when this
- * moves into a header both sides include, it moves whole. */
-typedef struct __attribute__((packed)) { uint32_t total_len; } ota_begin_body_t;
-typedef struct __attribute__((packed)) { uint8_t  sha256[32]; } ota_end_body_t;
-typedef struct __attribute__((packed)) { uint8_t  status; }     ota_status_body_t;
-
-static void say(ota_status_t st)
+/* An RSP is the opcode it answers, then a status byte, then whatever that
+ * opcode returns. Packed by hand: both chips are little-endian today and that
+ * is exactly the assumption that rots quietly. */
+static void reply(uint8_t op, uint8_t status, const void *extra, size_t n)
 {
-    const ota_status_body_t b = { .status = (uint8_t)st };
-    link_send(LINK_MSG_OTA_STATUS, &b, sizeof b);
+    uint8_t body[RID_LINK_PAYLOAD_MAX];
+    body[0] = op;
+    body[1] = status;
+    if (n > sizeof body - 2) n = sizeof body - 2;
+    if (n) memcpy(body + 2, extra, n);
+    link_send(RID_LINK_MSG_RSP, body, n + 2);
+}
+
+static void handle_request(const uint8_t *body, size_t len)
+{
+    if (len < 1) return;
+    const uint8_t op = body[0];
+    const uint8_t *arg = body + 1;
+    const size_t arglen = len - 1;
+
+    switch (op) {
+    case RID_LINK_REQ_VERSION: {
+        const esp_app_desc_t *me = esp_app_get_description();
+        reply(op, RID_LINK_ST_OK, me->version, strnlen(me->version, 31));
+        break;
+    }
+    case RID_LINK_REQ_OTA_BEGIN: {
+        if (arglen != 4) { reply(op, RID_LINK_ST_BAD_STATE, NULL, 0); break; }
+        const uint32_t total = (uint32_t)arg[0] | ((uint32_t)arg[1] << 8) |
+                               ((uint32_t)arg[2] << 16) | ((uint32_t)arg[3] << 24);
+        reply(op, ota_begin(total), NULL, 0);
+        break;
+    }
+    case RID_LINK_REQ_OTA_DATA: {
+        const ota_status_t st = ota_write(arg, arglen);
+        /* Only failures are answered. Acknowledging every chunk would halve
+         * the throughput of an update that already crawls, and the hash at
+         * the end catches anything lost in silence. */
+        if (st != RID_LINK_ST_OK) reply(op, st, NULL, 0);
+        break;
+    }
+    case RID_LINK_REQ_OTA_END:
+        if (arglen != 32) { reply(op, RID_LINK_ST_BAD_STATE, NULL, 0); break; }
+        reply(op, ota_end(arg), NULL, 0);
+        /* On success the next boot runs the new image, and it has to confirm
+         * itself or the bootloader puts this one back. */
+        break;
+
+    default:
+        ESP_LOGW(TAG, "unknown request 0x%02x", op);
+        break;
+    }
 }
 
 void app_main(void)
@@ -53,7 +95,9 @@ void app_main(void)
         return;
     }
 
-    link_send(LINK_MSG_HELLO, me->version, strnlen(me->version, 31));
+    /* Say what is running the moment the wire is up, so the P4 never has to
+     * ask to find out whether an update took. */
+    link_send(RID_LINK_MSG_STATUS, me->version, strnlen(me->version, 31));
 
     /* THE LINK WORKING IS THE PROOF. Only now is the running image confirmed:
      * it booted, it reached its main loop, and it can be spoken to -- which is
@@ -61,40 +105,21 @@ void app_main(void)
      * app_main would cancel the rollback for an image that had done nothing.  */
     ota_confirm_running_image();
 
-    uint8_t body[1200];
+    uint8_t body[RID_LINK_PAYLOAD_MAX];
     for (;;) {
-        link_msg_t type;
+        uint8_t type;
         const int n = link_recv(&type, body, sizeof body, 1000);
         if (n < 0) continue;
 
         switch (type) {
-        case LINK_MSG_PING:
-            link_send(LINK_MSG_PONG, NULL, 0);
+        case RID_LINK_MSG_PING:
+            link_send(RID_LINK_MSG_PING, NULL, 0);
             break;
-
-        case LINK_MSG_OTA_BEGIN:
-            if (n != sizeof(ota_begin_body_t)) { say(OTA_ERR_STATE); break; }
-            say(ota_begin(((const ota_begin_body_t *)body)->total_len));
+        case RID_LINK_MSG_REQ:
+            handle_request(body, (size_t)n);
             break;
-
-        case LINK_MSG_OTA_DATA: {
-            const ota_status_t st = ota_write(body, (size_t)n);
-            /* Only failures are answered. Acknowledging every chunk would
-             * halve the throughput of an update that already crawls, and the
-             * end-of-transfer hash catches anything lost in silence. */
-            if (st != OTA_OK) say(st);
-            break;
-        }
-
-        case LINK_MSG_OTA_END:
-            if (n != sizeof(ota_end_body_t)) { say(OTA_ERR_STATE); break; }
-            say(ota_end(((const ota_end_body_t *)body)->sha256));
-            /* If that succeeded the next boot runs the new image, and it has
-             * to confirm itself or the bootloader puts this one back. */
-            break;
-
         default:
-            ESP_LOGW(TAG, "unknown message 0x%02x", (unsigned)type);
+            ESP_LOGW(TAG, "unhandled message 0x%02x", type);
             break;
         }
     }
