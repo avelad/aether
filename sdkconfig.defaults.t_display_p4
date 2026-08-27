@@ -61,13 +61,14 @@ CONFIG_LILYGO_DEVICE_DRIVER_CAMERA_TYPE_OV2710=y
 # and board_camera_start() asks V4L2 for RGB565, so every frame goes through
 # the ISP, and this is the controller that runs auto-exposure, auto-gain and
 # auto-white-balance on top of it. LILYGO enable it on the same board.
-# OFF WHILE THIS IS UNDER TEST. It runs auto-exposure and auto-gain by writing
-# the sensor's registers over SCCB, continuously, while the camera streams --
-# and streaming with music playing produces a run of
-# "sccb_i2c: ... failed to transmit receive". Detection succeeds and the
-# stream starts; it is the ISP's own traffic on I2C port 2 that fails, on a
-# bus shared with the codec, the IMU and the haptic driver. Turning it off
-# says whether that traffic is the difference. If it is, the answer is to make
-# the two coexist rather than to leave this off: without it the pipeline never
-# adapts to the light.
-# CONFIG_ESP_VIDEO_ENABLE_ISP_PIPELINE_CONTROLLER=y
+# Auto-exposure, auto-gain and auto-white-balance, which is what keeps the
+# picture usable as the light changes. The sensor delivers RAW10 and V4L2 is
+# asked for RGB565, so every frame goes through the ISP either way; this is
+# the controller that drives it.
+#
+# It was switched off once, to test whether its SCCB writes explained
+# "sccb_i2c: failed to transmit receive" while streaming with music playing.
+# That test proved nothing -- the camera was not starting at all by then, for
+# want of 8 KB of contiguous internal RAM -- so the setting goes back and the
+# question is asked again properly.
+CONFIG_ESP_VIDEO_ENABLE_ISP_PIPELINE_CONTROLLER=y

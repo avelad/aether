@@ -37,19 +37,7 @@ static board_info_t s_info;
  * it after a codec re-init. See board_set_volume(). */
 static uint8_t s_volume_reg = 191;   /* 0 dB until somebody sets a preference */
 
-/* ---- TEMPORARY PROBE: does the I2S ring run dry? REMOVE WITH THE ANSWER ----
- * With a full DMA ring WriteI2s() blocks until the hardware frees a
- * descriptor, so a healthy producer spends nearly all its time inside the
- * write. A write that returns instantly means the ring had room; a RUN of
- * them means it is draining, and the ring is only 6*240 = 1440 frames --
- * 32.6 ms at 44.1 kHz but 90 ms at the recorder's 16 kHz, which is the
- * MP3/WAV split we are chasing. Nothing is logged while it plays: logging is
- * what makes the fault rare. */
-static int64_t s_pw_prev_end = 0;
-static uint32_t s_pw_writes = 0, s_pw_instant = 0;
-static uint32_t s_pw_run = 0, s_pw_run_max = 0;
-static int64_t s_pw_gap_max = 0;
-static bool s_pw_fired = false;
+
 
 /* Which peripherals did not come up, for board_degraded(). Empty when all did. */
 static char s_missing[160];
@@ -734,8 +722,6 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
      * it was not ready, and a re-init takes the DAC register back to its own
      * default -- which is the other way this device has gone quiet. */
     d.chip().es8311->SetDacVolume(s_volume_reg);
-    s_pw_prev_end = 0; s_pw_writes = 0; s_pw_instant = 0;
-    s_pw_run = 0; s_pw_run_max = 0; s_pw_gap_max = 0; s_pw_fired = false;
     s_play_open = true;
     return true;
 #else
@@ -765,11 +751,6 @@ extern "C" size_t board_audio_play_write(const void *pcm, size_t bytes)
      *
      * Bounded, because a codec that has genuinely stopped must not hang the
      * decode task for ever. */
-    const int64_t t0 = esp_timer_get_time();
-    if (s_pw_prev_end) {
-        const int64_t gap = t0 - s_pw_prev_end;      /* time spent decoding */
-        if (gap > s_pw_gap_max) s_pw_gap_max = gap;
-    }
 
     const uint8_t *p = (const uint8_t *)pcm;
     size_t done = 0;
@@ -779,22 +760,6 @@ extern "C" size_t board_audio_play_write(const void *pcm, size_t bytes)
         done += n;
     }
 
-    const int64_t t1 = esp_timer_get_time();
-    s_pw_prev_end = t1;
-    s_pw_writes++;
-    if (t1 - t0 < 1000) {                            /* did not block: room */
-        s_pw_instant++;
-        if (++s_pw_run > s_pw_run_max) s_pw_run_max = s_pw_run;
-        /* Two chunks of room is more than the ring holds. One line, once, so
-         * the user can say whether the noise landed at this second. */
-        if (s_pw_run >= 3 && !s_pw_fired) {
-            s_pw_fired = true;
-            ESP_LOGW(TAG, "ring ran dry at write %u (gap max %lld us)",
-                     (unsigned)s_pw_writes, (long long)s_pw_gap_max);
-        }
-    } else {
-        s_pw_run = 0;
-    }
     return done;
 #else
     (void)pcm; (void)bytes;
@@ -804,12 +769,6 @@ extern "C" size_t board_audio_play_write(const void *pcm, size_t bytes)
 
 extern "C" void board_audio_play_stop(void)
 {
-    if (s_pw_writes) {
-        ESP_LOGW(TAG, "probe: %u writes, %u instant, longest dry run %u, "
-                 "worst decode gap %lld us",
-                 (unsigned)s_pw_writes, (unsigned)s_pw_instant,
-                 (unsigned)s_pw_run_max, (long long)s_pw_gap_max);
-    }
 #if BOARD_IS_BASE
     s_play_open = false;
 #endif
