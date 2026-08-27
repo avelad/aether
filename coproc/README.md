@@ -101,11 +101,16 @@ desk.
 
 What is there now:
 
-- `link.c` — framed messages over the P4 link. COBS with a CRC16, the same
-  framing as `components/rid_link`, so both sides check a frame identically.
-  **The transport is a seam**: it starts on UART, and the pins in that file are
-  the ones the esp32-p4 project proved between a P4 and a C6 — *not* verified
-  on this board. ARCHITECTURE §13 item 1.
+- `link.c` — the transport, and only that. Framing, message types, sequence
+  numbers and the CRC are `components/rid_link`, shared with the P4 by symlink
+  so both ends check a frame identically.
+
+  **SDIO**, as ARCHITECTURE §8.1 and PHASE5-ANALYSIS §2 decided, and the
+  practical reason is that the pins are known rather than guessed: LILYGO's
+  driver routes the co-processor on SDIO2 and esp-hosted was seen enumerating
+  over them on this board. The UART alternative meant re-muxing two of those
+  same lines and confirming the result with a scope — ARCHITECTURE §13's first
+  open question, now not needed.
 - `ota.c` — takes a new image into the inactive slot, verifies a SHA-256 the
   P4 sent, and hands over. The bootloader enforces rollback
   (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`), and the running image is confirmed

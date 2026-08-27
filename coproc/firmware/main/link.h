@@ -2,14 +2,21 @@
  *
  * ONLY THE TRANSPORT LIVES HERE. Framing, message types, sequence numbers and
  * the CRC are `rid_link`, shared with the P4 and host-tested; this file moves
- * bytes and nothing else. An earlier version of it carried its own COBS and
- * CRC16, which is how two ends of one protocol quietly stop agreeing.
+ * packets and nothing else. An earlier version carried its own COBS and CRC16,
+ * which is how two ends of one protocol quietly stop agreeing.
  *
- * UART for now. ARCHITECTURE §8.1 and PHASE5-ANALYSIS §2 chose SDIO, because
- * the link must exist before a mode is negotiated and because esp-hosted needs
- * SDIO for Wi-Fi. The first reason still holds and the second no longer
- * applies -- no shipped board runs esp-hosted -- so this starts on the
- * transport already proven between these two chips, behind a seam.
+ * SDIO, as ARCHITECTURE §8.1 and PHASE5-ANALYSIS §2 decided. The reasoning
+ * held up: the link has to exist before a mode is negotiated, so a transport
+ * that only appears after the choice cannot carry the choice. What settled it
+ * in practice is that the pins are known and proven rather than guessed --
+ * LILYGO's driver routes the co-processor on SDIO2 and esp-hosted was seen
+ * enumerating over them on this very board. The UART alternative would have
+ * meant re-muxing two of those same lines and verifying the result with a
+ * scope, which is ARCHITECTURE §13's first open question.
+ *
+ * COBS framing over a packet channel is redundant, and rid_link keeps it
+ * anyway -- its own header explains why. A few bytes a frame is the whole cost
+ * of both ends staying identical.
  */
 #pragma once
 #include <stdbool.h>

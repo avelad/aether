@@ -1,77 +1,109 @@
 #include "link.h"
 #include <string.h>
-#include "driver/uart.h"
+#include "driver/sdio_slave.h"
 #include "esp_log.h"
-#include "esp_timer.h"
+#include "esp_heap_caps.h"
 
 static const char *TAG = "link";
 
-/* THESE PINS ARE NOT VERIFIED ON THIS BOARD. The two chips are joined by SDIO
- * and the plan re-muxes two of those lines as a UART on both sides -- the trick
- * the esp32-p4 project confirmed at 921600 between a P4 and a C6. Which pins
- * the T-Display-P4 routes is item 1 of ARCHITECTURE §13's list of things to put
- * a scope on, and nothing here should be trusted until it has been. */
-#define LINK_UART    UART_NUM_1
-#define LINK_TX_PIN  21
-#define LINK_RX_PIN  20
-#define LINK_BAUD    921600
-#define LINK_RX_BUF  4096
+/* The host reads in fixed-size buffers, so this is a contract between the two
+ * chips and not a local choice: everything the P4 sends arrives in units of
+ * this, and a frame smaller than one still costs a whole buffer. A rid_link
+ * frame never exceeds RID_LINK_FRAME_MAX, so one buffer holds one frame and
+ * the P4 never has to reassemble.
+ *
+ * 32-bit aligned and DMA-capable, which the driver requires of every buffer. */
+#define RECV_BUF_SIZE   512
+#define RECV_BUF_COUNT  8
+#define SEND_QUEUE_LEN  8
 
+_Static_assert(RID_LINK_FRAME_MAX <= RECV_BUF_SIZE,
+               "a frame must fit one receive buffer or the P4 has to reassemble");
+
+static uint8_t *s_bufs[RECV_BUF_COUNT];
 static rid_link_rx_t s_rx;
 static uint8_t s_seq;
 
 bool link_init(void)
 {
-    const uart_config_t cfg = {
-        .baud_rate  = LINK_BAUD,
-        .data_bits  = UART_DATA_8_BITS,
-        .parity     = UART_PARITY_DISABLE,
-        .stop_bits  = UART_STOP_BITS_1,
-        .flow_ctrl  = UART_HW_FLOWCTRL_DISABLE,
-        .source_clk = UART_SCLK_DEFAULT,
+    sdio_slave_config_t cfg = {
+        .sending_mode    = SDIO_SLAVE_SEND_PACKET,
+        .send_queue_size = SEND_QUEUE_LEN,
+        .recv_buffer_size = RECV_BUF_SIZE,
+        .event_cb        = NULL,
+        /* No internal pull-ups: the header says they are not sufficient for
+         * stable communication and are for debug only. This board wires the
+         * bus properly, and asking for them here would paper over it if it
+         * did not. */
+        .flags = 0,
     };
-    if (uart_driver_install(LINK_UART, LINK_RX_BUF, 0, 0, NULL, 0) != ESP_OK) return false;
-    if (uart_param_config(LINK_UART, &cfg) != ESP_OK) return false;
-    if (uart_set_pin(LINK_UART, LINK_TX_PIN, LINK_RX_PIN,
-                     UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) != ESP_OK) return false;
+    if (sdio_slave_initialize(&cfg) != ESP_OK) {
+        ESP_LOGE(TAG, "sdio_slave_initialize failed");
+        return false;
+    }
+
+    for (int i = 0; i < RECV_BUF_COUNT; i++) {
+        s_bufs[i] = heap_caps_aligned_alloc(4, RECV_BUF_SIZE, MALLOC_CAP_DMA);
+        if (!s_bufs[i]) { ESP_LOGE(TAG, "no DMA memory for buffer %d", i); return false; }
+        sdio_slave_buf_handle_t h = sdio_slave_recv_register_buf(s_bufs[i]);
+        if (!h || sdio_slave_recv_load_buf(h) != ESP_OK) {
+            ESP_LOGE(TAG, "buffer %d refused by the driver", i);
+            return false;
+        }
+    }
+
+    if (sdio_slave_start() != ESP_OK) {
+        ESP_LOGE(TAG, "sdio_slave_start failed");
+        return false;
+    }
 
     rid_link_rx_init(&s_rx);
-    ESP_LOGI(TAG, "up on tx=%d rx=%d at %d baud", LINK_TX_PIN, LINK_RX_PIN, LINK_BAUD);
+    ESP_LOGI(TAG, "SDIO slave up, %d x %d byte buffers", RECV_BUF_COUNT, RECV_BUF_SIZE);
     return true;
 }
 
 bool link_send(uint8_t type, const void *body, size_t len)
 {
-    uint8_t frame[RID_LINK_FRAME_MAX];
+    /* DMA-capable and alive until the transfer finishes -- sdio_slave_transmit
+     * blocks until it has, so one static buffer is enough and a stack one
+     * would not be. */
+    static uint8_t frame[RID_LINK_FRAME_MAX] __attribute__((aligned(4)));
     const size_t n = rid_link_frame(type, s_seq++, body, len, frame, sizeof frame);
     if (n == 0) return false;
-    return uart_write_bytes(LINK_UART, frame, n) == (int)n;
+    return sdio_slave_transmit(frame, n) == ESP_OK;
 }
 
 int link_recv(uint8_t *type, uint8_t *body, size_t cap, uint32_t timeout_ms)
 {
-    const int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
-    for (;;) {
-        uint8_t byte;
-        const int64_t left = deadline - esp_timer_get_time();
-        if (left <= 0) return -1;
+    sdio_slave_buf_handle_t h;
+    uint8_t *data = NULL;
+    size_t len = 0;
 
-        if (uart_read_bytes(LINK_UART, &byte, 1, pdMS_TO_TICKS(left / 1000 + 1)) != 1)
+    if (sdio_slave_recv(&h, &data, &len, pdMS_TO_TICKS(timeout_ms)) != ESP_OK)
+        return -1;
+
+    /* The packet is fed through rid_link a byte at a time. That looks wasteful
+     * over a packet channel, and it is what keeps this end identical to a
+     * stream one: the same decoder, the same CRC, the same counters, and no
+     * second code path to disagree with the first. */
+    static uint8_t rxbody[RID_LINK_PAYLOAD_MAX];
+    rid_link_hdr_t hdr;
+    int out = -1;
+
+    for (size_t i = 0; i < len; i++) {
+        if (!rid_link_rx_byte(&s_rx, data[i], &hdr, rxbody)) continue;
+        if (hdr.len > cap) {
+            ESP_LOGW(TAG, "frame of %u bytes into %u", hdr.len, (unsigned)cap);
             continue;
-
-        /* The receiver writes into a full-size body of its own: it has no
-         * idea how much room this caller has, and RID_LINK_PAYLOAD_MAX is
-         * what its contract asks for. */
-        static uint8_t rxbody[RID_LINK_PAYLOAD_MAX];
-        rid_link_hdr_t hdr;
-        if (rid_link_rx_byte(&s_rx, byte, &hdr, rxbody)) {
-            if (hdr.len > cap) {
-                ESP_LOGW(TAG, "frame of %u bytes into %u", hdr.len, (unsigned)cap);
-                continue;
-            }
-            memcpy(body, rxbody, hdr.len);
-            *type = hdr.type;
-            return (int)hdr.len;
         }
+        memcpy(body, rxbody, hdr.len);
+        *type = hdr.type;
+        out = (int)hdr.len;
+        /* Keep draining: a buffer may hold more than one frame, and the rest
+         * would be lost with it. Only the last is returned -- which is why
+         * RECV_BUF_SIZE is sized so the P4 sends one frame per buffer. */
     }
+
+    sdio_slave_recv_load_buf(h);
+    return out;
 }
