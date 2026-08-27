@@ -1,0 +1,18 @@
+# TWO APP SLOTS, because the P4 is the only route in.
+#
+# The co-processor cannot be put into download mode by the P4 -- only EN and
+# WakeUp reach it, and neither is the GPIO9 boot strap -- so after the single
+# manual flash, an over-the-link update is the ONLY way to change this
+# firmware. An update that bricks it costs a USB-TTL adapter and two buttons
+# on a device that may not be on a desk.
+#
+# So: two slots and a rollback that the bootloader enforces. On the P4 that is
+# merely wise; here it is the difference between a bad build and a dead radio.
+CONFIG_PARTITION_TABLE_TWO_OTA=y
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# 4 MB is what the C6 has. Measure the image before assuming the slots fit.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+CONFIG_FREERTOS_HZ=1000
+CONFIG_COMPILER_OPTIMIZATION_PERF=y

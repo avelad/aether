@@ -87,3 +87,36 @@ image.
   That is also why the "update the slave over esp-hosted's own OTA" route was
   abandoned: it needs the slave to already be running esp-hosted, and no
   shipped board is.
+
+## `firmware/` — ours
+
+One tree, the chip a build target: `esp32c6` on the base board, `esp32c5` on
+the AIR. Not a fork (ARCHITECTURE §11).
+
+**The update path was built before the radio, on purpose.** After the single
+manual flash, an over-the-link update is the only way this firmware ever
+changes again. Building the sniffer first would have meant every iteration of
+it cost an adapter and two button presses on a device that may not be on a
+desk.
+
+What is there now:
+
+- `link.c` — framed messages over the P4 link. COBS with a CRC16, the same
+  framing as `components/rid_link`, so both sides check a frame identically.
+  **The transport is a seam**: it starts on UART, and the pins in that file are
+  the ones the esp32-p4 project proved between a P4 and a C6 — *not* verified
+  on this board. ARCHITECTURE §13 item 1.
+- `ota.c` — takes a new image into the inactive slot, verifies a SHA-256 the
+  P4 sent, and hands over. The bootloader enforces rollback
+  (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`), and the running image is confirmed
+  only once the link is up and the main loop is turning — confirming it at the
+  top of `app_main` would cancel a rollback for an image that had proved
+  nothing.
+- `main.c` — the loop that answers PING and drives the OTA. The sniffer is not
+  here yet.
+
+The layout leaves `factory` alongside `ota_0` and `ota_1`, which is worth
+keeping deliberately: it is a rescue image that survives both slots going bad,
+on a chip that is otherwise only recoverable with a screwdriver.
+
+Image today: 214 KB against 1 MB slots. Measure again when the radio lands.
