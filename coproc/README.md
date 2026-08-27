@@ -25,17 +25,37 @@ header and hash-verified. LILYGO's own P4 firmware then drove it end to end:
 `Transport active`, `Coprocessor Boot-up`, `wifi station started`, and the app
 listing Wi-Fi networks. The co-processor side is proven good.
 
-**Aether's own host bring-up is not finished.** With our probe the transport
-comes up and the handshake does not. Two differences from the reference are
-already known and are the place to start:
+**The host bring-up is not finished, and the probe is probably the wrong place
+to finish it.** The transport comes up and the handshake never does, through
+every combination tried: both host generations, 40 MHz and 20 MHz, with and
+without a reset pulse, with and without a decoy reset pin.
 
-- LILYGO bring the link up at **17.7 s**, after the board is initialised, not
-  at 4 s.
+What separates the one configuration that works from the one that does not is
+not a setting. LILYGO's firmware brings the link up at **17.7 s, on a fully
+initialised board** -- their driver has set up the power rails, the XL9535 and
+everything else first. This probe brings it up on a bare one, deliberately, so
+that Aether would not be destabilised while the question was open. That
+decision is now the difference.
+
+Aether already does everything LILYGO's app does at boot: same driver, same
+board init. So the next attempt belongs there, not here.
+
+Known and still true wherever it is done:
+
 - esp_hosted resets its slave over a host GPIO. On this board it cannot: the
   C6's EN is XL9535 IO14, behind an I2C expander. The probe hands the component
   a decoy pin (37) so its unconditional `assert(reset_pin.pin != -1)` passes,
   which means the component believes it is resetting a slave it never touches.
-  Aether must reset the C6 itself, through the driver, and at the right moment.
+- **esp_hosted 2.12 initialises itself from a C constructor**, before
+  `app_main()`, and there is no Kconfig to stop it. A later `esp_hosted_init()`
+  is a no-op.
+- **`esp_hosted_deinit()` is not a way out.** It asserts inside its own
+  teardown -- "heap_caps_free ... target pointer is outside heap areas" --
+  while destroying the SDIO mempool.
+- **The XL9535 wakes with its pins as inputs**, so nothing holds the C6 in
+  reset at power-on; it is `InitXl9535()` that drives that line low later. A
+  reset pulse from `app_main` therefore pulls the slave out from under a
+  transport the constructor already built.
 
 ## The projects
 

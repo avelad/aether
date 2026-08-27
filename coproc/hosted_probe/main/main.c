@@ -102,11 +102,34 @@ static bool release_coprocessor_reset(void)
 
 void app_main(void)
 {
-    if (!release_coprocessor_reset()) {
-        ESP_LOGE(TAG, "cannot release the co-processor; the link cannot come up");
-        return;
-    }
-    ESP_LOGI(TAG, "bringing up the esp_hosted host over SDIO");
+    /* TEAR DOWN WHAT RAN BEFORE US.
+     *
+     * esp_hosted 2.12 initialises itself from a C constructor:
+     *
+     *   static void __attribute__((constructor)) esp_hosted_host_init(void)
+     *   { ESP_ERROR_CHECK(esp_hosted_init()); }
+     *
+     * That runs before app_main(), so by the time anything here executes the
+     * transport has already been brought up against a co-processor still held
+     * in reset -- and the later esp_hosted_init() is a no-op, which is why
+     * calling it changed nothing. There is no Kconfig to turn it off in this
+     * version.
+     *
+     * So: undo it, put the C6 where it needs to be, and bring it up again in
+     * the right order. */
+    /* TOUCH NOTHING. The co-processor is left exactly as the board powered it
+     * up, and esp_hosted's constructor -- which ran before app_main and cannot
+     * be turned off in this version -- is left with the transport it built.
+     *
+     * Two things it took a while to see. esp_hosted_deinit() is not a way out:
+     * it asserts inside its own teardown, "heap_caps_free ... target pointer
+     * is outside heap areas", while destroying the SDIO mempool. And the
+     * XL9535 wakes with its pins as INPUTS, so nothing is holding the C6 in
+     * reset at power-on -- it is Aether's own InitXl9535() that drives that
+     * line low later. Which means the reset pulse this used to do at 877 ms
+     * was not helping the link up: it was pulling the slave out from under a
+     * transport that had already been built against it. */
+    ESP_LOGI(TAG, "leaving the co-processor as the board powered it");
 
     esp_err_t rc = nvs_flash_init();
     if (rc != ESP_OK) ESP_LOGW(TAG, "nvs_flash_init: %s", esp_err_to_name(rc));
