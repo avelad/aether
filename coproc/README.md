@@ -1,100 +1,89 @@
-# Co-processor work
+# The co-processor
 
-Two throwaway-shaped ESP-IDF projects that are not throwaway: they establish
-how Aether will reach the ESP32-C6, and what it costs.
+The ESP32-C6 on the base board (ESP32-C5 on the AIR). Aether replaces the
+firmware it ships with.
 
-## What was settled here, on hardware
+## Flashing it: once, by hand, and never again
 
-**The board shipped with ESP-AT, not esp-hosted.** Read out of the C6's flash
-before anything was written to it — `release-v4.0.0.0`, `v4.1.0.0-dev`, and
-not one esp-hosted string in four megabytes. Those version numbers match the
-binaries LILYGO now keep in `firmware/deprecated/[T-Display-P4][esp32c6_at_slave]`.
+The P4 **cannot** put the co-processor into download mode. Only EN and WakeUp
+reach it and neither is the GPIO9 boot strap, so the first load needs a USB-TTL
+adapter and the board's buttons. After that the P4 updates it over the link,
+which is why `coproc/firmware` carries an OTA receiver in every mode: it is the
+only route in.
 
-That explains a failure that looked like something else entirely: the SDIO
-card enumerated, the transport reported `TRANSPORT_RX_ACTIVE`, and every RPC
-returned `ESP_FAIL` for ever. An AT slave is a perfectly good SDIO device
-speaking a different language.
+### 1. Prepare the main device
 
-**So the first flash could not be done from the P4.** esp-hosted can update
-its own slave over the link — Espressif's `host_performs_slave_ota` example
-does exactly that, with "no additional hardware" — but only if the slave is
-already running esp-hosted. It was not. One manual flash was unavoidable.
+    cd coproc/prepare_download
+    idf.py -p /dev/cu.usbmodem<...> flash monitor
 
-**The C6 now runs esp-hosted v2.12.3**, written over the co-processor UART
-header and hash-verified. LILYGO's own P4 firmware then drove it end to end:
-`Transport active`, `Coprocessor Boot-up`, `wifi station started`, and the app
-listing Wi-Fi networks. The co-processor side is proven good.
+Wait for `Coprocessor preparation completed`.
 
-**The host bring-up is not finished, and the probe is probably the wrong place
-to finish it.** The transport comes up and the handshake never does, through
-every combination tried: both host generations, 40 MHz and 20 MHz, with and
-without a reset pulse, with and without a decoy reset pin.
+**This step is not optional and not cosmetic.** The C6 boots *held in reset* --
+`InitXl9535()` drives its EN low -- so until something releases it the chip is
+not running at all, and a perfectly wired adapter sees nothing. The helper
+releases EN and then lets go of the line, so the board's own BOOT and RESET
+buttons own it.
 
-What separates the one configuration that works from the one that does not is
-not a setting. LILYGO's firmware brings the link up at **17.7 s, on a fully
-initialised board** -- their driver has set up the power rails, the XL9535 and
-everything else first. This probe brings it up on a bare one, deliberately, so
-that Aether would not be destabilised while the question was open. That
-decision is now the difference.
+### 2. Wire the adapter
 
-Aether already does everything LILYGO's app does at boot: same driver, same
-board init. So the next attempt belongs there, not here.
+To the co-processor UART header, 3.3 V logic, signals crossed:
 
-Known and still true wherever it is done:
+| Board | Adapter |
+|---|---|
+| `RX` | `TX` |
+| `TX` | `RX` |
+| `GND` | `GND` |
 
-- esp_hosted resets its slave over a host GPIO. On this board it cannot: the
-  C6's EN is XL9535 IO14, behind an I2C expander. The probe hands the component
-  a decoy pin (37) so its unconditional `assert(reset_pin.pin != -1)` passes,
-  which means the component believes it is resetting a slave it never touches.
-- **esp_hosted 2.12 initialises itself from a C constructor**, before
-  `app_main()`, and there is no Kconfig to stop it. A later `esp_hosted_init()`
-  is a no-op.
-- **`esp_hosted_deinit()` is not a way out.** It asserts inside its own
-  teardown -- "heap_caps_free ... target pointer is outside heap areas" --
-  while destroying the SDIO mempool.
-- **The XL9535 wakes with its pins as inputs**, so nothing holds the C6 in
-  reset at power-on; it is `InitXl9535()` that drives that line low later. A
-  reset pulse from `app_main` therefore pulls the slave out from under a
-  transport the constructor already built.
+Never 5 V. Power the board normally; connect `3.3V` only if the adapter needs a
+logic reference.
 
-## The projects
+### 3. Enter download mode
 
-`prepare_download/` — releases the C6's EN and lets go of the line, so the
-board's BOOT and RESET buttons own it. LILYGO's `coprocessor_download_mode`
-for the base board, without pulling in the driver: the XL9535 is
-PCA9535-compatible at 0x20 on I2C port 1, output port 1 is register 0x03, its
-direction 0x07, and IO14 is port 1 bit 4.
+Hold **BOOT**, tap **RESET**, release **BOOT**.
 
-Required before touching the co-processor with an adapter: **the C6 boots held
-in reset** (`InitXl9535()` drives that pin low), so without this a perfectly
-wired USB-TTL sees nothing at all — the chip is not running.
+### 4. Check before writing
 
-`hosted_probe/` — brings up the esp_hosted host over SDIO2 and asks the
-co-processor what firmware it runs.
+    esptool --chip esp32c6 --port /dev/cu.usbserial-<...> \
+            --baud 115200 --before no_reset --after no_reset chip_id
 
-## Things that cost time here, written down so they cost it once
+`Staying in bootloader` means it is ready. If this cannot read the chip, do not
+erase or write anything -- check download mode and the wiring first.
 
-- **`esp_hosted_init()` is not a session.** It brings up the transport; every
-  RPC answers only after `esp_hosted_connect_to_slave()`. Without it the card
-  enumerates and every request fails.
-- **The SDIO pin symbols were renamed between 2.x and 3.x** —
-  `CONFIG_ESP_HOSTED_SDIO_PIN_CLK` against
-  `CONFIG_ESP_HOSTED_HOST_SDIO_PIN_CLK` — and each series ignores the other's
-  silently. On this board the 2.x defaults happen to be right, so a wrong name
-  looks like it worked. Check the generated sdkconfig, not the build.
-- **The host must match the slave's generation.** The registry's newest is
-  3.0.6 and 3.0 was a rewrite; against a 2.12 slave it never handshakes.
-- **115200 or nothing** over four flying leads. 460800 and 921600 both
-  corrupted the read and left the bootloader wedged, needing the button
-  sequence again. 4 MB takes six minutes and is worth it.
-- **Reading the P4's log resets the P4.** Which re-runs the preparation, which
-  pulses EN, which drops the C6 out of download mode. Do not check the P4
-  between the button sequence and esptool.
-- **`--before no_reset` cannot enter download mode.** A healthy C6 running its
+### 5. Keep what is there
+
+    esptool ... --before no_reset --after no_reset read_flash 0 0x400000 c6_backup.bin
+
+Four megabytes, about six minutes. The co-processor has no route in but this
+adapter and these buttons, so this is the only way back from an unbootable
+image.
+
+### 6. Write ours
+
+    cd coproc/firmware && idf.py build
+    esptool --chip esp32c6 --port /dev/cu.usbserial-<...> \
+            --baud 115200 --before no_reset --after no_reset \
+            write_flash 0x0 build/aether_coproc.bin
+
+## Things that cost a day, so they cost it once
+
+- **115200 or nothing** over flying leads. 460800 and 921600 both corrupted the
+  transfer and left the bootloader wedged, needing the button sequence again.
+- **`--after no_reset` on every command.** The default hard-resets the chip out
+  of download mode when the command finishes, and the next command then fails
+  for a reason that looks nothing like the cause.
+- **`--before no_reset` cannot enter download mode.** A healthy chip running its
   own firmware looks exactly like a dead one. Silence is not evidence.
+- **Reading the P4's serial log resets the P4**, which re-runs the preparation,
+  which pulses EN, which drops the co-processor out of download mode. Do not
+  check the P4 between the button sequence and esptool.
+- **The board ships with ESP-AT, not esp-hosted.** Read out of a factory C6:
+  `release-v4.0.0.0`, `v4.1.0.0-dev`, and not one esp-hosted string in four
+  megabytes -- matching the binaries LILYGO keep in
+  `firmware/deprecated/[T-Display-P4][esp32c6_at_slave]`. An AT slave enumerates
+  as a perfectly good SDIO device and speaks a different language, which is why
+  an esp-hosted host reaches `TRANSPORT_RX_ACTIVE` and then returns `ESP_FAIL`
+  for ever.
 
-## Recovery
-
-`c6_backup.bin` is the original 4 MB, read out before anything was written.
-The C6 has no route in but this adapter and these buttons, so it is the only
-way back if its firmware is ever left unbootable.
+  That is also why the "update the slave over esp-hosted's own OTA" route was
+  abandoned: it needs the slave to already be running esp-hosted, and no
+  shipped board is.
