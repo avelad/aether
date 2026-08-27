@@ -1393,7 +1393,7 @@ int main(int argc, char **argv)
                 os_notify_post_ref("alarms", OS_NOTE_WARN, "07:00",
                                    "Mañana", "a0");
             }
-            if (lock_music) os_nowplaying_set("Decode", "Paramore", true);
+            if (lock_music) os_nowplaying_set("Boat Song (Castle Leoch Version)", "Bear McCreary & Raya Yarbrough", true);
             os_lock_set_pin(lock_pin ? "1234" : "");
             os_lock_unlock();
             os_lock_lock();

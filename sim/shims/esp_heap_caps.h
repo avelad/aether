@@ -9,6 +9,8 @@
 #define MALLOC_CAP_DMA     0
 #define MALLOC_CAP_8BIT    0
 static inline void *heap_caps_malloc(size_t sz, uint32_t caps) { (void)caps; return malloc(sz); }
+/* The host has no such distinction; anything non-zero keeps callers honest. */
+static inline size_t heap_caps_get_free_size(uint32_t caps) { (void)caps; return (size_t)1 << 20; }
 static inline void *heap_caps_aligned_calloc(size_t align, size_t n, size_t sz, uint32_t caps)
 {
     (void)caps;

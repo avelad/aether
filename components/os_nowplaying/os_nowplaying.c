@@ -341,11 +341,35 @@ static lv_obj_t *build_bar(lv_obj_t *parent, bool with_steps)
     lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(col, LV_OBJ_FLAG_EVENT_BUBBLE);
 
+    /* LONG TITLES SCROLL, THEY DO NOT GET CUT.
+     *
+     * CIRCULAR rather than SCROLL: plain SCROLL runs the text back and forth,
+     * so half of every cycle is spent reading a title travelling backwards.
+     * Circular always moves one way and brings the start round again after a
+     * gap, which is what a car stereo does and what the eye expects.
+     *
+     * The animation template is what makes it readable rather than restless:
+     * a second before it starts, so a short title that fits is simply still,
+     * and three between laps, so the beginning can be read before it leaves. */
+    static lv_style_t scroll_style;
+    static bool scroll_ready;
+    if (!scroll_ready) {
+        static lv_anim_t tmpl;
+        lv_anim_init(&tmpl);
+        lv_anim_set_delay(&tmpl, 1000);
+        lv_anim_set_repeat_delay(&tmpl, 3000);
+        lv_anim_set_repeat_count(&tmpl, LV_ANIM_REPEAT_INFINITE);
+        lv_style_init(&scroll_style);
+        lv_style_set_anim(&scroll_style, &tmpl);
+        scroll_ready = true;
+    }
+
     lv_obj_t *t = lv_label_create(col);
     s_title_lbl = t;
     lv_obj_add_event_cb(t, label_gone, LV_EVENT_DELETE, NULL);
     lv_label_set_text(t, s_title);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+    lv_obj_add_style(t, &scroll_style, LV_STATE_DEFAULT);
     lv_obj_set_width(t, LV_PCT(100));
     /* The text face, not the display one: titles carry accents. */
     lv_obj_set_style_text_font(t, &aether_font_26, LV_PART_MAIN);
@@ -356,7 +380,8 @@ static lv_obj_t *build_bar(lv_obj_t *parent, bool with_steps)
         s_artist_lbl = a;
         lv_obj_add_event_cb(a, label_gone, LV_EVENT_DELETE, NULL);
         lv_label_set_text(a, s_artist);
-        lv_label_set_long_mode(a, LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(a, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+        lv_obj_add_style(a, &scroll_style, LV_STATE_DEFAULT);
         lv_obj_set_width(a, LV_PCT(100));
         lv_obj_set_style_text_font(a, &aether_font_20, LV_PART_MAIN);
         lv_obj_set_style_text_color(a, lv_color_hex(0x8fb0dd), LV_PART_MAIN);
