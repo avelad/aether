@@ -1,0 +1,235 @@
+#include "coproc.h"
+#include <stdio.h>
+#include <string.h>
+#include "esp_log.h"
+#include "driver/sdmmc_host.h"
+#include "sdmmc_cmd.h"
+#include "esp_serial_slave_link/essl_sdio.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "mbedtls/sha256.h"
+#include "rid_link.h"
+#include "board.h"
+
+static const char *TAG = "coproc";
+
+/* SDIO2, and these are not a guess. LILYGO's driver routes the co-processor
+ * here (t_display_p4_config.h, namespace esp32c6) and this session watched
+ * esp-hosted enumerate over them on the board. The UART alternative would have
+ * meant re-muxing two of these same lines and confirming it with a scope. */
+#define PIN_CLK  18
+#define PIN_CMD  19
+#define PIN_D0   14
+#define PIN_D1   15
+#define PIN_D2   16
+#define PIN_D3   17
+
+/* 20 MHz, not the 40 the host will happily negotiate. The link carries small
+ * frames and an occasional firmware image; the margin is worth more than the
+ * speed on a bus shared with nothing but a co-processor that has to be
+ * reachable when everything else has gone wrong. */
+#define LINK_KHZ  20000
+
+/* The co-processor's receive buffers are 512 bytes and a rid_link frame fits
+ * one of them, asserted at its end. Sending more per packet would make it
+ * reassemble. */
+#define PACKET_MAX  512
+
+static sdmmc_card_t s_card;
+static essl_handle_t s_essl;
+static bool s_up;
+static uint8_t s_seq;
+
+static bool bus_up(void)
+{
+    sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+    host.flags = SDMMC_HOST_FLAG_4BIT;
+    host.max_freq_khz = LINK_KHZ;
+    host.slot = SDMMC_HOST_SLOT_1;
+
+    sdmmc_slot_config_t slot = {
+        .clk = PIN_CLK, .cmd = PIN_CMD,
+        .d0 = PIN_D0, .d1 = PIN_D1, .d2 = PIN_D2, .d3 = PIN_D3,
+        .cd = SDMMC_SLOT_NO_CD, .wp = SDMMC_SLOT_NO_WP,
+        .width = 4,
+        .flags = SDMMC_SLOT_FLAG_INTERNAL_PULLUP,
+    };
+
+    if (sdmmc_host_init() != ESP_OK) return false;
+    if (sdmmc_host_init_slot(SDMMC_HOST_SLOT_1, &slot) != ESP_OK) return false;
+    if (sdmmc_card_init(&host, &s_card) != ESP_OK) {
+        ESP_LOGE(TAG, "the co-processor did not enumerate");
+        return false;
+    }
+
+    const essl_sdio_config_t cfg = { .card = &s_card, .recv_buffer_size = PACKET_MAX };
+    if (essl_sdio_init_dev(&s_essl, &cfg) != ESP_OK) return false;
+    if (essl_init(s_essl, 1000) != ESP_OK) return false;
+    return essl_wait_for_ready(s_essl, 5000) == ESP_OK;
+}
+
+bool coproc_start(void)
+{
+    if (s_up) return true;
+
+    /* FROM COLD, ALWAYS. Whatever was on the other side was mid-conversation
+     * with somebody -- the factory firmware, a previous run of ours, an
+     * interrupted update -- and there is no message that means "forget all
+     * that". The rail is the only reset the P4 has. */
+    board_coproc_power(false);
+    vTaskDelay(pdMS_TO_TICKS(50));
+    board_coproc_power(true);
+    vTaskDelay(pdMS_TO_TICKS(1500));      /* its own boot, before the bus */
+
+    if (!bus_up()) { coproc_stop(); return false; }
+    s_up = true;
+    ESP_LOGI(TAG, "link up");
+    return true;
+}
+
+void coproc_stop(void)
+{
+    if (s_essl) { essl_sdio_deinit_dev(s_essl); s_essl = NULL; }
+    sdmmc_host_deinit();
+    board_coproc_power(false);
+    s_up = false;
+}
+
+bool coproc_is_up(void) { return s_up; }
+
+/* One request, one reply. The link is otherwise C6->P4 telemetry, so nothing
+ * else is competing for the reply and a straight round trip is honest. */
+static bool request(uint8_t op, const void *arg, size_t arglen,
+                    uint8_t *status, uint8_t *out, size_t *outlen, uint32_t wait_ms)
+{
+    uint8_t body[RID_LINK_PAYLOAD_MAX];
+    if (arglen + 1 > sizeof body) return false;
+    body[0] = op;
+    if (arglen) memcpy(body + 1, arg, arglen);
+
+    uint8_t frame[RID_LINK_FRAME_MAX];
+    const size_t n = rid_link_frame(RID_LINK_MSG_REQ, s_seq++, body, arglen + 1,
+                                    frame, sizeof frame);
+    if (n == 0) return false;
+    if (essl_send_packet(s_essl, frame, n, wait_ms) != ESP_OK) return false;
+
+    /* OTA_DATA is answered only on failure -- acknowledging every chunk would
+     * halve the throughput of an update that already crawls. A caller that
+     * wants no reply passes NULL. */
+    if (!status) return true;
+
+    uint8_t pkt[PACKET_MAX];
+    size_t got = 0;
+    if (essl_get_packet(s_essl, pkt, sizeof pkt, &got, wait_ms) != ESP_OK) return false;
+
+    static rid_link_rx_t rx;
+    static bool rx_ready;
+    if (!rx_ready) { rid_link_rx_init(&rx); rx_ready = true; }
+
+    uint8_t rxbody[RID_LINK_PAYLOAD_MAX];
+    rid_link_hdr_t hdr;
+    for (size_t i = 0; i < got; i++) {
+        if (!rid_link_rx_byte(&rx, pkt[i], &hdr, rxbody)) continue;
+        if (hdr.type != RID_LINK_MSG_RSP || hdr.len < 2) continue;
+        if (rxbody[0] != op) continue;              /* an answer to something else */
+        *status = rxbody[1];
+        if (out && outlen) {
+            const size_t extra = hdr.len - 2;
+            if (extra > *outlen) return false;
+            memcpy(out, rxbody + 2, extra);
+            *outlen = extra;
+        }
+        return true;
+    }
+    return false;
+}
+
+bool coproc_version(char *out, size_t cap)
+{
+    if (!s_up || !out || cap == 0) return false;
+    uint8_t st = 0;
+    uint8_t buf[64];
+    size_t len = sizeof buf;
+    if (!request(RID_LINK_REQ_VERSION, NULL, 0, &st, buf, &len, 1000)) return false;
+    if (st != RID_LINK_ST_OK) return false;
+    if (len >= cap) len = cap - 1;
+    memcpy(out, buf, len);
+    out[len] = '\0';
+    return true;
+}
+
+bool coproc_update(const char *path, void (*progress)(int pct))
+{
+    if (!s_up || !path) return false;
+
+    FILE *f = fopen(path, "rb");
+    if (!f) { ESP_LOGE(TAG, "cannot open %s", path); return false; }
+    fseek(f, 0, SEEK_END);
+    const long total = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (total <= 0) { fclose(f); return false; }
+
+    /* THE HASH IS COMPUTED HERE AND CHECKED THERE. The co-processor's
+     * bootloader will say the image is not corrupt; it cannot say it is the
+     * image this file holds. A transfer that loses a chunk and happens to end
+     * on a valid boundary is exactly the sort of thing that boots and then
+     * behaves oddly. */
+    mbedtls_sha256_context sha;
+    mbedtls_sha256_init(&sha);
+    mbedtls_sha256_starts(&sha, 0);
+
+    const uint32_t len32 = (uint32_t)total;
+    const uint8_t begin[4] = { (uint8_t)len32, (uint8_t)(len32 >> 8),
+                               (uint8_t)(len32 >> 16), (uint8_t)(len32 >> 24) };
+    uint8_t st = 0;
+    if (!request(RID_LINK_REQ_OTA_BEGIN, begin, sizeof begin, &st, NULL, NULL, 5000)
+        || st != RID_LINK_ST_OK) {
+        ESP_LOGE(TAG, "the co-processor refused the update (status %u)", st);
+        goto fail;
+    }
+
+    /* One frame per chunk, and the chunk is what a rid_link body holds minus
+     * the opcode byte. Small, and the bus is not the slow part -- the flash
+     * write on the far side is. */
+    uint8_t chunk[RID_LINK_PAYLOAD_MAX - 1];
+    long sent = 0;
+    int last_pct = -1;
+    for (;;) {
+        const size_t n = fread(chunk, 1, sizeof chunk, f);
+        if (n == 0) break;
+        mbedtls_sha256_update(&sha, chunk, n);
+
+        if (!request(RID_LINK_REQ_OTA_DATA, chunk, n, NULL, NULL, NULL, 2000)) {
+            ESP_LOGE(TAG, "the link stopped at %ld of %ld bytes", sent, total);
+            goto fail;
+        }
+        sent += (long)n;
+
+        if (progress) {
+            const int pct = (int)((sent * 100) / total);
+            if (pct != last_pct) { progress(pct); last_pct = pct; }
+        }
+    }
+
+    uint8_t digest[32];
+    mbedtls_sha256_finish(&sha, digest);
+    mbedtls_sha256_free(&sha);
+    fclose(f);
+
+    if (!request(RID_LINK_REQ_OTA_END, digest, sizeof digest, &st, NULL, NULL, 10000)) {
+        ESP_LOGE(TAG, "no answer to the end of the update");
+        return false;
+    }
+    if (st != RID_LINK_ST_OK) {
+        ESP_LOGE(TAG, "the co-processor rejected the image (status %u)", st);
+        return false;
+    }
+
+    ESP_LOGW(TAG, "image accepted; it boots on the co-processor's next start");
+    return true;
+
+fail:
+    mbedtls_sha256_free(&sha);
+    fclose(f);
+    return false;
+}

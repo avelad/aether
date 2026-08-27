@@ -67,3 +67,11 @@ dependencies:
   ## power-fail-safe. See partitions.csv.
   joltwallet/littlefs:
     version: "^1.14.8"
+
+  ## The host side of the co-processor link. It is the counterpart of the
+  ## `sdio_slave` driver the C6 firmware uses, and writing that protocol by
+  ## hand -- the slave's registers, its interrupt lines, its packet accounting
+  ## -- is a thousand lines of somebody else's specification. Not in IDF 5.5;
+  ## it moved to the registry.
+  espressif/esp_serial_slave_link:
+    version: "^1.1.2"
