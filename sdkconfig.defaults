@@ -125,3 +125,13 @@ CONFIG_LV_USE_SYSMON=y
 # earlier while diffing their config and left alone as "sized for what each
 # project runs" -- which was a guess, and the wrong one.
 CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=8192
+
+# Execute from PSRAM, not from flash.
+#
+# Measured: the MP3 decoder spends 67447 ms on 58.2 s of audio -- 116% of real
+# time, 27.8 ms for a frame worth 24 -- while the SD card it was blamed on
+# accounts for 4 s of that. And -O2 only moved the worst producer gap from
+# 51.8 ms to 45.4 ms, which is the signature of code that is not waiting on
+# instruction COUNT but on fetching them: this flash is DIO at 80 MHz, and
+# PSRAM here is HEX at 200 MHz. LILYGO set this on the same board.
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y

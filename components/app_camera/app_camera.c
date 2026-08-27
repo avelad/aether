@@ -630,9 +630,31 @@ static void on_create(lv_obj_t *root)
      * are off the stack now, but a task doing real work with 4 KB is a bet
      * rather than a budget. The capture task matches it: both touch the same
      * driver and camera paths. */
+    /* CHECKED, BECAUSE A TASK THAT IS NOT CREATED EXPLAINS NOTHING.
+     *
+     * Both returns were thrown away. Opening the camera while music played
+     * produced no log line at all -- not a failure, not a detection, nothing
+     * -- which is only possible if the code that logs never ran. These two
+     * stacks are 16 KB of internal RAM between them, and internal RAM is what
+     * runs short once another app is holding its own.
+     *
+     * The scanner is optional: no scan task means no codes, not no camera. */
     uint32_t epoch = ++s_epoch;
-    xTaskCreatePinnedToCore(capture_task, "camera", 8192, (void *)(uintptr_t)epoch, 4, NULL, 1);
-    xTaskCreatePinnedToCore(scan_task, "cam_scan", 8192, (void *)(uintptr_t)epoch, 3, NULL, 1);
+    /* BELOW THE MUSIC. Both used to sit at 4 on core 1, so they took turns --
+     * and the burst of work that opening the camera is left the decoder short
+     * often enough to be heard. A dropped preview frame is invisible; an empty
+     * audio ring is not. The scanner drops another step for the same reason:
+     * it is the least urgent thing on the core by a wide margin. */
+    if (xTaskCreatePinnedToCore(capture_task, "camera", 8192,
+                                (void *)(uintptr_t)epoch, 3, NULL, 1) != pdPASS) {
+        ESP_LOGE("camera", "capture task would not start (%u B internal free)",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+        s_cam_failed = true;
+        return;
+    }
+    if (xTaskCreatePinnedToCore(scan_task, "cam_scan", 8192,
+                                (void *)(uintptr_t)epoch, 2, NULL, 1) != pdPASS)
+        ESP_LOGW("camera", "no scan task; codes will not be read");
 
     s_ui_timer = lv_timer_create(ui_tick, 33, NULL);   /* ~30 fps ceiling */
 }

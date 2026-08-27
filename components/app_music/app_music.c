@@ -439,6 +439,71 @@ static uint8_t s_mp3in[MP3_IN];
 static short   s_pcm[MP3_PCM];
 
 /* Write `samples` 16-bit samples, upmixing mono to the codec's stereo channel. */
+/* DECODE AHEAD, AND LET A SMALL TASK POUR IT OUT.
+ *
+ * The decoder keeps ahead of the music comfortably -- 73% of real time, worst
+ * frame 35 ms against a 24 ms budget -- and the I2S ring holds 80 ms, so
+ * decode jitter alone is covered. What is not covered is the card: one fread
+ * in a track took 286727 us. A 287 ms stall cannot be absorbed by any DMA
+ * ring worth the internal memory it would cost (240 ms of it is 46 KB), and
+ * it comes out as a hole in the sound.
+ *
+ * So the decoder writes into a ring in PSRAM instead of into the hardware,
+ * and a writer task drains that ring to I2S. The writer blocks on the codec,
+ * which is what paces everything; the decoder runs as far ahead as the ring
+ * allows and a card that stalls for a third of a second costs nothing that
+ * can be heard. 256 KB is about 1.4 seconds at 48 kHz stereo -- five times
+ * the worst stall measured.
+ *
+ * Single producer, single consumer, so head and tail need no lock: each is
+ * written by one task and read by the other. */
+#define PCM_RING_BYTES (256 * 1024)
+
+static uint8_t *s_ring;
+static volatile size_t s_ring_head;      /* decoder writes here */
+static volatile size_t s_ring_tail;      /* writer reads here */
+static volatile bool   s_ring_stop;
+static TaskHandle_t    s_writer;
+
+static size_t ring_used(void)
+{
+    const size_t h = s_ring_head, t = s_ring_tail;
+    return h >= t ? h - t : PCM_RING_BYTES - t + h;
+}
+
+static void ring_put(const uint8_t *p, size_t n)
+{
+    while (n && !s_ring_stop) {
+        const size_t free_bytes = PCM_RING_BYTES - 1 - ring_used();
+        if (free_bytes == 0) { vTaskDelay(pdMS_TO_TICKS(5)); continue; }
+        size_t chunk = n < free_bytes ? n : free_bytes;
+        const size_t to_end = PCM_RING_BYTES - s_ring_head;
+        if (chunk > to_end) chunk = to_end;
+        memcpy(s_ring + s_ring_head, p, chunk);
+        s_ring_head = (s_ring_head + chunk) % PCM_RING_BYTES;
+        p += chunk;
+        n -= chunk;
+    }
+}
+
+static void writer_task(void *arg)
+{
+    (void)arg;
+    while (!s_ring_stop) {
+        const size_t used = ring_used();
+        if (used == 0) { vTaskDelay(pdMS_TO_TICKS(2)); continue; }
+        size_t chunk = used;
+        const size_t to_end = PCM_RING_BYTES - s_ring_tail;
+        if (chunk > to_end) chunk = to_end;
+        if (chunk > 4096) chunk = 4096;          /* their kSpeakerPlaybackChunkBytes */
+        const size_t wrote = board_audio_play_write(s_ring + s_ring_tail, chunk);
+        if (wrote == 0) { vTaskDelay(pdMS_TO_TICKS(2)); continue; }
+        s_ring_tail = (s_ring_tail + wrote) % PCM_RING_BYTES;
+    }
+    s_writer = NULL;
+    vTaskDelete(NULL);
+}
+
 static void write_pcm(const short *pcm, int samples, int channels)
 {
     const void *src = pcm;
@@ -452,9 +517,7 @@ static void write_pcm(const short *pcm, int samples, int channels)
     /* The return was thrown away, and a short write is exactly the event worth
      * knowing about: it means audio went missing rather than late. Rare enough
      * to log, loud enough that it should never be silent. */
-    const size_t wrote = board_audio_play_write(src, want);
-    if (wrote != want)
-        ESP_LOGW(TAG, "audio: wrote %u of %u bytes", (unsigned)wrote, (unsigned)want);
+    ring_put((const uint8_t *)src, want);
 }
 
 /* What is actually being decoded, for the line under the title.
@@ -623,6 +686,15 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
         if (!started) {
             rate = (uint32_t)fi.samprate;
             board_audio_play_start(rate);
+            /* The ring and its writer live for the track. PSRAM, because a
+             * quarter of a megabyte of internal memory would be absurd for a
+             * buffer nothing but memcpy touches. */
+            if (!s_ring) s_ring = heap_caps_malloc(PCM_RING_BYTES, MALLOC_CAP_SPIRAM);
+            s_ring_head = s_ring_tail = 0;
+            s_ring_stop = false;
+            if (s_ring && !s_writer)
+                xTaskCreatePinnedToCore(writer_task, "musicw", 3072, NULL, 5,
+                                        &s_writer, 1);
             bitrate = (uint32_t)fi.bitrate;
             /* The FIRST frame's bitrate. On a VBR file the later ones differ,
              * and a number that flickers while you look at it is worse than one
@@ -637,6 +709,15 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
 
     MP3FreeDecoder(dec);
     fclose(f);
+
+    /* Let what is already decoded finish playing before the codec goes down,
+     * or the end of every track is clipped by up to a ring's worth. Bounded,
+     * because a writer that has stopped making progress must not hold the
+     * track open for ever. */
+    for (int i = 0; i < 400 && ring_used() > 0; i++) vTaskDelay(pdMS_TO_TICKS(5));
+    s_ring_stop = true;
+    for (int i = 0; i < 100 && s_writer; i++) vTaskDelay(pdMS_TO_TICKS(5));
+
     if (started) board_audio_play_stop();
 
     /* TEMPORARY, paired with the ring probe in board.cpp. -O2 moved the worst
