@@ -1,0 +1,68 @@
+/*
+ * coproc, on a machine with no co-processor.
+ *
+ * The link is SDIO to another chip, so the host has nothing to stand in for it
+ * the way it stands in for the camera or the network. What Settings › Co-
+ * processor needs from this component is not the transport, though: it is a
+ * sequence of states -- connecting, a version, a transfer with a percentage,
+ * and a slot that changes when the transfer took. All of those are reproducible
+ * here, and they are the part of the screen a person sees.
+ *
+ * What this CANNOT check is the thing that actually broke on hardware twice:
+ * frame sizes, alignment and who acknowledges what. That is measured on the
+ * board, and the register side-channel exists because it has to be.
+ */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "coproc.h"
+
+static bool s_up;
+static int  s_slot = 0;
+
+bool coproc_start(void)
+{
+    /* Short of the ~1.6 s the real power cycle takes: long enough that the
+     * "connecting" state is a state a screenshot can catch, short enough that
+     * --shot does not spend its frame budget waiting. */
+    usleep(300 * 1000);
+    s_up = true;
+    return true;
+}
+
+void coproc_stop(void) { s_up = false; }
+
+bool coproc_is_up(void) { return s_up; }
+
+bool coproc_version(char *out, size_t cap)
+{
+    if (!s_up || out == NULL || cap == 0) return false;
+    snprintf(out, cap, "sim-1a2b3c@ota_%d", s_slot);
+    return true;
+}
+
+void coproc_report(void) { }
+
+bool coproc_update(const char *path, void (*progress)(int pct))
+{
+    if (!s_up) return false;
+
+    /* Read from the card like the real one, so a missing file fails here
+     * rather than being papered over -- that is a state the screen draws. */
+    FILE *f = fopen(path, "rb");
+    if (f == NULL) return false;
+    fclose(f);
+
+    for (int pct = 0; pct <= 100; pct += 4) {
+        if (progress) progress(pct);
+        usleep(20 * 1000);
+    }
+
+    /* The slot flips, because that is what tells the screen the image booted
+     * rather than merely arriving. */
+    s_slot ^= 1;
+    return true;
+}

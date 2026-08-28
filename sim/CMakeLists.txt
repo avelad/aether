@@ -97,6 +97,7 @@ list(FILTER MISC_SRC EXCLUDE REGEX "meshtastic/mesh_phy_sx1262\\.c$")
 add_executable(aether_sim
     main_sim.c os_ui_sim.c board_sim.c net_stub.c os_store_sim.c http_sim.c
     shims/idf_shim.c shims/nvs_shim.c shims/sdpath.c wifi_stub.c
+    coproc_stub.c
     ${LVGL_SRC_ALL} ${APP_SRC} ${OS_SRC} ${SVC_SRC} ${MISC_SRC}
     audio_sim.c)
 

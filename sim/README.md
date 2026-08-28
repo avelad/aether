@@ -117,6 +117,16 @@ somewhere else.
 
 Two sample notes are checked in so Notes has something to open.
 
+**Settings › Co-processor needs a firmware image to offer.** It reads
+`/sdcard/aether-coproc.bin`, and none is checked in — a 205 KB blob of nothing
+is not a fixture worth versioning. Make one when the screen is what you are
+working on:
+
+    dd if=/dev/urandom of=sim/sdcard/aether-coproc.bin bs=1024 count=205
+
+Without it the screen draws its empty state, which is the other half worth
+looking at.
+
 ## What is faked, and how honestly
 
 | | |
@@ -128,6 +138,7 @@ Two sample notes are checked in so Notes has something to open.
 | Accelerometer | **driven from the arrow keys** — see above |
 | RTC alarm | compared against the host clock and latched, as the PCF8563 does |
 | Internal store | `/store` → `sim/store/`, a directory standing in for the LittleFS partition |
+| Co-processor | `sim/coproc_stub.c` — connects, reports a version and a slot, and walks a transfer to 100 %. The states are real; the transport is not, and the two faults this link actually had were sizes and alignment, which only a board can show |
 | Camera | **absent** — the viewfinder stays blank rather than showing a fake photo |
 | JPEG decode | **software (TJPGD)** — real tiles and photos draw, just slower than the P4's hardware unit |
 | Audio, haptics | **silent** — including the timer's and alarms' alert tone |

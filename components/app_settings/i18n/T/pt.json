@@ -10,6 +10,7 @@
   "T_CLEAR": "Limpar",
   "T_COMPASS_CAL": "Calibrar bússola",
   "T_CONNECTIONS": "Ligações",
+  "T_COPROC": "Coprocessador",
   "T_DATETIME": "Data e hora",
   "T_DEVNAME": "Nome do dispositivo",
   "T_DEVNAME_HELP": "Também usado como nome de anfitrião na rede.",

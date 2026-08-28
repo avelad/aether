@@ -106,6 +106,10 @@ GLYPHS=(
     "wallpaper:e1bc:WALLPAPER"
     "qr_code:ef6b:QR"
     "info:e88e:INFO"
+    # The co-processor: a chip, because that is what the page is about -- its
+    # firmware, not the radio it will one day be. Read from the .codepoints
+    # file like the rest.
+    "memory:e322:COPROC"
     # Wi-Fi signal strength, five steps. Bars rather than a number alone: dBm is
     # a logarithmic scale most people cannot place, and "is this one any good?"
     # is the question the list is there to answer.

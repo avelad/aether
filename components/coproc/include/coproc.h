@@ -40,6 +40,10 @@ bool coproc_version(char *out, size_t cap);
  * UART0's pins. */
 void coproc_report(void);
 
+/* Where Settings looks for an image, and what coproc/README.md tells a person
+ * to copy onto the card. One definition so the two cannot drift. */
+#define COPROC_IMAGE_PATH "/sdcard/aether-coproc.bin"
+
 /* Push an image at `path` into the co-processor's inactive slot and tell it to
  * boot that next. `progress` is called with 0..100 and may be NULL.
  *

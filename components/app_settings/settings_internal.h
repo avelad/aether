@@ -59,7 +59,12 @@ enum {
     D_WJ_IDENT, D_WJ_USER, D_WJ_ENT_NOTE, D_WJ_FORGET,
     D_WJ_OWE, D_WJ_OPENNET,
     D_SHARE_NET, D_PASS_HINT, D_SHARE_QR,
-    D_DL, D_DL_URL, D_DL_KEY, D_DL_STATS, D_DL_NOTE, D_CLEAR, D_CLEAR_OK, D_COUNT
+    D_DL, D_DL_URL, D_DL_KEY, D_DL_STATS, D_DL_NOTE, D_CLEAR, D_CLEAR_OK,
+    /* the co-processor's firmware */
+    D_CP_STATE, D_CP_FW, D_CP_CONN, D_CP_CONNECTING, D_CP_ABSENT, D_CP_SLOT, D_CP_FOUND,
+    D_CP_NOFILE, D_CP_NOFILE_NOTE, D_CP_INSTALL, D_CP_WRITING, D_CP_WARN,
+    D_CP_DONE, D_CP_FAIL, D_CP_NOTE,
+    D_COUNT
 };
 
 /* --- the shell's layout vocabulary, so a screen looks like the others --- */
@@ -135,3 +140,7 @@ int settings_rd_bt(void);
 int settings_rd_mesh(void);
 int settings_rd_air(void);
 int settings_rd_trk(void);
+
+/* --- the co-processor's firmware, built in settings_coproc.c --- */
+
+void settings_coproc_detail(lv_obj_t *root);

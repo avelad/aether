@@ -1785,6 +1785,7 @@ static const section_t SECTIONS[] = {
     {T_GNSS,     AETHER_SYM_GPS,         0x1f6feb, gnss_detail,    st_gnss},
     {T_SENSORS,  AETHER_SYM_COMPASS,     0xe3902b, sensors_detail},
     {T_MAPS,     AETHER_SYM_MAPS,        0x2f9e44, maps_detail},
+    {T_COPROC,   AETHER_SYM_COPROC,      0x7048e8, settings_coproc_detail},
     {T_ABOUT,    AETHER_SYM_INFO,        0x7d8590, about_detail},
     {T_RESET,    AETHER_SYM_WARNING,     0xda3633, reset_detail},
 };
