@@ -175,5 +175,12 @@ on a chip that is otherwise only recoverable with a screwdriver.
 
 Image today: 205 KB against 1 MB slots. Measure again when the radio lands.
 
-Nothing in Aether drives the co-processor yet — `components/coproc` is built
-but has no call site, and the update has no UI. That is the next piece.
+Updating it is **Settings › Co-processor**: copy `aether_coproc.bin` to the card
+as `aether-coproc.bin` and press Install. The screen reports the version and the
+slot, and the slot is what tells you the image booted rather than merely
+arriving.
+
+    cd coproc/firmware && idf.py build
+    cp build/aether_coproc.bin /Volumes/<card>/aether-coproc.bin
+
+What the co-processor still does not do is sniff. That is the next piece.
