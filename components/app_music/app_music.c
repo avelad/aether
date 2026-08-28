@@ -469,6 +469,21 @@ static size_t ring_used(void)
 
 static void ring_put(const uint8_t *p, size_t n)
 {
+    /* NO RING, STILL AUDIO. If the PSRAM allocation failed there is nothing to
+     * buffer into, and the answer is the one this had before the ring existed:
+     * write straight to the codec. It stutters when the card stalls -- which is
+     * exactly what the ring was added to absorb -- and that is a great deal
+     * better than not playing, and better still than dereferencing null. */
+    if (!s_ring) {
+        while (n && !s_ring_stop) {
+            const size_t wrote = board_audio_play_write(p, n);
+            if (wrote == 0) { vTaskDelay(pdMS_TO_TICKS(2)); continue; }
+            p += wrote;
+            n -= wrote;
+        }
+        return;
+    }
+
     while (n && !s_ring_stop) {
         const size_t free_bytes = PCM_RING_BYTES - 1 - ring_used();
         if (free_bytes == 0) { vTaskDelay(pdMS_TO_TICKS(5)); continue; }
@@ -498,6 +513,30 @@ static void writer_task(void *arg)
     }
     s_writer = NULL;
     vTaskDelete(NULL);
+}
+
+/* The ring belongs to playback, not to one decoder.
+ *
+ * It used to be allocated and torn down inside play_mp3_file(), so a WAV
+ * pushed samples into a ring nobody had made: memcpy through a null pointer,
+ * and the first .wav played after boot took the device with it. The writer was
+ * not running either, so even with the buffer there the track would have
+ * filled it and gone silent. */
+static void ring_start(void)
+{
+    /* PSRAM, because a quarter of a megabyte of internal memory would be
+     * absurd for a buffer nothing but memcpy touches. */
+    if (!s_ring) s_ring = heap_caps_malloc(PCM_RING_BYTES, MALLOC_CAP_SPIRAM);
+    s_ring_head = s_ring_tail = 0;
+    s_ring_stop = false;
+    if (s_ring && !s_writer)
+        xTaskCreatePinnedToCore(writer_task, "musicw", 3072, NULL, 5, &s_writer, 1);
+}
+
+static void ring_finish(void)
+{
+    s_ring_stop = true;
+    for (int i = 0; i < 100 && s_writer; i++) vTaskDelay(pdMS_TO_TICKS(5));
 }
 
 static void write_pcm(const short *pcm, int samples, int channels)
@@ -568,6 +607,7 @@ static void play_wav_file(const char *path)
     s_dur_sec = bps ? w.data_len / bps : 0;
     s_pos_sec = 0;
     set_fmt("WAV", w.sample_rate, 0, 16);
+    ring_start();
     bool open = false;
 
     uint32_t done = 0;
@@ -593,6 +633,7 @@ static void play_wav_file(const char *path)
         if (bps) s_pos_sec = done / bps;
     }
     fclose(f);
+    ring_finish();
     board_audio_play_stop();
 }
 
@@ -673,15 +714,7 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
         if (!started) {
             rate = (uint32_t)fi.samprate;
             board_audio_play_start(rate);
-            /* The ring and its writer live for the track. PSRAM, because a
-             * quarter of a megabyte of internal memory would be absurd for a
-             * buffer nothing but memcpy touches. */
-            if (!s_ring) s_ring = heap_caps_malloc(PCM_RING_BYTES, MALLOC_CAP_SPIRAM);
-            s_ring_head = s_ring_tail = 0;
-            s_ring_stop = false;
-            if (s_ring && !s_writer)
-                xTaskCreatePinnedToCore(writer_task, "musicw", 3072, NULL, 5,
-                                        &s_writer, 1);
+            ring_start();
             bitrate = (uint32_t)fi.bitrate;
             /* The FIRST frame's bitrate. On a VBR file the later ones differ,
              * and a number that flickers while you look at it is worse than one
@@ -702,8 +735,7 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
      * because a writer that has stopped making progress must not hold the
      * track open for ever. */
     for (int i = 0; i < 400 && ring_used() > 0; i++) vTaskDelay(pdMS_TO_TICKS(5));
-    s_ring_stop = true;
-    for (int i = 0; i < 100 && s_writer; i++) vTaskDelay(pdMS_TO_TICKS(5));
+    ring_finish();
 
     if (started) board_audio_play_stop();
 

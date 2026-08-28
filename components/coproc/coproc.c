@@ -3,6 +3,7 @@
 #include <string.h>
 #include "esp_log.h"
 #include "esp_heap_caps.h"
+#include <stdlib.h>
 #include "driver/sdmmc_host.h"
 #include "sdmmc_cmd.h"
 #include "esp_serial_slave_link/essl_sdio.h"
@@ -47,6 +48,12 @@ static sdmmc_card_t s_card;
 static essl_handle_t s_essl;
 static bool s_up;
 static uint8_t s_seq;
+
+/* The receiver is per-link, not per-boot. A link torn down mid-frame leaves a
+ * partial one in here, and the next link's first frame would be appended to it
+ * and fail its CRC -- a fresh co-processor answering a question that arrived
+ * corrupted. coproc_start() resets it. */
+static rid_link_rx_t s_rx;
 
 static bool bus_up(void)
 {
@@ -106,6 +113,7 @@ bool coproc_start(void)
     board_coproc_power(true);
     vTaskDelay(pdMS_TO_TICKS(1500));      /* its own boot, before the bus */
 
+    rid_link_rx_init(&s_rx);
     if (!bus_up()) { coproc_stop(); return false; }
     s_up = true;
     ESP_LOGI(TAG, "link up");
@@ -115,7 +123,33 @@ bool coproc_start(void)
 void coproc_stop(void)
 {
     if (s_essl) { essl_sdio_deinit_dev(s_essl); s_essl = NULL; }
-    sdmmc_host_deinit();
+
+    /* OUR SLOT, NEVER THE PERIPHERAL.
+     *
+     * sdmmc_host_deinit() is not the opposite of sdmmc_host_init(): it walks
+     * every slot on the controller and tears the whole thing down --
+     *
+     *     for (int slot = 0; slot < SOC_SDMMC_NUM_SLOTS; slot++)
+     *         if (sdmmc_host_slot_initialized(slot))
+     *             sdmmc_host_deinit_slot_internal(slot);
+     *     sdmmc_host_deinit_internal();
+     *
+     * -- and slot 0 is the mounted microSD. Calling it here killed the card
+     * every time the co-processor was put away: the first visit to the screen
+     * worked, and the second rebooted the device the moment it stat()ed the
+     * image on /sdcard. The controller is shared, so it is never ours to
+     * deinitialise. sdmmc_host_init() is idempotent -- it says so and returns
+     * ESP_OK when the card already brought it up -- so bringing the link up
+     * again simply re-uses it. */
+    sdmmc_host_deinit_slot(SDMMC_HOST_SLOT_1);
+
+    /* sdmmc_card_init() allocates this when ALLOC_ALIGNED_BUF is set and
+     * nothing in IDF ever frees it -- its own SDIO test frees it by hand.
+     * Without this, every open of the screen leaked 512 bytes of DMA-capable
+     * internal memory, which is the scarcest kind on this board. */
+    free(s_card.host.dma_aligned_buffer);
+    s_card.host.dma_aligned_buffer = NULL;
+
     board_coproc_power(false);
     s_up = false;
 }
@@ -173,9 +207,6 @@ static bool request(uint8_t op, const void *arg, size_t arglen,
      * co-processor's main loop before it ever reaches its first request. The
      * link came up, the version query timed out, and both were the same
      * unread frame. */
-    static rid_link_rx_t rx;
-    static bool rx_ready;
-    if (!rx_ready) { rid_link_rx_init(&rx); rx_ready = true; }
 
     static uint8_t *pkt;
     if (!pkt) {
@@ -192,7 +223,7 @@ static bool request(uint8_t op, const void *arg, size_t arglen,
             return false;
 
         for (size_t i = 0; i < got; i++) {
-            if (!rid_link_rx_byte(&rx, pkt[i], &hdr, rxbody)) continue;
+            if (!rid_link_rx_byte(&s_rx, pkt[i], &hdr, rxbody)) continue;
             if (hdr.type == RID_LINK_MSG_STATUS) {
                 ESP_LOGI(TAG, "co-processor says: %.*s", (int)hdr.len, rxbody);
                 continue;
