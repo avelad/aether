@@ -24,6 +24,34 @@
 #include <stdint.h>
 #include "rid_link.h"
 
+/* A SIDE CHANNEL FOR "WHERE DID IT GET TO".
+ *
+ * The co-processor's console is unreachable: its SDIO slave takes GPIO16 and
+ * 17, which are UART0's pins, so once the link is up the chip has nowhere to
+ * speak. That left the first end-to-end failure -- link up, nothing ever
+ * answers -- as something to guess at.
+ *
+ * These registers are readable by the host over the same bus and do not touch
+ * the packet path that is being debugged, which is the whole point: a
+ * diagnostic that shares a mechanism with the fault reports the fault.
+ *
+ * Registers 0-11 are free for this use; 28-31 are the interrupt vector. */
+#define LINK_REG_STAGE     0   /* how far app_main got */
+#define LINK_REG_RX_COUNT  1   /* packets taken from the bus */
+#define LINK_REG_FRAMES    2   /* frames that decoded and passed CRC */
+#define LINK_REG_TX_COUNT  3   /* frames handed to the driver */
+
+typedef enum {
+    LINK_STAGE_BOOT      = 1,
+    LINK_STAGE_LINK_UP   = 2,
+    LINK_STAGE_GREETED   = 3,
+    LINK_STAGE_LOOPING   = 4,
+    LINK_STAGE_GOT_FRAME = 5,
+    LINK_STAGE_REPLIED   = 6,
+} link_stage_t;
+
+void link_mark(uint8_t reg, uint8_t value);
+
 bool link_init(void);
 
 /* Blocks until a whole frame arrives or `timeout_ms` passes. Returns the body

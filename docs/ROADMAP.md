@@ -74,7 +74,8 @@ Phase 7.
 
 ### Phase 5 in detail — the only phase that is genuinely half-built
 
-The P4 side is done and the co-processor side does not exist.
+The P4 side is done. The co-processor now runs our firmware and can be updated
+over the link; what it does not do yet is sniff.
 
 | Piece | State |
 |---|---|
@@ -86,8 +87,9 @@ The P4 side is done and the co-processor side does not exist.
 | Radio policy — five toggles, C6 exclusion, airplane mode, app gating | ✅ built |
 | `svc_trackers` — unwanted-tracker watch | ✅ host-tested |
 | Settings' Wi-Fi network list and info screen | ✅ built |
-| **`rid_link`** — COBS + CRC16 over SDIO | 🟡 **framing built and host-tested**, ASan-clean. Frame codec, header, the message-type table (including BLE/Wi-Fi observations and the reserved request/response class) and a streaming receiver with error counters. **Left: the SDIO binding, the message body layouts, and the C6 that speaks it** |
-| **`coproc/firmware`** — the sniffer itself, ONE tree built for C6 or C5 | ⛔ does not exist. The chip is a build target, not a fork — see [ARCHITECTURE §11](ARCHITECTURE.md) |
+| **`rid_link`** — COBS + CRC16 over SDIO | 🟢 **speaking over real SDIO, both ways.** Framing host-tested and ASan-clean; the binding is `components/coproc` (P4) against `coproc/firmware/link.c` (C6), one codec shared by symlink. **Left: the observation body layouts** — the request/response class is in use, the sniffer's is not |
+| **`coproc/firmware`** — ONE tree built for C6 or C5 | 🟡 **exists and runs; the sniffer half does not.** Link, OTA receiver and a register side-channel for a chip with no console. 205 KB against 1 MB slots. The chip is a build target, not a fork — see [ARCHITECTURE §11](ARCHITECTURE.md) |
+| **Updating the co-processor from the P4** | 🟢 **proven on hardware.** 210,016 bytes pushed over SDIO, SHA-256 verified on the far side, booted from the other slot — `5990546-dirty` → `5990546-dirty@ota_0`. The manual USB-TTL flash in [coproc/README](../coproc/README.md) is now a one-time cost. **No UI yet, and no call site in Aether** |
 | **Boot-time mode negotiation** ([analysis](PHASE5-ANALYSIS.md) §1.1) | ⛔ designed, not built |
 | **Joining a Wi-Fi network** ([analysis](PHASE5-WIFI-JOIN.md)) | 🟢 **built.** Warning before the password, phases published, every failure distinguished, all three credential shapes (open/OWE, PSK including WPA3, enterprise). Passwords are saved — **in plain text, a written-down debt until NVS encryption has a board** |
 | `nvs_keys` partition + NVS encryption | 🔴 **not done, and now owed.** Wi-Fi passwords are stored in plain text until this lands — it stopped being theoretical the moment the device started keeping credentials. Both key-protection schemes burn eFuses irreversibly and cannot be validated without a board — [ARCHITECTURE §7.8](ARCHITECTURE.md) has the cost of each |

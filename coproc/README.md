@@ -13,6 +13,9 @@ only route in.
 
 ### 1. Prepare the main device
 
+This is a **P4** application and it replaces Aether on the P4 while it runs.
+Flash Aether back when the co-processor is done; nothing here is meant to stay.
+
     cd coproc/prepare_download
     idf.py -p /dev/cu.usbmodem<...> flash monitor
 
@@ -40,6 +43,10 @@ logic reference.
 ### 3. Enter download mode
 
 Hold **BOOT**, tap **RESET**, release **BOOT**.
+
+If that does not take, cut the power, hold **BOOT**, and power up still holding
+it. Entering from a cold boot was the reliable one here; the RESET tap has to
+land inside a window the button does not always give you.
 
 ### 4. Check before writing
 
@@ -88,6 +95,38 @@ image.
   abandoned: it needs the slave to already be running esp-hosted, and no
   shipped board is.
 
+## Two ways the link failed silently
+
+Both cost most of a session, and both reported something that was not what was
+wrong. Worth reading before debugging this link again.
+
+- **`SDMMC_HOST_FLAG_ALLOC_ALIGNED_BUF` is not optional.** `sdmmc` hands the
+  buffer *and its length* to the host's alignment callback, and when the length
+  does not satisfy it the driver needs a bounce buffer it only allocates if
+  this flag asked for one. Without it:
+
+      if (datalen > SDMMC_IO_BLOCK_SIZE || host.dma_aligned_buffer == NULL)
+          return ESP_ERR_INVALID_ARG;
+
+  A nine-byte request frame can never satisfy a cache-line check no matter how
+  the address is aligned, so **every short packet failed** — and it surfaced as
+  `essl_send_packet() → ESP_ERR_INVALID_ARG`, which reads as a rejected packet.
+  The cause was writing `host.flags = SDMMC_HOST_FLAG_4BIT` instead of OR-ing
+  into the defaults. Chasing the symptom went through DMA-capable buffers,
+  128-byte alignment and the card's IO functions first, none of which were it.
+
+- **`RID_LINK_PAYLOAD_MAX` is not a body limit.** It is the whole encoded unit,
+  header and CRC included, so the real ceiling is `RID_LINK_BODY_MAX`
+  (`PAYLOAD_MAX - HDR_LEN - 2` = 244). Chunking the OTA against `PAYLOAD_MAX`
+  overran by six bytes, `rid_link_frame()` refused by returning zero, and the
+  caller reported *"the link stopped at 0 of 210016 bytes"* — a transport
+  failure for what was an arithmetic one. `request()` now logs the refusal
+  instead of returning a bare false.
+
+  While chasing it: the two halves also disagreed about the protocol. The
+  co-processor answers `OTA_DATA` **only on failure**, deliberately, and the P4
+  was waiting for an acknowledgement of every chunk.
+
 ## `firmware/` — ours
 
 One tree, the chip a build target: `esp32c6` on the base board, `esp32c5` on
@@ -120,8 +159,21 @@ What is there now:
 - `main.c` — the loop that answers PING and drives the OTA. The sniffer is not
   here yet.
 
+  `VERSION` answers `<version>@<partition>`. The slot matters as much as the
+  string: two builds of one commit report the same version, so the partition is
+  what says whether an update took — and, after one, whether the co-processor
+  kept the new image or its bootloader rolled it back.
+
+**The path is proven, not just written.** A 210,016-byte image was pushed from
+the P4 over SDIO, hashed, accepted and booted: the co-processor answered
+`5990546-dirty` before and `5990546-dirty@ota_0` after, from the other slot.
+The manual flash above is now genuinely a one-time cost.
+
 The layout leaves `factory` alongside `ota_0` and `ota_1`, which is worth
 keeping deliberately: it is a rescue image that survives both slots going bad,
 on a chip that is otherwise only recoverable with a screwdriver.
 
-Image today: 214 KB against 1 MB slots. Measure again when the radio lands.
+Image today: 205 KB against 1 MB slots. Measure again when the radio lands.
+
+Nothing in Aether drives the co-processor yet — `components/coproc` is built
+but has no call site, and the update has no UI. That is the next piece.

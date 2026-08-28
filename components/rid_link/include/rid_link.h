@@ -122,6 +122,14 @@ typedef enum {
  * packed by hand rather than by a struct cast: the two chips are both
  * little-endian today and that is exactly the assumption that rots quietly. */
 #define RID_LINK_HDR_LEN 4
+
+/* What a caller may actually hand rid_link_frame(). PAYLOAD_MAX is the size of
+ * the whole encoded unit, header and CRC included, so a caller that trusts it
+ * as a body limit overruns by six bytes -- and the framer answers that by
+ * returning zero, which is indistinguishable from any other refusal. Chunk
+ * against this. */
+#define RID_LINK_BODY_MAX     (RID_LINK_PAYLOAD_MAX - RID_LINK_HDR_LEN - 2)
+
 typedef struct {
     uint8_t version;
     uint8_t type;      /* rid_link_msg_t */

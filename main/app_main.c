@@ -20,7 +20,6 @@
 #include "os_time.h"
 #include "os_audio.h"
 #include "os_input.h"
-#include "coproc.h"
 #include "os_store.h"
 #include "os_setup.h"
 #include "os_lock.h"
@@ -207,22 +206,6 @@ void app_main(void)
     os_power_button_start();  /* short press: screen. long press: the power menu */
     os_audio_init();  /* volume + ringer */
     os_input_init();  /* shared keyboard (needed by the first-boot wizard) */
-
-    /* TEMPORARY: the first end-to-end check of the co-processor link. The C6
-     * has just been given coproc/firmware by hand, and nothing has ever spoken
-     * to it over SDIO. REMOVE WITH THE ANSWER. */
-    {
-        ESP_LOGW(TAG, "coproc: bringing the link up");
-        if (!coproc_start()) {
-            ESP_LOGE(TAG, "coproc: the link did not come up");
-        } else {
-            char ver[64];
-            if (coproc_version(ver, sizeof ver))
-                ESP_LOGW(TAG, "coproc: firmware reports '%s'", ver);
-            else
-                ESP_LOGE(TAG, "coproc: link up but no version answered");
-        }
-    }
 
     /* Splash -> first-boot wizard (once) -> start_shell(). */
     os_setup_start(start_shell);

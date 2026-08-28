@@ -35,6 +35,11 @@ bool coproc_is_up(void);
 /* The firmware string the co-processor reports. False if it does not answer. */
 bool coproc_version(char *out, size_t cap);
 
+/* Logs how far the co-processor's firmware got, read from registers rather
+ * than from the packet path -- it has no console, because its SDIO slave holds
+ * UART0's pins. */
+void coproc_report(void);
+
 /* Push an image at `path` into the co-processor's inactive slot and tell it to
  * boot that next. `progress` is called with 0..100 and may be NULL.
  *

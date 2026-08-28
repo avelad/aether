@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 #include "driver/sdmmc_host.h"
 #include "sdmmc_cmd.h"
 #include "esp_serial_slave_link/essl_sdio.h"
@@ -35,6 +36,13 @@ static const char *TAG = "coproc";
  * reassemble. */
 #define PACKET_MAX  512
 
+/* Transfers are read and written by DMA, so the buffers are internal, aligned
+ * and long-lived rather than stack arrays. Short packets still take the host's
+ * bounce buffer -- see the flags in bus_up() -- but the receive path moves whole
+ * blocks and this keeps it out of that copy. */
+#define DMA_ALIGN   128
+#define ALIGN_UP(n) (((n) + DMA_ALIGN - 1) / DMA_ALIGN * DMA_ALIGN)
+
 static sdmmc_card_t s_card;
 static essl_handle_t s_essl;
 static bool s_up;
@@ -43,7 +51,24 @@ static uint8_t s_seq;
 static bool bus_up(void)
 {
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
-    host.flags = SDMMC_HOST_FLAG_4BIT;
+    /* ALLOC_ALIGNED_BUF IS NOT OPTIONAL FOR SHORT PACKETS.
+     *
+     * sdmmc checks the buffer with the host's own alignment callback, and that
+     * callback is given the length as well as the address:
+     *
+     *     is_aligned = host.check_buffer_alignment(slot, datap, buflen);
+     *     if (datalen > 0 && !is_aligned)
+     *         if (datalen > SDMMC_IO_BLOCK_SIZE || host.dma_aligned_buffer == NULL)
+     *             return ESP_ERR_INVALID_ARG;  // "unaligned buffer while
+     *                                          //  ALLOC_ALIGNED_BUF not set"
+     *
+     * A request frame is nine bytes. No amount of care with the address makes
+     * a nine-byte length satisfy a cache-line check, so every short packet
+     * needs the driver's bounce buffer -- and the driver only allocates one if
+     * this flag asks for it. Assigning to .flags instead of OR-ing into them
+     * dropped it, and the failure surfaced as ESP_ERR_INVALID_ARG from a send,
+     * which reads as a rejected packet rather than a missing buffer. */
+    host.flags |= SDMMC_HOST_FLAG_4BIT | SDMMC_HOST_FLAG_ALLOC_ALIGNED_BUF;
     host.max_freq_khz = LINK_KHZ;
     host.slot = SDMMC_HOST_SLOT_1;
 
@@ -102,16 +127,33 @@ bool coproc_is_up(void) { return s_up; }
 static bool request(uint8_t op, const void *arg, size_t arglen,
                     uint8_t *status, uint8_t *out, size_t *outlen, uint32_t wait_ms)
 {
-    uint8_t body[RID_LINK_PAYLOAD_MAX];
-    if (arglen + 1 > sizeof body) return false;
+    uint8_t body[RID_LINK_BODY_MAX];
+    if (arglen + 1 > sizeof body) {
+        ESP_LOGE(TAG, "op %u: %u bytes is more than a frame holds", op, (unsigned)arglen);
+        return false;
+    }
     body[0] = op;
     if (arglen) memcpy(body + 1, arg, arglen);
 
-    uint8_t frame[RID_LINK_FRAME_MAX];
+    /* essl rounds the length up to four and reads that much, so this is a real
+     * buffer of a known size rather than whatever the stack happens to hold. */
+    static uint8_t *frame;
+    if (!frame) {
+        frame = heap_caps_aligned_alloc(DMA_ALIGN, ALIGN_UP(RID_LINK_FRAME_MAX + 4),
+                                        MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (!frame) return false;
+    }
     const size_t n = rid_link_frame(RID_LINK_MSG_REQ, s_seq++, body, arglen + 1,
-                                    frame, sizeof frame);
-    if (n == 0) return false;
-    if (essl_send_packet(s_essl, frame, n, wait_ms) != ESP_OK) return false;
+                                    frame, RID_LINK_FRAME_MAX);
+    if (n == 0) { ESP_LOGE(TAG, "op %u: could not frame %u bytes", op, (unsigned)arglen); return false; }
+    /* SAY WHICH HALF FAILED. A send that never left and a reply that never
+     * came look identical from the caller, and the co-processor's registers
+     * report zero packets in either way. */
+    const esp_err_t sent = essl_send_packet(s_essl, frame, n, wait_ms);
+    if (sent != ESP_OK) {
+        ESP_LOGE(TAG, "send of %u bytes failed: %s", (unsigned)n, esp_err_to_name(sent));
+        return false;
+    }
 
     /* OTA_DATA is answered only on failure -- acknowledging every chunk would
      * halve the throughput of an update that already crawls. A caller that
@@ -135,13 +177,18 @@ static bool request(uint8_t op, const void *arg, size_t arglen,
     static bool rx_ready;
     if (!rx_ready) { rid_link_rx_init(&rx); rx_ready = true; }
 
-    uint8_t pkt[PACKET_MAX];
+    static uint8_t *pkt;
+    if (!pkt) {
+        pkt = heap_caps_aligned_alloc(DMA_ALIGN, ALIGN_UP(PACKET_MAX),
+                                      MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (!pkt) return false;
+    }
     uint8_t rxbody[RID_LINK_PAYLOAD_MAX];
     rid_link_hdr_t hdr;
 
     for (int packets = 0; packets < 8; packets++) {
         size_t got = 0;
-        if (essl_get_packet(s_essl, pkt, sizeof pkt, &got, wait_ms) != ESP_OK)
+        if (essl_get_packet(s_essl, pkt, PACKET_MAX, &got, wait_ms) != ESP_OK)
             return false;
 
         for (size_t i = 0; i < got; i++) {
@@ -164,6 +211,31 @@ static bool request(uint8_t op, const void *arg, size_t arglen,
     }
     ESP_LOGW(TAG, "no reply to request 0x%02x in eight packets", op);
     return false;
+}
+
+/* THE SIDE CHANNEL, read from the host.
+ *
+ * The co-processor cannot speak: its SDIO slave holds GPIO16 and 17, which are
+ * UART0's pins. These four registers travel over the same bus but not the
+ * packet path, so they report on the mechanism being debugged instead of
+ * sharing its fate. */
+void coproc_report(void)
+{
+    if (!s_up) { ESP_LOGW(TAG, "no link to report on"); return; }
+
+    static const char *stage_name[] = {
+        "(nothing)", "boot", "link up", "greeted", "looping",
+        "got a frame", "replied",
+    };
+    uint8_t stage = 0, rx = 0, frames = 0, tx = 0;
+    essl_read_reg(s_essl, 0, &stage,  200);
+    essl_read_reg(s_essl, 1, &rx,     200);
+    essl_read_reg(s_essl, 2, &frames, 200);
+    essl_read_reg(s_essl, 3, &tx,     200);
+
+    ESP_LOGW(TAG, "co-processor: stage %u (%s), %u packets in, %u frames "
+                  "decoded, %u frames out",
+             stage, stage < 7 ? stage_name[stage] : "?", rx, frames, tx);
 }
 
 bool coproc_version(char *out, size_t cap)
@@ -213,7 +285,7 @@ bool coproc_update(const char *path, void (*progress)(int pct))
     /* One frame per chunk, and the chunk is what a rid_link body holds minus
      * the opcode byte. Small, and the bus is not the slow part -- the flash
      * write on the far side is. */
-    uint8_t chunk[RID_LINK_PAYLOAD_MAX - 1];
+    uint8_t chunk[RID_LINK_BODY_MAX - 1];   /* the opcode takes the other byte */
     long sent = 0;
     int last_pct = -1;
     for (;;) {

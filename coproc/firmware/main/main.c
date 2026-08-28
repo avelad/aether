@@ -17,6 +17,7 @@
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "esp_app_desc.h"
+#include "esp_ota_ops.h"
 #include "nvs_flash.h"
 #include "link.h"
 #include "ota.h"
@@ -45,8 +46,16 @@ static void handle_request(const uint8_t *body, size_t len)
 
     switch (op) {
     case RID_LINK_REQ_VERSION: {
+        /* The slot matters as much as the version. Two builds of the same
+         * commit report the same string, so the partition is what tells you
+         * whether an update actually took -- and, after one, whether the
+         * co-processor kept the new image or its bootloader rolled back. */
         const esp_app_desc_t *me = esp_app_get_description();
-        reply(op, RID_LINK_ST_OK, me->version, strnlen(me->version, 31));
+        const esp_partition_t *run = esp_ota_get_running_partition();
+        char out[48];
+        const int n = snprintf(out, sizeof out, "%s@%s", me->version,
+                               run ? run->label : "?");
+        reply(op, RID_LINK_ST_OK, out, (size_t)(n > 0 ? n : 0));
         break;
     }
     case RID_LINK_REQ_OTA_BEGIN: {
@@ -104,6 +113,7 @@ void app_main(void)
      * request, and made a working link look like a co-processor that never
      * answers. If nobody ever collects it, the queue drops it and nothing
      * else is affected. */
+    link_mark(LINK_REG_STAGE, LINK_STAGE_GREETED);
     link_send_queued(RID_LINK_MSG_STATUS, me->version, strnlen(me->version, 31));
 
     /* THE LINK WORKING IS THE PROOF. Only now is the running image confirmed:
@@ -112,11 +122,14 @@ void app_main(void)
      * app_main would cancel the rollback for an image that had done nothing.  */
     ota_confirm_running_image();
 
+    link_mark(LINK_REG_STAGE, LINK_STAGE_LOOPING);
+
     uint8_t body[RID_LINK_PAYLOAD_MAX];
     for (;;) {
         uint8_t type;
         const int n = link_recv(&type, body, sizeof body, 1000);
         if (n < 0) continue;
+        link_mark(LINK_REG_STAGE, LINK_STAGE_GOT_FRAME);
 
         switch (type) {
         case RID_LINK_MSG_PING:
@@ -124,6 +137,7 @@ void app_main(void)
             break;
         case RID_LINK_MSG_REQ:
             handle_request(body, (size_t)n);
+            link_mark(LINK_REG_STAGE, LINK_STAGE_REPLIED);
             break;
         default:
             ESP_LOGW(TAG, "unhandled message 0x%02x", type);
