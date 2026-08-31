@@ -15,6 +15,7 @@
 #include "aether_icons.h"
 #include "board.h"
 #include "os_dirwalk.h"
+#include "os_text.h"
 #include "os_core.h"
 #include "os_i18n.h"
 #include "os_list.h"
@@ -418,7 +419,13 @@ static void build_row(lv_obj_t *parent, int i, void *user)
                                 LV_PART_MAIN);
 
     lv_obj_t *nm = lv_label_create(row);
-    lv_label_set_text(nm, en->name);
+    /* COMPOSED HERE, NOT WHEN IT WAS STORED. The name is what opens the
+     * file and must stay byte-exact; this is the only place it becomes
+     * something a person reads. Doing it at draw time also keeps a list of
+     * hundreds of entries from carrying a second copy of every name. */
+    char label[OS_DIR_NAME_MAX];
+    os_text_compose(en->name, label, sizeof label);
+    lv_label_set_text(nm, label);
     lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
     lv_obj_set_flex_grow(nm, 1);
     lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);

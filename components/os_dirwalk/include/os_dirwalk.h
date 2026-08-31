@@ -45,7 +45,15 @@ extern "C" {
 #define OS_DIR_NAME_MAX  256
 
 typedef struct {
-    const char *name;   /* the entry alone: "IMG_0001.JPG" */
+    const char *name;   /* the entry alone, as the filesystem holds it */
+    /* The same name, with decomposed accents joined into single characters.
+     *
+     * USE THIS FOR ANYTHING A PERSON READS, AND `name` FOR ANYTHING THAT OPENS
+     * A FILE. macOS writes filenames decomposed -- "Pócimas" is stored as o
+     * followed by a combining acute -- and no font has a glyph for an accent
+     * on its own, so the card's folders listed as "Po□cimas". Composing the
+     * path instead of the label would name a file that does not exist. */
+    const char *label;
     const char *path;   /* dir + "/" + name, already joined and bounded */
     bool        isdir;
     long        size;   /* bytes; 0 for a directory */

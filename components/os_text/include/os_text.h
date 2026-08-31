@@ -36,6 +36,21 @@ size_t os_text_slice(const char *s, uint32_t from, uint32_t to, char *out, size_
 /* Remove characters [from, to) from s in place. Returns the new byte length. */
 size_t os_text_remove(char *s, uint32_t from, uint32_t to);
 
+/* Join a base letter and the combining accent that follows it into the single
+ * character they mean: "o" + U+0301 becomes "ó".
+ *
+ * macOS writes filenames decomposed, so names copied to the card arrive that
+ * way, and a lone combining accent has no glyph in any font -- the card's
+ * folders read "Po□cimas". Adding the mark to the font would not help: LVGL
+ * places glyphs side by side, so the best it could draw is an accent standing
+ * next to its vowel rather than on it.
+ *
+ * Not a Unicode normaliser. The base-plus-mark pairs with a precomposed form in
+ * the Latin blocks, which is every accent the six languages this OS speaks can
+ * produce; anything else passes through unchanged. NUL-terminates, truncates on
+ * a short buffer but never mid-character, and returns the bytes written. */
+size_t os_text_compose(const char *in, char *out, size_t cap);
+
 #ifdef __cplusplus
 }
 #endif

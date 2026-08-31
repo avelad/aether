@@ -140,12 +140,64 @@ static void test_remove(void)
     eqs(note, "Comprar  y açúcar", "…and leaves the rest undamaged");
 }
 
+static void seq_(const char *got, const char *want, const char *msg)
+{
+    CHECK(strcmp(got, want) == 0, msg);
+    if (strcmp(got, want) != 0) printf("      got \"%s\" want \"%s\"\n", got, want);
+}
+
+static void test_compose(void)
+{
+    char out[128];
+
+    /* The name from the card that started this: macOS wrote "Pócimas"
+     * decomposed, and the lone accent drew as a box in every browser. */
+    os_text_compose("Hechizos, Po" "\xCC\x81" "cimas Y Brujeri" "\xCC\x81" "a",
+                    out, sizeof out);
+    seq_(out, "Hechizos, P\xC3\xB3" "cimas Y Brujer\xC3\xAD" "a",
+         "a decomposed folder name composes");
+
+    os_text_compose("Maldicio" "\xCC\x81" "n", out, sizeof out);
+    seq_(out, "Maldici\xC3\xB3" "n", "and so does the one beside it");
+
+    /* Already composed, and plain ASCII: both must survive untouched. */
+    os_text_compose("Canci\xC3\xB3" "n", out, sizeof out);
+    seq_(out, "Canci\xC3\xB3" "n", "an already-composed name is left alone");
+    os_text_compose("Braveheart", out, sizeof out);
+    seq_(out, "Braveheart", "ASCII passes through");
+    os_text_compose("", out, sizeof out);
+    seq_(out, "", "so does nothing at all");
+
+    /* Every mark the six languages need. */
+    os_text_compose("n" "\xCC\x83" " u" "\xCC\x88" " c" "\xCC\xA7" " e" "\xCC\x80"
+                    " a" "\xCC\x82" " a" "\xCC\x8A", out, sizeof out);
+    seq_(out, "\xC3\xB1 \xC3\xBC \xC3\xA7 \xC3\xA8 \xC3\xA2 \xC3\xA5",
+         "tilde, diaeresis, cedilla, grave, circumflex and ring");
+
+    /* A mark with no base before it is not a composition, and must not be
+     * eaten: it is still what the filesystem holds. */
+    os_text_compose("\xCC\x81" "x", out, sizeof out);
+    seq_(out, "\xCC\x81" "x", "a leading mark is passed through, not swallowed");
+
+    /* A base whose mark has no precomposed form keeps both. */
+    os_text_compose("q" "\xCC\x81", out, sizeof out);
+    seq_(out, "q" "\xCC\x81", "a pair with no composed form is left as it was");
+
+    /* Truncation must not split a character in half. */
+    char small[8];
+    os_text_compose("Maldicio" "\xCC\x81" "n", small, sizeof small);
+    CHECK(strlen(small) <= 7, "a short buffer truncates");
+    CHECK((small[strlen(small) - 1] & 0xC0) != 0x80, "and never ends mid-character");
+}
+
 int main(void)
 {
     test_count();
     test_offset();
     test_slice();
     test_remove();
+
+    test_compose();
 
     if (fails) { printf("\n%d os_text test(s) failed.\n", fails); return 1; }
     printf("\nAll os_text tests passed.\n");

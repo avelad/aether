@@ -26,6 +26,7 @@
 #include "freertos/task.h"
 #include "mp3dec.h"
 #include "os_dirwalk.h"
+#include "os_text.h"
 #include "os_core.h"
 #include "os_i18n.h"
 #include "os_list.h"
@@ -1830,7 +1831,9 @@ static void build_row(lv_obj_t *parent, int i, void *user)
     lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *nm = lv_label_create(col);
-    lv_label_set_text(nm, tr ? disp_title(tr) : en->name);
+    char label[OS_DIR_NAME_MAX];
+    os_text_compose(en->name, label, sizeof label);
+    lv_label_set_text(nm, tr ? disp_title(tr) : label);
     lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
     lv_obj_set_width(nm, LV_PCT(100));
     lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);

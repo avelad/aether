@@ -205,6 +205,123 @@ static void read_feed(uint32_t now_ms)
 
 /* ------------------------------------------------------------------- API */
 
+/* --------------------------------------------------------------- the link
+ *
+ * On the board the radios are the co-processor's. It forwards raw
+ * advertisements -- deduplicated on its side, see rid_link_ble_obs_t -- and
+ * they land in exactly the same scan_*_observe() calls the bridge feeds, so
+ * the tables cannot tell where a sighting came from and neither can the apps.
+ *
+ * A RING, BECAUSE THE READER IS THE UI TASK. svc_scan_poll() is called from
+ * LVGL timers, and coproc_poll() blocks waiting on the bus -- doing that on
+ * the UI task would stall the screen for as long as the link is quiet. So a
+ * task owns the link and only ever appends here, and the fold into the tables
+ * still happens on one thread, which is what makes svc_scan_devices() safe to
+ * hand out as a pointer.
+ */
+#ifdef ESP_PLATFORM
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "coproc.h"
+
+#define OBS_RING 64
+
+static rid_link_ble_obs_t *s_ring;
+static volatile uint32_t   s_ring_head;   /* the link task writes */
+static volatile uint32_t   s_ring_tail;   /* svc_scan_poll reads */
+static volatile uint32_t   s_ring_lost;
+static TaskHandle_t        s_link_task;
+static volatile bool       s_link_stop;
+
+static void on_observation(const rid_link_ble_obs_t *o)
+{
+    const uint32_t head = s_ring_head;
+    const uint32_t next = (head + 1) % OBS_RING;
+    if (next == s_ring_tail) { s_ring_lost++; return; }   /* the UI fell behind */
+    s_ring[head] = *o;
+    s_ring_head = next;
+}
+
+static void link_task(void *arg)
+{
+    (void)arg;
+    /* Blocking, and that is why this is a task: a power cycle and the far
+     * chip's own boot are about 1.6 s, and the mode has to be negotiated
+     * because the co-processor boots with no radio running. */
+    if (coproc_start() && coproc_set_mode(RID_LINK_MODE_RID_SCAN)) {
+        s_source = SCAN_SOURCE_LINK;
+        while (!s_link_stop) coproc_poll(200);
+    } else {
+        ESP_LOGE("svc_scan", "the co-processor would not start listening");
+        s_source = SCAN_SOURCE_NONE;
+    }
+    coproc_stop();
+    s_link_task = NULL;
+    vTaskDelete(NULL);
+}
+
+static void link_start(void)
+{
+    if (s_link_task) return;
+    if (!s_ring) {
+        s_ring = heap_caps_malloc(sizeof(*s_ring) * OBS_RING, MALLOC_CAP_SPIRAM);
+        if (!s_ring) return;
+    }
+    s_ring_head = s_ring_tail = s_ring_lost = 0;
+    s_link_stop = false;
+    coproc_on_observation(on_observation);
+    xTaskCreate(link_task, "coproc_link", 6144, NULL, 4, &s_link_task);
+}
+
+static void link_stop(void)
+{
+    s_link_stop = true;
+    coproc_on_observation(NULL);
+}
+
+/* Folds whatever the link task has appended into the tables. Runs on the UI
+ * task, like the bridge's reader, and takes the same two paths: an aircraft
+ * goes to the aircraft table and nowhere else. */
+static void drain_link(uint32_t now_ms)
+{
+    if (!s_ring) return;
+
+    while (s_ring_tail != s_ring_head) {
+        const rid_link_ble_obs_t *o = &s_ring[s_ring_tail];
+
+        size_t odid_len = 0;
+        const uint8_t *odid = odid_from_ble_ad(o->adv, o->adv_len, &odid_len);
+        if (odid) {
+            rid_table_ingest(&s_rid, o->addr,
+                             /* LR means the Coded PHY specifically, not
+                              * merely extended advertising -- an extended
+                              * advertisement on 1M is still legacy as far as
+                              * the transport field is concerned. */
+                             (o->flags & RID_LINK_BLE_F_CODED)
+                                 ? ODID_TECH_BLE_LR : ODID_TECH_BLE_LEGACY,
+                             o->rssi, 0, odid, odid_len, now_ms);
+            s_rid_seen++;
+        } else {
+            ble_adv_t adv;
+            ble_adv_parse(o->adv, o->adv_len, &adv);
+            /* A REAL ADDRESS, unlike the bridge's. macOS never discloses a
+             * BD_ADDR so the host feed folds one down and marks it OPAQUE;
+             * the co-processor heard the address itself, and the type byte
+             * came with it. */
+            const scan_addr_type_t type =
+                (o->addr_type == 0) ? SCAN_ADDR_PUBLIC : SCAN_ADDR_RANDOM_STATIC;
+            scan_dev_observe(&s_dev, o->addr, type, o->rssi,
+                             (o->flags & RID_LINK_BLE_F_CONNECTABLE) != 0,
+                             &adv, 0.25f, now_ms);
+        }
+
+        s_ring_tail = (s_ring_tail + 1) % OBS_RING;
+    }
+}
+#endif  /* ESP_PLATFORM */
+
 void svc_scan_start(void)
 {
     if (s_running) return;
@@ -215,6 +332,9 @@ void svc_scan_start(void)
     rid_table_reset(&s_rid);
     s_rid_seen = 0;
     s_running = true;
+#ifdef ESP_PLATFORM
+    link_start();
+#endif
 }
 
 void svc_scan_stop(void)
@@ -229,10 +349,17 @@ void svc_scan_stop(void)
     rid_table_reset(&s_rid);
     s_rid_seen = 0;
     s_source = SCAN_SOURCE_NONE;
+#ifdef ESP_PLATFORM
+    /* And the radio with it. The toggle means "stop listening", and a
+     * co-processor left scanning would be drawing current and hearing things
+     * on behalf of a user who switched the receiver off. */
+    link_stop();
+#endif
 }
 bool svc_scan_running(void) { return s_running; }
 
 scan_source_t svc_scan_source(void) { return s_source; }
+
 
 void svc_scan_set_active(bool active) { s_active = active; }
 bool svc_scan_active(void) { return s_active; }
@@ -249,9 +376,7 @@ void svc_scan_poll(uint32_t now_ms)
 #ifndef ESP_PLATFORM
     read_feed(now_ms);
 #else
-    /* The C6 link lands here. Until it does the board has no source at all, and
-     * the apps say exactly that rather than showing anything invented. */
-    s_source = SCAN_SOURCE_NONE;
+    drain_link(now_ms);
 #endif
 
     scan_dev_age(&s_dev, now_ms, SVC_SCAN_DEV_TTL_MS);

@@ -1,4 +1,5 @@
 #include "os_dirwalk.h"
+#include "os_text.h"
 
 #include <dirent.h>
 #include <stdlib.h>
@@ -84,8 +85,19 @@ int os_dirwalk(const char *dir, os_dir_cb cb, void *user)
         char full[OS_DIR_PATH_MAX];
         int len = snprintf(full, sizeof full, "%s/%s", dir, ents[i].name);
         if (len < 0 || len >= (int)sizeof full) continue;
+
+        /* COMPOSED FOR READING, NEVER FOR OPENING. macOS writes filenames
+         * decomposed, so "Pócimas" arrives as o + combining acute and drew as
+         * "Po□cimas" -- no font has a glyph for an accent standing alone. The
+         * label is what a person reads; `name` and `path` stay exactly the
+         * bytes the filesystem holds, because composing those would build a
+         * path to a file that is not there. */
+        char label[OS_DIR_NAME_MAX];
+        os_text_compose(ents[i].name, label, sizeof label);
+
         os_dir_entry_t ent = {
             .name  = ents[i].name,
+            .label = label,
             .path  = full,
             .isdir = ents[i].isdir,
             .size  = ents[i].size,

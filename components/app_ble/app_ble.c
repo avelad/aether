@@ -1286,7 +1286,22 @@ static void rows_reset(void)
 static void refresh(void)
 {
     if (!s_list) return;
+
+    /* THE RADIO KEEPS LISTENING; THE LIST STOPS BEING REWRITTEN.
+     *
+     * row_paint() runs over every device in the table, and each label it sets
+     * invalidates the flex column, so a full repaint lands in the middle of the
+     * gesture. With the host bridge feeding five devices that was invisible;
+     * with the co-processor's radio filling all sixty-four it is a stutter
+     * under the finger.
+     *
+     * Nothing is lost by waiting: svc_scan_poll() still runs, so sightings are
+     * still folded in and aged, and the rows are brought up to date the moment
+     * the list comes to rest. */
+    const bool scrolling = lv_obj_is_scrolling(s_list);
+
     svc_scan_poll(lv_tick_get());
+    if (scrolling) return;
     svc_scan_sort_devices(s_sort);
 
     char buf[64];

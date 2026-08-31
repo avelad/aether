@@ -29,6 +29,7 @@
 #include "esp_heap_caps.h"
 #include "os_empty.h"
 #include "os_dirwalk.h"
+#include "os_text.h"
 #include "os_core.h"
 #include "os_metrics.h"
 #include "os_i18n.h"
@@ -694,7 +695,9 @@ static void build_row(lv_obj_t *parent, int i, void *user)
     lv_obj_set_style_text_color(ic, lv_color_hex(0x4c8dff), LV_PART_MAIN);
 
     lv_obj_t *nm = lv_label_create(row);
-    lv_label_set_text(nm, en->name);
+    char label[OS_DIR_NAME_MAX];
+    os_text_compose(en->name, label, sizeof label);
+    lv_label_set_text(nm, label);
     lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
     lv_obj_set_flex_grow(nm, 1);
     lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);
