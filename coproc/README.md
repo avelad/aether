@@ -84,17 +84,40 @@ than from memory:
 `idf.py merge-bin`, so a stale one sits in the build directory looking
 plausible and carrying an older firmware.
 
+### Write both slots while the adapter is attached
+
+    esptool ... write_flash 0x200000 build/aether_coproc.bin
+
+Optional, and worth the extra minute. There is no `factory` partition to fall
+back on, so the first rollback goes to `ota_1` — and on a freshly flashed chip
+that slot is blank. Putting the same image in both means a rollback lands
+somewhere that works instead of somewhere empty.
+
 ### The partition table changed once, and that cost a flash
 
 The original layout was ESP-IDF's two-OTA default: 1 MB slots. The firmware hit
 1 008 KB the moment Wi-Fi capture was linked — 2% free — and the table is the
 one thing an over-the-link update cannot rewrite, so it had to be done by hand.
 
-`coproc/firmware/partitions.csv` now spends the chip's 4 MB deliberately:
-`factory` plus two OTA slots of 1.25 MB each, ending at 0x3D0000. A device
-flashed before this change must be flashed again with the offsets above; one
-flashed after it never needs the adapter for a size reason again, which is what
-the 32% headroom is for.
+`coproc/firmware/partitions.csv` now spends the chip's 4 MB as two OTA slots of
+1.875 MB, ending at 0x3E0000. **Two is the minimum, not a preference**: an
+update is written into the slot that is not running, so a single OTA partition
+makes the first update also the last.
+
+**No `factory`.** ESP-IDF's default keeps one as a rescue image and it costs a
+whole slot, which it earns only where BOTH OTA images are structurally invalid
+— and rollback already prevents that, returning an image that never confirms to
+the one before it. The slot buys more as headroom: 885 KB used of 1 920 KB,
+with NAN and 802.15.4 still to come.
+
+The bootloader handles its absence explicitly, which is why this is safe rather
+than merely untried:
+
+    if (bs->factory.offset != 0) { boot_index = FACTORY_INDEX; }
+    else { ESP_LOGI(TAG, "No factory image, trying OTA 0"); boot_index = 0; }
+
+A device flashed before this change must be flashed again with the offsets
+above. One flashed after it never needs the adapter for a size reason again.
 
 ## Things that cost a day, so they cost it once
 

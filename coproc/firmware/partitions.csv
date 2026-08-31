@@ -1,27 +1,35 @@
 # The co-processor's 4 MB, spent deliberately.
 #
-# THE DEFAULT TWO-OTA TABLE DID NOT FIT. Its slots are 1 MB, and the firmware
-# reached 1 008 KB the moment Wi-Fi capture was linked in -- 2% free, with
-# 802.15.4 and the NAN parser still to come. Trimming bought some of it back;
-# the rest is this.
+# TWO OTA SLOTS IS THE MINIMUM, NOT A CHOICE. An update is written into the
+# slot that is not running and booted from there; you cannot write over the
+# image you are executing. With a single OTA partition
+# esp_ota_get_next_update_partition() returns that same partition, esp_ota_begin()
+# refuses to erase the running one, and the first update is also the last.
 #
-# Three app slots and not two. `factory` is a rescue image that survives both
-# OTA slots going bad, on a chip that is otherwise only recoverable with a
-# USB-TTL adapter and two buttons. Rollback makes that unlikely -- a bad image
-# never confirms and the bootloader returns to the other slot -- but "unlikely"
-# is a poor trade against a screwdriver.
+# NO `factory`. ESP-IDF's default layout keeps one as a rescue image, and it
+# costs a whole slot. It earns that only in the narrow case where BOTH OTA
+# images are structurally invalid -- which rollback already prevents, since an
+# image that never confirms is returned to the previous one by the bootloader.
+# The slot buys more by being headroom: the firmware was 885 KB the day Wi-Fi
+# capture landed, with NAN and 802.15.4 still to come.
 #
-# 1.25 MB each, ending at 0x3D0000 and leaving 192 KB unclaimed rather than
-# spending the last byte of the chip.
+# THE COST OF THAT CHOICE, written down rather than discovered: if both slots
+# ever hold unbootable images there is no third to fall back to, and the way
+# back is the USB-TTL adapter and the buttons in coproc/README.md. Flashing the
+# same image into both slots by hand (the README does) makes the first rollback
+# land somewhere that works.
 #
-# CHANGING THIS COSTS A MANUAL FLASH. The partition table is not something an
-# over-the-link update can rewrite, so every future size decision has to fit
-# inside these slots. That is what the headroom above is for.
+# 1.875 MB each, ending at 0x3E0000 and leaving 128 KB unclaimed rather than
+# spending the last byte of the chip. Offsets are 64K-aligned, which app
+# partitions require.
+#
+# CHANGING THIS COSTS A MANUAL FLASH. The partition table is the one thing an
+# over-the-link update cannot rewrite, so every future size decision has to fit
+# inside these slots. That is what the headroom is for.
 #
 # Name,     Type, SubType,  Offset,    Size
 nvs,        data, nvs,      0x9000,    0x6000
 otadata,    data, ota,      0xf000,    0x2000
 phy_init,   data, phy,      0x11000,   0x1000
-factory,    app,  factory,  0x20000,   0x140000
-ota_0,      app,  ota_0,    0x160000,  0x140000
-ota_1,      app,  ota_1,    0x2a0000,  0x140000
+ota_0,      app,  ota_0,    0x20000,   0x1e0000
+ota_1,      app,  ota_1,    0x200000,  0x1e0000
