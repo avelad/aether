@@ -274,7 +274,7 @@ static uint32_t compose_pair(uint32_t base, uint32_t mark)
     return 0;
 }
 
-size_t os_text_compose(const char *in, char *out, size_t cap)
+size_t os_text_label(const char *in, char *out, size_t cap)
 {
     if (out == NULL || cap == 0) return 0;
     out[0] = '\0';
@@ -287,6 +287,17 @@ size_t os_text_compose(const char *in, char *out, size_t cap)
     for (const char *p = in; *p; ) {
         uint32_t cp;
         p += decode(p, &cp);
+
+        /* CONTROL CHARACTERS CANNOT BE DRAWN, so they are not shown.
+         *
+         * The card that reported this holds "Po\x7Fcimas": whatever copied the
+         * folders replaced each accent with DEL, and the accent is gone -- the
+         * byte on the card is 0x7F, confirmed by dumping it, and a device that
+         * writes "o" + U+0301 to the same card reads it back unharmed. Nothing
+         * can recover the letter. What it can do is stop drawing a box for a
+         * character that has no glyph in any font and never meant anything in
+         * a name. */
+        if (cp < 0x20 || cp == 0x7F) continue;
 
         if (have) {
             const uint32_t c = compose_pair(held, cp);

@@ -1877,7 +1877,7 @@ static void build_row(lv_obj_t *parent, int i, void *user)
 
     lv_obj_t *nm = lv_label_create(col);
     char label[OS_DIR_NAME_MAX];
-    os_text_compose(en->name, label, sizeof label);
+    os_text_label(en->name, label, sizeof label);
     lv_label_set_text(nm, tr ? disp_title(tr) : label);
     lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
     lv_obj_set_width(nm, LV_PCT(100));

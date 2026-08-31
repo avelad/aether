@@ -318,10 +318,18 @@ actions:
 
 /* --- folder listing --- */
 
+static bool s_unreadable;
+
 static void update_header(void)
 {
     if (!s_path_lbl) return;
-    lv_label_set_text(s_path_lbl, s_path);
+    if (s_unreadable) {
+        lv_label_set_text_fmt(s_path_lbl, "%s\n%s", s_path, T(T_UNREADABLE));
+        lv_obj_set_style_text_color(s_path_lbl, lv_color_hex(0xe3902b), LV_PART_MAIN);
+    } else {
+        lv_label_set_text(s_path_lbl, s_path);
+        lv_obj_set_style_text_color(s_path_lbl, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    }
 }
 
 static void take_entry(const os_dir_entry_t *de, void *user)
@@ -334,13 +342,26 @@ static void take_entry(const os_dir_entry_t *de, void *user)
     en->size = de->size;
 }
 
+/* A FOLDER THAT WILL NOT OPEN IS NOT AN EMPTY FOLDER, and the return value
+ * that says which was being thrown away -- os_dirwalk documents the difference
+ * precisely because the two want different screens.
+ *
+ * It is not hypothetical. FatFs refuses any path containing 0x7F:
+ *
+ *     if (wc < 0x80 && strchr("*:<>|\"\?\x7F", (int)wc)) return FR_INVALID_NAME;
+ *
+ * and a card written elsewhere can hold exactly that -- one in testing had an
+ * accent replaced by DEL in two folder names. readdir() lists them happily and
+ * opendir() then refuses them, so the folders appeared, opened, and were
+ * empty, with nothing anywhere saying why. */
 static void scan_dir(void)
 {
     s_ecount = 0;
+    s_unreadable = false;
     if (!board_sd_mounted()) return;
     /* The walk is os_dirwalk's; what to keep is ours. Files keeps everything,
      * which is the whole difference between this app and the other two. */
-    os_dirwalk(s_path, take_entry, NULL);
+    s_unreadable = (os_dirwalk(s_path, take_entry, NULL) < 0);
 }
 
 static void entry_cb(lv_event_t *e)
@@ -424,7 +445,7 @@ static void build_row(lv_obj_t *parent, int i, void *user)
      * something a person reads. Doing it at draw time also keeps a list of
      * hundreds of entries from carrying a second copy of every name. */
     char label[OS_DIR_NAME_MAX];
-    os_text_compose(en->name, label, sizeof label);
+    os_text_label(en->name, label, sizeof label);
     lv_label_set_text(nm, label);
     lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
     lv_obj_set_flex_grow(nm, 1);
@@ -448,6 +469,7 @@ static void populate_list(void)
     if (!s_list) return;
     scan_dir();
     os_list_set(s_list, s_ecount, build_row, NULL);
+    update_header();
 }
 
 

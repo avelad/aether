@@ -93,7 +93,7 @@ int os_dirwalk(const char *dir, os_dir_cb cb, void *user)
          * bytes the filesystem holds, because composing those would build a
          * path to a file that is not there. */
         char label[OS_DIR_NAME_MAX];
-        os_text_compose(ents[i].name, label, sizeof label);
+        os_text_label(ents[i].name, label, sizeof label);
 
         os_dir_entry_t ent = {
             .name  = ents[i].name,

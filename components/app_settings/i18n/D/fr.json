@@ -130,7 +130,6 @@
   "D_RID_BG": "Remote ID",
   "D_RID_NOTE": "Écoute l'identification que les aéronefs sont tenus d'émettre. Réception seule : il n'émet rien. Activé par défaut, il partage un coprocesseur avec le Wi-Fi et le Bluetooth.",
   "D_RINGER": "Sonnerie",
-  "D_ROTLOCK": "Verrouillage de rotation",
   "D_R_SIL": "Silencieux",
   "D_R_SOUND": "Son",
   "D_R_VIB": "Vibreur",

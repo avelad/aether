@@ -6,5 +6,6 @@
   "T_MORE": "Show more",
   "T_NOSD": "microSD not mounted",
   "T_SIZE": "Size",
-  "T_TRUNC": "… (truncated)"
+  "T_TRUNC": "… (truncated)",
+  "T_UNREADABLE": "This folder cannot be opened. Its name holds a character the card's filesystem will not accept."
 }

@@ -36,8 +36,13 @@ size_t os_text_slice(const char *s, uint32_t from, uint32_t to, char *out, size_
 /* Remove characters [from, to) from s in place. Returns the new byte length. */
 size_t os_text_remove(char *s, uint32_t from, uint32_t to);
 
-/* Join a base letter and the combining accent that follows it into the single
- * character they mean: "o" + U+0301 becomes "ó".
+/* Turn a name the filesystem holds into one a person can read.
+ *
+ * Two jobs, both of which exist because a card is written elsewhere and read
+ * here, and neither of which may touch the bytes used to open a file.
+ *
+ * It joins a base letter and the combining accent that follows it into the
+ * single character they mean: "o" + U+0301 becomes "ó".
  *
  * macOS writes filenames decomposed, so names copied to the card arrive that
  * way, and a lone combining accent has no glyph in any font -- the card's
@@ -47,9 +52,14 @@ size_t os_text_remove(char *s, uint32_t from, uint32_t to);
  *
  * Not a Unicode normaliser. The base-plus-mark pairs with a precomposed form in
  * the Latin blocks, which is every accent the six languages this OS speaks can
- * produce; anything else passes through unchanged. NUL-terminates, truncates on
+ * produce; anything else passes through unchanged.
+ *
+ * And it drops control characters, which no font draws. One card in testing
+ * held "Po\x7Fcimas" -- whatever copied the folders had replaced every accent
+ * with DEL, so the letter was already lost before the device saw it and the
+ * only choice left was between "Pocimas" and a row of boxes. NUL-terminates, truncates on
  * a short buffer but never mid-character, and returns the bytes written. */
-size_t os_text_compose(const char *in, char *out, size_t cap);
+size_t os_text_label(const char *in, char *out, size_t cap);
 
 #ifdef __cplusplus
 }

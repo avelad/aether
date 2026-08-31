@@ -6,5 +6,6 @@
   "T_MORE": "Mostra altro",
   "T_NOSD": "microSD non montata",
   "T_SIZE": "Dimensione",
-  "T_TRUNC": "… (troncato)"
+  "T_TRUNC": "… (troncato)",
+  "T_UNREADABLE": "Questa cartella non si può aprire. Il nome contiene un carattere che il file system della scheda non accetta."
 }

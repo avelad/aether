@@ -6,5 +6,6 @@
   "T_MORE": "Afficher plus",
   "T_NOSD": "microSD non montée",
   "T_SIZE": "Taille",
-  "T_TRUNC": "… (tronqué)"
+  "T_TRUNC": "… (tronqué)",
+  "T_UNREADABLE": "Ce dossier ne peut pas être ouvert. Son nom contient un caractère que le système de fichiers de la carte refuse."
 }

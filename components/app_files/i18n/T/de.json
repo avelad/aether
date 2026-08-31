@@ -6,5 +6,6 @@
   "T_MORE": "Mehr anzeigen",
   "T_NOSD": "microSD nicht eingebunden",
   "T_SIZE": "Größe",
-  "T_TRUNC": "… (gekürzt)"
+  "T_TRUNC": "… (gekürzt)",
+  "T_UNREADABLE": "Dieser Ordner lässt sich nicht öffnen. Sein Name enthält ein Zeichen, das das Dateisystem der Karte nicht akzeptiert."
 }

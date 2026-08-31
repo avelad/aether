@@ -130,7 +130,6 @@
   "D_RID_BG": "Remote ID",
   "D_RID_NOTE": "Listens for the identification aircraft are obliged to broadcast. Receive-only: it transmits nothing. On by default, and it shares a co-processor with Wi-Fi and Bluetooth.",
   "D_RINGER": "Ringer",
-  "D_ROTLOCK": "Rotation lock",
   "D_R_SIL": "Silent",
   "D_R_SOUND": "Sound",
   "D_R_VIB": "Vibrate",
