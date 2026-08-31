@@ -29,6 +29,7 @@
 #include "nimble/nimble_port_freertos.h"
 #include "host/ble_hs.h"
 #include "host/util/util.h"
+#include "esp_wifi.h"
 
 #include "link.h"
 #include "rid_link.h"
@@ -200,7 +201,7 @@ static void host_task(void *arg)
     nimble_port_freertos_deinit();
 }
 
-bool scan_start(void)
+bool sniff_start(void)
 {
     if (s_running) return true;
 
@@ -225,16 +226,16 @@ bool scan_start(void)
     return true;
 }
 
-void scan_stop(void)
+void sniff_stop(void)
 {
     if (!s_running) return;
     ble_gap_disc_cancel();
     s_running = false;
 }
 
-bool scan_running(void) { return s_running; }
+bool sniff_running(void) { return s_running; }
 
-void scan_counters(uint32_t *heard, uint32_t *dropped)
+void sniff_counters(uint32_t *heard, uint32_t *dropped)
 {
     if (heard)   *heard   = s_heard;
     if (dropped) *dropped = s_dropped;

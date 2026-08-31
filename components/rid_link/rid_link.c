@@ -47,6 +47,87 @@ bool rid_link_ble_obs_decode(const uint8_t *in, size_t len, rid_link_ble_obs_t *
     return true;
 }
 
+size_t rid_link_wifi_obs_encode(const rid_link_wifi_obs_t *o, uint8_t *out, size_t cap)
+{
+    if (o == NULL || out == NULL) return 0;
+    if (o->ssid_len > RID_LINK_SSID_MAX) return 0;
+    const size_t n = RID_LINK_WIFI_OBS_HDR + o->ssid_len;
+    if (cap < n) return 0;
+
+    memcpy(out, o->bssid, 6);
+    out[6]  = (uint8_t)o->rssi;
+    out[7]  = o->channel;
+    out[8]  = o->band;
+    out[9]  = o->auth;
+    out[10] = o->phy;
+    out[11] = o->sec;
+    out[12] = (uint8_t)(o->width_mhz & 0xFF);
+    out[13] = (uint8_t)(o->width_mhz >> 8);
+    out[14] = o->hidden ? 1 : 0;
+    out[15] = o->ssid_len;
+    if (o->ssid_len) memcpy(out + RID_LINK_WIFI_OBS_HDR, o->ssid, o->ssid_len);
+    return n;
+}
+
+bool rid_link_wifi_obs_decode(const uint8_t *in, size_t len, rid_link_wifi_obs_t *o)
+{
+    if (in == NULL || o == NULL || len < RID_LINK_WIFI_OBS_HDR) return false;
+
+    const uint8_t ssid_len = in[15];
+    /* The length byte came off the wire; the frame is what says how much there
+     * really is. A record claiming more than it carries is refused. */
+    if (ssid_len > RID_LINK_SSID_MAX) return false;
+    if (len < (size_t)RID_LINK_WIFI_OBS_HDR + ssid_len) return false;
+
+    memset(o, 0, sizeof *o);
+    memcpy(o->bssid, in, 6);
+    o->rssi      = (int8_t)in[6];
+    o->channel   = in[7];
+    o->band      = in[8];
+    o->auth      = in[9];
+    o->phy       = in[10];
+    o->sec       = in[11];
+    o->width_mhz = (uint16_t)(in[12] | ((uint16_t)in[13] << 8));
+    o->hidden    = in[14] != 0;
+    o->ssid_len  = ssid_len;
+    if (ssid_len) memcpy(o->ssid, in + RID_LINK_WIFI_OBS_HDR, ssid_len);
+    return true;
+}
+
+size_t rid_link_odid_encode(const rid_link_odid_t *o, uint8_t *out, size_t cap)
+{
+    if (o == NULL || out == NULL) return 0;
+    if (o->len > RID_LINK_ODID_MAX) return 0;
+    const size_t n = RID_LINK_ODID_HDR + o->len;
+    if (cap < n) return 0;
+
+    memcpy(out, o->addr, 6);
+    out[6] = (uint8_t)o->rssi;
+    out[7] = o->tech;
+    out[8] = o->channel;
+    out[9] = o->len;
+    if (o->len) memcpy(out + RID_LINK_ODID_HDR, o->data, o->len);
+    return n;
+}
+
+bool rid_link_odid_decode(const uint8_t *in, size_t len, rid_link_odid_t *o)
+{
+    if (in == NULL || o == NULL || len < RID_LINK_ODID_HDR) return false;
+
+    const uint8_t n = in[9];
+    if (n > RID_LINK_ODID_MAX) return false;
+    if (len < (size_t)RID_LINK_ODID_HDR + n) return false;
+
+    memset(o, 0, sizeof *o);
+    memcpy(o->addr, in, 6);
+    o->rssi    = (int8_t)in[6];
+    o->tech    = in[7];
+    o->channel = in[8];
+    o->len     = n;
+    if (n) memcpy(o->data, in + RID_LINK_ODID_HDR, n);
+    return true;
+}
+
 uint16_t rid_link_crc16(const uint8_t *data, size_t len)
 {
     uint16_t crc = 0xFFFF;

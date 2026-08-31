@@ -228,6 +228,75 @@ typedef struct {
 size_t rid_link_ble_obs_encode(const rid_link_ble_obs_t *o, uint8_t *out, size_t cap);
 bool   rid_link_ble_obs_decode(const uint8_t *in, size_t len, rid_link_ble_obs_t *o);
 
+/* --- what it heard on Wi-Fi ---------------------------------------------
+ *
+ * PARSED, unlike the BLE side, and for the opposite reason. The P4 has no
+ * Beacon parser: scan_net_observe() wants SSID, channel, band, security and
+ * PHY already extracted, and the host bridge hands them over that way. A
+ * Beacon is also several hundred bytes of information elements where an
+ * advertisement is thirty -- forwarding them raw is the flood PHASE5-ANALYSIS
+ * §8.2 says the link must not carry.
+ *
+ * The co-processor walks those elements once and gets both answers out of the
+ * one pass: the survey's fields, and the vendor element Remote ID rides in.
+ * That is not a second parser, it is one loop recognising one more element. */
+#define RID_LINK_SSID_MAX     32
+#define RID_LINK_WIFI_OBS_HDR 16
+
+/* Same numbering as the P4's scan_auth_t, asserted where they meet. Protocol;
+ * do not renumber. */
+typedef enum {
+    RID_LINK_AUTH_OPEN = 0,
+    RID_LINK_AUTH_WEP,
+    RID_LINK_AUTH_WPA_PSK,
+    RID_LINK_AUTH_WPA2_PSK,
+    RID_LINK_AUTH_WPA_WPA2_PSK,
+    RID_LINK_AUTH_ENTERPRISE,
+    RID_LINK_AUTH_WPA3_PSK,
+    RID_LINK_AUTH_WPA2_WPA3_PSK,
+    RID_LINK_AUTH_WAPI_PSK,
+    RID_LINK_AUTH_OWE,
+    RID_LINK_AUTH_WPA3_ENT_192,
+} rid_link_auth_t;
+
+typedef struct {
+    uint8_t  bssid[6];
+    int8_t   rssi;
+    uint8_t  channel;         /* the 20 MHz primary */
+    uint8_t  band;            /* 0 unknown, 1 = 2.4 GHz, 2 = 5 GHz */
+    uint8_t  auth;            /* rid_link_auth_t */
+    uint8_t  phy;             /* the P4's SCAN_PHY_* bits */
+    uint8_t  sec;             /* HT40 secondary: 0 none, 1 above, 2 below */
+    uint16_t width_mhz;       /* 20/40/80/160; 0 when the beacon did not say */
+    bool     hidden;          /* the beacon carried an empty SSID */
+    uint8_t  ssid_len;
+    char     ssid[RID_LINK_SSID_MAX];
+} rid_link_wifi_obs_t;
+
+size_t rid_link_wifi_obs_encode(const rid_link_wifi_obs_t *o, uint8_t *out, size_t cap);
+bool   rid_link_wifi_obs_decode(const uint8_t *in, size_t len, rid_link_wifi_obs_t *o);
+
+/* --- an OpenDroneID container, however it arrived -----------------------
+ *
+ * The BLE path does not use this: an advertisement is small and the P4 has to
+ * parse it for the device list anyway, so it forwards the whole thing. A
+ * Beacon has no second consumer for the rest of it, which is what the message
+ * table meant by "verbatim". */
+#define RID_LINK_ODID_HDR 10
+#define RID_LINK_ODID_MAX (RID_LINK_BODY_MAX - RID_LINK_ODID_HDR)
+
+typedef struct {
+    uint8_t addr[6];
+    int8_t  rssi;
+    uint8_t tech;             /* the P4's odid_tech_t */
+    uint8_t channel;
+    uint8_t len;
+    uint8_t data[RID_LINK_ODID_MAX];
+} rid_link_odid_t;
+
+size_t rid_link_odid_encode(const rid_link_odid_t *o, uint8_t *out, size_t cap);
+bool   rid_link_odid_decode(const uint8_t *in, size_t len, rid_link_odid_t *o);
+
 /* --- CRC ---------------------------------------------------------------- */
 
 /* CRC-16/CCITT-FALSE: init 0xFFFF, poly 0x1021, no reflection, no final xor.

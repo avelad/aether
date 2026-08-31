@@ -229,8 +229,22 @@ static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
 
             case RID_LINK_MSG_BLE_OBS: {
                 if (!s_on_obs) continue;
-                rid_link_ble_obs_t o;
-                if (rid_link_ble_obs_decode(rxbody, hdr.len, &o)) s_on_obs(&o);
+                coproc_obs_t o = { .kind = RID_LINK_MSG_BLE_OBS };
+                if (rid_link_ble_obs_decode(rxbody, hdr.len, &o.ble)) s_on_obs(&o);
+                continue;
+            }
+
+            case RID_LINK_MSG_WIFI_OBS: {
+                if (!s_on_obs) continue;
+                coproc_obs_t o = { .kind = RID_LINK_MSG_WIFI_OBS };
+                if (rid_link_wifi_obs_decode(rxbody, hdr.len, &o.wifi)) s_on_obs(&o);
+                continue;
+            }
+
+            case RID_LINK_MSG_ODID: {
+                if (!s_on_obs) continue;
+                coproc_obs_t o = { .kind = RID_LINK_MSG_ODID };
+                if (rid_link_odid_decode(rxbody, hdr.len, &o.odid)) s_on_obs(&o);
                 continue;
             }
 

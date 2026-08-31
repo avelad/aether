@@ -226,17 +226,29 @@ static void read_feed(uint32_t now_ms)
 #include "esp_log.h"
 #include "coproc.h"
 #include "os_svc.h"
+#include "scan_metrics.h"
+
+/* THE PROTOCOL SAYS THESE NUMBERS ARE THE SAME ONES, so this is where that is
+ * checked rather than believed. The co-processor sends rid_link_auth_t and this
+ * casts it to scan_auth_t; if either side is ever renumbered the build stops
+ * here instead of the survey quietly relabelling everybody's security. */
+_Static_assert((int)RID_LINK_AUTH_OPEN        == (int)SCAN_AUTH_OPEN,        "auth drift");
+_Static_assert((int)RID_LINK_AUTH_WPA2_PSK    == (int)SCAN_AUTH_WPA2_PSK,    "auth drift");
+_Static_assert((int)RID_LINK_AUTH_WPA3_PSK    == (int)SCAN_AUTH_WPA3_PSK,    "auth drift");
+_Static_assert((int)RID_LINK_AUTH_OWE         == (int)SCAN_AUTH_OWE,         "auth drift");
+_Static_assert((int)RID_LINK_AUTH_WPA3_ENT_192 == (int)SCAN_AUTH_WPA3_ENT_192, "auth drift");
+_Static_assert(RID_LINK_SSID_MAX < SCAN_SSID_MAX, "an SSID must fit with its terminator");
 
 #define OBS_RING 64
 
-static rid_link_ble_obs_t *s_ring;
+static coproc_obs_t *s_ring;
 static volatile uint32_t   s_ring_head;   /* the link task writes */
 static volatile uint32_t   s_ring_tail;   /* svc_scan_poll reads */
 static volatile uint32_t   s_ring_lost;
 static TaskHandle_t        s_link_task;
 static volatile bool       s_link_stop;
 
-static void on_observation(const rid_link_ble_obs_t *o)
+static void on_observation(const coproc_obs_t *o)
 {
     const uint32_t head = s_ring_head;
     const uint32_t next = (head + 1) % OBS_RING;
@@ -307,44 +319,79 @@ static void drain_link(uint32_t now_ms)
 
     if (!s_ring) return;
 
-    while (s_ring_tail != s_ring_head) {
-        const rid_link_ble_obs_t *o = &s_ring[s_ring_tail];
+    const bool rid_allowed = os_radio_on(OS_RADIO_RID);
+    const bool wifi_allowed = os_radio_on(OS_RADIO_WIFI);
 
-        /* AN AIRCRAFT WITH REMOTE ID SWITCHED OFF IS NOT A SIGHTING.
-         *
-         * The receiver may be running for the BLE scanner alone, and then a
-         * drone's broadcast must go nowhere: not to the aircraft table, which
-         * the toggle just forbade, and not into the device list either -- a
-         * drone among somebody's earbuds is what that separation exists to
-         * prevent. */
-        size_t odid_len = 0;
-        const uint8_t *odid = odid_from_ble_ad(o->adv, o->adv_len, &odid_len);
-        if (odid && !os_radio_on(OS_RADIO_RID)) {
-            s_ring_tail = (s_ring_tail + 1) % OBS_RING;
-            continue;
-        }
-        if (odid) {
-            rid_table_ingest(&s_rid, o->addr,
-                             /* LR means the Coded PHY specifically, not
-                              * merely extended advertising -- an extended
-                              * advertisement on 1M is still legacy as far as
-                              * the transport field is concerned. */
-                             (o->flags & RID_LINK_BLE_F_CODED)
-                                 ? ODID_TECH_BLE_LR : ODID_TECH_BLE_LEGACY,
-                             o->rssi, 0, odid, odid_len, now_ms);
-            s_rid_seen++;
-        } else {
-            ble_adv_t adv;
-            ble_adv_parse(o->adv, o->adv_len, &adv);
-            /* A REAL ADDRESS, unlike the bridge's. macOS never discloses a
-             * BD_ADDR so the host feed folds one down and marks it OPAQUE;
-             * the co-processor heard the address itself, and the type byte
-             * came with it. */
-            const scan_addr_type_t type =
-                (o->addr_type == 0) ? SCAN_ADDR_PUBLIC : SCAN_ADDR_RANDOM_STATIC;
-            scan_dev_observe(&s_dev, o->addr, type, o->rssi,
-                             (o->flags & RID_LINK_BLE_F_CONNECTABLE) != 0,
-                             &adv, 0.25f, now_ms);
+    while (s_ring_tail != s_ring_head) {
+        const coproc_obs_t *it = &s_ring[s_ring_tail];
+
+        if (it->kind == RID_LINK_MSG_BLE_OBS) {
+            const rid_link_ble_obs_t *o = &it->ble;
+
+            /* AN AIRCRAFT WITH REMOTE ID SWITCHED OFF IS NOT A SIGHTING.
+             *
+             * The receiver may be running for the BLE scanner alone, and then
+             * a drone's broadcast must go nowhere: not to the aircraft table,
+             * which the toggle just forbade, and not into the device list
+             * either -- a drone among somebody's earbuds is what that
+             * separation exists to prevent. */
+            size_t odid_len = 0;
+            const uint8_t *odid = odid_from_ble_ad(o->adv, o->adv_len, &odid_len);
+            if (odid && rid_allowed) {
+                rid_table_ingest(&s_rid, o->addr,
+                                 /* LR means the Coded PHY specifically, not
+                                  * merely extended advertising -- an extended
+                                  * advertisement on 1M is still legacy as far
+                                  * as the transport field is concerned. */
+                                 (o->flags & RID_LINK_BLE_F_CODED)
+                                     ? ODID_TECH_BLE_LR : ODID_TECH_BLE_LEGACY,
+                                 o->rssi, 0, odid, odid_len, now_ms);
+                s_rid_seen++;
+            } else if (!odid) {
+                ble_adv_t adv;
+                ble_adv_parse(o->adv, o->adv_len, &adv);
+                /* A REAL ADDRESS, unlike the bridge's. macOS never discloses a
+                 * BD_ADDR so the host feed folds one down and marks it OPAQUE;
+                 * the co-processor heard the address itself, and the type byte
+                 * came with it. */
+                const scan_addr_type_t type =
+                    (o->addr_type == 0) ? SCAN_ADDR_PUBLIC : SCAN_ADDR_RANDOM_STATIC;
+                scan_dev_observe(&s_dev, o->addr, type, o->rssi,
+                                 (o->flags & RID_LINK_BLE_F_CONNECTABLE) != 0,
+                                 &adv, 0.25f, now_ms);
+            }
+
+        } else if (it->kind == RID_LINK_MSG_WIFI_OBS) {
+            /* The survey belongs to the Wi-Fi toggle, exactly as the device
+             * list belongs to Bluetooth's. The co-processor hears both on one
+             * radio and does not know which switches are on; this is where
+             * that is decided. */
+            if (wifi_allowed) {
+                const rid_link_wifi_obs_t *o = &it->wifi;
+                char ssid[SCAN_SSID_MAX];
+                const size_t n = o->ssid_len < SCAN_SSID_MAX - 1
+                                     ? o->ssid_len : SCAN_SSID_MAX - 1;
+                memcpy(ssid, o->ssid, n);
+                ssid[n] = '\0';
+
+                scan_net_observe(&s_net, o->bssid, o->hidden ? NULL : ssid,
+                                 o->channel,
+                                 o->band == 1 ? SCAN_BAND_2G4 : SCAN_BAND_UNKNOWN,
+                                 o->width_mhz, (scan_sec_t)o->sec,
+                                 (scan_auth_t)o->auth, o->phy, o->rssi,
+                                 0.25f, now_ms);
+            }
+
+        } else if (it->kind == RID_LINK_MSG_ODID) {
+            /* Remote ID over Wi-Fi. Extracted on the co-processor because a
+             * Beacon has no second consumer for the rest of it -- see the note
+             * on rid_link_odid_t. */
+            if (rid_allowed) {
+                const rid_link_odid_t *o = &it->odid;
+                rid_table_ingest(&s_rid, o->addr, (odid_tech_t)o->tech,
+                                 o->rssi, o->channel, o->data, o->len, now_ms);
+                s_rid_seen++;
+            }
         }
 
         s_ring_tail = (s_ring_tail + 1) % OBS_RING;

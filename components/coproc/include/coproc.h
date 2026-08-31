@@ -69,7 +69,20 @@ bool coproc_update(const char *path, void (*progress)(int pct));
  * The co-processor forwards raw advertisement bytes rather than a parsed
  * record -- see rid_link_ble_obs_t for why -- so the P4 hands them to the
  * parsers it already has. */
-typedef void (*coproc_obs_cb)(const rid_link_ble_obs_t *o);
+/* THREE KINDS ON ONE CHANNEL, tagged rather than three callbacks: the P4 does
+ * the same thing with all of them -- fold it into a table -- and a caller that
+ * has to register three functions is a caller that can forget one. `kind` is
+ * the RID_LINK_MSG_* the co-processor sent. */
+typedef struct {
+    uint8_t kind;
+    union {
+        rid_link_ble_obs_t  ble;    /* RID_LINK_MSG_BLE_OBS  */
+        rid_link_wifi_obs_t wifi;   /* RID_LINK_MSG_WIFI_OBS */
+        rid_link_odid_t     odid;   /* RID_LINK_MSG_ODID     */
+    };
+} coproc_obs_t;
+
+typedef void (*coproc_obs_cb)(const coproc_obs_t *o);
 void coproc_on_observation(coproc_obs_cb cb);
 
 /* Reads whatever has arrived and dispatches it. Returns when the link is quiet

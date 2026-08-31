@@ -442,6 +442,91 @@ static void test_ble_obs(void)
     ieq(got.rssi, -73, "with its RSSI intact");
 }
 
+static void test_wifi_obs(void)
+{
+    uint8_t buf[RID_LINK_PAYLOAD_MAX];
+    rid_link_wifi_obs_t o = {
+        .bssid = {0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x01},
+        .rssi = -58, .channel = 11, .band = 1,
+        .auth = RID_LINK_AUTH_WPA2_WPA3_PSK,
+        .phy = 0x0D, .sec = 2, .width_mhz = 80,
+        .hidden = false, .ssid_len = 7,
+    };
+    memcpy(o.ssid, "MiCasa5", 7);
+
+    const size_t n = rid_link_wifi_obs_encode(&o, buf, sizeof buf);
+    ieq((int)n, RID_LINK_WIFI_OBS_HDR + 7, "a network encodes to header plus its name");
+
+    rid_link_wifi_obs_t got;
+    CHECK(rid_link_wifi_obs_decode(buf, n, &got), "and decodes again");
+    CHECK(memcmp(got.bssid, o.bssid, 6) == 0, "the BSSID survives");
+    ieq(got.rssi, -58, "a negative RSSI stays negative");
+    ieq(got.channel, 11, "the channel survives");
+    ieq(got.auth, RID_LINK_AUTH_WPA2_WPA3_PSK, "so does the security");
+    ieq((int)got.width_mhz, 80, "and a width that does not fit in a byte");
+    ieq(got.ssid_len, 7, "the name length survives");
+    CHECK(memcmp(got.ssid, "MiCasa5", 7) == 0, "and the name itself");
+
+    /* Hidden: no name at all, and that is a fact rather than a missing field. */
+    rid_link_wifi_obs_t h = { .hidden = true, .ssid_len = 0 };
+    const size_t hn = rid_link_wifi_obs_encode(&h, buf, sizeof buf);
+    ieq((int)hn, RID_LINK_WIFI_OBS_HDR, "a hidden network is header only");
+    CHECK(rid_link_wifi_obs_decode(buf, hn, &got), "and decodes");
+    CHECK(got.hidden, "still hidden at the other end");
+    ieq(got.ssid_len, 0, "with no name");
+
+    /* A 32-byte SSID is legal; 33 is not a long name, it is a bad record. */
+    rid_link_wifi_obs_t big = { .ssid_len = RID_LINK_SSID_MAX };
+    CHECK(rid_link_wifi_obs_encode(&big, buf, sizeof buf) != 0, "32 bytes of name fits");
+    big.ssid_len = RID_LINK_SSID_MAX + 1;
+    ieq((int)rid_link_wifi_obs_encode(&big, buf, sizeof buf), 0,
+        "one more is refused, not truncated");
+
+    /* HOSTILE: a length byte longer than the record. */
+    uint8_t lying[RID_LINK_WIFI_OBS_HDR + 2] = {0};
+    lying[15] = 32;
+    CHECK(!rid_link_wifi_obs_decode(lying, sizeof lying, &got),
+          "a name longer than the record is refused");
+    lying[15] = 200;
+    CHECK(!rid_link_wifi_obs_decode(lying, sizeof lying, &got),
+          "and one longer than any record");
+    CHECK(!rid_link_wifi_obs_decode(lying, 4, &got), "a truncated header is refused");
+}
+
+static void test_odid_msg(void)
+{
+    uint8_t buf[RID_LINK_PAYLOAD_MAX];
+    rid_link_odid_t o = {
+        .addr = {0x02, 0x11, 0x22, 0x33, 0x44, 0x55},
+        .rssi = -80, .tech = 2 /* ODID_TECH_WIFI_BEACON */, .channel = 6,
+        .len = 25,
+    };
+    for (int i = 0; i < 25; i++) o.data[i] = (uint8_t)i;
+
+    const size_t n = rid_link_odid_encode(&o, buf, sizeof buf);
+    ieq((int)n, RID_LINK_ODID_HDR + 25, "a container encodes to header plus payload");
+
+    rid_link_odid_t got;
+    CHECK(rid_link_odid_decode(buf, n, &got), "and decodes again");
+    ieq(got.tech, 2, "the transport survives");
+    ieq(got.channel, 6, "the channel survives");
+    ieq(got.len, 25, "one ODID message is 25 bytes");
+    CHECK(memcmp(got.data, o.data, 25) == 0, "and its bytes are untouched");
+
+    /* A pack of nine messages is what a busy aircraft sends. */
+    rid_link_odid_t pack = { .len = 25 * 9 + 1 };
+    CHECK(rid_link_odid_encode(&pack, buf, sizeof buf) != 0,
+          "a nine-message pack still fits a frame");
+
+    rid_link_odid_t over = { .len = RID_LINK_ODID_MAX + 1 };
+    ieq((int)rid_link_odid_encode(&over, buf, sizeof buf), 0, "past the frame is refused");
+
+    uint8_t lying[RID_LINK_ODID_HDR + 1] = {0};
+    lying[9] = 240;
+    CHECK(!rid_link_odid_decode(lying, sizeof lying, &got),
+          "a length longer than the record is refused");
+}
+
 int main(void)
 {
     test_crc();
@@ -451,6 +536,8 @@ int main(void)
     test_frame_refusals();
     test_status();
     test_ble_obs();
+    test_wifi_obs();
+    test_odid_msg();
 
     if (fails) { printf("%d FAILED\n", fails); return 1; }
     printf("rid_link: all pass\n");

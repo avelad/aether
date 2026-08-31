@@ -8,7 +8,8 @@
 #
 # So: two slots and a rollback that the bootloader enforces. On the P4 that is
 # merely wise; here it is the difference between a bad build and a dead radio.
-CONFIG_PARTITION_TABLE_TWO_OTA=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
 # 4 MB is what the C6 has. Measure the image before assuming the slots fit.
@@ -48,3 +49,52 @@ CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
 # BLE uses both legacy and extended, and a scanner that only hears legacy misses
 # exactly the long-range aircraft it most wants.
 CONFIG_BT_NIMBLE_EXT_ADV=y
+
+# --- Wi-Fi: promiscuous only, and it shares the radio with BLE --------------
+#
+# The sniffer never associates. It listens in promiscuous mode for Beacons and
+# NAN action frames, which is where Remote ID over Wi-Fi lives and where the
+# survey's SSID, channel and security come from -- PHASE5-ANALYSIS §8.1.
+#
+# Coexistence is not optional: BLE observation and Wi-Fi capture run at the same
+# time on one 2.4 GHz radio, and without the arbiter they trample each other.
+CONFIG_ESP_WIFI_ENABLED=y
+CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
+
+# Nothing is transmitted and nothing is received on a socket, so the buffers
+# that exist for a station's traffic are dead weight on a chip with 512 KB.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=0
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=n
+CONFIG_ESP_WIFI_AMPDU_RX_ENABLED=n
+CONFIG_ESP_WIFI_NVS_ENABLED=n
+
+# --- fitting in a 1 MB slot -------------------------------------------------
+#
+# THE PARTITION TABLE IS NOT NEGOTIABLE. It is factory + two 1 MB slots, and
+# changing it means rewriting the table itself, which an over-the-link update
+# cannot do -- it would cost the USB-TTL adapter and the buttons that the whole
+# update path exists to avoid. So the image is trimmed to fit the slot rather
+# than the slot grown to fit the image.
+#
+# Size over speed: this chip parses beacons and copies bytes to a bus. There is
+# no loop here whose milliseconds anyone can feel.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# The debug level was set when the console was the only way this chip could
+# speak. It has the link now, and DEBUG's strings are flash that the radio
+# needs more.
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+
+# None of this is reachable from a receiver that never associates. Enterprise
+# support drags in the whole EAP stack; SAE brings its own crypto; SoftAP is an
+# access point this will never be.
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
+CONFIG_ESP_WIFI_ENABLE_WPA3_SAE=n
+CONFIG_ESP_WIFI_ENABLE_SAE_PK=n
+CONFIG_ESP_WIFI_11KV_SUPPORT=n
+CONFIG_ESP_WIFI_MBO_SUPPORT=n
+CONFIG_ESP_WIFI_ENABLE_WIFI_TX_STATS=n

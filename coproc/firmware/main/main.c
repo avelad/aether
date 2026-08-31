@@ -20,6 +20,7 @@
 #include "esp_ota_ops.h"
 #include "esp_timer.h"
 #include "scan.h"
+#include "wifi.h"
 #include "nvs_flash.h"
 #include "link.h"
 #include "ota.h"
@@ -59,14 +60,20 @@ static void set_mode(uint8_t mode)
 
     switch (mode) {
     case RID_LINK_MODE_RID_SCAN:
-        if (!scan_start()) { ESP_LOGE(TAG, "the radio would not start"); return; }
+        /* BOTH RADIOS, ONE MODE. PHASE5-ANALYSIS §8.1: Remote ID, the BLE
+         * scanner and the Wi-Fi survey are views on one stream, not modes
+         * competing for the chip -- so this mode runs both and the P4 decides
+         * what to keep. A Wi-Fi failure does not cancel BLE: half an ear is
+         * better than none, and the status counters say which half. */
+        if (!sniff_start()) { ESP_LOGE(TAG, "the BLE radio would not start"); return; }
+        if (!wifi_sniff_start()) ESP_LOGE(TAG, "the Wi-Fi radio would not start");
         break;
     case RID_LINK_MODE_WIFI_STA:
     case RID_LINK_MODE_154:
         /* Neither exists yet. Stopping the radio and saying so is the honest
          * answer: silently staying in the mode it was already in would have
          * the P4 believe a switch it asked for had happened. */
-        scan_stop();
+        sniff_stop();
         ESP_LOGW(TAG, "mode %u is not built yet; the radio is off", mode);
         break;
     default:
@@ -85,7 +92,7 @@ static void send_status(void)
         .bands    = RID_LINK_BAND_2G4,
         .uptime_s = (uint32_t)(esp_timer_get_time() / 1000000),
     };
-    scan_counters(&st.heard, &st.dropped);
+    sniff_counters(&st.heard, &st.dropped);
 
     uint8_t out[RID_LINK_STATUS_LEN];
     const size_t n = rid_link_status_encode(&st, out, sizeof out);

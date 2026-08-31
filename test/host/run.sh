@@ -323,7 +323,9 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
 # DIFFERENT file, silently, and the test drives a name long enough to trigger it.
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    -I components/os_dirwalk/include \
+   -I components/os_text/include \
    test/host/test_dirwalk.c components/os_dirwalk/os_dirwalk.c \
+   components/os_text/os_text.c \
    -o /tmp/aether_dirwalk_test -lm
 /tmp/aether_dirwalk_test
 

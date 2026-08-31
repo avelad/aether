@@ -445,15 +445,17 @@ static void gates_tick(void)
          * stopped the receiver, and the BLE app went quiet with both its
          * toggles apparently in order.
          *
-         * PHASE5-ANALYSIS §8.1 is why one test serves both: the scanner and
-         * Remote ID listen to exactly the same advertisements, and differ only
-         * in which ones survive the filter. Whichever toggle is on, the same
-         * co-processor mode is what serves it.
+         * PHASE5-ANALYSIS §8.1 is why one test serves all three: Remote ID,
+         * the BLE scanner and the Wi-Fi survey listen to exactly the same air
+         * and differ only in which frames survive the filter. Whichever toggle
+         * is on, the same co-processor mode is what serves it -- and which
+         * table a sighting is allowed to reach is decided in svc_scan, where
+         * the toggles can be read one at a time.
          *
          * Stopping still clears the tables, so switching back on begins from
          * nothing rather than from what was overheard before you said no. */
-        if (radio_now & (OS_RADIO_RID | OS_RADIO_BT)) svc_scan_start();
-        else                                         svc_scan_stop();
+        if (radio_now & (OS_RADIO_RID | OS_RADIO_BT | OS_RADIO_WIFI)) svc_scan_start();
+        else                                                          svc_scan_stop();
         if (radio_was != -1) {
             /* Home only if nothing the app accepts is left: the BLE scanner
              * survives Remote ID going off as long as Bluetooth came up. */

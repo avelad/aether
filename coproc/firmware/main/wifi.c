@@ -1,0 +1,365 @@
+/*
+ * The other ear. Wi-Fi capture: the survey's networks, and Remote ID's beacons.
+ *
+ * PARSED HERE, unlike the BLE side, and for the opposite reason. The P4 has no
+ * Beacon parser -- scan_net_observe() wants SSID, channel, security and PHY
+ * already extracted -- and a Beacon is several hundred bytes of information
+ * elements where an advertisement is thirty. Forwarding them raw is exactly the
+ * flood PHASE5-ANALYSIS §8.2 says the link must not carry.
+ *
+ * One walk over those elements answers both questions: the survey's fields, and
+ * whether the vendor element Remote ID rides in is present. That is not a
+ * second parser, it is one loop recognising one more element.
+ *
+ * PROMISCUOUS, NEVER ASSOCIATED. Nothing here joins a network, sends a probe or
+ * holds a key. Management frames only -- §8.4's rule for BLE applies here for
+ * the same reason: a receiver that transmits is a receiver that can be found.
+ *
+ * WHAT IS NOT HERE: Remote ID over Wi-Fi NAN. A NAN service discovery frame
+ * carries the container inside its own attribute structure, which is a second
+ * format to walk, and guessing at its offsets would hand the P4 arbitrary bytes
+ * labelled as an aircraft. Beacons are what this reads.
+ */
+#include <string.h>
+
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+
+#include "link.h"
+#include "rid_link.h"
+#include "wifi.h"
+
+static const char *TAG = "wifi";
+
+/* Bounded like the BLE table, and for the same reason. A survey of more than
+ * sixty-four networks in one window evicts the least recently heard. */
+#define TABLE_MAX  64
+#define REPEAT_MS  5000
+
+/* 2.4 GHz only: that is the radio this chip has. Dwelling long enough to catch
+ * a beacon -- they come about every 100 ms -- without spending so long on one
+ * channel that the others go stale. */
+#define HOP_MS     260
+static const uint8_t CHANNELS[] = { 1, 6, 11, 2, 7, 12, 3, 8, 13, 4, 9, 5, 10 };
+
+/* 802.11 management frame: 24 bytes of header, then for a Beacon or Probe
+ * Response 8 of timestamp, 2 of interval and 2 of capability before the
+ * elements start. */
+#define MGMT_HDR   24
+#define FIXED_BODY 12
+#define IE_OFFSET  (MGMT_HDR + FIXED_BODY)
+
+typedef struct {
+    uint8_t  bssid[6];
+    uint16_t hash;
+    uint32_t sent_ms;
+    uint32_t heard_ms;
+    bool     used;
+} entry_t;
+
+static entry_t          s_tab[TABLE_MAX];
+static uint32_t         s_heard, s_dropped;
+static bool             s_running;
+static esp_timer_handle_t s_hop;
+static uint8_t          s_hop_at;
+
+static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+
+static entry_t *slot_for(const uint8_t bssid[6])
+{
+    entry_t *oldest = &s_tab[0];
+    for (int i = 0; i < TABLE_MAX; i++) {
+        entry_t *e = &s_tab[i];
+        if (!e->used) { oldest = e; break; }
+        if (memcmp(e->bssid, bssid, 6) == 0) return e;
+        if (e->heard_ms < oldest->heard_ms) oldest = e;
+    }
+    memset(oldest, 0, sizeof *oldest);
+    memcpy(oldest->bssid, bssid, 6);
+    oldest->used = true;
+    return oldest;
+}
+
+/* --------------------------------------------------------- element walking */
+
+/* An AKM suite selector is four bytes: three of OUI and one of type. Only the
+ * 00-0F-AC family means anything here; a vendor's own AKM is somebody else's
+ * business and is reported as whatever the rest of the element said. */
+static uint8_t akm_to_auth(const uint8_t *akm)
+{
+    if (akm[0] != 0x00 || akm[1] != 0x0F || akm[2] != 0xAC) return RID_LINK_AUTH_WPA2_PSK;
+    switch (akm[3]) {
+    case 1:  case 3:  return RID_LINK_AUTH_ENTERPRISE;      /* 802.1X */
+    case 2:  case 6:  return RID_LINK_AUTH_WPA2_PSK;        /* PSK, and PSK-SHA256 */
+    case 8:  case 24: return RID_LINK_AUTH_WPA3_PSK;        /* SAE */
+    case 18:          return RID_LINK_AUTH_OWE;
+    case 12: case 13: return RID_LINK_AUTH_WPA3_ENT_192;
+    default:          return RID_LINK_AUTH_WPA2_PSK;
+    }
+}
+
+/* RSN element: version(2) group cipher(4) pairwise count(2) pairwise(4n)
+ * akm count(2) akm(4n). Everything after that is optional and unread. */
+static uint8_t rsn_auth(const uint8_t *p, uint8_t len)
+{
+    if (len < 8) return RID_LINK_AUTH_WPA2_PSK;
+    size_t i = 2 + 4;                                  /* version, group cipher */
+    if (i + 2 > len) return RID_LINK_AUTH_WPA2_PSK;
+    const uint16_t pw = (uint16_t)(p[i] | (p[i + 1] << 8));
+    i += 2 + (size_t)pw * 4;
+    if (i + 2 > len) return RID_LINK_AUTH_WPA2_PSK;
+    const uint16_t na = (uint16_t)(p[i] | (p[i + 1] << 8));
+    i += 2;
+    if (na == 0 || i + 4 > len) return RID_LINK_AUTH_WPA2_PSK;
+
+    /* THE STRONGEST ONE ON OFFER, not the first. A network advertising both PSK
+     * and SAE is a WPA2/WPA3 transition network, and calling it WPA2 hides the
+     * half that matters. */
+    bool psk = false, sae = false, ent = false, owe = false, ent192 = false;
+    for (uint16_t k = 0; k < na && i + 4 <= len; k++, i += 4) {
+        switch (akm_to_auth(&p[i])) {
+        case RID_LINK_AUTH_WPA2_PSK:     psk = true; break;
+        case RID_LINK_AUTH_WPA3_PSK:     sae = true; break;
+        case RID_LINK_AUTH_ENTERPRISE:   ent = true; break;
+        case RID_LINK_AUTH_OWE:          owe = true; break;
+        case RID_LINK_AUTH_WPA3_ENT_192: ent192 = true; break;
+        default: break;
+        }
+    }
+    if (ent192)      return RID_LINK_AUTH_WPA3_ENT_192;
+    if (owe)         return RID_LINK_AUTH_OWE;
+    if (sae && psk)  return RID_LINK_AUTH_WPA2_WPA3_PSK;
+    if (sae)         return RID_LINK_AUTH_WPA3_PSK;
+    if (ent)         return RID_LINK_AUTH_ENTERPRISE;
+    return RID_LINK_AUTH_WPA2_PSK;
+}
+
+typedef struct {
+    const uint8_t *ssid;
+    uint8_t  ssid_len;
+    uint8_t  channel;
+    uint8_t  auth;
+    uint8_t  phy;
+    uint8_t  sec;
+    uint16_t width;
+    bool     have_rsn;
+    bool     have_wpa;
+    const uint8_t *odid;
+    size_t   odid_len;
+} parsed_t;
+
+static void walk_ies(const uint8_t *ies, size_t len, parsed_t *out)
+{
+    size_t i = 0;
+    while (i + 2 <= len) {
+        const uint8_t id = ies[i], l = ies[i + 1];
+        if (i + 2 + (size_t)l > len) break;            /* runs past the frame */
+        const uint8_t *p = &ies[i + 2];
+
+        switch (id) {
+        case 0:                                        /* SSID */
+            out->ssid = p;
+            out->ssid_len = l > RID_LINK_SSID_MAX ? RID_LINK_SSID_MAX : l;
+            break;
+        case 1: case 50:                               /* supported rates */
+            for (uint8_t k = 0; k < l; k++) {
+                const uint8_t r = p[k] & 0x7F;         /* the top bit is "basic" */
+                if (r == 2 || r == 4 || r == 11 || r == 22) out->phy |= 0x01;  /* 11b */
+                else if (r) out->phy |= 0x02;                                  /* 11g */
+            }
+            break;
+        case 3:                                        /* DS parameter set */
+            if (l >= 1) out->channel = p[0];
+            break;
+        case 45:                                       /* HT capabilities */
+            out->phy |= 0x04;                          /* 11n */
+            break;
+        case 61:                                       /* HT operation */
+            if (l >= 2) {
+                out->sec = (uint8_t)(p[1] & 0x03);     /* 1 above, 3 below */
+                if (out->sec == 3) out->sec = 2;       /* the P4 numbers it 2 */
+                out->width = (p[1] & 0x04) ? 40 : 20;
+            }
+            break;
+        case 48:                                       /* RSN */
+            out->have_rsn = true;
+            out->auth = rsn_auth(p, l);
+            break;
+        case 255:                                      /* element extension */
+            if (l >= 1 && (p[0] == 35 || p[0] == 36)) out->phy |= 0x08;  /* 11ax */
+            break;
+        case 221:                                      /* vendor specific */
+            if (l >= 4 && p[0] == 0x00 && p[1] == 0x50 && p[2] == 0xF2 && p[3] == 0x01)
+                out->have_wpa = true;                  /* the pre-RSN WPA element */
+            /* ASTM registered FA-0B-BC for Remote ID; the vendor type that
+             * follows separates it from anything else sent under that OUI.
+             * Recognised in this same pass rather than in a second walk. */
+            if (l >= 5 && p[0] == 0xFA && p[1] == 0x0B && p[2] == 0xBC && p[3] == 0x0D) {
+                /* One byte of message counter sits between the vendor type and
+                 * the container, and no field on screen comes from it. */
+                out->odid = p + 5;
+                out->odid_len = (size_t)l - 5;
+            }
+            break;
+        default:
+            break;
+        }
+        i += 2 + (size_t)l;
+    }
+}
+
+/* ------------------------------------------------------------------ capture */
+
+static void on_frame(void *buf, wifi_promiscuous_pkt_type_t type)
+{
+    if (type != WIFI_PKT_MGMT || !s_running) return;
+
+    const wifi_promiscuous_pkt_t *pkt = (const wifi_promiscuous_pkt_t *)buf;
+    const uint8_t *f = pkt->payload;
+    const int      n = pkt->rx_ctrl.sig_len;
+    if (n < IE_OFFSET + 2) return;
+
+    /* Beacon (8) and Probe Response (5) carry the same fixed body and the same
+     * elements. Nothing else is read. */
+    const uint8_t subtype = (uint8_t)((f[0] >> 4) & 0x0F);
+    if (subtype != 8 && subtype != 5) return;
+
+    const uint8_t *bssid = f + 16;                     /* addr3 */
+    const uint16_t caps  = (uint16_t)(f[MGMT_HDR + 10] | (f[MGMT_HDR + 11] << 8));
+
+    parsed_t got = {0};
+    got.channel = pkt->rx_ctrl.channel;
+    walk_ies(f + IE_OFFSET, (size_t)n - IE_OFFSET, &got);
+
+    const uint32_t t = now_ms();
+    entry_t *e = slot_for(bssid);
+
+    /* An aircraft is not rate-limited against the network table: its container
+     * changes on every position update, so the payload hash lets it through,
+     * and it is sent before the survey record so a full queue drops the less
+     * important half. */
+    if (got.odid && got.odid_len) {
+        rid_link_odid_t o = {
+            .rssi = (int8_t)pkt->rx_ctrl.rssi,
+            .tech = 2,                                 /* ODID_TECH_WIFI_BEACON */
+            .channel = got.channel,
+            .len = (uint8_t)(got.odid_len > RID_LINK_ODID_MAX
+                                 ? RID_LINK_ODID_MAX : got.odid_len),
+        };
+        memcpy(o.addr, bssid, 6);
+        memcpy(o.data, got.odid, o.len);
+
+        uint8_t body[RID_LINK_BODY_MAX];
+        const size_t bn = rid_link_odid_encode(&o, body, sizeof body);
+        if (bn && link_send_queued(RID_LINK_MSG_ODID, body, bn)) s_heard++;
+        else                                                     s_dropped++;
+    }
+
+    /* The survey's record. Hashed over what it actually reports, so a beacon
+     * whose SSID, channel or security has not changed is dropped until the
+     * repeat interval -- which is the filter §8.2 asks for, and which an
+     * aircraft's changing container escapes on its own. */
+    rid_link_wifi_obs_t w = {
+        .rssi = (int8_t)pkt->rx_ctrl.rssi,
+        .channel = got.channel,
+        .band = 1,                                     /* this chip is 2.4 only */
+        .phy = got.phy,
+        .sec = got.sec,
+        .width_mhz = got.width,
+        .ssid_len = got.ssid_len,
+    };
+    memcpy(w.bssid, bssid, 6);
+    if (got.ssid_len) memcpy(w.ssid, got.ssid, got.ssid_len);
+    w.hidden = (got.ssid_len == 0) || (got.ssid[0] == '\0');
+
+    /* Security, in the order the beacon can actually be read: RSN says the most,
+     * the old WPA element says less, and the privacy bit on its own is all that
+     * is left to call WEP. */
+    if (got.have_rsn)      w.auth = got.auth;
+    else if (got.have_wpa) w.auth = RID_LINK_AUTH_WPA_PSK;
+    else if (caps & 0x0010) w.auth = RID_LINK_AUTH_WEP;
+    else                    w.auth = RID_LINK_AUTH_OPEN;
+
+    uint8_t body[RID_LINK_BODY_MAX];
+    const size_t bn = rid_link_wifi_obs_encode(&w, body, sizeof body);
+    if (bn == 0) { s_dropped++; return; }
+
+    const uint16_t h = rid_link_crc16(body, bn);
+    const bool changed = (e->hash != h) || e->sent_ms == 0;
+    const bool due     = (uint32_t)(t - e->sent_ms) >= REPEAT_MS;
+    e->heard_ms = t;
+    if (!changed && !due) { s_dropped++; return; }
+
+    if (!link_send_queued(RID_LINK_MSG_WIFI_OBS, body, bn)) { s_dropped++; return; }
+    e->hash = h;
+    e->sent_ms = t;
+    s_heard++;
+}
+
+static void hop(void *arg)
+{
+    (void)arg;
+    if (!s_running) return;
+    s_hop_at = (uint8_t)((s_hop_at + 1) % (sizeof CHANNELS / sizeof CHANNELS[0]));
+    esp_wifi_set_channel(CHANNELS[s_hop_at], WIFI_SECOND_CHAN_NONE);
+}
+
+bool wifi_sniff_start(void)
+{
+    if (s_running) return true;
+
+    memset(s_tab, 0, sizeof s_tab);
+    s_heard = s_dropped = 0;
+
+    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+    esp_err_t rc = esp_wifi_init(&cfg);
+    if (rc != ESP_OK) { ESP_LOGE(TAG, "esp_wifi_init: %d", rc); return false; }
+
+    /* RAM, not NVS: nothing here is worth keeping across a boot, and the C6's
+     * NVS is where an update would wipe it anyway. */
+    esp_wifi_set_storage(WIFI_STORAGE_RAM);
+    esp_wifi_set_mode(WIFI_MODE_NULL);
+
+    rc = esp_wifi_start();
+    if (rc != ESP_OK) { ESP_LOGE(TAG, "esp_wifi_start: %d", rc); return false; }
+
+    /* Management frames only. Data frames are somebody's traffic, they are the
+     * bulk of the air, and nothing here has any use for them. */
+    const wifi_promiscuous_filter_t filter = { .filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT };
+    esp_wifi_set_promiscuous_filter(&filter);
+    esp_wifi_set_promiscuous_rx_cb(on_frame);
+    rc = esp_wifi_set_promiscuous(true);
+    if (rc != ESP_OK) { ESP_LOGE(TAG, "promiscuous: %d", rc); return false; }
+
+    s_hop_at = 0;
+    esp_wifi_set_channel(CHANNELS[0], WIFI_SECOND_CHAN_NONE);
+
+    const esp_timer_create_args_t args = { .callback = hop, .name = "wifi_hop" };
+    if (esp_timer_create(&args, &s_hop) == ESP_OK)
+        esp_timer_start_periodic(s_hop, HOP_MS * 1000);
+
+    s_running = true;
+    ESP_LOGI(TAG, "listening: management frames, %d channels, %d ms each",
+             (int)(sizeof CHANNELS / sizeof CHANNELS[0]), HOP_MS);
+    return true;
+}
+
+void wifi_sniff_stop(void)
+{
+    if (!s_running) return;
+    s_running = false;
+    if (s_hop) { esp_timer_stop(s_hop); esp_timer_delete(s_hop); s_hop = NULL; }
+    esp_wifi_set_promiscuous(false);
+    esp_wifi_stop();
+    esp_wifi_deinit();
+}
+
+bool wifi_sniff_running(void) { return s_running; }
+
+void wifi_sniff_counters(uint32_t *heard, uint32_t *dropped)
+{
+    if (heard)   *heard   = s_heard;
+    if (dropped) *dropped = s_dropped;
+}
