@@ -225,6 +225,7 @@ static void read_feed(uint32_t now_ms)
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "coproc.h"
+#include "os_svc.h"
 
 #define OBS_RING 64
 
@@ -264,7 +265,18 @@ static void link_task(void *arg)
 
 static void link_start(void)
 {
-    if (s_link_task) return;
+    /* CANCEL A STOP THAT HAS NOT LANDED YET, and never wait for it.
+     *
+     * link_stop() only raises a flag; the task notices when its poll returns,
+     * up to 200 ms later. Turning one toggle off and another on lands inside
+     * that window. Waiting here is not an option -- this runs on the LVGL task
+     * -- so instead the stop is simply taken back: the task is still looping
+     * and the link is still up, which is exactly the state being asked for.
+     *
+     * If it had already left the loop, drain_link() re-arms on its next tick,
+     * so the receiver comes back within a second either way. */
+    s_link_stop = false;
+    if (s_link_task) { coproc_on_observation(on_observation); return; }
     if (!s_ring) {
         s_ring = heap_caps_malloc(sizeof(*s_ring) * OBS_RING, MALLOC_CAP_SPIRAM);
         if (!s_ring) return;
@@ -284,15 +296,33 @@ static void link_stop(void)
 /* Folds whatever the link task has appended into the tables. Runs on the UI
  * task, like the bridge's reader, and takes the same two paths: an aircraft
  * goes to the aircraft table and nowhere else. */
+static void link_start(void);
+
 static void drain_link(uint32_t now_ms)
 {
+    /* The receiver should be running whenever the service is. It is cheap to
+     * check and it is what makes a stop-then-start across a toggle flip safe
+     * without blocking the UI task to synchronise with a dying worker. */
+    if (s_running && !s_link_task && !s_link_stop) link_start();
+
     if (!s_ring) return;
 
     while (s_ring_tail != s_ring_head) {
         const rid_link_ble_obs_t *o = &s_ring[s_ring_tail];
 
+        /* AN AIRCRAFT WITH REMOTE ID SWITCHED OFF IS NOT A SIGHTING.
+         *
+         * The receiver may be running for the BLE scanner alone, and then a
+         * drone's broadcast must go nowhere: not to the aircraft table, which
+         * the toggle just forbade, and not into the device list either -- a
+         * drone among somebody's earbuds is what that separation exists to
+         * prevent. */
         size_t odid_len = 0;
         const uint8_t *odid = odid_from_ble_ad(o->adv, o->adv_len, &odid_len);
+        if (odid && !os_radio_on(OS_RADIO_RID)) {
+            s_ring_tail = (s_ring_tail + 1) % OBS_RING;
+            continue;
+        }
         if (odid) {
             rid_table_ingest(&s_rid, o->addr,
                              /* LR means the Coded PHY specifically, not

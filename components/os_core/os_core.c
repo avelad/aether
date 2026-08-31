@@ -437,12 +437,23 @@ static void gates_tick(void)
         else if (on_home) os_app_reload();
     }
     if (radio_now != radio_was) {
-        /* Remote ID's service really does stop: the toggle is off, so nothing
-         * may keep listening. svc_scan_start() clears the tables, so switching
-         * back on begins from nothing rather than from what was overheard
-         * before you said no. */
-        if (radio_now & OS_RADIO_RID) svc_scan_start();
-        else                          svc_scan_stop();
+        /* ONE RADIO, TWO REASONS TO HAVE IT ON.
+         *
+         * This asked only about Remote ID, three lines above a comment saying
+         * "the BLE scanner survives Remote ID going off as long as Bluetooth
+         * came up" -- which it did not: turning Remote ID off and Bluetooth on
+         * stopped the receiver, and the BLE app went quiet with both its
+         * toggles apparently in order.
+         *
+         * PHASE5-ANALYSIS §8.1 is why one test serves both: the scanner and
+         * Remote ID listen to exactly the same advertisements, and differ only
+         * in which ones survive the filter. Whichever toggle is on, the same
+         * co-processor mode is what serves it.
+         *
+         * Stopping still clears the tables, so switching back on begins from
+         * nothing rather than from what was overheard before you said no. */
+        if (radio_now & (OS_RADIO_RID | OS_RADIO_BT)) svc_scan_start();
+        else                                         svc_scan_stop();
         if (radio_was != -1) {
             /* Home only if nothing the app accepts is left: the BLE scanner
              * survives Remote ID going off as long as Bluetooth came up. */
