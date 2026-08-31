@@ -4,6 +4,8 @@
 #include "esp_log.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include <stdlib.h>
 #include "driver/sdmmc_host.h"
 #include "sdmmc_cmd.h"
@@ -404,6 +406,20 @@ bool coproc_update(const char *path, void (*progress)(int pct))
      * image this file holds. A transfer that loses a chunk and happens to end
      * on a valid boundary is exactly the sort of thing that boots and then
      * behaves oddly. */
+    /* QUIET THE FAR SIDE BEFORE ASKING IT FOR ANYTHING.
+     *
+     * A co-processor mid-scan fills its send queue with observations, and the
+     * replies this transfer depends on cannot get past them: an OTA_BEGIN that
+     * was answered correctly and never arrived reads here as "the co-processor
+     * refused the update (status 0)".
+     *
+     * Newer firmware stops its own radios when a transfer begins; this is what
+     * gets an update INTO firmware that does not. The mode is not restored
+     * here -- the caller restarts the link and sets it again, which is the only
+     * order that works across a reboot into a new image anyway. */
+    coproc_set_mode(RID_LINK_MODE_154);
+    vTaskDelay(pdMS_TO_TICKS(300));
+
     mbedtls_sha256_context sha;
     mbedtls_sha256_init(&sha);
     mbedtls_sha256_starts(&sha, 0);

@@ -44,9 +44,22 @@ logic reference.
 
 Hold **BOOT**, tap **RESET**, release **BOOT**.
 
-If that does not take, cut the power, hold **BOOT**, and power up still holding
-it. Entering from a cold boot was the reliable one here; the RESET tap has to
-land inside a window the button does not always give you.
+**Check the P4 is plugged in first.** Its preparation firmware is what releases
+the co-processor's EN, and without it the C6 stays held in reset — no button
+can do anything, and esptool's "No serial data received" reads exactly like a
+mistimed press. Four attempts were spent on that here, re-pressing buttons
+against a board that had been unplugged for a cold-boot attempt. `ls /dev/cu.*`
+before blaming the sequence.
+
+A cold boot holding BOOT does NOT substitute for it: the C6 leaves reset when
+the P4's preparation says so, seconds after power-up, and by then the button is
+usually released. Resetting the P4 over its serial port pulses EN too, and that
+does not substitute either — the RESET button is what the sequence needs.
+
+If the chip is out of download mode but otherwise alive, the adapter can still
+read its console at 115200. Seeing the boot log there proves the wiring and
+narrows the problem to the button, which is worth two minutes before pressing
+anything again.
 
 ### 4. Check before writing
 

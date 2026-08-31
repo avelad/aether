@@ -24,6 +24,7 @@
 
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_event.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 
@@ -31,7 +32,10 @@
 #include "rid_link.h"
 #include "wifi.h"
 
-static const char *TAG = "wifi";
+/* NOT "wifi". The driver logs under that tag, so every line this file wrote
+ * arrived indistinguishable from esp_wifi's own -- which is how a bring-up
+ * failure would hide in the middle of the driver's chatter. */
+static const char *TAG = "sniff_wifi";
 
 /* Bounded like the BLE table, and for the same reason. A survey of more than
  * sixty-four networks in one window evicts the least recently heard. */
@@ -312,6 +316,19 @@ bool wifi_sniff_start(void)
 
     memset(s_tab, 0, sizeof s_tab);
     s_heard = s_dropped = 0;
+
+    /* esp_wifi POSTS EVENTS WHETHER OR NOT ANYONE LISTENS, and without a
+     * default loop to post them to, every one fails:
+     *
+     *   E wifi: failed to post WiFi event=43 ret=259   (ESP_ERR_INVALID_STATE)
+     *
+     * once per channel hop, forever. Nothing here consumes an event -- there
+     * is no association to follow -- but the loop has to exist for the driver
+     * to be quiet, and its absence buried the bring-up in its own noise.
+     *
+     * ESP_ERR_INVALID_STATE from this call means it already exists, which is
+     * fine and not worth a branch. */
+    esp_event_loop_create_default();
 
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     esp_err_t rc = esp_wifi_init(&cfg);

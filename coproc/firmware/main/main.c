@@ -128,6 +128,13 @@ static void handle_request(const uint8_t *body, size_t len)
     }
     case RID_LINK_REQ_OTA_BEGIN: {
         if (arglen != 4) { reply(op, RID_LINK_ST_BAD_STATE, NULL, 0); break; }
+        /* THE RADIOS STOP FOR AN UPDATE. A sniffer at work fills the send queue
+         * with observations and log lines, and the replies this transfer needs
+         * then cannot get out -- an update that fails because the thing being
+         * updated was busy being useful. Listening resumes when the P4 sets the
+         * mode again, which it does after every update. */
+        sniff_stop();
+        wifi_sniff_stop();
         const uint32_t total = (uint32_t)arg[0] | ((uint32_t)arg[1] << 8) |
                                ((uint32_t)arg[2] << 16) | ((uint32_t)arg[3] << 24);
         reply(op, ota_begin(total), NULL, 0);
