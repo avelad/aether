@@ -841,6 +841,30 @@ static bool can_step(int dir)
     return to >= 0 && to < s_order_n;
 }
 
+/* THE TRACK CAN CHANGE WITH NOBODY WATCHING.
+ *
+ * publish_np() was called from every transition a person starts, and from none
+ * that the player makes on its own: when a track ended, play_task advanced the
+ * index and said nothing. It cannot say anything -- it is not the LVGL task and
+ * os_nowplaying draws. So the shade, the control centre and the lock screen
+ * kept naming the previous song until something was tapped, which is most
+ * visible coming back from sleep because that is when the change is least
+ * likely to have been seen.
+ *
+ * The task raises a flag; a timer that lives as long as playback, rather than
+ * as long as the now-playing view, lowers it on the right thread. */
+static volatile bool s_np_dirty;
+static lv_timer_t   *s_np_timer;
+static void publish_np(void);
+
+static void np_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (!s_np_dirty) return;
+    s_np_dirty = false;
+    publish_np();
+}
+
 static void play_task(void *arg)
 {
     (void)arg;
@@ -873,10 +897,12 @@ static void play_task(void *arg)
         else if (s_repeat == REP_ALL) s_index = 0;
         else { pl_unlock(); break; }
         pl_unlock();
+        s_np_dirty = true;
     }
     s_state = PL_STOPPED;
     s_pos_sec = 0;
     s_stop_req = false;
+    s_np_dirty = true;      /* the queue ran out; the bar must stop naming it */
     /* THE TASK MUST NOT DECLARE ITSELF GONE, because it is still running when
      * it says so.
      *
@@ -926,6 +952,7 @@ static void player_start_pos(int pos)
      * point: see the note at the end of play_task(). */
     if (s_task != NULL && s_task_done) s_task = NULL;
 
+    if (!s_np_timer) s_np_timer = lv_timer_create(np_tick, 250, NULL);
     if (s_task != NULL) { s_changed = true; s_state = PL_PLAYING; publish_np(); return; }
     s_task_done = false;
     s_stop_req = false;
@@ -1277,6 +1304,21 @@ static lv_obj_t   *s_elapsed;
 static lv_obj_t   *s_total;
 static lv_obj_t   *s_playbtn;
 static lv_timer_t *s_ui_timer;
+
+/* THE TRACK CAN CHANGE WITH NOBODY WATCHING.
+ *
+ * publish_np() was called from every transition a person starts, and from none
+ * that the player makes on its own: when a track ended, play_task advanced the
+ * index and said nothing. It cannot say anything -- it is not the LVGL task and
+ * os_nowplaying draws. So the shade, the control centre and the lock screen
+ * kept naming the previous song until something was tapped, which is most
+ * visible coming back from sleep because that is when the change is least
+ * likely to have been seen.
+ *
+ * The task raises a flag; a timer that lives as long as playback, rather than
+ * as long as the now-playing view, lowers it on the right thread. */
+static volatile bool s_np_dirty;
+static lv_timer_t   *s_np_timer;
 
 static void mmss(uint32_t sec, char *out, size_t n)
 {
