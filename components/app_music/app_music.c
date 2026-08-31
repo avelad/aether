@@ -244,42 +244,87 @@ static void id3_read(FILE *f, track_t *t)
     uint8_t h[10];
     rewind(f);
     if (fread(h, 1, 10, f) == 10 && memcmp(h, "ID3", 3) == 0) {
-        int ver = h[3];
+        const int ver = h[3];
+        const uint8_t flags = h[5];
         uint32_t size = syncsafe(h + 6);
-        t->id3_skip = size + 10;
 
-        if (ver >= 3) {                   /* v2.3/v2.4 frames: 4-char id + size */
-            uint32_t pos = 0;
-            while (pos + 10 <= size) {
-                uint8_t fh[10];
-                if (fread(fh, 1, 10, f) != 10) break;
-                pos += 10;
-                if (fh[0] == 0) break;    /* padding */
-                uint32_t fsize = (ver >= 4) ? syncsafe(fh + 4) : be32(fh + 4);
-                if (fsize == 0 || fsize > size - pos) break;
+        /* The footer, when v2.4 says there is one, sits after the tag and the
+         * audio does not start until past it. Missing it fed ten bytes of
+         * "3DI..." to the decoder as if they were a frame. */
+        t->id3_skip = size + 10 + ((ver >= 4 && (flags & 0x10)) ? 10 : 0);
 
-                char id[5] = {(char)fh[0], (char)fh[1], (char)fh[2], (char)fh[3], 0};
-                bool want = !strcmp(id, "TIT2") || !strcmp(id, "TPE1") || !strcmp(id, "TALB");
-                if (!strcmp(id, "APIC")) {
-                    apic_frame(f, t, fsize);
-                    pos += fsize;
-                    continue;
-                }
-                if (want) {
-                    uint8_t buf[160];
-                    uint32_t n = fsize > sizeof(buf) ? (uint32_t)sizeof(buf) : fsize;
-                    if (fread(buf, 1, n, f) != n) break;
-                    if (fsize > n) fseek(f, (long)(fsize - n), SEEK_CUR);
-                    char txt[TAG_LEN];
-                    decode_text(buf, n, txt, sizeof(txt));
-                    if (!strcmp(id, "TIT2"))      strlcpy(t->title, txt, TAG_LEN);
-                    else if (!strcmp(id, "TPE1")) strlcpy(t->artist, txt, TAG_LEN);
-                    else                          strlcpy(t->album, txt, TAG_LEN);
-                } else {
-                    fseek(f, (long)fsize, SEEK_CUR);
-                }
-                pos += fsize;
+        uint32_t pos = 0;
+
+        /* THE EXTENDED HEADER IS NOT A FRAME. When bit 6 of the flags is set,
+         * what follows the header is padding-and-CRC bookkeeping, and reading
+         * it as a frame id gives four bytes of nothing -- which ended the loop
+         * on the first iteration and left the track untitled. Its own length
+         * is the first four bytes, so skipping it needs no version knowledge
+         * beyond how that length is encoded. */
+        if (flags & 0x40) {
+            uint8_t eh[4];
+            if (fread(eh, 1, 4, f) == 4) {
+                const uint32_t ext = (ver >= 4) ? syncsafe(eh) : be32(eh);
+                /* v2.4 counts itself in the length; v2.3 does not. */
+                const uint32_t skip = (ver >= 4) ? (ext > 4 ? ext - 4 : 0) : ext;
+                if (skip < size) { fseek(f, (long)skip, SEEK_CUR); pos = 4 + skip; }
             }
+        }
+
+        /* THREE FRAME LAYOUTS, NOT ONE.
+         *
+         * v2.2 is six bytes of header with a three-character id and a
+         * three-byte size; v2.3 and v2.4 are ten with four of each, and only
+         * v2.4's size is syncsafe. Reading a v2.2 tag with the v2.3 layout
+         * walks straight off the end of the first frame, so this used to skip
+         * v2.2 entirely -- those files simply had no tags on this device. */
+        const bool v22 = (ver == 2);
+        const uint32_t fhlen = v22 ? 6 : 10;
+
+        while (pos + fhlen <= size) {
+            uint8_t fh[10];
+            if (fread(fh, 1, fhlen, f) != fhlen) break;
+            pos += fhlen;
+            if (fh[0] == 0) break;    /* padding */
+
+            uint32_t fsize;
+            if (v22)              fsize = ((uint32_t)fh[3] << 16) | ((uint32_t)fh[4] << 8) | fh[5];
+            else if (ver >= 4)    fsize = syncsafe(fh + 4);
+            else                  fsize = be32(fh + 4);
+            if (fsize == 0 || fsize > size - pos) break;
+
+            char id[5] = {0};
+            memcpy(id, fh, v22 ? 3 : 4);
+
+            const bool is_title  = !strcmp(id, v22 ? "TT2" : "TIT2");
+            const bool is_artist = !strcmp(id, v22 ? "TP1" : "TPE1");
+            const bool is_album  = !strcmp(id, v22 ? "TAL" : "TALB");
+
+            /* v2.2's PIC carries a three-byte format code where APIC carries a
+             * MIME string, so the same reader cannot serve both. Skipped rather
+             * than guessed at: a wrong offset here would hand the decoder
+             * arbitrary bytes as an image. The tags are what the list needs;
+             * a v2.2 file simply shows no cover. */
+            if (!v22 && !strcmp(id, "APIC")) {
+                apic_frame(f, t, fsize);
+                pos += fsize;
+                continue;
+            }
+
+            if (is_title || is_artist || is_album) {
+                uint8_t buf[160];
+                uint32_t n = fsize > sizeof(buf) ? (uint32_t)sizeof(buf) : fsize;
+                if (fread(buf, 1, n, f) != n) break;
+                if (fsize > n) fseek(f, (long)(fsize - n), SEEK_CUR);
+                char txt[TAG_LEN];
+                decode_text(buf, n, txt, sizeof(txt));
+                if (is_title)       strlcpy(t->title, txt, TAG_LEN);
+                else if (is_artist) strlcpy(t->artist, txt, TAG_LEN);
+                else                strlcpy(t->album, txt, TAG_LEN);
+            } else {
+                fseek(f, (long)fsize, SEEK_CUR);
+            }
+            pos += fsize;
         }
     }
 
