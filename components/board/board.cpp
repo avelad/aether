@@ -14,6 +14,9 @@
 
 #include "sdkconfig.h"
 #include "esp_log.h"
+extern "C" {
+#include "src/libs/tjpgd/tjpgd.h"
+}
 #include "esp_mac.h"
 #include "esp_timer.h"
 #include "driver/jpeg_decode.h"
@@ -1819,6 +1822,114 @@ extern "C" void board_jpeg_warm(void)
     if (jpeg_engine() == nullptr) ESP_LOGW(TAG, "JPEG engine not available yet");
 }
 
+
+/* THE HARDWARE REFUSES ANYTHING NOT DIVISIBLE BY EIGHT.
+ *
+ *   E jpeg.decoder: Picture sizes not divisible by 8 are not supported
+ *   E jpeg.decoder: jpeg_parse_marker(722): deal sof marker failed
+ *
+ * That was a 500x435 album cover -- an ordinary baseline JPEG that every other
+ * player opens. 435 is not a multiple of 8 and the decoder will not touch it,
+ * so the art was simply missing, with nothing on screen saying why. Photos this
+ * device takes are aligned and never hit it; anything that arrived from
+ * somewhere else is a coin toss.
+ *
+ * TJPGD is already in the build (LVGL's, LV_USE_TJPGD) and has no such rule. It
+ * is perhaps twenty times slower, which is why it is the fallback and not the
+ * path: a cover is decoded once when a track opens, and a wrong-shaped one
+ * being slow is not a problem worth having no picture over.
+ */
+namespace {
+
+struct SoftCtx {
+    const uint8_t *src;
+    size_t         len;
+    size_t         at;
+    uint8_t       *out;      /* RGB565 */
+    uint32_t       w, h;
+};
+
+size_t soft_in(JDEC *jd, uint8_t *buf, size_t n)
+{
+    SoftCtx *c = (SoftCtx *)jd->device;
+    const size_t left = c->len - c->at;
+    if (n > left) n = left;
+    if (buf && n) memcpy(buf, c->src + c->at, n);
+    c->at += n;                     /* a null buf means "skip", same advance */
+    return n;
+}
+
+int soft_out(JDEC *jd, void *bitmap, JRECT *rect)
+{
+    SoftCtx *c = (SoftCtx *)jd->device;
+    const uint8_t *p = (const uint8_t *)bitmap;   /* RGB888, JD_FORMAT 0 */
+
+    for (uint32_t y = rect->top; y <= (uint32_t)rect->bottom; y++) {
+        if (y >= c->h) break;
+        uint16_t *row = (uint16_t *)(c->out + (size_t)y * c->w * 2);
+        for (uint32_t x = rect->left; x <= (uint32_t)rect->right; x++) {
+            const uint8_t r = p[0], g = p[1], b = p[2];
+            p += 3;
+            if (x >= c->w) continue;
+            /* BLUE IN THE HIGH BITS, matching what the hardware path asks the
+             * decoder for (JPEG_DEC_RGB_ELEMENT_ORDER_BGR) and therefore what
+             * every caller of this function already expects. Writing the
+             * obvious R-G-B order instead put out a picture whose first pixel
+             * read (192,148,160) where the file holds (166,147,193): the same
+             * colours with red and blue exchanged, which is the kind of wrong
+             * that looks deliberate on an album cover. */
+            row[x] = (uint16_t)(((b & 0xF8) << 8) | ((g & 0xFC) << 3) | (r >> 3));
+        }
+    }
+    return 1;
+}
+
+}  /* namespace */
+
+static bool jpeg_decode_soft(const uint8_t *src, size_t len, uint8_t **out,
+                             size_t *out_len, uint32_t *w, uint32_t *h)
+{
+    /* TJPGD's scratch. It documents ~3 KB as the working set for JD_SZBUF 512;
+     * this is rounded up rather than tuned, because being wrong here is a
+     * decode that fails for a reason nobody would look for. */
+    const size_t pool_len = 4096;
+    void *pool = heap_caps_malloc(pool_len, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!pool) { ESP_LOGE(TAG, "jpeg: no scratch for the software decoder"); return false; }
+
+    SoftCtx ctx = { src, len, 0, nullptr, 0, 0 };
+    JDEC jd = {};
+    if (jd_prepare(&jd, soft_in, pool, pool_len, &ctx) != JDR_OK) {
+        ESP_LOGE(TAG, "jpeg: software decoder refused the image too");
+        free(pool);
+        return false;
+    }
+
+    ctx.w = jd.width;
+    ctx.h = jd.height;
+    const size_t need = (size_t)ctx.w * ctx.h * 2;
+    ctx.out = (uint8_t *)heap_caps_malloc(need, MALLOC_CAP_SPIRAM);
+    if (!ctx.out) ctx.out = (uint8_t *)heap_caps_malloc(need, MALLOC_CAP_DEFAULT);
+    if (!ctx.out) {
+        ESP_LOGE(TAG, "jpeg: no room for %ux%u", (unsigned)ctx.w, (unsigned)ctx.h);
+        free(pool);
+        return false;
+    }
+
+    const JRESULT rc = jd_decomp(&jd, soft_out, 0);
+    free(pool);
+    if (rc != JDR_OK) {
+        ESP_LOGE(TAG, "jpeg: software decode failed (%d)", (int)rc);
+        free(ctx.out);
+        return false;
+    }
+
+    *out = ctx.out;
+    *out_len = need;
+    *w = ctx.w;
+    *h = ctx.h;
+    return true;
+}
+
 extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
                                          uint8_t **out, size_t *out_len,
                                          uint32_t *w, uint32_t *h)
@@ -1850,6 +1961,18 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
         if (s_jpeg_lock) xSemaphoreGive(s_jpeg_lock);
         return false;
     }
+    /* Divisible by eight or the hardware will not look at it. Checked here
+     * rather than after a failed decode so the log says what happened once,
+     * not three times in the driver's words. */
+    if ((info.width % 8) || (info.height % 8)) {
+        ESP_LOGI(TAG, "jpeg: %ux%u is not a multiple of 8; decoding in software",
+                 (unsigned)info.width, (unsigned)info.height);
+        const bool soft = jpeg_decode_soft(src, src_len, out, out_len, w, h);
+        free(clean);
+        if (s_jpeg_lock) xSemaphoreGive(s_jpeg_lock);
+        return soft;
+    }
+
     if (!info.width || !info.height) {
         free(clean);
         if (s_jpeg_lock) xSemaphoreGive(s_jpeg_lock);
