@@ -382,6 +382,66 @@ static void test_status(void)
     ieq(got.chip, RID_LINK_CHIP_C5, "still a C5 at the other end");
 }
 
+static void test_ble_obs(void)
+{
+    uint8_t buf[RID_LINK_PAYLOAD_MAX];
+    rid_link_ble_obs_t o = {
+        .addr = {0xC0, 0xFF, 0xEE, 0x00, 0x11, 0x22},
+        .addr_type = 1,
+        .rssi = -73,
+        .flags = RID_LINK_BLE_F_EXTENDED | RID_LINK_BLE_F_CODED,
+        .adv_len = 5,
+        .adv = {0x02, 0x01, 0x06, 0xAB, 0xCD},
+    };
+
+    const size_t n = rid_link_ble_obs_encode(&o, buf, sizeof buf);
+    ieq((int)n, RID_LINK_BLE_OBS_HDR + 5, "an observation encodes to header plus payload");
+
+    rid_link_ble_obs_t got;
+    CHECK(rid_link_ble_obs_decode(buf, n, &got), "and decodes again");
+    CHECK(memcmp(got.addr, o.addr, 6) == 0, "the address survives");
+    ieq(got.rssi, -73, "a negative RSSI stays negative");
+    ieq(got.flags, o.flags, "the flags survive");
+    ieq(got.adv_len, 5, "the payload length survives");
+    CHECK(memcmp(got.adv, o.adv, 5) == 0, "and so do its bytes");
+
+    /* An advertisement with nothing in it is a real thing to hear. */
+    rid_link_ble_obs_t empty = { .adv_len = 0 };
+    ieq((int)rid_link_ble_obs_encode(&empty, buf, sizeof buf), RID_LINK_BLE_OBS_HDR,
+        "an empty advertisement is still a sighting");
+
+    /* The biggest that fits, and one past it. */
+    rid_link_ble_obs_t big = { .adv_len = RID_LINK_BLE_ADV_MAX };
+    CHECK(rid_link_ble_obs_encode(&big, buf, sizeof buf) != 0, "the largest payload fits");
+    big.adv_len = RID_LINK_BLE_ADV_MAX + 1;
+    ieq((int)rid_link_ble_obs_encode(&big, buf, sizeof buf), 0,
+        "one byte more is refused, not truncated");
+
+    /* HOSTILE: the length byte says more than the record carries. Trusting it
+     * reads past the frame -- exactly the shape of bug the framer's own length
+     * checks exist to stop. */
+    uint8_t lying[RID_LINK_BLE_OBS_HDR + 2] = {0};
+    lying[9] = 200;
+    CHECK(!rid_link_ble_obs_decode(lying, sizeof lying, &got),
+          "a length longer than the record is refused");
+    lying[9] = 255;
+    CHECK(!rid_link_ble_obs_decode(lying, sizeof lying, &got),
+          "and so is one longer than any record");
+    CHECK(!rid_link_ble_obs_decode(lying, 3, &got), "a truncated header is refused");
+
+    /* Through a real frame, since that is how it travels. */
+    uint8_t frame[RID_LINK_FRAME_MAX], body[RID_LINK_PAYLOAD_MAX];
+    const size_t enc = rid_link_ble_obs_encode(&o, buf, sizeof buf);
+    const size_t fn = rid_link_frame(RID_LINK_MSG_BLE_OBS, 7, buf, enc, frame, sizeof frame);
+    rid_link_rx_t rx;
+    rid_link_hdr_t hdr;
+    rid_link_rx_init(&rx);
+    ieq(feed(&rx, frame, fn, &hdr, body), 1, "an observation survives a frame");
+    ieq(hdr.type, RID_LINK_MSG_BLE_OBS, "as a BLE_OBS frame");
+    CHECK(rid_link_ble_obs_decode(body, hdr.len, &got), "and decodes out of it");
+    ieq(got.rssi, -73, "with its RSSI intact");
+}
+
 int main(void)
 {
     test_crc();
@@ -390,6 +450,7 @@ int main(void)
     test_frame_roundtrip();
     test_frame_refusals();
     test_status();
+    test_ble_obs();
 
     if (fails) { printf("%d FAILED\n", fails); return 1; }
     printf("rid_link: all pass\n");

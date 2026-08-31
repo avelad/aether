@@ -2,6 +2,9 @@
 #include <string.h>
 #include "driver/sdio_slave.h"
 #include "esp_log.h"
+#include <stdarg.h>
+#include <string.h>
+#include <stdio.h>
 #include "esp_heap_caps.h"
 
 static const char *TAG = "link";
@@ -72,30 +75,142 @@ bool link_init(void)
 
 bool link_send(uint8_t type, const void *body, size_t len)
 {
-    /* DMA-capable and alive until the transfer finishes -- sdio_slave_transmit
-     * blocks until it has, so one static buffer is enough and a stack one
-     * would not be. */
-    static uint8_t frame[RID_LINK_FRAME_MAX] __attribute__((aligned(4)));
-    const size_t n = rid_link_frame(type, s_seq++, body, len, frame, sizeof frame);
-    if (n == 0) return false;
-    const bool ok = sdio_slave_transmit(frame, n) == ESP_OK;
-    if (ok) link_mark(LINK_REG_TX_COUNT, ++s_tx_count);
-    return ok;
+    /* ONE MECHANISM, NOT TWO.
+     *
+     * This used sdio_slave_transmit(), which blocks until the host collects
+     * the packet. The driver does not allow that beside sdio_slave_send_queue()
+     * -- once the observation stream started queueing, every reply answered
+     * "already sent without return before" and was lost. Nothing in the reply
+     * needed the blocking form anyway: what a caller wants from link_send() is
+     * that the frame was accepted, and the queue says that.
+     *
+     * It retries, unlike link_send_queued(), because a reply is not an
+     * observation: dropping one leaves the P4 waiting on an answer that will
+     * never come, where a dropped sighting is simply one of thousands. */
+    for (int try = 0; try < 20; try++) {
+        if (link_send_queued(type, body, len)) return true;
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+    return false;
 }
 
 bool link_send_queued(uint8_t type, const void *body, size_t len)
 {
-    /* Its own buffer: the queue keeps the pointer until the transfer happens,
-     * so it must not be the one link_send() is about to overwrite. */
-    static uint8_t frame[RID_LINK_FRAME_MAX] __attribute__((aligned(4)));
-    const size_t n = rid_link_frame(type, s_seq++, body, len, frame, sizeof frame);
+    /* A POOL, NOT A BUFFER.
+     *
+     * The queue keeps the pointer until the transfer actually happens, so one
+     * static buffer can only ever have one frame in flight. That was true of
+     * the greeting and stopped being true the moment observations started
+     * streaming: the second queued frame overwrote the first while the host
+     * was still reading it. Nothing complained -- it is a data corruption, not
+     * an error -- which is the worst way for this to fail.
+     *
+     * Finished transfers are reclaimed here rather than in a callback, because
+     * that is the only place that needs to know. When the host stops reading,
+     * the pool empties, this refuses, and the caller counts a drop: exactly
+     * the backpressure PHASE5-ANALYSIS §8.2 asks for, rather than a stall. */
+    /* ALLOCATED, NOT DECLARED -- and every slot aligned, not just the first.
+     *
+     * s_tx[N][RID_LINK_FRAME_MAX] with __attribute__((aligned(4))) aligns the
+     * ARRAY, not each row, and RID_LINK_FRAME_MAX is 255. So slot 0 was
+     * aligned and the other seven were not, sdio_slave_send_queue() refused
+     * them -- "buffer to send should be DMA capable and 32-bit aligned" -- and
+     * because a refusal does not advance the index, it stuck on slot 1 and
+     * every frame after the first was lost.
+     *
+     * It hid itself, too: each refusal logged, the log hook tried to send the
+     * line, that send was refused, and the flood of forty lines a second was
+     * the diagnostic eating the channel it needed. The same allocation the
+     * receive buffers use, for the same reason. */
+    static uint8_t *s_tx[SEND_QUEUE_LEN];
+    static int s_next, s_inflight;
+
+    if (s_tx[0] == NULL) {
+        for (int i = 0; i < SEND_QUEUE_LEN; i++) {
+            s_tx[i] = heap_caps_aligned_alloc(4, (RID_LINK_FRAME_MAX + 3) & ~3u,
+                                              MALLOC_CAP_DMA);
+            if (s_tx[i] == NULL) return false;
+        }
+    }
+
+    void *done = NULL;
+    while (s_inflight > 0 && sdio_slave_send_get_finished(&done, 0) == ESP_OK) s_inflight--;
+    if (s_inflight >= SEND_QUEUE_LEN) return false;
+
+    uint8_t *frame = s_tx[s_next];
+    const size_t n = rid_link_frame(type, s_seq++, body, len, frame, RID_LINK_FRAME_MAX);
     if (n == 0) return false;
-    const bool ok = sdio_slave_send_queue(frame, n, NULL, 0) == ESP_OK;
+    const bool ok = sdio_slave_send_queue(frame, n, frame, 0) == ESP_OK;
+    if (ok) {
+        s_next = (s_next + 1) % SEND_QUEUE_LEN;
+        s_inflight++;
+    }
     /* Counted here too. Leaving the greeting out of the tally made the
      * registers report "0 frames out" while frames were plainly arriving at
      * the other end, which is the one thing a diagnostic must never do. */
     if (ok) link_mark(LINK_REG_TX_COUNT, ++s_tx_count);
     return ok;
+}
+
+/* THE CHIP WITH NO CONSOLE, GIVEN ONE.
+ *
+ * UART0 is free here, but nothing is attached to it in normal use -- reaching
+ * it costs a USB-TTL adapter and taking the device apart, which is exactly the
+ * situation the register side-channel was invented to survive. Four bytes of
+ * registers is a poor console: it took a stage enum and three reflashes to
+ * learn that the BLE controller was not synchronising, and it could not say
+ * why.
+ *
+ * rid_link reserved a message for this from the start. Now it is used: every
+ * ESP_LOG line goes to the P4, which prints it beside its own.
+ *
+ * Re-entrancy is the whole risk. A log call inside the send path would call
+ * this again, and the flag is what stops that being an infinite regress rather
+ * than a stack overflow on a chip that cannot be attached to. */
+static bool s_log_busy;
+static uint8_t s_log_in, s_log_out;
+static char s_log_tail[160];
+
+size_t link_log_tail(char *out, size_t cap)
+{
+    if (out == NULL || cap == 0) return 0;
+    const size_t n = strnlen(s_log_tail, sizeof s_log_tail);
+    const size_t take = n < cap ? n : cap;
+    memcpy(out, s_log_tail, take);
+    return take;
+}
+
+static int log_to_link(const char *fmt, va_list ap)
+{
+    link_mark(LINK_REG_LOG_IN, ++s_log_in);
+    if (s_log_busy) return 0;
+    s_log_busy = true;
+
+    char line[192];
+    const int n = vsnprintf(line, sizeof line, fmt, ap);
+    /* Kept whether or not it can be sent -- see RID_LINK_REQ_LOG_TAIL. */
+    if (n > 0) {
+        size_t keep = (size_t)n < sizeof s_log_tail - 1 ? (size_t)n : sizeof s_log_tail - 1;
+        while (keep && (line[keep - 1] == '\n' || line[keep - 1] == '\r')) keep--;
+        memcpy(s_log_tail, line, keep);
+        s_log_tail[keep] = '\0';
+    }
+    if (n > 0) {
+        size_t len = (size_t)n < sizeof line - 1 ? (size_t)n : sizeof line - 1;
+        /* One line per frame, without the newline the console wanted. */
+        while (len && (line[len - 1] == '\n' || line[len - 1] == '\r')) len--;
+        if (len > RID_LINK_BODY_MAX) len = RID_LINK_BODY_MAX;
+        if (len && link_send_queued(RID_LINK_MSG_LOG, line, len))
+            link_mark(LINK_REG_LOG_OUT, ++s_log_out);
+    }
+
+    s_log_busy = false;
+    return n;
+}
+
+void link_log_to_host(bool on)
+{
+    esp_log_set_vprintf(on ? log_to_link : vprintf);
 }
 
 int link_recv(uint8_t *type, uint8_t *body, size_t cap, uint32_t timeout_ms)

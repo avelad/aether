@@ -98,6 +98,15 @@ typedef enum {
     RID_LINK_REQ_OTA_BEGIN = 0x02,  /* + uint32 total length, little-endian */
     RID_LINK_REQ_OTA_DATA  = 0x03,  /* + image bytes */
     RID_LINK_REQ_OTA_END   = 0x04,  /* + 32-byte SHA-256 of the whole image */
+    /* -> the co-processor's most recent log line.
+     *
+     * RID_LINK_MSG_LOG pushes lines as they happen, which is the right shape
+     * until the thing being diagnosed is a flood: a controller failing forty
+     * times a second fills the send queue, every line after the eighth is
+     * refused, and the one message that explains the failure is the one the
+     * failure prevents from arriving. Pulling works when pushing cannot,
+     * because a reply is sent on the request's own path. */
+    RID_LINK_REQ_LOG_TAIL  = 0x05,
 } rid_link_req_t;
 
 /* Status byte in an RSP. Protocol; do not renumber. */
@@ -175,6 +184,49 @@ typedef struct {
  * two chips agree today and a struct cast is how that stops being checked. */
 size_t rid_link_status_encode(const rid_link_status_t *st, uint8_t *out, size_t cap);
 bool   rid_link_status_decode(const uint8_t *in, size_t len, rid_link_status_t *st);
+
+/* --- what the co-processor heard ----------------------------------------
+ *
+ * RAW ADVERTISEMENT BYTES, NOT A PARSED RECORD.
+ *
+ * ARCHITECTURE §8 has the sniffer "extract the OpenDroneID container bytes and
+ * forward them". Held against what the P4 actually does with a sighting, that
+ * costs more than it saves: svc_scan feeds the same raw advertisement to
+ * odid_from_ble_ad() for the aircraft table AND to ble_adv_parse() for the
+ * device table. Extracting on the co-processor would mean sending the same
+ * advertisement twice, and would put a second copy of a host-tested parser on
+ * the chip that is hardest to test.
+ *
+ * So the co-processor forwards what it heard and the P4 decides what it was.
+ * What the co-processor DOES own is the filtering PHASE5-ANALYSIS §8.2 makes
+ * mandatory: one record per address, sent when the payload changes or the
+ * rate limit lets it through. That needs no parsing -- a drone's payload
+ * changes on every position update and flows, a static beacon repeats itself
+ * and is dropped -- which is the whole reason this split works.
+ *
+ * ODID over Wi-Fi still arrives as RID_LINK_MSG_ODID: a Beacon is not an
+ * advertisement and there is no second consumer for the rest of it. */
+#define RID_LINK_BLE_OBS_HDR  10
+#define RID_LINK_BLE_ADV_MAX  (RID_LINK_BODY_MAX - RID_LINK_BLE_OBS_HDR)
+
+#define RID_LINK_BLE_F_CONNECTABLE  0x01
+#define RID_LINK_BLE_F_EXTENDED     0x02   /* extended advertising, not legacy */
+#define RID_LINK_BLE_F_CODED        0x04   /* heard on the Coded PHY */
+
+typedef struct {
+    uint8_t addr[6];
+    uint8_t addr_type;
+    int8_t  rssi;
+    uint8_t flags;                        /* RID_LINK_BLE_F_* */
+    uint8_t adv_len;
+    uint8_t adv[RID_LINK_BLE_ADV_MAX];
+} rid_link_ble_obs_t;
+
+/* Returns the encoded length, or 0 if it would not fit. `adv_len` longer than
+ * RID_LINK_BLE_ADV_MAX is a refusal, not a truncation: half an advertisement
+ * parses into a plausible-looking wrong answer. */
+size_t rid_link_ble_obs_encode(const rid_link_ble_obs_t *o, uint8_t *out, size_t cap);
+bool   rid_link_ble_obs_decode(const uint8_t *in, size_t len, rid_link_ble_obs_t *o);
 
 /* --- CRC ---------------------------------------------------------------- */
 

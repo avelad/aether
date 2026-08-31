@@ -10,6 +10,43 @@
  * where RAM is the scarce thing. If profiling ever disagrees, the table version
  * must reproduce these test vectors exactly.
  * ========================================================================== */
+size_t rid_link_ble_obs_encode(const rid_link_ble_obs_t *o, uint8_t *out, size_t cap)
+{
+    if (o == NULL || out == NULL) return 0;
+    if (o->adv_len > RID_LINK_BLE_ADV_MAX) return 0;
+    const size_t n = RID_LINK_BLE_OBS_HDR + o->adv_len;
+    if (cap < n) return 0;
+
+    memcpy(out, o->addr, 6);
+    out[6] = o->addr_type;
+    out[7] = (uint8_t)o->rssi;
+    out[8] = o->flags;
+    out[9] = o->adv_len;
+    if (o->adv_len) memcpy(out + RID_LINK_BLE_OBS_HDR, o->adv, o->adv_len);
+    return n;
+}
+
+bool rid_link_ble_obs_decode(const uint8_t *in, size_t len, rid_link_ble_obs_t *o)
+{
+    if (in == NULL || o == NULL || len < RID_LINK_BLE_OBS_HDR) return false;
+
+    const uint8_t adv_len = in[9];
+    /* THE LENGTH BYTE IS NOT EVIDENCE. It came off the wire; the frame it
+     * arrived in is what says how many bytes there really are. A record
+     * claiming more than it carries is refused rather than read past. */
+    if (adv_len > RID_LINK_BLE_ADV_MAX) return false;
+    if (len < (size_t)RID_LINK_BLE_OBS_HDR + adv_len) return false;
+
+    memset(o, 0, sizeof *o);
+    memcpy(o->addr, in, 6);
+    o->addr_type = in[6];
+    o->rssi      = (int8_t)in[7];
+    o->flags     = in[8];
+    o->adv_len   = adv_len;
+    if (adv_len) memcpy(o->adv, in + RID_LINK_BLE_OBS_HDR, adv_len);
+    return true;
+}
+
 uint16_t rid_link_crc16(const uint8_t *data, size_t len)
 {
     uint16_t crc = 0xFFFF;

@@ -26,3 +26,25 @@ CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_ESP_CONSOLE_UART_DEFAULT=y
 CONFIG_ESP_CONSOLE_UART_NUM_0=y
 CONFIG_LOG_DEFAULT_LEVEL_DEBUG=y
+
+# --- BLE: an observer, and nothing else -------------------------------------
+#
+# NimBLE rather than Bluedroid: the slots here are 1 MB and the image is already
+# 205 KB, and Bluedroid costs several times what an observer needs.
+#
+# Only the observer role is built. This chip never advertises, never connects
+# and never pairs -- PHASE5-ANALYSIS §8.4 -- so peripheral, broadcaster and
+# central are dead code that would still take flash and RAM. Leaving them out
+# is also the honest expression of what this firmware is allowed to do.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
+CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=n
+CONFIG_BT_NIMBLE_ROLE_BROADCASTER=n
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+
+# Extended advertising, which is what makes Coded PHY reachable. Remote ID over
+# BLE uses both legacy and extended, and a scanner that only hears legacy misses
+# exactly the long-range aircraft it most wants.
+CONFIG_BT_NIMBLE_EXT_ADV=y

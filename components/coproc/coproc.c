@@ -3,6 +3,7 @@
 #include <string.h>
 #include "esp_log.h"
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include <stdlib.h>
 #include "driver/sdmmc_host.h"
 #include "sdmmc_cmd.h"
@@ -158,6 +159,103 @@ bool coproc_is_up(void) { return s_up; }
 
 /* One request, one reply. The link is otherwise C6->P4 telemetry, so nothing
  * else is competing for the reply and a straight round trip is honest. */
+/* ONE READER, THREE KINDS OF FRAME.
+ *
+ * Everything the co-processor says arrives on the same channel: the greeting,
+ * the STATUS heartbeat, a stream of observations, and the answer to whatever
+ * was last asked. A reader that knows about only one of those throws the rest
+ * away -- which is how the version query once discarded the greeting it was
+ * waiting behind. So there is one reader, and it dispatches.
+ *
+ * `op` is the request being waited for, or NO_OP when nothing is. */
+#define NO_OP 0xFF
+
+typedef enum { PUMP_ANSWERED, PUMP_DRY, PUMP_FAILED } pump_t;
+
+static coproc_obs_cb     s_on_obs;
+static rid_link_status_t s_status;
+static bool              s_have_status;
+
+/* A DEADLINE, NOT A PACKET COUNT.
+ *
+ * This gave up after eight packets, which was fine while the co-processor only
+ * spoke when spoken to. Once it streamed its own log and a sighting every few
+ * milliseconds, eight packets was a few milliseconds of somebody else's
+ * traffic: an update's final reply arrived ninth and the transfer was reported
+ * as a link failure while the image was in fact being verified. What the
+ * caller means is "wait this long for my answer", and other traffic is not a
+ * reason to stop waiting -- it is the reason to keep reading. */
+static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
+                   uint8_t *status, uint8_t *out, size_t *outlen)
+{
+    const int64_t deadline = esp_timer_get_time() + (int64_t)budget_ms * 1000;
+    static uint8_t *pkt;
+    if (!pkt) {
+        pkt = heap_caps_aligned_alloc(DMA_ALIGN, ALIGN_UP(PACKET_MAX),
+                                      MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (!pkt) return PUMP_FAILED;
+    }
+    uint8_t rxbody[RID_LINK_PAYLOAD_MAX];
+    rid_link_hdr_t hdr;
+
+    for (;;) {
+        if (esp_timer_get_time() > deadline) break;
+        size_t got = 0;
+        if (essl_get_packet(s_essl, pkt, PACKET_MAX, &got, wait_ms) != ESP_OK)
+            return (op == NO_OP) ? PUMP_DRY : PUMP_FAILED;
+
+        for (size_t i = 0; i < got; i++) {
+            if (!rid_link_rx_byte(&s_rx, pkt[i], &hdr, rxbody)) continue;
+
+            switch (hdr.type) {
+            case RID_LINK_MSG_STATUS:
+                /* The greeting is a version string, the heartbeat is a packed
+                 * status. Both are STATUS, told apart by length -- the
+                 * greeting predates the struct and is what an older
+                 * co-processor sends. */
+                if (hdr.len >= RID_LINK_STATUS_LEN &&
+                    rid_link_status_decode(rxbody, hdr.len, &s_status)) {
+                    s_have_status = true;
+                } else {
+                    ESP_LOGI(TAG, "co-processor says: %.*s", (int)hdr.len, rxbody);
+                }
+                continue;
+
+            case RID_LINK_MSG_LOG:
+                /* Printed beside the P4's own, tagged so it is never mistaken
+                 * for it. The co-processor has no console of its own. */
+                ESP_LOGI(TAG, "c6| %.*s", (int)hdr.len, rxbody);
+                continue;
+
+            case RID_LINK_MSG_BLE_OBS: {
+                if (!s_on_obs) continue;
+                rid_link_ble_obs_t o;
+                if (rid_link_ble_obs_decode(rxbody, hdr.len, &o)) s_on_obs(&o);
+                continue;
+            }
+
+            case RID_LINK_MSG_RSP:
+                if (op == NO_OP || hdr.len < 2) continue;
+                if (rxbody[0] != op) continue;      /* an answer to something else */
+                if (status) *status = rxbody[1];
+                if (out && outlen) {
+                    const size_t extra = hdr.len - 2;
+                    if (extra > *outlen) return PUMP_FAILED;
+                    memcpy(out, rxbody + 2, extra);
+                    *outlen = extra;
+                }
+                return PUMP_ANSWERED;
+
+            default:
+                continue;
+            }
+        }
+    }
+    if (op != NO_OP)
+        ESP_LOGW(TAG, "no reply to request 0x%02x in %ums", op, (unsigned)budget_ms);
+    return (op == NO_OP) ? PUMP_DRY : PUMP_FAILED;
+}
+
 static bool request(uint8_t op, const void *arg, size_t arglen,
                     uint8_t *status, uint8_t *out, size_t *outlen, uint32_t wait_ms)
 {
@@ -214,34 +312,7 @@ static bool request(uint8_t op, const void *arg, size_t arglen,
                                       MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
         if (!pkt) return false;
     }
-    uint8_t rxbody[RID_LINK_PAYLOAD_MAX];
-    rid_link_hdr_t hdr;
-
-    for (int packets = 0; packets < 8; packets++) {
-        size_t got = 0;
-        if (essl_get_packet(s_essl, pkt, PACKET_MAX, &got, wait_ms) != ESP_OK)
-            return false;
-
-        for (size_t i = 0; i < got; i++) {
-            if (!rid_link_rx_byte(&s_rx, pkt[i], &hdr, rxbody)) continue;
-            if (hdr.type == RID_LINK_MSG_STATUS) {
-                ESP_LOGI(TAG, "co-processor says: %.*s", (int)hdr.len, rxbody);
-                continue;
-            }
-            if (hdr.type != RID_LINK_MSG_RSP || hdr.len < 2) continue;
-            if (rxbody[0] != op) continue;          /* an answer to something else */
-            *status = rxbody[1];
-            if (out && outlen) {
-                const size_t extra = hdr.len - 2;
-                if (extra > *outlen) return false;
-                memcpy(out, rxbody + 2, extra);
-                *outlen = extra;
-            }
-            return true;
-        }
-    }
-    ESP_LOGW(TAG, "no reply to request 0x%02x in eight packets", op);
-    return false;
+    return pump(wait_ms, wait_ms, op, status, out, outlen) == PUMP_ANSWERED;
 }
 
 /* THE SIDE CHANNEL, read from the host.
@@ -257,16 +328,36 @@ void coproc_report(void)
     static const char *stage_name[] = {
         "(nothing)", "boot", "link up", "greeted", "looping",
         "got a frame", "replied",
+        "mode set", "ble port up", "ble task", "ble synced", "listening",
     };
     uint8_t stage = 0, rx = 0, frames = 0, tx = 0;
     essl_read_reg(s_essl, 0, &stage,  200);
     essl_read_reg(s_essl, 1, &rx,     200);
     essl_read_reg(s_essl, 2, &frames, 200);
     essl_read_reg(s_essl, 3, &tx,     200);
+    uint8_t log_in = 0, log_out = 0;
+    essl_read_reg(s_essl, 4, &log_in,  200);
+    essl_read_reg(s_essl, 5, &log_out, 200);
 
+    /* Bound from the table, not from a number typed beside it. The two drifted
+     * the moment the radio's stages were added, and every new stage printed as
+     * "?" -- a diagnostic that had the answer and would not say it. */
+    const size_t names = sizeof stage_name / sizeof stage_name[0];
     ESP_LOGW(TAG, "co-processor: stage %u (%s), %u packets in, %u frames "
-                  "decoded, %u frames out",
-             stage, stage < 7 ? stage_name[stage] : "?", rx, frames, tx);
+                  "decoded, %u frames out, %u log lines -> %u frames",
+             stage, stage < names ? stage_name[stage] : "?", rx, frames, tx,
+             log_in, log_out);
+}
+
+bool coproc_log_tail(char *out, size_t cap)
+{
+    if (!s_up || !out || cap == 0) return false;
+    uint8_t st = 0;
+    size_t n = cap - 1;
+    if (!request(RID_LINK_REQ_LOG_TAIL, NULL, 0, &st, (uint8_t *)out, &n, 1000)
+        || st != RID_LINK_ST_OK) return false;
+    out[n] = '\0';
+    return true;
 }
 
 bool coproc_version(char *out, size_t cap)
@@ -357,4 +448,45 @@ fail:
     mbedtls_sha256_free(&sha);
     fclose(f);
     return false;
+}
+
+void coproc_on_observation(coproc_obs_cb cb) { s_on_obs = cb; }
+
+void coproc_poll(uint32_t wait_ms)
+{
+    if (!s_up) return;
+    pump(wait_ms, wait_ms, NO_OP, NULL, NULL, NULL);
+}
+
+bool coproc_status(rid_link_status_t *out)
+{
+    if (!s_have_status || out == NULL) return false;
+    *out = s_status;
+    return true;
+}
+
+bool coproc_set_mode(uint8_t mode)
+{
+    if (!s_up) return false;
+
+    uint8_t body[RID_LINK_BODY_MAX];
+    body[0] = mode;
+    static uint8_t *frame;
+    if (!frame) {
+        frame = heap_caps_aligned_alloc(DMA_ALIGN, ALIGN_UP(RID_LINK_FRAME_MAX + 4),
+                                        MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (!frame) return false;
+    }
+    const size_t n = rid_link_frame(RID_LINK_MSG_MODE_SET, s_seq++, body, 1,
+                                    frame, RID_LINK_FRAME_MAX);
+    if (n == 0) return false;
+    if (essl_send_packet(s_essl, frame, n, 1000) != ESP_OK) return false;
+
+    /* The co-processor answers a mode change with its status, so waiting for
+     * one is waiting for the change to have happened -- and the mode it
+     * reports is the mode it actually entered, not the one that was asked
+     * for. A radio that refused to start says so here. */
+    s_have_status = false;
+    for (int i = 0; i < 8 && !s_have_status; i++) pump(500, 200, NO_OP, NULL, NULL, NULL);
+    return s_have_status && s_status.mode == mode;
 }

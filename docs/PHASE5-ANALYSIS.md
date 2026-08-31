@@ -586,6 +586,27 @@ So these are not a fourth and fifth *mode* competing for the radio. They are
 run **with Remote ID active**, at the same time, which is the question that
 prompted this section.
 
+### 8.1b Built: the co-processor forwards raw advertisements, it does not extract
+
+ARCHITECTURE §8 has the sniffer "extract the OpenDroneID container bytes and
+forward them". Held against §8.1's own table, that costs more than it saves.
+The P4 feeds one raw advertisement to **both** `odid_from_ble_ad()` for the
+aircraft table and `ble_adv_parse()` for the device table — `svc_scan.c` does
+exactly this today against the host feed. Extracting on the co-processor would
+mean sending the same advertisement twice, and would put a second copy of a
+host-tested parser on the chip that is hardest to test and slowest to reflash.
+
+So `RID_LINK_MSG_BLE_OBS` carries address, RSSI, flags and the advertisement
+bytes as heard, and the P4 decides what they were. The co-processor keeps the
+job §8.2 gives it — deduplication — and that job turns out to need no parsing
+at all: forward when the payload **changes**, or when the repeat interval lets
+it through. A drone re-broadcasting a new position changes on every message and
+flows; a shop beacon repeating itself is dropped after the first. Measured on
+the bench: 59 forwarded against 702 discarded in ten seconds.
+
+ODID over Wi-Fi still arrives as `RID_LINK_MSG_ODID`. A Beacon is not an
+advertisement and there is no second consumer for the rest of it.
+
 ### 8.2 What it does cost — and it is not the radio
 
 Three real costs, none of them contention:

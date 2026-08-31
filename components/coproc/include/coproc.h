@@ -17,6 +17,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "rid_link.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -40,6 +42,11 @@ bool coproc_version(char *out, size_t cap);
  * UART0's pins. */
 void coproc_report(void);
 
+/* The co-processor's most recent log line, pulled rather than pushed. The push
+ * path (RID_LINK_MSG_LOG) is the right one until the thing being diagnosed is
+ * a flood, which is exactly when it stops working -- see RID_LINK_REQ_LOG_TAIL. */
+bool coproc_log_tail(char *out, size_t cap);
+
 /* Where Settings looks for an image, and what coproc/README.md tells a person
  * to copy onto the card. One definition so the two cannot drift. */
 #define COPROC_IMAGE_PATH "/sdcard/aether-coproc.bin"
@@ -52,6 +59,34 @@ void coproc_report(void);
  * by its bootloader rather than needing a screwdriver. This call returns after
  * the co-processor has accepted the image, not after it has booted it. */
 bool coproc_update(const char *path, void (*progress)(int pct));
+
+/* --- what it heard ------------------------------------------------------
+ *
+ * Observations are delivered from coproc_poll(), on the caller's thread, so
+ * nothing here runs on an interrupt and the callback may take the UI lock or
+ * touch a table. `o` does not outlive the call.
+ *
+ * The co-processor forwards raw advertisement bytes rather than a parsed
+ * record -- see rid_link_ble_obs_t for why -- so the P4 hands them to the
+ * parsers it already has. */
+typedef void (*coproc_obs_cb)(const rid_link_ble_obs_t *o);
+void coproc_on_observation(coproc_obs_cb cb);
+
+/* Reads whatever has arrived and dispatches it. Returns when the link is quiet
+ * for `wait_ms` or after a batch, whichever comes first. */
+void coproc_poll(uint32_t wait_ms);
+
+/* The last STATUS heard. False before the first one arrives. */
+bool coproc_status(rid_link_status_t *out);
+
+/* Tells the co-processor which stack to run. It boots with none running --
+ * PHASE5-ANALYSIS §1.1 chose a boot negotiation over a strapping pin it does
+ * not have and NVS that vanishes when it is reflashed -- so nothing is heard
+ * until this is called.
+ *
+ * False if it did not enter the mode asked for, which includes a radio that
+ * refused to start. */
+bool coproc_set_mode(uint8_t mode);   /* rid_link_mode_t */
 
 #ifdef __cplusplus
 }

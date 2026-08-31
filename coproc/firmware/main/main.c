@@ -18,6 +18,8 @@
 #include "esp_log.h"
 #include "esp_app_desc.h"
 #include "esp_ota_ops.h"
+#include "esp_timer.h"
+#include "scan.h"
 #include "nvs_flash.h"
 #include "link.h"
 #include "ota.h"
@@ -35,6 +37,59 @@ static void reply(uint8_t op, uint8_t status, const void *extra, size_t n)
     if (n > sizeof body - 2) n = sizeof body - 2;
     if (n) memcpy(body + 2, extra, n);
     link_send(RID_LINK_MSG_RSP, body, n + 2);
+}
+
+/* THE MODE IS NOT REMEMBERED HERE.
+ *
+ * PHASE5-ANALYSIS §1.1 weighed a strapping pin (there is none), the C6's own
+ * NVS (which vanishes under it when it is reflashed independently) and a boot
+ * negotiation, and chose the negotiation. So this chip boots with no radio
+ * running at all and waits to be told -- the P4 stays the one place a setting
+ * lives, as it already is for every other setting.
+ *
+ * It also means no reboot to change mode, which is only possible because this
+ * is one firmware rather than two slots selected by a flag. */
+static uint8_t s_mode = RID_LINK_MODE_RID_SCAN;
+static bool    s_mode_set;
+
+static void set_mode(uint8_t mode)
+{
+    if (s_mode_set && mode == s_mode) return;
+    link_mark(LINK_REG_STAGE, LINK_STAGE_MODE_SET);
+
+    switch (mode) {
+    case RID_LINK_MODE_RID_SCAN:
+        if (!scan_start()) { ESP_LOGE(TAG, "the radio would not start"); return; }
+        break;
+    case RID_LINK_MODE_WIFI_STA:
+    case RID_LINK_MODE_154:
+        /* Neither exists yet. Stopping the radio and saying so is the honest
+         * answer: silently staying in the mode it was already in would have
+         * the P4 believe a switch it asked for had happened. */
+        scan_stop();
+        ESP_LOGW(TAG, "mode %u is not built yet; the radio is off", mode);
+        break;
+    default:
+        ESP_LOGW(TAG, "mode %u is not a mode", mode);
+        return;
+    }
+    s_mode = mode;
+    s_mode_set = true;
+}
+
+static void send_status(void)
+{
+    rid_link_status_t st = {
+        .chip     = RID_LINK_CHIP_C6,
+        .mode     = s_mode_set ? s_mode : (uint8_t)RID_LINK_MODE_RID_SCAN,
+        .bands    = RID_LINK_BAND_2G4,
+        .uptime_s = (uint32_t)(esp_timer_get_time() / 1000000),
+    };
+    scan_counters(&st.heard, &st.dropped);
+
+    uint8_t out[RID_LINK_STATUS_LEN];
+    const size_t n = rid_link_status_encode(&st, out, sizeof out);
+    if (n) link_send_queued(RID_LINK_MSG_STATUS, out, n);
 }
 
 static void handle_request(const uint8_t *body, size_t len)
@@ -56,6 +111,12 @@ static void handle_request(const uint8_t *body, size_t len)
         const int n = snprintf(out, sizeof out, "%s@%s", me->version,
                                run ? run->label : "?");
         reply(op, RID_LINK_ST_OK, out, (size_t)(n > 0 ? n : 0));
+        break;
+    }
+    case RID_LINK_REQ_LOG_TAIL: {
+        char tail[RID_LINK_BODY_MAX - 2];
+        const size_t n = link_log_tail(tail, sizeof tail);
+        reply(op, RID_LINK_ST_OK, tail, n);
         break;
     }
     case RID_LINK_REQ_OTA_BEGIN: {
@@ -122,18 +183,41 @@ void app_main(void)
      * app_main would cancel the rollback for an image that had done nothing.  */
     ota_confirm_running_image();
 
+    /* Only now: before the link is up there is nowhere to send a line, and a
+     * log hook that drops everything is worse than the console it replaced. */
+    link_log_to_host(true);
+    ESP_LOGW(TAG, "log now goes to the host");
     link_mark(LINK_REG_STAGE, LINK_STAGE_LOOPING);
 
     uint8_t body[RID_LINK_PAYLOAD_MAX];
+    uint32_t last_status = 0;
     for (;;) {
         uint8_t type;
         const int n = link_recv(&type, body, sizeof body, 1000);
+
+        /* The timeout is the heartbeat. STATUS carries the mode, the counters
+         * and -- the reason it is not optional -- how much the dedupe threw
+         * away, which is the only thing that tells a quiet street from a
+         * filter that has swallowed everything. */
+        const uint32_t t = (uint32_t)(esp_timer_get_time() / 1000);
+        if ((uint32_t)(t - last_status) >= 1000) {
+            last_status = t;
+            send_status();
+        }
+
         if (n < 0) continue;
         link_mark(LINK_REG_STAGE, LINK_STAGE_GOT_FRAME);
 
         switch (type) {
         case RID_LINK_MSG_PING:
             link_send(RID_LINK_MSG_PING, NULL, 0);
+            break;
+        case RID_LINK_MSG_MODE_GET:
+            send_status();
+            break;
+        case RID_LINK_MSG_MODE_SET:
+            if (n >= 1) set_mode(body[0]);
+            send_status();
             break;
         case RID_LINK_MSG_REQ:
             handle_request(body, (size_t)n);
