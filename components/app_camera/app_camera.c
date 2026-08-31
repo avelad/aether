@@ -126,10 +126,8 @@ static void capture_task(void *arg)
      * 700 ms -- which lands inside esp_video's sensor detection often enough to
      * be the difference between detecting the part and reading nonsense out of
      * it. Rotation is locked while this app is open anyway. */
-    os_ui_rotation_poll_pause(true);
 
     if (!board_camera_start()) {
-        os_ui_rotation_poll_pause(false);
         if (s_epoch == mine) s_cam_failed = true;
         vTaskDelete(NULL);
         return;
@@ -204,7 +202,6 @@ static void capture_task(void *arg)
     }
 
     board_camera_stop();
-    os_ui_rotation_poll_pause(false);
     vTaskDelete(NULL);
 }
 

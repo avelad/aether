@@ -65,7 +65,7 @@ static const char *T(int id)
 }
 static const char *settings_name(void) { return T(T_NAME); }
 
-static const int ROT_VALUES[] = {-1, 0, 90, 180, 270};
+static const int ROT_VALUES[] = {0, 90, 180, 270};
 #define ROT_COUNT ((int)(sizeof(ROT_VALUES) / sizeof(ROT_VALUES[0])))
 
 static const uint32_t HOME_SWATCHES[] = {
@@ -202,11 +202,6 @@ static void language_cb(lv_event_t *e)
     uint32_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
     if ((os_lang_t)sel != os_i18n_lang()) os_i18n_apply_restart((os_lang_t)sel);  /* reboots */
 }
-static void rotlock_cb(lv_event_t *e)
-{
-    bool want = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
-    if (want != os_ui_rotation_locked()) os_ui_toggle_rotation_lock();
-}
 static void swatch_cb(lv_event_t *e)
 {
     lv_obj_t *dot = lv_event_get_target(e);
@@ -311,7 +306,6 @@ int settings_rd_air(void)  { return os_airplane(); }
 int settings_rd_trk(void)  { return os_svc_enabled(OS_SVC_TRACKERS, OS_SVC_TRACKERS_DFLT); }
 
 static int rd_bright(void) { return os_power_brightness(); }
-static int rd_rotlock(void){ return os_ui_rotation_locked(); }
 static int rd_volume(void) { return os_audio_volume(); }
 static int rd_ringer(void) { return (int)os_audio_ringer(); }
 static int rd_gps(void)    { return svc_gnss_enabled(); }
@@ -341,17 +335,15 @@ static void display_detail(lv_obj_t *root)
     lv_obj_t *ro = settings_row(c, T(T_ROTATION));
     lv_obj_t *rot = settings_dropdown(ro, 130);
     char ropts[48];
-    snprintf(ropts, sizeof(ropts), "%s\n0\n90\n180\n270", T(T_AUTO));
+    snprintf(ropts, sizeof(ropts), "0\n90\n180\n270");
     settings_dropdown_options(rot, ropts);
     for (int i = 0; i < ROT_COUNT; i++) {
         if (ROT_VALUES[i] == os_ui_rotation_mode()) { lv_dropdown_set_selected(rot, i); break; }
     }
     lv_obj_add_event_cb(rot, rotation_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *lr = settings_row(c, settings_d(D_ROTLOCK));
-    lv_obj_t *lsw = lv_switch_create(lr);
-    lv_obj_add_event_cb(lsw, rotlock_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    settings_mirror_add(lsw, MIRROR_SWITCH, rd_rotlock);
+    /* No rotation-lock switch: with fixed angles there is nothing to lock
+     * against. The dropdown above IS the setting. */
 
     settings_mirror_start(c);
 }

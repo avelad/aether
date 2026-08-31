@@ -68,11 +68,12 @@ static bool s_imu_awake = true;    /* the driver leaves it asleep; boot syncs it
 
 static void imu_apply(void)
 {
-    /* Rotation lock is os_ui's to know, and os_ui must not call back into here
-     * (it is the layer below), so this asks rather than being told. It runs
-     * from the 1 Hz poll as well as on every event, which is latency nobody can
-     * feel on a power policy and saves a dependency edge. */
-    const bool want = s_screen_on && (!os_ui_rotation_locked() || s_imu_holds > 0);
+    /* THE IMU IS ASLEEP UNLESS SOMETHING ASKED FOR IT. It used to be kept
+     * awake whenever rotation was on Auto, which was most of the time and for
+     * nobody's benefit -- the screen's angle is a fixed setting now, so the
+     * only reason to spin the accelerometer up is an app that actually reads
+     * it, and the Level is the one that does. */
+    const bool want = s_screen_on && s_imu_holds > 0;
     if (want == s_imu_awake) return;
     s_imu_awake = want;
     board_imu_sleep(!want);

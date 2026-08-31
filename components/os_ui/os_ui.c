@@ -25,9 +25,8 @@ static const char *TAG = "os_ui";
 static lv_display_t     *s_display;
 static void             *s_draw_buf;
 static esp_timer_handle_t s_tick_timer;
-static esp_timer_handle_t s_rot_timer;
 static SemaphoreHandle_t s_lock;
-static int               s_rot_mode = 0;   /* -1 auto, or 0/90/180/270 */
+static int               s_rot_mode = 0;   /* 0/90/180/270; there is no auto */
 static int               s_applied_deg = 0;
 
 void os_ui_lock(void)   { xSemaphoreTakeRecursive(s_lock, portMAX_DELAY); }
@@ -70,7 +69,6 @@ static void apply_rotation(int deg)
  * content's "up" along the panel's left edge -- the pose you are in after
  * turning the device clockwise. Gravity then lies along the panel's +X, and
  * that is the pose measured at gy=-0.99. */
-static volatile bool s_rot_poll_paused;
 static int s_rot_override = -2;         /* -2: none */
 
 void os_ui_rotation_override(int deg)
@@ -88,29 +86,16 @@ void os_ui_rotation_override_clear(void)
     apply_rotation(s_rot_mode >= 0 ? s_rot_mode : s_applied_deg);
 }
 
-void os_ui_rotation_poll_pause(bool pause) { s_rot_poll_paused = pause; }
-
-static void rotation_poll_cb(void *arg)
-{
-    (void)arg;
-    if (s_rot_poll_paused || s_rot_override != -2) return;
-    if (s_rot_mode != -1) return;
-    float gx, gy, gz;
-    if (!board_read_accel(&gx, &gy, &gz)) return;
-    /* Flat on a table is not an orientation. gz carries nearly all of gravity
-     * there, so the in-plane component is small and its direction is noise --
-     * without this a device lying still would flip orientation on a nudge. */
-    if (fabsf(gx) < 0.4f && fabsf(gy) < 0.4f) return;
-
-    int deg;
-    if (fabsf(gx) > fabsf(gy) + 0.2f)      deg = (gx > 0) ? 0 : 180;
-    else if (fabsf(gy) > fabsf(gx) + 0.2f) deg = (gy > 0) ? 270 : 90;
-    else return;  /* diagonal: keep current */
-    apply_rotation(deg);
-}
-
 void os_ui_set_rotation_mode(int mode)
 {
+    /* FIXED ANGLES ONLY. Auto was -1 and read the accelerometer every 700 ms:
+     * a device on a desk flipped on a nudge, the poll shared I2C port 2 with
+     * the camera's SCCB and had to be paused around it, and it kept the IMU
+     * powered for a feature nobody asked to have decided for them. A screen
+     * that turns when you did not ask is worse than one that does not turn.
+     *
+     * A stored -1 from before this lands here too, and becomes upright. */
+    if (mode != 0 && mode != 90 && mode != 180 && mode != 270) mode = 0;
     s_rot_mode = mode;
     nvs_handle_t h;
     if (nvs_open("display", NVS_READWRITE, &h) == ESP_OK) {
@@ -118,19 +103,11 @@ void os_ui_set_rotation_mode(int mode)
         nvs_commit(h);
         nvs_close(h);
     }
-    if (mode >= 0) apply_rotation(mode);
+    apply_rotation(mode);
 }
 
 int os_ui_rotation_mode(void) { return s_rot_mode; }
 int os_ui_rotation_applied(void) { return s_applied_deg; }
-
-bool os_ui_rotation_locked(void) { return s_rot_mode != -1; }
-
-void os_ui_toggle_rotation_lock(void)
-{
-    if (s_rot_mode == -1) os_ui_set_rotation_mode(s_applied_deg); /* lock to current */
-    else                  os_ui_set_rotation_mode(-1);            /* back to Auto     */
-}
 
 /* ROTATION IS OURS TO DO, AND NOT DOING IT CRASHED THE BOARD.
  *
@@ -420,17 +397,13 @@ esp_err_t os_ui_init(void)
     nvs_handle_t rh;
     if (nvs_open("display", NVS_READONLY, &rh) == ESP_OK) {
         int32_t m = 0;
-        if (nvs_get_i32(rh, "rot", &m) == ESP_OK) s_rot_mode = m;
+        /* A device that was on Auto before this build stored -1; upright is
+         * the honest reading of "no angle was chosen". */
+        if (nvs_get_i32(rh, "rot", &m) == ESP_OK && (m == 0 || m == 90 || m == 180 || m == 270))
+            s_rot_mode = (int)m;
         nvs_close(rh);
     }
-    if (s_rot_mode >= 0) apply_rotation(s_rot_mode);
-    const esp_timer_create_args_t rot_args = {
-        .callback = rotation_poll_cb,
-        .name = "os_rot",
-    };
-    if (esp_timer_create(&rot_args, &s_rot_timer) == ESP_OK) {
-        esp_timer_start_periodic(s_rot_timer, 700 * 1000);
-    }
+    apply_rotation(s_rot_mode);
 
     ESP_LOGI(TAG, "LVGL up (%dx%d, %d bpp)", w, h, bpp);
     return ESP_OK;

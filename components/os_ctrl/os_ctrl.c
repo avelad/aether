@@ -50,12 +50,6 @@ static void ringer_cb(lv_event_t *e)
     os_audio_cycle_ringer();
     refresh_ringer(lv_obj_get_parent(lv_event_get_target(e)));
 }
-static void rotlock_cb(lv_event_t *e)
-{
-    os_ui_toggle_rotation_lock();
-    style_tile(lv_obj_get_parent(lv_event_get_target(e)), AETHER_SYM_ROTATE, T(L_ROTLOCK),
-               os_ui_rotation_locked(), 0x1f6feb);
-}
 /* Every radio tile, restyled from the truth.
  *
  * A callback that restyles only the tile it was on was fine while the toggles
@@ -276,8 +270,9 @@ void os_ctrl_build(lv_obj_t *parent)
     lv_obj_t *g = make_grid(box);
 
     refresh_ringer(make_tile(g, ringer_cb));
-    lv_obj_t *rl = make_tile(g, rotlock_cb);
-    style_tile(rl, AETHER_SYM_ROTATE, T(L_ROTLOCK), os_ui_rotation_locked(), 0x1f6feb);
+    /* No rotation-lock tile. It toggled between Auto and a fixed angle, and
+     * there is no Auto to go back to -- a tile that is always "locked" is a
+     * light, not a control. The angle lives in Settings > Display. */
 
     /* Airplane first: it governs the four that follow it. */
     s_t_air  = make_tile_ud(g, airplane_cb, NULL);

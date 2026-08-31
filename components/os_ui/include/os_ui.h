@@ -21,14 +21,6 @@ extern "C" {
 esp_err_t os_ui_init(void);
 
 /* Guard every lv_* call made outside the LVGL task with this lock. */
-/* Stop the auto-rotate poll from touching the IMU.
- *
- * The accelerometer is on I2C port 2 (GPIO 20/21) and so is the camera's
- * SCCB, so a 700 ms poll lands in the middle of esp_video's sensor detection
- * often enough to matter. The camera app locks rotation while it is open in
- * any case, so nothing is lost by holding the poll for that time. */
-void os_ui_rotation_poll_pause(bool pause);
-
 /* Hold the display at one angle for as long as a screen needs it, WITHOUT
  * touching the user's stored preference -- os_ui_set_rotation_mode() writes to
  * NVS, which is right for a setting and wrong for an app that wants to be held
@@ -42,9 +34,14 @@ void os_ui_unlock(void);
 /* The active LVGL display, or NULL before os_ui_init(). */
 lv_display_t *os_ui_display(void);
 
-/* Display rotation. `mode` is -1 (auto, from the accelerometer) or a fixed angle
- * 0/90/180/270. Persisted in NVS. NOTE: 90/270 flush + touch-transform still need
- * checking on hardware (ARCHITECTURE §13). */
+/* Display rotation: 0, 90, 180 or 270, persisted in NVS. Anything else is
+ * taken as 0.
+ *
+ * THERE IS NO AUTO. It existed, read the accelerometer every 700 ms, and was
+ * removed: a device resting on a desk flipped on a nudge, the poll shared I2C
+ * port 2 with the camera's SCCB and had to be paused around it, and it held
+ * the IMU awake for a decision the user never asked to have made. A screen
+ * that turns when you did not ask is worse than one that does not turn. */
 void os_ui_set_rotation_mode(int mode);
 int  os_ui_rotation_mode(void);
 
@@ -53,11 +50,6 @@ int  os_ui_rotation_mode(void);
  * that has to undo the screen's rotation -- the camera's 2D transform -- must
  * ask this rather than assume. */
 int  os_ui_rotation_applied(void);
-
-/* Rotation lock for the control center: locked = a fixed angle (not Auto).
- * Toggling locks to the current orientation, or returns to Auto. */
-bool os_ui_rotation_locked(void);
-void os_ui_toggle_rotation_lock(void);
 
 /* THE TOUCH THAT WAKES THE SCREEN MUST NOT ALSO PRESS SOMETHING.
  *
