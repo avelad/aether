@@ -15,10 +15,18 @@
  * holds a key. Management frames only -- §8.4's rule for BLE applies here for
  * the same reason: a receiver that transmits is a receiver that can be found.
  *
- * WHAT IS NOT HERE: Remote ID over Wi-Fi NAN. A NAN service discovery frame
- * carries the container inside its own attribute structure, which is a second
- * format to walk, and guessing at its offsets would hand the P4 arbitrary bytes
- * labelled as an aircraft. Beacons are what this reads.
+ * BOTH WI-FI CARRIERS. Beacons hide Remote ID in a vendor element and NAN hides
+ * it three envelopes deep, inside Wi-Fi Aware's own attribute list on an Action
+ * frame -- which the subtype filter here threw away entirely, so a transmitter
+ * on NAN was invisible while the same aircraft on Beacon was not.
+ *
+ * The NAN unwrapping was left out of the first build on the grounds that
+ * guessing at those offsets would hand the P4 arbitrary bytes labelled as an
+ * aircraft. The instinct was right and the conclusion was not: the offsets do
+ * not have to be guessed, and odid_from_wifi_nan() reads them the way the
+ * reference implementation's own transmitter writes them. It lives in
+ * odid_container with the BLE and Beacon unwrappers, is host-tested against
+ * hostile input like they are, and is the same code the P4 runs.
  */
 #include <string.h>
 
@@ -29,6 +37,7 @@
 #include "freertos/FreeRTOS.h"
 
 #include "link.h"
+#include "odid_container.h"
 #include "rid_link.h"
 #include "wifi.h"
 
@@ -158,6 +167,9 @@ typedef struct {
     uint16_t width;
     bool     have_rsn;
     bool     have_wpa;
+    /* A NAN cluster's own sync beacon, which is a Beacon frame and is not an
+     * access point. Recognised so the survey does not list one. */
+    bool     nan_beacon;
     const uint8_t *odid;
     size_t   odid_len;
 } parsed_t;
@@ -214,6 +226,12 @@ static void walk_ies(const uint8_t *ies, size_t len, parsed_t *out)
                 out->odid = p + 5;
                 out->odid_len = (size_t)l - 5;
             }
+            /* Wi-Fi Alliance, NAN. A cluster's sync beacon carries this and no
+             * SSID, so without recognising it the survey would list every
+             * Remote ID transmitter in range as a hidden network -- a row that
+             * is not an access point and that nobody could ever join. */
+            if (l >= 4 && p[0] == 0x50 && p[1] == 0x6F && p[2] == 0x9A && p[3] == 0x13)
+                out->nan_beacon = true;
             break;
         default:
             break;
@@ -224,6 +242,52 @@ static void walk_ies(const uint8_t *ies, size_t len, parsed_t *out)
 
 /* ------------------------------------------------------------------ capture */
 
+/* One aircraft sighting on its way to the P4, whichever Wi-Fi envelope it
+ * arrived in. NOT rate-limited against the network table: a container changes
+ * on every position update, so the dedupe would pass it anyway, and it goes
+ * out before the survey's record so a full queue drops the less important
+ * half. */
+static void send_odid(const uint8_t addr[6], int8_t rssi, uint8_t channel,
+                      odid_tech_t tech, const uint8_t *data, size_t len)
+{
+    rid_link_odid_t o = {
+        .rssi    = rssi,
+        .tech    = (uint8_t)tech,
+        .channel = channel,
+        .len     = (uint8_t)(len > RID_LINK_ODID_MAX ? RID_LINK_ODID_MAX : len),
+    };
+    memcpy(o.addr, addr, 6);
+    memcpy(o.data, data, o.len);
+
+    uint8_t body[RID_LINK_BODY_MAX];
+    const size_t bn = rid_link_odid_encode(&o, body, sizeof body);
+    if (bn && link_send_queued(RID_LINK_MSG_ODID, body, bn)) s_heard++;
+    else                                                     s_dropped++;
+}
+
+/* Wi-Fi NAN, the third carrier ASTM F3411 allows and the one this firmware
+ * shipped without. It is an Action frame, not a Beacon, so the subtype filter
+ * threw every one of them away before anything looked inside.
+ *
+ * THE ADDRESS IS addr2. A NAN frame's addr3 is the cluster id, which every
+ * device in the cluster shares -- filing an aircraft under it would merge a
+ * whole neighbourhood's drones into one row. Beacons are the other way round,
+ * which is exactly why this does not reuse that path.
+ *
+ * The unwrapping itself is odid_container's, the same host-tested code the P4
+ * runs, rather than a second reading of the layout that only exists here. */
+static void on_action(const wifi_promiscuous_pkt_t *pkt, const uint8_t *f, int n)
+{
+    if (n <= MGMT_HDR) return;
+
+    size_t len = 0;
+    const uint8_t *pack = odid_from_wifi_nan(f + MGMT_HDR, (size_t)n - MGMT_HDR, &len);
+    if (!pack || len == 0) return;
+
+    send_odid(f + 10 /* addr2 */, (int8_t)pkt->rx_ctrl.rssi,
+              pkt->rx_ctrl.channel, ODID_TECH_WIFI_NAN, pack, len);
+}
+
 static void on_frame(void *buf, wifi_promiscuous_pkt_type_t type)
 {
     s_frames++;
@@ -232,12 +296,15 @@ static void on_frame(void *buf, wifi_promiscuous_pkt_type_t type)
     const wifi_promiscuous_pkt_t *pkt = (const wifi_promiscuous_pkt_t *)buf;
     const uint8_t *f = pkt->payload;
     const int      n = pkt->rx_ctrl.sig_len;
-    if (n < IE_OFFSET + 2) return;
+    if (n < MGMT_HDR + 2) return;
+
+    const uint8_t subtype = (uint8_t)((f[0] >> 4) & 0x0F);
+    if (subtype == 13) { on_action(pkt, f, n); return; }      /* Action: NAN */
 
     /* Beacon (8) and Probe Response (5) carry the same fixed body and the same
      * elements. Nothing else is read. */
-    const uint8_t subtype = (uint8_t)((f[0] >> 4) & 0x0F);
     if (subtype != 8 && subtype != 5) return;
+    if (n < IE_OFFSET + 2) return;
 
     const uint8_t *bssid = f + 16;                     /* addr3 */
     const uint16_t caps  = (uint16_t)(f[MGMT_HDR + 10] | (f[MGMT_HDR + 11] << 8));
@@ -247,28 +314,19 @@ static void on_frame(void *buf, wifi_promiscuous_pkt_type_t type)
     walk_ies(f + IE_OFFSET, (size_t)n - IE_OFFSET, &got);
 
     const uint32_t t = now_ms();
+
+    if (got.odid && got.odid_len)
+        send_odid(bssid, (int8_t)pkt->rx_ctrl.rssi, got.channel,
+                  ODID_TECH_WIFI_BEACON, got.odid, got.odid_len);
+
+    /* A NAN cluster's sync beacon is not an access point. It reaches here
+     * because it is a Beacon frame, and it would be filed as a hidden network
+     * that nobody can join -- one phantom row per Remote ID transmitter in
+     * range, which is worse than useless on the one screen where the noise
+     * floor matters. */
+    if (got.nan_beacon) return;
+
     entry_t *e = slot_for(bssid);
-
-    /* An aircraft is not rate-limited against the network table: its container
-     * changes on every position update, so the payload hash lets it through,
-     * and it is sent before the survey record so a full queue drops the less
-     * important half. */
-    if (got.odid && got.odid_len) {
-        rid_link_odid_t o = {
-            .rssi = (int8_t)pkt->rx_ctrl.rssi,
-            .tech = 2,                                 /* ODID_TECH_WIFI_BEACON */
-            .channel = got.channel,
-            .len = (uint8_t)(got.odid_len > RID_LINK_ODID_MAX
-                                 ? RID_LINK_ODID_MAX : got.odid_len),
-        };
-        memcpy(o.addr, bssid, 6);
-        memcpy(o.data, got.odid, o.len);
-
-        uint8_t body[RID_LINK_BODY_MAX];
-        const size_t bn = rid_link_odid_encode(&o, body, sizeof body);
-        if (bn && link_send_queued(RID_LINK_MSG_ODID, body, bn)) s_heard++;
-        else                                                     s_dropped++;
-    }
 
     /* The survey's record. Hashed over what it actually reports, so a beacon
      * whose SSID, channel or security has not changed is dropped until the

@@ -108,6 +108,48 @@ static void test_unknown(void)
     CHECK(vendor_db_oui(above, buf, sizeof buf) == NULL, "above the last entry");
 }
 
+/* The cache exists because the UI asks the same question over and over: a list
+ * rebuilt every two seconds was doing one fopen and sixteen seeks per row, per
+ * tick, against the SD card and on the task drawing the screen.
+ *
+ * Proved by taking the file away. A second lookup that still answers can only
+ * have answered from memory -- and the same call for a key nobody asked about
+ * yet must now fail, which is what separates a cache from a leftover buffer. */
+static void test_cache(void)
+{
+    printf("The same question is not asked of the card twice\n");
+    fixtures();
+
+    char buf[64];
+    const uint8_t apple[6]  = {0x0C,0x4D,0xE9,0x11,0x22,0x33};
+    const uint8_t nobody[6] = {0xDE,0xAD,0xBE,0xEF,0,0};
+    const uint8_t cisco[6]  = {0xFC,0xFB,0xFB,0,0,0};
+
+    seq(vendor_db_oui(apple, buf, sizeof buf), "Apple, Inc.", "read from the file");
+    CHECK(vendor_db_oui(nobody, buf, sizeof buf) == NULL, "and a miss is a miss");
+
+    unlink(OUI_F);
+    seq(vendor_db_oui(apple, buf, sizeof buf), "Apple, Inc.", "answered with no file at all");
+    /* A MISS IS CACHED TOO. An unlisted block costs exactly the same search as
+     * a listed one, and an unknown vendor is asked about just as often. */
+    CHECK(vendor_db_oui(nobody, buf, sizeof buf) == NULL, "the miss is remembered as a miss");
+    CHECK(vendor_db_oui(cisco, buf, sizeof buf) == NULL, "a key nobody asked for is gone with the file");
+
+    /* Truncation belongs to the caller's buffer, not to whoever asked first. */
+    fixtures();
+    char small[8];
+    seq(vendor_db_oui(apple, small, sizeof small), "Apple, ", "a short buffer truncates");
+    seq(vendor_db_oui(apple, buf, sizeof buf), "Apple, Inc.",
+        "and the next caller still gets the whole name");
+
+    /* New files mean the old answers are wrong, so pointing somewhere else has
+     * to forget them -- the one moment a cache like this can go stale. */
+    write_vdb(OUI_F, 0x44564541u, 1, 0, OUI_KEYS, OUI_NAMES, 6);
+    vendor_db_set_paths(OUI_F, CO_F);
+    vendor_db_init();
+    seq(vendor_db_oui(apple, buf, sizeof buf), "Apple, Inc.", "and reads them again");
+}
+
 static void test_missing_file(void)
 {
     printf("No file is a degraded state, not an error\n");
@@ -170,6 +212,7 @@ int main(void)
     printf("vendor_db host tests\n");
     test_lookup();
     test_unknown();
+    test_cache();
     test_missing_file();
     test_refuses_wrong_files();
     test_truncated();

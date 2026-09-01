@@ -31,11 +31,77 @@ static const char *s_oui_path     = VENDOR_DB_OUI_PATH;
 static const char *s_company_path = VENDOR_DB_COMPANY_PATH;
 static bool s_have_oui, s_have_company;
 
+/* --------------------------------------------------------------- the cache
+ *
+ * EVERY LOOKUP WAS A FILE OPEN AND SIXTEEN SEEKS, ON THE UI TASK.
+ *
+ * The binary search was designed to keep a megabyte table off the heap, and it
+ * does that well. What it did not anticipate is being asked the same question
+ * over and over: app_wifi rebuilds its list every two seconds, so twenty rows
+ * meant twenty fopen/fclose pairs and some three hundred seeks against the SD
+ * card every two seconds -- all of it between the finger and the screen. That
+ * is what "the scroll feels slow sometimes" was; the sometimes is the card.
+ *
+ * A handful of vendors are in range at any moment, and the answer for an OUI
+ * does not change, so the cache is tiny and never invalidated except when the
+ * files themselves do. MISSES ARE CACHED TOO -- an unlisted block costs the
+ * same full search as a listed one, and a device whose vendor is unknown is
+ * asked about just as often. */
+#define VDB_CACHE_N   32
+#define VDB_NAME_MAX  64
+
+typedef struct {
+    uint32_t key;
+    uint16_t kind;
+    bool     used;
+    bool     hit;          /* false: searched for, genuinely not there */
+    uint32_t stamp;
+    char     name[VDB_NAME_MAX];
+} vdb_cache_t;
+
+static vdb_cache_t s_cache[VDB_CACHE_N];
+static uint32_t    s_clock;
+
+static void cache_clear(void)
+{
+    memset(s_cache, 0, sizeof s_cache);
+    s_clock = 0;
+}
+
+static vdb_cache_t *cache_find(uint16_t kind, uint32_t key)
+{
+    for (int i = 0; i < VDB_CACHE_N; i++)
+        if (s_cache[i].used && s_cache[i].kind == kind && s_cache[i].key == key) {
+            s_cache[i].stamp = ++s_clock;
+            return &s_cache[i];
+        }
+    return NULL;
+}
+
+/* The least recently asked-for slot, which is the one least likely to be asked
+ * for again -- the same reasoning as the co-processor's device tables. */
+static vdb_cache_t *cache_slot(uint16_t kind, uint32_t key)
+{
+    vdb_cache_t *oldest = &s_cache[0];
+    for (int i = 0; i < VDB_CACHE_N; i++) {
+        if (!s_cache[i].used) { oldest = &s_cache[i]; break; }
+        if (s_cache[i].stamp < oldest->stamp) oldest = &s_cache[i];
+    }
+    memset(oldest, 0, sizeof *oldest);
+    oldest->used  = true;
+    oldest->kind  = kind;
+    oldest->key   = key;
+    oldest->stamp = ++s_clock;
+    return oldest;
+}
+
 void vendor_db_set_paths(const char *oui, const char *company)
 {
     s_oui_path     = oui     ? oui     : VENDOR_DB_OUI_PATH;
     s_company_path = company ? company : VENDOR_DB_COMPANY_PATH;
     s_have_oui = s_have_company = false;
+    /* The answers belonged to the old files. */
+    cache_clear();
 }
 
 /* Read and validate the header. A file that is not ours, or is from another
@@ -61,17 +127,19 @@ static bool probe(const char *path, uint16_t kind)
 
 void vendor_db_init(void)
 {
+    cache_clear();
     s_have_oui     = probe(s_oui_path, 0);
     s_have_company = probe(s_company_path, 1);
 }
 
 bool vendor_db_available(void) { return s_have_oui || s_have_company; }
 
-static const char *lookup(const char *path, uint16_t kind, uint32_t key,
-                          char *out, size_t cap)
+/* The file half, which is what the cache exists to avoid repeating. Writes at
+ * most VDB_NAME_MAX-1 characters into `name`, so what is cached does not depend
+ * on how small a buffer the first caller happened to bring. */
+static bool lookup_file(const char *path, uint16_t kind, uint32_t key, char *name)
 {
-    if (!out || cap == 0) return NULL;
-    out[0] = '\0';
+    name[0] = '\0';
 
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
@@ -92,16 +160,43 @@ static const char *lookup(const char *path, uint16_t kind, uint32_t key,
         if (r.key < key) lo = mid + 1;
         else             hi = mid;
     }
-    if (!hit) { fclose(f); return NULL; }
+    if (!hit) { fclose(f); return false; }
 
-    if (fseek(f, (long)(h.names_off + found), SEEK_SET) != 0) { fclose(f); return NULL; }
+    if (fseek(f, (long)(h.names_off + found), SEEK_SET) != 0) { fclose(f); return false; }
     /* Read a bufferful and let the blob's own NUL end the string. Reading past
      * this entry is deliberate and harmless — the alternative is a byte-at-a-
      * time loop for a name that is never more than a few dozen characters. The
      * final terminator is ours, for the case where the file ends mid-name. */
-    size_t n = fread(out, 1, cap - 1, f);
-    out[n] = '\0';
+    size_t n = fread(name, 1, VDB_NAME_MAX - 1, f);
+    name[n] = '\0';
     fclose(f);
+    return name[0] != '\0';
+}
+
+static const char *lookup(const char *path, uint16_t kind, uint32_t key,
+                          char *out, size_t cap)
+{
+    if (!out || cap == 0) return NULL;
+    out[0] = '\0';
+
+    vdb_cache_t *c = cache_find(kind, key);
+    if (!c) {
+        char name[VDB_NAME_MAX];
+        const bool hit = lookup_file(path, kind, key, name);
+        c = cache_slot(kind, key);
+        c->hit = hit;
+        if (hit) {
+            memcpy(c->name, name, sizeof c->name);
+            c->name[VDB_NAME_MAX - 1] = '\0';
+        }
+    }
+    if (!c->hit) return NULL;
+
+    /* Truncated to what this caller can hold, not to what the last one could. */
+    size_t n = strlen(c->name);
+    if (n > cap - 1) n = cap - 1;
+    memcpy(out, c->name, n);
+    out[n] = '\0';
     return out[0] ? out : NULL;
 }
 

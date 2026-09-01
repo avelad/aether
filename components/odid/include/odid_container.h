@@ -63,11 +63,26 @@ const uint8_t *odid_from_ble_ad(const uint8_t *ad, size_t ad_len, size_t *out_le
 
 /* Find the ODID payload in the information elements of a Wi-Fi Beacon.
  *
- * Vendor-specific IE (0xDD) with OUI FA-0B-BC and vendor type 0x0D. Nothing on
- * this board can capture one yet — the C6 firmware does not exist and macOS
- * denies apps promiscuous Wi-Fi — but the shape is fixed by the standard and
- * testing it now costs nothing. */
+ * Vendor-specific IE (0xDD) with OUI FA-0B-BC and vendor type 0x0D. Written
+ * before anything could capture one; the co-processor now does, and the shape
+ * was right. */
 const uint8_t *odid_from_wifi_ies(const uint8_t *ies, size_t ies_len, size_t *out_len);
+
+/* The fixed part of a NAN Service Discovery Frame, ahead of its attributes:
+ * category, action code, the Wi-Fi Alliance OUI and its type byte. */
+#define ODID_NAN_SDF_HDR 6
+
+/* Find the ODID payload in a Wi-Fi NAN Service Discovery Frame.
+ *
+ * `body` is the action frame's own bytes -- what follows the 24-byte 802.11
+ * management header -- starting at the category byte. Returns a pointer INTO
+ * `body`, or NULL when this is not an OpenDroneID service discovery frame.
+ *
+ * THE ADDRESS IS NOT IN HERE, and the caller must not take it from where a
+ * Beacon keeps it. A NAN frame's addr3 is the CLUSTER id, shared by every
+ * device in the cluster; the transmitter is addr2. Reading addr3 would file
+ * every aircraft in a neighbourhood under one identity. */
+const uint8_t *odid_from_wifi_nan(const uint8_t *body, size_t len, size_t *out_len);
 
 /* True when `payload` is a message pack rather than a single message. Both are
  * valid input to libopendroneid, through different entry points. */

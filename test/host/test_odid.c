@@ -10,6 +10,7 @@
  * the lengths and the contents of what it sends, so the malformed cases are the
  * point, not an afterthought.
  */
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -216,6 +217,135 @@ static void test_pack(void)
     ieq(u.Location.Status, ODID_STATUS_AIRBORNE, "and its Location");
 }
 
+
+/* --- Wi-Fi NAN ---------------------------------------------------------- */
+
+/* The reference implementation's transmitter, byte for byte, so this test
+ * pins the layout against the thing that produces it rather than against my
+ * reading of the spec. Attributes are deliberately NOT in the order the
+ * transmitter emits them for the second case: a real cluster orders them as it
+ * pleases, and a walker that only works on one order is a walker that works by
+ * luck. */
+static size_t build_nan(uint8_t *out, const uint8_t *pack, size_t pack_len,
+                        bool lead_with_junk)
+{
+    size_t n = 0;
+    out[n++] = 0x04;                                    /* public action      */
+    out[n++] = 0x09;                                    /* vendor specific    */
+    out[n++] = 0x50; out[n++] = 0x6F; out[n++] = 0x9A;  /* Wi-Fi Alliance     */
+    out[n++] = 0x13;                                    /* NAN                */
+
+    if (lead_with_junk) {
+        /* Master indication, which every real sync'd cluster sends. */
+        out[n++] = 0x00; out[n++] = 0x02; out[n++] = 0x00;
+        out[n++] = 0xFE; out[n++] = 0xEA;
+    }
+
+    const size_t info_len = 1 + pack_len;               /* counter + the pack */
+    const size_t alen = 10 + info_len;
+    out[n++] = 0x03;                                    /* service descriptor */
+    out[n++] = (uint8_t)(alen & 0xFF);
+    out[n++] = (uint8_t)(alen >> 8);
+    out[n++] = 0x88; out[n++] = 0x69; out[n++] = 0x19;
+    out[n++] = 0x9D; out[n++] = 0x92; out[n++] = 0x09;  /* the ODID service   */
+    out[n++] = 0x01;                                    /* instance           */
+    out[n++] = 0x00;                                    /* requestor          */
+    out[n++] = 0x10;                                    /* follow up          */
+    out[n++] = (uint8_t)info_len;
+    out[n++] = 0x2A;                                    /* message counter    */
+    memcpy(out + n, pack, pack_len);
+    n += pack_len;
+
+    /* Service descriptor extension, which follows the payload in the real
+     * frame -- so a walker that stopped at the first attribute would pass this
+     * test and still be wrong. */
+    out[n++] = 0x0E; out[n++] = 0x04; out[n++] = 0x00;
+    out[n++] = 0x01; out[n++] = 0x00; out[n++] = 0x02; out[n++] = 0x2A;
+    return n;
+}
+
+static void test_wifi_nan(void)
+{
+    printf("Wi-Fi NAN\n");
+
+    /* One 25-byte message wrapped as a pack, which is what the transmitter
+     * sends: NAN always carries a pack, never a bare message. */
+    uint8_t pack[3 + 25];
+    pack[0] = 0xF2;                  /* type 0xF (pack), protocol version 2   */
+    pack[1] = 25;
+    pack[2] = 1;
+    memcpy(pack + 3, AIR_LOCATION + 6, 25);
+
+    uint8_t frame[256];
+    size_t flen = build_nan(frame, pack, sizeof pack, false);
+
+    size_t len = 0;
+    const uint8_t *p = odid_from_wifi_nan(frame, flen, &len);
+    CHECK(p != NULL, "the service descriptor's payload is found");
+    if (!p) return;
+    ieq((long)len, (long)sizeof pack, "the whole pack, and not the counter");
+    CHECK(p[0] == 0xF2, "it starts at the pack header");
+
+    ODID_UAS_Data u;
+    memset(&u, 0, sizeof u);
+    ODID_MessagePack_encoded enc;
+    memcpy(&enc, p, sizeof enc < len ? sizeof enc : len);
+    ieq(decodeMessagePack(&u, &enc), ODID_SUCCESS, "the pack decodes");
+    feq(u.Location.SpeedHorizontal, 15.0, 0.01, "same aircraft, third carrier");
+
+    /* With the attributes a real cluster puts in front of it. */
+    flen = build_nan(frame, pack, sizeof pack, true);
+    p = odid_from_wifi_nan(frame, flen, &len);
+    CHECK(p != NULL, "attributes it does not care about are walked past");
+
+    /* --- and everything a stranger controls ---------------------------- */
+
+    CHECK(odid_from_wifi_nan(NULL, 40, &len) == NULL, "no frame");
+    CHECK(odid_from_wifi_nan(frame, 0, &len) == NULL, "no bytes");
+    CHECK(odid_from_wifi_nan(frame, 3, &len) == NULL, "shorter than the header");
+
+    uint8_t bad[256];
+    memcpy(bad, frame, flen);
+    bad[0] = 0x0D;
+    CHECK(odid_from_wifi_nan(bad, flen, &len) == NULL, "not a public action frame");
+
+    memcpy(bad, frame, flen);
+    bad[2] = 0x00; bad[3] = 0x17; bad[4] = 0xF2;
+    CHECK(odid_from_wifi_nan(bad, flen, &len) == NULL, "somebody else's OUI");
+
+    memcpy(bad, frame, flen);
+    bad[5] = 0x12;
+    CHECK(odid_from_wifi_nan(bad, flen, &len) == NULL, "the OUI's other services");
+
+    /* The service id is what separates an aircraft from every other Wi-Fi
+     * Aware service riding this exact frame type. */
+    size_t plain = build_nan(bad, pack, sizeof pack, false);
+    bad[9] = 0x00;
+    CHECK(odid_from_wifi_nan(bad, plain, &len) == NULL, "another NAN service");
+
+    /* An attribute length that runs off the end. */
+    plain = build_nan(bad, pack, sizeof pack, false);
+    bad[7] = 0xFF; bad[8] = 0x00;
+    CHECK(odid_from_wifi_nan(bad, plain, &len) == NULL, "an attribute past the frame");
+
+    /* A service info length larger than the attribute holding it: the classic
+     * way to be handed a pointer into somebody else's memory. */
+    plain = build_nan(bad, pack, sizeof pack, false);
+    bad[18] = 0xFF;
+    CHECK(odid_from_wifi_nan(bad, plain, &len) == NULL, "service info past its attribute");
+
+    /* Zero-length service info: no counter, so no payload either. */
+    plain = build_nan(bad, pack, sizeof pack, false);
+    bad[18] = 0x00;
+    CHECK(odid_from_wifi_nan(bad, plain, &len) == NULL, "no room for the counter");
+
+    /* A pack whose declared contents do not match what arrived. */
+    uint8_t shortpack[3 + 25];
+    memcpy(shortpack, pack, sizeof shortpack);
+    shortpack[2] = 9;                       /* claims nine messages, carries one */
+    plain = build_nan(bad, shortpack, sizeof shortpack, false);
+    CHECK(odid_from_wifi_nan(bad, plain, &len) == NULL, "a pack that lies about its count");
+}
 static void test_wifi_ie(void)
 {
     printf("Wi-Fi vendor IE\n");
@@ -268,6 +398,7 @@ int main(void)
     test_air_basic_id();
     test_malformed();
     test_pack();
+    test_wifi_nan();
     test_wifi_ie();
     test_names();
 

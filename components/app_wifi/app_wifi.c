@@ -57,6 +57,7 @@ static lv_obj_t   *s_tabs[VIEW_COUNT];
 static lv_timer_t *s_tick;
 static view_t      s_view = VIEW_LIST;
 static bool        s_was_wide;
+static uint32_t    s_sorted_ms;
 
 /* Which band the screen is about. Shared by the list, the graph and the
  * rating on purpose: they are three views of ONE dataset, and letting the
@@ -815,10 +816,33 @@ static void build_body(void)
     }
 }
 
+/* Sorted by signal, an unthrottled list reshuffles on every tick as RSSI
+ * wanders a decibel -- and because this view is rebuilt rather than reconciled,
+ * a reshuffle moves the text under the finger. app_ble settled on the same
+ * number for the same reason. */
+#define REORDER_EVERY_MS 5000
+
 static void refresh(void)
 {
     svc_scan_poll(lv_tick_get());
-    svc_scan_sort_networks(SCAN_SORT_SIGNAL);
+
+    /* THE LIST STOPS BEING REWRITTEN WHILE A FINGER IS ON IT.
+     *
+     * Every tick destroys this view and builds it again -- twenty networks is
+     * some hundred and sixty objects -- so a rebuild landing mid-gesture is a
+     * stutter under the finger. It was invisible while the survey found nothing
+     * and arrived with the co-processor's first real results.
+     *
+     * Nothing is lost by waiting: svc_scan_poll() above still runs, so
+     * sightings are still folded in and aged, and the view is brought up to
+     * date the moment the list comes to rest. */
+    if (s_body && lv_obj_is_scrolling(s_body)) return;
+
+    const uint32_t now = lv_tick_get();
+    if (!s_sorted_ms || (uint32_t)(now - s_sorted_ms) >= REORDER_EVERY_MS) {
+        svc_scan_sort_networks(SCAN_SORT_SIGNAL);
+        s_sorted_ms = now ? now : 1;
+    }
     if (s_count) {
         char buf[48];
         /* What is on SCREEN, not what is in the table: with the list filtered
@@ -929,6 +953,10 @@ static void on_create(lv_obj_t *root)
      * moment. */
     os_power_wake_lock();
     s_root = root;
+    /* Zeroed so the first refresh sorts: opening on arrival order, with the
+     * strongest network somewhere in the middle, is what the throttle would
+     * otherwise buy for its first five seconds. */
+    s_sorted_ms = 0;
     s_was_wide = lv_display_get_horizontal_resolution(NULL) >
                  lv_display_get_vertical_resolution(NULL);
     build_face(root);
