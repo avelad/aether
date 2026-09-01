@@ -329,12 +329,15 @@ static void test_status(void)
         .chip = RID_LINK_CHIP_C5,
         .mode = RID_LINK_MODE_RID_SCAN,
         .bands = RID_LINK_BAND_2G4 | RID_LINK_BAND_5G,
+        .radios = RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI,
         .uptime_s = 0x01020304,
-        .heard = 4000,
-        .dropped = 123456,
+        .ble_heard = 4000,
+        .ble_dropped = 123456,
+        .wifi_heard = 77,
+        .wifi_dropped = 909,
     };
-    uint8_t buf[RID_LINK_STATUS_LEN];
-    ieq((long)rid_link_status_encode(&air, buf, sizeof buf), RID_LINK_STATUS_LEN, "encoded");
+    uint8_t buf[RID_LINK_STATUS_MAX];
+    ieq((long)rid_link_status_encode(&air, buf, sizeof buf), RID_LINK_STATUS_MAX, "encoded");
 
     /* The wire order is little-endian and is checked here byte by byte, not by
      * round-tripping: a round trip passes just as happily if both ends are
@@ -349,7 +352,15 @@ static void test_status(void)
     ieq(got.chip, RID_LINK_CHIP_C5, "chip");
     ieq(got.bands, RID_LINK_BAND_2G4 | RID_LINK_BAND_5G, "bands");
     ieq((long)got.uptime_s, 0x01020304, "uptime");
-    ieq((long)got.dropped, 123456, "drop count survives");
+    ieq((long)got.ble_dropped, 123456, "drop count survives");
+
+    /* THE TWO RADIOS ARE COUNTED APART. One pair of numbers could not say
+     * whether the Wi-Fi half was hearing anything, and BLE's drop rate in a
+     * busy street reads exactly like a Wi-Fi capture forwarding nothing. */
+    ieq((long)got.wifi_heard, 77, "the Wi-Fi half is counted separately");
+    ieq((long)got.wifi_dropped, 909, "and so is what it dropped");
+    ieq(got.radios, RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI, "both radios declared");
+    CHECK(got.per_radio, "this record carries per-radio counters");
 
     /* The base board says 2.4 only, and that has to be distinguishable from
      * "AIR with nothing on 5 GHz" — the whole reason this is reported. */
@@ -363,10 +374,24 @@ static void test_status(void)
      * appending a field must not become a flag day for two separately flashed
      * chips. */
     CHECK(!rid_link_status_decode(buf, RID_LINK_STATUS_LEN - 1, &got), "a truncated status is refused");
-    uint8_t longer[RID_LINK_STATUS_LEN + 4] = {0};
-    memcpy(longer, buf, RID_LINK_STATUS_LEN);
+    uint8_t longer[RID_LINK_STATUS_MAX + 4] = {0};
+    memcpy(longer, buf, RID_LINK_STATUS_MAX);
     CHECK(rid_link_status_decode(longer, sizeof longer, &got), "a longer status is accepted");
     ieq(got.chip, RID_LINK_CHIP_C6, "and reads the fields it knows");
+
+    /* THE SHORT FORM IS AN OLDER CO-PROCESSOR, and the P4 meets one every time
+     * an update is pending -- including the update that would fix it. It must
+     * read what is there and say that the rest is ABSENT, not zero: a Wi-Fi
+     * count of nought would otherwise be indistinguishable from a chip that
+     * has no idea what Wi-Fi is. */
+    uint8_t old16[RID_LINK_STATUS_LEN];
+    memcpy(old16, buf, RID_LINK_STATUS_LEN);
+    old16[3] = 0;                       /* what the reserved byte used to be */
+    CHECK(rid_link_status_decode(old16, sizeof old16, &got), "the old 16-byte status still decodes");
+    ieq(got.chip, RID_LINK_CHIP_C6, "and its fields are read");
+    CHECK(!got.per_radio, "but it does not claim per-radio counters");
+    ieq((long)got.wifi_heard, 0, "the absent counters are zero");
+    ieq(got.radios, 0, "and no radio is declared");
 
     /* And through a real frame, since that is how it actually travels. */
     uint8_t frame[RID_LINK_FRAME_MAX], body[RID_LINK_PAYLOAD_MAX];

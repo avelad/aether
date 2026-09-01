@@ -97,9 +97,15 @@ bool coproc_status(rid_link_status_t *out);
  * not have and NVS that vanishes when it is reflashed -- so nothing is heard
  * until this is called.
  *
- * False if it did not enter the mode asked for, which includes a radio that
- * refused to start. */
-bool coproc_set_mode(uint8_t mode);   /* rid_link_mode_t */
+ * `radios` is a RID_LINK_RADIO_* mask: which ears to run. It matters because
+ * the co-processor's two cannot listen at the same time -- one 2.4 GHz path,
+ * and a BLE scan leaves a promiscuous Wi-Fi receiver nothing -- so they take
+ * turns, and an ear nobody is reading costs the other one its share.
+ *
+ * False if it did not enter the MODE asked for. An ear that refused to start
+ * is not a failure here: the mode was entered, half of it works, and which
+ * half is in the status' `radios`. */
+bool coproc_set_mode(uint8_t mode, uint8_t radios);   /* rid_link_mode_t */
 
 #ifdef __cplusplus
 }

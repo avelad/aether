@@ -65,7 +65,15 @@ typedef struct {
 
 static entry_t          s_tab[TABLE_MAX];
 static uint32_t         s_heard, s_dropped;
-static bool             s_running;
+/* Every frame the driver handed over, before this file filters anything. A
+ * heard/dropped pair of zeroes says nothing on its own: a deaf radio and a
+ * parser that keeps nothing look identical. */
+static uint32_t         s_frames;
+/* Started: esp_wifi is up and promiscuous is configured, so this ear is one of
+ * the two taking turns. Listening: it currently holds the radio. See scan.h --
+ * the two ears cannot hear at the same time. */
+static bool             s_started;
+static bool             s_listening;
 static esp_timer_handle_t s_hop;
 static uint8_t          s_hop_at;
 
@@ -218,7 +226,8 @@ static void walk_ies(const uint8_t *ies, size_t len, parsed_t *out)
 
 static void on_frame(void *buf, wifi_promiscuous_pkt_type_t type)
 {
-    if (type != WIFI_PKT_MGMT || !s_running) return;
+    s_frames++;
+    if (type != WIFI_PKT_MGMT || !s_listening) return;
 
     const wifi_promiscuous_pkt_t *pkt = (const wifi_promiscuous_pkt_t *)buf;
     const uint8_t *f = pkt->payload;
@@ -305,17 +314,24 @@ static void on_frame(void *buf, wifi_promiscuous_pkt_type_t type)
 static void hop(void *arg)
 {
     (void)arg;
-    if (!s_running) return;
+    if (!s_listening) return;
     s_hop_at = (uint8_t)((s_hop_at + 1) % (sizeof CHANNELS / sizeof CHANNELS[0]));
-    esp_wifi_set_channel(CHANNELS[s_hop_at], WIFI_SECOND_CHAN_NONE);
+    /* Said once, not per hop: a survey stuck on one channel reports thirteen
+     * channels' worth of nothing, and silently. */
+    static bool complained;
+    const esp_err_t rc = esp_wifi_set_channel(CHANNELS[s_hop_at], WIFI_SECOND_CHAN_NONE);
+    if (rc != ESP_OK && !complained) {
+        complained = true;
+        ESP_LOGE(TAG, "set_channel %u: %d -- the survey is stuck", CHANNELS[s_hop_at], rc);
+    }
 }
 
 bool wifi_sniff_start(void)
 {
-    if (s_running) return true;
+    if (s_started) return true;
 
     memset(s_tab, 0, sizeof s_tab);
-    s_heard = s_dropped = 0;
+    s_heard = s_dropped = s_frames = 0;
 
     /* esp_wifi POSTS EVENTS WHETHER OR NOT ANYONE LISTENS, and without a
      * default loop to post them to, every one fails:
@@ -357,7 +373,7 @@ bool wifi_sniff_start(void)
     if (esp_timer_create(&args, &s_hop) == ESP_OK)
         esp_timer_start_periodic(s_hop, HOP_MS * 1000);
 
-    s_running = true;
+    s_started = s_listening = true;
     ESP_LOGI(TAG, "listening: management frames, %d channels, %d ms each",
              (int)(sizeof CHANNELS / sizeof CHANNELS[0]), HOP_MS);
     return true;
@@ -365,18 +381,38 @@ bool wifi_sniff_start(void)
 
 void wifi_sniff_stop(void)
 {
-    if (!s_running) return;
-    s_running = false;
-    if (s_hop) { esp_timer_stop(s_hop); esp_timer_delete(s_hop); s_hop = NULL; }
-    esp_wifi_set_promiscuous(false);
+    if (!s_started) return;
+    wifi_sniff_listen(false);
+    s_started = false;
+    if (s_hop) { esp_timer_delete(s_hop); s_hop = NULL; }
     esp_wifi_stop();
     esp_wifi_deinit();
 }
 
-bool wifi_sniff_running(void) { return s_running; }
+/* TAKING TURNS. The dedupe table and the counters survive, and so does the hop
+ * index: the sweep continues on the channel it had reached rather than
+ * restarting at channel 1 every turn, which would leave the far end of the
+ * table never visited at all. */
+void wifi_sniff_listen(bool on)
+{
+    if (!s_started || on == s_listening) return;
+    s_listening = on;
+    if (on) {
+        esp_wifi_set_promiscuous(true);
+        esp_wifi_set_channel(CHANNELS[s_hop_at], WIFI_SECOND_CHAN_NONE);
+        if (s_hop) esp_timer_start_periodic(s_hop, HOP_MS * 1000);
+    } else {
+        if (s_hop) esp_timer_stop(s_hop);
+        esp_wifi_set_promiscuous(false);
+    }
+}
 
-void wifi_sniff_counters(uint32_t *heard, uint32_t *dropped)
+bool wifi_sniff_running(void)   { return s_started; }
+bool wifi_sniff_listening(void) { return s_listening; }
+
+void wifi_sniff_counters(uint32_t *heard, uint32_t *dropped, uint32_t *frames)
 {
     if (heard)   *heard   = s_heard;
     if (dropped) *dropped = s_dropped;
+    if (frames)  *frames  = s_frames;
 }

@@ -53,28 +53,117 @@ static void reply(uint8_t op, uint8_t status, const void *extra, size_t n)
 static uint8_t s_mode = RID_LINK_MODE_RID_SCAN;
 static bool    s_mode_set;
 
-static void set_mode(uint8_t mode)
+/* Which ears the P4 asked for. Both until it says otherwise, because a P4 too
+ * old to send the byte wants what this firmware used to do. */
+static uint8_t s_want = RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI;
+
+/* ---------------------------------------------------- one radio, two ears
+ *
+ * THEY CANNOT BOTH HEAR. This firmware started the BLE observer and the Wi-Fi
+ * capture together and called that "both radios, one mode", on the strength of
+ * PHASE5-ANALYSIS §8.1 reading them as views of one stream. They are views of
+ * one stream. They are not simultaneous: there is a single 2.4 GHz path, and
+ * with a BLE scan running the coexistence arbiter hands a promiscuous Wi-Fi
+ * receiver nothing whatsoever.
+ *
+ * Measured on the board, not deduced. With both started: 0 Wi-Fi frames in
+ * 25 s. Cancel the BLE scan and the same firmware sees 20 frames a second and
+ * finds 21 networks; restart it and the frame counter freezes on the spot.
+ * ESP-IDF's own coexistence guide says as much in passing -- with Wi-Fi in
+ * IDLE status "RF module is controlled by Bluetooth module", and promiscuous
+ * capture is never anything but idle, since it never associates.
+ *
+ * So the ears take turns. The slices are what each one needs rather than a
+ * round number: Wi-Fi has thirteen channels to sweep at 260 ms each, and BLE
+ * has to catch a Remote ID broadcast that repeats about once a second. Both
+ * tables outlive a turn by a wide margin -- the P4 ages devices out at 30 s
+ * and networks at 60 s -- so nothing disappears from a screen between turns.
+ */
+#define SLICE_BLE_MS   6000
+#define SLICE_WIFI_MS  4000
+
+static bool     s_ble_turn = true;
+static uint32_t s_turn_at;
+
+static void radios_tick(uint32_t t)
 {
-    if (s_mode_set && mode == s_mode) return;
+    const bool ble  = sniff_running();
+    const bool wifi = wifi_sniff_running();
+    if (!ble && !wifi) return;
+
+    /* ONE EAR IN SERVICE GETS THE WHOLE RADIO. Sharing it with nobody is the
+     * point of the P4 telling us which ears it wants: a device with only
+     * Bluetooth switched on should not spend four seconds in ten listening to
+     * a band nothing will read. */
+    if (!ble || !wifi) {
+        if (ble)  sniff_listen(true);
+        if (wifi) wifi_sniff_listen(true);
+        return;
+    }
+
+    const uint32_t span = s_ble_turn ? SLICE_BLE_MS : SLICE_WIFI_MS;
+    if ((uint32_t)(t - s_turn_at) < span) return;
+    s_turn_at = t;
+    s_ble_turn = !s_ble_turn;
+
+    /* Hand over in this order: the ear losing the radio releases it before the
+     * other asks, so neither is ever waiting on a scan that has not stopped. */
+    if (s_ble_turn) { wifi_sniff_listen(false); sniff_listen(true); }
+    else            { sniff_listen(false);      wifi_sniff_listen(true); }
+}
+
+static void set_mode(uint8_t mode, uint8_t want)
+{
+    if (s_mode_set && mode == s_mode && want == s_want) return;
+    s_want = want;
     link_mark(LINK_REG_STAGE, LINK_STAGE_MODE_SET);
 
     switch (mode) {
     case RID_LINK_MODE_RID_SCAN:
-        /* BOTH RADIOS, ONE MODE. PHASE5-ANALYSIS §8.1: Remote ID, the BLE
-         * scanner and the Wi-Fi survey are views on one stream, not modes
-         * competing for the chip -- so this mode runs both and the P4 decides
-         * what to keep. A Wi-Fi failure does not cancel BLE: half an ear is
-         * better than none, and the status counters say which half. */
-        if (!sniff_start()) { ESP_LOGE(TAG, "the BLE radio would not start"); return; }
-        if (!wifi_sniff_start()) ESP_LOGE(TAG, "the Wi-Fi radio would not start");
+        /* BOTH EARS, ONE MODE -- BY TURNS. PHASE5-ANALYSIS §8.1 has Remote ID,
+         * the BLE scanner and the Wi-Fi survey as views on one stream rather
+         * than modes competing for the chip, and that is right about the
+         * stream and wrong about the clock: §8.1c measured that they cannot
+         * listen at the same instant. So this mode puts both ears in service
+         * and radios_tick() hands the radio between them.
+         *
+         * Only the ears the P4 asked for. An unwanted one is stopped rather
+         * than left in the rotation costing the other four seconds in ten.
+         *
+         * NEITHER EAR CANCELS THE OTHER. This used to `return` when BLE failed
+         * to start, two lines under a comment promising the opposite -- so one
+         * bad start left the Wi-Fi half off AND the mode unrecorded, which
+         * made the next MODE_SET for the same mode a no-op. Half an ear is
+         * better than none, and STATUS says which half. */
+        if (want & RID_LINK_RADIO_BLE) {
+            if (!sniff_start()) ESP_LOGE(TAG, "the BLE radio would not start");
+        } else {
+            sniff_stop();
+        }
+        if (want & RID_LINK_RADIO_WIFI) {
+            if (!wifi_sniff_start()) ESP_LOGE(TAG, "the Wi-Fi radio would not start");
+        } else {
+            wifi_sniff_stop();
+        }
+        /* BLE first, and the clock from here: whichever ears came up, the turn
+         * that has just begun is a whole one. */
+        s_ble_turn = true;
+        s_turn_at  = (uint32_t)(esp_timer_get_time() / 1000);
+        if (sniff_running() && wifi_sniff_running()) wifi_sniff_listen(false);
         break;
     case RID_LINK_MODE_WIFI_STA:
     case RID_LINK_MODE_154:
-        /* Neither exists yet. Stopping the radio and saying so is the honest
+        /* Neither exists yet. Stopping the radios and saying so is the honest
          * answer: silently staying in the mode it was already in would have
-         * the P4 believe a switch it asked for had happened. */
+         * the P4 believe a switch it asked for had happened.
+         *
+         * BOTH radios: this stopped only BLE, so the quiesce coproc_update()
+         * performs before pushing an image left the Wi-Fi capture running and
+         * still filling the send queue -- the very thing the quiesce exists to
+         * prevent. */
         sniff_stop();
-        ESP_LOGW(TAG, "mode %u is not built yet; the radio is off", mode);
+        wifi_sniff_stop();
+        ESP_LOGW(TAG, "mode %u is not built yet; the radios are off", mode);
         break;
     default:
         ESP_LOGW(TAG, "mode %u is not a mode", mode);
@@ -91,10 +180,22 @@ static void send_status(void)
         .mode     = s_mode_set ? s_mode : (uint8_t)RID_LINK_MODE_RID_SCAN,
         .bands    = RID_LINK_BAND_2G4,
         .uptime_s = (uint32_t)(esp_timer_get_time() / 1000000),
+        .per_radio = true,
     };
-    sniff_counters(&st.heard, &st.dropped);
 
-    uint8_t out[RID_LINK_STATUS_LEN];
+    /* BOTH RADIOS, SEPARATELY. This sent the BLE observer's counters alone
+     * while the fields were called `heard` and `dropped`, and there is no
+     * reading of one pair of numbers that says whether the Wi-Fi half is
+     * hearing anything -- BLE's own drop rate in a busy street looks exactly
+     * like a Wi-Fi capture forwarding nothing. That is not a cosmetic gap: it
+     * is what let a Wi-Fi bring-up be called measured on the strength of
+     * numbers no Wi-Fi frame had ever touched. */
+    if (sniff_running())      st.radios |= RID_LINK_RADIO_BLE;
+    if (wifi_sniff_running()) st.radios |= RID_LINK_RADIO_WIFI;
+    sniff_counters(&st.ble_heard, &st.ble_dropped);
+    wifi_sniff_counters(&st.wifi_heard, &st.wifi_dropped, &st.wifi_frames);
+
+    uint8_t out[RID_LINK_STATUS_MAX];
     const size_t n = rid_link_status_encode(&st, out, sizeof out);
     if (n) link_send_queued(RID_LINK_MSG_STATUS, out, n);
 }
@@ -218,6 +319,7 @@ void app_main(void)
             last_status = t;
             send_status();
         }
+        radios_tick(t);
 
         if (n < 0) continue;
         link_mark(LINK_REG_STAGE, LINK_STAGE_GOT_FRAME);
@@ -230,7 +332,13 @@ void app_main(void)
             send_status();
             break;
         case RID_LINK_MSG_MODE_SET:
-            if (n >= 1) set_mode(body[0]);
+            /* The second byte is the ears the P4 wants. A P4 that does not
+             * send one gets both, which is what this firmware did before the
+             * byte existed. */
+            if (n >= 1)
+                set_mode(body[0],
+                         n >= 2 ? body[1]
+                                : (uint8_t)(RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI));
             send_status();
             break;
         case RID_LINK_MSG_REQ:

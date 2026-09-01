@@ -417,7 +417,7 @@ bool coproc_update(const char *path, void (*progress)(int pct))
      * gets an update INTO firmware that does not. The mode is not restored
      * here -- the caller restarts the link and sets it again, which is the only
      * order that works across a reboot into a new image anyway. */
-    coproc_set_mode(RID_LINK_MODE_154);
+    coproc_set_mode(RID_LINK_MODE_154, 0);
     vTaskDelay(pdMS_TO_TICKS(300));
 
     mbedtls_sha256_context sha;
@@ -495,19 +495,23 @@ bool coproc_status(rid_link_status_t *out)
     return true;
 }
 
-bool coproc_set_mode(uint8_t mode)
+bool coproc_set_mode(uint8_t mode, uint8_t radios)
 {
     if (!s_up) return false;
 
     uint8_t body[RID_LINK_BODY_MAX];
     body[0] = mode;
+    /* Which ears to run. The co-processor's two cannot listen at once, so this
+     * is not a hint -- it is the difference between the Wi-Fi survey getting
+     * the whole radio and getting four seconds in ten of it. */
+    body[1] = radios;
     static uint8_t *frame;
     if (!frame) {
         frame = heap_caps_aligned_alloc(DMA_ALIGN, ALIGN_UP(RID_LINK_FRAME_MAX + 4),
                                         MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
         if (!frame) return false;
     }
-    const size_t n = rid_link_frame(RID_LINK_MSG_MODE_SET, s_seq++, body, 1,
+    const size_t n = rid_link_frame(RID_LINK_MSG_MODE_SET, s_seq++, body, 2,
                                     frame, RID_LINK_FRAME_MAX);
     if (n == 0) return false;
     if (essl_send_packet(s_essl, frame, n, 1000) != ESP_OK) return false;
@@ -518,5 +522,9 @@ bool coproc_set_mode(uint8_t mode)
      * for. A radio that refused to start says so here. */
     s_have_status = false;
     for (int i = 0; i < 8 && !s_have_status; i++) pump(500, 200, NO_OP, NULL, NULL, NULL);
+    /* THE MODE, NOT THE EARS. A co-processor whose Wi-Fi would not start has
+     * still entered the mode, and answering false here would have the caller
+     * treat a working BLE half as a dead link. What came up is in the status'
+     * `radios`, for whoever wants to say so on a screen. */
     return s_have_status && s_status.mode == mode;
 }

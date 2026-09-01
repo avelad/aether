@@ -586,6 +586,45 @@ So these are not a fourth and fifth *mode* competing for the radio. They are
 run **with Remote ID active**, at the same time, which is the question that
 prompted this section.
 
+### 8.1c Measured: one stream, yes — but not at the same instant
+
+§8.1 is right that nothing new is received and wrong about *when*. The two ears
+cannot listen together. There is one 2.4 GHz path on the co-processor, and with
+a BLE scan running the coexistence arbiter gives a promiscuous Wi-Fi receiver
+**nothing at all**.
+
+Measured on the board, because the firmware's own counters had never separated
+the two and one pair of numbers cannot tell a deaf radio from a strict filter:
+
+| | Wi-Fi frames handed to the callback | networks found |
+|---|---|---|
+| BLE observer scanning | **0** in 25 s | 0 |
+| same firmware, BLE scan cancelled | ~20 per second | 21 |
+| BLE scan restarted | frame counter freezes on the spot | — |
+
+Halving the BLE scan window changed nothing, so it is not a matter of duty
+cycle: what the arbiter reacts to is that a scan is running at all. ESP-IDF's
+coexistence guide says as much in passing — the time-slice scheme is chosen by
+the *Wi-Fi* status, and in `IDLE` status "RF module is controlled by Bluetooth
+module". Promiscuous capture is never anything but idle, because it never
+associates. The same guide's support table rates Wi-Fi Sniffer RX beside BLE
+Scan as `C1`, "supported but the performance is unstable", which turns out to
+mean this.
+
+So the co-processor **takes turns**: six seconds of BLE, four of Wi-Fi, and the
+tables on both sides outlive a turn by a wide margin (the P4 ages devices out at
+30 s and networks at 60 s), so nothing disappears from a screen between them.
+The dedupe tables and the Wi-Fi hop index survive a handover — a turn that reset
+them would re-forward the whole street twice a period, which is the flood §8.2
+exists to prevent, produced by the sharing that was supposed to be free.
+
+Which ears run at all is the P4's to say, and `RID_LINK_MSG_MODE_SET` carries a
+`RID_LINK_RADIO_*` mask for it. That is what makes the toggles mean something
+physical rather than decorative: Remote ID wants **both** ears, because an
+aircraft broadcasts over BLE *or* over a Wi-Fi Beacon and that is not the user's
+choice to make; Bluetooth alone wants one; Wi-Fi alone wants the other, and gets
+the whole radio rather than four seconds in ten of it.
+
 ### 8.1b Built: the co-processor forwards raw advertisements, it does not extract
 
 ARCHITECTURE §8 has the sniffer "extract the OpenDroneID container bytes and
@@ -607,9 +646,19 @@ the bench: 59 forwarded against 702 discarded in ten seconds.
 ODID over Wi-Fi still arrives as `RID_LINK_MSG_ODID`. A Beacon is not an
 advertisement and there is no second consumer for the rest of it.
 
-### 8.2 What it does cost — and it is not the radio
+### 8.2 What it does cost
 
-Three real costs, none of them contention:
+This section read "and it is not the radio", and listed three costs "none of
+them contention". §8.1c measured the contention: it is real, it is total, and it
+is the first cost, not an absent one.
+
+0. **The radio itself.** The two ears take turns, so each gets a share rather
+   than all of it. Measured: Wi-Fi capture sees about 44% of its solo frame rate
+   on a 40% share, and finds 19–20 networks against 21 with the band to itself.
+   BLE was not measurably worse off. The cost is real and small; the claim that
+   there was none was neither.
+
+Then three more, which are what this section originally had right:
 
 1. **Link bandwidth.** In a busy street the ODID matches are a trickle and the
    raw advertisement rate is a flood. Forwarding everything would swamp
@@ -918,6 +967,14 @@ There is one wrinkle worth designing around rather than discovering:
 So `app_wifi` is available in both modes, and Settings' Wi-Fi page must say
 **why** it cannot connect while Remote ID is active rather than showing a dead
 list. Same class of on-screen honesty as everywhere else in this OS.
+
+The free lunch is not free of the radio — see §8.1c — but it is still lunch: in
+sniffer mode the survey is fed by the same turns Remote ID is already taking
+over Wi-Fi Beacons. What it must NOT be is gated on the Wi-Fi toggle. That
+toggle means the station, and switching Remote ID on switches it off, so gating
+the survey on it made the two mutually exclusive in the one place the hardware
+does not require it: the Wi-Fi app opened (its `needs_radio` accepts either
+radio) and stayed permanently empty.
 
 ### 10.6 Revised answer
 
@@ -1460,6 +1517,15 @@ the only route. §4 already said updates go "only over Wi-Fi or Ethernet".
 **Meshtastic conflicts with nothing.** It is a different chip on a different
 bus, so it runs beside Remote ID or beside Wi-Fi. It does transmit, which is
 the only reason airplane mode turns it off.
+
+**What the Wi-Fi exclusion is about, and what it is not.** "Wi-Fi excludes
+Remote ID" is a statement about the **station** — joining a network for
+internet, which needs esp-hosted and is a different firmware on the C6. It is
+not a statement about *listening* to Wi-Fi. Remote ID's own sniffer reads
+Beacons, so with Remote ID on, the survey and the BLE device list are both
+alive; §8.1c is what they cost. A user who switches Remote ID on and finds the
+Wi-Fi app empty has been told something about esp-hosted that they never
+asked.
 
 **GNSS is a receiver.** Airplane mode is about silencing transmitters, which is
 why iOS and Android both leave GPS running — and why leaving it on is what

@@ -248,6 +248,28 @@ static volatile uint32_t   s_ring_lost;
 static TaskHandle_t        s_link_task;
 static volatile bool       s_link_stop;
 
+/* WHICH EARS THE CO-PROCESSOR SHOULD SPEND ITS RADIO ON.
+ *
+ * Written by the UI task as the toggles change, read by the link task, which
+ * is the only one allowed to block on the bus. One byte, so the tear a
+ * volatile does not prevent cannot produce a value neither side asked for.
+ *
+ * Remote ID wants BOTH: an aircraft broadcasts over BLE or over a Wi-Fi
+ * Beacon, and which one is not the user's choice to make. The other two want
+ * one ear each. */
+static volatile uint8_t    s_want = RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI;
+
+static uint8_t wanted_radios(void)
+{
+    uint8_t m = 0;
+    if (os_radio_on(OS_RADIO_RID))  m |= RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI;
+    if (os_radio_on(OS_RADIO_BT))   m |= RID_LINK_RADIO_BLE;
+    if (os_radio_on(OS_RADIO_WIFI)) m |= RID_LINK_RADIO_WIFI;
+    /* Nothing on means the service should not be running at all, and asking
+     * for no ears would be asking the co-processor to sit powered and deaf. */
+    return m ? m : (uint8_t)(RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI);
+}
+
 static void on_observation(const coproc_obs_t *o)
 {
     const uint32_t head = s_ring_head;
@@ -263,9 +285,21 @@ static void link_task(void *arg)
     /* Blocking, and that is why this is a task: a power cycle and the far
      * chip's own boot are about 1.6 s, and the mode has to be negotiated
      * because the co-processor boots with no radio running. */
-    if (coproc_start() && coproc_set_mode(RID_LINK_MODE_RID_SCAN)) {
+    uint8_t applied = s_want;
+    if (coproc_start() && coproc_set_mode(RID_LINK_MODE_RID_SCAN, applied)) {
         s_source = SCAN_SOURCE_LINK;
-        while (!s_link_stop) coproc_poll(200);
+        while (!s_link_stop) {
+            coproc_poll(200);
+            /* A TOGGLE CHANGED, so the share of the radio has to change with
+             * it -- switching Bluetooth off while Wi-Fi stays on should give
+             * the survey the whole band, not leave it with its four seconds
+             * in ten. Applied here because this is the task that may block:
+             * coproc_set_mode() waits for the co-processor to answer, and the
+             * UI task cannot. */
+            const uint8_t want = s_want;
+            if (want != applied &&
+                coproc_set_mode(RID_LINK_MODE_RID_SCAN, want)) applied = want;
+        }
     } else {
         ESP_LOGE("svc_scan", "the co-processor would not start listening");
         s_source = SCAN_SOURCE_NONE;
@@ -295,6 +329,7 @@ static void link_start(void)
     }
     s_ring_head = s_ring_tail = s_ring_lost = 0;
     s_link_stop = false;
+    s_want = wanted_radios();
     coproc_on_observation(on_observation);
     xTaskCreate(link_task, "coproc_link", 6144, NULL, 4, &s_link_task);
 }
@@ -317,10 +352,13 @@ static void drain_link(uint32_t now_ms)
      * without blocking the UI task to synchronise with a dying worker. */
     if (s_running && !s_link_task && !s_link_stop) link_start();
 
+    /* Cheap, and it is the only thing watching the toggles on behalf of the
+     * radio: the link task blocks on the bus and cannot read NVS on a whim. */
+    s_want = wanted_radios();
+
     if (!s_ring) return;
 
     const bool rid_allowed = os_radio_on(OS_RADIO_RID);
-    const bool wifi_allowed = os_radio_on(OS_RADIO_WIFI);
 
     while (s_ring_tail != s_ring_head) {
         const coproc_obs_t *it = &s_ring[s_ring_tail];
@@ -362,25 +400,36 @@ static void drain_link(uint32_t now_ms)
             }
 
         } else if (it->kind == RID_LINK_MSG_WIFI_OBS) {
-            /* The survey belongs to the Wi-Fi toggle, exactly as the device
-             * list belongs to Bluetooth's. The co-processor hears both on one
-             * radio and does not know which switches are on; this is where
-             * that is decided. */
-            if (wifi_allowed) {
-                const rid_link_wifi_obs_t *o = &it->wifi;
-                char ssid[SCAN_SSID_MAX];
-                const size_t n = o->ssid_len < SCAN_SSID_MAX - 1
-                                     ? o->ssid_len : SCAN_SSID_MAX - 1;
-                memcpy(ssid, o->ssid, n);
-                ssid[n] = '\0';
+            /* NOT GATED ON OS_RADIO_WIFI, and that gate is what made this
+             * whole half invisible.
+             *
+             * OS_RADIO_WIFI means the STATION -- hosted mode, an address, the
+             * internet -- and switching Remote ID on switches it off, because
+             * the C6 cannot run the sniffer and esp-hosted at once. The survey
+             * is not that. It is the sniffer's own output, read off the same
+             * Beacons that carry Remote ID, so gating it on the station's
+             * toggle meant the two could never be on together: Remote ID on
+             * emptied the Wi-Fi app, and the app was still openable because
+             * needs_radio says either radio will do.
+             *
+             * PHASE5-ANALYSIS §10.5 settles which way round it goes -- in
+             * sniffer mode "app_wifi works: yes, this is §8's free lunch" --
+             * and the device list above has always behaved that way. What the
+             * station toggle governs is JOINING, which lives in svc_net and
+             * warns about the trade before it asks for a password. */
+            const rid_link_wifi_obs_t *o = &it->wifi;
+            char ssid[SCAN_SSID_MAX];
+            const size_t n = o->ssid_len < SCAN_SSID_MAX - 1
+                                 ? o->ssid_len : SCAN_SSID_MAX - 1;
+            memcpy(ssid, o->ssid, n);
+            ssid[n] = '\0';
 
-                scan_net_observe(&s_net, o->bssid, o->hidden ? NULL : ssid,
-                                 o->channel,
-                                 o->band == 1 ? SCAN_BAND_2G4 : SCAN_BAND_UNKNOWN,
-                                 o->width_mhz, (scan_sec_t)o->sec,
-                                 (scan_auth_t)o->auth, o->phy, o->rssi,
-                                 0.25f, now_ms);
-            }
+            scan_net_observe(&s_net, o->bssid, o->hidden ? NULL : ssid,
+                             o->channel,
+                             o->band == 1 ? SCAN_BAND_2G4 : SCAN_BAND_UNKNOWN,
+                             o->width_mhz, (scan_sec_t)o->sec,
+                             (scan_auth_t)o->auth, o->phy, o->rssi,
+                             0.25f, now_ms);
 
         } else if (it->kind == RID_LINK_MSG_ODID) {
             /* Remote ID over Wi-Fi. Extracted on the co-processor because a

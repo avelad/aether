@@ -28,6 +28,7 @@
 #include "os_powermenu.h"
 #include "svc_mesh.h"
 #include "svc_tiles.h"
+#include "os_svc.h"
 #include "svc_scan.h"
 #include "svc_calendar.h"
 #include "svc_timer.h"
@@ -126,7 +127,13 @@ static void start_shell(void)
      * aircraft table too, and a map has no business switching a radio on.
      * It is the user's to switch off, so ask before starting it; os_core
      * watches the same flag and starts or stops it when it changes. */
-    if (os_svc_enabled(OS_SVC_RID, OS_SVC_RID_DFLT)) svc_scan_start();
+    /* ANY OF THE THREE, not Remote ID alone. os_core's gates_tick() was fixed
+     * to start the receiver for whichever of the three toggles is on -- they
+     * are three views of one stream -- and this, the boot path, kept asking
+     * only about Remote ID. A device left with Wi-Fi or Bluetooth on and
+     * Remote ID off came back from a reboot with nothing listening until a
+     * toggle was touched. */
+    if (os_radio_any(OS_RADIO_RID | OS_RADIO_WIFI | OS_RADIO_BT)) svc_scan_start();
     /* The LoRa supervisor. It reconciles itself with the mesh radio gate and
      * with airplane mode, so starting it here costs nothing on a device with
      * Meshtastic switched off -- and on one with it switched on, the radio

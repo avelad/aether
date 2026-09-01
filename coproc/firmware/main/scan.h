@@ -12,6 +12,20 @@
  * cannot be known until the controller synchronises. */
 bool sniff_start(void);
 void sniff_stop(void);
+
+/* IN SERVICE, as opposed to holding the radio right now.
+ *
+ * There is one 2.4 GHz radio and two ears, and they cannot both hear: a BLE
+ * scan takes the whole of it and the coexistence arbiter gives a promiscuous
+ * Wi-Fi receiver nothing at all -- measured, 0 frames in 25 s, and 20 frames a
+ * second the instant this scan stopped. So the scheduler in main.c hands the
+ * radio back and forth, and this is the half of that handover. */
+void sniff_listen(bool on);
+bool sniff_listening(void);
+
+/* True while this ear is in service. Deliberately NOT "is it listening this
+ * instant": a bit that flapped twice every ten seconds would tell nobody
+ * whether Bluetooth is working. */
 bool sniff_running(void);
 
 /* Forwarded, and refused by the dedupe and the link's backpressure. Both since

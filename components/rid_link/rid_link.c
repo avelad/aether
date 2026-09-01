@@ -243,26 +243,47 @@ static uint32_t get_u32(const uint8_t *p)
 
 size_t rid_link_status_encode(const rid_link_status_t *st, uint8_t *out, size_t cap)
 {
-    if (st == NULL || out == NULL || cap < RID_LINK_STATUS_LEN) return 0;
+    if (st == NULL || out == NULL || cap < RID_LINK_STATUS_MAX) return 0;
     out[0] = st->chip;
     out[1] = st->mode;
     out[2] = st->bands;
-    out[3] = 0;                       /* reserved; zero so a future field is 0 */
+    /* Byte 3 was the reserved one, zeroed so a future field would read as
+     * absent. This is that field, and an older image's zero says "no radios
+     * declared" — which `per_radio` is what distinguishes from "none up". */
+    out[3] = st->radios;
     put_u32(out + 4,  st->uptime_s);
-    put_u32(out + 8,  st->heard);
-    put_u32(out + 12, st->dropped);
-    return RID_LINK_STATUS_LEN;
+    put_u32(out + 8,  st->ble_heard);
+    put_u32(out + 12, st->ble_dropped);
+    put_u32(out + 16, st->wifi_heard);
+    put_u32(out + 20, st->wifi_dropped);
+    put_u32(out + 24, st->wifi_frames);
+    return RID_LINK_STATUS_MAX;
 }
 
 bool rid_link_status_decode(const uint8_t *in, size_t len, rid_link_status_t *st)
 {
     if (in == NULL || st == NULL || len < RID_LINK_STATUS_LEN) return false;
-    st->chip     = in[0];
-    st->mode     = in[1];
-    st->bands    = in[2];
-    st->uptime_s = get_u32(in + 4);
-    st->heard    = get_u32(in + 8);
-    st->dropped  = get_u32(in + 12);
+    memset(st, 0, sizeof *st);
+    st->chip        = in[0];
+    st->mode        = in[1];
+    st->bands       = in[2];
+    st->uptime_s    = get_u32(in + 4);
+    st->ble_heard   = get_u32(in + 8);
+    st->ble_dropped = get_u32(in + 12);
+
+    /* SHORTER IS AN OLDER CO-PROCESSOR, not a broken one. The two chips are
+     * flashed separately, so a P4 carrying this build meets a C6 that predates
+     * it every time an update is pending — including the update that would fix
+     * it. The short form is read for what it does say and `per_radio` records
+     * that the rest is absent rather than zero. */
+    if (len >= 24) {
+        st->radios       = in[3];
+        st->wifi_heard   = get_u32(in + 16);
+        st->wifi_dropped = get_u32(in + 20);
+        st->per_radio    = true;
+    }
+    if (len >= RID_LINK_STATUS_MAX) st->wifi_frames = get_u32(in + 24);
+
     /* Longer than we know about is FINE and must stay fine: it is a newer
      * co-processor with a field appended, and the version only bumps when a
      * change breaks the fields above. Refusing here would make every additive

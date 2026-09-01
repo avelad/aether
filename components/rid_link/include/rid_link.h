@@ -72,6 +72,11 @@ typedef enum {
 
     /* --- P4 -> C6: what to do ----------------------------------------- */
     RID_LINK_MSG_MODE_GET = 0x20,  /* the boot handshake, PHASE5-ANALYSIS §1.1 */
+    /* One byte of mode, and optionally a second: which ears to run, as a
+     * RID_LINK_RADIO_* mask. The two cannot listen at the same time (see the
+     * note on RID_LINK_RADIO_BLE), so telling the co-processor which ones are
+     * actually wanted is what stops it spending four seconds in ten on a band
+     * nothing is reading. A co-processor that predates the byte gets both. */
     RID_LINK_MSG_MODE_SET = 0x21,
     RID_LINK_MSG_PING     = 0x22,  /* liveness, and the round-trip number */
 
@@ -166,18 +171,60 @@ typedef enum {
 #define RID_LINK_BAND_2G4  0x01
 #define RID_LINK_BAND_5G   0x02
 
+/* Which ears are in service, as opposed to which mode was asked for. RID_SCAN
+ * starts both and a failure in one does not cancel the other, so "the mode is
+ * RID_SCAN" is not the same statement as "Wi-Fi is up".
+ *
+ * IN SERVICE IS NOT THE SAME AS HEARING RIGHT NOW. There is one 2.4 GHz path
+ * on the co-processor and the two ears cannot both use it -- with a BLE scan
+ * running, the coexistence arbiter gives a promiscuous Wi-Fi receiver nothing
+ * at all -- so they take turns, and these bits say which ones are in the
+ * rotation rather than which one holds the radio this instant. A bit that
+ * flapped twice every ten seconds would tell nobody anything.
+ *
+ * The same mask travels the other way in MODE_SET, where it means "these are
+ * the ears I want". */
+#define RID_LINK_RADIO_BLE   0x01
+#define RID_LINK_RADIO_WIFI  0x02
+
+/* 16 is the SHORTEST record accepted, 24 is what this build emits. The two are
+ * different numbers because the chips are flashed separately and a P4 meets a
+ * C6 older than itself every time an update is pending — see the note in
+ * rid_link_status_decode(). */
 #define RID_LINK_STATUS_LEN 16
+#define RID_LINK_STATUS_MAX 28
+
 typedef struct {
     uint8_t  chip;        /* rid_link_chip_t */
     uint8_t  mode;        /* rid_link_mode_t */
     uint8_t  bands;       /* RID_LINK_BAND_* bitmask */
+    uint8_t  radios;      /* RID_LINK_RADIO_* — meaningless unless per_radio */
+
     uint32_t uptime_s;
-    uint32_t heard;       /* observations forwarded since boot */
+
+    /* PER RADIO, because one pair of counters could not tell a working Wi-Fi
+     * half from a missing one. They were the BLE observer's alone while the
+     * field was called `heard`, and reading them as the whole co-processor is
+     * how a Wi-Fi capture that forwarded nothing was reported as measured. */
+    uint32_t ble_heard;
     /* Dropped by the co-processor's own dedupe and rate limit. PHASE5-ANALYSIS
      * §8.2 makes that filtering mandatory — a busy street would swamp the link
      * otherwise — and a filter that never says how much it discarded is
      * indistinguishable from a quiet street. */
-    uint32_t dropped;
+    uint32_t ble_dropped;
+    uint32_t wifi_heard;
+    uint32_t wifi_dropped;
+    /* Frames the promiscuous callback was handed, before any of this
+     * firmware's own filtering. It is the difference between a radio that
+     * hears nothing and a parser that keeps nothing, and without it those two
+     * are the same pair of zeroes -- which is exactly how a Wi-Fi capture that
+     * had never once been handed a frame looked like a quiet band. */
+    uint32_t wifi_frames;
+
+    /* False when the record came from an image that only counted BLE: the
+     * Wi-Fi counters and `radios` are then zero because nobody filled them,
+     * which is not the same as zero because nothing was heard. */
+    bool     per_radio;
 } rid_link_status_t;
 
 /* Both hand-packed little-endian, like the header, and for the same reason: the

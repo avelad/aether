@@ -60,7 +60,18 @@ typedef struct {
 
 static entry_t  s_tab[TABLE_MAX];
 static uint32_t s_heard, s_dropped;
-static bool     s_running;
+
+/* THREE STATES, NOT ONE, because the radio is shared and this ear takes turns.
+ *
+ *   s_port_up    NimBLE is initialised. Once per boot; never torn down.
+ *   s_started    this ear is in service -- it is one of the ones taking turns.
+ *   s_listening  it currently holds the radio.
+ *
+ * The middle one is what STATUS reports: a bit that flapped twice every ten
+ * seconds would say nothing about whether Bluetooth is working. */
+static bool     s_port_up;
+static bool     s_started;
+static bool     s_listening;
 
 static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 
@@ -154,17 +165,21 @@ static void start_disc(void)
      * chip is a receiver by design, not only by configuration. It also costs
      * the scan response, which Remote ID does not use.
      *
-     * Window == interval: listening continuously rather than in bursts. On a
-     * radio doing nothing else there is no reason to leave gaps, and a gap is
-     * where a once-per-second aircraft broadcast goes missing. */
+     * HALF THE TIME, NOT ALL OF IT. This asked for window == interval, under a
+     * comment reasoning that a radio doing nothing else has no reason to leave
+     * gaps. The radio IS doing something else: Wi-Fi capture shares this one
+     * 2.4 GHz path, and a scan that never yields leaves the coexistence
+     * arbiter nothing to give it. A gap is where a once-per-second aircraft
+     * broadcast can go missing, which is why it is a half and not a quarter --
+     * at 1 Hz the second broadcast arrives inside two seconds. */
     const struct ble_gap_ext_disc_params uncoded = {
         .itvl = 0x0060,      /* 60 ms in 0.625 ms units */
-        .window = 0x0060,
+        .window = 0x0030,    /* 30 ms of it: the other half is Wi-Fi's */
         .passive = 1,
     };
     const struct ble_gap_ext_disc_params coded = {
         .itvl = 0x0060,
-        .window = 0x0060,
+        .window = 0x0030,
         .passive = 1,
     };
 
@@ -178,10 +193,10 @@ static void start_disc(void)
                                     &uncoded, &coded, disc_cb, NULL);
     if (rc != 0) {
         ESP_LOGE(TAG, "ble_gap_ext_disc failed: %d", rc);
-        s_running = false;
+        s_listening = false;
         return;
     }
-    s_running = true;
+    s_listening = true;
     link_mark(LINK_REG_STAGE, LINK_STAGE_BLE_DISC);
     ESP_LOGI(TAG, "listening: legacy and coded, passive");
 }
@@ -191,7 +206,10 @@ static void on_sync(void)
     link_mark(LINK_REG_STAGE, LINK_STAGE_BLE_SYNC);
     ESP_LOGI(TAG, "controller synced");
     ble_hs_util_ensure_addr(0);
-    start_disc();
+    /* Only if this ear is still meant to be listening: the controller syncs
+     * asynchronously, and by the time it does the scheduler may already have
+     * handed the radio to Wi-Fi. */
+    if (s_started && s_listening) start_disc();
 }
 
 static void host_task(void *arg)
@@ -203,16 +221,34 @@ static void host_task(void *arg)
 
 bool sniff_start(void)
 {
-    if (s_running) return true;
+    if (s_started) return true;
 
     memset(s_tab, 0, sizeof s_tab);
     s_heard = s_dropped = 0;
+    s_started = s_listening = true;
+
+    /* A SECOND START IS A SCAN, NOT A STACK.
+     *
+     * nimble_port_init() calls esp_bt_controller_init(), which answers
+     * ESP_ERR_INVALID_STATE on a controller that is already up -- so every
+     * start after the first failed, and took the rest of the mode with it:
+     * set_mode() gave up before it reached Wi-Fi and never recorded the mode
+     * it had been asked for. Stopping cancels the scan and leaves the host
+     * task and the controller exactly where they were, so starting again is
+     * one call to the discovery it cancelled. */
+    if (s_port_up) {
+        ESP_LOGI(TAG, "listening again");
+        start_disc();
+        return s_listening;
+    }
 
     ESP_LOGI(TAG, "starting the radio");
     if (nimble_port_init() != ESP_OK) {
         ESP_LOGE(TAG, "nimble_port_init failed");
+        s_started = s_listening = false;
         return false;
     }
+    s_port_up = true;
     link_mark(LINK_REG_STAGE, LINK_STAGE_BLE_PORT);
     ESP_LOGI(TAG, "nimble port up");
     ble_hs_cfg.sync_cb = on_sync;
@@ -220,20 +256,38 @@ bool sniff_start(void)
     link_mark(LINK_REG_STAGE, LINK_STAGE_BLE_TASK);
     ESP_LOGI(TAG, "host task running");
 
-    /* s_running is set by on_sync(), which runs when the controller is up.
-     * Reporting success here is reporting that the stack was asked to start,
-     * which is all this can honestly know yet -- STATUS carries the rest. */
+    /* s_listening becomes real in on_sync(), which runs when the controller is
+     * up. Reporting success here is reporting that the stack was asked to
+     * start, which is all this can honestly know yet -- STATUS carries the
+     * rest. */
     return true;
 }
 
 void sniff_stop(void)
 {
-    if (!s_running) return;
-    ble_gap_disc_cancel();
-    s_running = false;
+    if (!s_started) return;
+    sniff_listen(false);
+    s_started = false;
 }
 
-bool sniff_running(void) { return s_running; }
+/* TAKING TURNS, not stopping. The table and the counters survive: this is
+ * called twice every slicing period, and a dedupe table cleared each time
+ * would re-forward the whole street on every turn -- the flood the table
+ * exists to prevent, produced by the sharing that was meant to be free. */
+void sniff_listen(bool on)
+{
+    if (on) {
+        if (!s_started || s_listening) return;
+        start_disc();
+    } else {
+        if (!s_listening) return;
+        ble_gap_disc_cancel();
+        s_listening = false;
+    }
+}
+
+bool sniff_running(void)   { return s_started; }
+bool sniff_listening(void) { return s_listening; }
 
 void sniff_counters(uint32_t *heard, uint32_t *dropped)
 {
