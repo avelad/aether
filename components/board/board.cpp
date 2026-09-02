@@ -130,7 +130,14 @@ extern "C" esp_err_t board_init(void)
      * there. */
     s_info.has_mic = d.IsEs8311Ready();
 #if BOARD_IS_BASE
-    s_info.has_keyboard = d.keyboard_connected();
+    /* THE KEY MATRIX IS THE KEYBOARD. The driver used to publish a
+     * keyboard_connected() flag that was the AND of every part on the
+     * expansion board -- the matrix controller, its backlight, and the CC1101
+     * and nRF24 radios that happen to share it -- so a sub-radio that failed to
+     * init reported no keyboard on a board whose keys all worked. The flag is
+     * gone as of lilygo_device_driver 3193bab; asking the TCA8418 is both what
+     * replaces it and what it should have been. */
+    s_info.has_keyboard = d.IsTca8418Ready();
 #else
     s_info.has_keyboard = false;  /* no keyboard accessory on AIR */
 #endif
@@ -144,12 +151,12 @@ extern "C" esp_err_t board_init(void)
     } PARTS[] = {
         {"touch",     &Driver::IsTouchReady,             false},
         /* THE AMOLED HAS NO BACKLIGHT: it is the light source, and its
-         * brightness is a DCS command. Asking IsHi8561BacklightReady() on one
+         * brightness is a DCS command. Asking IsPt4103Ready() on one
          * is asking whether a part that does not exist came up, and the answer
          * is always no -- which is exactly what the first boot on real hardware
          * printed, and what Settings would have shown as a red fault row on a
          * perfectly healthy device. */
-        {"backlight", &Driver::IsHi8561BacklightReady,   true},
+        {"backlight", &Driver::IsPt4103Ready,            true},
         {"gauge",     &Driver::IsBq27220Ready,           false},
         {"expander",  &Driver::IsXl9535Ready,           false},
         {"regulator", &Driver::IsSgm38121Ready,         false},
@@ -217,8 +224,8 @@ extern "C" esp_err_t board_set_brightness(uint8_t percent)
      * Both panels answer SetBrightness by writing DCS WRDISBV (0x51), which on
      * an AMOLED sets emission and on a TFT asks the panel to dim a backlight it
      * does not drive. The HI8561's light comes from an LED string on a separate
-     * PWM -- `hi8561_backlight` -- which this code was leaving wherever the
-     * boot fade put it: 100 %.
+     * PWM -- the PT4103 driver, `chip().pt4103` -- which this code was leaving
+     * wherever the boot fade put it: 100 %.
      *
      * LILYGO's own reference application drives this panel through that PWM and
      * not through the panel command, which is the evidence that decided it.
@@ -231,7 +238,7 @@ extern "C" esp_err_t board_set_brightness(uint8_t percent)
      * The 10 % floor is theirs too, and it is a safety rather than a taste: a
      * backlight at 1 % on this panel is a screen you cannot read to find the
      * slider you just moved. */
-    if (d.chip().hi8561_backlight) {
+    if (d.chip().pt4103) {
         static constexpr uint32_t kScale = 1000;
         static constexpr uint32_t kFloorPercent = 10;
 
@@ -242,7 +249,7 @@ extern "C" esp_err_t board_set_brightness(uint8_t percent)
         duty.scale = kScale;
         /* value = p^2 * scale / 100^2, rounded rather than truncated. */
         duty.value = (p * p * kScale + (100u * 100u) / 2) / (100u * 100u);
-        d.chip().hi8561_backlight->SetDuty(duty);
+        d.chip().pt4103->SetDuty(duty);
         return ESP_OK;
     }
     return ESP_ERR_INVALID_STATE;
@@ -523,7 +530,7 @@ extern "C" void board_backlight_on(void)
         return;
     }
 #endif
-    if (d.chip().hi8561_backlight) {
+    if (d.chip().pt4103) {
         /* The LEDC wrapper was redesigned (cpp_bus_driver e1255cc): duty is now
          * a value/scale ratio rather than a 0..100 integer, and the fade says
          * whether it blocks. kNoWait, because this runs on the UI task during
@@ -532,7 +539,7 @@ extern "C" void board_backlight_on(void)
         cpp_bus_driver::Pwm::DutyCycle full;
         full.value = 100;
         full.scale = 100;
-        d.chip().hi8561_backlight->FadeTo(
+        d.chip().pt4103->FadeTo(
             full, 500, cpp_bus_driver::Pwm::FadeMode::kNoWait);
     }
 }
@@ -1436,8 +1443,14 @@ extern "C" bool board_gps_available(void)
 #endif
 }
 
-/* VCTL high is internal, low is external -- see board.h. The driver's own init
- * writes it high, which is the safe state and the one this agrees with. */
+/* THE DRIVER OWNS THE POLARITY NOW.
+ *
+ * This wrote the SKY13453's VCTL pin through the expander directly, with a
+ * comment recording which level meant which antenna -- a fact read off the
+ * schematic and kept in our own file, where nothing would correct it if the
+ * board changed. lilygo_device_driver 882470e added SetSky13453RfSwitch(), so
+ * the mapping is now the driver's statement rather than our note. It agrees
+ * with what we had, which is the pleasant way to find that out. */
 #if BOARD_IS_BASE
 static board_lora_ant_t s_ant = BOARD_ANT_INTERNAL;
 #endif
@@ -1445,11 +1458,10 @@ static board_lora_ant_t s_ant = BOARD_ANT_INTERNAL;
 extern "C" bool board_lora_set_antenna(board_lora_ant_t which)
 {
 #if BOARD_IS_BASE
-    namespace xg = lilygo_device_driver::t_display_p4::gpio::xl9535;
     auto &d = Driver::GetInstance();
-    if (!d.chip().xl9535) return false;
-    const bool ok = d.chip().xl9535->GpioWrite(xg::kSky13453Vctl,
-                                               which == BOARD_ANT_EXTERNAL ? 0 : 1);
+    const bool ok = d.SetSky13453RfSwitch(
+        which == BOARD_ANT_EXTERNAL ? Driver::Sky13453RfSwitch::kExternalAntenna
+                                    : Driver::Sky13453RfSwitch::kInternalAntenna);
     if (ok) s_ant = which;
     ESP_LOGI(TAG, "LoRa antenna: %s%s",
              which == BOARD_ANT_EXTERNAL ? "external (MMCX)" : "internal (on-board)",
@@ -2320,9 +2332,15 @@ extern "C" size_t board_lora_receive(uint8_t *buf, size_t cap,
             if (r.ReadPacket(buf, cap, n, &m) && n > 0) {
                 out = n;
                 if (info) {
-                    info->rssi_dbm = m.rssi_dbm;
-                    info->snr_db = (float)m.snr_db;
-                    info->signal_rssi_dbm = m.signal_rssi_dbm;
+                    /* QUARTERS, as of usp_cpp_bus_driver c3f1261 -- the driver
+                     * stopped rounding these to whole units, which is what the
+                     * part actually reports. The two integers round here
+                     * because that is what the field is; the SNR is a float and
+                     * keeps the quarter dB, which is the one that matters at
+                     * the edge of a link. */
+                    info->rssi_dbm = m.rssi_quarter_dbm / 4;
+                    info->snr_db = (float)m.snr_quarter_db / 4.0f;
+                    info->signal_rssi_dbm = m.signal_rssi_quarter_dbm / 4;
                 }
             }
         }

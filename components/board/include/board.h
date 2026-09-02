@@ -198,6 +198,12 @@ bool   board_gps_available(void);
  *   VCTL high -> internal, on-board
  *   VCTL low  -> external socket
  *
+ * That mapping was read off the schematic and written down here while nothing
+ * else stated it. lilygo_device_driver 882470e now does, as
+ * SetSky13453RfSwitch(), and agrees -- so board.cpp calls it instead of poking
+ * the expander pin, and the two lines above are a description rather than the
+ * only copy.
+ *
  * The driver writes it HIGH once at init and never touches it again, so every
  * build so far has listened on the on-board antenna whatever was screwed to the
  * socket.
