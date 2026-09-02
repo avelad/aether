@@ -14,7 +14,13 @@
  * outcome is chosen by AETHER_WIFI_RESULT, which makes every one of those
  * screens reachable in a single command and testable in the smoke run.
  *
- *   ok | bad_password | not_found | no_address | captive | coproc
+ *   ok | bad_password | not_found | no_address | captive | coproc | none
+ *
+ * `none` installs no backend at all, which is what the BOARD looks like today:
+ * the co-processor hears networks and has no station mode to join one with, so
+ * the Join button is disabled and the screen has to say why. That state was
+ * unreachable here -- the stub always installed itself -- so the one message
+ * only the hardware could show was the one nobody could look at.
  *
  * There is no `wpa3` outcome: both chips do WPA3-Personal with SAE enabled by
  * default, so refusing one would be simulating a limitation we do not have.
@@ -147,7 +153,11 @@ static const net_wifi_ops_t SIM_WIFI = {
 
 void sim_wifi_install(void)
 {
-    svc_net_set_wifi_ops(&SIM_WIFI);
     const char *r = getenv("AETHER_WIFI_RESULT");
+    if (r && strcmp(r, "none") == 0) {
+        printf("I sim: no wifi backend (AETHER_WIFI_RESULT=none) -- as on the board\n");
+        return;
+    }
+    svc_net_set_wifi_ops(&SIM_WIFI);
     printf("I sim: wifi backend installed (AETHER_WIFI_RESULT=%s)\n", r ? r : "ok");
 }
