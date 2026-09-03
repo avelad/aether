@@ -91,8 +91,17 @@ static long today_number(void)
 
 /* --- the store ------------------------------------------------------------ */
 
+/* Bumped wherever the events change. Every mutation goes through save(), and
+ * every wholesale replacement through load() or the birthday rebuild, so those
+ * three are the whole of it -- there is no path that edits an event and does
+ * not end in one of them. See svc_calendar_revision(). */
+static uint32_t s_revision;
+
+uint32_t svc_calendar_revision(void) { return s_revision; }
+
 static void load(void)
 {
+    s_revision++;
     s_count = 0;
     s_unreadable = false;
     if (!s_ev || !os_store_ready()) return;
@@ -116,6 +125,10 @@ bool svc_calendar_unreadable(void) { return s_unreadable; }
 
 static svc_cal_err_t save(void)
 {
+    /* Before the early returns: the events in memory have already changed by
+     * the time anything asks to write them, and a screen showing them is stale
+     * whether or not the write succeeds. */
+    s_revision++;
     if (!os_store_ready()) return SVC_CAL_FAILED;
     /* Never over a file we could not read. Overwriting what we failed to
      * understand is exactly how a calendar disappears without anybody
@@ -213,6 +226,7 @@ bool svc_calendar_any_on(int year, int month, int day)
 
 void svc_calendar_refresh_birthdays(void)
 {
+    s_revision++;
     s_nbday = 0;
     if (!s_bday || !os_store_ready()) return;
 

@@ -84,10 +84,21 @@ static lv_obj_t *make_view_root(bool opaque)
     return root;
 }
 
+static void set_text_if_changed(lv_obj_t *l, const char *txt);
+
 static void update_navbar(void)
 {
     if (s_depth <= 0) return;
-    lv_label_set_text(s_title, s_stack[s_depth - 1].title);
+    /* THE APP'S OWN NAME IS NOT NEWS. You just tapped its tile and its screen
+     * is in front of you; repeating it across the top spends the one line the
+     * status bar has on the only thing already obvious.
+     *
+     * A pushed VIEW still names itself -- a contact, a network, a month -- and
+     * that is different: it says where inside the app you are, which nothing
+     * else on screen does. So the bar is empty at the root and useful below
+     * it. No app changed for this: the name is only read here, and every app
+     * still supplies one for its tile on Home. */
+    set_text_if_changed(s_title, s_depth > 1 ? s_stack[s_depth - 1].title : "");
     bool home = (s_depth == 1 && s_current != NULL &&
                  strcmp(s_current->id, "launcher") == 0);
     if (home) lv_obj_add_flag(s_back, LV_OBJ_FLAG_HIDDEN);
@@ -510,17 +521,35 @@ static void scan_tick(void)
     }
 }
 
+/* SETTING A LABEL INVALIDATES IT, WHETHER OR NOT THE TEXT CHANGED.
+ *
+ * lv_label_set_text() frees the old string, copies the new one and marks the
+ * area dirty; it never compares. So a once-a-second tick that writes the same
+ * "14:00" and the same "97%" redraws both every second for fifty-nine of every
+ * sixty. Measured on the board: the clock and the battery were two of the five
+ * rectangles being flushed every second on a screen where nothing was moving.
+ *
+ * Nobody would write it this way deliberately -- it is what you get when the
+ * tick is the only place the value is known. */
+static void set_text_if_changed(lv_obj_t *l, const char *txt)
+{
+    if (!l) return;
+    const char *cur = lv_label_get_text(l);
+    if (cur && strcmp(cur, txt) == 0) return;
+    lv_label_set_text(l, txt);
+}
+
 static void status_tick(lv_timer_t *t)
 {
     (void)t;
     char b[16];
     os_time_clock(b, sizeof(b));
-    lv_label_set_text(s_time, b);
+    set_text_if_changed(s_time, b);
 
     board_battery_t bat;
     if (board_battery_read(&bat) && bat.present) {
         snprintf(b, sizeof(b), "%d%%", bat.percent);
-        lv_label_set_text(s_batt, b);
+        set_text_if_changed(s_batt, b);
 
         /* AN ICON AND A COLOUR, NOT FIVE GLYPHS.
          *
@@ -536,8 +565,14 @@ static void status_tick(lv_timer_t *t)
         if (bat.external)        col = 0x58a6ff;       /* on a cable  */
         else if (bat.percent < 15) col = 0xe5484d;     /* find a cable */
         else if (bat.percent < 35) col = 0xd29922;
+        /* The colour too: setting a style invalidates as readily as setting
+         * text, and this one changes about four times in a discharge. */
+        static uint32_t shown_col = 0xFFFFFFFF;
         if (s_batt_icon) {
-            lv_obj_set_style_text_color(s_batt_icon, lv_color_hex(col), LV_PART_MAIN);
+            if (col != shown_col) {
+                lv_obj_set_style_text_color(s_batt_icon, lv_color_hex(col), LV_PART_MAIN);
+                shown_col = col;
+            }
             lv_obj_remove_flag(s_batt_icon, LV_OBJ_FLAG_HIDDEN);
         }
         /* Record when it reaches full (for Settings "last charged"), on the
@@ -556,7 +591,7 @@ static void status_tick(lv_timer_t *t)
     } else {
         /* No gauge: say nothing rather than draw a full battery that is a
          * guess. */
-        lv_label_set_text(s_batt, "");
+        set_text_if_changed(s_batt, "");
         if (s_batt_icon) lv_obj_add_flag(s_batt_icon, LV_OBJ_FLAG_HIDDEN);
     }
 

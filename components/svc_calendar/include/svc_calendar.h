@@ -19,6 +19,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <stddef.h>
 
 #include "ical.h"
@@ -59,6 +60,20 @@ svc_cal_err_t svc_calendar_remove(const char *uid);
 /* Was the file unreadable at load? While this is true nothing is saved over
  * it, and the app says so rather than showing an empty calendar. */
 bool svc_calendar_unreadable(void);
+
+/* WHAT THE STORE LOOKED LIKE LAST TIME YOU ASKED.
+ *
+ * A number that changes whenever the events do -- added, edited, removed,
+ * imported, pruned, or reloaded from the file. It says nothing about WHAT
+ * changed and does not need to: the one question a screen has when it comes
+ * back to the front is "is what I drew still true", and comparing two integers
+ * answers it.
+ *
+ * The calendar rebuilt itself on every resume for want of this, and its year
+ * view is over four hundred objects and twelve grid layouts -- a third of a
+ * second of frozen interface each time a detail screen closed over it, whether
+ * or not anything had been touched. */
+uint32_t svc_calendar_revision(void);
 
 /* --- what is on a day ---
  * Fills `out` with the events on that date, occurrences expanded, sorted by

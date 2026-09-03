@@ -66,6 +66,8 @@ static int  s_win_y[WINDOW_MAX], s_win_m[WINDOW_MAX];
 static int  s_win_n;
 static bool s_busy;                  /* re-entrancy guard for the scroll fixups */
 static bool s_was_landscape;
+/* The calendar as it was when this screen was last drawn. */
+static uint32_t s_seen_rev;
 
 static const int32_t COL7[] = {
     LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1),
@@ -135,11 +137,25 @@ static lv_obj_t *plain(lv_obj_t *parent)
     return o;
 }
 
+/* STRETCHED TO THE COLUMN, WITH THE TEXT CENTRED INSIDE IT -- not a label
+ * sized to its own text and centred in the column.
+ *
+ * The two look identical until the text is wider than the column, and in the
+ * year view it is: three months across the panel leave each mini-month 176 px,
+ * so a column is 25 px, and a centred label that wants 26 hangs a pixel over
+ * each side. The last column hangs over the edge of the month box, which clips
+ * it -- every date in the seventh column was sliced down its middle, on the
+ * device and in the simulator alike.
+ *
+ * Stretching makes the label exactly the column, so there is nothing to hang
+ * over: text that does not fit is centred and trimmed symmetrically instead of
+ * losing one side. */
 static lv_obj_t *day_cell(lv_obj_t *grid, int col, int row, const char *txt)
 {
     lv_obj_t *l = lv_label_create(grid);
     lv_label_set_text(l, txt);
-    lv_obj_set_grid_cell(l, LV_GRID_ALIGN_CENTER, col, 1, LV_GRID_ALIGN_CENTER, row, 1);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_grid_cell(l, LV_GRID_ALIGN_STRETCH, col, 1, LV_GRID_ALIGN_CENTER, row, 1);
     return l;
 }
 
@@ -258,10 +274,35 @@ static void mini_month(lv_obj_t *parent, int y, int m, int week_start)
     lv_obj_t *name = lv_label_create(box);
     lv_label_set_text(name, os_time_month_name(m));
     lv_obj_set_style_text_color(name, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_set_style_text_font(name, &aether_font_20, LV_PART_MAIN);
 
+    /* THE CELL IS 25 PX WIDE AND THE BODY FONT IS NOT.
+     *
+     * Three months across a 568 px panel leaves each mini-month 176 px, so a
+     * seven-column grid gives 25 px a day. At the inherited body size a
+     * two-digit number is about 29 px: every date from the tenth onward ran
+     * into its neighbour, and the last column of December was sliced off by
+     * the edge of the screen. The arithmetic was always going to do that; it
+     * only became visible on a panel.
+     *
+     * Caption size fits with room to spare, and a year at a glance is not
+     * prose -- nobody reads these, they look for one. */
     lv_obj_t *g = plain(box);
     lv_obj_set_width(g, LV_PCT(100));
     lv_obj_set_flex_grow(g, 1);
+    lv_obj_set_style_text_font(g, &aether_font_16, LV_PART_MAIN);
+    /* NO GAPS BETWEEN THE COLUMNS, which is where the width had gone.
+     *
+     * The grid is 177 px and holds seven days, so a column should be 25. It
+     * was 16: the theme's default padding put ten pixels between every pair,
+     * six gaps, sixty pixels of a hundred and seventy-seven spent on air. A
+     * two-digit date at caption size needs 18, so every one of them was wider
+     * than its column -- centred, they hung over both sides, and the seventh
+     * was clipped by the edge of the month.
+     *
+     * Measured rather than guessed: box=179 grid=177 label=16, "30"=18 px. */
+    lv_obj_set_style_pad_column(g, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(g, 0, LV_PART_MAIN);
     lv_obj_set_grid_dsc_array(g, COL7, ROW6);
     lv_obj_set_layout(g, LV_LAYOUT_GRID);
 
@@ -275,6 +316,7 @@ static void mini_month(lv_obj_t *parent, int y, int m, int week_start)
         snprintf(t, sizeof t, "%d", d);
         lv_obj_t *c = day_cell(g, idx % 7, idx / 7, t);
         lv_obj_set_style_text_color(c, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
+        lv_obj_set_style_text_font(c, &aether_font_16, LV_PART_MAIN);
         if (y == s_today_y && m == s_today_m && d == s_today_d)
             mark_cell(c, 0xe5484d, 0xffffff, 2);
     }
@@ -1101,8 +1143,15 @@ static void on_resume(void)
 {
     /* os_view_pop() reveals the root exactly as it was left, so an event just
      * added would have no dot and the panel would still show the old list.
-     * Rebuilding costs a scroll position and buys a screen that is true. */
-    if (s_root) build();
+     * Rebuilding costs a scroll position and buys a screen that is true.
+     *
+     * ONLY WHEN SOMETHING CHANGED, THOUGH. This rebuilt unconditionally, and
+     * the year view is twelve grid layouts and four hundred objects: a third of
+     * a second of frozen interface every time a detail screen closed over it,
+     * almost always to redraw exactly what was already there. The service
+     * counts its own changes now, which is the one thing this could not tell
+     * for itself. */
+    if (s_root && svc_calendar_revision() != s_seen_rev) build();
 }
 
 static void go_up(lv_event_t *ev)
@@ -1187,6 +1236,8 @@ static lv_obj_t *icon_button(lv_obj_t *parent, const char *sym, lv_event_cb_t cb
 
 static void build(void)
 {
+    /* Whatever prompted it, this frame is the calendar as it is now. */
+    s_seen_rev = svc_calendar_revision();
     if (!s_root) return;
     lv_obj_clean(s_root);
     s_scroller = NULL;
