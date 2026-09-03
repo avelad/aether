@@ -180,11 +180,61 @@ static bool png_decode_rgb565(const uint8_t *raw, size_t len, uint8_t **out,
     return true;
 }
 
+/* --- tiles the card does NOT have ---------------------------------------
+ *
+ * A MISS COSTS MORE THAN A HIT, AND IT WAS PAID ON EVERY FRAME.
+ *
+ * The LRU above only remembers tiles that loaded. A tile the card does not
+ * have was looked for again on every redraw -- two failed fopen()s, .jpg then
+ * .png -- and draw() runs on the one-second tick AND on every touch event of a
+ * pan. With a screenful of eighteen tiles mostly missing that is some seventy
+ * failed opens a second, on the LVGL task, against a FAT filesystem.
+ *
+ * A failed open is the expensive kind. FatFs walks five directory levels and
+ * then, to prove the name is absent, reads the whole directory -- so the more
+ * tiles you have at that zoom, the SLOWER the missing one fails. Which is
+ * exactly the report: panning is worst where the card has neighbouring tiles
+ * but not this one.
+ *
+ * Direct-mapped and stamped with an epoch, so forgetting the lot is one
+ * increment: a collision costs one extra look at the card, and there is
+ * nothing here worth a chain. */
+#define MISS_SLOTS 512
+
+typedef struct { int32_t z, x, y; uint32_t epoch; } miss_t;
+static miss_t   s_miss[MISS_SLOTS];
+static uint32_t s_miss_epoch = 1;
+
+static uint32_t miss_slot(int z, int x, int y)
+{
+    uint32_t h = (uint32_t)z * 2654435761u ^ (uint32_t)x * 2246822519u
+               ^ (uint32_t)y * 3266489917u;
+    h ^= h >> 15;
+    return h % MISS_SLOTS;
+}
+
+static bool miss_known(int z, int x, int y)
+{
+    const miss_t *m = &s_miss[miss_slot(z, x, y)];
+    return m->epoch == s_miss_epoch && m->z == z && m->x == x && m->y == y;
+}
+
+static void miss_record(int z, int x, int y)
+{
+    miss_t *m = &s_miss[miss_slot(z, x, y)];
+    m->z = z; m->x = x; m->y = y; m->epoch = s_miss_epoch;
+}
+
+/* Everything not on the card a moment ago might be now: a download landed, the
+ * style changed, or a card was put in. Cheaper than reasoning about which. */
+static void miss_forget_all(void) { s_miss_epoch++; }
+
 /* Load and decode one tile, or NULL when the card has no such tile. */
 static tile_t *tile_get(int z, int x, int y)
 {
     tile_t *hit = cache_find(z, x, y);
     if (hit) return hit;
+    if (miss_known(z, x, y)) return NULL;
 
     /* JPEG first — it is the format the hardware decoder eats and the only one
      * the downloader will write. PNG is the fallback for a hand-filled card. */
@@ -203,7 +253,7 @@ static tile_t *tile_get(int z, int x, int y)
          * card and no network shows nothing at all; z0 is the only level where
          * a single tile is the whole planet. A cached copy on the card wins,
          * since it may come from a different style. */
-        if (z != 0 || x != 0 || y != 0) return NULL;
+        if (z != 0 || x != 0 || y != 0) { miss_record(z, x, y); return NULL; }
 
         uint8_t *px = NULL;
         size_t px_len = 0;
@@ -224,10 +274,16 @@ static tile_t *tile_get(int z, int x, int y)
     fseek(f, 0, SEEK_END);
     long len = ftell(f);
     fseek(f, 0, SEEK_SET);
-    if (len <= 0 || len > 512 * 1024) { fclose(f); return NULL; }
+    /* A FILE THAT IS THERE AND UNUSABLE IS WORSE THAN ONE THAT IS ABSENT, so
+     * these count as misses too. Re-reading and re-decoding a truncated tile on
+     * every frame costs more than the failed opens this exists to stop. */
+    if (len <= 0 || len > 512 * 1024) { fclose(f); miss_record(z, x, y); return NULL; }
 
     uint8_t *raw = heap_caps_malloc((size_t)len, MALLOC_CAP_SPIRAM);
     if (!raw) raw = malloc((size_t)len);
+    /* Out of memory is NOT a miss: the tile is on the card and the next frame
+     * may well have room. Recording it would hide a good tile until something
+     * else invalidated the epoch. */
     if (!raw) { fclose(f); return NULL; }
     size_t got = fread(raw, 1, (size_t)len, f);
     fclose(f);
@@ -239,8 +295,8 @@ static tile_t *tile_get(int z, int x, int y)
               (is_png ? png_decode_rgb565(raw, got, &px, &px_len, &w, &h)
                       : board_jpeg_decode_rgb565(raw, got, &px, &px_len, &w, &h));
     free(raw);
-    if (!ok) return NULL;
-    if (w != TILE_PX || h != TILE_PX) { free(px); return NULL; }
+    if (!ok) { miss_record(z, x, y); return NULL; }
+    if (w != TILE_PX || h != TILE_PX) { free(px); miss_record(z, x, y); return NULL; }
 
     tile_t *slot = cache_slot();
     slot->z = z; slot->x = x; slot->y = y;
@@ -258,6 +314,7 @@ static void cache_clear(void)
         s_cache[i].pixels = NULL;
         s_cache[i].valid = false;
     }
+    miss_forget_all();
 }
 
 /* --- view state --- */
@@ -407,6 +464,9 @@ static void pick_cached_zoom(void)
 
 static void check_tiles_present(void)
 {
+    char was[sizeof s_source];
+    strlcpy(was, s_source, sizeof was);
+
     /* The download service owns the source name; follow it so cached and
      * freshly fetched tiles land in the same tree. */
     if (svc_tiles_source() && svc_tiles_source()[0])
@@ -427,6 +487,10 @@ static void check_tiles_present(void)
         }
     }
     closedir(d);
+
+    /* A different style is a different tree, so what was absent under the old
+     * name says nothing about the new one. */
+    if (strcmp(was, s_source) != 0) miss_forget_all();
 
     /* Only when the card is all there is. With downloads on, z14 is a
      * reasonable place to start and the missing tiles will arrive; with them
@@ -1139,10 +1203,13 @@ static void tick(lv_timer_t *t)
     svc_scan_poll(lv_tick_get());
 
     (void)t;
+    /* A DOWNLOAD LANDED, so what was absent may not be. This flag was computed
+     * and thrown away; it is exactly the signal the miss table needs, and
+     * without it a tile fetched while the map is open would never be looked
+     * for again. */
     uint32_t gen = svc_tiles_generation();
-    bool arrived = (gen != s_seen_gen);
+    if (gen != s_seen_gen) miss_forget_all();
     s_seen_gen = gen;
-    (void)arrived;
     gnss_state_t st;
     svc_gnss_state(&st);
     /* Appears with the first fix and stays: a receiver that loses lock still
