@@ -53,6 +53,29 @@ scan_source_t svc_scan_source(void);
  * is the difference between "the device cannot know we are here" and "it can",
  * and it is what §11.8 warns about. Passive is the default and Remote ID's
  * guarantee depends on it staying that way. */
+/* --- lending the co-processor link ---------------------------------------
+ *
+ * ONE TASK DRIVES THE LINK, AND IT IS THIS SERVICE'S. The receiver holds it
+ * open for as long as any radio toggle is on, so anything else that wants to
+ * talk to the co-processor -- Settings' update screen is the only one -- has to
+ * be given it rather than take it.
+ *
+ * Taking it was what happened, and it does not work: two tasks pumping one
+ * link means a reply is consumed by whichever pumps first, so a version request
+ * times out and the screen says the chip is absent while it is plainly running.
+ * Tearing the bus down under the other task is worse -- that is a crash, and it
+ * arrived on the second visit to the screen.
+ *
+ * The link is left UP across the handover, so the borrower does not pay another
+ * power cycle and neither does the receiver when it comes back.
+ *
+ * Blocks until the receiver has let go, so call it from a worker: the wait is a
+ * poll interval, up to a couple of hundred milliseconds, and that is not
+ * something the UI task may spend.
+ */
+bool svc_scan_link_borrow(uint32_t timeout_ms);
+void svc_scan_link_return(void);
+
 void svc_scan_set_active(bool active);
 bool svc_scan_active(void);
 

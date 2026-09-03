@@ -247,6 +247,9 @@ static volatile uint32_t   s_ring_tail;   /* svc_scan_poll reads */
 static volatile uint32_t   s_ring_lost;
 static TaskHandle_t        s_link_task;
 static volatile bool       s_link_stop;
+/* Someone else is using the link. Distinct from a stop: the task stands down
+ * but the bus stays up, so the handover costs neither side a power cycle. */
+static volatile bool       s_link_yield;
 
 /* WHICH EARS THE CO-PROCESSOR SHOULD SPEND ITS RADIO ON.
  *
@@ -288,7 +291,7 @@ static void link_task(void *arg)
     uint8_t applied = s_want;
     if (coproc_start() && coproc_set_mode(RID_LINK_MODE_RID_SCAN, applied)) {
         s_source = SCAN_SOURCE_LINK;
-        while (!s_link_stop) {
+        while (!s_link_stop && !s_link_yield) {
             coproc_poll(200);
             /* A TOGGLE CHANGED, so the share of the radio has to change with
              * it -- switching Bluetooth off while Wi-Fi stays on should give
@@ -304,9 +307,28 @@ static void link_task(void *arg)
         ESP_LOGE("svc_scan", "the co-processor would not start listening");
         s_source = SCAN_SOURCE_NONE;
     }
-    coproc_stop();
+    /* Not when yielding: the borrower is about to use this link, and pulling
+     * the bus out from under it is the whole reason this exists. */
+    if (!s_link_yield) coproc_stop();
     s_link_task = NULL;
     vTaskDelete(NULL);
+}
+
+bool svc_scan_link_borrow(uint32_t timeout_ms)
+{
+    s_link_yield = true;
+    for (uint32_t waited = 0; s_link_task && waited < timeout_ms; waited += 20)
+        vTaskDelay(pdMS_TO_TICKS(20));
+    if (s_link_task) { s_link_yield = false; return false; }   /* it did not let go */
+    coproc_on_observation(NULL);      /* the ring's writer has stopped */
+    return true;
+}
+
+void svc_scan_link_return(void)
+{
+    /* drain_link() re-arms on its next tick, which is within the second, and
+     * link_task() finds the bus already up. */
+    s_link_yield = false;
 }
 
 static void link_start(void)
@@ -329,6 +351,7 @@ static void link_start(void)
     }
     s_ring_head = s_ring_tail = s_ring_lost = 0;
     s_link_stop = false;
+    s_link_yield = false;
     s_want = wanted_radios();
     coproc_on_observation(on_observation);
     xTaskCreate(link_task, "coproc_link", 6144, NULL, 4, &s_link_task);
@@ -350,7 +373,7 @@ static void drain_link(uint32_t now_ms)
     /* The receiver should be running whenever the service is. It is cheap to
      * check and it is what makes a stop-then-start across a toggle flip safe
      * without blocking the UI task to synchronise with a dying worker. */
-    if (s_running && !s_link_task && !s_link_stop) link_start();
+    if (s_running && !s_link_task && !s_link_stop && !s_link_yield) link_start();
 
     /* Cheap, and it is the only thing watching the toggles on behalf of the
      * radio: the link task blocks on the bus and cannot read NVS on a whim. */

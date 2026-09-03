@@ -13,6 +13,14 @@
  * spends its time in flash writes on the other side. Both run on a worker; the
  * worker only ever writes the small state below, and a timer renders it. That
  * is the same shape the Wi-Fi join screen uses, and for the same reason.
+ *
+ * AND IT BORROWS THE LINK RATHER THAN TAKING IT. svc_scan holds the link open
+ * for as long as any radio toggle is on, so this screen was talking over it:
+ * two tasks pumping one bus means the version reply went to whichever pumped
+ * first, so this screen timed out and said the chip was absent while it was
+ * plainly running -- and tearing the bus down on the way out, under a task
+ * still using it, crashed the device on the second visit. The receiver is asked
+ * to stand down, the bus stays up across the handover, and it is given back.
  */
 #include <stdio.h>
 #include <string.h>
@@ -23,6 +31,7 @@
 #include "settings_internal.h"
 #include "aether_font.h"
 #include "coproc.h"
+#include "svc_scan.h"
 
 typedef enum {
     CP_CONNECTING,
@@ -88,13 +97,28 @@ static void read_version(void)
     }
 }
 
+/* True while this screen holds the link, so the way out knows whether to give
+ * it back. */
+static volatile bool s_borrowed;
+
+/* Two seconds is many poll intervals; if the receiver has not let go by then
+ * something is wrong with it, and saying the co-processor is unavailable is
+ * better than talking over a task that is still using the bus. */
+#define BORROW_MS 2000
+
+static bool take_link(void)
+{
+    if (!s_borrowed) s_borrowed = svc_scan_link_borrow(BORROW_MS);
+    return s_borrowed;
+}
+
 static void connect_task(void *arg)
 {
     (void)arg;
-    /* Already up if the screen was left and re-entered: ask, do not power-cycle
-     * it again. */
-    if (coproc_is_up() || coproc_start()) read_version();
-    else                                  s_state = CP_ABSENT;
+    /* Already up if the receiver was running or the screen was left and
+     * re-entered: ask, do not power-cycle it again. */
+    if (take_link() && (coproc_is_up() || coproc_start())) read_version();
+    else                                                   s_state = CP_ABSENT;
     s_worker = false;
     vTaskDelete(NULL);
 }
@@ -118,6 +142,9 @@ static void install_task(void *arg)
      * bootloader can still roll back to what it had. Restarting and asking
      * again is the only thing that distinguishes those two, and it is what
      * makes the slot row worth showing. */
+    /* A deliberate power cycle: the far chip has to boot the image it just
+     * accepted before its version means anything. The borrow is held across
+     * it, so nothing else touches the bus meanwhile. */
     coproc_stop();
     if (coproc_start()) {
         read_version();
@@ -231,12 +258,17 @@ static void destroy_cb(lv_event_t *e)
     s_offer = s_offer_head = s_offer_sub = NULL;
     s_bar = s_btn = s_btn_lbl = s_warn = NULL;
 
-    /* Left running only while somebody is still writing to it. Nothing else in
-     * Aether drives the co-processor yet, so holding it powered after the
-     * screen is gone would cost current for nothing -- but cutting it during
-     * an update is how a chip that cannot be reflashed by hand ends up needing
-     * to be. */
-    if (!s_worker) coproc_stop();
+    /* GIVEN BACK, NOT PUT AWAY. The receiver wants this link the moment this
+     * screen is gone, and it is already up -- stopping it here would cost a
+     * power cycle on the way out and another on the way back in, which is what
+     * made leaving this screen slow.
+     *
+     * Only cut it if nobody wants it, and never during an update: a chip that
+     * cannot be reflashed by hand must not lose power mid-write. */
+    if (!s_worker) {
+        if (s_borrowed) { s_borrowed = false; svc_scan_link_return(); }
+        if (!svc_scan_running()) coproc_stop();
+    }
 }
 
 void settings_coproc_detail(lv_obj_t *root)

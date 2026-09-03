@@ -172,6 +172,11 @@ bool coproc_is_up(void) { return s_up; }
  * `op` is the request being waited for, or NO_OP when nothing is. */
 #define NO_OP 0xFF
 
+/* How long to sleep when the link is quiet. Fifty reads a second is far
+ * more than the co-processor produces and costs nothing measurable; the
+ * old code did the same read tens of thousands of times a second. */
+#define POLL_IDLE_MS 20
+
 typedef enum { PUMP_ANSWERED, PUMP_DRY, PUMP_FAILED } pump_t;
 
 static coproc_obs_cb     s_on_obs;
@@ -203,8 +208,38 @@ static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
     for (;;) {
         if (esp_timer_get_time() > deadline) break;
         size_t got = 0;
-        if (essl_get_packet(s_essl, pkt, PACKET_MAX, &got, wait_ms) != ESP_OK)
-            return (op == NO_OP) ? PUMP_DRY : PUMP_FAILED;
+        /* ZERO, NOT wait_ms. ESSL SPINS.
+         *
+         * essl_get_packet() with a timeout looks like it blocks and does not:
+         * its wait is
+         *
+         *     do { err = update_rx_data_size(args, wait_remain_ms); ...
+         *     } while (wait_remain_ms > 0);
+         *
+         * and essl_sdio_update_rx_data_size() ignores that argument entirely --
+         * it reads one length register over SDIO and returns. So asking it to
+         * wait 200 ms is asking it to hammer the bus with register reads for
+         * 200 ms, and that is what the receiver did every time the far chip had
+         * nothing to say.
+         *
+         * MEASURED: coproc_link at 74% of a core with the device sitting idle,
+         * at the same priority as LVGL, which is why the whole interface felt
+         * heavier than it used to. Asking once and sleeping brings it to noise.
+         *
+         * ESP_ERR_NOT_FINISHED means there is MORE waiting, not that something
+         * went wrong -- and the bytes it did read are already in the buffer.
+         * Treating it as a failure threw away a packet and reported a dead
+         * link; it is the normal case whenever a burst arrives. */
+        const esp_err_t rc = essl_get_packet(s_essl, pkt, PACKET_MAX, &got, 0);
+        if (rc != ESP_OK && rc != ESP_ERR_NOT_FINISHED) {
+            if (op == NO_OP && rc != ESP_ERR_NOT_FOUND) return PUMP_DRY;
+            if (rc != ESP_ERR_NOT_FOUND) return PUMP_FAILED;
+            /* Nothing there yet. Sleep rather than ask again immediately: a
+             * tick of latency is nothing to a scanner, and it is the whole
+             * difference between a core spent and a core free. */
+            vTaskDelay(pdMS_TO_TICKS(POLL_IDLE_MS));
+            continue;
+        }
 
         for (size_t i = 0; i < got; i++) {
             if (!rid_link_rx_byte(&s_rx, pkt[i], &hdr, rxbody)) continue;
