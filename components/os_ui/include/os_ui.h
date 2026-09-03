@@ -63,6 +63,20 @@ int  os_ui_rotation_applied(void);
  * callback is fired instead; os_power turns the screen on from that. The press
  * stays swallowed until the finger actually lifts, so ungating mid-press cannot
  * deliver the second half of the same tap. */
+/* Was the touch that just ended a DRAG rather than a tap?
+ *
+ * A tap is a press and a release in the same place. Sixteen pixels is under a
+ * millimetre and a half on this panel -- more than a finger wobbles holding
+ * still, far less than any deliberate drag.
+ *
+ * For click handlers that sit inside something scrollable. LVGL swallows the
+ * click that ends a scroll only when it is sure the scroll was its own, and a
+ * child that moves under the finger -- a swipe row, a day cell in a scrolling
+ * month -- is enough to make it unsure. Ask this first and do nothing when it
+ * says yes. */
+#define OS_UI_TAP_SLOP_PX 16
+bool os_ui_was_drag(void);
+
 void os_ui_gate_input(bool gate);
 
 /* Called (from the LVGL task) when a touch arrives while input is gated. */

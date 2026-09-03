@@ -192,6 +192,9 @@ void os_ui_sim_run_after_refresh(void)
     fn();
 }
 
+static bool    s_down;
+static int32_t s_px, s_py, s_drag;
+
 static void mouse_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void)indev;
@@ -204,9 +207,28 @@ static void mouse_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         data->state = LV_INDEV_STATE_RELEASED;
         return;
     }
+    /* The same measurement the board makes, for the same reason: this is the
+     * one place that sees every pointer sample before a widget forms an
+     * opinion about it. See os_ui_was_drag(). */
+    if (s_pressed) {
+        if (!s_down) { s_down = true; s_px = s_mx; s_py = s_my; s_drag = 0; }
+        else {
+            const int32_t dx = s_mx - s_px, dy = s_my - s_py;
+            const int32_t d2 = dx * dx + dy * dy;
+            if (d2 > s_drag) s_drag = d2;
+        }
+    } else {
+        s_down = false;
+    }
+
     data->point.x = s_mx;
     data->point.y = s_my;
     data->state = s_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+bool os_ui_was_drag(void)
+{
+    return s_drag > (OS_UI_TAP_SLOP_PX * OS_UI_TAP_SLOP_PX);
 }
 
 /* Inject a touch, for the smoke run.

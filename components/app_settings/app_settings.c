@@ -1786,7 +1786,7 @@ static const section_t SECTIONS[] = {
 static void section_cb(lv_event_t *e)
 {
     const section_t *s = (const section_t *)lv_event_get_user_data(e);
-    os_view_t v = {.title = T(s->title), .on_create = s->build, .on_destroy = NULL};
+    os_view_t v = {.on_create = s->build, .on_destroy = NULL};
     os_view_push(&v);
 }
 

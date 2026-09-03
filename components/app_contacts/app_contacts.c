@@ -741,7 +741,6 @@ static void editor_destroy(void)
 static void push_editor(void)
 {
     static os_view_t v;
-    v.title = s_edit_is_new ? T(K_NEW) : T(K_EDIT);
     v.on_create = editor_create;
     v.on_destroy = editor_destroy;
     os_view_push(&v);
@@ -882,7 +881,6 @@ static void push_detail(int index)
     static os_view_t v;
     static char title[VCARD_NAME_MAX * 2];
     vcard_display_name(&s_book[index], title, sizeof title);
-    v.title = title;
     v.on_create = detail_create;
     v.on_destroy = NULL;
     os_view_push(&v);
@@ -1041,7 +1039,6 @@ static void pick_cb(lv_event_t *ev)
     }
 
     static os_view_t v;
-    v.title = T(K_IMPORT_TITLE);
     v.on_create = summary_create;
     v.on_destroy = NULL;
     os_view_push(&v);
@@ -1063,7 +1060,6 @@ static void import_cb(lv_event_t *ev)
     (void)ev;
     os_haptic_click();
     static os_view_t v;
-    v.title = T(K_IMPORT_TITLE);
     v.on_create = import_create;
     v.on_destroy = NULL;
     os_view_push(&v);

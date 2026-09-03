@@ -378,7 +378,6 @@ static void entry_cb(lv_event_t *e)
     } else {
         strlcpy(s_file, full, sizeof(s_file));
         static os_view_t v;
-        v.title = s_entries[i].name;
         v.on_create = file_detail;
         v.on_destroy = detail_destroy;   /* frees the preview buffer */
         os_view_push(&v);

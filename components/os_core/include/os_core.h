@@ -110,7 +110,6 @@ void os_core_set_tracker_notifier(void (*fn)(const uint8_t addr[6]));
  * The nav-bar back button and a left-edge swipe pop the top view (or, at the app
  * root, go Home). The descriptor is copied, so a stack local is fine. */
 typedef struct os_view {
-    const char *title;                 /* nav-bar title (already localized) */
     void (*on_create)(lv_obj_t *root); /* build the detail UI under `root`   */
     void (*on_destroy)(void);          /* optional cleanup                   */
 } os_view_t;
@@ -124,9 +123,6 @@ void os_view_pop(void);
  * only ever validates each app's first screen. */
 int  os_view_depth(void);
 
-/* Rename the view on top of the stack, for a screen whose subject changes
- * while it is open (the track playing, say). No-op if the name is unchanged. */
-void os_view_set_title(const char *title);
 
 
 /* --- The 88 px touch floor, and the one way out of it ---

@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "app_calendar.c"
     INCLUDE_DIRS "include"
-    REQUIRES os_metrics assets cal_dates lvgl__lvgl os_core os_haptic os_i18n os_time svc_calendar ical os_input
+    REQUIRES os_metrics assets cal_dates lvgl__lvgl os_core os_ui os_haptic os_i18n os_time svc_calendar ical os_input
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

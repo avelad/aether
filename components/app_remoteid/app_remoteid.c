@@ -483,8 +483,7 @@ static void row_clicked(lv_event_t *ev)
     const char *id = lv_event_get_user_data(ev);
     snprintf(s_detail_id, sizeof s_detail_id, "%s", id);
     os_haptic_tick();
-    os_view_t v = { .title = T(T_DETAIL),
-                    .on_create = detail_create,
+    os_view_t v = {                    .on_create = detail_create,
                     .on_destroy = detail_destroy };
     os_view_push(&v);
 }
@@ -766,8 +765,7 @@ static void show_detail(const char *key)
     /* It can refuse: the app is gated on the Remote ID toggle. Pushing the
      * detail anyway would stack it on whatever app is still in front. */
     if (strcmp(os_app_current(), "remoteid") != 0) return;
-    os_view_t v = { .title = T(T_DETAIL),
-                    .on_create = detail_create,
+    os_view_t v = {                    .on_create = detail_create,
                     .on_destroy = detail_destroy };
     os_view_push(&v);
 }

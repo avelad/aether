@@ -265,7 +265,7 @@ static void tree_open(lv_event_t *ev)
 {
     LV_UNUSED(ev);
     os_haptic_tick();
-    os_view_t v = { .title = T(T_TREE), .on_create = tree_create };
+    os_view_t v = { .on_create = tree_create };
     os_view_push(&v);
 }
 
@@ -540,8 +540,7 @@ static void confirm_go(lv_event_t *ev)
     confirm_close();
     os_haptic_click();
     svc_gatt_request(s_detail_addr);
-    os_view_t v = { .title = T(T_WALK),
-                    .on_create = gatt_view_create,
+    os_view_t v = {                    .on_create = gatt_view_create,
                     .on_destroy = gatt_view_destroy };
     os_view_push(&v);
 }
@@ -863,7 +862,7 @@ static void detail_create(lv_obj_t *root)
 }
 
 static const os_view_t DETAIL_VIEW = {
-    .title = NULL,          /* set at push time, already localized */
+    /* set at push time, already localized */
     .on_create = detail_create,
 };
 
@@ -873,7 +872,6 @@ static void row_clicked(lv_event_t *ev)
     memcpy(s_detail_addr, addr, 6);
     os_haptic_tick();
     os_view_t v = DETAIL_VIEW;
-    v.title = T(T_DETAIL);
     os_view_push(&v);
 }
 

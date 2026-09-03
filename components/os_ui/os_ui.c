@@ -183,6 +183,12 @@ static bool dpi_trans_done(esp_lcd_panel_handle_t panel,
     return false;
 }
 
+/* The furthest the finger has been from where it went down, squared, for the
+ * press in progress. Kept across the release so a handler running on the
+ * click can still ask. */
+static bool s_touch_down;
+static int  s_press_x, s_press_y, s_drag_px;
+
 static bool s_input_gated;
 static bool s_swallow_press;
 static void (*s_activity_cb)(void);
@@ -214,13 +220,38 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         s_swallow_press = false;
     }
 
+    /* HOW FAR THE FINGER HAS TRAVELLED SINCE IT WENT DOWN.
+     *
+     * LVGL suppresses the click that ends a scroll when it knows the scroll was
+     * its own -- and it often does not: a row that translates itself under the
+     * finger, or a grid of day cells inside a scrolling month, leave the
+     * container's scroll and the child's press disagreeing about what just
+     * happened. The result is a flick that lands as a tap on whatever was under
+     * the finger when it lifted: a contact opened at random, a day selected
+     * with a haptic tick while the list was still moving.
+     *
+     * The measurement belongs here because this is the one place that sees
+     * every touch, before any widget has an opinion about it. What a widget
+     * does with the answer is its own business -- see os_ui_drag_px(). */
     if (down) {
+        if (!s_touch_down) { s_touch_down = true; s_press_x = x; s_press_y = y; s_drag_px = 0; }
+        else {
+            const int dx = x - s_press_x, dy = y - s_press_y;
+            const int d2 = dx * dx + dy * dy;
+            if (d2 > s_drag_px) s_drag_px = d2;      /* squared, to skip a sqrt */
+        }
         data->point.x = x;
         data->point.y = y;
         data->state = LV_INDEV_STATE_PRESSED;
     } else {
+        s_touch_down = false;
         data->state = LV_INDEV_STATE_RELEASED;
     }
+}
+
+bool os_ui_was_drag(void)
+{
+    return s_drag_px > (OS_UI_TAP_SLOP_PX * OS_UI_TAP_SLOP_PX);
 }
 
 static void tick_cb(void *arg) { (void)arg; lv_tick_inc(OS_UI_TICK_MS); }

@@ -499,8 +499,7 @@ static void wj_destroy(void)
 static void wj_open(lv_event_t *e)
 {
     (void)e;
-    const os_view_t v = {.title = settings_d(D_WJ_TITLE),
-                         .on_create = wj_create, .on_destroy = wj_destroy};
+    const os_view_t v = {                         .on_create = wj_create, .on_destroy = wj_destroy};
     os_view_push(&v);
 }
 
@@ -544,7 +543,7 @@ static void wifi_warn_open(lv_event_t *e)
     } else {
         s_wj_typed[0] = s_wj_ident_txt[0] = s_wj_user_txt[0] = '\0';
     }
-    const os_view_t v = {.title = settings_d(D_WJ_TITLE), .on_create = wifi_warn_create};
+    const os_view_t v = {.on_create = wifi_warn_create};
     os_view_push(&v);
 }
 
@@ -680,7 +679,7 @@ static void net_clicked(lv_event_t *e)
      * string, but the row it came from may be gone by the time we look again. */
     static char title[SCAN_SSID_MAX];
     snprintf(title, sizeof title, "%s", n->ssid[0] ? n->ssid : settings_d(D_HIDDEN));
-    os_view_t vw = { .title = title, .on_create = net_info_create };
+    os_view_t vw = { .on_create = net_info_create };
     os_view_push(&vw);
 }
 
@@ -1157,7 +1156,7 @@ static void chan_open_cb(lv_event_t *e)
     static char title[48];
     snprintf(title, sizeof title, "%s",
              mesh_channel_effective_name(&s_mesh_cfg.channels[s_chan_slot]));
-    const os_view_t v = {.title = title, .on_create = chan_detail_create};
+    const os_view_t v = {.on_create = chan_detail_create};
     os_view_push(&v);
 }
 
@@ -1339,8 +1338,7 @@ static void chan_edit_open(lv_event_t *e)
     s_ce_slot = (int)(intptr_t)lv_event_get_user_data(e);
     s_ce_kind = chan_kind(&s_mesh_cfg.channels[s_ce_slot]);
     if (s_ce_kind == CHAN_EMPTY) s_ce_kind = CHAN_PUBLIC;   /* the usual answer */
-    const os_view_t v = {.title = settings_d(D_MESH_CHAN_NEW),
-                         .on_create = chan_edit_create};
+    const os_view_t v = {                         .on_create = chan_edit_create};
     os_view_push(&v);
 }
 
@@ -1384,7 +1382,7 @@ static void chan_list_create(lv_obj_t *root)
 static void chan_list_open(lv_event_t *e)
 {
     (void)e;
-    const os_view_t v = {.title = settings_d(D_MESH_CHANS), .on_create = chan_list_create};
+    const os_view_t v = {.on_create = chan_list_create};
     os_view_push(&v);
 }
 

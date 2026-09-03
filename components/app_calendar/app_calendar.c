@@ -28,6 +28,7 @@
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_ui.h"
 #include "os_time.h"
 
 /* --- i18n ------------------------------------------------------------- */
@@ -172,6 +173,11 @@ static lv_obj_t *day_cell(lv_obj_t *grid, int col, int row, const char *txt)
  * --audit-touch found this on its first run, and no screenshot could have:
  * APP-PATTERN §8, on a desk the panel is three times its real size and every
  * one of these looked perfectly comfortable. */
+static void day_tap_guard(lv_event_t *e)
+{
+    if (os_ui_was_drag()) lv_event_stop_processing(e);
+}
+
 static lv_obj_t *day_hit(lv_obj_t *grid, int col, int row, const char *txt,
                          lv_event_cb_t cb, void *data)
 {
@@ -181,6 +187,12 @@ static lv_obj_t *day_hit(lv_obj_t *grid, int col, int row, const char *txt,
                               LV_GRID_ALIGN_STRETCH, row, 1);
     lv_obj_remove_flag(pad, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(pad, LV_OBJ_FLAG_CLICKABLE);
+    /* A DAY IS PICKED BY A TAP, NOT BY A FLICK PAST IT. The month scrolls, and
+     * these cells move with it, so LVGL cannot always tell the release that
+     * ends a scroll from one that ends a tap -- scrolling the month selected
+     * whatever day the finger lifted from, haptic tick and all, and the panel
+     * below followed it. */
+    lv_obj_add_event_cb(pad, day_tap_guard, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(pad, cb, LV_EVENT_CLICKED, data);
 
     lv_obj_t *l = lv_label_create(pad);
@@ -990,7 +1002,6 @@ static void open_editor_new(int y, int m, int d)
     s_ev.rrule.interval = 1;
     s_ev_new = true;
     static os_view_t v;
-    v.title = T(T_NEW);
     v.on_create = build_editor;
     v.on_destroy = NULL;
     os_view_push(&v);
@@ -1002,7 +1013,6 @@ static void edit_cb(lv_event_t *e)
     os_haptic_click();
     s_ev_new = false;
     static os_view_t v;
-    v.title = T(T_EDIT);
     v.on_create = build_editor;
     v.on_destroy = NULL;
     os_view_push(&v);
@@ -1064,7 +1074,6 @@ static void open_event(const ical_event_t *e, int y, int m, int d)
     s_ev = *e;
     s_vy = y; s_vm = m; s_vd = d;
     static os_view_t v;
-    v.title = T(T_EVENT);
     v.on_create = build_event;
     v.on_destroy = NULL;
     os_view_push(&v);
@@ -1131,7 +1140,6 @@ static void open_day(int y, int m, int d)
     static os_view_t v;
     static char title[48];
     snprintf(title, sizeof title, "%d %s", d, os_time_month_name(m));
-    v.title = title;
     v.on_create = build_day;
     v.on_destroy = NULL;
     os_view_push(&v);

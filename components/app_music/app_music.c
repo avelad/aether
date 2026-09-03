@@ -1113,7 +1113,6 @@ static void queue_cb(lv_event_t *e)
 {
     (void)e;
     static os_view_t v;
-    v.title = T(M_QUEUE);
     v.on_create = queue_view;
     v.on_destroy = queue_destroy;
     os_view_push(&v);
@@ -1448,8 +1447,7 @@ static void ui_tick(lv_timer_t *t)
     set_text_if(s_title, disp_title(tr));
     /* The nav bar names the track, so it has to follow the track -- but only
      * while this screen is the one on top. */
-    if (os_view_depth() == s_np_depth) os_view_set_title(disp_title(tr));
-    set_text_if(s_artist, tr->artist[0] ? tr->artist : T(M_UNKNOWN));
+    if (os_view_depth() == s_np_depth)    set_text_if(s_artist, tr->artist[0] ? tr->artist : T(M_UNKNOWN));
     set_text_if(s_album, tr->album);
 
     char b[16];
@@ -1533,7 +1531,6 @@ static void np_push(void)
     pl_unlock();
     if (ti < 0) return;
     static os_view_t v;
-    v.title = disp_title(&s_pl[ti]);
     v.on_create = now_playing;
     v.on_destroy = now_playing_destroy;
     os_view_push(&v);
@@ -1871,7 +1868,6 @@ static void row_cb(lv_event_t *e)
     player_start(track);
 
     static os_view_t v;
-    v.title = disp_title(&s_pl[track]);
     v.on_create = now_playing;
     v.on_destroy = now_playing_destroy;
     os_view_push(&v);

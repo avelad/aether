@@ -126,8 +126,6 @@ static const char *const T_LON[OS_LANG_COUNT] =
     S("LONGITUDE", "LONGITUD", "LONGITUDE", "LÄNGE", "LONGITUDINE", "LONGITUDE");
 static const char *const T_NUMBER[OS_LANG_COUNT] =
     S("NUMBER", "NÚMERO", "NUMÉRO", "NUMMER", "NUMERO", "NÚMERO");
-static const char *const T_TITLE[OS_LANG_COUNT] =
-    S("Code", "Código", "Code", "Code", "Codice", "Código");
 
 static const char *pick(const char *const t[])
 {
@@ -456,7 +454,6 @@ void os_codeinfo_show(const char *payload)
     s_payload = strdup(payload);
 
     static os_view_t v;
-    v.title = pick(T_TITLE);
     v.on_create = on_create;
     v.on_destroy = on_destroy;
     os_view_push(&v);

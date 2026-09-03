@@ -193,7 +193,6 @@ void os_codeview_show(const char *payload, const char *title, const char *captio
     static os_view_t v;
     static char t[40];
     snprintf(t, sizeof t, "%s", title ? title : "");
-    v.title = t;
     v.on_create = on_create;
     v.on_destroy = on_destroy;
     os_view_push(&v);

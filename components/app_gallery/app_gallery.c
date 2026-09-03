@@ -611,7 +611,6 @@ static void open_viewer(int idx)
 {
     s_index = idx;
     static os_view_t v;
-    v.title = s_entries[idx].name;
     v.on_create = viewer;
     v.on_destroy = viewer_destroy;
     os_view_push(&v);

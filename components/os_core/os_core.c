@@ -26,7 +26,6 @@ static int             s_app_count;
 static const os_app_t *s_current;
 
 static lv_obj_t *s_content;
-static lv_obj_t *s_title;
 static lv_obj_t *s_back;
 static lv_obj_t *s_home;
 static lv_obj_t *s_navbar;
@@ -36,12 +35,12 @@ static lv_obj_t *s_time;
 static lv_obj_t *s_batt;
 static lv_obj_t *s_batt_icon;
 static lv_obj_t *s_mesh_icon;
+static lv_obj_t *s_rid_icon, *s_wifi_icon, *s_bt_icon, *s_gnss_icon;
 static lv_obj_t *s_unread_dot;
 
 typedef struct {
     lv_obj_t *root;
     void (*on_destroy)(void);
-    char title[40];
 } view_entry_t;
 
 static view_entry_t s_stack[OS_MAX_VIEWS];
@@ -84,21 +83,9 @@ static lv_obj_t *make_view_root(bool opaque)
     return root;
 }
 
-static void set_text_if_changed(lv_obj_t *l, const char *txt);
-
 static void update_navbar(void)
 {
     if (s_depth <= 0) return;
-    /* THE APP'S OWN NAME IS NOT NEWS. You just tapped its tile and its screen
-     * is in front of you; repeating it across the top spends the one line the
-     * status bar has on the only thing already obvious.
-     *
-     * A pushed VIEW still names itself -- a contact, a network, a month -- and
-     * that is different: it says where inside the app you are, which nothing
-     * else on screen does. So the bar is empty at the root and useful below
-     * it. No app changed for this: the name is only read here, and every app
-     * still supplies one for its tile on Home. */
-    set_text_if_changed(s_title, s_depth > 1 ? s_stack[s_depth - 1].title : "");
     bool home = (s_depth == 1 && s_current != NULL &&
                  strcmp(s_current->id, "launcher") == 0);
     if (home) lv_obj_add_flag(s_back, LV_OBJ_FLAG_HIDDEN);
@@ -245,7 +232,6 @@ void os_app_open(const char *id)
     lv_obj_t *root = make_view_root(false);
     s_stack[0].root = root;
     s_stack[0].on_destroy = next->on_destroy;
-    strlcpy(s_stack[0].title, next->name(), sizeof(s_stack[0].title));
     s_depth = 1;
     update_navbar();
 
@@ -258,8 +244,6 @@ void os_view_push(const os_view_t *view)
     lv_obj_t *root = make_view_root(true);
     s_stack[s_depth].root = root;
     s_stack[s_depth].on_destroy = view->on_destroy;
-    strlcpy(s_stack[s_depth].title, view->title ? view->title : "",
-            sizeof(s_stack[s_depth].title));
     s_depth++;
     update_navbar();
     if (view->on_create != NULL) view->on_create(root);
@@ -287,20 +271,6 @@ void os_view_pop(void)
         s_current->on_resume();
 }
 
-/* Rename the view that is on top.
- *
- * The title is copied at push time, which is right for a view about one fixed
- * thing and wrong for one whose subject changes underneath it: Music's
- * now-playing screen kept the nav bar on whatever track it was opened with,
- * so skipping to the next song left the old name sitting above the new cover. */
-void os_view_set_title(const char *title)
-{
-    if (s_depth <= 0) return;
-    char *slot = s_stack[s_depth - 1].title;
-    if (strcmp(slot, title ? title : "") == 0) return;
-    strlcpy(slot, title ? title : "", sizeof(s_stack[s_depth - 1].title));
-    update_navbar();
-}
 
 int os_view_depth(void) { return s_depth; }
 
@@ -539,6 +509,28 @@ static void set_text_if_changed(lv_obj_t *l, const char *txt)
     lv_label_set_text(l, txt);
 }
 
+/* One glyph in the status cluster, hidden until something says otherwise. */
+static lv_obj_t *status_icon(lv_obj_t *parent, const char *glyph, uint32_t col)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_label_set_text(l, glyph);
+    lv_obj_set_style_text_font(l, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(col), LV_PART_MAIN);
+    lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+    return l;
+}
+
+/* Shown or hidden without touching it when it is already right: toggling a
+ * flag invalidates, and these are evaluated once a second. */
+static void icon_show(lv_obj_t *l, bool on)
+{
+    if (!l) return;
+    const bool hidden = lv_obj_has_flag(l, LV_OBJ_FLAG_HIDDEN);
+    if (on == !hidden) return;
+    if (on) lv_obj_remove_flag(l, LV_OBJ_FLAG_HIDDEN);
+    else    lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+}
+
 static void status_tick(lv_timer_t *t)
 {
     (void)t;
@@ -595,16 +587,27 @@ static void status_tick(lv_timer_t *t)
         if (s_batt_icon) lv_obj_add_flag(s_batt_icon, LV_OBJ_FLAG_HIDDEN);
     }
 
+    /* THE TOGGLE IS THE AUTHORITY, NOT AIRPLANE MODE. Setting airplane mode
+     * switches every radio off, so os_radio_on() already accounts for it --
+     * and switching one back on by hand afterwards is allowed and remembered,
+     * exactly as on a phone (os_svc.h). Asking "not flying AND on" would hide
+     * a radio that is genuinely listening, which is the one thing these icons
+     * exist to prevent. */
+    icon_show(s_rid_icon,  os_radio_on(OS_RADIO_RID));
+    icon_show(s_wifi_icon, os_radio_on(OS_RADIO_WIFI));
+    icon_show(s_bt_icon,   os_radio_on(OS_RADIO_BT));
+
+    /* THE RECEIVER, NOT THE SETTING. svc_gnss_running() is "powered right
+     * now": the supervisor turns it on when an app asks and lets it go a while
+     * after, so this appears while a fix is being worked for and goes out when
+     * it stops -- which is the thing worth knowing, since that is when it is
+     * drawing current. Enabled-but-idle shows nothing. */
+    icon_show(s_gnss_icon, svc_gnss_running());
+
     /* Meshtastic, on or off. A mesh node whose radio is off looks exactly like
      * one nobody is talking to, and the two want telling apart without opening
      * Settings to find out. */
-    if (s_mesh_icon != NULL) {
-        if (!os_airplane() && os_radio_on(OS_RADIO_MESH)) {
-            lv_obj_remove_flag(s_mesh_icon, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            lv_obj_add_flag(s_mesh_icon, LV_OBJ_FLAG_HIDDEN);
-        }
-    }
+    icon_show(s_mesh_icon, os_radio_on(OS_RADIO_MESH));
 
     if (os_notify_unread() > 0) lv_obj_remove_flag(s_unread_dot, LV_OBJ_FLAG_HIDDEN);
     else                        lv_obj_add_flag(s_unread_dot, LV_OBJ_FLAG_HIDDEN);
@@ -676,15 +679,6 @@ void os_core_start(void)
     lv_obj_set_style_text_color(s_time, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     lv_label_set_text(s_time, "--:--");
 
-    /* Centred on the BAR, not between its neighbours: the clock and the battery
-     * are different widths, so a flex-centred title would sit off-centre by
-     * half their difference and wander as the battery percentage changed. */
-    s_title = lv_label_create(sb);
-    lv_obj_set_style_text_color(s_title, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_label_set_long_mode(s_title, LV_LABEL_LONG_DOT);
-    lv_obj_add_flag(s_title, LV_OBJ_FLAG_IGNORE_LAYOUT);
-    lv_obj_align(s_title, LV_ALIGN_CENTER, 0, 0);
-
     lv_obj_t *right = lv_obj_create(sb);
     lv_obj_set_size(right, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(right, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -697,7 +691,22 @@ void os_core_start(void)
     lv_obj_remove_flag(right, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(right, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* Order across the cluster: mesh, unread, battery icon, percentage. */
+    /* WHAT IS LISTENING, WHERE THE NAME USED TO BE.
+     *
+     * Every one of these answers a question you would otherwise have to open
+     * Settings to ask, and each is shown only while it is TRUE -- an icon that
+     * is always there is furniture, and stops being read. The receiver is the
+     * clearest case: it is powered on demand and drains a battery while it is,
+     * so "is the GPS on right now" is worth a glance and is not the same
+     * question as "is GPS allowed".
+     *
+     * Order across the cluster: Remote ID, Wi-Fi, Bluetooth, GNSS, mesh,
+     * unread, battery icon, percentage. */
+    s_rid_icon = status_icon(right, AETHER_SYM_REMOTEID, 0x3fb950);
+    s_wifi_icon = status_icon(right, AETHER_SYM_WIFI_ON, 0x58a6ff);
+    s_bt_icon = status_icon(right, AETHER_SYM_BT_ON, 0x58a6ff);
+    s_gnss_icon = status_icon(right, AETHER_SYM_GPSINFO, 0xd29922);
+
     s_mesh_icon = lv_label_create(right);
     lv_label_set_text(s_mesh_icon, AETHER_SYM_MESH);
     lv_obj_set_style_text_font(s_mesh_icon, &aether_icons_20, LV_PART_MAIN);

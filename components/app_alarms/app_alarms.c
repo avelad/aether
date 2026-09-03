@@ -455,7 +455,6 @@ static void open_editor(int index)
         return;
     }
     os_view_t v = {
-        .title = T(index < 0 ? A_NEW : A_EDIT),
         .on_create = build_editor,
         .on_destroy = editor_destroy,
     };

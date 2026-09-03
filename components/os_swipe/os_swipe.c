@@ -1,4 +1,5 @@
 #include "os_swipe.h"
+#include "os_ui.h"
 #include "os_metrics.h"
 
 #include "aether_font.h"
@@ -21,39 +22,6 @@ static lv_obj_t *s_open;
  * the row snapped shut: the animation ran out to -77 px and straight back. */
 static lv_obj_t *s_gesture_row;
 
-/* WHERE THE FINGER WENT DOWN, so a drag can be told from a tap.
- *
- * LVGL suppresses the click that ends a scroll -- when it knows the scroll was
- * its own. These rows translate themselves under the finger to reveal the
- * delete panel, and that movement is enough to leave the list's scroll and the
- * row's gesture disagreeing about what just happened: a flick down the contact
- * list would land as a tap on whichever row the finger lifted from, and open
- * somebody at random.
- *
- * A tap is a press and a release in the same place. Sixteen pixels is under a
- * millimetre and a half on this panel -- more than a finger wobbles holding
- * still, far less than any deliberate drag. */
-#define TAP_SLOP_PX 16
-static lv_point_t s_press_at;
-
-static void front_press(lv_event_t *e)
-{
-    (void)e;
-    lv_indev_t *ind = lv_indev_active();
-    if (ind) lv_indev_get_point(ind, &s_press_at);
-}
-
-/* True when the pointer has travelled far enough since the press that this was
- * a drag, whatever LVGL decided to call it. */
-static bool moved_since_press(void)
-{
-    lv_indev_t *ind = lv_indev_active();
-    if (!ind) return false;
-    lv_point_t now;
-    lv_indev_get_point(ind, &now);
-    const int32_t dx = now.x - s_press_at.x, dy = now.y - s_press_at.y;
-    return (dx * dx + dy * dy) > (TAP_SLOP_PX * TAP_SLOP_PX);
-}
 
 static void slide_exec(void *obj, int32_t v)
 {
@@ -152,8 +120,9 @@ static void front_gesture_cb(lv_event_t *e)
 static void front_click_guard(lv_event_t *e)
 {
     lv_obj_t *front = lv_event_get_target(e);
-    if (moved_since_press()) {
-        /* Scrolled past, not tapped. */
+    if (os_ui_was_drag()) {
+        /* Scrolled past, not tapped. os_ui measures it: it is the one place
+         * that sees every touch before a widget has an opinion about it. */
         s_gesture_row = NULL;
         lv_event_stop_processing(e);
         return;
@@ -249,7 +218,6 @@ lv_obj_t *os_swipe_row_create(lv_obj_t *parent, lv_event_cb_t on_delete,
     lv_obj_add_event_cb(front, front_settled_cb, LV_EVENT_SIZE_CHANGED, NULL);
     lv_obj_add_event_cb(front, front_settled_cb, LV_EVENT_STYLE_CHANGED, NULL);
     lv_obj_add_event_cb(front, front_gesture_cb, LV_EVENT_GESTURE, NULL);
-    lv_obj_add_event_cb(front, front_press, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(front, front_click_guard, LV_EVENT_CLICKED, NULL);
     if (on_click) lv_obj_add_event_cb(front, on_click, LV_EVENT_CLICKED, user);
 

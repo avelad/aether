@@ -769,7 +769,7 @@ static void conv_open_cb(lv_event_t *e)
 
     static char title[64];
     conv_title(&s_open, title, sizeof title);
-    const os_view_t v = {.title = title, .on_create = thread_create};
+    const os_view_t v = {.on_create = thread_create};
     os_view_push(&v);
 }
 
@@ -985,7 +985,7 @@ static void dm_cb(lv_event_t *e)
 
     static char title[64];
     conv_title(&s_open, title, sizeof title);
-    const os_view_t v = {.title = title, .on_create = thread_create};
+    const os_view_t v = {.on_create = thread_create};
     os_view_push(&v);
 }
 
@@ -1126,7 +1126,7 @@ static void node_open(uint32_t num)
     static char title[64];
     char nm[48];
     snprintf(title, sizeof title, "%s", mesh_nodedb_name(n, nm, sizeof nm));
-    const os_view_t v = {.title = title, .on_create = node_detail_create};
+    const os_view_t v = {.on_create = node_detail_create};
     os_view_push(&v);
 }
 
@@ -1574,7 +1574,7 @@ static void map_open_node(uint32_t num)
     static char title[64];
     char nm[48];
     snprintf(title, sizeof title, "%s", mesh_nodedb_name(n, nm, sizeof nm));
-    const os_view_t v = {.title = title, .on_create = node_detail_create};
+    const os_view_t v = {.on_create = node_detail_create};
     os_view_push(&v);
 }
 
