@@ -184,6 +184,27 @@ static void walk_ies(const uint8_t *ies, size_t len, parsed_t *out)
 
         switch (id) {
         case 0:                                        /* SSID */
+            /* THE FIRST ONE, AND ONLY THE FIRST. 802.11 puts the SSID first in
+             * a beacon, and nothing legitimate repeats it -- but this walk had
+             * no way of knowing that, so a later pair of bytes that happened to
+             * read as "element 0, length 0" replaced a perfectly good name with
+             * nothing.
+             *
+             * That is not a rare corruption. Measured on the board: ten of
+             * twenty-one networks came through as hidden, including ones whose
+             * names a laptop beside it was showing. The frames were fine --
+             * "sl=0 ie0=0/13 bytes 4d 4f 56 49" is a thirteen-byte SSID
+             * beginning "MOVI", read correctly and then overwritten a few
+             * elements later. Everything parsed after the SSID survived, which
+             * is why the auth and the PHY were right on records with no name:
+             * whatever the walk stumbled over came after them.
+             *
+             * Where it stumbles is worth knowing and does not need to be known
+             * to fix this: the first element is the SSID by definition, so
+             * taking it and keeping it is correct however the rest of the frame
+             * is shaped -- including the four bytes of frame check sequence
+             * that sig_len may or may not be counting. */
+            if (out->ssid) break;
             out->ssid = p;
             out->ssid_len = l > RID_LINK_SSID_MAX ? RID_LINK_SSID_MAX : l;
             break;
@@ -312,6 +333,7 @@ static void on_frame(void *buf, wifi_promiscuous_pkt_type_t type)
     parsed_t got = {0};
     got.channel = pkt->rx_ctrl.channel;
     walk_ies(f + IE_OFFSET, (size_t)n - IE_OFFSET, &got);
+
 
     const uint32_t t = now_ms();
 
