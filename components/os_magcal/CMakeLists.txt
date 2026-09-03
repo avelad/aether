@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "magcal.c" "os_magcal.c"
+    SRCS "magcal.c" "mag_heading.c" "os_magcal.c"
     INCLUDE_DIRS "include"
     REQUIRES lvgl__lvgl assets os_i18n os_modal os_metrics os_power board nvs_flash esp_timer
 )

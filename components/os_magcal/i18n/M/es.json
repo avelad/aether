@@ -1,8 +1,9 @@
 {
-  "M_BODY": "Aleja el dispositivo del metal y gíralo en forma de ocho.",
+  "M_BODY": "Aléjalo del metal y VOLTÉALO — gíralo también sobre sí mismo, no sólo en plano.",
   "M_CANCEL": "Cancelar",
   "M_DONE": "Brújula calibrada",
-  "M_FAILED": "Movimiento insuficiente — inténtalo de nuevo",
+  "M_FAILED": "Le falta voltearse — gíralo también sobre sí mismo",
+  "M_NOISY": "Hay algo magnético cerca — apártate y prueba otra vez",
   "M_NOMAG": "Este dispositivo no tiene magnetómetro",
   "M_ROTATE": "Sigue girando…",
   "M_SKIP": "Omitir",

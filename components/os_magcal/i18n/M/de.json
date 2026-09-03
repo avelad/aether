@@ -1,8 +1,9 @@
 {
-  "M_BODY": "Halte das Gerät von Metall fern und drehe es in einer Acht.",
+  "M_BODY": "Von Metall fernhalten und das Gerät ÜBERSCHLAGEN — nicht nur flach drehen.",
   "M_CANCEL": "Abbrechen",
   "M_DONE": "Kompass kalibriert",
-  "M_FAILED": "Zu wenig Bewegung — bitte nochmal",
+  "M_FAILED": "Zu wenig gekippt — auch über die eigene Achse drehen",
+  "M_NOISY": "Etwas Magnetisches ist in der Nähe — weiter weg und erneut versuchen",
   "M_NOMAG": "Kein Magnetometer in diesem Gerät",
   "M_ROTATE": "Weiter drehen…",
   "M_SKIP": "Überspringen",

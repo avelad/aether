@@ -1,8 +1,9 @@
 {
-  "M_BODY": "Allontana il dispositivo dal metallo e ruotalo a forma di otto.",
+  "M_BODY": "Tienila lontana dal metallo e CAPOVOLGILA — falla ruotare su sé stessa, non solo in piano.",
   "M_CANCEL": "Annulla",
   "M_DONE": "Bussola calibrata",
-  "M_FAILED": "Movimento insufficiente — riprova",
+  "M_FAILED": "Manca il capovolgimento — ruotala anche su sé stessa",
+  "M_NOISY": "C'è qualcosa di magnetico vicino — allontanati e riprova",
   "M_NOMAG": "Nessun magnetometro su questo dispositivo",
   "M_ROTATE": "Continua a ruotare…",
   "M_SKIP": "Salta",

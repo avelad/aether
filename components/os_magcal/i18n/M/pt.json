@@ -1,8 +1,9 @@
 {
-  "M_BODY": "Afasta o dispositivo do metal e roda-o em forma de oito.",
+  "M_BODY": "Afaste-a do metal e VIRE-A — rode-a também sobre si mesma, não só na horizontal.",
   "M_CANCEL": "Cancelar",
   "M_DONE": "Bússola calibrada",
-  "M_FAILED": "Movimento insuficiente — tenta de novo",
+  "M_FAILED": "Falta virá-la — rode-a também sobre si mesma",
+  "M_NOISY": "Há algo magnético por perto — afaste-se e tente outra vez",
   "M_NOMAG": "Este dispositivo não tem magnetómetro",
   "M_ROTATE": "Continua a rodar…",
   "M_SKIP": "Ignorar",

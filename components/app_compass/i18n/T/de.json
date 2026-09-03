@@ -1,4 +1,5 @@
 {
   "T_NAME": "Kompass",
+  "T_NOCAL": "nicht kalibriert",
   "T_NOMAG": "kein Magnetometer"
 }

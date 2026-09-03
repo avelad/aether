@@ -585,6 +585,31 @@ extern "C" bool board_read_mag(float *x, float *y, float *z)
     bool ready = false, overrun = false, overflow = false;
     if (!d.chip().icm20948->ReadMagnetometer(mag, ready, overrun, overflow)) return false;
     if (overflow) return false;
+
+    /* THE SENSOR'S OWN AXES, AND THAT IS DELIBERATE.
+     *
+     * The AK09916 inside the ICM-20948 does not share the package's frame: the
+     * datasheet's orientation diagram puts its X where the gyro's Y is, its Y
+     * where the gyro's X is, and inverts Z. So this briefly applied that swap,
+     * on the reasoning that one device frame is better than two.
+     *
+     * MEASURED AGAINST A PHONE, IT WAS WRONG. Flat, side by side: the phone
+     * read 283 degrees and this read 167, and 90 - 167 is exactly 283 -- the
+     * signature of a reflected pair, which is what the swap introduced. Passing
+     * the sensor's axes through, as this did originally, is what agrees with
+     * the world. Whether the case is rotated relative to the accelerometer, or
+     * the driver's frame is not the one the diagram describes, is not something
+     * one bearing can say, and it does not need to: the compass reads the
+     * magnetometer and nothing else.
+     *
+     * WHAT THIS COSTS, and it is owed before tilt compensation lands: mag and
+     * accel are NOT in the same frame here. Correcting a tilted heading needs
+     * them to be, and that alignment has to be measured on this board rather
+     * than read off a diagram -- as this attempt demonstrates.
+     *
+     * IF YOU CHANGE WHAT THIS RETURNS, bump MAGCAL_FRAME in os_magcal.c. A
+     * stored calibration is a pair of vectors in these axes and is worse than
+     * useless in any others. */
     *x = mag.x;
     *y = mag.y;
     *z = mag.z;

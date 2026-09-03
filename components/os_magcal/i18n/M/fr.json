@@ -1,8 +1,9 @@
 {
-  "M_BODY": "Éloignez l'appareil du métal et tournez-le en forme de huit.",
+  "M_BODY": "Éloignez-la du métal et RETOURNEZ-LA — faites-la basculer, pas seulement pivoter à plat.",
   "M_CANCEL": "Annuler",
   "M_DONE": "Boussole calibrée",
-  "M_FAILED": "Mouvement insuffisant — réessayez",
+  "M_FAILED": "Pas assez de basculement — retournez-la aussi",
+  "M_NOISY": "Quelque chose de magnétique est tout près — éloignez-vous et réessayez",
   "M_NOMAG": "Pas de magnétomètre sur cet appareil",
   "M_ROTATE": "Continuez à tourner…",
   "M_SKIP": "Ignorer",

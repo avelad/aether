@@ -103,6 +103,25 @@ cc -std=c11 -Wall -Wextra -O1 \
    -o /tmp/aether_gatt_test -lm
 /tmp/aether_gatt_test
 
+# The compass geometry: handedness, tilt and the wrap at north, decided against
+# synthetic orientations whose answer is known. Three wrong compasses in a row
+# were all sign and axis mistakes that no single reading off a phone could tell
+# apart.
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/os_magcal/include \
+   test/host/test_mag_heading.c components/os_magcal/mag_heading.c \
+   -o /tmp/aether_magheading_test -lm
+/tmp/aether_magheading_test
+
+# Where north is. The fixtures include samples logged off the board: the sweep
+# whose stored calibration sent the needle to the wrong wall, and the same
+# device lying still. Both must be refused, each for its own reason.
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/os_magcal/include \
+   test/host/test_magcal.c components/os_magcal/magcal.c \
+   -o /tmp/aether_magcal_test -lm
+/tmp/aether_magcal_test
+
 # The Remote ID container and decode path. Its fixtures are two advertisements
 # captured off the air from a real ASTM F3411 transmitter, so a green run here
 # means this machine can genuinely read a drone — not that the code agrees with

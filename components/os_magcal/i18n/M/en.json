@@ -1,8 +1,9 @@
 {
-  "M_BODY": "Hold the device away from metal and turn it in a figure of eight.",
+  "M_BODY": "Keep away from metal and TUMBLE the device — turn it over as well as round, not flat on the spot.",
   "M_CANCEL": "Cancel",
   "M_DONE": "Compass calibrated",
-  "M_FAILED": "Not enough movement — try again",
+  "M_FAILED": "Not enough of a tumble — turn it over as well as round",
+  "M_NOISY": "Something magnetic is nearby — move away from it and try again",
   "M_NOMAG": "No magnetometer on this device",
   "M_ROTATE": "Keep turning…",
   "M_SKIP": "Skip",

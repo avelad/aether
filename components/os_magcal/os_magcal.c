@@ -20,11 +20,34 @@ static const char *T(int id)
     return s ? s : M_STR[OS_LANG_EN][id];
 }
 
-/* The stored result. Kept in the same NVS namespace the compass used, and under
- * the same key, so a device that was calibrated before this moved out of the
- * app does not have to be calibrated again. */
+/* The stored result, STAMPED WITH THE FRAME IT WAS MEASURED IN.
+ *
+ * A calibration is a pair of vectors in the magnetometer's axes, so it is only
+ * meaningful in the axes it was taken in. Change what board_read_mag() returns
+ * and every stored blob becomes not merely stale but actively wrong: the offset
+ * gets subtracted from the wrong axis, which leaves a residual bigger than the
+ * field itself. The compass then barely moves -- a hundred degrees of turning
+ * shifts the reading by fifteen -- and nothing on screen suggests recalibrating,
+ * because as far as it knows it is calibrated.
+ *
+ * THAT IS NOT HYPOTHETICAL. It happened twice in one session: once when the fit
+ * changed and the axes with it, and again when the axis swap was reverted and
+ * the blob from before the revert was quietly reused. The first time was caught
+ * by renaming the key and the second was not, because remembering to rename a
+ * key is not a mechanism.
+ *
+ * So the frame has a number, it is written into the blob, and a blob that does
+ * not match is read as absent. BUMP IT WHENEVER board_read_mag() CHANGES WHAT
+ * IT RETURNS -- that is the whole contract. */
 #define NVS_NS  "compass"
 #define NVS_KEY "cal"
+
+/* 1  min/max fit, the AK09916's own axes.
+ * 2  sphere fit, and board_read_mag() briefly returning the accelerometer-
+ *    aligned frame from the ICM-20948 datasheet.
+ * 3  sphere fit, the AK09916's own axes again -- the alignment moved into
+ *    mag_heading.c, where gravity is available and a host test can check it. */
+#define MAGCAL_FRAME 3
 
 static float s_offset[3] = {0, 0, 0};
 static float s_scale[3]  = {1, 1, 1};
@@ -34,11 +57,12 @@ void os_magcal_init(void)
 {
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) return;
-    float buf[6];
+    float buf[7];
     size_t len = sizeof(buf);
-    if (nvs_get_blob(h, NVS_KEY, buf, &len) == ESP_OK && len == sizeof(buf)) {
-        memcpy(s_offset, buf, sizeof(s_offset));
-        memcpy(s_scale, buf + 3, sizeof(s_scale));
+    if (nvs_get_blob(h, NVS_KEY, buf, &len) == ESP_OK && len == sizeof(buf) &&
+        buf[0] == (float)MAGCAL_FRAME) {
+        memcpy(s_offset, buf + 1, sizeof(s_offset));
+        memcpy(s_scale, buf + 4, sizeof(s_scale));
         s_have = true;
     }
     nvs_close(h);
@@ -59,9 +83,10 @@ static void store(const float offset[3], const float scale[3])
 
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
-    float buf[6];
-    memcpy(buf, s_offset, sizeof(s_offset));
-    memcpy(buf + 3, s_scale, sizeof(s_scale));
+    float buf[7];
+    buf[0] = (float)MAGCAL_FRAME;
+    memcpy(buf + 1, s_offset, sizeof(s_offset));
+    memcpy(buf + 4, s_scale, sizeof(s_scale));
     nvs_set_blob(h, NVS_KEY, buf, sizeof(buf));
     nvs_commit(h);
     nvs_close(h);
@@ -104,22 +129,19 @@ static void tick(lv_timer_t *t)
         magcal_feed(&s_run, raw[0], raw[1], raw[2]);
     }
 
-    /* The bar is honest about what is missing: it tracks the WORSE of the two
-     * axes the heading uses, so it only fills when both have really swung.
+    /* The bar is how much of the TURN has been done -- twelve sectors of
+     * heading, and how many have been visited. It used to be how far the field
+     * had swung on each axis, which fills up on a wobble and is why a
+     * calibration taken over a quarter of a circle could ever be stored.
      * A bar driven by elapsed time would reach the end whatever you did. */
-    int32_t pct = 0;
-    for (int i = 0; i < 2; i++) {
-        float span = s_run.max[i] - s_run.min[i];
-        if (span < 0) span = 0;
-        int32_t p = (int32_t)((span * 100.0f) / MAGCAL_MIN_SPAN_UT);
-        if (p > 100) p = 100;
-        if (i == 0 || p < pct) pct = p;
-    }
-    if (s_bar) lv_bar_set_value(s_bar, pct, LV_ANIM_OFF);
+    if (s_bar) lv_bar_set_value(s_bar, magcal_progress(&s_run), LV_ANIM_OFF);
 
     if (magcal_ready(&s_run)) {
         float offset[3], scale[3];
-        if (magcal_finish(&s_run, offset, scale)) {
+        const magcal_result_t r = magcal_finish(&s_run, offset, scale);
+
+
+        if (r == MAGCAL_OK) {
             store(offset, scale);
             lv_label_set_text(s_body, T(M_DONE));
             finish(true);
@@ -127,7 +149,15 @@ static void tick(lv_timer_t *t)
         }
     }
     if (esp_timer_get_time() >= s_end_us) {
-        lv_label_set_text(s_body, T(M_FAILED));
+        /* WHICH FAILURE, because the two want opposite things from the person
+         * holding it: one says keep moving, the other says stop moving TOWARDS
+         * that. Saying "not enough movement" to somebody standing next to a
+         * speaker is how a calibration screen gets waved at until it is given
+         * up on. */
+        float o[3], sc[3];
+        const magcal_result_t why = magcal_finish(&s_run, o, sc);
+        lv_label_set_text(s_body,
+                          why == MAGCAL_INTERFERENCE ? T(M_NOISY) : T(M_FAILED));
         if (s_go) lv_obj_remove_state(s_go, LV_STATE_DISABLED);
         if (s_timer) { lv_timer_delete(s_timer); s_timer = NULL; }
         if (s_running) { os_power_imu_release(); os_power_wake_unlock(); s_running = false; }

@@ -1,17 +1,28 @@
 /*
- * Compass app: magnetometer needle + heading, with an in-app calibration flow.
+ * Compass: a magnetic bearing, and nothing it cannot justify.
  *
- * Calibration ("Calibrate" button) collects magnetometer min/max while the user
- * rotates the device (figure-8) for a few seconds, then stores hard-iron offsets
- * (center) and soft-iron scale (half-range) per axis in NVS and applies them.
+ * REBUILT, after three wrong answers in a row. What was wrong was never the
+ * screen -- it was that the bearing came from atan2() over two magnetometer
+ * axes chosen by hope. That formula hides three unknowns at once (which axes
+ * are horizontal, which way the angle runs, where zero is) and a single reading
+ * next to a phone fits every combination of them, so each fix was a guess and
+ * each guess survived exactly one measurement.
  *
- * NOTE (heading accuracy): heading = atan2(y, x) on the calibrated X/Y. Axis
- * mapping to the case and tilt compensation (using the accelerometer) still need
- * checking on real hardware — there is no board in CI.
+ * The arithmetic now lives in mag_heading.c, uses GRAVITY as well as the field,
+ * and is decided by host tests against synthetic orientations whose answers are
+ * known -- handedness, the wrap at north, and tilt. What reaches this file is a
+ * bearing and a tilt angle.
  *
- * TODO(phase4, GPS): when the GPS app lands, show **altitude** here from the GNSS
- * fix (and optionally magnetic declination correction from position). Deferred —
- * the L76K driver / fix plumbing arrives in the Maps phase.
+ * This app does three things with them and no more: smooth, draw, and say when
+ * it cannot. Everything else belongs somewhere that can be tested.
+ *
+ *   CALIBRATION is os_magcal's, run from first-boot setup and from Settings.
+ *   A compass with no calibration is not a compass, so this says so rather
+ *   than drawing a plausible needle.
+ *
+ *   DECLINATION is not applied: this is MAGNETIC north and a phone shows TRUE
+ *   north. Under a degree apart in Spain, tens of degrees at high latitudes.
+ *   It needs a position and a model, and both are absent.
  */
 #include "app_compass.h"
 
@@ -26,6 +37,7 @@
 #include "nvs.h"
 #include "os_core.h"
 #include "os_i18n.h"
+#include "mag_heading.h"
 #include "os_magcal.h"
 #include "os_power.h"
 #include "svc_gnss.h"
@@ -64,8 +76,20 @@ static const char *cardinal(float heading_deg)
 static void update_cb(lv_timer_t *t)
 {
     (void)t;
-    float m[3] = {0, 0, 0};
-    if (!board_read_mag(&m[0], &m[1], &m[2])) {
+
+    /* NO CALIBRATION, NO BEARING. The hard iron on this board is bigger than
+     * the earth's field, so an uncalibrated reading is not a rough compass --
+     * it is a needle that barely moves while the device turns. Saying so is the
+     * only honest thing to draw. */
+    if (!os_magcal_is_calibrated()) {
+        lv_obj_set_style_text_font(s_heading, &aether_font_26, LV_PART_MAIN);
+        lv_label_set_text(s_heading, T(T_NOCAL));
+        return;
+    }
+
+    float m[3], a[3];
+    if (!board_read_mag(&m[0], &m[1], &m[2]) ||
+        !board_read_accel(&a[0], &a[1], &a[2])) {
         /* A SENTENCE IS NOT A READOUT. aether_display_48 carries ASCII plus
          * five symbols and no accented Latin -- it is sized for "127° NW", not
          * for prose -- so "sin magnetometro" drew its accent through the 16 px
@@ -75,51 +99,42 @@ static void update_cb(lv_timer_t *t)
         lv_label_set_text(s_heading, T(T_NOMAG));
         return;
     }
-    lv_obj_set_style_text_font(s_heading, &aether_display_48, LV_PART_MAIN);
 
-    /* CALIBRATION IS NOT THIS APP'S JOB ANY MORE. It runs once in first-run
-     * setup and again from Settings when it drifts, so the compass is simply
-     * correct the first time it is opened instead of pointing at a wall until
-     * somebody finds a button in here. See os_magcal. */
     float c[3];
     os_magcal_correct(m, c);
-    /* FILTERED AS A VECTOR, NOT AS AN ANGLE.
-     *
-     * heading was atan2() of the raw reading every tick, so magnetometer noise
-     * arrived on screen unattenuated -- the needle never settled, wandering a
-     * couple of degrees with the device flat on a table.
-     *
-     * The smoothing is applied to x and y rather than to the heading, and that
-     * is the whole trick: averaging degrees is wrong at the wrap, where 359
-     * and 1 average to 180 and the needle flips south. A vector has no seam.
-     *
-     * 0.15 is roughly a half-second constant at this tick rate: enough to kill
-     * the jitter, short enough that turning the device still feels immediate. */
-    static float fx, fy;
+    const mag_heading_t hd = mag_heading(c, a);
+    if (!hd.valid) {
+        lv_obj_set_style_text_font(s_heading, &aether_font_26, LV_PART_MAIN);
+        lv_label_set_text(s_heading, T(T_NOMAG));
+        return;
+    }
+    lv_obj_set_style_text_font(s_heading, &aether_display_48, LV_PART_MAIN);
+
+    /* SMOOTHED AS A DIRECTION, NOT AS A NUMBER. Averaging degrees is wrong at
+     * the wrap, where 359 and 1 average to 180 and the needle flips south; a
+     * unit vector has no seam. It is the HEADING that is smoothed rather than
+     * the field, so the filter is the same however strong the field is and
+     * however the device is tilted -- the old one smoothed raw axes and
+     * therefore had to be retuned every time the calibration changed. */
+    static float hx, hy;
     static bool  primed;
-    if (!primed) { fx = c[0]; fy = c[1]; primed = true; }
+    const float rad = hd.heading_deg * 0.01745329f;
+    const float nx = cosf(rad), ny = sinf(rad);
+    if (!primed) { hx = nx; hy = ny; primed = true; }
     else {
-        /* ADAPTIVE, BECAUSE ONE CONSTANT CANNOT DO BOTH JOBS. A fixed 0.15 cut
-         * the wander without removing it, and simply lowering it would buy the
-         * rest at the price of a needle that lags behind the device.
-         *
-         * So the constant follows the size of the change: a reading close to
-         * where the filter already is looks like noise and is dragged in
-         * slowly; one far away looks like the device actually turning and is
-         * followed almost at once. `ref` normalises against field strength, so
-         * this behaves the same in a strong field as in a weak one. */
-        const float dx = c[0] - fx, dy = c[1] - fy;
-        const float ref = sqrtf(fx * fx + fy * fy) + 1e-6f;
-        const float rel = sqrtf(dx * dx + dy * dy) / ref;
-        float a = rel * 2.0f;                 /* 5 % of field -> 0.10 */
-        if (a < 0.03f) a = 0.03f;             /* never fully frozen */
-        if (a > 0.60f) a = 0.60f;             /* a real turn arrives fast */
-        fx += a * dx;
-        fy += a * dy;
+        /* One constant, and a small one: a fifth of the gap per tick is about
+         * 600 ms to settle at 150 ms per tick. Enough to take the last degree
+         * of sensor noise off the number without the needle trailing a turn.
+         * There is no adaptive term any more -- it existed to hide jitter that
+         * a working calibration does not produce. */
+        const float k = 0.20f;
+        hx += k * (nx - hx);
+        hy += k * (ny - hy);
     }
 
-    float heading = atan2f(fy, fx) * 180.0f / (float)M_PI;
+    float heading = atan2f(hy, hx) * 180.0f / (float)M_PI;
     if (heading < 0) heading += 360.0f;
+
 
     /* The bezel turns and the pointer stays put -- that is what a real compass
      * does, and it is the only way the number under the pointer is the heading
@@ -137,7 +152,11 @@ static void update_cb(lv_timer_t *t)
     float delta = heading - shown;
     if (delta > 180.0f)  delta -= 360.0f;
     if (delta < -180.0f) delta += 360.0f;
-    if (shown < 0.0f || fabsf(delta) > 2.5f) shown = heading;
+    /* A degree and a half was two and a half, for the same reason the filter
+     * floor was too low: it was hiding jitter that is no longer there. All it
+     * has to beat is the rounding, which flickers only when the true value sits
+     * on a half degree. */
+    if (shown < 0.0f || fabsf(delta) > 1.5f) shown = heading;
 
     char buf[32];
     snprintf(buf, sizeof(buf), "%3.0f\xC2\xB0 %s", (double)shown, cardinal(shown));
