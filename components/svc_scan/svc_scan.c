@@ -471,6 +471,14 @@ static void drain_link(uint32_t now_ms)
 }
 #endif  /* ESP_PLATFORM */
 
+#ifndef ESP_PLATFORM
+/* There is no link to lend on the host: the bridge writes a file and this
+ * reads it. The screen that borrows still has to build, so the answer is yes
+ * and nothing happens. */
+bool svc_scan_link_borrow(uint32_t timeout_ms) { (void)timeout_ms; return true; }
+void svc_scan_link_return(void) { }
+#endif
+
 void svc_scan_start(void)
 {
     if (s_running) return;

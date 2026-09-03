@@ -78,6 +78,21 @@ static bool      s_dirty;
 static bool      s_unreadable;
 static book_err_t s_err;          /* what the list should be saying, if anything */
 static bool       s_cap_hit;      /* the list is full and something did not fit */
+
+/* THE LIST IS REBUILT WHEN THE BOOK CHANGES, NOT WHENEVER A SCREEN CLOSES.
+ *
+ * on_resume() called show_list() unconditionally, on the reasoning that an edit
+ * changes the order and the list behind would be stale. True, and it made every
+ * step BACK from a contact rebuild sixty rows of nine objects each: measured on
+ * the board, a third of a second of frozen interface per tap, and the smoke
+ * sweep alone triggered it thirty times.
+ *
+ * So the three places that actually change the book say so, and returning from
+ * a screen that changed nothing costs nothing. */
+static bool       s_list_stale;
+/* The book has been read from the store at least once. Not the same as
+ * s_book being allocated: the first open with no store yet must try again. */
+static bool       s_loaded;
 static int        s_imported = -1; /* how many the last import added; -1 = not an import */
 
 static void *big_alloc(size_t n)
@@ -118,6 +133,7 @@ static void book_load(void)
     }
     free(buf);
     sort_book();
+    s_loaded = true;
 }
 
 static book_err_t book_save(void)
@@ -681,11 +697,13 @@ static void editor_save_cb(lv_event_t *ev)
             return;
         }
         s_book[s_count++] = s_edit;
+        s_list_stale = true;
     } else if (s_open >= 0 && s_open < s_count) {
         s_book[s_open] = s_edit;
     }
     sort_book();
     s_dirty = true;
+    s_list_stale = true;
     s_err = book_save();
     /* The sort has moved things, so the detail view behind us is looking at
      * the wrong index. Go back to the list, which is always right. */
@@ -922,7 +940,7 @@ static void import_commit_cb(lv_event_t *ev)
     }
     s_imported = added;
     sort_book();
-    if (added) { s_dirty = true; s_err = book_save(); }
+    if (added) { s_dirty = true; s_list_stale = true; s_err = book_save(); }
 
     free(s_incoming);
     s_incoming = NULL;
@@ -1107,6 +1125,7 @@ static void row_delete_cb(lv_event_t *ev)
     memmove(&s_book[i], &s_book[i + 1], sizeof(vcard_t) * (size_t)(s_count - i - 1));
     s_count--;
     s_dirty = true;
+    s_list_stale = true;
     s_err = book_save();
     /* A delete that could not be written is a delete that did not happen, so
      * put the row back rather than leave the screen claiming otherwise.
@@ -1223,6 +1242,7 @@ static void show_list(void)
     /* No hint, deliberately: a contact book is empty because nobody has been
      * added, and the two buttons directly above are how you add one. */
     if (s_count == 0) { os_empty(s_root, T(K_EMPTY), NULL); return; }
+    s_list_stale = false;
     s_list = os_list_create(s_root);
     os_list_set(s_list, s_count, build_row, NULL);
 }
@@ -1236,14 +1256,22 @@ static void on_create(lv_obj_t *root)
     column_root(root);
     lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
 
+    /* THE BOOK OUTLIVES THE SCREEN, which on_destroy() already says: "re-reading
+     * a 300 KB file on every open to rebuild what we already have is work for
+     * nothing". It was doing exactly that -- the allocation survived and the
+     * contents were read again anyway. */
     if (!s_book) s_book = big_alloc(sizeof(vcard_t) * MAX_CONTACTS);
-    book_load();
+    if (!s_loaded) book_load();
     show_list();
 }
 
-/* The detail view can edit or the editor can add, and both change the order.
- * Without this the list behind them is the one from before. */
-static void on_resume(void) { if (s_root) show_list(); }
+/* The detail view can edit or the editor can add, and both change the order --
+ * but most of the time neither did anything, and rebuilding the list to find
+ * that out is the most expensive thing this app does. See s_list_stale. */
+static void on_resume(void)
+{
+    if (s_root && s_list_stale) show_list();
+}
 
 static void on_destroy(void)
 {
