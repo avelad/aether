@@ -195,9 +195,16 @@ random or resolvable one belongs to nobody, so naming a vendor for it would be
 a fiction.
 
 ⚠️ Both need lookup tables that are **not part of the firmware** — about a
-megabyte, changing monthly. `tools/fetch-vendor-db.py` puts them on the card;
-Settings › Storage says whether they are there. Without them the scanners show
-the address.
+megabyte, changing monthly. `tools/fetch-vendor-db.py` builds them; they belong
+in `/store`, the LittleFS partition in internal flash — NOT on the microSD, as
+this said for a year. Settings › Storage says whether they are there. Without
+them the scanners show the address.
+
+Getting them onto a device that is already assembled means rewriting that
+partition, which holds alarms, contacts and the mesh config as well: read it
+with `esptool read_flash 0xA30000 0x5D0000`, add the two files to the image
+with littlefs-python, and write it back. Read first, always — the partition is
+the user's data and the copy is the only way back.
 
 The **unwanted-tracker watch** rides this same scan. It warns when a findable
 tag has stayed with you *across a real distance* — not merely for a long time,

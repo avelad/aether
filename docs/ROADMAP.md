@@ -122,8 +122,10 @@ over the link; what it does not do yet is sniff.
 > registry and the Bluetooth SIG's assigned numbers are published, but published
 > is not redistributable under GPL-3.0, and a megabyte of somebody else's table
 > is not something to vendor on an assumption. `tools/fetch-vendor-db.py` builds
-> both files onto the card; without them the scanners show the address, which is
-> what they show for an unknown vendor anyway.
+> both files into `/store` — internal flash, not the microSD; without them the
+> scanners show the address, which is what they show for an unknown vendor
+> anyway. **On this device since 2026-09-03:** 40,059 IEEE blocks and 4,024
+> Bluetooth SIG companies, 902 KB of the 5,952 KB partition.
 
 > **`aircraft_store` is not missing.** See Phase 5 below: the reference
 > implementation is the in-RAM table this project already has.

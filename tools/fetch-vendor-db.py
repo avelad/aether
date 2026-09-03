@@ -2,7 +2,17 @@
 """Build the vendor lookup files the scanners read from `storage`.
 
     tools/fetch-vendor-db.py sim/store        # for the simulator
-    tools/fetch-vendor-db.py /Volumes/AETHER  # onto a device's storage
+    tools/fetch-vendor-db.py /tmp/vdb         # then onto the device, see below
+
+WHERE THEY GO ON A DEVICE: /store, the LittleFS partition in internal flash --
+not the microSD. There is no way to mount that partition from a host, so an
+assembled device is filled by rewriting it: read it back with
+
+    esptool.py -p PORT read_flash 0xA30000 0x5D0000 storage.bin
+
+add the two files to the image with littlefs-python (block size 4096, read and
+prog size 128), and write it back. READ FIRST, ALWAYS -- that partition also
+holds alarms, contacts and the mesh config, and the copy is the only way back.
 
 THE REPOSITORY DOES NOT SHIP THIS DATA, on purpose. IEEE's OUI registry and the
 Bluetooth SIG's assigned numbers are published, but published is not the same as
