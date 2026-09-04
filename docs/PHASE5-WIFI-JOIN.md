@@ -56,6 +56,47 @@ The asymmetry with airplane mode is deliberate. Leaving airplane mode restores
 from Wi-Fi **does** bring Remote ID back, because it only receives — and because
 that is what makes the trade acceptable: the warning beforehand can promise it.
 
+### 1.3 The eFuse decision, deferred on purpose (2026-09-04)
+
+Going to implement the encryption turned up two things worth writing down
+before anybody argues them again.
+
+**The passwords were never in NVS.** §1.1 decided they would live in NVS and
+`net_creds` put them in a LittleFS file, so "turn on NVS encryption" would not
+have protected them at all. They are in NVS now, as one blob of the same text —
+unencrypted, but where encryption can reach them. That move was worth making
+ahead of the decision: afterwards it is a rebuild, whereas from a file it would
+have been a data migration on a device somebody is already using.
+
+**An eFuse is a one-time bit inside the SoC, not an address in flash.** That
+distinction decides the whole question, because the two key-protection schemes
+differ enormously in what they cost:
+
+| Scheme | eFuses | Can you still flash by cable? |
+|---|---|---|
+| **HMAC** (`NVS_SEC_KEY_PROTECT_USING_HMAC`) | one key block of six, purpose `HMAC_UP` | **yes, unchanged** — the IDF docs say this scheme reaches secure storage *without* flash encryption |
+| **Flash-encryption-based** | the flash key in `BLOCK_KEY0`, read- and write-protected, plus `SPI_BOOT_CRYPT_CNT` | development mode: only encrypted images, a counted number of times. **Release mode: never again — new plaintext images can ONLY arrive over OTA** |
+
+Two things that look like differences and are not:
+
+- *"Encrypting the file ourselves avoids the eFuse."* It does not. The key has
+  to come from somewhere, and every somewhere that is not a read-protected
+  eFuse — baked into the image, derived from the MAC, derived from anything the
+  flash dump also contains — is obfuscation rather than encryption. The only
+  eFuse-free answer that is honest is a passphrase typed at boot.
+- *"A file can hold several networks and NVS cannot."* Both hold sixteen. The
+  file already did; `NET_CREDS_MAX` has always been 16.
+
+So the real choice is between **NVS + HMAC** (one eFuse block of six, Espressif's
+crypto, cable flashing unaffected, and the existing NVS contents become
+unreadable once) and **not storing passwords at all**, which is what §1.1
+originally asked for and §3 overruled. The second has got *less* attractive
+since: Wi-Fi is about to be the AIR's only route to the network, so it will be
+used far more often than when that trade was made.
+
+**Deferred.** Nothing is burned, and the storage move means nothing has to be
+migrated when it is decided.
+
 ---
 
 ## 2. Built: the information screen

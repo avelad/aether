@@ -334,7 +334,12 @@ STUB
 
 # Saved Wi-Fi networks. The passwords in there are plain text on purpose and
 # under protest, which makes the format's edges matter more, not less.
+# NET_CREDS_NO_STORE keeps NVS out. What this tests is the FORMAT -- the thing
+# that decides whether a password comes back the way it went in -- and that half
+# is pure on purpose, so it can be hammered with no flash and no board. The
+# storage half is twenty lines of nvs_get_blob/nvs_set_blob underneath it.
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -DNET_CREDS_NO_STORE \
    -I components/svc_net/include -I components/os_store/include \
    test/host/test_net_creds.c components/svc_net/net_creds.c \
    /tmp/aether_store_stub.c -o /tmp/aether_creds_test -lm

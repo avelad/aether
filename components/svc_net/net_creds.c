@@ -163,23 +163,78 @@ int net_creds_parse(const char *text, int *bad_out)
     return s_n;
 }
 
+/* ==========================================================================
+ * Where they are kept
+ *
+ * NVS, AS ONE BLOB OF THE SAME TEXT. The format above does not change and
+ * neither do its tests: what moved is only which store holds the bytes.
+ *
+ * WHY MOVE AT ALL, GIVEN IT IS STILL NOT ENCRYPTED. Because it is the half of
+ * the debt that can be paid without burning anything. Encrypted NVS is a
+ * Kconfig option plus one eFuse key block; with the passwords already inside
+ * NVS, turning it on later is a rebuild. With them in a LittleFS file it would
+ * have been a data migration on a device somebody is using, written at the
+ * moment we least want to be writing one. The eFuse decision is deferred on
+ * purpose -- see the note at the top of this file's header -- and this is the
+ * work that decision does not block.
+ *
+ * ONE BLOB RATHER THAN SIXTEEN ENTRIES, which is the less NVS-shaped of the two
+ * and the right one here. Sixteen entries would put the storage layer in charge
+ * of a table the format layer already owns -- and the parser, the formatter and
+ * their host tests are the part of this file that has actually been proven.
+ * ========================================================================== */
+
+#ifndef NET_CREDS_NO_STORE
+#include "nvs.h"
+#include "nvs_flash.h"
+
+#define CREDS_NS  "aether"
+#define CREDS_KEY "wifi"
+
 bool net_creds_load(void)
 {
     net_creds_clear();
-    if (!os_store_ready()) return false;
+
     static char text[CREDS_TEXT_MAX];
+    nvs_handle_t h;
+    if (nvs_open(CREDS_NS, NVS_READONLY, &h) == ESP_OK) {
+        size_t n = sizeof text - 1;
+        const esp_err_t rc = nvs_get_blob(h, CREDS_KEY, text, &n);
+        nvs_close(h);
+        if (rc == ESP_OK) {
+            text[n] = '\0';
+            net_creds_parse(text, NULL);
+            return true;
+        }
+    }
+
+    /* NOTHING IN NVS: look where they used to live, once.
+     *
+     * A device that has been joining networks has a /store/wifi.txt full of
+     * them, and losing somebody's saved passwords because the storage moved is
+     * exactly the kind of upgrade nobody forgives. Read it, write it where it
+     * belongs now, and delete it -- so the plaintext file does not linger after
+     * the thing that reads it has stopped looking. */
+    if (!os_store_ready()) return false;
     const int n = os_store_read(NET_CREDS_PATH, text, sizeof text - 1);
-    if (n < 0) return false;              /* nothing saved yet is not an error */
+    if (n < 0) return false;              /* nothing saved anywhere is not an error */
     text[n] = '\0';
     net_creds_parse(text, NULL);
+    if (net_creds_save()) os_store_remove(NET_CREDS_PATH);
     return true;
 }
 
 bool net_creds_save(void)
 {
-    if (!os_store_ready()) return false;
     static char text[CREDS_TEXT_MAX];
     const size_t n = net_creds_format(text, sizeof text);
     if (n == 0) return false;
-    return os_store_write(NET_CREDS_PATH, text, n);
+
+    nvs_handle_t h;
+    if (nvs_open(CREDS_NS, NVS_READWRITE, &h) != ESP_OK) return false;
+    const esp_err_t rc = nvs_set_blob(h, CREDS_KEY, text, n);
+    if (rc == ESP_OK) nvs_commit(h);
+    nvs_close(h);
+    return rc == ESP_OK;
 }
+#endif  /* !NET_CREDS_NO_STORE */

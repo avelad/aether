@@ -4,23 +4,28 @@
  * ============================================================================
  *  THESE ARE STORED IN PLAIN TEXT. THAT IS A KNOWN DEBT, NOT AN OVERSIGHT.
  *
- *  PHASE5-WIFI-JOIN §1.1 made encrypted NVS the prerequisite for keeping a
- *  password, and it is not built: CONFIG_NVS_ENCRYPTION needs one of two
- *  key-protection schemes and both burn eFuses irreversibly, which needs a
- *  board on a desk and a person's decision (ARCHITECTURE §7.8).
+ *  Anyone who can read the flash can read these. On a device that has not
+ *  shipped, that is an accepted trade for having the feature — and the screen
+ *  where a password is typed says so, because somebody typing their home Wi-Fi
+ *  key is entitled to know.
  *
- *  So anyone who can read the flash can read these. On a device that has not
- *  shipped, with no user data on it, that is an acceptable trade for having the
- *  feature — and the screen where a password is typed says so, because somebody
- *  typing their home Wi-Fi key is entitled to know.
+ *  THEY ARE IN NVS NOW, AND STILL NOT ENCRYPTED, and the two halves of that
+ *  sentence were separated deliberately. Encrypted NVS is a Kconfig option plus
+ *  ONE eFuse key block — and an eFuse is a one-time bit inside the SoC, so
+ *  burning it is a decision that cannot be taken back. It is deferred; see
+ *  PHASE5-WIFI-JOIN §1.3 for the four options and what each one actually costs.
  *
- *  WHAT MUST HAPPEN WHEN THE BOARD ARRIVES: turn on NVS encryption, move this
- *  file into it, and delete this block. Until then the note stays on screen.
+ *  What moving here bought, ahead of that decision: when the answer comes, it
+ *  is a rebuild. In a LittleFS file it would have been a data migration on a
+ *  device somebody is already using.
+ *
+ *  WHAT MUST HAPPEN WHEN THE DECISION IS TAKEN: CONFIG_NVS_ENCRYPTION, the HMAC
+ *  key-protection scheme, and delete this block. Until then the note stays on
+ *  screen.
  * ============================================================================
  *
- * Storage is `os_store` — the internal LittleFS partition — and not the card,
- * because a network you joined is not data you carry between devices, and a
- * password on a microSD travels to whatever reads that card next.
+ * Not the card: a network you joined is not data you carry between devices, and
+ * a password on a microSD travels to whatever reads that card next.
  *
  * Enterprise networks keep an identity and a username as well. They are not
  * more secret than the password, but they are equally personal, and splitting
@@ -42,6 +47,8 @@ extern "C" {
  * that the whole file is one read. */
 #define NET_CREDS_MAX   16
 #define NET_IDENT_MAX   64
+/* Where they USED to live. Kept so net_creds_load() can find a device that
+ * predates the move, take them into NVS and delete the file. */
 #define NET_CREDS_PATH  "/store/wifi.txt"
 
 typedef struct {
