@@ -611,20 +611,12 @@ static bool radio_up(void)
         svc_mesh_announce();
     }
 
-    /* Once, and only after the deepest call this task makes has been made:
-     * what is actually left. A margin printed at boot is what stops the number
-     * above from drifting back to a guess. */
-#ifdef ESP_PLATFORM
-    /* Device only: the simulator's FreeRTOS shim has no high-water mark, and a
-     * number measured on a host stack would say nothing about the one that
-     * actually overflowed. */
-    static bool reported;
-    if (!reported) {
-        reported = true;
-        ESP_LOGI(TAG, "stack headroom after configure: %u bytes",
-                 (unsigned)(uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)));
-    }
-#endif
+    /* NOT MEASURED HERE ANY MORE. This reported the high-water mark right after
+     * radio_up() under a comment claiming it was "after the deepest call this
+     * task makes" -- and it was not: the deepest call is a direct message being
+     * sealed, which runs an X25519 exchange. The number it printed was 648
+     * bytes of 8 KB, and the path it had not yet been down is the expensive
+     * one. See tx_one(), which reports it where it is true. */
     ESP_LOGI(TAG, "listening: %s, %lu Hz, BW %lu, SF%u, CR4/%u",
              s_preset, (unsigned long)s_radio.freq_hz,
              (unsigned long)s_radio.bandwidth_hz,
@@ -756,9 +748,49 @@ static void tx_one(const txq_item_t *it)
         n = mesh_msg_build(ch, &h, &d, frame, sizeof frame);
     }
     if (n == 0) {
+        /* IT DOES NOT GO BACK IN THE QUEUE, AND IT DOES NOT DISAPPEAR EITHER.
+         *
+         * The caller popped this entry before calling; nothing here can put it
+         * back, and there is no retry loop in this service. So a message that
+         * would not build used to sit in MESH_MSG_SENDING for ever -- on
+         * screen, indistinguishable from one still in flight, waiting for an
+         * acknowledgement of something that never left the device.
+         *
+         * The one time this was seen it was not this code's fault at all: the
+         * hardware AES accelerator could not allocate its DMA descriptors,
+         * because the internal heap this device runs on was 97 % full (see
+         * CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL in sdkconfig.defaults, now
+         * fixed). That is exactly why saying so matters -- the failure was
+         * transient, external and invisible, and the only trace of a lost
+         * message was one warning in a log nobody reads.
+         *
+         * UNACKED is what the message list already draws for "we tried and it
+         * did not land", and a person can send it again. An ack or a NodeInfo
+         * has no record to mark: neither is a message anybody is waiting on. */
+        if (!it->ack && !it->nodeinfo) mesh_msgs_nak(it->id);
         ESP_LOGW(TAG, "tx: would not build");
         return;
     }
+
+    /* THE DEEPEST THIS TASK EVER GOES is the line above when `pkc` is set: an
+     * X25519 exchange and an AES seal, on top of everything the caller is
+     * already holding. Measured HERE, once, because a margin measured anywhere
+     * shallower is a margin that has not met the case that overflows.
+     *
+     * Reported rather than asserted: a stack that is fine today and 200 bytes
+     * short after a library update should show up in a boot log, not as a
+     * reboot nobody can explain. */
+#ifdef ESP_PLATFORM
+    {
+        static bool reported;
+        if (!reported) {
+            reported = true;
+            ESP_LOGI(TAG, "stack headroom after a %s: %u bytes",
+                     pkc ? "sealed send" : "send",
+                     (unsigned)(uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)));
+        }
+    }
+#endif
 
     const bool ok = mesh_phy()->send(frame, n);
     ESP_LOGI(TAG, "tx %s id %08x to !%08x, %ub  %s",
@@ -950,7 +982,16 @@ void svc_mesh_start(void)
      * stopped crashing. */
     /* Also below the UI: this one writes the node list to the SD card once a
      * minute and blocks for a packet's whole airtime when it transmits. */
-    xTaskCreatePinnedToCore(mesh_task, "mesh", 8192, NULL, 3, &s_task, 1);
+    /* 12 KB, RAISED FROM 8. The old size left 648 bytes free measured after the
+     * radio came up -- and that measurement was taken before this task had ever
+     * sealed a direct message, which is an X25519 exchange deeper still. A task
+     * that close to its limit does not report a problem; it corrupts whatever
+     * is under it and the crash lands somewhere else entirely.
+     *
+     * Stacks are forced into internal RAM, so this used to be four kilobytes
+     * that were hard to find. They are not any more: moving the ordinary heap
+     * to PSRAM left 56 KB free where there had been 6.6 KB. */
+    xTaskCreatePinnedToCore(mesh_task, "mesh", 12288, NULL, 3, &s_task, 1);
 }
 
 void svc_mesh_stop(void) { radio_down(); }

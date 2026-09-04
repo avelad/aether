@@ -13,7 +13,46 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_HEX=y
 CONFIG_SPIRAM_SPEED_200M=y
-CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384
+# EVERY ORDINARY malloc() GOES TO PSRAM. The default is 16384 -- "put anything
+# smaller than 16 KB in internal RAM" -- and on this device that is nearly every
+# allocation there is: LVGL builds its whole object tree out of ~120-byte pieces
+# through the C library allocator (CONFIG_LV_USE_CLIB_MALLOC), and they all
+# landed in the internal SRAM that DMA needs.
+#
+# MEASURED, because the first symptom was a Meshtastic message that never left:
+#
+#   E esp-aes: Failed to allocate memory for the array of DMA descriptors
+#   W svc_mesh: tx: would not build
+#
+# ...for a 72-byte allocation. The DMA-capable internal heap was 208 KB of
+# 224 KB allocated across ~1350 small blocks, with 6.6 KB free, a largest free
+# block of 4 KB in one region and 12 bytes in another, and a minimum-ever free
+# of 963 bytes. AES-CTR on this chip always goes through the hardware DMA path,
+# so a mesh packet had to find a contiguous block in whatever was left.
+#
+#   ALWAYSINTERNAL   dma-internal free   largest block   min ever
+#   16384                     6,619 B         4,096 B      963 B
+#    4096                     6,619 B         4,096 B    4,407 B   (nothing moved:
+#                                                                   the blocks are
+#                                                                   all far under
+#                                                                   4 KB already)
+#       0                    56,383 B        31,744 B   55,175 B
+#
+# AND IT IS FASTER, which is the opposite of what "put the UI in PSRAM" sounds
+# like. Same idle screen, lv_timer_handler() timed over 2 s windows:
+#
+#   16384: 166 calls, avg 850 us, max 16.3 ms   -> 7.1 % of a core
+#       0: 249 calls, avg 412 us, max 11.5 ms   -> 5.1 % of a core
+#
+# The reason is the heap, not the RAM: with the internal regions at 97 % and
+# hundreds of free blocks of a few dozen bytes, every LVGL allocation walked
+# nearly-full heaps before failing over. PSRAM here is 200 MHz hex behind a
+# 256 KB L2 cache, and the framebuffers were already in it.
+#
+# Nothing that genuinely needs internal memory loses it: FreeRTOS forces task
+# stacks there regardless, anything doing DMA asks with MALLOC_CAP_DMA, and a
+# preferred-region miss falls back rather than failing.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=n
 # Lets main/aether_extram.lf put our big cold tables in PSRAM. Without it the
 # pre-production P4's split SRAM cannot hold them and the link discards
