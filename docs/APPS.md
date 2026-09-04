@@ -195,7 +195,7 @@ random or resolvable one belongs to nobody, so naming a vendor for it would be
 a fiction.
 
 ⚠️ Both need lookup tables that are **not part of the firmware** — about a
-megabyte, changing monthly. `tools/fetch-vendor-db.py` builds them; they belong
+megabyte, changing monthly. The device downloads and builds them itself (Settings › Fabricantes); `tools/build-vendor-db.sh` compiles the same builder for the host to fill the simulator. They belong
 in `/store`, the LittleFS partition in internal flash — NOT on the microSD, as
 this said for a year. Settings › Storage says whether they are there. Without
 them the scanners show the address.

@@ -1,0 +1,316 @@
+#include "svc_vendor.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "esp_crt_bundle.h"
+#include "esp_heap_caps.h"
+#include "esp_http_client.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "os_store.h"
+#include "svc_net.h"
+#include "vendor_build.h"
+#include "vendor_db.h"
+
+static const char *TAG = "svc_vendor";
+
+/* THE SAME TWO URLS THE HOST TOOL USES, and they belong in one place -- two
+ * copies of a URL is two things to update when a registry moves house. They are
+ * repeated here rather than shared because tools/fetch-vendor-db.py is Python
+ * and this is C; the comment in each points at the other. */
+#define OUI_URL "https://standards-oui.ieee.org/oui/oui.csv"
+#define SIG_URL "https://bitbucket.org/bluetooth-SIG/public/raw/HEAD/" \
+                "assigned_numbers/company_identifiers/company_identifiers.yaml"
+
+/* WHERE THE RECORD OF THE UPDATE LIVES. Not the files' timestamps: LittleFS
+ * through the VFS does not carry an mtime unless it is configured to, and a
+ * screen that says "last updated" needs an answer it can trust rather than one
+ * that depends on a Kconfig symbol. This also carries the counts, so the screen
+ * can say "40,081 manufacturers" without opening a 768 KB file. */
+#define META_PATH "/store/vendor.meta"
+#define META_MAGIC 0x444D4541u          /* "AEMD" */
+
+typedef struct {
+    uint32_t magic;
+    uint32_t version;
+    int64_t  when;                      /* epoch seconds; 0 = clock was not set */
+    uint32_t oui_entries, company_entries;
+    uint32_t bytes;
+} meta_t;
+
+/* HOW BIG THE JOB IS ALLOWED TO GET, decided here rather than discovered.
+ *
+ * IEEE published 40,081 assignments the day this was written and adds a few
+ * hundred a month; the SIG has 4,024. The headroom is years, and the point of
+ * a fixed bound is that a registry which doubles overnight makes this refuse
+ * loudly instead of exhausting the heap two thirds of the way through. */
+#define OUI_MAX_ENTRIES     70000u
+#define OUI_BLOB_BYTES      (1536u * 1024u)
+#define COMPANY_MAX_ENTRIES 16000u
+#define COMPANY_BLOB_BYTES  (384u * 1024u)
+
+/* A read at a time off the socket. Bigger is fewer syscalls and this is four
+ * megabytes; smaller would be four thousand round trips. */
+#define CHUNK 4096
+
+/* The OUI registry is about 95 % of the bytes, so the progress bar is mostly
+ * it, and saying so beats a bar that sits at 0 and then jumps. */
+#define OUI_SHARE 90
+
+static vendor_job_t     s_job;
+static volatile bool    s_cancel;
+static volatile bool    s_busy;
+
+/* PSRAM, ALWAYS. The working set is about three megabytes and the internal heap
+ * is the one everything else on this device is competing for -- see
+ * CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL in sdkconfig.defaults for what happened
+ * the last time something large landed in it by default. */
+static void *ext_alloc(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
+static void  ext_free(void *p)   { heap_caps_free(p); }
+
+/* ------------------------------------------------------------------- meta */
+
+static void meta_read(vendor_installed_t *out)
+{
+    memset(out, 0, sizeof *out);
+
+    struct stat sb;
+    out->present = (stat(VENDOR_DB_OUI_PATH, &sb) == 0);
+    if (!out->present) return;
+    out->bytes = (uint32_t)sb.st_size;
+    if (stat(VENDOR_DB_COMPANY_PATH, &sb) == 0) out->bytes += (uint32_t)sb.st_size;
+
+    meta_t m;
+    /* MISSING IS NOT BROKEN. A device whose tables were installed the old way
+     * -- by rewriting the partition from a laptop -- has the files and no
+     * record of when. "Present, date unknown" is the truth and the screen says
+     * exactly that. */
+    if (os_store_read(META_PATH, &m, sizeof m) != (int)sizeof m) return;
+    if (m.magic != META_MAGIC) return;
+    out->when            = (time_t)m.when;
+    out->oui_entries     = m.oui_entries;
+    out->company_entries = m.company_entries;
+}
+
+static void meta_write(uint32_t oui, uint32_t company, uint32_t bytes)
+{
+    const meta_t m = {
+        .magic = META_MAGIC, .version = 1,
+        .when = (int64_t)time(NULL),
+        .oui_entries = oui, .company_entries = company, .bytes = bytes,
+    };
+    os_store_write(META_PATH, &m, sizeof m);
+}
+
+/* ------------------------------------------------------------- downloading */
+
+static void fail(vendor_err_t e)
+{
+    s_job.err = e;
+    s_job.state = VENDOR_FAILED;
+}
+
+/* Streams `url` into `b`. The builder is fed as bytes arrive and the file is
+ * never held whole: four megabytes of CSV would be four megabytes of PSRAM for
+ * no reason, and the parse does not need to look backwards. */
+static bool download(const char *url, vendor_build_t *b, int pct_from, int pct_to)
+{
+    const esp_http_client_config_t cfg = {
+        .url = url,
+        .timeout_ms = 30000,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        /* IEEE ANSWERS THE DEFAULT AGENT WITH 418. The host tool learned this
+         * the same way; saying who we are is not politeness here, it is the
+         * difference between a download and a teapot. */
+        .user_agent = "aether-fetch-vendor-db/1.0 (+https://github.com/)",
+        .buffer_size = CHUNK,
+    };
+    esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (c == NULL) { fail(VENDOR_ERR_MEMORY); return false; }
+
+    bool ok = false;
+    uint8_t *buf = ext_alloc(CHUNK);
+    if (buf == NULL) { esp_http_client_cleanup(c); fail(VENDOR_ERR_MEMORY); return false; }
+
+    if (esp_http_client_open(c, 0) != ESP_OK) {
+        ESP_LOGW(TAG, "could not open %s", url);
+        fail(VENDOR_ERR_HTTP);
+        goto out;
+    }
+    const int64_t len = esp_http_client_fetch_headers(c);
+    const int status = esp_http_client_get_status_code(c);
+    if (status != 200) {
+        ESP_LOGW(TAG, "HTTP %d for %s", status, url);
+        fail(VENDOR_ERR_HTTP);
+        goto out;
+    }
+
+    s_job.bytes = 0;
+    for (;;) {
+        if (s_cancel) { s_job.state = VENDOR_CANCELLED; goto out; }
+        const int n = esp_http_client_read(c, (char *)buf, CHUNK);
+        if (n < 0) { fail(VENDOR_ERR_HTTP); goto out; }
+        if (n == 0) break;
+        vendor_build_feed(b, buf, (size_t)n);
+        s_job.bytes += (uint32_t)n;
+        /* A CONTENT-LENGTH IS A COURTESY, not a guarantee: a chunked response
+         * gives -1 and the bar would sit still for four megabytes. Without one
+         * it creeps towards the end of its share and never reaches it, which
+         * is at least honest about not knowing. */
+        if (len > 0)
+            s_job.pct = pct_from + (int)((int64_t)(pct_to - pct_from) * s_job.bytes / len);
+        else if (s_job.pct < pct_to - 1)
+            s_job.pct = pct_from + (pct_to - pct_from) * (int)(s_job.bytes >> 16) /
+                        (int)((s_job.bytes >> 16) + 32);
+    }
+    vendor_build_end(b);
+    ok = true;
+
+out:
+    ext_free(buf);
+    esp_http_client_close(c);
+    esp_http_client_cleanup(c);
+    return ok;
+}
+
+/* Builds one table and writes it. The image is laid out in PSRAM and handed to
+ * os_store_write(), which writes a temporary file and renames it -- so a power
+ * cut leaves the OLD table, never half a new one. A vendor file cut in the
+ * middle would not fail to open; its index would point into nothing. */
+static bool build_one(const char *url, const char *path, vendor_build_kind_t kind,
+                      uint32_t max_entries, size_t blob_bytes,
+                      int pct_from, int pct_to, uint32_t *entries_out)
+{
+    vendor_build_t *b = vendor_build_begin(kind, max_entries, blob_bytes,
+                                           ext_alloc, ext_free);
+    if (b == NULL) { fail(VENDOR_ERR_MEMORY); return false; }
+
+    bool ok = false;
+    if (!download(url, b, pct_from, pct_to)) goto out;
+
+    const uint32_t n = vendor_build_count(b);
+    ESP_LOGI(TAG, "%s: %u entries, %u rows refused", path,
+             (unsigned)n, (unsigned)vendor_build_skipped(b));
+    /* NOTHING PARSED MEANS THE FORMAT MOVED, and it is worth its own error:
+     * retrying will not help, and an empty table installed over a good one
+     * would be the update making things worse. The host tool exits on the same
+     * condition for the same reason. */
+    if (n == 0) { fail(VENDOR_ERR_FORMAT); goto out; }
+
+    const size_t size = vendor_build_size(b);
+    if (size + 4096 > os_store_free() + (size_t)0) {
+        /* +4096: LittleFS needs a block for the temporary copy the atomic
+         * write goes through, and the old file is only released after. */
+        ESP_LOGE(TAG, "%s needs %u bytes, %u free", path,
+                 (unsigned)size, (unsigned)os_store_free());
+        fail(VENDOR_ERR_SPACE);
+        goto out;
+    }
+
+    uint8_t *img = ext_alloc(size);
+    if (img == NULL) { fail(VENDOR_ERR_MEMORY); goto out; }
+    const size_t wrote = vendor_build_finish(b, img, size);
+    ok = (wrote > 0) && os_store_write(path, img, wrote);
+    ext_free(img);
+    if (!ok) fail(VENDOR_ERR_WRITE);
+    else if (entries_out) *entries_out = n;
+
+out:
+    vendor_build_free(b);
+    return ok;
+}
+
+static void worker(void *arg)
+{
+    (void)arg;
+
+    uint32_t oui = 0, company = 0;
+
+    s_job.state = VENDOR_FETCH_OUI;
+    if (!build_one(OUI_URL, VENDOR_DB_OUI_PATH, VENDOR_BUILD_OUI,
+                   OUI_MAX_ENTRIES, OUI_BLOB_BYTES, 0, OUI_SHARE, &oui)) goto done;
+    s_job.oui_entries = oui;
+
+    s_job.state = VENDOR_FETCH_COMPANY;
+    if (!build_one(SIG_URL, VENDOR_DB_COMPANY_PATH, VENDOR_BUILD_COMPANY,
+                   COMPANY_MAX_ENTRIES, COMPANY_BLOB_BYTES, OUI_SHARE, 99, &company)) goto done;
+    s_job.company_entries = company;
+
+    s_job.state = VENDOR_WRITING;
+    {
+        vendor_installed_t inst;
+        meta_read(&inst);
+        meta_write(oui, company, inst.bytes);
+    }
+
+    /* The reader caches what it found at boot -- including that it found
+     * nothing. Without this a device that had no tables still has none as far
+     * as every screen is concerned until it is restarted. */
+    vendor_db_init();
+
+    s_job.pct = 100;
+    s_job.state = VENDOR_DONE;
+    ESP_LOGI(TAG, "installed: %u manufacturers, %u companies",
+             (unsigned)oui, (unsigned)company);
+
+done:
+    s_busy = false;
+    s_cancel = false;
+    vTaskDelete(NULL);
+}
+
+/* ------------------------------------------------------------------- API */
+
+void svc_vendor_init(void) { memset(&s_job, 0, sizeof s_job); }
+
+bool svc_vendor_update(void)
+{
+    if (s_busy) return false;
+
+    memset(&s_job, 0, sizeof s_job);
+    s_job.state = VENDOR_CHECKING;
+
+    /* ASKED BEFORE THE FOUR MEGABYTES, not discovered during them. A device
+     * that has never had an address would otherwise spend a thirty-second
+     * timeout to say the same thing, and say it as "HTTP failed". */
+    net_status_t net;
+    svc_net_get(&net);
+    if (!net.connected) {
+        fail(VENDOR_ERR_OFFLINE);
+        return false;
+    }
+    if (!os_store_ready()) { fail(VENDOR_ERR_WRITE); return false; }
+
+    s_busy = true;
+    s_cancel = false;
+    /* 6 KB: the deepest this goes is mbedTLS's TLS handshake, which is not a
+     * shallow call chain, and the parse under it. */
+    if (xTaskCreate(worker, "vendordb", 6144, NULL, 3, NULL) != pdPASS) {
+        s_busy = false;
+        fail(VENDOR_ERR_MEMORY);
+        return false;
+    }
+    return true;
+}
+
+void svc_vendor_cancel(void) { if (s_busy) s_cancel = true; }
+
+void svc_vendor_job(vendor_job_t *out) { if (out) *out = s_job; }
+bool svc_vendor_busy(void) { return s_busy; }
+
+bool svc_vendor_delete(void)
+{
+    if (s_busy) return false;
+    const bool a = os_store_remove(VENDOR_DB_OUI_PATH);
+    const bool b = os_store_remove(VENDOR_DB_COMPANY_PATH);
+    os_store_remove(META_PATH);
+    vendor_db_init();                   /* forget what it cached */
+    memset(&s_job, 0, sizeof s_job);
+    return a || b;
+}
+
+void svc_vendor_installed(vendor_installed_t *out) { if (out) meta_read(out); }

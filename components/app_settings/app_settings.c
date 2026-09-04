@@ -42,6 +42,7 @@
 #include "os_time.h"
 #include "os_ui.h"
 #include "svc_gnss.h"
+#include "svc_vendor.h"
 #include "svc_net.h"
 #include "svc_scan.h"
 #include "vendor_db.h"
@@ -1767,6 +1768,16 @@ static const char *st_eth(void)
 }
 static const char *st_gnss(void) { return st_onoff(svc_gnss_enabled()); }
 
+/* PRESENT OR NOT, on the list row, because that is the question somebody has
+ * when a scanner is showing addresses instead of names. */
+static const char *st_vendors(void)
+{
+    if (svc_vendor_busy()) return settings_d(D_VDB_UPDATE);
+    vendor_installed_t v;
+    svc_vendor_installed(&v);
+    return v.present ? settings_d(D_VDB_INSTALLED) : settings_d(D_VDB_ABSENT);
+}
+
 /* Grouped the way a phone groups them: what the device is talking to first,
  * then the device itself, then the sensors, then the dangerous end. A single
  * flat list with "Background services" buried in it made the radios the
@@ -1793,6 +1804,7 @@ static const section_t SECTIONS[] = {
     {T_SENSORS,  AETHER_SYM_COMPASS,     0xe3902b, sensors_detail},
     {T_MAPS,     AETHER_SYM_MAPS,        0x2f9e44, maps_detail},
     {T_COPROC,   AETHER_SYM_COPROC,      0x7048e8, settings_coproc_detail},
+    {T_VENDORS,  AETHER_SYM_NOTES,       0x1f9e6e, settings_vendor_detail, st_vendors},
     {T_ABOUT,    AETHER_SYM_INFO,        0x7d8590, about_detail},
     {T_RESET,    AETHER_SYM_WARNING,     0xda3633, reset_detail},
 };

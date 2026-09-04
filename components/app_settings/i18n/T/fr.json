@@ -56,5 +56,6 @@
   "T_S_BT": "Bluetooth",
   "T_S_MESH": "Meshtastic",
   "T_S_RID": "Remote ID",
-  "T_S_WIFI": "Wi-Fi"
+  "T_S_WIFI": "Wi-Fi",
+  "T_VENDORS": "Fabricants"
 }

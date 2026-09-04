@@ -67,6 +67,14 @@ enum {
      * has not, and it is the last thing anybody reads before walking away. */
     D_CP_BUSY_TITLE, D_CP_BUSY_WARN,
     D_CP_DONE, D_CP_FAIL, D_CP_NOTE,
+    /* --- the vendor tables, built in settings_vendor.c --- */
+    D_VDB, D_VDB_STATE, D_VDB_WHEN, D_VDB_OUI, D_VDB_SIG, D_VDB_SIZE,
+    D_VDB_INSTALLED, D_VDB_ABSENT, D_VDB_NEVER, D_VDB_UNDATED,
+    D_VDB_CHECKING, D_VDB_FETCH_OUI, D_VDB_FETCH_SIG, D_VDB_WRITING,
+    D_VDB_DONE, D_VDB_CANCELLED, D_VDB_UPDATE, D_VDB_CANCEL,
+    D_VDB_DELETE, D_VDB_DELETE_OK, D_VDB_NEED_NET, D_VDB_NOTE,
+    D_VDB_E_OFFLINE, D_VDB_E_HTTP, D_VDB_E_FORMAT, D_VDB_E_SPACE,
+    D_VDB_E_MEMORY, D_VDB_E_WRITE,
     D_COUNT
 };
 
@@ -147,3 +155,6 @@ int settings_rd_trk(void);
 /* --- the co-processor's firmware, built in settings_coproc.c --- */
 
 void settings_coproc_detail(lv_obj_t *root);
+
+/* --- the vendor tables, built in settings_vendor.c --- */
+void settings_vendor_detail(lv_obj_t *root);

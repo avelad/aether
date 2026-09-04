@@ -165,6 +165,25 @@ cc -std=c11 -Wall -Wextra -O1 \
    -I components/vendor_db/include \
    test/host/test_vendor_db.c components/vendor_db/vendor_db.c \
    -o /tmp/aether_vdb_test
+
+# The other half of the vendor tables: building them from what IEEE and the
+# Bluetooth SIG publish, which the DEVICE now does for itself. Under the
+# sanitizers because it parses megabytes of somebody else's CSV, and because a
+# quoting bug here does not fail -- it files the wrong company against an OUI
+# and the only symptom is a scanner that confidently says the wrong thing.
+#
+# ONE IMPLEMENTATION, TWO CALLERS. tools/build-vendor-db.sh compiles this same
+# file for the host to fill the simulator; there used to be a Python version and
+# it is gone, because two parsers that have to agree about RFC 4180 is a bug
+# waiting to be written. When both existed they were compared on the real
+# registries and produced byte-identical files -- 40,081 manufacturers and
+# 4,024 companies -- which is what says these fixtures are testing the right
+# thing.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -I components/vendor_db/include \
+   test/host/test_vendor_build.c components/vendor_db/vendor_build.c \
+   -o /tmp/aether_vbuild_test -lm
+/tmp/aether_vbuild_test
 /tmp/aether_vdb_test
 /tmp/aether_svc_test
 

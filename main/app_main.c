@@ -11,6 +11,7 @@
 #include "board.h"
 #include "os_ui.h"
 #include "os_core.h"
+#include "svc_vendor.h"
 #include "vendor_db.h"
 #include "os_power.h"
 #include "os_i18n.h"
@@ -174,6 +175,7 @@ void app_main(void)
 
     os_store_init();
     vendor_db_init();   /* names a vendor when the tables are in /store */
+    svc_vendor_init();  /* ...and Settings can fetch them when they are not */
     os_i18n_init();  /* load saved language + core catalog */
     os_time_init();  /* load clock prefs + apply the saved timezone */
     os_magcal_init();   /* compass calibration, so the app is right when opened */

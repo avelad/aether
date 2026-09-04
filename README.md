@@ -88,7 +88,7 @@ card — they are about a megabyte of published-but-not-redistributable data, so
 the repository ships none of it:
 
 ```bash
-python3 tools/fetch-vendor-db.py sim/store
+tools/build-vendor-db.sh sim/store
 ```
 
 The simulator drives the scanner apps from **this Mac's own Wi-Fi and

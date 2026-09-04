@@ -88,6 +88,10 @@ list(FILTER OS_SRC EXCLUDE REGEX "os_store/os_store\\.c$")
 # It builds and simply reports failure; Cmd-Shift-4 is right there.
 # svc_net is Ethernet on a board that is not here.
 list(FILTER SVC_SRC EXCLUDE REGEX "svc_net/svc_net\\.c$")
+# svc_vendor is four megabytes over TLS through esp_http_client, which the host
+# has no version of. vendor_stub.c stands in with the same sequence of states,
+# for the same reason coproc_stub.c does -- see the note at the top of it.
+list(FILTER SVC_SRC EXCLUDE REGEX "svc_vendor/svc_vendor\\.c$")
 
 # The radio is the board's; the simulator links the fake instead. Both define
 # mesh_phy(), so leaving this out is a duplicate-symbol link error rather than a
@@ -97,7 +101,7 @@ list(FILTER MISC_SRC EXCLUDE REGEX "meshtastic/mesh_phy_sx1262\\.c$")
 add_executable(aether_sim
     main_sim.c os_ui_sim.c board_sim.c net_stub.c os_store_sim.c http_sim.c
     shims/idf_shim.c shims/nvs_shim.c shims/sdpath.c wifi_stub.c
-    coproc_stub.c
+    coproc_stub.c vendor_stub.c
     ${LVGL_SRC_ALL} ${APP_SRC} ${OS_SRC} ${SVC_SRC} ${MISC_SRC}
     audio_sim.c)
 
