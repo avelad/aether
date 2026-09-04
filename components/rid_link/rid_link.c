@@ -334,17 +334,19 @@ bool rid_link_status_decode(const uint8_t *in, size_t len, rid_link_status_t *st
  * Frames
  * ========================================================================== */
 size_t rid_link_frame(uint8_t type, uint8_t seq, const uint8_t *body, size_t body_len,
-                      uint8_t *out, size_t cap)
+                      uint8_t *out, size_t cap, uint8_t *scratch, size_t scratch_cap)
 {
-    if (out == NULL) return 0;
+    if (out == NULL || scratch == NULL) return 0;
     if (body_len > 0 && body == NULL) return 0;
     if (body_len > RID_LINK_PAYLOAD_MAX - RID_LINK_HDR_LEN - 2) return 0;
+    if (scratch_cap < RID_LINK_HDR_LEN + body_len + 2) return 0;
 
-    uint8_t raw[RID_LINK_PAYLOAD_MAX];
+    uint8_t *raw = scratch;
     raw[0] = RID_LINK_VERSION;
     raw[1] = type;
     raw[2] = seq;
-    raw[3] = (uint8_t)body_len;
+    raw[3] = (uint8_t)(body_len >> 8);
+    raw[4] = (uint8_t)body_len;
     if (body_len) memcpy(raw + RID_LINK_HDR_LEN, body, body_len);
 
     /* The CRC covers the header too. Covering only the body would let a
@@ -397,27 +399,39 @@ bool rid_link_rx_byte(rid_link_rx_t *rx, uint8_t byte,
 
     uint8_t raw[RID_LINK_FRAME_MAX];
     const size_t dec = rid_link_cobs_decode(rx->buf, n, raw, sizeof raw);
-    if (dec < RID_LINK_HDR_LEN + 2) { rx->bad_cobs++; return false; }
+    if (dec < RID_LINK_HDR_LEN_V1 + 2) { rx->bad_cobs++; return false; }
 
     const size_t payload = dec - 2;
     const uint16_t want = (uint16_t)((uint16_t)raw[payload] << 8 | raw[payload + 1]);
     if (rid_link_crc16(raw, payload) != want) { rx->bad_crc++; return false; }
 
-    /* Version before fields. A frame from a co-processor flashed at a different
-     * time must be refused, not read at the wrong offsets. */
-    if (raw[0] != RID_LINK_VERSION) { rx->bad_ver++; return false; }
+    /* Version before fields, because the versions differ in where the fields
+     * ARE. Both are read -- see RID_LINK_VERSION for why refusing the old one
+     * would be a way to strand a co-processor rather than a safety check. */
+    size_t hdr_len;
+    uint16_t len;
+    if (raw[0] == RID_LINK_VERSION) {
+        hdr_len = RID_LINK_HDR_LEN;
+        len = (uint16_t)((uint16_t)raw[3] << 8 | raw[4]);
+    } else if (raw[0] == RID_LINK_VERSION_V1) {
+        hdr_len = RID_LINK_HDR_LEN_V1;
+        len = raw[3];
+    } else {
+        rx->bad_ver++;
+        return false;
+    }
+    if (payload < hdr_len) { rx->bad_cobs++; return false; }
 
-    const uint8_t len = raw[3];
     /* The declared length has to match what actually arrived. The CRC already
      * makes disagreement improbable, but "improbable" is not the same as
      * "cannot", and this is the field that decides how many bytes get copied. */
-    if ((size_t)len + RID_LINK_HDR_LEN != payload) { rx->bad_cobs++; return false; }
+    if ((size_t)len + hdr_len != payload) { rx->bad_cobs++; return false; }
 
     hdr->version = raw[0];
     hdr->type    = raw[1];
     hdr->seq     = raw[2];
     hdr->len     = len;
-    if (len) memcpy(body, raw + RID_LINK_HDR_LEN, len);
+    if (len) memcpy(body, raw + hdr_len, len);
     rx->frames++;
     return true;
 }

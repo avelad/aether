@@ -161,12 +161,13 @@ static int feed(rid_link_rx_t *rx, const uint8_t *buf, size_t n,
 
 static void test_frame_roundtrip(void)
 {
+    uint8_t scratch[RID_LINK_PAYLOAD_MAX];
     printf("frames:\n");
     const uint8_t odid[] = {0x0D, 0x00, 0x11, 0x22, 0x33, 0x00, 0x00, 0xAF};
     uint8_t frame[RID_LINK_FRAME_MAX];
 
     const size_t n = rid_link_frame(RID_LINK_MSG_ODID, 7, odid, sizeof odid,
-                                    frame, sizeof frame);
+                                    frame, sizeof frame, scratch, sizeof scratch);
     CHECK(n > 0, "a frame was built");
     ieq(frame[n - 1], 0x00, "frame ends with the delimiter");
     for (size_t i = 0; i < n - 1; i++)
@@ -185,7 +186,7 @@ static void test_frame_roundtrip(void)
     beq(body, odid, sizeof odid, "body survived the round trip");
 
     /* A message with no body at all — MODE_GET is exactly that. */
-    const size_t z = rid_link_frame(RID_LINK_MSG_MODE_GET, 0, NULL, 0, frame, sizeof frame);
+    const size_t z = rid_link_frame(RID_LINK_MSG_MODE_GET, 0, NULL, 0, frame, sizeof frame, scratch, sizeof scratch);
     CHECK(z > 0, "an empty-bodied frame was built");
     rid_link_rx_init(&rx);
     ieq(feed(&rx, frame, z, &hdr, body), 1, "empty body decodes");
@@ -196,7 +197,7 @@ static void test_frame_roundtrip(void)
     uint8_t max[RID_LINK_PAYLOAD_MAX - RID_LINK_HDR_LEN - 2];
     for (size_t i = 0; i < sizeof max; i++) max[i] = (uint8_t)(i | 1);  /* no zeros */
     const size_t m = rid_link_frame(RID_LINK_MSG_WIFI_OBS, 1, max, sizeof max,
-                                    frame, sizeof frame);
+                                    frame, sizeof frame, scratch, sizeof scratch);
     CHECK(m > 0, "the largest payload still fits in a frame");
     rid_link_rx_init(&rx);
     ieq(feed(&rx, frame, m, &hdr, body), 1, "largest payload decodes");
@@ -205,11 +206,12 @@ static void test_frame_roundtrip(void)
     /* One byte more must be refused rather than silently truncated. */
     uint8_t over[RID_LINK_PAYLOAD_MAX];
     ieq((long)rid_link_frame(RID_LINK_MSG_WIFI_OBS, 1, over, sizeof max + 1,
-                             frame, sizeof frame), 0, "an over-long body is refused");
+                             frame, sizeof frame, scratch, sizeof scratch), 0, "an over-long body is refused");
 }
 
 static void test_frame_refusals(void)
 {
+    uint8_t scratch[RID_LINK_PAYLOAD_MAX];
     printf("frames (refusals):\n");
     const uint8_t body_in[] = {0xAA, 0xBB, 0xCC, 0xDD};
     uint8_t frame[RID_LINK_FRAME_MAX];
@@ -218,7 +220,7 @@ static void test_frame_refusals(void)
     uint8_t body[RID_LINK_PAYLOAD_MAX];
 
     const size_t n = rid_link_frame(RID_LINK_MSG_BLE_OBS, 3, body_in, sizeof body_in,
-                                    frame, sizeof frame);
+                                    frame, sizeof frame, scratch, sizeof scratch);
 
     /* Corruption in the middle: the CRC must catch it. Flipping a bit rather
      * than replacing a byte, because that is what a marginal wire does. */
@@ -324,6 +326,7 @@ static void test_frame_refusals(void)
 
 static void test_status(void)
 {
+    uint8_t scratch[RID_LINK_PAYLOAD_MAX];
     printf("status:\n");
     const rid_link_status_t air = {
         .chip = RID_LINK_CHIP_C5,
@@ -397,7 +400,7 @@ static void test_status(void)
     uint8_t frame[RID_LINK_FRAME_MAX], body[RID_LINK_PAYLOAD_MAX];
     rid_link_status_encode(&air, buf, sizeof buf);
     const size_t n = rid_link_frame(RID_LINK_MSG_STATUS, 0, buf, sizeof buf,
-                                    frame, sizeof frame);
+                                    frame, sizeof frame, scratch, sizeof scratch);
     rid_link_rx_t rx;
     rid_link_hdr_t hdr;
     rid_link_rx_init(&rx);
@@ -409,6 +412,7 @@ static void test_status(void)
 
 static void test_ble_obs(void)
 {
+    uint8_t scratch[RID_LINK_PAYLOAD_MAX];
     uint8_t buf[RID_LINK_PAYLOAD_MAX];
     rid_link_ble_obs_t o = {
         .addr = {0xC0, 0xFF, 0xEE, 0x00, 0x11, 0x22},
@@ -457,7 +461,7 @@ static void test_ble_obs(void)
     /* Through a real frame, since that is how it travels. */
     uint8_t frame[RID_LINK_FRAME_MAX], body[RID_LINK_PAYLOAD_MAX];
     const size_t enc = rid_link_ble_obs_encode(&o, buf, sizeof buf);
-    const size_t fn = rid_link_frame(RID_LINK_MSG_BLE_OBS, 7, buf, enc, frame, sizeof frame);
+    const size_t fn = rid_link_frame(RID_LINK_MSG_BLE_OBS, 7, buf, enc, frame, sizeof frame, scratch, sizeof scratch);
     rid_link_rx_t rx;
     rid_link_hdr_t hdr;
     rid_link_rx_init(&rx);
@@ -633,6 +637,60 @@ static void test_gatt_record(void)
     CHECK(memcmp(got.text, "ok", 2) == 0, "which stays what it was");
 }
 
+/* --- the old version, still readable ------------------------------------
+ *
+ * The co-processor cannot be reflashed except THROUGH this link, so a receiver
+ * that refuses the other side's version turns a mismatched pair into a USB-TTL
+ * adapter and two buttons on a device that may not be near a desk. Version 1's
+ * four-byte header with an eight-bit length is therefore still parsed, and this
+ * is the test that says so — because "we kept compatibility" is exactly the
+ * kind of claim that quietly stops being true.
+ */
+static void test_legacy_version(void)
+{
+    printf("version 1, which is a repair path and not politeness\n");
+
+    /* Hand-built: nothing emits version 1 any more, so it has to be forged.
+     * version(1) type(1) seq(1) len(1) then the body, then the CRC. */
+    uint8_t raw[16];
+    raw[0] = RID_LINK_VERSION_V1;
+    raw[1] = RID_LINK_MSG_PING;
+    raw[2] = 42;
+    raw[3] = 3;
+    raw[4] = 0xAA; raw[5] = 0xBB; raw[6] = 0xCC;
+    const size_t n = RID_LINK_HDR_LEN_V1 + 3;
+    const uint16_t crc = rid_link_crc16(raw, n);
+    raw[n] = (uint8_t)(crc >> 8);
+    raw[n + 1] = (uint8_t)(crc & 0xFF);
+
+    uint8_t frame[RID_LINK_FRAME_MAX];
+    const size_t enc = rid_link_cobs_encode(raw, n + 2, frame, sizeof frame - 1);
+    frame[enc] = 0x00;
+
+    rid_link_rx_t rx;
+    rid_link_hdr_t hdr;
+    uint8_t body[RID_LINK_PAYLOAD_MAX];
+    rid_link_rx_init(&rx);
+    ieq(feed(&rx, frame, enc + 1, &hdr, body), 1, "a version 1 frame still decodes");
+    ieq(hdr.version, RID_LINK_VERSION_V1, "and says which version it was");
+    ieq(hdr.type, RID_LINK_MSG_PING, "the type is read from the right offset");
+    ieq(hdr.seq, 42, "and so is the sequence");
+    ieq(hdr.len, 3, "an eight-bit length, read as eight bits");
+    CHECK(body[0] == 0xAA && body[1] == 0xBB && body[2] == 0xCC, "and the body survives");
+
+    /* A version nobody has ever emitted is still refused: this is a repair
+     * path for one known predecessor, not an invitation to guess. */
+    raw[0] = 99;
+    const uint16_t c2 = rid_link_crc16(raw, n);
+    raw[n] = (uint8_t)(c2 >> 8);
+    raw[n + 1] = (uint8_t)(c2 & 0xFF);
+    const size_t e2 = rid_link_cobs_encode(raw, n + 2, frame, sizeof frame - 1);
+    frame[e2] = 0x00;
+    rid_link_rx_init(&rx);
+    ieq(feed(&rx, frame, e2 + 1, &hdr, body), 0, "an unknown version is refused");
+    ieq((long)rx.bad_ver, 1, "and counted as a version mismatch");
+}
+
 int main(void)
 {
     test_crc();
@@ -645,6 +703,7 @@ int main(void)
     test_wifi_obs();
     test_odid_msg();
     test_gatt_record();
+    test_legacy_version();
 
     if (fails) { printf("%d FAILED\n", fails); return 1; }
     printf("rid_link: all pass\n");

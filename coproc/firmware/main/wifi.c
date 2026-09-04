@@ -315,7 +315,7 @@ static void send_odid(const uint8_t addr[6], int8_t rssi, uint8_t channel,
     memcpy(o.addr, addr, 6);
     memcpy(o.data, data, o.len);
 
-    uint8_t body[RID_LINK_BODY_MAX];
+    uint8_t body[RID_LINK_ODID_HDR + RID_LINK_ODID_MAX];
     const size_t bn = rid_link_odid_encode(&o, body, sizeof body);
     if (bn && link_send_queued(RID_LINK_MSG_ODID, body, bn)) s_heard++;
     else                                                     s_dropped++;
@@ -410,7 +410,7 @@ static void on_frame(void *buf, wifi_promiscuous_pkt_type_t type)
     else if (caps & 0x0010) w.auth = RID_LINK_AUTH_WEP;
     else                    w.auth = RID_LINK_AUTH_OPEN;
 
-    uint8_t body[RID_LINK_BODY_MAX];
+    uint8_t body[RID_LINK_WIFI_OBS_HDR + RID_LINK_SSID_MAX + 8];
     const size_t bn = rid_link_wifi_obs_encode(&w, body, sizeof body);
     if (bn == 0) { s_dropped++; return; }
 

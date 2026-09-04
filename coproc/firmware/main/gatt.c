@@ -113,7 +113,7 @@ static void emit(uint8_t kind, uint8_t a, uint8_t b, uint8_t props,
         memcpy(g.text, text, len);
         g.len = (uint8_t)len;
     }
-    uint8_t body[RID_LINK_BODY_MAX];
+    uint8_t body[RID_LINK_GATT_HDR + RID_LINK_GATT_TEXT_MAX];
     const size_t n = rid_link_gatt_encode(&g, body, sizeof body);
     /* QUEUED, NEVER BLOCKING: this runs on NimBLE's host task, and link_send()
      * waits for the P4 to collect the packet. Stalling here stalls the very

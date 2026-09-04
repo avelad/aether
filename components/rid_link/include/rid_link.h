@@ -45,10 +45,28 @@
 extern "C" {
 #endif
 
-/* An OpenDroneID container is 25 bytes per message, up to 9 in a pack. 250
- * leaves room for the pack plus the observation types below, and keeps a frame
- * inside one SDIO transfer. */
-#define RID_LINK_PAYLOAD_MAX  250
+/* AN ETHERNET FRAME, BECAUSE THAT IS WHAT THIS WILL CARRY.
+ *
+ * It was 250 -- an OpenDroneID pack plus an observation header -- which is all
+ * this link ever carried and was exactly right for it. It is not right for a
+ * network interface: an 802.3 frame is 1514 bytes and one that has to be cut in
+ * half is a fragmentation layer nobody wants to write or debug.
+ *
+ * AND BECAUSE IT IS FREE, WHICH WAS MEASURED. The link's downward direction is
+ * limited by the PACKET rate, not the byte rate -- 1,173 frames a second at
+ * 244-byte payloads, 1,443 at 64, so the throughput scaled almost exactly with
+ * the payload: 286 KB/s, 169 KB/s, 92 KB/s. Every byte added to a frame is a
+ * byte the link carries for nothing.
+ *
+ * 1536 = 1514 for the frame, 6 for this protocol's own header and CRC, and the
+ * rest as round-number headroom.
+ *
+ * WHAT IT COSTS, and it is not nothing: a payload no longer fits on a stack.
+ * Raising this without moving the buffers below crashed the device on every
+ * boot with a stack protection fault. They are static now, one per direction
+ * per task, which is what they should always have been -- a 250-byte buffer on
+ * a stack was affordable rather than correct. */
+#define RID_LINK_PAYLOAD_MAX  1536
 
 /* COBS adds one byte per 254, plus the leading code byte; then 2 for the CRC
  * and 1 for the delimiter. Sized so encoding can never fail for lack of room —
@@ -58,7 +76,17 @@ extern "C" {
 /* Bumped only when a change is not backward compatible. The P4 refuses a frame
  * from a C6 it cannot parse rather than reading fields at the wrong offsets:
  * two chips flashed at different times is the normal case, not the exception. */
-#define RID_LINK_VERSION      1
+/* 2: the header grew a byte and the length became sixteen bits.
+ *
+ * BOTH VERSIONS ARE ACCEPTED ON RECEIVE, and that is not politeness. The
+ * co-processor cannot be reflashed except THROUGH this link -- only EN and
+ * WakeUp reach it and neither is the GPIO9 boot strap -- so a parser that
+ * refuses the other version turns a mismatched pair into a USB-TTL adapter and
+ * two buttons. Nothing emits version 1 any more; refusing to read it would only
+ * ever punish the case where somebody needs to repair a device. */
+#define RID_LINK_VERSION      2
+#define RID_LINK_VERSION_V1   1
+#define RID_LINK_HDR_LEN_V1   4
 
 typedef enum {
     /* --- C6 -> P4: what was heard ------------------------------------- */
@@ -179,10 +207,22 @@ typedef enum {
     RID_LINK_MODE_QUIET    = 2,  /* nothing listening; the radio is idle */
 } rid_link_mode_t;
 
-/* The header every frame carries, ahead of the message's own bytes. Four bytes,
- * packed by hand rather than by a struct cast: the two chips are both
- * little-endian today and that is exactly the assumption that rots quietly. */
-#define RID_LINK_HDR_LEN 4
+/* The header every frame carries, ahead of the message's own bytes. Packed by
+ * hand rather than by a struct cast: the two chips are both little-endian today
+ * and that is exactly the assumption that rots quietly.
+ *
+ *   version(1) type(1) seq(1) len(2, big-endian)
+ *
+ * FIVE BYTES, AND THE LENGTH IS SIXTEEN BITS. It was four with an eight-bit
+ * length, which was right for a 250-byte payload and became a silent truncation
+ * the moment the payload grew: 1530 was written as `(uint8_t)1530` = 250, the
+ * CRC agreed with itself, and the receiver decoded a frame that claimed to be a
+ * quarter of the size it was. The host test caught it on the first run, which
+ * is the only reason this is a paragraph rather than an afternoon.
+ *
+ * Big-endian, like the CRC beside it, because a length on a wire is not a
+ * machine word. */
+#define RID_LINK_HDR_LEN 5
 
 /* What a caller may actually hand rid_link_frame(). PAYLOAD_MAX is the size of
  * the whole encoded unit, header and CRC included, so a caller that trusts it
@@ -195,7 +235,7 @@ typedef struct {
     uint8_t version;
     uint8_t type;      /* rid_link_msg_t */
     uint8_t seq;       /* wraps; gaps mean the other side dropped frames */
-    uint8_t len;       /* bytes of message body following the header */
+    uint16_t len;      /* bytes of message body following the header */
 } rid_link_hdr_t;
 
 /* --- STATUS, and why the P4 must not assume which chip it is talking to ---
@@ -301,7 +341,13 @@ bool   rid_link_status_decode(const uint8_t *in, size_t len, rid_link_status_t *
  * ODID over Wi-Fi still arrives as RID_LINK_MSG_ODID: a Beacon is not an
  * advertisement and there is no second consumer for the rest of it. */
 #define RID_LINK_BLE_OBS_HDR  10
-#define RID_LINK_BLE_ADV_MAX  (RID_LINK_BODY_MAX - RID_LINK_BLE_OBS_HDR)
+/* AS BIG AS AN ADVERTISEMENT, NOT AS BIG AS A FRAME. This was BODY_MAX minus
+ * the header, which tracked the frame size because the frame size used to be
+ * the binding constraint. It is not any more: a legacy advertisement is 31
+ * bytes and the extended ones this scanner forwards do not reach 229, so
+ * deriving it from a 1.5 KB frame would inflate every record in the
+ * observation ring by a kilobyte and a half to hold air. */
+#define RID_LINK_BLE_ADV_MAX  229
 
 #define RID_LINK_BLE_F_CONNECTABLE  0x01
 #define RID_LINK_BLE_F_EXTENDED     0x02   /* extended advertising, not legacy */
@@ -377,7 +423,11 @@ bool   rid_link_wifi_obs_decode(const uint8_t *in, size_t len, rid_link_wifi_obs
  * Beacon has no second consumer for the rest of it, which is what the message
  * table meant by "verbatim". */
 #define RID_LINK_ODID_HDR 10
-#define RID_LINK_ODID_MAX (RID_LINK_BODY_MAX - RID_LINK_ODID_HDR)
+/* Nine messages of 25 bytes and the pack's own header byte -- what ASTM F3411
+ * allows in one container, and the number the old 250-byte payload was chosen
+ * around. Fixed here rather than derived from the frame for the same reason as
+ * the advertisement above. */
+#define RID_LINK_ODID_MAX 235
 
 typedef struct {
     uint8_t addr[6];
@@ -519,8 +569,19 @@ size_t rid_link_cobs_decode(const uint8_t *in, size_t len, uint8_t *out, size_t 
  *
  * `seq` is the caller's — the link layer above owns the counter, because it is
  * the thing that knows what a retransmission means. */
+/* Build one frame. `scratch` is the caller's, at least RID_LINK_PAYLOAD_MAX
+ * bytes, and is where the header, body and CRC are assembled before COBS
+ * encodes them into `out`.
+ *
+ * IT USED TO BE A LOCAL, and at 250 bytes that was free. At a 1.5 KB payload it
+ * is not: the buffer landed on whichever task called -- NimBLE's host task, the
+ * Wi-Fi driver's, the main loop -- and the device panicked on every boot with a
+ * stack protection fault. Making it static instead would have made this
+ * function non-reentrant, which is the one property a shared, host-tested,
+ * dependency-free framer should not give up. So the caller owns it: each has
+ * exactly one, sized once, in a place it already controls. */
 size_t rid_link_frame(uint8_t type, uint8_t seq, const uint8_t *body, size_t body_len,
-                      uint8_t *out, size_t cap);
+                      uint8_t *out, size_t cap, uint8_t *scratch, size_t scratch_cap);
 
 /* --- Receiving ---------------------------------------------------------- */
 

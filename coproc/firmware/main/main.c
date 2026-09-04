@@ -33,7 +33,8 @@ static const char *TAG = "coproc";
  * is exactly the assumption that rots quietly. */
 static void reply(uint8_t op, uint8_t status, const void *extra, size_t n)
 {
-    uint8_t body[RID_LINK_PAYLOAD_MAX];
+    /* Static: only the main loop replies, and a payload is 1.5 KB now. */
+    static uint8_t body[RID_LINK_PAYLOAD_MAX];
     body[0] = op;
     body[1] = status;
     if (n > sizeof body - 2) n = sizeof body - 2;
@@ -351,7 +352,7 @@ void app_main(void)
     ESP_LOGW(TAG, "log now goes to the host");
     link_mark(LINK_REG_STAGE, LINK_STAGE_LOOPING);
 
-    uint8_t body[RID_LINK_PAYLOAD_MAX];
+    static uint8_t body[RID_LINK_PAYLOAD_MAX];
     uint32_t last_status = 0;
     for (;;) {
         uint8_t type;

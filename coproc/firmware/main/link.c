@@ -16,7 +16,10 @@ static const char *TAG = "link";
  * the P4 never has to reassemble.
  *
  * 32-bit aligned and DMA-capable, which the driver requires of every buffer. */
-#define RECV_BUF_SIZE   512
+/* A whole frame, which is 1.5 KB now that this link is meant to carry an
+ * Ethernet payload. The static assert below is what says so, and it is what
+ * caught this the first time the payload grew. */
+#define RECV_BUF_SIZE   1600
 #define RECV_BUF_COUNT  8
 #define SEND_QUEUE_LEN  8
 
@@ -138,7 +141,16 @@ bool link_send_queued(uint8_t type, const void *body, size_t len)
     if (s_inflight >= SEND_QUEUE_LEN) return false;
 
     uint8_t *frame = s_tx[s_next];
-    const size_t n = rid_link_frame(type, s_seq++, body, len, frame, RID_LINK_FRAME_MAX);
+    /* ONE SCRATCH, AND IT IS SAFE FOR THE SAME REASON s_next IS. This function
+     * is not reentrant and never was -- s_next and s_inflight are plain
+     * statics. It survives because exactly one ear listens at a time: the
+     * scheduler in main.c hands the radio between the BLE observer and the
+     * Wi-Fi capture and never runs both, so only one of their tasks is ever
+     * inside here. Written down because it is an invariant this file relies on
+     * and does not enforce. */
+    static uint8_t scratch[RID_LINK_PAYLOAD_MAX];
+    const size_t n = rid_link_frame(type, s_seq++, body, len, frame, RID_LINK_FRAME_MAX,
+                                    scratch, sizeof scratch);
     if (n == 0) return false;
     const bool ok = sdio_slave_send_queue(frame, n, frame, 0) == ESP_OK;
     if (ok) {

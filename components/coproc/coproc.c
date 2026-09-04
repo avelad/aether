@@ -38,7 +38,8 @@ static const char *TAG = "coproc";
 /* The co-processor's receive buffers are 512 bytes and a rid_link frame fits
  * one of them, asserted at its end. Sending more per packet would make it
  * reassemble. */
-#define PACKET_MAX  512
+/* One frame, and a frame is an Ethernet payload now. */
+#define PACKET_MAX  1600
 
 /* Transfers are read and written by DMA, so the buffers are internal, aligned
  * and long-lived rather than stack arrays. Short packets still take the host's
@@ -202,7 +203,8 @@ static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
                                       MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
         if (!pkt) return PUMP_FAILED;
     }
-    uint8_t rxbody[RID_LINK_PAYLOAD_MAX];
+    /* Static for the same reason as the scratch above: one reader. */
+    static uint8_t rxbody[RID_LINK_PAYLOAD_MAX];
     rid_link_hdr_t hdr;
 
     for (;;) {
@@ -317,7 +319,7 @@ static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
 static bool request(uint8_t op, const void *arg, size_t arglen,
                     uint8_t *status, uint8_t *out, size_t *outlen, uint32_t wait_ms)
 {
-    uint8_t body[RID_LINK_BODY_MAX];
+    static uint8_t body[RID_LINK_BODY_MAX];
     if (arglen + 1 > sizeof body) {
         ESP_LOGE(TAG, "op %u: %u bytes is more than a frame holds", op, (unsigned)arglen);
         return false;
@@ -333,8 +335,12 @@ static bool request(uint8_t op, const void *arg, size_t arglen,
                                         MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
         if (!frame) return false;
     }
+    /* Static: one task owns this link at a time -- svc_scan's, or whoever has
+     * borrowed it -- which is the same invariant svc_scan_link_borrow() exists
+     * to keep. */
+    static uint8_t scratch[RID_LINK_PAYLOAD_MAX];
     const size_t n = rid_link_frame(RID_LINK_MSG_REQ, s_seq++, body, arglen + 1,
-                                    frame, RID_LINK_FRAME_MAX);
+                                    frame, RID_LINK_FRAME_MAX, scratch, sizeof scratch);
     if (n == 0) { ESP_LOGE(TAG, "op %u: could not frame %u bytes", op, (unsigned)arglen); return false; }
     /* SAY WHICH HALF FAILED. A send that never left and a reply that never
      * came look identical from the caller, and the co-processor's registers
@@ -553,7 +559,7 @@ bool coproc_set_mode(uint8_t mode, uint8_t radios)
 {
     if (!s_up) return false;
 
-    uint8_t body[RID_LINK_BODY_MAX];
+    uint8_t body[2];
     body[0] = mode;
     /* Which ears to run. The co-processor's two cannot listen at once, so this
      * is not a hint -- it is the difference between the Wi-Fi survey getting
@@ -565,8 +571,9 @@ bool coproc_set_mode(uint8_t mode, uint8_t radios)
                                         MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
         if (!frame) return false;
     }
+    static uint8_t scratch[RID_LINK_PAYLOAD_MAX];
     const size_t n = rid_link_frame(RID_LINK_MSG_MODE_SET, s_seq++, body, 2,
-                                    frame, RID_LINK_FRAME_MAX);
+                                    frame, RID_LINK_FRAME_MAX, scratch, sizeof scratch);
     if (n == 0) return false;
     if (essl_send_packet(s_essl, frame, n, 1000) != ESP_OK) return false;
 

@@ -119,7 +119,9 @@ static void observe(const uint8_t addr[6], uint8_t type, int8_t rssi,
     memcpy(o.addr, addr, 6);
     if (len) memcpy(o.adv, data, len);
 
-    uint8_t body[RID_LINK_BODY_MAX];
+    /* As big as the record, not as big as a frame: a frame is 1.5 KB now
+     * and an advertisement is not. */
+    uint8_t body[RID_LINK_BLE_OBS_HDR + RID_LINK_BLE_ADV_MAX];
     const size_t n = rid_link_ble_obs_encode(&o, body, sizeof body);
     if (n == 0) { s_dropped++; return; }
 
