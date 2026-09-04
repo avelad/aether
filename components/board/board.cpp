@@ -36,25 +36,39 @@ extern "C" {
 static const char *TAG = "board";
 static board_info_t s_info;
 
-/* Last DAC volume written, in ES8311 register units, so playback can re-assert
- * it after a codec re-init. See board_set_volume(). */
-static uint8_t s_volume_reg = 191;   /* 0 dB until somebody sets a preference */
 
 
 
 /* Which peripherals did not come up, for board_degraded(). Empty when all did. */
 static char s_missing[160];
 
+/* THE BACKLIGHT IS A PWM ON BOTH BOARDS AND NOT THE SAME PART: a PT4103 on the
+ * base board, an SY7200A on the AIR. Everything downstream of it is identical
+ * -- the same cpp_bus_driver::Pwm, the same duty ratio, the same quadratic map
+ * -- so the difference belongs here and nowhere else. */
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
 using Driver = lilygo_device_driver::TDisplayP4Driver;
 static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4;
 #define BOARD_IS_BASE 1
+#define BOARD_BACKLIGHT(d) ((d).chip().pt4103)
 #elif defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
 using Driver = lilygo_device_driver::TDisplayP4AirDriver;
 static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4_AIR;
 #define BOARD_IS_BASE 0
+#define BOARD_BACKLIGHT(d) ((d).chip().sy7200a)
 #else
 #error "No LILYGO device selected. Set CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4[_AIR] in sdkconfig.defaults.<target>."
+#endif
+
+/* Last DAC volume written, in ES8311 register units, so playback can re-assert
+ * it after a codec re-init. See board_set_volume().
+ *
+ * Base board only, and the guard is not tidiness: the AIR's audio path is an
+ * ES8389 and none of it is written yet, so on that target this is a variable
+ * nothing reads -- which the compiler says out loud, and a warning nobody can
+ * fix is a warning everybody learns to scroll past. */
+#if BOARD_IS_BASE
+static uint8_t s_volume_reg = 191;   /* 0 dB until somebody sets a preference */
 #endif
 
 extern "C" esp_err_t board_init(void)
@@ -120,7 +134,13 @@ extern "C" esp_err_t board_init(void)
                        ? BOARD_PANEL_TFT
                        : BOARD_PANEL_AMOLED;
 #else
-    s_info.panel = BOARD_PANEL_AMOLED;
+    /* THE AIR IS A TFT, and this said AMOLED. Its panel is an HI8561 at
+     * 540x1168 with an SY7200A driving an LED string behind it -- the same
+     * class as the base board's TFT option, which is exactly what the line
+     * above tests for. Calling it an AMOLED would have sent every brightness
+     * change down the DCS path, which on this panel asks it to dim a backlight
+     * it does not drive. The dimensions come from the driver either way. */
+    s_info.panel = BOARD_PANEL_TFT;
 #endif
     /* THE MICROPHONE IS THE CODEC'S ADC, and this was hard-coded false with a
      * "Phase 1" note on it — so the Recorder answered "no microphone" on a
@@ -128,7 +148,13 @@ extern "C" esp_err_t board_init(void)
      * below has been driving that same codec into kCapture all along. There is
      * no separate part to probe: if the codec came up, the capture path is
      * there. */
+#if BOARD_IS_BASE
     s_info.has_mic = d.IsEs8311Ready();
+#else
+    /* A DIFFERENT CODEC, and the same argument: the AIR's is an ES8389. If it
+     * came up, its ADC is the microphone. */
+    s_info.has_mic = d.IsEs8389Ready();
+#endif
 #if BOARD_IS_BASE
     /* THE KEY MATRIX IS THE KEYBOARD. The driver used to publish a
      * keyboard_connected() flag that was the AND of every part on the
@@ -149,6 +175,7 @@ extern "C" esp_err_t board_init(void)
         bool (Driver::*ready)() const;
         bool tft_only;
     } PARTS[] = {
+#if BOARD_IS_BASE
         {"touch",     &Driver::IsTouchReady,             false},
         /* THE AMOLED HAS NO BACKLIGHT: it is the light source, and its
          * brightness is a DCS command. Asking IsPt4103Ready() on one
@@ -166,6 +193,35 @@ extern "C" esp_err_t board_init(void)
         {"GNSS",      &Driver::IsL76kReady,             false},
         {"IMU",       &Driver::IsIcm20948Ready,         false},
         {"radio",     &Driver::IsRadioReady,            false},
+#else
+        /* A DIFFERENT BOARD, NOT A SUBSET OF THIS ONE. Almost nothing here is
+         * the same part: the AIR's power is an AXP517 rather than a BQ27220
+         * gauge, its screen and touch are one HI8561 pair rather than an AMOLED
+         * and a GT9895, its motion is a BHI260AP with a separate QMC6310N
+         * magnetometer rather than one ICM-20948, its codec is an ES8389 and
+         * its radio an LR1121. Writing this list out is the honest expression
+         * of that -- the alternative, a shared list with per-part guards, would
+         * have been a longer way of saying the same thing less clearly.
+         *
+         * NOT LISTED, deliberately: the NRF9151 modem and the ST25R3916 NFC
+         * front end. Nothing in this OS drives either yet, and a red fault row
+         * for a part the firmware never asked for is noise rather than news.
+         * They go in when something uses them.
+         *
+         * NOT VERIFIED ON HARDWARE. There is no AIR board here; this is what
+         * the driver's own API says the parts are. The first boot on a real one
+         * is what turns this from plausible into known. */
+        {"touch",     &Driver::IsHi8561TouchReady,      false},
+        {"backlight", &Driver::IsSy7200aReady,          false},
+        {"PMU",       &Driver::IsAxp517Ready,           false},
+        {"expander",  &Driver::IsXl9535Ready,           false},
+        {"regulator", &Driver::IsSgm38121Ready,         false},
+        {"haptics",   &Driver::IsAw86224Ready,          false},
+        {"codec",     &Driver::IsEs8389Ready,           false},
+        {"IMU",       &Driver::IsBhi260apReady,         false},
+        {"compass",   &Driver::IsQmc6310nReady,         false},
+        {"radio",     &Driver::IsLr1121Ready,           false},
+#endif
     };
     s_missing[0] = '\0';
     for (const auto &p : PARTS) {
@@ -238,7 +294,7 @@ extern "C" esp_err_t board_set_brightness(uint8_t percent)
      * The 10 % floor is theirs too, and it is a safety rather than a taste: a
      * backlight at 1 % on this panel is a screen you cannot read to find the
      * slider you just moved. */
-    if (d.chip().pt4103) {
+    if (BOARD_BACKLIGHT(d)) {
         static constexpr uint32_t kScale = 1000;
         static constexpr uint32_t kFloorPercent = 10;
 
@@ -249,7 +305,7 @@ extern "C" esp_err_t board_set_brightness(uint8_t percent)
         duty.scale = kScale;
         /* value = p^2 * scale / 100^2, rounded rather than truncated. */
         duty.value = (p * p * kScale + (100u * 100u) / 2) / (100u * 100u);
-        d.chip().pt4103->SetDuty(duty);
+        BOARD_BACKLIGHT(d)->SetDuty(duty);
         return ESP_OK;
     }
     return ESP_ERR_INVALID_STATE;
@@ -530,7 +586,7 @@ extern "C" void board_backlight_on(void)
         return;
     }
 #endif
-    if (d.chip().pt4103) {
+    if (BOARD_BACKLIGHT(d)) {
         /* The LEDC wrapper was redesigned (cpp_bus_driver e1255cc): duty is now
          * a value/scale ratio rather than a 0..100 integer, and the fade says
          * whether it blocks. kNoWait, because this runs on the UI task during
@@ -539,7 +595,7 @@ extern "C" void board_backlight_on(void)
         cpp_bus_driver::Pwm::DutyCycle full;
         full.value = 100;
         full.scale = 100;
-        d.chip().pt4103->FadeTo(
+        BOARD_BACKLIGHT(d)->FadeTo(
             full, 500, cpp_bus_driver::Pwm::FadeMode::kNoWait);
     }
 }

@@ -66,7 +66,7 @@ Phase 7.
 | 6 · Meshtastic | 🟢 **M0–M5 done on hardware** | Colour emoji OS-wide; protocol stack, configuration, the app and the Maps layer all on screen. **M2 verified against a T-Deck Plus**: channel traffic and direct messages both ways, acknowledged, with PKC — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
 | 6v2 · Meshtastic v2 | 🟠 **PKC done, the rest not started** | **PKC direct messages are in and working** — they had to be: upstream's `perhapsDecode()` drops a channel-encrypted DM outright ("Rejecting legacy DM"), so without PKC a direct message is not merely public, it is refused. Remaining: multi-channel and telemetry. [PHASE6 §9.2c](PHASE6-MESHTASTIC.md) |
 | 7 · Hardware integration | ⛔ cannot start | The board |
-| 8 · AIR target | 🟠 unblocked, not started | The vendored driver supports AIR and the target builds; the board, the AIR sensors and the C5 sniffer remain |
+| 8 · AIR target | 🟠 **it compiles again, and that is all it is** | `board.cpp` had drifted: it was calling the base board's parts on a board that has none of them — an ES8311 where there is an ES8389, a PT4103 backlight where there is an SY7200A, an ICM-20948 where there is a BHI260AP and a QMC6310N. Fixed, plus a real bug the break was hiding: the AIR was declared an AMOLED when its HI8561 is a TFT with a backlight, which would have sent every brightness change down the DCS path. **The C5 co-processor image builds** — same tree, `esp32c5` as the target, 5 GHz in the channel sweep and the band reported rather than assumed. **None of it is verified: there is no AIR board here** |
 | C1 · Generate QR | ✅ done | — |
 | C2 · Read QR | ✅ **done** | 164 of 165 corpus images through the RGB565 path. Gallery and camera preview both read |
 | C3 · Contacts | ✅ **done** | vCard 2.1/3.0/4.0 in, 3.0 out, unmodelled properties survive. MECARD to share |
@@ -734,7 +734,7 @@ it as submodules. **The AIR target builds and links** — `build_t_display_p4_ai
 What remains is hardware and the peripherals nobody has wired yet, not a missing driver.
 
 - Complete AIR bring-up in `board/` (LR1121, GNSS, QMC6310N/BHI260AP, ES8389, AXP517).
-- **The C5 build** of `coproc/firmware` for Remote ID on AIR. Not a port: the same tree with `esp32c5` as the target and the 5 GHz channels in the band table.
+- ~~**The C5 build** of `coproc/firmware` for Remote ID on AIR.~~ **Built** — the same tree with `esp32c5` as the target, the 5 GHz channels in the sweep and the band derived from the channel instead of hard-coded to 2.4. 988 KB of a 1.875 MB slot. Unflashed: no AIR board.
 - **NFC** (`app_nfc`, ST25R3916 via ST RFAL over I2C): read UID/dump ISO14443A/B + ISO15693, save
   to `/sdcard/nfc`, emulate saved cards. v1 = read/save/emulate; MIFARE key attacks later. AIR
   first (the base+keyboard variant, ST25R3916 on SPI, stays backlog).

@@ -326,6 +326,20 @@ static void send_pending_request(void)
     coproc_gatt_request(op, arg, len);
 }
 
+/* THE BAND THE CO-PROCESSOR SAID, or the one its channel number implies.
+ *
+ * This read `o->band == 1 ? SCAN_BAND_2G4 : SCAN_BAND_UNKNOWN`, which was
+ * true while the only co-processor was 2.4 GHz-only and became wrong the
+ * moment the AIR's C5 started reporting 5 GHz: every network up there would
+ * have arrived with its band unknown. The fallback stays for a co-processor
+ * older than the byte, and it is the same derivation the table already has. */
+static scan_band_t link_band(uint8_t band, uint8_t channel)
+{
+    if (band == RID_LINK_BAND_2G4) return SCAN_BAND_2G4;
+    if (band == RID_LINK_BAND_5G)  return SCAN_BAND_5G;
+    return scan_band_from_channel(channel);
+}
+
 static void on_observation(const coproc_obs_t *o)
 {
     const uint32_t head = s_ring_head;
@@ -504,7 +518,7 @@ static void drain_link(uint32_t now_ms)
 
             scan_net_observe(&s_net, o->bssid, o->hidden ? NULL : ssid,
                              o->channel,
-                             o->band == 1 ? SCAN_BAND_2G4 : SCAN_BAND_UNKNOWN,
+                             link_band(o->band, o->channel),
                              o->width_mhz, (scan_sec_t)o->sec,
                              (scan_auth_t)o->auth, o->phy, o->rssi,
                              0.25f, now_ms);

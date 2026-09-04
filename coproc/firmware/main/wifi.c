@@ -51,11 +51,46 @@ static const char *TAG = "sniff_wifi";
 #define TABLE_MAX  64
 #define REPEAT_MS  5000
 
-/* 2.4 GHz only: that is the radio this chip has. Dwelling long enough to catch
- * a beacon -- they come about every 100 ms -- without spending so long on one
- * channel that the others go stale. */
+/* Dwelling long enough to catch a beacon -- they come about every 100 ms --
+ * without spending so long on one channel that the others go stale. */
 #define HOP_MS     260
+
+#if CONFIG_IDF_TARGET_ESP32C5
+/* THE AIR'S CHIP HEARS BOTH BANDS, and that is the whole reason it is a C5
+ * rather than a C6. A 5 GHz-only network was simply invisible to the base
+ * board, and so was an aircraft broadcasting Remote ID up there.
+ *
+ * THE ORDER IS THE POLICY. A sweep of twenty-two channels at 260 ms is 5.7
+ * seconds, and the radio does not even get all of that -- it takes turns with
+ * the BLE observer, four seconds in ten. So the crowded channels come first
+ * and the sparse ones last: whatever the sweep is interrupted, it has already
+ * covered where the networks actually are. The hop position survives a turn,
+ * so an interrupted sweep continues rather than restarts.
+ *
+ * NO DFS CHANNELS (52-144). Listening on them is legal -- the restriction is
+ * on transmitting -- but they are nine more channels for a band segment most
+ * consumer access points avoid, and they would cost every other channel a
+ * third of its share. */
+static const uint8_t CHANNELS[] = {
+    1, 6, 11,                        /* where 2.4 GHz actually lives */
+    36, 40, 44, 48,                  /* UNII-1, the 5 GHz default nearly everywhere */
+    2, 7, 12,
+    149, 153, 157, 161, 165,         /* UNII-3, the other common block */
+    3, 8, 13, 4, 9, 5, 10,
+};
+#else
+/* 2.4 GHz only: that is the radio this chip has. */
 static const uint8_t CHANNELS[] = { 1, 6, 11, 2, 7, 12, 3, 8, 13, 4, 9, 5, 10 };
+#endif
+
+/* WHICH BAND A CHANNEL IS IN, and the numbering is what says so: 1-14 are
+ * 2.4 GHz and everything above is 5 GHz. Derived rather than assumed, because
+ * this used to report every network as 2.4 GHz -- correct on a chip that only
+ * has that band, and a lie the moment one of them does not. */
+static uint8_t band_of(uint8_t channel)
+{
+    return channel > 14 ? RID_LINK_BAND_5G : RID_LINK_BAND_2G4;
+}
 
 /* 802.11 management frame: 24 bytes of header, then for a Beacon or Probe
  * Response 8 of timestamp, 2 of interval and 2 of capability before the
@@ -357,7 +392,7 @@ static void on_frame(void *buf, wifi_promiscuous_pkt_type_t type)
     rid_link_wifi_obs_t w = {
         .rssi = (int8_t)pkt->rx_ctrl.rssi,
         .channel = got.channel,
-        .band = 1,                                     /* this chip is 2.4 only */
+        .band = band_of(got.channel),
         .phy = got.phy,
         .sec = got.sec,
         .width_mhz = got.width,
@@ -445,6 +480,17 @@ bool wifi_sniff_start(void)
     esp_wifi_set_promiscuous_rx_cb(on_frame);
     rc = esp_wifi_set_promiscuous(true);
     if (rc != ESP_OK) { ESP_LOGE(TAG, "promiscuous: %d", rc); return false; }
+
+#if CONFIG_IDF_TARGET_ESP32C5
+    /* BOTH BANDS, SAID OUT LOUD. esp_wifi_set_channel() is what actually moves
+     * the radio between them -- the header says so, and recommends it over
+     * esp_wifi_set_band() -- but it can only do that while the band mode allows
+     * both. AUTO is believed to be the default here and "believed" is not a
+     * thing to build a survey on: set it, and log it if the chip disagrees. */
+    const esp_err_t brc = esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO);
+    if (brc != ESP_OK)
+        ESP_LOGE(TAG, "band mode: %d -- 5 GHz will be missing from the survey", brc);
+#endif
 
     s_hop_at = 0;
     esp_wifi_set_channel(CHANNELS[0], WIFI_SECOND_CHAN_NONE);

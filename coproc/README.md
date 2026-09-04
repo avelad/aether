@@ -120,8 +120,10 @@ makes the first update also the last.
 **No `factory`.** ESP-IDF's default keeps one as a rescue image and it costs a
 whole slot, which it earns only where BOTH OTA images are structurally invalid
 — and rollback already prevents that, returning an image that never confirms to
-the one before it. The slot buys more as headroom: 885 KB used of 1 920 KB,
-with NAN and 802.15.4 still to come.
+the one before it. The slot buys more as headroom: 927 KB used of 1 920 KB on
+the C6 and 988 KB on the C5, with NAN, Wi-Fi capture and the GATT central all
+in — and 802.15.4 capture, which the headroom was partly held for, is
+[decided against](../docs/ROADMAP.md).
 
 The bootloader handles its absence explicitly, which is why this is safe rather
 than merely untried:
@@ -192,6 +194,21 @@ wrong. Worth reading before debugging this link again.
 
 One tree, the chip a build target: `esp32c6` on the base board, `esp32c5` on
 the AIR. Not a fork (ARCHITECTURE §11).
+
+The C6 is the default and needs nothing said. The C5 gets its own build
+directory and its own `sdkconfig`, because `idf.py set-target` rewrites the one
+it is given and two targets sharing a file means whichever built last decides
+what the other one is:
+
+    cd coproc/firmware
+    idf.py -B build_c5 -D SDKCONFIG=sdkconfig.c5 set-target esp32c5
+    idf.py -B build_c5 -D SDKCONFIG=sdkconfig.c5 build
+
+`set-target` is a one-off; after it, only the second line. Everything in
+`sdkconfig.defaults` applies to both — the NimBLE roles, the coexistence
+arbiter, the two 1.875 MB slots — and the differences the chips actually have
+are `#if CONFIG_IDF_TARGET_ESP32C5` in the source, which today is the channel
+table (the C5 sweeps 5 GHz as well) and the band it reports.
 
 **The update path was built before the radio, on purpose.** After the single
 manual flash, an over-the-link update is the only way this firmware ever

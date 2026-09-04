@@ -186,7 +186,11 @@ static void send_status(void)
     rid_link_status_t st = {
         .chip     = RID_LINK_CHIP_C6,
         .mode     = s_mode_set ? s_mode : (uint8_t)RID_LINK_MODE_RID_SCAN,
+#if CONFIG_IDF_TARGET_ESP32C5
+        .bands    = RID_LINK_BAND_2G4 | RID_LINK_BAND_5G,
+#else
         .bands    = RID_LINK_BAND_2G4,
+#endif
         .uptime_s = (uint32_t)(esp_timer_get_time() / 1000000),
         .per_radio = true,
     };

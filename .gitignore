@@ -6,6 +6,9 @@ sdkconfig
 sdkconfig.old
 sdkconfig.t_display_p4*
 sdkconfig.t_display_p4_air*
+# The co-processor's second target. `sdkconfig` above catches the C6's, which
+# is the one idf.py writes by default; the C5's is named because it is not.
+sdkconfig.c5
 *.bin
 *.elf
 *.map
