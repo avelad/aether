@@ -630,8 +630,10 @@ static void set_fmt(const char *codec, uint32_t rate, uint32_t kbps, uint32_t bi
  * It used to only stop writing, leaving the I2S channel open on a track nobody
  * was listening to -- and that channel is shared, so a paused song meant the
  * Recorder could not record. Closing the device and reopening it on resume is
- * what makes "paused" mean the hardware is free, which is what the transport
- * row now promises: there is no separate stop button to do it instead. */
+ * what makes "paused" mean the hardware is free -- which matters beyond the
+ * Recorder now: os_audio asks board_audio_play_open() before it plays a
+ * notification tone, so a paused player is a player that lets the device beep
+ * and a playing one is not. */
 static bool pause_gate(uint32_t rate, bool *open)
 {
     if (s_state != PL_PAUSED) {
@@ -1476,7 +1478,8 @@ static void ui_tick(lv_timer_t *t)
                               lv_color_hex(s_repeat != REP_OFF ? 0x1f6feb : 0x0d1117),
                               LV_PART_MAIN);
     /* FontAwesome has no repeat-one glyph, so the count is spelled out beside
-     * the loop rather than mimed with an icon that does not exist. */
+     * the loop rather than mimed with an icon that does not exist. It fits
+     * because round_btn() takes the theme's button padding off -- see there. */
     lv_label_set_text(lv_obj_get_child(s_repbtn, 0),
                       s_repeat == REP_ONE ? LV_SYMBOL_LOOP "1" : LV_SYMBOL_LOOP);
 }
@@ -1643,6 +1646,14 @@ static lv_obj_t *round_btn(lv_obj_t *row, const char *sym, int size, uint32_t bg
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    /* NO PADDING, WHICH IS WHY REPEAT-ONE FITS. The theme gives a button a
+     * default inset, and inside a fixed-size circle that inset is the whole
+     * budget: "loop" alone cleared it and "loop 1" did not, so the label spilled
+     * out of both sides of the blue disc with the digit clipped against the
+     * edge. Nothing here is a text button with a background to breathe against
+     * -- every one of them is a glyph in the middle of a circle, and the circle
+     * IS the padding. */
+    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, sym);
@@ -1787,18 +1798,24 @@ static void now_playing(lv_obj_t *root)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(ctl, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(ctl, LV_OBJ_FLAG_CLICKABLE);
-    /* STOP IS NOT PAUSE, once the browser has a way back here.
+    /* FIVE, AND THE PLAY BUTTON IN THE MIDDLE OF THEM.
      *
-     * The note that used to sit here said a stop button would duplicate pause,
-     * because pause already hands the codec channel back. That was true while
-     * "now playing" could only be reached by starting a track: there was no
-     * state to leave. There is now -- the browser shows a bar while something
-     * is loaded -- and stop is what makes that bar go away. Pause keeps your
-     * place; stop says you are done.
+     * This row is a symmetry: a big circle with a step either side of it and a
+     * skip either side of those. Stop used to be a sixth control bolted onto
+     * the left end, which pushed the whole row thirty pixels right of centre --
+     * so the play button no longer lined up with anything, least of all with
+     * the three mode buttons underneath, which ARE centred. That is what "the
+     * stop button breaks the harmony of the screen" was, and it is a layout
+     * fault rather than a taste: two rows on one screen disagreeing about
+     * where the middle is.
+     *
+     * Stop is now in the row below, which is where it belonged. Everything in
+     * this row moves the position within what is playing; stop is not a
+     * position, it is a decision to stop playing -- the same kind of thing as
+     * shuffle, repeat and the queue.
      *
      * Still no volume slider: the control centre owns volume for the whole
      * system, and having it in two places is two places to disagree. */
-    round_btn(ctl, LV_SYMBOL_STOP, 44, 0x161b22, stop_cb);
     round_btn(ctl, "-10", 44, 0x161b22, back10_cb);
     s_prevbtn = round_btn(ctl, LV_SYMBOL_PREV, 52, 0x21262d, prev_cb);
     s_playbtn = round_btn(ctl, LV_SYMBOL_PAUSE, 72, 0x1f6feb, playpause_cb);
@@ -1818,9 +1835,13 @@ static void now_playing(lv_obj_t *root)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(modes, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(modes, LV_OBJ_FLAG_CLICKABLE);
-    s_shufbtn = round_btn(modes, LV_SYMBOL_SHUFFLE, 40, 0x0d1117, shuffle_cb);
-    s_repbtn  = round_btn(modes, LV_SYMBOL_LOOP, 40, 0x0d1117, repeat_cb);
-    round_btn(modes, LV_SYMBOL_LIST, 40, 0x0d1117, queue_cb);
+    s_shufbtn = round_btn(modes, LV_SYMBOL_SHUFFLE, 44, 0x0d1117, shuffle_cb);
+    s_repbtn  = round_btn(modes, LV_SYMBOL_LOOP, 44, 0x0d1117, repeat_cb);
+
+    round_btn(modes, LV_SYMBOL_LIST, 44, 0x0d1117, queue_cb);
+    /* Last, and deliberately at the end: it is the only one here that ENDS
+     * something rather than changing how it goes on. */
+    round_btn(modes, LV_SYMBOL_STOP, 44, 0x0d1117, stop_cb);
 
     relayout(root);
     s_np_depth = os_view_depth();

@@ -58,6 +58,13 @@ void os_nowplaying_set_steps(void (*prev)(void), void (*next)(void));
  * NULL leaves the bar as a plain row that does not swipe. */
 void os_nowplaying_set_stop(void (*stop)(void));
 
+/* Press it from somewhere that is not the bar. The alarm clock is the caller:
+ * it is about to take the audio codec, and a player left streaming into a
+ * channel that has been retuned under it does not stop — it runs to the end of
+ * the file in silence and starts the next track. Safe when nothing is playing
+ * and when no player has registered. */
+void os_nowplaying_stop(void);
+
 
 
 /* Build the bar into `parent`, or return NULL when nothing is playing.

@@ -821,6 +821,28 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
 #endif
 }
 
+/* WHETHER SOMEBODY IS ALREADY PLAYING THROUGH THIS CODEC.
+ *
+ * There is one ES8311 and one I2S channel, and opening it a second time is not
+ * sharing it: board_audio_play_start() disables the channel to retune the
+ * clock, and board_audio_play_stop() puts the codec to sleep. Do either under a
+ * track and the music task goes on handing samples to a channel that is not
+ * running -- which does not fail, it races to the end of the file and the
+ * player advances to the next song. That is what "a notification sometimes
+ * skips a track" was.
+ *
+ * os_audio asks this before it plays a notification tone. It is deliberately
+ * not a lock: an alarm clock is allowed to take the codec, and a lock would
+ * have to be broken for it. */
+extern "C" bool board_audio_play_open(void)
+{
+#if BOARD_IS_BASE
+    return s_play_open;
+#else
+    return false;
+#endif
+}
+
 extern "C" size_t board_audio_play_write(const void *pcm, size_t bytes)
 {
 #if BOARD_IS_BASE

@@ -123,6 +123,11 @@ bool sim_audio_has_mic(void)
 
 /* --- playback --- */
 
+/* THE HOST HAS THE SAME ONE-DEVICE PROBLEM the board has, and it is worth
+ * reproducing rather than papering over: opening playback here closes whatever
+ * was open, exactly as the board retunes the codec under whoever had it. */
+bool board_audio_play_open(void) { return s_out != 0; }
+
 bool board_audio_play_start(uint32_t sample_rate)
 {
     if (s_out) board_audio_play_stop();

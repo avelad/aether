@@ -13,6 +13,7 @@
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_notify.h"
+#include "os_nowplaying.h"
 #include "os_power.h"
 #include "os_store.h"
 
@@ -177,6 +178,16 @@ static void fire(int index)
      * the first is still sounding must not leave a hold nobody will release. */
     os_power_wake();
     if (!s_wake_held) { os_power_wake_lock(); s_wake_held = true; }
+    /* THE PLAYER GIVES UP THE CODEC FIRST. There is one of them, and an alarm
+     * is the one thing allowed to take it — but taking it from underneath a
+     * running track does not stop that track: it goes on writing into a
+     * channel that has been retuned and then slept, races through the file in
+     * silence, and starts the next one. Asking first leaves the device in a
+     * state somebody can understand when they pick it up.
+     *
+     * A no-op when nothing is playing, which is nearly always. */
+    os_nowplaying_stop();
+
     /* Alarms ring through Silent — the one deliberate hole in the ringer
      * policy. os_audio_alert_start() would go quiet exactly when it matters. */
     os_audio_alarm_start();

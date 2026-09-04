@@ -224,6 +224,21 @@ static void alert_begin(bool force, uint8_t bursts, uint8_t beeps)
     /* Vibrate and Silent stay quiet — unless the caller is an alarm clock. */
     if (!force && !os_audio_sound_allowed()) return;
     if (!board_audio_ready()) return;
+
+    /* NOT OVER A TRACK. This file said, from the day it was written, that "if
+     * the codec is busy — Music playing, Recorder capturing — the tone is
+     * skipped rather than fought over". Nothing checked, and the cost was not
+     * a clash of sounds: board_audio_play_start() disables the I2S channel to
+     * retune it and board_audio_play_stop() puts the codec to sleep, both
+     * under the music task, which then hands samples to a channel that is not
+     * running. That does not fail — it races to the end of the file, and the
+     * player advances. "A notification sometimes skips a song."
+     *
+     * AN ALARM STILL RINGS. It is the one caller allowed to take the codec,
+     * for the same reason it rings through Silent: somebody who set an alarm
+     * and then put music on has not asked to sleep in. svc_alarms stops the
+     * player first, so what it takes has already been given up. */
+    if (!force && board_audio_play_open()) return;
     s_bursts = bursts;
     s_beeps  = beeps;
     s_alert_run = true;

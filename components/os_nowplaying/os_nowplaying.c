@@ -71,6 +71,7 @@ static void prev_cb(lv_event_t *e) { (void)e; if (s_prev) s_prev(); }
 static void next_cb(lv_event_t *e) { (void)e; if (s_next) s_next(); }
 
 void os_nowplaying_set_stop(void (*stop)(void)) { s_stop = stop; }
+void os_nowplaying_stop(void) { if (s_stop) s_stop(); }
 
 static void row_gone(lv_event_t *e)
 {

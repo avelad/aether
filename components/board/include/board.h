@@ -361,6 +361,10 @@ bool board_audio_ready(void);
 bool   board_audio_play_start(uint32_t sample_rate);
 /* Write PCM; blocks until queued. Returns bytes actually written. */
 size_t board_audio_play_write(const void *pcm, size_t bytes);
+
+/* True while a playback stream is open. There is one codec: opening it again
+ * retunes and re-enables the channel under whoever had it. */
+bool board_audio_play_open(void);
 /* Close the I2S channel (silences the speaker). */
 void   board_audio_play_stop(void);
 
