@@ -63,6 +63,9 @@ enum {
     /* the co-processor's firmware */
     D_CP_STATE, D_CP_FW, D_CP_CONN, D_CP_CONNECTING, D_CP_ABSENT, D_CP_SLOT, D_CP_FOUND,
     D_CP_NOFILE, D_CP_NOFILE_NOTE, D_CP_INSTALL, D_CP_WRITING, D_CP_WARN,
+    /* The full-screen curtain says it at length: it has the room the status row
+     * has not, and it is the last thing anybody reads before walking away. */
+    D_CP_BUSY_TITLE, D_CP_BUSY_WARN,
     D_CP_DONE, D_CP_FAIL, D_CP_NOTE,
     D_COUNT
 };

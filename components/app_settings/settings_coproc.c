@@ -31,6 +31,7 @@
 #include "settings_internal.h"
 #include "aether_font.h"
 #include "coproc.h"
+#include "os_busy.h"
 #include "svc_scan.h"
 
 typedef enum {
@@ -202,10 +203,50 @@ static uint32_t state_colour(cp_state_t st)
     }
 }
 
+/* THE CURTAIN IS NOT THIS SCREEN'S. It is raised while an install is running,
+ * whoever is looking at what, and it is lowered when the install is over --
+ * which may be minutes after the person walked away from Settings. Everything
+ * below the early return belongs to the screen; this does not. */
+static void curtain_sync(cp_state_t st)
+{
+    if (st != CP_INSTALLING) { os_busy_end(); return; }
+
+    os_busy_begin(settings_d(D_CP_BUSY_TITLE), settings_d(D_CP_BUSY_WARN));
+    char line[96];
+    const char *slash = strrchr(COPROC_IMAGE_PATH, '/');
+    snprintf(line, sizeof line, "%s  \xC2\xB7  %ld KB",
+             slash ? slash + 1 : COPROC_IMAGE_PATH, s_img_bytes / 1024);
+    os_busy_progress(s_pct, line);
+}
+
+/* Gives the link back and lets the co-processor go, once nothing is using it.
+ * Deliberately not in destroy_cb alone: an install that outlives the screen
+ * still has to hand the link back when it finishes. */
+static void release_link(void)
+{
+    if (s_borrowed) { s_borrowed = false; svc_scan_link_return(); }
+    if (!svc_scan_running()) coproc_stop();
+}
+
 static void tick_cb(lv_timer_t *t)
 {
     (void)t;
     const cp_state_t st = s_state;
+
+    curtain_sync(st);
+
+    /* THE TIMER OUTLIVES THE SCREEN WHEN AN INSTALL DOES. destroy_cb leaves it
+     * running and clears the widget pointers; from here on it exists to carry
+     * the curtain and to tidy up at the end. An LVGL timer is not attached to
+     * a screen, which is what makes that possible without a second thread. */
+    if (!s_state_val) {
+        if (!s_worker && st != CP_INSTALLING) {
+            release_link();
+            lv_timer_delete(s_tick);
+            s_tick = NULL;
+        }
+        return;
+    }
 
     lv_label_set_text(s_state_val, state_text(st));
     lv_obj_set_style_text_color(s_state_val, lv_color_hex(state_colour(st)), LV_PART_MAIN);
@@ -253,10 +294,21 @@ static void tick_cb(lv_timer_t *t)
 static void destroy_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
+    /* THE POINTERS GO; THE TIMER MAY NOT. Clearing these is what tells tick_cb
+     * the screen is gone -- and while a worker is running it must keep ticking,
+     * because it is the only thing carrying the curtain and the only thing that
+     * will give the link back when the install ends. An LVGL timer belongs to
+     * the timer list, not to a screen, so leaving it is legitimate rather than
+     * a leak: it deletes itself the moment there is nothing left to do.
+     *
+     * AND NOT os_busy_end() EITHER. The curtain outliving this screen is the
+     * whole point of it being global: taking it down here would leave a
+     * firmware write running with nothing on the panel saying so, which is
+     * precisely when somebody puts the device down or switches it off. */
     s_state_val = s_fw_val = s_slot_val = NULL;
     s_offer = s_offer_head = s_offer_sub = NULL;
     s_bar = s_btn = s_btn_lbl = s_warn = NULL;
+    if (s_tick && !s_worker) { lv_timer_delete(s_tick); s_tick = NULL; }
 
     /* GIVEN BACK, NOT PUT AWAY. The receiver wants this link the moment this
      * screen is gone, and it is already up -- stopping it here would cost a
@@ -265,10 +317,7 @@ static void destroy_cb(lv_event_t *e)
      *
      * Only cut it if nobody wants it, and never during an update: a chip that
      * cannot be reflashed by hand must not lose power mid-write. */
-    if (!s_worker) {
-        if (s_borrowed) { s_borrowed = false; svc_scan_link_return(); }
-        if (!svc_scan_running()) coproc_stop();
-    }
+    if (!s_worker) release_link();
 }
 
 void settings_coproc_detail(lv_obj_t *root)

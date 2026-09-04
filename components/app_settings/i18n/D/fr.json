@@ -13,6 +13,8 @@
   "D_CLOCK24": "Horloge 24 heures",
   "D_COLD": "À froid",
   "D_CP_ABSENT": "Ne répond pas",
+  "D_CP_BUSY_TITLE": "Installation du micrologiciel",
+  "D_CP_BUSY_WARN": "Ne coupe pas l'alimentation et n'éteins pas l'appareil. En cas d'interruption, le coprocesseur conserve son micrologiciel précédent et l'installation doit être relancée.",
   "D_CP_CONN": "Connecté",
   "D_CP_CONNECTING": "Connexion…",
   "D_CP_DONE": "Installé",

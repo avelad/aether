@@ -267,9 +267,20 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
 #   app_launcher    the drag ghost        — a proxy that follows a finger,
 #                                           and it has no text at all
 #   os_lock         the lock overlay      — a full screen (§17)
+#   os_busy         the uninterruptible   — a full screen, and the ONE case
+#                   curtain                 where there must be no way out at
+#                                           all: it covers a co-processor
+#                                           firmware write, which cannot be
+#                                           abandoned halfway. A scrim promises
+#                                           an exit that would cost a USB-TTL
+#                                           adapter and two buttons.
 #
 # Adding a file here needs a line saying why. Anything else is a bug.
 echo "Checking nobody opens the top layer behind os_modal's back…"
+# os_busy is the sixth exemption, added 2026-09-04: the curtain over a
+# co-processor firmware write. Full screen for the strongest version of the
+# same reason as the others -- see the list above.
+#
 # os_powermenu is the fifth exemption, added 2026-08-15: its "Apagando…" curtain
 # is a FULL SCREEN and not a card over a scrim. A scrim implies a way out, and by
 # the time that screen is up the card is being unmounted and the rails are going
@@ -277,7 +288,7 @@ echo "Checking nobody opens the top layer behind os_modal's back…"
 # overlay. Its MENU is an os_modal SHEET like everything else.
 TOP_OFFENDERS=$(grep -rln "lv_obj_create(lv_layer_top())" components 2>/dev/null \
   | grep -vE "components/(os_modal|os_notify|os_input)/" \
-  | grep -vE "components/(app_alarms/app_alarms|app_calculator/app_calculator|app_launcher/app_launcher|os_lock/os_lock|os_powermenu/os_powermenu)\.c" \
+  | grep -vE "components/(app_alarms/app_alarms|app_calculator/app_calculator|app_launcher/app_launcher|os_lock/os_lock|os_powermenu/os_powermenu|os_busy/os_busy)\.c" \
   || true)
 if [ -n "$TOP_OFFENDERS" ]; then
   echo "E layer-top: these build on lv_layer_top() outside the owners and the"
@@ -287,7 +298,7 @@ if [ -n "$TOP_OFFENDERS" ]; then
   echo "  add it to the exemption list in this file WITH the reason."
   exit 1
 fi
-echo "layer-top: only os_modal, os_notify, os_input and the five full screens"
+echo "layer-top: only os_modal, os_notify, os_input and the six full screens"
 
 # The os_store stub, shared by the two tests below that do not want a real
 # store. WRITTEN HERE, ABOVE ITS FIRST USE — it used to be created thirteen

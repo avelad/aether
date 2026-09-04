@@ -13,6 +13,8 @@
   "D_CLOCK24": "Reloj de 24 horas",
   "D_COLD": "Frío",
   "D_CP_ABSENT": "No responde",
+  "D_CP_BUSY_TITLE": "Instalando firmware",
+  "D_CP_BUSY_WARN": "No quites la alimentación ni apagues el dispositivo. Si se interrumpe, el coprocesador conserva el firmware que tenía y hay que empezar de nuevo.",
   "D_CP_CONN": "Conectado",
   "D_CP_CONNECTING": "Conectando…",
   "D_CP_DONE": "Instalado",

@@ -56,9 +56,16 @@ bool coproc_update(const char *path, void (*progress)(int pct))
     if (f == NULL) return false;
     fclose(f);
 
+    /* PACED LIKE A TRANSFER, NOT LIKE A LOOP. This ran the whole hundred per
+     * cent in half a second, under a comment about not spending --shot's frame
+     * budget -- which made every state between "start" and "done" impossible
+     * to photograph, and the install curtain is a screen whose whole content
+     * is those states. The real thing writes about a megabyte over SDIO in
+     * chunks and takes minutes; four seconds is the smallest number that is
+     * still a sequence a person (or a screenshot) can see happening. */
     for (int pct = 0; pct <= 100; pct += 4) {
         if (progress) progress(pct);
-        usleep(20 * 1000);
+        usleep(150 * 1000);
     }
 
     /* The slot flips, because that is what tells the screen the image booted

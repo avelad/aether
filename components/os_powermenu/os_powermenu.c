@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 #include "os_metrics.h"
 #include "os_core.h"
+#include "os_busy.h"
 #include "os_modal.h"
 
 #include "os_powermenu_i18n_P.inc"
@@ -231,6 +232,13 @@ static lv_obj_t *row(lv_obj_t *card, const char *sym, uint32_t icon_bg,
 
 void os_powermenu_open(void)
 {
+    /* NOT WHILE SOMETHING UNINTERRUPTIBLE IS RUNNING. A long press during a
+     * co-processor firmware write is exactly the accident the curtain is
+     * warning about, and offering "apagar" underneath that warning would be
+     * this OS contradicting itself. The hardware force-off still works; that
+     * one is not ours to take away. */
+    if (os_busy_active()) return;
+
     if (os_modal_is_open()) return;      /* one long press, one menu */
     forget_armed();
 

@@ -13,6 +13,8 @@
   "D_CLOCK24": "Orologio 24 ore",
   "D_COLD": "A freddo",
   "D_CP_ABSENT": "Non risponde",
+  "D_CP_BUSY_TITLE": "Installazione del firmware",
+  "D_CP_BUSY_WARN": "Non togliere l'alimentazione e non spegnere il dispositivo. Se si interrompe, il coprocessore mantiene il firmware che aveva e l'installazione va ricominciata.",
   "D_CP_CONN": "Connesso",
   "D_CP_CONNECTING": "Connessione…",
   "D_CP_DONE": "Installato",

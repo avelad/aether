@@ -13,6 +13,8 @@
   "D_CLOCK24": "24-hour clock",
   "D_COLD": "Cold",
   "D_CP_ABSENT": "Not answering",
+  "D_CP_BUSY_TITLE": "Installing firmware",
+  "D_CP_BUSY_WARN": "Do not remove power or switch the device off. If this is interrupted the co-processor keeps the firmware it had and the install has to be started again.",
   "D_CP_CONN": "Connected",
   "D_CP_CONNECTING": "Connecting…",
   "D_CP_DONE": "Installed",
