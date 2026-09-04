@@ -19,6 +19,7 @@
 #include "esp_app_desc.h"
 #include "esp_ota_ops.h"
 #include "esp_timer.h"
+#include "gatt.h"
 #include "scan.h"
 #include "wifi.h"
 #include "nvs_flash.h"
@@ -87,6 +88,13 @@ static uint32_t s_turn_at;
 
 static void radios_tick(uint32_t t)
 {
+    /* A GATT WALK HOLDS THE WHOLE RADIO. It is the one thing here that
+     * transmits, it cannot share, and handing the band to a sniffer in the
+     * middle of it would drop the connection -- so the rotation stops and
+     * resumes by itself when the walk ends. Remote ID is deaf meanwhile, which
+     * is why a walk only ever happens because a person asked for one. */
+    if (gatt_busy()) return;
+
     const bool ble  = sniff_running();
     const bool wifi = wifi_sniff_running();
     if (!ble && !wifi) return;
@@ -249,6 +257,34 @@ static void handle_request(const uint8_t *body, size_t len)
         if (st != RID_LINK_ST_OK) reply(op, st, NULL, 0);
         break;
     }
+    /* --- GATT: one device, because a person asked ---------------------
+     *
+     * The reply says only whether the walk STARTED. What it finds arrives as
+     * RID_LINK_MSG_GATT records, over the seconds that follow -- see gatt.c
+     * for why a walk cannot be a request/response at all. */
+    case RID_LINK_REQ_GATT_CONNECT:
+        if (arglen != 8) { reply(op, RID_LINK_ST_BAD_STATE, NULL, 0); break; }
+        reply(op, gatt_connect(arg[0], arg[1], arg + 2)
+                      ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, NULL, 0);
+        break;
+    case RID_LINK_REQ_GATT_LIVE: {
+        if (arglen < 2) { reply(op, RID_LINK_ST_BAD_STATE, NULL, 0); break; }
+        /* The UUID arrives without a terminator -- the frame's length is what
+         * says how long it is -- so it gets one here rather than being trusted
+         * to have brought its own. */
+        char uuid[40];
+        size_t n = arglen - 1;
+        if (n >= sizeof uuid) n = sizeof uuid - 1;
+        memcpy(uuid, arg + 1, n);
+        uuid[n] = '\0';
+        reply(op, gatt_live(arg[0], uuid) ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, NULL, 0);
+        break;
+    }
+    case RID_LINK_REQ_GATT_CANCEL:
+        gatt_cancel(arglen >= 1 ? arg[0] : 0);
+        reply(op, RID_LINK_ST_OK, NULL, 0);
+        break;
+
     case RID_LINK_REQ_OTA_END:
         if (arglen != 32) { reply(op, RID_LINK_ST_BAD_STATE, NULL, 0); break; }
         reply(op, ota_end(arg), NULL, 0);
@@ -320,6 +356,11 @@ void app_main(void)
             send_status();
         }
         radios_tick(t);
+        /* The only clock a walk has. Every other step of one is a callback
+         * from NimBLE; a device that accepts a connection and then says
+         * nothing produces no callback at all, and would hold the radio for
+         * good. */
+        gatt_tick(t);
 
         if (n < 0) continue;
         link_mark(LINK_REG_STAGE, LINK_STAGE_GOT_FRAME);

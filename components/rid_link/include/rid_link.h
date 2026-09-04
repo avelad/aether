@@ -80,6 +80,21 @@ typedef enum {
     RID_LINK_MSG_MODE_SET = 0x21,
     RID_LINK_MSG_PING     = 0x22,  /* liveness, and the round-trip number */
 
+    /* --- C6 -> P4: the answer to a GATT walk, in pieces ----------------
+     *
+     * NOT AN RSP, AND NOT BECAUSE OF SIZE ALONE. A walk produces a tree --
+     * fourteen services, fifty-six characteristics, a value for each -- which
+     * is some kilobytes against a 244-byte body, so it has to be streamed
+     * whatever else is true. But the deciding reason is that it is also SLOW:
+     * a connection, a discovery and a read per characteristic take seconds,
+     * and a screen that shows nothing until all of it lands is a screen that
+     * looks broken. The pieces arrive as they are found and the P4 draws them.
+     *
+     * Every piece carries the sequence number of the request that asked for
+     * it. Without that a second walk silently inherits the first device's
+     * model number -- see svc_gatt_seq(), which exists for exactly this. */
+    RID_LINK_MSG_GATT     = 0x04,
+
     /* --- either way: request/response ---------------------------------- */
     /* Reserved, unused, and deliberately allocated now. The link is one-way
      * telemetry today; GATT extraction is the known future caller and it needs
@@ -112,6 +127,23 @@ typedef enum {
      * failure prevents from arriving. Pulling works when pushing cannot,
      * because a reply is sent on the request's own path. */
     RID_LINK_REQ_LOG_TAIL  = 0x05,
+
+    /* --- GATT, one device at a time -----------------------------------
+     *
+     * A CONNECTION TRANSMITS, and this chip is otherwise a receiver by design.
+     * It also leaves the sniffer's channel hopping for as long as the link is
+     * up, so Remote ID goes deaf meanwhile. Nothing here is ever automatic,
+     * ever a sweep, ever on a timer: one device, chosen by a person
+     * (PHASE5-ANALYSIS §11.9). The RSP says only whether the walk was
+     * STARTED; what it finds arrives as RID_LINK_MSG_GATT.
+     *
+     * CONNECT: seq(1) + addr_type(1) + addr(6), address most significant byte
+     *          first, the same order observations use.
+     * LIVE:    seq(1) + the characteristic's UUID, as text
+     * CANCEL:  seq(1) -- and a seq of 0 means "whatever is running" */
+    RID_LINK_REQ_GATT_CONNECT = 0x06,
+    RID_LINK_REQ_GATT_LIVE    = 0x07,
+    RID_LINK_REQ_GATT_CANCEL  = 0x08,
 } rid_link_req_t;
 
 /* Status byte in an RSP. Protocol; do not renumber. */
@@ -121,6 +153,11 @@ typedef enum {
     RID_LINK_ST_TOO_BIG     = 0x02,  /* larger than the slot */
     RID_LINK_ST_WRITE_FAIL  = 0x03,
     RID_LINK_ST_VERIFY_FAIL = 0x04,  /* not a valid image, or the hash differs */
+    /* The request was understood and could not be carried out -- a GATT walk
+     * the radio would not start, a subscription to a characteristic that does
+     * not notify. Distinct from BAD_STATE, which means the request itself was
+     * malformed. */
+    RID_LINK_ST_FAILED      = 0x05,
 } rid_link_status_code_t;
 
 /* The co-processor's mode. An enumeration and not a boolean, because §8.5 found
@@ -343,6 +380,104 @@ typedef struct {
 
 size_t rid_link_odid_encode(const rid_link_odid_t *o, uint8_t *out, size_t cap);
 bool   rid_link_odid_decode(const uint8_t *in, size_t len, rid_link_odid_t *o);
+
+/* --- a piece of a GATT walk ---------------------------------------------
+ *
+ * One tagged record, small enough that any of them fits a frame with room to
+ * spare. The kinds are deliberately flat rather than a nested encoding: the P4
+ * is filling a fixed-size tree it already has (gatt_result_t), so what it needs
+ * from the wire is "here is service 3", not a document to parse.
+ *
+ * THE TEXT FIELDS ARE NOT NUL-TERMINATED ON THE WIRE. `len` says how long they
+ * are, because a stranger's device chooses these bytes and a terminator that
+ * has to be trusted is a terminator that can be missing.
+ */
+#define RID_LINK_GATT_HDR      6        /* seq, kind, a, b, props, len */
+
+/* Sized by the LARGEST thing that travels this way, which is the failure text
+ * (GATT_TEXT_LEN, 64) rather than a value (GATT_VAL_LEN, 48) or a 128-bit UUID
+ * (36 characters). One number for all of them: a per-kind maximum buys nothing
+ * when the whole record still fits a frame six times over. */
+#define RID_LINK_GATT_TEXT_MAX 64
+
+typedef enum {
+    RID_LINK_GATT_STATE = 1,   /* a = gatt_state_t, b = gatt_err_t, text = why */
+    RID_LINK_GATT_SVC   = 2,   /* a = index,        text = uuid                */
+    RID_LINK_GATT_CHR   = 3,   /* a = index, b = service index, props, text=uuid */
+    RID_LINK_GATT_VAL   = 4,   /* a = chr index, b = V_* flags, text = hex      */
+    RID_LINK_GATT_LIVE  = 5,   /* a = chr index, text = hex                     */
+    RID_LINK_GATT_PROG  = 6,   /* a = reads done, b = reads to do               */
+} rid_link_gatt_kind_t;
+
+/* HOW BIG THE TREE MAY BE, ON THE WIRE. The P4 fills fixed arrays it declared
+ * long before this message existed (svc_gatt.h), and a co-processor that walked
+ * past them would produce records nobody could store -- silently, since there
+ * is no acknowledgement to refuse them with. So the caps are part of the
+ * protocol and the sender stops here; the P4 asserts they still match its own
+ * arrays, which is a build error rather than a truncated screen. */
+#define RID_LINK_GATT_MAX_SVC 14
+#define RID_LINK_GATT_MAX_CHR 56
+
+/* VALUES TRAVEL AS HEX, NOT AS TEXT. The chip that read them does not know
+ * whether a characteristic holds a model number or a battery percentage, and
+ * guessing costs more than it saves: the P4 already decides that (decode_value)
+ * for the simulator's source and gets the same bytes from both. Two characters
+ * per byte, so this is what fits. */
+#define RID_LINK_GATT_VAL_BYTES (RID_LINK_GATT_TEXT_MAX / 2)
+
+/* WHAT A STATE NUMBER MEANS, DECIDED IN ONE PLACE.
+ *
+ * The P4 has these as gatt_state_t/gatt_err_t/GATT_PROP_* and the co-processor
+ * has no business including that header -- it is a service header for a screen
+ * this chip will never draw. But the two firmwares are flashed separately, so
+ * "they happen to be in the same order" is a bug waiting for someone to insert
+ * a state in the middle. rid_link is the one component both builds compile, so
+ * the numbering lives here and each side static-asserts its own enum against
+ * it. A renumbering then stops a build instead of relabelling a screen. */
+typedef enum {
+    RID_LINK_GATT_ST_IDLE = 0,
+    RID_LINK_GATT_ST_CONNECTING,
+    RID_LINK_GATT_ST_DISCOVERING,
+    RID_LINK_GATT_ST_READING,
+    RID_LINK_GATT_ST_DONE,
+    RID_LINK_GATT_ST_LIVE,
+    RID_LINK_GATT_ST_FAILED,
+    RID_LINK_GATT_ST_CANCELLED,
+} rid_link_gatt_state_t;
+
+typedef enum {
+    RID_LINK_GATT_ER_NONE = 0,
+    RID_LINK_GATT_ER_GONE,
+    RID_LINK_GATT_ER_CONNECT,
+    RID_LINK_GATT_ER_TIMEOUT,
+    RID_LINK_GATT_ER_DISCOVER,
+    RID_LINK_GATT_ER_DROPPED,
+    RID_LINK_GATT_ER_AUTH,
+    RID_LINK_GATT_ER_OTHER,
+} rid_link_gatt_err_t;
+
+#define RID_LINK_GATT_PROP_READ   0x01
+#define RID_LINK_GATT_PROP_WRITE  0x02
+#define RID_LINK_GATT_PROP_NOTIFY 0x04
+
+/* Flags for RID_LINK_GATT_VAL's `b`. */
+#define RID_LINK_GATT_V_HAS    0x01   /* the read succeeded */
+#define RID_LINK_GATT_V_FAILED 0x02   /* it advertised readable and then refused */
+#define RID_LINK_GATT_V_AUTH   0x04   /* ...and the refusal was "pair with me first" */
+
+/* Tagged, so svc_gatt.h can name it without dragging the protocol into a
+ * service header the simulator also compiles. */
+typedef struct rid_link_gatt_s {
+    uint8_t seq;                        /* which walk this belongs to */
+    uint8_t kind;                       /* rid_link_gatt_kind_t */
+    uint8_t a, b;                       /* the kind's own two numbers */
+    uint8_t props;                      /* CHR only: the P4's GATT_PROP_* bits */
+    uint8_t len;                        /* bytes of text that follow */
+    char    text[RID_LINK_GATT_TEXT_MAX];
+} rid_link_gatt_t;
+
+size_t rid_link_gatt_encode(const rid_link_gatt_t *g, uint8_t *out, size_t cap);
+bool   rid_link_gatt_decode(const uint8_t *in, size_t len, rid_link_gatt_t *g);
 
 /* --- CRC ---------------------------------------------------------------- */
 

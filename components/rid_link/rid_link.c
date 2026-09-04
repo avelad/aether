@@ -128,6 +128,45 @@ bool rid_link_odid_decode(const uint8_t *in, size_t len, rid_link_odid_t *o)
     return true;
 }
 
+size_t rid_link_gatt_encode(const rid_link_gatt_t *g, uint8_t *out, size_t cap)
+{
+    if (g == NULL || out == NULL) return 0;
+    if (g->len > RID_LINK_GATT_TEXT_MAX) return 0;
+    const size_t n = RID_LINK_GATT_HDR + g->len;
+    if (cap < n) return 0;
+
+    out[0] = g->seq;
+    out[1] = g->kind;
+    out[2] = g->a;
+    out[3] = g->b;
+    out[4] = g->props;
+    out[5] = g->len;
+    if (g->len) memcpy(out + RID_LINK_GATT_HDR, g->text, g->len);
+    return n;
+}
+
+bool rid_link_gatt_decode(const uint8_t *in, size_t len, rid_link_gatt_t *g)
+{
+    if (in == NULL || g == NULL || len < RID_LINK_GATT_HDR) return false;
+
+    const uint8_t tlen = in[5];
+    /* The length byte came off the wire; the frame is what says how much there
+     * really is. A record claiming more than it carries is refused, like every
+     * other body in this protocol. */
+    if (tlen > RID_LINK_GATT_TEXT_MAX) return false;
+    if (len < (size_t)RID_LINK_GATT_HDR + tlen) return false;
+
+    memset(g, 0, sizeof *g);
+    g->seq   = in[0];
+    g->kind  = in[1];
+    g->a     = in[2];
+    g->b     = in[3];
+    g->props = in[4];
+    g->len   = tlen;
+    if (tlen) memcpy(g->text, in + RID_LINK_GATT_HDR, tlen);
+    return true;
+}
+
 uint16_t rid_link_crc16(const uint8_t *data, size_t len)
 {
     uint16_t crc = 0xFFFF;

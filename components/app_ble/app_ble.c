@@ -72,6 +72,13 @@ static bool       s_was_wide;
  * re-sorted and aged under the detail view, so the row moves. The address is
  * the identity. */
 static uint8_t    s_detail_addr[6];
+/* Carried alongside the address because a connection needs it and the table is
+ * the only place it exists: six bytes mean a different device as a public
+ * address than as a random one, and a walk started with the wrong one simply
+ * times out. Refreshed from the table at the moment of asking rather than
+ * remembered from the tap -- a resolvable address may have rotated in between,
+ * and then the walk should fail for the honest reason. */
+static uint8_t    s_detail_type;
 
 static lv_obj_t   *s_gatt_body;     /* the walk view's own container */
 static lv_timer_t *s_gatt_tick;
@@ -206,6 +213,17 @@ static void note(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg)
  */
 
 static void gatt_build(lv_obj_t *parent);
+
+/* The device the detail view is about, looked up fresh. It can be gone: the
+ * table ages entries out at thirty seconds and a person can sit on this screen
+ * for longer than that. */
+static const scan_dev_t *detail_dev(void)
+{
+    const scan_dev_table_t *t = svc_scan_devices();
+    for (size_t i = 0; i < t->n; i++)
+        if (memcmp(t->e[i].addr, s_detail_addr, 6) == 0) return &t->e[i];
+    return NULL;
+}
 
 static void gatt_tick_cb(lv_timer_t *t)
 {
@@ -539,7 +557,8 @@ static void confirm_go(lv_event_t *ev)
     LV_UNUSED(ev);
     confirm_close();
     os_haptic_click();
-    svc_gatt_request(s_detail_addr);
+    const scan_dev_t *d = detail_dev();
+    svc_gatt_request(s_detail_addr, d ? d->addr_type : s_detail_type);
     os_view_t v = {                    .on_create = gatt_view_create,
                     .on_destroy = gatt_view_destroy };
     os_view_push(&v);
@@ -613,10 +632,7 @@ static void detail_create(lv_obj_t *root)
     lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 6, LV_PART_MAIN);
 
-    const scan_dev_table_t *t = svc_scan_devices();
-    const scan_dev_t *d = NULL;
-    for (size_t i = 0; i < t->n; i++)
-        if (memcmp(t->e[i].addr, s_detail_addr, 6) == 0) { d = &t->e[i]; break; }
+    const scan_dev_t *d = detail_dev();
 
     if (!d) {
         /* It aged out while the detail view was open. Say so rather than
@@ -870,6 +886,9 @@ static void row_clicked(lv_event_t *ev)
 {
     const uint8_t *addr = lv_event_get_user_data(ev);
     memcpy(s_detail_addr, addr, 6);
+    s_detail_type = SCAN_ADDR_PUBLIC;
+    const scan_dev_t *d = detail_dev();
+    if (d) s_detail_type = d->addr_type;
     os_haptic_tick();
     os_view_t v = DETAIL_VIEW;
     os_view_push(&v);

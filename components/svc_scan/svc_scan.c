@@ -226,6 +226,7 @@ static void read_feed(uint32_t now_ms)
 #include "esp_log.h"
 #include "coproc.h"
 #include "os_svc.h"
+#include "svc_gatt.h"
 #include "scan_metrics.h"
 
 /* THE PROTOCOL SAYS THESE NUMBERS ARE THE SAME ONES, so this is where that is
@@ -239,7 +240,20 @@ _Static_assert((int)RID_LINK_AUTH_OWE         == (int)SCAN_AUTH_OWE,         "au
 _Static_assert((int)RID_LINK_AUTH_WPA3_ENT_192 == (int)SCAN_AUTH_WPA3_ENT_192, "auth drift");
 _Static_assert(RID_LINK_SSID_MAX < SCAN_SSID_MAX, "an SSID must fit with its terminator");
 
-#define OBS_RING 64
+/* SIZED BY A GATT WALK, NOT BY THE SIGHTING RATE.
+ *
+ * Sightings arrive deduplicated and are folded away every tick; 64 slots were
+ * generous for that. A walk is different in kind: it produces its whole tree
+ * in a burst -- fourteen services, fifty-six characteristics, a value for each
+ * -- and drops every record the ring cannot hold, silently, because there is
+ * no acknowledgement in this protocol to refuse one with. A tree missing four
+ * rows looks exactly like a device that does not have them.
+ *
+ * So the ring holds a WHOLE walk even if the UI never drains during it: the
+ * protocol caps the tree, which makes that a number rather than a hope. It
+ * lives in SPIRAM and costs about forty kilobytes of the board's thirty-two
+ * megabytes. */
+#define OBS_RING (RID_LINK_GATT_MAX_SVC + RID_LINK_GATT_MAX_CHR * 2 + 32)
 
 static coproc_obs_t *s_ring;
 static volatile uint32_t   s_ring_head;   /* the link task writes */
@@ -273,6 +287,45 @@ static uint8_t wanted_radios(void)
     return m ? m : (uint8_t)(RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI);
 }
 
+/* ONE PENDING REQUEST, POSTED BY THE UI AND SENT BY THE LINK TASK.
+ *
+ * svc_gatt runs on the LVGL task, and the link is the link task's: two tasks
+ * writing to one SDIO slave is the bug that made Settings > Co-processor crash
+ * on its second visit and cost a day to find. So a tap leaves a command here
+ * and the task that owns the bus sends it, within its 200 ms poll.
+ *
+ * A single slot is enough because there is only ever one walk, and the UI will
+ * not start a second while svc_gatt_busy() holds. `pending` is written LAST by
+ * the poster and cleared FIRST by the sender, so the worst a race can do is
+ * send a command twice or not at all -- never send half of one. */
+static uint8_t          s_req_op;
+static uint8_t          s_req_arg[RID_LINK_BODY_MAX - 1];
+static uint8_t          s_req_len;
+static volatile bool    s_req_pending;
+
+bool svc_scan_link_request(uint8_t op, const void *arg, size_t len)
+{
+    if (len > sizeof s_req_arg) return false;
+    if (s_req_pending) return false;          /* one is already on its way */
+    s_req_op = op;
+    s_req_len = (uint8_t)len;
+    if (len) memcpy(s_req_arg, arg, len);
+    s_req_pending = true;
+    return true;
+}
+
+/* Runs on the link task, between polls. */
+static void send_pending_request(void)
+{
+    if (!s_req_pending) return;
+    const uint8_t op = s_req_op;
+    const uint8_t len = s_req_len;
+    uint8_t arg[sizeof s_req_arg];
+    if (len) memcpy(arg, s_req_arg, len);
+    s_req_pending = false;
+    coproc_gatt_request(op, arg, len);
+}
+
 static void on_observation(const coproc_obs_t *o)
 {
     const uint32_t head = s_ring_head;
@@ -292,6 +345,8 @@ static void link_task(void *arg)
     if (coproc_start() && coproc_set_mode(RID_LINK_MODE_RID_SCAN, applied)) {
         s_source = SCAN_SOURCE_LINK;
         while (!s_link_stop && !s_link_yield) {
+            /* Before the poll, so a tap does not wait 200 ms to leave. */
+            send_pending_request();
             coproc_poll(200);
             /* A TOGGLE CHANGED, so the share of the radio has to change with
              * it -- switching Bluetooth off while Wi-Fi stays on should give
@@ -464,6 +519,12 @@ static void drain_link(uint32_t now_ms)
                                  o->rssi, o->channel, o->data, o->len, now_ms);
                 s_rid_seen++;
             }
+
+        } else if (it->kind == RID_LINK_MSG_GATT) {
+            /* Not a sighting: a piece of the walk somebody asked for. It rode
+             * the same ring to reach this thread, and it goes straight through
+             * -- the tables have nothing to do with it. */
+            svc_gatt_ingest(&it->gatt);
         }
 
         s_ring_tail = (s_ring_tail + 1) % OBS_RING;
@@ -477,6 +538,11 @@ static void drain_link(uint32_t now_ms)
  * and nothing happens. */
 bool svc_scan_link_borrow(uint32_t timeout_ms) { (void)timeout_ms; return true; }
 void svc_scan_link_return(void) { }
+bool svc_scan_link_request(uint8_t op, const void *arg, size_t len)
+{
+    (void)op; (void)arg; (void)len;
+    return false;                 /* the bridge is asked through a file */
+}
 #endif
 
 void svc_scan_start(void)

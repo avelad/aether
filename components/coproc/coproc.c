@@ -285,6 +285,13 @@ static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
                 continue;
             }
 
+            case RID_LINK_MSG_GATT: {
+                if (!s_on_obs) continue;
+                coproc_obs_t o = { .kind = RID_LINK_MSG_GATT };
+                if (rid_link_gatt_decode(rxbody, hdr.len, &o.gatt)) s_on_obs(&o);
+                continue;
+            }
+
             case RID_LINK_MSG_RSP:
                 if (op == NO_OP || hdr.len < 2) continue;
                 if (rxbody[0] != op) continue;      /* an answer to something else */
@@ -516,6 +523,18 @@ fail:
 }
 
 void coproc_on_observation(coproc_obs_cb cb) { s_on_obs = cb; }
+
+bool coproc_gatt_request(uint8_t op, const void *arg, size_t arglen)
+{
+    if (!s_up) return false;
+    uint8_t st = 0xFF;
+    /* A SHORT WAIT, because the reply says only that the walk STARTED. The
+     * co-processor answers before it has connected to anything -- it could not
+     * do otherwise, a connection takes seconds -- so this is a handshake, not
+     * a result, and the caller's link task must get back to pumping. */
+    if (!request(op, arg, arglen, &st, NULL, NULL, 500)) return false;
+    return st == RID_LINK_ST_OK;
+}
 
 void coproc_poll(uint32_t wait_ms)
 {

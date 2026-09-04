@@ -33,14 +33,23 @@ CONFIG_LOG_DEFAULT_LEVEL_DEBUG=y
 # NimBLE rather than Bluedroid: the slots here are 1 MB and the image is already
 # 205 KB, and Bluedroid costs several times what an observer needs.
 #
-# Only the observer role is built. This chip never advertises, never connects
-# and never pairs -- PHASE5-ANALYSIS §8.4 -- so peripheral, broadcaster and
-# central are dead code that would still take flash and RAM. Leaving them out
-# is also the honest expression of what this firmware is allowed to do.
+# Observer and central. It never ADVERTISES and never pairs -- peripheral and
+# broadcaster stay off, which is what PHASE5-ANALYSIS §8.4 was really about:
+# this chip must not be findable.
+#
+# CENTRAL IS ON, AND IT WAS OFF. The comment here used to say "never connects",
+# and the sniffer still never does. But §11.9 asked for one deliberate thing
+# that a receiver cannot do: answer "what IS that?" about a device a person has
+# tapped, which means connecting to it and reading the Device Information
+# Service. That is gatt.c, it is the only file that can, and nothing starts it
+# except a person -- see the note at the top of gatt.h for what a walk costs
+# and why it is never automatic.
+#
+# One connection, because there is one radio and one question at a time.
 CONFIG_BT_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y
 CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
-CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=y
 CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=n
 CONFIG_BT_NIMBLE_ROLE_BROADCASTER=n
 CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1

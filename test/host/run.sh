@@ -99,6 +99,7 @@ cc -std=c11 -Wall -Wextra -O1 \
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/svc_scan/include -I components/scan_table/include \
    -I components/ble_adv/include -I components/scan_metrics/include \
+   -I components/rid_link/include \
    test/host/test_svc_gatt.c components/svc_scan/svc_gatt.c \
    -o /tmp/aether_gatt_test -lm
 /tmp/aether_gatt_test

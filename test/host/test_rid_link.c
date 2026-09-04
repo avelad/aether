@@ -552,6 +552,87 @@ static void test_odid_msg(void)
           "a length longer than the record is refused");
 }
 
+/* --- a piece of a GATT walk ---------------------------------------------
+ *
+ * The other bodies in this file carry numbers a radio produced. This one
+ * carries TEXT A STRANGER'S DEVICE CHOSE — a model number, a manufacturer
+ * name, the reason a read was refused — which is the same class of input as an
+ * advertisement and gets the same treatment: the length byte on the wire is a
+ * claim, and the frame is the only thing that knows the truth.
+ */
+static void test_gatt_record(void)
+{
+    uint8_t buf[RID_LINK_PAYLOAD_MAX];
+    rid_link_gatt_t g = {
+        .seq = 7, .kind = RID_LINK_GATT_VAL, .a = 3,
+        .b = RID_LINK_GATT_V_HAS, .len = 11,
+    };
+    memcpy(g.text, "SM-R177NZKA", 11);
+
+    const size_t n = rid_link_gatt_encode(&g, buf, sizeof buf);
+    ieq((int)n, RID_LINK_GATT_HDR + 11, "a record encodes to header plus text");
+
+    rid_link_gatt_t got;
+    CHECK(rid_link_gatt_decode(buf, n, &got), "and decodes again");
+    ieq(got.seq, 7, "the sequence number survives — a walk's answers must not "
+                    "land in the next walk's device");
+    ieq(got.kind, RID_LINK_GATT_VAL, "the kind survives");
+    ieq(got.a, 3, "and which characteristic it belongs to");
+    ieq(got.b, RID_LINK_GATT_V_HAS, "and that the read succeeded");
+    ieq(got.len, 11, "the text length survives");
+    CHECK(memcmp(got.text, "SM-R177NZKA", 11) == 0, "and its bytes are untouched");
+
+    /* No terminator on the wire, so nothing may depend on one. A device that
+     * answers with a NUL in the middle of its model number is answering
+     * badly, not attacking, and the record must still come back whole. */
+    rid_link_gatt_t nul = { .seq = 1, .kind = RID_LINK_GATT_VAL, .len = 5 };
+    memcpy(nul.text, "ab\0cd", 5);
+    const size_t nn = rid_link_gatt_encode(&nul, buf, sizeof buf);
+    CHECK(rid_link_gatt_decode(buf, nn, &got), "an embedded NUL decodes");
+    ieq(got.len, 5, "and does not shorten the record");
+    CHECK(memcmp(got.text, "ab\0cd", 5) == 0, "and the bytes after it survive");
+
+    /* The failure text is the longest thing that travels this way. */
+    rid_link_gatt_t full = { .kind = RID_LINK_GATT_STATE,
+                             .a = 6 /* GATT_FAILED */, .b = 6 /* GATT_ERR_AUTH */,
+                             .len = RID_LINK_GATT_TEXT_MAX };
+    memset(full.text, 'x', RID_LINK_GATT_TEXT_MAX);
+    ieq((int)rid_link_gatt_encode(&full, buf, sizeof buf),
+        RID_LINK_GATT_HDR + RID_LINK_GATT_TEXT_MAX, "a full-length text fits");
+    CHECK(RID_LINK_GATT_HDR + RID_LINK_GATT_TEXT_MAX <= RID_LINK_PAYLOAD_MAX,
+          "and fits a frame with room to spare");
+
+    rid_link_gatt_t over = { .len = RID_LINK_GATT_TEXT_MAX + 1 };
+    ieq((int)rid_link_gatt_encode(&over, buf, sizeof buf), 0,
+        "past the buffer is refused");
+    ieq((int)rid_link_gatt_encode(&g, buf, n - 1), 0, "so is a cap one byte short");
+
+    /* --- and now the hostile side ------------------------------------- */
+    uint8_t lying[RID_LINK_GATT_HDR + 2] = {0};
+    lying[5] = 32;
+    CHECK(!rid_link_gatt_decode(lying, sizeof lying, &got),
+          "a text longer than the record is refused");
+    lying[5] = 255;
+    CHECK(!rid_link_gatt_decode(lying, sizeof lying, &got),
+          "and one longer than any record");
+    CHECK(!rid_link_gatt_decode(lying, 5, &got), "a truncated header is refused");
+    CHECK(!rid_link_gatt_decode(NULL, 40, &got), "and no record at all");
+
+    /* A header with no text is a legitimate record: STATE carries its meaning
+     * in `a` and `b`, and most states have nothing to say beyond that. */
+    uint8_t bare[RID_LINK_GATT_HDR] = { 9, RID_LINK_GATT_STATE, 1, 0, 0, 0 };
+    CHECK(rid_link_gatt_decode(bare, sizeof bare, &got), "a bare header decodes");
+    ieq(got.a, 1 /* GATT_CONNECTING */, "carrying only its state");
+    ieq(got.len, 0, "and no text");
+
+    /* Trailing bytes are ignored rather than fatal — the record says how long
+     * it is, and a frame that carries more is not this decoder's problem. */
+    uint8_t extra[RID_LINK_GATT_HDR + 4] = { 1, RID_LINK_GATT_SVC, 0, 0, 0, 2, 'o', 'k', 0xFF, 0xFF };
+    CHECK(rid_link_gatt_decode(extra, sizeof extra, &got), "trailing bytes are ignored");
+    ieq(got.len, 2, "and do not lengthen the text");
+    CHECK(memcmp(got.text, "ok", 2) == 0, "which stays what it was");
+}
+
 int main(void)
 {
     test_crc();
@@ -563,6 +644,7 @@ int main(void)
     test_ble_obs();
     test_wifi_obs();
     test_odid_msg();
+    test_gatt_record();
 
     if (fails) { printf("%d FAILED\n", fails); return 1; }
     printf("rid_link: all pass\n");

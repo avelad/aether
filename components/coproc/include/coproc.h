@@ -79,6 +79,12 @@ typedef struct {
         rid_link_ble_obs_t  ble;    /* RID_LINK_MSG_BLE_OBS  */
         rid_link_wifi_obs_t wifi;   /* RID_LINK_MSG_WIFI_OBS */
         rid_link_odid_t     odid;   /* RID_LINK_MSG_ODID     */
+        /* Not an observation, and it travels here anyway. A GATT walk's
+         * results arrive unasked-for over several seconds, exactly like a
+         * sighting, and they have to reach the same thread the tables live on.
+         * A second delivery path would be a second ring, a second lost
+         * counter, and one more thing to remember to drain. */
+        rid_link_gatt_t     gatt;   /* RID_LINK_MSG_GATT     */
     };
 } coproc_obs_t;
 
@@ -106,6 +112,19 @@ bool coproc_status(rid_link_status_t *out);
  * is not a failure here: the mode was entered, half of it works, and which
  * half is in the status' `radios`. */
 bool coproc_set_mode(uint8_t mode, uint8_t radios);   /* rid_link_mode_t */
+
+/* --- GATT ---------------------------------------------------------------
+ *
+ * Sends one RID_LINK_REQ_GATT_* and waits only for the co-processor to say it
+ * started. The answers come back through the observation callback, over the
+ * seconds that follow -- a walk is a chain of round trips at the far device's
+ * connection interval, and there is nothing here to block on.
+ *
+ * MUST BE CALLED ON WHOEVER OWNS THE LINK. Like every other request, it writes
+ * to the bus and pumps for its reply; two tasks doing that to one link is the
+ * bug svc_scan_link_borrow() exists to prevent. svc_scan posts these from its
+ * link task for exactly that reason. */
+bool coproc_gatt_request(uint8_t op, const void *arg, size_t arglen);
 
 #ifdef __cplusplus
 }

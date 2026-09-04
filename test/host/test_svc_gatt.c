@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "scan_table.h"
 #include "svc_gatt.h"
 
 static int fails;
@@ -70,7 +71,7 @@ static void test_iphone(void)
     use_fixture("gatt_iphone");
 
     const uint8_t addr[6] = {0xae, 0x41, 0x7a, 0x40, 0x7b, 0xb6};
-    svc_gatt_request(addr);
+    svc_gatt_request(addr, SCAN_ADDR_RANDOM_STATIC);
     svc_gatt_poll(1000);
 
     const gatt_result_t *g = svc_gatt_result();
@@ -138,7 +139,7 @@ static void test_bonding_refusal(void)
     use_fixture("gatt_bonding");
 
     const uint8_t addr[6] = {1, 2, 3, 4, 5, 6};
-    svc_gatt_request(addr);
+    svc_gatt_request(addr, SCAN_ADDR_RANDOM_STATIC);
     svc_gatt_poll(1000);
 
     const gatt_result_t *g = svc_gatt_result();
@@ -169,12 +170,12 @@ static void test_lifecycle(void)
     const uint8_t addr[6] = {0xae, 0x41, 0x7a, 0x40, 0x7b, 0xb6};
 
     /* A fresh request must not show the previous device's answers. */
-    svc_gatt_request(addr);
+    svc_gatt_request(addr, SCAN_ADDR_RANDOM_STATIC);
     svc_gatt_poll(1000);
     CHECK(svc_gatt_result()->manufacturer[0] != '\0', "first walk has data");
 
     const uint8_t other[6] = {9, 9, 9, 9, 9, 9};
-    svc_gatt_request(other);
+    svc_gatt_request(other, SCAN_ADDR_RANDOM_STATIC);
     const gatt_result_t *g = svc_gatt_result();
     seq(g->manufacturer, "", "a new request clears the last one's fields");
     ieq(g->svc_count, 0, "and its services");
@@ -196,7 +197,7 @@ static void test_lifecycle(void)
 
     /* A request with no address does nothing rather than reading six bytes
      * from wherever NULL points. */
-    svc_gatt_request(NULL);
+    svc_gatt_request(NULL, SCAN_ADDR_PUBLIC);
     CHECK(!svc_gatt_busy(), "NULL address refused");
 }
 
@@ -207,7 +208,7 @@ static void test_missing_source(void)
     remove("/tmp/aether_gatt_fixture_nonexistent.gatt");
 
     const uint8_t addr[6] = {1, 1, 1, 1, 1, 1};
-    svc_gatt_request(addr);
+    svc_gatt_request(addr, SCAN_ADDR_RANDOM_STATIC);
     svc_gatt_poll(1000);
 
     /* It stays connecting rather than inventing a result or a failure — the

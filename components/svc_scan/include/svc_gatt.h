@@ -118,8 +118,14 @@ typedef struct {
 } gatt_result_t;
 
 /* Start a walk. Replaces any walk in progress — there is only ever one, because
- * there is only ever one radio. */
-void svc_gatt_request(const uint8_t addr[6]);
+ * there is only ever one radio.
+ *
+ * `addr_type` is the scan_addr_type_t the device was heard with, and it is not
+ * decoration: the same six bytes address a different device depending on it,
+ * so a connection made with the wrong one goes nowhere and times out. The
+ * simulator's bridge ignores it — CoreBluetooth never discloses an address at
+ * all, let alone its type — and the board needs it. */
+void svc_gatt_request(const uint8_t addr[6], uint8_t addr_type);
 
 /* Hold the link open and subscribe, for the live view. Only meaningful once a
  * walk has reached GATT_DONE. */
@@ -144,10 +150,19 @@ uint32_t svc_gatt_seq(void);
  * from starting a second walk. */
 bool svc_gatt_busy(void);
 
-/* Whether this build can do GATT at all. False on the board until the C6 link
- * carries the request class, and the UI hides the button rather than offering
- * something that cannot happen. */
+/* Whether this build can do GATT at all. The UI hides the button rather than
+ * offering something that cannot happen — which is what it did on the board
+ * until the link carried the request class. */
 bool svc_gatt_available(void);
+
+#ifdef ESP_PLATFORM
+/* One piece of a walk, arrived from the co-processor. Called by svc_scan as it
+ * drains the observation ring, on the thread the result is read from — never
+ * from an interrupt and never from the link task. Records for an older
+ * sequence number are dropped here rather than by the caller. */
+struct rid_link_gatt_s;
+void svc_gatt_ingest(const struct rid_link_gatt_s *g);
+#endif
 
 #ifdef __cplusplus
 }

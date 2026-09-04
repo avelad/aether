@@ -76,6 +76,17 @@ scan_source_t svc_scan_source(void);
 bool svc_scan_link_borrow(uint32_t timeout_ms);
 void svc_scan_link_return(void);
 
+/* Hands one request to the task that owns the link, to be sent on its next
+ * pass. Safe from the UI task, which is the whole point -- a GATT walk is
+ * started by a tap, and the tap may not write to the bus itself for the reason
+ * above. False when a request is already waiting to go out, which the caller
+ * should read as "not now" rather than as a failure: there is one walk.
+ *
+ * Only requests that answer immediately belong here. The reply is consumed by
+ * the link task and thrown away; what a walk finds comes back as
+ * RID_LINK_MSG_GATT records through the same path as a sighting. */
+bool svc_scan_link_request(uint8_t op, const void *arg, size_t len);
+
 void svc_scan_set_active(bool active);
 bool svc_scan_active(void);
 
