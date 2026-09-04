@@ -307,7 +307,12 @@ int settings_rd_trk(void)  { return os_svc_enabled(OS_SVC_TRACKERS, OS_SVC_TRACK
 
 static int rd_bright(void) { return os_power_brightness(); }
 static int rd_volume(void) { return os_audio_volume(); }
-static int rd_ringer(void) { return (int)os_audio_ringer(); }
+/* THE MENU'S POSITION, NOT THE ENUMERATION'S VALUE. The four modes are stored
+ * in the order they were invented and read in the order a person would want
+ * them -- loudest to nothing -- so everything that puts them on screen goes
+ * through os_ringer_rank(). Doing it any other way is how a dropdown ends up
+ * showing "Vibración" for a device that is set to sound only. */
+static int rd_ringer(void) { return os_ringer_rank(os_audio_ringer()); }
 static int rd_gps(void)    { return svc_gnss_enabled(); }
 
 static void display_detail(lv_obj_t *root)
@@ -1331,7 +1336,8 @@ static void volume_cb(lv_event_t *e)
 }
 static void ringer_cb(lv_event_t *e)
 {
-    os_audio_set_ringer((os_ringer_t)lv_dropdown_get_selected(lv_event_get_target(e)));
+    const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
+    if (i < OS_RINGER_COUNT) os_audio_set_ringer(OS_RINGER_ORDER[i]);
 }
 static void haptic_en_cb(lv_event_t *e)
 {
@@ -1360,11 +1366,20 @@ static void sound_detail(lv_obj_t *root)
     settings_mirror_add(vol, MIRROR_SLIDER, rd_volume);
 
     lv_obj_t *rr = settings_row(c, settings_d(D_RINGER));
-    lv_obj_t *rd = settings_dropdown(rr, 130);
-    char opts[64];
-    snprintf(opts, sizeof(opts), "%s\n%s\n%s", settings_d(D_R_SOUND), settings_d(D_R_VIB), settings_d(D_R_SIL));
+    /* Wider than the other dropdowns: "Sonido y vibración" is the longest
+     * value on this screen and it is the default one, so a box sized for
+     * "Sonido" would show the default clipped. */
+    lv_obj_t *rd = settings_dropdown(rr, 220);
+    /* WHAT EACH MODE ACTUALLY DOES, in the order they are worth reading. The
+     * fourth was the one somebody asked for -- a notification that makes a
+     * sound and does not buzz -- and it is only expressible because the sound
+     * and the buzz now ask the ringer separately. */
+    char opts[192];
+    snprintf(opts, sizeof(opts), "%s\n%s\n%s\n%s",
+             settings_d(D_R_SOUND), settings_d(D_R_SOUND_ONLY),
+             settings_d(D_R_VIB), settings_d(D_R_SIL));
     settings_dropdown_options(rd, opts);
-    lv_dropdown_set_selected(rd, (uint32_t)os_audio_ringer());
+    lv_dropdown_set_selected(rd, (uint32_t)os_ringer_rank(os_audio_ringer()));
     lv_obj_add_event_cb(rd, ringer_cb, LV_EVENT_VALUE_CHANGED, NULL);
     settings_mirror_add(rd, MIRROR_DROPDOWN, rd_ringer);
 

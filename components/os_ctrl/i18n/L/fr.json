@@ -7,6 +7,7 @@
   "L_SHOT": "Capture",
   "L_SILENT": "Silencieux",
   "L_SOUND": "Son",
+  "L_SOUND_ONLY": "Son seul",
   "L_VIBRATE": "Vibreur",
   "L_WIFI": "Wi-Fi"
 }

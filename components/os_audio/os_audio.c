@@ -72,13 +72,40 @@ void os_audio_set_ringer(os_ringer_t mode)
     save("ring", (int32_t)mode);
 }
 
-void os_audio_cycle_ringer(void)
+/* MOST INTRUSIVE TO LEAST, and NOT the enumeration's order.
+ *
+ * The tile is a way to turn things down in a hurry, so the cycle has to go
+ * downwards; the enumeration cannot, because its numbers are on disk. One
+ * table, shared with the Settings menu, so the two never disagree about what
+ * comes after what. */
+const os_ringer_t OS_RINGER_ORDER[OS_RINGER_COUNT] = {
+    OS_RINGER_SOUND,
+    OS_RINGER_SOUND_ONLY,
+    OS_RINGER_VIBRATE,
+    OS_RINGER_SILENT,
+};
+
+int os_ringer_rank(os_ringer_t mode)
 {
-    os_audio_set_ringer((os_ringer_t)((s_ringer + 1) % OS_RINGER_COUNT));
+    for (int i = 0; i < OS_RINGER_COUNT; i++)
+        if (OS_RINGER_ORDER[i] == mode) return i;
+    return 0;
 }
 
-bool os_audio_sound_allowed(void)   { return s_ringer == OS_RINGER_SOUND; }
-bool os_audio_vibrate_allowed(void) { return s_ringer != OS_RINGER_SILENT; }
+void os_audio_cycle_ringer(void)
+{
+    os_audio_set_ringer(OS_RINGER_ORDER[(os_ringer_rank(s_ringer) + 1) % OS_RINGER_COUNT]);
+}
+
+bool os_audio_sound_allowed(void)
+{
+    return s_ringer == OS_RINGER_SOUND || s_ringer == OS_RINGER_SOUND_ONLY;
+}
+
+bool os_audio_vibrate_allowed(void)
+{
+    return s_ringer == OS_RINGER_SOUND || s_ringer == OS_RINGER_VIBRATE;
+}
 
 /* --- alert tone ------------------------------------------------------------
  *
@@ -117,6 +144,9 @@ bool os_audio_vibrate_allowed(void) { return s_ringer != OS_RINGER_SILENT; }
 #define RAMP_FRAMES  48                 /* fade in/out: kills the edge click */
 
 static TaskHandle_t     s_alert_task;
+/* The shape of the tone in flight: how many bursts, how many beeps each.
+ * Written before the worker starts and read only by it. */
+static uint8_t          s_bursts, s_beeps;
 static volatile bool    s_alert_run;
 static int16_t          s_tone[2][CHUNK_FRAMES * 2];   /* low, high; stereo */
 
@@ -165,8 +195,8 @@ static void alert_task(void *arg)
         return;
     }
 
-    for (int burst = 0; burst < MAX_BURSTS && s_alert_run; burst++) {
-        for (int b = 0; b < BURST_BEEPS && s_alert_run; b++) {
+    for (int burst = 0; burst < s_bursts && s_alert_run; burst++) {
+        for (int b = 0; b < s_beeps && s_alert_run; b++) {
             /* Low then high within one beep: the pitch step is what the ear
              * picks out of a room, and it costs no extra loudness. */
             for (int c = 0; c < BEEP_CHUNKS && s_alert_run; c++)
@@ -174,6 +204,10 @@ static void alert_task(void *arg)
                             c == 0, c == BEEP_CHUNKS - 1);
             vTaskDelay(pdMS_TO_TICKS(GAP_MS));
         }
+        /* Not after the last one: a single chirp that then held the codec
+         * open for 1.6 s of silence would keep Music out of it for no reason,
+         * and would make a notification feel like something still running. */
+        if (burst + 1 >= s_bursts) break;
         for (int t = 0; t < BURST_GAP_MS / 50 && s_alert_run; t++)
             vTaskDelay(pdMS_TO_TICKS(50));   /* sliced so stopping is prompt */
     }
@@ -184,12 +218,14 @@ static void alert_task(void *arg)
     vTaskDelete(NULL);
 }
 
-static void alert_begin(bool force)
+static void alert_begin(bool force, uint8_t bursts, uint8_t beeps)
 {
     if (s_alert_task) return;
     /* Vibrate and Silent stay quiet — unless the caller is an alarm clock. */
     if (!force && !os_audio_sound_allowed()) return;
     if (!board_audio_ready()) return;
+    s_bursts = bursts;
+    s_beeps  = beeps;
     s_alert_run = true;
     if (xTaskCreatePinnedToCore(alert_task, "alert", 3072, NULL, 4, &s_alert_task, 1) != pdPASS) {
         s_alert_run = false;
@@ -197,7 +233,20 @@ static void alert_begin(bool force)
     }
 }
 
-void os_audio_alert_start(void) { alert_begin(false); }
+void os_audio_alert_start(void) { alert_begin(false, MAX_BURSTS, BURST_BEEPS); }
+
+/* ONE BURST OF TWO, WHICH IS THE WHOLE DIFFERENCE.
+ *
+ * The same synthesis, the same codec handling, the same ringer policy -- a
+ * notification is not a different sound, it is a different LENGTH. Half a
+ * minute of beeping is right for a timer somebody has to act on and wrong for
+ * a message that is already sitting in the shade; a device that did the former
+ * for the latter is a device whose notifications get switched off.
+ *
+ * NOT QUEUED, EITHER. alert_begin() returns immediately if a tone is already
+ * playing, so five messages arriving together make one chirp rather than
+ * five -- which is what anybody would want and is free here. */
+void os_audio_notify(void) { alert_begin(false, 1, 2); }
 
 /* An alarm rings through Silent, the way every phone does.
  *
@@ -206,7 +255,7 @@ void os_audio_alert_start(void) { alert_begin(false); }
  * to get through a meeting has not asked to sleep in. Every other alert — the
  * timer, notifications — still goes through os_audio_alert_start() and still
  * obeys the switch. */
-void os_audio_alarm_start(void) { alert_begin(true); }
+void os_audio_alarm_start(void) { alert_begin(true, MAX_BURSTS, BURST_BEEPS); }
 
 void os_audio_alert_stop(void) { s_alert_run = false; }
 

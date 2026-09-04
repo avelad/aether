@@ -40,6 +40,13 @@ static void refresh_ringer(lv_obj_t *tile)
             style_tile(tile, AETHER_SYM_VIBRATE, T(L_VIBRATE), true, 0xb8860b); break;
         case OS_RINGER_SILENT:
             style_tile(tile, AETHER_SYM_SILENT, T(L_SILENT), true, 0x484f58); break;
+        /* THE SAME ICON AS SOUND, AND A DIFFERENT WORD. There is no glyph for
+         * "sound but no buzz" and inventing one would be a symbol nobody could
+         * read; the tile has a label for exactly this. The colour stays too --
+         * both of these are modes in which the device will make a noise, which
+         * is what the colour is telling you at a glance. */
+        case OS_RINGER_SOUND_ONLY:
+            style_tile(tile, AETHER_SYM_VOLUME, T(L_SOUND_ONLY), true, 0x1f6feb); break;
         default:
             style_tile(tile, AETHER_SYM_VOLUME, T(L_SOUND), true, 0x1f6feb); break;
     }

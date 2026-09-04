@@ -3,6 +3,7 @@
 #include "aether_font.h"
 
 #include "aether_icons.h"
+#include "os_audio.h"
 #include "os_haptic.h"
 
 #include <string.h>
@@ -744,6 +745,20 @@ void os_notify_post_ref(const char *app_id, os_note_level_t level,
     if (!quiet) banner_show(slot);
     os_ui_unlock();
 
-    /* Buzz outside the UI lock — os_haptic talks I2C and shouldn't hold it. */
-    if (!quiet) os_haptic_alert();
+    /* Outside the UI lock: os_haptic talks I2C and the tone starts a task,
+     * and neither should be done holding the lock the screen redraws under.
+     *
+     * IT NEVER MADE A SOUND. Three modes of a ringer were offered in Settings
+     * and in the control centre, the tone existed, and the only two callers of
+     * it were the timer and the alarm clock -- so "Sonido" and "Vibración"
+     * were the same setting for every notification this OS produces, and the
+     * only way to tell them apart was to set a timer.
+     *
+     * Each half asks the ringer for itself: os_audio_notify() plays only where
+     * sound is allowed and os_haptic_alert() buzzes only where vibration is,
+     * which is what makes "sound, no buzz" a mode that can exist at all. */
+    if (!quiet) {
+        os_audio_notify();
+        os_haptic_alert();
+    }
 }

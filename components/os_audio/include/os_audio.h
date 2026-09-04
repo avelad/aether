@@ -11,10 +11,18 @@
 extern "C" {
 #endif
 
+/* THE NUMBERS ARE PERSISTED, so they are appended to and never reordered.
+ *
+ * SOUND_ONLY arrived fourth and belongs second in a menu -- most intrusive to
+ * least is sound+buzz, sound, buzz, nothing -- but renumbering would silently
+ * turn everybody who had chosen Vibrate into somebody who had chosen sound with
+ * no buzz. The display order lives with the menu (see RINGER_ORDER in
+ * app_settings), which is where an order that is about reading belongs. */
 typedef enum {
-    OS_RINGER_SOUND,    /* sounds + vibrate */
-    OS_RINGER_VIBRATE,  /* no sounds, vibrate only */
-    OS_RINGER_SILENT,   /* no sounds, no vibrate */
+    OS_RINGER_SOUND,      /* sounds + vibrate */
+    OS_RINGER_VIBRATE,    /* no sounds, vibrate only */
+    OS_RINGER_SILENT,     /* no sounds, no vibrate -- the banner, and nothing else */
+    OS_RINGER_SOUND_ONLY, /* sounds, no vibrate */
     OS_RINGER_COUNT,
 } os_ringer_t;
 
@@ -26,10 +34,19 @@ void os_audio_set_volume(int percent);/* apply to the codec + persist */
 
 os_ringer_t os_audio_ringer(void);
 void os_audio_set_ringer(os_ringer_t mode);  /* persist */
-void os_audio_cycle_ringer(void);            /* Sound -> Vibrate -> Silent -> ... */
 
-bool os_audio_sound_allowed(void);    /* ringer == Sound */
-bool os_audio_vibrate_allowed(void);  /* ringer != Silent */
+/* THE ORDER A PERSON READS AND CYCLES THROUGH: loudest first, then quieter,
+ * ending at nothing. Deliberately not the enumeration's order, which is the
+ * order the values were invented in and is on disk. Everything that shows the
+ * four modes -- the Settings menu, the control-centre tile -- walks this, so
+ * they cannot disagree about what comes after what. */
+extern const os_ringer_t OS_RINGER_ORDER[OS_RINGER_COUNT];
+int os_ringer_rank(os_ringer_t mode);        /* its index in OS_RINGER_ORDER */
+
+void os_audio_cycle_ringer(void);            /* one step down that order, and wrap */
+
+bool os_audio_sound_allowed(void);    /* Sound or Sound only */
+bool os_audio_vibrate_allowed(void);  /* Sound or Vibrate */
 
 /* --- alert tone ------------------------------------------------------------
  *
@@ -48,6 +65,18 @@ bool os_audio_vibrate_allowed(void);  /* ringer != Silent */
 void os_audio_alert_start(void);
 void os_audio_alert_stop(void);
 bool os_audio_alert_active(void);
+
+/* ONE CHIRP, FOR SOMETHING THAT HAS HAPPENED rather than something that is
+ * still waiting for you.
+ *
+ * The difference from os_audio_alert_start() is the shape and it is the whole
+ * point: that one repeats for half a minute because a timer that finished has
+ * to be dealt with, and a notification does not -- it is already in the shade
+ * and it will still be there later. A message that beeped at somebody twelve
+ * times would be a message they turn notifications off for.
+ *
+ * Obeys the ringer, does nothing if the codec is busy, and never blocks. */
+void os_audio_notify(void);
 
 /* Same tone, but it rings through Silent — for alarms only.
  *
