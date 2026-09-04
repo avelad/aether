@@ -25,7 +25,10 @@ CONFIG_COMPILER_OPTIMIZATION_PERF=y
 # end-to-end failure had to be guessed at. UART0 costs nothing here: the link
 # is SDIO, so the port is free.
 CONFIG_ESP_CONSOLE_UART_DEFAULT=y
-CONFIG_ESP_CONSOLE_UART_NUM_0=y
+# The symbol is an int, and this said CONFIG_ESP_CONSOLE_UART_NUM_0=y -- which
+# is not a symbol at all. It did nothing, kconfig said so on every reconfigure,
+# and it happened to be harmless only because 0 is the default anyway.
+CONFIG_ESP_CONSOLE_UART_NUM=0
 CONFIG_LOG_DEFAULT_LEVEL_DEBUG=y
 
 # --- BLE: an observer, and nothing else -------------------------------------
