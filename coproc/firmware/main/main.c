@@ -159,16 +159,23 @@ static void set_mode(uint8_t mode, uint8_t want)
         s_turn_at  = (uint32_t)(esp_timer_get_time() / 1000);
         if (sniff_running() && wifi_sniff_running()) wifi_sniff_listen(false);
         break;
-    case RID_LINK_MODE_WIFI_STA:
-    case RID_LINK_MODE_154:
-        /* Neither exists yet. Stopping the radios and saying so is the honest
-         * answer: silently staying in the mode it was already in would have
-         * the P4 believe a switch it asked for had happened.
+    case RID_LINK_MODE_QUIET:
+        /* ASKED FOR, not a failure. This is what the P4 sends before pushing a
+         * new image: a sniffer at work fills the send queue with observations
+         * and log lines, and the replies the transfer needs then cannot get
+         * out.
          *
-         * BOTH radios: this stopped only BLE, so the quiesce coproc_update()
-         * performs before pushing an image left the Wi-Fi capture running and
-         * still filling the send queue -- the very thing the quiesce exists to
-         * prevent. */
+         * BOTH radios: this stopped only BLE, so the quiesce left the Wi-Fi
+         * capture running and still filling the queue -- the very thing the
+         * quiesce exists to prevent. */
+        sniff_stop();
+        wifi_sniff_stop();
+        ESP_LOGI(TAG, "quiet: both radios stopped");
+        break;
+    case RID_LINK_MODE_WIFI_STA:
+        /* Not built. Stopping the radios and saying so is the honest answer:
+         * silently staying in the mode it was already in would have the P4
+         * believe a switch it asked for had happened. */
         sniff_stop();
         wifi_sniff_stop();
         ESP_LOGW(TAG, "mode %u is not built yet; the radios are off", mode);

@@ -465,7 +465,9 @@ is a **third contender for the same slot**, not a free extra.
 
 That is a payoff of the single-firmware decision in §1, though. A third mode is
 another branch selected at boot over the link — no new partition, no new image,
-no new flashing story.
+no new flashing story. **Which is why the cost was underestimated here:** what
+this measures is how cheap the mode is to *add*, and §8.3 is about how expensive
+it is to *be in*.
 
 ### 7.2 What each is worth on *this* device
 
@@ -500,7 +502,7 @@ therefore not a new cost, only a new UI:
 
 | Use | Verdict |
 |---|---|
-| **Zigbee / Thread sniffer** — promiscuous capture, channel scan, PAN and device list | the standout. Sits beside CC1101 (sub-GHz) and nRF24 (2.4 GHz) on the keyboard accessory as a third band of the same tool |
+| **Zigbee / Thread sniffer** — promiscuous capture, channel scan, PAN and device list | called the standout here, and **decided against** — §8.3. It sits beside CC1101 and nRF24 as a third band of the same tool, and it is the only one of the three that cannot listen while the device is listening for aircraft |
 | **Matter controller** — commission and drive smart-home devices | enormous: the Matter stack, certificates, commissioning flows, fabric management, and Thread *and* Wi-Fi at once. Not a feature, a product |
 | **Thread border router** | a border router is stationary mains-powered infrastructure. A battery handheld is the wrong shape |
 | Zigbee end device / coordinator | niche; no story for why this device joins someone's Zigbee network |
@@ -523,10 +525,11 @@ Three buckets, for a decision rather than a plan:
 - **BLE scanner + unwanted-tracker detection.** Reuses the extended scanning the
   RID sniffer needs; the marginal cost is an app and a strings table.
 - **Wi-Fi survey.** Same argument on the other radio.
-- **802.15.4 sniffer** as a *third mode*. More work than the two above — a new
-  firmware branch on the C6 and a new link message type — but it is the one that
-  most enlarges what the device is, and the single-firmware design makes adding
-  a mode cheap.
+- ~~**802.15.4 sniffer** as a *third mode*.~~ **Not built, decided 2026-09-04.**
+  The argument below was that it "most enlarges what the device is" and that a
+  mode is cheap to add. The first half is true and the second is the mistake:
+  what is expensive is not adding the mode, it is *being in* it. §8.3 works out
+  why — see there.
 
 **Reject**
 
@@ -547,9 +550,12 @@ Three buckets, for a decision rather than a plan:
 - **ARCHITECTURE §8.1** and **ROADMAP Phase 5**: "Wi-Fi + BT" → "Wi-Fi + BLE",
   and drop "BT peripherals".
 - **ARCHITECTURE §8**: note that the C6's 802.15.4 radio exists and is a
-  candidate third mode, so the mode selector is not designed as a boolean.
-- **ROADMAP backlog**: add the BLE scanner, tracker detection, Wi-Fi survey and
-  802.15.4 sniffer, with this section as the rationale.
+  candidate third mode, so the mode selector is not designed as a boolean. *(The
+  radio still exists and the selector is still an enumeration; the candidate is
+  now `QUIET` rather than 802.15.4 — §8.3.)*
+- **ROADMAP backlog**: add the BLE scanner, tracker detection and Wi-Fi survey,
+  with this section as the rationale. *(All three built. The 802.15.4 sniffer
+  was on this list and has been decided against rather than deferred — §8.3.)*
 
 ---
 
@@ -671,7 +677,7 @@ Then three more, which are what this section originally had right:
 3. **P4 storage and UI.** Another list, another detail view; the `os_list`
    paging that Files and the Gallery already use handles the size.
 
-### 8.3 Where the free lunch ends: 802.15.4
+### 8.3 Where the free lunch ends: 802.15.4 — and why it is not being built
 
 The concurrency argument above does **not** extend to the third radio. Wi-Fi and
 BLE share a 2.4 GHz front end and the C6 arbitrates between them — that is
@@ -686,6 +692,21 @@ So the split is:
   because they are the same reception filtered differently.
 - **802.15.4 sniffing** — a genuine third **mode**, mutually exclusive with the
   other two, selected the same way (§1.1).
+
+> **DECIDED AGAINST, 2026-09-04.** Everything above stands as analysis; what it
+> was missing is what the exclusivity actually costs *this* device.
+>
+> §8.1c later measured the same front end from the other side: BLE and Wi-Fi
+> already cannot listen at once, so the co-processor takes turns between them
+> and each ear is already giving up part of its share. 802.15.4 would not be a
+> third ear in that rotation — it is mutually exclusive with the whole of it.
+> Every minute in that mode is a minute this device is not listening for
+> aircraft, which is the one thing it is for.
+>
+> Nobody asked for Thread or Zigbee, and a capture nobody asked for does not buy
+> its way past that. `RID_LINK_MODE_154` is gone. The wire value survives as
+> `RID_LINK_MODE_QUIET`, which is what `coproc_update()` had been using it for
+> anyway — stand every radio down before pushing an image.
 
 ### 8.4 And yes: BLE here is only ever a receiver
 
@@ -711,8 +732,9 @@ rejected.
 - The `rid_link` protocol needs **message types for non-RID observations** from
   the start, and a **dedupe/rate-limit policy on the C6 side**. Retrofitting
   either into a shipped protocol is the expensive version.
-- The mode selector stays a small enumeration — `RID+scan` and `802.15.4` — not
-  a boolean, and not one mode per feature.
+- The mode selector stays a small enumeration, not a boolean and not one mode
+  per feature. It is `RID+scan` and `QUIET`; the third entry this line used to
+  name was `802.15.4`, and §8.3 records why it is not being built.
 
 ---
 
@@ -767,11 +789,11 @@ and one app means one strings table in six languages instead of two.
 **Proposal: `app_scan`** — one tile, two tabs. It is the RF-tool counterpart to
 what Maps is for navigation.
 
-> A third tab is where an **802.15.4 sniffer** would land if the backlog item is
-> ever taken (ROADMAP backlog) — with the difference, from §8.3, that selecting
-> it has to *switch the C6's mode* and therefore stops Remote ID. That is a
-> meaningful asymmetry and the UI has to say so rather than silently trading one
-> for the other.
+> A third tab is where an **802.15.4 sniffer** would have landed, and the reason
+> it does not is the asymmetry this paragraph identified: selecting it would
+> *switch the C6's mode* and therefore stop Remote ID. Written here as a UI
+> problem — "the UI has to say so rather than silently trading one for the
+> other" — it turned out to be the decision itself. §8.3 has it.
 
 ### 9.4 Tracker detection: a **service**, surfaced in the BLE tab
 
@@ -810,7 +832,7 @@ So: `svc_trackers`, with
 | `app_remoteid` | app + `svc_rid` | distinct subject, map overlay, notifications |
 | `app_scan` | app, two tabs (BLE, Wi-Fi) | same question, same UI shape, one tile |
 | tracker detection | **`svc_trackers`** + Settings toggle + notification + a flag in the BLE tab | the value is the alert, not a screen |
-| 802.15.4 | *backlog* — a third tab, but it switches the C6's mode | §8.3 |
+| 802.15.4 | **not being built** — the mode is exclusive with listening for aircraft | §8.3 |
 
 Home goes from 17 tiles to 19. That no longer forces a regrouping the way it
 did when Alarms landed, because **B4 shipped**: the order is a stored

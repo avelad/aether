@@ -160,13 +160,23 @@ typedef enum {
     RID_LINK_ST_FAILED      = 0x05,
 } rid_link_status_code_t;
 
-/* The co-processor's mode. An enumeration and not a boolean, because §8.5 found
- * a third: 802.15.4 capture cannot run beside Wi-Fi promiscuous, so it is a mode
- * rather than another filter on the same reception. */
+/* The co-processor's mode. An enumeration and not a boolean, because there is
+ * more than one way for this chip to spend its single radio and only one of
+ * them can be true at a time.
+ *
+ * MODE 2 WAS RESERVED FOR 802.15.4 CAPTURE, and that is not being built --
+ * PHASE5-ANALYSIS §8.3 costed it as a genuine third mode (a separate protocol
+ * on the same front end, mutually exclusive with everything else here) and the
+ * decision is that it never earns that. The value stays 2 rather than being
+ * deleted, because it turned out to already mean something real: it is what
+ * coproc_update() sends to stand every radio down before pushing an image, and
+ * naming it QUIET is only saying out loud what that call has always done. An
+ * older co-processor treats 2 as "a mode I do not have, so the radios are
+ * off", which is the same behaviour by a different route. */
 typedef enum {
     RID_LINK_MODE_RID_SCAN = 0,  /* Remote ID + BLE + Wi-Fi observations */
     RID_LINK_MODE_WIFI_STA = 1,  /* normal Wi-Fi/BT via esp-hosted */
-    RID_LINK_MODE_154      = 2,  /* IEEE 802.15.4 capture (backlog) */
+    RID_LINK_MODE_QUIET    = 2,  /* nothing listening; the radio is idle */
 } rid_link_mode_t;
 
 /* The header every frame carries, ahead of the message's own bytes. Four bytes,

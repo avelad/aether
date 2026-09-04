@@ -1163,19 +1163,20 @@ it for "connect".
 
 ## Deferred / backlog
 
-- **IEEE 802.15.4 sniffer on the C6 — to analyse.** The co-processor has a third
-  radio (Thread / Zigbee / Matter-over-Thread) that appeared in no document until
-  [PHASE5-ANALYSIS.md](PHASE5-ANALYSIS.md) §7. A promiscuous 802.15.4 capture —
-  channel scan, PAN and device list — sits naturally beside the CC1101 (sub-GHz)
-  and nRF24 (2.4 GHz) on the keyboard accessory as a third band of the same tool.
-  It is a genuine third **mode**: unlike the BLE and Wi-Fi listeners below, it
-  cannot run alongside Remote ID, because 802.15.4 and Wi-Fi promiscuous capture
-  time-slice the same 2.4 GHz front end (§8.3). Analyse before committing: what a
-  useful capture UI looks like on a screen 43 mm wide, and whether the C6 has the
-  RAM for a device table alongside the sniffer's.
-  > Rejected in the same analysis and not to be revisited without a change of
-  > purpose: Thread border router (stationary mains infrastructure, wrong device
-  > shape) and Matter controller (a product, not a feature).
+> **IEEE 802.15.4 capture — decided against, 2026-09-04, and not a backlog
+> item.** The co-processor does have the radio, and
+> [PHASE5-ANALYSIS.md](PHASE5-ANALYSIS.md) §8.3 costed it honestly: a separate
+> protocol on the same 2.4 GHz front end, so a genuine third **mode** that
+> cannot run beside Remote ID rather than another filter on the same reception.
+> That price is the reason. Every hour spent on it is an hour the Remote ID
+> receiver is off, on a device whose whole point is that it is listening — and
+> nothing was asking for Thread or Zigbee. `RID_LINK_MODE_154` is gone; the
+> value it held is now `RID_LINK_MODE_QUIET`, which is what the OTA quiesce had
+> been using it for all along.
+>
+> Rejected in the same analysis, and still: Thread border router (stationary
+> mains infrastructure, the wrong device shape) and Matter controller (a
+> product, not a feature).
 
 - **BLE scanner + unwanted-tracker detection, and Wi-Fi survey.** *(Partly built
   — see the note at the end of this entry.)* Cheaper than

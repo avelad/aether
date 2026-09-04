@@ -459,7 +459,7 @@ bool coproc_update(const char *path, void (*progress)(int pct))
      * gets an update INTO firmware that does not. The mode is not restored
      * here -- the caller restarts the link and sets it again, which is the only
      * order that works across a reboot into a new image anyway. */
-    coproc_set_mode(RID_LINK_MODE_154, 0);
+    coproc_set_mode(RID_LINK_MODE_QUIET, 0);
     vTaskDelay(pdMS_TO_TICKS(300));
 
     mbedtls_sha256_context sha;
