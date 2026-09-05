@@ -550,11 +550,13 @@ static void wj_open(lv_event_t *e)
     os_view_push(&v);
 }
 
-void app_settings_open_wifi_join(const char *ssid, bool secured)
+void app_settings_open_wifi_join(const char *ssid, int cred)
 {
     snprintf(s_wj_ssid, sizeof s_wj_ssid, "%s", ssid ? ssid : "");
-    s_wj_cred = secured ? SCAN_CRED_PSK : SCAN_CRED_NONE;
-    s_wj_open = !secured;
+    s_wj_cred = (cred == 2) ? SCAN_CRED_ENTERPRISE
+              : (cred == 1) ? SCAN_CRED_PSK
+                            : SCAN_CRED_NONE;
+    s_wj_open = (cred == 0);
 
     net_creds_load();
     const net_cred_t *saved = net_creds_find(s_wj_ssid);

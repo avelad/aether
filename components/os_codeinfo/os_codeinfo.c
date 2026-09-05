@@ -11,6 +11,9 @@
 #include "os_i18n.h"
 #include "mesh_config.h"
 #include "mesh_url.h"
+#include "svc_net.h"
+#include "net_creds.h"
+#include <time.h>
 #include "os_notes_import.h"
 
 typedef enum {
@@ -49,10 +52,22 @@ static const char *const T_MAPS[OS_LANG_COUNT] =
 static const char *const T_NOTE[OS_LANG_COUNT] =
     S("Save as a note", "Guardar como nota", "Enregistrer en note",
       "Als Notiz sichern", "Salva come nota", "Guardar como nota");
-static const char *const T_NO_JOIN[OS_LANG_COUNT] =
-    S("Connect — not available yet", "Conectar — aún no disponible",
-      "Se connecter — pas encore", "Verbinden — noch nicht",
-      "Connetti — non ancora", "Ligar — ainda não");
+/* THIS USED TO BE A DISABLED BUTTON READING "not available yet", from before
+ * there was a radio behind svc_net. There is one now. */
+static const char *const T_JOIN[OS_LANG_COUNT] =
+    S("Join this network", "Unirse a esta red", "Rejoindre ce réseau",
+      "Diesem Netz beitreten", "Unisciti a questa rete", "Juntar-se a esta rede");
+static const char *const T_JOIN_COST[OS_LANG_COUNT] =
+    S("Joining stops the aircraft receiver until you disconnect",
+      "Unirse detiene el receptor de aeronaves hasta que te desconectes",
+      "Rejoindre arrête le récepteur d'aéronefs jusqu'à la déconnexion",
+      "Beitreten stoppt den Flugzeugempfänger bis zum Trennen",
+      "Unirsi ferma il ricevitore di aeromobili fino alla disconnessione",
+      "Juntar-se para o recetor de aeronaves até te desligares");
+static const char *const T_JOIN_NOSSID[OS_LANG_COUNT] =
+    S("This code names no network", "Este código no nombra ninguna red",
+      "Ce code ne nomme aucun réseau", "Dieser Code nennt kein Netz",
+      "Questo codice non nomina alcuna rete", "Este código não nomeia nenhuma rede");
 static const char *const T_MESH_JOIN[OS_LANG_COUNT] =
     S("Join this channel", "Unirse a este canal", "Rejoindre ce canal",
       "Diesem Kanal beitreten", "Unisciti a questo canale", "Juntar-se a este canal");
@@ -266,6 +281,34 @@ static void mesh_join_cb(lv_event_t *e)
     os_view_pop();
 }
 
+/* JOINING FROM A CODE IS THE SAME JOIN AS FROM SETTINGS, deliberately: the
+ * password is remembered the same way, svc_net_wifi_join() switches the radio
+ * on through os_radio_set() so Remote ID goes off in the one place that owns
+ * that rule, and the phases are the ones the Settings screen shows.
+ *
+ * The cost is stated ON the button's own note rather than behind a warning
+ * screen. Settings has a screen for it because you arrive there having decided
+ * to join something; here you arrive having pointed a camera at a sticker, and
+ * a second full-screen interstitial between the code and the answer is how
+ * people learn to tap through warnings. */
+static void wifi_join_cb(lv_event_t *e)
+{
+    (void)e;
+    char ssid[NET_SSID_MAX];
+    field(s_payload, "S:", ssid, sizeof ssid);
+    if (ssid[0] == '\0') return;
+
+    /* Remembered on the ATTEMPT, like the Settings form, and for the same
+     * reason: a join that fails because the network is out of range must not
+     * cost somebody the password they just scanned. */
+    net_creds_load();
+    net_creds_put(ssid, s_pass, "", "", (uint32_t)time(NULL));
+    net_creds_save();
+
+    svc_net_wifi_join(ssid, s_pass);
+    os_view_pop();
+}
+
 static void note_cb(lv_event_t *e)
 {
     (void)e;
@@ -407,7 +450,18 @@ static void on_create(lv_obj_t *root)
             action(root, pick(T_SHOW_PASS), true, showpass_cb, NULL);
             action(root, pick(T_COPY_PASS), true, copy_cb, s_pass);
         }
-        action(root, pick(T_NO_JOIN), false, NULL, NULL);
+        char ssid[NET_SSID_MAX];
+        field(s_payload, "S:", ssid, sizeof ssid);
+        const bool joinable = ssid[0] != '\0' && svc_net_wifi_available();
+        action(root, pick(joinable ? T_JOIN : T_JOIN_NOSSID), joinable,
+               wifi_join_cb, NULL);
+        if (joinable) {
+            lv_obj_t *n = lv_label_create(root);
+            lv_label_set_text(n, pick(T_JOIN_COST));
+            lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP);
+            lv_obj_set_width(n, LV_PCT(100));
+            lv_obj_set_style_text_color(n, lv_color_hex(0xe8590c), LV_PART_MAIN);
+        }
     } else if (k == K_GEO) {
         action(root, pick(T_MAPS), true, maps_cb, NULL);
         action(root, pick(T_COPY), true, copy_cb, s_payload);

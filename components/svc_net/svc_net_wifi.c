@@ -9,6 +9,7 @@
  */
 #include "svc_net.h"
 #include "net_creds.h"
+#include "os_svc.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -43,6 +44,29 @@ bool svc_net_wifi_available(void)
 bool svc_net_wifi_join(const char *ssid, const char *password)
 {
     if (!svc_net_wifi_available() || ssid == NULL || ssid[0] == '\0') return false;
+
+    /* AIRPLANE MODE IS NOT ADVICE. NET_ERR_AIRPLANE has been in the failure
+     * list since the screens were written and nothing ever produced it: a join
+     * started from Settings went straight past it and switched a transmitter on
+     * inside a mode whose entire promise is that none are. */
+    if (os_airplane()) {
+        memset(&s_join, 0, sizeof s_join);
+        snprintf(s_join.ssid, sizeof s_join.ssid, "%s", ssid);
+        s_join.state = NET_JOIN_FAILED;
+        s_join.err   = NET_ERR_AIRPLANE;
+        return false;
+    }
+
+    /* AND THE RADIO GOES ON HERE, THROUGH os_radio_set, so the exclusion with
+     * Remote ID is enforced in the one place that owns it.
+     *
+     * Joining used to reach the co-processor without the Wi-Fi toggle ever
+     * moving. Settings got away with it because you had to walk past a warning
+     * screen to get there -- but a QR code is one tap from anywhere, and it
+     * would have stopped the aircraft receiver with the Wi-Fi switch still
+     * reading "off". A switch that lies about what the radio is doing is worse
+     * than no switch. */
+    if (!os_radio_on(OS_RADIO_WIFI)) os_radio_set(OS_RADIO_WIFI, true);
     /* One at a time. Two joins would fight over one radio, and the second would
      * report the first one's phases. */
     if (s_join.state != NET_JOIN_IDLE && s_join.state != NET_JOIN_DONE &&

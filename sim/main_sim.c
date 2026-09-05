@@ -37,6 +37,7 @@
 #include "app_ble.h"
 #include "app_wifi.h"
 #include "app_settings.h"
+#include "os_codeinfo.h"
 #include "app_stopwatch.h"
 #include "app_timer.h"
 #include "board.h"
@@ -1254,7 +1255,8 @@ int main(int argc, char **argv)
     bool touch = false;   /* --audit-touch: the §9 check on its own */
     const char *shot_app = NULL, *shot_out = NULL, *cmp_ref = NULL;
     const char *wifi_join_ssid = NULL;
-    bool wifi_join_open = false;
+    int wifi_join_cred = 1;
+    const char *code_payload = NULL;
     bool lock_notes = false, lock_music = false, lock_pin = false;
     /* One ordered list of gestures: --tap and --drag are applied in the order
      * they appear on the command line. They used to be two separate phases with
@@ -1283,9 +1285,15 @@ int main(int argc, char **argv)
         /* --wifi-join <ssid> [open] pushes Settings' join form for a network
          * without going through the scan list, whose rows move between runs.
          * See app_settings_open_wifi_join(). */
+        /* --code <payload> opens the "you scanned this" screen for a payload,
+         * without a camera and without a printed code. The scanner is the one
+         * screen whose input cannot be scripted at all up here. */
+        if (!strcmp(argv[i], "--code") && i + 1 < argc) code_payload = argv[i + 1];
         if (!strcmp(argv[i], "--wifi-join") && i + 1 < argc) {
             wifi_join_ssid = argv[i + 1];
-            if (i + 2 < argc && !strcmp(argv[i + 2], "open")) wifi_join_open = true;
+            wifi_join_cred = 1;
+            if (i + 2 < argc && !strcmp(argv[i + 2], "open")) wifi_join_cred = 0;
+            if (i + 2 < argc && !strcmp(argv[i + 2], "ent"))  wifi_join_cred = 2;
         }
         /* The lock screen is only interesting with something ON it. Without
          * these it photographs an empty clock, which is the one state that
@@ -1424,7 +1432,11 @@ int main(int argc, char **argv)
         /* After the app is up and before any tap, so the form is the thing the
          * taps act on rather than something to be navigated to. */
         if (wifi_join_ssid) {
-            app_settings_open_wifi_join(wifi_join_ssid, !wifi_join_open);
+            app_settings_open_wifi_join(wifi_join_ssid, wifi_join_cred);
+            for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
+        }
+        if (code_payload) {
+            os_codeinfo_show(code_payload);
             for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
         }
         for (int t = 0; t < act_n; t++) {

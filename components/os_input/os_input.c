@@ -419,6 +419,52 @@ static void show_kb(bool show)
     if (s_kb_cb != NULL) s_kb_cb(s_kb_shown);
 }
 
+/* PUT THE FIELD WHERE THE PERSON CAN SEE IT.
+ *
+ * The keyboard lives on lv_layer_top() and covers the bottom 42% of the screen.
+ * LVGL knows nothing about that -- layer_top is outside every screen's layout,
+ * so a scrollable container has no idea part of it just became invisible, and
+ * lv_obj_scroll_to_view() considers a field "in view" while it is behind the
+ * keys.
+ *
+ * REPORTED AS "the keyboard opens but I cannot see what I am typing", on the
+ * share-a-network field, which sits near the bottom of a long settings screen.
+ * Every field low on a scrolling screen has the same problem and always did;
+ * the ones written so far happened to sit high enough.
+ *
+ * So: after raising the keyboard, if the field is behind it, scroll the nearest
+ * ancestor that CAN scroll until it is not. It is done here rather than in each
+ * screen for the same reason unbind_if_current() is -- a screen that forgets
+ * this is a screen somebody types into blind, and screens are written often. */
+#define REVEAL_GAP 12          /* a little air under the field, not none */
+
+static void reveal_focused(lv_obj_t *ta)
+{
+    if (s_keyboard == NULL || ta == NULL) return;
+
+    /* Without this the coordinates are the previous frame's, and on the frame a
+     * screen is built that means they are all zero. */
+    lv_obj_update_layout(lv_screen_active());
+
+    const int32_t kb_top = (int32_t)lv_display_get_vertical_resolution(NULL) - kb_height();
+
+    lv_area_t a;
+    lv_obj_get_coords(ta, &a);
+    const int32_t over = a.y2 + REVEAL_GAP - kb_top;
+    if (over <= 0) return;                       /* already clear of the keys */
+
+    for (lv_obj_t *p = lv_obj_get_parent(ta); p != NULL; p = lv_obj_get_parent(p)) {
+        if (!lv_obj_has_flag(p, LV_OBJ_FLAG_SCROLLABLE)) continue;
+        /* Only a container that actually has somewhere to go. Asking one that
+         * is already at its end to scroll does nothing and hides the fact that
+         * the field cannot be revealed at all. */
+        if (lv_obj_get_scroll_bottom(p) <= 0) continue;
+        const int32_t room = lv_obj_get_scroll_bottom(p);
+        lv_obj_scroll_by(p, 0, -(over < room ? over : room), LV_ANIM_ON);
+        return;
+    }
+}
+
 static bool handle_key(const char *txt)
 {
     if (!txt || !txt[0]) return false;
@@ -582,6 +628,7 @@ static void textarea_event_multi(lv_event_t *e)
         set_mode(LV_KEYBOARD_MODE_TEXT_LOWER);
         lv_keyboard_set_textarea(s_keyboard, ta);
         show_kb(true);
+        reveal_focused(ta);
     } else if (code == LV_EVENT_DEFOCUSED) {
         show_kb(false);
     } else if (code == LV_EVENT_DELETE) {
@@ -599,6 +646,7 @@ static void textarea_event(lv_event_t *e)
         set_mode(LV_KEYBOARD_MODE_TEXT_LOWER);
         lv_keyboard_set_textarea(s_keyboard, ta);
         show_kb(true);
+        reveal_focused(ta);
     } else if (code == LV_EVENT_DEFOCUSED) {
         show_kb(false);
     } else if (code == LV_EVENT_DELETE) {
@@ -614,6 +662,7 @@ static void textarea_event_num(lv_event_t *e)
         set_mode(LV_KEYBOARD_MODE_NUMBER);
         lv_keyboard_set_textarea(s_keyboard, ta);
         show_kb(true);
+        reveal_focused(ta);
     } else if (code == LV_EVENT_DEFOCUSED) {
         show_kb(false);
     } else if (code == LV_EVENT_DELETE) {

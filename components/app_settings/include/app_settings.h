@@ -18,9 +18,10 @@ void app_settings_register(void);
  * different is not a check. That is the same argument --shot itself is built
  * on; this is only where it had to be applied one level deeper.
  *
- * `secured` picks which of the two forms is built: with a password field, or
- * the open-network one. */
-void app_settings_open_wifi_join(const char *ssid, bool secured);
+ * `cred` picks which form is built: 0 open, 1 a password, 2 enterprise. The
+ * third exists because it is the tallest -- three text fields -- and a field
+ * low on a screen is the case the keyboard covers. */
+void app_settings_open_wifi_join(const char *ssid, int cred);
 #ifdef __cplusplus
 }
 #endif
