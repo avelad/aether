@@ -145,6 +145,8 @@ size_t rid_link_sta_encode(const rid_link_sta_t *st, uint8_t *out, size_t cap)
     out[1] = st->reason;
     memcpy(out + 2, st->mac, 6);
     out[8] = (uint8_t)st->rssi;
+    out[9] = st->phy;
+    out[10] = st->channel;
     if (n) memcpy(out + RID_LINK_STA_HDR, st->ssid, n);
     return (size_t)RID_LINK_STA_HDR + n;
 }
@@ -164,7 +166,9 @@ bool rid_link_sta_decode(const uint8_t *in, size_t len, rid_link_sta_t *st)
     st->state  = in[0];
     st->reason = in[1];
     memcpy(st->mac, in + 2, 6);
-    st->rssi   = (int8_t)in[8];
+    st->rssi    = (int8_t)in[8];
+    st->phy     = in[9];
+    st->channel = in[10];
     st->ssid_len = (uint8_t)n;
     if (n) memcpy(st->ssid, in + RID_LINK_STA_HDR, n);
     st->ssid[n] = '\0';

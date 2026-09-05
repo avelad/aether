@@ -636,12 +636,18 @@ void settings_dropdown_options(lv_obj_t *dd, const char *opts)
     if (want > lv_obj_get_width(dd)) lv_obj_set_width(dd, want);
 }
 
-void settings_info_row(lv_obj_t *c, const char *k, const char *v)
+lv_obj_t *settings_value_row(lv_obj_t *c, const char *k, const char *v)
 {
     lv_obj_t *r = settings_row(c, k);
     lv_obj_t *val = lv_label_create(r);
     lv_label_set_text(val, v);
     lv_obj_set_style_text_color(val, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    return val;
+}
+
+void settings_info_row(lv_obj_t *c, const char *k, const char *v)
+{
+    (void)settings_value_row(c, k, v);
 }
 static lv_obj_t *s_name_ta;
 
@@ -883,20 +889,9 @@ static void lock_detail(lv_obj_t *root)
 }
 
 
-static void network_detail(lv_obj_t *root)
-{
-    lv_obj_t *c = settings_detail_root(root);
-    if (!svc_net_available()) {
-        settings_info_row(c, "Ethernet", T(T_NET_NA));
-        return;
-    }
-    net_status_t st;
-    svc_net_get(&st);
-    settings_info_row(c, "Ethernet", st.connected ? T(T_NET_CONN) : "...");
-    settings_info_row(c, "IP", st.connected ? st.ip : "-");
-    settings_info_row(c, T(T_GATEWAY), st.connected ? st.gw : "-");
-    settings_info_row(c, T(T_NETMASK), st.connected ? st.netmask : "-");
-}
+/* network_detail() lived here: four rows, cable only, no toggle, no speed, and
+ * a snapshot that never updated. It is settings_net.c now -- both transports,
+ * both live. */
 
 /* --- date & time detail --- */
 
@@ -1756,20 +1751,24 @@ typedef struct {
 } section_t;
 
 static const char *st_onoff(bool on) { return on ? T(T_ON) : T(T_OFF2); }
-static const char *st_wifi(void)  { return st_onoff(os_radio_on(OS_RADIO_WIFI)); }
 static const char *st_bt(void)    { return st_onoff(os_radio_on(OS_RADIO_BT)); }
 static const char *st_rid(void)   { return st_onoff(os_radio_on(OS_RADIO_RID)); }
 static const char *st_mesh(void)  { return st_onoff(os_radio_on(OS_RADIO_MESH)); }
-static const char *st_eth(void)
-{
-    if (!svc_net_available()) return T(T_NET_NA);
-    net_status_t n; svc_net_get(&n);
-    return n.connected ? T(T_NET_CONN) : T(T_OFF2);
-}
 static const char *st_gnss(void) { return st_onoff(svc_gnss_enabled()); }
 
 /* PRESENT OR NOT, on the list row, because that is the question somebody has
  * when a scanner is showing addresses instead of names. */
+/* WHICH ONE IS CARRYING THE TRAFFIC, on the row itself. "Conectado" was true
+ * of the cable and said nothing about the radio, and now one row stands for
+ * both. */
+static const char *st_net(void)
+{
+    net_status_t n;
+    svc_net_get(&n);
+    if (!n.connected) return settings_d(D_NO_CONN);
+    return n.backend == NET_BACKEND_ETH ? settings_d(D_ETH) : settings_d(D_WIFI);
+}
+
 static const char *st_vendors(void)
 {
     if (svc_vendor_busy()) return settings_d(D_VDB_UPDATE);
@@ -1785,11 +1784,16 @@ static const char *st_vendors(void)
 static const section_t SECTIONS[] = {
     /* connections */
     {T_S_AIR,    AETHER_SYM_AIRPLANE,    0xe3902b, NULL,           NULL,     true},
-    {T_S_WIFI,   AETHER_SYM_WIFI_ON,     0x1f6feb, settings_wifi_detail,    st_wifi},
+    /* ONE ROW FOR BOTH TRANSPORTS. Wi-Fi and Ethernet used to be two entries
+     * three rows apart, one of them called "Red" and showing only the cable --
+     * so "am I online, and over what" was a question you answered by visiting
+     * two screens and comparing. Red now holds both, and the co-processor with
+     * them: it is the chip one of the two runs on, and nowhere else in Settings
+     * is it anything but an orphan. */
+    {T_NETWORK,  AETHER_SYM_ETHERNET,    0x1f9e6e, settings_net_detail, st_net},
     {T_S_BT,     AETHER_SYM_BT_ON,       0x4c8dff, settings_bt_detail,      st_bt},
     {T_S_RID,    AETHER_SYM_REMOTEID,    0x2f9e44, settings_rid_detail,     st_rid},
     {T_S_MESH,   AETHER_SYM_MESH,        0x7048e8, settings_mesh_detail,    st_mesh},
-    {T_NETWORK,  AETHER_SYM_ETHERNET,    0x1f9e6e, network_detail, st_eth},
     /* the device */
     {T_DISPLAY,  AETHER_SYM_DISPLAY,     0xe3902b, display_detail},
     {T_DATETIME, AETHER_SYM_CLOCK,       0x1f6feb, datetime_detail},
@@ -1803,7 +1807,6 @@ static const section_t SECTIONS[] = {
     {T_GNSS,     AETHER_SYM_GPS,         0x1f6feb, gnss_detail,    st_gnss},
     {T_SENSORS,  AETHER_SYM_COMPASS,     0xe3902b, sensors_detail},
     {T_MAPS,     AETHER_SYM_MAPS,        0x2f9e44, maps_detail},
-    {T_COPROC,   AETHER_SYM_COPROC,      0x7048e8, settings_coproc_detail},
     {T_VENDORS,  AETHER_SYM_NOTES,       0x1f9e6e, settings_vendor_detail, st_vendors},
     {T_ABOUT,    AETHER_SYM_INFO,        0x7d8590, about_detail},
     {T_RESET,    AETHER_SYM_WARNING,     0xda3633, reset_detail},

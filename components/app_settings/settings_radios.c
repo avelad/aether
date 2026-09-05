@@ -792,18 +792,179 @@ static void net_row(lv_obj_t *card, const scan_net_t *n)
     lv_obj_set_style_text_color(bars, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 }
 
+/* --- Wi-Fi: the radio, the network it is on, and the ones it is not --------
+ *
+ * REWRITTEN AROUND THE CONNECTION. This used to be the radio switch followed
+ * straight by a list of everything in earshot, from when joining was not
+ * possible: the network you were actually on had nowhere to be, its address had
+ * nowhere to be, and forgetting one could only be reached through the password
+ * form -- which is to say, by pretending to join it again.
+ *
+ * THE CARD IS ALWAYS THERE, connected or not, and its values are rewritten on a
+ * timer rather than the card being rebuilt. That is what lets the screen follow
+ * somebody walking out of range without the rows jumping under their thumb. */
+static lv_obj_t *s_w_ssid, *s_w_link, *s_w_state, *s_w_ip, *s_w_mask, *s_w_gw, *s_w_dns;
+static lv_obj_t *s_w_auto_row, *s_w_forget, *s_w_disc;
+static lv_timer_t *s_w_tick;
+static char s_w_ssid_txt[NET_SSID_MAX];
+
+static void w_auto_cb(lv_event_t *e)
+{
+    if (s_w_ssid_txt[0] == '\0') return;
+    net_creds_set_auto(s_w_ssid_txt,
+                       lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+    net_creds_save();
+}
+
+static void w_forget_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_w_ssid_txt[0] == '\0') return;
+    /* Disconnect first: forgetting the network you are on and staying on it is
+     * a state nobody asked for, and it would rejoin from a password that is no
+     * longer stored the moment the toggle moved. */
+    svc_net_wifi_disconnect();
+    if (net_creds_forget(s_w_ssid_txt)) net_creds_save();
+}
+
+static void w_disc_cb(lv_event_t *e) { (void)e; svc_net_wifi_disconnect(); }
+
+static void w_show(lv_obj_t *o, bool on)
+{
+    if (o == NULL) return;
+    if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else    lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void w_set(lv_obj_t *l, const char *t)
+{
+    if (l == NULL) return;
+    const char *cur = lv_label_get_text(l);
+    if (cur && strcmp(cur, t) == 0) return;
+    lv_label_set_text(l, t);
+}
+
+static void w_tick(lv_timer_t *t)
+{
+    (void)t;
+    net_status_t wifi, eth;
+    memset(&wifi, 0, sizeof wifi);
+    const bool have = svc_net_wifi_status(&wifi);
+    const bool eth_up = svc_net_eth_status(&eth) && eth.connected;
+
+    /* HIDDEN, NOT DESTROYED. Six rows of "—" is a card that looks broken, and
+     * building them only when there is a connection would mean rebuilding the
+     * card every time somebody walks out of range -- which is the thing this
+     * screen exists not to do. lv_obj_add_flag(HIDDEN) keeps every pointer
+     * valid and every timer pointing at something real. */
+    w_show(lv_obj_get_parent(s_w_link),  have && wifi.connected);
+    w_show(lv_obj_get_parent(s_w_state), have && wifi.connected);
+    w_show(lv_obj_get_parent(s_w_ip),    have && wifi.connected);
+    w_show(lv_obj_get_parent(s_w_mask),  have && wifi.connected);
+    w_show(lv_obj_get_parent(s_w_gw),    have && wifi.connected);
+    w_show(lv_obj_get_parent(s_w_dns),   have && wifi.connected);
+
+    if (!have || !wifi.connected) {
+        s_w_ssid_txt[0] = '\0';
+        w_set(s_w_ssid, settings_d(D_NO_CONN));
+        w_show(s_w_auto_row, false);
+        w_show(s_w_forget, false);
+        w_show(s_w_disc, false);
+        return;
+    }
+
+    snprintf(s_w_ssid_txt, sizeof s_w_ssid_txt, "%s", wifi.ssid);
+    w_set(s_w_ssid, wifi.ssid);
+
+    /* The PHY mode and the signal, which is the pair that says whether this
+     * connection is any good. No bit rate: there is none to read -- see
+     * settings_phy_name(). */
+    char buf[64];
+    const char *phy = settings_phy_name(wifi.phy);
+    if (phy[0] && wifi.channel)
+        snprintf(buf, sizeof buf, "%s · %s %u · %d dBm", phy,
+                 settings_d(D_CHANNEL), (unsigned)wifi.channel, (int)wifi.rssi);
+    else if (phy[0])
+        snprintf(buf, sizeof buf, "%s · %d dBm", phy, (int)wifi.rssi);
+    else
+        snprintf(buf, sizeof buf, "%d dBm", (int)wifi.rssi);
+    w_set(s_w_link, buf);
+
+    w_set(s_w_state, settings_d(eth_up ? D_STANDBY : D_IN_USE));
+    w_set(s_w_ip,   wifi.ip[0]      ? wifi.ip      : "—");
+    w_set(s_w_mask, wifi.netmask[0] ? wifi.netmask : "—");
+    w_set(s_w_gw,   wifi.gw[0]      ? wifi.gw      : "—");
+    w_set(s_w_dns,  wifi.dns[0]     ? wifi.dns     : "—");
+
+    const bool known = net_creds_find(s_w_ssid_txt) != NULL;
+    w_show(s_w_auto_row, known);
+    w_show(s_w_forget, known);
+    w_show(s_w_disc, true);
+}
+
+static int rd_w_auto(void) { return net_creds_auto(s_w_ssid_txt); }
+
+static void w_gone(lv_event_t *e)
+{
+    (void)e;
+    if (s_w_tick) { lv_timer_delete(s_w_tick); s_w_tick = NULL; }
+    s_w_ssid = s_w_link = s_w_state = NULL;
+    s_w_ip = s_w_mask = s_w_gw = s_w_dns = NULL;
+    s_w_auto_row = s_w_forget = s_w_disc = NULL;
+}
+
+static lv_obj_t *w_button(lv_obj_t *parent, const char *text, uint32_t colour,
+                          lv_event_cb_t cb)
+{
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_width(b, LV_PCT(100));
+    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
+    lv_obj_center(l);
+    return b;
+}
+
 void settings_wifi_detail(lv_obj_t *root)
 {
     lv_obj_t *c = settings_detail_root(root);
     radio_switch(c, D_WIFI, OS_RADIO_WIFI, settings_rd_wifi);
 
-    /* The networks around you, which the scanner already has whichever mode
-     * the co-processor is in. Joining one needs credentials and the hosted
-     * stack, neither of which exists yet — so this lists what is really there
-     * and does not offer a button that would do nothing. */
+    net_creds_load();
+
+    settings_group_head(root, settings_d(D_CUR_NET));
+    lv_obj_t *cc = settings_card(root);
+    s_w_ssid  = settings_value_row(cc, settings_d(D_NET), "…");
+    s_w_link  = settings_value_row(cc, settings_d(D_LINK), "…");
+    s_w_state = settings_value_row(cc, settings_d(D_VDB_STATE), "…");
+    s_w_ip    = settings_value_row(cc, settings_d(D_IPADDR),   "…");
+    s_w_mask  = settings_value_row(cc, settings_d(D_NETMASK2), "…");
+    s_w_gw    = settings_value_row(cc, settings_d(D_ROUTER),   "…");
+    s_w_dns   = settings_value_row(cc, settings_d(D_DNS),      "…");
+
+    s_w_auto_row = settings_row(cc, settings_d(D_AUTOJOIN_SHORT));
+    lv_obj_t *sw = lv_switch_create(s_w_auto_row);
+    lv_obj_add_event_cb(sw, w_auto_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    settings_mirror_add(sw, MIRROR_SWITCH, rd_w_auto);
+
+    s_w_disc   = w_button(root, settings_d(D_WJ_DISCONNECT), 0xe6edf3, w_disc_cb);
+    s_w_forget = w_button(root, settings_d(D_WJ_FORGET),     0xff9d9d, w_forget_cb);
+
+    /* The networks around you, from the scanner, which has them whichever mode
+     * the co-processor is in. */
+    settings_group_head(root, settings_d(D_OTHER_NETS));
+    lv_obj_t *lc = settings_card(root);
     const scan_net_table_t *t = svc_scan_networks();
-    for (size_t i = 0; i < t->n && i < 16; i++) net_row(c, &t->e[i]);
-    radio_note(c, settings_d(D_WIFI_NOTE));
+    for (size_t i = 0; i < t->n && i < 16; i++) net_row(lc, &t->e[i]);
+
+    radio_note(root, settings_d(D_WIFI_NOTE));
+
+    w_tick(NULL);
+    s_w_tick = lv_timer_create(w_tick, 1000, NULL);
+    lv_obj_add_event_cb(root, w_gone, LV_EVENT_DELETE, NULL);
     settings_mirror_start(c);
 }
 

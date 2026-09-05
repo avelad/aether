@@ -161,11 +161,20 @@ typedef enum {
      * on this side -- so this reports layer 2 only, and svc_net turns it into
      * the phases the join screen shows.
      *
-     *   state(1)   rid_link_sta_state_t
-     *   reason(1)  the radio's own reason code on a failure, else 0
-     *   mac(6)     the station's MAC, so the P4's netif uses the right one
-     *   rssi(1)    signed, meaningful when CONNECTED
-     *   ssid       the rest of the body, no terminator */
+     *   state(1)    rid_link_sta_state_t
+     *   reason(1)   the radio's own reason code on a failure, else 0
+     *   mac(6)      the station's MAC, so the P4's netif uses the right one
+     *   rssi(1)     signed, meaningful when CONNECTED
+     *   phymode(1)  rid_link_sta_phy_t -- what was actually negotiated
+     *   channel(1)
+     *   ssid        the rest of the body, no terminator
+     *
+     * THE HEADER GREW FROM NINE BYTES TO ELEVEN AND NOTHING NEEDS TO STRADDLE
+     * THAT. A station record is only ever sent while the co-processor is in
+     * WIFI_STA mode, and coproc_update() puts it in QUIET before pushing an
+     * image -- so there is no moment at which a co-processor of one vintage is
+     * sending these to a P4 of the other. Frames are a different matter and
+     * that is why rid_link_hdr_t still reads both of its versions. */
     RID_LINK_MSG_STA      = 0x07,
 
     /* --- either way: request/response ---------------------------------- */
@@ -249,6 +258,13 @@ typedef enum {
      * to. The P4 sets the mode; this only uses it. */
     RID_LINK_REQ_STA_CONNECT    = 0x0A,
     RID_LINK_REQ_STA_DISCONNECT = 0x0B,
+
+    /* "Tell me again what the station is doing." Answers with a fresh
+     * RID_LINK_MSG_STA rather than in the RSP, so there is one shape of that
+     * answer and not two. Asked once a second by a screen that is showing
+     * signal strength -- which moves while somebody stands still, and is the
+     * only field here that does. */
+    RID_LINK_REQ_STA_STATUS     = 0x0C,
 } rid_link_req_t;
 
 /* What the station is doing. Protocol; do not renumber. */
@@ -273,13 +289,34 @@ typedef enum {
     RID_LINK_STA_ERR_OTHER    = 4,
 } rid_link_sta_err_t;
 
-#define RID_LINK_STA_HDR 9          /* state, reason, mac[6], rssi */
+/* WHAT THE RADIO ACTUALLY NEGOTIATED, and deliberately not a bit rate.
+ *
+ * esp_wifi_sta_get_negotiated_phymode() answers with the PHY mode and nothing
+ * else. The number a phone shows beside a network is the rate of its last
+ * frame, which comes from the MCS and changes several times a second; IDF does
+ * not expose a station's MCS at all. So this carries the mode, the screen names
+ * the mode, and neither invents a speed. */
+typedef enum {
+    RID_LINK_STA_PHY_NONE = 0,
+    RID_LINK_STA_PHY_LR   = 1,   /* Espressif's own long-range mode */
+    RID_LINK_STA_PHY_11B  = 2,
+    RID_LINK_STA_PHY_11G  = 3,
+    RID_LINK_STA_PHY_11A  = 4,
+    RID_LINK_STA_PHY_HT20 = 5,   /* 802.11n, 20 MHz */
+    RID_LINK_STA_PHY_HT40 = 6,   /* 802.11n, 40 MHz */
+    RID_LINK_STA_PHY_HE20 = 7,   /* 802.11ax, 20 MHz */
+    RID_LINK_STA_PHY_VHT20= 8,   /* 802.11ac, 20 MHz */
+} rid_link_sta_phy_t;
+
+#define RID_LINK_STA_HDR 11     /* state, reason, mac[6], rssi, phy, channel */
 
 typedef struct {
     uint8_t state;
     uint8_t reason;
     uint8_t mac[6];
     int8_t  rssi;
+    uint8_t phy;                /* rid_link_sta_phy_t */
+    uint8_t channel;
     uint8_t ssid_len;
     char    ssid[33];
 } rid_link_sta_t;

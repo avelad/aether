@@ -11,6 +11,7 @@
 #include "esp_netif.h"
 
 #include "os_setup.h"
+#include "os_svc.h"
 #include "esp_sntp.h"
 #include "os_time.h"
 #include <time.h>
@@ -32,6 +33,11 @@ static const char *TAG = "svc_net";
 
 static bool          s_available;
 static bool          s_sntp_started;
+/* Kept, where it used to be a local in svc_net_start(). Everything the Ethernet
+ * screen shows -- the negotiated speed, the duplex mode, and the toggle that
+ * stops the driver -- goes through this handle. */
+static esp_eth_handle_t s_eth;
+static bool          s_eth_running;
 
 static void sntp_synced_cb(struct timeval *tv)
 {
@@ -106,12 +112,11 @@ bool svc_net_start(void)
     if (mac == NULL || phy == NULL) return false;
 
     esp_eth_config_t eth_config = ETH_DEFAULT_CONFIG(mac, phy);
-    esp_eth_handle_t eth = NULL;
-    if (esp_eth_driver_install(&eth_config, &eth) != ESP_OK) {
+    if (esp_eth_driver_install(&eth_config, &s_eth) != ESP_OK) {
         ESP_LOGW(TAG, "no Ethernet PHY");
         return false;
     }
-    if (esp_netif_attach(s_netif, esp_eth_new_netif_glue(eth)) != ESP_OK) return false;
+    if (esp_netif_attach(s_netif, esp_eth_new_netif_glue(s_eth)) != ESP_OK) return false;
 
     /* The name the user gave this device at first boot is the name it should
      * answer to on the network -- that was the stated reason for asking, and
@@ -133,10 +138,65 @@ bool svc_net_start(void)
     esp_event_handler_register(ETH_EVENT, ESP_EVENT_ANY_ID, on_eth_event, NULL);
     esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, on_got_ip, NULL);
 
-    if (esp_eth_start(eth) != ESP_OK) return false;
-
     s_available = true;
+
+    /* THE PREFERENCE DECIDES WHETHER IT EVER STARTS. A device switched off here
+     * and rebooted must come back off; starting the driver and stopping it a
+     * second later would bring the PHY up, take a DHCP lease and hand it back,
+     * which is visible on somebody's router. */
+    if (!svc_net_eth_enabled()) {
+        ESP_LOGI(TAG, "Ethernet installed but switched off");
+        return true;
+    }
+    if (esp_eth_start(s_eth) != ESP_OK) return false;
+    s_eth_running = true;
     ESP_LOGI(TAG, "Ethernet started");
+    return true;
+}
+
+/* --- the wired half, on its own ----------------------------------------- */
+
+bool svc_net_eth_enabled(void) { return os_svc_enabled(OS_SVC_ETH, OS_SVC_ETH_DFLT); }
+
+void svc_net_eth_enable(bool on)
+{
+    os_svc_set_enabled(OS_SVC_ETH, on);
+    if (!s_available || s_eth == NULL || on == s_eth_running) return;
+
+    if (on) {
+        s_eth_running = (esp_eth_start(s_eth) == ESP_OK);
+        return;
+    }
+    esp_eth_stop(s_eth);
+    s_eth_running = false;
+    /* The address goes with it. Leaving the last one on screen under a switch
+     * that now reads "off" is the screen telling a lie about the hardware. */
+    memset(&s_status, 0, sizeof s_status);
+}
+
+bool svc_net_eth_status(net_status_t *out)
+{
+    if (out == NULL) return false;
+    memset(out, 0, sizeof *out);
+    if (!s_available || !s_eth_running) return false;
+
+    *out = s_status;
+    out->backend = NET_BACKEND_ETH;
+
+    /* ASKED OF THE PHY, NOT REMEMBERED. Auto-negotiation settles again every
+     * time a cable is plugged in, and it does not have to settle on the same
+     * answer -- a different switch, a damaged pair, and 100 becomes 10. */
+    eth_speed_t sp;
+    if (esp_eth_ioctl(s_eth, ETH_CMD_G_SPEED, &sp) == ESP_OK)
+        out->speed_mbps = (sp == ETH_SPEED_100M) ? 100 : 10;
+    eth_duplex_t dx;
+    if (esp_eth_ioctl(s_eth, ETH_CMD_G_DUPLEX_MODE, &dx) == ESP_OK)
+        out->full_duplex = (dx == ETH_DUPLEX_FULL);
+
+    esp_netif_dns_info_t dns;
+    if (out->connected && s_netif &&
+        esp_netif_get_dns_info(s_netif, ESP_NETIF_DNS_MAIN, &dns) == ESP_OK)
+        esp_ip4addr_ntoa(&dns.ip.u_addr.ip4, out->dns, sizeof out->dns);
     return true;
 }
 
@@ -144,9 +204,13 @@ bool svc_net_available(void) { return s_available; }
 
 void svc_net_get(net_status_t *out)
 {
-    if (out != NULL) *out = s_status;
+    if (out == NULL) return;
+    memset(out, 0, sizeof *out);
 
-    /* Wired wins. Only if there is no cable does the radio's address show. */
-    if (!out->connected) svc_net_wifi_status(out);
+    /* Wired wins -- see the header. Only if there is no cable does the radio's
+     * address show. */
+    if (svc_net_eth_status(out) && out->connected) return;
+    memset(out, 0, sizeof *out);
+    svc_net_wifi_status(out);
 }
 

@@ -8,6 +8,7 @@
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -150,6 +151,17 @@ static bool download(const char *url, vendor_build_t *b, int pct_from, int pct_t
     }
 
     s_job.bytes = 0;
+    s_job.total = (len > 0) ? (uint32_t)len : 0;
+    s_job.rate_bps = 0;
+    s_job.eta_s = -1;
+
+    /* A RATE OVER THE LAST SECOND, NOT SINCE THE START. An average over the
+     * whole download keeps climbing out of a slow patch long after the slow
+     * patch, so it is exactly wrong when somebody is watching to find out
+     * whether it has stalled. */
+    int64_t win_at = esp_timer_get_time();
+    uint32_t win_bytes = 0;
+
     for (;;) {
         if (s_cancel) { s_job.state = VENDOR_CANCELLED; goto out; }
         const int n = esp_http_client_read(c, (char *)buf, CHUNK);
@@ -157,6 +169,20 @@ static bool download(const char *url, vendor_build_t *b, int pct_from, int pct_t
         if (n == 0) break;
         vendor_build_feed(b, buf, (size_t)n);
         s_job.bytes += (uint32_t)n;
+        win_bytes += (uint32_t)n;
+
+        const int64_t now = esp_timer_get_time();
+        const int64_t dt = now - win_at;
+        if (dt >= 1000 * 1000) {
+            s_job.rate_bps = (uint32_t)((int64_t)win_bytes * 1000000 / dt);
+            win_at = now;
+            win_bytes = 0;
+            /* Only with a content-length, and only once there is a rate: an
+             * estimate from no numbers is a number somebody will believe. */
+            s_job.eta_s = (len > 0 && s_job.rate_bps > 0)
+                ? (int32_t)(((uint32_t)len - s_job.bytes) / s_job.rate_bps)
+                : -1;
+        }
         /* A CONTENT-LENGTH IS A COURTESY, not a guarantee: a chunked response
          * gives -1 and the bar would sit still for four megabytes. Without one
          * it creeps towards the end of its share and never reaches it, which

@@ -11,7 +11,15 @@
 #define STORE   "sim_nvs.txt"
 #define MAX_REC 256
 #define KEYLEN  32
-#define VALLEN  512
+/* BIG ENOUGH FOR THE BIGGEST BLOB ANYTHING STORES, and it is not close.
+ *
+ * nvs_set_blob() hex-encodes, so a blob costs twice its size here. The Wi-Fi
+ * credentials are one blob of up to sixteen networks -- CREDS_TEXT_MAX is 4096
+ * -- which needs 8192 and got 512, so nvs_set_blob() answered ESP_FAIL and
+ * every saved network vanished on the next read. Silently: net_creds_load()
+ * cannot tell "nothing saved" from "the store refused it", and neither could
+ * anybody looking at the screen. */
+#define VALLEN  9216
 
 typedef struct {
     char ns[KEYLEN], key[KEYLEN], type;

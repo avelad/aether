@@ -34,11 +34,24 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "svc_scan.h"
 
 static const char *TAG = "net_hosted";
+
+/* The link's PHY numbering and svc_net's must agree, because net_status_t
+ * carries one and the screens read the other. Asserted rather than converted:
+ * a switch statement here would be a second place to forget a value. */
+_Static_assert((int)NET_PHY_LR    == (int)RID_LINK_STA_PHY_LR,    "phy enums drifted");
+_Static_assert((int)NET_PHY_11B   == (int)RID_LINK_STA_PHY_11B,   "phy enums drifted");
+_Static_assert((int)NET_PHY_11G   == (int)RID_LINK_STA_PHY_11G,   "phy enums drifted");
+_Static_assert((int)NET_PHY_11A   == (int)RID_LINK_STA_PHY_11A,   "phy enums drifted");
+_Static_assert((int)NET_PHY_HT20  == (int)RID_LINK_STA_PHY_HT20,  "phy enums drifted");
+_Static_assert((int)NET_PHY_HT40  == (int)RID_LINK_STA_PHY_HT40,  "phy enums drifted");
+_Static_assert((int)NET_PHY_HE20  == (int)RID_LINK_STA_PHY_HE20,  "phy enums drifted");
+_Static_assert((int)NET_PHY_VHT20 == (int)RID_LINK_STA_PHY_VHT20, "phy enums drifted");
 
 /* Long enough that the receiver has certainly finished a poll, short enough
  * that a person waiting on a join does not think it hung. Settings uses the
@@ -244,8 +257,21 @@ static void hosted_task(void *arg)
 
     /* AND NOW JUST READ, FOREVER. Two hundred milliseconds is the receiver's
      * figure and it is not a latency: coproc_poll() returns the moment the far
-     * side has something, and only waits that long when it has nothing. */
-    while (!s_stop) coproc_poll(200);
+     * side has something, and only waits that long when it has nothing.
+     *
+     * Once a second the far chip is asked to say its state again. That is for
+     * signal strength alone -- everything else in the record only changes when
+     * something happens, and something happening already sends one. It costs a
+     * request on a link that measures three megabytes a second. */
+    int64_t next_refresh = 0;
+    while (!s_stop) {
+        coproc_poll(200);
+        const int64_t now = esp_timer_get_time();
+        if (s_link_up && now >= next_refresh) {
+            next_refresh = now + 1000 * 1000;
+            coproc_sta_refresh();
+        }
+    }
 
     coproc_sta_disconnect();
 
@@ -336,6 +362,15 @@ static void fill_status(net_status_t *out)
     esp_ip4addr_ntoa(&ip.gw, out->gw, sizeof out->gw);
     esp_ip4addr_ntoa(&ip.netmask, out->netmask, sizeof out->netmask);
     snprintf(out->ssid, sizeof out->ssid, "%.*s", (int)s_sta.ssid_len, s_sta.ssid);
+
+    esp_netif_dns_info_t dns;
+    if (esp_netif_get_dns_info(s_netif, ESP_NETIF_DNS_MAIN, &dns) == ESP_OK)
+        esp_ip4addr_ntoa(&dns.ip.u_addr.ip4, out->dns, sizeof out->dns);
+
+    /* From the far chip, refreshed on its own clock -- see the poll below. */
+    out->rssi    = s_sta.rssi;
+    out->channel = s_sta.channel;
+    out->phy     = s_sta.phy;
 }
 
 static net_err_t translate(uint8_t reason)

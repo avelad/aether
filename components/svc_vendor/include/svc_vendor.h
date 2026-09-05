@@ -65,6 +65,9 @@ typedef struct {
     vendor_err_t   err;
     int            pct;            /* 0..100 over the whole job */
     uint32_t       bytes;          /* downloaded so far, this file */
+    uint32_t       total;          /* what the server said, or 0 if it did not */
+    uint32_t       rate_bps;       /* bytes a second, over the last second */
+    int32_t        eta_s;          /* seconds left, or -1 when it cannot be said */
     uint32_t       oui_entries;
     uint32_t       company_entries;
 } vendor_job_t;

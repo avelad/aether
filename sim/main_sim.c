@@ -677,7 +677,6 @@ static void start_shell(void)
     os_lock_init();
     svc_tiles_init();
     svc_gnss_start();
-    { void sim_wifi_install(void); sim_wifi_install(); }
     /* The scanner is a service, not an app's side effect. Maps needs the
      * aircraft table too, and a map has no business switching a radio on.
      * It is the user's to switch off, so ask before starting it; os_core
@@ -1257,6 +1256,7 @@ int main(int argc, char **argv)
     const char *wifi_join_ssid = NULL;
     int wifi_join_cred = 1;
     const char *code_payload = NULL;
+    const char *joined = NULL;
     bool lock_notes = false, lock_music = false, lock_pin = false;
     /* One ordered list of gestures: --tap and --drag are applied in the order
      * they appear on the command line. They used to be two separate phases with
@@ -1289,6 +1289,9 @@ int main(int argc, char **argv)
          * without a camera and without a printed code. The scanner is the one
          * screen whose input cannot be scripted at all up here. */
         if (!strcmp(argv[i], "--code") && i + 1 < argc) code_payload = argv[i + 1];
+        /* --wifi-connected <ssid> puts the stub radio on a network before the
+         * shot, so the Wi-Fi screen's connected state can be photographed. */
+        if (!strcmp(argv[i], "--wifi-connected") && i + 1 < argc) joined = argv[i + 1];
         if (!strcmp(argv[i], "--wifi-join") && i + 1 < argc) {
             wifi_join_ssid = argv[i + 1];
             wifi_join_cred = 1;
@@ -1425,6 +1428,7 @@ int main(int argc, char **argv)
             return 0;
         }
         harness_unlock();
+        if (joined) { void sim_wifi_join_now(const char *); sim_wifi_join_now(joined); }
         os_app_open(shot_app);   /* returns void; a bad id simply does nothing */
         /* Enough frames for the app's own timers to have run at least once —
          * a scanner that fills its list on a 1 s tick is blank before that. */

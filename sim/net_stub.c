@@ -115,120 +115,67 @@ bool svc_net_available(void) { return true; }
 void svc_net_get(net_status_t *out)
 {
     if (!out) return;
-    refresh();
-    *out = s_st;
+    memset(out, 0, sizeof *out);
 
-    /* Wired wins. Only if there is no cable does the radio's address show. */
-    if (!out->connected) svc_net_wifi_status(out);
+    /* Wired wins, and it has to SAY it is the wired one: the row on the
+     * settings list names the transport in use, and a status with no backend
+     * set reads as Wi-Fi to everything downstream. */
+    if (svc_net_eth_status(out) && out->connected) return;
+    memset(out, 0, sizeof *out);
+    svc_net_wifi_status(out);
 }
+
+/* THE WI-FI HALF IS wifi_stub.c'S, and it was there first. This file grew a
+ * second copy of it -- ops, phases, scripted failures and all -- which the
+ * installer below then handed over only for sim_wifi_install() to replace a few
+ * lines later in main_sim.c. Two stubs, one seam, and the one that lost was the
+ * one being edited. Grep before writing a stand-in.
+ *
+ * net_hosted_install() is the name the DEVICE uses for filling the seam, so it
+ * is the name main_sim calls; up here it points at the stub that already
+ * exists. */
+void sim_wifi_install(void);
+void net_hosted_install(void) { sim_wifi_install(); }
 
 /* ==========================================================================
- * A Wi-Fi radio, up here, made of a clock.
+ * The wired half's own answers.
  *
- * svc_net.h has said since the seam was cut that "the simulator fills it to
- * drive the screens". It never did, so the whole join flow -- the phases, the
- * failures, the auto-connect switch -- could only be looked at on the board,
- * which is the one place a layout mistake costs a flash cycle to see.
+ * Up here "Ethernet" is whatever the Mac is plugged into, and the toggle is a
+ * flag: there is no PHY to stop. What it gives the screens is the SHAPE -- a
+ * transport that can be switched off, that reports a negotiated speed while it
+ * is up, and that goes blank when it is not.
  *
- * IT DOES NOT PRETEND TO HAVE JOINED ANYTHING. The address it reports is the
- * host's own, the same one the wired half reports, because that is the only
- * address up here that is true. What it simulates is the SEQUENCE: switching,
- * associating, waiting for DHCP, and the four ways it ends.
- *
- * The failures are reachable on purpose, and by a rule somebody can remember
- * rather than at random -- a screenshot of an error state has to be
- * reproducible or it is not a check.
+ * A hundred megabits full duplex because that is what the board's IP101 does;
+ * inventing a gigabit here would make the layout look right for a number the
+ * device can never show.
  * ========================================================================== */
 
-#include <stdbool.h>
-#include <stdlib.h>
+static bool s_eth_on = true;
 
-static bool      s_wj_active;
-static int       s_wj_ticks;
-static net_err_t s_wj_fail;
-static char      s_wj_ssid[NET_SSID_MAX];
+bool svc_net_eth_enabled(void) { return s_eth_on; }
 
-/* Roughly a second per phase at the join screen's 250 ms tick, which is slow
- * enough to photograph and fast enough not to be irritating. */
-#define PHASE_TICKS 4
-
-static bool sim_wifi_available(void) { return true; }
-
-static bool sim_wifi_begin(const char *ssid, const char *password)
+void svc_net_eth_enable(bool on)
 {
-    snprintf(s_wj_ssid, sizeof s_wj_ssid, "%s", ssid ? ssid : "");
-    s_wj_ticks  = 0;
-    s_wj_active = true;
-
-    /* THE RULES, so a failure can be asked for rather than waited for:
-     *
-     *   a password under 8 characters   -> rejected, as WPA2 would
-     *   an SSID containing "far"        -> out of range
-     *   an SSID containing "portal"     -> associates, no address
-     *
-     * Anything else joins. */
-    const size_t plen = password ? strlen(password) : 0;
-    if (strstr(s_wj_ssid, "far"))         s_wj_fail = NET_ERR_NOT_FOUND;
-    else if (strstr(s_wj_ssid, "portal")) s_wj_fail = NET_ERR_NO_ADDRESS;
-    else if (plen > 0 && plen < 8)        s_wj_fail = NET_ERR_BAD_PASSWORD;
-    else                                  s_wj_fail = NET_ERR_NONE;
-    return true;
+    s_eth_on = on;
+    if (!on) memset(&s_st, 0, sizeof s_st);
 }
 
-static void sim_wifi_disconnect(void)
+bool svc_net_eth_status(net_status_t *out)
 {
-    s_wj_active = false;
-    s_wj_ticks  = 0;
-}
-
-static void sim_wifi_poll(net_join_t *join, net_status_t *status)
-{
-    memset(status, 0, sizeof *status);
-    if (!s_wj_active) return;
-
-    s_wj_ticks++;
-
-    /* Each failure happens at the phase it really would: a wrong key is found
-     * out during association, a missing network before it, a captive portal
-     * only after DHCP has had its chance. A screen that shows the wrong phase
-     * before an error is a screen that teaches the wrong lesson. */
-    if (s_wj_ticks < PHASE_TICKS) { join->state = NET_JOIN_SWITCHING; return; }
-
-    if (s_wj_fail == NET_ERR_NOT_FOUND && s_wj_ticks >= PHASE_TICKS + 2) {
-        join->state = NET_JOIN_FAILED; join->err = s_wj_fail; s_wj_active = false; return;
-    }
-    if (s_wj_ticks < PHASE_TICKS * 2) { join->state = NET_JOIN_ASSOCIATING; return; }
-
-    if (s_wj_fail == NET_ERR_BAD_PASSWORD) {
-        join->state = NET_JOIN_FAILED; join->err = s_wj_fail; s_wj_active = false; return;
-    }
-    if (s_wj_ticks < PHASE_TICKS * 3) { join->state = NET_JOIN_GETTING_IP; return; }
-
-    if (s_wj_fail != NET_ERR_NONE) {
-        join->state = NET_JOIN_FAILED; join->err = s_wj_fail; s_wj_active = false; return;
-    }
+    if (out == NULL) return false;
+    memset(out, 0, sizeof *out);
+    if (!s_eth_on) return false;
 
     refresh();
-    *status = s_st;
-    status->backend = NET_BACKEND_WIFI;
-    snprintf(status->ssid, sizeof status->ssid, "%s", s_wj_ssid);
-    /* The host may genuinely be offline, and then this reports a join that got
-     * an association and no address -- which is the truth, and is exactly what
-     * that failure looks like on the board. */
-    if (!status->connected) {
-        join->state = NET_JOIN_FAILED;
-        join->err   = NET_ERR_NO_ADDRESS;
-        s_wj_active = false;
-        return;
+    *out = s_st;
+    out->backend = NET_BACKEND_ETH;
+    if (out->connected) {
+        out->speed_mbps  = 100;
+        out->full_duplex = true;
+        /* The host's resolver is not something this stub can ask for portably,
+         * and the gateway is what a home router answers DNS on nine times in
+         * ten. Marked here so nobody reads it as measured. */
+        snprintf(out->dns, sizeof out->dns, "%s", out->gw);
     }
-    join->state = NET_JOIN_DONE;
+    return true;
 }
-
-static const net_wifi_ops_t SIM_WIFI_OPS = {
-    .begin      = sim_wifi_begin,
-    .poll       = sim_wifi_poll,
-    .disconnect = sim_wifi_disconnect,
-    .available  = sim_wifi_available,
-};
-
-void net_hosted_install(void) { svc_net_set_wifi_ops(&SIM_WIFI_OPS); }

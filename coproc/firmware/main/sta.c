@@ -16,6 +16,8 @@ static uint8_t s_state = RID_LINK_STA_DOWN;
 static uint8_t s_reason;
 static uint8_t s_mac[6];
 static int8_t  s_rssi;
+static uint8_t s_phy;
+static uint8_t s_channel;
 static uint8_t s_ssid[32];
 static uint8_t s_ssid_len;
 
@@ -23,12 +25,36 @@ static uint8_t s_ssid_len;
  * Telling the P4 what happened.
  * ========================================================================== */
 
+/* esp_wifi's enum to the link's. Translated here, on the chip that owns the
+ * driver, for the same reason the disconnect reasons are: the P4 should not
+ * carry a copy of an enum it does not otherwise need, and a firmware update to
+ * the radio should not silently change what a screen means. */
+static uint8_t phy_of(void)
+{
+    wifi_phy_mode_t m;
+    if (esp_wifi_sta_get_negotiated_phymode(&m) != ESP_OK) return RID_LINK_STA_PHY_NONE;
+    switch (m) {
+    case WIFI_PHY_MODE_LR:    return RID_LINK_STA_PHY_LR;
+    case WIFI_PHY_MODE_11B:   return RID_LINK_STA_PHY_11B;
+    case WIFI_PHY_MODE_11G:   return RID_LINK_STA_PHY_11G;
+    case WIFI_PHY_MODE_11A:   return RID_LINK_STA_PHY_11A;
+    case WIFI_PHY_MODE_HT20:  return RID_LINK_STA_PHY_HT20;
+    case WIFI_PHY_MODE_HT40:  return RID_LINK_STA_PHY_HT40;
+    case WIFI_PHY_MODE_HE20:  return RID_LINK_STA_PHY_HE20;
+    case WIFI_PHY_MODE_VHT20: return RID_LINK_STA_PHY_VHT20;
+    default:                  return RID_LINK_STA_PHY_NONE;
+    }
+}
+
+
 static void publish(void)
 {
     rid_link_sta_t st = {
         .state    = s_state,
         .reason   = s_reason,
         .rssi     = s_rssi,
+        .phy      = s_phy,
+        .channel  = s_channel,
         .ssid_len = s_ssid_len,
     };
     memcpy(st.mac, s_mac, sizeof st.mac);
@@ -43,7 +69,22 @@ static void publish(void)
     if (n) link_send(RID_LINK_MSG_STA, body, n);
 }
 
-void sta_report(void) { publish(); }
+void sta_report(void)
+{
+    /* RE-READ, NOT RE-SENT. Signal strength changes as somebody walks around
+     * the room, and a screen that shows the figure from the moment of
+     * association is a screen that tells you nothing about where you are now.
+     * The P4 asks for this on its own clock; see coproc_sta_refresh(). */
+    if (s_state == RID_LINK_STA_CONNECTED) {
+        wifi_ap_record_t ap;
+        if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+            s_rssi = (int8_t)ap.rssi;
+            s_channel = ap.primary;
+        }
+        s_phy = phy_of();
+    }
+    publish();
+}
 
 static void set_state(uint8_t state, uint8_t reason)
 {
@@ -142,7 +183,14 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (rc != ESP_OK) ESP_LOGE(TAG, "no receive path: %d", rc);
 
         wifi_ap_record_t ap;
-        s_rssi = (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) ? (int8_t)ap.rssi : 0;
+        if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+            s_rssi = (int8_t)ap.rssi;
+            s_channel = ap.primary;
+        } else {
+            s_rssi = 0;
+            s_channel = 0;
+        }
+        s_phy = phy_of();
         set_state(RID_LINK_STA_CONNECTED, RID_LINK_STA_ERR_NONE);
         ESP_LOGI(TAG, "associated with %.*s", (int)s_ssid_len, (const char *)s_ssid);
         break;
@@ -265,6 +313,7 @@ void sta_disconnect(void)
     esp_wifi_disconnect();
     s_ssid_len = 0;
     s_rssi = 0;
+    s_phy = s_channel = 0;
     /* DOWN, not FAILED: this was asked for. The join screen tells those two
      * apart and shows an error for one of them. */
     set_state(RID_LINK_STA_DOWN, RID_LINK_STA_ERR_NONE);

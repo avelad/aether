@@ -36,6 +36,8 @@
 #include <sys/time.h>
 
 #include "svc_net.h"
+#include "net_creds.h"
+#include <time.h>
 
 static net_err_t s_scripted;
 static uint32_t  s_t0_ms;
@@ -131,6 +133,14 @@ static void sim_poll(net_join_t *out, net_status_t *status)
         snprintf(status->gw,      sizeof status->gw,      "192.168.1.1");
         snprintf(status->netmask, sizeof status->netmask, "255.255.255.0");
         snprintf(status->ssid,    sizeof status->ssid,    "%s", s_ssid);
+        snprintf(status->dns,     sizeof status->dns,     "192.168.1.1");
+        /* Enough to draw the connected card honestly. HT20 because that is what
+         * a 2,4 GHz link to a domestic router actually negotiates, and the
+         * signal drifts so a screen claiming to follow it can be seen doing so.
+         * No bit rate anywhere: there is none to read -- see net_phy_t. */
+        status->phy     = NET_PHY_HT20;
+        status->channel = 6;
+        status->rssi    = (int8_t)(-55 - (int)((dt / 3000) % 12));
         return;
     }
     out->state = phase;
@@ -150,6 +160,29 @@ static const net_wifi_ops_t SIM_WIFI = {
     .disconnect = sim_disconnect,
     .available  = sim_available,
 };
+
+/* Start already joined, for the screenshot harness.
+ *
+ * The connected card is the main state of the Wi-Fi screen and the only one a
+ * scripted tap cannot reach: getting there means the radio toggle, a network
+ * row, a warning screen, a password and four seconds of association, over a
+ * list that reorders itself between runs. */
+void sim_wifi_join_now(const char *ssid)
+{
+    snprintf(s_ssid, sizeof s_ssid, "%s", ssid ? ssid : "");
+    s_scripted = NET_ERR_NONE;
+    s_running  = true;
+    /* Back-dated past every phase, so the next poll lands on DONE. */
+    s_t0_ms = now_ms() - 4000;
+    /* Remembered too, because the real join form does it on the attempt -- and
+     * the card's bottom half (rejoin automatically, forget this network) only
+     * exists for a network the device knows. Without this the harness reaches a
+     * state the device never reaches. */
+    net_creds_load();
+    net_creds_put(s_ssid, "0123456789", "", "", (uint32_t)time(NULL));
+    net_creds_save();
+    printf("I sim: wifi -> joined %s for the harness\n", s_ssid);
+}
 
 void sim_wifi_install(void)
 {

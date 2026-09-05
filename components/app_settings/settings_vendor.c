@@ -134,7 +134,24 @@ static void tick_cb(lv_timer_t *t)
         lv_obj_remove_flag(s_bar_bytes, LV_OBJ_FLAG_HIDDEN);
         lv_bar_set_value(s_bar, j.pct, LV_ANIM_OFF);
         lv_label_set_text_fmt(s_bar_pct, "%d%%", j.pct);
-        lv_label_set_text_fmt(s_bar_bytes, "%lu KB", (unsigned long)(j.bytes / 1024));
+        /* BYTES, RATE AND WHAT IS LEFT -- the three a person waiting actually
+         * wants. A percentage alone cannot tell "slow" from "stopped", which is
+         * the only question anybody has while a four-megabyte download runs
+         * over a link that may be the co-processor's. The rate is measured over
+         * the last second, not since the start, so a stall shows as a stall
+         * instead of being averaged away. */
+        char line[80];
+        int n = snprintf(line, sizeof line, "%lu", (unsigned long)(j.bytes / 1024));
+        if (j.total)
+            n += snprintf(line + n, sizeof line - n, "/%lu",
+                          (unsigned long)(j.total / 1024));
+        n += snprintf(line + n, sizeof line - n, " KB");
+        if (j.rate_bps)
+            n += snprintf(line + n, sizeof line - n, " · %lu kB/s",
+                          (unsigned long)(j.rate_bps / 1024));
+        if (j.eta_s >= 0)
+            snprintf(line + n, sizeof line - n, " · %lds", (long)j.eta_s);
+        lv_label_set_text(s_bar_bytes, line);
     } else {
         lv_obj_add_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(s_bar_pct, LV_OBJ_FLAG_HIDDEN);

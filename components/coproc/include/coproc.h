@@ -168,6 +168,15 @@ bool coproc_sta_connect(const uint8_t *ssid, size_t ssid_len,
                         const char *password);
 bool coproc_sta_disconnect(void);
 
+/* Ask the co-processor to say again what the station is doing. The answer comes
+ * back as a RID_LINK_MSG_STA through coproc_on_sta(), not in the reply, so
+ * there is one shape of that answer and not two.
+ *
+ * It exists for signal strength, which is the only field here that moves while
+ * somebody stands still. A screen showing the figure from the moment of
+ * association is a screen telling you nothing about where you are now. */
+bool coproc_sta_refresh(void);
+
 /* One frame to the air. False when the link refused it -- which is a dropped
  * packet, not an error: the stack above retransmits and there is nothing
  * useful to do here that it does not do better. */

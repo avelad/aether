@@ -59,6 +59,12 @@ enum {
     D_WJ_IDENT, D_WJ_USER, D_WJ_ENT_NOTE, D_WJ_FORGET,
     D_WJ_OWE, D_WJ_OPENNET,
     D_WJ_AUTO, D_WJ_AUTO_NOTE, D_WJ_AUTOJOIN,
+    /* --- the Red section: Ethernet, Wi-Fi and what each of them has --- */
+    D_ETH, D_ETH_NOTE, D_ETH_OFF_NOTE, D_NET_PRIORITY,
+    D_IN_USE, D_STANDBY, D_LINK, D_NO_CABLE, D_DUPLEX_FULL, D_DUPLEX_HALF,
+    D_IPADDR, D_NETMASK2, D_ROUTER, D_DNS,
+    D_CUR_NET, D_NO_CONN, D_OTHER_NETS, D_SAVED_NET, D_AUTOJOIN_SHORT,
+    D_VDB_RATE, D_VDB_LEFT, D_VDB_GOT, D_OFF_STATE, D_COPROC, D_ADDRESS,
     D_SHARE_NET, D_PASS_HINT, D_SHARE_QR,
     D_DL, D_DL_URL, D_DL_KEY, D_DL_STATS, D_DL_NOTE, D_CLEAR, D_CLEAR_OK,
     /* the co-processor's firmware */
@@ -94,6 +100,14 @@ void      settings_hint(lv_obj_t *parent, const char *text);
 lv_obj_t *settings_row(lv_obj_t *card, const char *label);
 /* A row whose right-hand side is just text. */
 void      settings_info_row(lv_obj_t *card, const char *k, const char *v);
+/* The same, handing back the value label so a screen can keep rewriting it.
+ *
+ * WHY A HANDLE AND NOT A REBUILD. An address, a link speed and a signal reading
+ * all change while somebody is looking at them, and the obvious way to follow
+ * that -- clear the card and build it again -- destroys whatever had the focus
+ * and throws away the scroll position. Every live value on the network screens
+ * is a label somebody wrote once and rewrites on a timer. */
+lv_obj_t *settings_value_row(lv_obj_t *card, const char *k, const char *v);
 
 /* A dropdown that behaves on this screen.
  *
@@ -141,6 +155,12 @@ void settings_mirror_start(lv_obj_t *parent);
 /* --- the connections screens, built in settings_radios.c --- */
 
 void settings_wifi_detail(lv_obj_t *root);
+/* Red: the two transports and the co-processor, in settings_net.c. */
+void settings_net_detail(lv_obj_t *root);
+void settings_eth_detail(lv_obj_t *root);
+/* Names a net_phy_t for a screen. Empty for NET_PHY_NONE, so a caller can test
+ * it rather than printing "unknown". */
+const char *settings_phy_name(uint8_t phy);
 void settings_bt_detail(lv_obj_t *root);
 void settings_rid_detail(lv_obj_t *root);
 void settings_mesh_detail(lv_obj_t *root);

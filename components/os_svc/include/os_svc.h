@@ -100,6 +100,12 @@ void os_radio_apply(void);
 #define OS_SVC_TRACKERS      "trk"
 #define OS_SVC_TRACKERS_DFLT true
 
+/* The wired driver. ON by default: a cable somebody plugged in is a cable they
+ * want used, and unlike every radio here it costs nothing to have running --
+ * it never touches the co-processor, so Remote ID keeps listening. */
+#define OS_SVC_ETH       "eth"
+#define OS_SVC_ETH_DFLT  true
+
 #define OS_SVC_MESH      "mesh_bg"
 #define OS_SVC_MESH_DFLT false
 

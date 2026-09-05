@@ -40,18 +40,72 @@ typedef enum {
 #define NET_SSID_MAX  33          /* 32 octets and a terminator */
 #define NET_PASS_MAX  64          /* WPA2 allows 63 characters   */
 
+/* THE NEGOTIATED PHY MODE, AND DELIBERATELY NOT A BIT RATE.
+ *
+ * esp_wifi answers with the mode and nothing else. The number a phone shows
+ * beside a network is the rate of its last frame, which comes from the MCS and
+ * changes several times a second, and IDF does not expose a station's MCS. So
+ * the screen names the mode and neither of us invents a speed.
+ *
+ * The values match rid_link_sta_phy_t and net_hosted.c static-asserts that they
+ * do -- the same arrangement svc_gatt uses, so the two enums cannot drift while
+ * keeping this header free of the link's. */
+typedef enum {
+    NET_PHY_NONE = 0,
+    NET_PHY_LR   = 1,
+    NET_PHY_11B  = 2,
+    NET_PHY_11G  = 3,
+    NET_PHY_11A  = 4,
+    NET_PHY_HT20 = 5,
+    NET_PHY_HT40 = 6,
+    NET_PHY_HE20 = 7,
+    NET_PHY_VHT20 = 8,
+} net_phy_t;
+
 typedef struct {
     bool          connected;
     net_backend_t backend;        /* which one produced the address */
     char          ip[16];
-    char          gw[16];
+    char          gw[16];         /* the router */
     char          netmask[16];
+    char          dns[16];
     char          ssid[NET_SSID_MAX];   /* empty unless backend is WIFI */
+
+    /* Ethernet only. What the PHY actually settled on with the switch, which is
+     * the one link figure on this device that IS a real negotiated rate. */
+    uint16_t      speed_mbps;     /* 10 or 100; zero when the link is down */
+    bool          full_duplex;
+
+    /* Wi-Fi only. */
+    int8_t        rssi;
+    uint8_t       channel;
+    uint8_t       phy;            /* net_phy_t */
 } net_status_t;
 
 bool svc_net_start(void);      /* init Ethernet; false if unavailable */
 bool svc_net_available(void);  /* the wired driver installed OK */
+
+/* THE MERGED ANSWER, and the merge is "the cable wins".
+ *
+ * Everything downstream -- SNTP, tiles, the vendor tables -- only wants to know
+ * whether there is an address. When both transports have one it says Ethernet,
+ * because that is the one that costs nothing: with a cable in, traffic has no
+ * business going over the radio somebody had to stop an aircraft receiver for.
+ * The routing agrees rather than being told separately: net_hosted gives its
+ * interface a worse route_prio than the wired one. */
 void svc_net_get(net_status_t *out);
+
+/* --- the two transports, separately -------------------------------------
+ *
+ * For the screens, which show both at once and have to say which is carrying
+ * the traffic. svc_net_get() above cannot answer that: it is the merge. */
+bool svc_net_eth_status(net_status_t *out);   /* false when the driver is off */
+
+/* Switch the wired driver itself off, not just its route. With it off there is
+ * no PHY, no DHCP and no address -- which is the honest meaning of an Ethernet
+ * toggle, and the only one that saves anything. Remembered across a reboot. */
+void svc_net_eth_enable(bool on);
+bool svc_net_eth_enabled(void);
 
 /* --- Wi-Fi ---------------------------------------------------------------
  *

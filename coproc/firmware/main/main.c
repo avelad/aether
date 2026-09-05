@@ -342,6 +342,11 @@ static void handle_request(const uint8_t *body, size_t len)
         reply(op, RID_LINK_ST_OK, NULL, 0);
         break;
 
+    case RID_LINK_REQ_STA_STATUS:
+        reply(op, RID_LINK_ST_OK, NULL, 0);
+        sta_report();          /* the answer proper, as a MSG_STA */
+        break;
+
     case RID_LINK_REQ_LINK_TEST: {
         if (arglen != 2) { reply(op, RID_LINK_ST_BAD_STATE, NULL, 0); break; }
         uint32_t ms = (uint32_t)arg[0] << 8 | arg[1];
