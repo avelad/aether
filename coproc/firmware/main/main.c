@@ -20,6 +20,7 @@
 #include "esp_ota_ops.h"
 #include "esp_timer.h"
 #include "gatt.h"
+#include "sta.h"
 #include "scan.h"
 #include "wifi.h"
 #include "nvs_flash.h"
@@ -129,6 +130,10 @@ static void set_mode(uint8_t mode, uint8_t want)
 
     switch (mode) {
     case RID_LINK_MODE_RID_SCAN:
+        /* The station first, if it was up. esp_wifi cannot be re-initialised
+         * under a running association, and leaving one connected while the
+         * sniffer hops channels is a radio being asked for two things at once. */
+        sta_stop();
         /* BOTH EARS, ONE MODE -- BY TURNS. PHASE5-ANALYSIS §8.1 has Remote ID,
          * the BLE scanner and the Wi-Fi survey as views on one stream rather
          * than modes competing for the chip, and that is right about the
@@ -169,17 +174,25 @@ static void set_mode(uint8_t mode, uint8_t want)
          * BOTH radios: this stopped only BLE, so the quiesce left the Wi-Fi
          * capture running and still filling the queue -- the very thing the
          * quiesce exists to prevent. */
+        sta_stop();
         sniff_stop();
         wifi_sniff_stop();
         ESP_LOGI(TAG, "quiet: both radios stopped");
         break;
     case RID_LINK_MODE_WIFI_STA:
-        /* Not built. Stopping the radios and saying so is the honest answer:
-         * silently staying in the mode it was already in would have the P4
-         * believe a switch it asked for had happened. */
+        /* THE SNIFFERS GO FIRST, AND THAT IS THE WHOLE TRADE. One radio, one
+         * job: promiscuous capture and association cannot share it
+         * (ARCHITECTURE section 8.1), so Remote ID stops here and comes back
+         * when the P4 asks for RID_SCAN again. The P4 warns before this and
+         * the mode is never entered on this chip's own initiative.
+         *
+         * Associating is NOT part of switching mode. This prepares the radio;
+         * a network arrives later as RID_LINK_REQ_STA_CONNECT, because the
+         * mode and the network are two decisions and the second one can fail
+         * without undoing the first. */
         sniff_stop();
         wifi_sniff_stop();
-        ESP_LOGW(TAG, "mode %u is not built yet; the radios are off", mode);
+        if (!sta_start()) ESP_LOGE(TAG, "the station would not start");
         break;
     default:
         ESP_LOGW(TAG, "mode %u is not a mode", mode);
@@ -297,6 +310,38 @@ static void handle_request(const uint8_t *body, size_t len)
         reply(op, RID_LINK_ST_OK, NULL, 0);
         break;
 
+    /* --- the station: one network, chosen by the P4 --------------------
+     *
+     * Both are refused outside WIFI_STA. A request that quietly switched mode
+     * would take Remote ID off the air without anybody deciding to, and the
+     * decision belongs to whoever is looking at the screen. */
+    case RID_LINK_REQ_STA_CONNECT: {
+        if (s_mode != RID_LINK_MODE_WIFI_STA || !sta_running()) {
+            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
+            break;
+        }
+        /* ssid_len(1) + ssid + pass_len(1) + pass, with lengths rather than
+         * terminators: an SSID is 32 octets and need not be text at all. */
+        if (arglen < 2) { reply(op, RID_LINK_ST_BAD_STATE, NULL, 0); break; }
+        const size_t slen = arg[0];
+        if (slen == 0 || slen > 32 || arglen < 1 + slen + 1) {
+            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
+            break;
+        }
+        const size_t plen = arg[1 + slen];
+        if (plen > 64 || arglen < 1 + slen + 1 + plen) {
+            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
+            break;
+        }
+        reply(op, sta_connect(arg + 1, slen, arg + 2 + slen, plen)
+                      ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, NULL, 0);
+        break;
+    }
+    case RID_LINK_REQ_STA_DISCONNECT:
+        sta_disconnect();
+        reply(op, RID_LINK_ST_OK, NULL, 0);
+        break;
+
     case RID_LINK_REQ_LINK_TEST: {
         if (arglen != 2) { reply(op, RID_LINK_ST_BAD_STATE, NULL, 0); break; }
         uint32_t ms = (uint32_t)arg[0] << 8 | arg[1];
@@ -333,6 +378,11 @@ void app_main(void)
 
     const esp_app_desc_t *me = esp_app_get_description();
     ESP_LOGI(TAG, "Aether co-processor %s (%s)", me->version, me->date);
+
+    /* Before the link, so a frame that arrives in the first millisecond has
+     * somewhere to go. sta_tx() refuses while the station is down, which is
+     * every millisecond until the P4 asks for WIFI_STA. */
+    link_set_eth_sink(sta_tx);
 
     if (!link_init()) {
         /* No link means no way in and no way out. Say so and stop, rather

@@ -17,10 +17,10 @@
  *   off. Disconnecting brings it back — that is what makes the trade
  *   acceptable, and the warning before the password says so.
  *
- * THE WI-FI HALF HAS NO RADIO BEHIND IT YET. The co-processor firmware and
- * rid_link do not exist, so `net_wifi_ops` is a seam in the same shape as
- * mesh_phy: the simulator fills it to drive the screens, the C6 fills it when
- * it lands, and nothing above here changes when that happens.
+ * THE SEAM IS STILL A SEAM, AND NOW BOTH SIDES OF IT ARE REAL. `net_wifi_ops`
+ * has the same shape as mesh_phy: the simulator fills it to drive the screens,
+ * net_hosted.c fills it on the device. Nothing above here knows which. This
+ * note used to say the radio did not exist yet; it does — see net_hosted.c.
  */
 #pragma once
 
@@ -108,6 +108,11 @@ typedef struct {
 
 void svc_net_set_wifi_ops(const net_wifi_ops_t *ops);
 
+/* Install the co-processor backend. Called once at startup on the device; the
+ * simulator installs its own instead, which is the whole reason the seam above
+ * is a struct of function pointers and not a call into this file. */
+void net_hosted_install(void);
+
 /* True when a Wi-Fi backend is present at all. False here means the screens say
  * "not built yet" rather than offering a button that does nothing. */
 bool svc_net_wifi_available(void);
@@ -130,6 +135,31 @@ void svc_net_wifi_disconnect(void);
 
 /* Poll the backend. Called from the UI tick; a no-op with no backend. */
 void svc_net_poll(void);
+
+/* --- rejoining a network nobody was asked about --------------------------
+ *
+ * Called when the Wi-Fi toggle goes ON, and at no other time. Tries the saved
+ * networks that were marked for it, most recently saved first, and stops at the
+ * first one that associates.
+ *
+ * WHY THE TOGGLE AND NOT BOOT, NOT PROXIMITY, NOT A TIMER. Joining stops the
+ * aircraft receiver. The person who moves that switch is the person who accepted
+ * that cost, at the moment they accepted it, and Remote ID cannot be on at the
+ * same time — so there is no path by which this takes a receiver off the air
+ * behind somebody's back.
+ *
+ * Networks are tried in turn only while the failure is "not in range". A wrong
+ * password stops the sequence: the next network is not a better guess, and
+ * quietly moving on would leave a device joined to somewhere unexpected.
+ *
+ * Does nothing when no network is marked, when one is already connected, or
+ * when a join is in flight. Safe to call more than once. */
+void svc_net_wifi_autojoin(void);
+
+/* True while svc_net_wifi_autojoin() is still working through the list. The
+ * join screen uses it to say "connecting automatically" rather than showing a
+ * join nobody on that screen started. */
+bool svc_net_wifi_autojoining(void);
 
 /* What the Wi-Fi backend has, if anything. Used by the wired half's
  * svc_net_get() to merge the two into one answer — see svc_net_wifi.c. */

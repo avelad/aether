@@ -315,6 +315,13 @@ void link_log_to_host(bool on)
     esp_log_set_vprintf(on ? log_to_link : vprintf);
 }
 
+static bool (*s_eth_sink)(const uint8_t *frame, size_t len);
+
+void link_set_eth_sink(bool (*fn)(const uint8_t *frame, size_t len))
+{
+    s_eth_sink = fn;
+}
+
 int link_recv(uint8_t *type, uint8_t *body, size_t cap, uint32_t timeout_ms)
 {
     sdio_slave_buf_handle_t h;
@@ -340,6 +347,14 @@ int link_recv(uint8_t *type, uint8_t *body, size_t cap, uint32_t timeout_ms)
         i += rid_link_rx_block(&s_rx, data + i, len - i, &hdr, rxbody, &have);
         if (!have) continue;
         link_mark(LINK_REG_FRAMES, ++s_frames);
+
+        /* Taken here, not returned -- see link_set_eth_sink(). Every frame in
+         * the buffer reaches the radio; only one of anything else would. */
+        if (hdr.type == RID_LINK_MSG_ETH) {
+            if (s_eth_sink) s_eth_sink(rxbody, hdr.len);
+            continue;
+        }
+
         if (hdr.len > cap) {
             ESP_LOGW(TAG, "frame of %u bytes into %u", hdr.len, (unsigned)cap);
             continue;

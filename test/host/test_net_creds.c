@@ -115,9 +115,57 @@ static void test_refusals(void)
     CHECK(net_creds_at(-1) == NULL && net_creds_at(999) == NULL, "index bounds hold");
 }
 
+/* AUTOCONNECT IS A SEPARATE PROMISE FROM THE PASSWORD, and the whole of this
+ * test is about the ways it could quietly stop being one: a re-save unticking
+ * it, an old record being read as ticked, a round trip losing it. */
+static void test_autoconnect(void)
+{
+    puts("rejoining is per-network, opt-in, and survives a re-save");
+    net_creds_clear();
+
+    net_creds_put("home", "secret", "", "", 100);
+    CHECK(!net_creds_auto("home"), "a newly saved network does NOT rejoin by itself");
+
+    CHECK(net_creds_set_auto("home", true), "the box can be ticked");
+    CHECK(net_creds_auto("home"), "and it stays ticked");
+    CHECK(!net_creds_set_auto("nowhere", true), "ticking an unknown network fails");
+
+    /* The join screen re-saves on every attempt, right or wrong. */
+    net_creds_put("home", "a-different-password", "", "", 200);
+    CHECK(net_creds_auto("home"), "re-saving the password does not untick it");
+
+    net_creds_put("cafe", "beans", "", "", 300);
+    CHECK(!net_creds_auto("cafe"), "and the setting does not leak to other networks");
+
+    /* Round trip. */
+    static char text[8192];
+    CHECK(net_creds_format(text, sizeof text) > 0, "it formats");
+    int bad = 0;
+    CHECK(net_creds_parse(text, &bad) == 2 && bad == 0, "and parses back");
+    CHECK(net_creds_auto("home"), "the ticked one comes back ticked");
+    CHECK(!net_creds_auto("cafe"), "the unticked one comes back unticked");
+
+    /* A FILE WRITTEN BEFORE THIS FIELD EXISTED. Five columns, no sixth. It must
+     * read as off -- a device that upgrades and starts silently rejoining
+     * networks is the exact surprise this is designed not to be. */
+    net_creds_clear();
+    CHECK(net_creds_parse("old\t42\tpass\t\t\n", &bad) == 1, "an old record still parses");
+    CHECK(!net_creds_auto("old"), "and it does not rejoin by itself");
+
+    /* Forgetting takes the setting with it, rather than leaving it for whatever
+     * network lands in the slot next. */
+    net_creds_clear();
+    net_creds_put("home", "secret", "", "", 100);
+    net_creds_set_auto("home", true);
+    net_creds_forget("home");
+    net_creds_put("home", "secret", "", "", 400);
+    CHECK(!net_creds_auto("home"), "forgetting and re-adding starts from off");
+}
+
 int main(void)
 {
     test_put_find();
+    test_autoconnect();
     test_eviction();
     test_format();
     test_refusals();

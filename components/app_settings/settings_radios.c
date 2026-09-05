@@ -33,6 +33,7 @@
 #include "mesh_config.h"
 #include "esp_random.h"
 #include "svc_mesh.h"
+#include "app_settings.h"
 #include "esp_timer.h"
 #include "mesh_position.h"
 #include "mesh_url.h"
@@ -249,6 +250,27 @@ static void wj_tick_cb(lv_timer_t *t)
     if (j.state != last) { last = j.state; wj_rebuild(); }
 }
 
+/* WHAT THE BOX MEANS, and why it is stored the moment it moves rather than on
+ * the way out. A person who ticks it and then walks away without joining has
+ * still said what they want for next time; making it depend on a successful
+ * join would silently discard the setting exactly when the network was out of
+ * range, which is when it matters most. */
+static void wj_auto_cb(lv_event_t *e)
+{
+    const bool on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    /* An unsaved network has nowhere to keep it, so it is remembered first --
+     * with whatever has been typed so far, which is what wj_join_cb() would
+     * have saved anyway. */
+    if (net_creds_find(s_wj_ssid) == NULL) {
+        const char *pass  = s_wj_pass  ? lv_textarea_get_text(s_wj_pass)  : "";
+        const char *ident = s_wj_ident ? lv_textarea_get_text(s_wj_ident) : "";
+        const char *user  = s_wj_user  ? lv_textarea_get_text(s_wj_user)  : "";
+        net_creds_put(s_wj_ssid, pass, ident, user, (uint32_t)time(NULL));
+    }
+    net_creds_set_auto(s_wj_ssid, on);
+    net_creds_save();
+}
+
 static void wj_show_cb(lv_event_t *e)
 {
     (void)e;
@@ -295,7 +317,11 @@ static void wj_disconnect_cb(lv_event_t *e)
 static const char *wj_phase_text(net_join_state_t st)
 {
     switch (st) {
-    case NET_JOIN_SWITCHING:   return settings_d(D_WJ_SWITCHING);
+    case NET_JOIN_SWITCHING:
+        /* A rejoin looks identical to a join from here, and it is not: nobody
+         * on this screen started it. Saying so is the difference between a
+         * device that explains itself and one that appears to act on its own. */
+        return settings_d(svc_net_wifi_autojoining() ? D_WJ_AUTOJOIN : D_WJ_SWITCHING);
     case NET_JOIN_ASSOCIATING: return settings_d(D_WJ_ASSOC);
     case NET_JOIN_GETTING_IP:  return settings_d(D_WJ_DHCP);
     default:                   return settings_d(D_WJ_DONE);
@@ -312,6 +338,22 @@ static const char *wj_err_text(net_err_t e)
     case NET_ERR_COPROC:       return settings_d(D_WJ_E_COPROC);
     default:                   return settings_d(D_WJ_E_OTHER);
     }
+}
+
+/* IN THE SAME CARD AS THE PASSWORD, AND ABOVE THE BUTTON. It is part of setting
+ * the network up, not something done to it afterwards, and a switch placed
+ * under the green button reads as applying to the join that has already
+ * happened. The note goes below the button with the other notes.
+ *
+ * On both forms: an open network is still a network somebody may want rejoined,
+ * and leaving the choice off that path would make the setting depend on whether
+ * the café has a password. */
+static void wj_auto_row(lv_obj_t *card)
+{
+    lv_obj_t *row = settings_row(card, settings_d(D_WJ_AUTO));
+    lv_obj_t *sw = lv_switch_create(row);
+    if (net_creds_auto(s_wj_ssid)) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(sw, wj_auto_cb, LV_EVENT_VALUE_CHANGED, NULL);
 }
 
 static void wj_build(lv_obj_t *parent)
@@ -399,6 +441,7 @@ static void wj_build(lv_obj_t *parent)
          * screen that treats them the same is giving bad advice about the
          * traffic. */
         radio_note(parent, settings_d(s_wj_open ? D_WJ_OPENNET : D_WJ_OWE));
+        wj_auto_row(settings_card(parent));
         lv_obj_t *ob = lv_button_create(parent);
         lv_obj_set_width(ob, LV_PCT(100));
         lv_obj_set_style_bg_color(ob, lv_color_hex(0x238636), LV_PART_MAIN);
@@ -407,6 +450,7 @@ static void wj_build(lv_obj_t *parent)
         lv_obj_t *obl = lv_label_create(ob);
         lv_label_set_text(obl, settings_d(D_WJ_JOIN));
         lv_obj_center(obl);
+        radio_note(parent, settings_d(D_WJ_AUTO_NOTE));
         return;
     }
 
@@ -448,6 +492,8 @@ static void wj_build(lv_obj_t *parent)
     lv_obj_set_style_text_color(shl, lv_color_hex(0x4c8dff), LV_PART_MAIN);
     lv_obj_center(shl);
 
+    wj_auto_row(c);
+
     lv_obj_t *b = lv_button_create(parent);
     lv_obj_set_width(b, LV_PCT(100));
     lv_obj_set_style_bg_color(b, lv_color_hex(0x238636), LV_PART_MAIN);
@@ -458,6 +504,7 @@ static void wj_build(lv_obj_t *parent)
     lv_obj_center(bl);
 
     /* Said where the password is typed, not in a manual. */
+    radio_note(parent, settings_d(D_WJ_AUTO_NOTE));
     if (s_wj_cred == SCAN_CRED_ENTERPRISE) radio_note(parent, settings_d(D_WJ_ENT_NOTE));
     radio_note(parent, settings_d(D_WJ_NOSAVE));
 
@@ -503,6 +550,21 @@ static void wj_open(lv_event_t *e)
     os_view_push(&v);
 }
 
+void app_settings_open_wifi_join(const char *ssid, bool secured)
+{
+    snprintf(s_wj_ssid, sizeof s_wj_ssid, "%s", ssid ? ssid : "");
+    s_wj_cred = secured ? SCAN_CRED_PSK : SCAN_CRED_NONE;
+    s_wj_open = !secured;
+
+    net_creds_load();
+    const net_cred_t *saved = net_creds_find(s_wj_ssid);
+    snprintf(s_wj_typed, sizeof s_wj_typed, "%s", saved ? saved->password : "");
+    s_wj_ident_txt[0] = s_wj_user_txt[0] = '\0';
+
+    const os_view_t v = {.on_create = wj_create, .on_destroy = wj_destroy};
+    os_view_push(&v);
+}
+
 /* The screen a phone does not need. */
 static void wifi_warn_create(lv_obj_t *root)
 {
@@ -532,8 +594,10 @@ static void wifi_warn_open(lv_event_t *e)
 
     /* A network joined before comes back with its password already in the
      * field. Remembering the password and remembering to CONNECT are different
-     * promises — §1.2 forbids the second, because rejoining unasked would switch
-     * the aircraft receiver off by itself. */
+     * promises, and they still are: the second one is the switch on this form,
+     * off unless somebody turns it on, and it only ever acts when the Wi-Fi
+     * toggle is moved. §1.2 forbade it outright, which was right while it was
+     * all-or-nothing — rejoining unasked switches the aircraft receiver off. */
     net_creds_load();
     const net_cred_t *saved = net_creds_find(s_wj_ssid);
     if (saved != NULL) {

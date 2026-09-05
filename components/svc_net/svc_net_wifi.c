@@ -8,6 +8,7 @@
  * of a state machine is two state machines.
  */
 #include "svc_net.h"
+#include "net_creds.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -22,6 +23,13 @@
  * ========================================================================== */
 
 static const net_wifi_ops_t *s_wifi;
+
+/* The rejoin walk's state -- see "Rejoining without being asked" below. Up here
+ * with the other statics because svc_net_wifi_disconnect() has to be able to
+ * call the walk off, and it is declared before any of that. */
+static bool s_auto_walking;
+static int  s_auto_next;        /* index into net_creds, counting downwards */
+
 static net_join_t            s_join;
 static net_status_t          s_wifi_status;
 
@@ -63,16 +71,88 @@ void svc_net_wifi_join_state(net_join_t *out)
 
 void svc_net_wifi_disconnect(void)
 {
+    /* ASKED FOR BY A PERSON, so the walk stops. Without this, disconnecting
+     * from the network it had just rejoined would send it to the next one on
+     * the list, which reads as the device refusing to be disconnected. */
+    s_auto_walking = false;
     if (s_wifi != NULL && s_wifi->disconnect != NULL) s_wifi->disconnect();
     memset(&s_join, 0, sizeof s_join);
     memset(&s_wifi_status, 0, sizeof s_wifi_status);
+}
+
+/* ==========================================================================
+ * Rejoining without being asked.
+ *
+ * A LIST WALK, NOT A RETRY LOOP. The state is which saved network we are
+ * currently trying; poll() below advances it when that one turns out not to be
+ * in range, and abandons the walk for any other failure. Two networks marked
+ * for rejoining is the ordinary case -- home and work -- and neither is in
+ * range of the other, so "not found" has to mean "try the next one" rather
+ * than "give up".
+ * ========================================================================== */
+
+bool svc_net_wifi_autojoining(void) { return s_auto_walking; }
+
+/* The next saved network marked for rejoining, newest first, or -1.
+ *
+ * NEWEST FIRST BECAUSE IT IS THE ONLY HONEST ORDER. We do not record when a
+ * network was last joined, only when its password was saved, and inventing a
+ * number to sort by would be worse than "the one you set up most recently". */
+static int next_auto(int from)
+{
+    for (int i = from; i >= 0; i--) {
+        const net_cred_t *c = net_creds_at(i);
+        if (c != NULL && c->autoconnect) return i;
+    }
+    return -1;
+}
+
+static bool try_auto(int index)
+{
+    const net_cred_t *c = net_creds_at(index);
+    if (c == NULL) return false;
+    s_auto_next = index - 1;
+    return svc_net_wifi_join(c->ssid, c->password);
+}
+
+void svc_net_wifi_autojoin(void)
+{
+    if (!svc_net_wifi_available()) return;
+    if (s_auto_walking) return;
+    if (s_wifi_status.connected) return;
+    if (s_join.state == NET_JOIN_SWITCHING || s_join.state == NET_JOIN_ASSOCIATING ||
+        s_join.state == NET_JOIN_GETTING_IP)
+        return;
+
+    const int first = next_auto(net_creds_count() - 1);
+    if (first < 0) return;
+
+    s_auto_walking = true;
+    if (!try_auto(first)) s_auto_walking = false;
+}
+
+static void autojoin_poll(void)
+{
+    if (!s_auto_walking) return;
+
+    if (s_join.state == NET_JOIN_DONE) { s_auto_walking = false; return; }
+    if (s_join.state != NET_JOIN_FAILED) return;
+
+    /* ONLY "not in range" MOVES ON. A wrong password is not a reason to try
+     * somewhere else -- the next network is not a better guess at this one, and
+     * a device that walks a list until something accepts it is a device that
+     * ends up joined somewhere nobody chose. */
+    if (s_join.err != NET_ERR_NOT_FOUND) { s_auto_walking = false; return; }
+
+    const int next = next_auto(s_auto_next);
+    if (next < 0 || !try_auto(next)) s_auto_walking = false;
 }
 
 void svc_net_poll(void)
 {
     if (s_wifi == NULL || s_wifi->poll == NULL) return;
     s_wifi->poll(&s_join, &s_wifi_status);
-
+    autojoin_poll();
 }
 
 /* What the Wi-Fi backend currently has, for the wired half to merge with.

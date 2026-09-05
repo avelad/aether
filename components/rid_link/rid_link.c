@@ -134,6 +134,43 @@ bool rid_link_odid_decode(const uint8_t *in, size_t len, rid_link_odid_t *o)
     return true;
 }
 
+size_t rid_link_sta_encode(const rid_link_sta_t *st, uint8_t *out, size_t cap)
+{
+    if (st == NULL || out == NULL) return 0;
+    uint8_t n = st->ssid_len;
+    if (n > sizeof st->ssid - 1) n = (uint8_t)(sizeof st->ssid - 1);
+    if (cap < (size_t)RID_LINK_STA_HDR + n) return 0;
+
+    out[0] = st->state;
+    out[1] = st->reason;
+    memcpy(out + 2, st->mac, 6);
+    out[8] = (uint8_t)st->rssi;
+    if (n) memcpy(out + RID_LINK_STA_HDR, st->ssid, n);
+    return (size_t)RID_LINK_STA_HDR + n;
+}
+
+bool rid_link_sta_decode(const uint8_t *in, size_t len, rid_link_sta_t *st)
+{
+    if (in == NULL || st == NULL || len < RID_LINK_STA_HDR) return false;
+
+    /* The SSID is whatever is left, and 32 octets is all it may be. A record
+     * claiming more than the frame carries is refused rather than read past --
+     * the same rule as every other body here, and it matters more for this one
+     * because an SSID is 32 bytes chosen by a stranger. */
+    size_t n = len - RID_LINK_STA_HDR;
+    if (n > sizeof st->ssid - 1) return false;
+
+    memset(st, 0, sizeof *st);
+    st->state  = in[0];
+    st->reason = in[1];
+    memcpy(st->mac, in + 2, 6);
+    st->rssi   = (int8_t)in[8];
+    st->ssid_len = (uint8_t)n;
+    if (n) memcpy(st->ssid, in + RID_LINK_STA_HDR, n);
+    st->ssid[n] = '\0';
+    return true;
+}
+
 size_t rid_link_gatt_encode(const rid_link_gatt_t *g, uint8_t *out, size_t cap)
 {
     if (g == NULL || out == NULL) return 0;

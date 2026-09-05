@@ -14,6 +14,7 @@
 #include "os_notify.h"
 #include "svc_gnss.h"
 #include "svc_scan.h"
+#include "svc_net.h"
 #include "svc_trackers.h"
 #include "os_time.h"
 #include "os_ui.h"
@@ -437,6 +438,25 @@ static void gates_tick(void)
          * nothing rather than from what was overheard before you said no. */
         if (radio_now & (OS_RADIO_RID | OS_RADIO_BT | OS_RADIO_WIFI)) svc_scan_start();
         else                                                          svc_scan_stop();
+
+        /* WI-FI CAME ON, SO THE NETWORKS THAT ASKED TO BE REJOINED GET THEIR
+         * CHANCE -- here, and nowhere else in the OS.
+         *
+         * This is the one moment at which rejoining is not a surprise: joining
+         * stops the aircraft receiver, and the person who moved this switch is
+         * the person who accepted that, at the moment they accepted it. Remote
+         * ID cannot be on at the same time (os_radio_set enforces it), so there
+         * is no path by which this takes a receiver off the air behind anyone.
+         *
+         * INCLUDING THE FIRST TICK AFTER A BOOT, which is why radio_was == -1
+         * is not excluded. A device left with the toggle on comes back with the
+         * toggle on; treating that as "not switched on" would make the setting
+         * mean "until you reboot", which nobody would guess and nobody wants.
+         *
+         * svc_net does the rest -- which networks, in what order, and when to
+         * stop trying. Nothing about that belongs in a UI tick. */
+        if ((radio_now & OS_RADIO_WIFI) && !(radio_was & OS_RADIO_WIFI))
+            svc_net_wifi_autojoin();
         if (radio_was != -1) {
             /* Home only if nothing the app accepts is left: the BLE scanner
              * survives Remote ID going off as long as Bluetooth came up. */
@@ -799,6 +819,11 @@ void os_core_start(void)
 
     os_core_add_tick(gates_tick, "gates");
     os_core_add_tick(scan_tick, "scan");
+    /* THE JOIN STATE MACHINE NEEDS A CLOCK THAT IS NOT A SCREEN'S. Settings'
+     * Wi-Fi screen used to be the only caller of svc_net_poll(), so a join that
+     * outlived the screen -- which every rejoin does, and every join somebody
+     * navigates away from -- simply stopped advancing. */
+    os_core_add_tick(svc_net_poll, "net");
     lv_timer_create(status_tick, 1000, NULL);
     status_tick(NULL);
 

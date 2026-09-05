@@ -121,3 +121,114 @@ void svc_net_get(net_status_t *out)
     /* Wired wins. Only if there is no cable does the radio's address show. */
     if (!out->connected) svc_net_wifi_status(out);
 }
+
+/* ==========================================================================
+ * A Wi-Fi radio, up here, made of a clock.
+ *
+ * svc_net.h has said since the seam was cut that "the simulator fills it to
+ * drive the screens". It never did, so the whole join flow -- the phases, the
+ * failures, the auto-connect switch -- could only be looked at on the board,
+ * which is the one place a layout mistake costs a flash cycle to see.
+ *
+ * IT DOES NOT PRETEND TO HAVE JOINED ANYTHING. The address it reports is the
+ * host's own, the same one the wired half reports, because that is the only
+ * address up here that is true. What it simulates is the SEQUENCE: switching,
+ * associating, waiting for DHCP, and the four ways it ends.
+ *
+ * The failures are reachable on purpose, and by a rule somebody can remember
+ * rather than at random -- a screenshot of an error state has to be
+ * reproducible or it is not a check.
+ * ========================================================================== */
+
+#include <stdbool.h>
+#include <stdlib.h>
+
+static bool      s_wj_active;
+static int       s_wj_ticks;
+static net_err_t s_wj_fail;
+static char      s_wj_ssid[NET_SSID_MAX];
+
+/* Roughly a second per phase at the join screen's 250 ms tick, which is slow
+ * enough to photograph and fast enough not to be irritating. */
+#define PHASE_TICKS 4
+
+static bool sim_wifi_available(void) { return true; }
+
+static bool sim_wifi_begin(const char *ssid, const char *password)
+{
+    snprintf(s_wj_ssid, sizeof s_wj_ssid, "%s", ssid ? ssid : "");
+    s_wj_ticks  = 0;
+    s_wj_active = true;
+
+    /* THE RULES, so a failure can be asked for rather than waited for:
+     *
+     *   a password under 8 characters   -> rejected, as WPA2 would
+     *   an SSID containing "far"        -> out of range
+     *   an SSID containing "portal"     -> associates, no address
+     *
+     * Anything else joins. */
+    const size_t plen = password ? strlen(password) : 0;
+    if (strstr(s_wj_ssid, "far"))         s_wj_fail = NET_ERR_NOT_FOUND;
+    else if (strstr(s_wj_ssid, "portal")) s_wj_fail = NET_ERR_NO_ADDRESS;
+    else if (plen > 0 && plen < 8)        s_wj_fail = NET_ERR_BAD_PASSWORD;
+    else                                  s_wj_fail = NET_ERR_NONE;
+    return true;
+}
+
+static void sim_wifi_disconnect(void)
+{
+    s_wj_active = false;
+    s_wj_ticks  = 0;
+}
+
+static void sim_wifi_poll(net_join_t *join, net_status_t *status)
+{
+    memset(status, 0, sizeof *status);
+    if (!s_wj_active) return;
+
+    s_wj_ticks++;
+
+    /* Each failure happens at the phase it really would: a wrong key is found
+     * out during association, a missing network before it, a captive portal
+     * only after DHCP has had its chance. A screen that shows the wrong phase
+     * before an error is a screen that teaches the wrong lesson. */
+    if (s_wj_ticks < PHASE_TICKS) { join->state = NET_JOIN_SWITCHING; return; }
+
+    if (s_wj_fail == NET_ERR_NOT_FOUND && s_wj_ticks >= PHASE_TICKS + 2) {
+        join->state = NET_JOIN_FAILED; join->err = s_wj_fail; s_wj_active = false; return;
+    }
+    if (s_wj_ticks < PHASE_TICKS * 2) { join->state = NET_JOIN_ASSOCIATING; return; }
+
+    if (s_wj_fail == NET_ERR_BAD_PASSWORD) {
+        join->state = NET_JOIN_FAILED; join->err = s_wj_fail; s_wj_active = false; return;
+    }
+    if (s_wj_ticks < PHASE_TICKS * 3) { join->state = NET_JOIN_GETTING_IP; return; }
+
+    if (s_wj_fail != NET_ERR_NONE) {
+        join->state = NET_JOIN_FAILED; join->err = s_wj_fail; s_wj_active = false; return;
+    }
+
+    refresh();
+    *status = s_st;
+    status->backend = NET_BACKEND_WIFI;
+    snprintf(status->ssid, sizeof status->ssid, "%s", s_wj_ssid);
+    /* The host may genuinely be offline, and then this reports a join that got
+     * an association and no address -- which is the truth, and is exactly what
+     * that failure looks like on the board. */
+    if (!status->connected) {
+        join->state = NET_JOIN_FAILED;
+        join->err   = NET_ERR_NO_ADDRESS;
+        s_wj_active = false;
+        return;
+    }
+    join->state = NET_JOIN_DONE;
+}
+
+static const net_wifi_ops_t SIM_WIFI_OPS = {
+    .begin      = sim_wifi_begin,
+    .poll       = sim_wifi_poll,
+    .disconnect = sim_wifi_disconnect,
+    .available  = sim_wifi_available,
+};
+
+void net_hosted_install(void) { svc_net_set_wifi_ops(&SIM_WIFI_OPS); }

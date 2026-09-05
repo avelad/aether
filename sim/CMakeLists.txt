@@ -88,6 +88,10 @@ list(FILTER OS_SRC EXCLUDE REGEX "os_store/os_store\\.c$")
 # It builds and simply reports failure; Cmd-Shift-4 is right there.
 # svc_net is Ethernet on a board that is not here.
 list(FILTER SVC_SRC EXCLUDE REGEX "svc_net/svc_net\\.c$")
+# net_hosted is an esp_netif bound to the co-processor's SDIO link, which is two
+# things the host has none of. net_stub.c supplies net_hosted_install() instead,
+# filling the same seam with a clock -- see the note at the bottom of it.
+list(FILTER SVC_SRC EXCLUDE REGEX "svc_net/net_hosted\\.c$")
 # svc_vendor is four megabytes over TLS through esp_http_client, which the host
 # has no version of. vendor_stub.c stands in with the same sequence of states,
 # for the same reason coproc_stub.c does -- see the note at the top of it.

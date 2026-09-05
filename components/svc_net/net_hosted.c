@@ -1,0 +1,395 @@
+/*
+ * net_hosted — the Wi-Fi backend, when the radio is on the other chip.
+ *
+ * THE SPLIT. The co-processor associates with the access point and does nothing
+ * above layer 2; every packet it receives crosses the link as a bare 802.3
+ * frame and is handed to lwIP here. DHCP, DNS, TCP, SNTP, every socket in the
+ * OS: all of it runs on the P4, against an esp_netif whose driver is the link.
+ *
+ * That is esp-hosted's architecture and it is the only one that works on this
+ * device. The alternative -- an IP stack on the co-processor -- would mean
+ * every app that wants a socket asking another chip for one over a
+ * request/response link, and would put the tile downloader and the vendor-table
+ * fetcher on the far side of a bus from the filesystem they write to.
+ *
+ * WHY IT LOOKS LIKE ETHERNET TO esp_netif. The frames are 802.3 and the netif's
+ * job is to move them. The Wi-Fi flavour of netif exists to drive esp_wifi's
+ * own events and wants a radio in this chip to talk to; there isn't one. From
+ * lwIP's point of view this genuinely is a wired interface whose cable happens
+ * to be an SDIO bus.
+ *
+ * IT OWNS A TASK, AND THAT IS NOT OPTIONAL. Frames arrive whenever the network
+ * sends them, so somebody has to be reading the link the whole time a
+ * connection is up -- not when a screen happens to tick. It takes the link the
+ * same way Settings' update screen does (svc_scan_link_borrow) and gives it
+ * back on disconnect, which is also what hands Remote ID its radio back.
+ */
+#include "svc_net.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+
+#include "coproc.h"
+#include "esp_event.h"
+#include "esp_log.h"
+#include "esp_netif.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "svc_scan.h"
+
+static const char *TAG = "net_hosted";
+
+/* Long enough that the receiver has certainly finished a poll, short enough
+ * that a person waiting on a join does not think it hung. Settings uses the
+ * same figure for the same reason. */
+#define BORROW_MS 2000
+
+typedef enum {
+    HOSTED_OFF = 0,
+    HOSTED_JOINING,   /* the task has been asked to switch mode and associate */
+    HOSTED_RUNNING,   /* the task owns the link and is pumping it */
+    HOSTED_FAILED,
+} hosted_state_t;
+
+static esp_netif_t     *s_netif;
+static TaskHandle_t     s_task;
+static volatile bool    s_stop;
+static volatile hosted_state_t s_state;
+
+static bool             s_link_up;       /* the far side says it is associated */
+static uint8_t          s_mac[6];
+static rid_link_sta_t   s_sta;
+static bool             s_have_sta;
+static net_err_t        s_err;
+
+/* What to join, written by the UI task before the worker starts and read only
+ * by the worker. */
+static char             s_pass[NET_PASS_MAX];
+static uint8_t          s_ssid[32];
+static size_t           s_ssid_len;
+
+/* ==========================================================================
+ * The driver esp_netif drives.
+ * ========================================================================== */
+
+typedef struct {
+    esp_netif_driver_base_t base;
+} hosted_drv_t;
+
+static esp_err_t drv_transmit(void *h, void *buffer, size_t len)
+{
+    (void)h;
+    /* A REFUSAL IS A DROPPED PACKET, NOT A BROKEN INTERFACE. Returning a
+     * failure to lwIP makes it report the link as down; what has actually
+     * happened is one frame lost on a busy bus, which TCP already survives and
+     * which UDP was never promised anything about. */
+    coproc_eth_send((const uint8_t *)buffer, len);
+    return ESP_OK;
+}
+
+static void drv_free_rx(void *h, void *buffer)
+{
+    (void)h;
+    free(buffer);
+}
+
+static esp_err_t drv_attach(esp_netif_t *netif, void *args)
+{
+    hosted_drv_t *drv = args;
+    drv->base.netif = netif;
+
+    const esp_netif_driver_ifconfig_t cfg = {
+        .handle                = drv,
+        .transmit              = drv_transmit,
+        .driver_free_rx_buffer = drv_free_rx,
+    };
+    return esp_netif_set_driver_config(netif, &cfg);
+}
+
+/* ==========================================================================
+ * What arrives on the link. Both run on the worker below.
+ * ========================================================================== */
+
+static void on_eth(const uint8_t *frame, size_t len)
+{
+    if (s_netif == NULL || !s_link_up) return;
+
+    /* COPIED, BECAUSE THE FRAME DOES NOT OUTLIVE THE CALL. It is a window into
+     * the SDIO read buffer and the next read overwrites it, while lwIP keeps
+     * what it is given until the stack is done. drv_free_rx() gives it back. */
+    void *copy = malloc(len);
+    if (copy == NULL) return;              /* a dropped packet, and TCP's problem */
+    memcpy(copy, frame, len);
+    esp_netif_receive(s_netif, copy, len, copy);
+}
+
+static void on_sta(const rid_link_sta_t *st)
+{
+    s_sta = *st;
+    s_have_sta = true;
+
+    if (st->state == RID_LINK_STA_CONNECTED) {
+        if (memcmp(s_mac, st->mac, 6) != 0) {
+            memcpy(s_mac, st->mac, 6);
+            if (s_netif) esp_netif_set_mac(s_netif, s_mac);
+        }
+        if (!s_link_up) {
+            s_link_up = true;
+            /* ACTION_CONNECTED IS WHAT STARTS DHCP. Without it the interface is
+             * up and silent, which looks exactly like an access point that took
+             * the password and then ignored us. */
+            esp_netif_action_connected(s_netif, NULL, 0, NULL);
+            ESP_LOGI(TAG, "associated with %.*s; asking for an address",
+                     (int)st->ssid_len, st->ssid);
+        }
+        return;
+    }
+
+    if (s_link_up) {
+        s_link_up = false;
+        esp_netif_action_disconnected(s_netif, NULL, 0, NULL);
+    }
+}
+
+/* ==========================================================================
+ * The interface.
+ * ========================================================================== */
+
+static bool netif_up(void)
+{
+    if (s_netif != NULL) return true;
+
+    esp_netif_inherent_config_t base = ESP_NETIF_INHERENT_DEFAULT_ETH();
+    /* ITS OWN KEY, OR esp_netif REFUSES IT. The Ethernet defaults carry
+     * if_key "ETH_DEF", and the wired half has already registered one under
+     * that name on the base board -- so this returned NULL with
+     * "config or if_key is NULL or duplicate key" and the whole Wi-Fi path was
+     * dead on a board with a socket, and fine on one without. */
+    base.if_key  = "WIFI_CP";
+    base.if_desc = "coproc";
+    /* A WORSE ROUTE THAN THE CABLE, DELIBERATELY. A larger priority wins, and
+     * the wired interface costs nothing while this one costs Remote ID. With a
+     * cable in, traffic should not be going over the radio somebody had to
+     * stop an aircraft receiver for. */
+    base.route_prio = 40;
+
+    const esp_netif_config_t cfg = {
+        .base   = &base,
+        .driver = NULL,
+        .stack  = ESP_NETIF_NETSTACK_DEFAULT_ETH,
+    };
+
+    s_netif = esp_netif_new(&cfg);
+    if (s_netif == NULL) { ESP_LOGE(TAG, "esp_netif_new failed"); return false; }
+
+    static hosted_drv_t drv;
+    memset(&drv, 0, sizeof drv);
+    drv.base.post_attach = drv_attach;
+
+    if (esp_netif_attach(s_netif, &drv) != ESP_OK) {
+        ESP_LOGE(TAG, "esp_netif_attach failed");
+        esp_netif_destroy(s_netif);
+        s_netif = NULL;
+        return false;
+    }
+    esp_netif_action_start(s_netif, NULL, 0, NULL);
+    return true;
+}
+
+/* ==========================================================================
+ * The worker that owns the link for as long as Wi-Fi is up.
+ * ========================================================================== */
+
+static void hosted_task(void *arg)
+{
+    (void)arg;
+
+    if (!svc_scan_link_borrow(BORROW_MS)) {
+        ESP_LOGE(TAG, "the receiver would not let go of the link");
+        s_err = NET_ERR_COPROC;
+        s_state = HOSTED_FAILED;
+        goto done;
+    }
+
+    /* The receiver leaves the bus UP when it yields, so this is usually a
+     * no-op. It is not when Wi-Fi is the first radio switched on since boot. */
+    if (!coproc_is_up() && !coproc_start()) {
+        ESP_LOGE(TAG, "no co-processor");
+        s_err = NET_ERR_COPROC;
+        s_state = HOSTED_FAILED;
+        goto give_back;
+    }
+
+    coproc_on_eth(on_eth);
+    coproc_on_sta(on_sta);
+
+    /* THE SNIFFERS STOP HERE. This is the whole cost of Wi-Fi on this device
+     * and the warning before the password is the promise that it is temporary:
+     * svc_scan_link_return() below is what makes it so. */
+    if (!coproc_set_mode(RID_LINK_MODE_WIFI_STA, 0)) {
+        ESP_LOGE(TAG, "the co-processor would not switch to station mode");
+        s_err = NET_ERR_COPROC;
+        s_state = HOSTED_FAILED;
+        goto give_back;
+    }
+
+    if (!coproc_sta_connect(s_ssid, s_ssid_len, s_pass)) {
+        s_err = NET_ERR_COPROC;
+        s_state = HOSTED_FAILED;
+        goto give_back;
+    }
+
+    s_state = HOSTED_RUNNING;
+
+    /* AND NOW JUST READ, FOREVER. Two hundred milliseconds is the receiver's
+     * figure and it is not a latency: coproc_poll() returns the moment the far
+     * side has something, and only waits that long when it has nothing. */
+    while (!s_stop) coproc_poll(200);
+
+    coproc_sta_disconnect();
+
+give_back:
+    coproc_on_eth(NULL);
+    coproc_on_sta(NULL);
+    if (s_link_up) {
+        s_link_up = false;
+        if (s_netif) esp_netif_action_disconnected(s_netif, NULL, 0, NULL);
+    }
+    /* REMOTE ID GETS ITS RADIO BACK. svc_scan puts the co-processor into
+     * RID_SCAN itself when it takes the link again -- it is the side that knows
+     * which ears the toggles ask for -- so this only has to let go. */
+    svc_scan_link_return();
+
+done:
+    s_task = NULL;
+    vTaskDelete(NULL);
+}
+
+/* ==========================================================================
+ * The ops svc_net drives. All of these run on the UI task.
+ * ========================================================================== */
+
+static bool hosted_available(void) { return true; }
+
+static bool hosted_begin(const char *ssid, const char *password)
+{
+    if (ssid == NULL || ssid[0] == '\0') return false;
+
+    /* A TASK THAT IS STILL LEAVING IS NOT A TASK THAT IS RUNNING.
+     *
+     * Disconnecting only raises a flag; the worker notices when its poll
+     * returns, up to a poll interval later. Somebody who disconnects and
+     * immediately picks another network lands inside that window, and simply
+     * refusing made the green button do nothing at all with no explanation.
+     *
+     * Waited for here, briefly and on the UI task, because the alternative --
+     * keeping the worker alive between connections -- means holding the link
+     * and the station mode while disconnected, and that is Remote ID staying
+     * off after somebody asked for it back. A quarter of a second of a stalled
+     * frame is the cheaper of the two. */
+    for (int i = 0; s_task != NULL && i < 25; i++) vTaskDelay(pdMS_TO_TICKS(10));
+    if (s_task != NULL) return false;             /* one at a time, one radio */
+    if (!netif_up()) return false;
+
+    s_ssid_len = strnlen(ssid, sizeof s_ssid);
+    memcpy(s_ssid, ssid, s_ssid_len);
+    snprintf(s_pass, sizeof s_pass, "%s", password ? password : "");
+
+    s_stop     = false;
+    s_have_sta = false;
+    s_err      = NET_ERR_NONE;
+    s_state    = HOSTED_JOINING;
+    memset(&s_sta, 0, sizeof s_sta);
+
+    /* NOT ON THIS THREAD. Borrowing the link waits for the receiver to finish
+     * a poll and switching the co-processor's mode waits for it to answer --
+     * hundreds of milliseconds either way, and this is the LVGL task. */
+    if (xTaskCreate(hosted_task, "net_hosted", 6144, NULL, 4, &s_task) != pdPASS) {
+        s_state = HOSTED_FAILED;
+        s_err   = NET_ERR_OTHER;
+        return false;
+    }
+    return true;
+}
+
+static void hosted_disconnect(void)
+{
+    s_stop = true;
+    /* Not waited for. The task leaves within a poll interval, and the UI task
+     * may not spend that; every screen reads the state rather than assuming. */
+    s_state = HOSTED_OFF;
+    s_have_sta = false;
+}
+
+static void fill_status(net_status_t *out)
+{
+    memset(out, 0, sizeof *out);
+    if (s_netif == NULL || !s_link_up) return;
+
+    esp_netif_ip_info_t ip;
+    if (esp_netif_get_ip_info(s_netif, &ip) != ESP_OK || ip.ip.addr == 0) return;
+
+    out->connected = true;
+    out->backend   = NET_BACKEND_WIFI;
+    esp_ip4addr_ntoa(&ip.ip, out->ip, sizeof out->ip);
+    esp_ip4addr_ntoa(&ip.gw, out->gw, sizeof out->gw);
+    esp_ip4addr_ntoa(&ip.netmask, out->netmask, sizeof out->netmask);
+    snprintf(out->ssid, sizeof out->ssid, "%.*s", (int)s_sta.ssid_len, s_sta.ssid);
+}
+
+static net_err_t translate(uint8_t reason)
+{
+    switch (reason) {
+    case RID_LINK_STA_ERR_PASSWORD:  return NET_ERR_BAD_PASSWORD;
+    case RID_LINK_STA_ERR_NOT_FOUND: return NET_ERR_NOT_FOUND;
+    case RID_LINK_STA_ERR_TIMEOUT:   return NET_ERR_NO_ADDRESS;
+    default:                         return NET_ERR_OTHER;
+    }
+}
+
+static void hosted_poll(net_join_t *join, net_status_t *status)
+{
+    /* READ ONLY. Everything that can block happens on the worker; this is the
+     * UI's window onto it, called from a timer several times a second. */
+    if (s_state == HOSTED_FAILED) {
+        join->state = NET_JOIN_FAILED;
+        join->err   = s_err;
+    } else if (s_state == HOSTED_JOINING) {
+        join->state = NET_JOIN_SWITCHING;
+    } else if (s_have_sta) {
+        switch (s_sta.state) {
+        case RID_LINK_STA_ASSOCIATING:
+            join->state = NET_JOIN_ASSOCIATING;
+            break;
+        case RID_LINK_STA_CONNECTED:
+            /* Associated is not connected. The address is what the screens and
+             * every downstream service need, and between the two there is a
+             * DHCP exchange that fails on its own -- a captive portal that
+             * associates anyone and answers nothing looks exactly like this. */
+            join->state = NET_JOIN_GETTING_IP;
+            break;
+        case RID_LINK_STA_FAILED:
+            join->state = NET_JOIN_FAILED;
+            join->err   = translate(s_sta.reason);
+            break;
+        default:
+            break;
+        }
+    }
+
+    fill_status(status);
+    if (status->connected) { join->state = NET_JOIN_DONE; join->err = NET_ERR_NONE; }
+}
+
+static const net_wifi_ops_t HOSTED_OPS = {
+    .begin      = hosted_begin,
+    .poll       = hosted_poll,
+    .disconnect = hosted_disconnect,
+    .available  = hosted_available,
+};
+
+void net_hosted_install(void)
+{
+    svc_net_set_wifi_ops(&HOSTED_OPS);
+}

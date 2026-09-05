@@ -75,6 +75,18 @@ bool link_init(void);
 
 /* Blocks until a whole frame arrives or `timeout_ms` passes. Returns the body
  * length and sets `type`, or -1. */
+/* WHERE ETHERNET FRAMES GO, and why they do not come out of link_recv().
+ *
+ * link_recv() returns at most ONE frame per buffer -- it drains the rest so
+ * they are not lost with the buffer, but only the last survives the call. That
+ * has been true and harmless since the beginning, because every other message
+ * on this link arrives one per SDIO packet and is answered before the next.
+ *
+ * Ethernet is not like that. It is bulk, it is bursty, and a dropped frame is a
+ * TCP retransmission somebody watches. So they are handed over from inside the
+ * drain loop, every one of them, rather than being returned. */
+void link_set_eth_sink(bool (*fn)(const uint8_t *frame, size_t len));
+
 int  link_recv(uint8_t *type, uint8_t *body, size_t cap, uint32_t timeout_ms);
 
 bool link_send(uint8_t type, const void *body, size_t len);

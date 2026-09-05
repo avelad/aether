@@ -136,6 +136,38 @@ typedef enum {
      * from this. */
     RID_LINK_MSG_LINK_TEST = 0x05,
 
+    /* --- BOTH WAYS: one Ethernet frame, verbatim ------------------------
+     *
+     * THIS IS THE ONLY MESSAGE THAT IS NOT TELEMETRY, and the whole reason the
+     * payload was widened to 1536 bytes. The co-processor associates with the
+     * access point and does nothing above layer 2: it hands the frames it
+     * receives straight over and transmits the ones it is given. The IP stack
+     * -- DHCP, DNS, TCP, every socket in the OS -- runs on the P4.
+     *
+     * That split is esp-hosted's, and it is the only one that works here.
+     * Running lwIP on the co-processor would mean every app that wants a socket
+     * has to ask another chip for one over a request/response link, and there
+     * is no version of that which is not a second, worse socket API.
+     *
+     * The body is the 802.3 frame as it came off the air: destination, source,
+     * ethertype, payload. No header of ours, because the frame already has
+     * every field a bridge needs and rid_link already says how long it is. */
+    RID_LINK_MSG_ETH      = 0x06,
+
+    /* --- C6 -> P4: what the station is doing ----------------------------
+     *
+     * Sent whenever it changes, never on a timer. Association is the only part
+     * of joining that happens on the far chip -- the address comes from DHCP
+     * on this side -- so this reports layer 2 only, and svc_net turns it into
+     * the phases the join screen shows.
+     *
+     *   state(1)   rid_link_sta_state_t
+     *   reason(1)  the radio's own reason code on a failure, else 0
+     *   mac(6)     the station's MAC, so the P4's netif uses the right one
+     *   rssi(1)    signed, meaningful when CONNECTED
+     *   ssid       the rest of the body, no terminator */
+    RID_LINK_MSG_STA      = 0x07,
+
     /* --- either way: request/response ---------------------------------- */
     /* Reserved, unused, and deliberately allocated now. The link is one-way
      * telemetry today; GATT extraction is the known future caller and it needs
@@ -198,7 +230,67 @@ typedef enum {
      * something else -- but it is why this is bounded by the request and never
      * free-running. */
     RID_LINK_REQ_LINK_TEST    = 0x09,
+
+    /* --- join a network, and leave it ----------------------------------
+     *
+     * CONNECT takes ssid_len(1) + ssid + pass_len(1) + pass. Lengths rather
+     * than terminators because a WPA key is allowed to contain anything, and
+     * because the SSID is 32 OCTETS and not a string -- it need not be UTF-8,
+     * need not be printable, and need not be terminated.
+     *
+     * The RSP says only whether the attempt STARTED. Association takes seconds
+     * and can fail in ways only the radio knows, so what happens next arrives
+     * as RID_LINK_MSG_STA -- the same shape as the GATT walk, and for the same
+     * reason.
+     *
+     * BOTH ARE REFUSED UNLESS THE MODE IS WIFI_STA. The chip cannot sniff and
+     * associate at once (ARCHITECTURE section 8.1), and a request that quietly
+     * changed mode would take Remote ID off the air without anybody deciding
+     * to. The P4 sets the mode; this only uses it. */
+    RID_LINK_REQ_STA_CONNECT    = 0x0A,
+    RID_LINK_REQ_STA_DISCONNECT = 0x0B,
 } rid_link_req_t;
+
+/* What the station is doing. Protocol; do not renumber. */
+typedef enum {
+    RID_LINK_STA_DOWN        = 0,  /* not trying, and not connected */
+    RID_LINK_STA_ASSOCIATING = 1,
+    RID_LINK_STA_CONNECTED   = 2,  /* associated: frames now flow */
+    RID_LINK_STA_FAILED      = 3,  /* the attempt ended; `reason` says how */
+} rid_link_sta_state_t;
+
+/* THE RADIO'S OWN REASON CODES, NARROWED TO THE ONES THAT CHANGE THE ANSWER.
+ *
+ * esp_wifi reports about forty disconnect reasons and the join screen has four
+ * things it can usefully say, so the translation happens on the chip that knows
+ * the codes rather than in the UI. Anything unrecognised arrives as OTHER and
+ * the screen says so honestly. */
+typedef enum {
+    RID_LINK_STA_ERR_NONE     = 0,
+    RID_LINK_STA_ERR_PASSWORD = 1,  /* handshake refused: the key is wrong */
+    RID_LINK_STA_ERR_NOT_FOUND= 2,  /* no such network within earshot */
+    RID_LINK_STA_ERR_TIMEOUT  = 3,
+    RID_LINK_STA_ERR_OTHER    = 4,
+} rid_link_sta_err_t;
+
+#define RID_LINK_STA_HDR 9          /* state, reason, mac[6], rssi */
+
+typedef struct {
+    uint8_t state;
+    uint8_t reason;
+    uint8_t mac[6];
+    int8_t  rssi;
+    uint8_t ssid_len;
+    char    ssid[33];
+} rid_link_sta_t;
+
+size_t rid_link_sta_encode(const rid_link_sta_t *s, uint8_t *out, size_t cap);
+bool   rid_link_sta_decode(const uint8_t *in, size_t len, rid_link_sta_t *s);
+
+/* An 802.3 frame with its FCS stripped, which is what both radios hand over.
+ * Asserted against the payload so widening one without the other cannot pass
+ * silently. */
+#define RID_LINK_ETH_MAX 1514
 
 /* Status byte in an RSP. Protocol; do not renumber. */
 typedef enum {
@@ -256,6 +348,9 @@ typedef enum {
  * returning zero, which is indistinguishable from any other refusal. Chunk
  * against this. */
 #define RID_LINK_BODY_MAX     (RID_LINK_PAYLOAD_MAX - RID_LINK_HDR_LEN - 2)
+_Static_assert(RID_LINK_ETH_MAX <= RID_LINK_BODY_MAX,
+               "a full Ethernet frame must fit one rid_link body, undivided: "
+               "the P4's netif hands whole frames down and cannot reassemble");
 
 typedef struct {
     uint8_t version;

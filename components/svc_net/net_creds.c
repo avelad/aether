@@ -49,12 +49,34 @@ bool net_creds_put(const char *ssid, const char *password,
         memset(e, 0, sizeof *e);
         snprintf(e->ssid, sizeof e->ssid, "%s", ssid);
     }
+    /* NOTE THAT THE MEMSET IS INSIDE THE BRANCH, and that autoconnect depends
+     * on it being there. Re-saving a network -- which the join screen does on
+     * every attempt, right or wrong -- must not quietly untick a box somebody
+     * ticked. A password that changed is the same network, and so is its
+     * choice about rejoining. */
 
     snprintf(e->password, sizeof e->password, "%s", password ? password : "");
     snprintf(e->identity, sizeof e->identity, "%s", identity ? identity : "");
     snprintf(e->username, sizeof e->username, "%s", username ? username : "");
     e->saved_at_s = now_s;
     return true;
+}
+
+bool net_creds_set_auto(const char *ssid, bool on)
+{
+    if (ssid == NULL) return false;
+    for (int i = 0; i < s_n; i++) {
+        if (strcmp(s_e[i].ssid, ssid) != 0) continue;
+        s_e[i].autoconnect = on;
+        return true;
+    }
+    return false;
+}
+
+bool net_creds_auto(const char *ssid)
+{
+    const net_cred_t *c = net_creds_find(ssid);
+    return c != NULL && c->autoconnect;
 }
 
 bool net_creds_forget(const char *ssid)
@@ -93,7 +115,7 @@ size_t net_creds_format(char *out, size_t cap)
                      "# prerequisite and it needs a board -- see net_creds.h and\n"
                      "# ARCHITECTURE 7.8. Anyone who can read this flash can read them.\n"
                      "#\n"
-                     "# ssid\tsaved\tpassword\tidentity\tusername\n");
+                     "# ssid\tsaved\tpassword\tidentity\tusername\tauto\n");
     if (n < 0 || (size_t)n >= cap) return 0;
     size_t used = (size_t)n;
 
@@ -105,8 +127,13 @@ size_t net_creds_format(char *out, size_t cap)
         put_clean(id, sizeof id, s_e[i].identity);
         put_clean(un, sizeof un, s_e[i].username);
 
-        n = snprintf(out + used, cap - used, "%s\t%u\t%s\t%s\t%s\n",
-                     ss, (unsigned)s_e[i].saved_at_s, pw, id, un);
+        /* `auto` LAST, AND THAT IS WHAT MAKES OLD RECORDS SAFE. take() yields an
+         * empty string for a field that is not there, which reads as 0, which
+         * is off -- so a device that saved its networks before this existed
+         * keeps them and rejoins none of them. */
+        n = snprintf(out + used, cap - used, "%s\t%u\t%s\t%s\t%s\t%u\n",
+                     ss, (unsigned)s_e[i].saved_at_s, pw, id, un,
+                     s_e[i].autoconnect ? 1u : 0u);
         if (n < 0 || (size_t)n >= cap - used) return 0;   /* never a partial line */
         used += (size_t)n;
     }
@@ -155,7 +182,9 @@ int net_creds_parse(const char *text, int *bad_out)
         e.saved_at_s = (uint32_t)strtoul(fld, NULL, 10);
         q = take(q, e.password, sizeof e.password);
         q = take(q, e.identity, sizeof e.identity);
-        (void)take(q, e.username, sizeof e.username);
+        q = take(q, e.username, sizeof e.username);
+        (void)take(q, fld, sizeof fld);
+        e.autoconnect = (fld[0] == '1');
 
         s_e[s_n++] = e;
     }

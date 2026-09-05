@@ -151,6 +151,40 @@ bool coproc_status(rid_link_status_t *out);
  * half is in the status' `radios`. */
 bool coproc_set_mode(uint8_t mode, uint8_t radios);   /* rid_link_mode_t */
 
+/* --- the station, and the frames it carries ------------------------------
+ *
+ * The co-processor associates; the IP stack is here. So this half is two
+ * things: a pair of requests that say which network, and a frame pipe that
+ * carries 802.3 both ways with nothing of ours wrapped around it.
+ *
+ * MODE FIRST, ALWAYS. Both requests are refused by the far side unless it is
+ * in RID_LINK_MODE_WIFI_STA, because associating while the sniffers run would
+ * take Remote ID off the air without anybody deciding to. coproc_set_mode() is
+ * how that decision is expressed and it is not implied by these.
+ *
+ * The SSID is 32 OCTETS, not a string: it need not be text, need not be
+ * printable and need not be terminated, so it comes with a length. */
+bool coproc_sta_connect(const uint8_t *ssid, size_t ssid_len,
+                        const char *password);
+bool coproc_sta_disconnect(void);
+
+/* One frame to the air. False when the link refused it -- which is a dropped
+ * packet, not an error: the stack above retransmits and there is nothing
+ * useful to do here that it does not do better. */
+bool coproc_eth_send(const uint8_t *frame, size_t len);
+
+/* Frames and station state arrive on coproc_poll()'s thread, like everything
+ * else. `frame` does not outlive the call.
+ *
+ * They are NOT delivered through coproc_obs_cb. An observation goes into a
+ * table for a screen to draw later; a frame goes into lwIP now, from a
+ * different subsystem, and folding the two together would mean svc_scan
+ * holding a reference to the network stack in order to pass it along. */
+typedef void (*coproc_eth_cb)(const uint8_t *frame, size_t len);
+typedef void (*coproc_sta_cb)(const rid_link_sta_t *st);
+void coproc_on_eth(coproc_eth_cb cb);
+void coproc_on_sta(coproc_sta_cb cb);
+
 /* --- GATT ---------------------------------------------------------------
  *
  * Sends one RID_LINK_REQ_GATT_* and waits only for the co-processor to say it

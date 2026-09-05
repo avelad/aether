@@ -118,6 +118,10 @@ static void start_shell(void)
     os_core_start();
     os_lock_init();  /* lock now if enabled; re-locks on wake */
     svc_net_start(); /* wired Ethernet (base only; no-op elsewhere) */
+    /* And the radio half. Installing the backend does not start anything: it
+     * only tells svc_net that a Wi-Fi radio exists, so the screens offer a
+     * network list instead of saying the feature is not built. */
+    net_hosted_install();
 
     /* GNSS supervisor: idle-cheap, powers the receiver only on demand. With no
      * network there is no SNTP, so the receiver is the only clock source —

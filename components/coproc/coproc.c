@@ -371,6 +371,8 @@ bool coproc_is_up(void) { return s_up; }
 typedef enum { PUMP_ANSWERED, PUMP_DRY, PUMP_FAILED } pump_t;
 
 static coproc_obs_cb     s_on_obs;
+static coproc_eth_cb     s_on_eth;
+static coproc_sta_cb     s_on_sta;
 static rid_link_status_t s_status;
 static bool              s_have_status;
 
@@ -534,6 +536,20 @@ static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
                 continue;
             }
 
+            case RID_LINK_MSG_ETH:
+                /* Straight through. No table, no copy, no queue of our own:
+                 * the netif below takes it into lwIP and everything past that
+                 * is somebody else's buffer discipline. */
+                if (s_on_eth) s_on_eth(rxbody, hdr.len);
+                continue;
+
+            case RID_LINK_MSG_STA: {
+                if (!s_on_sta) continue;
+                rid_link_sta_t st;
+                if (rid_link_sta_decode(rxbody, hdr.len, &st)) s_on_sta(&st);
+                continue;
+            }
+
             case RID_LINK_MSG_LINK_TEST:
                 /* Filler. Counted and dropped -- see coproc_link_test(). */
                 s_test_frames++;
@@ -677,6 +693,71 @@ bool coproc_version(char *out, size_t cap)
     memcpy(out, buf, len);
     out[len] = '\0';
     return true;
+}
+
+void coproc_on_eth(coproc_eth_cb cb) { s_on_eth = cb; }
+void coproc_on_sta(coproc_sta_cb cb) { s_on_sta = cb; }
+
+bool coproc_sta_connect(const uint8_t *ssid, size_t ssid_len, const char *password)
+{
+    if (!s_up || ssid == NULL || ssid_len == 0 || ssid_len > 32) return false;
+    const size_t plen = password ? strlen(password) : 0;
+    if (plen > 64) return false;
+
+    /* ssid_len(1) + ssid + pass_len(1) + pass. Lengths rather than terminators
+     * for the same reason the far side reads them that way. */
+    uint8_t arg[1 + 32 + 1 + 64];
+    size_t n = 0;
+    arg[n++] = (uint8_t)ssid_len;
+    memcpy(arg + n, ssid, ssid_len); n += ssid_len;
+    arg[n++] = (uint8_t)plen;
+    if (plen) { memcpy(arg + n, password, plen); n += plen; }
+
+    uint8_t st = 0;
+    if (!request(RID_LINK_REQ_STA_CONNECT, arg, n, &st, NULL, NULL, 3000)) return false;
+    if (st != RID_LINK_ST_OK) {
+        ESP_LOGE(TAG, "the co-processor would not start the join (status %u)", st);
+        return false;
+    }
+    return true;
+}
+
+bool coproc_sta_disconnect(void)
+{
+    if (!s_up) return false;
+    uint8_t st = 0;
+    return request(RID_LINK_REQ_STA_DISCONNECT, NULL, 0, &st, NULL, NULL, 2000) &&
+           st == RID_LINK_ST_OK;
+}
+
+bool coproc_eth_send(const uint8_t *frame, size_t len)
+{
+    if (!s_up || frame == NULL || len == 0 || len > RID_LINK_ETH_MAX) return false;
+
+    /* ONE FRAME PER SDIO PACKET, WHICH IS A CONTRACT AND NOT AN ACCIDENT. The
+     * co-processor's link_recv() hands every RID_LINK_MSG_ETH in a buffer to
+     * the radio, so more than one here would still arrive -- but nothing else
+     * on this link survives being batched, and mixing the two rules in one
+     * sender is how that stops being true quietly.
+     *
+     * Static buffers, single writer: the same invariant request() relies on,
+     * and svc_scan_link_borrow() is what keeps it. */
+    static uint8_t *out;
+    if (!out) {
+        out = heap_caps_aligned_alloc(DMA_ALIGN, ALIGN_UP(RID_LINK_FRAME_MAX + 4),
+                                      MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (!out) return false;
+    }
+    static uint8_t scratch[RID_LINK_PAYLOAD_MAX];
+
+    const size_t n = rid_link_frame(RID_LINK_MSG_ETH, s_seq++, frame, len,
+                                    out, RID_LINK_FRAME_MAX, scratch, sizeof scratch);
+    if (n == 0) return false;
+    /* A short wait, not none and not forever: ESSL blocks until the far side
+     * has a free receive buffer, and the honest answer when it has not is to
+     * drop the frame and let the stack above retransmit. Blocking here would
+     * stall whichever task is holding the link. */
+    return essl_send_packet(s_essl, out, n, 20) == ESP_OK;
 }
 
 bool coproc_link_test(uint32_t ms, coproc_link_test_t *out)
@@ -897,12 +978,30 @@ bool coproc_set_mode(uint8_t mode, uint8_t radios)
     /* The co-processor answers a mode change with its status, so waiting for
      * one is waiting for the change to have happened -- and the mode it
      * reports is the mode it actually entered, not the one that was asked
-     * for. A radio that refused to start says so here. */
+     * for. A radio that refused to start says so here.
+     *
+     * WAIT FOR THE RIGHT STATUS, NOT FOR ANY STATUS. This took the FIRST one
+     * that arrived and checked its mode, and the co-processor also sends one
+     * every second unasked -- so a heartbeat generated a moment before the
+     * switch answered for the switch, reporting the mode it was still in.
+     *
+     * It hid for as long as the only mode change was the one at startup: the
+     * co-processor reports RID_SCAN before it has been told anything (see
+     * send_status), so a stale heartbeat happened to give the right answer.
+     * Coming BACK from RID_LINK_MODE_WIFI_STA was the first time it could not,
+     * and MEASURED it did not: svc_scan logged "the co-processor would not
+     * start listening", tore the link down and recovered by power-cycling the
+     * far chip, four seconds during which nothing was heard. */
     s_have_status = false;
-    for (int i = 0; i < 8 && !s_have_status; i++) pump(500, 200, NO_OP, NULL, NULL, NULL);
-    /* THE MODE, NOT THE EARS. A co-processor whose Wi-Fi would not start has
-     * still entered the mode, and answering false here would have the caller
-     * treat a working BLE half as a dead link. What came up is in the status'
-     * `radios`, for whoever wants to say so on a screen. */
-    return s_have_status && s_status.mode == mode;
+    for (int i = 0; i < 8; i++) {
+        pump(500, 200, NO_OP, NULL, NULL, NULL);
+        /* THE MODE, NOT THE EARS. A co-processor whose Wi-Fi would not start
+         * has still entered the mode, and answering false here would have the
+         * caller treat a working BLE half as a dead link. What came up is in
+         * the status' `radios`, for whoever wants to say so on a screen. */
+        if (s_have_status && s_status.mode == mode) return true;
+        s_have_status = false;
+    }
+    ESP_LOGW(TAG, "mode %u was asked for and never confirmed", mode);
+    return false;
 }

@@ -669,6 +669,10 @@ static void start_shell(void)
     os_powermenu_register_app();
 
     os_core_start();
+    /* The radio half of svc_net, made of a clock -- see net_stub.c. Without it
+     * every Wi-Fi screen up here says the feature is not built, which is the
+     * one state the board can never be in. */
+    net_hosted_install();
     os_lock_init();
     svc_tiles_init();
     svc_gnss_start();
@@ -1249,6 +1253,8 @@ int main(int argc, char **argv)
     bool smoke = false, audit = false, shot_wide = false, story = false;
     bool touch = false;   /* --audit-touch: the §9 check on its own */
     const char *shot_app = NULL, *shot_out = NULL, *cmp_ref = NULL;
+    const char *wifi_join_ssid = NULL;
+    bool wifi_join_open = false;
     bool lock_notes = false, lock_music = false, lock_pin = false;
     /* One ordered list of gestures: --tap and --drag are applied in the order
      * they appear on the command line. They used to be two separate phases with
@@ -1274,6 +1280,13 @@ int main(int argc, char **argv)
             shot_out = argv[i + 2];
         }
         if (!strcmp(argv[i], "--landscape")) shot_wide = true;
+        /* --wifi-join <ssid> [open] pushes Settings' join form for a network
+         * without going through the scan list, whose rows move between runs.
+         * See app_settings_open_wifi_join(). */
+        if (!strcmp(argv[i], "--wifi-join") && i + 1 < argc) {
+            wifi_join_ssid = argv[i + 1];
+            if (i + 2 < argc && !strcmp(argv[i + 2], "open")) wifi_join_open = true;
+        }
         /* The lock screen is only interesting with something ON it. Without
          * these it photographs an empty clock, which is the one state that
          * never needed checking. */
@@ -1408,6 +1421,12 @@ int main(int argc, char **argv)
         /* Enough frames for the app's own timers to have run at least once —
          * a scanner that fills its list on a 1 s tick is blank before that. */
         for (int f = 0; f < 700; f++) { sim_tick(); usleep(2000); }
+        /* After the app is up and before any tap, so the form is the thing the
+         * taps act on rather than something to be navigated to. */
+        if (wifi_join_ssid) {
+            app_settings_open_wifi_join(wifi_join_ssid, !wifi_join_open);
+            for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
+        }
         for (int t = 0; t < act_n; t++) {
             if (act[t].drag) {
                 os_ui_sim_touch(act[t].x1, act[t].y1, true);

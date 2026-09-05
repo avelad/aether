@@ -1,0 +1,271 @@
+#include "sta.h"
+#include "link.h"
+
+#include <string.h>
+
+#include "esp_log.h"
+#include "esp_wifi.h"
+#include "esp_wifi_types.h"
+#include "esp_event.h"
+#include "esp_private/wifi.h"
+
+static const char *TAG = "sta";
+
+static bool    s_running;
+static uint8_t s_state = RID_LINK_STA_DOWN;
+static uint8_t s_reason;
+static uint8_t s_mac[6];
+static int8_t  s_rssi;
+static uint8_t s_ssid[32];
+static uint8_t s_ssid_len;
+
+/* ==========================================================================
+ * Telling the P4 what happened.
+ * ========================================================================== */
+
+static void publish(void)
+{
+    rid_link_sta_t st = {
+        .state    = s_state,
+        .reason   = s_reason,
+        .rssi     = s_rssi,
+        .ssid_len = s_ssid_len,
+    };
+    memcpy(st.mac, s_mac, sizeof st.mac);
+    if (s_ssid_len) memcpy(st.ssid, s_ssid, s_ssid_len);
+
+    uint8_t body[RID_LINK_STA_HDR + 33];
+    const size_t n = rid_link_sta_encode(&st, body, sizeof body);
+    /* link_send(), not link_send_queued(): a state change dropped because the
+     * queue happened to be full leaves the P4's join screen stuck on a phase
+     * that has already ended, which is exactly the "spinner forever" the join
+     * design exists to avoid. */
+    if (n) link_send(RID_LINK_MSG_STA, body, n);
+}
+
+void sta_report(void) { publish(); }
+
+static void set_state(uint8_t state, uint8_t reason)
+{
+    if (state == s_state && reason == s_reason) return;
+    s_state  = state;
+    s_reason = reason;
+    publish();
+}
+
+/* WHY THIS TRANSLATION IS HERE AND NOT IN THE UI.
+ *
+ * esp_wifi has about forty disconnect reasons and the join screen has four
+ * things it can usefully say. Mapping them on the chip that owns the codes
+ * keeps the P4 from carrying a copy of an enum it does not otherwise need, and
+ * keeps a firmware update to the radio from silently changing what a screen
+ * means. Anything not listed is OTHER, said honestly. */
+static uint8_t translate(uint8_t reason)
+{
+    switch (reason) {
+    /* The handshake got far enough to be refused, which only happens when the
+     * key is wrong. NO_AP_FOUND is deliberately NOT here: a network out of
+     * range must never ask anyone to retype a password that was correct. */
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_MIC_FAILURE:
+    case WIFI_REASON_AUTH_FAIL:
+        return RID_LINK_STA_ERR_PASSWORD;
+
+    case WIFI_REASON_NO_AP_FOUND:
+        return RID_LINK_STA_ERR_NOT_FOUND;
+
+    case WIFI_REASON_ASSOC_EXPIRE:
+    case WIFI_REASON_AUTH_EXPIRE:
+    case WIFI_REASON_CONNECTION_FAIL:
+        return RID_LINK_STA_ERR_TIMEOUT;
+
+    default:
+        return RID_LINK_STA_ERR_OTHER;
+    }
+}
+
+/* ==========================================================================
+ * The bridge.
+ * ========================================================================== */
+
+static esp_err_t on_rx(void *buffer, uint16_t len, void *eb)
+{
+    /* THE BUFFER IS THE DRIVER'S AND MUST BE GIVEN BACK ON EVERY PATH,
+     * including the ones where the frame is thrown away. Leaking these stalls
+     * the radio a few seconds later with no message that says why. */
+    if (buffer && len && len <= RID_LINK_ETH_MAX) {
+        /* link_send_waiting(), because this is bulk. A dropped observation is
+         * one sighting out of thousands; a dropped Ethernet frame is a TCP
+         * retransmission and a visible stall. Twenty milliseconds is far longer
+         * than the host takes to drain a batch and far shorter than the stack
+         * above will wait. */
+        if (!link_send_waiting(RID_LINK_MSG_ETH, buffer, len, 20))
+            ESP_LOGD(TAG, "dropped a %u byte frame", (unsigned)len);
+    }
+    if (eb) esp_wifi_internal_free_rx_buffer(eb);
+    return ESP_OK;
+}
+
+bool sta_tx(const uint8_t *frame, size_t len)
+{
+    if (!s_running || frame == NULL || len == 0 || len > RID_LINK_ETH_MAX) return false;
+    if (s_state != RID_LINK_STA_CONNECTED) return false;
+    return esp_wifi_internal_tx(WIFI_IF_STA, (void *)frame, (uint16_t)len) == ESP_OK;
+}
+
+/* ==========================================================================
+ * Events.
+ * ========================================================================== */
+
+static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    (void)arg; (void)base;
+
+    switch (id) {
+    case WIFI_EVENT_STA_START:
+        esp_wifi_get_mac(WIFI_IF_STA, s_mac);
+        break;
+
+    case WIFI_EVENT_STA_CONNECTED: {
+        const wifi_event_sta_connected_t *e = data;
+        s_ssid_len = e->ssid_len > sizeof s_ssid ? (uint8_t)sizeof s_ssid : e->ssid_len;
+        memcpy(s_ssid, e->ssid, s_ssid_len);
+        esp_wifi_get_mac(WIFI_IF_STA, s_mac);
+
+        /* THE RECEIVE CALLBACK IS REGISTERED HERE, NOT AT START. Before the
+         * interface is associated the driver has no station netif to attach it
+         * to and answers ESP_ERR_WIFI_IF -- which the first version of this
+         * ignored, so the association came up, the P4 got an address, and not
+         * one packet ever arrived. */
+        const esp_err_t rc = esp_wifi_internal_reg_rxcb(WIFI_IF_STA, on_rx);
+        if (rc != ESP_OK) ESP_LOGE(TAG, "no receive path: %d", rc);
+
+        wifi_ap_record_t ap;
+        s_rssi = (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) ? (int8_t)ap.rssi : 0;
+        set_state(RID_LINK_STA_CONNECTED, RID_LINK_STA_ERR_NONE);
+        ESP_LOGI(TAG, "associated with %.*s", (int)s_ssid_len, (const char *)s_ssid);
+        break;
+    }
+
+    case WIFI_EVENT_STA_DISCONNECTED: {
+        const wifi_event_sta_disconnected_t *e = data;
+        esp_wifi_internal_reg_rxcb(WIFI_IF_STA, NULL);
+        /* NO AUTOMATIC RETRY ON THIS CHIP. The P4 decides whether to try again
+         * -- it is the side that knows whether a person is watching a join
+         * screen, whether the network was chosen or remembered, and whether
+         * Remote ID is waiting to have its radio back. A retry loop here would
+         * hold the radio against all three. */
+        set_state(RID_LINK_STA_FAILED, translate(e->reason));
+        ESP_LOGW(TAG, "disconnected, reason %u", (unsigned)e->reason);
+        break;
+    }
+
+    default:
+        break;
+    }
+}
+
+/* ==========================================================================
+ * Bring-up.
+ * ========================================================================== */
+
+bool sta_start(void)
+{
+    if (s_running) return true;
+
+    /* Same reason wifi_sniff_start() does this: esp_wifi posts events whether
+     * or not anyone listens, and without a loop every post fails noisily. Here
+     * we actually consume them. ESP_ERR_INVALID_STATE means it already exists. */
+    esp_event_loop_create_default();
+    esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL, NULL);
+
+    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+    esp_err_t rc = esp_wifi_init(&cfg);
+    if (rc != ESP_OK) { ESP_LOGE(TAG, "esp_wifi_init: %d", rc); return false; }
+
+    /* RAM, NOT NVS -- and here it is a correctness point rather than tidiness.
+     * With NVS storage esp_wifi remembers the last network and reconnects to it
+     * by itself the next time the station starts, which on this device would be
+     * a radio joining a network nobody asked it to join, taking Remote ID off
+     * the air on the way. The P4 keeps the credentials; this chip is told them
+     * one attempt at a time. */
+    esp_wifi_set_storage(WIFI_STORAGE_RAM);
+
+    rc = esp_wifi_set_mode(WIFI_MODE_STA);
+    if (rc != ESP_OK) { ESP_LOGE(TAG, "set_mode: %d", rc); esp_wifi_deinit(); return false; }
+
+    rc = esp_wifi_start();
+    if (rc != ESP_OK) { ESP_LOGE(TAG, "esp_wifi_start: %d", rc); esp_wifi_deinit(); return false; }
+
+    esp_wifi_get_mac(WIFI_IF_STA, s_mac);
+    s_running = true;
+    s_state = RID_LINK_STA_DOWN;
+    s_reason = RID_LINK_STA_ERR_NONE;
+    publish();
+    ESP_LOGI(TAG, "station up, %02x:%02x:%02x:%02x:%02x:%02x",
+             s_mac[0], s_mac[1], s_mac[2], s_mac[3], s_mac[4], s_mac[5]);
+    return true;
+}
+
+void sta_stop(void)
+{
+    if (!s_running) return;
+    s_running = false;
+    esp_wifi_internal_reg_rxcb(WIFI_IF_STA, NULL);
+    esp_wifi_disconnect();
+    esp_wifi_stop();
+    esp_wifi_deinit();
+    esp_event_handler_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi);
+    s_ssid_len = 0;
+    s_rssi = 0;
+    set_state(RID_LINK_STA_DOWN, RID_LINK_STA_ERR_NONE);
+}
+
+bool sta_running(void) { return s_running; }
+
+bool sta_connect(const uint8_t *ssid, size_t ssid_len,
+                 const uint8_t *pass, size_t pass_len)
+{
+    if (!s_running || ssid == NULL || ssid_len == 0 || ssid_len > 32) return false;
+    if (pass_len > 64) return false;
+
+    wifi_config_t cfg = { 0 };
+    memcpy(cfg.sta.ssid, ssid, ssid_len);
+    if (pass_len) memcpy(cfg.sta.password, pass, pass_len);
+
+    /* WPA2 AND ANYTHING BETTER. The default threshold is OPEN, which will
+     * happily associate with an unencrypted network of the same name -- an
+     * evil-twin handed the device for free. WPA3 and transition-mode networks
+     * still match, because the threshold is a floor. */
+    cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+    if (pass_len == 0) cfg.sta.threshold.authmode = WIFI_AUTH_OPEN;
+    cfg.sta.pmf_cfg.capable = true;
+
+    esp_err_t rc = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+    if (rc != ESP_OK) { ESP_LOGE(TAG, "set_config: %d", rc); return false; }
+
+    s_ssid_len = (uint8_t)ssid_len;
+    memcpy(s_ssid, ssid, ssid_len);
+    set_state(RID_LINK_STA_ASSOCIATING, RID_LINK_STA_ERR_NONE);
+
+    rc = esp_wifi_connect();
+    if (rc != ESP_OK) {
+        ESP_LOGE(TAG, "connect: %d", rc);
+        set_state(RID_LINK_STA_FAILED, RID_LINK_STA_ERR_OTHER);
+        return false;
+    }
+    return true;
+}
+
+void sta_disconnect(void)
+{
+    if (!s_running) return;
+    esp_wifi_internal_reg_rxcb(WIFI_IF_STA, NULL);
+    esp_wifi_disconnect();
+    s_ssid_len = 0;
+    s_rssi = 0;
+    /* DOWN, not FAILED: this was asked for. The join screen tells those two
+     * apart and shows an error for one of them. */
+    set_state(RID_LINK_STA_DOWN, RID_LINK_STA_ERR_NONE);
+}
