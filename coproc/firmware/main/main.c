@@ -297,6 +297,19 @@ static void handle_request(const uint8_t *body, size_t len)
         reply(op, RID_LINK_ST_OK, NULL, 0);
         break;
 
+    case RID_LINK_REQ_LINK_TEST: {
+        if (arglen != 2) { reply(op, RID_LINK_ST_BAD_STATE, NULL, 0); break; }
+        uint32_t ms = (uint32_t)arg[0] << 8 | arg[1];
+        if (ms > 5000) ms = 5000;   /* the task watchdog is five seconds */
+        /* ANSWERED BEFORE IT STARTS, because the flood is what the caller is
+         * timing and a reply that arrived after it would be part of the
+         * measurement. The P4 starts its clock when this lands. */
+        reply(op, RID_LINK_ST_OK, NULL, 0);
+        const uint32_t sent = link_flood(ms);
+        ESP_LOGI(TAG, "link test: %u frames in %u ms", (unsigned)sent, (unsigned)ms);
+        break;
+    }
+
     case RID_LINK_REQ_OTA_END:
         if (arglen != 32) { reply(op, RID_LINK_ST_BAD_STATE, NULL, 0); break; }
         reply(op, ota_end(arg), NULL, 0);

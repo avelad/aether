@@ -60,6 +60,44 @@ bool coproc_log_tail(char *out, size_t cap);
  * the co-processor has accepted the image, not after it has booted it. */
 bool coproc_update(const char *path, void (*progress)(int pct));
 
+/* --- how fast is this link, measured rather than assumed ------------------
+ *
+ * Asks the co-processor to send filler as fast as it can for `ms`
+ * milliseconds and counts what arrives. This is the only honest source of a
+ * throughput number for this bus: everything else it carries is produced by
+ * radios at their own pace, so timing it measures the radios.
+ *
+ * `wire / reads` IS THE NUMBER THAT MATTERS MOST. On this bus the transaction
+ * is the cost and the bytes inside it are nearly free, so the average size of
+ * a read is what a change to the transport actually moved.
+ *
+ * IT NEEDS THE LINK TO ITSELF -- the caller must hold it (see
+ * svc_scan_link_borrow), because a second task pumping the same bus will eat
+ * some of the frames being counted and the answer will be quietly low. */
+typedef struct {
+    uint32_t frames;    /* link-test frames decoded */
+    uint32_t payload;   /* their body bytes: what a caller would actually get */
+    uint32_t wire;      /* bytes moved over SDIO, block padding included */
+    uint32_t reads;     /* SDIO read transactions it took */
+    uint32_t polls;     /* length-register reads, including the empty ones */
+    uint32_t waits;     /* times it found nothing and waited on the interrupt */
+    uint32_t us;        /* how long the window really was */
+
+    /* WHERE THE TIME WENT, which is the only way to argue about this bus
+     * without guessing. Every one of these was a guess first and wrong. */
+    uint32_t us_avail;  /* asking how much is there */
+    uint32_t us_take;   /* the bulk read itself */
+    uint32_t us_wait;   /* clearing the interrupt and waiting on it */
+    uint32_t us_parse;  /* COBS, CRC and dispatch */
+
+    /* WHAT ARRIVED DAMAGED. A throughput number with these non-zero is not a
+     * throughput number, it is a description of a bus being pushed too hard --
+     * which is the only honest way to raise the clock. */
+    uint32_t bad_crc, bad_cobs, bad_ver, overruns;
+} coproc_link_test_t;
+
+bool coproc_link_test(uint32_t ms, coproc_link_test_t *out);
+
 /* --- what it heard ------------------------------------------------------
  *
  * Observations are delivered from coproc_poll(), on the caller's thread, so

@@ -40,7 +40,45 @@ static uint8_t s_rx_count, s_frames, s_tx_count;
 bool link_init(void)
 {
     sdio_slave_config_t cfg = {
-        .sending_mode    = SDIO_SLAVE_SEND_PACKET,
+        /* STREAM, NOT PACKET -- AND IT IS THE WHOLE SPEED OF THIS LINK.
+         *
+         * In packet mode the HAL takes ONE queued buffer per transfer
+         * (RINGBUF_GET_ONE in the HAL's send_check_new_packet) and
+         * advances the host's length register by that one packet. The host
+         * then spends a whole SDIO transaction -- command, turnaround,
+         * response, and the length register read before it -- to move at most
+         * one frame.
+         *
+         * MEASURED on this board, 20 MHz, 4-bit, C6 -> P4:
+         *
+         *      512 B per transfer -> 1.70 MB/s
+         *     1536 B per transfer -> 2.54 MB/s
+         *     4096 B per transfer -> 3.43 MB/s
+         *     8192 B per transfer -> 6.97 MB/s
+         *
+         * 4096 and 8192 take the same time as each other. The transaction is
+         * the cost; the bytes inside it are nearly free. So the size of the
+         * transfer is almost the entire story, and packet mode is what caps
+         * that size at one frame no matter how large a buffer the host holds
+         * up to it.
+         *
+         * Stream mode chains every queued buffer into one DMA transfer and
+         * publishes the batch's total length at once. The host reads it as one
+         * transfer and the COBS decoder splits the frames back out -- which is
+         * what a byte-stream decoder was always for, and why nothing above
+         * this line changes.
+         *
+         * Espressif measure the same choice on the same silicon and publish it
+         * (esp-hosted docs/sdio.md section 9.1): 33 Mbit/s in packet mode,
+         * 80 Mbit/s in stream mode, and stream is their default. It was never
+         * ours because this line asked for packet on the day it was written,
+         * for a reason it did not record.
+         *
+         * The buffer lifecycle is unchanged -- sdio_slave_send_get_finished()
+         * still hands back every queued pointer -- so the pool in
+         * link_send_queued() below is unaffected, and so is an older P4 that
+         * has not been updated yet: ESSL was already a byte-stream reader. */
+        .sending_mode    = SDIO_SLAVE_SEND_STREAM,
         .send_queue_size = SEND_QUEUE_LEN,
         .recv_buffer_size = RECV_BUF_SIZE,
         .event_cb        = NULL,
@@ -99,6 +137,11 @@ bool link_send(uint8_t type, const void *body, size_t len)
 
 bool link_send_queued(uint8_t type, const void *body, size_t len)
 {
+    return link_send_waiting(type, body, len, 0);
+}
+
+bool link_send_waiting(uint8_t type, const void *body, size_t len, uint32_t wait_ms)
+{
     /* A POOL, NOT A BUFFER.
      *
      * The queue keeps the pointer until the transfer actually happens, so one
@@ -138,7 +181,31 @@ bool link_send_queued(uint8_t type, const void *body, size_t len)
 
     void *done = NULL;
     while (s_inflight > 0 && sdio_slave_send_get_finished(&done, 0) == ESP_OK) s_inflight--;
-    if (s_inflight >= SEND_QUEUE_LEN) return false;
+
+    if (s_inflight >= SEND_QUEUE_LEN) {
+        /* THE POOL IS FULL, WHICH MEANS THE HOST HAS NOT COLLECTED YET.
+         *
+         * A caller that passes 0 is told so and drops the frame -- the
+         * backpressure an observation stream wants, where one lost sighting out
+         * of thousands beats a stall.
+         *
+         * A caller that passes a timeout waits ON THE DRIVER instead, and that
+         * distinction turned out to matter more than it looks. The first
+         * version of link_flood() polled this and slept a tick when refused,
+         * and MEASURED that capped the whole link at 1134 frames in 2000 ms:
+         * one FreeRTOS tick is 1 ms, the host drains a batch in far less, and
+         * the sender spent nearly all of the window asleep. It also meant the
+         * host never found more than about a frame and a half waiting, so the
+         * batching this transport was rebuilt around never happened -- 2301
+         * bytes per read against a design figure of 8192.
+         *
+         * Blocking here hands the slot back the instant the transfer completes,
+         * with no polling interval anywhere in the path. */
+        if (wait_ms == 0) return false;
+        if (sdio_slave_send_get_finished(&done, pdMS_TO_TICKS(wait_ms)) != ESP_OK)
+            return false;
+        s_inflight--;
+    }
 
     uint8_t *frame = s_tx[s_next];
     /* ONE SCRATCH, AND IT IS SAFE FOR THE SAME REASON s_next IS. This function
@@ -162,6 +229,29 @@ bool link_send_queued(uint8_t type, const void *body, size_t len)
      * the other end, which is the one thing a diagnostic must never do. */
     if (ok) link_mark(LINK_REG_TX_COUNT, ++s_tx_count);
     return ok;
+}
+
+uint32_t link_flood(uint32_t ms)
+{
+    /* NO ZERO BYTES, DELIBERATELY. Zero is COBS's delimiter, so a body full of
+     * them would be encoded with one overhead byte per run and would measure
+     * the encoder rather than the bus. Filler with none of them is the
+     * best case the framing can offer, which is the honest ceiling to quote. */
+    static uint8_t filler[RID_LINK_BODY_MAX];
+    if (filler[0] == 0)
+        for (size_t i = 0; i < sizeof filler; i++) filler[i] = (uint8_t)(i | 1u);
+
+    const TickType_t end = xTaskGetTickCount() + pdMS_TO_TICKS(ms);
+    uint32_t frames = 0;
+
+    /* Waits on the driver rather than on the clock -- see link_send_waiting().
+     * The wait is also what keeps the idle task, and therefore the task
+     * watchdog, alive across the window: this blocks, it does not spin. */
+    while ((int32_t)(xTaskGetTickCount() - end) < 0) {
+        if (link_send_waiting(RID_LINK_MSG_LINK_TEST, filler, sizeof filler, 20))
+            frames++;
+    }
+    return frames;
 }
 
 /* THE CHIP WITH NO CONSOLE, GIVEN ONE.
@@ -235,16 +325,20 @@ int link_recv(uint8_t *type, uint8_t *body, size_t cap, uint32_t timeout_ms)
         return -1;
     link_mark(LINK_REG_RX_COUNT, ++s_rx_count);
 
-    /* The packet is fed through rid_link a byte at a time. That looks wasteful
-     * over a packet channel, and it is what keeps this end identical to a
-     * stream one: the same decoder, the same CRC, the same counters, and no
-     * second code path to disagree with the first. */
+    /* The packet is fed through rid_link's stream decoder rather than being
+     * treated as a packet. That looks wasteful over a packet channel, and it is
+     * what keeps this end identical to a stream one: the same decoder, the same
+     * CRC, the same counters, and no second code path to disagree with the
+     * first. A block at a time rather than a byte at a time only because the
+     * calls cost more than the decoding did -- see rid_link_rx_block(). */
     static uint8_t rxbody[RID_LINK_PAYLOAD_MAX];
     rid_link_hdr_t hdr;
     int out = -1;
 
-    for (size_t i = 0; i < len; i++) {
-        if (!rid_link_rx_byte(&s_rx, data[i], &hdr, rxbody)) continue;
+    for (size_t i = 0; i < len; ) {
+        bool have = false;
+        i += rid_link_rx_block(&s_rx, data + i, len - i, &hdr, rxbody, &have);
+        if (!have) continue;
         link_mark(LINK_REG_FRAMES, ++s_frames);
         if (hdr.len > cap) {
             ESP_LOGW(TAG, "frame of %u bytes into %u", hdr.len, (unsigned)cap);

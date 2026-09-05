@@ -123,6 +123,19 @@ typedef enum {
      * model number -- see svc_gatt_seq(), which exists for exactly this. */
     RID_LINK_MSG_GATT     = 0x04,
 
+    /* --- C6 -> P4: filler, and nothing else ----------------------------
+     *
+     * The answer to "how fast is this link, really?", which until now could
+     * only be guessed at from traffic the radios happened to produce. Sent as
+     * fast as the send queue will take it for a bounded number of
+     * milliseconds, in reply to RID_LINK_REQ_LINK_TEST. The body is
+     * meaningless; only its size and arrival rate matter.
+     *
+     * esp-hosted has the same thing (their RawTP) and every throughput number
+     * in their documentation comes from it. Every number in ours should come
+     * from this. */
+    RID_LINK_MSG_LINK_TEST = 0x05,
+
     /* --- either way: request/response ---------------------------------- */
     /* Reserved, unused, and deliberately allocated now. The link is one-way
      * telemetry today; GATT extraction is the known future caller and it needs
@@ -172,6 +185,19 @@ typedef enum {
     RID_LINK_REQ_GATT_CONNECT = 0x06,
     RID_LINK_REQ_GATT_LIVE    = 0x07,
     RID_LINK_REQ_GATT_CANCEL  = 0x08,
+
+    /* --- how fast is the link ------------------------------------------
+     *
+     * + uint16 milliseconds, big-endian. The RSP says only that the flood
+     * STARTED; what it measures arrives as RID_LINK_MSG_LINK_TEST frames over
+     * the window that follows, and the caller counts them.
+     *
+     * IT MONOPOLISES THE CHIP. The co-processor spins on its send queue for the
+     * whole window, so nothing else it might have said gets out meanwhile. That
+     * is the point -- a measurement sharing the bus is a measurement of
+     * something else -- but it is why this is bounded by the request and never
+     * free-running. */
+    RID_LINK_REQ_LINK_TEST    = 0x09,
 } rid_link_req_t;
 
 /* Status byte in an RSP. Protocol; do not renumber. */
@@ -611,6 +637,26 @@ void rid_link_rx_init(rid_link_rx_t *rx);
  * arriving" from "arrived broken". */
 bool rid_link_rx_byte(rid_link_rx_t *rx, uint8_t byte,
                       rid_link_hdr_t *hdr, uint8_t *body);
+
+/* THE SAME THING, A BLOCK AT A TIME -- and the one to use on a bulk read.
+ *
+ * Consumes as much of `in` as it can and returns how many bytes that was,
+ * stopping at the end of the first frame it completes so the caller can deal
+ * with it. Sets *got when `hdr` and `body` have been filled. A caller with a
+ * whole SDIO read in hand loops:
+ *
+ *     for (size_t i = 0; i < n; ) {
+ *         bool got = false;
+ *         i += rid_link_rx_block(&rx, buf + i, n - i, &hdr, body, &got);
+ *         if (got) handle(&hdr, body);
+ *     }
+ *
+ * Byte for byte identical to feeding rid_link_rx_byte() in a loop -- both go
+ * through one delimiter routine -- and test/host asserts exactly that. It
+ * exists because the calls themselves were costing more than the decoding:
+ * see the comment on the definition. */
+size_t rid_link_rx_block(rid_link_rx_t *rx, const uint8_t *in, size_t len,
+                         rid_link_hdr_t *hdr, uint8_t *body, bool *got);
 
 #ifdef __cplusplus
 }

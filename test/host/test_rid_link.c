@@ -691,6 +691,153 @@ static void test_legacy_version(void)
     ieq((long)rx.bad_ver, 1, "and counted as a version mismatch");
 }
 
+/* THE BLOCK DECODER MUST BE THE BYTE DECODER, EXACTLY.
+ *
+ * rid_link_rx_block() exists only to avoid a call per byte; the instant it
+ * decides anything differently -- one frame more, one counter off, one byte of
+ * body -- it is a second protocol implementation and the two chips are running
+ * different ones. So this feeds identical bytes to both and compares the whole
+ * SEQUENCE of frames plus every counter, over inputs chosen to land on the
+ * edges: empty runs, runs of delimiters, a truncated frame, garbage, and a
+ * frame split across every possible block boundary.
+ */
+#define CAP_FRAMES 8
+
+typedef struct {
+    int             n;
+    rid_link_hdr_t  hdr[CAP_FRAMES];
+    uint8_t         body[CAP_FRAMES][700];
+} caught_t;
+
+static void catch_frame(caught_t *c, const rid_link_hdr_t *h, const uint8_t *b)
+{
+    if (c->n >= CAP_FRAMES) { c->n++; return; }
+    c->hdr[c->n] = *h;
+    if (h->len && h->len <= sizeof c->body[0]) memcpy(c->body[c->n], b, h->len);
+    c->n++;
+}
+
+static void feed_byte_at_a_time(const uint8_t *buf, size_t n,
+                                rid_link_rx_t *rx, caught_t *c)
+{
+    rid_link_hdr_t h;
+    static uint8_t b[RID_LINK_PAYLOAD_MAX];
+    for (size_t i = 0; i < n; i++)
+        if (rid_link_rx_byte(rx, buf[i], &h, b)) catch_frame(c, &h, b);
+}
+
+static void feed_in_blocks(const uint8_t *buf, size_t n, size_t chunk,
+                           rid_link_rx_t *rx, caught_t *c)
+{
+    rid_link_hdr_t h;
+    static uint8_t b[RID_LINK_PAYLOAD_MAX];
+    for (size_t off = 0; off < n; ) {
+        const size_t end = (off + chunk < n) ? off + chunk : n;
+        size_t i = off;
+        while (i < end) {
+            bool got = false;
+            i += rid_link_rx_block(rx, buf + i, end - i, &h, b, &got);
+            if (got) catch_frame(c, &h, b);
+        }
+        off = end;
+    }
+}
+
+static int same(const caught_t *a, const caught_t *b, const rid_link_rx_t *ra,
+                const rid_link_rx_t *rb)
+{
+    if (a->n != b->n) return 0;
+    for (int i = 0; i < a->n && i < CAP_FRAMES; i++) {
+        /* Field by field, NOT memcmp on the struct: rid_link_hdr_t has padding
+         * between its bytes and its length, the decoders write fields rather
+         * than whole structs, and so the padding is whatever each caller's
+         * stack happened to hold. Comparing it made this test fail against a
+         * decoder that was in fact byte-for-byte correct. */
+        if (a->hdr[i].version != b->hdr[i].version) return 0;
+        if (a->hdr[i].type    != b->hdr[i].type)    return 0;
+        if (a->hdr[i].seq     != b->hdr[i].seq)     return 0;
+        if (a->hdr[i].len     != b->hdr[i].len)     return 0;
+        const uint16_t len = a->hdr[i].len;
+        if (len && len <= sizeof a->body[0] &&
+            memcmp(a->body[i], b->body[i], len) != 0) return 0;
+    }
+    return ra->frames   == rb->frames   && ra->bad_crc  == rb->bad_crc &&
+           ra->bad_cobs == rb->bad_cobs && ra->bad_ver  == rb->bad_ver &&
+           ra->overruns == rb->overruns;
+}
+
+static void test_rx_block_matches_byte(void)
+{
+    puts("the block decoder and the byte decoder agree");
+
+    /* Three good frames, a run of stray delimiters, a truncated frame and some
+     * noise -- everything the state machine has a branch for. */
+    static uint8_t stream[4096];
+    size_t n = 0;
+    static uint8_t scratch[RID_LINK_PAYLOAD_MAX];
+    uint8_t body[600];
+    for (size_t i = 0; i < sizeof body; i++) body[i] = (uint8_t)(i * 7 + 1);
+
+    for (int k = 0; k < 3; k++) {
+        const size_t len = (k == 0) ? 1 : (k == 1) ? 250 : 600;
+        n += rid_link_frame(RID_LINK_MSG_LOG, (uint8_t)k, body, len,
+                            stream + n, sizeof stream - n, scratch, sizeof scratch);
+    }
+    stream[n++] = 0x00; stream[n++] = 0x00; stream[n++] = 0x00;  /* idle line */
+    stream[n++] = 0x41; stream[n++] = 0x42;                      /* truncated */
+    stream[n++] = 0x00;
+    for (int i = 0; i < 40; i++) stream[n++] = (uint8_t)(i | 1); /* noise */
+    stream[n++] = 0x00;
+
+    static caught_t ref;
+    rid_link_rx_t rxb;
+    rid_link_rx_init(&rxb);
+    memset(&ref, 0, sizeof ref);
+    feed_byte_at_a_time(stream, n, &rxb, &ref);
+    ieq(ref.n, 3, "the byte decoder finds the three good frames");
+
+    /* Every chunking, because a block decoder's bugs live on the boundaries. */
+    int worst = -1;
+    for (size_t chunk = 1; chunk <= 64; chunk++) {
+        static caught_t got;
+        rid_link_rx_t rxk;
+        rid_link_rx_init(&rxk);
+        memset(&got, 0, sizeof got);
+        feed_in_blocks(stream, n, chunk, &rxk, &got);
+        if (!same(&ref, &got, &rxb, &rxk)) { worst = (int)chunk; break; }
+    }
+    ieq(worst, -1, "identical at every block size from 1 to 64");
+
+    /* One pass with the whole stream as a single block, which is what the P4
+     * actually does with an SDIO read. */
+    {
+        static caught_t got;
+        rid_link_rx_t rxk;
+        rid_link_rx_init(&rxk);
+        memset(&got, 0, sizeof got);
+        feed_in_blocks(stream, n, n, &rxk, &got);
+        ieq(same(&ref, &got, &rxb, &rxk), 1, "and in one block, as the P4 reads it");
+    }
+
+    /* An over-long frame: the overrun path is the one the block version had to
+     * reimplement, so it gets its own case rather than riding on the above. */
+    {
+        static uint8_t over[3002];
+        for (size_t i = 0; i < 3000; i++) over[i] = (uint8_t)(i | 1);
+        over[3000] = 0x00;
+
+        static caught_t cb, ck;
+        rid_link_rx_t ob, ok;
+        rid_link_rx_init(&ob); rid_link_rx_init(&ok);
+        memset(&cb, 0, sizeof cb); memset(&ck, 0, sizeof ck);
+        feed_byte_at_a_time(over, 3001, &ob, &cb);
+        feed_in_blocks(over, 3001, 512, &ok, &ck);
+        ieq((long)ob.overruns, 1, "an over-long frame overruns the byte decoder");
+        ieq((long)ok.overruns, (long)ob.overruns, "and the block decoder alike");
+        ieq(same(&cb, &ck, &ob, &ok), 1, "with nothing else different");
+    }
+}
+
 int main(void)
 {
     test_crc();
@@ -704,6 +851,7 @@ int main(void)
     test_odid_msg();
     test_gatt_record();
     test_legacy_version();
+    test_rx_block_matches_byte();
 
     if (fails) { printf("%d FAILED\n", fails); return 1; }
     printf("rid_link: all pass\n");

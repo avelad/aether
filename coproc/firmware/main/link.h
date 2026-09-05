@@ -83,3 +83,14 @@ bool link_send(uint8_t type, const void *body, size_t len);
  * host has not asked for: a blocking send of an unsolicited frame stops this
  * chip until somebody happens to read it. */
 bool link_send_queued(uint8_t type, const void *body, size_t len);
+
+/* link_send_queued() with patience: when the pool is full, wait up to `wait_ms`
+ * ON THE DRIVER for a slot instead of refusing. For senders that would rather
+ * be slowed down than drop -- which is every bulk sender, and none of the
+ * observation ones. */
+bool link_send_waiting(uint8_t type, const void *body, size_t len, uint32_t wait_ms);
+
+/* Send filler as fast as the queue will take it for `ms` milliseconds, and
+ * answer how many frames got out. Nothing else this chip has to say gets out
+ * meanwhile -- see RID_LINK_REQ_LINK_TEST for why that is deliberate. */
+uint32_t link_flood(uint32_t ms);

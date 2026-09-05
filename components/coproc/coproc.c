@@ -29,17 +29,83 @@ static const char *TAG = "coproc";
 #define PIN_D2   16
 #define PIN_D3   17
 
-/* 20 MHz, not the 40 the host will happily negotiate. The link carries small
- * frames and an occasional firmware image; the margin is worth more than the
- * speed on a bus shared with nothing but a co-processor that has to be
- * reachable when everything else has gone wrong. */
+/* 20 MHz, not the 40 the host will happily negotiate and esp-hosted defaults
+ * to. The link carries small frames and an occasional firmware image; the
+ * margin is worth more than the speed on a bus shared with nothing but a
+ * co-processor that has to be reachable when everything else has gone wrong.
+ *
+ * AND THIS WAS TRIED AT 40 AND PUT BACK, with the link test to say why:
+ *
+ *              20 MHz                    40 MHz
+ *   payload    3.79 / 3.75 / 3.71 MB/s   3.77 / 3.73 / 3.69 MB/s
+ *   per read   3139 B                    2145 B
+ *   damaged    0 / 0 / 1 cobs            0 / 0 / 1 cobs
+ *
+ * Nothing. Doubling the clock made each transfer faster and each BATCH
+ * proportionally smaller -- the host drained the far chip sooner, so it found
+ * less waiting -- and the fixed cost per transaction ate the difference. The
+ * ceiling is not this number: it is the co-processor's framing, which produces
+ * about 4900 frames in two seconds either way.
+ *
+ * (The one damaged frame is the same on both, in the same run, and is the
+ * benchmark's own edge: the window closes mid-frame and the next one's first
+ * delimiter closes the fragment. It is not the bus.)
+ *
+ * Raise this when the far chip can fill it, and measure again -- not before. */
 #define LINK_KHZ  20000
+
+/* SLCHOST_SLC0_RX_NEW_PACKET_INT, from the co-processor's sdio_slc_host_reg.h.
+ * Named here rather than included because that header is the C6's, and this is
+ * the P4's build. */
+#define LINK_INT_NEW_PACKET  (1u << 23)
+
+/* THE SLAVE'S SIDE OF THE READ, ADDRESSED DIRECTLY.
+ *
+ * These are the same three numbers ESSL uses internally and esp-hosted spells
+ * out; they are here because the read below no longer goes through ESSL. See
+ * the comment on link_take() for why.
+ *
+ * LINK_PKT_LEN_REG  the running total of bytes the slave has published, in
+ *                   function 1's address space. It only ever counts up, and
+ *                   wraps at LINK_BYTE_MAX.
+ * LINK_CMD53_END    reads are addressed BACKWARDS from here: the address is
+ *                   the end minus the length, which is how the slave learns
+ *                   how much of its stream the host is claiming. */
+#define LINK_PKT_LEN_REG  0x060
+#define LINK_CMD53_END    0x1F800
+#define LINK_BYTE_MAX     0x100000
+#define LINK_BYTE_MASK    0x0FFFFF
 
 /* The co-processor's receive buffers are 512 bytes and a rid_link frame fits
  * one of them, asserted at its end. Sending more per packet would make it
  * reassemble. */
-/* One frame, and a frame is an Ethernet payload now. */
+/* One frame, and a frame is an Ethernet payload now. This is the P4 -> C6
+ * direction and it is a CONTRACT: it must equal RECV_BUF_SIZE in the
+ * co-processor's link.c, because ESSL counts the far side's buffers in units
+ * of it. It is not the size of anything read in the other direction -- that is
+ * READ_MAX, below, and the two are deliberately different now. */
 #define PACKET_MAX  1600
+
+/* HOW MUCH TO TAKE PER TRANSACTION, C6 -> P4. Not the size of a frame.
+ *
+ * MEASURED on this board at 20 MHz, 4-bit, reading raw blocks:
+ *
+ *      512 B per transfer -> 1.70 MB/s   (301 us of transaction)
+ *     1536 B per transfer -> 2.54 MB/s
+ *     4096 B per transfer -> 3.43 MB/s  (1193 us)
+ *     8192 B per transfer -> 6.97 MB/s  (1175 us)
+ *
+ * 4096 and 8192 take the SAME time as each other for twice the data, which
+ * says the transaction is the cost and the bytes inside it are nearly free.
+ * Eight kilobytes is where doubling stops paying for itself; past it we would
+ * be spending scarce internal DMA memory to buy very little.
+ *
+ * This only ever has more than one frame to collect because the co-processor
+ * now sends in stream mode -- SDIO_SLAVE_SEND_STREAM in its link.c. In packet
+ * mode the length register never offered more than a single frame however
+ * large a buffer was held up to it, which is why this used to be PACKET_MAX
+ * and why raising it alone would have changed nothing. */
+#define READ_MAX  8192
 
 /* Transfers are read and written by DMA, so the buffers are internal, aligned
  * and long-lived rather than stack arrays. Short packets still take the host's
@@ -58,6 +124,29 @@ static uint8_t s_seq;
  * and fail its CRC -- a fresh co-processor answering a question that arrived
  * corrupted. coproc_start() resets it. */
 static rid_link_rx_t s_rx;
+
+/* HOW MANY BYTES WE HAVE CLAIMED OF THE SLAVE'S STREAM, and the reason this
+ * file keeps its own copy: the read path below does not go through ESSL, so
+ * ESSL's rx_got_bytes no longer advances and cannot be asked. It wraps exactly
+ * where the slave's counter wraps. Reset with the receiver in coproc_start(),
+ * because a power-cycled co-processor starts counting from zero and a stale
+ * total here would make every length come out as nonsense. */
+static uint32_t s_rx_taken;
+
+/* A cache-line aligned home for register reads. sdmmc refuses a DMA transfer
+ * whose buffer or LENGTH is not a multiple of the cache line and falls back to
+ * copying through the driver's bounce buffer; four bytes can never satisfy the
+ * length half of that test, so this is read a whole line at a time and the
+ * first word taken out of it. */
+#define LINK_REG_READ 64
+static uint8_t *s_reg;
+
+/* What coproc_link_test() counts. Kept here rather than passed down because
+ * the counting happens in two different places -- the wire figures in
+ * link_take(), the frame figures in pump()'s dispatch -- and threading a
+ * context through both for a diagnostic would cost more than it is worth. */
+static uint32_t s_test_frames, s_test_payload, s_wire_bytes, s_wire_reads;
+static uint32_t s_polls, s_waits, s_us_avail, s_us_take, s_us_wait, s_us_parse;
 
 static bool bus_up(void)
 {
@@ -98,10 +187,104 @@ static bool bus_up(void)
         return false;
     }
 
+    if (!s_reg) {
+        s_reg = heap_caps_aligned_alloc(DMA_ALIGN, LINK_REG_READ,
+                                        MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (!s_reg) return false;
+    }
+
     const essl_sdio_config_t cfg = { .card = &s_card, .recv_buffer_size = PACKET_MAX };
     if (essl_sdio_init_dev(&s_essl, &cfg) != ESP_OK) return false;
     if (essl_init(s_essl, 1000) != ESP_OK) return false;
-    return essl_wait_for_ready(s_essl, 5000) == ESP_OK;
+    if (essl_wait_for_ready(s_essl, 5000) != ESP_OK) return false;
+
+    /* LET THE FAR CHIP KNOCK, INSTEAD OF ASKING IT EVERY 20 ms.
+     *
+     * SDIO has an interrupt line -- DAT1, which this slot already wires -- and
+     * the slave drives it when it publishes a packet. Two things have to be
+     * true for that to reach us, and neither is on by default:
+     *
+     *   sdmmc_io_enable_int()  reconfigures D1 as INPUT_OUTPUT so the host can
+     *                          read its level; without it sdmmc_io_wait_int()
+     *                          answers ESP_ERR_NOT_SUPPORTED.
+     *   essl_set_intr_ena()    writes the slave's own enable mask at 0xDC.
+     *                          Un-set, the status bit is raised inside the C6
+     *                          and never pulls the line.
+     *
+     * Bit 23 is SLCHOST_SLC0_RX_NEW_PACKET_INT -- "the slave has published
+     * something" -- confirmed in the C6's own sdio_slc_host_reg.h and the same
+     * bit esp-hosted waits on.
+     *
+     * NEITHER FAILURE IS FATAL, DELIBERATELY. If this does not take, pump()
+     * falls back to what it always did: its wait has a timeout, so the worst
+     * case is the old polling interval rather than a link that never wakes. */
+    if (sdmmc_io_enable_int(&s_card) != ESP_OK)
+        ESP_LOGW(TAG, "no SDIO interrupt line; falling back to polling");
+    else if (essl_set_intr_ena(s_essl, LINK_INT_NEW_PACKET, 200) != ESP_OK)
+        ESP_LOGW(TAG, "the co-processor would not enable its interrupt; polling");
+
+    return true;
+}
+
+/* --- the read path, off ESSL ---------------------------------------------
+ *
+ * ESSL IS STILL THE SEND PATH AND STILL OWNS THE REGISTERS. Only the bulk read
+ * moved, and it moved for one reason that its API cannot express: a read whose
+ * length is not a multiple of 512 costs TWO SDIO transactions, a block-mode one
+ * for the whole blocks and a byte-mode one for the tail --
+ *
+ *     int block_n = len_remain / block_size;
+ *     if (block_n != 0) ... sdmmc_io_read_blocks(...)
+ *     else              ... sdmmc_io_read_bytes(...)
+ *
+ * -- and a COBS-framed stream almost never lands on a 512-byte boundary. The
+ * transaction is the cost on this bus, not the bytes inside it, so that tail
+ * is close to half a transfer for a handful of bytes.
+ *
+ * The fix is the one esp-hosted uses (H_SDIO_RX_BLOCK_ONLY_XFER): ask for the
+ * length rounded UP to a whole number of blocks. The slave pads what it does
+ * not have with zeros, and zeros are what COBS uses as its frame delimiter, so
+ * the padding is not merely harmless here -- the decoder was already built to
+ * step over it.
+ *
+ * That cannot be done through essl_get_packet(), which refuses to read more
+ * than the slave says is available, and it cannot be done behind ESSL's back
+ * either: essl_sdio_get_packet() adds whatever it read to its own byte
+ * counter, so a padded read would desynchronise the count and every length
+ * after it. THIS WAS MEASURED THE HARD WAY EARLIER IN THIS INVESTIGATION -- a
+ * probe that read raw blocks beside ESSL left the next ESSL pass reading
+ * windows of zeros, 1999 CRC failures and not one frame. So the counter moves
+ * here, and ESSL's copy of it is simply no longer consulted. */
+static bool link_avail(uint32_t *out)
+{
+    if (sdmmc_io_read_bytes(&s_card, 1, LINK_PKT_LEN_REG, s_reg, LINK_REG_READ) != ESP_OK)
+        return false;
+
+    uint32_t total;
+    memcpy(&total, s_reg, sizeof total);
+    total &= LINK_BYTE_MASK;
+
+    /* Both counters wrap, and the slave's may have wrapped since ours did, so
+     * the difference is taken modulo the wrap rather than subtracted. */
+    *out = (total + LINK_BYTE_MAX - s_rx_taken) % LINK_BYTE_MAX;
+    return true;
+}
+
+static bool link_take(uint8_t *buf, uint32_t len)
+{
+    /* Rounded up, never down: the address carries the REAL length -- that is
+     * how the slave knows how much of its stream we are claiming -- while the
+     * transfer carries the padded one. Claiming the padding would advance the
+     * far side past data it never sent. */
+    const uint32_t blocks = (len + 511u) & ~511u;
+
+    if (sdmmc_io_read_blocks(&s_card, 1, LINK_CMD53_END - len, buf, blocks) != ESP_OK)
+        return false;
+
+    s_rx_taken = (s_rx_taken + len) % LINK_BYTE_MAX;
+    s_wire_bytes += blocks;   /* what the bus really moved, padding and all */
+    s_wire_reads++;
+    return true;
 }
 
 bool coproc_start(void)
@@ -118,6 +301,7 @@ bool coproc_start(void)
     vTaskDelay(pdMS_TO_TICKS(1500));      /* its own boot, before the bus */
 
     rid_link_rx_init(&s_rx);
+    s_rx_taken = 0;                       /* the far chip just started counting */
     if (!bus_up()) { coproc_stop(); return false; }
     s_up = true;
     ESP_LOGI(TAG, "link up");
@@ -173,9 +357,15 @@ bool coproc_is_up(void) { return s_up; }
  * `op` is the request being waited for, or NO_OP when nothing is. */
 #define NO_OP 0xFF
 
-/* How long to sleep when the link is quiet. Fifty reads a second is far
- * more than the co-processor produces and costs nothing measurable; the
- * old code did the same read tens of thousands of times a second. */
+/* HOW LONG TO WAIT WHEN THE LINK IS QUIET -- now a ceiling, not an interval.
+ *
+ * This used to be a flat sleep between polls, so a frame that arrived just
+ * after one poll waited the whole 20 ms for the next. Since bus_up() enables
+ * the slave's new-packet interrupt, the wait ends the moment the far chip has
+ * something, and this is only what bounds it if that interrupt never comes --
+ * a co-processor that refused the enable, or a host that has no line to watch.
+ * Then the behaviour is exactly what it was before, which is why this is still
+ * twenty and not two hundred. */
 #define POLL_IDLE_MS 20
 
 typedef enum { PUMP_ANSWERED, PUMP_DRY, PUMP_FAILED } pump_t;
@@ -199,7 +389,7 @@ static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
     const int64_t deadline = esp_timer_get_time() + (int64_t)budget_ms * 1000;
     static uint8_t *pkt;
     if (!pkt) {
-        pkt = heap_caps_aligned_alloc(DMA_ALIGN, ALIGN_UP(PACKET_MAX),
+        pkt = heap_caps_aligned_alloc(DMA_ALIGN, ALIGN_UP(READ_MAX),
                                       MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
         if (!pkt) return PUMP_FAILED;
     }
@@ -209,42 +399,92 @@ static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
 
     for (;;) {
         if (esp_timer_get_time() > deadline) break;
-        size_t got = 0;
-        /* ZERO, NOT wait_ms. ESSL SPINS.
+
+        /* ASK HOW MUCH IS THERE, THEN TAKE ALL OF IT IN ONE TRANSACTION.
          *
-         * essl_get_packet() with a timeout looks like it blocks and does not:
-         * its wait is
+         * This used to be one essl_get_packet() asking for a whole buffer, and
+         * that shape cost two transactions it did not need to. It re-read the
+         * length register on every call, because ESSL does that whenever its
+         * cached count is short of the size asked for and a whole buffer always
+         * is; and it then split the read in two whenever the length was not a
+         * multiple of 512, which for a COBS stream is nearly always.
+         *
+         * MEASURED, C6 -> P4 at 20 MHz: reading raw 1536-byte blocks ran at
+         * 2.54 MB/s and the same 1536 bytes through ESSL at 1.27 MB/s. Exactly
+         * half, which is what one extra transaction costs when the transaction
+         * is the expense and the bytes are nearly free.
+         *
+         * Now the length is asked for once and the answer is taken whole, in a
+         * single block-mode read -- see link_avail() and link_take().
+         *
+         * AND NOTHING BLOCKS ON ESSL. Its timeout is a spin:
          *
          *     do { err = update_rx_data_size(args, wait_remain_ms); ...
          *     } while (wait_remain_ms > 0);
          *
-         * and essl_sdio_update_rx_data_size() ignores that argument entirely --
-         * it reads one length register over SDIO and returns. So asking it to
-         * wait 200 ms is asking it to hammer the bus with register reads for
-         * 200 ms, and that is what the receiver did every time the far chip had
-         * nothing to say.
-         *
-         * MEASURED: coproc_link at 74% of a core with the device sitting idle,
-         * at the same priority as LVGL, which is why the whole interface felt
-         * heavier than it used to. Asking once and sleeping brings it to noise.
-         *
-         * ESP_ERR_NOT_FINISHED means there is MORE waiting, not that something
-         * went wrong -- and the bytes it did read are already in the buffer.
-         * Treating it as a failure threw away a packet and reported a dead
-         * link; it is the normal case whenever a burst arrives. */
-        const esp_err_t rc = essl_get_packet(s_essl, pkt, PACKET_MAX, &got, 0);
-        if (rc != ESP_OK && rc != ESP_ERR_NOT_FINISHED) {
-            if (op == NO_OP && rc != ESP_ERR_NOT_FOUND) return PUMP_DRY;
-            if (rc != ESP_ERR_NOT_FOUND) return PUMP_FAILED;
-            /* Nothing there yet. Sleep rather than ask again immediately: a
-             * tick of latency is nothing to a scanner, and it is the whole
-             * difference between a core spent and a core free. */
-            vTaskDelay(pdMS_TO_TICKS(POLL_IDLE_MS));
+         * and update_rx_data_size() ignores the argument entirely. Asking it to
+         * wait 200 ms was asking it to hammer the bus with register reads for
+         * 200 ms -- MEASURED at 74% of a core with the device idle, at LVGL's
+         * priority, which is why the interface used to feel heavier than it
+         * should. The waiting is done below, on the interrupt. */
+        uint32_t avail = 0;
+        const int64_t t_a = esp_timer_get_time();
+        const bool ok_avail = link_avail(&avail);
+        s_us_avail += (uint32_t)(esp_timer_get_time() - t_a);
+        s_polls++;
+        if (!ok_avail) {
+            if (op == NO_OP) return PUMP_DRY;
+            return PUMP_FAILED;
+        }
+
+        if (avail == 0) {
+            /* NOTHING YET -- SO WAIT TO BE TOLD, not on a timer.
+             *
+             * The interrupt is level-held: the slave pulls DAT1 low and leaves
+             * it there until the status bit is cleared, so clearing is what
+             * arms the next wait. Skip it and sdmmc_io_wait_int() sees a line
+             * that is already low and returns instantly, forever -- the busy
+             * spin this whole path exists to avoid.
+             *
+             * Clearing before waiting rather than after leaves one narrow race:
+             * a packet published between the length read above and this clear
+             * raises a bit we then wipe, and is not seen until the wait times
+             * out. That is bounded by POLL_IDLE_MS -- exactly the latency this
+             * code had unconditionally before -- so the rare case is the old
+             * behaviour rather than a stall. */
+            const int64_t t_w = esp_timer_get_time();
+            essl_clear_intr(s_essl, LINK_INT_NEW_PACKET, 0);
+            essl_wait_int(s_essl, POLL_IDLE_MS);
+            s_us_wait += (uint32_t)(esp_timer_get_time() - t_w);
+            s_waits++;
             continue;
         }
 
-        for (size_t i = 0; i < got; i++) {
-            if (!rid_link_rx_byte(&s_rx, pkt[i], &hdr, rxbody)) continue;
+        /* More than a bufferful is not a problem and not an error: what is
+         * left stays in the slave's stream and the next pass round this loop
+         * claims it. READ_MAX is a whole number of blocks, so the rounding
+         * inside link_take() can never overrun the buffer. */
+        if (avail > READ_MAX) avail = READ_MAX;
+
+        const size_t got = avail;
+        const int64_t t_t = esp_timer_get_time();
+        const bool ok_take = link_take(pkt, avail);
+        s_us_take += (uint32_t)(esp_timer_get_time() - t_t);
+        if (!ok_take) {
+            if (op == NO_OP) return PUMP_DRY;
+            return PUMP_FAILED;
+        }
+        const int64_t t_p = esp_timer_get_time();
+
+        /* A BLOCK AT A TIME. This fed rid_link_rx_byte() one byte per call, and
+         * with 6 KB arriving per read that was six thousand cross-module calls
+         * to append single bytes -- MEASURED at 216 us of the 267 us it took to
+         * parse a frame, against 50 us for the COBS and CRC passes that are the
+         * actual work. Identical decoding; test/host asserts that directly. */
+        for (size_t i = 0; i < got; ) {
+            bool have = false;
+            i += rid_link_rx_block(&s_rx, pkt + i, got - i, &hdr, rxbody, &have);
+            if (!have) continue;
 
             switch (hdr.type) {
             case RID_LINK_MSG_STATUS:
@@ -294,6 +534,12 @@ static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
                 continue;
             }
 
+            case RID_LINK_MSG_LINK_TEST:
+                /* Filler. Counted and dropped -- see coproc_link_test(). */
+                s_test_frames++;
+                s_test_payload += hdr.len;
+                continue;
+
             case RID_LINK_MSG_RSP:
                 if (op == NO_OP || hdr.len < 2) continue;
                 if (rxbody[0] != op) continue;      /* an answer to something else */
@@ -310,6 +556,7 @@ static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
                 continue;
             }
         }
+        s_us_parse += (uint32_t)(esp_timer_get_time() - t_p);
     }
     if (op != NO_OP)
         ESP_LOGW(TAG, "no reply to request 0x%02x in %ums", op, (unsigned)budget_ms);
@@ -370,12 +617,6 @@ static bool request(uint8_t op, const void *arg, size_t arglen,
      * link came up, the version query timed out, and both were the same
      * unread frame. */
 
-    static uint8_t *pkt;
-    if (!pkt) {
-        pkt = heap_caps_aligned_alloc(DMA_ALIGN, ALIGN_UP(PACKET_MAX),
-                                      MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-        if (!pkt) return false;
-    }
     return pump(wait_ms, wait_ms, op, status, out, outlen) == PUMP_ANSWERED;
 }
 
@@ -435,6 +676,82 @@ bool coproc_version(char *out, size_t cap)
     if (len >= cap) len = cap - 1;
     memcpy(out, buf, len);
     out[len] = '\0';
+    return true;
+}
+
+bool coproc_link_test(uint32_t ms, coproc_link_test_t *out)
+{
+    if (!s_up || !out || ms == 0) return false;
+    if (ms > 5000) ms = 5000;      /* the far chip clamps here too */
+
+    const uint8_t arg[2] = { (uint8_t)(ms >> 8), (uint8_t)ms };
+    uint8_t st = 0;
+    if (!request(RID_LINK_REQ_LINK_TEST, arg, sizeof arg, &st, NULL, NULL, 2000))
+        return false;
+    if (st != RID_LINK_ST_OK) {
+        /* An older co-processor answers nothing at all to an opcode it does not
+         * know, so this is the reply of one that knows and refused. */
+        ESP_LOGE(TAG, "the co-processor refused the link test (status %u)", st);
+        return false;
+    }
+
+    /* ZEROED AFTER THE REQUEST, NOT BEFORE. Sending it and waiting for the
+     * answer is itself traffic, and counting that would flatter the result. */
+    s_test_frames = s_test_payload = s_wire_bytes = s_wire_reads = 0;
+    s_polls = s_waits = s_us_avail = s_us_take = s_us_wait = s_us_parse = 0;
+    /* Snapshotted, not zeroed: the receiver's counters belong to the link, not
+     * to this measurement, and resetting them would erase evidence of damage
+     * that happened before anyone thought to look. */
+    const uint32_t crc0 = s_rx.bad_crc, cobs0 = s_rx.bad_cobs;
+    const uint32_t ver0 = s_rx.bad_ver, over0 = s_rx.overruns;
+    const int64_t t0 = esp_timer_get_time();
+
+    /* The far side is now spinning on its send queue for `ms`; read for the
+     * same window. NO_OP means "dispatch whatever turns up", which is what the
+     * counters above hang off. */
+    pump(ms, ms, NO_OP, NULL, NULL, NULL);
+
+    out->us      = (uint32_t)(esp_timer_get_time() - t0);
+    out->frames  = s_test_frames;
+    out->payload = s_test_payload;
+    out->wire    = s_wire_bytes;
+    out->reads   = s_wire_reads;
+    out->polls   = s_polls;
+    out->waits   = s_waits;
+    out->us_avail = s_us_avail;
+    out->us_take  = s_us_take;
+    out->us_wait  = s_us_wait;
+    out->us_parse = s_us_parse;
+    out->bad_crc  = s_rx.bad_crc  - crc0;
+    out->bad_cobs = s_rx.bad_cobs - cobs0;
+    out->bad_ver  = s_rx.bad_ver  - ver0;
+    out->overruns = s_rx.overruns - over0;
+
+    ESP_LOGI(TAG, "link test: %u frames, %u B payload, %u B on the wire in "
+                  "%u reads over %u ms",
+             (unsigned)out->frames, (unsigned)out->payload, (unsigned)out->wire,
+             (unsigned)out->reads, (unsigned)(out->us / 1000));
+    if (out->us) {
+        ESP_LOGI(TAG, "link test: %.2f MB/s payload, %.2f MB/s on the wire, "
+                      "%u bytes per read",
+                 (double)out->payload / out->us,
+                 (double)out->wire / out->us,
+                 (unsigned)(out->reads ? out->wire / out->reads : 0));
+        ESP_LOGI(TAG, "link test: %u polls (%u empty), avail %uus/call, "
+                      "take %uus/call, wait %uus/call, parse %uus/call",
+                 (unsigned)out->polls, (unsigned)out->waits,
+                 (unsigned)(out->polls ? out->us_avail / out->polls : 0),
+                 (unsigned)(out->reads ? out->us_take  / out->reads : 0),
+                 (unsigned)(out->waits ? out->us_wait  / out->waits : 0),
+                 (unsigned)(out->reads ? out->us_parse / out->reads : 0));
+        ESP_LOGI(TAG, "link test: of %ums -> avail %ums, take %ums, wait %ums, parse %ums",
+                 (unsigned)(out->us / 1000), (unsigned)(out->us_avail / 1000),
+                 (unsigned)(out->us_take / 1000), (unsigned)(out->us_wait / 1000),
+                 (unsigned)(out->us_parse / 1000));
+        ESP_LOGI(TAG, "link test: damaged — crc %u, cobs %u, version %u, overrun %u",
+                 (unsigned)out->bad_crc, (unsigned)out->bad_cobs,
+                 (unsigned)out->bad_ver, (unsigned)out->overruns);
+    }
     return true;
 }
 
