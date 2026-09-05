@@ -345,6 +345,15 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 14, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
+    /* os_core hands out NON-scrollable roots -- make_view_root() removes the
+     * flag -- so a screen that lays itself out on one directly simply loses
+     * whatever does not fit. This one grew a join button and a warning under
+     * it, and in landscape there are 568 pixels of height for all of it.
+     *
+     * The very same two lines are in settings_detail_root(), under the very
+     * same note. Two screens have now hit it; the third will too. */
+    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(root, LV_DIR_VER);
 
     kind_t k = classify(s_payload);
 
