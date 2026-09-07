@@ -216,6 +216,17 @@ void svc_net_poll(void);
  * when a join is in flight. Safe to call more than once. */
 void svc_net_wifi_autojoin(void);
 
+/* Ask the radio to survey the air. Only means anything while ASSOCIATED: the
+ * co-processor runs one radio, so joining a network stops the promiscuous
+ * survey that fills the network list, and a station scan is the only way to
+ * keep listing what else is around. Results arrive through the ordinary
+ * observation path and land in svc_scan's tables.
+ *
+ * Cheap to call and safe to call often -- it is ignored while one is already
+ * running -- but it does take the radio off its working channel for a moment,
+ * so ask when somebody is looking at a list, not on a timer nobody asked for. */
+void svc_net_wifi_scan(void);
+
 /* True while svc_net_wifi_autojoin() is still working through the list. The
  * join screen uses it to say "connecting automatically" rather than showing a
  * join nobody on that screen started. */

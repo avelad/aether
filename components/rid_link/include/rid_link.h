@@ -265,6 +265,19 @@ typedef enum {
      * signal strength -- which moves while somebody stands still, and is the
      * only field here that does. */
     RID_LINK_REQ_STA_STATUS     = 0x0C,
+
+    /* "What else is in earshot?" -- asked while ASSOCIATED, which is the only
+     * time it is needed and the only time the sniffer cannot answer.
+     *
+     * The co-processor runs one radio: as a station it cannot go promiscuous,
+     * so the survey that fills the network list stops the moment somebody
+     * joins a network. A phone solves this with a station scan -- a brief
+     * excursion off the working channel and back -- and so does this.
+     *
+     * The results come back as RID_LINK_MSG_WIFI_OBS, the same record the
+     * sniffer emits, so they land in the same table through the same path and
+     * no screen has to know which produced them. */
+    RID_LINK_REQ_STA_SCAN       = 0x0D,
 } rid_link_req_t;
 
 /* What the station is doing. Protocol; do not renumber. */

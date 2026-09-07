@@ -2,6 +2,7 @@
 #include "link.h"
 
 #include <string.h>
+#include <stdlib.h>
 
 #include "esp_log.h"
 #include "esp_wifi.h"
@@ -20,6 +21,7 @@ static uint8_t s_phy;
 static uint8_t s_channel;
 static uint8_t s_ssid[32];
 static uint8_t s_ssid_len;
+static bool    s_scanning;
 
 
 /* ==========================================================================
@@ -158,6 +160,85 @@ bool sta_tx(const uint8_t *frame, size_t len)
 }
 
 /* ==========================================================================
+ * Surveying while associated.
+ *
+ * THE SNIFFER CANNOT DO THIS AND A STATION CAN. One radio: promiscuous capture
+ * and an association are exclusive, so the moment somebody joins a network the
+ * survey that fills the P4's network list stops dead and the list empties.
+ * esp_wifi's own scan is the way out -- it steps off the working channel, listens,
+ * and comes back, which is what every phone does behind its Wi-Fi screen.
+ *
+ * The results are emitted as RID_LINK_MSG_WIFI_OBS, byte for byte the record
+ * the sniffer sends, so they land in the same table by the same path and no
+ * screen has to know which of the two produced them.
+ * ========================================================================== */
+
+static uint8_t auth_of(wifi_auth_mode_t a)
+{
+    /* esp_wifi's modes to the link's. Only the ones a station scan can report;
+     * anything else is WPA2, which is the safe thing to say about a network we
+     * are about to ask for a password for. */
+    switch (a) {
+    case WIFI_AUTH_OPEN:            return RID_LINK_AUTH_OPEN;
+    case WIFI_AUTH_WEP:             return RID_LINK_AUTH_WEP;
+    case WIFI_AUTH_WPA_PSK:         return RID_LINK_AUTH_WPA_PSK;
+    case WIFI_AUTH_WPA2_PSK:        return RID_LINK_AUTH_WPA2_PSK;
+    case WIFI_AUTH_WPA_WPA2_PSK:    return RID_LINK_AUTH_WPA_WPA2_PSK;
+    case WIFI_AUTH_WPA3_PSK:        return RID_LINK_AUTH_WPA3_PSK;
+    case WIFI_AUTH_WPA2_WPA3_PSK:   return RID_LINK_AUTH_WPA2_WPA3_PSK;
+    case WIFI_AUTH_ENTERPRISE:      return RID_LINK_AUTH_ENTERPRISE;
+    case WIFI_AUTH_WAPI_PSK:        return RID_LINK_AUTH_WAPI_PSK;
+    case WIFI_AUTH_OWE:             return RID_LINK_AUTH_OWE;
+    default:                        return RID_LINK_AUTH_WPA2_PSK;
+    }
+}
+
+static void scan_publish(void)
+{
+    uint16_t n = 0;
+    if (esp_wifi_scan_get_ap_num(&n) != ESP_OK || n == 0) return;
+    if (n > 24) n = 24;          /* a screen shows a dozen; the rest is noise */
+
+    wifi_ap_record_t *aps = calloc(n, sizeof *aps);
+    if (aps == NULL) { esp_wifi_clear_ap_list(); return; }
+    if (esp_wifi_scan_get_ap_records(&n, aps) != ESP_OK) { free(aps); return; }
+
+    for (uint16_t i = 0; i < n; i++) {
+        const wifi_ap_record_t *a = &aps[i];
+        rid_link_wifi_obs_t w = {
+            .rssi     = (int8_t)a->rssi,
+            .channel  = a->primary,
+            .band     = (a->primary > 14) ? RID_LINK_BAND_5G : RID_LINK_BAND_2G4,
+            .auth     = auth_of(a->authmode),
+            .ssid_len = (uint8_t)strnlen((const char *)a->ssid, sizeof a->ssid),
+        };
+        memcpy(w.bssid, a->bssid, 6);
+        if (w.ssid_len) memcpy(w.ssid, a->ssid, w.ssid_len);
+        w.hidden = (w.ssid_len == 0);
+
+        uint8_t body[RID_LINK_WIFI_OBS_HDR + RID_LINK_SSID_MAX + 8];
+        const size_t bn = rid_link_wifi_obs_encode(&w, body, sizeof body);
+        /* Queued, not insisted on: a survey result is one of many and the
+         * next scan will carry it again. */
+        if (bn) link_send_queued(RID_LINK_MSG_WIFI_OBS, body, bn);
+    }
+    free(aps);
+    esp_wifi_clear_ap_list();
+    ESP_LOGI(TAG, "scan: %u networks", (unsigned)n);
+}
+
+bool sta_scan(void)
+{
+    if (!s_running || s_scanning) return false;
+    /* Non-blocking: the answer arrives as WIFI_EVENT_SCAN_DONE. Blocking here
+     * would hold the link's own task for the length of a channel sweep. */
+    const wifi_scan_config_t cfg = { .show_hidden = true };
+    if (esp_wifi_scan_start(&cfg, false) != ESP_OK) return false;
+    s_scanning = true;
+    return true;
+}
+
+/* ==========================================================================
  * Events.
  * ========================================================================== */
 
@@ -166,6 +247,11 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
     (void)arg; (void)base;
 
     switch (id) {
+    case WIFI_EVENT_SCAN_DONE:
+        s_scanning = false;
+        scan_publish();
+        break;
+
     case WIFI_EVENT_STA_START:
         esp_wifi_get_mac(WIFI_IF_STA, s_mac);
         break;
@@ -316,6 +402,7 @@ void sta_disconnect(void)
     s_ssid_len = 0;
     s_rssi = 0;
     s_phy = s_channel = 0;
+    s_scanning = false;
     /* DOWN, not FAILED: this was asked for. The join screen tells those two
      * apart and shows an error for one of them. */
     set_state(RID_LINK_STA_DOWN, RID_LINK_STA_ERR_NONE);

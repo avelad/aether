@@ -236,9 +236,14 @@ typedef struct {
     lv_obj_t     *obj;
     mirror_kind_t kind;
     int         (*read)(void);   /* the truth: 0/1, a slider value, or an index */
+    const char *(*read_text)(void);   /* ...or a line of text, for MIRROR_TEXT */
 } mirror_t;
 
-#define MIRROR_MAX 10
+/* The settings LIST is now the biggest user: every row with a status line
+ * follows a reader, and there are six of those beside the airplane switch.
+ * Ten was chosen when only one screen at a time had a handful of controls, and
+ * going over it drops the extras in silence. */
+#define MIRROR_MAX 24
 static mirror_t    s_mirror[MIRROR_MAX];
 static int         s_mirror_n;
 static lv_timer_t *s_mirror_timer;
@@ -252,6 +257,19 @@ static void mirror_apply(lv_timer_t *t)
         /* Never argue with a finger. A slider being dragged, or a dropdown with
          * its list open, is the user mid-decision. */
         if (lv_obj_has_state(o, LV_STATE_PRESSED)) continue;
+
+        if (s_mirror[i].kind == MIRROR_TEXT) {
+            /* THE ONE ON THE SETTINGS LIST ITSELF. "Ethernet", "Wi-Fi", "Sin
+             * conexión" was written once when the list was built and never
+             * again, so plugging a cable in while looking at it changed nothing
+             * -- on the one screen whose whole job is to summarise. */
+            const char *want = s_mirror[i].read_text ? s_mirror[i].read_text() : NULL;
+            if (want == NULL) continue;
+            const char *cur = lv_label_get_text(o);
+            if (cur == NULL || strcmp(cur, want) != 0) lv_label_set_text(o, want);
+            continue;
+        }
+
         int v = s_mirror[i].read();
         switch (s_mirror[i].kind) {
         case MIRROR_SWITCH:
@@ -268,6 +286,8 @@ static void mirror_apply(lv_timer_t *t)
             if ((int)lv_dropdown_get_selected(o) != v)
                 lv_dropdown_set_selected(o, (uint32_t)v);
             break;
+        case MIRROR_TEXT:
+            break;                     /* handled above, before read() */
         }
     }
 }
@@ -292,7 +312,13 @@ void settings_mirror_start(lv_obj_t *parent)
 void settings_mirror_add(lv_obj_t *obj, mirror_kind_t kind, int (*read)(void))
 {
     if (s_mirror_n >= MIRROR_MAX) return;
-    s_mirror[s_mirror_n++] = (mirror_t){obj, kind, read};
+    s_mirror[s_mirror_n++] = (mirror_t){obj, kind, read, NULL};
+}
+
+void settings_mirror_add_text(lv_obj_t *label, const char *(*read)(void))
+{
+    if (s_mirror_n >= MIRROR_MAX) return;
+    s_mirror[s_mirror_n++] = (mirror_t){label, MIRROR_TEXT, NULL, read};
 }
 
 /* Readers. Each returns what the widget should be showing right now. */
@@ -1893,6 +1919,7 @@ static void add_list_row(lv_obj_t *card, const section_t *s, bool last)
         lv_label_set_text(st, s->status());
         lv_obj_set_style_text_font(st, &aether_font_20, LV_PART_MAIN);  /* §7: caption */
         lv_obj_set_style_text_color(st, lv_color_hex(0x8b949e), LV_PART_MAIN);
+        settings_mirror_add_text(st, s->status);
     }
 
     lv_obj_t *chev = lv_label_create(r);

@@ -785,6 +785,14 @@ bool coproc_sta_refresh(void)
            st == RID_LINK_ST_OK;
 }
 
+bool coproc_sta_scan(void)
+{
+    if (!s_up) return false;
+    uint8_t st = 0;
+    return request(RID_LINK_REQ_STA_SCAN, NULL, 0, &st, NULL, NULL, 2000) &&
+           st == RID_LINK_ST_OK;
+}
+
 bool coproc_eth_send(const uint8_t *frame, size_t len)
 {
     if (!s_up || frame == NULL || len == 0 || len > RID_LINK_ETH_MAX) return false;

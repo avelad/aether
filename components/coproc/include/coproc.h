@@ -177,6 +177,11 @@ bool coproc_sta_disconnect(void);
  * association is a screen telling you nothing about where you are now. */
 bool coproc_sta_refresh(void);
 
+/* Ask for a survey of the air WITHOUT leaving the network. The results arrive
+ * as ordinary Wi-Fi observations through coproc_on_observation(), because that
+ * is what they are -- see RID_LINK_REQ_STA_SCAN. */
+bool coproc_sta_scan(void);
+
 /* One frame to the air. False when the link refused it -- which is a dropped
  * packet, not an error: the stack above retransmits and there is nothing
  * useful to do here that it does not do better. */

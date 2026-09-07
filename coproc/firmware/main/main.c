@@ -342,6 +342,10 @@ static void handle_request(const uint8_t *body, size_t len)
         reply(op, RID_LINK_ST_OK, NULL, 0);
         break;
 
+    case RID_LINK_REQ_STA_SCAN:
+        reply(op, sta_scan() ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, NULL, 0);
+        break;
+
     case RID_LINK_REQ_STA_STATUS:
         reply(op, RID_LINK_ST_OK, NULL, 0);
         sta_report();          /* the answer proper, as a MSG_STA */

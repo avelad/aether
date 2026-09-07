@@ -187,6 +187,15 @@ static void autojoin_poll(void)
     if (next < 0 || !try_auto(next)) s_auto_walking = false;
 }
 
+void svc_net_wifi_scan(void)
+{
+    /* Through the backend, because only it knows whether there is a radio and
+     * whose task may talk to it. The simulator's has nothing to survey and says
+     * so by not defining this -- see the weak definition below. */
+    void net_hosted_scan(void);
+    net_hosted_scan();
+}
+
 void svc_net_poll(void)
 {
     if (s_wifi == NULL || s_wifi->poll == NULL) return;

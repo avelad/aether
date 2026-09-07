@@ -398,7 +398,16 @@ bool svc_scan_link_borrow(uint32_t timeout_ms)
     for (uint32_t waited = 0; s_link_task && waited < timeout_ms; waited += 20)
         vTaskDelay(pdMS_TO_TICKS(20));
     if (s_link_task) { s_link_yield = false; return false; }   /* it did not let go */
-    coproc_on_observation(NULL);      /* the ring's writer has stopped */
+    /* THE SINK STAYS. This used to clear it, on the grounds that the ring's
+     * writer had stopped -- true of the receiver, and wrong about the ring. A
+     * borrower pumps the same link and can turn up the same records: net_hosted
+     * asks for a station survey while it is associated, which is the only way
+     * the network list exists at all once somebody has joined a network, and
+     * with the sink cleared every one of those results went nowhere.
+     *
+     * Nothing is lost by leaving it: the ring is drained by svc_scan_poll()
+     * whoever filled it, and a borrower that produces no observations simply
+     * produces none. */
     return true;
 }
 

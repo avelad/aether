@@ -955,6 +955,20 @@ static void w_set(lv_obj_t *l, const char *t)
 static void w_tick(lv_timer_t *t)
 {
     (void)t;
+
+    /* A SURVEY, BUT ONLY WHILE SOMEBODY IS LOOKING AT THE LIST. Joining a
+     * network stops the promiscuous sweep that fills it -- one radio -- so
+     * without this the list empties the moment you connect and never comes
+     * back. Every eight seconds rather than every tick: a scan steps off the
+     * working channel, and doing that once a second to a screen nobody is
+     * reading is a connection made worse for nothing. */
+    static uint32_t last_scan;
+    const uint32_t now = lv_tick_get();
+    if (last_scan == 0 || (uint32_t)(now - last_scan) > 8000) {
+        last_scan = now;
+        svc_net_wifi_scan();
+    }
+
     net_status_t wifi, eth;
     memset(&wifi, 0, sizeof wifi);
     const bool have = svc_net_wifi_status(&wifi);

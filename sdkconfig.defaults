@@ -128,6 +128,25 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 # argument aether_extram.lf makes for the scan tables.
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 
+# A TCP WINDOW THAT FITS THE LINK'S DISTANCE, NOT ITS SPEED.
+#
+# The default window is 5760 bytes, which caps a connection at window/RTT no
+# matter what the wire can do. MEASURED: the IEEE registry is 103 ms away, so
+# 5760/0.103 = 56 kB/s -- and the vendor download ran at 50.3 kB/s, 3.83 MB in
+# 76 seconds, on a 100 Mbit cable behind a 300 Mbit line. The same download from
+# a nearer host in the same run managed 206 kB/s, which is the same law with a
+# smaller number in the denominator.
+#
+# It looked like a slow radio and it is arithmetic: of those 76 seconds, 75.7
+# were spent inside esp_http_client_read() and 0.46 in our own parser.
+#
+# 65535 is as far as this goes without window scaling, and lifts the same
+# 103 ms path to about 636 kB/s. The receive mailbox has to hold a window's
+# worth of segments or it becomes the new cap: 65535/1440 is 46, so 64.
+CONFIG_LWIP_TCP_WND_DEFAULT=65535
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=65535
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=64
+
 # Image decoders — needed to render embedded MP3 cover art (ID3 APIC), which is
 # almost always JPEG, occasionally PNG. Both accept encoded data from memory.
 CONFIG_LV_USE_TJPGD=y

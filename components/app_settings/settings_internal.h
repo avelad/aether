@@ -144,9 +144,12 @@ const char *settings_d(int id);
  * once sits there showing the old position while the tile above says the
  * opposite. A screen registers what it mirrors; one timer puts them right.
  */
-typedef enum { MIRROR_SWITCH, MIRROR_SLIDER, MIRROR_DROPDOWN } mirror_kind_t;
+typedef enum { MIRROR_SWITCH, MIRROR_SLIDER, MIRROR_DROPDOWN, MIRROR_TEXT } mirror_kind_t;
 
 void settings_mirror_add(lv_obj_t *obj, mirror_kind_t kind, int (*read)(void));
+/* A label that follows a string reader, for the status text on the settings
+ * list -- which is the summary of the whole device and was drawn once. */
+void settings_mirror_add_text(lv_obj_t *label, const char *(*read)(void));
 /* Call once per screen, after its widgets exist. `parent`'s deletion tears the
  * mirroring down. */
 void settings_mirror_start(lv_obj_t *parent);

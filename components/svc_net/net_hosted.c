@@ -72,6 +72,9 @@ static volatile bool    s_stop;
  * stays associated and the co-processor stays in station mode; this task simply
  * stops touching the link until it is let go. See svc_scan_link_set_holder(). */
 static volatile bool    s_pause_req, s_paused;
+/* Set by whoever wants a survey, acted on by the worker: requests go out on the
+ * one task that owns the link, like everything else here. */
+static volatile bool    s_scan_req;
 static volatile hosted_state_t s_state;
 
 static bool             s_link_up;       /* the far side says it is associated */
@@ -369,6 +372,10 @@ static void hosted_task(void *arg)
         }
         s_paused = false;
         coproc_poll(200);
+        if (s_scan_req) {
+            s_scan_req = false;
+            coproc_sta_scan();
+        }
         const int64_t now = esp_timer_get_time();
         if (now >= next_refresh) {
             next_refresh = now + 1000 * 1000;
@@ -536,6 +543,8 @@ static const net_wifi_ops_t HOSTED_OPS = {
     .disconnect = hosted_disconnect,
     .available  = hosted_available,
 };
+
+void net_hosted_scan(void) { if (s_task != NULL) s_scan_req = true; }
 
 void net_hosted_install(void)
 {

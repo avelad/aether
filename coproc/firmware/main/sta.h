@@ -33,6 +33,11 @@ bool sta_connect(const uint8_t *ssid, size_t ssid_len,
                  const uint8_t *pass, size_t pass_len);
 void sta_disconnect(void);
 
+/* Survey the air without giving up the association. Returns false if a scan is
+ * already running or the station is not up; results arrive asynchronously as
+ * RID_LINK_MSG_WIFI_OBS records, exactly as the sniffer's do. */
+bool sta_scan(void);
+
 /* Hand one frame from the P4 to the air. Returns false when the radio refused
  * it -- not associated, or its own queue is full. */
 bool sta_tx(const uint8_t *frame, size_t len);
