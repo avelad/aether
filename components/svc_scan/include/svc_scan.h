@@ -76,6 +76,33 @@ scan_source_t svc_scan_source(void);
 bool svc_scan_link_borrow(uint32_t timeout_ms);
 void svc_scan_link_return(void);
 
+/* --- WHEN THE RECEIVER IS NOT THE ONE HOLDING IT --------------------------
+ *
+ * The borrow above knew about exactly one owner: this file's own receiver task.
+ * That was true until Wi-Fi arrived. net_hosted runs a task of its own for as
+ * long as a connection is up -- it has to, because Ethernet frames arrive when
+ * the network sends them and not when a screen ticks -- and it takes the link
+ * the same way anybody else does.
+ *
+ * So a second borrower (Settings' co-processor screen) found the receiver task
+ * already gone, concluded the link was free, and started pumping a bus that
+ * somebody else was pumping. Both read; each consumed the other's replies; the
+ * version request timed out and the screen said the chip was absent while it
+ * was plainly running -- which is word for word the failure this borrow
+ * mechanism was written to prevent, arriving through the one door it did not
+ * cover.
+ *
+ * A holder registers here. Borrowing asks it to let go first and refuses if it
+ * will not; returning tells it it may carry on. `yield` must stop touching the
+ * bus before it answers true, and must leave whatever it was doing recoverable
+ * -- it is a pause, not a teardown. */
+typedef struct {
+    bool (*yield)(uint32_t timeout_ms);
+    void (*resume)(void);
+} svc_scan_link_holder_t;
+
+void svc_scan_link_set_holder(const svc_scan_link_holder_t *h);
+
 /* Hands one request to the task that owns the link, to be sent on its next
  * pass. Safe from the UI task, which is the whole point -- a GATT walk is
  * started by a tap, and the tap may not write to the bus itself for the reason

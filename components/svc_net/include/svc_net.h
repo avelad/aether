@@ -107,6 +107,12 @@ bool svc_net_eth_status(net_status_t *out);   /* false when the driver is off */
 void svc_net_eth_enable(bool on);
 bool svc_net_eth_enabled(void);
 
+/* The wired interface itself, or NULL when there is none. Only net_hosted wants
+ * it, and only to decide which of the two carries the default route -- see
+ * route_arbitrate() there for why esp_netif cannot decide that on its own. */
+struct esp_netif_obj;
+struct esp_netif_obj *svc_net_eth_netif(void);
+
 /* --- Wi-Fi ---------------------------------------------------------------
  *
  * Joining is a state machine because §3.2 of PHASE5-WIFI-JOIN says a spinner is

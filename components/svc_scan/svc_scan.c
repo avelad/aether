@@ -383,8 +383,17 @@ static void link_task(void *arg)
     vTaskDelete(NULL);
 }
 
+static const svc_scan_link_holder_t *s_holder;
+
+void svc_scan_link_set_holder(const svc_scan_link_holder_t *h) { s_holder = h; }
+
 bool svc_scan_link_borrow(uint32_t timeout_ms)
 {
+    /* WHOEVER HAS IT, NOT JUST THIS FILE'S TASK. See the header. */
+    if (s_holder != NULL && s_holder->yield != NULL &&
+        !s_holder->yield(timeout_ms))
+        return false;
+
     s_link_yield = true;
     for (uint32_t waited = 0; s_link_task && waited < timeout_ms; waited += 20)
         vTaskDelay(pdMS_TO_TICKS(20));
@@ -398,6 +407,7 @@ void svc_scan_link_return(void)
     /* drain_link() re-arms on its next tick, which is within the second, and
      * link_task() finds the bus already up. */
     s_link_yield = false;
+    if (s_holder != NULL && s_holder->resume != NULL) s_holder->resume();
 }
 
 static void link_start(void)
@@ -552,6 +562,7 @@ static void drain_link(uint32_t now_ms)
  * and nothing happens. */
 bool svc_scan_link_borrow(uint32_t timeout_ms) { (void)timeout_ms; return true; }
 void svc_scan_link_return(void) { }
+void svc_scan_link_set_holder(const svc_scan_link_holder_t *h) { (void)h; }
 bool svc_scan_link_request(uint8_t op, const void *arg, size_t len)
 {
     (void)op; (void)arg; (void)len;

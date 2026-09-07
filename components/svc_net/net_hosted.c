@@ -68,6 +68,10 @@ typedef enum {
 static esp_netif_t     *s_netif;
 static TaskHandle_t     s_task;
 static volatile bool    s_stop;
+/* THE PAUSE, so somebody else can borrow the bus. Not a teardown: the station
+ * stays associated and the co-processor stays in station mode; this task simply
+ * stops touching the link until it is let go. See svc_scan_link_set_holder(). */
+static volatile bool    s_pause_req, s_paused;
 static volatile hosted_state_t s_state;
 
 static bool             s_link_up;       /* the far side says it is associated */
@@ -93,6 +97,12 @@ typedef struct {
 static esp_err_t drv_transmit(void *h, void *buffer, size_t len)
 {
     (void)h;
+    /* PAUSED MEANS PAUSED IN BOTH DIRECTIONS. This runs on lwIP's task, not on
+     * the one that yielded, so without this the borrower would still be sharing
+     * the bus with every outgoing packet -- which is the whole thing the yield
+     * exists to stop. A dropped frame is a retransmission; a collided request
+     * is a screen saying the co-processor is absent. */
+    if (s_pause_req) return ESP_OK;
     /* A REFUSAL IS A DROPPED PACKET, NOT A BROKEN INTERFACE. Returning a
      * failure to lwIP makes it report the link as down; what has actually
      * happened is one frame lost on a busy bus, which TCP already survives and
@@ -181,6 +191,19 @@ static bool netif_up(void)
      * dead on a board with a socket, and fine on one without. */
     base.if_key  = "WIFI_CP";
     base.if_desc = "coproc";
+
+    /* ITS OWN IP EVENTS, AND THIS WAS A REAL BUG. The Ethernet defaults carry
+     * get_ip_event = IP_EVENT_ETH_GOT_IP, so this interface announced its DHCP
+     * lease as the CABLE'S -- and svc_net, which listens for exactly that
+     * event, wrote the Wi-Fi address into the wired half's status. Reported as:
+     * connected to Wi-Fi with no cable in, and the Ethernet screen showing an
+     * address and a link speed.
+     *
+     * STA rather than none: this genuinely is a Wi-Fi station, nothing else on
+     * this device posts these (esp_wifi does not run on the P4), and an
+     * interface with no event at all is one nothing can react to. */
+    base.get_ip_event  = IP_EVENT_STA_GOT_IP;
+    base.lost_ip_event = IP_EVENT_STA_LOST_IP;
     /* A WORSE ROUTE THAN THE CABLE, DELIBERATELY. A larger priority wins, and
      * the wired interface costs nothing while this one costs Remote ID. With a
      * cable in, traffic should not be going over the radio somebody had to
@@ -213,6 +236,58 @@ static bool netif_up(void)
 /* ==========================================================================
  * The worker that owns the link for as long as Wi-Fi is up.
  * ========================================================================== */
+
+/* WHICH INTERFACE CARRIES THE DEFAULT ROUTE, decided here because esp_netif
+ * cannot decide it.
+ *
+ * MEASURED AS: connected to Wi-Fi, with an address on screen, and not one byte
+ * downloadable. esp_netif picks the default by route_prio alone --
+ *
+ *     if (s_last_default && esp_netif_is_netif_up(s_last_default)
+ *         && (s_last_default->route_prio > esp_netif->route_prio))
+ *         esp_netif_set_default_netif_internal(s_last_default);
+ *
+ * -- and never asks whether the incumbent has an address. The wired interface
+ * comes up at boot with prio 50, no cable and no address, and keeps the default
+ * route against this one's 40 for ever. DHCP still worked, which is what made
+ * it look like a working connection: the DHCP client sends bound to its own
+ * netif and never consults the default route. Everything else did not.
+ *
+ * The priorities are still right -- with a cable in, the cable should win --
+ * so what is wrong is that "up" is not the same as "usable". This says so
+ * explicitly, once a second, and hands the route back on the way out.
+ *
+ * esp_netif_set_default_netif() latches an override that stops the automatic
+ * rule for good, which is why the exit path has to put it back rather than
+ * leaving it to work itself out. */
+static void route_arbitrate(void)
+{
+    esp_netif_t *eth = (esp_netif_t *)svc_net_eth_netif();
+    net_status_t st;
+    const bool eth_up = eth != NULL && svc_net_eth_status(&st) && st.connected;
+
+    esp_netif_t *want = eth_up ? eth : (s_link_up ? s_netif : NULL);
+    if (want != NULL && want != esp_netif_get_default_netif())
+        esp_netif_set_default_netif(want);
+}
+
+/* Handing the bus over without giving up the connection. The station stays
+ * associated the whole time -- what stops is this side reading and writing --
+ * so a borrower gets a quiet link and the network is still there afterwards. */
+static bool hosted_yield(uint32_t timeout_ms)
+{
+    if (s_task == NULL) return true;          /* nothing of ours on the bus */
+    s_pause_req = true;
+    for (uint32_t w = 0; !s_paused && w < timeout_ms; w += 10)
+        vTaskDelay(pdMS_TO_TICKS(10));
+    if (!s_paused) { s_pause_req = false; return false; }
+    return true;
+}
+
+static void hosted_resume(void)
+{
+    s_pause_req = false;
+}
 
 static void hosted_task(void *arg)
 {
@@ -255,6 +330,13 @@ static void hosted_task(void *arg)
 
     s_state = HOSTED_RUNNING;
 
+    /* Registered only now: everything above still had to BORROW the link, and a
+     * holder that yields to its own borrow would deadlock on itself. */
+    static const svc_scan_link_holder_t HOLDER = {
+        .yield = hosted_yield, .resume = hosted_resume,
+    };
+    svc_scan_link_set_holder(&HOLDER);
+
     /* AND NOW JUST READ, FOREVER. Two hundred milliseconds is the receiver's
      * figure and it is not a latency: coproc_poll() returns the moment the far
      * side has something, and only waits that long when it has nothing.
@@ -265,17 +347,35 @@ static void hosted_task(void *arg)
      * request on a link that measures three megabytes a second. */
     int64_t next_refresh = 0;
     while (!s_stop) {
+        if (s_pause_req) {
+            /* Announced only after the last poll has returned, so a borrower
+             * that sees this knows the bus is genuinely idle. */
+            s_paused = true;
+            vTaskDelay(pdMS_TO_TICKS(20));
+            continue;
+        }
+        s_paused = false;
         coproc_poll(200);
         const int64_t now = esp_timer_get_time();
-        if (s_link_up && now >= next_refresh) {
+        if (now >= next_refresh) {
             next_refresh = now + 1000 * 1000;
-            coproc_sta_refresh();
+            route_arbitrate();
+            if (s_link_up) coproc_sta_refresh();
         }
     }
 
     coproc_sta_disconnect();
 
 give_back:
+    /* The route goes back to the cable -- or to nothing, if there is no cable
+     * either. Left alone it would stay latched on an interface that is about to
+     * stop having an address. */
+    {
+        esp_netif_t *eth = (esp_netif_t *)svc_net_eth_netif();
+        if (eth != NULL) esp_netif_set_default_netif(eth);
+    }
+    svc_scan_link_set_holder(NULL);
+    s_pause_req = s_paused = false;
     coproc_on_eth(NULL);
     coproc_on_sta(NULL);
     if (s_link_up) {

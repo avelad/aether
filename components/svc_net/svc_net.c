@@ -72,9 +72,10 @@ static void on_eth_event(void *arg, esp_event_base_t base, int32_t id, void *dat
 {
     (void)arg; (void)base; (void)data;
     if (id == ETHERNET_EVENT_DISCONNECTED) {
-        s_status.connected = false;
-        s_status.backend   = NET_BACKEND_NONE;
-        s_status.ip[0] = '\0';
+        /* All of it. Clearing the flag and the address but leaving the mask,
+         * the router and the DNS behind meant the Ethernet screen kept showing
+         * three quarters of a connection that had ended. */
+        memset(&s_status, 0, sizeof s_status);
     }
 }
 
@@ -156,6 +157,8 @@ bool svc_net_start(void)
 
 /* --- the wired half, on its own ----------------------------------------- */
 
+esp_netif_t *svc_net_eth_netif(void) { return s_eth_running ? s_netif : NULL; }
+
 bool svc_net_eth_enabled(void) { return os_svc_enabled(OS_SVC_ETH, OS_SVC_ETH_DFLT); }
 
 void svc_net_eth_enable(bool on)
@@ -183,9 +186,16 @@ bool svc_net_eth_status(net_status_t *out)
     *out = s_status;
     out->backend = NET_BACKEND_ETH;
 
-    /* ASKED OF THE PHY, NOT REMEMBERED. Auto-negotiation settles again every
+    /* ONLY WITH A LINK. ETH_CMD_G_SPEED answers whatever the PHY's register
+     * holds, which with no cable is its reset default -- ten megabits, half
+     * duplex, said with complete confidence. A screen quoting a negotiated
+     * speed for a negotiation that never happened is worse than a blank.
+     *
+     * ASKED OF THE PHY, NOT REMEMBERED. Auto-negotiation settles again every
      * time a cable is plugged in, and it does not have to settle on the same
      * answer -- a different switch, a damaged pair, and 100 becomes 10. */
+    if (!out->connected) return true;
+
     eth_speed_t sp;
     if (esp_eth_ioctl(s_eth, ETH_CMD_G_SPEED, &sp) == ESP_OK)
         out->speed_mbps = (sp == ETH_SPEED_100M) ? 100 : 10;
@@ -194,8 +204,7 @@ bool svc_net_eth_status(net_status_t *out)
         out->full_duplex = (dx == ETH_DUPLEX_FULL);
 
     esp_netif_dns_info_t dns;
-    if (out->connected && s_netif &&
-        esp_netif_get_dns_info(s_netif, ESP_NETIF_DNS_MAIN, &dns) == ESP_OK)
+    if (s_netif && esp_netif_get_dns_info(s_netif, ESP_NETIF_DNS_MAIN, &dns) == ESP_OK)
         esp_ip4addr_ntoa(&dns.ip.u_addr.ip4, out->dns, sizeof out->dns);
     return true;
 }
