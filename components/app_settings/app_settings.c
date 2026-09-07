@@ -1790,6 +1790,10 @@ static const section_t SECTIONS[] = {
      * two screens and comparing. Red now holds both, and the co-processor with
      * them: it is the chip one of the two runs on, and nowhere else in Settings
      * is it anything but an orphan. */
+    /* Vendors moved in here too: the tables come off the network and the
+     * screen's whole failure mode is "no connection". A row that says
+     * "not installed" three sections away from the thing that installs it is a
+     * row nobody connects to the cause. */
     {T_NETWORK,  AETHER_SYM_ETHERNET,    0x1f9e6e, settings_net_detail, st_net},
     {T_S_BT,     AETHER_SYM_BT_ON,       0x4c8dff, settings_bt_detail,      st_bt},
     {T_S_RID,    AETHER_SYM_REMOTEID,    0x2f9e44, settings_rid_detail,     st_rid},
@@ -1807,7 +1811,6 @@ static const section_t SECTIONS[] = {
     {T_GNSS,     AETHER_SYM_GPS,         0x1f6feb, gnss_detail,    st_gnss},
     {T_SENSORS,  AETHER_SYM_COMPASS,     0xe3902b, sensors_detail},
     {T_MAPS,     AETHER_SYM_MAPS,        0x2f9e44, maps_detail},
-    {T_VENDORS,  AETHER_SYM_NOTES,       0x1f9e6e, settings_vendor_detail, st_vendors},
     {T_ABOUT,    AETHER_SYM_INFO,        0x7d8590, about_detail},
     {T_RESET,    AETHER_SYM_WARNING,     0xda3633, reset_detail},
 };

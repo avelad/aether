@@ -151,6 +151,12 @@ static void open_coproc(lv_event_t *e)
     const os_view_t v = {.on_create = settings_coproc_detail};
     os_view_push(&v);
 }
+static void open_vendors(lv_event_t *e)
+{
+    (void)e;
+    const os_view_t v = {.on_create = settings_vendor_detail};
+    os_view_push(&v);
+}
 
 /* The mark that says a row goes somewhere. Same glyph and same grey the
  * settings list itself uses, so a row here reads as navigable for the same
@@ -160,6 +166,12 @@ static void chevron(lv_obj_t *row)
     lv_obj_t *ch = lv_label_create(row);
     lv_label_set_text(ch, LV_SYMBOL_RIGHT);
     lv_obj_set_style_text_color(ch, lv_color_hex(0x484f58), LV_PART_MAIN);
+    /* OUT OF THE FLOW, OR FLEX PLACES IT. The two transport rows are flex
+     * COLUMNS -- a name with a live line under it -- so a chevron added to one
+     * became a third line, left-aligned under the status text, and lv_obj_align
+     * did nothing because a flex parent positions its children itself.
+     * IGNORE_LAYOUT is what takes it out of that and lets the align stand. */
+    lv_obj_add_flag(ch, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_align(ch, LV_ALIGN_RIGHT_MID, 0, 0);
 }
 
@@ -195,6 +207,14 @@ void settings_net_detail(lv_obj_t *root)
     lv_obj_add_event_cb(r, open_coproc, LV_EVENT_CLICKED, NULL);
     chevron(r);
 
+    /* The manufacturer tables come off the network and their only failure is
+     * not having one, so they live with the transports rather than three
+     * sections away from the thing that fetches them. */
+    lv_obj_t *r2 = settings_row(c2, settings_d(D_VDB));
+    lv_obj_add_flag(r2, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(r2, open_vendors, LV_EVENT_CLICKED, NULL);
+    chevron(r2);
+
     list_tick(NULL);
     s_list_tick = lv_timer_create(list_tick, TICK_MS, NULL);
     lv_obj_add_event_cb(root, list_gone, LV_EVENT_DELETE, NULL);
@@ -205,6 +225,8 @@ void settings_net_detail(lv_obj_t *root)
  * ========================================================================== */
 
 static lv_obj_t *s_e_state, *s_e_speed, *s_e_ip, *s_e_mask, *s_e_gw, *s_e_dns;
+/* The whole address group, hidden as one when there is nothing to put in it. */
+static lv_obj_t *s_e_addr_head, *s_e_addr_card;
 static lv_timer_t *s_eth_tick;
 
 static void eth_cb(lv_event_t *e)
@@ -219,10 +241,23 @@ static void eth_tick(lv_timer_t *t)
     net_status_t st;
     const bool on = svc_net_eth_status(&st);
 
+    /* FOUR ROWS OF "—" IS NOT INFORMATION. Without a link there is no address
+     * to show and no address there ever was, so the group goes rather than
+     * standing there empty. Hidden, never destroyed -- the pointers stay valid
+     * and the card comes straight back when a cable does. */
+    const bool has_addr = on && st.connected;
+    if (s_e_addr_head) {
+        if (has_addr) lv_obj_remove_flag(s_e_addr_head, LV_OBJ_FLAG_HIDDEN);
+        else          lv_obj_add_flag(s_e_addr_head, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (s_e_addr_card) {
+        if (has_addr) lv_obj_remove_flag(s_e_addr_card, LV_OBJ_FLAG_HIDDEN);
+        else          lv_obj_add_flag(s_e_addr_card, LV_OBJ_FLAG_HIDDEN);
+    }
+
     if (!on) {
         set_text(s_e_state, settings_d(D_OFF_STATE));
         set_text(s_e_speed, "—");
-        set_addrs(s_e_ip, s_e_mask, s_e_gw, s_e_dns, NULL);
         return;
     }
     set_text(s_e_state, st.connected ? settings_d(D_CP_CONN) : settings_d(D_NO_CABLE));
@@ -245,6 +280,7 @@ static void eth_gone(lv_event_t *e)
     (void)e;
     if (s_eth_tick) { lv_timer_delete(s_eth_tick); s_eth_tick = NULL; }
     s_e_state = s_e_speed = s_e_ip = s_e_mask = s_e_gw = s_e_dns = NULL;
+    s_e_addr_head = s_e_addr_card = NULL;
 }
 
 void settings_eth_detail(lv_obj_t *root)
@@ -263,7 +299,9 @@ void settings_eth_detail(lv_obj_t *root)
     s_e_speed = settings_value_row(c2, settings_d(D_VDB_RATE), "…");
 
     settings_group_head(root, settings_d(D_ADDRESS));
+    s_e_addr_head = lv_obj_get_child(root, lv_obj_get_child_count(root) - 1);
     lv_obj_t *c3 = settings_card(root);
+    s_e_addr_card = c3;
     s_e_ip   = settings_value_row(c3, settings_d(D_IPADDR),   "…");
     s_e_mask = settings_value_row(c3, settings_d(D_NETMASK2), "…");
     s_e_gw   = settings_value_row(c3, settings_d(D_ROUTER),   "…");
