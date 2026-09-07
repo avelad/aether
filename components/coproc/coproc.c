@@ -6,6 +6,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include <stdlib.h>
 #include "driver/sdmmc_host.h"
 #include "sdmmc_cmd.h"
@@ -146,6 +147,32 @@ static uint8_t *s_reg;
  * link_take(), the frame figures in pump()'s dispatch -- and threading a
  * context through both for a diagnostic would cost more than it is worth. */
 static uint32_t s_test_frames, s_test_payload, s_wire_bytes, s_wire_reads;
+
+/* ONE BUS, TWO TASKS, AND UNTIL NOW NOTHING BETWEEN THEM.
+ *
+ * The link was a single-threaded thing by construction: exactly one task owned
+ * it, and every static buffer and every ESSL counter in this file leaned on
+ * that. Carrying an Ethernet interface broke it -- esp_netif transmits from
+ * lwIP's task, whenever lwIP has something to send, while the owner is in the
+ * middle of reading.
+ *
+ * MEASURED: a download ran for three hundred kilobytes and then stopped dead.
+ * The co-processor's counters said it all -- frames still arriving from the air,
+ * and frames out to the air frozen at 314. The P4 had stopped transmitting, so
+ * no acknowledgements went back, so the server stopped and the read timed out.
+ * ESSL keeps its own count of the slave's free buffers and two tasks updating
+ * it is one task believing there are none, for ever.
+ *
+ * Per OPERATION, not per pump: a pump holds this only for the length of one
+ * read, because holding it for a whole poll budget would be a transmit waiting
+ * two hundred milliseconds behind a receive that has nothing to do. */
+static SemaphoreHandle_t s_bus;
+
+static inline bool bus_lock(uint32_t ms)
+{
+    return s_bus != NULL && xSemaphoreTakeRecursive(s_bus, pdMS_TO_TICKS(ms)) == pdTRUE;
+}
+static inline void bus_unlock(void) { xSemaphoreGiveRecursive(s_bus); }
 static uint32_t s_polls, s_waits, s_us_avail, s_us_take, s_us_wait, s_us_parse;
 
 static bool bus_up(void)
@@ -191,6 +218,12 @@ static bool bus_up(void)
         s_reg = heap_caps_aligned_alloc(DMA_ALIGN, LINK_REG_READ,
                                         MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
         if (!s_reg) return false;
+    }
+    /* Recursive: request() takes it to send and then calls pump(), which takes
+     * it again to read the answer. */
+    if (s_bus == NULL) {
+        s_bus = xSemaphoreCreateRecursiveMutex();
+        if (s_bus == NULL) return false;
     }
 
     const essl_sdio_config_t cfg = { .card = &s_card, .recv_buffer_size = PACKET_MAX };
@@ -431,7 +464,9 @@ static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
          * should. The waiting is done below, on the interrupt. */
         uint32_t avail = 0;
         const int64_t t_a = esp_timer_get_time();
+        if (!bus_lock(200)) continue;          /* somebody else is mid-transfer */
         const bool ok_avail = link_avail(&avail);
+        bus_unlock();
         s_us_avail += (uint32_t)(esp_timer_get_time() - t_a);
         s_polls++;
         if (!ok_avail) {
@@ -455,7 +490,13 @@ static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
              * code had unconditionally before -- so the rare case is the old
              * behaviour rather than a stall. */
             const int64_t t_w = esp_timer_get_time();
-            essl_clear_intr(s_essl, LINK_INT_NEW_PACKET, 0);
+            if (bus_lock(200)) {
+                essl_clear_intr(s_essl, LINK_INT_NEW_PACKET, 0);
+                bus_unlock();
+            }
+            /* NOT UNDER THE LOCK. This is a wait, and a transmit behind it would
+             * be a packet held back for as long as the far side has nothing to
+             * say -- which is exactly when a transmit is most worth sending. */
             essl_wait_int(s_essl, POLL_IDLE_MS);
             s_us_wait += (uint32_t)(esp_timer_get_time() - t_w);
             s_waits++;
@@ -470,7 +511,9 @@ static pump_t pump(uint32_t budget_ms, uint32_t wait_ms, uint8_t op,
 
         const size_t got = avail;
         const int64_t t_t = esp_timer_get_time();
+        if (!bus_lock(200)) continue;
         const bool ok_take = link_take(pkt, avail);
+        bus_unlock();
         s_us_take += (uint32_t)(esp_timer_get_time() - t_t);
         if (!ok_take) {
             if (op == NO_OP) return PUMP_DRY;
@@ -608,7 +651,9 @@ static bool request(uint8_t op, const void *arg, size_t arglen,
     /* SAY WHICH HALF FAILED. A send that never left and a reply that never
      * came look identical from the caller, and the co-processor's registers
      * report zero packets in either way. */
+    if (!bus_lock(1000)) return false;
     const esp_err_t sent = essl_send_packet(s_essl, frame, n, wait_ms);
+    bus_unlock();
     if (sent != ESP_OK) {
         ESP_LOGE(TAG, "send of %u bytes failed: %s", (unsigned)n, esp_err_to_name(sent));
         return false;
@@ -652,6 +697,7 @@ void coproc_report(void)
         "mode set", "ble port up", "ble task", "ble synced", "listening",
     };
     uint8_t stage = 0, rx = 0, frames = 0, tx = 0;
+    if (!bus_lock(500)) { ESP_LOGW(TAG, "the link is busy"); return; }
     essl_read_reg(s_essl, 0, &stage,  200);
     essl_read_reg(s_essl, 1, &rx,     200);
     essl_read_reg(s_essl, 2, &frames, 200);
@@ -659,6 +705,7 @@ void coproc_report(void)
     uint8_t log_in = 0, log_out = 0;
     essl_read_reg(s_essl, 4, &log_in,  200);
     essl_read_reg(s_essl, 5, &log_out, 200);
+    bus_unlock();
 
     /* Bound from the table, not from a number typed beside it. The two drifted
      * the moment the radio's stages were added, and every new stage printed as
@@ -765,7 +812,10 @@ bool coproc_eth_send(const uint8_t *frame, size_t len)
      * has a free receive buffer, and the honest answer when it has not is to
      * drop the frame and let the stack above retransmit. Blocking here would
      * stall whichever task is holding the link. */
-    return essl_send_packet(s_essl, out, n, 20) == ESP_OK;
+    if (!bus_lock(100)) return false;
+    const esp_err_t rc = essl_send_packet(s_essl, out, n, 20);
+    bus_unlock();
+    return rc == ESP_OK;
 }
 
 bool coproc_link_test(uint32_t ms, coproc_link_test_t *out)
@@ -981,7 +1031,10 @@ bool coproc_set_mode(uint8_t mode, uint8_t radios)
     const size_t n = rid_link_frame(RID_LINK_MSG_MODE_SET, s_seq++, body, 2,
                                     frame, RID_LINK_FRAME_MAX, scratch, sizeof scratch);
     if (n == 0) return false;
-    if (essl_send_packet(s_essl, frame, n, 1000) != ESP_OK) return false;
+    if (!bus_lock(2000)) return false;
+    const esp_err_t sent = essl_send_packet(s_essl, frame, n, 1000);
+    bus_unlock();
+    if (sent != ESP_OK) return false;
 
     /* The co-processor answers a mode change with its status, so waiting for
      * one is waiting for the change to have happened -- and the mode it

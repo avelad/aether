@@ -108,6 +108,26 @@ CONFIG_LV_USE_CLIB_MALLOC=y
 # esp_http_client can only talk plain HTTP.
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 
+# TLS ALLOCATES FROM PSRAM, NOT FROM THE INTERNAL HEAP.
+#
+# The default is CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC, and with
+# MBEDTLS_SSL_IN_CONTENT_LEN at 16384 one connection wants a contiguous ~16.6 KB
+# of internal RAM plus the certificate chain on top. MEASURED at the moment the
+# vendor download failed: 69,555 bytes of internal heap free with a largest
+# block of 31,744 -- and 26 MB of PSRAM free and untouched.
+#
+# The symptom was mbedtls answering -0x0001 with errno untouched, once the
+# handshake had already succeeded, on both Ethernet and Wi-Fi. It looked like a
+# server hanging up (the same URL fetched fine from a laptop on the same
+# network, over HTTP/1.1 and TLS 1.2) and it was this device running out of the
+# one kind of memory it has least of, a few kilobytes at a time, as the Wi-Fi
+# netif and its buffers moved in.
+#
+# None of these buffers is DMA'd, so PSRAM is where they belong. Internal RAM on
+# this board is for the things that cannot live anywhere else -- the same
+# argument aether_extram.lf makes for the scan tables.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+
 # Image decoders — needed to render embedded MP3 cover art (ID3 APIC), which is
 # almost always JPEG, occasionally PNG. Both accept encoded data from memory.
 CONFIG_LV_USE_TJPGD=y

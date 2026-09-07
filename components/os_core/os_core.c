@@ -392,6 +392,10 @@ void os_core_add_tick(void (*fn)(void), const char *who)
 /* Resources coming and going: the card, the receiver, the four radios. When one
  * changes, Home is rebuilt so its gated tiles follow, and an app that has just
  * lost what it needs is sent there. */
+/* Set when the Wi-Fi switch goes on, cleared when the rejoin walk has actually
+ * been asked for. See the bottom of gates_tick(). */
+static bool s_autojoin_due;
+
 static void gates_tick(void)
 {
     bool on_home = (s_current != NULL && strcmp(s_current->id, "launcher") == 0);
@@ -455,8 +459,16 @@ static void gates_tick(void)
          *
          * svc_net does the rest -- which networks, in what order, and when to
          * stop trying. Nothing about that belongs in a UI tick. */
-        if ((radio_now & OS_RADIO_WIFI) && !(radio_was & OS_RADIO_WIFI))
-            svc_net_wifi_autojoin();
+        /* MINUS ONE IS "NOTHING YET", NOT "EVERYTHING WAS ON".
+         *
+         * radio_was starts at -1 as a first-tick sentinel, and -1 has every bit
+         * set -- so !(radio_was & OS_RADIO_WIFI) was false on the one tick that
+         * matters and rejoining never became due after a reboot. Toggling by
+         * hand worked, which is exactly what made it look like the store or the
+         * radio rather than an integer used two ways. */
+        const int32_t was = (radio_was == -1) ? 0 : radio_was;
+        if ((radio_now & OS_RADIO_WIFI) && !(was & OS_RADIO_WIFI))
+            s_autojoin_due = true;
         if (radio_was != -1) {
             /* Home only if nothing the app accepts is left: the BLE scanner
              * survives Remote ID going off as long as Bluetooth came up. */
@@ -465,6 +477,16 @@ static void gates_tick(void)
             else if (on_home) os_app_reload();
         }
     }
+    /* HELD UNTIL THERE IS SOMETHING TO ASK. The switch going on is a one-frame
+     * event and the Wi-Fi backend is installed a few lines after os_core_start()
+     * -- so at boot the trigger could land before there was anything to trigger,
+     * and the single chance was spent. Kept as a debt instead, paid on the first
+     * tick where the backend exists. */
+    if (s_autojoin_due && svc_net_wifi_available()) {
+        s_autojoin_due = false;
+        svc_net_wifi_autojoin();
+    }
+
     sd_was = sd_now;
     gps_was = gps_now;
     radio_was = radio_now;

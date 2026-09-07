@@ -21,6 +21,7 @@ static uint8_t s_channel;
 static uint8_t s_ssid[32];
 static uint8_t s_ssid_len;
 
+
 /* ==========================================================================
  * Telling the P4 what happened.
  * ========================================================================== */
@@ -71,6 +72,7 @@ static void publish(void)
 
 void sta_report(void)
 {
+
     /* RE-READ, NOT RE-SENT. Signal strength changes as somebody walks around
      * the room, and a screen that shows the figure from the moment of
      * association is a screen that tells you nothing about where you are now.

@@ -148,6 +148,21 @@ void svc_net_wifi_autojoin(void)
         s_join.state == NET_JOIN_GETTING_IP)
         return;
 
+    /* READ THEM FIRST, AND THIS IS WHY IT NEVER WORKED.
+     *
+     * net_creds keeps the table in RAM and fills it from NVS on demand -- and
+     * every caller of net_creds_load() was a SCREEN. So on a device that had
+     * just booted, or had just come out of airplane mode, the table was empty,
+     * next_auto() found nothing marked, and rejoining did nothing at all. It
+     * appeared to work only after somebody had visited Settings' Wi-Fi screen,
+     * which is the one moment nobody needs it to.
+     *
+     * Loading here rather than at startup keeps the ownership where it belongs:
+     * this is the only thing in the OS that needs the table without a screen
+     * attached, and it runs when a toggle moves, not in a loop. Every mutation
+     * saves immediately, so re-reading can never lose an edit. */
+    net_creds_load();
+
     const int first = next_auto(net_creds_count() - 1);
     if (first < 0) return;
 

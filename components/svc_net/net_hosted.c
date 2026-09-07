@@ -173,6 +173,19 @@ static void on_sta(const rid_link_sta_t *st)
         s_link_up = false;
         esp_netif_action_disconnected(s_netif, NULL, 0, NULL);
     }
+
+    /* A STATION THAT HAS FAILED HAS NO BUSINESS HOLDING THE RADIO.
+     *
+     * The worker only ever stopped when somebody pressed disconnect, so a join
+     * that failed -- a wrong password, an access point that refused, a rejoin
+     * at boot that did not take -- left it holding the link in station mode for
+     * ever. MEASURED after an auto-join answered reason 202: no Remote ID, and
+     * an empty network list, because the co-processor cannot sniff while it is
+     * a station and nothing was going to tell it to stop being one.
+     *
+     * Letting go here puts the co-processor back where svc_scan wants it. A
+     * retry is a new worker, which is what the join screen already does. */
+    if (st->state == RID_LINK_STA_FAILED) s_stop = true;
 }
 
 /* ==========================================================================
