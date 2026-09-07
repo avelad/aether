@@ -172,6 +172,7 @@ static void on_sta(const rid_link_sta_t *st)
         return;
     }
 
+    const bool was_up = s_link_up;
     if (s_link_up) {
         s_link_up = false;
         esp_netif_action_disconnected(s_netif, NULL, 0, NULL);
@@ -189,6 +190,10 @@ static void on_sta(const rid_link_sta_t *st)
      * Letting go here puts the co-processor back where svc_scan wants it. A
      * retry is a new worker, which is what the join screen already does. */
     if (st->state == RID_LINK_STA_FAILED) s_stop = true;
+
+    /* And neither has one whose connection has ended. The first DOWN is the
+     * station announcing that it exists, which is not that -- hence was_up. */
+    if (st->state == RID_LINK_STA_DOWN && was_up) s_stop = true;
 }
 
 /* ==========================================================================
@@ -338,6 +343,16 @@ static void hosted_task(void *arg)
         goto give_back;
     }
 
+    /* WAIT FOR THE STATION TO SAY IT IS THERE. Switching mode stops two
+     * sniffers and starts a station, and esp_wifi announces the last of that
+     * with its own event -- asking it to associate before then is asking a
+     * radio that is still being set up, and it answers with a refused
+     * authentication that looks exactly like a wrong password.
+     *
+     * MEASURED as an intermittent reason 202 on the rejoin at boot: the same
+     * stored key that had just worked, failing on the next power-up. */
+    for (int i = 0; !s_have_sta && i < 40; i++) coproc_poll(50);
+
     if (!coproc_sta_connect(s_ssid, s_ssid_len, s_pass)) {
         s_err = NET_ERR_COPROC;
         s_state = HOSTED_FAILED;
@@ -422,21 +437,35 @@ static bool hosted_begin(const char *ssid, const char *password)
 {
     if (ssid == NULL || ssid[0] == '\0') return false;
 
-    /* A TASK THAT IS STILL LEAVING IS NOT A TASK THAT IS RUNNING.
-     *
-     * Disconnecting only raises a flag; the worker notices when its poll
-     * returns, up to a poll interval later. Somebody who disconnects and
-     * immediately picks another network lands inside that window, and simply
-     * refusing made the green button do nothing at all with no explanation.
-     *
-     * Waited for here, briefly and on the UI task, because the alternative --
-     * keeping the worker alive between connections -- means holding the link
-     * and the station mode while disconnected, and that is Remote ID staying
-     * off after somebody asked for it back. A quarter of a second of a stalled
-     * frame is the cheaper of the two. */
-    for (int i = 0; s_task != NULL && i < 25; i++) vTaskDelay(pdMS_TO_TICKS(10));
-    if (s_task != NULL) return false;             /* one at a time, one radio */
     if (!netif_up()) return false;
+
+    /* ALREADY THERE IS NOT A FAILURE. Tapping the network you are on -- which
+     * is what somebody does after a rejoin, to look at it -- asked for a second
+     * join, found the worker running, refused, and the screen said it could not
+     * connect. About a network it was connected to. */
+    if (s_task != NULL && s_link_up && s_sta.ssid_len &&
+        strncmp(s_sta.ssid, ssid, s_sta.ssid_len) == 0 &&
+        ssid[s_sta.ssid_len] == '\0')
+        return true;
+
+    /* A DIFFERENT NETWORK MEANS LEAVING THIS ONE FIRST, and that is a wait.
+     *
+     * The worker owns the link and the station mode for as long as it lives, so
+     * there is no way to start a second one; and it only notices a stop when
+     * its poll returns, up to a poll interval later. This used to wait a
+     * quarter of a second for a worker that was already leaving and refuse
+     * anything else -- so switching networks, the ordinary case, was the one it
+     * could not do.
+     *
+     * Waited for on the UI task because the alternative -- keeping a worker
+     * alive between connections -- means holding the radio in station mode
+     * while disconnected, and that is Remote ID staying off after somebody
+     * asked for it back. */
+    if (s_task != NULL) {
+        s_stop = true;
+        for (int i = 0; s_task != NULL && i < 60; i++) vTaskDelay(pdMS_TO_TICKS(10));
+        if (s_task != NULL) return false;
+    }
 
     s_ssid_len = strnlen(ssid, sizeof s_ssid);
     memcpy(s_ssid, ssid, s_ssid_len);
@@ -505,36 +534,54 @@ static net_err_t translate(uint8_t reason)
 
 static void hosted_poll(net_join_t *join, net_status_t *status)
 {
-    /* READ ONLY. Everything that can block happens on the worker; this is the
+    /* DERIVED WHOLE, EVERY TIME. This used to write into whatever the caller
+     * already held and leave the rest alone, so a phase and an error from two
+     * different moments could sit side by side: the screen showed "switching
+     * mode" carrying the error code of a join that had ended a minute earlier,
+     * and it showed it for ever, because nothing was going to correct a field
+     * nobody was writing.
+     *
+     * Read only. Everything that can block happens on the worker; this is the
      * UI's window onto it, called from a timer several times a second. */
+    net_join_state_t st = NET_JOIN_IDLE;
+    net_err_t        err = NET_ERR_NONE;
+
     if (s_state == HOSTED_FAILED) {
-        join->state = NET_JOIN_FAILED;
-        join->err   = s_err;
-    } else if (s_state == HOSTED_JOINING) {
-        join->state = NET_JOIN_SWITCHING;
+        st  = NET_JOIN_FAILED;
+        err = s_err;
     } else if (s_have_sta) {
         switch (s_sta.state) {
         case RID_LINK_STA_ASSOCIATING:
-            join->state = NET_JOIN_ASSOCIATING;
+            st = NET_JOIN_ASSOCIATING;
             break;
         case RID_LINK_STA_CONNECTED:
             /* Associated is not connected. The address is what the screens and
              * every downstream service need, and between the two there is a
              * DHCP exchange that fails on its own -- a captive portal that
              * associates anyone and answers nothing looks exactly like this. */
-            join->state = NET_JOIN_GETTING_IP;
+            st = NET_JOIN_GETTING_IP;
             break;
         case RID_LINK_STA_FAILED:
-            join->state = NET_JOIN_FAILED;
-            join->err   = translate(s_sta.reason);
+            st  = NET_JOIN_FAILED;
+            err = translate(s_sta.reason);
             break;
         default:
+            /* DOWN. Which is "switching" only while we are still setting one
+             * up -- the station says DOWN the moment it exists, and again
+             * after a connection ends, and calling the second one "switching
+             * mode" is a spinner that never stops. */
+            st = (s_state == HOSTED_JOINING) ? NET_JOIN_SWITCHING : NET_JOIN_IDLE;
             break;
         }
+    } else if (s_state == HOSTED_JOINING) {
+        st = NET_JOIN_SWITCHING;
     }
 
     fill_status(status);
-    if (status->connected) { join->state = NET_JOIN_DONE; join->err = NET_ERR_NONE; }
+    if (status->connected) { st = NET_JOIN_DONE; err = NET_ERR_NONE; }
+
+    join->state = st;
+    join->err   = err;
 }
 
 static const net_wifi_ops_t HOSTED_OPS = {

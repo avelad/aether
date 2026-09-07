@@ -126,6 +126,23 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 # None of these buffers is DMA'd, so PSRAM is where they belong. Internal RAM on
 # this board is for the things that cannot live anywhere else -- the same
 # argument aether_extram.lf makes for the scan tables.
+# BOTH HALVES, AND THEY ARE NOT ALTERNATIVES. LILYGO ship exactly this pair on
+# this board, for exactly this reason:
+#
+#   - Keep a pool of internal memory back, because SDIO's DMA buffers and the
+#     hardware crypto accelerators cannot live anywhere else, and a heap that
+#     prefers PSRAM will otherwise hand out the last of it to something that
+#     could have gone either way.
+#   - Put the big TLS contexts and record buffers in PSRAM, because they are
+#     large, they are not DMA'd, and internal RAM is the scarce thing.
+#
+# MEASURED before the second line existed: the vendor download failed with
+# mbedtls answering -0x0001 and errno never set, on Wi-Fi and on the cable
+# alike, while the same URL fetched fine from a laptop on the same network. At
+# the moment of failure there were 69,555 bytes of internal heap free with a
+# largest block of 31,744 -- against a connection wanting a contiguous ~16.6 KB
+# and 26 MB of PSRAM sitting untouched.
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=65536
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 
 # A TCP WINDOW THAT FITS THE LINK'S DISTANCE, NOT ITS SPEED.

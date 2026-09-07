@@ -144,6 +144,15 @@ void svc_net_wifi_autojoin(void)
     if (!svc_net_wifi_available()) return;
     if (s_auto_walking) return;
     if (s_wifi_status.connected) return;
+
+    /* A CABLE IS ALREADY A CONNECTION. Rejoining beside one buys nothing --
+     * the traffic goes over the cable either way -- and costs the aircraft
+     * receiver, which is the one thing this whole feature is careful about.
+     * Somebody who wants Wi-Fi as well can still ask for it by hand. */
+    {
+        net_status_t eth;
+        if (svc_net_eth_status(&eth) && eth.connected) return;
+    }
     if (s_join.state == NET_JOIN_SWITCHING || s_join.state == NET_JOIN_ASSOCIATING ||
         s_join.state == NET_JOIN_GETTING_IP)
         return;
