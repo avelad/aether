@@ -244,6 +244,10 @@ static void wj_tick_cb(lv_timer_t *t)
     static net_join_state_t last = NET_JOIN_IDLE;
     net_join_t j;
     svc_net_wifi_join_state(&j);
+    /* Somebody else's join is not a reason to redraw this one -- see wj_build().
+     * Without this, connecting to one network rebuilt the form of any other that
+     * happened to be open, under whatever was being typed into it. */
+    if (j.ssid[0] && strcmp(j.ssid, s_wj_ssid) != 0) return;
     /* Only when the phase actually moves. Rebuilding every tick would delete
      * the password field under the finger, which is the bug the BLE list
      * already learned the hard way. */
@@ -360,6 +364,17 @@ static void wj_build(lv_obj_t *parent)
 {
     net_join_t j;
     svc_net_wifi_join_state(&j);
+
+    /* THE JOIN STATE IS THE RADIO'S, THIS SCREEN IS ONE NETWORK'S, and until
+     * now this read the first as though it were the second. Tapping a network
+     * while connected to a different one showed that OTHER network's address
+     * and a disconnect button, on a screen titled with the one you had just
+     * asked for. There is one radio, so a join that is not about this SSID is
+     * not this screen's business: it draws its form and lets the radio be. */
+    if (j.ssid[0] && strcmp(j.ssid, s_wj_ssid) != 0) {
+        j.state = NET_JOIN_IDLE;
+        j.err   = NET_ERR_NONE;
+    }
 
     if (j.state == NET_JOIN_SWITCHING || j.state == NET_JOIN_ASSOCIATING ||
         j.state == NET_JOIN_GETTING_IP) {
@@ -567,28 +582,22 @@ void app_settings_open_wifi_join(const char *ssid, int cred)
     os_view_push(&v);
 }
 
-/* The screen a phone does not need. */
-static void wifi_warn_create(lv_obj_t *root)
+/* THE WARNING SCREEN IS GONE, AND ON PURPOSE.
+ *
+ * There used to be a whole screen between a network and its password: joining
+ * stops the aircraft receiver, said at length, with a Continue button. It was
+ * the fourth screen in a flow to type one password, and a full-screen warning
+ * standing between somebody and the thing they just asked for is how people
+ * learn to tap through warnings without reading them.
+ *
+ * The cost has not gone anywhere and is still said where it can be acted on:
+ * the Wi-Fi screen's own note, and the disconnect button that names what comes
+ * back. What is gone is the interstitial.
+ *
+ * wifi_join_open() is what the network rows call now -- it sets up what the
+ * form needs and pushes it directly. */
+static void wifi_join_open(const scan_net_t *n)
 {
-    lv_obj_t *c = settings_detail_root(root);
-    radio_note(c, settings_d(D_WJ_COST));
-    radio_note(c, settings_d(D_WJ_BACK));
-    radio_note(c, settings_d(D_WJ_ETH_FREE));
-
-    lv_obj_t *b = lv_button_create(c);
-    lv_obj_set_width(b, LV_PCT(100));
-    lv_obj_set_style_bg_color(b, lv_color_hex(0x1f6feb), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, wj_open, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *bl = lv_label_create(b);
-    lv_label_set_text(bl, settings_d(D_WJ_CONTINUE));
-    lv_obj_center(bl);
-}
-
-static void wifi_warn_open(lv_event_t *e)
-{
-    (void)e;
-    const scan_net_t *n = net_selected();
     if (n == NULL) return;
     snprintf(s_wj_ssid, sizeof s_wj_ssid, "%s", n->ssid);
     s_wj_cred = scan_auth_credentials((scan_auth_t)n->auth);
@@ -596,10 +605,8 @@ static void wifi_warn_open(lv_event_t *e)
 
     /* A network joined before comes back with its password already in the
      * field. Remembering the password and remembering to CONNECT are different
-     * promises, and they still are: the second one is the switch on this form,
-     * off unless somebody turns it on, and it only ever acts when the Wi-Fi
-     * toggle is moved. §1.2 forbade it outright, which was right while it was
-     * all-or-nothing — rejoining unasked switches the aircraft receiver off. */
+     * promises: the first is kept for every saved network, the second only for
+     * the ones whose switch was turned on. */
     net_creds_load();
     const net_cred_t *saved = net_creds_find(s_wj_ssid);
     if (saved != NULL) {
@@ -609,7 +616,7 @@ static void wifi_warn_open(lv_event_t *e)
     } else {
         s_wj_typed[0] = s_wj_ident_txt[0] = s_wj_user_txt[0] = '\0';
     }
-    const os_view_t v = {.on_create = wifi_warn_create};
+    const os_view_t v = {.on_create = wj_create, .on_destroy = wj_destroy};
     os_view_push(&v);
 }
 
@@ -618,6 +625,8 @@ static void net_info_create(lv_obj_t *root)
     lv_obj_t *c = settings_detail_root(root);
     const scan_net_t *n = net_selected();
     if (!n) { settings_info_row(c, settings_d(D_SIGNAL), "—"); return; }
+    /* Both the share code and the forget button below work off this. */
+    snprintf(s_wj_ssid, sizeof s_wj_ssid, "%s", n->ssid);
 
     /* settings_detail_root() hands back a card already made, so the first heading has to
      * be moved above it rather than added before it. */
@@ -695,23 +704,30 @@ static void net_info_create(lv_obj_t *root)
     lv_label_set_text(sbl, settings_d(D_SHARE_QR));
     lv_obj_center(sbl);
 
-    /* Joining. Behind a warning screen, never straight to a password field —
-     * see wifi_warn_create(). */
-    lv_obj_t *jb = lv_button_create(sc);
-    lv_obj_set_width(jb, LV_PCT(100));
-    lv_obj_set_style_bg_color(jb, lv_color_hex(0x238636), LV_PART_MAIN);
-    lv_obj_set_style_radius(jb, 10, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(jb, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(jb, wifi_warn_open, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *jbl = lv_label_create(jb);
-    lv_label_set_text(jbl, settings_d(D_WJ_TITLE));
-    lv_obj_center(jbl);
-
-    /* No radio yet: say that instead of offering a button that does nothing. */
-    if (!svc_net_wifi_available()) {
-        lv_obj_add_state(jb, LV_STATE_DISABLED);
-        radio_note(root, settings_d(D_WJ_NOBACKEND));
+    /* NO JOIN BUTTON HERE ANY MORE. Tapping the network's own row is what
+     * joins it; this screen is reached through the (i) beside that row, and it
+     * is for the things you go looking for -- the BSSID, how long it has been
+     * heard, whether to forget it. Two buttons called "join" on two screens was
+     * one of the reasons the flow needed four of them.
+     *
+     * Forgetting lives here rather than in the password form, which is where it
+     * used to be: forgetting a network by pretending to join it again is not a
+     * path anybody would guess. */
+    if (net_creds_find(n->ssid) != NULL) {
+        lv_obj_t *fb = lv_button_create(root);
+        lv_obj_set_width(fb, LV_PCT(100));
+        lv_obj_set_style_bg_opa(fb, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(fb, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(fb, wj_forget_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *fl = lv_label_create(fb);
+        lv_label_set_text(fl, settings_d(D_WJ_FORGET));
+        lv_obj_set_style_text_color(fl, lv_color_hex(0xff9d9d), LV_PART_MAIN);
+        lv_obj_center(fl);
     }
+
+    /* No radio: say so, rather than leave somebody tapping rows that lead to a
+     * password field with nothing behind it. */
+    if (!svc_net_wifi_available()) radio_note(root, settings_d(D_WJ_NOBACKEND));
 }
 
 static void share_net_cb(lv_event_t *e)
@@ -736,15 +752,26 @@ static void share_net_cb(lv_event_t *e)
                      n->ssid[0] ? n->ssid : settings_d(D_HIDDEN));
 }
 
+/* TAPPING A NETWORK JOINS IT. That is the whole change: the row used to lead to
+ * seven rows of detail with a join button under them, so the two most common
+ * things -- "connect to this" and "what is this" -- cost the same four taps and
+ * the rarer one came first. */
 static void net_clicked(lv_event_t *e)
 {
     const scan_net_t *n = lv_event_get_user_data(e);
     memcpy(s_net_bssid, n->bssid, 6);
     os_haptic_tick();
-    /* The title is the SSID, so it has to be copied: os_view_push copies the
-     * string, but the row it came from may be gone by the time we look again. */
-    static char title[SCAN_SSID_MAX];
-    snprintf(title, sizeof title, "%s", n->ssid[0] ? n->ssid : settings_d(D_HIDDEN));
+    wifi_join_open(n);
+}
+
+/* ...and the (i) is where the detail went. Its own button, because a row that
+ * does two things needs two targets, and because LV_EVENT_CLICKED on a child
+ * does not reach the parent -- which is what keeps this from also joining. */
+static void net_info_clicked(lv_event_t *e)
+{
+    const scan_net_t *n = lv_event_get_user_data(e);
+    memcpy(s_net_bssid, n->bssid, 6);
+    os_haptic_tick();
     os_view_t vw = { .on_create = net_info_create };
     os_view_push(&vw);
 }
@@ -790,6 +817,87 @@ static void net_row(lv_obj_t *card, const scan_net_t *n)
     lv_label_set_text(bars, wifi_bars(n->rssi.value));
     lv_obj_set_style_text_font(bars, &aether_icons_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(bars, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+    /* THE DETAIL, BEHIND ITS OWN TARGET. A real button and not a label: §2's
+     * floor is 48 dp of finger and an (i) glyph is nine, so the hit area is the
+     * button's and the glyph merely sits in it. */
+    lv_obj_t *info = lv_button_create(r);
+    lv_obj_set_size(info, OS_ROW_MIN, OS_ROW_MIN);
+    lv_obj_set_style_bg_opa(info, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(info, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(info, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(info, net_info_clicked, LV_EVENT_CLICKED, (void *)n);
+    lv_obj_t *il = lv_label_create(info);
+    /* The info glyph, not the gear LVGL ships as SYMBOL_SETTINGS -- a cog on a
+     * network row reads as "configure this network", which is not what is
+     * behind it. Blue because that is the colour every other tappable piece of
+     * text on these screens uses. */
+    lv_label_set_text(il, AETHER_SYM_INFO);
+    lv_obj_set_style_text_font(il, &aether_icons_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(il, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_center(il);
+}
+
+/* THE ORDER THE SCANNER HEARD THEM IN IS NOT AN ORDER.
+ *
+ * The table is in first-seen order, which reshuffles as beacons arrive: the row
+ * somebody was reaching for moves while their thumb is in the air. And two
+ * access points with the same name -- every mesh router sold -- appeared twice,
+ * which reads as a bug.
+ *
+ * So: one entry per SSID keeping the strongest, saved networks first, then by
+ * signal. Saved first because they are the ones anybody is actually going to
+ * tap, and because "which of these does this device already know" had no answer
+ * anywhere before now.
+ *
+ * `*known_out` is how many of the returned rows are saved ones, so the caller
+ * can put a heading between the two groups. Returns how many were written. */
+static int net_list(const scan_net_t **out, int cap, int *known_out)
+{
+    const scan_net_table_t *t = svc_scan_networks();
+    net_creds_load();
+
+    int n = 0;
+    for (size_t i = 0; i < t->n && n < cap; i++) {
+        const scan_net_t *e = &t->e[i];
+
+        /* Same name, one row, strongest wins. A hidden network has no name to
+         * merge on, so every one of them stands alone -- which is right: they
+         * are told apart by BSSID and nothing else. */
+        if (e->ssid[0]) {
+            int dup = -1;
+            for (int j = 0; j < n; j++)
+                if (strcmp(out[j]->ssid, e->ssid) == 0) { dup = j; break; }
+            if (dup >= 0) {
+                if (e->rssi.value > out[dup]->rssi.value) out[dup] = e;
+                continue;
+            }
+        }
+        out[n++] = e;
+    }
+
+    /* Insertion sort: saved before unsaved, then strongest first. Twenty-four
+     * rows at most, on a list rebuilt when a screen opens -- the simple one is
+     * the right one, and a comparator with a hidden qsort context is not. */
+    for (int i = 1; i < n; i++) {
+        const scan_net_t *v = out[i];
+        const bool v_known = net_creds_find(v->ssid) != NULL;
+        int j = i - 1;
+        while (j >= 0) {
+            const bool j_known = net_creds_find(out[j]->ssid) != NULL;
+            const bool worse = (j_known != v_known) ? (!j_known && v_known)
+                                                    : (out[j]->rssi.value < v->rssi.value);
+            if (!worse) break;
+            out[j + 1] = out[j];
+            j--;
+        }
+        out[j + 1] = v;
+    }
+
+    int known = 0;
+    while (known < n && net_creds_find(out[known]->ssid) != NULL) known++;
+    if (known_out) *known_out = known;
+    return n;
 }
 
 /* --- Wi-Fi: the radio, the network it is on, and the ones it is not --------
@@ -954,11 +1062,22 @@ void settings_wifi_detail(lv_obj_t *root)
     s_w_forget = w_button(root, settings_d(D_WJ_FORGET),     0xff9d9d, w_forget_cb);
 
     /* The networks around you, from the scanner, which has them whichever mode
-     * the co-processor is in. */
-    settings_group_head(root, settings_d(D_OTHER_NETS));
-    lv_obj_t *lc = settings_card(root);
-    const scan_net_table_t *t = svc_scan_networks();
-    for (size_t i = 0; i < t->n && i < 16; i++) net_row(lc, &t->e[i]);
+     * the co-processor is in -- but not in the order it heard them. See
+     * net_list() for what that order costs. */
+    const scan_net_t *view[24];
+    int known = 0;
+    const int shown = net_list(view, (int)(sizeof view / sizeof view[0]), &known);
+
+    if (known > 0) {
+        settings_group_head(root, settings_d(D_KNOWN_NETS));
+        lv_obj_t *kc = settings_card(root);
+        for (int i = 0; i < known; i++) net_row(kc, view[i]);
+    }
+    if (shown > known) {
+        settings_group_head(root, settings_d(D_OTHER_NETS));
+        lv_obj_t *lc = settings_card(root);
+        for (int i = known; i < shown; i++) net_row(lc, view[i]);
+    }
 
     radio_note(root, settings_d(D_WIFI_NOTE));
 
