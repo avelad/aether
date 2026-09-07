@@ -160,6 +160,13 @@ CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 # 65535 is as far as this goes without window scaling, and lifts the same
 # 103 ms path to about 636 kB/s. The receive mailbox has to hold a window's
 # worth of segments or it becomes the new cap: 65535/1440 is 46, so 64.
+# WINDOW SCALING WAS TRIED AND PUT BACK. 131072 with a scale of 1 measured no
+# better on the cable and made Wi-Fi worse: the download fell to 30 kB/s and
+# stalled outright, because a bigger window is a bigger burst and the
+# co-processor link has no flow control -- it drops what it cannot take, and TCP
+# spends the difference recovering. The cap that matters on the radio is the
+# link, not the window, and until the link can push back this is as far as the
+# window should go.
 CONFIG_LWIP_TCP_WND_DEFAULT=65535
 CONFIG_LWIP_TCP_SND_BUF_DEFAULT=65535
 CONFIG_LWIP_TCP_RECVMBOX_SIZE=64

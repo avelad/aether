@@ -30,6 +30,8 @@ static const net_wifi_ops_t *s_wifi;
  * call the walk off, and it is declared before any of that. */
 static bool s_auto_walking;
 static int  s_auto_next;        /* index into net_creds, counting downwards */
+static int  s_auto_current;     /* the one being tried, for the retry below */
+static bool s_auto_retried;
 
 static net_join_t            s_join;
 static net_status_t          s_wifi_status;
@@ -136,6 +138,30 @@ static bool try_auto(int index)
     const net_cred_t *c = net_creds_at(index);
     if (c == NULL) return false;
     s_auto_next = index - 1;
+    s_auto_current = index;
+    s_auto_retried = false;
+    return svc_net_wifi_join(c->ssid, c->password);
+}
+
+/* ONCE MORE BEFORE BELIEVING IT. An association can be refused for reasons that
+ * look exactly like a wrong key from here: an access point that ignores the
+ * authentication frame because it is busy or has seen too many attempts, a
+ * radio that has just come out of sniffer mode.
+ *
+ * MEASURED as an intermittent "reason 202" on the rejoin at boot -- the same
+ * stored key that had worked minutes earlier, refused about half the time, and
+ * the co-processor's own log showing "state: init -> auth" and straight back:
+ * it reached authentication and got no answer.
+ *
+ * One retry, of the same network, only on a rejoin nobody asked for. A join
+ * somebody is watching is not retried -- they can see what happened and retype
+ * the key -- and a key that really is wrong ends up reported either way. */
+static bool retry_auto(void)
+{
+    if (s_auto_retried) return false;
+    s_auto_retried = true;
+    const net_cred_t *c = net_creds_at(s_auto_current);
+    if (c == NULL) return false;
     return svc_net_wifi_join(c->ssid, c->password);
 }
 
@@ -185,6 +211,9 @@ static void autojoin_poll(void)
 
     if (s_join.state == NET_JOIN_DONE) { s_auto_walking = false; return; }
     if (s_join.state != NET_JOIN_FAILED) return;
+
+    /* A REFUSED KEY GETS A SECOND GO, and then it is believed. */
+    if (s_join.err == NET_ERR_BAD_PASSWORD && retry_auto()) return;
 
     /* ONLY "not in range" MOVES ON. A wrong password is not a reason to try
      * somewhere else -- the next network is not a better guess at this one, and
