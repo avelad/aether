@@ -104,7 +104,12 @@ static void sync_task(void *arg)
         : strncmp(theirs, ours, strlen(ours)) == 0;
 
     if (same) {
-        ESP_LOGI(TAG, "co-processor is on %s; nothing to do", theirs);
+        /* WHICH COMPARISON, not just the answer. A silent fall back to the
+         * version string is a check that will stop firing the next time the
+         * co-processor is rebuilt without a commit, and "nothing to do" reads
+         * identically either way. */
+        ESP_LOGI(TAG, "co-processor is on %s; nothing to do (%s)", theirs,
+                 exact ? "image hash" : "version only");
         goto give_back;
     }
 

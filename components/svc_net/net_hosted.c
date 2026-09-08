@@ -390,6 +390,13 @@ static void hosted_task(void *arg)
             continue;
         }
         s_paused = false;
+        /* BEFORE THE POLL, and it is the receiver's slot rather than ours.
+         * While this worker holds the link, svc_scan's own task does not
+         * exist -- so a GATT walk asked for from the Bluetooth app has nobody
+         * to send it unless this does. That was the whole of "GATT does
+         * nothing while you are on a network": the two radios were fine and
+         * the command never left the P4. */
+        svc_scan_link_send_pending();
         coproc_poll(200);
         if (s_scan_req) {
             s_scan_req = false;

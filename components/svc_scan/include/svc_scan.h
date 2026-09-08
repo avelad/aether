@@ -114,6 +114,16 @@ void svc_scan_link_set_holder(const svc_scan_link_holder_t *h);
  * RID_LINK_MSG_GATT records through the same path as a sighting. */
 bool svc_scan_link_request(uint8_t op, const void *arg, size_t len);
 
+/* Send whatever svc_scan_link_request() left waiting, from the task that owns
+ * the bus right now.
+ *
+ * The receiver's own task calls this between polls. ANY BORROWER MUST CALL IT
+ * TOO: while the link is lent out that task does not exist, and a command with
+ * nobody to send it is a button that does nothing -- which is exactly what
+ * GATT was while the device was on a Wi-Fi network. Cheap when the slot is
+ * empty, which is almost always. */
+void svc_scan_link_send_pending(void);
+
 void svc_scan_set_active(bool active);
 bool svc_scan_active(void);
 

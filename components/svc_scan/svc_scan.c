@@ -314,8 +314,18 @@ bool svc_scan_link_request(uint8_t op, const void *arg, size_t len)
     return true;
 }
 
-/* Runs on the link task, between polls. */
-static void send_pending_request(void)
+/* WHOEVER HAS THE BUS SENDS IT, and that is why this is not private.
+ *
+ * It used to run only inside link_task, which is the task that stops existing
+ * the moment somebody borrows the link. MEASURED as "GATT does nothing while
+ * you are on a Wi-Fi network": net_hosted's worker owns the bus then, the tap
+ * left a command in the slot below, and there was no longer anybody looping
+ * over it -- so the request sat there until the network was dropped. Nothing
+ * was wrong with the radios; the command never left the P4.
+ *
+ * The answers were never the problem: GATT records ride the observation sink,
+ * which a borrow deliberately leaves in place. */
+void svc_scan_link_send_pending(void)
 {
     if (!s_req_pending) return;
     const uint8_t op = s_req_op;
@@ -360,7 +370,7 @@ static void link_task(void *arg)
         s_source = SCAN_SOURCE_LINK;
         while (!s_link_stop && !s_link_yield) {
             /* Before the poll, so a tap does not wait 200 ms to leave. */
-            send_pending_request();
+            svc_scan_link_send_pending();
             coproc_poll(200);
             /* A TOGGLE CHANGED, so the share of the radio has to change with
              * it -- switching Bluetooth off while Wi-Fi stays on should give
@@ -577,6 +587,7 @@ bool svc_scan_link_request(uint8_t op, const void *arg, size_t len)
     (void)op; (void)arg; (void)len;
     return false;                 /* the bridge is asked through a file */
 }
+void svc_scan_link_send_pending(void) { }
 #endif
 
 void svc_scan_start(void)
