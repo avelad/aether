@@ -73,7 +73,8 @@ const net_cred_t *net_creds_at(int index);
  * and they are still separate: this one is kept for every saved network, the
  * other only for the ones that asked. §1.2 forbade reconnecting automatically
  * at all, and that was right while it was the only setting available — a device
- * that silently rejoins is a device that silently takes Remote ID off the air.
+ * that silently rejoins is a device that puts its radio on a network nobody
+ * present chose.
  * It is now a per-network choice, made on the screen where the password is
  * typed, defaulting to off. See net_creds_set_auto(). */
 const net_cred_t *net_creds_find(const char *ssid);
@@ -89,13 +90,11 @@ bool net_creds_forget(const char *ssid);
 
 /* --- rejoining without being asked ---------------------------------------
  *
- * ONLY WHEN THE WI-FI TOGGLE IS SWITCHED ON, and never on its own. Joining a
- * network stops the aircraft receiver (ARCHITECTURE §8.1), so a device that
- * reconnects whenever a familiar network is in range is a device that goes deaf
- * without telling anyone. Tying it to the toggle means the person who switches
- * Wi-Fi on is the person who accepted that cost, at the moment they accepted
- * it — and with Remote ID on, the toggle cannot be on at all, so this never
- * fires behind it.
+ * ONLY WHEN THE WI-FI TOGGLE IS SWITCHED ON, and never on its own. A device
+ * that reconnects whenever a familiar network is in range is a device that
+ * joins networks nobody present chose. Tying it to the toggle means the person
+ * who switches Wi-Fi on is the person making that decision, at the moment they
+ * make it.
  *
  * Off by default, including for every network saved before this existed: an
  * absent field parses as off, which is the answer that surprises nobody. */

@@ -1,6 +1,7 @@
 #include "coproc.h"
 #include <stdio.h>
 #include <string.h>
+#include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -902,17 +903,31 @@ bool coproc_link_test(uint32_t ms, coproc_link_test_t *out)
     return true;
 }
 
-bool coproc_update(const char *path, void (*progress)(int pct))
+/* WHERE THE IMAGE COMES FROM IS NOT THE TRANSFER'S BUSINESS. A file on the
+ * card and a blob linked into this app are the same 965 KB as far as the far
+ * side is concerned, and having one copy of the push means the SD-card route
+ * and the built-in one cannot drift in what they verify. */
+typedef size_t (*img_read_t)(void *ctx, uint8_t *buf, size_t max);
+
+static size_t read_file(void *ctx, uint8_t *buf, size_t max)
 {
-    if (!s_up || !path) return false;
+    return fread(buf, 1, max, (FILE *)ctx);
+}
 
-    FILE *f = fopen(path, "rb");
-    if (!f) { ESP_LOGE(TAG, "cannot open %s", path); return false; }
-    fseek(f, 0, SEEK_END);
-    const long total = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (total <= 0) { fclose(f); return false; }
+typedef struct { const uint8_t *p; size_t left; } mem_src_t;
 
+static size_t read_mem(void *ctx, uint8_t *buf, size_t max)
+{
+    mem_src_t *m = ctx;
+    const size_t n = m->left < max ? m->left : max;
+    memcpy(buf, m->p, n);
+    m->p += n; m->left -= n;
+    return n;
+}
+
+static bool update_stream(img_read_t rd, void *ctx, long total,
+                          void (*progress)(int pct))
+{
     /* THE HASH IS COMPUTED HERE AND CHECKED THERE. The co-processor's
      * bootloader will say the image is not corrupt; it cannot say it is the
      * image this file holds. A transfer that loses a chunk and happens to end
@@ -953,7 +968,7 @@ bool coproc_update(const char *path, void (*progress)(int pct))
     long sent = 0;
     int last_pct = -1;
     for (;;) {
-        const size_t n = fread(chunk, 1, sizeof chunk, f);
+        const size_t n = rd(ctx, chunk, sizeof chunk);
         if (n == 0) break;
         mbedtls_sha256_update(&sha, chunk, n);
 
@@ -972,7 +987,6 @@ bool coproc_update(const char *path, void (*progress)(int pct))
     uint8_t digest[32];
     mbedtls_sha256_finish(&sha, digest);
     mbedtls_sha256_free(&sha);
-    fclose(f);
 
     if (!request(RID_LINK_REQ_OTA_END, digest, sizeof digest, &st, NULL, NULL, 10000)) {
         ESP_LOGE(TAG, "no answer to the end of the update");
@@ -988,8 +1002,77 @@ bool coproc_update(const char *path, void (*progress)(int pct))
 
 fail:
     mbedtls_sha256_free(&sha);
-    fclose(f);
     return false;
+}
+
+bool coproc_update(const char *path, void (*progress)(int pct))
+{
+    if (!s_up || !path) return false;
+
+    FILE *f = fopen(path, "rb");
+    if (!f) { ESP_LOGE(TAG, "cannot open %s", path); return false; }
+    fseek(f, 0, SEEK_END);
+    const long total = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (total <= 0) { fclose(f); return false; }
+
+    const bool ok = update_stream(read_file, f, total, progress);
+    fclose(f);
+    return ok;
+}
+
+bool coproc_update_image(const uint8_t *img, size_t len, void (*progress)(int pct))
+{
+    if (!s_up || img == NULL || len == 0) return false;
+    mem_src_t m = { .p = img, .left = len };
+    return update_stream(read_mem, &m, (long)len, progress);
+}
+
+/* The version an ESP-IDF application image carries in its own header:
+ * esp_app_desc_t sits immediately after the image header and the first segment
+ * header, which is where esp_ota_get_partition_description() reads it from.
+ * Reading it out of the blob means the P4 never has to be told separately what
+ * it is carrying, and cannot be told wrong. */
+/* The SHA-256 the co-processor's bootloader keeps for the partition it booted.
+ * False when the far side is older than the request, which is the answer that
+ * sends the caller to the version string instead. */
+bool coproc_app_sha(uint8_t out[32])
+{
+    if (!s_up || out == NULL) return false;
+    uint8_t st = 0;
+    size_t len = 32;
+    if (!request(RID_LINK_REQ_APP_SHA, NULL, 0, &st, out, &len, 2000)) return false;
+    return st == RID_LINK_ST_OK && len == 32;
+}
+
+bool coproc_image_version(const uint8_t *img, size_t len, char *out, size_t cap)
+{
+    const size_t off = 24 + 8;                  /* image header + segment 0 */
+    if (img == NULL || out == NULL || cap == 0) return false;
+    if (len < off + sizeof(esp_app_desc_t)) return false;
+
+    esp_app_desc_t d;
+    memcpy(&d, img + off, sizeof d);
+    if (d.magic_word != ESP_APP_DESC_MAGIC_WORD) return false;
+
+    const size_t n = strnlen(d.version, sizeof d.version);
+    if (n == 0 || n >= cap) return false;
+    memcpy(out, d.version, n);
+    out[n] = '\0';
+    return true;
+}
+
+bool coproc_image_elf_sha(const uint8_t *img, size_t len, uint8_t out[32])
+{
+    const size_t off = 24 + 8;
+    if (img == NULL || out == NULL) return false;
+    if (len < off + sizeof(esp_app_desc_t)) return false;
+
+    esp_app_desc_t d;
+    memcpy(&d, img + off, sizeof d);
+    if (d.magic_word != ESP_APP_DESC_MAGIC_WORD) return false;
+    memcpy(out, d.app_elf_sha256, sizeof d.app_elf_sha256);
+    return true;
 }
 
 void coproc_on_observation(coproc_obs_cb cb) { s_on_obs = cb; }

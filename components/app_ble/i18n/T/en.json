@@ -22,7 +22,6 @@
   "T_CACHED_NOTE": "Read over GATT once and kept. These do not change; the battery does, which is why it carries its age.",
   "T_CANCEL": "Cancel",
   "T_CONFIRM_BODY": "Connecting is an active step: the device will know you are there, and it may lose the connection it already has.",
-  "T_CONFIRM_RID": "Remote ID stops listening for as long as the link is up.",
   "T_CONFIRM_TITLE": "Connect to this device",
   "T_CONNECT": "Connect and read",
   "T_CONNECTABLE": "Connectable",

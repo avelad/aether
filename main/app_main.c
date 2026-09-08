@@ -10,6 +10,7 @@
 
 #include "board.h"
 #include "os_ui.h"
+#include "coproc_sync.h"
 #include "os_core.h"
 #include "svc_vendor.h"
 #include "vendor_db.h"
@@ -139,6 +140,11 @@ static void start_shell(void)
      * Remote ID off came back from a reboot with nothing listening until a
      * toggle was touched. */
     if (os_radio_any(OS_RADIO_RID | OS_RADIO_WIFI | OS_RADIO_BT)) svc_scan_start();
+    /* AFTER the receiver, deliberately. This borrows the link rather than
+     * taking it, and borrowing from a service that is running is the path that
+     * gets exercised on every boot -- so it is the one worth being the normal
+     * case. It does nothing at all when the two chips already agree. */
+    coproc_sync_start();
     /* The LoRa supervisor. It reconciles itself with the mesh radio gate and
      * with airplane mode, so starting it here costs nothing on a device with
      * Meshtastic switched off -- and on one with it switched on, the radio

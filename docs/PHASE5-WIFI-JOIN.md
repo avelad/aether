@@ -174,6 +174,14 @@ up a captive portal at the moment you want to check the wording.
 
 ### 3.1 The warning comes before the password
 
+> **Superseded, and the analysis below is kept for its reasoning only.** The
+> screen is gone (a full-screen warning between somebody and the thing they
+> asked for teaches people to tap through warnings), and the cost it named
+> turned out to be smaller than stated: a station stops the **Wi-Fi survey**,
+> not Bluetooth, which coexists with it. Remote ID and Wi-Fi remain exclusive
+> at the toggle, so there is no state in which a warning would have anything to
+> warn about. See `ARCHITECTURE §8.1`.
+
 The step a phone does not need. Joining **stops Remote ID** — the C6 runs the
 sniffer or esp-hosted, never both (`ARCHITECTURE §8.1`) — and the user cannot
 deduce that. Asking for the password and warning afterwards is the wrong order:

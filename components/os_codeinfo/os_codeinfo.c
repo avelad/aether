@@ -57,13 +57,6 @@ static const char *const T_NOTE[OS_LANG_COUNT] =
 static const char *const T_JOIN[OS_LANG_COUNT] =
     S("Join this network", "Unirse a esta red", "Rejoindre ce réseau",
       "Diesem Netz beitreten", "Unisciti a questa rete", "Juntar-se a esta rede");
-static const char *const T_JOIN_COST[OS_LANG_COUNT] =
-    S("Joining stops the aircraft receiver until you disconnect",
-      "Unirse detiene el receptor de aeronaves hasta que te desconectes",
-      "Rejoindre arrête le récepteur d'aéronefs jusqu'à la déconnexion",
-      "Beitreten stoppt den Flugzeugempfänger bis zum Trennen",
-      "Unirsi ferma il ricevitore di aeromobili fino alla disconnessione",
-      "Juntar-se para o recetor de aeronaves até te desligares");
 static const char *const T_JOIN_NOSSID[OS_LANG_COUNT] =
     S("This code names no network", "Este código no nombra ninguna red",
       "Ce code ne nomme aucun réseau", "Dieser Code nennt kein Netz",
@@ -464,13 +457,6 @@ static void on_create(lv_obj_t *root)
         const bool joinable = ssid[0] != '\0' && svc_net_wifi_available();
         action(root, pick(joinable ? T_JOIN : T_JOIN_NOSSID), joinable,
                wifi_join_cb, NULL);
-        if (joinable) {
-            lv_obj_t *n = lv_label_create(root);
-            lv_label_set_text(n, pick(T_JOIN_COST));
-            lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP);
-            lv_obj_set_width(n, LV_PCT(100));
-            lv_obj_set_style_text_color(n, lv_color_hex(0xe8590c), LV_PART_MAIN);
-        }
     } else if (k == K_GEO) {
         action(root, pick(T_MAPS), true, maps_cb, NULL);
         action(root, pick(T_COPY), true, copy_cb, s_payload);

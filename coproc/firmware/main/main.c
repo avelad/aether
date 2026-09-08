@@ -93,8 +93,8 @@ static void radios_tick(uint32_t t)
     /* A GATT WALK HOLDS THE WHOLE RADIO. It is the one thing here that
      * transmits, it cannot share, and handing the band to a sniffer in the
      * middle of it would drop the connection -- so the rotation stops and
-     * resumes by itself when the walk ends. Remote ID is deaf meanwhile, which
-     * is why a walk only ever happens because a person asked for one. */
+     * resumes by itself when the walk ends. The observer hears nothing
+     * meanwhile, which is why a walk only happens because a person asked. */
     if (gatt_busy()) return;
 
     const bool ble  = sniff_running();
@@ -180,18 +180,35 @@ static void set_mode(uint8_t mode, uint8_t want)
         ESP_LOGI(TAG, "quiet: both radios stopped");
         break;
     case RID_LINK_MODE_WIFI_STA:
-        /* THE SNIFFERS GO FIRST, AND THAT IS THE WHOLE TRADE. One radio, one
-         * job: promiscuous capture and association cannot share it
-         * (ARCHITECTURE section 8.1), so Remote ID stops here and comes back
-         * when the P4 asks for RID_SCAN again. The P4 warns before this and
-         * the mode is never entered on this chip's own initiative.
+        /* THE WI-FI EAR GOES, THE BLE EAR STAYS IF IT WAS ASKED FOR.
+         *
+         * Promiscuous capture and association cannot share the Wi-Fi MAC: the
+         * survey hops channels and the association needs to stay on one, so
+         * the Wi-Fi sniffer stops here and there is no way around that.
+         *
+         * BLE is a different story and this used to stop it too, on the theory
+         * that one radio does one job. It is one radio, but not one job:
+         * CONFIG_ESP_COEX_SW_COEXIST_ENABLE puts a scheduler between the two
+         * stacks and they take the antenna in turns, which is exactly what
+         * radios_tick() already does by hand for the two sniffers -- only in
+         * hardware, per-slot, and without either side knowing. So a station
+         * and a BLE observer run together, and the P4 says in `want` whether
+         * it wants the second one.
          *
          * Associating is NOT part of switching mode. This prepares the radio;
          * a network arrives later as RID_LINK_REQ_STA_CONNECT, because the
          * mode and the network are two decisions and the second one can fail
          * without undoing the first. */
-        sniff_stop();
         wifi_sniff_stop();
+        if (want & RID_LINK_RADIO_BLE) {
+            if (!sniff_start()) ESP_LOGE(TAG, "the BLE radio would not start");
+        } else {
+            sniff_stop();
+        }
+        /* The turn clock, so radios_tick() hands the whole radio to whichever
+         * ear is in service instead of resuming a rotation with one side gone. */
+        s_ble_turn = true;
+        s_turn_at  = (uint32_t)(esp_timer_get_time() / 1000);
         if (!sta_start()) ESP_LOGE(TAG, "the station would not start");
         break;
     default:
@@ -254,6 +271,19 @@ static void handle_request(const uint8_t *body, size_t len)
         reply(op, RID_LINK_ST_OK, out, (size_t)(n > 0 ? n : 0));
         break;
     }
+
+    /* WHICH IMAGE, EXACTLY. The version above is a git describe, so every build
+     * of one dirty tree answers the same thing -- and the P4's automatic update
+     * compares what it carries against what is running here, a comparison that
+     * has to be able to see a rebuild. This is the SHA-256 of the ELF this
+     * image was linked from, which the build writes into esp_app_desc_t: the
+     * P4 reads the same field out of the image it carries, so the two sides
+     * compare the same 32 bytes without either computing anything. */
+    case RID_LINK_REQ_APP_SHA: {
+        const esp_app_desc_t *d = esp_app_get_description();
+        reply(op, RID_LINK_ST_OK, d->app_elf_sha256, sizeof d->app_elf_sha256);
+        break;
+    }
     case RID_LINK_REQ_LOG_TAIL: {
         char tail[RID_LINK_BODY_MAX - 2];
         const size_t n = link_log_tail(tail, sizeof tail);
@@ -312,9 +342,9 @@ static void handle_request(const uint8_t *body, size_t len)
 
     /* --- the station: one network, chosen by the P4 --------------------
      *
-     * Both are refused outside WIFI_STA. A request that quietly switched mode
-     * would take Remote ID off the air without anybody deciding to, and the
-     * decision belongs to whoever is looking at the screen. */
+     * Both are refused outside WIFI_STA. A request that quietly switched
+     * mode would change what this chip is listening to without anybody
+     * deciding to, and the decision belongs to whoever is at the screen. */
     case RID_LINK_REQ_STA_CONNECT: {
         if (s_mode != RID_LINK_MODE_WIFI_STA || !sta_running()) {
             reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);

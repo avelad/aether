@@ -22,7 +22,7 @@
  * sends them, so somebody has to be reading the link the whole time a
  * connection is up -- not when a screen happens to tick. It takes the link the
  * same way Settings' update screen does (svc_scan_link_borrow) and gives it
- * back on disconnect, which is also what hands Remote ID its radio back.
+ * back on disconnect, which is also what puts the sniffers back to work.
  */
 #include "svc_net.h"
 
@@ -37,6 +37,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "os_svc.h"
 #include "svc_scan.h"
 
 static const char *TAG = "net_hosted";
@@ -183,9 +184,9 @@ static void on_sta(const rid_link_sta_t *st)
      * The worker only ever stopped when somebody pressed disconnect, so a join
      * that failed -- a wrong password, an access point that refused, a rejoin
      * at boot that did not take -- left it holding the link in station mode for
-     * ever. MEASURED after an auto-join answered reason 202: no Remote ID, and
-     * an empty network list, because the co-processor cannot sniff while it is
-     * a station and nothing was going to tell it to stop being one.
+     * ever. MEASURED after an auto-join answered reason 202: an empty network
+     * list, because the co-processor cannot survey while it is a station and
+     * nothing was going to tell it to stop being one.
      *
      * Letting go here puts the co-processor back where svc_scan wants it. A
      * retry is a new worker, which is what the join screen already does. */
@@ -225,10 +226,10 @@ static bool netif_up(void)
      * interface with no event at all is one nothing can react to. */
     base.get_ip_event  = IP_EVENT_STA_GOT_IP;
     base.lost_ip_event = IP_EVENT_STA_LOST_IP;
-    /* A WORSE ROUTE THAN THE CABLE, DELIBERATELY. A larger priority wins, and
-     * the wired interface costs nothing while this one costs Remote ID. With a
-     * cable in, traffic should not be going over the radio somebody had to
-     * stop an aircraft receiver for. */
+    /* A WORSE ROUTE THAN THE CABLE, DELIBERATELY. A larger priority wins,
+     * and the cable is the steadier of the two: it shares its medium with
+     * nothing, while this one shares an antenna with everything else the
+     * co-processor is doing. With a cable in, traffic goes over the cable. */
     base.route_prio = 40;
 
     const esp_netif_config_t cfg = {
@@ -333,10 +334,13 @@ static void hosted_task(void *arg)
     coproc_on_eth(on_eth);
     coproc_on_sta(on_sta);
 
-    /* THE SNIFFERS STOP HERE. This is the whole cost of Wi-Fi on this device
-     * and the warning before the password is the promise that it is temporary:
-     * svc_scan_link_return() below is what makes it so. */
-    if (!coproc_set_mode(RID_LINK_MODE_WIFI_STA, 0)) {
+    /* THE WI-FI SURVEY STOPS HERE, AND NOTHING ELSE DOES. A station cannot
+     * hop channels, so the co-processor's Wi-Fi capture goes; its BLE observer
+     * does not have to, because the two stacks coexist on the far chip. So the
+     * ear the Bluetooth toggle asks for is passed straight through, and the
+     * device keeps hearing Bluetooth while it is on a network. */
+    uint8_t ears = os_radio_on(OS_RADIO_BT) ? (uint8_t)RID_LINK_RADIO_BLE : 0;
+    if (!coproc_set_mode(RID_LINK_MODE_WIFI_STA, ears)) {
         ESP_LOGE(TAG, "the co-processor would not switch to station mode");
         s_err = NET_ERR_COPROC;
         s_state = HOSTED_FAILED;
@@ -395,6 +399,13 @@ static void hosted_task(void *arg)
         if (now >= next_refresh) {
             next_refresh = now + 1000 * 1000;
             route_arbitrate();
+            /* The Bluetooth toggle can move while the station is up, and the
+             * far chip only learns about it here: this is the task that owns
+             * the bus, and coproc_set_mode() blocks for an answer. */
+            const uint8_t now_ears =
+                os_radio_on(OS_RADIO_BT) ? (uint8_t)RID_LINK_RADIO_BLE : 0;
+            if (now_ears != ears &&
+                coproc_set_mode(RID_LINK_MODE_WIFI_STA, now_ears)) ears = now_ears;
             if (s_link_up) coproc_sta_refresh();
         }
     }
@@ -459,8 +470,8 @@ static bool hosted_begin(const char *ssid, const char *password)
      *
      * Waited for on the UI task because the alternative -- keeping a worker
      * alive between connections -- means holding the radio in station mode
-     * while disconnected, and that is Remote ID staying off after somebody
-     * asked for it back. */
+     * while disconnected, so the sniffers never come back after somebody has
+     * asked for them. */
     if (s_task != NULL) {
         s_stop = true;
         for (int i = 0; s_task != NULL && i < 60; i++) vTaskDelay(pdMS_TO_TICKS(10));

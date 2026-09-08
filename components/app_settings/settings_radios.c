@@ -584,15 +584,15 @@ void app_settings_open_wifi_join(const char *ssid, int cred)
 
 /* THE WARNING SCREEN IS GONE, AND ON PURPOSE.
  *
- * There used to be a whole screen between a network and its password: joining
- * stops the aircraft receiver, said at length, with a Continue button. It was
- * the fourth screen in a flow to type one password, and a full-screen warning
- * standing between somebody and the thing they just asked for is how people
- * learn to tap through warnings without reading them.
+ * There used to be a whole screen between a network and its password, naming
+ * at length what joining costs, with a Continue button. It was the fourth
+ * screen in a flow to type one password, and a full-screen warning standing
+ * between somebody and the thing they just asked for is how people learn to
+ * tap through warnings without reading them.
  *
- * The cost has not gone anywhere and is still said where it can be acted on:
- * the Wi-Fi screen's own note, and the disconnect button that names what comes
- * back. What is gone is the interstitial.
+ * The cost is smaller than that screen claimed, too: a station stops the Wi-Fi
+ * survey and nothing else -- Bluetooth carries on beside it. What is left of
+ * it is on the Wi-Fi screen's own note, where it can be read at leisure.
  *
  * wifi_join_open() is what the network rows call now -- it sets up what the
  * form needs and pushes it directly. */

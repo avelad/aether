@@ -60,6 +60,32 @@ bool coproc_log_tail(char *out, size_t cap);
  * the co-processor has accepted the image, not after it has booted it. */
 bool coproc_update(const char *path, void (*progress)(int pct));
 
+/* The same push, from an image linked into this application rather than from
+ * the card.
+ *
+ * THIS IS THE ROUTE THAT DOES NOT NEED A PERSON. The card route needs somebody
+ * to take the card out, copy a file onto it and press Install, which makes
+ * every co-processor change cost a trip to a laptop; an image the P4 already
+ * carries can be pushed the moment the two disagree about which firmware is
+ * running. See coproc_sync() in main. */
+bool coproc_update_image(const uint8_t *img, size_t len, void (*progress)(int pct));
+
+/* The version string an ESP-IDF image carries in its own esp_app_desc_t. False
+ * if `img` is not one. This is how the P4 knows whether the image it carries is
+ * the image the co-processor is running, without either side being configured
+ * with an answer that can go stale. */
+bool coproc_image_version(const uint8_t *img, size_t len, char *out, size_t cap);
+
+/* THE EXACT ANSWER TO "IS IT RUNNING THIS IMAGE". Both of these are the
+ * app_elf_sha256 an ESP-IDF build writes into esp_app_desc_t -- one read out of
+ * the image this app carries, the other asked of the co-processor -- so a
+ * rebuild of an uncommitted tree changes them and a version string does not.
+ *
+ * coproc_app_sha() is false against a co-processor older than the request,
+ * which is the case the version string is still there for. */
+bool coproc_image_elf_sha(const uint8_t *img, size_t len, uint8_t out[32]);
+bool coproc_app_sha(uint8_t out[32]);
+
 /* --- how fast is this link, measured rather than assumed ------------------
  *
  * Asks the co-processor to send filler as fast as it can for `ms`
@@ -158,9 +184,11 @@ bool coproc_set_mode(uint8_t mode, uint8_t radios);   /* rid_link_mode_t */
  * carries 802.3 both ways with nothing of ours wrapped around it.
  *
  * MODE FIRST, ALWAYS. Both requests are refused by the far side unless it is
- * in RID_LINK_MODE_WIFI_STA, because associating while the sniffers run would
- * take Remote ID off the air without anybody deciding to. coproc_set_mode() is
- * how that decision is expressed and it is not implied by these.
+ * in RID_LINK_MODE_WIFI_STA: a station holds one channel and the Wi-Fi survey
+ * hops, so the two cannot share the MAC, and a request that quietly changed
+ * mode would change what the chip listens to without anybody deciding to.
+ * coproc_set_mode() is how that decision is expressed and it is not implied by
+ * these. BLE is a separate stack and is unaffected either way.
  *
  * The SSID is 32 OCTETS, not a string: it need not be text, need not be
  * printable and need not be terminated, so it comes with a length. */

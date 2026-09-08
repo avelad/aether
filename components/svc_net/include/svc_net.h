@@ -10,12 +10,12 @@
  * WHY THE TWO ARE NOT INTERCHANGEABLE, and why the UI says so:
  *
  *   Ethernet costs NOTHING. It never touches the co-processor, so time, tiles
- *   and updates arrive with the Remote ID receiver still listening.
+ *   and updates arrive with every radio doing exactly what it was doing.
  *
- *   Wi-Fi costs REMOTE ID. The C6 runs the sniffer or esp-hosted, never both
- *   (ARCHITECTURE §8.1), so joining a network switches the aircraft receiver
- *   off. Disconnecting brings it back — that is what makes the trade
- *   acceptable, and the warning before the password says so.
+ *   Wi-Fi costs the SURVEY. Associating holds one channel and the C6's Wi-Fi
+ *   capture hops (ARCHITECTURE §8.1), so joining a network stops that ear and
+ *   disconnecting brings it back. Bluetooth is a separate stack and keeps
+ *   running throughout.
  *
  * THE SEAM IS STILL A SEAM, AND NOW BOTH SIDES OF IT ARE REAL. `net_wifi_ops`
  * has the same shape as mesh_phy: the simulator fills it to drive the screens,
@@ -89,8 +89,8 @@ bool svc_net_available(void);  /* the wired driver installed OK */
  *
  * Everything downstream -- SNTP, tiles, the vendor tables -- only wants to know
  * whether there is an address. When both transports have one it says Ethernet,
- * because that is the one that costs nothing: with a cable in, traffic has no
- * business going over the radio somebody had to stop an aircraft receiver for.
+ * because that is the steadier of the two: a cable shares its medium with
+ * nothing, while the radio shares an antenna with everything else.
  * The routing agrees rather than being told separately: net_hosted gives its
  * interface a worse route_prio than the wired one. */
 void svc_net_get(net_status_t *out);
@@ -189,8 +189,8 @@ bool svc_net_wifi_join(const char *ssid, const char *password);
  * progress screen. */
 void svc_net_wifi_join_state(net_join_t *out);
 
-/* Drop the Wi-Fi connection. Remote ID comes back — decision 3, and the promise
- * the pre-password warning makes. */
+/* Drop the Wi-Fi connection. The co-processor goes back to listening the way
+ * the toggles ask — decision 3. */
 void svc_net_wifi_disconnect(void);
 
 /* Poll the backend. Called from the UI tick; a no-op with no backend. */
@@ -202,11 +202,10 @@ void svc_net_poll(void);
  * networks that were marked for it, most recently saved first, and stops at the
  * first one that associates.
  *
- * WHY THE TOGGLE AND NOT BOOT, NOT PROXIMITY, NOT A TIMER. Joining stops the
- * aircraft receiver. The person who moves that switch is the person who accepted
- * that cost, at the moment they accepted it, and Remote ID cannot be on at the
- * same time — so there is no path by which this takes a receiver off the air
- * behind somebody's back.
+ * WHY THE TOGGLE AND NOT BOOT, NOT PROXIMITY, NOT A TIMER. Joining a network
+ * is a decision. The person who moves that switch is the one making it, at the
+ * moment they make it — so there is no path by which this device ends up on a
+ * network behind somebody's back.
  *
  * Networks are tried in turn only while the failure is "not in range". A wrong
  * password stops the sequence: the next network is not a better guess, and

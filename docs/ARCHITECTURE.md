@@ -44,11 +44,14 @@ multi-target build.
 **Non-goals (for now)**
 
 - No web server / remote UI (Remote ID gets a *local* LVGL UI, unlike the `esp32-p4` origin).
-- No OTA-over-link to the co-processor. The C6/C5 sniffer is flashed directly and independently.
+- ~~No OTA-over-link to the co-processor.~~ **Superseded.** The P4 cannot put the C6 into download
+  mode, so an image can only reach it over the link — see §8.1 and `coproc/README.md`. The image
+  ships inside the P4 application and is pushed automatically whenever the two disagree.
 - **Networking is deliberately narrow, but it exists.** LoRa is only Meshtastic and gives no
   Internet path. Two paths do: the **base board's wired Ethernet** (SNTP time, connection info,
-  map tiles), and the **C6 in Wi-Fi mode** — the co-processor runs *either* the Remote ID sniffer
-  *or* `esp-hosted` Wi-Fi/BT, never both (§8.1), so Wi-Fi and Remote ID are mutually exclusive.
+  map tiles), and the **C6 as a Wi-Fi station** — one 2.4 GHz MAC cannot both survey channels and
+  hold an association, so Wi-Fi and Remote ID are mutually exclusive (§8.1). Bluetooth is not:
+  BLE is a separate stack and runs beside the station.
   Maps therefore render from an SD cache and **top it up opportunistically** when a path is
   available (Phase 4). Firmware updates remain over cable (§7.7).
 - No full Meshtastic node (no MQTT / modules / admin). We implement a **client subset** — see §9.
@@ -547,9 +550,28 @@ No OTA-over-link: the co-processor is flashed on its own; the P4 just reads/writ
 
 ### 8.1 Co-processor dual-mode (decided — Phase 3)
 
-The C6/C5 runs **either** the Remote ID sniffer **or** a normal Wi-Fi + Bluetooth stack (Espressif
-`esp-hosted` "network_adapter"). The two are **mutually exclusive** — one 2.4 GHz radio can't do
-promiscuous RID capture and run the normal stack at once.
+The C6/C5 runs **either** the Remote ID sniffer **or** a Wi-Fi station. The two are **mutually
+exclusive** — one 2.4 GHz MAC cannot do promiscuous capture across hopping channels and hold an
+association at the same time.
+
+**WHAT IS BUILT DIFFERS FROM THE DECISION BELOW IN TWO WAYS**, and both were measured rather than
+argued:
+
+- **Not `esp-hosted`, and not a boot-mode reflash.** `coproc/firmware` is one image with one
+  transport (SDIO, `rid_link`) and a `MODE_SET` message. Nothing reboots to change mode.
+- **BLE IS NOT PART OF THE EXCLUSION.** The exclusion belongs to the Wi-Fi MAC, not to the radio:
+  `CONFIG_ESP_COEX_SW_COEXIST_ENABLE` puts a scheduler between the Wi-Fi and Bluetooth stacks and
+  they take the antenna in slots. So the modes the P4 can ask for are:
+
+  | Toggles | The co-processor does |
+  |---|---|
+  | Remote ID | both sniffers, taking turns; **not** associable |
+  | Wi-Fi | a station, associable, with the whole MAC |
+  | Bluetooth | a BLE observer |
+  | Wi-Fi + Bluetooth | a station **and** an observer, sharing the antenna |
+  | airplane, or nothing on | the rail is off |
+
+  Remote ID still excludes the other two, because its Wi-Fi ear *is* the survey.
 
 **Implementation:** a **single combined C6 firmware** that reads a **boot-mode flag** and starts
 either the sniffer (**UART + `rid_link`** transport) or the esp-hosted slave (**SDIO** transport).

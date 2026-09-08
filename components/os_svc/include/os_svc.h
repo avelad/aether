@@ -21,9 +21,21 @@
  * chip each one is, because that is what decides what can run beside what
  * (ARCHITECTURE §2, §8.1):
  *
- *   Remote ID  ] the SAME chip, the C6 (C5 on the AIR), which runs EITHER the
- *   Wi-Fi      ] Remote ID sniffer OR esp-hosted — never both. Flash holds both
- *   Bluetooth  ] code paths; RAM only ever holds one.
+ *   Remote ID  ] the SAME chip, the C6 (C5 on the AIR), and one 2.4 GHz
+ *   Wi-Fi      ] antenna. What that antenna is doing is a MODE, and the P4
+ *   Bluetooth  ] picks it:
+ *
+ *       Remote ID          both sniffers, taking turns; no association
+ *       Wi-Fi              a station, associable
+ *       Bluetooth          a BLE observer
+ *       Wi-Fi + Bluetooth  a station and an observer, sharing the antenna
+ *                          through the controller's coexistence scheduler
+ *       airplane / none    the rail is off
+ *
+ *   The Wi-Fi MAC is the only genuinely exclusive part: a promiscuous survey
+ *   hops channels and an association holds one, so Remote ID's Wi-Fi ear and
+ *   a station cannot both exist. BLE is a separate stack and coexists with
+ *   either.
  *
  *   Meshtastic — LoRa on its own chip (SX1262 base / LR1121 AIR, SPI1), so it
  *                is free to run beside any of the above.
@@ -33,9 +45,9 @@
  *   GNSS       — a receiver. It emits nothing, which is why airplane mode
  *                leaves it alone, as iOS and Android do.
  *
- * So the one exclusion is Wi-Fi/Bluetooth against Remote ID, and it is the
- * hardware's, not a policy we chose. os_radio_set() enforces it rather than
- * leaving each caller to remember.
+ * So the one exclusion is Wi-Fi/Bluetooth against Remote ID -- the Wi-Fi MAC
+ * cannot do both jobs -- and it is the hardware's, not a policy we chose.
+ * os_radio_set() enforces it rather than leaving each caller to remember.
  *
  * UNVERIFIED, needs the board: ARCHITECTURE §2 leaves open whether the base
  * board's SKY13453 antenna switch forces LoRa and the C6 to share a path in a
@@ -102,7 +114,7 @@ void os_radio_apply(void);
 
 /* The wired driver. ON by default: a cable somebody plugged in is a cable they
  * want used, and unlike every radio here it costs nothing to have running --
- * it never touches the co-processor, so Remote ID keeps listening. */
+ * it never touches the co-processor, so the radios carry on as they were. */
 #define OS_SVC_ETH       "eth"
 #define OS_SVC_ETH_DFLT  true
 

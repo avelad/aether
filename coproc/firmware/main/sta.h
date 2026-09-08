@@ -8,11 +8,14 @@
  * app that wants a socket asking another chip for one over a request/response
  * link, which is a second and worse socket API.
  *
- * IT IS EXCLUSIVE WITH THE SNIFFER, and the exclusion is not enforced here.
- * The P4 owns the mode (RID_LINK_MODE_WIFI_STA) because it is the side that
- * knows a person asked for it -- see set_mode() in main.c. Associating while
- * Remote ID is meant to be listening would take an aircraft receiver off the
- * air without anybody deciding to.
+ * IT IS EXCLUSIVE WITH THE WI-FI SNIFFER, and only with that one: a station
+ * holds a channel and the survey hops, so one MAC cannot do both. The BLE
+ * observer is a separate stack and runs alongside, arbitrated by the
+ * controller's coexistence scheduler.
+ *
+ * The exclusion is not enforced here. The P4 owns the mode
+ * (RID_LINK_MODE_WIFI_STA) because it is the side that knows a person asked
+ * for it -- see set_mode() in main.c.
  */
 #pragma once
 

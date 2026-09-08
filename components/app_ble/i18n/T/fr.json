@@ -22,7 +22,6 @@
   "T_CACHED_NOTE": "Lu une fois via GATT et conservé. Ces champs ne changent pas ; la batterie si, d'où son ancienneté.",
   "T_CANCEL": "Annuler",
   "T_CONFIRM_BODY": "Se connecter est une action active : l'appareil saura que vous êtes là et peut perdre la connexion qu'il avait déjà.",
-  "T_CONFIRM_RID": "Remote ID cesse d'écouter tant que le lien est ouvert.",
   "T_CONFIRM_TITLE": "Se connecter à cet appareil",
   "T_CONNECT": "Connecter et lire",
   "T_CONNECTABLE": "Connectable",

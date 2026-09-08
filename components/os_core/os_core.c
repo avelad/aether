@@ -446,11 +446,10 @@ static void gates_tick(void)
         /* WI-FI CAME ON, SO THE NETWORKS THAT ASKED TO BE REJOINED GET THEIR
          * CHANCE -- here, and nowhere else in the OS.
          *
-         * This is the one moment at which rejoining is not a surprise: joining
-         * stops the aircraft receiver, and the person who moved this switch is
-         * the person who accepted that, at the moment they accepted it. Remote
-         * ID cannot be on at the same time (os_radio_set enforces it), so there
-         * is no path by which this takes a receiver off the air behind anyone.
+         * This is the one moment at which rejoining is not a surprise: the
+         * person who moved this switch is the person deciding that this device
+         * may be on a network, at the moment they decide it. Nothing else in
+         * the OS may join one.
          *
          * INCLUDING THE FIRST TICK AFTER A BOOT, which is why radio_was == -1
          * is not excluded. A device left with the toggle on comes back with the

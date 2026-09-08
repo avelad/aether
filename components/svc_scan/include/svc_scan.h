@@ -51,8 +51,8 @@ scan_source_t svc_scan_source(void);
 
 /* Active scanning transmits a SCAN_REQ, which is small but is not nothing: it
  * is the difference between "the device cannot know we are here" and "it can",
- * and it is what §11.8 warns about. Passive is the default and Remote ID's
- * guarantee depends on it staying that way. */
+ * and it is what §11.8 warns about. Passive is the default and this device's
+ * receive-only promise depends on it staying that way. */
 /* --- lending the co-processor link ---------------------------------------
  *
  * ONE TASK DRIVES THE LINK, AND IT IS THIS SERVICE'S. The receiver holds it

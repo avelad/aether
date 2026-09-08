@@ -3,8 +3,8 @@
  *
  * PHASE5-ANALYSIS §11.10 fixes the scope: everything here listens. Passive
  * scanning, identification from the advertisement, sorting, filters. The GATT
- * screens are deliberately absent — they transmit, they stop Remote ID hearing
- * anything, and the link has no request/response class yet.
+ * screens are deliberately absent — they transmit, they take the scanner off
+ * its schedule, and the link has no request/response class yet.
  *
  * Every value on screen is labelled with where it came from, because the whole
  * analysis turned on that distinction: an advertisement NAMES a service without
@@ -207,9 +207,8 @@ static void note(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg)
 /* ==================================================================== GATT
  *
  * Everything below transmits. §11.2: on the board a connection makes the C6
- * leave the Remote ID sniffer's schedule, so nothing here ever starts on its
- * own — one device, one deliberate tap, and the confirmation says what it
- * costs before it happens.
+ * leave the sniffer's schedule, so nothing here ever starts on its own — one
+ * device, one deliberate tap, and a confirmation before it happens.
  */
 
 static void gatt_build(lv_obj_t *parent);
@@ -334,10 +333,6 @@ static void gatt_build(lv_obj_t *parent)
             lv_label_set_text(sc, buf);
             lv_obj_set_style_text_color(sc, lv_color_hex(0x6b7480), LV_PART_MAIN);
         }
-        /* Remote ID is deaf right now and the screen says so, every second it
-         * is true — not once in a dialog the user has already dismissed. */
-        note(parent, T(T_CONFIRM_RID), 0x2b1416, 0xe3a5a7);
-
         lv_obj_t *b = lv_button_create(parent);
         lv_obj_set_width(b, LV_PCT(100));
         lv_obj_set_height(b, 48);
@@ -371,7 +366,6 @@ static void gatt_build(lv_obj_t *parent)
             lv_obj_set_style_text_color(u, lv_color_hex(0x6b7480), LV_PART_MAIN);
             lv_label_set_long_mode(u, LV_LABEL_LONG_WRAP);
             lv_obj_set_width(u, LV_PCT(100));
-            note(parent, T(T_CONFIRM_RID), 0x2b1416, 0xe3a5a7);
         }
 
         /* Kept, so it never has to be read again. §11.9 replaced a polling
@@ -586,8 +580,6 @@ static void confirm_open(lv_event_t *ev)
     lv_label_set_long_mode(b1, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(b1, LV_PCT(100));
     lv_obj_set_style_text_color(b1, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
-
-    note(card, T(T_CONFIRM_RID), 0x2b2412, 0xd9c18a);
 
     lv_obj_t *go = lv_button_create(card);
     lv_obj_set_width(go, LV_PCT(100));

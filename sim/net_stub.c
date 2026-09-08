@@ -137,6 +137,10 @@ void svc_net_get(net_status_t *out)
 void sim_wifi_install(void);
 void net_hosted_install(void) { sim_wifi_install(); }
 
+/* Nothing to survey up here: the network list comes from the Mac's own radio
+ * through the scan bridge, and it never stops the way the board's does. */
+void net_hosted_scan(void) { }
+
 /* ==========================================================================
  * The wired half's own answers.
  *

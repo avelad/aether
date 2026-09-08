@@ -65,7 +65,7 @@ bool svc_net_wifi_join(const char *ssid, const char *password)
      * Joining used to reach the co-processor without the Wi-Fi toggle ever
      * moving. Settings got away with it because you had to walk past a warning
      * screen to get there -- but a QR code is one tap from anywhere, and it
-     * would have stopped the aircraft receiver with the Wi-Fi switch still
+     * would have put the radio on a network with the Wi-Fi switch still
      * reading "off". A switch that lies about what the radio is doing is worse
      * than no switch. */
     if (!os_radio_on(OS_RADIO_WIFI)) os_radio_set(OS_RADIO_WIFI, true);
@@ -244,9 +244,9 @@ void svc_net_poll(void)
 /* What the Wi-Fi backend currently has, for the wired half to merge with.
  *
  * The merge lives in each svc_net_get() rather than here because ETHERNET WINS
- * when both are up: it is the one that costs nothing, and a device with a cable
- * in it should not report that its address came from the radio it had to stop
- * Remote ID for. Only the wired half knows whether it has a link. */
+ * when both are up: it is the steadier of the two, and a device with a cable in
+ * it should not report that its address came from the radio. Only the wired
+ * half knows whether it has a link. */
 bool svc_net_wifi_status(net_status_t *out)
 {
     if (out == NULL || !s_wifi_status.connected) return false;

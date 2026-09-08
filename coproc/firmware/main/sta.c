@@ -290,8 +290,8 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
         /* NO AUTOMATIC RETRY ON THIS CHIP. The P4 decides whether to try again
          * -- it is the side that knows whether a person is watching a join
          * screen, whether the network was chosen or remembered, and whether
-         * Remote ID is waiting to have its radio back. A retry loop here would
-         * hold the radio against all three. */
+         * anything else is waiting for the radio. A retry loop here would hold
+         * it against all three. */
         set_state(RID_LINK_STA_FAILED, translate(e->reason));
         ESP_LOGW(TAG, "disconnected, reason %u", (unsigned)e->reason);
         break;
@@ -322,10 +322,9 @@ bool sta_start(void)
 
     /* RAM, NOT NVS -- and here it is a correctness point rather than tidiness.
      * With NVS storage esp_wifi remembers the last network and reconnects to it
-     * by itself the next time the station starts, which on this device would be
-     * a radio joining a network nobody asked it to join, taking Remote ID off
-     * the air on the way. The P4 keeps the credentials; this chip is told them
-     * one attempt at a time. */
+     * by itself the next time the station starts, which on this device would
+     * be a radio joining a network nobody asked it to join. The P4 keeps the
+     * credentials; this chip is told them one attempt at a time. */
     esp_wifi_set_storage(WIFI_STORAGE_RAM);
 
     rc = esp_wifi_set_mode(WIFI_MODE_STA);

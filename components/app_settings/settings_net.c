@@ -15,9 +15,9 @@
  * the field under somebody's finger.
  *
  * THE CABLE WINS AND THE SCREEN SAYS SO. svc_net_get() merges the two and
- * answers Ethernet whenever it has an address, because the wired half costs no
- * aircraft receiver; the routing agrees rather than being told separately (see
- * route_prio in net_hosted.c). What was missing was anywhere that said it out
+ * answers Ethernet whenever it has an address, because a cable shares its
+ * medium with nothing and is the steadier of the two; the routing agrees
+ * rather than being told separately (see route_prio in net_hosted.c). What was missing was anywhere that said it out
  * loud, so both rows carry "in use" or "standing by" rather than leaving
  * somebody to deduce it from two addresses.
  */

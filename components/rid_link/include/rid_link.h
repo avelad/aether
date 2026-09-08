@@ -213,8 +213,8 @@ typedef enum {
     /* --- GATT, one device at a time -----------------------------------
      *
      * A CONNECTION TRANSMITS, and this chip is otherwise a receiver by design.
-     * It also leaves the sniffer's channel hopping for as long as the link is
-     * up, so Remote ID goes deaf meanwhile. Nothing here is ever automatic,
+     * It also leaves the sniffer's channel hopping for as long as the link
+     * is up. Nothing here is ever automatic,
      * ever a sweep, ever on a timer: one device, chosen by a person
      * (PHASE5-ANALYSIS §11.9). The RSP says only whether the walk was
      * STARTED; what it finds arrives as RID_LINK_MSG_GATT.
@@ -252,10 +252,11 @@ typedef enum {
      * as RID_LINK_MSG_STA -- the same shape as the GATT walk, and for the same
      * reason.
      *
-     * BOTH ARE REFUSED UNLESS THE MODE IS WIFI_STA. The chip cannot sniff and
-     * associate at once (ARCHITECTURE section 8.1), and a request that quietly
-     * changed mode would take Remote ID off the air without anybody deciding
-     * to. The P4 sets the mode; this only uses it. */
+     * BOTH ARE REFUSED UNLESS THE MODE IS WIFI_STA. The Wi-Fi MAC cannot
+     * survey and associate at once (ARCHITECTURE section 8.1) -- BLE is a
+     * separate stack and keeps running -- and a request that quietly changed
+     * mode would change what the chip listens to without anybody deciding to.
+     * The P4 sets the mode; this only uses it. */
     RID_LINK_REQ_STA_CONNECT    = 0x0A,
     RID_LINK_REQ_STA_DISCONNECT = 0x0B,
 
@@ -278,6 +279,20 @@ typedef enum {
      * sniffer emits, so they land in the same table through the same path and
      * no screen has to know which produced them. */
     RID_LINK_REQ_STA_SCAN       = 0x0D,
+
+    /* --- which image is actually running --------------------------------
+     *
+     * The SHA-256 of the co-processor's running app partition, 32 bytes in the
+     * RSP. The P4 carries the image it wants the far chip to have and compares
+     * this against a hash of its own copy, which is the only comparison that
+     * is exact: RID_LINK_REQ_VERSION answers a git describe, and two different
+     * builds of one dirty tree share it -- so a version check cannot see the
+     * change you are in the middle of making.
+     *
+     * A co-processor older than this request answers BAD_REQ, and the P4 falls
+     * back to the version string. That fallback is what lets an old image be
+     * replaced by a new one that then supports the exact check. */
+    RID_LINK_REQ_APP_SHA        = 0x0E,
 } rid_link_req_t;
 
 /* What the station is doing. Protocol; do not renumber. */
