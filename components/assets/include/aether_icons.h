@@ -65,6 +65,7 @@ extern const lv_font_t aether_icons_20;
 #define AETHER_SYM_LOCK       "\xEE\xA2\x99"  /* lock U+E899 */
 #define AETHER_SYM_LANGUAGE   "\xEE\xA3\xA2"  /* translate U+E8E2 */
 #define AETHER_SYM_SDCARD     "\xEE\x98\xA3"  /* sd_card U+E623 */
+#define AETHER_SYM_KEYBOARD   "\xEE\x8C\x92"  /* keyboard U+E312 */
 #define AETHER_SYM_WARNING    "\xEF\x82\x83"  /* warning U+F083 */
 #define AETHER_SYM_ETHERNET   "\xEE\xA2\xBE"  /* settings_ethernet U+E8BE */
 #define AETHER_SYM_WALLPAPER  "\xEE\x86\xBC"  /* wallpaper U+E1BC */

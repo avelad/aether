@@ -300,6 +300,35 @@ bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
                               uint8_t **out, size_t *out_len,
                               uint32_t *w, uint32_t *h);
 
+/* --- the keyboard accessory (base board only) ----------------------------
+ *
+ * A QWERTY matrix (TCA8418), a backlight (an SY7200A driven as PWM), three
+ * indicator LEDs behind an XL9555, and three radios that share the board and
+ * are not ours to care about here.
+ *
+ * PRESENCE IS A GPIO, NOT A GUESS. The accessory pulls the TCA8418's interrupt
+ * line up with a resistor of its own, and the mainboard pulls the same pin down
+ * internally -- so the line reads HIGH only when something is plugged into it.
+ * That is the driver's own documented arrangement and it is what makes hot-plug
+ * possible at all; `board_info_t.has_keyboard` is the answer as of boot, and
+ * this is the answer now. */
+bool board_keyboard_attached(void);
+
+/* Bring the accessory up if it is there and is not already. False if nothing is
+ * plugged in. Safe and cheap to call repeatedly: it returns immediately once
+ * the key matrix has answered. */
+bool board_keyboard_probe(void);
+
+/* The keyboard's own backlight, 0..100. It is a PWM on the SY7200A's enable
+ * pin, not an on/off line, so this is a real brightness and not a switch.
+ * Setting it is a no-op with nothing attached. */
+esp_err_t board_set_keyboard_backlight(uint8_t percent);
+int       board_keyboard_backlight(void);   /* -1 with no keyboard */
+
+/* The three indicator LEDs along the top of the accessory, on/off only --
+ * they hang off the XL9555's GPIO, and there is no PWM behind them. */
+bool board_set_keyboard_led(int index, bool on);   /* index 0..2 */
+
 /* Battery charge percentage, or -1 if unavailable. */
 int board_battery_percent(void);
 

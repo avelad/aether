@@ -1229,6 +1229,114 @@ static void battery_detail(lv_obj_t *root)
     lv_obj_add_event_cb(root, bat_gone, LV_EVENT_DELETE, NULL);
 }
 
+/* --- the keyboard accessory ----------------------------------------------
+ *
+ * ONE SCREEN THAT WORKS WITH THE THING UNPLUGGED, because that is the state it
+ * is in most of the time and "there is nothing here" is a worse answer than
+ * saying so. The row at the top is the live truth -- the interrupt line the
+ * accessory pulls up is a GPIO read, so this notices one being plugged in
+ * without a reboot, which is the whole reason it is polled rather than read
+ * once from board_info(). */
+static lv_obj_t *s_kbd_state, *s_kbd_card, *s_kbd_none;
+static lv_timer_t *s_kbd_tick;
+
+static void kbd_backlight_cb(lv_event_t *e)
+{
+    os_power_set_kbd_backlight((int)lv_slider_get_value(lv_event_get_target(e)));
+}
+
+static void kbd_led_cb(lv_event_t *e)
+{
+    const int idx = (int)(intptr_t)lv_event_get_user_data(e);
+    board_set_keyboard_led(idx, lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+
+static void kbd_refresh(void)
+{
+    /* Probing is what turns an accessory that has just appeared into one the
+     * rest of the system can use; it costs a GPIO read once it is up. */
+    /* WAS IT THERE LAST TIME. An accessory that has just appeared needs its
+     * remembered level pushed at it once -- the board comes up with the output
+     * parked low, and nothing else would ever set it. */
+    static bool was;
+    const bool here = board_keyboard_probe();
+    if (here && !was) os_power_kbd_apply();
+    was = here;
+    if (s_kbd_state)
+        lv_label_set_text(s_kbd_state, settings_d(here ? D_KBD_PRESENT : D_KBD_ABSENT));
+    if (s_kbd_card) {
+        if (here) lv_obj_remove_flag(s_kbd_card, LV_OBJ_FLAG_HIDDEN);
+        else      lv_obj_add_flag(s_kbd_card, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (s_kbd_none) {
+        if (here) lv_obj_add_flag(s_kbd_none, LV_OBJ_FLAG_HIDDEN);
+        else      lv_obj_remove_flag(s_kbd_none, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void kbd_tick(lv_timer_t *t) { (void)t; kbd_refresh(); }
+
+static void kbd_gone(lv_event_t *e)
+{
+    (void)e;
+    if (s_kbd_tick) { lv_timer_delete(s_kbd_tick); s_kbd_tick = NULL; }
+    s_kbd_state = s_kbd_card = s_kbd_none = NULL;
+}
+
+static void keyboard_detail(lv_obj_t *root)
+{
+    lv_obj_t *c = settings_detail_root(root);
+    s_kbd_state = settings_value_row(c, settings_d(D_KBD_PRESENT), "");
+    /* The row's own label is the state; the key beside it names the accessory,
+     * so it reads "Keyboard — Attached" rather than "Attached — Attached". */
+    lv_label_set_text(lv_obj_get_child(lv_obj_get_parent(s_kbd_state), 0), T(T_KEYBOARD));
+
+    s_kbd_card = settings_card(root);
+    const int bl = os_power_kbd_backlight();
+    lv_obj_t *br = settings_row(s_kbd_card, settings_d(D_KBD_BACKLIGHT));
+    lv_obj_t *slider = lv_slider_create(br);
+    lv_obj_set_width(slider, 150);
+    lv_slider_set_range(slider, 0, 100);
+    lv_slider_set_value(slider, bl, LV_ANIM_OFF);
+    lv_obj_add_event_cb(slider, kbd_backlight_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *lr = settings_row(s_kbd_card, settings_d(D_KBD_LEDS));
+    lv_obj_t *leds = lv_obj_create(lr);
+    lv_obj_remove_style_all(leds);
+    lv_obj_set_size(leds, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(leds, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(leds, 10, LV_PART_MAIN);
+    for (int i = 0; i < 3; i++) {
+        lv_obj_t *sw = lv_switch_create(leds);
+        lv_obj_set_size(sw, 52, 30);
+        lv_obj_add_event_cb(sw, kbd_led_cb, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
+    }
+
+    /* The one that can be ACTED on comes first. The paragraph below explains
+     * what the accessory is, which is worth reading once; this says what to do
+     * about it, which is worth reading now. */
+    s_kbd_none = lv_label_create(root);
+    lv_label_set_text(s_kbd_none, settings_d(D_KBD_NONE_NOTE));
+    lv_label_set_long_mode(s_kbd_none, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(s_kbd_none, LV_PCT(100));
+    lv_obj_set_style_text_color(s_kbd_none, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_pad_left(s_kbd_none, 4, LV_PART_MAIN);
+
+    settings_hint(root, settings_d(D_KBD_NOTE));
+
+    kbd_refresh();
+    s_kbd_tick = lv_timer_create(kbd_tick, 1000, NULL);
+    lv_obj_add_event_cb(root, kbd_gone, LV_EVENT_DELETE, NULL);
+}
+
+/* Only on a device that has ever had one plugged in -- a row for an accessory
+ * nobody owns is a row that has to be explained. It appears the moment one is
+ * attached, because board_info() is refreshed by the probe. */
+static const char *st_kbd(void)
+{
+    return settings_d(board_keyboard_attached() ? D_KBD_PRESENT : D_KBD_ABSENT);
+}
+
 /* --- factory reset detail --- */
 
 static void reset_do_cb(lv_event_t *e)
@@ -2008,6 +2116,7 @@ static const section_t SECTIONS[] = {
     {T_LANGUAGE, AETHER_SYM_LANGUAGE,    0x1f6feb, language_detail},
     {T_NOTIFS,   AETHER_SYM_BELL,        0xe5484d, notifs_detail},
     {T_STORAGE,  AETHER_SYM_SDCARD,      0x1f9e6e, storage_detail},
+    {T_KEYBOARD, AETHER_SYM_KEYBOARD,    0x7d8590, keyboard_detail, st_kbd},
     {T_GNSS,     AETHER_SYM_GPS,         0x1f6feb, gnss_detail,    st_gnss},
     {T_SENSORS,  AETHER_SYM_COMPASS,     0xe3902b, sensors_detail},
     {T_MAPS,     AETHER_SYM_MAPS,        0x2f9e44, maps_detail},
@@ -2021,6 +2130,20 @@ static void section_cb(lv_event_t *e)
     const section_t *s = (const section_t *)lv_event_get_user_data(e);
     os_view_t v = {.on_create = s->build, .on_destroy = NULL};
     os_view_push(&v);
+}
+
+/* See app_settings.h. The same push section_cb makes, chosen by title rather
+ * than by a position that changes every time a row is added. */
+void app_settings_open_section(const char *name)
+{
+    if (name == NULL) return;
+    for (int i = 0; i < SECTION_COUNT; i++) {
+        if (SECTIONS[i].build == NULL) continue;
+        if (strcmp(T(SECTIONS[i].title), name) != 0) continue;
+        os_view_t v = {.on_create = SECTIONS[i].build, .on_destroy = NULL};
+        os_view_push(&v);
+        return;
+    }
 }
 
 static void add_list_row(lv_obj_t *card, const section_t *s, bool last)

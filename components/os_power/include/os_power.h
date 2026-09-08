@@ -32,6 +32,15 @@ int  os_power_screen_timeout(void);
 void os_power_set_brightness(int percent);
 int  os_power_brightness(void);
 
+/* The keyboard accessory's backlight, 0..100, remembered across a reboot AND
+ * across the accessory being unplugged -- the level cannot live on a board that
+ * can be taken away. os_power_kbd_apply() pushes it at the hardware and is a
+ * no-op with nothing attached, so it is safe on a tick. Default 50: a backlight
+ * that is off until somebody finds a slider reads as one that does not work. */
+void os_power_set_kbd_backlight(int percent);
+int  os_power_kbd_backlight(void);
+void os_power_kbd_apply(void);
+
 /* Per-app wake lock: while any lock is held the screen never auto-offs. An app
  * that must stay lit (camera preview, map navigation) takes one in on_create and
  * releases it in on_destroy. Reference-counted. */

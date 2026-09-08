@@ -1259,6 +1259,7 @@ int main(int argc, char **argv)
     const char *joined = NULL;
     bool lock_notes = false, lock_music = false, lock_pin = false;
     bool gps_off = false;
+    const char *section = NULL;
     /* One ordered list of gestures: --tap and --drag are applied in the order
      * they appear on the command line. They used to be two separate phases with
      * every drag before every tap, which meant a drag meant for a pushed view
@@ -1306,6 +1307,10 @@ int main(int argc, char **argv)
          * the soft-permission chip or its sheet. This is the only way to reach
          * the other half of Maps from a screenshot. */
         if (!strcmp(argv[i], "--gps-off")) gps_off = true;
+        /* A settings detail by NAME. The list has momentum, so a scripted drag
+         * that lands on a row in one run flings past it in the next -- see
+         * app_settings_open_section(). */
+        if (!strcmp(argv[i], "--settings") && i + 1 < argc) section = argv[i + 1];
         if (!strcmp(argv[i], "--lock-notes")) lock_notes = true;
         if (!strcmp(argv[i], "--lock-music")) lock_music = true;
         if (!strcmp(argv[i], "--lock-pin"))   lock_pin = true;
@@ -1443,6 +1448,10 @@ int main(int argc, char **argv)
          * taps act on rather than something to be navigated to. */
         if (wifi_join_ssid) {
             app_settings_open_wifi_join(wifi_join_ssid, wifi_join_cred);
+            for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
+        }
+        if (section) {
+            app_settings_open_section(section);
             for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
         }
         if (code_payload) {

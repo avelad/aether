@@ -36,6 +36,12 @@ const int OS_POWER_TIMEOUT_COUNT =
 
 static int  s_timeout_s = OS_POWER_DEFAULT_TIMEOUT_S;
 static int  s_brightness = OS_POWER_DEFAULT_BRIGHTNESS;
+/* The keyboard accessory's backlight level. It lives here rather than on the
+ * accessory because the accessory can be unplugged, and plugging one back in
+ * should restore what it was set to. Default 50: a backlight that is off until
+ * somebody finds a slider reads as one that does not work, and unlike the
+ * screen there is no other way to discover it has one. */
+static int  s_kbd_backlight = 50;
 static int  s_wake_locks;
 static bool s_screen_on = true;
 static esp_timer_handle_t s_timer;
@@ -179,6 +185,11 @@ esp_err_t os_power_init(void)
 {
     s_timeout_s = nvs_load("timeout", OS_POWER_DEFAULT_TIMEOUT_S);
     s_brightness = nvs_load("bright", OS_POWER_DEFAULT_BRIGHTNESS);
+    s_kbd_backlight = nvs_load("kbdbl", 50);
+    /* And push it at an accessory that is already attached. board_init() runs
+     * first and leaves the output parked low, so without this a keyboard that
+     * was plugged in at boot comes up dark whatever the setting says. */
+    board_set_keyboard_backlight((uint8_t)s_kbd_backlight);
     board_set_brightness((uint8_t)s_brightness);
 
     /* APPLY THE BOOT STATE, DO NOT ASSUME IT.
@@ -225,6 +236,34 @@ void os_power_set_brightness(int percent)
 }
 
 int os_power_brightness(void) { return s_brightness; }
+
+/* --- the keyboard accessory's own backlight ------------------------------
+ *
+ * It lives beside the screen's because it is the same kind of setting and has
+ * the same home in NVS -- and because the accessory can be unplugged, so the
+ * LEVEL has to survive somewhere that is not the accessory. Plugging one in
+ * should restore what it was set to, not start from nothing.
+ *
+ * DEFAULT 50, not 0. A keyboard whose backlight is off until somebody finds a
+ * slider looks like a keyboard whose backlight does not work; and unlike the
+ * screen there is no other way to discover that it has one. */
+void os_power_set_kbd_backlight(int percent)
+{
+    if (percent < 0) percent = 0;
+    if (percent > 100) percent = 100;
+    s_kbd_backlight = percent;
+    board_set_keyboard_backlight((uint8_t)percent);
+    nvs_save("kbdbl", percent);
+}
+
+int os_power_kbd_backlight(void) { return s_kbd_backlight; }
+
+void os_power_kbd_apply(void)
+{
+    /* Called when an accessory has just come up, and cheap enough to call on a
+     * tick: the board layer refuses when there is nothing attached. */
+    board_set_keyboard_backlight((uint8_t)s_kbd_backlight);
+}
 
 void os_power_wake_lock(void)
 {

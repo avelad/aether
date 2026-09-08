@@ -22,6 +22,15 @@ void app_settings_register(void);
  * third exists because it is the tallest -- three text fields -- and a field
  * low on a screen is the case the keyboard covers. */
 void app_settings_open_wifi_join(const char *ssid, int cred);
+
+/* The same escape hatch, for a detail screen that is simply FAR DOWN the list.
+ *
+ * Scripted scrolling cannot reach the bottom third of Settings reliably: the
+ * list has momentum, and a drag that stops on the row you want in one run
+ * flings past it in the next. `name` is the section's own title, matched
+ * against the same table the list is built from, so it cannot drift from what
+ * is on screen. Unknown names do nothing. */
+void app_settings_open_section(const char *name);
 #ifdef __cplusplus
 }
 #endif

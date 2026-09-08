@@ -101,6 +101,7 @@ GLYPHS=(
     "lock:e899:LOCK"
     "translate:e8e2:LANGUAGE"
     "sd_card:e623:SDCARD"
+    "keyboard:e312:KEYBOARD"      # the expansion-board accessory, not the on-screen one
     "warning:f083:WARNING"
     "settings_ethernet:e8be:ETHERNET"
     "wallpaper:e1bc:WALLPAPER"

@@ -23,6 +23,9 @@ enum {
      * somebody is looking at it. */
     D_BAT_NOW, D_BAT_PACK, D_BAT_DRAW, D_BAT_IN, D_BAT_POWER, D_BAT_VOLT,
     D_BAT_TEMP, D_BAT_CAP, D_BAT_LEFT, D_BAT_TILL_FULL,
+    /* The keyboard accessory. */
+    D_KBD_PRESENT, D_KBD_ABSENT, D_KBD_BACKLIGHT, D_KBD_LEDS, D_KBD_NOTE,
+    D_KBD_NONE_NOTE,
     D_SD_NONE, D_SD_TOTAL, D_SD_USED, D_SD_FREE,
     /* the internal partition, and the broom for it */
     D_INTERNAL, D_INT_NOTE, D_INT_ITEMS, D_LOW,

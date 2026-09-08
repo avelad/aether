@@ -442,6 +442,37 @@ bool board_battery_read(board_battery_t *out)
     return true;
 }
 
+/* --- the keyboard accessory -------------------------------------------- */
+
+/* THE MAC HAS NO EXPANSION HEADER, so the answer is no and the screen has to
+ * be worth looking at anyway -- which is exactly the state the screen was
+ * built for. Set AETHER_KEYBOARD=1 to see the other half. */
+static bool kbd_here(void)
+{
+    const char *e = getenv("AETHER_KEYBOARD");
+    return e && *e && *e != '0';
+}
+
+static int s_kbd_bl = 0;
+
+bool board_keyboard_attached(void) { return kbd_here(); }
+bool board_keyboard_probe(void)    { return kbd_here(); }
+
+esp_err_t board_set_keyboard_backlight(uint8_t percent)
+{
+    if (!kbd_here()) return ESP_ERR_INVALID_STATE;
+    s_kbd_bl = percent > 100 ? 100 : percent;
+    return ESP_OK;
+}
+
+int board_keyboard_backlight(void) { return kbd_here() ? s_kbd_bl : -1; }
+
+bool board_set_keyboard_led(int index, bool on)
+{
+    (void)on;
+    return kbd_here() && index >= 0 && index <= 2;
+}
+
 /* --- sensors: still, and level ---------------------------------------- */
 bool board_read_mag(float *x, float *y, float *z)
 {

@@ -23,6 +23,7 @@ extern "C" {
 #include "driver/jpeg_encode.h"
 #include "esp_heap_caps.h"
 #include "esp_vfs_fat.h"
+#include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "esp_video_init.h"
 #include "esp_video_ioctl.h"
@@ -48,6 +49,10 @@ static char s_missing[160];
  * -- so the difference belongs here and nowhere else. */
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
 using Driver = lilygo_device_driver::TDisplayP4Driver;
+/* The keyboard's backlight, as last set. -1 until an accessory has come up:
+ * the PWM has no readback, so this is the only place the current value lives
+ * and it has to be declared before board_init() writes it. */
+static int s_kbd_backlight = -1;
 static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4;
 #define BOARD_IS_BASE 1
 #define BOARD_BACKLIGHT(d) ((d).chip().pt4103)
@@ -156,14 +161,32 @@ extern "C" esp_err_t board_init(void)
     s_info.has_mic = d.IsEs8389Ready();
 #endif
 #if BOARD_IS_BASE
-    /* THE KEY MATRIX IS THE KEYBOARD. The driver used to publish a
-     * keyboard_connected() flag that was the AND of every part on the
-     * expansion board -- the matrix controller, its backlight, and the CC1101
-     * and nRF24 radios that happen to share it -- so a sub-radio that failed to
-     * init reported no keyboard on a board whose keys all worked. The flag is
-     * gone as of lilygo_device_driver 3193bab; asking the TCA8418 is both what
-     * replaces it and what it should have been. */
+    /* AND SOMEBODY HAS TO ASK FOR IT. This read IsTca8418Ready() without ever
+     * having initialised the expansion board, so it was reading a status flag
+     * that nothing had set -- MEASURED as `kbd=0` in the boot log of a device
+     * with the keyboard physically plugged in.
+     *
+     * InitKeyboardExpansion() is safe to call with nothing attached: it opens
+     * the XL9555 on I2C port 3 first and gives up there, logging "Keyboard
+     * expansion not connected". Its return value is NOT the question, because
+     * it ANDs in the CC1101, nRF24 and ST25R3916 that happen to share the
+     * accessory -- a sub-radio that will not start is not a keyboard that is
+     * absent. That was the exact bug the driver's own keyboard_connected()
+     * flag had; asking the key matrix is what replaces it. */
+    d.InitKeyboardExpansion();
     s_info.has_keyboard = d.IsTca8418Ready();
+    if (s_info.has_keyboard) {
+        /* Init leaves the whole accessory asleep, which for the key matrix is
+         * only about the radios beside it -- the TCA8418 has no sleep command
+         * and keeps scanning either way. Waking it is what makes the backlight
+         * and the indicator LEDs answer. */
+        d.SetKeyboardExpansionOperatingMode(
+            Driver::KeyboardExpansionOperatingMode::kActive);
+        /* The accessory comes up with its backlight output parked low, which
+         * is a state and not an absence -- say so, so the screen shows 0 and
+         * not "unavailable". */
+        s_kbd_backlight = 0;
+    }
 #else
     s_info.has_keyboard = false;  /* no keyboard accessory on AIR */
 #endif
@@ -447,6 +470,92 @@ extern "C" bool board_battery_read(board_battery_t *out)
     out->design_mah   = static_cast<int>(g.GetDesignCapacity());
     return true;
 #else
+    return false;
+#endif
+}
+
+/* --- the keyboard accessory ---------------------------------------------- */
+
+#if BOARD_IS_BASE
+namespace kbd_gpio = lilygo_device_driver::t_display_p4::keyboard_expansion::gpio;
+#endif
+
+extern "C" bool board_keyboard_attached(void)
+{
+#if BOARD_IS_BASE
+    /* THE PIN IS ALREADY CONFIGURED FOR THIS. InitKeyboardExpansion() sets the
+     * interrupt line to input-with-pulldown precisely so that its external
+     * pull-up -- which lives on the accessory -- is the only thing that can
+     * make it read high.
+     *
+     * IT IS ALSO THE TCA8418'S INTERRUPT, which is active LOW: once the matrix
+     * is running, a pending key event pulls this down for as long as it goes
+     * unread. So a low reading means "nothing attached, OR a key is waiting",
+     * and only the first of those is interesting before the matrix is up.
+     * Which is exactly how this is used: to notice an accessory appearing. */
+    return gpio_get_level((gpio_num_t)kbd_gpio::tca8418::kInt) != 0;
+#else
+    return false;
+#endif
+}
+
+extern "C" bool board_keyboard_probe(void)
+{
+#if BOARD_IS_BASE
+    auto &d = Driver::GetInstance();
+    if (d.IsTca8418Ready()) return true;
+    if (!board_keyboard_attached()) return false;
+    d.InitKeyboardExpansion();
+    if (!d.IsTca8418Ready()) return false;
+    d.SetKeyboardExpansionOperatingMode(
+        Driver::KeyboardExpansionOperatingMode::kActive);
+    s_info.has_keyboard = true;
+    return true;
+#else
+    return false;
+#endif
+}
+
+extern "C" esp_err_t board_set_keyboard_backlight(uint8_t percent)
+{
+#if BOARD_IS_BASE
+    auto &d = Driver::GetInstance();
+    if (!d.IsSy7200aReady() || d.chip().sy7200a == nullptr) return ESP_ERR_INVALID_STATE;
+    if (percent > 100) percent = 100;
+
+    /* ZERO IS THE OUTPUT OFF, not a duty of zero. The accessory's driver is a
+     * charge pump on an enable pin: parking the pin low is what actually stops
+     * it drawing, and a 0 % duty is a pin that is still being toggled. */
+    const bool ok = percent == 0
+        ? d.chip().sy7200a->DisableOutput(cpp_bus_driver::Pwm::IdleLevel::kLow)
+        : d.chip().sy7200a->SetDuty({.value = percent, .scale = 100});
+    if (!ok) return ESP_FAIL;
+    s_kbd_backlight = percent;
+    return ESP_OK;
+#else
+    (void)percent;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+extern "C" int board_keyboard_backlight(void)
+{
+#if BOARD_IS_BASE
+    return Driver::GetInstance().IsSy7200aReady() ? s_kbd_backlight : -1;
+#else
+    return -1;
+#endif
+}
+
+extern "C" bool board_set_keyboard_led(int index, bool on)
+{
+#if BOARD_IS_BASE
+    using Led = Driver::KeyboardExpansionLed;
+    static const Led MAP[3] = { Led::kLed1, Led::kLed2, Led::kLed3 };
+    if (index < 0 || index > 2) return false;
+    return Driver::GetInstance().SetKeyboardExpansionLed(MAP[index], on);
+#else
+    (void)index; (void)on;
     return false;
 #endif
 }
