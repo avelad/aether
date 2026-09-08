@@ -180,6 +180,44 @@ static lv_obj_t *s_dots;          /* the page dots, or NULL with one page  */
  * vertical scroll and the pager keeps the horizontal one. LVGL is happy to have
  * the two axes owned by different objects — it is the same axis on two objects
  * that fights, which is what APP-PATTERN §4 warns about. */
+/* THE CLOCK IS FOUR CELLS, NOT A BAND ACROSS THE TOP.
+ *
+ * As a band it cost a full row of height in BOTH orientations, and sideways
+ * that is most of the screen: four cells wide is what it actually needs, and
+ * the five columns beside it sat empty. Four rather than any other number
+ * because that is a whole row in portrait, so upright nothing moves -- the
+ * clock keeps the top line to itself and the apps start under it, exactly as
+ * before.
+ *
+ * It goes in the grid rather than above it, which means it takes four SLOTS on
+ * the first page and none on the others. It carries no user_data, and that is
+ * what keeps it out of the app order: order_from_dom() only counts children
+ * whose id resolves to an app. */
+static void add_clock_cell(lv_obj_t *page)
+{
+    lv_obj_t *cell = lv_obj_create(page);
+    lv_obj_set_size(cell, HOME_CELL_W * 4 + HOME_GAP * 3, HOME_CELL_H);
+    lv_obj_set_style_bg_opa(cell, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(cell, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(cell, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(cell, 6, LV_PART_MAIN);
+    lv_obj_remove_flag(cell, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+    s_clock = lv_label_create(cell);
+    lv_obj_set_style_text_color(s_clock, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_clock, &aether_display_48, LV_PART_MAIN);
+    lv_label_set_text(s_clock, "--:--");
+
+    s_date = lv_label_create(cell);
+    lv_obj_set_style_text_color(s_date, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
+    /* Localized: the date carries weekday and month names. */
+    lv_obj_set_style_text_font(s_date, &aether_font_16, LV_PART_MAIN);
+    lv_label_set_text(s_date, "");
+}
+
 static lv_obj_t *new_page(lv_obj_t *pager)
 {
     lv_obj_t *page = lv_obj_create(pager);
@@ -391,6 +429,10 @@ static void tile_pressing_cb(lv_event_t *e)
     uint32_t best_i = 0;
     for (uint32_t i = 0; i < n; i++) {
         lv_obj_t *c = lv_obj_get_child(s_drag_grid, i);
+        /* The clock is a cell and is not a slot: dropping "onto" it would put
+         * an app in front of it and leave the page laid out wrong until the
+         * next rebuild. It is the only child with no id. */
+        if (lv_obj_get_user_data(c) == NULL) continue;
         lv_area_t ar;
         lv_obj_get_coords(c, &ar);
         int32_t dx = (ar.x1 + ar.x2) / 2 - p.x;
@@ -546,19 +588,10 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_top(root, 44, LV_PART_MAIN);
+    /* 12, not 44: the 44 held the clock clear of the status bar, and the clock
+     * is inside the grid now with the page's own top gap under it. */
+    lv_obj_set_style_pad_top(root, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 6, LV_PART_MAIN);
-
-    s_clock = lv_label_create(root);
-    lv_obj_set_style_text_color(s_clock, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_clock, &aether_display_48, LV_PART_MAIN);
-    lv_label_set_text(s_clock, "--:--");
-
-    s_date = lv_label_create(root);
-    lv_obj_set_style_text_color(s_date, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
-    /* Localized: the date carries weekday and month names. */
-    lv_obj_set_style_text_font(s_date, &aether_font_16, LV_PART_MAIN);
-    lv_label_set_text(s_date, "");
 
     /* THE PAGER: one horizontal snap-scroller holding a grid per page.
      *
@@ -603,14 +636,27 @@ static void on_create(lv_obj_t *root)
     if (rows < 1) rows = 1;
     const int slots = cols * rows;
 
-    int pages = (s_order_n + slots - 1) / slots;
+    int pages = (s_order_n + 4 + slots - 1) / slots;
     if (pages < 1) pages = 1;
 
+    /* Page one is four cells shorter, because the clock is in it. */
+    const int CLOCK_CELLS = 4;
     lv_obj_t *page = NULL;
+    int placed = 0, cap = 0;
     for (int i = 0; i < s_order_n; i++) {
         const os_app_t *a = s_order[i];
 
-        if (i % slots == 0) page = new_page(s_pager);
+        if (page == NULL || placed == cap) {
+            const bool first = (page == NULL);
+            page = new_page(s_pager);
+            cap = slots;
+            placed = 0;
+            if (first) {
+                add_clock_cell(page);
+                placed = CLOCK_CELLS < cap ? CLOCK_CELLS : cap - 1;
+            }
+        }
+        placed++;
 
         lv_obj_t *cell = lv_obj_create(page);
         /* The id lives on the object, so the arrangement can be read straight
