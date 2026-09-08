@@ -148,16 +148,25 @@ static void capture_task(void *arg)
          * The PPA does rotate, scale and centre in one pass, which is what
          * LILYGO put their preview through. The result already matches the
          * stage, so LVGL draws it 1:1. */
-        /* A QUARTER TURN, ALWAYS, AND IT IS NOT THE SCREEN'S ANGLE.
+        /* A QUARTER TURN, AND WHICH QUARTER DEPENDS ON THE CANVAS'S SHAPE.
          *
-         * This passed os_ui_rotation_applied() on the theory that the display
-         * rotation turns what is drawn, so the frame had to be turned back.
-         * It does not: LVGL renders into a canvas of the rotated shape, so
-         * what a buffer holds is what the eye sees, whichever way the display
-         * is set. The only turn needed is the fixed one between the camera
-         * module and the panel, and 90 is the value that came out upright on
-         * the device. */
-        const int rot = CAM_MOUNT_TURN;
+         * This was a constant, on the theory that the display rotation cannot
+         * matter -- LVGL renders into a canvas of the rotated shape, so what a
+         * buffer holds is what the eye sees. That is true of the CONTENT and
+         * false of the turn: 90 and 270 both make a portrait frame landscape,
+         * and which of them lands upright flips when the canvas itself flips
+         * between portrait and landscape.
+         *
+         * It went unnoticed until the keyboard accessory started holding the
+         * screen sideways, and the preview came out UPSIDE DOWN.
+         *
+         * MEASURED AT TWO ANGLES, which is what fixes the parity: 270 is right
+         * at 0 (established by showing all four on the device), and 90 is right
+         * at 90 (reported as "180 out" against 270). 180 and 270 follow from
+         * the same parity and are NOT verified -- nobody has held the device
+         * upside down with a camera open. */
+        const int applied = os_ui_rotation_applied();
+        const int rot = (applied == 90 || applied == 270) ? 90 : CAM_MOUNT_TURN;
 
         lock();
         /* Read under the lock: ui_tick() writes these when the stage resizes. */

@@ -74,6 +74,16 @@ static lv_obj_t *make_view_root(bool opaque)
     lv_obj_set_style_radius(root, 0, LV_PART_MAIN);
     lv_obj_set_style_border_width(root, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
+    /* THE ROUNDED CORNERS, IN THE ONE PLACE EVERY APP ROOT IS MADE.
+     *
+     * Sideways the bars no longer cover them -- Home hides the navigation bar
+     * entirely -- so app content reaches the curve and loses its corner to it.
+     * Every app would otherwise have to know that, which is the definition of
+     * a thing that belongs in the shell. Only on the long axis, and only when
+     * the display is turned: upright the bars still have it covered. */
+    const int deg = os_ui_rotation_applied();
+    if (deg == 90 || deg == 270)
+        lv_obj_set_style_pad_hor(root, OS_SAFE_CORNER, LV_PART_MAIN);
     lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
     if (opaque) {
         lv_obj_set_style_bg_color(root, lv_color_hex(0x0e1116), LV_PART_MAIN);

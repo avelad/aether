@@ -13,6 +13,8 @@
 #include "os_notify.h"
 #include "os_nowplaying.h"
 #include "os_time.h"
+#include "os_input.h"
+#include "board.h"
 #include "os_ui.h"
 
 #define PIN_MAX 8
@@ -71,33 +73,61 @@ static void refresh_dots(void)
     }
 }
 
+/* One digit, from wherever it came. The drawn keypad and the physical
+ * keyboard's number row are the same act and must not be two copies of this
+ * -- the second copy is where "the pad locks out after six but the keyboard
+ * does not" comes from. */
+static void take_digit(char d)
+{
+    int pin_len = (int)strlen(s_pin);
+    if (s_entry_len >= pin_len || s_entry_len >= PIN_MAX) return;
+    s_entry[s_entry_len++] = d;
+    s_entry[s_entry_len] = '\0';
+    refresh_dots();
+    if (s_entry_len != pin_len) return;
+    if (strcmp(s_entry, s_pin) == 0) {
+        os_lock_unlock();
+    } else {
+        s_entry_len = 0;
+        s_entry[0] = '\0';
+        refresh_dots();
+    }
+}
+
 static void digit_cb(lv_event_t *e)
 {
     const char *d = (const char *)lv_event_get_user_data(e);
-    int pin_len = (int)strlen(s_pin);
-    if (s_entry_len < pin_len && s_entry_len < PIN_MAX) {
-        s_entry[s_entry_len++] = d[0];
-        s_entry[s_entry_len] = '\0';
-        refresh_dots();
-        if (s_entry_len == pin_len) {
-            if (strcmp(s_entry, s_pin) == 0) {
-                os_lock_unlock();
-            } else {
-                s_entry_len = 0;
-                s_entry[0] = '\0';
-                refresh_dots();
-            }
-        }
-    }
+    take_digit(d[0]);
+}
+
+static void take_del(void)
+{
+    if (s_entry_len == 0) return;
+    s_entry[--s_entry_len] = '\0';
+    refresh_dots();
 }
 
 static void del_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_entry_len > 0) {
-        s_entry[--s_entry_len] = '\0';
-        refresh_dots();
-    }
+    take_del();
+}
+
+/* THE PHYSICAL KEYBOARD, WHILE THE LOCK IS UP.
+ *
+ * It claims every key rather than only the digits, and that is the point: the
+ * logo key is Home, and a lock screen that let Home be pressed would not be a
+ * lock. Everything is swallowed; the number row and Backspace are the only
+ * two that also do something.
+ *
+ * A device with no PIN never gets here -- show() only installs this when there
+ * is something to type. */
+static bool lock_key(int key, char ch)
+{
+    if (!s_locked) return false;
+    if (key == BOARD_KEY_CHAR && ch >= '0' && ch <= '9') take_digit(ch);
+    else if (key == BOARD_KEY_BACKSPACE)                 take_del();
+    return true;
 }
 
 static void overlay_gesture_cb(lv_event_t *e)
@@ -509,10 +539,14 @@ static void show(void)
     s_timer = lv_timer_create(tick_cb, 1000, NULL);
     tick_cb(NULL);
     s_locked = true;
+    /* Only where there is something to type. Without a PIN the lock is a swipe
+     * and the keyboard has nothing to claim. */
+    if (s_pin[0] != '\0') os_input_set_key_sink(lock_key);
 }
 
 static void hide(void)
 {
+    os_input_set_key_sink(NULL);
     if (s_timer != NULL) { lv_timer_delete(s_timer); s_timer = NULL; }
     if (s_overlay != NULL) { lv_obj_delete(s_overlay); s_overlay = NULL; }
     s_clock = s_date = s_head = NULL;

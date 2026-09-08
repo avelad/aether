@@ -1246,6 +1246,41 @@ static void harness_unlock(void)
     os_power_wake_lock();
 }
 
+/* Type on the physical keyboard. \t is Tab, \b Backspace, \B a HELD
+ * Backspace (which is the only way to reach the auto-repeat), \n Enter, and
+ * \< \> the arrows. Called after the taps, because the field a key types into
+ * is the one a tap focused. */
+static void type_keys(const char *keys)
+{
+    void sim_key_push(int key, char ch);
+    void sim_key_hold(int key, char ch);
+    if (keys == NULL) return;
+    for (const char *k = keys; *k; k++) {
+        int code = BOARD_KEY_CHAR;
+        char c = *k;
+        bool hold = false;
+        if (c == '\\' && k[1]) {
+            k++;
+            switch (*k) {
+            case 'B': code = BOARD_KEY_BACKSPACE; c = 0; hold = true; break;
+            case 't': code = BOARD_KEY_TAB;       c = 0; break;
+            case 'b': code = BOARD_KEY_BACKSPACE; c = 0; break;
+            case 'n': code = BOARD_KEY_ENTER;     c = 0; break;
+            case '<': code = BOARD_KEY_LEFT;      c = 0; break;
+            case '>': code = BOARD_KEY_RIGHT;     c = 0; break;
+            default:  c = *k; break;
+            }
+        }
+        if (hold) sim_key_hold(code, c);
+        else      sim_key_push(code, c);
+        /* A few ticks per key, so os_input drains them the way somebody types
+         * rather than all inside one 20 ms poll. A held key needs longer --
+         * past the repeat delay and into it. */
+        const int ticks = hold ? 500 : 30;
+        for (int f = 0; f < ticks; f++) { sim_tick(); usleep(2000); }
+    }
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -1436,6 +1471,7 @@ int main(int argc, char **argv)
             os_lock_unlock();
             os_lock_lock();
             for (int f = 0; f < 200; f++) { sim_tick(); usleep(2000); }
+            type_keys(keys);
             os_ui_sim_screenshot(shot_out);
             printf("I shot: lock -> %s\n", shot_out);
             os_ui_set_rotation_mode(rot_was);
@@ -1487,37 +1523,7 @@ int main(int argc, char **argv)
             for (int f = 0; f < act[t].wait; f++) { sim_tick(); usleep(2000); }
         }
 
-        /* AFTER the taps: the field a key types into is the one a tap focused,
-         * so keys typed before them go nowhere. */
-        if (keys) {
-            void sim_key_push(int key, char ch);
-            void sim_key_hold(int key, char ch);
-            for (const char *k = keys; *k; k++) {
-                int code = BOARD_KEY_CHAR;
-                char c = *k;
-                bool hold = false;
-                if (c == '\\' && k[1]) {
-                    k++;
-                    switch (*k) {
-                    /* Held, not tapped: this is how the repeat is reached. */
-                    case 'B': code = BOARD_KEY_BACKSPACE; c = 0; hold = true; break;
-                    case 't': code = BOARD_KEY_TAB;       c = 0; break;
-                    case 'b': code = BOARD_KEY_BACKSPACE; c = 0; break;
-                    case 'n': code = BOARD_KEY_ENTER;     c = 0; break;
-                    case '<': code = BOARD_KEY_LEFT;      c = 0; break;
-                    case '>': code = BOARD_KEY_RIGHT;     c = 0; break;
-                    default:  c = *k; break;
-                    }
-                }
-                if (hold) sim_key_hold(code, c);
-                else      sim_key_push(code, c);
-                /* A few ticks per key, so os_input drains them the way somebody
-                 * types rather than all inside one 20 ms poll. A held key needs
-                 * longer than that -- past the repeat delay and into it. */
-                const int ticks = hold ? 500 : 30;
-                for (int f = 0; f < ticks; f++) { sim_tick(); usleep(2000); }
-            }
-        }
+        type_keys(keys);
 
         if (!os_ui_sim_screenshot(shot_out)) { printf("E shot: write failed\n"); return 1; }
 

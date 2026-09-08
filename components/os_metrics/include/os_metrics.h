@@ -75,6 +75,24 @@
  * taps from one another near the seam. 24 makes the hit areas meet exactly. */
 #define OS_CHIP_H        64
 #define OS_CHIP_EXT      ((OS_TOUCH_FLOOR - OS_CHIP_H) / 2)   /* 12 */
+
+/* THE CORNERS ARE ROUNDED AND THE GLASS EATS WHAT IS UNDER THEM.
+ *
+ * In portrait the status bar and the navigation bar sit across the short edges
+ * and the rounding only ever costs them empty ends. Sideways it does not work
+ * out: Home hides the navigation bar (UI-DESIGN §5 gives its 96 px back to the
+ * grid), so the bottom corners have app content in them, and the corner of a
+ * tile is exactly what disappears.
+ *
+ * So every app root gets this back off both ends of the long axis. It is a
+ * SAFE AREA, the same thing a phone with a notch keeps: content stays out of
+ * the part of the panel that is not square.
+ *
+ * NOT MEASURED. Nobody has put a radius gauge on the glass, and the panel's
+ * datasheet radius is not necessarily the visible one -- 20 px is what covers
+ * the visible bite on this unit, which is a judgement made by looking. Adjust
+ * it here, once, when somebody measures properly. */
+#define OS_SAFE_CORNER   20
 #define OS_CHIP_GAP      (OS_CHIP_EXT * 2)                    /* 24 */
 
 /* THE PANEL HAS ROUNDED CORNERS, AND THEY EAT THE STATUS BAR.

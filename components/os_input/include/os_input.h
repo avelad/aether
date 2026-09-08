@@ -73,6 +73,17 @@ os_kb_mode_t os_input_kb_mode(void);
  * The callback runs on the LVGL task and is only given key-DOWN. */
 void os_input_set_key_action_cb(void (*fn)(int key));
 
+/* A CLAIM ON THE KEYS, for a screen that is not a text field.
+ *
+ * The lock screen is the case: it has a PIN pad and no textarea, so every
+ * routing rule below it -- type into the focused field, logo goes Home -- is
+ * wrong while it is up. A sink is asked first and answers whether it took the
+ * key; anything it does not take carries on as usual.
+ *
+ * Exactly one sink, because two things claiming the keyboard at once is a bug
+ * rather than a feature. NULL removes it, and whoever sets it must. */
+void os_input_set_key_sink(bool (*fn)(int key, char ch));
+
 #ifdef __cplusplus
 }
 #endif

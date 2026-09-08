@@ -188,7 +188,9 @@ static lv_obj_t *new_page(lv_obj_t *pager)
     lv_obj_set_style_border_width(page, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(page, HOME_MARGIN, LV_PART_MAIN);   /* §6 */
     lv_obj_set_style_pad_top(page, HOME_GAP, LV_PART_MAIN);
-    lv_obj_set_style_pad_bottom(page, 0, LV_PART_MAIN);
+    /* A row of names has to clear the navigation bar. It was 0, and sideways
+     * the bottom row's labels sat under it. */
+    lv_obj_set_style_pad_bottom(page, HOME_GAP, LV_PART_MAIN);
     lv_obj_set_style_pad_row(page, HOME_GAP, LV_PART_MAIN);
     lv_obj_set_style_pad_column(page, HOME_GAP, LV_PART_MAIN);
     lv_obj_set_flex_flow(page, LV_FLEX_FLOW_ROW_WRAP);
@@ -579,14 +581,36 @@ static void on_create(lv_obj_t *root)
 
     order_load();
     s_drag_grid = NULL;
-    int pages = (s_order_n + HOME_SLOTS - 1) / HOME_SLOTS;
+
+    /* HOW MANY FIT, MEASURED -- not 4x6, which is only what fits in portrait.
+     *
+     * Sideways the page held its six rows and the last one's LABELS FELL OFF
+     * THE BOTTOM: three rows of icons with two rows of names, and the third
+     * name row under the navigation bar. The page has a vertical scroll for
+     * exactly that case and it did not save it -- a scroll you have to
+     * discover is not an answer to content that looks broken at rest.
+     *
+     * So a page holds what the page can show. The cell size is fixed (§2's
+     * touch floor), the margins are §6's, and the rest is division. In
+     * portrait this comes out at 4x6 and nothing moves; sideways it is 9x2 and
+     * the overflow becomes a second page, which the pager already carries. */
+    lv_obj_update_layout(root);
+    const int avail_w = lv_obj_get_width(s_pager) - 2 * HOME_MARGIN;
+    const int avail_h = lv_obj_get_height(s_pager) - 2 * HOME_GAP;
+    int cols = (avail_w + HOME_GAP) / (HOME_CELL_W + HOME_GAP);
+    int rows = (avail_h + HOME_GAP) / (HOME_CELL_H + HOME_GAP);
+    if (cols < 1) cols = 1;
+    if (rows < 1) rows = 1;
+    const int slots = cols * rows;
+
+    int pages = (s_order_n + slots - 1) / slots;
     if (pages < 1) pages = 1;
 
     lv_obj_t *page = NULL;
     for (int i = 0; i < s_order_n; i++) {
         const os_app_t *a = s_order[i];
 
-        if (i % HOME_SLOTS == 0) page = new_page(s_pager);
+        if (i % slots == 0) page = new_page(s_pager);
 
         lv_obj_t *cell = lv_obj_create(page);
         /* The id lives on the object, so the arrangement can be read straight

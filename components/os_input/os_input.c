@@ -32,6 +32,7 @@ static int kb_height(void)
 static lv_obj_t *s_keyboard;
 static os_kb_mode_t s_kb_mode = OS_KB_BOTH;
 static void (*s_key_action)(int key);
+static bool (*s_key_sink)(int key, char ch);
 static lv_timer_t *s_key_timer;
 
 /* EVERY BOUND FIELD IN ONE GROUP, which is what makes Tab mean anything: it is
@@ -769,6 +770,7 @@ void os_input_set_kb_mode(os_kb_mode_t mode)
 os_kb_mode_t os_input_kb_mode(void) { return s_kb_mode; }
 
 void os_input_set_key_action_cb(void (*fn)(int key)) { s_key_action = fn; }
+void os_input_set_key_sink(bool (*fn)(int key, char ch)) { s_key_sink = fn; }
 
 /* WHERE A CHARACTER GOES: the field the drawn keyboard is bound to. That is
  * the OS's one answer to "what has focus", and using it means the physical
@@ -788,6 +790,19 @@ static bool repeatable(board_key_t k)
  * has to reach exactly the same code the first press did. */
 static void apply_key(board_key_t key, char ch)
 {
+    /* TAB FIRST, BEFORE THE FIELD IS REQUIRED. It moves focus, which is
+     * something to do whether or not anything is focused YET -- and putting it
+     * after the early return below is why it did nothing on the device: a
+     * screen whose field had not been tapped had no focused textarea, so the
+     * one key whose whole job is to give a field focus never ran.
+     *
+     * Focusing sends LV_EVENT_FOCUSED, which is what re-points the keyboard at
+     * the new field, so nothing else has to be told. */
+    if (key == BOARD_KEY_TAB) {
+        if (s_group) lv_group_focus_next(s_group);
+        return;
+    }
+
     lv_obj_t *ta = focused_ta();
     if (ta == NULL) return;
     switch (key) {
@@ -802,13 +817,6 @@ static void apply_key(board_key_t key, char ch)
          * newline where one is allowed, and "done" where it is not. */
         if (s_multiline) lv_textarea_add_char(ta, '\n');
         else             lv_obj_send_event(ta, LV_EVENT_READY, NULL);
-        break;
-    case BOARD_KEY_TAB:
-        /* THE NEXT FIELD, which is what Tab has meant on every keyboard since
-         * there were forms. It did nothing at all before -- the group exists
-         * for this. Focusing sends LV_EVENT_FOCUSED, which is what re-points
-         * the keyboard at the new field, so nothing else has to be told. */
-        if (s_group) lv_group_focus_next(s_group);
         break;
     case BOARD_KEY_ESC:
         lv_obj_send_event(ta, LV_EVENT_DEFOCUSED, NULL);
@@ -843,6 +851,13 @@ static void key_tick(lv_timer_t *t)
          * swallowed by the same wake that revealed the field. */
         if (!os_power_screen_is_on()) { os_power_wake(); s_held = BOARD_KEY_NONE; continue; }
         os_power_wake();
+
+        /* WHOEVER HAS CLAIMED THE KEYBOARD GOES FIRST, before even the logo
+         * key: a lock screen that let Home be pressed would not be a lock. */
+        if (s_key_sink && s_key_sink((int)ev.key, ev.ch)) {
+            s_held = BOARD_KEY_NONE;
+            continue;
+        }
 
         /* The keys that mean something to the OS go first and go nowhere near
          * a text field -- the logo key is Home whatever has focus. */
