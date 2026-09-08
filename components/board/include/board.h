@@ -315,6 +315,29 @@ typedef struct {
     bool full;          /* fully charged                                      */
     int  minutes_left;  /* time-to-full when charging, else time-to-empty;    */
                         /* -1 if the gauge can't estimate it yet              */
+
+    /* WHAT IT IS DOING RIGHT NOW, which is the half a percentage cannot say.
+     * All of these move while somebody is looking at them, and on this device
+     * that is the point: switching a radio on moves `current_ma` by a couple
+     * of hundred, and no other screen can show what a feature costs.
+     *
+     * `current_ma` IS A MAGNITUDE, NOT A SIGNED READING. The gauge's own
+     * register is signed and the two sources disagree about which way -- TI's
+     * datasheet says negative is discharge, cpp_bus_driver's header says
+     * discharge is usually positive -- so the direction is taken from the
+     * status flags, which are unambiguous, and this carries the size. Nobody
+     * downstream has to know which convention the part uses.
+     *
+     * -1 where the gauge could not answer. Temperature gets a flag of its own
+     * rather than a sentinel, because a negative reading is a real one. */
+    int  current_ma;    /* magnitude of the pack current; `charging` says way  */
+    int  power_mw;      /* average power, likewise unsigned                    */
+    int  voltage_mv;    /* pack terminal voltage                               */
+    bool has_temp;
+    int  temp_c10;      /* tenths of a degree Celsius                          */
+    int  capacity_mah;  /* charge left in the pack                             */
+    int  full_mah;      /* what a full charge holds TODAY, not when it was new */
+    int  design_mah;    /* what it held when it was new                        */
 } board_battery_t;
 
 /* Read the fuel gauge (BQ27220 on base). Returns false and sets present=false

@@ -2,6 +2,9 @@
   "M_ATTRIB": "© OpenStreetMap contributors",
   "M_DETAIL": "Detail",
   "M_FETCHING": "Downloading",
+  "M_GPS_OFF_BODY": "The map works the same, but it cannot centre on you or mark where you are.",
+  "M_GPS_OFF_TITLE": "Location is switched off",
+  "M_GPS_ON_BTN": "Switch location on",
   "M_LAYERS": "Layers",
   "M_LYR_AIR": "Aircraft",
   "M_LYR_MESH": "Mesh nodes",
@@ -10,8 +13,10 @@
   "M_NODE_HOP1": "1 hop",
   "M_NODE_HOPS": "%d hops",
   "M_NOFIX": "Waiting for a fix",
+  "M_NOGPS": "No location",
   "M_NOSD": "microSD not mounted",
   "M_NOTILES": "No tiles on the card",
+  "M_NOT_NOW": "Not now",
   "M_OPERATOR": "operator",
   "M_TRACK_FMT": "Track: %d points"
 }

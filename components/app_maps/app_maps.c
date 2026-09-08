@@ -367,6 +367,10 @@ static size_t     s_nhit_n;
 static uint32_t   s_focus_node;
 static void (*s_mesh_handler)(uint32_t num);
 static lv_obj_t  *s_hint;
+/* The soft-permission pair: a chip that says the receiver is off, and the
+ * sheet that offers to switch it on. See os_app_t's `wants_gps`. */
+static lv_obj_t  *s_gpschip;
+static lv_obj_t  *s_gpssheet;
 static lv_obj_t  *s_zlabel;
 static lv_timer_t *s_timer;
 
@@ -1055,7 +1059,11 @@ static void draw(void)
     svc_tiles_stats(&ts);
     if (missing > 0 && ts.pending > 0) lv_label_set_text_fmt(s_hint, "%s %d", T(M_FETCHING), ts.pending);
     else if (missing > 0)              lv_label_set_text(s_hint, T(M_NOTILES));
-    else if (!st.valid)                lv_label_set_text(s_hint, T(M_NOFIX));
+    /* "Waiting for a fix" is a statement about a receiver that is RUNNING.
+     * With the receiver switched off nothing is waiting, and the chip in the
+     * corner is what has something to say. */
+    else if (!st.valid && svc_gnss_enabled())
+                                       lv_label_set_text(s_hint, T(M_NOFIX));
     else                               lv_label_set_text(s_hint, "");
     /* Hidden rather than emptied: the plate above would otherwise sit on the
      * map as a small dark smudge with nothing in it. */
@@ -1167,9 +1175,85 @@ static void zoom_cb(lv_event_t *e)
     draw();
 }
 
+static void gps_sheet_show(bool on)
+{
+    if (s_gpssheet == NULL) return;
+    if (on) lv_obj_remove_flag(s_gpssheet, LV_OBJ_FLAG_HIDDEN);
+    else    lv_obj_add_flag(s_gpssheet, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void gps_on_cb(lv_event_t *e)
+{
+    (void)e;
+    /* THE APP ASKS; THE SERVICE DECIDES WHAT THAT COSTS. This is the one place
+     * a map is allowed to touch a receiver, and only because a person just
+     * tapped a button that says so in words. Compare the aircraft layers,
+     * which switch a DRAWING on and never a radio. */
+    svc_gnss_set_enabled(true);
+    svc_gnss_acquire();
+    gps_sheet_show(false);
+}
+
+static void gps_dismiss_cb(lv_event_t *e) { (void)e; gps_sheet_show(false); }
+
+/* Built once, hidden, and shown when somebody asks for the one thing the map
+ * cannot do. Two buttons and no third option: turning it on is the answer, and
+ * "not now" leaves the chip in the corner rather than hiding the offer. */
+static void build_gps_sheet(void)
+{
+    s_gpssheet = lv_obj_create(s_stage);
+    lv_obj_set_width(s_gpssheet, LV_PCT(92));
+    lv_obj_set_height(s_gpssheet, LV_SIZE_CONTENT);
+    lv_obj_align(s_gpssheet, LV_ALIGN_BOTTOM_MID, 0, -14);
+    lv_obj_set_style_bg_color(s_gpssheet, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_gpssheet, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_gpssheet, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_gpssheet, 14, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_gpssheet, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(s_gpssheet, 8, LV_PART_MAIN);
+    lv_obj_remove_flag(s_gpssheet, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *h = lv_label_create(s_gpssheet);
+    lv_label_set_text(h, T(M_GPS_OFF_TITLE));
+    lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(h, LV_PCT(100));
+    lv_obj_set_style_text_color(h, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+    lv_obj_t *b = lv_label_create(s_gpssheet);
+    lv_label_set_text(b, T(M_GPS_OFF_BODY));
+    lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(b, LV_PCT(100));
+    lv_obj_set_style_text_color(b, lv_color_hex(0x8b949e), LV_PART_MAIN);
+
+    lv_obj_t *go = lv_button_create(s_gpssheet);
+    lv_obj_set_width(go, LV_PCT(100));
+    lv_obj_set_height(go, OS_ROW_MIN);
+    lv_obj_set_style_bg_color(go, lv_color_hex(0x2f9e44), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(go, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(go, gps_on_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_center(lv_label_create(go));
+    lv_label_set_text(lv_obj_get_child(go, 0), T(M_GPS_ON_BTN));
+
+    lv_obj_t *no = lv_button_create(s_gpssheet);
+    lv_obj_set_width(no, LV_PCT(100));
+    lv_obj_set_height(no, OS_ROW_MIN);
+    lv_obj_set_style_bg_color(no, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(no, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(no, gps_dismiss_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_center(lv_label_create(no));
+    lv_label_set_text(lv_obj_get_child(no, 0), T(M_NOT_NOW));
+
+    lv_obj_add_flag(s_gpssheet, LV_OBJ_FLAG_HIDDEN);
+}
+
 static void locate_cb(lv_event_t *e)
 {
     (void)e;
+    /* THE BUTTON ANSWERS INSTEAD OF IGNORING YOU. With the receiver off it has
+     * no coordinates and never will until somebody switches it on, so this is
+     * where that offer belongs -- at the moment somebody asks for the one
+     * thing the map cannot do without it. */
+    if (!svc_gnss_enabled()) { gps_sheet_show(true); return; }
     gnss_state_t st;
     svc_gnss_state(&st);
     if (!st.valid) return;
@@ -1212,11 +1296,33 @@ static void tick(lv_timer_t *t)
     s_seen_gen = gen;
     gnss_state_t st;
     svc_gnss_state(&st);
-    /* Appears with the first fix and stays: a receiver that loses lock still
-     * has a last known position worth returning to, and a button that comes
-     * and goes under a thumb is worse than one that is briefly stale. */
-    if (s_locate != NULL && st.valid)
-        lv_obj_remove_flag(s_locate, LV_OBJ_FLAG_HIDDEN);
+    /* THREE STATES, NOT TWO, now that the receiver being off is a state the
+     * map is allowed to be in:
+     *
+     *   off        the chip explains, and the button is there but dimmed --
+     *              it has an answer (the sheet), so hiding it would hide the
+     *              only way back;
+     *   on, no fix the button stays hidden. It genuinely cannot do anything
+     *              yet and there is nothing to offer;
+     *   fixed      the button appears and stays. A receiver that loses lock
+     *              still has a last known position worth returning to, and a
+     *              button that comes and goes under a thumb is worse than one
+     *              that is briefly stale. */
+    const bool gps_on = svc_gnss_enabled();
+    if (s_gpschip != NULL) {
+        if (gps_on) lv_obj_add_flag(s_gpschip, LV_OBJ_FLAG_HIDDEN);
+        else        lv_obj_remove_flag(s_gpschip, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (gps_on && s_gpssheet != NULL) gps_sheet_show(false);
+    if (s_locate != NULL) {
+        if (!gps_on) {
+            lv_obj_remove_flag(s_locate, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_style_text_opa(s_locate, LV_OPA_40, LV_PART_MAIN);
+        } else {
+            lv_obj_set_style_text_opa(s_locate, LV_OPA_COVER, LV_PART_MAIN);
+            if (st.valid) lv_obj_remove_flag(s_locate, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
     if (st.valid && !s_followed) {      /* centre once, on the first fix */
         s_lat = st.lat;
         s_lon = st.lon;
@@ -1538,7 +1644,10 @@ static void on_create(lv_obj_t *root)
     {
         gnss_state_t st0;
         svc_gnss_state(&st0);
-        if (!st0.valid) lv_obj_add_flag(s_locate, LV_OBJ_FLAG_HIDDEN);
+        /* Only while the receiver is ON and has nothing yet. Switched off it
+         * stays visible and dimmed -- see tick(). */
+        if (svc_gnss_enabled() && !st0.valid)
+            lv_obj_add_flag(s_locate, LV_OBJ_FLAG_HIDDEN);
     }
     /* Only when there is somewhere to download FROM. Offline — no URL set, or
      * downloading switched off — the button does nothing at all, and a control
@@ -1579,6 +1688,37 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_radius(s_hint, 6, LV_PART_MAIN);
     lv_obj_add_flag(s_hint, LV_OBJ_FLAG_HIDDEN);   /* nothing to say yet */
 
+    /* THE CHIP, which is the whole of the soft permission on screen.
+     *
+     * It is small, it is in a corner, and it does not go away on its own --
+     * because unlike the hint above it is not describing a moment, it is
+     * describing a setting. A banner across the map would cover the thing
+     * somebody opened the app to look at; this says why there is no blue dot
+     * and where to fix it, and costs one line of the corner to do it.
+     *
+     * Under the zoom plate rather than beside it, and MEASURED rather than
+     * guessed -- the same reason the card lifts itself clear of the credit. */
+    lv_obj_update_layout(s_zlabel);
+    s_gpschip = lv_label_create(s_stage);
+    lv_label_set_text(s_gpschip, T(M_NOGPS));
+    lv_obj_align(s_gpschip, LV_ALIGN_TOP_LEFT, 10,
+                 10 + lv_obj_get_height(s_zlabel) + 8);
+    lv_obj_set_style_text_color(s_gpschip, lv_color_hex(0xf0b429), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_gpschip, lv_color_hex(0x241f12), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_gpschip, LV_OPA_90, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(s_gpschip, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(s_gpschip, 5, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_gpschip, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    /* Tappable, and with the ext area §2 asks of anything under a thumb: the
+     * chip is smaller than a target and is the most obvious thing to press
+     * once you have read it. */
+    lv_obj_add_flag(s_gpschip, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(s_gpschip, MAP_BTN_EXT);
+    lv_obj_add_event_cb(s_gpschip, locate_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_flag(s_gpschip, LV_OBJ_FLAG_HIDDEN);   /* tick() decides */
+
+    build_gps_sheet();
+
     /* ODbL: credit contributors whenever OSM-derived tiles are on screen. */
     lv_obj_t *attrib = lv_label_create(s_stage);
     lv_label_set_text(attrib, T(M_ATTRIB));
@@ -1594,6 +1734,11 @@ static void on_create(lv_obj_t *root)
     lv_obj_update_layout(attrib);
     s_card_off = lv_obj_get_height(attrib) + 10;
     lv_obj_align(s_card, LV_ALIGN_BOTTOM_MID, 0, -s_card_off);
+    /* And the location sheet with it, for the same reason and by the same
+     * measurement: the credit has to stay VISIBLE, and a sheet pinned to the
+     * bottom sat on top of it. */
+    if (s_gpssheet != NULL)
+        lv_obj_align(s_gpssheet, LV_ALIGN_BOTTOM_MID, 0, -s_card_off);
 
     s_timer = lv_timer_create(tick, 1000, NULL);
     lv_obj_update_layout(root);
@@ -1626,7 +1771,12 @@ static const os_app_t MAPS_APP = {
     .icon = AETHER_SYM_MAPS,
     .color = 0x6a9e1f,
     .needs_sd = true,
-    .needs_gps = true,
+    /* WANTS, NOT NEEDS. The map draws tiles from the card, pans under a finger
+     * and plots the aircraft Remote ID hears, none of which is a position of
+     * its own -- so a hard gate was refusing to open a map that works. What it
+     * cannot do without a fix is centre on you, and that is one button's
+     * problem. See os_app_t. */
+    .wants_gps = true,
     .on_create = on_create,
     .on_destroy = on_destroy,
 };

@@ -1258,6 +1258,7 @@ int main(int argc, char **argv)
     const char *code_payload = NULL;
     const char *joined = NULL;
     bool lock_notes = false, lock_music = false, lock_pin = false;
+    bool gps_off = false;
     /* One ordered list of gestures: --tap and --drag are applied in the order
      * they appear on the command line. They used to be two separate phases with
      * every drag before every tap, which meant a drag meant for a pushed view
@@ -1301,6 +1302,10 @@ int main(int argc, char **argv)
         /* The lock screen is only interesting with something ON it. Without
          * these it photographs an empty clock, which is the one state that
          * never needed checking. */
+        /* The receiver is ON by default, which is the state that cannot show
+         * the soft-permission chip or its sheet. This is the only way to reach
+         * the other half of Maps from a screenshot. */
+        if (!strcmp(argv[i], "--gps-off")) gps_off = true;
         if (!strcmp(argv[i], "--lock-notes")) lock_notes = true;
         if (!strcmp(argv[i], "--lock-music")) lock_music = true;
         if (!strcmp(argv[i], "--lock-pin"))   lock_pin = true;
@@ -1428,6 +1433,7 @@ int main(int argc, char **argv)
             return 0;
         }
         harness_unlock();
+        if (gps_off) svc_gnss_set_enabled(false);
         if (joined) { void sim_wifi_join_now(const char *); sim_wifi_join_now(joined); }
         os_app_open(shot_app);   /* returns void; a bad id simply does nothing */
         /* Enough frames for the app's own timers to have run at least once —

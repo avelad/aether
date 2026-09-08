@@ -2,6 +2,9 @@
   "M_ATTRIB": "© OpenStreetMap contributors",
   "M_DETAIL": "Détail",
   "M_FETCHING": "Téléchargement",
+  "M_GPS_OFF_BODY": "La carte fonctionne pareil, mais elle ne peut pas se centrer sur toi ni marquer où tu es.",
+  "M_GPS_OFF_TITLE": "La position est désactivée",
+  "M_GPS_ON_BTN": "Activer la position",
   "M_LAYERS": "Calques",
   "M_LYR_AIR": "Aéronefs",
   "M_LYR_MESH": "Nœuds du maillage",
@@ -10,8 +13,10 @@
   "M_NODE_HOP1": "1 saut",
   "M_NODE_HOPS": "%d sauts",
   "M_NOFIX": "En attente d'un fix",
+  "M_NOGPS": "Sans position",
   "M_NOSD": "microSD non montée",
   "M_NOTILES": "Aucune tuile sur la carte",
+  "M_NOT_NOW": "Pas maintenant",
   "M_OPERATOR": "opérateur",
   "M_TRACK_FMT": "Trace : %d points"
 }

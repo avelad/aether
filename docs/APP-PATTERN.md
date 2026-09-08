@@ -46,6 +46,46 @@ An app says what it cannot work without, and the OS enforces it in one place.
 Use them only when the app is genuinely useless without that thing — the Compass
 reads a magnetometer and works with no GPS at all, so it sets none of them.
 
+#### There are TWO kinds, and picking the wrong one shuts a working app
+
+`needs_*` is a **door**. `wants_*` is a **request**.
+
+| | `.needs_*` | `.wants_*` |
+|---|---|---|
+| Home tile | dimmed to 40 % | normal |
+| Opening it | refused | opens |
+| Turning the thing off while inside | sent Home | nothing happens |
+| Where the person is told | a five-second toast on Home | inside the app, in its own words |
+| Who explains it | `WHY_*` in `app_launcher.c` | the app itself |
+
+**Maps is why the second one exists.** It carried `.needs_gps = true` and so
+refused to open with the receiver switched off — a map that draws tiles from the
+card, pans under a finger and plots the aircraft Remote ID hears, none of which
+is a position of its own. What it cannot do without a fix is centre on you, and
+that is one button's problem, not the app's.
+
+So the test is not "does this app use the thing". It is: **with the thing off,
+is there still something on this screen worth looking at?** If yes it is a
+`wants_`, and the app owes the person two things in exchange for opening:
+
+1. **Say what is missing, where they can see it.** Maps shows a small amber chip
+   in the corner reading "No location". A corner, not a banner: a banner covers
+   the thing they opened the app to look at, and the chip is describing a
+   *setting* rather than a moment, so it must not fade away on its own.
+2. **Offer to fix it at the point of use.** Maps' locate button stays visible and
+   dimmed; tapping it — or the chip — opens a sheet that switches the receiver
+   on. A control that silently ignores you is worse than one that is not there,
+   and "there is nothing I can do about it" is only true until you give it
+   something to do.
+
+An app may switch the thing on **only** from that affordance, because a person
+has just tapped a button that says so in words. Nothing else in an app may touch
+a radio or a receiver.
+
+`wants_*` costs nothing in `os_core`: the three gate sites all key off
+`needs_*`, so a soft permission is simply absent from them. That is the point.
+Never set both for the same resource.
+
 A gated app is **dimmed on Home and refuses to open**: `os_app_open()` returns
 without switching, and the launcher tile is drawn at 40 % opacity. Tapping it
 shows a five-second explanation naming the app and where to turn the thing on,
@@ -93,9 +133,10 @@ not listen for aircraft.
 radio it accepts. An app must never start or stop the service itself; a map has
 no business switching a radio on.
 
-If you add a fifth gate, it belongs in the same three places the existing ones
-are: `os_app_open()`, the launcher's `gated` expression, and `gates_tick()` in
-`os_core.c`.
+If you add a fifth **hard** gate, it belongs in the same three places the
+existing ones are: `os_app_open()`, the launcher's `gated` expression, and
+`gates_tick()` in `os_core.c`. A **soft** one belongs in none of them — it is a
+field on `os_app_t` that only the app itself reads.
 
 ### The registration seam
 

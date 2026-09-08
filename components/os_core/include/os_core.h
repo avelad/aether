@@ -20,6 +20,27 @@ typedef struct os_app {
     uint32_t    color;                 /* icon-tile accent 0xRRGGBB (0 = default) */
     bool        needs_sd;              /* unavailable while no microSD is mounted */
     bool        needs_gps;             /* unavailable while GPS is switched off  */
+
+    /* --- AND THE SOFT KIND, WHICH IS A DIFFERENT PROMISE ------------------
+     *
+     * `needs_*` is a door: the tile is dimmed, the app refuses to open, and if
+     * the thing goes off while somebody is inside they are sent Home. That is
+     * the right answer when the app is genuinely useless without it -- Files
+     * with no card has nothing to list.
+     *
+     * `wants_*` is a request. The app opens whatever the answer is and is
+     * never dimmed; it just works better with the thing on, and says so in its
+     * own words, in its own screen, where the person can turn it on without
+     * leaving. Switching it off does not throw anybody out.
+     *
+     * Maps is the case that made this necessary. It draws tiles from the card,
+     * pans under a finger and plots the aircraft Remote ID hears, none of which
+     * needs a position of its own -- so `needs_gps` was refusing to open a map
+     * that works. What it cannot do without a fix is centre on you, and that is
+     * one button's problem, not the app's.
+     *
+     * An app sets one or the other, never both for the same thing. */
+    bool        wants_gps;             /* opens either way; offers to turn it on */
     /* Radios the app needs — ANY ONE of them will do. 0 means none.
      *
      * A mask rather than a flag because the answer is genuinely plural: the

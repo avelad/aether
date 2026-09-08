@@ -2,6 +2,9 @@
   "M_ATTRIB": "© OpenStreetMap contributors",
   "M_DETAIL": "Details",
   "M_FETCHING": "Lädt herunter",
+  "M_GPS_OFF_BODY": "Die Karte funktioniert genauso, kann sich aber nicht auf dich zentrieren oder zeigen, wo du bist.",
+  "M_GPS_OFF_TITLE": "Der Standort ist aus",
+  "M_GPS_ON_BTN": "Standort einschalten",
   "M_LAYERS": "Ebenen",
   "M_LYR_AIR": "Luftfahrzeuge",
   "M_LYR_MESH": "Mesh-Knoten",
@@ -10,8 +13,10 @@
   "M_NODE_HOP1": "1 Hop",
   "M_NODE_HOPS": "%d Hops",
   "M_NOFIX": "Warte auf Fix",
+  "M_NOGPS": "Kein Standort",
   "M_NOSD": "microSD nicht eingebunden",
   "M_NOTILES": "Keine Kacheln auf der Karte",
+  "M_NOT_NOW": "Jetzt nicht",
   "M_OPERATOR": "Betreiber",
   "M_TRACK_FMT": "Spur: %d Punkte"
 }

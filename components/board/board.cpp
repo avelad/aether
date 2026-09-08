@@ -390,6 +390,8 @@ extern "C" bool board_battery_read(board_battery_t *out)
     if (out == nullptr) return false;
     *out = board_battery_t{};
     out->percent = out->health = out->cycles = out->minutes_left = -1;
+    out->current_ma = out->power_mw = out->voltage_mv = -1;
+    out->capacity_mah = out->full_mah = out->design_mah = -1;
 
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
@@ -421,6 +423,28 @@ extern "C" bool board_battery_read(board_battery_t *out)
         uint16_t mins = out->charging ? g.GetTimeToFull() : g.GetTimeToEmpty();
         out->minutes_left = (mins == 0xFFFF) ? -1 : static_cast<int>(mins);
     }
+
+    /* THE MAGNITUDE, AND THE FLAGS SAY THE DIRECTION. The CURRENT register is
+     * signed and the two sources disagree about the sign convention -- TI's
+     * datasheet says negative is discharge, cpp_bus_driver's header says
+     * discharge is usually positive -- so believing either one would put a
+     * minus sign in front of a number half the time and nowhere to check it.
+     * `st.flag.discharging` is not ambiguous, and it is already what `charging`
+     * and `external` above are built from. */
+    const int cur = static_cast<int>(g.GetCurrent());
+    out->current_ma = cur < 0 ? -cur : cur;
+    const int pw = static_cast<int>(g.GetAveragePower());
+    out->power_mw = pw < 0 ? -pw : pw;
+    out->voltage_mv = static_cast<int>(g.GetVoltage());
+
+    /* Celsius from the pack thermistor, in tenths so the screen can show one
+     * decimal without this having to know that it wants to. */
+    out->temp_c10 = static_cast<int>(g.GetTemperatureCelsius() * 10.0f);
+    out->has_temp = true;
+
+    out->capacity_mah = static_cast<int>(g.GetRemainingCapacity());
+    out->full_mah     = static_cast<int>(g.GetFullChargeCapacity());
+    out->design_mah   = static_cast<int>(g.GetDesignCapacity());
     return true;
 #else
     return false;

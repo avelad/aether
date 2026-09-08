@@ -1018,6 +1018,121 @@ static int64_t battery_last_full(void)
     return ts;
 }
 
+/* THE SCREEN IS ALIVE, and that is most of what changed.
+ *
+ * It used to be drawn once on entry and then sit there: a battery screen
+ * showing a figure from thirty seconds ago while the thing it describes is
+ * moving. Every value here is a label written once and rewritten on a timer,
+ * which is the same arrangement the network screens use and for the same
+ * reason -- rebuilding the card would throw away the scroll position.
+ *
+ * AND THE DRAW IS THE POINT. A percentage says how much is left; the current
+ * says what is emptying it, and on this device that is the only place you can
+ * see what a feature costs. Switching Remote ID on moves it by a couple of
+ * hundred milliamps, in a second, on this screen. */
+static lv_obj_t *s_bat_pc, *s_bat_bar, *s_bat_state;
+
+/* The key label of the row a value label belongs to. settings_row() makes it
+ * the row's first child, and this is the only screen that has to rewrite one:
+ * the current row is called "Draw" or "Charge current" depending on which way
+ * it is flowing, and a number that changes ROWS when a cable goes in is a
+ * number somebody has to find again. */
+static lv_obj_t *row_key_of(lv_obj_t *value)
+{
+    lv_obj_t *r = value ? lv_obj_get_parent(value) : NULL;
+    return r ? lv_obj_get_child(r, 0) : NULL;
+}
+static lv_obj_t *s_bat_cur_k, *s_bat_cur, *s_bat_pw, *s_bat_v, *s_bat_t;
+static lv_obj_t *s_bat_health, *s_bat_cycles, *s_bat_cap;
+static lv_timer_t *s_bat_tick;
+
+static void bat_set(lv_obj_t *l, const char *t)
+{
+    if (l && strcmp(lv_label_get_text(l), t) != 0) lv_label_set_text(l, t);
+}
+
+/* Amber below a fifth, green on a cable, and the ordinary blue otherwise.
+ * The bar is the one thing on the screen read from across a table. */
+static uint32_t bat_colour(const board_battery_t *b)
+{
+    if (b->external) return 0x2f9e44;
+    return b->percent >= 0 && b->percent <= 20 ? 0xf0b429 : 0x4c8dff;
+}
+
+static void bat_refresh(void)
+{
+    board_battery_t b;
+    if (!board_battery_read(&b) || !b.present) return;
+
+    char v[48], t[24];
+
+    snprintf(v, sizeof v, "%d", b.percent);
+    bat_set(s_bat_pc, v);
+    if (s_bat_bar) {
+        lv_obj_set_width(s_bat_bar, LV_PCT(b.percent < 0 ? 0 :
+                                           (b.percent > 100 ? 100 : b.percent)));
+        lv_obj_set_style_bg_color(s_bat_bar, lv_color_hex(bat_colour(&b)), LV_PART_MAIN);
+    }
+
+    /* `external`, not `charging`: a pack sitting full on a cable reports
+     * neither discharging nor charging, and calling that "discharging" is how
+     * a device on a charger tells you it is running down. */
+    const char *status = b.full ? settings_d(D_FULL)
+                       : (b.external ? settings_d(D_CHARGING)
+                                     : settings_d(D_DISCHARGING));
+    fmt_minutes(b.minutes_left, t, sizeof t);
+    if (b.minutes_left < 0) {
+        snprintf(v, sizeof v, "%s", status);
+    } else {
+        char tail[32];
+        snprintf(tail, sizeof tail,
+                 b.external ? settings_d(D_BAT_TILL_FULL) : settings_d(D_BAT_LEFT), t);
+        snprintf(v, sizeof v, "%s \xC2\xB7 %s", status, tail);
+    }
+    bat_set(s_bat_state, v);
+
+    /* The label changes with the direction, not the row: a number that swaps
+     * places when a cable goes in is a number you have to find again. */
+    bat_set(s_bat_cur_k, settings_d(b.external ? D_BAT_IN : D_BAT_DRAW));
+    if (b.current_ma < 0) snprintf(v, sizeof v, "\xE2\x80\x94");
+    else snprintf(v, sizeof v, "%s%d mA", b.external ? "+ " : "", b.current_ma);
+    bat_set(s_bat_cur, v);
+
+    if (b.power_mw < 0) snprintf(v, sizeof v, "\xE2\x80\x94");
+    else if (b.power_mw >= 1000) snprintf(v, sizeof v, "%d.%02d W",
+                                          b.power_mw / 1000, (b.power_mw % 1000) / 10);
+    else snprintf(v, sizeof v, "%d mW", b.power_mw);
+    bat_set(s_bat_pw, v);
+
+    if (b.voltage_mv < 0) snprintf(v, sizeof v, "\xE2\x80\x94");
+    else snprintf(v, sizeof v, "%d.%02d V", b.voltage_mv / 1000, (b.voltage_mv % 1000) / 10);
+    bat_set(s_bat_v, v);
+
+    if (!b.has_temp) snprintf(v, sizeof v, "\xE2\x80\x94");
+    else snprintf(v, sizeof v, "%d.%d \xC2\xB0""C", b.temp_c10 / 10, abs(b.temp_c10 % 10));
+    bat_set(s_bat_t, v);
+
+    if (b.health >= 0) { snprintf(v, sizeof v, "%d%%", b.health); bat_set(s_bat_health, v); }
+    if (b.cycles >= 0) { snprintf(v, sizeof v, "%d", b.cycles);   bat_set(s_bat_cycles, v); }
+    /* Full charge capacity is what it holds TODAY, which is the number that
+     * makes "health" mean something instead of being a bare percentage. */
+    if (b.capacity_mah >= 0 && b.full_mah > 0) {
+        snprintf(v, sizeof v, "%d / %d mAh", b.capacity_mah, b.full_mah);
+        bat_set(s_bat_cap, v);
+    }
+}
+
+static void bat_tick(lv_timer_t *t) { (void)t; bat_refresh(); }
+
+static void bat_gone(lv_event_t *e)
+{
+    (void)e;
+    if (s_bat_tick) { lv_timer_delete(s_bat_tick); s_bat_tick = NULL; }
+    s_bat_pc = s_bat_bar = s_bat_state = NULL;
+    s_bat_cur_k = s_bat_cur = s_bat_pw = s_bat_v = s_bat_t = NULL;
+    s_bat_health = s_bat_cycles = s_bat_cap = NULL;
+}
+
 static void battery_detail(lv_obj_t *root)
 {
     lv_obj_t *c = settings_detail_root(root);
@@ -1028,31 +1143,90 @@ static void battery_detail(lv_obj_t *root)
         return;
     }
 
+    /* --- the summary, which is what somebody came to see ---------------- */
+    lv_obj_t *hero = lv_obj_create(c);
+    lv_obj_remove_style_all(hero);
+    lv_obj_set_width(hero, LV_PCT(100));
+    lv_obj_set_height(hero, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(hero, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_ver(hero, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(hero, 8, LV_PART_MAIN);
+
+    /* THE NUMBER AND THE SIGN ARE TWO LABELS, because aether_display_48 is a
+     * deliberate subset -- digits, sign, separators, degree -- and has no '%'.
+     * One label would render the number large and the per-cent through the
+     * 16 px fallback, which is exactly the mismatch --audit-fonts exists to
+     * catch. Two labels put the unit in a face that has it. */
+    lv_obj_t *big = lv_obj_create(hero);
+    lv_obj_remove_style_all(big);
+    lv_obj_set_width(big, LV_PCT(100));
+    lv_obj_set_height(big, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(big, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(big, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_column(big, 3, LV_PART_MAIN);
+
+    s_bat_pc = lv_label_create(big);
+    lv_obj_set_style_text_font(s_bat_pc, &aether_display_48, LV_PART_MAIN);
+    lv_label_set_text(s_bat_pc, "");
+    lv_obj_t *pct = lv_label_create(big);
+    lv_obj_set_style_text_font(pct, &aether_font_26, LV_PART_MAIN);
+    lv_obj_set_style_text_color(pct, lv_color_hex(0x8b949e), LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(pct, 6, LV_PART_MAIN);
+    lv_label_set_text(pct, "%");
+
+    /* A track with a fill inside it rather than lv_bar: the fill is a plain
+     * object whose width is a percentage, which is one property to rewrite on
+     * the tick and no style parts to fight. */
+    lv_obj_t *track = lv_obj_create(hero);
+    lv_obj_remove_style_all(track);
+    lv_obj_set_width(track, LV_PCT(100));
+    lv_obj_set_height(track, 10);
+    lv_obj_set_style_radius(track, 5, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(track, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(track, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_remove_flag(track, LV_OBJ_FLAG_SCROLLABLE);
+
+    s_bat_bar = lv_obj_create(track);
+    lv_obj_remove_style_all(s_bat_bar);
+    lv_obj_set_height(s_bat_bar, LV_PCT(100));
+    lv_obj_set_style_radius(s_bat_bar, 5, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_bat_bar, LV_OPA_COVER, LV_PART_MAIN);
+
+    s_bat_state = lv_label_create(hero);
+    lv_label_set_long_mode(s_bat_state, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(s_bat_state, LV_PCT(100));
+    lv_obj_set_style_text_color(s_bat_state, lv_color_hex(0x8b949e), LV_PART_MAIN);
+    lv_label_set_text(s_bat_state, "");
+
+    /* --- what it is doing this second ------------------------------------ */
+    /* The groups hang off `root`, not off the card settings_detail_root() just
+     * made: a heading inside a card is a heading in the middle of a list, and
+     * the two cards below would have been cards inside a card. */
+    settings_group_head(root, settings_d(D_BAT_NOW));
+    lv_obj_t *now = settings_card(root);
+    s_bat_cur = settings_value_row(now, settings_d(D_BAT_DRAW), "");
+    s_bat_cur_k = row_key_of(s_bat_cur);
+    s_bat_pw  = settings_value_row(now, settings_d(D_BAT_POWER), "");
+    s_bat_v   = settings_value_row(now, settings_d(D_BAT_VOLT), "");
+    s_bat_t   = settings_value_row(now, settings_d(D_BAT_TEMP), "");
+
+    /* --- and what the pack is, which barely moves ------------------------ */
+    settings_group_head(root, settings_d(D_BAT_PACK));
+    lv_obj_t *pack = settings_card(root);
+    s_bat_health = settings_value_row(pack, settings_d(D_HEALTH), "\xE2\x80\x94");
+    s_bat_cycles = settings_value_row(pack, settings_d(D_CYCLES), "\xE2\x80\x94");
+    s_bat_cap    = settings_value_row(pack, settings_d(D_BAT_CAP), "\xE2\x80\x94");
+
     char v[40];
-    /* `external`, not `charging`: a pack sitting full on a cable reports neither
-     * discharging nor charging, and calling that "discharging" is how a device
-     * on a charger tells you it is running down. */
-    const char *status = b.full ? settings_d(D_FULL)
-                       : (b.external ? settings_d(D_CHARGING)
-                                     : settings_d(D_DISCHARGING));
-    settings_info_row(c, settings_d(D_BAT_STATUS), status);
-
-    snprintf(v, sizeof(v), "%d%%", b.percent);
-    settings_info_row(c, settings_d(D_LEVEL), v);
-
-    fmt_minutes(b.minutes_left, v, sizeof(v));
-    settings_info_row(c, b.external ? settings_d(D_TOFULL) : settings_d(D_TOEMPTY), v);
-
-    if (b.health >= 0) { snprintf(v, sizeof(v), "%d%%", b.health); settings_info_row(c, settings_d(D_HEALTH), v); }
-    if (b.cycles >= 0) { snprintf(v, sizeof(v), "%d", b.cycles);   settings_info_row(c, settings_d(D_CYCLES), v); }
-
     int64_t ts = battery_last_full();
-    if (ts > 1700000000) {
-        os_time_stamp((long long)ts, v, sizeof(v));  /* follows the chosen date format */
-        settings_info_row(c, settings_d(D_LASTFULL), v);
-    } else {
-        settings_info_row(c, settings_d(D_LASTFULL), settings_d(D_UNKNOWN));
-    }
+    if (ts > 1700000000) os_time_stamp((long long)ts, v, sizeof(v));
+    else                 strlcpy(v, settings_d(D_UNKNOWN), sizeof v);
+    settings_info_row(pack, settings_d(D_LASTFULL), v);
+
+    bat_refresh();
+    s_bat_tick = lv_timer_create(bat_tick, 1000, NULL);
+    lv_obj_add_event_cb(root, bat_gone, LV_EVENT_DELETE, NULL);
 }
 
 /* --- factory reset detail --- */

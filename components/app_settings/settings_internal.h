@@ -19,6 +19,10 @@ enum {
     D_CLOCK24, D_TIMEZONE, D_DATEFMT, D_WEEKSTART, D_WK_AUTO, D_BAT_STATUS, D_CHARGING, D_DISCHARGING,
     D_FULL, D_LEVEL, D_HEALTH, D_CYCLES, D_TOFULL, D_TOEMPTY, D_LASTFULL,
     D_UNKNOWN, D_BAT_NA, D_RESET_WARN, D_RESET_BTN, D_RESET_CONFIRM,
+    /* What the gauge reports beyond a percentage — the half that moves while
+     * somebody is looking at it. */
+    D_BAT_NOW, D_BAT_PACK, D_BAT_DRAW, D_BAT_IN, D_BAT_POWER, D_BAT_VOLT,
+    D_BAT_TEMP, D_BAT_CAP, D_BAT_LEFT, D_BAT_TILL_FULL,
     D_SD_NONE, D_SD_TOTAL, D_SD_USED, D_SD_FREE,
     /* the internal partition, and the broom for it */
     D_INTERNAL, D_INT_NOTE, D_INT_ITEMS, D_LOW,

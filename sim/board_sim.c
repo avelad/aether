@@ -426,6 +426,19 @@ bool board_battery_read(board_battery_t *out)
     out->external = false;
     out->full = false;
     out->minutes_left = 214;
+    /* Enough of the gauge for the battery screen to be worth looking at up
+     * here. The draw wanders a little so the screen can be seen to be live --
+     * a stub that answers the same number for ever cannot show that the timer
+     * is running, which is the part of that screen most likely to be wrong. */
+    static int tick;
+    out->current_ma = 300 + (tick++ % 7) * 9;
+    out->power_mw   = 1180;
+    out->voltage_mv = 3782;
+    out->has_temp   = true;
+    out->temp_c10   = 312;
+    out->capacity_mah = 1481;
+    out->full_mah     = 1540;
+    out->design_mah   = 1600;
     return true;
 }
 
