@@ -1260,6 +1260,7 @@ int main(int argc, char **argv)
     bool lock_notes = false, lock_music = false, lock_pin = false;
     bool gps_off = false;
     const char *section = NULL;
+    const char *keys = NULL;
     /* One ordered list of gestures: --tap and --drag are applied in the order
      * they appear on the command line. They used to be two separate phases with
      * every drag before every tap, which meant a drag meant for a pushed view
@@ -1307,6 +1308,9 @@ int main(int argc, char **argv)
          * the soft-permission chip or its sheet. This is the only way to reach
          * the other half of Maps from a screenshot. */
         if (!strcmp(argv[i], "--gps-off")) gps_off = true;
+        /* Type on the physical keyboard. \t is Tab, \b Backspace, \n Enter,
+         * and \< \> the left and right arrows. */
+        if (!strcmp(argv[i], "--keys") && i + 1 < argc) keys = argv[i + 1];
         /* A settings detail by NAME. The list has momentum, so a scripted drag
          * that lands on a row in one run flings past it in the next -- see
          * app_settings_open_section(). */
@@ -1411,7 +1415,7 @@ int main(int argc, char **argv)
                 os_ui_sim_touch(act[t].x1, act[t].y1, false);
                 for (int f = 0; f < act[t].wait / 2; f++) { sim_tick(); usleep(2000); }
             }
-            os_ui_sim_screenshot(shot_out);
+        os_ui_sim_screenshot(shot_out);
             printf("I shot: power -> %s\n", shot_out);
             os_ui_set_rotation_mode(rot_was);
             return 0;
@@ -1481,6 +1485,38 @@ int main(int argc, char **argv)
                 os_ui_sim_touch(act[t].x1, act[t].y1, false);
             }
             for (int f = 0; f < act[t].wait; f++) { sim_tick(); usleep(2000); }
+        }
+
+        /* AFTER the taps: the field a key types into is the one a tap focused,
+         * so keys typed before them go nowhere. */
+        if (keys) {
+            void sim_key_push(int key, char ch);
+            void sim_key_hold(int key, char ch);
+            for (const char *k = keys; *k; k++) {
+                int code = BOARD_KEY_CHAR;
+                char c = *k;
+                bool hold = false;
+                if (c == '\\' && k[1]) {
+                    k++;
+                    switch (*k) {
+                    /* Held, not tapped: this is how the repeat is reached. */
+                    case 'B': code = BOARD_KEY_BACKSPACE; c = 0; hold = true; break;
+                    case 't': code = BOARD_KEY_TAB;       c = 0; break;
+                    case 'b': code = BOARD_KEY_BACKSPACE; c = 0; break;
+                    case 'n': code = BOARD_KEY_ENTER;     c = 0; break;
+                    case '<': code = BOARD_KEY_LEFT;      c = 0; break;
+                    case '>': code = BOARD_KEY_RIGHT;     c = 0; break;
+                    default:  c = *k; break;
+                    }
+                }
+                if (hold) sim_key_hold(code, c);
+                else      sim_key_push(code, c);
+                /* A few ticks per key, so os_input drains them the way somebody
+                 * types rather than all inside one 20 ms poll. A held key needs
+                 * longer than that -- past the repeat delay and into it. */
+                const int ticks = hold ? 500 : 30;
+                for (int f = 0; f < ticks; f++) { sim_tick(); usleep(2000); }
+            }
         }
 
         if (!os_ui_sim_screenshot(shot_out)) { printf("E shot: write failed\n"); return 1; }

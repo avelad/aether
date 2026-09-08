@@ -477,7 +477,50 @@ bool board_set_keyboard_led(int index, bool on)
  * wrong thing: what os_input needs proving is that it drains a matrix and
  * routes the two OS keys, and a stub that never has an event proves the empty
  * path costs nothing. */
-bool board_read_key(board_key_event_t *out) { (void)out; return false; }
+/* THE MAC'S KEYBOARD IS NOT THIS ONE, and wiring it through would test the
+ * wrong thing. What needs proving up here is the ROUTING -- that a character
+ * reaches the focused field, that Tab moves to the next one, that Backspace
+ * takes one back -- and that is exactly what a scripted queue proves. The
+ * electrical half only exists on the board.
+ *
+ * Each key is queued as a press and a release, because the repeat logic in
+ * os_input keys off both and a queue that only pressed would leave it holding. */
+#define SIM_KEYQ 256
+static board_key_event_t s_keyq[SIM_KEYQ];
+static int s_keyq_head, s_keyq_tail;
+
+/* Press without releasing, so the auto-repeat can be exercised: it only starts
+ * once a key has been held past its delay, which a press-and-release pair can
+ * never reach. */
+void sim_key_hold(int key, char ch)
+{
+    const int next = (s_keyq_head + 1) % SIM_KEYQ;
+    if (next == s_keyq_tail) return;
+    s_keyq[s_keyq_head].key = (board_key_t)key;
+    s_keyq[s_keyq_head].ch = ch;
+    s_keyq[s_keyq_head].down = true;
+    s_keyq_head = next;
+}
+
+void sim_key_push(int key, char ch)
+{
+    for (int i = 0; i < 2; i++) {
+        const int next = (s_keyq_head + 1) % SIM_KEYQ;
+        if (next == s_keyq_tail) return;              /* full; drop the rest */
+        s_keyq[s_keyq_head].key = (board_key_t)key;
+        s_keyq[s_keyq_head].ch = ch;
+        s_keyq[s_keyq_head].down = (i == 0);
+        s_keyq_head = next;
+    }
+}
+
+bool board_read_key(board_key_event_t *out)
+{
+    if (!out || s_keyq_tail == s_keyq_head) return false;
+    *out = s_keyq[s_keyq_tail];
+    s_keyq_tail = (s_keyq_tail + 1) % SIM_KEYQ;
+    return true;
+}
 
 /* --- sensors: still, and level ---------------------------------------- */
 bool board_read_mag(float *x, float *y, float *z)

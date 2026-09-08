@@ -102,6 +102,11 @@ static void light_the_panel(void)
 {
     board_screen_off(false);
     board_set_brightness((uint8_t)s_brightness);
+    /* AND THE KEYBOARD WITH IT. Its backlight is a second lit thing on the same
+     * device and there is no reason for it to be on while the screen is dark --
+     * it is what tells you the device is asleep from across a desk, and it was
+     * burning the battery on an accessory nobody was typing on. */
+    board_set_keyboard_backlight((uint8_t)s_kbd_backlight);
 }
 
 static void set_screen(bool on)
@@ -131,6 +136,7 @@ static void set_screen(bool on)
         os_ui_after_refresh(light_the_panel);
     } else {
         board_screen_off(true);
+        board_set_keyboard_backlight(0);
     }
     ESP_LOGI(TAG, "screen %s", on ? "on" : "off");
 }

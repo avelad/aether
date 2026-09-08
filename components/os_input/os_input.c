@@ -2,6 +2,7 @@
 
 #include "board.h"
 #include "nvs.h"
+#include "os_power.h"
 
 #include <string.h>
 
@@ -32,6 +33,52 @@ static lv_obj_t *s_keyboard;
 static os_kb_mode_t s_kb_mode = OS_KB_BOTH;
 static void (*s_key_action)(int key);
 static lv_timer_t *s_key_timer;
+
+/* EVERY BOUND FIELD IN ONE GROUP, which is what makes Tab mean anything: it is
+ * the OS's list of "places text can go, in the order they were built". Nothing
+ * drives it with an indev -- focus still arrives by touch -- so the group is
+ * used for its ORDER and for the focused state the cursor is drawn from.
+ * LVGL removes a deleted object from its group by itself. */
+static lv_group_t *s_group;
+
+/* Auto-repeat. A keyboard whose Backspace deletes one character per press is a
+ * keyboard you cannot correct a line with, and the same is true of an arrow you
+ * have to tap forty times. The matrix reports press AND release, so "still
+ * held" is knowable rather than guessed. */
+static board_key_t s_held;
+static char        s_held_ch;
+static uint32_t    s_repeat_at;
+#define REPEAT_DELAY_MS 450
+#define REPEAT_EVERY_MS 55
+
+/* THE GROUP IS THE TRUTH, and the keyboard's binding is the fallback.
+ *
+ * They can disagree, and it took a three-field form to show it: LVGL focuses
+ * the first object added to an empty group, so a form arrives with its first
+ * field focused and a cursor in it -- while lv_keyboard is bound to nothing,
+ * because nobody has tapped. Reading only the keyboard meant the physical
+ * keyboard typed into a field that was visibly waiting for it.
+ *
+ * Click-focus does not update the group either, so the handlers below push the
+ * touch into it. One place decides, and the cursor is drawn from the same
+ * state the characters go to. */
+static lv_obj_t *focused_ta(void)
+{
+    if (s_group) {
+        lv_obj_t *g = lv_group_get_focused(s_group);
+        if (g && lv_obj_check_type(g, &lv_textarea_class)) return g;
+    }
+    return s_keyboard ? lv_keyboard_get_textarea(s_keyboard) : NULL;
+}
+
+/* Keep the group pointing at whatever the finger just focused. Guarded,
+ * because focusing the already-focused object would send the events again. */
+static void group_follow(lv_obj_t *ta)
+{
+    if (s_group == NULL || lv_group_get_focused(s_group) == ta) return;
+    lv_group_focus_obj(ta);
+}
+
 static lv_obj_t *s_popover;   /* iOS-style accent picker, spawned on long-press */
 static uint32_t  s_active_btn = LV_BUTTONMATRIX_BUTTON_NONE;
 static bool      s_long_fired;
@@ -633,6 +680,7 @@ static void textarea_event_multi(lv_event_t *e)
     lv_event_code_t code = lv_event_get_code(e);
     lv_obj_t *ta = lv_event_get_target(e);
     if (code == LV_EVENT_FOCUSED) {
+        group_follow(ta);
         set_action_key(true);
         apply_language_map(os_i18n_lang());
         set_mode(LV_KEYBOARD_MODE_TEXT_LOWER);
@@ -651,6 +699,7 @@ static void textarea_event(lv_event_t *e)
     lv_event_code_t code = lv_event_get_code(e);
     lv_obj_t *ta = lv_event_get_target(e);
     if (code == LV_EVENT_FOCUSED) {
+        group_follow(ta);
         set_action_key(false);
         apply_language_map(os_i18n_lang());  /* match the active language */
         set_mode(LV_KEYBOARD_MODE_TEXT_LOWER);
@@ -669,6 +718,7 @@ static void textarea_event_num(lv_event_t *e)
     lv_event_code_t code = lv_event_get_code(e);
     lv_obj_t *ta = lv_event_get_target(e);
     if (code == LV_EVENT_FOCUSED) {
+        group_follow(ta);
         set_mode(LV_KEYBOARD_MODE_NUMBER);
         lv_keyboard_set_textarea(s_keyboard, ta);
         show_kb(true);
@@ -723,51 +773,111 @@ void os_input_set_key_action_cb(void (*fn)(int key)) { s_key_action = fn; }
 /* WHERE A CHARACTER GOES: the field the drawn keyboard is bound to. That is
  * the OS's one answer to "what has focus", and using it means the physical
  * keyboard types into exactly what the drawn one would have. */
-static lv_obj_t *focused_ta(void)
+
+/* Keys that mean the same thing again if you hold them. Enter and Tab do not:
+ * one is a decision and the other moves focus, and repeating either is how a
+ * held finger fills a form or walks off the end of it. */
+static bool repeatable(board_key_t k)
 {
-    return s_keyboard ? lv_keyboard_get_textarea(s_keyboard) : NULL;
+    return k == BOARD_KEY_CHAR || k == BOARD_KEY_BACKSPACE ||
+           k == BOARD_KEY_LEFT || k == BOARD_KEY_RIGHT ||
+           k == BOARD_KEY_UP   || k == BOARD_KEY_DOWN;
+}
+
+/* One key's effect on the focused field. Split out because the repeat below
+ * has to reach exactly the same code the first press did. */
+static void apply_key(board_key_t key, char ch)
+{
+    lv_obj_t *ta = focused_ta();
+    if (ta == NULL) return;
+    switch (key) {
+    case BOARD_KEY_CHAR:      lv_textarea_add_char(ta, (uint32_t)ch); break;
+    case BOARD_KEY_BACKSPACE: lv_textarea_delete_char(ta); break;
+    case BOARD_KEY_LEFT:      lv_textarea_cursor_left(ta); break;
+    case BOARD_KEY_RIGHT:     lv_textarea_cursor_right(ta); break;
+    case BOARD_KEY_UP:        lv_textarea_cursor_up(ta); break;
+    case BOARD_KEY_DOWN:      lv_textarea_cursor_down(ta); break;
+    case BOARD_KEY_ENTER:
+        /* The same split the drawn keyboard's bottom-right key makes: a
+         * newline where one is allowed, and "done" where it is not. */
+        if (s_multiline) lv_textarea_add_char(ta, '\n');
+        else             lv_obj_send_event(ta, LV_EVENT_READY, NULL);
+        break;
+    case BOARD_KEY_TAB:
+        /* THE NEXT FIELD, which is what Tab has meant on every keyboard since
+         * there were forms. It did nothing at all before -- the group exists
+         * for this. Focusing sends LV_EVENT_FOCUSED, which is what re-points
+         * the keyboard at the new field, so nothing else has to be told. */
+        if (s_group) lv_group_focus_next(s_group);
+        break;
+    case BOARD_KEY_ESC:
+        lv_obj_send_event(ta, LV_EVENT_DEFOCUSED, NULL);
+        show_kb(false);
+        break;
+    default: break;   /* modifiers are already applied; F-keys are unbound */
+    }
 }
 
 static void key_tick(lv_timer_t *t)
 {
     (void)t;
     board_key_event_t ev;
+    bool saw_any = false;
+
     /* Bounded: the TCA8418's FIFO is ten deep, and draining it without a
      * bound would let a stuck matrix hold the LVGL task. */
     for (int i = 0; i < 12 && board_read_key(&ev); i++) {
-        if (!ev.down) continue;                   /* releases are not input */
+        saw_any = true;
+
+        if (!ev.down) {
+            /* A release ends the repeat, but only its own -- rolling off one
+             * key onto another must not cancel the one now held. */
+            if (ev.key == s_held) s_held = BOARD_KEY_NONE;
+            continue;
+        }
+
+        /* A KEY IS A TOUCH, as far as the screen is concerned. Typing used to
+         * let the display time out mid-sentence, because the idle clock only
+         * ever saw the touchscreen. And a key on a dark screen WAKES it and
+         * types nothing: the first press of a sentence would otherwise be
+         * swallowed by the same wake that revealed the field. */
+        if (!os_power_screen_is_on()) { os_power_wake(); s_held = BOARD_KEY_NONE; continue; }
+        os_power_wake();
 
         /* The keys that mean something to the OS go first and go nowhere near
          * a text field -- the logo key is Home whatever has focus. */
         if (ev.key == BOARD_KEY_LOGO || ev.key == BOARD_KEY_RECORD) {
+            s_held = BOARD_KEY_NONE;
             if (s_key_action) s_key_action((int)ev.key);
             continue;
         }
         if (s_kb_mode == OS_KB_ONSCREEN) continue;   /* physical keys type nothing */
 
-        lv_obj_t *ta = focused_ta();
-        if (ta == NULL) continue;
+        apply_key(ev.key, ev.ch);
 
-        switch (ev.key) {
-        case BOARD_KEY_CHAR:      lv_textarea_add_char(ta, (uint32_t)ev.ch); break;
-        case BOARD_KEY_BACKSPACE: lv_textarea_delete_char(ta); break;
-        case BOARD_KEY_LEFT:      lv_textarea_cursor_left(ta); break;
-        case BOARD_KEY_RIGHT:     lv_textarea_cursor_right(ta); break;
-        case BOARD_KEY_UP:        lv_textarea_cursor_up(ta); break;
-        case BOARD_KEY_DOWN:      lv_textarea_cursor_down(ta); break;
-        case BOARD_KEY_ENTER:
-            /* The same split the drawn keyboard's bottom-right key makes: a
-             * newline where one is allowed, and "done" where it is not. */
-            if (s_multiline) lv_textarea_add_char(ta, '\n');
-            else             lv_obj_send_event(ta, LV_EVENT_READY, NULL);
-            break;
-        case BOARD_KEY_ESC:
-            lv_obj_send_event(ta, LV_EVENT_DEFOCUSED, NULL);
-            show_kb(false);
-            break;
-        default: break;   /* modifiers are already applied; F-keys are unbound */
+        if (repeatable(ev.key)) {
+            s_held = ev.key;
+            s_held_ch = ev.ch;
+            s_repeat_at = lv_tick_get() + REPEAT_DELAY_MS;
+        } else {
+            s_held = BOARD_KEY_NONE;
         }
     }
+
+    if (s_held == BOARD_KEY_NONE) return;
+    if (s_kb_mode == OS_KB_ONSCREEN) { s_held = BOARD_KEY_NONE; return; }
+    /* A field that has gone away takes the repeat with it -- otherwise closing
+     * a screen mid-hold leaves a key deleting into whatever is focused next. */
+    if (focused_ta() == NULL) { s_held = BOARD_KEY_NONE; return; }
+    /* Signed difference, so the comparison survives the tick counter wrapping
+     * -- which it does every 49 days, and a keyboard that stops repeating on
+     * one particular afternoon is a bug nobody would ever reproduce. */
+    if ((int32_t)(lv_tick_get() - s_repeat_at) < 0) return;
+
+    apply_key(s_held, s_held_ch);
+    s_repeat_at = lv_tick_get() + REPEAT_EVERY_MS;
+    /* A held key is somebody at the device, so the screen stays up for it. */
+    if (!saw_any) os_power_wake();
 }
 
 void os_input_init(void)
@@ -821,10 +931,35 @@ void os_input_init(void)
     os_ui_unlock();
 }
 
+/* THE CURSOR HAS TO BE DRAWN, and the default theme was not drawing one: a
+ * focused, empty field showed nothing at all, so there was no way to tell where
+ * a character would land or that the field was listening. Two pixels of border
+ * down the left of the cursor part, blinking at the rate everything else does.
+ *
+ * And the click position, so tapping the middle of a word puts the cursor
+ * there rather than at the end -- which is the whole point of having arrows to
+ * nudge it with. */
+static void prepare_field(lv_obj_t *ta)
+{
+    lv_obj_set_style_border_side(ta, LV_BORDER_SIDE_LEFT,
+                                 LV_PART_CURSOR | LV_STATE_FOCUSED);
+    lv_obj_set_style_border_width(ta, 2, LV_PART_CURSOR | LV_STATE_FOCUSED);
+    lv_obj_set_style_border_color(ta, lv_color_hex(0x4c8dff),
+                                  LV_PART_CURSOR | LV_STATE_FOCUSED);
+    lv_obj_set_style_border_opa(ta, LV_OPA_COVER,
+                                LV_PART_CURSOR | LV_STATE_FOCUSED);
+    lv_obj_set_style_anim_duration(ta, 700, LV_PART_CURSOR);
+    lv_textarea_set_cursor_click_pos(ta, true);
+
+    if (s_group == NULL) s_group = lv_group_create();
+    lv_group_add_obj(s_group, ta);
+}
+
 void os_input_bind(lv_obj_t *textarea)
 {
     if (textarea == NULL) return;
     os_ui_lock();
+    prepare_field(textarea);
     lv_obj_add_event_cb(textarea, textarea_event, LV_EVENT_ALL, NULL);
     os_ui_unlock();
 }
@@ -842,6 +977,7 @@ void os_input_bind_multiline(lv_obj_t *textarea)
 {
     if (textarea == NULL) return;
     os_ui_lock();
+    prepare_field(textarea);
     lv_obj_add_event_cb(textarea, textarea_event_multi, LV_EVENT_ALL, NULL);
     os_ui_unlock();
 }
@@ -850,6 +986,7 @@ void os_input_bind_number(lv_obj_t *textarea)
 {
     if (textarea == NULL) return;
     os_ui_lock();
+    prepare_field(textarea);
     lv_obj_add_event_cb(textarea, textarea_event_num, LV_EVENT_ALL, NULL);
     os_ui_unlock();
 }
