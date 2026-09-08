@@ -403,6 +403,13 @@ static void gates_tick(void)
      * so the SD-gated apps and the banner follow. */
     static int sd_was = -1, gps_was = -1;
     static int32_t radio_was = -1;
+    /* THE ACCESSORY, ONCE A SECOND. board_keyboard_probe() brings one up the
+     * moment it turns up and costs a GPIO read once it has; the rotation hold
+     * follows from it, and does nothing when nothing has changed. This is the
+     * tick that already watches the card and the radios for exactly this kind
+     * of change, so the keyboard belongs on it rather than on a fifth timer. */
+    os_ui_keyboard_landscape_apply(board_keyboard_probe());
+
     int sd_now = board_sd_poll() ? 1 : 0;
     int gps_now = svc_gnss_enabled() ? 1 : 0;
 
@@ -570,6 +577,22 @@ static void icon_show(lv_obj_t *l, bool on)
     if (on == !hidden) return;
     if (on) lv_obj_remove_flag(l, LV_OBJ_FLAG_HIDDEN);
     else    lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* THE TWO KEYS THAT ARE NOT TEXT, and the seam that lets os_input hand them
+ * over: it cannot call this file, because this file already requires it.
+ *
+ * The logo key is Home and the microphone key opens the Recorder, which are
+ * the two the accessory has printed on it. Nothing else on the matrix means
+ * anything to the OS -- the rest is somebody typing, and typing belongs to
+ * whatever has focus. */
+static void key_action(int key)
+{
+    if (key == BOARD_KEY_LOGO)   { os_app_home(); return; }
+    /* os_app_open() refuses on its own if the Recorder is gated -- no
+     * microphone, say -- which is the right answer to a key nobody can act on:
+     * nothing happens and no screen changes underneath. */
+    if (key == BOARD_KEY_RECORD) { os_app_open("recorder"); return; }
 }
 
 static void status_tick(lv_timer_t *t)
@@ -846,6 +869,7 @@ void os_core_start(void)
      * navigates away from -- simply stopped advancing. */
     os_core_add_tick(svc_net_poll, "net");
     lv_timer_create(status_tick, 1000, NULL);
+    os_input_set_key_action_cb(key_action);
     status_tick(NULL);
 
     os_ui_unlock();

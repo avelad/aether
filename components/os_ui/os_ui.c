@@ -107,6 +107,37 @@ void os_ui_set_rotation_mode(int mode)
 }
 
 int os_ui_rotation_mode(void) { return s_rot_mode; }
+
+/* --- landscape while the keyboard is attached ---------------------------- */
+
+static bool s_kbd_landscape = true;
+static bool s_kbd_held;          /* the override is ours right now */
+
+void os_ui_set_keyboard_landscape(bool on)
+{
+    s_kbd_landscape = on;
+    nvs_handle_t h;
+    if (nvs_open("display", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "kbdrot", on ? 1 : 0);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+bool os_ui_keyboard_landscape(void) { return s_kbd_landscape; }
+
+void os_ui_keyboard_landscape_apply(bool keyboard_attached)
+{
+    const bool want = s_kbd_landscape && keyboard_attached;
+    if (want == s_kbd_held) return;      /* nothing has changed */
+    s_kbd_held = want;
+    /* CLEAR RATHER THAN SET-TO-THE-PREFERENCE. The override is a hold, and
+     * releasing it restores whatever the setting says -- including a setting
+     * the person changed while the keyboard was attached. Writing the angle
+     * back by hand would overwrite that with a stale copy. */
+    if (want) os_ui_rotation_override(90);
+    else      os_ui_rotation_override_clear();
+}
 int os_ui_rotation_applied(void) { return s_applied_deg; }
 
 /* ROTATION IS OURS TO DO, AND NOT DOING IT CRASHED THE BOARD.
@@ -432,6 +463,8 @@ esp_err_t os_ui_init(void)
          * the honest reading of "no angle was chosen". */
         if (nvs_get_i32(rh, "rot", &m) == ESP_OK && (m == 0 || m == 90 || m == 180 || m == 270))
             s_rot_mode = (int)m;
+        int32_t k = 1;
+        if (nvs_get_i32(rh, "kbdrot", &k) == ESP_OK) s_kbd_landscape = (k != 0);
         nvs_close(rh);
     }
     apply_rotation(s_rot_mode);

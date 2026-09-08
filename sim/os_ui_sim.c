@@ -360,6 +360,24 @@ void os_ui_rotation_poll_pause(bool pause) { (void)pause; }
 
 static int s_rot_override = -2;
 
+/* The keyboard's landscape hold. The Mac has no expansion header, so
+ * `attached` is whatever the board stub says -- which is how the setting and
+ * its wiring get exercised up here at all. */
+static bool s_kbd_landscape = true;
+static bool s_kbd_held;
+
+void os_ui_set_keyboard_landscape(bool on) { s_kbd_landscape = on; }
+bool os_ui_keyboard_landscape(void)        { return s_kbd_landscape; }
+
+void os_ui_keyboard_landscape_apply(bool keyboard_attached)
+{
+    const bool want = s_kbd_landscape && keyboard_attached;
+    if (want == s_kbd_held) return;
+    s_kbd_held = want;
+    if (want) os_ui_rotation_override(90);
+    else      os_ui_rotation_override_clear();
+}
+
 void os_ui_rotation_override(int deg)
 {
     s_rot_override = deg;

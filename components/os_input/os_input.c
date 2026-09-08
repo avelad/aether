@@ -1,5 +1,8 @@
 #include "os_input.h"
 
+#include "board.h"
+#include "nvs.h"
+
 #include <string.h>
 
 #include "aether_emoji.h"
@@ -26,6 +29,9 @@ static int kb_height(void)
 }
 
 static lv_obj_t *s_keyboard;
+static os_kb_mode_t s_kb_mode = OS_KB_BOTH;
+static void (*s_key_action)(int key);
+static lv_timer_t *s_key_timer;
 static lv_obj_t *s_popover;   /* iOS-style accent picker, spawned on long-press */
 static uint32_t  s_active_btn = LV_BUTTONMATRIX_BUTTON_NONE;
 static bool      s_long_fired;
@@ -404,6 +410,10 @@ void os_input_set_kb_cb(void (*fn)(int32_t height))
 
 static void show_kb(bool show)
 {
+    /* THE ONE PLACE THE DRAWN KEYBOARD GOES UP, which is why the setting is
+     * enforced here rather than in each of the three focus handlers -- three
+     * copies of a rule is three chances for one of them to be forgotten. */
+    if (show && s_kb_mode == OS_KB_PHYSICAL) return;
     if (show) {
         /* Re-measure on every raise: the device may have been rotated while
          * the keyboard was down. */
@@ -670,6 +680,96 @@ static void textarea_event_num(lv_event_t *e)
     }
 }
 
+/* --- the physical keyboard ------------------------------------------------ */
+
+static void kb_mode_save(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("input", NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_i32(h, "kbmode", (int32_t)s_kb_mode);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+static void kb_mode_load(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("input", NVS_READONLY, &h) != ESP_OK) return;
+    int32_t v = OS_KB_BOTH;
+    if (nvs_get_i32(h, "kbmode", &v) == ESP_OK && v >= 0 && v <= OS_KB_BOTH)
+        s_kb_mode = (os_kb_mode_t)v;
+    nvs_close(h);
+}
+
+void os_input_set_kb_mode(os_kb_mode_t mode)
+{
+    if (mode < OS_KB_ONSCREEN || mode > OS_KB_BOTH) return;
+    s_kb_mode = mode;
+    kb_mode_save();
+    /* A drawn keyboard that is up when "physical only" is chosen has to go
+     * down: the setting is about what may appear, and one already on screen is
+     * the most visible counter-example there is. */
+    if (mode == OS_KB_PHYSICAL) {
+        os_ui_lock();
+        show_kb(false);
+        os_ui_unlock();
+    }
+}
+
+os_kb_mode_t os_input_kb_mode(void) { return s_kb_mode; }
+
+void os_input_set_key_action_cb(void (*fn)(int key)) { s_key_action = fn; }
+
+/* WHERE A CHARACTER GOES: the field the drawn keyboard is bound to. That is
+ * the OS's one answer to "what has focus", and using it means the physical
+ * keyboard types into exactly what the drawn one would have. */
+static lv_obj_t *focused_ta(void)
+{
+    return s_keyboard ? lv_keyboard_get_textarea(s_keyboard) : NULL;
+}
+
+static void key_tick(lv_timer_t *t)
+{
+    (void)t;
+    board_key_event_t ev;
+    /* Bounded: the TCA8418's FIFO is ten deep, and draining it without a
+     * bound would let a stuck matrix hold the LVGL task. */
+    for (int i = 0; i < 12 && board_read_key(&ev); i++) {
+        if (!ev.down) continue;                   /* releases are not input */
+
+        /* The keys that mean something to the OS go first and go nowhere near
+         * a text field -- the logo key is Home whatever has focus. */
+        if (ev.key == BOARD_KEY_LOGO || ev.key == BOARD_KEY_RECORD) {
+            if (s_key_action) s_key_action((int)ev.key);
+            continue;
+        }
+        if (s_kb_mode == OS_KB_ONSCREEN) continue;   /* physical keys type nothing */
+
+        lv_obj_t *ta = focused_ta();
+        if (ta == NULL) continue;
+
+        switch (ev.key) {
+        case BOARD_KEY_CHAR:      lv_textarea_add_char(ta, (uint32_t)ev.ch); break;
+        case BOARD_KEY_BACKSPACE: lv_textarea_delete_char(ta); break;
+        case BOARD_KEY_LEFT:      lv_textarea_cursor_left(ta); break;
+        case BOARD_KEY_RIGHT:     lv_textarea_cursor_right(ta); break;
+        case BOARD_KEY_UP:        lv_textarea_cursor_up(ta); break;
+        case BOARD_KEY_DOWN:      lv_textarea_cursor_down(ta); break;
+        case BOARD_KEY_ENTER:
+            /* The same split the drawn keyboard's bottom-right key makes: a
+             * newline where one is allowed, and "done" where it is not. */
+            if (s_multiline) lv_textarea_add_char(ta, '\n');
+            else             lv_obj_send_event(ta, LV_EVENT_READY, NULL);
+            break;
+        case BOARD_KEY_ESC:
+            lv_obj_send_event(ta, LV_EVENT_DEFOCUSED, NULL);
+            show_kb(false);
+            break;
+        default: break;   /* modifiers are already applied; F-keys are unbound */
+        }
+    }
+}
+
 void os_input_init(void)
 {
     if (s_keyboard != NULL) return;
@@ -710,6 +810,13 @@ void os_input_init(void)
     build_emoji_map();
     apply_language_map(os_i18n_lang());
     lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_NUMBER, map_num, ctrl_num);
+
+    kb_mode_load();
+    /* 20 ms, because this is a keyboard. It costs one I2C register read when
+     * the FIFO is empty, which is almost always, and nothing at all when no
+     * accessory is attached -- board_read_key() answers false before touching
+     * the bus. */
+    if (s_key_timer == NULL) s_key_timer = lv_timer_create(key_tick, 20, NULL);
 
     os_ui_unlock();
 }

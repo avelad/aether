@@ -473,6 +473,12 @@ bool board_set_keyboard_led(int index, bool on)
     return kbd_here() && index >= 0 && index <= 2;
 }
 
+/* The Mac's own keyboard is not this one, and wiring it through would test the
+ * wrong thing: what os_input needs proving is that it drains a matrix and
+ * routes the two OS keys, and a stub that never has an event proves the empty
+ * path costs nothing. */
+bool board_read_key(board_key_event_t *out) { (void)out; return false; }
+
 /* --- sensors: still, and level ---------------------------------------- */
 bool board_read_mag(float *x, float *y, float *z)
 {

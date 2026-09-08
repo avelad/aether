@@ -45,6 +45,25 @@ lv_display_t *os_ui_display(void);
 void os_ui_set_rotation_mode(int mode);
 int  os_ui_rotation_mode(void);
 
+/* --- landscape while the keyboard accessory is attached -------------------
+ *
+ * A QWERTY the width of the device is a landscape keyboard; holding the screen
+ * portrait above it is holding it sideways. So the accessory being plugged in
+ * turns the screen 90 degrees, through os_ui_rotation_override() rather than
+ * through the setting -- unplugging it has to give back whatever the person
+ * had chosen, and a preference that silently rewrote itself could not.
+ *
+ * IT IS A SETTING BECAUSE THE ANSWER IS NOT ALWAYS YES. A keyboard left
+ * attached on a desk, a screen being read rather than typed into: both are
+ * reasons to want it upright. On by default, because the other way round is a
+ * device that ignores the keyboard somebody just plugged in.
+ *
+ * os_ui_keyboard_landscape_apply() reconciles the two; it is safe to call on a
+ * tick and does nothing when nothing has changed. */
+void os_ui_set_keyboard_landscape(bool on);
+bool os_ui_keyboard_landscape(void);
+void os_ui_keyboard_landscape_apply(bool keyboard_attached);
+
 /* The angle the display is ACTUALLY at right now, which is not the same as
  * the mode: auto resolves to an angle, and an override replaces it. Anything
  * that has to undo the screen's rotation -- the camera's 2D transform -- must

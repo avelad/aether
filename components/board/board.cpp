@@ -560,6 +560,101 @@ extern "C" bool board_set_keyboard_led(int index, bool on)
 #endif
 }
 
+#if BOARD_IS_BASE
+namespace kbd_dev = lilygo_device_driver::t_display_p4::keyboard_expansion::device;
+
+/* Modifier state, which is the whole reason this is not a lookup table.
+ *
+ * Shift and Fn are held; Caps latches. All three are keys on the same matrix,
+ * so their state can only be known by having watched the events go past --
+ * which is exactly the bookkeeping every caller would otherwise duplicate. */
+static bool s_shift, s_fn, s_caps;
+
+static board_key_t key_of(kbd_dev::tca8418::KeyCode k)
+{
+    using K = kbd_dev::tca8418::KeyCode;
+    switch (k) {
+    case K::kCharacter: return BOARD_KEY_CHAR;
+    case K::kEscape:    return BOARD_KEY_ESC;
+    case K::kBackspace: return BOARD_KEY_BACKSPACE;
+    case K::kEnter:     return BOARD_KEY_ENTER;
+    case K::kTab:       return BOARD_KEY_TAB;
+    case K::kUp:        return BOARD_KEY_UP;
+    case K::kDown:      return BOARD_KEY_DOWN;
+    case K::kLeft:      return BOARD_KEY_LEFT;
+    case K::kRight:     return BOARD_KEY_RIGHT;
+    case K::kCapsLock:  return BOARD_KEY_CAPS;
+    case K::kShift:     return BOARD_KEY_SHIFT;
+    case K::kControl:   return BOARD_KEY_CTRL;
+    case K::kAlt:       return BOARD_KEY_ALT;
+    case K::kMeta:      return BOARD_KEY_LOGO;
+    case K::kFunction:  return BOARD_KEY_FN;
+    case K::kRecord:    return BOARD_KEY_RECORD;
+    case K::kF1:        return BOARD_KEY_F1;
+    case K::kF2:        return BOARD_KEY_F2;
+    case K::kF3:        return BOARD_KEY_F3;
+    case K::kF4:        return BOARD_KEY_F4;
+    case K::kF5:        return BOARD_KEY_F5;
+    case K::kF6:        return BOARD_KEY_F6;
+    case K::kF7:        return BOARD_KEY_F7;
+    case K::kF8:        return BOARD_KEY_F8;
+    case K::kF9:        return BOARD_KEY_F9;
+    case K::kF10:       return BOARD_KEY_F10;
+    case K::kF11:       return BOARD_KEY_F11;
+    default:            return BOARD_KEY_NONE;
+    }
+}
+#endif
+
+extern "C" bool board_read_key(board_key_event_t *out)
+{
+#if BOARD_IS_BASE
+    if (out == nullptr) return false;
+    auto &d = Driver::GetInstance();
+    if (!d.IsTca8418Ready() || d.chip().tca8418 == nullptr) return false;
+
+    cpp_bus_driver::Tca8418::TouchInfo ev;
+    if (!d.chip().tca8418->ReadKeyEvent(&ev)) return false;
+    /* The same FIFO carries GPIO events, which this keyboard does not use. */
+    if (ev.event_type != cpp_bus_driver::Tca8418::EventType::kKeypad) return false;
+
+    const std::size_t idx = (std::size_t)ev.num - 1;   /* events are 1-based */
+    if (ev.num == 0 || idx >= kbd_dev::tca8418::kMap.size()) return false;
+    const auto &m = kbd_dev::tca8418::kMap[idx];
+
+    *out = board_key_event_t{};
+    out->key = key_of(m.key);
+    out->down = ev.press_flag;
+
+    /* MODIFIERS ARE UPDATED ON THE WAY PAST, and before the character below is
+     * resolved -- so the shift that is being held while a letter goes down is
+     * the shift that letter sees. Caps latches on the press and ignores the
+     * release; the other two follow the key. */
+    switch (out->key) {
+    case BOARD_KEY_SHIFT: s_shift = ev.press_flag; break;
+    case BOARD_KEY_FN:    s_fn    = ev.press_flag; break;
+    case BOARD_KEY_CAPS:  if (ev.press_flag) s_caps = !s_caps; break;
+    default: break;
+    }
+
+    if (out->key == BOARD_KEY_CHAR) {
+        /* Fn FIRST, and it is not a case change. The second legend on these
+         * keys is a different character, not a capital -- Fn+e is '-', and
+         * upper-casing it would produce '-' anyway while upper-casing Fn+h
+         * would turn ',' into ','. Applying case only to the base legend is
+         * what makes both layers behave. */
+        char c = (s_fn && m.function_character) ? m.function_character : m.character;
+        if (!s_fn && (s_shift != s_caps) && c >= 'a' && c <= 'z') c = (char)(c - 32);
+        out->ch = c;
+        if (c == '\0') out->key = BOARD_KEY_NONE;
+    }
+    return out->key != BOARD_KEY_NONE;
+#else
+    (void)out;
+    return false;
+#endif
+}
+
 extern "C" int board_battery_percent(void)
 {
     board_battery_t b;

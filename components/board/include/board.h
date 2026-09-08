@@ -329,6 +329,49 @@ int       board_keyboard_backlight(void);   /* -1 with no keyboard */
  * they hang off the XL9555's GPIO, and there is no PWM behind them. */
 bool board_set_keyboard_led(int index, bool on);   /* index 0..2 */
 
+/* --- what the key matrix says --------------------------------------------
+ *
+ * ONE EVENT AT A TIME, PULLED. The TCA8418 keeps a ten-deep FIFO and its
+ * interrupt line is shared with presence detection, so this is polled rather
+ * than driven by an ISR -- at the UI tick, which is faster than anybody types.
+ *
+ * THE MODIFIERS ARE RESOLVED HERE. Shift, Caps and Fn are keys on this matrix
+ * like any other, and every caller would otherwise keep its own copy of that
+ * state and get it subtly wrong. `ch` is the character that was actually
+ * typed, already cased and already through the Fn layer; BOARD_KEY_CHAR is the
+ * only kind that sets it. */
+typedef enum {
+    BOARD_KEY_NONE = 0,
+    BOARD_KEY_CHAR,          /* `ch` is the character                        */
+    BOARD_KEY_ESC,
+    BOARD_KEY_BACKSPACE,
+    BOARD_KEY_ENTER,
+    BOARD_KEY_TAB,
+    BOARD_KEY_UP, BOARD_KEY_DOWN, BOARD_KEY_LEFT, BOARD_KEY_RIGHT,
+    /* Modifiers are reported too -- an app may want to know -- but their state
+     * is already applied to `ch` by the time it arrives. */
+    BOARD_KEY_CAPS, BOARD_KEY_SHIFT, BOARD_KEY_CTRL, BOARD_KEY_ALT,
+    BOARD_KEY_FN,
+    /* The two keys that are this keyboard's own. LILYGO's driver calls them
+     * Meta and Record; on the physical board they are the logo key and the one
+     * with a microphone printed on it. */
+    BOARD_KEY_LOGO,
+    BOARD_KEY_RECORD,
+    BOARD_KEY_F1, BOARD_KEY_F2, BOARD_KEY_F3, BOARD_KEY_F4, BOARD_KEY_F5,
+    BOARD_KEY_F6, BOARD_KEY_F7, BOARD_KEY_F8, BOARD_KEY_F9, BOARD_KEY_F10,
+    BOARD_KEY_F11,
+} board_key_t;
+
+typedef struct {
+    board_key_t key;
+    char        ch;      /* BOARD_KEY_CHAR only; '\0' otherwise */
+    bool        down;    /* false is the release                 */
+} board_key_event_t;
+
+/* Take one event off the matrix. False when there is nothing waiting, which is
+ * almost always -- it costs one I2C register read. */
+bool board_read_key(board_key_event_t *out);
+
 /* Battery charge percentage, or -1 if unavailable. */
 int board_battery_percent(void);
 

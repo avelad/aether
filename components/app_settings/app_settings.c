@@ -1245,6 +1245,20 @@ static void kbd_backlight_cb(lv_event_t *e)
     os_power_set_kbd_backlight((int)lv_slider_get_value(lv_event_get_target(e)));
 }
 
+static void kbd_mode_cb(lv_event_t *e)
+{
+    os_input_set_kb_mode((os_kb_mode_t)lv_dropdown_get_selected(lv_event_get_target(e)));
+}
+
+static void kbd_rot_cb(lv_event_t *e)
+{
+    const bool on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    os_ui_set_keyboard_landscape(on);
+    /* Immediately, rather than at the next OS tick: a switch whose effect
+     * arrives a second later is a switch somebody presses twice. */
+    os_ui_keyboard_landscape_apply(board_keyboard_attached());
+}
+
 static void kbd_led_cb(lv_event_t *e)
 {
     const int idx = (int)(intptr_t)lv_event_get_user_data(e);
@@ -1300,6 +1314,27 @@ static void keyboard_detail(lv_obj_t *root)
     lv_slider_set_value(slider, bl, LV_ANIM_OFF);
     lv_obj_add_event_cb(slider, kbd_backlight_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
+    /* The mode is not gated on an accessory being attached, and deliberately:
+     * "physical only" is a thing you may want to set BEFORE plugging one in,
+     * and a control that appears and disappears is one nobody finds twice. */
+    lv_obj_t *mr = settings_row(s_kbd_card, settings_d(D_KBD_MODE));
+    lv_obj_t *md = settings_dropdown(mr, 170);
+    {
+        char opts[128];
+        const char *items[3] = { settings_d(D_KBD_M_SCREEN),
+                                 settings_d(D_KBD_M_PHYS),
+                                 settings_d(D_KBD_M_BOTH) };
+        join_labels(opts, sizeof opts, items, 3);
+        settings_dropdown_options(md, opts);
+    }
+    lv_dropdown_set_selected(md, (uint32_t)os_input_kb_mode());
+    lv_obj_add_event_cb(md, kbd_mode_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *rr = settings_row(s_kbd_card, settings_d(D_KBD_ROT));
+    lv_obj_t *rsw = lv_switch_create(rr);
+    if (os_ui_keyboard_landscape()) lv_obj_add_state(rsw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(rsw, kbd_rot_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
     lv_obj_t *lr = settings_row(s_kbd_card, settings_d(D_KBD_LEDS));
     lv_obj_t *leds = lv_obj_create(lr);
     lv_obj_remove_style_all(leds);
@@ -1322,6 +1357,8 @@ static void keyboard_detail(lv_obj_t *root)
     lv_obj_set_style_text_color(s_kbd_none, lv_color_hex(0x7d8590), LV_PART_MAIN);
     lv_obj_set_style_pad_left(s_kbd_none, 4, LV_PART_MAIN);
 
+    settings_hint(root, settings_d(D_KBD_ROT_NOTE));
+    settings_hint(root, settings_d(D_KBD_KEYS_NOTE));
     settings_hint(root, settings_d(D_KBD_NOTE));
 
     kbd_refresh();

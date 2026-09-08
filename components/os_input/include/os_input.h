@@ -46,6 +46,33 @@ void    os_input_set_kb_cb(void (*fn)(int32_t height));
 
 void os_input_bind_number(lv_obj_t *textarea);
 
+/* --- the physical keyboard -----------------------------------------------
+ *
+ * The expansion-board QWERTY (board_read_key()). It types into the SAME focused
+ * field the on-screen keyboard does, which is why it lives here: there is one
+ * answer to "where does a character go", and two modules holding it would
+ * disagree the first time a screen did something unusual.
+ *
+ * WHICH KEYBOARDS ARE ALLOWED is a setting, because on a device that has both
+ * neither answer is right for everybody: the on-screen one costs half the
+ * screen, and the physical one is not there when the accessory is unplugged. */
+typedef enum {
+    OS_KB_ONSCREEN = 0,   /* the drawn keyboard only; physical keys type nothing */
+    OS_KB_PHYSICAL = 1,   /* the accessory only; the drawn keyboard never opens  */
+    OS_KB_BOTH     = 2,   /* default                                             */
+} os_kb_mode_t;
+
+void         os_input_set_kb_mode(os_kb_mode_t mode);   /* persisted */
+os_kb_mode_t os_input_kb_mode(void);
+
+/* THE TWO KEYS THAT ARE NOT TEXT. The logo key and the microphone key mean
+ * something to the OS and nothing to a text field, and os_input cannot call
+ * os_core -- os_core already requires this component. So it registers a
+ * handler, the same seam os_core_set_aircraft_notifier() uses. NULL unregisters.
+ *
+ * The callback runs on the LVGL task and is only given key-DOWN. */
+void os_input_set_key_action_cb(void (*fn)(int key));
+
 #ifdef __cplusplus
 }
 #endif
