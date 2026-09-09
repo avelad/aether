@@ -182,6 +182,12 @@ extern "C" esp_err_t board_init(void)
          * and the indicator LEDs answer. */
         d.SetKeyboardExpansionOperatingMode(
             Driver::KeyboardExpansionOperatingMode::kActive);
+        /* THE NFC READER SLEEPS UNTIL THE NFC APP WANTS IT. Waking the whole
+         * accessory above also woke the ST25R3916, and there is no reason for a
+         * 13.56 MHz reader to be powered while nobody is reading a card -- it is
+         * only active inside the NFC app, which wakes it in board_nfc_read_start
+         * and sleeps it again in board_nfc_stop. */
+        d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
         /* The accessory comes up with its backlight output parked low, which
          * is a state and not an absence -- say so, so the screen shows 0 and
          * not "unavailable". */

@@ -28,6 +28,7 @@
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_power.h"
 #include "os_swipe.h"
 
 #define NFC_DIR   "/sdcard/nfc"
@@ -48,6 +49,32 @@ static lv_obj_t   *s_root;
 static lv_obj_t   *s_body;          /* everything below the segmented control */
 static lv_timer_t *s_poll;
 static bool        s_field;         /* the reader field is on */
+static bool        s_wake;          /* the screen is held while it is */
+
+/* THE SCREEN STAYS ON THROUGHOUT THE READ TAB, like the Recorder while
+ * recording: a reader that goes dark ten seconds after you open it, before you
+ * have found the card to wave, is a reader you fight. Tied to the tab, NOT to
+ * whether the RF field actually started -- the first version held the lock only
+ * on a successful board_nfc_read_start(), so a chip that refused to start left
+ * BOTH no read and a screen that kept sleeping, which is exactly the pair of
+ * symptoms that were reported. Saved and a closed app release it. */
+static void set_wake(bool on)
+{
+    if (on == s_wake) return;
+    s_wake = on;
+    if (on) os_power_wake_lock();
+    else    os_power_wake_unlock();
+}
+
+static void field_on(void)
+{
+    if (!s_field) s_field = board_nfc_read_start();
+}
+
+static void field_off(void)
+{
+    if (s_field) { board_nfc_stop(); s_field = false; }
+}
 
 /* The most recent read, held so Save can write it and the detail can draw it. */
 static board_nfc_tag_t s_tag;
@@ -186,7 +213,7 @@ static void save_cb(lv_event_t *e)
     /* Straight to the store, where the just-saved card is now the top row --
      * the same "did it work" a person wants after pressing Save. */
     s_mode = MODE_SAVED;
-    if (s_field) { board_nfc_stop(); s_field = false; }
+    field_off();
     build_saved();
 }
 
@@ -199,11 +226,12 @@ static void again_cb(lv_event_t *e)
 
 static void build_read(void)
 {
+    set_wake(true);          /* the Read tab keeps the screen on */
     clear_body();
 
     /* Nothing found yet: the field is on and searching. */
     if (!s_have_tag) {
-        if (!s_field) { s_field = board_nfc_read_start(); }
+        field_on();
         lv_obj_t *wrap = lv_obj_create(s_body);
         lv_obj_set_size(wrap, LV_PCT(100), LV_PCT(100));
         lv_obj_set_style_bg_opa(wrap, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -306,8 +334,7 @@ static void read_tick(lv_timer_t *t)
     s_dump_len = tag.writable ? board_nfc_read_dump(s_dump, sizeof s_dump) : 0;
     /* The field can go down now: the tag is captured, and leaving it energised
      * only heats the antenna and keeps re-reading the same card. */
-    board_nfc_stop();
-    s_field = false;
+    field_off();
     os_haptic_click();
     build_read();
 }
@@ -341,6 +368,7 @@ static void arm_delete(lv_event_t *e)
 
 static void build_saved(void)
 {
+    set_wake(false);         /* Saved is a static list; let it time out */
     clear_body();
 
     if (!board_info()->sd_mounted) {
@@ -470,7 +498,7 @@ static void to_saved(lv_event_t *e)
     if (s_mode == MODE_SAVED) return;
     s_mode = MODE_SAVED;
     seg_paint();
-    if (s_field) { board_nfc_stop(); s_field = false; }
+    field_off();
     build_saved();
 }
 
@@ -531,7 +559,8 @@ static void on_create(lv_obj_t *root)
 static void on_destroy(void)
 {
     if (s_poll) { lv_timer_delete(s_poll); s_poll = NULL; }
-    if (s_field) { board_nfc_stop(); s_field = false; }
+    field_off();
+    set_wake(false);
     os_swipe_close_open();
     s_root = s_body = NULL;
     s_seg_read = s_seg_saved = NULL;

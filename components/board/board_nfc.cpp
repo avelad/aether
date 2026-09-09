@@ -1,28 +1,44 @@
 /* NFC on the ST25R3916, Phase 1: find a tag and read it.
  *
  * The chip is the one the Flipper Zero uses, and on this device it rides the
- * keyboard expansion -- so everything here is gated on the accessory being
- * present, and board_keyboard_probe() is what brought the chip up. It is left
- * asleep between reads (InitKeyboardExpansion parks the whole accessory in
- * sleep), and a read wakes it for as long as the field is on.
+ * keyboard expansion -- so everything here is gated on the accessory, and it is
+ * only powered inside the NFC app (board_nfc_read_start wakes it,
+ * board_nfc_stop sleeps it).
  *
- * WHY THE GLUE IS HERE. The RFAL C stack is a component the LILYGO driver
- * already pulls in; the app cannot include it without the board's chip handle,
- * and the board is the layer that owns Driver::GetInstance(). So the app gets a
- * handful of C functions and a plain struct, and never sees a ReturnCode.
+ * DRIVEN ON A DEDICATED TASK, AT 1 ms, and that is not a detail. rfalNfcWorker()
+ * advances a state machine whose RF exchanges have windows of a few
+ * milliseconds; the first version ticked it from the LVGL timer in 30 ms bursts
+ * with 20 ms gaps, and in those gaps the anticollision of NFC-B/F/V cards died
+ * -- only NFC-A, which is the simplest and fastest, survived. So only MIFARE
+ * Classic read and a transport card the phone read did not. LILYGO's own
+ * firmware runs the worker in a task calling it every 1 ms, and that is exactly
+ * what this does: the task owns RFAL, and the app reads a mutex-protected result.
  *
- * ONE TASK. rfalNfc* is a single global state machine driven by
- * rfalNfcWorker(); two callers is two hands on one steering wheel. The app
- * drives it from the LVGL task and nothing else calls in while a read is open.
+ * WHY BOARD, NOT THE APP. The RFAL C stack is a component the app cannot include
+ * without the board's chip handle, so the board owns the task and the app gets a
+ * handful of C functions and a plain struct.
  */
 #include "board.h"
+#include "sdkconfig.h"
+
+/* BOARD_IS_BASE is file-local in board.cpp, so derive it here from the same
+ * CONFIG -- undefined it would compile the AIR stub on a base board, which is
+ * the bug that made every NFC call return false and no card ever read. */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
+#define BOARD_IS_BASE 1
+#else
+#define BOARD_IS_BASE 0
+#endif
 
 #if BOARD_IS_BASE
 
 #include <string.h>
 
 #include "esp_log.h"
-#include "lilygo_device_driver.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "lilygo_device_driver_library.h"
 
 extern "C" {
 #include "rfal_nfc.h"
@@ -36,10 +52,21 @@ using Driver = lilygo_device_driver::TDisplayP4Driver;
 
 static const char *TAG = "board_nfc";
 
-/* The RFAL device the last poll activated, kept so read_dump() knows what it is
- * talking to without the app carrying RFAL types around. */
-static rfalNfcDevice *s_dev;
-static bool s_field_on;
+/* LILYGO's proven figures. */
+#define DISCOVERY_DURATION_MS   500
+#define ACTIVE_HOLD_MS          100    /* keep a found card before re-arming */
+#define RESTART_DELAY_MS         50
+#define DUMP_MAX               1024
+
+/* --- the shared result, written by the task and read by the app ---------- */
+static SemaphoreHandle_t s_mutex;
+static TaskHandle_t       s_task;
+static volatile bool      s_stop;
+
+static board_nfc_tag_t s_tag;          /* the last card seen                  */
+static uint8_t         s_dump[DUMP_MAX];
+static size_t          s_dump_len;
+static bool            s_new;          /* a card not yet handed to the app    */
 
 static bool nfc_chip_ready()
 {
@@ -48,17 +75,14 @@ static bool nfc_chip_ready()
            d.chip().st25r3916->initialized();
 }
 
-/* SAK/ATQA -> the type a person recognises. The RF family is not enough:
- * Ultralight and Classic are both "NFC-A, T2T configuration", and the SAK is
- * what tells them apart (Classic sets bit 3; Ultralight's SAK is 0x00). */
 static board_nfc_type_t type_of(const rfalNfcDevice *dev)
 {
     switch (dev->type) {
     case RFAL_NFC_LISTEN_TYPE_NFCA: {
         const uint8_t sak = dev->dev.nfca.selRes.sak;
         if (rfalNfcaIsSelResT4T(&dev->dev.nfca.selRes)) return BOARD_NFC_T_DESFIRE;
-        if (sak & 0x08U) return BOARD_NFC_T_CLASSIC;   /* Classic 1K/4K/Mini */
-        return BOARD_NFC_T_ULTRALIGHT;                 /* Ultralight / NTAG   */
+        if (sak & 0x08U) return BOARD_NFC_T_CLASSIC;
+        return BOARD_NFC_T_ULTRALIGHT;
     }
     case RFAL_NFC_LISTEN_TYPE_NFCV:   return BOARD_NFC_T_ISO15693;
     case RFAL_NFC_LISTEN_TYPE_ST25TB: return BOARD_NFC_T_ST25TB;
@@ -78,71 +102,8 @@ static board_nfc_kind_t kind_of(const rfalNfcDevice *dev)
     }
 }
 
-extern "C" bool board_nfc_read_start(void)
-{
-    if (!nfc_chip_ready()) return false;
-    auto &d = Driver::GetInstance();
+/* --- the dumps, run on the task while the card is activated --------------- */
 
-    /* The radios on the accessory share one antenna path; the field needs the
-     * chip awake and out of the sleep the accessory init left it in. */
-    if (!d.SetSt25r3916OperatingMode(
-            Driver::St25r3916OperatingMode::kActive)) {
-        ESP_LOGE(TAG, "the NFC chip would not wake");
-        return false;
-    }
-
-    rfalNfcDiscoverParam p;
-    rfalNfcDefaultDiscParams(&p);
-    /* Everything the reader can identify. AP2P and Listen are for later phases
-     * (peer-to-peer and card emulation) and are deliberately off. */
-    p.techs2Find = RFAL_NFC_POLL_TECH_A | RFAL_NFC_POLL_TECH_B |
-                   RFAL_NFC_POLL_TECH_F | RFAL_NFC_POLL_TECH_V |
-                   RFAL_NFC_POLL_TECH_ST25TB;
-    p.totalDuration = 200U;    /* one poll+listen cycle; the app polls us */
-
-    if (rfalNfcDiscover(&p) != RFAL_ERR_NONE) {
-        ESP_LOGE(TAG, "discovery would not start");
-        d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
-        return false;
-    }
-    s_dev = NULL;
-    s_field_on = true;
-    return true;
-}
-
-extern "C" bool board_nfc_poll(board_nfc_tag_t *out)
-{
-    if (!s_field_on || out == NULL || !nfc_chip_ready()) return false;
-    auto &d = Driver::GetInstance();
-
-    d.chip().st25r3916->NfcWorker();          /* runs rfalNfcWorker() once */
-
-    if (rfalNfcGetState() != RFAL_NFC_STATE_ACTIVATED) return false;
-    rfalNfcDevice *dev = NULL;
-    if (rfalNfcGetActiveDevice(&dev) != RFAL_ERR_NONE || dev == NULL) return false;
-
-    s_dev = dev;
-    memset(out, 0, sizeof *out);
-    out->kind = kind_of(dev);
-    out->type = type_of(dev);
-    out->uid_len = dev->nfcidLen > sizeof out->uid ? (uint8_t)sizeof out->uid
-                                                    : dev->nfcidLen;
-    if (dev->nfcid && out->uid_len) memcpy(out->uid, dev->nfcid, out->uid_len);
-    if (dev->type == RFAL_NFC_LISTEN_TYPE_NFCA) {
-        /* ATQA is the two SENS_RES bytes, little-endian on the wire. */
-        out->atqa = (uint16_t)dev->dev.nfca.sensRes.anticollisionInfo |
-                    ((uint16_t)dev->dev.nfca.sensRes.platformInfo << 8);
-        out->sak = dev->dev.nfca.selRes.sak;
-    }
-    /* Ultralight, NFC-V and ST25TB are read as bytes in Phase 1; Classic needs
-     * Crypto1 (Phase 3), and a bare-UID card has nothing more to give. */
-    out->writable = (out->type == BOARD_NFC_T_ULTRALIGHT ||
-                     out->type == BOARD_NFC_T_ISO15693 ||
-                     out->type == BOARD_NFC_T_ST25TB);
-    return true;
-}
-
-/* T2T: 4-byte pages, read 4 at a time (a READ returns 16 bytes). */
 static size_t dump_t2t(uint8_t *buf, size_t cap)
 {
     size_t n = 0;
@@ -158,20 +119,16 @@ static size_t dump_t2t(uint8_t *buf, size_t cap)
     return n;
 }
 
-/* NFC-V: single blocks, block size announced by the tag; read until a block
- * refuses, which is how the end of a tag with no known size is found. */
 static size_t dump_nfcv(const rfalNfcDevice *dev, uint8_t *buf, size_t cap)
 {
     size_t n = 0;
     for (uint16_t blk = 0; n < cap && blk < 256; blk++) {
         uint8_t rx[32];
         uint16_t got = 0;
-        /* Addressed read: the flag and the UID pin it to this tag, so a second
-         * tag in the field cannot answer. */
         if (rfalNfcvPollerReadSingleBlock(0x20, dev->nfcid, (uint8_t)blk,
                                           rx, sizeof rx, &got) != RFAL_ERR_NONE)
             break;
-        if (got <= 1) break;                 /* first byte is the flags */
+        if (got <= 1) break;
         const size_t take = (got - 1) < (cap - n) ? (size_t)(got - 1) : (cap - n);
         memcpy(buf + n, rx + 1, take);
         n += take;
@@ -185,36 +142,157 @@ static size_t dump_st25tb(uint8_t *buf, size_t cap)
     for (uint8_t blk = 0; n + 4 <= cap && blk < 64; blk++) {
         rfalSt25tbBlock b;
         if (rfalSt25tbPollerReadBlock(blk, &b) != RFAL_ERR_NONE) break;
-        memcpy(buf + n, b, sizeof b);        /* 4 bytes per block */
+        memcpy(buf + n, b, sizeof b);
         n += sizeof b;
     }
     return n;
 }
 
-extern "C" size_t board_nfc_read_dump(uint8_t *buf, size_t cap)
+static size_t dump_of(const rfalNfcDevice *dev, uint8_t *buf, size_t cap)
 {
-    if (buf == NULL || cap == 0 || s_dev == NULL || !nfc_chip_ready()) return 0;
-    switch (s_dev->type) {
+    switch (dev->type) {
     case RFAL_NFC_LISTEN_TYPE_NFCA:
-        /* Only the Ultralight/NTAG family is plain-byte readable; Classic is
-         * Phase 3, T4T is APDU-only. */
-        return type_of(s_dev) == BOARD_NFC_T_ULTRALIGHT ? dump_t2t(buf, cap) : 0;
-    case RFAL_NFC_LISTEN_TYPE_NFCV:   return dump_nfcv(s_dev, buf, cap);
+        /* Only Ultralight/NTAG is plain-byte readable; Classic is Phase 3,
+         * T4T is APDU-only. */
+        return type_of(dev) == BOARD_NFC_T_ULTRALIGHT ? dump_t2t(buf, cap) : 0;
+    case RFAL_NFC_LISTEN_TYPE_NFCV:   return dump_nfcv(dev, buf, cap);
     case RFAL_NFC_LISTEN_TYPE_ST25TB: return dump_st25tb(buf, cap);
     default:                          return 0;
     }
 }
 
+/* Capture the activated device into the shared result. Runs on the task. */
+static void capture(const rfalNfcDevice *dev)
+{
+    board_nfc_tag_t t = {};
+    t.kind = kind_of(dev);
+    t.type = type_of(dev);
+    t.uid_len = dev->nfcidLen > sizeof t.uid ? (uint8_t)sizeof t.uid
+                                             : dev->nfcidLen;
+    if (dev->nfcid && t.uid_len) memcpy(t.uid, dev->nfcid, t.uid_len);
+    if (dev->type == RFAL_NFC_LISTEN_TYPE_NFCA) {
+        t.atqa = (uint16_t)dev->dev.nfca.sensRes.anticollisionInfo |
+                 ((uint16_t)dev->dev.nfca.sensRes.platformInfo << 8);
+        t.sak = dev->dev.nfca.selRes.sak;
+    }
+    t.writable = (t.type == BOARD_NFC_T_ULTRALIGHT ||
+                  t.type == BOARD_NFC_T_ISO15693 ||
+                  t.type == BOARD_NFC_T_ST25TB);
+
+    /* The dump while the card is still activated -- this is the only moment it
+     * can be read, before the deactivate below. */
+    uint8_t dump[DUMP_MAX];
+    const size_t dlen = t.writable ? dump_of(dev, dump, sizeof dump) : 0;
+
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    s_tag = t;
+    memcpy(s_dump, dump, dlen);
+    s_dump_len = dlen;
+    s_new = true;
+    xSemaphoreGive(s_mutex);
+}
+
+static void nfc_task(void *arg)
+{
+    (void)arg;
+    auto &d = Driver::GetInstance();
+    auto *chip = d.chip().st25r3916.get();
+
+    rfalNfcDiscoverParam p;
+    rfalNfcDefaultDiscParams(&p);
+    /* NFC compliance, as LILYGO uses -- not ISO. */
+    p.techs2Find = RFAL_NFC_POLL_TECH_A | RFAL_NFC_POLL_TECH_B |
+                   RFAL_NFC_POLL_TECH_F | RFAL_NFC_POLL_TECH_V |
+                   RFAL_NFC_POLL_TECH_ST25TB;
+    p.totalDuration = DISCOVERY_DURATION_MS;
+
+    if (rfalNfcDiscover(&p) != RFAL_ERR_NONE) {
+        ESP_LOGE(TAG, "discovery would not start");
+        s_task = NULL;
+        vTaskDelete(NULL);
+        return;
+    }
+
+    while (!s_stop) {
+        chip->NfcWorker();
+
+        if (rfalNfcIsDevActivated(rfalNfcGetState())) {
+            rfalNfcDevice *dev = NULL;
+            if (rfalNfcGetActiveDevice(&dev) == RFAL_ERR_NONE && dev != NULL)
+                capture(dev);
+            /* Hold the card, then deactivate but STAY in discovery so the next
+             * card is caught without re-arming. */
+            vTaskDelay(pdMS_TO_TICKS(ACTIVE_HOLD_MS));
+            if (rfalNfcDeactivate(RFAL_NFC_DEACTIVATE_DISCOVERY) != RFAL_ERR_NONE)
+                vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
+        }
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+
+    /* Back to idle, then to sleep: the chip is only powered inside the app. */
+    rfalNfcDeactivate(RFAL_NFC_DEACTIVATE_IDLE);
+    for (int i = 0; i < 20 && rfalNfcGetState() != RFAL_NFC_STATE_IDLE; i++) {
+        chip->NfcWorker();
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+    d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+    s_task = NULL;
+    vTaskDelete(NULL);
+}
+
+extern "C" bool board_nfc_read_start(void)
+{
+    if (!nfc_chip_ready()) return false;
+    if (s_task != NULL) return true;               /* already running */
+
+    if (s_mutex == NULL) s_mutex = xSemaphoreCreateMutex();
+    if (s_mutex == NULL) return false;
+
+    auto &d = Driver::GetInstance();
+    /* Wake it; already-awake is not a failure -- the discover in the task is the
+     * real gate. */
+    if (!d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kActive))
+        ESP_LOGW(TAG, "the NFC chip was already awake");
+
+    s_stop = false;
+    s_new = false;
+    s_dump_len = 0;
+    /* 4 KB: the RFAL worker plus a 1 KB dump buffer on the stack. */
+    if (xTaskCreate(nfc_task, "board_nfc", 4096, NULL, 5, &s_task) != pdPASS) {
+        s_task = NULL;
+        d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+        return false;
+    }
+    return true;
+}
+
+extern "C" bool board_nfc_poll(board_nfc_tag_t *out)
+{
+    if (out == NULL || s_mutex == NULL) return false;
+    bool got = false;
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    if (s_new) { *out = s_tag; s_new = false; got = true; }
+    xSemaphoreGive(s_mutex);
+    return got;
+}
+
+extern "C" size_t board_nfc_read_dump(uint8_t *buf, size_t cap)
+{
+    if (buf == NULL || cap == 0 || s_mutex == NULL) return 0;
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    const size_t n = s_dump_len < cap ? s_dump_len : cap;
+    memcpy(buf, s_dump, n);
+    xSemaphoreGive(s_mutex);
+    return n;
+}
+
 extern "C" void board_nfc_stop(void)
 {
-    if (!s_field_on) return;
-    s_field_on = false;
-    s_dev = NULL;
-    if (!nfc_chip_ready()) return;
-    auto &d = Driver::GetInstance();
-    rfalNfcDeactivate(RFAL_NFC_DEACTIVATE_IDLE);
-    d.chip().st25r3916->NfcWorker();           /* let the deactivation run */
-    d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+    if (s_task == NULL) return;
+    s_stop = true;
+    /* The task deactivates and sleeps the chip on its way out. Wait for it so a
+     * second start does not race a dying task. */
+    for (int i = 0; i < 100 && s_task != NULL; i++) vTaskDelay(pdMS_TO_TICKS(5));
 }
 
 #else  /* AIR: no expansion NFC */
