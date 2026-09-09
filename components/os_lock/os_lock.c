@@ -173,19 +173,18 @@ static void overlay_reflow_cb(lv_event_t *e)
     if (s_notes_box) lv_obj_set_width(s_notes_box, w);
     if (s_np_bar)    lv_obj_set_width(s_np_bar, w);
 
-    /* WITH CONTENT, THE CLOCK MOVES UP. Centring one small block on a 1232 px
-     * screen is right when the block IS the clock; with notifications and a
-     * music bar under it, the same centring leaves a third of the screen empty
-     * above and below and the whole thing floating in the middle. */
-    const bool spread = s_has_content && !wide;
+    /* WITH CONTENT, OR IN PORTRAIT SWIPE MODE, THE CLOCK MOVES UP.
+     * In swipe mode without a PIN, the clock belongs near the top and the swipe
+     * hint belongs at the bottom where the thumb gestures. */
+    const bool has_pin = (s_pin[0] != '\0');
+    const bool spread = !wide && (s_has_content || !has_pin);
     lv_obj_set_flex_align(s_overlay,
         spread ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER,
         LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_top(s_overlay, spread ? 48 : 24, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(s_overlay, spread ? (has_pin ? 48 : 64) : 24, LV_PART_MAIN);
 
-    /* The block takes the whole column only when it has something to spread;
-     * with a keypad beside it sideways, or nothing but a clock, it goes back
-     * to hugging its contents. */
+    /* The block takes the whole column when it has something to spread;
+     * with a keypad beside it sideways, it goes back to hugging its contents. */
     if (s_head) lv_obj_set_height(s_head, spread ? LV_PCT(100) : LV_SIZE_CONTENT);
     if (s_spacer) lv_obj_set_flex_grow(s_spacer, spread ? 1 : 0);
 }
@@ -489,7 +488,7 @@ static void show(void)
     s_date = lv_label_create(head);
     lv_obj_set_style_text_color(s_date, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
     /* Localized: the date carries weekday and month names. */
-    lv_obj_set_style_text_font(s_date, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_date, &aether_font_20, LV_PART_MAIN);
 
     build_notifications(head, has_pin);
 
@@ -530,8 +529,9 @@ static void show(void)
     } else {
         lv_obj_t *hint = lv_label_create(head);
         lv_label_set_text_fmt(hint, LV_SYMBOL_UP "  %s", L(L_SWIPE));
-        lv_obj_set_style_text_color(hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
+        lv_obj_set_style_text_color(hint, lv_color_hex(0x8a949e), LV_PART_MAIN);
         lv_obj_set_style_pad_top(hint, 24, LV_PART_MAIN);
+        lv_obj_set_style_pad_bottom(hint, 32, LV_PART_MAIN);
     }
     lv_obj_add_event_cb(s_overlay, overlay_reflow_cb, LV_EVENT_SIZE_CHANGED, NULL);
     overlay_reflow_cb(NULL);

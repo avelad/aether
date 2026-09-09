@@ -83,6 +83,7 @@ static void update_cb(lv_timer_t *t)
      * only honest thing to draw. */
     if (!os_magcal_is_calibrated()) {
         lv_obj_set_style_text_font(s_heading, &aether_font_26, LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_heading, lv_color_hex(0xf59e0b), LV_PART_MAIN);
         lv_label_set_text(s_heading, T(T_NOCAL));
         return;
     }
@@ -224,14 +225,17 @@ static void build_face(lv_obj_t *root)
     svc_gnss_acquire();
 
 
-    lv_obj_t *face = lv_obj_create(root);
-    lv_obj_set_size(face, 300, 300);
-    /* Landscape puts the dial and the readout side by side: stacked, the dial
-     * eats the height and the numbers fall off the bottom. */
     bool wide = lv_display_get_horizontal_resolution(NULL) >
                 lv_display_get_vertical_resolution(NULL);
-    if (wide) lv_obj_align(face, LV_ALIGN_LEFT_MID, 40, 0);
-    else      lv_obj_align(face, LV_ALIGN_CENTER, 0, -110);
+    const int dial_size = wide ? 300 : 360;
+    const int pivot = dial_size / 2;
+
+    lv_obj_t *face = lv_obj_create(root);
+    lv_obj_set_size(face, dial_size, dial_size);
+    /* Landscape puts the dial and the readout side by side: stacked, the dial
+     * eats the height and the numbers fall off the bottom. */
+    if (wide) lv_obj_align(face, LV_ALIGN_LEFT_MID, 60, 0);
+    else      lv_obj_align(face, LV_ALIGN_CENTER, 0, -90);
     lv_obj_set_style_radius(face, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(face, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(face, 0, LV_PART_MAIN);
@@ -241,20 +245,20 @@ static void build_face(lv_obj_t *root)
      * the lot; ticks every 15 degrees rather than 5 because each is a live
      * object and the P4 has to redraw them several times a second. */
     s_dial = lv_obj_create(face);
-    lv_obj_set_size(s_dial, 300, 300);
+    lv_obj_set_size(s_dial, dial_size, dial_size);
     lv_obj_center(s_dial);
     lv_obj_set_style_bg_opa(s_dial, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_dial, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_dial, 0, LV_PART_MAIN);
-    lv_obj_set_style_transform_pivot_x(s_dial, 150, LV_PART_MAIN);
-    lv_obj_set_style_transform_pivot_y(s_dial, 150, LV_PART_MAIN);
+    lv_obj_set_style_transform_pivot_x(s_dial, pivot, LV_PART_MAIN);
+    lv_obj_set_style_transform_pivot_y(s_dial, pivot, LV_PART_MAIN);
     lv_obj_remove_flag(s_dial, LV_OBJ_FLAG_SCROLLABLE);
 
     for (int deg = 0; deg < 360; deg += 15) {
         bool major = (deg % 45) == 0;
         double a = (deg - 90) * M_PI / 180.0;
-        int len = major ? 18 : 10;
-        int r = 132 - len / 2;
+        int len = major ? (wide ? 18 : 22) : (wide ? 10 : 14);
+        int r = (pivot - 18) - len / 2;
 
         lv_obj_t *tick = lv_obj_create(s_dial);
         lv_obj_set_size(tick, 3, len);
@@ -273,27 +277,29 @@ static void build_face(lv_obj_t *root)
     /* Cardinals, then the degree numbers between them — the markings belong on
      * the card so they turn with it. */
     const char *card[4] = {"N", "E", "S", "W"};
+    const int card_r = wide ? 96 : 116;
     for (int i = 0; i < 4; i++) {
         double a = (i * 90 - 90) * M_PI / 180.0;
         lv_obj_t *l = lv_label_create(s_dial);
         lv_label_set_text(l, card[i]);
-        lv_obj_set_style_text_font(l, &aether_display_20, LV_PART_MAIN);
+        lv_obj_set_style_text_font(l, wide ? &aether_display_20 : &aether_display_28, LV_PART_MAIN);
         lv_obj_set_style_text_color(l, lv_color_hex(i == 0 ? 0xe5484d : 0xe6edf3),
                                     LV_PART_MAIN);
-        lv_obj_align(l, LV_ALIGN_CENTER, (int)(96 * cos(a)), (int)(96 * sin(a)));
+        lv_obj_align(l, LV_ALIGN_CENTER, (int)(card_r * cos(a)), (int)(card_r * sin(a)));
     }
+    const int deg_r = wide ? 106 : 128;
     for (int deg = 30; deg < 360; deg += 30) {
         if (deg % 90 == 0) continue;               /* a cardinal already sits here */
         double a = (deg - 90) * M_PI / 180.0;
         lv_obj_t *l = lv_label_create(s_dial);
         lv_label_set_text_fmt(l, "%d", deg);
         lv_obj_set_style_text_color(l, lv_color_hex(0x8a949e), LV_PART_MAIN);
-        lv_obj_align(l, LV_ALIGN_CENTER, (int)(106 * cos(a)), (int)(106 * sin(a)));
+        lv_obj_align(l, LV_ALIGN_CENTER, (int)(deg_r * cos(a)), (int)(deg_r * sin(a)));
     }
 
     /* The fixed pointer: it never moves, the card moves under it. */
     lv_obj_t *ptr = lv_obj_create(face);
-    lv_obj_set_size(ptr, 4, 30);
+    lv_obj_set_size(ptr, 4, wide ? 30 : 36);
     lv_obj_align(ptr, LV_ALIGN_TOP_MID, 0, -6);
     lv_obj_set_style_radius(ptr, 2, LV_PART_MAIN);
     lv_obj_set_style_bg_color(ptr, lv_color_hex(0xe5484d), LV_PART_MAIN);
@@ -304,20 +310,20 @@ static void build_face(lv_obj_t *root)
     s_heading = lv_label_create(root);
     lv_obj_set_style_text_color(s_heading, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_text_font(s_heading, &aether_display_48, LV_PART_MAIN);
-    if (wide) lv_obj_align(s_heading, LV_ALIGN_RIGHT_MID, -60, -40);
-    else      lv_obj_align(s_heading, LV_ALIGN_CENTER, 0, 80);
+    if (wide) lv_obj_align(s_heading, LV_ALIGN_RIGHT_MID, -80, -40);
+    else      lv_obj_align(s_heading, LV_ALIGN_CENTER, 0, 120);
     lv_label_set_text(s_heading, "\xE2\x80\xA6");
 
     s_coords = lv_label_create(root);
     lv_obj_set_style_text_color(s_coords, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
-    if (wide) lv_obj_align(s_coords, LV_ALIGN_RIGHT_MID, -60, 20);
-    else      lv_obj_align(s_coords, LV_ALIGN_CENTER, 0, 140);
+    if (wide) lv_obj_align(s_coords, LV_ALIGN_RIGHT_MID, -80, 20);
+    else      lv_obj_align(s_coords, LV_ALIGN_CENTER, 0, 180);
     lv_label_set_text(s_coords, "");
 
     s_alt = lv_label_create(root);
     lv_obj_set_style_text_color(s_alt, lv_color_hex(0x8a949e), LV_PART_MAIN);
-    if (wide) lv_obj_align(s_alt, LV_ALIGN_RIGHT_MID, -60, 50);
-    else      lv_obj_align(s_alt, LV_ALIGN_CENTER, 0, 170);
+    if (wide) lv_obj_align(s_alt, LV_ALIGN_RIGHT_MID, -80, 50);
+    else      lv_obj_align(s_alt, LV_ALIGN_CENTER, 0, 210);
     lv_label_set_text(s_alt, "");
 
     s_hint = lv_label_create(root);
