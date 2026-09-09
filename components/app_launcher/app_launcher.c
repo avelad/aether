@@ -144,6 +144,19 @@ static void order_load(void)
         for (int k = 0; k < s_order_n; k++) if (s_order[k] == a) { seen = true; break; }
         if (!seen) s_order[s_order_n++] = a;
     }
+
+    /* HIDDEN, NOT DIMMED. A keyboard-gated app whose accessory is absent is
+     * dropped from the order entirely -- its hardware is a board that is not
+     * plugged in, and a dimmed icon for it is clutter. It comes back when the
+     * accessory does, because gates_tick() rebuilds Home on the change. The
+     * stored order still holds its place, so plugging the keyboard back in
+     * returns the icon to where the user left it. */
+    int w = 0;
+    for (int i = 0; i < s_order_n; i++) {
+        if (s_order[i]->needs_keyboard && !board_keyboard_attached()) continue;
+        s_order[w++] = s_order[i];
+    }
+    s_order_n = w;
 }
 
 /* --- dragging ---

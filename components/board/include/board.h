@@ -300,6 +300,69 @@ bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
                               uint8_t **out, size_t *out_len,
                               uint32_t *w, uint32_t *h);
 
+/* --- NFC, on the ST25R3916 that rides the keyboard accessory --------------
+ *
+ * THE SAME CHIP THE FLIPPER ZERO USES, and it is on the keyboard expansion --
+ * so there is no NFC without the keyboard, and the app that drives this hides
+ * itself when the accessory is gone. board_keyboard_probe() brings the chip up
+ * with the rest of the board; these leave it asleep until somebody reads.
+ *
+ * This is Phase 1: find a tag and read it. Writing and card emulation are
+ * later phases and are deliberately not here yet -- the API will grow, not
+ * change.
+ *
+ * The RFAL C stack underneath has global state and one state machine, so ONE
+ * task drives all of this. It is the LVGL task today (the app polls on a
+ * timer); nothing else may call in while a read is open. */
+typedef enum {
+    BOARD_NFC_NONE = 0,
+    BOARD_NFC_A,        /* ISO14443-A: MIFARE, NTAG, most access cards */
+    BOARD_NFC_B,        /* ISO14443-B: ID cards, passports            */
+    BOARD_NFC_F,        /* FeliCa                                     */
+    BOARD_NFC_V,        /* ISO15693: ST25, stock/ski tags             */
+    BOARD_NFC_ST25TB,   /* ST25TB: transit, parking                   */
+} board_nfc_kind_t;
+
+/* The concrete tag type, as far as the read path cares -- which is finer than
+ * the RF family and is what a person recognises ("NTAG215", "MIFARE Classic
+ * 1K"). Derived on read from SAK/ATQA and the memory layout. */
+typedef enum {
+    BOARD_NFC_T_UNKNOWN = 0,
+    BOARD_NFC_T_ULTRALIGHT,   /* T2T: MIFARE Ultralight / NTAG */
+    BOARD_NFC_T_CLASSIC,      /* MIFARE Classic (Crypto1)      */
+    BOARD_NFC_T_DESFIRE,      /* T4T                           */
+    BOARD_NFC_T_ISO15693,     /* NFC-V                         */
+    BOARD_NFC_T_ST25TB,
+} board_nfc_type_t;
+
+typedef struct {
+    board_nfc_kind_t kind;
+    board_nfc_type_t type;
+    uint8_t  uid[10];
+    uint8_t  uid_len;
+    uint16_t atqa;       /* NFC-A only, else 0 */
+    uint8_t  sak;        /* NFC-A only, else 0 */
+    bool     writable;   /* the read path believes it can be written (later phase) */
+} board_nfc_tag_t;
+
+/* Wake the field and start looking for a tag. False if there is no chip -- no
+ * keyboard, or it would not init. Pair with board_nfc_stop(). */
+bool board_nfc_read_start(void);
+
+/* Run the RFAL worker once and report. Returns true and fills `out` on the tick
+ * a tag becomes activated; false while the field is empty. Call on a timer
+ * faster than a person can wave a card past -- 50 ms is plenty. */
+bool board_nfc_poll(board_nfc_tag_t *out);
+
+/* Read the tag's user memory into `buf`, for the tag most recently returned by
+ * board_nfc_poll(). Returns the number of bytes read, 0 if the type cannot be
+ * dumped (a bare-UID card) or the tag has gone. T2T, NFC-V and ST25TB only in
+ * Phase 1. */
+size_t board_nfc_read_dump(uint8_t *buf, size_t cap);
+
+/* Drop the tag, stop the field, and put the chip back to sleep. */
+void board_nfc_stop(void);
+
 /* --- the keyboard accessory (base board only) ----------------------------
  *
  * A QWERTY matrix (TCA8418), a backlight (an SY7200A driven as PWM), three

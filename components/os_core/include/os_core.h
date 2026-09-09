@@ -41,6 +41,15 @@ typedef struct os_app {
      *
      * An app sets one or the other, never both for the same thing. */
     bool        wants_gps;             /* opens either way; offers to turn it on */
+
+    /* HIDDEN, not dimmed, when the keyboard accessory is absent. The other
+     * gates dim a tile and refuse to open it; this one takes the tile off Home
+     * entirely, because the hardware it needs -- the NFC chip and the sub-GHz
+     * radios ride the keyboard expansion -- is not a thing the user forgot to
+     * switch on, it is a board that is not plugged in. A dimmed icon for an
+     * accessory nobody has is clutter; a missing one is honest. Sends the app
+     * Home if the accessory is unplugged while it is open. */
+    bool        needs_keyboard;
     /* Radios the app needs — ANY ONE of them will do. 0 means none.
      *
      * A mask rather than a flag because the answer is genuinely plural: the

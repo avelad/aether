@@ -1,0 +1,554 @@
+/*
+ * app_nfc — read NFC tags and keep them. Phase 1.
+ *
+ * The chip is on the keyboard expansion (see board_nfc.c), so the app is
+ * `needs_keyboard` and never appears on Home without it. Two modes, a segmented
+ * control at the top the way the mockup shows: Read, and Saved.
+ *
+ *  - READ turns the field on and polls board_nfc_poll() on a timer. When a tag
+ *    activates it shows what it is and, where the type allows, its memory. Save
+ *    writes it to the store.
+ *  - SAVED lists the store, one file per card on the microSD, and swipes a row
+ *    aside to delete it (os_swipe: the swipe only offers, a second tap deletes).
+ *
+ * Writing and card emulation are later phases. The screen is built so they slot
+ * in as a third and fourth segment without moving what is here.
+ */
+#include "app_nfc.h"
+
+#include <dirent.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "aether_font.h"
+#include "aether_icons.h"
+#include "board.h"
+#include "lvgl.h"
+#include "os_core.h"
+#include "os_haptic.h"
+#include "os_i18n.h"
+#include "os_swipe.h"
+
+#define NFC_DIR   "/sdcard/nfc"
+#define DUMP_MAX  1024        /* plenty for Phase 1's T2T / NFC-V / ST25TB */
+
+/* --- string table: the enum and T_STR are both generated from the JSON. -- */
+#include "app_nfc_i18n_T.inc"
+static const char *T(int id)
+{
+    const char *s = T_STR[os_i18n_lang()][id];
+    return s ? s : T_STR[OS_LANG_EN][id];
+}
+
+/* --- state --------------------------------------------------------------- */
+typedef enum { MODE_READ, MODE_SAVED } nfc_mode_t;
+static nfc_mode_t  s_mode;
+static lv_obj_t   *s_root;
+static lv_obj_t   *s_body;          /* everything below the segmented control */
+static lv_timer_t *s_poll;
+static bool        s_field;         /* the reader field is on */
+
+/* The most recent read, held so Save can write it and the detail can draw it. */
+static board_nfc_tag_t s_tag;
+static bool            s_have_tag;
+static uint8_t         s_dump[DUMP_MAX];
+static size_t          s_dump_len;
+
+/* ---- the store: one file per card --------------------------------------- */
+
+/* A saved card is a tiny binary: a header the app owns, then the raw dump. The
+ * name is the UID, so re-saving the same card overwrites rather than piling up
+ * duplicates. */
+typedef struct {
+    char     magic[4];   /* "ANFC" */
+    uint8_t  version;
+    uint8_t  kind;
+    uint8_t  type;
+    uint8_t  uid_len;
+    uint8_t  uid[10];
+    uint16_t atqa;
+    uint8_t  sak;
+    uint8_t  _pad;
+    uint32_t dump_len;
+} card_hdr_t;
+
+static void uid_hex(const uint8_t *uid, uint8_t len, char *out, size_t cap)
+{
+    size_t n = 0;
+    for (uint8_t i = 0; i < len && n + 3 < cap; i++)
+        n += (size_t)snprintf(out + n, cap - n, i ? ":%02X" : "%02X", uid[i]);
+    if (len == 0 && cap) out[0] = '\0';
+}
+
+static const char *type_name(board_nfc_type_t t)
+{
+    switch (t) {
+    case BOARD_NFC_T_ULTRALIGHT: return T(T_T_ULTRALIGHT);
+    case BOARD_NFC_T_CLASSIC:    return T(T_T_CLASSIC);
+    case BOARD_NFC_T_DESFIRE:    return T(T_T_DESFIRE);
+    case BOARD_NFC_T_ISO15693:   return T(T_T_ISO15693);
+    case BOARD_NFC_T_ST25TB:     return T(T_T_ST25TB);
+    default:                     return T(T_T_UNKNOWN);
+    }
+}
+
+static const char *kind_name(board_nfc_kind_t k)
+{
+    switch (k) {
+    case BOARD_NFC_A:      return "NFC-A";
+    case BOARD_NFC_B:      return "NFC-B";
+    case BOARD_NFC_F:      return "NFC-F";
+    case BOARD_NFC_V:      return "NFC-V";
+    case BOARD_NFC_ST25TB: return "ST25TB";
+    default:               return "—";
+    }
+}
+
+static void store_save(void)
+{
+    if (!s_have_tag) return;
+    mkdir(NFC_DIR, 0777);
+    char uid[24], path[128];
+    uid_hex(s_tag.uid, s_tag.uid_len, uid, sizeof uid);
+    snprintf(path, sizeof path, "%s/%s.anfc", NFC_DIR, uid[0] ? uid : "unknown");
+
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    card_hdr_t h = {
+        .magic = {'A','N','F','C'}, .version = 1,
+        .kind = (uint8_t)s_tag.kind, .type = (uint8_t)s_tag.type,
+        .uid_len = s_tag.uid_len, .atqa = s_tag.atqa, .sak = s_tag.sak,
+        .dump_len = (uint32_t)s_dump_len,
+    };
+    memcpy(h.uid, s_tag.uid, sizeof h.uid);
+    fwrite(&h, sizeof h, 1, f);
+    if (s_dump_len) fwrite(s_dump, 1, s_dump_len, f);
+    fclose(f);
+}
+
+/* ---- little building blocks --------------------------------------------- */
+
+static void clear_body(void)
+{
+    os_swipe_close_open();
+    lv_obj_clean(s_body);
+}
+
+static lv_obj_t *card(lv_obj_t *parent)
+{
+    lv_obj_t *c = lv_obj_create(parent);
+    lv_obj_set_width(c, LV_PCT(100));
+    lv_obj_set_height(c, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(c, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_border_width(c, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(c, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(c, 4, LV_PART_MAIN);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+    lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    return c;
+}
+
+static void kv_row(lv_obj_t *c, const char *k, const char *v)
+{
+    lv_obj_t *r = lv_obj_create(c);
+    lv_obj_set_width(r, LV_PCT(100));
+    lv_obj_set_height(r, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(r, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(r, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *kl = lv_label_create(r);
+    lv_label_set_text(kl, k);
+    lv_obj_t *vl = lv_label_create(r);
+    lv_label_set_text(vl, v);
+    lv_obj_set_style_text_color(vl, lv_color_hex(0x8b949e), LV_PART_MAIN);
+    lv_obj_set_style_text_font(vl, &aether_font_16, LV_PART_MAIN);
+    lv_label_set_long_mode(vl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_flex_grow(vl, 1);
+    lv_obj_set_style_text_align(vl, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+}
+
+/* ---- READ --------------------------------------------------------------- */
+
+static void build_read(void);
+static void build_saved(void);
+
+static void save_cb(lv_event_t *e)
+{
+    (void)e;
+    store_save();
+    os_haptic_click();
+    /* Straight to the store, where the just-saved card is now the top row --
+     * the same "did it work" a person wants after pressing Save. */
+    s_mode = MODE_SAVED;
+    if (s_field) { board_nfc_stop(); s_field = false; }
+    build_saved();
+}
+
+static void again_cb(lv_event_t *e)
+{
+    (void)e;
+    s_have_tag = false;
+    build_read();
+}
+
+static void build_read(void)
+{
+    clear_body();
+
+    /* Nothing found yet: the field is on and searching. */
+    if (!s_have_tag) {
+        if (!s_field) { s_field = board_nfc_read_start(); }
+        lv_obj_t *wrap = lv_obj_create(s_body);
+        lv_obj_set_size(wrap, LV_PCT(100), LV_PCT(100));
+        lv_obj_set_style_bg_opa(wrap, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(wrap, 0, LV_PART_MAIN);
+        lv_obj_set_flex_flow(wrap, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(wrap, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_row(wrap, 12, LV_PART_MAIN);
+        lv_obj_remove_flag(wrap, LV_OBJ_FLAG_SCROLLABLE);
+
+        lv_obj_t *ring = lv_label_create(wrap);
+        lv_label_set_text(ring, AETHER_SYM_NFC);
+        lv_obj_set_style_text_font(ring, &aether_icons_40, LV_PART_MAIN);
+        lv_obj_set_style_text_color(ring, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+
+        lv_obj_t *h = lv_label_create(wrap);
+        lv_label_set_text(h, T(T_HINT_TAP));
+        lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(h, LV_PCT(80));
+        lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+
+        lv_obj_t *sub = lv_label_create(wrap);
+        lv_label_set_text(sub, T(T_LOOKING));
+        lv_obj_set_style_text_color(sub, lv_color_hex(0x484f58), LV_PART_MAIN);
+        lv_obj_set_style_text_font(sub, &aether_font_16, LV_PART_MAIN);
+        return;
+    }
+
+    /* A tag is in hand: identify it, and show its memory where we could read it. */
+    char buf[64];
+    lv_obj_t *info = card(s_body);
+    kv_row(info, T(T_TYPE), type_name(s_tag.type));
+    kv_row(info, T(T_TECH), kind_name(s_tag.kind));
+    uid_hex(s_tag.uid, s_tag.uid_len, buf, sizeof buf);
+    kv_row(info, T(T_UID), buf);
+    if (s_tag.kind == BOARD_NFC_A) {
+        snprintf(buf, sizeof buf, "%04X / %02X", s_tag.atqa, s_tag.sak);
+        kv_row(info, T(T_ATQA), buf);
+    }
+    if (s_dump_len) {
+        snprintf(buf, sizeof buf, T(T_BYTES), (int)s_dump_len);
+        kv_row(info, T(T_MEMORY), buf);
+    }
+
+    /* The dump, or an honest line about why there is none. */
+    if (s_dump_len) {
+        lv_obj_t *hexc = card(s_body);
+        lv_obj_t *hx = lv_label_create(hexc);
+        lv_obj_set_style_text_font(hx, &aether_font_16, LV_PART_MAIN);
+        lv_obj_set_style_text_color(hx, lv_color_hex(0x8b949e), LV_PART_MAIN);
+        lv_obj_set_style_pad_all(hx, 8, LV_PART_MAIN);
+        lv_obj_set_width(hx, LV_PCT(100));
+        char hexbuf[512];
+        size_t n = 0;
+        const size_t shown = s_dump_len < 96 ? s_dump_len : 96;
+        for (size_t i = 0; i < shown && n + 4 < sizeof hexbuf; i++) {
+            n += (size_t)snprintf(hexbuf + n, sizeof hexbuf - n, "%02X%s",
+                                  s_dump[i], (i % 8 == 7) ? "\n" : " ");
+        }
+        lv_label_set_text(hx, hexbuf);
+    } else {
+        lv_obj_t *note = lv_label_create(s_body);
+        lv_label_set_text(note, s_tag.type == BOARD_NFC_T_CLASSIC
+                                    ? T(T_CLASSIC_NOTE) : T(T_NO_DUMP));
+        lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(note, LV_PCT(100));
+        lv_obj_set_style_text_color(note, lv_color_hex(0xf0b429), LV_PART_MAIN);
+        lv_obj_set_style_pad_hor(note, 4, LV_PART_MAIN);
+    }
+
+    /* Save, and read another. */
+    lv_obj_t *save = lv_button_create(s_body);
+    lv_obj_set_width(save, LV_PCT(100));
+    lv_obj_set_height(save, OS_ROW_MIN);
+    lv_obj_set_style_bg_color(save, lv_color_hex(0x2f6fd8), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(save, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(save, save_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_center(lv_label_create(save));
+    lv_label_set_text(lv_obj_get_child(save, 0), T(T_SAVE));
+
+    lv_obj_t *again = lv_button_create(s_body);
+    lv_obj_set_width(again, LV_PCT(100));
+    lv_obj_set_height(again, OS_ROW_MIN);
+    lv_obj_set_style_bg_color(again, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(again, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(again, again_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_center(lv_label_create(again));
+    lv_label_set_text(lv_obj_get_child(again, 0), T(T_AGAIN));
+}
+
+static void read_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (s_mode != MODE_READ || s_have_tag || !s_field) return;
+    board_nfc_tag_t tag;
+    if (!board_nfc_poll(&tag)) return;
+
+    s_tag = tag;
+    s_have_tag = true;
+    s_dump_len = tag.writable ? board_nfc_read_dump(s_dump, sizeof s_dump) : 0;
+    /* The field can go down now: the tag is captured, and leaving it energised
+     * only heats the antenna and keeps re-reading the same card. */
+    board_nfc_stop();
+    s_field = false;
+    os_haptic_click();
+    build_read();
+}
+
+/* ---- SAVED -------------------------------------------------------------- */
+
+static char s_del_name[64];   /* the file the open swipe row would delete */
+
+static void del_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_del_name[0]) {
+        char path[128];
+        snprintf(path, sizeof path, "%s/%.100s", NFC_DIR, s_del_name);
+        remove(path);
+    }
+    os_haptic_click();
+    build_saved();
+}
+
+/* The delete button's user-data is the row's file name, copied into a single
+ * slot when the swipe opens -- only one row is ever open (os_swipe holds that
+ * invariant), so one slot is enough. */
+static void arm_delete(lv_event_t *e)
+{
+    const char *name = (const char *)lv_event_get_user_data(e);
+    strncpy(s_del_name, name ? name : "", sizeof s_del_name - 1);
+    s_del_name[sizeof s_del_name - 1] = '\0';
+    del_cb(e);
+}
+
+static void build_saved(void)
+{
+    clear_body();
+
+    if (!board_info()->sd_mounted) {
+        lv_obj_t *m = lv_label_create(s_body);
+        lv_label_set_text(m, T(T_NOSD));
+        lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(m, LV_PCT(100));
+        lv_obj_set_style_text_color(m, lv_color_hex(0x8b949e), LV_PART_MAIN);
+        return;
+    }
+
+    lv_obj_t *list = lv_obj_create(s_body);
+    lv_obj_set_size(list, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_opa(list, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(list, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(list, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(list, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+
+    /* Names are held so their pointers stay alive for the swipe callbacks: the
+     * delete button keeps a `void*` to the file name, and a stack string would
+     * be gone by the time it fires. */
+    static char names[64][64];
+    int n = 0;
+
+    DIR *d = opendir(NFC_DIR);
+    struct dirent *de;
+    while (d && (de = readdir(d)) != NULL && n < 64) {
+        const size_t l = strlen(de->d_name);
+        if (l < 6 || strcmp(de->d_name + l - 5, ".anfc") != 0) continue;
+        strncpy(names[n], de->d_name, sizeof names[n] - 1);
+        names[n][sizeof names[n] - 1] = '\0';
+        n++;
+    }
+    if (d) closedir(d);
+
+    if (n == 0) {
+        lv_obj_t *e1 = lv_label_create(list);
+        lv_label_set_text(e1, T(T_EMPTY));
+        lv_obj_set_style_text_color(e1, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+        lv_obj_t *e2 = lv_label_create(list);
+        lv_label_set_text(e2, T(T_EMPTY_HINT));
+        lv_label_set_long_mode(e2, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(e2, LV_PCT(100));
+        lv_obj_set_style_text_color(e2, lv_color_hex(0x8b949e), LV_PART_MAIN);
+        lv_obj_set_style_text_font(e2, &aether_font_16, LV_PART_MAIN);
+        return;
+    }
+
+    for (int i = 0; i < n; i++) {
+        char path[128];
+        snprintf(path, sizeof path, "%s/%.100s", NFC_DIR, names[i]);
+        card_hdr_t h = {0};
+        FILE *f = fopen(path, "rb");
+        if (f) { fread(&h, sizeof h, 1, f); fclose(f); }
+
+        lv_obj_t *front = os_swipe_row_create(list, arm_delete, NULL, names[i]);
+        lv_obj_set_style_bg_color(front, lv_color_hex(0x161b22), LV_PART_MAIN);
+        lv_obj_set_style_radius(front, 10, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(front, 10, LV_PART_MAIN);
+        lv_obj_set_flex_flow(front, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(front, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(front, 10, LV_PART_MAIN);
+
+        lv_obj_t *ic = lv_label_create(front);
+        lv_label_set_text(ic, AETHER_SYM_NFC);
+        /* The icon lives in the icon font, not the text font -- without this it
+         * falls back to the row's text face, which has no such glyph and draws
+         * a tofu box. */
+        lv_obj_set_style_text_font(ic, &aether_icons_28, LV_PART_MAIN);
+        lv_obj_set_style_text_color(ic, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+
+        lv_obj_t *col = lv_obj_create(front);
+        lv_obj_set_flex_grow(col, 1);
+        lv_obj_set_height(col, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
+        lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+        lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+
+        /* The name is the UID minus the extension -- what the store filed it
+         * under, which is what a person will recognise it by until Phase 2
+         * lets them rename it. */
+        char title[48];
+        strncpy(title, names[i], sizeof title - 1);
+        title[sizeof title - 1] = '\0';
+        char *dot = strrchr(title, '.');
+        if (dot) *dot = '\0';
+        lv_obj_t *nm = lv_label_create(col);
+        lv_label_set_text(nm, title[0] ? title : T(T_NONAME));
+
+        lv_obj_t *sub = lv_label_create(col);
+        lv_label_set_text(sub, type_name((board_nfc_type_t)h.type));
+        lv_obj_set_style_text_color(sub, lv_color_hex(0x8b949e), LV_PART_MAIN);
+        lv_obj_set_style_text_font(sub, &aether_font_16, LV_PART_MAIN);
+    }
+}
+
+/* ---- the segmented control and the shell -------------------------------- */
+
+static lv_obj_t *s_seg_read, *s_seg_saved;
+
+static void seg_paint(void)
+{
+    lv_obj_set_style_bg_color(s_seg_read,
+        s_mode == MODE_READ ? lv_color_hex(0x2f6fd8) : lv_color_hex(0x21262d),
+        LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_seg_saved,
+        s_mode == MODE_SAVED ? lv_color_hex(0x2f6fd8) : lv_color_hex(0x21262d),
+        LV_PART_MAIN);
+}
+
+static void to_read(lv_event_t *e)
+{
+    (void)e;
+    if (s_mode == MODE_READ) return;
+    s_mode = MODE_READ;
+    seg_paint();
+    build_read();
+}
+
+static void to_saved(lv_event_t *e)
+{
+    (void)e;
+    if (s_mode == MODE_SAVED) return;
+    s_mode = MODE_SAVED;
+    seg_paint();
+    if (s_field) { board_nfc_stop(); s_field = false; }
+    build_saved();
+}
+
+static lv_obj_t *seg_button(lv_obj_t *bar, const char *text, lv_event_cb_t cb)
+{
+    lv_obj_t *b = lv_button_create(bar);
+    lv_obj_set_flex_grow(b, 1);
+    lv_obj_set_height(b, OS_CHIP_H);
+    lv_obj_set_style_radius(b, 8, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_center(lv_label_create(b));
+    lv_label_set_text(lv_obj_get_child(b, 0), text);
+    return b;
+}
+
+static void on_create(lv_obj_t *root)
+{
+    s_root = root;
+    s_have_tag = false;
+    s_field = false;
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
+    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *bar = lv_obj_create(root);
+    lv_obj_set_width(bar, LV_PCT(100));
+    lv_obj_set_height(bar, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(bar, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+    s_seg_read  = seg_button(bar, T(T_READ),  to_read);
+    s_seg_saved = seg_button(bar, T(T_SAVED), to_saved);
+    seg_paint();
+
+    s_body = lv_obj_create(root);
+    lv_obj_set_width(s_body, LV_PCT(100));
+    lv_obj_set_flex_grow(s_body, 1);
+    lv_obj_set_style_bg_opa(s_body, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_body, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_body, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_body, 10, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(s_body, LV_DIR_VER);
+
+    s_mode = MODE_READ;
+    build_read();
+
+    /* 50 ms: faster than a card can be waved past, and board_nfc_poll() is one
+     * RFAL worker turn plus a register read when the field is empty. */
+    if (s_poll == NULL) s_poll = lv_timer_create(read_tick, 50, NULL);
+}
+
+static void on_destroy(void)
+{
+    if (s_poll) { lv_timer_delete(s_poll); s_poll = NULL; }
+    if (s_field) { board_nfc_stop(); s_field = false; }
+    os_swipe_close_open();
+    s_root = s_body = NULL;
+    s_seg_read = s_seg_saved = NULL;
+}
+
+static const char *nfc_name(void) { return T(T_NAME); }
+
+static const os_app_t NFC_APP = {
+    .id         = "nfc",
+    .name       = nfc_name,
+    .icon       = AETHER_SYM_NFC,
+    .color      = 0x2f6fd8,
+    /* The chip rides the keyboard expansion, so no accessory means no app --
+     * hidden from Home, not dimmed. See os_app_t.needs_keyboard. */
+    .needs_keyboard = true,
+    .on_create  = on_create,
+    .on_destroy = on_destroy,
+};
+
+void app_nfc_register(void) { os_app_register(&NFC_APP); }

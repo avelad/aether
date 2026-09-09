@@ -236,6 +236,7 @@ void os_app_open(const char *id)
     if (next->needs_sd && !board_sd_mounted()) return;
     if (next->needs_gps && !svc_gnss_enabled()) return;
     if (next->needs_radio && !os_radio_any(next->needs_radio)) return;
+    if (next->needs_keyboard && !board_keyboard_attached()) return;
 
     clear_stack();
     s_current = next;
@@ -418,7 +419,21 @@ static void gates_tick(void)
      * follows from it, and does nothing when nothing has changed. This is the
      * tick that already watches the card and the radios for exactly this kind
      * of change, so the keyboard belongs on it rather than on a fifth timer. */
-    os_ui_keyboard_landscape_apply(board_keyboard_probe());
+    const bool kbd_now = board_keyboard_probe();
+    os_ui_keyboard_landscape_apply(kbd_now);
+
+    /* THE KEYBOARD-GATED APPS FOLLOW THE ACCESSORY. Unlike the rotation hold
+     * above, this changes what is ON Home: NFC (and whatever else rides the
+     * expansion) appears when the keyboard is plugged in and vanishes when it
+     * is pulled, so Home is rebuilt on the change and an app left open without
+     * its hardware is sent back. */
+    static int kbd_was = -1;
+    const int kbd_i = kbd_now ? 1 : 0;
+    if (kbd_was != -1 && kbd_i != kbd_was) {
+        if (!kbd_now && s_current != NULL && s_current->needs_keyboard) os_app_home();
+        else if (on_home) os_app_reload();
+    }
+    kbd_was = kbd_i;
 
     int sd_now = board_sd_poll() ? 1 : 0;
     int gps_now = svc_gnss_enabled() ? 1 : 0;

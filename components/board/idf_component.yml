@@ -1,0 +1,7 @@
+## board reaches the NFC chip's RFAL stack directly (see board_nfc.cpp), so it
+## needs the same vendored component the LILYGO driver uses. Declared here as a
+## path dependency the way main/idf_component.yml declares it, because a plain
+## CMake REQUIRES cannot name a managed component that only the driver pulls in.
+dependencies:
+  stsw-st25rfal002_cpp_bus_driver:
+    path: "../../libraries/stsw-st25rfal002_cpp_bus_driver"

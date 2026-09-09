@@ -102,6 +102,7 @@ GLYPHS=(
     "translate:e8e2:LANGUAGE"
     "sd_card:e623:SDCARD"
     "keyboard:e312:KEYBOARD"      # the expansion-board accessory, not the on-screen one
+    "contactless:ea71:NFC"        # the NFC app — the four-arc contactless mark
     "warning:f083:WARNING"
     "settings_ethernet:e8be:ETHERNET"
     "wallpaper:e1bc:WALLPAPER"

@@ -522,6 +522,64 @@ bool board_read_key(board_key_event_t *out)
     return true;
 }
 
+/* --- NFC ---------------------------------------------------------------------
+ *
+ * The Mac has no reader, so the store half of the app is what runs up here: a
+ * scripted tag lets the Read screen and its save path be screenshotted, and
+ * everything on the Saved screen (the list, the swipe-to-delete) works against
+ * real files on the sim's /sdcard. AETHER_NFC=<uid-hex> presents one tag once;
+ * unset means an empty field, the ordinary resting state. */
+static bool s_nfc_field;
+static bool s_nfc_given;
+
+bool board_nfc_read_start(void)
+{
+    if (!kbd_here()) return false;
+    s_nfc_field = true;
+    s_nfc_given = false;
+    return true;
+}
+
+static int nfc_hexnib(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+bool board_nfc_poll(board_nfc_tag_t *out)
+{
+    if (!s_nfc_field || out == NULL || s_nfc_given) return false;
+    const char *uid = getenv("AETHER_NFC");
+    if (!uid || !*uid) return false;
+    memset(out, 0, sizeof *out);
+    uint8_t n = 0;
+    for (const char *p = uid; p[0] && p[1] && n < 10; p += 2) {
+        int hi = nfc_hexnib(p[0]), lo = nfc_hexnib(p[1]);
+        if (hi < 0 || lo < 0) break;
+        out->uid[n++] = (uint8_t)((hi << 4) | lo);
+    }
+    out->uid_len = n;
+    out->kind = BOARD_NFC_A;
+    out->type = BOARD_NFC_T_ULTRALIGHT;
+    out->atqa = 0x0044;
+    out->sak = 0x00;
+    out->writable = true;
+    s_nfc_given = true;
+    return true;
+}
+
+size_t board_nfc_read_dump(uint8_t *buf, size_t cap)
+{
+    if (!buf || cap == 0) return 0;
+    const size_t n = cap < 32 ? cap : 32;
+    for (size_t i = 0; i < n; i++) buf[i] = (uint8_t)(0x40 + i);
+    return n;
+}
+
+void board_nfc_stop(void) { s_nfc_field = false; }
+
 /* --- sensors: still, and level ---------------------------------------- */
 bool board_read_mag(float *x, float *y, float *z)
 {

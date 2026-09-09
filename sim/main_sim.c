@@ -35,6 +35,7 @@
 #include "app_recorder.h"
 #include "app_remoteid.h"
 #include "app_ble.h"
+#include "app_nfc.h"
 #include "app_wifi.h"
 #include "app_settings.h"
 #include "os_codeinfo.h"
@@ -663,6 +664,7 @@ static void start_shell(void)
 
     app_remoteid_register();
     app_ble_register();
+    app_nfc_register();
     app_wifi_register();
     app_settings_register();
     /* Last, as on the board: the home grid's order for anything not in the

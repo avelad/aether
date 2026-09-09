@@ -55,6 +55,7 @@
 #include "app_recorder.h"
 #include "app_remoteid.h"
 #include "app_ble.h"
+#include "app_nfc.h"
 #include "app_wifi.h"
 #include "app_settings.h"
 
@@ -110,6 +111,7 @@ static void start_shell(void)
 
     app_remoteid_register();
     app_ble_register();
+    app_nfc_register();   /* hides itself unless the keyboard accessory is on */
     app_wifi_register();
     app_settings_register();
     /* LAST, so it lands at the end of the home grid. The board has no power
