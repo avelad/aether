@@ -46,6 +46,8 @@ extern "C" {
 #include "rfal_t2t.h"
 #include "rfal_nfcv.h"
 #include "rfal_st25tb.h"
+#include "rfal_rf.h"
+#include "rfal_utils.h"
 }
 
 using Driver = lilygo_device_driver::TDisplayP4Driver;
@@ -408,6 +410,126 @@ extern "C" board_nfc_wr_state_t board_nfc_write_status(int *pct)
     return s_wr_state;
 }
 
+/* --- emulation (NFC-A card emulation) ------------------------------------- */
+
+static uint8_t  s_emu_uid[10];
+static uint8_t  s_emu_uid_len;
+static uint16_t s_emu_atqa;
+static uint8_t  s_emu_sak;
+static uint8_t  s_emu_data[DUMP_MAX];
+static size_t   s_emu_len;
+static volatile board_nfc_emu_state_t s_emu_state;
+
+/* A Type-2 READ (0x30 blk) wants 16 bytes -- four pages from `blk`, wrapping at
+ * the end of memory as the spec says. Serve them from the saved dump. */
+static void t2t_read_response(uint8_t blk, uint8_t out[16])
+{
+    const size_t pages = s_emu_len / 4;
+    for (int i = 0; i < 16; i++) {
+        const size_t page = (pages ? ((blk + i / 4) % pages) : 0);
+        const size_t off = page * 4 + (i % 4);
+        out[i] = off < s_emu_len ? s_emu_data[off] : 0;
+    }
+}
+
+static void emu_task(void *arg)
+{
+    (void)arg;
+    auto &d = Driver::GetInstance();
+    auto *chip = d.chip().st25r3916.get();
+
+    rfalLmConfPA confA = {};
+    confA.nfcidLen = (s_emu_uid_len >= 10) ? RFAL_LM_NFCID_LEN_10
+                   : (s_emu_uid_len >= 7)  ? RFAL_LM_NFCID_LEN_07
+                                           : RFAL_LM_NFCID_LEN_04;
+    memcpy(confA.nfcid, s_emu_uid, s_emu_uid_len);
+    confA.SENS_RES[0] = (uint8_t)(s_emu_atqa & 0xFF);
+    confA.SENS_RES[1] = (uint8_t)(s_emu_atqa >> 8);
+    confA.SEL_RES = s_emu_sak;
+
+    static uint8_t rxBuf[64];
+    uint16_t rxLen = 0;
+    if (rfalListenStart(RFAL_LM_MASK_NFCA, &confA, NULL, NULL,
+                        rxBuf, sizeof rxBuf, &rxLen) != RFAL_ERR_NONE) {
+        s_emu_state = BOARD_NFC_EMU_ERROR;
+        s_task = NULL;
+        vTaskDelete(NULL);
+        return;
+    }
+    s_emu_state = BOARD_NFC_EMU_WAIT;
+
+    while (!s_stop) {
+        rfalWorker();
+        bool dataFlag = false;
+        rfalBitRate br;
+        const rfalLmState st = rfalListenGetState(&dataFlag, &br);
+
+        if (st == RFAL_LM_STATE_ACTIVE_A || st == RFAL_LM_STATE_ACTIVE_Ax)
+            s_emu_state = BOARD_NFC_EMU_ACTIVE;
+        else if (st == RFAL_LM_STATE_IDLE || st == RFAL_LM_STATE_READY_A)
+            s_emu_state = BOARD_NFC_EMU_WAIT;
+
+        if (dataFlag) {
+            const uint16_t bytes = (uint16_t)((rxLen + 7) / 8);   /* rxLen is bits */
+            if (bytes >= 1 && rxBuf[0] == 0x30 && bytes >= 2) {   /* T2T READ */
+                uint8_t resp[16];
+                t2t_read_response(rxBuf[1], resp);
+                rfalTransceiveBlockingTx(resp, sizeof resp, rxBuf, sizeof rxBuf,
+                                         &rxLen, RFAL_TXRX_FLAGS_DEFAULT,
+                                         rfalConvMsTo1fc(20));
+            } else if (bytes >= 1 && (rxBuf[0] == 0x50 || rxBuf[0] == 0x52)) {
+                rfalListenSetState(RFAL_LM_STATE_SLEEP_A);      /* HALT / WUPA */
+            } else {
+                /* Anything we do not implement (WRITE, sector auth): let the
+                 * frame go unanswered rather than sending a wrong reply. */
+                rfalListenSetState(st);
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+
+    rfalListenStop();
+    d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+    (void)chip;
+    s_task = NULL;
+    vTaskDelete(NULL);
+}
+
+extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
+                                        const uint8_t *data, size_t len)
+{
+    if (!nfc_chip_ready() || tag == NULL) return false;
+    if (tag->kind != BOARD_NFC_A) return false;
+    if (s_task != NULL) return false;
+
+    s_emu_uid_len = tag->uid_len > sizeof s_emu_uid ? (uint8_t)sizeof s_emu_uid
+                                                    : tag->uid_len;
+    memcpy(s_emu_uid, tag->uid, s_emu_uid_len);
+    s_emu_atqa = tag->atqa;
+    s_emu_sak = tag->sak;
+    s_emu_len = (data && len) ? (len < sizeof s_emu_data ? len : sizeof s_emu_data) : 0;
+    if (s_emu_len) memcpy(s_emu_data, data, s_emu_len);
+    s_emu_state = BOARD_NFC_EMU_WAIT;
+    s_stop = false;
+
+    auto &d = Driver::GetInstance();
+    if (!d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kActive))
+        ESP_LOGW(TAG, "the NFC chip was already awake");
+
+    if (xTaskCreate(emu_task, "board_nfc_emu", 4096, NULL, 5, &s_task) != pdPASS) {
+        s_task = NULL;
+        s_emu_state = BOARD_NFC_EMU_ERROR;
+        d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+        return false;
+    }
+    return true;
+}
+
+extern "C" board_nfc_emu_state_t board_nfc_emulate_status(void)
+{
+    return s_emu_state;
+}
+
 extern "C" bool board_nfc_read_start(void)
 {
     if (!nfc_chip_ready()) return false;
@@ -473,5 +595,8 @@ extern "C" bool   board_nfc_write_start(board_nfc_type_t t, const uint8_t *d, si
 { (void)t; (void)d; (void)l; return false; }
 extern "C" board_nfc_wr_state_t board_nfc_write_status(int *pct)
 { if (pct) *pct = 0; return BOARD_NFC_WR_IDLE; }
+extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *t, const uint8_t *d, size_t l)
+{ (void)t; (void)d; (void)l; return false; }
+extern "C" board_nfc_emu_state_t board_nfc_emulate_status(void) { return BOARD_NFC_EMU_IDLE; }
 
 #endif

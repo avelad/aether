@@ -601,6 +601,15 @@ board_nfc_wr_state_t board_nfc_write_status(int *pct)
     return BOARD_NFC_WR_WAIT;
 }
 
+/* Emulate: no reader on the Mac, so it reports "waiting" (emitting, nobody
+ * reading) so the emulate screen is reachable. */
+bool board_nfc_emulate_start(const board_nfc_tag_t *tag, const uint8_t *data, size_t len)
+{
+    (void)tag; (void)data; (void)len;
+    return kbd_here();
+}
+board_nfc_emu_state_t board_nfc_emulate_status(void) { return BOARD_NFC_EMU_WAIT; }
+
 /* --- sensors: still, and level ---------------------------------------- */
 bool board_read_mag(float *x, float *y, float *z)
 {

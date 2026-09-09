@@ -111,8 +111,8 @@ static void start_shell(void)
 
     app_remoteid_register();
     app_ble_register();
-    app_nfc_register();   /* hides itself unless the keyboard accessory is on */
     app_wifi_register();
+    app_nfc_register();   /* hides itself unless the keyboard accessory is on */
     app_settings_register();
     /* LAST, so it lands at the end of the home grid. The board has no power
      * button -- OS_POWER_BUTTON_GPIO is -1 because there is nothing to poll --

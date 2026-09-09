@@ -389,6 +389,29 @@ bool board_nfc_write_start(board_nfc_type_t type, const uint8_t *data, size_t le
 /* Where the write has got to; `pct` (0..100) is filled when non-NULL. */
 board_nfc_wr_state_t board_nfc_write_status(int *pct);
 
+/* --- emulation (Phase 2) -------------------------------------------------
+ *
+ * The device pretends to BE a card, in NFC-A listen mode: it answers a reader
+ * with the saved UID / ATQA / SAK, and a Type-2 READ with the saved memory.
+ * NFC-A only for now (the chip also does B and F listen, but the cards worth
+ * emulating here are A), and a full MIFARE Classic — which needs Crypto1 in the
+ * emulation too — is Phase 3.
+ *
+ * Runs on the board's task like read and write. */
+typedef enum {
+    BOARD_NFC_EMU_IDLE = 0,
+    BOARD_NFC_EMU_WAIT,     /* emitting, no reader yet          */
+    BOARD_NFC_EMU_ACTIVE,   /* a reader is talking to us        */
+    BOARD_NFC_EMU_ERROR,
+} board_nfc_emu_state_t;
+
+/* Begin emulating `tag` (its UID/ATQA/SAK) with `data` as the Type-2 memory.
+ * False if there is no chip or the tag is not NFC-A. */
+bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
+                             const uint8_t *data, size_t len);
+
+board_nfc_emu_state_t board_nfc_emulate_status(void);
+
 /* --- the keyboard accessory (base board only) ----------------------------
  *
  * A QWERTY matrix (TCA8418), a backlight (an SY7200A driven as PWM), three

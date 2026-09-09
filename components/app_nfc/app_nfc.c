@@ -54,6 +54,7 @@ static lv_obj_t   *s_save_btn;      /* confirms in place on save          */
 static lv_timer_t *s_wr_timer;      /* polls the board's write progress    */
 static lv_obj_t   *s_wr_lbl;
 static lv_obj_t   *s_wr_bar;
+static bool        s_ctx_saved;   /* acting on a saved card, not a read one */
 
 /* THE SCREEN STAYS ON THROUGHOUT THE READ TAB, like the Recorder while
  * recording: a reader that goes dark ten seconds after you open it, before you
@@ -91,7 +92,14 @@ static size_t          s_dump_len;
 /* A saved card is a tiny binary: a header the app owns, then the raw dump. The
  * name is the UID, so re-saving the same card overwrites rather than piling up
  * duplicates. */
-typedef struct {
+/* PACKED, because this is an on-disk format. Unpacked, the compiler aligns
+ * dump_len to a 4-byte boundary and slips two pad bytes in ahead of it, so the
+ * struct is 28 bytes with dump_len at offset 24 -- a layout no tool that did
+ * not include this header could reproduce, and one an arch or ABI change could
+ * shift under our feet. Packed, the bytes are exactly what is written here:
+ * 26 bytes, dump_len at 22. Member reads of atqa/dump_len become byte-wise,
+ * which every target we run on does correctly. */
+typedef struct __attribute__((packed)) {
     char     magic[4];   /* "ANFC" */
     uint8_t  version;
     uint8_t  kind;
@@ -243,7 +251,8 @@ static void wr_back_cb(lv_event_t *e)
 {
     (void)e;
     wr_stop();
-    build_read();      /* back to the card that was read (s_have_tag holds) */
+    if (s_ctx_saved) build_saved();   /* came from the Saved list */
+    else             build_read();    /* came from a freshly read card */
 }
 
 static void wr_tick(lv_timer_t *t)
@@ -346,6 +355,100 @@ static void build_write(void)
 
 static void write_cb(lv_event_t *e) { (void)e; build_write(); }
 
+/* ---- EMULATE ------------------------------------------------------------ */
+
+static void emu_back_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_wr_timer) { lv_timer_delete(s_wr_timer); s_wr_timer = NULL; }
+    board_nfc_stop();
+    s_field = false;
+    s_wr_lbl = NULL;
+    if (s_ctx_saved) build_saved();
+    else             build_read();
+}
+
+static void emu_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (s_wr_lbl == NULL) return;
+    switch (board_nfc_emulate_status()) {
+    case BOARD_NFC_EMU_WAIT:
+        lv_label_set_text(s_wr_lbl, T(T_EMU_HINT));
+        lv_obj_set_style_text_color(s_wr_lbl, lv_color_hex(0x8b949e), LV_PART_MAIN);
+        break;
+    case BOARD_NFC_EMU_ACTIVE:
+        lv_label_set_text(s_wr_lbl, T(T_EMU_ACTIVE));
+        lv_obj_set_style_text_color(s_wr_lbl, lv_color_hex(0x2f9e44), LV_PART_MAIN);
+        break;
+    case BOARD_NFC_EMU_ERROR:
+        lv_label_set_text(s_wr_lbl, T(T_EMU_ERR));
+        lv_obj_set_style_text_color(s_wr_lbl, lv_color_hex(0xff9d9d), LV_PART_MAIN);
+        if (s_wr_timer) { lv_timer_delete(s_wr_timer); s_wr_timer = NULL; }
+        break;
+    default: break;
+    }
+}
+
+static void build_emulate(void)
+{
+    set_wake(true);
+    field_off();
+    clear_body();
+
+    if (!board_nfc_emulate_start(&s_tag, s_dump, s_dump_len)) {
+        emu_back_cb(NULL);
+        return;
+    }
+
+    lv_obj_t *wrap = lv_obj_create(s_body);
+    lv_obj_set_size(wrap, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_opa(wrap, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(wrap, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(wrap, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(wrap, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(wrap, 12, LV_PART_MAIN);
+    lv_obj_remove_flag(wrap, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *ic = lv_label_create(wrap);
+    lv_label_set_text(ic, AETHER_SYM_NFC);
+    lv_obj_set_style_text_font(ic, &aether_icons_40, LV_PART_MAIN);
+    lv_obj_set_style_text_color(ic, lv_color_hex(0x2f9e44), LV_PART_MAIN);
+
+    lv_obj_t *big = lv_label_create(wrap);
+    lv_label_set_text(big, T(T_EMU_EMIT));
+    lv_obj_set_style_text_font(big, &aether_font_26, LV_PART_MAIN);
+    lv_obj_set_style_text_color(big, lv_color_hex(0x2f9e44), LV_PART_MAIN);
+
+    char sub[40];
+    uid_hex(s_tag.uid, s_tag.uid_len, sub, sizeof sub);
+    lv_obj_t *uidl = lv_label_create(wrap);
+    lv_label_set_text(uidl, sub);
+    lv_obj_set_style_text_font(uidl, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(uidl, lv_color_hex(0x8b949e), LV_PART_MAIN);
+
+    s_wr_lbl = lv_label_create(wrap);
+    lv_label_set_text(s_wr_lbl, T(T_EMU_HINT));
+    lv_label_set_long_mode(s_wr_lbl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(s_wr_lbl, LV_PCT(80));
+    lv_obj_set_style_text_align(s_wr_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_wr_lbl, lv_color_hex(0x8b949e), LV_PART_MAIN);
+
+    lv_obj_t *stop = lv_button_create(wrap);
+    lv_obj_set_height(stop, OS_CHIP_H);
+    lv_obj_set_style_pad_hor(stop, 22, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(stop, lv_color_hex(0x8e2a2a), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(stop, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(stop, emu_back_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_center(lv_label_create(stop));
+    lv_label_set_text(lv_obj_get_child(stop, 0), T(T_STOP));
+
+    if (s_wr_timer == NULL) s_wr_timer = lv_timer_create(emu_tick, 150, NULL);
+}
+
+static void emu_cb(lv_event_t *e) { (void)e; build_emulate(); }
+
 static void build_read(void)
 {
     set_wake(true);          /* the Read tab keeps the screen on */
@@ -383,8 +486,24 @@ static void build_read(void)
     }
 
     /* A tag is in hand: identify it, and show its memory where we could read it. */
+    s_ctx_saved = false;
+    /* The card facts and the hex scroll ABOVE a pinned action bar: landscape is
+     * short, and with the bar as just another scrolling child, Guardar /
+     * Escribir / Emular sat off the bottom edge until you scrolled -- actions
+     * you cannot see are actions you do not know you have. The scroller grows to
+     * fill; the bar keeps its height and stays put at the foot. */
+    lv_obj_t *scroll = lv_obj_create(s_body);
+    lv_obj_set_width(scroll, LV_PCT(100));
+    lv_obj_set_flex_grow(scroll, 1);
+    lv_obj_set_style_bg_opa(scroll, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(scroll, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(scroll, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(scroll, 10, LV_PART_MAIN);
+    lv_obj_set_flex_flow(scroll, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(scroll, LV_DIR_VER);
+
     char buf[64];
-    lv_obj_t *info = card(s_body);
+    lv_obj_t *info = card(scroll);
     kv_row(info, T(T_TYPE), type_name(s_tag.type));
     kv_row(info, T(T_TECH), kind_name(s_tag.kind));
     uid_hex(s_tag.uid, s_tag.uid_len, buf, sizeof buf);
@@ -400,7 +519,7 @@ static void build_read(void)
 
     /* The dump, or an honest line about why there is none. */
     if (s_dump_len) {
-        lv_obj_t *hexc = card(s_body);
+        lv_obj_t *hexc = card(scroll);
         lv_obj_t *hx = lv_label_create(hexc);
         lv_obj_set_style_text_font(hx, &aether_font_16, LV_PART_MAIN);
         lv_obj_set_style_text_color(hx, lv_color_hex(0x8b949e), LV_PART_MAIN);
@@ -415,7 +534,7 @@ static void build_read(void)
         }
         lv_label_set_text(hx, hexbuf);
     } else {
-        lv_obj_t *note = lv_label_create(s_body);
+        lv_obj_t *note = lv_label_create(scroll);
         lv_label_set_text(note, s_tag.type == BOARD_NFC_T_CLASSIC
                                     ? T(T_CLASSIC_NOTE) : T(T_NO_DUMP));
         lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
@@ -459,6 +578,18 @@ static void build_read(void)
         lv_obj_add_event_cb(wb, write_cb, LV_EVENT_CLICKED, NULL);
         lv_obj_center(lv_label_create(wb));
         lv_label_set_text(lv_obj_get_child(wb, 0), T(T_WRITE));
+    }
+
+    /* Emular, for NFC-A cards -- the device answers a reader with this UID. */
+    if (s_tag.kind == BOARD_NFC_A) {
+        lv_obj_t *eb = lv_button_create(bar);
+        lv_obj_set_height(eb, OS_CHIP_H);
+        lv_obj_set_style_pad_hor(eb, 18, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(eb, lv_color_hex(0x21262d), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(eb, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(eb, emu_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_center(lv_label_create(eb));
+        lv_label_set_text(lv_obj_get_child(eb, 0), T(T_EMULATE));
     }
 
     lv_obj_t *more = lv_label_create(bar);
@@ -507,6 +638,68 @@ static void del_cb(lv_event_t *e)
 /* The delete button's user-data is the row's file name, copied into a single
  * slot when the swipe opens -- only one row is ever open (os_swipe holds that
  * invariant), so one slot is enough. */
+/* Load a saved .anfc into s_tag/s_dump, so the write and emulate paths -- which
+ * both act on those -- work from a stored card just as from a freshly read one. */
+static bool load_saved(const char *name)
+{
+    char path[128];
+    snprintf(path, sizeof path, "%s/%.100s", NFC_DIR, name);
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    card_hdr_t h = {0};
+    if (fread(&h, sizeof h, 1, f) != 1 || memcmp(h.magic, "ANFC", 4) != 0) {
+        fclose(f);
+        return false;
+    }
+    memset(&s_tag, 0, sizeof s_tag);
+    s_tag.kind = (board_nfc_kind_t)h.kind;
+    s_tag.type = (board_nfc_type_t)h.type;
+    s_tag.uid_len = h.uid_len;
+    memcpy(s_tag.uid, h.uid, sizeof s_tag.uid);
+    s_tag.atqa = h.atqa;
+    s_tag.sak = h.sak;
+    s_tag.writable = (s_tag.type == BOARD_NFC_T_ULTRALIGHT ||
+                      s_tag.type == BOARD_NFC_T_ISO15693 ||
+                      s_tag.type == BOARD_NFC_T_ST25TB);
+    s_dump_len = h.dump_len < sizeof s_dump ? h.dump_len : sizeof s_dump;
+    if (s_dump_len) { if (fread(s_dump, 1, s_dump_len, f) != s_dump_len) s_dump_len = 0; }
+    fclose(f);
+    s_have_tag = true;
+    return true;
+}
+
+/* A saved row's own Escribir / Emular: load THAT card into s_tag/s_dump, then
+ * hand off to the very screens the read result uses. s_ctx_saved makes their
+ * Volver come back to this list rather than to Read. */
+static void row_write_cb(lv_event_t *e)
+{
+    const char *name = (const char *)lv_event_get_user_data(e);
+    if (name && load_saved(name)) { s_ctx_saved = true; build_write(); }
+}
+
+static void row_emu_cb(lv_event_t *e)
+{
+    const char *name = (const char *)lv_event_get_user_data(e);
+    if (name && load_saved(name)) { s_ctx_saved = true; build_emulate(); }
+}
+
+/* A compact action button for a saved row -- 40 dp, not the 64 dp chip the
+ * result screen uses: a list stacks these, so they have to be small. */
+static void row_action(lv_obj_t *row, const char *text, uint32_t rgb,
+                       lv_event_cb_t cb, void *user)
+{
+    lv_obj_t *b = lv_button_create(row);
+    lv_obj_set_height(b, 40);
+    lv_obj_set_style_pad_hor(b, 14, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(rgb), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
+    lv_obj_t *l = lv_label_create(b);
+    lv_obj_center(l);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, &aether_font_16, LV_PART_MAIN);
+}
+
 static void arm_delete(lv_event_t *e)
 {
     const char *name = (const char *)lv_event_get_user_data(e);
@@ -615,6 +808,18 @@ static void build_saved(void)
         lv_label_set_text(sub, type_name((board_nfc_type_t)h.type));
         lv_obj_set_style_text_color(sub, lv_color_hex(0x8b949e), LV_PART_MAIN);
         lv_obj_set_style_text_font(sub, &aether_font_16, LV_PART_MAIN);
+
+        /* Escribir and/or Emular, right on the row, per what the type supports:
+         * user memory can be written (T2T / NFC-V / ST25TB), and an NFC-A card
+         * can be emulated. A row may show both, one, or -- a Classic in Phase 1,
+         * which is NFC-A but has no writable dump yet -- only Emular. */
+        bool writable = (h.type == BOARD_NFC_T_ULTRALIGHT ||
+                         h.type == BOARD_NFC_T_ISO15693 ||
+                         h.type == BOARD_NFC_T_ST25TB) && h.dump_len > 0;
+        if (writable)
+            row_action(front, T(T_WRITE), 0x2f6fd8, row_write_cb, names[i]);
+        if (h.kind == BOARD_NFC_A)
+            row_action(front, T(T_EMULATE), 0x2f9e44, row_emu_cb, names[i]);
     }
 }
 

@@ -664,8 +664,8 @@ static void start_shell(void)
 
     app_remoteid_register();
     app_ble_register();
-    app_nfc_register();
     app_wifi_register();
+    app_nfc_register();
     app_settings_register();
     /* Last, as on the board: the home grid's order for anything not in the
      * fixed list is registration order. */
