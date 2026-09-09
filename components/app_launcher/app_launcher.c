@@ -112,6 +112,15 @@ static void order_save(void)
     nvs_close(h);
 }
 
+/* Where an app sits in registration order (the shipped grouping in app_main.c).
+ * -1 for the launcher/unknown, which never happens for a registered app. */
+static int reg_index(const os_app_t *a)
+{
+    for (int i = 0; i < os_app_count(); i++)
+        if (os_app_at(i) == a) return i;
+    return -1;
+}
+
 /* Build s_order: stored arrangement first, then anything new, then never the
  * launcher itself — it is Home, not a tile on it. */
 static void order_load(void)
@@ -137,12 +146,28 @@ static void order_load(void)
         }
     }
 
+    /* NEW APPS SLOT INTO THEIR SHIPPED NEIGHBOURHOOD, not the end. A device
+     * whose stored order predates an app (NFC ships between Wi-Fi and Settings,
+     * but a saved arrangement from before it existed has neither) would append
+     * the newcomer after everything, so NFC trailed Settings however the grid
+     * was grouped. Insert each unseen app just after the last already-placed one
+     * that precedes it in registration order -- Wi-Fi here -- so it lands where
+     * the shipped grouping meant it to, while a user's own moves are untouched. */
     for (int i = 0; i < os_app_count() && s_order_n < ORDER_MAX; i++) {
         const os_app_t *a = os_app_at(i);
         if (strcmp(a->id, "launcher") == 0) continue;
         bool seen = false;
         for (int k = 0; k < s_order_n; k++) if (s_order[k] == a) { seen = true; break; }
-        if (!seen) s_order[s_order_n++] = a;
+        if (seen) continue;
+
+        int pos = s_order_n;                 /* nothing precedes it: the end */
+        for (int k = 0; k < s_order_n; k++) {
+            const int ri = reg_index(s_order[k]);
+            if (ri >= 0 && ri < i) pos = k + 1;
+        }
+        for (int k = s_order_n; k > pos; k--) s_order[k] = s_order[k - 1];
+        s_order[pos] = a;
+        s_order_n++;
     }
 
     /* HIDDEN, NOT DIMMED. A keyboard-gated app whose accessory is absent is
@@ -153,7 +178,7 @@ static void order_load(void)
      * returns the icon to where the user left it. */
     int w = 0;
     for (int i = 0; i < s_order_n; i++) {
-        if (s_order[i]->needs_keyboard && !board_keyboard_attached()) continue;
+        if (s_order[i]->needs_keyboard && !board_keyboard_present()) continue;
         s_order[w++] = s_order[i];
     }
     s_order_n = w;

@@ -431,6 +431,17 @@ bool board_keyboard_attached(void);
  * the key matrix has answered. */
 bool board_keyboard_probe(void);
 
+/* PRESENCE FOR GATING -- stable while typing, unlike board_keyboard_attached().
+ * The attach GPIO doubles as the TCA8418's active-low interrupt, so once the
+ * matrix is running a pending key pulls it down and a raw read says "gone" for
+ * as long as the key is unread. Anything that shows or hides a keyboard-gated
+ * app (the Home grid, the app-open guard) must not flicker on a keystroke, so
+ * it asks this instead: once the chip has answered it stays present until it is
+ * actually torn down, no matter what the interrupt line is doing this instant.
+ * A first hot plug-in is still noticed -- board_keyboard_probe() on the once-a-
+ * second gate brings the chip up and rebuilds Home. */
+bool board_keyboard_present(void);
+
 /* The keyboard's own backlight, 0..100. It is a PWM on the SY7200A's enable
  * pin, not an on/off line, so this is a real brightness and not a switch.
  * Setting it is a no-op with nothing attached. */

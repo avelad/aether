@@ -457,6 +457,7 @@ static int s_kbd_bl = 0;
 
 bool board_keyboard_attached(void) { return kbd_here(); }
 bool board_keyboard_probe(void)    { return kbd_here(); }
+bool board_keyboard_present(void)  { return kbd_here(); }
 
 esp_err_t board_set_keyboard_backlight(uint8_t percent)
 {

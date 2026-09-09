@@ -236,7 +236,7 @@ void os_app_open(const char *id)
     if (next->needs_sd && !board_sd_mounted()) return;
     if (next->needs_gps && !svc_gnss_enabled()) return;
     if (next->needs_radio && !os_radio_any(next->needs_radio)) return;
-    if (next->needs_keyboard && !board_keyboard_attached()) return;
+    if (next->needs_keyboard && !board_keyboard_present()) return;
 
     clear_stack();
     s_current = next;

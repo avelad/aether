@@ -522,6 +522,20 @@ extern "C" bool board_keyboard_probe(void)
 #endif
 }
 
+extern "C" bool board_keyboard_present(void)
+{
+#if BOARD_IS_BASE
+    /* The cached ready flag, NOT the interrupt GPIO: IsTca8418Ready() is set
+     * when the matrix answers and cleared only when the chip is torn down, so a
+     * key event pulling INT low does not make it flip. board_keyboard_attached()
+     * is the right question for "did something just appear?" (see probe()); this
+     * is the right one for "is it here right now?" while keys are flying. */
+    return Driver::GetInstance().IsTca8418Ready();
+#else
+    return false;
+#endif
+}
+
 extern "C" esp_err_t board_set_keyboard_backlight(uint8_t percent)
 {
 #if BOARD_IS_BASE
