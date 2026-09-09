@@ -2,8 +2,10 @@
   "T_AGAIN": "Leggi un'altra",
   "T_ATQA": "ATQA / SAK",
   "T_BYTES": "%d byte",
+  "T_CANCEL": "Annulla",
   "T_CLASSIC_NOTE": "MIFARE Classic — leggere i dati richiede una chiave (in una fase successiva)",
   "T_DELETE": "Elimina",
+  "T_DONE": "Fatto",
   "T_EMPTY": "Ancora nessuna tessera salvata",
   "T_EMPTY_HINT": "Leggi una tessera e premi Salva; resta sulla microSD.",
   "T_FOUND": "Tessera trovata",
@@ -27,5 +29,11 @@
   "T_T_ULTRALIGHT": "MIFARE Ultralight / NTAG",
   "T_T_UNKNOWN": "Unknown",
   "T_UID": "UID",
-  "T_WAVE_NEXT": "Avvicina la prossima per leggerla"
+  "T_WAVE_NEXT": "Avvicina la prossima per leggerla",
+  "T_WRITE": "Scrivi",
+  "T_WRITE_DONE": "Scritta",
+  "T_WRITE_ERR": "Impossibile scrivere la tessera",
+  "T_WRITE_HOLD": "Avvicina una tessera vuota dello stesso tipo",
+  "T_WRITE_MISMATCH": "Tessera di tipo errato — serve lo stesso tipo",
+  "T_WRITING": "Scrittura… %d%%"
 }

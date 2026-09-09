@@ -2,8 +2,10 @@
   "T_AGAIN": "Read another",
   "T_ATQA": "ATQA / SAK",
   "T_BYTES": "%d bytes",
+  "T_CANCEL": "Cancel",
   "T_CLASSIC_NOTE": "MIFARE Classic — reading its data needs a key (coming in a later phase)",
   "T_DELETE": "Delete",
+  "T_DONE": "Done",
   "T_EMPTY": "No saved cards yet",
   "T_EMPTY_HINT": "Read a card and press Save; it is kept on the microSD.",
   "T_FOUND": "Card found",
@@ -27,5 +29,11 @@
   "T_T_ULTRALIGHT": "MIFARE Ultralight / NTAG",
   "T_T_UNKNOWN": "Unknown",
   "T_UID": "UID",
-  "T_WAVE_NEXT": "Wave the next card to read it"
+  "T_WAVE_NEXT": "Wave the next card to read it",
+  "T_WRITE": "Write",
+  "T_WRITE_DONE": "Written",
+  "T_WRITE_ERR": "Could not write the card",
+  "T_WRITE_HOLD": "Hold a blank card of the same type to the back",
+  "T_WRITE_MISMATCH": "That card is the wrong type — needs the same type",
+  "T_WRITING": "Writing… %d%%"
 }

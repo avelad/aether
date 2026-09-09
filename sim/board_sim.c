@@ -580,6 +580,27 @@ size_t board_nfc_read_dump(uint8_t *buf, size_t cap)
 
 void board_nfc_stop(void) { s_nfc_field = false; }
 
+/* Write: on the Mac there is no tag to write to. It reports "waiting" so the
+ * write screen can be looked at, and never completes -- the same honesty as the
+ * reader stub. AETHER_NFC_WRITE_OK=1 makes it report DONE after a moment, to
+ * screenshot the success state. */
+static int s_wr_ticks;
+bool board_nfc_write_start(board_nfc_type_t type, const uint8_t *data, size_t len)
+{
+    (void)type; (void)data; (void)len;
+    if (!kbd_here()) return false;
+    s_wr_ticks = 0;
+    return true;
+}
+board_nfc_wr_state_t board_nfc_write_status(int *pct)
+{
+    s_wr_ticks++;
+    const char *ok = getenv("AETHER_NFC_WRITE_OK");
+    if (ok && *ok && *ok != '0' && s_wr_ticks > 20) { if (pct) *pct = 100; return BOARD_NFC_WR_DONE; }
+    if (pct) *pct = 0;
+    return BOARD_NFC_WR_WAIT;
+}
+
 /* --- sensors: still, and level ---------------------------------------- */
 bool board_read_mag(float *x, float *y, float *z)
 {

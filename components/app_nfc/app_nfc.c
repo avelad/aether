@@ -51,6 +51,9 @@ static lv_timer_t *s_poll;
 static bool        s_field;         /* the reader field is on */
 static bool        s_wake;          /* the screen is held while it is */
 static lv_obj_t   *s_save_btn;      /* confirms in place on save          */
+static lv_timer_t *s_wr_timer;      /* polls the board's write progress    */
+static lv_obj_t   *s_wr_lbl;
+static lv_obj_t   *s_wr_bar;
 
 /* THE SCREEN STAYS ON THROUGHOUT THE READ TAB, like the Recorder while
  * recording: a reader that goes dark ten seconds after you open it, before you
@@ -160,7 +163,11 @@ static void store_save(void)
 static void clear_body(void)
 {
     os_swipe_close_open();
+    /* A write screen's timer references labels in the body; stop it before the
+     * body is wiped, so it never ticks against freed objects. */
+    if (s_wr_timer) { lv_timer_delete(s_wr_timer); s_wr_timer = NULL; }
     s_save_btn = NULL;
+    s_wr_lbl = s_wr_bar = NULL;
     lv_obj_clean(s_body);
 }
 
@@ -221,6 +228,123 @@ static void save_cb(lv_event_t *e)
         if (l) lv_label_set_text(l, T(T_SAVED_OK));
     }
 }
+
+/* ---- WRITE -------------------------------------------------------------- */
+
+static void wr_stop(void)
+{
+    if (s_wr_timer) { lv_timer_delete(s_wr_timer); s_wr_timer = NULL; }
+    board_nfc_stop();
+    s_field = false;   /* the write task owned the chip, not the read field */
+    s_wr_lbl = s_wr_bar = NULL;
+}
+
+static void wr_back_cb(lv_event_t *e)
+{
+    (void)e;
+    wr_stop();
+    build_read();      /* back to the card that was read (s_have_tag holds) */
+}
+
+static void wr_tick(lv_timer_t *t)
+{
+    (void)t;
+    int pct = 0;
+    const board_nfc_wr_state_t st = board_nfc_write_status(&pct);
+    if (s_wr_lbl == NULL) return;
+
+    char buf[48];
+    switch (st) {
+    case BOARD_NFC_WR_WAIT:
+        lv_label_set_text(s_wr_lbl, T(T_WRITE_HOLD));
+        break;
+    case BOARD_NFC_WR_MISMATCH:
+        lv_label_set_text(s_wr_lbl, T(T_WRITE_MISMATCH));
+        lv_obj_set_style_text_color(s_wr_lbl, lv_color_hex(0xf0b429), LV_PART_MAIN);
+        break;
+    case BOARD_NFC_WR_WRITING:
+        snprintf(buf, sizeof buf, T(T_WRITING), pct);
+        lv_label_set_text(s_wr_lbl, buf);
+        if (s_wr_bar) lv_obj_set_width(s_wr_bar, LV_PCT(pct));
+        break;
+    case BOARD_NFC_WR_DONE:
+        lv_label_set_text(s_wr_lbl, T(T_WRITE_DONE));
+        lv_obj_set_style_text_color(s_wr_lbl, lv_color_hex(0x2f9e44), LV_PART_MAIN);
+        if (s_wr_bar) lv_obj_set_width(s_wr_bar, LV_PCT(100));
+        if (s_wr_timer) { lv_timer_delete(s_wr_timer); s_wr_timer = NULL; }
+        os_haptic_click();
+        break;
+    case BOARD_NFC_WR_ERROR:
+        lv_label_set_text(s_wr_lbl, T(T_WRITE_ERR));
+        lv_obj_set_style_text_color(s_wr_lbl, lv_color_hex(0xff9d9d), LV_PART_MAIN);
+        if (s_wr_timer) { lv_timer_delete(s_wr_timer); s_wr_timer = NULL; }
+        break;
+    default: break;
+    }
+}
+
+/* Writes whatever is currently in s_tag/s_dump -- the read result, or a saved
+ * card loaded into them. */
+static void build_write(void)
+{
+    set_wake(true);
+    field_off();             /* the read field must let go before the writer */
+    clear_body();
+
+    if (!board_nfc_write_start(s_tag.type, s_dump, s_dump_len)) {
+        wr_back_cb(NULL);
+        return;
+    }
+
+    lv_obj_t *wrap = lv_obj_create(s_body);
+    lv_obj_set_size(wrap, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_opa(wrap, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(wrap, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(wrap, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(wrap, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(wrap, 12, LV_PART_MAIN);
+    lv_obj_remove_flag(wrap, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *ic = lv_label_create(wrap);
+    lv_label_set_text(ic, AETHER_SYM_NFC);
+    lv_obj_set_style_text_font(ic, &aether_icons_40, LV_PART_MAIN);
+    lv_obj_set_style_text_color(ic, lv_color_hex(0xf0b429), LV_PART_MAIN);
+
+    s_wr_lbl = lv_label_create(wrap);
+    lv_label_set_text(s_wr_lbl, T(T_WRITE_HOLD));
+    lv_label_set_long_mode(s_wr_lbl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(s_wr_lbl, LV_PCT(80));
+    lv_obj_set_style_text_align(s_wr_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+
+    lv_obj_t *track = lv_obj_create(wrap);
+    lv_obj_remove_style_all(track);
+    lv_obj_set_size(track, LV_PCT(60), 8);
+    lv_obj_set_style_radius(track, 4, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(track, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(track, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_remove_flag(track, LV_OBJ_FLAG_SCROLLABLE);
+    s_wr_bar = lv_obj_create(track);
+    lv_obj_remove_style_all(s_wr_bar);
+    lv_obj_set_height(s_wr_bar, LV_PCT(100));
+    lv_obj_set_width(s_wr_bar, LV_PCT(0));
+    lv_obj_set_style_radius(s_wr_bar, 4, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_wr_bar, lv_color_hex(0x2f6fd8), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_wr_bar, LV_OPA_COVER, LV_PART_MAIN);
+
+    lv_obj_t *back = lv_button_create(wrap);
+    lv_obj_set_height(back, OS_CHIP_H);
+    lv_obj_set_style_pad_hor(back, 22, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(back, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(back, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(back, wr_back_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_center(lv_label_create(back));
+    lv_label_set_text(lv_obj_get_child(back, 0), T(T_DONE));
+
+    if (s_wr_timer == NULL) s_wr_timer = lv_timer_create(wr_tick, 100, NULL);
+}
+
+static void write_cb(lv_event_t *e) { (void)e; build_write(); }
 
 static void build_read(void)
 {
@@ -323,6 +447,19 @@ static void build_read(void)
     lv_obj_add_event_cb(s_save_btn, save_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_center(lv_label_create(s_save_btn));
     lv_label_set_text(lv_obj_get_child(s_save_btn, 0), T(T_SAVE));
+
+    /* Escribir, only where the type can be written and there is a dump to
+     * write. Emular joins it here in the next phase. */
+    if (s_tag.writable && s_dump_len > 0) {
+        lv_obj_t *wb = lv_button_create(bar);
+        lv_obj_set_height(wb, OS_CHIP_H);
+        lv_obj_set_style_pad_hor(wb, 18, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(wb, lv_color_hex(0x21262d), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(wb, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(wb, write_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_center(lv_label_create(wb));
+        lv_label_set_text(lv_obj_get_child(wb, 0), T(T_WRITE));
+    }
 
     lv_obj_t *more = lv_label_create(bar);
     lv_label_set_text(more, T(T_WAVE_NEXT));
@@ -511,6 +648,7 @@ static void to_saved(lv_event_t *e)
     s_mode = MODE_SAVED;
     seg_paint();
     field_off();
+    board_nfc_stop();        /* a write in flight lets go when you leave Read */
     build_saved();
 }
 
@@ -571,11 +709,14 @@ static void on_create(lv_obj_t *root)
 static void on_destroy(void)
 {
     if (s_poll) { lv_timer_delete(s_poll); s_poll = NULL; }
+    if (s_wr_timer) { lv_timer_delete(s_wr_timer); s_wr_timer = NULL; }
     field_off();
+    board_nfc_stop();        /* in case a write was in flight */
     set_wake(false);
     os_swipe_close_open();
     s_root = s_body = NULL;
     s_seg_read = s_seg_saved = NULL;
+    s_wr_lbl = s_wr_bar = NULL;
 }
 
 static const char *nfc_name(void) { return T(T_NAME); }

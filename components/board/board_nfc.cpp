@@ -270,6 +270,144 @@ static void nfc_task(void *arg)
     vTaskDelete(NULL);
 }
 
+/* --- writing ------------------------------------------------------------- */
+
+static uint8_t  s_wr_data[DUMP_MAX];
+static size_t   s_wr_len;
+static board_nfc_type_t s_wr_type;
+static volatile board_nfc_wr_state_t s_wr_state;
+static volatile int      s_wr_pct;
+
+/* Write the user memory of `s_wr_data` to the activated tag `dev`. Returns
+ * BOARD_NFC_WR_DONE or _ERROR. The UID and the read-only lead pages are never
+ * written: an ordinary card's UID is fixed, and T2T pages 0-3 are the UID, the
+ * lock bytes and the capability container. */
+static board_nfc_wr_state_t do_write(const rfalNfcDevice *dev)
+{
+    if (type_of(dev) != s_wr_type) return BOARD_NFC_WR_MISMATCH;
+
+    switch (dev->type) {
+    case RFAL_NFC_LISTEN_TYPE_NFCA: {              /* T2T: 4-byte pages */
+        const uint8_t first = 4;                   /* user memory starts here */
+        const size_t pages = s_wr_len / 4;
+        if (pages <= first) return BOARD_NFC_WR_ERROR;
+        for (size_t p = first; p < pages; p++) {
+            if (rfalT2TPollerWrite((uint8_t)p, s_wr_data + p * 4) != RFAL_ERR_NONE)
+                return BOARD_NFC_WR_ERROR;
+            s_wr_pct = (int)((p - first + 1) * 100 / (pages - first));
+        }
+        return BOARD_NFC_WR_DONE;
+    }
+    case RFAL_NFC_LISTEN_TYPE_NFCV: {               /* 4-byte blocks */
+        const size_t blocks = s_wr_len / 4;
+        for (size_t b = 0; b < blocks && b < 256; b++) {
+            if (rfalNfcvPollerWriteSingleBlock(0x20, dev->nfcid, (uint8_t)b,
+                                               s_wr_data + b * 4, 4) != RFAL_ERR_NONE)
+                return BOARD_NFC_WR_ERROR;
+            s_wr_pct = (int)((b + 1) * 100 / blocks);
+        }
+        return BOARD_NFC_WR_DONE;
+    }
+    case RFAL_NFC_LISTEN_TYPE_ST25TB: {             /* 4-byte blocks */
+        const size_t blocks = s_wr_len / 4;
+        for (size_t b = 0; b < blocks && b < 64; b++) {
+            rfalSt25tbBlock blk;
+            memcpy(blk, s_wr_data + b * 4, sizeof blk);
+            if (rfalSt25tbPollerWriteBlock((uint8_t)b, &blk) != RFAL_ERR_NONE)
+                return BOARD_NFC_WR_ERROR;
+            s_wr_pct = (int)((b + 1) * 100 / blocks);
+        }
+        return BOARD_NFC_WR_DONE;
+    }
+    default:
+        return BOARD_NFC_WR_MISMATCH;
+    }
+}
+
+static void write_task(void *arg)
+{
+    (void)arg;
+    auto &d = Driver::GetInstance();
+    auto *chip = d.chip().st25r3916.get();
+
+    rfalNfcDiscoverParam p;
+    rfalNfcDefaultDiscParams(&p);
+    p.techs2Find = RFAL_NFC_POLL_TECH_A | RFAL_NFC_POLL_TECH_V | RFAL_NFC_POLL_TECH_ST25TB;
+    p.totalDuration = DISCOVERY_DURATION_MS;
+
+    if (rfalNfcDiscover(&p) != RFAL_ERR_NONE) {
+        s_wr_state = BOARD_NFC_WR_ERROR;
+        s_task = NULL;
+        vTaskDelete(NULL);
+        return;
+    }
+    s_wr_state = BOARD_NFC_WR_WAIT;
+
+    while (!s_stop && s_wr_state != BOARD_NFC_WR_DONE &&
+           s_wr_state != BOARD_NFC_WR_ERROR) {
+        chip->NfcWorker();
+        if (rfalNfcIsDevActivated(rfalNfcGetState())) {
+            rfalNfcDevice *dev = NULL;
+            if (rfalNfcGetActiveDevice(&dev) == RFAL_ERR_NONE && dev != NULL) {
+                if (type_of(dev) != s_wr_type) {
+                    /* Wrong card -- say so, drop it, keep waiting for the right
+                     * one rather than failing the whole write. */
+                    s_wr_state = BOARD_NFC_WR_MISMATCH;
+                    vTaskDelay(pdMS_TO_TICKS(ACTIVE_HOLD_MS));
+                    rfalNfcDeactivate(RFAL_NFC_DEACTIVATE_DISCOVERY);
+                } else {
+                    s_wr_state = BOARD_NFC_WR_WRITING;
+                    s_wr_state = do_write(dev);
+                }
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+
+    rfalNfcDeactivate(RFAL_NFC_DEACTIVATE_IDLE);
+    for (int i = 0; i < 20 && rfalNfcGetState() != RFAL_NFC_STATE_IDLE; i++) {
+        chip->NfcWorker();
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+    d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+    s_task = NULL;
+    vTaskDelete(NULL);
+}
+
+extern "C" bool board_nfc_write_start(board_nfc_type_t type, const uint8_t *data, size_t len)
+{
+    if (!nfc_chip_ready() || data == NULL || len == 0) return false;
+    if (type != BOARD_NFC_T_ULTRALIGHT && type != BOARD_NFC_T_ISO15693 &&
+        type != BOARD_NFC_T_ST25TB)
+        return false;
+    if (s_task != NULL) return false;               /* something else is on */
+
+    s_wr_len = len < sizeof s_wr_data ? len : sizeof s_wr_data;
+    memcpy(s_wr_data, data, s_wr_len);
+    s_wr_type = type;
+    s_wr_state = BOARD_NFC_WR_WAIT;
+    s_wr_pct = 0;
+    s_stop = false;
+
+    auto &d = Driver::GetInstance();
+    if (!d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kActive))
+        ESP_LOGW(TAG, "the NFC chip was already awake");
+
+    if (xTaskCreate(write_task, "board_nfc_wr", 4096, NULL, 5, &s_task) != pdPASS) {
+        s_task = NULL;
+        s_wr_state = BOARD_NFC_WR_ERROR;
+        d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+        return false;
+    }
+    return true;
+}
+
+extern "C" board_nfc_wr_state_t board_nfc_write_status(int *pct)
+{
+    if (pct) *pct = s_wr_pct;
+    return s_wr_state;
+}
+
 extern "C" bool board_nfc_read_start(void)
 {
     if (!nfc_chip_ready()) return false;
@@ -331,5 +469,9 @@ extern "C" bool   board_nfc_read_start(void) { return false; }
 extern "C" bool   board_nfc_poll(board_nfc_tag_t *o) { (void)o; return false; }
 extern "C" size_t board_nfc_read_dump(uint8_t *b, size_t c) { (void)b; (void)c; return 0; }
 extern "C" void   board_nfc_stop(void) {}
+extern "C" bool   board_nfc_write_start(board_nfc_type_t t, const uint8_t *d, size_t l)
+{ (void)t; (void)d; (void)l; return false; }
+extern "C" board_nfc_wr_state_t board_nfc_write_status(int *pct)
+{ if (pct) *pct = 0; return BOARD_NFC_WR_IDLE; }
 
 #endif

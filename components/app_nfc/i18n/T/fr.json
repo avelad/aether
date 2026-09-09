@@ -2,8 +2,10 @@
   "T_AGAIN": "Lire une autre",
   "T_ATQA": "ATQA / SAK",
   "T_BYTES": "%d octets",
+  "T_CANCEL": "Annuler",
   "T_CLASSIC_NOTE": "MIFARE Classic — lire ses données demande une clé (dans une phase ultérieure)",
   "T_DELETE": "Supprimer",
+  "T_DONE": "Terminé",
   "T_EMPTY": "Aucune carte enregistrée",
   "T_EMPTY_HINT": "Lis une carte et appuie sur Enregistrer ; elle est gardée sur la microSD.",
   "T_FOUND": "Carte trouvée",
@@ -27,5 +29,11 @@
   "T_T_ULTRALIGHT": "MIFARE Ultralight / NTAG",
   "T_T_UNKNOWN": "Unknown",
   "T_UID": "UID",
-  "T_WAVE_NEXT": "Approche la carte suivante pour la lire"
+  "T_WAVE_NEXT": "Approche la carte suivante pour la lire",
+  "T_WRITE": "Écrire",
+  "T_WRITE_DONE": "Écrite",
+  "T_WRITE_ERR": "Impossible d'écrire la carte",
+  "T_WRITE_HOLD": "Approche une carte vierge du même type",
+  "T_WRITE_MISMATCH": "Cette carte n'est pas du bon type — il faut le même type",
+  "T_WRITING": "Écriture… %d%%"
 }

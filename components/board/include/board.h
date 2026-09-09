@@ -363,6 +363,32 @@ size_t board_nfc_read_dump(uint8_t *buf, size_t cap);
 /* Drop the tag, stop the field, and put the chip back to sleep. */
 void board_nfc_stop(void);
 
+/* --- writing (Phase 2) ---------------------------------------------------
+ *
+ * WRITE IS READ IN REVERSE, and only for the types a Phase-1 dump could read:
+ * T2T (Ultralight/NTAG), NFC-V (ISO15693) and ST25TB. `data` is the user memory
+ * to write, the same bytes board_nfc_read_dump() hands back, and `type` says how
+ * to lay it out. The UID is NOT written -- it is fixed in silicon on ordinary
+ * cards -- so this writes the user-data blocks only.
+ *
+ * Like a read, it runs on the board's task: start it, then poll the status. It
+ * waits for a tag, checks the tag is the same type, writes, and reports. */
+typedef enum {
+    BOARD_NFC_WR_IDLE = 0,
+    BOARD_NFC_WR_WAIT,      /* field on, waiting for a tag                */
+    BOARD_NFC_WR_WRITING,   /* a compatible tag is in the field          */
+    BOARD_NFC_WR_DONE,
+    BOARD_NFC_WR_MISMATCH,  /* a tag arrived but of the wrong type       */
+    BOARD_NFC_WR_ERROR,
+} board_nfc_wr_state_t;
+
+/* Begin a write. Copies `data` (up to the dump maximum). False if there is no
+ * chip or `type` is not writable. */
+bool board_nfc_write_start(board_nfc_type_t type, const uint8_t *data, size_t len);
+
+/* Where the write has got to; `pct` (0..100) is filled when non-NULL. */
+board_nfc_wr_state_t board_nfc_write_status(int *pct);
+
 /* --- the keyboard accessory (base board only) ----------------------------
  *
  * A QWERTY matrix (TCA8418), a backlight (an SY7200A driven as PWM), three
