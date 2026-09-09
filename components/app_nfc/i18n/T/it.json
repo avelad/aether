@@ -26,5 +26,6 @@
   "T_T_ST25TB": "ST25TB",
   "T_T_ULTRALIGHT": "MIFARE Ultralight / NTAG",
   "T_T_UNKNOWN": "Unknown",
-  "T_UID": "UID"
+  "T_UID": "UID",
+  "T_WAVE_NEXT": "Avvicina la prossima per leggerla"
 }

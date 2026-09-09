@@ -50,6 +50,7 @@ static lv_obj_t   *s_body;          /* everything below the segmented control */
 static lv_timer_t *s_poll;
 static bool        s_field;         /* the reader field is on */
 static bool        s_wake;          /* the screen is held while it is */
+static lv_obj_t   *s_save_btn;      /* confirms in place on save          */
 
 /* THE SCREEN STAYS ON THROUGHOUT THE READ TAB, like the Recorder while
  * recording: a reader that goes dark ten seconds after you open it, before you
@@ -159,6 +160,7 @@ static void store_save(void)
 static void clear_body(void)
 {
     os_swipe_close_open();
+    s_save_btn = NULL;
     lv_obj_clean(s_body);
 }
 
@@ -210,18 +212,14 @@ static void save_cb(lv_event_t *e)
     (void)e;
     store_save();
     os_haptic_click();
-    /* Straight to the store, where the just-saved card is now the top row --
-     * the same "did it work" a person wants after pressing Save. */
-    s_mode = MODE_SAVED;
-    field_off();
-    build_saved();
-}
-
-static void again_cb(lv_event_t *e)
-{
-    (void)e;
-    s_have_tag = false;
-    build_read();
+    /* STAY ON READ. Bouncing to the Saved tab after every save would break the
+     * "wave one after another" flow the field-stays-on design is for. The
+     * button confirms in place and goes green; the next card rebuilds it. */
+    if (s_save_btn) {
+        lv_obj_set_style_bg_color(s_save_btn, lv_color_hex(0x2f9e44), LV_PART_MAIN);
+        lv_obj_t *l = lv_obj_get_child(s_save_btn, 0);
+        if (l) lv_label_set_text(l, T(T_SAVED_OK));
+    }
 }
 
 static void build_read(void)
@@ -302,39 +300,53 @@ static void build_read(void)
         lv_obj_set_style_pad_hor(note, 4, LV_PART_MAIN);
     }
 
-    /* Save, and read another. */
-    lv_obj_t *save = lv_button_create(s_body);
-    lv_obj_set_width(save, LV_PCT(100));
-    lv_obj_set_height(save, OS_ROW_MIN);
-    lv_obj_set_style_bg_color(save, lv_color_hex(0x2f6fd8), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(save, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(save, save_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_center(lv_label_create(save));
-    lv_label_set_text(lv_obj_get_child(save, 0), T(T_SAVE));
+    /* A COMPACT SAVE, AND A LINE THAT SAYS JUST WAVE THE NEXT ONE. There is no
+     * "read another" button any more: the field stays on and the screen
+     * replaces itself when a different card is presented, so a full-width
+     * 96 px button pair -- which filled the short landscape screen -- was both
+     * too big and no longer needed. The button sits inline with the hint. */
+    lv_obj_t *bar = lv_obj_create(s_body);
+    lv_obj_remove_style_all(bar);
+    lv_obj_set_width(bar, LV_PCT(100));
+    lv_obj_set_height(bar, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(bar, 12, LV_PART_MAIN);
+    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
 
-    lv_obj_t *again = lv_button_create(s_body);
-    lv_obj_set_width(again, LV_PCT(100));
-    lv_obj_set_height(again, OS_ROW_MIN);
-    lv_obj_set_style_bg_color(again, lv_color_hex(0x21262d), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(again, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(again, again_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_center(lv_label_create(again));
-    lv_label_set_text(lv_obj_get_child(again, 0), T(T_AGAIN));
+    s_save_btn = lv_button_create(bar);
+    lv_obj_set_height(s_save_btn, OS_CHIP_H);
+    lv_obj_set_style_pad_hor(s_save_btn, 22, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_save_btn, lv_color_hex(0x2f6fd8), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s_save_btn, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(s_save_btn, save_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_center(lv_label_create(s_save_btn));
+    lv_label_set_text(lv_obj_get_child(s_save_btn, 0), T(T_SAVE));
+
+    lv_obj_t *more = lv_label_create(bar);
+    lv_label_set_text(more, T(T_WAVE_NEXT));
+    lv_label_set_long_mode(more, LV_LABEL_LONG_WRAP);
+    lv_obj_set_flex_grow(more, 1);
+    lv_obj_set_style_text_color(more, lv_color_hex(0x8b949e), LV_PART_MAIN);
+    lv_obj_set_style_text_font(more, &aether_font_16, LV_PART_MAIN);
 }
 
 static void read_tick(lv_timer_t *t)
 {
     (void)t;
-    if (s_mode != MODE_READ || s_have_tag || !s_field) return;
+    /* KEEP POLLING, even with a card already shown: the field stays on and a
+     * different card replaces what is on screen, so reading one after another
+     * is just waving them past. board_nfc_poll() only returns true for a card
+     * that is actually new (the board dedupes a held card), so this does not
+     * churn while one sits on the reader. */
+    if (s_mode != MODE_READ || !s_field) return;
     board_nfc_tag_t tag;
     if (!board_nfc_poll(&tag)) return;
 
     s_tag = tag;
     s_have_tag = true;
     s_dump_len = tag.writable ? board_nfc_read_dump(s_dump, sizeof s_dump) : 0;
-    /* The field can go down now: the tag is captured, and leaving it energised
-     * only heats the antenna and keeps re-reading the same card. */
-    field_off();
     os_haptic_click();
     build_read();
 }

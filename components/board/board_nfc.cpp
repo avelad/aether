@@ -161,6 +161,22 @@ static size_t dump_of(const rfalNfcDevice *dev, uint8_t *buf, size_t cap)
     }
 }
 
+/* THE SAME CARD, HELD, IS NOT NEWS. The task re-activates a card every ~100 ms
+ * for as long as it sits on the reader; without this the app would rebuild its
+ * result screen ten times a second. Only a DIFFERENT card (or the same one
+ * re-presented after it left the field) counts as new. */
+static uint8_t         s_last_uid[10];
+static uint8_t         s_last_uid_len;
+static board_nfc_type_t s_last_type;
+static bool            s_have_last;
+
+static bool same_as_last(const board_nfc_tag_t *t)
+{
+    return s_have_last && s_last_type == t->type &&
+           s_last_uid_len == t->uid_len &&
+           memcmp(s_last_uid, t->uid, t->uid_len) == 0;
+}
+
 /* Capture the activated device into the shared result. Runs on the task. */
 static void capture(const rfalNfcDevice *dev)
 {
@@ -179,10 +195,17 @@ static void capture(const rfalNfcDevice *dev)
                   t.type == BOARD_NFC_T_ISO15693 ||
                   t.type == BOARD_NFC_T_ST25TB);
 
+    if (same_as_last(&t)) return;          /* held card, already reported */
+
     /* The dump while the card is still activated -- this is the only moment it
      * can be read, before the deactivate below. */
     uint8_t dump[DUMP_MAX];
     const size_t dlen = t.writable ? dump_of(dev, dump, sizeof dump) : 0;
+
+    memcpy(s_last_uid, t.uid, sizeof s_last_uid);
+    s_last_uid_len = t.uid_len;
+    s_last_type = t.type;
+    s_have_last = true;
 
     xSemaphoreTake(s_mutex, portMAX_DELAY);
     s_tag = t;
@@ -213,6 +236,8 @@ static void nfc_task(void *arg)
         return;
     }
 
+    s_have_last = false;
+    TickType_t last_seen = xTaskGetTickCount();
     while (!s_stop) {
         chip->NfcWorker();
 
@@ -220,11 +245,16 @@ static void nfc_task(void *arg)
             rfalNfcDevice *dev = NULL;
             if (rfalNfcGetActiveDevice(&dev) == RFAL_ERR_NONE && dev != NULL)
                 capture(dev);
+            last_seen = xTaskGetTickCount();
             /* Hold the card, then deactivate but STAY in discovery so the next
              * card is caught without re-arming. */
             vTaskDelay(pdMS_TO_TICKS(ACTIVE_HOLD_MS));
             if (rfalNfcDeactivate(RFAL_NFC_DEACTIVATE_DISCOVERY) != RFAL_ERR_NONE)
                 vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
+        } else if (s_have_last &&
+                   xTaskGetTickCount() - last_seen >= pdMS_TO_TICKS(800)) {
+            /* The card left the field -- so presenting it again is news. */
+            s_have_last = false;
         }
         vTaskDelay(pdMS_TO_TICKS(1));
     }
