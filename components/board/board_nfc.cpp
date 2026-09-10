@@ -679,20 +679,29 @@ static uint8_t mfc_unpack(const uint8_t *in, uint16_t bits, uint8_t *out,
     return n;
 }
 
-/* One transceive on the active card, lengths in bits. Returns RX bits or -1. */
+/* One transceive on the active card, lengths in bits. Returns RX bits or -1.
+ *
+ * The worker here MUST be rfalWorker(), the low-level RF one -- a manual
+ * rfalStartTransceive() is its state machine to advance, NOT the high-level
+ * rfalNfcWorker() the discovery loop uses. Driving the wrong one leaves the
+ * transceive BUSY for ever, and the first bench run did exactly that: it hung
+ * the task, starved the co-processor and froze the screen. The bound is the
+ * belt to that: even a wedged transceive returns here. */
 static int mfc_xcv(uint8_t *tx, uint16_t txbits, uint8_t *rx, uint16_t rxcapbits,
                    uint32_t flags)
 {
-    auto &d = Driver::GetInstance();
-    auto *chip = d.chip().st25r3916.get();
     uint16_t rcvd = 0;
     rfalTransceiveContext ctx;
     ctx.txBuf = tx;   ctx.txBufLen = txbits;
     ctx.rxBuf = rx;   ctx.rxBufLen = rxcapbits;   ctx.rxRcvdLen = &rcvd;
-    ctx.flags = flags;  ctx.fwt = 20000;   /* ~1.2 ms at 13.56 MHz; tunable */
+    ctx.flags = flags;  ctx.fwt = 20000;   /* ~1.2 ms at 13.56 MHz; the NRT fires */
     if (rfalStartTransceive(&ctx) != RFAL_ERR_NONE) return -1;
     ReturnCode e;
-    do { chip->NfcWorker(); e = rfalGetTransceiveStatus(); } while (e == RFAL_ERR_BUSY);
+    int guard = 0;
+    do {
+        rfalWorker();
+        e = rfalGetTransceiveStatus();
+    } while (e == RFAL_ERR_BUSY && ++guard < 20000);
     if (e != RFAL_ERR_NONE) return -1;
     return (int)rcvd;
 }
@@ -798,15 +807,13 @@ static bool mfc_read(crypto1_state_t *cs, uint8_t block, uint8_t out[16])
 /* The dictionary sweep. Returns the final state; the task does the cleanup. */
 static board_nfc_mfc_state_t mfc_run(void)
 {
-    auto &d = Driver::GetInstance();
-    auto *chip = d.chip().st25r3916.get();
     rfalNfcaPollerInitialize();
     rfalFieldOnAndStartGT();
 
     uint8_t uid[10], uidlen = 0, sak = 0;
     for (int tries = 0; !mfc_select(uid, &uidlen, &sak); tries++) {
         if (s_stop) return BOARD_NFC_MFC_ERROR;
-        chip->NfcWorker();
+        rfalWorker();
         vTaskDelay(pdMS_TO_TICKS(50));
         if (tries > 200) return BOARD_NFC_MFC_NOCARD;
     }
@@ -825,6 +832,12 @@ static board_nfc_mfc_state_t mfc_run(void)
         for (uint16_t ki = 0; ki < s_mfc_nkeys && !s_stop && !(gotA && gotB); ki++) {
             s_mfc_kidx = ki;
             const uint8_t *key = s_mfc_keys + (size_t)ki * 6;
+
+            /* A breath between keys: the auth and reselect below are tight RF
+             * spins, and a whole sweep of them back to back would starve the
+             * idle task's watchdog and the co-processor. One tick per key is
+             * invisible to the RF and keeps the rest of the system alive. */
+            vTaskDelay(1);
 
             for (int kt = 0; kt < 2 && !s_stop; kt++) {
                 const bool key_b = (kt == 1);
@@ -856,12 +869,11 @@ static void mfc_task(void *arg)
 {
     (void)arg;
     auto &d = Driver::GetInstance();
-    auto *chip = d.chip().st25r3916.get();
 
     s_mfc_state = mfc_run();
 
     rfalFieldOff();
-    for (int i = 0; i < 20; i++) { chip->NfcWorker(); vTaskDelay(pdMS_TO_TICKS(1)); }
+    for (int i = 0; i < 20; i++) { rfalWorker(); vTaskDelay(pdMS_TO_TICKS(1)); }
     d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
     s_task = NULL;
     vTaskDelete(NULL);
