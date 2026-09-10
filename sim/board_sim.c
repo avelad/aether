@@ -459,6 +459,16 @@ bool board_keyboard_attached(void) { return kbd_here(); }
 bool board_keyboard_probe(void)    { return kbd_here(); }
 bool board_keyboard_present(void)  { return kbd_here(); }
 
+/* MIFARE Classic dictionary read: no RF on the Mac, so it reports "no card"
+ * after a beat, the same honesty as the reader and writer stubs. */
+bool board_nfc_mfc_start(const uint8_t *keys, uint16_t nkeys)
+{ (void)keys; (void)nkeys; return false; }
+board_nfc_mfc_progress_t board_nfc_mfc_progress(void)
+{ board_nfc_mfc_progress_t p = {0}; p.state = BOARD_NFC_MFC_IDLE; p.sectors = 16; return p; }
+uint8_t board_nfc_mfc_result(uint8_t *dump, size_t cap, uint8_t *ka, uint8_t *kb,
+                             uint64_t *fa, uint64_t *fb)
+{ (void)dump; (void)cap; (void)ka; (void)kb; if (fa) *fa = 0; if (fb) *fb = 0; return 16; }
+
 esp_err_t board_set_keyboard_backlight(uint8_t percent)
 {
     if (!kbd_here()) return ESP_ERR_INVALID_STATE;

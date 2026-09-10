@@ -412,6 +412,51 @@ bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
 
 board_nfc_emu_state_t board_nfc_emulate_status(void);
 
+/* --- MIFARE Classic: software Crypto1 + a key dictionary (Phase 3) --------
+ *
+ * A Classic's data is enciphered under a per-sector key, and the ST25R3916 has
+ * no Crypto1, so this runs the cipher in software (components/crypto1) over the
+ * raw transceive and tries a dictionary of keys against each sector: whatever a
+ * key opens, it reads. Runs on the board's NFC task like the others; the app
+ * hands over the key list and polls progress, then pulls the result.
+ *
+ * WHAT IS PROVEN AND WHAT IS NOT: the cipher is host-proven; this RF transport
+ * -- the bit-level framing, the enciphered parity, the timing -- is bench work,
+ * and until a default-key card actually reads it is unverified. */
+typedef enum {
+    BOARD_NFC_MFC_IDLE = 0,
+    BOARD_NFC_MFC_WAIT,     /* field on, waiting for a card to be presented */
+    BOARD_NFC_MFC_RUNNING,  /* trying keys against the sectors             */
+    BOARD_NFC_MFC_DONE,
+    BOARD_NFC_MFC_NOCARD,   /* not a Classic, or it left mid-attack         */
+    BOARD_NFC_MFC_ERROR,
+} board_nfc_mfc_state_t;
+
+typedef struct {
+    board_nfc_mfc_state_t state;
+    uint8_t  sectors;       /* how many the card has (16 for 1K)           */
+    uint8_t  cur_sector;    /* the one being worked                        */
+    uint8_t  opened;        /* sectors opened so far                       */
+    uint16_t key_index;     /* dictionary position, for a progress bar     */
+    uint16_t key_count;     /* dictionary size                             */
+} board_nfc_mfc_progress_t;
+
+/* Start a dictionary read. `keys` is `nkeys` packed 6-byte keys; it is copied,
+ * so the caller may free it after. False if a task is already running or there
+ * is no chip. */
+bool board_nfc_mfc_start(const uint8_t *keys, uint16_t nkeys);
+
+board_nfc_mfc_progress_t board_nfc_mfc_progress(void);
+
+/* The result, valid once progress().state == DONE. `dump` receives
+ * sectors*64 bytes, blocks that were never read left as zero; `key_a`/`key_b`
+ * receive sectors*6 bytes, the key that opened each sector or zero; `found_a`/
+ * `found_b` are per-sector bitmaps of which opened. Any pointer may be NULL.
+ * Returns the sector count. */
+uint8_t board_nfc_mfc_result(uint8_t *dump, size_t dump_cap,
+                             uint8_t *key_a, uint8_t *key_b,
+                             uint64_t *found_a, uint64_t *found_b);
+
 /* --- the keyboard accessory (base board only) ----------------------------
  *
  * A QWERTY matrix (TCA8418), a backlight (an SY7200A driven as PWM), three
