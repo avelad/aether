@@ -814,9 +814,26 @@ static void apply_key(board_key_t key, char ch)
     case BOARD_KEY_DOWN:      lv_textarea_cursor_down(ta); break;
     case BOARD_KEY_ENTER:
         /* The same split the drawn keyboard's bottom-right key makes: a
-         * newline where one is allowed, and "done" where it is not. */
-        if (s_multiline) lv_textarea_add_char(ta, '\n');
-        else             lv_obj_send_event(ta, LV_EVENT_READY, NULL);
+         * newline where one is allowed, and "done" where it is not.
+         *
+         * ASK THE FIELD, not `s_multiline`. That global is only written when a
+         * focus event reaches one of the handlers below -- and the field the
+         * physical keyboard types into very often never sent one: adding the
+         * first object to an empty group makes LVGL focus it there and then,
+         * before the handler is even attached, so opening a note put the
+         * cursor in the editor with the OS still believing the last
+         * single-line field it saw was current. Letters went in (they only
+         * need the focused object); Enter took the "done" branch and did
+         * nothing visible. Reading `one_line` off the field cannot go stale. */
+        if (!lv_textarea_get_one_line(ta)) {
+            lv_textarea_add_char(ta, '\n');
+        } else {
+            /* "Done" is what the drawn keyboard's OK key means, so it has to
+             * do the same thing here -- the keyboard goes away -- as well as
+             * telling the app, which is how a compose field sends. */
+            lv_obj_send_event(ta, LV_EVENT_READY, NULL);
+            show_kb(false);
+        }
         break;
     case BOARD_KEY_ESC:
         lv_obj_send_event(ta, LV_EVENT_DEFOCUSED, NULL);

@@ -719,6 +719,12 @@ static void thread_create(lv_obj_t *root)
     lv_textarea_set_placeholder_text(s_compose, M(M_COMPOSE));
     lv_textarea_set_max_length(s_compose, MESH_TEXT_MAX - 1);
     os_input_bind(s_compose);
+    /* ENTER SENDS. The compose field is single-line, so the accessory
+     * keyboard's Enter can only ever mean "done with this message" -- and
+     * without this it meant nothing at all: os_input raises LV_EVENT_READY and
+     * nobody was listening, so typing a message and pressing Enter looked like
+     * a dead key. The Send button is still there for the drawn keyboard. */
+    lv_obj_add_event_cb(s_compose, send_cb, LV_EVENT_READY, NULL);
 
     lv_obj_t *sb = lv_button_create(bar);
     lv_obj_set_height(sb, OS_CHIP_H);

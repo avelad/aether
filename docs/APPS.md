@@ -88,9 +88,14 @@ it does not.
 A plain-text editor over the microSD. Three traps were found by reading LVGL
 rather than assuming it:
 
-- ⚠️ **There is no Enter key.** `os_input` maps `LV_SYMBOL_OK` to *closing the
-  keyboard*, and no newline key exists in any of the six layouts. Every caller
-  before Notes was a single-line field, so nobody had noticed.
+- ⚠️ **The Enter key had to be built.** `os_input` mapped `LV_SYMBOL_OK` to
+  *closing the keyboard*, and no newline key existed in any of the six layouts,
+  because every caller before Notes was a single-line field. The bottom-right
+  key is now shared: a newline glyph over a multiline field, the tick over a
+  single-line one — and the accessory keyboard's Enter makes the same split by
+  asking the focused field for its `one_line` flag, never a remembered one. It
+  used to read a global written on focus, and the field an opening screen
+  auto-focuses sends no focus event: letters went in, Enter did nothing.
 - **Dragging already means scrolling.** LVGL selects text by dragging across it;
   on a long note, dragging is also how you scroll. Both cannot be the default,
   so selection is an explicit mode.
