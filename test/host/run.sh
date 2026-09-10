@@ -51,6 +51,15 @@ cc -std=c11 -Wall -Wextra -O1 \
    -o /tmp/aether_conv_test -lm
 /tmp/aether_conv_test
 
+# The MIFARE Classic cipher. The PRNG is pinned to its 16-bit period and the
+# three-pass auth is proven self-consistent for both reader and tag; the
+# filter's absolute output is the board's to prove against a real card.
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/crypto1/include \
+   test/host/test_crypto1.c components/crypto1/crypto1.c \
+   -o /tmp/aether_crypto1_test -lm
+/tmp/aether_crypto1_test
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/alarm_sched/include \
    test/host/test_alarm_sched.c components/alarm_sched/alarm_sched.c \
