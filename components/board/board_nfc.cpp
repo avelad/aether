@@ -34,6 +34,7 @@
 
 #include <string.h>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -621,12 +622,16 @@ static volatile uint8_t  s_mfc_opened;
 static volatile uint16_t s_mfc_kidx;
 static uint16_t s_mfc_kcnt;
 static uint8_t  s_mfc_sectors = MFC_SECTORS_1K;
-static uint8_t  s_mfc_dump[MFC_SECTORS_1K * 4 * 16];
+#define MFC_DUMP_SIZE (MFC_SECTORS_1K * 4 * 16)
+/* The dump and the key copy live in PSRAM, not the .bss: ~4 KB of internal RAM
+ * here was enough to starve the startup DMA-pool reservation and hang the boot.
+ * Allocated once, on the first attack, and kept. keyA/keyB stay static -- 192
+ * bytes is not worth a pointer. */
+static uint8_t *s_mfc_dump;
 static uint8_t  s_mfc_keyA[MFC_SECTORS_1K][6];
 static uint8_t  s_mfc_keyB[MFC_SECTORS_1K][6];
 static uint64_t s_mfc_foundA, s_mfc_foundB;
-static uint8_t  s_mfc_keybuf[MFC_MAXKEYS * 6];
-static uint8_t *s_mfc_keys;
+static uint8_t *s_mfc_keys;             /* PSRAM key copy, MFC_MAXKEYS*6 */
 static uint16_t s_mfc_nkeys;
 
 /* ISO 14443-A CRC (CRC_A): init 0x6363, reflected poly 0x8408. */
@@ -868,15 +873,24 @@ extern "C" bool board_nfc_mfc_start(const uint8_t *keys, uint16_t nkeys)
     if (s_task != NULL) return false;
     if (nkeys > MFC_MAXKEYS) nkeys = MFC_MAXKEYS;
 
-    memcpy(s_mfc_keybuf, keys, (size_t)nkeys * 6);
-    s_mfc_keys = s_mfc_keybuf;
+    /* Buffers in PSRAM, allocated once and kept -- see the note by the state. */
+    if (s_mfc_dump == NULL)
+        s_mfc_dump = (uint8_t *)heap_caps_malloc(MFC_DUMP_SIZE, MALLOC_CAP_SPIRAM);
+    if (s_mfc_keys == NULL)
+        s_mfc_keys = (uint8_t *)heap_caps_malloc(MFC_MAXKEYS * 6, MALLOC_CAP_SPIRAM);
+    if (s_mfc_dump == NULL || s_mfc_keys == NULL) {
+        ESP_LOGE(TAG, "MFC: out of PSRAM for the dump/keys");
+        return false;
+    }
+
+    memcpy(s_mfc_keys, keys, (size_t)nkeys * 6);
     s_mfc_nkeys = nkeys;
     s_mfc_kcnt = nkeys;
     s_mfc_sectors = MFC_SECTORS_1K;
     s_mfc_cur = s_mfc_opened = 0;
     s_mfc_kidx = 0;
     s_mfc_foundA = s_mfc_foundB = 0;
-    memset(s_mfc_dump, 0, sizeof s_mfc_dump);
+    memset(s_mfc_dump, 0, MFC_DUMP_SIZE);
     memset(s_mfc_keyA, 0, sizeof s_mfc_keyA);
     memset(s_mfc_keyB, 0, sizeof s_mfc_keyB);
     s_mfc_state = BOARD_NFC_MFC_WAIT;
@@ -912,7 +926,7 @@ extern "C" uint8_t board_nfc_mfc_result(uint8_t *dump, size_t dump_cap,
                                         uint64_t *found_a, uint64_t *found_b)
 {
     const size_t dn = (size_t)s_mfc_sectors * 64;
-    if (dump)  memcpy(dump, s_mfc_dump, dn < dump_cap ? dn : dump_cap);
+    if (dump && s_mfc_dump) memcpy(dump, s_mfc_dump, dn < dump_cap ? dn : dump_cap);
     if (key_a) memcpy(key_a, s_mfc_keyA, (size_t)s_mfc_sectors * 6);
     if (key_b) memcpy(key_b, s_mfc_keyB, (size_t)s_mfc_sectors * 6);
     if (found_a) *found_a = s_mfc_foundA;

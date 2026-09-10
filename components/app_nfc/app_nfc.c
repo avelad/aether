@@ -18,8 +18,24 @@
 
 #include <dirent.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+
+/* The Crypto1 read needs a few kilobytes of scratch (the dump, the key list,
+ * the hex the result draws). It lives in PSRAM, not the .bss: a few kilobytes
+ * of internal RAM was enough to starve the startup DMA-pool reservation and
+ * hang the board's boot. On the host there is no PSRAM, so plain malloc. */
+#ifdef ESP_PLATFORM
+#include "esp_heap_caps.h"
+static void *nfc_big_alloc(size_t n)
+{
+    void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+    return p ? p : malloc(n);
+}
+#else
+static void *nfc_big_alloc(size_t n) { return malloc(n); }
+#endif
 
 #include "aether_font.h"
 #include "aether_icons.h"
@@ -60,7 +76,8 @@ static bool        s_ctx_saved;   /* acting on a saved card, not a read one */
 static lv_timer_t *s_mfc_timer;    /* polls the board's dictionary progress */
 static lv_obj_t   *s_mfc_lbl;
 static lv_obj_t   *s_mfc_bar;
-static uint8_t     s_mfc_data[1024];               /* the decrypted dump      */
+#define MFC_DATA_SIZE 1024
+static uint8_t    *s_mfc_data;                     /* the decrypted dump (PSRAM) */
 static uint8_t     s_mfc_ka[16 * 6], s_mfc_kb[16 * 6];
 static uint64_t    s_mfc_fa, s_mfc_fb;             /* per-sector found bitmaps */
 static uint8_t     s_mfc_secs;
@@ -697,7 +714,8 @@ static uint16_t dict_load(uint8_t *buf, uint16_t cap)
     return n;
 }
 
-static uint8_t s_keybuf[512 * 6];
+#define MFC_KEYCAP 512
+static uint8_t *s_keybuf;               /* the dictionary handed to the board (PSRAM) */
 
 static void mfc_back_cb(lv_event_t *e)
 {
@@ -722,7 +740,9 @@ static void mfc_save_cb(lv_event_t *e)
 static void build_mfc_result(void)
 {
     clear_body();
-    s_mfc_secs = board_nfc_mfc_result(s_mfc_data, sizeof s_mfc_data,
+    if (s_mfc_data == NULL) s_mfc_data = nfc_big_alloc(MFC_DATA_SIZE);
+    if (s_mfc_data == NULL) { build_read(); return; }
+    s_mfc_secs = board_nfc_mfc_result(s_mfc_data, MFC_DATA_SIZE,
                                       s_mfc_ka, s_mfc_kb, &s_mfc_fa, &s_mfc_fb);
     const int opened = __builtin_popcountll(s_mfc_fa | s_mfc_fb);
 
@@ -756,26 +776,30 @@ static void build_mfc_result(void)
         lv_obj_set_style_text_color(hx, lv_color_hex(0x8b949e), LV_PART_MAIN);
         lv_obj_set_style_pad_all(hx, 8, LV_PART_MAIN);
         lv_obj_set_width(hx, LV_PCT(100));
-        static char hexbuf[4096];
-        size_t o = 0;
-        for (uint8_t s = 0; s < s_mfc_secs; s++) {
-            const bool open = ((s_mfc_fa | s_mfc_fb) >> s) & 1u;
-            if (!open) {
-                o += (size_t)snprintf(hexbuf + o, sizeof hexbuf - o,
-                                      "S%-2u  --\n", s);
-                continue;
+        /* Transient: the label copies the text, so the scratch is freed here. */
+        const size_t HEXCAP = 4096;
+        char *hexbuf = nfc_big_alloc(HEXCAP);
+        if (hexbuf) {
+            size_t o = 0;
+            for (uint8_t s = 0; s < s_mfc_secs; s++) {
+                const bool open = ((s_mfc_fa | s_mfc_fb) >> s) & 1u;
+                if (!open) {
+                    o += (size_t)snprintf(hexbuf + o, HEXCAP - o, "S%-2u  --\n", s);
+                    continue;
+                }
+                for (uint8_t b = 0; b < 4 && o + 60 < HEXCAP; b++) {
+                    o += (size_t)snprintf(hexbuf + o, HEXCAP - o, "S%-2u B%u ", s, b);
+                    const uint8_t *blk = &s_mfc_data[((size_t)s * 4 + b) * 16];
+                    for (int i = 0; i < 16 && o + 4 < HEXCAP; i++)
+                        o += (size_t)snprintf(hexbuf + o, HEXCAP - o, "%02X", blk[i]);
+                    if (o + 2 < HEXCAP) hexbuf[o++] = '\n';
+                }
+                if (o + 2 >= HEXCAP) break;
             }
-            for (uint8_t b = 0; b < 4 && o + 60 < sizeof hexbuf; b++) {
-                o += (size_t)snprintf(hexbuf + o, sizeof hexbuf - o, "S%-2u B%u ", s, b);
-                const uint8_t *blk = &s_mfc_data[((size_t)s * 4 + b) * 16];
-                for (int i = 0; i < 16 && o + 4 < sizeof hexbuf; i++)
-                    o += (size_t)snprintf(hexbuf + o, sizeof hexbuf - o, "%02X", blk[i]);
-                if (o + 2 < sizeof hexbuf) hexbuf[o++] = '\n';
-            }
-            if (o + 2 >= sizeof hexbuf) break;
+            hexbuf[o < HEXCAP ? o : HEXCAP - 1] = '\0';
+            lv_label_set_text(hx, hexbuf);
+            free(hexbuf);
         }
-        hexbuf[o < sizeof hexbuf ? o : sizeof hexbuf - 1] = '\0';
-        lv_label_set_text(hx, hexbuf);
     }
 
     /* A pinned bar: Guardar the dump, or read another card. */
@@ -841,7 +865,9 @@ static void build_mfc(void)
     field_off();          /* the read field; the dictionary drives its own */
     clear_body();
 
-    uint16_t n = dict_load(s_keybuf, 512);
+    if (s_keybuf == NULL) s_keybuf = nfc_big_alloc(MFC_KEYCAP * 6);
+    if (s_keybuf == NULL) { build_read(); return; }
+    uint16_t n = dict_load(s_keybuf, MFC_KEYCAP);
     if (!board_nfc_mfc_start(s_keybuf, n)) { build_read(); return; }
 
     lv_obj_t *wrap = lv_obj_create(s_body);
