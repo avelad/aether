@@ -459,15 +459,48 @@ bool board_keyboard_attached(void) { return kbd_here(); }
 bool board_keyboard_probe(void)    { return kbd_here(); }
 bool board_keyboard_present(void)  { return kbd_here(); }
 
-/* MIFARE Classic dictionary read: no RF on the Mac, so it reports "no card"
- * after a beat, the same honesty as the reader and writer stubs. */
+/* MIFARE Classic dictionary read: no RF on the Mac. It SIMULATES a sweep -- the
+ * progress advances a sector per poll and it finishes with a plausible dump and
+ * two closed sectors -- so the Crypto1 UI can be photographed. The real cipher
+ * and its transport live on the board; see components/crypto1 and board_nfc.cpp. */
+static int  s_mfc_step;
+static bool s_mfc_run;
 bool board_nfc_mfc_start(const uint8_t *keys, uint16_t nkeys)
-{ (void)keys; (void)nkeys; return false; }
+{
+    (void)keys; (void)nkeys;
+    s_mfc_step = 0;
+    s_mfc_run = true;
+    return true;
+}
 board_nfc_mfc_progress_t board_nfc_mfc_progress(void)
-{ board_nfc_mfc_progress_t p = {0}; p.state = BOARD_NFC_MFC_IDLE; p.sectors = 16; return p; }
+{
+    board_nfc_mfc_progress_t p = {0};
+    p.sectors = 16;
+    p.key_count = 20;
+    if (!s_mfc_run) { p.state = BOARD_NFC_MFC_IDLE; return p; }
+    const int st = s_mfc_step++;
+    if (st < 2)       { p.state = BOARD_NFC_MFC_WAIT; }
+    else if (st < 18) { p.state = BOARD_NFC_MFC_RUNNING;
+                        p.cur_sector = (uint8_t)(st - 2);
+                        p.opened = (uint8_t)(st - 2);
+                        p.key_index = (uint16_t)((st * 3) % 20); }
+    else              { p.state = BOARD_NFC_MFC_DONE; p.cur_sector = 15; p.opened = 14; }
+    return p;
+}
 uint8_t board_nfc_mfc_result(uint8_t *dump, size_t cap, uint8_t *ka, uint8_t *kb,
                              uint64_t *fa, uint64_t *fb)
-{ (void)dump; (void)cap; (void)ka; (void)kb; if (fa) *fa = 0; if (fb) *fb = 0; return 16; }
+{
+    if (dump) for (size_t i = 0; i < cap && i < 1024; i++) dump[i] = (uint8_t)(i & 0xFF);
+    /* Sectors 7 and 13 stay closed, the rest opened -- the honest "some keys
+     * unknown" case the mockup shows. */
+    const uint64_t open = (~((1ull << 7) | (1ull << 13))) & 0xFFFFull;
+    if (fa) *fa = open;
+    if (fb) *fb = 0;
+    if (ka) for (int s = 0; s < 16; s++) { uint8_t k[6] = {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF}; memcpy(ka + s*6, k, 6); }
+    if (kb) memset(kb, 0, 16 * 6);
+    s_mfc_run = false;
+    return 16;
+}
 
 esp_err_t board_set_keyboard_backlight(uint8_t percent)
 {
@@ -573,10 +606,19 @@ bool board_nfc_poll(board_nfc_tag_t *out)
     }
     out->uid_len = n;
     out->kind = BOARD_NFC_A;
-    out->type = BOARD_NFC_T_ULTRALIGHT;
-    out->atqa = 0x0044;
-    out->sak = 0x00;
-    out->writable = true;
+    /* AETHER_NFC_CLASSIC presents a MIFARE Classic (SAK 0x08) instead of an
+     * NTAG, so the "Leer datos" dictionary flow can be photographed. */
+    if (getenv("AETHER_NFC_CLASSIC")) {
+        out->type = BOARD_NFC_T_CLASSIC;
+        out->atqa = 0x0004;
+        out->sak = 0x08;
+        out->writable = false;
+    } else {
+        out->type = BOARD_NFC_T_ULTRALIGHT;
+        out->atqa = 0x0044;
+        out->sak = 0x00;
+        out->writable = true;
+    }
     s_nfc_given = true;
     return true;
 }
