@@ -53,6 +53,13 @@ uint8_t  crypto1_bit(crypto1_state_t *s, uint8_t in, int is_encrypted);
 uint8_t  crypto1_byte(crypto1_state_t *s, uint8_t in, int is_encrypted);
 uint32_t crypto1_word(crypto1_state_t *s, uint32_t in, int is_encrypted);
 
+/* The next keystream bit WITHOUT clocking the cipher. MIFARE encrypts each
+ * byte's parity bit with the keystream bit that will encrypt the following data
+ * bit, so building a frame's parity needs to look at that bit before it is
+ * consumed: the sent parity of a plaintext byte is crypto1_oddparity(byte) ^
+ * crypto1_peek(s), taken right after the byte's eight clocks. */
+uint8_t  crypto1_peek(const crypto1_state_t *s);
+
 /* The tag's nonce PRNG: the 32-bit successor of `x` after `n` shifts of the
  * 16-bit LFSR behind it. In the authentication handshake the tag's answer is
  * crypto1_prng_successor(nt, 64) and the reader's is (nt, 96). */

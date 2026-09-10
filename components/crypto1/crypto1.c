@@ -92,6 +92,11 @@ uint32_t crypto1_word(crypto1_state_t *s, uint32_t in, int is_encrypted)
     return ret;
 }
 
+uint8_t crypto1_peek(const crypto1_state_t *s)
+{
+    return (uint8_t)filter(s->odd);
+}
+
 uint32_t crypto1_prng_successor(uint32_t x, uint32_t n)
 {
     /* The 16-bit LFSR behind the tag nonce: x^16 + x^14 + x^13 + x^11 + 1,

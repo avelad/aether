@@ -136,6 +136,21 @@ static void test_stream_roundtrip(void)
     }
 }
 
+static void test_peek(void)
+{
+    /* peek returns the very bit the next clock will emit: the keystream bit is
+     * computed from the state before the input is fed back, so it does not
+     * depend on what that input is. */
+    crypto1_state_t a, b;
+    crypto1_init(&a, 0xA0A1A2A3A4A5ULL);
+    crypto1_word(&a, 0x11223344u, 0);
+    b = a;
+    uint8_t pk  = crypto1_peek(&a);
+    uint8_t nxt = crypto1_bit(&b, 1, 0);   /* input bit must not change the result */
+    CHECK(pk == nxt, "peek %u != next clocked bit %u", pk, nxt);
+    CHECK(crypto1_peek(&a) == crypto1_peek(&a), "peek mutated the state");
+}
+
 static void test_oddparity(void)
 {
     CHECK(crypto1_oddparity(0x00) == 1, "parity(0x00)");
@@ -167,6 +182,7 @@ int main(void)
     test_prng_compose();
     test_auth();
     test_stream_roundtrip();
+    test_peek();
     test_oddparity();
     test_regression_pin();
 
