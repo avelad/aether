@@ -1256,7 +1256,7 @@ static void kbd_rot_cb(lv_event_t *e)
     os_ui_set_keyboard_landscape(on);
     /* Immediately, rather than at the next OS tick: a switch whose effect
      * arrives a second later is a switch somebody presses twice. */
-    os_ui_keyboard_landscape_apply(board_keyboard_attached());
+    os_ui_keyboard_landscape_apply(board_keyboard_present());
 }
 
 static void kbd_led_cb(lv_event_t *e)
@@ -1371,7 +1371,12 @@ static void keyboard_detail(lv_obj_t *root)
  * attached, because board_info() is refreshed by the probe. */
 static const char *st_kbd(void)
 {
-    return settings_d(board_keyboard_attached() ? D_KBD_PRESENT : D_KBD_ABSENT);
+    /* THE CACHED FLAG, NOT THE ATTACH GPIO. That pin doubles as the TCA8418's
+     * active-low interrupt, so once the matrix is running an unread key holds
+     * it down and a raw read says "absent" -- which is what this row showed,
+     * permanently, while the detail screen one tap away said "present" because
+     * it asks probe(). See board_keyboard_present() in board.h. */
+    return settings_d(board_keyboard_present() ? D_KBD_PRESENT : D_KBD_ABSENT);
 }
 
 /* --- factory reset detail --- */
