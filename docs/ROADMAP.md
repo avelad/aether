@@ -548,6 +548,27 @@ indices and slicing those as byte offsets corrupts accented text), `os_clipboard
 LVGL nor this OS had one), and `os_input_bind_multiline` + `os_input_hide` — the keyboard had
 no newline key at all, since every field before this one was a single line.
 
+> **Notes was redesigned against UI-DESIGN on 2026-09-11**, after the whole app
+> was photographed in both orientations. Six things the pictures showed, and the
+> pictures are the reason each was believed: the editor drew prose at 16 px while
+> its own list had already moved to `body`-26; sideways it set a ~135 character
+> line, because nothing capped the width; the delete box was hand-built on the
+> app root, so it had no scrim — the editor behind it stayed live — and §15's
+> grep gate could not see it, since that gate looks for `lv_layer_top()`; the app
+> drew its own 38 px back button with the shell's 96 px one below it; a row spent
+> two lines saying a title and a date and nothing about the note; and there was
+> no way to find a note at all.
+>
+> It is now one column at **90 % of the available width** in both orientations
+> (measured off the root, so the landscape rail is accounted for), `body`-26 in
+> the editor, the delete through `os_modal`, the editor a **pushed view** so back
+> and the edge swipe are the shell's, rows showing the first line of the body and
+> a relative time, and a search field. The design was built in LVGL and validated
+> in the simulator *before* it was written here — three of its bugs were caught
+> that way, and one of them (an `LV_SIZE_CONTENT` wrapper around a
+> `LV_PCT(100)` textarea, which LVGL resolves to 5264 px rather than to an error)
+> was invisible in every screenshot and only `--smoke` could see it.
+
 Decisions already taken: user data on the **microSD** (so Notes is SD-gated and no internal
 filesystem is needed), **Calendar v1 carries no events** — a date viewer only, which drops
 storage, reminders and recurrence from scope — and **provisional icons now**, with the full

@@ -10,6 +10,24 @@
  * Selection is a mode, entered by long press. LVGL selects text by dragging,
  * and dragging is also how a long note is scrolled — they cannot both be the
  * default, so the mode makes which one is active visible.
+ *
+ * THE LAYOUT WAS REDESIGNED AGAINST UI-DESIGN AND VALIDATED IN THE SIMULATOR
+ * before a line of it was written here. What the photographs showed of the old
+ * one, and what each of those turned into:
+ *
+ *   - the editor drew prose at 16 px (1.28 mm of em) while its own list had
+ *     already moved to §7's `body`-26. It is `body` now.
+ *   - sideways it set a line of about 135 characters, because nothing capped
+ *     the width. Content is CONTENT_PCT of the root, in both orientations.
+ *   - the delete box was hand-built on the app root: no scrim, so the editor
+ *     behind it stayed live and touchable, and §15's grep gate could not see it
+ *     because it was not on lv_layer_top(). It goes through os_modal.
+ *   - the app drew its own 38 px back button while the shell's 96 px one sat
+ *     below it. The editor is a pushed view, so back and the edge swipe are the
+ *     shell's.
+ *   - a row spent two lines on a title and a date and said nothing about the
+ *     note. It shows the first line of the body and a relative time.
+ *   - there was no way to find a note. There is a search field.
  */
 #include "os_storage.h"
 #include "app_notes.h"
@@ -34,14 +52,35 @@
 #include "os_input.h"
 #include "os_empty.h"
 #include "os_list.h"
+#include "os_modal.h"
 #include "os_swipe.h"
 #include "os_text.h"
 #include "os_time.h"
 
 #define NOTES_DIR  "/sdcard/notes"
 #define PATHBUF    320
-#define TITLE_MAX  64
+#define TITLE_MAX  96
+#define SNIP_MAX   128
 #define NOTE_MAX   8192          /* a note is typed on a touch keyboard */
+#define QUERY_MAX  48
+
+/* CONTENT IS 90 % OF THE AVAILABLE WIDTH, and the margin is the other 10 %
+ * split in two. One rule for both orientations and both panels, so nothing here
+ * is a pixel count read off one screenshot: 568 px of root gives 511 of content
+ * and a 28 px margin, which is §6's 32 within rounding; 1125 px sideways gives
+ * 1012.
+ *
+ * What it costs, said rather than left to be found: sideways that is a ~130
+ * character line, where §16 put the readable ceiling at 640 px (~70) when it
+ * sized os_modal. Filling the glass is the choice that was taken here. */
+#define CONTENT_PCT  90
+#define EDGE_PCT     ((100 - CONTENT_PCT) / 2)
+
+/* One line of `body` and one of `caption`, measured rather than derived from
+ * the em: --audit-touch reports what the line box actually is. */
+#define LINE_BODY    34
+#define LINE_CAPTION 26
+#define ROW_H        112
 
 /* --- i18n ------------------------------------------------------------- */
 
@@ -57,25 +96,33 @@ static const char *T(int id)
 /* --- state ------------------------------------------------------------ */
 
 typedef struct {
-    char     name[64];        /* file name, e.g. "1784620346.txt" */
-    char     title[TITLE_MAX];
+    char      name[64];       /* file name, e.g. "1784620346.txt" */
+    char      title[TITLE_MAX];
+    char      snip[SNIP_MAX];
     long long mtime;
 } entry_t;
 
-static entry_t *s_entries;
-static int      s_ecount;
+static entry_t *s_all;      static int s_acount;
+static int     *s_shown;    static int s_scount;   /* indices into s_all */
 
 static lv_obj_t *s_root;
 static lv_obj_t *s_list;
 static lv_obj_t *s_editor;      /* the textarea, when a note is open */
 static lv_obj_t *s_toolbar;
 static lv_obj_t *s_paste_btn;
+static lv_obj_t *s_undo_btn;
+static lv_obj_t *s_search;
+static lv_obj_t *s_view_root;   /* the pushed editor's root, while it is up */
 
+static char  s_query[QUERY_MAX];
 static char  s_open[64];        /* file name of the open note, "" for none */
 static char *s_undo;            /* snapshot before the last destructive edit */
 static bool  s_selecting;
+static bool  s_was_wide;
+static int32_t s_edge = 28;
 
 static void show_list(void);
+static void size_cb(lv_event_t *ev);
 
 /* --- disk ------------------------------------------------------------- */
 
@@ -89,20 +136,39 @@ static void note_path(const char *name, char *out, size_t n)
     snprintf(out, n, "%s/%s", NOTES_DIR, name);
 }
 
-/* First line, trimmed, for the list. Reads only what it needs. */
-static void read_title(const char *name, char *out, size_t n)
+/* The first line for the title and the rest, flattened, for the row beneath it.
+ * Reads only the head of the file: a list of forty notes must not read forty
+ * whole notes off a card. */
+static void read_head(const char *name, entry_t *e)
 {
     char path[PATHBUF];
     note_path(name, path, sizeof path);
-    out[0] = '\0';
+    e->title[0] = e->snip[0] = '\0';
 
     FILE *f = fopen(path, "r");
     if (!f) return;
-    if (fgets(out, (int)n, f)) {
-        size_t l = strlen(out);
-        while (l > 0 && (out[l - 1] == '\n' || out[l - 1] == '\r')) out[--l] = '\0';
-    }
+    char buf[512];
+    size_t got = fread(buf, 1, sizeof buf - 1, f);
+    buf[got] = '\0';
     fclose(f);
+
+    const char *nl = strchr(buf, '\n');
+    size_t tl = nl ? (size_t)(nl - buf) : strlen(buf);
+    while (tl > 0 && buf[tl - 1] == '\r') tl--;
+    if (tl >= TITLE_MAX) tl = TITLE_MAX - 1;
+    memcpy(e->title, buf, tl);
+    e->title[tl] = '\0';
+
+    /* Runs of whitespace collapse to one space: a list shows a single line, and
+     * a note whose second line is blank must not show a blank row. */
+    size_t o = 0;
+    for (const char *p = nl ? nl + 1 : buf + tl; *p && o < SNIP_MAX - 1; p++) {
+        char c = (*p == '\n' || *p == '\r' || *p == '\t') ? ' ' : *p;
+        if (c == ' ' && (o == 0 || e->snip[o - 1] == ' ')) continue;
+        e->snip[o++] = c;
+    }
+    while (o > 0 && e->snip[o - 1] == ' ') o--;
+    e->snip[o] = '\0';
 }
 
 static int by_mtime_desc(const void *a, const void *b)
@@ -111,15 +177,40 @@ static int by_mtime_desc(const void *a, const void *b)
     return d > 0 ? 1 : (d < 0 ? -1 : 0);
 }
 
+/* Case-insensitive over ASCII only, and deliberately so: matching *á* against
+ * *a* needs a fold table this app has no reason to carry, and a search that
+ * quietly ignores the accent someone typed is worse than one that does not. */
+static bool ci_contains(const char *hay, const char *needle)
+{
+    if (!needle[0]) return true;
+    for (const char *h = hay; *h; h++) {
+        const char *a = h, *b = needle;
+        while (*a && *b && (*a | 32) == (*b | 32)) { a++; b++; }
+        if (!*b) return true;
+    }
+    return false;
+}
+
+static void filter(void)
+{
+    free(s_shown);
+    s_shown = calloc((size_t)(s_acount > 0 ? s_acount : 1), sizeof(int));
+    s_scount = 0;
+    if (!s_shown) return;
+    for (int i = 0; i < s_acount; i++)
+        if (ci_contains(s_all[i].title, s_query) || ci_contains(s_all[i].snip, s_query))
+            s_shown[s_scount++] = i;
+}
+
 static void scan(void)
 {
-    free(s_entries);
-    s_entries = NULL;
-    s_ecount = 0;
+    free(s_all);
+    s_all = NULL;
+    s_acount = 0;
 
     ensure_dir();
     DIR *d = opendir(NOTES_DIR);
-    if (!d) return;
+    if (!d) { filter(); return; }
 
     int cap = 0;
     struct dirent *e;
@@ -127,25 +218,26 @@ static void scan(void)
         size_t l = strlen(e->d_name);
         if (l < 5 || strcmp(e->d_name + l - 4, ".txt") != 0) continue;
 
-        if (s_ecount == cap) {
+        if (s_acount == cap) {
             int nc = cap ? cap * 2 : 32;
-            entry_t *p = realloc(s_entries, (size_t)nc * sizeof(entry_t));
+            entry_t *p = realloc(s_all, (size_t)nc * sizeof(entry_t));
             if (!p) break;
-            s_entries = p;
+            s_all = p;
             cap = nc;
         }
-        entry_t *n = &s_entries[s_ecount];
+        entry_t *n = &s_all[s_acount];
         strlcpy(n->name, e->d_name, sizeof n->name);
-        read_title(e->d_name, n->title, sizeof n->title);
+        read_head(e->d_name, n);
 
         char path[PATHBUF];
         note_path(e->d_name, path, sizeof path);
         struct stat st;
         n->mtime = (stat(path, &st) == 0) ? (long long)st.st_mtime : 0;
-        s_ecount++;
+        s_acount++;
     }
     closedir(d);
-    if (s_ecount > 1) qsort(s_entries, (size_t)s_ecount, sizeof(entry_t), by_mtime_desc);
+    if (s_acount > 1) qsort(s_all, (size_t)s_acount, sizeof(entry_t), by_mtime_desc);
+    filter();
 }
 
 static bool load_note(const char *name, char *out, size_t n)
@@ -179,6 +271,59 @@ static void delete_note(const char *name)
     remove(path);
 }
 
+/* --- "when", the way a person says it ---------------------------------- */
+
+/* An absolute stamp on every row is the same eleven characters five times over,
+ * and answers a question nobody asked about a note written two hours ago. Only
+ * a note old enough for the date to matter gets one — and that one goes through
+ * os_time_stamp, so it follows the date format in Settings. */
+static void when_label(long long mtime, char *out, size_t n)
+{
+    time_t now = time(NULL), m = (time_t)mtime;
+    struct tm a, b;
+    localtime_r(&m, &a);
+    localtime_r(&now, &b);
+
+    long diff = (long)(now - m);
+    if (diff >= 0 && diff < 60)   { snprintf(out, n, "%s", T(T_NOW)); return; }
+    if (diff >= 0 && diff < 3600) { snprintf(out, n, T(T_MIN_FMT), (int)(diff / 60)); return; }
+
+    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) {
+        char clk[24];
+        os_time_stamp(mtime, clk, sizeof clk);
+        const char *sp = strchr(clk, ' ');          /* the time half of it */
+        snprintf(out, n, "%s", sp ? sp + 1 : clk);
+        return;
+    }
+    if (a.tm_year == b.tm_year && b.tm_yday - a.tm_yday == 1) {
+        snprintf(out, n, "%s", T(T_YESTERDAY));
+        return;
+    }
+    if (a.tm_year == b.tm_year) {
+        snprintf(out, n, "%d %s", a.tm_mday, os_time_month_abbr(a.tm_mon + 1));
+        return;
+    }
+    {
+        char st[40];
+        os_time_stamp(mtime, st, sizeof st);
+        char *sp = strchr(st, ' ');                 /* the date half of it */
+        if (sp) *sp = '\0';
+        snprintf(out, n, "%s", st);
+    }
+}
+
+static int word_count(const char *s)
+{
+    int n = 0;
+    bool in = false;
+    for (; *s; s++) {
+        bool sp = (*s == ' ' || *s == '\n' || *s == '\r' || *s == '\t');
+        if (!sp && !in) { n++; in = true; }
+        else if (sp)    { in = false; }
+    }
+    return n;
+}
+
 /* --- selection helpers ------------------------------------------------ */
 
 /* LVGL reports the selection in character indices; every byte operation below
@@ -207,12 +352,15 @@ static void snapshot(void)
     s_undo = strdup(cur);
 }
 
-static void refresh_toolbar(void)
+static void refresh_tools(void)
 {
-    if (s_paste_btn) {
+    if (s_paste_btn)
         lv_obj_set_style_opa(s_paste_btn, os_clipboard_has() ? LV_OPA_COVER : LV_OPA_40,
                              LV_PART_MAIN);
-    }
+    /* Undo was the one control in this app that never said whether it would do
+     * anything — paste had been dimmed since the day it was written. */
+    if (s_undo_btn)
+        lv_obj_set_style_opa(s_undo_btn, s_undo ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
 }
 
 static void remove_selection(void)
@@ -250,7 +398,7 @@ static void copy_cb(lv_event_t *ev)
     os_text_slice(lv_textarea_get_text(s_editor), from, to, buf, sizeof buf);
     os_clipboard_set(buf);
     os_haptic_click();
-    refresh_toolbar();
+    refresh_tools();
 }
 
 static void cut_cb(lv_event_t *ev)
@@ -260,6 +408,7 @@ static void cut_cb(lv_event_t *ev)
     snapshot();                       /* the whole reason Undo exists */
     copy_cb(ev);
     remove_selection();
+    refresh_tools();
 }
 
 static void paste_cb(lv_event_t *ev)
@@ -271,6 +420,7 @@ static void paste_cb(lv_event_t *ev)
     if (selection_range(&from, &to)) remove_selection();
     lv_textarea_add_text(s_editor, os_clipboard_get());
     os_haptic_click();
+    refresh_tools();
 }
 
 static void undo_cb(lv_event_t *ev)
@@ -282,6 +432,7 @@ static void undo_cb(lv_event_t *ev)
     lv_textarea_set_text(s_editor, prev);
     free(prev);
     os_haptic_click();
+    refresh_tools();
 }
 
 static void end_selection(lv_event_t *ev)
@@ -293,7 +444,7 @@ static void end_selection(lv_event_t *ev)
         lv_textarea_set_text_selection(s_editor, false);
         lv_obj_set_scroll_dir(s_editor, LV_DIR_VER);
     }
-    if (s_toolbar) { lv_obj_add_flag(s_toolbar, LV_OBJ_FLAG_HIDDEN); }
+    if (s_toolbar) lv_obj_add_flag(s_toolbar, LV_OBJ_FLAG_HIDDEN);
 }
 
 /* Long press on the body turns dragging from "scroll" into "select". */
@@ -306,7 +457,62 @@ static void editor_long_cb(lv_event_t *ev)
     lv_textarea_set_text_selection(s_editor, true);
     lv_obj_set_scroll_dir(s_editor, LV_DIR_NONE);   /* drag now selects */
     if (s_toolbar) lv_obj_remove_flag(s_toolbar, LV_OBJ_FLAG_HIDDEN);
-    refresh_toolbar();
+    refresh_tools();
+}
+
+/* --- small builders --------------------------------------------------- */
+
+static lv_obj_t *bare(lv_obj_t *parent)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(o, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    return o;
+}
+
+/* §2 and §17: a chip is DRAWN at OS_CHIP_H and reaches the floor with an
+ * invisible margin. Taking the drawing itself to 96 px is what came back as
+ * "horrible y enormes" the first time it was tried across the OS. */
+static lv_obj_t *chip(lv_obj_t *bar, const char *sym, uint32_t colour,
+                      lv_event_cb_t cb, bool material)
+{
+    lv_obj_t *b = lv_button_create(bar);
+    lv_obj_set_size(b, OS_CHIP_H, OS_CHIP_H);
+    os_touch_reach(b, OS_CHIP_H, OS_CHIP_H);
+    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
+    if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, sym);
+    /* The row mixes FontAwesome, which the text face carries, with Material
+     * Symbols, which only the icon face has. A Material glyph that does not
+     * name its own face draws as an empty box — APP-PATTERN §3. */
+    lv_obj_set_style_text_font(l, material ? &aether_icons_20 : &aether_font_20,
+                               LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
+    lv_obj_center(l);
+    return b;
+}
+
+/* MEASURED OFF THE ROOT, not off the panel: sideways the shell keeps a 96 px
+ * rail, so the available width is 1125 and not 1232. The fallback is for the
+ * first build, before the root has been laid out. */
+static void set_edge(lv_obj_t *root)
+{
+    int32_t w = root ? lv_obj_get_width(root) : 0;
+    if (w <= 0) w = lv_display_get_horizontal_resolution(NULL);
+    s_edge = w * EDGE_PCT / 100;
+}
+
+static bool landscape(void)
+{
+    return lv_display_get_horizontal_resolution(NULL) >
+           lv_display_get_vertical_resolution(NULL);
 }
 
 /* --- editor ----------------------------------------------------------- */
@@ -327,32 +533,10 @@ static void autosave(void)
     else       save_note(s_open, txt);
 }
 
-static void close_editor(lv_event_t *ev)
+static void hide_kb_cb(lv_event_t *ev)
 {
     (void)ev;
-    autosave();
-    s_open[0] = '\0';
-    free(s_undo);
-    s_undo = NULL;
-    s_selecting = false;
-    show_list();
-}
-
-static void confirm_delete(lv_event_t *ev)
-{
-    delete_note(s_open);
-    s_open[0] = '\0';
-    free(s_undo);
-    s_undo = NULL;
-    lv_obj_t *box = (lv_obj_t *)lv_event_get_user_data(ev);
-    if (box) lv_obj_delete(box);
-    show_list();
-}
-
-static void dismiss_box(lv_event_t *ev)
-{
-    lv_obj_t *box = (lv_obj_t *)lv_event_get_user_data(ev);
-    if (box) lv_obj_delete(box);
+    os_input_hide();
 }
 
 /* Hand the note to a phone.
@@ -378,184 +562,246 @@ static void share_cb(lv_event_t *ev)
     os_codeview_show(txt, T(T_SHARE), cap);
 }
 
+static void cancel_delete_cb(lv_event_t *ev)
+{
+    (void)ev;
+    os_modal_close();
+}
+
+static void confirm_delete(lv_event_t *ev)
+{
+    (void)ev;
+    delete_note(s_open);
+    s_open[0] = '\0';
+    free(s_undo);
+    s_undo = NULL;
+    os_modal_close();
+    /* The editor is a pushed view when it is up; popping it is what gets back
+     * to the list, and the list is rebuilt by on_resume. */
+    if (os_view_depth() > 1) os_view_pop();
+    else show_list();
+}
+
+/* Deleting what you are looking at is one tap from deleting what you meant to
+ * keep, so it asks — through os_modal, which owns the scrim, the font and the
+ * tap-outside. The box this replaces had none of the three. */
 static void delete_cb(lv_event_t *ev)
 {
     (void)ev;
     os_haptic_click();
+    lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
 
-    /* Deleting what you are looking at is one tap from deleting what you meant
-     * to keep, so it asks. */
-    lv_obj_t *box = lv_obj_create(s_root);
-    lv_obj_set_size(box, LV_PCT(84), LV_SIZE_CONTENT);
-    /* s_root is a flex column, and a child of a flex container is LAID OUT, not
-     * positioned — so lv_obj_center() was quietly ignored and the dialog landed
-     * at the bottom of the flow. Opting out of the layout is what makes centre
-     * mean centre. Same trap as the Calculator's overlays. */
-    lv_obj_add_flag(box, LV_OBJ_FLAG_IGNORE_LAYOUT);
-    lv_obj_center(box);
-    lv_obj_set_style_bg_color(box, lv_color_hex(0x161b22), LV_PART_MAIN);
-    lv_obj_set_style_border_color(box, lv_color_hex(0x30363d), LV_PART_MAIN);
-    lv_obj_set_style_radius(box, 12, LV_PART_MAIN);
-    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(box, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(box, 12, LV_PART_MAIN);
-
-    lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-
-    lv_obj_t *q = lv_label_create(box);
+    lv_obj_t *q = lv_label_create(card);
     lv_label_set_text(q, T(T_DELETE));
+    lv_obj_set_style_text_font(q, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(q, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-    lv_obj_set_style_text_align(q, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
 
-    lv_obj_t *row = lv_obj_create(box);
+    lv_obj_t *sub = lv_label_create(card);
+    lv_label_set_text(sub, T(T_DELETE_SUB));
+    lv_obj_set_style_text_font(sub, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(sub, lv_color_hex(0x8a949e), LV_PART_MAIN);
+
+    lv_obj_t *row = bare(card);
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(row, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, OS_TOUCH_GAP, LV_PART_MAIN);
 
-    lv_obj_t *no = lv_button_create(row);
-    lv_obj_set_style_bg_color(no, lv_color_hex(0x21262d), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(no, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(no, dismiss_box, LV_EVENT_CLICKED, box);
-    lv_obj_t *nl = lv_label_create(no);
-    lv_label_set_text(nl, T(T_CANCEL));
-    lv_obj_center(nl);
-
-    lv_obj_t *yes = lv_button_create(row);
-    lv_obj_set_style_bg_color(yes, lv_color_hex(0x3d1518), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(yes, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(yes, confirm_delete, LV_EVENT_CLICKED, box);
-    lv_obj_t *yl = lv_label_create(yes);
-    lv_label_set_text(yl, T(T_CONFIRM));
-    lv_obj_set_style_text_color(yl, lv_color_hex(0xf85149), LV_PART_MAIN);
-    lv_obj_center(yl);
+    const struct { int id; uint32_t bg, fg; lv_event_cb_t cb; } bs[] = {
+        { T_CANCEL,  0x21262d, 0xe6edf3, cancel_delete_cb },
+        { T_CONFIRM, 0x3d1518, 0xf85149, confirm_delete   },
+    };
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *b = lv_button_create(row);
+        lv_obj_set_height(b, OS_TOUCH_COMFY);   /* §2 comfortable, both of them */
+        lv_obj_set_flex_grow(b, 1);
+        lv_obj_set_style_radius(b, 12, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(b, lv_color_hex(bs[i].bg), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(b, bs[i].cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *l = lv_label_create(b);
+        lv_label_set_text(l, T(bs[i].id));
+        lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
+        lv_obj_set_style_text_color(l, lv_color_hex(bs[i].fg), LV_PART_MAIN);
+        lv_obj_center(l);
+    }
 }
 
-static void hide_kb_cb(lv_event_t *ev)
+static void editor_changed_cb(lv_event_t *ev)
 {
     (void)ev;
-    os_input_hide();
+    /* The first edit is what there is to go back to. Typing itself does not
+     * snapshot again — undo is one step, and the step people want is "before I
+     * started", not "before the last letter". */
+    if (!s_undo && s_editor) {
+        s_undo = strdup(lv_textarea_get_text(s_editor));
+        refresh_tools();
+    }
 }
 
-static lv_obj_t *tool(lv_obj_t *bar, const char *txt, lv_event_cb_t cb)
+/* Builds the editor INTO a parent, so the pushed view and any future pane are
+ * the same code. */
+static void build_editor(lv_obj_t *parent, const char *name)
 {
-    lv_obj_t *b = lv_button_create(bar);
-    /* §2, WHICH THE ICON BUTTON BESIDE IT ALREADY FOLLOWED. 30 px is 2.4 mm
-     * against a fingertip of 8 to 10, and UI-DESIGN.md names these buttons
-     * outright as "10 % of the area" they should have.
-     *
-     * The drawing stays -- a text tool button that grew to 96 px would dominate
-     * a bar it is meant to sit quietly in -- and only the TARGET reaches the
-     * floor, which is exactly the split the spec insists on: "the visual size
-     * and the touch size are different numbers". */
-    lv_obj_set_height(b, 30);
-    os_touch_reach(b, 60, 30);
-    lv_obj_set_style_radius(b, 7, LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(b, 6, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, txt);
-    lv_obj_set_style_text_color(l, lv_color_hex(0x4c8dff), LV_PART_MAIN);
-    lv_obj_center(l);
-    return b;
-}
-
-static lv_obj_t *icon_btn(lv_obj_t *bar, const char *sym, uint32_t colour,
-                          lv_event_cb_t cb)
-{
-    lv_obj_t *b = lv_button_create(bar);
-    lv_obj_set_size(b, 38, 32);
-    os_touch_reach(b, 38, 32);   /* §2: drawing stays, target reaches */
-    lv_obj_set_style_radius(b, 8, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(0x161b22), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, sym);
-    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
-    lv_obj_center(l);
-    return b;
-}
-
-static void show_editor(const char *name)
-{
-    strlcpy(s_open, name, sizeof s_open);
-    lv_obj_clean(s_root);
-    s_list = NULL;
+    /* rebuild_editor_async() passes s_open straight back in, and a strlcpy of a
+     * buffer onto itself is undefined — _FORTIFY_SOURCE aborts on it. */
+    if (name != s_open) strlcpy(s_open, name, sizeof s_open);
     s_selecting = false;
 
-    lv_obj_t *bar = lv_obj_create(s_root);
+    lv_obj_t *col = bare(parent);
+    lv_obj_set_size(col, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+
+    static char body[NOTE_MAX];
+    load_note(name, body, sizeof body);
+
+    /* --- what you can do with it ------------------------------------- */
+    lv_obj_t *bar = bare(col);
     lv_obj_set_width(bar, LV_PCT(100));
-    lv_obj_set_height(bar, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
+    lv_obj_set_height(bar, OS_ROW_MIN);
+    lv_obj_set_style_pad_hor(bar, s_edge, LV_PART_MAIN);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_pad_column(bar, OS_CHIP_GAP, LV_PART_MAIN);
 
-    icon_btn(bar, LV_SYMBOL_LEFT, 0xc9d1d9, close_editor);
+    /* NO BACK BUTTON. The shell has one, 96 px, and a left-edge swipe does the
+     * same thing; this screen is a pushed view so both of them land on the
+     * list. The app used to draw a second, smaller one 12 px from the glass. */
+    lv_obj_t *lead = bare(bar);
+    lv_obj_set_size(lead, 1, 1);
+    lv_obj_set_flex_grow(lead, 1);
 
-    lv_obj_t *right = lv_obj_create(bar);
-    lv_obj_set_size(right, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(right, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(right, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(right, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(right, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(right, 6, LV_PART_MAIN);
-    /* The rest of this row is FontAwesome, which LVGL's symbols live in and the
-     * text font carries. qr_code is Material, in the icon font -- so this one
-     * label has to name its own face or it draws as an empty box. */
-    lv_obj_t *qb = icon_btn(right, AETHER_SYM_QR, 0xc9d1d9, share_cb);
-    lv_obj_set_style_text_font(lv_obj_get_child(qb, 0), &aether_icons_20,
-                               LV_PART_MAIN);
-    icon_btn(right, LV_SYMBOL_REFRESH, 0xc9d1d9, undo_cb);
-    icon_btn(right, LV_SYMBOL_KEYBOARD, 0xc9d1d9, hide_kb_cb);
-    icon_btn(right, LV_SYMBOL_TRASH, 0xf85149, delete_cb);
+    s_undo_btn = chip(bar, LV_SYMBOL_REFRESH, 0xc9d1d9, undo_cb, false);
+    chip(bar, AETHER_SYM_QR, 0xc9d1d9, share_cb, true);
+    chip(bar, AETHER_SYM_KEYBOARD, 0xc9d1d9, hide_kb_cb, true);
 
-    /* Hidden until a long press turns selection on. */
-    s_toolbar = lv_obj_create(s_root);
-    lv_obj_set_width(s_toolbar, LV_PCT(100));
-    lv_obj_set_height(s_toolbar, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(s_toolbar, lv_color_hex(0x161b22), LV_PART_MAIN);
-    lv_obj_set_style_radius(s_toolbar, 8, LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_toolbar, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_toolbar, 4, LV_PART_MAIN);
-    lv_obj_set_flex_flow(s_toolbar, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(s_toolbar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+    /* The trash sat 6 px from undo in a row of four identical icons. §2 puts
+     * the point at which two targets stop merging under a thumb at 16 px, and
+     * this pair is "put it back" next to "it is gone". */
+    lv_obj_t *sp = bare(bar);
+    lv_obj_set_size(sp, 40, 1);
+    chip(bar, LV_SYMBOL_TRASH, 0xf85149, delete_cb, false);
+
+    /* --- the note ---------------------------------------------------- */
+    lv_obj_t *wrap = bare(col);
+    lv_obj_set_width(wrap, LV_PCT(100));
+    lv_obj_set_flex_grow(wrap, 1);
+    lv_obj_set_flex_flow(wrap, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(wrap, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(s_toolbar, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_toolbar, LV_OBJ_FLAG_HIDDEN);
-    tool(s_toolbar, T(T_ALL), sel_all_cb);
-    tool(s_toolbar, T(T_COPY), copy_cb);
-    tool(s_toolbar, T(T_CUT), cut_cb);
-    s_paste_btn = tool(s_toolbar, T(T_PASTE), paste_cb);
-    tool(s_toolbar, T(T_DONE), end_selection);
 
-    s_editor = lv_textarea_create(s_root);
-    lv_obj_set_width(s_editor, LV_PCT(100));
+    /* Metadata this note has always had and the editor never showed. */
+    lv_obj_t *meta = lv_label_create(wrap);
+    char when[40], m[96];
+    long long mt = 0;
+    for (int i = 0; i < s_acount; i++)
+        if (strcmp(s_all[i].name, name) == 0) mt = s_all[i].mtime;
+    when_label(mt, when, sizeof when);
+    int words = word_count(body);
+    char wbuf[32];
+    if (words == 1) snprintf(wbuf, sizeof wbuf, "%s", T(T_WORDS_ONE));
+    else            snprintf(wbuf, sizeof wbuf, T(T_WORDS_FMT), words);
+    snprintf(m, sizeof m, "%s · %s", when, wbuf);
+    lv_label_set_text(meta, m);
+    lv_obj_set_width(meta, LV_PCT(CONTENT_PCT));
+    lv_obj_set_style_pad_bottom(meta, 12, LV_PART_MAIN);
+    lv_obj_set_style_text_font(meta, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(meta, lv_color_hex(0x6e7681), LV_PART_MAIN);
+
+    s_editor = lv_textarea_create(wrap);
+    lv_obj_set_width(s_editor, LV_PCT(CONTENT_PCT));
     lv_obj_set_flex_grow(s_editor, 1);
     lv_textarea_set_one_line(s_editor, false);
     lv_textarea_set_cursor_click_pos(s_editor, true);
     lv_textarea_set_max_length(s_editor, NOTE_MAX - 1);
     lv_obj_set_style_bg_opa(s_editor, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_editor, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(s_editor, 0, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_editor, &aether_font_26, LV_PART_MAIN);   /* §7: body */
     lv_obj_set_style_text_color(s_editor, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_line_space(s_editor, 8, LV_PART_MAIN);
     lv_obj_add_event_cb(s_editor, editor_long_cb, LV_EVENT_LONG_PRESSED, NULL);
+    lv_obj_add_event_cb(s_editor, editor_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
     os_input_bind_multiline(s_editor);
-
-    static char body[NOTE_MAX];
-    load_note(name, body, sizeof body);
     lv_textarea_set_text(s_editor, body);
+
+    /* --- the selection toolbar, at the end of the reach --------------- */
+    s_toolbar = bare(col);
+    lv_obj_set_width(s_toolbar, LV_PCT(100));
+    lv_obj_set_height(s_toolbar, OS_ROW_MIN);
+    lv_obj_set_style_bg_color(s_toolbar, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_toolbar, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(s_toolbar, 24, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_toolbar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(s_toolbar, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_add_flag(s_toolbar, LV_OBJ_FLAG_HIDDEN);
+
+    const struct { int id; lv_event_cb_t cb; } tools[] = {
+        { T_ALL,   sel_all_cb    },
+        { T_COPY,  copy_cb       },
+        { T_CUT,   cut_cb        },
+        { T_PASTE, paste_cb      },
+        { T_DONE,  end_selection },
+    };
+    for (int i = 0; i < 5; i++) {
+        lv_obj_t *b = lv_button_create(s_toolbar);
+        lv_obj_set_height(b, OS_CHIP_H);
+        lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_hor(b, 10, LV_PART_MAIN);
+        os_touch_reach(b, 90, OS_CHIP_H);
+        lv_obj_add_event_cb(b, tools[i].cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *l = lv_label_create(b);
+        lv_label_set_text(l, T(tools[i].id));
+        lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
+        lv_obj_set_style_text_color(l, lv_color_hex(i == 4 ? 0x8a949e : 0x4c8dff),
+                                    LV_PART_MAIN);
+        lv_obj_center(l);
+        if (tools[i].id == T_PASTE) s_paste_btn = b;
+    }
+    refresh_tools();
+}
+
+/* --- the pushed editor view ------------------------------------------- */
+
+static void editor_view_create(lv_obj_t *root)
+{
+    s_view_root = root;
+    set_edge(root);
+    lv_obj_set_style_bg_color(root, lv_color_hex(0x0d1117), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(root, size_cb, LV_EVENT_SIZE_CHANGED, NULL);
+    build_editor(root, s_open);
+}
+
+static void editor_view_destroy(void)
+{
+    autosave();
+    s_view_root = NULL;
+    s_editor = s_toolbar = s_paste_btn = s_undo_btn = NULL;
+    free(s_undo);
+    s_undo = NULL;
+    s_open[0] = '\0';
+    s_selecting = false;
+}
+
+static const os_view_t EDITOR_VIEW = { editor_view_create, editor_view_destroy };
+
+static void rebuild_editor_async(void *unused)
+{
+    (void)unused;
+    if (!s_view_root || !s_open[0]) return;
+    autosave();
+    lv_obj_clean(s_view_root);
+    s_editor = s_toolbar = s_paste_btn = s_undo_btn = NULL;
+    set_edge(s_view_root);
+    build_editor(s_view_root, s_open);
 }
 
 /* --- list ------------------------------------------------------------- */
@@ -565,60 +811,98 @@ static void show_editor(const char *name)
  * loses a note. */
 static void swipe_delete_cb(lv_event_t *ev)
 {
-    int i = (int)(intptr_t)lv_event_get_user_data(ev);
-    if (i < 0 || i >= s_ecount) return;
-    delete_note(s_entries[i].name);
+    int k = (int)(intptr_t)lv_event_get_user_data(ev);
+    if (k < 0 || k >= s_scount) return;
+    delete_note(s_all[s_shown[k]].name);
     show_list();
 }
 
 static void open_cb(lv_event_t *ev)
 {
-    int i = (int)(intptr_t)lv_event_get_user_data(ev);
-    if (i < 0 || i >= s_ecount) return;
+    int k = (int)(intptr_t)lv_event_get_user_data(ev);
+    if (k < 0 || k >= s_scount) return;
     os_haptic_click();
-    show_editor(s_entries[i].name);
+    strlcpy(s_open, s_all[s_shown[k]].name, sizeof s_open);
+    /* PUSHED, not built over the list. Rebuilding the app root from inside a
+     * row's own CLICKED event deletes the row the event is being dispatched on,
+     * and the tap then does nothing at all — silently. */
+    os_view_push(&EDITOR_VIEW);
 }
 
-static void build_row(lv_obj_t *parent, int index, void *user)
+static void build_row(lv_obj_t *parent, int k, void *user)
 {
     (void)user;
-    if (index < 0 || index >= s_ecount) return;
-    const entry_t *e = &s_entries[index];
+    if (k < 0 || k >= s_scount) return;
+    const entry_t *e = &s_all[s_shown[k]];
 
     lv_obj_t *row = os_swipe_row_create(parent, swipe_delete_cb, open_cb,
-                                        (void *)(intptr_t)index);
+                                        (void *)(intptr_t)k);
     lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
     lv_obj_set_style_border_color(row, lv_color_hex(0x21262d), LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(row, 9, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(row, 2, LV_PART_MAIN);
+    /* AN EXPLICIT HEIGHT, not a minimum. os_list lays its rows out on a pitch,
+     * so a row whose two labels may each wrap grows into the row below it —
+     * photographed: the second note overlapped the first and the third. A list
+     * row shows one line of each; the note itself shows the rest. */
+    lv_obj_set_height(row, ROW_H);
+    lv_obj_set_style_pad_ver(row, 12, LV_PART_MAIN);
+    /* The row keeps its full width so the swipe and the divider reach the
+     * glass; only its content is inset. */
+    lv_obj_set_style_pad_hor(row, s_edge, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(row, 4, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
-    /* Centred on the MAIN axis, which in a column is the vertical one. The row
-     * now has a 96 px floor under it (§2), so for a short note there is slack
-     * where there used to be none, and title-plus-date sat at the top of it
-     * with the space underneath. The four other swipe lists flow as ROWS, where
-     * the same job is the CROSS argument — which is why this is set per caller
-     * rather than once in os_swipe. */
+    /* Centred on the MAIN axis, which in a column is the vertical one. The four
+     * other swipe lists flow as ROWS, where the same job is the CROSS argument
+     * — which is why this is set per caller rather than once in os_swipe. */
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
-    /* §7's `body`, on the row so the title inherits and the date can step down
-     * from it. A 96 px row with 16 px text in it is the defect this whole pass
-     * is about: the cell was made bigger for a finger, the text was not. */
-    lv_obj_set_style_text_font(row, &aether_font_26, LV_PART_MAIN);
 
-    lv_obj_t *t = lv_label_create(row);
+    lv_obj_t *top = bare(row);
+    lv_obj_set_width(top, LV_PCT(100));
+    lv_obj_set_height(top, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(top, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(top, 12, LV_PART_MAIN);
+
+    lv_obj_t *t = lv_label_create(top);
     lv_label_set_text(t, e->title[0] ? e->title : T(T_UNTITLED));
     lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(t, LV_PCT(100));
-    lv_obj_set_style_text_color(t, lv_color_hex(e->title[0] ? 0xe6edf3 : 0x8a949e),
+    lv_obj_set_flex_grow(t, 1);
+    lv_obj_set_width(t, 0);
+    lv_obj_set_height(t, LINE_BODY);           /* one line, then dots */
+    lv_obj_set_style_text_font(t, &aether_font_26, LV_PART_MAIN);   /* §7: body */
+    lv_obj_set_style_text_color(t, lv_color_hex(e->title[0] ? 0xe6edf3 : 0x6e7681),
                                 LV_PART_MAIN);
 
     char when[40];
-    os_time_stamp(e->mtime, when, sizeof when);
-    lv_obj_t *d = lv_label_create(row);
-    lv_label_set_text(d, when);
-    lv_obj_set_style_text_font(d, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
-    lv_obj_set_style_text_color(d, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    when_label(e->mtime, when, sizeof when);
+    lv_obj_t *w = lv_label_create(top);
+    lv_label_set_text(w, when);
+    lv_obj_set_style_text_font(w, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
+    lv_obj_set_style_text_color(w, lv_color_hex(0x6e7681), LV_PART_MAIN);
+
+    /* THE SECOND LINE IS THE NOTE, not the date. A title on its own tells you
+     * the name of a thing you already named. And no filler line for a note that
+     * is only a title: the row has a fixed height, so the title centres in it.
+     */
+    if (!e->snip[0]) return;
+
+    lv_obj_t *s = lv_label_create(row);
+    lv_label_set_text(s, e->snip);
+    lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(s, LV_PCT(100));
+    lv_obj_set_height(s, LINE_CAPTION);
+    lv_obj_set_style_text_font(s, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s, lv_color_hex(0x8a949e), LV_PART_MAIN);
+}
+
+static void search_cb(lv_event_t *ev)
+{
+    lv_obj_t *ta = (lv_obj_t *)lv_event_get_target(ev);
+    strlcpy(s_query, lv_textarea_get_text(ta), sizeof s_query);
+    filter();
+    if (s_list) os_list_set(s_list, s_scount, build_row, NULL);
 }
 
 static void new_cb(lv_event_t *ev)
@@ -629,7 +913,9 @@ static void new_cb(lv_event_t *ev)
     char name[64];
     snprintf(name, sizeof name, "%lld.txt", (long long)time(NULL));
     save_note(name, "");
-    show_editor(name);
+    scan();
+    strlcpy(s_open, name, sizeof s_open);
+    os_view_push(&EDITOR_VIEW);
 }
 
 static void show_list(void)
@@ -637,35 +923,147 @@ static void show_list(void)
     /* Any revealed row is about to be freed; drop the reference first. */
     os_swipe_close_open();
     lv_obj_clean(s_root);
-    s_editor = s_toolbar = s_paste_btn = NULL;
+    s_list = s_search = NULL;
+    s_editor = s_toolbar = s_paste_btn = s_undo_btn = NULL;
+    s_was_wide = landscape();
+    set_edge(s_root);
     scan();
 
-    lv_obj_t *bar = lv_obj_create(s_root);
-    lv_obj_set_width(bar, LV_PCT(100));
-    lv_obj_set_height(bar, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+    /* NO WRAPPER OBJECT between the root and the rows. An extra non-scrollable
+     * container around a list is what --smoke reports as content below a fold
+     * nobody can reach: the list scrolls perfectly well and the box does not. */
+    lv_obj_set_flex_flow(s_root, LV_FLEX_FLOW_COLUMN);
+
+    /* "New note" is a floating button upright and a chip in the header
+     * sideways, and that is an ORIENTATION decision rather than a cosmetic one:
+     * upright there are 500 px of empty screen under the last row and the
+     * button is where the thumb already is, while sideways the list is 470 px
+     * tall and a 112 px circle over it costs a whole row. */
+    bool compact = landscape();
+
+    lv_obj_t *head = bare(s_root);
+    lv_obj_set_width(head, LV_PCT(100));
+    lv_obj_set_height(head, OS_ROW_MIN);
+    lv_obj_set_style_pad_hor(head, s_edge, LV_PART_MAIN);
+    lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(head, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
 
-    lv_obj_t *title = lv_label_create(bar);
-    lv_label_set_text(title, T(T_NAME));
-    lv_obj_set_style_text_color(title, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-    icon_btn(bar, LV_SYMBOL_PLUS, 0x4c8dff, new_cb);
+    /* §7's `title`. The screen still names itself: os_core's status bar carries
+     * a comment saying the title moved up there and no label was ever created,
+     * so there is nothing above this to read. */
+    lv_obj_t *h = lv_label_create(head);
+    lv_label_set_text(h, T(T_NAME));
+    lv_obj_set_style_text_font(h, &aether_font_32, LV_PART_MAIN);
+    lv_obj_set_style_text_color(h, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
-    if (s_ecount == 0) {
-        /* NULL hint on purpose: an empty notebook is empty because nobody has
-         * written anything, and saying so would be filler. The parameter exists
-         * so that is a decision somebody made — see os_empty.h. */
-        os_empty(s_root, T(T_EMPTY), NULL);
-        return;
+    /* One trailing group, so the header is a title on one side and everything
+     * else on the other, however many things "everything else" becomes. */
+    lv_obj_t *tail = bare(head);
+    lv_obj_set_size(tail, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(tail, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(tail, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(tail, OS_CHIP_GAP, LV_PART_MAIN);
+
+    lv_obj_t *c = lv_label_create(tail);
+    char cbuf[40];
+    if (s_acount == 1) snprintf(cbuf, sizeof cbuf, "%s", T(T_COUNT_ONE));
+    else               snprintf(cbuf, sizeof cbuf, T(T_COUNT_FMT), s_acount);
+    lv_label_set_text(c, cbuf);
+    lv_obj_set_style_text_font(c, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(c, lv_color_hex(0x6e7681), LV_PART_MAIN);
+
+    if (compact) chip(tail, LV_SYMBOL_PLUS, 0x7c5cff, new_cb, false);
+
+    /* A search field, because there was no way at all to find a note and the
+     * notebook only grows. It is a band, not an icon that reveals a band: one
+     * 96 px row is cheaper than a mode. */
+    lv_obj_t *sw = bare(s_root);
+    lv_obj_set_width(sw, LV_PCT(100));
+    /* A DEFINITE height. The wrapper was LV_SIZE_CONTENT around a textarea that
+     * is itself LV_SIZE_CONTENT and LV_PCT(100) wide — a circular measurement,
+     * which LVGL resolves to something enormous rather than to an error:
+     * --smoke reported this 96 px band as 5264 px tall. Nothing looked wrong in
+     * any screenshot. */
+    lv_obj_set_height(sw, OS_TOUCH_FLOOR + 8);
+    lv_obj_set_flex_flow(sw, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(sw, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER);
+
+    s_search = lv_textarea_create(sw);
+    lv_textarea_set_one_line(s_search, true);
+    lv_textarea_set_placeholder_text(s_search, T(T_SEARCH));
+    lv_textarea_set_text(s_search, s_query);
+    lv_obj_set_width(s_search, LV_PCT(CONTENT_PCT));
+    /* Its height comes from the padding: a one-line textarea puts its label at
+     * the TOP of whatever box it is given, so an 88 px box drew the placeholder
+     * against the ceiling. 28, not 27 — --audit-touch measured 86 and said so.
+     */
+    lv_obj_set_height(s_search, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_ver(s_search, 28, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_search, 14, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_search, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_search, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(s_search, 20, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_search, &aether_font_26, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_search, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_add_event_cb(s_search, search_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    os_input_bind(s_search);
+
+    if (s_scount == 0) {
+        /* An empty notebook is empty because nobody has written anything, and
+         * saying so would be filler — the hint is NULL on purpose, and it is a
+         * decision somebody made (os_empty.h). An empty SEARCH is the other
+         * case: there the cause is invisible and worth a line. */
+        if (s_query[0]) os_empty(s_root, T(T_EMPTY_FIND), T(T_EMPTY_FIND_HINT));
+        else            os_empty(s_root, T(T_EMPTY), NULL);
+    } else {
+        s_list = os_list_create(s_root);
+        /* os_list_create() asks for flex_grow 1, and flex_grow only resolves
+         * against a definite height. */
+        lv_obj_set_height(s_list, 0);
+        os_list_set(s_list, s_scount, build_row, NULL);
     }
 
-    s_list = os_list_create(s_root);
-    os_list_set(s_list, s_ecount, build_row, NULL);
+    if (compact) return;
+
+    lv_obj_t *fab = lv_button_create(s_root);
+    lv_obj_add_flag(fab, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_set_size(fab, OS_TOUCH_COMFY, OS_TOUCH_COMFY);
+    lv_obj_align(fab, LV_ALIGN_BOTTOM_RIGHT, -s_edge, -32);
+    lv_obj_set_style_radius(fab, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(fab, lv_color_hex(0x7c5cff), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(fab, 24, LV_PART_MAIN);
+    lv_obj_set_style_shadow_color(fab, lv_color_hex(0x000000), LV_PART_MAIN);
+    lv_obj_set_style_shadow_opa(fab, LV_OPA_50, LV_PART_MAIN);
+    lv_obj_add_event_cb(fab, new_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *fl = lv_label_create(fab);
+    lv_label_set_text(fl, LV_SYMBOL_PLUS);
+    lv_obj_set_style_text_font(fl, &aether_font_26, LV_PART_MAIN);
+    lv_obj_center(fl);
+}
+
+/* §8 and APP-PATTERN §5: a layout that genuinely differs is REBUILT on the size
+ * change, not nudged — and the orientation guard is not decoration.
+ *
+ * WITHOUT IT THIS CRASHES, deterministically, and ASan named it in one run:
+ * lv_textarea_create() calls lv_obj_update_layout() from inside its own
+ * constructor, that walks up and sends LV_EVENT_SIZE_CHANGED to the root, and
+ * an unguarded handler lv_obj_clean()s the tree the constructor is still
+ * standing in. Every other app in this OS compares the orientation first; this
+ * is why. */
+static void size_cb(lv_event_t *ev)
+{
+    (void)ev;
+    if (landscape() == s_was_wide) return;
+    s_was_wide = landscape();
+
+    /* The 90 % widths re-resolve on their own; the margin is a pixel count and
+     * does not. Cleaning a root from inside its own size event is the same
+     * use-after-free the guard above exists for, hence the async. */
+    if (s_view_root) lv_async_call(rebuild_editor_async, NULL);
+    else             lv_async_call((lv_async_cb_t)(void *)show_list, NULL);
 }
 
 /* --- app -------------------------------------------------------------- */
@@ -674,25 +1072,40 @@ static void on_create(lv_obj_t *root)
 {
     s_root = root;
     s_open[0] = '\0';
+    s_query[0] = '\0';
+    s_was_wide = landscape();
     lv_obj_set_style_bg_color(root, lv_color_hex(0x0d1117), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 0, LV_PART_MAIN);
     lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(root, size_cb, LV_EVENT_SIZE_CHANGED, NULL);
+    show_list();
+}
+
+/* The app root is never rebuilt while a view sits on top of it, so the list
+ * behind the editor still shows the title the note had when it was opened. */
+static void on_resume(void)
+{
     show_list();
 }
 
 static void on_destroy(void)
 {
     autosave();                       /* leaving the app is a save point too */
-    free(s_entries);
-    s_entries = NULL;
-    s_ecount = 0;
+    free(s_all);
+    s_all = NULL;
+    s_acount = 0;
+    free(s_shown);
+    s_shown = NULL;
+    s_scount = 0;
     free(s_undo);
     s_undo = NULL;
     s_root = s_list = s_editor = s_toolbar = s_paste_btn = NULL;
+    s_undo_btn = s_search = s_view_root = NULL;
     s_open[0] = '\0';
+    s_query[0] = '\0';
 }
 
 static const char *name(void) { return T(T_NAME); }
@@ -704,6 +1117,7 @@ static const os_app_t APP = {
     .color = 0x7c5cff,
     .needs_sd = true,
     .on_create = on_create,
+    .on_resume = on_resume,
     .on_destroy = on_destroy,
 };
 
