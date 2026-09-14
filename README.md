@@ -60,9 +60,23 @@ those to the Espressif registry — see
 [issue #1](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/issues/1).
 `libraries/` is the sibling layout those `../` paths expect.
 
+The short way builds everything, finds ESP-IDF 5.5.x by itself, and needs no
+activated environment:
+
+```bash
+npm install
+npm run build        # all four images, clean and without ccache → dist/
+npm run flasher      # write them to a board from a browser, over WebSerial
+```
+
+`npm run build:v1` / `:air` / `:c6` / `:c5` build one variant (a board pulls in
+the co-processor image it embeds). See [docs/WEB-FLASHER.md](docs/WEB-FLASHER.md).
+
+By hand, with an activated environment:
+
 ```bash
 . ~/.espressif/tools/activate_idf_v5.5.4.sh   # ESP-IDF 5.5.4 (EIM), or `. $IDF_PATH/export.sh`
-./build.sh t_display_p4                       # base board  → build_t_display_p4/
+./build.sh t_display_p4                       # V1.0 board → build_t_display_p4/
 ./build.sh t_display_p4 flash monitor
 ```
 
@@ -106,6 +120,7 @@ firmware's own parsers. Its commands are in
 | [APP-PATTERN.md](docs/APP-PATTERN.md) | How to build an app: descriptor, gates, i18n, lifecycle. |
 | [UI-DESIGN.md](docs/UI-DESIGN.md) | How to lay a screen out: the panel in millimetres, touch minimums, spacing and type — and which of it the shell should own rather than each app. |
 | [SIMULATOR.md](docs/SIMULATOR.md) | What the simulator proves, what it cannot, and every command. |
+| [WEB-FLASHER.md](docs/WEB-FLASHER.md) | `npm run build` and `npm run flasher`: how the four builds are found, ordered and served to a browser. |
 
 Long-form reasoning, linked from the roadmap phase it belongs to — these carry
 the *why*, never the status:

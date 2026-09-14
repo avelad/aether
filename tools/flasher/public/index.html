@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aether Flasher</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>Aether Flasher</h1>
+    <span class="sub" data-i18n="app.sub"></span>
+    <span class="spacer"></span>
+    <span class="badge" id="distBadge" data-i18n="badge.loadingDist"></span>
+    <span class="badge" id="serialBadge" data-i18n="badge.checking"></span>
+  </header>
+
+  <!-- Nothing below works without WebSerial, so it replaces the whole flow. -->
+  <div class="nope" id="unsupported" hidden>
+    <h3 data-i18n="unsupported.title"></h3>
+    <p data-i18n-html="unsupported.body"></p>
+  </div>
+
+  <div class="nope" id="noDist" hidden>
+    <h3 data-i18n="noDist.title"></h3>
+    <p data-i18n-html="noDist.body"></p>
+  </div>
+
+  <main id="flow" hidden>
+
+    <section id="secBoard">
+      <div class="step"><span class="n">1</span><h2 data-i18n="step.board"></h2>
+        <button class="act" id="changeBoard" data-i18n="action.change" hidden></button>
+      </div>
+      <div class="cards" id="boardCards"></div>
+      <div class="picked" id="boardPicked" hidden></div>
+    </section>
+
+    <section id="secImage" hidden>
+      <div class="step"><span class="n">2</span><h2 data-i18n="step.image"></h2></div>
+      <div class="tabs" id="tabs"></div>
+
+      <div id="paneLocal">
+        <div class="cards" id="imageCards"></div>
+      </div>
+
+      <div id="paneUrl" hidden>
+        <div class="src">
+          <div class="field">
+            <input type="url" id="urlInput" spellcheck="false">
+            <button class="btn" id="urlLoad" data-i18n="url.load"></button>
+          </div>
+        </div>
+        <div id="urlOut"></div>
+      </div>
+
+      <div id="paneFiles" hidden>
+        <div class="src">
+          <div class="drop" id="drop"></div>
+          <input type="file" id="fileInput" multiple accept=".bin,application/octet-stream" hidden>
+          <div id="filesOut"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="secPorts" hidden>
+      <div class="step"><span class="n">3</span><h2 data-i18n="step.device"></h2>
+        <button class="act" id="probeAll" data-i18n="action.probeAll"></button>
+      </div>
+      <div id="boardHint"></div>
+      <div class="ports" id="portList"></div>
+    </section>
+
+    <section id="secOptions" hidden>
+      <div class="step"><span class="n">4</span><h2 data-i18n="step.options"></h2></div>
+      <div class="row">
+        <label class="opt" id="eraseLabel">
+          <input type="checkbox" id="eraseAll"> <span data-i18n="opt.erase"></span>
+        </label>
+        <span class="hint" id="optHint"></span>
+      </div>
+    </section>
+
+    <section id="secFlash" hidden>
+      <div class="step"><span class="n">5</span><h2 data-i18n="step.flash"></h2></div>
+      <div id="flashBanner"></div>
+      <div class="row">
+        <button class="btn" id="flashBtn" data-i18n="flash.btn" disabled></button>
+        <span class="hint" id="flashHint"></span>
+      </div>
+      <div class="prog" id="progress" hidden>
+        <div class="lbl"><span id="progLabel"></span><span id="progPct"></span></div>
+        <div class="bar"><i id="progBar" style="width:0%"></i></div>
+        <div class="parts" id="progParts"></div>
+      </div>
+      <pre class="log" id="log" hidden></pre>
+    </section>
+
+  </main>
+
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,128 @@
+#!/usr/bin/env node
+// flasher_args.json → dist/ + dist/manifest.json.
+//
+// Every offset, flash setting, chip and stub flag is read out of the build's
+// OWN flasher_args.json. Nothing here hard-codes them, because they already
+// differ between variants: the P4 bootloader sits at 0x2000, the C6's at 0x0,
+// the C5's back at 0x2000, and the C5 build sets "stub": false.
+
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { BOARDS, BUILDS, ORDER } from "./builds.mjs";
+
+const ROOT_DEFAULT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+const CHIP_NAMES = {
+  esp32p4: "ESP32-P4",
+  esp32c6: "ESP32-C6",
+  esp32c5: "ESP32-C5",
+};
+
+function gitDescribe(root) {
+  const r = spawnSync("git", ["-C", root, "rev-parse", "--short", "HEAD"], { encoding: "utf8" });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+function readFlasherArgs(root, id) {
+  const b = BUILDS[id];
+  const dir = path.join(root, b.project, b.buildDir);
+  const f = path.join(dir, "flasher_args.json");
+  if (!existsSync(f)) return null;
+  return { dir, args: JSON.parse(readFileSync(f, "utf8")) };
+}
+
+function buildEntry(root, id, outDir) {
+  const found = readFlasherArgs(root, id);
+  if (!found) return null;
+  const { dir, args } = found;
+  const b = BUILDS[id];
+
+  const chipId = args.extra_esptool_args?.chip;
+  const chip = CHIP_NAMES[chipId];
+  if (!chip) throw new Error(`${id}: flasher_args.json names an unknown chip "${chipId}"`);
+  if (chip !== CHIP_NAMES[b.target]) {
+    throw new Error(
+      `${id}: built for ${chip} but the build definition says ${CHIP_NAMES[b.target]}.\n` +
+        `The build directory is stale — rebuild it rather than shipping it.`,
+    );
+  }
+
+  const destDir = path.join(outDir, id);
+  mkdirSync(destDir, { recursive: true });
+
+  const parts = Object.entries(args.flash_files)
+    .map(([offset, rel]) => {
+      const src = path.join(dir, rel);
+      if (!existsSync(src)) throw new Error(`${id}: flasher_args.json lists ${rel}, which is missing`);
+      const name = path.basename(rel);
+      copyFileSync(src, path.join(destDir, name));
+      return { path: `${id}/${name}`, offset: Number.parseInt(offset, 16), size: statSync(src).size };
+    })
+    .sort((a, x) => a.offset - x.offset);
+
+  return {
+    id,
+    board: b.board,
+    role: b.role,
+    label: b.label,
+    chip,
+    flash: {
+      size: args.flash_settings.flash_size,
+      mode: args.flash_settings.flash_mode,
+      freq: args.flash_settings.flash_freq,
+    },
+    // The C5 build says stub: false, and the flasher has to honour it.
+    useStub: args.extra_esptool_args?.stub !== false,
+    // Ours, not the IDF's: the P4 is the board's own USB, the co-processors are
+    // only reachable through a USB-TTL adapter.
+    connection: b.role === "app" ? "usb" : "uart",
+    parts,
+  };
+}
+
+export function collect({ root = ROOT_DEFAULT, log = console.log } = {}) {
+  const outDir = path.join(root, "dist");
+  rmSync(outDir, { recursive: true, force: true });
+  mkdirSync(outDir, { recursive: true });
+
+  const builds = [];
+  for (const id of ORDER) {
+    const entry = buildEntry(root, id, outDir);
+    if (entry) builds.push(entry);
+    else log(`dist: ${id} has not been built — left out`);
+  }
+
+  if (builds.length === 0) {
+    throw new Error("Nothing to collect: no build directory holds a flasher_args.json.");
+  }
+
+  const have = new Set(builds.map((b) => b.id));
+  const manifest = {
+    generatedAt: new Date().toISOString(),
+    git: gitDescribe(root),
+    boards: BOARDS.map((b) => ({
+      ...b,
+      // The application first: it is what you want almost every time, and the
+      // co-processor is the exception that needs an adapter on the desk.
+      builds: ORDER.filter((id) => BUILDS[id].board === b.id && have.has(id)).sort(
+        (x, y) => (BUILDS[x].role === "app" ? 0 : 1) - (BUILDS[y].role === "app" ? 0 : 1),
+      ),
+    })).filter((b) => b.builds.length > 0),
+    builds,
+  };
+
+  writeFileSync(path.join(outDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  log(`dist: ${builds.length} image(s) — ${builds.map((b) => b.id).join(", ")}`);
+  return manifest;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  try {
+    collect();
+  } catch (e) {
+    console.error(`\n${e.message}\n`);
+    process.exit(1);
+  }
+}

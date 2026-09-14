@@ -1,0 +1,446 @@
+# Build driver and web flasher
+
+Two npm entry points over the existing ESP-IDF tree:
+
+| | |
+|---|---|
+| `npm run build` | Clean-builds the four firmware images and collects them into `dist/`. |
+| `npm run flasher` | Serves a local page that writes those images to a board over WebSerial. |
+
+Nothing here replaces `idf.py`. Both are drivers: they find the toolchain, run
+the same command lines the docs already state, and read the offsets out of the
+build's own `flasher_args.json` so nothing can drift.
+
+## Naming
+
+LILYGO call the two boards **T-Display-P4 V1.0** and **T-Display-P4 AIR**, and
+the user interface says exactly that. The build identifiers stay
+`t_display_p4` / `t_display_p4_air`: they are the names of the `sdkconfig`
+files, the build directories and the `board/` sources, and renaming them would
+be a repository-wide change with nothing to gain. The manifest carries a `label`
+so the two vocabularies meet in one place.
+
+---
+
+## 1. The four builds
+
+| npm id | Board | Chip | Build dir | App binary |
+|---|---|---|---|---|
+| `t_display_p4` | V1.0 | ESP32-P4 | `build_t_display_p4/` | `aether.bin` |
+| `t_display_p4_air` | AIR | ESP32-P4 | `build_t_display_p4_air/` | `aether.bin` |
+| `coproc_c6` | V1.0 | ESP32-C6 | `coproc/firmware/build/` | `aether_coproc.bin` |
+| `coproc_c5` | AIR | ESP32-C5 | `coproc/firmware/build_c5/` | `aether_coproc.bin` |
+
+The command lines, verbatim from `CMakeLists.txt` and `coproc/README.md`:
+
+```
+idf.py -B build_t_display_p4     -D SDKCONFIG=sdkconfig.t_display_p4 \
+       -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.t_display_p4" \
+       set-target esp32p4 build
+
+idf.py -B build_t_display_p4_air -D SDKCONFIG=sdkconfig.t_display_p4_air \
+       -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.t_display_p4_air" \
+       set-target esp32p4 build
+
+# in coproc/firmware
+idf.py -B build    set-target esp32c6 build
+idf.py -B build_c5 -D SDKCONFIG=sdkconfig.c5 set-target esp32c5 build
+```
+
+The per-variant `SDKCONFIG_DEFAULTS` is **mandatory**, not a nicety: a plain
+`idf.py build` ignores the pre-production-silicon settings and produces a binary
+the board refuses. The driver never offers a path that omits them.
+
+### 1.1 Build order, and the blob that sits between the two halves
+
+`main/CMakeLists.txt` does `EMBED_FILES "coproc_image.bin"`. The P4 application
+carries the co-processor's image inside itself and pushes it over the link on
+boot (`main/coproc_sync.c`), because the P4 is the only route into that chip.
+
+So the four builds are **not** four independent jobs. They are two pairs:
+
+```
+1. build coproc_c6      →  coproc/firmware/build/aether_coproc.bin
+2. cp that → main/coproc_image.bin
+3. build t_display_p4                 (embeds the C6 image)
+
+4. build coproc_c5      →  coproc/firmware/build_c5/aether_coproc.bin
+5. cp that → main/coproc_image.bin
+6. build t_display_p4_air             (embeds the C5 image)
+
+7. restore main/coproc_image.bin to the C6 image, so the tree ends in a
+   known state and a later bare `idf.py build` of the V1.0 board is right.
+```
+
+`touch main/CMakeLists.txt` after the copy — the step documented as the one that
+bites — is **not needed here** only because every build is a clean build. If a
+`--dirty` fast path is ever added it becomes mandatory again.
+
+> **Decision needed.** Step 5–6 is a behaviour change. Today `main/coproc_image.bin`
+> holds the C6 image and the AIR build embeds it too, which is wrong by intent —
+> the AIR carries a C5. Pairing it correctly is what this design assumes. The
+> alternative is to leave both variants shipping the C6 blob until an AIR board
+> is on a desk. The AIR has never run on hardware, so the risk either way is paper.
+
+`main/coproc_image.bin` is **not tracked** (`.gitignore` has `*.bin`), so on a
+fresh clone the P4 build cannot link at all until a co-processor build has run.
+`npm run build` fixes that as a side effect: the C6 half always runs first.
+
+### 1.2 "No cache"
+
+Per build, before compiling:
+
+- `rm -rf` the build directory.
+- `rm -f` that variant's `sdkconfig` (`sdkconfig.t_display_p4`, `sdkconfig.c5`,
+  the coproc's plain `sdkconfig`, …) so kconfig regenerates from the defaults.
+  Without this, `set-target` reuses a stale config and "clean build" is a word.
+- `IDF_CCACHE_ENABLE=0` in the child environment.
+
+Not removed by default: `managed_components/` and `dependencies.lock`. Those are
+fetched dependencies, not build cache, and dropping them makes the build need
+the network and silently float versions off the lock. `npm run build -- --purge-deps`
+opts in for the rare case where that is the actual question.
+
+### 1.3 Finding ESP-IDF 5.5.x
+
+The environments differ and the driver must not care. Resolution order, first hit wins:
+
+1. `AETHER_IDF_ACTIVATE` — an explicit path to an activation or `export.sh` script.
+2. **Already active**: `idf.py` is on `PATH` and `idf.py --version` says `v5.5.x`.
+   Used as-is, no script sourced. This is the Docker (`espressif/idf:release-v5.5`)
+   and "already ran export.sh" case.
+3. **EIM layout**: glob `~/.espressif/tools/activate_idf_v5.5.*.sh`, sort by
+   version, take the highest. This machine has `v5.5.4` *and* `v6.0.2` — the glob
+   is what keeps 6.0.2 out.
+4. **Classic layout**: `export.sh` under, in order, `$IDF_PATH`, `~/esp/esp-idf`,
+   `~/esp/v5.5.*/esp-idf`, `~/.espressif/v5.5.*/esp-idf`, `/opt/esp/idf`,
+   `~/esp-idf`. The version is read from `version.txt` or `git describe` and must
+   match `5.5.`.
+
+Whatever is found, the version is confirmed by running `idf.py --version` once
+before any build, and a mismatch is a hard stop with the found path printed.
+
+Every invocation is `bash -c 'source <script> >/dev/null 2>&1; idf.py …'`:
+
+- `bash`, because the activation script does not target zsh.
+- sourced in the **same** shell as `idf.py` — `idf.py` is a shell *function* the
+  script defines, so piping the source through anything, or `exec idf.py`, loses it.
+  This is why `./build.sh` fails today and why the driver does not call it.
+
+**Platform scope.** macOS and Linux are supported. On Windows the IDF exposes
+`export.ps1` / the ESP-IDF command prompt and there is no `bash` to source into;
+the driver detects `win32`, and either finds case 2 (the user is already in an
+IDF prompt) or stops with a message pointing at that prompt or WSL. Promising
+more than that would be a promise the script cannot keep.
+
+### 1.4 Output
+
+```
+dist/
+  manifest.json
+  t_display_p4/     bootloader.bin  partition-table.bin  ota_data_initial.bin  aether.bin
+  t_display_p4_air/ …
+  coproc_c6/        bootloader.bin  partition-table.bin  ota_data_initial.bin  aether_coproc.bin
+  coproc_c5/        …
+```
+
+`dist/` is generated and gitignored.
+
+`manifest.json` is built **from each build's own `flasher_args.json`** — offsets,
+flash mode/size/freq, chip, and whether the stub is usable all come from there,
+never from a constant in our code. They already differ between variants: the P4
+bootloader sits at `0x2000`, the C6's at `0x0`, the C5's back at `0x2000`; and
+the C5 build sets `"stub": false`.
+
+```json
+{
+  "generatedAt": "2026-09-14T09:12:44Z",
+  "idf": "v5.5.4",
+  "git": "231db3f",
+  "boards": [
+    { "id": "v1",  "label": "T-Display-P4 V1.0", "builds": ["t_display_p4", "coproc_c6"] },
+    { "id": "air", "label": "T-Display-P4 AIR",  "builds": ["t_display_p4_air", "coproc_c5"] }
+  ],
+  "builds": [
+    {
+      "id": "t_display_p4",
+      "board": "v1",
+      "role": "app",
+      "label": "Aether",
+      "chip": "ESP32-P4",
+      "flash": { "size": "16MB", "mode": "dio", "freq": "80m" },
+      "useStub": true,
+      "connection": "usb",
+      "parts": [
+        { "path": "t_display_p4/bootloader.bin",       "offset": 8192,   "size": 25344   },
+        { "path": "t_display_p4/partition-table.bin",  "offset": 32768,  "size": 3072    },
+        { "path": "t_display_p4/ota_data_initial.bin", "offset": 172032, "size": 8192    },
+        { "path": "t_display_p4/aether.bin",           "offset": 196608, "size": 4368528 }
+      ]
+    }
+  ]
+}
+```
+
+`board`, `role` (`app` | `coproc`) and `connection` (`usb` | `uart`) are ours,
+not the IDF's. They drive the two-step choice in §2.4 and the device filtering
+in §2.5.
+
+### 1.5 npm scripts
+
+```json
+"build"        : full clean build of all four, then dist/
+"build:v1"     : --only t_display_p4      (pairs with the C6 build it needs)
+"build:air"    : --only t_display_p4_air  (pairs with the C5 build it needs)
+"build:c6"     : --only coproc_c6
+"build:c5"     : --only coproc_c5
+"dist"         : re-collect dist/ from existing build dirs, compiling nothing
+"flasher"      : serve the page and open a browser
+```
+
+Builds run sequentially. They are already `ninja -j$(nproc)` internally, so
+running two at once trades a contended machine for nothing — and the blob swap
+in §1.1 makes the two pairs genuinely ordered.
+
+Expect roughly 20–30 minutes for the full four from cold.
+
+---
+
+## 2. `npm run flasher`
+
+### 2.1 The server
+
+`tools/flasher/serve.mjs`, on `node:http`, **no dependencies of its own**. It serves:
+
+| Route | From |
+|---|---|
+| `/` | `tools/flasher/public/` |
+| `/dist/*` | `dist/` |
+| `/vendor/esptool-js.js` | `node_modules/esptool-js/bundle.js` |
+| `/doc/coproc` | `coproc/README.md`, the one document a card links to |
+| `/fetch?url=…` | whatever that URL holds — §2.8 |
+
+Then it opens the browser (`open` / `xdg-open` / `start`). Port 7331, `--port`
+and `PORT` override, next free port if taken. `--no-open` for a headless run.
+
+If `dist/manifest.json` is missing the page still loads and shows an empty state
+naming `npm run build`. If `node_modules/esptool-js` is missing the server stops
+before opening anything and says `npm install`.
+
+### 2.2 esptool-js
+
+`esptool-js@0.6.1`, a real dependency in `package.json`. Its published
+`bundle.js` is a single self-contained ES module (pako and every flasher stub
+inlined, 218 KB) — served straight from `node_modules`, no build step, no CDN,
+works offline. Verified to carry `ESP32P4ROM`, `ESP32C6ROM` and `ESP32C5ROM` and
+their stubs.
+
+### 2.3 Language
+
+The page speaks the six languages the firmware itself carries
+(`components/os_i18n`): English, Spanish, French, German, Italian and
+Portuguese. It takes the first entry of `navigator.languages` that it has
+strings for and falls back to English, which is also the fallback for any single
+key a translation is missing — a missing string renders in English, never blank.
+
+`tools/flasher/public/i18n.js` holds all six tables and nothing else; the static
+markup carries `data-i18n` keys and is filled at boot.
+
+### 2.4 Browser support
+
+WebSerial needs a Chromium desktop browser (Chrome, Edge, Opera, Brave…) and a
+secure context. `http://localhost` **is** a secure context, so no TLS is needed.
+
+The page checks `'serial' in navigator` before anything else and, when it is
+missing, replaces the whole flow with a plain explanation rather than letting a
+Connect button fail later. Firefox and Safari have no WebSerial and no flag for it.
+
+### 2.5 The flow: board first, then what to write
+
+The board is chosen **before** anything is offered, because three of the four
+images are wrong for any given board and showing all four invites exactly the
+mistake the page exists to prevent.
+
+```
+1. Your board      V1.0  |  AIR                        (kept in localStorage)
+2. What to write   built here | from a URL | your own files       (§2.8)
+                   Aether (ESP32-P4)  |  Co-processor (ESP32-C6 or -C5)
+3. Device          §2.6 — pick among everything plugged in
+4. Options         erase-all (§2.7)
+5. Write           progress, then log
+```
+
+Step 1 applies to the local images only, so it disappears on the other two tabs
+— and the step numbers are assigned to the steps that are actually on screen,
+so none of them ever looks missing.
+
+On the *built here* tab, step 2 shows exactly two options and both are named for
+the chosen board: on V1.0 the co-processor is a C6, on AIR it is a C5. The user
+never sees the other board's images.
+
+The co-processor option carries one line of warning — **it needs a USB-TTL
+adapter** — and nothing else. The procedure behind it (the P4 running
+`coproc/prepare_download`, BOOT held, RESET tapped) belongs in
+`coproc/README.md`, and the card links there instead of restating it.
+
+### 2.6 Several boards plugged in at once
+
+Yes, and the chip can be identified for real.
+
+**What WebSerial gives us.** `navigator.serial.getPorts()` returns every port the
+user has already granted this origin, with no user gesture — so on the second
+visit the list is already populated. `requestPort()` (gesture required) adds one
+through Chrome's own picker. `port.getInfo()` returns `usbVendorId` /
+`usbProductId` and **nothing else**: the page cannot see `/dev/cu.usbmodem5B91…`,
+cannot see a product string, and cannot correlate a row with what `ls /dev/cu.*`
+shows. Any UI that pretends otherwise is lying. Rows are therefore identified by
+VID/PID, by what a probe finds, and by the order they were added.
+
+**What VID/PID already tells us**, before touching the chip:
+
+| VID:PID | What it is | Therefore |
+|---|---|---|
+| `303A:1001` | Espressif USB-Serial-JTAG | the P4 itself — the board's own USB |
+| `10C4:EA60` | CP210x | a USB-TTL adapter ⇒ the co-processor |
+| `1A86:7523` / `1A86:55D4` | CH340 / CH9102 | a USB-TTL adapter ⇒ the co-processor |
+| `0403:6001` / `0403:6010` | FTDI | a USB-TTL adapter ⇒ the co-processor |
+
+That is a strong hint, not proof — it identifies the USB bridge, not the silicon
+behind it. So it is used to **rank and filter**, never to decide.
+
+**The probe is the proof.** `ESPLoader.detectChip()` resets the part into
+download mode and reads the chip-magic register, returning `ESP32-P4`,
+`ESP32-C6` or `ESP32-C5`. Two things make this safe to lean on here:
+
+- esptool-js picks the reset strategy itself: `esploader.js:514` selects
+  `UsbJtagSerialReset` whenever the PID is `0x1001`. That is precisely the P4's
+  own USB, and precisely the sequence that a hand-rolled DTR/RTS attempt gets
+  wrong — it is why the chip used to land in `boot:0x307 (DOWNLOAD)` while
+  reporting `rst:0x1 (POWERON)`.
+- A probe ends with a hard reset, so a board that was running the app goes back
+  to running the app.
+
+**When each port is probed.** Automatically on the `303A:1001` ports, because
+those answer in well under a second and they are the common case. On demand
+(a "Identificar" button per row) for the UART-adapter ports, because a
+co-processor that is not already in download mode cannot answer, and seven
+connect attempts against silence is ten seconds of nothing. The result is cached
+per port for the session.
+
+**The list, then.** One row per port: VID/PID, the guess from the table, the
+detected chip once known, and a state — not identified / identifying… / the chip
+/ no answer. Rows whose chip does not match the image chosen in step 2 stay
+visible but are marked incompatible and cannot be selected; a row that has not
+been probed is selectable, and the mismatch is then caught at step 5 instead.
+
+The rows are labelled this way because WebSerial gives the page no port name to
+label them with. That is a fact about the API, not something the reader needs
+explained on screen, so it lives here and not in the interface.
+
+**Detection can correct the board choice.** Both boards are ESP32-P4, so the app
+image cannot be told apart by probing and the step-1 selector is genuinely
+needed. The co-processor can: a probe that says `ESP32-C5` while V1.0 is
+selected means the board is an AIR, and the page says so and offers to switch
+rather than refusing with no explanation.
+
+**The guard stays.** Even with the row labelled, `writeFlash` is refused when the
+connected chip is not the image's chip. It is the one check that stops a C6
+image going into a P4, and it costs nothing to keep behind a UI that should
+already have made it impossible.
+
+### 2.7 Flashing
+
+One `writeFlash` over the manifest's parts, per-part and overall progress, then a
+hard reset. esptool-js's own output goes to a monospace log panel, cleared at the
+start of each run. When something fails, that is the thing to paste.
+
+**115200 baud, fixed, with no selector.** Measured on two real boards: nothing
+else works. `ESPLoader.main()` issues a baud change whenever the requested rate
+differs from the 115200 the ROM starts at, and neither board survives that
+change — so the page asks for 115200, the change is never issued, and there is
+no speed left to choose. A selector here would only offer four ways to fail.
+
+The one option left is an erase-all checkbox, default off. It is disabled for the
+C5 image: esptool-js honours `eraseAll` only while the stub is running, and that
+build declares `stub: false`, so a ticked box would silently erase nothing. The
+page says why rather than lying.
+
+### 2.8 Two more sources: a URL, and your own files
+
+Step 2 is three tabs — **built here**, **from a URL**, **your own files** — over
+one shape. A local build, a build from a remote manifest and a pile of dropped
+files all reduce to
+
+```
+Source = { label, chip | null, useStub, flash, parts: [{ name, address, data | url }] }
+```
+
+and everything downstream of step 2 only ever sees that. The one field that
+changes behaviour is `chip`.
+
+**A URL is two different things and they are not treated alike.** The page
+downloads it, and a first byte of `0xE9` — the ESP image magic — settles the
+question before any `JSON.parse` is attempted:
+
+- A **`manifest.json`** brings its own chip, offsets and flash settings, so it
+  is exactly as trustworthy as the local one: the §2.6 guard stays a **refusal**.
+  Its `parts[].path` are resolved against the manifest's own URL. Its cards
+  follow the order in its own `boards[].builds`, not its `builds` array, because
+  that is where the application-before-co-processor ordering lives (§1.4). The
+  board selector in step 1 is hidden: a remote manifest brings its own grouping
+  and ours has no business overriding it.
+- A **loose `.bin`** declares nothing — not the chip, not the offset, not the
+  layout. So the guard **cannot** be a refusal; there is nothing to compare
+  against. It degrades to a confirmation that names the chip actually found and
+  its MAC, and the write does not start until the user says so. Never silently.
+
+**The proxy.** A browser `fetch` to a release asset dies on CORS almost every
+time, so `GET /fetch?url=…` has Node download it and hand it back — for the
+manifest and for every part it names. It takes `http` and `https` only, follows
+redirects, and refuses anything over 64 MB. It is a server-side fetch of an
+arbitrary URL, which is worth saying out loud; the server binds `127.0.0.1` and
+the URL is one the user pasted into their own machine.
+
+**Offsets are not guessed, because they cannot be.** The bootloader sits at
+`0x0` on the C6 and `0x2000` on the P4 and the C5 — one filename, two answers.
+So the only prefill is `partition-table.bin → 0x8000`, which is the same in all
+four builds. Everything else is the user's to type, and until it is typed the
+write is refused.
+
+What is checked, and why:
+
+| Rule | Reason |
+|---|---|
+| offset is a number (`0x…` or decimal) | — |
+| offset is a multiple of `0x1000` | esptool erases flash a sector at a time; a misaligned offset cannot be written at all |
+| no two parts overlap | the second would eat the first |
+
+**Flash settings for a foreign file default to `keep`.** It is a legal esptool
+value and it means *do not rewrite the image's header*. Re-stamping the mode or
+frequency of a binary nobody here compiled is precisely how a good image becomes
+a board that does not boot. `16MB dio 80m` and `4MB dio 80m` are offered for
+when the user knows better.
+
+The device list stops filtering by chip whenever the source declares none —
+there is nothing to filter on — and the confirmation above is what covers it.
+
+## 3. Files
+
+```
+package.json                        new, repository root
+tools/buildsys/builds.mjs           the four builds, and the two pairs they form
+tools/buildsys/idf-env.mjs          §1.3, the only place that knows about layouts
+tools/buildsys/build-all.mjs        the build driver
+tools/buildsys/collect-dist.mjs     flasher_args.json → dist/ + manifest.json
+tools/flasher/serve.mjs             §2.1
+tools/flasher/public/index.html
+tools/flasher/public/style.css
+tools/flasher/public/i18n.js        §2.3, the six language tables
+tools/flasher/public/app.js         flow (§2.5), devices (§2.6), writing (§2.7),
+                                    URL and file sources (§2.8)
+.gitignore                          += dist/
+```
+
+Not `tools/build/`: this repository's `.gitignore` kills `build/` and
+`**/build/` everywhere, so a directory by that name would never have been
+committed.
