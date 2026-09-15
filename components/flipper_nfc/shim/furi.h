@@ -62,6 +62,18 @@ void furi_crash_impl(const char* message);
 
 #define furi_crash(...) furi_crash_impl("furi_crash")
 
+/* --- log.h: map to the ESP console ---------------------------------------- */
+#include "esp_log.h"
+#define FURI_LOG_E(tag, ...) ESP_LOGE(tag, __VA_ARGS__)
+#define FURI_LOG_W(tag, ...) ESP_LOGW(tag, __VA_ARGS__)
+#define FURI_LOG_I(tag, ...) ESP_LOGI(tag, __VA_ARGS__)
+#define FURI_LOG_D(tag, ...) ESP_LOGD(tag, __VA_ARGS__)
+#define FURI_LOG_T(tag, ...) ESP_LOGV(tag, __VA_ARGS__)
+
+#ifndef UNUSED
+#define UNUSED(x) ((void)(x))
+#endif
+
 /* --- kernel.h ------------------------------------------------------------- */
 void furi_delay_ms(uint32_t ms);
 void furi_delay_us(uint32_t us);
