@@ -1,0 +1,52 @@
+/* Flipper-backed MIFARE Classic read for the board layer. See
+ * docs/FLIPPER-NFC-PORT.md (layer 4).
+ *
+ * This is the seam between board_nfc (which owns the chip lifecycle, the app's
+ * .anfc store and the key dictionary) and Flipper's proven transport + Crypto1.
+ * The caller supplies the dictionary and output buffers; this drives the
+ * mf_classic sync poller, iterating keys per sector. The chip must already be
+ * handed to Flipper (RFAL deinitialised) around the call -- board_nfc does that.
+ *
+ * It brings up furi_hal_nfc, runs the sweep, and tears it back down, so a call is
+ * self-contained: on return the Flipper HAL is deinitialised and the board is
+ * free to re-init RFAL. */
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    const uint8_t* keys; /* dictionary: nkeys * 6 bytes, MSB-first per key */
+    uint16_t nkeys;
+    uint8_t sectors; /* cap on sectors to attack (e.g. 16 for a 1K) */
+
+    /* Outputs, sized by the caller for `sectors`. */
+    uint8_t* dump; /* sectors * 64 bytes; only opened blocks are written */
+    uint8_t (*key_a)[6]; /* [sectors][6]: the working key A per sector */
+    uint8_t (*key_b)[6]; /* [sectors][6]: the working key B per sector */
+    uint64_t* found_a; /* bitmask: sectors whose key A was found */
+    uint64_t* found_b; /* bitmask: sectors whose key B was found */
+
+    /* Live progress; each may be NULL. `stop` is polled to abort. */
+    volatile uint8_t* cur_sector;
+    volatile uint16_t* key_index;
+    volatile uint8_t* opened;
+    volatile bool* stop;
+} flipper_mfc_request_t;
+
+typedef enum {
+    FLIPPER_MFC_DONE = 0, /* the sweep finished (some sectors may be closed) */
+    FLIPPER_MFC_NOCARD, /* no card, or not a MIFARE Classic */
+    FLIPPER_MFC_ERROR, /* HAL bring-up failed, or the caller aborted */
+} flipper_mfc_result_t;
+
+flipper_mfc_result_t flipper_mfc_read(const flipper_mfc_request_t* req);
+
+#ifdef __cplusplus
+}
+#endif

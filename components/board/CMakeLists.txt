@@ -8,9 +8,12 @@
 #
 # board_nfc.cpp compiles to an empty stub wherever this is absent, so nothing
 # else has to change.
+# The MIFARE Classic path moved from our software Crypto1 (components/crypto1)
+# to Flipper's transport + cipher (flipper_nfc), so crypto1 is no longer a board
+# dependency. The component and its host test stay in the tree.
 set(BOARD_REQUIRES
     lvgl__lvgl esp_lcd lilygo_device_driver espressif__esp_video
-    esp_driver_jpeg esp_driver_ppa esp_mm fatfs codes crypto1 flipper_nfc)
+    esp_driver_jpeg esp_driver_ppa esp_mm fatfs codes flipper_nfc)
 
 if(NOT CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
     list(APPEND BOARD_REQUIRES stsw-st25rfal002_cpp_bus_driver)

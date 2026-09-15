@@ -63,7 +63,7 @@ extern "C" {
 #include "rfal_utils.h"
 }
 
-#include "crypto1.h"
+#include "flipper_nfc_mfc.h"
 
 using Driver = lilygo_device_driver::TDisplayP4Driver;
 
@@ -601,32 +601,21 @@ extern "C" void board_nfc_stop(void)
 }
 
 /* ======================================================================== *
- *  MIFARE Classic — software Crypto1 over the raw transceive.  (Phase 3)
+ *  MIFARE Classic — Flipper Zero's transport + Crypto1.  (Phase 3, layer 4)
  *
- *  The ST25R3916 has no Crypto1, so every authenticated byte is enciphered here
- *  in software (components/crypto1) and shipped bit by bit: MIFARE carries nine
- *  bits per byte -- eight of data and a parity bit that is itself part of the
- *  keystream -- so frames leave with the reader's automatic parity OFF, the
- *  parity woven in by hand, and come back with parity KEPT to be stripped the
- *  same way. After authentication the cipher free-runs and both directions draw
- *  from that one continuous keystream.
+ *  Our own RFAL Crypto1 transport got all the way to {nR}{aR} but the tag NAK'd
+ *  on a bit-framing detail we never pinned; we pivoted to Flipper's stack, which
+ *  runs the identical ST25R3916. This path hands the chip from RFAL to Flipper's
+ *  furi_hal_nfc for the read and back again (see mfc_task): the dictionary and
+ *  the .anfc store stay ours, the transport and cipher are Flipper's, driven
+ *  through mf_classic_poller_sync in components/flipper_nfc. See
+ *  docs/FLIPPER-NFC-PORT.md.
  *
- *  A failed MIFARE authentication halts the card, and a dictionary is hundreds
- *  of tries, so this drives the low-level NFC-A poller directly and reselects
- *  (WUPA + anticollision) before each attempt -- milliseconds, where the
- *  discovery loop the read path uses is half a second.
- *
- *  UNVERIFIED ON HARDWARE. The cipher is host-proven; this transport's framing
- *  and timing are bench work and are not proven until a default-key sector
- *  actually reads. The ESP_LOGs are here for that bring-up.
+ *  UNVERIFIED ON HARDWARE — this is the first exercise of the ported transport;
+ *  the flipper_mfc ESP_LOGs are here for that bring-up.
  * ======================================================================== */
 #define MFC_SECTORS_1K  16
 #define MFC_MAXKEYS     512
-#define MFC_ENC_FLAGS   ( (uint32_t)RFAL_TXRX_FLAGS_CRC_TX_MANUAL \
-                        | (uint32_t)RFAL_TXRX_FLAGS_CRC_RX_KEEP   \
-                        | (uint32_t)RFAL_TXRX_FLAGS_PAR_TX_NONE   \
-                        | (uint32_t)RFAL_TXRX_FLAGS_PAR_RX_KEEP   \
-                        | (uint32_t)RFAL_TXRX_FLAGS_AGC_ON )
 
 static volatile board_nfc_mfc_state_t s_mfc_state = BOARD_NFC_MFC_IDLE;
 static volatile uint8_t  s_mfc_cur;
@@ -646,246 +635,41 @@ static uint64_t s_mfc_foundA, s_mfc_foundB;
 static uint8_t *s_mfc_keys;             /* PSRAM key copy, MFC_MAXKEYS*6 */
 static uint16_t s_mfc_nkeys;
 
-/* ISO 14443-A CRC (CRC_A): init 0x6363, reflected poly 0x8408. */
-static uint16_t crc_a(const uint8_t *d, int n)
-{
-    uint16_t crc = 0x6363;
-    for (int i = 0; i < n; i++) {
-        uint8_t b = (uint8_t)(d[i] ^ (uint8_t)crc);
-        b = (uint8_t)(b ^ (b << 4));
-        crc = (uint16_t)((crc >> 8) ^ ((uint16_t)b << 8) ^ ((uint16_t)b << 3)
-                         ^ ((uint16_t)b >> 4));
-    }
-    return crc;
-}
-
-/* Pack n data bytes as 8 data bits (LSB first) + 1 parity bit each. */
-static uint16_t mfc_pack(const uint8_t *data, uint8_t n, const uint8_t *par,
-                         uint8_t *out)
-{
-    memset(out, 0, (size_t)(n * 9 + 7) / 8);
-    uint16_t bit = 0;
-    for (uint8_t i = 0; i < n; i++) {
-        for (uint8_t b = 0; b < 8; b++) {
-            if (data[i] & (1u << b)) out[bit >> 3] |= (uint8_t)(1u << (bit & 7));
-            bit++;
-        }
-        if (par[i]) out[bit >> 3] |= (uint8_t)(1u << (bit & 7));
-        bit++;
-    }
-    return bit;
-}
-
-/* De-interleave a 9-bit-per-byte RX stream back to bytes; parity discarded. */
-static uint8_t mfc_unpack(const uint8_t *in, uint16_t bits, uint8_t *out,
-                          uint8_t cap)
-{
-    uint8_t n = 0;
-    for (uint16_t base = 0; base + 8U <= bits && n < cap; base += 9) {
-        uint8_t v = 0;
-        for (uint8_t b = 0; b < 8; b++)
-            if (in[(base + b) >> 3] & (1u << ((base + b) & 7)))
-                v |= (uint8_t)(1u << b);
-        out[n++] = v;
-    }
-    return n;
-}
-
-/* One transceive on the active card, lengths in bits. Returns RX bits or -1.
- *
- * The worker here MUST be rfalWorker(), the low-level RF one -- a manual
- * rfalStartTransceive() is its state machine to advance, NOT the high-level
- * rfalNfcWorker() the discovery loop uses. Driving the wrong one leaves the
- * transceive BUSY for ever, and the first bench run did exactly that: it hung
- * the task, starved the co-processor and froze the screen. The bound is the
- * belt to that: even a wedged transceive returns here. */
-static int mfc_xcv(uint8_t *tx, uint16_t txbits, uint8_t *rx, uint16_t rxcapbits,
-                   uint32_t flags)
-{
-    uint16_t rcvd = 0;
-    rfalTransceiveContext ctx;
-    ctx.txBuf = tx;   ctx.txBufLen = txbits;
-    ctx.rxBuf = rx;   ctx.rxBufLen = rxcapbits;   ctx.rxRcvdLen = &rcvd;
-    ctx.flags = flags;  ctx.fwt = 20000;   /* ~1.2 ms at 13.56 MHz; the NRT fires */
-    if (rfalStartTransceive(&ctx) != RFAL_ERR_NONE) return -1;
-    ReturnCode e;
-    int guard = 0;
-    do {
-        rfalWorker();
-        e = rfalGetTransceiveStatus();
-    } while (e == RFAL_ERR_BUSY && ++guard < 20000);
-    if (e != RFAL_ERR_NONE) return -1;
-    return (int)rcvd;
-}
-
-/* Wake and reselect the card: fills uid (returns its length) and SAK. */
-static bool mfc_select(uint8_t *uid, uint8_t *uidlen, uint8_t *sak)
-{
-    rfalNfcaSensRes sens;
-    if (rfalNfcaPollerCheckPresence(RFAL_14443A_SHORTFRAME_CMD_WUPA, &sens)
-            != RFAL_ERR_NONE)
-        return false;
-    bool coll = false;
-    rfalNfcaSelRes sel;
-    if (rfalNfcaPollerSingleCollisionResolution(1, &coll, &sel, uid, uidlen)
-            != RFAL_ERR_NONE)
-        return false;
-    if (sak) *sak = sel.sak;
-    return true;
-}
-
-/* First-authentication to `block`. On success the cipher `cs` is left
- * authenticated for the reads that follow. */
-static bool mfc_auth(crypto1_state_t *cs, uint32_t uid, uint8_t block,
-                     bool key_b, const uint8_t key[6])
-{
-    /* AUTH (clear): the chip adds CRC and parity; the 4-byte nonce reply has
-     * neither CRC nor a check we want RFAL to make. */
-    uint8_t cmd[2] = { (uint8_t)(key_b ? 0x61 : 0x60), block };
-    uint8_t ntb[8];
-    int rb = mfc_xcv(cmd, (uint16_t)rfalConvBytesToBits(2), ntb,
-                     (uint16_t)rfalConvBytesToBits(sizeof ntb),
-                     (uint32_t)RFAL_TXRX_FLAGS_CRC_TX_AUTO
-                     | (uint32_t)RFAL_TXRX_FLAGS_CRC_RX_MANUAL
-                     | (uint32_t)RFAL_TXRX_FLAGS_PAR_TX_AUTO
-                     | (uint32_t)RFAL_TXRX_FLAGS_PAR_RX_REMV
-                     | (uint32_t)RFAL_TXRX_FLAGS_AGC_ON);
-    if (rb < (int)rfalConvBytesToBits(4)) return false;
-    uint32_t nt = ((uint32_t)ntb[0] << 24) | ((uint32_t)ntb[1] << 16)
-                | ((uint32_t)ntb[2] << 8) | ntb[3];
-
-    uint64_t k = 0;
-    for (int i = 0; i < 6; i++) k = (k << 8) | key[i];
-    crypto1_init(cs, k);
-    crypto1_word(cs, uid ^ nt, 0);          /* absorb uid ^ nt */
-
-    /* {nR}{aR}: the reader nonce is fed into the cipher, the answer free-runs;
-     * each byte carries an enciphered parity bit. */
-    const uint32_t nr = 0xa1b2c3d4u;
-    const uint32_t ar = crypto1_prng_successor(nt, 64);
-    uint8_t ct[8], par[8];
-    for (int i = 0; i < 4; i++) {
-        uint8_t pt = (uint8_t)(nr >> (24 - 8 * i));
-        ct[i]  = (uint8_t)(pt ^ crypto1_byte(cs, pt, 0));
-        par[i] = (uint8_t)(crypto1_oddparity(pt) ^ crypto1_peek(cs));
-    }
-    for (int i = 0; i < 4; i++) {
-        uint8_t pt = (uint8_t)(ar >> (24 - 8 * i));
-        ct[4 + i]  = (uint8_t)(pt ^ crypto1_byte(cs, 0, 0));
-        par[4 + i] = (uint8_t)(crypto1_oddparity(pt) ^ crypto1_peek(cs));
-    }
-    uint8_t tx[16];
-    uint16_t txbits = mfc_pack(ct, 8, par, tx);
-
-    /* {aT}: 4 enciphered bytes, nine bits each. */
-    uint8_t rx[8];
-    rb = mfc_xcv(tx, txbits, rx, (uint16_t)(sizeof rx * 8), MFC_ENC_FLAGS);
-    if (rb < 36) return false;
-    uint8_t atb[4];
-    mfc_unpack(rx, (uint16_t)rb, atb, 4);
-    uint32_t at = 0;
-    for (int i = 0; i < 4; i++)
-        at = (at << 8) | (uint8_t)(atb[i] ^ crypto1_byte(cs, 0, 0));
-    return at == crypto1_prng_successor(nt, 96);
-}
-
-/* Enciphered READ of one 16-byte block; only valid after mfc_auth to its
- * sector. */
-static bool mfc_read(crypto1_state_t *cs, uint8_t block, uint8_t out[16])
-{
-    uint8_t plain[4] = { 0x30, block, 0, 0 };
-    uint16_t c = crc_a(plain, 2);
-    plain[2] = (uint8_t)(c & 0xFF);
-    plain[3] = (uint8_t)(c >> 8);
-    uint8_t ct[4], par[4];
-    for (int i = 0; i < 4; i++) {
-        ct[i]  = (uint8_t)(plain[i] ^ crypto1_byte(cs, 0, 0));
-        par[i] = (uint8_t)(crypto1_oddparity(plain[i]) ^ crypto1_peek(cs));
-    }
-    uint8_t tx[8];
-    uint16_t txbits = mfc_pack(ct, 4, par, tx);
-    uint8_t rx[24];                       /* 18 bytes * 9 bits = 162 */
-    int rb = mfc_xcv(tx, txbits, rx, (uint16_t)(sizeof rx * 8), MFC_ENC_FLAGS);
-    if (rb < 18 * 9) return false;
-    uint8_t resp[18];
-    mfc_unpack(rx, (uint16_t)rb, resp, 18);
-    for (int i = 0; i < 18; i++)
-        resp[i] = (uint8_t)(resp[i] ^ crypto1_byte(cs, 0, 0));
-    if (crc_a(resp, 16) != (uint16_t)(resp[16] | (resp[17] << 8))) return false;
-    memcpy(out, resp, 16);
-    return true;
-}
-
-/* The dictionary sweep. Returns the final state; the task does the cleanup. */
-static board_nfc_mfc_state_t mfc_run(void)
-{
-    rfalNfcaPollerInitialize();
-    rfalFieldOnAndStartGT();
-
-    uint8_t uid[10], uidlen = 0, sak = 0;
-    for (int tries = 0; !mfc_select(uid, &uidlen, &sak); tries++) {
-        if (s_stop) return BOARD_NFC_MFC_ERROR;
-        rfalWorker();
-        vTaskDelay(pdMS_TO_TICKS(50));
-        if (tries > 200) return BOARD_NFC_MFC_NOCARD;
-    }
-    ESP_LOGI(TAG, "MFC: card selected, uidlen=%u sak=%02X", uidlen, sak);
-
-    const uint8_t *u = (uidlen > 4) ? uid + (uidlen - 4) : uid;
-    const uint32_t uidw = ((uint32_t)u[0] << 24) | ((uint32_t)u[1] << 16)
-                        | ((uint32_t)u[2] << 8) | u[3];
-
-    s_mfc_state = BOARD_NFC_MFC_RUNNING;
-    for (uint8_t sec = 0; sec < s_mfc_sectors && !s_stop; sec++) {
-        s_mfc_cur = sec;
-        const uint8_t blk0 = (uint8_t)(sec * 4);
-        bool gotA = false, gotB = false;
-
-        for (uint16_t ki = 0; ki < s_mfc_nkeys && !s_stop && !(gotA && gotB); ki++) {
-            s_mfc_kidx = ki;
-            const uint8_t *key = s_mfc_keys + (size_t)ki * 6;
-
-            /* A breath between keys: the auth and reselect below are tight RF
-             * spins, and a whole sweep of them back to back would starve the
-             * idle task's watchdog and the co-processor. One tick per key is
-             * invisible to the RF and keeps the rest of the system alive. */
-            vTaskDelay(1);
-
-            for (int kt = 0; kt < 2 && !s_stop; kt++) {
-                const bool key_b = (kt == 1);
-                if (key_b ? gotB : gotA) continue;
-                if (!mfc_select(uid, &uidlen, &sak)) {
-                    vTaskDelay(pdMS_TO_TICKS(5));
-                    if (!mfc_select(uid, &uidlen, &sak))
-                        return BOARD_NFC_MFC_NOCARD;
-                }
-                crypto1_state_t cs;
-                if (!mfc_auth(&cs, uidw, blk0, key_b, key)) continue;
-                if (key_b) { memcpy(s_mfc_keyB[sec], key, 6); s_mfc_foundB |= (1ull << sec); gotB = true; }
-                else       { memcpy(s_mfc_keyA[sec], key, 6); s_mfc_foundA |= (1ull << sec); gotA = true; }
-                for (uint8_t b = 0; b < 4; b++) {
-                    uint8_t data[16];
-                    if (mfc_read(&cs, (uint8_t)(blk0 + b), data))
-                        memcpy(&s_mfc_dump[(size_t)(blk0 + b) * 16], data, 16);
-                    else break;   /* trailer or a re-auth boundary */
-                }
-            }
-        }
-        if (gotA || gotB) s_mfc_opened = (uint8_t)(s_mfc_opened + 1);
-    }
-    ESP_LOGI(TAG, "MFC: done, %u/%u sectors opened", s_mfc_opened, s_mfc_sectors);
-    return s_stop ? BOARD_NFC_MFC_ERROR : BOARD_NFC_MFC_DONE;
-}
-
 static void mfc_task(void *arg)
 {
     (void)arg;
     auto &d = Driver::GetInstance();
 
-    s_mfc_state = mfc_run();
+    /* Hand the chip from RFAL to Flipper for the Classic read, then back. Both
+     * stacks drive the same ST25R3916 over the same SPI bus, so only one may own
+     * it at a time -- and Flipper installs its own GPIO26 ISR, which would
+     * otherwise displace RFAL's. Deinit releases RFAL's interrupt and chip
+     * config; InitSt25r3916 restores them for the discovery/read path after. */
+    d.DeinitSt25r3916();
 
-    rfalFieldOff();
-    for (int i = 0; i < 20; i++) { rfalWorker(); vTaskDelay(pdMS_TO_TICKS(1)); }
+    s_mfc_state = BOARD_NFC_MFC_RUNNING;
+
+    flipper_mfc_request_t req = {};
+    req.keys       = s_mfc_keys;
+    req.nkeys      = s_mfc_nkeys;
+    req.sectors    = s_mfc_sectors;
+    req.dump       = s_mfc_dump;
+    req.key_a      = s_mfc_keyA;
+    req.key_b      = s_mfc_keyB;
+    req.found_a    = &s_mfc_foundA;
+    req.found_b    = &s_mfc_foundB;
+    req.cur_sector = &s_mfc_cur;
+    req.key_index  = &s_mfc_kidx;
+    req.opened     = &s_mfc_opened;
+    req.stop       = &s_stop;
+
+    switch (flipper_mfc_read(&req)) {
+        case FLIPPER_MFC_DONE:   s_mfc_state = BOARD_NFC_MFC_DONE;   break;
+        case FLIPPER_MFC_NOCARD: s_mfc_state = BOARD_NFC_MFC_NOCARD; break;
+        default:                 s_mfc_state = BOARD_NFC_MFC_ERROR;  break;
+    }
+
+    d.InitSt25r3916();
     d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
     s_task = NULL;
     vTaskDelete(NULL);

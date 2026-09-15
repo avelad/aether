@@ -420,17 +420,19 @@ bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
 
 board_nfc_emu_state_t board_nfc_emulate_status(void);
 
-/* --- MIFARE Classic: software Crypto1 + a key dictionary (Phase 3) --------
+/* --- MIFARE Classic: Flipper's transport + Crypto1 + a key dictionary --------
  *
  * A Classic's data is enciphered under a per-sector key, and the ST25R3916 has
- * no Crypto1, so this runs the cipher in software (components/crypto1) over the
- * raw transceive and tries a dictionary of keys against each sector: whatever a
+ * no Crypto1. This tries a dictionary of keys against each sector on Flipper
+ * Zero's ported transport + software cipher (components/flipper_nfc): whatever a
  * key opens, it reads. Runs on the board's NFC task like the others; the app
- * hands over the key list and polls progress, then pulls the result.
+ * hands over the key list and polls progress, then pulls the result. The task
+ * hands the chip from RFAL to Flipper for the read and back again.
  *
- * WHAT IS PROVEN AND WHAT IS NOT: the cipher is host-proven; this RF transport
- * -- the bit-level framing, the enciphered parity, the timing -- is bench work,
- * and until a default-key card actually reads it is unverified. */
+ * WHAT IS PROVEN AND WHAT IS NOT: our own RFAL Crypto1 transport reached {nR}{aR}
+ * but the tag NAK'd, so we pivoted to Flipper's stack (docs/FLIPPER-NFC-PORT.md).
+ * That port compiles but until a default-key card actually reads it is
+ * unverified on hardware. */
 typedef enum {
     BOARD_NFC_MFC_IDLE = 0,
     BOARD_NFC_MFC_WAIT,     /* field on, waiting for a card to be presented */

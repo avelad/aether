@@ -41,21 +41,26 @@ idf_component_register(
          "flipper_furi_string.c"
          "flipper_furi_stubs.c"
          "flipper_nfc_poller_defs.c"
+         "flipper_nfc_mfc.c"
          "hal/flipper_hal_nfc.c"
          "hal/flipper_hal_nfc_event.c"
          "hal/flipper_hal_nfc_iso14443a.c"
          "hal/flipper_hal_nfc_irq.c"
          "hal/flipper_hal_nfc_timer.c"
          ${FLIPPER_NFC_VENDORED_SRCS}
-    # "shim"          : furi.h, furi_string.h, furi_hal_*.h, and the <core/*>,
-    #                   <toolbox/*>, <stream/*>, <storage/*> shim headers
-    # "hal"           : furi_hal_nfc_i.h / _tech_i.h (private HAL headers)
-    # "${FLIPPER_NFC}/drivers" : <st25r3916_reg.h> from the driver's own sources
-    # "${FLIPPER_NFC}"         : <drivers/..>, <nfc/..>, <bit_lib/..>, <toolbox/..>
-    # "${FLIPPER_NFC}/nfc"     : <helpers/..>, <protocols/..> (lib-relative)
-    # "${FLIPPER_NFC}/.."      : <lib/nfc/..>, <lib/bit_lib/..> forms
-    INCLUDE_DIRS "shim" "hal" "${FLIPPER_NFC}/drivers" "${FLIPPER_NFC}"
-                 "${FLIPPER_NFC}/nfc" "${FLIPPER_NFC}/.."
+    # Only "include" (the board-facing API, e.g. flipper_nfc_mfc.h) is public.
+    # Everything else -- the Furi shim, the private HAL headers and the vendored
+    # tree -- is internal to this component's own sources:
+    #   "shim"          : furi.h, furi_string.h, furi_hal_*.h, <core/*>,
+    #                     <toolbox/*>, <stream/*>, <storage/*> shim headers
+    #   "hal"           : furi_hal_nfc_i.h / _tech_i.h (private HAL headers)
+    #   "${FLIPPER_NFC}/drivers" : <st25r3916_reg.h> from the driver's sources
+    #   "${FLIPPER_NFC}"         : <drivers/..>, <nfc/..>, <bit_lib/..>, <toolbox/..>
+    #   "${FLIPPER_NFC}/nfc"     : <helpers/..>, <protocols/..> (lib-relative)
+    #   "${FLIPPER_NFC}/.."      : <lib/nfc/..>, <lib/bit_lib/..> forms
+    INCLUDE_DIRS "include"
+    PRIV_INCLUDE_DIRS "shim" "hal" "${FLIPPER_NFC}/drivers" "${FLIPPER_NFC}"
+                      "${FLIPPER_NFC}/nfc" "${FLIPPER_NFC}/.."
     REQUIRES lilygo_device_driver cpp_bus_driver esp_driver_gpio
              esp_hw_support esp_rom esp_timer
 )
