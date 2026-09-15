@@ -129,6 +129,43 @@ fetched dependencies, not build cache, and dropping them makes the build need
 the network and silently float versions off the lock. `npm run build -- --purge-deps`
 opts in for the rare case where that is the actual question.
 
+### 1.2a One `managed_components/`, three targets — and one observed flake
+
+`managed_components/` belongs to the **project**, not the build directory. ESP-IDF
+offers no way to move it: the component manager is invoked with
+`--project_dir=${project_dir}` and only the lock file's path is configurable.
+
+The three P4 targets do not want the same components. `espressif/esp_codec_dev`
+and `lewisxhe/sensorlib` are pulled in for V2 and the AIR and not for V1, so a
+run that builds V1 first prints, truthfully:
+
+```
+NOTICE: Deleting 2 unused components
+NOTICE:  espressif__esp_codec_dev
+```
+
+and the V2 build that follows fetches them back. Normally that is fine — the
+re-fetch is served from the component manager's local cache, and both the V2 and
+AIR builds compile those sources afterwards.
+
+**Once, it was not fine.** A full `npm run build` failed in `t_display_p4_v2`
+at `ldgen`, well after configure, with
+
+```
+kconfigs.in:91: '.../managed_components/espressif__esp_codec_dev/Kconfig' not found
+```
+
+even though the component had been fetched, listed in `-- Components:` and had
+its objects compiled earlier in the same build. The very next full run, on the
+same tree, completed all five images. So this is recorded as **observed and not
+explained**, not as fixed: the mechanism (a shared directory pruned and refilled
+between targets) is certain, the trigger is not.
+
+If it happens, `npm run build -- --purge-deps` is the deterministic route — every
+target then resolves from nothing instead of inheriting the previous one's
+leftovers. It is not the default because it makes the build need the network and
+float versions off the lock, which is a worse failure most days than a rerun.
+
 ### 1.3 Finding ESP-IDF 5.5.x
 
 The environments differ and the driver must not care. Resolution order, first hit wins:
