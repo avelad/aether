@@ -59,10 +59,21 @@ shim has three parts, in dependency order:
    surface is link-only stubs (only the async dict/nested attacks and NfcDevice
    load/save reach it, and our port takes neither). Trimmed `nfc_poller_defs`
    registers only these two protocols. **Not yet run on hardware.**
-4. ⬜ Point `app_nfc` at the Flipper `mf_classic_poller_sync` API; keep the
-   Phase-3a UI, store, and dictionary (the app iterates keys, Flipper does the
-   transport + Crypto1). This is the moment RFAL could not reach — a real read.
+4. ✅ (compiles) `board_nfc`'s MIFARE Classic path runs on
+   `mf_classic_poller_sync` (`components/flipper_nfc/flipper_nfc_mfc.c`): the app
+   keeps its UI, store and dictionary; `mfc_task` hands the chip from RFAL to
+   Flipper (`DeinitSt25r3916` → read → `InitSt25r3916`) so only one stack owns
+   the ST25R3916 and its GPIO26 ISR at a time. **This is the first on-hardware
+   exercise of the ported transport — UNVERIFIED until a real Classic reads.**
 5. ⬜ Write, and the other protocols.
+
+## Bring-up (layer 4, first hardware run)
+
+`furi_hal_nfc_init` reads the chip ID over the SPI bridge and waits on the
+GPIO26 ISR for the oscillator/VDD measure, so a clean init already proves the
+bridge, the ISR and the `esp_timer` timers. Watch the `flipper_mfc` /
+`FuriHalNfc` logs on the serial console (pty, not pyserial): init OK → a
+default-key sector opening is the goal RFAL never reached.
 
 ## Caveat: emulation
 
