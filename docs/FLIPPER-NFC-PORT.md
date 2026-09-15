@@ -46,11 +46,23 @@ shim has three parts, in dependency order:
 
 ## Order of work
 
-1. Furi core shim + `st25r3916` driver + SPI shim compiling.
-2. `furi_hal_nfc` (poller: field, ISO14443-A activation, TX/custom-parity, RX, timers).
-3. Wire `lib/nfc` poller + `iso14443_3a` + `mf_classic` on top; read a Classic.
-4. Point `app_nfc` at the Flipper `Nfc` API; keep the Phase-3a UI, store, dictionary.
-5. Write, and the other protocols.
+1. ✅ Furi core shim + `st25r3916` driver + SPI shim compiling.
+2. ✅ `furi_hal_nfc` (poller: field, ISO14443-A activation, TX/custom-parity, RX,
+   timers). The two STM32-specific pieces are rewritten for the P4: the IRQ is a
+   GPIO26 ISR (`hal/flipper_hal_nfc_irq.c`) and the FWT/BlockTx timers are
+   `esp_timer` one-shots (`hal/flipper_hal_nfc_timer.c`). The listener's
+   custom-parity TX is stubbed (needs `digital_signal`; see the caveat).
+3. ✅ Wire `lib/nfc` poller + `iso14443_3a` + `mf_classic` on top; read a Classic.
+   *Compiles and links into the T-Display-P4 image.* Furi thread flags became
+   per-thread (one EventGroup per task) for the sync API's cross-thread signal;
+   `FuriThread`/`FuriString` shimmed; the storage/stream/keys_dict/flipper_format
+   surface is link-only stubs (only the async dict/nested attacks and NfcDevice
+   load/save reach it, and our port takes neither). Trimmed `nfc_poller_defs`
+   registers only these two protocols. **Not yet run on hardware.**
+4. ⬜ Point `app_nfc` at the Flipper `mf_classic_poller_sync` API; keep the
+   Phase-3a UI, store, and dictionary (the app iterates keys, Flipper does the
+   transport + Crypto1). This is the moment RFAL could not reach — a real read.
+5. ⬜ Write, and the other protocols.
 
 ## Caveat: emulation
 
