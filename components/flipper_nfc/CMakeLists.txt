@@ -3,38 +3,69 @@
 # The vendored tree in libraries/flipper-nfc/ is UNTOUCHED (sync = re-run
 # tools/vendor-flipper-nfc.sh). This component is the seam: the shim in shim/,
 # the ESP-IDF-specific HAL rewrites in hal/, and the SPI/Furi bridges here.
-# Built up layer by layer -- Layer 1 is the st25r3916 register driver, Layer 2
-# the furi_hal_nfc transceive engine (this file's hal/*.c) over the SPI bridge.
+# Built up layer by layer:
+#   Layer 1  st25r3916 register driver over the SPI bridge
+#   Layer 2  furi_hal_nfc transceive engine (hal/*.c)
+#   Layer 3  lib/nfc pollers -- ISO14443-3A + MIFARE Classic, read path
 set(FLIPPER_NFC "${CMAKE_CURRENT_LIST_DIR}/../../libraries/flipper-nfc/lib")
+
+# Vendored upstream sources compiled as-is (see the -w block below).
+set(FLIPPER_NFC_VENDORED_SRCS
+    # driver
+    "${FLIPPER_NFC}/drivers/st25r3916.c"
+    "${FLIPPER_NFC}/drivers/st25r3916_reg.c"
+    # framework
+    "${FLIPPER_NFC}/nfc/nfc.c"
+    "${FLIPPER_NFC}/nfc/nfc_poller.c"
+    "${FLIPPER_NFC}/nfc/protocols/nfc_protocol.c"
+    # protocols: ISO14443-3A + MIFARE Classic
+    "${FLIPPER_NFC}/nfc/protocols/iso14443_3a/iso14443_3a.c"
+    "${FLIPPER_NFC}/nfc/protocols/iso14443_3a/iso14443_3a_poller.c"
+    "${FLIPPER_NFC}/nfc/protocols/iso14443_3a/iso14443_3a_poller_i.c"
+    "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic.c"
+    "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_poller.c"
+    "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_poller_i.c"
+    "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_poller_sync.c"
+    # helpers + toolbox
+    "${FLIPPER_NFC}/nfc/helpers/crypto1.c"
+    "${FLIPPER_NFC}/nfc/helpers/iso14443_crc.c"
+    "${FLIPPER_NFC}/nfc/helpers/nfc_util.c"
+    "${FLIPPER_NFC}/toolbox/bit_buffer.c"
+    "${FLIPPER_NFC}/toolbox/simple_array.c"
+    "${FLIPPER_NFC}/bit_lib/bit_lib.c"
+)
 
 idf_component_register(
     SRCS "flipper_hal_spi.cpp"
          "flipper_furi.c"
+         "flipper_furi_string.c"
+         "flipper_furi_stubs.c"
+         "flipper_nfc_poller_defs.c"
          "hal/flipper_hal_nfc.c"
          "hal/flipper_hal_nfc_event.c"
          "hal/flipper_hal_nfc_iso14443a.c"
          "hal/flipper_hal_nfc_irq.c"
          "hal/flipper_hal_nfc_timer.c"
-         "${FLIPPER_NFC}/drivers/st25r3916.c"
-         "${FLIPPER_NFC}/drivers/st25r3916_reg.c"
-    # "shim"          : furi.h, furi_hal_*.h shims
+         ${FLIPPER_NFC_VENDORED_SRCS}
+    # "shim"          : furi.h, furi_string.h, furi_hal_*.h, and the <core/*>,
+    #                   <toolbox/*>, <stream/*>, <storage/*> shim headers
     # "hal"           : furi_hal_nfc_i.h / _tech_i.h (private HAL headers)
     # "${FLIPPER_NFC}/drivers" : <st25r3916_reg.h> from the driver's own sources
-    # "${FLIPPER_NFC}"         : <drivers/st25r3916.h>  (private HAL headers)
-    # "${FLIPPER_NFC}/.."      : <lib/drivers/st25r3916.h>  (furi_hal_nfc.c)
-    INCLUDE_DIRS "shim" "hal" "${FLIPPER_NFC}/drivers" "${FLIPPER_NFC}" "${FLIPPER_NFC}/.."
+    # "${FLIPPER_NFC}"         : <drivers/..>, <nfc/..>, <bit_lib/..>, <toolbox/..>
+    # "${FLIPPER_NFC}/nfc"     : <helpers/..>, <protocols/..> (lib-relative)
+    # "${FLIPPER_NFC}/.."      : <lib/nfc/..>, <lib/bit_lib/..> forms
+    INCLUDE_DIRS "shim" "hal" "${FLIPPER_NFC}/drivers" "${FLIPPER_NFC}"
+                 "${FLIPPER_NFC}/nfc" "${FLIPPER_NFC}/.."
     REQUIRES lilygo_device_driver cpp_bus_driver esp_driver_gpio
              esp_hw_support esp_rom esp_timer
 )
 
-# The st25r3916 register driver is verbatim upstream, and the hal/*.c engine
-# files are Flipper's furi_hal_nfc lightly trimmed for the port (STM32 listener
-# signal / digital_signal removed); do not fail our stricter warnings on them.
-# flipper_hal_nfc_irq.c and _timer.c are our own ESP-IDF code -- kept under the
-# project's normal warnings so real bugs surface.
+# The vendored upstream C, and the hal/*.c engine files (Flipper's furi_hal_nfc
+# lightly trimmed for the port), are not ours to satisfy our stricter warnings.
+# flipper_furi*.c, flipper_hal_*.c irq/timer and flipper_nfc_poller_defs.c are our
+# own code -- kept under the project's normal warnings so real bugs surface.
 set_source_files_properties(
-    "${FLIPPER_NFC}/drivers/st25r3916.c"
-    "${FLIPPER_NFC}/drivers/st25r3916_reg.c"
+    ${FLIPPER_NFC_VENDORED_SRCS}
     "hal/flipper_hal_nfc.c"
     "hal/flipper_hal_nfc_event.c"
     "hal/flipper_hal_nfc_iso14443a.c"
