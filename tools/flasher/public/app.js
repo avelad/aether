@@ -281,15 +281,37 @@ function selectBuild(id) {
 }
 
 /**
- * Both boards are an ESP32-P4, so the app image cannot be told apart by
- * probing and step 1 is genuinely needed. The co-processor can: a C5 where a
- * V1.0 was chosen means the board is an AIR.
+ * Every board here is an ESP32-P4, so the application image cannot be told
+ * apart by probing and step 1 is genuinely needed. The co-processor used to
+ * settle it: a C5 where V1.0 was chosen meant the board was an AIR.
+ *
+ * THAT SHORTCUT DIED WITH V2, and quietly, which is why it is spelled out.
+ * V2 and AIR both carry an ESP32-C5. Seeing a C5 now narrows the board to one
+ * of two and names neither, so this returns what it actually knows:
+ *
+ *   { kind: "one",  board }          exactly one board has that co-processor
+ *   { kind: "many", boards, chip }   several do — say so, do not guess
+ *   null                             the chip matches the chosen board, or
+ *                                    no co-processor is on the bus at all
+ *
+ * Offering a "Switch to …" button in the `many` case would be picking one of
+ * two at random and dressing it as a detection.
  */
 function boardMismatch() {
-  const other = state.manifest?.boards.find((b) => b.id !== state.boardId);
-  if (!other) return null;
-  const hit = state.ports.find((r) => r.chip && r.chip === other.coproc);
-  return hit ? other : null;
+  const boards = state.manifest?.boards ?? [];
+  const picked = board();
+  if (!picked) return null;
+
+  // Only a co-processor identifies anything; the P4 says "ESP32-P4" on every
+  // board in the list.
+  const seen = state.ports.find((r) => r.chip && boards.some((b) => b.coproc === r.chip));
+  if (!seen) return null;
+  if (seen.chip === picked.coproc) return null;
+
+  const candidates = boards.filter((b) => b.coproc === seen.chip && b.id !== picked.id);
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return { kind: "one", board: candidates[0], chip: seen.chip };
+  return { kind: "many", boards: candidates, chip: seen.chip };
 }
 
 // ── Step 2 ───────────────────────────────────────────────────────────────────
@@ -570,11 +592,19 @@ function renderPorts() {
   const other = state.tab === "local" ? boardMismatch() : null;
   if (other) {
     const banner = el("div", "banner info");
-    banner.innerHTML =
-      `<span class="i">▲</span><span>${t("mismatch.text", board().label, other.coproc, other.label)}</span>`;
-    const go = el("button", "btn ghost", t("mismatch.switch", other.label));
-    go.onclick = () => selectBoard(other.id);
-    banner.appendChild(go);
+    if (other.kind === "one") {
+      banner.innerHTML =
+        `<span class="i">▲</span><span>${t("mismatch.text", board().label, other.chip, other.board.label)}</span>`;
+      const go = el("button", "btn ghost", t("mismatch.switch", other.board.label));
+      go.onclick = () => selectBoard(other.board.id);
+      banner.appendChild(go);
+    } else {
+      // Two boards share this co-processor, so name both and let the person
+      // choose. No button: there is nothing to switch TO that is not a guess.
+      const names = other.boards.map((b) => b.label).join(" / ");
+      banner.innerHTML =
+        `<span class="i">▲</span><span>${t("mismatch.ambiguous", board().label, other.chip, names)}</span>`;
+    }
     hint.appendChild(banner);
   }
 

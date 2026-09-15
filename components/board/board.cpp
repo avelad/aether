@@ -32,7 +32,7 @@ extern "C" {
 #include "linux/videodev2.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "lilygo_device_driver_library.h"
+#include "lilygo_device_driver.h"
 
 static const char *TAG = "board";
 static board_info_t s_info;
@@ -43,11 +43,26 @@ static board_info_t s_info;
 /* Which peripherals did not come up, for board_degraded(). Empty when all did. */
 static char s_missing[160];
 
-/* THE BACKLIGHT IS A PWM ON BOTH BOARDS AND NOT THE SAME PART: a PT4103 on the
- * base board, an SY7200A on the AIR. Everything downstream of it is identical
- * -- the same cpp_bus_driver::Pwm, the same duty ratio, the same quadratic map
- * -- so the difference belongs here and nowhere else. */
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
+/* THREE BOARDS, AND THE THIRD IS WHY THIS BLOCK GREW.
+ *
+ * lilygo_device_driver 2.3.0 split T-Display-P4 into two hardware revisions
+ * behind ONE device choice: CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4 is set
+ * for both, and a second choice, DEVICE_VERSION_V1 / DEVICE_VERSION_V2, says
+ * which. So the old test -- "is T_DISPLAY_P4 defined" -- now answers yes on a
+ * board that has no PT4103, no BQ27220, no ES8311, no PCF8563, no ICM-20948,
+ * no TCA8418 keyboard and no ST25R3916 reader. Every one of the ~60
+ * `#if BOARD_IS_BASE` sites below would have compiled V1 code against chips
+ * that are not on a V2, and the driver does not even declare them.
+ *
+ * BOARD_IS_BASE therefore keeps its old meaning exactly -- V1 and only V1 --
+ * and V2 gets its own macro. Nothing below had to be re-read to stay correct.
+ *
+ * THE BACKLIGHT IS A PWM ON ALL THREE AND NOT THE SAME PART: a PT4103 on V1,
+ * an SY7200A on V2 and on the AIR. Everything downstream of it is identical --
+ * the same cpp_bus_driver::Pwm, the same duty ratio, the same quadratic map --
+ * so the difference belongs here and nowhere else. */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
+    !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
 using Driver = lilygo_device_driver::TDisplayP4Driver;
 /* The keyboard's backlight, as last set. -1 until an accessory has come up:
  * the PWM has no readback, so this is the only place the current value lives
@@ -55,15 +70,43 @@ using Driver = lilygo_device_driver::TDisplayP4Driver;
 static int s_kbd_backlight = -1;
 static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4;
 #define BOARD_IS_BASE 1
+#define BOARD_IS_V2   0
+#define BOARD_IS_AIR  0
 #define BOARD_BACKLIGHT(d) ((d).chip().pt4103)
+#elif defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
+/* V2. Same driver CLASS as V1 -- TDisplayP4Driver -- with a different half of
+ * it compiled in. That is the whole trap: the type name is unchanged, so a
+ * V1-shaped call site fails at the member, late and one file at a time. */
+using Driver = lilygo_device_driver::TDisplayP4Driver;
+static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4_V2;
+#define BOARD_IS_BASE 0
+#define BOARD_IS_V2   1
+#define BOARD_IS_AIR  0
+#define BOARD_BACKLIGHT(d) ((d).chip().sy7200a)
 #elif defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
 using Driver = lilygo_device_driver::TDisplayP4AirDriver;
 static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4_AIR;
 #define BOARD_IS_BASE 0
+#define BOARD_IS_V2   0
+#define BOARD_IS_AIR  1
 #define BOARD_BACKLIGHT(d) ((d).chip().sy7200a)
 #else
 #error "No LILYGO device selected. Set CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4[_AIR] in sdkconfig.defaults.<target>."
 #endif
+
+/* WHAT V2 AND THE AIR HAVE IN COMMON, AND WHY IT IS WORTH A NAME.
+ *
+ * The `#else` half of every BOARD_IS_BASE test below was written for the AIR,
+ * and V2 now lands in it. That is right far more often than not -- V2 carries
+ * the AIR's AXP517, its ES8389 codec, its SY7200A backlight, its ESP32-C5
+ * co-processor -- and wrong in exactly three places, where the `#else` reaches
+ * for a part only the AIR has (BHI260AP, QMC6310N, LR1121). Those three are
+ * guarded with BOARD_IS_AIR and say so. */
+#define BOARD_HAS_AXP517_PMU  (BOARD_IS_V2 || BOARD_IS_AIR)
+#define BOARD_HAS_ES8389      (BOARD_IS_V2 || BOARD_IS_AIR)
+/* The L76K GNSS is on V1 and V2 and NOT on the AIR, which is the one place the
+ * three-way split does not line up as base-versus-rest. */
+#define BOARD_HAS_L76K_GNSS   (BOARD_IS_BASE || BOARD_IS_V2)
 
 /* Last DAC volume written, in ES8311 register units, so playback can re-assert
  * it after a codec re-init. See board_set_volume().
@@ -222,6 +265,29 @@ extern "C" esp_err_t board_init(void)
         {"GNSS",      &Driver::IsL76kReady,             false},
         {"IMU",       &Driver::IsIcm20948Ready,         false},
         {"radio",     &Driver::IsRadioReady,            false},
+#elif BOARD_IS_V2
+        /* V2, WHICH IS NEITHER OF THE OTHER TWO.
+         *
+         * It shares the AIR's power and audio -- AXP517, ES8389, SY7200A -- and
+         * V1's GNSS, and has a radio neither of them has (an LR2021 where V1
+         * carries an SX1262 and the AIR an LR1121).
+         *
+         * NOT LISTED, because the board does not have them: no fuel gauge (the
+         * AXP517 is charger and gauge in one and answers under "PMU"), no RTC
+         * (V2 uses the ESP32-P4's internal one -- LILYGO's own rtc example
+         * splits exactly on this macro), no IMU, no magnetometer, no NFC.
+         *
+         * NOT VERIFIED ON HARDWARE. There is no V2 board here; this is what the
+         * driver's API says the parts are. */
+        {"touch",     &Driver::IsHi8561TouchReady,      false},
+        {"backlight", &Driver::IsSy7200aReady,          false},
+        {"PMU",       &Driver::IsAxp517Ready,           false},
+        {"expander",  &Driver::IsXl9535Ready,           false},
+        {"regulator", &Driver::IsSgm38121Ready,         false},
+        {"haptics",   &Driver::IsAw86224Ready,          false},
+        {"codec",     &Driver::IsEs8389Ready,           false},
+        {"GNSS",      &Driver::IsL76kReady,             false},
+        {"radio",     &Driver::IsLr2021Ready,           false},
 #else
         /* A DIFFERENT BOARD, NOT A SUBSET OF THIS ONE. Almost nothing here is
          * the same part: the AIR's power is an AXP517 rather than a BQ27220
@@ -988,10 +1054,18 @@ extern "C" bool board_audio_play_start(uint32_t sample_rate)
      *
      * Skipped entirely when the rate has not changed and the codec is up: a
      * disable/enable cycle per track is an audible click for no gain, and
-     * theirs guards it the same way. */
+     * theirs guards it the same way.
+     *
+     * ReconfigureClock() was SetClockReconfig() before cpp_bus_driver 2.3.0.
+     * A rename only -- it still does BOTH halves, the codec's own dividers and
+     * the ESP32 I2S peripheral's clock. Do not "fix" a future build error here
+     * by taking the compiler's suggestion of SetClockCoeff(): that is the
+     * codec half alone, and using it would leave the I2S bus running at the
+     * previous rate. Nothing would fail; the audio would simply play at the
+     * wrong speed. */
     if (!d.IsEs8311Ready() || s_codec_rate != sample_rate) {
         d.chip().es8311->SetI2sChannelEnable(false);
-        if (!d.chip().es8311->SetClockReconfig(256, sample_rate)) {
+        if (!d.chip().es8311->ReconfigureClock(256, sample_rate)) {
             ESP_LOGW(TAG, "codec would not retune to %u Hz", (unsigned)sample_rate);
             s_codec_rate = 0;      /* unknown now; force a retry next time */
             return false;
@@ -1159,7 +1233,7 @@ extern "C" bool board_audio_rec_start(uint32_t sample_rate)
      * board_audio_play_start(). Capture is always opened cold, so there is no
      * unchanged-rate case to skip here. */
     d.chip().es8311->SetI2sChannelEnable(false);
-    if (!d.chip().es8311->SetClockReconfig(256, sample_rate)) {
+    if (!d.chip().es8311->ReconfigureClock(256, sample_rate)) {
         s_codec_rate = 0;
         return false;
     }
@@ -1785,9 +1859,23 @@ extern "C" bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_
 
 /* ================== GNSS (L76K) ================== */
 
+/* THE GNSS IS THE ONE PERIPHERAL THAT DOES NOT SPLIT BASE-VERSUS-REST.
+ *
+ * V1 and V2 both carry an L76K on a hardware UART, driven through the very
+ * same cpp_bus_driver::L76k and the same `chip().l76k`, so every function below
+ * is shared verbatim rather than stubbed for V2. The AIR is the odd one out
+ * here: its GNSS sits behind a different part and none of this reaches it.
+ *
+ * ONE CLAIM BELOW IS V1's ALONE and is marked where it is made: the note in
+ * board_gps_start() that this board's SET pin is strapped for GPS + GLONASS
+ * and so never reports BeiDou. That was read off a capture of the V1 module's
+ * UART. Nobody has put a scope on a V2, and its config.h moves the L76K's pins
+ * (37/38 with a PPS on 36, against V1's 22/23 and no PPS), so the strap is an
+ * open question there. The code does not depend on the answer -- it asks for
+ * the constellations it wants either way. */
 extern "C" bool board_gps_available(void)
 {
-#if BOARD_IS_BASE
+#if BOARD_HAS_L76K_GNSS
     return Driver::GetInstance().chip().l76k != nullptr;
 #else
     return false;   /* AIR has an onboard GNSS behind a different part */
@@ -1835,7 +1923,7 @@ extern "C" board_lora_ant_t board_lora_antenna(void)
 
 extern "C" bool board_gps_start(void)
 {
-#if BOARD_IS_BASE
+#if BOARD_HAS_L76K_GNSS
     auto &d = Driver::GetInstance();
     if (!d.chip().l76k) return false;
     auto &g = *d.chip().l76k;
@@ -1895,7 +1983,7 @@ extern "C" bool board_gps_start(void)
 
 extern "C" size_t board_gps_read(char *buf, size_t cap)
 {
-#if BOARD_IS_BASE
+#if BOARD_HAS_L76K_GNSS
     auto &d = Driver::GetInstance();
     if (!d.chip().l76k || buf == nullptr || cap == 0) return 0;
     size_t pending = d.chip().l76k->GetRxBufferLength();
@@ -1910,7 +1998,7 @@ extern "C" size_t board_gps_read(char *buf, size_t cap)
 
 extern "C" void board_gps_stop(void)
 {
-#if BOARD_IS_BASE
+#if BOARD_HAS_L76K_GNSS
     auto &d = Driver::GetInstance();
     if (d.chip().l76k) d.chip().l76k->Sleep(true);
 #endif
@@ -1918,7 +2006,7 @@ extern "C" void board_gps_stop(void)
 
 extern "C" bool board_gps_restart(board_gps_restart_t mode)
 {
-#if BOARD_IS_BASE
+#if BOARD_HAS_L76K_GNSS
     auto &d = Driver::GetInstance();
     if (!d.chip().l76k) return false;
     using RM = cpp_bus_driver::L76k::RestartMode;
@@ -1965,28 +2053,31 @@ extern "C" bool board_rtc_read(board_rtc_time_t *out)
     auto &d = Driver::GetInstance();
     if (!d.chip().pcf8563) return false;
 
-    /* INVERTED, AND IT MADE THE RTC USELESS EXACTLY WHEN IT WORKED.
+    /* THE VL FLAG COMES OUT OF THE SAME READ AS THE TIME NOW, AND IT IS NOT
+     * INVERTED ANY MORE.
      *
-     * The name reads like "is the VL flag raised", and the flag means the
-     * oscillator stopped -- so the obvious reading is "true means the time is
-     * rubbish". It is the other way round: the driver returns
-     * !((reg & 0x80) >> 7), which is TRUE when integrity is GOOD.
+     * cpp_bus_driver 2.3.0 rewrote this driver around the datasheet. The old
+     * CheckClockIntegrityFlag() is gone, and it is not missed: its name read
+     * like "is the VL flag raised" while it actually returned TRUE when
+     * integrity was GOOD, so this function used to refuse the clock precisely
+     * when the clock was valid. The trap is now impossible to fall into --
+     * GetTime() hands back `voltage_low` with the plain meaning of the bit.
      *
-     * So this refused to read the clock whenever it was valid, and read it
-     * whenever it was not. board_rtc_write() ends with ClearClockIntegrityFlag(),
-     * which makes integrity good -- meaning setting the time guaranteed that
-     * the next boot would reject it. The RTC could never work, and could only
-     * ever have been found on hardware. */
-    if (!d.chip().pcf8563->CheckClockIntegrityFlag()) {
+     * The read is also atomic with respect to the flag, which the two-call
+     * version never was: VL lives in bit 7 of the seconds register, so one
+     * burst read gives the time and the verdict on that same time. */
+    cpp_bus_driver::Pcf8563x::Time t;
+    bool voltage_low = false;
+    if (!d.chip().pcf8563->GetTime(t, voltage_low)) return false;
+    if (voltage_low) {
         ESP_LOGW(TAG, "RTC has not been set since it last lost power");
         return false;
     }
 
-    cpp_bus_driver::Pcf8563x::Time t;
-    if (!d.chip().pcf8563->GetTime(t)) return false;
-
-    /* The driver decodes the months register without masking the century bit,
-     * so a garbage month is possible; validate rather than trust. */
+    /* The driver validates the calendar itself now (it masks the century bit
+     * and range-checks every field before returning true), so a successful
+     * GetTime() already means these are in range. Kept as a cheap assertion of
+     * what this function's contract depends on. */
     if (t.month < 1 || t.month > 12 || t.day < 1 || t.day > 31 ||
         t.hour > 23 || t.minute > 59 || t.second > 59 || t.year > 99) {
         return false;
@@ -2021,9 +2112,12 @@ extern "C" bool board_rtc_write(const board_rtc_time_t *t)
     v.minute = (uint8_t)t->minute;
     v.second = (uint8_t)t->second;
 
-    if (!d.chip().pcf8563->SetTime(v)) return false;
-    d.chip().pcf8563->ClearClockIntegrityFlag();   /* the time is trustworthy now */
-    return true;
+    /* SETTING THE TIME IS WHAT CLEARS VL, and the write does it by itself:
+     * SetTime() writes the seconds register with bit 7 zero, and bit 7 IS the
+     * VL flag. The separate ClearClockIntegrityFlag() call this used to make
+     * no longer exists in cpp_bus_driver 2.3.0, and nothing replaces it
+     * because nothing has to. */
+    return d.chip().pcf8563->SetTime(v);
 #else
     (void)t;
     return false;
@@ -2041,23 +2135,36 @@ extern "C" bool board_rtc_alarm_set(int hour, int minute, int wday, bool use_wda
     if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return false;
     if (use_wday && (wday < 0 || wday > 6)) return false;
 
-    cpp_bus_driver::Pcf8563x::TimeAlarm a;
-    a.minute.value = (uint8_t)minute;
-    a.minute.alarm_flag = true;
-    a.hour.value = (uint8_t)hour;
-    a.hour.alarm_flag = true;
+    /* Pcf8563x::Alarm replaced TimeAlarm in cpp_bus_driver 2.3.0: one flat
+     * struct with a `_enabled` bool per field instead of four little
+     * {value, alarm_flag} pairs. Same four registers, same meaning. */
+    cpp_bus_driver::Pcf8563x::Alarm a;
+    a.minute = (uint8_t)minute;
+    a.minute_enabled = true;
+    a.hour = (uint8_t)hour;
+    a.hour_enabled = true;
     /* Day-of-month stays off: the chip cannot express "the 3rd of next month"
      * any better than "every 3rd", and the schedule we care about is weekly. */
-    a.day.alarm_flag = false;
+    a.day_enabled = false;
     if (use_wday) {
-        a.week.value = (cpp_bus_driver::Pcf8563x::Week)wday;   /* 0 = Sunday, as ours */
-        a.week.alarm_flag = true;
+        a.week = (cpp_bus_driver::Pcf8563x::Week)wday;   /* 0 = Sunday, as ours */
+        a.week_enabled = true;
     } else {
-        a.week.alarm_flag = false;
+        a.week_enabled = false;
     }
 
-    d.chip().pcf8563->ClearScheduledAlarmFlag();   /* never inherit a stale match */
-    return d.chip().pcf8563->RunScheduledAlarm(a);
+    if (!d.chip().pcf8563->ClearAlarmFlag()) return false;   /* never inherit a stale match */
+
+    /* ARMING IS TWO CALLS NOW, AND THE ORDER IS FORCED.
+     *
+     * The old RunScheduledAlarm() both wrote the registers and enabled AIE.
+     * SetAlarm() deliberately does not: it disables the interrupt, writes the
+     * four registers, and RESTORES the interrupt enable to whatever it found.
+     * So arming an alarm that was previously cleared needs the explicit
+     * SetAlarmInterrupt(true) -- without it the registers are correct and the
+     * chip never pulls INT. */
+    return d.chip().pcf8563->SetAlarm(a) &&
+           d.chip().pcf8563->SetAlarmInterrupt(true);
 #else
     (void)hour; (void)minute; (void)wday; (void)use_wday;
     return false;
@@ -2069,8 +2176,10 @@ extern "C" bool board_rtc_alarm_clear(void)
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
     if (!d.chip().pcf8563) return false;
-    d.chip().pcf8563->ClearScheduledAlarmFlag();
-    return d.chip().pcf8563->StopScheduledAlarm();
+    /* Disabling AIE is what stops it; the four alarm registers are left as
+     * they are, exactly as StopScheduledAlarm() did. */
+    return d.chip().pcf8563->ClearAlarmFlag() &&
+           d.chip().pcf8563->SetAlarmInterrupt(false);
 #else
     return false;
 #endif
@@ -2081,7 +2190,9 @@ extern "C" bool board_rtc_alarm_fired(void)
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
     if (!d.chip().pcf8563) return false;
-    return d.chip().pcf8563->CheckScheduledAlarmFlag();
+    cpp_bus_driver::Pcf8563x::Status st;
+    if (!d.chip().pcf8563->GetStatus(st)) return false;
+    return st.alarm_flag;
 #else
     return false;
 #endif
@@ -2507,6 +2618,14 @@ extern "C" bool board_lora_sleep(bool sleep)
      * base board ships with an SX1262 and the schematic allows others. */
     using Mode = Driver::RadioOperatingMode;
     return d.SetRadioOperatingMode(sleep ? Mode::kSleep : Mode::kStandby);
+#elif BOARD_IS_V2
+    /* V2 IS FITTED, NOT POPULATED-AT-CHOICE. V1 asks the driver "whatever
+     * radio this board has"; V2's driver drops RadioOperatingMode entirely
+     * because there is exactly one part, an LR2021, and it is soldered. So the
+     * call names the chip, and it is a DIFFERENT chip from the AIR's LR1121 --
+     * one digit apart in the name, an entirely different silicon. */
+    using Mode = Driver::Lr2021OperatingMode;
+    return d.SetLr2021OperatingMode(sleep ? Mode::kSleep : Mode::kStandby);
 #else
     using Mode = Driver::Lr1121OperatingMode;
     return d.SetLr1121OperatingMode(sleep ? Mode::kSleep : Mode::kStandby);

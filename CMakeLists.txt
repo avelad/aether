@@ -1,7 +1,8 @@
 # Aether — application OS for the LILYGO T-Display-P4 family (target: esp32p4).
 #
 # Build per target with the wrapper (recommended):
-#   ./build.sh t_display_p4        # base board (AMOLED/TFT)
+#   ./build.sh t_display_p4        # V1.0 base board (AMOLED/TFT)
+#   ./build.sh t_display_p4_v2     # V2.0 base board
 #   ./build.sh t_display_p4_air    # AIR board
 #
 # or manually:

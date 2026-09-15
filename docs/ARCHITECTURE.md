@@ -30,7 +30,7 @@ multi-target build.
 - **Two background radio services** — Meshtastic (LoRa) and Remote ID (C6/C5 sniffer) — that
   can run behind the UI, each with a **"run in background" toggle** in Settings.
 - **Screen brightness**, device **info**, **language**, time and power settings.
-- **Multi-target build**: one codebase compiles for T-Display-P4 and T-Display-P4-AIR, pulling
+- **Multi-target build**: one codebase compiles for T-Display-P4 V1.0, V2.0 and T-Display-P4-AIR, pulling
   in only the apps available for that hardware.
 - **Multi-language UI (i18n)** with a runtime language switch.
 - **A central input method** (`os_input`): one on-screen + physical keyboard served to every
@@ -39,7 +39,8 @@ multi-target build.
   forced while a keyboard is active).
 - **Firmware update over cable** (USB) that preserves user settings (NVS) and data (SD) — §7.7.
 - Apps: Compass, Camera, Maps (GPS + SD tiles + Remote ID overlay), Remote ID, Meshtastic,
-  **Recorder** (if a mic is present), and — AIR only — **Infrared** and **NFC**.
+  **Recorder** (if a mic is present), **NFC** on V1 (keyboard accessory) and the AIR but never on
+  V2, which has no reader, and — AIR only — **Infrared**.
 
 **Non-goals (for now)**
 
@@ -67,19 +68,33 @@ component, C++11, needs ≥ IDF 5.5.3), which centralizes pin maps, power sequen
 access. It exposes a Kconfig `choice "Select the device to build"` — we drive our target
 selection from the same switch.
 
-| Function | T-Display-P4 | T-Display-P4-AIR |
-|---|---|---|
-| Host MCU | ESP32-P4 (RISC-V dual, no radio) | ESP32-P4 |
-| Display | MIPI-DSI (2 lanes, RGB565/888), auto-detected: **HI8561 TFT 540×1168** or **RM69A10 AMOLED 568×1232** — see §2.1 | same two |
-| Backlight | PWM (GPIO51) | PWM (GPIO50) |
-| Remote ID radio | **ESP32-C6** on SDIO2 (GPIO14–19), `kEsp32c6En`/`WakeUp` via XL9535 | **ESP32-C5** on SDIO2 (dual-band 2.4/5 GHz) |
-| LoRa (Meshtastic) | **SX1262** (SPI1, `cs=24 busy=6`), RadioLib | **LR1121** (SPI1, `cs=7 busy=6`), RadioLib |
-| GPS | **L76K** UART (tx=22 rx=23) + `kGpsWakeUp` | onboard **GNSS** |
-| Compass / IMU | **ICM20948** (accel+gyro+AK09916 mag) | **QMC6310N** mag + **BHI260AP** |
-| Camera | OV2710 / SC2336 / OV5645 (MIPI-CSI) | same |
-| NFC | — | **ST25R3916** (I2C, INT via XL9535) — same chip family as Flipper Zero, ST RFAL driver |
-| Infrared | — | IR **TX=28 / RX=29**, NEC decode |
-| Cellular | — | nRF9151 (LTE-M/NB-IoT, UART) — *future app* |
+Since driver 2.3.0 that `choice` has a **second** level: T-Display-P4 is one
+device with two hardware revisions, `DEVICE_VERSION_V1` and `_V2`, defaulting to
+V1. Three boards, two device choices.
+
+| Function | T-Display-P4 **V1.0** | T-Display-P4 **V2.0** | T-Display-P4-AIR |
+|---|---|---|---|
+| Host MCU | ESP32-P4 (RISC-V dual, no radio) | ESP32-P4 | ESP32-P4 |
+| Display | MIPI-DSI (2 lanes, RGB565/888), auto-detected: **HI8561 TFT 540×1168** or **RM69A10 AMOLED 568×1232** — see §2.1 | same two | same two |
+| Backlight | **PT4103** PWM (GPIO51), ≤ 1 kHz | **SY7200A** PWM (GPIO50), 20 kHz | **SY7200A** PWM (GPIO50) |
+| Remote ID radio | **ESP32-C6** on SDIO2 (GPIO14–19), `kEsp32c6En`/`WakeUp` via XL9535 | **ESP32-C5** on SDIO2, *same pins as V1* | **ESP32-C5** on SDIO2 (dual-band 2.4/5 GHz) |
+| LoRa (Meshtastic) | **SX1262** (SPI1, `cs=24 busy=6`), RadioLib | **LR2021** (SPI1, `cs=7 busy=6`), fitted — no runtime choice | **LR1121** (SPI1, `cs=7 busy=6`), RadioLib |
+| GPS | **L76K** UART (tx=22 rx=23) + `kGpsWakeUp` | **L76K** UART (tx=37 rx=38, PPS=36) | onboard **GNSS** |
+| Compass / IMU | **ICM20948** (accel+gyro+AK09916 mag) | — | **QMC6310N** mag + **BHI260AP** |
+| Charger / gauge | LGS4056HDA + **BQ27220** | **AXP517** (both) | **AXP517** |
+| Audio codec | **ES8311** | **ES8389** + NS4150 amp | **ES8389** |
+| RTC | **PCF8563** | ESP32-P4 internal | ESP32-P4 internal |
+| Camera | OV2710 / SC2336 / OV5645 (MIPI-CSI) | same | same |
+| NFC | **ST25R3916** on the keyboard accessory (SPI) | — | **ST25R3916** (I2C, INT via XL9535) — same chip family as Flipper Zero, ST RFAL driver |
+| Keyboard accessory | TCA8418 + XL9555 + CC1101 + nRF24L01 | — | — |
+| Ethernet | IP101 PHY (RMII) | — | — |
+| Infrared | — | — | IR **TX=28 / RX=29**, NEC decode |
+| Cellular | — | — | nRF9151 (LTE-M/NB-IoT, UART) — *future app* |
+
+**V2 is not a subset of V1 and not a copy of the AIR.** It takes the AIR's power
+and audio, V1's GNSS, and a radio neither has. `board.cpp` therefore splits three
+ways rather than base-versus-rest; see the macro block at the top of that file
+for why a two-way test would have compiled V1 code onto a V2.
 | Audio codec | ES8311 | ES8389 + NS4150 amp |
 | Haptics | AW86224 | AW86224 |
 | RTC | PCF8563 | — (RTC via PMIC/GNSS) |
@@ -158,7 +173,7 @@ that shape how Aether uses the driver:
   | HI8561 (TFT) | **540 × 1168** | 4.05″ | ≈318 ppi | ≈43.2 × 93.4 mm |
   | RM69A10 (AMOLED) | **568 × 1232** | 4.1″ | ≈331 ppi | ≈43.6 × 94.6 mm |
 
-  Both figures are the driver's own (`t_display_p4_config.h`, namespaces `hi8561` and
+  Both figures are the driver's own (`device/t_display_p4/config.h` since 2.3.0, namespaces `hi8561` and
   `rm69a10`); the diagonals are LILYGO's. Physically the two are nearly the same piece of
   glass — the AMOLED just puts 5 % more pixels on it. **Nothing may hardcode 540**: the
   firmware reads `board_info()->screen_w/h`, and the simulator can boot as either
@@ -273,7 +288,7 @@ aether/
 │   ├── app_nfc/                       AIR only (Kconfig-gated); base+keyboard NFC is backlog
 │   └── app_ir/                        AIR only (Kconfig-gated)
 ├── coproc/
-│   └── firmware/                      ONE sniffer, two build targets: C6 (base) / C5 (AIR)
+│   └── firmware/                      ONE sniffer, two build targets: C6 (V1) / C5 (V2 and AIR)
 └── docs/
 ```
 
@@ -291,6 +306,12 @@ the launcher creates/destroys their root object and drives resume/pause.
 > the six-language string table, which font a label may use, the `lv_layer_top()` font trap,
 > gesture bubbling, and what to run before calling it done. This section describes the
 > framework; that one describes how to use it without repeating a bug we have already shipped.
+
+> **This mask was designed and never built.** No `os_target_mask_t` exists in
+> `components/`; app availability is decided by Kconfig at compile time and by
+> peripheral probes at runtime, which is the "two gating levels" described
+> below. The declaration is kept here as the shape a third level would take if
+> one is ever needed — and it would need a third bit now, for V2.
 
 ```c
 typedef enum { OS_TARGET_P4 = 1 << 0, OS_TARGET_P4_AIR = 1 << 1 } os_target_mask_t;

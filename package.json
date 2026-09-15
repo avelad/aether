@@ -9,6 +9,7 @@
   "scripts": {
     "build": "node tools/buildsys/build-all.mjs",
     "build:v1": "node tools/buildsys/build-all.mjs --only t_display_p4",
+    "build:v2": "node tools/buildsys/build-all.mjs --only t_display_p4_v2",
     "build:air": "node tools/buildsys/build-all.mjs --only t_display_p4_air",
     "build:c6": "node tools/buildsys/build-all.mjs --only coproc_c6",
     "build:c5": "node tools/buildsys/build-all.mjs --only coproc_c5",

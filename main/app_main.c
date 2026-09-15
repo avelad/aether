@@ -213,8 +213,13 @@ void app_main(void)
     os_radio_apply();
 
     const board_info_t *bi = board_info();
+    /* `model` says "T-Display-P4" on V1 AND V2 -- LILYGO use one name for both
+     * revisions -- so the variant has to come from the target enum or this line
+     * cannot tell you which firmware is running. */
+    static const char *const kVariant[] = { "V1", "AIR", "V2" };
+    const char *variant = (unsigned)bi->target < 3 ? kVariant[bi->target] : "?";
     ESP_LOGI(TAG, "Aether on %s (%s) — %dx%d  kbd=%s mic=%s sd=%s bat=%d%%",
-             bi->model, bi->target == BOARD_TARGET_T_DISPLAY_P4 ? "base" : "AIR",
+             bi->model, variant,
              bi->screen_w, bi->screen_h, bi->has_keyboard ? "yes" : "no",
              bi->has_mic ? "yes" : "no", bi->sd_mounted ? "mounted" : "no",
              board_battery_percent());

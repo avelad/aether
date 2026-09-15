@@ -4,7 +4,7 @@ Two npm entry points over the existing ESP-IDF tree:
 
 | | |
 |---|---|
-| `npm run build` | Clean-builds the four firmware images and collects them into `dist/`. |
+| `npm run build` | Clean-builds the five firmware images and collects them into `dist/`. |
 | `npm run flasher` | Serves a local page that writes those images to a board over WebSerial. |
 
 Nothing here replaces `idf.py`. Both are drivers: they find the toolchain, run
@@ -13,29 +13,46 @@ build's own `flasher_args.json` so nothing can drift.
 
 ## Naming
 
-LILYGO call the two boards **T-Display-P4 V1.0** and **T-Display-P4 AIR**, and
-the user interface says exactly that. The build identifiers stay
-`t_display_p4` / `t_display_p4_air`: they are the names of the `sdkconfig`
-files, the build directories and the `board/` sources, and renaming them would
-be a repository-wide change with nothing to gain. The manifest carries a `label`
-so the two vocabularies meet in one place.
+LILYGO call the three boards **T-Display-P4 V1.0**, **T-Display-P4 V2.0** and
+**T-Display-P4 AIR**, and the user interface says exactly that. The build
+identifiers stay `t_display_p4` / `t_display_p4_v2` / `t_display_p4_air`: they
+are the names of the `sdkconfig` files, the build directories and the `board/`
+sources, and renaming them would be a repository-wide change with nothing to
+gain. The manifest carries a `label` so the two vocabularies meet in one place.
+
+Note the asymmetry that has to be lived with: the V1 identifier has no `_v1` in
+it. It predates there being a V2, it is baked into the build directory name, the
+sdkconfig filename and the ROADMAP, and renaming it now would rewrite more files
+than it would clarify. `t_display_p4` means V1.0 and nothing else.
 
 ---
 
-## 1. The four builds
+## 1. The five builds
 
 | npm id | Board | Chip | Build dir | App binary |
 |---|---|---|---|---|
 | `t_display_p4` | V1.0 | ESP32-P4 | `build_t_display_p4/` | `aether.bin` |
+| `t_display_p4_v2` | V2.0 | ESP32-P4 | `build_t_display_p4_v2/` | `aether.bin` |
 | `t_display_p4_air` | AIR | ESP32-P4 | `build_t_display_p4_air/` | `aether.bin` |
 | `coproc_c6` | V1.0 | ESP32-C6 | `coproc/firmware/build/` | `aether_coproc.bin` |
-| `coproc_c5` | AIR | ESP32-C5 | `coproc/firmware/build_c5/` | `aether_coproc.bin` |
+| `coproc_c5` | V2.0 **and** AIR | ESP32-C5 | `coproc/firmware/build_c5/` | `aether_coproc.bin` |
+
+**Five builds, three boards.** V2 and the AIR carry the same co-processor and
+the co-processor firmware has nothing board-specific in it — one tree, the chip
+chosen by `set-target`, and the C5 variant takes only the shared
+`sdkconfig.defaults`. So `coproc_c5` is built once and both boards embed it.
+`builds.mjs` says this with `alsoBoards: ["air"]`, which is what puts the image
+on the AIR's card in the flasher as well as V2's.
 
 The command lines, verbatim from `CMakeLists.txt` and `coproc/README.md`:
 
 ```
 idf.py -B build_t_display_p4     -D SDKCONFIG=sdkconfig.t_display_p4 \
        -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.t_display_p4" \
+       set-target esp32p4 build
+
+idf.py -B build_t_display_p4_v2  -D SDKCONFIG=sdkconfig.t_display_p4_v2 \
+       -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.t_display_p4_v2" \
        set-target esp32p4 build
 
 idf.py -B build_t_display_p4_air -D SDKCONFIG=sdkconfig.t_display_p4_air \
@@ -50,6 +67,12 @@ idf.py -B build_c5 -D SDKCONFIG=sdkconfig.c5 set-target esp32c5 build
 The per-variant `SDKCONFIG_DEFAULTS` is **mandatory**, not a nicety: a plain
 `idf.py build` ignores the pre-production-silicon settings and produces a binary
 the board refuses. The driver never offers a path that omits them.
+
+Since `lilygo_device_driver` 2.3.0 it is mandatory for a second reason. V1 and
+V2 are the *same* device choice — `CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4` —
+distinguished only by `CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V1` /
+`_V2`, whose Kconfig default is V1. A V2 build that loses its defaults file does
+not fail; it quietly produces a V1 binary.
 
 ### 1.1 Build order, and the blob that sits between the two halves
 
@@ -66,11 +89,16 @@ So the four builds are **not** four independent jobs. They are two pairs:
 
 4. build coproc_c5      →  coproc/firmware/build_c5/aether_coproc.bin
 5. cp that → main/coproc_image.bin
-6. build t_display_p4_air             (embeds the C5 image)
+6. build t_display_p4_v2              (embeds the C5 image)
+7. build t_display_p4_air             (embeds the SAME C5 image)
 
-7. restore main/coproc_image.bin to the C6 image, so the tree ends in a
+8. restore main/coproc_image.bin to the C6 image, so the tree ends in a
    known state and a later bare `idf.py build` of the V1.0 board is right.
 ```
+
+Steps 6 and 7 each re-copy the blob before configuring — `build-all.mjs` does it
+per build, not per pair — so the order of those two does not matter and neither
+can inherit the other's state.
 
 `touch main/CMakeLists.txt` after the copy — the step documented as the one that
 bites — is **not needed here** only because every build is a clean build. If a
@@ -275,8 +303,11 @@ Step 1 applies to the local images only, so it disappears on the other two tabs
 so none of them ever looks missing.
 
 On the *built here* tab, step 2 shows exactly two options and both are named for
-the chosen board: on V1.0 the co-processor is a C6, on AIR it is a C5. The user
-never sees the other board's images.
+the chosen board: on V1.0 the co-processor is a C6, on V2.0 and on AIR it is a
+C5. The user never sees another board's application image. (The C5
+co-processor image is one binary listed under both V2 and AIR — see §1 — so
+that one entry does appear on two cards. It is the same file either way, which
+is why it is not a leak of one board's images into another's.)
 
 The co-processor option carries one line of warning — **it needs a USB-TTL
 adapter** — and nothing else. The procedure behind it (the P4 running
@@ -337,11 +368,26 @@ The rows are labelled this way because WebSerial gives the page no port name to
 label them with. That is a fact about the API, not something the reader needs
 explained on screen, so it lives here and not in the interface.
 
-**Detection can correct the board choice.** Both boards are ESP32-P4, so the app
-image cannot be told apart by probing and the step-1 selector is genuinely
-needed. The co-processor can: a probe that says `ESP32-C5` while V1.0 is
-selected means the board is an AIR, and the page says so and offers to switch
-rather than refusing with no explanation.
+**Detection can correct the board choice — and since V2 it can only narrow it.**
+All three boards are ESP32-P4, so the app image cannot be told apart by probing
+and the step-1 selector is genuinely needed. The co-processor used to settle it:
+a probe that said `ESP32-C5` while V1.0 was selected meant the board was an AIR,
+and the page offered to switch.
+
+**That inference died with V2, silently, and the code now refuses to make it.**
+V2 and AIR both carry an ESP32-C5. Seeing a C5 narrows the board to one of two
+and names neither. So `boardMismatch()` returns what it actually knows:
+
+| what is on the bus | what the page does |
+|---|---|
+| the chip the chosen board expects | nothing |
+| a chip exactly one other board has | says which, offers **Switch to …** |
+| a chip two boards share (a C5) | names both, offers **no** button |
+
+A "Switch to …" button in the last row would be picking one of two at random and
+presenting it as a detection. Distinguishing a V2 from an AIR over USB is not
+possible from the chip alone, and pretending otherwise is worse than the honest
+"it is one of these two".
 
 **The guard stays.** Even with the row labelled, `writeFlash` is refused when the
 connected chip is not the image's chip. It is the one check that stops a C6

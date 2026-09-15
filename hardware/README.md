@@ -8,9 +8,22 @@ Everything LILYGO publishes about this device:
   Vendored as a submodule at `libraries/lilygo_device_driver`.
 - **Bus layer** — <https://github.com/Llgok/cpp_bus_driver>
   Vendored at `libraries/cpp_bus_driver`.
+- **Driver examples** — <https://github.com/Xinyuan-LilyGO/lilygo_device_driver_example>
+  One small program per peripheral, each split by board with the same
+  `CONFIG_LILYGO_DEVICE_DRIVER_*` macros we use. The shortest way to find out
+  what a part is called on a board you do not have: it is where the V2 layout
+  in `docs/BOARD-BRINGUP.md` §5d was checked.
 - **The vendor's own application** — <https://github.com/Xinyuan-LilyGO/lilygobox-espidf>
   Runs on the same driver. Not a dependency; read as evidence. Two bugs in this
   repo were found by reading it — see `docs/BOARD-BRINGUP.md` §5.
+
+## Three boards now, and only one of them is on a desk
+
+`lilygo_device_driver` 2.3.0 split T-Display-P4 into **V1.0** and **V2.0**, and
+Aether builds for both plus the **AIR**. The PDFs below are V1.0's. There is no
+V2 schematic here and no V2 board; what this repository knows about that
+revision comes from the driver's `device/t_display_p4/v2/config.h` and is
+tabulated in `docs/BOARD-BRINGUP.md` §5d.
 
 ## The schematics are copied here on purpose
 
@@ -31,6 +44,14 @@ five megabytes.
 The checksums above are what makes the copy honest: it can be diffed against
 upstream at any time.
 
+## Patches carried on these submodules
+
+`libraries/*` are submodules, and changes made inside one are not tracked by
+this repository. `tools/patches/` holds every such change as a patch file, with
+a table saying what each is for. Read it before bumping a submodule — one of
+them is the reason the camera is detected at all, and at 2.3.0 another is the
+reason the AIR target compiles.
+
 ## What is still unanswered, and where to look
 
 `docs/BOARD-BRINGUP.md` §1 asks whether the SKY13453 antenna switch forces LoRa
@@ -44,3 +65,8 @@ down as a fact.
 The same goes for the power button's GPIO, which `os_power`'s long-press menu
 needs (`docs/BOARD-BRINGUP.md`, and `os_power_button.c`). The code is written so
 that only one constant changes when somebody reads it off the sheet.
+
+The 2.3.0 driver states that pin for **V2** — GPIO 11 — and still says nothing
+about V1, which is the board these PDFs describe. V2 moved the I²C pins, the
+3V3 enable and the touch interrupt, so its answer cannot be borrowed. The
+question above is still V1's question.

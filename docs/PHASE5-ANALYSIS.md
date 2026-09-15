@@ -30,7 +30,7 @@ written. Both are found below, with the evidence.
 ## 0. What is actually wired
 
 This decides most of the rest, so it comes first. From the vendor driver's
-`t_display_p4_config.h`:
+`device/t_display_p4/v1/config.h` (was `t_display_p4_config.h` before driver 2.3.0):
 
 | Line | Where it goes |
 |---|---|

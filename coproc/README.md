@@ -1,6 +1,7 @@
 # The co-processor
 
-The ESP32-C6 on the base board (ESP32-C5 on the AIR). Aether replaces the
+The ESP32-C6 on the V1.0 base board (an ESP32-C5 on both V2.0 and the AIR).
+Aether replaces the
 firmware it ships with.
 
 ## Flashing it: once, by hand, and never again
@@ -192,8 +193,15 @@ wrong. Worth reading before debugging this link again.
 
 ## `firmware/` — ours
 
-One tree, the chip a build target: `esp32c6` on the base board, `esp32c5` on
+One tree, the chip a build target: `esp32c6` on V1.0, `esp32c5` on V2.0 and on
 the AIR. Not a fork (ARCHITECTURE §11).
+
+**Two images, three boards.** Nothing in this firmware is board-specific — only
+chip-specific — so the C5 build serves V2 and the AIR unchanged, and
+`tools/buildsys/builds.mjs` marks it `alsoBoards: ["air"]` so it is built once
+and offered on both. V2's SDIO2 pins are identical to V1's (18/19/14–17), so
+the host side in `components/coproc` needed nothing either; what differs is
+which GPIO enables the far chip, and `board_coproc_power()` already hides that.
 
 The C6 is the default and needs nothing said. The C5 gets its own build
 directory and its own `sdkconfig`, because `idf.py set-target` rewrites the one

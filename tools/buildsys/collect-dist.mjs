@@ -106,9 +106,14 @@ export function collect({ root = ROOT_DEFAULT, log = console.log } = {}) {
       ...b,
       // The application first: it is what you want almost every time, and the
       // co-processor is the exception that needs an adapter on the desk.
-      builds: ORDER.filter((id) => BUILDS[id].board === b.id && have.has(id)).sort(
-        (x, y) => (BUILDS[x].role === "app" ? 0 : 1) - (BUILDS[y].role === "app" ? 0 : 1),
-      ),
+      // `alsoBoards` is how one image reaches more than one board: V2 and AIR
+      // ship the SAME C5 co-processor binary, built once under V2. Without
+      // this the AIR card would simply have no co-processor image to offer.
+      builds: ORDER.filter(
+        (id) =>
+          have.has(id) &&
+          (BUILDS[id].board === b.id || (BUILDS[id].alsoBoards ?? []).includes(b.id)),
+      ).sort((x, y) => (BUILDS[x].role === "app" ? 0 : 1) - (BUILDS[y].role === "app" ? 0 : 1)),
     })).filter((b) => b.builds.length > 0),
     builds,
   };

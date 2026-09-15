@@ -320,7 +320,8 @@ bool os_power_screen_is_on(void) { return s_screen_on; }
 /* THE ONE NUMBER THAT NEEDS THE SCHEMATIC.
  *
  * The T-Display-P4's power key is not on the XL9535 expander — its pins are all
- * accounted for in t_display_p4_config.h and none of them is a key — so it is a
+ * accounted for in device/t_display_p4/v1/config.h (t_display_p4_config.h
+ * before driver 2.3.0) and none of them is a key — so it is a
  * plain GPIO, and the schematics in hardware/ are what say which. A text search
  * of those PDFs does not find it, because their net labels are placed
  * graphically; somebody has to read the sheet.

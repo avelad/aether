@@ -22,9 +22,21 @@
 #include "sdkconfig.h"
 
 /* BOARD_IS_BASE is file-local in board.cpp, so derive it here from the same
- * CONFIG -- undefined it would compile the AIR stub on a base board, which is
- * the bug that made every NFC call return false and no card ever read. */
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
+ * CONFIGs -- undefined it would compile the AIR stub on a base board, which is
+ * the bug that made every NFC call return false and no card ever read.
+ *
+ * AND THE VERSION TEST IS NOT OPTIONAL, for the same reason in reverse.
+ * lilygo_device_driver 2.3.0 sets CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4 on
+ * V2 as well, and V2 HAS NO ST25R3916 -- no reader, no SPI bus for one, and no
+ * `chip().st25r3916` member in the driver to call. Testing only the device
+ * would not have produced a quiet stub this time; it would have failed to
+ * compile. Which is the better failure, but this is the honest condition:
+ * the reader is on V1, and on V1 alone.
+ *
+ * (The AIR does carry an ST25R3916. It is stubbed here because nothing has
+ * brought the AIR's reader up, not because the part is absent.) */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
+    !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
 #define BOARD_IS_BASE 1
 #else
 #define BOARD_IS_BASE 0
@@ -39,7 +51,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
-#include "lilygo_device_driver_library.h"
+#include "lilygo_device_driver.h"
 
 extern "C" {
 #include "rfal_nfc.h"

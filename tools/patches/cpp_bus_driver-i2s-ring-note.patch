@@ -1,0 +1,29 @@
+diff --git a/src/platform/esp_idf/hardware_i2s.cpp b/src/platform/esp_idf/hardware_i2s.cpp
+index 74ae6f8..8d04987 100644
+--- a/src/platform/esp_idf/hardware_i2s.cpp
++++ b/src/platform/esp_idf/hardware_i2s.cpp
+@@ -67,6 +67,24 @@ bool HardwareI2s::Init(i2s_mclk_multiple_t mclk_multiple,
+   // 自动清除DMA缓冲区中的旧数据
+   chan_config.auto_clear = true;
+ 
++  /* THE DEFAULT RING IS ENOUGH, AND ITS MEMORY IS NEEDED ELSEWHERE.
++   *
++   * This was raised to 8 x 480 to absorb a 287 ms stall on the SD card, before
++   * app_music grew a 256 KB PCM ring in PSRAM that absorbs the same stall five
++   * times over. The enlargement then bought nothing and cost a great deal: the
++   * bus is kInputOutput, so the frames are reserved for TX AND RX, and going
++   * from 1440 to 3840 took internal DMA memory from 11.5 KB to 30.7 KB.
++   *
++   * Internal RAM is the scarce one. With music playing, opening the camera
++   * failed at "capture task would not start (25195 B internal free)" -- an
++   * 8 KB stack it could not find room for, in memory this had just spent.
++   *
++   * Jitter belongs in PSRAM, where a quarter of a megabyte is cheap. The
++   * hardware ring only has to cover the writer task's scheduling.
++   *
++   * Carried across the 2.3.0 bump, where this file moved from
++   * src/bus/i2s/ to src/platform/esp_idf/. See tools/patches/. */
++
+   if (data_mode_ == DataMode::kInputOutput) {
+     LogMessage(LogLevel::kInfo, __FILE__, __LINE__,
+         "HardwareI2s config data_mode: input_output\n");

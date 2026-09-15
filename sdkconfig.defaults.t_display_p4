@@ -1,5 +1,14 @@
-# Aether — T-Display-P4 (base board, AMOLED/TFT). Selects the driver's device.
+# Aether — T-Display-P4 V1.0 (base board, AMOLED/TFT). Selects the driver's
+# device and its hardware revision.
+#
+# The version line is explicit even though V1 is the driver's own default:
+# lilygo_device_driver 2.3.0 added the LILYGO_DEVICE_DRIVER_DEVICE_VERSION
+# choice, and a defaults file that stays silent about it inherits whatever
+# upstream decides to default to next. Everything below -- the pre-production
+# silicon pin, the OV2710 power profile -- describes the V1 board specifically,
+# so the revision it applies to belongs in the same file, stated.
 CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4=y
+CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V1=y
 
 # THE SILICON ON THIS BOARD IS PRE-PRODUCTION, and the choice is exclusive.
 #

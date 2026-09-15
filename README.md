@@ -10,25 +10,36 @@ notification system and a Settings app, and hosts two heavy background radio ser
 
 ## Supported hardware (multi-target)
 
-Both targets are ESP32-P4 hosts and are selected at build time.
+All three targets are ESP32-P4 hosts and are selected at build time. LILYGO
+call the first two by the same name — **T-Display-P4** — and they are different
+boards; V2 is not a respin of V1.
 
-| | T-Display-P4 (AMOLED / TFT) | T-Display-P4-AIR |
-|---|---|---|
-| Radio co-processor (Remote ID) | ESP32-C6 | ESP32-C5 (dual-band) |
-| LoRa (Meshtastic) | SX1262 | LR1121 |
-| GPS | L76K (UART) | onboard GNSS |
-| Compass / IMU | ICM20948 | QMC6310N + BHI260AP |
-| Camera | OV2710 / SC2336 / OV5645 | same |
-| NFC (Flipper-style) | — | ST25R3916 |
-| Infrared (remote) | — | IR TX/RX |
-| Display | HI8561 MIPI-DSI 540×1168 | same |
+| | T-Display-P4 **V1.0** | T-Display-P4 **V2.0** | T-Display-P4 **AIR** |
+|---|---|---|---|
+| Radio co-processor (Remote ID) | ESP32-C6 | ESP32-C5 (dual-band) | ESP32-C5 (dual-band) |
+| LoRa (Meshtastic) | SX1262 | LR2021 | LR1121 |
+| GPS | L76K (UART) | L76K (UART) | onboard GNSS |
+| Compass / IMU | ICM20948 | — | QMC6310N + BHI260AP |
+| Charger / gauge | LGS4056 + BQ27220 | AXP517 | AXP517 |
+| Audio codec | ES8311 | ES8389 | ES8389 |
+| RTC | PCF8563 | internal (P4) | internal (P4) |
+| Camera | OV2710 / SC2336 / OV5645 | same | same |
+| NFC (Flipper-style) | ST25R3916 (keyboard accessory) | — | ST25R3916 |
+| Keyboard accessory | TCA8418 | — | — |
+| Infrared (remote) | — | — | IR TX/RX |
+| Display | HI8561 MIPI-DSI 540×1168 | same | same |
+
+**Only V1.0 has ever been run on hardware.** V2 and AIR build and link; neither
+has booted. [docs/ROADMAP.md](docs/ROADMAP.md) is the only place that states
+what is actually finished.
 
 ## Apps
 
-Launcher · Settings · Compass · Camera · Maps · Remote ID · Meshtastic — on both targets.
-**Recorder** — on any board with a microphone. **Infrared** and **NFC** — AIR only (base +
-keyboard NFC is backlog). The launcher shows only the apps available for the active hardware
-(compile-time by target, runtime by peripheral).
+Launcher · Settings · Compass · Camera · Maps · Remote ID · Meshtastic — on every target.
+**Recorder** — on any board with a microphone. **NFC** — V1 (through the keyboard accessory,
+which carries the reader) and AIR; **V2 has no NFC hardware at all**. **Infrared** — AIR only.
+The launcher shows only the apps available for the active hardware (compile-time by target,
+runtime by peripheral).
 
 A central input method serves one on-screen + physical keyboard to every app, and the display
 supports fixed/auto rotation (portrait default, landscape while typing).
@@ -69,8 +80,9 @@ npm run build        # all four images, clean and without ccache → dist/
 npm run flasher      # write them to a board from a browser, over WebSerial
 ```
 
-`npm run build:v1` / `:air` / `:c6` / `:c5` build one variant (a board pulls in
-the co-processor image it embeds). See [docs/WEB-FLASHER.md](docs/WEB-FLASHER.md).
+`npm run build:v1` / `:v2` / `:air` / `:c6` / `:c5` build one variant (a board
+pulls in the co-processor image it embeds; V2 and AIR share one C5 image). See
+[docs/WEB-FLASHER.md](docs/WEB-FLASHER.md).
 
 By hand, with an activated environment:
 
@@ -81,12 +93,16 @@ By hand, with an activated environment:
 ```
 
 ```bash
+./build.sh t_display_p4_v2                    # V2.0 board → build_t_display_p4_v2/
 ./build.sh t_display_p4_air                   # AIR board → build_t_display_p4_air/
 ```
 
-`t_display_p4_air` **now builds** — the driver dependencies it needed are
-vendored under `libraries/`, so the "not public" blocker is gone. It has never
-run on hardware, and `board/` still has AIR gaps marked `TODO(phase8)` (the
+The per-target `SDKCONFIG_DEFAULTS` that `build.sh` passes is **mandatory**.
+V1 and V2 are the same driver device with a version sub-choice that defaults to
+V1, so a V2 build without it does not fail — it quietly produces a V1 binary.
+
+`t_display_p4_air` and `t_display_p4_v2` **build and link**, and neither has run
+on hardware. `board/` still has gaps on both (power, audio; and on the AIR the
 QMC6310N magnetometer and BHI260AP IMU return nothing). A binary that links is
 not a board that works.
 

@@ -83,6 +83,8 @@ const STRINGS = {
     "mismatch.text":
       "You chose <b>{0}</b>, but a <b>{1}</b> device is connected — that is a {2}.",
     "mismatch.switch": "Switch to {0}",
+    "mismatch.ambiguous":
+      "You chose <b>{0}</b>, but the connected co-processor is a <b>{1}</b> — which is shared by {2}. Pick the right one yourself; this cannot tell them apart.",
 
     "opt.erase": "Erase the whole flash first",
     "opt.noStubErase":
@@ -184,6 +186,8 @@ const STRINGS = {
     "mismatch.text":
       "Elegiste <b>{0}</b>, pero hay un dispositivo <b>{1}</b> conectado — eso es una {2}.",
     "mismatch.switch": "Cambiar a {0}",
+    "mismatch.ambiguous":
+      "Elegiste <b>{0}</b>, pero el coprocesador conectado es un <b>{1}</b>, que comparten {2}. Elige tú la correcta: esto no puede distinguirlas.",
 
     "opt.erase": "Borrar toda la flash antes",
     "opt.noStubErase":
@@ -285,6 +289,8 @@ const STRINGS = {
     "mismatch.text":
       "Vous avez choisi <b>{0}</b>, mais un appareil <b>{1}</b> est connecté — c'est une {2}.",
     "mismatch.switch": "Passer à {0}",
+    "mismatch.ambiguous":
+      "Vous avez choisi <b>{0}</b>, mais le coprocesseur connecté est un <b>{1}</b>, partagé par {2}. Choisissez vous-même : impossible de les distinguer ici.",
 
     "opt.erase": "Effacer toute la flash d'abord",
     "opt.noStubErase":
@@ -386,6 +392,8 @@ const STRINGS = {
     "mismatch.text":
       "Du hast <b>{0}</b> gewählt, aber ein <b>{1}</b>-Gerät ist angeschlossen — das ist eine {2}.",
     "mismatch.switch": "Zu {0} wechseln",
+    "mismatch.ambiguous":
+      "Sie haben <b>{0}</b> gewählt, aber der angeschlossene Koprozessor ist ein <b>{1}</b> — den teilen sich {2}. Bitte selbst auswählen; hier lassen sie sich nicht unterscheiden.",
 
     "opt.erase": "Zuerst den gesamten Flash löschen",
     "opt.noStubErase":
@@ -487,6 +495,8 @@ const STRINGS = {
     "mismatch.text":
       "Hai scelto <b>{0}</b>, ma è collegato un dispositivo <b>{1}</b> — quella è una {2}.",
     "mismatch.switch": "Passa a {0}",
+    "mismatch.ambiguous":
+      "Hai scelto <b>{0}</b>, ma il coprocessore collegato è un <b>{1}</b>, condiviso da {2}. Scegli tu quella giusta: qui non è possibile distinguerle.",
 
     "opt.erase": "Cancella prima tutta la flash",
     "opt.noStubErase":
@@ -588,6 +598,8 @@ const STRINGS = {
     "mismatch.text":
       "Escolheste <b>{0}</b>, mas está ligado um dispositivo <b>{1}</b> — isso é uma {2}.",
     "mismatch.switch": "Mudar para {0}",
+    "mismatch.ambiguous":
+      "Escolheste <b>{0}</b>, mas o coprocessador ligado é um <b>{1}</b>, partilhado por {2}. Escolhe tu a certa: aqui não é possível distingui-las.",
 
     "opt.erase": "Apagar toda a flash primeiro",
     "opt.noStubErase":

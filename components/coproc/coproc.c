@@ -21,7 +21,8 @@
 static const char *TAG = "coproc";
 
 /* SDIO2, and these are not a guess. LILYGO's driver routes the co-processor
- * here (t_display_p4_config.h, namespace esp32c6) and this session watched
+ * here (device/t_display_p4/v1/config.h, namespace esp32c6 -- it was
+ * t_display_p4_config.h before driver 2.3.0) and this session watched
  * esp-hosted enumerate over them on the board. The UART alternative would have
  * meant re-muxing two of these same lines and confirming it with a scope. */
 #define PIN_CLK  18

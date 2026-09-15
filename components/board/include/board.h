@@ -19,9 +19,17 @@
 extern "C" {
 #endif
 
+/* Which board this binary was built for. One value per FIRMWARE IMAGE, not per
+ * model name: V1 and V2 are both "T-Display-P4" to LILYGO, share a driver class
+ * and share a model string, and share almost no peripherals. Anything that
+ * needs to tell them apart needs this, not `model`.
+ *
+ * Appended, never renumbered: this is persisted in screenshots' metadata and in
+ * the settings store. */
 typedef enum {
-    BOARD_TARGET_T_DISPLAY_P4 = 0,
+    BOARD_TARGET_T_DISPLAY_P4 = 0,      /* V1.0 — C6, BQ27220, ES8311, NFC, keyboard */
     BOARD_TARGET_T_DISPLAY_P4_AIR = 1,
+    BOARD_TARGET_T_DISPLAY_P4_V2 = 2,   /* V2.0 — C5, AXP517, ES8389, LR2021, no NFC  */
 } board_target_t;
 
 typedef enum {

@@ -1,0 +1,12 @@
+diff --git a/src/device/t_display_p4_air/driver.cpp b/src/device/t_display_p4_air/driver.cpp
+index 0c31d94..16846d6 100644
+--- a/src/device/t_display_p4_air/driver.cpp
++++ b/src/device/t_display_p4_air/driver.cpp
+@@ -10,6 +10,7 @@
+ #include <cstdio>
+ 
+ #include "../../core/logger.h"
++#include "chip/esp32p4/spiffs.h"
+ #include "driver/gpio.h"
+ #include "driver/sdmmc_host.h"
+ #include "driver/sdspi_host.h"

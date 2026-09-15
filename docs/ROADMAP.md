@@ -67,6 +67,7 @@ Phase 7.
 | 6v2 · Meshtastic v2 | 🟠 **PKC done, the rest not started** | **PKC direct messages are in and working** — they had to be: upstream's `perhapsDecode()` drops a channel-encrypted DM outright ("Rejecting legacy DM"), so without PKC a direct message is not merely public, it is refused. Remaining: multi-channel and telemetry. [PHASE6 §9.2c](PHASE6-MESHTASTIC.md) |
 | 7 · Hardware integration | ⛔ cannot start | The board |
 | 8 · AIR target | 🟠 **it compiles again, and that is all it is** | `board.cpp` had drifted: it was calling the base board's parts on a board that has none of them — an ES8311 where there is an ES8389, a PT4103 backlight where there is an SY7200A, an ICM-20948 where there is a BHI260AP and a QMC6310N. Fixed, plus a real bug the break was hiding: the AIR was declared an AMOLED when its HI8561 is a TFT with a backlight, which would have sent every brightness change down the DCS path. **The C5 co-processor image builds** — same tree, `esp32c5` as the target, 5 GHz in the channel sweep and the band reported rather than assumed. **None of it is verified: there is no AIR board here** |
+| 9 · V2 target | 🟠 **it builds, and that is all it is** | New, 2026-09-14. `lilygo_device_driver` 2.3.0 added a second revision of the base board under the same device choice. `build_t_display_p4_v2/aether.bin`, 4.28 MB, 18% of the app partition free; it embeds the same C5 co-processor image the AIR does. **No V2 board exists here and nothing is verified.** See Phase 9 below |
 | C1 · Generate QR | ✅ done | — |
 | C2 · Read QR | ✅ **done** | 164 of 165 corpus images through the RGB565 path. Gallery and camera preview both read |
 | C3 · Contacts | ✅ **done** | vCard 2.1/3.0/4.0 in, 3.0 out, unmodelled properties survive. MECARD to share |
@@ -164,12 +165,58 @@ Stand up the project on the base T-Display-P4 and prove the two-target build wor
 
 > ### The driver: pinned to a `main` commit, vendored as submodules
 >
-> **Done.** The driver is pinned to
+> **Now at 2.3.0** (`00e4138`, 2026-09-15), with `cpp_bus_driver` 2.3.0
+> (`ea846e9`) and the three bridge libraries at 1.1.0. **All three targets
+> build and link.** What the bump cost, since "update the submodules" understates
+> it:
+>
+> - **Header renames.** `lilygo_device_driver_library.h` → `lilygo_device_driver.h`,
+>   and the per-device headers moved under `device/<board>/`. Three files here.
+> - **`Es8311::SetClockReconfig` → `ReconfigureClock`.** A rename, but the
+>   compiler helpfully suggests `SetClockCoeff`, which is *half* of it — the
+>   codec's dividers without the I2S peripheral's clock. Taking the suggestion
+>   compiles, links, and plays audio at the wrong speed. There is now a comment
+>   at the call site saying so.
+> - **PCF8563 rewritten** around the datasheet. `CheckClockIntegrityFlag()` is
+>   gone and unmourned: it returned true when integrity was *good*, which is the
+>   opposite of what its name says, and this repository had already been bitten
+>   by that. `GetTime()` now returns the VL flag alongside the time, from the
+>   same burst read. `TimeAlarm` → `Alarm`, and arming is two calls because
+>   `SetAlarm()` deliberately restores the previous interrupt-enable rather than
+>   setting it.
+> - **An upstream bug.** `t_display_p4_air/driver.cpp` at 2.3.0 uses
+>   `SpiffsConfig` / `InitSpiffs()` without including the header 2.3.0 moved
+>   them into, so **the AIR target does not compile as published**. One line,
+>   carried in `tools/patches/`.
+> - **Two local patches were found only because the bump refused to check out
+>   over a dirty submodule** — including the OV2710 alternate-address detect
+>   that is the reason the camera works at all. Both are now tracked in
+>   `tools/patches/` with a README, which is what should have existed before.
+>
+> The `compatibility_2_x.h` shim upstream ships absorbs the `*Guide` → `*Base`
+> and `HardwareI2c1` → `HardwareI2c` renames. It is documented as going away in
+> 3.0.0, so that is a bill deferred, not paid.
+>
+> **`00e4138` (2026-09-15), taken on top**, adds shared USB-host/Ethernet
+> helpers. It carries one more breaking change that cost this repository
+> nothing only because nothing here calls it: `SetUsbHostPowerEnabled()` is now
+> **V2-only** on `TDisplayP4Driver` — V1's implementation was deleted outright,
+> and the AIR's became a no-op returning true. On V2 the pin also moved, from
+> `kUsbPhyPowerEn` (XL9535 IO13) to `kUsbHostPowerEn` (IO10), with a new
+> `InitUsbHostPower()` beside it. Anything that later wants USB-host power has
+> to ask per board, and on the AIR must not believe the return value.
+>
+> It does **not** add a dependency: `idf_component.yml` is unchanged between
+> `978365b` and `00e4138`, so the `iot_usbh_ecm` / `iot_eth` components the
+> commit message mentions are the example repository's, not the driver's.
+>
+> The AIR spiffs-include bug is **still present** at `00e4138`; the patch stays.
+>
+> Previously pinned to
 > [`2a039bd`](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/commit/2a039bda881b8ec07b15ae3d6b39134af4b5a65e)
 > (`main`, 2026-08-07, version 2.1.1), vendored under `libraries/` as a git
-> submodule together with the four libraries it needs. **Both targets build,
-> including AIR for the first time.** History below, because the reasoning
-> matters and one conclusion in it was wrong.
+> submodule together with the four libraries it needs. History below, because the
+> reasoning matters and one conclusion in it was wrong.
 >
 > A `git:` dependency takes any ref in `version:` — tag, branch or SHA — so a
 > commit could always have been pinned if it were fetchable. It was not, and the
@@ -780,6 +827,49 @@ What remains is hardware and the peripherals nobody has wired yet, not a missing
 
 **Gate:** all cross-target apps run on AIR; C5 sniffer detects Remote ID; NFC reads and re-emits a
 card UID; IR learns and replays a remote button.
+
+---
+
+## Phase 9 — T-Display-P4 V2.0  🟠 · builds, unverified, no board
+
+**What happened.** `lilygo_device_driver` 2.3.0 (2026-09-10) added a second
+hardware revision of the base board. It is not a respin: different
+co-processor, PMIC, codec, radio and backlight, and it deletes the NFC reader,
+the RTC, the IMU, the Ethernet PHY and the keyboard expansion. The full table
+is [BOARD-BRINGUP §5d](BOARD-BRINGUP.md).
+
+**The trap, and why it is written down here.** V1 and V2 are the *same* Kconfig
+device — `CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4` is set for both — separated
+only by a second choice, `DEVICE_VERSION_V1` / `_V2`, defaulting to V1. They
+also share one C++ class, `TDisplayP4Driver`, whose members are `#if`-d on that
+macro. So:
+
+- every `#if BOARD_IS_BASE` in `board.cpp` would have compiled V1 code on a V2;
+- `board_nfc.cpp`, which derives its own `BOARD_IS_BASE` from the device macro
+  alone, would have built the full RFAL stack for a board with no reader —
+  **the same class of bug the Phase-1 NFC row records**, one revision later;
+- a V2 build that loses its `SDKCONFIG_DEFAULTS` does not fail, it silently
+  produces a V1 binary.
+
+`board.cpp` now splits three ways (`BOARD_IS_BASE` / `BOARD_IS_V2` /
+`BOARD_IS_AIR`) with feature macros where boards genuinely overlap, and
+`board_nfc.cpp` tests the version too.
+
+**What is actually wired on V2**, as opposed to compiled:
+
+| | State |
+|---|---|
+| Screen, touch, backlight (SY7200A), camera, SD, haptics | shared with the AIR path — believed right, unproven |
+| GNSS (L76K) | **the V1 code, verbatim.** Same part, same driver, same calls. The one V1-specific claim (the SET strap gives GPS + GLONASS and never BeiDou) is marked in the source as V1-only: V2 moves the module's pins and adds a PPS line, so its strap is unknown |
+| Radio (LR2021) | sleep/standby only. V2's driver drops `RadioOperatingMode` — one part, soldered — so the call names the chip |
+| Co-processor (ESP32-C5) | the AIR's image, unchanged. SDIO2 pins are identical to V1's (18/19/14–17), so `components/coproc` needed nothing |
+| Power / battery (AXP517) | **not wired.** Same hole as the AIR |
+| Audio (ES8389) | **not wired.** Same hole as the AIR |
+| RTC | **absent by design** — V2 uses the P4's internal RTC. `board_rtc_*` returns false, as on the AIR |
+| NFC, keyboard, IMU, Ethernet | **absent from the hardware.** Not stubs waiting to be filled |
+
+**Gate:** a V2 board boots, the panel comes up, and the peripheral row in
+Settings reports what §5d says is there. Nothing before that is a claim.
 
 ---
 

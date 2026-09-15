@@ -399,7 +399,7 @@ LoRa already does here, and for the same reason.
 
 Each of these is a call that exists, on a peripheral we already own, that we
 never make. None is speculative; the signatures are in
-`t_display_p4_driver.h`.
+`device/t_display_p4/driver.h` (`t_display_p4_driver.h` before driver 2.3.0).
 
 | | State | Why it matters |
 |---|---|---|
@@ -516,7 +516,26 @@ Fixed: `board_sd_poll()` unmounts through the driver.
 
 The one number the schematics in `hardware/` have to give up. It is not on the
 XL9535 — every pin of that expander is accounted for in
-`t_display_p4_config.h` and none is a key — so it is a plain GPIO.
+`device/t_display_p4/v1/config.h` (it was `t_display_p4_config.h` before
+`lilygo_device_driver` 2.3.0 moved it) and none is a key — so it is a plain
+GPIO.
+
+**V2 answers this question for V2 and does not answer it for V1.** The 2.3.0
+driver's `device/t_display_p4/v2/config.h` states the pins outright:
+
+```cpp
+namespace button {
+inline constexpr int kEsp32p4Boot = 35;
+inline constexpr int kKey         = 26;
+inline constexpr int kPower       = 11;
+}
+```
+
+V1's config has only `kEsp32p4Boot = 35` and has not grown the other two, which
+is a statement about the V1 board rather than an omission: V2 rearranged the
+I²C pins (7/8 → 9/10), added a 3V3 enable on GPIO 12 and moved the touch
+interrupt, so 11 and 26 on a V2 say nothing about where they are on a V1. The
+`-1` default stays.
 
 A text search of the PDFs does not find it: their net labels are placed
 graphically, so this needs a person reading the sheet at zoom. **Guessing is
@@ -528,6 +547,59 @@ that does not look like a bug — it looks like a haunted device.
 Everything downstream is written so only that constant changes: the state
 machine is in `os_pwrbtn.c`, has no hardware in it, and is host-tested through
 a bounce, a press held at boot, and the 49.7-day tick wrap.
+
+## 5d. The V2 board, and what is different about it
+
+`lilygo_device_driver` 2.3.0 added a second hardware revision of this board
+under the same device choice. It is not a respin. Against V1:
+
+| | V1.0 | **V2.0** | AIR |
+|---|---|---|---|
+| Co-processor | ESP32-**C6** | ESP32-**C5** | ESP32-C5 |
+| Charger / gauge | LGS4056HDA + BQ27220 | **AXP517** (both in one) | AXP517 |
+| Audio codec | ES8311 | **ES8389** + NS4150 amp | ES8389 |
+| Radio | SX1262 (or LR2021) | **LR2021**, fitted | LR1121 |
+| NFC reader | ST25R3916 | **none** | ST25R3916 |
+| Keyboard expansion | TCA8418 / XL9555 / CC1101 / nRF24L01 | **none** | none |
+| RTC | PCF8563 | **none** — the P4's internal one | internal |
+| IMU / magnetometer | ICM-20948 | **none** | BHI260AP + QMC6310N |
+| Ethernet | IP101 PHY | **none** | none |
+| GNSS | L76K (22/23) | **L76K** (37/38, PPS on 36) | behind another part |
+| Backlight | PT4103, ≤ 1 kHz PWM | **SY7200A**, 20 kHz PWM | SY7200A |
+| Battery | 1000 mAh | 1000 mAh | — |
+| Power button | not on the expander, GPIO unknown | **GPIO 11** (`kKey` = 26) | yes |
+| 3V3 enable | on the XL9535 (IO0) | **GPIO 12** | — |
+| I²C port 1 | SDA 7 / SCL 8 | **SDA 9 / SCL 10** | — |
+
+Two consequences that are not obvious from the table:
+
+**The reset polarity is inverted.** V2's `xl9535` block says
+`kResetAsserted = 1` where V1 says `0`, with the comment that screen, touch and
+LR2021 resets go through an NMOS inverter. Same for the SD power enable, which
+is active-high on V2 and active-low on V1. Anything that writes those pins
+directly rather than through the driver is wrong on one of the two boards.
+
+**USB host power is V2's alone, and it moved.** Driver commit `00e4138`
+(2026-09-15) deleted `SetUsbHostPowerEnabled()` from V1 entirely, made the AIR's
+a no-op that returns true, and on V2 moved the pin from XL9535 IO13
+(`kUsbPhyPowerEn`) to IO10 (`kUsbHostPowerEn`), adding `InitUsbHostPower()`.
+Nothing in Aether calls it today. Whatever does will have to ask per board —
+and on the AIR must not read the `true` as "the rail came up", because there is
+no longer a rail behind it.
+
+**There is no V2 board here.** Everything in this section is read off the
+driver's own `config.h` and confirmed against LILYGO's
+[example repository](https://github.com/Xinyuan-LilyGO/lilygo_device_driver_example),
+whose `battery_management`, `microphone_speaker_loopback`, `rtc`, `lora_tx_rx`
+and `coprocessor_download_mode` examples split on exactly the same
+`CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2` macro this repository now uses.
+Nothing here has been measured.
+
+One convergence worth noting rather than acting on: example commit `75c104a`
+(2026-09-15) changed those examples to "continue after board initialization
+errors". That is the policy `board_init()` here has had since the first boot —
+a failed `Init()` logs and carries on, and only a missing panel is fatal — so
+there is nothing to adopt, just a second opinion that it was the right call.
 
 ## 6. The order to do them in
 

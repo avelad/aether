@@ -1,0 +1,50 @@
+# Aether — T-Display-P4 V2.0. Selects the driver's device AND its version.
+#
+# V2 is not a respin of V1. lilygo_device_driver 2.3.0 splits the board into
+# two hardware revisions behind one device choice, and the second one changes
+# the co-processor, the PMIC, the codec, the radio and the backlight driver,
+# and deletes the NFC reader, the RTC, the IMU, the Ethernet PHY and the
+# keyboard expansion. See docs/BOARD-BRINGUP.md §5d for the full table.
+CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4=y
+CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2=y
+
+# NO PRE-PRODUCTION SILICON PIN HERE, AND THAT IS A DELIBERATE ASSUMPTION.
+#
+# sdkconfig.defaults.t_display_p4 pins the build to ESP32-P4 revision v1.0,
+# because the V1 unit on this desk reads back v1.0 and ESP-IDF 5.5 defaults to
+# a minimum of v3.1. That comment ends by predicting this file:
+#
+#   "If a later board reads back v3.x, this pair comes out again -- one binary
+#    cannot serve both."
+#
+# A V2 board is that later board, so the IDF default (v3.1+) stands. NOBODY HAS
+# READ A REVISION OFF A V2 UNIT. If one comes up and the bootloader refuses
+# with "requires chip revision in range [v3.1 - v3.99]", the fix is to copy the
+# two CONFIG_ESP32P4_* lines out of the V1 defaults -- not --force, for the
+# reasons that file spells out at length.
+
+# Every sensor driver built in, runtime detection picks. Same reasoning as the
+# V1 file: the vendored esp_video skips a sensor that does not answer and tries
+# the next, so an unfitted part costs one failed read.
+CONFIG_CAMERA_SC2336=y
+CONFIG_CAMERA_OV2710=y
+CONFIG_CAMERA_OV5645=y
+
+# THE CAMERA POWER-RAIL PROFILE IS A GUESS ON THIS BOARD.
+#
+# This choice is not a label: it decides which rails the driver switches on,
+# and SC2336 never brings up DVDD1 at all. On V1 the answer was established the
+# hard way -- the part acknowledged at 0x36 and returned PID 0xf610 instead of
+# 0x2710 under the SC2336 profile, fifteen times running, because its digital
+# core was unpowered. Nothing equivalent has been done for V2: this is the
+# driver's own default and LILYGO's published part for the V1 board, carried
+# over on the assumption the module did not change.
+#
+# If a V2 camera enumerates but reads nonsense registers, this line is the
+# first thing to change.
+CONFIG_LILYGO_DEVICE_DRIVER_CAMERA_TYPE_OV2710=y
+
+# ISP pipeline controller: auto-exposure, auto-gain, auto-white-balance. The
+# sensor delivers RAW10 and board_camera_start() asks V4L2 for RGB565, so every
+# frame crosses the ISP either way; this is what drives it.
+CONFIG_ESP_VIDEO_ENABLE_ISP_PIPELINE_CONTROLLER=y
