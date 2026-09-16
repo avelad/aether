@@ -45,6 +45,16 @@ done
 # Drop the test/mock files -- they pull in Flipper's unit-test harness.
 find "$DEST" -name '*_test.c' -o -name '*mock*' | xargs rm -f 2>/dev/null || true
 
+# Flipper's MIFARE Classic key dictionary. It lives under applications/, not
+# lib/, so it is outside the sparse checkout; fetch the single file at $HASH.
+# components/flipper_nfc embeds it in flash and streams it to the poller.
+DICT_SRC="applications/main/nfc/resources/nfc/assets/mf_classic_dict.nfc"
+mkdir -p "$DEST/assets"
+echo "Fetching $DICT_SRC…"
+curl -fsSL \
+  "https://raw.githubusercontent.com/flipperdevices/flipperzero-firmware/$HASH/$DICT_SRC" \
+  -o "$DEST/assets/mf_classic_dict.nfc"
+
 # Apply our local patches (real upstream-bug fixes we carry until they land
 # upstream). Paths inside each patch are DEST-relative (a/lib/... b/lib/...), so
 # strip one level and apply from DEST. Keeping the tree "verbatim + patches"

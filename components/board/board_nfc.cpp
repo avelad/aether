@@ -683,8 +683,11 @@ static void mfc_task(void *arg)
 
 extern "C" bool board_nfc_mfc_start(const uint8_t *keys, uint16_t nkeys)
 {
-    if (!nfc_chip_ready() || keys == NULL || nkeys == 0) return false;
+    if (!nfc_chip_ready()) return false;
     if (s_task != NULL) return false;
+    /* nkeys may be 0: these are only the user's extra keys, tried before the
+     * board's embedded Flipper dictionary. */
+    if (keys == NULL) nkeys = 0;
     if (nkeys > MFC_MAXKEYS) nkeys = MFC_MAXKEYS;
 
     /* Buffers in PSRAM, allocated once and kept -- see the note by the state. */
@@ -697,7 +700,7 @@ extern "C" bool board_nfc_mfc_start(const uint8_t *keys, uint16_t nkeys)
         return false;
     }
 
-    memcpy(s_mfc_keys, keys, (size_t)nkeys * 6);
+    if (nkeys > 0) memcpy(s_mfc_keys, keys, (size_t)nkeys * 6);
     s_mfc_nkeys = nkeys;
     s_mfc_kcnt = nkeys;
     s_mfc_sectors = MFC_SECTORS_1K;

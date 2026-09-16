@@ -17,6 +17,8 @@
 #include <nfc/protocols/mf_classic/mf_classic_poller.h>
 #include <nfc/protocols/mf_classic/mf_classic_poller_sync.h>
 
+#include "toolbox/hex.h" /* hex_char_to_uint8 */
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -32,8 +34,50 @@ static const char* TAG = "flipper_mfc";
 #define MFC_DETECT_TRIES 100
 #define MFC_DETECT_DELAY_MS 50
 
+/* Upper bound on the whole dictionary attack, so a card removed mid-read (or a
+ * sector whose key is nowhere in the dictionary) cannot hang the NFC task. */
+#define MFC_ATTACK_MAX_MS 60000
+
 /* Thread flag: the poller callback (worker thread) signals the caller thread. */
 #define MFC_DICT_COMPLETE (1UL << 0)
+
+/* Flipper's ~2000-key MIFARE Classic dictionary, embedded in flash by the
+ * component's EMBED_TXTFILES. Plain text: one 12-hex key per line, '#' comments.
+ * We reuse it verbatim rather than maintain our own key list. */
+extern const uint8_t mfc_dict_start[] asm("_binary_mf_classic_dict_nfc_start");
+extern const uint8_t mfc_dict_end[] asm("_binary_mf_classic_dict_nfc_end");
+
+/* Parse the next 6-byte key from the embedded dictionary at `p`. Returns the
+ * position after that key's line (for the next call), or NULL when exhausted;
+ * blank and '#'-comment lines are skipped. */
+static const char* mfc_dict_next(const char* p, const char* end, uint8_t key[MF_CLASSIC_KEY_SIZE]) {
+    while(p < end) {
+        const char* nl = memchr(p, '\n', (size_t)(end - p));
+        const char* line_end = nl ? nl : end;
+        const char* next = nl ? nl + 1 : end;
+
+        const char* s = p;
+        while(s < line_end && (*s == ' ' || *s == '\t' || *s == '\r')) s++;
+
+        p = next;
+        if(s >= line_end || *s == '#') continue;
+        if(line_end - s < 2 * MF_CLASSIC_KEY_SIZE) continue;
+
+        uint8_t tmp[MF_CLASSIC_KEY_SIZE];
+        bool ok = true;
+        for(int i = 0; i < MF_CLASSIC_KEY_SIZE; i++) {
+            if(!hex_char_to_uint8(s[2 * i], s[2 * i + 1], &tmp[i])) {
+                ok = false;
+                break;
+            }
+        }
+        if(!ok) continue;
+
+        memcpy(key, tmp, MF_CLASSIC_KEY_SIZE);
+        return next;
+    }
+    return NULL;
+}
 
 /* furi_hal_nfc_event lives in flipper_hal_nfc_event.c; there is no event_free. */
 extern FuriHalNfcEventInternal* furi_hal_nfc_event;
@@ -64,7 +108,9 @@ static bool mfc_stopped(const flipper_mfc_request_t* req) {
 typedef struct {
     const flipper_mfc_request_t* req;
     MfClassicData* data;
-    uint16_t key_pos; /* next key index to hand out for the current sector */
+    uint16_t key_pos; /* next index into the caller's user keys, this sector */
+    const char* dict_cursor; /* position in the embedded Flipper dict, this sector */
+    uint16_t dict_count; /* keys handed out from the embedded dict, this sector */
     FuriThreadId caller;
     MfClassicError error;
 } MfcDictAttackCtx;
@@ -83,6 +129,8 @@ static NfcCommand mfc_dict_callback(NfcGenericEvent event, void* context) {
         break;
 
     case MfClassicPollerEventTypeRequestKey:
+        /* The caller's user keys (keys.txt) first -- fewer and likelier -- then
+         * stream Flipper's embedded dictionary. */
         if(ctx->key_pos < req->nkeys) {
             memcpy(
                 mfc->data->key_request_data.key.data,
@@ -90,16 +138,28 @@ static NfcCommand mfc_dict_callback(NfcGenericEvent event, void* context) {
                 MF_CLASSIC_KEY_SIZE);
             mfc->data->key_request_data.key_provided = true;
             ctx->key_pos++;
-            if(req->key_index) *req->key_index = ctx->key_pos;
         } else {
-            /* Dictionary exhausted for this sector; poller moves to the next. */
-            mfc->data->key_request_data.key_provided = false;
+            const char* next = mfc_dict_next(
+                ctx->dict_cursor,
+                (const char*)mfc_dict_end,
+                mfc->data->key_request_data.key.data);
+            if(next != NULL) {
+                ctx->dict_cursor = next;
+                ctx->dict_count++;
+                mfc->data->key_request_data.key_provided = true;
+            } else {
+                /* Both sources exhausted for this sector; poller moves on. */
+                mfc->data->key_request_data.key_provided = false;
+            }
         }
+        if(req->key_index) *req->key_index = (uint16_t)(ctx->key_pos + ctx->dict_count);
         break;
 
     case MfClassicPollerEventTypeNextSector:
-        /* New sector: restart the dictionary from the top. */
+        /* New sector: restart both key sources from the top. */
         ctx->key_pos = 0;
+        ctx->dict_cursor = (const char*)mfc_dict_start;
+        ctx->dict_count = 0;
         if(req->cur_sector) *req->cur_sector = mfc->data->next_sector_data.current_sector;
         if(req->key_index) *req->key_index = 0;
         break;
@@ -133,12 +193,14 @@ static NfcCommand mfc_dict_callback(NfcGenericEvent event, void* context) {
     return command;
 }
 
-/* Copy the poller's result (found keys + read blocks) into the caller's buffers. */
+/* Copy the poller's result (found keys + read blocks) into the caller's buffers.
+ * Iterates the caller's sector count and checks per sector/block what the poller
+ * actually found -- never data->type, which the seed forces and the detect pass
+ * can get wrong (a marginally-coupled card mis-reads as Mini). */
 static uint8_t mfc_extract(const MfClassicData* data, const flipper_mfc_request_t* req) {
-    const uint8_t sectors = mf_classic_get_total_sectors_num(data->type);
     uint8_t opened = 0;
 
-    for(uint8_t sec = 0; sec < sectors && sec < req->sectors; sec++) {
+    for(uint8_t sec = 0; sec < req->sectors; sec++) {
         bool any = false;
         if(mf_classic_is_key_found(data, sec, MfClassicKeyTypeA)) {
             MfClassicKey key = mf_classic_get_key(data, sec, MfClassicKeyTypeA);
@@ -199,7 +261,7 @@ flipper_mfc_result_t flipper_mfc_read(const flipper_mfc_request_t* req) {
     }
     ESP_LOGI(
         TAG,
-        "MIFARE Classic detected: type=%d, %u sectors; dictionary %u keys",
+        "MIFARE Classic detected: type=%d, %u sectors; %u user keys + embedded dict",
         (int)type,
         mf_classic_get_total_sectors_num(type),
         req->nkeys);
@@ -209,6 +271,8 @@ flipper_mfc_result_t flipper_mfc_read(const flipper_mfc_request_t* req) {
         .req = req,
         .data = mf_classic_alloc(),
         .key_pos = 0,
+        .dict_cursor = (const char*)mfc_dict_start,
+        .dict_count = 0,
         .caller = furi_thread_get_current_id(),
         .error = MfClassicErrorNone,
     };
@@ -216,7 +280,13 @@ flipper_mfc_result_t flipper_mfc_read(const flipper_mfc_request_t* req) {
 
     NfcPoller* poller = nfc_poller_alloc(nfc, NfcProtocolMfClassic);
     nfc_poller_start(poller, mfc_dict_callback, &ctx);
-    furi_thread_flags_wait(MFC_DICT_COMPLETE, FuriFlagWaitAny, FuriWaitForever);
+    /* Wait for the attack to finish, but bounded: a card taken off the reader
+     * mid-attack may never let the poller reach Success/Fail, and the read must
+     * not wedge the NFC task. On timeout we stop and keep whatever was found. */
+    for(uint32_t waited = 0; waited < MFC_ATTACK_MAX_MS; waited += 500) {
+        uint32_t f = furi_thread_flags_wait(MFC_DICT_COMPLETE, FuriFlagWaitAny, 500);
+        if(f == MFC_DICT_COMPLETE || mfc_stopped(req)) break;
+    }
     furi_thread_flags_clear(MFC_DICT_COMPLETE);
     nfc_poller_stop(poller);
 
@@ -224,7 +294,7 @@ flipper_mfc_result_t flipper_mfc_read(const flipper_mfc_request_t* req) {
     uint8_t opened = mfc_extract(result, req);
     if(req->opened) *req->opened = opened;
 
-    ESP_LOGI(TAG, "done: %u/%u sectors opened", opened, mf_classic_get_total_sectors_num(type));
+    ESP_LOGI(TAG, "done: %u/%u sectors opened", opened, req->sectors);
 
     nfc_poller_free(poller);
     mf_classic_free(ctx.data);

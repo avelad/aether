@@ -61,6 +61,9 @@ idf_component_register(
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "shim" "hal" "${FLIPPER_NFC}/drivers" "${FLIPPER_NFC}"
                       "${FLIPPER_NFC}/nfc" "${FLIPPER_NFC}/.."
+    # Flipper's ~2000-key MIFARE Classic dictionary, embedded in flash and
+    # streamed to the poller (flipper_nfc_mfc.c). Vendored by the vendor script.
+    EMBED_TXTFILES "../../libraries/flipper-nfc/assets/mf_classic_dict.nfc"
     REQUIRES lilygo_device_driver cpp_bus_driver esp_driver_gpio
              esp_hw_support esp_rom esp_timer
 )
