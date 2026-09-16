@@ -28,12 +28,14 @@
  * hang the board's boot. On the host there is no PSRAM, so plain malloc. */
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 static void *nfc_big_alloc(size_t n)
 {
     void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
     return p ? p : malloc(n);
 }
 #else
+#define ESP_LOGI(tag, ...) ((void)0)
 static void *nfc_big_alloc(size_t n) { return malloc(n); }
 #endif
 
@@ -175,9 +177,15 @@ static void store_save(void)
 {
     if (!s_have_tag) return;
     mkdir(NFC_DIR, 0777);
-    char uid[24], path[128];
-    uid_hex(s_tag.uid, s_tag.uid_len, uid, sizeof uid);
-    snprintf(path, sizeof path, "%s/%s.anfc", NFC_DIR, uid[0] ? uid : "unknown");
+    /* The filename is the bare UID hex with NO separators: FAT rejects ':' (and
+     * it only surfaced on hardware -- the host filesystem the simulator uses
+     * allows it). The displayed UID still gets its colons from the header. */
+    char name[24], path[128];
+    size_t nn = 0;
+    for (uint8_t i = 0; i < s_tag.uid_len && nn + 2 < sizeof name; i++)
+        nn += (size_t)snprintf(name + nn, sizeof name - nn, "%02X", s_tag.uid[i]);
+    name[nn] = '\0';
+    snprintf(path, sizeof path, "%s/%s.anfc", NFC_DIR, nn ? name : "unknown");
 
     FILE *f = fopen(path, "wb");
     if (!f) return;
