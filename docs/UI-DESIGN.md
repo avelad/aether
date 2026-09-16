@@ -1,5 +1,17 @@
 # How a screen is laid out
 
+## Remote ID aircraft overview (implemented)
+
+Remote ID uses Aether fonts, existing Material Symbols and native LVGL cards.
+Portrait stacks the title, two aircraft/position counters and aircraft list.
+Landscape places the title and compact counters in one header, leaving the
+full width below for aircraft. Aircraft rows remain reconciled.
+
+There is no large receiver-status card, link-age indicator or simulator text.
+The shell already gates the app on Remote ID being enabled. Counters come from
+the aircraft table, and the empty state explains reception limits without
+claiming the airspace is empty. All widgets use actual LVGL capabilities.
+
 APP-PATTERN says how an app is *built*. This says how big things have to be,
 and why — the numbers a layout has to hit before anyone can use it with a
 thumb.

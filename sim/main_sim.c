@@ -1148,6 +1148,61 @@ static int run_calculator_test(void)
     return s_story_fail ? 1 : 0;
 }
 
+static int run_remoteid_test(void)
+{
+    for (int f = 0; f < 3000 && !os_app_count(); f++) settle(1);
+    if (!os_app_count()) return 1;
+    harness_unlock();
+    int rot_was = os_ui_rotation_mode();
+    os_lang_t lang_was = os_i18n_lang();
+    bool radio_was = os_radio_on(OS_RADIO_RID);
+    const char *env = getenv("AETHER_SCAN_FEED");
+    char *feed_was = env ? strdup(env) : NULL;
+    os_i18n_set_lang(OS_LANG_EN);
+    os_radio_set(OS_RADIO_RID, true);
+    setenv("AETHER_SCAN_FEED", "/nonexistent-remoteid-test", 1);
+    settle(650);
+    for (int wide = 0; wide < 2; wide++) {
+        os_ui_set_rotation_mode(wide ? 90 : 0);
+        os_app_open("remoteid");
+        settle(650);
+        step("empty list explains Remote ID reception", says("No signals for now") && says("nearby"));
+        os_app_home();
+    }
+    /* Use the checked-in, explicitly synthetic corpus. */
+    const char *corpus = getenv("AETHER_REMOTEID_TEST_FEED");
+    if (!corpus) corpus = "../test/ui/feeds/two.txt";
+    setenv("AETHER_SCAN_FEED", corpus, 1);
+    settle(1800); /* receiver poll and banner expiry */
+    for (int wide = 0; wide < 2; wide++) {
+        os_ui_set_rotation_mode(wide ? 90 : 0);
+        os_app_open("remoteid");
+        settle(650);
+        step("compact summary has separate aircraft and position counters",
+             says("Aircraft") && says("With position") && !says("SOURCE:") && !says("Bridge age:"));
+        step("aircraft count matches the actual table", svc_scan_aircraft()->n == 2);
+        lv_obj_t *first = find_by_text(lv_screen_active(), "SYNTH-ALPHA-0001");
+        settle(650);
+        step("receiver refresh preserves aircraft rows", first &&
+             first == find_by_text(lv_screen_active(), "SYNTH-ALPHA-0001"));
+        step("aircraft row still opens detail", click_text("SYNTH-ALPHA-0001") && os_view_depth() == 2);
+        os_view_pop();
+        os_radio_set(OS_RADIO_RID, false);
+        settle(650);
+        step("disabling listening respects the shell radio gate",
+             !strcmp(os_app_current(), "launcher"));
+        os_radio_set(OS_RADIO_RID, true);
+        os_app_home();
+    }
+    if (feed_was) { setenv("AETHER_SCAN_FEED", feed_was, 1); free(feed_was); }
+    else unsetenv("AETHER_SCAN_FEED");
+    os_radio_set(OS_RADIO_RID, radio_was);
+    os_ui_set_rotation_mode(rot_was);
+    os_i18n_set_lang(lang_was);
+    printf("remoteid: %s\n", s_story_fail ? "FAILED" : "all checks passed");
+    return s_story_fail ? 1 : 0;
+}
+
 static int run_story(void)
 {
     printf("story: boot -> aircraft -> notification -> app -> map\n");
@@ -1251,7 +1306,8 @@ static int run_story(void)
      * introduces the nameless one first. Asserting which aircraft the detail is
      * about — rather than assuming the tap landed right — is what makes that
      * survivable. */
-    tap(270, 238, 400);
+    step("select the named aircraft row", click_text("SYNTH-ALPHA-0001"));
+    settle(400);
     step("a row opens its detail", os_view_depth() == 2);
     step("...for the aircraft that was tapped", says("SYNTH-ALPHA-0001"));
     step("...showing what it broadcast, not a placeholder", says("40,4168"));
@@ -1269,7 +1325,8 @@ static int run_story(void)
      * it did not, an aircraft had a marker on the map and no card beside it. */
     os_app_open("remoteid");
     settle(400);
-    tap(270, 150, 400);
+    step("select the nameless aircraft row", click_text("DE:AD:BE:EF:00:99"));
+    settle(400);
     step("the nameless aircraft opens too", os_view_depth() == 2);
     step("...and its detail is about it", says("DE:AD:BE:EF:00:99"));
     bool went2 = click_text("Mapa") || click_text("Map");
@@ -1371,6 +1428,7 @@ int main(int argc, char **argv)
     bool smoke = false, audit = false, shot_wide = false, story = false;
     bool touch = false;   /* --audit-touch: the §9 check on its own */
     bool calculator_test = false;
+    bool remoteid_test = false;
     const char *shot_app = NULL, *shot_out = NULL, *cmp_ref = NULL;
     const char *wifi_join_ssid = NULL;
     int wifi_join_cred = 1;
@@ -1395,6 +1453,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--smoke")) smoke = true;
         if (!strcmp(argv[i], "--story")) story = true;
         if (!strcmp(argv[i], "--test-calculator")) calculator_test = true;
+        if (!strcmp(argv[i], "--test-remoteid")) remoteid_test = true;
         if (!strcmp(argv[i], "--audit-fonts")) audit = true;
         if (!strcmp(argv[i], "--audit-touch")) touch = true;
         /* --shot <app-id> <out.bmp> [--landscape] renders one app and writes
@@ -1504,6 +1563,7 @@ int main(int argc, char **argv)
 
     if (story) return run_story();
     if (calculator_test) return run_calculator_test();
+    if (remoteid_test) return run_remoteid_test();
 
     if (shot_app) {
         for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }
@@ -1611,6 +1671,13 @@ int main(int argc, char **argv)
 
         type_keys(keys);
 
+        /* Snapshot the current tree, not just the dirty areas last flushed.
+         * Pointer-driven refreshes can otherwise leave a stale shadow frame. */
+        os_ui_lock();
+        lv_obj_invalidate(lv_screen_active());
+        lv_obj_invalidate(lv_layer_top());
+        lv_refr_now(NULL);
+        os_ui_unlock();
         if (!os_ui_sim_screenshot(shot_out)) { printf("E shot: write failed\n"); return 1; }
 
         /* --compare <ref.bmp>: how far this frame is from a stored one.

@@ -175,3 +175,8 @@ here. Two things do need hand-editing when they change:
 The first-boot wizard appears, because NVS starts empty — same as a fresh
 device. Click through it. `sim_nvs.txt` then persists your settings between
 runs; delete it to see the wizard again.
+
+Remote ID assertions: `--test-remoteid` checks compact counters, empty-state
+copy, the radio gate, stable aircraft rows and detail navigation in both orientations.
+Run from `sim/`, or set `AETHER_REMOTEID_TEST_FEED` to the absolute path of
+`test/ui/feeds/two.txt`. Use an isolated working directory/NVS for automated runs.

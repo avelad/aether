@@ -27,10 +27,12 @@ shade-landscape     | -         | launcher | --landscape --tap 584,14,500 | show
 
 # --- aircraft: needs a feed, because a real transmitter is out of reach -----
 # six minutes in eight
-rid-two             | two       | remoteid | | showing=remoteid depth=1 aircraft=2 compare=8
-rid-detail          | two       | remoteid | --tap 270,150,400 | showing=remoteid depth=2 aircraft=2 compare=25
-rid-rotating-addr   | rotate    | remoteid | | showing=remoteid depth=1 aircraft=1 compare=8
+rid-two             | two       | remoteid | --tap 300,950,1800 | showing=remoteid depth=1 aircraft=2 compare=8
+rid-detail          | two       | remoteid | --tap 300,950,1800 --tap 270,320,400 | showing=remoteid depth=2 aircraft=2 compare=25
+rid-rotating-addr   | rotate    | remoteid | --tap 300,950,1800 | showing=remoteid depth=1 aircraft=1 compare=8
 rid-malformed       | malformed | remoteid | | showing=remoteid depth=1 aircraft=0 compare=3
+rid-two-landscape   | two       | remoteid | --landscape --tap 800,490,1800 | showing=remoteid depth=1 aircraft=2 compare=8
+rid-empty-landscape | malformed | remoteid | --landscape | showing=remoteid depth=1 aircraft=0 compare=3
 
 # --- swipe-to-delete, the shared row ---------------------------------------
 # Nothing here covered a swipe list, and that is where two bugs got through: a

@@ -26,6 +26,7 @@
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_notify.h"
+#include "os_metrics.h"
 #include "rid_table.h"
 #include "svc_scan.h"
 
@@ -61,6 +62,7 @@ static const char *op_loc_str(int v)    { return enum_str(T_OL_0, 3, v); }
 /* ----------------------------------------------------------------- state */
 
 static lv_obj_t   *s_root, *s_list, *s_count;
+static lv_obj_t   *s_position;
 static lv_timer_t *s_tick;
 static bool        s_was_wide;
 static char        s_detail_id[ODID_ID_SIZE + 1];
@@ -501,6 +503,7 @@ static void rrow_build(rrow_t *r, lv_obj_t *parent)
 {
     lv_obj_t *row = lv_obj_create(parent);
     r->row = row;
+    lv_obj_set_style_min_height(row, OS_TOUCH_FLOOR, LV_PART_MAIN);
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -518,6 +521,7 @@ static void rrow_build(rrow_t *r, lv_obj_t *parent)
     lv_obj_add_event_cb(row, row_clicked, LV_EVENT_CLICKED, r->uas_id);
 
     lv_obj_t *left = plain(row);
+    lv_obj_set_width(left, 0);
     lv_obj_set_height(left, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(left, 1);
     lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
@@ -528,6 +532,7 @@ static void rrow_build(rrow_t *r, lv_obj_t *parent)
     lv_obj_set_width(r->title, LV_PCT(100));
 
     r->tags = lv_label_create(left);
+    lv_obj_set_style_text_font(r->tags, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(r->tags, lv_color_hex(0x8a949e), LV_PART_MAIN);
     lv_obj_set_style_pad_top(r->tags, 3, LV_PART_MAIN);
     lv_label_set_long_mode(r->tags, LV_LABEL_LONG_DOT);
@@ -541,6 +546,7 @@ static void rrow_build(rrow_t *r, lv_obj_t *parent)
     lv_obj_set_width(r->right_top, LV_PCT(100));
     lv_obj_set_style_text_align(r->right_top, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     r->right_bot = lv_label_create(right);
+    lv_obj_set_style_text_font(r->right_bot, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_width(r->right_bot, LV_PCT(100));
     lv_obj_set_style_text_align(r->right_bot, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     lv_obj_set_style_text_color(r->right_bot, lv_color_hex(0x6b7480), LV_PART_MAIN);
@@ -570,7 +576,7 @@ static void rrow_paint(rrow_t *r, const rid_aircraft_t *a, uint32_t now)
         char alt[24], spd[24];
         fmt_1dp(alt, sizeof alt, o->Location.Height, "m");
         fmt_1dp(spd, sizeof spd, o->Location.SpeedHorizontal, "m/s");
-        snprintf(buf, sizeof buf, "%s · %s · %s · %s",
+        snprintf(buf, sizeof buf, "%s · %s\n%s · %s",
                  odid_tech_name((odid_tech_t)a->tech),
                  status_str(o->Location.Status), alt, spd);
         lv_obj_set_style_text_color(r->tags, lv_color_hex(0x8a949e), LV_PART_MAIN);
@@ -592,6 +598,7 @@ static void rrow_paint(rrow_t *r, const rid_aircraft_t *a, uint32_t now)
     snprintf(buf, sizeof buf, T(T_AGO_FMT),
              (unsigned long)((uint32_t)(now - a->last_seen_ms) / 1000u));
     lv_label_set_text(r->right_bot, buf);
+
 }
 
 static void empty_show(lv_obj_t *parent, bool show)
@@ -599,7 +606,24 @@ static void empty_show(lv_obj_t *parent, bool show)
     if (show && !s_empty) {
         /* One of the two apps in the OS that says WHY the list is empty, which
          * is the reason os_empty takes a hint at all. */
-        s_empty = os_empty(parent, T(T_EMPTY), T(T_EMPTY_HINT));
+        s_empty = os_empty(parent, T(T_EMPTY_READY), T(T_EMPTY_HINT));
+        lv_obj_set_style_pad_top(s_empty, 48, LV_PART_MAIN);
+        lv_obj_set_style_text_align(s_empty, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_style_text_color(lv_obj_get_child(s_empty, 0), lv_color_hex(0xe6edf3), LV_PART_MAIN);
+        lv_obj_set_style_text_font(lv_obj_get_child(s_empty, 1), &aether_font_20, LV_PART_MAIN);
+        lv_obj_t *badge = lv_obj_create(s_empty);
+        lv_obj_set_size(badge, 88, 88);
+        lv_obj_set_style_radius(badge, 24, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(badge, lv_color_hex(0x18232d), LV_PART_MAIN);
+        lv_obj_set_style_border_width(badge, 0, LV_PART_MAIN);
+        lv_obj_remove_flag(badge, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_t *icon = lv_label_create(badge);
+        lv_label_set_text(icon, AETHER_SYM_AIRPLANE);
+        lv_obj_set_style_text_font(icon, &aether_icons_40, LV_PART_MAIN);
+        lv_obj_set_style_text_color(icon, lv_color_hex(0x94a5b8), LV_PART_MAIN);
+        lv_obj_center(icon);
+        lv_obj_move_to_index(badge, 0);
+        lv_obj_set_flex_align(s_empty, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     } else if (!show && s_empty) {
         lv_obj_delete(s_empty);
         s_empty = NULL;
@@ -653,14 +677,11 @@ static void refresh(void)
     size_t located = 0;
     for (size_t i = 0; i < t->n; i++) if (rid_has_position(&t->e[i])) located++;
 
+    lv_label_set_text_fmt(s_position, "%u", (unsigned)located);
+
     if (s_count) {
-        char a[48], b[48], line[112];
-        /* "1 aeronaves" does not agree, in five of the six languages. */
-        if (t->n == 1) snprintf(a, sizeof a, "%s", T(T_COUNT_ONE));
-        else           snprintf(a, sizeof a, T(T_COUNT_FMT), (int)t->n);
-        if (located == 1) snprintf(b, sizeof b, "%s", T(T_WITH_POS_ONE));
-        else              snprintf(b, sizeof b, T(T_WITH_POS), (int)located);
-        snprintf(line, sizeof line, "%s · %s", a, b);
+        char line[24];
+        snprintf(line, sizeof line, "%u", (unsigned)t->n);
         lv_label_set_text(s_count, line);
     }
     sync_list(now);
@@ -672,20 +693,62 @@ static void tick_cb(lv_timer_t *t) { LV_UNUSED(t); refresh(); }
 
 static void build_face(lv_obj_t *root)
 {
+    const bool wide = lv_display_get_horizontal_resolution(NULL) >
+                      lv_display_get_vertical_resolution(NULL);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(root, 24, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 20, LV_PART_MAIN);
 
-    lv_obj_t *bar = plain(root);
-    lv_obj_set_width(bar, LV_PCT(100));
+    lv_obj_t *header = plain(root);
+    lv_obj_set_width(header, LV_PCT(100));
+    lv_obj_set_height(header, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(header, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(header, 20, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(header, 28, LV_PART_MAIN);
+    lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START,
+                         wide ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START,
+                         LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t *title = lv_label_create(header);
+    lv_label_set_text(title, T(T_NAME));
+    lv_obj_set_style_text_font(title, &aether_font_32, LV_PART_MAIN);
+    lv_obj_set_style_text_color(title, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+    lv_obj_t *bar = plain(header);
+    lv_obj_set_width(bar, wide ? 0 : LV_PCT(100));
+    if (wide) lv_obj_set_flex_grow(bar, 1);
     lv_obj_set_height(bar, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(0x12161c), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(bar, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(bar, 12, LV_PART_MAIN);
-    s_count = lv_label_create(bar);
-    lv_label_set_text(s_count, "");
-    lv_obj_set_style_text_color(s_count, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(bar, 16, LV_PART_MAIN);
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *stat = lv_obj_create(bar);
+        lv_obj_set_width(stat, 0);
+        lv_obj_set_flex_grow(stat, 1);
+        lv_obj_set_height(stat, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_color(stat, lv_color_hex(0x161e28), LV_PART_MAIN);
+        lv_obj_set_style_border_width(stat, 0, LV_PART_MAIN);
+        lv_obj_set_style_radius(stat, 16, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(stat, wide ? 16 : 20, LV_PART_MAIN);
+        lv_obj_set_style_pad_row(stat, 12, LV_PART_MAIN);
+        lv_obj_set_style_pad_column(stat, 16, LV_PART_MAIN);
+        lv_obj_set_flex_flow(stat, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(stat, LV_FLEX_ALIGN_START,
+                             LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_remove_flag(stat, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_t *label = lv_label_create(stat);
+        lv_label_set_text(label, T(i ? T_POSITION_COUNT : T_AIRCRAFT_COUNT));
+        lv_obj_set_style_text_font(label, &aether_font_20, LV_PART_MAIN);
+        lv_obj_set_style_text_color(label, lv_color_hex(0x94a5b8), LV_PART_MAIN);
+        lv_obj_set_width(label, wide ? 0 : LV_PCT(100));
+        if (wide) lv_obj_set_flex_grow(label, 1);
+        lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+        lv_obj_t *value = lv_label_create(stat);
+        lv_obj_set_width(value, wide ? LV_SIZE_CONTENT : LV_PCT(100));
+        lv_obj_set_style_text_font(value, &aether_font_32, LV_PART_MAIN);
+        lv_obj_set_style_text_color(value, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+        if (i) s_position = value;
+        else s_count = value;
+    }
 
     s_list = lv_obj_create(root);
     lv_obj_set_width(s_list, LV_PCT(100));
@@ -709,7 +772,7 @@ static void on_resize(lv_event_t *ev)
     if (wide == s_was_wide || !s_root) return;
     s_was_wide = wide;
     lv_obj_clean(s_root);
-    s_list = NULL; s_count = NULL;
+    s_list = s_count = s_position = NULL;
     rows_reset();
     build_face(s_root);
 }
@@ -737,7 +800,7 @@ static void on_destroy(void)
     if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
     detail_destroy();
     rows_reset();
-    s_root = NULL; s_list = NULL; s_count = NULL;
+    s_root = s_list = s_count = s_position = NULL;
 }
 
 static void on_resume(void) { refresh(); }
