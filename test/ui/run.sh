@@ -122,6 +122,13 @@ rid_rc=$?
 echo "$rid_log" | grep -E '^  |^remoteid:'
 [ "$rid_rc" -eq 0 ] || fail=$((fail+1))
 
+echo
+echo "lock and optional keyboard:"
+lock_log=$(cd "$ROOT/sim" && AETHER_SCAN_FEED=/nonexistent-lock-test run_sim "$SIM" --test-lock)
+lock_rc=$?
+echo "$lock_log" | grep -E '^  |^lock:'
+[ "$lock_rc" -eq 0 ] || fail=$((fail+1))
+
 # The story is one run, one device, the sequence a person performs. Every
 # scenario above is a slice; this is the only check that fails when the SEAMS
 # between them are wrong.

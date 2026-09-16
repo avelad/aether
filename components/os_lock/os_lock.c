@@ -39,6 +39,10 @@ static lv_obj_t   *s_dots[PIN_MAX];
 static int         s_dot_count;
 static char        s_entry[PIN_MAX + 1];
 static int         s_entry_len;
+static lv_obj_t   *s_pin_hint;
+static uint32_t    s_notes_revision;
+static void sync_notifications(void);
+static void overlay_reflow_cb(lv_event_t *e);
 
 /* --- persistence --- */
 
@@ -63,6 +67,10 @@ static void tick_cb(lv_timer_t *t)
     lv_label_set_text(s_clock, b);
     os_time_date(b, sizeof(b));
     lv_label_set_text(s_date, b);
+    if (s_notes_revision != os_notify_revision()) {
+        sync_notifications();
+        overlay_reflow_cb(NULL);
+    }
 }
 
 static void refresh_dots(void)
@@ -80,7 +88,12 @@ static void refresh_dots(void)
 static void take_digit(char d)
 {
     int pin_len = (int)strlen(s_pin);
+    if (!pin_len) return;
     if (s_entry_len >= pin_len || s_entry_len >= PIN_MAX) return;
+    if (s_entry_len == 0 && s_pin_hint) {
+        lv_label_set_text(s_pin_hint, L(L_ENTER_PIN));
+        lv_obj_set_style_text_color(s_pin_hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    }
     s_entry[s_entry_len++] = d;
     s_entry[s_entry_len] = '\0';
     refresh_dots();
@@ -91,6 +104,10 @@ static void take_digit(char d)
         s_entry_len = 0;
         s_entry[0] = '\0';
         refresh_dots();
+        if (s_pin_hint) {
+            lv_label_set_text(s_pin_hint, L(L_PIN_BAD));
+            lv_obj_set_style_text_color(s_pin_hint, lv_color_hex(0xff7b72), LV_PART_MAIN);
+        }
     }
 }
 
@@ -120,12 +137,12 @@ static void del_cb(lv_event_t *e)
  * lock. Everything is swallowed; the number row and Backspace are the only
  * two that also do something.
  *
- * A device with no PIN never gets here -- show() only installs this when there
- * is something to type. */
+ * Without a PIN keys are still claimed, so the optional accessory cannot type
+ * into a focused app underneath the overlay. Touch swipe remains available. */
 static bool lock_key(int key, char ch)
 {
     if (!s_locked) return false;
-    if (key == BOARD_KEY_CHAR && ch >= '0' && ch <= '9') take_digit(ch);
+    if (s_pin[0] && key == BOARD_KEY_CHAR && ch >= '0' && ch <= '9') take_digit(ch);
     else if (key == BOARD_KEY_BACKSPACE)                 take_del();
     return true;
 }
@@ -147,7 +164,6 @@ static lv_obj_t *s_head;    /* clock + date + prompt + dots, as one block */
 static lv_obj_t *s_notes_box;
 static lv_obj_t *s_np_bar;
 static lv_obj_t *s_spacer;   /* pushes the bar and the hint to the bottom */
-static bool      s_has_content;   /* anything besides the clock */
 
 /* Stacked in portrait, side by side sideways. Called on every size change and
  * once at build time, because the first layout happens before any event. */
@@ -170,18 +186,24 @@ static void overlay_reflow_cb(lv_event_t *e)
      * the screen. */
     const int32_t avail = lv_obj_get_content_width(s_overlay);
     const int32_t w = wide ? (avail / 2 - 24) : avail;
+    const bool has_pin = (s_pin[0] != '\0');
+    if (s_notes_box) {
+        lv_obj_t *parent = wide && !has_pin ? s_overlay : s_head;
+        if (lv_obj_get_parent(s_notes_box) != parent) lv_obj_set_parent(s_notes_box, parent);
+        lv_obj_move_to_index(s_notes_box, wide && !has_pin ? 1 : 2);
+    }
+    if (s_head) lv_obj_set_width(s_head, w);
     if (s_notes_box) lv_obj_set_width(s_notes_box, w);
     if (s_np_bar)    lv_obj_set_width(s_np_bar, w);
 
-    /* WITH CONTENT, OR IN PORTRAIT SWIPE MODE, THE CLOCK MOVES UP.
+    /* IN PORTRAIT SWIPE MODE, THE CLOCK MOVES UP.
      * In swipe mode without a PIN, the clock belongs near the top and the swipe
      * hint belongs at the bottom where the thumb gestures. */
-    const bool has_pin = (s_pin[0] != '\0');
-    const bool spread = !wide && (s_has_content || !has_pin);
+    const bool spread = !wide && !has_pin;
     lv_obj_set_flex_align(s_overlay,
         spread ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER,
         LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_top(s_overlay, spread ? (has_pin ? 48 : 64) : 24, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(s_overlay, spread ? 64 : 24, LV_PART_MAIN);
 
     /* The block takes the whole column when it has something to spread;
      * with a keypad beside it sideways, it goes back to hugging its contents. */
@@ -227,12 +249,12 @@ static void overlay_reflow_cb(lv_event_t *e)
 
 static void note_tap_cb(lv_event_t *e)
 {
-    const int index = (int)(intptr_t)lv_event_get_user_data(e);
+    const uint32_t id = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
     /* Unlock FIRST: os_notify_activate() asks the shell to bring the app
      * forward, and opening an app underneath a lock overlay would put it
      * exactly where the control centre used to put Music. */
     os_lock_unlock();
-    os_notify_activate(index);
+    os_notify_activate_id(id);
 }
 
 /* One card: an app-coloured dot, then a line of text. */
@@ -241,6 +263,7 @@ static lv_obj_t *note_card(lv_obj_t *parent, const char *app_id)
     lv_obj_t *card = lv_obj_create(parent);
     lv_obj_set_width(card, LV_PCT(100));       /* of the box, which has one */
     lv_obj_set_height(card, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(card, s_pin[0] ? 64 : OS_TOUCH_FLOOR + 8, LV_PART_MAIN);
     /* A WASH, NOT A COLOUR. 0x161b22 was invisible here: this overlay's
      * background is 0x101826, a blue-tinted dark of almost the same
      * luminance, so the card and the screen behind it measured the same and
@@ -251,7 +274,7 @@ static lv_obj_t *note_card(lv_obj_t *parent, const char *app_id)
     lv_obj_set_style_bg_opa(card, LV_OPA_10, LV_PART_MAIN);
     lv_obj_set_style_border_width(card, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(card, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(card, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(card, 16, LV_PART_MAIN);
     lv_obj_set_style_pad_column(card, 9, LV_PART_MAIN);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
@@ -271,79 +294,102 @@ static lv_obj_t *note_card(lv_obj_t *parent, const char *app_id)
     return card;
 }
 
-static void card_text(lv_obj_t *card, const char *text, uint32_t colour)
+static lv_obj_t *card_text(lv_obj_t *card, const char *text, uint32_t colour)
 {
     lv_obj_t *l = lv_label_create(card);
     lv_label_set_text(l, text);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
     lv_obj_set_flex_grow(l, 1);
     lv_obj_set_width(l, 0);
-    lv_obj_set_style_text_font(l, &aether_font_16, LV_PART_MAIN);
+    const lv_font_t *font = s_pin[0] ? &aether_font_20 : &aether_font_26;
+    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
+    /* A preview, not a message reader: at most two lines, including sideways. */
+    lv_obj_set_style_max_height(l, font->line_height * 2, LV_PART_MAIN);
     lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
+    return l;
+}
+
+typedef struct {
+    uint32_t id;
+    char app[OS_NOTE_ID_LEN];
+    lv_obj_t *card, *label;
+} lock_note_t;
+static lock_note_t s_cards[LOCK_NOTES_MAX];
+static int s_card_count;
+
+/* Reconcile only the cards, never the keypad or partial PIN. Identities survive
+ * ring compaction; unchanged cards also survive posts/reordering under a finger. */
+static void sync_notifications(void)
+{
+    if (!s_notes_box) return;
+    const bool has_pin = s_pin[0] != '\0';
+    const int total = os_notify_count();
+    lock_note_t next[LOCK_NOTES_MAX] = {0};
+    char text[LOCK_NOTES_MAX][OS_NOTE_TITLE_LEN + OS_NOTE_BODY_LEN + 4] = {{0}};
+    int counts[LOCK_NOTES_MAX] = {0}, n = 0;
+    for (int i = 0; i < total; i++) {
+        os_note_view_t v;
+        if (!os_notify_at(i, &v)) break;
+        if (!has_pin) {
+            if (n == LOCK_NOTES_MAX) break;
+            next[n].id = v.id;
+            strlcpy(next[n].app, v.app_id, sizeof next[n].app);
+            snprintf(text[n], sizeof text[n], v.body[0] ? "%s: %s" : "%s",
+                     v.title, v.body);
+            n++;
+        } else {
+            int g;
+            for (g = 0; g < n; g++) if (!strcmp(next[g].app, v.app_id)) break;
+            if (g == n) {
+                if (n == LOCK_NOTES_MAX) continue;
+                strlcpy(next[n].app, v.app_id, sizeof next[n].app);
+                n++;
+            }
+            counts[g]++;
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        if (has_pin) snprintf(text[i], sizeof text[i], LV_SYMBOL_EYE_CLOSE "  %s  ·  %d",
+                              os_notify_app_name(next[i].app), counts[i]);
+        for (int k = 0; k < s_card_count; k++) {
+            bool same = has_pin ? !strcmp(next[i].app, s_cards[k].app)
+                                : next[i].id == s_cards[k].id;
+            if (s_cards[k].card && same) {
+                next[i].card = s_cards[k].card;
+                next[i].label = s_cards[k].label;
+                s_cards[k].card = NULL;
+                break;
+            }
+        }
+        if (!next[i].card) {
+            next[i].card = note_card(s_notes_box, next[i].app);
+            next[i].label = card_text(next[i].card, text[i], has_pin ? 0xb9c1cb : 0xe6edf3);
+            if (has_pin) lv_obj_remove_flag(next[i].card, LV_OBJ_FLAG_CLICKABLE);
+            else lv_obj_add_event_cb(next[i].card, note_tap_cb, LV_EVENT_CLICKED,
+                                     (void *)(uintptr_t)next[i].id);
+        } else lv_label_set_text(next[i].label, text[i]);
+        lv_obj_move_to_index(next[i].card, i);
+    }
+    for (int i = 0; i < s_card_count; i++)
+        if (s_cards[i].card) lv_obj_delete(s_cards[i].card);
+    memcpy(s_cards, next, sizeof s_cards);
+    s_card_count = n;
+    if (n) lv_obj_remove_flag(s_notes_box, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(s_notes_box, LV_OBJ_FLAG_HIDDEN);
+    s_notes_revision = os_notify_revision();
 }
 
 static void build_notifications(lv_obj_t *head, bool has_pin)
 {
-    const int total = os_notify_count();
-    if (total <= 0) return;
-
-    lv_obj_t *box = lv_obj_create(head);
-    s_notes_box = box;
-    lv_obj_remove_style_all(box);
-    lv_obj_set_height(box, LV_SIZE_CONTENT);   /* width from the reflow */
-    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(box, 6, LV_PART_MAIN);
-    lv_obj_set_style_pad_top(box, 14, LV_PART_MAIN);
-    lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
-
-    if (!has_pin) {
-        for (int i = 0; i < total && i < LOCK_NOTES_MAX; i++) {
-            os_note_view_t v;
-            if (!os_notify_at(i, &v)) break;
-            lv_obj_t *card = note_card(box, v.app_id);
-            char line[OS_NOTE_TITLE_LEN + OS_NOTE_BODY_LEN + 4];
-            if (v.body[0]) snprintf(line, sizeof line, "%s: %s", v.title, v.body);
-            else           snprintf(line, sizeof line, "%s", v.title);
-            card_text(card, line, 0xe6edf3);
-            lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
-            lv_obj_add_event_cb(card, note_tap_cb, LV_EVENT_CLICKED,
-                                (void *)(intptr_t)i);
-        }
-        return;
-    }
-
-    /* WITH A PIN: one row per app, not one per message. Five messages from a
-     * channel are one fact -- somebody wrote -- and five identical locked
-     * rows would push everything else off a screen that is already sharing
-     * itself with a keypad. */
-    char seen[LOCK_NOTES_MAX][OS_NOTE_ID_LEN];
-    int  count[LOCK_NOTES_MAX];
-    int  groups = 0;
-
-    for (int i = 0; i < total; i++) {
-        os_note_view_t v;
-        if (!os_notify_at(i, &v)) break;
-        int g = -1;
-        for (int k = 0; k < groups; k++) {
-            if (strcmp(seen[k], v.app_id) == 0) { g = k; break; }
-        }
-        if (g >= 0) { count[g]++; continue; }
-        if (groups >= LOCK_NOTES_MAX) continue;   /* the rest stay uncounted */
-        strlcpy(seen[groups], v.app_id, sizeof seen[groups]);
-        count[groups] = 1;
-        groups++;
-    }
-
-    for (int k = 0; k < groups; k++) {
-        lv_obj_t *card = note_card(box, seen[k]);
-        char line[80];
-        snprintf(line, sizeof line, LV_SYMBOL_EYE_CLOSE "  %s  \xC2\xB7  %d",
-                 os_notify_app_name(seen[k]), count[k]);
-        card_text(card, line, 0xb9c1cb);
-        /* Deliberately not clickable. There is nothing a tap could do that
-         * does not require the PIN first, and a card that responds to a press
-         * by doing nothing reads as a broken screen. */
-    }
+    (void)has_pin;
+    s_notes_box = lv_obj_create(head);
+    lv_obj_remove_style_all(s_notes_box);
+    lv_obj_set_height(s_notes_box, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(s_notes_box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(s_notes_box, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(s_notes_box, 14, LV_PART_MAIN);
+    lv_obj_remove_flag(s_notes_box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    sync_notifications();
 }
 
 static void build_keypad(lv_obj_t *head, lv_obj_t *parent)
@@ -363,7 +409,8 @@ static void build_keypad(lv_obj_t *head, lv_obj_t *parent)
         lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, LV_PART_MAIN);
         lv_obj_set_style_bg_color(d, lv_color_hex(0x30363d), LV_PART_MAIN);
         lv_obj_set_style_border_width(d, 0, LV_PART_MAIN);
-        lv_obj_remove_flag(d, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_pad_all(d, 0, LV_PART_MAIN);
+        lv_obj_remove_flag(d, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
         s_dots[i] = d;
     }
 
@@ -430,6 +477,8 @@ static void show(void)
 {
     if (s_overlay != NULL) return;
 
+    os_notify_set_locked(true);
+    os_input_hide();
     s_overlay = lv_obj_create(lv_layer_top());
     /* THE LAYER-TOP TRAP, APP-PATTERN §3. Nothing parented here inherits the
      * theme font, so without this the PIN prompt and every digit render in
@@ -516,12 +565,15 @@ static void show(void)
         lv_obj_set_height(np, LV_SIZE_CONTENT);
         lv_obj_set_style_margin_top(np, 12, LV_PART_MAIN);
     }
-    s_has_content = (np != NULL) || (os_notify_count() > 0);
 
     s_entry_len = 0;
     s_entry[0] = '\0';
     if (has_pin) {
         lv_obj_t *hint = lv_label_create(head);
+        s_pin_hint = hint;
+        lv_obj_set_width(hint, LV_PCT(100));
+        lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+        lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_label_set_text(hint, L(L_ENTER_PIN));
         lv_obj_set_style_text_color(hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
         lv_obj_set_style_pad_top(hint, 12, LV_PART_MAIN);
@@ -539,9 +591,7 @@ static void show(void)
     s_timer = lv_timer_create(tick_cb, 1000, NULL);
     tick_cb(NULL);
     s_locked = true;
-    /* Only where there is something to type. Without a PIN the lock is a swipe
-     * and the keyboard has nothing to claim. */
-    if (s_pin[0] != '\0') os_input_set_key_sink(lock_key);
+    os_input_set_key_sink(lock_key);
 }
 
 static void hide(void)
@@ -553,9 +603,14 @@ static void hide(void)
     /* Cleared with the rest: the reflow runs on size changes and would size
      * two freed objects. */
     s_notes_box = s_np_bar = s_spacer = NULL;
-    s_has_content = false;
+    memset(s_cards, 0, sizeof s_cards);
+    s_card_count = 0;
+    s_pin_hint = NULL;
     s_dot_count = 0;
+    memset(s_entry, 0, sizeof s_entry);
+    s_entry_len = 0;
     s_locked = false;
+    os_notify_set_locked(false);
 }
 
 /* --- public API --- */

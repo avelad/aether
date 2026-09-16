@@ -146,6 +146,7 @@ void os_notify_set_banner_seconds(int s);   /* persisted */
  * judgement, because it is the only code that knows whether a PIN is set. Said
  * plainly because a future caller will be tempted to print both. */
 typedef struct {
+    uint32_t        id;       /* stable identity, never a ring index */
     const char     *app_id;
     const char     *title;
     const char     *body;
@@ -156,6 +157,14 @@ typedef struct {
 /* How many are stored. Not the unread count -- that one resets when the shade
  * is pulled down and this does not. */
 int os_notify_count(void);
+
+/* Read under the UI lock, just like at(). Changes on post/update/removal. */
+uint32_t os_notify_revision(void);
+/* Activate exactly this stored entry; false if gone or still locked. */
+bool os_notify_activate_id(uint32_t id);
+/* Lock owns this policy. Closes existing banners/shade and blocks opening
+ * notifications until unlock, without discarding or silencing them. */
+void os_notify_set_locked(bool locked);
 
 /* The `index`-th stored notification, NEWEST FIRST. False when out of range.
  *

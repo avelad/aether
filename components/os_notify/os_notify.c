@@ -14,6 +14,7 @@
 #define OS_NOTE_MAX       16
 
 typedef struct {
+    uint32_t        id;
     char            app_id[OS_NOTE_ID_LEN];
     char            title[OS_NOTE_TITLE_LEN];
     char            body[OS_NOTE_BODY_LEN];
@@ -35,6 +36,8 @@ static void drop_note(const char *app_id, const char *title);
 static note_t s_notes[OS_NOTE_MAX];
 static int    s_count;   /* stored, capped at OS_NOTE_MAX */
 static int    s_head;    /* next write slot */
+static uint32_t s_next_id, s_revision;
+static bool s_locked;
 
 /* The stored notification matching an app id and (optionally) a title, or NULL.
  * Used to recover a reference just before the notification is dropped. */
@@ -74,6 +77,22 @@ void os_notify_set_header_builder(void (*builder)(lv_obj_t *parent))
 int os_notify_unread(void) { return s_unread; }
 
 int os_notify_count(void) { return s_count; }
+uint32_t os_notify_revision(void) { return s_revision; }
+
+static void remove_index(int index)
+{
+    /* Fill the deleted slot with NEWER entries, then move the write cursor
+     * back. Moving older entries forward and also decrementing s_head loses
+     * the newest survivor and keeps the deleted oldest entry inside the ring. */
+    for (int k = index; k > 0; k--) {
+        int dst = (s_head - 1 - k + OS_NOTE_MAX) % OS_NOTE_MAX;
+        int src = (s_head - k + OS_NOTE_MAX) % OS_NOTE_MAX;
+        s_notes[dst] = s_notes[src];
+    }
+    s_head = (s_head - 1 + OS_NOTE_MAX) % OS_NOTE_MAX;
+    s_count--;
+    s_revision++;
+}
 
 const char *os_notify_app_name(const char *app_id)
 {
@@ -93,20 +112,39 @@ uint32_t os_notify_app_color(const char *app_id)
 
 void os_notify_activate(int index)
 {
+    os_ui_lock();
     os_note_view_t v;
-    if (!os_notify_at(index, &v)) return;
+    if (s_locked || !os_notify_at(index, &v)) { os_ui_unlock(); return; }
 
     /* Copied before anything is dropped: drop_note() compacts the ring, so the
      * pointers in `v` would then describe a different notification. The same
      * trap row_cb() documents, and the reason this is one function. */
-    char id[OS_NOTE_ID_LEN], title[OS_NOTE_TITLE_LEN];
+    char id[OS_NOTE_ID_LEN];
     strlcpy(id, v.app_id, sizeof id);
-    strlcpy(title, v.title, sizeof title);
     strlcpy(s_open_ref, v.ref, sizeof s_open_ref);
     strlcpy(s_open_app, v.ref[0] ? id : "", sizeof s_open_app);
 
-    if (id[0]) drop_note(id, title[0] ? title : NULL);
+    remove_index(index);
     if (s_provider && s_provider->open && id[0]) s_provider->open(id);
+    os_ui_unlock();
+}
+
+bool os_notify_activate_id(uint32_t id)
+{
+    bool found = false;
+    os_ui_lock();
+    if (!s_locked && id) {
+        for (int i = 0; i < s_count; i++) {
+            os_note_view_t v;
+            if (os_notify_at(i, &v) && v.id == id) {
+                os_notify_activate(i);
+                found = true;
+                break;
+            }
+        }
+    }
+    os_ui_unlock();
+    return found;
 }
 
 bool os_notify_at(int index, os_note_view_t *out)
@@ -116,6 +154,7 @@ bool os_notify_at(int index, os_note_view_t *out)
      * the one behind the write cursor. Same walk drop_note() uses. */
     const int idx = (s_head - 1 - index + OS_NOTE_MAX) % OS_NOTE_MAX;
     const note_t *n = &s_notes[idx];
+    out->id     = n->id;
     out->app_id = n->app_id;
     out->title  = n->title;
     out->body   = n->body;
@@ -241,6 +280,7 @@ static void banner_timeout(lv_timer_t *t)
 static void banner_open_async(void *p)
 {
     (void)p;
+    if (s_locked) return;
     char id[OS_NOTE_ID_LEN];
     char title[OS_NOTE_TITLE_LEN];
     strlcpy(id, s_banner_app, sizeof id);
@@ -274,6 +314,7 @@ static void banner_gesture_cb(lv_event_t *e)
 
 static void banner_show(const note_t *n)
 {
+    if (s_locked) return;
     int secs = os_notify_banner_seconds();
     if (secs <= 0) return;
 
@@ -352,6 +393,18 @@ static void close_shade(void)
     }
 }
 
+void os_notify_set_locked(bool locked)
+{
+    os_ui_lock();
+    s_locked = locked;
+    if (locked) {
+        banner_close();
+        close_shade();
+        s_pending[0] = s_open_ref[0] = s_open_app[0] = '\0';
+    }
+    os_ui_unlock();
+}
+
 static void close_async(void *p) { (void)p; close_shade(); }
 
 static void shade_gesture_cb(lv_event_t *e)
@@ -364,7 +417,7 @@ static void shade_gesture_cb(lv_event_t *e)
 static void open_close_async(void *p)
 {
     (void)p;
-    if (s_provider != NULL && s_provider->open != NULL && s_pending[0] != '\0') {
+    if (!s_locked && s_provider != NULL && s_provider->open != NULL && s_pending[0] != '\0') {
         s_provider->open(s_pending);
     }
     close_shade();
@@ -402,13 +455,7 @@ static int drop_note_ref(const char *app_id, const char *ref)
             break;
         }
         if (found < 0) break;
-        for (int k = found; k < s_count - 1; k++) {
-            int dst = (s_head - 1 - k + OS_NOTE_MAX) % OS_NOTE_MAX;
-            int src = (s_head - 2 - k + OS_NOTE_MAX) % OS_NOTE_MAX;
-            s_notes[dst] = s_notes[src];
-        }
-        s_head = (s_head - 1 + OS_NOTE_MAX) % OS_NOTE_MAX;
-        s_count--;
+        remove_index(found);
         gone++;
     }
     return gone;
@@ -421,14 +468,8 @@ static void drop_note(const char *app_id, const char *title)
         if (strcmp(s_notes[idx].app_id, app_id) != 0) continue;
         if (title && strcmp(s_notes[idx].title, title) != 0) continue;
 
-        /* Close the gap by pulling every older entry one slot forward. */
-        for (int k = i; k < s_count - 1; k++) {
-            int dst = (s_head - 1 - k + OS_NOTE_MAX) % OS_NOTE_MAX;
-            int src = (s_head - 2 - k + OS_NOTE_MAX) % OS_NOTE_MAX;
-            s_notes[dst] = s_notes[src];
-        }
-        s_head = (s_head - 1 + OS_NOTE_MAX) % OS_NOTE_MAX;
-        s_count--;
+        /* Compact without changing survivor identity or newest-first order. */
+        remove_index(i);
         return;
     }
 }
@@ -437,6 +478,7 @@ static void drop_note(const char *app_id, const char *title)
  * goes. Leaving read notifications piled up is how a shade becomes noise. */
 static void row_cb(lv_event_t *e)
 {
+    if (s_locked) return;
     /* Copy the id BEFORE dropping: drop_note() compacts the ring, so the
      * pointer handed to this callback would then be looking at a different
      * notification -- which is how tapping any of them opened Settings. */
@@ -574,7 +616,7 @@ void os_notify_reflow_shade(void)
 
 void os_notify_open_shade(void)
 {
-    if (s_shade != NULL) return;
+    if (s_locked || s_shade != NULL) return;
     s_unread = 0;
 
     s_shade = lv_obj_create(lv_layer_top());
@@ -650,6 +692,7 @@ bool os_notify_update(const char *app_id, const char *title, const char *body)
         if (strcmp(s_notes[idx].app_id, app_id) != 0) continue;
         if (strcmp(s_notes[idx].title, title) != 0) continue;
         strlcpy(s_notes[idx].body, body ? body : "", sizeof(s_notes[idx].body));
+        s_revision++;
         found = true;
         break;
     }
@@ -731,6 +774,17 @@ void os_notify_post_ref(const char *app_id, os_note_level_t level,
     }
 
     note_t *slot = &s_notes[s_head];
+    /* Zero is reserved. Wrap also avoids the identities still in the ring. */
+    bool collision;
+    do {
+        if (++s_next_id == 0) ++s_next_id;
+        collision = false;
+        for (int i = 0; i < s_count; i++) {
+            int idx = (s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX;
+            if (s_notes[idx].id == s_next_id) collision = true;
+        }
+    } while (collision);
+    slot->id = s_next_id;
     slot->level = level;
     strlcpy(slot->app_id, app_id ? app_id : "", sizeof(slot->app_id));
     strlcpy(slot->title, title ? title : "", sizeof(slot->title));
@@ -739,6 +793,7 @@ void os_notify_post_ref(const char *app_id, os_note_level_t level,
     s_head = (s_head + 1) % OS_NOTE_MAX;
     if (s_count < OS_NOTE_MAX) s_count++;
     s_unread++;
+    s_revision++;
     /* Still counted, still in the shade — see the note on mute above. Only the
      * two things that interrupt are skipped. */
     const bool quiet = os_notify_app_muted(slot->app_id);

@@ -1,4 +1,5 @@
 {
   "L_ENTER_PIN": "Enter PIN",
+  "L_PIN_BAD": "Incorrect PIN. Try again.",
   "L_SWIPE": "Swipe up to unlock"
 }

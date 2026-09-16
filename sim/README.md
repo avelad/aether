@@ -180,3 +180,14 @@ Remote ID assertions: `--test-remoteid` checks compact counters, empty-state
 copy, the radio gate, stable aircraft rows and detail navigation in both orientations.
 Run from `sim/`, or set `AETHER_REMOTEID_TEST_FEED` to the absolute path of
 `test/ui/feeds/two.txt`. Use an isolated working directory/NVS for automated runs.
+
+Lock assertions: `--test-lock` exercises real pointer PIN entry, wrong-PIN
+feedback, optional physical entry, Home/Record interception, live arrival and
+body updates, stable/stale notification identity, shade/banner privacy, three
+cards and rotation with a partial PIN. It checks both orientations, with and
+without `AETHER_KEYBOARD`, and the existing NFC accessory gate. Run once for
+each panel (`--panel tft` / `--panel amoled`) in an isolated working directory
+with completed-setup NVS and an empty radio feed. Preference values are restored;
+test notifications and the selected foreground app are temporary fixtures.
+`--shot lock --lock-pin` uses the fixture PIN `123456` and restores the stored
+PIN afterwards. Isolated NVS is still recommended for screenshots and tests.

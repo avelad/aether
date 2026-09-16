@@ -1,5 +1,32 @@
 # How a screen is laid out
 
+## Optional physical keyboard and lock screen (implemented)
+
+The [LILYGO T-Display P4 Keyboard](https://lilygo.cc/products/t-display-p4-keyboard)
+is an optional accessory, not part of the guaranteed input surface. Every app
+and the lock must remain usable through touch without it, in portrait and
+landscape. NFC is the existing hardware-dependent exception: its reader rides
+the accessory, so `app_nfc` declares `needs_keyboard` and the shell hides/gates
+it using the stable `board_keyboard_present()` capability. Preserve that gating.
+Attaching the accessory can hold landscape if the user's keyboard-rotation
+setting is enabled; it must not force an assumption in the layout itself.
+
+The lock keeps its 112px PIN keys visible even with three notification groups.
+Without a PIN, notification previews use 26px body text, a minimum 96px card
+and at most two wrapped lines. In landscape those previews occupy a separate
+column. With a PIN only app names/counts appear, using 20px captions and
+non-actionable cards. An incorrect PIN shows a localized error until typing
+the next attempt.
+
+Notification changes reconcile cards live, preserving partial PIN input and
+unchanged card objects. Stable notification identities, rather than mutable
+ring indexes, determine what a preview opens after unlocking. Locking closes
+existing banners/shade and blocks future notification overlays/activation until
+unlock; notifications remain stored and can still sound/vibrate as configured.
+Physical keys, including Home and Record, are claimed even without a PIN so
+they cannot type into or activate the app underneath. Touch always remains
+available; physical PIN entry is an additional route, not a requirement.
+
 ## Remote ID aircraft overview (implemented)
 
 Remote ID uses Aether fonts, existing Material Symbols and native LVGL cards.
@@ -805,8 +832,8 @@ document; do not read an older intermediate count as a current audit result.
   ([app_music.c:1380](../components/app_music/app_music.c:1380)). The clearest
   case in the codebase of a number that was right on a monitor. Whether that
   wants a component or just a style is not answered here.
-- **The lock screen and the shade** against §2 and §7. Both predate all of it,
-  and the lock screen is the surface no automated check can see.
+- **The shade** against §2 and §7. Lock layout, notification privacy and input
+  now have dedicated `--test-lock` coverage; other shade ergonomics remain open.
 - **Landscape for the modals.** A card at 84 % of the width is 900 px wide when
   the screen is on its side, which is a line length nobody can read. `os_modal`
   needs a maximum width in dp, and this document does not yet say what it is.

@@ -1,4 +1,5 @@
 {
   "L_ENTER_PIN": "Introduce el PIN",
+  "L_PIN_BAD": "PIN incorrecto. Inténtalo de nuevo.",
   "L_SWIPE": "Desliza para desbloquear"
 }

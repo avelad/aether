@@ -34,6 +34,12 @@ rid-malformed       | malformed | remoteid | | showing=remoteid depth=1 aircraft
 rid-two-landscape   | two       | remoteid | --landscape --tap 800,490,1800 | showing=remoteid depth=1 aircraft=2 compare=8
 rid-empty-landscape | malformed | remoteid | --landscape | showing=remoteid depth=1 aircraft=0 compare=3
 
+# --- lock: touch-only layout and notification privacy ----------------------
+lock-notes          | -         | lock | --lock-notes | compare=3
+lock-notes-landscape | -         | lock | --lock-notes --landscape | compare=3
+lock-pin-notes      | -         | lock | --lock-pin --lock-notes | compare=3
+lock-pin-notes-landscape | -     | lock | --lock-pin --lock-notes --landscape | compare=3
+
 # --- swipe-to-delete, the shared row ---------------------------------------
 # Nothing here covered a swipe list, and that is where two bugs got through: a
 # red panel leaking past the row's rounded corners, and a second trash button in

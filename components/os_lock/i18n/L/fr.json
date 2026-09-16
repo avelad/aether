@@ -1,4 +1,5 @@
 {
   "L_ENTER_PIN": "Saisir le PIN",
+  "L_PIN_BAD": "PIN incorrect. Réessayez.",
   "L_SWIPE": "Glissez pour déverrouiller"
 }

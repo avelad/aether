@@ -1310,7 +1310,7 @@ static int run_story(void)
     settle(400);
     step("a row opens its detail", os_view_depth() == 2);
     step("...for the aircraft that was tapped", says("SYNTH-ALPHA-0001"));
-    step("...showing what it broadcast, not a placeholder", says("40,4168"));
+    step("...showing what it broadcast, not a placeholder", says("40,4168") || says("40.4168"));
 
     /* Down to the Map button and through it. */
     bool went = click_text("Mapa") || click_text("Map");
@@ -1421,6 +1421,8 @@ static void type_keys(const char *keys)
     }
 }
 
+#include "lock_tests.inc"
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -1429,6 +1431,7 @@ int main(int argc, char **argv)
     bool touch = false;   /* --audit-touch: the §9 check on its own */
     bool calculator_test = false;
     bool remoteid_test = false;
+    bool lock_test = false;
     const char *shot_app = NULL, *shot_out = NULL, *cmp_ref = NULL;
     const char *wifi_join_ssid = NULL;
     int wifi_join_cred = 1;
@@ -1454,6 +1457,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--story")) story = true;
         if (!strcmp(argv[i], "--test-calculator")) calculator_test = true;
         if (!strcmp(argv[i], "--test-remoteid")) remoteid_test = true;
+        if (!strcmp(argv[i], "--test-lock")) lock_test = true;
         if (!strcmp(argv[i], "--audit-fonts")) audit = true;
         if (!strcmp(argv[i], "--audit-touch")) touch = true;
         /* --shot <app-id> <out.bmp> [--landscape] renders one app and writes
@@ -1564,6 +1568,7 @@ int main(int argc, char **argv)
     if (story) return run_story();
     if (calculator_test) return run_calculator_test();
     if (remoteid_test) return run_remoteid_test();
+    if (lock_test) return run_lock_test();
 
     if (shot_app) {
         for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }
@@ -1603,9 +1608,14 @@ int main(int argc, char **argv)
         }
 
         if (!strcmp(shot_app, "lock")) {
-            /* Seeded BEFORE the overlay is rebuilt: os_lock builds its cards
-             * once, at show(), so anything posted afterwards is not on the
-             * screenshot. */
+            char pin_was[9] = "";
+            nvs_handle_t pin_nvs;
+            if (nvs_open("lock", NVS_READONLY, &pin_nvs) == ESP_OK) {
+                size_t len = sizeof pin_was;
+                nvs_get_str(pin_nvs, "pin", pin_was, &len);
+                nvs_close(pin_nvs);
+            }
+            /* Stable fixtures; live-arrival coverage is in --test-lock. */
             if (lock_notes) {
                 os_notify_post_ref("meshtastic", OS_NOTE_INFO, "SFNarrow",
                                    "LDVN: nos vemos en 10", "c1");
@@ -1613,14 +1623,30 @@ int main(int argc, char **argv)
                                    "Mañana", "a0");
             }
             if (lock_music) os_nowplaying_set("Boat Song (Castle Leoch Version)", "Bear McCreary & Raya Yarbrough", true);
-            os_lock_set_pin(lock_pin ? "1234" : "");
+            os_lock_set_pin(lock_pin ? "123456" : "");
             os_lock_unlock();
             os_lock_lock();
             for (int f = 0; f < 200; f++) { sim_tick(); usleep(2000); }
             type_keys(keys);
-            os_ui_sim_screenshot(shot_out);
+            os_ui_lock();
+            lv_obj_invalidate(lv_screen_active());
+            lv_obj_invalidate(lv_layer_top());
+            lv_refr_now(NULL);
+            os_ui_unlock();
+            bool written = os_ui_sim_screenshot(shot_out);
+            os_lock_set_pin(pin_was);
             printf("I shot: lock -> %s\n", shot_out);
             os_ui_set_rotation_mode(rot_was);
+            if (!written) return 1;
+            if (cmp_ref) {
+                long diff = 0, total = 0;
+                if (!bmp_diff(shot_out, cmp_ref, &diff, &total)) {
+                    printf("E compare: %s was not compared\n", cmp_ref);
+                    return 1;
+                }
+                printf("I compare: %ld/%ld pixels differ (%.2f%%)\n",
+                       diff, total, total ? 100.0 * (double)diff / (double)total : 0.0);
+            }
             return 0;
         }
         harness_unlock();

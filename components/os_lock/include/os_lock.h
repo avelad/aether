@@ -17,11 +17,11 @@
 extern "C" {
 #endif
 
-/* Load prefs, register the wake hook, and lock now if enabled. Call after the
+/* Load prefs, register the wake hook, and lock now. Call after the
  * shell is up (os_core_start). */
 void os_lock_init(void);
 
-void os_lock_lock(void);     /* show the lock screen (if enabled) */
+void os_lock_lock(void);     /* show the lock screen */
 void os_lock_unlock(void);
 bool os_lock_is_locked(void);
 
@@ -39,9 +39,8 @@ void os_lock_set_pin(const char *pin);    /* NULL/"" clears the PIN */
  * and the thing that wants to know has to work with its app closed. Optional —
  * the OS runs with nobody listening.
  *
- * Note for whoever uses it: the lock screen is OPTIONAL. On a device with it
- * switched off this never fires, so anything that depends on it needs a second
- * way in. */
+ * The listener is optional, not the lock. Called on a real locked -> unlocked
+ * transition, after releasing the UI lock. */
 void os_lock_set_unlock_notifier(void (*fn)(void));
 
 #ifdef __cplusplus
