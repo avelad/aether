@@ -640,13 +640,15 @@ static void mfc_task(void *arg)
     (void)arg;
     auto &d = Driver::GetInstance();
 
-    /* Hand the chip from RFAL to Flipper for the Classic read, then back. Both
-     * stacks drive the same ST25R3916 over the same SPI bus, so only one may own
-     * it at a time -- and Flipper installs its own GPIO26 ISR, which would
-     * otherwise displace RFAL's. Deinit releases RFAL's interrupt and chip
-     * config; InitSt25r3916 restores them for the discovery/read path after. */
-    d.DeinitSt25r3916();
-
+    /* Hand the chip from RFAL to Flipper for the read, then back. The subtlety:
+     * both stacks share the one ST25R3916 SPI *device*, and DeinitSt25r3916 tears
+     * that device down (Flipper's bridge would then fault with "invalid dev
+     * handle"). So we do NOT deinit RFAL first -- we leave its live SPI device in
+     * place and let furi_hal_nfc_init take over only GPIO26's ISR (RFAL is idle
+     * meanwhile; this is the sole NFC task). Afterwards a Deinit+Init cycle
+     * rebuilds RFAL's chip config and re-installs its interrupt for the
+     * discovery/read path (RFAL is interrupt-driven, and Flipper removed its ISR
+     * on the way out). */
     s_mfc_state = BOARD_NFC_MFC_RUNNING;
 
     flipper_mfc_request_t req = {};
@@ -669,6 +671,10 @@ static void mfc_task(void *arg)
         default:                 s_mfc_state = BOARD_NFC_MFC_ERROR;  break;
     }
 
+    /* Restore RFAL: Deinit clears its interrupt-installed latch and rebuilds the
+     * SPI device, Init re-applies the chip config and re-installs the GPIO26 ISR.
+     * InitSt25r3916 leaves the chip asleep on success. */
+    d.DeinitSt25r3916();
     d.InitSt25r3916();
     d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
     s_task = NULL;

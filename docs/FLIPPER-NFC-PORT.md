@@ -59,21 +59,36 @@ shim has three parts, in dependency order:
    surface is link-only stubs (only the async dict/nested attacks and NfcDevice
    load/save reach it, and our port takes neither). Trimmed `nfc_poller_defs`
    registers only these two protocols. **Not yet run on hardware.**
-4. ✅ (compiles) `board_nfc`'s MIFARE Classic path runs on
-   `mf_classic_poller_sync` (`components/flipper_nfc/flipper_nfc_mfc.c`): the app
-   keeps its UI, store and dictionary; `mfc_task` hands the chip from RFAL to
-   Flipper (`DeinitSt25r3916` → read → `InitSt25r3916`) so only one stack owns
-   the ST25R3916 and its GPIO26 ISR at a time. **This is the first on-hardware
-   exercise of the ported transport — UNVERIFIED until a real Classic reads.**
+4. ✅ **VERIFIED ON HARDWARE (2026-09-16).** `board_nfc`'s MIFARE Classic path
+   runs on `mf_classic_poller_sync` (`components/flipper_nfc/flipper_nfc_mfc.c`):
+   the app keeps its UI, store and dictionary. A real MIFARE Classic 1K read back
+   **16/16 sectors** (an NDEF/MAD card: key B `FFFFFFFFFFFF`, key A
+   `A0A1A2A3A4A5`/`D3F7D3F7D3F7`) — the read our RFAL transport never achieved.
 5. ⬜ Write, and the other protocols.
 
-## Bring-up (layer 4, first hardware run)
+## The chip handoff (layer 4) — the subtlety that bit
+
+RFAL and Flipper share the *one* ST25R3916 SPI device and its GPIO26 interrupt.
+The trap: `DeinitSt25r3916()` does not merely release RFAL's ISR, it tears down
+the shared SPI *device* — after which Flipper's bridge faults with
+`spi_master: invalid dev handle` and the chip-ID read returns garbage
+("Wrong chip id"). So `mfc_task` does **not** deinit RFAL before the read: it
+leaves RFAL's live SPI device in place and lets `furi_hal_nfc_init` take over
+only GPIO26's ISR (RFAL is idle meanwhile — the sole NFC task). Afterwards a
+`DeinitSt25r3916` + `InitSt25r3916` cycle rebuilds RFAL's chip config and
+re-installs its interrupt (RFAL is interrupt-driven, and Flipper removed its ISR
+on the way out).
+
+Two smaller notes from bring-up: a card's first activation after field-on can
+time out transiently (not a wrong key — a wrong key answers `Auth`), so each
+auth retries once on `Timeout`/`NotPresent`; and per-key sync auth cycles the
+field on/off every attempt, which is correct but slow — an async dict-attack
+poller keeping the field up is a later optimization.
 
 `furi_hal_nfc_init` reads the chip ID over the SPI bridge and waits on the
 GPIO26 ISR for the oscillator/VDD measure, so a clean init already proves the
 bridge, the ISR and the `esp_timer` timers. Watch the `flipper_mfc` /
-`FuriHalNfc` logs on the serial console (pty, not pyserial): init OK → a
-default-key sector opening is the goal RFAL never reached.
+`FuriHalNfc` logs on the serial console (pty, not pyserial).
 
 ## Caveat: emulation
 

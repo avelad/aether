@@ -60,7 +60,7 @@ FuriHalNfcError furi_hal_nfc_is_hal_ready(void) {
         st25r3916_read_reg(handle, ST25R3916_REG_IC_IDENTITY, &chip_id);
         if((chip_id & ST25R3916_REG_IC_IDENTITY_ic_type_mask) !=
            ST25R3916_REG_IC_IDENTITY_ic_type_st25r3916) {
-            FURI_LOG_E(TAG, "Wrong chip id");
+            FURI_LOG_E(TAG, "Wrong chip id: 0x%02X", chip_id);
             error = FuriHalNfcErrorCommunication;
         }
 
@@ -95,7 +95,7 @@ FuriHalNfcError furi_hal_nfc_init(void) {
         st25r3916_read_reg(handle, ST25R3916_REG_IC_IDENTITY, &chip_id);
         if((chip_id & ST25R3916_REG_IC_IDENTITY_ic_type_mask) !=
            ST25R3916_REG_IC_IDENTITY_ic_type_st25r3916) {
-            FURI_LOG_E(TAG, "Wrong chip id");
+            FURI_LOG_E(TAG, "Wrong chip id: 0x%02X", chip_id);
             error = FuriHalNfcErrorCommunication;
             furi_hal_nfc_low_power_mode_start();
             furi_hal_nfc_release();

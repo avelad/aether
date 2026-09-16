@@ -107,8 +107,15 @@ flipper_mfc_result_t flipper_mfc_read(const flipper_mfc_request_t* req) {
                 if(key_b ? got_b : got_a) continue;
                 const MfClassicKeyType ktype = key_b ? MfClassicKeyTypeB : MfClassicKeyTypeA;
 
-                if(mf_classic_poller_sync_auth(nfc, blk0, &key, ktype, NULL) != MfClassicErrorNone)
-                    continue;
+                MfClassicError ae = mf_classic_poller_sync_auth(nfc, blk0, &key, ktype, NULL);
+                /* A card's first activation after field-on can time out; that is
+                 * transient (a wrong key answers with Auth), so retry once before
+                 * writing the key off -- otherwise a sector whose only working
+                 * key lands on that first attempt would be missed. */
+                if(ae == MfClassicErrorTimeout || ae == MfClassicErrorNotPresent) {
+                    ae = mf_classic_poller_sync_auth(nfc, blk0, &key, ktype, NULL);
+                }
+                if(ae != MfClassicErrorNone) continue;
 
                 if(key_b) {
                     memcpy(req->key_b[sec], key.data, MF_CLASSIC_KEY_SIZE);
