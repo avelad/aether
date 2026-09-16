@@ -79,11 +79,23 @@ only GPIO26's ISR (RFAL is idle meanwhile — the sole NFC task). Afterwards a
 re-installs its interrupt (RFAL is interrupt-driven, and Flipper removed its ISR
 on the way out).
 
-Two smaller notes from bring-up: a card's first activation after field-on can
-time out transiently (not a wrong key — a wrong key answers `Auth`), so each
-auth retries once on `Timeout`/`NotPresent`; and per-key sync auth cycles the
-field on/off every attempt, which is correct but slow — an async dict-attack
-poller keeping the field up is a later optimization.
+The read runs Flipper's **async Standard dictionary attack** (its state machine +
+key-reuse), one RF field session for the whole card: `flipper_nfc_mfc.c` allocs
+an `nfc_poller`, answers its `RequestKey` events from the caller's dictionary,
+and extracts the found keys + read blocks from `nfc_poller_get_data`. A 1K reads
+in ~5.5 s. Standard mode is pure dictionary — it never enters the nested/enhanced
+states that need the SD-backed storage/keys_dict stubs (Phase 3b). This replaced
+a first cut that used the per-key `mf_classic_poller_sync` API, which cycled the
+field on/off every attempt and was far slower.
+
+That async path surfaced a **latent upstream bug**: `mf_classic_poller_alloc`
+mallocs the poller and never initialises `state`, relying on the memory being
+zeroed (`MfClassicPollerStateDetectType == 0`). ESP-IDF's `heap_caps_malloc`
+does not zero, so after the detect passes dirtied the heap, `state` was garbage
+and `mf_classic_poller_run` indexed its handler table out of bounds (Load access
+fault). It is carried as `tools/flipper-nfc-patches/0001-…`, re-applied by the
+vendor script — the tree stays "verbatim + patches". (The `sync` API dodged it
+because it drives the transceive itself and never runs that state machine.)
 
 `furi_hal_nfc_init` reads the chip ID over the SPI bridge and waits on the
 GPIO26 ISR for the oscillator/VDD measure, so a clean init already proves the

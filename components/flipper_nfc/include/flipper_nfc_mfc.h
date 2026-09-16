@@ -3,13 +3,14 @@
  *
  * This is the seam between board_nfc (which owns the chip lifecycle, the app's
  * .anfc store and the key dictionary) and Flipper's proven transport + Crypto1.
- * The caller supplies the dictionary and output buffers; this drives the
- * mf_classic sync poller, iterating keys per sector. The chip must already be
- * handed to Flipper (RFAL deinitialised) around the call -- board_nfc does that.
+ * The caller supplies the dictionary and output buffers; this runs Flipper's
+ * async Standard dictionary attack (one field session, its own key-reuse) and
+ * answers the poller's key requests from that dictionary.
  *
- * It brings up furi_hal_nfc, runs the sweep, and tears it back down, so a call is
- * self-contained: on return the Flipper HAL is deinitialised and the board is
- * free to re-init RFAL. */
+ * It brings up furi_hal_nfc, runs the attack, and tears it back down, so a call
+ * is self-contained: on return the Flipper HAL is deinitialised. RFAL keeps its
+ * live SPI device throughout -- board_nfc restores RFAL's chip config + ISR
+ * afterwards (see mfc_task). */
 #pragma once
 
 #include <stddef.h>
