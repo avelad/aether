@@ -954,7 +954,8 @@ static bool load_saved(const char *name)
     s_tag.sak = h.sak;
     s_tag.writable = (s_tag.type == BOARD_NFC_T_ULTRALIGHT ||
                       s_tag.type == BOARD_NFC_T_ISO15693 ||
-                      s_tag.type == BOARD_NFC_T_ST25TB);
+                      s_tag.type == BOARD_NFC_T_ST25TB ||
+                      s_tag.type == BOARD_NFC_T_CLASSIC);
     s_dump_len = h.dump_len < sizeof s_dump ? h.dump_len : sizeof s_dump;
     if (s_dump_len) { if (fread(s_dump, 1, s_dump_len, f) != s_dump_len) s_dump_len = 0; }
     fclose(f);
@@ -1104,12 +1105,13 @@ static void build_saved(void)
         lv_obj_set_style_text_font(sub, &aether_font_16, LV_PART_MAIN);
 
         /* Escribir and/or Emular, right on the row, per what the type supports:
-         * user memory can be written (T2T / NFC-V / ST25TB), and an NFC-A card
-         * can be emulated. A row may show both, one, or -- a Classic in Phase 1,
-         * which is NFC-A but has no writable dump yet -- only Emular. */
+         * user memory can be written (T2T / NFC-V / ST25TB restore the raw
+         * blocks; a Classic restores its data blocks with the saved keys), and
+         * an NFC-A card can be emulated. A row may show both or one. */
         bool writable = (h.type == BOARD_NFC_T_ULTRALIGHT ||
                          h.type == BOARD_NFC_T_ISO15693 ||
-                         h.type == BOARD_NFC_T_ST25TB) && h.dump_len > 0;
+                         h.type == BOARD_NFC_T_ST25TB ||
+                         h.type == BOARD_NFC_T_CLASSIC) && h.dump_len > 0;
         if (writable)
             row_action(front, T(T_WRITE), 0x2f6fd8, row_write_cb, names[i]);
         if (h.kind == BOARD_NFC_A)

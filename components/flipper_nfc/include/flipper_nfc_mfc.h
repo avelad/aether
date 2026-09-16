@@ -48,6 +48,30 @@ typedef enum {
 
 flipper_mfc_result_t flipper_mfc_read(const flipper_mfc_request_t* req);
 
+/* --- MIFARE Classic write (restore data blocks) --------------------------- */
+
+typedef struct {
+    const uint8_t* dump; /* sectors * 64 bytes; the keys live in each sector's
+                          * trailer (bytes 0..5 key A, 10..15 key B) as the read
+                          * left them, and are used to authenticate. */
+    uint8_t sectors; /* e.g. 16 for a 1K */
+
+    volatile int* pct; /* 0..100 progress (may be NULL) */
+    volatile bool* stop; /* polled to abort */
+} flipper_mfc_write_request_t;
+
+typedef enum {
+    FLIPPER_MFC_W_DONE = 0, /* the writable data blocks were written */
+    FLIPPER_MFC_W_NOCARD, /* no card, or not a MIFARE Classic */
+    FLIPPER_MFC_W_ERROR, /* HAL bring-up failed, aborted, or nothing wrote */
+} flipper_mfc_write_result_t;
+
+/* Restore the dump's DATA blocks to a card, authenticating with the dump's own
+ * keys. Sector trailers (keys/access) and the manufacturer block 0 are left
+ * untouched -- this cannot brick a sector. The chip handoff is the caller's job
+ * (board_nfc), same as the read. */
+flipper_mfc_write_result_t flipper_mfc_write(const flipper_mfc_write_request_t* req);
+
 #ifdef __cplusplus
 }
 #endif

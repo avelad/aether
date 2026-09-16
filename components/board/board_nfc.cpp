@@ -391,11 +391,14 @@ static void write_task(void *arg)
     vTaskDelete(NULL);
 }
 
+/* MIFARE Classic restore runs on Flipper's stack (defined in the MFC section). */
+static void mfc_write_task(void *arg);
+
 extern "C" bool board_nfc_write_start(board_nfc_type_t type, const uint8_t *data, size_t len)
 {
     if (!nfc_chip_ready() || data == NULL || len == 0) return false;
     if (type != BOARD_NFC_T_ULTRALIGHT && type != BOARD_NFC_T_ISO15693 &&
-        type != BOARD_NFC_T_ST25TB)
+        type != BOARD_NFC_T_ST25TB && type != BOARD_NFC_T_CLASSIC)
         return false;
     if (s_task != NULL) return false;               /* something else is on */
 
@@ -410,7 +413,11 @@ extern "C" bool board_nfc_write_start(board_nfc_type_t type, const uint8_t *data
     if (!d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kActive))
         ESP_LOGW(TAG, "the NFC chip was already awake");
 
-    if (xTaskCreate(write_task, "board_nfc_wr", 4096, NULL, 5, &s_task) != pdPASS) {
+    /* Classic needs Crypto1 -- restore it on Flipper's stack (bigger, like the
+     * read); the RFAL write_task handles the plain-memory types. */
+    const bool classic = (type == BOARD_NFC_T_CLASSIC);
+    if (xTaskCreate(classic ? mfc_write_task : write_task, "board_nfc_wr",
+                    classic ? 8192 : 4096, NULL, 5, &s_task) != pdPASS) {
         s_task = NULL;
         s_wr_state = BOARD_NFC_WR_ERROR;
         d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
@@ -674,6 +681,34 @@ static void mfc_task(void *arg)
     /* Restore RFAL: Deinit clears its interrupt-installed latch and rebuilds the
      * SPI device, Init re-applies the chip config and re-installs the GPIO26 ISR.
      * InitSt25r3916 leaves the chip asleep on success. */
+    d.DeinitSt25r3916();
+    d.InitSt25r3916();
+    d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+    s_task = NULL;
+    vTaskDelete(NULL);
+}
+
+/* MIFARE Classic restore: write the saved dump's data blocks back to a card on
+ * Flipper's transport, authenticating with the keys the read left in the dump's
+ * sector trailers. Same RFAL<->Flipper chip handoff as the read (mfc_task). */
+static void mfc_write_task(void *arg)
+{
+    (void)arg;
+    auto &d = Driver::GetInstance();
+
+    s_wr_state = BOARD_NFC_WR_WRITING;
+
+    flipper_mfc_write_request_t req = {};
+    req.dump    = s_wr_data;
+    req.sectors = MFC_SECTORS_1K;
+    req.pct     = &s_wr_pct;
+    req.stop    = &s_stop;
+
+    switch (flipper_mfc_write(&req)) {
+        case FLIPPER_MFC_W_DONE: s_wr_state = BOARD_NFC_WR_DONE;  break;
+        default:                 s_wr_state = BOARD_NFC_WR_ERROR; break;
+    }
+
     d.DeinitSt25r3916();
     d.InitSt25r3916();
     d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);

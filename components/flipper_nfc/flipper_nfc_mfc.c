@@ -304,3 +304,81 @@ flipper_mfc_result_t flipper_mfc_read(const flipper_mfc_request_t* req) {
     if(mfc_stopped(req)) return FLIPPER_MFC_ERROR;
     return FLIPPER_MFC_DONE;
 }
+
+static bool mfc_write_stopped(const flipper_mfc_write_request_t* req) {
+    return req->stop != NULL && *req->stop;
+}
+
+flipper_mfc_write_result_t flipper_mfc_write(const flipper_mfc_write_request_t* req) {
+    FuriHalNfcError he = furi_hal_nfc_init();
+    if(he != FuriHalNfcErrorNone) {
+        ESP_LOGE(TAG, "write: furi_hal_nfc_init failed: %d", (int)he);
+        mfc_flipper_hal_deinit();
+        return FLIPPER_MFC_W_ERROR;
+    }
+
+    Nfc* nfc = nfc_alloc();
+
+    /* Wait for the target card (and confirm it is a Classic). */
+    MfClassicType type = MfClassicType1k;
+    MfClassicError me = MfClassicErrorNotPresent;
+    for(int tries = 0; tries < MFC_DETECT_TRIES && !mfc_write_stopped(req); tries++) {
+        me = mf_classic_poller_sync_detect_type(nfc, &type);
+        if(me == MfClassicErrorNone) break;
+        vTaskDelay(pdMS_TO_TICKS(MFC_DETECT_DELAY_MS));
+    }
+    if(me != MfClassicErrorNone) {
+        nfc_free(nfc);
+        mfc_flipper_hal_deinit();
+        return mfc_write_stopped(req) ? FLIPPER_MFC_W_ERROR : FLIPPER_MFC_W_NOCARD;
+    }
+
+    /* Count the writable data blocks up front (all blocks minus each sector's
+     * trailer, minus the manufacturer block 0) so progress is meaningful. */
+    uint16_t total = 0;
+    for(uint8_t sec = 0; sec < req->sectors; sec++) {
+        const uint8_t blk0 = mf_classic_get_first_block_num_of_sector(sec);
+        const uint8_t nblk = mf_classic_get_blocks_num_in_sector(sec);
+        for(uint8_t b = 0; b < nblk - 1; b++)
+            if(blk0 + b != 0) total++;
+    }
+    if(total == 0) total = 1;
+
+    uint16_t done = 0, written = 0;
+    for(uint8_t sec = 0; sec < req->sectors && !mfc_write_stopped(req); sec++) {
+        const uint8_t blk0 = mf_classic_get_first_block_num_of_sector(sec);
+        const uint8_t nblk = mf_classic_get_blocks_num_in_sector(sec);
+
+        /* Keys as the read left them in this sector's trailer. */
+        const uint8_t* tr = req->dump + (size_t)(blk0 + nblk - 1) * MF_CLASSIC_BLOCK_SIZE;
+        MfClassicKey key_a, key_b;
+        memcpy(key_a.data, tr, MF_CLASSIC_KEY_SIZE);
+        memcpy(key_b.data, tr + 10, MF_CLASSIC_KEY_SIZE);
+
+        for(uint8_t b = 0; b < nblk - 1 && !mfc_write_stopped(req); b++) {
+            const uint8_t blk = (uint8_t)(blk0 + b);
+            if(blk == 0) continue; /* manufacturer block: read-only on real cards */
+
+            MfClassicBlock data;
+            memcpy(data.data, req->dump + (size_t)blk * MF_CLASSIC_BLOCK_SIZE, MF_CLASSIC_BLOCK_SIZE);
+
+            /* Try key A, then key B -- whichever the access bits let write. */
+            MfClassicError e =
+                mf_classic_poller_sync_write_block(nfc, blk, &key_a, MfClassicKeyTypeA, &data);
+            if(e != MfClassicErrorNone)
+                e = mf_classic_poller_sync_write_block(nfc, blk, &key_b, MfClassicKeyTypeB, &data);
+            if(e == MfClassicErrorNone) written++;
+
+            done++;
+            if(req->pct) *req->pct = (int)((uint32_t)done * 100 / total);
+        }
+    }
+
+    ESP_LOGI(TAG, "write: %u/%u data blocks written", written, done);
+
+    nfc_free(nfc);
+    mfc_flipper_hal_deinit();
+
+    if(mfc_write_stopped(req)) return FLIPPER_MFC_W_ERROR;
+    return written > 0 ? FLIPPER_MFC_W_DONE : FLIPPER_MFC_W_ERROR;
+}
