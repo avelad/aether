@@ -64,7 +64,11 @@ shim has three parts, in dependency order:
    the app keeps its UI, store and dictionary. A real MIFARE Classic 1K read back
    **16/16 sectors** (an NDEF/MAD card: key B `FFFFFFFFFFFF`, key A
    `A0A1A2A3A4A5`/`D3F7D3F7D3F7`) — the read our RFAL transport never achieved.
-5. ⬜ Write, and the other protocols.
+5. 🟡 Write (MIFARE Classic **restore done + verified**: `flipper_mfc_write` writes
+   the saved dump's data blocks back with the dump's keys, trailers/block-0
+   untouched — 47/47 on a 1K), and the other protocols (Ultralight, DESFire,
+   NFC-V, …) still to wire in. Card **emulation** stays on the RFAL listener
+   (digital_signal not ported — see the caveat).
 
 ## The chip handoff (layer 4) — the subtlety that bit
 
