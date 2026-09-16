@@ -1,0 +1,21 @@
+Fix: initialise MfClassicPoller.state in mf_classic_poller_alloc.
+
+Upstream mallocs the poller and never sets `state`, relying on the allocation
+being zeroed (MfClassicPollerStateDetectType == 0). On ESP-IDF, heap_caps_malloc
+does not zero, so after a few poller alloc/free cycles (our per-key sync detect
+loop dirties the heap) `state` is garbage and mf_classic_poller_run indexes the
+handler table out of bounds -> Load access fault. Initialise it explicitly.
+
+Carried until fixed upstream. Applied by tools/vendor-flipper-nfc.sh.
+
+diff --git a/lib/nfc/protocols/mf_classic/mf_classic_poller.c b/lib/nfc/protocols/mf_classic/mf_classic_poller.c
+index 86a3ccd..cd80ff8 100644
+--- a/lib/nfc/protocols/mf_classic/mf_classic_poller.c
++++ b/lib/nfc/protocols/mf_classic/mf_classic_poller.c
+@@ -39,6 +39,7 @@ MfClassicPoller* mf_classic_poller_alloc(Iso14443_3aPoller* iso14443_3a_poller)
+     instance->rx_encrypted_buffer = bit_buffer_alloc(MF_CLASSIC_MAX_BUFF_SIZE);
+     instance->current_type_check = MfClassicType4k;
+     instance->card_state = MfClassicCardStateLost;
++    instance->state = MfClassicPollerStateDetectType;
+
+     instance->mfc_event.data = &instance->mfc_event_data;
