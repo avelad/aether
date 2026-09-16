@@ -81,21 +81,36 @@ on the way out).
 
 The read runs Flipper's **async Standard dictionary attack** (its state machine +
 key-reuse), one RF field session for the whole card: `flipper_nfc_mfc.c` allocs
-an `nfc_poller`, answers its `RequestKey` events from the caller's dictionary,
-and extracts the found keys + read blocks from `nfc_poller_get_data`. A 1K reads
-in ~5.5 s. Standard mode is pure dictionary — it never enters the nested/enhanced
-states that need the SD-backed storage/keys_dict stubs (Phase 3b). This replaced
-a first cut that used the per-key `mf_classic_poller_sync` API, which cycled the
-field on/off every attempt and was far slower.
+an `nfc_poller`, answers its `RequestKey` events from the dictionary, and extracts
+the found keys + read blocks from `nfc_poller_get_data`. A 1K reads 16/16 sectors
+in ~6.5 s against the full dictionary. Standard mode is pure dictionary — it never
+enters the nested/enhanced states that need the SD-backed storage/keys_dict stubs
+(Phase 3b). This replaced a first cut that used the per-key
+`mf_classic_poller_sync` API, which cycled the field on/off every attempt and was
+far slower.
 
-That async path surfaced a **latent upstream bug**: `mf_classic_poller_alloc`
-mallocs the poller and never initialises `state`, relying on the memory being
-zeroed (`MfClassicPollerStateDetectType == 0`). ESP-IDF's `heap_caps_malloc`
-does not zero, so after the detect passes dirtied the heap, `state` was garbage
-and `mf_classic_poller_run` indexed its handler table out of bounds (Load access
-fault). It is carried as `tools/flipper-nfc-patches/0001-…`, re-applied by the
-vendor script — the tree stays "verbatim + patches". (The `sync` API dodged it
-because it drives the transceive itself and never runs that state machine.)
+**The dictionary is Flipper's own** `mf_classic_dict.nfc` (~2000 keys), vendored
+next to the lib (the vendor script fetches it), embedded in flash via
+`EMBED_TXTFILES`, and streamed to the poller line-by-line — so we maintain no key
+list. A user `keys.txt` is tried first. Extraction iterates the caller's sector
+count and checks per sector/block what was actually found; it must NOT trust
+`data->type`, which the seed forces and a marginally-coupled card can mis-detect
+as Mini.
+
+Three bugs the port surfaced, all fixed:
+- `mf_classic_poller_alloc` never initialises `state`, relying on zeroed malloc
+  (`MfClassicPollerStateDetectType == 0`). ESP-IDF's `heap_caps_malloc` doesn't
+  zero, so after the detect passes dirtied the heap, `state` was garbage and
+  `mf_classic_poller_run` indexed its handler table out of bounds (Load access
+  fault). Carried as `tools/flipper-nfc-patches/0001-…`, re-applied by the vendor
+  script — the tree stays "verbatim + patches". (The `sync` API dodged it: it
+  drives the transceive itself and never runs that state machine.)
+- The `FuriThread` shim divided the stack size by the word size, but ESP-IDF
+  `xTaskCreate` counts BYTES — the worker got 2 KB, not 8 KB, and overflowed deep
+  in the poller. Pass bytes straight through.
+- `furi_hal_nfc_get_irq` looped unbounded while the IRQ line was high (upstream's
+  pattern); on this port the line can stay asserted and the high-priority worker
+  froze the system. Bounded now.
 
 `furi_hal_nfc_init` reads the chip ID over the SPI bridge and waits on the
 GPIO26 ISR for the oscillator/VDD measure, so a clean init already proves the
