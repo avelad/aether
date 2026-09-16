@@ -13,14 +13,22 @@ with 24 apps, not a phone.
 Part 1 (§1–§9) is metrics: how big a thing has to be. Part 2 (§10–§17) is
 ownership: which of these things an app should not be building at all.
 
-> **Status.** §1–§3 and §11–§12 describe the device and the code as it stands,
-> measured. §4–§8 and §13–§16 are the target and **none of it is built yet** —
-> the shell still has a 28 px status bar, a 48 px nav bar with the back button
-> in it, and an unpaginated Home. ROADMAP is the only place that says what is
-> done.
+> **Status — reconciled with the implementation and simulator (2026-09-16).**
+> §3, §11 and §12 retain the *before* measurements that motivated this work;
+> they are not a description of the shipping shell. The shell in §4 is built:
+> a 48 px status bar, a 96 px navigation bar in portrait, and a 96 px right rail
+> in landscape. Home is paged, and the 96 px touch and type scale in §2 and §7
+> is implemented through `os_metrics.h` and the generated 20/26/32 px faces.
 >
-> §12 documents a **live bug**, confirmed on screen, that fixing §13 would
-> close: the PIN modal in Settings draws its accented characters as boxes.
+> `os_modal` and `os_empty` (§13) are also built and adopted at their known call
+> sites. In particular, Settings' PIN prompt now gets its scrim and Latin-1 font
+> from `os_modal`; the accented-glyph failure recorded in §12 is closed.
+>
+> The simulator still has real work to report: the current TFT run of
+> `--audit-touch` reports 46 controls under the 88 px floor in three shapes, and
+> `--smoke` finds a Meshtastic detail view with 4,791 px below a non-scrollable
+> fold. `--audit-fonts` passes with `0 bad`. These are current findings, not
+> reasons to roll back the built shell.
 
 ---
 
@@ -114,9 +122,11 @@ down here rather than left as a violation someone keeps re-discovering, and it
 is the *only* place in the OS where the geometry, not the design, is the
 constraint.
 
-## 3. Where the code stands today
+## 3. The pre-migration baseline
 
-Measured off real frames, not read off the source:
+Measured off real frames before the shell, type and touch work landed. These
+numbers are retained as the baseline that the later sections close, rather than
+as current implementation values:
 
 | | Today | In mm | Against the 96 px standard |
 |---|---|---|---|
@@ -126,9 +136,9 @@ Measured off real frames, not read off the source:
 | Launcher tile | 96 × 110 | 7.7 × 8.8 | **already right** |
 | Body text (`aether_font_16`) | 16 px em | 1.28 | Android's smallest body is 2.22 mm |
 
-The launcher is the one place someone picked the right number. Everything else
+The launcher was the one place someone picked the right number. Everything else
 — including the back button, the most-used control in the OS, 12 px from the
-screen edge — is about half of what it should be.
+screen edge — was about half of what it should be.
 
 The reason this survived so long is worth stating, because it will happen
 again: **on a desktop it looks correct.** The simulator draws 540 px on a
@@ -139,13 +149,13 @@ touch target from a screenshot is judging it at three times its real size.
 
 The shell owns two bars and hands the rest to the app.
 
-**Portrait** — a 40 px status bar at the top, a 96 px navigation bar at the
+**Portrait** — a 48 px status bar at the top, a 96 px navigation bar at the
 bottom:
 
 | | Status | Nav | App gets |
 |---|---|---|---|
-| TFT | 40 | 96 | **540 × 1032** |
-| AMOLED | 40 | 96 | **568 × 1096** |
+| TFT | 48 | 96 | **540 × 1024** |
+| AMOLED | 48 | 96 | **568 × 1088** |
 
 **Landscape** — the status bar stays across the top, the navigation becomes a
 96 px **rail** down one side (Material calls this a navigation rail, and it is
@@ -153,18 +163,18 @@ its documented answer to a wide viewport):
 
 | | Status | Rail | App gets |
 |---|---|---|---|
-| TFT | 40 | 96 | **1072 × 500** |
-| AMOLED | 40 | 96 | **1136 × 528** |
+| TFT | 48 | 96 | **1072 × 492** |
+| AMOLED | 48 | 96 | **1136 × 520** |
 
-Landscape ends up with *more* height than the 464 px it has today, which is the
-point: height is the scarce axis when the screen is on its side, and a rail
-spends width, which is the axis with room.
+Landscape ends up with *more* height than the 464 px available in the
+pre-rail shell, which is the point: height is the scarce axis when the screen
+is on its side, and a rail spends width, which is the axis with room.
 
 ### What goes where
 
 - **Status bar — the clock, the unread dot, the battery, and the title.**
   Always. It is the same bar in both orientations and the clock never appears
-  anywhere else. It is read, not operated, so the 40 px is a type decision, not
+  anywhere else. It is read, not operated, so the 48 px is a type decision, not
   a touch one; tapping it to open the shade is exempt under §2.
 - **Navigation bar / rail — back and home, 96 × 96 each.** Nothing else. There
   is no recents: `os_app_open()` replaces, there is no multitasking to switch
@@ -184,9 +194,9 @@ spends width, which is the axis with room.
   11 px and put 11 more between them — the same defect §3 names in the old back
   button, a target that stops before the glass does.
 
-**Home is a dedicated control for the first time.** Today the only way back to
-the launcher is the rightward flick, or tapping back until it runs out — there
-is no visible affordance at all, which is a gap, not a simplification.
+**Home is a dedicated control.** The previous shell only offered a rightward
+flick or repeated Back; the current bar supplies the visible affordance whenever
+Home is not already open.
 
 ### Which side the rail is on
 
@@ -212,15 +222,18 @@ keyboard has to provide its own escape.
 
 ## 5. Home — **built**
 
-Home is **paged, 4 × 6 = 24 slots per page**, swiped horizontally, with page
-dots above the bottom edge. Today's 21 apps fit on one page with three spare;
-dots appear once there is a second page.
+Home is **paged** and swiped horizontally, with dots only once there is a second
+page. Portrait starts from 4 × 6 = 24 slots. The actual capacity is measured
+from the available canvas instead of assumed: the TFT landscape run presently
+uses the space as an 8 × 3 grid, and the clock consumes four cells on its first
+page. With the current 22 visible apps that intentionally produces a second
+page rather than making a row of labels fall below the fold.
 
-> **Built, and the paging was verified by forcing it.** With 21 apps and 24
-> slots the second page never exists, so the whole feature would have shipped
-> unexercised: `HOME_ROWS` was temporarily set to 3, which puts 12 apps on page
-> one and 9 on page two, and the swipe, the snap and the dot that follows it
-> were photographed before it was set back.
+> **Built, and the paging was verified by forcing it.** The original 21-app
+> build did not naturally make a second page, so `HOME_ROWS` was temporarily set
+> to 3; the swipe, snap and following dot were photographed before restoring the
+> normal layout. The runtime capacity calculation now exercises paging naturally
+> in the current landscape Home.
 >
 > **One thing paging could have broken silently, and did not**: `drag_commit()`
 > read the new order out of the grid's children, and with pages that would have
@@ -242,10 +255,11 @@ which returns its 96 px to the grid.
 | Side margin | 45 px | 32 px |
 | Label | 16 px | 20 px |
 
-**Four columns, still.** APP-PATTERN §1 makes registration order the home
-layout — "four calls make a row" — and three columns would reshuffle every row
-in the file. Paging extends that contract rather than replacing it: four per
-row, six rows, then a new page.
+**Four columns in portrait, measured capacity in landscape.** APP-PATTERN §1
+makes registration order the Home order — "four calls make a row" — so portrait
+keeps that stable contract. Landscape has a different physical canvas and uses
+the same fixed 104 × 130 px cells with as many whole cells as fit; paging, not a
+hidden vertical scroll, handles the remainder.
 
 **The gesture is free, which is what makes paging viable at all.** Horizontal
 flicks are heavily overloaded — `LV_DIR_RIGHT` means back at the shell level,
@@ -334,7 +348,7 @@ differ has to be rebuilt on `LV_EVENT_SIZE_CHANGED`.
 
 What changes is that there are now **four** canvases, not two — two
 orientations on each of two panels — and the smallest of them is the TFT in
-landscape at 1072 × 500. Fit that one and the rest follow.
+landscape at 1072 × 492. Fit that one and the rest follow.
 
 ## 9. Checking it
 
@@ -451,10 +465,10 @@ Applied honestly, that bar says yes to some of the candidates below and no to
 others. The no's matter as much: a component nobody needs is a second thing to
 keep in step with the first.
 
-## 11. Five modals, and five of everything else
+## 11. Before `os_modal`: five modals, and five of everything else
 
-Every modal in the OS is hand-built on `lv_layer_top()`. Here is what they
-actually are:
+Every modal in the OS was hand-built on `lv_layer_top()`. Here is the variation
+the shared component replaced:
 
 | | Scrim | Card width | Radius | Card colour | Font pinned |
 |---|---|---|---|---|---|
@@ -477,12 +491,11 @@ Two of them are not merely inconsistent:
 - **The scrim is also the dismiss target.** Where there is one, tapping it
   closes the modal. Where there is not, there is no way out except the button.
 
-## 12. And one of them is broken on screen right now
+## 12. The PIN modal failure that `os_modal` closed
 
-`ask_pin_to_clear()`
-([app_settings.c:567](../components/app_settings/app_settings.c:567)) builds
-its box on `lv_layer_top()` and **pins no font at all**. Its first label is
-`T_LOCK_PIN`, which in Spanish is `PIN (6 dígitos)`.
+Before the migration, `ask_pin_to_clear()` built its box directly on
+`lv_layer_top()` and **pinned no font at all**. Its first label is `T_LOCK_PIN`,
+which in Spanish is `PIN (6 dígitos)`.
 
 Settings › Bloqueo › Borrar, in Spanish, with a PIN set:
 
@@ -491,17 +504,17 @@ PIN (6 d□gitos)          ← the modal
 PIN (6 dígitos)          ← the same string, one row above, on the app root
 ```
 
-That is APP-PATTERN §3's layer-top trap, live, in a shipping screen. It is the
+That was APP-PATTERN §3's layer-top trap in a shipping screen. It was the
 **fourth** instance: the converter's unit picker, the keyboard's accent
 popover and a message in the Level app were the first three, and each was
 fixed where it was found.
 
-**Nothing caught it, and nothing could have.** `--audit-fonts` reports `0 bad`
-because it only inspects text that is on screen during its sweep — the blind
-spot APP-PATTERN §3 states in as many words. This modal needs a PIN to exist
-and a tap on *Borrar* to appear, so the audit never renders it.
+**Nothing caught it, and nothing could have.** The audit only inspects text
+rendered during its sweep; this modal needs a PIN and a tap on *Borrar* to
+appear. The current implementation calls `os_modal_open(OS_MODAL_CENTRE)`, so
+the modal root receives the generated Latin-1 font and the standard scrim.
 
-A fifth is very likely and is **not confirmed**: the lock screen's swipe hint
+A fifth was very likely and was **not confirmed**: the lock screen's swipe hint
 ([os_lock.c:215](../components/os_lock/os_lock.c:215)) is a label on the
 top-layer overlay with no font pinned, and `L_SWIPE` in French is
 `Glissez pour déverrouiller`. It is stated here as unverified because no check
@@ -510,15 +523,14 @@ in this repo can reach that screen at all — `harness_unlock()`
 the sweep can get past it, which means the lock screen is the one surface
 every automated check is guaranteed to miss.
 
-**This is the argument, and it is not about tidiness.** The trap is documented,
-the documentation is good, and the documentation has now failed five times.
-Nine of the twelve top-layer overlays pin the font correctly; the other three
-did not, and no reviewer and no tool noticed. A rule you have to remember has
-been given four chances.
+**This is the argument, and it is not about tidiness.** A rule that requires a
+caller to remember the font, scrim and teardown gave the same failure repeated
+chances. `os_modal` makes those properties structural; the lock overlay remains
+a deliberate full-screen exception rather than a modal card.
 
-## 13. What to build
+## 13. What was built
 
-### `os_modal` — yes, first
+### `os_modal` — built first
 
 It owns the scrim, the card, the font, the dismissal and the teardown, and
 nothing else:
@@ -533,7 +545,7 @@ bool      os_modal_is_open(void);
 
 What it makes structural instead of remembered:
 
-| | Today | With it |
+| | Before | Now |
 |---|---|---|
 | Theme font on the top layer | remembered 9 times out of 12 | set once, on the root every card descends from |
 | Scrim | 3 of 5 | always, and it is the dismiss target |
@@ -541,12 +553,11 @@ What it makes structural instead of remembered:
 | Z-order against the lock screen and the shade | `app_alarms` re-asserts on a timer; nobody else does | one place that knows |
 | §2 metrics on the buttons | per app | one card, one set of numbers |
 
-Five call sites today, and the sixth is the one that will otherwise repeat the
-bug in §12. **`SHEET` is the bottom-panel case** — the BLE filter sheet is
-already exactly that, a card aligned to the bottom instead of centred, so it is
-one enum value rather than a second component.
+The migrated call sites now share this ownership. **`SHEET` is the bottom-panel
+case** — the BLE filter sheet is a card aligned to the bottom instead of
+centred, so it is one enum value rather than a second component.
 
-### `os_empty` — yes, and it is smaller than it looks
+### `os_empty` — built, and smaller than it looks
 
 Thirteen apps have an empty state. They are drawn three different ways in two
 different greys with three different top paddings — Notes `8a949e` at 40 px,
@@ -627,7 +638,11 @@ wrong font because they were built somewhere unusual.
 
 ## 16. Order
 
-> **Step 1 is done.** The status bar carries the title at 40 px, the navigation
+The counts in the completed steps below are the remediation milestones recorded
+when each pass landed. The live simulator total is the result at the top of this
+document; do not read an older intermediate count as a current audit result.
+
+> **Step 1 is done.** The status bar carries the title at 48 px, the navigation
 > bar is 96 px with back and home at 96 × 96 each, it hides on Home, and in
 > landscape it becomes a rail down the right — one band that re-flows on
 > `LV_EVENT_SIZE_CHANGED` rather than two layouts.
@@ -638,9 +653,9 @@ wrong font because they were built somewhere unusual.
 > Stopwatch each with **153 px** of content below an unscrollable fold. Turning
 > it into a rail spends width instead and three of the four went away.
 >
-> **Two remain and are app work, not shell work:** Gallery and Meshtastic each
-> have 105 px below the fold in landscape. They are named here rather than left
-> in a log.
+> **The current remaining failure is app work, not shell work:** the simulator's
+> current `--smoke` run finds Meshtastic's node-detail view with 4,791 px below
+> a non-scrollable fold. It is named here rather than left in a log.
 
 
 1. **The shell** (§4) — bottom bar, rail, status bar. Everything else measures
@@ -880,4 +895,3 @@ one run in four with `recorder 4x4` and `24x24` — not small targets, but a row
 caught mid-layout, because the Recorder rebuilds its list on a timer and 25
 ticks was not enough. It settles for 90 now. A check that fails at random is a
 check people learn to re-run.
-
