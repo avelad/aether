@@ -223,12 +223,14 @@ void furi_thread_set_callback(FuriThread* thread, FuriThreadCallback callback) {
 }
 
 void furi_thread_start(FuriThread* thread) {
-    /* Stack size is in bytes for Furi; xTaskCreate takes words. */
-    const uint32_t words = thread->stack_size / sizeof(StackType_t);
+    /* Both Furi and ESP-IDF's xTaskCreate take the stack size in BYTES (ESP-IDF
+     * differs from vanilla FreeRTOS here), so pass it straight through -- do NOT
+     * divide by the word size, or the NFC worker gets a quarter of the 8 KB it
+     * asks for and overflows deep in the poller. */
     BaseType_t ok = xTaskCreate(
         furi_thread_trampoline,
         thread->name[0] ? thread->name : "FuriThread",
-        words,
+        thread->stack_size,
         thread,
         thread->priority,
         &thread->task);

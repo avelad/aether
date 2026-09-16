@@ -20,7 +20,12 @@ static void nfc_irq_isr(void* context) {
 
 uint32_t furi_hal_nfc_get_irq(const FuriHalSpiBusHandle* handle) {
     uint32_t irq = 0;
-    while(gpio_get_level(NFC_IRQ_GPIO)) {
+    /* Upstream loops unbounded while the line is asserted, trusting the chip to
+     * drop it once the IRQ registers are read. This runs on the highest-priority
+     * NFC worker, so if the line ever stays high (a persistent condition on this
+     * port) an unbounded loop freezes the whole system -- no panic, just silence.
+     * Bound it: a legitimate burst needs only a handful of reads. */
+    for(int i = 0; i < 64 && gpio_get_level(NFC_IRQ_GPIO); i++) {
         irq |= st25r3916_get_irq(handle);
     }
     return irq;
