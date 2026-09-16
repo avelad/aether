@@ -21,6 +21,19 @@ landscape.
 ./sim/build/aether_sim --smoke
 ```
 
+`--test-calculator` drives the calculator's real button callbacks in portrait and
+landscape. It checks consecutive digits, decimals, backspace, sign, result
+continuation, implicit multiplication and scientific exponents. It also checks
+that the simulator uses the device's 26 px body font and matching fallback chains.
+This assertion-based check runs in `test/ui/run.sh`, independently of pixel goldens.
+The matching 26 px body font changes older pixel references; review the new
+frames before accepting new goldens rather than loosening comparison thresholds.
+
+```sh
+cd sim
+SDL_VIDEODRIVER=dummy ./build/aether_sim --test-calculator
+```
+
 `--audit-fonts` opens every app in all six languages and asks each label's font for every
 character it draws, following the fallback chain exactly as the renderer does. A missing
 glyph here is an empty box on the screen there — the bug that shipped three times before

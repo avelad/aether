@@ -107,6 +107,7 @@ typedef struct {
 } hist_t;
 
 static char   s_tok[MAX_TOKENS][TOKEN_LEN];
+static bool   s_number_fragment[MAX_TOKENS]; /* typed digit/decimal, not a computed value */
 static int    s_ntok;
 static char   s_shown[64];        /* result text after "=", empty while typing */
 static bool   s_has_result;
@@ -340,7 +341,17 @@ static bool is_value_start(const char *t)
 static void push_raw(const char *t)
 {
     if (s_ntok >= MAX_TOKENS) return;
+    s_number_fragment[s_ntok] = false;
     strlcpy(s_tok[s_ntok++], t, TOKEN_LEN);
+}
+
+/* Digits and the decimal mark are separate tokens so backspace removes one
+ * keystroke, but adjacent fragments still belong to ONE numeric literal.
+ * A whole value such as the "10" in 10^x must remain a value boundary. */
+static bool is_number_fragment(const char *t)
+{
+    return t && t[0] && t[1] == '\0' &&
+           ((t[0] >= '0' && t[0] <= '9') || t[0] == '.');
 }
 
 /* Append a token, inserting the multiplication the user did not type: "2" then
@@ -353,8 +364,14 @@ static void push(const char *t)
         s_has_result = false;
         s_shown[0] = '\0';
     }
-    if (s_ntok > 0 && is_value_end(s_tok[s_ntok - 1]) && is_value_start(t)) push_raw("*");
+    bool fragment = is_number_fragment(t);
+    bool multiply = s_ntok > 0 && is_value_end(s_tok[s_ntok - 1]) && is_value_start(t) &&
+                    !(s_number_fragment[s_ntok - 1] && fragment);
+    /* Reserve both slots before inserting an implicit product. */
+    if (s_ntok + 1 + (multiply ? 1 : 0) > MAX_TOKENS) return;
+    if (multiply) push_raw("*");
     push_raw(t);
+    s_number_fragment[s_ntok - 1] = fragment;
     s_has_result = false;
 }
 
@@ -398,13 +415,20 @@ static void toggle_sign(void)
     }
     if (i == s_ntok) { push_raw("-"); return; }          /* nothing typed yet */
     if (i > 0 && strcmp(s_tok[i - 1], "-") == 0) {
-        for (int k = i - 1; k < s_ntok - 1; k++) memcpy(s_tok[k], s_tok[k + 1], TOKEN_LEN);
+        for (int k = i - 1; k < s_ntok - 1; k++) {
+            memcpy(s_tok[k], s_tok[k + 1], TOKEN_LEN);
+            s_number_fragment[k] = s_number_fragment[k + 1];
+        }
         s_ntok--;
         return;
     }
     if (s_ntok >= MAX_TOKENS) return;
-    for (int k = s_ntok; k > i; k--) memcpy(s_tok[k], s_tok[k - 1], TOKEN_LEN);
+    for (int k = s_ntok; k > i; k--) {
+        memcpy(s_tok[k], s_tok[k - 1], TOKEN_LEN);
+        s_number_fragment[k] = s_number_fragment[k - 1];
+    }
     strlcpy(s_tok[i], "-", TOKEN_LEN);
+    s_number_fragment[i] = false;
     s_ntok++;
 }
 

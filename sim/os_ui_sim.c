@@ -480,25 +480,20 @@ esp_err_t os_ui_init(void)
                            (uint32_t)(s_ph * BUF_ROWS * 2),
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
 
-    /* Identical to os_ui.c: Latin-1 accents with a Montserrat fallback for the
-     * LVGL symbols still used by the shell. */
-    /* No fallback to Montserrat: aether_font_16 now carries the 37 LVGL symbols
-     * this OS draws, baked in from the FontAwesome file LVGL vendors. It used to
-     * borrow them, which meant compiling a whole second font for a handful of
-     * glyphs. Nothing reaches for Montserrat any more, and none of it is built.
-     *
-     * The display faces still fall back to the UI face, so an unexpected
-     * character comes out small rather than as a box.
-     *
-     * And the UI face falls back to the colour emoji set, which is what gives
-     * every label in the OS emoji at once. See components/emoji. */
+    /* Match the device port in components/os_ui/os_ui.c: every UI size has
+     * emoji fallback, each readout falls back to a proportionate UI face, and
+     * unstyled labels inherit the 26 px body font. Otherwise screenshots and
+     * layout audits measure a different UI from the one on the device. */
     aether_font_16.fallback = emoji_font_text();
-    aether_display_48.fallback = &aether_font_16;
-    aether_display_28.fallback = &aether_font_16;
+    aether_font_20.fallback = emoji_font_text();
+    aether_font_26.fallback = emoji_font_text();
+    aether_font_32.fallback = emoji_font_text();
     aether_display_20.fallback = &aether_font_16;
+    aether_display_28.fallback = &aether_font_20;
+    aether_display_48.fallback = &aether_font_32;
     lv_theme_t *theme = lv_theme_default_init(
         s_display, lv_palette_main(LV_PALETTE_BLUE),
-        lv_palette_main(LV_PALETTE_RED), true, &aether_font_16);
+        lv_palette_main(LV_PALETTE_RED), true, &aether_font_26);
     lv_display_set_theme(s_display, theme);
 
     lv_indev_t *mouse = lv_indev_create();

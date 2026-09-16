@@ -49,6 +49,7 @@
 #include "os_i18n.h"
 #include "os_input.h"
 #include "aether_font.h"
+#include "aether_icons.h"
 #include "os_lock.h"
 #include "os_notify.h"
 #include "os_power.h"
@@ -1067,6 +1068,86 @@ static void tap(int x, int y, int wait)
 
 static void harness_unlock(void);
 
+/* Exercise the app's actual button callbacks, not just calc_engine: the
+ * consecutive-digit regression happens before an expression reaches it. */
+static lv_obj_t *calculator_button(lv_obj_t *o, const char *text)
+{
+    /* The readout can say "9" too. It is not the key labelled "9". */
+    if (lv_obj_check_type(o, &lv_button_class) && find_by_text(o, text)) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        lv_obj_t *found = calculator_button(lv_obj_get_child(o, i), text);
+        if (found) return found;
+    }
+    return NULL;
+}
+
+static void calculator_case(const char *name, const char *const *keys,
+                            size_t count, const char *expected)
+{
+    bool ok = click_text("AC");
+    for (size_t i = 0; i < count; i++) {
+        lv_obj_t *button = calculator_button(lv_screen_active(), keys[i]);
+        if (!button) { ok = false; continue; }
+        lv_obj_send_event(button, LV_EVENT_CLICKED, NULL);
+    }
+    lv_obj_t *readout = find_by_text(lv_screen_active(), expected);
+    step(name, ok && readout &&
+         lv_obj_get_style_text_font(readout, LV_PART_MAIN) == &aether_display_48);
+}
+
+static int run_calculator_test(void)
+{
+    for (int f = 0; f < 3000 && os_app_count() == 0; f++) settle(1);
+    if (!os_app_count()) return 1;
+    harness_unlock();
+    const int rot_was = os_ui_rotation_mode();
+    const os_lang_t lang_was = os_i18n_lang();
+    os_i18n_set_lang(OS_LANG_EN);
+    step("simulator body font matches device", lv_theme_get_font_normal(NULL) == &aether_font_26);
+    step("readout fallbacks match device",
+         aether_display_20.fallback == &aether_font_16 &&
+         aether_display_28.fallback == &aether_font_20 &&
+         aether_display_48.fallback == &aether_font_32);
+    step("all UI sizes have emoji fallback", aether_font_16.fallback &&
+         aether_font_16.fallback == aether_font_20.fallback &&
+         aether_font_16.fallback == aether_font_26.fallback &&
+         aether_font_16.fallback == aether_font_32.fallback);
+    for (int wide = 0; wide < 2; wide++) {
+        os_ui_set_rotation_mode(wide ? 90 : 0);
+        os_app_open("calculator");
+        settle(40);
+        printf("calculator: %s\n", wide ? "landscape" : "portrait");
+#define CALC_CASE(name, expected, ...) do { \
+    const char *const keys[] = {__VA_ARGS__}; \
+    calculator_case(name, keys, sizeof keys / sizeof keys[0], expected); \
+} while (0)
+        CALC_CASE("consecutive digits", "999", "9", "9", "9");
+        CALC_CASE("evaluate consecutive digits", "999", "9", "9", "9", "=");
+        CALC_CASE("decimal literal", "12.34", "1", "2", ".", "3", "4");
+        CALC_CASE("decimal arithmetic", "12.5", "1", "2", ".", "3", "+", "0", ".", "2", "=");
+        CALC_CASE("backspace removes one digit", "12", "1", "2", "3", "⌫");
+        CALC_CASE("sign applies to the full number", "-123", "1", "2", "3", "+/−", "=");
+        CALC_CASE("sign and backspace preserve digit joining", "123", "1", "2", "3", "+/−", "⌫", "+/−", "3");
+        CALC_CASE("fresh digits replace result", "45", "1", "2", "=", "4", "5");
+        CALC_CASE("operator continues result", "15", "1", "2", "=", "+", "3", "=");
+        step("open scientific mode", click_text(AETHER_SYM_CALC) && click_text("Scientific"));
+        settle(10);
+        CALC_CASE("implicit product with pi", "12*pi", "1", "2", "π");
+        CALC_CASE("implicit product after parenthesis", "36", "(", "1", "2", ")", "3", "=");
+        CALC_CASE("implicit product between parentheses", "6", "(", "2", ")", "(", "3", ")", "=");
+        CALC_CASE("implicit product with whole 10 literal", "120", "1", "2", "10ˣ", "1", "=");
+        CALC_CASE("scientific exponent digits", "1E12", "1", "EE", "1", "2");
+        CALC_CASE("square shortcut stays a value boundary", "12", "2", "x²", "3", "=");
+        CALC_CASE("memory recall stays a value boundary", "36", "mc", "1", "2", "m+", "AC", "mr", "3", "=");
+        os_app_home();
+#undef CALC_CASE
+    }
+    os_ui_set_rotation_mode(rot_was);
+    os_i18n_set_lang(lang_was);
+    printf("calculator: %s\n", s_story_fail ? "FAILED" : "all checks passed");
+    return s_story_fail ? 1 : 0;
+}
+
 static int run_story(void)
 {
     printf("story: boot -> aircraft -> notification -> app -> map\n");
@@ -1289,6 +1370,7 @@ int main(int argc, char **argv)
     long limit = 0;
     bool smoke = false, audit = false, shot_wide = false, story = false;
     bool touch = false;   /* --audit-touch: the §9 check on its own */
+    bool calculator_test = false;
     const char *shot_app = NULL, *shot_out = NULL, *cmp_ref = NULL;
     const char *wifi_join_ssid = NULL;
     int wifi_join_cred = 1;
@@ -1312,6 +1394,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) limit = strtol(argv[i + 1], NULL, 10);
         if (!strcmp(argv[i], "--smoke")) smoke = true;
         if (!strcmp(argv[i], "--story")) story = true;
+        if (!strcmp(argv[i], "--test-calculator")) calculator_test = true;
         if (!strcmp(argv[i], "--audit-fonts")) audit = true;
         if (!strcmp(argv[i], "--audit-touch")) touch = true;
         /* --shot <app-id> <out.bmp> [--landscape] renders one app and writes
@@ -1420,6 +1503,7 @@ int main(int argc, char **argv)
     os_setup_start(start_shell);
 
     if (story) return run_story();
+    if (calculator_test) return run_calculator_test();
 
     if (shot_app) {
         for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }

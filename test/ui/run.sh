@@ -106,6 +106,15 @@ done < test/ui/scenarios.txt
 
 rm -rf "$OUT"
 
+# Button-entry and font-port regressions are assertions, not pixel goldens.
+# Run once, retain its exit code, and use the same watchdog as the scenarios.
+echo
+echo "calculator and simulator typography:"
+calc_log=$(cd "$ROOT/sim" && run_sim "$SIM" --test-calculator)
+calc_rc=$?
+echo "$calc_log" | grep -E '^  |^calculator:'
+[ "$calc_rc" -eq 0 ] || fail=$((fail+1))
+
 # The story is one run, one device, the sequence a person performs. Every
 # scenario above is a slice; this is the only check that fails when the SEAMS
 # between them are wrong.
