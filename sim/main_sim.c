@@ -1132,7 +1132,7 @@ static int run_calculator_test(void)
         CALC_CASE("sign and backspace preserve digit joining", "123", "1", "2", "3", "+/−", "⌫", "+/−", "3");
         CALC_CASE("fresh digits replace result", "45", "1", "2", "=", "4", "5");
         CALC_CASE("operator continues result", "15", "1", "2", "=", "+", "3", "=");
-        step("open scientific mode", click_text(AETHER_SYM_CALC) && click_text("Scientific"));
+        step("open scientific mode", click_text("Basic") && click_text("Scientific"));
         settle(10);
         CALC_CASE("implicit product with pi", "12*pi", "1", "2", "π");
         CALC_CASE("implicit product after parenthesis", "36", "(", "1", "2", ")", "3", "=");
@@ -1141,6 +1141,11 @@ static int run_calculator_test(void)
         CALC_CASE("scientific exponent digits", "1E12", "1", "EE", "1", "2");
         CALC_CASE("square shortcut stays a value boundary", "12", "2", "x²", "3", "=");
         CALC_CASE("memory recall stays a value boundary", "36", "mc", "1", "2", "m+", "AC", "mr", "3", "=");
+        step("open converter mode", click_text("Scientific") && click_text("Converter"));
+        settle(10);
+        step("return to basic mode", click_text("Converter") && click_text("Basic"));
+        settle(10);
+        CALC_CASE("basic keypad after converter", "3", "1", "+", "2", "=");
         os_app_home();
 #undef CALC_CASE
     }

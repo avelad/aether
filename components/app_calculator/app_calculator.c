@@ -1198,37 +1198,21 @@ static void open_mode_menu(lv_event_t *e)
     os_haptic_click();
     menu_close();
 
-    /* os_modal owns the scrim, the font, the outside-tap and the teardown.
-     *
-     * THE POSITION IS THE CALLER'S, and that is the whole reason os_modal hands
-     * the card back instead of taking a description of one. An overflow menu is
-     * anchored to the control that opened it; a menu that appears in the middle
-     * of the screen is not an overflow menu. §14 says not to widen the
-     * component until it fits everything, so this re-aligns the card it was
-     * given rather than asking for a third enum value.
-     *
-     * What it gains is the scrim it never had. §11 is right that a modal
-     * without one is not modal — this menu got away with it only because it
-     * closes on any tap, which is the scrim's job done by accident. */
-    lv_obj_t *menu = os_modal_open(OS_MODAL_CENTRE);
+    /* Reuse the selection sheet: width, safe insets and scrolling adapt to
+     * the display, including landscape, in os_modal. */
+    lv_obj_t *menu = os_modal_open(OS_MODAL_SHEET);
     s_menu = lv_obj_get_parent(menu);
-
-    lv_obj_set_style_max_width(menu, LV_COORD_MAX, LV_PART_MAIN);
-    lv_obj_set_width(menu, 210);
-    lv_obj_align(menu, LV_ALIGN_TOP_RIGHT, -14, 66);
-    lv_obj_set_style_bg_color(menu, lv_color_hex(0x2a2a2c), LV_PART_MAIN);
-    lv_obj_set_style_pad_all(menu, 6, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(menu, 0, LV_PART_MAIN);
 
     const char *labels[3] = {T(T_MODE_BASIC), T(T_MODE_SCI), T(T_MODE_CONV)};
     for (int i = 0; i < 3; i++) {
         lv_obj_t *it = lv_button_create(menu);
         lv_obj_set_width(it, LV_PCT(100));
+        lv_obj_set_height(it, OS_ROW_MIN);
         lv_obj_set_style_bg_opa(it, LV_OPA_TRANSP, LV_PART_MAIN);
         lv_obj_set_style_bg_color(it, lv_color_hex(0x3a3a3c), LV_PART_MAIN | LV_STATE_PRESSED);
         lv_obj_set_style_bg_opa(it, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_PRESSED);
         lv_obj_set_style_shadow_width(it, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_ver(it, 8, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(it, 0, LV_PART_MAIN);
         lv_obj_add_event_cb(it, menu_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_set_flex_flow(it, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(it, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
@@ -1236,7 +1220,8 @@ static void open_mode_menu(lv_event_t *e)
         lv_obj_set_style_pad_column(it, 10, LV_PART_MAIN);
         lv_obj_t *l = lv_label_create(it);
         lv_label_set_text(l, labels[i]);
-        lv_obj_set_style_text_color(l, lv_color_hex(i == (int)s_mode ? 0xf59f0b : 0xffffff),
+        lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
+        lv_obj_set_style_text_color(l, lv_color_hex(i == (int)s_mode ? 0x4c8dff : 0xe6edf3),
                                     LV_PART_MAIN);
     }
 }
@@ -1258,10 +1243,12 @@ static void build(void)
 
     lv_obj_t *bar = lv_obj_create(s_root);
     lv_obj_set_width(bar, LV_PCT(100));
-    lv_obj_set_height(bar, LV_SIZE_CONTENT);
+    lv_obj_set_height(bar, OS_TOUCH_FLOOR);
     lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(bar, OS_CHIP_EXT, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(bar, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -1269,8 +1256,33 @@ static void build(void)
 
     /* History only makes sense in the calculator modes. */
     if (s_mode != MODE_CONV) round_button(bar, AETHER_SYM_HISTORY, open_history);
-    else                     lv_obj_add_flag(lv_obj_create(bar), LV_OBJ_FLAG_HIDDEN);
-    round_button(bar, AETHER_SYM_CALC, open_mode_menu);
+    else {
+        lv_obj_t *spacer = lv_obj_create(bar);
+        lv_obj_remove_style_all(spacer);
+        lv_obj_set_size(spacer, 40, 40);
+        lv_obj_remove_flag(spacer, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    }
+
+    lv_obj_t *mode = lv_button_create(bar);
+    lv_obj_set_height(mode, OS_CHIP_H);
+    lv_obj_set_width(mode, LV_SIZE_CONTENT);
+    lv_obj_set_ext_click_area(mode, OS_CHIP_EXT);
+    lv_obj_set_style_radius(mode, OS_CHIP_H / 2, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(mode, lv_color_hex(0x1c2128), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(mode, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(mode, 20, LV_PART_MAIN);
+    lv_obj_set_flex_flow(mode, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(mode, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(mode, 12, LV_PART_MAIN);
+    lv_obj_add_event_cb(mode, open_mode_menu, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *label = lv_label_create(mode);
+    const char *labels[] = {T(T_MODE_BASIC), T(T_MODE_SCI), T(T_MODE_CONV)};
+    lv_label_set_text(label, labels[s_mode]);
+    lv_obj_set_style_text_font(label, &aether_font_26, LV_PART_MAIN);
+    lv_obj_t *arrow = lv_label_create(mode);
+    lv_label_set_text(arrow, LV_SYMBOL_DOWN);
+    lv_obj_set_style_text_font(arrow, &aether_font_20, LV_PART_MAIN);
 
     if (s_mode == MODE_CONV) {
         build_converter();
