@@ -513,13 +513,43 @@ static void on_scroll(lv_event_t *ev)
     }
 }
 
+static void position_month(void *unused)
+{
+    (void)unused;
+    if (!s_scroller) return;
+    s_busy = true;
+    lv_obj_update_layout(s_scroller);
+    int32_t offset = 0;
+    for (int i = 0; i < s_win_n; i++) {
+        if (s_win_y[i] == s_year && s_win_m[i] == s_month) {
+            lv_obj_scroll_to_y(s_scroller, offset, LV_ANIM_OFF);
+            break;
+        }
+        lv_obj_t *b = lv_obj_get_child(s_scroller, i);
+        if (b) offset += lv_obj_get_height(b); /* includes its pad_bottom */
+    }
+    s_busy = false;
+}
+
 static void build_month(void)
 {
     int week_start = os_time_week_start();
+    bool wide = landscape();
+    lv_obj_t *calendar = s_body;
+    if (wide) {
+        lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_ROW);
+        lv_obj_set_style_pad_column(s_body, 20, LV_PART_MAIN);
+        calendar = plain(s_body);
+        lv_obj_set_width(calendar, 0);
+        lv_obj_set_height(calendar, LV_PCT(100));
+        lv_obj_set_flex_grow(calendar, 1);
+        lv_obj_set_flex_flow(calendar, LV_FLEX_FLOW_COLUMN);
+    }
 
-    lv_obj_t *wk = plain(s_body);
+    lv_obj_t *wk = plain(calendar);
     lv_obj_set_width(wk, LV_PCT(100));
     lv_obj_set_height(wk, 28);
+    lv_obj_set_style_pad_column(wk, 0, LV_PART_MAIN);
     lv_obj_set_grid_dsc_array(wk, COL7, ROW1);
     lv_obj_set_layout(wk, LV_LAYOUT_GRID);
     for (int i = 0; i < 7; i++) {
@@ -527,12 +557,13 @@ static void build_month(void)
         lv_obj_set_style_text_color(l, lv_color_hex(0x8a949e), LV_PART_MAIN);
     }
 
-    s_scroller = lv_obj_create(s_body);
+    s_scroller = lv_obj_create(calendar);
     lv_obj_set_width(s_scroller, LV_PCT(100));
     lv_obj_set_flex_grow(s_scroller, 1);
     lv_obj_set_style_bg_opa(s_scroller, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_scroller, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_scroller, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_scroller, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_scroller, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(s_scroller, LV_DIR_VER);
     lv_obj_add_event_cb(s_scroller, on_scroll, LV_EVENT_SCROLL, NULL);
@@ -550,30 +581,28 @@ static void build_month(void)
         if (!cal_add_months(&y, &m, 1)) break;
     }
 
-    lv_obj_update_layout(s_scroller);
     /* scroll_to_view() moves the minimum needed, which left the current month
-     * sitting at the bottom edge. Put its top at the top of the viewport. */
-    int32_t offset = 0;
-    for (int i = 0; i < s_win_n; i++) {
-        if (s_win_y[i] == s_year && s_win_m[i] == s_month) {
-            lv_obj_scroll_to_y(s_scroller, offset, LV_ANIM_OFF);
-            break;
-        }
-        lv_obj_t *b = lv_obj_get_child(s_scroller, i);
-        if (b) offset += lv_obj_get_height(b) + 10;   /* block + its pad_bottom */
-    }
+     * sitting at the bottom edge. Put its top at the top of the viewport once
+     * layout has finished; rotation can rebuild us inside a layout callback. */
+    lv_async_call(position_month, NULL);
 
     /* In landscape the panel is a column beside the grid rather than a strip
      * under it: 464 px of height will not hold six rows of dates and three
      * events, and the width is going spare. */
-    s_panel = plain(landscape() ? s_body : s_body);
-    lv_obj_set_width(s_panel, LV_PCT(100));
-    lv_obj_set_height(s_panel, LV_SIZE_CONTENT);
+    s_panel = plain(s_body);
+    lv_obj_set_width(s_panel, wide ? 360 : LV_PCT(100));
+    lv_obj_set_height(s_panel, wide ? LV_PCT(100) : LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_panel, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_top(s_panel, 6, LV_PART_MAIN);
-    lv_obj_set_style_border_side(s_panel, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(s_panel, wide ? 0 : 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_left(s_panel, wide ? 16 : 0, LV_PART_MAIN);
+    lv_obj_set_style_border_side(s_panel, wide ? LV_BORDER_SIDE_LEFT : LV_BORDER_SIDE_TOP,
+                               LV_PART_MAIN);
     lv_obj_set_style_border_color(s_panel, lv_color_hex(0x21262d), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_panel, 1, LV_PART_MAIN);
+    if (wide) {
+        lv_obj_add_flag(s_panel, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(s_panel, LV_DIR_VER);
+    }
     refresh_panel();
 }
 
@@ -697,13 +726,15 @@ static void refresh_panel(void)
     int wd = cal_weekday(s_sel_y, s_sel_m, s_sel_d);
     int doy = cal_day_of_year(s_sel_y, s_sel_m, s_sel_d);
     lv_obj_t *head = lv_label_create(s_panel);
-    lv_label_set_text_fmt(head, "%s %d %s  ·  %s %d  ·  %s %d  ·  %s %d",
+    lv_label_set_text_fmt(head, landscape()
+                          ? "%s %d %s\n%s %d\n%s %d\n%s %d"
+                          : "%s %d %s  ·  %s %d  ·  %s %d  ·  %s %d",
                           os_time_weekday_name(wd), s_sel_d,
                           os_time_month_abbr(s_sel_m),
                           T(T_WEEK), cal_iso_week(s_sel_y, s_sel_m, s_sel_d),
                           T(T_DAYOFYEAR), doy,
                           T(T_LEFT), cal_days_in_year(s_sel_y) - doy);
-    lv_label_set_long_mode(head, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(head, landscape() ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
     lv_obj_set_width(head, LV_PCT(100));
     lv_obj_set_style_text_color(head, lv_color_hex(0x8a949e), LV_PART_MAIN);
 
@@ -1247,6 +1278,7 @@ static void build(void)
     /* Whatever prompted it, this frame is the calendar as it is now. */
     s_seen_rev = svc_calendar_revision();
     if (!s_root) return;
+    lv_async_call_cancel(position_month, NULL);
     lv_obj_clean(s_root);
     s_scroller = NULL;
     s_panel = NULL;
@@ -1348,6 +1380,7 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    lv_async_call_cancel(position_month, NULL);
     s_root = s_title = s_up = s_body = s_panel = s_scroller = NULL;
     s_win_n = 0;
 }
