@@ -95,6 +95,10 @@ void vcard_display_name(const vcard_t *c, char *out, size_t max);
  * merges relatives, and a shared number alone merges a household. */
 bool vcard_same_person(const vcard_t *a, const vcard_t *b);
 
+/* Substring search by display name, organisation, all phones and emails.
+ * Latin-1 accents/case are folded; phone separators are ignored. */
+bool vcard_matches(const vcard_t *c, const char *query);
+
 /* Sort key comparison: family name, then given, case-insensitively and
  * accent-blind enough that Álvarez files under A. */
 int vcard_compare(const vcard_t *a, const vcard_t *b);

@@ -65,6 +65,41 @@ static void fold_key(const char *s, char *out, size_t max)
     out[o] = '\0';
 }
 
+/* Search retains non-Latin UTF-8 bytes; sorting's key intentionally drops them. */
+static void search_key(const char *s, char *out, size_t max, bool phone)
+{
+    size_t o = 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p && o + 1 < max; p++) {
+        unsigned char c = *p;
+        if (phone && (c == ' ' || c == '-' || c == '(' || c == ')' || c == '.' || c == '+')) continue;
+        if (c == 0xC3 && p[1] >= 0x80 && p[1] <= 0xBF) {
+            out[o++] = up(FOLD[p[1] - 0x80]); p++;
+        } else out[o++] = c < 0x80 ? up((char)c) : (char)c;
+    }
+    out[o] = '\0';
+}
+
+static bool search_contains(const char *value, const char *query, bool phone)
+{
+    char hay[VCARD_NAME_MAX * 2], needle[VCARD_NAME_MAX * 2];
+    search_key(value, hay, sizeof hay, phone);
+    search_key(query, needle, sizeof needle, phone);
+    return needle[0] && strstr(hay, needle) != NULL;
+}
+
+bool vcard_matches(const vcard_t *c, const char *query)
+{
+    if (!query || !query[0]) return true;
+    char name[VCARD_NAME_MAX * 2];
+    vcard_display_name(c, name, sizeof name);
+    if (search_contains(name, query, false) || search_contains(c->org, query, false)) return true;
+    for (int i = 0; i < c->ntel; i++)
+        if (search_contains(c->tel[i].value, query, true)) return true;
+    for (int i = 0; i < c->nemail; i++)
+        if (search_contains(c->email[i].value, query, false)) return true;
+    return false;
+}
+
 /* --- parsing -------------------------------------------------------------- */
 
 /* The TYPE, however this exporter chose to spell it. 3.0 writes TYPE=CELL,

@@ -486,9 +486,31 @@ static void test_overlong(void)
     check(strlen(c[0].family) == VCARD_NAME_MAX - 1, "cut to the field, not past it");
 }
 
+static void test_search(void)
+{
+    vcard_t c = {0};
+    strcpy(c.given, "José"); strcpy(c.family, "Muñoz");
+    strcpy(c.org, "Instituto Cartográfico");
+    c.ntel = 2; strcpy(c.tel[0].value, "+34 (600) 11-22.33");
+    strcpy(c.tel[1].value, "910555123");
+    c.nemail = 2; strcpy(c.email[1].value, "Jose@example.org");
+    check(vcard_matches(&c, "JOSE MUNOZ"), "search folds case and accents");
+    check(vcard_matches(&c, "cartografico"), "search organisation");
+    check(vcard_matches(&c, "600112233"), "search ignores phone separators");
+    check(vcard_matches(&c, "555123"), "search second phone");
+    check(vcard_matches(&c, "EXAMPLE.ORG"), "search second email");
+    check(!vcard_matches(&c, "+"), "separator alone does not match every phone");
+    check(!vcard_matches(&c, "nobody"), "search excludes nonmatches");
+    check(vcard_matches(&c, ""), "empty search restores all contacts");
+    strcpy(c.given, "東京"); strcpy(c.family, "山田");
+    check(vcard_matches(&c, "東京"), "search retains CJK");
+    check(!vcard_matches(&c, "北京"), "distinct CJK queries do not collapse");
+}
+
 int main(void)
 {
     printf("vcard host tests\n");
+    test_search();
     test_basic();
     test_v21_quoted_printable();
     test_folding();

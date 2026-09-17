@@ -27,6 +27,28 @@ Physical keys, including Home and Record, are claimed even without a PIN so
 they cannot type into or activate the app underneath. Touch always remains
 available; physical PIN entry is an additional route, not a requirement.
 
+## Contacts overview (implemented)
+
+Contacts uses one explicit type scale in both orientations: 32px screen/contact
+headings, 26px names, values, input and actions, and 20px field labels,
+organisation/job metadata and result counters. Detail labels and values form
+compact pairs with a 4px internal gap; screens use 16px margins and spacing.
+
+Portrait stacks the toolbar and 96px search field. Landscape places them in
+one row, reflowing on rotation without losing the query. Import has a text
+label; Add, Import, Clear and detail actions have 96px targets. Clear appears
+beside the search only while a query is present. The compact caption reports
+matched/total contacts. Empty books and searches without matches use os_empty
+inside the list, with the result counter hidden to avoid duplicate messages.
+
+Search matches display names, organisations, every phone and every email.
+Latin-1 case and accents are folded; phone spaces and separators are ignored.
+Other UTF-8 scripts remain searchable. Filtered rows retain original book
+indexes for opening/deleting, and editing/importing rebuilds the same filter.
+Names and secondary values occupy one bounded line each with ellipsis.
+Editor fields, type pickers and removal controls use 96px targets; add-field
+actions make the whole row tappable. Detail action labels wrap within buttons.
+
 ## Remote ID aircraft overview (implemented)
 
 Remote ID uses Aether fonts, existing Material Symbols and native LVGL cards.

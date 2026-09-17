@@ -219,6 +219,7 @@ static lv_obj_t *avatar(lv_obj_t *parent, const vcard_t *c, int size)
 
     lv_obj_t *l = lv_label_create(a);
     lv_label_set_text(l, ini);
+    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_center(l);
     return a;
@@ -227,7 +228,9 @@ static lv_obj_t *avatar(lv_obj_t *parent, const vcard_t *c, int size)
 /* --- shared furniture ----------------------------------------------------- */
 
 static lv_obj_t *s_root;
-static lv_obj_t *s_list;
+static lv_obj_t *s_list, *s_search, *s_header, *s_toolbar, *s_results, *s_search_wrap, *s_clear;
+static char s_query[VCARD_NAME_MAX * 2];
+static int s_shown[MAX_CONTACTS], s_nshown;
 static int       s_open = -1;      /* which contact the detail view is showing */
 
 static lv_obj_t *flat_row(lv_obj_t *parent)
@@ -252,8 +255,8 @@ static lv_obj_t *icon_btn(lv_obj_t *parent, const char *sym, uint32_t colour,
                           lv_event_cb_t cb, bool material)
 {
     lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, 40, 40);
-    os_touch_reach(b, 40, 40);   /* §2: drawing stays, target reaches */
+    lv_obj_set_size(b, 96, 96);
+    os_touch_reach(b, 96, 96);   /* §2: drawing stays, target reaches */
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(colour), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
@@ -270,24 +273,46 @@ static lv_obj_t *wide_btn(lv_obj_t *parent, const char *text, uint32_t colour,
 {
     lv_obj_t *b = lv_button_create(parent);
     lv_obj_set_width(b, LV_PCT(100));
+    lv_obj_set_style_min_height(b, 96, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(colour), LV_PART_MAIN);
     lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, text);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_center(l);
     return b;
 }
 
-static lv_obj_t *caption(lv_obj_t *parent, const char *text, uint32_t colour)
+static lv_obj_t *text_label(lv_obj_t *parent, const char *text, uint32_t colour,
+                             const lv_font_t *font)
 {
     lv_obj_t *l = lv_label_create(parent);
     lv_label_set_text(l, text);
     lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
+    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
     lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(l, LV_PCT(100));
     return l;
+}
+
+/* One type scale for every screen and orientation. */
+static lv_obj_t *body_text(lv_obj_t *parent, const char *text, uint32_t colour)
+{
+    return text_label(parent, text, colour, &aether_font_26);
+}
+
+static lv_obj_t *secondary_text(lv_obj_t *parent, const char *text)
+{
+    return text_label(parent, text, 0x8a949e, &aether_font_20);
+}
+
+static lv_obj_t *heading(lv_obj_t *parent, const char *text)
+{
+    return text_label(parent, text, 0xe6edf3, &aether_font_32);
 }
 
 static void column_root(lv_obj_t *root)
@@ -295,8 +320,9 @@ static void column_root(lv_obj_t *root)
     lv_obj_set_style_bg_color(root, lv_color_hex(0x0d1117), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(root, &aether_font_26, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(root, 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 16, LV_PART_MAIN);
 }
 
 /* A screen taller than its root must say so, or in landscape — 464 px once the
@@ -491,11 +517,18 @@ static void del_bday_cb(lv_event_t *ev)
 static lv_obj_t *field(lv_obj_t *parent, const char *label, const char *value,
                        bool multiline)
 {
-    if (label) caption(parent, label, 0x8a949e);
+    if (label) {
+        lv_obj_t *group = flat_row(parent);
+        lv_obj_set_flex_flow(group, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(group, 4, LV_PART_MAIN);
+        secondary_text(group, label);
+        parent = group;
+    }
     lv_obj_t *ta = lv_textarea_create(parent);
     lv_obj_set_width(ta, LV_PCT(100));
     lv_textarea_set_one_line(ta, !multiline);
-    if (multiline) lv_obj_set_height(ta, 84);
+    lv_obj_set_height(ta, multiline ? 144 : 96);
+    lv_obj_set_style_pad_ver(ta, 28, LV_PART_MAIN);
     lv_textarea_set_text(ta, value ? value : "");
     lv_obj_set_style_bg_color(ta, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_border_color(ta, lv_color_hex(0x30363d), LV_PART_MAIN);
@@ -509,7 +542,7 @@ static lv_obj_t *field(lv_obj_t *parent, const char *label, const char *value,
 static void minus_btn(lv_obj_t *parent, lv_event_cb_t cb, int index)
 {
     lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, 30, 30);
+    lv_obj_set_size(b, 96, 96);
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(0xda3633), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
@@ -525,7 +558,8 @@ static void minus_btn(lv_obj_t *parent, lv_event_cb_t cb, int index)
 static void add_row(lv_obj_t *parent, const char *text, lv_event_cb_t cb)
 {
     lv_obj_t *r = flat_row(parent);
-    lv_obj_set_style_pad_column(r, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(r, OS_TOUCH_GAP, LV_PART_MAIN);
+    lv_obj_set_style_min_height(r, 96, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(r, 4, LV_PART_MAIN);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -538,13 +572,15 @@ static void add_row(lv_obj_t *parent, const char *text, lv_event_cb_t cb)
     lv_obj_set_style_bg_color(b, lv_color_hex(0x2f9e44), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_t *pl = lv_label_create(b);
     lv_label_set_text(pl, LV_SYMBOL_PLUS);
     lv_obj_center(pl);
 
     lv_obj_t *l = lv_label_create(r);
     lv_label_set_text(l, text);
+    lv_obj_set_width(l, 0);
+    lv_obj_set_flex_grow(l, 1);
     lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 }
 
@@ -556,7 +592,7 @@ static void contact_row(lv_obj_t *root, const char *const *types,
                         lv_obj_t **out_dd, lv_obj_t **out_ta)
 {
     lv_obj_t *head = flat_row(root);
-    lv_obj_set_style_pad_column(head, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(head, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_set_style_pad_top(head, 6, LV_PART_MAIN);
     lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -567,7 +603,9 @@ static void contact_row(lv_obj_t *root, const char *const *types,
     lv_obj_t *dd = lv_dropdown_create(head);
     lv_dropdown_set_options(dd, opts);
     lv_dropdown_set_selected(dd, (uint32_t)sel);
-    lv_obj_set_width(dd, 150);
+    lv_obj_set_width(dd, 180);
+    lv_obj_set_height(dd, 96);
+    lv_obj_set_style_pad_ver(dd, 28, LV_PART_MAIN);
     lv_obj_set_style_bg_color(dd, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_border_color(dd, lv_color_hex(0x30363d), LV_PART_MAIN);
     lv_obj_set_style_text_color(dd, lv_color_hex(0x4c8dff), LV_PART_MAIN);
@@ -578,6 +616,7 @@ static void contact_row(lv_obj_t *root, const char *const *types,
 
 static void editor_build(lv_obj_t *root)
 {
+    heading(root, s_edit_is_new ? T(K_NEW) : T(K_EDIT));
     s_f_given  = field(root, T(K_GIVEN), s_edit.given, false);
     s_f_family = field(root, T(K_FAMILY), s_edit.family, false);
     s_f_org    = field(root, T(K_ORG), s_edit.org, false);
@@ -600,7 +639,7 @@ static void editor_build(lv_obj_t *root)
     s_f_bd = s_f_bm = s_f_by = NULL;
     if (s_bday_shown) {
         lv_obj_t *head = flat_row(root);
-        lv_obj_set_style_pad_column(head, 8, LV_PART_MAIN);
+        lv_obj_set_style_pad_column(head, OS_TOUCH_GAP, LV_PART_MAIN);
         lv_obj_set_style_pad_top(head, 6, LV_PART_MAIN);
         lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                               LV_FLEX_ALIGN_CENTER);
@@ -617,7 +656,7 @@ static void editor_build(lv_obj_t *root)
         if (y) snprintf(sy, sizeof sy, "%d", y);
 
         lv_obj_t *row = flat_row(root);
-        lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
+        lv_obj_set_style_pad_column(row, OS_TOUCH_GAP, LV_PART_MAIN);
         struct { lv_obj_t **out; const char *ph; const char *val; int grow; }
         parts[3] = { {&s_f_bd, T(K_DAY), sd, 1},
                      {&s_f_bm, T(K_MONTH), sm, 1},
@@ -644,11 +683,11 @@ static void editor_build(lv_obj_t *root)
         for (size_t i = 0; i < s_edit.extra_len; i += strlen(s_edit.extra + i) + 1) n++;
         char msg[96];
         snprintf(msg, sizeof msg, T(K_KEPT), n);
-        caption(root, msg, 0x6e7681);
+        secondary_text(root, msg);
     }
 
     lv_obj_t *row = flat_row(root);
-    lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(row, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_set_style_pad_top(row, 6, LV_PART_MAIN);
     lv_obj_t *cancel = wide_btn(row, T(K_CANCEL), 0x30363d, editor_cancel_cb, NULL);
     lv_obj_set_flex_grow(cancel, 1);
@@ -772,8 +811,11 @@ static void share_cb(lv_event_t *ev)
 static void detail_line(lv_obj_t *root, const char *label, const char *value)
 {
     if (!value || !value[0]) return;
-    caption(root, label, 0x6e7681);
-    caption(root, value, 0xe6edf3);
+    lv_obj_t *group = flat_row(root);
+    lv_obj_set_flex_flow(group, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(group, 4, LV_PART_MAIN);
+    secondary_text(group, label);
+    body_text(group, value, 0xe6edf3);
 }
 
 static void detail_create(lv_obj_t *root)
@@ -797,24 +839,25 @@ static void detail_create(lv_obj_t *root)
     lv_obj_set_style_border_width(names, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(names, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(names, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(names, 4, LV_PART_MAIN);
     lv_obj_remove_flag(names, LV_OBJ_FLAG_SCROLLABLE);
 
     char disp[VCARD_NAME_MAX * 2];
     vcard_display_name(c, disp, sizeof disp);
-    caption(names, disp, 0xe6edf3);
-    if (c->title[0]) caption(names, c->title, 0x8a949e);
-    if (c->org[0])   caption(names, c->org, 0x8a949e);
+    heading(names, disp);
+    if (c->title[0]) secondary_text(names, c->title);
+    if (c->org[0])   secondary_text(names, c->org);
 
     for (int i = 0; i < c->ntel; i++) {
         char lab[48];
         snprintf(lab, sizeof lab, "%s%s%s", T(K_PHONE),
-                 c->tel[i].label[0] ? "  ·  " : "", c->tel[i].label);
+                 c->tel[i].label[0] ? "  ·  " : "", c->tel[i].label[0] ? type_name(c->tel[i].label) : "");
         detail_line(root, lab, c->tel[i].value);
     }
     for (int i = 0; i < c->nemail; i++) {
         char lab[48];
         snprintf(lab, sizeof lab, "%s%s%s", T(K_EMAIL),
-                 c->email[i].label[0] ? "  ·  " : "", c->email[i].label);
+                 c->email[i].label[0] ? "  ·  " : "", c->email[i].label[0] ? type_name(c->email[i].label) : "");
         detail_line(root, lab, c->email[i].value);
     }
     {
@@ -864,7 +907,7 @@ static void detail_create(lv_obj_t *root)
     }
 
     lv_obj_t *row = flat_row(root);
-    lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(row, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_set_style_pad_top(row, 10, LV_PART_MAIN);
     lv_obj_t *e = wide_btn(row, T(K_EDIT), 0x1f6feb, edit_cb, NULL);
     lv_obj_set_flex_grow(e, 1);
@@ -961,29 +1004,30 @@ static void summary_create(lv_obj_t *root)
     column_root(root);
     scrollable(root);
 
-    caption(root, s_picked, 0xe6edf3);
+    heading(root, T(K_IMPORT_TITLE));
+    body_text(root, s_picked, 0xe6edf3);
 
     char line[96];
     snprintf(line, sizeof line, T(K_SUM_NEW), s_new);
-    caption(root, line, 0x2f9e44);
+    body_text(root, line, 0x2f9e44);
     if (s_dup) {
         snprintf(line, sizeof line, T(K_SUM_DUP), s_dup);
-        caption(root, line, 0x8a949e);
+        secondary_text(root, line);
     }
     if (s_skipped) {
         snprintf(line, sizeof line, T(K_SUM_SKIP), s_skipped);
-        caption(root, line, 0x8a949e);
+        secondary_text(root, line);
     }
     if (s_photos) {
         snprintf(line, sizeof line, T(K_SUM_PHOTO), s_photos);
-        caption(root, line, 0xe8590c);
+        body_text(root, line, 0xe8590c);
     }
 
     /* Said plainly, because this screen exists so the answer can still be no. */
-    caption(root, T(K_SUM_ASK), 0x6e7681);
+    secondary_text(root, T(K_SUM_ASK));
 
     lv_obj_t *row = flat_row(root);
-    lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(row, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_set_style_pad_top(row, 10, LV_PART_MAIN);
     lv_obj_t *c = wide_btn(row, T(K_CANCEL), 0x30363d, import_cancel_cb, NULL);
     lv_obj_set_flex_grow(c, 1);
@@ -1048,9 +1092,10 @@ static void import_create(lv_obj_t *root)
 {
     column_root(root);
     scrollable(root);
+    heading(root, T(K_IMPORT_TITLE));
     scan_card();
 
-    if (s_nvcf == 0) { caption(root, T(K_NO_VCF), 0x8a949e); return; }
+    if (s_nvcf == 0) { body_text(root, T(K_NO_VCF), 0x8a949e); return; }
     for (int i = 0; i < s_nvcf; i++)
         wide_btn(root, s_vcf[i].name, 0x161b22, pick_cb, (void *)(intptr_t)i);
 }
@@ -1059,6 +1104,7 @@ static void import_cb(lv_event_t *ev)
 {
     (void)ev;
     os_haptic_click();
+    os_input_hide();
     static os_view_t v;
     v.on_create = import_create;
     v.on_destroy = NULL;
@@ -1079,7 +1125,7 @@ static void freeup_cb(lv_event_t *ev)
 static void banner(lv_obj_t *root)
 {
     if (s_unreadable) {
-        caption(root, T(K_UNREADABLE), 0xe5484d);
+        body_text(root, T(K_UNREADABLE), 0xe5484d);
         return;                      /* nothing else matters while this is true */
     }
     if (s_cap_hit) {
@@ -1088,17 +1134,17 @@ static void banner(lv_obj_t *root)
          * how many the book holds -- the summary a moment ago promised more. */
         if (s_imported >= 0) snprintf(msg, sizeof msg, T(K_SUM_CAP), s_imported);
         else                 snprintf(msg, sizeof msg, T(K_CAP), MAX_CONTACTS);
-        caption(root, msg, 0xe8590c);
+        body_text(root, msg, 0xe8590c);
     }
     switch (s_err) {
     case BOOK_NO_SPACE: {
-        caption(root, T(K_NOSPACE), 0xe5484d);
+        body_text(root, T(K_NOSPACE), 0xe5484d);
         lv_obj_t *b = wide_btn(root, T(K_FREEUP), 0x30363d, freeup_cb, NULL);
         lv_obj_set_height(b, 38);
         break;
     }
-    case BOOK_FAILED:     caption(root, T(K_SAVEFAIL), 0xe5484d); break;
-    case BOOK_UNREADABLE: caption(root, T(K_UNREADABLE), 0xe5484d); break;
+    case BOOK_FAILED:     body_text(root, T(K_SAVEFAIL), 0xe5484d); break;
+    case BOOK_UNREADABLE: body_text(root, T(K_UNREADABLE), 0xe5484d); break;
     default: break;
     }
 }
@@ -1109,6 +1155,7 @@ static void row_open_cb(lv_event_t *ev)
 {
     int i = (int)(intptr_t)lv_event_get_user_data(ev);
     os_haptic_click();
+    os_input_hide();
     push_detail(i);
 }
 
@@ -1137,7 +1184,8 @@ static void row_delete_cb(lv_event_t *ev)
 static void build_row(lv_obj_t *parent, int index, void *user)
 {
     (void)user;
-    if (index < 0 || index >= s_count) return;
+    if (index < 0 || index >= s_nshown) return;
+    index = s_shown[index];
     const vcard_t *c = &s_book[index];
 
     lv_obj_t *row = os_swipe_row_create(parent, row_delete_cb, row_open_cb,
@@ -1178,6 +1226,7 @@ static void build_row(lv_obj_t *parent, int index, void *user)
     lv_obj_t *n = lv_label_create(text);
     lv_label_set_text(n, disp[0] ? disp : T(K_UNNAMED));
     lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(n, 32);
     lv_obj_set_width(n, LV_PCT(100));
     lv_obj_set_style_text_color(n, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
@@ -1190,6 +1239,7 @@ static void build_row(lv_obj_t *parent, int index, void *user)
         lv_obj_set_style_text_font(s, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
         lv_label_set_text(s, sub);
         lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
+        lv_obj_set_height(s, 26);
         lv_obj_set_width(s, LV_PCT(100));
         lv_obj_set_style_text_color(s, lv_color_hex(0x8a949e), LV_PART_MAIN);
     }
@@ -1199,48 +1249,117 @@ static void new_cb(lv_event_t *ev)
 {
     (void)ev;
     os_haptic_click();
+    os_input_hide();
     memset(&s_edit, 0, sizeof s_edit);
     s_edit_is_new = true;
     s_open = -1;
     push_editor();
 }
 
-static void show_list(void)
+static void filter_list(void)
 {
     os_swipe_close_open();
+    s_nshown = 0;
+    for (int i = 0; i < s_count; i++)
+        if (vcard_matches(&s_book[i], s_query)) s_shown[s_nshown++] = i;
+    if (s_clear) {
+        if (s_query[0]) lv_obj_remove_flag(s_clear, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(s_clear, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (s_list) {
+        os_list_set(s_list, s_nshown, build_row, NULL);
+        if (s_nshown == 0)
+            os_empty(s_list, T(s_count == 0 ? K_EMPTY : K_NO_RESULTS), NULL);
+    }
+    if (s_results) {
+        char text[96];
+        if (s_count == 0) snprintf(text, sizeof text, "%s", T(K_EMPTY));
+        else if (s_nshown == 0) snprintf(text, sizeof text, "%s", T(K_NO_RESULTS));
+        else snprintf(text, sizeof text, T(K_RESULTS), s_nshown, s_count);
+        lv_label_set_text(s_results, text);
+        lv_obj_t *status = lv_obj_get_parent(s_results);
+        if (s_nshown == 0) lv_obj_add_flag(status, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_remove_flag(status, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void search_cb(lv_event_t *ev)
+{
+    snprintf(s_query, sizeof s_query, "%s", lv_textarea_get_text(lv_event_get_target(ev)));
+    filter_list();
+}
+
+static void clear_search_cb(lv_event_t *ev)
+{
+    (void)ev;
+    if (s_search) lv_textarea_set_text(s_search, "");
+}
+
+static void list_layout(lv_event_t *ev)
+{
+    (void)ev;
+    if (!s_header || !s_toolbar || !s_search) return;
+    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    lv_obj_set_flex_flow(s_header, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_width(s_toolbar, wide ? LV_SIZE_CONTENT : LV_PCT(100));
+    lv_obj_set_width(s_search_wrap, wide ? 0 : LV_PCT(100));
+    lv_obj_set_flex_grow(s_search_wrap, wide ? 1 : 0);
+}
+
+static void show_list(void)
+{
+    os_input_hide();
+    os_swipe_close_open();
+    s_list = s_search = s_header = s_toolbar = s_results = s_search_wrap = s_clear = NULL;
     lv_obj_clean(s_root);
-    s_list = NULL;
-
-    lv_obj_t *bar = flat_row(s_root);
-    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *title = lv_label_create(bar);
-    lv_label_set_text(title, T(K_NAME));
-    lv_obj_set_style_text_color(title, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-
-    lv_obj_t *btns = flat_row(bar);
-    lv_obj_set_width(btns, LV_SIZE_CONTENT);
-    /* 24, not 8. The two buttons below reach for the floor with
-     * ext_click_area, which grows all four sides — at 8 px apart their hit
-     * areas would overlap by 40 px and the one drawn last would swallow taps
-     * meant for the other. OS_CHIP_GAP is exactly twice the reach. */
-    lv_obj_set_style_pad_column(btns, OS_CHIP_GAP, LV_PART_MAIN);
-    icon_btn(btns, AETHER_SYM_SDCARD, 0x30363d, import_cb, true);
-    icon_btn(btns, LV_SYMBOL_PLUS, 0x4c8dff, new_cb, false);
-
-    if (!os_store_ready()) { caption(s_root, T(K_NOSTORE), 0xe5484d); return; }
-
-    /* Whatever the last write had to say. Shown here and not where it happened
-     * because every path out of an editor lands back on this list, and a
-     * message that appears on a screen being popped is a message nobody sees. */
-    banner(s_root);
-
-    /* No hint, deliberately: a contact book is empty because nobody has been
-     * added, and the two buttons directly above are how you add one. */
-    if (s_count == 0) { os_empty(s_root, T(K_EMPTY), NULL); return; }
     s_list_stale = false;
+
+    s_header = flat_row(s_root);
+    lv_obj_set_style_pad_column(s_header, OS_TOUCH_GAP, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_header, OS_TOUCH_GAP, LV_PART_MAIN);
+    lv_obj_set_flex_align(s_header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    s_toolbar = flat_row(s_header);
+    lv_obj_set_style_pad_column(s_toolbar, OS_TOUCH_GAP, LV_PART_MAIN);
+    lv_obj_set_flex_align(s_toolbar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *title = heading(s_toolbar, T(K_NAME));
+    lv_obj_set_flex_grow(title, 1);
+    lv_obj_set_width(title, 0);
+    lv_obj_set_style_min_width(title, 170, LV_PART_MAIN);
+    lv_obj_t *import = wide_btn(s_toolbar, T(K_IMPORT), 0x30363d, import_cb, NULL);
+    lv_obj_set_size(import, 160, 96);
+    lv_obj_set_style_pad_all(import, 12, LV_PART_MAIN);
+    icon_btn(s_toolbar, LV_SYMBOL_PLUS, 0x4c8dff, new_cb, false);
+
+    if (!os_store_ready()) { body_text(s_root, T(K_NOSTORE), 0xe5484d); return; }
+    s_search_wrap = flat_row(s_header);
+    lv_obj_set_style_pad_column(s_search_wrap, OS_TOUCH_GAP, LV_PART_MAIN);
+    s_search = lv_textarea_create(s_search_wrap);
+    lv_obj_set_width(s_search, 0);
+    lv_obj_set_flex_grow(s_search, 1);
+    lv_textarea_set_one_line(s_search, true);
+    lv_textarea_set_max_length(s_search, sizeof s_query - 1);
+    lv_textarea_set_placeholder_text(s_search, T(K_SEARCH));
+    lv_textarea_set_text(s_search, s_query);
+    lv_obj_set_height(s_search, 96);
+    lv_obj_set_style_pad_ver(s_search, 28, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(s_search, 20, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_search, 14, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_search, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_search, &aether_font_26, LV_PART_MAIN);
+    lv_obj_add_event_cb(s_search, search_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    os_input_bind(s_search);
+    s_clear = wide_btn(s_search_wrap, T(K_CLEAR_SEARCH), 0x30363d, clear_search_cb, NULL);
+    lv_obj_set_size(s_clear, 144, 96);
+    lv_obj_set_style_pad_all(s_clear, 12, LV_PART_MAIN);
+    list_layout(NULL);
+    banner(s_root);
+    lv_obj_t *status = flat_row(s_root);
+    lv_obj_set_flex_align(status, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    s_results = secondary_text(status, "");
+    lv_obj_set_width(s_results, 0);
+    lv_obj_set_flex_grow(s_results, 1);
     s_list = os_list_create(s_root);
-    os_list_set(s_list, s_count, build_row, NULL);
+    filter_list();
 }
 
 /* --- app ------------------------------------------------------------------ */
@@ -1258,6 +1377,7 @@ static void on_create(lv_obj_t *root)
      * contents were read again anyway. */
     if (!s_book) s_book = big_alloc(sizeof(vcard_t) * MAX_CONTACTS);
     if (!s_loaded) book_load();
+    lv_obj_add_event_cb(root, list_layout, LV_EVENT_SIZE_CHANGED, NULL);
     show_list();
 }
 
@@ -1280,7 +1400,7 @@ static void on_destroy(void)
     /* The book itself is kept: it is the app's data, not the screen's, and
      * re-reading a 300 KB file on every open to rebuild what we already have
      * is work for nothing. */
-    s_root = s_list = NULL;
+    s_root = s_list = s_search = s_header = s_toolbar = s_results = s_search_wrap = s_clear = NULL;
     s_open = -1;
 }
 
