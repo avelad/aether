@@ -39,6 +39,48 @@ The shell already gates the app on Remote ID being enabled. Counters come from
 the aircraft table, and the empty state explains reception limits without
 claiming the airspace is empty. All widgets use actual LVGL capabilities.
 
+## Maps usability M1–M8 (implemented)
+
+Map controls have fixed 96px effective targets with 112px spacing. Portrait
+keeps zoom at the top and layers/location at opposite bottom corners; landscape
+uses a top row. Selection never moves controls. Prefetch is only offered when
+tile downloading is online. Hints are bounded clear of those targets.
+
+The opaque selection card is a bottom card in portrait and a 376px side panel
+in landscape, with a wrapping 32px identity, 26px primary data, 20px metadata,
+an 88px close button and a 96px detail action. Overflow scrolls. A new selection
+hidden by its card moves the camera once; received coordinates never change.
+
+Aircraft use heading-oriented triangles (no heading stub for unknown direction);
+nodes use green/amber circles. Both selected types have a halo and contrasted
+labels. Hit storage covers all 300 nodes, not just 24. Taps within a 44px radius
+that include multiple entities offer a scrollable identity picker.
+
+Layers have an explicit 96px close action, 96px whole-row toggles, position
+counts and an explanation that only visualization changes. They do not operate
+radios. The opening control remains usable to close the panel again.
+
+Location-off uses a bounded 560px dialog with an input-blocking scrim and 96px
+actions. The location target stays visible while waiting for a fix; the separate
+chip explains the wait even when tiles are missing. Touch does not require the
+optional keyboard. Waiting for coverage appears only in that chip, never again
+in the tile hint, including after tapping Location.
+
+Maps and Meshtastic load nodes with the same 30-day policy: ordinary expired
+nodes are omitted; favorites remain. Saved coordinates and last contact are
+identified separately, without inventing a position timestamp. The map card
+shows unknown Remote ID height/speed and absent node RSSI as missing, not zero.
+
+Node detail scrolls and reflows into metadata/actions in landscape. Field values
+wrap within bounded columns; Message and Favorite are 96px. Details opened from
+Maps expose a one-shot "Back to map" action and the shell Back uses the same
+route. Both restore camera, user-selected zoom (even uncached), selection and
+layer visibility. Normal detail navigation remains unchanged.
+
+The database capacity is 300. Its SD text budget covers full names and public
+keys for every slot; temporary buffers are allocated only for load/save. Node
+list indexes are 16-bit so entries beyond 255 can be searched and sorted.
+
 APP-PATTERN says how an app is *built*. This says how big things have to be,
 and why — the numbers a layout has to hit before anyone can use it with a
 thumb.
@@ -63,10 +105,11 @@ ownership: which of these things an app should not be building at all.
 > sites. In particular, Settings' PIN prompt now gets its scrim and Latin-1 font
 > from `os_modal`; the accented-glyph failure recorded in §12 is closed.
 >
-> The simulator still has real work to report: the current TFT run of
-> `--audit-touch` reports 46 controls under the 88 px floor in three shapes, and
-> `--smoke` finds a Meshtastic detail view with 4,791 px below a non-scrollable
-> fold. `--audit-fonts` passes with `0 bad`. These are current findings, not
+> The simulator still has real work to report: the latest isolated TFT run of
+> `--audit-touch` reports 42 controls under the 88 px floor in three shapes,
+> with no Maps control under the floor. Existing Calculator/Settings findings
+> remain outside this pass. The former Meshtastic non-scrollable detail is now
+> scrollable and responsive. `--audit-fonts` passes with `0 bad`. These are findings, not
 > reasons to roll back the built shell.
 
 ---
@@ -692,9 +735,9 @@ document; do not read an older intermediate count as a current audit result.
 > Stopwatch each with **153 px** of content below an unscrollable fold. Turning
 > it into a rail spends width instead and three of the four went away.
 >
-> **The current remaining failure is app work, not shell work:** the simulator's
-> current `--smoke` run finds Meshtastic's node-detail view with 4,791 px below
-> a non-scrollable fold. It is named here rather than left in a log.
+> **The former app failure is addressed:** Meshtastic's node detail is now
+> scrollable with bounded fields and a landscape metadata/actions layout. The
+> earlier 4,791px non-scrollable-fold measurement is historical, not current.
 
 
 1. **The shell** (§4) — bottom bar, rail, status bar. Everything else measures

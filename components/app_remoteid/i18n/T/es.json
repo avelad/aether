@@ -64,6 +64,7 @@
   "T_OP_LON": "Longitud del operador",
   "T_OP_TIME": "Hora del mensaje",
   "T_POSITION_COUNT": "Con posición",
+  "T_RETURN_MAP": "Volver al mapa",
   "T_SEEN": "Visto por última vez",
   "T_SIGNAL": "Señal",
   "T_SPEED_H": "Vel. horizontal",

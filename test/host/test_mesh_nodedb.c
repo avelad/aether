@@ -396,6 +396,26 @@ static void test_pkc_persists(void)
 
 int main(void)
 {
+    /* Full-capacity persistence, with the largest names and public keys, not
+     * just 300 tiny entries. Uses the same budget as the production SD store. */
+    CHECK(MESH_NODES_MAX == 300, "requested node capacity");
+    mesh_nodedb_clear();
+    for (uint32_t i = 1; i <= MESH_NODES_MAX; i++) {
+        mesh_node_t *n = mesh_nodedb_heard(i, UINT32_MAX - i, -32768, 0, 7);
+        CHECK(n != NULL, "all 300 nodes fit");
+        if (!n) continue;
+        memset(n->long_name, 'N', sizeof n->long_name - 1);
+        n->long_name[sizeof n->long_name - 1] = 0;
+        n->has_pos = true; n->lat = -900000000; n->lon = -1800000000;
+        n->has_battery = true; n->battery_pct = 100;
+        n->has_pkc = true; memset(n->pkc_public, 0xff, sizeof n->pkc_public);
+        mesh_nodedb_set_favourite(i, true);
+    }
+    static char full[MESH_NODEDB_TEXT_MAX];
+    CHECK(mesh_nodedb_format(full, sizeof full) > 0, "full database serializes");
+    int bad_full = 0;
+    CHECK(mesh_nodedb_parse(full, &bad_full) == 300 && !bad_full, "all 300 reload");
+    CHECK(mesh_nodedb_find(300) && mesh_nodedb_find(300)->has_pkc, "last key survives");
     printf("mesh_nodedb: who is out there\n");
     test_hearing();
     test_pkc_keys();

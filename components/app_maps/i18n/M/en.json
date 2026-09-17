@@ -1,11 +1,16 @@
 {
   "M_ATTRIB": "© OpenStreetMap contributors",
+  "M_CACHED": "Saved position",
+  "M_CHOOSE": "Choose item",
+  "M_CLOSE_LAYERS": "Close layers",
+  "M_DECLARED_HEIGHT": "Declared height",
   "M_DETAIL": "Detail",
   "M_FETCHING": "Downloading",
   "M_GPS_OFF_BODY": "The map works the same, but it cannot centre on you or mark where you are.",
   "M_GPS_OFF_TITLE": "Location is switched off",
   "M_GPS_ON_BTN": "Switch location on",
   "M_LAYERS": "Layers",
+  "M_LAYER_NOTE": "Layers only change what is shown.",
   "M_LYR_AIR": "Aircraft",
   "M_LYR_MESH": "Mesh nodes",
   "M_NAME": "Maps",
@@ -18,5 +23,11 @@
   "M_NOTILES": "No tiles on the card",
   "M_NOT_NOW": "Not now",
   "M_OPERATOR": "operator",
-  "M_TRACK_FMT": "Track: %d points"
+  "M_RETURN_MAP": "Back to map",
+  "M_SEEN_AGE": "Last heard: %s ago",
+  "M_SEEN_UNKNOWN": "Last contact unknown",
+  "M_TRACK_FMT": "Track: %d points",
+  "M_VIEW_AIR": "View aircraft",
+  "M_VIEW_NODE": "View node",
+  "M_WITH_POSITION": "%u with position"
 }

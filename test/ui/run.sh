@@ -129,6 +129,21 @@ lock_rc=$?
 echo "$lock_log" | grep -E '^  |^lock:'
 [ "$lock_rc" -eq 0 ] || fail=$((fail+1))
 
+echo
+echo "maps, 300 nodes and cross-app return:"
+MAP_OUT=$(mktemp -d /tmp/aether-ui-maps.XXXXXX)
+mkdir -p "$MAP_OUT/sim/store" "$MAP_OUT/sdcard/Meshtastic"
+cp "$ROOT/test/ui/maps-nvs.txt" "$MAP_OUT/sim_nvs.txt"
+if [ -d "$ROOT/sim/sdcard/maps" ]; then
+  cp -R "$ROOT/sim/sdcard/maps" "$MAP_OUT/sdcard/"
+fi
+maps_log=$(cd "$MAP_OUT" && AETHER_SIM_SD="$MAP_OUT/sdcard" \
+  AETHER_SCAN_FEED=/nonexistent-maps-test run_sim "$SIM" --test-maps)
+maps_rc=$?
+echo "$maps_log" | grep -E '^  |^maps:'
+[ "$maps_rc" -eq 0 ] || fail=$((fail+1))
+case "$MAP_OUT" in /tmp/aether-ui-maps.*) rm -rf -- "$MAP_OUT";; esac
+
 # The story is one run, one device, the sequence a person performs. Every
 # scenario above is a slice; this is the only check that fails when the SEAMS
 # between them are wrong.

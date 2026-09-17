@@ -425,7 +425,7 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
 #include "os_store.h"
 
 /* Big enough for MESH_NODES_MAX lines at their longest. */
-#define NODEDB_TEXT_MAX (MESH_NODES_MAX * 100)
+#define NODEDB_TEXT_MAX MESH_NODEDB_TEXT_MAX
 
 bool mesh_nodedb_load(uint32_t now_s)
 {
@@ -435,12 +435,16 @@ bool mesh_nodedb_load(uint32_t now_s)
     FILE *f = fopen(MESH_NODEDB_PATH, "r");
     if (f == NULL) return false;                 /* no file yet is not an error */
 
-    static char text[NODEDB_TEXT_MAX];
-    const size_t n = fread(text, 1, sizeof text - 1, f);
+    /* Short-lived large allocations can use PSRAM on the device, rather than
+     * reserving two full-database buffers in internal BSS permanently. */
+    char *text = malloc(NODEDB_TEXT_MAX);
+    if (!text) { fclose(f); return false; }
+    const size_t n = fread(text, 1, NODEDB_TEXT_MAX - 1, f);
     fclose(f);
     text[n] = '\0';
 
     mesh_nodedb_parse(text, NULL);
+    free(text);
 
     /* Cleaned on the way in, which is the natural moment: the file is the only
      * place a month-old node survives a reboot. Skipped when the clock is not
@@ -462,17 +466,19 @@ bool mesh_nodedb_save(void)
      * there after a reboot. */
     if (!os_storage_ensure_parent(MESH_NODEDB_PATH)) return false;
 
-    static char text[NODEDB_TEXT_MAX];
-    const size_t n = mesh_nodedb_format(text, sizeof text);
-    if (n == 0) return false;
+    char *text = malloc(NODEDB_TEXT_MAX);
+    if (!text) return false;
+    const size_t n = mesh_nodedb_format(text, NODEDB_TEXT_MAX);
+    if (n == 0) { free(text); return false; }
 
     /* Write and rename, never in place. The node list is rewritten often and a
      * power cut during a rewrite would otherwise take the whole file -- the
      * same rule os_store_write follows on the internal partition (§7). */
     const char *tmp = MESH_NODEDB_PATH ".tmp";
     FILE *f = fopen(tmp, "w");
-    if (f == NULL) return false;
+    if (f == NULL) { free(text); return false; }
     const size_t w = fwrite(text, 1, n, f);
+    free(text);
     const bool ok = (fclose(f) == 0) && (w == n);
     if (!ok) { remove(tmp); return false; }
 

@@ -64,6 +64,7 @@
   "T_OP_LON": "Operator longitude",
   "T_OP_TIME": "Message time",
   "T_POSITION_COUNT": "With position",
+  "T_RETURN_MAP": "Back to map",
   "T_SEEN": "Last seen",
   "T_SIGNAL": "Signal",
   "T_SPEED_H": "Horizontal speed",

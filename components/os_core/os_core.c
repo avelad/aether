@@ -42,6 +42,7 @@ static lv_obj_t *s_unread_dot;
 typedef struct {
     lv_obj_t *root;
     void (*on_destroy)(void);
+    bool (*on_back)(void);
 } view_entry_t;
 
 static view_entry_t s_stack[OS_MAX_VIEWS];
@@ -132,6 +133,7 @@ static void clear_stack(void)
         if (s_stack[i].root != NULL) lv_obj_delete(s_stack[i].root);
         s_stack[i].root = NULL;
         s_stack[i].on_destroy = NULL;
+        s_stack[i].on_back = NULL;
     }
     s_depth = 0;
 }
@@ -256,6 +258,7 @@ void os_view_push(const os_view_t *view)
     lv_obj_t *root = make_view_root(true);
     s_stack[s_depth].root = root;
     s_stack[s_depth].on_destroy = view->on_destroy;
+    s_stack[s_depth].on_back = view->on_back;
     s_depth++;
     update_navbar();
     if (view->on_create != NULL) view->on_create(root);
@@ -271,10 +274,14 @@ void os_view_pop(void)
         return;
     }
     int top = s_depth - 1;
+    /* The callback may switch apps and destroy this stack. Do not touch the
+     * old view after a handled return. */
+    if (s_stack[top].on_back && s_stack[top].on_back()) return;
     if (s_stack[top].on_destroy != NULL) s_stack[top].on_destroy();
     if (s_stack[top].root != NULL) lv_obj_delete(s_stack[top].root);
     s_stack[top].root = NULL;
     s_stack[top].on_destroy = NULL;
+    s_stack[top].on_back = NULL;
     s_depth = top;
     update_navbar();
     /* Back at the app's own root, which was never rebuilt — tell it, so a list

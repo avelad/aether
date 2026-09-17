@@ -142,6 +142,7 @@ void os_core_set_tracker_notifier(void (*fn)(const uint8_t addr[6]));
 typedef struct os_view {
     void (*on_create)(lv_obj_t *root); /* build the detail UI under `root`   */
     void (*on_destroy)(void);          /* optional cleanup                   */
+    bool (*on_back)(void);             /* optional cross-app return; true handled */
 } os_view_t;
 
 void os_view_push(const os_view_t *view);

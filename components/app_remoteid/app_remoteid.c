@@ -66,6 +66,9 @@ static lv_obj_t   *s_position;
 static lv_timer_t *s_tick;
 static bool        s_was_wide;
 static char        s_detail_id[ODID_ID_SIZE + 1];
+static bool s_map_origin;
+static bool detail_back(void) { return s_map_origin && app_maps_return(); }
+static void return_map_cb(lv_event_t *e) { (void)e; detail_back(); }
 
 /* One row per aircraft, reconciled rather than rebuilt — the same rule app_ble
  * had to learn: destroying rows under a finger loses both the tap and the
@@ -236,6 +239,13 @@ static void detail_build(lv_obj_t *root)
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 4, LV_PART_MAIN);
+    if (s_map_origin && app_maps_has_return()) {
+        lv_obj_t *back = lv_button_create(root);
+        lv_obj_set_size(back, LV_PCT(100), OS_ROW_MIN);
+        lv_obj_add_event_cb(back, return_map_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *label = lv_label_create(back);
+        lv_label_set_text(label, T(T_RETURN_MAP)); lv_obj_center(label);
+    }
 
     const rid_table_t *t = svc_scan_aircraft();
     const rid_aircraft_t *a = NULL;
@@ -483,6 +493,7 @@ static void detail_destroy(void)
 static void row_clicked(lv_event_t *ev)
 {
     const char *id = lv_event_get_user_data(ev);
+    s_map_origin = false;
     snprintf(s_detail_id, sizeof s_detail_id, "%s", id);
     os_haptic_tick();
     os_view_t v = {                    .on_create = detail_create,
@@ -828,8 +839,9 @@ static void show_detail(const char *key)
     /* It can refuse: the app is gated on the Remote ID toggle. Pushing the
      * detail anyway would stack it on whatever app is still in front. */
     if (strcmp(os_app_current(), "remoteid") != 0) return;
+    s_map_origin = true;
     os_view_t v = {                    .on_create = detail_create,
-                    .on_destroy = detail_destroy };
+                    .on_destroy = detail_destroy, .on_back = detail_back };
     os_view_push(&v);
 }
 

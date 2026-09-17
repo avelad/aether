@@ -26,11 +26,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #include "aether_icons.h"
 #include "board.h"
 #include "draw/lv_image_decoder_private.h"   /* dsc.decoded — the pixels we want */
 #include "maptile.h"
+#include "esp_attr.h"       /* EXT_RAM_BSS_ATTR: keep big caches out of internal RAM */
 #include "esp_heap_caps.h"
 #include "os_core.h"
 #include "os_haptic.h"
@@ -202,7 +204,7 @@ static bool png_decode_rgb565(const uint8_t *raw, size_t len, uint8_t **out,
 #define MISS_SLOTS 512
 
 typedef struct { int32_t z, x, y; uint32_t epoch; } miss_t;
-static miss_t   s_miss[MISS_SLOTS];
+EXT_RAM_BSS_ATTR static miss_t   s_miss[MISS_SLOTS];
 static uint32_t s_miss_epoch = 1;
 
 static uint32_t miss_slot(int z, int x, int y)
@@ -343,6 +345,7 @@ static char       s_focus_id[ODID_ID_SIZE + 1];   /* the aircraft the card is ab
 static lv_obj_t  *s_prefetch; /* moves with the card, like s_locate */
 static lv_obj_t  *s_card, *s_card_title, *s_card_sub, *s_card_trk, *s_card_rssi;
 static lv_obj_t  *s_locate;   /* kept, so the card can be got out from under it */
+static lv_obj_t *s_plus, *s_minus, *s_layer_btn, *s_gps_scrim, *s_card_close;
 static lv_obj_t  *s_card_go;  /* card -> the aircraft's full Remote ID detail   */
 static int32_t    s_card_off; /* card's offset from the bottom, clear of the credit */
 static void (*s_detail_handler)(const char *key);
@@ -351,7 +354,7 @@ static void (*s_detail_handler)(const char *key);
  * the draw callback because that is the only place the projection has already
  * been done; hit-testing by re-projecting would be a second implementation of
  * the same arithmetic, free to drift from the one that put the dot there. */
-#define HIT_MAX 24
+#define HIT_MAX RID_MAX
 typedef struct { int32_t x, y; char key[ODID_ID_SIZE + 1]; } air_hit_t;
 /* The same idea for mesh nodes, keyed on the node number rather than a string:
  * the number IS the identity on a mesh, and it is what the app's detail view
@@ -360,7 +363,7 @@ typedef struct { int32_t x, y; char key[ODID_ID_SIZE + 1]; } air_hit_t;
 typedef struct { int32_t x, y; uint32_t num; } node_hit_t;
 static air_hit_t s_hit[HIT_MAX];
 static size_t    s_hit_n;
-static node_hit_t s_nhit[HIT_MAX];
+EXT_RAM_BSS_ATTR static node_hit_t s_nhit[MESH_NODES_MAX];
 static size_t     s_nhit_n;
 /* Which mesh node the card is about, 0 for none. Never set at the same time as
  * s_focus_id: one card, one subject. */
@@ -373,6 +376,26 @@ static lv_obj_t  *s_gpschip;
 static lv_obj_t  *s_gpssheet;
 static lv_obj_t  *s_zlabel;
 static lv_timer_t *s_timer;
+static lv_obj_t *s_choice;
+static lv_obj_t *s_layer_air_count, *s_layer_mesh_count;
+static bool s_reveal_pending;
+EXT_RAM_BSS_ATTR static struct { uint32_t node; char id[ODID_ID_SIZE + 1]; } s_choices[MESH_NODES_MAX + HIT_MAX];
+static struct {
+    bool valid, restoring;
+    double lat, lon;
+    int zoom;
+    uint32_t node;
+    char id[ODID_ID_SIZE + 1];
+} s_return;
+
+bool app_maps_has_return(void) { return s_return.valid; }
+bool app_maps_return(void)
+{
+    if (!s_return.valid || !board_sd_mounted()) return false;
+    s_return.restoring = true;
+    os_app_open("maps");
+    return strcmp(os_app_current(), "maps") == 0;
+}
 
 static lv_obj_t      *s_pool[POOL_MAX];
 static lv_image_dsc_t s_dsc[POOL_MAX];
@@ -523,6 +546,10 @@ static void check_tiles_present(void)
 static void detail_cb(lv_event_t *e)
 {
     (void)e;
+    s_return.valid = true;
+    s_return.lat = s_lat; s_return.lon = s_lon; s_return.zoom = s_zoom;
+    s_return.node = s_focus_node;
+    snprintf(s_return.id, sizeof s_return.id, "%s", s_focus_id);
     if (s_focus_node != 0) {
         if (s_mesh_handler) s_mesh_handler(s_focus_node);
         return;
@@ -538,24 +565,6 @@ void app_maps_set_detail_handler(void (*fn)(const char *key)) { s_detail_handler
 void app_maps_set_mesh_handler(void (*fn)(uint32_t num)) { s_mesh_handler = fn; }
 
 static void card_update(void);
-
-/* Get the locate button out from under the card rather than letting it sit on
- * top: on top it covered the signal reading, and a control that hides the thing
- * it is next to is worse than one that has moved. The card's height is not
- * fixed -- the lines differ between an aircraft and a node, and between a node
- * with a hop count and one without -- so ask for it after layout. */
-static void card_shift_locate(void)
-{
-    if (!s_locate) return;
-    lv_obj_update_layout(s_card);
-    int32_t h = lv_obj_get_height(s_card);
-    lv_obj_align(s_locate, LV_ALIGN_BOTTOM_RIGHT, -10, -(h + s_card_off + 12));
-    /* The prefetch button moves too. It used to stay put and sit ON the card,
-     * covering the right-hand column -- "-71 dBm" read as "-71 dP". Same 52 px
-     * apart as when there is no card. */
-    if (s_prefetch)
-        lv_obj_align(s_prefetch, LV_ALIGN_BOTTOM_RIGHT, -10, -(h + s_card_off + 12 + 52));
-}
 
 /* Nothing is selected any more. Both focuses, always: leaving one set would put
  * the card straight back up on the next frame. */
@@ -587,8 +596,6 @@ static bool card_covers(const lv_point_t *p)
 static void card_hide(void)
 {
     lv_obj_add_flag(s_card, LV_OBJ_FLAG_HIDDEN);
-    if (s_locate)   lv_obj_align(s_locate, LV_ALIGN_BOTTOM_RIGHT, -10, -40);
-    if (s_prefetch) lv_obj_align(s_prefetch, LV_ALIGN_BOTTOM_RIGHT, -10, -92);
 }
 
 /* The card, about a mesh node. Deliberately the SAME card as the aircraft's:
@@ -621,29 +628,46 @@ static void card_update_node(void)
         snprintf(buf + k, sizeof buf - (size_t)k, " · %u%%", nd->battery_pct);
     lv_label_set_text(s_card_sub, buf);
 
-    /* -1 is "the sender told us nothing", which is not the same as 0 hops. */
-    if (nd->hops < 0)       lv_label_set_text(s_card_trk, "");
-    else if (nd->hops == 0) lv_label_set_text(s_card_trk, T(M_NODE_DIRECT));
-    else if (nd->hops == 1) lv_label_set_text(s_card_trk, T(M_NODE_HOP1));
-    else {
-        snprintf(buf, sizeof buf, T(M_NODE_HOPS), (int)nd->hops);
-        lv_label_set_text(s_card_trk, buf);
+    /* Contact age is available; the protocol has no position-age field here. */
+    uint32_t now = (uint32_t)time(NULL);
+    if (nd->last_heard_s && now >= nd->last_heard_s) {
+        unsigned age = now-nd->last_heard_s;
+        char duration[24];
+        if (age < 3600) snprintf(duration, sizeof duration, "%u min", age/60);
+        else if (age < 86400) snprintf(duration, sizeof duration, "%u h", age/3600);
+        else snprintf(duration, sizeof duration, "%u d", age/86400);
+        snprintf(buf, sizeof buf, T(M_SEEN_AGE), duration);
     }
+    else snprintf(buf, sizeof buf, "%s", T(M_SEEN_UNKNOWN));
+    lv_label_set_text(s_card_trk, buf);
+    lv_obj_set_style_text_color(s_card_trk, lv_color_hex(nd->last_heard_s && now >= nd->last_heard_s && now-nd->last_heard_s > 86400 ? 0xf0b429 : 0xaab6c4), 0);
+    lv_label_set_text(lv_obj_get_child(s_card_go, 0), T(M_VIEW_NODE));
 
     /* Only a reading somebody actually took. A node read back from the card
      * file with no RSSI would otherwise claim a confident 0 dBm. */
     if (nd->rssi_dbm != 0) {
-        snprintf(buf, sizeof buf, "%d dBm", (int)nd->rssi_dbm);
+        snprintf(buf, sizeof buf, "%d dBm · %s", (int)nd->rssi_dbm, T(M_CACHED));
         lv_label_set_text(s_card_rssi, buf);
     } else {
-        lv_label_set_text(s_card_rssi, "");
+        lv_label_set_text(s_card_rssi, T(M_CACHED));
     }
-    card_shift_locate();
+    char hops[32] = "";
+    if (nd->hops == 0) snprintf(hops, sizeof hops, "%s", T(M_NODE_DIRECT));
+    else if (nd->hops == 1) snprintf(hops, sizeof hops, "%s", T(M_NODE_HOP1));
+    else if (nd->hops > 1) snprintf(hops, sizeof hops, T(M_NODE_HOPS), (int)nd->hops);
+    if (hops[0]) {
+        snprintf(buf, sizeof buf, "%s · %s", lv_label_get_text(s_card_rssi), hops);
+        lv_label_set_text(s_card_rssi, buf);
+    }
 }
 
 static void card_update(void)
 {
     if (!s_card) return;
+    if ((s_layers && !lv_obj_has_flag(s_layers, LV_OBJ_FLAG_HIDDEN)) ||
+        (s_gps_scrim && !lv_obj_has_flag(s_gps_scrim, LV_OBJ_FLAG_HIDDEN)) || s_choice) {
+        card_hide(); return;
+    }
     if (s_focus_node != 0) { card_update_node(); return; }
     const rid_table_t *t = svc_scan_aircraft();
     const rid_aircraft_t *a = NULL;
@@ -667,11 +691,19 @@ static void card_update(void)
     char key[ODID_ID_SIZE + 1];
     rid_key(a, key, sizeof key);
     lv_label_set_text(s_card_title, key);
+    lv_obj_set_style_text_color(s_card_trk, lv_color_hex(0xaab6c4), 0);
+    lv_label_set_text(lv_obj_get_child(s_card_go, 0), T(M_VIEW_AIR));
 
     char buf[96];
     if (rid_has_position(a)) {
-        snprintf(buf, sizeof buf, "%.0f m · %.1f m/s",
-                 (double)a->odid.Location.Height, (double)a->odid.Location.SpeedHorizontal);
+        char height[24], speed[24];
+        double h = a->odid.Location.Height, v = a->odid.Location.SpeedHorizontal;
+        if (isfinite(h) && h > INV_ALT && h <= MAX_ALT) snprintf(height, sizeof height, "%.0f m", h);
+        else snprintf(height, sizeof height, "— m");
+        if (isfinite(v) && v >= MIN_SPEED_H && v <= MAX_SPEED_H) snprintf(speed, sizeof speed, "%.1f m/s", v);
+        else snprintf(speed, sizeof speed, "— m/s");
+        snprintf(buf, sizeof buf, "%s · %s", height, speed);
+        if (os_i18n_lang() != OS_LANG_EN) for (char *p = buf; *p; p++) if (*p == '.') *p = ',';
     } else {
         snprintf(buf, sizeof buf, "%s", odid_tech_name((odid_tech_t)a->tech));
     }
@@ -680,10 +712,9 @@ static void card_update(void)
     snprintf(buf, sizeof buf, T(M_TRACK_FMT), (int)a->track_len);
     lv_label_set_text(s_card_trk, buf);
 
-    snprintf(buf, sizeof buf, "%d dBm", a->rssi);
+    snprintf(buf, sizeof buf, "%s · %d dBm", T(M_DECLARED_HEIGHT), a->rssi);
     lv_label_set_text(s_card_rssi, buf);
 
-    card_shift_locate();
 }
 
 /* Mesh nodes. The same projection as the tiles and the aircraft, because a
@@ -745,7 +776,26 @@ static void draw_mesh(lv_event_t *ev)
         const lv_area_t dot = {px - r, py - r, px + r, py + r};
         lv_draw_rect(layer, &d, &dot);
 
-        if (s_nhit_n < HIT_MAX) {
+        if (nd->num == s_focus_node) {
+            d.bg_opa = LV_OPA_TRANSP;
+            d.border_color = lv_color_white(); d.border_width = 3;
+            lv_area_t halo = {px-r-8, py-r-8, px+r+8, py+r+8};
+            lv_draw_rect(layer, &d, &halo);
+            char name[MESH_LONG_NAME_MAX + 8];
+            lv_draw_label_dsc_t label; lv_draw_label_dsc_init(&label);
+            label.font = &aether_font_20; label.color = lv_color_white();
+            label.text = mesh_nodedb_name(nd, name, sizeof name);
+            label.text_local = 1; /* LVGL draw tasks must own this stack text. */
+            lv_point_t size; lv_text_get_size(&size, label.text, label.font, 0, 0, vw-24, LV_TEXT_FLAG_NONE);
+            int32_t left = px+18;
+            if (left+size.x+8 > a.x2-4) left = px-18-size.x-8;
+            if (left < a.x1+4) left = a.x1+4;
+            lv_area_t plate = {left, py-size.y/2-4, left+8+size.x, py+size.y/2+4};
+            d.bg_opa = LV_OPA_COVER; d.bg_color = lv_color_hex(0x161b22); d.border_width = 0; d.radius = 4;
+            lv_draw_rect(layer, &d, &plate);
+            plate.x1 += 4; lv_draw_label(layer, &label, &plate);
+        }
+        if (s_nhit_n < MESH_NODES_MAX) {
             s_nhit[s_nhit_n].x = px;
             s_nhit[s_nhit_n].y = py;
             s_nhit[s_nhit_n].num = nd->num;
@@ -826,8 +876,16 @@ static void draw_aircraft(lv_event_t *ev)
         d.border_color = lv_color_hex(0xffffff);
         d.border_width = s_zoom <= 3 ? 1 : s_zoom <= 7 ? 2 : 3;
         d.border_opa   = LV_OPA_COVER;
-        lv_area_t m = { px - r, py - r, px + r, py + r };
-        lv_draw_rect(layer, &d, &m);
+        lv_draw_triangle_dsc_t triangle;
+        lv_draw_triangle_dsc_init(&triangle);
+        triangle.color = d.bg_color; triangle.opa = LV_OPA_COVER;
+        double heading = ac->odid.Location.Direction >= 0 && ac->odid.Location.Direction <= 360.0f ? ac->odid.Location.Direction : 0;
+        for (int k = 0; k < 3; k++) {
+            double angle = (heading - 90 + k * 120) * M_PI / 180.0;
+            triangle.p[k].x = px + cos(angle) * (r + 5);
+            triangle.p[k].y = py + sin(angle) * (r + 5);
+        }
+        lv_draw_triangle(layer, &triangle);
 
         /* A ring round the one the card is about. With a single aircraft it is
          * redundant; with several it is the whole point of being able to tap
@@ -854,7 +912,7 @@ static void draw_aircraft(lv_event_t *ev)
          * Hidden below z8. At world scale a 26 px line spans several thousand
          * kilometres and reads as a track rather than a heading — which is
          * exactly how it looked at z1. */
-        if (s_zoom >= 8 && ac->odid.Location.Direction <= 360.0f) {
+        if (s_zoom >= 8 && ac->odid.Location.Direction >= 0 && ac->odid.Location.Direction <= 360.0f) {
             double rad = (ac->odid.Location.Direction - 90.0) * M_PI / 180.0;
             lv_draw_line_dsc_t h;
             lv_draw_line_dsc_init(&h);
@@ -867,9 +925,8 @@ static void draw_aircraft(lv_event_t *ev)
             lv_draw_line(layer, &h);
         }
 
-        /* The operator, when the aircraft declared one, and the point it left
-         * the ground. Both are in the mockup and both are in the messages; a
-         * track without its origin is half the picture. */
+        /* Declared operator position and the first retained track point.
+         * The latter is not necessarily a takeoff position. */
         if (ac->odid.SystemValid && s_zoom >= 6) {
             double ox = (lon_to_tilex(ac->odid.System.OperatorLongitude, s_zoom) - cx) * ppt + vw / 2.0;
             double oy = (lat_to_tiley(ac->odid.System.OperatorLatitude,  s_zoom) - cy) * ppt + vh / 2.0;
@@ -922,20 +979,64 @@ static void draw_aircraft(lv_event_t *ev)
             lv_draw_label_dsc_t lab;
             lv_draw_label_dsc_init(&lab);
             lab.text  = ac->uas_id;
-            lab.font  = &aether_font_16;
+            lab.font  = &aether_font_20;
             lab.color = lv_color_hex(0xffffff);
             /* Flip to the left of the marker rather than run off the edge. */
-            int32_t tw = (int32_t)strlen(ac->uas_id) * 9 + 8;
+            lv_point_t size;
+            lv_text_get_size(&size, lab.text, lab.font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            int32_t tw = size.x + 8;
             int32_t lx = px + r + 6;
             if (lx + tw > a.x2 - 4) lx = px - r - 6 - tw;
             if (lx < a.x1 + 4) lx = a.x1 + 4;
-            lv_area_t la = { lx, py - 10, lx + tw, py + 10 };
+            lv_area_t la = { lx, py - 16, lx + tw, py + 16 };
+            d.bg_color = lv_color_hex(0x161b22); d.radius = 4; d.border_width = 0;
+            lv_draw_rect(layer, &d, &la); la.x1 += 4;
             lv_draw_label(layer, &lab, &la);
         }
     }
 }
 
 static void draw(void);
+/* Move the CAMERA once, never the received coordinate, when a new selection
+ * would be hidden by its own card. Manual panning is not continuously corrected. */
+static void reveal_selection(void)
+{
+    if (!s_reveal_pending) return;
+    s_reveal_pending = false;
+    if (!s_card || lv_obj_has_flag(s_card, LV_OBJ_FLAG_HIDDEN)) return;
+    double lat = 0, lon = 0;
+    if (s_focus_node) {
+        const mesh_node_t *node = mesh_nodedb_find(s_focus_node);
+        if (!node || !node->has_pos) return;
+        lat = node->lat / 1e7; lon = node->lon / 1e7;
+    } else {
+        const rid_table_t *table = svc_scan_aircraft();
+        bool found = false;
+        for (size_t i = 0; i < table->n; i++) {
+            char key[ODID_ID_SIZE + 1]; rid_key(&table->e[i], key, sizeof key);
+            if (!strcmp(key, s_focus_id) && rid_has_position(&table->e[i])) {
+                lat = table->e[i].odid.Location.Latitude;
+                lon = table->e[i].odid.Location.Longitude; found = true; break;
+            }
+        }
+        if (!found) return;
+    }
+    lv_obj_update_layout(s_stage);
+    lv_area_t stage, card; lv_obj_get_coords(s_stage, &stage); lv_obj_get_coords(s_card, &card);
+    double ppt = tile_screen_px();
+    double cx = lon_to_tilex(s_lon, s_zoom), cy = lat_to_tiley(s_lat, s_zoom);
+    double x = stage.x1 + (lon_to_tilex(lon, s_zoom)-cx)*ppt + lv_area_get_width(&stage)/2.0;
+    double y = stage.y1 + (lat_to_tiley(lat, s_zoom)-cy)*ppt + lv_area_get_height(&stage)/2.0;
+    if (x < card.x1-40 || x > card.x2+40 || y < card.y1-40 || y > card.y2+40) return;
+    double dx = 0, dy = 0;
+    if (lv_area_get_width(&stage) > lv_area_get_height(&stage)) dx = card.x2+64-x;
+    else dy = card.y1-52-y;
+    s_lon -= dx*360.0/((1 << s_zoom)*ppt);
+    double target_y = cy-dy/ppt;
+    s_lat = atan(sinh(M_PI-2*M_PI*target_y/(1 << s_zoom)))*180/M_PI;
+    s_followed = true;
+    draw();
+}
 
 /* Centre the map on a point, for another app to hand over to. Applied on the
  * next create when Maps is not up, which is the normal case: the caller opens
@@ -945,6 +1046,8 @@ static double s_focus_lat, s_focus_lon;
 
 void app_maps_focus(double lat, double lon, const char *uas_id)
 {
+    s_reveal_pending = true;
+    s_focus_node = 0;
     snprintf(s_focus_id, sizeof s_focus_id, "%s", uas_id ? uas_id : "");
     s_focus_lat = lat;
     s_focus_lon = lon;
@@ -1053,17 +1156,14 @@ static void draw(void)
     /* The overlay projects with the same numbers the tiles just used, so it
      * has to be invalidated by the same function that moved them. */
     if (s_air) lv_obj_invalidate(s_air);
+    if (s_mesh) lv_obj_invalidate(s_mesh);
     card_update();
 
     tiles_stats_t ts;
     svc_tiles_stats(&ts);
     if (missing > 0 && ts.pending > 0) lv_label_set_text_fmt(s_hint, "%s %d", T(M_FETCHING), ts.pending);
     else if (missing > 0)              lv_label_set_text(s_hint, T(M_NOTILES));
-    /* "Waiting for a fix" is a statement about a receiver that is RUNNING.
-     * With the receiver switched off nothing is waiting, and the chip in the
-     * corner is what has something to say. */
-    else if (!st.valid && svc_gnss_enabled())
-                                       lv_label_set_text(s_hint, T(M_NOFIX));
+    /* GNSS state belongs to its chip, never a second copy in the tile hint. */
     else                               lv_label_set_text(s_hint, "");
     /* Hidden rather than emptied: the plate above would otherwise sit on the
      * map as a small dark smudge with nothing in it. */
@@ -1072,6 +1172,7 @@ static void draw(void)
     else                             lv_obj_add_flag(s_hint, LV_OBJ_FLAG_HIDDEN);
 
     lv_label_set_text_fmt(s_zlabel, "z%d", s_zoom);
+    reveal_selection();
 }
 
 /* --- interaction --- */
@@ -1085,6 +1186,34 @@ static void press_cb(lv_event_t *e) { (void)e; s_drag_px = 0; }
 /* Tapping an aircraft makes the card about that one. With several overhead the
  * card could otherwise only ever describe whichever the Remote ID list handed
  * over, which is the case where knowing whose dot is whose matters most. */
+static void choice_cb(lv_event_t *e)
+{
+    int index = (int)(intptr_t)lv_event_get_user_data(e);
+    if (index >= 0) {
+        s_reveal_pending = true;
+        s_focus_node = s_choices[index].node;
+        snprintf(s_focus_id, sizeof s_focus_id, "%s", s_choices[index].id);
+    }
+    lv_obj_delete(s_choice); s_choice = NULL;
+    draw();
+}
+
+static void choice_add(int index, uint32_t node, const char *key)
+{
+    s_choices[index].node = node;
+    snprintf(s_choices[index].id, sizeof s_choices[index].id, "%s", key ? key : "");
+    lv_obj_t *button = lv_button_create(s_choice);
+    lv_obj_set_size(button, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(button, OS_ROW_MIN, 0);
+    lv_obj_add_event_cb(button, choice_cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
+    lv_obj_t *label = lv_label_create(button);
+    char name[MESH_LONG_NAME_MAX + 8], text[96];
+    if (node) snprintf(text, sizeof text, "%s · !%08x", mesh_nodedb_name(mesh_nodedb_find(node), name, sizeof name), (unsigned)node);
+    else snprintf(text, sizeof text, "%s", key);
+    lv_obj_set_width(label, LV_PCT(100)); lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(label, text); lv_obj_center(label);
+}
+
 static void tap_cb(lv_event_t *e)
 {
     (void)e;
@@ -1097,7 +1226,40 @@ static void tap_cb(lv_event_t *e)
     /* Nearest within a fingertip. The marker is 8-20 px across depending on
      * zoom, which is smaller than a finger, so the target is deliberately
      * larger than the dot. */
-    const int32_t reach = 34;
+    const int32_t reach = OS_TOUCH_FLOOR / 2;
+    size_t candidates = 0;
+    for (size_t i = 0; i < s_hit_n; i++) {
+        int32_t dx = p.x-s_hit[i].x, dy = p.y-s_hit[i].y;
+        if (dx*dx+dy*dy <= reach*reach) candidates++;
+    }
+    for (size_t i = 0; i < s_nhit_n; i++) {
+        int32_t dx = p.x-s_nhit[i].x, dy = p.y-s_nhit[i].y;
+        if (dx*dx+dy*dy <= reach*reach) candidates++;
+    }
+    if (candidates > 1) {
+        s_choice = lv_obj_create(s_stage);
+        lv_obj_set_width(s_choice, LV_PCT(94)); lv_obj_set_style_max_width(s_choice, 560, 0);
+        lv_obj_set_height(s_choice, LV_PCT(80)); lv_obj_center(s_choice);
+        lv_obj_set_flex_flow(s_choice, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_bg_color(s_choice, lv_color_hex(0x161b22), 0);
+        lv_obj_set_style_bg_opa(s_choice, LV_OPA_COVER, 0);
+        lv_obj_set_scroll_dir(s_choice, LV_DIR_VER);
+        lv_obj_t *close = lv_button_create(s_choice);
+        lv_obj_set_size(close, LV_PCT(100), OS_ROW_MIN);
+        lv_obj_add_event_cb(close, choice_cb, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
+        lv_obj_t *label = lv_label_create(close);
+        lv_label_set_text_fmt(label, "%s  %s", T(M_CHOOSE), LV_SYMBOL_CLOSE); lv_obj_center(label);
+        int index = 0;
+        for (size_t i = 0; i < s_hit_n; i++) {
+            int32_t dx = p.x-s_hit[i].x, dy = p.y-s_hit[i].y;
+            if (dx*dx+dy*dy <= reach*reach) choice_add(index++, 0, s_hit[i].key);
+        }
+        for (size_t i = 0; i < s_nhit_n; i++) {
+            int32_t dx = p.x-s_nhit[i].x, dy = p.y-s_nhit[i].y;
+            if (dx*dx+dy*dy <= reach*reach) choice_add(index++, s_nhit[i].num, NULL);
+        }
+        card_hide(); return;
+    }
     size_t best = 0;
     int32_t best_d2 = reach * reach + 1;
     for (size_t i = 0; i < s_hit_n; i++) {
@@ -1133,7 +1295,8 @@ static void tap_cb(lv_event_t *e)
         s_focus_node = 0;
     }
     os_haptic_tick();
-    card_update();
+    s_reveal_pending = true;
+    draw();
 }
 
 static void drag_cb(lv_event_t *e)
@@ -1177,9 +1340,11 @@ static void zoom_cb(lv_event_t *e)
 
 static void gps_sheet_show(bool on)
 {
-    if (s_gpssheet == NULL) return;
-    if (on) lv_obj_remove_flag(s_gpssheet, LV_OBJ_FLAG_HIDDEN);
-    else    lv_obj_add_flag(s_gpssheet, LV_OBJ_FLAG_HIDDEN);
+    if (!s_gps_scrim) return;
+    if (on) {
+        lv_obj_remove_flag(s_gps_scrim, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(s_gps_scrim);
+    } else lv_obj_add_flag(s_gps_scrim, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void gps_on_cb(lv_event_t *e)
@@ -1190,7 +1355,6 @@ static void gps_on_cb(lv_event_t *e)
      * tapped a button that says so in words. Compare the aircraft layers,
      * which switch a DRAWING on and never a radio. */
     svc_gnss_set_enabled(true);
-    svc_gnss_acquire();
     gps_sheet_show(false);
 }
 
@@ -1201,17 +1365,28 @@ static void gps_dismiss_cb(lv_event_t *e) { (void)e; gps_sheet_show(false); }
  * "not now" leaves the chip in the corner rather than hiding the offer. */
 static void build_gps_sheet(void)
 {
-    s_gpssheet = lv_obj_create(s_stage);
-    lv_obj_set_width(s_gpssheet, LV_PCT(92));
+    s_gps_scrim = lv_obj_create(s_stage);
+    lv_obj_remove_style_all(s_gps_scrim);
+    lv_obj_set_size(s_gps_scrim, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(s_gps_scrim, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_gps_scrim, LV_OPA_60, 0);
+    lv_obj_add_flag(s_gps_scrim, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(s_gps_scrim, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_add_flag(s_gps_scrim, LV_OBJ_FLAG_HIDDEN);
+    s_gpssheet = lv_obj_create(s_gps_scrim);
+    lv_obj_set_width(s_gpssheet, LV_PCT(94));
+    lv_obj_set_style_max_width(s_gpssheet, 560, 0);
+    lv_obj_set_style_max_height(s_gpssheet, LV_PCT(94), 0);
+    lv_obj_set_scroll_dir(s_gpssheet, LV_DIR_VER);
     lv_obj_set_height(s_gpssheet, LV_SIZE_CONTENT);
-    lv_obj_align(s_gpssheet, LV_ALIGN_BOTTOM_MID, 0, -14);
+    lv_obj_center(s_gpssheet);
     lv_obj_set_style_bg_color(s_gpssheet, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_gpssheet, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_gpssheet, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_gpssheet, 14, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_gpssheet, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(s_gpssheet, 8, LV_PART_MAIN);
-    lv_obj_remove_flag(s_gpssheet, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_gpssheet, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *h = lv_label_create(s_gpssheet);
     lv_label_set_text(h, T(M_GPS_OFF_TITLE));
@@ -1243,7 +1418,7 @@ static void build_gps_sheet(void)
     lv_obj_center(lv_label_create(no));
     lv_label_set_text(lv_obj_get_child(no, 0), T(M_NOT_NOW));
 
-    lv_obj_add_flag(s_gpssheet, LV_OBJ_FLAG_HIDDEN);
+    /* Visibility belongs to the input-blocking scrim. */
 }
 
 static void locate_cb(lv_event_t *e)
@@ -1256,7 +1431,13 @@ static void locate_cb(lv_event_t *e)
     if (!svc_gnss_enabled()) { gps_sheet_show(true); return; }
     gnss_state_t st;
     svc_gnss_state(&st);
-    if (!st.valid) return;
+    if (!st.valid) {
+        lv_label_set_text(s_gpschip, T(M_NOFIX));
+        lv_obj_remove_flag(s_gpschip, LV_OBJ_FLAG_HIDDEN);
+        os_haptic_tick();
+        return;
+    }
+    s_followed = true;
     s_lat = st.lat;
     s_lon = st.lon;
     draw();
@@ -1285,6 +1466,15 @@ static void tick(lv_timer_t *t)
      * started at boot; this only drives its poll, and does not turn anything
      * on. */
     svc_scan_poll(lv_tick_get());
+    unsigned air_count = 0, node_count = 0;
+    const rid_table_t *aircraft = svc_scan_aircraft();
+    for (size_t i = 0; i < aircraft->n; i++) if (rid_has_position(&aircraft->e[i])) air_count++;
+    for (int i = 0; i < mesh_nodedb_count(); i++) {
+        const mesh_node_t *node = mesh_nodedb_at(i);
+        if (node && node->has_pos) node_count++;
+    }
+    if (s_layer_air_count) lv_label_set_text_fmt(s_layer_air_count, T(M_WITH_POSITION), air_count);
+    if (s_layer_mesh_count) lv_label_set_text_fmt(s_layer_mesh_count, T(M_WITH_POSITION), node_count);
 
     (void)t;
     /* A DOWNLOAD LANDED, so what was absent may not be. This flag was computed
@@ -1296,22 +1486,15 @@ static void tick(lv_timer_t *t)
     s_seen_gen = gen;
     gnss_state_t st;
     svc_gnss_state(&st);
-    /* THREE STATES, NOT TWO, now that the receiver being off is a state the
-     * map is allowed to be in:
-     *
-     *   off        the chip explains, and the button is there but dimmed --
-     *              it has an answer (the sheet), so hiding it would hide the
-     *              only way back;
-     *   on, no fix the button stays hidden. It genuinely cannot do anything
-     *              yet and there is nothing to offer;
-     *   fixed      the button appears and stays. A receiver that loses lock
-     *              still has a last known position worth returning to, and a
-     *              button that comes and goes under a thumb is worse than one
-     *              that is briefly stale. */
+    /* Off offers enablement; on without a fix explains the wait; a valid fix
+     * can recenter. The target stays in one place in every state. */
     const bool gps_on = svc_gnss_enabled();
     if (s_gpschip != NULL) {
-        if (gps_on) lv_obj_add_flag(s_gpschip, LV_OBJ_FLAG_HIDDEN);
-        else        lv_obj_remove_flag(s_gpschip, LV_OBJ_FLAG_HIDDEN);
+        if (gps_on && st.valid) lv_obj_add_flag(s_gpschip, LV_OBJ_FLAG_HIDDEN);
+        else {
+            lv_label_set_text(s_gpschip, gps_on ? T(M_NOFIX) : T(M_NOGPS));
+            lv_obj_remove_flag(s_gpschip, LV_OBJ_FLAG_HIDDEN);
+        }
     }
     if (gps_on && s_gpssheet != NULL) gps_sheet_show(false);
     if (s_locate != NULL) {
@@ -1320,7 +1503,8 @@ static void tick(lv_timer_t *t)
             lv_obj_set_style_text_opa(s_locate, LV_OPA_40, LV_PART_MAIN);
         } else {
             lv_obj_set_style_text_opa(s_locate, LV_OPA_COVER, LV_PART_MAIN);
-            if (st.valid) lv_obj_remove_flag(s_locate, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(s_locate, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_style_text_opa(s_locate, st.valid ? LV_OPA_COVER : LV_OPA_40, 0);
         }
     }
     if (st.valid && !s_followed) {      /* centre once, on the first fix */
@@ -1380,7 +1564,12 @@ static lv_obj_t *round_btn(lv_obj_t *parent, const char *sym, lv_event_cb_t cb, 
 static void layer_toggle_cb(lv_event_t *e)
 {
     bool *flag = (bool *)lv_event_get_user_data(e);
-    *flag = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    *flag = !*flag;
+    lv_obj_t *sw = lv_obj_get_child(lv_event_get_target(e), -1);
+    if (*flag) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    else lv_obj_remove_state(sw, LV_STATE_CHECKED);
+    if (!*flag && ((flag == &s_show_mesh && s_focus_node) ||
+                   (flag == &s_show_air && s_focus_id[0]))) card_forget();
     /* Only the drawing changes. Nothing here touches a radio or a service --
      * see the comment on s_show_air. */
     if (s_air)  lv_obj_invalidate(s_air);
@@ -1395,13 +1584,17 @@ static void layers_cb(lv_event_t *e)
         lv_obj_remove_flag(s_layers, LV_OBJ_FLAG_HIDDEN);
     else
         lv_obj_add_flag(s_layers, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(s_layers);
+    card_update();
 }
 
 static void layer_row(lv_obj_t *parent, const char *label, uint32_t dot,
                       bool on, bool *flag)
 {
     lv_obj_t *row = lv_obj_create(parent);
-    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_size(row, LV_PCT(100), OS_ROW_MIN);
+    lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(row, layer_toggle_cb, LV_EVENT_CLICKED, flag);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
@@ -1417,25 +1610,39 @@ static void layer_row(lv_obj_t *parent, const char *label, uint32_t dot,
     lv_obj_set_style_border_width(d, 0, LV_PART_MAIN);
     lv_obj_remove_flag(d, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 
-    lv_obj_t *l = lv_label_create(row);
+    lv_obj_t *text = lv_obj_create(row);
+    lv_obj_remove_style_all(text);
+    lv_obj_remove_flag(text, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(text, 0, LV_SIZE_CONTENT); lv_obj_set_flex_grow(text, 1);
+    lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t *l = lv_label_create(text);
+    lv_obj_set_width(l, LV_PCT(100)); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
     lv_label_set_text(l, label);
     lv_obj_set_flex_grow(l, 1);
     lv_obj_set_style_pad_left(l, 8, LV_PART_MAIN);
+    lv_obj_t *count = lv_label_create(text);
+    lv_obj_set_style_text_font(count, &aether_font_20, 0);
+    lv_obj_set_style_text_color(count, lv_color_hex(0xaab6c4), 0);
+    lv_label_set_text_fmt(count, T(M_WITH_POSITION), 0u);
+    if (flag == &s_show_air) s_layer_air_count = count;
+    else s_layer_mesh_count = count;
 
     lv_obj_t *sw = lv_switch_create(row);
     if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(sw, layer_toggle_cb, LV_EVENT_VALUE_CHANGED, flag);
+    lv_obj_remove_flag(sw, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(sw, 64, 36);
 }
 
 static void build_layers_sheet(void)
 {
     s_layers = lv_obj_create(s_stage);
-    lv_obj_set_width(s_layers, 300);
+    lv_obj_set_width(s_layers, 448);
+    lv_obj_set_style_max_width(s_layers, LV_PCT(94), 0);
+    lv_obj_set_style_max_height(s_layers, LV_PCT(80), 0);
+    lv_obj_set_scroll_dir(s_layers, LV_DIR_VER);
     lv_obj_set_height(s_layers, LV_SIZE_CONTENT);
-    /* BELOW the button column, not beside it. At 158 the sheet covered the
-     * zoom and layers buttons in portrait -- including the very button that
-     * closes it. 246 clears the third button's bottom edge. */
-    lv_obj_align(s_layers, LV_ALIGN_TOP_RIGHT, -10, 246);
+    /* map_layout positions this independently of its opening control. */
+    lv_obj_center(s_layers);
     lv_obj_set_style_bg_color(s_layers, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_layers, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_layers, 0, LV_PART_MAIN);
@@ -1443,12 +1650,53 @@ static void build_layers_sheet(void)
     lv_obj_set_style_pad_all(s_layers, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_row(s_layers, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_layers, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(s_layers, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_layers, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(s_layers, LV_OBJ_FLAG_HIDDEN);
 
+    lv_obj_t *close = lv_button_create(s_layers);
+    lv_obj_set_size(close, LV_PCT(100), OS_ROW_MIN);
+    lv_obj_add_event_cb(close, layers_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *title = lv_label_create(close);
+    lv_label_set_text(title, T(M_CLOSE_LAYERS)); lv_obj_center(title);
     layer_row(s_layers, T(M_LYR_AIR),  0xe5484d, s_show_air,  &s_show_air);
     layer_row(s_layers, T(M_LYR_MESH), 0x2f9e44, s_show_mesh, &s_show_mesh);
+    lv_obj_t *note = lv_label_create(s_layers);
+    lv_obj_set_width(note, LV_PCT(100));
+    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(note, &aether_font_20, 0);
+    lv_label_set_text(note, T(M_LAYER_NOTE));
 
+}
+
+static void map_layout(lv_event_t *e)
+{
+    if (e) s_reveal_pending = true;
+    if (!s_stage || !s_plus) return;
+    bool wide = lv_obj_get_width(s_stage) > lv_obj_get_height(s_stage);
+    if (wide) {
+        lv_obj_t *buttons[] = {s_locate, s_layer_btn, s_minus, s_plus, s_prefetch};
+        for (int i = 0; i < 5; i++) if (buttons[i])
+            lv_obj_align(buttons[i], LV_ALIGN_TOP_RIGHT, -16-i*MAP_BTN_STEP, 24);
+        lv_obj_set_width(s_card, 376);
+        lv_obj_align(s_card, LV_ALIGN_BOTTOM_LEFT, 16, -s_card_off);
+        lv_obj_align(s_layers, LV_ALIGN_TOP_LEFT, 16, 112);
+    } else {
+        lv_obj_align(s_plus, LV_ALIGN_TOP_RIGHT, -16, 24);
+        lv_obj_align(s_minus, LV_ALIGN_TOP_RIGHT, -16, 24+MAP_BTN_STEP);
+        lv_obj_align(s_locate, LV_ALIGN_BOTTOM_RIGHT, -16, -(s_card_off+32));
+        lv_obj_align(s_layer_btn, LV_ALIGN_BOTTOM_LEFT, 16, -(s_card_off+32));
+        if (s_prefetch) lv_obj_align(s_prefetch, LV_ALIGN_TOP_RIGHT, -16, 24+2*MAP_BTN_STEP);
+        lv_obj_set_width(s_card, LV_PCT(94));
+        lv_obj_align(s_card, LV_ALIGN_BOTTOM_MID, 0, -(s_card_off+OS_ROW_MIN+OS_TOUCH_GAP+32));
+        lv_obj_align(s_layers, LV_ALIGN_CENTER, 0, 0);
+    }
+    lv_obj_set_style_max_height(s_card, wide ? LV_PCT(76) : LV_PCT(60), 0);
+    lv_obj_add_flag(s_card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(s_card, LV_DIR_VER);
+    if (s_hint) {
+        lv_obj_set_width(s_hint, wide ? lv_obj_get_width(s_stage)-(s_prefetch ? 5 : 4)*MAP_BTN_STEP-112 : lv_obj_get_width(s_stage)-224);
+        lv_obj_align(s_hint, LV_ALIGN_TOP_LEFT, 110, 24);
+    }
 }
 
 static void message(lv_obj_t *parent, const char *text)
@@ -1462,6 +1710,14 @@ static void message(lv_obj_t *parent, const char *text)
 static void on_create(lv_obj_t *root)
 {
     svc_gnss_acquire();
+    const bool restoring = s_return.restoring;
+    if (s_return.restoring) {
+        s_lat = s_return.lat; s_lon = s_return.lon; s_zoom = s_return.zoom;
+        s_focus_node = s_return.node;
+        snprintf(s_focus_id, sizeof s_focus_id, "%s", s_return.id);
+        s_followed = true;
+    }
+    s_return.valid = s_return.restoring = false;
 
     lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
     if (!board_sd_mounted()) { message(root, T(M_NOSD)); return; }
@@ -1470,7 +1726,8 @@ static void on_create(lv_obj_t *root)
     /* With no cached tiles and no way to fetch any, zoom 14 is a grey void --
      * the only level we can actually draw is 0, where the tile baked into the
      * firmware is the whole planet. Start there instead of at nothing. */
-    if (!s_have_tiles && !svc_tiles_online()) s_zoom = 0;
+    if (restoring) s_zoom = s_return.zoom;
+    else if (!s_have_tiles && !svc_tiles_online()) s_zoom = 0;
 
     s_stage = lv_obj_create(root);
     lv_obj_set_size(s_stage, LV_PCT(100), LV_PCT(100));
@@ -1491,6 +1748,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_add_event_cb(s_stage, drag_cb, LV_EVENT_PRESSING, NULL);
     lv_obj_add_event_cb(s_stage, press_cb, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(s_stage, tap_cb, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(s_stage, map_layout, LV_EVENT_SIZE_CHANGED, NULL);
 
     for (int i = 0; i < POOL_MAX; i++) {
         s_pool[i] = lv_image_create(s_stage);
@@ -1527,95 +1785,54 @@ static void on_create(lv_obj_t *root)
     }
 
     s_card = lv_obj_create(s_stage);
-    lv_obj_set_width(s_card, LV_PCT(94));
     lv_obj_set_height(s_card, LV_SIZE_CONTENT);
-    lv_obj_align(s_card, LV_ALIGN_BOTTOM_MID, 0, -14);
-    lv_obj_set_style_bg_color(s_card, lv_color_hex(0x161b22), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(s_card, LV_OPA_90, LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_card, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_card, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_card, 12, LV_PART_MAIN);
-    lv_obj_remove_flag(s_card, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_flex_flow(s_card, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(s_card, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_bg_color(s_card, lv_color_hex(0x161b22), 0);
+    lv_obj_set_style_bg_opa(s_card, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_card, 0, 0);
+    lv_obj_set_style_radius(s_card, 16, 0);
+    lv_obj_set_style_pad_all(s_card, 16, 0);
+    lv_obj_set_style_pad_row(s_card, 8, 0);
+    lv_obj_set_flex_flow(s_card, LV_FLEX_FLOW_COLUMN);
     lv_obj_add_flag(s_card, LV_OBJ_FLAG_HIDDEN);
-
-    lv_obj_t *cl = lv_obj_create(s_card);
-    lv_obj_set_height(cl, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(cl, 1);
-    lv_obj_set_style_bg_opa(cl, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(cl, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(cl, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(cl, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_flex_flow(cl, LV_FLEX_FLOW_COLUMN);
-
-    s_card_title = lv_label_create(cl);
-    lv_obj_set_style_text_color(s_card_title, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_label_set_long_mode(s_card_title, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(s_card_title, LV_PCT(100));
-    s_card_sub = lv_label_create(cl);
-    lv_obj_set_style_text_color(s_card_sub, lv_color_hex(0x8a949e), LV_PART_MAIN);
-    lv_obj_set_style_pad_top(s_card_sub, 3, LV_PART_MAIN);
-    s_card_trk = lv_label_create(cl);
-    lv_obj_set_style_text_color(s_card_trk, lv_color_hex(0x6b7480), LV_PART_MAIN);
-    lv_obj_set_style_pad_top(s_card_trk, 3, LV_PART_MAIN);
-
-    /* Right-hand column: the signal, and the way back to everything the map
-     * cannot show. Reaching the full detail otherwise meant Home, Remote ID,
-     * find the row again — for the aircraft already named on screen. */
-    lv_obj_t *cr = lv_obj_create(s_card);
-    lv_obj_set_size(cr, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(cr, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(cr, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(cr, 0, LV_PART_MAIN);
-    /* Not clickable: a clickable container swallows the press meant for the
-     * button inside it. */
-    lv_obj_remove_flag(cr, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_flex_flow(cr, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(cr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END,
-                          LV_FLEX_ALIGN_END);
-
-    /* The X. Tapping the map off the card does the same thing, but that gesture
-     * is invisible, and the card can arrive without anybody having tapped
-     * anything -- app_remoteid hands an aircraft over and the map opens with it
-     * already selected. Someone landing there needs a way out they can see. */
-    lv_obj_t *cx = lv_button_create(cr);
-    lv_obj_set_size(cx, 30, 30);
-    os_touch_reach(cx, 30, 30);   /* §2: drawing stays, target reaches */
-    lv_obj_set_style_bg_opa(cx, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(cx, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(cx, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(cx, card_close_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *xl = lv_label_create(cx);
-    lv_label_set_text(xl, LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(xl, lv_color_hex(0x8a949e), LV_PART_MAIN);
-    lv_obj_center(xl);
-
-    s_card_rssi = lv_label_create(cr);
-    lv_obj_set_style_text_color(s_card_rssi, lv_color_hex(0x3fb950), LV_PART_MAIN);
-
-    s_card_go = lv_button_create(cr);
-    lv_obj_set_size(s_card_go, LV_SIZE_CONTENT, OS_CHIP_H);
-    lv_obj_set_ext_click_area(s_card_go, OS_CHIP_EXT);   /* it sits on the map */
-    lv_obj_set_style_pad_hor(s_card_go, 12, LV_PART_MAIN);
-    lv_obj_set_style_margin_top(s_card_go, 8, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_card_go, lv_color_hex(0x1f3b63), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(s_card_go, 0, LV_PART_MAIN);
+    lv_obj_t *header = lv_obj_create(s_card);
+    lv_obj_remove_style_all(header);
+    lv_obj_set_size(header, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(header, OS_TOUCH_FLOOR, 0);
+    lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
+    s_card_title = lv_label_create(header);
+    lv_obj_set_width(s_card_title, 0);
+    lv_obj_set_flex_grow(s_card_title, 1);
+    lv_label_set_long_mode(s_card_title, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(s_card_title, &aether_font_32, 0);
+    s_card_close = lv_button_create(header);
+    lv_obj_set_size(s_card_close, OS_TOUCH_FLOOR, OS_TOUCH_FLOOR);
+    lv_obj_set_style_bg_opa(s_card_close, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_shadow_width(s_card_close, 0, 0);
+    lv_obj_add_event_cb(s_card_close, card_close_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *xl = lv_label_create(s_card_close);
+    lv_label_set_text(xl, LV_SYMBOL_CLOSE); lv_obj_center(xl);
+    s_card_sub = lv_label_create(s_card);
+    s_card_trk = lv_label_create(s_card);
+    s_card_rssi = lv_label_create(s_card);
+    lv_obj_t *labels[] = {s_card_sub, s_card_trk, s_card_rssi};
+    for (int i = 0; i < 3; i++) {
+        lv_obj_set_width(labels[i], LV_PCT(100));
+        lv_label_set_long_mode(labels[i], LV_LABEL_LONG_WRAP);
+        lv_obj_set_style_text_color(labels[i], lv_color_hex(0xaab6c4), 0);
+        lv_obj_set_style_text_font(labels[i], i ? &aether_font_20 : &aether_font_26, 0);
+    }
+    s_card_go = lv_button_create(s_card);
+    lv_obj_set_size(s_card_go, LV_PCT(100), OS_ROW_MIN);
+    lv_obj_set_style_bg_color(s_card_go, lv_color_hex(0x1f3b63), 0);
+    lv_obj_set_style_shadow_width(s_card_go, 0, 0);
     lv_obj_add_event_cb(s_card_go, detail_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *gl = lv_label_create(s_card_go);
-    lv_label_set_text(gl, T(M_DETAIL));
-    lv_obj_set_style_text_font(gl, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(gl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
-    lv_obj_center(gl);
+    lv_label_set_text(gl, T(M_DETAIL)); lv_obj_center(gl);
 
-    /* The node list has to be READ here. Maps draws from mesh_nodedb, and
-     * nothing had loaded it unless somebody had already opened the Meshtastic
-     * app — so the layer was empty on a fresh boot and looked like a mesh with
-     * no nodes rather than a list nobody had opened. Found by looking at the
-     * map, not by reading the code. Zero for the clock: the map has no business
-     * pruning somebody's node list as a side effect of being opened. */
-    mesh_nodedb_load(0);
+    /* Both map and detail use the same 30-day pruning policy. Favorites remain
+     * available with their last-contact age; the map never claims that a saved
+     * coordinate is current or substitutes contact age for position age. */
+    mesh_nodedb_load((uint32_t)time(NULL));
 
     /* The mesh layer, above the tiles and below the controls. Its own canvas
      * rather than a branch inside draw_aircraft(): two layers that share a
@@ -1627,41 +1844,11 @@ static void on_create(lv_obj_t *root)
     lv_obj_remove_flag(s_mesh, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(s_mesh, draw_mesh, LV_EVENT_DRAW_MAIN, NULL);
 
-    /* controls */
-    round_btn(s_stage, LV_SYMBOL_PLUS, zoom_cb, (void *)(intptr_t)1);
-    lv_obj_align(lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1),
-                 LV_ALIGN_TOP_RIGHT, -10, 10);
-    round_btn(s_stage, LV_SYMBOL_MINUS, zoom_cb, (void *)(intptr_t)-1);
-    lv_obj_align(lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1),
-                 LV_ALIGN_TOP_RIGHT, -10, 10 + MAP_BTN_STEP);
-    round_btn(s_stage, LV_SYMBOL_GPS, locate_cb, NULL);
-    s_locate = lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1);
-    lv_obj_align(s_locate, LV_ALIGN_BOTTOM_RIGHT, -10, -40);
-    /* HIDDEN UNTIL THERE IS SOMEWHERE TO GO. Without a fix this button has no
-     * coordinates to centre on, so it does nothing -- the same argument the
-     * download button beside it already makes for itself. The tick below shows
-     * it the moment a fix lands. */
-    {
-        gnss_state_t st0;
-        svc_gnss_state(&st0);
-        /* Only while the receiver is ON and has nothing yet. Switched off it
-         * stays visible and dimmed -- see tick(). */
-        if (svc_gnss_enabled() && !st0.valid)
-            lv_obj_add_flag(s_locate, LV_OBJ_FLAG_HIDDEN);
-    }
-    /* Only when there is somewhere to download FROM. Offline — no URL set, or
-     * downloading switched off — the button does nothing at all, and a control
-     * that silently ignores you is worse than one that is not there. */
-    if (svc_tiles_online())
-        round_btn(s_stage, LV_SYMBOL_DOWNLOAD, prefetch_cb, NULL);
-    s_prefetch = svc_tiles_online()
-               ? lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1) : NULL;
-    lv_obj_align(lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1),
-                 LV_ALIGN_BOTTOM_RIGHT, -10, -(40 + MAP_BTN_STEP));
-
-    round_btn(s_stage, LV_SYMBOL_LIST, layers_cb, NULL);
-    lv_obj_align(lv_obj_get_child(s_stage, lv_obj_get_child_count(s_stage) - 1),
-                 LV_ALIGN_TOP_RIGHT, -10, 10 + 2 * MAP_BTN_STEP);
+    s_plus = round_btn(s_stage, LV_SYMBOL_PLUS, zoom_cb, (void *)(intptr_t)1);
+    s_minus = round_btn(s_stage, LV_SYMBOL_MINUS, zoom_cb, (void *)(intptr_t)-1);
+    s_locate = round_btn(s_stage, LV_SYMBOL_GPS, locate_cb, NULL);
+    if (svc_tiles_online()) s_prefetch = round_btn(s_stage, LV_SYMBOL_DOWNLOAD, prefetch_cb, NULL);
+    s_layer_btn = round_btn(s_stage, LV_SYMBOL_LIST, layers_cb, NULL);
     build_layers_sheet();
 
     s_zlabel = lv_label_create(s_stage);
@@ -1679,6 +1866,8 @@ static void on_create(lv_obj_t *root)
      * for a fix" printed across a village is a colour, not a sentence. The
      * label below this one solved it years ago; this is that solution. */
     s_hint = lv_label_create(s_stage);
+    lv_obj_set_style_text_font(s_hint, &aether_font_20, 0);
+    lv_label_set_long_mode(s_hint, LV_LABEL_LONG_WRAP);
     lv_obj_align(s_hint, LV_ALIGN_TOP_MID, 0, 10);
     lv_obj_set_style_text_color(s_hint, lv_color_hex(0xf0d9a8), LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_hint, lv_color_hex(0x0b0e12), LV_PART_MAIN);
@@ -1713,7 +1902,8 @@ static void on_create(lv_obj_t *root)
      * chip is smaller than a target and is the most obvious thing to press
      * once you have read it. */
     lv_obj_add_flag(s_gpschip, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_ext_click_area(s_gpschip, MAP_BTN_EXT);
+    lv_obj_update_layout(s_gpschip);
+    os_touch_reach(s_gpschip, lv_obj_get_width(s_gpschip), lv_obj_get_height(s_gpschip));
     lv_obj_add_event_cb(s_gpschip, locate_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_add_flag(s_gpschip, LV_OBJ_FLAG_HIDDEN);   /* tick() decides */
 
@@ -1737,8 +1927,7 @@ static void on_create(lv_obj_t *root)
     /* And the location sheet with it, for the same reason and by the same
      * measurement: the credit has to stay VISIBLE, and a sheet pinned to the
      * bottom sat on top of it. */
-    if (s_gpssheet != NULL)
-        lv_obj_align(s_gpssheet, LV_ALIGN_BOTTOM_MID, 0, -s_card_off);
+    map_layout(NULL);
 
     s_timer = lv_timer_create(tick, 1000, NULL);
     lv_obj_update_layout(root);
@@ -1754,15 +1943,33 @@ static void on_destroy(void)
     memset(s_pool, 0, sizeof(s_pool));
     s_stage = s_marker = s_hint = s_zlabel = s_air = NULL;
     s_mesh = s_layers = NULL;
+    s_plus = s_minus = s_layer_btn = s_gps_scrim = s_gpssheet = s_gpschip = NULL;
+    s_choice = NULL;
+    s_layer_air_count = s_layer_mesh_count = NULL;
     /* The hit lists point at nothing now, and a focus kept across a close would
      * pop the card up over the next map the moment it was built. */
     s_hit_n = s_nhit_n = 0;
     s_focus_node = 0;
+    s_focus_id[0] = '\0';
     s_card = s_locate = s_card_go = s_prefetch = NULL;
     s_hit_n = 0;
     s_card_off = 14;
     s_card = s_card_title = s_card_sub = s_card_trk = s_card_rssi = NULL;
     s_followed = false;
+}
+
+static bool on_back(void)
+{
+    if (s_gps_scrim && !lv_obj_has_flag(s_gps_scrim, LV_OBJ_FLAG_HIDDEN)) {
+        gps_sheet_show(false); draw(); return true;
+    }
+    if (s_layers && !lv_obj_has_flag(s_layers, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_add_flag(s_layers, LV_OBJ_FLAG_HIDDEN); draw(); return true;
+    }
+    if (s_choice) {
+        lv_obj_delete(s_choice); s_choice = NULL; draw(); return true;
+    }
+    return false;
 }
 
 static const os_app_t MAPS_APP = {
@@ -1779,6 +1986,7 @@ static const os_app_t MAPS_APP = {
     .wants_gps = true,
     .on_create = on_create,
     .on_destroy = on_destroy,
+    .on_back = on_back,
 };
 
 void app_maps_register(void) { os_app_register(&MAPS_APP); }

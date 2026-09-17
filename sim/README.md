@@ -181,6 +181,15 @@ copy, the radio gate, stable aircraft rows and detail navigation in both orienta
 Run from `sim/`, or set `AETHER_REMOTEID_TEST_FEED` to the absolute path of
 `test/ui/feeds/two.txt`. Use an isolated working directory/NVS for automated runs.
 
+Maps assertions: `--test-maps` checks 300 visible/selectable nodes, coincident
+markers, stable controls, whole-row layers, GNSS actions and a single no-fix
+notice, stale-node policy and exact
+camera/zoom/selection return in both orientations. It **replaces the node file**,
+so an explicit isolated `AETHER_SIM_SD` and completed-setup NVS are required.
+`test/ui/run.sh` creates this sandbox automatically. Use `--panel tft` and
+`--panel amoled` to cover both displays. `--test-remoteid` additionally exercises
+both aircraft return routes from Maps.
+
 Lock assertions: `--test-lock` exercises real pointer PIN entry, wrong-PIN
 feedback, optional physical entry, Home/Record interception, live arrival and
 body updates, stable/stale notification identity, shade/banner privacy, three

@@ -28,6 +28,7 @@
 #include "app_launcher.h"
 #include "app_level.h"
 #include "app_maps.h"
+#include "mesh_nodedb.h"
 #include "app_music.h"
 #include "app_notes.h"
 #include "app_contacts.h"
@@ -377,7 +378,7 @@ static struct { const char *app; int max; bool soft; int seen; } TOUCH_BASELINE[
     /* 275 of these are 69 x 88 day cells, and the 69 is ARITHMETIC: seven
      * columns at 88 px is 616 px on a 540 px panel. A week has seven days and
      * the panel is the width it is — see DAY_ROW in app_calendar.c. */
-    {"calendar",    2}, {"maps",        1}, {"settings",    1},
+    {"calendar",    2}, {"maps",        0}, {"settings",    1},
 };
 
 static int s_touch_unbaselined;
@@ -1187,6 +1188,16 @@ static int run_remoteid_test(void)
              first == find_by_text(lv_screen_active(), "SYNTH-ALPHA-0001"));
         step("aircraft row still opens detail", click_text("SYNTH-ALPHA-0001") && os_view_depth() == 2);
         os_view_pop();
+        app_maps_focus(40.4172, -3.6928, "SYNTH-BRAVO-0002");
+        os_app_open("maps"); settle(650);
+        step("map opens full aircraft detail", click_text("View aircraft") &&
+             !strcmp(os_app_current(), "remoteid") && os_view_depth() == 2);
+        os_view_pop(); settle(100);
+        step("aircraft Back restores map and selection", !strcmp(os_app_current(), "maps") &&
+             says("SYNTH-BRAVO-0002") && says("z14"));
+        step("aircraft explicit return restores map", click_text("View aircraft") &&
+             click_text("Back to map") && !strcmp(os_app_current(), "maps"));
+        os_app_open("remoteid");
         os_radio_set(OS_RADIO_RID, false);
         settle(650);
         step("disabling listening respects the shell radio gate",
@@ -1422,6 +1433,7 @@ static void type_keys(const char *keys)
 }
 
 #include "lock_tests.inc"
+#include "maps_tests.inc"
 
 int main(int argc, char **argv)
 {
@@ -1432,6 +1444,7 @@ int main(int argc, char **argv)
     bool calculator_test = false;
     bool remoteid_test = false;
     bool lock_test = false;
+    bool maps_test = false;
     const char *shot_app = NULL, *shot_out = NULL, *cmp_ref = NULL;
     const char *wifi_join_ssid = NULL;
     int wifi_join_cred = 1;
@@ -1458,6 +1471,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--test-calculator")) calculator_test = true;
         if (!strcmp(argv[i], "--test-remoteid")) remoteid_test = true;
         if (!strcmp(argv[i], "--test-lock")) lock_test = true;
+        if (!strcmp(argv[i], "--test-maps")) maps_test = true;
         if (!strcmp(argv[i], "--audit-fonts")) audit = true;
         if (!strcmp(argv[i], "--audit-touch")) touch = true;
         /* --shot <app-id> <out.bmp> [--landscape] renders one app and writes
@@ -1538,6 +1552,12 @@ int main(int argc, char **argv)
         }
     }
 
+    if (maps_test && (!getenv("AETHER_SIM_SD") ||
+                     !strcmp(getenv("AETHER_SIM_SD"), "sim/sdcard") ||
+                     !strcmp(getenv("AETHER_SIM_SD"), "sdcard"))) {
+        fprintf(stderr, "--test-maps needs an isolated AETHER_SIM_SD; it replaces the node fixture.\n");
+        return 2;
+    }
     /* Before anything opens the card: the sweep must never touch the real one. */
     if (smoke) smoke_sandbox_card();
 
@@ -1569,6 +1589,7 @@ int main(int argc, char **argv)
     if (calculator_test) return run_calculator_test();
     if (remoteid_test) return run_remoteid_test();
     if (lock_test) return run_lock_test();
+    if (maps_test) return run_maps_test();
 
     if (shot_app) {
         for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }

@@ -1,11 +1,16 @@
 {
   "M_ATTRIB": "© OpenStreetMap contributors",
+  "M_CACHED": "Gespeicherte Position",
+  "M_CHOOSE": "Element auswählen",
+  "M_CLOSE_LAYERS": "Ebenen schließen",
+  "M_DECLARED_HEIGHT": "Gemeldete Höhe",
   "M_DETAIL": "Details",
   "M_FETCHING": "Lädt herunter",
   "M_GPS_OFF_BODY": "Die Karte funktioniert genauso, kann sich aber nicht auf dich zentrieren oder zeigen, wo du bist.",
   "M_GPS_OFF_TITLE": "Der Standort ist aus",
   "M_GPS_ON_BTN": "Standort einschalten",
   "M_LAYERS": "Ebenen",
+  "M_LAYER_NOTE": "Ebenen ändern nur die Darstellung.",
   "M_LYR_AIR": "Luftfahrzeuge",
   "M_LYR_MESH": "Mesh-Knoten",
   "M_NAME": "Karten",
@@ -18,5 +23,11 @@
   "M_NOTILES": "Keine Kacheln auf der Karte",
   "M_NOT_NOW": "Jetzt nicht",
   "M_OPERATOR": "Betreiber",
-  "M_TRACK_FMT": "Spur: %d Punkte"
+  "M_RETURN_MAP": "Zurück zur Karte",
+  "M_SEEN_AGE": "Letzter Kontakt: vor %s",
+  "M_SEEN_UNKNOWN": "Letzter Kontakt unbekannt",
+  "M_TRACK_FMT": "Spur: %d Punkte",
+  "M_VIEW_AIR": "Fluggerät ansehen",
+  "M_VIEW_NODE": "Knoten ansehen",
+  "M_WITH_POSITION": "%u mit Position"
 }

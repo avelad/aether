@@ -27,9 +27,9 @@
 extern "C" {
 #endif
 
-/* A real mesh had 107. Two hundred leaves room and costs about 20 KB, which is
- * a card file rather than RAM once the store lands. */
-#define MESH_NODES_MAX      200
+/* Bounded in-memory database, persisted on the microSD. */
+#define MESH_NODES_MAX      300
+#define MESH_NODEDB_TEXT_MAX (MESH_NODES_MAX * 192 + 1)
 #define MESH_NODEDB_PATH    "/sdcard/Meshtastic/nodes.txt"
 
 typedef struct {

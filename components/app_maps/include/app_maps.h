@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -26,6 +27,9 @@ void app_maps_set_detail_handler(void (*fn)(const char *key));
  * number and not a name, because a name is a label somebody chose and two nodes
  * can share one — the number is the identity the whole mesh keys on. */
 void app_maps_set_mesh_handler(void (*fn)(uint32_t num));
+/* One-shot return from a detail opened by the map. Restores camera and selection. */
+bool app_maps_return(void);
+bool app_maps_has_return(void);
 #ifdef __cplusplus
 }
 #endif

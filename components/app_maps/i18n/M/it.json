@@ -1,11 +1,16 @@
 {
   "M_ATTRIB": "© OpenStreetMap contributors",
+  "M_CACHED": "Posizione salvata",
+  "M_CHOOSE": "Scegli elemento",
+  "M_CLOSE_LAYERS": "Chiudi livelli",
+  "M_DECLARED_HEIGHT": "Altezza dichiarata",
   "M_DETAIL": "Dettaglio",
   "M_FETCHING": "Scaricando",
   "M_GPS_OFF_BODY": "La mappa funziona uguale, ma non può centrarsi su di te né segnare dove sei.",
   "M_GPS_OFF_TITLE": "La posizione è spenta",
   "M_GPS_ON_BTN": "Attiva la posizione",
   "M_LAYERS": "Livelli",
+  "M_LAYER_NOTE": "I livelli cambiano solo la visualizzazione.",
   "M_LYR_AIR": "Aeromobili",
   "M_LYR_MESH": "Nodi della rete",
   "M_NAME": "Mappe",
@@ -18,5 +23,11 @@
   "M_NOTILES": "Nessuna tessera sulla scheda",
   "M_NOT_NOW": "Non ora",
   "M_OPERATOR": "operatore",
-  "M_TRACK_FMT": "Traccia: %d punti"
+  "M_RETURN_MAP": "Torna alla mappa",
+  "M_SEEN_AGE": "Ultimo contatto: %s fa",
+  "M_SEEN_UNKNOWN": "Ultimo contatto sconosciuto",
+  "M_TRACK_FMT": "Traccia: %d punti",
+  "M_VIEW_AIR": "Vedi aeromobile",
+  "M_VIEW_NODE": "Vedi nodo",
+  "M_WITH_POSITION": "%u con posizione"
 }

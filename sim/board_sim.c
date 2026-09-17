@@ -23,6 +23,7 @@
  */
 #include <sys/stat.h>
 #include <stdlib.h>
+#include <stdatomic.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -279,6 +280,13 @@ static const char *NMEA =
     "$GLGSV,1,1,02,86,55,190,44,66,12,300,18*XX\r\n";
 
 static bool s_gps_on;
+static atomic_bool s_gps_fix = true;
+static const char *NMEA_NOFIX =
+    "$GPRMC,093000.000,V,,,,,,,210726,,,N*XX\r\n"
+    "$GPGGA,093000.000,,,,,0,00,99.99,,,,,,*XX\r\n"
+    "$GPGSA,A,1,,,,,,,,,,,,,99.99,99.99,99.99*XX\r\n";
+
+void board_sim_gnss_fix(bool valid) { atomic_store(&s_gps_fix, valid); }
 
 bool board_gps_available(void) { return true; }
 bool board_gps_start(void) { s_gps_on = true; return true; }
@@ -290,9 +298,10 @@ bool board_gps_set_rate_hz(int hz) { (void)hz; return true; }
 size_t board_gps_read(char *buf, size_t cap)
 {
     if (!s_gps_on || !buf || cap == 0) return 0;
-    size_t n = strlen(NMEA);
+    const char *capture = atomic_load(&s_gps_fix) ? NMEA : NMEA_NOFIX;
+    size_t n = strlen(capture);
     if (n > cap) n = cap;
-    memcpy(buf, NMEA, n);
+    memcpy(buf, capture, n);
     return n;
 }
 

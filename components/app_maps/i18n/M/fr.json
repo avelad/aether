@@ -1,11 +1,16 @@
 {
   "M_ATTRIB": "© OpenStreetMap contributors",
+  "M_CACHED": "Position enregistrée",
+  "M_CHOOSE": "Choisir un élément",
+  "M_CLOSE_LAYERS": "Fermer les couches",
+  "M_DECLARED_HEIGHT": "Hauteur déclarée",
   "M_DETAIL": "Détail",
   "M_FETCHING": "Téléchargement",
   "M_GPS_OFF_BODY": "La carte fonctionne pareil, mais elle ne peut pas se centrer sur toi ni marquer où tu es.",
   "M_GPS_OFF_TITLE": "La position est désactivée",
   "M_GPS_ON_BTN": "Activer la position",
   "M_LAYERS": "Calques",
+  "M_LAYER_NOTE": "Les couches ne changent que l’affichage.",
   "M_LYR_AIR": "Aéronefs",
   "M_LYR_MESH": "Nœuds du maillage",
   "M_NAME": "Cartes",
@@ -18,5 +23,11 @@
   "M_NOTILES": "Aucune tuile sur la carte",
   "M_NOT_NOW": "Pas maintenant",
   "M_OPERATOR": "opérateur",
-  "M_TRACK_FMT": "Trace : %d points"
+  "M_RETURN_MAP": "Retour à la carte",
+  "M_SEEN_AGE": "Dernier contact : il y a %s",
+  "M_SEEN_UNKNOWN": "Dernier contact inconnu",
+  "M_TRACK_FMT": "Trace : %d points",
+  "M_VIEW_AIR": "Voir l’aéronef",
+  "M_VIEW_NODE": "Voir le nœud",
+  "M_WITH_POSITION": "%u avec position"
 }

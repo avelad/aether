@@ -32,3 +32,6 @@ void board_sim_tilt_nudge(float d_pitch, float d_roll);
 
 /* Put it back flat on the table. */
 void board_sim_tilt_reset(void);
+
+/* Replay valid/invalid NMEA to exercise GNSS acquisition UI on the host. */
+void board_sim_gnss_fix(bool valid);

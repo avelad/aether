@@ -873,6 +873,9 @@ static void conv_row(lv_obj_t *parent, int index, void *user)
 /* ------------------------------------------------------------- the nodes -- */
 
 static uint32_t s_node;      /* which node the detail view shows */
+static bool s_map_origin;
+static bool node_back(void) { return s_map_origin && app_maps_return(); }
+static void return_map_cb(lv_event_t *e) { (void)e; node_back(); }
 
 static void kv(lv_obj_t *c, const char *k, const char *v)
 {
@@ -882,20 +885,33 @@ static void kv(lv_obj_t *c, const char *k, const char *v)
     lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 
     lv_obj_t *a = lv_label_create(row);
+    lv_obj_set_width(a, LV_PCT(40));
     lv_label_set_text(a, k);
     lv_obj_set_flex_grow(a, 1);
     lv_obj_set_style_text_color(a, lv_color_hex(0x8a949e), LV_PART_MAIN);
 
     lv_obj_t *b = lv_label_create(row);
+    lv_obj_set_width(b, LV_PCT(57));
     lv_label_set_text(b, v);
-    lv_label_set_long_mode(b, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_color(b, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 }
 
 static void node_detail_create(lv_obj_t *root);
+static void node_layout(lv_event_t *e)
+{
+    lv_obj_t *root = lv_event_get_target(e);
+    if (lv_obj_get_child_count(root) != 2) return;
+    lv_obj_t *info = lv_obj_get_child(root, 0), *actions = lv_obj_get_child(root, 1);
+    bool wide = lv_obj_get_width(root) > lv_obj_get_height(root);
+    lv_obj_set_flex_flow(root, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_grow(info, wide ? 1 : 0);
+    lv_obj_set_width(info, wide ? 0 : LV_PCT(100));
+    lv_obj_set_width(actions, wide ? 320 : LV_PCT(100));
+}
 
 /* THE WAY INTO A DIRECT MESSAGE, which the app did not have.
  *
@@ -970,6 +986,7 @@ static void bubble_long_cb(lv_event_t *e)
 
 static void whois_cb(lv_event_t *e)
 {
+    if (lv_event_get_user_data(e)) s_node = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
     lv_obj_t *btn = lv_event_get_target(e);
     lv_obj_t *l = lv_obj_get_child(btn, 0);
     if (svc_mesh_request_nodeinfo(s_node) == SVC_MESH_TX_OK && l != NULL) {
@@ -981,7 +998,7 @@ static void whois_cb(lv_event_t *e)
 
 static void dm_cb(lv_event_t *e)
 {
-    (void)e;
+    if (e && lv_event_get_user_data(e)) s_node = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
     const mesh_node_t *n = mesh_nodedb_find(s_node);
     if (n == NULL) return;
 
@@ -997,7 +1014,8 @@ static void dm_cb(lv_event_t *e)
 
 static void fav_cb(lv_event_t *e)
 {
-    (void)e;
+    if (lv_event_get_user_data(e)) s_node = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    s_detail_root = lv_obj_get_parent(lv_obj_get_parent(lv_event_get_target(e)));
     const mesh_node_t *n = mesh_nodedb_find(s_node);
     if (n == NULL) return;
     mesh_nodedb_set_favourite(s_node, !n->favourite);
@@ -1013,6 +1031,8 @@ static void fav_cb(lv_event_t *e)
 static void node_detail_create(lv_obj_t *root)
 {
     s_detail_root = root;
+    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(root, LV_DIR_VER);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
@@ -1021,6 +1041,24 @@ static void node_detail_create(lv_obj_t *root)
     if (n == NULL) { empty(root, M(M_NONODES), M(M_QUIET)); return; }
 
     lv_obj_t *c = row_card(root);
+    lv_obj_update_layout(root);
+    lv_obj_remove_flag(c, LV_OBJ_FLAG_CLICKABLE);
+    bool wide = lv_obj_get_width(root) > lv_obj_get_height(root);
+    lv_obj_set_flex_flow(root, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    if (wide) { lv_obj_set_width(c, 0); lv_obj_set_flex_grow(c, 1); }
+    lv_obj_t *actions = lv_obj_create(root);
+    lv_obj_remove_style_all(actions);
+    lv_obj_remove_flag(actions, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(actions, wide ? 320 : LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(actions, OS_TOUCH_GAP, 0);
+    if (s_map_origin && os_view_depth() == 2 && app_maps_has_return()) {
+        lv_obj_t *back = lv_button_create(actions);
+        lv_obj_set_size(back, LV_PCT(100), OS_ROW_MIN);
+        lv_obj_add_event_cb(back, return_map_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *label = lv_label_create(back);
+        lv_label_set_text(label, M(M_RETURN_MAP)); lv_obj_center(label);
+    }
 
     char v[80], id[16];
     snprintf(id, sizeof id, "!%08x", (unsigned)n->num);
@@ -1050,16 +1088,15 @@ static void node_detail_create(lv_obj_t *root)
     if (n->snr_db != 0.0f) {
         snprintf(v, sizeof v, "%d dBm · SNR %.1f", n->rssi_dbm, (double)n->snr_db);
     } else {
-        snprintf(v, sizeof v, "%d dBm", n->rssi_dbm);
+        if (n->rssi_dbm) snprintf(v, sizeof v, "%d dBm", n->rssi_dbm);
+        else snprintf(v, sizeof v, "—");
     }
     kv(c, M(M_SIGNAL), v);
 
     if (n->has_pos) {
         /* Their coordinates, and how far — the distance is what somebody
          * actually wants and the coordinates are what they can check. */
-        snprintf(v, sizeof v, "%d.%04d %d.%04d",
-                 (int)(n->lat / 10000000), (int)(labs(n->lat) % 10000000 / 1000),
-                 (int)(n->lon / 10000000), (int)(labs(n->lon) % 10000000 / 1000));
+        snprintf(v, sizeof v, "%.4f %.4f", n->lat / 1e7, n->lon / 1e7);
         kv(c, M(M_POS), v);
         if (s_cfg.position_enabled) {
             /* Only when we have a position of our own to measure from — a
@@ -1082,13 +1119,13 @@ static void node_detail_create(lv_obj_t *root)
     /* Only worth offering when we do not already know. One transmission for a
      * name, against hours of waiting for their own periodic broadcast. */
     if (n->long_name[0] == '\0' && n->short_name[0] == '\0') {
-        lv_obj_t *wb = lv_button_create(root);
+        lv_obj_t *wb = lv_button_create(actions);
         lv_obj_set_width(wb, LV_PCT(100));
         lv_obj_set_height(wb, OS_ROW_MIN);
         lv_obj_set_style_bg_color(wb, lv_color_hex(0x1f3b63), LV_PART_MAIN);
         lv_obj_set_style_radius(wb, 10, LV_PART_MAIN);
         lv_obj_set_style_shadow_width(wb, 0, LV_PART_MAIN);
-        lv_obj_add_event_cb(wb, whois_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_add_event_cb(wb, whois_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)n->num);
         lv_obj_t *wl = lv_label_create(wb);
         lv_label_set_text(wl, M(M_WHOIS));
         lv_obj_center(wl);
@@ -1096,29 +1133,33 @@ static void node_detail_create(lv_obj_t *root)
 
     /* Message first: writing to somebody is what a node detail is usually
      * opened for, and pinning is the housekeeping beside it. */
-    lv_obj_t *mb = lv_button_create(root);
+    lv_obj_t *mb = lv_button_create(actions);
     lv_obj_set_width(mb, LV_PCT(100));
     lv_obj_set_height(mb, OS_ROW_MIN);
     lv_obj_set_style_bg_color(mb, lv_color_hex(0x1f6feb), LV_PART_MAIN);
     lv_obj_set_style_radius(mb, 10, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(mb, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(mb, dm_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(mb, dm_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)n->num);
     lv_obj_t *ml = lv_label_create(mb);
     lv_label_set_text(ml, M(M_MESSAGE));
     lv_obj_center(ml);
 
-    lv_obj_t *b = lv_button_create(root);
+    lv_obj_t *b = lv_button_create(actions);
+    lv_obj_set_height(b, OS_ROW_MIN);
     lv_obj_set_width(b, LV_PCT(100));
     lv_obj_set_style_bg_color(b, lv_color_hex(n->favourite ? 0x30363d : 0xd29922),
                               LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, fav_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(b, fav_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)n->num);
     lv_obj_t *bl = lv_label_create(b);
     lv_label_set_text(bl, M(n->favourite ? M_FAV_OFF : M_FAV_ON));
     lv_obj_center(bl);
 
-    lv_obj_t *why = line(root, M(M_FAV_WHY), 0x6e7681);
+    lv_obj_t *why = line(actions, M(M_FAV_WHY), 0x8b949e);
+    lv_obj_set_style_text_font(why, &aether_font_20, 0);
     lv_label_set_long_mode(why, LV_LABEL_LONG_WRAP);
+    lv_obj_remove_event_cb(root, node_layout);
+    lv_obj_add_event_cb(root, node_layout, LV_EVENT_SIZE_CHANGED, NULL);
 }
 
 /* Pushing a node detail, in one place. The row, the map's card and a long
@@ -1165,7 +1206,7 @@ static bool s_fav_only;
 
 static node_sort_t s_sort;
 static char        s_search[24];
-static uint8_t     s_idx[MESH_NODES_MAX];
+static uint16_t    s_idx[MESH_NODES_MAX];
 static int         s_idx_n;
 
 /* Case-insensitive substring, ASCII. Node names are Latin here and a full
@@ -1184,8 +1225,8 @@ static bool contains_ci(const char *hay, const char *needle)
 
 static int cmp_nodes(const void *a, const void *b)
 {
-    const mesh_node_t *x = mesh_nodedb_at(*(const uint8_t *)a);
-    const mesh_node_t *y = mesh_nodedb_at(*(const uint8_t *)b);
+    const mesh_node_t *x = mesh_nodedb_at(*(const uint16_t *)a);
+    const mesh_node_t *y = mesh_nodedb_at(*(const uint16_t *)b);
     if (x == NULL || y == NULL) return 0;
 
     char xb[48], yb[48];
@@ -1228,7 +1269,7 @@ static void rebuild_index(void)
                 !contains_ci(id, s_search) &&
                 !contains_ci(nd->short_name, s_search)) continue;
         }
-        s_idx[s_idx_n++] = (uint8_t)i;
+        s_idx[s_idx_n++] = (uint16_t)i;
     }
     if (s_idx_n > 1) qsort(s_idx, (size_t)s_idx_n, sizeof s_idx[0], cmp_nodes);
 }
@@ -1483,6 +1524,7 @@ static void rebuild(lv_obj_t *root)
 
 static void on_create(lv_obj_t *root)
 {
+    s_map_origin = false;
     mesh_config_load(&s_cfg);
     const uint32_t now = now_s();
     mesh_nodedb_load(now);
@@ -1576,11 +1618,8 @@ static void map_open_node(uint32_t num)
     /* It can refuse -- the app is gated on the microSD -- and pushing the
      * detail anyway would stack it on whatever app is still in front. */
     if (strcmp(os_app_current(), "meshtastic") != 0) return;
-
-    static char title[64];
-    char nm[48];
-    snprintf(title, sizeof title, "%s", mesh_nodedb_name(n, nm, sizeof nm));
-    const os_view_t v = {.on_create = node_detail_create};
+    s_map_origin = true;
+    const os_view_t v = {.on_create = node_detail_create, .on_back = node_back};
     os_view_push(&v);
 }
 

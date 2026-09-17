@@ -1,0 +1,5 @@
+setup	done	i	1
+i18n	lang	i	0
+time	h24	i	1
+svc	rid_bg	i	1
+notify	bansec	i	0
