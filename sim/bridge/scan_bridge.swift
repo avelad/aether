@@ -184,6 +184,8 @@ let KNOWN: [String: String] = [
 final class Gatt: NSObject, CBPeripheralDelegate {
     private(set) var lines: [String] = []
     private var target: CBPeripheral?
+    private var closing: CBPeripheral?
+    private var pending: (CBPeripheral, CBCentralManager, Int)?
     private var seq = 0
     private var pendingSvcs = 0
     private var reads = 0, readsDone = 0
@@ -192,13 +194,17 @@ final class Gatt: NSObject, CBPeripheralDelegate {
     private weak var central: CBCentralManager?
     private var deadline: DispatchWorkItem?
 
-    var busy: Bool { target != nil }
+    var busy: Bool { target != nil || closing != nil || pending != nil }
 
     private func emit(_ s: String) { lines.append("G\t\(seq)\t" + s); writeGatt() }
     private func state(_ s: String) { emit("state\t\(s)") }
 
     func begin(_ p: CBPeripheral, central c: CBCentralManager, seq n: Int) {
         cancel(silent: true)
+        if closing != nil {
+            pending = (p, c, n)
+            return
+        }
         lines = []; seq = n; finished = false
         reads = 0; readsDone = 0; pendingSvcs = 0
         target = p; central = c
@@ -210,7 +216,7 @@ final class Gatt: NSObject, CBPeripheralDelegate {
         // connectable simply never answers, so the wait has to be bounded or
         // the UI hangs on a device that left the room.
         let d = DispatchWorkItem { [weak self] in
-            guard let s = self, s.target === p, !s.finished else { return }
+            guard let s = self, s.seq == n, s.target === p, !s.finished else { return }
             s.fail("timeout", "no answer")
         }
         deadline = d
@@ -218,13 +224,16 @@ final class Gatt: NSObject, CBPeripheralDelegate {
     }
 
     func cancel(silent: Bool = false) {
+        pending = nil
         deadline?.cancel(); deadline = nil
         if let p = target {
             if let n = notifying { p.setNotifyValue(false, for: n) }
+            closing = p
             central?.cancelPeripheralConnection(p)
         }
         notifying = nil; target = nil
-        if !silent && !finished { finished = true; state("cancelled") }
+        if !silent && !finished { state("cancelled") }
+        finished = true
     }
 
     /// Fail a request we never even started, so every request gets an answer.
@@ -243,24 +252,39 @@ final class Gatt: NSObject, CBPeripheralDelegate {
     }
 
     func connected(_ p: CBPeripheral) {
-        guard p === target else { return }
+        if p === closing { central?.cancelPeripheralConnection(p); return }
+        guard p === target, !finished else { return }
         state("discovering")
         p.discoverServices(nil)
     }
 
     func failedToConnect(_ p: CBPeripheral, _ e: Error?) {
+        if finishClosing(p) { return }
         guard p === target else { return }
         fail("connect", e?.localizedDescription ?? "refused")
     }
 
     func disconnected(_ p: CBPeripheral, _ e: Error?) {
+        if finishClosing(p) { return }
         guard p === target, !finished else { return }
         fail("dropped", e?.localizedDescription ?? "link lost")
+    }
+
+    private func finishClosing(_ p: CBPeripheral) -> Bool {
+        guard p === closing else { return false }
+        closing = nil
+        let next = pending
+        pending = nil
+        if let (peripheral, manager, request) = next {
+            begin(peripheral, central: manager, seq: request)
+        }
+        return true
     }
 
     // MARK: CBPeripheralDelegate
 
     func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
+        guard p === target, !finished else { return }
         if let e = error { fail("discover", e.localizedDescription); return }
         let svcs = p.services ?? []
         guard !svcs.isEmpty else { fail("discover", "no services"); return }
@@ -272,6 +296,7 @@ final class Gatt: NSObject, CBPeripheralDelegate {
     }
 
     func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
+        guard p === target, !finished else { return }
         for c in s.characteristics ?? [] {
             var props = ""
             if c.properties.contains(.read)   { props += "R" }
@@ -296,14 +321,16 @@ final class Gatt: NSObject, CBPeripheralDelegate {
             emit("progress\t\(readsDone)\t\(reads)")
             if reads == 0 { complete() }
             // A device may simply never answer a read it advertised as readable.
+            let request = seq
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
-                guard let s = self, s.target === p, !s.finished else { return }
+                guard let s = self, s.seq == request, s.target === p, !s.finished else { return }
                 s.complete()
             }
         }
     }
 
     func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
+        guard p === target, !finished else { return }
         let u = c.uuid.uuidString
         if let e = error {
             // This is the interesting failure: "insufficient authentication" is
@@ -329,6 +356,7 @@ final class Gatt: NSObject, CBPeripheralDelegate {
         if let p = target, notifying == nil {
             // Read and drop. Holding the link open is what the analysis said not
             // to do; the live view asks for it explicitly instead.
+            closing = p
             central?.cancelPeripheralConnection(p)
             target = nil
         }

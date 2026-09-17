@@ -104,6 +104,15 @@ cc -std=c11 -Wall -Wextra -O1 \
    -o /tmp/aether_gatt_test -lm
 /tmp/aether_gatt_test
 
+cc -std=c11 -Wall -Wextra -Werror -O1 -DESP_PLATFORM \
+   -I test/host/gatt_stubs -I components/svc_scan/include \
+   -I components/coproc/include -I components/scan_table/include \
+   -I components/ble_adv/include -I components/scan_metrics/include \
+   -I components/rid_link/include \
+   test/host/test_svc_gatt_link.c components/svc_scan/svc_gatt.c \
+   -o /tmp/aether_gatt_link_test -lm
+/tmp/aether_gatt_link_test
+
 # The compass geometry: handedness, tilt and the wrap at north, decided against
 # synthetic orientations whose answer is known. Three wrong compasses in a row
 # were all sign and axis mistakes that no single reading off a phone could tell

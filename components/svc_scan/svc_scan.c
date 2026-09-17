@@ -287,30 +287,28 @@ static uint8_t wanted_radios(void)
     return m ? m : (uint8_t)(RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI);
 }
 
-/* ONE PENDING REQUEST, POSTED BY THE UI AND SENT BY THE LINK TASK.
- *
- * svc_gatt runs on the LVGL task, and the link is the link task's: two tasks
- * writing to one SDIO slave is the bug that made Settings > Co-processor crash
- * on its second visit and cost a day to find. So a tap leaves a command here
- * and the task that owns the bus sends it, within its 200 ms poll.
- *
- * A single slot is enough because there is only ever one walk, and the UI will
- * not start a second while svc_gatt_busy() holds. `pending` is written LAST by
- * the poster and cleared FIRST by the sender, so the worst a race can do is
- * send a command twice or not at all -- never send half of one. */
-static uint8_t          s_req_op;
-static uint8_t          s_req_arg[RID_LINK_BODY_MAX - 1];
-static uint8_t          s_req_len;
-static volatile bool    s_req_pending;
+/* The UI posts commands; only the current bus owner sends them.
+ * Cancellation has a priority lane and survives a failed send. The latest
+ * requested read replaces unsent older reads. Copies are protected across
+ * the UI and link tasks, with no lock held during SDIO communication. */
+static uint8_t s_req_op, s_req_arg[RID_LINK_BODY_MAX - 1], s_req_len;
+static bool s_req_pending, s_cancel_pending;
+static portMUX_TYPE s_request_lock = portMUX_INITIALIZER_UNLOCKED;
 
 bool svc_scan_link_request(uint8_t op, const void *arg, size_t len)
 {
-    if (len > sizeof s_req_arg) return false;
-    if (s_req_pending) return false;          /* one is already on its way */
-    s_req_op = op;
-    s_req_len = (uint8_t)len;
-    if (len) memcpy(s_req_arg, arg, len);
-    s_req_pending = true;
+    if (len > sizeof s_req_arg || (len && !arg)) return false;
+    portENTER_CRITICAL(&s_request_lock);
+    if (op == RID_LINK_REQ_GATT_CANCEL) {
+        s_cancel_pending = true;
+        s_req_pending = false;
+    } else {
+        s_req_op = op;
+        s_req_len = (uint8_t)len;
+        if (len) memcpy(s_req_arg, arg, len);
+        s_req_pending = true;
+    }
+    portEXIT_CRITICAL(&s_request_lock);
     return true;
 }
 
@@ -327,13 +325,32 @@ bool svc_scan_link_request(uint8_t op, const void *arg, size_t len)
  * which a borrow deliberately leaves in place. */
 void svc_scan_link_send_pending(void)
 {
-    if (!s_req_pending) return;
-    const uint8_t op = s_req_op;
-    const uint8_t len = s_req_len;
-    uint8_t arg[sizeof s_req_arg];
-    if (len) memcpy(arg, s_req_arg, len);
-    s_req_pending = false;
-    coproc_gatt_request(op, arg, len);
+    uint8_t op, len, arg[sizeof s_req_arg];
+    bool cancel;
+    portENTER_CRITICAL(&s_request_lock);
+    cancel = s_cancel_pending;
+    if (!cancel && !s_req_pending) {
+        portEXIT_CRITICAL(&s_request_lock);
+        return;
+    }
+    if (cancel) {
+        op = RID_LINK_REQ_GATT_CANCEL;
+        len = 1;
+        arg[0] = 0;
+        s_cancel_pending = false;
+    } else {
+        op = s_req_op;
+        len = s_req_len;
+        if (len) memcpy(arg, s_req_arg, len);
+        s_req_pending = false;
+    }
+    portEXIT_CRITICAL(&s_request_lock);
+    if (!coproc_gatt_request(op, arg, len)) {
+        /* Teardown must reach the radio before a subsequent connection. */
+        portENTER_CRITICAL(&s_request_lock);
+        s_cancel_pending = true;
+        portEXIT_CRITICAL(&s_request_lock);
+    }
 }
 
 /* THE BAND THE CO-PROCESSOR SAID, or the one its channel number implies.

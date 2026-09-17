@@ -61,6 +61,7 @@
 #include "os_time.h"
 #include "os_ui.h"
 #include "svc_scan.h"
+#include "svc_gatt.h"
 #include "svc_trackers.h"
 
 void os_ui_sim_pump(void);
@@ -1435,11 +1436,13 @@ static void type_keys(const char *keys)
 #include "lock_tests.inc"
 #include "maps_tests.inc"
 
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
     long limit = 0;
     bool smoke = false, audit = false, shot_wide = false, story = false;
+    bool shot_rotate_after = false;
     bool touch = false;   /* --audit-touch: the §9 check on its own */
     bool calculator_test = false;
     bool remoteid_test = false;
@@ -1481,6 +1484,7 @@ int main(int argc, char **argv)
             shot_app = argv[i + 1];
             shot_out = argv[i + 2];
         }
+        if (!strcmp(argv[i], "--rotate-after")) { shot_rotate_after = true; continue; }
         if (!strcmp(argv[i], "--landscape")) shot_wide = true;
         /* --wifi-join <ssid> [open] pushes Settings' join form for a network
          * without going through the scan list, whose rows move between runs.
@@ -1717,6 +1721,14 @@ int main(int argc, char **argv)
         }
 
         type_keys(keys);
+        if (shot_rotate_after) {
+            uint32_t sequence = svc_gatt_seq();
+            os_ui_set_rotation_mode(shot_wide ? 0 : 90);
+            for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
+            printf("I ble-rotation: sequence before %u, after %u\n",
+                   (unsigned)sequence, (unsigned)svc_gatt_seq());
+        }
+
 
         /* Snapshot the current tree, not just the dirty areas last flushed.
          * Pointer-driven refreshes can otherwise leave a stale shadow frame. */
@@ -1757,9 +1769,13 @@ int main(int argc, char **argv)
         /* Depth is the only unambiguous answer to "which screen is this?".
          * Every pixel heuristic tried here produced a false positive: the
          * detail view and the walk view share group and note colours. */
+        if (!strcmp(shot_app, "ble"))
+            printf("I ble-session: state %d, sequence %u, busy %d, services %u, characteristics %u\n",
+                   svc_gatt_result()->state, (unsigned)svc_gatt_seq(), svc_gatt_busy(),
+                   svc_gatt_result()->svc_count, svc_gatt_result()->chr_count);
         printf("I shot: %s -> %s (view depth %d, showing %s)\n",
                shot_app, shot_out, os_view_depth(), os_app_current());
-        if (shot_wide) os_ui_set_rotation_mode(rot_was);
+        if (shot_wide || shot_rotate_after) os_ui_set_rotation_mode(rot_was);
         return 0;
     }
 

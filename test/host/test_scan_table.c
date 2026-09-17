@@ -865,8 +865,21 @@ static void test_width_and_frequency(void)
           "no width and no secondary is 20 MHz, which is all `sec` can say");
 }
 
+static void test_advertisement_ownership(void)
+{
+    scan_dev_table_t table = {0};
+    uint8_t addr[6] = {1, 2, 3, 4, 5, 6};
+    uint8_t packet[] = {2, 1, 6};
+    ble_adv_t adv = {.raw_ad=packet, .raw_ad_len=sizeof packet};
+    scan_dev_observe(&table, addr, SCAN_ADDR_PUBLIC, -60, true, &adv, 1.0f, 100);
+    packet[2] = 0;
+    CHECK(table.e[0].raw_ad_len == 3 && table.e[0].raw_ad[2] == 6,
+          "advertisement owns its bytes after the radio buffer is reused");
+}
+
 int main(void)
 {
+    test_advertisement_ownership();
     test_band();
     test_width_and_frequency();
     printf("scan_table host tests\n");

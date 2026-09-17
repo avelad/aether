@@ -133,6 +133,8 @@ void svc_gatt_live(const char *chr_uuid);
 
 /* Drop the link and stop. Safe at any point, including when idle. */
 void svc_gatt_cancel(void);
+/* Close the session and erase its transient result. */
+void svc_gatt_discard(void);
 
 /* Fold in whatever the source has produced since the last call. Same shape as
  * svc_scan_poll: the caller owns the clock. */

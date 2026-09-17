@@ -113,8 +113,8 @@ typedef struct {
      *
      * ble_adv parsed this all along and the table dropped it, so nothing
      * downstream could name a vendor — the SIG lookup had nothing to look up.
-     * Only the id is kept, never the payload: ble_adv_t's mfg_data points INTO
-     * the caller's buffer and does not outlive the parse. */
+     * The decoded company ID and a bounded copy of the latest advertisement
+     * are owned here; parser payload pointers do not outlive the parse. */
     uint16_t  company;
     bool      has_company;
 
@@ -177,6 +177,8 @@ typedef struct {
     uint32_t  first_seen_ms;
     uint32_t  last_seen_ms;
     uint32_t  sightings;          /* how many advertisements folded in here */
+    uint8_t   raw_ad[BLE_ADV_RAW_MAX];
+    uint8_t   raw_ad_len;         /* most recent advertisement, not accumulated */
 } scan_dev_t;
 
 typedef struct {

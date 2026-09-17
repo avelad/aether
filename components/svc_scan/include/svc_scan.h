@@ -106,8 +106,9 @@ void svc_scan_link_set_holder(const svc_scan_link_holder_t *h);
 /* Hands one request to the task that owns the link, to be sent on its next
  * pass. Safe from the UI task, which is the whole point -- a GATT walk is
  * started by a tap, and the tap may not write to the bus itself for the reason
- * above. False when a request is already waiting to go out, which the caller
- * should read as "not now" rather than as a failure: there is one walk.
+ * above. The newest unsent request replaces an older one. Cancellation has
+ * priority and is retried before a subsequent request. False means malformed
+ * arguments; accepted requests may still fail at the radio or time out.
  *
  * Only requests that answer immediately belong here. The reply is consumed by
  * the link task and thrown away; what a walk finds comes back as

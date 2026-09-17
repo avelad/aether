@@ -109,6 +109,7 @@ typedef enum {
 #define BLE_EDDY_EID  0x30
 
 #define BLE_ADV_NAME_MAX  32
+#define BLE_ADV_RAW_MAX   62
 #define BLE_ADV_URL_MAX   64
 #define BLE_ADV_UUID16_MAX 8
 
@@ -117,6 +118,8 @@ typedef enum {
  * "present and zero" are genuinely different — a beacon really can report 0 %
  * battery. */
 typedef struct {
+    const uint8_t *raw_ad;              /* valid only while the caller's buffer lives */
+    uint8_t raw_ad_len;                 /* bounded preview for the selected sheet */
     /* --- raw AD structures --- */
     bool     has_flags;
     uint8_t  flags;

@@ -215,11 +215,27 @@ static void test_missing_source(void)
      * bridge simply has not answered yet, and the UI shows progress. */
     ieq(svc_gatt_result()->state, GATT_CONNECTING, "still waiting");
     CHECK(svc_gatt_busy(), "and still busy");
+    uint32_t old_seq = svc_gatt_seq();
+    svc_gatt_poll(27000);
+    ieq(svc_gatt_result()->state, GATT_FAILED, "silent bridge times out");
+    CHECK(!svc_gatt_busy(), "timeout releases busy");
+    CHECK(svc_gatt_seq() != old_seq, "timeout invalidates late answers");
+    svc_gatt_discard();
+    ieq(svc_gatt_result()->state, GATT_IDLE, "leaving erases the result");
+    ieq(svc_gatt_result()->svc_count, 0, "no services retained after leaving");
+    seq(svc_gatt_result()->err_text, "", "no error retained after leaving");
+    use_fixture("gatt_iphone");
+    svc_gatt_request(addr, SCAN_ADDR_PUBLIC);
     svc_gatt_cancel();
+    svc_gatt_poll(28000);
+    ieq(svc_gatt_result()->state, GATT_CANCELLED, "late answer cannot revive cancellation");
+    ieq(svc_gatt_result()->svc_count, 0, "late services are ignored");
+    svc_gatt_discard();
 }
 
 int main(void)
 {
+    setenv("AETHER_GATT_SEQUENCE_BASE", "0", 1);
     printf("svc_gatt host tests\n");
     test_iphone();
     test_bonding_refusal();

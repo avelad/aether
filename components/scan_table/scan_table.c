@@ -111,6 +111,11 @@ scan_dev_t *scan_dev_observe(scan_dev_table_t *t,
     scan_ema_push(&e->rssi, (float)rssi, alpha);
 
     if (adv) {
+        if (adv->raw_ad && adv->raw_ad_len) {
+            e->raw_ad_len = adv->raw_ad_len < sizeof e->raw_ad ?
+                            adv->raw_ad_len : sizeof e->raw_ad;
+            memcpy(e->raw_ad, adv->raw_ad, e->raw_ad_len);
+        }
         /* A name only ever improves. A device that sent a shortened name in one
          * advertisement and the full one in the next must end up with the full
          * one — and must never lose a name it already gave us because a later

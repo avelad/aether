@@ -190,6 +190,8 @@ bool ble_adv_parse(const uint8_t *data, size_t len, ble_adv_t *out)
     if (!out) return false;
     memset(out, 0, sizeof *out);
     if (!data || len == 0) return false;
+    out->raw_ad = data;
+    out->raw_ad_len = (uint8_t)(len < BLE_ADV_RAW_MAX ? len : BLE_ADV_RAW_MAX);
 
     bool understood = false;
     size_t i = 0;

@@ -1,26 +1,15 @@
-/*
- * app_ble — what is transmitting around you, without transmitting back.
- *
- * PHASE5-ANALYSIS §11.10 fixes the scope: everything here listens. Passive
- * scanning, identification from the advertisement, sorting, filters. The GATT
- * screens are deliberately absent — they transmit, they take the scanner off
- * its schedule, and the link has no request/response class yet.
- *
- * Every value on screen is labelled with where it came from, because the whole
- * analysis turned on that distinction: an advertisement NAMES a service without
- * yielding a byte of it.
- */
+/* Bluetooth scanner with one automatically read, uncached device sheet.
+ * Advertisement and GATT provenance remain visible; leaving the sheet tears
+ * down its request and drops the selected result. */
 #include "app_ble.h"
 
 #include <stdio.h>
 #include <string.h>
-#include <time.h>
 
 #include "lvgl.h"
 
 #include "aether_font.h"
 #include "aether_icons.h"
-#include "ident_cache.h"
 #include "os_core.h"
 #include "os_power.h"
 #include "os_haptic.h"
@@ -52,11 +41,6 @@ static lv_obj_t  *s_root;
 static lv_obj_t  *s_list;
 static lv_obj_t  *s_count;
 static lv_timer_t *s_tick;
-/* Wall clock in seconds, the same way app_meshtastic gets it: the cache
- * stamps a battery reading with when it was taken, and that has to survive a
- * reboot, so it cannot be the tick. */
-static uint32_t now_s(void) { return (uint32_t)time(NULL); }
-
 static scan_sort_t s_sort = SCAN_SORT_SIGNAL;
 /* Not persisted, on purpose. A filter is a way of looking at the room you are
  * standing in; coming back tomorrow to a list that is hiding things because of
@@ -72,17 +56,7 @@ static bool       s_was_wide;
  * re-sorted and aged under the detail view, so the row moves. The address is
  * the identity. */
 static uint8_t    s_detail_addr[6];
-/* Carried alongside the address because a connection needs it and the table is
- * the only place it exists: six bytes mean a different device as a public
- * address than as a random one, and a walk started with the wrong one simply
- * times out. Refreshed from the table at the moment of asking rather than
- * remembered from the tap -- a resolvable address may have rotated in between,
- * and then the walk should fail for the honest reason. */
-static uint8_t    s_detail_type;
-
-static lv_obj_t   *s_gatt_body;     /* the walk view's own container */
-static lv_timer_t *s_gatt_tick;
-
+static scan_dev_t s_detail_snapshot;
 
 static void sync_list(lv_obj_t *parent);
 static void refresh(void);
@@ -204,687 +178,6 @@ static void note(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg)
 }
 
 
-/* ==================================================================== GATT
- *
- * Everything below transmits. §11.2: on the board a connection makes the C6
- * leave the sniffer's schedule, so nothing here ever starts on its own — one
- * device, one deliberate tap, and a confirmation before it happens.
- */
-
-static void gatt_build(lv_obj_t *parent);
-
-/* The device the detail view is about, looked up fresh. It can be gone: the
- * table ages entries out at thirty seconds and a person can sit on this screen
- * for longer than that. */
-static const scan_dev_t *detail_dev(void)
-{
-    const scan_dev_table_t *t = svc_scan_devices();
-    for (size_t i = 0; i < t->n; i++)
-        if (memcmp(t->e[i].addr, s_detail_addr, 6) == 0) return &t->e[i];
-    return NULL;
-}
-
-static void gatt_tick_cb(lv_timer_t *t)
-{
-    LV_UNUSED(t);
-    svc_gatt_poll(lv_tick_get());
-    if (s_gatt_body) { lv_obj_clean(s_gatt_body); gatt_build(s_gatt_body); }
-}
-
-/* --- the full discovered tree, the developer's view --------------------- */
-
-static void tree_create(lv_obj_t *root)
-{
-    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(root, LV_DIR_VER);
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 2, LV_PART_MAIN);
-
-    const gatt_result_t *g = svc_gatt_result();
-    for (uint8_t si = 0; si < g->svc_count; si++) {
-        lv_obj_t *sl = lv_label_create(root);
-        lv_label_set_text(sl, g->svc[si].uuid);
-        lv_obj_set_style_text_color(sl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
-        lv_obj_set_style_pad_top(sl, 10, LV_PART_MAIN);
-        lv_label_set_long_mode(sl, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(sl, LV_PCT(100));
-
-        for (uint8_t ci = 0; ci < g->chr_count; ci++) {
-            if (g->chr[ci].svc != si) continue;
-            const gatt_chr_t *c = &g->chr[ci];
-            char props[8] = {0};
-            size_t at = 0;
-            if (c->props & GATT_PROP_READ)   props[at++] = 'R';
-            if (c->props & GATT_PROP_WRITE)  props[at++] = 'W';
-            if (c->props & GATT_PROP_NOTIFY) props[at++] = 'N';
-
-            char line[160];
-            if (c->read_failed)
-                snprintf(line, sizeof line, "   %s  %s  —", c->uuid, props);
-            else if (c->has_value)
-                snprintf(line, sizeof line, "   %s  %s  %s", c->uuid, props, c->value);
-            else
-                snprintf(line, sizeof line, "   %s  %s", c->uuid, props);
-
-            lv_obj_t *cl = lv_label_create(root);
-            lv_label_set_text(cl, line);
-            lv_obj_set_style_text_color(cl,
-                lv_color_hex(c->read_failed ? 0xe5484d : 0x8a949e), LV_PART_MAIN);
-            lv_label_set_long_mode(cl, LV_LABEL_LONG_WRAP);
-            lv_obj_set_width(cl, LV_PCT(100));
-        }
-    }
-    note(root, T(T_LEGEND), 0x1c2128, 0x6b7480);
-}
-
-static void tree_open(lv_event_t *ev)
-{
-    LV_UNUSED(ev);
-    os_haptic_tick();
-    os_view_t v = { .on_create = tree_create };
-    os_view_push(&v);
-}
-
-/* --- live notify -------------------------------------------------------- */
-
-static void live_start(lv_event_t *ev)
-{
-    const char *uuid = lv_event_get_user_data(ev);
-    os_haptic_tick();
-    svc_gatt_live(uuid);
-}
-
-static void gatt_stop(lv_event_t *ev)
-{
-    LV_UNUSED(ev);
-    os_haptic_tick();
-    svc_gatt_cancel();
-}
-
-/* --- the one view, rendered by state ------------------------------------ */
-
-static void gatt_build(lv_obj_t *parent)
-{
-    const gatt_result_t *g = svc_gatt_result();
-    char buf[160];
-
-    switch (g->state) {
-    case GATT_CONNECTING:
-    case GATT_DISCOVERING:
-    case GATT_READING: {
-        lv_obj_t *l = lv_label_create(parent);
-        lv_label_set_text(l, g->state == GATT_CONNECTING  ? T(T_CONNECTING)
-                           : g->state == GATT_DISCOVERING ? T(T_DISCOVERING)
-                                                          : T(T_READING));
-        lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), LV_PART_MAIN);
-        lv_obj_set_style_pad_top(l, 24, LV_PART_MAIN);
-
-        if (g->read_total) {
-            snprintf(buf, sizeof buf, "%u %s %u",
-                     (unsigned)g->read_done, T(T_OF), (unsigned)g->read_total);
-            lv_obj_t *p2 = lv_label_create(parent);
-            lv_label_set_text(p2, buf);
-            lv_obj_set_style_text_color(p2, lv_color_hex(0x6b7480), LV_PART_MAIN);
-        }
-        if (g->svc_count) {
-            snprintf(buf, sizeof buf, "%s: %u", T(T_SERVICES), (unsigned)g->svc_count);
-            lv_obj_t *sc = lv_label_create(parent);
-            lv_label_set_text(sc, buf);
-            lv_obj_set_style_text_color(sc, lv_color_hex(0x6b7480), LV_PART_MAIN);
-        }
-        lv_obj_t *b = lv_button_create(parent);
-        lv_obj_set_width(b, LV_PCT(100));
-        lv_obj_set_height(b, 48);
-        lv_obj_set_style_bg_color(b, lv_color_hex(0x3a1416), LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-        lv_obj_add_event_cb(b, gatt_stop, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *bl = lv_label_create(b);
-        lv_label_set_text(bl, T(T_CANCEL));
-        lv_obj_set_style_text_color(bl, lv_color_hex(0xff9d9d), LV_PART_MAIN);
-        lv_obj_center(bl);
-        break;
-    }
-
-    case GATT_DONE:
-    case GATT_LIVE: {
-        if (g->state == GATT_LIVE) {
-            lv_obj_t *v = lv_label_create(parent);
-            /* ASCII "--", not an em dash: U+2014 is not in aether_display_48's
-             * range, so it fell back to the 16 px face and the placeholder came
-             * out tiny beside the value it stands in for. APP-PATTERN §3. */
-            lv_label_set_text(v, g->live_value[0] ? g->live_value : "--");
-            lv_obj_set_style_text_font(v, &aether_display_48, LV_PART_MAIN);
-            lv_obj_set_style_text_color(v, lv_color_hex(0xffffff), LV_PART_MAIN);
-            lv_obj_set_style_pad_top(v, 12, LV_PART_MAIN);
-            lv_obj_set_width(v, LV_PCT(100));
-            lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-            snprintf(buf, sizeof buf, "%s · %lu %s",
-                     g->live_uuid, (unsigned long)g->live_updates, T(T_UPDATES));
-            lv_obj_t *u = lv_label_create(parent);
-            lv_label_set_text(u, buf);
-            lv_obj_set_style_text_color(u, lv_color_hex(0x6b7480), LV_PART_MAIN);
-            lv_label_set_long_mode(u, LV_LABEL_LONG_WRAP);
-            lv_obj_set_width(u, LV_PCT(100));
-        }
-
-        /* Kept, so it never has to be read again. §11.9 replaced a polling
-         * interval with exactly this: the Device Information fields do not
-         * change for the life of the device, and re-reading them costs a
-         * connection that takes the co-processor off the sniffer's schedule.
-         *
-         * On DONE only. A walk still in progress has half the fields and would
-         * write a partial identity over a complete one — set_if() protects the
-         * strings, but there is no reason to hand it the chance. */
-        if (g->state == GATT_DONE) {
-            ident_cache_put(g->addr, now_s(), g->manufacturer, g->model,
-                            g->serial, g->firmware, g->hardware,
-                            g->has_battery, g->battery);
-            ident_cache_save();
-        }
-
-        bool any = g->manufacturer[0] || g->model[0] || g->serial[0] ||
-                   g->firmware[0] || g->hardware[0] || g->has_battery;
-        if (any) {
-            lv_obj_t *grp = group(parent, T(T_DIS));
-            if (g->manufacturer[0]) kv_row(grp, T(T_MANUF),    g->manufacturer, 0xe6edf3);
-            if (g->model[0])        kv_row(grp, T(T_MODEL),    g->model,        0xe6edf3);
-            if (g->firmware[0])     kv_row(grp, T(T_FIRMWARE), g->firmware,     0xe6edf3);
-            if (g->hardware[0])     kv_row(grp, T(T_HARDWARE), g->hardware,     0xe6edf3);
-            if (g->serial[0])       kv_row(grp, T(T_SERIAL),   g->serial,       0xe6edf3);
-            if (g->has_battery) {
-                snprintf(buf, sizeof buf, "%u %%", (unsigned)g->battery);
-                kv_row(grp, T(T_BATTERY), buf, g->battery < 25 ? 0xf0b849 : 0x3fb950);
-            }
-        } else if (g->state == GATT_DONE) {
-            note(parent, T(T_NOTHING_READ), 0x1c2128, 0x8a949e);
-        }
-
-        /* A device that answered some reads and refused others is the common
-         * case §11.5 got wrong, so it gets said plainly rather than leaving
-         * empty rows to be read as "this device has no model number". */
-        if (g->auth_refused) {
-            note(parent, T(T_FAIL_AUTH), 0x2b2412, 0xd9c18a);
-            note(parent, T(T_NOPAIR), 0x1c2128, 0x8a949e);
-        }
-
-        lv_obj_t *grp2 = group(parent, NULL);
-        snprintf(buf, sizeof buf, "%u", (unsigned)g->svc_count);
-        kv_row(grp2, T(T_SERVICES), buf, 0xe6edf3);
-
-        /* The live button only exists if something actually notifies. */
-        if (g->state == GATT_DONE) {
-            static char live_uuid[GATT_UUID_LEN];
-            const gatt_chr_t *n = NULL;
-            for (uint8_t i = 0; i < g->chr_count; i++)
-                if (g->chr[i].props & GATT_PROP_NOTIFY) { n = &g->chr[i]; break; }
-            if (n) {
-                snprintf(live_uuid, sizeof live_uuid, "%s", n->uuid);
-                lv_obj_t *b = lv_button_create(parent);
-                lv_obj_set_width(b, LV_PCT(100));
-                lv_obj_set_height(b, 48);
-                lv_obj_set_style_bg_color(b, lv_color_hex(0x14361f), LV_PART_MAIN);
-                lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-                lv_obj_add_event_cb(b, live_start, LV_EVENT_CLICKED, live_uuid);
-                lv_obj_t *bl = lv_label_create(b);
-                snprintf(buf, sizeof buf, "%s · %s", T(T_LIVE), n->uuid);
-                lv_label_set_text(bl, buf);
-                lv_label_set_long_mode(bl, LV_LABEL_LONG_DOT);
-                lv_obj_set_width(bl, LV_PCT(94));
-                lv_obj_set_style_text_color(bl, lv_color_hex(0x7ee2a0), LV_PART_MAIN);
-                lv_obj_center(bl);
-            }
-        }
-
-        lv_obj_t *tb = lv_button_create(parent);
-        lv_obj_set_width(tb, LV_PCT(100));
-        lv_obj_set_height(tb, 48);
-        lv_obj_set_style_bg_color(tb, lv_color_hex(0x1f3b63), LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(tb, 0, LV_PART_MAIN);
-        lv_obj_add_event_cb(tb, tree_open, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *tl = lv_label_create(tb);
-        lv_label_set_text(tl, T(T_TREE));
-        lv_obj_set_style_text_color(tl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
-        lv_obj_center(tl);
-
-        if (g->state == GATT_LIVE) {
-            lv_obj_t *b = lv_button_create(parent);
-            lv_obj_set_width(b, LV_PCT(100));
-            lv_obj_set_height(b, 48);
-            lv_obj_set_style_bg_color(b, lv_color_hex(0x3a1416), LV_PART_MAIN);
-            lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-            lv_obj_add_event_cb(b, gatt_stop, LV_EVENT_CLICKED, NULL);
-            lv_obj_t *bl = lv_label_create(b);
-            lv_label_set_text(bl, T(T_DISCONNECT));
-            lv_obj_set_style_text_color(bl, lv_color_hex(0xff9d9d), LV_PART_MAIN);
-            lv_obj_center(bl);
-        } else {
-            /* Why there is no refresh interval here, said once where someone
-             * looking at a stale serial number will read it (§11.9.4). */
-            note(parent, T(T_IMMUTABLE), 0x1c2128, 0x6b7480);
-        }
-        break;
-    }
-
-    case GATT_FAILED: {
-        lv_obj_t *t = lv_label_create(parent);
-        lv_label_set_text(t, T(T_FAIL));
-        lv_obj_set_style_text_font(t, &aether_display_28, LV_PART_MAIN);
-        lv_obj_set_style_text_color(t, lv_color_hex(0xff9d9d), LV_PART_MAIN);
-        lv_obj_set_style_pad_top(t, 20, LV_PART_MAIN);
-
-        const char *why = g->err == GATT_ERR_AUTH    ? T(T_FAIL_AUTH)
-                        : g->err == GATT_ERR_GONE    ? T(T_FAIL_GONE)
-                        : g->err == GATT_ERR_DROPPED ? T(T_FAIL_DROP)
-                                                     : T(T_FAIL_CONN);
-        note(parent, why, 0x2b1416, 0xe3a5a7);
-        if (g->err == GATT_ERR_AUTH) note(parent, T(T_NOPAIR), 0x1c2128, 0x8a949e);
-
-        /* Whatever it did manage before refusing is kept, not thrown away. */
-        if (g->svc_count) {
-            lv_obj_t *grp = group(parent, NULL);
-            snprintf(buf, sizeof buf, "%u", (unsigned)g->svc_count);
-            kv_row(grp, T(T_SERVICES), buf, 0xe6edf3);
-            lv_obj_t *tb = lv_button_create(parent);
-            lv_obj_set_width(tb, LV_PCT(100));
-            lv_obj_set_height(tb, 48);
-            lv_obj_set_style_bg_color(tb, lv_color_hex(0x1f3b63), LV_PART_MAIN);
-            lv_obj_set_style_shadow_width(tb, 0, LV_PART_MAIN);
-            lv_obj_add_event_cb(tb, tree_open, LV_EVENT_CLICKED, NULL);
-            lv_obj_t *tl = lv_label_create(tb);
-            lv_label_set_text(tl, T(T_TREE));
-            lv_obj_set_style_text_color(tl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
-            lv_obj_center(tl);
-        }
-        if (g->err_text[0]) {
-            lv_obj_t *e = lv_label_create(parent);
-            lv_label_set_text(e, g->err_text);
-            lv_label_set_long_mode(e, LV_LABEL_LONG_WRAP);
-            lv_obj_set_width(e, LV_PCT(100));
-            lv_obj_set_style_text_color(e, lv_color_hex(0x6b7480), LV_PART_MAIN);
-        }
-        break;
-    }
-
-    case GATT_CANCELLED:
-    default:
-        note(parent, T(T_NOTHING_READ), 0x1c2128, 0x8a949e);
-        break;
-    }
-}
-
-static void gatt_view_create(lv_obj_t *root)
-{
-    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(root, LV_DIR_VER);
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
-
-    s_gatt_body = root;
-    gatt_build(root);
-
-    if (s_gatt_tick) lv_timer_delete(s_gatt_tick);
-    s_gatt_tick = lv_timer_create(gatt_tick_cb, 400, NULL);
-}
-
-static void gatt_view_destroy(void)
-{
-    if (s_gatt_tick) { lv_timer_delete(s_gatt_tick); s_gatt_tick = NULL; }
-    s_gatt_body = NULL;
-    /* Leaving the screen drops the link. The one thing that must never happen
-     * is a connection outliving the view that asked for it. */
-    svc_gatt_cancel();
-}
-
-/* --- the confirmation, which is the whole ethical surface --------------- */
-
-static void confirm_close(void)
-{
-    os_modal_close();
-}
-
-static void confirm_dismiss(lv_event_t *ev) { LV_UNUSED(ev); confirm_close(); }
-
-static void confirm_go(lv_event_t *ev)
-{
-    LV_UNUSED(ev);
-    confirm_close();
-    os_haptic_click();
-    const scan_dev_t *d = detail_dev();
-    svc_gatt_request(s_detail_addr, d ? d->addr_type : s_detail_type);
-    os_view_t v = {                    .on_create = gatt_view_create,
-                    .on_destroy = gatt_view_destroy };
-    os_view_push(&v);
-}
-
-static void confirm_open(lv_event_t *ev)
-{
-    LV_UNUSED(ev);
-    if (os_modal_is_open() || svc_gatt_busy()) return;
-
-    /* os_modal owns the scrim, the card, the font and the teardown. This one
-     * already had a scrim and already pinned its font — it is here because a
-     * sixth hand-built modal is a sixth chance to forget, not because this one
-     * was wrong. */
-    lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
-
-    lv_obj_t *h = lv_label_create(card);
-    lv_label_set_text(h, T(T_CONFIRM_TITLE));
-    lv_obj_set_style_text_color(h, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(h, LV_PCT(100));
-
-    lv_obj_t *b1 = lv_label_create(card);
-    lv_label_set_text(b1, T(T_CONFIRM_BODY));
-    lv_label_set_long_mode(b1, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(b1, LV_PCT(100));
-    lv_obj_set_style_text_color(b1, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
-
-    lv_obj_t *go = lv_button_create(card);
-    lv_obj_set_width(go, LV_PCT(100));
-    lv_obj_set_height(go, 48);
-    lv_obj_set_style_bg_color(go, lv_color_hex(0x1f3b63), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(go, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(go, confirm_go, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *gl = lv_label_create(go);
-    lv_label_set_text(gl, T(T_GO));
-    lv_obj_set_style_text_color(gl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
-    lv_obj_center(gl);
-
-    lv_obj_t *no = lv_button_create(card);
-    lv_obj_set_width(no, LV_PCT(100));
-    lv_obj_set_height(no, 48);
-    lv_obj_set_style_bg_opa(no, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(no, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(no, confirm_dismiss, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *nl = lv_label_create(no);
-    lv_label_set_text(nl, T(T_CANCEL));
-    lv_obj_set_style_text_color(nl, lv_color_hex(0x8a949e), LV_PART_MAIN);
-    lv_obj_center(nl);
-}
-
-/* ble_kind_name() is English by contract — its header says screen text goes
- * through the app's own T(). Only one of the thirteen kinds needs translating:
- * the rest are brand and protocol names, and "iBeacon" is iBeacon in every
- * language. UNKNOWN is a sentence about what we failed to work out, and it was
- * appearing as "Unknown" on a Spanish screen. */
-static const char *kind_label(ble_kind_t k)
-{
-    return (k == BLE_KIND_UNKNOWN) ? T(T_KIND_UNKNOWN) : ble_kind_name(k);
-}
-
-static void detail_create(lv_obj_t *root)
-{
-    /* Roots do not scroll unless asked, and this one is far taller than the
-     * 464 px landscape leaves. APP-PATTERN §5. */
-    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(root, LV_DIR_VER);
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 6, LV_PART_MAIN);
-
-    const scan_dev_t *d = detail_dev();
-
-    if (!d) {
-        /* It aged out while the detail view was open. Say so rather than
-         * showing a frozen copy of what it used to be. */
-        note(root, T(T_EMPTY), 0x1c2128, 0x8a949e);
-        return;
-    }
-
-    char buf[96], addr[24];
-    fmt_addr(addr, sizeof addr, d->addr);
-
-    lv_obj_t *title = lv_label_create(root);
-    lv_label_set_text(title, d->has_name ? d->name : addr);
-    lv_obj_set_style_text_font(title, &aether_display_28, LV_PART_MAIN);
-    lv_obj_set_style_text_color(title, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(title, LV_PCT(100));
-
-    lv_obj_t *sub = lv_label_create(root);
-    snprintf(buf, sizeof buf, "%s · %s", addr, addr_type_str(d->addr_type));
-    lv_label_set_text(sub, buf);
-    lv_obj_set_style_text_color(sub, lv_color_hex(0x6b7480), LV_PART_MAIN);
-
-    /* A tracker warning goes ABOVE everything. It is the only thing on this
-     * screen that is about the person holding the device rather than about the
-     * device being looked at, and burying it under six rows of signal readings
-     * would be the wrong way round. */
-    if (svc_trackers_is_suspect(d->addr)) {
-        note(root, T(T_TRACKER), 0x2b1416, 0xff9d9d);
-        note(root, T(T_TRACKER_NOTE), 0x1c2128, 0x8a949e);
-    }
-
-    /* --- identification: everything here came from the advertisement --- */
-    lv_obj_t *g = group(root, T(T_IDENT));
-    kv_row(g, T(T_IDENT), kind_label(d->kind), 0xe6edf3);
-
-    /* Who made it. Two independent answers, and both are worth having:
-     *
-     *   the Bluetooth SIG company from the manufacturer data — what the device
-     *   SAYS it is, present on most advertisements that carry any;
-     *   the IEEE OUI from the address — what the address block says, which a
-     *   device cannot choose.
-     *
-     * Neither is shown when there is no table on the card, and the OUI is
-     * meaningless for a random or opaque address, so it is not offered there:
-     * a resolvable-random address belongs to nobody. */
-    char vend[48];
-    if (d->has_company && vendor_db_company(d->company, vend, sizeof vend))
-        kv_row(g, T(T_MAKER), vend, 0xe6edf3);
-    if (d->addr_type == SCAN_ADDR_PUBLIC &&
-        vendor_db_oui(d->addr, vend, sizeof vend))
-        kv_row(g, T(T_ADDR_OWNER), vend, 0xe6edf3);
-    kv_row(g, T(T_CONNECTABLE), d->connectable ? T(T_YES) : T(T_NO),
-           d->connectable ? 0x3fb950 : 0x6b7480);
-    kv_row(g, T(T_ADDRESS), addr_type_str(d->addr_type), 0xe6edf3);
-    /* Saying "random" is only half of it. The consequences are that the vendor
-     * lookup above is absent for a reason and that this row will be a different
-     * device tomorrow — both of which are otherwise read as the scanner being
-     * poor rather than the address being private by design. */
-    if (d->addr_type == SCAN_ADDR_RANDOM_STATIC ||
-        d->addr_type == SCAN_ADDR_RANDOM_RESOLVABLE ||
-        d->addr_type == SCAN_ADDR_RANDOM_NONRESOLVABLE)
-        note(root, T(T_RANDOM_NOTE), 0x1c2128, 0x6b7480);
-    /* NOT for SCAN_ADDR_OPAQUE. That is the simulator's CoreBluetooth host
-     * identifier, which is stable rather than rotating — the row above already
-     * says it is not an address, and claiming it will change on its own would
-     * be a different and false statement. */
-
-    /* --- the menu, which is not the food ---------------------------------
-     *
-     * §11.8: a service UUID in an advertisement means "I have this service" and
-     * gives no byte of its contents. Worth showing anyway — it is how you tell
-     * a heart-rate strap from a thermometer without touching the radio — as
-     * long as the screen says what it is and is not. */
-    if (d->uuid16_count > 0) {
-        lv_obj_t *sg = group(root, T(T_ADVERTISED));
-        for (uint8_t i = 0; i < d->uuid16_count; i++) {
-            const char *nm = ble_svc_name(d->uuid16[i]);
-            char id[16];
-            snprintf(id, sizeof id, "0x%04X", d->uuid16[i]);
-            /* The hex is the label and the name is the value, not the other way
-             * round: two unnamed services would otherwise be two rows both
-             * headed with the same placeholder. */
-            kv_row(sg, id, nm ? nm : "", 0xe6edf3);
-        }
-        /* An incomplete list is the norm, not the exception, and saying so is
-         * what stops "no battery service" being read as a fact. */
-        if (!d->uuid16_complete) note(root, T(T_ADV_INCOMPLETE), 0x1c2128, 0x6b7480);
-        note(root, T(T_ADV_MENU), 0x1c2128, 0x6b7480);
-    }
-
-    /* --- what we already know about it -----------------------------------
-     *
-     * A device we have walked before shows its identity IMMEDIATELY and with
-     * the radio untouched, which is the thing §11.9 chose a cache over polling
-     * to get. Only when there is no live walk on screen — the live result is
-     * fresher by definition and gets its own group below.
-     *
-     * Every row says where it came from. Rule 2 of §11.10: a field whose
-     * provenance is invisible is a field somebody will read as current. */
-    const ident_t *cached = ident_cache_find(d->addr);
-    if (cached && svc_gatt_result()->state == GATT_IDLE) {
-        ident_cache_touch(d->addr, now_s());
-        lv_obj_t *cg = group(root, T(T_CACHED));
-        if (cached->manufacturer[0]) kv_row(cg, T(T_MANUF),    cached->manufacturer, 0xe6edf3);
-        if (cached->model[0])        kv_row(cg, T(T_MODEL),    cached->model,        0xe6edf3);
-        if (cached->firmware[0])     kv_row(cg, T(T_FIRMWARE), cached->firmware,     0xe6edf3);
-        if (cached->hardware[0])     kv_row(cg, T(T_HARDWARE), cached->hardware,     0xe6edf3);
-        if (cached->serial[0])       kv_row(cg, T(T_SERIAL),   cached->serial,       0xe6edf3);
-
-        /* The battery is the one field that moves, so it carries its age. A
-         * cached level shown as a bare percentage is a measurement presented as
-         * a reading, and on a coin cell those are months apart. */
-        if (cached->has_battery) {
-            const uint32_t age = ident_battery_age_s(cached, now_s());
-            if (age >= 86400u)     snprintf(buf, sizeof buf, "%u %% · %ud",
-                                            (unsigned)cached->battery, (unsigned)(age / 86400u));
-            else if (age >= 3600u) snprintf(buf, sizeof buf, "%u %% · %uh",
-                                            (unsigned)cached->battery, (unsigned)(age / 3600u));
-            else                   snprintf(buf, sizeof buf, "%u %% · %um",
-                                            (unsigned)cached->battery, (unsigned)(age / 60u));
-            kv_row(cg, T(T_BATTERY), buf, cached->battery < 25 ? 0xf0b849 : 0x3fb950);
-        }
-        note(root, T(T_CACHED_NOTE), 0x1c2128, 0x6b7480);
-    }
-
-    /* A device that gave us a name, a kind, a maker, a service or a payload has
-     * something on this screen. One that gave us none of those looks broken,
-     * and is not: §11.8's third example is seven bytes of flags, and that is
-     * what serious equipment usually looks like. */
-    if (!d->has_name && d->kind == BLE_KIND_UNKNOWN && !d->has_company &&
-        d->uuid16_count == 0 && !d->has_ibeacon && !d->has_url && !d->has_tlm) {
-        note(root, T(T_SILENT), 0x1c2128, 0x8a949e);
-        note(root, T(T_SILENT_NOTE), 0x1c2128, 0x6b7480);
-    }
-
-    /* --- what it actually said ------------------------------------------
-     *
-     * The classification above named a format; this is the content. Until the
-     * table carried the decoded payload there was nothing to put here, and the
-     * screen could tell you a thing was an iBeacon without telling you WHICH
-     * iBeacon — which is the only question anybody has about one.
-     *
-     * The group appears only when there is something in it. An empty "What it
-     * broadcasts" heading would say the device is silent, and it is not: it is
-     * a kind we do not decode. */
-    if (d->has_ibeacon || d->has_url || d->has_tlm || d->has_apple_type) {
-        lv_obj_t *b = group(root, T(T_BROADCAST));
-
-        if (d->has_ibeacon) {
-            /* Canonical 8-4-4-4-12. An iBeacon UUID is compared against a
-             * deployment's list by eye as often as by machine, and the grouped
-             * form is the one those lists are written in. */
-            snprintf(buf, sizeof buf,
-                     "%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X",
-                     d->ibeacon_uuid[0],  d->ibeacon_uuid[1],  d->ibeacon_uuid[2],
-                     d->ibeacon_uuid[3],  d->ibeacon_uuid[4],  d->ibeacon_uuid[5],
-                     d->ibeacon_uuid[6],  d->ibeacon_uuid[7],  d->ibeacon_uuid[8],
-                     d->ibeacon_uuid[9],  d->ibeacon_uuid[10], d->ibeacon_uuid[11],
-                     d->ibeacon_uuid[12], d->ibeacon_uuid[13], d->ibeacon_uuid[14],
-                     d->ibeacon_uuid[15]);
-            kv_row(b, T(T_UUID), buf, 0xe6edf3);
-            snprintf(buf, sizeof buf, "%u / %u",
-                     (unsigned)d->ibeacon_major, (unsigned)d->ibeacon_minor);
-            kv_row(b, T(T_MAJORMINOR), buf, 0xe6edf3);
-        }
-
-        if (d->has_url) kv_row(b, T(T_URL), d->url, 0x8ab4f8);
-
-        if (d->has_tlm) {
-            snprintf(buf, sizeof buf, "%u mV", (unsigned)d->tlm_batt_mv);
-            kv_row(b, T(T_BATTERY), buf, d->tlm_batt_mv < 2400 ? 0xf0b849 : 0x3fb950);
-            if (d->tlm_has_temp) {
-                snprintf(buf, sizeof buf, "%.1f °C", (double)d->tlm_temp_c);
-                kv_row(b, T(T_TEMP), buf, 0xe6edf3);
-            }
-            /* Days and hours: a beacon's uptime is measured in weeks and
-             * "1209600 s" is not a number anybody reads. */
-            /* Cast, because uint32_t is `unsigned long` on the P4's RISC-V
-             * and plain `unsigned` on the host that runs the tests — %u is
-             * right on one and an error on the other. */
-            const uint32_t up = d->tlm_uptime_s;
-            if (up >= 86400)
-                snprintf(buf, sizeof buf, "%ud %uh",
-                         (unsigned)(up / 86400), (unsigned)((up % 86400) / 3600));
-            else if (up >= 3600)
-                snprintf(buf, sizeof buf, "%uh %um",
-                         (unsigned)(up / 3600), (unsigned)((up % 3600) / 60));
-            else
-                snprintf(buf, sizeof buf, "%um", (unsigned)(up / 60));
-            kv_row(b, T(T_UPTIME), buf, 0xe6edf3);
-        }
-
-        if (d->has_apple_type) {
-            /* The name when we have one. "0x16" is not information to anybody
-             * looking at their own earbuds; "Proximity Pair" is. Hex stays for
-             * the ones we cannot name, because inventing a label would be worse
-             * than admitting the gap. */
-            const char *an = ble_apple_type_name(d->apple_type);
-            if (an == NULL) {
-                snprintf(buf, sizeof buf, "0x%02X", d->apple_type);
-                an = buf;
-            }
-            kv_row(b, T(T_APPLE_MSG), an, 0xe6edf3);
-        }
-    }
-
-    /* --- signal --- */
-    g = group(root, T(T_SIGNAL));
-    snprintf(buf, sizeof buf, "%d dBm", (int)(d->rssi.value - 0.5f));
-    kv_row(g, T(T_SIGNAL), buf, rssi_color(d->rssi.value));
-    fmt_distance(buf, sizeof buf, d);
-    kv_row(g, T(T_DISTANCE), buf, 0xe6edf3);
-    kv_row(g, T(T_TX_REF),
-           d->has_tx_ref ? "beacon" : T(T_TX_GUESS),
-           d->has_tx_ref ? 0x3fb950 : 0xf0b849);
-
-    /* --- sightings --- */
-    g = group(root, NULL);
-    snprintf(buf, sizeof buf, "%lu", (unsigned long)d->sightings);
-    kv_row(g, T(T_SIGHTINGS), buf, 0xe6edf3);
-
-    note(root, T(T_APPROX), 0x2b2412, 0xd9c18a);
-
-    /* Offered only when the device says it is connectable AND this build can
-     * actually do it. On the board svc_gatt_available() is false until the link
-     * carries the request class, and a button that cannot work is worse than no
-     * button. */
-    if (d->connectable && svc_gatt_available()) {
-        lv_obj_t *b = lv_button_create(root);
-        lv_obj_set_width(b, LV_PCT(100));
-        lv_obj_set_height(b, 50);
-        lv_obj_set_style_bg_color(b, lv_color_hex(0x1f3b63), LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-        lv_obj_add_event_cb(b, confirm_open, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *bl = lv_label_create(b);
-        lv_label_set_text(bl, T(T_CONNECT));
-        lv_obj_set_style_text_color(bl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
-        lv_obj_center(bl);
-    } else {
-        note(root, T(T_NO_GATT), 0x1c2128, 0x8a949e);
-    }
-}
-
-static const os_view_t DETAIL_VIEW = {
-    /* set at push time, already localized */
-    .on_create = detail_create,
-};
-
-static void row_clicked(lv_event_t *ev)
-{
-    const uint8_t *addr = lv_event_get_user_data(ev);
-    memcpy(s_detail_addr, addr, 6);
-    s_detail_type = SCAN_ADDR_PUBLIC;
-    const scan_dev_t *d = detail_dev();
-    if (d) s_detail_type = d->addr_type;
-    os_haptic_tick();
-    os_view_t v = DETAIL_VIEW;
-    os_view_push(&v);
-}
 
 /* ------------------------------------------------------------- sort sheet */
 
@@ -1062,6 +355,379 @@ typedef struct {
 } row_t;
 static row_t    s_rows[SCAN_DEV_MAX];
 static size_t   s_row_n;
+
+/* One item owns one fresh read. Layout changes never restart the request. */
+static lv_obj_t *s_detail_root, *s_detail_scroll, *s_detail_status;
+static lv_obj_t *s_detail_bar, *s_detail_action, *s_detail_action_label, *s_detail_scan_note;
+static lv_obj_t *s_detail_info, *s_detail_no_info, *s_detail_error;
+static lv_obj_t *s_detail_fields[7], *s_detail_battery;
+static lv_obj_t *s_detail_services, *s_detail_service_title;
+static lv_obj_t *s_detail_groups[GATT_MAX_SVC];
+static lv_obj_t *s_detail_chr_value[GATT_MAX_CHR];
+static lv_timer_t *s_detail_tick;
+static bool s_detail_wide, s_detail_can_read;
+static uint8_t s_detail_built_services, s_detail_built_chars;
+
+static void detail_text(lv_obj_t *label, const char *text)
+{
+    if (strcmp(lv_label_get_text(label), text)) lv_label_set_text(label, text);
+}
+
+static lv_obj_t *detail_label(lv_obj_t *parent, const char *text, uint32_t color)
+{
+    lv_obj_t *label = lv_label_create(parent);
+    lv_label_set_text(label, text);
+    lv_obj_set_width(label, LV_PCT(100));
+    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
+    return label;
+}
+
+static lv_obj_t *detail_column(lv_obj_t *parent, int32_t width)
+{
+    lv_obj_t *obj = lv_obj_create(parent);
+    lv_obj_set_size(obj, width, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(obj, 0, 0);
+    lv_obj_set_style_pad_all(obj, 0, 0);
+    lv_obj_set_style_pad_row(obj, 12, 0);
+    lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flex_flow(obj, LV_FLEX_FLOW_COLUMN);
+    return obj;
+}
+
+static lv_obj_t *detail_value(lv_obj_t *parent, const char *key, const char *value)
+{
+    lv_obj_t *row = kv_row(parent, key, value, 0xe6edf3);
+    if (!value[0] || strlen(value) > 24) {
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_width(lv_obj_get_child(row, 0), LV_PCT(100));
+        lv_obj_set_width(lv_obj_get_child(row, 1), LV_PCT(100));
+        lv_obj_set_flex_grow(lv_obj_get_child(row, 1), 0);
+        lv_obj_set_style_text_align(lv_obj_get_child(row, 1), LV_TEXT_ALIGN_LEFT, 0);
+    } else {
+        lv_obj_set_width(lv_obj_get_child(row, 0), LV_PCT(45));
+        lv_obj_set_width(lv_obj_get_child(row, 1), 0);
+        lv_label_set_long_mode(lv_obj_get_child(row, 0), LV_LABEL_LONG_WRAP);
+    }
+    return row;
+}
+
+static const char *detail_chr_name(const char *uuid)
+{
+    if (!strcmp(uuid, "2A29")) return T(T_MANUF);
+    if (!strcmp(uuid, "2A24")) return T(T_MODEL);
+    if (!strcmp(uuid, "2A25")) return T(T_SERIAL);
+    if (!strcmp(uuid, "2A26")) return T(T_FIRMWARE);
+    if (!strcmp(uuid, "2A27")) return T(T_HARDWARE);
+    if (!strcmp(uuid, "2A28")) return T(T_SOFTWARE);
+    if (!strcmp(uuid, "2A19")) return T(T_BATTERY);
+    return NULL;
+}
+
+static const char *detail_service_name(uint16_t uuid)
+{
+    switch (uuid) {
+    case 0x1800: return T(T_SVC_ACCESS);
+    case 0x1801: return T(T_SVC_ATTRIBUTE);
+    case 0x180A: return T(T_DIS);
+    case 0x180D: return T(T_SVC_HEART);
+    case 0x180F: return T(T_BATTERY);
+    case 0x1812: return "HID";
+    case 0x1826: return T(T_SVC_FITNESS);
+    case 0x181A: return T(T_SVC_ENVIRONMENT);
+    case 0x1809: return T(T_SVC_THERMOMETER);
+    case 0x1808: return T(T_SVC_GLUCOSE);
+    case 0x1816: return T(T_SVC_CYCLE_SPEED);
+    case 0x1818: return T(T_SVC_CYCLE_POWER);
+    case 0x1819: return T(T_SVC_NAVIGATION);
+    default: return ble_svc_name(uuid);
+    }
+}
+
+static const char *detail_error_text(gatt_err_t error)
+{
+    switch (error) {
+    case GATT_ERR_NONE: return "";
+    case GATT_ERR_AUTH: return "";
+    case GATT_ERR_GONE: return T(T_FAIL_GONE);
+    case GATT_ERR_CONNECT: return T(T_FAIL_CONN);
+    case GATT_ERR_TIMEOUT: return T(T_FAIL_TIMEOUT);
+    case GATT_ERR_DISCOVER: return T(T_FAIL_DISCOVER);
+    case GATT_ERR_DROPPED: return T(T_FAIL_DROP);
+    default: return T(T_FAIL_OTHER);
+    }
+}
+
+static void detail_paint(void)
+{
+    const gatt_result_t *g = svc_gatt_result();
+    char buf[192];
+    bool active = g->state == GATT_CONNECTING || g->state == GATT_DISCOVERING ||
+                  g->state == GATT_READING || g->state == GATT_LIVE;
+    const char *status = g->state == GATT_CONNECTING ? T(T_CONNECTING) :
+                         g->state == GATT_DISCOVERING ? T(T_DISCOVERING) : T(T_READING);
+    if (active) lv_obj_remove_flag(s_detail_bar, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(s_detail_bar, LV_OBJ_FLAG_HIDDEN);
+    if (g->state == GATT_READING && g->read_total) {
+        snprintf(buf, sizeof buf, "%s %u/%u", status, g->read_done, g->read_total);
+        detail_text(s_detail_status, buf);
+    } else detail_text(s_detail_status, status);
+    detail_text(s_detail_scan_note, active ? T(T_SCAN_PAUSED) : T(T_SIGNAL_CAPTURED));
+    lv_obj_set_style_text_color(s_detail_status,
+                               lv_color_hex(g->state == GATT_FAILED ? 0xff9d9d : 0x7ee2a0), 0);
+    const char *fields[] = {g->manufacturer, g->model, g->firmware, g->hardware,
+                           g->serial, g->software, ""};
+    bool any = g->has_battery;
+    for (size_t i = 0; i < 6; i++) {
+        detail_text(lv_obj_get_child(s_detail_fields[i], 1), fields[i]);
+        if (fields[i][0]) { lv_obj_remove_flag(s_detail_fields[i], LV_OBJ_FLAG_HIDDEN); any = true; }
+        else lv_obj_add_flag(s_detail_fields[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    if (g->has_battery) {
+        snprintf(buf, sizeof buf, "%u %%", g->battery);
+        detail_text(lv_obj_get_child(s_detail_battery, 1), buf);
+        lv_obj_remove_flag(s_detail_battery, LV_OBJ_FLAG_HIDDEN);
+    } else lv_obj_add_flag(s_detail_battery, LV_OBJ_FLAG_HIDDEN);
+    if (any) lv_obj_add_flag(s_detail_no_info, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_remove_flag(s_detail_no_info, LV_OBJ_FLAG_HIDDEN);
+    bool capacity = g->svc_count == GATT_MAX_SVC || g->chr_count == GATT_MAX_CHR;
+    const char *error = s_detail_snapshot.connectable && !s_detail_can_read ? T(T_TRANSPORT_OFF) :
+                        g->state == GATT_CANCELLED ? T(T_CANCELLED) : detail_error_text(g->err);
+    detail_text(s_detail_error, error[0] ? error : capacity ? T(T_CAPACITY) : "");
+    if (error[0] || capacity) lv_obj_remove_flag(s_detail_error, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(s_detail_error, LV_OBJ_FLAG_HIDDEN);
+    if (!s_detail_can_read) return;
+    snprintf(buf, sizeof buf, "%s · %u · %s · %u", T(T_SERVICES), g->svc_count,
+             T(T_CHARACTERISTICS), g->chr_count);
+    detail_text(s_detail_service_title, buf);
+    while (s_detail_built_services < g->svc_count) {
+        uint8_t index = s_detail_built_services++;
+        unsigned uuid = 0;
+        const char *name = strlen(g->svc[index].uuid) == 4 &&
+                           sscanf(g->svc[index].uuid, "%x", &uuid) == 1 ? detail_service_name(uuid) : NULL;
+        snprintf(buf, sizeof buf, "%s%s%s", name ? name : "", name ? " · " : "", g->svc[index].uuid);
+        s_detail_groups[index] = group(s_detail_services, NULL);
+        detail_label(s_detail_groups[index], buf, 0x8ab4f8);
+    }
+    while (s_detail_built_chars < g->chr_count) {
+        uint8_t index = s_detail_built_chars;
+        const gatt_chr_t *c = &g->chr[index];
+        if (c->svc >= s_detail_built_services) break;
+        s_detail_built_chars++;
+        lv_obj_t *column = detail_column(s_detail_groups[c->svc], LV_PCT(100));
+        const char *name = detail_chr_name(c->uuid);
+        snprintf(buf, sizeof buf, "%s%s%s", c->uuid, name ? " · " : "", name ? name : "");
+        detail_label(column, buf, 0x8ab4f8);
+        snprintf(buf, sizeof buf, "%s%s%s", c->props & GATT_PROP_READ ? T(T_PROP_READ) : "",
+                 c->props & GATT_PROP_WRITE ? T(T_PROP_WRITE) : "",
+                 c->props & GATT_PROP_NOTIFY ? T(T_PROP_NOTIFY) : "");
+        detail_label(column, buf, 0x8a949e);
+        s_detail_chr_value[index] = detail_label(column, "", 0xe6edf3);
+    }
+    for (uint8_t i = 0; i < s_detail_built_chars; i++) {
+        const gatt_chr_t *c = &g->chr[i];
+        if (!strcmp(c->uuid, "2A19") && c->has_value && g->has_battery) {
+            snprintf(buf, sizeof buf, "%u %%", g->battery);
+            detail_text(s_detail_chr_value[i], buf);
+        } else detail_text(s_detail_chr_value[i], c->read_failed ? T(T_READ_REFUSED) :
+                           c->has_value ? c->value : c->props & GATT_PROP_READ ?
+                           T(T_NOT_READ) : T(T_NO_READ_VALUE));
+    }
+}
+
+static void detail_action_cb(lv_event_t *ev);
+
+static void detail_build(lv_obj_t *root)
+{
+    lv_obj_set_style_pad_all(root, 16, 0);
+    lv_obj_set_style_pad_row(root, 12, 0);
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    s_detail_built_services = s_detail_built_chars = 0;
+    memset(s_detail_groups, 0, sizeof s_detail_groups);
+    memset(s_detail_chr_value, 0, sizeof s_detail_chr_value);
+    lv_obj_t *bar = detail_column(root, LV_PCT(100));
+    s_detail_bar = bar;
+    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    s_detail_status = detail_label(bar, "", 0x7ee2a0);
+    lv_obj_set_width(s_detail_status, 0);
+    lv_obj_set_flex_grow(s_detail_status, 1);
+    s_detail_action = lv_button_create(bar);
+    lv_obj_set_size(s_detail_action, 188, OS_ROW_MIN);
+    lv_obj_set_style_bg_color(s_detail_action, lv_color_hex(0x1f3b63), 0);
+    lv_obj_set_style_shadow_width(s_detail_action, 0, 0);
+    lv_obj_add_event_cb(s_detail_action, detail_action_cb, LV_EVENT_CLICKED, NULL);
+    s_detail_action_label = lv_label_create(s_detail_action);
+    lv_obj_set_width(s_detail_action_label, LV_PCT(100));
+    lv_label_set_long_mode(s_detail_action_label, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(s_detail_action_label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_text(s_detail_action_label, T(T_CANCEL));
+    lv_obj_center(s_detail_action_label);
+    s_detail_scroll = lv_obj_create(root);
+    lv_obj_set_size(s_detail_scroll, LV_PCT(100), 0);
+    lv_obj_set_flex_grow(s_detail_scroll, 1);
+    lv_obj_set_style_bg_opa(s_detail_scroll, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(s_detail_scroll, 0, 0);
+    lv_obj_set_style_pad_all(s_detail_scroll, 0, 0);
+    lv_obj_set_style_pad_column(s_detail_scroll, 20, 0);
+    lv_obj_set_scroll_dir(s_detail_scroll, LV_DIR_VER);
+    bool split = s_detail_wide && s_detail_can_read;
+    lv_obj_set_flex_flow(s_detail_scroll, split ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_detail_scroll, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_t *left = detail_column(s_detail_scroll, split ? LV_PCT(38) : LV_PCT(100));
+    lv_obj_t *right = split ? detail_column(s_detail_scroll, LV_PCT(60)) : left;
+    const scan_dev_t *d = &s_detail_snapshot;
+    char buf[192], addr[24]; fmt_addr(addr, sizeof addr, d->addr);
+    if (svc_trackers_is_suspect(d->addr)) {
+        note(left, T(T_TRACKER), 0x2b1416, 0xff9d9d);
+        note(left, T(T_TRACKER_NOTE), 0x1c2128, 0x8a949e);
+    }
+    lv_obj_t *title = detail_label(left, d->has_name ? d->name : T(T_UNNAMED), 0xffffff);
+    lv_obj_set_style_text_font(title, &aether_display_48, 0);
+    snprintf(buf, sizeof buf, "%s\n%s", addr, addr_type_str(d->addr_type));
+    detail_label(left, buf, 0x8a949e);
+    s_detail_info = group(left, s_detail_can_read ? T(T_DIS) : NULL);
+    if (!s_detail_can_read) lv_obj_add_flag(s_detail_info, LV_OBJ_FLAG_HIDDEN);
+    const int keys[] = {T_MANUF, T_MODEL, T_FIRMWARE, T_HARDWARE, T_SERIAL, T_SOFTWARE};
+    for (size_t i = 0; i < 6; i++) {
+        s_detail_fields[i] = detail_value(s_detail_info, T(keys[i]), "");
+        lv_obj_add_flag(s_detail_fields[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    s_detail_battery = detail_value(s_detail_info, T(T_BATTERY), "");
+    s_detail_no_info = detail_label(s_detail_info, T(T_NO_IDENTITY), 0x8a949e);
+    s_detail_error = detail_label(left, "", 0xff9d9d);
+    lv_obj_t *adv = group(left, T(T_AD_SNAPSHOT));
+    snprintf(buf, sizeof buf, "%d dBm", d->rssi_last);
+    detail_value(adv, T(T_SIGNAL), buf);
+    fmt_distance(buf, sizeof buf, d); detail_value(adv, T(T_DISTANCE), buf);
+    if (d->has_tx_ref) snprintf(buf, sizeof buf, "%d dBm", d->tx_ref);
+    else snprintf(buf, sizeof buf, "%s", T(T_TX_GUESS));
+    detail_value(adv, T(T_TX_REF), buf);
+    detail_value(adv, T(T_IDENT), d->kind == BLE_KIND_UNKNOWN ? T(T_KIND_UNKNOWN) : ble_kind_name(d->kind));
+    detail_value(adv, T(T_CONNECTABLE), d->connectable ? T(T_YES) : T(T_NO));
+    char vendor[48];
+    if (d->has_company) {
+        snprintf(buf, sizeof buf, "0x%04X", d->company);
+        detail_value(adv, T(T_COMPANY_ID), buf);
+        if (vendor_db_company(d->company, vendor, sizeof vendor)) detail_value(adv, T(T_MAKER), vendor);
+    }
+    if (d->addr_type == SCAN_ADDR_PUBLIC && vendor_db_oui(d->addr, vendor, sizeof vendor))
+        detail_value(adv, T(T_ADDR_OWNER), vendor);
+    snprintf(buf, sizeof buf, "%lu", (unsigned long)d->sightings);
+    detail_value(adv, T(T_SIGHTINGS), buf);
+    for (uint8_t i = 0; i < d->uuid16_count; i++) {
+        const char *name = detail_service_name(d->uuid16[i]);
+        snprintf(buf, sizeof buf, "0x%04X%s%s", d->uuid16[i], name ? " · " : "", name ? name : "");
+        detail_value(adv, T(T_ADVERTISED), buf);
+    }
+    if (d->uuid16_count && !d->uuid16_complete)
+        detail_label(adv, T(T_ADV_INCOMPLETE), 0xe5be7a);
+    if (d->has_ibeacon) {
+        snprintf(buf, sizeof buf,
+                 "%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X",
+                 d->ibeacon_uuid[0], d->ibeacon_uuid[1], d->ibeacon_uuid[2], d->ibeacon_uuid[3],
+                 d->ibeacon_uuid[4], d->ibeacon_uuid[5], d->ibeacon_uuid[6], d->ibeacon_uuid[7],
+                 d->ibeacon_uuid[8], d->ibeacon_uuid[9], d->ibeacon_uuid[10], d->ibeacon_uuid[11],
+                 d->ibeacon_uuid[12], d->ibeacon_uuid[13], d->ibeacon_uuid[14], d->ibeacon_uuid[15]);
+        detail_value(adv, T(T_UUID), buf);
+        snprintf(buf, sizeof buf, "%u / %u", d->ibeacon_major, d->ibeacon_minor);
+        detail_value(adv, T(T_MAJORMINOR), buf);
+    }
+    if (d->has_url) detail_value(adv, T(T_URL), d->url);
+    if (d->has_tlm) {
+        snprintf(buf, sizeof buf, "%u mV", d->tlm_batt_mv); detail_value(adv, T(T_BATTERY), buf);
+        if (d->tlm_has_temp) {
+            snprintf(buf, sizeof buf, "%.1f C", (double)d->tlm_temp_c); detail_value(adv, T(T_TEMP), buf);
+        }
+        snprintf(buf, sizeof buf, "%lu s", (unsigned long)d->tlm_uptime_s); detail_value(adv, T(T_UPTIME), buf);
+    }
+    if (d->has_apple_type) {
+        const char *name = ble_apple_type_name(d->apple_type);
+        snprintf(buf, sizeof buf, "0x%02X%s%s", d->apple_type, name ? " · " : "", name ? name : "");
+        detail_value(adv, T(T_APPLE_MSG), buf);
+    }
+    if (d->raw_ad_len) {
+        for (uint8_t i = 0; i < d->raw_ad_len; i++) snprintf(buf + i * 2, 3, "%02x", d->raw_ad[i]);
+        detail_value(adv, T(T_AD_BYTES), buf);
+    }
+    s_detail_scan_note = detail_label(left, "", 0x8a949e);
+    detail_label(left, T(T_APPROX), 0xe5be7a);
+    s_detail_service_title = s_detail_services = NULL;
+    if (s_detail_can_read) {
+        s_detail_service_title = detail_label(right, "", 0x8a949e);
+        s_detail_services = detail_column(right, LV_PCT(100));
+    }
+    detail_paint();
+}
+
+static void detail_action_cb(lv_event_t *ev)
+{
+    LV_UNUSED(ev); os_haptic_tick();
+    svc_gatt_cancel();
+    detail_paint();
+}
+
+static void detail_tick_cb(lv_timer_t *timer)
+{
+    LV_UNUSED(timer);
+    svc_gatt_poll(lv_tick_get());
+    if (s_detail_root) detail_paint();
+}
+
+static void detail_resize(lv_event_t *ev)
+{
+    LV_UNUSED(ev);
+    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    if (!s_detail_root || wide == s_detail_wide) return;
+    s_detail_wide = wide;
+    int32_t offset = lv_obj_get_scroll_y(s_detail_scroll);
+    lv_obj_clean(s_detail_root);
+    detail_build(s_detail_root);
+    lv_obj_scroll_to_y(s_detail_scroll, offset, LV_ANIM_OFF);
+}
+
+static void detail_create(lv_obj_t *root)
+{
+    s_detail_root = root;
+    s_detail_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    s_detail_can_read = s_detail_snapshot.connectable && svc_gatt_available();
+    if (s_detail_can_read) svc_gatt_request(s_detail_snapshot.addr, s_detail_snapshot.addr_type);
+    detail_build(root);
+    lv_obj_add_event_cb(root, detail_resize, LV_EVENT_SIZE_CHANGED, NULL);
+    s_detail_tick = lv_timer_create(detail_tick_cb, 200, NULL);
+}
+
+static void detail_destroy(void)
+{
+    if (s_detail_tick) { lv_timer_delete(s_detail_tick); s_detail_tick = NULL; }
+    svc_gatt_discard();
+    s_detail_root = s_detail_scroll = NULL;
+    memset(&s_detail_snapshot, 0, sizeof s_detail_snapshot);
+}
+
+static void row_clicked(lv_event_t *ev)
+{
+    /* Row storage can move when expired devices are removed. Resolve the
+     * current row object rather than keeping a pointer into a mutable slot. */
+    const uint8_t *addr = NULL;
+    lv_obj_t *row = lv_event_get_current_target(ev);
+    for (size_t i = 0; i < s_row_n; i++)
+        if (s_rows[i].row == row) { addr = s_rows[i].addr; break; }
+    if (!addr) return;
+    const scan_dev_table_t *table = svc_scan_devices();
+    for (size_t i = 0; i < table->n; i++) {
+        if (memcmp(table->e[i].addr, addr, 6)) continue;
+        memcpy(s_detail_addr, addr, 6);
+        s_detail_snapshot = table->e[i];
+        svc_gatt_discard();
+        os_haptic_tick();
+        os_view_t view = { .on_create = detail_create, .on_destroy = detail_destroy };
+        os_view_push(&view);
+        return;
+    }
+}
 static lv_obj_t *s_empty;
 static uint32_t  s_last_reorder_ms;   /* s_need_reorder is up top: the first pass
                                        * must sort whatever the clock says, and the
@@ -1113,7 +779,7 @@ static void row_build(row_t *r, lv_obj_t *parent)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN,
                           LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_add_event_cb(row, row_clicked, LV_EVENT_CLICKED, r->addr);
+    lv_obj_add_event_cb(row, row_clicked, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *left = lv_obj_create(row);
     lv_obj_set_height(left, LV_SIZE_CONTENT);
@@ -1309,6 +975,7 @@ static void refresh(void)
      * the list comes to rest. */
     const bool scrolling = lv_obj_is_scrolling(s_list);
 
+    svc_gatt_poll(lv_tick_get());
     svc_scan_poll(lv_tick_get());
     if (scrolling) return;
     svc_scan_sort_devices(s_sort);
@@ -1423,11 +1090,6 @@ static void on_create(lv_obj_t *root)
      * Released on the way out, which restarts the user's own timeout from that
      * moment. */
     os_power_wake_lock();
-    /* Read once per app open, not per detail screen: the whole point is that a
-     * known device's identity is on screen with no radio and no waiting, and a
-     * file read on the way into a detail view is a stutter for no reason. */
-    ident_cache_load();
-
     s_root = root;
     s_was_wide = lv_display_get_horizontal_resolution(NULL) >
                  lv_display_get_vertical_resolution(NULL);
@@ -1443,9 +1105,7 @@ static void on_destroy(void)
     os_power_wake_unlock();
     if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
     sheet_close();          /* the top layer outlives the app root */
-    confirm_close();
-    if (s_gatt_tick) { lv_timer_delete(s_gatt_tick); s_gatt_tick = NULL; }
-    svc_gatt_cancel();      /* never let a link outlive the app */
+    svc_gatt_discard();
     rows_reset();
     s_root = NULL; s_list = NULL; s_count = NULL; s_filter_btn = NULL;
 }
@@ -1460,7 +1120,7 @@ static const os_app_t BLE_APP = {
     .icon       = AETHER_SYM_BLE,
     .color      = 0x4c8dff,
     /* Advertisements arrive whichever mode has the Bluetooth radio powered.
-     * GATT needs hosted mode specifically, and asks for it when you press it. */
+     * The selected item performs a fresh GATT read through the co-processor. */
     .needs_radio = OS_RADIO_RID | OS_RADIO_BT,
     .on_create  = on_create,
     .on_destroy = on_destroy,

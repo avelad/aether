@@ -72,6 +72,11 @@ static const char *TAG = "gatt";
 static uint8_t  s_seq;
 static uint8_t  s_state = ST_IDLE;
 static uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
+static uint32_t s_generation;
+static uint16_t s_closing = BLE_HS_CONN_HANDLE_NONE;
+static bool s_start_pending, s_attempt_pending;
+static uint32_t s_attempt_generation;
+static ble_addr_t s_peer;
 static uint32_t s_progress_ms;      /* when anything last happened */
 
 /* WHAT THIS REMEMBERS, AND WHY SO LITTLE. The tree itself is the P4's to hold;
@@ -180,6 +185,7 @@ static bool worth_reading(const char *uuid)
 static void release_radio(void)
 {
     if (s_conn != BLE_HS_CONN_HANDLE_NONE) {
+        s_closing = s_conn;
         ble_gap_terminate(s_conn, BLE_ERR_REM_USER_CONN_TERM);
         s_conn = BLE_HS_CONN_HANDLE_NONE;
     }
@@ -208,7 +214,7 @@ static void read_next(void);
 static int read_cb(uint16_t conn, const struct ble_gatt_error *err,
                    struct ble_gatt_attr *attr, void *arg)
 {
-    (void)conn; (void)arg;
+    if ((uintptr_t)arg != s_generation || conn != s_conn) return 0;
     if (s_state != ST_READING) return 0;
     s_progress_ms = now_ms();
 
@@ -256,7 +262,7 @@ static void read_next(void)
     while (s_read_i < s_nchr) {
         if ((s_chr[s_read_i].props & PROP_READ) && worth_reading(s_chr[s_read_i].uuid)) {
             const int rc = ble_gattc_read(s_conn, s_chr[s_read_i].val_handle,
-                                          read_cb, NULL);
+                                          read_cb, (void *)(uintptr_t)s_generation);
             if (rc == 0) return;
             /* The stack refused to even start it. Count it and move on rather
              * than end the walk: one unreadable characteristic is not a reason
@@ -291,7 +297,7 @@ static void disc_chrs_next(void);
 static int chr_cb(uint16_t conn, const struct ble_gatt_error *err,
                   const struct ble_gatt_chr *chr, void *arg)
 {
-    (void)conn; (void)arg;
+    if ((uintptr_t)arg != s_generation || conn != s_conn) return 0;
     if (s_state != ST_DISCOVERING) return 0;
     s_progress_ms = now_ms();
 
@@ -340,7 +346,7 @@ static void disc_chrs_next(void)
 {
     while (s_disc_i < s_nsvc) {
         const int rc = ble_gattc_disc_all_chrs(s_conn, s_svc[s_disc_i].start,
-                                               s_svc[s_disc_i].end, chr_cb, NULL);
+                                               s_svc[s_disc_i].end, chr_cb, (void *)(uintptr_t)s_generation);
         if (rc == 0) return;
         s_disc_i++;
     }
@@ -351,7 +357,7 @@ static void disc_chrs_next(void)
 static int svc_cb(uint16_t conn, const struct ble_gatt_error *err,
                   const struct ble_gatt_svc *svc, void *arg)
 {
-    (void)conn; (void)arg;
+    if ((uintptr_t)arg != s_generation || conn != s_conn) return 0;
     if (s_state != ST_DISCOVERING) return 0;
     s_progress_ms = now_ms();
 
@@ -381,7 +387,8 @@ static int svc_cb(uint16_t conn, const struct ble_gatt_error *err,
 static int cccd_write_cb(uint16_t conn, const struct ble_gatt_error *err,
                          struct ble_gatt_attr *attr, void *arg)
 {
-    (void)conn; (void)attr; (void)arg;
+    (void)attr;
+    if ((uintptr_t)arg != s_generation || conn != s_conn) return 0;
     if (err && err->status != 0) {
         finish(ST_FAILED, ER_OTHER, "it would not subscribe");
         return 0;
@@ -394,7 +401,8 @@ static int cccd_write_cb(uint16_t conn, const struct ble_gatt_error *err,
 static int dsc_cb(uint16_t conn, const struct ble_gatt_error *err,
                   uint16_t chr_val_handle, const struct ble_gatt_dsc *dsc, void *arg)
 {
-    (void)conn; (void)chr_val_handle; (void)arg;
+    (void)chr_val_handle;
+    if ((uintptr_t)arg != s_generation || conn != s_conn) return 0;
     if (err && err->status == BLE_HS_EDONE) {
         if (s_live_cccd == 0) finish(ST_FAILED, ER_OTHER, "no notify switch");
         return 0;
@@ -411,7 +419,7 @@ static int dsc_cb(uint16_t conn, const struct ble_gatt_error *err,
         s_live_cccd = dsc->handle;
         static const uint8_t on[2] = { 0x01, 0x00 };
         if (ble_gattc_write_flat(s_conn, s_live_cccd, on, sizeof on,
-                                 cccd_write_cb, NULL) != 0)
+                                 cccd_write_cb, (void *)(uintptr_t)s_generation) != 0)
             finish(ST_FAILED, ER_OTHER, "it would not subscribe");
     }
     return 0;
@@ -435,7 +443,7 @@ bool gatt_live(uint8_t seq, const char *uuid)
     s_state = ST_DISCOVERING;      /* so finish() still considers this live */
     s_progress_ms = now_ms();
     if (ble_gattc_disc_all_dscs(s_conn, s_chr[s_live_chr].val_handle,
-                                s_chr[s_live_chr].end, dsc_cb, NULL) != 0) {
+                                s_chr[s_live_chr].end, dsc_cb, (void *)(uintptr_t)s_generation) != 0) {
         finish(ST_FAILED, ER_OTHER, "no notify switch");
         return false;
     }
@@ -446,23 +454,46 @@ bool gatt_live(uint8_t seq, const char *uuid)
 
 static int gap_cb(struct ble_gap_event *ev, void *arg)
 {
-    (void)arg;
+    bool ending_attempt = ev->type == BLE_GAP_EVENT_CONNECT &&
+                          (uintptr_t)arg == s_attempt_generation;
+    if (ev->type == BLE_GAP_EVENT_DISCONNECT &&
+        ev->disconnect.conn.conn_handle == s_closing)
+        s_closing = BLE_HS_CONN_HANDLE_NONE;
+    if ((uintptr_t)arg != s_generation) {
+        if (ev->type == BLE_GAP_EVENT_CONNECT && ev->connect.status == 0) {
+            s_closing = ev->connect.conn_handle;
+            ble_gap_terminate(s_closing, BLE_ERR_REM_USER_CONN_TERM);
+        }
+        if (ending_attempt) s_attempt_pending = false;
+        return 0;
+    }
     switch (ev->type) {
     case BLE_GAP_EVENT_CONNECT:
+        if (s_state != ST_CONNECTING) {
+            if (ev->connect.status == 0) {
+                s_closing = ev->connect.conn_handle;
+                ble_gap_terminate(s_closing, BLE_ERR_REM_USER_CONN_TERM);
+            }
+            if (ending_attempt) s_attempt_pending = false;
+            return 0;
+        }
         if (ev->connect.status != 0) {
             s_conn = BLE_HS_CONN_HANDLE_NONE;
             finish(ST_FAILED, ER_CONNECT, "it would not answer");
+            if (ending_attempt) s_attempt_pending = false;
             return 0;
         }
         s_conn = ev->connect.conn_handle;
         s_progress_ms = now_ms();
         s_nsvc = s_nchr = 0;
         say_state(ST_DISCOVERING, ER_NONE, NULL);
-        if (ble_gattc_disc_all_svcs(s_conn, svc_cb, NULL) != 0)
+        if (ble_gattc_disc_all_svcs(s_conn, svc_cb, (void *)(uintptr_t)s_generation) != 0)
             finish(ST_FAILED, ER_DISCOVER, "discovery would not start");
+        if (ending_attempt) s_attempt_pending = false;
         return 0;
 
     case BLE_GAP_EVENT_DISCONNECT:
+        if (ev->disconnect.conn.conn_handle != s_conn) return 0;
         s_conn = BLE_HS_CONN_HANDLE_NONE;
         /* A disconnect DURING a walk is the device leaving; a disconnect after
          * one is this firmware hanging up, which finish() already reported. */
@@ -498,7 +529,10 @@ bool gatt_connect(uint8_t seq, uint8_t addr_type, const uint8_t addr[6])
 
     /* A walk in progress loses. There is one radio, and the P4 does not send a
      * second request without a person having asked for it. */
-    if (s_state != ST_IDLE) { release_radio(); s_state = ST_IDLE; }
+    if (s_attempt_pending) ble_gap_conn_cancel();
+    release_radio();
+    s_generation++;
+    s_state = ST_IDLE;
 
     s_seq = seq;
     s_nsvc = s_nchr = s_disc_i = s_read_i = 0;
@@ -526,6 +560,14 @@ bool gatt_connect(uint8_t seq, uint8_t addr_type, const uint8_t addr[6])
 
     say_state(ST_CONNECTING, ER_NONE, NULL);
 
+    s_peer = peer;
+    s_start_pending = true;
+    return true;
+}
+
+static bool begin_connection(void)
+{
+    s_start_pending = false;
     const struct ble_gap_conn_params params = {
         .scan_itvl = 0x0010, .scan_window = 0x0010,
         .itvl_min = BLE_GAP_INITIAL_CONN_ITVL_MIN,
@@ -534,9 +576,12 @@ bool gatt_connect(uint8_t seq, uint8_t addr_type, const uint8_t addr[6])
         .supervision_timeout = 0x0100,      /* 2.56 s */
         .min_ce_len = 0x0010, .max_ce_len = 0x0300,
     };
-    const int rc = ble_gap_connect(BLE_OWN_ADDR_PUBLIC, &peer, CONNECT_MS,
-                                   &params, gap_cb, NULL);
+    s_attempt_generation = s_generation;
+    s_attempt_pending = true;
+    const int rc = ble_gap_connect(BLE_OWN_ADDR_PUBLIC, &s_peer, CONNECT_MS,
+                                   &params, gap_cb, (void *)(uintptr_t)s_generation);
     if (rc != 0) {
+        s_attempt_pending = false;
         ESP_LOGW(TAG, "connect refused: %d", rc);
         finish(ST_FAILED, ER_CONNECT, "the radio would not start");
         return false;
@@ -551,19 +596,32 @@ void gatt_cancel(uint8_t seq)
     /* Cancelling an attempt that has not connected yet needs its own call:
      * ble_gap_terminate() has no handle to work with. */
     if (s_state == ST_CONNECTING) ble_gap_conn_cancel();
+    s_start_pending = false;
+    release_radio();
     finish(ST_CANCELLED, ER_NONE, NULL);
+    s_generation++;
     s_state = ST_IDLE;
 }
 
 bool gatt_busy(void)
 {
-    return s_state == ST_CONNECTING || s_state == ST_DISCOVERING ||
+    return s_closing != BLE_HS_CONN_HANDLE_NONE || s_attempt_pending ||
+           s_state == ST_CONNECTING || s_state == ST_DISCOVERING ||
            s_state == ST_READING    || s_state == ST_LIVE;
 }
 
 void gatt_tick(uint32_t now)
 {
-    if (!gatt_busy()) return;
+    if (s_closing != BLE_HS_CONN_HANDLE_NONE) {
+        struct ble_gap_conn_desc desc;
+        if (ble_gap_conn_find(s_closing, &desc) != 0)
+            s_closing = BLE_HS_CONN_HANDLE_NONE;
+    }
+    if (s_state == ST_CONNECTING && s_start_pending &&
+        s_closing == BLE_HS_CONN_HANDLE_NONE && !s_attempt_pending)
+        begin_connection();
+    if (s_state != ST_CONNECTING && s_state != ST_DISCOVERING &&
+        s_state != ST_READING && s_state != ST_LIVE) return;
 
     /* A LIVE SUBSCRIPTION HAS NO DEADLINE, on purpose: it is a person watching
      * a value change, and a characteristic that updates every thirty seconds
@@ -576,5 +634,6 @@ void gatt_tick(uint32_t now)
 
     ESP_LOGW(TAG, "no answer in %ums, giving the radio back", (unsigned)limit);
     if (s_state == ST_CONNECTING) ble_gap_conn_cancel();
+    s_start_pending = false;
     finish(ST_FAILED, ER_TIMEOUT, "it stopped answering");
 }

@@ -5,6 +5,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef ESP_PLATFORM
+#include <time.h>
+#endif
 
 /* THE PROTOCOL SAYS THESE NUMBERS ARE THE SAME ONES. Both firmwares compile
  * rid_link, so this is where that is checked rather than believed: insert a
@@ -24,7 +27,29 @@ _Static_assert(RID_LINK_GATT_TEXT_MAX >= GATT_UUID_LEN - 1, "a 128-bit UUID must
 static gatt_result_t s_r;
 static uint32_t      s_seq;
 static bool          s_busy;
+static bool          s_accept;
 static uint8_t       s_addr_type;
+#ifndef ESP_PLATFORM
+static uint32_t s_wait_since;
+#endif
+
+/* A restarted simulator must not adopt the bridge's previous answer.
+ * A deterministic base is reserved for isolated recorded-data tests. */
+static void sequence_init(void)
+{
+#ifndef ESP_PLATFORM
+    static bool initialized;
+    if (initialized) return;
+    initialized = true;
+    const char *base = getenv("AETHER_GATT_SEQUENCE_BASE");
+    if (base) s_seq = (uint32_t)strtoul(base, NULL, 10);
+    else {
+        struct timespec now = {0};
+        timespec_get(&now, TIME_UTC);
+        s_seq = (uint32_t)now.tv_sec ^ (uint32_t)now.tv_nsec;
+    }
+#endif
+}
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -114,11 +139,14 @@ static void write_cmd(const char *verb, const char *arg)
 {
     char path[512];
     snprintf(path, sizeof path, "%s.cmd", feed_base());
-    FILE *f = fopen(path, "w");
+    char temporary[520];
+    snprintf(temporary, sizeof temporary, "%s.tmp", path);
+    FILE *f = fopen(temporary, "w");
     if (!f) return;
     if (arg) fprintf(f, "REQ\t%u\t%s\t%s\n", (unsigned)s_seq, verb, arg);
     else     fprintf(f, "REQ\t%u\t%s\n", (unsigned)s_seq, verb);
-    fclose(f);
+    if (fclose(f) == 0) rename(temporary, path);
+    else remove(temporary);
 }
 
 static int find_svc(const char *uuid)
@@ -173,7 +201,7 @@ static void read_gatt(void)
     while (fgets(line, sizeof line, f)) {
         if (line[0] != 'G') continue;
         if (!field(line, 1, f1, sizeof f1)) continue;
-        if ((uint32_t)atoi(f1) != s_seq) continue;    /* an older request */
+        if ((uint32_t)strtoul(f1, NULL, 10) != s_seq) continue;    /* an older request */
         mine = true;
         if (!field(line, 2, f1, sizeof f1)) continue;
 
@@ -271,6 +299,7 @@ bool svc_gatt_available(void) { return true; }
  * which is the same thread that reads s_r to draw with. */
 #include "scan_table.h"
 #include "svc_scan.h"
+#include "coproc.h"
 
 /* HOW LONG SILENCE IS ALLOWED TO LAST.
  *
@@ -290,18 +319,20 @@ static uint32_t s_records;      /* bumped by every piece that arrives */
 static uint32_t s_heard_at;     /* when the count last changed */
 static uint32_t s_heard_n;
 
-bool svc_gatt_available(void) { return true; }
+bool svc_gatt_available(void) { return coproc_is_up(); }
 
 static void gatt_send(uint8_t op, const void *arg, size_t len)
 {
-    /* Refusing is not an error worth showing: it means a request is already on
-     * its way out, and there is only ever one walk. */
-    svc_scan_link_request(op, arg, len);
+    if (!svc_scan_link_request(op, arg, len) && op != RID_LINK_REQ_GATT_CANCEL) {
+        set_err(GATT_ERR_OTHER, "the radio request could not be queued");
+        s_r.state = GATT_FAILED;
+        s_busy = s_accept = false;
+    }
 }
 
 void svc_gatt_ingest(const rid_link_gatt_t *g)
 {
-    if (!g) return;
+    if (!g || !s_accept) return;
 
     /* A SEQUENCE NUMBER IS THE WHOLE DEFENCE against a walk's answers landing
      * in the next walk's device. The wire carries one byte of it; that is 256
@@ -391,12 +422,15 @@ void svc_gatt_ingest(const rid_link_gatt_t *g)
 void svc_gatt_request(const uint8_t addr[6], uint8_t addr_type)
 {
     if (!addr) return;
+    sequence_init();
+    if (s_busy) svc_gatt_cancel();
     memset(&s_r, 0, sizeof s_r);
     memcpy(s_r.addr, addr, 6);
     s_addr_type = addr_type;
     s_r.state = GATT_CONNECTING;
     s_seq++;
     s_busy = true;
+    s_accept = true;
 #ifdef ESP_PLATFORM
     s_records = s_heard_n = 0;
     s_heard_at = 0;             /* armed on the first poll, which owns the clock */
@@ -405,6 +439,7 @@ void svc_gatt_request(const uint8_t addr[6], uint8_t addr_type)
 #ifndef ESP_PLATFORM
     /* The bridge finds the device by address: CoreBluetooth never discloses an
      * address type, or an address at all. */
+    s_wait_since = 0;
     (void)s_addr_type;
     char hex[16];
     snprintf(hex, sizeof hex, "%02x%02x%02x%02x%02x%02x",
@@ -437,6 +472,7 @@ void svc_gatt_live(const char *chr_uuid)
     s_r.live_value[0] = '\0';
     s_r.live_updates = 0;
     s_r.state = GATT_LIVE;
+    s_accept = true;
 #ifndef ESP_PLATFORM
     s_seq++;
     write_cmd("live", chr_uuid);
@@ -454,6 +490,8 @@ void svc_gatt_live(const char *chr_uuid)
 
 void svc_gatt_cancel(void)
 {
+    if (s_r.state == GATT_IDLE || s_r.state == GATT_CANCELLED) return;
+    s_accept = false;
 #ifndef ESP_PLATFORM
     s_seq++;
     write_cmd("cancel", NULL);
@@ -462,8 +500,9 @@ void svc_gatt_cancel(void)
      * screen closing is exactly when a record saying "done" may still be in
      * flight, and a co-processor left holding a connection is a radio that
      * never goes back to listening. */
-    const uint8_t arg = (uint8_t)s_seq;
+    const uint8_t arg = 0;
     gatt_send(RID_LINK_REQ_GATT_CANCEL, &arg, 1);
+    s_seq++;
 #endif
     s_busy = false;
     if (s_r.state == GATT_CONNECTING || s_r.state == GATT_DISCOVERING ||
@@ -476,8 +515,15 @@ void svc_gatt_poll(uint32_t now_ms)
 {
     (void)now_ms;
 #ifndef ESP_PLATFORM
-    if (s_r.state == GATT_IDLE) return;
+    if (!s_accept) return;
+    gatt_result_t previous = s_r;
     read_gatt();
+    if (!s_wait_since || memcmp(&previous, &s_r, sizeof s_r)) s_wait_since = now_ms;
+    else if (s_busy && (uint32_t)(now_ms - s_wait_since) > 25000) {
+        svc_gatt_cancel();
+        set_err(GATT_ERR_TIMEOUT, "the Bluetooth bridge did not answer");
+        s_r.state = GATT_FAILED;
+    }
 #else
     /* THE RECORDS COME IN ON THE SCANNER'S RING, so draining it is how a walk
      * makes progress. Doing it here rather than relying on whichever app
@@ -492,14 +538,22 @@ void svc_gatt_poll(uint32_t now_ms)
         else if (s_heard_at == 0)   { s_heard_at = now_ms; }
         else if ((uint32_t)(now_ms - s_heard_at) > LINK_SILENCE_MS) {
             set_err(GATT_ERR_TIMEOUT, "the co-processor did not answer");
+            svc_gatt_cancel();
             s_r.state = GATT_FAILED;
         }
     }
 #endif
     if (s_r.state == GATT_DONE || s_r.state == GATT_FAILED ||
-        s_r.state == GATT_CANCELLED) s_busy = false;
+        s_r.state == GATT_CANCELLED) { s_busy = false; s_accept = false; }
+}
+
+void svc_gatt_discard(void)
+{
+    svc_gatt_cancel();
+    memset(&s_r, 0, sizeof s_r);
+    s_busy = s_accept = false;
 }
 
 const gatt_result_t *svc_gatt_result(void) { return &s_r; }
-uint32_t svc_gatt_seq(void) { return s_seq; }
+uint32_t svc_gatt_seq(void) { sequence_init(); return s_seq; }
 bool svc_gatt_busy(void) { return s_busy; }
