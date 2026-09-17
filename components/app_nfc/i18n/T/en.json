@@ -46,6 +46,7 @@
   "T_WRITE_DONE": "Written",
   "T_WRITE_ERR": "Could not write the card",
   "T_WRITE_HOLD": "Hold a blank card of the same type to the back",
+  "T_WRITE_LOCKED": "The card is locked (write-protected)",
   "T_WRITE_MISMATCH": "That card is the wrong type — needs the same type",
   "T_WRITING": "Writing… %d%%"
 }

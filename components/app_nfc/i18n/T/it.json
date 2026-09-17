@@ -46,6 +46,7 @@
   "T_WRITE_DONE": "Scritta",
   "T_WRITE_ERR": "Impossibile scrivere la tessera",
   "T_WRITE_HOLD": "Avvicina una tessera vuota dello stesso tipo",
+  "T_WRITE_LOCKED": "La tessera è bloccata (protetta da scrittura)",
   "T_WRITE_MISMATCH": "Tessera di tipo errato — serve lo stesso tipo",
   "T_WRITING": "Scrittura… %d%%"
 }

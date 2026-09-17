@@ -46,6 +46,7 @@
   "T_WRITE_DONE": "Geschrieben",
   "T_WRITE_ERR": "Karte konnte nicht beschrieben werden",
   "T_WRITE_HOLD": "Leere Karte gleichen Typs anhalten",
+  "T_WRITE_LOCKED": "Die Karte ist gesperrt (schreibgeschützt)",
   "T_WRITE_MISMATCH": "Falscher Kartentyp — gleicher Typ nötig",
   "T_WRITING": "Schreibe… %d%%"
 }

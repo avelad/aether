@@ -304,13 +304,20 @@ static board_nfc_wr_state_t do_write(const rfalNfcDevice *dev)
     if (type_of(dev) != s_wr_type) return BOARD_NFC_WR_MISMATCH;
 
     switch (dev->type) {
+    /* A tag that answers the WRITE with a NAK instead of an ACK comes back as
+     * RFAL_ERR_PROTO -- the page is locked/write-protected, which is a different
+     * thing to report than a comms failure. */
     case RFAL_NFC_LISTEN_TYPE_NFCA: {              /* T2T: 4-byte pages */
         const uint8_t first = 4;                   /* user memory starts here */
         const size_t pages = s_wr_len / 4;
         if (pages <= first) return BOARD_NFC_WR_ERROR;
         for (size_t p = first; p < pages; p++) {
-            if (rfalT2TPollerWrite((uint8_t)p, s_wr_data + p * 4) != RFAL_ERR_NONE)
-                return BOARD_NFC_WR_ERROR;
+            ReturnCode e = rfalT2TPollerWrite((uint8_t)p, s_wr_data + p * 4);
+            if (e != RFAL_ERR_NONE) {
+                ESP_LOGW(TAG, "T2T write page %u: e=%d%s", (unsigned)p, (int)e,
+                         e == RFAL_ERR_PROTO ? " (write-protected)" : "");
+                return e == RFAL_ERR_PROTO ? BOARD_NFC_WR_LOCKED : BOARD_NFC_WR_ERROR;
+            }
             s_wr_pct = (int)((p - first + 1) * 100 / (pages - first));
         }
         return BOARD_NFC_WR_DONE;
@@ -318,9 +325,10 @@ static board_nfc_wr_state_t do_write(const rfalNfcDevice *dev)
     case RFAL_NFC_LISTEN_TYPE_NFCV: {               /* 4-byte blocks */
         const size_t blocks = s_wr_len / 4;
         for (size_t b = 0; b < blocks && b < 256; b++) {
-            if (rfalNfcvPollerWriteSingleBlock(0x20, dev->nfcid, (uint8_t)b,
-                                               s_wr_data + b * 4, 4) != RFAL_ERR_NONE)
-                return BOARD_NFC_WR_ERROR;
+            ReturnCode e = rfalNfcvPollerWriteSingleBlock(0x20, dev->nfcid, (uint8_t)b,
+                                                          s_wr_data + b * 4, 4);
+            if (e != RFAL_ERR_NONE)
+                return e == RFAL_ERR_PROTO ? BOARD_NFC_WR_LOCKED : BOARD_NFC_WR_ERROR;
             s_wr_pct = (int)((b + 1) * 100 / blocks);
         }
         return BOARD_NFC_WR_DONE;
@@ -330,8 +338,9 @@ static board_nfc_wr_state_t do_write(const rfalNfcDevice *dev)
         for (size_t b = 0; b < blocks && b < 64; b++) {
             rfalSt25tbBlock blk;
             memcpy(blk, s_wr_data + b * 4, sizeof blk);
-            if (rfalSt25tbPollerWriteBlock((uint8_t)b, &blk) != RFAL_ERR_NONE)
-                return BOARD_NFC_WR_ERROR;
+            ReturnCode e = rfalSt25tbPollerWriteBlock((uint8_t)b, &blk);
+            if (e != RFAL_ERR_NONE)
+                return e == RFAL_ERR_PROTO ? BOARD_NFC_WR_LOCKED : BOARD_NFC_WR_ERROR;
             s_wr_pct = (int)((b + 1) * 100 / blocks);
         }
         return BOARD_NFC_WR_DONE;
@@ -367,6 +376,8 @@ static void write_task(void *arg)
             rfalNfcDevice *dev = NULL;
             if (rfalNfcGetActiveDevice(&dev) == RFAL_ERR_NONE && dev != NULL) {
                 if (type_of(dev) != s_wr_type) {
+                    ESP_LOGW(TAG, "write: card type %d != wanted %d",
+                             (int)type_of(dev), (int)s_wr_type);
                     /* Wrong card -- say so, drop it, keep waiting for the right
                      * one rather than failing the whole write. */
                     s_wr_state = BOARD_NFC_WR_MISMATCH;

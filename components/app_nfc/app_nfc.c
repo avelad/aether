@@ -28,14 +28,12 @@
  * hang the board's boot. On the host there is no PSRAM, so plain malloc. */
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
-#include "esp_log.h"
 static void *nfc_big_alloc(size_t n)
 {
     void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
     return p ? p : malloc(n);
 }
 #else
-#define ESP_LOGI(tag, ...) ((void)0)
 static void *nfc_big_alloc(size_t n) { return malloc(n); }
 #endif
 
@@ -321,6 +319,11 @@ static void wr_tick(lv_timer_t *t)
         if (s_wr_bar) lv_obj_set_width(s_wr_bar, LV_PCT(100));
         if (s_wr_timer) { lv_timer_delete(s_wr_timer); s_wr_timer = NULL; }
         os_haptic_click();
+        break;
+    case BOARD_NFC_WR_LOCKED:
+        lv_label_set_text(s_wr_lbl, T(T_WRITE_LOCKED));
+        lv_obj_set_style_text_color(s_wr_lbl, lv_color_hex(0xf0b429), LV_PART_MAIN);
+        if (s_wr_timer) { lv_timer_delete(s_wr_timer); s_wr_timer = NULL; }
         break;
     case BOARD_NFC_WR_ERROR:
         lv_label_set_text(s_wr_lbl, T(T_WRITE_ERR));

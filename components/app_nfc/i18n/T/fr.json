@@ -46,6 +46,7 @@
   "T_WRITE_DONE": "Écrite",
   "T_WRITE_ERR": "Impossible d'écrire la carte",
   "T_WRITE_HOLD": "Approche une carte vierge du même type",
+  "T_WRITE_LOCKED": "La carte est verrouillée (protégée en écriture)",
   "T_WRITE_MISMATCH": "Cette carte n'est pas du bon type — il faut le même type",
   "T_WRITING": "Écriture… %d%%"
 }

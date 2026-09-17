@@ -387,6 +387,7 @@ typedef enum {
     BOARD_NFC_WR_WRITING,   /* a compatible tag is in the field          */
     BOARD_NFC_WR_DONE,
     BOARD_NFC_WR_MISMATCH,  /* a tag arrived but of the wrong type       */
+    BOARD_NFC_WR_LOCKED,    /* the tag NAK'd the write: write-protected  */
     BOARD_NFC_WR_ERROR,
 } board_nfc_wr_state_t;
 

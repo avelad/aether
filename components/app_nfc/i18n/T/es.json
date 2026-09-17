@@ -46,6 +46,7 @@
   "T_WRITE_DONE": "Escrita",
   "T_WRITE_ERR": "No se pudo escribir la tarjeta",
   "T_WRITE_HOLD": "Acerca una tarjeta en blanco del mismo tipo",
+  "T_WRITE_LOCKED": "La tarjeta está bloqueada (protegida contra escritura)",
   "T_WRITE_MISMATCH": "Esa tarjeta no es del tipo correcto — hace falta el mismo tipo",
   "T_WRITING": "Escribiendo… %d%%"
 }
