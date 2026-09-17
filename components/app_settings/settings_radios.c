@@ -1927,7 +1927,18 @@ void settings_mesh_detail(lv_obj_t *root)
     char v[16];
     snprintf(v, sizeof v, "%d dBm", s_mesh_cfg.tx_power_dbm);
     lv_label_set_text(tv, v);
-    lv_obj_t *ts = lv_slider_create(c);
+    /* Reserve knob overhang without changing the padding of other settings.
+     * The full-width track is measured inside this dedicated container. */
+    lv_obj_t *track = lv_obj_create(c);
+    lv_obj_set_size(track, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(track, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(track, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(track, 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(track, 10, LV_PART_MAIN);
+    lv_obj_set_flex_flow(track, LV_FLEX_FLOW_COLUMN);
+    lv_obj_remove_flag(track, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(track, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *ts = lv_slider_create(track);
     lv_obj_set_width(ts, LV_PCT(100));
     /* The floor is where a LoRa link stops being useful; the ceiling is the
      * PA, not the regulation. */

@@ -1733,8 +1733,11 @@ static void now_playing(lv_obj_t *root)
     lv_obj_set_style_bg_opa(prog, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(prog, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(prog, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_top(prog, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(prog, 6, LV_PART_MAIN);
+    /* A 6 px track with 7 px knob padding protrudes 10 px at each
+     * endpoint and 7 px vertically; pressing adds another 3 px. */
+    lv_obj_set_style_pad_hor(prog, 14, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(prog, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(prog, 10, LV_PART_MAIN);
     lv_obj_set_flex_flow(prog, LV_FLEX_FLOW_COLUMN);
     lv_obj_remove_flag(prog, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(prog, LV_OBJ_FLAG_CLICKABLE);

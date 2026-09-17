@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "lvgl.h"
+#include "widgets/slider/lv_slider_private.h"
 #include "misc/lv_text_private.h"   /* lv_text_encoded_next, for the font audit */
 #include "nvs_flash.h"
 
@@ -78,6 +79,66 @@ bool os_ui_sim_screenshot(const char *path);
 #include "svc_tiles.h"
 #include "svc_calendar.h"
 #include "svc_timer.h"
+
+/* Check the real renderer's knob rectangle at both endpoints, including the
+ * pressed growth. Run after --shot navigation to exercise production layouts. */
+static void check_slider_ends(lv_obj_t *o, int *checked, int *bad)
+{
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return;
+    if (lv_obj_check_type(o, &lv_slider_class)) {
+        lv_obj_scroll_to_view_recursive(o, LV_ANIM_OFF);
+        lv_obj_update_layout(o);
+        int32_t saved = lv_slider_get_value(o);
+        lv_state_t state = lv_obj_get_state(o);
+        for (int pressed = 0; pressed < 2; pressed++) {
+            if (pressed) lv_obj_add_state(o, LV_STATE_PRESSED);
+            else lv_obj_remove_state(o, LV_STATE_PRESSED);
+            /* Finish the theme transition before measuring the grown knob. */
+            usleep(350000);
+            lv_anim_refr_now();
+            for (int end = 0; end < 2; end++) {
+                lv_slider_set_value(o, end ? lv_slider_get_max_value(o) :
+                                    lv_slider_get_min_value(o), LV_ANIM_OFF);
+                lv_obj_invalidate(o);
+                lv_refr_now(NULL);
+                lv_area_t knob = ((lv_slider_t *)o)->right_knob_area;
+                /* The parent clips at its border box, not its content box. */
+                lv_area_t parent;
+                lv_obj_get_coords(lv_obj_get_parent(o), &parent);
+                (*checked)++;
+                if (knob.x1 < parent.x1 || knob.x2 > parent.x2 ||
+                    knob.y1 < parent.y1 || knob.y2 > parent.y2) {
+                    printf("E slider-ends: end=%d pressed=%d knob=%d,%d..%d,%d parent=%d,%d..%d,%d\n",
+                           end, pressed, (int)knob.x1, (int)knob.y1,
+                           (int)knob.x2, (int)knob.y2, (int)parent.x1,
+                           (int)parent.y1, (int)parent.x2, (int)parent.y2);
+                    (*bad)++;
+                }
+                /* Staying inside the parent is not enough: at zero the knob
+                 * can still cover a neighbouring icon or label. */
+                lv_obj_t *container = lv_obj_get_parent(o);
+                for (uint32_t i = 0; i < lv_obj_get_child_count(container); i++) {
+                    lv_obj_t *sibling = lv_obj_get_child(container, i);
+                    if (sibling == o || lv_obj_has_flag(sibling, LV_OBJ_FLAG_HIDDEN)) continue;
+                    lv_area_t sibling_coords;
+                    lv_obj_get_coords(sibling, &sibling_coords);
+                    if (knob.x1 <= sibling_coords.x2 && knob.x2 >= sibling_coords.x1 &&
+                        knob.y1 <= sibling_coords.y2 && knob.y2 >= sibling_coords.y1) {
+                        printf("E slider-ends: end=%d pressed=%d knob overlaps sibling %u\n",
+                               end, pressed, (unsigned)i);
+                        (*bad)++;
+                    }
+                }
+            }
+        }
+        lv_slider_set_value(o, saved, LV_ANIM_OFF);
+        if (!(state & LV_STATE_PRESSED)) lv_obj_remove_state(o, LV_STATE_PRESSED);
+        usleep(350000);
+        lv_anim_refr_now();
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+        check_slider_ends(lv_obj_get_child(o, i), checked, bad);
+}
 
 /* Largest scroll offset anywhere on the active screen. Reading it back beats
  * any attempt to find a scrollbar in the pixels, and it is exactly what the
@@ -1449,6 +1510,7 @@ int main(int argc, char **argv)
     bool smoke = false, audit = false, shot_wide = false, story = false;
     bool shot_rotate_after = false;
     bool touch = false;   /* --audit-touch: the §9 check on its own */
+    bool slider_ends = false;
     bool calculator_test = false;
     bool remoteid_test = false;
     bool lock_test = false;
@@ -1475,6 +1537,7 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) limit = strtol(argv[i + 1], NULL, 10);
         if (!strcmp(argv[i], "--smoke")) smoke = true;
+        if (!strcmp(argv[i], "--check-slider-ends")) slider_ends = true;
         if (!strcmp(argv[i], "--story")) story = true;
         if (!strcmp(argv[i], "--test-calculator")) calculator_test = true;
         if (!strcmp(argv[i], "--test-remoteid")) remoteid_test = true;
@@ -1735,6 +1798,15 @@ int main(int argc, char **argv)
         }
 
 
+        int slider_checked = 0, slider_bad = 0;
+        if (slider_ends) {
+            os_ui_lock();
+            check_slider_ends(lv_screen_active(), &slider_checked, &slider_bad);
+            check_slider_ends(lv_layer_top(), &slider_checked, &slider_bad);
+            os_ui_unlock();
+            printf("I slider-ends: %d checked, %d clipped\n", slider_checked, slider_bad);
+        }
+
         /* Snapshot the current tree, not just the dirty areas last flushed.
          * Pointer-driven refreshes can otherwise leave a stale shadow frame. */
         os_ui_lock();
@@ -1781,7 +1853,7 @@ int main(int argc, char **argv)
         printf("I shot: %s -> %s (view depth %d, showing %s)\n",
                shot_app, shot_out, os_view_depth(), os_app_current());
         if (shot_wide || shot_rotate_after) os_ui_set_rotation_mode(rot_was);
-        return 0;
+        return slider_ends && (slider_bad || !slider_checked) ? 1 : 0;
     }
 
     if (audit) {

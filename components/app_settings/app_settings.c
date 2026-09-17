@@ -349,6 +349,8 @@ static void display_detail(lv_obj_t *root)
     lv_obj_t *br = settings_row(c, T(T_BRIGHTNESS));
     lv_obj_t *slider = lv_slider_create(br);
     lv_obj_set_width(slider, 150);
+    /* Include the default knob overhang and its pressed-state growth. */
+    lv_obj_set_style_margin_hor(slider, 16, LV_PART_MAIN);
     lv_slider_set_range(slider, 5, 100);
     lv_slider_set_value(slider, os_power_brightness(), LV_ANIM_OFF);
     lv_obj_add_event_cb(slider, brightness_cb, LV_EVENT_VALUE_CHANGED, NULL);
@@ -1310,6 +1312,8 @@ static void keyboard_detail(lv_obj_t *root)
     lv_obj_t *br = settings_row(s_kbd_card, settings_d(D_KBD_BACKLIGHT));
     lv_obj_t *slider = lv_slider_create(br);
     lv_obj_set_width(slider, 150);
+    /* Include the default knob overhang and its pressed-state growth. */
+    lv_obj_set_style_margin_hor(slider, 16, LV_PART_MAIN);
     lv_slider_set_range(slider, 0, 100);
     lv_slider_set_value(slider, bl, LV_ANIM_OFF);
     lv_obj_add_event_cb(slider, kbd_backlight_cb, LV_EVENT_VALUE_CHANGED, NULL);
@@ -1706,6 +1710,8 @@ static void sound_detail(lv_obj_t *root)
     lv_obj_t *vr = settings_row(c, settings_d(D_VOLUME));
     lv_obj_t *vol = lv_slider_create(vr);
     lv_obj_set_width(vol, 150);
+    /* Include the default knob overhang and its pressed-state growth. */
+    lv_obj_set_style_margin_hor(vol, 16, LV_PART_MAIN);
     lv_slider_set_range(vol, 0, 100);
     lv_slider_set_value(vol, os_audio_volume(), LV_ANIM_OFF);
     lv_obj_add_event_cb(vol, volume_cb, LV_EVENT_VALUE_CHANGED, NULL);
@@ -1752,6 +1758,8 @@ static void sound_detail(lv_obj_t *root)
     lv_obj_t *sr = settings_row(c, settings_d(D_HAPTIC_STR));
     lv_obj_t *str = lv_slider_create(sr);
     lv_obj_set_width(str, 150);
+    /* Include the default knob overhang and its pressed-state growth. */
+    lv_obj_set_style_margin_hor(str, 16, LV_PART_MAIN);
     lv_slider_set_range(str, 0, 100);
     lv_slider_set_value(str, os_haptic_strength(), LV_ANIM_OFF);
     lv_obj_add_event_cb(str, haptic_str_cb, LV_EVENT_VALUE_CHANGED, NULL);

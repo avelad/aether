@@ -34,6 +34,18 @@ cd sim
 SDL_VIDEODRIVER=dummy ./build/aether_sim --test-calculator
 ```
 
+`--check-slider-ends` checks each visible slider after `--shot` navigation at
+minimum and maximum, both released and pressed. It checks the renderer's actual
+knob rectangle against the parent bounds and neighbouring controls, and fails
+if no slider was reached.
+It scrolls sliders into view before measuring them. Use `--landscape` and
+`--panel` to cover rotation and both displays. Run in isolated NVS to avoid
+changing saved settings.
+
+```sh
+./sim/build/aether_sim --shot settings /tmp/slider.bmp --settings Display --check-slider-ends
+```
+
 `--audit-fonts` opens every app in all six languages and asks each label's font for every
 character it draws, following the fallback chain exactly as the renderer does. A missing
 glyph here is an empty box on the screen there — the bug that shipped three times before

@@ -225,7 +225,10 @@ static lv_obj_t *make_slider(lv_obj_t *box, const char *icon, int value, lv_even
     lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(r, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_all(r, 11, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(r, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(r, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_right(r, 26, LV_PART_MAIN);
+    /* Leave 10 px of visible gap after the knob's 25 px pressed overhang. */
+    lv_obj_set_style_pad_column(r, 36, LV_PART_MAIN);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -246,6 +249,9 @@ static lv_obj_t *make_slider(lv_obj_t *box, const char *icon, int value, lv_even
     lv_obj_set_style_radius(sl, 14, LV_PART_MAIN);
     lv_obj_set_style_radius(sl, 14, LV_PART_INDICATOR);
     lv_obj_set_style_pad_all(sl, 8, LV_PART_KNOB);   /* knob grows with padding */
+    /* The knob extends 14 + 8 px past either track endpoint, plus 3 px
+     * while pressed. The row padding reserves the horizontal overhang. */
+    lv_obj_set_style_margin_ver(sl, 12, LV_PART_MAIN);
     lv_obj_set_ext_click_area(sl, 20);
     lv_slider_set_range(sl, 0, 100);
     lv_slider_set_value(sl, value, LV_ANIM_OFF);
