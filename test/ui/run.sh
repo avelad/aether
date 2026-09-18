@@ -152,7 +152,7 @@ echo "$home_log" | grep -E '^  |^launcher:|^E launcher:|^E overlay:'
 [ "$home_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
-echo "maps, 300 nodes and cross-app return:"
+echo "maps, 1024 nodes and cross-app return:"
 MAP_OUT=$(mktemp -d /tmp/aether-ui-maps.XXXXXX)
 mkdir -p "$MAP_OUT/sim/store" "$MAP_OUT/sdcard/Meshtastic"
 cp "$ROOT/test/ui/maps-nvs.txt" "$MAP_OUT/sim_nvs.txt"

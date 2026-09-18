@@ -193,7 +193,7 @@ copy, the radio gate, stable aircraft rows and detail navigation in both orienta
 Run from `sim/`, or set `AETHER_REMOTEID_TEST_FEED` to the absolute path of
 `test/ui/feeds/two.txt`. Use an isolated working directory/NVS for automated runs.
 
-Maps assertions: `--test-maps` checks 300 visible/selectable nodes, coincident
+Maps assertions: `--test-maps` checks 1024 visible/selectable nodes, coincident
 markers, stable controls, whole-row layers, GNSS actions and a single no-fix
 notice, stale-node policy and exact
 camera/zoom/selection return in both orientations. It **replaces the node file**,

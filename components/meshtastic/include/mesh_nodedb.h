@@ -28,7 +28,7 @@ extern "C" {
 #endif
 
 /* Bounded in-memory database, persisted on the microSD. */
-#define MESH_NODES_MAX      300
+#define MESH_NODES_MAX      1024
 #define MESH_NODEDB_TEXT_MAX (MESH_NODES_MAX * 192 + 1)
 #define MESH_NODEDB_PATH    "/sdcard/Meshtastic/nodes.txt"
 

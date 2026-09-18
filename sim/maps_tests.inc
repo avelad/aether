@@ -71,24 +71,24 @@ static int run_maps_test(void)
         os_app_home(); os_ui_set_rotation_mode(wide ? 90 : 0); settle(80);
         mesh_nodedb_clear();
         uint32_t now = (uint32_t)time(NULL);
-        for (uint32_t i = 1; i <= 300; i++) {
+        for (uint32_t i = 1; i <= MESH_NODES_MAX; i++) {
             mesh_node_t *node = mesh_nodedb_heard(i, now, -75, 0, 2);
-            if (!node) { step("300 node slots", false); break; }
+            if (!node) { step("1024 node slots", false); break; }
             snprintf(node->long_name, sizeof node->long_name, "NODE%03u", (unsigned)i);
             node->has_pos = true; node->lat = 404260000; node->lon = -37000000;
-            if (i == 300) {
+            if (i == MESH_NODES_MAX) {
                 node->has_pos = true; node->lat = 404168000; node->lon = -37038000;
             }
         }
-        step("persist 300 nodes", mesh_nodedb_save());
+        step("persist 1024 nodes", mesh_nodedb_save());
         os_app_open("meshtastic"); click_text("Nodes"); settle(60);
         lv_obj_t *search = maps_test_search(lv_screen_active());
-        if (search) lv_textarea_set_text(search, "NODE300");
+        if (search) lv_textarea_set_text(search, "NODE1024");
         settle(200);
-        step("mesh search indexes entries beyond 255", search && maps_test_visible("NODE300"));
+        step("mesh search indexes entries beyond 255", search && maps_test_visible("NODE1024"));
         os_app_home();
         app_maps_focus(40.4168, -3.7038, NULL); os_app_open("maps"); settle(650);
-        step("map loads full database", mesh_nodedb_count() == 300);
+        step("map loads full database", mesh_nodedb_count() == MESH_NODES_MAX);
         /* Deliberately use an uncached zoom, so reopening Maps must not run
          * the initial cached-zoom heuristic over the saved camera. */
         for (int z = 0; z < 16 && !find_by_text(lv_screen_active(), "z15"); z++) click_text(LV_SYMBOL_PLUS);
@@ -100,7 +100,7 @@ static int run_maps_test(void)
         int cx = (wide ? w-106 : w)/2;
         int cy = 48 + (wide ? h-48 : h-154)/2;
         tap(cx, cy, 80);
-        step("node 300 is selectable", find_by_text(lv_screen_active(), "NODE300") != NULL);
+        step("node 1024 is selectable", find_by_text(lv_screen_active(), "NODE1024") != NULL);
         step("node detail action touch floor", maps_test_target("View node"));
         if (locate) lv_obj_get_coords(locate, &controls_after);
         step("selection never moves locate target", locate && !memcmp(&controls_before, &controls_after, sizeof controls_before));
@@ -111,7 +111,7 @@ static int run_maps_test(void)
         step("user zoom retained", z != NULL);
         step("map opens node detail", click_text("View node") && !strcmp(os_app_current(), "meshtastic") && os_view_depth() == 2);
         settle(100);
-        step("correct node after database reload", find_by_text(lv_screen_active(), "!0000012c") != NULL);
+        step("correct node after database reload", find_by_text(lv_screen_active(), "!00000400") != NULL);
         step("favorite button touch floor", maps_test_target("Pin to the top"));
         step("return action touch floor", maps_test_target("Back to map"));
         os_ui_set_rotation_mode(wide ? 0 : 90); settle(60);
@@ -119,7 +119,7 @@ static int run_maps_test(void)
         os_ui_set_rotation_mode(wide ? 90 : 0); settle(60);
         os_view_pop(); settle(150);
         step("shell Back returns to Maps", !strcmp(os_app_current(), "maps") && os_view_depth() == 1);
-        step("return keeps zoom and selection", find_by_text(lv_screen_active(), "z15") && find_by_text(lv_screen_active(), "NODE300"));
+        step("return keeps zoom and selection", find_by_text(lv_screen_active(), "z15") && find_by_text(lv_screen_active(), "NODE1024"));
         marker = maps_test_marker(lv_screen_active());
         if (marker) lv_obj_get_coords(marker, &camera_after);
         step("return keeps projected camera exactly", marker && !memcmp(&camera_before, &camera_after, sizeof camera_before));
@@ -131,14 +131,14 @@ static int run_maps_test(void)
 
         /* Two co-located nodes: the second must be reachable, not silently
          * shadowed by insertion order. Use a fresh camera and no aircraft feed. */
-        os_app_home(); mesh_node_t *node = mesh_nodedb_find(299);
+        os_app_home(); mesh_node_t *node = mesh_nodedb_find(MESH_NODES_MAX - 1);
         if (node) { node->has_pos = true; node->lat = 404168000; node->lon = -37038000; }
         mesh_nodedb_save(); app_maps_focus(40.4168, -3.7038, NULL);
         os_app_open("maps"); settle(650); tap(cx, cy, 60);
-        step("overlapping markers offer both identities", find_by_text(lv_screen_active(), "NODE299 · !0000012b") && find_by_text(lv_screen_active(), "NODE300 · !0000012c"));
-        step("second overlapping node can be chosen", click_text("NODE300 · !0000012c"));
+        step("overlapping markers offer both identities", find_by_text(lv_screen_active(), "NODE1023 · !000003ff") && find_by_text(lv_screen_active(), "NODE1024 · !00000400"));
+        step("second overlapping node can be chosen", click_text("NODE1024 · !00000400"));
         settle(30);
-        step("chosen node owns summary", find_by_text(lv_screen_active(), "NODE300") != NULL);
+        step("chosen node owns summary", find_by_text(lv_screen_active(), "NODE1024") != NULL);
         lv_obj_t *layers = maps_test_button(LV_SYMBOL_LIST);
         lv_area_t layer_area;
         if (layers) {
@@ -161,12 +161,12 @@ static int run_maps_test(void)
             tap(x,y,60); step("same layers target closes without toggling", !maps_test_visible("Close layers"));
         } else step("layers control exists", false);
         os_app_home();
-        mesh_node_t *old = mesh_nodedb_find(298);
+        mesh_node_t *old = mesh_nodedb_find(MESH_NODES_MAX - 2);
         if (old) old->last_heard_s = now - MESH_NODE_STALE_S - 1;
-        old = mesh_nodedb_find(300);
-        if (old) { old->last_heard_s = now - MESH_NODE_STALE_S - 1; mesh_nodedb_set_favourite(300, true); }
+        old = mesh_nodedb_find(MESH_NODES_MAX);
+        if (old) { old->last_heard_s = now - MESH_NODE_STALE_S - 1; mesh_nodedb_set_favourite(MESH_NODES_MAX, true); }
         mesh_nodedb_save(); os_app_open("maps"); settle(650);
-        step("map uses detail's stale-node policy", !mesh_nodedb_find(298) && mesh_nodedb_find(300));
+        step("map uses detail's stale-node policy", !mesh_nodedb_find(MESH_NODES_MAX - 2) && mesh_nodedb_find(MESH_NODES_MAX));
 
         /* Receiver off: a real scrim consumes background input, and a bounded
          * dialog retains 96 px actions even on the 492 px landscape stage. */
@@ -194,7 +194,7 @@ static int run_maps_test(void)
         app_maps_focus(40.4168, -3.7038, NULL); os_app_open("maps"); settle(80);
         int w = lv_display_get_horizontal_resolution(NULL), h = lv_display_get_vertical_resolution(NULL);
         tap((w-106)/2, 48+(h-48)/2, 30);
-        click_text("NODE300 · !0000012c"); settle(30);
+        click_text("NODE1024 · !00000400"); settle(30);
         audit_obj(lv_screen_active(), "maps-detail", langs[l]);
         if (click_text(view[l])) {
             settle(30); audit_obj(lv_screen_active(), "mesh-detail", langs[l]); os_view_pop();
