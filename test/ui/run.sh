@@ -145,6 +145,13 @@ done
 case "$SETTINGS_OUT" in /tmp/aether-ui-settings.*) rm -rf -- "$SETTINGS_OUT";; esac
 
 echo
+echo "compact home, both panels, full names and pointer interactions:"
+home_log=$(python3 "$ROOT/test/host/run_launcher.py")
+home_rc=$?
+echo "$home_log" | grep -E '^  |^launcher:|^E launcher:|^E overlay:'
+[ "$home_rc" -eq 0 ] || fail=$((fail+1))
+
+echo
 echo "maps, 300 nodes and cross-app return:"
 MAP_OUT=$(mktemp -d /tmp/aether-ui-maps.XXXXXX)
 mkdir -p "$MAP_OUT/sim/store" "$MAP_OUT/sdcard/Meshtastic"

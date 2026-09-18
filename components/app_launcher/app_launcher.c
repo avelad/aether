@@ -1,6 +1,5 @@
 /*
- * Home / launcher — a springboard concept (iOS/Android style): a clock + date at
- * the top and a grid of app icon tiles below, over a user-customizable background
+ * Home / launcher — app grid over a customizable background
  * colour (stored in NVS, set from Settings). Tapping a tile opens the app.
  */
 #include "aether_font.h"
@@ -23,9 +22,7 @@
 #define HOME_BG_DEFAULT 0x0e1116
 
 static lv_obj_t   *s_root;   /* live while the launcher is on screen */
-static lv_obj_t   *s_clock;
-static lv_obj_t   *s_date;
-static lv_timer_t *s_timer;
+static bool s_reset_anchor;
 
 uint32_t app_launcher_bg(void)
 {
@@ -53,17 +50,6 @@ void app_launcher_set_bg(uint32_t color)
     if (s_root) lv_obj_set_style_bg_color(s_root, lv_color_hex(color), LV_PART_MAIN);
 }
 
-static void tick_cb(lv_timer_t *t)
-{
-    (void)t;
-    char buf[24];
-    os_time_clock(buf, sizeof(buf));
-    lv_label_set_text(s_clock, buf);
-    os_time_date(buf, sizeof(buf));
-    lv_label_set_text(s_date, buf);
-}
-
-
 /* ==========================================================================
  * Home order — a permutation the user arranges, stored by app id.
  *
@@ -82,6 +68,8 @@ static void tick_cb(lv_timer_t *t)
 
 static const os_app_t *s_order[ORDER_MAX];
 static int             s_order_n;
+static const os_app_t *s_all_order[ORDER_MAX];
+static int s_all_order_n;
 
 void app_launcher_reset_order(void)
 {
@@ -95,15 +83,35 @@ void app_launcher_reset_order(void)
         nvs_close(h);
     }
     s_order_n = 0;
+    s_reset_anchor = true;
 }
 
 static void order_save(void)
 {
+    /* A drag while the accessory is absent must not erase hidden app IDs.
+     * Reinsert them next to their previous predecessor in the full order. */
+    const os_app_t *saved[ORDER_MAX];
+    int n = s_order_n;
+    memcpy(saved, s_order, n * sizeof *saved);
+    for (int i = 0; i < s_all_order_n && n < ORDER_MAX; ++i) {
+        const os_app_t *a = s_all_order[i];
+        if (!a->needs_keyboard || board_keyboard_present()) continue;
+        bool already_saved = false;
+        for (int k = 0; k < n; ++k) if (saved[k] == a) { already_saved = true; break; }
+        if (already_saved) continue; /* accessory changed before the gate poll */
+        int pos = 0;
+        for (int prev = 0; prev < i; ++prev)
+            for (int k = 0; k < n; ++k)
+                if (saved[k] == s_all_order[prev]) { pos = k + 1; break; }
+        memmove(saved + pos + 1, saved + pos, (n - pos) * sizeof *saved);
+        saved[pos] = a;
+        ++n;
+    }
     char buf[ORDER_BUF];
     buf[0] = '\0';
-    for (int i = 0; i < s_order_n; i++) {
+    for (int i = 0; i < n; i++) {
         if (buf[0]) strlcat(buf, ",", sizeof buf);
-        strlcat(buf, s_order[i]->id, sizeof buf);
+        strlcat(buf, saved[i]->id, sizeof buf);
     }
     nvs_handle_t h;
     if (nvs_open("launcher", NVS_READWRITE, &h) != ESP_OK) return;
@@ -176,6 +184,8 @@ static void order_load(void)
      * accessory does, because gates_tick() rebuilds Home on the change. The
      * stored order still holds its place, so plugging the keyboard back in
      * returns the icon to where the user left it. */
+    s_all_order_n = s_order_n;
+    memcpy(s_all_order, s_order, s_order_n * sizeof *s_order);
     int w = 0;
     for (int i = 0; i < s_order_n; i++) {
         if (s_order[i]->needs_keyboard && !board_keyboard_present()) continue;
@@ -190,71 +200,23 @@ static void order_load(void)
  * top layer follows the finger. Reordering is lv_obj_move_to_index() on the
  * cell, which makes flex reflow the others around it — the gap travels without
  * anything having to compute a grid. */
-/* HOME, FROM UI-DESIGN §5. Four columns because APP-PATTERN §1 makes
- * registration order the home layout — "four calls make a row" — and three
- * would reshuffle every row in that file. Paging extends the contract rather
- * than replacing it: four per row, six rows, then a new page.
- *
- * The icon goes 66 -> 96 px, which is 5.3 mm -> 7.7 mm. It was the only thing
- * on Home a finger aims at and it was under §2's floor.
- *
- * The width works out: 4 x 104 = 416, plus three 20 px gaps is 476, in a 540 px
- * panel with §6's 32 px margins on both sides. Exactly. */
-#define HOME_COLS    4
-#define HOME_ROWS    6
-#define HOME_SLOTS   (HOME_COLS * HOME_ROWS)
-#define HOME_ICON    96
-#define HOME_CELL_W  104
-#define HOME_CELL_H  130
-#define HOME_GAP     20
-#define HOME_MARGIN  32
+/* Compact springboard: four columns upright, eight sideways. Geometry is
+ * measured against the actual content box, including the shell's safe area.
+ * Flex wrapping keeps DOM order identical to the persisted app order. */
+#define HOME_ICON       108
+#define HOME_GAP_X      16
+#define HOME_GAP_Y      8
+#define HOME_MARGIN     24
+#define HOME_ICON_LABEL 6
 
-static lv_obj_t *s_pager;         /* the horizontal snap-scroller of pages */
-static lv_obj_t *s_dots;          /* the page dots, or NULL with one page  */
-
-/* One page: a 4-wide wrap grid that fills the pager and never scrolls itself in
- * portrait. Six rows of 130 plus five 20 px gaps is 880 px, which fits under
- * the clock on both panels; sideways it does not, so the page keeps its own
- * vertical scroll and the pager keeps the horizontal one. LVGL is happy to have
- * the two axes owned by different objects — it is the same axis on two objects
- * that fights, which is what APP-PATTERN §4 warns about. */
-/* THE CLOCK IS FOUR CELLS, NOT A BAND ACROSS THE TOP.
- *
- * As a band it cost a full row of height in BOTH orientations, and sideways
- * that is most of the screen: four cells wide is what it actually needs, and
- * the five columns beside it sat empty. Four rather than any other number
- * because that is a whole row in portrait, so upright nothing moves -- the
- * clock keeps the top line to itself and the apps start under it, exactly as
- * before.
- *
- * It goes in the grid rather than above it, which means it takes four SLOTS on
- * the first page and none on the others. It carries no user_data, and that is
- * what keeps it out of the app order: order_from_dom() only counts children
- * whose id resolves to an app. */
-static void add_clock_cell(lv_obj_t *page)
-{
-    lv_obj_t *cell = lv_obj_create(page);
-    lv_obj_set_size(cell, HOME_CELL_W * 4 + HOME_GAP * 3, HOME_CELL_H);
-    lv_obj_set_style_bg_opa(cell, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(cell, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(cell, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(cell, 6, LV_PART_MAIN);
-    lv_obj_remove_flag(cell, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-
-    s_clock = lv_label_create(cell);
-    lv_obj_set_style_text_color(s_clock, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_clock, &aether_display_48, LV_PART_MAIN);
-    lv_label_set_text(s_clock, "--:--");
-
-    s_date = lv_label_create(cell);
-    lv_obj_set_style_text_color(s_date, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
-    /* Localized: the date carries weekday and month names. */
-    lv_obj_set_style_text_font(s_date, &aether_font_16, LV_PART_MAIN);
-    lv_label_set_text(s_date, "");
-}
+static lv_obj_t *s_pager;
+static lv_obj_t *s_dots;
+static int s_cell_w, s_icon_size, s_icon_label_gap, s_gap_x, s_margin;
+static bool s_force_reflow;
+static void reflow_home(void *unused);
+static int s_layout_w, s_layout_h;
+static bool s_layout_pending, s_building;
+static char s_anchor[64];
 
 static lv_obj_t *new_page(lv_obj_t *pager)
 {
@@ -262,22 +224,17 @@ static lv_obj_t *new_page(lv_obj_t *pager)
     lv_obj_set_size(page, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_opa(page, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(page, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(page, HOME_MARGIN, LV_PART_MAIN);   /* §6 */
-    lv_obj_set_style_pad_top(page, HOME_GAP, LV_PART_MAIN);
-    /* A row of names has to clear the navigation bar. It was 0, and sideways
-     * the bottom row's labels sat under it. */
-    lv_obj_set_style_pad_bottom(page, HOME_GAP, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(page, HOME_GAP, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(page, HOME_GAP, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(page, s_margin, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(page, 4, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(page, HOME_GAP_Y, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(page, s_gap_x, LV_PART_MAIN);
     lv_obj_set_flex_flow(page, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_flex_align(page, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
+    /* Centre the full rows; incomplete last rows start at the same left edge. */
+    lv_obj_set_flex_align(page, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scroll_dir(page, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(page, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_remove_flag(page, LV_OBJ_FLAG_CLICKABLE);
-    /* Do not let a vertical drag on a page turn into a horizontal page flick,
-     * or the other way round. */
-    lv_obj_remove_flag(page, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
+    lv_obj_remove_flag(page, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE |
+                            LV_OBJ_FLAG_GESTURE_BUBBLE);
     return page;
 }
 
@@ -317,7 +274,7 @@ static void build_dots(lv_obj_t *root, int pages)
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(row, 16, LV_PART_MAIN);   /* §6: `s` */
+    lv_obj_set_style_pad_ver(row, 8, LV_PART_MAIN);   /* §6: `s` */
     lv_obj_set_style_pad_column(row, 12, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
@@ -354,7 +311,12 @@ static void drag_end(void)
     }
     if (s_drag_ghost) { lv_obj_delete(s_drag_ghost); s_drag_ghost = NULL; }
     if (s_drag_cell) {
-        lv_obj_set_style_opa(s_drag_cell, LV_OPA_COVER, LV_PART_MAIN);
+        const char *id = lv_obj_get_user_data(s_drag_cell);
+        const os_app_t *a = id ? os_app_find(id) : NULL;
+        bool gated = a && ((a->needs_sd && !board_sd_mounted()) ||
+            (a->needs_gps && !svc_gnss_enabled()) ||
+            (a->needs_radio && !os_radio_any(a->needs_radio)));
+        lv_obj_set_style_opa(s_drag_cell, gated ? LV_OPA_40 : LV_OPA_COVER, LV_PART_MAIN);
         s_drag_cell = NULL;
     }
     s_drag_grid = NULL;
@@ -380,6 +342,11 @@ static void drag_commit(void)
     }
     if (n) { s_order_n = n; order_save(); }
     drag_end();
+    s_force_reflow = true;
+    if (!s_layout_pending) {
+        s_layout_pending = true;
+        lv_async_call(reflow_home, NULL);
+    }
 }
 
 static void tile_long_press_cb(lv_event_t *e)
@@ -429,9 +396,9 @@ static void tile_long_press_cb(lv_event_t *e)
     /* Just the icon: carrying the label as well makes the ghost unwieldy. */
     lv_obj_t *src_icon = lv_obj_get_child(cell, 0);
     lv_obj_t *icon = lv_obj_create(s_drag_ghost);
-    lv_obj_set_size(icon, 66, 66);
+    lv_obj_set_size(icon, s_icon_size, s_icon_size);
     lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, 0);
-    lv_obj_set_style_radius(icon, 18, LV_PART_MAIN);
+    lv_obj_set_style_radius(icon, 24, LV_PART_MAIN);
     lv_obj_set_style_bg_color(icon,
         lv_obj_get_style_bg_color(src_icon, LV_PART_MAIN), LV_PART_MAIN);
     lv_obj_set_style_border_width(icon, 0, LV_PART_MAIN);
@@ -439,7 +406,8 @@ static void tile_long_press_cb(lv_event_t *e)
     lv_obj_t *src_sym = lv_obj_get_child(src_icon, 0);
     lv_obj_t *sym = lv_label_create(icon);
     lv_label_set_text(sym, lv_label_get_text(src_sym));
-    lv_obj_set_style_text_font(sym, &aether_icons_28, LV_PART_MAIN);
+    lv_obj_set_style_text_font(sym, &aether_icons_40, LV_PART_MAIN);
+    lv_obj_set_style_transform_scale(sym, 288, LV_PART_MAIN);
     lv_obj_set_style_text_color(sym, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_center(sym);
 
@@ -467,9 +435,7 @@ static void tile_pressing_cb(lv_event_t *e)
     uint32_t best_i = 0;
     for (uint32_t i = 0; i < n; i++) {
         lv_obj_t *c = lv_obj_get_child(s_drag_grid, i);
-        /* The clock is a cell and is not a slot: dropping "onto" it would put
-         * an app in front of it and leave the page laid out wrong until the
-         * next rebuild. It is the only child with no id. */
+        /* Only app cells participate in the stored order. */
         if (lv_obj_get_user_data(c) == NULL) continue;
         lv_area_t ar;
         lv_obj_get_coords(c, &ar);
@@ -618,18 +584,71 @@ static void tile_cb(lv_event_t *e)
 
 
 
-static void on_create(lv_obj_t *root)
+/* Avoid orphan letters on the second line of a long unspaced app name.
+ * Prefer a single line whenever it fits; otherwise split at a UTF-8 boundary
+ * which balances the measured widths. Spaces retain LVGL's natural wrapping. */
+static const char *tile_name(const char *name, char *buf, size_t cap)
 {
+    size_t len = strlen(name);
+    if (len + 2 > cap || strchr(name, ' ') || strchr(name, '\n')) return name;
+    lv_point_t full;
+    lv_text_get_size(&full, name, &aether_font_20, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    if (full.x <= s_cell_w) return name;
+    int best = INT32_MAX;
+    size_t split = 0;
+    for (size_t i = 1; i < len; ++i) {
+        if (((unsigned char)name[i] & 0xc0) == 0x80) continue;
+        memcpy(buf, name, i); buf[i] = '\0';
+        lv_point_t left, right;
+        lv_text_get_size(&left, buf, &aether_font_20, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_text_get_size(&right, name + i, &aether_font_20, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (left.x > s_cell_w || right.x > s_cell_w) continue;
+        int delta = left.x > right.x ? left.x - right.x : right.x - left.x;
+        if (delta < best) { best = delta; split = i; }
+    }
+    if (!split) return name;
+    memcpy(buf, name, split); buf[split] = '\n';
+    memcpy(buf + split + 1, name + split, len - split + 1);
+    return buf;
+}
+
+/* Measure per row, not the longest label in the entire catalogue: one
+ * two-line name must not waste an extra line on every other row. */
+static int plan_pages(int cols, int avail_h, const int *labels, int *heights, int *indices)
+{
+    int page = 0, used = 0;
+    for (int i = 0; i < s_order_n; i += cols) {
+        int end = i + cols < s_order_n ? i + cols : s_order_n;
+        int label_h = lv_font_get_line_height(&aether_font_20);
+        for (int k = i; k < end; ++k) if (labels[k] > label_h) label_h = labels[k];
+        int row_h = s_icon_size + s_icon_label_gap + label_h;
+        if (used && used + HOME_GAP_Y + row_h > avail_h) { ++page; used = 0; }
+        used += (used ? HOME_GAP_Y : 0) + row_h;
+        for (int k = i; k < end; ++k) { heights[k] = row_h; indices[k] = page; }
+    }
+    return page + 1;
+}
+
+static void build_home(lv_obj_t *root)
+{
+    s_building = true;
+    lv_obj_update_layout(root);
+    lv_obj_clean(root);
+    s_pager = s_dots = NULL;
     s_root = root;
     lv_obj_set_style_bg_color(root, lv_color_hex(app_launcher_bg()), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    /* 12, not 44: the 44 held the clock clear of the status bar, and the clock
-     * is inside the grid now with the page's own top gap under it. */
-    lv_obj_set_style_pad_top(root, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 6, LV_PART_MAIN);
+    const bool wide = lv_obj_get_width(root) > lv_obj_get_height(root);
+    lv_obj_set_style_pad_hor(root, wide ? OS_SAFE_CORNER : 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(root, 4, LV_PART_MAIN);
+    s_icon_size = wide ? 104 : HOME_ICON;
+    s_icon_label_gap = wide ? 4 : HOME_ICON_LABEL;
+    s_gap_x = wide ? 12 : HOME_GAP_X;
+    s_margin = wide ? 16 : HOME_MARGIN;
+    lv_obj_set_style_pad_row(root, 4, LV_PART_MAIN);
 
     /* THE PAGER: one horizontal snap-scroller holding a grid per page.
      *
@@ -650,64 +669,53 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_scrollbar_mode(s_pager, LV_SCROLLBAR_MODE_OFF);
     lv_obj_add_event_cb(s_pager, page_scrolled_cb, LV_EVENT_SCROLL_END, NULL);
 
+    if (s_reset_anchor) { s_anchor[0] = '\0'; s_reset_anchor = false; }
     order_load();
     s_drag_grid = NULL;
 
-    /* HOW MANY FIT, MEASURED -- not 4x6, which is only what fits in portrait.
-     *
-     * Sideways the page held its six rows and the last one's LABELS FELL OFF
-     * THE BOTTOM: three rows of icons with two rows of names, and the third
-     * name row under the navigation bar. The page has a vertical scroll for
-     * exactly that case and it did not save it -- a scroll you have to
-     * discover is not an answer to content that looks broken at rest.
-     *
-     * So a page holds what the page can show. The cell size is fixed (§2's
-     * touch floor), the margins are §6's, and the rest is division. In
-     * portrait this comes out at 4x6 and nothing moves; sideways it is 9x2 and
-     * the overflow becomes a second page, which the pager already carries. */
     lv_obj_update_layout(root);
-    const int avail_w = lv_obj_get_width(s_pager) - 2 * HOME_MARGIN;
-    const int avail_h = lv_obj_get_height(s_pager) - 2 * HOME_GAP;
-    int cols = (avail_w + HOME_GAP) / (HOME_CELL_W + HOME_GAP);
-    int rows = (avail_h + HOME_GAP) / (HOME_CELL_H + HOME_GAP);
-    if (cols < 1) cols = 1;
-    if (rows < 1) rows = 1;
-    const int slots = cols * rows;
+    const int avail_w = lv_obj_get_content_width(s_pager) - 2 * s_margin;
+    int cols = wide ? 8 : 4;
+    while (cols > 1 && (avail_w - (cols - 1) * s_gap_x) / cols < s_icon_size)
+        --cols;
+    s_cell_w = (avail_w - (cols - 1) * s_gap_x) / cols;
+    int label_heights[ORDER_MAX], cell_heights[ORDER_MAX], page_indices[ORDER_MAX];
+    for (int i = 0; i < s_order_n; ++i) {
+        lv_point_t text;
+        char name[128];
+        lv_text_get_size(&text, tile_name(s_order[i]->name(), name, sizeof name),
+                         &aether_font_20, 0, 0, s_cell_w, LV_TEXT_FLAG_NONE);
+        label_heights[i] = text.y;
+    }
+    int avail_h = lv_obj_get_content_height(s_pager) - 8;
+    int pages = plan_pages(cols, avail_h, label_heights, cell_heights, page_indices);
+    if (pages > 1) {
+        /* Indicators consume height too: measure again before placing apps. */
+        build_dots(root, pages);
+        lv_obj_update_layout(root);
+        avail_h = lv_obj_get_content_height(s_pager) - 8;
+        pages = plan_pages(cols, avail_h, label_heights, cell_heights, page_indices);
+        lv_obj_delete(s_dots);
+        s_dots = NULL;
+    }
 
-    int pages = (s_order_n + 4 + slots - 1) / slots;
-    if (pages < 1) pages = 1;
-
-    /* Page one is four cells shorter, because the clock is in it. */
-    const int CLOCK_CELLS = 4;
     lv_obj_t *page = NULL;
-    int placed = 0, cap = 0;
     for (int i = 0; i < s_order_n; i++) {
         const os_app_t *a = s_order[i];
-
-        if (page == NULL || placed == cap) {
-            const bool first = (page == NULL);
-            page = new_page(s_pager);
-            cap = slots;
-            placed = 0;
-            if (first) {
-                add_clock_cell(page);
-                placed = CLOCK_CELLS < cap ? CLOCK_CELLS : cap - 1;
-            }
-        }
-        placed++;
+        if (i == 0 || page_indices[i] != page_indices[i - 1]) page = new_page(s_pager);
 
         lv_obj_t *cell = lv_obj_create(page);
         /* The id lives on the object, so the arrangement can be read straight
          * back out of the child order after a drag. */
         lv_obj_set_user_data(cell, (void *)a->id);
-        lv_obj_set_size(cell, HOME_CELL_W, HOME_CELL_H);
+        lv_obj_set_size(cell, s_cell_w, cell_heights[i]);
         lv_obj_set_style_bg_opa(cell, LV_OPA_TRANSP, LV_PART_MAIN);
         lv_obj_set_style_border_width(cell, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_all(cell, 0, LV_PART_MAIN);
         lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+        lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                               LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_row(cell, 8, LV_PART_MAIN);   /* §6: `xs` */
+        lv_obj_set_style_pad_row(cell, s_icon_label_gap, LV_PART_MAIN);
         lv_obj_remove_flag(cell, LV_OBJ_FLAG_SCROLLABLE);
         bool gated = (a->needs_sd && !board_sd_mounted()) ||
                      (a->needs_gps && !svc_gnss_enabled()) ||
@@ -729,8 +737,8 @@ static void on_create(lv_obj_t *root)
         lv_obj_add_event_cb(cell, tile_released_cb, LV_EVENT_PRESS_LOST, NULL);
 
         lv_obj_t *icon = lv_obj_create(cell);
-        lv_obj_set_size(icon, HOME_ICON, HOME_ICON);
-        lv_obj_set_style_radius(icon, 22, LV_PART_MAIN);
+        lv_obj_set_size(icon, s_icon_size, s_icon_size);
+        lv_obj_set_style_radius(icon, 24, LV_PART_MAIN);
         lv_obj_set_style_bg_color(icon, lv_color_hex(a->color ? a->color : 0x30363d),
                                   LV_PART_MAIN);
         lv_obj_set_style_border_width(icon, 0, LV_PART_MAIN);
@@ -740,23 +748,20 @@ static void on_create(lv_obj_t *root)
         lv_obj_t *sym = lv_label_create(icon);
         lv_label_set_text(sym, a->icon ? a->icon : LV_SYMBOL_DUMMY);
         lv_obj_set_style_text_font(sym, &aether_icons_40, LV_PART_MAIN);
+        lv_obj_set_style_transform_scale(sym, 288, LV_PART_MAIN);
         lv_obj_set_style_text_color(sym, lv_color_hex(0xffffff), LV_PART_MAIN);
         lv_obj_center(sym);
 
         lv_obj_t *label = lv_label_create(cell);
-        lv_label_set_text(label, a->name());
-        /* Truncate rather than overflow. "Temporizador" is 100 px in a 96 px
-         * tile and was spilling into its neighbour — invisible in English,
-         * which is why nobody saw it. Six languages means the longest name
-         * decides, and the longest name is not the one you are reading. */
-        lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+        char name[128];
+        lv_label_set_text(label, tile_name(a->name(), name, sizeof name));
+        /* Full names, measured with the same width/font/spacing as above. */
+        lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(label, LV_PCT(100));
-        /* One line, explicitly: LONG_DOT only ellipsizes when the height is
-         * constrained, and with SIZE_CONTENT it wrapped instead — turning
-         * "Temporizador" into "Temporizado / r" and shoving its row out of
-         * alignment. Worse than the overflow it replaced. */
-        lv_obj_set_style_text_font(label, &aether_font_20, LV_PART_MAIN);  /* §5 */
-        lv_obj_set_height(label, lv_font_get_line_height(&aether_font_20));
+        lv_obj_set_style_text_font(label, &aether_font_20, LV_PART_MAIN);
+        lv_obj_set_style_text_letter_space(label, 0, LV_PART_MAIN);
+        lv_obj_set_style_text_line_space(label, 0, LV_PART_MAIN);
+        lv_obj_set_height(label, LV_SIZE_CONTENT);
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_set_style_text_color(label, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     }
@@ -764,20 +769,75 @@ static void on_create(lv_obj_t *root)
 
     build_dots(root, pages);
 
-    s_timer = lv_timer_create(tick_cb, 1000, NULL);
-    tick_cb(NULL);
+    lv_obj_update_layout(root);
+    for (int i = 0; i < s_order_n; ++i) {
+        if (strcmp(s_order[i]->id, s_anchor) != 0) continue;
+        lv_obj_scroll_to_view(lv_obj_get_child(s_pager, page_indices[i]), LV_ANIM_OFF);
+        break;
+    }
+    page_dots_refresh();
+    s_layout_w = lv_obj_get_width(root);
+    s_layout_h = lv_obj_get_height(root);
+    s_building = false;
+}
+
+static void remember_anchor(void)
+{
+    if (!s_pager) return;
+    lv_obj_t *page = lv_obj_get_child(s_pager, page_current());
+    lv_obj_t *cell = page ? lv_obj_get_child(page, 0) : NULL;
+    const char *id = cell ? lv_obj_get_user_data(cell) : NULL;
+    if (id) snprintf(s_anchor, sizeof s_anchor, "%s", id);
+}
+
+static void reflow_home(void *unused)
+{
+    (void)unused;
+    s_layout_pending = false;
+    if (!s_root) return;
+    if (!s_force_reflow && lv_obj_get_width(s_root) == s_layout_w &&
+        lv_obj_get_height(s_root) == s_layout_h) return;
+    s_force_reflow = false;
+    remember_anchor();
+    if (s_drag_cell) {
+        /* Destroying a held tile must not let the same finger press a new tile
+         * in the rotated layout. Consume input until its physical release. */
+        for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in))
+            if (lv_indev_get_type(in) == LV_INDEV_TYPE_POINTER) lv_indev_wait_release(in);
+        s_drag_moved = false;
+    }
+    drag_end();
+    build_home(s_root);
+}
+
+static void home_resized_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_building || s_layout_pending) return;
+    s_layout_pending = true;
+    lv_async_call(reflow_home, NULL);
+}
+
+static void on_create(lv_obj_t *root)
+{
+    build_home(root);
+    lv_obj_add_event_cb(root, home_resized_cb, LV_EVENT_SIZE_CHANGED, NULL);
 }
 
 static void on_destroy(void)
 {
+    remember_anchor();
+    if (s_layout_pending) lv_async_call_cancel(reflow_home, NULL);
+    s_layout_pending = false;
+    s_force_reflow = false;
     why_close();
-    drag_end();   /* the ghost lives on lv_layer_top and outlives the root */
-    if (s_timer != NULL) {
-        lv_timer_delete(s_timer);
-        s_timer = NULL;
+    if (s_drag_cell) {
+        for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in))
+            if (lv_indev_get_type(in) == LV_INDEV_TYPE_POINTER) lv_indev_wait_release(in);
+        s_drag_moved = false;
     }
+    drag_end();   /* the ghost lives on lv_layer_top and outlives the root */
     s_root = NULL;
-    s_clock = s_date = NULL;
     s_pager = s_dots = NULL;
 }
 

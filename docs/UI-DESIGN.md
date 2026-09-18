@@ -341,56 +341,41 @@ keyboard has to provide its own escape.
 
 ## 5. Home — **built**
 
-Home is **paged** and swiped horizontally, with dots only once there is a second
-page. Portrait starts from 4 × 6 = 24 slots. The actual capacity is measured
-from the available canvas instead of assumed: the TFT landscape run presently
-uses the space as an 8 × 3 grid, and the clock consumes four cells on its first
-page. With the current 22 visible apps that intentionally produces a second
-page rather than making a row of labels fall below the fold.
+Home uses a compact springboard: **four columns in portrait and eight in
+landscape**, with three landscape rows on both shipping panels. The current
+22 apps (23 with the keyboard's NFC) fit on one page in all six languages.
+There is no duplicated large clock: time stays in the status bar and a single
+20 px date caption sits in the status bar on Home, honoring the date format settings. No “Applications” heading or side panel.
 
-> **Built, and the paging was verified by forcing it.** The original 21-app
-> build did not naturally make a second page, so `HOME_ROWS` was temporarily set
-> to 3; the swipe, snap and following dot were photographed before restoring the
-> normal layout. The runtime capacity calculation now exercises paging naturally
-> in the current landscape Home.
->
-> **One thing paging could have broken silently, and did not**: `drag_commit()`
-> read the new order out of the grid's children, and with pages that would have
-> saved 24 apps and dropped the rest — into NVS, so it survives a reboot and
-> looks like the apps were uninstalled. It walks every page now.
->
-> The 96 px icon needed a 40 px glyph face; `aether_icons_40` is generated from
-> the same recipe. Regenerating produced **byte-identical output for every
-> existing face**, which is worth recording: the build is reproducible even
-> though `gen-fonts.sh` fetches Material Symbols from `master`.
+Icons are **108 px upright and 104 px sideways**, with the existing 40 px icon
+face scaled to 1.125×. Labels use the 20 px Latin-1 face and show complete names.
+Overflowing single-word labels are balanced across two lines at UTF-8 boundaries
+instead of leaving an orphan letter. Row heights are measured separately, so
+one longer name does not consume another line in every row.
 
-The bar hides on Home — you are already home, and back has nowhere to go —
-which returns its 96 px to the grid.
+The root retains the shell's safe corners. Page margins are 24 px upright and
+16 px sideways; column gaps 16/12 px, row gaps 8 px. Width is shared across the
+columns and capacity comes from the measured label and available content sizes.
+If more apps or larger labels exceed capacity, Home uses horizontal snap pages
+and shows dots only for multiple pages; indicators are included in the height
+calculation. Pages have no hidden vertical scroll.
 
-| | Today | Here |
-|---|---|---|
-| Icon | 66 px (5.3 mm) | **96 px** (7.7 mm) |
-| Cell | 96 × 110 | 104 × 130, 20 px apart |
-| Side margin | 45 px | 32 px |
-| Label | 16 px | 20 px |
+**Flex wrapping is intentional:** DOM child order remains the canonical visual
+order used by drag-and-drop. The saved order is still app IDs in NVS, including
+keyboard-dependent IDs while the accessory is absent. Reordering recomputes row
+heights after the release event; it must never launch the dropped app.
 
-**Four columns in portrait, measured capacity in landscape.** APP-PATTERN §1
-makes registration order the Home order — "four calls make a row" — so portrait
-keeps that stable contract. Landscape has a different physical canvas and uses
-the same fixed 104 × 130 px cells with as many whole cells as fit; paging, not a
-hidden vertical scroll, handles the remainder.
+Live rotation rebuilds the composition after layout, keeps the current page's
+anchor by app ID, cancels an active drag and consumes its remaining held touch.
+Resource refreshes preserve the anchor too. Background and order reset retain
+their existing settings and distinct scopes; reset starts from the shipped order.
 
-**The gesture is free, which is what makes paging viable at all.** Horizontal
-flicks are heavily overloaded — `LV_DIR_RIGHT` means back at the shell level,
-previous month in Calendar, and close-row in `os_swipe` — but on Home
-specifically, a rightward flick reaches `os_view_pop()` at depth 1, which just
-rebuilds Home ([os_core.c:144](../components/os_core/os_core.c:144)). It does
-nothing visible today, and leftward does nothing at all. Paging costs no
-gesture that anything else wanted.
-
-It also fits what the launcher already is: the home order is stored in NVS as a
-list of app ids and can be rearranged by dragging. A page is another dimension
-on that list, not a new mechanism.
+Coverage: `python3 test/host/run_launcher.py` exercises both panels, all six
+languages and four angles, bounds and complete labels, real pointer opening,
+reordering, keyboard appearance/orientation, gates, reset, overflow paging and
+rotation during a drag. It isolates NVS and SD; use `--shots <directory>` to keep
+real LVGL captures. These checks prove layout and logic, not physical touch
+comfort or device performance.
 
 ## 6. Spacing
 

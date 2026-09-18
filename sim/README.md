@@ -217,3 +217,16 @@ Settings assertions: `--test-settings` checks stacked sections, one/two columns,
 96px rows, retained controls on live rotation, GNSS summary updates and real
 pointer navigation into all 19 detail screens in both orientations.
 `test/ui/run.sh` runs it for TFT and AMOLED with isolated NVS and storage.
+
+### Compact home regression
+
+```sh
+cmake --build sim/build -j8
+python3 test/host/run_launcher.py --shots /tmp/aether-home-shots
+```
+
+Runs the real LVGL launcher in isolated NVS/SD on TFT and AMOLED, six languages
+and all four angles. Checks full label bounds, 4/8 columns and three landscape
+rows, pointer opening/reordering, hidden NFC IDs, accessory orientation, gates,
+background/reset, forced overflow swipe and held-touch cancellation on rotation.
+`--sim sim/build-asan/aether_sim` runs the same scenarios under AddressSanitizer.
