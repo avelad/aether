@@ -166,6 +166,23 @@ static int run_launcher_test(void)
     lv_obj_t *tile=launcher_test_tile("calculator"); lv_area_t area; lv_obj_get_coords(tile,&area);
     tap((area.x1+area.x2)/2,area.y1+54,80);
     step("real pointer opens calculator directly",!strcmp(os_app_current(),"calculator"));
+    char before[32], after[32];
+    const char *zone = getenv("TZ");
+    char saved_zone[128], saved_zone_label[128];
+    snprintf(saved_zone, sizeof saved_zone, "%s", zone ? zone : "UTC0");
+    snprintf(saved_zone_label, sizeof saved_zone_label, "%s", os_time_tz_label());
+    /* Advance the local date across midnight without changing the host clock. */
+    os_time_set_zone("UTC+23", "Test before midnight"); settle(600);
+    os_time_date(before, sizeof before);
+    lv_obj_t *date = launcher_test_label(lv_screen_active(), before);
+    step("status date remains visible inside calculator",
+         date && !lv_obj_has_flag(date, LV_OBJ_FLAG_HIDDEN));
+    os_time_set_zone("UTC-23", "Test after midnight"); settle(600);
+    os_time_date(after, sizeof after);
+    step("status date refreshes to the next local day without navigation",
+         strcmp(before, after) && date && !strcmp(lv_label_get_text(date), after) &&
+         !strcmp(os_app_current(), "calculator"));
+    os_time_set_zone(saved_zone, saved_zone_label); settle(600);
     os_app_home(); settle(80);
     svc_gnss_set_enabled(false); settle(600);
     tile=launcher_test_tile("gpsinfo"); lv_obj_get_coords(tile,&area);

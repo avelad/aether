@@ -34,7 +34,7 @@ static lv_obj_t *s_navbar;
 static void publish_bottom_inset(void);
 static lv_obj_t *s_band;
 static lv_obj_t *s_time;
-static lv_obj_t *s_home_date;
+static lv_obj_t *s_date;
 static lv_obj_t *s_batt;
 static lv_obj_t *s_batt_icon;
 static lv_obj_t *s_mesh_icon;
@@ -102,14 +102,6 @@ static void update_navbar(void)
     if (s_depth <= 0) return;
     bool home = (s_depth == 1 && s_current != NULL &&
                  strcmp(s_current->id, "launcher") == 0);
-    if (s_home_date) {
-        if (home) {
-            char date[32];
-            os_time_date(date, sizeof(date));
-            lv_label_set_text(s_home_date, date);
-            lv_obj_remove_flag(s_home_date, LV_OBJ_FLAG_HIDDEN);
-        } else lv_obj_add_flag(s_home_date, LV_OBJ_FLAG_HIDDEN);
-    }
     if (home) lv_obj_add_flag(s_back, LV_OBJ_FLAG_HIDDEN);
     else      lv_obj_remove_flag(s_back, LV_OBJ_FLAG_HIDDEN);
 
@@ -644,10 +636,10 @@ static void status_tick(lv_timer_t *t)
     os_time_clock(b, sizeof(b));
     set_text_if_changed(s_time, b);
 
-    if (s_home_date && !lv_obj_has_flag(s_home_date, LV_OBJ_FLAG_HIDDEN)) {
+    if (s_date) {
         char date[32];
         os_time_date(date, sizeof(date));
-        set_text_if_changed(s_home_date, date);
+        set_text_if_changed(s_date, date);
     }
 
     board_battery_t bat;
@@ -791,15 +783,14 @@ void os_core_start(void)
     lv_obj_set_style_text_color(s_time, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     lv_label_set_text(s_time, "--:--");
 
-    s_home_date = lv_label_create(sb);
-    lv_obj_set_width(s_home_date, 0);
-    lv_obj_set_flex_grow(s_home_date, 1);
-    lv_obj_set_style_text_font(s_home_date, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_home_date, lv_color_hex(0xadbac7), LV_PART_MAIN);
-    lv_obj_set_style_text_align(s_home_date, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_label_set_long_mode(s_home_date, LV_LABEL_LONG_CLIP);
-    lv_label_set_text(s_home_date, "");
-    lv_obj_add_flag(s_home_date, LV_OBJ_FLAG_HIDDEN);
+    s_date = lv_label_create(sb);
+    lv_obj_set_width(s_date, 0);
+    lv_obj_set_flex_grow(s_date, 1);
+    lv_obj_set_style_text_font(s_date, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_date, lv_color_hex(0xadbac7), LV_PART_MAIN);
+    lv_obj_set_style_text_align(s_date, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_label_set_long_mode(s_date, LV_LABEL_LONG_CLIP);
+    lv_label_set_text(s_date, "");
 
     lv_obj_t *right = lv_obj_create(sb);
     lv_obj_set_size(right, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
