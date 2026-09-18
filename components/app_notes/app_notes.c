@@ -791,7 +791,10 @@ static void editor_view_destroy(void)
     s_selecting = false;
 }
 
-static const os_view_t EDITOR_VIEW = { editor_view_create, editor_view_destroy };
+static const os_view_t EDITOR_VIEW = {
+    .on_create = editor_view_create,
+    .on_destroy = editor_view_destroy,
+};
 
 static void rebuild_editor_async(void *unused)
 {

@@ -558,13 +558,6 @@ static void wj_destroy(void)
     memset(s_wj_user_txt, 0, sizeof s_wj_user_txt);
 }
 
-static void wj_open(lv_event_t *e)
-{
-    (void)e;
-    const os_view_t v = {                         .on_create = wj_create, .on_destroy = wj_destroy};
-    os_view_push(&v);
-}
-
 void app_settings_open_wifi_join(const char *ssid, int cred)
 {
     snprintf(s_wj_ssid, sizeof s_wj_ssid, "%s", ssid ? ssid : "");

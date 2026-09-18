@@ -2126,14 +2126,6 @@ static const char *st_net(void)
     return n.backend == NET_BACKEND_ETH ? settings_d(D_ETH) : settings_d(D_WIFI);
 }
 
-static const char *st_vendors(void)
-{
-    if (svc_vendor_busy()) return settings_d(D_VDB_UPDATE);
-    vendor_installed_t v;
-    svc_vendor_installed(&v);
-    return v.present ? settings_d(D_VDB_INSTALLED) : settings_d(D_VDB_ABSENT);
-}
-
 /* Grouped the way a phone groups them: what the device is talking to first,
  * then the device itself, then the sensors, then the dangerous end. A single
  * flat list with "Background services" buried in it made the radios the
@@ -2151,26 +2143,26 @@ static const section_t SECTIONS[] = {
      * screen's whole failure mode is "no connection". A row that says
      * "not installed" three sections away from the thing that installs it is a
      * row nobody connects to the cause. */
-    {T_NETWORK,  AETHER_SYM_ETHERNET,    0x1f9e6e, settings_net_detail, st_net},
-    {T_S_BT,     AETHER_SYM_BT_ON,       0x4c8dff, settings_bt_detail,      st_bt},
-    {T_S_RID,    AETHER_SYM_REMOTEID,    0x2f9e44, settings_rid_detail,     st_rid},
-    {T_S_MESH,   AETHER_SYM_MESH,        0x7048e8, settings_mesh_detail,    st_mesh},
+    {T_NETWORK,  AETHER_SYM_ETHERNET,    0x1f9e6e, settings_net_detail, st_net, false},
+    {T_S_BT,     AETHER_SYM_BT_ON,       0x4c8dff, settings_bt_detail,      st_bt, false},
+    {T_S_RID,    AETHER_SYM_REMOTEID,    0x2f9e44, settings_rid_detail,     st_rid, false},
+    {T_S_MESH,   AETHER_SYM_MESH,        0x7048e8, settings_mesh_detail,    st_mesh, false},
     /* the device */
-    {T_DISPLAY,  AETHER_SYM_DISPLAY,     0xe3902b, display_detail},
-    {T_DATETIME, AETHER_SYM_CLOCK,       0x1f6feb, datetime_detail},
-    {T_SOUND,    AETHER_SYM_VOLUME,      0xe5484d, sound_detail},
-    {T_POWER,    AETHER_SYM_BATTERY,     0x2f9e44, battery_detail},
-    {T_HOME,     AETHER_SYM_WALLPAPER,   0x7048e8, home_detail},
-    {T_LOCK,     AETHER_SYM_LOCK,        0xd29922, lock_detail},
-    {T_LANGUAGE, AETHER_SYM_LANGUAGE,    0x1f6feb, language_detail},
-    {T_NOTIFS,   AETHER_SYM_BELL,        0xe5484d, notifs_detail},
-    {T_STORAGE,  AETHER_SYM_SDCARD,      0x1f9e6e, storage_detail},
-    {T_KEYBOARD, AETHER_SYM_KEYBOARD,    0x7d8590, keyboard_detail, st_kbd},
-    {T_GNSS,     AETHER_SYM_GPS,         0x1f6feb, gnss_detail,    st_gnss},
-    {T_SENSORS,  AETHER_SYM_COMPASS,     0xe3902b, sensors_detail},
-    {T_MAPS,     AETHER_SYM_MAPS,        0x2f9e44, maps_detail},
-    {T_ABOUT,    AETHER_SYM_INFO,        0x7d8590, about_detail},
-    {T_RESET,    AETHER_SYM_WARNING,     0xda3633, reset_detail},
+    {T_DISPLAY,  AETHER_SYM_DISPLAY,     0xe3902b, display_detail, NULL, false},
+    {T_DATETIME, AETHER_SYM_CLOCK,       0x1f6feb, datetime_detail, NULL, false},
+    {T_SOUND,    AETHER_SYM_VOLUME,      0xe5484d, sound_detail, NULL, false},
+    {T_POWER,    AETHER_SYM_BATTERY,     0x2f9e44, battery_detail, NULL, false},
+    {T_HOME,     AETHER_SYM_WALLPAPER,   0x7048e8, home_detail, NULL, false},
+    {T_LOCK,     AETHER_SYM_LOCK,        0xd29922, lock_detail, NULL, false},
+    {T_LANGUAGE, AETHER_SYM_LANGUAGE,    0x1f6feb, language_detail, NULL, false},
+    {T_NOTIFS,   AETHER_SYM_BELL,        0xe5484d, notifs_detail, NULL, false},
+    {T_STORAGE,  AETHER_SYM_SDCARD,      0x1f9e6e, storage_detail, NULL, false},
+    {T_KEYBOARD, AETHER_SYM_KEYBOARD,    0x7d8590, keyboard_detail, st_kbd, false},
+    {T_GNSS,     AETHER_SYM_GPS,         0x1f6feb, gnss_detail,    st_gnss, false},
+    {T_SENSORS,  AETHER_SYM_COMPASS,     0xe3902b, sensors_detail, NULL, false},
+    {T_MAPS,     AETHER_SYM_MAPS,        0x2f9e44, maps_detail, NULL, false},
+    {T_ABOUT,    AETHER_SYM_INFO,        0x7d8590, about_detail, NULL, false},
+    {T_RESET,    AETHER_SYM_WARNING,     0xda3633, reset_detail, NULL, false},
 };
 #define SECTION_COUNT ((int)(sizeof(SECTIONS) / sizeof(SECTIONS[0])))
 

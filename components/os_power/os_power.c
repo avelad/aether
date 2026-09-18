@@ -340,6 +340,7 @@ bool os_power_screen_is_on(void) { return s_screen_on; }
 #define OS_POWER_BUTTON_ACTIVE_LOW 1
 #endif
 
+#if OS_POWER_BUTTON_GPIO >= 0
 static void pwrbtn_task(void *arg)
 {
     (void)arg;
@@ -387,14 +388,16 @@ static void pwrbtn_task(void *arg)
     }
 }
 
+#endif
+
 void os_power_button_start(void)
 {
-    if (OS_POWER_BUTTON_GPIO < 0) {
-        ESP_LOGW(TAG, "power button GPIO unknown — see hardware/README.md; "
-                      "long-press menu disabled");
-        return;
-    }
+#if OS_POWER_BUTTON_GPIO < 0
+    ESP_LOGW(TAG, "power button GPIO unknown — see hardware/README.md; "
+                  "long-press menu disabled");
+#else
     xTaskCreatePinnedToCore(pwrbtn_task, "pwrbtn", 3072, NULL, 5, NULL, 1);
+#endif
 }
 #else
 void os_power_button_start(void)
