@@ -93,7 +93,7 @@ typedef struct {
 
 static tile_t   s_cache[CACHE_MAX];
 static uint32_t s_clock;
-static char     s_source[32] = "osm";
+static char     s_source[32] = TILES_DEFAULT_SOURCE;
 static uint32_t s_seen_gen;
 
 static tile_t *cache_find(int z, int x, int y)
@@ -499,21 +499,10 @@ static void check_tiles_present(void)
     if (svc_tiles_source() && svc_tiles_source()[0])
         strlcpy(s_source, svc_tiles_source(), sizeof(s_source));
     s_have_tiles = false;
-    DIR *d = opendir(MAPS_ROOT);
-    if (!d) return;
-    struct dirent *e;
-    while ((e = readdir(d)) != NULL) {
-        if (e->d_name[0] == '.') continue;
-        char sub[PATHBUF];
-        snprintf(sub, sizeof(sub), "%s/%s", MAPS_ROOT, e->d_name);
-        struct stat st;
-        if (stat(sub, &st) == 0 && S_ISDIR(st.st_mode)) {
-            strlcpy(s_source, e->d_name, sizeof(s_source));   /* first source wins */
-            s_have_tiles = true;
-            break;
-        }
-    }
-    closedir(d);
+    char root[PATHBUF];
+    snprintf(root, sizeof root, "%s/%s", MAPS_ROOT, s_source);
+    struct stat st;
+    s_have_tiles = stat(root, &st) == 0 && S_ISDIR(st.st_mode);
 
     /* A different style is a different tree, so what was absent under the old
      * name says nothing about the new one. */

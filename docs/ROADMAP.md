@@ -515,22 +515,18 @@ Download missing tiles and cache them on the microSD (if present), inspired by
 
 - **Format decision: JPEG, not PNG.** OSM only serves PNG; wadamesh solves this with a
   server-side transcode to JPEG q80. JPEG suits us doubly because the P4 decodes it in hardware.
-- **Tile source is tiered**, so the default carries no legal exposure:
-  | Tier | What | Exposure |
-  |---|---|---|
-  | 1 (default) | Offline SD tiles, no download | none (attribution only) |
-  | 2 | **Configurable URL template** `…/{z}/{x}/{y}.jpg` with optional `{apikey}` | the user's |
-  | 3 | Presets over tier 2 (a commercial provider; wadamesh's proxy **only if they grant it**) | the user's |
-- A GPL-3.0 licence covers wadamesh's **code**, not their **service**: we may self-host their
-  transcoder, but using `tiles.wadamesh.com` needs their explicit permission.
+- **Default provider: Wadamesh**, using `http://tiles.wadamesh.com/{z}/{x}/{y}.jpg`.
+  Downloads are enabled by default and require a connected network and mounted microSD.
+  Cached tiles remain available offline. Settings also accepts a custom URL template
+  with optional `{apikey}` and sources already stored on the card.
 - Background fetch queue: only missing tiles, rate-limited, identifying User-Agent.
 - Settings → Maps: source/URL, download on/off, "Ethernet only" vs "also Wi-Fi", cache usage +
   **clear cache**, and **area prefetch** at a chosen zoom.
 
 > **Built.** `svc_tiles` owns the policy and a rate-limited download queue;
 > `app_maps` requests tiles it can't find and offers an area prefetch. Downloads
-> stay **off until the user supplies a URL**, so out of the box nothing contacts
-> a third-party service. Only **JPEG** is accepted — the renderer decodes in
+> use **Wadamesh by default** when connected, caching under `maps/osm`.
+> Existing configured providers are retained. Only **JPEG** is accepted — the renderer decodes in
 > hardware, so a PNG would cache as a tile that never draws; it is rejected and
 > counted instead. Today the only network path is **wired Ethernet**; Wi-Fi
 > arrives with the C6 in Phase 5.

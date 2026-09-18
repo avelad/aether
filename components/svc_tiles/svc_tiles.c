@@ -31,10 +31,10 @@ static TaskHandle_t      s_task;
 static tiles_stats_t     s_stats;
 static volatile uint32_t s_generation;
 
-static bool s_enabled;                          /* off until a URL is set */
-static char s_url[TILES_URL_MAX];               /* empty by default, on purpose */
+static bool s_enabled = true;
+static char s_url[TILES_URL_MAX] = TILES_DEFAULT_URL;
 static char s_key[TILES_KEY_MAX];
-static char s_source[TILES_SRC_MAX] = "osm";
+static char s_source[TILES_SRC_MAX] = TILES_DEFAULT_SOURCE;
 static uint8_t s_buf[CHUNK];
 
 static void lock(void)   { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
@@ -46,6 +46,7 @@ static void save(void)
 {
     nvs_handle_t h;
     if (nvs_open("tiles", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "defaults", 1);
         nvs_set_i32(h, "en", s_enabled ? 1 : 0);
         nvs_set_str(h, "url", s_url);
         nvs_set_str(h, "key", s_key);
@@ -58,16 +59,28 @@ static void save(void)
 static void load(void)
 {
     nvs_handle_t h;
+    int32_t defaults_version = 0;
+    bool configured_url = false;
     if (nvs_open("tiles", NVS_READONLY, &h) == ESP_OK) {
         int32_t v = 0;
         if (nvs_get_i32(h, "en", &v) == ESP_OK) s_enabled = v != 0;
         size_t n = sizeof(s_url);
-        nvs_get_str(h, "url", s_url, &n);
+        configured_url = nvs_get_str(h, "url", s_url, &n) == ESP_OK && s_url[0];
         n = sizeof(s_key);
         nvs_get_str(h, "key", s_key, &n);
         n = sizeof(s_source);
         nvs_get_str(h, "src", s_source, &n);
+        nvs_get_i32(h, "defaults", &defaults_version);
         nvs_close(h);
+    }
+    /* Upgrade the former unconfigured/off default once. Preserve configured
+     * providers and their download preference, and later intentional blanks. */
+    if (defaults_version < 1) {
+        if (!configured_url) {
+            strlcpy(s_url, TILES_DEFAULT_URL, sizeof s_url);
+            s_enabled = true;
+        }
+        save();
     }
 }
 

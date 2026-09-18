@@ -1,11 +1,8 @@
 /*
  * svc_tiles — fills the map's SD cache from the network, when there is one.
  *
- * Policy, deliberately conservative: nothing is downloaded until the user
- * supplies a tile URL. The default is empty, so out of the box Aether renders
- * only what is already on the card and touches no third-party service. See
- * docs/ROADMAP.md Phase 4 for why (tile usage policies are the operator's to
- * accept, not ours to assume).
+ * Wadamesh is the default provider. Missing tiles are downloaded only while
+ * downloads are enabled, the network is connected and the SD cache is mounted.
  */
 #pragma once
 
@@ -15,6 +12,9 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+#define TILES_DEFAULT_SOURCE "osm"
+#define TILES_DEFAULT_URL "http://tiles.wadamesh.com/{z}/{x}/{y}.jpg"
 
 #define TILES_URL_MAX 160
 #define TILES_KEY_MAX 64

@@ -1957,6 +1957,12 @@ static void url_done_cb(lv_event_t *e)
 {
     svc_tiles_set_url(lv_textarea_get_text(lv_event_get_target(e)));
 }
+static void tile_source_cb(lv_event_t *e)
+{
+    char source[TILES_SRC_MAX];
+    lv_dropdown_get_selected_str(lv_event_get_target(e), source, sizeof source);
+    svc_tiles_set_source(source);
+}
 static void key_done_cb(lv_event_t *e)
 {
     svc_tiles_set_apikey(lv_textarea_get_text(lv_event_get_target(e)));
@@ -2005,14 +2011,21 @@ static void maps_detail(lv_obj_t *root)
 
     if (!board_sd_mounted()) { settings_info_row(c, "microSD", settings_d(D_SD_NONE)); return; }
 
-    /* Sources are just the subdirectories of the tile root. */
-    char sources[128] = {0};
-    int nsrc = 0;
+    /* The default cache source exists before its first tile is downloaded. */
+    char sources[256] = TILES_DEFAULT_SOURCE;
+    int nsrc = 1;
+    unsigned selected = 0;
+    if (strcmp(svc_tiles_source(), TILES_DEFAULT_SOURCE)) {
+        strlcat(sources, "\n", sizeof sources);
+        strlcat(sources, svc_tiles_source(), sizeof sources);
+        selected = nsrc++;
+    }
     DIR *d = opendir(MAPS_ROOT);
     if (d) {
         struct dirent *e;
         while ((e = readdir(d)) != NULL && nsrc < 6) {
-            if (e->d_name[0] == '.') continue;
+            if (e->d_name[0] == '.' || !strcmp(e->d_name, TILES_DEFAULT_SOURCE) ||
+                !strcmp(e->d_name, svc_tiles_source()) || strlen(e->d_name) >= TILES_SRC_MAX) continue;
             char sub[320];
             snprintf(sub, sizeof(sub), "%s/%s", MAPS_ROOT, e->d_name);
             struct stat st;
@@ -2024,13 +2037,11 @@ static void maps_detail(lv_obj_t *root)
         closedir(d);
     }
 
-    if (nsrc == 0) {
-        settings_info_row(c, settings_d(D_TILE_SRC), settings_d(D_TILE_NONE));
-    } else {
-        lv_obj_t *sr = settings_row(c, settings_d(D_TILE_SRC));
-        lv_obj_t *dd = settings_dropdown(sr, 150);
-        settings_dropdown_options(dd, sources);
-    }
+    lv_obj_t *sr = settings_row(c, settings_d(D_TILE_SRC));
+    lv_obj_t *dd = settings_dropdown(sr, 150);
+    settings_dropdown_options(dd, sources);
+    lv_dropdown_set_selected(dd, selected);
+    lv_obj_add_event_cb(dd, tile_source_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     char v[64];
     char zdir[256];

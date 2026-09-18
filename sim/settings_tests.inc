@@ -7,6 +7,16 @@ static lv_obj_t *settings_test_row(const char *title)
     return label ? lv_obj_get_parent(lv_obj_get_parent(label)) : NULL;
 }
 
+static lv_obj_t *settings_test_dropdown(lv_obj_t *root)
+{
+    if (lv_obj_check_type(root, &lv_dropdown_class)) return root;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i) {
+        lv_obj_t *found = settings_test_dropdown(lv_obj_get_child(root, i));
+        if (found) return found;
+    }
+    return NULL;
+}
+
 static int run_settings_test(void)
 {
     for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
@@ -73,6 +83,16 @@ static int run_settings_test(void)
                 if (i == 7) os_ui_sim_screenshot("/tmp/aether-settings-failed-lock.bmp");
             }
             step(details[i], os_view_depth() == 2);
+            if (!strcmp(details[i], "Maps") && board_sd_mounted()) {
+                lv_obj_t *dd = settings_test_dropdown(lv_screen_active());
+                step("osm is available before downloading tiles",
+                     dd && !strncmp(lv_dropdown_get_options(dd), "osm", 3));
+                char selected[TILES_SRC_MAX] = {0};
+                if (dd) lv_dropdown_get_selected_str(dd, selected, sizeof selected);
+                const char *expected = svc_tiles_source();
+                step("map source selector reflects the active source",
+                     dd && !strcmp(selected, expected));
+            }
             while (os_view_depth() > 1) os_view_pop();
             settle(80);
         }
