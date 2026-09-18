@@ -859,6 +859,9 @@ void os_core_start(void)
     lv_obj_set_style_border_width(s_band, 0, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_band, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_band, 0, LV_PART_MAIN);
+    /* Content meets the navigation bar in both flows; the theme's flex gap
+     * otherwise leaves a strip beside full-bleed apps such as Maps. */
+    lv_obj_set_style_pad_gap(s_band, 0, LV_PART_MAIN);
     lv_obj_remove_flag(s_band, LV_OBJ_FLAG_SCROLLABLE);
 
     /* Content fills the band. Created BEFORE the bar so back and home come

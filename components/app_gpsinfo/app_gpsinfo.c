@@ -483,6 +483,8 @@ static void on_create(lv_obj_t *root)
     os_power_wake_lock();
     svc_gnss_acquire();      /* released on close; the receiver then lingers */
 
+    /* Tabs reach the navigation rail; each tab pads its own content. */
+    lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
     lv_obj_t *tv = lv_tabview_create(root);
     /* §2: a tab bar is a bar control, and these three are the only way between
      * this app's views. 42 px was 3.4 mm. A tabview draws its own buttons, so
