@@ -346,8 +346,13 @@ co-processor image is one binary listed under both V2 and AIR — see §1 — so
 that one entry does appear on two cards. It is the same file either way, which
 is why it is not a leak of one board's images into another's.)
 
-The co-processor option carries one line of warning — **it needs a USB-TTL
-adapter** — and nothing else. The procedure behind it (the P4 running
+The co-processor option offers serial flashing (which needs a USB-TTL adapter)
+and a **Download .bin for microSD OTA** button for local builds. The download
+uses only the chosen co-processor's application image (C6 for V1, C5 for V2/AIR),
+saved as `aether-coproc.bin`. Copy it to the root of the microSD, insert the card
+and open **Settings › Network › Co-processor › Install**. The manifest's `ota` field
+identifies that application part; older manifests use the exact application
+filename `aether_coproc.bin`. The procedure behind it (the P4 running
 `coproc/prepare_download`, BOOT held, RESET tapped) belongs in
 `coproc/README.md`, and the card links there instead of restating it.
 

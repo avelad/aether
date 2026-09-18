@@ -356,7 +356,27 @@ function renderLocalPane() {
   if (!b) return;
   for (const id of b.builds) {
     const im = state.manifest.builds.find((x) => x.id === id);
-    if (im) host.appendChild(imageCard(im, im.label));
+    if (!im) continue;
+    const option = el("div", "image-option");
+    option.appendChild(imageCard(im, im.label));
+    // OTA takes only the application image, never a merged flash image or
+    // bootloader. Match its exact name for manifests collected before `ota`.
+    const otaPath = im.ota?.path ?? im.parts.find(
+      (part) => part.path.split("/").pop() === "aether_coproc.bin",
+    )?.path;
+    if (im.role === "coproc" && otaPath && im.parts.some((part) => part.path === otaPath)) {
+      const ota = el("div", "ota");
+      const download = el("a", "btn ghost");
+      download.textContent = t("image.otaDownload");
+      download.href = `/dist/${otaPath}`;
+      download.download = "aether-coproc.bin";
+      ota.appendChild(download);
+      const instructions = el("p", "sub");
+      instructions.textContent = t("image.otaInstructions");
+      ota.appendChild(instructions);
+      option.appendChild(ota);
+    }
+    host.appendChild(option);
   }
 }
 

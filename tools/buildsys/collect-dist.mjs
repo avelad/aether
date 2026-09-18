@@ -62,6 +62,13 @@ function buildEntry(root, id, outDir) {
     })
     .sort((a, x) => a.offset - x.offset);
 
+  const otaPart = b.role === "coproc"
+    ? parts.find((part) => part.path === `${id}/${b.app}`)
+    : null;
+  if (b.role === "coproc" && !otaPart) {
+    throw new Error(`${id}: application image ${b.app} is missing from flash_files`);
+  }
+
   return {
     id,
     board: b.board,
@@ -78,6 +85,12 @@ function buildEntry(root, id, outDir) {
     // Ours, not the IDF's: the P4 is the board's own USB, the co-processors are
     // only reachable through a USB-TTL adapter.
     connection: b.role === "app" ? "usb" : "uart",
+    ...(b.role === "coproc" ? {
+      ota: {
+        path: otaPart.path,
+        filename: "aether-coproc.bin",
+      },
+    } : {}),
     parts,
   };
 }

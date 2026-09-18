@@ -57,8 +57,10 @@ const STRINGS = {
     "image.app.sub": "The system. It is what you want almost every time.",
     "image.coproc.sub": "Usually unnecessary: the P4 updates it by itself.",
     "image.parts": "{0} partitions",
-    "image.uartWarn": "Needs a USB-TTL adapter.",
+    "image.uartWarn": "Serial flashing needs a USB-TTL adapter.",
     "image.how": "How →",
+    "image.otaDownload": "Download .bin for microSD OTA",
+    "image.otaInstructions": "Copy aether-coproc.bin to the root of the microSD, insert it into the device and open Settings → Network → Co-processor → Install.",
 
     "device.empty": "No device authorised yet.",
     "device.add": "+ Add device…",
@@ -160,8 +162,10 @@ const STRINGS = {
     "image.app.sub": "El sistema. Es lo que quieres casi siempre.",
     "image.coproc.sub": "Normalmente no hace falta: el P4 lo actualiza solo.",
     "image.parts": "{0} particiones",
-    "image.uartWarn": "Necesita un adaptador USB-TTL.",
+    "image.uartWarn": "El flasheo por serie necesita un adaptador USB-TTL.",
     "image.how": "Cómo →",
+    "image.otaDownload": "Descargar .bin para OTA por microSD",
+    "image.otaInstructions": "Copia aether-coproc.bin a la raíz de la microSD, insértala en el dispositivo y abre Ajustes → Red → Coprocesador → Instalar.",
 
     "device.empty": "Ningún dispositivo autorizado todavía.",
     "device.add": "+ Añadir dispositivo…",
@@ -265,6 +269,8 @@ const STRINGS = {
     "image.parts": "{0} partitions",
     "image.uartWarn": "Nécessite un adaptateur USB-TTL.",
     "image.how": "Comment →",
+    "image.otaDownload": "Télécharger le .bin pour OTA via microSD",
+    "image.otaInstructions": "Copiez aether-coproc.bin à la racine de la microSD, insérez-la dans l’appareil puis ouvrez Réglages → Réseau → Coprocesseur → Installer.",
 
     "device.empty": "Aucun appareil autorisé pour l'instant.",
     "device.add": "+ Ajouter un appareil…",
@@ -368,6 +374,8 @@ const STRINGS = {
     "image.parts": "{0} Partitionen",
     "image.uartWarn": "Benötigt einen USB-TTL-Adapter.",
     "image.how": "Wie →",
+    "image.otaDownload": ".bin für microSD-OTA herunterladen",
+    "image.otaInstructions": "Kopiere aether-coproc.bin ins Stammverzeichnis der microSD, setze sie ins Gerät ein und öffne Einstellungen → Netzwerk → Coprozessor → Installieren.",
 
     "device.empty": "Noch kein Gerät freigegeben.",
     "device.add": "+ Gerät hinzufügen…",
@@ -471,6 +479,8 @@ const STRINGS = {
     "image.parts": "{0} partizioni",
     "image.uartWarn": "Serve un adattatore USB-TTL.",
     "image.how": "Come →",
+    "image.otaDownload": "Scarica .bin per OTA via microSD",
+    "image.otaInstructions": "Copia aether-coproc.bin nella radice della microSD, inseriscila nel dispositivo e apri Impostazioni → Rete → Coprocessore → Installa.",
 
     "device.empty": "Nessun dispositivo autorizzato finora.",
     "device.add": "+ Aggiungi dispositivo…",
@@ -574,6 +584,8 @@ const STRINGS = {
     "image.parts": "{0} partições",
     "image.uartWarn": "Precisa de um adaptador USB-TTL.",
     "image.how": "Como →",
+    "image.otaDownload": "Descarregar .bin para OTA via microSD",
+    "image.otaInstructions": "Copia aether-coproc.bin para a raiz da microSD, insere-a no dispositivo e abre Definições → Rede → Coprocessador → Instalar.",
 
     "device.empty": "Nenhum dispositivo autorizado ainda.",
     "device.add": "+ Adicionar dispositivo…",

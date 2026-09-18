@@ -130,3 +130,8 @@ select.s { background: var(--panel-2); color: var(--fg); border: 1px solid var(-
 .confirm h3 { margin: 0 0 7px; font-size: 14px; color: #f0c674; }
 .confirm p { margin: 0 0 12px; color: var(--dim); font-size: 12.5px; line-height: 1.6; }
 .confirm .acts { display: flex; gap: 9px; align-items: center; }
+
+.image-option { min-width: 0; }
+.ota { margin-top: 10px; padding: 0 4px; }
+.ota .btn { display: inline-block; text-decoration: none; font-size: 12px; padding: 7px 11px; }
+.ota .sub { color: var(--dim); font-size: 12px; margin: 8px 0 0; }
