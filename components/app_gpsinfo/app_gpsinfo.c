@@ -19,7 +19,6 @@
 #include "codes.h"
 #include "os_codeview.h"
 #include "os_i18n.h"
-#include "os_list.h"
 #include "svc_gnss.h"
 
 #define SKY_SIZE 240
@@ -201,13 +200,17 @@ static void refresh_sky(void)
 /* --- Signal tab --- */
 
 static lv_obj_t *s_siglist;
+static struct {
+    lv_obj_t *row;
+    lv_obj_t *prn;
+    lv_obj_t *fix;
+    lv_obj_t *fill;
+    lv_obj_t *db;
+    lv_obj_t *type;
+} s_signal_rows[GNSS_MAX_SATS];
 
-static void build_signal_row(lv_obj_t *parent, int i, void *user)
+static void build_signal_row(lv_obj_t *parent, int i)
 {
-    (void)user;
-    if (i >= s_sat_count) return;
-    const gnss_sat_t *s = &s_sats[i];
-
     lv_obj_t *row = lv_obj_create(parent);
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
@@ -223,7 +226,7 @@ static void build_signal_row(lv_obj_t *parent, int i, void *user)
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *prn = lv_label_create(row);
-    lv_label_set_text_fmt(prn, "%u", (unsigned)s->prn);
+    lv_label_set_text(prn, "");
     /* 32 px was two digits' worth, and NMEA has three-digit satellites --
      * Galileo runs 301..336 and QZSS 193..199 -- so those rows overflowed and
      * shoved the rest of the line sideways.
@@ -238,9 +241,7 @@ static void build_signal_row(lv_obj_t *parent, int i, void *user)
     lv_obj_set_style_text_color(prn, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
     lv_obj_t *fix = lv_label_create(row);
-    lv_label_set_text(fix, s->used ? LV_SYMBOL_GPS : LV_SYMBOL_CLOSE);
-    lv_obj_set_style_text_color(fix,
-        lv_color_hex(s->used ? 0x2f9e44 : 0x484f58), LV_PART_MAIN);
+    lv_label_set_text(fix, LV_SYMBOL_CLOSE);
 
     /* Bar: full scale at 50 dB-Hz, coloured by usefulness. */
     lv_obj_t *track = lv_obj_create(row);
@@ -252,12 +253,9 @@ static void build_signal_row(lv_obj_t *parent, int i, void *user)
     lv_obj_set_style_pad_all(track, 0, LV_PART_MAIN);
     lv_obj_remove_flag(track, LV_OBJ_FLAG_SCROLLABLE);
 
-    int pct = s->cno > 50 ? 100 : (s->cno * 2);
-    uint32_t col = s->cno >= 35 ? 0x2f9e44 : (s->cno >= 25 ? 0xe3902b : 0xe5484d);
     lv_obj_t *fill = lv_obj_create(track);
-    lv_obj_set_size(fill, LV_PCT(pct > 0 ? pct : 1), LV_PCT(100));
+    lv_obj_set_size(fill, LV_PCT(1), LV_PCT(100));
     lv_obj_align(fill, LV_ALIGN_LEFT_MID, 0, 0);
-    lv_obj_set_style_bg_color(fill, lv_color_hex(col), LV_PART_MAIN);
     lv_obj_set_style_border_width(fill, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(fill, 3, LV_PART_MAIN);
     lv_obj_remove_flag(fill, LV_OBJ_FLAG_SCROLLABLE);
@@ -271,19 +269,63 @@ static void build_signal_row(lv_obj_t *parent, int i, void *user)
      * difference between "no sky" and "the signal is arriving too weak", and a
      * coloured bar cannot make it. */
     lv_obj_t *db = lv_label_create(row);
-    lv_label_set_text_fmt(db, "%2u", (unsigned)s->cno);
+    lv_label_set_text(db, "");
     lv_obj_set_style_text_color(db, lv_color_hex(0x8a949e), LV_PART_MAIN);
 
     lv_obj_t *type = lv_label_create(row);
-    lv_label_set_text(type, cons_name(s->cons));
-    lv_obj_set_style_text_color(type, lv_color_hex(cons_color(s->cons)), LV_PART_MAIN);
+    lv_label_set_text(type, "");
+
+    s_signal_rows[i].row = row;
+    s_signal_rows[i].prn = prn;
+    s_signal_rows[i].fix = fix;
+    s_signal_rows[i].fill = fill;
+    s_signal_rows[i].db = db;
+    s_signal_rows[i].type = type;
+}
+
+static void refresh_signal(void)
+{
+    if (!s_siglist) return;
+
+    /* Keep the row objects alive: cleaning the list resets its scroll and
+     * interrupts a drag whenever satellites enter or leave the snapshot. */
+    for (int i = 0; i < GNSS_MAX_SATS; i++) {
+        if (i >= s_sat_count) {
+            if (s_signal_rows[i].row)
+                lv_obj_add_flag(s_signal_rows[i].row, LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        if (!s_signal_rows[i].row) build_signal_row(s_siglist, i);
+        const gnss_sat_t *s = &s_sats[i];
+        lv_obj_remove_flag(s_signal_rows[i].row, LV_OBJ_FLAG_HIDDEN);
+        lv_label_set_text_fmt(s_signal_rows[i].prn, "%u", (unsigned)s->prn);
+        lv_label_set_text(s_signal_rows[i].fix, s->used ? LV_SYMBOL_GPS : LV_SYMBOL_CLOSE);
+        lv_obj_set_style_text_color(s_signal_rows[i].fix,
+            lv_color_hex(s->used ? 0x2f9e44 : 0x484f58), LV_PART_MAIN);
+        int pct = s->cno > 50 ? 100 : s->cno * 2;
+        uint32_t col = s->cno >= 35 ? 0x2f9e44 : (s->cno >= 25 ? 0xe3902b : 0xe5484d);
+        lv_obj_set_width(s_signal_rows[i].fill, LV_PCT(pct > 0 ? pct : 1));
+        lv_obj_set_style_bg_color(s_signal_rows[i].fill, lv_color_hex(col), LV_PART_MAIN);
+        lv_label_set_text_fmt(s_signal_rows[i].db, "%2u", (unsigned)s->cno);
+        lv_label_set_text(s_signal_rows[i].type, cons_name(s->cons));
+        lv_obj_set_style_text_color(s_signal_rows[i].type,
+            lv_color_hex(cons_color(s->cons)), LV_PART_MAIN);
+    }
 }
 
 static void build_signal(lv_obj_t *tab)
 {
     lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(tab, 8, LV_PART_MAIN);
-    s_siglist = os_list_create(tab);
+    s_siglist = lv_obj_create(tab);
+    lv_obj_set_width(s_siglist, LV_PCT(100));
+    lv_obj_set_flex_grow(s_siglist, 1);
+    lv_obj_set_style_bg_opa(s_siglist, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_siglist, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_siglist, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_siglist, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_siglist, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(s_siglist, LV_DIR_VER);
 }
 
 /* --- Status tab --- */
@@ -424,15 +466,11 @@ static void tick(lv_timer_t *t)
 {
     (void)t;
     svc_gnss_state(&s_state);
-    int n = svc_gnss_sats(s_sats, GNSS_MAX_SATS);
-    bool count_changed = (n != s_sat_count);
-    s_sat_count = n;
+    s_sat_count = svc_gnss_sats(s_sats, GNSS_MAX_SATS);
 
     refresh_sky();
     refresh_status();
-    /* Rebuilding rows is only worth it when the satellite set changes size;
-     * os_list re-renders the visible page. */
-    if (s_siglist && count_changed) os_list_set(s_siglist, s_sat_count, build_signal_row, NULL);
+    refresh_signal();
 }
 
 static void on_create(lv_obj_t *root)
@@ -469,18 +507,8 @@ static void on_destroy(void)
     /* Drop our hold. svc_gnss keeps the receiver warm for GNSS_LINGER_S so
      * bouncing in and out of the app doesn't pay for a fresh acquisition. */
     svc_gnss_release();
-    /* THE COUNT IS A CACHE, AND IT OUTLIVED THE LIST IT DESCRIBED.
-     *
-     * The signal list is only rebuilt when the satellite count changes -- it is
-     * a list of rows, and rebuilding it every second would fight the scroll.
-     * But s_sat_count is a file static that survived closing the app, so
-     * reopening built an empty list and then the first tick saw the same number
-     * as before and decided nothing had changed. Sky kept working because it
-     * redraws its dots unconditionally; Signal stayed blank until a satellite
-     * happened to come or go.
-     *
-     * -1 is a count no reading can equal, so the next tick always rebuilds. */
-    s_sat_count = -1;
+    s_sat_count = 0;
+    memset(s_signal_rows, 0, sizeof(s_signal_rows));
     s_sky = s_siglist = s_fix_lbl = NULL;
     s_inview_val = s_inuse_val = NULL;
     memset(s_dots, 0, sizeof(s_dots));
