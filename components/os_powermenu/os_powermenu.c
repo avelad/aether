@@ -124,7 +124,10 @@ static void row_set(lv_obj_t *row, const char *title, const char *sub,
     lv_obj_t *col = lv_obj_get_child(row, 1);
     lv_label_set_text(lv_obj_get_child(col, 0), title);
     lv_obj_set_style_text_color(lv_obj_get_child(col, 0), lv_color_hex(ink), LV_PART_MAIN);
-    lv_label_set_text(lv_obj_get_child(col, 1), sub);
+    lv_obj_t *subtitle = lv_obj_get_child(col, 1);
+    lv_label_set_text(subtitle, sub);
+    if (sub[0]) lv_obj_remove_flag(subtitle, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(subtitle, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void forget_armed(void)
@@ -137,7 +140,7 @@ static void disarm(lv_timer_t *t)
 {
     (void)t;
     if (s_armed) {
-        row_set(s_armed, T(P_OFF), T(P_OFF_SUB), 0xe6edf3, 0x8e2a2a);
+        row_set(s_armed, T(P_OFF), "", 0xe6edf3, 0x8e2a2a);
         lv_obj_set_style_bg_opa(s_armed, LV_OPA_TRANSP, LV_PART_MAIN);
     }
     forget_armed();
@@ -225,6 +228,7 @@ static lv_obj_t *row(lv_obj_t *card, const char *sym, uint32_t icon_bg,
 
     lv_obj_t *s = lv_label_create(col);
     lv_label_set_text(s, sub);
+    if (!sub[0]) lv_obj_add_flag(s, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_text_font(s, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
     lv_obj_set_style_text_color(s, lv_color_hex(0x6b7480), LV_PART_MAIN);
     return r;
@@ -250,7 +254,7 @@ void os_powermenu_open(void)
     lv_obj_set_style_text_color(h, lv_color_hex(0x6b7480), LV_PART_MAIN);
     lv_obj_set_style_align(h, LV_ALIGN_CENTER, LV_PART_MAIN);
 
-    row(card, AETHER_SYM_POWER,   0x8e2a2a, T(P_OFF),     T(P_OFF_SUB),     off_cb,     false);
+    row(card, AETHER_SYM_POWER,   0x8e2a2a, T(P_OFF),     "",     off_cb,     false);
     row(card, AETHER_SYM_RESTART, 0x21262d, T(P_RESTART), T(P_RESTART_SUB), restart_cb, true);
 }
 
