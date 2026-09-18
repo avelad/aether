@@ -79,6 +79,7 @@ typedef struct {
 } entry_t;
 
 static char     s_dir[PATHBUF] = ROOT_DIR;  /* folder being browsed */
+static const char *s_start_dir = ROOT_DIR;  /* Back exits at the opening folder */
 static bool     s_fresh_open = true;        /* opening the app, not returning to it */
 static entry_t *s_entries;                  /* grown on demand, no ceiling */
 static int      s_ecount, s_ecap;
@@ -389,8 +390,8 @@ static void scan_dir(void)
 static void scan_start_dir(void)
 {
     struct stat st;
-    strlcpy(s_dir, (stat(MUSIC_DIR, &st) == 0 && S_ISDIR(st.st_mode)) ? MUSIC_DIR : ROOT_DIR,
-            sizeof(s_dir));
+    s_start_dir = (stat(MUSIC_DIR, &st) == 0 && S_ISDIR(st.st_mode)) ? MUSIC_DIR : ROOT_DIR;
+    strlcpy(s_dir, s_start_dir, sizeof(s_dir));
     scan_dir();
 }
 
@@ -1972,15 +1973,13 @@ static void refresh_view(void)
     if (s_list) os_list_set(s_list, s_ecount, build_row, NULL);
 }
 
-/* Back means "up one folder" while there is one to go up to. The rail's Back
- * used to close the app, because browsing never leaves view depth 1, and the
- * dedicated up button existed only to work around that. Both fixed together. */
+/* Back climbs subfolders, then leaves the app at the folder chosen on open. */
 static bool on_back(void)
 {
-    if (strcmp(s_dir, ROOT_DIR) == 0) return false;
+    if (strcmp(s_dir, s_start_dir) == 0) return false;
     char *slash = strrchr(s_dir, '/');
     if (slash && slash != s_dir) *slash = '\0';
-    if (strlen(s_dir) < strlen(ROOT_DIR)) strcpy(s_dir, ROOT_DIR);
+    if (strlen(s_dir) < strlen(s_start_dir)) strcpy(s_dir, s_start_dir);
     scan_dir();
     refresh_view();
     return true;
