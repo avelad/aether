@@ -4,7 +4,7 @@ Dirección acordada: cuadrícula, acceso directo y menos desplazamientos. La hor
 
 ## Composición
 
-Hora únicamente en la barra de estado existente, sin reloj grande duplicado ni panel lateral. Fecha compacta en el centro de la barra superior solo en inicio, sin el texto «Aplicaciones». El resto del área pertenece a las apps, con icono de identidad y nombre completo debajo, sin superficie de tarjeta alrededor de cada celda.
+Hora únicamente en la barra de estado existente, sin reloj grande duplicado ni panel lateral. Fecha compacta en el centro de la barra superior en todas las apps, sin el texto «Aplicaciones». El resto del área pertenece a las apps, con icono de identidad y nombre completo debajo, sin superficie de tarjeta alrededor de cada celda.
 
 Vertical: objetivo de cuatro columnas y hasta seis filas. Horizontal: objetivo de ocho columnas y tres filas (24 posiciones), conservando los iconos ampliados y nombres completos. Vertical se mantiene en cuatro columnas. La vista conceptual muestra las 21 apps sin accesorio en una página en ambas orientaciones. NFC puede añadirse cuando se conecta el teclado. El catálogo real tiene además Apagado: 22 apps sin accesorio y 23 con NFC. La regresión comprueba ambos paneles, seis idiomas y cuatro ángulos con las fuentes reales.
 
@@ -26,7 +26,7 @@ TFT 540 × 1168 y AMOLED 568 × 1232. La home oculta la navegación y conserva b
 
 - Fondo: conservar seis colores y `launcher/bg`.
 - Orden: conservar `launcher/order`, por IDs. Restablecer solo el orden, sin alterar fondo u otras preferencias.
-- Hora/fecha: respetar formatos, idioma y zona horaria mediante `os_time_clock/date`. Se elimina el reloj grande de la home; no hace falta un interruptor nuevo para restaurarlo. La fecha se muestra en la barra superior solo en la home.
+- Hora/fecha: respetar formatos, idioma y zona horaria mediante `os_time_clock/date`. Se elimina el reloj grande de la home; no hace falta un interruptor nuevo para restaurarlo. La fecha se muestra en la barra superior en todas las apps.
 - Orientación: conservar 0/90/180/270 y override horizontal temporal del teclado. No añadir autorrotación por IMU.
 - SD/GPS/radios/modo avión: mantener posición y explicación de requisitos al tocar una app no disponible. No usar gates como filtro para esconder apps o ganar espacio.
 - Accesorio: conservar ocultación de `needs_keyboard` sin hardware, sin borrar IDs guardados.
@@ -46,4 +46,4 @@ Las ocho columnas y tres filas se han comprobado en ambos paneles con las fuente
 
 La regresión reproducible es `python3 test/host/run_launcher.py --shots /tmp/aether-home-shots`; también forma parte de `test/ui/run.sh`. Para memoria: `python3 test/host/run_launcher.py --sim sim/build-asan/aether_sim`. Usa SD y NVS aisladas y fuerza un catálogo mayor para comprobar paginación real mediante swipe, preservación de página, reordenado y rotación durante una pulsación larga.
 
-La fecha está integrada en la barra superior solo en inicio, recuperando altura para la cuadrícula.
+La fecha está integrada en la barra superior en todas las apps, recuperando altura para la cuadrícula y actualizándose cada segundo con el cambio de día.

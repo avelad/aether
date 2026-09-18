@@ -345,7 +345,7 @@ Home uses a compact springboard: **four columns in portrait and eight in
 landscape**, with three landscape rows on both shipping panels. The current
 22 apps (23 with the keyboard's NFC) fit on one page in all six languages.
 There is no duplicated large clock: time stays in the status bar and a single
-20 px date caption sits in the status bar on Home, honoring the date format settings. No “Applications” heading or side panel.
+20 px date caption stays in the status bar across all apps, honoring the date format settings and refreshing each second across midnight. No “Applications” heading or side panel.
 
 Icons are **108 px upright and 104 px sideways**, with the existing 40 px icon
 face scaled to 1.125×. Labels use the 20 px Latin-1 face and show complete names.
