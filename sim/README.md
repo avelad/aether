@@ -230,3 +230,8 @@ and all four angles. Checks full label bounds, 4/8 columns and three landscape
 rows, pointer opening/reordering, hidden NFC IDs, accessory orientation, gates,
 background/reset, forced overflow swipe and held-touch cancellation on rotation.
 `--sim sim/build-asan/aether_sim` runs the same scenarios under AddressSanitizer.
+
+`--test-meshtastic` checks swipe-to-delete with real pointer input in All and
+Direct, preserves channel conversations, and reloads the saved history. Run
+with an isolated working directory (NVS and internal store) and an isolated
+`AETHER_SIM_SD`, with `setup/done=1` in the test NVS file.

@@ -1502,6 +1502,7 @@ static void type_keys(const char *keys)
 #include "lock_tests.inc"
 #include "maps_tests.inc"
 #include "settings_tests.inc"
+#include "meshtastic_tests.inc"
 #include "launcher_tests.inc"
 
 
@@ -1518,6 +1519,7 @@ int main(int argc, char **argv)
     bool lock_test = false;
     bool maps_test = false;
     bool settings_test = false;
+    bool meshtastic_test = false;
     bool launcher_test = false;
     const char *shot_app = NULL, *shot_out = NULL, *cmp_ref = NULL;
     const char *wifi_join_ssid = NULL;
@@ -1547,6 +1549,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--test-remoteid")) remoteid_test = true;
         if (!strcmp(argv[i], "--test-lock")) lock_test = true;
         if (!strcmp(argv[i], "--test-maps")) maps_test = true;
+        if (!strcmp(argv[i], "--test-meshtastic")) meshtastic_test = true;
         if (!strcmp(argv[i], "--test-settings")) settings_test = true;
         if (!strcmp(argv[i], "--test-launcher")) launcher_test = true;
         if (!strcmp(argv[i], "--audit-fonts")) audit = true;
@@ -1630,10 +1633,10 @@ int main(int argc, char **argv)
         }
     }
 
-    if ((maps_test || launcher_test) && (!getenv("AETHER_SIM_SD") ||
+    if ((maps_test || launcher_test || meshtastic_test) && (!getenv("AETHER_SIM_SD") ||
                      !strcmp(getenv("AETHER_SIM_SD"), "sim/sdcard") ||
                      !strcmp(getenv("AETHER_SIM_SD"), "sdcard"))) {
-        fprintf(stderr, "--test-maps/--test-launcher need an isolated AETHER_SIM_SD; they modify fixtures and preferences.\n");
+        fprintf(stderr, "--test-maps/--test-launcher/--test-meshtastic need an isolated AETHER_SIM_SD; they modify fixtures and preferences.\n");
         return 2;
     }
     /* Before anything opens the card: the sweep must never touch the real one. */
@@ -1669,6 +1672,7 @@ int main(int argc, char **argv)
     if (lock_test) return run_lock_test();
     if (maps_test) return run_maps_test();
     if (settings_test) return run_settings_test();
+    if (meshtastic_test) return run_meshtastic_test();
     if (launcher_test) return run_launcher_test();
 
     if (shot_app) {

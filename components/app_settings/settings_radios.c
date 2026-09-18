@@ -1797,6 +1797,7 @@ void settings_mesh_detail(lv_obj_t *root)
 
     lv_obj_t *c = settings_detail_root(root);
     radio_switch(c, D_MESH_BG, OS_RADIO_MESH, settings_rd_mesh);
+    settings_hint(c, settings_d(D_MESH_NOTE));
 
     /* THE LIVE RADIO READOUT IS GONE.
      *
@@ -1828,6 +1829,8 @@ void settings_mesh_detail(lv_obj_t *root)
     settings_hint(c, settings_d(D_MESH_ANT_NOTE));
 
 
+    settings_group_head(root, settings_d(D_MESH_IDENTITY));
+    c = settings_card(root);
     mesh_config_load(&s_mesh_cfg);
 
     /* Identity, adopted from the MAC the first time this screen is opened and
@@ -1853,9 +1856,9 @@ void settings_mesh_detail(lv_obj_t *root)
      * range keeps them in its list — so they are the one part of this screen
      * that other people read. The short one is what fits beside a node on a
      * map, which is why it exists at all and why it is capped so tightly. */
-    lv_obj_t *lr = settings_row(c, settings_d(D_MESH_LONG));
+    lv_obj_t *lr = settings_stacked(c, settings_d(D_MESH_LONG));
     s_mesh_long = lv_textarea_create(lr);
-    lv_obj_set_width(s_mesh_long, 190);
+    lv_obj_set_width(s_mesh_long, LV_PCT(100));
     lv_textarea_set_one_line(s_mesh_long, true);
     lv_textarea_set_max_length(s_mesh_long, MESH_LONG_NAME_MAX - 1);
     lv_textarea_set_text(s_mesh_long, s_mesh_cfg.long_name);
@@ -1884,6 +1887,8 @@ void settings_mesh_detail(lv_obj_t *root)
     /* Region is a label, not a control: the preset table, its slot arithmetic
      * and the 250 kHz span it is checked against are all EU868. Offering a
      * dropdown with one entry would imply the others were coming. */
+    settings_group_head(root, settings_d(D_MESH_RADIO));
+    c = settings_card(root);
     settings_info_row(c, settings_d(D_MESH_REGION), "EU 868");
 
     lv_obj_t *pr = settings_row(c, settings_d(D_MESH_PRESET));
@@ -1952,6 +1957,8 @@ void settings_mesh_detail(lv_obj_t *root)
 
     /* Position, last and off. §6 of the analysis: a choice with a stated
      * consequence, never a side effect of anything else. */
+    settings_group_head(root, settings_d(D_MESH_LOCATION));
+    c = settings_card(root);
     lv_obj_t *pw = settings_row(c, settings_d(D_MESH_POS));
     lv_obj_t *psw = lv_switch_create(pw);
     if (s_mesh_cfg.position_enabled) lv_obj_add_state(psw, LV_STATE_CHECKED);
@@ -1998,6 +2005,8 @@ void settings_mesh_detail(lv_obj_t *root)
     radio_note(c, settings_d(D_MESH_POS_MOVE_NOTE));
 
     /* The channels themselves, before the sharing buttons that add to them. */
+    settings_group_head(root, settings_d(D_MESH_CHANS));
+    c = settings_card(root);
     lv_obj_t *cr2 = settings_row(c, settings_d(D_MESH_CHANS));
     lv_obj_add_flag(cr2, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(cr2, chan_list_open, LV_EVENT_CLICKED, NULL);
@@ -2015,16 +2024,23 @@ void settings_mesh_detail(lv_obj_t *root)
     /* Sharing, and the mode is the choice. Only the sender knows whether they
      * meant "join my channel" or "take my whole configuration", so both are
      * offered rather than one being guessed at. */
-    lv_obj_t *sh = settings_row(c, settings_d(D_MESH_SHARE));
+    lv_obj_t *sh = settings_stacked(c, settings_d(D_MESH_SHARE));
     lv_obj_t *sb = lv_button_create(sh);
-    lv_label_set_text(lv_label_create(sb), settings_d(D_MESH_SHARE_ADD));
+    lv_obj_set_size(sb, LV_PCT(100), OS_CHIP_H);
+    lv_obj_set_style_shadow_width(sb, 0, LV_PART_MAIN);
+    lv_obj_t *sl = lv_label_create(sb);
+    lv_label_set_text(sl, settings_d(D_MESH_SHARE_ADD));
+    lv_obj_center(sl);
     lv_obj_add_event_cb(sb, mesh_share_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)1);
     lv_obj_t *rb = lv_button_create(sh);
-    lv_label_set_text(lv_label_create(rb), settings_d(D_MESH_SHARE));
+    lv_obj_set_size(rb, LV_PCT(100), OS_CHIP_H);
+    lv_obj_set_style_shadow_width(rb, 0, LV_PART_MAIN);
+    lv_obj_t *rl = lv_label_create(rb);
+    lv_label_set_text(rl, settings_d(D_MESH_SHARE_RADIO));
+    lv_obj_center(rl);
     lv_obj_add_event_cb(rb, mesh_share_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)0);
     radio_note(c, settings_d(D_MESH_SHARE_NOTE));
 
-    radio_note(c, settings_d(D_MESH_NOTE));
-    settings_mirror_start(c);
+    settings_mirror_start(root);
 }
 

@@ -175,6 +175,7 @@ int mesh_msgs_forget(const mesh_conv_t *conv)
     }
     for (int i = w; i < s_count; i++) memset(&s_msgs[i], 0, sizeof s_msgs[i]);
     s_count = w;
+    if (removed > 0) bump();
     return removed;
 }
 

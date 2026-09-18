@@ -14,6 +14,7 @@
  * already answers, and the two would drift.
  */
 #include "app_meshtastic.h"
+#include "os_swipe.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -779,15 +780,46 @@ static void conv_open_cb(lv_event_t *e)
     os_view_push(&v);
 }
 
+static void conv_delete_cb(lv_event_t *e)
+{
+    const int index = (int)(intptr_t)lv_event_get_user_data(e);
+    if (index < 0 || index >= s_conv_n || !s_conv[index].dm) return;
+    const mesh_conv_t conv = s_conv[index];
+    mesh_msgs_forget(&conv);
+    char ref[24];
+    conv_ref(&conv, ref, sizeof ref);
+    os_notify_drop_ref("meshtastic", ref);
+    svc_mesh_touch();
+    /* The revision watcher rebuilds after this event has finished, so the
+     * swipe's own callback never continues on a deleted row. */
+}
+
 static void conv_row(lv_obj_t *parent, int index, void *user)
 {
     (void)user;
     if (index < 0 || index >= s_conv_n) return;
     const mesh_conv_t *c = &s_conv[index];
 
-    lv_obj_t *card = row_card(parent);
-    lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(card, conv_open_cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
+    lv_obj_t *card;
+    if (c->dm) {
+        card = os_swipe_row_create(parent, conv_delete_cb, conv_open_cb,
+                                   (void *)(intptr_t)index);
+        lv_obj_set_height(card, LV_SIZE_CONTENT);
+        lv_obj_set_style_min_height(card, OS_ROW_MIN, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(card, lv_color_hex(0x161b22), LV_PART_MAIN);
+        lv_obj_set_style_radius(card, 10, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(card, 10, LV_PART_MAIN);
+        lv_obj_set_style_pad_row(card, 2, LV_PART_MAIN);
+        lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(card, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
+                              LV_FLEX_ALIGN_START);
+        lv_obj_set_style_text_font(card, &aether_font_26, LV_PART_MAIN);
+    } else {
+        card = row_card(parent);
+        lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(card, conv_open_cb, LV_EVENT_CLICKED,
+                            (void *)(intptr_t)index);
+    }
 
     char title[64];
     conv_title(c, title, sizeof title);
@@ -1454,6 +1486,7 @@ static void rebuild(lv_obj_t *root)
     /* Re-read: a channel added in Settings while this app was open would
      * otherwise not exist as far as the list is concerned. */
     mesh_config_load(&s_cfg);
+    os_swipe_close_open();
     lv_obj_clean(root);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
@@ -1576,6 +1609,7 @@ static void on_resume(void)
 
 static void on_destroy(void)
 {
+    os_swipe_close_open();
     /* Every pointer this file keeps into the tree, dropped together. A stale
      * one is how a screen ends up drawn into another screen. */
     s_list = NULL;

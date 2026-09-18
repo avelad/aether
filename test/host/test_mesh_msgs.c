@@ -96,7 +96,12 @@ static void test_conversations(void)
     CHECK(mesh_msgs_unread(&CH0) == 0, "our own message counted as unread");
 
     /* Forgetting a conversation takes only its messages. */
+    const uint32_t rev_before_forget = mesh_msgs_revision();
     CHECK(mesh_msgs_forget(&CH1) == 1, "forget should have removed one");
+    CHECK(mesh_msgs_revision() != rev_before_forget, "forget must refresh conversation lists");
+    const uint32_t rev_after_forget = mesh_msgs_revision();
+    CHECK(mesh_msgs_forget(&CH1) == 0, "forgetting twice removes nothing");
+    CHECK(mesh_msgs_revision() == rev_after_forget, "empty forget must not refresh lists");
     CHECK(mesh_msgs_count() == 3, "forget removed the wrong number");
     CHECK(mesh_msgs_unread(&DM) == 1, "forgetting a channel touched the direct");
 }

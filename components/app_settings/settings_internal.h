@@ -38,6 +38,7 @@ enum {
     D_WIFI, D_BT, D_WIFI_NOTE, D_BT_NOTE, D_RID_NOTE, D_MESH_NOTE,
     /* Meshtastic's own radio settings. The note ids above are the background
      * service; these are what the radio is configured with. */
+    D_MESH_IDENTITY, D_MESH_RADIO, D_MESH_LOCATION, D_MESH_SHARE_RADIO,
     D_MESH_REGION, D_MESH_PRESET, D_MESH_HOPS, D_MESH_TX, D_MESH_TX_NOTE,
     D_MESH_ROLE, D_MESH_ROLE_CLIENT, D_MESH_ROLE_MUTE, D_MESH_ROLE_NOTE,
     D_MESH_ID, D_MESH_NOID,
