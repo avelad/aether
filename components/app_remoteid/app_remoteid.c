@@ -75,11 +75,14 @@ static void return_map_cb(lv_event_t *e) { (void)e; detail_back(); }
  * scroll position. */
 typedef struct {
     char      uas_id[ODID_ID_SIZE + 1];
-    lv_obj_t *row, *title, *tags, *right_top, *right_bot;
+    lv_obj_t *row, *title, *tags, *status, *motion, *height, *speed, *right_top, *right_bot;
+    bool has_addr;
+    uint8_t addr[6];
     bool      live;
 } rrow_t;
 static rrow_t  s_rows[RID_MAX];
 static size_t  s_row_n;
+static lv_obj_t *s_header, *s_bar;
 static lv_obj_t *s_empty;
 
 static char dec_sep(void) { return os_i18n_lang() == OS_LANG_EN ? '.' : ','; }
@@ -141,47 +144,83 @@ static lv_obj_t *plain(lv_obj_t *parent)
     return o;
 }
 
+/* Cards keep their own caption and a two-column grid of labelled values. */
+static const int32_t s_field_cols[] = { LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST };
+static const int32_t s_field_rows[] = {
+    LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_CONTENT,
+    LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_CONTENT,
+    LV_GRID_TEMPLATE_LAST
+};
+static unsigned s_field_slot;
+static bool s_field_position;
+
 static lv_obj_t *group(lv_obj_t *parent, const char *title)
 {
-    lv_obj_t *h = lv_label_create(parent);
-    lv_label_set_text(h, title);
-    lv_obj_set_style_text_color(h, lv_color_hex(0x6b7480), LV_PART_MAIN);
-    lv_obj_set_style_pad_left(h, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_top(h, 10, LV_PART_MAIN);
+    lv_obj_t *card = plain(parent);
+    lv_obj_set_width(card, LV_PCT(100));
+    lv_obj_set_height(card, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_radius(card, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(card, 18, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(card, 18, LV_PART_MAIN);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
 
-    lv_obj_t *g = lv_obj_create(parent);
-    lv_obj_set_width(g, LV_PCT(100));
-    lv_obj_set_height(g, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(g, lv_color_hex(0x161b22), LV_PART_MAIN);
-    lv_obj_set_style_border_width(g, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(g, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(g, 4, LV_PART_MAIN);
-    lv_obj_remove_flag(g, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_flex_flow(g, LV_FLEX_FLOW_COLUMN);
-    return g;
+    lv_obj_t *caption = lv_label_create(card);
+    lv_label_set_text(caption, title);
+    lv_obj_set_width(caption, LV_PCT(100));
+    lv_obj_set_style_text_font(caption, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(caption, lv_color_hex(0xa5b0be), LV_PART_MAIN);
+    lv_label_set_long_mode(caption, LV_LABEL_LONG_WRAP);
+
+    lv_obj_t *fields = plain(card);
+    lv_obj_set_width(fields, LV_PCT(100));
+    lv_obj_set_height(fields, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_column(fields, 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(fields, 20, LV_PART_MAIN);
+    lv_obj_set_grid_dsc_array(fields, s_field_cols, s_field_rows);
+    s_field_slot = 0;
+    s_field_position = title == T(T_G_POS);
+    return fields;
 }
 
-static lv_obj_t *kv(lv_obj_t *parent, const char *k, const char *v, uint32_t color)
+static bool field_full_width(int key)
 {
-    lv_obj_t *row = plain(parent);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_ver(row, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    switch (key) {
+    case T_STATUS: case T_LAT: case T_LON:
+    case T_DESC_TYPE: case T_DESC: case T_OP_ID: case T_OP_LOC:
+    case T_OP_LAT: case T_OP_LON: case T_TECHS_SEEN:
+        return true;
+    default:
+        return false;
+    }
+}
 
-    lv_obj_t *kl = lv_label_create(row);
-    lv_label_set_text(kl, k);
-    lv_obj_set_style_text_color(kl, lv_color_hex(0x8a949e), LV_PART_MAIN);
+static lv_obj_t *kv(lv_obj_t *parent, int key, const char *value, uint32_t color)
+{
+    bool full = field_full_width(key);
+    if (full && (s_field_slot & 1)) s_field_slot++;
+    lv_obj_t *field = plain(parent);
+    lv_obj_set_height(field, LV_SIZE_CONTENT);
+    lv_obj_set_grid_cell(field, LV_GRID_ALIGN_STRETCH, full ? 0 : s_field_slot % 2,
+                         full ? 2 : 1, LV_GRID_ALIGN_START, s_field_slot / 2, 1);
+    s_field_slot += full ? 2 : 1;
+    lv_obj_set_style_pad_row(field, 6, LV_PART_MAIN);
+    lv_obj_set_flex_flow(field, LV_FLEX_FLOW_COLUMN);
 
-    lv_obj_t *vl = lv_label_create(row);
-    lv_label_set_text(vl, v);
+    lv_obj_t *label = lv_label_create(field);
+    lv_label_set_text(label, T(key));
+    lv_obj_set_width(label, LV_PCT(100));
+    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(label, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(label, lv_color_hex(0x98a5b4), LV_PART_MAIN);
+
+    lv_obj_t *vl = lv_label_create(field);
+    lv_label_set_text(vl, value);
+    lv_obj_set_width(vl, LV_PCT(100));
+    lv_obj_set_style_text_font(vl, s_field_position ? &aether_font_32 : &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(vl, lv_color_hex(color), LV_PART_MAIN);
     lv_label_set_long_mode(vl, LV_LABEL_LONG_WRAP);
-    lv_obj_set_flex_grow(vl, 1);
-    lv_obj_set_style_text_align(vl, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     return vl;
 }
 
@@ -204,25 +243,71 @@ static void note(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg)
 
 /* --------------------------------------------------------------- detail */
 
-static lv_obj_t *s_detail_root;
+static lv_obj_t *s_detail_root, *s_detail_columns, *s_detail_left, *s_detail_right;
+static bool s_detail_wide;
+/* Reflow existing cards on rotation; only the root owns scrolling. */
+static void detail_layout(void)
+{
+    if (!s_detail_columns) return;
+    s_detail_wide = lv_display_get_horizontal_resolution(NULL) >
+                    lv_display_get_vertical_resolution(NULL);
+    lv_obj_set_flex_flow(s_detail_columns, s_detail_wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_width(s_detail_left, LV_PCT(s_detail_wide ? 48 : 100));
+    lv_obj_set_width(s_detail_right, LV_PCT(s_detail_wide ? 48 : 100));
+}
+
+static void detail_resize(lv_event_t *event)
+{
+    LV_UNUSED(event);
+    int32_t keep = lv_obj_get_scroll_y(s_detail_root);
+    detail_layout();
+    lv_obj_update_layout(s_detail_root);
+    lv_obj_scroll_to_y(s_detail_root, keep, LV_ANIM_OFF);
+}
+
 static void detail_build(lv_obj_t *root);
-static uint8_t detail_shape(const rid_aircraft_t *a);
+static const rid_aircraft_t *detail_find(void);
+static uint16_t detail_shape(const rid_aircraft_t *a);
 
 static double s_map_lat, s_map_lon;
 
-/* The detail is live: an aircraft in flight changes every second, and a screen
- * that froze at the moment it was opened would be quietly wrong. Rebuilding it
- * each tick would throw away the scroll position — the complaint app_ble's list
- * already earned — so the labels that change are kept and their text replaced.
- *
- * Only the values that a Location message moves are here. The identity, the
- * classification and the operator do not change while an aircraft is in the
- * air. */
-static lv_obj_t *s_v_status, *s_v_lat, *s_v_lon, *s_v_baro, *s_v_geo,
-                *s_v_height, *s_v_sh, *s_v_sv, *s_v_dir, *s_v_rssi,
-                *s_v_msgs, *s_v_seen;
+/* Render through the same formatting path on creation and refresh. Only
+ * changed label text is replaced; widgets survive ordinary telemetry updates. */
+static lv_obj_t *s_detail_values[48], *s_detail_title, *s_detail_sub;
+static size_t s_detail_value_n;
+static bool s_detail_updating;
+static bool s_detail_has_addr;
+static uint8_t s_detail_addr[6];
 static lv_timer_t *s_detail_tick;
-static uint8_t     s_detail_shape;   /* which groups were built */
+static uint16_t s_detail_shape;
+
+static void detail_text(lv_obj_t *label, const char *text)
+{
+    if (strcmp(lv_label_get_text(label), text) != 0)
+        lv_label_set_text(label, text);
+}
+
+static lv_obj_t *detail_group(lv_obj_t *parent, const char *title)
+{
+    return s_detail_updating ? parent : group(parent, title);
+}
+
+static lv_obj_t *detail_kv(lv_obj_t *parent, int key,
+                           const char *value, uint32_t color)
+{
+    LV_ASSERT(s_detail_value_n < sizeof s_detail_values / sizeof s_detail_values[0]);
+    lv_obj_t *label;
+    if (s_detail_updating) {
+        label = s_detail_values[s_detail_value_n];
+        detail_text(label, value);
+        lv_obj_set_style_text_color(label, lv_color_hex(color), LV_PART_MAIN);
+    } else {
+        label = kv(parent, key, value, color);
+        s_detail_values[s_detail_value_n] = label;
+    }
+    s_detail_value_n++;
+    return label;
+}
 
 static void map_open(lv_event_t *ev)
 {
@@ -234,12 +319,15 @@ static void map_open(lv_event_t *ev)
 
 static void detail_build(lv_obj_t *root)
 {
-    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(root, LV_DIR_VER);
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 4, LV_PART_MAIN);
-    if (s_map_origin && app_maps_has_return()) {
+    s_detail_value_n = 0;
+    if (!s_detail_updating) {
+        lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(root, LV_DIR_VER);
+        lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_all(root, 18, LV_PART_MAIN);
+        lv_obj_set_style_pad_row(root, 16, LV_PART_MAIN);
+    }
+    if (!s_detail_updating && s_map_origin && app_maps_has_return()) {
         lv_obj_t *back = lv_button_create(root);
         lv_obj_set_size(back, LV_PCT(100), OS_ROW_MIN);
         lv_obj_add_event_cb(back, return_map_cb, LV_EVENT_CLICKED, NULL);
@@ -247,173 +335,200 @@ static void detail_build(lv_obj_t *root)
         lv_label_set_text(label, T(T_RETURN_MAP)); lv_obj_center(label);
     }
 
-    const rid_table_t *t = svc_scan_aircraft();
-    const rid_aircraft_t *a = NULL;
-    for (size_t i = 0; i < t->n; i++) {
-        char key[ODID_ID_SIZE + 1];
-        rid_key(&t->e[i], key, sizeof key);
-        if (strcmp(key, s_detail_id) == 0) { a = &t->e[i]; break; }
-    }
+    const rid_aircraft_t *a = detail_find();
 
     if (!a) {
         /* It aged out while the detail was open. Say so rather than freezing a
          * copy of what it used to be. */
+        s_detail_shape = 0;
         note(root, T(T_EMPTY), 0x1c2128, 0x8a949e);
         return;
     }
 
     char buf[96];
-    lv_obj_t *title = lv_label_create(root);
+    lv_obj_t *title = s_detail_updating ? s_detail_title : lv_label_create(root);
+    s_detail_title = title;
     if (a->uas_id[0]) {
-        lv_label_set_text(title, a->uas_id);
+        detail_text(title, a->uas_id);
     } else {
         /* Same rule as the list, and through the same function, so the two
          * cannot drift apart again. */
         rid_key(a, buf, sizeof buf);
-        lv_label_set_text(title, buf);
+        detail_text(title, buf);
     }
-    lv_obj_set_style_text_font(title, &aether_display_28, LV_PART_MAIN);
-    lv_obj_set_style_text_color(title, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(title, LV_PCT(100));
+    if (!s_detail_updating) {
+        lv_obj_set_style_text_font(title, &aether_font_32, LV_PART_MAIN);
+        lv_obj_set_style_text_color(title, lv_color_hex(0xffffff), LV_PART_MAIN);
+        lv_label_set_long_mode(title, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(title, LV_PCT(100));
+    }
 
     if (a->has_addr) {
         snprintf(buf, sizeof buf, "%02X:%02X:%02X:%02X:%02X:%02X · %lu %s",
                  a->addr[0], a->addr[1], a->addr[2], a->addr[3], a->addr[4], a->addr[5],
                  (unsigned long)a->msg_count, T(T_MSGS));
-        lv_obj_t *sub = lv_label_create(root);
-        lv_label_set_text(sub, buf);
-        lv_obj_set_style_text_color(sub, lv_color_hex(0x6b7480), LV_PART_MAIN);
+        lv_obj_t *sub = s_detail_updating ? s_detail_sub : lv_label_create(root);
+        s_detail_sub = sub;
+        detail_text(sub, buf);
+        lv_obj_set_style_text_color(sub, lv_color_hex(0x9ba7b5), LV_PART_MAIN);
+        lv_obj_set_style_text_font(sub, &aether_font_20, LV_PART_MAIN);
+        lv_obj_set_width(sub, LV_PCT(100));
+        lv_label_set_long_mode(sub, LV_LABEL_LONG_WRAP);
+    }
+
+    if (!s_detail_updating) {
+        s_detail_columns = plain(root);
+        lv_obj_set_width(s_detail_columns, LV_PCT(100));
+        lv_obj_set_height(s_detail_columns, LV_SIZE_CONTENT);
+        lv_obj_set_style_pad_row(s_detail_columns, 18, LV_PART_MAIN);
+        lv_obj_set_flex_align(s_detail_columns, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                             LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        s_detail_left = plain(s_detail_columns);
+        s_detail_right = plain(s_detail_columns);
+        lv_obj_t *columns[] = {s_detail_left, s_detail_right};
+        for (size_t i = 0; i < 2; i++) {
+            lv_obj_set_height(columns[i], LV_SIZE_CONTENT);
+            lv_obj_set_flex_flow(columns[i], LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_style_pad_row(columns[i], 18, LV_PART_MAIN);
+        }
+        detail_layout();
     }
 
     const ODID_UAS_Data *o = &a->odid;
 
     /* --- identification --- */
-    lv_obj_t *g = group(root, T(T_G_IDENT));
+    lv_obj_t *g = detail_group(s_detail_left, T(T_G_IDENT));
     if (o->BasicIDValid[0]) {
-        kv(g, T(T_UATYPE), ua_type_str(o->BasicID[0].UAType), 0xe6edf3);
-        kv(g, T(T_IDTYPE), id_type_str(o->BasicID[0].IDType), 0xe6edf3);
+        detail_kv(g, T_UATYPE, ua_type_str(o->BasicID[0].UAType), 0xe6edf3);
+        detail_kv(g, T_IDTYPE, id_type_str(o->BasicID[0].IDType), 0xe6edf3);
     }
-    kv(g, T(T_TECH), odid_tech_name((odid_tech_t)a->tech), 0xc4b5fd);
+    detail_kv(g, T_TECH, odid_tech_name((odid_tech_t)a->tech), 0xc4b5fd);
     snprintf(buf, sizeof buf, "%d dBm", a->rssi);
-    s_v_rssi = kv(g, T(T_SIGNAL), buf, a->rssi > -60 ? 0x3fb950 : 0xe6edf3);
+    detail_kv(g, T_SIGNAL, buf, a->rssi > -60 ? 0x3fb950 : 0xe6edf3);
 
     /* --- classification, only when the aircraft declared one --- */
     if (o->SystemValid && o->System.ClassificationType == ODID_CLASSIFICATION_TYPE_EU) {
-        g = group(root, T(T_G_CLASS));
-        kv(g, T(T_CLASSIF), "EU", 0xe6edf3);
-        kv(g, T(T_CATEGORY), category_str(o->System.CategoryEU), 0xe6edf3);
+        g = detail_group(s_detail_left, T(T_G_CLASS));
+        detail_kv(g, T_CLASSIF, "EU", 0xe6edf3);
+        detail_kv(g, T_CATEGORY, category_str(o->System.CategoryEU), 0xe6edf3);
         if (o->System.ClassEU > 0) {
             snprintf(buf, sizeof buf, "%s %d", T(T_CLASS), o->System.ClassEU - 1);
-            kv(g, T(T_CLASS), buf, 0xe6edf3);
+            detail_kv(g, T_CLASS, buf, 0xe6edf3);
         }
     }
 
     /* --- position and movement --- */
     if (o->LocationValid) {
-        g = group(root, T(T_G_POS));
-        s_v_status = kv(g, T(T_STATUS), status_str(o->Location.Status),
+        g = detail_group(s_detail_left, T(T_G_POS));
+        detail_kv(g, T_STATUS, status_str(o->Location.Status),
            o->Location.Status == ODID_STATUS_AIRBORNE ? 0x7ee2a0 :
            o->Location.Status == ODID_STATUS_EMERGENCY ? 0xff9d9d : 0xe6edf3);
-        fmt_coord(buf, sizeof buf, o->Location.Latitude);  s_v_lat = kv(g, T(T_LAT), buf, 0xe6edf3);
-        fmt_coord(buf, sizeof buf, o->Location.Longitude); s_v_lon = kv(g, T(T_LON), buf, 0xe6edf3);
-        fmt_1dp(buf, sizeof buf, o->Location.AltitudeBaro, "m"); s_v_baro = kv(g, T(T_ALT_BARO), buf, 0xe6edf3);
-        fmt_1dp(buf, sizeof buf, o->Location.AltitudeGeo, "m");  s_v_geo = kv(g, T(T_ALT_GEO), buf, 0xe6edf3);
-        fmt_1dp(buf, sizeof buf, o->Location.Height, "m");       s_v_height = kv(g, T(T_HEIGHT), buf, 0xe6edf3);
-        kv(g, T(T_HEIGHT_REF), height_ref_str(o->Location.HeightType), 0xe6edf3);
-        fmt_1dp(buf, sizeof buf, o->Location.SpeedHorizontal, "m/s"); s_v_sh = kv(g, T(T_SPEED_H), buf, 0xe6edf3);
-        fmt_1dp(buf, sizeof buf, o->Location.SpeedVertical, "m/s");   s_v_sv = kv(g, T(T_SPEED_V), buf, 0xe6edf3);
+        fmt_coord(buf, sizeof buf, o->Location.Latitude);  detail_kv(g, T_LAT, buf, 0xe6edf3);
+        fmt_coord(buf, sizeof buf, o->Location.Longitude); detail_kv(g, T_LON, buf, 0xe6edf3);
+        fmt_1dp(buf, sizeof buf, o->Location.AltitudeBaro, "m"); detail_kv(g, T_ALT_BARO, buf, 0xe6edf3);
+        fmt_1dp(buf, sizeof buf, o->Location.AltitudeGeo, "m");  detail_kv(g, T_ALT_GEO, buf, 0xe6edf3);
+        fmt_1dp(buf, sizeof buf, o->Location.Height, "m");       detail_kv(g, T_HEIGHT, buf, 0xe6edf3);
+        detail_kv(g, T_HEIGHT_REF, height_ref_str(o->Location.HeightType), 0xe6edf3);
+        fmt_1dp(buf, sizeof buf, o->Location.SpeedHorizontal, "m/s"); detail_kv(g, T_SPEED_H, buf, 0xe6edf3);
+        fmt_1dp(buf, sizeof buf, o->Location.SpeedVertical, "m/s");   detail_kv(g, T_SPEED_V, buf, 0xe6edf3);
         snprintf(buf, sizeof buf, "%d°", (int)(o->Location.Direction + 0.5f));
-        s_v_dir = kv(g, T(T_DIRECTION), buf, 0xe6edf3);
+        detail_kv(g, T_DIRECTION, buf, 0xe6edf3);
 
         /* --- accuracy --- */
-        g = group(root, T(T_G_ACC));
-        kv(g, T(T_ACC_H), horiz_acc_str(o->Location.HorizAccuracy), 0xe6edf3);
-        kv(g, T(T_ACC_V), vert_acc_str(o->Location.VertAccuracy), 0xe6edf3);
-        kv(g, T(T_ACC_BARO), vert_acc_str(o->Location.BaroAccuracy), 0xe6edf3);
-        kv(g, T(T_ACC_SPEED), speed_acc_str(o->Location.SpeedAccuracy), 0xe6edf3);
-        kv(g, T(T_ACC_TIME), time_acc_str(o->Location.TSAccuracy), 0xe6edf3);
+        g = detail_group(s_detail_left, T(T_G_ACC));
+        detail_kv(g, T_ACC_H, horiz_acc_str(o->Location.HorizAccuracy), 0xe6edf3);
+        detail_kv(g, T_ACC_V, vert_acc_str(o->Location.VertAccuracy), 0xe6edf3);
+        detail_kv(g, T_ACC_BARO, vert_acc_str(o->Location.BaroAccuracy), 0xe6edf3);
+        detail_kv(g, T_ACC_SPEED, speed_acc_str(o->Location.SpeedAccuracy), 0xe6edf3);
+        detail_kv(g, T_ACC_TIME, time_acc_str(o->Location.TSAccuracy), 0xe6edf3);
     }
 
     /* --- self id --- */
     if (o->SelfIDValid) {
-        g = group(root, T(T_G_SELFID));
-        kv(g, T(T_DESC_TYPE), desc_type_str(o->SelfID.DescType), 0xe6edf3);
-        kv(g, T(T_DESC), o->SelfID.Desc, 0xe6edf3);
+        g = detail_group(s_detail_right, T(T_G_SELFID));
+        detail_kv(g, T_DESC_TYPE, desc_type_str(o->SelfID.DescType), 0xe6edf3);
+        detail_kv(g, T_DESC, o->SelfID.Desc, 0xe6edf3);
     }
 
     /* --- operator --- */
     if (o->OperatorIDValid || o->SystemValid) {
-        g = group(root, T(T_G_OPERATOR));
-        if (o->OperatorIDValid) kv(g, T(T_OP_ID), o->OperatorID.OperatorId, 0xe6edf3);
+        g = detail_group(s_detail_right, T(T_G_OPERATOR));
+        if (o->OperatorIDValid) detail_kv(g, T_OP_ID, o->OperatorID.OperatorId, 0xe6edf3);
         if (o->SystemValid) {
-            kv(g, T(T_OP_LOC), op_loc_str(o->System.OperatorLocationType), 0xe6edf3);
+            detail_kv(g, T_OP_LOC, op_loc_str(o->System.OperatorLocationType), 0xe6edf3);
             fmt_coord(buf, sizeof buf, o->System.OperatorLatitude);
-            kv(g, T(T_OP_LAT), buf, 0xe6edf3);
+            detail_kv(g, T_OP_LAT, buf, 0xe6edf3);
             fmt_coord(buf, sizeof buf, o->System.OperatorLongitude);
-            kv(g, T(T_OP_LON), buf, 0xe6edf3);
+            detail_kv(g, T_OP_LON, buf, 0xe6edf3);
             fmt_1dp(buf, sizeof buf, o->System.OperatorAltitudeGeo, "m");
-            kv(g, T(T_OP_ALT), buf, 0xe6edf3);
+            detail_kv(g, T_OP_ALT, buf, 0xe6edf3);
             if (o->System.AreaCount > 1) {
                 snprintf(buf, sizeof buf, "%u", (unsigned)o->System.AreaCount);
-                kv(g, T(T_OP_AREA), buf, 0xe6edf3);
+                detail_kv(g, T_OP_AREA, buf, 0xe6edf3);
             } else {
-                kv(g, T(T_OP_AREA), T(T_UNDECLARED), 0x6b7480);
+                detail_kv(g, T_OP_AREA, T(T_UNDECLARED), 0x6b7480);
             }
         }
     }
 
     /* --- reception: what we know because we heard it, not because it said so */
-    g = group(root, T(T_G_RX));
+    g = detail_group(s_detail_right, T(T_G_RX));
     buf[0] = '\0';
     for (int i = 0; i < ODID_TECH_COUNT; i++) {
         if (!(a->tech_seen & (1u << i))) continue;
         if (buf[0]) strncat(buf, ", ", sizeof buf - strlen(buf) - 1);
         strncat(buf, odid_tech_name((odid_tech_t)i), sizeof buf - strlen(buf) - 1);
     }
-    kv(g, T(T_TECHS_SEEN), buf[0] ? buf : T(T_UNKNOWN), 0xe6edf3);
+    detail_kv(g, T_TECHS_SEEN, buf[0] ? buf : T(T_UNKNOWN), 0xe6edf3);
     if (a->channel) {
         snprintf(buf, sizeof buf, "%u", (unsigned)a->channel);
-        kv(g, T(T_CHANNEL), buf, 0xe6edf3);
+        detail_kv(g, T_CHANNEL, buf, 0xe6edf3);
     }
     snprintf(buf, sizeof buf, "%lu", (unsigned long)a->msg_count);
-    s_v_msgs = kv(g, T(T_MSGS), buf, 0xe6edf3);
+    detail_kv(g, T_MSGS, buf, 0xe6edf3);
+    snprintf(buf, sizeof buf, T(T_AGO_FMT),
+             (unsigned long)((uint32_t)(lv_tick_get() - a->last_seen_ms) / 1000u));
+    detail_kv(g, T_SEEN, buf, 0xa0adbc);
 
     /* Handing the aircraft to Maps rather than drawing a second map here: the
      * one that exists already has the tiles, the pan and the zoom. Offered only
      * when there is a position to centre on. */
     if (rid_has_position(a)) {
-        static double s_go_lat, s_go_lon;
-        s_go_lat = o->Location.Latitude;
-        s_go_lon = o->Location.Longitude;
-        lv_obj_t *b = lv_button_create(root);
-        lv_obj_set_width(b, LV_PCT(100));
-        lv_obj_set_height(b, 50);
-        lv_obj_set_style_bg_color(b, lv_color_hex(0x1f3b63), LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-        lv_obj_add_event_cb(b, map_open, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *bl = lv_label_create(b);
-        lv_label_set_text(bl, T(T_MAP));
-        lv_obj_set_style_text_color(bl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
-        lv_obj_center(bl);
-        s_map_lat = s_go_lat;
-        s_map_lon = s_go_lon;
+        s_map_lat = o->Location.Latitude;
+        s_map_lon = o->Location.Longitude;
+        if (!s_detail_updating) {
+            lv_obj_t *b = lv_button_create(root);
+            lv_obj_set_width(b, LV_PCT(100));
+            lv_obj_set_height(b, 50);
+            lv_obj_set_style_bg_color(b, lv_color_hex(0x1f3b63), LV_PART_MAIN);
+            lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+            lv_obj_add_event_cb(b, map_open, LV_EVENT_CLICKED, NULL);
+            lv_obj_t *bl = lv_label_create(b);
+            lv_label_set_text(bl, T(T_MAP));
+            lv_obj_set_style_text_color(bl, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
+            lv_obj_center(bl);
+        }
     }
 
     s_detail_shape = detail_shape(a);
+    s_detail_has_addr = a->has_addr;
+    if (a->has_addr) memcpy(s_detail_addr, a->addr, sizeof s_detail_addr);
 }
 
 
-/* Which groups a build produced. If the SHAPE changes — the first Location
- * arrives and a whole section appears — the values cannot simply be replaced
- * and the view is rebuilt, keeping the scroll offset. That is rare; a moving
- * aircraft is every second. */
-static uint8_t detail_shape(const rid_aircraft_t *a)
+/* Every condition that adds widgets belongs in this signature. A new section
+ * requires a rebuild; ordinary values only update existing labels. The high
+ * bit distinguishes a present aircraft from the empty view. */
+static uint16_t detail_shape(const rid_aircraft_t *a)
 {
     const ODID_UAS_Data *o = &a->odid;
-    return (uint8_t)((o->BasicIDValid[0] ? 1 : 0) | (o->LocationValid ? 2 : 0) |
+    return (uint16_t)(0x8000 | (o->BasicIDValid[0] ? 1 : 0) | (o->LocationValid ? 2 : 0) |
                      (o->SelfIDValid ? 4 : 0) | (o->SystemValid ? 8 : 0) |
-                     (o->OperatorIDValid ? 16 : 0));
+                     (o->OperatorIDValid ? 16 : 0) |
+                     (a->has_addr ? 32 : 0) | (a->channel ? 64 : 0) |
+                     (o->SystemValid && o->System.ClassificationType == ODID_CLASSIFICATION_TYPE_EU ? 128 : 0) |
+                     (o->SystemValid && o->System.ClassificationType == ODID_CLASSIFICATION_TYPE_EU && o->System.ClassEU > 0 ? 256 : 0) |
+                     (rid_has_position(a) ? 512 : 0));
 }
 
 static const rid_aircraft_t *detail_find(void)
@@ -423,6 +538,15 @@ static const rid_aircraft_t *detail_find(void)
         char key[ODID_ID_SIZE + 1];
         rid_key(&t->e[i], key, sizeof key);
         if (strcmp(key, s_detail_id) == 0) return &t->e[i];
+    }
+    /* Basic ID can promote an entry initially opened under its MAC key. */
+    if (s_detail_has_addr) {
+        for (size_t i = 0; i < t->n; i++) {
+            if (t->e[i].has_addr && memcmp(t->e[i].addr, s_detail_addr, 6) == 0) {
+                rid_key(&t->e[i], s_detail_id, sizeof s_detail_id);
+                return &t->e[i];
+            }
+        }
     }
     return NULL;
 }
@@ -435,49 +559,29 @@ static void detail_tick(lv_timer_t *t)
     lv_obj_t *root = s_detail_root;
     if (!root) return;
     const rid_aircraft_t *a = detail_find();
-    if (!a) return;                       /* it aged out; the view stays as it was */
-
-    if (detail_shape(a) != s_detail_shape) {
-        int32_t keep = lv_obj_get_scroll_y(root);
+    uint16_t shape = a ? detail_shape(a) : 0;
+    int32_t keep = lv_obj_get_scroll_y(root);
+    if (shape != s_detail_shape) {
         lv_obj_clean(root);
+        s_detail_columns = s_detail_left = s_detail_right = NULL;
+        memset(s_detail_values, 0, sizeof s_detail_values);
+        s_detail_title = s_detail_sub = NULL;
         detail_build(root);
-        lv_obj_update_layout(root);
-        lv_obj_scroll_to_y(root, keep, LV_ANIM_OFF);
-        return;
+    } else if (a) {
+        s_detail_updating = true;
+        detail_build(root);
+        s_detail_updating = false;
     }
-
-    char buf[64];
-    const ODID_UAS_Data *o = &a->odid;
-    if (s_v_rssi) {
-        snprintf(buf, sizeof buf, "%d dBm", a->rssi);
-        lv_label_set_text(s_v_rssi, buf);
-        lv_obj_set_style_text_color(s_v_rssi,
-            lv_color_hex(a->rssi > -60 ? 0x3fb950 : 0xe6edf3), LV_PART_MAIN);
-    }
-    if (s_v_msgs) {
-        snprintf(buf, sizeof buf, "%lu", (unsigned long)a->msg_count);
-        lv_label_set_text(s_v_msgs, buf);
-    }
-    if (!o->LocationValid) return;
-
-    if (s_v_status) lv_label_set_text(s_v_status, status_str(o->Location.Status));
-    if (s_v_lat) { fmt_coord(buf, sizeof buf, o->Location.Latitude);  lv_label_set_text(s_v_lat, buf); }
-    if (s_v_lon) { fmt_coord(buf, sizeof buf, o->Location.Longitude); lv_label_set_text(s_v_lon, buf); }
-    if (s_v_baro)   { fmt_1dp(buf, sizeof buf, o->Location.AltitudeBaro, "m");     lv_label_set_text(s_v_baro, buf); }
-    if (s_v_geo)    { fmt_1dp(buf, sizeof buf, o->Location.AltitudeGeo, "m");      lv_label_set_text(s_v_geo, buf); }
-    if (s_v_height) { fmt_1dp(buf, sizeof buf, o->Location.Height, "m");           lv_label_set_text(s_v_height, buf); }
-    if (s_v_sh)     { fmt_1dp(buf, sizeof buf, o->Location.SpeedHorizontal, "m/s");lv_label_set_text(s_v_sh, buf); }
-    if (s_v_sv)     { fmt_1dp(buf, sizeof buf, o->Location.SpeedVertical, "m/s");  lv_label_set_text(s_v_sv, buf); }
-    if (s_v_dir) {
-        snprintf(buf, sizeof buf, "%d°", (int)(o->Location.Direction + 0.5f));
-        lv_label_set_text(s_v_dir, buf);
-    }
+    lv_obj_update_layout(root);
+    lv_obj_scroll_to_y(root, keep, LV_ANIM_OFF);
 }
 
 static void detail_create(lv_obj_t *root)
 {
     s_detail_root = root;
+    s_detail_has_addr = false;
     detail_build(root);
+    lv_obj_add_event_cb(root, detail_resize, LV_EVENT_SIZE_CHANGED, NULL);
     if (s_detail_tick) lv_timer_delete(s_detail_tick);
     s_detail_tick = lv_timer_create(detail_tick, 1000, NULL);
 }
@@ -485,9 +589,11 @@ static void detail_create(lv_obj_t *root)
 static void detail_destroy(void)
 {
     if (s_detail_tick) { lv_timer_delete(s_detail_tick); s_detail_tick = NULL; }
-    s_detail_root = NULL;
-    s_v_status = s_v_lat = s_v_lon = s_v_baro = s_v_geo = s_v_height =
-        s_v_sh = s_v_sv = s_v_dir = s_v_rssi = s_v_msgs = s_v_seen = NULL;
+    s_detail_root = s_detail_columns = s_detail_left = s_detail_right = NULL;
+    memset(s_detail_values, 0, sizeof s_detail_values);
+    s_detail_title = s_detail_sub = NULL;
+    s_detail_value_n = 0;
+    s_detail_has_addr = false;
 }
 
 static void row_clicked(lv_event_t *ev)
@@ -505,111 +611,136 @@ static void row_clicked(lv_event_t *ev)
 
 static rrow_t *rrow_find(const char *id)
 {
-    for (size_t i = 0; i < s_row_n; i++)
-        if (strcmp(s_rows[i].uas_id, id) == 0) return &s_rows[i];
+    for (size_t i = 0; i < RID_MAX; i++)
+        if (s_rows[i].row && strcmp(s_rows[i].uas_id, id) == 0) return &s_rows[i];
     return NULL;
+}
+
+static lv_obj_t *card_label(lv_obj_t *parent, const lv_font_t *font, uint32_t color)
+{
+    lv_obj_t *label = lv_label_create(parent);
+    lv_obj_set_width(label, LV_PCT(100));
+    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(label, font, LV_PART_MAIN);
+    lv_obj_set_style_text_color(label, lv_color_hex(color), LV_PART_MAIN);
+    return label;
+}
+
+static void cards_layout(void)
+{
+    if (!s_list) return;
+    int32_t width = lv_obj_get_content_width(s_list);
+    if (s_was_wide) width = (width - 24) / 2;
+    if (width <= 0) return;
+    for (size_t i = 0; i < RID_MAX; i++)
+        if (s_rows[i].row) lv_obj_set_width(s_rows[i].row, width);
+}
+
+static void cards_resize(lv_event_t *event)
+{
+    LV_UNUSED(event);
+    cards_layout();
+}
+
+static lv_obj_t *card_pair(lv_obj_t *parent)
+{
+    lv_obj_t *pair = plain(parent);
+    lv_obj_set_width(pair, LV_PCT(100));
+    lv_obj_set_height(pair, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(pair, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(pair, 16, LV_PART_MAIN);
+    return pair;
 }
 
 static void rrow_build(rrow_t *r, lv_obj_t *parent)
 {
     lv_obj_t *row = lv_obj_create(parent);
     r->row = row;
-    lv_obj_set_style_min_height(row, OS_TOUCH_FLOOR, LV_PART_MAIN);
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(row, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
-    lv_obj_set_style_border_color(row, lv_color_hex(0x1b2028), LV_PART_MAIN);
-    lv_obj_set_style_radius(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
+    lv_obj_set_style_border_color(row, lv_color_hex(0x29323e), LV_PART_MAIN);
+    lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(row, 24, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(row, 14, LV_PART_MAIN);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
     lv_obj_add_event_cb(row, row_clicked, LV_EVENT_CLICKED, r->uas_id);
 
-    lv_obj_t *left = plain(row);
-    lv_obj_set_width(left, 0);
-    lv_obj_set_height(left, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(left, 1);
-    lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
+    r->title = card_label(row, &aether_font_26, 0xffffff);
+    lv_obj_t *meta = card_pair(row);
+    r->tags = card_label(meta, &aether_font_20, 0xc4b5fd);
+    r->status = card_label(meta, &aether_font_20, 0x7ee2a0);
+    lv_obj_set_width(r->tags, 0);
+    lv_obj_set_flex_grow(r->tags, 1);
+    lv_obj_set_width(r->status, 0);
+    lv_obj_set_flex_grow(r->status, 1);
+    lv_obj_set_style_text_align(r->status, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
 
-    r->title = lv_label_create(left);
-    lv_obj_set_style_text_color(r->title, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_label_set_long_mode(r->title, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(r->title, LV_PCT(100));
+    r->motion = card_pair(row);
+    lv_obj_set_style_pad_top(r->motion, 12, LV_PART_MAIN);
+    int keys[] = {T_HEIGHT, T_SPEED_H};
+    lv_obj_t **values[] = {&r->height, &r->speed};
+    for (size_t i = 0; i < 2; i++) {
+        lv_obj_t *measure = plain(r->motion);
+        lv_obj_set_size(measure, 0, LV_SIZE_CONTENT);
+        lv_obj_set_flex_grow(measure, 1);
+        lv_obj_set_flex_flow(measure, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(measure, 6, LV_PART_MAIN);
+        lv_obj_t *caption = card_label(measure, &aether_font_20, 0xa0adbc);
+        lv_label_set_text(caption, T(keys[i]));
+        *values[i] = card_label(measure, &aether_font_32, 0xe6edf3);
+        if (i) {
+            lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+            lv_obj_set_style_text_align(*values[i], LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+        }
+    }
 
-    r->tags = lv_label_create(left);
-    lv_obj_set_style_text_font(r->tags, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(r->tags, lv_color_hex(0x8a949e), LV_PART_MAIN);
-    lv_obj_set_style_pad_top(r->tags, 3, LV_PART_MAIN);
-    lv_label_set_long_mode(r->tags, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(r->tags, LV_PCT(100));
-
-    lv_obj_t *right = plain(row);
-    lv_obj_set_size(right, 116, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
-
-    r->right_top = lv_label_create(right);
-    lv_obj_set_width(r->right_top, LV_PCT(100));
-    lv_obj_set_style_text_align(r->right_top, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-    r->right_bot = lv_label_create(right);
-    lv_obj_set_style_text_font(r->right_bot, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_width(r->right_bot, LV_PCT(100));
+    lv_obj_t *reception = card_pair(row);
+    lv_obj_set_style_pad_top(reception, 16, LV_PART_MAIN);
+    lv_obj_set_style_border_width(reception, 1, LV_PART_MAIN);
+    lv_obj_set_style_border_side(reception, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
+    lv_obj_set_style_border_color(reception, lv_color_hex(0x29323e), LV_PART_MAIN);
+    r->right_top = card_label(reception, &aether_font_20, 0xe6edf3);
+    r->right_bot = card_label(reception, &aether_font_20, 0xa0adbc);
+    lv_obj_set_width(r->right_top, 0);
+    lv_obj_set_flex_grow(r->right_top, 1);
+    lv_obj_set_width(r->right_bot, 0);
+    lv_obj_set_flex_grow(r->right_bot, 1);
     lv_obj_set_style_text_align(r->right_bot, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-    lv_obj_set_style_text_color(r->right_bot, lv_color_hex(0x6b7480), LV_PART_MAIN);
-    lv_obj_set_style_pad_top(r->right_bot, 3, LV_PART_MAIN);
+    cards_layout();
 }
 
 static void rrow_paint(rrow_t *r, const rid_aircraft_t *a, uint32_t now)
 {
-    char buf[128];
-    if (a->uas_id[0]) {
-        lv_label_set_text(r->title, a->uas_id);
-        lv_obj_set_style_text_color(r->title, lv_color_hex(0xffffff), LV_PART_MAIN);
-    } else {
-        /* Heard, located perhaps, but it has not said who it is yet. Showing
-         * the address is honest; showing nothing would hide an aircraft that
-         * is demonstrably in the air.
-         *
-         * Through rid_key(), not formatted here: this was the third place that
-         * spelled an address, and the map card spelled it without colons. */
-        rid_key(a, buf, sizeof buf);
-        lv_label_set_text(r->title, buf);
-        lv_obj_set_style_text_color(r->title, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
-    }
-
-    const ODID_UAS_Data *o = &a->odid;
-    if (rid_has_position(a)) {
-        char alt[24], spd[24];
-        fmt_1dp(alt, sizeof alt, o->Location.Height, "m");
-        fmt_1dp(spd, sizeof spd, o->Location.SpeedHorizontal, "m/s");
-        snprintf(buf, sizeof buf, "%s · %s\n%s · %s",
-                 odid_tech_name((odid_tech_t)a->tech),
-                 status_str(o->Location.Status), alt, spd);
-        lv_obj_set_style_text_color(r->tags, lv_color_hex(0x8a949e), LV_PART_MAIN);
-    } else {
-        /* An aircraft heard but not yet located is a real and common state —
-         * Basic ID arrives before Location — and saying so beats an empty row
-         * or a fabricated 0,0. */
-        snprintf(buf, sizeof buf, "%s · %s",
-                 odid_tech_name((odid_tech_t)a->tech), T(T_NO_POS));
-        lv_obj_set_style_text_color(r->tags, lv_color_hex(0xf0b849), LV_PART_MAIN);
-    }
-    lv_label_set_text(r->tags, buf);
-
+    char buf[96];
+    rid_key(a, buf, sizeof buf);
+    detail_text(r->title, buf);
+    lv_obj_set_style_text_color(r->title, lv_color_hex(a->uas_id[0] ? 0xffffff : 0x9aa4b2), LV_PART_MAIN);
+    detail_text(r->tags, odid_tech_name((odid_tech_t)a->tech));
+    bool located = rid_has_position(a);
+    detail_text(r->status, located ? status_str(a->odid.Location.Status) : T(T_NO_POS));
+    lv_obj_set_style_text_color(r->status, lv_color_hex(!located ? 0xf0b849 :
+        a->odid.Location.Status == ODID_STATUS_AIRBORNE ? 0x7ee2a0 :
+        a->odid.Location.Status == ODID_STATUS_EMERGENCY ? 0xff9d9d : 0xb3becb), LV_PART_MAIN);
+    if (located) {
+        lv_obj_remove_flag(r->motion, LV_OBJ_FLAG_HIDDEN);
+        fmt_1dp(buf, sizeof buf, a->odid.Location.Height, "m");
+        detail_text(r->height, buf);
+        fmt_1dp(buf, sizeof buf, a->odid.Location.SpeedHorizontal, "m/s");
+        detail_text(r->speed, buf);
+    } else lv_obj_add_flag(r->motion, LV_OBJ_FLAG_HIDDEN);
     snprintf(buf, sizeof buf, "%d dBm", a->rssi);
-    lv_label_set_text(r->right_top, buf);
+    detail_text(r->right_top, buf);
     lv_obj_set_style_text_color(r->right_top,
         lv_color_hex(a->rssi > -60 ? 0x3fb950 : 0xe6edf3), LV_PART_MAIN);
-
     snprintf(buf, sizeof buf, T(T_AGO_FMT),
              (unsigned long)((uint32_t)(now - a->last_seen_ms) / 1000u));
-    lv_label_set_text(r->right_bot, buf);
-
+    detail_text(r->right_bot, buf);
+    r->has_addr = a->has_addr;
+    if (a->has_addr) memcpy(r->addr, a->addr, sizeof r->addr);
 }
 
 static void empty_show(lv_obj_t *parent, bool show)
@@ -646,7 +777,8 @@ static void sync_list(uint32_t now)
     const rid_table_t *t = svc_scan_aircraft();
     empty_show(s_list, t->n == 0);
 
-    for (size_t i = 0; i < s_row_n; i++) s_rows[i].live = false;
+    int32_t keep = lv_obj_get_scroll_y(s_list);
+    for (size_t i = 0; i < RID_MAX; i++) s_rows[i].live = false;
 
     for (size_t i = 0; i < t->n; i++) {
         const rid_aircraft_t *a = &t->e[i];
@@ -658,8 +790,22 @@ static void sync_list(uint32_t now)
         rid_key(a, key, sizeof key);
 
         rrow_t *r = rrow_find(key);
+        if (!r && a->has_addr) {
+            for (size_t j = 0; j < RID_MAX; j++) {
+                if (s_rows[j].row && !s_rows[j].live && s_rows[j].has_addr &&
+                    memcmp(s_rows[j].addr, a->addr, sizeof a->addr) == 0) {
+                    r = &s_rows[j];
+                    snprintf(r->uas_id, sizeof r->uas_id, "%s", key);
+                    break;
+                }
+            }
+        }
         if (!r && s_row_n < RID_MAX) {
-            r = &s_rows[s_row_n++];
+            for (size_t j = 0; j < RID_MAX; j++) {
+                if (!s_rows[j].row) { r = &s_rows[j]; break; }
+            }
+            if (!r) continue;
+            s_row_n++;
             memset(r, 0, sizeof *r);
             snprintf(r->uas_id, sizeof r->uas_id, "%s", key);
             rrow_build(r, s_list);
@@ -669,14 +815,23 @@ static void sync_list(uint32_t now)
         rrow_paint(r, a, now);
     }
 
-    for (size_t i = 0; i < s_row_n; ) {
-        if (s_rows[i].live) { i++; continue; }
+    /* Keep slots stable: click callbacks point into each slot's ID buffer. */
+    for (size_t i = 0; i < RID_MAX; i++) {
+        if (!s_rows[i].row || s_rows[i].live) continue;
         lv_obj_delete(s_rows[i].row);
-        s_rows[i] = s_rows[--s_row_n];
+        memset(&s_rows[i], 0, sizeof s_rows[i]);
+        s_row_n--;
     }
+    lv_obj_update_layout(s_list);
+    lv_obj_scroll_to_y(s_list, keep, LV_ANIM_OFF);
 }
 
-static void rows_reset(void) { s_row_n = 0; s_empty = NULL; }
+static void rows_reset(void)
+{
+    memset(s_rows, 0, sizeof s_rows);
+    s_row_n = 0;
+    s_empty = NULL;
+}
 
 static void refresh(void)
 {
@@ -711,6 +866,7 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_pad_row(root, 20, LV_PART_MAIN);
 
     lv_obj_t *header = plain(root);
+    s_header = header;
     lv_obj_set_width(header, LV_PCT(100));
     lv_obj_set_height(header, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(header, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
@@ -726,6 +882,7 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_text_color(title, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
     lv_obj_t *bar = plain(header);
+    s_bar = bar;
     lv_obj_set_width(bar, wide ? 0 : LV_PCT(100));
     if (wide) lv_obj_set_flex_grow(bar, 1);
     lv_obj_set_height(bar, LV_SIZE_CONTENT);
@@ -739,10 +896,10 @@ static void build_face(lv_obj_t *root)
         lv_obj_set_style_bg_color(stat, lv_color_hex(0x161e28), LV_PART_MAIN);
         lv_obj_set_style_border_width(stat, 0, LV_PART_MAIN);
         lv_obj_set_style_radius(stat, 16, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(stat, wide ? 16 : 20, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(stat, 16, LV_PART_MAIN);
         lv_obj_set_style_pad_row(stat, 12, LV_PART_MAIN);
         lv_obj_set_style_pad_column(stat, 16, LV_PART_MAIN);
-        lv_obj_set_flex_flow(stat, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_flow(stat, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(stat, LV_FLEX_ALIGN_START,
                              LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_remove_flag(stat, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
@@ -750,11 +907,11 @@ static void build_face(lv_obj_t *root)
         lv_label_set_text(label, T(i ? T_POSITION_COUNT : T_AIRCRAFT_COUNT));
         lv_obj_set_style_text_font(label, &aether_font_20, LV_PART_MAIN);
         lv_obj_set_style_text_color(label, lv_color_hex(0x94a5b8), LV_PART_MAIN);
-        lv_obj_set_width(label, wide ? 0 : LV_PCT(100));
-        if (wide) lv_obj_set_flex_grow(label, 1);
+        lv_obj_set_width(label, 0);
+        lv_obj_set_flex_grow(label, 1);
         lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
         lv_obj_t *value = lv_label_create(stat);
-        lv_obj_set_width(value, wide ? LV_SIZE_CONTENT : LV_PCT(100));
+        lv_obj_set_width(value, LV_SIZE_CONTENT);
         lv_obj_set_style_text_font(value, &aether_font_32, LV_PART_MAIN);
         lv_obj_set_style_text_color(value, lv_color_hex(0xe6edf3), LV_PART_MAIN);
         if (i) s_position = value;
@@ -769,7 +926,10 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_radius(s_list, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_list, 0, LV_PART_MAIN);
     lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
-    lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_style_pad_row(s_list, 24, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(s_list, 24, LV_PART_MAIN);
+    lv_obj_add_event_cb(s_list, cards_resize, LV_EVENT_SIZE_CHANGED, NULL);
 
     rows_reset();
     refresh();
@@ -782,10 +942,17 @@ static void on_resize(lv_event_t *ev)
                 lv_display_get_vertical_resolution(NULL);
     if (wide == s_was_wide || !s_root) return;
     s_was_wide = wide;
-    lv_obj_clean(s_root);
-    s_list = s_count = s_position = NULL;
-    rows_reset();
-    build_face(s_root);
+    int32_t keep = lv_obj_get_scroll_y(s_list);
+    lv_obj_set_flex_flow(s_header, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_header, LV_FLEX_ALIGN_START,
+                         wide ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START,
+                         LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_width(s_bar, wide ? 0 : LV_PCT(100));
+    lv_obj_set_flex_grow(s_bar, wide ? 1 : 0);
+    lv_obj_update_layout(s_root);
+    cards_layout();
+    lv_obj_update_layout(s_list);
+    lv_obj_scroll_to_y(s_list, keep, LV_ANIM_OFF);
 }
 
 static void on_create(lv_obj_t *root)
@@ -811,7 +978,7 @@ static void on_destroy(void)
     if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
     detail_destroy();
     rows_reset();
-    s_root = s_list = s_count = s_position = NULL;
+    s_root = s_list = s_count = s_position = s_header = s_bar = NULL;
 }
 
 static void on_resume(void) { refresh(); }
