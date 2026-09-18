@@ -2100,8 +2100,7 @@ typedef struct {
     const char  *icon;
     uint32_t     color;
     void       (*build)(lv_obj_t *root);
-    /* Right-hand text, iOS-style: "Sí", "Sin conexión". NULL for a chevron
-     * with nothing beside it. */
+    /* Live summary below the row title, e.g. "Sí", "Sin conexión". */
     const char *(*status)(void);
     /* A switch in the row itself instead of a drill-in, for the one setting
      * that is a plain on/off with nothing behind it. build must be NULL. */
@@ -2196,109 +2195,134 @@ void app_settings_open_section(const char *name)
     }
 }
 
-static void add_list_row(lv_obj_t *card, const section_t *s, bool last)
+static lv_obj_t *add_list_row(lv_obj_t *card, const section_t *s, bool last)
 {
     lv_obj_t *r = lv_obj_create(card);
-    lv_obj_set_width(r, LV_PCT(100));
-    lv_obj_set_height(r, LV_SIZE_CONTENT);
-    /* §2's floor. THE most-tapped list in the OS — eighteen rows, every one of
-     * them 49 px, which is a line of text plus its padding and was never a
-     * decision about a finger. */
-    lv_obj_set_height(r, OS_ROW_MIN);   /* §2's floor -- a HEIGHT, see os_metrics.h */
-    lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_radius(r, 0, LV_PART_MAIN);
-    lv_obj_set_style_border_width(r, last ? 0 : 1, LV_PART_MAIN);
-    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
-    lv_obj_set_style_border_color(r, lv_color_hex(0x21262d), LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(r, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(r, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(r, 24, LV_PART_MAIN);   /* §6: `m` */
+    lv_obj_set_size(r, LV_PCT(100), OS_ROW_MIN);
     lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
-    /* A row carrying its own switch must not also drill in: the tap would do
-     * two things at once. */
     if (!s->inline_toggle)
         lv_obj_add_event_cb(r, section_cb, LV_EVENT_CLICKED, (void *)s);
-
-    /* THE ROW GREW; THE THINGS IN IT HAVE TO GROW WITH IT. A 96 px row with a
-     * 28 px icon and 16 px text in it is not a bigger row, it is the same row
-     * with air around it — which is what the first pass at §2 produced, and it
-     * looked worse than the 49 px one it replaced.
-     *
-     * 56 px is a little over half the row, which is the proportion the mockup
-     * draws and roughly what both major systems use for a settings glyph. */
+    lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(r, last ? 0 : 1, 0);
+    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_style_border_color(r, lv_color_hex(0x282f39), 0);
+    lv_obj_set_style_radius(r, 0, 0);
+    lv_obj_set_style_pad_hor(r, 4, 0);
+    lv_obj_set_style_pad_ver(r, 8, 0);
+    lv_obj_set_style_pad_column(r, 20, 0);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_t *icon = lv_obj_create(r);
     lv_obj_set_size(icon, 56, 56);
-    lv_obj_set_style_radius(icon, 14, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(icon, lv_color_hex(s->color), LV_PART_MAIN);
-    lv_obj_set_style_border_width(icon, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(icon, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(icon, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *sym = lv_label_create(icon);
-    /* Every section icon comes from the Aether set now. Picking the face by
-     * codepoint range did not work: LVGL's own symbols are FontAwesome mapped
-     * into the same private-use block, so half the list drew blank squares. */
-    lv_obj_set_style_text_font(sym, &aether_icons_28, LV_PART_MAIN);
-    lv_label_set_text(sym, s->icon);
-    lv_obj_set_style_text_color(sym, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_center(sym);
-
-    lv_obj_t *label = lv_label_create(r);
+    lv_obj_remove_flag(icon, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(icon, lv_color_hex(s->color), 0);
+    lv_obj_set_style_border_width(icon, 0, 0);
+    lv_obj_set_style_radius(icon, 14, 0);
+    lv_obj_t *glyph = lv_label_create(icon);
+    lv_label_set_text(glyph, s->icon);
+    lv_obj_set_style_text_font(glyph, &aether_icons_28, 0);
+    lv_obj_set_style_text_color(glyph, lv_color_hex(0xffffff), 0);
+    lv_obj_center(glyph);
+    lv_obj_t *copy = lv_obj_create(r);
+    lv_obj_set_size(copy, 0, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(copy, 1);
+    lv_obj_remove_flag(copy, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(copy, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_opa(copy, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(copy, 0, 0);
+    lv_obj_set_style_pad_all(copy, 0, 0);
+    lv_obj_set_style_pad_row(copy, 4, 0);
+    lv_obj_set_flex_flow(copy, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t *label = lv_label_create(copy);
     lv_label_set_text(label, T(s->title));
-    /* §7's `body`. The type scale was blocked on a Latin-1 face at anything
-     * above 16 px — aether_font_26 is that face, so this is the first screen
-     * that can read at the size the scale asks for. */
-    lv_obj_set_style_text_font(label, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(label, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-    lv_obj_set_flex_grow(label, 1);
-
+    lv_obj_set_width(label, LV_PCT(100));
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(label, &aether_font_26, 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(0xe6edf3), 0);
+    if (s->status) {
+        lv_obj_t *status = lv_label_create(copy);
+        lv_label_set_text(status, s->status());
+        lv_obj_set_width(status, LV_PCT(100));
+        lv_label_set_long_mode(status, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_font(status, &aether_font_20, 0);
+        lv_obj_set_style_text_color(status, lv_color_hex(0x8b949e), 0);
+        settings_mirror_add_text(status, s->status);
+    }
     if (s->inline_toggle) {
         lv_obj_t *sw = lv_switch_create(r);
         lv_obj_add_event_cb(sw, settings_airplane_cb, LV_EVENT_VALUE_CHANGED, NULL);
         settings_mirror_add(sw, MIRROR_SWITCH, settings_rd_air);
-        return;                      /* no status text, no chevron */
+    } else {
+        lv_obj_t *chev = lv_label_create(r);
+        lv_label_set_text(chev, LV_SYMBOL_RIGHT);
+        lv_obj_set_style_text_font(chev, &aether_font_26, 0);
+        lv_obj_set_style_text_color(chev, lv_color_hex(0x677382), 0);
     }
-
-    if (s->status) {
-        lv_obj_t *st = lv_label_create(r);
-        lv_label_set_text(st, s->status());
-        lv_obj_set_style_text_font(st, &aether_font_20, LV_PART_MAIN);  /* §7: caption */
-        lv_obj_set_style_text_color(st, lv_color_hex(0x8b949e), LV_PART_MAIN);
-        settings_mirror_add_text(st, s->status);
+    return r;
+}
+/* Resize existing rows so rotation preserves callbacks, live mirrors and scroll. */
+static void home_card_layout(lv_event_t *e)
+{
+    lv_obj_t *card = lv_event_get_current_target(e);
+    bool wide = lv_display_get_horizontal_resolution(NULL) >
+                lv_display_get_vertical_resolution(NULL);
+    int count = (int)lv_obj_get_child_count(card);
+    int width = lv_obj_get_content_width(card);
+    if (width <= 0) return;
+    if (wide) width = (width - 24) / 2;
+    int last_band = wide ? ((count - 1) / 2) * 2 : count - 1;
+    for (int i = 0; i < count; ++i) {
+        lv_obj_t *row = lv_obj_get_child(card, i);
+        lv_obj_set_width(row, width);
+        lv_obj_set_style_border_width(row, i >= last_band ? 0 : 1, LV_PART_MAIN);
     }
+}
 
-    lv_obj_t *chev = lv_label_create(r);
-    lv_label_set_text(chev, LV_SYMBOL_RIGHT);
-    lv_obj_set_style_text_font(chev, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(chev, lv_color_hex(0x484f58), LV_PART_MAIN);
+static void home_group(lv_obj_t *root, int title, const int *indices, int count)
+{
+    lv_obj_t *heading = lv_label_create(root);
+    lv_label_set_text(heading, T(title));
+    lv_obj_set_width(heading, LV_PCT(100));
+    lv_obj_set_style_text_font(heading, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(heading, lv_color_hex(0x8b949e), LV_PART_MAIN);
+    lv_obj_set_style_pad_top(heading, 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_left(heading, 8, LV_PART_MAIN);
+
+    lv_obj_t *card = settings_card(root);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_style_pad_column(card, 24, LV_PART_MAIN);
+    for (int i = 0; i < count; ++i)
+        add_list_row(card, &SECTIONS[indices[i]], i == count - 1);
+    lv_obj_add_event_cb(card, home_card_layout, LV_EVENT_SIZE_CHANGED, NULL);
 }
 
 static void on_create(lv_obj_t *root)
 {
-    /* The name chosen during first-boot setup, as the heading -- it is the one
-     * place the user's own label for this device belongs, and until now it was
-     * collected and never shown again. */
-    lv_obj_t *dev = lv_label_create(root);
-    lv_label_set_text(dev, os_setup_device_name());
-    /* The user typed this on a keyboard with accents and a symbol page. */
-    lv_obj_set_style_text_font(dev, &aether_font_32, LV_PART_MAIN);   /* §7: title */
-    lv_obj_set_style_text_color(dev, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_set_style_pad_left(dev, 4, LV_PART_MAIN);
-    lv_obj_set_style_pad_bottom(dev, 16, LV_PART_MAIN);   /* §6: `s` */
-
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 14, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(root, 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 12, LV_PART_MAIN);
     lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
 
-    lv_obj_t *card = settings_card(root);
-    for (int i = 0; i < SECTION_COUNT; i++) {
-        add_list_row(card, &SECTIONS[i], i == SECTION_COUNT - 1);
-    }
-    /* The airplane switch lives on this list, so the list mirrors too — the
-     * control centre opens straight over it. */
+    lv_obj_t *dev = lv_label_create(root);
+    lv_label_set_text(dev, os_setup_device_name());
+    lv_obj_set_width(dev, LV_PCT(100));
+    lv_label_set_long_mode(dev, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_font(dev, &aether_font_32, LV_PART_MAIN);
+    lv_obj_set_style_text_color(dev, lv_color_hex(0xffffff), LV_PART_MAIN);
+
+    static const int connectivity[] = {0, 1, 2, 3, 4};
+    static const int appearance[] = {5, 7, 9};
+    static const int preferences[] = {10, 12, 11, 6, 14};
+    static const int location[] = {15, 16, 17};
+    static const int system[] = {8, 13, 18, 19};
+    home_group(root, T_CONNECTIONS, connectivity, 5);
+    home_group(root, T_GROUP_APPEARANCE, appearance, 3);
+    home_group(root, T_GROUP_PREFS, preferences, 5);
+    home_group(root, T_GROUP_LOCATION, location, 3);
+    home_group(root, T_GROUP_SYSTEM, system, 4);
+    lv_obj_update_layout(root);
     settings_mirror_start(root);
 }
 

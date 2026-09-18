@@ -130,6 +130,21 @@ echo "$lock_log" | grep -E '^  |^lock:'
 [ "$lock_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
+echo "settings sections, pointer navigation and rotation:"
+SETTINGS_OUT=$(mktemp -d /tmp/aether-ui-settings.XXXXXX)
+mkdir -p "$SETTINGS_OUT/sim/store" "$SETTINGS_OUT/sdcard"
+cp "$ROOT/test/ui/maps-nvs.txt" "$SETTINGS_OUT/sim_nvs.txt"
+for settings_panel in tft amoled; do
+  settings_log=$(cd "$SETTINGS_OUT" && AETHER_PANEL="$settings_panel" \
+    AETHER_SIM_SD="$SETTINGS_OUT/sdcard" AETHER_SCAN_FEED=/nonexistent-settings-test \
+    run_sim "$SIM" --test-settings)
+  settings_rc=$?
+  echo "$settings_log" | grep -E '^  |^settings:'
+  [ "$settings_rc" -eq 0 ] || fail=$((fail+1))
+done
+case "$SETTINGS_OUT" in /tmp/aether-ui-settings.*) rm -rf -- "$SETTINGS_OUT";; esac
+
+echo
 echo "maps, 300 nodes and cross-app return:"
 MAP_OUT=$(mktemp -d /tmp/aether-ui-maps.XXXXXX)
 mkdir -p "$MAP_OUT/sim/store" "$MAP_OUT/sdcard/Meshtastic"

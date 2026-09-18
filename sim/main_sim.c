@@ -1501,6 +1501,7 @@ static void type_keys(const char *keys)
 
 #include "lock_tests.inc"
 #include "maps_tests.inc"
+#include "settings_tests.inc"
 
 
 int main(int argc, char **argv)
@@ -1515,6 +1516,7 @@ int main(int argc, char **argv)
     bool remoteid_test = false;
     bool lock_test = false;
     bool maps_test = false;
+    bool settings_test = false;
     const char *shot_app = NULL, *shot_out = NULL, *cmp_ref = NULL;
     const char *wifi_join_ssid = NULL;
     int wifi_join_cred = 1;
@@ -1543,6 +1545,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--test-remoteid")) remoteid_test = true;
         if (!strcmp(argv[i], "--test-lock")) lock_test = true;
         if (!strcmp(argv[i], "--test-maps")) maps_test = true;
+        if (!strcmp(argv[i], "--test-settings")) settings_test = true;
         if (!strcmp(argv[i], "--audit-fonts")) audit = true;
         if (!strcmp(argv[i], "--audit-touch")) touch = true;
         /* --shot <app-id> <out.bmp> [--landscape] renders one app and writes
@@ -1662,6 +1665,7 @@ int main(int argc, char **argv)
     if (remoteid_test) return run_remoteid_test();
     if (lock_test) return run_lock_test();
     if (maps_test) return run_maps_test();
+    if (settings_test) return run_settings_test();
 
     if (shot_app) {
         for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }

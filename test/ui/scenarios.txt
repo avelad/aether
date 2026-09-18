@@ -15,11 +15,13 @@
 home                | -         | launcher | | showing=launcher depth=1 compare=3
 home-landscape      | -         | launcher | --landscape | showing=launcher depth=1 compare=3
 settings-root       | -         | settings | | showing=settings depth=1 compare=3
+settings-root-landscape | -     | settings | --landscape | showing=settings depth=1 compare=3
+settings-root-rotate | -         | settings | --rotate-after | showing=settings depth=1 compare=3
 
 # --- settings: the connections group, after the split ----------------------
-settings-wifi       | -         | settings | --tap 270,208,800 | showing=settings depth=2 compare=100
-settings-bluetooth  | -         | settings | --tap 270,259,700 | showing=settings depth=2 compare=3
-settings-display    | -         | settings | --tap 270,463,600 | showing=settings depth=2 compare=3
+settings-wifi       | -         | settings | --settings Red | showing=settings depth=2 compare=100
+settings-bluetooth  | -         | settings | --settings Bluetooth | showing=settings depth=2 compare=3
+settings-display    | -         | settings | --settings Pantalla | showing=settings depth=2 compare=3
 
 # --- the control centre, both orientations ---------------------------------
 shade-portrait      | -         | launcher | --tap 270,14,500 | showing=launcher depth=1 compare=3

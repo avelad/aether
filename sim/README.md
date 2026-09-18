@@ -212,3 +212,8 @@ with completed-setup NVS and an empty radio feed. Preference values are restored
 test notifications and the selected foreground app are temporary fixtures.
 `--shot lock --lock-pin` uses the fixture PIN `123456` and restores the stored
 PIN afterwards. Isolated NVS is still recommended for screenshots and tests.
+
+Settings assertions: `--test-settings` checks stacked sections, one/two columns,
+96px rows, retained controls on live rotation, GNSS summary updates and real
+pointer navigation into all 19 detail screens in both orientations.
+`test/ui/run.sh` runs it for TFT and AMOLED with isolated NVS and storage.

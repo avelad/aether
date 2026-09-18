@@ -27,6 +27,21 @@ Physical keys, including Home and Record, are claimed even without a PIN so
 they cannot type into or activate the app underneath. Touch always remains
 available; physical PIN entry is an additional route, not a requirement.
 
+## Settings overview (implemented)
+
+Settings stacks five full-width sections in both orientations: Connections,
+Display & sound, Security & preferences, Location & maps, and System.
+Portrait uses one column of options; landscape uses two columns inside each
+section, ordered left to right by row. One vertical scroll reaches all 20
+options. Rotation resizes existing rows without replacing live controls.
+
+Rows retain 96px touch targets, 56px coloured icon tiles, 26px titles and 20px
+live summaries beneath the titles. Section headings use 20px text;
+the chosen device name uses 32px text. Margins are 16px and
+columns are separated by 24px. The airplane switch keeps its original action;
+all other rows open the existing detail screens. All copy uses the six
+application language tables.
+
 ## Contacts overview (implemented)
 
 Contacts uses one explicit type scale in both orientations: 32px screen/contact
