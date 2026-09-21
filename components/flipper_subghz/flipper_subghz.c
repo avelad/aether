@@ -1,0 +1,34 @@
+/* The front door: the chip half of the public API. Receiving and transmitting
+ * live in flipper_subghz_rx.c, which owns the worker. See docs/SUBGHZ-PORT.md. */
+#include "flipper_subghz.h"
+
+#include "hal/flipper_subghz_chip.h"
+
+bool flipper_subghz_begin(void) {
+    return flipper_subghz_chip_begin();
+}
+
+void flipper_subghz_end(void) {
+    flipper_subghz_rx_stop();
+    flipper_subghz_chip_end();
+}
+
+bool flipper_subghz_is_connected(void) {
+    return flipper_subghz_chip_is_connected();
+}
+
+uint8_t flipper_subghz_version(void) {
+    return flipper_subghz_chip_version();
+}
+
+uint32_t flipper_subghz_set_frequency(uint32_t hz) {
+    return flipper_subghz_chip_set_frequency(hz);
+}
+
+void flipper_subghz_load_preset(flipper_subghz_preset_t preset) {
+    flipper_subghz_chip_load_preset(preset);
+}
+
+float flipper_subghz_rssi(void) {
+    return flipper_subghz_chip_rssi();
+}

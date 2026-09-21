@@ -1,5 +1,5 @@
-/* ESP-IDF bridge for Flipper's furi_hal_spi + the cs half of furi_hal_gpio, plus
- * furi_crash. See docs/FLIPPER-NFC-PORT.md.
+/* ESP-IDF bridge for the ST25R3916's half of furi_hal_spi, and the meaning of
+ * its chip-select sentinel. See docs/FLIPPER-NFC-PORT.md.
  *
  * Flipper's st25r3916 driver drives chip-select by hand around a burst of SPI
  * ops. Our bus (cpp_bus_driver, the same object the RFAL path uses) drives CS in
@@ -27,13 +27,6 @@ extern "C" {
 
 #include "esp_log.h"
 
-static const char* TAG = "flipper_nfc";
-
-extern "C" void furi_crash_impl(const char* message) {
-    ESP_LOGE(TAG, "CRASH: %s", message ? message : "(null)");
-    abort();
-}
-
 #if FNFC_BASE
 
 #include "esp_heap_caps.h"
@@ -43,7 +36,7 @@ using Driver = lilygo_device_driver::TDisplayP4Driver;
 
 /* The cs marker. Only its address matters; the value is never used as a pin. */
 static const GpioPin s_nfc_cs = {-1};
-FuriHalSpiBusHandle furi_hal_spi_bus_handle_nfc = {&s_nfc_cs};
+FuriHalSpiBusHandle furi_hal_spi_bus_handle_nfc = {&s_nfc_cs, &s_nfc_cs};
 
 #define FNFC_BUFCAP 544 /* ST25R3916 FIFO (512) + command headroom */
 static uint8_t* s_acc; /* tx accumulator for the open cs window (PSRAM)   */
@@ -61,29 +54,34 @@ static cpp_bus_driver::HardwareSpi* fnfc_spi(void) {
     return Driver::GetInstance().bus().st25r3916_spi_bus.get();
 }
 
-extern "C" void furi_hal_gpio_write(const GpioPin* gpio, bool level) {
-    if(gpio == &s_nfc_cs) {
-        if(!level) { /* CS low: open a fresh window */
-            s_window = true;
-            s_acclen = 0;
-        } else { /* CS high: flush a write-only window */
-            if(s_window && s_acclen > 0) {
-                auto* spi = fnfc_spi();
-                if(spi) spi->Write(s_acc, s_acclen);
-            }
-            s_window = false;
-            s_acclen = 0;
+/* The cs sentinel's meaning, handed to the shared GPIO shim (flipper_core).
+ * Installed at startup; see the constructor below. */
+static void fnfc_cs_marker(const GpioPin* gpio, bool level) {
+    if(gpio != &s_nfc_cs) return;
+    if(!level) { /* CS low: open a fresh window */
+        s_window = true;
+        s_acclen = 0;
+    } else { /* CS high: flush a write-only window */
+        if(s_window && s_acclen > 0) {
+            auto* spi = fnfc_spi();
+            if(spi) spi->Write(s_acc, s_acclen);
         }
-        return;
+        s_window = false;
+        s_acclen = 0;
     }
-    /* A real pin (used from later layers). */
-    gpio_set_level((gpio_num_t)gpio->pin, level ? 1 : 0);
 }
 
-extern "C" bool furi_hal_gpio_read(const GpioPin* gpio) {
-    if(gpio == &s_nfc_cs) return false;
-    return gpio_get_level((gpio_num_t)gpio->pin) != 0;
-}
+/* Installed from a static constructor rather than from furi_hal_nfc_init: the
+ * very first thing the driver does is lower CS, so an install that waited for a
+ * call site would miss the window it exists to open -- silently, since a missed
+ * marker looks like a bus that simply returns nonsense. Nothing else in the
+ * image claims a sentinel (the CC1101's reads ready and writes nowhere), so
+ * there is no handler to fight over. */
+static const struct FnfcMarkerInstaller {
+    FnfcMarkerInstaller() {
+        furi_hal_gpio_set_marker_handler(fnfc_cs_marker);
+    }
+} s_marker_installer;
 
 extern "C" bool furi_hal_spi_bus_tx(
     const FuriHalSpiBusHandle* handle,
@@ -118,19 +116,11 @@ extern "C" bool furi_hal_spi_bus_rx(
     return true;
 }
 
-extern "C" void furi_hal_spi_acquire(const FuriHalSpiBusHandle* handle) {
-    (void)handle;
-}
-extern "C" void furi_hal_spi_release(const FuriHalSpiBusHandle* handle) {
-    (void)handle;
-}
-
 #else /* not the base board: no ST25R3916 */
 
 static const GpioPin s_nfc_cs = {-1};
-FuriHalSpiBusHandle furi_hal_spi_bus_handle_nfc = {&s_nfc_cs};
-extern "C" void furi_hal_gpio_write(const GpioPin* g, bool l) { (void)g; (void)l; }
-extern "C" bool furi_hal_gpio_read(const GpioPin* g) { (void)g; return false; }
+FuriHalSpiBusHandle furi_hal_spi_bus_handle_nfc = {&s_nfc_cs, &s_nfc_cs};
+
 extern "C" bool furi_hal_spi_bus_tx(
     const FuriHalSpiBusHandle* h, const uint8_t* b, size_t s, uint32_t t) {
     (void)h; (void)b; (void)s; (void)t; return false;
@@ -139,7 +129,5 @@ extern "C" bool furi_hal_spi_bus_rx(
     const FuriHalSpiBusHandle* h, uint8_t* b, size_t s, uint32_t t) {
     (void)h; (void)b; (void)s; (void)t; return false;
 }
-extern "C" void furi_hal_spi_acquire(const FuriHalSpiBusHandle* h) { (void)h; }
-extern "C" void furi_hal_spi_release(const FuriHalSpiBusHandle* h) { (void)h; }
 
 #endif

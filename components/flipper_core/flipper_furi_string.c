@@ -112,3 +112,17 @@ bool furi_string_equal_furi(const FuriString* a, const FuriString* b) {
 bool furi_string_equal_str(const FuriString* a, const char* b) {
     return strcmp(a->buf, b) == 0;
 }
+
+/* --- set: sub-GHz's blocks/generic.c builds a preset name this way ---------- */
+
+void furi_string_set_str(FuriString* s, const char* str) {
+    if(!str) str = "";
+    size_t len = strlen(str);
+    furi_string_reserve(s, len + 1);
+    memcpy(s->buf, str, len + 1);
+    s->len = len;
+}
+
+void furi_string_set_furi(FuriString* s, const FuriString* other) {
+    furi_string_set_str(s, other ? other->buf : "");
+}

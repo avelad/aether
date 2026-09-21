@@ -103,6 +103,10 @@ GLYPHS=(
     "sd_card:e623:SDCARD"
     "keyboard:e312:KEYBOARD"      # the expansion-board accessory, not the on-screen one
     "contactless:ea71:NFC"        # the NFC app — the four-arc contactless mark
+    # Sub-GHz (CC1101), the other radio on the same accessory. e8bf read from
+    # the .codepoints file, like the note on airplanemode above -- e8b1 is what
+    # guessing gives, and it is a different glyph.
+    "settings_input_antenna:e8bf:SUBGHZ"
     "warning:f083:WARNING"
     "settings_ethernet:e8be:ETHERNET"
     "wallpaper:e1bc:WALLPAPER"

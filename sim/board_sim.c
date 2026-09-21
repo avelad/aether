@@ -765,3 +765,140 @@ const char *board_degraded(void)
     const char *e = getenv("AETHER_SIM_DEGRADED");
     return (e && e[0]) ? e : NULL;
 }
+
+/* --- sub-GHz (CC1101) ------------------------------------------------------
+ *
+ * The Mac has no radio, so what runs up here is everything above it: the three
+ * screens, the store on the sim's /sdcard, and the transmit confirmation. A
+ * scripted pair of signals arrives a moment after the app starts listening, so
+ * the list, the detail view and the save path can be screenshotted against
+ * something -- a photograph of an empty screen proves nothing (APP-PATTERN §8).
+ *
+ * The text of each is a REAL decoder's rendering, copied from what Flipper's
+ * princeton.c and came.c print, so the layout is exercised against the shape
+ * the firmware will actually produce -- multi-line, with its own field names.
+ *
+ * AETHER_SUBGHZ_QUIET=1 gives the empty band instead, for the empty state. */
+static bool s_sg_running;
+static bool s_sg_recording;
+static uint32_t s_sg_freq;
+static uint8_t s_sg_preset;
+static int s_sg_ticks;
+static size_t s_sg_record_len;
+
+static const board_subghz_signal_t SG_SCRIPT[] = {
+    {
+        .protocol = "Princeton",
+        .text = "Princeton 24bit\nKey:0x004C5A31\nSn:0x04C5A Btn:1\nTe:402us",
+        .hash = 0x5A,
+        .frequency = 433920000u,
+        .preset = 0,
+        .age_ms = 2000,
+        .count = 4,
+        .pulses = 148,
+    },
+    {
+        .protocol = "CAME",
+        .text = "CAME 12bit\nKey:0x000000E1\nYek:0x00000087",
+        .hash = 0xE1,
+        .frequency = 433920000u,
+        .preset = 0,
+        .age_ms = 40000,
+        .count = 2,
+        .pulses = 96,
+    },
+};
+
+bool board_subghz_available(void) { return kbd_here(); }
+
+bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
+{
+    if (!kbd_here()) return false;
+    s_sg_running = true;
+    s_sg_freq = frequency_hz;
+    s_sg_preset = preset;
+    s_sg_ticks = 0;
+    return true;
+}
+
+void board_subghz_stop(void) { s_sg_running = false; s_sg_recording = false; }
+bool board_subghz_running(void) { return s_sg_running; }
+uint32_t board_subghz_frequency(void) { return s_sg_freq; }
+
+float board_subghz_rssi(void)
+{
+    if (!s_sg_running) return -127.0f;
+    /* A band that is never completely quiet, and never pegged: what an antenna
+     * in a room actually reads. */
+    return -92.0f + (float)((s_sg_ticks * 7) % 30);
+}
+
+uint8_t board_subghz_signals(board_subghz_signal_t *out, uint8_t max)
+{
+    if (!out || max == 0 || !s_sg_running) return 0;
+    if (getenv("AETHER_SUBGHZ_QUIET")) return 0;
+
+    s_sg_ticks++;
+    /* Both arrive within the first couple of seconds of listening. */
+    const uint8_t have = s_sg_ticks > 5 ? 2 : (s_sg_ticks > 2 ? 1 : 0);
+    const uint8_t n = have < max ? have : max;
+    for (uint8_t i = 0; i < n; i++) {
+        out[i] = SG_SCRIPT[i];
+        out[i].frequency = s_sg_freq;
+        out[i].preset = s_sg_preset;
+    }
+    return n;
+}
+
+void board_subghz_clear(void) { s_sg_ticks = 0; }
+
+size_t board_subghz_last_pulses(int32_t *buf, size_t cap)
+{
+    if (!buf || cap == 0) return 0;
+    /* A plausible Princeton parcel: a long sync low, then 24 wide/narrow bit
+     * pairs. Enough that the detail view's count is a real number and a saved
+     * file round-trips through the store. */
+    size_t n = 0;
+    if (n < cap) buf[n++] = -9640;
+    for (int bit = 0; bit < 24 && n + 1 < cap; bit++) {
+        const bool one = (0x4C5A31u >> (23 - bit)) & 1u;
+        buf[n++] = one ? 1206 : 402;
+        buf[n++] = one ? -402 : -1206;
+    }
+    return n;
+}
+
+bool board_subghz_record_start(void)
+{
+    if (!s_sg_running) return false;
+    s_sg_recording = true;
+    s_sg_record_len = 0;
+    return true;
+}
+
+void board_subghz_record_stop(void) { s_sg_recording = false; }
+
+size_t board_subghz_record_len(void)
+{
+    /* Grows while recording, the way a real capture does. */
+    if (s_sg_recording) s_sg_record_len += 37;
+    return s_sg_record_len;
+}
+
+size_t board_subghz_record_take(int32_t *buf, size_t cap)
+{
+    return board_subghz_last_pulses(buf, cap);
+}
+
+bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
+                           const int32_t *pulses, size_t count)
+{
+    (void)preset;
+    /* Nothing is emitted on a Mac, and saying otherwise would make the one
+     * screen where honesty matters most lie. It reports success so the
+     * confirmation flow can be walked; the log line is the truth. */
+    fprintf(stderr, "[sim] subghz TX %u runs at %lu Hz (nothing was emitted)\n",
+            (unsigned)count, (unsigned long)frequency_hz);
+    (void)pulses;
+    return true;
+}

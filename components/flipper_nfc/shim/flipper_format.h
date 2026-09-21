@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#include "furi_string.h"
+#include <furi_string.h>  /* flipper_core */
 
 #ifdef __cplusplus
 extern "C" {

@@ -96,7 +96,9 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 - `components/board` — board HAL (display, touch, NFC, power). `BOARD_IS_BASE` is
   **file-local to `board.cpp`**; other files must re-derive it from the Kconfig target.
 - `components/flipper_nfc` + `libraries/flipper-nfc` — the ported Flipper NFC stack
-  (see NFC below).
+  (see NFC below). `components/flipper_subghz` + `libraries/flipper-subghz` — the
+  ported Flipper sub-GHz stack (see Sub-GHz below). `components/flipper_core` — the
+  Furi shim both of them stand on (threads, flags, FuriString, GPIO/SPI sentinels).
 - `coproc/` — co-processor firmware. `sim/` — host simulator. `tools/buildsys/` — the
   Node build driver. `docs/` — design docs. `main/` — P4 app entry + `coproc_sync`.
 
@@ -134,10 +136,35 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   `docs/FLIPPER-NFC-PORT.md`. MIFARE Classic *emulation* is the one gap (needs
   `digital_signal` custom-parity TX, not ported) — a Classic emulates UID-only.
 
+## Sub-GHz (CC1101 on the same keyboard expansion)
+
+- Base-board only; `app_subghz` is `needs_keyboard`, like NFC. **Landscape is its
+  primary orientation** — the radio arrives with the keyboard, and the keyboard holds
+  landscape.
+- **Flipper Zero's sub-GHz stack, vendored verbatim** (`libraries/flipper-subghz/`,
+  sync = `tools/vendor-flipper-subghz.sh`; M\*LIB comes from its own repo at the commit
+  Flipper pins, because `lib/mlib` is a submodule and a sparse clone leaves it empty).
+  `components/flipper_subghz/` is the seam. See `docs/SUBGHZ-PORT.md`, and
+  `docs/SUBGHZ-ANALYSIS.md` for why this shape.
+- **Their one STM32 file is ours: RMT replaces TIM2.** `rmt_symbol_word_t` *is* a
+  (level, duration) pair, so the decoders need no conversion. Two P4 limits to respect:
+  a duration field is **15 bits** (32.767 ms at 1 µs, so the end-of-transmission silence
+  is *synthesised*, not measured), and RX is a transaction that must be re-armed from
+  the ISR (`flags.en_partial_rx`).
+- **GDO0 is a real SoC pin (GPIO 25)**; the module's power and its three-way antenna
+  switch (315 / 434 / 868-915) are on the XL9555. `board_subghz.cpp` derives the antenna
+  path from the frequency — an app never asks for one without the other.
+- **Never `DeinitCc1101`** while our driver is up: LILYGO's object owns the SPI *device*
+  on the shared bus. Stop = idle + sleep. (Same trap as NFC.)
+- Only **static-code** protocols are registered (`flipper_subghz_protocol_defs.c`).
+  Rolling-code families need the Keeloq keystore, which this build does not carry.
+  `flipper_format` is a link-only stub, so `.sub` files do not interchange yet and a
+  decoded key cannot be re-transmitted — captured timings replay fine.
+
 ## Docs index
 
 `ARCHITECTURE.md` (system + build), `ROADMAP.md` (**status, authoritative**),
 `APP-PATTERN.md` (write an app), `UI-DESIGN.md` (design system), `SIMULATOR.md`,
-`BOARD-BRINGUP.md`, `FLIPPER-NFC-PORT.md`, `PHASE5-ANALYSIS.md` /
+`BOARD-BRINGUP.md`, `FLIPPER-NFC-PORT.md`, `SUBGHZ-ANALYSIS.md` / `SUBGHZ-PORT.md`, `PHASE5-ANALYSIS.md` /
 `PHASE5-REMOTEID.md` / `PHASE5-WIFI-JOIN.md` (radios), `PHASE6-MESHTASTIC.md`,
 `WEB-FLASHER.md`.

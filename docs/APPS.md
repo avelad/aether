@@ -243,6 +243,39 @@ the same table the Bluetooth scanner uses.
 Works off **either** the Remote ID sniffer or a Wi-Fi station scan — both list
 networks, so either will do.
 
+## Sub-GHz
+
+The 300–928 MHz radio on the keyboard accessory, so **the app is not on Home
+without the keyboard** — the chip is on a board that is not plugged in, which is
+not the same as a setting somebody turned off.
+
+Three segments. **Escuchar** listens on one frequency and lists what the
+decoders recognise — 23 fixed-code families, Flipper Zero's own, each row
+showing the key that protocol found and how many times the parcel repeated.
+**Grabar** records the raw timings, which is what the interesting signals need:
+most of what a remote sends has no decoder, and a recording replays verbatim
+without anyone having understood it. **Guardados** is the microSD, one file per
+signal, swipe-to-delete.
+
+The frequency chip also names the **antenna path** in circuit (315 / 434 /
+868 MHz), because the module filters one band at a time and a frequency on the
+wrong path hears nothing. Picking a frequency moves the switch; you are never
+asked to do it yourself.
+
+⚠️ **Sending asks first, every time**, naming the protocol, the frequency and
+the modulation about to go out. Transmitting is regulated and it is the one
+thing in this app a person is answerable for. There is no jammer, no continuous
+carrier and no rolling-code brute force here, and there will not be.
+
+⚠️ **Rolling-code remotes (Keeloq, Nice Flor-S, Somfy, Security+) are not
+decoded.** They need a manufacturer keystore this build does not carry. They can
+still be recorded — and a recording of a rolling code opens nothing twice, which
+is the point of a rolling code.
+
+⚠️ Saved signals are **Aether's own `.asub` format**, not a Flipper `.sub`. The
+timings inside are the same convention, so the conversion is small, but the
+files do not interchange yet.
+
 ## Settings
 
 Grouped the way a phone groups them: connections first, then the device, then

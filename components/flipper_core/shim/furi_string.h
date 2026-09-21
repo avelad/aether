@@ -26,6 +26,17 @@ void furi_string_push_back(FuriString* s, char c);
  * shorter. Upstream mlib semantics. */
 void furi_string_left(FuriString* s, size_t position);
 
+/* Replace the contents. Upstream's furi_string_set is a macro over both forms,
+ * the way furi_string_equal below is. */
+void furi_string_set_str(FuriString* s, const char* str);
+void furi_string_set_furi(FuriString* s, const FuriString* other);
+
+#define furi_string_set(a, b)                    \
+    _Generic((b),                                \
+        FuriString*: furi_string_set_furi,       \
+        const FuriString*: furi_string_set_furi, \
+        default: furi_string_set_str)((a), (b))
+
 void furi_string_printf(FuriString* s, const char* fmt, ...);
 void furi_string_cat_printf(FuriString* s, const char* fmt, ...);
 

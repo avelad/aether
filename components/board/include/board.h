@@ -371,6 +371,84 @@ size_t board_nfc_read_dump(uint8_t *buf, size_t cap);
 /* Drop the tag, stop the field, and put the chip back to sleep. */
 void board_nfc_stop(void);
 
+/* --- sub-GHz (CC1101) -----------------------------------------------------
+ *
+ * The 300-928 MHz radio on the same keyboard accessory as the NFC reader, which
+ * is why this is gated the same way. Underneath is Flipper Zero's ported
+ * sub-GHz stack (components/flipper_subghz); board_subghz.cpp owns the module's
+ * power rail and its three-way antenna switch, and picks the path from the
+ * frequency so an app cannot ask for one without the other.
+ *
+ * Unlike NFC, this runs on ITS OWN worker task: edges arrive from an RMT
+ * capture at microsecond resolution and a decoder cannot be driven from an LVGL
+ * timer. The app polls a mutex-protected list. See docs/SUBGHZ-PORT.md. */
+
+/* The modulations Flipper's preset tables cover; the values match
+ * flipper_subghz_preset_t. OOK 650 kHz is what almost every gate remote uses. */
+typedef enum {
+    BOARD_SUBGHZ_OOK650 = 0,
+    BOARD_SUBGHZ_OOK270,
+    BOARD_SUBGHZ_FM238,
+    BOARD_SUBGHZ_FM476,
+} board_subghz_preset_t;
+
+/* One decoded signal. `text` is the protocol's OWN rendering of what it found
+ * -- key, serial, button, timing -- because every protocol lays those out
+ * differently and reshaping them into columns of ours would be inventing a
+ * structure they do not share. First line summarises; the rest are details. */
+typedef struct {
+    char     protocol[24];
+    char     text[192];
+    uint8_t  hash;        /* the decoder's own hash: identity of a repeat */
+    uint32_t frequency;   /* Hz, as actually programmed */
+    uint8_t  preset;      /* board_subghz_preset_t */
+    uint32_t age_ms;      /* how long ago this parcel was last heard.
+                           * An AGE and not a timestamp on purpose: the board
+                           * counts in esp_timer microseconds and the UI in LVGL
+                           * ticks, and a difference between two clocks is a
+                           * number that looks right until it does not. */
+    uint16_t count;       /* how many times this parcel has repeated */
+    uint32_t pulses;      /* runs captured for it; 0 if none were kept */
+} board_subghz_signal_t;
+
+/* True when the accessory is attached and its CC1101 came up. */
+bool board_subghz_available(void);
+
+/* Power the module, point the antenna switch at the band, and start listening.
+ * Pair with board_subghz_stop(). */
+bool board_subghz_start(uint32_t frequency_hz, uint8_t preset);
+void board_subghz_stop(void);
+bool board_subghz_running(void);
+
+/* The frequency actually programmed, which the synthesiser quantises. */
+uint32_t board_subghz_frequency(void);
+
+/* Received signal strength in dBm; -127 when not listening. */
+float board_subghz_rssi(void);
+
+/* Copy up to `max` decoded signals, newest first. Returns how many. */
+uint8_t board_subghz_signals(board_subghz_signal_t *out, uint8_t max);
+void board_subghz_clear(void);
+
+/* The timings behind the newest decoded signal, so a recognised signal can be
+ * saved and replayed verbatim. Returns how many runs were copied. */
+size_t board_subghz_last_pulses(int32_t *buf, size_t cap);
+
+/* Raw capture: record every run while listening, for signals no decoder knows.
+ * Signed microseconds, positive while the carrier is on -- the .sub RAW
+ * convention. */
+bool   board_subghz_record_start(void);
+void   board_subghz_record_stop(void);
+size_t board_subghz_record_len(void);
+size_t board_subghz_record_take(int32_t *buf, size_t cap);
+
+/* Replay a pulse list. Stops receiving for the duration and resumes after.
+ *
+ * TRANSMITTING IS REGULATED. The app asks before every shot and the band
+ * follows the antenna switch; nothing in this layer transmits on its own. */
+bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
+                           const int32_t *pulses, size_t count);
+
 /* --- writing (Phase 2) ---------------------------------------------------
  *
  * WRITE IS READ IN REVERSE, and only for the types a Phase-1 dump could read:

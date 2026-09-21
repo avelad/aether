@@ -38,6 +38,7 @@
 #include "app_remoteid.h"
 #include "app_ble.h"
 #include "app_nfc.h"
+#include "app_subghz.h"
 #include "app_wifi.h"
 #include "app_settings.h"
 #include "os_codeinfo.h"
@@ -730,6 +731,7 @@ static void start_shell(void)
     app_ble_register();
     app_wifi_register();
     app_nfc_register();
+    app_subghz_register();
     app_settings_register();
     /* Last, as on the board: the home grid's order for anything not in the
      * fixed list is registration order. */
@@ -1512,6 +1514,9 @@ int main(int argc, char **argv)
     long limit = 0;
     bool smoke = false, audit = false, shot_wide = false, story = false;
     bool shot_rotate_after = false;
+    /* --click <label>, repeatable: see the parser below. */
+    const char *click_text_arg[4] = {0};
+    int click_n = 0;
     bool touch = false;   /* --audit-touch: the §9 check on its own */
     bool slider_ends = false;
     bool calculator_test = false;
@@ -1562,6 +1567,19 @@ int main(int argc, char **argv)
             shot_out = argv[i + 2];
         }
         if (!strcmp(argv[i], "--rotate-after")) { shot_rotate_after = true; continue; }
+        /* --click <text>, repeatable: press whatever control carries that
+         * label before the screenshot is taken. A segmented control, a tab, a
+         * row -- anything a person would reach for. Coordinates (--tap) needed
+         * a ruler and broke whenever the layout moved; a label is what the
+         * screen is FOR, and the smoke run has walked screens by text for
+         * months (click_text). */
+        if (!strcmp(argv[i], "--click") && i + 1 < argc) {
+            if (click_n < (int)(sizeof(click_text_arg) / sizeof(click_text_arg[0]))) {
+                click_text_arg[click_n++] = argv[i + 1];
+            }
+            i++;
+            continue;
+        }
         if (!strcmp(argv[i], "--landscape")) shot_wide = true;
         /* --wifi-join <ssid> [open] pushes Settings' join form for a network
          * without going through the scan list, whose rows move between runs.
@@ -1763,6 +1781,15 @@ int main(int argc, char **argv)
         for (int f = 0; f < 700; f++) { sim_tick(); usleep(2000); }
         /* After the app is up and before any tap, so the form is the thing the
          * taps act on rather than something to be navigated to. */
+        /* Before anything that navigates by coordinate, so a --click that
+         * changes which screen is up is what the taps then act on. */
+        for (int c = 0; c < click_n; c++) {
+            if (!click_text(click_text_arg[c])) {
+                printf("E shot: no control labelled \"%s\"\n", click_text_arg[c]);
+                return 1;
+            }
+            for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
+        }
         if (wifi_join_ssid) {
             app_settings_open_wifi_join(wifi_join_ssid, wifi_join_cred);
             for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }

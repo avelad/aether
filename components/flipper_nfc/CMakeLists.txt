@@ -47,8 +47,6 @@ set(FLIPPER_NFC_VENDORED_SRCS
 
 idf_component_register(
     SRCS "flipper_hal_spi.cpp"
-         "flipper_furi.c"
-         "flipper_furi_string.c"
          "flipper_furi_stubs.c"
          "flipper_nfc_poller_defs.c"
          "flipper_nfc_mfc.c"
@@ -62,8 +60,11 @@ idf_component_register(
     # Only "include" (the board-facing API, e.g. flipper_nfc_mfc.h) is public.
     # Everything else -- the Furi shim, the private HAL headers and the vendored
     # tree -- is internal to this component's own sources:
-    #   "shim"          : furi.h, furi_string.h, furi_hal_*.h, <core/*>,
-    #                     <toolbox/*>, <stream/*>, <storage/*> shim headers
+    #   "shim"          : the NFC-specific shim headers -- furi_hal_nfc.h,
+    #                     <toolbox/*>, <stream/*>, <storage/*>, flipper_format.h.
+    #                     The Furi core (furi.h, furi_string.h, furi_hal_gpio.h,
+    #                     furi_hal_spi.h, <core/*>, <furi/*>) is flipper_core's,
+    #                     shared with the sub-GHz port.
     #   "hal"           : furi_hal_nfc_i.h / _tech_i.h (private HAL headers)
     #   "${FLIPPER_NFC}/drivers" : <st25r3916_reg.h> from the driver's sources
     #   "${FLIPPER_NFC}"         : <drivers/..>, <nfc/..>, <bit_lib/..>, <toolbox/..>
@@ -78,14 +79,14 @@ idf_component_register(
     # mbedtls: the MIFARE Ultralight-C AUTHENTICATE path uses 3DES
     # (mbedtls_des3_*), gated by CONFIG_MBEDTLS_DES_C (set in sdkconfig.defaults).
     # shim/mbedtls/include/mbedtls/des.h redirects Flipper's in-tree include.
-    REQUIRES lilygo_device_driver cpp_bus_driver esp_driver_gpio
+    REQUIRES flipper_core lilygo_device_driver cpp_bus_driver esp_driver_gpio
              esp_hw_support esp_rom esp_timer mbedtls
 )
 
 # The vendored upstream C, and the hal/*.c engine files (Flipper's furi_hal_nfc
 # lightly trimmed for the port), are not ours to satisfy our stricter warnings.
-# flipper_furi*.c, flipper_hal_*.c irq/timer and flipper_nfc_poller_defs.c are our
-# own code -- kept under the project's normal warnings so real bugs surface.
+# flipper_hal_*.c irq/timer and flipper_nfc_poller_defs.c are our own code --
+# kept under the project's normal warnings so real bugs surface.
 set_source_files_properties(
     ${FLIPPER_NFC_VENDORED_SRCS}
     "hal/flipper_hal_nfc.c"
@@ -100,7 +101,7 @@ set_source_files_properties(
 # even under -w, so force the shim's furi.h in for this file.
 set_source_files_properties(
     "${FLIPPER_NFC}/nfc/protocols/iso14443_3a/iso14443_3a_listener_i.c"
-    PROPERTIES COMPILE_OPTIONS "-w;-include;${CMAKE_CURRENT_LIST_DIR}/shim/furi.h"
+    PROPERTIES COMPILE_OPTIONS "-w;-include;${CMAKE_CURRENT_LIST_DIR}/../flipper_core/shim/furi.h"
     DIRECTORY "${CMAKE_CURRENT_LIST_DIR}")
 
 # flipper_hal_spi.cpp is the one TU that meets both st25r3916 worlds: it pulls in
