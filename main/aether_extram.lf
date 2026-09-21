@@ -65,3 +65,34 @@ entries:
 archive: libcodes.a
 entries:
     * (aether_cold_bss)
+
+# Two apps' cold tables, moved for the same reason as everything above — and
+# found because the sub-GHz app made the margin visible. Linking the RMT driver
+# costs ~4 KB of internal .text (its ISR helpers), and with the app's own
+# buffers already in PSRAM that was still enough to tip the boot-time
+# reservation of CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL (64 KB, a measured LILYGO
+# figure that SDIO's DMA and the crypto accelerators depend on — not a knob to
+# turn down): the board crash-looped on "Could not reserve internal/DMA pool"
+# before a single app log line. MEASURED: 87,168 bytes of DIRAM free before the
+# sub-GHz work, 79,724 after.
+#
+# Both archives meet this file's two conditions exactly. Neither contains an
+# IRAM_ATTR, an ISR or a DMA buffer (grepped, not assumed); what they hold is
+# the day's parsed iCal events and a window of months, and the calculator's
+# token/history tables — written when a screen is drawn, read when it is
+# redrawn. PSRAM's latency is invisible at the speed a person types.
+#
+#   libapp_calendar.a    ~29 KB
+#   libapp_calculator.a  ~27 KB
+#
+# NOT app_music or app_recorder, which look similar in a size report and are
+# not: their chunk buffers feed I2S.
+[mapping:aether_calendar_app_extram]
+archive: libapp_calendar.a
+entries:
+    * (aether_cold_bss)
+
+[mapping:aether_calculator_app_extram]
+archive: libapp_calculator.a
+entries:
+    * (aether_cold_bss)
