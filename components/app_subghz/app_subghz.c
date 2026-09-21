@@ -38,6 +38,7 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "board.h"
+#include "esp_attr.h"   /* EXT_RAM_BSS_ATTR: see the note on the buffers below */
 #include "lvgl.h"
 #include "os_core.h"
 #include "os_empty.h"
@@ -112,7 +113,13 @@ static int s_preset = 0;
 /* LISTEN */
 static lv_obj_t *s_list;
 static lv_obj_t *s_rssi_bar, *s_rssi_lbl, *s_status_lbl, *s_count_lbl;
-static board_subghz_signal_t s_signals[16];
+/* EXT_RAM_BSS_ATTR ON EVERY BUFFER OVER A KILOBYTE HERE, and it is not an
+ * optimisation: a signal carries the decoder's 192-byte rendering and a saved
+ * name is 40 bytes, so these four arrays are ~10 KB between them. In internal
+ * .bss that is enough to starve the boot-time DMA-pool reservation, and the
+ * board crash-loops on "Could not reserve internal/DMA pool" before a single
+ * app log line -- which is exactly what the first flash of this app did. */
+EXT_RAM_BSS_ATTR static board_subghz_signal_t s_signals[16];
 static uint8_t s_signal_count;
 static uint8_t s_drawn_count; /* what the list currently shows */
 
@@ -122,12 +129,12 @@ static bool s_recording;
 static uint32_t s_rec_started_ms;
 
 /* SAVED */
-static char s_saved_names[64][40];
+EXT_RAM_BSS_ATTR static char s_saved_names[64][40];
 /* What each row says besides its name: the protocol and the frequency it was
  * heard on. Read from the file's header when the list is built -- a few dozen
  * bytes per file, which is the difference between a list of filenames and a
  * list of signals. */
-static char s_saved_meta[64][32];
+EXT_RAM_BSS_ATTR static char s_saved_meta[64][32];
 static int s_saved_count;
 static int s_saved_sel = -1;
 static lv_obj_t *s_detail_pane;
@@ -728,7 +735,7 @@ static void build_listen(lv_obj_t *left, lv_obj_t *right)
     /* The newest parcel, drawn. 256 runs is the preview's worth -- the whole
      * thing is in the detail view, and copying 64 KB every refresh to draw a
      * thumbnail would be paying for a picture nobody is reading yet. */
-    static int32_t preview[256];
+    EXT_RAM_BSS_ATTR static int32_t preview[256];
     const size_t pn = board_subghz_last_pulses(preview, sizeof(preview) / sizeof(preview[0]));
     if (pn >= 2) pulse_trace(live, preview, pn, 44, 0x4c8dff);
 
@@ -810,7 +817,7 @@ static void build_record(lv_obj_t *left, lv_obj_t *right)
     lv_obj_set_height(trace, LV_SIZE_CONTENT);
     muted(trace, T(T_RAW_SIGNAL));
 
-    static int32_t rec_preview[256];
+    EXT_RAM_BSS_ATTR static int32_t rec_preview[256];
     const size_t rn = board_subghz_record_len()
                           ? board_subghz_record_take(rec_preview, 256)
                           : 0;

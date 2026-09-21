@@ -39,6 +39,7 @@
 
 #include <string.h>
 
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -74,7 +75,10 @@ static bool s_running;
 static uint32_t s_frequency;
 static uint8_t s_preset;
 
-static board_subghz_signal_t s_signals[SIGNALS_MAX];
+/* PSRAM, like every buffer of this size in the OS: sixteen signals at 240-odd
+ * bytes each is ~4 KB, and internal .bss is what the boot DMA pool competes
+ * for (CLAUDE.md's landmine, met in person on this app's first flash). */
+EXT_RAM_BSS_ATTR static board_subghz_signal_t s_signals[SIGNALS_MAX];
 /* The timestamps behind s_signals[].age_ms, in the board's own clock. */
 static uint32_t s_signal_when[SIGNALS_MAX];
 static uint8_t s_signal_count;
