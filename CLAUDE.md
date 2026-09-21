@@ -1,0 +1,143 @@
+# CLAUDE.md — working notes for this repo
+
+**Aether** is a multi-app OS/firmware (GPL-3.0) for the LILYGO **T-Display-P4** family,
+on **ESP-IDF 5.5.4**. An ESP32-**P4** runs the apps on an LVGL 9.5 shell (launcher,
+per-app notifications, Settings); an ESP32-**C6/C5** co-processor runs the radios
+(Meshtastic, Remote ID, Wi-Fi survey). One repo builds both.
+
+This file is the fast path. Depth lives in `docs/` — follow the pointers rather than
+re-deriving. **`docs/ROADMAP.md` is the single source of truth for status**; the other
+docs hold the *why*.
+
+## Golden rules (these override defaults)
+
+- **Commit straight to `main`. Never create a branch** in this repo.
+- **Repo docs, code comments and commit messages are in English**, even when the chat
+  is in Spanish.
+- End every commit message with:
+  `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>`
+- **Verify, don't assume.** "It compiles" is not evidence. Check what the user would
+  actually see (simulator screenshot, on-device behavior). Never write "the framework
+  can't do X" into a doc without measuring it.
+- **Mock up any new screen before building it**, and **validate every UI change in the
+  simulator** (screenshot, compare to the mockup). See `docs/UI-DESIGN.md`
+  (**1 dp = 2 px**, so 48 dp = 96 px) and `docs/APP-PATTERN.md` (read before writing any
+  app — fonts and i18n bite).
+- **Probes must not block the LVGL task, and must be removed in the same session.** See
+  the serial trap below — even a read-only monitor can freeze the UI.
+- Don't touch another session's in-flight files. Stage only what you changed; check
+  `git status` before committing (submodule pointer changes under `libraries/*` are
+  usually not yours).
+
+## Build & flash
+
+`build.sh` is **broken** — do not use it. Use the Node build driver, which clean-builds
+(removes `build_*/` and the `sdkconfig`, regenerating from `sdkconfig.defaults*`), so
+config changes in `sdkconfig.defaults` take effect:
+
+```bash
+npm run build          # all four images -> dist/
+npm run build:v1       # t_display_p4  (base: keyboard + NFC expansion)
+npm run build:v2       # t_display_p4_v2
+npm run build:air      # t_display_p4_air (no expansion)
+npm run build:c6       # coproc, ESP32-C6
+npm run build:c5       # coproc, ESP32-C5
+```
+
+For a fast **incremental** P4 build or a one-off `flash`/`monitor`, drive `idf.py`
+directly. It needs the **eim** activation script (not `export.sh`, which fails on this
+non-default install), sourced in the **same** `bash -c` that runs `idf.py`:
+
+```bash
+bash -c 'source ~/.espressif/tools/activate_idf_v5.5.4.sh >/dev/null 2>&1; \
+  idf.py -B build_t_display_p4 -D SDKCONFIG=sdkconfig.t_display_p4 \
+  -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.t_display_p4" build'
+```
+
+- **Per-variant flags are mandatory** (`-B build_<target>`, `-D SDKCONFIG=…`,
+  `-D SDKCONFIG_DEFAULTS=…`). Never build with bare `idf.py build`.
+- **Flash the P4** yourself over its port (usually `/dev/cu.usbmodem*`):
+  `idf.py -B build_t_display_p4 -p <port> flash`.
+- **The C6 flashes itself.** The P4 carries the co-processor image and pushes it over
+  the link when the SHA differs (`main/coproc_sync.c`). Never ask the user to tap a
+  button or hold BOOT.
+- The user-facing web flasher is `npm run flasher` (`docs/WEB-FLASHER.md`).
+
+## Simulator & host tests
+
+The **simulator** builds the whole UI against SDL on the host — use it for every UI
+change (`docs/SIMULATOR.md`):
+
+```bash
+./sim/run.sh                       # build + run
+./sim/build/aether_sim --smoke     # portrait+landscape regression sweep
+./sim/build/aether_sim --shot <screen> /tmp/x.bmp   # screenshot a screen
+```
+
+Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run.sh`.
+`lv_conf.h` for host builds is generated from `sdkconfig`, not hand-written.
+
+## Architecture (brief — see `docs/ARCHITECTURE.md`)
+
+- **P4 = the app processor.** `main/` boots the board and the OS shell (`os_ui` +
+  `os_core`); apps are components (`app_*`) gated by capabilities. The **RFAL C stack**
+  and the app layer are single-owner state machines — one task drives NFC, one the UI.
+- **C6/C5 = the co-processor.** `coproc/firmware/` is ONE tree built for either chip. It
+  does BLE observing, Wi-Fi capture/Remote ID, OTA receive, boot-mode negotiation. Its
+  only console is the link back to the P4.
+- **One antenna, five radio modes** (`docs/PHASE5-ANALYSIS.md`, memory *radio-modes*):
+  the ears take turns; only the Wi-Fi station is exclusive.
+
+## Repo layout
+
+- `components/app_*` — the apps. `components/os_*` — the shell/services the apps sit on
+  (`os_ui`, `os_core`, `os_input`, `os_i18n`, `os_store`, `os_notify`, …).
+  `components/svc_*` — background services (`svc_mesh`, `svc_scan`, `svc_gnss`, …).
+- `components/board` — board HAL (display, touch, NFC, power). `BOARD_IS_BASE` is
+  **file-local to `board.cpp`**; other files must re-derive it from the Kconfig target.
+- `components/flipper_nfc` + `libraries/flipper-nfc` — the ported Flipper NFC stack
+  (see NFC below).
+- `coproc/` — co-processor firmware. `sim/` — host simulator. `tools/buildsys/` — the
+  Node build driver. `docs/` — design docs. `main/` — P4 app entry + `coproc_sync`.
+
+## Landmines (each of these has cost real debugging time)
+
+- **ESP-IDF `xTaskCreate` takes stack in BYTES**, not words (unlike vanilla FreeRTOS).
+  Dividing by `sizeof(StackType_t)` starves the task and it overflows.
+- **FAT rejects `:` in filenames.** Only surfaces on hardware, never in the simulator's
+  host FS. Name files with bare hex, not colon-separated.
+- **Big static buffers must go in PSRAM.** Tag `.bss` arrays with `EXT_RAM_BSS_ATTR`
+  (`esp_attr.h`); a few tens of KB of internal `.bss` starves the boot DMA-pool
+  reservation and the board crash-loops on "Could not reserve internal/DMA pool".
+- **GCC 14 makes an implicit function declaration a hard error even under `-w`.** A
+  vendored/ported file that uses an undeclared symbol fails the build; give it the
+  declaration (shim header, or `-include`).
+- **Serial console: use a pty at 115200, never pyserial.** pyserial asserts DTR/RTS on
+  open, which is the board's auto-reset — captures come back empty because the board is
+  held in reset. AND the P4 console is **USB-serial-JTAG**: when a host attaches it
+  switches to blocking writes, so an `ESP_LOG` on the LVGL task **freezes the UI** once
+  the TX FIFO fills. **Do not capture serial while the UI is the thing being tested** —
+  read the on-screen result instead. (memory: *aether-probes-break-the-device*.)
+- **Camera frames** go through the P4's 2D (PPA) engine at the display's *applied*
+  rotation angle (memory: *aether-ppa-2d-and-rotation*).
+
+## NFC (ST25R3916 on the keyboard expansion)
+
+- Base-board only; `app_nfc` is `needs_keyboard` (hidden without the accessory). The
+  chip is driven from a **dedicated task calling the RFAL worker every 1 ms** (LILYGO's
+  own cadence); ticking it from the LVGL timer kills B/F/V anticollision.
+- **Read/write/emulate run on a vendored port of Flipper Zero's NFC stack** (same chip,
+  both GPL-3): `libraries/flipper-nfc/` is **verbatim** (sync = re-run
+  `tools/vendor-flipper-nfc.sh`, which also re-applies `tools/flipper-nfc-patches/`).
+  `components/flipper_nfc/` is the ESP-IDF seam (Furi shim, HAL rewrite, board runners).
+  RFAL still does discovery; `board_nfc` hands the chip between them. See
+  `docs/FLIPPER-NFC-PORT.md`. MIFARE Classic *emulation* is the one gap (needs
+  `digital_signal` custom-parity TX, not ported) — a Classic emulates UID-only.
+
+## Docs index
+
+`ARCHITECTURE.md` (system + build), `ROADMAP.md` (**status, authoritative**),
+`APP-PATTERN.md` (write an app), `UI-DESIGN.md` (design system), `SIMULATOR.md`,
+`BOARD-BRINGUP.md`, `FLIPPER-NFC-PORT.md`, `PHASE5-ANALYSIS.md` /
+`PHASE5-REMOTEID.md` / `PHASE5-WIFI-JOIN.md` (radios), `PHASE6-MESHTASTIC.md`,
+`WEB-FLASHER.md`.
