@@ -64,6 +64,7 @@ extern "C" {
 }
 
 #include "flipper_nfc_mfc.h"
+#include "flipper_nfc_emu.h"
 
 using Driver = lilygo_device_driver::TDisplayP4Driver;
 
@@ -443,87 +444,55 @@ extern "C" board_nfc_wr_state_t board_nfc_write_status(int *pct)
     return s_wr_state;
 }
 
-/* --- emulation (NFC-A card emulation) ------------------------------------- */
+/* --- emulation (Flipper NFC-A listener) ----------------------------------- *
+ *
+ * The device answers a reader as a card, on Flipper's ported listener stack
+ * (components/flipper_nfc, flipper_emu_run). MIFARE Ultralight / NTAG is
+ * emulated in full -- its saved memory answers READ / FAST_READ / GET_VERSION;
+ * every other NFC-A card falls back to UID-only (hardware anticollision alone),
+ * which is all a reader that checks the UID needs. A MIFARE Classic cannot have
+ * its data emulated here -- the Crypto1 responses need custom-parity TX
+ * (digital_signal / DMA bit-banging), which is not ported -- so it too is
+ * UID-only. The chip handoff is the same as the read (mfc_task). */
 
 static uint8_t  s_emu_uid[10];
 static uint8_t  s_emu_uid_len;
 static uint16_t s_emu_atqa;
 static uint8_t  s_emu_sak;
+static uint8_t  s_emu_mode;              /* flipper_emu_mode_t */
 static uint8_t  s_emu_data[DUMP_MAX];
 static size_t   s_emu_len;
+static volatile uint8_t s_emu_active;    /* set by the Flipper worker thread */
 static volatile board_nfc_emu_state_t s_emu_state;
-
-/* A Type-2 READ (0x30 blk) wants 16 bytes -- four pages from `blk`, wrapping at
- * the end of memory as the spec says. Serve them from the saved dump. */
-static void t2t_read_response(uint8_t blk, uint8_t out[16])
-{
-    const size_t pages = s_emu_len / 4;
-    for (int i = 0; i < 16; i++) {
-        const size_t page = (pages ? ((blk + i / 4) % pages) : 0);
-        const size_t off = page * 4 + (i % 4);
-        out[i] = off < s_emu_len ? s_emu_data[off] : 0;
-    }
-}
 
 static void emu_task(void *arg)
 {
     (void)arg;
     auto &d = Driver::GetInstance();
-    auto *chip = d.chip().st25r3916.get();
 
-    rfalLmConfPA confA = {};
-    confA.nfcidLen = (s_emu_uid_len >= 10) ? RFAL_LM_NFCID_LEN_10
-                   : (s_emu_uid_len >= 7)  ? RFAL_LM_NFCID_LEN_07
-                                           : RFAL_LM_NFCID_LEN_04;
-    memcpy(confA.nfcid, s_emu_uid, s_emu_uid_len);
-    confA.SENS_RES[0] = (uint8_t)(s_emu_atqa & 0xFF);
-    confA.SENS_RES[1] = (uint8_t)(s_emu_atqa >> 8);
-    confA.SEL_RES = s_emu_sak;
-
-    static uint8_t rxBuf[64];
-    uint16_t rxLen = 0;
-    if (rfalListenStart(RFAL_LM_MASK_NFCA, &confA, NULL, NULL,
-                        rxBuf, sizeof rxBuf, &rxLen) != RFAL_ERR_NONE) {
-        s_emu_state = BOARD_NFC_EMU_ERROR;
-        s_task = NULL;
-        vTaskDelete(NULL);
-        return;
-    }
     s_emu_state = BOARD_NFC_EMU_WAIT;
 
-    while (!s_stop) {
-        rfalWorker();
-        bool dataFlag = false;
-        rfalBitRate br;
-        const rfalLmState st = rfalListenGetState(&dataFlag, &br);
+    flipper_emu_request_t req = {};
+    req.mode = (flipper_emu_mode_t)s_emu_mode;
+    memcpy(req.uid, s_emu_uid, s_emu_uid_len);
+    req.uid_len = s_emu_uid_len;
+    req.atqa[0] = (uint8_t)(s_emu_atqa & 0xFF);
+    req.atqa[1] = (uint8_t)(s_emu_atqa >> 8);
+    req.sak     = s_emu_sak;
+    req.dump    = s_emu_len ? s_emu_data : nullptr;
+    req.dump_len = s_emu_len;
+    req.active  = &s_emu_active;
+    req.stop    = &s_stop;
 
-        if (st == RFAL_LM_STATE_ACTIVE_A || st == RFAL_LM_STATE_ACTIVE_Ax)
-            s_emu_state = BOARD_NFC_EMU_ACTIVE;
-        else if (st == RFAL_LM_STATE_IDLE || st == RFAL_LM_STATE_READY_A)
-            s_emu_state = BOARD_NFC_EMU_WAIT;
+    if (flipper_emu_run(&req) != FLIPPER_EMU_DONE)
+        s_emu_state = BOARD_NFC_EMU_ERROR;
 
-        if (dataFlag) {
-            const uint16_t bytes = (uint16_t)((rxLen + 7) / 8);   /* rxLen is bits */
-            if (bytes >= 1 && rxBuf[0] == 0x30 && bytes >= 2) {   /* T2T READ */
-                uint8_t resp[16];
-                t2t_read_response(rxBuf[1], resp);
-                rfalTransceiveBlockingTx(resp, sizeof resp, rxBuf, sizeof rxBuf,
-                                         &rxLen, RFAL_TXRX_FLAGS_DEFAULT,
-                                         rfalConvMsTo1fc(20));
-            } else if (bytes >= 1 && (rxBuf[0] == 0x50 || rxBuf[0] == 0x52)) {
-                rfalListenSetState(RFAL_LM_STATE_SLEEP_A);      /* HALT / WUPA */
-            } else {
-                /* Anything we do not implement (WRITE, sector auth): let the
-                 * frame go unanswered rather than sending a wrong reply. */
-                rfalListenSetState(st);
-            }
-        }
-        vTaskDelay(pdMS_TO_TICKS(1));
-    }
-
-    rfalListenStop();
+    /* Restore RFAL: Deinit rebuilds its SPI device, Init re-applies the chip
+     * config and re-installs the GPIO26 ISR (Flipper removed its own on the way
+     * out). Same as mfc_task. */
+    d.DeinitSt25r3916();
+    d.InitSt25r3916();
     d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
-    (void)chip;
     s_task = NULL;
     vTaskDelete(NULL);
 }
@@ -532,7 +501,7 @@ extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
                                         const uint8_t *data, size_t len)
 {
     if (!nfc_chip_ready() || tag == NULL) return false;
-    if (tag->kind != BOARD_NFC_A) return false;
+    if (tag->kind != BOARD_NFC_A) return false;   /* listener is NFC-A only */
     if (s_task != NULL) return false;
 
     s_emu_uid_len = tag->uid_len > sizeof s_emu_uid ? (uint8_t)sizeof s_emu_uid
@@ -540,8 +509,13 @@ extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
     memcpy(s_emu_uid, tag->uid, s_emu_uid_len);
     s_emu_atqa = tag->atqa;
     s_emu_sak = tag->sak;
-    s_emu_len = (data && len) ? (len < sizeof s_emu_data ? len : sizeof s_emu_data) : 0;
+
+    const bool ul = (tag->type == BOARD_NFC_T_ULTRALIGHT) && data && len;
+    s_emu_mode = ul ? FLIPPER_EMU_MODE_ULTRALIGHT : FLIPPER_EMU_MODE_UID;
+    s_emu_len = ul ? (len < sizeof s_emu_data ? len : sizeof s_emu_data) : 0;
     if (s_emu_len) memcpy(s_emu_data, data, s_emu_len);
+
+    s_emu_active = 0;
     s_emu_state = BOARD_NFC_EMU_WAIT;
     s_stop = false;
 
@@ -549,7 +523,9 @@ extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
     if (!d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kActive))
         ESP_LOGW(TAG, "the NFC chip was already awake");
 
-    if (xTaskCreate(emu_task, "board_nfc_emu", 4096, NULL, 5, &s_task) != pdPASS) {
+    /* 8 KB like the other Flipper handoffs (mfc_task): the listener runs on its
+     * own worker thread, but this task drives the bring-up and teardown. */
+    if (xTaskCreate(emu_task, "board_nfc_emu", 8192, NULL, 5, &s_task) != pdPASS) {
         s_task = NULL;
         s_emu_state = BOARD_NFC_EMU_ERROR;
         d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
@@ -560,7 +536,9 @@ extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
 
 extern "C" board_nfc_emu_state_t board_nfc_emulate_status(void)
 {
-    return s_emu_state;
+    if (s_emu_state == BOARD_NFC_EMU_ERROR) return BOARD_NFC_EMU_ERROR;
+    if (s_task == NULL) return s_emu_state;               /* not running */
+    return s_emu_active ? BOARD_NFC_EMU_ACTIVE : BOARD_NFC_EMU_WAIT;
 }
 
 extern "C" bool board_nfc_read_start(void)

@@ -145,6 +145,26 @@ bool flipper_format_write_uint32(
     return false;
 }
 
+bool flipper_format_read_uint(FlipperFormat* ff, const char* key, uint32_t* data, uint16_t size) {
+    UNUSED(ff);
+    UNUSED(key);
+    UNUSED(data);
+    UNUSED(size);
+    return false;
+}
+
+bool flipper_format_write_uint(
+    FlipperFormat* ff,
+    const char* key,
+    const uint32_t* data,
+    uint16_t size) {
+    UNUSED(ff);
+    UNUSED(key);
+    UNUSED(data);
+    UNUSED(size);
+    return false;
+}
+
 bool flipper_format_read_string(FlipperFormat* ff, const char* key, FuriString* data) {
     UNUSED(ff);
     UNUSED(key);

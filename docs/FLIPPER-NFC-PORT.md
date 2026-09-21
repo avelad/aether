@@ -67,8 +67,14 @@ shim has three parts, in dependency order:
 5. 🟡 Write (MIFARE Classic **restore done + verified**: `flipper_mfc_write` writes
    the saved dump's data blocks back with the dump's keys, trailers/block-0
    untouched — 47/47 on a 1K), and the other protocols (Ultralight, DESFire,
-   NFC-V, …) still to wire in. Card **emulation** stays on the RFAL listener
-   (digital_signal not ported — see the caveat).
+   NFC-V, …) still to wire in for read/write.
+6. 🟡 **Emulation on Flipper's listener** (`flipper_nfc_emu.c`), replacing the RFAL
+   `rfalListen` path. NFC-A UID emulation (any card — the ST25R3916 answers
+   anticollision in hardware) and full MIFARE Ultralight / NTAG emulation (the
+   saved pages answer READ / FAST_READ / GET_VERSION). Uses the listener mode
+   already in the ported HAL — standard-parity FIFO TX, **no `digital_signal`**.
+   MIFARE Classic emulation is the one thing still out (its Crypto1 responses need
+   custom-parity TX; see the caveat). *Built + flashed; awaiting a reader/phone.*
 
 ## The chip handoff (layer 4) — the subtlety that bit
 
@@ -121,9 +127,41 @@ GPIO26 ISR for the oscillator/VDD measure, so a clean init already proves the
 bridge, the ISR and the `esp_timer` timers. Watch the `flipper_mfc` /
 `FuriHalNfc` logs on the serial console (pty, not pyserial).
 
-## Caveat: emulation
+## Emulation (the listener) — layer 4
 
-Card **emulation** (listener) rides `lib/digital_signal` — STM32 DMA + hardware
-timers for bit-exact output. That does not port to the P4 as-is; emulation needs
-its own solution later, or stays on the RFAL `rfalListen` path we already have.
-Reading and writing do not depend on it.
+`flipper_nfc_emu.c` answers a reader as a card, on Flipper's ported **listener**
+stack. It drives the protocol listeners directly, WITHOUT the generic
+`nfc_listener.c` front-end: that pulls in `nfc_device.c` (the all-protocols data
+model plus `flipper_format` load/save), which the port does not carry. So we
+build the same 1–2 element listener chain by hand — the way
+`nfc_listener_list_alloc()` does — holding the emulated data ourselves:
+
+- **UID mode** — `Nfc → iso14443_3a` only. The ST25R3916 answers ISO14443-3A
+  anticollision (ATQA/SAK/UID) in **hardware target mode**; nothing else is
+  served. Enough for access control that only checks the UID — any NFC-A card,
+  including a MIFARE Classic.
+- **Ultralight mode** — `Nfc → iso14443_3a → mf_ultralight`. The child listener
+  serves READ / FAST_READ / GET_VERSION / … from the saved pages, so a phone
+  reads the stored memory back. The dump → `MfUltralightData` mapping (type and
+  GET_VERSION guessed from the page count) is in `emu_build_ultralight()`.
+
+Our `nfc_start` callback wraps each raw Nfc event as a generic event addressed to
+the chain head, exactly like `nfc_listener_start_callback()`.
+
+The chip handoff is the read's (see above): `board_nfc`'s emu task leaves RFAL's
+live SPI device in place, lets `furi_hal_nfc_init` take GPIO26's ISR, runs the
+listener, then `Deinit`+`Init` restores RFAL. `flipper_emu_run` blocks the board
+task until `stop`; the listener itself runs on Flipper's worker thread.
+
+**Why no `digital_signal`.** The listener's TX uses the ST25R3916 FIFO with the
+chip computing CRC and parity — the HAL's `furi_hal_nfc_iso4443a_listener_tx`,
+standard parity. `lib/digital_signal` (STM32 DMA bit-banging) is only needed for
+**custom-parity** TX, and the sole caller is MIFARE **Classic** emulation, whose
+Crypto1 responses carry deliberately wrong parity. That one stays stubbed
+(`furi_hal_nfc_iso14443a_listener_tx_custom_parity`), so a Classic is emulated
+UID-only. NFC-A UID and Ultralight/NTAG do not touch it.
+
+**mbedtls DES.** MIFARE Ultralight-C AUTHENTICATE answers a 3DES challenge, so
+`mf_ultralight` pulls `mbedtls_des3_*`. Enabled with `CONFIG_MBEDTLS_DES_C` in
+`sdkconfig.defaults`; `shim/mbedtls/include/mbedtls/des.h` redirects Flipper's
+in-tree include to ESP-IDF's mbedtls. Nothing else in the port needs DES.

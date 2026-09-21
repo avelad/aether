@@ -45,6 +45,19 @@ void furi_string_reset(FuriString* s) {
     s->len = 0;
 }
 
+void furi_string_push_back(FuriString* s, char c) {
+    furi_string_reserve(s, s->len + 2);
+    s->buf[s->len] = c;
+    s->buf[s->len + 1] = '\0';
+    s->len++;
+}
+
+void furi_string_left(FuriString* s, size_t position) {
+    if(position >= s->len) return;
+    s->buf[position] = '\0';
+    s->len = position;
+}
+
 static void furi_string_vprintf(FuriString* s, size_t at, const char* fmt, va_list ap) {
     /* Format into the buffer starting at offset `at` (append when at == len). */
     va_list ap2;

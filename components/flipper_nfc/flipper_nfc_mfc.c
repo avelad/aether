@@ -86,8 +86,9 @@ extern FuriHalNfcEventInternal* furi_hal_nfc_event;
  * the chip in low power with the ISR/timers already torn down and the mutex
  * released-but-allocated; free the mutex and event object and null them so a
  * subsequent furi_hal_nfc_init passes its `mutex == NULL` check. Port addition;
- * upstream Flipper inits the HAL once at boot and never tears it down. */
-static void mfc_flipper_hal_deinit(void) {
+ * upstream Flipper inits the HAL once at boot and never tears it down. Shared
+ * with flipper_nfc_emu.c via flipper_nfc_port.h. */
+void flipper_nfc_hal_deinit(void) {
     furi_hal_nfc_deinit_gpio_isr(); /* defensive: normally already off */
     if(furi_hal_nfc_event != NULL) {
         free(furi_hal_nfc_event);
@@ -237,7 +238,7 @@ flipper_mfc_result_t flipper_mfc_read(const flipper_mfc_request_t* req) {
     FuriHalNfcError he = furi_hal_nfc_init();
     if(he != FuriHalNfcErrorNone) {
         ESP_LOGE(TAG, "furi_hal_nfc_init failed: %d", (int)he);
-        mfc_flipper_hal_deinit();
+        flipper_nfc_hal_deinit();
         return FLIPPER_MFC_ERROR;
     }
 
@@ -256,7 +257,7 @@ flipper_mfc_result_t flipper_mfc_read(const flipper_mfc_request_t* req) {
     if(me != MfClassicErrorNone) {
         ESP_LOGW(TAG, "detect_type: %d (no card, or not a Classic)", (int)me);
         nfc_free(nfc);
-        mfc_flipper_hal_deinit();
+        flipper_nfc_hal_deinit();
         return mfc_stopped(req) ? FLIPPER_MFC_ERROR : FLIPPER_MFC_NOCARD;
     }
     ESP_LOGI(
@@ -299,7 +300,7 @@ flipper_mfc_result_t flipper_mfc_read(const flipper_mfc_request_t* req) {
     nfc_poller_free(poller);
     mf_classic_free(ctx.data);
     nfc_free(nfc);
-    mfc_flipper_hal_deinit();
+    flipper_nfc_hal_deinit();
 
     if(mfc_stopped(req)) return FLIPPER_MFC_ERROR;
     return FLIPPER_MFC_DONE;
@@ -313,7 +314,7 @@ flipper_mfc_write_result_t flipper_mfc_write(const flipper_mfc_write_request_t* 
     FuriHalNfcError he = furi_hal_nfc_init();
     if(he != FuriHalNfcErrorNone) {
         ESP_LOGE(TAG, "write: furi_hal_nfc_init failed: %d", (int)he);
-        mfc_flipper_hal_deinit();
+        flipper_nfc_hal_deinit();
         return FLIPPER_MFC_W_ERROR;
     }
 
@@ -329,7 +330,7 @@ flipper_mfc_write_result_t flipper_mfc_write(const flipper_mfc_write_request_t* 
     }
     if(me != MfClassicErrorNone) {
         nfc_free(nfc);
-        mfc_flipper_hal_deinit();
+        flipper_nfc_hal_deinit();
         return mfc_write_stopped(req) ? FLIPPER_MFC_W_ERROR : FLIPPER_MFC_W_NOCARD;
     }
 
@@ -377,7 +378,7 @@ flipper_mfc_write_result_t flipper_mfc_write(const flipper_mfc_write_request_t* 
     ESP_LOGI(TAG, "write: %u/%u data blocks written", written, done);
 
     nfc_free(nfc);
-    mfc_flipper_hal_deinit();
+    flipper_nfc_hal_deinit();
 
     if(mfc_write_stopped(req)) return FLIPPER_MFC_W_ERROR;
     return written > 0 ? FLIPPER_MFC_W_DONE : FLIPPER_MFC_W_ERROR;

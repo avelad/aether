@@ -6,7 +6,8 @@
 # Built up layer by layer:
 #   Layer 1  st25r3916 register driver over the SPI bridge
 #   Layer 2  furi_hal_nfc transceive engine (hal/*.c)
-#   Layer 3  lib/nfc pollers -- ISO14443-3A + MIFARE Classic, read path
+#   Layer 3  lib/nfc pollers   -- ISO14443-3A + MIFARE Classic, read/write path
+#   Layer 3  lib/nfc listeners -- ISO14443-3A + MIFARE Ultralight/NTAG, emulate path
 set(FLIPPER_NFC "${CMAKE_CURRENT_LIST_DIR}/../../libraries/flipper-nfc/lib")
 
 # Vendored upstream sources compiled as-is (see the -w block below).
@@ -26,6 +27,15 @@ set(FLIPPER_NFC_VENDORED_SRCS
     "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_poller.c"
     "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_poller_i.c"
     "${FLIPPER_NFC}/nfc/protocols/mf_classic/mf_classic_poller_sync.c"
+    # listeners (emulate): ISO14443-3A + MIFARE Ultralight/NTAG. The generic
+    # NfcListener front-end (nfc_listener.c) is bypassed -- it needs nfc_device.c
+    # (all-protocols model + flipper_format load/save) which we do not carry;
+    # flipper_nfc_emu.c builds the listener chain by hand. See that file.
+    "${FLIPPER_NFC}/nfc/protocols/iso14443_3a/iso14443_3a_listener.c"
+    "${FLIPPER_NFC}/nfc/protocols/iso14443_3a/iso14443_3a_listener_i.c"
+    "${FLIPPER_NFC}/nfc/protocols/mf_ultralight/mf_ultralight.c"
+    "${FLIPPER_NFC}/nfc/protocols/mf_ultralight/mf_ultralight_listener.c"
+    "${FLIPPER_NFC}/nfc/protocols/mf_ultralight/mf_ultralight_listener_i.c"
     # helpers + toolbox
     "${FLIPPER_NFC}/nfc/helpers/crypto1.c"
     "${FLIPPER_NFC}/nfc/helpers/iso14443_crc.c"
@@ -42,6 +52,7 @@ idf_component_register(
          "flipper_furi_stubs.c"
          "flipper_nfc_poller_defs.c"
          "flipper_nfc_mfc.c"
+         "flipper_nfc_emu.c"
          "hal/flipper_hal_nfc.c"
          "hal/flipper_hal_nfc_event.c"
          "hal/flipper_hal_nfc_iso14443a.c"
@@ -64,8 +75,11 @@ idf_component_register(
     # Flipper's ~2000-key MIFARE Classic dictionary, embedded in flash and
     # streamed to the poller (flipper_nfc_mfc.c). Vendored by the vendor script.
     EMBED_TXTFILES "../../libraries/flipper-nfc/assets/mf_classic_dict.nfc"
+    # mbedtls: the MIFARE Ultralight-C AUTHENTICATE path uses 3DES
+    # (mbedtls_des3_*), gated by CONFIG_MBEDTLS_DES_C (set in sdkconfig.defaults).
+    # shim/mbedtls/include/mbedtls/des.h redirects Flipper's in-tree include.
     REQUIRES lilygo_device_driver cpp_bus_driver esp_driver_gpio
-             esp_hw_support esp_rom esp_timer
+             esp_hw_support esp_rom esp_timer mbedtls
 )
 
 # The vendored upstream C, and the hal/*.c engine files (Flipper's furi_hal_nfc
@@ -78,4 +92,24 @@ set_source_files_properties(
     "hal/flipper_hal_nfc_event.c"
     "hal/flipper_hal_nfc_iso14443a.c"
     PROPERTIES COMPILE_OPTIONS "-w"
+    DIRECTORY "${CMAKE_CURRENT_LIST_DIR}")
+
+# iso14443_3a_listener_i.c is the one vendored NFC source that never includes
+# <furi.h> itself (upstream Flipper force-includes it project-wide). GCC 14 turns
+# the resulting implicit furi_assert / FURI_LOG_W declarations into hard errors
+# even under -w, so force the shim's furi.h in for this file.
+set_source_files_properties(
+    "${FLIPPER_NFC}/nfc/protocols/iso14443_3a/iso14443_3a_listener_i.c"
+    PROPERTIES COMPILE_OPTIONS "-w;-include;${CMAKE_CURRENT_LIST_DIR}/shim/furi.h"
+    DIRECTORY "${CMAKE_CURRENT_LIST_DIR}")
+
+# flipper_hal_spi.cpp is the one TU that meets both st25r3916 worlds: it pulls in
+# the cpp_bus_driver (RFAL's <st25r3916_com.h>), while this component's own
+# include path carries Flipper's <drivers/st25r3916_reg.h>. Both describe the
+# same chip's registers to the same values, but the preprocessor still warns on
+# every redefinition -- which -Werror turns fatal. Silence the PREPROCESSOR only
+# (-Wp,-w), so real compiler warnings in our bridge still surface.
+set_source_files_properties(
+    "flipper_hal_spi.cpp"
+    PROPERTIES COMPILE_OPTIONS "-Wp,-w"
     DIRECTORY "${CMAKE_CURRENT_LIST_DIR}")

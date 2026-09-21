@@ -108,6 +108,11 @@ CONFIG_LV_USE_CLIB_MALLOC=y
 # esp_http_client can only talk plain HTTP.
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 
+# DES/3DES for the ported Flipper NFC stack: MIFARE Ultralight-C emulation answers
+# the AUTHENTICATE challenge with 3DES (components/flipper_nfc, mf_ultralight
+# listener). Off by default in ESP-IDF; the rest of the port needs no DES.
+CONFIG_MBEDTLS_DES_C=y
+
 # TLS ALLOCATES FROM PSRAM, NOT FROM THE INTERNAL HEAP.
 #
 # The default is CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC, and with

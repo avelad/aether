@@ -20,6 +20,12 @@ FuriString* furi_string_alloc(void);
 void furi_string_free(FuriString* s);
 void furi_string_reset(FuriString* s);
 
+/* Append one character. */
+void furi_string_push_back(FuriString* s, char c);
+/* Keep only the leftmost `position` characters (truncate); no-op if already
+ * shorter. Upstream mlib semantics. */
+void furi_string_left(FuriString* s, size_t position);
+
 void furi_string_printf(FuriString* s, const char* fmt, ...);
 void furi_string_cat_printf(FuriString* s, const char* fmt, ...);
 

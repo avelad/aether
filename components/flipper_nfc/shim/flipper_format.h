@@ -40,6 +40,18 @@ bool flipper_format_write_uint32(
     const uint32_t* data,
     uint16_t data_size);
 
+/* mf_ultralight's load/save use the width-agnostic uint variants. */
+bool flipper_format_read_uint(
+    FlipperFormat* flipper_format,
+    const char* key,
+    uint32_t* data,
+    uint16_t data_size);
+bool flipper_format_write_uint(
+    FlipperFormat* flipper_format,
+    const char* key,
+    const uint32_t* data,
+    uint16_t data_size);
+
 bool flipper_format_read_string(FlipperFormat* flipper_format, const char* key, FuriString* data);
 bool flipper_format_write_string(FlipperFormat* flipper_format, const char* key, FuriString* data);
 bool flipper_format_write_string_cstr(
