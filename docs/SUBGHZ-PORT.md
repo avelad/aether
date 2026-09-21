@@ -163,6 +163,22 @@ can parse, with the pulse list in the `.sub` RAW convention.
 
 ## Verified so far
 
+**On hardware (2026-09-21): the board boots and the CC1101 answers.** The boot
+log reads `Get cc1101 chip id success (id: 0X14)` — 0x14 is the version every
+CC1101 reports, and it is LILYGO's driver reading it at init, over the same bus
+our shim uses. Nothing above that line has run yet: the app has to be opened for
+Flipper's driver, the RMT capture and the decoders to see anything.
+
+**The first flash crash-looped**, and the cause is worth keeping: linking the
+RMT driver costs ~4 KB of internal `.text`, and the tree had ~7 KB of headroom
+before the boot-time reservation of `CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL`
+(64 KB) fails — which it did, in `main_task`, before a single app log line. The
+app's own buffers went to PSRAM (`EXT_RAM_BSS_ATTR`, ~14 KB) and two other apps'
+cold tables followed through `main/aether_extram.lf`; the 64 KB reserve was left
+alone, because `sdkconfig.defaults` records it as a measured figure that SDIO's
+DMA and the crypto accelerators depend on. DIRAM free: 87,168 → 79,724 → 135,484.
+
+
 - Firmware builds and links with all 23 protocols and the vendored CC1101
   driver; **0x462b70 bytes, 12 % of the app partition free**.
 - Simulator: `--smoke` opens the app in both orientations and pokes every
