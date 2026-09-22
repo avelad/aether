@@ -131,7 +131,8 @@ struct sim_sem {
     pthread_mutex_t m;
     pthread_cond_t  c;
     bool            is_mutex;
-    int             count;      /* binary semaphore only */
+    int             count;      /* counting semaphore only */
+    int             max;        /* ... and its ceiling; a binary one is max 1 */
 };
 
 static SemaphoreHandle_t make_mutex(bool recursive)
@@ -159,6 +160,16 @@ SemaphoreHandle_t xSemaphoreCreateBinary(void)
     pthread_cond_init(&s->c, NULL);
     s->is_mutex = false;
     s->count = 0;         /* binary semaphores start empty, as on FreeRTOS */
+    s->max = 1;
+    return s;
+}
+
+SemaphoreHandle_t xSemaphoreCreateCounting(uint32_t max, uint32_t initial)
+{
+    struct sim_sem *s = xSemaphoreCreateBinary();
+    if (!s) return NULL;
+    s->max = (int)max;
+    s->count = (int)initial;
     return s;
 }
 
@@ -181,7 +192,7 @@ int xSemaphoreTake(SemaphoreHandle_t s, TickType_t wait)
             if (pthread_cond_timedwait(&s->c, &s->m, &ts) == ETIMEDOUT) { ok = pdFALSE; break; }
         }
     }
-    if (ok == pdTRUE) s->count = 0;
+    if (ok == pdTRUE) s->count--;
     pthread_mutex_unlock(&s->m);
     return ok;
 }
@@ -191,7 +202,7 @@ int xSemaphoreGive(SemaphoreHandle_t s)
     if (!s) return pdFALSE;
     if (s->is_mutex) return pthread_mutex_unlock(&s->m) == 0 ? pdTRUE : pdFALSE;
     pthread_mutex_lock(&s->m);
-    s->count = 1;
+    if (s->count < s->max) s->count++;
     pthread_cond_signal(&s->c);
     pthread_mutex_unlock(&s->m);
     return pdTRUE;

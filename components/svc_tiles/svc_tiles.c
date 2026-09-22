@@ -1,12 +1,15 @@
 #include "os_storage.h"
 #include "svc_tiles.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 
 #include "board.h"
+#include "esp_attr.h"      /* EXT_RAM_BSS_ATTR: one read buffer per worker */
 #include "esp_crt_bundle.h"
+#include "esp_timer.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -21,21 +24,44 @@
 #define CHUNK      2048
 #define TILE_MAX   (512 * 1024)
 #define POLITE_MS  250        /* between requests: be a good citizen */
+#define IDLE_MS    1000       /* how long a worker waits before re-checking */
 
-typedef struct { int z, x, y; } job_t;
+typedef struct {
+    int  z, x, y;
+    bool sticky;              /* a deliberate prefetch: the view cannot prune it */
+} job_t;
 
 static job_t             s_queue[QUEUE_MAX];
 static int               s_head, s_tail, s_len;
+static job_t             s_active[TILES_WORKERS];   /* in flight right now */
+static bool              s_busy[TILES_WORKERS];
 static SemaphoreHandle_t s_lock;
-static TaskHandle_t      s_task;
+/* One give per queued tile, TILES_WORKERS takers. This replaces a 500 ms poll:
+ * the worker used to sleep in half-second blocks with an empty queue, so the
+ * first tile of a new view waited up to half a second before anybody so much as
+ * looked at it — dead time on the one request the user is actually watching
+ * for. Pruning the queue can leave the count ahead of the queue; a worker that
+ * wakes to find nothing simply waits again, which is why the take has a
+ * timeout and the pop is re-checked under the lock. */
+static SemaphoreHandle_t s_work;
+static TaskHandle_t      s_task[TILES_WORKERS];
 static tiles_stats_t     s_stats;
 static volatile uint32_t s_generation;
+/* Earliest moment the next request may START, shared by every worker so the
+ * politeness interval is a property of the SERVICE and not of a worker. Two
+ * workers each sleeping POLITE_MS would be twice the request rate the constant
+ * promises, which is the opposite of what it is for. */
+static int64_t           s_next_ms;
 
 static bool s_enabled = true;
 static char s_url[TILES_URL_MAX] = TILES_DEFAULT_URL;
 static char s_key[TILES_KEY_MAX];
 static char s_source[TILES_SRC_MAX] = TILES_DEFAULT_SOURCE;
-static uint8_t s_buf[CHUNK];
+/* One per worker: this was a single shared static, which two of them would
+ * have read into at the same time and interleaved into both files. */
+EXT_RAM_BSS_ATTR static uint8_t s_buf[TILES_WORKERS][CHUNK];
+
+static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 
 static void lock(void)   { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
@@ -130,13 +156,56 @@ static bool tile_on_card(int z, int x, int y)
     return stat(p, &st) == 0 && st.st_size > 0;
 }
 
+/* Queued, or already being fetched. The in-flight half matters: the map
+ * re-requests every missing tile on EVERY redraw, and a redraw happens while a
+ * download is in progress, so without this the same tile is queued again behind
+ * the worker that is already fetching it — and with two workers, fetched twice
+ * at once into the same .part file. Caller holds the lock. */
 static bool queued(int z, int x, int y)
 {
     for (int i = 0; i < s_len; i++) {
         const job_t *j = &s_queue[(s_head + i) % QUEUE_MAX];
         if (j->z == z && j->x == x && j->y == y) return true;
     }
+    for (int i = 0; i < TILES_WORKERS; i++) {
+        if (s_busy[i] && s_active[i].z == z && s_active[i].x == x && s_active[i].y == y)
+            return true;
+    }
     return false;
+}
+
+/* Newest first: the caller is the viewport, so the most recent request is the
+ * one on screen. When the queue is full the OLDEST goes, for the same reason —
+ * this used to drop the arriving request instead, which meant a long pan filled
+ * 64 slots with abandoned tiles and then refused everything the map could
+ * actually see. Caller holds the lock. */
+static bool push_front(const job_t *j)
+{
+    bool evicted = false;
+    if (s_len == QUEUE_MAX) {
+        s_tail = (s_tail - 1 + QUEUE_MAX) % QUEUE_MAX;
+        s_len--;
+        evicted = true;
+    }
+    s_head = (s_head - 1 + QUEUE_MAX) % QUEUE_MAX;
+    s_queue[s_head] = *j;
+    s_len++;
+    s_stats.pending = s_len;
+    /* The semaphore counts queued work, and an eviction added and removed one.
+     * Only a net arrival is a new wake-up. */
+    return !evicted;
+}
+
+/* The prefetch end: behind everything the screen wants, and it does not
+ * displace anything to get in. Caller holds the lock. */
+static bool push_back(const job_t *j)
+{
+    if (s_len == QUEUE_MAX) return false;
+    s_queue[s_tail] = *j;
+    s_tail = (s_tail + 1) % QUEUE_MAX;
+    s_len++;
+    s_stats.pending = s_len;
+    return true;
 }
 
 void svc_tiles_request(int z, int x, int y)
@@ -144,14 +213,11 @@ void svc_tiles_request(int z, int x, int y)
     if (!svc_tiles_online()) return;
     if (tile_on_card(z, x, y)) return;
 
+    bool wake = false;
     lock();
-    if (s_len < QUEUE_MAX && !queued(z, x, y)) {
-        s_queue[s_tail] = (job_t){z, x, y};
-        s_tail = (s_tail + 1) % QUEUE_MAX;
-        s_len++;
-        s_stats.pending = s_len;
-    }
+    if (!queued(z, x, y)) wake = push_front(&(job_t){z, x, y, false});
     unlock();
+    if (wake && s_work) xSemaphoreGive(s_work);
 }
 
 int svc_tiles_prefetch(int z, int x0, int y0, int x1, int y1)
@@ -159,17 +225,34 @@ int svc_tiles_prefetch(int z, int x0, int y0, int x1, int y1)
     int n = 0;
     for (int x = x0; x <= x1; x++) {
         for (int y = y0; y <= y1; y++) {
-            int before = s_len;
-            svc_tiles_request(z, x, y);
-            if (s_len != before) n++;
+            if (!svc_tiles_online()) return n;
+            if (tile_on_card(z, x, y)) continue;
+            bool wake = false;
+            lock();
+            if (!queued(z, x, y)) wake = push_back(&(job_t){z, x, y, true});
+            unlock();
+            if (wake) { n++; if (s_work) xSemaphoreGive(s_work); }
         }
     }
     return n;
 }
 
-int svc_tiles_retain_zoom(int z_lo, int z_hi)
+/* Does tile column `x` fall in [x0,x1] once the globe's wrap is allowed for?
+ * The caller's range is unwrapped (it comes straight off the viewport
+ * arithmetic) while the queued job's x has been wrapped into [0, 2^z), so the
+ * two only line up either side of the antimeridian if we say so here. */
+static bool x_in_range(int x, int x0, int x1, int z)
 {
-    if (z_lo > z_hi) return 0;
+    const int n = 1 << z;
+    for (int k = -1; k <= 1; k++) {
+        const int xx = x + k * n;
+        if (xx >= x0 && xx <= x1) return true;
+    }
+    return false;
+}
+
+int svc_tiles_retain_view(int z, int x0, int y0, int x1, int y1)
+{
     lock();
     /* Compacted in place: walk the ring, keep what is wanted, and rewrite the
      * queue from the head. Cheaper and simpler than shuffling on each removal,
@@ -178,7 +261,20 @@ int svc_tiles_retain_zoom(int z_lo, int z_hi)
     int n = 0;
     for (int i = 0; i < s_len; i++) {
         const job_t *j = &s_queue[(s_head + i) % QUEUE_MAX];
-        if (j->z >= z_lo && j->z <= z_hi) keep[n++] = *j;
+        bool wanted = j->sticky;
+        if (!wanted && j->z >= z && j->z <= z + 1) {
+            /* The rectangle is given at z; one level in, every edge doubles and
+             * the far edge gains the half-tile it now covers.
+             *
+             * MULTIPLIED, NOT SHIFTED. The caller's range comes straight off
+             * the viewport arithmetic and is unwrapped, so x0 is -1 across the
+             * antimeridian and y0 is -1 at the top of the world; << on a
+             * negative is undefined behaviour, and the sanitizer says so. */
+            const int scale = 1 << (j->z - z);
+            wanted = j->y >= y0 * scale && j->y <= y1 * scale + scale - 1 &&
+                     x_in_range(j->x, x0 * scale, x1 * scale + scale - 1, j->z);
+        }
+        if (wanted) keep[n++] = *j;
     }
     int dropped = s_len - n;
     for (int i = 0; i < n; i++) s_queue[i] = keep[i];
@@ -220,7 +316,7 @@ static void build_url(const job_t *j, char *out, size_t cap)
     out[o] = '\0';
 }
 
-static bool fetch(const job_t *j)
+static bool fetch(const job_t *j, int w)
 {
     char url[TILES_URL_MAX + TILES_KEY_MAX + 32];
     build_url(j, url, sizeof(url));
@@ -238,6 +334,9 @@ static bool fetch(const job_t *j)
     if (!c) return false;
 
     bool ok = false;
+    /* Counted by the caller, under the lock: two workers incrementing a plain
+     * int is a lost count, and the map shows these numbers. */
+    bool rejected = false;
     char path[320], tmp[336];
     snprintf(path, sizeof(path), "%s/%s/%d/%d/%d.jpg", MAPS_ROOT, s_source, j->z, j->x, j->y);
     snprintf(tmp, sizeof(tmp), "%s.part", path);
@@ -252,16 +351,16 @@ static bool fetch(const job_t *j)
                 int total = 0;
                 bool checked = false, is_jpeg = false;
                 int n;
-                while ((n = esp_http_client_read(c, (char *)s_buf, sizeof(s_buf))) > 0) {
+                while ((n = esp_http_client_read(c, (char *)s_buf[w], sizeof(s_buf[w]))) > 0) {
                     if (!checked) {
                         /* The renderer decodes JPEG in hardware; a PNG here
                          * would be silently undecodable, so reject it loudly
                          * rather than cache a tile that never draws. */
-                        is_jpeg = (n >= 2 && s_buf[0] == 0xFF && s_buf[1] == 0xD8);
+                        is_jpeg = (n >= 2 && s_buf[w][0] == 0xFF && s_buf[w][1] == 0xD8);
                         checked = true;
                         if (!is_jpeg) break;
                     }
-                    if (fwrite(s_buf, 1, (size_t)n, f) != (size_t)n) break;
+                    if (fwrite(s_buf[w], 1, (size_t)n, f) != (size_t)n) break;
                     total += n;
                     if (total > TILE_MAX) break;
                 }
@@ -271,7 +370,7 @@ static bool fetch(const job_t *j)
                     ok = (rename(tmp, path) == 0);   /* publish atomically */
                 } else {
                     remove(tmp);
-                    if (checked && !is_jpeg) s_stats.rejected++;
+                    if (checked && !is_jpeg) rejected = true;
                 }
             }
         } else {
@@ -280,15 +379,28 @@ static bool fetch(const job_t *j)
         esp_http_client_close(c);
     }
     esp_http_client_cleanup(c);
+    if (rejected) {
+        lock();
+        s_stats.rejected++;
+        unlock();
+    }
     return ok;
 }
 
 static void worker(void *arg)
 {
-    (void)arg;
+    const int w = (int)(intptr_t)arg;
     for (;;) {
+        /* Blocks until something is queued, rather than polling. The timeout is
+         * the safety net for a count that pruning left ahead of the queue, and
+         * for coming back online with work already waiting. */
+        xSemaphoreTake(s_work, pdMS_TO_TICKS(IDLE_MS));
+
+        if (!svc_tiles_online()) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+
         job_t j;
         bool have = false;
+        int64_t start_at = 0;
 
         lock();
         if (s_len > 0) {
@@ -296,26 +408,48 @@ static void worker(void *arg)
             s_head = (s_head + 1) % QUEUE_MAX;
             s_len--;
             s_stats.pending = s_len;
+            s_active[w] = j;
+            s_busy[w] = true;
+            s_stats.active++;
             have = true;
+            /* Claim the next slot in the shared politeness schedule BEFORE
+             * letting go of the lock, so two workers stagger by POLITE_MS
+             * instead of both leaving at once. Concurrency here is for
+             * overlapping one tile's round trip with another's transfer; it is
+             * not licence to ask faster. */
+            const int64_t now = now_ms();
+            start_at = s_next_ms > now ? s_next_ms : now;
+            s_next_ms = start_at + POLITE_MS;
         }
         unlock();
 
-        if (!have) { vTaskDelay(pdMS_TO_TICKS(500)); continue; }
-        if (!svc_tiles_online()) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+        if (!have) continue;
 
-        if (fetch(&j)) { s_stats.done++; s_generation++; }
-        else            s_stats.failed++;
+        const int64_t now = now_ms();
+        if (start_at > now) vTaskDelay(pdMS_TO_TICKS(start_at - now));
 
-        vTaskDelay(pdMS_TO_TICKS(POLITE_MS));
+        const bool ok = fetch(&j, w);
+
+        lock();
+        s_busy[w] = false;
+        s_stats.active--;
+        if (ok) s_stats.done++;
+        else    s_stats.failed++;
+        unlock();
+        if (ok) s_generation++;
     }
 }
 
 void svc_tiles_init(void)
 {
-    if (s_task) return;
+    if (s_task[0]) return;
     load();
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
-    xTaskCreatePinnedToCore(worker, "tiles", 6144, NULL, 2, &s_task, 1);
+    if (!s_work) s_work = xSemaphoreCreateCounting(QUEUE_MAX, 0);
+    for (int w = 0; w < TILES_WORKERS; w++) {
+        xTaskCreatePinnedToCore(worker, "tiles", 6144, (void *)(intptr_t)w, 2,
+                                &s_task[w], 1);
+    }
 }
 
 void svc_tiles_stats(tiles_stats_t *out)

@@ -37,6 +37,7 @@
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_power.h"
 #include "svc_gnss.h"
 #include "aether_font.h"
 #include "rid_table.h"
@@ -324,6 +325,35 @@ static void cache_clear(void)
 static double     s_lat = 40.4168, s_lon = -3.7038;   /* until a fix arrives */
 static int        s_zoom = 14;
 static bool       s_followed;                          /* centred on the fix once */
+
+/* THE SCREEN MUST NOT TIME OUT WHILE THE MAP IS DOING SOMETHING.
+ *
+ * os_power.h names map navigation as the example of an app that has to stay
+ * lit, and Maps was the one app that never took the lock. Two states earn it,
+ * and they are the two where the screen changes WITHOUT anybody touching the
+ * glass -- which is exactly when LVGL's inactivity timer fires:
+ *
+ *   - a live GNSS fix. The marker moves on its own; that is navigation, and a
+ *     map that blanks while you are walking is a map that is not there.
+ *   - tiles still arriving. The view is visibly filling in, and the download
+ *     is the thing being waited for.
+ *
+ * Nothing else. A map left open and still, with no fix and nothing to fetch,
+ * is an ordinary screen and gets the ordinary timeout -- a wake lock held
+ * because an app happens to be open is a flat battery, and four inches of this
+ * panel is not cheap.
+ *
+ * Level-triggered from one place, because holds nest: the same idiom
+ * app_subghz and app_nfc use. */
+static bool       s_wake_held;
+
+static void wake_sync(bool want)
+{
+    if (want == s_wake_held) return;
+    s_wake_held = want;
+    if (want) os_power_wake_lock();
+    else      os_power_wake_unlock();
+}
 static lv_obj_t  *s_stage;
 static lv_obj_t  *s_marker;
 static lv_obj_t  *s_air;      /* aircraft and their tracks, drawn over the tiles */
@@ -1052,15 +1082,6 @@ static void draw(void)
     int vh = lv_obj_get_height(s_stage);
     if (vw <= 0 || vh <= 0) return;
 
-    /* Anything still queued for a zoom level we have left is no longer wanted.
-     * Zooming from 14 out to 5 walks through nine levels and each one queues a
-     * screenful; nothing dropped them, so the worker went on fetching views
-     * nobody was looking at, a quarter of a second apiece.
-     *
-     * The window is this level and the next, because that is exactly what the
-     * download button queues -- a deliberate prefetch must survive a redraw. */
-    svc_tiles_retain_zoom(s_zoom, s_zoom + 1);
-
     double cx = lon_to_tilex(s_lon, s_zoom);
     double cy = lat_to_tiley(s_lat, s_zoom);
 
@@ -1079,6 +1100,21 @@ static void draw(void)
     double half_h = (double)vh / 2.0 / px_per_tile;
     int tx0 = (int)floor(cx - half_w), tx1 = (int)floor(cx + half_w);
     int ty0 = (int)floor(cy - half_h), ty1 = (int)floor(cy + half_h);
+
+    /* Anything still queued that this view no longer covers is no longer
+     * wanted. Zooming from 14 out to 5 walks through nine levels and each one
+     * queues a screenful; nothing dropped them, so the worker went on fetching
+     * views nobody was looking at, a quarter of a second apiece.
+     *
+     * The rectangle matters as much as the zoom, and it is why this moved down
+     * here: panning never changes the level, so pruning by zoom alone left a
+     * long drag queueing screenful after screenful of ground already gone past
+     * -- all of it still fetched, ahead of what the map was showing.
+     *
+     * The window is this level and the next, because that is what the download
+     * button queues; those jobs are sticky besides, so a deliberate prefetch
+     * survives a redraw wherever it points. */
+    svc_tiles_retain_view(s_zoom, tx0, ty0, tx1, ty1);
 
     int slot = 0;
     int missing = 0;
@@ -1501,6 +1537,9 @@ static void tick(lv_timer_t *t)
         s_lon = st.lon;
         s_followed = true;
     }
+    tiles_stats_t ts;
+    svc_tiles_stats(&ts);
+    wake_sync((gps_on && st.valid) || ts.pending > 0 || ts.active > 0);
     draw();
 }
 
@@ -1925,6 +1964,7 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    wake_sync(false);           /* never leave the screen pinned on behind us */
     if (s_timer) { lv_timer_delete(s_timer); s_timer = NULL; }
     svc_gnss_release();
     cache_clear();

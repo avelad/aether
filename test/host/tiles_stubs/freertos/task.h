@@ -1,0 +1,9 @@
+#pragma once
+#include "FreeRTOS.h"
+
+typedef void *TaskHandle_t;
+typedef void (*TaskFunction_t)(void *);
+
+int  xTaskCreatePinnedToCore(TaskFunction_t fn, const char *name, uint32_t stack,
+                             void *arg, uint32_t prio, TaskHandle_t *out, int core);
+void vTaskDelay(TickType_t ticks);

@@ -354,6 +354,17 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    /tmp/aether_store_stub.c -o /tmp/aether_creds_test -lm
 /tmp/aether_creds_test
 
+# THE TILE DOWNLOAD QUEUE'S POLICY, which is a question of ORDER and therefore
+# not visible in a screenshot. The only way out of the queue is a worker task,
+# so the test includes the translation unit and reads the ring directly.
+# Sanitised: the view rectangle arrives unwrapped from the map's arithmetic, so
+# its edges go negative across the antimeridian and at the poles.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -I components/svc_tiles/include -I test/host/tiles_stubs \
+   test/host/test_svc_tiles.c test/host/tiles_stubs/stubs.c \
+   -o /tmp/aether_tiles_test -lm
+/tmp/aether_tiles_test
+
 # The microSD helper. Against a real temporary directory, because what it does
 # to a filesystem is the whole component and a mock would test the mock.
 # sim/shims for esp_timer: the bounded directory walk needs a clock, and the
