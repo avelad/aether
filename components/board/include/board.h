@@ -447,6 +447,38 @@ bool board_subghz_protocol_is_rolling(const char *protocol);
  * opens there, and a file copied from there transmits here -- including a key
  * file, which is re-encoded by the protocol rather than replayed as timings. */
 
+/* Rebuild a decoded signal's frame from its key, with the protocol's own
+ * encoder -- cleaner than replaying captured edges, and the only way to send
+ * something this device never heard. 0 when that family has no encoder. */
+size_t board_subghz_encode(const board_subghz_signal_t *sig, int32_t *buf, size_t cap);
+
+/* --- the frequency analyser ------------------------------------------------
+ *
+ * Sweeps the band plan, dwelling briefly on each frequency, and ranks what it
+ * hears. It answers the question that comes before every other one in this app:
+ * "which frequency is this remote on?" -- which a person otherwise has to
+ * guess by trying the list by hand.
+ *
+ * Receiving stops while this runs: one radio, one job. */
+typedef struct {
+    uint32_t frequency;   /* Hz */
+    float    peak_dbm;    /* the strongest reading seen here */
+    uint16_t hits;        /* how many sweeps found it above the floor */
+    uint32_t age_ms;      /* since the last hit */
+} board_subghz_peak_t;
+
+bool board_subghz_analyse_start(void);
+void board_subghz_analyse_stop(void);
+bool board_subghz_analysing(void);
+
+/* Peaks, strongest first. Returns how many were written. */
+uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *out, uint8_t max);
+
+/* Where the sweep is right now, for the live readout. Any pointer may be
+ * NULL. */
+void board_subghz_analyse_state(uint32_t *frequency, float *rssi,
+                                uint16_t *index, uint16_t *total, uint32_t *sweeps);
+
 /* Write a signal. A decoded one becomes a key file (`sig->sub`), anything else
  * a RAW file of `pulses`. */
 bool board_subghz_save(const char *path, const board_subghz_signal_t *sig,

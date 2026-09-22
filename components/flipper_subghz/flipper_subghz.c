@@ -39,3 +39,17 @@ void flipper_subghz_load_preset(flipper_subghz_preset_t preset) {
 float flipper_subghz_rssi(void) {
     return flipper_subghz_rx_cached_rssi();
 }
+
+/* --- analyser mode --------------------------------------------------------
+ *
+ * A frequency sweep is the radio doing one thing at a time: tune, dwell, read,
+ * move on. The receive worker is NOT running while this happens, which is what
+ * makes reading the chip directly safe -- the rule this port keeps is one owner
+ * at a time, not one owner for ever. */
+void flipper_subghz_rx_chip_only(void) {
+    flipper_subghz_chip_rx();
+}
+
+float flipper_subghz_rssi_now(void) {
+    return flipper_subghz_chip_rssi();
+}

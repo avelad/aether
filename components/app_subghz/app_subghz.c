@@ -97,11 +97,12 @@ static const freq_t FREQS[] = {
 static const char *const PRESETS[] = {"AM650", "AM270", "FM238", "FM476"};
 #define PRESET_COUNT 4
 
-typedef enum { MODE_LISTEN, MODE_RECORD, MODE_SAVED } subghz_mode_t;
+typedef enum { MODE_LISTEN, MODE_RECORD, MODE_SAVED, MODE_ANALYSE } subghz_mode_t;
+#define MODE_COUNT 4
 
 static lv_obj_t *s_root;
 static lv_obj_t *s_body;
-static lv_obj_t *s_seg[3];
+static lv_obj_t *s_seg[MODE_COUNT];
 static lv_obj_t *s_freq_chip;
 static lv_timer_t *s_tick;
 static subghz_mode_t s_mode;
@@ -160,6 +161,7 @@ static int32_t *s_focus_pulses;
 static size_t s_focus_pulse_count;
 
 static void build_body(void);
+static void build_analyse(lv_obj_t *left, lv_obj_t *right);
 
 /* --- helpers -------------------------------------------------------------- */
 
@@ -458,9 +460,21 @@ static void tx_do(lv_event_t *e)
     os_modal_close();
     if (!s_focus_pulses || s_focus_pulse_count == 0) return;
 
+    /* A decoded signal is re-encoded from its key rather than replayed from the
+     * edges we heard: the protocol's nominal timings are cleaner than whatever
+     * the air and the slicer made of them. Falls back to the recording when the
+     * family has no encoder. */
+    const int32_t *send = s_focus_pulses;
+    size_t count = s_focus_pulse_count;
+    static EXT_RAM_BSS_ATTR int32_t encoded[PULSES_MAX];
+    const size_t n = board_subghz_encode(&s_focus, encoded, PULSES_MAX);
+    if (n >= 2) {
+        send = encoded;
+        count = n;
+    }
+
     os_haptic_click();
-    const bool ok = board_subghz_transmit(s_focus.frequency, s_focus.preset,
-                                          s_focus_pulses, s_focus_pulse_count);
+    const bool ok = board_subghz_transmit(s_focus.frequency, s_focus.preset, send, count);
     if (s_status_lbl) lv_label_set_text(s_status_lbl, ok ? T(T_TX_DONE) : T(T_TX_FAIL));
 }
 
@@ -1193,11 +1207,206 @@ static void freq_sheet(lv_event_t *e)
 
 static void seg_paint(void)
 {
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < MODE_COUNT; i++) {
         if (!s_seg[i]) continue;
         lv_obj_set_style_bg_color(
             s_seg[i], lv_color_hex((int)s_mode == i ? 0x1f6feb : 0x21262d), LV_PART_MAIN);
     }
+}
+
+/* --- ANALYSE --------------------------------------------------------------
+ *
+ * The question this answers comes BEFORE every other one in the app: which
+ * frequency is this remote on? Without it a person tries the list by hand, and
+ * a remote that answers on none of the four they tried looks like a broken
+ * radio. The sweep is the board's; this is the readout. */
+
+static lv_obj_t *s_an_list, *s_an_freq, *s_an_bar, *s_an_rssi, *s_an_pos, *s_an_count;
+static uint8_t s_an_drawn;
+
+static void analyse_pick(lv_event_t *e)
+{
+    const uint32_t hz = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    /* Find the app's own entry for that frequency: the sweep knows channels the
+     * picker does not, and tuning to one the picker cannot show would leave the
+     * chip and the chip label disagreeing. */
+    int found = -1;
+    for (int i = 0; i < FREQ_COUNT; i++) {
+        if (FREQS[i].hz == hz) { found = i; break; }
+    }
+    if (found < 0) return;
+
+    os_haptic_click();
+    board_subghz_analyse_stop();
+    s_freq_idx = found;
+    s_rssi_floor = 0.0f;
+    s_rssi_peak = -127.0f;
+    s_rssi_swing_db = 0.0f;
+    board_subghz_start(FREQS[s_freq_idx].hz, (uint8_t)s_preset);
+    freq_chip_paint();
+    s_mode = MODE_LISTEN;
+    seg_paint();
+    build_body();
+}
+
+static void peak_row(lv_obj_t *parent, const board_subghz_peak_t *p, int idx)
+{
+    lv_obj_t *c = card(parent);
+    lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(c, analyse_pick, LV_EVENT_CLICKED, (void *)(uintptr_t)p->frequency);
+    if (idx == 0) {
+        lv_obj_set_style_border_side(c, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);
+        lv_obj_set_style_border_width(c, 3, LV_PART_MAIN);
+        lv_obj_set_style_border_color(c, lv_color_hex(0x1f6feb), LV_PART_MAIN);
+    }
+
+    lv_obj_t *top = lv_obj_create(c);
+    lv_obj_set_width(top, LV_PCT(100));
+    lv_obj_set_height(top, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(top, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(top, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(top, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(top, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(top, LV_OBJ_FLAG_SCROLLABLE);
+    /* Not clickable: an inner container swallows the tap otherwise, which is
+     * the bug the listen list already paid for once. */
+    lv_obj_remove_flag(top, LV_OBJ_FLAG_CLICKABLE);
+
+    char hz[24];
+    snprintf(hz, sizeof(hz), "%lu.%02lu MHz",
+             (unsigned long)(p->frequency / 1000000u),
+             (unsigned long)((p->frequency % 1000000u) / 10000u));
+    lv_obj_t *l = lv_label_create(top);
+    lv_label_set_text(l, hz);
+    lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);
+
+    /* Three tiers, because two lie: green is unmistakable, amber is worth
+     * trying, and grey is "heard, but barely" -- which is most of what a band
+     * offers and should not look like a result. */
+    const uint32_t tier = p->peak_dbm > -60.0f   ? 0x3fb950
+                          : p->peak_dbm > -80.0f ? 0xd29922
+                                                 : 0x6e7681;
+    char dbm[16];
+    snprintf(dbm, sizeof(dbm), "%d dBm", (int)p->peak_dbm);
+    lv_obj_t *r = lv_label_create(top);
+    lv_label_set_text(r, dbm);
+    lv_obj_set_style_text_font(r, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(r, lv_color_hex(tier), LV_PART_MAIN);
+
+    lv_obj_t *bar = lv_bar_create(c);
+    lv_obj_set_width(bar, LV_PCT(100));
+    lv_obj_set_height(bar, 6);
+    lv_bar_set_range(bar, -110, -30);
+    lv_bar_set_value(bar, (int32_t)p->peak_dbm, LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(tier), LV_PART_INDICATOR);
+
+    char meta[64], ago[24], times[16];
+    ago_text(p->age_ms, ago, sizeof(ago));
+    snprintf(times, sizeof(times), T(T_REPEATS), (unsigned)p->hits);
+    snprintf(meta, sizeof(meta), "%s · %s", ago, times);
+    lv_obj_t *m = muted(c, meta);
+    lv_obj_set_width(m, LV_PCT(100));
+}
+
+static void analyse_refresh(void)
+{
+    if (!s_an_list) return;
+
+    board_subghz_peak_t peaks[8];
+    const uint8_t n = board_subghz_analyse_peaks(peaks, 8);
+
+    lv_obj_clean(s_an_list);
+    if (n == 0) {
+        os_empty(s_an_list, T(T_EMPTY_ANALYSE), T(T_EMPTY_ANALYSE_HINT));
+    } else {
+        for (uint8_t i = 0; i < n; i++) peak_row(s_an_list, &peaks[i], i);
+    }
+    s_an_drawn = n;
+
+    if (s_an_count) {
+        char c[32];
+        snprintf(c, sizeof(c), T(T_FOUND_N), (unsigned)n);
+        lv_label_set_text(s_an_count, c);
+    }
+}
+
+static void analyse_stop_clicked(lv_event_t *e)
+{
+    (void)e;
+    os_haptic_click();
+    board_subghz_analyse_stop();
+    board_subghz_start(FREQS[s_freq_idx].hz, (uint8_t)s_preset);
+    s_mode = MODE_LISTEN;
+    seg_paint();
+    build_body();
+}
+
+static void build_analyse(lv_obj_t *left, lv_obj_t *right)
+{
+    s_an_count = muted(left, "");
+    s_an_list = lv_obj_create(left);
+    lv_obj_set_width(s_an_list, LV_PCT(100));
+    lv_obj_set_flex_grow(s_an_list, 1);
+    lv_obj_set_style_bg_opa(s_an_list, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_an_list, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_an_list, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_an_list, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_an_list, LV_FLEX_FLOW_COLUMN);
+
+    lv_obj_t *live = card(right);
+    muted(live, T(T_SWEEPING));
+    s_an_freq = lv_label_create(live);
+    lv_label_set_text(s_an_freq, "—");
+    lv_obj_set_style_text_font(s_an_freq, &aether_display_28, LV_PART_MAIN);
+
+    lv_obj_t *row = lv_obj_create(live);
+    lv_obj_set_width(row, LV_PCT(100));
+    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+
+    s_an_bar = lv_bar_create(row);
+    lv_obj_set_flex_grow(s_an_bar, 1);
+    lv_obj_set_height(s_an_bar, 8);
+    lv_bar_set_range(s_an_bar, -110, -30);
+    lv_bar_set_value(s_an_bar, -110, LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(s_an_bar, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_an_bar, lv_color_hex(0x3fb950), LV_PART_INDICATOR);
+    s_an_rssi = lv_label_create(row);
+    lv_label_set_text(s_an_rssi, "—");
+    lv_obj_set_style_text_font(s_an_rssi, &aether_font_16, LV_PART_MAIN);
+
+    s_an_pos = muted(live, "");
+
+    lv_obj_t *hint = card(right);
+    lv_obj_t *hl = lv_label_create(hint);
+    lv_label_set_text(hl, T(T_ANALYSE_HINT));
+    lv_label_set_long_mode(hl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(hl, LV_PCT(100));
+    lv_obj_set_style_text_font(hl, &aether_font_16, LV_PART_MAIN);
+
+    lv_obj_t *actions = lv_obj_create(right);
+    lv_obj_set_width(actions, LV_PCT(100));
+    lv_obj_set_height(actions, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(actions, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(actions, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(actions, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(actions, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
+    lv_obj_remove_flag(actions, LV_OBJ_FLAG_SCROLLABLE);
+    action(actions, T(T_REC_STOP), analyse_stop_clicked, 0x21262d);
+
+    board_subghz_analyse_start();
+    s_an_drawn = 0;
+    analyse_refresh();
 }
 
 static void build_body(void)
@@ -1235,6 +1444,7 @@ static void build_body(void)
     case MODE_LISTEN: build_listen(left, right); break;
     case MODE_RECORD: build_record(left, right); break;
     case MODE_SAVED:  build_saved(left, right);  break;
+    case MODE_ANALYSE: build_analyse(left, right); break;
     }
 }
 
@@ -1247,6 +1457,12 @@ static void seg_clicked(lv_event_t *e)
     if (s_mode == MODE_RECORD && s_recording) {
         board_subghz_record_stop();
         s_recording = false;
+    }
+    /* The analyser owns the radio while it runs; leaving hands it back to
+     * whatever the next segment wants. */
+    if (s_mode == MODE_ANALYSE) {
+        board_subghz_analyse_stop();
+        board_subghz_start(FREQS[s_freq_idx].hz, (uint8_t)s_preset);
     }
     s_mode = m;
     seg_paint();
@@ -1288,6 +1504,38 @@ static void tick(lv_timer_t *t)
             char r[24];
             snprintf(r, sizeof(r), "%d dBm", (int)rssi);
             lv_label_set_text(s_rssi_lbl, r);
+        }
+    } else if (s_mode == MODE_ANALYSE) {
+        uint32_t hz = 0, passes = 0;
+        float rssi = -127.0f;
+        uint16_t idx = 0, total = 0;
+        board_subghz_analyse_state(&hz, &rssi, &idx, &total, &passes);
+
+        if (s_an_freq && hz) {
+            char f[24];
+            snprintf(f, sizeof(f), "%lu.%02lu MHz",
+                     (unsigned long)(hz / 1000000u),
+                     (unsigned long)((hz % 1000000u) / 10000u));
+            lv_label_set_text(s_an_freq, f);
+        }
+        if (s_an_bar) lv_bar_set_value(s_an_bar, (int32_t)rssi, LV_ANIM_OFF);
+        if (s_an_rssi) {
+            char r[16];
+            snprintf(r, sizeof(r), "%d dBm", (int)rssi);
+            lv_label_set_text(s_an_rssi, r);
+        }
+        if (s_an_pos) {
+            char pos[48];
+            snprintf(pos, sizeof(pos), T(T_SWEEP_POS), (unsigned)idx, (unsigned)total,
+                     (unsigned long)passes);
+            lv_label_set_text(s_an_pos, pos);
+        }
+        /* The list only redraws when a pass completed: rebuilding it every
+         * 200 ms would fight the finger scrolling it. */
+        static uint32_t last_pass;
+        if (passes != last_pass) {
+            last_pass = passes;
+            analyse_refresh();
         }
     } else if (s_mode == MODE_RECORD && s_recording) {
         if (s_rec_pulses) {
@@ -1369,6 +1617,7 @@ static void on_create(lv_obj_t *root)
     s_seg[0] = seg_button(segs, T(T_LISTEN), MODE_LISTEN);
     s_seg[1] = seg_button(segs, T(T_RECORD), MODE_RECORD);
     s_seg[2] = seg_button(segs, T(T_SAVED), MODE_SAVED);
+    s_seg[3] = seg_button(segs, T(T_ANALYSE), MODE_ANALYSE);
     seg_paint();
 
     s_freq_chip = lv_button_create(bar);
@@ -1416,6 +1665,7 @@ static void on_destroy(void)
 {
     if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
     board_subghz_record_stop();
+    board_subghz_analyse_stop();
     board_subghz_stop();
     os_modal_close();
     os_swipe_close_open();

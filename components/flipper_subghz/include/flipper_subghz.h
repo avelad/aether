@@ -119,6 +119,14 @@ bool flipper_subghz_serialize_decoded(
  * value: it is exposed so a starved worker cannot look like a quiet band. */
 uint32_t flipper_subghz_rx_dropped(void);
 
+/* --- analysing ------------------------------------------------------------
+ *
+ * Sweeping frequencies is receiving WITHOUT the worker: the caller's task tunes
+ * the chip and reads it directly. Never call these while rx is running -- the
+ * whole port rests on one owner of the bus at a time. */
+void flipper_subghz_rx_chip_only(void);
+float flipper_subghz_rssi_now(void);
+
 /* --- `.sub` files --------------------------------------------------------- */
 
 typedef struct {
@@ -143,6 +151,11 @@ bool flipper_subghz_file_info(const char* path, flipper_subghz_file_info_t* out)
 /* ANY `.sub` becomes a pulse list: a RAW file's timings verbatim, or the frame
  * the protocol's own encoder generates from its key. Returns how many runs. */
 size_t flipper_subghz_file_pulses(const char* path, int32_t* buf, size_t cap);
+
+/* The encoder path without a file: re-encode a signal from the serialisation a
+ * live decode produced. Returns 0 when the protocol has no encoder, which is
+ * the caller's cue to fall back to the timings it captured. */
+size_t flipper_subghz_pulses_from_sub(const char* sub_text, int32_t* buf, size_t cap);
 
 /* --- transmitting --------------------------------------------------------- */
 

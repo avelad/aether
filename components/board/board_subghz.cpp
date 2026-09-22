@@ -46,6 +46,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "lilygo_device_driver.h"
 
 extern "C" {
@@ -130,6 +131,24 @@ static Driver::Cc1101RfSwitch switch_for(uint32_t hz)
     if (hz < 390000000u) return Driver::Cc1101RfSwitch::k315Mhz;
     if (hz < 700000000u) return Driver::Cc1101RfSwitch::k434Mhz;
     return Driver::Cc1101RfSwitch::k868_915Mhz;
+}
+
+/* THE ANTENNA SWITCH IS ON A BIT-BANGED I2C BUS, and that bus is shared with
+ * the keyboard's expander. A transaction interrupted by a higher-priority task
+ * comes back as a read failure -- seen in the wild during a sweep, logged by
+ * the driver as "SetCc1101RfSwitch failed". The cost of losing one is silent
+ * and real: the chip tunes to a frequency the antenna is filtering out, so a
+ * channel reads as empty when it is not. Retry rather than warn: it is a
+ * transient on a shared bus, not a fault. */
+static bool set_antenna(Driver::Cc1101RfSwitch path)
+{
+    auto &d = Driver::GetInstance();
+    for (int attempt = 0; attempt < 3; attempt++) {
+        if (d.SetCc1101RfSwitch(path)) return true;
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+    ESP_LOGW(TAG, "antenna switch refused three times");
+    return false;
 }
 
 static void on_decoded(const flipper_subghz_decoded_t *d, const int32_t *pulses,
@@ -218,9 +237,7 @@ extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
     auto &d = Driver::GetInstance();
     /* The rail first, then the path, then the chip: a wake into an unpowered
      * module answers nothing, and a frequency on the wrong path hears nothing. */
-    if (!d.SetCc1101RfSwitch(switch_for(frequency_hz))) {
-        ESP_LOGW(TAG, "antenna switch failed");
-    }
+    set_antenna(switch_for(frequency_hz));
     if (!d.SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kStandby)) {
         ESP_LOGE(TAG, "CC1101 wake failed");
         return false;
@@ -294,6 +311,190 @@ extern "C" uint8_t board_subghz_signals(board_subghz_signal_t *out, uint8_t max)
 extern "C" bool board_subghz_protocol_is_rolling(const char *protocol)
 {
     return flipper_subghz_protocol_is_rolling(protocol);
+}
+
+/* Prefer the encoder over the recording when the signal was decoded: the
+ * protocol's nominal timings beat the ones the air gave us. Falls back on its
+ * own when there is no encoder for that family. */
+/* --- the frequency analyser -----------------------------------------------
+ *
+ * THE BAND PLAN IS THE POINT. Sweeping 300-928 MHz continuously is not possible
+ * with a synthesiser that has to settle and calibrate at every step, and it
+ * would not help: remotes sit on a short list of channels, not anywhere. So the
+ * sweep is that list -- the frequencies this app already offers, plus the
+ * neighbours a remote is likely to be on when none of them is right.
+ *
+ * DWELL IS THE TUNING KNOB. Too short and a parcel falls between two steps; too
+ * long and a whole pass takes seconds. A remote holds its carrier for tens of
+ * milliseconds per press and repeats while held, so a few milliseconds per
+ * channel with the person holding the button down finds it within a pass or
+ * two. */
+static const uint32_t kSweep[] = {
+    300000000u, 303875000u, 304250000u, 310000000u, 315000000u, 318000000u,
+    330000000u, 345000000u, 348000000u, 387000000u, 390000000u, 418000000u,
+    433075000u, 433420000u, 433920000u, 434420000u, 434775000u, 438900000u,
+    464000000u, 467750000u, 779000000u, 868350000u, 868950000u, 906400000u,
+    915000000u, 925000000u, 927000000u, 928000000u,
+};
+#define SWEEP_COUNT (sizeof(kSweep) / sizeof(kSweep[0]))
+
+/* How far above the floor a reading has to sit before it counts as somebody
+ * transmitting rather than the band breathing. Same 12 dB the listen screen
+ * uses, and provisional for the same reason. */
+#define ANALYSE_MARGIN_DB 12.0f
+/* Milliseconds parked on each channel. */
+#define ANALYSE_DWELL_MS 4
+
+static TaskHandle_t s_analyser;
+static volatile bool s_analyser_stop;
+static bool s_analysing;
+
+EXT_RAM_BSS_ATTR static board_subghz_peak_t s_peaks[SWEEP_COUNT];
+static uint32_t s_peak_when[SWEEP_COUNT];
+static volatile uint16_t s_sweep_index;
+static volatile uint32_t s_sweep_passes;
+static volatile float s_sweep_rssi = -127.0f;
+static float s_sweep_floor;
+
+static void analyser_task(void *arg)
+{
+    (void)arg;
+    auto &d = Driver::GetInstance();
+    Driver::Cc1101RfSwitch path = switch_for(kSweep[0]);
+    set_antenna(path);
+
+    while (!s_analyser_stop) {
+        for (uint16_t i = 0; i < SWEEP_COUNT && !s_analyser_stop; i++) {
+            /* The antenna switch only moves when the band does: three paths
+             * cover twenty-eight channels, and moving it needlessly puts I2C
+             * traffic between us and the next reading. */
+            const Driver::Cc1101RfSwitch want = switch_for(kSweep[i]);
+            if (want != path && set_antenna(want)) path = want;
+
+            flipper_subghz_set_frequency(kSweep[i]);
+            flipper_subghz_rx_chip_only();
+            vTaskDelay(pdMS_TO_TICKS(ANALYSE_DWELL_MS));
+
+            const float rssi = flipper_subghz_rssi_now();
+            s_sweep_index = i;
+            s_sweep_rssi = rssi;
+
+            if (rssi > -127.0f && rssi < s_sweep_floor) s_sweep_floor = rssi;
+            if (!lock(20)) continue;
+            if (rssi > s_peaks[i].peak_dbm) s_peaks[i].peak_dbm = rssi;
+            if (rssi > s_sweep_floor + ANALYSE_MARGIN_DB) {
+                s_peaks[i].hits++;
+                s_peak_when[i] = (uint32_t)(esp_timer_get_time() / 1000);
+            }
+            unlock();
+        }
+        s_sweep_passes++;
+    }
+
+    s_analyser = NULL;
+    vTaskDelete(NULL);
+}
+
+extern "C" bool board_subghz_analyse_start(void)
+{
+    if (s_analysing) return true;
+    if (!board_subghz_available()) return false;
+    if (s_running) board_subghz_stop();
+
+    if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
+    if (!s_mutex) return false;
+
+    auto &d = Driver::GetInstance();
+    if (!d.SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kStandby)) return false;
+    vTaskDelay(pdMS_TO_TICKS(2));
+    if (!flipper_subghz_begin()) {
+        d.SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kSleep);
+        return false;
+    }
+    /* OOK wide: the sweep is looking for carriers, not decoding them, and the
+     * wider filter is the one that will not miss a channel by being narrow. */
+    flipper_subghz_load_preset(FLIPPER_SUBGHZ_PRESET_OOK650);
+
+    for (size_t i = 0; i < SWEEP_COUNT; i++) {
+        s_peaks[i].frequency = kSweep[i];
+        s_peaks[i].peak_dbm = -127.0f;
+        s_peaks[i].hits = 0;
+        s_peaks[i].age_ms = 0;
+        s_peak_when[i] = 0;
+    }
+    s_sweep_floor = 0.0f;
+    s_sweep_index = 0;
+    s_sweep_passes = 0;
+    s_sweep_rssi = -127.0f;
+
+    s_analyser_stop = false;
+    if (xTaskCreate(analyser_task, "subghz_sweep", 4096, NULL, 5, &s_analyser) != pdPASS) {
+        s_analyser = NULL;
+        flipper_subghz_end();
+        d.SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kSleep);
+        return false;
+    }
+    s_analysing = true;
+    return true;
+}
+
+extern "C" void board_subghz_analyse_stop(void)
+{
+    if (!s_analysing) return;
+    s_analysing = false;
+    s_analyser_stop = true;
+    for (int i = 0; i < 50 && s_analyser; i++) vTaskDelay(pdMS_TO_TICKS(10));
+
+    flipper_subghz_end();
+    Driver::GetInstance().SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kSleep);
+}
+
+extern "C" bool board_subghz_analysing(void) { return s_analysing; }
+
+extern "C" uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *out, uint8_t max)
+{
+    if (!out || max == 0 || !lock()) return 0;
+
+    const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+    uint8_t n = 0;
+    /* Only channels something was actually heard on; a list of twenty-eight
+     * silent frequencies is not an answer. */
+    for (size_t i = 0; i < SWEEP_COUNT && n < max; i++) {
+        if (s_peaks[i].hits == 0) continue;
+        out[n] = s_peaks[i];
+        out[n].age_ms = now > s_peak_when[i] ? now - s_peak_when[i] : 0u;
+        n++;
+    }
+    unlock();
+
+    /* Strongest first: insertion sort, because n is at most a handful. */
+    for (uint8_t i = 1; i < n; i++) {
+        const board_subghz_peak_t key = out[i];
+        int8_t j = (int8_t)i - 1;
+        while (j >= 0 && out[j].peak_dbm < key.peak_dbm) {
+            out[j + 1] = out[j];
+            j--;
+        }
+        out[j + 1] = key;
+    }
+    return n;
+}
+
+extern "C" void board_subghz_analyse_state(uint32_t *frequency, float *rssi,
+                                           uint16_t *index, uint16_t *total, uint32_t *sweeps)
+{
+    const uint16_t i = s_sweep_index;
+    if (frequency) *frequency = i < SWEEP_COUNT ? kSweep[i] : 0u;
+    if (rssi) *rssi = s_sweep_rssi;
+    if (index) *index = (uint16_t)(i + 1);
+    if (total) *total = (uint16_t)SWEEP_COUNT;
+    if (sweeps) *sweeps = s_sweep_passes;
+}
+
+extern "C" size_t board_subghz_encode(const board_subghz_signal_t *sig, int32_t *buf, size_t cap)
+{
+    if (!sig || !buf || cap == 0 || !sig->sub[0]) return 0;
+    return flipper_subghz_pulses_from_sub(sig->sub, buf, cap);
 }
 
 extern "C" bool board_subghz_save(const char *path, const board_subghz_signal_t *sig,
@@ -402,7 +603,7 @@ extern "C" bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
     if (was_running) board_subghz_stop();
 
     auto &d = Driver::GetInstance();
-    d.SetCc1101RfSwitch(switch_for(frequency_hz));
+    set_antenna(switch_for(frequency_hz));
     if (!d.SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kStandby)) return false;
     vTaskDelay(pdMS_TO_TICKS(2));
 
@@ -431,60 +632,28 @@ extern "C" uint8_t board_subghz_signals(board_subghz_signal_t *o, uint8_t m)
 {
     (void)o; (void)m; return 0;
 }
-extern "C" bool board_subghz_protocol_is_rolling(const char *protocol)
-{
-    return flipper_subghz_protocol_is_rolling(protocol);
-}
-
-extern "C" bool board_subghz_save(const char *path, const board_subghz_signal_t *sig,
-                                  const int32_t *pulses, size_t count)
-{
-    if (!path || !sig) return false;
-    /* A decoded signal is worth more as a key than as timings: a key file
-     * re-encodes, so it survives being sent by a device that never heard it. */
-    if (sig->sub[0]) return flipper_subghz_file_save_key(path, sig->sub);
-    return flipper_subghz_file_save_raw(path, sig->frequency,
-                                        (flipper_subghz_preset_t)sig->preset, pulses, count);
-}
-
-extern "C" bool board_subghz_load(const char *path, board_subghz_signal_t *sig,
-                                  int32_t *pulses, size_t cap, size_t *count)
-{
-    if (!path || !sig) return false;
-    memset(sig, 0, sizeof(*sig));
-    if (count) *count = 0;
-
-    flipper_subghz_file_info_t info;
-    if (!flipper_subghz_file_info(path, &info)) return false;
-
-    copy_str(sig->protocol, sizeof(sig->protocol), info.protocol);
-    sig->frequency = info.frequency;
-    sig->preset = (uint8_t)info.preset;
-    sig->rolling = flipper_subghz_protocol_is_rolling(info.protocol);
-
-    /* A key file is small and IS the signal's description -- protocol, bit
-     * count, key. Carry it back so it can be shown, and so re-saving it
-     * elsewhere writes the same bytes. A RAW file is thousands of numbers and
-     * gets no such treatment. */
-    if (strcmp(info.protocol, "RAW") != 0) {
-        FILE *f = fopen(path, "r");
-        if (f) {
-            const size_t n = fread(sig->sub, 1, sizeof(sig->sub) - 1, f);
-            sig->sub[n] = '\0';
-            fclose(f);
-        }
-    }
-
-    if (pulses && cap) {
-        const size_t n = flipper_subghz_file_pulses(path, pulses, cap);
-        sig->pulses = (uint32_t)n;
-        if (count) *count = n;
-    }
-    return true;
-}
-
 extern "C" void board_subghz_clear(void) {}
 extern "C" bool board_subghz_protocol_is_rolling(const char *p) { (void)p; return false; }
+extern "C" size_t board_subghz_encode(const board_subghz_signal_t *s, int32_t *b, size_t c)
+{
+    (void)s; (void)b; (void)c; return 0;
+}
+extern "C" bool board_subghz_analyse_start(void) { return false; }
+extern "C" void board_subghz_analyse_stop(void) {}
+extern "C" bool board_subghz_analysing(void) { return false; }
+extern "C" uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *o, uint8_t m)
+{
+    (void)o; (void)m; return 0;
+}
+extern "C" void board_subghz_analyse_state(uint32_t *f, float *r, uint16_t *i,
+                                           uint16_t *t, uint32_t *s)
+{
+    if (f) *f = 0;
+    if (r) *r = -127.0f;
+    if (i) *i = 0;
+    if (t) *t = 0;
+    if (s) *s = 0;
+}
 extern "C" bool board_subghz_save(const char *p, const board_subghz_signal_t *s,
                                   const int32_t *pu, size_t c)
 {

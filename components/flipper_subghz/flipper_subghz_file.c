@@ -204,20 +204,27 @@ static size_t read_raw_pulses(FlipperFormat* ff, int32_t* buf, size_t cap) {
     return total;
 }
 
-/* The encoder hands out (level, duration) pairs until it signals reset; the
+/* THE ENCODER PATH -- phase 5's first half.
+ *
+ * A key file holds what the signal MEANS, not how it sounded, so sending one
+ * asks the protocol to build the frame again from its own key. That is better
+ * than replaying timings even when we have them: the captured edges carry the
+ * receiver's jitter and whatever the air added, while an encoder emits the
+ * protocol's nominal symbol lengths. It is also the only way to send a file
+ * that arrived from somewhere else.
+ *
+ * The encoder hands out (level, duration) pairs until it signals reset; the
  * pulse list is that, in the signed-microsecond convention the RMT layer uses. */
-static size_t encode_protocol(const char* protocol, const char* path, int32_t* buf, size_t cap) {
+static size_t
+    encode_from_format(FlipperFormat* ff, const char* protocol, int32_t* buf, size_t cap) {
     SubGhzTransmitter* tx = subghz_transmitter_alloc_init(NULL, protocol);
     if(!tx) {
         ESP_LOGE(TAG, "no encoder for %s", protocol);
         return 0;
     }
 
-    FlipperFormat* ff = flipper_format_file_alloc(flipper_storage_record());
     size_t n = 0;
-
-    if(flipper_format_file_open_existing(ff, path) &&
-       subghz_transmitter_deserialize(tx, ff) == SubGhzProtocolStatusOk) {
+    if(subghz_transmitter_deserialize(tx, ff) == SubGhzProtocolStatusOk) {
         while(n < cap) {
             LevelDuration ld = subghz_transmitter_yield(tx);
             if(level_duration_is_reset(ld)) break;
@@ -226,11 +233,51 @@ static size_t encode_protocol(const char* protocol, const char* path, int32_t* b
             buf[n++] = level_duration_get_level(ld) ? (int32_t)d : -(int32_t)d;
         }
     } else {
-        ESP_LOGE(TAG, "deserialize failed: %s", path);
+        ESP_LOGE(TAG, "deserialize failed for %s", protocol);
     }
 
-    flipper_format_free(ff);
     subghz_transmitter_free(tx);
+    return n;
+}
+
+static size_t encode_protocol(const char* protocol, const char* path, int32_t* buf, size_t cap) {
+    FlipperFormat* ff = flipper_format_file_alloc(flipper_storage_record());
+    size_t n = 0;
+    if(flipper_format_file_open_existing(ff, path)) {
+        n = encode_from_format(ff, protocol, buf, cap);
+    }
+    flipper_format_free(ff);
+    return n;
+}
+
+/* The same, from the serialisation a live decode already produced -- no file
+ * has to exist for a signal heard a second ago to be re-encoded. */
+size_t flipper_subghz_pulses_from_sub(const char* sub_text, int32_t* buf, size_t cap) {
+    if(!sub_text || !sub_text[0] || !buf || cap == 0) return 0;
+
+    /* The protocol name is a line in the text; the transmitter needs it before
+     * it can be built, so read it out rather than parsing the whole file
+     * twice. */
+    const char* line = strstr(sub_text, "Protocol: ");
+    if(!line) return 0;
+    line += 10;
+    char protocol[32] = {0};
+    size_t i = 0;
+    while(line[i] && line[i] != '\r' && line[i] != '\n' && i + 1 < sizeof(protocol)) {
+        protocol[i] = line[i];
+        i++;
+    }
+    protocol[i] = '\0';
+    if(!protocol[0] || strcmp(protocol, "RAW") == 0) return 0;
+
+    FlipperFormat* ff = flipper_format_string_alloc();
+    Stream* s = flipper_format_get_raw_stream(ff);
+    stream_clean(s);
+    stream_write_cstring(s, sub_text);
+    stream_rewind(s);
+
+    const size_t n = encode_from_format(ff, protocol, buf, cap);
+    flipper_format_free(ff);
     return n;
 }
 

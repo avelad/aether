@@ -852,6 +852,71 @@ static const char *sg_preset_name(uint8_t preset)
     }
 }
 
+/* --- the analyser, scripted ------------------------------------------------
+ * A sweep the UI can be photographed against: three channels that answer and a
+ * cursor that walks the band. The real one is board_subghz.cpp's. */
+static bool s_sg_sweeping;
+static uint32_t s_sg_sweep_ticks;
+
+static const uint32_t SG_SWEEP[] = {
+    300000000u, 315000000u, 330000000u, 390000000u, 418000000u, 433420000u,
+    433920000u, 434420000u, 868350000u, 915000000u, 925000000u, 928000000u,
+};
+#define SG_SWEEP_COUNT ((int)(sizeof(SG_SWEEP) / sizeof(SG_SWEEP[0])))
+
+bool board_subghz_analyse_start(void)
+{
+    if (!board_subghz_available()) return false;
+    s_sg_running = false;
+    s_sg_sweeping = true;
+    s_sg_sweep_ticks = 0;
+    return true;
+}
+
+void board_subghz_analyse_stop(void) { s_sg_sweeping = false; }
+bool board_subghz_analysing(void) { return s_sg_sweeping; }
+
+uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *out, uint8_t max)
+{
+    if (!out || max == 0 || !s_sg_sweeping) return 0;
+    if (getenv("AETHER_SUBGHZ_QUIET")) return 0;
+
+    static const struct { uint32_t hz; float dbm; uint16_t hits; uint32_t age; } SCRIPT[] = {
+        { 433920000u, -42.0f, 6, 2000 },
+        { 868350000u, -71.0f, 1, 14000 },
+        { 315000000u, -88.0f, 1, 31000 },
+    };
+    const uint8_t have = (uint8_t)(sizeof(SCRIPT) / sizeof(SCRIPT[0]));
+    const uint8_t n = have < max ? have : max;
+    for (uint8_t i = 0; i < n; i++) {
+        out[i].frequency = SCRIPT[i].hz;
+        out[i].peak_dbm = SCRIPT[i].dbm;
+        out[i].hits = SCRIPT[i].hits;
+        out[i].age_ms = SCRIPT[i].age;
+    }
+    return n;
+}
+
+void board_subghz_analyse_state(uint32_t *frequency, float *rssi,
+                                uint16_t *index, uint16_t *total, uint32_t *sweeps)
+{
+    s_sg_sweep_ticks++;
+    const int i = (int)(s_sg_sweep_ticks % SG_SWEEP_COUNT);
+    if (frequency) *frequency = SG_SWEEP[i];
+    if (rssi) *rssi = -92.0f + (float)((s_sg_sweep_ticks * 11) % 45);
+    if (index) *index = (uint16_t)(i + 1);
+    if (total) *total = (uint16_t)SG_SWEEP_COUNT;
+    if (sweeps) *sweeps = s_sg_sweep_ticks / SG_SWEEP_COUNT;
+}
+
+/* No encoder in the simulator -- the answer is "fall back to the recording",
+ * which is what 0 means. */
+size_t board_subghz_encode(const board_subghz_signal_t *sig, int32_t *buf, size_t cap)
+{
+    (void)sig; (void)buf; (void)cap;
+    return 0;
+}
+
 bool board_subghz_save(const char *path, const board_subghz_signal_t *sig,
                        const int32_t *pulses, size_t count)
 {
