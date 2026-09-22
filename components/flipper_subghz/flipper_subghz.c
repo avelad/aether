@@ -2,6 +2,8 @@
  * live in flipper_subghz_rx.c, which owns the worker. See docs/SUBGHZ-PORT.md. */
 #include "flipper_subghz.h"
 
+#include <stdlib.h>
+
 #include "hal/flipper_subghz_chip.h"
 
 bool flipper_subghz_begin(void) {
@@ -31,4 +33,11 @@ void flipper_subghz_load_preset(flipper_subghz_preset_t preset) {
 
 float flipper_subghz_rssi(void) {
     return flipper_subghz_chip_rssi();
+}
+
+/* The zeroing allocator the vendored sources are compiled against; see the
+ * -Dmalloc note in CMakeLists.txt. Pairs with plain free(). */
+void* flipper_subghz_alloc(size_t size);
+void* flipper_subghz_alloc(size_t size) {
+    return calloc(1, size);
 }

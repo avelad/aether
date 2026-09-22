@@ -19,11 +19,17 @@
 #include "furi.h"
 
 #include <cc1101.h>
+#include <furi_hal_cortex.h>
 #include <lib/subghz/devices/cc1101_configs.h>
 
 static const char* TAG = "subghz_chip";
 
 #define HANDLE (&furi_hal_spi_bus_handle_subghz)
+
+/* Lives in flipper_subghz_spi.cpp, which owns CS and MISO. Declared here
+ * rather than in a header because nothing outside this file may reset a radio
+ * out from under the driver. */
+bool flipper_subghz_bus_reset(void);
 
 static uint8_t s_version;
 static bool s_connected;
@@ -42,19 +48,119 @@ static const uint8_t* preset_regs(flipper_subghz_preset_t preset) {
     }
 }
 
-bool flipper_subghz_chip_begin(void) {
-    furi_hal_spi_acquire(HANDLE);
-    cc1101_reset(HANDLE);
-    cc1101_write_reg(HANDLE, CC1101_IOCFG0, CC1101IocfgHighImpedance);
+/* --- our own accessors ----------------------------------------------------
+ *
+ * WHY THESE EXIST, given that Flipper's cc1101.c has all of them already.
+ *
+ * Every accessor in that file ends in assert() on the status byte the chip
+ * returns. On a Flipper that is a debug aid; here it is a firmware abort, and
+ * three flashes of this app proved it: the board rebooted into the restored
+ * app, aborted again, and sat in a reset loop. A radio that does not answer
+ * must produce a message on screen, never a panic.
+ *
+ * So the transfers are ours and the KNOWLEDGE stays theirs -- the register
+ * addresses, the preset tables, and the frequency word's arithmetic below are
+ * all upstream's, unchanged. Each of these returns false instead of aborting,
+ * and says what came back.
+ *
+ * Bit 7 of every byte the CC1101 clocks out is CHIP_RDYn: set means the chip's
+ * regulator or crystal is not up and nothing else in the reply is meaningful. */
 
-    const uint8_t partnumber = cc1101_get_partnumber(HANDLE);
-    s_version = cc1101_get_version(HANDLE);
+static bool chip_read_reg(uint8_t reg, uint8_t* value, uint8_t* status) {
+    uint8_t tx[2] = {(uint8_t)(reg | CC1101_READ), 0x00};
+    uint8_t rx[2] = {0xFF, 0xFF};
+    if(!furi_hal_spi_bus_trx(HANDLE, tx, rx, sizeof(tx), CC1101_TIMEOUT)) {
+        if(status) *status = 0xFF;
+        return false;
+    }
+    if(status) *status = rx[0];
+    if(value) *value = rx[1];
+    return (rx[0] & 0x80) == 0;
+}
+
+static bool chip_write_reg(uint8_t reg, uint8_t value) {
+    uint8_t tx[2] = {reg, value};
+    uint8_t rx[2] = {0xFF, 0xFF};
+    if(!furi_hal_spi_bus_trx(HANDLE, tx, rx, sizeof(tx), CC1101_TIMEOUT)) return false;
+    return ((rx[0] | rx[1]) & 0x80) == 0;
+}
+
+/* A command strobe is one byte out, one status byte back. */
+static bool chip_strobe(uint8_t strobe, uint8_t* status) {
+    uint8_t tx[1] = {strobe};
+    uint8_t rx[1] = {0xFF};
+    if(!furi_hal_spi_bus_trx(HANDLE, tx, rx, sizeof(tx), CC1101_TIMEOUT)) {
+        if(status) *status = 0xFF;
+        return false;
+    }
+    if(status) *status = rx[0];
+    return (rx[0] & 0x80) == 0;
+}
+
+/* The state machine's current state lives in bits 4-6 of any status byte. */
+static bool chip_wait_state(uint8_t state, uint32_t timeout_us) {
+    const uint32_t steps = timeout_us / 100u + 1u;
+    for(uint32_t i = 0; i < steps; i++) {
+        uint8_t status = 0xFF;
+        if(chip_strobe(CC1101_STROBE_SNOP, &status) && ((status >> 4) & 0x07) == state) {
+            return true;
+        }
+        furi_hal_cortex_delay_us(100);
+    }
+    return false;
+}
+
+/* --- the chip -------------------------------------------------------------- */
+
+/* PROVE THE BUS BEFORE ANYTHING ELSE. This is also the diagnostic that told us
+ * chip select was the original fault: it reports the raw status and version
+ * bytes, which distinguishes "the accessory is not answering" from "the
+ * accessory answered something unexpected". */
+static bool chip_probe(uint8_t* status_out, uint8_t* version_out) {
+    if(!chip_read_reg(CC1101_STATUS_VERSION | CC1101_BURST, version_out, status_out)) {
+        return false;
+    }
+    return true;
+}
+
+bool flipper_subghz_chip_begin(void) {
+    s_connected = false;
+
+    furi_hal_spi_acquire(HANDLE);
+    uint8_t status = 0xFF, version = 0xFF;
+    const bool answered = chip_probe(&status, &version);
     furi_hal_spi_release(HANDLE);
 
-    /* TI's part number for a CC1101 is 0 and the version is 0x14 on every
-     * sample anyone has reported -- but 0x00 and 0xFF are what a bus with
-     * nothing on it returns, so those two are the test, not an equality
-     * against a version we would then have to chase. */
+    if(!answered) {
+        ESP_LOGE(TAG, "CC1101 did not answer: status=0x%02X version=0x%02X", status, version);
+        return false;
+    }
+
+    furi_hal_spi_acquire(HANDLE);
+    const bool reset_ok = flipper_subghz_bus_reset();
+    const bool iocfg_ok = chip_write_reg(CC1101_IOCFG0, CC1101IocfgHighImpedance);
+    uint8_t partnumber = 0xFF, st_part = 0xFF, st_ver = 0xFF;
+    const bool part_ok =
+        chip_read_reg(CC1101_STATUS_PARTNUM | CC1101_BURST, &partnumber, &st_part);
+    const bool ver_ok = chip_read_reg(CC1101_STATUS_VERSION | CC1101_BURST, &s_version, &st_ver);
+    furi_hal_spi_release(HANDLE);
+
+    if(!reset_ok || !iocfg_ok || !part_ok || !ver_ok) {
+        ESP_LOGE(
+            TAG,
+            "CC1101 refused bring-up (reset=%d iocfg=%d part=%d/0x%02X ver=%d/0x%02X)",
+            reset_ok,
+            iocfg_ok,
+            part_ok,
+            st_part,
+            ver_ok,
+            st_ver);
+        return false;
+    }
+
+    /* TI's part number for a CC1101 is 0; 0x00 and 0xFF are what a bus with
+     * nothing on it returns, so those two are the version test, not an equality
+     * against a value we would then have to chase. */
     s_connected = (partnumber == 0) && (s_version != 0x00) && (s_version != 0xFF);
     if(!s_connected) {
         ESP_LOGE(TAG, "no CC1101: partnum=0x%02X version=0x%02X", partnumber, s_version);
@@ -66,9 +172,9 @@ bool flipper_subghz_chip_begin(void) {
 
 void flipper_subghz_chip_end(void) {
     furi_hal_spi_acquire(HANDLE);
-    cc1101_switch_to_idle(HANDLE);
-    cc1101_write_reg(HANDLE, CC1101_IOCFG0, CC1101IocfgHighImpedance);
-    cc1101_shutdown(HANDLE);
+    chip_strobe(CC1101_STROBE_SIDLE, NULL);
+    chip_write_reg(CC1101_IOCFG0, CC1101IocfgHighImpedance);
+    chip_strobe(CC1101_STROBE_SPWD, NULL);
     furi_hal_spi_release(HANDLE);
     s_connected = false;
 }
@@ -85,57 +191,80 @@ void flipper_subghz_chip_load_preset(flipper_subghz_preset_t preset) {
     const uint8_t* data = preset_regs(preset);
 
     furi_hal_spi_acquire(HANDLE);
-    cc1101_reset(HANDLE);
+    flipper_subghz_bus_reset();
+
     size_t i = 0;
     while(data[i]) { /* the table is address/value pairs, 0-terminated */
-        cc1101_write_reg(HANDLE, data[i], data[i + 1]);
+        if(!chip_write_reg(data[i], data[i + 1])) {
+            ESP_LOGW(TAG, "preset register 0x%02X refused", data[i]);
+        }
         i += 2;
     }
+
     /* The eight PA values sit straight after the terminator -- upstream's
-     * layout, so the power a preset implies travels with it. */
-    uint8_t pa[8];
-    memcpy(pa, &data[i + 2], sizeof(pa));
-    cc1101_set_pa_table(HANDLE, pa);
+     * layout, so the power a preset implies travels with it. One burst write:
+     * address, then the eight bytes. */
+    uint8_t tx[9] = {CC1101_PATABLE | CC1101_BURST};
+    uint8_t rx[9] = {0};
+    memcpy(&tx[1], &data[i + 2], 8);
+    if(!furi_hal_spi_bus_trx(HANDLE, tx, rx, sizeof(tx), CC1101_TIMEOUT) || (rx[0] & 0x80)) {
+        ESP_LOGW(TAG, "PA table refused (status 0x%02X)", rx[0]);
+    }
     furi_hal_spi_release(HANDLE);
 }
 
 uint32_t flipper_subghz_chip_set_frequency(uint32_t hz) {
+    /* Upstream's arithmetic, unchanged: the synthesiser's word is the frequency
+     * scaled by 2^16 over the 26 MHz crystal, and the chip quantises to it. */
+    const uint64_t word = (uint64_t)hz * CC1101_FDIV / CC1101_QUARTZ;
+    if((word & CC1101_FMASK) != word) {
+        ESP_LOGE(TAG, "frequency %lu Hz out of range", (unsigned long)hz);
+        return 0;
+    }
+
     furi_hal_spi_acquire(HANDLE);
-    cc1101_switch_to_idle(HANDLE);
-    const uint32_t real = cc1101_set_frequency(HANDLE, hz);
-    cc1101_calibrate(HANDLE);
+    chip_strobe(CC1101_STROBE_SIDLE, NULL);
+    bool ok = chip_write_reg(CC1101_FREQ2, (word >> 16) & 0xFF);
+    ok = chip_write_reg(CC1101_FREQ1, (word >> 8) & 0xFF) && ok;
+    ok = chip_write_reg(CC1101_FREQ0, (word >> 0) & 0xFF) && ok;
+    if(ok) chip_strobe(CC1101_STROBE_SCAL, NULL);
     /* Calibration parks the state machine back in IDLE; if it did not, every
      * later strobe would be answered from the wrong state. */
-    cc1101_wait_status_state(HANDLE, CC1101StateIDLE, 10000);
+    const bool idle = chip_wait_state(CC1101StateIDLE, 10000);
     furi_hal_spi_release(HANDLE);
-    return real;
+
+    if(!ok || !idle) {
+        ESP_LOGW(TAG, "frequency set incomplete (write=%d idle=%d)", ok, idle);
+    }
+    return (uint32_t)(word * CC1101_QUARTZ / CC1101_FDIV);
 }
 
 void flipper_subghz_chip_rx(void) {
     furi_hal_spi_acquire(HANDLE);
-    cc1101_switch_to_rx(HANDLE);
+    chip_strobe(CC1101_STROBE_SRX, NULL);
     furi_hal_spi_release(HANDLE);
 }
 
 void flipper_subghz_chip_tx(void) {
     furi_hal_spi_acquire(HANDLE);
-    cc1101_switch_to_tx(HANDLE);
+    chip_strobe(CC1101_STROBE_STX, NULL);
     furi_hal_spi_release(HANDLE);
 }
 
 void flipper_subghz_chip_idle(void) {
     furi_hal_spi_acquire(HANDLE);
-    cc1101_switch_to_idle(HANDLE);
+    chip_strobe(CC1101_STROBE_SIDLE, NULL);
     furi_hal_spi_release(HANDLE);
 }
 
 float flipper_subghz_chip_rssi(void) {
+    uint8_t raw = 0;
     furi_hal_spi_acquire(HANDLE);
-    const uint8_t raw = cc1101_get_rssi(HANDLE);
+    const bool ok = chip_read_reg(CC1101_STATUS_RSSI | CC1101_BURST, &raw, NULL);
     furi_hal_spi_release(HANDLE);
+    if(!ok) return -127.0f;
 
     /* The datasheet's conversion: two's complement, half-dB steps, minus the
      * 74 dB offset for the 868 MHz front end. */
-    int8_t signed_raw = (int8_t)raw;
-    return ((float)signed_raw / 2.0f) - 74.0f;
+    return ((float)(int8_t)raw / 2.0f) - 74.0f;
 }

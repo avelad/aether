@@ -81,7 +81,16 @@ idf_component_register(
 
 # Upstream's C is not ours to hold to our warnings; our own files stay under
 # the project's normal ones so real bugs surface.
+#
+# -Dmalloc: ON THE FLIPPER, malloc RETURNS ZEROED MEMORY. Their memmgr says so
+# and their code relies on it -- subghz_protocol_decoder_power_smart_alloc(),
+# for one, mallocs its instance and sets two fields, leaving the Manchester
+# state uninitialised. Fed from our worker it indexed a four-entry transition
+# table with whatever the heap held and took the firmware down with it. Newlib's
+# malloc makes no such promise, so the vendored sources get one that does. The
+# macro also rewrites stdlib.h's own declaration, which is what gives the
+# replacement a prototype under GCC 14.
 set_source_files_properties(
     ${FLIPPER_SUBGHZ_VENDORED_SRCS}
-    PROPERTIES COMPILE_OPTIONS "-w"
+    PROPERTIES COMPILE_OPTIONS "-w;-Dmalloc=flipper_subghz_alloc"
     DIRECTORY "${CMAKE_CURRENT_LIST_DIR}")

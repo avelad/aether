@@ -118,6 +118,10 @@ static bool decoders_alloc(void) {
         if(!d) continue;
         subghz_protocol_decoder_base_set_decoder_callback(
             (SubGhzProtocolDecoderBase*)d, on_decoder_hit, NULL);
+        /* Upstream's receiver resets every decoder before the first symbol
+         * reaches it, and some of them only establish their starting state
+         * here rather than in alloc. */
+        if(p->decoder->reset) p->decoder->reset(d);
         s_slots[s_slot_count].protocol = p;
         s_slots[s_slot_count].decoder = d;
         s_slot_count++;
