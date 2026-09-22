@@ -21,7 +21,11 @@
  * Widening this list is an edit to this file and nothing else: the vendored
  * tree already has every protocol in it, and the CMakeLists compiles what is
  * named here. */
+#include <string.h>
+
 #include <lib/subghz/registry.h>
+
+#include "flipper_subghz.h"
 
 #include <lib/subghz/protocols/ansonic.h>
 #include <lib/subghz/protocols/bett.h>
@@ -42,6 +46,7 @@
 #include <lib/subghz/protocols/mastercode.h>
 #include <lib/subghz/protocols/megacode.h>
 #include <lib/subghz/protocols/nice_flo.h>
+#include <lib/subghz/protocols/nice_flor_s.h>
 #include <lib/subghz/protocols/phoenix_v2.h>
 #include <lib/subghz/protocols/power_smart.h>
 #include <lib/subghz/protocols/princeton.h>
@@ -73,7 +78,31 @@ static const SubGhzProtocol* const subghz_protocol_registry_items[] = {
     &subghz_protocol_phoenix_v2,
     &subghz_protocol_power_smart,
     &subghz_protocol_smc5326,
+    /* ROLLING, and here for what it can still tell us -- see below. */
+    &subghz_protocol_nice_flor_s,
 };
+
+/* WHICH OF THESE CANNOT BE REPLAYED.
+ *
+ * A rolling code carries a counter the receiver remembers, so a captured frame
+ * is spent the moment it is sent: replaying it is not a limitation of this port
+ * but of what the gate will accept. Recognising one is still worth doing --
+ * "Nice FloR-S, rolling code" is an answer, and "nothing" is not -- so the
+ * decoder is registered and the app says plainly that Send will not work.
+ *
+ * Matched by name because that is what a decoder reports and what travels into
+ * a saved file; the vtable carries no such flag. */
+static const char* const kRollingProtocols[] = {
+    SUBGHZ_PROTOCOL_NICE_FLOR_S_NAME,
+};
+
+bool flipper_subghz_protocol_is_rolling(const char* name) {
+    if(!name) return false;
+    for(size_t i = 0; i < sizeof(kRollingProtocols) / sizeof(kRollingProtocols[0]); i++) {
+        if(strcmp(name, kRollingProtocols[i]) == 0) return true;
+    }
+    return false;
+}
 
 const SubGhzProtocolRegistry subghz_protocol_registry = {
     .items = subghz_protocol_registry_items,

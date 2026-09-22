@@ -37,8 +37,14 @@ typedef enum {
 typedef struct {
     const char* protocol; /* static, from the registry */
     uint8_t hash; /* the decoder's hash of the parcel: dedupes repeats */
+    bool rolling; /* a counter the receiver remembers: cannot be replayed */
     char text[192];
 } flipper_subghz_decoded_t;
+
+/* True for the families whose frame carries a counter the receiver will not
+ * accept twice. Recognising one is useful; replaying it is not possible, and
+ * the app says so rather than letting a person try. */
+bool flipper_subghz_protocol_is_rolling(const char* name);
 
 /* Called on the worker task, never from an ISR. `pulses`/`count` are the raw
  * timing list that produced this decode (signed microseconds, positive =
@@ -67,7 +73,13 @@ uint8_t flipper_subghz_version(void);
 uint32_t flipper_subghz_set_frequency(uint32_t hz);
 void flipper_subghz_load_preset(flipper_subghz_preset_t preset);
 
-/* Current received signal strength, dBm. Meaningful only while receiving. */
+/* Current received signal strength, dBm. Meaningful only while receiving.
+ *
+ * SAMPLED BY THE WORKER, not read here: one task owns the chip (the rule the
+ * NFC port learned the hard way), so this returns the most recent cached
+ * reading rather than putting an SPI transaction on the caller's task. It is
+ * refreshed every few milliseconds, which is finer than any UI needs and fine
+ * enough to gate a recording on. */
 float flipper_subghz_rssi(void);
 
 /* --- receiving ------------------------------------------------------------ */

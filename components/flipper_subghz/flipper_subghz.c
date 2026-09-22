@@ -6,6 +6,9 @@
 
 #include "hal/flipper_subghz_chip.h"
 
+/* Filled by the worker in flipper_subghz_rx.c. */
+float flipper_subghz_rx_cached_rssi(void);
+
 bool flipper_subghz_begin(void) {
     return flipper_subghz_chip_begin();
 }
@@ -31,8 +34,10 @@ void flipper_subghz_load_preset(flipper_subghz_preset_t preset) {
     flipper_subghz_chip_load_preset(preset);
 }
 
+/* The cache the worker fills; see the header. Reading the chip from whatever
+ * task asks would put a second owner on the SPI bus. */
 float flipper_subghz_rssi(void) {
-    return flipper_subghz_chip_rssi();
+    return flipper_subghz_rx_cached_rssi();
 }
 
 /* The zeroing allocator the vendored sources are compiled against; see the

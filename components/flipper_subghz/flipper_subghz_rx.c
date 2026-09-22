@@ -70,6 +70,34 @@ static void* s_ctx;
 static int32_t* s_frame;
 static size_t s_frame_len;
 
+/* The worker's RSSI cache: one SPI read every RSSI_PERIOD_MS, which is the
+ * only place the chip is read while receiving. */
+#define RSSI_PERIOD_MS 20
+static volatile float s_rssi = -127.0f;
+
+float flipper_subghz_rx_cached_rssi(void) {
+    return s_rssi;
+}
+
+/* THE GLITCH FILTER, and why a raw capture needs one.
+ *
+ * In OOK the CC1101's data slicer has no squelch: with no carrier it slices
+ * noise and GDO0 chatters continuously. Measured on this board, a recording
+ * with nothing transmitting filled thousands of runs in seconds -- and those
+ * runs were also being fed to every decoder, so a real frame arrived
+ * interleaved with rubbish and no state machine ever completed.
+ *
+ * Upstream solves it the same way (subghz_worker.c's "prolong"): a run too
+ * short to belong to any protocol is not dropped, which would corrupt the
+ * sequence, but ABSORBED into the run before it. The threshold is not a guess
+ * -- the shortest symbol in any protocol this build registers is a couple of
+ * hundred microseconds, so nothing at 60 us can be signal. */
+#define MIN_RUN_US 60
+
+static bool s_pend_valid;
+static bool s_pend_level;
+static uint32_t s_pend_dur;
+
 static void decoders_free(void) {
     if(!s_slots) return;
     for(size_t i = 0; i < s_slot_count; i++) {
@@ -88,6 +116,7 @@ static void on_decoder_hit(SubGhzProtocolDecoderBase* base, void* context) {
     flipper_subghz_decoded_t out = {0};
     out.protocol = base->protocol->name;
     out.hash = base->protocol->decoder->get_hash_data(base);
+    out.rolling = flipper_subghz_protocol_is_rolling(out.protocol);
 
     /* The protocol's own rendering. Each lays its fields out differently, so
      * this string is the honest representation of what was decoded -- the same
@@ -143,24 +172,56 @@ static void feed_all(bool level, uint32_t duration_us) {
     }
 }
 
+/* Every run reaches the decoders and the recorder through here. */
+static void filter_feed(bool level, uint32_t duration_us) {
+    if(!s_pend_valid) {
+        s_pend_valid = true;
+        s_pend_level = level;
+        s_pend_dur = duration_us;
+        return;
+    }
+    /* Too short to be a symbol, or the same level twice because the run
+     * between them was absorbed: both mean "still the same run". */
+    if(duration_us < MIN_RUN_US || level == s_pend_level) {
+        s_pend_dur += duration_us;
+        return;
+    }
+    feed_all(s_pend_level, s_pend_dur);
+    s_pend_level = level;
+    s_pend_dur = duration_us;
+}
+
+static void filter_flush(void) {
+    if(s_pend_valid) feed_all(s_pend_level, s_pend_dur);
+    s_pend_valid = false;
+    s_pend_dur = 0;
+}
+
 static void rx_task(void* arg) {
     (void)arg;
     rmt_symbol_word_t chunk[DRAIN_CHUNK];
+    TickType_t next_rssi = 0;
 
     while(!s_stop) {
+        if(xTaskGetTickCount() >= next_rssi) {
+            s_rssi = flipper_subghz_chip_rssi();
+            next_rssi = xTaskGetTickCount() + pdMS_TO_TICKS(RSSI_PERIOD_MS);
+        }
         const size_t n = flipper_subghz_rmt_rx_read(chunk, DRAIN_CHUNK, 100);
         for(size_t i = 0; i < n && !s_stop; i++) {
             if(chunk[i].duration0 == 0) {
-                /* The synthesised end-of-transmission silence. Hand it over as
-                 * one long low run -- the decoders' reset condition -- and then
-                 * start a new frame. */
+                /* The synthesised end-of-transmission silence. Flush whatever
+                 * run the filter was still holding, hand the gap over as one
+                 * long low run -- the decoders' reset condition -- and start a
+                 * new frame. */
+                filter_flush();
                 feed_all(false, flipper_subghz_rmt_gap_us());
                 s_frame_len = 0;
                 continue;
             }
-            feed_all(chunk[i].level0 != 0, chunk[i].duration0);
+            filter_feed(chunk[i].level0 != 0, chunk[i].duration0);
             if(chunk[i].duration1 != 0) {
-                feed_all(chunk[i].level1 != 0, chunk[i].duration1);
+                filter_feed(chunk[i].level1 != 0, chunk[i].duration1);
             }
         }
     }
@@ -197,6 +258,8 @@ bool flipper_subghz_rx_start(
     }
     flipper_subghz_chip_rx();
 
+    s_pend_valid = false;
+    s_rssi = -127.0f;
     s_stop = false;
     /* Above the UI, below the NFC worker: it must not miss the ring, but it is
      * draining a buffer, not meeting a radio deadline. */
@@ -220,6 +283,8 @@ void flipper_subghz_rx_stop(void) {
     free(s_frame);
     s_frame = NULL;
     s_frame_len = 0;
+    s_pend_valid = false;
+    s_rssi = -127.0f;
     s_on_decoded = NULL;
     s_on_pulse = NULL;
     s_ctx = NULL;

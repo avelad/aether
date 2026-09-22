@@ -409,6 +409,9 @@ typedef struct {
                            * number that looks right until it does not. */
     uint16_t count;       /* how many times this parcel has repeated */
     uint32_t pulses;      /* runs captured for it; 0 if none were kept */
+    bool     rolling;     /* the frame carries a counter the receiver
+                           * remembers, so a replay is refused by the gate
+                           * itself. Recognised, but never re-sendable. */
 } board_subghz_signal_t;
 
 /* True when the accessory is attached and its CC1101 came up. */
@@ -428,6 +431,11 @@ float board_subghz_rssi(void);
 
 /* Copy up to `max` decoded signals, newest first. Returns how many. */
 uint8_t board_subghz_signals(board_subghz_signal_t *out, uint8_t max);
+
+/* True for the protocol families whose frame carries a counter the receiver
+ * remembers. Exposed because a signal read back from a file has only its
+ * protocol name, and the answer must be the same as the live one's. */
+bool board_subghz_protocol_is_rolling(const char *protocol);
 void board_subghz_clear(void);
 
 /* The timings behind the newest decoded signal, so a recognised signal can be

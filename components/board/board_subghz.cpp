@@ -91,6 +91,15 @@ static size_t s_last_pulse_count;
 static bool s_recording;
 static int32_t *s_record;
 static size_t s_record_len;
+/* The noise floor the recorder gates against, tracked while recording. The
+ * CC1101's OOK slicer has no squelch -- with no carrier it slices noise and
+ * chatters continuously -- so recording every run it reports fills the buffer
+ * with rubbish that replays as nothing. Measured on this board: thousands of
+ * runs in seconds with nothing transmitting. The worker's RSSI cache is the
+ * honest test for "is there a carrier", and the floor is learned rather than
+ * assumed, because it moves with the band, the antenna and the room. */
+#define SQUELCH_MARGIN_DB 8.0f
+static float s_noise_floor;
 
 /* strncpy of a string exactly as long as the field warns under -Werror
  * (stringop-truncation) and, worse, would leave it unterminated. Truncating on
@@ -153,6 +162,7 @@ static void on_decoded(const flipper_subghz_decoded_t *d, const int32_t *pulses,
     copy_str(s->protocol, sizeof(s->protocol), d->protocol);
     copy_str(s->text, sizeof(s->text), d->text);
     s->hash = d->hash;
+    s->rolling = d->rolling;
     s->frequency = s_frequency;
     s->preset = s_preset;
     s->count = 1;
@@ -175,6 +185,11 @@ static void on_pulse(int32_t signed_us, void *ctx)
      * s_record_len, which is written last. A recording that is one run short
      * for one poll is not worth serialising the capture path for. */
     if (!s_recording || !s_record) return;
+
+    const float rssi = flipper_subghz_rssi();
+    if (rssi < s_noise_floor) s_noise_floor = rssi;
+    if (rssi < s_noise_floor + SQUELCH_MARGIN_DB) return; /* nobody is talking */
+
     if (s_record_len < RECORD_MAX) s_record[s_record_len++] = signed_us;
 }
 
@@ -271,6 +286,11 @@ extern "C" uint8_t board_subghz_signals(board_subghz_signal_t *out, uint8_t max)
     return n;
 }
 
+extern "C" bool board_subghz_protocol_is_rolling(const char *protocol)
+{
+    return flipper_subghz_protocol_is_rolling(protocol);
+}
+
 extern "C" void board_subghz_clear(void)
 {
     if (!lock()) return;
@@ -296,6 +316,10 @@ extern "C" bool board_subghz_record_start(void)
     }
     if (!s_record) return false;
     s_record_len = 0;
+    /* Start from what the band sounds like right now and let it fall: a floor
+     * that only ever goes down cannot be raised by the signal we are waiting
+     * for. */
+    s_noise_floor = flipper_subghz_rssi();
     s_recording = true;
     return true;
 }
@@ -355,7 +379,13 @@ extern "C" uint8_t board_subghz_signals(board_subghz_signal_t *o, uint8_t m)
 {
     (void)o; (void)m; return 0;
 }
+extern "C" bool board_subghz_protocol_is_rolling(const char *protocol)
+{
+    return flipper_subghz_protocol_is_rolling(protocol);
+}
+
 extern "C" void board_subghz_clear(void) {}
+extern "C" bool board_subghz_protocol_is_rolling(const char *p) { (void)p; return false; }
 extern "C" size_t board_subghz_last_pulses(int32_t *b, size_t c) { (void)b; (void)c; return 0; }
 extern "C" bool board_subghz_record_start(void) { return false; }
 extern "C" void board_subghz_record_stop(void) {}

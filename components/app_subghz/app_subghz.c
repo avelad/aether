@@ -123,6 +123,19 @@ EXT_RAM_BSS_ATTR static board_subghz_signal_t s_signals[16];
 static uint8_t s_signal_count;
 static uint8_t s_drawn_count; /* what the list currently shows */
 
+/* How far the band has to lift above its own floor before we are willing to
+ * say somebody transmitted rather than that the band is empty.
+ *
+ * PROVISIONAL, and marked so on purpose: it is set from what an AGC'd OOK
+ * front end does between a quiet band and a remote in the same room, not from
+ * a measurement of this antenna. Too low and a quiet band claims it heard
+ * something; the failure is a misleading sentence, not a wrong action, and the
+ * number is the only thing that needs changing. */
+#define HEARD_SWING_DB 12.0f
+static float s_rssi_floor = 0.0f;
+static float s_rssi_peak = -127.0f;
+static float s_rssi_swing_db;
+
 /* RECORD */
 static lv_obj_t *s_rec_btn_lbl, *s_rec_time, *s_rec_pulses;
 static bool s_recording;
@@ -369,6 +382,10 @@ static bool store_load(const char *name, board_subghz_signal_t *sig,
         }
     }
     fclose(f);
+    /* Derived, not stored: the file carries the protocol name, and whether a
+     * family is rolling is a property of the family, not of the recording.
+     * Deciding it here also means an older file gets the right answer. */
+    sig->rolling = board_subghz_protocol_is_rolling(sig->protocol);
     sig->pulses = (uint32_t)*count;
     return true;
 }
@@ -446,6 +463,34 @@ static void tx_ask(lv_event_t *e)
 {
     (void)e;
     if (!s_focus_pulses || s_focus_pulse_count == 0) return;
+
+    /* A rolling code is not refused because this build is incomplete -- it is
+     * refused because the receiver will not accept it. Offering Send anyway
+     * would teach a person that the radio is broken. */
+    if (s_focus.rolling) {
+        lv_obj_t *m = os_modal_open(OS_MODAL_CENTRE);
+
+        lv_obj_t *t = lv_label_create(m);
+        lv_label_set_text(t, T(T_ROLLING));
+        lv_obj_set_style_text_font(t, &aether_font_20, LV_PART_MAIN);
+
+        lv_obj_t *w = lv_label_create(m);
+        lv_label_set_text(w, T(T_ROLLING_WHY));
+        lv_label_set_long_mode(w, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(w, LV_PCT(100));
+        lv_obj_set_style_text_font(w, &aether_font_16, LV_PART_MAIN);
+
+        lv_obj_t *r = lv_obj_create(m);
+        lv_obj_set_width(r, LV_PCT(100));
+        lv_obj_set_height(r, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(r, 0, LV_PART_MAIN);
+        lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+        lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+        action(r, T(T_GOT_IT), tx_cancel, 0x21262d);
+        return;
+    }
 
     lv_obj_t *m = os_modal_open(OS_MODAL_CENTRE);
 
@@ -564,6 +609,23 @@ static void detail_build(lv_obj_t *root)
     lv_label_set_text(pn, n);
     lv_obj_set_style_text_font(pn, &aether_font_20, LV_PART_MAIN);
 
+    /* A rolling code gets its own card, and it is the FIRST thing on this
+     * side: it is the answer to "why does the gate ignore this?", and a person
+     * deserves it before they press Send and conclude the device is broken. */
+    if (s_focus.rolling) {
+        lv_obj_t *roll = card(right);
+        lv_obj_set_style_bg_color(roll, lv_color_hex(0x2a1e14), LV_PART_MAIN);
+        lv_obj_t *rt = lv_label_create(roll);
+        lv_label_set_text(rt, T(T_ROLLING));
+        lv_obj_set_style_text_color(rt, lv_color_hex(0xf0b429), LV_PART_MAIN);
+        lv_obj_set_style_text_font(rt, &aether_font_20, LV_PART_MAIN);
+        lv_obj_t *rw = lv_label_create(roll);
+        lv_label_set_text(rw, T(T_ROLLING_WHY));
+        lv_label_set_long_mode(rw, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(rw, LV_PCT(100));
+        lv_obj_set_style_text_font(rw, &aether_font_16, LV_PART_MAIN);
+    }
+
     lv_obj_t *warn = card(right);
     lv_obj_set_style_bg_color(warn, lv_color_hex(0x2a1e14), LV_PART_MAIN);
     lv_obj_t *wl = lv_label_create(warn);
@@ -582,8 +644,10 @@ static void detail_build(lv_obj_t *root)
     lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    action(row, T(T_SEND), tx_ask, 0x1f6feb);
-    action(row, T(T_SAVE), detail_save, 0x21262d);
+    /* Send stays reachable on a rolling code -- pressing it is how a person
+     * finds out why -- but it stops looking like the thing to do. */
+    action(row, T(T_SEND), tx_ask, s_focus.rolling ? 0x21262d : 0x1f6feb);
+    action(row, T(T_SAVE), detail_save, s_focus.rolling ? 0x1f6feb : 0x21262d);
 }
 
 static void detail_destroy(void)
@@ -694,6 +758,13 @@ static void list_row(lv_obj_t *parent, const board_subghz_signal_t *sig, int idx
     lv_obj_t *d = muted(c, detail);
     lv_label_set_long_mode(d, LV_LABEL_LONG_DOT);
     lv_obj_set_width(d, LV_PCT(100));
+
+    if (sig->rolling) {
+        lv_obj_t *r = lv_label_create(c);
+        lv_label_set_text(r, T(T_ROLLING));
+        lv_obj_set_style_text_color(r, lv_color_hex(0xf0b429), LV_PART_MAIN);
+        lv_obj_set_style_text_font(r, &aether_font_16, LV_PART_MAIN);
+    }
 }
 
 static void listen_refresh(void)
@@ -702,7 +773,17 @@ static void listen_refresh(void)
     lv_obj_clean(s_list);
 
     if (s_signal_count == 0) {
-        os_empty(s_list, T(T_EMPTY_LISTEN), T(T_EMPTY_LISTEN_HINT));
+        /* "Nothing heard" and "heard something we cannot read" are different
+         * answers, and the second is the one a rolling-code remote produces:
+         * the RSSI jumps every time the button goes down and no decoder ever
+         * fires. Telling them apart is what the swing in RSSI is for -- a band
+         * that only ever sits at its floor is quiet; one that lifts ten
+         * decibels and comes back had somebody talking on it. */
+        if (s_rssi_swing_db >= HEARD_SWING_DB) {
+            os_empty(s_list, T(T_HEARD), T(T_HEARD_HINT));
+        } else {
+            os_empty(s_list, T(T_EMPTY_LISTEN), T(T_EMPTY_LISTEN_HINT));
+        }
     } else {
         for (int i = 0; i < s_signal_count; i++) list_row(s_list, &s_signals[i], i);
     }
@@ -995,6 +1076,11 @@ static void restart_radio(void)
 {
     board_subghz_stop();
     if (board_subghz_available()) {
+        /* A new band is a new noise floor: what was heard on the old one says
+         * nothing about this one. */
+        s_rssi_floor = 0.0f;
+        s_rssi_peak = -127.0f;
+        s_rssi_swing_db = 0.0f;
         board_subghz_start(FREQS[s_freq_idx].hz, (uint8_t)s_preset);
     }
     board_subghz_clear();
@@ -1167,6 +1253,17 @@ static void tick(lv_timer_t *t)
 
         if (s_rssi_bar) {
             const float rssi = board_subghz_rssi();
+            /* A floor that only falls and a peak that only rises: the gap
+             * between them is what "somebody transmitted" looks like. */
+            if (rssi > -127.0f) {
+                if (rssi < s_rssi_floor) s_rssi_floor = rssi;
+                if (rssi > s_rssi_peak) s_rssi_peak = rssi;
+                const float swing = s_rssi_peak - s_rssi_floor;
+                if (swing > s_rssi_swing_db) {
+                    s_rssi_swing_db = swing;
+                    if (s_signal_count == 0) listen_refresh();
+                }
+            }
             lv_bar_set_value(s_rssi_bar, (int32_t)rssi, LV_ANIM_OFF);
             char r[24];
             snprintf(r, sizeof(r), "%d dBm", (int)rssi);
@@ -1278,6 +1375,9 @@ static void on_create(lv_obj_t *root)
     lv_obj_remove_flag(s_body, LV_OBJ_FLAG_SCROLLABLE);
 
     s_mode = MODE_LISTEN;
+    s_rssi_floor = 0.0f;
+    s_rssi_peak = -127.0f;
+    s_rssi_swing_db = 0.0f;
     board_subghz_start(FREQS[s_freq_idx].hz, (uint8_t)s_preset);
     build_body();
 

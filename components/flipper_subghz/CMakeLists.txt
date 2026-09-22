@@ -46,6 +46,7 @@ set(FLIPPER_SUBGHZ_VENDORED_SRCS
     "${FLIPPER_SUBGHZ}/subghz/protocols/mastercode.c"
     "${FLIPPER_SUBGHZ}/subghz/protocols/megacode.c"
     "${FLIPPER_SUBGHZ}/subghz/protocols/nice_flo.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/nice_flor_s.c"
     "${FLIPPER_SUBGHZ}/subghz/protocols/phoenix_v2.c"
     "${FLIPPER_SUBGHZ}/subghz/protocols/power_smart.c"
     "${FLIPPER_SUBGHZ}/subghz/protocols/princeton.c"

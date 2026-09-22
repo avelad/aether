@@ -807,7 +807,28 @@ static const board_subghz_signal_t SG_SCRIPT[] = {
         .count = 2,
         .pulses = 96,
     },
+    /* A rolling code, so the refusal path and its card are on screen in the
+     * simulator and not only in front of a real gate. Nice FloR-S is what a
+     * Nice remote actually produces, and its serial is deliberately not
+     * meaningful here: without the manufacturer table the firmware cannot
+     * print a true one either. */
+    {
+        .protocol = "Nice FloR-S",
+        .text = "Nice FloR-S 52bit\nKey:0x1A72B004C5A31\nSn:0x04C5A Btn:1",
+        .hash = 0x7B,
+        .frequency = 433920000u,
+        .preset = 0,
+        .age_ms = 9000,
+        .count = 3,
+        .pulses = 210,
+        .rolling = true,
+    },
 };
+
+bool board_subghz_protocol_is_rolling(const char *protocol)
+{
+    return protocol && strcmp(protocol, "Nice FloR-S") == 0;
+}
 
 bool board_subghz_available(void) { return kbd_here(); }
 
@@ -829,21 +850,35 @@ float board_subghz_rssi(void)
 {
     if (!s_sg_running) return -127.0f;
     /* A band that is never completely quiet, and never pegged: what an antenna
-     * in a room actually reads. */
+     * in a room actually reads. QUIET flattens the wander so the app's "nothing
+     * heard" state is reachable; NOISY keeps the swing without handing over any
+     * decoded signal, which is what a rolling-code remote looks like to us --
+     * the needle jumps and no decoder ever fires. */
+    if (getenv("AETHER_SUBGHZ_NOISY")) {
+        /* A remote is being pressed and nothing decodes it: the needle slams
+         * between the floor and a strong carrier from the first read. */
+        return (s_sg_ticks & 1) ? -58.0f : -92.0f;
+    }
+    if (getenv("AETHER_SUBGHZ_QUIET")) {
+        return -92.0f + (float)((s_sg_ticks * 3) % 4);
+    }
     return -92.0f + (float)((s_sg_ticks * 7) % 30);
 }
 
 uint8_t board_subghz_signals(board_subghz_signal_t *out, uint8_t max)
 {
     if (!out || max == 0 || !s_sg_running) return 0;
-    if (getenv("AETHER_SUBGHZ_QUIET")) return 0;
 
+    /* Before the QUIET check, not after: the clock behind the RSSI wander is
+     * this counter, and a quiet band still has a band. */
     s_sg_ticks++;
-    /* Both arrive within the first couple of seconds of listening. */
-    const uint8_t have = s_sg_ticks > 5 ? 2 : (s_sg_ticks > 2 ? 1 : 0);
+    if (getenv("AETHER_SUBGHZ_QUIET")) return 0;
+    /* All three arrive within the first couple of seconds of listening. */
+    const uint8_t have = s_sg_ticks > 2 ? 3 : (s_sg_ticks > 1 ? 2 : 1);
     const uint8_t n = have < max ? have : max;
     for (uint8_t i = 0; i < n; i++) {
-        out[i] = SG_SCRIPT[i];
+        /* Newest first, the order the app reads them in. */
+        out[i] = SG_SCRIPT[n - 1 - i];
         out[i].frequency = s_sg_freq;
         out[i].preset = s_sg_preset;
     }
