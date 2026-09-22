@@ -1,0 +1,1045 @@
+/*
+ * Espectro — what is using the 2.4 GHz band, on the keyboard accessory's
+ * nRF24L01+.
+ *
+ * THE ONE FACT THAT SHAPES EVERY PIXEL HERE: the nRF24's RPD register is a
+ * single bit — "above -64 dBm in this channel, or not". There is no magnitude
+ * and nothing below the threshold. So this app never draws power. It draws
+ * OCCUPANCY: of the sweeps in the window, how many found something. board.h
+ * says the same thing where the board layer starts, and the footnote says it
+ * where the user can read it, because a spectrum analyser that is not showing
+ * dBm has to admit so on the screen.
+ *
+ * AND THE NUMBER THAT SET THE COLOURS, measured on hardware 2026-09-22 before
+ * any of this was drawn: a genuinely busy Wi-Fi channel comes out near 65
+ * per-mille. Not 65 percent — 6.5 percent. A 60 us dwell inside a ~60 ms sweep
+ * listens to each channel about a tenth of a percent of the time, so the honest
+ * absolute ceiling is around 100 per-mille and the thresholds sit under it. The
+ * first draft of this screen used 25 % and 60 %, straight from the mockup, and
+ * would have painted the entire real world green. That is why ABS_FULL is 100
+ * and not 1000, and why "Auto" exists at all.
+ *
+ * TWO VIEWS OVER THE SAME NUMBERS. Bars answer "what is busy"; the waterfall
+ * answers "when was it busy", which is the only way to tell a microwave oven
+ * from a router. They share one geometry function so a channel is at the same x
+ * in both, and so the cursor survives switching between them.
+ *
+ * NO EMPTY STATE FOR A MISSING RADIO, deliberately: the descriptor carries
+ * needs_keyboard, so without the accessory this app is not on Home at all and
+ * os_core sends it Home if the accessory leaves while it is open. A screen
+ * explaining an absent module would be a screen nobody can reach.
+ */
+#include "app_espectro.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "aether_font.h"
+#include "aether_icons.h"
+#include "board.h"
+#include "esp_heap_caps.h"
+#include "nvs.h"
+#include "os_core.h"
+#include "os_i18n.h"
+#include "os_metrics.h"
+#include "os_modal.h"
+#include "os_power.h"
+#include "rfscan_acc.h"
+
+#include "app_espectro_i18n_T.inc"
+
+static const char *T(int id)
+{
+    const char *s = T_STR[os_i18n_lang()][id];
+    return s ? s : T_STR[OS_LANG_EN][id];
+}
+
+/* ------------------------------------------------------------------ palette */
+
+#define C_CARD    0x161b22
+#define C_BORDER  0x262d37
+#define C_TEXT    0xe6edf3
+#define C_MUTED   0x8a949e
+#define C_DIM     0x6b7480
+#define C_GRID    0x1f252e
+#define C_AXIS    0x384150
+#define C_ACCENT  0x4c8dff
+#define C_CHIP_ON 0x1f6feb
+#define C_GREEN   0x30d158
+#define C_YELLOW  0xffd60a
+#define C_RED     0xff453a
+#define C_WHITE   0xffffff
+
+/* The waterfall's thermal ramp: black through blue, teal and green to yellow,
+ * orange and finally white for a channel that was busy on every sweep in the
+ * row. Nine steps because a row is 32 sweeps and eight thresholds is as fine as
+ * the eye reads a 4 px band. */
+static const uint32_t THERMAL[9] = {
+    0x0a0d12, 0x0e2244, 0x14417f, 0x1668c0, 0x0f9488,
+    0x35c759, 0xffd60a, 0xff7a1a, 0xffffff,
+};
+
+/* The occupancy that fills a bar, and the top of the absolute colour ramp. See
+ * the header: the measured world lives under a tenth of this scale's old value. */
+#define ABS_FULL 100      /* per-mille */
+
+/* How tall one waterfall row is drawn, and the tallest canvas we will need.
+ *
+ * THE CANVAS IS 1:1 IN Y ON PURPOSE. Stretching N data rows onto a plot of some
+ * other height gives some rows one pixel and their neighbours two, which turned
+ * a legible band into a mush of speckle in the simulator. So the canvas is
+ * exactly as tall as the plot and a row is painted as a WF_ROW_PX band: only X
+ * is scaled, and there by a whole number of pixels per channel. */
+#define WF_ROW_PX  4
+#define WF_MAX_H 640
+
+/* Wi-Fi's three non-overlapping channels, in nRF24 channel numbers: a 20 MHz
+ * channel centred on 2412/2437/2462 MHz reaches ten either side. */
+static const struct { uint8_t lo, hi; const char *tag; } WIFI[3] = {
+    { 2, 22, "W1" }, { 27, 47, "W6" }, { 52, 72, "W11" },
+};
+
+/* ------------------------------------------------------------------- state */
+
+enum { VIEW_BARS = 0, VIEW_WATERFALL = 1 };
+
+static lv_obj_t *s_root;
+static lv_obj_t *s_stage;        /* the drawing surface; owns all geometry */
+static lv_obj_t *s_canvas;       /* the waterfall, a child of the stage     */
+static lv_obj_t *s_peak_big;
+static lv_obj_t *s_peak_sub;   /* portrait only */
+static lv_obj_t *s_occ;        /* landscape only */
+static lv_obj_t *s_rate;
+static lv_obj_t *s_dot;
+static lv_obj_t *s_view_chip[2];
+static lv_obj_t *s_pause_chip;
+static lv_timer_t *s_tick;
+
+static bool s_wide;
+static int  s_view;
+static bool s_paused;
+static bool s_auto;              /* auto-ranged colour scale */
+static bool s_ism;               /* show 0-85 instead of 0-125 */
+static int  s_cursor = -1;       /* pinned channel, -1 for none */
+
+static board_nrf_snapshot_t s_snap;
+static uint8_t *s_rows;          /* WF_ROWS * RFSCAN_CHANNELS */
+static uint8_t *s_cvbuf;
+static uint32_t s_seen_rows;     /* completed rows last painted */
+static bool s_wf_dirty;
+
+/* The sheet's chips, so a tap can restyle them without deleting the object
+ * whose event is running. os_modal owns whether the sheet is open; this is only
+ * the list of things to repaint while it is. */
+#define CHIPS_MAX 16
+static struct { lv_obj_t *obj; uint8_t group; uint8_t value; } s_chips[CHIPS_MAX];
+static int s_nchips;
+
+enum { G_WINDOW = 0, G_CADENCE, G_SCALE, G_RANGE };
+
+/* --------------------------------------------------------------- settings */
+
+/* APP-PATTERN §6: small settings in NVS, under the app's own namespace, loaded
+ * into defaults that are already valid. */
+static void settings_load(void)
+{
+    nvs_handle_t h;
+    uint16_t window = RFSCAN_WIN_DEFAULT;
+    uint8_t cadence = BOARD_NRF_BALANCED;
+    /* i32 for all of them: it is the one width both ESP-IDF and the simulator's
+     * shim carry, and a setting that only persists on the device is a setting
+     * whose persistence nobody ever tests. */
+    if (nvs_open("espectro", NVS_READONLY, &h) == ESP_OK) {
+        int32_t v = 0;
+        if (nvs_get_i32(h, "view", &v) == ESP_OK) s_view = v ? VIEW_WATERFALL : VIEW_BARS;
+        if (nvs_get_i32(h, "auto", &v) == ESP_OK) s_auto = v != 0;
+        if (nvs_get_i32(h, "ism", &v) == ESP_OK)  s_ism = v != 0;
+        if (nvs_get_i32(h, "cadence", &v) == ESP_OK && v >= 0 && v <= BOARD_NRF_SENSITIVE) {
+            cadence = (uint8_t)v;
+        }
+        if (nvs_get_i32(h, "window", &v) == ESP_OK && (v == 100 || v == 300 || v == 1000)) {
+            window = (uint16_t)v;
+        }
+        nvs_close(h);
+    }
+    board_nrf_set_window(window);
+    board_nrf_set_cadence((board_nrf_cadence_t)cadence);
+}
+
+static void settings_save(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("espectro", NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_i32(h, "view", s_view == VIEW_WATERFALL);
+    nvs_set_i32(h, "auto", s_auto);
+    nvs_set_i32(h, "ism", s_ism);
+    nvs_set_i32(h, "cadence", (int32_t)board_nrf_cadence());
+    nvs_set_i32(h, "window", (int32_t)board_nrf_window());
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+/* -------------------------------------------------------------- geometry */
+
+typedef struct {
+    int32_t px1, py1, px2, py2;   /* the plot rectangle, absolute            */
+    int lo, hi, n;                /* channels drawn                          */
+    int pitch, bw;                /* pixels per channel, and the bar's width */
+} geom_t;
+
+/* The left gutter carries the scale (bars) or the clock (waterfall); the bottom
+ * one carries the channel axis. Both are reserved in BOTH views so a channel
+ * sits at the same x whichever one is up. */
+#define GUT_LEFT   50
+#define GUT_BOTTOM 42
+
+static bool geom_of(geom_t *g)
+{
+    if (!s_stage) return false;
+    lv_area_t a;
+    lv_obj_get_content_coords(s_stage, &a);
+    g->px1 = a.x1 + GUT_LEFT;
+    g->py1 = a.y1 + 10;
+    g->py2 = a.y2 - GUT_BOTTOM;
+    g->lo = 0;
+    g->hi = s_ism ? 85 : (RFSCAN_CHANNELS - 1);
+    g->n = g->hi - g->lo + 1;
+
+    const int32_t avail = (a.x2 - 8) - g->px1;
+    if (avail < g->n || g->py2 - g->py1 < 40) return false;
+    g->pitch = (int)(avail / g->n);
+    g->bw = g->pitch > 2 ? g->pitch - 1 : g->pitch;
+    /* End the plot where the last channel ends, so the axis ticks and the
+     * Wi-Fi bands cannot drift off the bars by a rounding remainder. */
+    g->px2 = g->px1 + g->pitch * g->n;
+    return true;
+}
+
+static inline int32_t ch_x(const geom_t *g, int ch) { return g->px1 + (ch - g->lo) * g->pitch; }
+
+/* ---------------------------------------------------------------- colours */
+
+/* THREE COLOURS, AND WHITE IS NOT ONE OF THEM. White belongs to the cap that
+ * marks "busy in the LAST sweep", and a fourth tier painted white made a
+ * saturated bar indistinguishable from a live one — caught in the simulator,
+ * where channel 11 drew a full white column and channel 40 drew a white tick
+ * for an entirely different reason. Red is the top of the scale; the cap is the
+ * only thing on this screen that is white. */
+static uint32_t bar_colour(uint16_t pm, uint16_t maxpm)
+{
+    if (s_auto) {
+        const uint32_t m = maxpm ? maxpm : 1;
+        const uint32_t f = (uint32_t)pm * 8u / m;
+        if (f >= 4) return C_RED;
+        if (f >= 1) return C_YELLOW;
+        return C_GREEN;
+    }
+    /* Absolute, calibrated on the hardware measurement: 1 % and 4 % occupancy. */
+    if (pm >= 40) return C_RED;
+    if (pm >= 10) return C_YELLOW;
+    return C_GREEN;
+}
+
+static int32_t bar_h(uint16_t pm, uint16_t maxpm, int32_t h)
+{
+    const uint32_t denom = s_auto ? (maxpm ? maxpm : 1u) : (uint32_t)ABS_FULL;
+    uint32_t v = ((uint32_t)pm * (uint32_t)h) / denom;
+    if (v > (uint32_t)h) v = (uint32_t)h;
+    return (int32_t)v;
+}
+
+static int wf_level(uint8_t cell, uint8_t maxcell)
+{
+    if (cell == 0) return 0;
+    if (s_auto) {
+        const uint32_t m = maxcell ? maxcell : 1u;
+        const uint32_t l = (uint32_t)cell * 8u / m;
+        return (int)(l > 8 ? 8 : l);
+    }
+    /* A cell is hits out of RFSCAN_ROW_SWEEPS, so per-mille first, then the
+     * same absolute ceiling the bars use. */
+    const int pm = (int)cell * 1000 / RFSCAN_ROW_SWEEPS;
+    const int l = pm * 8 / ABS_FULL;
+    return l > 8 ? 8 : l;
+}
+
+/* ----------------------------------------------------------------- drawing */
+
+static void draw_text(lv_layer_t *layer, const char *txt, int32_t x, int32_t y,
+                      uint32_t colour, const lv_font_t *font, lv_text_align_t align)
+{
+    lv_draw_label_dsc_t d;
+    lv_draw_label_dsc_init(&d);
+    d.text = txt;
+    d.font = font;
+    d.color = lv_color_hex(colour);
+    d.align = align;
+    /* THE BOX IS THE ALIGNMENT. lv_draw_label aligns INSIDE the area it is
+     * given, so one box centred on x cannot serve all three: a left-aligned
+     * label drawn that way starts 60 px to the left of where it was asked for,
+     * which is how the scale ended up inside the plot and the band tags ended
+     * up beside their bands rather than in them. */
+    lv_area_t a;
+    if (align == LV_TEXT_ALIGN_LEFT)       a = (lv_area_t){ x, y, x + 140, y + 26 };
+    else if (align == LV_TEXT_ALIGN_RIGHT) a = (lv_area_t){ x - 140, y, x, y + 26 };
+    else                                   a = (lv_area_t){ x - 70, y, x + 70, y + 26 };
+    lv_draw_label(layer, &d, &a);
+}
+
+static void fill(lv_layer_t *layer, int32_t x1, int32_t y1, int32_t x2, int32_t y2,
+                 uint32_t colour, lv_opa_t opa)
+{
+    if (x2 < x1 || y2 < y1) return;
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_color = lv_color_hex(colour);
+    d.bg_opa = opa;
+    d.radius = 0;
+    lv_area_t a = { x1, y1, x2, y2 };
+    lv_draw_rect(layer, &d, &a);
+}
+
+/* Everything is drawn in DRAW_POST_END rather than MAIN_END because the
+ * waterfall's canvas is a CHILD of this object: bands, cursor and axis have to
+ * land on top of it, and post-draw is the pass that runs after children. */
+static void stage_draw(lv_event_t *ev)
+{
+    lv_layer_t *layer = lv_event_get_layer(ev);
+    geom_t g;
+    if (!geom_of(&g)) return;
+
+    const int32_t h = g.py2 - g.py1;
+    const uint16_t maxpm = s_snap.max_permille;
+
+    /* Wi-Fi's three channels, behind everything in bars and over the canvas in
+     * the waterfall: the whole point of the picture is which of them is busy. */
+    for (int i = 0; i < 3; i++) {
+        if (WIFI[i].lo < g.lo || WIFI[i].hi > g.hi) continue;
+        const int32_t x1 = ch_x(&g, WIFI[i].lo);
+        const int32_t x2 = ch_x(&g, WIFI[i].hi + 1) - 1;
+        if (s_view == VIEW_BARS) fill(layer, x1, g.py1, x2, g.py2, C_ACCENT, 23);
+        fill(layer, x1, g.py1, x1, g.py2, C_ACCENT, 90);
+        fill(layer, x2, g.py1, x2, g.py2, C_ACCENT, 90);
+        /* On the waterfall the tag lands on whatever colour the band is at that
+         * moment, and over a white row it disappears. A dark plate under it
+         * costs nothing and makes the label independent of the data. */
+        if (s_view == VIEW_WATERFALL) {
+            fill(layer, x1 + 2, g.py1 + 1, x1 + 2 + 34, g.py1 + 23, 0x0a0d12, 190);
+        }
+        draw_text(layer, WIFI[i].tag, x1 + 6, g.py1 + 2,
+                  s_view == VIEW_BARS ? C_DIM : 0xcfe0ff, &aether_font_16,
+                  LV_TEXT_ALIGN_LEFT);
+    }
+
+    if (s_view == VIEW_BARS) {
+        for (int q = 1; q <= 3; q++) {
+            const int32_t y = g.py2 - (h * q) / 4;
+            fill(layer, g.px1, y, g.px2, y, C_GRID, LV_OPA_COVER);
+        }
+
+        for (int ch = g.lo; ch <= g.hi; ch++) {
+            const uint16_t pm = s_snap.permille[ch];
+            const int32_t x = ch_x(&g, ch);
+            if (pm > 0) {
+                const int32_t bh = bar_h(pm, maxpm, h);
+                if (bh > 0) {
+                    fill(layer, x, g.py2 - bh, x + g.bw - 1, g.py2,
+                         bar_colour(pm, maxpm), LV_OPA_COVER);
+                }
+            }
+            /* The cap: busy in the LAST sweep, which the average cannot say. */
+            if (s_snap.last[ch >> 3] & (1u << (ch & 7))) {
+                const int32_t bh = bar_h(pm, maxpm, h);
+                const int32_t cy = g.py2 - bh - 5;
+                fill(layer, x, cy < g.py1 ? g.py1 : cy, x + g.bw - 1,
+                     (cy < g.py1 ? g.py1 : cy) + 3, C_WHITE, LV_OPA_COVER);
+            }
+        }
+
+        /* The scale, in the left gutter. Its top is 10 % on the absolute scale
+         * and the busiest channel on the auto one, which is the whole
+         * difference between the two and has to be legible as a number. */
+        const uint32_t top = s_auto ? (maxpm ? maxpm : 1u) : (uint32_t)ABS_FULL;
+        for (int q = 4; q >= 1; q--) {
+            char buf[16];
+            const uint32_t v = top * (uint32_t)q / 4u;
+            snprintf(buf, sizeof buf, "%u.%u", (unsigned)(v / 10), (unsigned)(v % 10));
+            draw_text(layer, buf, g.px1 - 8, g.py2 - (h * q) / 4 - 10, C_DIM,
+                      &aether_font_16, LV_TEXT_ALIGN_RIGHT);
+        }
+        draw_text(layer, "%", g.px1 - 8, g.py2 - 22, C_DIM, &aether_font_16,
+                  LV_TEXT_ALIGN_RIGHT);
+    } else {
+        /* The waterfall's gutter is a clock, not a scale. */
+        const uint16_t rate = s_snap.rate_x10 ? s_snap.rate_x10 : 221;  /* measured default */
+        const int visible = (int)(h / WF_ROW_PX);
+        const int span_s = (int)((uint32_t)visible * RFSCAN_ROW_SWEEPS * 10u / rate);
+        for (int q = 0; q <= 4; q++) {
+            char buf[16];
+            if (q == 0) snprintf(buf, sizeof buf, "%s", T(T_NOW));
+            else        snprintf(buf, sizeof buf, "-%ds", span_s * q / 4);
+            draw_text(layer, buf, g.px1 - 8, g.py1 + (h * q) / 4 - (q ? 10 : 0),
+                      q ? C_DIM : C_TEXT, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
+        }
+    }
+
+    /* The baseline, then the channel axis under it. */
+    fill(layer, g.px1, g.py2, g.px2, g.py2, C_AXIS, LV_OPA_COVER);
+    for (int ch = g.lo; ch <= g.hi; ch += 25) {
+        char buf[16];
+        snprintf(buf, sizeof buf, "%d", ch);
+        draw_text(layer, buf, ch_x(&g, ch), g.py2 + 6, C_DIM, &aether_font_16,
+                  LV_TEXT_ALIGN_CENTER);
+    }
+    {
+        char buf[24];
+        snprintf(buf, sizeof buf, "%d MHz", 2400 + g.lo);
+        draw_text(layer, buf, g.px1, g.py2 + 24, 0x4a525e, &aether_font_16,
+                  LV_TEXT_ALIGN_LEFT);
+        snprintf(buf, sizeof buf, "%d MHz", 2400 + g.hi);
+        draw_text(layer, buf, g.px2, g.py2 + 24, 0x4a525e, &aether_font_16,
+                  LV_TEXT_ALIGN_RIGHT);
+    }
+
+    /* The cursor last, over everything, because it is the thing being asked
+     * about. Two pixels wide at any pitch: at pitch 3 a one-pixel line is lost
+     * among the bars it is supposed to single out. */
+    if (s_cursor >= g.lo && s_cursor <= g.hi) {
+        const int32_t x = ch_x(&g, s_cursor);
+        fill(layer, x - 1, g.py1, x + g.bw, g.py1 + 1, C_WHITE, LV_OPA_COVER);
+        fill(layer, x - 1, g.py1, x - 1, g.py2, C_WHITE, 200);
+        fill(layer, x + g.bw, g.py1, x + g.bw, g.py2, C_WHITE, 200);
+    }
+}
+
+/* ---------------------------------------------------------------- waterfall */
+
+static void wf_paint(void)
+{
+    geom_t g;
+    if (!s_canvas || !s_rows || !geom_of(&g)) return;
+
+    const int32_t ph = g.py2 - g.py1;
+    const int visible = (int)(ph / WF_ROW_PX);
+    if (visible <= 0) return;
+
+    const size_t got = board_nrf_read_rows(s_rows, (size_t)visible);
+
+    uint8_t maxcell = 1;
+    if (s_auto) {
+        for (size_t y = 0; y < got; y++) {
+            for (int ch = g.lo; ch <= g.hi; ch++) {
+                const uint8_t c = s_rows[y * RFSCAN_CHANNELS + ch];
+                if (c > maxcell) maxcell = c;
+            }
+        }
+    }
+
+    for (int32_t py = 0; py < ph; py++) {
+        const int row = (int)(py / WF_ROW_PX);
+        for (int x = 0; x < g.n; x++) {
+            uint32_t colour;
+            if (row < (int)got) {
+                colour = THERMAL[wf_level(s_rows[(size_t)row * RFSCAN_CHANNELS + g.lo + x],
+                                          maxcell)];
+            } else {
+                /* NOT the palette's black. A row nothing has been measured into
+                 * yet and a row measured as empty are different claims, and
+                 * painting both with THERMAL[0] told the second lie for four
+                 * minutes after every launch. */
+                colour = C_CARD;
+            }
+            lv_canvas_set_px(s_canvas, x, py, lv_color_hex(colour), LV_OPA_COVER);
+        }
+    }
+}
+
+/* The canvas is an image the size of the data — one pixel per channel, one row
+ * per 32 sweeps — stretched to the plot rectangle with antialiasing OFF, so a
+ * channel stays a crisp block instead of being smeared into its neighbours. */
+static void wf_place(void)
+{
+    geom_t g;
+    if (!s_canvas || !geom_of(&g)) return;
+    lv_area_t a;
+    lv_obj_get_content_coords(s_stage, &a);
+    int32_t ph = g.py2 - g.py1;
+    if (ph > WF_MAX_H) ph = WF_MAX_H;
+    lv_canvas_set_buffer(s_canvas, s_cvbuf, g.n, ph, LV_COLOR_FORMAT_RGB565);
+    lv_obj_set_pos(s_canvas, g.px1 - a.x1, g.py1 - a.y1);
+    lv_obj_set_size(s_canvas, g.px2 - g.px1, ph);
+    /* Stretched in X by a whole number of pixels per channel, untouched in Y,
+     * and never smoothed: a channel is a block, not a gradient. */
+    lv_image_set_inner_align(s_canvas, LV_IMAGE_ALIGN_STRETCH);
+    lv_image_set_antialias(s_canvas, false);
+    s_wf_dirty = true;
+}
+
+/* ---------------------------------------------------------------- telemetry */
+
+static void telemetry_paint(void)
+{
+    if (!s_peak_big) return;
+
+    const int ch = (s_cursor >= 0) ? s_cursor : s_snap.peak_ch;
+    const uint16_t pm = s_snap.permille[ch];
+    char big[48], sub[96];
+
+    snprintf(big, sizeof big, "CH %d · %d MHz", ch, 2400 + ch);
+    lv_label_set_text(s_peak_big, big);
+    lv_obj_set_style_text_color(s_peak_big,
+                                lv_color_hex(s_cursor >= 0 ? C_TEXT
+                                                           : bar_colour(pm, s_snap.max_permille)),
+                                LV_PART_MAIN);
+
+    const bool now = (s_snap.last[ch >> 3] & (1u << (ch & 7))) != 0;
+    if (s_peak_sub) {
+        snprintf(sub, sizeof sub, "%u.%u %% · %u/%u%s%s",
+                 (unsigned)(pm / 10), (unsigned)(pm % 10),
+                 (unsigned)((uint32_t)pm * s_snap.denom / 1000u), (unsigned)s_snap.denom,
+                 now ? " · " : "", now ? T(T_LASTSWEEP) : "");
+        lv_label_set_text(s_peak_sub, sub);
+    }
+    if (s_occ) {
+        snprintf(sub, sizeof sub, "%u.%u %%", (unsigned)(pm / 10), (unsigned)(pm % 10));
+        lv_label_set_text(s_occ, sub);
+        lv_obj_set_style_text_color(s_occ, lv_color_hex(bar_colour(pm, s_snap.max_permille)),
+                                    LV_PART_MAIN);
+    }
+
+    if (s_rate) {
+        char r[32];
+        if (s_snap.running && s_snap.rate_x10) {
+            snprintf(r, sizeof r, "%u.%u Hz", (unsigned)(s_snap.rate_x10 / 10),
+                     (unsigned)(s_snap.rate_x10 % 10));
+        } else {
+            snprintf(r, sizeof r, "—");
+        }
+        lv_label_set_text(s_rate, r);
+    }
+    if (s_dot) {
+        lv_obj_set_style_bg_color(s_dot,
+                                  lv_color_hex(s_snap.running ? C_GREEN : C_DIM),
+                                  LV_PART_MAIN);
+    }
+}
+
+/* --------------------------------------------------------------------- tick */
+
+static void tick(lv_timer_t *t)
+{
+    (void)t;
+    if (!s_paused) board_nrf_read(&s_snap);
+
+    if (s_view == VIEW_WATERFALL) {
+        const uint32_t rows = s_snap.sweeps / RFSCAN_ROW_SWEEPS;
+        if (s_wf_dirty || rows != s_seen_rows) {
+            s_seen_rows = rows;
+            s_wf_dirty = false;
+            wf_paint();
+        }
+    }
+    telemetry_paint();
+    if (s_stage) lv_obj_invalidate(s_stage);
+}
+
+/* ------------------------------------------------------------------- input */
+
+/* A tap on the plot pins a channel; tapping the pinned one lets it go. */
+static void stage_click(lv_event_t *ev)
+{
+    (void)ev;
+    geom_t g;
+    if (!geom_of(&g)) return;
+
+    lv_indev_t *indev = lv_indev_active();
+    if (!indev) return;
+    lv_point_t p;
+    lv_indev_get_point(indev, &p);
+    if (p.x < g.px1 || p.x >= g.px2 || p.y < g.py1 || p.y > g.py2) return;
+
+    const int ch = g.lo + (int)((p.x - g.px1) / g.pitch);
+    s_cursor = (ch == s_cursor) ? -1 : (ch > g.hi ? g.hi : ch);
+    telemetry_paint();
+    lv_obj_invalidate(s_stage);
+}
+
+/* ------------------------------------------------------------------- chips */
+
+static void chip_style(lv_obj_t *c, bool on)
+{
+    lv_obj_set_style_bg_color(c, lv_color_hex(on ? C_CHIP_ON : C_CARD), LV_PART_MAIN);
+    lv_obj_set_style_border_width(c, on ? 0 : 1, LV_PART_MAIN);
+    lv_obj_t *l = lv_obj_get_child(c, 0);
+    if (l) lv_obj_set_style_text_color(l, lv_color_hex(on ? 0xffffff : C_MUTED), LV_PART_MAIN);
+}
+
+static lv_obj_t *chip_make(lv_obj_t *parent, const char *txt, bool on, bool grow)
+{
+    lv_obj_t *c = lv_button_create(parent);
+    /* Drawn at 64 and reaching 88 with an invisible margin — os_metrics.h. A
+     * secondary control does not get to be the size of a primary one. */
+    lv_obj_set_height(c, OS_CHIP_H);
+    lv_obj_set_ext_click_area(c, OS_CHIP_EXT);
+    if (grow) lv_obj_set_flex_grow(c, 1);
+    else      lv_obj_set_style_pad_hor(c, 18, LV_PART_MAIN);
+    lv_obj_set_style_radius(c, OS_CHIP_H / 2, LV_PART_MAIN);
+    lv_obj_set_style_border_color(c, lv_color_hex(0x30363d), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(c, 0, LV_PART_MAIN);
+    lv_obj_t *l = lv_label_create(c);
+    lv_label_set_text(l, txt);
+    lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);
+    lv_obj_center(l);
+    chip_style(c, on);
+    return c;
+}
+
+static bool chip_is_on(uint8_t group, uint8_t value)
+{
+    switch (group) {
+        case G_WINDOW:  return board_nrf_window() == (value == 0 ? 100 : value == 1 ? 300 : 1000);
+        case G_CADENCE: return (uint8_t)board_nrf_cadence() == value;
+        case G_SCALE:   return s_auto == (value != 0);
+        case G_RANGE:   return s_ism == (value != 0);
+        default:        return false;
+    }
+}
+
+static void chips_repaint(void)
+{
+    for (int i = 0; i < s_nchips; i++) {
+        if (s_chips[i].obj) chip_style(s_chips[i].obj, chip_is_on(s_chips[i].group, s_chips[i].value));
+    }
+}
+
+static void sheet_chip_cb(lv_event_t *ev)
+{
+    const int packed = (int)(intptr_t)lv_event_get_user_data(ev);
+    const uint8_t group = (uint8_t)(packed >> 8), value = (uint8_t)(packed & 0xff);
+
+    switch (group) {
+        case G_WINDOW:
+            board_nrf_set_window(value == 0 ? 100 : value == 1 ? 300 : 1000);
+            s_wf_dirty = true;
+            break;
+        case G_CADENCE:
+            board_nrf_set_cadence((board_nrf_cadence_t)value);
+            break;
+        case G_SCALE:
+            s_auto = (value != 0);
+            s_wf_dirty = true;
+            break;
+        case G_RANGE:
+            s_ism = (value != 0);
+            if (s_cursor > (s_ism ? 85 : RFSCAN_CHANNELS - 1)) s_cursor = -1;
+            wf_place();
+            break;
+        default: break;
+    }
+    settings_save();
+    chips_repaint();
+    telemetry_paint();
+    if (s_stage) lv_obj_invalidate(s_stage);
+}
+
+static void sheet_gone(lv_event_t *ev)
+{
+    (void)ev;
+    s_nchips = 0;
+    memset(s_chips, 0, sizeof s_chips);
+}
+
+/* Half of a landscape options sheet. */
+static lv_obj_t *sheet_column(lv_obj_t *parent)
+{
+    lv_obj_t *c = lv_obj_create(parent);
+    lv_obj_set_flex_grow(c, 1);
+    lv_obj_set_height(c, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(c, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(c, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(c, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(c, 12, LV_PART_MAIN);
+    lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+    return c;
+}
+
+static void sheet_group(lv_obj_t *card, const char *title, uint8_t group,
+                        const char *const *labels, int n)
+{
+    lv_obj_t *lab = lv_label_create(card);
+    lv_label_set_text(lab, title);
+    lv_obj_set_style_text_font(lab, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(lab, lv_color_hex(C_DIM), LV_PART_MAIN);
+
+    /* WRAPPING, AND THE CHIPS MEASURE THEMSELVES. Three equal columns clipped
+     * "Equilibrado" to "quilibrad" in the simulator, and that is the shortest
+     * of the six languages' words for it -- German's is longer. A chip sized by
+     * its own text cannot clip, and a row that wraps cannot overflow. */
+    lv_obj_t *row = lv_obj_create(card);
+    lv_obj_set_width(row, LV_PCT(100));
+    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(row, OS_CHIP_GAP, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(row, OS_CHIP_GAP, LV_PART_MAIN);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW_WRAP);
+
+    for (int i = 0; i < n && s_nchips < CHIPS_MAX; i++) {
+        lv_obj_t *c = chip_make(row, labels[i], chip_is_on(group, (uint8_t)i), false);
+        lv_obj_add_event_cb(c, sheet_chip_cb, LV_EVENT_CLICKED,
+                            (void *)(intptr_t)((group << 8) | i));
+        s_chips[s_nchips].obj = c;
+        s_chips[s_nchips].group = group;
+        s_chips[s_nchips].value = (uint8_t)i;
+        s_nchips++;
+    }
+}
+
+static void options_open(lv_event_t *ev)
+{
+    (void)ev;
+    lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
+    s_nchips = 0;
+    memset(s_chips, 0, sizeof s_chips);
+    lv_obj_add_event_cb(card, sheet_gone, LV_EVENT_DELETE, NULL);
+
+    static const char *win[3];
+    win[0] = "100"; win[1] = "300"; win[2] = "1000";
+    const char *cad[3] = { T(T_FAST), T(T_BALANCED), T(T_SENSITIVE) };
+    const char *scl[2] = { T(T_ABS), T(T_AUTO) };
+    const char *rng[2] = { T(T_ALL), T(T_ISM) };
+
+    /* FOUR GROUPS DO NOT FIT IN A LANDSCAPE SHEET. Stacked, the last one and
+     * the footnote fell off the bottom of a 568 px screen and only a scrollbar
+     * said so. Sideways the scarce axis is height and the free one is width --
+     * UI-DESIGN §4 again -- so the groups pair up into two columns. */
+    lv_obj_t *host = card;
+    lv_obj_t *colA = card, *colB = card;
+    if (s_wide) {
+        host = lv_obj_create(card);
+        lv_obj_set_width(host, LV_PCT(100));
+        lv_obj_set_height(host, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_opa(host, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(host, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(host, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_column(host, 32, LV_PART_MAIN);
+        lv_obj_remove_flag(host, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_flex_flow(host, LV_FLEX_FLOW_ROW);
+        colA = sheet_column(host);
+        colB = sheet_column(host);
+    }
+
+    sheet_group(colA, T(T_WINDOW), G_WINDOW, win, 3);
+    sheet_group(colA, T(T_CADENCE), G_CADENCE, cad, 3);
+    sheet_group(colB, T(T_SCALE), G_SCALE, scl, 2);
+    sheet_group(colB, T(T_RANGE), G_RANGE, rng, 2);
+
+    lv_obj_t *foot = lv_label_create(card);
+    lv_label_set_text(foot, T(T_FOOT));
+    lv_label_set_long_mode(foot, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(foot, LV_PCT(100));
+    lv_obj_set_style_text_font(foot, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(foot, lv_color_hex(C_DIM), LV_PART_MAIN);
+}
+
+static void view_cb(lv_event_t *ev)
+{
+    const int v = (int)(intptr_t)lv_event_get_user_data(ev);
+    if (v == s_view) return;
+    s_view = v;
+    settings_save();
+    chip_style(s_view_chip[0], s_view == VIEW_BARS);
+    chip_style(s_view_chip[1], s_view == VIEW_WATERFALL);
+    if (s_canvas) {
+        if (s_view == VIEW_WATERFALL) {
+            lv_obj_remove_flag(s_canvas, LV_OBJ_FLAG_HIDDEN);
+            wf_place();
+        } else {
+            lv_obj_add_flag(s_canvas, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    telemetry_paint();
+    if (s_stage) lv_obj_invalidate(s_stage);
+}
+
+static void pause_cb(lv_event_t *ev)
+{
+    (void)ev;
+    s_paused = !s_paused;
+    lv_obj_t *l = lv_obj_get_child(s_pause_chip, 0);
+    if (l) lv_label_set_text(l, s_paused ? T(T_RESUME) : T(T_PAUSE));
+    chip_style(s_pause_chip, s_paused);
+}
+
+/* -------------------------------------------------------------------- face */
+
+static lv_obj_t *card_make(lv_obj_t *parent)
+{
+    lv_obj_t *c = lv_obj_create(parent);
+    lv_obj_set_width(c, LV_PCT(100));
+    lv_obj_set_style_bg_color(c, lv_color_hex(C_CARD), LV_PART_MAIN);
+    lv_obj_set_style_border_color(c, lv_color_hex(C_BORDER), LV_PART_MAIN);
+    lv_obj_set_style_border_width(c, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(c, 16, LV_PART_MAIN);
+    lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    return c;
+}
+
+/* One reading in the telemetry box: a small grey tag over a value. */
+static lv_obj_t *stat_col(lv_obj_t *parent, bool grow)
+{
+    lv_obj_t *c = lv_obj_create(parent);
+    if (grow) lv_obj_set_flex_grow(c, 1);
+    else      lv_obj_set_width(c, LV_SIZE_CONTENT);
+    lv_obj_set_height(c, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(c, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(c, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(c, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(c, 2, LV_PART_MAIN);
+    lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+    return c;
+}
+
+static void stat_tag(lv_obj_t *parent, const char *txt)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_label_set_text(l, txt);
+    lv_obj_set_style_text_font(l, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(C_DIM), LV_PART_MAIN);
+}
+
+static void build_face(lv_obj_t *root)
+{
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 0, LV_PART_MAIN);
+
+    /* The bar of controls. Sideways it merges into the telemetry strip: 492 px
+     * of height does not have a separate row to give away (UI-DESIGN §4). */
+    lv_obj_t *head = card_make(root);
+    lv_obj_set_height(head, s_wide ? 96 : 104);
+    lv_obj_set_style_radius(head, 0, LV_PART_MAIN);
+    lv_obj_set_style_border_width(head, 0, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(head, lv_color_hex(0x12161c), LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(head, 16, LV_PART_MAIN);
+    lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(head, OS_CHIP_GAP, LV_PART_MAIN);
+    lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+
+    s_view_chip[0] = chip_make(head, T(T_BARS), s_view == VIEW_BARS, false);
+    lv_obj_add_event_cb(s_view_chip[0], view_cb, LV_EVENT_CLICKED, (void *)(intptr_t)VIEW_BARS);
+    s_view_chip[1] = chip_make(head, T(T_WATERFALL), s_view == VIEW_WATERFALL, false);
+    lv_obj_add_event_cb(s_view_chip[1], view_cb, LV_EVENT_CLICKED,
+                        (void *)(intptr_t)VIEW_WATERFALL);
+
+    lv_obj_t *spring = lv_obj_create(head);
+    lv_obj_set_style_bg_opa(spring, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(spring, 0, LV_PART_MAIN);
+    lv_obj_set_height(spring, 1);
+    lv_obj_set_flex_grow(spring, 1);
+
+    s_pause_chip = chip_make(head, s_paused ? T(T_RESUME) : T(T_PAUSE), s_paused, false);
+    lv_obj_add_event_cb(s_pause_chip, pause_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *opts = chip_make(head, T(T_OPTIONS), false, false);
+    lv_obj_add_event_cb(opts, options_open, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *body = lv_obj_create(root);
+    lv_obj_set_width(body, LV_PCT(100));
+    lv_obj_set_flex_grow(body, 1);
+    lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(body, s_wide ? 20 : 32, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(body, s_wide ? 16 : 24, LV_PART_MAIN);
+    lv_obj_remove_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+
+    /* Telemetry. The reading is the PEAK until a channel is pinned, and then it
+     * is that channel — one box, because two would make the user work out which
+     * of them the colour belonged to.
+     *
+     * SIDEWAYS IT IS A STRIP, NOT A STACK. 88 px is what UI-DESIGN §4 leaves
+     * for it there, and three stacked lines do not fit in 88: the first draft
+     * put them in a column and the simulator showed the occupancy and the chip
+     * status simply clipped away. Portrait has 150 px and keeps the stack. */
+    lv_obj_t *tel = card_make(body);
+    lv_obj_set_height(tel, s_wide ? 88 : 150);
+    lv_obj_set_style_pad_all(tel, s_wide ? 12 : 20, LV_PART_MAIN);
+    lv_obj_set_flex_flow(tel, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(tel, s_wide ? 16 : 20, LV_PART_MAIN);
+    lv_obj_set_flex_align(tel, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+
+    s_peak_sub = NULL;
+    s_occ = NULL;
+
+    lv_obj_t *left = stat_col(tel, true);
+    stat_tag(left, T(T_PEAK));
+    s_peak_big = lv_label_create(left);
+    lv_label_set_text(s_peak_big, "CH 0 · 2400 MHz");
+    lv_obj_set_style_text_font(s_peak_big, s_wide ? &aether_font_26 : &aether_font_32,
+                               LV_PART_MAIN);
+    if (!s_wide) {
+        s_peak_sub = lv_label_create(left);
+        lv_label_set_text(s_peak_sub, "");
+        lv_obj_set_style_text_font(s_peak_sub, &aether_font_20, LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_peak_sub, lv_color_hex(C_MUTED), LV_PART_MAIN);
+    } else {
+        lv_obj_t *occ = stat_col(tel, false);
+        stat_tag(occ, T(T_OCCUPANCY));
+        s_occ = lv_label_create(occ);
+        lv_label_set_text(s_occ, "");
+        lv_obj_set_style_text_font(s_occ, &aether_font_26, LV_PART_MAIN);
+    }
+
+    lv_obj_t *right = stat_col(tel, false);
+    stat_tag(right, T(T_SWEEPS));
+    s_rate = lv_label_create(right);
+    lv_label_set_text(s_rate, "—");
+    lv_obj_set_style_text_font(s_rate, &aether_font_26, LV_PART_MAIN);
+
+    lv_obj_t *statusrow = lv_obj_create(tel);
+    lv_obj_set_size(statusrow, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(statusrow, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(statusrow, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(statusrow, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(statusrow, 8, LV_PART_MAIN);
+    lv_obj_remove_flag(statusrow, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flex_flow(statusrow, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(statusrow, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+
+    s_dot = lv_obj_create(statusrow);
+    lv_obj_set_size(s_dot, 12, 12);
+    lv_obj_set_style_radius(s_dot, 6, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_dot, 0, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_dot, lv_color_hex(C_DIM), LV_PART_MAIN);
+
+    lv_obj_t *chip = lv_label_create(statusrow);
+    lv_label_set_text(chip, "nRF24L01+");
+    lv_obj_set_style_text_font(chip, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(chip, lv_color_hex(C_MUTED), LV_PART_MAIN);
+
+    /* The plot. */
+    lv_obj_t *plot = card_make(body);
+    lv_obj_set_flex_grow(plot, 1);
+    lv_obj_set_style_pad_all(plot, 12, LV_PART_MAIN);
+
+    s_stage = lv_obj_create(plot);
+    lv_obj_set_size(s_stage, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_opa(s_stage, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_stage, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_stage, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(s_stage, LV_OBJ_FLAG_SCROLLABLE);
+    /* APP-PATTERN §4: a full-surface touch target must not let the shell read
+     * the drag as "go back" or "open the shade". Maps closed itself this way. */
+    lv_obj_remove_flag(s_stage, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_add_flag(s_stage, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_stage, stage_draw, LV_EVENT_DRAW_POST_END, NULL);
+    lv_obj_add_event_cb(s_stage, stage_click, LV_EVENT_CLICKED, NULL);
+
+    s_canvas = lv_canvas_create(s_stage);
+    lv_obj_remove_flag(s_canvas, LV_OBJ_FLAG_CLICKABLE);
+
+    /* The hint, and the apology for not being able to show dBm, in one line. */
+    lv_obj_t *hint = lv_label_create(body);
+    lv_label_set_text(hint, s_cursor >= 0 ? T(T_HINT) : T(T_HINT));
+    lv_label_set_long_mode(hint, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(hint, LV_PCT(100));
+    lv_obj_set_style_text_font(hint, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(hint, lv_color_hex(C_DIM), LV_PART_MAIN);
+
+    lv_obj_update_layout(root);
+    if (s_view == VIEW_WATERFALL) wf_place();
+    else                          lv_obj_add_flag(s_canvas, LV_OBJ_FLAG_HIDDEN);
+    telemetry_paint();
+}
+
+static void on_resize(lv_event_t *ev)
+{
+    (void)ev;
+    const bool wide = lv_display_get_horizontal_resolution(NULL) >
+                      lv_display_get_vertical_resolution(NULL);
+    if (wide == s_wide || !s_root) return;
+    s_wide = wide;
+    s_canvas = NULL;
+    s_stage = NULL;
+    lv_obj_clean(s_root);
+    build_face(s_root);
+}
+
+/* ---------------------------------------------------------------- lifecycle */
+
+static const char *espectro_name(void) { return T(T_NAME); }
+
+static void on_create(lv_obj_t *root)
+{
+    s_root = root;
+    s_wide = lv_display_get_horizontal_resolution(NULL) >
+             lv_display_get_vertical_resolution(NULL);
+    s_cursor = -1;
+    s_paused = false;
+    s_seen_rows = 0;
+    memset(&s_snap, 0, sizeof s_snap);
+
+    if (!s_rows) {
+        s_rows = heap_caps_malloc((size_t)(WF_MAX_H / WF_ROW_PX) * RFSCAN_CHANNELS,
+                                  MALLOC_CAP_SPIRAM);
+    }
+    if (!s_cvbuf) {
+        s_cvbuf = heap_caps_malloc(
+            LV_CANVAS_BUF_SIZE(RFSCAN_CHANNELS, WF_MAX_H, 16, 64), MALLOC_CAP_SPIRAM);
+    }
+
+    /* THE SCREEN MUST NOT SLEEP HERE. This app is a thing you watch fill in --
+     * a waterfall is literally a picture of the last few minutes -- and the
+     * default timeout would black it out mid-sweep, which is the app failing at
+     * its one job. Compass, Level and the NFC reader take the same hold for the
+     * same reason (os_power.h); released on the way out, which restarts the
+     * user's own timeout from that moment. No IMU hold: nothing here reads it. */
+    os_power_wake_lock();
+
+    settings_load();
+    board_nrf_start(board_nrf_cadence());
+
+    build_face(root);
+    lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
+    s_tick = lv_timer_create(tick, 100, NULL);
+}
+
+static void on_destroy(void)
+{
+    if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
+    /* The sheet lives on the top layer, which outlives this root. */
+    if (os_modal_is_open()) os_modal_close();
+    s_nchips = 0;
+    board_nrf_stop();
+    os_power_wake_unlock();
+    settings_save();
+
+    free(s_rows);  s_rows = NULL;
+    free(s_cvbuf); s_cvbuf = NULL;
+
+    s_root = NULL;
+    s_stage = NULL;
+    s_canvas = NULL;
+    s_peak_big = s_peak_sub = s_occ = s_rate = s_dot = NULL;
+    s_view_chip[0] = s_view_chip[1] = NULL;
+    s_pause_chip = NULL;
+}
+
+static const os_app_t ESPECTRO_APP = {
+    .id = "espectro",
+    .name = espectro_name,
+    .icon = AETHER_SYM_SPECTRUM,
+    .color = 0xbf5af2,
+    .needs_keyboard = true,
+    .on_create = on_create,
+    .on_destroy = on_destroy,
+};
+
+void app_espectro_register(void) { os_app_register(&ESPECTRO_APP); }

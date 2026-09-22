@@ -13,14 +13,15 @@
 # dependency. The component and its host test stay in the tree.
 set(BOARD_REQUIRES
     lvgl__lvgl esp_lcd lilygo_device_driver espressif__esp_video
-    esp_driver_jpeg esp_driver_ppa esp_mm fatfs codes flipper_nfc flipper_subghz)
+    esp_driver_jpeg esp_driver_ppa esp_mm fatfs codes flipper_nfc flipper_subghz
+    rfscan_acc)
 
 if(NOT CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
     list(APPEND BOARD_REQUIRES stsw-st25rfal002_cpp_bus_driver)
 endif()
 
 idf_component_register(
-    SRCS "board.cpp" "board_nfc.cpp" "board_subghz.cpp"
+    SRCS "board.cpp" "board_nfc.cpp" "board_subghz.cpp" "board_nrf_scan.cpp"
     INCLUDE_DIRS "include"
     REQUIRES ${BOARD_REQUIRES}
 )

@@ -39,6 +39,7 @@
 #include "app_ble.h"
 #include "app_nfc.h"
 #include "app_subghz.h"
+#include "app_espectro.h"
 #include "app_wifi.h"
 #include "app_settings.h"
 #include "os_codeinfo.h"
@@ -732,6 +733,7 @@ static void start_shell(void)
     app_wifi_register();
     app_nfc_register();
     app_subghz_register();
+    app_espectro_register();
     app_settings_register();
     /* Last, as on the board: the home grid's order for anything not in the
      * fixed list is registration order. */

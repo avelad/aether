@@ -57,6 +57,7 @@
 #include "app_ble.h"
 #include "app_nfc.h"
 #include "app_subghz.h"
+#include "app_espectro.h"
 #include "app_wifi.h"
 #include "app_settings.h"
 
@@ -114,7 +115,8 @@ static void start_shell(void)
     app_ble_register();
     app_wifi_register();
     app_nfc_register();   /* hides itself unless the keyboard accessory is on */
-    app_subghz_register(); /* likewise: the CC1101 rides the same accessory   */
+    app_subghz_register();   /* likewise: the CC1101 rides the same accessory */
+    app_espectro_register(); /* and so does the nRF24 behind the 2.4 GHz scan  */
     app_settings_register();
     /* LAST, so it lands at the end of the home grid. The board has no power
      * button -- OS_POWER_BUTTON_GPIO is -1 because there is nothing to poll --

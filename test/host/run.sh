@@ -39,6 +39,14 @@ cc -std=c11 -Wall -Wextra -O1 \
    -o /tmp/aether_chrono_test -lm
 /tmp/aether_chrono_test
 
+# The 2.4 GHz scan's sliding window, against a brute-force recount of the same
+# sweeps: a ring that drifts by one is invisible on a graph.
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/rfscan_acc/include \
+   test/host/test_rfscan_acc.c components/rfscan_acc/rfscan_acc.c \
+   -o /tmp/aether_rfscan_test -lm
+/tmp/aether_rfscan_test
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/os_text/include \
    test/host/test_os_text.c components/os_text/os_text.c \

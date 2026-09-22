@@ -900,6 +900,79 @@ int8_t board_lora_max_power_dbm(void);
  * because the 10% duty cycle on this sub-band is a real budget. */
 uint32_t board_lora_airtime_ms(const board_lora_cfg_t *cfg, size_t len);
 
+/* --- 2.4 GHz scan (nRF24L01+ on the keyboard expansion) ------------------
+ *
+ * The same accessory as NFC and sub-GHz, and the same rules: gated on the
+ * keyboard, nothing powered until an app asks, and the chip is never Deinit'd
+ * because the SPI device belongs to LILYGO's driver object.
+ *
+ * WHAT THE HARDWARE CAN ACTUALLY TELL US, because it decides the whole shape of
+ * the app above it: the nRF24's RPD register is ONE BIT -- "there is more than
+ * -64 dBm in this channel" -- with no magnitude and nothing below the
+ * threshold. So this layer does not report power. It hops all 126 channels,
+ * reads that bit on each, and what comes out is OCCUPANCY OVER TIME.
+ *
+ * MEASURED ON HARDWARE 2026-09-22, and the numbers are why the app looks as it
+ * does: the sweep runs at tens of hertz, and a genuinely busy Wi-Fi channel
+ * comes out around 65 per-mille -- a dwell of tens of microseconds inside a
+ * sweep of tens of milliseconds listens to each channel about a tenth of a
+ * percent of the time. Absolute occupancy is therefore a SMALL number, and any
+ * colour scale built on percent thresholds from a desk would paint the whole
+ * real world as idle. See docs/ESPECTRO.md.
+ *
+ * It runs on its own task, pinned to core 1 -- the settling wait is a busy-wait
+ * and core 0 belongs to the UI. */
+
+/* The dwell/rate trade, which is the only real knob. Longer dwell hears more of
+ * what is there and sweeps less often; there is no setting that does both. */
+typedef enum {
+    BOARD_NRF_FAST = 0,    /* shortest dwell: the most sweeps per second     */
+    BOARD_NRF_BALANCED,    /* the default                                     */
+    BOARD_NRF_SENSITIVE,   /* ~10x the dwell: catches far more, sweeps less   */
+} board_nrf_cadence_t;
+
+/* True when the accessory is attached and its nRF24 came up at boot. */
+bool board_nrf_available(void);
+
+/* Wake the chip, put it in RX and start sweeping. Pair with board_nrf_stop().
+ * RX ONLY: auto-acknowledge is switched off, which is what guarantees the chip
+ * never answers a packet with a transmission of its own. */
+bool board_nrf_start(board_nrf_cadence_t cadence);
+void board_nrf_stop(void);
+bool board_nrf_running(void);
+
+/* Both take effect on the next sweep; the cadence does not disturb history,
+ * the window necessarily clears it (rfscan_acc.h says why). */
+void board_nrf_set_cadence(board_nrf_cadence_t cadence);
+board_nrf_cadence_t board_nrf_cadence(void);
+void board_nrf_set_window(uint16_t sweeps);   /* 100 / 300 / 1000 */
+uint16_t board_nrf_window(void);
+
+/* Drop the history without stopping the radio. */
+void board_nrf_clear(void);
+
+/* What the UI reads, once per frame, under one lock.
+ *
+ * An ARRAY of per-mille rather than the accumulator itself: the app has no
+ * business knowing there is a ring behind this, and copying 126 shorts is
+ * cheaper than holding the scan's lock across a redraw. */
+typedef struct {
+    uint16_t permille[126];   /* occupancy per channel, 0..1000              */
+    uint8_t  last[16];        /* bitmap: occupied in the most recent sweep    */
+    uint16_t max_permille;    /* the busiest channel's occupancy             */
+    uint8_t  peak_ch;         /* which channel that is                       */
+    uint16_t denom;           /* sweeps actually in the window               */
+    uint32_t sweeps;          /* sweeps since the last clear                 */
+    uint16_t rate_x10;        /* sweeps per second, times ten                */
+    bool     running;
+} board_nrf_snapshot_t;
+
+bool board_nrf_read(board_nrf_snapshot_t *out);
+
+/* Copy up to `max` waterfall rows, NEWEST FIRST, 126 bytes each, every cell a
+ * hit count 0..32. Returns the rows copied. */
+size_t board_nrf_read_rows(uint8_t *dst, size_t max);
+
 /* Everything the driver wants done before the power button cuts the rails.
  * Safe to call more than once. */
 bool board_prepare_power_off(void);

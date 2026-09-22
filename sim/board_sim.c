@@ -1110,3 +1110,180 @@ bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
     (void)pulses;
     return true;
 }
+
+/* --- 2.4 GHz scan (nRF24L01+) -------------------------------------------
+ *
+ * The band this synthesises is the one MEASURED off the device on 2026-09-22,
+ * not an invention: a Wi-Fi channel 1 hump over ch 8-20 peaking near 65
+ * per-mille, the three BLE advertising spikes at ch 2 / 26 / 80, and nothing at
+ * all above ch 86 where the ISM band ends. Those are the numbers the colour
+ * thresholds were calibrated against, so a simulator that drew a livelier band
+ * would quietly validate a scale that does not work in the hand.
+ *
+ * The one addition is a microwave oven drifting across ch 45-65. There was none
+ * in the room when the measurement was taken, and without something that MOVES
+ * the waterfall has nothing to show.
+ *
+ * It drives the real rfscan_acc, so every number the app reads here arrives
+ * through the same arithmetic as on hardware.
+ *
+ * AETHER_NRF_QUIET=1 gives the empty band, for the empty state.
+ */
+#include "rfscan_acc.h"
+
+static bool s_nrf_running;
+static board_nrf_cadence_t s_nrf_cadence = BOARD_NRF_BALANCED;
+static uint16_t s_nrf_window = RFSCAN_WIN_DEFAULT;
+static rfscan_acc_t s_nrf_acc;
+static uint32_t s_nrf_last_pump_ms;
+static uint32_t s_nrf_sweeps;
+static uint32_t s_nrf_rng = 20260922u;
+
+static uint32_t nrf_rnd(void)
+{
+    s_nrf_rng = s_nrf_rng * 1664525u + 1013904223u;
+    return s_nrf_rng >> 8;
+}
+
+/* A flat-topped hump: Wi-Fi occupies 20 MHz and does not taper inside it. */
+static int nrf_hump(int ch, int centre, int half, int peak)
+{
+    int d = ch - centre;
+    if (d < 0) d = -d;
+    if (d <= half) return peak;
+    const int e = d - half;
+    if (e > 6) return 0;
+    return peak / (1 << e);
+}
+
+/* Occupancy in per-mille for this channel, on this sweep. */
+static int nrf_permille(int ch, uint32_t sweep)
+{
+    if (getenv("AETHER_NRF_QUIET")) return 0;
+    if (ch > 86) return 0;          /* above the ISM band: measured at 0.00 % */
+
+    int p = 2;                                       /* the floor */
+    p += nrf_hump(ch, 15, 6, 65);                    /* Wi-Fi 1, as measured */
+    p += nrf_hump(ch, 37, 9, 10);                    /* Wi-Fi 6, quiet here  */
+    p += nrf_hump(ch, 62, 9, 12);                    /* Wi-Fi 11, quieter    */
+    if (ch == 2 || ch == 26 || ch == 80) p += 30;    /* BLE advertising      */
+
+    /* The oven, sweeping 2445-2465 and back about every twelve seconds. */
+    const int drift = (int)((sweep / 4) % 40);
+    const int centre = 45 + (drift < 20 ? drift : 40 - drift);
+    p += nrf_hump(ch, centre, 3, 55);
+
+    return p;
+}
+
+/* This file does not include LVGL, so the clock is the monotonic one from
+ * <time.h> rather than lv_tick_get(). */
+static uint32_t nrf_now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint32_t)((uint64_t)ts.tv_sec * 1000ull + (uint64_t)ts.tv_nsec / 1000000ull);
+}
+
+/* Push however many sweeps the wall clock says should have happened. */
+static void nrf_pump(void)
+{
+    if (!s_nrf_running) return;
+    const uint32_t now = nrf_now_ms();
+    if (s_nrf_last_pump_ms == 0) s_nrf_last_pump_ms = now;
+
+    /* Rates the hardware gives, near enough for the simulator; the measured
+     * ones are in docs/ESPECTRO.md. */
+    const uint32_t per_sec = s_nrf_cadence == BOARD_NRF_FAST      ? 30u
+                           : s_nrf_cadence == BOARD_NRF_SENSITIVE ? 9u
+                                                                  : 22u;
+    const uint32_t due = ((now - s_nrf_last_pump_ms) * per_sec) / 1000u;
+    if (due == 0) return;
+    s_nrf_last_pump_ms = now;
+
+    for (uint32_t i = 0; i < due && i < 64; i++) {
+        uint8_t bits[RFSCAN_BYTES];
+        memset(bits, 0, sizeof bits);
+        for (int ch = 0; ch < RFSCAN_CHANNELS; ch++) {
+            if ((int)(nrf_rnd() % 1000u) < nrf_permille(ch, s_nrf_sweeps)) {
+                bits[ch >> 3] |= (uint8_t)(1u << (ch & 7));
+            }
+        }
+        rfscan_acc_push(&s_nrf_acc, bits);
+        s_nrf_sweeps++;
+    }
+}
+
+bool board_nrf_available(void) { return kbd_here(); }
+
+bool board_nrf_start(board_nrf_cadence_t cadence)
+{
+    if (!board_nrf_available()) return false;
+    rfscan_acc_init(&s_nrf_acc, s_nrf_window);
+    s_nrf_cadence = cadence;
+    s_nrf_last_pump_ms = 0;
+    s_nrf_sweeps = 0;
+    s_nrf_running = true;
+
+    /* PRE-FILL, and it is not cheating. A --shot fires the instant the screen
+     * exists, so without this every screenshot shows a window of two sweeps:
+     * one hit reads as 1000 per-mille, every bar saturates, and the picture
+     * being reviewed is of a state no user ever sees. Forty rows' worth is
+     * about the history the device has after a few minutes on the bench. */
+    for (int i = 0; i < RFSCAN_ROW_SWEEPS * 70; i++) {
+        uint8_t bits[RFSCAN_BYTES];
+        memset(bits, 0, sizeof bits);
+        for (int ch = 0; ch < RFSCAN_CHANNELS; ch++) {
+            if ((int)(nrf_rnd() % 1000u) < nrf_permille(ch, s_nrf_sweeps)) {
+                bits[ch >> 3] |= (uint8_t)(1u << (ch & 7));
+            }
+        }
+        rfscan_acc_push(&s_nrf_acc, bits);
+        s_nrf_sweeps++;
+    }
+    return true;
+}
+
+void board_nrf_stop(void) { s_nrf_running = false; }
+bool board_nrf_running(void) { return s_nrf_running; }
+void board_nrf_set_cadence(board_nrf_cadence_t c) { s_nrf_cadence = c; }
+board_nrf_cadence_t board_nrf_cadence(void) { return s_nrf_cadence; }
+
+void board_nrf_set_window(uint16_t sweeps)
+{
+    if (sweeps == s_nrf_window) return;
+    s_nrf_window = sweeps;
+    rfscan_acc_set_window(&s_nrf_acc, sweeps);
+}
+uint16_t board_nrf_window(void) { return s_nrf_window; }
+void board_nrf_clear(void) { rfscan_acc_clear(&s_nrf_acc); }
+
+bool board_nrf_read(board_nrf_snapshot_t *out)
+{
+    if (!out) return false;
+    nrf_pump();
+    memset(out, 0, sizeof(*out));
+    out->running = s_nrf_running;
+    /* The rates measured on hardware (docs/ESPECTRO.md), so the number on the
+     * simulator's screen is the number the device shows. */
+    out->rate_x10 = !s_nrf_running ? 0
+                  : s_nrf_cadence == BOARD_NRF_FAST      ? 295
+                  : s_nrf_cadence == BOARD_NRF_SENSITIVE ? 89
+                                                         : 221;
+    for (uint8_t ch = 0; ch < RFSCAN_CHANNELS; ch++) {
+        out->permille[ch] = rfscan_acc_permille(&s_nrf_acc, ch);
+        if (rfscan_acc_last(&s_nrf_acc, ch)) out->last[ch >> 3] |= (uint8_t)(1u << (ch & 7));
+    }
+    out->peak_ch = rfscan_acc_peak(&s_nrf_acc);
+    out->max_permille = rfscan_acc_permille(&s_nrf_acc, out->peak_ch);
+    out->denom = rfscan_acc_denom(&s_nrf_acc);
+    out->sweeps = s_nrf_acc.total;
+    return true;
+}
+
+size_t board_nrf_read_rows(uint8_t *dst, size_t max)
+{
+    if (!dst || max == 0) return 0;
+    nrf_pump();
+    return rfscan_acc_rows(&s_nrf_acc, dst, max);
+}
