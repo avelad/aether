@@ -164,8 +164,16 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   so `libraries/flipper-subghz` compiles with `-Dmalloc=flipper_subghz_alloc`. An
   `assert()` in their driver aborts the firmware, so `flipper_subghz_chip.c` calls
   nothing that can — their tables and arithmetic, our transfers.
-- Only **static-code** protocols are registered (`flipper_subghz_protocol_defs.c`).
-  Rolling-code families need the Keeloq keystore, which this build does not carry.
+- Mostly **static-code** protocols are registered (`flipper_subghz_protocol_defs.c`);
+  **Nice FloR-S is the exception** — it decodes from the timing stream alone, so the
+  app names it and says a rolling code cannot be replayed rather than showing nothing.
+  The rest of the rolling families need the Keeloq keystore, which this build does
+  not carry.
+- **The OOK slicer has no squelch**: with no carrier GDO0 chatters, so the worker
+  applies upstream's prolong filter (< 60 µs absorbed into the previous run) and the
+  recorder gates on a learned RSSI floor. Without both, recordings are noise and no
+  decoder ever completes. RSSI is sampled by the worker and cached — one task owns
+  the chip.
   `flipper_format` is a link-only stub, so `.sub` files do not interchange yet and a
   decoded key cannot be re-transmitted — captured timings replay fine.
 
