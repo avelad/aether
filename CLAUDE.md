@@ -174,8 +174,23 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   recorder gates on a learned RSSI floor. Without both, recordings are noise and no
   decoder ever completes. RSSI is sampled by the worker and cached — one task owns
   the chip.
-  `flipper_format` is a link-only stub, so `.sub` files do not interchange yet and a
-  decoded key cannot be re-transmitted — captured timings replay fine.
+- **`.sub` is Flipper's format, for real** (phase 4). `lib/flipper_format` +
+  `lib/toolbox/stream` are vendored and built in **`flipper_core`**, over a Storage
+  shim on stdio (`flipper_storage.c`) — there, not in either port, because NFC carried
+  link-only stubs for the same symbols and two definitions do not link. A decoded
+  signal is serialised **when it decodes**, not when it is saved: the decoder is a
+  rolling state machine and by Save time it describes a later parcel. Any `.sub`
+  becomes a pulse list — RAW timings, or the frame the protocol's encoder rebuilds
+  from its key (`SubGhzTransmitter`), which is how a file from a Flipper transmits
+  here. Round-tripped by `test/host/test_subghz_sub.c`.
+- **The analyser** sweeps a 28-channel band plan (4 ms dwell) and ranks peaks against
+  a learned floor; receiving stops while it runs. The antenna switch is on a
+  **bit-banged I2C bus shared with the keyboard expander**, so a `SetCc1101RfSwitch`
+  can fail under contention and silently leave the chip tuned behind the wrong
+  filter — `set_antenna()` retries.
+- **Build all three P4 variants** after touching `board_subghz.cpp`: the no-accessory
+  branch is `#else`d out of the V1 build, so a mistake there is invisible until AIR
+  or V2 is built.
 
 ## Docs index
 
