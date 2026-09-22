@@ -163,11 +163,53 @@ can parse, with the pulse list in the `.sub` RAW convention.
 
 ## Verified so far
 
-**On hardware (2026-09-21): the board boots and the CC1101 answers.** The boot
-log reads `Get cc1101 chip id success (id: 0X14)` — 0x14 is the version every
-CC1101 reports, and it is LILYGO's driver reading it at init, over the same bus
-our shim uses. Nothing above that line has run yet: the app has to be opened for
-Flipper's driver, the RMT capture and the decoders to see anything.
+**On hardware (2026-09-22): the app opens, the radio comes up, and the capture
+reaches the decoders.** 140 s with the app open gave 1 ESP-ROM banner and 0
+panics, and the log reads:
+
+```
+subghz_chip: CC1101 version 0x14
+board_subghz: listening on 433919830 Hz (asked 433920000), preset 0
+subghz_rx: 23 decoders armed
+```
+
+Still unproven: that a decoder recognises a real remote. That needs a
+transmitter in the room, not another flash.
+
+### Three faults stood between "it links" and that log
+
+Opening the app aborted the firmware, and because the shell restores the last
+app, the board then looped. One fault per layer, each found with a pty monitor
+(`idf.py monitor` under `pty.fork()` — a hand-rolled reader gets nothing out of
+this USB-JTAG part):
+
+1. **Chip select was never asserted.** The two chips on that bus are not
+   arranged alike, and the boot log says so: `HardwareSpi config cs: 27` for the
+   ST25R3916, `cs: -1` for the CC1101. LILYGO initialise the CC1101's bus with
+   `kPinNotConnected` and lower the pin by hand inside `Cc1101::Transfer`. The
+   bridge had assumed the ST25R3916's arrangement, so every transfer went out
+   with CS high and the chip never heard one. CS is now a real pin (`kCs`,
+   GPIO 36), asserted around each burst, with CHIP_RDYn awaited on MISO while it
+   is low — MISO stays a sentinel for Flipper's own pre-transfer poll, which
+   happens when CS is still high and the line means nothing.
+2. **Their reset timing is not ours.** `cc1101_reset()` spaces its CS edges 1 µs
+   apart; an STM32 stretches that and this bus does not. Replaced with the
+   datasheet's sequence at the delays LILYGO measured on this board (5/10/50 µs,
+   then wait for CHIP_RDYn, strobe `SRES`, wait again).
+3. **`malloc` returns zeroed memory on a Flipper** — their `memmgr` promises it
+   and the vendored code relies on it.
+   `subghz_protocol_decoder_power_smart_alloc()` mallocs its instance, sets two
+   fields, and leaves the Manchester state uninitialised; the first captured
+   edge indexed a four-entry transition table with heap garbage. The vendored
+   sources now compile with `-Dmalloc=flipper_subghz_alloc`, which keeps that
+   promise, and every decoder is reset after alloc the way upstream's receiver
+   does.
+
+**The lesson under all three: an `assert()` in a radio driver does not fail the
+radio, it aborts the firmware.** Every accessor in `cc1101.c` ends in one. The
+chip layer no longer calls anything that can — the register addresses, the
+preset tables and the frequency arithmetic are still upstream's, unchanged, but
+the transfers are ours and they report instead of panicking.
 
 **The first flash crash-looped**, and the cause is worth keeping: linking the
 RMT driver costs ~4 KB of internal `.text`, and the tree had ~7 KB of headroom

@@ -156,6 +156,14 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   path from the frequency — an app never asks for one without the other.
 - **Never `DeinitCc1101`** while our driver is up: LILYGO's object owns the SPI *device*
   on the shared bus. Stop = idle + sleep. (Same trap as NFC.)
+- **The CC1101's bus has no hardware CS** (`cs: -1` in the boot log, vs `cs: 27` for
+  the ST25R3916): we drive GPIO 36 per transfer and wait for CHIP_RDYn on MISO, the
+  way `Cc1101::Transfer` does. Its reset needs the datasheet's µs delays, not
+  `cc1101_reset()`'s 1 µs ones.
+- **`malloc` returns ZEROED memory on a Flipper** and the vendored code counts on it,
+  so `libraries/flipper-subghz` compiles with `-Dmalloc=flipper_subghz_alloc`. An
+  `assert()` in their driver aborts the firmware, so `flipper_subghz_chip.c` calls
+  nothing that can — their tables and arithmetic, our transfers.
 - Only **static-code** protocols are registered (`flipper_subghz_protocol_defs.c`).
   Rolling-code families need the Keeloq keystore, which this build does not carry.
   `flipper_format` is a link-only stub, so `.sub` files do not interchange yet and a
