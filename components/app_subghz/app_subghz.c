@@ -44,6 +44,7 @@
 #include "os_empty.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_power.h"
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_swipe.h"
@@ -162,6 +163,28 @@ static size_t s_focus_pulse_count;
 
 static void build_body(void);
 static void build_analyse(lv_obj_t *left, lv_obj_t *right);
+
+/* THE SCREEN MUST NOT TIME OUT WHILE THE RADIO IS THE POINT.
+ *
+ * Listening, sweeping and recording are all "hold a remote in one hand and
+ * watch the screen with the other": the person is not touching the glass, so
+ * the idle timer fires and takes away the only readout there is. Saved and the
+ * picker are ordinary screens and get no such privilege -- a wake lock held
+ * when nothing is happening is a flat battery.
+ *
+ * Holds nest, so this is kept level-triggered: compute what it should be, and
+ * only act on a change. Same idiom as app_nfc. */
+static bool s_wake_held;
+
+static void wake_sync(void)
+{
+    const bool want = (s_mode == MODE_LISTEN) || (s_mode == MODE_ANALYSE) ||
+                      (s_mode == MODE_RECORD && s_recording);
+    if (want == s_wake_held) return;
+    s_wake_held = want;
+    if (want) os_power_wake_lock();
+    else      os_power_wake_unlock();
+}
 
 /* --- helpers -------------------------------------------------------------- */
 
@@ -909,6 +932,8 @@ static void record_toggle(lv_event_t *e)
         s_rec_started_ms = lv_tick_get();
     }
     os_haptic_click();
+    /* Recording is the only part of this segment that earns the screen. */
+    wake_sync();
     if (s_rec_btn_lbl) lv_label_set_text(s_rec_btn_lbl, T(s_recording ? T_REC_STOP : T_REC_START));
 }
 
@@ -1222,7 +1247,23 @@ static void seg_paint(void)
  * radio. The sweep is the board's; this is the readout. */
 
 static lv_obj_t *s_an_list, *s_an_freq, *s_an_bar, *s_an_rssi, *s_an_pos, *s_an_count;
-static uint8_t s_an_drawn;
+
+/* THE LIST IS UPDATED IN PLACE, and that is not an optimisation.
+ *
+ * A sweep finishes several times a second, and the first version rebuilt the
+ * whole list on each one. Rebuilding destroys the objects the finger is
+ * holding, so the list could not be scrolled at all -- reported as "el scroll
+ * de analizar no funciona", and it was exactly that. Only a change in WHICH
+ * frequencies are listed, or their order, justifies new objects; a stronger
+ * reading on a row already shown is three label writes.
+ *
+ * (The listen list gets away with rebuilding because its content changes when
+ * a remote is pressed, not on a timer.) */
+#define AN_ROWS_MAX 8
+static uint32_t s_an_row_hz[AN_ROWS_MAX];
+static lv_obj_t *s_an_row_dbm[AN_ROWS_MAX], *s_an_row_bar[AN_ROWS_MAX],
+    *s_an_row_meta[AN_ROWS_MAX];
+static uint8_t s_an_rows;
 
 static void analyse_pick(lv_event_t *e)
 {
@@ -1249,8 +1290,15 @@ static void analyse_pick(lv_event_t *e)
     build_body();
 }
 
+/* The colour a reading earns. Three tiers, because two lie. */
+static uint32_t peak_tier(float dbm)
+{
+    return dbm > -60.0f ? 0x3fb950 : dbm > -80.0f ? 0xd29922 : 0x6e7681;
+}
+
 static void peak_row(lv_obj_t *parent, const board_subghz_peak_t *p, int idx)
 {
+    const bool keep = idx >= 0 && idx < AN_ROWS_MAX;
     lv_obj_t *c = card(parent);
     lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(c, analyse_pick, LV_EVENT_CLICKED, (void *)(uintptr_t)p->frequency);
@@ -1282,18 +1330,17 @@ static void peak_row(lv_obj_t *parent, const board_subghz_peak_t *p, int idx)
     lv_label_set_text(l, hz);
     lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);
 
-    /* Three tiers, because two lie: green is unmistakable, amber is worth
-     * trying, and grey is "heard, but barely" -- which is most of what a band
-     * offers and should not look like a result. */
-    const uint32_t tier = p->peak_dbm > -60.0f   ? 0x3fb950
-                          : p->peak_dbm > -80.0f ? 0xd29922
-                                                 : 0x6e7681;
+    /* Green is unmistakable, amber is worth trying, and grey is "heard, but
+     * barely" -- which is most of what a band offers and should not look like
+     * a result. */
+    const uint32_t tier = peak_tier(p->peak_dbm);
     char dbm[16];
     snprintf(dbm, sizeof(dbm), "%d dBm", (int)p->peak_dbm);
     lv_obj_t *r = lv_label_create(top);
     lv_label_set_text(r, dbm);
     lv_obj_set_style_text_font(r, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_style_text_color(r, lv_color_hex(tier), LV_PART_MAIN);
+    if (keep) s_an_row_dbm[idx] = r;
 
     lv_obj_t *bar = lv_bar_create(c);
     lv_obj_set_width(bar, LV_PCT(100));
@@ -1302,6 +1349,7 @@ static void peak_row(lv_obj_t *parent, const board_subghz_peak_t *p, int idx)
     lv_bar_set_value(bar, (int32_t)p->peak_dbm, LV_ANIM_OFF);
     lv_obj_set_style_bg_color(bar, lv_color_hex(0x21262d), LV_PART_MAIN);
     lv_obj_set_style_bg_color(bar, lv_color_hex(tier), LV_PART_INDICATOR);
+    if (keep) s_an_row_bar[idx] = bar;
 
     char meta[64], ago[24], times[16];
     ago_text(p->age_ms, ago, sizeof(ago));
@@ -1309,22 +1357,66 @@ static void peak_row(lv_obj_t *parent, const board_subghz_peak_t *p, int idx)
     snprintf(meta, sizeof(meta), "%s · %s", ago, times);
     lv_obj_t *m = muted(c, meta);
     lv_obj_set_width(m, LV_PCT(100));
+    if (keep) s_an_row_meta[idx] = m;
 }
 
 static void analyse_refresh(void)
 {
     if (!s_an_list) return;
 
-    board_subghz_peak_t peaks[8];
-    const uint8_t n = board_subghz_analyse_peaks(peaks, 8);
+    board_subghz_peak_t peaks[AN_ROWS_MAX];
+    const uint8_t n = board_subghz_analyse_peaks(peaks, AN_ROWS_MAX);
 
+    bool same_set = (n == s_an_rows);
+    for (uint8_t i = 0; same_set && i < n; i++) {
+        same_set = peaks[i].frequency == s_an_row_hz[i];
+    }
+
+    if (same_set && n > 0) {
+        /* Same frequencies in the same order: touch the three things that move
+         * and leave every object -- and the scroll position -- alone. */
+        for (uint8_t i = 0; i < n; i++) {
+            const uint32_t tier = peak_tier(peaks[i].peak_dbm);
+            char dbm[16];
+            snprintf(dbm, sizeof(dbm), "%d dBm", (int)peaks[i].peak_dbm);
+            if (s_an_row_dbm[i]) {
+                lv_label_set_text(s_an_row_dbm[i], dbm);
+                lv_obj_set_style_text_color(s_an_row_dbm[i], lv_color_hex(tier), LV_PART_MAIN);
+            }
+            if (s_an_row_bar[i]) {
+                lv_bar_set_value(s_an_row_bar[i], (int32_t)peaks[i].peak_dbm, LV_ANIM_OFF);
+                lv_obj_set_style_bg_color(s_an_row_bar[i], lv_color_hex(tier),
+                                          LV_PART_INDICATOR);
+            }
+            if (s_an_row_meta[i]) {
+                char meta[64], ago[24], times[16];
+                ago_text(peaks[i].age_ms, ago, sizeof(ago));
+                snprintf(times, sizeof(times), T(T_REPEATS), (unsigned)peaks[i].hits);
+                snprintf(meta, sizeof(meta), "%s · %s", ago, times);
+                lv_label_set_text(s_an_row_meta[i], meta);
+            }
+        }
+        return;
+    }
+
+    /* A new frequency, or a new order: rebuild, but come back to where the
+     * finger left the list rather than snapping to the top. */
+    const int32_t scroll = lv_obj_get_scroll_y(s_an_list);
     lv_obj_clean(s_an_list);
+    for (uint8_t i = 0; i < AN_ROWS_MAX; i++) {
+        s_an_row_dbm[i] = s_an_row_bar[i] = s_an_row_meta[i] = NULL;
+    }
+
     if (n == 0) {
         os_empty(s_an_list, T(T_EMPTY_ANALYSE), T(T_EMPTY_ANALYSE_HINT));
     } else {
-        for (uint8_t i = 0; i < n; i++) peak_row(s_an_list, &peaks[i], i);
+        for (uint8_t i = 0; i < n; i++) {
+            s_an_row_hz[i] = peaks[i].frequency;
+            peak_row(s_an_list, &peaks[i], i);
+        }
     }
-    s_an_drawn = n;
+    s_an_rows = n;
+    if (scroll > 0) lv_obj_scroll_to_y(s_an_list, scroll, LV_ANIM_OFF);
 
     if (s_an_count) {
         char c[32];
@@ -1355,6 +1447,7 @@ static void build_analyse(lv_obj_t *left, lv_obj_t *right)
     lv_obj_set_style_pad_all(s_an_list, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(s_an_list, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_an_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(s_an_list, LV_DIR_VER);
 
     lv_obj_t *live = card(right);
     muted(live, T(T_SWEEPING));
@@ -1405,7 +1498,10 @@ static void build_analyse(lv_obj_t *left, lv_obj_t *right)
     action(actions, T(T_REC_STOP), analyse_stop_clicked, 0x21262d);
 
     board_subghz_analyse_start();
-    s_an_drawn = 0;
+    s_an_rows = 0;
+    for (uint8_t i = 0; i < AN_ROWS_MAX; i++) {
+        s_an_row_dbm[i] = s_an_row_bar[i] = s_an_row_meta[i] = NULL;
+    }
     analyse_refresh();
 }
 
@@ -1446,6 +1542,7 @@ static void build_body(void)
     case MODE_SAVED:  build_saved(left, right);  break;
     case MODE_ANALYSE: build_analyse(left, right); break;
     }
+    wake_sync();
 }
 
 static void seg_clicked(lv_event_t *e)
@@ -1472,6 +1569,7 @@ static void seg_clicked(lv_event_t *e)
 static void tick(lv_timer_t *t)
 {
     (void)t;
+    wake_sync();
 
     if (s_mode == MODE_LISTEN) {
         board_subghz_signal_t fresh[16];
@@ -1667,6 +1765,9 @@ static void on_destroy(void)
     board_subghz_record_stop();
     board_subghz_analyse_stop();
     board_subghz_stop();
+    s_recording = false;
+    s_mode = MODE_SAVED; /* nothing that holds the screen */
+    wake_sync();
     os_modal_close();
     os_swipe_close_open();
     free(s_focus_pulses);

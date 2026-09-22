@@ -881,10 +881,15 @@ uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *out, uint8_t max)
     if (!out || max == 0 || !s_sg_sweeping) return 0;
     if (getenv("AETHER_SUBGHZ_QUIET")) return 0;
 
+    /* Six, not three: the list has to OVERFLOW for the scroll to be worth
+     * testing, and the scroll is what the in-place row update exists for. */
     static const struct { uint32_t hz; float dbm; uint16_t hits; uint32_t age; } SCRIPT[] = {
         { 433920000u, -42.0f, 6, 2000 },
         { 868350000u, -71.0f, 1, 14000 },
+        { 434420000u, -76.0f, 2, 18000 },
         { 315000000u, -88.0f, 1, 31000 },
+        { 390000000u, -91.0f, 1, 44000 },
+        { 925000000u, -94.0f, 1, 58000 },
     };
     const uint8_t have = (uint8_t)(sizeof(SCRIPT) / sizeof(SCRIPT[0]));
     const uint8_t n = have < max ? have : max;
