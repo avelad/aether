@@ -822,12 +822,115 @@ static const board_subghz_signal_t SG_SCRIPT[] = {
         .count = 3,
         .pulses = 210,
         .rolling = true,
+        .sub = "Filetype: Flipper SubGhz Key File\n"
+               "Version: 1\n"
+               "Frequency: 433920000\n"
+               "Preset: FuriHalSubGhzPresetOok650Async\n"
+               "Protocol: Nice FloR-S\n"
+               "Bit: 52\n"
+               "Key: 00 1A 72 B0 04 C5 A3 10\n",
     },
 };
 
 bool board_subghz_protocol_is_rolling(const char *protocol)
 {
     return protocol && strcmp(protocol, "Nice FloR-S") == 0;
+}
+
+/* `.sub` on the host. The firmware writes this through Flipper's own
+ * flipper_format; here it is written by hand, because the simulator links no
+ * part of the radio stack. Same keys, same order, same spelling -- enough for
+ * the UI to save, list and reopen a signal, and for a person to read the file.
+ * The format itself is proven by test/host/test_subghz_sub.c, not here. */
+static const char *sg_preset_name(uint8_t preset)
+{
+    switch (preset) {
+    case 1:  return "FuriHalSubGhzPresetOok270Async";
+    case 2:  return "FuriHalSubGhzPreset2FSKDev238Async";
+    case 3:  return "FuriHalSubGhzPreset2FSKDev476Async";
+    default: return "FuriHalSubGhzPresetOok650Async";
+    }
+}
+
+bool board_subghz_save(const char *path, const board_subghz_signal_t *sig,
+                       const int32_t *pulses, size_t count)
+{
+    if (!path || !sig) return false;
+    FILE *f = fopen(path, "w");
+    if (!f) return false;
+
+    if (sig->sub[0]) {
+        fputs(sig->sub, f);
+    } else {
+        fprintf(f, "Filetype: Flipper SubGhz RAW File\nVersion: 1\n");
+        fprintf(f, "Frequency: %u\n", (unsigned)sig->frequency);
+        fprintf(f, "Preset: %s\n", sg_preset_name(sig->preset));
+        fprintf(f, "Protocol: RAW\n");
+        for (size_t i = 0; i < count; i += 512) {
+            const size_t n = (count - i) < 512 ? (count - i) : 512;
+            fputs("RAW_Data:", f);
+            for (size_t k = 0; k < n; k++) fprintf(f, " %d", (int)pulses[i + k]);
+            fputc('\n', f);
+        }
+    }
+    fclose(f);
+    return true;
+}
+
+bool board_subghz_load(const char *path, board_subghz_signal_t *sig,
+                       int32_t *pulses, size_t cap, size_t *count)
+{
+    if (!path || !sig) return false;
+    FILE *f = fopen(path, "r");
+    if (!f) return false;
+
+    memset(sig, 0, sizeof(*sig));
+    if (count) *count = 0;
+    size_t n = 0;
+    bool is_raw = false;
+    char line[1024];
+
+    while (fgets(line, sizeof(line), f)) {
+        if (!strncmp(line, "Frequency: ", 11)) {
+            sig->frequency = (uint32_t)strtoul(line + 11, NULL, 10);
+        } else if (!strncmp(line, "Preset: ", 8)) {
+            if (strstr(line, "Ook270")) sig->preset = 1;
+            else if (strstr(line, "2FSKDev238")) sig->preset = 2;
+            else if (strstr(line, "2FSKDev476")) sig->preset = 3;
+            else sig->preset = 0;
+        } else if (!strncmp(line, "Protocol: ", 10)) {
+            snprintf(sig->protocol, sizeof(sig->protocol), "%s", line + 10);
+            sig->protocol[strcspn(sig->protocol, "\r\n")] = '\0';
+            is_raw = strcmp(sig->protocol, "RAW") == 0;
+        } else if (!strncmp(line, "RAW_Data:", 9) && pulses) {
+            char *p = line + 9;
+            while (n < cap) {
+                char *end = NULL;
+                long v = strtol(p, &end, 10);
+                if (end == p) break;
+                pulses[n++] = (int32_t)v;
+                p = end;
+            }
+        }
+    }
+    fclose(f);
+
+    /* A key file: carry its own text back, the way the firmware does. */
+    if (!is_raw) {
+        FILE *g = fopen(path, "r");
+        if (g) {
+            const size_t got = fread(sig->sub, 1, sizeof(sig->sub) - 1, g);
+            sig->sub[got] = '\0';
+            fclose(g);
+        }
+        /* No encoder here, so a key file yields the scripted frame instead. */
+        if (pulses && cap) n = board_subghz_last_pulses(pulses, cap);
+    }
+
+    sig->rolling = board_subghz_protocol_is_rolling(sig->protocol);
+    sig->pulses = (uint32_t)n;
+    if (count) *count = n;
+    return true;
 }
 
 bool board_subghz_available(void) { return kbd_here(); }

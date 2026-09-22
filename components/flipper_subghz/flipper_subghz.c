@@ -39,10 +39,3 @@ void flipper_subghz_load_preset(flipper_subghz_preset_t preset) {
 float flipper_subghz_rssi(void) {
     return flipper_subghz_rx_cached_rssi();
 }
-
-/* The zeroing allocator the vendored sources are compiled against; see the
- * -Dmalloc note in CMakeLists.txt. Pairs with plain free(). */
-void* flipper_subghz_alloc(size_t size);
-void* flipper_subghz_alloc(size_t size) {
-    return calloc(1, size);
-}

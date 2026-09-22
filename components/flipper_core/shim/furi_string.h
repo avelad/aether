@@ -40,6 +40,56 @@ void furi_string_set_furi(FuriString* s, const FuriString* other);
 void furi_string_printf(FuriString* s, const char* fmt, ...);
 void furi_string_cat_printf(FuriString* s, const char* fmt, ...);
 
+/* --- what the file format needs on top of what NFC needed ------------------
+ * flipper_format parses and builds lines, so it wants length, comparison,
+ * concatenation and in-place character edits. Same spellings and semantics as
+ * upstream's m-string wrappers, including the _Generic dispatch. */
+size_t furi_string_size(const FuriString* s);
+
+FuriString* furi_string_alloc_printf(const char* fmt, ...);
+FuriString* furi_string_alloc_vprintf(const char* fmt, va_list args);
+FuriString* furi_string_alloc_set_str(const char* str);
+FuriString* furi_string_alloc_set_furi(const FuriString* other);
+
+#define furi_string_alloc_set(a)                     \
+    _Generic((a),                                    \
+        FuriString*: furi_string_alloc_set_furi,     \
+        const FuriString*: furi_string_alloc_set_furi, \
+        default: furi_string_alloc_set_str)((a))
+
+void furi_string_cat_str(FuriString* s, const char* str);
+void furi_string_cat_furi(FuriString* s, const FuriString* other);
+
+#define furi_string_cat(a, b)                    \
+    _Generic((b),                                \
+        FuriString*: furi_string_cat_furi,       \
+        const FuriString*: furi_string_cat_furi, \
+        default: furi_string_cat_str)((a), (b))
+
+/* Negative, zero or positive, like strcmp. */
+int furi_string_cmp_str(const FuriString* a, const char* b);
+int furi_string_cmp_furi(const FuriString* a, const FuriString* b);
+
+#define furi_string_cmp(a, b)                    \
+    _Generic((b),                                \
+        FuriString*: furi_string_cmp_furi,       \
+        const FuriString*: furi_string_cmp_furi, \
+        default: furi_string_cmp_str)((a), (b))
+
+/* Case-insensitive. */
+int furi_string_cmpi_str(const FuriString* a, const char* b);
+int furi_string_cmpi_furi(const FuriString* a, const FuriString* b);
+
+#define furi_string_cmpi(a, b)                    \
+    _Generic((b),                                 \
+        FuriString*: furi_string_cmpi_furi,       \
+        const FuriString*: furi_string_cmpi_furi, \
+        default: furi_string_cmpi_str)((a), (b))
+
+void furi_string_set_char(FuriString* s, size_t index, char c);
+/* Replace `length` characters at `pos` with `replace`. */
+void furi_string_replace_at(FuriString* s, size_t pos, size_t length, const char* replace);
+
 void furi_string_trim(FuriString* s);
 
 const char* furi_string_get_cstr(const FuriString* s);

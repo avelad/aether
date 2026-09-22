@@ -37,6 +37,7 @@
 
 #if BOARD_IS_BASE
 
+#include <stdio.h>
 #include <string.h>
 
 #include "esp_attr.h"
@@ -161,6 +162,7 @@ static void on_decoded(const flipper_subghz_decoded_t *d, const int32_t *pulses,
     memset(s, 0, sizeof(*s));
     copy_str(s->protocol, sizeof(s->protocol), d->protocol);
     copy_str(s->text, sizeof(s->text), d->text);
+    copy_str(s->sub, sizeof(s->sub), d->sub);
     s->hash = d->hash;
     s->rolling = d->rolling;
     s->frequency = s_frequency;
@@ -236,6 +238,9 @@ extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
     s_preset = preset;
     flipper_subghz_load_preset((flipper_subghz_preset_t)preset);
     s_frequency = flipper_subghz_set_frequency(frequency_hz);
+    /* The worker serialises every decode into a `.sub`, which records where it
+     * was heard -- so it has to be told. */
+    flipper_subghz_rx_set_radio(s_frequency, preset);
     ESP_LOGI(TAG, "listening on %lu Hz (asked %lu), preset %u",
              (unsigned long)s_frequency, (unsigned long)frequency_hz, preset);
 
@@ -289,6 +294,53 @@ extern "C" uint8_t board_subghz_signals(board_subghz_signal_t *out, uint8_t max)
 extern "C" bool board_subghz_protocol_is_rolling(const char *protocol)
 {
     return flipper_subghz_protocol_is_rolling(protocol);
+}
+
+extern "C" bool board_subghz_save(const char *path, const board_subghz_signal_t *sig,
+                                  const int32_t *pulses, size_t count)
+{
+    if (!path || !sig) return false;
+    /* A decoded signal is worth more as a key than as timings: a key file
+     * re-encodes, so it survives being sent by a device that never heard it. */
+    if (sig->sub[0]) return flipper_subghz_file_save_key(path, sig->sub);
+    return flipper_subghz_file_save_raw(path, sig->frequency,
+                                        (flipper_subghz_preset_t)sig->preset, pulses, count);
+}
+
+extern "C" bool board_subghz_load(const char *path, board_subghz_signal_t *sig,
+                                  int32_t *pulses, size_t cap, size_t *count)
+{
+    if (!path || !sig) return false;
+    memset(sig, 0, sizeof(*sig));
+    if (count) *count = 0;
+
+    flipper_subghz_file_info_t info;
+    if (!flipper_subghz_file_info(path, &info)) return false;
+
+    copy_str(sig->protocol, sizeof(sig->protocol), info.protocol);
+    sig->frequency = info.frequency;
+    sig->preset = (uint8_t)info.preset;
+    sig->rolling = flipper_subghz_protocol_is_rolling(info.protocol);
+
+    /* A key file is small and IS the signal's description -- protocol, bit
+     * count, key. Carry it back so it can be shown, and so re-saving it
+     * elsewhere writes the same bytes. A RAW file is thousands of numbers and
+     * gets no such treatment. */
+    if (strcmp(info.protocol, "RAW") != 0) {
+        FILE *f = fopen(path, "r");
+        if (f) {
+            const size_t n = fread(sig->sub, 1, sizeof(sig->sub) - 1, f);
+            sig->sub[n] = '\0';
+            fclose(f);
+        }
+    }
+
+    if (pulses && cap) {
+        const size_t n = flipper_subghz_file_pulses(path, pulses, cap);
+        sig->pulses = (uint32_t)n;
+        if (count) *count = n;
+    }
+    return true;
 }
 
 extern "C" void board_subghz_clear(void)
@@ -384,8 +436,65 @@ extern "C" bool board_subghz_protocol_is_rolling(const char *protocol)
     return flipper_subghz_protocol_is_rolling(protocol);
 }
 
+extern "C" bool board_subghz_save(const char *path, const board_subghz_signal_t *sig,
+                                  const int32_t *pulses, size_t count)
+{
+    if (!path || !sig) return false;
+    /* A decoded signal is worth more as a key than as timings: a key file
+     * re-encodes, so it survives being sent by a device that never heard it. */
+    if (sig->sub[0]) return flipper_subghz_file_save_key(path, sig->sub);
+    return flipper_subghz_file_save_raw(path, sig->frequency,
+                                        (flipper_subghz_preset_t)sig->preset, pulses, count);
+}
+
+extern "C" bool board_subghz_load(const char *path, board_subghz_signal_t *sig,
+                                  int32_t *pulses, size_t cap, size_t *count)
+{
+    if (!path || !sig) return false;
+    memset(sig, 0, sizeof(*sig));
+    if (count) *count = 0;
+
+    flipper_subghz_file_info_t info;
+    if (!flipper_subghz_file_info(path, &info)) return false;
+
+    copy_str(sig->protocol, sizeof(sig->protocol), info.protocol);
+    sig->frequency = info.frequency;
+    sig->preset = (uint8_t)info.preset;
+    sig->rolling = flipper_subghz_protocol_is_rolling(info.protocol);
+
+    /* A key file is small and IS the signal's description -- protocol, bit
+     * count, key. Carry it back so it can be shown, and so re-saving it
+     * elsewhere writes the same bytes. A RAW file is thousands of numbers and
+     * gets no such treatment. */
+    if (strcmp(info.protocol, "RAW") != 0) {
+        FILE *f = fopen(path, "r");
+        if (f) {
+            const size_t n = fread(sig->sub, 1, sizeof(sig->sub) - 1, f);
+            sig->sub[n] = '\0';
+            fclose(f);
+        }
+    }
+
+    if (pulses && cap) {
+        const size_t n = flipper_subghz_file_pulses(path, pulses, cap);
+        sig->pulses = (uint32_t)n;
+        if (count) *count = n;
+    }
+    return true;
+}
+
 extern "C" void board_subghz_clear(void) {}
 extern "C" bool board_subghz_protocol_is_rolling(const char *p) { (void)p; return false; }
+extern "C" bool board_subghz_save(const char *p, const board_subghz_signal_t *s,
+                                  const int32_t *pu, size_t c)
+{
+    (void)p; (void)s; (void)pu; (void)c; return false;
+}
+extern "C" bool board_subghz_load(const char *p, board_subghz_signal_t *s,
+                                  int32_t *pu, size_t cap, size_t *c)
+{
+    (void)p; (void)s; (void)pu; (void)cap; (void)c; return false;
+}
 extern "C" size_t board_subghz_last_pulses(int32_t *b, size_t c) { (void)b; (void)c; return 0; }
 extern "C" bool board_subghz_record_start(void) { return false; }
 extern "C" void board_subghz_record_stop(void) {}

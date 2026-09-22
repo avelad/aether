@@ -305,43 +305,28 @@ static void first_line(const char *text, char *out, size_t cap)
 
 /* --- the store: one file per signal on the microSD ------------------------ */
 
-/* A plain text record, on purpose: a person can read it, a script can parse it,
- * and nothing in it needs the port's file-format layer (which this phase does
- * not carry -- see docs/SUBGHZ-PORT.md). The pulse list is the .sub RAW
- * convention, signed microseconds with the carrier's state in the sign. */
+/* `.sub`, FLIPPER'S OWN FORMAT, not one of ours. It is plain text a person can
+ * read and a script can parse, and -- the point of phase 4 -- a signal saved
+ * here opens on a Flipper, and a file copied from one transmits here. A decoded
+ * signal is written as a KEY file, which the protocol re-encodes when it is
+ * sent; a raw capture is written as a RAW file of timings. The writing is
+ * upstream's own code, reached through board_subghz. */
 static bool store_save(const char *name, const board_subghz_signal_t *sig,
                        const int32_t *pulses, size_t count)
 {
     mkdir(SUBGHZ_DIR, 0777);
-    char path[128];
-    snprintf(path, sizeof(path), "%s/%s.asub", SUBGHZ_DIR, name);
-    FILE *f = fopen(path, "w");
-    if (!f) return false;
-
-    fprintf(f, "Aether SubGHz 1\n");
-    fprintf(f, "Protocol: %s\n", sig->protocol[0] ? sig->protocol : "RAW");
-    fprintf(f, "Frequency: %lu\n", (unsigned long)sig->frequency);
-    fprintf(f, "Preset: %u\n", (unsigned)sig->preset);
-    /* The decoder's text is multi-line; keep it as one field by escaping the
-     * breaks rather than inventing a block syntax. */
-    fprintf(f, "Text: ");
-    for (const char *p = sig->text; *p; p++) {
-        if (*p == '\n' || *p == '\r') fputs("\\n", f);
-        else fputc(*p, f);
-    }
-    fputc('\n', f);
-    fprintf(f, "Pulses: %u\n", (unsigned)count);
-    for (size_t i = 0; i < count; i++) {
-        fprintf(f, "%ld%c", (long)pulses[i], (i + 1 == count) ? '\n' : ' ');
-    }
-    fclose(f);
-    return true;
+    char path[160];
+    snprintf(path, sizeof(path), "%s/%s.sub", SUBGHZ_DIR, name);
+    return board_subghz_save(path, sig, pulses, count);
 }
 
-static bool store_load(const char *name, board_subghz_signal_t *sig,
-                       int32_t *pulses, size_t cap, size_t *count)
+/* The record this app wrote before phase 4. Still read, because tidying up a
+ * file format is not a reason to lose somebody's saved signals. Nothing writes
+ * it any more. */
+static bool store_load_legacy(const char *name, board_subghz_signal_t *sig,
+                              int32_t *pulses, size_t cap, size_t *count)
 {
-    char path[128];
+    char path[160];
     snprintf(path, sizeof(path), "%s/%s.asub", SUBGHZ_DIR, name);
     FILE *f = fopen(path, "r");
     if (!f) return false;
@@ -390,6 +375,21 @@ static bool store_load(const char *name, board_subghz_signal_t *sig,
     return true;
 }
 
+/* `.sub` first, the old record as a fallback. */
+static bool store_load(const char *name, board_subghz_signal_t *sig,
+                       int32_t *pulses, size_t cap, size_t *count)
+{
+    char path[160];
+    snprintf(path, sizeof(path), "%s/%s.sub", SUBGHZ_DIR, name);
+    if (board_subghz_load(path, sig, pulses, cap, count)) {
+        /* A key file carries no prose of its own; its own text -- protocol,
+         * bit count, key -- is the most honest thing to put on screen. */
+        if (sig->sub[0]) copy_str(sig->text, sizeof(sig->text), sig->sub);
+        return true;
+    }
+    return store_load_legacy(name, sig, pulses, cap, count);
+}
+
 static void store_list(void)
 {
     s_saved_count = 0;
@@ -398,7 +398,7 @@ static void store_list(void)
     struct dirent *e;
     while ((e = readdir(d)) && s_saved_count < (int)(sizeof(s_saved_names) / sizeof(s_saved_names[0]))) {
         const char *dot = strrchr(e->d_name, '.');
-        if (!dot || strcmp(dot, ".asub")) continue;
+        if (!dot || (strcmp(dot, ".sub") && strcmp(dot, ".asub"))) continue;
         const size_t n = (size_t)(dot - e->d_name);
         if (n >= sizeof(s_saved_names[0])) continue;
         memcpy(s_saved_names[s_saved_count], e->d_name, n);
@@ -421,7 +421,11 @@ static void store_list(void)
                     proto[strcspn(proto, "\r\n")] = '\0';
                 } else if (!strncmp(line, "Frequency: ", 11)) {
                     hz = (uint32_t)strtoul(line + 11, NULL, 10);
-                } else if (!strncmp(line, "Pulses: ", 8)) {
+                } else if (!strncmp(line, "Pulses: ", 8) ||
+                           !strncmp(line, "RAW_Data: ", 10) ||
+                           !strncmp(line, "Key: ", 5)) {
+                    /* Both formats put the payload last; the first line of it
+                     * is where a row stops caring. */
                     break;
                 }
             }
@@ -438,7 +442,10 @@ static void store_list(void)
 
 static void store_delete(const char *name)
 {
-    char path[128];
+    /* Either extension: the list shows both, so delete has to mean both. */
+    char path[160];
+    snprintf(path, sizeof(path), "%s/%s.sub", SUBGHZ_DIR, name);
+    if (remove(path) == 0) return;
     snprintf(path, sizeof(path), "%s/%s.asub", SUBGHZ_DIR, name);
     remove(path);
 }
@@ -990,6 +997,17 @@ static void saved_detail(void)
         pulse_trace(c, s_focus_pulses, s_focus_pulse_count, 44, 0x4c8dff);
     }
 
+    /* The same answer a live rolling code gets: a file does not make one
+     * re-sendable, and finding that out by pressing Send is the worst way. */
+    if (s_focus.rolling) {
+        lv_obj_t *roll = card(s_detail_pane);
+        lv_obj_set_style_bg_color(roll, lv_color_hex(0x2a1e14), LV_PART_MAIN);
+        lv_obj_t *rt = lv_label_create(roll);
+        lv_label_set_text(rt, T(T_ROLLING));
+        lv_obj_set_style_text_color(rt, lv_color_hex(0xf0b429), LV_PART_MAIN);
+        lv_obj_set_style_text_font(rt, &aether_font_16, LV_PART_MAIN);
+    }
+
     lv_obj_t *row = lv_obj_create(s_detail_pane);
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
@@ -999,7 +1017,9 @@ static void saved_detail(void)
     lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    action(row, T(T_SEND), tx_ask, 0x1f6feb);
+    /* Same rule as the live detail: a rolling code keeps Send reachable but
+     * stops it looking like the thing to do. */
+    action(row, T(T_SEND), tx_ask, s_focus.rolling ? 0x21262d : 0x1f6feb);
     action(row, T(T_DELETE), saved_delete, 0x21262d);
     lv_obj_add_event_cb(lv_obj_get_child(row, 1), saved_delete, LV_EVENT_CLICKED,
                         (void *)(intptr_t)s_saved_sel);

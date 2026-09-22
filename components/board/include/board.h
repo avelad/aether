@@ -412,6 +412,10 @@ typedef struct {
     bool     rolling;     /* the frame carries a counter the receiver
                            * remembers, so a replay is refused by the gate
                            * itself. Recognised, but never re-sendable. */
+    /* The signal as a `.sub` key file, serialised by the protocol itself at the
+     * moment it decoded -- not when it is saved, because by then the decoder
+     * describes a later parcel. Empty for a signal nothing decoded. */
+    char     sub[384];
 } board_subghz_signal_t;
 
 /* True when the accessory is attached and its CC1101 came up. */
@@ -436,6 +440,22 @@ uint8_t board_subghz_signals(board_subghz_signal_t *out, uint8_t max);
  * remembers. Exposed because a signal read back from a file has only its
  * protocol name, and the answer must be the same as the live one's. */
 bool board_subghz_protocol_is_rolling(const char *protocol);
+
+/* --- `.sub` files, Flipper's own format ------------------------------------
+ *
+ * These interchange with a real Flipper in both directions: a signal saved here
+ * opens there, and a file copied from there transmits here -- including a key
+ * file, which is re-encoded by the protocol rather than replayed as timings. */
+
+/* Write a signal. A decoded one becomes a key file (`sig->sub`), anything else
+ * a RAW file of `pulses`. */
+bool board_subghz_save(const char *path, const board_subghz_signal_t *sig,
+                       const int32_t *pulses, size_t count);
+
+/* Read one back: header fields into `sig`, and the timings it implies into
+ * `pulses` -- a RAW file's own, or the frame the protocol's encoder builds. */
+bool board_subghz_load(const char *path, board_subghz_signal_t *sig,
+                       int32_t *pulses, size_t cap, size_t *count);
 void board_subghz_clear(void);
 
 /* The timings behind the newest decoded signal, so a recognised signal can be

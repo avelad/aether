@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <ctype.h>
 
 struct FuriString {
     char* buf;
@@ -125,4 +126,101 @@ void furi_string_set_str(FuriString* s, const char* str) {
 
 void furi_string_set_furi(FuriString* s, const FuriString* other) {
     furi_string_set_str(s, other ? other->buf : "");
+}
+
+/* --- what the file format needs -------------------------------------------
+ * See the header: flipper_format parses and builds lines. */
+
+size_t furi_string_size(const FuriString* s) {
+    return s ? s->len : 0;
+}
+
+FuriString* furi_string_alloc_vprintf(const char* fmt, va_list args) {
+    FuriString* s = furi_string_alloc();
+    va_list copy;
+    va_copy(copy, args);
+    const int need = vsnprintf(NULL, 0, fmt, copy);
+    va_end(copy);
+    if(need > 0) {
+        furi_string_reserve(s, (size_t)need + 1);
+        vsnprintf(s->buf, s->cap, fmt, args);
+        s->len = (size_t)need;
+    }
+    return s;
+}
+
+FuriString* furi_string_alloc_printf(const char* fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    FuriString* s = furi_string_alloc_vprintf(fmt, args);
+    va_end(args);
+    return s;
+}
+
+FuriString* furi_string_alloc_set_str(const char* str) {
+    FuriString* s = furi_string_alloc();
+    furi_string_set_str(s, str);
+    return s;
+}
+
+FuriString* furi_string_alloc_set_furi(const FuriString* other) {
+    return furi_string_alloc_set_str(other ? other->buf : "");
+}
+
+void furi_string_cat_str(FuriString* s, const char* str) {
+    if(!s || !str) return;
+    const size_t add = strlen(str);
+    if(add == 0) return;
+    furi_string_reserve(s, s->len + add + 1);
+    memcpy(s->buf + s->len, str, add + 1);
+    s->len += add;
+}
+
+void furi_string_cat_furi(FuriString* s, const FuriString* other) {
+    furi_string_cat_str(s, other ? other->buf : "");
+}
+
+int furi_string_cmp_str(const FuriString* a, const char* b) {
+    return strcmp(a ? a->buf : "", b ? b : "");
+}
+
+int furi_string_cmp_furi(const FuriString* a, const FuriString* b) {
+    return furi_string_cmp_str(a, b ? b->buf : "");
+}
+
+int furi_string_cmpi_str(const FuriString* a, const char* b) {
+    const char* x = a ? a->buf : "";
+    const char* y = b ? b : "";
+    /* strcasecmp is a POSIX extension newlib has; spelling it out keeps this
+     * file free of feature-test macros. */
+    while(*x && *y) {
+        const int dx = tolower((unsigned char)*x);
+        const int dy = tolower((unsigned char)*y);
+        if(dx != dy) return dx - dy;
+        x++;
+        y++;
+    }
+    return tolower((unsigned char)*x) - tolower((unsigned char)*y);
+}
+
+int furi_string_cmpi_furi(const FuriString* a, const FuriString* b) {
+    return furi_string_cmpi_str(a, b ? b->buf : "");
+}
+
+void furi_string_set_char(FuriString* s, size_t index, char c) {
+    if(!s || index >= s->len) return;
+    s->buf[index] = c;
+}
+
+void furi_string_replace_at(FuriString* s, size_t pos, size_t length, const char* replace) {
+    if(!s || !replace || pos > s->len) return;
+    if(pos + length > s->len) length = s->len - pos;
+
+    const size_t add = strlen(replace);
+    furi_string_reserve(s, s->len - length + add + 1);
+    /* Shift the tail (including its NUL) to where it will end up, then drop the
+     * replacement into the gap. */
+    memmove(s->buf + pos + add, s->buf + pos + length, s->len - pos - length + 1);
+    memcpy(s->buf + pos, replace, add);
+    s->len = s->len - length + add;
 }

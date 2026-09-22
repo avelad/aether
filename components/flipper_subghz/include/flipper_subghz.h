@@ -34,11 +34,21 @@ typedef enum {
  * upstream's UI prints exactly this, so parsing it into columns of our own
  * would be inventing a structure the protocols do not share. The first line is
  * the summary; the rest are its details. */
+/* A decoded signal serialised as a `.sub` key file. The protocol's own
+ * serialize() writes the WHOLE file -- header, frequency, preset, key -- so
+ * this text is the file, not a fragment of it. 384 bytes covers every protocol
+ * this build registers with room to spare. */
+#define FLIPPER_SUBGHZ_SUB_MAX 384
+
 typedef struct {
     const char* protocol; /* static, from the registry */
     uint8_t hash; /* the decoder's hash of the parcel: dedupes repeats */
     bool rolling; /* a counter the receiver remembers: cannot be replayed */
     char text[192];
+    /* Serialised WHEN DECODED, not when saved: the decoder is a rolling state
+     * machine and by the time somebody presses Save it describes a later
+     * signal. Empty when the protocol has no serializer. */
+    char sub[FLIPPER_SUBGHZ_SUB_MAX];
 } flipper_subghz_decoded_t;
 
 /* True for the families whose frame carries a counter the receiver will not
@@ -92,9 +102,47 @@ bool flipper_subghz_rx_start(
     void* ctx);
 void flipper_subghz_rx_stop(void);
 
+/* Tell the worker where the chip is tuned, so a decode can be serialised into a
+ * `.sub` that records it. The board calls this; nothing else should. */
+void flipper_subghz_rx_set_radio(uint32_t frequency, uint8_t preset);
+
+/* Serialise a live decoder instance into `.sub` text. Called by the worker the
+ * moment a decoder fires; see flipper_subghz_decoded_t.sub. */
+bool flipper_subghz_serialize_decoded(
+    void* decoder_base,
+    uint32_t frequency,
+    flipper_subghz_preset_t preset,
+    char* out,
+    size_t cap);
+
 /* Captured runs the worker could not keep up with. Zero is the only healthy
  * value: it is exposed so a starved worker cannot look like a quiet band. */
 uint32_t flipper_subghz_rx_dropped(void);
+
+/* --- `.sub` files --------------------------------------------------------- */
+
+typedef struct {
+    char filetype[48]; /* "Flipper SubGhz Key File" or "... RAW File" */
+    char protocol[32]; /* "RAW" for a raw capture */
+    uint32_t frequency;
+    flipper_subghz_preset_t preset;
+} flipper_subghz_file_info_t;
+
+/* Write a decoded signal's serialisation (flipper_subghz_decoded_t.sub) to a
+ * key file, or a timing list to a RAW file. Both interchange with a Flipper. */
+bool flipper_subghz_file_save_key(const char* path, const char* sub_text);
+bool flipper_subghz_file_save_raw(
+    const char* path,
+    uint32_t frequency,
+    flipper_subghz_preset_t preset,
+    const int32_t* pulses,
+    size_t count);
+
+bool flipper_subghz_file_info(const char* path, flipper_subghz_file_info_t* out);
+
+/* ANY `.sub` becomes a pulse list: a RAW file's timings verbatim, or the frame
+ * the protocol's own encoder generates from its key. Returns how many runs. */
+size_t flipper_subghz_file_pulses(const char* path, int32_t* buf, size_t cap);
 
 /* --- transmitting --------------------------------------------------------- */
 

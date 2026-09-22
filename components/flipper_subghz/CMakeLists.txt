@@ -19,6 +19,9 @@ set(FLIPPER_SUBGHZ_VENDORED_SRCS
     "${FLIPPER_SUBGHZ}/subghz/devices/cc1101_configs.c"
     # the machinery every protocol is written against
     "${FLIPPER_SUBGHZ}/subghz/registry.c"
+    # Phase 5: the encoder side. transmitter.c asks the environment for the
+    # registry and nothing else, so it needs no keystore and no storage.
+    "${FLIPPER_SUBGHZ}/subghz/transmitter.c"
     "${FLIPPER_SUBGHZ}/subghz/blocks/decoder.c"
     "${FLIPPER_SUBGHZ}/subghz/blocks/encoder.c"
     "${FLIPPER_SUBGHZ}/subghz/blocks/generic.c"
@@ -57,6 +60,7 @@ idf_component_register(
     SRCS "flipper_subghz.c"
          "flipper_subghz_rx.c"
          "flipper_subghz_spi.cpp"
+         "flipper_subghz_file.c"
          "flipper_subghz_stubs.c"
          "flipper_subghz_protocol_defs.c"
          "hal/flipper_subghz_chip.c"
@@ -87,11 +91,10 @@ idf_component_register(
 # and their code relies on it -- subghz_protocol_decoder_power_smart_alloc(),
 # for one, mallocs its instance and sets two fields, leaving the Manchester
 # state uninitialised. Fed from our worker it indexed a four-entry transition
-# table with whatever the heap held and took the firmware down with it. Newlib's
-# malloc makes no such promise, so the vendored sources get one that does. The
-# macro also rewrites stdlib.h's own declaration, which is what gives the
-# replacement a prototype under GCC 14.
+# table with whatever the heap held and took the firmware down with it. The
+# replacement lives in flipper_core, because the NFC tree needs the same promise
+# and the format library between them is built there.
 set_source_files_properties(
     ${FLIPPER_SUBGHZ_VENDORED_SRCS}
-    PROPERTIES COMPILE_OPTIONS "-w;-Dmalloc=flipper_subghz_alloc"
+    PROPERTIES COMPILE_OPTIONS "-w;-Dmalloc=flipper_core_alloc"
     DIRECTORY "${CMAKE_CURRENT_LIST_DIR}")

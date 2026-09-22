@@ -299,3 +299,19 @@ void furi_hal_random_fill_buf(uint8_t* buf, uint32_t len) {
 uint32_t furi_hal_random_get(void) {
     return esp_random();
 }
+
+/* THE ALLOCATOR THE VENDORED TREES ARE COMPILED AGAINST.
+ *
+ * On a Flipper, malloc returns ZEROED memory -- their memmgr promises it and
+ * their code relies on it, which cost this port a crash when a decoder read an
+ * uninitialised field (see docs/SUBGHZ-PORT.md). Newlib makes no such promise,
+ * so every vendored source is built with -Dmalloc pointing here. It lives in
+ * flipper_core because both ports need the same promise, and because a macro
+ * that redirects malloc must not resolve to a symbol in a component that
+ * happens to be linked first.
+ *
+ * The -D also rewrites stdlib.h's own declaration of malloc, which is what
+ * gives this function a prototype under GCC 14. Pairs with plain free(). */
+void* flipper_core_alloc(size_t size) {
+    return calloc(1, size);
+}

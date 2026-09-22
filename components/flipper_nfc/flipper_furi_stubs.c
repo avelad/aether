@@ -1,65 +1,38 @@
-/* Link-only stubs for the Flipper subsystems the Classic poller references on
- * code paths our port never takes: the storage record, file streams, and the
- * SD-backed key dictionary. All of these are reached only by the async
- * dict-attack and nested-attack handlers; our app drives keys itself through the
- * mf_classic_poller_sync API, which uses only the low-level auth/read/halt
- * primitives. These satisfy the linker and assert loudly if ever called, so the
- * day Phase 3b wires the async attacks, the missing implementation is obvious.
- * See docs/FLIPPER-NFC-PORT.md. */
+/* Link-only stubs for the one Flipper subsystem the Classic poller still
+ * references on a code path our port never takes: the SD-backed key dictionary,
+ * reached only by the async dict-attack and nested-attack handlers. Our app
+ * drives keys itself through the mf_classic_poller_sync API, which uses only
+ * the low-level auth/read/halt primitives. These satisfy the linker and assert
+ * loudly if ever called, so the day Phase 3b wires the async attacks, the
+ * missing implementation is obvious. See docs/FLIPPER-NFC-PORT.md.
+ *
+ * THE STREAM AND FILE-FORMAT STUBS THAT USED TO BE HERE ARE GONE. Sub-GHz
+ * needed `.sub` for real, so flipper_core now builds Flipper's own
+ * flipper_format and stream layer over a Storage shim -- and two definitions of
+ * one symbol do not link. The NFC paths that reference them still never run;
+ * they now resolve to the real implementation rather than to a crash, which is
+ * strictly better. */
 #include "furi.h"
 
 #include <stdlib.h>
 
-#include "stream/stream.h"
-#include "stream/buffered_file_stream.h"
+#include <string.h>
+
 #include "storage/storage.h"
 #include "toolbox/keys_dict.h"
-#include "flipper_format.h"
 
 /* --- record --------------------------------------------------------------- */
 
+/* "storage" is the only record either port opens, and it now has an answer:
+ * flipper_core's Storage shim over stdio. */
 void* furi_record_open(const char* name) {
-    UNUSED(name);
-    furi_crash_impl("furi_record_open: storage not ported (Phase 3b)");
+    if(name && strcmp(name, "storage") == 0) return flipper_storage_record();
+    furi_crash_impl("furi_record_open: unknown record");
     return NULL;
 }
 
 void furi_record_close(const char* name) {
     UNUSED(name);
-}
-
-/* --- stream --------------------------------------------------------------- */
-
-void stream_free(Stream* stream) {
-    UNUSED(stream);
-}
-
-bool stream_write_string(Stream* stream, FuriString* string) {
-    UNUSED(stream);
-    UNUSED(string);
-    return false;
-}
-
-Stream* buffered_file_stream_alloc(Storage* storage) {
-    UNUSED(storage);
-    return NULL;
-}
-
-bool buffered_file_stream_open(
-    Stream* stream,
-    const char* path,
-    FS_AccessMode access_mode,
-    FS_OpenMode open_mode) {
-    UNUSED(stream);
-    UNUSED(path);
-    UNUSED(access_mode);
-    UNUSED(open_mode);
-    return false;
-}
-
-bool buffered_file_stream_close(Stream* stream) {
-    UNUSED(stream);
-    return false;
 }
 
 /* --- keys_dict ------------------------------------------------------------ */
@@ -94,100 +67,4 @@ bool keys_dict_get_next_key(KeysDict* instance, uint8_t* key, size_t key_size) {
 size_t keys_dict_get_total_keys(KeysDict* instance) {
     UNUSED(instance);
     return 0;
-}
-
-/* --- flipper_format ------------------------------------------------------- */
-/* The NfcDevice load/save methods; our app never calls them (it has its own
- * .anfc store), so these link but do nothing. */
-
-bool flipper_format_rewind(FlipperFormat* ff) {
-    UNUSED(ff);
-    return false;
-}
-
-bool flipper_format_read_hex(FlipperFormat* ff, const char* key, uint8_t* data, uint16_t size) {
-    UNUSED(ff);
-    UNUSED(key);
-    UNUSED(data);
-    UNUSED(size);
-    return false;
-}
-
-bool flipper_format_write_hex(
-    FlipperFormat* ff,
-    const char* key,
-    const uint8_t* data,
-    uint16_t size) {
-    UNUSED(ff);
-    UNUSED(key);
-    UNUSED(data);
-    UNUSED(size);
-    return false;
-}
-
-bool flipper_format_read_uint32(FlipperFormat* ff, const char* key, uint32_t* data, uint16_t size) {
-    UNUSED(ff);
-    UNUSED(key);
-    UNUSED(data);
-    UNUSED(size);
-    return false;
-}
-
-bool flipper_format_write_uint32(
-    FlipperFormat* ff,
-    const char* key,
-    const uint32_t* data,
-    uint16_t size) {
-    UNUSED(ff);
-    UNUSED(key);
-    UNUSED(data);
-    UNUSED(size);
-    return false;
-}
-
-bool flipper_format_read_uint(FlipperFormat* ff, const char* key, uint32_t* data, uint16_t size) {
-    UNUSED(ff);
-    UNUSED(key);
-    UNUSED(data);
-    UNUSED(size);
-    return false;
-}
-
-bool flipper_format_write_uint(
-    FlipperFormat* ff,
-    const char* key,
-    const uint32_t* data,
-    uint16_t size) {
-    UNUSED(ff);
-    UNUSED(key);
-    UNUSED(data);
-    UNUSED(size);
-    return false;
-}
-
-bool flipper_format_read_string(FlipperFormat* ff, const char* key, FuriString* data) {
-    UNUSED(ff);
-    UNUSED(key);
-    UNUSED(data);
-    return false;
-}
-
-bool flipper_format_write_string(FlipperFormat* ff, const char* key, FuriString* data) {
-    UNUSED(ff);
-    UNUSED(key);
-    UNUSED(data);
-    return false;
-}
-
-bool flipper_format_write_string_cstr(FlipperFormat* ff, const char* key, const char* data) {
-    UNUSED(ff);
-    UNUSED(key);
-    UNUSED(data);
-    return false;
-}
-
-bool flipper_format_write_comment_cstr(FlipperFormat* ff, const char* data) {
-    UNUSED(ff);
-    UNUSED(data);
-    return false;
 }

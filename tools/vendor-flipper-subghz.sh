@@ -24,6 +24,15 @@ PATHS=(
   lib/toolbox/level_duration.h
   lib/toolbox/manchester_decoder.c lib/toolbox/manchester_decoder.h
   lib/toolbox/manchester_encoder.c lib/toolbox/manchester_encoder.h
+  # Phase 4: the .sub file format itself. Every protocol's serialize/deserialize
+  # is written against FlipperFormat and SubGhzTransmitter is constructed from
+  # one, so this is not optional once signals have to leave the device. The
+  # stream layer under it is small and its only outside dependency is Storage,
+  # which components/flipper_core shims onto stdio.
+  lib/flipper_format
+  lib/toolbox/stream
+  lib/toolbox/hex.c lib/toolbox/hex.h
+  lib/toolbox/strint.c lib/toolbox/strint.h
 )
 
 TMP="$(mktemp -d)"

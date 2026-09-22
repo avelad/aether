@@ -471,3 +471,29 @@ else
   echo "mesh_crypt: SKIPPED — no mbedTLS at $MBEDTLS (set IDF_PATH)." >&2
   echo "            The channel cipher and whole frames were NOT tested." >&2
 fi
+
+# `.sub` files: Flipper's format over OUR Storage shim and OUR FuriString. The
+# format code is upstream's and is not what is under test -- the layer beneath
+# it is, and if that is wrong a saved signal is silently unreadable both here
+# and on a Flipper. -std=c2x for their one-argument static_assert; _ATTRIBUTE is
+# newlib's, absent on this host; the prefix headers are what ESP-IDF's build
+# gives these sources.
+cc -std=c2x -w -O1 \
+   '-D_ATTRIBUTE(x)=__attribute__(x)' -Dmalloc=flipper_core_alloc \
+   -include components/flipper_core/shim/furi.h -include string.h -include stdio.h \
+   -I test/host/flipper_host -I components/flipper_core/shim \
+   -I libraries/flipper-subghz -I libraries/flipper-subghz/lib \
+   test/host/test_subghz_sub.c \
+   components/flipper_core/flipper_furi_string.c \
+   components/flipper_core/flipper_storage.c \
+   libraries/flipper-subghz/lib/flipper_format/flipper_format.c \
+   libraries/flipper-subghz/lib/flipper_format/flipper_format_stream.c \
+   libraries/flipper-subghz/lib/toolbox/stream/stream.c \
+   libraries/flipper-subghz/lib/toolbox/stream/stream_cache.c \
+   libraries/flipper-subghz/lib/toolbox/stream/string_stream.c \
+   libraries/flipper-subghz/lib/toolbox/stream/file_stream.c \
+   libraries/flipper-subghz/lib/toolbox/stream/buffered_file_stream.c \
+   libraries/flipper-subghz/lib/toolbox/hex.c \
+   libraries/flipper-subghz/lib/toolbox/strint.c \
+   -o /tmp/aether_sub_test
+/tmp/aether_sub_test

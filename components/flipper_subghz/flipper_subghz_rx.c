@@ -70,6 +70,16 @@ static void* s_ctx;
 static int32_t* s_frame;
 static size_t s_frame_len;
 
+/* What the chip is tuned to, so a decode can be serialised into a `.sub` that
+ * says where it was heard. Set by the board when it starts us. */
+static uint32_t s_frequency;
+static uint8_t s_preset;
+
+void flipper_subghz_rx_set_radio(uint32_t frequency, uint8_t preset) {
+    s_frequency = frequency;
+    s_preset = preset;
+}
+
 /* The worker's RSSI cache: one SPI read every RSSI_PERIOD_MS, which is the
  * only place the chip is read while receiving. */
 #define RSSI_PERIOD_MS 20
@@ -117,6 +127,10 @@ static void on_decoder_hit(SubGhzProtocolDecoderBase* base, void* context) {
     out.protocol = base->protocol->name;
     out.hash = base->protocol->decoder->get_hash_data(base);
     out.rolling = flipper_subghz_protocol_is_rolling(out.protocol);
+    /* Serialise NOW: see the header. The frequency and preset are the ones the
+     * chip is on, which the board set and this layer is told. */
+    flipper_subghz_serialize_decoded(
+        base, s_frequency, s_preset, out.sub, sizeof(out.sub));
 
     /* The protocol's own rendering. Each lays its fields out differently, so
      * this string is the honest representation of what was decoded -- the same
