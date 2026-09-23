@@ -25,11 +25,11 @@ enum {
     D_BAT_TEMP, D_BAT_CAP, D_BAT_LEFT, D_BAT_TILL_FULL,
     /* Where the power comes from, which a percentage cannot say. */
     D_BAT_SOURCE, D_SRC_BATTERY, D_SRC_EXTERNAL, D_SRC_EXT_ONLY, D_BAT_NONE,
-    D_BAT_PAUSED, D_BAT_PAUSED_T,
+    D_BAT_ON_CABLE,
     /* The keyboard accessory. */
-    D_KBD_PRESENT, D_KBD_ABSENT, D_KBD_BACKLIGHT, D_KBD_LEDS, D_KBD_NOTE,
+    D_KBD_PRESENT, D_KBD_ABSENT, D_KBD_BACKLIGHT, D_KBD_LEDS,
     D_KBD_NONE_NOTE, D_KBD_MODE, D_KBD_M_SCREEN, D_KBD_M_PHYS, D_KBD_M_BOTH,
-    D_KBD_ROT, D_KBD_ROT_NOTE, D_KBD_KEYS_NOTE,
+    D_KBD_ROT, D_KBD_KEYS_NOTE,
     D_SD_NONE, D_SD_TOTAL, D_SD_USED, D_SD_FREE,
     /* the internal partition, and the broom for it */
     D_INTERNAL, D_INT_NOTE, D_INT_ITEMS, D_LOW,

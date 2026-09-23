@@ -1053,12 +1053,10 @@ static void bat_set(lv_obj_t *l, const char *t)
     if (l && strcmp(lv_label_get_text(l), t) != 0) lv_label_set_text(l, t);
 }
 
-/* Amber below a fifth or with a cable in and nothing going in, green on a
- * cable otherwise, and the ordinary blue on the battery. The bar is the one
- * thing on the screen read from across a table. */
+/* Amber below a fifth, green on a cable, and the ordinary blue otherwise.
+ * The bar is the one thing on the screen read from across a table. */
 static uint32_t bat_colour(const board_battery_t *b)
 {
-    if (b->external && !b->charging && !b->full) return 0xf0b429;
     if (b->external) return 0x2f9e44;
     return b->percent >= 0 && b->percent <= 20 ? 0xf0b429 : 0x4c8dff;
 }
@@ -1081,11 +1079,11 @@ static void bat_refresh(void)
     /* FOUR STATES, NOT TWO. A pack sitting full on a cable reports neither
      * discharging nor charging, and calling that "discharging" is how a device
      * on a charger tells you it is running down; a cable with nothing going in
-     * short of full is the fourth, and it used to read "Charging". */
+     * short of full is the fourth -- the seconds before board.cpp decides the
+     * battery is switched off -- and it used to read "Charging". */
     const char *status = b.full     ? settings_d(D_FULL)
                        : b.charging ? settings_d(D_CHARGING)
-                       : b.external ? settings_d(b.charge_inhibit ? D_BAT_PAUSED_T
-                                                                  : D_BAT_PAUSED)
+                       : b.external ? settings_d(D_BAT_ON_CABLE)
                                     : settings_d(D_DISCHARGING);
     fmt_minutes(b.minutes_left, t, sizeof t);
     if (b.minutes_left < 0) {
@@ -1254,7 +1252,7 @@ static void battery_detail(lv_obj_t *root)
  * accessory pulls up is a GPIO read, so this notices one being plugged in
  * without a reboot, which is the whole reason it is polled rather than read
  * once from board_info(). */
-static lv_obj_t *s_kbd_state, *s_kbd_card, *s_kbd_none;
+static lv_obj_t *s_kbd_state, *s_kbd_card, *s_kbd_keys, *s_kbd_none;
 static lv_timer_t *s_kbd_tick;
 
 static void kbd_backlight_cb(lv_event_t *e)
@@ -1295,9 +1293,11 @@ static void kbd_refresh(void)
     was = here;
     if (s_kbd_state)
         lv_label_set_text(s_kbd_state, settings_d(here ? D_KBD_PRESENT : D_KBD_ABSENT));
-    if (s_kbd_card) {
-        if (here) lv_obj_remove_flag(s_kbd_card, LV_OBJ_FLAG_HIDDEN);
-        else      lv_obj_add_flag(s_kbd_card, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t *const with[] = { s_kbd_card, s_kbd_keys };
+    for (int i = 0; i < 2; i++) {
+        if (!with[i]) continue;
+        if (here) lv_obj_remove_flag(with[i], LV_OBJ_FLAG_HIDDEN);
+        else      lv_obj_add_flag(with[i], LV_OBJ_FLAG_HIDDEN);
     }
     if (s_kbd_none) {
         if (here) lv_obj_add_flag(s_kbd_none, LV_OBJ_FLAG_HIDDEN);
@@ -1311,7 +1311,7 @@ static void kbd_gone(lv_event_t *e)
 {
     (void)e;
     if (s_kbd_tick) { lv_timer_delete(s_kbd_tick); s_kbd_tick = NULL; }
-    s_kbd_state = s_kbd_card = s_kbd_none = NULL;
+    s_kbd_state = s_kbd_card = s_kbd_keys = s_kbd_none = NULL;
 }
 
 static void keyboard_detail(lv_obj_t *root)
@@ -1366,19 +1366,22 @@ static void keyboard_detail(lv_obj_t *root)
         lv_obj_add_event_cb(sw, kbd_led_cb, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
     }
 
-    /* The one that can be ACTED on comes first. The paragraph below explains
-     * what the accessory is, which is worth reading once; this says what to do
-     * about it, which is worth reading now. */
+    /* ONE LINE OF TEXT, whichever state it is in: what to do when it is
+     * unplugged, the keys that are not obvious when it is plugged in. The
+     * controls explain themselves; a paragraph per control was a manual. */
+    s_kbd_keys = lv_label_create(root);
+    lv_label_set_text(s_kbd_keys, settings_d(D_KBD_KEYS_NOTE));
+    lv_label_set_long_mode(s_kbd_keys, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(s_kbd_keys, LV_PCT(100));
+    lv_obj_set_style_text_font(s_kbd_keys, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_kbd_keys, lv_color_hex(0x7d8590), LV_PART_MAIN);
+
     s_kbd_none = lv_label_create(root);
     lv_label_set_text(s_kbd_none, settings_d(D_KBD_NONE_NOTE));
     lv_label_set_long_mode(s_kbd_none, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(s_kbd_none, LV_PCT(100));
     lv_obj_set_style_text_color(s_kbd_none, lv_color_hex(0x7d8590), LV_PART_MAIN);
     lv_obj_set_style_pad_left(s_kbd_none, 4, LV_PART_MAIN);
-
-    settings_hint(root, settings_d(D_KBD_ROT_NOTE));
-    settings_hint(root, settings_d(D_KBD_KEYS_NOTE));
-    settings_hint(root, settings_d(D_KBD_NOTE));
 
     kbd_refresh();
     s_kbd_tick = lv_timer_create(kbd_tick, 1000, NULL);
