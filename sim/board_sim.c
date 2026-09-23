@@ -427,7 +427,7 @@ bool board_jpeg_decode_rgb565(const void *jpeg, size_t len, uint8_t **out,
  * them and a stub that only ever discharges photographs one:
  *   (unset)   on battery, 87 %          low      on battery, 9 %
  *   charging  on a cable, 64 %          full     on a cable, 100 %
- *   paused    on a cable, not charging  nobat    cable, no battery at all */
+ *   settling  on a cable, not charging  nobat    cable, no battery / switch off */
 static const char *sim_bat_state(void)
 {
     const char *e = getenv("AETHER_BATTERY");
@@ -472,9 +472,8 @@ bool board_battery_read(board_battery_t *out)
         out->external = out->full = true;
         out->percent = 100;
         out->minutes_left = -1;
-    } else if (!strcmp(st, "paused")) {
+    } else if (!strcmp(st, "settling")) {
         out->external = true;
-        out->charge_inhibit = true;
         out->percent = 81;
         out->minutes_left = -1;
     }
@@ -488,7 +487,7 @@ bool board_battery_read(board_battery_t *out)
     out->power_mw   = out->current_ma * 39 / 10;
     out->voltage_mv = out->charging ? 3940 : 3782;
     out->has_temp   = true;
-    out->temp_c10   = out->charge_inhibit ? 468 : 312;
+    out->temp_c10   = 312;
     out->capacity_mah = 1540 * out->percent / 100;
     out->full_mah     = 1540;
     out->design_mah   = 1600;

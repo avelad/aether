@@ -487,6 +487,16 @@ extern "C" bool board_sd_usage(uint64_t *total_bytes, uint64_t *free_bytes)
  * lands against 40 mA on this board is not measured, so the last minutes of a
  * taper may read as paused rather than charging, just before FC sets. */
 static constexpr int kChargeCurrentMa = 40;
+
+/* The LGS4056H ends a charge short of what the gauge calls full -- the board
+ * has been seen idle at 97 % on a cable -- so at or above this an idle cable
+ * is a finished charge, not a missing battery. */
+static constexpr int kTerminatedSoc = 95;
+
+/* How long a cable must sit idle below kTerminatedSoc before the battery is
+ * called disconnected: long enough to ride out the gauge's 1 s current update
+ * and its 20 s cadence in SLEEP when a switch is flipped back on. */
+static constexpr int64_t kDisconnectedUs = 5 * 1000 * 1000;
 #endif
 
 extern "C" bool board_battery_read(board_battery_t *out)
@@ -537,8 +547,42 @@ extern "C" bool board_battery_read(board_battery_t *out)
     const int cur_mag = cur < 0 ? -cur : cur;
     out->external = !st.flag.discharging;
     out->charging = out->external && !out->full && cur_mag >= kChargeCurrentMa;
-    out->charge_inhibit = st.flag.charge_inhibit || st.flag.over_temperature_charge;
     out->percent = static_cast<int>(g.GetStatusOfCharge());
+
+    /* THE BATTERY SWITCH IS INVISIBLE TO BATTPRES. Measured 2026-09-23 on two
+     * V1 boards: with the switch off and USB in, BATTPRES stays set, SOC stays
+     * where it was, and the only thing that changes is that nothing flows --
+     * 0-9 mA, the gauge drops to SLEEP, and the voltage it reads is the
+     * charger's open output (3.99 V, then 4.09 V), not a cell. Switched back
+     * on, 560 mA went in within one read.
+     *
+     * So: a cable in, nothing going in, and not full is not a state a
+     * connected cell stays in -- the charger would be charging it -- except at
+     * the very top, where the LGS4056H has terminated before the gauge sets FC.
+     * Near full it is a finished charge; below that, once it has lasted a few
+     * seconds, the pack is not connected and nothing below describes it.
+     *
+     * CHGINH is NOT used, though it looked like the reason: LILYGO configure
+     * the gauge on its INTERNAL temperature (TemperatureMode::kInternal), which
+     * is the die heating under the charge current -- 38 to 46 C in 30 s -- and
+     * the flag is only the gauge's opinion. It set at 45 C and the charger went
+     * on putting 565 mA in regardless. */
+    static int64_t idle_since = 0;
+    const bool idle_on_cable = out->external && !out->full && !out->charging;
+    if (idle_on_cable && out->percent >= kTerminatedSoc) {
+        out->full = true;
+        idle_since = 0;
+    } else if (idle_on_cable) {
+        const int64_t now = esp_timer_get_time();
+        if (idle_since == 0) idle_since = now;
+        if (now - idle_since >= kDisconnectedUs) {
+            out->present = false;
+            out->percent = -1;
+            return true;
+        }
+    } else {
+        idle_since = 0;
+    }
     out->health = static_cast<int>(g.GetStatusOfHealth());
     out->cycles = static_cast<int>(g.GetCycleCount());
 

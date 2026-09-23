@@ -638,8 +638,12 @@ static void key_action(int key)
  *   on battery      bars for the level; green, amber below 35 %, red below 15
  *   charging        the bolt, blue
  *   full on cable   the plug, green: nothing left to put in
- *   cable, paused   the plug, amber: a cable is in and nothing is going in
- *   cable, no pack  the plug, blue, and no percentage to show
+ *   cable, no pack  the plug, blue, and no percentage to show -- which is also
+ *                   what the battery switch being off looks like (board.cpp)
+ *   cable, settling the plug, blue, with the percentage: the few seconds
+ *                   after a switch or a plug before the gauge says which
+ * There is no "paused for temperature": the gauge's CHGINH reads its own die
+ * and the charger ignores it, measured (board.cpp). 
  * On a cable is its own state and outranks the level, because a device at 15%
  * and charging is not in the trouble that 15% alone means. */
 static void battery_glyph(const board_battery_t *bat, const char **glyph,
@@ -648,7 +652,7 @@ static void battery_glyph(const board_battery_t *bat, const char **glyph,
     if (!bat->present)      { *glyph = AETHER_SYM_PLUG;     *col = 0x58a6ff; return; }
     if (bat->charging)      { *glyph = AETHER_SYM_BATT_CHG; *col = 0x58a6ff; return; }
     if (bat->external)      { *glyph = AETHER_SYM_PLUG;
-                              *col = bat->full ? 0x3fb950 : 0xd29922;      return; }
+                              *col = bat->full ? 0x3fb950 : 0x58a6ff;      return; }
 
     static const char *const bars[] = {
         AETHER_SYM_BATT_0, AETHER_SYM_BATT_1, AETHER_SYM_BATT_2, AETHER_SYM_BATT_3,
