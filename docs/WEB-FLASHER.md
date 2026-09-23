@@ -1,10 +1,11 @@
 # Build driver and web flasher
 
-Two npm entry points over the existing ESP-IDF tree:
+The npm entry points over the existing ESP-IDF tree:
 
 | | |
 |---|---|
 | `npm run build` | Clean-builds the five firmware images and collects them into `dist/`. |
+| `npm run build:fast` | Reuses configured build directories and collects the five images into `dist/`. |
 | `npm run flasher` | Serves a local page that writes those images to a board over WebSerial. |
 
 Nothing here replaces `idf.py`. Both are drivers: they find the toolchain, run
@@ -80,7 +81,7 @@ not fail; it quietly produces a V1 binary.
 carries the co-processor's image inside itself and pushes it over the link on
 boot (`main/coproc_sync.c`), because the P4 is the only route into that chip.
 
-So the four builds are **not** four independent jobs. They are two pairs:
+So the five builds are dependent jobs, grouped by co-processor image:
 
 ```
 1. build coproc_c6      →  coproc/firmware/build/aether_coproc.bin
@@ -96,13 +97,13 @@ So the four builds are **not** four independent jobs. They are two pairs:
    known state and a later bare `idf.py build` of the V1.0 board is right.
 ```
 
-Steps 6 and 7 each re-copy the blob before configuring — `build-all.mjs` does it
+Steps 6 and 7 each check the blob before configuring — `build-all.mjs` does it
 per build, not per pair — so the order of those two does not matter and neither
 can inherit the other's state.
 
-`touch main/CMakeLists.txt` after the copy — the step documented as the one that
-bites — is **not needed here** only because every build is a clean build. If a
-`--dirty` fast path is ever added it becomes mandatory again.
+The driver checks the co-processor image before each P4 build and copies it
+only if its contents differ. In incremental mode a changed image updates the
+embedded file's timestamp, so Ninja relinks the P4 image when needed.
 
 > **Decision needed.** Step 5–6 is a behaviour change. Today `main/coproc_image.bin`
 > holds the C6 image and the AIR build embeds it too, which is wrong by intent —
@@ -128,6 +129,14 @@ Not removed by default: `managed_components/` and `dependencies.lock`. Those are
 fetched dependencies, not build cache, and dropping them makes the build need
 the network and silently float versions off the lock. `npm run build -- --purge-deps`
 opts in for the rare case where that is the actual question.
+
+**Incremental builds.** `npm run build:fast` keeps each target's build directory
+and `sdkconfig`, then runs `idf.py build` without `set-target`. Ninja recompiles
+changed inputs. If a target has no configured build directory, has the wrong
+chip in `sdkconfig`, or has newer `sdkconfig.defaults` files, the driver cleans
+and configures that target first. The five builds remain serial because the P4
+targets share `managed_components/` and the P4 image embeds a copied
+co-processor binary. Use `npm run build` when a fully clean build is required.
 
 ### 1.2a One `managed_components/`, three targets — and one observed flake
 

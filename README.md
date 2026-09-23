@@ -76,13 +76,16 @@ activated environment:
 
 ```bash
 npm install
-npm run build        # all four images, clean and without ccache → dist/
+npm run build        # all five images, clean and without ccache → dist/
+npm run build:fast   # all five images, incremental after the first build → dist/
 npm run flasher      # write them to a board from a browser, over WebSerial
 ```
 
 `npm run build:v1` / `:v2` / `:air` / `:c6` / `:c5` build one variant (a board
 pulls in the co-processor image it embeds; V2 and AIR share one C5 image). See
 [docs/WEB-FLASHER.md](docs/WEB-FLASHER.md).
+For a quick incremental build of one board, use
+`npm run build:v1 -- --incremental` (or `:v2` / `:air`).
 
 By hand, with an activated environment:
 

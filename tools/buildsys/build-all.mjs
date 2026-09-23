@@ -6,10 +6,11 @@
 //   npm run build:air                 T-Display-P4 AIR  (pulls in its C5)
 //   npm run build -- --purge-deps     also drop managed_components/
 //   npm run build -- --no-dist        compile only, do not collect
+//   npm run build:fast                reuse configured build directories
 //
 // See docs/WEB-FLASHER.md.
 
-import { copyFileSync, existsSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { idf, describeIdf, shQuote } from "./idf-env.mjs";
@@ -22,16 +23,19 @@ function parseArgs(argv) {
   const only = [];
   let purgeDeps = false;
   let dist = true;
+  let incremental = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--only") only.push(argv[++i]);
     else if (a.startsWith("--only=")) only.push(a.slice(7));
     else if (a === "--purge-deps") purgeDeps = true;
     else if (a === "--no-dist") dist = false;
+    else if (a === "--incremental") incremental = true;
     else die(`Unknown argument: ${a}`);
   }
   for (const id of only) if (!BUILDS[id]) die(`Unknown build: ${id}\nKnown: ${ORDER.join(", ")}`);
-  return { only, purgeDeps, dist };
+  if (incremental && purgeDeps) die("--incremental and --purge-deps cannot be combined");
+  return { only, purgeDeps, dist, incremental };
 }
 
 function die(msg) {
@@ -53,6 +57,12 @@ function plan(only) {
 function appBin(id) {
   const b = BUILDS[id];
   return path.join(ROOT, b.project, b.buildDir, b.app);
+}
+
+function copyIfChanged(src, dest) {
+  if (existsSync(dest) && readFileSync(src).equals(readFileSync(dest))) return false;
+  copyFileSync(src, dest);
+  return true;
 }
 
 const started = Date.now();
@@ -77,12 +87,29 @@ function clean(id, purgeDeps) {
   }
 }
 
-function buildOne(id, { purgeDeps }) {
+function needsCleanBuild(b, cwd) {
+  const config = path.join(cwd, b.sdkconfig);
+  if (!existsSync(path.join(cwd, b.buildDir, "build.ninja")) || !existsSync(config)) return true;
+  const target = readFileSync(config, "utf8").match(/^CONFIG_IDF_TARGET="([^"]+)"/m)?.[1];
+  if (target !== b.target) return true;
+  const configuredAt = statSync(config).mtimeMs;
+  const defaults = (b.defaults ?? "sdkconfig.defaults").split(";");
+  return defaults.some((file) => {
+    const full = path.join(cwd, file);
+    return existsSync(full) && statSync(full).mtimeMs > configuredAt;
+  });
+}
+
+function buildOne(id, { purgeDeps, incremental }) {
   const b = BUILDS[id];
   const cwd = path.join(ROOT, b.project);
 
   say(`── ${id} (${b.target}) ───────────────────────────────`);
-  clean(id, purgeDeps);
+  const fresh = !incremental || needsCleanBuild(b, cwd);
+  if (fresh) {
+    if (incremental) say("   configuration missing or defaults changed; rebuilding this target cleanly");
+    clean(id, purgeDeps);
+  }
 
   if (b.embeds) {
     // The blob has to be in place BEFORE cmake configures, or the application
@@ -94,8 +121,8 @@ function buildOne(id, { purgeDeps }) {
           `Run \`npm run build\`, or build ${b.embeds} first.`,
       );
     }
-    copyFileSync(src, path.join(ROOT, EMBED_TARGET));
-    say(`   ${EMBED_TARGET} ← ${b.embeds} (${(statSync(src).size / 1024).toFixed(0)} KB)`);
+    const copied = copyIfChanged(src, path.join(ROOT, EMBED_TARGET));
+    say(`   ${EMBED_TARGET} ← ${b.embeds} (${(statSync(src).size / 1024).toFixed(0)} KB${copied ? "" : ", unchanged"})`);
   }
 
   // The per-variant SDKCONFIG_DEFAULTS is mandatory, not a nicety: a plain
@@ -103,7 +130,8 @@ function buildOne(id, { purgeDeps }) {
   // binary the board refuses. It is one word with semicolons, hence the quoting.
   const args = [`-B ${shQuote(b.buildDir)}`, `-D SDKCONFIG=${shQuote(b.sdkconfig)}`];
   if (b.defaults) args.push(`-D SDKCONFIG_DEFAULTS=${shQuote(b.defaults)}`);
-  args.push(`set-target ${b.target}`, "build");
+  if (fresh) args.push(`set-target ${b.target}`);
+  args.push("build");
 
   const t0 = Date.now();
   idf(args.join(" "), { cwd });
@@ -116,14 +144,14 @@ function buildOne(id, { purgeDeps }) {
 }
 
 function main() {
-  const { only, purgeDeps, dist } = parseArgs(process.argv.slice(2));
+  const { only, purgeDeps, dist, incremental } = parseArgs(process.argv.slice(2));
   const ids = plan(only);
 
   say(describeIdf());
-  say(`Building, clean and without ccache: ${ids.join(", ")}`);
+  say(`Building ${incremental ? "incrementally" : "clean and without ccache"}: ${ids.join(", ")}`);
   if (purgeDeps) say("--purge-deps: managed_components/ and dependencies.lock go too");
 
-  for (const id of ids) buildOne(id, { purgeDeps });
+  for (const id of ids) buildOne(id, { purgeDeps, incremental });
 
   // Leave the tree in a known state: the AIR build is the one that puts a C5
   // image into main/coproc_image.bin, and a later bare `idf.py build` of the
@@ -131,7 +159,7 @@ function main() {
   if (ids.some((id) => BUILDS[id].embeds === "coproc_c5")) {
     const restore = appBin(EMBED_RESTORE_FROM);
     if (existsSync(restore)) {
-      copyFileSync(restore, path.join(ROOT, EMBED_TARGET));
+      copyIfChanged(restore, path.join(ROOT, EMBED_TARGET));
       say(`${EMBED_TARGET} restored to the ${EMBED_RESTORE_FROM} image`);
     } else {
       say(
