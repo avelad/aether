@@ -67,6 +67,7 @@
 
     <section id="secPorts" hidden>
       <div class="step"><span class="n">3</span><h2 data-i18n="step.device"></h2>
+        <button class="act" id="selectAllPorts" data-i18n="action.selectAll" hidden></button>
         <button class="act" id="probeAll" data-i18n="action.probeAll"></button>
       </div>
       <div id="boardHint"></div>
@@ -75,27 +76,46 @@
 
     <section id="secOptions" hidden>
       <div class="step"><span class="n">4</span><h2 data-i18n="step.options"></h2></div>
-      <div class="row">
+      <div class="row" id="singleOptions">
         <label class="opt" id="eraseLabel">
           <input type="checkbox" id="eraseAll"> <span data-i18n="opt.erase"></span>
         </label>
         <span class="hint" id="optHint"></span>
       </div>
+      <div id="multiOptions" hidden>
+        <div class="row multi-master-opt" id="multiMasterOpt">
+          <label class="opt" id="eraseAllMasterLabel">
+            <input type="checkbox" id="eraseAllMaster"> <span data-i18n="opt.eraseAllMaster"></span>
+          </label>
+          <span class="hint" id="multiOptHint"></span>
+        </div>
+        <div class="cards dev-grid" id="multiOptionsGrid"></div>
+      </div>
     </section>
 
     <section id="secFlash" hidden>
       <div class="step"><span class="n">5</span><h2 data-i18n="step.flash"></h2></div>
-      <div id="flashBanner"></div>
-      <div class="row">
-        <button class="btn" id="flashBtn" data-i18n="flash.btn" disabled></button>
-        <span class="hint" id="flashHint"></span>
+      <div id="singleFlash">
+        <div id="flashBanner"></div>
+        <div class="row">
+          <button class="btn" id="flashBtn" data-i18n="flash.btn" disabled></button>
+          <span class="hint" id="flashHint"></span>
+        </div>
+        <div class="prog" id="progress" hidden>
+          <div class="lbl"><span id="progLabel"></span><span id="progPct"></span></div>
+          <div class="bar"><i id="progBar" style="width:0%"></i></div>
+          <div class="parts" id="progParts"></div>
+        </div>
+        <pre class="log" id="log" hidden></pre>
       </div>
-      <div class="prog" id="progress" hidden>
-        <div class="lbl"><span id="progLabel"></span><span id="progPct"></span></div>
-        <div class="bar"><i id="progBar" style="width:0%"></i></div>
-        <div class="parts" id="progParts"></div>
+      <div id="multiFlash" hidden>
+        <div id="multiFlashBanner"></div>
+        <div class="row">
+          <button class="btn" id="multiFlashBtn" disabled></button>
+          <span class="hint" id="multiFlashHint"></span>
+        </div>
+        <div class="cards dev-grid" id="multiFlashGrid"></div>
       </div>
-      <pre class="log" id="log" hidden></pre>
     </section>
 
   </main>

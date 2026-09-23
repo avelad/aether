@@ -49,7 +49,7 @@ const state = {
   remote: null, // { manifest, base }
   custom: null, // { label, chipIdx, presetIdx, parts: [{ name, data, offsetText }] }
   ports: [],
-  selected: null,
+  selected: [],
   busy: false,
 };
 
@@ -242,6 +242,8 @@ async function addPort() {
 
 // ── Selection ────────────────────────────────────────────────────────────────
 
+const safeKey = (rec) => rec.key.replace(/[^a-zA-Z0-9]/g, "_");
+
 const board = () => state.manifest?.boards.find((b) => b.id === state.boardId) ?? null;
 
 function compatible(rec) {
@@ -253,19 +255,38 @@ function compatible(rec) {
   return rec.chip === null || rec.chip === s.chip;
 }
 
+function selectedPorts() {
+  return state.selected.filter((r) => state.ports.includes(r) && compatible(r));
+}
+
+function isSelected(rec) {
+  return state.selected.includes(rec);
+}
+
+function togglePort(rec) {
+  if (state.busy) return;
+  const idx = state.selected.indexOf(rec);
+  if (idx >= 0) {
+    state.selected.splice(idx, 1);
+  } else {
+    state.selected.push(rec);
+  }
+  render();
+}
+
 function selectTab(tab) {
   state.tab = tab;
   state.buildId = null;
   state.custom = null;
   state.remote = null;
-  state.selected = null;
+  state.selected = [];
   render();
 }
 
 function selectBoard(id) {
   state.boardId = id;
   state.buildId = null;
-  state.selected = null;
+  state.selected = [];
   try {
     if (id) localStorage.setItem("aether.board", id);
     else localStorage.removeItem("aether.board");
@@ -276,7 +297,7 @@ function selectBoard(id) {
 function selectBuild(id) {
   state.buildId = id;
   state.custom = null;
-  if (state.selected && !compatible(state.selected)) state.selected = null;
+  state.selected = state.selected.filter(compatible);
   render();
 }
 
@@ -454,7 +475,7 @@ function renderCustom(host) {
   const chipSel = el("select", "s");
   chipSel.append(new Option(t("custom.chip.detect"), "0"), ...CHIPS.map((n, i) => new Option(n, String(i + 1))));
   chipSel.value = String(c.chipIdx);
-  chipSel.onchange = () => { c.chipIdx = Number(chipSel.value); state.selected = null; render(); };
+  chipSel.onchange = () => { c.chipIdx = Number(chipSel.value); state.selected = []; render(); };
   const chipLbl = el("label", null, `${t("custom.chip")} `);
   chipLbl.appendChild(chipSel);
 
@@ -632,14 +653,44 @@ function renderPorts() {
   host.textContent = "";
   if (state.ports.length === 0) host.appendChild(el("div", "empty", t("device.empty")));
 
+  const compatPorts = state.ports.filter(compatible);
+  const selectAllBtn = $("selectAllPorts");
+  if (selectAllBtn) {
+    if (compatPorts.length >= 2) {
+      selectAllBtn.hidden = false;
+      const allSelected = compatPorts.length > 0 && compatPorts.every((r) => isSelected(r));
+      selectAllBtn.textContent = t(allSelected ? "action.deselectAll" : "action.selectAll");
+      selectAllBtn.onclick = () => {
+        if (state.busy) return;
+        if (allSelected) {
+          state.selected = state.selected.filter((r) => !compatPorts.includes(r));
+        } else {
+          for (const r of compatPorts) {
+            if (!state.selected.includes(r)) state.selected.push(r);
+          }
+        }
+        render();
+      };
+    } else {
+      selectAllBtn.hidden = true;
+    }
+  }
+
   for (const rec of state.ports) {
     const ok = compatible(rec);
-    const row = el("div", `p${state.selected === rec ? " sel" : ""}${ok ? "" : " bad"}`);
+    const sel = isSelected(rec);
+    const row = el("div", `p${sel ? " sel" : ""}${ok ? "" : " bad"}`);
     const title = rec.chip ?? rec.guess.what;
     const gloss = rec.chip
       ? `${rec.guess.what}${ok ? "" : ` · ${t("device.notThisImage")}`}`
       : t(rec.guess.kind === "adapter" ? "device.guess.coproc" : "device.guess.unknown");
+
+    const chkHtml = ok
+      ? `<input type="checkbox" class="p-chk"${sel ? " checked" : ""}${state.busy ? " disabled" : ""}>`
+      : `<input type="checkbox" class="p-chk" disabled>`;
+
     row.innerHTML =
+      chkHtml +
       `<span class="dot"></span><span class="id">${rec.key}</span>` +
       `<span class="what"><b>${title}</b><span class="g">${gloss}</span></span>`;
 
@@ -657,7 +708,16 @@ function renderPorts() {
       row.appendChild(btn);
     }
 
-    if (ok) row.onclick = () => { state.selected = rec; render(); };
+    if (ok) {
+      row.onclick = () => togglePort(rec);
+      const chk = row.querySelector(".p-chk");
+      if (chk) {
+        chk.onclick = (e) => {
+          e.stopPropagation();
+          togglePort(rec);
+        };
+      }
+    }
     host.appendChild(row);
   }
 
@@ -672,26 +732,130 @@ function renderOptions() {
   const s = source();
   $("secOptions").hidden = !s;
   if (!s) return;
-  // esptool-js only honours eraseAll while the stub is running, and the C5
-  // build ships with the stub disabled. Saying so beats silently not erasing.
+
+  const sel = selectedPorts();
+  const isMulti = sel.length > 1;
+
+  $("singleOptions").hidden = isMulti;
+  $("multiOptions").hidden = !isMulti;
+
   const canErase = s.useStub;
-  $("eraseAll").disabled = !canErase;
-  if (!canErase) $("eraseAll").checked = false;
-  $("eraseLabel").classList.toggle("off", !canErase);
-  $("optHint").textContent = canErase ? "" : t("opt.noStubErase");
+
+  if (!isMulti) {
+    $("eraseAll").disabled = !canErase || state.busy;
+    if (!canErase) $("eraseAll").checked = false;
+    $("eraseLabel").classList.toggle("off", !canErase);
+    $("optHint").textContent = canErase ? "" : t("opt.noStubErase");
+  } else {
+    const masterChk = $("eraseAllMaster");
+    masterChk.disabled = !canErase || state.busy;
+    $("eraseAllMasterLabel").classList.toggle("off", !canErase);
+    $("multiOptHint").textContent = canErase ? "" : t("opt.noStubErase");
+
+    const allErased = sel.length > 0 && sel.every((r) => r._erase);
+    masterChk.checked = canErase && allErased;
+    masterChk.onchange = (e) => {
+      const chk = e.target.checked;
+      for (const r of sel) r._erase = chk;
+      renderOptions();
+    };
+
+    const grid = $("multiOptionsGrid");
+    grid.textContent = "";
+    for (const rec of sel) {
+      const col = el("div", "card dev-col");
+      col.innerHTML =
+        `<div class="top"><span class="name">${rec.chip ?? rec.guess.what}</span>` +
+        `<span class="chip">${rec.key}</span></div>` +
+        `<div class="dev-opts"><label class="opt${canErase ? "" : " off"}">` +
+        `<input type="checkbox" class="dev-erase" ${canErase && rec._erase ? "checked" : ""} ${canErase && !state.busy ? "" : "disabled"}>` +
+        `<span>${t("opt.erase")}</span></label>` +
+        `<span class="hint">${canErase ? "" : t("opt.noStubErase")}</span></div>`;
+
+      const chk = col.querySelector(".dev-erase");
+      if (chk && canErase) {
+        chk.onchange = (e) => {
+          rec._erase = e.target.checked;
+          renderOptions();
+        };
+      }
+      grid.appendChild(col);
+    }
+  }
+}
+
+function updateDevCardHeader(rec) {
+  const sk = safeKey(rec);
+  const card = $(`dev-card-${sk}`);
+  const stBadge = $(`st-${sk}`);
+  if (card) {
+    card.className = `dev-card${rec._flashing ? " running" : ""}${rec._flashDone ? " done" : ""}${rec._flashErr ? " error" : ""}`;
+  }
+  if (stBadge) {
+    const code = rec._statusCode ?? "todo";
+    stBadge.className = `st-badge ${code}`;
+    stBadge.textContent = rec._statusText ?? t("device.st.ready");
+  }
 }
 
 function renderFlash() {
   const s = source();
   $("secFlash").hidden = !s;
   if (!s) return;
-  const ok = !!state.selected && !state.busy && ready();
-  $("flashBtn").disabled = !ok;
-  $("flashHint").textContent = state.busy
-    ? t("flash.busy")
-    : state.selected
-      ? t("flash.ready", s.label, state.selected.chip ?? state.selected.guess.what)
-      : t("flash.pick");
+
+  const sel = selectedPorts();
+  const isMulti = sel.length > 1;
+
+  $("singleFlash").hidden = isMulti;
+  $("multiFlash").hidden = !isMulti;
+
+  if (!isMulti) {
+    const rec = sel[0] ?? null;
+    const ok = !!rec && !state.busy && ready();
+    $("flashBtn").disabled = !ok;
+    $("flashHint").textContent = state.busy
+      ? t("flash.busy")
+      : rec
+        ? t("flash.ready", s.label, rec.chip ?? rec.guess.what)
+        : t("flash.pick");
+  } else {
+    const ok = sel.length > 0 && !state.busy && ready();
+    const btn = $("multiFlashBtn");
+    btn.disabled = !ok;
+    btn.textContent = t("flash.btnMulti", sel.length);
+    $("multiFlashHint").textContent = state.busy
+      ? t("flash.busy")
+      : t("flash.readyMulti", s.label, sel.length);
+
+    const grid = $("multiFlashGrid");
+    const desiredKeys = new Set(sel.map((r) => safeKey(r)));
+    for (const child of [...grid.children]) {
+      const k = child.getAttribute("data-key");
+      if (!desiredKeys.has(k)) child.remove();
+    }
+    for (const rec of sel) {
+      const sk = safeKey(rec);
+      let card = $(`dev-card-${sk}`);
+      if (!card) {
+        card = el("div", "dev-card");
+        card.id = `dev-card-${sk}`;
+        card.setAttribute("data-key", sk);
+        card.innerHTML =
+          `<div class="dev-header">` +
+          `  <div class="dev-title"><b>${rec.chip ?? rec.guess.what}</b> <span>${rec.key}</span></div>` +
+          `  <span class="st-badge" id="st-${sk}">${t("device.st.ready")}</span>` +
+          `</div>` +
+          `<div class="prog" id="prog-${sk}" hidden>` +
+          `  <div class="lbl"><span id="progLabel-${sk}"></span><span id="progPct-${sk}"></span></div>` +
+          `  <div class="bar"><i id="progBar-${sk}" style="width:0%"></i></div>` +
+          `  <div class="parts" id="progParts-${sk}"></div>` +
+          `</div>` +
+          `<pre class="log col-log" id="log-${sk}" hidden></pre>`;
+        grid.appendChild(card);
+      }
+      updateDevCardHeader(rec);
+    }
+  }
 }
 
 /** Number the steps that are actually on screen, so none appears to be missing. */
@@ -769,71 +933,229 @@ function renderProgress(files, index, written, total) {
   });
 }
 
+function multiBanner(cls, html) {
+  $("multiFlashBanner").textContent = "";
+  $("multiFlashBanner").appendChild(el("div", `banner ${cls}`, html));
+}
+
+function renderDevProgress(rec, files, index, written, total) {
+  const sk = safeKey(rec);
+  const progEl = $(`prog-${sk}`);
+  if (!progEl) return;
+  progEl.hidden = false;
+  const f = files[index];
+  const lbl = $(`progLabel-${sk}`);
+  const pct = $(`progPct-${sk}`);
+  const bar = $(`progBar-${sk}`);
+  const parts = $(`progParts-${sk}`);
+  if (lbl) lbl.innerHTML = `<b>${f.name}</b> → 0x${f.address.toString(16)}`;
+  if (pct) pct.textContent = `${Math.round((100 * written) / total)} % · ${kb(written)} / ${kb(total)}`;
+  if (bar) bar.style.width = `${(100 * written) / total}%`;
+
+  if (parts) {
+    parts.textContent = "";
+    files.forEach((x, i) => {
+      const st =
+        i < index
+          ? ["done", t("prog.done")]
+          : i > index
+            ? ["todo", t("prog.todo")]
+            : ["run", `${Math.round((100 * written) / total)} %`];
+      const row = el("div");
+      row.innerHTML =
+        `<span class="o">0x${x.address.toString(16)}</span>` +
+        `<span class="f">${x.name}</span><span class="s ${st[0]}">${st[1]}</span>`;
+      parts.appendChild(row);
+    });
+  }
+}
+
 async function flash() {
   const s = source();
-  const rec = state.selected;
-  if (!s || !rec || state.busy || !ready()) return;
+  const sel = selectedPorts();
+  if (!s || sel.length === 0 || state.busy || !ready()) return;
 
-  state.busy = true;
-  terminal.clean(); // the log is this run's, not the session's probes
-  banner("info", t("flash.connecting"));
-  render();
+  const isMulti = sel.length > 1;
 
-  let transport = null;
-  try {
-    const files = await loadParts(s);
-
-    transport = new Transport(rec.port, false);
-    const loader = new ESPLoader({ transport, baudrate: BAUD, terminal });
-
-    if (s.useStub) {
-      await loader.main();
-    } else {
-      // A build that declares stub: false is driven from ROM.
-      await loader.detectChip();
-      if (loader.chip.postConnect) await loader.chip.postConnect(loader);
-      // No changeBaud: BAUD is the ROM rate, which is the point.
-    }
-
-    rec.chip = loader.chip.CHIP_NAME;
-    rec.status = "known";
-
-    if (s.chip !== null) {
-      // A declared chip that does not match is a refusal. It is what stops a C6
-      // image going into a P4, and it costs nothing to keep.
-      if (rec.chip !== s.chip) throw new Error(t("flash.guardFail", s.chip, rec.chip));
-      logLine(`\n${t("flash.guardOk", s.chip, rec.chip)}\n`);
-    } else {
-      // Nothing declared one, so there is nothing to check against. Ask.
-      const mac = await loader.chip.readMac(loader);
-      const what = files.map((f) => `<code>${f.name}</code> → <code>0x${f.address.toString(16)}</code>`).join(", ");
-      if (!(await askConfirm(t("confirm.body", rec.chip, mac, what)))) {
-        banner("info", t("flash.cancelled"));
-        return;
-      }
-    }
-
-    banner("info", t("flash.writing"));
-    await loader.writeFlash({
-      fileArray: files.map(({ address, data }) => ({ address, data })),
-      flashSize: s.flash.size,
-      flashMode: s.flash.mode,
-      flashFreq: s.flash.freq,
-      eraseAll: $("eraseAll").checked,
-      compress: true,
-      reportProgress: (i, written, total) => renderProgress(files, i, written, total),
-    });
-
-    await loader.after("hard_reset");
-    banner("ok", t("flash.done"));
-  } catch (e) {
-    const msg = String(e.message ?? e);
-    logLine(`\n${msg}\n`);
-    banner("err", `<span class="i">✕</span><span>${msg}</span>`);
-  } finally {
-    try { await transport?.disconnect(); } catch { /* never opened */ }
-    state.busy = false;
+  if (!isMulti) {
+    const rec = sel[0];
+    state.busy = true;
+    terminal.clean(); // the log is this run's, not the session's probes
+    banner("info", t("flash.connecting"));
     render();
+
+    let transport = null;
+    try {
+      const files = await loadParts(s);
+
+      transport = new Transport(rec.port, false);
+      const loader = new ESPLoader({ transport, baudrate: BAUD, terminal });
+
+      if (s.useStub) {
+        await loader.main();
+      } else {
+        // A build that declares stub: false is driven from ROM.
+        await loader.detectChip();
+        if (loader.chip.postConnect) await loader.chip.postConnect(loader);
+        // No changeBaud: BAUD is the ROM rate, which is the point.
+      }
+
+      rec.chip = loader.chip.CHIP_NAME;
+      rec.status = "known";
+
+      if (s.chip !== null) {
+        // A declared chip that does not match is a refusal. It is what stops a C6
+        // image going into a P4, and it costs nothing to keep.
+        if (rec.chip !== s.chip) throw new Error(t("flash.guardFail", s.chip, rec.chip));
+        logLine(`\n${t("flash.guardOk", s.chip, rec.chip)}\n`);
+      } else {
+        // Nothing declared one, so there is nothing to check against. Ask.
+        const mac = await loader.chip.readMac(loader);
+        const what = files.map((f) => `<code>${f.name}</code> → <code>0x${f.address.toString(16)}</code>`).join(", ");
+        if (!(await askConfirm(t("confirm.body", rec.chip, mac, what)))) {
+          banner("info", t("flash.cancelled"));
+          return;
+        }
+      }
+
+      banner("info", t("flash.writing"));
+      await loader.writeFlash({
+        fileArray: files.map(({ address, data }) => ({ address, data })),
+        flashSize: s.flash.size,
+        flashMode: s.flash.mode,
+        flashFreq: s.flash.freq,
+        eraseAll: $("eraseAll").checked,
+        compress: true,
+        reportProgress: (i, written, total) => renderProgress(files, i, written, total),
+      });
+
+      await loader.after("hard_reset");
+      banner("ok", t("flash.done"));
+    } catch (e) {
+      const msg = String(e.message ?? e);
+      logLine(`\n${msg}\n`);
+      banner("err", `<span class="i">✕</span><span>${msg}</span>`);
+    } finally {
+      try { await transport?.disconnect(); } catch { /* never opened */ }
+      state.busy = false;
+      render();
+    }
+  } else {
+    state.busy = true;
+    multiBanner("info", t("flash.writing"));
+
+    for (const rec of sel) {
+      rec._flashing = true;
+      rec._flashDone = false;
+      rec._flashErr = null;
+      rec._statusText = t("flash.connecting");
+      rec._statusCode = "run";
+      const sk = safeKey(rec);
+      const logEl = $(`log-${sk}`);
+      if (logEl) {
+        logEl.hidden = false;
+        logEl.textContent = "";
+      }
+      const progEl = $(`prog-${sk}`);
+      if (progEl) progEl.hidden = false;
+    }
+    render();
+
+    try {
+      const files = await loadParts(s);
+
+      const tasks = sel.map(async (rec) => {
+        const sk = safeKey(rec);
+        const logEl = $(`log-${sk}`);
+        const devTerminal = {
+          clean: () => { if (logEl) logEl.textContent = ""; },
+          writeLine: (d) => {
+            if (logEl) {
+              logEl.textContent += `${d}\n`;
+              logEl.scrollTop = logEl.scrollHeight;
+            }
+          },
+          write: (d) => {
+            if (logEl) {
+              logEl.textContent += d;
+              logEl.scrollTop = logEl.scrollHeight;
+            }
+          },
+        };
+
+        let transport = null;
+        try {
+          transport = new Transport(rec.port, false);
+          const loader = new ESPLoader({ transport, baudrate: BAUD, terminal: devTerminal });
+
+          if (s.useStub) {
+            await loader.main();
+          } else {
+            await loader.detectChip();
+            if (loader.chip.postConnect) await loader.chip.postConnect(loader);
+          }
+
+          rec.chip = loader.chip.CHIP_NAME;
+          rec.status = "known";
+
+          if (s.chip !== null) {
+            if (rec.chip !== s.chip) throw new Error(t("flash.guardFail", s.chip, rec.chip));
+            devTerminal.writeLine(`\n${t("flash.guardOk", s.chip, rec.chip)}\n`);
+          }
+
+          rec._statusText = t("flash.writing");
+          rec._statusCode = "run";
+          updateDevCardHeader(rec);
+
+          const shouldErase = s.useStub && !!rec._erase;
+          await loader.writeFlash({
+            fileArray: files.map(({ address, data }) => ({ address, data })),
+            flashSize: s.flash.size,
+            flashMode: s.flash.mode,
+            flashFreq: s.flash.freq,
+            eraseAll: shouldErase,
+            compress: true,
+            reportProgress: (i, written, total) => renderDevProgress(rec, files, i, written, total),
+          });
+
+          await loader.after("hard_reset");
+          rec._flashing = false;
+          rec._flashDone = true;
+          rec._statusText = t("device.st.done");
+          rec._statusCode = "ok";
+          updateDevCardHeader(rec);
+        } catch (err) {
+          const msg = String(err.message ?? err);
+          devTerminal.writeLine(`\n${msg}\n`);
+          rec._flashing = false;
+          rec._flashErr = msg;
+          rec._statusText = t("device.st.error");
+          rec._statusCode = "bad";
+          updateDevCardHeader(rec);
+          throw err;
+        } finally {
+          try { await transport?.disconnect(); } catch { /* never opened */ }
+        }
+      });
+
+      const results = await Promise.allSettled(tasks);
+      const succCount = results.filter((r) => r.status === "fulfilled").length;
+      const failCount = results.filter((r) => r.status === "rejected").length;
+
+      if (failCount === 0) {
+        multiBanner("ok", t("flash.doneMulti", sel.length));
+      } else if (succCount > 0) {
+        multiBanner("err", `<span class="i">▲</span><span>${t("flash.donePartial", succCount, failCount)}</span>`);
+      } else {
+        multiBanner("err", `<span class="i">✕</span><span>${t("flash.failedMulti")}</span>`);
+      }
+    } catch (e) {
+      const msg = String(e.message ?? e);
+      multiBanner("err", `<span class="i">✕</span><span>${msg}</span>`);
+    } finally {
+      state.busy = false;
+      render();
+    }
   }
 }
 
@@ -878,6 +1200,7 @@ async function main() {
     for (const rec of state.ports) if (rec.status === "unknown") await probe(rec);
   };
   $("flashBtn").onclick = flash;
+  $("multiFlashBtn").onclick = flash;
   $("urlLoad").onclick = loadUrl;
   $("urlInput").onkeydown = (e) => { if (e.key === "Enter") loadUrl(); };
 
@@ -899,7 +1222,7 @@ async function main() {
   navigator.serial.addEventListener("connect", () => refreshPorts());
   navigator.serial.addEventListener("disconnect", (e) => {
     state.ports = state.ports.filter((r) => r.port !== e.target);
-    if (state.selected && !state.ports.includes(state.selected)) state.selected = null;
+    state.selected = state.selected.filter((r) => state.ports.includes(r));
     render();
   });
 
