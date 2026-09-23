@@ -16,7 +16,6 @@ CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 
 CONFIG_FREERTOS_HZ=1000
-CONFIG_COMPILER_OPTIMIZATION_PERF=y
 
 # The console goes to UART0, where the flashing adapter already is.
 #
@@ -29,7 +28,6 @@ CONFIG_ESP_CONSOLE_UART_DEFAULT=y
 # is not a symbol at all. It did nothing, kconfig said so on every reconfigure,
 # and it happened to be harmless only because 0 is the default anyway.
 CONFIG_ESP_CONSOLE_UART_NUM=0
-CONFIG_LOG_DEFAULT_LEVEL_DEBUG=y
 
 # --- BLE: an observer, and nothing else -------------------------------------
 #

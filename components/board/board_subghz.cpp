@@ -405,7 +405,7 @@ static void analyser_task(void *arg)
             }
             unlock();
         }
-        s_sweep_passes++;
+        s_sweep_passes = s_sweep_passes + 1;
     }
 
     s_analyser = NULL;

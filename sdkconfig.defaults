@@ -90,7 +90,7 @@ CONFIG_LV_USE_TEXTAREA=y
 CONFIG_LV_USE_IMGFONT=y
 # CONFIG_LV_FONT_MONTSERRAT_20 is not set
 # CONFIG_LV_FONT_MONTSERRAT_28 is not set
-Every Montserrat size we can turn off IS off. Our own faces cover every label
+# Every Montserrat size we can turn off IS off. Our own faces cover every label
 # in the OS: aether_font_16 for text (now carrying the 37 LVGL symbols too,
 # baked from the FontAwesome LVGL vendors) and aether_display_20/28/48 for
 # readouts. Montserrat cost 166 KB of flash between the four sizes, much of
@@ -221,7 +221,6 @@ CONFIG_COMPILER_OPTIMIZATION_PERF=y
 # it fills the button areas, before it stores the map -- re-entered update_map()
 # with map_p still NULL. That is fixed at the source; see os_input.c.
 CONFIG_LV_DEF_REFR_PERIOD=10
-CONFIG_LV_USE_CLIB_MALLOC=y
 CONFIG_LV_USE_CLIB_STRING=y
 CONFIG_LV_USE_SYSMON=y
 

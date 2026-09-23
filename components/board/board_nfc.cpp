@@ -757,9 +757,11 @@ extern "C" bool board_nfc_mfc_start(const uint8_t *keys, uint16_t nkeys)
     s_mfc_nkeys = nkeys;
     s_mfc_kcnt = nkeys;
     s_mfc_sectors = MFC_SECTORS_1K;
-    s_mfc_cur = s_mfc_opened = 0;
+    s_mfc_cur = 0;
+    s_mfc_opened = 0;
     s_mfc_kidx = 0;
-    s_mfc_foundA = s_mfc_foundB = 0;
+    s_mfc_foundA = 0;
+    s_mfc_foundB = 0;
     memset(s_mfc_dump, 0, MFC_DUMP_SIZE);
     memset(s_mfc_keyA, 0, sizeof s_mfc_keyA);
     memset(s_mfc_keyB, 0, sizeof s_mfc_keyB);
