@@ -702,6 +702,8 @@ typedef struct {
                         /* while sitting full on a cable, which `charging` is  */
                         /* not. The UI wants this one.                        */
     bool full;          /* fully charged                                      */
+    bool charge_inhibit;/* the gauge says the pack is too hot or cold to charge */
+                        /* -- why a cable can be in and nothing is going in   */
     int  minutes_left;  /* time-to-full when charging, else time-to-empty;    */
                         /* -1 if the gauge can't estimate it yet              */
 
@@ -729,8 +731,17 @@ typedef struct {
     int  design_mah;    /* what it held when it was new                        */
 } board_battery_t;
 
-/* Read the fuel gauge (BQ27220 on base). Returns false and sets present=false
- * if no gauge/battery is available. */
+/* Read the fuel gauge (BQ27220 on base). Returns false if there is no gauge to
+ * ask. Returns TRUE with present=false and external=true when the gauge answers
+ * but sees no battery: the device is then running on the cable alone, and none
+ * of the pack fields mean anything.
+ *
+ * The four states a cable can put it in, which the status bar draws apart:
+ *   external && charging            current is going in
+ *   external && full                on a cable, nothing left to put in
+ *   external && !charging && !full  on a cable, not charging (charge_inhibit
+ *                                   says whether temperature is the reason)
+ *   !external                       running on the battery */
 bool board_battery_read(board_battery_t *out);
 
 /* ---- Display / input primitives used by the UI layer (os_ui) ---- */

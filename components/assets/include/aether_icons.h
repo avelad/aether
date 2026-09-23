@@ -63,6 +63,15 @@ extern const lv_font_t aether_icons_20;
 #define AETHER_SYM_DISPLAY    "\xEE\x8E\xAB"  /* brightness_6 U+E3AB */
 #define AETHER_SYM_CLOCK      "\xEE\xBF\x96"  /* schedule U+EFD6 */
 #define AETHER_SYM_BATTERY    "\xEE\x86\xA5"  /* battery_full U+E1A5 */
+#define AETHER_SYM_BATT_0     "\xEE\xAF\x9C"  /* battery_0_bar U+EBDC */
+#define AETHER_SYM_BATT_1     "\xEF\x82\x9C"  /* battery_1_bar U+F09C */
+#define AETHER_SYM_BATT_2     "\xEF\x82\x9D"  /* battery_2_bar U+F09D */
+#define AETHER_SYM_BATT_3     "\xEF\x82\x9E"  /* battery_3_bar U+F09E */
+#define AETHER_SYM_BATT_4     "\xEF\x82\x9F"  /* battery_4_bar U+F09F */
+#define AETHER_SYM_BATT_5     "\xEF\x82\xA0"  /* battery_5_bar U+F0A0 */
+#define AETHER_SYM_BATT_6     "\xEF\x82\xA1"  /* battery_6_bar U+F0A1 */
+#define AETHER_SYM_BATT_CHG   "\xEE\x86\xA3"  /* battery_charging_full U+E1A3 */
+#define AETHER_SYM_PLUG       "\xEE\x98\xBC"  /* power U+E63C */
 #define AETHER_SYM_LOCK       "\xEE\xA2\x99"  /* lock U+E899 */
 #define AETHER_SYM_LANGUAGE   "\xEE\xA3\xA2"  /* translate U+E8E2 */
 #define AETHER_SYM_SDCARD     "\xEE\x98\xA3"  /* sd_card U+E623 */

@@ -1044,7 +1044,7 @@ static lv_obj_t *row_key_of(lv_obj_t *value)
     lv_obj_t *r = value ? lv_obj_get_parent(value) : NULL;
     return r ? lv_obj_get_child(r, 0) : NULL;
 }
-static lv_obj_t *s_bat_cur_k, *s_bat_cur, *s_bat_pw, *s_bat_v, *s_bat_t;
+static lv_obj_t *s_bat_src, *s_bat_cur_k, *s_bat_cur, *s_bat_pw, *s_bat_v, *s_bat_t;
 static lv_obj_t *s_bat_health, *s_bat_cycles, *s_bat_cap;
 static lv_timer_t *s_bat_tick;
 
@@ -1053,10 +1053,12 @@ static void bat_set(lv_obj_t *l, const char *t)
     if (l && strcmp(lv_label_get_text(l), t) != 0) lv_label_set_text(l, t);
 }
 
-/* Amber below a fifth, green on a cable, and the ordinary blue otherwise.
- * The bar is the one thing on the screen read from across a table. */
+/* Amber below a fifth or with a cable in and nothing going in, green on a
+ * cable otherwise, and the ordinary blue on the battery. The bar is the one
+ * thing on the screen read from across a table. */
 static uint32_t bat_colour(const board_battery_t *b)
 {
+    if (b->external && !b->charging && !b->full) return 0xf0b429;
     if (b->external) return 0x2f9e44;
     return b->percent >= 0 && b->percent <= 20 ? 0xf0b429 : 0x4c8dff;
 }
@@ -1076,28 +1078,33 @@ static void bat_refresh(void)
         lv_obj_set_style_bg_color(s_bat_bar, lv_color_hex(bat_colour(&b)), LV_PART_MAIN);
     }
 
-    /* `external`, not `charging`: a pack sitting full on a cable reports
-     * neither discharging nor charging, and calling that "discharging" is how
-     * a device on a charger tells you it is running down. */
-    const char *status = b.full ? settings_d(D_FULL)
-                       : (b.external ? settings_d(D_CHARGING)
-                                     : settings_d(D_DISCHARGING));
+    /* FOUR STATES, NOT TWO. A pack sitting full on a cable reports neither
+     * discharging nor charging, and calling that "discharging" is how a device
+     * on a charger tells you it is running down; a cable with nothing going in
+     * short of full is the fourth, and it used to read "Charging". */
+    const char *status = b.full     ? settings_d(D_FULL)
+                       : b.charging ? settings_d(D_CHARGING)
+                       : b.external ? settings_d(b.charge_inhibit ? D_BAT_PAUSED_T
+                                                                  : D_BAT_PAUSED)
+                                    : settings_d(D_DISCHARGING);
     fmt_minutes(b.minutes_left, t, sizeof t);
     if (b.minutes_left < 0) {
         snprintf(v, sizeof v, "%s", status);
     } else {
         char tail[32];
         snprintf(tail, sizeof tail,
-                 b.external ? settings_d(D_BAT_TILL_FULL) : settings_d(D_BAT_LEFT), t);
+                 b.charging ? settings_d(D_BAT_TILL_FULL) : settings_d(D_BAT_LEFT), t);
         snprintf(v, sizeof v, "%s \xC2\xB7 %s", status, tail);
     }
     bat_set(s_bat_state, v);
 
+    bat_set(s_bat_src, settings_d(b.external ? D_SRC_EXTERNAL : D_SRC_BATTERY));
+
     /* The label changes with the direction, not the row: a number that swaps
      * places when a cable goes in is a number you have to find again. */
-    bat_set(s_bat_cur_k, settings_d(b.external ? D_BAT_IN : D_BAT_DRAW));
+    bat_set(s_bat_cur_k, settings_d(b.charging ? D_BAT_IN : D_BAT_DRAW));
     if (b.current_ma < 0) snprintf(v, sizeof v, "\xE2\x80\x94");
-    else snprintf(v, sizeof v, "%s%d mA", b.external ? "+ " : "", b.current_ma);
+    else snprintf(v, sizeof v, "%s%d mA", b.charging ? "+ " : "", b.current_ma);
     bat_set(s_bat_cur, v);
 
     if (b.power_mw < 0) snprintf(v, sizeof v, "\xE2\x80\x94");
@@ -1130,7 +1137,7 @@ static void bat_gone(lv_event_t *e)
 {
     (void)e;
     if (s_bat_tick) { lv_timer_delete(s_bat_tick); s_bat_tick = NULL; }
-    s_bat_pc = s_bat_bar = s_bat_state = NULL;
+    s_bat_pc = s_bat_bar = s_bat_state = s_bat_src = NULL;
     s_bat_cur_k = s_bat_cur = s_bat_pw = s_bat_v = s_bat_t = NULL;
     s_bat_health = s_bat_cycles = s_bat_cap = NULL;
 }
@@ -1140,8 +1147,15 @@ static void battery_detail(lv_obj_t *root)
     lv_obj_t *c = settings_detail_root(root);
 
     board_battery_t b;
-    if (!board_battery_read(&b) || !b.present) {
+    if (!board_battery_read(&b)) {
         settings_info_row(c, settings_d(D_BAT_STATUS), settings_d(D_BAT_NA));
+        return;
+    }
+    /* The gauge answered and sees no pack: the device is on the cable alone,
+     * which is worth saying in those words rather than "not available". */
+    if (!b.present) {
+        settings_info_row(c, settings_d(D_BAT_SOURCE), settings_d(D_SRC_EXT_ONLY));
+        settings_info_row(c, settings_d(D_BAT_STATUS), settings_d(D_BAT_NONE));
         return;
     }
 
@@ -1207,6 +1221,7 @@ static void battery_detail(lv_obj_t *root)
      * the two cards below would have been cards inside a card. */
     settings_group_head(root, settings_d(D_BAT_NOW));
     lv_obj_t *now = settings_card(root);
+    s_bat_src = settings_value_row(now, settings_d(D_BAT_SOURCE), "");
     s_bat_cur = settings_value_row(now, settings_d(D_BAT_DRAW), "");
     s_bat_cur_k = row_key_of(s_bat_cur);
     s_bat_pw  = settings_value_row(now, settings_d(D_BAT_POWER), "");

@@ -629,6 +629,39 @@ static void key_action(int key)
     if (key == BOARD_KEY_RECORD) { os_app_open("recorder"); return; }
 }
 
+/* ONE GLYPH PER POWER STATE, AND THE COLOUR ON TOP.
+ *
+ * It used to be one battery outline, always full, with the state carried by
+ * colour alone -- and charging and "full on a cable" were the same blue. Now
+ * the shape says where the power comes from and the colour says whether to
+ * worry:
+ *   on battery      bars for the level; green, amber below 35 %, red below 15
+ *   charging        the bolt, blue
+ *   full on cable   the plug, green: nothing left to put in
+ *   cable, paused   the plug, amber: a cable is in and nothing is going in
+ *   cable, no pack  the plug, blue, and no percentage to show
+ * On a cable is its own state and outranks the level, because a device at 15%
+ * and charging is not in the trouble that 15% alone means. */
+static void battery_glyph(const board_battery_t *bat, const char **glyph,
+                          uint32_t *col)
+{
+    if (!bat->present)      { *glyph = AETHER_SYM_PLUG;     *col = 0x58a6ff; return; }
+    if (bat->charging)      { *glyph = AETHER_SYM_BATT_CHG; *col = 0x58a6ff; return; }
+    if (bat->external)      { *glyph = AETHER_SYM_PLUG;
+                              *col = bat->full ? 0x3fb950 : 0xd29922;      return; }
+
+    static const char *const bars[] = {
+        AETHER_SYM_BATT_0, AETHER_SYM_BATT_1, AETHER_SYM_BATT_2, AETHER_SYM_BATT_3,
+        AETHER_SYM_BATT_4, AETHER_SYM_BATT_5, AETHER_SYM_BATT_6,
+    };
+    int pct = bat->percent < 0 ? 0 : (bat->percent > 100 ? 100 : bat->percent);
+    /* Rounded UP so a battery with anything left never draws empty, and the
+     * outline is only full from 95 %. */
+    int n = (pct * 6 + 94) / 95;
+    *glyph = pct >= 95 ? AETHER_SYM_BATTERY : bars[n > 6 ? 6 : n];
+    *col = pct < 15 ? 0xe5484d : (pct < 35 ? 0xd29922 : 0x3fb950);
+}
+
 static void status_tick(lv_timer_t *t)
 {
     (void)t;
@@ -643,34 +676,28 @@ static void status_tick(lv_timer_t *t)
     }
 
     board_battery_t bat;
-    if (board_battery_read(&bat) && bat.present) {
-        snprintf(b, sizeof(b), "%d%%", bat.percent);
+    const bool have_bat = board_battery_read(&bat);
+    if (have_bat) {
+        const char *glyph;
+        uint32_t col;
+        battery_glyph(&bat, &glyph, &col);
+        if (bat.present) snprintf(b, sizeof(b), "%d%%", bat.percent);
+        else b[0] = '\0';
         set_text_if_changed(s_batt, b);
 
-        /* AN ICON AND A COLOUR, NOT FIVE GLYPHS.
-         *
-         * There is one battery glyph in the icon set, so the level is carried
-         * by colour instead: it reads at a glance from further away than a
-         * slightly-emptier outline does, and it cannot be confused with the
-         * unread dot sitting next to it -- which is what the red pill beside
-         * the percentage actually was.
-         *
-         * On a cable is its own state and outranks the level, because a device
-         * at 15% and charging is not in the trouble that 15% alone means. */
-        uint32_t col = 0x3fb950;                       /* comfortable */
-        if (bat.external)        col = 0x58a6ff;       /* on a cable  */
-        else if (bat.percent < 15) col = 0xe5484d;     /* find a cable */
-        else if (bat.percent < 35) col = 0xd29922;
         /* The colour too: setting a style invalidates as readily as setting
          * text, and this one changes about four times in a discharge. */
         static uint32_t shown_col = 0xFFFFFFFF;
         if (s_batt_icon) {
+            set_text_if_changed(s_batt_icon, glyph);
             if (col != shown_col) {
                 lv_obj_set_style_text_color(s_batt_icon, lv_color_hex(col), LV_PART_MAIN);
                 shown_col = col;
             }
             lv_obj_remove_flag(s_batt_icon, LV_OBJ_FLAG_HIDDEN);
         }
+    }
+    if (have_bat && bat.present) {
         /* Record when it reaches full (for Settings "last charged"), on the
          * 0->1 transition and only once the clock looks set. */
         static int was_full = -1;
@@ -684,7 +711,7 @@ static void status_tick(lv_timer_t *t)
             }
         }
         was_full = bat.full ? 1 : 0;
-    } else {
+    } else if (!have_bat) {
         /* No gauge: say nothing rather than draw a full battery that is a
          * guess. */
         set_text_if_changed(s_batt, "");

@@ -480,6 +480,15 @@ extern "C" bool board_sd_usage(uint64_t *total_bytes, uint64_t *free_bytes)
     return true;
 }
 
+#if BOARD_IS_BASE
+/* The line between CHARGE and RELAX, in mA: the gauge's own default Quit
+ * Current, so this agrees with the mode the gauge itself would report. The
+ * LGS4056H ends a charge at a tenth of its programmed current; where that
+ * lands against 40 mA on this board is not measured, so the last minutes of a
+ * taper may read as paused rather than charging, just before FC sets. */
+static constexpr int kChargeCurrentMa = 40;
+#endif
+
 extern "C" bool board_battery_read(board_battery_t *out)
 {
     if (out == nullptr) return false;
@@ -498,14 +507,37 @@ extern "C" bool board_battery_read(board_battery_t *out)
 
     out->present = st.flag.battery_present;
     out->full = st.flag.full_charged;
+
+    /* NO BATTERY, AND YET WE ARE RUNNING: then it is the cable. The gauge
+     * answering at all says the part is powered, and with BATTPRES clear the
+     * only thing left to power it is the charger's input. Everything below
+     * describes a pack, so it stops here. */
+    if (!out->present) {
+        out->external = true;
+        return true;
+    }
+
     /* DSG clear means the pack is not supplying the system, which is true both
-     * while charging AND while sitting full on a cable. `charging` keeps its
-     * narrow meaning -- current going IN -- and `external` is the one the UI
-     * actually wants. LILYGO hit this on the AIR's AXP517 and fixed it twice
-     * (56d657d, 0c78da4): the charging indicator vanished the moment the
-     * battery reported full, with the cable still in. */
+     * while charging AND while sitting full on a cable. `external` is the one
+     * the UI wants for "is a cable in". LILYGO hit this on the AIR's AXP517 and
+     * fixed it twice (56d657d, 0c78da4): the charging indicator vanished the
+     * moment the battery reported full, with the cable still in.
+     *
+     * BUT DSG CLEAR IS TWO MODES, NOT ONE. TI's TRM (SLUUBD4A 1.1.11): the
+     * BatteryStatus() [DSG] flag is set only in DISCHARGE, and is clear in
+     * CHARGE *and* in RELAXATION -- the mode the gauge sits in when the current
+     * is below Quit Current (40 mA by default) either way. `charging` used to be
+     * "not DSG and not full", which called a charge that had stopped short of
+     * full -- a hot pack, a charger that terminated early -- charging. What
+     * tells CHARGE from RELAX is the size of the current, and a magnitude needs
+     * no opinion about the register's sign (see below): with DSG clear the
+     * current cannot be a discharge above the DSG threshold, so anything well
+     * clear of Quit Current is going in. */
+    const int cur = static_cast<int>(g.GetCurrent());
+    const int cur_mag = cur < 0 ? -cur : cur;
     out->external = !st.flag.discharging;
-    out->charging = !st.flag.discharging && !st.flag.full_charged;
+    out->charging = out->external && !out->full && cur_mag >= kChargeCurrentMa;
+    out->charge_inhibit = st.flag.charge_inhibit || st.flag.over_temperature_charge;
     out->percent = static_cast<int>(g.GetStatusOfCharge());
     out->health = static_cast<int>(g.GetStatusOfHealth());
     out->cycles = static_cast<int>(g.GetCycleCount());
@@ -526,8 +558,7 @@ extern "C" bool board_battery_read(board_battery_t *out)
      * minus sign in front of a number half the time and nowhere to check it.
      * `st.flag.discharging` is not ambiguous, and it is already what `charging`
      * and `external` above are built from. */
-    const int cur = static_cast<int>(g.GetCurrent());
-    out->current_ma = cur < 0 ? -cur : cur;
+    out->current_ma = cur_mag;
     const int pw = static_cast<int>(g.GetAveragePower());
     out->power_mw = pw < 0 ? -pw : pw;
     out->voltage_mv = static_cast<int>(g.GetVoltage());

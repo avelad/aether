@@ -100,6 +100,20 @@ GLYPHS=(
     "brightness_6:e3ab:DISPLAY"
     "schedule:efd6:CLOCK"
     "battery_full:e1a5:BATTERY"
+    # The status bar's power state. One glyph with a colour used to carry all
+    # of it, and "charging" and "full on a cable" came out identical. Bars for
+    # the level on battery, the bolt while current goes in, the plug when the
+    # cable is in and nothing is charging. Read from the .codepoints file --
+    # battery_1_bar is f09c, not the ebd-something its neighbour 0 suggests.
+    "battery_0_bar:ebdc:BATT_0"
+    "battery_1_bar:f09c:BATT_1"
+    "battery_2_bar:f09d:BATT_2"
+    "battery_3_bar:f09e:BATT_3"
+    "battery_4_bar:f09f:BATT_4"
+    "battery_5_bar:f0a0:BATT_5"
+    "battery_6_bar:f0a1:BATT_6"
+    "battery_charging_full:e1a3:BATT_CHG"
+    "power:e63c:PLUG"
     "lock:e899:LOCK"
     "translate:e8e2:LANGUAGE"
     "sd_card:e623:SDCARD"

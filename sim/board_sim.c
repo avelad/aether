@@ -422,11 +422,37 @@ bool board_jpeg_decode_rgb565(const void *jpeg, size_t len, uint8_t **out,
 }
 
 /* --- battery: plausible and slowly draining --------------------------- */
-int board_battery_percent(void) { return 87; }
+
+/* AETHER_BATTERY picks the power state, because the status bar draws five of
+ * them and a stub that only ever discharges photographs one:
+ *   (unset)   on battery, 87 %          low      on battery, 9 %
+ *   charging  on a cable, 64 %          full     on a cable, 100 %
+ *   paused    on a cable, not charging  nobat    cable, no battery at all */
+static const char *sim_bat_state(void)
+{
+    const char *e = getenv("AETHER_BATTERY");
+    return e ? e : "";
+}
+
+int board_battery_percent(void)
+{
+    board_battery_t b;
+    return board_battery_read(&b) && b.present ? b.percent : -1;
+}
 
 bool board_battery_read(board_battery_t *out)
 {
     if (!out) return false;
+    const char *st = sim_bat_state();
+    memset(out, 0, sizeof *out);
+    if (!strcmp(st, "nobat")) {
+        out->present = false;
+        out->external = true;
+        out->percent = out->health = out->cycles = out->minutes_left = -1;
+        out->current_ma = out->power_mw = out->voltage_mv = -1;
+        out->capacity_mah = out->full_mah = out->design_mah = -1;
+        return true;
+    }
     out->present = true;
     out->percent = 87;
     out->health = 98;
@@ -435,17 +461,35 @@ bool board_battery_read(board_battery_t *out)
     out->external = false;
     out->full = false;
     out->minutes_left = 214;
+    if (!strcmp(st, "low")) {
+        out->percent = 9;
+        out->minutes_left = 23;
+    } else if (!strcmp(st, "charging")) {
+        out->external = out->charging = true;
+        out->percent = 64;
+        out->minutes_left = 72;
+    } else if (!strcmp(st, "full")) {
+        out->external = out->full = true;
+        out->percent = 100;
+        out->minutes_left = -1;
+    } else if (!strcmp(st, "paused")) {
+        out->external = true;
+        out->charge_inhibit = true;
+        out->percent = 81;
+        out->minutes_left = -1;
+    }
     /* Enough of the gauge for the battery screen to be worth looking at up
      * here. The draw wanders a little so the screen can be seen to be live --
      * a stub that answers the same number for ever cannot show that the timer
      * is running, which is the part of that screen most likely to be wrong. */
     static int tick;
-    out->current_ma = 300 + (tick++ % 7) * 9;
-    out->power_mw   = 1180;
-    out->voltage_mv = 3782;
+    out->current_ma = out->external && !out->charging ? 0
+                    : (out->charging ? 412 : 300) + (tick++ % 7) * 9;
+    out->power_mw   = out->current_ma * 39 / 10;
+    out->voltage_mv = out->charging ? 3940 : 3782;
     out->has_temp   = true;
-    out->temp_c10   = 312;
-    out->capacity_mah = 1481;
+    out->temp_c10   = out->charge_inhibit ? 468 : 312;
+    out->capacity_mah = 1540 * out->percent / 100;
     out->full_mah     = 1540;
     out->design_mah   = 1600;
     return true;
