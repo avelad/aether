@@ -14,8 +14,7 @@ docs hold the *why*.
 - **Commit straight to `main`. Never create a branch** in this repo.
 - **Repo docs, code comments and commit messages are in English**, even when the chat
   is in Spanish.
-- End every commit message with:
-  `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>`
+- **Attribute AI help in every commit** — see *AI agent attribution* below.
 - **Verify, don't assume.** "It compiles" is not evidence. Check what the user would
   actually see (simulator screenshot, on-device behavior). Never write "the framework
   can't do X" into a doc without measuring it.
@@ -28,6 +27,34 @@ docs hold the *why*.
 - Don't touch another session's in-flight files. Stage only what you changed; check
   `git status` before committing (submodule pointer changes under `libraries/*` are
   usually not yours).
+
+## AI agent attribution
+
+We welcome contributions that were written or assisted by AI coding agents.
+However, any commit that involved AI assistance must say so clearly.
+
+Attribution is important when using agents for coding. Commits should be
+authored by the human contributor and co-signed by the AI agent(s). Always use a
+`Co-Authored-By` trailer in commit messages.
+
+The format generally is:
+`Co-Authored-By: <Tool Name> (<Current Model Name or Version>) <email address>`.
+Substitute the actual names and versions at runtime — e.g.
+`Co-Authored-By: Claude Code (Claude Opus 5.5) <noreply@anthropic.com>`.
+
+For GitHub to link these to the correct accounts, these specific email addresses
+should be used by these common models:
+
+- Gemini (including gemini-cli and other Gemini models and agent integrations):
+  `gemini-cli@users.noreply.github.com`
+- Claude (including Claude Code and other integrations of Claude):
+  `noreply@anthropic.com`
+- Copilot (including Microsoft Copilot, GitHub Copilot, or other variations):
+  `198982749+Copilot@users.noreply.github.com`
+- ChatGPT (including Codex and other integrations):
+  `chatgpt-codex-connector[bot]@users.noreply.github.com`
+- Cursor: `cursoragent@cursor.com`
+- Warp: `agent@warp.dev`
 
 ## Build & flash
 
