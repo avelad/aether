@@ -873,6 +873,9 @@ namespace kbd_dev = lilygo_device_driver::t_display_p4::keyboard_expansion::devi
  * so their state can only be known by having watched the events go past --
  * which is exactly the bookkeeping every caller would otherwise duplicate. */
 static bool s_shift, s_fn, s_caps;
+/* Alt changes no character, so board_read_key() has no use for it -- it is
+ * tracked only because the indicator LEDs can show it. */
+static bool s_alt;
 
 static board_key_t key_of(kbd_dev::tca8418::KeyCode k)
 {
@@ -937,6 +940,7 @@ extern "C" bool board_read_key(board_key_event_t *out)
     switch (out->key) {
     case BOARD_KEY_SHIFT: s_shift = ev.press_flag; break;
     case BOARD_KEY_FN:    s_fn    = ev.press_flag; break;
+    case BOARD_KEY_ALT:   s_alt   = ev.press_flag; break;
     case BOARD_KEY_CAPS:  if (ev.press_flag) s_caps = !s_caps; break;
     default: break;
     }
@@ -956,6 +960,17 @@ extern "C" bool board_read_key(board_key_event_t *out)
 #else
     (void)out;
     return false;
+#endif
+}
+
+extern "C" uint8_t board_keyboard_modifiers(void)
+{
+#if BOARD_HAS_KBD_EXPANSION
+    return (uint8_t)((s_caps ? BOARD_MOD_CAPS : 0u) |
+                     (s_fn   ? BOARD_MOD_FN   : 0u) |
+                     (s_alt  ? BOARD_MOD_ALT  : 0u));
+#else
+    return 0;
 #endif
 }
 

@@ -57,6 +57,7 @@
 #include "os_lock.h"
 #include "os_notify.h"
 #include "os_power.h"
+#include "os_kbdled.h"
 #include "os_nowplaying.h"
 #include "os_powermenu.h"
 #include "os_store.h"
@@ -1673,6 +1674,7 @@ int main(int argc, char **argv)
     if (os_ui_init() != ESP_OK) return 1;
 
     os_power_init();
+    os_kbdled_init();
     os_audio_init();
     os_input_init();
 

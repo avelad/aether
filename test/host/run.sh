@@ -401,6 +401,14 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    -o /tmp/aether_pwrbtn_test -lm
 /tmp/aether_pwrbtn_test
 
+# The keyboard LEDs: winks that survive a held remote, a replay too short to
+# see without a hold, and the same tick wrap.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -I components/os_kbdled/include \
+   test/host/test_kbdled_policy.c components/os_kbdled/os_kbdled_policy.c \
+   -o /tmp/aether_kbdled_test -lm
+/tmp/aether_kbdled_test
+
 # The one directory walk the three card browsers share. Under ASan because its
 # reason for existing is the path join: a truncated dir+"/"+name stats a
 # DIFFERENT file, silently, and the test drives a name long enough to trigger it.

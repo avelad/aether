@@ -33,6 +33,7 @@
 #include "os_store.h"
 #include "svc_calendar.h"
 #include "os_input.h"
+#include "os_kbdled.h"
 #include "os_audio.h"
 #include "os_lock.h"
 #include "os_modal.h"
@@ -1253,6 +1254,8 @@ static void battery_detail(lv_obj_t *root)
  * without a reboot, which is the whole reason it is polled rather than read
  * once from board_info(). */
 static lv_obj_t *s_kbd_state, *s_kbd_card, *s_kbd_keys, *s_kbd_none;
+/* The legend under the LED choice: which colour means what, in this mode. */
+static lv_obj_t *s_kbd_legend, *s_kbd_legend_l[3];
 static lv_timer_t *s_kbd_tick;
 
 static void kbd_backlight_cb(lv_event_t *e)
@@ -1274,10 +1277,27 @@ static void kbd_rot_cb(lv_event_t *e)
     os_ui_keyboard_landscape_apply(board_keyboard_present());
 }
 
+/* THE COLOUR IS THE KEY. Three LEDs with no labels on the accessory, so the
+ * one place that can say what green means is here, beside the choice that
+ * decides it. Written for the mode, and gone with OFF -- a legend for three
+ * dark LEDs explains nothing. */
+static void kbd_legend_fill(os_kbdled_mode_t mode)
+{
+    if (!s_kbd_legend) return;
+    const char *radio[3] = { "NFC", "Sub-GHz", settings_d(D_KBD_L_24) };
+    const char *keys[3]  = { settings_d(D_KBD_L_CAPS), "Fn", "Alt" };
+    const char *const *txt = mode == OS_KBDLED_KEYS ? keys : radio;
+    for (int i = 0; i < 3; i++) lv_label_set_text(s_kbd_legend_l[i], txt[i]);
+    if (mode == OS_KBDLED_OFF) lv_obj_add_flag(s_kbd_legend, LV_OBJ_FLAG_HIDDEN);
+    else                       lv_obj_remove_flag(s_kbd_legend, LV_OBJ_FLAG_HIDDEN);
+}
+
 static void kbd_led_cb(lv_event_t *e)
 {
-    const int idx = (int)(intptr_t)lv_event_get_user_data(e);
-    board_set_keyboard_led(idx, lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+    const os_kbdled_mode_t m =
+        (os_kbdled_mode_t)lv_dropdown_get_selected(lv_event_get_target(e));
+    os_kbdled_set_mode(m);
+    kbd_legend_fill(m);
 }
 
 static void kbd_refresh(void)
@@ -1312,6 +1332,7 @@ static void kbd_gone(lv_event_t *e)
     (void)e;
     if (s_kbd_tick) { lv_timer_delete(s_kbd_tick); s_kbd_tick = NULL; }
     s_kbd_state = s_kbd_card = s_kbd_keys = s_kbd_none = NULL;
+    s_kbd_legend = NULL;
 }
 
 static void keyboard_detail(lv_obj_t *root)
@@ -1354,17 +1375,54 @@ static void keyboard_detail(lv_obj_t *root)
     if (os_ui_keyboard_landscape()) lv_obj_add_state(rsw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(rsw, kbd_rot_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
+    /* The OS drives the LEDs now (os_kbdled); what a person chooses is what
+     * they mean. Three switches of their own would be overwritten by the next
+     * radio that woke up. */
     lv_obj_t *lr = settings_row(s_kbd_card, settings_d(D_KBD_LEDS));
-    lv_obj_t *leds = lv_obj_create(lr);
-    lv_obj_remove_style_all(leds);
-    lv_obj_set_size(leds, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(leds, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(leds, 10, LV_PART_MAIN);
-    for (int i = 0; i < 3; i++) {
-        lv_obj_t *sw = lv_switch_create(leds);
-        lv_obj_set_size(sw, 52, 30);
-        lv_obj_add_event_cb(sw, kbd_led_cb, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
+    lv_obj_t *ld = settings_dropdown(lr, 170);
+    {
+        char opts[128];
+        const char *items[3] = { settings_d(D_KBD_L_RADIO),
+                                 settings_d(D_KBD_L_KEYS),
+                                 settings_d(D_KBD_L_OFF) };
+        join_labels(opts, sizeof opts, items, 3);
+        settings_dropdown_options(ld, opts);
     }
+    lv_dropdown_set_selected(ld, (uint32_t)os_kbdled_mode());
+    lv_obj_add_event_cb(ld, kbd_led_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    /* The legend, right-aligned under the choice it explains: a dot in each
+     * LED's colour, left to right as they sit on the accessory. */
+    static const uint32_t LED_RGB[3] = { 0x3fb950, 0xf85149, 0xf0883e };
+    s_kbd_legend = lv_obj_create(s_kbd_card);
+    lv_obj_remove_style_all(s_kbd_legend);
+    lv_obj_set_size(s_kbd_legend, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(s_kbd_legend, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(s_kbd_legend, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(s_kbd_legend, 28, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(s_kbd_legend, 14, LV_PART_MAIN);
+    lv_obj_remove_flag(s_kbd_legend, LV_OBJ_FLAG_SCROLLABLE);
+    for (int i = 0; i < 3; i++) {
+        lv_obj_t *item = lv_obj_create(s_kbd_legend);
+        lv_obj_remove_style_all(item);
+        lv_obj_set_size(item, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(item, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(item, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(item, 10, LV_PART_MAIN);
+        lv_obj_remove_flag(item, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_t *dot = lv_obj_create(item);
+        lv_obj_remove_style_all(dot);
+        lv_obj_set_size(dot, 16, 16);
+        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(dot, lv_color_hex(LED_RGB[i]), LV_PART_MAIN);
+        s_kbd_legend_l[i] = lv_label_create(item);
+        lv_obj_set_style_text_font(s_kbd_legend_l[i], &aether_font_20, LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_kbd_legend_l[i], lv_color_hex(0x7d8590), LV_PART_MAIN);
+    }
+    kbd_legend_fill(os_kbdled_mode());
 
     /* ONE LINE OF TEXT, whichever state it is in: what to do when it is
      * unplugged, the keys that are not obvious when it is plugged in. The

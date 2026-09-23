@@ -15,6 +15,7 @@
 #include "svc_vendor.h"
 #include "vendor_db.h"
 #include "os_power.h"
+#include "os_kbdled.h"
 #include "os_i18n.h"
 #include "os_haptic.h"
 #include "os_notify.h"
@@ -234,6 +235,7 @@ void app_main(void)
     }
     os_power_init();  /* screen auto-off + brightness */
     os_power_button_start();  /* short press: screen. long press: the power menu */
+    os_kbdled_init();  /* the keyboard's LEDs: radio activity or modifiers */
     os_audio_init();  /* volume + ringer */
     os_input_init();  /* shared keyboard (needed by the first-boot wizard) */
 

@@ -275,6 +275,7 @@ aether/
 │   ├── os_notify/                     notification manager (badge/list/sound/haptic/LED)
 │   ├── os_settings/                   settings store (NVS) + Settings data model
 │   ├── os_power/                      PMIC, fuel gauge, sleep, backlight/brightness
+│   ├── os_kbdled/                     keyboard accessory's 3 LEDs: radio activity / modifiers / off
 │   ├── os_storage/                    SD mount + path helpers
 │   ├── svc_rid/                       Remote ID service (ports aircraft_store + link_rx)
 │   ├── svc_mesh/                      Meshtastic client service (§9)

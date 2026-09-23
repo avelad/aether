@@ -569,6 +569,16 @@ bool board_set_keyboard_led(int index, bool on)
     return kbd_here() && index >= 0 && index <= 2;
 }
 
+/* The Mac's keyboard is not the matrix, so no modifier is ever down; and the
+ * NFC stub has no chip to be on. The LED service still runs its whole policy
+ * against these, which is what keeps it compiling and ticking up here. */
+uint8_t board_keyboard_modifiers(void) { return 0; }
+board_radio_state_t board_nfc_activity(uint32_t *e)
+{
+    if (e) *e = 0;
+    return BOARD_RADIO_IDLE;
+}
+
 /* The Mac's own keyboard is not this one, and wiring it through would test the
  * wrong thing: what os_input needs proving is that it drains a matrix and
  * routes the two OS keys, and a stub that never has an event proves the empty
@@ -1060,6 +1070,11 @@ bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
 
 void board_subghz_stop(void) { s_sg_running = false; s_sg_recording = false; }
 bool board_subghz_running(void) { return s_sg_running; }
+board_radio_state_t board_subghz_activity(uint32_t *e)
+{
+    if (e) *e = 0;
+    return s_sg_running ? BOARD_RADIO_LISTENING : BOARD_RADIO_IDLE;
+}
 uint32_t board_subghz_frequency(void) { return s_sg_freq; }
 
 float board_subghz_rssi(void)
@@ -1289,6 +1304,11 @@ bool board_nrf_start(board_nrf_cadence_t cadence)
 
 void board_nrf_stop(void) { s_nrf_running = false; }
 bool board_nrf_running(void) { return s_nrf_running; }
+board_radio_state_t board_nrf_activity(uint32_t *e)
+{
+    if (e) *e = 0;
+    return s_nrf_running ? BOARD_RADIO_LISTENING : BOARD_RADIO_IDLE;
+}
 void board_nrf_set_cadence(board_nrf_cadence_t c) { s_nrf_cadence = c; }
 board_nrf_cadence_t board_nrf_cadence(void) { return s_nrf_cadence; }
 

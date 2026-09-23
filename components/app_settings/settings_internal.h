@@ -30,6 +30,8 @@ enum {
     D_KBD_PRESENT, D_KBD_ABSENT, D_KBD_BACKLIGHT, D_KBD_LEDS,
     D_KBD_NONE_NOTE, D_KBD_MODE, D_KBD_M_SCREEN, D_KBD_M_PHYS, D_KBD_M_BOTH,
     D_KBD_ROT, D_KBD_KEYS_NOTE,
+    /* what the three indicator LEDs show, and the legend under the choice */
+    D_KBD_L_RADIO, D_KBD_L_KEYS, D_KBD_L_OFF, D_KBD_L_CAPS, D_KBD_L_24,
     D_SD_NONE, D_SD_TOTAL, D_SD_USED, D_SD_FREE,
     /* the internal partition, and the broom for it */
     D_INTERNAL, D_INT_NOTE, D_INT_ITEMS, D_LOW,

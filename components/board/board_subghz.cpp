@@ -80,6 +80,11 @@ static_assert(
 static SemaphoreHandle_t s_mutex;
 static bool s_running;
 static uint32_t s_frequency;
+/* For the keyboard LEDs (board_subghz_activity). A held remote decodes several
+ * times a second and every one of them counts: a wink per parcel is exactly
+ * what shows a button being held. */
+static volatile uint32_t s_events;
+static volatile bool s_transmitting;
 static uint8_t s_preset;
 
 /* PSRAM, like every buffer of this size in the OS: sixteen signals at 240-odd
@@ -161,6 +166,7 @@ static void on_decoded(const flipper_subghz_decoded_t *d, const int32_t *pulses,
                        size_t count, void *ctx)
 {
     (void)ctx;
+    s_events = s_events + 1;
     if (!lock()) return;
 
     /* A held remote repeats the same parcel several times a second. The
@@ -611,11 +617,17 @@ extern "C" bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
     const bool was_running = s_running;
     const uint32_t was_freq = s_frequency;
     const uint8_t was_preset = s_preset;
+    /* Before the stop, so the LED goes straight from listening to sending
+     * rather than dropping out for the gap between them. */
+    s_transmitting = true;
     if (was_running) board_subghz_stop();
 
     auto &d = Driver::GetInstance();
     set_antenna(switch_for(frequency_hz));
-    if (!d.SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kStandby)) return false;
+    if (!d.SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kStandby)) {
+        s_transmitting = false;
+        return false;
+    }
     vTaskDelay(pdMS_TO_TICKS(2));
 
     bool ok = false;
@@ -626,14 +638,25 @@ extern "C" bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
         flipper_subghz_end();
     }
     d.SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kSleep);
+    s_transmitting = false;
 
     if (was_running) board_subghz_start(was_freq, was_preset);
     return ok;
 }
 
+extern "C" board_radio_state_t board_subghz_activity(uint32_t *events)
+{
+    if (events) *events = s_events;
+    if (s_transmitting) return BOARD_RADIO_TRANSMITTING;
+    /* The analyser is the receiver too, just hopping. */
+    return (s_running || s_analysing) ? BOARD_RADIO_LISTENING : BOARD_RADIO_IDLE;
+}
+
 #else /* no keyboard accessory on this board: the radio does not exist */
 
 extern "C" bool board_subghz_available(void) { return false; }
+extern "C" board_radio_state_t board_subghz_activity(uint32_t *e)
+{ if (e) *e = 0; return BOARD_RADIO_IDLE; }
 extern "C" bool board_subghz_start(uint32_t f, uint8_t p) { (void)f; (void)p; return false; }
 extern "C" void board_subghz_stop(void) {}
 extern "C" bool board_subghz_running(void) { return false; }

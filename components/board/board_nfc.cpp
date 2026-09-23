@@ -93,6 +93,12 @@ static uint8_t         s_dump[DUMP_MAX];
 static size_t          s_dump_len;
 static bool            s_new;          /* a card not yet handed to the app    */
 
+/* For the keyboard LEDs (board_nfc_activity). Every task above shares s_task,
+ * so "is the chip on" is s_task; what it is doing needs one more bit, and the
+ * events are counted where they happen. */
+static volatile uint32_t s_events;      /* cards read, writes finished         */
+static volatile bool     s_emulating;   /* emu_task, rather than a reader      */
+
 static bool nfc_chip_ready()
 {
     auto &d = Driver::GetInstance();
@@ -237,6 +243,7 @@ static void capture(const rfalNfcDevice *dev)
     memcpy(s_dump, dump, dlen);
     s_dump_len = dlen;
     s_new = true;
+    s_events = s_events + 1;
     xSemaphoreGive(s_mutex);
 }
 
@@ -394,6 +401,7 @@ static void write_task(void *arg)
                 } else {
                     s_wr_state = BOARD_NFC_WR_WRITING;
                     s_wr_state = do_write(dev);
+                    if (s_wr_state == BOARD_NFC_WR_DONE) s_events = s_events + 1;
                 }
             }
         }
@@ -500,6 +508,7 @@ static void emu_task(void *arg)
     d.DeinitSt25r3916();
     d.InitSt25r3916();
     d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+    s_emulating = false;
     s_task = NULL;
     vTaskDelete(NULL);
 }
@@ -525,6 +534,7 @@ extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
     s_emu_active = 0;
     s_emu_state = BOARD_NFC_EMU_WAIT;
     s_stop = false;
+    s_emulating = true;
 
     auto &d = Driver::GetInstance();
     if (!d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kActive))
@@ -534,6 +544,7 @@ extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
      * own worker thread, but this task drives the bring-up and teardown. */
     if (xTaskCreate(emu_task, "board_nfc_emu", 8192, NULL, 5, &s_task) != pdPASS) {
         s_task = NULL;
+        s_emulating = false;
         s_emu_state = BOARD_NFC_EMU_ERROR;
         d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
         return false;
@@ -546,6 +557,15 @@ extern "C" board_nfc_emu_state_t board_nfc_emulate_status(void)
     if (s_emu_state == BOARD_NFC_EMU_ERROR) return BOARD_NFC_EMU_ERROR;
     if (s_task == NULL) return s_emu_state;               /* not running */
     return s_emu_active ? BOARD_NFC_EMU_ACTIVE : BOARD_NFC_EMU_WAIT;
+}
+
+extern "C" board_radio_state_t board_nfc_activity(uint32_t *events)
+{
+    if (events) *events = s_events;
+    if (s_task == NULL) return BOARD_RADIO_IDLE;
+    /* Emulating is the device answering a reader with a card's identity -- the
+     * one NFC mode that is not listening for somebody else's. */
+    return s_emulating ? BOARD_RADIO_TRANSMITTING : BOARD_RADIO_LISTENING;
 }
 
 extern "C" bool board_nfc_read_start(void)
@@ -669,7 +689,8 @@ static void mfc_task(void *arg)
     req.stop       = &s_stop;
 
     switch (flipper_mfc_read(&req)) {
-        case FLIPPER_MFC_DONE:   s_mfc_state = BOARD_NFC_MFC_DONE;   break;
+        case FLIPPER_MFC_DONE:   s_mfc_state = BOARD_NFC_MFC_DONE;
+                                 s_events = s_events + 1;            break;
         case FLIPPER_MFC_NOCARD: s_mfc_state = BOARD_NFC_MFC_NOCARD; break;
         default:                 s_mfc_state = BOARD_NFC_MFC_ERROR;  break;
     }
@@ -701,7 +722,8 @@ static void mfc_write_task(void *arg)
     req.stop    = &s_stop;
 
     switch (flipper_mfc_write(&req)) {
-        case FLIPPER_MFC_W_DONE: s_wr_state = BOARD_NFC_WR_DONE;  break;
+        case FLIPPER_MFC_W_DONE: s_wr_state = BOARD_NFC_WR_DONE;
+                                 s_events = s_events + 1;         break;
         default:                 s_wr_state = BOARD_NFC_WR_ERROR; break;
     }
 
@@ -784,6 +806,8 @@ extern "C" uint8_t board_nfc_mfc_result(uint8_t *dump, size_t dump_cap,
 
 #else  /* AIR: no expansion NFC */
 
+extern "C" board_radio_state_t board_nfc_activity(uint32_t *e)
+{ if (e) *e = 0; return BOARD_RADIO_IDLE; }
 extern "C" bool   board_nfc_read_start(void) { return false; }
 extern "C" bool   board_nfc_poll(board_nfc_tag_t *o) { (void)o; return false; }
 extern "C" size_t board_nfc_read_dump(uint8_t *b, size_t c) { (void)b; (void)c; return 0; }

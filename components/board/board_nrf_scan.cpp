@@ -285,6 +285,15 @@ extern "C" void board_nrf_stop(void)
 
 extern "C" bool board_nrf_running(void) { return s_running; }
 
+/* A sweep is continuous and there is nothing discrete in it to wink about, so
+ * the count stays at zero: the LED says the scanner is on, and the graph says
+ * what it is hearing. */
+extern "C" board_radio_state_t board_nrf_activity(uint32_t *events)
+{
+    if (events) *events = 0;
+    return s_running ? BOARD_RADIO_LISTENING : BOARD_RADIO_IDLE;
+}
+
 extern "C" void board_nrf_set_cadence(board_nrf_cadence_t cadence)
 {
     s_cadence = cadence;
@@ -343,6 +352,8 @@ extern "C" bool board_nrf_available(void) { return false; }
 extern "C" bool board_nrf_start(board_nrf_cadence_t c) { (void)c; return false; }
 extern "C" void board_nrf_stop(void) {}
 extern "C" bool board_nrf_running(void) { return false; }
+extern "C" board_radio_state_t board_nrf_activity(uint32_t *e)
+{ if (e) *e = 0; return BOARD_RADIO_IDLE; }
 extern "C" void board_nrf_set_cadence(board_nrf_cadence_t c) { (void)c; }
 extern "C" board_nrf_cadence_t board_nrf_cadence(void) { return BOARD_NRF_BALANCED; }
 extern "C" void board_nrf_set_window(uint16_t s) { (void)s; }

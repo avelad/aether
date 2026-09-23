@@ -646,6 +646,37 @@ int       board_keyboard_backlight(void);   /* -1 with no keyboard */
  * they hang off the XL9555's GPIO, and there is no PWM behind them. */
 bool board_set_keyboard_led(int index, bool on);   /* index 0..2 */
 
+/* WHAT EACH OF THE ACCESSORY'S RADIOS IS DOING, for the indicator LEDs.
+ *
+ * Pulled, not pushed: os_kbdled asks every few tens of ms from its own task.
+ * Each radio already keeps this state for its own reasons, so a getter costs a
+ * couple of loads and none of the drivers has to know the LEDs exist.
+ *
+ * `events` is a free-running count of the things worth a wink -- a tag read, a
+ * signal decoded. The reader keeps the last value it saw and compares; it is
+ * never reset, so nothing is lost between two polls. NULL is allowed.
+ *
+ * TRANSMITTING is the state the LEDs are really for: a replay or an emulated
+ * card is the device putting RF into the room, and that should be visible from
+ * across it. */
+typedef enum {
+    BOARD_RADIO_IDLE = 0,
+    BOARD_RADIO_LISTENING,
+    BOARD_RADIO_TRANSMITTING,
+} board_radio_state_t;
+
+board_radio_state_t board_nfc_activity(uint32_t *events);     /* ST25R3916 */
+board_radio_state_t board_subghz_activity(uint32_t *events);  /* CC1101    */
+board_radio_state_t board_nrf_activity(uint32_t *events);     /* nRF24     */
+
+/* The modifiers the LEDs can show. Caps latches; Fn and Alt are HELD, so they
+ * read as down exactly while the key is. Tracked by board_read_key() as the
+ * events go past -- the matrix itself has no notion of state. */
+#define BOARD_MOD_CAPS 0x01u
+#define BOARD_MOD_FN   0x02u
+#define BOARD_MOD_ALT  0x04u
+uint8_t board_keyboard_modifiers(void);
+
 /* --- what the key matrix says --------------------------------------------
  *
  * ONE EVENT AT A TIME, PULLED. The TCA8418 keeps a ten-deep FIFO and its
