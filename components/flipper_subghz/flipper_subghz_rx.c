@@ -26,6 +26,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -40,10 +41,14 @@
 static const char* TAG = "subghz_rx";
 
 /* The GDO0 pin, which on this board is a real SoC GPIO (the fact the whole port
- * rests on -- see docs/SUBGHZ-ANALYSIS.md). Kept here rather than read from the
- * LILYGO header so this file stays free of C++ driver includes; board_subghz
- * asserts the two agree. */
+ * rests on -- see docs/SUBGHZ-ANALYSIS.md): 25 on V1, 30 on V2 (driver
+ * f13a77d). Kept here rather than read from the LILYGO header so this file
+ * stays free of C++ driver includes; board_subghz asserts the two agree. */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+#define SUBGHZ_GDO0_GPIO 30
+#else
 #define SUBGHZ_GDO0_GPIO 25
+#endif
 
 /* A parcel from a remote is a few hundred runs; 4096 holds the longest thing
  * any of the vendored protocols describes, with room for the repeats. */

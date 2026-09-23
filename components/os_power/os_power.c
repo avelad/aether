@@ -15,6 +15,7 @@
  * portable on purpose and host-tested. */
 #ifdef ESP_PLATFORM
 #include "driver/gpio.h"
+#include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #endif
@@ -333,7 +334,14 @@ bool os_power_screen_is_on(void) { return s_screen_on; }
  * guess here does not fail loudly: it reads whatever that pin happens to be and
  * opens the power menu when somebody touches a header. */
 #ifndef OS_POWER_BUTTON_GPIO
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+/* V2 STATES IT: button::kPower = 11 in the driver's v2/config.h, and LILYGO's
+ * own V2 HAL (lilygobox-espidf 4c28db0, v2/power.cpp) reads it as a pulled-up
+ * input that goes low when pressed. Not measured here -- there is no V2. */
+#define OS_POWER_BUTTON_GPIO 11
+#else
 #define OS_POWER_BUTTON_GPIO (-1)
+#endif
 #endif
 /* Most keys on these boards pull to ground. */
 #ifndef OS_POWER_BUTTON_ACTIVE_LOW

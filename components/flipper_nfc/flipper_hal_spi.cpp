@@ -12,10 +12,10 @@
  * transaction, which is what the chip expects. */
 #include "sdkconfig.h"
 
-/* The ST25R3916 (and its st25r3916_spi_bus) exists only on the non-V2 base
- * board -- a V2 carries an LR2021 instead. Match the RFAL path's own gating. */
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
-    !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+/* The ST25R3916 (and its st25r3916_spi_bus) rides the keyboard expansion,
+ * which both T-Display-P4 revisions take (V2 since driver f13a77d). Match the
+ * RFAL path's own gating. */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
 #define FNFC_BASE 1
 #else
 #define FNFC_BASE 0

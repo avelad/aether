@@ -21,28 +21,25 @@
 #include "board.h"
 #include "sdkconfig.h"
 
-/* BOARD_IS_BASE is file-local in board.cpp, so derive it here from the same
- * CONFIGs -- undefined it would compile the AIR stub on a base board, which is
- * the bug that made every NFC call return false and no card ever read.
+/* Derived here from the CONFIG, because board.cpp's macros are file-local --
+ * undefined it would compile the AIR stub on a base board, which is the bug
+ * that made every NFC call return false and no card ever read.
  *
- * AND THE VERSION TEST IS NOT OPTIONAL, for the same reason in reverse.
- * lilygo_device_driver 2.3.0 sets CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4 on
- * V2 as well, and V2 HAS NO ST25R3916 -- no reader, no SPI bus for one, and no
- * `chip().st25r3916` member in the driver to call. Testing only the device
- * would not have produced a quiet stub this time; it would have failed to
- * compile. Which is the better failure, but this is the honest condition:
- * the reader is on V1, and on V1 alone.
+ * THE READER RIDES THE KEYBOARD EXPANSION, and both T-Display-P4 revisions
+ * take it. Driver 2.3.0 compiled the expansion for V1 only, and this file
+ * tested the version to match; driver f13a77d (2026-09-17) shares it between
+ * V1 and V2 with only the pins differing (V2: CS 28, IRQ 27), so the version
+ * test went with it.
  *
  * (The AIR does carry an ST25R3916. It is stubbed here because nothing has
  * brought the AIR's reader up, not because the part is absent.) */
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
-    !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
-#define BOARD_IS_BASE 1
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
+#define BOARD_HAS_EXPANSION 1
 #else
-#define BOARD_IS_BASE 0
+#define BOARD_HAS_EXPANSION 0
 #endif
 
-#if BOARD_IS_BASE
+#if BOARD_HAS_EXPANSION
 
 #include <string.h>
 
@@ -67,6 +64,16 @@ extern "C" {
 #include "flipper_nfc_emu.h"
 
 using Driver = lilygo_device_driver::TDisplayP4Driver;
+
+/* flipper_hal_nfc_irq.c carries the IRQ pin as a bare number (it is C and has
+ * no business including the C++ driver header); this keeps the two in step. */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+static_assert(lilygo_device_driver::t_display_p4::keyboard_expansion::gpio::t_mix_rf::st25r3916::kInt == 27,
+              "NFC IRQ moved: update NFC_IRQ_GPIO in components/flipper_nfc/hal/flipper_hal_nfc_irq.c");
+#else
+static_assert(lilygo_device_driver::t_display_p4::keyboard_expansion::gpio::t_mix_rf::st25r3916::kInt == 26,
+              "NFC IRQ moved: update NFC_IRQ_GPIO in components/flipper_nfc/hal/flipper_hal_nfc_irq.c");
+#endif
 
 static const char *TAG = "board_nfc";
 
@@ -488,7 +495,7 @@ static void emu_task(void *arg)
         s_emu_state = BOARD_NFC_EMU_ERROR;
 
     /* Restore RFAL: Deinit rebuilds its SPI device, Init re-applies the chip
-     * config and re-installs the GPIO26 ISR (Flipper removed its own on the way
+     * config and re-installs the IRQ-pin ISR (Flipper removed its own on the way
      * out). Same as mfc_task. */
     d.DeinitSt25r3916();
     d.InitSt25r3916();
@@ -640,7 +647,7 @@ static void mfc_task(void *arg)
      * both stacks share the one ST25R3916 SPI *device*, and DeinitSt25r3916 tears
      * that device down (Flipper's bridge would then fault with "invalid dev
      * handle"). So we do NOT deinit RFAL first -- we leave its live SPI device in
-     * place and let furi_hal_nfc_init take over only GPIO26's ISR (RFAL is idle
+     * place and let furi_hal_nfc_init take over only the IRQ pin's ISR (RFAL is idle
      * meanwhile; this is the sole NFC task). Afterwards a Deinit+Init cycle
      * rebuilds RFAL's chip config and re-installs its interrupt for the
      * discovery/read path (RFAL is interrupt-driven, and Flipper removed its ISR
@@ -668,7 +675,7 @@ static void mfc_task(void *arg)
     }
 
     /* Restore RFAL: Deinit clears its interrupt-installed latch and rebuilds the
-     * SPI device, Init re-applies the chip config and re-installs the GPIO26 ISR.
+     * SPI device, Init re-applies the chip config and re-installs the IRQ-pin ISR.
      * InitSt25r3916 leaves the chip asleep on success. */
     d.DeinitSt25r3916();
     d.InitSt25r3916();

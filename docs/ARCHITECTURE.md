@@ -39,8 +39,8 @@ multi-target build.
   forced while a keyboard is active).
 - **Firmware update over cable** (USB) that preserves user settings (NVS) and data (SD) — §7.7.
 - Apps: Compass, Camera, Maps (GPS + SD tiles + Remote ID overlay), Remote ID, Meshtastic,
-  **Recorder** (if a mic is present), **NFC** on V1 (keyboard accessory) and the AIR but never on
-  V2, which has no reader, and — AIR only — **Infrared**.
+  **Recorder** (if a mic is present), **NFC** and **Sub-GHz** on V1 and V2 (keyboard accessory —
+  the same accessory fits both revisions) and NFC on the AIR, and — AIR only — **Infrared**.
 
 **Non-goals (for now)**
 
@@ -80,19 +80,23 @@ V1. Three boards, two device choices.
 | Remote ID radio | **ESP32-C6** on SDIO2 (GPIO14–19), `kEsp32c6En`/`WakeUp` via XL9535 | **ESP32-C5** on SDIO2, *same pins as V1* | **ESP32-C5** on SDIO2 (dual-band 2.4/5 GHz) |
 | LoRa (Meshtastic) | **SX1262** (SPI1, `cs=24 busy=6`), RadioLib | **LR2021** (SPI1, `cs=7 busy=6`), fitted — no runtime choice | **LR1121** (SPI1, `cs=7 busy=6`), RadioLib |
 | GPS | **L76K** UART (tx=22 rx=23) + `kGpsWakeUp` | **L76K** UART (tx=37 rx=38, PPS=36) | onboard **GNSS** |
-| Compass / IMU | **ICM20948** (accel+gyro+AK09916 mag) | — | **QMC6310N** mag + **BHI260AP** |
+| Compass / IMU | **ICM20948** (accel+gyro+AK09916 mag), or **QMI8658** + **QMC6309** — autodetected | **BHI260AP** + **QMC6309** mag | **QMC6310N** mag + **BHI260AP** |
 | Charger / gauge | LGS4056HDA + **BQ27220** | **AXP517** (both) | **AXP517** |
 | Audio codec | **ES8311** | **ES8389** + NS4150 amp | **ES8389** |
 | RTC | **PCF8563** | ESP32-P4 internal | ESP32-P4 internal |
 | Camera | OV2710 / SC2336 / OV5645 (MIPI-CSI) | same | same |
-| NFC | **ST25R3916** on the keyboard accessory (SPI) | — | **ST25R3916** (I2C, INT via XL9535) — same chip family as Flipper Zero, ST RFAL driver |
-| Keyboard accessory | TCA8418 + XL9555 + CC1101 + nRF24L01 | — | — |
-| Ethernet | IP101 PHY (RMII) | — | — |
+| NFC | **ST25R3916** on the keyboard accessory (SPI) | **ST25R3916** on the same accessory (CS 28, IRQ 27) | **ST25R3916** (I2C, INT via XL9535) — same chip family as Flipper Zero, ST RFAL driver |
+| Keyboard accessory | TCA8418 + XL9555 + CC1101 + nRF24L01 | **the same accessory**, on V2's own pins (I²C 45/46) | — |
+| Ethernet | IP101 PHY (RMII) | USB adapter (RTL8152B) on the Type-A host port — not wired here | — |
+| Keys | BOOT | **power (GPIO 11)**, volume up (BOOT 35), volume down (KEY 26) | — |
 | Infrared | — | — | IR **TX=28 / RX=29**, NEC decode |
 | Cellular | — | — | nRF9151 (LTE-M/NB-IoT, UART) — *future app* |
 
-**V2 is not a subset of V1 and not a copy of the AIR.** It takes the AIR's power
-and audio, V1's GNSS, and a radio neither has. `board.cpp` therefore splits three
+**V2 is not a subset of V1 and not a copy of the AIR.** It takes the AIR's power,
+audio and BHI260AP, V1's GNSS, panel choice and keyboard accessory, and a radio
+neither has. (Driver 2.3.0 compiled the accessory and the motion sensors for V1
+only, and this table said V2 had none of them; the driver's September commits
+and LILYGO's own V2 firmware say otherwise — BOARD-BRINGUP §5d.) `board.cpp` therefore splits three
 ways rather than base-versus-rest; see the macro block at the top of that file
 for why a two-way test would have compiled V1 code onto a V2.
 | Audio codec | ES8311 | ES8389 + NS4150 amp |

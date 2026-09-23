@@ -93,8 +93,10 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 - `components/app_*` — the apps. `components/os_*` — the shell/services the apps sit on
   (`os_ui`, `os_core`, `os_input`, `os_i18n`, `os_store`, `os_notify`, …).
   `components/svc_*` — background services (`svc_mesh`, `svc_scan`, `svc_gnss`, …).
-- `components/board` — board HAL (display, touch, NFC, power). `BOARD_IS_BASE` is
-  **file-local to `board.cpp`**; other files must re-derive it from the Kconfig target.
+- `components/board` — board HAL (display, touch, NFC, power). `BOARD_IS_BASE` (V1
+  only) and the `BOARD_HAS_*` macros are **file-local to `board.cpp`**; other files
+  re-derive what they need from the Kconfig target (the accessory files use
+  `BOARD_HAS_EXPANSION` = any T-Display-P4, V1 or V2).
 - `components/flipper_nfc` + `libraries/flipper-nfc` — the ported Flipper NFC stack
   (see NFC below). `components/flipper_subghz` + `libraries/flipper-subghz` — the
   ported Flipper sub-GHz stack (see Sub-GHz below). `components/flipper_core` — the
@@ -125,7 +127,8 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 
 ## NFC (ST25R3916 on the keyboard expansion)
 
-- Base-board only; `app_nfc` is `needs_keyboard` (hidden without the accessory). The
+- T-Display-P4 **V1 and V2** (the accessory fits both since driver `f13a77d`; not the
+  AIR); `app_nfc` is `needs_keyboard` (hidden without the accessory). The
   chip is driven from a **dedicated task calling the RFAL worker every 1 ms** (LILYGO's
   own cadence); ticking it from the LVGL timer kills B/F/V anticollision.
 - **Read/write/emulate run on a vendored port of Flipper Zero's NFC stack** (same chip,
@@ -138,7 +141,7 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 
 ## Sub-GHz (CC1101 on the same keyboard expansion)
 
-- Base-board only; `app_subghz` is `needs_keyboard`, like NFC. **Landscape is its
+- V1 and V2, like NFC; `app_subghz` is `needs_keyboard`. **Landscape is its
   primary orientation** — the radio arrives with the keyboard, and the keyboard holds
   landscape.
 - **Flipper Zero's sub-GHz stack, vendored verbatim** (`libraries/flipper-subghz/`,
@@ -151,13 +154,13 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   a duration field is **15 bits** (32.767 ms at 1 µs, so the end-of-transmission silence
   is *synthesised*, not measured), and RX is a transaction that must be re-armed from
   the ISR (`flags.en_partial_rx`).
-- **GDO0 is a real SoC pin (GPIO 25)**; the module's power and its three-way antenna
+- **GDO0 is a real SoC pin (GPIO 25 on V1, 30 on V2)**; the module's power and its three-way antenna
   switch (315 / 434 / 868-915) are on the XL9555. `board_subghz.cpp` derives the antenna
   path from the frequency — an app never asks for one without the other.
 - **Never `DeinitCc1101`** while our driver is up: LILYGO's object owns the SPI *device*
   on the shared bus. Stop = idle + sleep. (Same trap as NFC.)
 - **The CC1101's bus has no hardware CS** (`cs: -1` in the boot log, vs `cs: 27` for
-  the ST25R3916): we drive GPIO 36 per transfer and wait for CHIP_RDYn on MISO, the
+  the ST25R3916): we drive its CS (GPIO 36 on V1, 31 on V2) per transfer and wait for CHIP_RDYn on MISO, the
   way `Cc1101::Transfer` does. Its reset needs the datasheet's µs delays, not
   `cc1101_reset()`'s 1 µs ones.
 - **`malloc` returns ZEROED memory on a Flipper** and the vendored code counts on it,
@@ -184,13 +187,14 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   from its key (`SubGhzTransmitter`), which is how a file from a Flipper transmits
   here. Round-tripped by `test/host/test_subghz_sub.c`.
 - **The analyser** sweeps a 28-channel band plan (4 ms dwell) and ranks peaks against
-  a learned floor; receiving stops while it runs. The antenna switch is on a
-  **bit-banged I2C bus shared with the keyboard expander**, so a `SetCc1101RfSwitch`
-  can fail under contention and silently leave the chip tuned behind the wrong
-  filter — `set_antenna()` retries.
-- **Build all three P4 variants** after touching `board_subghz.cpp`: the no-accessory
-  branch is `#else`d out of the V1 build, so a mistake there is invisible until AIR
-  or V2 is built.
+  a learned floor; receiving stops while it runs. The antenna switch is on the
+  **keyboard's I2C bus, shared with its expander** — bit-banged up to driver 2.3.0,
+  a hardware port since `f13a77d` — and a `SetCc1101RfSwitch` that fails silently
+  leaves the chip tuned behind the wrong filter, so `set_antenna()` retries.
+- **Build all three P4 variants** after touching `board*.cpp`: the no-accessory
+  branch is `#else`d out of the V1 and V2 builds, and the V1/V2 pins differ, so a
+  mistake is invisible until the other variant is built. Pins that C files carry
+  as bare numbers (GDO0, NFC IRQ) are `static_assert`ed against the driver's.
 
 ## Docs index
 

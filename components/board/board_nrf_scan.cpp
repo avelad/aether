@@ -31,17 +31,16 @@
 #include "board.h"
 #include "sdkconfig.h"
 
-/* The accessory, and therefore the radio, exists on the V1 base board only.
- * Same CONFIGs as board_nfc.cpp and board_subghz.cpp, for the same reason: a
- * plain device test would compile against a driver member V2 does not have. */
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
-    !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
-#define BOARD_IS_BASE 1
+/* The accessory, and therefore the radio, rides the keyboard expansion, which
+ * both T-Display-P4 revisions take (V2 since driver f13a77d). Same CONFIG as
+ * board_nfc.cpp and board_subghz.cpp. */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
+#define BOARD_HAS_EXPANSION 1
 #else
-#define BOARD_IS_BASE 0
+#define BOARD_HAS_EXPANSION 0
 #endif
 
-#if BOARD_IS_BASE
+#if BOARD_HAS_EXPANSION
 
 #include <string.h>
 
@@ -66,11 +65,9 @@ static const char *TAG = "board_nrf";
 
 namespace kbd_gpio = lilygo_device_driver::t_display_p4::keyboard_expansion::gpio;
 
-/* The CE this file drives. The driver carries the same number and keeps its own
- * copy private, so this assert is what stops the two drifting apart silently --
- * the same guard board_subghz.cpp puts on GDO0. */
+/* The CE this file drives directly: 53 on V1, 33 on V2. Read from the driver's
+ * own pin map, so it cannot drift from the one the driver configured. */
 static constexpr int NRF_CE_GPIO = kbd_gpio::t_mix_rf::nrf24l01::kCe;
-static_assert(NRF_CE_GPIO == 53, "nRF24 CE moved: the direct-CE sweep below assumes GPIO 53");
 
 /* Datasheet worst case from Standby-I to a settled receiver. Not a number to
  * trim: cut it and the RPD reports a channel the synthesiser had not reached. */
@@ -340,7 +337,7 @@ extern "C" size_t board_nrf_read_rows(uint8_t *dst, size_t max)
     return n;
 }
 
-#else  /* !BOARD_IS_BASE -- no accessory on this board */
+#else  /* !BOARD_HAS_EXPANSION -- no accessory on this board */
 
 extern "C" bool board_nrf_available(void) { return false; }
 extern "C" bool board_nrf_start(board_nrf_cadence_t c) { (void)c; return false; }

@@ -33,6 +33,9 @@ extern "C" {
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lilygo_device_driver.h"
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+#include "bhy2_parse.h"   /* the BHI260AP's FIFO parsers, for board_read_accel */
+#endif
 
 static const char *TAG = "board";
 static board_info_t s_info;
@@ -49,13 +52,15 @@ static char s_missing[160];
  * behind ONE device choice: CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4 is set
  * for both, and a second choice, DEVICE_VERSION_V1 / DEVICE_VERSION_V2, says
  * which. So the old test -- "is T_DISPLAY_P4 defined" -- now answers yes on a
- * board that has no PT4103, no BQ27220, no ES8311, no PCF8563, no ICM-20948,
- * no TCA8418 keyboard and no ST25R3916 reader. Every one of the ~60
- * `#if BOARD_IS_BASE` sites below would have compiled V1 code against chips
- * that are not on a V2, and the driver does not even declare them.
+ * board that has no PT4103, no BQ27220, no ES8311, no PCF8563 and no ICM-20948.
+ * Every one of the ~60 `#if BOARD_IS_BASE` sites below would have compiled V1
+ * code against chips that are not on a V2, and the driver does not even
+ * declare them.
  *
  * BOARD_IS_BASE therefore keeps its old meaning exactly -- V1 and only V1 --
- * and V2 gets its own macro. Nothing below had to be re-read to stay correct.
+ * and V2 gets its own macro. Where the two revisions DO share a part (the
+ * keyboard expansion, the panel choice, the haptics) the site says so with a
+ * BOARD_HAS_* macro below rather than with BOARD_IS_BASE.
  *
  * THE BACKLIGHT IS A PWM ON ALL THREE AND NOT THE SAME PART: a PT4103 on V1,
  * an SY7200A on V2 and on the AIR. Everything downstream of it is identical --
@@ -64,10 +69,6 @@ static char s_missing[160];
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
     !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
 using Driver = lilygo_device_driver::TDisplayP4Driver;
-/* The keyboard's backlight, as last set. -1 until an accessory has come up:
- * the PWM has no readback, so this is the only place the current value lives
- * and it has to be declared before board_init() writes it. */
-static int s_kbd_backlight = -1;
 static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4;
 #define BOARD_IS_BASE 1
 #define BOARD_IS_V2   0
@@ -97,16 +98,32 @@ static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4_AIR;
 /* WHAT V2 AND THE AIR HAVE IN COMMON, AND WHY IT IS WORTH A NAME.
  *
  * The `#else` half of every BOARD_IS_BASE test below was written for the AIR,
- * and V2 now lands in it. That is right far more often than not -- V2 carries
- * the AIR's AXP517, its ES8389 codec, its SY7200A backlight, its ESP32-C5
- * co-processor -- and wrong in exactly three places, where the `#else` reaches
- * for a part only the AIR has (BHI260AP, QMC6310N, LR1121). Those three are
- * guarded with BOARD_IS_AIR and say so. */
+ * and V2 now lands in it. That is right for power and audio -- V2 carries the
+ * AIR's AXP517, its ES8389 codec, its SY7200A backlight, its ESP32-C5
+ * co-processor -- and wrong wherever the `#else` reaches for a part only the
+ * AIR has (QMC6310N, LR1121). Those are guarded with BOARD_IS_AIR. */
 #define BOARD_HAS_AXP517_PMU  (BOARD_IS_V2 || BOARD_IS_AIR)
 #define BOARD_HAS_ES8389      (BOARD_IS_V2 || BOARD_IS_AIR)
 /* The L76K GNSS is on V1 and V2 and NOT on the AIR, which is the one place the
  * three-way split does not line up as base-versus-rest. */
 #define BOARD_HAS_L76K_GNSS   (BOARD_IS_BASE || BOARD_IS_V2)
+
+/* WHAT V1 AND V2 HAVE IN COMMON, which turned out to be more than the 2.3.0
+ * driver let on. Driver f13a77d (2026-09-17) shares the whole keyboard
+ * expansion between the two revisions -- keyboard, backlight, LEDs, CC1101,
+ * nRF24L01 and ST25R3916 -- with only the pins differing, and both detect the
+ * same two panels (HI8561 TFT or RM69A10 AMOLED) from the touch controller's
+ * ID. So those paths are T-Display-P4 paths, not V1 paths. */
+#define BOARD_HAS_KBD_EXPANSION (BOARD_IS_BASE || BOARD_IS_V2)
+#define BOARD_HAS_PANEL_CHOICE  (BOARD_IS_BASE || BOARD_IS_V2)
+#define BOARD_HAS_AW86224       (BOARD_IS_BASE || BOARD_IS_V2)
+
+#if BOARD_HAS_KBD_EXPANSION
+/* The keyboard's backlight, as last set. -1 until an accessory has come up:
+ * the PWM has no readback, so this is the only place the current value lives
+ * and it has to be declared before board_init() writes it. */
+static int s_kbd_backlight = -1;
+#endif
 
 /* Last DAC volume written, in ES8311 register units, so playback can re-assert
  * it after a codec re-init. See board_set_volume().
@@ -176,7 +193,7 @@ extern "C" esp_err_t board_init(void)
      * the driver detects the screen and board_set_brightness already dispatches
      * on it. A real mic-presence probe still lands in Phase 1 (it gates the
      * Recorder). */
-#if BOARD_IS_BASE
+#if BOARD_HAS_PANEL_CHOICE
     s_info.panel = (d.screen_type() ==
                     lilygo_device_driver::t_display_p4::device::ScreenType::kHi8561)
                        ? BOARD_PANEL_TFT
@@ -203,14 +220,14 @@ extern "C" esp_err_t board_init(void)
      * came up, its ADC is the microphone. */
     s_info.has_mic = d.IsEs8389Ready();
 #endif
-#if BOARD_IS_BASE
+#if BOARD_HAS_KBD_EXPANSION
     /* AND SOMEBODY HAS TO ASK FOR IT. This read IsTca8418Ready() without ever
      * having initialised the expansion board, so it was reading a status flag
      * that nothing had set -- MEASURED as `kbd=0` in the boot log of a device
      * with the keyboard physically plugged in.
      *
      * InitKeyboardExpansion() is safe to call with nothing attached: it opens
-     * the XL9555 on I2C port 3 first and gives up there, logging "Keyboard
+     * the accessory's XL9555 first and gives up there, logging "Keyboard
      * expansion not connected". Its return value is NOT the question, because
      * it ANDs in the CC1101, nRF24 and ST25R3916 that happen to share the
      * accessory -- a sub-radio that will not start is not a keyboard that is
@@ -255,7 +272,7 @@ extern "C" esp_err_t board_init(void)
          * is always no -- which is exactly what the first boot on real hardware
          * printed, and what Settings would have shown as a red fault row on a
          * perfectly healthy device. */
-        {"backlight", &Driver::IsPt4103Ready,            true},
+        {"backlight", &Driver::IsScreenBacklightReady,   true},
         {"gauge",     &Driver::IsBq27220Ready,           false},
         {"expander",  &Driver::IsXl9535Ready,           false},
         {"regulator", &Driver::IsSgm38121Ready,         false},
@@ -263,30 +280,36 @@ extern "C" esp_err_t board_init(void)
         {"haptics",   &Driver::IsAw86224Ready,          false},
         {"codec",     &Driver::IsEs8311Ready,           false},
         {"GNSS",      &Driver::IsL76kReady,             false},
-        {"IMU",       &Driver::IsIcm20948Ready,         false},
+        /* ICM-20948, or QMI8658 + QMC6309 -- the driver detects which since
+         * 96bf067 and answers for whichever it found. */
+        {"IMU",       &Driver::IsImuReady,              false},
         {"radio",     &Driver::IsRadioReady,            false},
 #elif BOARD_IS_V2
         /* V2, WHICH IS NEITHER OF THE OTHER TWO.
          *
          * It shares the AIR's power and audio -- AXP517, ES8389, SY7200A -- and
-         * V1's GNSS, and has a radio neither of them has (an LR2021 where V1
-         * carries an SX1262 and the AIR an LR1121).
+         * V1's GNSS, panel choice and keyboard expansion, and has a radio
+         * neither of them has (an LR2021 where V1 carries an SX1262 and the AIR
+         * an LR1121). Its motion sensing is the AIR's BHI260AP with a QMC6309
+         * magnetometer beside it (driver 8ce6b4d).
          *
          * NOT LISTED, because the board does not have them: no fuel gauge (the
-         * AXP517 is charger and gauge in one and answers under "PMU"), no RTC
-         * (V2 uses the ESP32-P4's internal one -- LILYGO's own rtc example
-         * splits exactly on this macro), no IMU, no magnetometer, no NFC.
+         * AXP517 is charger and gauge in one and answers under "PMU") and no
+         * RTC (V2 uses the ESP32-P4's internal one -- LILYGO's own rtc example
+         * splits exactly on this macro).
          *
          * NOT VERIFIED ON HARDWARE. There is no V2 board here; this is what the
          * driver's API says the parts are. */
-        {"touch",     &Driver::IsHi8561TouchReady,      false},
-        {"backlight", &Driver::IsSy7200aReady,          false},
+        {"touch",     &Driver::IsTouchReady,            false},
+        {"backlight", &Driver::IsScreenBacklightReady,  true},
         {"PMU",       &Driver::IsAxp517Ready,           false},
         {"expander",  &Driver::IsXl9535Ready,           false},
         {"regulator", &Driver::IsSgm38121Ready,         false},
         {"haptics",   &Driver::IsAw86224Ready,          false},
         {"codec",     &Driver::IsEs8389Ready,           false},
         {"GNSS",      &Driver::IsL76kReady,             false},
+        {"IMU",       &Driver::IsBhi260apReady,         false},
+        {"compass",   &Driver::IsQmc6309Ready,          false},
         {"radio",     &Driver::IsLr2021Ready,           false},
 #else
         /* A DIFFERENT BOARD, NOT A SUBSET OF THIS ONE. Almost nothing here is
@@ -306,8 +329,8 @@ extern "C" esp_err_t board_init(void)
          * NOT VERIFIED ON HARDWARE. There is no AIR board here; this is what
          * the driver's own API says the parts are. The first boot on a real one
          * is what turns this from plausible into known. */
-        {"touch",     &Driver::IsHi8561TouchReady,      false},
-        {"backlight", &Driver::IsSy7200aReady,          false},
+        {"touch",     &Driver::IsTouchReady,            false},
+        {"backlight", &Driver::IsScreenBacklightReady,  false},
         {"PMU",       &Driver::IsAxp517Ready,           false},
         {"expander",  &Driver::IsXl9535Ready,           false},
         {"regulator", &Driver::IsSgm38121Ready,         false},
@@ -359,7 +382,7 @@ extern "C" esp_err_t board_set_brightness(uint8_t percent)
     if (percent > 100) percent = 100;
     auto &d = Driver::GetInstance();
 
-#if BOARD_IS_BASE
+#if BOARD_HAS_PANEL_CHOICE
     if (d.screen_type() !=
         lilygo_device_driver::t_display_p4::device::ScreenType::kHi8561) {
         /* AMOLED: the panel IS the light source, so the DCS brightness command
@@ -739,13 +762,13 @@ extern "C" bool board_battery_read(board_battery_t *out)
 
 /* --- the keyboard accessory ---------------------------------------------- */
 
-#if BOARD_IS_BASE
+#if BOARD_HAS_KBD_EXPANSION
 namespace kbd_gpio = lilygo_device_driver::t_display_p4::keyboard_expansion::gpio;
 #endif
 
 extern "C" bool board_keyboard_attached(void)
 {
-#if BOARD_IS_BASE
+#if BOARD_HAS_KBD_EXPANSION
     /* THE PIN IS ALREADY CONFIGURED FOR THIS. InitKeyboardExpansion() sets the
      * interrupt line to input-with-pulldown precisely so that its external
      * pull-up -- which lives on the accessory -- is the only thing that can
@@ -764,7 +787,7 @@ extern "C" bool board_keyboard_attached(void)
 
 extern "C" bool board_keyboard_probe(void)
 {
-#if BOARD_IS_BASE
+#if BOARD_HAS_KBD_EXPANSION
     auto &d = Driver::GetInstance();
     if (d.IsTca8418Ready()) return true;
     if (!board_keyboard_attached()) return false;
@@ -781,7 +804,7 @@ extern "C" bool board_keyboard_probe(void)
 
 extern "C" bool board_keyboard_present(void)
 {
-#if BOARD_IS_BASE
+#if BOARD_HAS_KBD_EXPANSION
     /* The cached ready flag, NOT the interrupt GPIO: IsTca8418Ready() is set
      * when the matrix answers and cleared only when the chip is torn down, so a
      * key event pulling INT low does not make it flip. board_keyboard_attached()
@@ -795,17 +818,21 @@ extern "C" bool board_keyboard_present(void)
 
 extern "C" esp_err_t board_set_keyboard_backlight(uint8_t percent)
 {
-#if BOARD_IS_BASE
+#if BOARD_HAS_KBD_EXPANSION
     auto &d = Driver::GetInstance();
-    if (!d.IsSy7200aReady() || d.chip().sy7200a == nullptr) return ESP_ERR_INVALID_STATE;
+    /* The accessory's own SY7200A, `keyboard_sy7200a` since driver f13a77d.
+     * On V2 `sy7200a` is the SCREEN's backlight -- the old name would compile
+     * there and dim the wrong light. */
+    if (!d.IsKeyboardBacklightReady() || d.chip().keyboard_sy7200a == nullptr)
+        return ESP_ERR_INVALID_STATE;
     if (percent > 100) percent = 100;
 
     /* ZERO IS THE OUTPUT OFF, not a duty of zero. The accessory's driver is a
      * charge pump on an enable pin: parking the pin low is what actually stops
      * it drawing, and a 0 % duty is a pin that is still being toggled. */
     const bool ok = percent == 0
-        ? d.chip().sy7200a->DisableOutput(cpp_bus_driver::Pwm::IdleLevel::kLow)
-        : d.chip().sy7200a->SetDuty({.value = percent, .scale = 100});
+        ? d.chip().keyboard_sy7200a->DisableOutput(cpp_bus_driver::Pwm::IdleLevel::kLow)
+        : d.chip().keyboard_sy7200a->SetDuty({.value = percent, .scale = 100});
     if (!ok) return ESP_FAIL;
     s_kbd_backlight = percent;
     return ESP_OK;
@@ -817,8 +844,8 @@ extern "C" esp_err_t board_set_keyboard_backlight(uint8_t percent)
 
 extern "C" int board_keyboard_backlight(void)
 {
-#if BOARD_IS_BASE
-    return Driver::GetInstance().IsSy7200aReady() ? s_kbd_backlight : -1;
+#if BOARD_HAS_KBD_EXPANSION
+    return Driver::GetInstance().IsKeyboardBacklightReady() ? s_kbd_backlight : -1;
 #else
     return -1;
 #endif
@@ -826,7 +853,7 @@ extern "C" int board_keyboard_backlight(void)
 
 extern "C" bool board_set_keyboard_led(int index, bool on)
 {
-#if BOARD_IS_BASE
+#if BOARD_HAS_KBD_EXPANSION
     using Led = Driver::KeyboardExpansionLed;
     static const Led MAP[3] = { Led::kLed1, Led::kLed2, Led::kLed3 };
     if (index < 0 || index > 2) return false;
@@ -837,7 +864,7 @@ extern "C" bool board_set_keyboard_led(int index, bool on)
 #endif
 }
 
-#if BOARD_IS_BASE
+#if BOARD_HAS_KBD_EXPANSION
 namespace kbd_dev = lilygo_device_driver::t_display_p4::keyboard_expansion::device;
 
 /* Modifier state, which is the whole reason this is not a lookup table.
@@ -885,7 +912,7 @@ static board_key_t key_of(kbd_dev::tca8418::KeyCode k)
 
 extern "C" bool board_read_key(board_key_event_t *out)
 {
-#if BOARD_IS_BASE
+#if BOARD_HAS_KBD_EXPANSION
     if (out == nullptr) return false;
     auto &d = Driver::GetInstance();
     if (!d.IsTca8418Ready() || d.chip().tca8418 == nullptr) return false;
@@ -941,7 +968,7 @@ extern "C" int board_battery_percent(void)
 
 /* ---- Display / input primitives (base board: HI8561 or RM69A10 panel) ---- */
 
-#if BOARD_IS_BASE
+#if BOARD_HAS_PANEL_CHOICE
 static inline bool panel_is_hi8561(Driver &d)
 {
     return d.screen_type() ==
@@ -1043,12 +1070,12 @@ extern "C" int board_screen_bpp(void)
 extern "C" bool board_screen_ready(void)
 {
     auto &d = Driver::GetInstance();
-#if BOARD_IS_BASE
+#if BOARD_HAS_PANEL_CHOICE
     if (!panel_is_hi8561(d)) {
-        return d.status().rm69a10.init_flag && d.chip().rm69a10 != nullptr;
+        return d.chip_status().rm69a10.init_flag && d.chip().rm69a10 != nullptr;
     }
 #endif
-    return d.status().hi8561.init_flag && d.chip().hi8561 != nullptr;
+    return d.chip_status().hi8561.init_flag && d.chip().hi8561 != nullptr;
 }
 
 extern "C" bool board_screen_flush(int x1, int y1, int x2, int y2, const void *px)
@@ -1067,7 +1094,7 @@ extern "C" bool board_screen_flush(int x1, int y1, int x2, int y2, const void *p
                  x1, y1, x2, y2, s_info.screen_w, s_info.screen_h);
         return false;
     }
-#if BOARD_IS_BASE
+#if BOARD_HAS_PANEL_CHOICE
     if (!panel_is_hi8561(d)) {
         return d.chip().rm69a10 &&
                d.chip().rm69a10->SendColorStreamCoordinate(x1, y1, x2, y2, px);
@@ -1080,7 +1107,7 @@ extern "C" bool board_screen_flush(int x1, int y1, int x2, int y2, const void *p
 extern "C" void board_backlight_on(void)
 {
     auto &d = Driver::GetInstance();
-#if BOARD_IS_BASE
+#if BOARD_HAS_PANEL_CHOICE
     if (!panel_is_hi8561(d)) {
         if (d.chip().rm69a10) {
             for (int b = 0; b < 255; b += 5) {
@@ -1108,7 +1135,7 @@ extern "C" void board_backlight_on(void)
 extern "C" bool board_touch_read(int *x, int *y)
 {
     auto &d = Driver::GetInstance();
-#if BOARD_IS_BASE
+#if BOARD_HAS_PANEL_CHOICE
     if (!panel_is_hi8561(d)) {
         return read_touch_point(d.chip().gt9895.get(), x, y);
     }
@@ -1128,10 +1155,97 @@ extern "C" void board_screen_off(bool off)
     Driver::GetInstance().SetScreenSleep(off);
 }
 
+/* ---- motion: which IMU is fitted ------------------------------------------
+ *
+ * THREE ANSWERS NOW, and the driver knows which. V1 carries either an
+ * ICM-20948 or -- on later builds -- a QMI8658 accelerometer beside a QMC6309
+ * magnetometer; driver 96bf067 probes for both and says which it found in
+ * imu_type(). V2 carries the AIR's BHI260AP with the same QMC6309 beside it.
+ *
+ * The contract every caller relies on is unchanged: acceleration in g,
+ * magnetic field in uT, the sensor's own axes. WHICH axes those are is a
+ * property of the part and of how it sits on the board, and the only frame
+ * ever measured is the ICM-20948's on V1 (see board_read_mag). The other two
+ * are passed through untouched and are NOT verified: a heading on them may be
+ * mirrored until somebody holds one beside a phone. */
+
+#if BOARD_HAS_KBD_EXPANSION   /* i.e. a T-Display-P4, V1 or V2: both have one */
+/* The QMC6309's last good sample. It samples slower than we poll and answers
+ * "not ready" in between; repeating the last sample is what the ICM path does
+ * too (see below), and blinking the compass off between samples is worse. */
+static float s_qmc_last[3];
+static bool s_qmc_have;
+
+static bool qmc6309_read(SensorQMC6309 *qmc, float *x, float *y, float *z)
+{
+    if (qmc == nullptr) return false;
+    MagnetometerData m;
+    if (qmc->readData(m)) {
+        if (m.overflow) return false;       /* saturated: the sample is invalid */
+        /* SensorLib speaks Gauss; the board API speaks uT. 1 G = 100 uT. */
+        s_qmc_last[0] = m.magnetic_field.x * 100.0f;
+        s_qmc_last[1] = m.magnetic_field.y * 100.0f;
+        s_qmc_last[2] = m.magnetic_field.z * 100.0f;
+        s_qmc_have = true;
+    }
+    if (!s_qmc_have) return false;
+    *x = s_qmc_last[0];
+    *y = s_qmc_last[1];
+    *z = s_qmc_last[2];
+    return true;
+}
+#endif
+
+#if BOARD_IS_BASE
+using ImuType = lilygo_device_driver::t_display_p4::device::ImuType;
+#endif
+
+#if BOARD_IS_V2
+/* THE BHI260AP IS NOT A REGISTER READ. It runs its own firmware (the driver
+ * uploads it at init) and reports through a FIFO of virtual sensors, so an
+ * accelerometer reading is: subscribe once, then drain the FIFO and keep the
+ * newest sample the callback saw. The same shape as LILYGO's own V2 HAL
+ * (lilygobox-espidf 4c28db0, v2/imu.cpp), whose scale this uses: the
+ * passthrough accelerometer reports at +-8 g, 4096 LSB/g. */
+static constexpr float kBhiAccelScale = 1.0f / 4096.0f;
+static float s_bhi_acc[3];
+static bool s_bhi_have;
+static bool s_bhi_configured;
+
+static void bhi_parse_acc(const struct bhy2_fifo_parse_data_info *info, void *)
+{
+    if (info == nullptr || info->data_ptr == nullptr || info->data_size < 6) return;
+    struct bhy2_data_xyz v = {};
+    bhy2_parse_xyz(info->data_ptr, &v);
+    s_bhi_acc[0] = v.x * kBhiAccelScale;
+    s_bhi_acc[1] = v.y * kBhiAccelScale;
+    s_bhi_acc[2] = v.z * kBhiAccelScale;
+    s_bhi_have = true;
+}
+
+static bool bhi_configure(Driver &d)
+{
+    auto *bhi = d.chip().bhi260ap.get();
+    if (bhi == nullptr || !d.IsBhi260apReady()) return false;
+    if (s_bhi_configured) return true;
+    if (!bhi->RegisterFifoCallback(BHY2_SENSOR_ID_ACC_PASS, bhi_parse_acc) ||
+        !bhi->ProcessFifo() || !bhi->UpdateVirtualSensorList() ||
+        !bhi->ConfigureSensor(BHY2_SENSOR_ID_ACC_PASS, 100.0f, 0)) {
+        return false;
+    }
+    s_bhi_configured = true;
+    return true;
+}
+#endif
+
 extern "C" bool board_read_mag(float *x, float *y, float *z)
 {
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
+    if (!d.IsImuReady()) return false;
+    if (d.imu_type() == ImuType::kQmi8658Qmc6309) {
+        return qmc6309_read(d.chip().qmc6309.get(), x, y, z);
+    }
     if (!d.chip().icm20948) return false;
     /* The 2.2.0 API replaced getMagValues(), which returned void and could not
      * tell a live reading from a dead bus. This one reports both, so a failed
@@ -1175,6 +1289,10 @@ extern "C" bool board_read_mag(float *x, float *y, float *z)
     *y = mag.y;
     *z = mag.z;
     return true;
+#elif BOARD_IS_V2
+    auto &d = Driver::GetInstance();
+    if (!d.IsQmc6309Ready()) return false;
+    return qmc6309_read(d.chip().qmc6309.get(), x, y, z);
 #else
     (void)x; (void)y; (void)z;  /* AIR: QMC6310N/BHI260AP — TODO(phase8) */
     return false;
@@ -1185,6 +1303,12 @@ extern "C" bool board_read_accel(float *x, float *y, float *z)
 {
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
+    if (!d.IsImuReady()) return false;
+    if (d.imu_type() == ImuType::kQmi8658Qmc6309) {
+        /* +-2 g, set by the driver's InitQmi8658(); SensorLib scales to g. */
+        auto *qmi = d.chip().qmi8658.get();
+        return qmi != nullptr && qmi->getAccelerometer(*x, *y, *z);
+    }
     if (!d.chip().icm20948) return false;
     /* Same shape as board_read_mag: the 2.2.0 call reports bus failure where
      * getGValues() could not. Auto-rotate reads this, and a stuck (0,0,0) reads
@@ -1194,6 +1318,14 @@ extern "C" bool board_read_accel(float *x, float *y, float *z)
     *x = g.x;
     *y = g.y;
     *z = g.z;
+    return true;
+#elif BOARD_IS_V2
+    auto &d = Driver::GetInstance();
+    if (!bhi_configure(d)) return false;
+    if (!d.chip().bhi260ap->ProcessFifo() || !s_bhi_have) return false;
+    *x = s_bhi_acc[0];
+    *y = s_bhi_acc[1];
+    *z = s_bhi_acc[2];
     return true;
 #else
     (void)x; (void)y; (void)z;  /* AIR: BHI260AP — TODO(phase8) */
@@ -2761,9 +2893,9 @@ extern "C" bool board_jpeg_decode_rgb565(const void *jpeg, size_t len,
 
 extern "C" bool board_haptic_available(void)
 {
-#if BOARD_IS_BASE
+#if BOARD_HAS_AW86224
     auto &d = Driver::GetInstance();
-    return d.chip().aw86224 != nullptr && d.status().aw86224.init_flag;
+    return d.chip().aw86224 != nullptr && d.IsAw86224Ready();
 #else
     return false;
 #endif
@@ -2771,7 +2903,7 @@ extern "C" bool board_haptic_available(void)
 
 extern "C" bool board_haptic_play(board_haptic_t effect, uint8_t gain)
 {
-#if BOARD_IS_BASE
+#if BOARD_HAS_AW86224
     if (!board_haptic_available()) return false;
     auto &d = Driver::GetInstance();
 
@@ -2889,12 +3021,15 @@ extern "C" board_lora_kind_t board_lora_start(void)
     if (s_lora_kind != BOARD_LORA_NONE) return s_lora_kind;
 
     auto &d = Driver::GetInstance();
-    /* ASK, DO NOT ASSUME. The driver refuses to bring up one radio while the
-     * other is ready, so which of these succeeds is the answer to "what is
-     * actually fitted" -- a question the schematic leaves open. */
-    if (d.InitSx1262() && d.IsSx1262Ready()) {
+    /* ASK, DO NOT ASSUME. InitRadio() probes the SX1262 first and the LR2021
+     * second on the same pins, and radio_type() is its answer to "what is
+     * actually fitted" -- a question the schematic leaves open. (The per-chip
+     * InitSx1262() this used to call went private in driver f13a77d.) */
+    using RadioType = lilygo_device_driver::t_display_p4::device::RadioType;
+    d.InitRadio();
+    if (d.IsRadioReady() && d.radio_type() == RadioType::kSx1262) {
         s_lora_kind = BOARD_LORA_SX1262;
-    } else if (d.IsLr2021Ready()) {
+    } else if (d.IsRadioReady() && d.radio_type() == RadioType::kLr2021) {
         /* Reported rather than hidden. Nothing here drives an LR2021 yet, and a
          * screen saying "no radio" on a board that has one would send somebody
          * looking for a hardware fault that is not there. */
@@ -3110,7 +3245,24 @@ extern "C" uint32_t board_lora_airtime_ms(const board_lora_cfg_t *cfg, size_t le
 extern "C" bool board_imu_sleep(bool sleep)
 {
 #if BOARD_IS_BASE
-    return Driver::GetInstance().SetIcm20948Sleep(sleep);
+    /* Whichever part the driver found; for the QMI8658 + QMC6309 pair it
+     * sleeps both and rolls back a half-wake. */
+    return Driver::GetInstance().SetImuSleep(sleep);
+#elif BOARD_IS_V2
+    auto &d = Driver::GetInstance();
+    bool ok = true;
+    if (sleep) {
+        /* Unsubscribe before suspending, the way LILYGO's V2 HAL does, so the
+         * FIFO does not wake to a backlog of stale samples. */
+        if (s_bhi_configured && d.chip().bhi260ap) {
+            ok &= d.chip().bhi260ap->ConfigureSensor(BHY2_SENSOR_ID_ACC_PASS, 0.0f, 0);
+        }
+        s_bhi_configured = false;
+        s_bhi_have = false;
+    }
+    ok &= d.SetBhi260apSleep(sleep);
+    ok &= d.SetQmc6309Sleep(sleep);
+    return ok;
 #else
     (void)sleep;
     return false;

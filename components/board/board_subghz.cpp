@@ -24,18 +24,17 @@
 #include "board.h"
 #include "sdkconfig.h"
 
-/* The accessory, and therefore the radio, exists on the V1 base board only.
- * Derived from the same CONFIGs as board_nfc.cpp, and for the same reason: a
- * plain device test would try to compile against a driver member V2 does not
- * have. */
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
-    !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
-#define BOARD_IS_BASE 1
+/* The accessory, and therefore the radio, rides the keyboard expansion, which
+ * both T-Display-P4 revisions take since driver f13a77d (V2 on its own pins).
+ * The AIR has no such connector. Derived from the same CONFIG as
+ * board_nfc.cpp: BOARD_HAS_EXPANSION is file-local, like board.cpp's macros. */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
+#define BOARD_HAS_EXPANSION 1
 #else
-#define BOARD_IS_BASE 0
+#define BOARD_HAS_EXPANSION 0
 #endif
 
-#if BOARD_IS_BASE
+#if BOARD_HAS_EXPANSION
 
 #include <stdio.h>
 #include <string.h>
@@ -60,9 +59,15 @@ static const char *TAG = "board_subghz";
 /* The GDO0 the RMT capture attaches to. flipper_subghz carries the same number
  * (it has no business including a C++ driver header); this assert is what keeps
  * the two from drifting apart silently. */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+static_assert(
+    lilygo_device_driver::t_display_p4::keyboard_expansion::gpio::t_mix_rf::cc1101::kGdo0 == 30,
+    "GDO0 moved: update SUBGHZ_GDO0_GPIO in components/flipper_subghz/flipper_subghz_rx.c");
+#else
 static_assert(
     lilygo_device_driver::t_display_p4::keyboard_expansion::gpio::t_mix_rf::cc1101::kGdo0 == 25,
     "GDO0 moved: update SUBGHZ_GDO0_GPIO in components/flipper_subghz/flipper_subghz_rx.c");
+#endif
 
 /* How many decoded signals are kept for the app to collect. The app drains this
  * on its own timer; a ring rather than a queue so a burst of repeats from a
@@ -133,13 +138,14 @@ static Driver::Cc1101RfSwitch switch_for(uint32_t hz)
     return Driver::Cc1101RfSwitch::k868_915Mhz;
 }
 
-/* THE ANTENNA SWITCH IS ON A BIT-BANGED I2C BUS, and that bus is shared with
- * the keyboard's expander. A transaction interrupted by a higher-priority task
- * comes back as a read failure -- seen in the wild during a sweep, logged by
- * the driver as "SetCc1101RfSwitch failed". The cost of losing one is silent
- * and real: the chip tunes to a frequency the antenna is filtering out, so a
- * channel reads as empty when it is not. Retry rather than warn: it is a
- * transient on a shared bus, not a fault. */
+/* THE ANTENNA SWITCH IS ON THE KEYBOARD'S I2C BUS, shared with its expander
+ * and key matrix. Up to driver 2.3.0 that bus was bit-banged, and a transaction
+ * interrupted by a higher-priority task came back as a read failure -- seen in
+ * the wild during a sweep, logged by the driver as "SetCc1101RfSwitch failed".
+ * Driver f13a77d moved it to a hardware I2C port, which should end that; the
+ * retry stays because the cost of losing one is silent and real: the chip
+ * tunes to a frequency the antenna is filtering out, so a channel reads as
+ * empty when it is not. */
 static bool set_antenna(Driver::Cc1101RfSwitch path)
 {
     auto &d = Driver::GetInstance();
@@ -365,7 +371,6 @@ static float s_sweep_floor;
 static void analyser_task(void *arg)
 {
     (void)arg;
-    auto &d = Driver::GetInstance();
     Driver::Cc1101RfSwitch path = switch_for(kSweep[0]);
     set_antenna(path);
 

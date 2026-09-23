@@ -24,7 +24,7 @@ pure arithmetic over `(level, duration)` pairs with no chip in it at all.
 |---|---|
 | Part | TI **CC1101**, on the **T-Mix-RF** module of the keyboard accessory |
 | Bus | SPI port 1, **shared** with nRF24L01, ST25R3916 and LR1121; CS is the header's IO36 |
-| GDO0 | **ESP32-P4 GPIO 25** — a real SoC pin |
+| GDO0 | **ESP32-P4 GPIO 25** (V1; GPIO 30 on V2) — a real SoC pin |
 | GDO2 | **ESP32-P4 GPIO 33** — a real SoC pin |
 | Power | `XL9555.IO0` (`kTMixRfEn`) — the whole module's rail |
 | Antenna path | `XL9555.IO1/IO2`, three ways: **315 / 434 / 868–915 MHz** |

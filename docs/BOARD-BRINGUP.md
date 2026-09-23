@@ -520,8 +520,9 @@ XL9535 — every pin of that expander is accounted for in
 `lilygo_device_driver` 2.3.0 moved it) and none is a key — so it is a plain
 GPIO.
 
-**V2 answers this question for V2 and does not answer it for V1.** The 2.3.0
-driver's `device/t_display_p4/v2/config.h` states the pins outright:
+**V2 answers this question for V2 and does not answer it for V1.** The
+driver's `device/t_display_p4/v2/config.h` states the pins outright, and
+`os_power.c` now uses 11 on a V2 build (unmeasured — no V2 here):
 
 ```cpp
 namespace button {
@@ -551,49 +552,85 @@ a bounce, a press held at boot, and the 49.7-day tick wrap.
 ## 5d. The V2 board, and what is different about it
 
 `lilygo_device_driver` 2.3.0 added a second hardware revision of this board
-under the same device choice. It is not a respin. Against V1:
+under the same device choice. It is not a respin — but it is also **much closer
+to V1 than 2.3.0 made it look**. That release compiled the keyboard expansion,
+the NFC reader and every motion sensor for V1 only, and this section (and the
+code) took that as a statement about the hardware. It was a statement about the
+driver. The next week of commits filled V2 in:
+
+| Driver commit | What it added for V2 |
+|---|---|
+| `8ce6b4d` (09-16) | **BHI260AP + QMC6309** on the second I²C bus, BHI reset on XL9535 IO14 |
+| `f13a77d` (09-17) | **the keyboard expansion**, shared with V1: keyboard, backlight, three LEDs, CC1101, nRF24L01, ST25R3916 — V2 on its own pins |
+| `6dd5c94` / `124e520` | Type-A USB host power held low through init and shutdown |
+| `9d8e0d7` / `06c60ee` / `0193cd0` | AXP517 charging, Type-C sink and a PD/PPS policy (12 V / 2 A in, 512 mA charge), 10 kΩ B3950 NTC protection, and an **external-battery selector** read on GPIO 8 |
+| `96bf067` (09-23) | not V2: **V1 now autodetects its IMU** — ICM-20948, or QMI8658 + QMC6309 |
+
+LILYGO's own application, `lilygobox-espidf`, agrees: its V2 HAL (`4c28db0`,
+`073e41a`, `4eb7249`) enables the keyboard expansion, NFC, CC1101 and nRF24 on
+**both** revisions, reads V2's power key and two volume keys, runs OTG on both
+USB ports, and drives a USB Ethernet adapter.
 
 | | V1.0 | **V2.0** | AIR |
 |---|---|---|---|
 | Co-processor | ESP32-**C6** | ESP32-**C5** | ESP32-C5 |
-| Charger / gauge | LGS4056HDA + BQ27220 | **AXP517** (both in one) | AXP517 |
+| Charger / gauge | LGS4056HDA + BQ27220 | **AXP517** (both in one), PD sink, NTC | AXP517 |
 | Audio codec | ES8311 | **ES8389** + NS4150 amp | ES8389 |
-| Radio | SX1262 (or LR2021) | **LR2021**, fitted | LR1121 |
-| NFC reader | ST25R3916 | **none** | ST25R3916 |
-| Keyboard expansion | TCA8418 / XL9555 / CC1101 / nRF24L01 | **none** | none |
+| Radio | SX1262 (or LR2021), autodetected | **LR2021**, fitted | LR1121 |
+| Panel | HI8561 TFT or RM69A10 AMOLED, detected | **same two, detected** | HI8561 |
+| Keyboard expansion | TCA8418 / XL9555 / CC1101 / nRF24L01 / ST25R3916 | **the same accessory** — I²C 45/46, INT 47, backlight 48 | none |
+| NFC reader | ST25R3916 (on the accessory) | **ST25R3916 (on the accessory)** — CS 28, IRQ 27 | ST25R3916 onboard |
+| CC1101 | CS 36, GDO0 25, GDO2 33 | **CS 31, GDO0 30, GDO2 29** | — |
+| nRF24L01 | CS 54, CE 53, IRQ 32 | **CS 34, CE 33, IRQ 32** | — |
 | RTC | PCF8563 | **none** — the P4's internal one | internal |
-| IMU / magnetometer | ICM-20948 | **none** | BHI260AP + QMC6310N |
-| Ethernet | IP101 PHY | **none** | none |
+| IMU / magnetometer | ICM-20948, **or** QMI8658 + QMC6309 | **BHI260AP + QMC6309** | BHI260AP + QMC6310N |
+| Ethernet | IP101 PHY | none onboard; USB adapter (RTL8152B) through the Type-A host port | none |
+| USB host power | — | **XL9535 IO10** + AXP517 boost | no-op |
 | GNSS | L76K (22/23) | **L76K** (37/38, PPS on 36) | behind another part |
 | Backlight | PT4103, ≤ 1 kHz PWM | **SY7200A**, 20 kHz PWM | SY7200A |
-| Battery | 1000 mAh | 1000 mAh | — |
-| Power button | not on the expander, GPIO unknown | **GPIO 11** (`kKey` = 26) | yes |
+| Battery | 1000 mAh | 1000 mAh; switch between onboard and external pack, read on GPIO 8 | — |
+| Keys | BOOT (35); power key GPIO unknown | **power 11**, BOOT 35 = volume up, KEY 26 = volume down | yes |
+| Front LED | — | XL9535 IO12 | — |
 | 3V3 enable | on the XL9535 (IO0) | **GPIO 12** | — |
-| I²C port 1 | SDA 7 / SCL 8 | **SDA 9 / SCL 10** | — |
+| I²C port 1 | SDA 7 / SCL 8 (LP I²C since `f13a77d`) | **SDA 9 / SCL 10** (LP I²C) | — |
 
-Two consequences that are not obvious from the table:
+Consequences that are not obvious from the table:
 
 **The reset polarity is inverted.** V2's `xl9535` block says
-`kResetAsserted = 1` where V1 says `0`, with the comment that screen, touch and
-LR2021 resets go through an NMOS inverter. Same for the SD power enable, which
-is active-high on V2 and active-low on V1. Anything that writes those pins
-directly rather than through the driver is wrong on one of the two boards.
+`kResetAsserted = 1` where V1 says `0`, with the comment that screen, touch,
+BHI260AP and LR2021 resets go through an NMOS inverter. Same for the SD power
+enable, which is active-high on V2 and active-low on V1. Anything that writes
+those pins directly rather than through the driver is wrong on one of the two
+boards.
 
-**USB host power is V2's alone, and it moved.** Driver commit `00e4138`
-(2026-09-15) deleted `SetUsbHostPowerEnabled()` from V1 entirely, made the AIR's
-a no-op that returns true, and on V2 moved the pin from XL9535 IO13
-(`kUsbPhyPowerEn`) to IO10 (`kUsbHostPowerEn`), adding `InitUsbHostPower()`.
-Nothing in Aether calls it today. Whatever does will have to ask per board —
-and on the AIR must not read the `true` as "the rail came up", because there is
-no longer a rail behind it.
+**The accessory's pins are not V1's.** Three of them are bare numbers in C
+files that cannot include the C++ driver header — the CC1101's GDO0
+(`flipper_subghz_rx.c`), the NFC IRQ (`flipper_hal_nfc_irq.c`) — and they now
+switch on the version, with a `static_assert` in `board_subghz.cpp` /
+`board_nfc.cpp` that fails the build if the driver moves them again.
+
+**The accessory's I²C is a hardware port now, on both boards.** Up to 2.3.0 it
+was bit-banged, which is why a `SetCc1101RfSwitch` could fail under contention
+during an analyser sweep. `f13a77d` moved the onboard buses to LP I²C and the
+keyboard to a hardware port. Measured on a V1 on 2026-09-23: the accessory
+comes up whole on the new bus (XL9555, TCA8418, backlight, CC1101, nRF24,
+ST25R3916 all `success`).
+
+**USB host power is V2's alone.** `SetUsbHostPowerEnabled()` exists only on V2
+(IO10, plus the AXP517's boost); the AIR's is a no-op that returns true. Nothing
+in Aether calls it today. LILYGO's `4eb7249` shows what calling it involves: the
+Type-A port and Type-C OTG share the boost and have to be coordinated with the
+charger.
+
+**What Aether wires on V2 now**, as of the driver bump to `96bf067`: the
+keyboard expansion (keyboard, backlight, LEDs, NFC, sub-GHz, 2.4 GHz scan), the
+AMOLED/TFT choice, haptics, the BHI260AP accelerometer and QMC6309 compass, and
+the power key on GPIO 11. **Not wired**: AXP517 battery and charging, ES8389
+audio (both the AIR's holes too), the volume keys, OTG and USB Ethernet.
 
 **There is no V2 board here.** Everything in this section is read off the
-driver's own `config.h` and confirmed against LILYGO's
-[example repository](https://github.com/Xinyuan-LilyGO/lilygo_device_driver_example),
-whose `battery_management`, `microphone_speaker_loopback`, `rtc`, `lora_tx_rx`
-and `coprocessor_download_mode` examples split on exactly the same
-`CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2` macro this repository now uses.
-Nothing here has been measured.
+driver's own `config.h` and LILYGO's two repositories. The V1 half was
+measured; nothing on V2 has been.
 
 One convergence worth noting rather than acting on: example commit `75c104a`
 (2026-09-15) changed those examples to "continue after board initialization

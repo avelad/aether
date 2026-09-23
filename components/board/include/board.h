@@ -29,7 +29,7 @@ extern "C" {
 typedef enum {
     BOARD_TARGET_T_DISPLAY_P4 = 0,      /* V1.0 — C6, BQ27220, ES8311, NFC, keyboard */
     BOARD_TARGET_T_DISPLAY_P4_AIR = 1,
-    BOARD_TARGET_T_DISPLAY_P4_V2 = 2,   /* V2.0 — C5, AXP517, ES8389, LR2021, no NFC  */
+    BOARD_TARGET_T_DISPLAY_P4_V2 = 2,   /* V2.0 — C5, AXP517, ES8389, LR2021, keyboard */
 } board_target_t;
 
 typedef enum {

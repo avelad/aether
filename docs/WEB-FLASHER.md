@@ -136,13 +136,10 @@ offers no way to move it: the component manager is invoked with
 `--project_dir=${project_dir}` and only the lock file's path is configurable.
 
 The three P4 targets do not want the same components. `espressif/esp_codec_dev`
-and `lewisxhe/sensorlib` are pulled in for V2 and the AIR and not for V1, so a
-run that builds V1 first prints, truthfully:
-
-```
-NOTICE: Deleting 2 unused components
-NOTICE:  espressif__esp_codec_dev
-```
+is pulled in for V2 and the AIR and not for V1, so a run that builds V1 first
+prints, truthfully, that it is deleting it. (`lewisxhe/sensorlib` used to be in
+the same position; since driver `96bf067` V1 needs it too, for the QMI8658 /
+QMC6309 IMU variant.)
 
 and the V2 build that follows fetches them back. Normally that is fine — the
 re-fetch is served from the component manager's local cache, and both the V2 and
