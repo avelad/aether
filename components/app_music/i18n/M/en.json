@@ -1,7 +1,4 @@
 {
-  "M_ENDLOOP": "At the end it starts again",
-  "M_ENDONE": "This track repeats",
-  "M_ENDSTOP": "At the end it stops",
   "M_NAME": "Music",
   "M_NOSD": "microSD not mounted",
   "M_NOTRACKS": "No audio files",

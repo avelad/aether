@@ -1100,14 +1100,6 @@ static void queue_view(lv_obj_t *root)
     s_qlist = os_list_create(root);
     os_list_set(s_qlist, left, queue_build_row, NULL);
     pl_unlock();
-
-    /* What happens when the queue runs out, in the same words the repeat
-     * button is saying with a colour. */
-    lv_obj_t *end = lv_label_create(root);
-    lv_label_set_text(end, s_repeat == REP_ONE ? T(M_ENDONE)
-                         : s_repeat == REP_ALL ? T(M_ENDLOOP) : T(M_ENDSTOP));
-    lv_obj_set_style_text_color(end, lv_color_hex(0x484f58), LV_PART_MAIN);
-    lv_obj_set_style_pad_top(end, 12, LV_PART_MAIN);
 }
 
 static void queue_destroy(void) { s_qlist = NULL; }
