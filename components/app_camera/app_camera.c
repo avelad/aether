@@ -507,7 +507,7 @@ static void on_create(lv_obj_t *root)
      * Rotation is held for as long as the app is open and the preference is
      * left alone -- os_ui_set_rotation_mode() writes to NVS, which is right
      * for a setting and wrong for this. */
-    os_ui_rotation_override(270);
+    os_ui_rotation_override(90);
 
     /* (superseded) PORTRAIT, BECAUSE THE CAMERA IS -- and it is not the same thing as the
      * sensor's buffer being 1280x720.
