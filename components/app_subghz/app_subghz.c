@@ -189,6 +189,19 @@ static size_t s_focus_pulse_count;
 
 static void build_body(void);
 static void build_analyse(lv_obj_t *left, lv_obj_t *right);
+static void seg_paint(void);
+
+/* THE MODE, THE SEGMENT BAR AND THE BODY MUST AGREE, so one function moves all
+ * three. They drifted apart once already: on_create painted the bar before it
+ * reset the mode, so reopening the app highlighted the segment you left from
+ * while showing the contents of Escuchar. Setting the mode anywhere else is
+ * how that comes back. */
+static void set_mode(subghz_mode_t m)
+{
+    s_mode = m;
+    seg_paint();
+    build_body();
+}
 
 /* THE SCREEN MUST NOT TIME OUT WHILE THE RADIO IS THE POINT.
  *
@@ -201,6 +214,17 @@ static void build_analyse(lv_obj_t *left, lv_obj_t *right);
  * Holds nest, so this is kept level-triggered: compute what it should be, and
  * only act on a change. Same idiom as app_nfc. */
 static bool s_wake_held;
+
+/* Closing the app gives the screen back whatever segment it was on. Kept
+ * separate from wake_sync() because the alternative -- pretending the mode
+ * changed so the level test comes out false -- is what left the segment bar
+ * showing Guardados on the next open. */
+static void wake_release(void)
+{
+    if (!s_wake_held) return;
+    s_wake_held = false;
+    os_power_wake_unlock();
+}
 
 static void wake_sync(void)
 {
@@ -946,8 +970,7 @@ static void record_save(lv_event_t *e)
     snprintf(name, sizeof(name), "RAW-%lu", (unsigned long)(lv_tick_get() / 1000u));
     if (store_save(name, &sig, buf, got)) os_haptic_click();
     free(buf);
-    s_mode = MODE_SAVED;
-    build_body();
+    set_mode(MODE_SAVED);
 }
 
 static void record_toggle(lv_event_t *e)
@@ -1328,9 +1351,7 @@ static void analyse_pick(lv_event_t *e)
     s_rssi_swing_db = 0.0f;
     board_subghz_start(s_freq_hz, (uint8_t)s_preset);
     freq_chip_paint();
-    s_mode = MODE_LISTEN;
-    seg_paint();
-    build_body();
+    set_mode(MODE_LISTEN);
 }
 
 /* The colour a reading earns. Three tiers, because two lie. */
@@ -1474,9 +1495,7 @@ static void analyse_stop_clicked(lv_event_t *e)
     os_haptic_click();
     board_subghz_analyse_stop();
     board_subghz_start(s_freq_hz, (uint8_t)s_preset);
-    s_mode = MODE_LISTEN;
-    seg_paint();
-    build_body();
+    set_mode(MODE_LISTEN);
 }
 
 static void build_analyse(lv_obj_t *left, lv_obj_t *right)
@@ -1604,9 +1623,7 @@ static void seg_clicked(lv_event_t *e)
         board_subghz_analyse_stop();
         board_subghz_start(s_freq_hz, (uint8_t)s_preset);
     }
-    s_mode = m;
-    seg_paint();
-    build_body();
+    set_mode(m);
 }
 
 static void tick(lv_timer_t *t)
@@ -1726,6 +1743,11 @@ static void on_create(lv_obj_t *root)
     s_signal_count = 0;
     s_drawn_count = 0;
     s_recording = false;
+    /* BEFORE the segment bar is built, because that bar paints from it. The
+     * app always opens on Escuchar; a static that survived the last close was
+     * what made it open showing Guardados. */
+    s_mode = MODE_LISTEN;
+    s_saved_sel = -1;
 
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
@@ -1784,12 +1806,11 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_pad_column(s_body, 12, LV_PART_MAIN);
     lv_obj_remove_flag(s_body, LV_OBJ_FLAG_SCROLLABLE);
 
-    s_mode = MODE_LISTEN;
     s_rssi_floor = 0.0f;
     s_rssi_peak = -127.0f;
     s_rssi_swing_db = 0.0f;
     board_subghz_start(s_freq_hz, (uint8_t)s_preset);
-    build_body();
+    set_mode(MODE_LISTEN);
 
     /* 200 ms: faster than a person notices, and slower than the worker, which
      * does the actual listening on its own task. */
@@ -1809,8 +1830,7 @@ static void on_destroy(void)
     board_subghz_analyse_stop();
     board_subghz_stop();
     s_recording = false;
-    s_mode = MODE_SAVED; /* nothing that holds the screen */
-    wake_sync();
+    wake_release();
     os_modal_close();
     os_swipe_close_open();
     free(s_focus_pulses);
