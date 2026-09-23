@@ -663,7 +663,15 @@ static void build_home(lv_obj_t *root)
     lv_obj_set_style_border_width(s_pager, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_pager, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_pager, LV_FLEX_FLOW_ROW);
-    lv_obj_remove_flag(s_pager, LV_OBJ_FLAG_CLICKABLE);
+    /* CLICKABLE, so that it can be pressed at all. LVGL looks for the scroll
+     * container by walking UP from the pressed object, and a press is only
+     * ever given to a clickable one. With the pager unclickable, a finger that
+     * landed between tiles -- or anywhere on a last page that holds one app --
+     * was pressed on Home's root, which has no pager above it: nothing
+     * scrolled, and 50 px later the drag became the shell's rightward gesture,
+     * which on Home rebuilds Home on the page it was already on. That was
+     * "I can get to page two but not back": the way back starts in the gap. */
+    lv_obj_add_flag(s_pager, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_scroll_dir(s_pager, LV_DIR_HOR);
     lv_obj_set_scroll_snap_x(s_pager, LV_SCROLL_SNAP_CENTER);
     lv_obj_set_scrollbar_mode(s_pager, LV_SCROLLBAR_MODE_OFF);
