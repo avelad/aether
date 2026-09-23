@@ -961,7 +961,12 @@ static void player_start_pos(int pos)
     s_stop_req = false;
     s_changed = false;
     s_state = PL_PLAYING;
-    xTaskCreatePinnedToCore(play_task, "music", 8192, NULL, 4, &s_task, 1);
+    /* The accessory nRF scanner busy-waits on core 1 at priority 5. An MP3
+     * frame needs sustained CPU time, and its one-tick pauses cannot feed it
+     * fast enough. Decode on core 0 below LVGL (priority 4): the UI preempts
+     * us when it has work, while the PCM ring absorbs the resulting jitter.
+     * Keep musicw on core 1 so I2S writes are independent of drawing. */
+    xTaskCreatePinnedToCore(play_task, "music", 8192, NULL, 3, &s_task, 0);
     publish_np();
 }
 

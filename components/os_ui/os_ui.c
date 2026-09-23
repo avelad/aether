@@ -442,14 +442,12 @@ esp_err_t os_ui_init(void)
      *
      * The P4 is dual-core and nothing was pinned, so the scheduler was free to
      * put the screen and a radio on the same core and did. Priority alone got
-     * the keyboard usable again; giving the UI a core of its own is what stops
-     * the question coming back every time a background service grows.
+     * the keyboard usable again; pinning the UI to core 0 keeps the radio's
+     * busy-wait work on the other core.
      *
-     * CORE 0 DRAWS, CORE 1 DOES EVERYTHING ELSE -- and it is everything, not
-     * just the radio: GNSS, tiles, audio, alarms, the timer, the camera, the
-     * recorder and the music decoder are all pinned to 1 as well. Splitting off
-     * one service would only have moved the contention to whichever one grew
-     * next. */
+     * CORE 0 DRAWS. The music decoder also runs there at lower priority so
+     * busy-waiting accessory radios on core 1 cannot starve audio production.
+     * The I2S writer stays on core 1. */
     if (xTaskCreatePinnedToCore(lvgl_task, "lvgl", OS_UI_TASK_STACK, NULL,
                                 OS_UI_TASK_PRIO, NULL, 0) != pdPASS) {
         return ESP_FAIL;
