@@ -223,10 +223,21 @@ static int run_launcher_test(void)
         launcher_extra[i]=(os_app_t){.id=launcher_extra_ids[i],.name=launcher_extra_name,.icon=LV_SYMBOL_PLUS};
         os_app_register(&launcher_extra[i]);
     }
+    /* IN LANDSCAPE. The registry holds 32 apps (OS_MAX_APPS), and with 96 px
+     * tiles portrait fits 28 on one page, so no number of extras can overflow
+     * it any more. Landscape holds 24 -- and is where the second page really
+     * appears, with the keyboard attached. */
+    os_ui_set_rotation_mode(90); settle(80);
     os_app_reload(); settle(80);
     lv_obj_t *pager=launcher_test_pager();
     step("overflow creates multiple pages",lv_obj_get_child_count(pager)>1);
-    step("overflow labels remain within pages",launcher_test_geometry(0));
+    step("overflow labels remain within pages",launcher_test_geometry(90));
+    if (lv_obj_get_child_count(pager)<2) {
+        /* Everything below walks the second page; without one it would crash. */
+        os_ui_set_rotation_mode(0); settle(80);
+        printf("launcher: %d failed\n",s_story_fail);
+        return 1;
+    }
     lv_obj_scroll_to_view(lv_obj_get_child(pager,0),LV_ANIM_OFF); settle(60);
     lv_area_t scroll_area; lv_obj_get_coords(pager,&scroll_area);
     int sx=scroll_area.x1+lv_area_get_width(&scroll_area)*4/5;
@@ -238,6 +249,22 @@ static int run_launcher_test(void)
     pager=launcher_test_pager();
     step("real horizontal swipe reaches second page",lv_obj_get_scroll_x(pager)>=lv_obj_get_width(pager)/2 &&
          !strcmp(os_app_current(),"launcher"));
+    /* And back again from EMPTY space. The last page is mostly gap, and a
+     * press there used to land on Home's root, outside the pager: nothing
+     * scrolled and the drag became the shell's back gesture instead. */
+    {
+        lv_obj_t *lp=lv_obj_get_child(pager,-1);
+        lv_area_t tail; lv_obj_get_coords(lv_obj_get_child(lp,-1),&tail);
+        int gy=tail.y2+40;
+        if (gy>scroll_area.y2-20) gy=scroll_area.y2-20;
+        os_ui_sim_touch(ex,gy,true); settle(15);
+        for (int i=1;i<=24;++i) { os_ui_sim_touch(ex+(sx-ex)*i/24,gy,true); settle(3); }
+        os_ui_sim_touch(sx,gy,false); settle(300);
+        pager=launcher_test_pager();
+        step("swipe back starting in a page's empty space returns to page one",
+             lv_obj_get_scroll_x(pager)==0 && !strcmp(os_app_current(),"launcher"));
+        lv_obj_scroll_to_view(lv_obj_get_child(pager,1),LV_ANIM_OFF); settle(60);
+    }
     lv_obj_t *last=lv_obj_get_child(pager,-1);
     const char *last_id=lv_obj_get_user_data(lv_obj_get_child(last,0));
     char anchor[64]; snprintf(anchor,sizeof anchor,"%s",last_id);
@@ -247,9 +274,8 @@ static int run_launcher_test(void)
     int current=(lv_obj_get_scroll_x(pager)+lv_obj_get_width(pager)/2)/lv_obj_get_width(pager);
     const char *retained=lv_obj_get_user_data(lv_obj_get_child(lv_obj_get_child(pager,current),0));
     step("gate refresh retains later page anchor",retained && !strcmp(retained,anchor));
-    os_ui_set_rotation_mode(90); settle(80);
-    step("overflow reflows safely to landscape",launcher_test_geometry(90));
     os_ui_set_rotation_mode(0); settle(80);
+    step("overflow reflows safely to portrait",launcher_test_geometry(0));
     map=launcher_test_tile("maps");
     lv_obj_scroll_to_view(lv_obj_get_parent(map),LV_ANIM_OFF); settle(40);
     lv_obj_get_coords(map,&area);
