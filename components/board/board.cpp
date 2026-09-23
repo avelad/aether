@@ -499,18 +499,21 @@ static constexpr int kTerminatedSoc = 95;
 static constexpr int64_t kDisconnectedUs = 5 * 1000 * 1000;
 #endif
 
-extern "C" bool board_battery_read(board_battery_t *out)
+static void bat_defaults(board_battery_t *out)
 {
-    if (out == nullptr) return false;
     *out = board_battery_t{};
     out->percent = out->health = out->cycles = out->minutes_left = -1;
     out->current_ma = out->power_mw = out->voltage_mv = -1;
     out->capacity_mah = out->full_mah = out->design_mah = -1;
+}
 
 #if BOARD_IS_BASE
-    auto &d = Driver::GetInstance();
-    if (!d.chip().bq27220) return false;
-    auto &g = *d.chip().bq27220;
+/* One read of the gauge, which must be initialised. Only the gauge task below
+ * calls it. False when the gauge did not answer. */
+static bool gauge_read(board_battery_t *out)
+{
+    bat_defaults(out);
+    auto &g = *Driver::GetInstance().chip().bq27220;
 
     cpp_bus_driver::Bq27220::BatteryStatus st;
     if (!g.GetBatteryStatus(st)) return false;
@@ -607,8 +610,10 @@ extern "C" bool board_battery_read(board_battery_t *out)
     out->power_mw = pw < 0 ? -pw : pw;
     out->voltage_mv = static_cast<int>(g.GetVoltage());
 
-    /* Celsius from the pack thermistor, in tenths so the screen can show one
-     * decimal without this having to know that it wants to. */
+    /* Celsius in tenths, so the screen can show one decimal without this
+     * having to know that it wants to. NOT the pack: LILYGO put the gauge in
+     * TemperatureMode::kInternal, so this is its own die, which warms by
+     * several degrees under the charge current (measured 38 -> 46 C in 30 s). */
     out->temp_c10 = static_cast<int>(g.GetTemperatureCelsius() * 10.0f);
     out->has_temp = true;
 
@@ -616,7 +621,118 @@ extern "C" bool board_battery_read(board_battery_t *out)
     out->full_mah     = static_cast<int>(g.GetFullChargeCapacity());
     out->design_mah   = static_cast<int>(g.GetDesignCapacity());
     return true;
+}
+
+/* THE GAUGE HAS A TASK OF ITS OWN, AND THE UI READS A COPY.
+ *
+ * Measured 2026-09-23 on two V1 boards: with the battery switch off the gauge
+ * can stop answering altogether -- "Battery not available" and no icon, the
+ * state this used to have no way out of. The driver initialises the gauge
+ * once, at boot; boot with the switch off, or lose the gauge later, and
+ * nothing ever initialised it again. And the gauge keeps its profile in RAM,
+ * so one that loses power comes back on TI's defaults, not LILYGO's 1000 mAh.
+ *
+ * Re-initialising is the fix, and it cannot run where the reads used to: it
+ * applies the battery profile through CFG_UPDATE, which waits on the part for
+ * up to seconds, and the status bar reads the battery from an LVGL timer. So
+ * one task owns the gauge -- polls it, re-initialises it whenever it has not
+ * answered, and leaves the result in a cache that board_battery_read() copies
+ * without touching the bus. */
+static constexpr int kGaugePollMs     = 1000;
+static constexpr int kGaugeRetryMs    = 5000;   /* re-init attempts, no faster */
+static constexpr int kGaugeMissedPolls = 3;     /* silent this long = gone     */
+
+static portMUX_TYPE s_bat_mux = portMUX_INITIALIZER_UNLOCKED;
+static board_battery_t s_bat_cache;
+static TaskHandle_t s_gauge_task;
+
+static void bat_publish(const board_battery_t *b)
+{
+    portENTER_CRITICAL(&s_bat_mux);
+    s_bat_cache = *b;
+    portEXIT_CRITICAL(&s_bat_mux);
+}
+
+/* WHAT A SILENT GAUGE MEANS ON THIS BOARD. It is powered from the battery
+ * node, and we are running, so the power is coming from the cable: report the
+ * cable alone -- the same state as the switch off with the gauge still
+ * answering -- rather than "no battery information", which is what drew no
+ * icon at all. */
+static void bat_publish_cable_only(void)
+{
+    board_battery_t b;
+    bat_defaults(&b);
+    b.present = false;
+    b.external = true;
+    bat_publish(&b);
+}
+
+static void gauge_task(void *)
+{
+    auto &d = Driver::GetInstance();
+    bool need_init = !d.IsBq27220Ready();
+    int missed = need_init ? kGaugeMissedPolls : 0;
+    int64_t last_init = 0;
+    bool was_ok = !need_init;
+
+    for (;;) {
+        const int64_t now = esp_timer_get_time();
+        if (need_init && (last_init == 0 || now - last_init >= kGaugeRetryMs * 1000LL)) {
+            last_init = now;
+            if (d.InitBq27220()) {
+                need_init = false;
+                missed = 0;
+                ESP_LOGI(TAG, "gauge: initialised");
+            }
+        }
+
+        board_battery_t b;
+        if (!need_init && gauge_read(&b)) {
+            missed = 0;
+            bat_publish(&b);
+            if (!was_ok) ESP_LOGI(TAG, "gauge: answering");
+            was_ok = true;
+        } else {
+            if (missed < kGaugeMissedPolls) missed++;
+            if (missed >= kGaugeMissedPolls) {
+                /* Whatever brought it back will have reset it, so the next
+                 * time it answers it gets the profile again first. */
+                need_init = true;
+                bat_publish_cable_only();
+                if (was_ok) ESP_LOGW(TAG, "gauge: not answering -- on the cable alone");
+                was_ok = false;
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(kGaugePollMs));
+    }
+}
+#endif
+
+extern "C" bool board_battery_read(board_battery_t *out)
+{
+    if (out == nullptr) return false;
+#if BOARD_IS_BASE
+    if (!Driver::GetInstance().chip().bq27220) {
+        bat_defaults(out);
+        return false;
+    }
+    /* Started on first use, and filled once synchronously here so the first
+     * caller -- the boot banner -- has a real answer rather than an empty
+     * cache. That one read happens before the UI exists. */
+    if (s_gauge_task == nullptr) {
+        board_battery_t b;
+        if (Driver::GetInstance().IsBq27220Ready() && gauge_read(&b)) bat_publish(&b);
+        else bat_publish_cable_only();
+        /* Stack in BYTES (ESP-IDF). The re-init path goes through the
+         * driver's logging, which formats. */
+        xTaskCreate(gauge_task, "gauge", 4096, nullptr, 2, &s_gauge_task);
+    }
+    portENTER_CRITICAL(&s_bat_mux);
+    *out = s_bat_cache;
+    portEXIT_CRITICAL(&s_bat_mux);
+    return true;
 #else
+    bat_defaults(out);
     return false;
 #endif
 }
