@@ -45,7 +45,6 @@
   "T_SEND": "Senden",
   "T_SWEEPING": "Suchlauf",
   "T_SWEEP_POS": "%u von %u · %lu Durchläufe",
-  "T_SWIPE_HINT": "Wische eine Zeile, um sie zu löschen",
   "T_TX_CONFIRM": "Dieses Signal senden?",
   "T_TX_DONE": "Gesendet",
   "T_TX_FAIL": "Senden nicht möglich",

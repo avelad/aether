@@ -45,7 +45,6 @@
   "T_SEND": "Invia",
   "T_SWEEPING": "Scansione",
   "T_SWEEP_POS": "%u di %u · %lu giri",
-  "T_SWIPE_HINT": "Scorri una riga per eliminarla",
   "T_TX_CONFIRM": "Inviare questo segnale?",
   "T_TX_DONE": "Inviato",
   "T_TX_FAIL": "Invio non riuscito",

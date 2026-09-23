@@ -8,7 +8,6 @@
   "T_CLEAR": "Effacer",
   "T_FAST": "Rapide",
   "T_FOOT": "Le RPD donne un bit par canal : au-dessus de -64 dBm, ou non. C'est une occupation dans le temps, pas une puissance.",
-  "T_HINT": "Touchez un canal pour l'examiner",
   "T_ISM": "ISM · 0–85",
   "T_LASTSWEEP": "au dernier balayage",
   "T_NAME": "Spectre",

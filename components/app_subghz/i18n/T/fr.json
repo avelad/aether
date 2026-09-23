@@ -45,7 +45,6 @@
   "T_SEND": "Envoyer",
   "T_SWEEPING": "Balayage",
   "T_SWEEP_POS": "%u sur %u · %lu passages",
-  "T_SWIPE_HINT": "Balaie une ligne pour la supprimer",
   "T_TX_CONFIRM": "Envoyer ce signal ?",
   "T_TX_DONE": "Envoyé",
   "T_TX_FAIL": "Envoi impossible",

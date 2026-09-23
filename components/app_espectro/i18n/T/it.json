@@ -8,7 +8,6 @@
   "T_CLEAR": "Pulisci",
   "T_FAST": "Veloce",
   "T_FOOT": "L'RPD dà un bit per canale: sopra -64 dBm, oppure no. Questa è occupazione nel tempo, non potenza.",
-  "T_HINT": "Tocca un canale per esaminarlo",
   "T_ISM": "ISM · 0–85",
   "T_LASTSWEEP": "nell'ultima scansione",
   "T_NAME": "Spettro",

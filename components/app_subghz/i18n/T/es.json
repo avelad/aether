@@ -45,7 +45,6 @@
   "T_SEND": "Enviar",
   "T_SWEEPING": "Barriendo",
   "T_SWEEP_POS": "%u de %u · %lu vueltas",
-  "T_SWIPE_HINT": "Desliza una fila para borrarla",
   "T_TX_CONFIRM": "¿Enviar esta señal?",
   "T_TX_DONE": "Enviada",
   "T_TX_FAIL": "No se pudo enviar",

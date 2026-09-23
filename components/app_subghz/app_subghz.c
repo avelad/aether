@@ -1153,7 +1153,6 @@ static void build_saved(lv_obj_t *left, lv_obj_t *right)
             lv_obj_set_style_text_font(nm, &aether_font_16, LV_PART_MAIN);
             muted(front, s_saved_meta[i]);
         }
-        muted(left, T(T_SWIPE_HINT));
     }
 
     s_detail_pane = lv_obj_create(right);

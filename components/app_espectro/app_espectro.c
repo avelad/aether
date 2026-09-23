@@ -945,14 +945,6 @@ static void build_face(lv_obj_t *root)
     s_canvas = lv_canvas_create(s_stage);
     lv_obj_remove_flag(s_canvas, LV_OBJ_FLAG_CLICKABLE);
 
-    /* The hint, and the apology for not being able to show dBm, in one line. */
-    lv_obj_t *hint = lv_label_create(body);
-    lv_label_set_text(hint, s_cursor >= 0 ? T(T_HINT) : T(T_HINT));
-    lv_label_set_long_mode(hint, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(hint, LV_PCT(100));
-    lv_obj_set_style_text_font(hint, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(hint, lv_color_hex(C_DIM), LV_PART_MAIN);
-
     lv_obj_update_layout(root);
     if (s_view == VIEW_WATERFALL) wf_place();
     else                          lv_obj_add_flag(s_canvas, LV_OBJ_FLAG_HIDDEN);

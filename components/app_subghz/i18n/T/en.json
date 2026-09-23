@@ -45,7 +45,6 @@
   "T_SEND": "Send",
   "T_SWEEPING": "Sweeping",
   "T_SWEEP_POS": "%u of %u · %lu passes",
-  "T_SWIPE_HINT": "Swipe a row to delete it",
   "T_TX_CONFIRM": "Send this signal?",
   "T_TX_DONE": "Sent",
   "T_TX_FAIL": "Could not send",

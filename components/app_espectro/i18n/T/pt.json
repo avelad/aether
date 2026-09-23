@@ -8,7 +8,6 @@
   "T_CLEAR": "Limpar",
   "T_FAST": "Rápido",
   "T_FOOT": "O RPD dá um bit por canal: acima de -64 dBm, ou não. Isto é ocupação no tempo, não potência.",
-  "T_HINT": "Toca num canal para o ver",
   "T_ISM": "ISM · 0–85",
   "T_LASTSWEEP": "na última varredura",
   "T_NAME": "Espetro",

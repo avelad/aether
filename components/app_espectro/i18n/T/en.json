@@ -8,7 +8,6 @@
   "T_CLEAR": "Clear",
   "T_FAST": "Fast",
   "T_FOOT": "The RPD gives one bit per channel: above -64 dBm, or not. This is occupancy over time, not power.",
-  "T_HINT": "Tap a channel to inspect it",
   "T_ISM": "ISM · 0–85",
   "T_LASTSWEEP": "in the last sweep",
   "T_NAME": "Spectrum",

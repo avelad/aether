@@ -8,7 +8,6 @@
   "T_CLEAR": "Leeren",
   "T_FAST": "Schnell",
   "T_FOOT": "Der RPD liefert ein Bit pro Kanal: über -64 dBm oder nicht. Das ist Belegung über die Zeit, keine Leistung.",
-  "T_HINT": "Kanal antippen zum Ansehen",
   "T_ISM": "ISM · 0–85",
   "T_LASTSWEEP": "im letzten Durchlauf",
   "T_NAME": "Spektrum",
