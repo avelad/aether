@@ -21,6 +21,7 @@
   "T_LISTENING": "In ascolto…",
   "T_LISTEN_HERE": "Ascolta qui",
   "T_LIVE": "In diretta",
+  "T_LOW_BAND_NOTE": "Sotto i 300 MHz il chip è fuori dalla banda specificata: si sintonizza lo stesso, ma sente peggio. I telecomandi Clemsa, Pujol e Celinsa stanno a 287,8 e 290.",
   "T_MODULATION": "Modulazione",
   "T_NAME": "Sub-GHz",
   "T_NO_RADIO": "La radio non risponde",

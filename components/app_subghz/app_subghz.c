@@ -65,32 +65,45 @@ static const char *T(int id)
 /* The frequencies worth offering. Not every channel the synthesiser can reach
  * -- the ones remotes actually use, grouped by the three antenna paths the
  * module filters for (315 / 434 / 868-915), because a frequency on the wrong
- * path is a frequency nobody hears. */
+ * path is a frequency nobody hears.
+ *
+ * THE LOW END GOES BELOW WHAT TI SPECIFIES, on purpose. The CC1101 datasheet
+ * claims 300-348 MHz; the synthesiser tunes lower, and Flipper's own firmware
+ * exposes down to 281 MHz. That range is not academic here: the Spanish and
+ * French gate remotes of the Clemsa / Pujol / Celinsa families sit at 287.8 and
+ * 290 MHz, and a CLEMSA MTH 2 duplicator covers 287.8 to 433.92. With 300 MHz
+ * as the floor those remotes were invisible -- not undecoded, INVISIBLE, which
+ * looks exactly like a broken radio. Sensitivity below 300 is worse than in
+ * band and the picker says so. */
 typedef struct {
     uint32_t hz;
-    const char *label;
 } freq_t;
 
 static const freq_t FREQS[] = {
-    {300000000u, "300.00"},
-    {303875000u, "303.87"},
-    {310000000u, "310.00"},
-    {315000000u, "315.00"},
-    {318000000u, "318.00"},
-    {390000000u, "390.00"},
-    {418000000u, "418.00"},
-    {433075000u, "433.07"},
-    {433420000u, "433.42"},
-    {433920000u, "433.92"},
-    {434420000u, "434.42"},
-    {434775000u, "434.77"},
-    {438900000u, "438.90"},
-    {868350000u, "868.35"},
-    {915000000u, "915.00"},
-    {925000000u, "925.00"},
+    /* Below the datasheet's floor; see above. */
+    {287800000u}, {290000000u}, {296000000u},
+    {300000000u}, {303875000u}, {306000000u}, {310000000u},
+    {315000000u}, {318000000u}, {330000000u}, {345000000u},
+    {390000000u}, {418000000u},
+    {433075000u}, {433420000u}, {433920000u}, {434420000u}, {434775000u},
+    {438900000u},
+    {868350000u}, {915000000u}, {925000000u},
 };
 #define FREQ_COUNT ((int)(sizeof(FREQS) / sizeof(FREQS[0])))
-#define FREQ_DEFAULT 9 /* 433.92: the band nearly everything is on */
+/* Where the datasheet's specified band begins; below it the app warns. */
+#define FREQ_IN_BAND_MIN 300000000u
+
+/* Megahertz with two decimals, from Hz. Generated rather than tabulated so an
+ * ad-hoc frequency picked out of the analyser prints like every other one. */
+static void freq_label(uint32_t hz, char *out, size_t cap)
+{
+    snprintf(out, cap, "%lu.%02lu", (unsigned long)(hz / 1000000u),
+             (unsigned long)((hz % 1000000u) / 10000u));
+}
+
+/* 433.92 found by value, not by counting rows: the list grows from both ends
+ * and a magic index is a silent way to boot on the wrong band. */
+#define FREQ_DEFAULT_HZ 433920000u
 
 /* The preset names are the modulation, and a modulation is not translated --
  * "AM650" is what it is called in every tool that speaks to these radios,
@@ -109,7 +122,20 @@ static lv_timer_t *s_tick;
 static subghz_mode_t s_mode;
 static bool s_was_wide;
 
-static int s_freq_idx = FREQ_DEFAULT;
+/* The frequency the radio is on. Authoritative, because the analyser can hand
+ * over a channel the picker does not list; s_freq_idx only says which picker
+ * chip to highlight, and is -1 when the answer is "none of them". */
+static uint32_t s_freq_hz = FREQ_DEFAULT_HZ;
+static int s_freq_idx = -1;
+
+static void freq_set(uint32_t hz)
+{
+    s_freq_hz = hz;
+    s_freq_idx = -1;
+    for (int i = 0; i < FREQ_COUNT; i++) {
+        if (FREQS[i].hz == hz) { s_freq_idx = i; break; }
+    }
+}
 static int s_preset = 0;
 
 /* LISTEN */
@@ -542,10 +568,14 @@ static void tx_ask(lv_event_t *e)
     lv_label_set_text(title, T(T_TX_CONFIRM));
     lv_obj_set_style_text_font(title, &aether_font_20, LV_PART_MAIN);
 
-    char what[96];
+    /* The SIGNAL's frequency, not the one the radio happens to be tuned to.
+     * They differ for anything opened from Guardados, and the number in this
+     * modal is the one the transmission will actually use. */
+    char what[96], focus_mhz[16];
+    freq_label(s_focus.frequency, focus_mhz, sizeof(focus_mhz));
     snprintf(what, sizeof(what), "%s · %s MHz · %s",
              s_focus.protocol[0] ? s_focus.protocol : T(T_RAW),
-             FREQS[s_freq_idx].label, PRESETS[s_focus.preset % PRESET_COUNT]);
+             focus_mhz, PRESETS[s_focus.preset % PRESET_COUNT]);
     muted(m, what);
 
     /* The warning is part of the question, not a footnote under it: this is
@@ -908,7 +938,7 @@ static void record_save(lv_event_t *e)
 
     board_subghz_signal_t sig;
     memset(&sig, 0, sizeof(sig));
-    sig.frequency = FREQS[s_freq_idx].hz;
+    sig.frequency = s_freq_hz;
     sig.preset = (uint8_t)s_preset;
     sig.pulses = (uint32_t)got;
 
@@ -1124,10 +1154,11 @@ static void freq_chip_paint(void)
     /* The antenna path is shown because it is a real thing that moved, and
      * because a person tuning 868 with a 434 filter in circuit deserves to see
      * why they are hearing nothing. */
-    const uint32_t hz = FREQS[s_freq_idx].hz;
+    const uint32_t hz = s_freq_hz;
     const char *ant = hz < 390000000u ? "315" : (hz < 700000000u ? "434" : "868");
-    snprintf(t, sizeof(t), "%s MHz · %s · %s %s", FREQS[s_freq_idx].label,
-             PRESETS[s_preset], T(T_ANT), ant);
+    char mhz[16];
+    freq_label(hz, mhz, sizeof(mhz));
+    snprintf(t, sizeof(t), "%s MHz · %s · %s %s", mhz, PRESETS[s_preset], T(T_ANT), ant);
     lv_label_set_text(lv_obj_get_child(s_freq_chip, 0), t);
 }
 
@@ -1140,7 +1171,7 @@ static void restart_radio(void)
         s_rssi_floor = 0.0f;
         s_rssi_peak = -127.0f;
         s_rssi_swing_db = 0.0f;
-        board_subghz_start(FREQS[s_freq_idx].hz, (uint8_t)s_preset);
+        board_subghz_start(s_freq_hz, (uint8_t)s_preset);
     }
     board_subghz_clear();
     s_signal_count = 0;
@@ -1149,7 +1180,7 @@ static void restart_radio(void)
 
 static void freq_pick(lv_event_t *e)
 {
-    s_freq_idx = (int)(intptr_t)lv_event_get_user_data(e);
+    freq_set(FREQS[(int)(intptr_t)lv_event_get_user_data(e)].hz);
     os_modal_close();
     freq_chip_paint();
     restart_radio();
@@ -1193,10 +1224,25 @@ static void freq_sheet(lv_event_t *e)
             b, lv_color_hex(i == s_freq_idx ? 0x1f6feb : 0x21262d), LV_PART_MAIN);
         lv_obj_add_event_cb(b, freq_pick, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, FREQS[i].label);
+        char mhz[16];
+        freq_label(FREQS[i].hz, mhz, sizeof(mhz));
+        lv_label_set_text(l, mhz);
         lv_obj_set_style_text_font(l, &aether_font_16, LV_PART_MAIN);
+        /* Outside the datasheet's band: reachable, just deafer. Saying so is
+         * the difference between "worth trying" and "this thing is broken". */
+        if (FREQS[i].hz < FREQ_IN_BAND_MIN) {
+            lv_obj_set_style_text_color(l, lv_color_hex(0xd29922), LV_PART_MAIN);
+        }
         lv_obj_center(l);
     }
+
+    /* Why three of those chips are amber. */
+    lv_obj_t *note = lv_label_create(m);
+    lv_label_set_text(note, T(T_LOW_BAND_NOTE));
+    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(note, LV_PCT(100));
+    lv_obj_set_style_text_font(note, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(note, lv_color_hex(0x8b949e), LV_PART_MAIN);
 
     lv_obj_t *psub = lv_label_create(m);
     lv_label_set_text(psub, T(T_MODULATION));
@@ -1268,22 +1314,19 @@ static uint8_t s_an_rows;
 static void analyse_pick(lv_event_t *e)
 {
     const uint32_t hz = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
-    /* Find the app's own entry for that frequency: the sweep knows channels the
-     * picker does not, and tuning to one the picker cannot show would leave the
-     * chip and the chip label disagreeing. */
-    int found = -1;
-    for (int i = 0; i < FREQ_COUNT; i++) {
-        if (FREQS[i].hz == hz) { found = i; break; }
-    }
-    if (found < 0) return;
+    if (hz == 0) return;
 
+    /* ANY channel the sweep found, listed by the picker or not. The first
+     * version only accepted one the picker knew and returned silently
+     * otherwise -- so tapping a result did nothing at all, which is the worst
+     * possible answer. */
     os_haptic_click();
     board_subghz_analyse_stop();
-    s_freq_idx = found;
+    freq_set(hz);
     s_rssi_floor = 0.0f;
     s_rssi_peak = -127.0f;
     s_rssi_swing_db = 0.0f;
-    board_subghz_start(FREQS[s_freq_idx].hz, (uint8_t)s_preset);
+    board_subghz_start(s_freq_hz, (uint8_t)s_preset);
     freq_chip_paint();
     s_mode = MODE_LISTEN;
     seg_paint();
@@ -1430,7 +1473,7 @@ static void analyse_stop_clicked(lv_event_t *e)
     (void)e;
     os_haptic_click();
     board_subghz_analyse_stop();
-    board_subghz_start(FREQS[s_freq_idx].hz, (uint8_t)s_preset);
+    board_subghz_start(s_freq_hz, (uint8_t)s_preset);
     s_mode = MODE_LISTEN;
     seg_paint();
     build_body();
@@ -1559,7 +1602,7 @@ static void seg_clicked(lv_event_t *e)
      * whatever the next segment wants. */
     if (s_mode == MODE_ANALYSE) {
         board_subghz_analyse_stop();
-        board_subghz_start(FREQS[s_freq_idx].hz, (uint8_t)s_preset);
+        board_subghz_start(s_freq_hz, (uint8_t)s_preset);
     }
     s_mode = m;
     seg_paint();
@@ -1745,7 +1788,7 @@ static void on_create(lv_obj_t *root)
     s_rssi_floor = 0.0f;
     s_rssi_peak = -127.0f;
     s_rssi_swing_db = 0.0f;
-    board_subghz_start(FREQS[s_freq_idx].hz, (uint8_t)s_preset);
+    board_subghz_start(s_freq_hz, (uint8_t)s_preset);
     build_body();
 
     /* 200 ms: faster than a person notices, and slower than the worker, which

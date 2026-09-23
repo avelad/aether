@@ -21,6 +21,7 @@
   "T_LISTENING": "Listening…",
   "T_LISTEN_HERE": "Listen here",
   "T_LIVE": "Live",
+  "T_LOW_BAND_NOTE": "Below 300 MHz the chip is outside its specified band: it still tunes there, just deafer. Clemsa, Pujol and Celinsa remotes live at 287.8 and 290.",
   "T_MODULATION": "Modulation",
   "T_NAME": "Sub-GHz",
   "T_NO_RADIO": "The radio did not answer",

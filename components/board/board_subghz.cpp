@@ -330,11 +330,17 @@ extern "C" bool board_subghz_protocol_is_rolling(const char *protocol)
  * channel with the person holding the button down finds it within a pass or
  * two. */
 static const uint32_t kSweep[] = {
-    300000000u, 303875000u, 304250000u, 310000000u, 315000000u, 318000000u,
-    330000000u, 345000000u, 348000000u, 387000000u, 390000000u, 418000000u,
-    433075000u, 433420000u, 433920000u, 434420000u, 434775000u, 438900000u,
-    464000000u, 467750000u, 779000000u, 868350000u, 868950000u, 906400000u,
-    915000000u, 925000000u, 927000000u, 928000000u,
+    /* BELOW THE DATASHEET'S FLOOR, on purpose. TI specifies 300 MHz up; the
+     * synthesiser tunes lower and Flipper's own firmware exposes 281 MHz. The
+     * Clemsa / Pujol / Celinsa gate remotes common in Spain sit at 287.8 and
+     * 290 MHz, and a sweep that starts at 300 reports an empty band for them --
+     * which reads as a broken radio rather than as a gap in coverage. */
+    281000000u, 285000000u, 287800000u, 290000000u, 293000000u, 296000000u,
+    300000000u, 303875000u, 304250000u, 306000000u, 310000000u, 315000000u,
+    318000000u, 330000000u, 345000000u, 348000000u, 387000000u, 390000000u,
+    418000000u, 433075000u, 433420000u, 433920000u, 434420000u, 434775000u,
+    438900000u, 464000000u, 467750000u, 779000000u, 868350000u, 868950000u,
+    906400000u, 915000000u, 925000000u, 927000000u, 928000000u,
 };
 #define SWEEP_COUNT (sizeof(kSweep) / sizeof(kSweep[0]))
 

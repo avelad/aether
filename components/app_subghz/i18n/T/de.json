@@ -21,6 +21,7 @@
   "T_LISTENING": "Höre zu…",
   "T_LISTEN_HERE": "Hier zuhören",
   "T_LIVE": "Live",
+  "T_LOW_BAND_NOTE": "Unter 300 MHz liegt der Chip außerhalb seines spezifizierten Bands: er stimmt dort ab, hört aber schlechter. Clemsa-, Pujol- und Celinsa-Handsender liegen bei 287,8 und 290.",
   "T_MODULATION": "Modulation",
   "T_NAME": "Sub-GHz",
   "T_NO_RADIO": "Das Funkmodul antwortet nicht",

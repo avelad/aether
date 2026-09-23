@@ -21,6 +21,7 @@
   "T_LISTENING": "À l’écoute…",
   "T_LISTEN_HERE": "Écouter ici",
   "T_LIVE": "En direct",
+  "T_LOW_BAND_NOTE": "Sous 300 MHz la puce sort de sa bande spécifiée : elle s'y accorde quand même, mais entend moins bien. Les télécommandes Clemsa, Pujol et Celinsa vivent à 287,8 et 290.",
   "T_MODULATION": "Modulation",
   "T_NAME": "Sub-GHz",
   "T_NO_RADIO": "La radio ne répond pas",

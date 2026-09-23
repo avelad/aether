@@ -21,6 +21,7 @@
   "T_LISTENING": "A ouvir…",
   "T_LISTEN_HERE": "Ouvir aqui",
   "T_LIVE": "Em direto",
+  "T_LOW_BAND_NOTE": "Abaixo de 300 MHz o chip está fora da banda especificada: sintoniza à mesma, mas ouve pior. Os comandos Clemsa, Pujol e Celinsa vivem em 287,8 e 290.",
   "T_MODULATION": "Modulação",
   "T_NAME": "Sub-GHz",
   "T_NO_RADIO": "O rádio não respondeu",
