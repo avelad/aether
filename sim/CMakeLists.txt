@@ -85,6 +85,9 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
 list(FILTER OS_SRC EXCLUDE REGEX "os_ui/os_ui\\.c$")
 # os_store is LittleFS on a flash partition; the host gets a POSIX stand-in.
 list(FILTER OS_SRC EXCLUDE REGEX "os_store/os_store\\.c$")
+# AIR's keyboard LED implementation replaces the base one on that board;
+# the simulator models the base board and must link only its implementation.
+list(FILTER OS_SRC EXCLUDE REGEX "os_kbdled/os_kbdled_air\\.c$")
 # The screenshot needs the P4's JPEG encoder, which the host has not got.
 # It builds and simply reports failure; Cmd-Shift-4 is right there.
 # svc_net is Ethernet on a board that is not here.

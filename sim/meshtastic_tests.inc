@@ -5,6 +5,21 @@
 #include "mesh_msg.h"
 #include "mesh_phy_fake.h"
 #include "mesh_packet.h"
+#include "mesh_position.h"
+#include "mesh_pkc.h"
+#include <math.h>
+
+static int mesh_test_sent_id(uint32_t id)
+{
+    int count = 0;
+    for (int i = 0; i < mesh_phy_fake_sent_count(); i++) {
+        size_t n;
+        mesh_header_t h;
+        const uint8_t *frame = mesh_phy_fake_sent(i, &n);
+        if (mesh_header_unpack(frame, n, &h) && h.id == id) count++;
+    }
+    return count;
+}
 
 static void mesh_test_traceroute(void)
 {
@@ -17,6 +32,318 @@ static void mesh_test_traceroute(void)
     for (int i = 0; i < 400 && !svc_mesh_running(); i++) settle(5);
     step("mesh radio starts", svc_mesh_running());
     if (!svc_mesh_running()) return;
+
+    const int telemetry_before = mesh_phy_fake_sent_count();
+    svc_mesh_test_due_telemetry();
+    bool telemetry_sent = false;
+    for (int wait = 0; wait < 400 && !telemetry_sent; wait++) {
+        settle(5);
+        for (int i = telemetry_before; i < mesh_phy_fake_sent_count(); i++) {
+            size_t n;
+            uint8_t scratch[MESH_MAX_PAYLOAD_LEN];
+            mesh_msg_t msg;
+            mesh_header_t h;
+            const uint8_t *sent = mesh_phy_fake_sent(i, &n);
+            mesh_device_metrics_t metrics;
+            if (mesh_header_unpack(sent, n, &h) &&
+                mesh_msg_parse(sent, n, cfg.channels, MESH_CHANNEL_SLOTS,
+                               scratch, sizeof scratch, &msg) &&
+                msg.data.portnum == MESH_PORT_TELEMETRY &&
+                mesh_device_metrics_decode(msg.data.payload,
+                                           msg.data.payload_len, &metrics)) {
+                telemetry_sent = h.to == MESH_NODE_BROADCAST &&
+                    metrics.has_battery && metrics.battery_level == 87 &&
+                    metrics.has_voltage && metrics.voltage > 3.0f &&
+                    metrics.has_channel_utilization &&
+                    metrics.channel_utilization > 0.0f &&
+                    metrics.has_air_util_tx && metrics.air_util_tx > 0.0f;
+                break;
+            }
+        }
+    }
+    step("battery and radio-use telemetry sent on primary", telemetry_sent);
+
+    const uint32_t stranger = 0xaabbccdd;
+    const int request_before = mesh_phy_fake_sent_count();
+    step("whois request queued", svc_mesh_request_nodeinfo(stranger) == SVC_MESH_TX_OK);
+    for (int i = 0; i < 400 && mesh_phy_fake_sent_count() <= request_before; i++) settle(5);
+    bool identity_request = false;
+    for (int i = request_before; i < mesh_phy_fake_sent_count(); i++) {
+        size_t n;
+        const uint8_t *sent = mesh_phy_fake_sent(i, &n);
+        uint8_t scratch[MESH_MAX_PAYLOAD_LEN];
+        mesh_msg_t msg;
+        mesh_header_t h;
+        if (mesh_header_unpack(sent, n, &h) &&
+            mesh_msg_parse(sent, n, cfg.channels, MESH_CHANNEL_SLOTS,
+                           scratch, sizeof scratch, &msg) &&
+            msg.data.portnum == MESH_PORT_NODEINFO && h.to == stranger) {
+            mesh_user_t user;
+            identity_request = h.want_ack && msg.data.want_response &&
+                               mesh_user_decode(msg.data.payload,
+                                                msg.data.payload_len, &user) &&
+                               user.role == 1 && user.long_name[0];
+            break;
+        }
+    }
+    step("whois sends our User with want_response", identity_request);
+
+    mesh_header_t who_hdr = {.from = stranger, .to = us, .id = 0xabbcc001,
+                             .hop_start = 3, .hop_limit = 3};
+    mesh_data_t who_data = {.portnum = MESH_PORT_NODEINFO,
+                            .want_response = true};
+    uint8_t who_frame[MESH_MAX_LORA_LEN];
+    size_t who_len = mesh_msg_build(&cfg.channels[0], &who_hdr, &who_data,
+                                    who_frame, sizeof who_frame);
+    const int reply_before = mesh_phy_fake_sent_count();
+    mesh_phy_fake_receive(who_frame, who_len, -75, 4.0f);
+    for (int i = 0; i < 400 && mesh_phy_fake_sent_count() <= reply_before; i++) settle(5);
+    bool answered_whois = false;
+    for (int i = reply_before; i < mesh_phy_fake_sent_count(); i++) {
+        size_t n;
+        const uint8_t *sent = mesh_phy_fake_sent(i, &n);
+        uint8_t scratch[MESH_MAX_PAYLOAD_LEN];
+        mesh_msg_t msg;
+        mesh_header_t h;
+        if (mesh_header_unpack(sent, n, &h) &&
+            mesh_msg_parse(sent, n, cfg.channels, MESH_CHANNEL_SLOTS,
+                           scratch, sizeof scratch, &msg) &&
+            msg.data.portnum == MESH_PORT_NODEINFO && h.to == stranger) {
+            mesh_user_t user;
+            answered_whois = msg.data.request_id == who_hdr.id &&
+                             mesh_user_decode(msg.data.payload,
+                                              msg.data.payload_len, &user) &&
+                             user.role == 1;
+            break;
+        }
+    }
+    step("CLIENT_MUTE answers empty whois", answered_whois);
+
+    uint8_t user_payload[100];
+    mesh_pb_writer_t writer;
+    mesh_pb_writer_init(&writer, user_payload, sizeof user_payload);
+    const char *user_id = "!aabbccdd";
+    const char *user_name = "Nodo Nuevo";
+    mesh_pb_put_bytes(&writer, 1, (const uint8_t *)user_id, strlen(user_id));
+    mesh_pb_put_bytes(&writer, 2, (const uint8_t *)user_name, strlen(user_name));
+    who_data.want_response = false;
+    who_data.payload = user_payload;
+    who_data.payload_len = writer.len;
+    who_hdr.id++;
+    who_len = mesh_msg_build(&cfg.channels[0], &who_hdr, &who_data,
+                             who_frame, sizeof who_frame);
+    mesh_phy_fake_receive(who_frame, who_len, -75, 4.0f);
+    const mesh_node_t *named = mesh_nodedb_find(stranger);
+    step("whois reply updates node name", named && !strcmp(named->long_name, user_name));
+    step("NodeInfo without role field means CLIENT",
+         named && named->has_role && named->role == 0);
+    step("own node stays out of NodeDB", mesh_nodedb_find(us) == NULL);
+
+    const uint32_t unknown_sender = 0x123abc45;
+    mesh_header_t text_hdr = {.from = unknown_sender, .to = MESH_NODE_BROADCAST,
+                              .id = 0x12340001, .hop_start = 3, .hop_limit = 3};
+    const char *hello_text = "Hola";
+    mesh_data_t text_data = {.portnum = MESH_PORT_TEXT_MESSAGE,
+                             .payload = (const uint8_t *)hello_text,
+                             .payload_len = strlen(hello_text)};
+    size_t text_len = mesh_msg_build(&cfg.channels[0], &text_hdr, &text_data,
+                                     who_frame, sizeof who_frame);
+    const int auto_before = mesh_phy_fake_sent_count();
+    mesh_phy_fake_receive(who_frame, text_len, -80, 3.0f);
+    for (int i = 0; i < 400 && mesh_phy_fake_sent_count() <= auto_before; i++) settle(5);
+    bool automatic_whois = false;
+    for (int i = auto_before; i < mesh_phy_fake_sent_count(); i++) {
+        size_t n;
+        const uint8_t *sent = mesh_phy_fake_sent(i, &n);
+        uint8_t scratch[MESH_MAX_PAYLOAD_LEN];
+        mesh_msg_t msg;
+        mesh_header_t h;
+        if (mesh_header_unpack(sent, n, &h) &&
+            mesh_msg_parse(sent, n, cfg.channels, MESH_CHANNEL_SLOTS,
+                           scratch, sizeof scratch, &msg) &&
+            msg.data.portnum == MESH_PORT_NODEINFO && h.to == unknown_sender)
+            if (msg.data.want_response && msg.data.payload_len > 0) {
+                mesh_user_t user;
+                automatic_whois = mesh_user_decode(msg.data.payload,
+                                                    msg.data.payload_len, &user) &&
+                                  user.role == 1 && user.long_name[0];
+            }
+    }
+    step("unknown text sender triggers bounded whois", automatic_whois);
+    const int sent_after_whois = mesh_phy_fake_sent_count();
+    text_hdr.id++;
+    text_len = mesh_msg_build(&cfg.channels[0], &text_hdr, &text_data,
+                              who_frame, sizeof who_frame);
+    mesh_phy_fake_receive(who_frame, text_len, -80, 3.0f);
+    settle(600);
+    step("repeat text does not trigger another whois",
+         mesh_phy_fake_sent_count() == sent_after_whois);
+
+    const mesh_conv_t ch0 = {.channel = 0};
+    mesh_data_t quoted = text_data;
+    quoted.reply_id = text_hdr.id;
+    quoted.payload = (const uint8_t *)"Respuesta";
+    quoted.payload_len = strlen((const char *)quoted.payload);
+    text_hdr.id++;
+    text_len = mesh_msg_build(&cfg.channels[0], &text_hdr, &quoted,
+                              who_frame, sizeof who_frame);
+    mesh_phy_fake_receive(who_frame, text_len, -79, 3.0f);
+    const mesh_hist_t *stored_reply = mesh_msgs_find(&ch0, text_hdr.id);
+    step("received reply keeps original packet id",
+         stored_reply && stored_reply->reply_id == quoted.reply_id &&
+         !stored_reply->reaction);
+    const int unread_before_reaction = mesh_msgs_unread(&ch0);
+    quoted.reply_id = text_hdr.id;
+    quoted.emoji = 1;
+    quoted.payload = (const uint8_t *)"❤️";
+    quoted.payload_len = strlen((const char *)quoted.payload);
+    text_hdr.id++;
+    text_len = mesh_msg_build(&cfg.channels[0], &text_hdr, &quoted,
+                              who_frame, sizeof who_frame);
+    mesh_phy_fake_receive(who_frame, text_len, -79, 3.0f);
+    const mesh_hist_t *stored_reaction = mesh_msgs_find(&ch0, text_hdr.id);
+    step("received reaction attaches without increasing unread",
+         stored_reaction && stored_reaction->reaction &&
+         stored_reaction->reply_id == quoted.reply_id &&
+         mesh_msgs_unread(&ch0) == unread_before_reaction);
+    const uint32_t named_without_role = 0xaabbccdeu;
+    mesh_nodedb_heard(named_without_role, (uint32_t)time(NULL), -78, 3.0f, 0);
+    mesh_nodedb_set_user(named_without_role, "Nodo sin rol", "NSR", 0);
+    step("recent named node requests missing role",
+         svc_mesh_request_recent_nodeinfo(named_without_role));
+
+    os_radio_set(OS_RADIO_MESH, false);
+    for (int i = 0; i < 400 && svc_mesh_running(); i++) settle(5);
+    step("mesh service stops on toggle", !svc_mesh_running());
+    os_radio_set(OS_RADIO_MESH, true);
+    for (int i = 0; i < 400 && !svc_mesh_running(); i++) settle(5);
+    step("mesh service restarts receiver", svc_mesh_running());
+
+    const int rename_before = mesh_phy_fake_sent_count();
+    snprintf(cfg.short_name, sizeof cfg.short_name, "%s", "aep4");
+    step("renamed mesh identity saved", mesh_config_save(&cfg));
+    svc_mesh_reconfigure();
+    bool renamed_announced = false;
+    for (int wait = 0; wait < 400 && !renamed_announced; wait++) {
+        settle(5);
+        for (int i = rename_before; i < mesh_phy_fake_sent_count(); i++) {
+            size_t n;
+            const uint8_t *sent = mesh_phy_fake_sent(i, &n);
+            uint8_t scratch[MESH_MAX_PAYLOAD_LEN];
+            mesh_msg_t msg;
+            mesh_header_t h;
+            mesh_user_t user;
+            if (mesh_header_unpack(sent, n, &h) &&
+                mesh_msg_parse(sent, n, cfg.channels, MESH_CHANNEL_SLOTS,
+                               scratch, sizeof scratch, &msg) &&
+                msg.data.portnum == MESH_PORT_NODEINFO &&
+                h.to == MESH_NODE_BROADCAST &&
+                mesh_user_decode(msg.data.payload, msg.data.payload_len, &user) &&
+                !strcmp(user.short_name, "aep4")) {
+                renamed_announced = true;
+                break;
+            }
+        }
+    }
+    step("short name change announces fresh NodeInfo", renamed_announced);
+
+    cfg.position_enabled = true;
+    cfg.position_precision = 13;
+    cfg.position_interval_s = 900;
+    board_sim_gnss_fix(false);
+    settle(550);
+    const int position_before = mesh_phy_fake_sent_count();
+    step("position setting saved", mesh_config_save(&cfg));
+    svc_mesh_reconfigure();
+    settle(700);
+    bool sent_without_fix = false;
+    for (int i = position_before; i < mesh_phy_fake_sent_count(); i++) {
+        size_t n;
+        uint8_t scratch[MESH_MAX_PAYLOAD_LEN];
+        mesh_msg_t msg;
+        const uint8_t *sent = mesh_phy_fake_sent(i, &n);
+        if (mesh_msg_parse(sent, n, cfg.channels, MESH_CHANNEL_SLOTS,
+                           scratch, sizeof scratch, &msg) &&
+            msg.data.portnum == MESH_PORT_POSITION) sent_without_fix = true;
+    }
+    step("no position is sent without GNSS fix", !sent_without_fix);
+    board_sim_gnss_fix(true);
+    bool position_sent = false;
+    for (int wait = 0; wait < 400 && !position_sent; wait++) {
+        settle(5);
+        for (int i = position_before; i < mesh_phy_fake_sent_count(); i++) {
+            size_t n;
+            const uint8_t *sent = mesh_phy_fake_sent(i, &n);
+            uint8_t scratch[MESH_MAX_PAYLOAD_LEN];
+            mesh_msg_t msg;
+            mesh_header_t h;
+            mesh_pos_t pos;
+            if (mesh_header_unpack(sent, n, &h) &&
+                mesh_msg_parse(sent, n, cfg.channels, MESH_CHANNEL_SLOTS,
+                               scratch, sizeof scratch, &msg) &&
+                msg.data.portnum == MESH_PORT_POSITION &&
+                mesh_pos_decode(msg.data.payload, msg.data.payload_len, &pos)) {
+                gnss_state_t fix;
+                svc_gnss_state(&fix);
+                position_sent = h.to == MESH_NODE_BROADCAST && pos.has_latlon &&
+                    pos.precision_bits == 13 &&
+                    pos.latitude_i == mesh_position_truncate(
+                        (int32_t)llround(fix.lat * 1e7), 13) &&
+                    pos.longitude_i == mesh_position_truncate(
+                        (int32_t)llround(fix.lon * 1e7), 13) &&
+                    !pos.has_altitude;
+                break;
+            }
+        }
+    }
+    step("recent GNSS fix sends privacy-truncated POSITION_APP", position_sent);
+    cfg.position_enabled = false;
+    cfg.position_precision = 0;
+    step("position can be disabled", mesh_config_save(&cfg));
+    svc_mesh_reconfigure();
+    settle(600);
+
+    mesh_conv_t retry_dm = {.dm = true, .node = target};
+    step("direct message without peer key refused",
+         svc_mesh_send_text(&retry_dm, "Not sealed") == SVC_MESH_TX_NO_KEY);
+    mesh_nodedb_heard(target, (uint32_t)time(NULL), -80, 3.0f, 1);
+    uint8_t peer_private[32], peer_public[32];
+    step("peer public key created", mesh_pkc_keypair(peer_private, peer_public));
+    step("peer public key stored", mesh_nodedb_set_pkc(target, peer_public));
+    step("direct message queued for retry", svc_mesh_send_text(&retry_dm, "Retry test") == SVC_MESH_TX_OK);
+    mesh_hist_t *retry_hist = mesh_msgs_at(mesh_msgs_count() - 1);
+    const uint32_t retry_id = retry_hist ? retry_hist->id : 0;
+    for (int wait = 0; wait < 400 && mesh_test_sent_id(retry_id) < 1; wait++) settle(5);
+    step("direct message first attempt transmitted", retry_id && mesh_test_sent_id(retry_id) == 1);
+    svc_mesh_test_expire_dm(retry_id);
+    for (int wait = 0; wait < 400 && mesh_test_sent_id(retry_id) < 2; wait++) settle(5);
+    step("direct message retry keeps packet id", mesh_test_sent_id(retry_id) == 2 &&
+         retry_hist && retry_hist->tries == 2 && retry_hist->state == MESH_MSG_SENDING);
+    svc_mesh_test_expire_dm(retry_id);
+    for (int wait = 0; wait < 400 && mesh_test_sent_id(retry_id) < 3; wait++) settle(5);
+    step("direct message has bounded third attempt", mesh_test_sent_id(retry_id) == 3 &&
+         retry_hist && retry_hist->tries == 3);
+    svc_mesh_test_expire_dm(retry_id);
+    for (int wait = 0; wait < 400 && retry_hist &&
+         retry_hist->state == MESH_MSG_SENDING; wait++) settle(5);
+    step("missing ACK ends as unacknowledged", retry_hist &&
+         retry_hist->state == MESH_MSG_UNACKED && mesh_test_sent_id(retry_id) == 3);
+
+    step("second direct message queued", svc_mesh_send_text(&retry_dm, "ACK test") == SVC_MESH_TX_OK);
+    mesh_hist_t *acked_hist = mesh_msgs_at(mesh_msgs_count() - 1);
+    const uint32_t acked_id = acked_hist ? acked_hist->id : 0;
+    for (int wait = 0; wait < 400 && mesh_test_sent_id(acked_id) < 1; wait++) settle(5);
+    mesh_header_t ack_hdr = {.from = target, .to = us, .id = 0x98764444u,
+                             .hop_start = 3, .hop_limit = 3};
+    mesh_data_t ack_data = {.portnum = MESH_PORT_ROUTING, .request_id = acked_id};
+    uint8_t ack_frame[MESH_MAX_LORA_LEN];
+    const size_t ack_len = mesh_msg_build(&cfg.channels[0], &ack_hdr, &ack_data,
+                                          ack_frame, sizeof ack_frame);
+    mesh_phy_fake_receive(ack_frame, ack_len, -80, 3.0f);
+    svc_mesh_test_expire_dm(acked_id);
+    settle(650);
+    step("ACK cancels queued retry", acked_hist &&
+         acked_hist->state == MESH_MSG_DELIVERED && mesh_test_sent_id(acked_id) == 1);
 
     step("trace request queued", svc_mesh_trace_start(target) == SVC_MESH_TX_OK);
     svc_mesh_trace_t snap;
@@ -82,7 +409,24 @@ static void mesh_test_traceroute(void)
          snap.route.route_back_count == 1 && snap.route.snr_back_count == 2 &&
          snap.route.snr_back[1] == 8);
 
+    step("second trace queued for timeout check",
+         svc_mesh_trace_start(target) == SVC_MESH_TX_OK);
+    for (int i = 0; i < 400; i++) {
+        svc_mesh_trace_snapshot(&snap);
+        if (snap.state == SVC_MESH_TRACE_WAITING) break;
+        settle(5);
+    }
+    svc_mesh_test_age_trace(29);
+    svc_mesh_trace_snapshot(&snap);
+    step("traceroute has one second left at 29 seconds",
+         snap.state == SVC_MESH_TRACE_WAITING && snap.seconds_remaining == 1);
+    svc_mesh_test_age_trace(30);
+    svc_mesh_trace_snapshot(&snap);
+    step("traceroute times out at 30 seconds", snap.state == SVC_MESH_TRACE_TIMEOUT);
+
     mesh_nodedb_set_user(target, "Refugio Norte", "RNOR", 0);
+    mesh_nodedb_set_role(target, 1);
+    mesh_nodedb_set_position(target, 394788900, -64487400, false, 0);
     mesh_nodedb_set_user(0xabcdef12u, "Nodo Plaza", "PLAZ", 0);
     mesh_nodedb_set_user(0x1234abcdu, "Rep. Sierra", "RSIE", 0);
     os_app_home();
@@ -93,6 +437,10 @@ static void mesh_test_traceroute(void)
     settle(70);
     step("landscape node detail opens", click_text("Refugio Norte"));
     settle(30);
+    step("known peer role appears", find_by_text(lv_screen_active(), "CLIENT_MUTE") != NULL);
+    step("position offers map", find_by_text(lv_screen_active(), "View on map") != NULL);
+    step("encrypted message action appears for keyed peer",
+         find_by_text(lv_screen_active(), "Message") != NULL);
     step("trace action appears beside node actions", click_text("Trace route"));
     settle(30);
     step("trace view opens in landscape", find_by_text(lv_screen_active(),
@@ -101,6 +449,36 @@ static void mesh_test_traceroute(void)
         svc_mesh_trace_snapshot(&snap);
         if (snap.state == SVC_MESH_TRACE_WAITING) break;
         settle(5);
+    }
+    lv_obj_t *trace_status = NULL;
+    for (int wait = 0; wait < 20 && !trace_status; wait++) {
+        settle(50);
+        trace_status = find_by_text(lv_screen_active(),
+                                    "Waiting for route response…");
+    }
+    bool trace_layout_ok = false;
+    if (trace_status) {
+        lv_obj_t *banner = lv_obj_get_parent(trace_status);
+        if (lv_obj_get_child_count(banner) >= 3) {
+            lv_area_t label_box, spinner_box, countdown_box;
+            lv_obj_get_coords(trace_status, &label_box);
+            lv_obj_get_coords(lv_obj_get_child(banner, 1), &spinner_box);
+            lv_obj_get_coords(lv_obj_get_child(banner, 2), &countdown_box);
+            trace_layout_ok = label_box.x2 < spinner_box.x1 &&
+                              spinner_box.x2 < countdown_box.x1;
+            if (!trace_layout_ok)
+                fprintf(stderr, "trace geometry: status %d..%d spinner %d..%d countdown %d..%d\n",
+                        label_box.x1, label_box.x2, spinner_box.x1, spinner_box.x2,
+                        countdown_box.x1, countdown_box.x2);
+        }
+    }
+    step("traceroute spinner and countdown do not cover status", trace_layout_ok);
+    if (trace_layout_ok) {
+        lv_obj_t *countdown = lv_obj_get_child(lv_obj_get_parent(trace_status), 2);
+        lv_area_t box;
+        lv_obj_get_coords(countdown, &box);
+        step("traceroute countdown stays on one line",
+             box.y2 - box.y1 + 1 <= 32);
     }
     hdr.id++;
     data.request_id = snap.request_id;
@@ -112,6 +490,60 @@ static void mesh_test_traceroute(void)
          "Route received") != NULL && find_by_text(lv_screen_active(),
          "Nodo Plaza") != NULL && find_by_text(lv_screen_active(),
          "Rep. Sierra") != NULL);
+    os_view_pop();
+    mesh_nodedb_set_user(target, "Ruta Actualizada", "RUTA", 0);
+    settle(850);
+    step("open node detail updates when NodeInfo arrives",
+         find_by_text(lv_screen_active(), "Ruta Actualizada") != NULL);
+    os_view_pop();
+    settle(850);
+    step("node list updates without reopening", find_by_text(lv_screen_active(),
+         "Ruta Actualizada") != NULL);
+
+    const uint32_t recent_node = 0x89abcdefu;
+    mesh_nodedb_heard(recent_node, (uint32_t)time(NULL), -82, 2.0f, 1);
+    settle(850);
+    const int recent_before = mesh_phy_fake_sent_count();
+    step("recent nameless node opens", click_text("!89abcdef"));
+    step("automatic identity request is visible in node detail",
+         find_by_text(lv_screen_active(), "Asked") != NULL);
+    step("no direct message action without peer key",
+         find_by_text(lv_screen_active(), "Message") == NULL);
+    for (int i = 0; i < 400 && mesh_phy_fake_sent_count() <= recent_before; i++)
+        settle(5);
+    bool detail_requested = false;
+    for (int i = recent_before; i < mesh_phy_fake_sent_count(); i++) {
+        size_t n;
+        const uint8_t *sent = mesh_phy_fake_sent(i, &n);
+        uint8_t scratch[MESH_MAX_PAYLOAD_LEN];
+        mesh_msg_t msg;
+        mesh_header_t h;
+        if (mesh_header_unpack(sent, n, &h) &&
+            mesh_msg_parse(sent, n, cfg.channels, MESH_CHANNEL_SLOTS,
+                           scratch, sizeof scratch, &msg) &&
+            h.to == recent_node && msg.data.portnum == MESH_PORT_NODEINFO &&
+            msg.data.want_response && msg.data.payload_len > 0) {
+            mesh_user_t user;
+            detail_requested = mesh_user_decode(msg.data.payload,
+                                                 msg.data.payload_len, &user) &&
+                               user.role == 1;
+        }
+    }
+    step("opening recent nameless detail requests NodeInfo", detail_requested);
+    os_view_pop();
+    settle(100);
+    const int repeat_before = mesh_phy_fake_sent_count();
+    step("recent nameless node reopens", click_text("!89abcdef"));
+    step("recent identity request remains visible on reopen",
+         find_by_text(lv_screen_active(), "Asked") != NULL);
+    settle(600);
+    step("reopening detail respects whois cooldown",
+         mesh_phy_fake_sent_count() == repeat_before);
+    os_view_pop();
+    mesh_nodedb_heard(0x89abcdeeu, (uint32_t)time(NULL) - 600,
+                      -90, 1.0f, 2);
+    step("stale nameless node is not queried",
+         !svc_mesh_request_recent_nodeinfo(0x89abcdeeu));
     os_app_home();
 
     /* CLIENT_MUTE still answers a traceroute addressed to itself. */
@@ -270,6 +702,15 @@ static int run_meshtastic_test(void)
     mesh_msgs_clear();
     mesh_msgs_load((uint32_t)time(NULL));
     step("deletion survives reload", mesh_msgs_count() == 1 && !mesh_msgs_at(0)->conv.dm);
+    step("nodes tab selected before app exit", click_text("Nodes"));
+    os_app_home();
+    os_app_open("meshtastic");
+    settle(100);
+    lv_obj_t *all_chip = find_by_text(lv_screen_active(), "All");
+    step("ordinary app entry resets to All",
+         all_chip &&
+         (lv_color_to_u32(lv_obj_get_style_bg_color(lv_obj_get_parent(all_chip),
+                                                    LV_PART_MAIN)) & 0xffffff) == 0x1f6feb);
     mesh_test_traceroute();
     printf("meshtastic: %d failures\n", s_story_fail);
     return s_story_fail ? 1 : 0;

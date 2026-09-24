@@ -57,6 +57,39 @@ static bool maps_test_visible(const char *text)
     return true;
 }
 
+static lv_obj_t *maps_test_node_card(lv_obj_t *root, const char *name)
+{
+    if (lv_obj_check_type(root, &lv_label_class) &&
+        !strcmp(lv_label_get_text(root), name)) {
+        for (lv_obj_t *o = lv_obj_get_parent(root); o; o = lv_obj_get_parent(o)) {
+            if (lv_obj_check_type(o, &lv_textarea_class)) break;
+            if (lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE)) return o;
+        }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(root); i++) {
+        lv_obj_t *found = maps_test_node_card(lv_obj_get_child(root, i), name);
+        if (found) return found;
+    }
+    return NULL;
+}
+
+static bool maps_test_favorite_touch(lv_obj_t *root)
+{
+    if (lv_obj_check_type(root, &lv_image_class) &&
+        lv_obj_get_width(root) == 28 && lv_obj_get_height(root) == 28) {
+        lv_obj_t *button = lv_obj_get_parent(root);
+        if (button && lv_obj_check_type(button, &lv_button_class)) {
+            lv_area_t a;
+            lv_obj_get_coords(button, &a);
+            return lv_obj_get_height(button) >= OS_TOUCH_FLOOR && a.y1 >= 48 &&
+                   a.y2 < lv_display_get_vertical_resolution(NULL);
+        }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(root); i++)
+        if (maps_test_favorite_touch(lv_obj_get_child(root, i))) return true;
+    return false;
+}
+
 static int run_maps_test(void)
 {
     for (int f = 0; f < 3000 && !os_app_count(); f++) settle(1);
@@ -86,6 +119,18 @@ static int run_maps_test(void)
         if (search) lv_textarea_set_text(search, "NODE1024");
         settle(200);
         step("mesh search indexes entries beyond 255", search && maps_test_visible("NODE1024"));
+        lv_obj_t *node_card = maps_test_node_card(lv_screen_active(), "NODE1024");
+        if (node_card) lv_obj_send_event(node_card, LV_EVENT_CLICKED, NULL);
+        step("list opens positioned node", node_card != NULL);
+        settle(40);
+        step("node list selection opens detail", os_view_depth() == 2);
+        step("node detail offers map", find_by_text(lv_screen_active(), "View on map") != NULL);
+        lv_obj_t *view_map = find_by_text(lv_screen_active(), "View on map");
+        if (view_map) lv_obj_scroll_to_view(view_map, LV_ANIM_OFF);
+        step("node map action works", click_text("View on map"));
+        settle(120);
+        step("node detail focuses map", !strcmp(os_app_current(), "maps") &&
+             maps_test_visible("NODE1024") && maps_test_target("View node"));
         os_app_home();
         app_maps_focus(40.4168, -3.7038, NULL); os_app_open("maps"); settle(650);
         step("map loads full database", mesh_nodedb_count() == MESH_NODES_MAX);
@@ -112,10 +157,10 @@ static int run_maps_test(void)
         step("map opens node detail", click_text("View node") && !strcmp(os_app_current(), "meshtastic") && os_view_depth() == 2);
         settle(100);
         step("correct node after database reload", find_by_text(lv_screen_active(), "!00000400") != NULL);
-        step("favorite button touch floor", maps_test_target("Pin to the top"));
+        step("favorite heart touch floor", maps_test_favorite_touch(lv_screen_active()));
         step("return action touch floor", maps_test_target("Back to map"));
         os_ui_set_rotation_mode(wide ? 0 : 90); settle(60);
-        step("open node detail reflows on rotation", maps_test_target("Pin to the top") && maps_test_target("Back to map"));
+        step("open node detail reflows on rotation", maps_test_favorite_touch(lv_screen_active()) && maps_test_target("Back to map"));
         os_ui_set_rotation_mode(wide ? 90 : 0); settle(60);
         os_view_pop(); settle(150);
         step("shell Back returns to Maps", !strcmp(os_app_current(), "maps") && os_view_depth() == 1);
@@ -124,8 +169,7 @@ static int run_maps_test(void)
         if (marker) lv_obj_get_coords(marker, &camera_after);
         step("return keeps projected camera exactly", marker && !memcmp(&camera_before, &camera_after, sizeof camera_before));
         step("reopen same node", click_text("View node"));
-        step("node message keeps navigation context", click_text("Message") && os_view_depth() == 3);
-        os_view_pop(); settle(40);
+        step("unkeyed node hides direct message action", find_by_text(lv_screen_active(), "Message") == NULL);
         step("explicit return also works", click_text("Back to map") && !strcmp(os_app_current(), "maps"));
         settle(100);
 

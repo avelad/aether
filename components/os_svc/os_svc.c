@@ -102,7 +102,10 @@ void os_radio_set(os_radio_t r, bool on)
     const char *k = radio_key(r);
     if (!k) return;
     os_svc_set_enabled(k, on);
-    if (!on) return;
+    if (!on) {
+        rails_follow();
+        return;
+    }
 
     /* The C6 runs one mode. Switching a radio on therefore switches off
      * whatever needs the other mode — enforced here rather than in each caller,

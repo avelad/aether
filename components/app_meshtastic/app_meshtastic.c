@@ -31,6 +31,7 @@
 #include "os_i18n.h"
 #include "os_list.h"
 #include "os_notify.h"
+#include "os_power.h"
 #include <time.h>
 
 #include "os_input.h"
@@ -39,6 +40,7 @@
 #include "os_time.h"
 
 #include "app_meshtastic_i18n_M.inc"
+#include "heart_icons.h"
 
 /* Missing translation falls back to English, never to a null. */
 static const char *M(int id)
@@ -191,7 +193,7 @@ static void collect_convs(void)
      * the list wants without a sort. */
     for (int i = mesh_msgs_count() - 1; i >= 0 && s_conv_n < CONV_MAX; i--) {
         const mesh_hist_t *m = mesh_msgs_at(i);
-        if (!conv_wanted(&m->conv)) continue;
+        if (m->reaction || !conv_wanted(&m->conv)) continue;
         bool seen = false;
         for (int k = 0; k < s_conv_n; k++) {
             if (mesh_conv_same(&s_conv[k], &m->conv)) { seen = true; break; }
@@ -224,7 +226,7 @@ static const mesh_hist_t *last_in(const mesh_conv_t *c)
 {
     for (int i = mesh_msgs_count() - 1; i >= 0; i--) {
         const mesh_hist_t *m = mesh_msgs_at(i);
-        if (mesh_conv_same(&m->conv, c)) return m;
+        if (!m->reaction && mesh_conv_same(&m->conv, c)) return m;
     }
     return NULL;
 }
@@ -247,6 +249,8 @@ static void conv_title(const mesh_conv_t *c, char *out, size_t cap)
 /* ------------------------------------------------------------- the thread -- */
 
 static mesh_conv_t s_open;      /* which conversation the thread view shows */
+static uint32_t s_reply_id;
+static lv_obj_t *s_reply_preview;
 
 /* A bubble. Ours on the right, theirs on the left, which is the one convention
  * everybody already knows and costs nothing to honour. */
@@ -328,6 +332,7 @@ static void senders_tick(lv_timer_t *t)
 
 static void bubble(lv_obj_t *root, const mesh_hist_t *m)
 {
+    if (m->reaction && mesh_msgs_find(&s_open, m->reply_id)) return;
     const bool mine = (m->from == 0);
 
     lv_obj_t *row = lv_obj_create(root);
@@ -374,13 +379,9 @@ static void bubble(lv_obj_t *root, const mesh_hist_t *m)
     }
 
     lv_obj_t *b = lv_obj_create(row);
-    /* The sender travels with the bubble, so a long press knows whose it was
-     * without the handler having to find the message again. */
-    if (!mine && !s_open.dm) {
-        lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(b, bubble_long_cb, LV_EVENT_LONG_PRESSED,
-                            (void *)(uintptr_t)m->from);
-    }
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, bubble_long_cb, LV_EVENT_LONG_PRESSED,
+                        (void *)(uintptr_t)m->id);
     lv_obj_set_width(b, LV_PCT(78));
     lv_obj_set_height(b, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_color(b, lv_color_hex(mine ? 0x1f6feb : 0x161b22), LV_PART_MAIN);
@@ -388,11 +389,60 @@ static void bubble(lv_obj_t *root, const mesh_hist_t *m)
     lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(b, 9, LV_PART_MAIN);
     lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    if (m->reply_id) {
+        const mesh_hist_t *original = mesh_msgs_find(&s_open, m->reply_id);
+        char quote[120];
+        if (original) {
+            const mesh_node_t *sender = mesh_nodedb_find(original->from);
+            char nm[48];
+            const char *who = original->from == 0 ? M(M_YOU) :
+                sender ? mesh_nodedb_name(sender, nm, sizeof nm) : NULL;
+            char fallback[16];
+            if (!who) { snprintf(fallback, sizeof fallback, "!%08x", (unsigned)original->from); who = fallback; }
+            snprintf(quote, sizeof quote, "↪ %s · %.65s", who, original->text);
+        } else {
+            snprintf(quote, sizeof quote, "↪ #%08x · %s", (unsigned)m->reply_id,
+                     M(M_ORIGINAL_MISSING));
+        }
+        lv_obj_t *q = line(b, quote, 0x9ec5ff);
+        lv_obj_set_width(q, LV_PCT(100));
+    }
     lv_obj_t *t = lv_label_create(b);
     lv_label_set_text(t, m->text);
     lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(t, LV_PCT(100));
     lv_obj_set_style_text_color(t, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+
+    /* A reaction is a separate Meshtastic packet but reads as a chip on the
+     * referenced message. Reactions whose original is missing use the compact
+     * quoted bubble above so no received information disappears. */
+    if (!m->reaction) {
+        char glyphs[4][20] = {{0}};
+        unsigned counts[4] = {0};
+        int used = 0;
+        for (int i = 0; i < mesh_msgs_count(); i++) {
+            const mesh_hist_t *r = mesh_msgs_at(i);
+            if (!r || !r->reaction || r->reply_id != m->id ||
+                !mesh_conv_same(&r->conv, &s_open)) continue;
+            int j = 0;
+            for (; j < used; j++) if (!strcmp(glyphs[j], r->text)) break;
+            if (j == used && used < 4) {
+                size_t bytes = strnlen(r->text, sizeof glyphs[0] - 1);
+                while (bytes && ((unsigned char)r->text[bytes] & 0xC0u) == 0x80u)
+                    bytes--;
+                memcpy(glyphs[used], r->text, bytes);
+                glyphs[used][bytes] = '\0';
+                used++;
+            }
+            if (j < 4) counts[j]++;
+        }
+        for (int j = 0; j < used; j++) {
+            char chip[40];
+            snprintf(chip, sizeof chip, "%.19s %u", glyphs[j], counts[j]);
+            lv_obj_t *c = line(b, chip, 0xb8d8ff);
+            lv_obj_set_width(c, LV_SIZE_CONTENT);
+        }
+    }
 
     /* THE GATE, per message. Three states and not two: an outgoing message that
      * only ever said "sent" would be claiming something the mesh never told
@@ -403,6 +453,25 @@ static void bubble(lv_obj_t *root, const mesh_hist_t *m)
 }
 
 static lv_obj_t *s_compose, *s_tx_err, *s_thread_root, *s_compose_bar;
+
+static void reply_preview_update(void)
+{
+    if (!s_reply_preview) return;
+    if (!s_reply_id) { lv_obj_add_flag(s_reply_preview, LV_OBJ_FLAG_HIDDEN); return; }
+    const mesh_hist_t *m = mesh_msgs_find(&s_open, s_reply_id);
+    char text[100];
+    if (m) snprintf(text, sizeof text, "↪ %.72s   ×", m->text);
+    else snprintf(text, sizeof text, "↪ #%08x   ×", (unsigned)s_reply_id);
+    lv_label_set_text(s_reply_preview, text);
+    lv_obj_remove_flag(s_reply_preview, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void reply_cancel_cb(lv_event_t *e)
+{
+    (void)e;
+    s_reply_id = 0;
+    reply_preview_update();
+}
 
 /* THE ROOT IS REMEMBERED, NOT DEDUCED.
  *
@@ -424,8 +493,10 @@ static void send_cb(lv_event_t *e)
     const char *t = lv_textarea_get_text(s_compose);
     if (t == NULL || t[0] == '\0') return;
 
-    const svc_mesh_tx_t r = svc_mesh_send_text(&s_open, t);
+    const svc_mesh_tx_t r = svc_mesh_send_text_ref(&s_open, t, s_reply_id, false);
     if (r == SVC_MESH_TX_OK) {
+        s_reply_id = 0;
+        reply_preview_update();
         lv_textarea_set_text(s_compose, "");
         if (s_tx_err) lv_label_set_text(s_tx_err, "");
 
@@ -454,6 +525,7 @@ static void send_cb(lv_event_t *e)
           : r == SVC_MESH_TX_BUSY       ? M(M_TX_BUSY)
           : r == SVC_MESH_TX_DUTY_SPENT ? M(M_TX_DUTY)
           : r == SVC_MESH_TX_NO_CHANNEL ? M(M_TX_NOCHANNEL)
+          : r == SVC_MESH_TX_NO_KEY     ? M(M_DM_WAITKEY)
                                         : M(M_TX_LONG));
     }
 }
@@ -497,7 +569,8 @@ static void thread_gone(lv_event_t *e)
     if (s_sender_timer) { lv_timer_delete(s_sender_timer); s_sender_timer = NULL; }
     if (s_thread_timer) { lv_timer_delete(s_thread_timer); s_thread_timer = NULL; }
     s_sender_n = 0;
-    s_thread_root = s_compose_bar = s_compose = s_tx_err = NULL;
+    s_thread_root = s_compose_bar = s_compose = s_tx_err = s_reply_preview = NULL;
+    s_reply_id = 0;
 }
 
 /* The reference svc_mesh posts notifications under. The two have to agree, so
@@ -537,9 +610,10 @@ static void thread_fill(lv_obj_t *feed)
     const int count = mesh_msgs_count();
     for (int i = 0; i < count; i++) {
         const mesh_hist_t *m = mesh_msgs_at(i);
-        if (m == NULL || !mesh_conv_same(&m->conv, &s_open)) continue;
+        if (m == NULL || !mesh_conv_same(&m->conv, &s_open) ||
+            (m->reaction && mesh_msgs_find(&s_open, m->reply_id))) continue;
         total++;
-        if (m->state == MESH_MSG_RECEIVED) received++;
+        if (m->state == MESH_MSG_RECEIVED && !m->reaction) received++;
     }
 
     /* The window, counted in messages of THIS conversation. Widened enough to
@@ -575,12 +649,13 @@ static void thread_fill(lv_obj_t *feed)
 
     for (int i = 0; i < count; i++) {
         const mesh_hist_t *m = mesh_msgs_at(i);
-        if (m == NULL || !mesh_conv_same(&m->conv, &s_open)) continue;
+        if (m == NULL || !mesh_conv_same(&m->conv, &s_open) ||
+            (m->reaction && mesh_msgs_find(&s_open, m->reply_id))) continue;
 
         const bool drawn = (seen_total >= skip);
         seen_total++;
 
-        if (m->state == MESH_MSG_RECEIVED) {
+        if (m->state == MESH_MSG_RECEIVED && !m->reaction) {
             if (drawn && first_unread >= 0 && seen_received == first_unread) {
                 lv_obj_t *d = line(feed, M(M_NEWLINE), 0xe8590c);
                 lv_obj_set_width(d, LV_PCT(100));
@@ -642,6 +717,7 @@ static void thread_live_tick(lv_timer_t *t)
 
 static void thread_create(lv_obj_t *root)
 {
+    s_reply_id = 0;
     lv_obj_add_event_cb(root, thread_gone, LV_EVENT_DELETE, NULL);
     /* A fresh open starts at the newest page. Kept across a live refresh, so
      * loading older messages and then receiving one does not throw them away. */
@@ -704,6 +780,12 @@ static void thread_create(lv_obj_t *root)
      * REASON -- shown under the field rather than swallowed, because a message
      * that silently did not go is worse than one that visibly did not. */
     s_thread_root = feed;
+    s_reply_preview = lv_label_create(root);
+    lv_obj_set_width(s_reply_preview, LV_PCT(100));
+    lv_label_set_long_mode(s_reply_preview, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_color(s_reply_preview, lv_color_hex(0x9ec5ff), LV_PART_MAIN);
+    lv_obj_add_flag(s_reply_preview, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(s_reply_preview, reply_cancel_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *bar = lv_obj_create(root);
     s_compose_bar = bar;
     lv_obj_set_size(bar, LV_PCT(100), LV_SIZE_CONTENT);
@@ -759,7 +841,7 @@ static void thread_create(lv_obj_t *root)
      *
      * We learn the key from their NodeInfo, so this clears itself: the request
      * below asks for one, and re-entering the thread finds it. */
-    if (s_open.dm && !mesh_nodedb_has_pkc(s_open.node)) {
+    if (s_open.dm && !svc_mesh_can_dm(s_open.node)) {
         lv_obj_add_state(sb, LV_STATE_DISABLED);
         lv_obj_add_state(s_compose, LV_STATE_DISABLED);
         lv_textarea_set_placeholder_text(s_compose, "");
@@ -940,9 +1022,29 @@ static void conv_row(lv_obj_t *parent, int index, void *user)
 /* ------------------------------------------------------------- the nodes -- */
 
 static uint32_t s_node;      /* which node the detail view shows */
+static bool s_node_whois_asked;
 static bool s_map_origin;
 static bool node_back(void) { return s_map_origin && app_maps_return(); }
 static void return_map_cb(lv_event_t *e) { (void)e; node_back(); }
+
+static void show_node_map_cb(lv_event_t *e)
+{
+    const uint32_t num = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    const mesh_node_t *n = mesh_nodedb_find(num);
+    if (n == NULL || !n->has_pos) return;
+    app_maps_focus_mesh_node(num, n->lat / 1e7, n->lon / 1e7);
+    os_app_open("maps");
+}
+
+static const char *role_name(uint8_t role)
+{
+    static const char *const names[] = {
+        "CLIENT", "CLIENT_MUTE", "ROUTER", "ROUTER_CLIENT", "REPEATER",
+        "TRACKER", "SENSOR", "TAK", "CLIENT_HIDDEN", "LOST_AND_FOUND",
+        "TAK_TRACKER", "ROUTER_LATE", "CLIENT_BASE"
+    };
+    return role < sizeof names / sizeof names[0] ? names[role] : NULL;
+}
 
 static void kv(lv_obj_t *c, const char *k, const char *v)
 {
@@ -991,15 +1093,48 @@ static void dm_cb(lv_event_t *e);
 static void trace_open_cb(lv_event_t *e);
 
 /* --- long press on a message -------------------------------------------
- *
- * A channel is where you meet somebody you have never spoken to: their name
- * appears above a message and there is nothing to do with it. Holding the
- * message is the natural reach -- the sender is already under the thumb -- and
- * it opens the two things anybody wants at that moment.
- *
- * Only on a channel. In a direct conversation there is one other person and
- * their detail is one tap up in the title. */
+ * Reply and react belong on every message, including our own. Channel messages
+ * also offer the sender's node detail and a keyed direct message. */
 static uint32_t s_press_node;
+static uint32_t s_press_msg_id;
+
+static void press_reply_cb(lv_event_t *e)
+{
+    (void)e;
+    os_modal_close();
+    s_reply_id = s_press_msg_id;
+    reply_preview_update();
+}
+
+static void press_reaction_send_cb(lv_event_t *e)
+{
+    const char *emoji = lv_event_get_user_data(e);
+    os_modal_close();
+    const svc_mesh_tx_t result = svc_mesh_send_text_ref(&s_open, emoji,
+                                                       s_press_msg_id, true);
+    if (result != SVC_MESH_TX_OK && s_tx_err)
+        lv_label_set_text(s_tx_err, result == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) :
+                                     result == SVC_MESH_TX_NO_RADIO ? M(M_TX_NORADIO) :
+                                     result == SVC_MESH_TX_DUTY_SPENT ? M(M_TX_DUTY) :
+                                     M(M_TX_BUSY));
+}
+
+static void press_react_cb(lv_event_t *e)
+{
+    (void)e;
+    os_modal_close();
+    lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
+    static const char *const emoji[] = {"❤️", "👍", "😂", "🎉"};
+    for (unsigned i = 0; i < sizeof emoji / sizeof emoji[0]; i++) {
+        lv_obj_t *b = lv_button_create(card);
+        lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);
+        lv_obj_add_event_cb(b, press_reaction_send_cb, LV_EVENT_CLICKED,
+                            (void *)emoji[i]);
+        lv_obj_t *l = lv_label_create(b);
+        lv_label_set_text(l, emoji[i]);
+        lv_obj_center(l);
+    }
+}
 
 static void press_info_cb(lv_event_t *e)
 {
@@ -1013,21 +1148,24 @@ static void press_dm_cb(lv_event_t *e)
     (void)e;
     os_modal_close();
     s_node = s_press_node;
-    dm_cb(NULL);
+    if (svc_mesh_can_dm(s_node)) dm_cb(NULL);
 }
 
 static void bubble_long_cb(lv_event_t *e)
 {
-    const uint32_t num = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
-    if (num == 0 || s_open.dm) return;
-    s_press_node = num;
+    const uint32_t id = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    const mesh_hist_t *message = mesh_msgs_find(&s_open, id);
+    if (!message || message->reaction) return;
+    s_press_node = message->from;
+    s_press_msg_id = id;
 
     lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
 
     char nm[48], title[64];
-    const mesh_node_t *n = mesh_nodedb_find(num);
-    if (n != NULL) snprintf(title, sizeof title, "%s", mesh_nodedb_name(n, nm, sizeof nm));
-    else           snprintf(title, sizeof title, "!%08x", (unsigned)num);
+    const mesh_node_t *n = mesh_nodedb_find(s_press_node);
+    if (s_press_node == 0) snprintf(title, sizeof title, "%s", M(M_YOU));
+    else if (n != NULL) snprintf(title, sizeof title, "%s", mesh_nodedb_name(n, nm, sizeof nm));
+    else snprintf(title, sizeof title, "!%08x", (unsigned)s_press_node);
 
     lv_obj_t *h = lv_label_create(card);
     lv_label_set_text(h, title);
@@ -1035,10 +1173,14 @@ static void bubble_long_cb(lv_event_t *e)
     lv_obj_set_style_align(h, LV_ALIGN_CENTER, LV_PART_MAIN);
 
     const struct { const char *t; lv_event_cb_t cb; uint32_t bg; } ROWS[] = {
+        { M(M_REPLY),    press_reply_cb, 0x1f6feb },
+        { M(M_REACT),    press_react_cb, 0x21262d },
         { M(M_NODEINFO), press_info_cb, 0x21262d },
         { M(M_DMTO),     press_dm_cb,   0x1f6feb },
     };
-    for (unsigned i = 0; i < 2; i++) {
+    for (unsigned i = 0; i < sizeof ROWS / sizeof ROWS[0]; i++) {
+        if (i >= 2 && (s_press_node == 0 || s_open.dm)) continue;
+        if (i == 3 && !svc_mesh_can_dm(s_press_node)) continue;
         lv_obj_t *b = lv_button_create(card);
         lv_obj_set_width(b, LV_PCT(100));
         lv_obj_set_height(b, OS_ROW_MIN);
@@ -1058,6 +1200,7 @@ static void whois_cb(lv_event_t *e)
     lv_obj_t *btn = lv_event_get_target(e);
     lv_obj_t *l = lv_obj_get_child(btn, 0);
     if (svc_mesh_request_nodeinfo(s_node) == SVC_MESH_TX_OK && l != NULL) {
+        s_node_whois_asked = true;
         /* Answered on the button, where the eye already is. The name arrives
          * when it arrives -- usually seconds, and the list updates itself. */
         lv_label_set_text(l, M(M_ASKED));
@@ -1068,7 +1211,7 @@ static void dm_cb(lv_event_t *e)
 {
     if (e && lv_event_get_user_data(e)) s_node = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
     const mesh_node_t *n = mesh_nodedb_find(s_node);
-    if (n == NULL) return;
+    if (n == NULL || !svc_mesh_can_dm(s_node)) return;
 
     s_open.dm = true;
     s_open.channel = 0;
@@ -1096,9 +1239,16 @@ static void fav_cb(lv_event_t *e)
     node_detail_create(s_detail_root);
 }
 
+static void node_detail_deleted(lv_event_t *e)
+{
+    if (s_detail_root == lv_event_get_target(e)) s_detail_root = NULL;
+}
+
 static void node_detail_create(lv_obj_t *root)
 {
     s_detail_root = root;
+    lv_obj_remove_event_cb(root, node_detail_deleted);
+    lv_obj_add_event_cb(root, node_detail_deleted, LV_EVENT_DELETE, NULL);
     lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
@@ -1137,18 +1287,17 @@ static void node_detail_create(lv_obj_t *root)
      * "Meshtastic: ADAN". Both names travel over the air and both are what
      * somebody reads against another device's screen, so both get a row.
      *
-     * Said missing rather than left out: a node that has not introduced itself
-     * is a different thing from one whose name we forgot to draw, and the
-     * button below is what does something about it. */
+     * A node that has not introduced itself can still be queried with the
+     * action below; unknown names do not need placeholder rows. */
     if (n->long_name[0])  kv(c, M(M_LONGNAME), n->long_name);
-    else                  kv(c, M(M_LONGNAME), M(M_NONAME));
     if (n->short_name[0]) kv(c, M(M_SHORTNAME), n->short_name);
     kv(c, "ID", id);
     if (n->hw_model[0])   kv(c, "Hardware", n->hw_model);
+    if (n->has_role && role_name(n->role)) kv(c, M(M_ROLE), role_name(n->role));
 
     char hops[32];
     hops_text(hops, sizeof hops, n->hops);
-    kv(c, M(M_HOPS_LBL), hops);
+    if (n->hops >= 0) kv(c, M(M_HOPS_LBL), hops);
 
     /* The SNR only when we have one. It is not stored in the node file, so a
      * reloaded node has 0.0 — and printing "SNR 0.0" claims a measurement
@@ -1159,20 +1308,11 @@ static void node_detail_create(lv_obj_t *root)
         if (n->rssi_dbm) snprintf(v, sizeof v, "%d dBm", n->rssi_dbm);
         else snprintf(v, sizeof v, "—");
     }
-    kv(c, M(M_SIGNAL), v);
+    if (n->rssi_dbm || n->snr_db != 0.0f) kv(c, M(M_SIGNAL), v);
 
     if (n->has_pos) {
-        /* Their coordinates, and how far — the distance is what somebody
-         * actually wants and the coordinates are what they can check. */
         snprintf(v, sizeof v, "%.4f %.4f", n->lat / 1e7, n->lon / 1e7);
         kv(c, M(M_POS), v);
-        if (s_cfg.position_enabled) {
-            /* Only when we have a position of our own to measure from — a
-             * distance from a place we do not know is a made-up number. */
-            kv(c, M(M_DIST), "—");
-        }
-    } else {
-        kv(c, M(M_POS), M(M_NOPOS));
     }
 
     if (n->has_battery) {
@@ -1190,10 +1330,14 @@ static void node_detail_create(lv_obj_t *root)
         snprintf(v, sizeof v, "%.1f %%", (double)n->channel_utilization);
         kv(c, M(M_CHANNEL_UTIL), v);
     }
+    if (n->has_air_util_tx) {
+        snprintf(v, sizeof v, "%.2f %%", (double)n->air_util_tx);
+        kv(c, M(M_AIR_UTIL_TX), v);
+    }
 
     char seen[16];
     ago(seen, sizeof seen, n->last_heard_s, now_s());
-    kv(c, M(M_SEEN), seen);
+    if (n->last_heard_s) kv(c, M(M_SEEN), seen);
 
     /* Only worth offering when we do not already know. One transmission for a
      * name, against hours of waiting for their own periodic broadcast. */
@@ -1206,22 +1350,36 @@ static void node_detail_create(lv_obj_t *root)
         lv_obj_set_style_shadow_width(wb, 0, LV_PART_MAIN);
         lv_obj_add_event_cb(wb, whois_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)n->num);
         lv_obj_t *wl = lv_label_create(wb);
-        lv_label_set_text(wl, M(M_WHOIS));
+        lv_label_set_text(wl, M(s_node_whois_asked ? M_ASKED : M_WHOIS));
         lv_obj_center(wl);
     }
 
     /* Message first: writing to somebody is what a node detail is usually
      * opened for, and pinning is the housekeeping beside it. */
-    lv_obj_t *mb = lv_button_create(actions);
-    lv_obj_set_width(mb, LV_PCT(100));
-    lv_obj_set_height(mb, OS_ROW_MIN);
-    lv_obj_set_style_bg_color(mb, lv_color_hex(0x1f6feb), LV_PART_MAIN);
-    lv_obj_set_style_radius(mb, 10, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(mb, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(mb, dm_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)n->num);
-    lv_obj_t *ml = lv_label_create(mb);
-    lv_label_set_text(ml, M(M_MESSAGE));
-    lv_obj_center(ml);
+    if (n->has_pos) {
+        lv_obj_t *map = lv_button_create(actions);
+        lv_obj_set_size(map, LV_PCT(100), OS_ROW_MIN);
+        lv_obj_set_style_bg_color(map, lv_color_hex(0x1f3b63), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(map, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(map, show_node_map_cb, LV_EVENT_CLICKED,
+                            (void *)(uintptr_t)n->num);
+        lv_obj_t *label = lv_label_create(map);
+        lv_label_set_text(label, M(M_SHOW_MAP));
+        lv_obj_center(label);
+    }
+
+    if (svc_mesh_can_dm(n->num)) {
+        lv_obj_t *mb = lv_button_create(actions);
+        lv_obj_set_width(mb, LV_PCT(100));
+        lv_obj_set_height(mb, OS_ROW_MIN);
+        lv_obj_set_style_bg_color(mb, lv_color_hex(0x1f6feb), LV_PART_MAIN);
+        lv_obj_set_style_radius(mb, 10, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(mb, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(mb, dm_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)n->num);
+        lv_obj_t *ml = lv_label_create(mb);
+        lv_label_set_text(ml, M(M_MESSAGE));
+        lv_obj_center(ml);
+    }
 
     if (n->num != s_cfg.node_num) {
         lv_obj_t *tb = lv_button_create(actions);
@@ -1238,17 +1396,14 @@ static void node_detail_create(lv_obj_t *root)
     lv_obj_t *b = lv_button_create(actions);
     lv_obj_set_height(b, OS_ROW_MIN);
     lv_obj_set_width(b, LV_PCT(100));
-    lv_obj_set_style_bg_color(b, lv_color_hex(n->favourite ? 0x30363d : 0xd29922),
+    lv_obj_set_style_bg_color(b, lv_color_hex(n->favourite ? 0x6e3b58 : 0x30363d),
                               LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(b, fav_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)n->num);
-    lv_obj_t *bl = lv_label_create(b);
-    lv_label_set_text(bl, M(n->favourite ? M_FAV_OFF : M_FAV_ON));
+    lv_obj_t *bl = lv_image_create(b);
+    lv_image_set_src(bl, n->favourite ? &mesh_heart_filled : &mesh_heart_outline);
     lv_obj_center(bl);
 
-    lv_obj_t *why = line(actions, M(M_FAV_WHY), 0x8b949e);
-    lv_obj_set_style_text_font(why, &aether_font_20, 0);
-    lv_label_set_long_mode(why, LV_LABEL_LONG_WRAP);
     lv_obj_remove_event_cb(root, node_layout);
     lv_obj_add_event_cb(root, node_layout, LV_EVENT_SIZE_CHANGED, NULL);
 }
@@ -1258,10 +1413,27 @@ static void node_detail_create(lv_obj_t *root)
  * the packet id and result; this view only snapshots and draws them. */
 static lv_obj_t *s_trace_root;
 static lv_timer_t *s_trace_timer;
+static lv_obj_t *s_trace_countdown;
+static bool s_trace_wake_held;
 static uint32_t s_trace_seen_rev;
 static uint32_t s_trace_seen_nodes_rev;
 static uint32_t s_trace_target;
 static svc_mesh_tx_t s_trace_send_error;
+
+static void trace_wake_sync(const svc_mesh_trace_t *snap)
+{
+    const bool waiting = s_trace_root && s_trace_send_error == SVC_MESH_TX_OK &&
+        snap->target == s_trace_target &&
+        (snap->state == SVC_MESH_TRACE_QUEUED ||
+         snap->state == SVC_MESH_TRACE_WAITING);
+    if (waiting && !s_trace_wake_held) {
+        os_power_wake_lock();
+        s_trace_wake_held = true;
+    } else if (!waiting && s_trace_wake_held) {
+        os_power_wake_unlock();
+        s_trace_wake_held = false;
+    }
+}
 
 static const char *trace_name(uint32_t num, char *buf, size_t cap)
 {
@@ -1321,9 +1493,11 @@ static void trace_redraw(void)
     if (!s_trace_root) return;
     svc_mesh_trace_t snap;
     svc_mesh_trace_snapshot(&snap);
+    trace_wake_sync(&snap);
     s_trace_seen_rev = snap.revision;
     s_trace_seen_nodes_rev = mesh_nodedb_revision();
     lv_obj_t *root = s_trace_root;
+    s_trace_countdown = NULL;
     lv_obj_clean(root);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 10, 0);
@@ -1362,6 +1536,10 @@ static void trace_redraw(void)
     lv_obj_set_style_bg_color(banner, lv_color_hex(status_color), 0);
     lv_obj_set_style_border_width(banner, 0, 0);
     lv_obj_set_style_radius(banner, 12, 0);
+    lv_obj_set_flex_flow(banner, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(banner, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(banner, 8, 0);
     lv_obj_remove_flag(banner, LV_OBJ_FLAG_SCROLLABLE);
     char status_detail[100];
     if (snap.state == SVC_MESH_TRACE_FAILED && snap.routing_error &&
@@ -1372,6 +1550,21 @@ static void trace_redraw(void)
     }
     lv_obj_t *st = line(banner, status, 0xe6edf3);
     lv_obj_set_style_text_font(st, &aether_font_20, 0);
+    lv_obj_set_width(st, 0);
+    lv_obj_set_flex_grow(st, 1);
+    lv_label_set_long_mode(st, LV_LABEL_LONG_WRAP);
+    if (s_trace_send_error == SVC_MESH_TX_OK && snap.target == s_trace_target &&
+        (snap.state == SVC_MESH_TRACE_QUEUED ||
+         snap.state == SVC_MESH_TRACE_WAITING)) {
+        lv_obj_t *spin = lv_spinner_create(banner);
+        lv_obj_set_size(spin, 24, 24);
+        lv_spinner_set_anim_params(spin, 900, 200);
+        s_trace_countdown = line(banner, "", 0x8b949e);
+        lv_obj_set_width(s_trace_countdown, 72);
+        lv_label_set_long_mode(s_trace_countdown, LV_LABEL_LONG_CLIP);
+        if (snap.state == SVC_MESH_TRACE_WAITING)
+            lv_label_set_text_fmt(s_trace_countdown, "%u s", (unsigned)snap.seconds_remaining);
+    }
 
     if (s_trace_send_error == SVC_MESH_TX_OK &&
         snap.target == s_trace_target && snap.state == SVC_MESH_TRACE_RECEIVED) {
@@ -1435,16 +1628,22 @@ static void trace_tick(lv_timer_t *t)
     (void)t;
     svc_mesh_trace_t snap;
     svc_mesh_trace_snapshot(&snap);
+    trace_wake_sync(&snap);
     if (s_trace_root &&
         (snap.revision != s_trace_seen_rev ||
          mesh_nodedb_revision() != s_trace_seen_nodes_rev))
         trace_redraw();
+    else if (s_trace_countdown && snap.state == SVC_MESH_TRACE_WAITING &&
+             snap.target == s_trace_target)
+        lv_label_set_text_fmt(s_trace_countdown, "%u s", (unsigned)snap.seconds_remaining);
 }
 
 static void trace_view_deleted(lv_event_t *e)
 {
     (void)e;
     if (s_trace_timer) { lv_timer_delete(s_trace_timer); s_trace_timer = NULL; }
+    if (s_trace_wake_held) { os_power_wake_unlock(); s_trace_wake_held = false; }
+    s_trace_countdown = NULL;
     s_trace_root = NULL;
 }
 
@@ -1470,6 +1669,7 @@ static void node_open(uint32_t num)
 {
     const mesh_node_t *n = mesh_nodedb_find(num);
     if (n == NULL) return;
+    s_node_whois_asked = svc_mesh_request_recent_nodeinfo(num);
     s_node = num;
 
     static char title[64];
@@ -1563,6 +1763,7 @@ static void rebuild_index(void)
     for (int i = 0; i < n && i < MESH_NODES_MAX; i++) {
         const mesh_node_t *nd = mesh_nodedb_at(i);
         if (nd == NULL) continue;
+        if (nd->num == s_cfg.node_num) continue;
         if (s_fav_only && !nd->favourite) continue;
         if (s_search[0] != '\0') {
             char nm[48], id[16];
@@ -1759,6 +1960,7 @@ static void rebuild(lv_obj_t *root)
      * otherwise not exist as far as the list is concerned. */
     mesh_config_load(&s_cfg);
     os_swipe_close_open();
+    s_list = NULL;
     lv_obj_clean(root);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
@@ -1779,7 +1981,10 @@ static void rebuild(lv_obj_t *root)
     chip(bar, M(M_NODES),    s_nodes,               -1);
 
     if (s_nodes) {
-        if (mesh_nodedb_count() == 0) { empty(root, M(M_NONODES), M(M_QUIET)); return; }
+        rebuild_index();
+        if (s_idx_n == 0 && s_search[0] == '\0' && !s_fav_only) {
+            empty(root, M(M_NONODES), M(M_QUIET)); return;
+        }
 
         s_search_ta = lv_textarea_create(root);
         lv_obj_set_width(s_search_ta, LV_PCT(100));
@@ -1830,6 +2035,8 @@ static void rebuild(lv_obj_t *root)
 static void on_create(lv_obj_t *root)
 {
     s_map_origin = false;
+    s_nodes = false;
+    s_tab = 0;
     mesh_config_load(&s_cfg);
     /* When the radio has run, svc_mesh already restored these stores. When it
      * has never run (radio disabled), the app still needs the card history.
@@ -1901,6 +2108,19 @@ static void live_tick(lv_timer_t *t)
     if (rev == s_seen_rev && nodes_rev == s_seen_nodes_rev) return;
     s_seen_rev = rev;
     s_seen_nodes_rev = nodes_rev;
+    if (s_detail_root && !s_trace_root) {
+        const int32_t y = lv_obj_get_scroll_y(s_detail_root);
+        lv_obj_clean(s_detail_root);
+        node_detail_create(s_detail_root);
+        lv_obj_update_layout(s_detail_root);
+        lv_obj_scroll_to_y(s_detail_root, y, LV_ANIM_OFF);
+        return;
+    }
+    if (s_nodes && s_list != NULL) {
+        rebuild_index();
+        os_list_update(s_list, s_idx_n, node_row, NULL);
+        return;
+    }
     rebuild(s_main_root);
 }
 
@@ -1918,6 +2138,8 @@ static void on_destroy(void)
     if (s_search_timer) { lv_timer_delete(s_search_timer); s_search_timer = NULL; }
     if (s_live_timer)   { lv_timer_delete(s_live_timer);   s_live_timer = NULL; }
     if (s_trace_timer)  { lv_timer_delete(s_trace_timer); s_trace_timer = NULL; }
+    if (s_trace_wake_held) { os_power_wake_unlock(); s_trace_wake_held = false; }
+    s_trace_countdown = NULL;
     s_trace_root = NULL;
     s_main_root = s_detail_root = NULL;
     s_thread_root = s_compose_bar = s_compose = s_tx_err = NULL;
@@ -1950,6 +2172,7 @@ static void map_open_node(uint32_t num)
 {
     const mesh_node_t *n = mesh_nodedb_find(num);
     if (n == NULL) return;
+    s_node_whois_asked = svc_mesh_request_recent_nodeinfo(num);
     s_node = num;
 
     os_app_open("meshtastic");

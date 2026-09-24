@@ -93,6 +93,9 @@ static void test_mesh_is_a_different_chip(void)
           "runs beside Remote ID");
     os_radio_set(OS_RADIO_WIFI, true);
     CHECK(os_radio_on(OS_RADIO_MESH), "and beside Wi-Fi");
+    CHECK(!g_lora_asleep, "enabling Meshtastic wakes LoRa");
+    os_radio_set(OS_RADIO_MESH, false);
+    CHECK(g_lora_asleep, "disabling Meshtastic sleeps LoRa immediately");
 }
 
 static void test_airplane(void)

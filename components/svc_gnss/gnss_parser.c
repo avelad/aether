@@ -479,6 +479,11 @@ void gnss_parser_state(const gnss_parser_t *p, gnss_state_t *out)
     *out = p->state;
 }
 
+uint32_t gnss_parser_rmc_cycle(const gnss_parser_t *p)
+{
+    return p ? p->cycle : 0;
+}
+
 int gnss_parser_sats(const gnss_parser_t *p, gnss_sat_t *out, int max)
 {
     if (!p || !out || max <= 0) return 0;

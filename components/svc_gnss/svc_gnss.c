@@ -39,6 +39,7 @@ static bool     s_sync_pending;
 static bool     s_synced;
 static int64_t  s_sync_deadline_us;
 static bool     s_powered;
+static int64_t  s_last_fix_us;
 /* THE MODULE'S OWN CONFIGURATION IS THE ONE WE USE.
  *
  * The L76K datasheet gives its defaults as GPS + BeiDou at 1 Hz, and
@@ -85,10 +86,12 @@ void svc_gnss_set_enabled(bool on)
     if (s_enabled == on) return;
     s_enabled = on;
     save_pref();
-    if (!on) {                    /* drop everything immediately */
-        s_holds = 0;
+    if (!on) {                    /* power down immediately; callers keep their holds */
         s_linger_until_us = 0;
         s_sync_pending = false;
+        lock();
+        s_last_fix_us = 0;
+        unlock();
     }
 }
 
@@ -212,6 +215,9 @@ static void gnss_task(void *arg)
         } else if (!want && s_powered) {
             board_gps_stop();
             s_powered = false;
+            lock();
+            s_last_fix_us = 0;
+            unlock();
         }
 
         if (!s_powered) { vTaskDelay(pdMS_TO_TICKS(IDLE_MS)); continue; }
@@ -231,7 +237,13 @@ static void gnss_task(void *arg)
         size_t n = board_gps_read(buf, sizeof(buf));
         if (n > 0) {
             lock();
+            const uint32_t before = gnss_parser_rmc_cycle(s_parser);
             gnss_parser_feed(s_parser, buf, n);
+            gnss_state_t fix;
+            gnss_parser_state(s_parser, &fix);
+            if (gnss_parser_rmc_cycle(s_parser) != before &&
+                fix.valid && fix.fix != GNSS_FIX_NONE)
+                s_last_fix_us = esp_timer_get_time();
             unlock();
             try_time_sync();
         } else {
@@ -270,6 +282,15 @@ void svc_gnss_state(gnss_state_t *out)
     lock();
     gnss_parser_state(s_parser, out);
     unlock();
+}
+
+bool svc_gnss_recent_fix(uint32_t max_age_ms)
+{
+    if (!s_enabled || !s_powered) return false;
+    lock();
+    const int64_t at = s_last_fix_us;
+    unlock();
+    return at > 0 && esp_timer_get_time() - at <= (int64_t)max_age_ms * 1000;
 }
 
 int svc_gnss_sats(gnss_sat_t *out, int max)

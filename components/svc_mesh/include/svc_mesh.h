@@ -6,12 +6,9 @@
  * with the radio gate, so switching Meshtastic off in the control centre stops
  * a receiver rather than only a preference.
  *
- * RECEIVING COMES FIRST, AND THAT IS DELIBERATE. Nothing here transmits yet.
- * After the GNSS -- days spent reasoning above a radio whose antenna was the
- * fault -- the honest order is to prove this chain can hear real traffic before
- * anything is built on the assumption that it can, and before putting energy
- * into the air. svc_mesh_stats() exists so that proof is visible on the device
- * instead of inferred from a screen two layers up.
+ * It receives and transmits on the selected Meshtastic channel. The service
+ * owns airtime limits, retries, identity exchange and the radio lifecycle;
+ * svc_mesh_stats() exposes the actual link state to the UI.
  */
 #pragma once
 
@@ -85,12 +82,16 @@ typedef enum {
     SVC_MESH_TX_BUSY,         /* queue full */
     SVC_MESH_TX_DUTY_SPENT,   /* the 10% hour is gone */
     SVC_MESH_TX_NO_CHANNEL,   /* channel slot disabled or no longer configured */
+    SVC_MESH_TX_NO_KEY,       /* direct message cannot be sealed for this peer */
     SVC_MESH_TX_TOO_LONG,
 } svc_mesh_tx_t;
 
 /* Send a text message to a channel or a node. The message is recorded in the
  * history immediately so it appears in the thread the moment it is typed. */
 svc_mesh_tx_t svc_mesh_send_text(const mesh_conv_t *conv, const char *text);
+svc_mesh_tx_t svc_mesh_send_text_ref(const mesh_conv_t *conv, const char *text,
+                                     uint32_t reply_id, bool reaction);
+bool svc_mesh_can_dm(uint32_t node);
 
 /* Announce who we are: our NodeInfo, broadcast to the primary channel.
  *
@@ -102,15 +103,23 @@ svc_mesh_tx_t svc_mesh_announce(void);
 
 /* Ask one node who it is.
  *
- * Meshtastic has no "request" packet: you send YOUR NodeInfo with
- * want_response set, and a well-behaved node answers with its own. So this
- * costs one transmission and usually earns a name back within seconds --
- * against the hours of waiting for the node's own periodic broadcast, which is
- * why two thirds of a fresh node list reads "!49b66db0".
- *
- * `node` of MESH_NODE_BROADCAST asks everybody in earshot, which fills a list
- * fast and is a lot of other people's airtime. Offered, not done by itself. */
+ * Send our User in a directed NODEINFO_APP with want_response set, as stock
+ * firmware does. Broadcast requests are refused to avoid a reply storm. */
 svc_mesh_tx_t svc_mesh_request_nodeinfo(uint32_t node);
+
+/* When a node detail lacks a name or role, request identity only for a node
+ * heard in the last five minutes. Repeated opens within one minute reuse the
+ * request; nameless details show that one was already sent. */
+bool svc_mesh_request_recent_nodeinfo(uint32_t node);
+
+#ifdef AETHER_SIM
+/* Advance one pending DM to its timeout without waiting for real airtime. */
+void svc_mesh_test_expire_dm(uint32_t id);
+/* Age the active traceroute without a 30-second UI test delay. */
+void svc_mesh_test_age_trace(uint32_t seconds);
+/* Make the measured battery report due in the simulator. */
+void svc_mesh_test_due_telemetry(void);
+#endif
 
 typedef enum {
     SVC_MESH_TRACE_IDLE,
@@ -127,6 +136,7 @@ typedef struct {
     uint32_t request_id;
     uint32_t revision;
     uint32_t routing_error;
+    uint8_t seconds_remaining; /* 30-second response window, zero when done */
     int8_t return_hops;  /* -1 when the sender did not set hop_start */
     mesh_route_t route;
 } svc_mesh_trace_t;

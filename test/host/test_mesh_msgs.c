@@ -226,6 +226,27 @@ static void test_same_second_read(void)
     CHECK(mesh_msgs_unread(&CH0) == 0, "opening did not advance within same second");
 }
 
+static void test_replies_and_reactions(void)
+{
+    mesh_msgs_clear();
+    mesh_msgs_add_rx(&CH0, 0xAA, 0x1234, 1000, 0, "Original");
+    mesh_msgs_mark_read(&CH0, 1000);
+    mesh_hist_t *reply = mesh_msgs_add_rx_ref(&CH0, 0xBB, 0x1235, 1001, 0,
+                                              "Respuesta", 0x1234, false);
+    CHECK(reply && reply->reply_id == 0x1234, "reply id was lost on receive");
+    mesh_msgs_add_rx_ref(&CH0, 0xCC, 0x1236, 1002, 0, "❤️", 0x1234, true);
+    CHECK(mesh_msgs_unread(&CH0) == 1, "reaction counted as an unread message");
+    CHECK(mesh_msgs_find(&CH0, 0x1234) != NULL, "quoted original not found");
+    char text[8192];
+    CHECK(mesh_msgs_format(text, sizeof text) > 0, "format reply metadata");
+    CHECK(mesh_msgs_parse(text, NULL) == 3, "reply/reaction round trip count");
+    CHECK(mesh_msgs_at(1)->reply_id == 0x1234 && !mesh_msgs_at(1)->reaction,
+          "reply metadata did not survive reload");
+    CHECK(mesh_msgs_at(2)->reply_id == 0x1234 && mesh_msgs_at(2)->reaction,
+          "reaction metadata did not survive reload");
+    CHECK(mesh_msgs_unread(&CH0) == 1, "reaction changed unread count after reload");
+}
+
 int main(void)
 {
     printf("mesh_msgs: the history and its acknowledgements\n");
@@ -238,6 +259,7 @@ int main(void)
     test_sending_does_not_survive();
     test_parse_hostile();
     test_same_second_read();
+    test_replies_and_reactions();
 
     if (fails) { printf("mesh_msgs: %d FAILED\n", fails); return 1; }
     printf("mesh_msgs: all checks passed\n");

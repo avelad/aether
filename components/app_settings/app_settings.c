@@ -248,6 +248,8 @@ typedef struct {
 static mirror_t    s_mirror[MIRROR_MAX];
 static int         s_mirror_n;
 static lv_timer_t *s_mirror_timer;
+static mirror_t    s_root_mirror[MIRROR_MAX];
+static int         s_root_mirror_n;
 
 static void mirror_apply(lv_timer_t *t)
 {
@@ -305,6 +307,10 @@ static void mirror_gone(lv_event_t *e)
 void settings_mirror_start(lv_obj_t *parent)
 {
     if (s_mirror_n == 0) return;
+    if (s_mirror_timer) {
+        lv_timer_delete(s_mirror_timer);
+        s_mirror_timer = NULL;
+    }
     mirror_apply(NULL);                    /* right from the first frame */
     s_mirror_timer = lv_timer_create(mirror_apply, 400, NULL);
     lv_obj_add_event_cb(parent, mirror_gone, LV_EVENT_DELETE, NULL);
@@ -2376,8 +2382,11 @@ static void home_group(lv_obj_t *root, int title, const int *indices, int count)
     lv_obj_add_event_cb(card, home_card_layout, LV_EVENT_SIZE_CHANGED, NULL);
 }
 
+static lv_obj_t *s_settings_root;
+
 static void on_create(lv_obj_t *root)
 {
+    s_settings_root = root;
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 16, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 12, LV_PART_MAIN);
@@ -2403,6 +2412,24 @@ static void on_create(lv_obj_t *root)
     home_group(root, T_GROUP_SYSTEM, system, 4);
     lv_obj_update_layout(root);
     settings_mirror_start(root);
+    s_root_mirror_n = s_mirror_n;
+    memcpy(s_root_mirror, s_mirror, sizeof s_root_mirror);
+}
+
+static void settings_on_resume(void)
+{
+    if (!s_settings_root) return;
+    s_mirror_n = s_root_mirror_n;
+    memcpy(s_mirror, s_root_mirror, sizeof s_mirror);
+    if (s_mirror_timer) lv_timer_delete(s_mirror_timer);
+    mirror_apply(NULL);
+    s_mirror_timer = lv_timer_create(mirror_apply, 400, NULL);
+}
+
+static void settings_on_destroy(void)
+{
+    s_settings_root = NULL;
+    s_root_mirror_n = 0;
 }
 
 static const os_app_t SETTINGS_APP = {
@@ -2411,7 +2438,8 @@ static const os_app_t SETTINGS_APP = {
     .icon = AETHER_SYM_SETTINGS,
     .color = 0x8a949e,
     .on_create = on_create,
-    .on_destroy = NULL,
+    .on_destroy = settings_on_destroy,
+    .on_resume = settings_on_resume,
 };
 
 void app_settings_register(void) { os_app_register(&SETTINGS_APP); }

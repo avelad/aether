@@ -28,14 +28,22 @@ static void test_hearing(void)
     mesh_nodedb_clear();
 
     CHECK(mesh_nodedb_count() == 0, "starts empty");
+    const uint32_t rev = mesh_nodedb_revision();
     mesh_node_t *n = mesh_nodedb_heard(0x1111u, 1000, -96, 4.8f, 2);
     CHECK(n != NULL && mesh_nodedb_count() == 1, "first sighting creates an entry");
+    CHECK(mesh_nodedb_revision() != rev, "a new node must wake the live list");
     CHECK(n->rssi_dbm == -96 && n->hops == 2, "link fields");
 
     /* Hearing it again updates rather than duplicating. */
     mesh_nodedb_heard(0x1111u, 2000, -80, 6.0f, 1);
     CHECK(mesh_nodedb_count() == 1, "a second packet created a second entry");
     CHECK(mesh_nodedb_find(0x1111u)->rssi_dbm == -80, "the link was not updated");
+    const uint32_t link_rev = mesh_nodedb_revision();
+    mesh_nodedb_heard(0x1111u, 2001, -79, 6.1f, 1);
+    CHECK(mesh_nodedb_revision() == link_rev, "tiny link changes should not redraw the list");
+    CHECK(mesh_nodedb_set_position(0x1111u, 394788900, -64487400, false, 0),
+          "position update accepted");
+    CHECK(mesh_nodedb_revision() != link_rev, "position must wake the open detail");
 
     /* Neither of these is a node, and either would sit at the top forever. */
     CHECK(mesh_nodedb_heard(0, 1000, -90, 1.0f, 1) == NULL, "node 0 is not a node");
@@ -401,12 +409,23 @@ int main(void)
         .has_battery = true, .battery_level = 101,
         .has_voltage = true, .voltage = 4.2f,
         .has_channel_utilization = true, .channel_utilization = 12.5f,
+        .has_air_util_tx = true, .air_util_tx = 0.75f,
     };
     CHECK(mesh_nodedb_set_metrics(0xAA, &metrics), "device metrics stored");
     mesh_node_t *metric_node = mesh_nodedb_find(0xAA);
     CHECK(metric_node && metric_node->battery_pct == 101 &&
-          metric_node->has_voltage && metric_node->has_channel_utilization,
+          metric_node->has_voltage && metric_node->has_channel_utilization &&
+          metric_node->has_air_util_tx && metric_node->air_util_tx == 0.75f,
           "telemetry fields missing");
+    CHECK(mesh_nodedb_set_role(0xAA, 1), "peer role stored");
+    char role_file[512];
+    CHECK(mesh_nodedb_format(role_file, sizeof role_file) > 0, "role serialized");
+    int role_bad = 0;
+    CHECK(mesh_nodedb_parse(role_file, &role_bad) == 1 && !role_bad,
+          "role file reloads");
+    metric_node = mesh_nodedb_find(0xAA);
+    CHECK(metric_node && metric_node->has_role && metric_node->role == 1,
+          "CLIENT_MUTE role survives reboot");
     /* Full-capacity persistence, with the largest names and public keys, not
      * just 1024 tiny entries. Uses the same budget as the production SD store. */
     CHECK(MESH_NODES_MAX == 1024, "requested node capacity");

@@ -201,13 +201,13 @@ half of it. Meshtastic is not "text over LoRa".
 | **Join / share a channel by QR** | The `meshtastic.org/e/#…` link is base64url protobuf. The codec and both join/share screens are built, including the explicit frequency in full links |
 | Text on a channel | The point |
 | **Direct messages** | Addressed to a node number instead of broadcast. Current Meshtastic peers require PKC; our X25519/AES path is built and checked on hardware |
-| Acknowledgements and retries | Incoming acknowledgements and routing errors update message state. A timeout and retransmission loop for direct messages is still missing |
+| Acknowledgements and retries | Incoming acknowledgements and routing errors update message state. A direct message now has three attempts with a 30-second ACK window after each send; exhaustion becomes UNACKED |
 | Node list with **hop count** | `hop_start − hop_limit` from the header, plus the neighbour it arrived through |
-| **Node position** | Received coordinates are shown; altitude is stored. Distance/bearing against our own GNSS is still missing; the node detail currently shows a dash for distance |
+| **Node position** | Received coordinates are shown; altitude is stored. The detail opens Maps centered on that node. Distance/bearing against our own GNSS is still missing, so no placeholder is shown |
 | **Nodes on the map, with a layers button** | The map already draws Remote ID aircraft on `s_air` with the same projection; mesh nodes are a second layer. The button says what is DRAWN, never what the radio listens to |
-| Our own position broadcast, with precision | See §6 — Settings and the precision/scheduling logic exist, but the radio sender is still missing; off by default |
+| Our own position broadcast, with precision | See §6 — a recent GNSS fix is sent on the primary channel with configured precision and movement/interval limits; off by default |
 | Device role — **CLIENT_MUTE** | Fixed for this handheld; it never relays other nodes' traffic |
-| **Telemetry** | Receive other nodes' battery, voltage and channel utilisation. Our own telemetry stays off to avoid extra traffic |
+| **Telemetry** | Receive battery, voltage, Channel Util and Air Util TX from peers when present. Our measured battery/voltage and radio airtime are broadcast on the primary channel after one minute, then at most every 30 minutes while the radio is on; unavailable battery values are omitted |
 | Duty-cycle and airtime budget | A 10 % limit is a real constraint; the radio screen shows what is spent |
 | Message notification | Fires with the app closed, through `os_notify`. **Per channel and for direct messages separately** — see §4.1 |
 
@@ -284,20 +284,51 @@ already answers. The only hand-written part is the `WHY_*` entry in
 - **Waypoints** — shared map pins. Pairs naturally with the Maps layer and is
   genuinely useful in the field; it is v2 only because it needs the map layer
   from v1 to exist first.
-- **Emoji reactions** (the tapback flag on the Data payload). The font work in
-  §5.2 is the prerequisite.
-- **Traceroute — built and confirmed working on the user's device.** The node view starts a
+- **Replies and emoji reactions — built, field check pending.** Text replies
+  carry `reply_id`; tapbacks carry the emoji flag and the referenced packet ID.
+  The chat shows a compact quote above replies and reaction counts on the
+  original message. Both survive a restart, and an unavailable original is
+  identified by packet ID. Long-press a message to reply or react.
+- **Traceroute — built; live replies need another field check.** The node view starts a
   port-70 RouteDiscovery on the primary channel. It tracks queueing, the radio
-  send, response, routing errors and timeout, and shows named outward and
+  send, response, routing errors and a 30-second timeout, and shows named outward and
   return hops with quarter-dB SNR when reported. This CLIENT_MUTE device also
   answers traces addressed to it without relaying other packets. The reviewed
   [vertical](mockups/meshtastic-traceroute.svg) and
   [horizontal](mockups/meshtastic-traceroute-horizontal.svg) mocks remain as UI
-  references. The peer firmware/version was not recorded, so that detail of
-  interoperability remains to be documented.
+  references. A request has been observed traversing the mesh while the handheld
+  still waited for a reply; that observation does not prove the return packet
+  reached the handheld. Incoming replies on any configured channel are now
+  matched by target and request ID, and the service logs unmatched replies.
 - **Canned messages** — fixed quick replies. An on-screen keyboard is slow and
   a glove makes it slower; this is worth more here than on a phone.
 - **Favourites — built.** Ignored nodes are pending.
+
+### Port and CLIENT_MUTE interoperability audit (2026-09-24)
+
+The port numbers are checked against the upstream
+[`portnums.proto`](https://github.com/meshtastic/protobufs/blob/master/meshtastic/portnums.proto).
+`CLIENT_MUTE` means this handheld never relays another node's packet. It still
+receives channel traffic and answers requests addressed to itself.
+
+| Port | Current behaviour |
+|---|---|
+| `TEXT_MESSAGE_APP` (1) | Receive and send channel text, PKC direct messages, quoted replies and emoji reactions; route acknowledgements update status |
+| `POSITION_APP` (3) | Receive and store node positions; send our own position only when enabled, GNSS has a recent fix, and the configured movement/interval policy permits it |
+| `NODEINFO_APP` (4) | Receive and store names, key and advertised role (including proto3's omitted default `CLIENT`); directed identity requests send our full User with `want_response`, including the fixed CLIENT_MUTE role, and responses carry the request ID. Unknown text senders trigger rate-limited identity requests; opening a node missing a name or role that was heard in the last five minutes can ask once per minute. A peer can suppress its reply when its own airtime limits apply |
+| `ROUTING_APP` (5) | Receive ACK/NAK and answer directed `want_ack`; no relay |
+| `TELEMETRY_APP` (67) | Decode received DeviceMetrics (battery, voltage, Channel Util, Air Util TX); transmit our measured battery/voltage and one-minute detected channel activity plus one-hour TX airtime on the primary channel every 30 minutes. Other telemetry variants are ignored |
+| `TRACEROUTE_APP` (70) | Send route requests, decode matching replies, answer requests addressed to us; no relay |
+| `TEXT_MESSAGE_COMPRESSED_APP` (7), `ALERT_APP` (11), `WAYPOINT_APP` (8) | Not displayed or decoded as user messages yet. Waypoints remain a planned feature |
+| Other registered or private ports | Header can identify the sender, but the payload is ignored; no generic application handler |
+
+The node list may therefore show an ID when a packet is only a visible mesh
+header, its channel cannot be decrypted, or no `User` packet has reached us.
+This is not evidence that every such sender has a broken NodeInfo codec. The
+automatic request is limited to decoded text senders and nameless nodes heard
+in the last five minutes to avoid a request storm.
+The recent QR and telemetry changes, the identity exchange with stock peers,
+and traceroute to a peer without cached NodeInfo need renewed field checks.
 
 ### Out, and why
 
@@ -404,9 +435,9 @@ one box per codepoint, because LVGL drops the joiners itself. If that turns out
 to read as corruption in real traffic, collapsing a run of boxes into a single
 placeholder is a message-path job, not a font one.
 
-Worth knowing while we are here: Meshtastic carries an **emoji flag** on the
-Data payload for reactions — a "tapback". Not v1, but the field exists and the
-font work is a prerequisite for ever using it.
+Meshtastic carries an **emoji flag** and `reply_id` on Data. The app now uses
+both for reactions and quoted replies; interoperability still needs a radio
+check with a stock client.
 
 ## 6. Position privacy is a decision, not a checkbox
 
@@ -415,11 +446,12 @@ default channel that anyone within range can hear. Meshtastic offers a precision
 control; we surface it as a *choice with a stated consequence*, defaulting to
 **off**, and never turn it on as a side effect of anything else.
 
-**The intended behaviour is configurable in Settings**, not hard-wired: a switch to broadcast at
-all, the precision to broadcast at (a deliberately coarse option matters — many
-people want to be findable to within a kilometre and not to within ten metres),
-and the interval. Off by default. The precision and movement/interval functions
-are tested, but `svc_mesh` does not yet encode or transmit POSITION_APP packets.
+**The behaviour is configurable in Settings**: a switch to broadcast at all,
+the precision, and the interval. Off by default. `svc_mesh` takes a GNSS hold
+while position sharing is enabled and sends `POSITION_APP` only with a recent
+fix. It applies the chosen precision before encoding latitude and longitude;
+altitude is omitted so a coarse horizontal position does not reveal precise
+elevation. A failed radio send backs off for 30 seconds.
 
 **Built, and the rule is the firmware's** (`truncateCoordinate()` in
 `src/mesh/PositionPrecision.cpp`, v2.7.26.54e0d8d):
@@ -556,11 +588,11 @@ Two details that are not obvious:
   what the gate asks for.
 
 **M4's message model has three outgoing states:** SENDING, DELIVERED after an
-acknowledgement, and UNACKED after an explicit routing error or local packet-build
-failure. A late or duplicate ack does not resurrect a message already given up
-on. `mesh_msgs_retried()` can count attempts and end in UNACKED, but no service
-loop calls it: an unanswered direct message can remain SENDING until reboot.
-Timeout handling and retransmission are still needed to meet M4's gate.
+acknowledgement, and UNACKED after an explicit routing error, local packet-build
+failure, or three unanswered transmissions. The service retries with the same
+packet ID after each 30-second ACK window and waits another 30 seconds after
+the third attempt before ending in UNACKED. A late or duplicate ACK does not
+resurrect a message already given up on.
 
 ### exFAT: not supported, and not going to be
 
@@ -624,8 +656,8 @@ at all.
 | **M0** | ✅ **Done.** Colour emoji set, `lv_imgfont` binding, picker on the keyboard's `USER_2` page | A note shows ❤️ as one glyph, 👍🏽 as 👍, and an emoji we do not carry as a box |
 | **M1** | 🟢 **code complete, gate open.** The `mesh_phy` seam, the header, PSK expansion, channel hash, the nonce, the cipher, the `Data` codec, whole-frame build/parse and receive deduplication — all host-tested. The NodeDB moves to M4, where the node list it feeds is built. **The gate still needs captured packets** (see below) | **Host**: decrypt and decode known-good captured packets; round-trip a text message through the encode path |
 | **M2** | 🟢 **done on hardware.** `mesh_phy_sx1262` drives the radio with duty-cycle accounting; channel and PKC direct messages were exchanged with a stock T-Deck Plus in both directions | **Hardware**: exchange text with a stock Meshtastic node on SFNarrow ✅ |
-| **M3** | 🟠 **config and QR built; position sending pending.** The preset table, persisted config, node identity from the MAC, radio screen, precision and movement rules, QR join/share and eight-slot channel browser are built. The position controls currently do not make `svc_mesh` transmit a POSITION_APP packet. No manual channel editor: a channel is joined from a QR | Config survives a reboot ✅; a scanned channel QR joins the right slot without touching the primary ✅; position broadcast still needs implementation and a field test |
-| **M4** | 🟠 **mostly built; direct-message timeout/retry pending.** Conversations and node list, history with incoming acknowledgements and routing errors, NodeDB favourites and prune, notification references that open the right conversation, and sending on real hardware are built. A direct message with no reply can stay SENDING until reboot | Add bounded retransmission and an UNACKED timeout, then verify against a silent peer |
+| **M3** | 🟡 **code complete, field gate open.** Config, QR, channel browser and precision/movement rules are built. Position broadcasting now uses a recent GNSS fix and transmits a privacy-truncated POSITION_APP packet. No manual channel editor: a channel is joined from a QR | Config and QR checks ✅; confirm position packet and precision on a stock receiver |
+| **M4** | 🟡 **code complete, field gate open.** Conversations, node list, acknowledgements and routing errors, favourites and prune are built. Direct messages now retry twice at 30-second intervals and become UNACKED after a final 30-second wait | Confirm retries, ACK cancellation and final UNACKED against a silent stock peer |
 | **M5** | 🟢 **done.** Maps draws the node layer from the same NodeDB the app uses — green dots, amber for a favourite, nodes with no position skipped rather than put on null island. A layers button opens a sheet with Aircraft and Mesh nodes, and the note that a layer only controls what is drawn. Tapping a node puts it on the map's card (name, `!number`, battery, hops, RSSI) with a button into the app's node detail, and the card closes by tapping the map off it or by its X | A layer switched off stops being drawn and changes nothing about the radio ✅ — verified by counting the drawn dots with the switch on and off |
 
 M1 is the majority of the work and **none of it needs hardware**, which is the

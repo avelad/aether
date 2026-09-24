@@ -70,6 +70,8 @@ void           gnss_parser_destroy(gnss_parser_t *p);
 /* Feed raw NMEA; complete sentences update the state as they arrive. */
 void           gnss_parser_feed(gnss_parser_t *p, const char *data, size_t len);
 void           gnss_parser_state(const gnss_parser_t *p, gnss_state_t *out);
+/* Increments on every complete RMC sentence, including invalid fixes. */
+uint32_t       gnss_parser_rmc_cycle(const gnss_parser_t *p);
 /* UTC calendar fields -> Unix epoch seconds, with no dependence on the current
  * timezone (newlib has no timegm). Returns 0 when the date is not usable. */
 int64_t gnss_utc_to_epoch(const gnss_state_t *st);
@@ -107,6 +109,8 @@ void svc_gnss_restart(int mode);
 void svc_gnss_request_time_sync(void);
 bool svc_gnss_time_synced(void);
 void svc_gnss_state(gnss_state_t *out);
+/* True only when a valid fix was parsed recently while the receiver is on. */
+bool svc_gnss_recent_fix(uint32_t max_age_ms);
 int  svc_gnss_sats(gnss_sat_t *out, int max);
 
 #ifdef __cplusplus

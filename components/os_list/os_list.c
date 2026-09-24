@@ -95,6 +95,20 @@ void os_list_set(lv_obj_t *list, int total, os_list_row_cb row, void *user)
     render(list);
 }
 
+void os_list_update(lv_obj_t *list, int total, os_list_row_cb row, void *user)
+{
+    list_state_t *st = lv_obj_get_user_data(list);
+    if (!st) return;
+    const int32_t y = lv_obj_get_scroll_y(list);
+    st->total = total;
+    st->row = row;
+    st->user = user;
+    if (st->shown < st->page) st->shown = st->page;
+    render(list);
+    lv_obj_update_layout(list);
+    lv_obj_scroll_to_y(list, y, LV_ANIM_OFF);
+}
+
 void os_list_refresh(lv_obj_t *list)
 {
     list_state_t *st = lv_obj_get_user_data(list);

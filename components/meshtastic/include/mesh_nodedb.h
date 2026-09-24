@@ -37,6 +37,8 @@ typedef struct {
     char     long_name[MESH_LONG_NAME_MAX];
     char     short_name[MESH_SHORT_NAME_MAX];
     char     hw_model[20];                 /* "HELTEC_V3" — theirs, not ours */
+    bool     has_role;
+    uint8_t  role;                         /* DeviceConfig.Role from their User */
 
     /* Link, from the last packet heard. */
     int16_t  rssi_dbm;
@@ -56,8 +58,8 @@ typedef struct {
     bool     has_battery;
     uint8_t  battery_pct;
     float    voltage;
-    bool     has_voltage, has_channel_utilization;
-    float    channel_utilization;
+    bool     has_voltage, has_channel_utilization, has_air_util_tx;
+    float    channel_utilization, air_util_tx;
 
     /* Their X25519 public key, from NodeInfo. Without it a direct message to
      * this node falls back to channel encryption — which on the default channel
@@ -148,6 +150,7 @@ mesh_node_t *mesh_nodedb_at(int index);
  * Returns false only when the table is full of favourites. */
 bool mesh_nodedb_set_user(uint32_t num, const char *long_name,
                           const char *short_name, uint32_t hw_model);
+bool mesh_nodedb_set_role(uint32_t num, uint32_t role);
 
 /* Position, from a POSITION packet. `lat`/`lon` are Meshtastic's 1e-7 degrees.
  * Altitude is only stored when the sender sent one: a node that reports no

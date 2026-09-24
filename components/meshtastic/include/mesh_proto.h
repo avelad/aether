@@ -170,12 +170,14 @@ size_t mesh_route_encode(const mesh_route_t *route, uint8_t *out, size_t cap);
 /* DeviceMetrics inside Telemetry (port 67). Other telemetry variants are
  * ignored; absent optional fields never overwrite values already known. */
 typedef struct {
-    bool has_battery, has_voltage, has_channel_utilization;
+    bool has_battery, has_voltage, has_channel_utilization, has_air_util_tx;
     uint32_t battery_level;  /* >100 means external power */
-    float voltage, channel_utilization;
+    float voltage, channel_utilization, air_util_tx;
 } mesh_device_metrics_t;
 bool mesh_device_metrics_decode(const uint8_t *buf, size_t len,
                                 mesh_device_metrics_t *out);
+size_t mesh_device_metrics_encode(const mesh_device_metrics_t *metrics,
+                                  uint32_t time_s, uint8_t *out, size_t cap);
 
 /* --- what rides inside a Data, for the two ports that populate a node list ---
  *
@@ -193,6 +195,7 @@ typedef struct {
     uint32_t hw_model;       /* their HardwareModel enum; we do not interpret it */
     bool    is_licensed;
     uint32_t role;
+    bool has_role;
     uint8_t public_key[32];  /* PKC, when they publish one */
     size_t  public_key_len;
 } mesh_user_t;

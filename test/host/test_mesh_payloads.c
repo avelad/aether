@@ -50,12 +50,24 @@ static void test_user_unknown_fields_survive(void)
     printf("  user survives unknown fields ok\n");
 }
 
-static void test_user_requires_an_id(void)
+static void test_user_without_id(void)
 {
     const uint8_t buf[] = { 0x12, 0x04, 'N','a','m','e' };   /* name, no id */
     mesh_user_t u;
-    assert(!mesh_user_decode(buf, sizeof buf, &u));
-    printf("  user without an id is rejected ok\n");
+    assert(mesh_user_decode(buf, sizeof buf, &u));
+    assert(u.id[0] == '\0' && strcmp(u.long_name, "Name") == 0);
+    printf("  user without an id uses packet sender ok\n");
+}
+
+static void test_user_role_presence(void)
+{
+    const uint8_t explicit_client[] = {0x38, 0x00};
+    mesh_user_t u;
+    assert(mesh_user_decode(explicit_client, sizeof explicit_client, &u));
+    assert(u.has_role && u.role == 0);
+    const uint8_t no_role[] = {0x12, 0x01, 'N'};
+    assert(mesh_user_decode(no_role, sizeof no_role, &u));
+    assert(!u.has_role);
 }
 
 static void test_position(void)
@@ -122,6 +134,21 @@ static void test_device_metrics(void)
     assert(m.has_channel_utilization && m.channel_utilization == 12.5f);
     assert(!mesh_device_metrics_decode(buf, sizeof buf - 1, &m));
     assert(!m.has_battery);
+    mesh_device_metrics_t measured = {
+        .has_battery = true, .battery_level = 87,
+        .has_voltage = true, .voltage = 3.91f,
+        .has_channel_utilization = true, .channel_utilization = 2.5f,
+        .has_air_util_tx = true, .air_util_tx = 0.75f,
+    };
+    uint8_t encoded[40];
+    const size_t encoded_len = mesh_device_metrics_encode(&measured, 1790000000u,
+                                                           encoded, sizeof encoded);
+    assert(encoded_len && mesh_device_metrics_decode(encoded, encoded_len, &m));
+    assert(m.has_battery && m.battery_level == 87 && m.has_voltage &&
+           m.voltage > 3.90f && m.voltage < 3.92f &&
+           m.has_channel_utilization && m.channel_utilization == 2.5f &&
+           m.has_air_util_tx && m.air_util_tx == 0.75f);
+    assert(mesh_device_metrics_encode(&measured, 0, encoded, 4) == 0);
     printf("  device telemetry ok\n");
 }
 
@@ -130,7 +157,8 @@ int main(void)
     printf("mesh payloads (User, Position)\n");
     test_user();
     test_user_unknown_fields_survive();
-    test_user_requires_an_id();
+    test_user_without_id();
+    test_user_role_presence();
     test_position();
     test_position_needs_both();
     test_garbage();

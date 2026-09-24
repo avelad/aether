@@ -83,15 +83,40 @@ static mesh_hist_t *add(const mesh_conv_t *conv, uint32_t from, uint32_t id,
 mesh_hist_t *mesh_msgs_add_rx(const mesh_conv_t *conv, uint32_t from, uint32_t id,
                              uint32_t now_s, int hops, const char *text)
 {
-    return add(conv, from, id, now_s, hops, text, MESH_MSG_RECEIVED);
+    return mesh_msgs_add_rx_ref(conv, from, id, now_s, hops, text, 0, false);
+}
+
+mesh_hist_t *mesh_msgs_add_rx_ref(const mesh_conv_t *conv, uint32_t from, uint32_t id,
+                                 uint32_t now_s, int hops, const char *text,
+                                 uint32_t reply_id, bool reaction)
+{
+    mesh_hist_t *m = add(conv, from, id, now_s, hops, text, MESH_MSG_RECEIVED);
+    if (m) { m->reply_id = reply_id; m->reaction = reaction; }
+    return m;
 }
 
 mesh_hist_t *mesh_msgs_add_tx(const mesh_conv_t *conv, uint32_t id,
                              uint32_t now_s, const char *text)
 {
+    return mesh_msgs_add_tx_ref(conv, id, now_s, text, 0, false);
+}
+
+mesh_hist_t *mesh_msgs_add_tx_ref(const mesh_conv_t *conv, uint32_t id,
+                                 uint32_t now_s, const char *text,
+                                 uint32_t reply_id, bool reaction)
+{
     mesh_hist_t *m = add(conv, 0, id, now_s, -1, text, MESH_MSG_SENDING);
+    if (m) { m->reply_id = reply_id; m->reaction = reaction; }
     if (m) m->tries = 1;
     return m;
+}
+
+const mesh_hist_t *mesh_msgs_find(const mesh_conv_t *conv, uint32_t id)
+{
+    if (!conv || !id) return NULL;
+    for (int i = s_count - 1; i >= 0; i--)
+        if (s_msgs[i].id == id && mesh_conv_same(&s_msgs[i].conv, conv)) return &s_msgs[i];
+    return NULL;
 }
 
 bool mesh_msgs_ack(uint32_t id)
@@ -134,6 +159,7 @@ int mesh_msgs_retried(uint32_t id, int max_tries)
         if (s_msgs[i].id != id || s_msgs[i].from != 0) continue;
         if (s_msgs[i].state != MESH_MSG_SENDING) return s_msgs[i].tries;
         s_msgs[i].tries++;
+        bump();
         /* A spinner that never stops is a worse answer than "this did not get
          * through". */
         if (max_tries > 0 && s_msgs[i].tries >= (uint8_t)max_tries) {
@@ -192,7 +218,7 @@ void mesh_msgs_mark_read(const mesh_conv_t *conv, uint32_t now_s)
     if (conv == NULL) return;
     uint32_t last_id = 0;
     for (int i = s_count - 1; i >= 0; i--) {
-        if (s_msgs[i].state == MESH_MSG_RECEIVED &&
+        if (s_msgs[i].state == MESH_MSG_RECEIVED && !s_msgs[i].reaction &&
             mesh_conv_same(&s_msgs[i].conv, conv)) {
             last_id = s_msgs[i].id;
             break;
@@ -233,7 +259,7 @@ int mesh_msgs_unread(const mesh_conv_t *conv)
     bool after_id = !marker_present;
     int n = 0;
     for (int i = 0; i < s_count; i++) {
-        if (s_msgs[i].state != MESH_MSG_RECEIVED) continue;   /* ours is read */
+        if (s_msgs[i].state != MESH_MSG_RECEIVED || s_msgs[i].reaction) continue;
         if (!mesh_conv_same(&s_msgs[i].conv, conv)) continue;
         if (marker_present && !after_id) {
             if (s_msgs[i].id == last_id) after_id = true;
@@ -277,7 +303,7 @@ size_t mesh_msgs_format(char *out, size_t cap)
     if (out == NULL || cap == 0) return 0;
     int n = snprintf(out, cap,
                      "# Aether Meshtastic messages.\n"
-                     "# id conv from time state tries hops text\n"
+                     "# id conv from time state tries hops [v2:reply:reaction] text\n"
                      "# r conv time   -- how far this conversation was read\n");
     if (n < 0 || (size_t)n >= cap) return 0;
     size_t used = (size_t)n;
@@ -315,10 +341,17 @@ size_t mesh_msgs_format(char *out, size_t cap)
         if (m->conv.dm) snprintf(conv, sizeof conv, "d%08x", (unsigned)m->conv.node);
         else            snprintf(conv, sizeof conv, "c%u", m->conv.channel);
 
-        n = snprintf(out + used, cap - used, "%08x %s %08x %u %d %u %d %s\n",
-                     (unsigned)m->id, conv, (unsigned)m->from,
-                     (unsigned)m->time_s, (int)m->state, m->tries,
-                     (int)m->hops, esc);
+        if (m->reply_id || m->reaction)
+            n = snprintf(out + used, cap - used,
+                         "%08x %s %08x %u %d %u %d v2:%08x:%u %s\n",
+                         (unsigned)m->id, conv, (unsigned)m->from,
+                         (unsigned)m->time_s, (int)m->state, m->tries,
+                         (int)m->hops, (unsigned)m->reply_id, m->reaction ? 1u : 0u, esc);
+        else
+            n = snprintf(out + used, cap - used, "%08x %s %08x %u %d %u %d %s\n",
+                         (unsigned)m->id, conv, (unsigned)m->from,
+                         (unsigned)m->time_s, (int)m->state, m->tries,
+                         (int)m->hops, esc);
         if (n < 0 || (size_t)n >= cap - used) return 0;   /* never truncate */
         used += (size_t)n;
     }
@@ -387,7 +420,18 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
         m->state = (mesh_msg_state_t)state;
         m->tries = (uint8_t)tries;
         m->hops = (hops < 0) ? -1 : (int8_t)hops;
-        if (consumed > 0) unescape(line + consumed, m->text, sizeof m->text);
+        if (consumed > 0) {
+            const char *body = line + consumed;
+            unsigned reply = 0, reaction = 0;
+            int meta_len = 0;
+            if (sscanf(body, "v2:%8x:%u %n", &reply, &reaction, &meta_len) == 2 &&
+                meta_len > 0 && reaction <= 1) {
+                m->reply_id = reply;
+                m->reaction = reaction != 0;
+                body += meta_len;
+            }
+            unescape(body, m->text, sizeof m->text);
+        }
 
         /* A message left SENDING when the device was switched off is not still
          * being retried -- nothing is retrying it. Reloading it as SENDING

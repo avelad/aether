@@ -798,6 +798,7 @@ static bool s_lora_asleep;
 
 bool board_coproc_power(bool on)   { s_coproc_powered = on;    return true; }
 bool board_lora_sleep(bool sleep)  { s_lora_asleep = sleep;    return true; }
+void board_lora_stop(void) { s_lora_asleep = true; }
 bool board_prepare_power_off(void) { return true; }
 
 bool board_sim_coproc_powered(void) { return s_coproc_powered; }

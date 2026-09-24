@@ -13,6 +13,8 @@ void app_maps_register(void);
  * over: the map already has the tiles, the pan and the zoom, so aircraft are
  * drawn there rather than in a second map of its own. */
 void app_maps_focus(double lat, double lon, const char *uas_id);
+/* Centre and select a Meshtastic node, showing its marker and map card. */
+void app_maps_focus_mesh_node(uint32_t node, double lat, double lon);
 
 /* The way back: the card over the map carries a button to the aircraft's full
  * Remote ID detail, and this is how app_remoteid lends it that.

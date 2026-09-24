@@ -1074,6 +1074,14 @@ void app_maps_focus(double lat, double lon, const char *uas_id)
     if (s_stage) { s_lat = lat; s_lon = lon; s_focus_pending = false; s_followed = true; draw(); }
 }
 
+void app_maps_focus_mesh_node(uint32_t node, double lat, double lon)
+{
+    app_maps_focus(lat, lon, NULL);
+    s_focus_node = node;
+    s_show_mesh = true;
+    if (s_stage) draw();
+}
+
 static void draw(void)
 {
     if (!s_stage) return;

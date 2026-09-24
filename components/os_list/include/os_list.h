@@ -24,6 +24,9 @@ lv_obj_t *os_list_create(lv_obj_t *parent);
 /* Point the list at `total` items and render from the first page. */
 void os_list_set(lv_obj_t *list, int total, os_list_row_cb row, void *user);
 
+/* Update live data without collapsing expanded pages or moving the viewport. */
+void os_list_update(lv_obj_t *list, int total, os_list_row_cb row, void *user);
+
 /* Re-render the same source, keeping how many pages are open (use after the
  * underlying data changed, e.g. an item was deleted). */
 void os_list_refresh(lv_obj_t *list);

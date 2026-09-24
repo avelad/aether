@@ -3137,12 +3137,21 @@ extern "C" size_t board_lora_receive(uint8_t *buf, size_t cap,
         /* A CRC error still raises RX_DONE on this part, and the payload behind
          * it is corrupt. Dropping it here rather than upstream keeps the router
          * from ever seeing a packet the radio already knows is broken. */
-        if (!(irq & (SX126X_IRQ_CRC_ERROR | SX126X_IRQ_HEADER_ERROR))) {
+        if (irq & (SX126X_IRQ_CRC_ERROR | SX126X_IRQ_HEADER_ERROR)) {
+            uint8_t n = 0;
+            if (info) {
+                /* Read its length for channel occupancy; the bytes are never
+                 * passed to the protocol because the modem rejected them. */
+                if (r.ReadPacket(buf, cap, n)) info->activity_len = n;
+                else info->activity_len = 1; /* at least a preamble */
+            }
+        } else {
             uint8_t n = 0;
             usp_cpp_bus_driver::Sx126x::PacketMetrics m;
             if (r.ReadPacket(buf, cap, n, &m) && n > 0) {
                 out = n;
                 if (info) {
+                    info->activity_len = n;
                     /* QUARTERS, as of usp_cpp_bus_driver c3f1261 -- the driver
                      * stopped rounding these to whole units, which is what the
                      * part actually reports. The two integers round here
@@ -3155,6 +3164,8 @@ extern "C" size_t board_lora_receive(uint8_t *buf, size_t cap,
                 }
             }
         }
+    } else if (info && (irq & (SX126X_IRQ_CRC_ERROR | SX126X_IRQ_HEADER_ERROR))) {
+        info->activity_len = 1; /* header failure: preamble heard, no payload length */
     }
     /* Cleared whatever happened, including the errors: an uncleared IRQ is
      * reported again on the next poll for ever. RX is continuous, so the radio

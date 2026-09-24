@@ -18,6 +18,7 @@ static int     s_sent_n;
 /* Airtime is modelled rather than measured: enough for a duty-cycle test to
  * have something to add up, and honestly not the real thing. */
 static uint32_t s_airtime_ms;
+static uint32_t s_channel_air_ms;
 
 static bool fake_configure(const mesh_radio_cfg_t *cfg)
 {
@@ -37,6 +38,7 @@ static bool fake_send(const uint8_t *buf, size_t len)
     }
     /* A crude but monotonic model, so a budget has something to spend. */
     s_airtime_ms += (uint32_t)len * 8u;
+    s_channel_air_ms += (uint32_t)len * 8u;
     return true;
 }
 
@@ -47,6 +49,8 @@ static void fake_set_rx_handler(mesh_phy_rx_cb_t fn, void *user)
 }
 
 static uint32_t fake_airtime_ms(void) { return s_airtime_ms; }
+static float fake_channel_utilization_pct(void) { return (float)s_channel_air_ms / 600.0f; }
+static float fake_air_util_tx_pct(void) { return (float)s_airtime_ms / 36000.0f; }
 
 /* The same +22 the real parts stop at, so a clamp being tested on the host is
  * the clamp that ships. */
@@ -57,6 +61,8 @@ static const mesh_phy_t PHY = {
     .send           = fake_send,
     .set_rx_handler = fake_set_rx_handler,
     .airtime_ms     = fake_airtime_ms,
+    .channel_utilization_pct = fake_channel_utilization_pct,
+    .air_util_tx_pct = fake_air_util_tx_pct,
     .max_power_dbm  = fake_max_power_dbm,
 };
 
@@ -66,6 +72,7 @@ const mesh_phy_t *mesh_phy(void) { return &PHY; }
 
 void mesh_phy_fake_receive(const uint8_t *buf, size_t len, int rssi, float snr)
 {
+    s_channel_air_ms += (uint32_t)len * 8u;
     if (s_rx_cb && buf && len) s_rx_cb(buf, len, rssi, snr, s_rx_user);
 }
 
@@ -82,6 +89,7 @@ void mesh_phy_fake_reset(void)
 {
     s_sent_n = 0;
     s_airtime_ms = 0;
+    s_channel_air_ms = 0;
     s_configured = false;
     s_rx_cb = NULL;
     s_rx_user = NULL;

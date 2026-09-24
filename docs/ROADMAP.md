@@ -63,8 +63,8 @@ Phase 7.
 | 4 · Online maps | ✅ done | — |
 | B1–B4 · Pre-Phase-5 blockers | ✅ done | — |
 | 5 · Remote ID + C6 | 🟠 **half** | The whole co-processor half — see below |
-| 6 · Meshtastic | 🟠 **M3 and M4 have open gates** | Colour emoji OS-wide; protocol stack, configuration, the app and the Maps layer all on screen. **M2 verified against a T-Deck Plus**: channel traffic and direct messages both ways, acknowledged, with PKC. Position broadcasting (M3) and direct-message timeout/retry (M4) remain — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
-| 6v2 · Meshtastic v2 | 🟠 **PKC, sparse channels, device metrics, QR frequencies and traceroute built** | PKC direct messages work. Sparse channel slots retain their on-air identities. Received device metrics populate battery, voltage and channel use; our own telemetry remains off. Full QR links keep an explicit frequency through save, share and radio tuning. Favourites are done. Traceroute sends requests, answers incoming traces and shows outward and return routes; the user has confirmed it works on the device. Waypoints, reactions, canned messages and ignored nodes remain. Position broadcast, distance/bearing and direct-message timeout/retry are missing; newer QR and metrics changes need their own field check. |
+| 6 · Meshtastic | 🟡 **M3 and M4 await field checks** | Colour emoji OS-wide; protocol stack, configuration, app and Maps layer built. **M2 verified against a T-Deck Plus**: channel traffic and PKC direct messages both ways. Position broadcasting and bounded direct-message retries now pass simulator tests; verify them against stock radio peers — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
+| 6v2 · Meshtastic v2 | 🟠 **PKC, sparse channels, device metrics, QR frequencies and traceroute built** | PKC direct messages work. Sparse channel slots retain their on-air identities. Device metrics include battery, voltage, Channel Util and Air Util TX; our measured values now broadcast at a 30-minute interval. Full QR links preserve explicit frequency. Favourites, traceroute, quoted replies and reactions are built. Waypoints, canned messages, ignored nodes and distance/bearing remain. Position broadcast, telemetry, replies/reactions and direct-message retries await field checks. |
 | 7 · Hardware integration | ⛔ cannot start | The board |
 | 8 · AIR target | 🟠 **it compiles again, and that is all it is** | `board.cpp` had drifted: it was calling the base board's parts on a board that has none of them — an ES8311 where there is an ES8389, a PT4103 backlight where there is an SY7200A, an ICM-20948 where there is a BHI260AP and a QMC6310N. Fixed, plus a real bug the break was hiding: the AIR was declared an AMOLED when its HI8561 is a TFT with a backlight, which would have sent every brightness change down the DCS path. **The C5 co-processor image builds** — same tree, `esp32c5` as the target, 5 GHz in the channel sweep and the band reported rather than assumed. **None of it is verified: there is no AIR board here** |
 | 9 · V2 target | 🟠 **it builds, and it now carries what V2 actually has** | New, 2026-09-14. `lilygo_device_driver` 2.3.0 added a second revision of the base board under the same device choice. **2026-09-23: V2 has more than 2.3.0 let on** — the keyboard accessory (so NFC, Sub-GHz and the 2.4 GHz scan), both panels, a BHI260AP + QMC6309 and a power key on GPIO 11. All of it is wired now. `build_t_display_p4_v2/aether.bin`, 4.62 MB, **8 % of the app partition free** (the NFC and sub-GHz stacks came with the accessory). **No V2 board exists here and nothing is verified.** See Phase 9 below |
@@ -754,7 +754,8 @@ new arrivals do not replace the only visible preview. Alerts can be silenced
 per channel or for direct messages in
 Settings or from a conversation's long-press menu. IDs remain the honest fallback until a
 node's NodeInfo arrives; its 72-hour recommended broadcast interval means some
-names can take time, and the node detail already offers an explicit request.
+names can take time. Opening a nameless node heard within five minutes now sends
+a bounded directed NodeInfo request, and the detail still offers a manual one.
 The handheld uses CLIENT_MUTE only. Its configuration and UI no longer carry a
 role, and the router has no relay path.
 
@@ -813,11 +814,14 @@ Two things worth carrying up here because they are easy to get wrong:
 
 - **v2:** PKC direct messages, favourites and received device metrics are done.
   Full channel QR links now preserve explicit frequency settings. Traceroute is
-  implemented with an adaptive node view and route result, and the user has
-  confirmed it works on the device; the peer firmware/version was not recorded.
-  Waypoints, canned messages, reactions, ignored nodes, our own position
-  broadcast sender, distance/bearing and direct-message timeout/retry remain.
-  This handheld does not broadcast telemetry.
+  implemented with an adaptive node view and route result. Live return delivery
+  remains under field check after a request was seen crossing the mesh while
+  the handheld still waited for the reply.
+  Quoted replies and reactions are built and await field checks. Waypoints,
+  canned messages, ignored nodes and distance/bearing remain.
+  Position broadcast and direct-message timeout/retry are built and await field checks.
+  This handheld now broadcasts measured battery/voltage and radio-use telemetry at most every
+  30 minutes while Meshtastic is on; field verification is pending.
 
 ---
 

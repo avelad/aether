@@ -28,13 +28,14 @@ bool mesh_device_metrics_decode(const uint8_t *buf, size_t len,
                     out->battery_level = (uint32_t)level;
                     out->has_battery = true;
                 }
-            } else if ((field == 2 || field == 3) && wire == MESH_PB_I32) {
+            } else if ((field == 2 || field == 3 || field == 4) && wire == MESH_PB_I32) {
                 uint32_t bits;
                 if (!mesh_pb_fixed32(&inner, &bits)) break;
                 float value;
                 memcpy(&value, &bits, sizeof value);
                 if (field == 2) { out->voltage = value; out->has_voltage = true; }
-                else { out->channel_utilization = value; out->has_channel_utilization = true; }
+                else if (field == 3) { out->channel_utilization = value; out->has_channel_utilization = true; }
+                else { out->air_util_tx = value; out->has_air_util_tx = true; }
             } else if (!mesh_pb_skip(&inner, wire)) break;
         }
         if (!mesh_pb_ok(&inner)) break;
@@ -42,6 +43,39 @@ bool mesh_device_metrics_decode(const uint8_t *buf, size_t len,
     }
     if (!mesh_pb_ok(&outer) || !found) { memset(out, 0, sizeof *out); return false; }
     return true;
+}
+
+size_t mesh_device_metrics_encode(const mesh_device_metrics_t *metrics,
+                                  uint32_t time_s, uint8_t *out, size_t cap)
+{
+    if (!metrics || !out || !cap ||
+        (!metrics->has_battery && !metrics->has_voltage &&
+         !metrics->has_channel_utilization && !metrics->has_air_util_tx)) return 0;
+    uint8_t inner[32];
+    mesh_pb_writer_t m;
+    mesh_pb_writer_init(&m, inner, sizeof inner);
+    if (metrics->has_battery) mesh_pb_put_varint(&m, 1, metrics->battery_level);
+    if (metrics->has_voltage) {
+        uint32_t bits;
+        memcpy(&bits, &metrics->voltage, sizeof bits);
+        mesh_pb_put_fixed32(&m, 2, bits);
+    }
+    if (metrics->has_channel_utilization) {
+        uint32_t bits;
+        memcpy(&bits, &metrics->channel_utilization, sizeof bits);
+        mesh_pb_put_fixed32(&m, 3, bits);
+    }
+    if (metrics->has_air_util_tx) {
+        uint32_t bits;
+        memcpy(&bits, &metrics->air_util_tx, sizeof bits);
+        mesh_pb_put_fixed32(&m, 4, bits);
+    }
+    if (!mesh_pb_writer_ok(&m)) return 0;
+    mesh_pb_writer_t w;
+    mesh_pb_writer_init(&w, out, cap);
+    if (time_s) mesh_pb_put_fixed32(&w, 1, time_s);
+    mesh_pb_put_bytes(&w, 2, inner, m.len);
+    return mesh_pb_writer_ok(&w) ? w.len : 0;
 }
 
 /* A varint is at most ten bytes for a 64-bit value. Anything longer is
@@ -359,6 +393,7 @@ bool mesh_user_decode(const uint8_t *buf, size_t len, mesh_user_t *out)
         case 7:
             if (!mesh_pb_varint(&r, &v)) return false;
             out->role = (uint32_t)v;
+            out->has_role = true;
             break;
         case 8:
             if (!mesh_pb_bytes(&r, &b, &n)) return false;
@@ -371,7 +406,9 @@ bool mesh_user_decode(const uint8_t *buf, size_t len, mesh_user_t *out)
             break;
         }
     }
-    return mesh_pb_ok(&r) && out->id[0] != '\0';
+    /* Firmware derives User.id from the packet sender; a valid User may omit
+     * field 1 while still carrying names and a public key. */
+    return mesh_pb_ok(&r);
 }
 
 bool mesh_pos_decode(const uint8_t *buf, size_t len, mesh_pos_t *out)

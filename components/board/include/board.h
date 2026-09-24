@@ -909,6 +909,7 @@ typedef struct {
     int   rssi_dbm;
     float snr_db;
     int   signal_rssi_dbm;
+    uint8_t activity_len; /* received LoRa payload length, including CRC failures */
 } board_lora_rx_info_t;
 
 /* Power the radio up and find out what it is. Safe to call more than once;

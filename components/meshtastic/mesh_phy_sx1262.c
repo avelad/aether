@@ -55,6 +55,14 @@ static uint32_t s_bucket_ms[DUTY_BUCKETS];
 static int64_t  s_bucket_epoch_min = -1;
 static int      s_bucket_head;
 
+/* One-minute channel occupancy, including our TX, valid RX and modem-reported
+ * CRC/header failures. Ten-second buckets decay without a wall-clock fix. */
+#define UTIL_BUCKETS 6
+static uint32_t s_util_ms[UTIL_BUCKETS];
+static int64_t s_util_epoch_10s = -1;
+static int s_util_head;
+static portMUX_TYPE s_util_lock = portMUX_INITIALIZER_UNLOCKED;
+
 static mesh_phy_rx_cb_t s_rx_cb;
 static void            *s_rx_user;
 static TaskHandle_t     s_rx_task;
@@ -96,6 +104,43 @@ static void duty_charge(uint32_t ms)
     s_bucket_ms[s_bucket_head] += ms;
 }
 
+static void util_advance_locked(void)
+{
+    const int64_t epoch = esp_timer_get_time() / 10000000LL;
+    if (s_util_epoch_10s < 0) { s_util_epoch_10s = epoch; return; }
+    const int64_t steps = epoch - s_util_epoch_10s;
+    if (steps <= 0) return;
+    if (steps >= UTIL_BUCKETS) {
+        memset(s_util_ms, 0, sizeof s_util_ms);
+        s_util_head = 0;
+    } else {
+        for (int64_t i = 0; i < steps; i++) {
+            s_util_head = (s_util_head + 1) % UTIL_BUCKETS;
+            s_util_ms[s_util_head] = 0;
+        }
+    }
+    s_util_epoch_10s = epoch;
+}
+
+static void util_charge(uint32_t ms)
+{
+    portENTER_CRITICAL(&s_util_lock);
+    util_advance_locked();
+    s_util_ms[s_util_head] += ms;
+    portEXIT_CRITICAL(&s_util_lock);
+}
+
+static float util_percent(void)
+{
+    uint32_t sum = 0;
+    portENTER_CRITICAL(&s_util_lock);
+    util_advance_locked();
+    for (int i = 0; i < UTIL_BUCKETS; i++) sum += s_util_ms[i];
+    portEXIT_CRITICAL(&s_util_lock);
+    const float pct = (float)sum / 600.0f;
+    return pct > 100.0f ? 100.0f : pct;
+}
+
 /* --- the receive task ----------------------------------------------------- */
 
 static void rx_task(void *arg)
@@ -105,6 +150,15 @@ static void rx_task(void *arg)
     for (;;) {
         board_lora_rx_info_t info = {0};
         size_t n = board_lora_receive(buf, sizeof buf, &info);
+        if (info.activity_len && s_configured) {
+            const board_lora_cfg_t radio = {
+                .bandwidth_hz = s_cfg.bandwidth_hz,
+                .spread_factor = s_cfg.spread_factor,
+                .coding_rate = s_cfg.coding_rate,
+                .preamble_len = s_cfg.preamble_len,
+            };
+            util_charge(board_lora_airtime_ms(&radio, info.activity_len));
+        }
         if (n > 0 && s_rx_cb) {
             s_rx_cb(buf, n, info.rssi_dbm, info.snr_db, s_rx_user);
         }
@@ -139,6 +193,11 @@ static bool phy_configure(const mesh_radio_cfg_t *cfg)
     if (!board_lora_configure(&b)) return false;
 
     s_cfg = *cfg;
+    portENTER_CRITICAL(&s_util_lock);
+    memset(s_util_ms, 0, sizeof s_util_ms);
+    s_util_epoch_10s = -1;
+    s_util_head = 0;
+    portEXIT_CRITICAL(&s_util_lock);
     s_configured = true;
     ESP_LOGI(TAG, "%lu Hz, BW %lu, SF%u, CR4/%u, %d dBm (asked %d), sync 0x%02X",
              (unsigned long)cfg->freq_hz, (unsigned long)cfg->bandwidth_hz,
@@ -181,6 +240,7 @@ static bool phy_send(const uint8_t *buf, size_t len)
      * energy into the air, and a budget that only counts successes is a budget
      * that drifts over the limit. */
     duty_charge(air);
+    util_charge(air);
     return board_lora_send(buf, len, air + 1000u);
 }
 
@@ -191,6 +251,8 @@ static void phy_set_rx_handler(mesh_phy_rx_cb_t fn, void *user)
 }
 
 static uint32_t phy_airtime_ms(void) { return duty_spent_ms(); }
+static float phy_channel_utilization_pct(void) { return util_percent(); }
+static float phy_air_util_tx_pct(void) { return (float)duty_spent_ms() / 36000.0f; }
 
 static int8_t phy_max_power_dbm(void) { return board_lora_max_power_dbm(); }
 
@@ -199,6 +261,8 @@ static const mesh_phy_t PHY = {
     .send           = phy_send,
     .set_rx_handler = phy_set_rx_handler,
     .airtime_ms     = phy_airtime_ms,
+    .channel_utilization_pct = phy_channel_utilization_pct,
+    .air_util_tx_pct = phy_air_util_tx_pct,
     .max_power_dbm  = phy_max_power_dbm,
 };
 

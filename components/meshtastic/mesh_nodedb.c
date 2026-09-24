@@ -92,6 +92,7 @@ mesh_node_t *mesh_nodedb_heard(uint32_t num, uint32_t now_s,
     if (num == 0 || num == MESH_NODE_BROADCAST) return NULL;
 
     mesh_node_t *n = mesh_nodedb_find(num);
+    bool newly_heard = false;
 
     if (n == NULL) {
         int slot;
@@ -105,7 +106,17 @@ mesh_node_t *mesh_nodedb_heard(uint32_t num, uint32_t now_s,
         s_nodes[slot].num = num;
         s_nodes[slot].hops = -1;
         n = &s_nodes[slot];
+        newly_heard = true;
     }
+
+    /* The app watches this revision. A new header-only node must appear while
+     * the list is open; fresh link measurements matter too, but redrawing on
+     * every packet would make a busy mesh constantly rebuild the list. */
+    const int new_hops = hops < 0 ? -1 : (hops > MESH_HOP_MAX ? MESH_HOP_MAX : hops);
+    const bool display_changed = newly_heard || n->hops != new_hops ||
+        abs((int)n->rssi_dbm - (int)rssi) >= 5 ||
+        fabsf(n->snr_db - snr) >= 2.0f ||
+        (now_s >= n->last_heard_s && now_s - n->last_heard_s >= 30);
 
     n->last_heard_s = now_s;
     n->rssi_dbm = rssi;
@@ -125,6 +136,7 @@ mesh_node_t *mesh_nodedb_heard(uint32_t num, uint32_t now_s,
     n->hops = (hops < 0) ? -1 : (int8_t)((hops > MESH_HOP_MAX) ? MESH_HOP_MAX : hops);
 
     move_to_place((int)(n - s_nodes));
+    if (display_changed) s_revision++;
     /* The entry moved, so find it again rather than returning a stale pointer
      * into the array -- which is the sort of thing that works until the table
      * has two entries in it. */
@@ -211,16 +223,33 @@ bool mesh_nodedb_set_user(uint32_t num, const char *long_name,
     return true;
 }
 
+bool mesh_nodedb_set_role(uint32_t num, uint32_t role)
+{
+    if (role > 255) return false;
+    mesh_node_t *n = ensure(num);
+    if (n == NULL) return false;
+    if (!n->has_role || n->role != role) {
+        n->has_role = true;
+        n->role = (uint8_t)role;
+        s_revision++;
+    }
+    return true;
+}
+
 bool mesh_nodedb_set_position(uint32_t num, int32_t lat, int32_t lon,
                               bool has_alt, int32_t alt_m)
 {
     mesh_node_t *n = ensure(num);
     if (n == NULL) return false;
 
+    const bool changed = !n->has_pos || n->lat != lat || n->lon != lon ||
+        (has_alt && n->altitude_m != alt_m);
+
     n->lat = lat;
     n->lon = lon;
     n->has_pos = true;
     if (has_alt) n->altitude_m = alt_m;
+    if (changed) s_revision++;
     return true;
 }
 
@@ -241,6 +270,11 @@ bool mesh_nodedb_set_metrics(uint32_t num, const mesh_device_metrics_t *metrics)
         metrics->channel_utilization >= 0 && metrics->channel_utilization <= 100) {
         n->channel_utilization = metrics->channel_utilization;
         n->has_channel_utilization = true;
+    }
+    if (metrics->has_air_util_tx && isfinite(metrics->air_util_tx) &&
+        metrics->air_util_tx >= 0 && metrics->air_util_tx <= 100) {
+        n->air_util_tx = metrics->air_util_tx;
+        n->has_air_util_tx = true;
     }
     s_revision++;
     return true;
@@ -319,7 +353,7 @@ size_t mesh_nodedb_format(char *out, size_t cap)
 
     int n = snprintf(out, cap,
                      "# Aether Meshtastic node list. Learned from packets.\n"
-                     "# num heard hops rssi fav lat lon batt key name\n");
+                     "# num heard hops rssi fav lat lon batt key role name\n");
     if (n < 0 || (size_t)n >= cap) return 0;
     size_t used = (size_t)n;
 
@@ -348,11 +382,12 @@ size_t mesh_nodedb_format(char *out, size_t cap)
         }
 
         n = snprintf(out + used, cap - used,
-                     "%08x %u %d %d %d %d %d %u %s %s\n",
+                     "%08x %u %d %d %d %d %d %u %s @R%d %s\n",
                      (unsigned)e->num, (unsigned)e->last_heard_s, (int)e->hops,
                      (int)e->rssi_dbm, e->favourite ? 1 : 0,
                      e->has_pos ? (int)e->lat : 0, e->has_pos ? (int)e->lon : 0,
-                     e->has_battery ? e->battery_pct : 0, key, nm);
+                     e->has_battery ? e->battery_pct : 0, key,
+                     e->has_role ? (int)e->role : -1, nm);
         /* Never a partial line: a truncated last entry would load as a node
          * with somebody else's name. */
         if (n < 0 || (size_t)n >= cap - used) return 0;
@@ -439,6 +474,18 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
         if (have_pkc) {
             memcpy(e->pkc_public, pkc, 32);
             e->has_pkc = true;
+        }
+        /* Optional role marker; old node files go straight from key to name. */
+        if (consumed > 0 && strncmp(line + consumed, "@R", 2) == 0) {
+            char *end = NULL;
+            long role = strtol(line + consumed + 2, &end, 10);
+            if (end && *end == ' ' && role >= 0 && role <= 255) {
+                e->has_role = true;
+                e->role = (uint8_t)role;
+                consumed = (int)(end + 1 - line);
+            } else if (end && *end == ' ' && role == -1) {
+                consumed = (int)(end + 1 - line);
+            }
         }
         if (consumed > 0 && line[consumed] != '\0') {
             snprintf(e->long_name, sizeof e->long_name, "%s", line + consumed);

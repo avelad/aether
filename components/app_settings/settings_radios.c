@@ -1140,6 +1140,7 @@ static lv_obj_t     *s_mesh_prec;
 static lv_obj_t     *s_mesh_long;
 static lv_obj_t     *s_mesh_short;
 static lv_obj_t     *s_mesh_name_note;
+static lv_timer_t   *s_mesh_name_timer;
 
 /* Both names travel over the air, so what is stored has to be what other nodes
  * will see. The short one has a MINIMUM as well as a maximum — the real client
@@ -1153,10 +1154,13 @@ static void mesh_name_cb(lv_event_t *e)
     const char *ln = lv_textarea_get_text(s_mesh_long);
     const char *sn = lv_textarea_get_text(s_mesh_short);
 
+    char old_long[MESH_LONG_NAME_MAX], old_short[MESH_SHORT_NAME_MAX];
+    snprintf(old_long, sizeof old_long, "%s", s_mesh_cfg.long_name);
+    snprintf(old_short, sizeof old_short, "%s", s_mesh_cfg.short_name);
     snprintf(s_mesh_cfg.long_name, sizeof s_mesh_cfg.long_name, "%s", ln ? ln : "");
 
     const size_t n = sn ? strlen(sn) : 0;
-    if (n >= 2) {
+    if (n >= 2 || n == 0) {
         /* Truncation is the point -- a Meshtastic short name is four bytes --
          * so the cap is written down rather than left to snprintf's return
          * value, which nothing here reads. */
@@ -1174,7 +1178,25 @@ static void mesh_name_cb(lv_event_t *e)
                                     LV_PART_MAIN);
         lv_textarea_set_text(s_mesh_short, s_mesh_cfg.short_name);
     }
-    mesh_config_save(&s_mesh_cfg);
+    if (strcmp(old_long, s_mesh_cfg.long_name) == 0 &&
+        strcmp(old_short, s_mesh_cfg.short_name) == 0) return;
+    if (mesh_config_save(&s_mesh_cfg)) {
+        svc_mesh_reconfigure();
+    }
+}
+
+static void mesh_name_debounced(lv_timer_t *t)
+{
+    lv_timer_delete(t);
+    s_mesh_name_timer = NULL;
+    mesh_name_cb(NULL);
+}
+
+static void mesh_name_changed(lv_event_t *e)
+{
+    (void)e;
+    if (s_mesh_name_timer) lv_timer_delete(s_mesh_name_timer);
+    s_mesh_name_timer = lv_timer_create(mesh_name_debounced, 500, NULL);
 }
 static lv_obj_t     *s_mesh_every;
 static lv_obj_t     *s_mesh_smart;
@@ -1204,14 +1226,14 @@ static void mesh_every_cb(lv_event_t *e)
     const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
     if (i >= (uint32_t)POS_EVERY_COUNT) return;
     s_mesh_cfg.position_interval_s = POS_EVERY_S[i];
-    mesh_config_save(&s_mesh_cfg);
+    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
 }
 static void mesh_dist_cb(lv_event_t *e)
 {
     const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
     if (i >= (uint32_t)POS_DIST_COUNT) return;
     s_mesh_cfg.position_min_distance_m = POS_DIST_M[i];
-    mesh_config_save(&s_mesh_cfg);
+    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
 }
 static void mesh_smart_cb(lv_event_t *e);
 
@@ -1258,6 +1280,11 @@ static void mesh_detail_forget(void)
 static void mesh_detail_gone(lv_event_t *e)
 {
     (void)e;
+    if (s_mesh_name_timer) {
+        lv_timer_delete(s_mesh_name_timer);
+        s_mesh_name_timer = NULL;
+        mesh_name_cb(NULL);
+    }
     mesh_detail_forget();
 }
 
@@ -1282,7 +1309,7 @@ static void mesh_pos_sync(void)
 static void mesh_smart_cb(lv_event_t *e)
 {
     s_mesh_cfg.position_smart = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
-    mesh_config_save(&s_mesh_cfg);
+    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
     mesh_pos_sync();
 }
 
@@ -1300,7 +1327,7 @@ static void mesh_prec_cb(lv_event_t *e)
     const uint32_t i = lv_dropdown_get_selected(lv_event_get_target(e));
     if (i >= (uint32_t)MESH_PREC_COUNT) return;
     s_mesh_cfg.position_precision = MESH_PREC_BITS[i];
-    mesh_config_save(&s_mesh_cfg);
+    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
 }
 
 static void mesh_pos_cb(lv_event_t *e)
@@ -1313,7 +1340,7 @@ static void mesh_pos_cb(lv_event_t *e)
         s_mesh_cfg.position_precision = MESH_PREC_BITS[0];
         if (s_mesh_prec) lv_dropdown_set_selected(s_mesh_prec, 0);
     }
-    mesh_config_save(&s_mesh_cfg);
+    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
     mesh_pos_sync();
 }
 
@@ -1881,6 +1908,10 @@ void settings_mesh_detail(lv_obj_t *root)
      * Save would be the only place a change could be silently lost. */
     lv_obj_add_event_cb(s_mesh_long, mesh_name_cb, LV_EVENT_DEFOCUSED, NULL);
     lv_obj_add_event_cb(s_mesh_short, mesh_name_cb, LV_EVENT_DEFOCUSED, NULL);
+    lv_obj_add_event_cb(s_mesh_long, mesh_name_changed, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(s_mesh_short, mesh_name_changed, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(s_mesh_long, mesh_name_cb, LV_EVENT_READY, NULL);
+    lv_obj_add_event_cb(s_mesh_short, mesh_name_cb, LV_EVENT_READY, NULL);
 
     s_mesh_name_note = lv_label_create(c);
     lv_label_set_long_mode(s_mesh_name_note, LV_LABEL_LONG_WRAP);

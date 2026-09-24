@@ -1,5 +1,6 @@
 /* Settings home: real pointer navigation, live summaries and rotation. */
 #include "svc_gnss.h"
+#include "svc_mesh.h"
 
 static lv_obj_t *settings_test_row(const char *title)
 {
@@ -22,6 +23,24 @@ static lv_obj_t *settings_test_slider(lv_obj_t *root)
     if (lv_obj_check_type(root, &lv_slider_class)) return root;
     for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i) {
         lv_obj_t *found = settings_test_slider(lv_obj_get_child(root, i));
+        if (found) return found;
+    }
+    return NULL;
+}
+
+static lv_obj_t *settings_test_mesh_switch(lv_obj_t *root)
+{
+    bool mesh_label = false;
+    lv_obj_t *sw = NULL;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i) {
+        lv_obj_t *child = lv_obj_get_child(root, i);
+        if (lv_obj_check_type(child, &lv_label_class) &&
+            !strcmp(lv_label_get_text(child), "Meshtastic")) mesh_label = true;
+        if (lv_obj_check_type(child, &lv_switch_class)) sw = child;
+    }
+    if (mesh_label && sw) return sw;
+    for (uint32_t i = lv_obj_get_child_count(root); i > 0; --i) {
+        lv_obj_t *found = settings_test_mesh_switch(lv_obj_get_child(root, i - 1));
         if (found) return found;
     }
     return NULL;
@@ -74,6 +93,26 @@ static int run_settings_test(void)
             settle(240);
         } else step("GNSS summary exists", false);
     }
+    const bool mesh_was = os_radio_on(OS_RADIO_MESH);
+    os_radio_set(OS_RADIO_MESH, false);
+    lv_obj_t *mesh_row = settings_test_row("Meshtastic");
+    if (mesh_row) lv_obj_send_event(mesh_row, LV_EVENT_CLICKED, NULL);
+    step("Meshtastic detail opens from disabled state", os_view_depth() == 2);
+    if (os_view_depth() == 2) {
+        lv_obj_t *mesh_switch = settings_test_mesh_switch(lv_screen_active());
+        step("Meshtastic enable switch exists", mesh_switch != NULL);
+        if (mesh_switch) {
+            lv_obj_add_state(mesh_switch, LV_STATE_CHECKED);
+            lv_obj_send_event(mesh_switch, LV_EVENT_VALUE_CHANGED, NULL);
+            step("Meshtastic switch enables radio", os_radio_on(OS_RADIO_MESH));
+        }
+        os_view_pop();
+        settle(100);
+        mesh_row = settings_test_row("Meshtastic");
+        step("Meshtastic summary updates on return",
+             mesh_row && find_by_text(mesh_row, "On") != NULL);
+    }
+    os_radio_set(OS_RADIO_MESH, mesh_was);
     const char *details[] = {"Network", "Bluetooth", "Remote ID", "Meshtastic",
         "Display", "Sound & haptics", "Home & wallpaper", "Lock screen",
         "Notifications", "Language", "Date & time", "Keyboard", "GNSS",
@@ -120,6 +159,33 @@ static int run_settings_test(void)
                         lv_slider_set_value(slider, initial_power, LV_ANIM_OFF);
                         lv_obj_send_event(slider, LV_EVENT_VALUE_CHANGED, NULL);
                     }
+                }
+                lv_obj_t *short_label = find_by_text(lv_screen_active(), "Short name");
+                lv_obj_t *short_field = NULL;
+                if (short_label) {
+                    lv_obj_t *short_row = lv_obj_get_parent(short_label);
+                    for (uint32_t k = 0; k < lv_obj_get_child_count(short_row); k++) {
+                        lv_obj_t *child = lv_obj_get_child(short_row, k);
+                        if (lv_obj_check_type(child, &lv_textarea_class)) short_field = child;
+                    }
+                }
+                step("Meshtastic short-name field exists", short_field != NULL);
+                if (short_field) {
+                    mesh_config_t before, saved;
+                    mesh_config_load(&before);
+                    lv_textarea_set_text(short_field, "aep4");
+                    lv_obj_send_event(short_field, LV_EVENT_VALUE_CHANGED, NULL);
+                    settle(350);
+                    mesh_config_load(&saved);
+                    step("short name saves while detail stays open",
+                         !strcmp(saved.short_name, "aep4"));
+                    os_view_pop();
+                    settle(50);
+                    mesh_config_load(&saved);
+                    step("short name survives leaving settings",
+                         !strcmp(saved.short_name, "aep4"));
+                    mesh_config_save(&before);
+                    svc_mesh_reconfigure();
                 }
             }
             if (!strcmp(details[i], "Maps") && board_sd_mounted()) {

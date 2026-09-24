@@ -38,6 +38,7 @@ static lv_obj_t *s_date;
 static lv_obj_t *s_batt;
 static lv_obj_t *s_batt_icon;
 static lv_obj_t *s_mesh_icon;
+static lv_obj_t *s_mesh_ant_ext;
 static lv_obj_t *s_rid_icon, *s_wifi_icon, *s_bt_icon, *s_gnss_icon;
 static lv_obj_t *s_unread_dot;
 
@@ -743,6 +744,8 @@ static void status_tick(lv_timer_t *t)
      * one nobody is talking to, and the two want telling apart without opening
      * Settings to find out. */
     icon_show(s_mesh_icon, os_radio_on(OS_RADIO_MESH));
+    icon_show(s_mesh_ant_ext, os_radio_on(OS_RADIO_MESH) &&
+                              board_lora_antenna() == BOARD_ANT_EXTERNAL);
 
     if (os_notify_unread() > 0) lv_obj_remove_flag(s_unread_dot, LV_OBJ_FLAG_HIDDEN);
     else                        lv_obj_add_flag(s_unread_dot, LV_OBJ_FLAG_HIDDEN);
@@ -856,6 +859,12 @@ void os_core_start(void)
     lv_obj_set_style_text_font(s_mesh_icon, &aether_icons_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_mesh_icon, lv_color_hex(0x7048e8), LV_PART_MAIN);
     lv_obj_add_flag(s_mesh_icon, LV_OBJ_FLAG_HIDDEN);
+
+    s_mesh_ant_ext = lv_label_create(right);
+    lv_label_set_text(s_mesh_ant_ext, "EXT");
+    lv_obj_set_style_text_font(s_mesh_ant_ext, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_mesh_ant_ext, lv_color_hex(0x9b7bff), LV_PART_MAIN);
+    lv_obj_add_flag(s_mesh_ant_ext, LV_OBJ_FLAG_HIDDEN);
 
     s_unread_dot = lv_obj_create(right);
     lv_obj_set_size(s_unread_dot, 8, 8);

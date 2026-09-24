@@ -56,6 +56,8 @@ typedef struct {
     mesh_msg_state_t state;
     uint8_t          tries;
     int8_t           hops;      /* -1 unknown, as everywhere else */
+    uint32_t         reply_id;  /* packet being quoted or reacted to */
+    bool             reaction;
     char             text[MESH_TEXT_MAX];
 } mesh_hist_t;
 /* Named for the history rather than for a message: mesh_msg.h already has
@@ -82,10 +84,17 @@ mesh_hist_t *mesh_msgs_at(int index);        /* oldest first */
  * old traffic would be the wrong way round. */
 mesh_hist_t *mesh_msgs_add_rx(const mesh_conv_t *conv, uint32_t from, uint32_t id,
                              uint32_t now_s, int hops, const char *text);
+mesh_hist_t *mesh_msgs_add_rx_ref(const mesh_conv_t *conv, uint32_t from, uint32_t id,
+                                 uint32_t now_s, int hops, const char *text,
+                                 uint32_t reply_id, bool reaction);
 
 /* Record one of ours, in MESH_MSG_SENDING. */
 mesh_hist_t *mesh_msgs_add_tx(const mesh_conv_t *conv, uint32_t id,
                              uint32_t now_s, const char *text);
+mesh_hist_t *mesh_msgs_add_tx_ref(const mesh_conv_t *conv, uint32_t id,
+                                 uint32_t now_s, const char *text,
+                                 uint32_t reply_id, bool reaction);
+const mesh_hist_t *mesh_msgs_find(const mesh_conv_t *conv, uint32_t id);
 
 /* An acknowledgement arrived for this packet id. Returns false when no message
  * of ours is waiting on it — which is the ordinary answer for a duplicate ack,
@@ -99,9 +108,8 @@ bool mesh_msgs_nak(uint32_t id);
 
 /* Another attempt went out. Returns the number of tries so far.
  *
- * When it reaches `max_tries` the message becomes UNACKED rather than staying
- * SENDING for ever: a spinner that never stops is a worse answer than "this did
- * not get through". */
+ * When it reaches a positive `max_tries` the message becomes UNACKED. Pass
+ * zero when the service owns a final ACK window after the last transmission. */
 int mesh_msgs_retried(uint32_t id, int max_tries);
 
 /* Forget messages older than `older_than_s`, returning how many went.
