@@ -17,6 +17,16 @@ static lv_obj_t *settings_test_dropdown(lv_obj_t *root)
     return NULL;
 }
 
+static lv_obj_t *settings_test_slider(lv_obj_t *root)
+{
+    if (lv_obj_check_type(root, &lv_slider_class)) return root;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i) {
+        lv_obj_t *found = settings_test_slider(lv_obj_get_child(root, i));
+        if (found) return found;
+    }
+    return NULL;
+}
+
 static int run_settings_test(void)
 {
     for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
@@ -83,6 +93,35 @@ static int run_settings_test(void)
                 if (i == 7) os_ui_sim_screenshot("/tmp/aether-settings-failed-lock.bmp");
             }
             step(details[i], os_view_depth() == 2);
+            if (i == 3 && os_view_depth() == 2) {
+                lv_obj_t *slider = settings_test_slider(lv_screen_active());
+                step("Meshtastic TX slider exists", slider != NULL);
+                if (slider) {
+                    const int32_t initial_power = lv_slider_get_value(slider);
+                    lv_obj_scroll_to_view_recursive(slider, LV_ANIM_OFF);
+                    settle(80);
+                    lv_area_t track;
+                    lv_obj_get_coords(slider, &track);
+                    const int y = (track.y1 + track.y2) / 2;
+                    const int x1 = track.x1 + (track.x2 - track.x1) / 4;
+                    const int x2 = track.x1 + (track.x2 - track.x1) * 3 / 4;
+                    os_ui_sim_touch(x1, y, true);
+                    settle(12);
+                    for (int n = 1; n <= 12; ++n) {
+                        os_ui_sim_touch(x1 + (x2 - x1) * n / 12, y, true);
+                        settle(3);
+                    }
+                    os_ui_sim_touch(x2, y, false);
+                    settle(80);
+                    step("dragging Meshtastic TX stays in settings", os_view_depth() == 2);
+                    step("dragging Meshtastic TX changes power",
+                         os_view_depth() == 2 && lv_slider_get_value(slider) > 11);
+                    if (os_view_depth() == 2) {
+                        lv_slider_set_value(slider, initial_power, LV_ANIM_OFF);
+                        lv_obj_send_event(slider, LV_EVENT_VALUE_CHANGED, NULL);
+                    }
+                }
+            }
             if (!strcmp(details[i], "Maps") && board_sd_mounted()) {
                 lv_obj_t *dd = settings_test_dropdown(lv_screen_active());
                 step("osm is available before downloading tiles",

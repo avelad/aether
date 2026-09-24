@@ -101,7 +101,7 @@
   "D_MESH_ALERT_DIRECT": "Direktnachrichten",
   "D_MESH_ANT": "Antenne",
   "D_MESH_ANT_EXT": "Extern (MMCX)",
-  "D_MESH_ANT_INT": "Onboard",
+  "D_MESH_ANT_INT": "Intern",
   "D_MESH_ANT_NOTE": "Welche Antenne der LoRa-Funk nutzt. Die Onboard-Antenne ist immer angeschlossen und wird bei jedem Start erneut gewählt, denn Senden auf eine leere Buchse beschädigt den Verstärker — „Extern\" gilt daher nur für diese Sitzung und wird nie gespeichert. Auf diesem Gerät gemessen: die externe Antenne hörte einen Knoten 4 dB stärker.",
   "D_MESH_BG": "Meshtastic",
   "D_MESH_CHANS": "Kanäle",

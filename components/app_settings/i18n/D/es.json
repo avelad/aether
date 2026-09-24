@@ -101,7 +101,7 @@
   "D_MESH_ALERT_DIRECT": "Mensajes directos",
   "D_MESH_ANT": "Antena",
   "D_MESH_ANT_EXT": "Externa (MMCX)",
-  "D_MESH_ANT_INT": "De placa",
+  "D_MESH_ANT_INT": "Interna",
   "D_MESH_ANT_NOTE": "Selecciona la antena conectada.",
   "D_MESH_BG": "Meshtastic",
   "D_MESH_CHANS": "Canales",

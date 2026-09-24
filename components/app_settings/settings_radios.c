@@ -1946,6 +1946,10 @@ void settings_mesh_detail(lv_obj_t *root)
      * PA, not the regulation. */
     lv_slider_set_range(ts, 0, 22);
     lv_slider_set_value(ts, s_mesh_cfg.tx_power_dbm, LV_ANIM_OFF);
+    /* Dragging TX power is a horizontal gesture; keep it on the slider so the
+     * screen's swipe-back handler does not close Meshtastic settings. */
+    lv_obj_remove_flag(ts, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_remove_flag(track, LV_OBJ_FLAG_GESTURE_BUBBLE);
     lv_obj_add_event_cb(ts, mesh_tx_cb, LV_EVENT_VALUE_CHANGED, tv);
     radio_note(c, settings_d(D_MESH_TX_NOTE));
 
