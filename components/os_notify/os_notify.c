@@ -368,6 +368,7 @@ static void banner_show(const note_t *n)
     lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(col, 2, LV_PART_MAIN);
     lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
 
@@ -380,6 +381,14 @@ static void banner_show(const note_t *n)
     lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
     lv_obj_set_width(t, LV_PCT(100));
     lv_obj_set_style_text_color(t, lv_color_hex(0xffffff), LV_PART_MAIN);
+
+    if (n->body[0] != '\0') {
+        lv_obj_t *body = lv_label_create(col);
+        lv_label_set_text(body, n->body);
+        lv_label_set_long_mode(body, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(body, LV_PCT(100));
+        lv_obj_set_style_text_color(body, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
+    }
 
     s_banner_timer = lv_timer_create(banner_timeout, (uint32_t)secs * 1000, NULL);
     lv_timer_set_repeat_count(s_banner_timer, 1);

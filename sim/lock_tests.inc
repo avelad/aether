@@ -105,6 +105,8 @@ static int run_lock_test(void)
             os_ui_set_rotation_mode(wide ? 90 : 0);
             lock_test_clear();
             os_notify_post_ref("lock-test-a", OS_NOTE_INFO, "PRIVATE A", "SECRET BODY A", "a");
+            step("banner shows the notification body before locking",
+                 screen_says(lv_layer_top(), "SECRET BODY A"));
             os_lock_set_pin("123456");
             os_lock_lock();
             settle(12);

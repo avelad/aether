@@ -205,6 +205,7 @@ window, which never exits on its own — so a script must always pass a mode.
 | `--smoke` | Opens every registered app in portrait, then again in landscape; scrolls each; walks open→back four times; then clicks every control of every app. Reports containers with content below the fold that will not scroll. | 1 if a container is stuck |
 | `--audit-fonts` | Opens every app in all six languages and checks every label resolves every glyph, including the shade and control centre, which only exist while open. | 1 if any label would draw a box |
 | `--shot <app-id> <out.bmp>` | Opens one app, runs it for ~700 frames so its timers have fired, writes the frame as a BMP, and prints the deepest scroll offset, the aircraft count, the view depth and which app is actually in front. | 1 if the shell never started |
+| `--shot banner <out.bmp>` | Shows a Meshtastic message banner over Home for visual review. | 1 if the shell never started |
 | `--landscape` | With `--shot`, rotates before capturing. | — |
 | `--panel amoled\|tft` | Which of the two shipping screens this run is. Default **amoled** (568×1232); `tft` is 540×1168. Same as `AETHER_PANEL`. | — |
 | `--tap x,y[,waitframes]` | With `--shot`: press and release at a point before capturing. Repeatable. | — |

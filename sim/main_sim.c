@@ -1706,8 +1706,8 @@ int main(int argc, char **argv)
          * frame against a 540x1168 golden. Same defect --audit-fonts had with
          * the language: a check must not change your settings. */
         int rot_was = os_ui_rotation_mode();
-        if (shot_wide) {
-            os_ui_set_rotation_mode(90);
+        if (shot_wide || !strcmp(shot_app, "banner")) {
+            os_ui_set_rotation_mode(shot_wide ? 90 : 0);
             for (int f = 0; f < 30; f++) { sim_tick(); usleep(2000); }
         }
         /* `--shot lock` photographs the lock screen instead of an app. It is
@@ -1779,7 +1779,8 @@ int main(int argc, char **argv)
         harness_unlock();
         if (gps_off) svc_gnss_set_enabled(false);
         if (joined) { void sim_wifi_join_now(const char *); sim_wifi_join_now(joined); }
-        os_app_open(shot_app);   /* returns void; a bad id simply does nothing */
+        if (strcmp(shot_app, "banner") != 0)
+            os_app_open(shot_app);   /* returns void; a bad id simply does nothing */
         /* Enough frames for the app's own timers to have run at least once —
          * a scanner that fills its list on a 1 s tick is blank before that. */
         for (int f = 0; f < 700; f++) { sim_tick(); usleep(2000); }
@@ -1848,6 +1849,18 @@ int main(int argc, char **argv)
             check_slider_ends(lv_layer_top(), &slider_checked, &slider_bad);
             os_ui_unlock();
             printf("I slider-ends: %d checked, %d clipped\n", slider_checked, slider_bad);
+        }
+
+        if (!strcmp(shot_app, "banner")) {
+            int banner_secs_was = os_notify_banner_seconds();
+            bool mesh_muted_was = os_notify_app_muted("meshtastic");
+            os_notify_set_banner_seconds(5);
+            os_notify_set_app_muted("meshtastic", false);
+            os_notify_post_ref("meshtastic", OS_NOTE_INFO, "SFNarrow",
+                               "LDVN: nos vemos en 10", "c1");
+            os_notify_set_app_muted("meshtastic", mesh_muted_was);
+            os_notify_set_banner_seconds(banner_secs_was);
+            for (int f = 0; f < 20; f++) { sim_tick(); usleep(2000); }
         }
 
         /* Snapshot the current tree, not just the dirty areas last flushed.
