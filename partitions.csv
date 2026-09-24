@@ -4,25 +4,16 @@
 # (firmware update over cable, ARCHITECTURE.md §7.7). Reflashing an app slot
 # never touches NVS or the microSD (where user data lives).
 #
-# TWO APP SLOTS, 5 MB EACH, so OTA can be implemented without repartitioning a
-# device that is already in someone's hands. A single 10 MB `factory` partition
-# was the old layout; it could never take an over-the-air update, because an
-# update writes the new image to the slot it is NOT running from and swaps on
-# the next boot. That needs two slots and the `otadata` partition that records
-# which one won. Splitting later would mean reflashing over the cable — exactly
-# the thing OTA exists to avoid — so the split lands now, while the only device
-# in existence is on a desk.
+# TWO APP SLOTS, 6 MiB EACH. An update is written into the inactive slot and
+# selected on the next boot using `otadata`. Both slots must remain the same
+# size or an update could fit in one but not the other.
 #
-# 5 MB against a ~2.9 MB image is not generous, and that is deliberate: the two
-# slots and `storage` have to share 16 MB, and the image only grew past 2 MB
-# once the camera sensor drivers were linked in. If a slot ever gets tight the
-# room to take is `storage`, not the other slot — both slots must stay the same
-# size or an update can be installed one way and not the other.
+# The largest current image is close to 5 MiB, so each slot now has 6 MiB.
+# The extra 2 MiB compared with the previous layout comes from `storage`.
 #
-# `storage` KEEPS ITS OFFSET AND SIZE across this change (0xA30000, 0x5D0000),
-# so the LittleFS volume is not disturbed and nothing in it is lost: alarms,
-# notes and the rest survive the repartition. That is why the split is 5+5 out
-# of the old 10 rather than anything that would move the boundary after it.
+# `storage` MOVES from 0xA30000 (0x5D0000 bytes) to 0xC30000 (0x3D0000 bytes).
+# Existing LittleFS data must be backed up and restored when flashing this new
+# partition table. Reflashing only the app image does not apply this layout.
 #
 # `storage` is LittleFS, not the SPIFFS this line named for its first two years.
 # SPIFFS corrupts if power is lost mid-write, has no real directories, and mounts
@@ -42,6 +33,6 @@
 nvs,        data, nvs,      0x9000,    0x20000,
 phy_init,   data, phy,      0x29000,   0x1000,
 otadata,    data, ota,      0x2A000,   0x2000,
-ota_0,      app,  ota_0,    0x30000,   0x500000,
-ota_1,      app,  ota_1,    0x530000,  0x500000,
-storage,    data, littlefs, 0xA30000,  0x5D0000,
+ota_0,      app,  ota_0,    0x30000,   0x600000,
+ota_1,      app,  ota_1,    0x630000,  0x600000,
+storage,    data, littlefs, 0xC30000,  0x3D0000,

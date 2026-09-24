@@ -520,12 +520,12 @@ the PSRAM framebuffer budget is unchanged. Touch coordinates are transformed to 
 
 ### 7.7 Firmware update
 
-Updates are done **over the cable (USB-C)**, not over the air — the device has no general-purpose
-network (the radios are dedicated). The flow **preserves user settings and data**: reflashing the
-app partition leaves the **NVS** partition (settings) and the **microSD** (recordings, captures,
-maps, logs, NFC/IR saves) untouched. The partition table therefore keeps a dedicated NVS data
-partition and a single app partition — no dual-OTA slots are needed without network OTA. The only
-path that clears settings is the **factory reset** in Settings (NVS only; SD is never wiped). The
+Firmware can be flashed **over the cable (USB-C)**. The P4 partition table has a dedicated **NVS**
+partition and two 6 MiB app slots (`ota_0` and `ota_1`). Reflashing an app slot leaves NVS settings
+and the **microSD** (recordings, captures, maps, logs, NFC/IR saves) untouched. The only path that
+clears settings is the **factory reset** in Settings (NVS only; SD is never wiped). Changing from
+the previous 5 MiB slot layout requires flashing the new partition table and backing up and
+restoring internal LittleFS data, since `storage` moves and shrinks to 0x3D0000 bytes. The
 co-processor (C6/C5) is flashed separately over its own link (§8).
 
 ### 7.8 NVS encryption — not enabled, and not a decision for a laptop
@@ -703,9 +703,9 @@ sub-GHz (CC1101), 2.4 GHz (nRF24L01), and **NFC** (ST25R3916 over SPI).
   `depends`/`if` on the AIR target, so they neither compile nor appear on the base board. Apps that
   are present on a target but hardware-conditional (e.g. `app_recorder` on mic presence) compile in
   and self-gate at runtime via `available()`.
-- **Partitions:** a single app partition + a dedicated **NVS** data partition (settings survive a
-  reflash) + phy_init; **no dual-OTA slots** (updates are over cable, §7.7). User data lives on the
-  SD, which is never touched by a reflash.
+- **Partitions:** two 6 MiB app slots, a dedicated **NVS** data partition, `otadata`, `phy_init`,
+  and a 0x3D0000-byte LittleFS `storage` partition (§7.7). MicroSD data is untouched by an app
+  reflash.
 - **Co-processor firmware is ONE sub-project, `coproc/firmware`, built twice.** The chip is a
   build target — `idf.py set-target esp32c6` or `esp32c5` with the matching
   `sdkconfig.defaults.<chip>` — exactly as the P4 side already selects base or AIR. It is built and

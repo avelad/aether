@@ -206,10 +206,13 @@ this said for a year. Settings › Storage says whether they are there. Without
 them the scanners show the address.
 
 Getting them onto a device that is already assembled means rewriting that
-partition, which holds alarms, contacts and the mesh config as well: read it
-with `esptool read_flash 0xA30000 0x5D0000`, add the two files to the image
-with littlefs-python, and write it back. Read first, always — the partition is
-the user's data and the copy is the only way back.
+partition, which holds alarms, contacts and the mesh config as well. With the
+current partition table, read it with `esptool read_flash 0xC30000 0x3D0000`,
+add the two files to the image with littlefs-python, and write it back. Read
+first, always — the partition is the user's data and the copy is the only way
+back. Devices still using the previous table have `storage` at `0xA30000` with
+size `0x5D0000`; back up their files before flashing the new table, then create
+a new, smaller LittleFS volume and restore the files that fit.
 
 The **unwanted-tracker watch** rides this same scan. It warns when a findable
 tag has stayed with you *across a real distance* — not merely for a long time,
