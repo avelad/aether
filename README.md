@@ -24,8 +24,8 @@ boards; V2 is not a respin of V1.
 | Audio codec | ES8311 | ES8389 | ES8389 |
 | RTC | PCF8563 | internal (P4) | internal (P4) |
 | Camera | OV2710 / SC2336 / OV5645 | same | same |
-| NFC (Flipper-style) | ST25R3916 (keyboard accessory) | — | ST25R3916 |
-| Keyboard accessory | TCA8418 | — | — |
+| NFC (Flipper-style) | ST25R3916 (keyboard accessory) | ST25R3916 (keyboard accessory) | ST25R3916 |
+| Keyboard accessory | TCA8418 | TCA8418 | — |
 | Infrared (remote) | — | — | IR TX/RX |
 | Display | HI8561 MIPI-DSI 540×1168 | same | same |
 
@@ -36,8 +36,9 @@ what is actually finished.
 ## Apps
 
 Launcher · Settings · Compass · Camera · Maps · Remote ID · Meshtastic — on every target.
-**Recorder** — on any board with a microphone. **NFC** — V1 (through the keyboard accessory,
-which carries the reader) and AIR; **V2 has no NFC hardware at all**. **Infrared** — AIR only.
+**Recorder** — on any board with a microphone. **NFC, Sub-GHz and Espectro** —
+compiled only for V1 and V2, whose keyboard accessory carries those radios;
+they are absent from the AIR firmware. **Infrared** — AIR only.
 The launcher shows only the apps available for the active hardware (compile-time by target,
 runtime by peripheral).
 

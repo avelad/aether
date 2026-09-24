@@ -6,6 +6,7 @@
  * and app_* components come online.
  */
 #include "esp_log.h"
+#include "sdkconfig.h"
 #include "nvs_flash.h"
 
 #include "board.h"
@@ -56,9 +57,11 @@
 #include "app_recorder.h"
 #include "app_remoteid.h"
 #include "app_ble.h"
+#ifndef CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR
 #include "app_nfc.h"
 #include "app_subghz.h"
 #include "app_espectro.h"
+#endif
 #include "app_wifi.h"
 #include "app_settings.h"
 
@@ -115,9 +118,11 @@ static void start_shell(void)
     app_remoteid_register();
     app_ble_register();
     app_wifi_register();
+#ifndef CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR
     app_nfc_register();   /* hides itself unless the keyboard accessory is on */
     app_subghz_register();   /* likewise: the CC1101 rides the same accessory */
     app_espectro_register(); /* and so does the nRF24 behind the 2.4 GHz scan  */
+#endif
     app_settings_register();
     /* LAST, so it lands at the end of the home grid. The board has no power
      * button -- OS_POWER_BUTTON_GPIO is -1 because there is nothing to poll --
