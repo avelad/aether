@@ -34,6 +34,7 @@
 #define CHUNK        4096
 #define SAMPLE_RATE  16000u          /* voice: plenty, and keeps files small */
 #define CHANNELS     2               /* the codec channel is stereo */
+#define WAVE_SAMPLES 96              /* enough history for the wide panel */
 
 #include "app_recorder_i18n_R.inc"
 
@@ -109,6 +110,27 @@ static volatile uint32_t s_rec_secs;
 static TaskHandle_t      s_rec_task;
 static char              s_rec_path[PATHBUF + NAME_LEN];
 static uint8_t           s_rec_buf[CHUNK];
+static uint8_t           s_rec_level; /* published by capture, read by LVGL */
+
+/* A level envelope from the exact PCM block written to disk. Averaging both
+ * channels keeps a stray peak from filling the display; no extra I2S read or
+ * audio buffer is needed. This is an amplitude display, not a sample plot. */
+static uint8_t pcm_level(const uint8_t *pcm, size_t bytes)
+{
+    size_t samples = bytes / sizeof(int16_t);
+    if (!samples) return 0;
+    uint32_t sum = 0;
+    for (size_t i = 0; i < samples; i++) {
+        int16_t sample;
+        memcpy(&sample, pcm + i * sizeof(sample), sizeof(sample));
+        int32_t magnitude = sample < 0 ? -(int32_t)sample : sample;
+        sum += (uint32_t)magnitude;
+    }
+    uint32_t mean = sum / samples;
+    if (mean < 80) return 0;          /* quiet codec/room noise */
+    uint32_t level = (mean - 80) * 100 / 3500;
+    return (uint8_t)(level > 100 ? 100 : level);
+}
 
 static void rec_task(void *arg)
 {
@@ -128,7 +150,12 @@ static void rec_task(void *arg)
 
     while (!s_rec_stop) {
         size_t n = board_audio_rec_read(s_rec_buf, sizeof(s_rec_buf));
-        if (n == 0) { vTaskDelay(pdMS_TO_TICKS(10)); continue; }
+        if (n == 0) {
+            __atomic_store_n(&s_rec_level, 0, __ATOMIC_RELAXED);
+            vTaskDelay(pdMS_TO_TICKS(10));
+            continue;
+        }
+        __atomic_store_n(&s_rec_level, pcm_level(s_rec_buf, n), __ATOMIC_RELAXED);
         fwrite(s_rec_buf, 1, n, f);
         total += (uint32_t)n;
         s_rec_secs = total / bps;
@@ -141,6 +168,7 @@ static void rec_task(void *arg)
     fclose(f);
 
     s_recording = false;
+    __atomic_store_n(&s_rec_level, 0, __ATOMIC_RELAXED);
     s_rec_stop = false;
     /* Belt and braces: a take that ends by itself -- the card filling, the
      * task unwinding -- releases the same hold recording_stop() would have. */
@@ -160,6 +188,7 @@ static void recording_start(void)
     snprintf(s_rec_path, sizeof(s_rec_path), "%s/REC_%s.wav", REC_DIR, stamp);
 
     s_rec_secs = 0;
+    __atomic_store_n(&s_rec_level, 0, __ATOMIC_RELAXED);
     s_rec_stop = false;
     s_recording = true;
     /* ONLY WHILE IT RECORDS. Browsing the list of takes is ordinary screen
@@ -234,7 +263,56 @@ static lv_obj_t   *s_reclbl;
 static lv_obj_t   *s_timer_lbl;
 static lv_obj_t   *s_recbtn;
 static lv_obj_t   *s_list;
+static lv_obj_t   *s_header;
+static lv_obj_t   *s_wave;
+static lv_obj_t   *s_action;
 static lv_timer_t *s_ui_timer;
+static uint8_t     s_wave_history[WAVE_SAMPLES];
+
+static void wave_draw(lv_event_t *e)
+{
+    lv_obj_t *obj = lv_event_get_target(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t area;
+    lv_obj_get_coords(obj, &area);
+    int32_t width = lv_area_get_width(&area) - 32;
+    int32_t half = (lv_area_get_height(&area) - 20) / 2;
+    if (width <= 0 || half <= 0) return;
+    int bars = width / 9;
+    if (bars > WAVE_SAMPLES) bars = WAVE_SAMPLES;
+    int32_t x0 = area.x1 + (lv_area_get_width(&area) - bars * 9) / 2;
+    int32_t cy = (area.y1 + area.y2) / 2;
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_opa = LV_OPA_COVER;
+    d.bg_color = lv_color_hex(0xf85149);
+    d.radius = 3;
+    for (int i = 0; i < bars; i++) {
+        uint8_t level = s_wave_history[WAVE_SAMPLES - bars + i];
+        int32_t h = 3 + (int32_t)level * (half - 3) / 100;
+        lv_area_t bar = {x0 + i * 9, cy - h, x0 + i * 9 + 4, cy + h};
+        lv_draw_rect(layer, &d, &bar);
+    }
+}
+
+static void recorder_relayout(void)
+{
+    if (!s_root || !s_header || !s_wave || !s_action) return;
+    bool wide = lv_obj_get_width(s_root) > lv_obj_get_height(s_root);
+    lv_obj_set_flex_flow(s_header, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_height(s_header, wide ? (s_recording ? 160 : 132) : LV_SIZE_CONTENT);
+    lv_obj_set_width(s_timer_lbl, wide ? 140 : LV_SIZE_CONTENT);
+    lv_obj_set_width(s_action, wide ? 124 : LV_SIZE_CONTENT);
+    lv_obj_set_width(s_wave, wide ? LV_SIZE_CONTENT : LV_PCT(100));
+    lv_obj_set_height(s_wave, wide ? 126 : 146);
+    lv_obj_set_flex_grow(s_wave, wide ? 1 : 0);
+}
+
+static void recorder_resized(lv_event_t *e)
+{
+    (void)e;
+    recorder_relayout();
+}
 
 /* The play icon per row, so the state of the transport can be shown where the
  * hand already is. Without these the symbol was decided once when the row was
@@ -280,13 +358,30 @@ static void ui_tick(lv_timer_t *t)
 
     char b[16];
     mmss(s_recording ? s_rec_secs : 0, b, sizeof(b));
-    lv_label_set_text(s_timer_lbl, b);
-    lv_label_set_text(s_reclbl, s_recording ? T(R_STOP) : T(R_REC));
-    lv_obj_set_style_bg_color(s_recbtn,
-                              lv_color_hex(s_recording ? 0x8e2a2a : 0xda3633), LV_PART_MAIN);
-
-    if (was_recording && !s_recording) rebuild_list();  /* a take just finished */
+    if (strcmp(lv_label_get_text(s_timer_lbl), b) != 0) lv_label_set_text(s_timer_lbl, b);
+    const char *action = s_recording ? T(R_STOP) : T(R_REC);
+    if (strcmp(lv_label_get_text(s_reclbl), action) != 0)
+        lv_label_set_text(s_reclbl, action);
+    if (was_recording != s_recording) {
+        lv_obj_set_style_bg_color(s_recbtn,
+                                  lv_color_hex(s_recording ? 0x8e2a2a : 0xda3633),
+                                  LV_PART_MAIN);
+        if (s_recording) {
+            memset(s_wave_history, 0, sizeof(s_wave_history));
+            lv_obj_remove_flag(s_wave, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(s_wave, LV_OBJ_FLAG_HIDDEN);
+            rebuild_list();              /* a take just finished */
+        }
+        recorder_relayout();
+    }
     was_recording = s_recording;
+    if (s_recording) {
+        memmove(s_wave_history, s_wave_history + 1, WAVE_SAMPLES - 1);
+        s_wave_history[WAVE_SAMPLES - 1] =
+            __atomic_load_n(&s_rec_level, __ATOMIC_RELAXED);
+        lv_obj_invalidate(s_wave);
+    }
 
     /* The channel is free again: either honour the take that was queued, or just
      * put the icons back. Playback also ends on its own at the end of a file,
@@ -310,6 +405,7 @@ static void recbtn_cb(lv_event_t *e)
     if (s_playing) return;                 /* the I2S channel is shared */
     if (s_recording) recording_stop();
     else recording_start();
+    ui_tick(NULL);
 }
 
 static void play_cb(lv_event_t *e)
@@ -429,6 +525,7 @@ static void on_create(lv_obj_t *root)
      * a recording in progress keeps the screen up, as it does when started. */
     if (s_recording && !s_wake_held) { os_power_wake_lock(); s_wake_held = true; }
     s_root = root;
+    lv_obj_add_event_cb(root, recorder_resized, LV_EVENT_SIZE_CHANGED, NULL);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
@@ -438,12 +535,47 @@ static void on_create(lv_obj_t *root)
     if (!board_info()->sd_mounted) { message(root, T(R_NOSD)); return; }
     if (!board_info()->has_mic)    { message(root, T(R_NOMIC)); return; }
 
-    s_timer_lbl = lv_label_create(root);
+    s_header = lv_obj_create(root);
+    lv_obj_set_width(s_header, LV_PCT(100));
+    lv_obj_set_height(s_header, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(s_header, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_header, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_header, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_header, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(s_header, 10, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_header, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_header, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(s_header, LV_OBJ_FLAG_SCROLLABLE);
+
+    s_timer_lbl = lv_label_create(s_header);
     lv_label_set_text(s_timer_lbl, "0:00");
+    lv_obj_set_style_text_align(s_timer_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_timer_lbl, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_text_font(s_timer_lbl, &aether_display_28, LV_PART_MAIN);
 
-    s_recbtn = lv_button_create(root);
+    s_wave = lv_obj_create(s_header);
+    lv_obj_set_size(s_wave, LV_PCT(100), 146);
+    lv_obj_set_style_bg_color(s_wave, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_wave, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_wave, 18, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_wave, 0, LV_PART_MAIN);
+    lv_obj_remove_flag(s_wave, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_wave, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(s_wave, wave_draw, LV_EVENT_DRAW_MAIN_END, NULL);
+
+    s_action = lv_obj_create(s_header);
+    lv_obj_set_size(s_action, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(s_action, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_action, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_action, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_action, 10, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_action, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_action, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(s_action, LV_OBJ_FLAG_SCROLLABLE);
+
+    s_recbtn = lv_button_create(s_action);
     lv_obj_set_size(s_recbtn, 84, 84);
 
     os_touch_reach(s_recbtn, 84, 84);   /* §2: drawing stays, target reaches */    lv_obj_set_style_radius(s_recbtn, LV_RADIUS_CIRCLE, LV_PART_MAIN);
@@ -454,7 +586,7 @@ static void on_create(lv_obj_t *root)
     lv_label_set_text(mic, LV_SYMBOL_AUDIO);
     lv_obj_center(mic);
 
-    s_reclbl = lv_label_create(root);
+    s_reclbl = lv_label_create(s_action);
     lv_label_set_text(s_reclbl, T(R_REC));
     lv_obj_set_style_text_color(s_reclbl, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
 
@@ -468,7 +600,9 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
 
     rebuild_list();
-    s_ui_timer = lv_timer_create(ui_tick, 500, NULL);
+    recorder_relayout();
+    s_ui_timer = lv_timer_create(ui_tick, 60, NULL);
+    ui_tick(NULL);
 }
 
 static void on_destroy(void)
@@ -484,6 +618,7 @@ static void on_destroy(void)
     recording_stop();
     playback_stop();
     s_root = s_reclbl = s_timer_lbl = s_recbtn = s_list = NULL;
+    s_header = s_wave = s_action = NULL;
 }
 
 static const os_app_t RECORDER_APP = {
