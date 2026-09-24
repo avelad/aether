@@ -56,6 +56,8 @@ typedef struct {
     bool     has_battery;
     uint8_t  battery_pct;
     float    voltage;
+    bool     has_voltage, has_channel_utilization;
+    float    channel_utilization;
 
     /* Their X25519 public key, from NodeInfo. Without it a direct message to
      * this node falls back to channel encryption — which on the default channel
@@ -125,6 +127,7 @@ mesh_node_t *mesh_nodedb_find(uint32_t num);
  * rather than on read: a list that re-sorts while somebody is scrolling it
  * moves the row under their thumb. */
 int          mesh_nodedb_count(void);
+uint32_t     mesh_nodedb_revision(void); /* displayed identities changed */
 mesh_node_t *mesh_nodedb_at(int index);
 
 /* Pin or unpin. Returns false if there is no such node.
@@ -151,6 +154,7 @@ bool mesh_nodedb_set_user(uint32_t num, const char *long_name,
  * altitude is not at sea level. */
 bool mesh_nodedb_set_position(uint32_t num, int32_t lat, int32_t lon,
                               bool has_alt, int32_t alt_m);
+bool mesh_nodedb_set_metrics(uint32_t num, const mesh_device_metrics_t *metrics);
 
 bool mesh_nodedb_set_favourite(uint32_t num, bool on);
 

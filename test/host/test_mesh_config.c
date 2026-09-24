@@ -107,18 +107,25 @@ static void test_defaults(void)
           "long name is \"%s\"", c.long_name);
     CHECK(strcmp(c.short_name, "1a3c") == 0, "short name is \"%s\"", c.short_name);
 
-    /* CLIENT_MUTE, deliberately NOT Meshtastic's own CLIENT default.
-     * meshtastic.es asks for mute on personal and indoor nodes, and this is a
-     * handheld. Pinned here because it is a decision, not an accident: anyone
-     * flipping it back should have to change this line and read why. */
-    CHECK(c.role == MESH_ROLE_CLIENT_MUTE, "the default role must be CLIENT_MUTE");
     CHECK(strcmp(c.preset, "LongFast") == 0, "the default preset is LongFast");
+    CHECK(mesh_config_frequency_hz(&c) == 869525000,
+          "default radio frequency should be 869525000 Hz");
+    snprintf(c.preset, sizeof c.preset, "%s", "SFNarrow");
+    c.slot = 1;
+    c.override_freq_hz = 869618000;
+    CHECK(mesh_config_frequency_hz(&c) == 869618000,
+          "explicit frequency must win over a slot");
+    c.override_freq_hz = 868000000;
+    CHECK(mesh_config_frequency_hz(&c) == 0,
+          "an out-of-band frequency must not be tuned");
+    c.override_freq_hz = 0;
+    c.slot = 0;
+    snprintf(c.preset, sizeof c.preset, "%s", "LongFast");
 
     /* The one that matters most, and the one a refactor could quietly flip. */
     CHECK(!c.position_enabled, "position broadcasting must default to OFF");
     CHECK(c.position_precision == MESH_POS_PRECISION_OFF,
           "position precision must default to off, got %u", c.position_precision);
-    CHECK(!c.telemetry_enabled, "telemetry must default to off");
     /* Aligned to the real device: 7200 s, not the 900 that was invented here. */
     CHECK(c.position_interval_s == 7200, "plain timer is %u s, expected 7200",
           c.position_interval_s);
@@ -129,8 +136,6 @@ static void test_defaults(void)
     CHECK(c.position_smart && c.position_min_distance_m == 100 &&
           c.position_min_interval_s == 1800,
           "smart position defaults should be on, 100 m, 1800 s");
-    CHECK(c.telemetry_interval_s == 43200,
-          "device metrics should default to 12 h, got %u", c.telemetry_interval_s);
     CHECK(c.hop_limit == 3, "the default hop limit should be 3, got %u", c.hop_limit);
 
     /* Three bits on the wire. A config asking for 9 must clamp, not smear into
@@ -161,9 +166,9 @@ static void test_round_trip(void)
 
     mesh_config_t a;
     mesh_config_defaults(&a, 0x28B51A3Cu);
-    a.role = MESH_ROLE_CLIENT_MUTE;
     snprintf(a.preset, sizeof a.preset, "%s", "SFNarrow");
     a.slot = 4;
+    a.override_freq_hz = 869618000;
     a.tx_power_dbm = 17;
     a.hop_limit = 5;
     a.position_enabled = true;
@@ -172,8 +177,6 @@ static void test_round_trip(void)
     a.position_smart = false;
     a.position_min_distance_m = 250;
     a.position_min_interval_s = 120;
-    a.telemetry_enabled = true;
-    a.telemetry_interval_s = 3600;
     snprintf(a.long_name, sizeof a.long_name, "%s", "Refugio Norte");
     snprintf(a.short_name, sizeof a.short_name, "%s", "RfNo");
 
@@ -200,9 +203,12 @@ static void test_round_trip(void)
     CHECK(b.node_num == a.node_num, "node number lost");
     CHECK(strcmp(b.long_name, a.long_name) == 0, "long name lost: \"%s\"", b.long_name);
     CHECK(strcmp(b.short_name, a.short_name) == 0, "short name lost");
-    CHECK(b.role == MESH_ROLE_CLIENT_MUTE, "role lost — a muted node came back relaying");
+    CHECK(strstr(text, "role =") == NULL, "fixed role must not be serialized");
     CHECK(strcmp(b.preset, "SFNarrow") == 0, "preset lost");
     CHECK(b.slot == 4, "slot lost");
+    CHECK(b.override_freq_hz == 869618000 &&
+          mesh_config_frequency_hz(&b) == 869618000,
+          "explicit frequency lost or ignored");
     CHECK(b.tx_power_dbm == 17, "tx power lost");
     CHECK(b.hop_limit == 5, "hop limit lost");
     CHECK(b.position_enabled && b.position_precision == 13, "position settings lost");
@@ -210,7 +216,6 @@ static void test_round_trip(void)
     CHECK(!b.position_smart, "smart position came back ON after being turned off");
     CHECK(b.position_min_distance_m == 250 && b.position_min_interval_s == 120,
           "the smart-position thresholds were lost");
-    CHECK(b.telemetry_enabled && b.telemetry_interval_s == 3600, "telemetry lost");
 
     CHECK(b.channels[1].enabled, "channel 1 lost");
     CHECK(strcmp(b.channels[1].name, "Ruta") == 0, "channel 1 name lost");
@@ -278,7 +283,6 @@ static void test_foreign_text(void)
     int bad = -1;
     CHECK(mesh_config_parse(text, &c, &bad), "parse failed");
     CHECK(bad == 0, "%d lines rejected; unknown keys must be ignored", bad);
-    CHECK(c.role == MESH_ROLE_CLIENT_MUTE, "whitespace broke the role");
     CHECK(c.channels[2].enabled && strcmp(c.channels[2].name, "Emergencia") == 0,
           "channel 2 not read");
     CHECK(c.channels[2].psk_len == 1 && c.channels[2].psk[0] == 0x01,
@@ -288,18 +292,16 @@ static void test_foreign_text(void)
     /* A broken line is counted and skipped, not fatal: refusing the whole
      * configuration over one bad line would strand a device. */
     const char *broken =
-        "role = mute\n"
         "this line has no equals sign\n"
         "ch1.psk = not!base64!\n"
         "preset = LongFast\n";
     CHECK(mesh_config_parse(broken, &c, &bad), "a broken line made the load fail");
     CHECK(bad == 2, "expected 2 bad lines, got %d", bad);
-    CHECK(c.role == MESH_ROLE_CLIENT_MUTE, "a good line before the bad one was lost");
     CHECK(strcmp(c.preset, "LongFast") == 0, "a good line after the bad one was lost");
 
     /* An empty file is a working configuration, not a broken one. */
     CHECK(mesh_config_parse("", &c, &bad), "an empty config should load");
-    CHECK(c.role == MESH_ROLE_CLIENT_MUTE && !c.position_enabled,
+    CHECK(!c.position_enabled,
           "an empty config should be the defaults");
 }
 

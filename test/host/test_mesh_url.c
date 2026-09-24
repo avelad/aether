@@ -415,6 +415,7 @@ static void test_join_replace(void)
     mesh_config_defaults(&theirs, 0x11112222u);
     snprintf(theirs.preset, sizeof theirs.preset, "%s", "SFNarrow");
     theirs.slot = 4;
+    theirs.override_freq_hz = 869618000;
     theirs.hop_limit = 5;
     mesh_config_reprepare(&theirs);
 
@@ -430,6 +431,30 @@ static void test_join_replace(void)
           "replace mode should have taken the preset, got \"%s\"", mine.preset);
     CHECK(mine.hop_limit == 5, "replace mode should have taken the hop limit");
     CHECK(mine.slot == 4, "replace mode should have taken the slot");
+    CHECK(u.override_freq_mhz > 869.6179f && u.override_freq_mhz < 869.6181f,
+          "full QR lost its explicit frequency");
+    CHECK(mine.override_freq_hz >= 869617950 &&
+          mine.override_freq_hz <= 869618050 &&
+          mesh_config_frequency_hz(&mine) == mine.override_freq_hz,
+          "replace mode did not tune to the QR frequency: %u Hz",
+          mine.override_freq_hz);
+
+    /* Add-mode QR may carry fields from another generator; it must keep this
+     * device's radio settings, including the explicit frequency. */
+    mesh_url_t add = u;
+    add.add_only = true;
+    add.override_freq_mhz = 869.50000f;
+    CHECK(mesh_url_join(&add, &mine, &placed), "add-mode join failed");
+    CHECK(mesh_config_frequency_hz(&mine) == mine.override_freq_hz,
+          "add mode changed the radio frequency");
+
+    /* An out-of-band replacement must not touch even the first channel. */
+    mesh_url_t bad = u;
+    bad.override_freq_mhz = 868.0f;
+    const uint32_t before = mine.override_freq_hz;
+    CHECK(!mesh_url_join(&bad, &mine, &placed), "out-of-band QR was accepted");
+    CHECK(mine.override_freq_hz == before && mine.channels[0].enabled,
+          "a refused QR mutated the config");
 }
 
 int main(void)

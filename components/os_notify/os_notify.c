@@ -751,25 +751,28 @@ const char *os_notify_take_ref(const char *app_id)
     return out;
 }
 
-void os_notify_post_ref(const char *app_id, os_note_level_t level,
-                        const char *title, const char *body, const char *ref)
+static void post_ref(const char *app_id, os_note_level_t level,
+                     const char *title, const char *body, const char *ref,
+                     bool interrupt)
 {
     os_ui_lock();
 
-    /* ONE NOTIFICATION PER CONVERSATION, not one per message.
-     *
-     * A channel that had been talking for ten minutes produced ten entries in
-     * the shade, all from the same conversation, which is a list nobody reads
-     * and which buries every other app. Anything already posted for this
-     * reference is removed first, so what remains is the newest message of that
-     * conversation, in the newest position. The unread count is adjusted by
-     * what actually went, so replacing one leaves the total unchanged rather
-     * than counting the conversation twice. */
+    /* Keep one card per conversation. Update its preview in place so each
+     * incoming packet does not replay the banner, tone and vibration. Match
+     * the reference, since channel titles and sender names may change. */
     if (ref != NULL && ref[0] != '\0') {
-        const int gone = drop_note_ref(app_id ? app_id : "", ref);
-        if (gone > 0) {
-            s_unread -= gone;
-            if (s_unread < 0) s_unread = 0;
+        for (int i = 0; i < s_count; i++) {
+            const int idx = (s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX;
+            note_t *n = &s_notes[idx];
+            if (strcmp(n->app_id, app_id ? app_id : "") != 0 ||
+                strcmp(n->ref, ref) != 0) continue;
+            strlcpy(n->title, title ? title : "", sizeof n->title);
+            strlcpy(n->body, body ? body : "", sizeof n->body);
+            n->level = level;
+            s_revision++;
+            os_ui_unlock();
+            os_notify_reflow_shade();
+            return;
         }
     }
 
@@ -797,7 +800,7 @@ void os_notify_post_ref(const char *app_id, os_note_level_t level,
     /* Still counted, still in the shade — see the note on mute above. Only the
      * two things that interrupt are skipped. */
     const bool quiet = os_notify_app_muted(slot->app_id);
-    if (!quiet) banner_show(slot);
+    if (!quiet && interrupt) banner_show(slot);
     os_ui_unlock();
 
     /* Outside the UI lock: os_haptic talks I2C and the tone starts a task,
@@ -812,8 +815,20 @@ void os_notify_post_ref(const char *app_id, os_note_level_t level,
      * Each half asks the ringer for itself: os_audio_notify() plays only where
      * sound is allowed and os_haptic_alert() buzzes only where vibration is,
      * which is what makes "sound, no buzz" a mode that can exist at all. */
-    if (!quiet) {
+    if (!quiet && interrupt) {
         os_audio_notify();
         os_haptic_alert();
     }
+}
+
+void os_notify_post_ref(const char *app_id, os_note_level_t level,
+                        const char *title, const char *body, const char *ref)
+{
+    post_ref(app_id, level, title, body, ref, true);
+}
+
+void os_notify_post_ref_quiet(const char *app_id, os_note_level_t level,
+                              const char *title, const char *body, const char *ref)
+{
+    post_ref(app_id, level, title, body, ref, false);
 }

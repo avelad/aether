@@ -11,7 +11,7 @@ static int        s_count;
  * flag somebody has to remember to clear. Small and fixed: eight channels plus
  * the direct conversations worth tracking. */
 #define READ_MARKS 24
-static struct { mesh_conv_t conv; uint32_t at_s; } s_read[READ_MARKS];
+static struct { mesh_conv_t conv; uint32_t at_s, at_id; } s_read[READ_MARKS];
 static int s_read_n;
 
 /* WHAT CHANGED, COUNTED. The screen cannot poll this store cheaply -- comparing
@@ -179,30 +179,38 @@ int mesh_msgs_forget(const mesh_conv_t *conv)
     return removed;
 }
 
-static uint32_t read_mark(const mesh_conv_t *conv)
+static int read_mark_index(const mesh_conv_t *conv)
 {
     for (int i = 0; i < s_read_n; i++) {
-        if (mesh_conv_same(&s_read[i].conv, conv)) return s_read[i].at_s;
+        if (mesh_conv_same(&s_read[i].conv, conv)) return i;
     }
-    return 0;
+    return -1;
 }
 
 void mesh_msgs_mark_read(const mesh_conv_t *conv, uint32_t now_s)
 {
     if (conv == NULL) return;
-    for (int i = 0; i < s_read_n; i++) {
-        if (mesh_conv_same(&s_read[i].conv, conv)) {
-            /* Only when it actually moves. Re-marking an open conversation at
-             * the same second is not news, and a revision that ticks for
-             * nothing makes every watcher redraw for nothing. */
-            if (s_read[i].at_s != now_s) { s_read[i].at_s = now_s; bump(); }
-            return;
+    uint32_t last_id = 0;
+    for (int i = s_count - 1; i >= 0; i--) {
+        if (s_msgs[i].state == MESH_MSG_RECEIVED &&
+            mesh_conv_same(&s_msgs[i].conv, conv)) {
+            last_id = s_msgs[i].id;
+            break;
         }
     }
-    if (s_read_n < READ_MARKS) {
-        s_read[s_read_n].conv = *conv;
-        s_read[s_read_n].at_s = now_s;
-        s_read_n++;
+    int i = read_mark_index(conv);
+    if (i < 0 && s_read_n < READ_MARKS) {
+        i = s_read_n++;
+        s_read[i].conv = *conv;
+    }
+    if (i < 0) return;
+    /* When the thread is empty, a message arriving later in this same second
+     * still counts as new. With a last packet id, position in the history is
+     * exact even when many messages share a wall-clock second. */
+    const uint32_t at_s = last_id ? now_s : (now_s ? now_s - 1 : 0);
+    if (s_read[i].at_s != at_s || s_read[i].at_id != last_id) {
+        s_read[i].at_s = at_s;
+        s_read[i].at_id = last_id;
         bump();
     }
     /* Out of marks: the conversation simply keeps counting from zero, which
@@ -213,12 +221,26 @@ void mesh_msgs_mark_read(const mesh_conv_t *conv, uint32_t now_s)
 int mesh_msgs_unread(const mesh_conv_t *conv)
 {
     if (conv == NULL) return 0;
-    const uint32_t since = read_mark(conv);
+    const int ri = read_mark_index(conv);
+    const uint32_t since = ri < 0 ? 0 : s_read[ri].at_s;
+    const uint32_t last_id = ri < 0 ? 0 : s_read[ri].at_id;
+    bool marker_present = false;
+    if (last_id) {
+        for (int i = 0; i < s_count; i++)
+            if (s_msgs[i].id == last_id && s_msgs[i].state == MESH_MSG_RECEIVED &&
+                mesh_conv_same(&s_msgs[i].conv, conv)) { marker_present = true; break; }
+    }
+    bool after_id = !marker_present;
     int n = 0;
     for (int i = 0; i < s_count; i++) {
         if (s_msgs[i].state != MESH_MSG_RECEIVED) continue;   /* ours is read */
         if (!mesh_conv_same(&s_msgs[i].conv, conv)) continue;
-        if (s_msgs[i].time_s > since) n++;
+        if (marker_present && !after_id) {
+            if (s_msgs[i].id == last_id) after_id = true;
+            continue;
+        }
+        if (marker_present) n++;
+        else if (s_msgs[i].time_s > since) n++;
     }
     return n;
 }
@@ -276,8 +298,8 @@ size_t mesh_msgs_format(char *out, size_t cap)
             snprintf(conv, sizeof conv, "d%08x", (unsigned)s_read[i].conv.node);
         else
             snprintf(conv, sizeof conv, "c%u", s_read[i].conv.channel);
-        n = snprintf(out + used, cap - used, "r %s %u\n", conv,
-                     (unsigned)s_read[i].at_s);
+        n = snprintf(out + used, cap - used, "r %s %u %08x\n", conv,
+                     (unsigned)s_read[i].at_s, (unsigned)s_read[i].at_id);
         if (n < 0 || (size_t)n >= cap - used) return 0;
         used += (size_t)n;
     }
@@ -325,13 +347,18 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
          * "r ", which no message line can produce: an id is eight hex digits. */
         if (line[0] == 'r' && line[1] == ' ') {
             char rconv[16] = {0};
-            unsigned at = 0;
-            if (sscanf(line + 2, "%15s %u", rconv, &at) != 2) { bad++; continue; }
+            unsigned at = 0, id = 0;
+            if (sscanf(line + 2, "%15s %u %x", rconv, &at, &id) != 3) { bad++; continue; }
             mesh_conv_t rc = {0};
             if (rconv[0] == 'd')      { rc.dm = true;  rc.node = (uint32_t)strtoul(rconv + 1, NULL, 16); }
             else if (rconv[0] == 'c') { rc.dm = false; rc.channel = (uint8_t)strtoul(rconv + 1, NULL, 10); }
             else { bad++; continue; }
-            mesh_msgs_mark_read(&rc, at);
+            if (s_read_n < READ_MARKS) {
+                s_read[s_read_n].conv = rc;
+                s_read[s_read_n].at_s = at;
+                s_read[s_read_n].at_id = id;
+                s_read_n++;
+            }
             continue;
         }
 

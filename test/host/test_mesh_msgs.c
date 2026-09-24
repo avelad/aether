@@ -211,6 +211,21 @@ static void test_parse_hostile(void)
     CHECK(strcmp(mesh_msgs_at(0)->text, "bien") == 0, "the good line was lost");
 }
 
+static void test_same_second_read(void)
+{
+    mesh_msgs_clear();
+    mesh_msgs_add_rx(&CH0, 0xAA, 10, 1000, 0, "first");
+    mesh_msgs_mark_read(&CH0, 1000);
+    mesh_msgs_add_rx(&CH0, 0xAA, 11, 1000, 0, "second");
+    CHECK(mesh_msgs_unread(&CH0) == 1, "same-second message was marked read");
+    char text[8192];
+    CHECK(mesh_msgs_format(text, sizeof text) > 0, "format read marker");
+    mesh_msgs_parse(text, NULL);
+    CHECK(mesh_msgs_unread(&CH0) == 1, "same-second marker did not survive reload");
+    mesh_msgs_mark_read(&CH0, 1000);
+    CHECK(mesh_msgs_unread(&CH0) == 0, "opening did not advance within same second");
+}
+
 int main(void)
 {
     printf("mesh_msgs: the history and its acknowledgements\n");
@@ -222,6 +237,7 @@ int main(void)
     test_round_trip();
     test_sending_does_not_survive();
     test_parse_hostile();
+    test_same_second_read();
 
     if (fails) { printf("mesh_msgs: %d FAILED\n", fails); return 1; }
     printf("mesh_msgs: all checks passed\n");

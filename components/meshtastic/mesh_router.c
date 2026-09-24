@@ -2,12 +2,11 @@
 
 #include <string.h>
 
-void mesh_router_init(mesh_router_t *r, uint32_t node_num, mesh_role_t role)
+void mesh_router_init(mesh_router_t *r, uint32_t node_num)
 {
     if (r == NULL) return;
     memset(r, 0, sizeof *r);
     r->node_num = node_num;
-    r->role = role;
 }
 
 static bool seen_before(const mesh_router_t *r, uint32_t from, uint32_t id)
@@ -30,9 +29,8 @@ mesh_rx_t mesh_router_rx(mesh_router_t *r, const mesh_header_t *h)
 {
     if (r == NULL || h == NULL) return MESH_RX_DUPLICATE;
 
-    /* Duplicate first, and before every other test. A muted node still has to
-     * record what it saw, and a packet of our own that comes back twice must
-     * not be reported twice either. */
+    /* A muted node still records what it saw, so relayed copies do not reach
+     * the app twice. */
     if (seen_before(r, h->from, h->id)) {
         r->duplicates++;
         return MESH_RX_DUPLICATE;
@@ -44,22 +42,7 @@ mesh_rx_t mesh_router_rx(mesh_router_t *r, const mesh_header_t *h)
      * only evidence a broadcast reached anybody at all. */
     if (h->from == r->node_num) return MESH_RX_OURS;
 
-    if (h->hop_limit == 0) return MESH_RX_ACCEPT;   /* travelled far enough */
-    if (r->role == MESH_ROLE_CLIENT_MUTE) return MESH_RX_ACCEPT;
-
-    r->relayed++;
-    return MESH_RX_RELAY;
-}
-
-bool mesh_router_relay(const mesh_router_t *r, mesh_header_t *h)
-{
-    if (r == NULL || h == NULL) return false;
-    if (h->hop_limit == 0) return false;
-
-    h->hop_limit--;
-    /* hop_start is left alone on purpose -- see the header. */
-    h->relay_node = (uint8_t)(r->node_num & 0xFF);
-    return true;
+    return MESH_RX_ACCEPT;
 }
 
 void mesh_router_sent(mesh_router_t *r, const mesh_header_t *h)

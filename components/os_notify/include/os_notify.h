@@ -24,7 +24,7 @@ extern "C" {
  * somewhere to copy it into. */
 #define OS_NOTE_ID_LEN    20
 #define OS_NOTE_TITLE_LEN 48
-#define OS_NOTE_BODY_LEN  96
+#define OS_NOTE_BODY_LEN  256
 /* Long enough for a channel name and a message id together, and short enough
  * that OS_NOTE_MAX of them is not worth thinking about. */
 #define OS_NOTE_REF_LEN   40
@@ -68,6 +68,9 @@ void os_notify_post(const char *app_id, os_note_level_t level,
  * shows, which is the behaviour that must not regress. */
 void os_notify_post_ref(const char *app_id, os_note_level_t level,
                         const char *title, const char *body, const char *ref);
+/* Reconcile an existing unread state without a new banner, tone or vibration. */
+void os_notify_post_ref_quiet(const char *app_id, os_note_level_t level,
+                              const char *title, const char *body, const char *ref);
 
 /* The reference of the notification that just opened this app, or NULL.
  *

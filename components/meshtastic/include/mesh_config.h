@@ -58,12 +58,11 @@ typedef struct {
     char     long_name[MESH_LONG_NAME_MAX];
     char     short_name[MESH_SHORT_NAME_MAX];
 
-    mesh_role_t role;               /* CLIENT by default — Meshtastic's own */
-
     /* Radio. `preset` is a name from mesh_presets[]; `slot` of 0 means derive
      * it from the channel name, as the firmware does. */
     char     preset[MESH_CHANNEL_NAME_MAX];
     uint8_t  slot;
+    uint32_t override_freq_hz;     /* 0 = derive from preset/slot */
     int8_t   tx_power_dbm;          /* what we ask for; the PA may be lower */
     uint8_t  hop_limit;             /* 0-7 — three bits on the wire, not a policy */
 
@@ -101,11 +100,6 @@ typedef struct {
     bool     has_pkc_key;
     uint8_t  pkc_private[32];
 
-    /* Telemetry is airtime like anything else, so it has an interval and an
-     * off switch. */
-    bool     telemetry_enabled;
-    uint16_t telemetry_interval_s;
-
     mesh_channel_t channels[MESH_CHANNEL_SLOTS];
 } mesh_config_t;
 
@@ -116,7 +110,7 @@ typedef struct {
  * inventing a number. */
 uint32_t mesh_config_node_num_from_mac(const uint8_t mac[6]);
 
-/* Meshtastic's defaults for a node that has never been configured: role CLIENT,
+/* Aether's defaults for a node that has never been configured: fixed CLIENT_MUTE,
  * LongFast, position off, the default channel on slot 0, and the names it would
  * pick for itself ("Meshtastic a1b2" / "a1b2"). `node_num` may be 0, in which
  * case the names are left empty for the caller to fill once it has a MAC. */
@@ -149,6 +143,10 @@ bool mesh_config_adopt_identity(mesh_config_t *cfg, const uint8_t mac[6]);
  * mesh_config_parse() calls this, so a freshly loaded config is always
  * consistent; it is the in-memory edits that need it. */
 void mesh_config_reprepare(mesh_config_t *cfg);
+
+/* The frequency the radio must use. Returns 0 for an invalid preset, slot or
+ * explicit frequency, so Settings and the PHY cannot silently disagree. */
+uint32_t mesh_config_frequency_hz(const mesh_config_t *cfg);
 
 /* Parse a config file. Returns false only if `text` or `cfg` is NULL — a file
  * with unreadable lines loads what it can, because refusing the whole

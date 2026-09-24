@@ -106,6 +106,25 @@ static void test_garbage(void)
     printf("  garbage ok\n");
 }
 
+static void test_device_metrics(void)
+{
+    /* Telemetry.device_metrics with battery 100%, 4.2 V and ChUtil 12.5%.
+     * Field tags and IEEE-754 bytes are written independently of our codec. */
+    const uint8_t buf[] = {
+        0x0d, 0, 0, 0, 0, 0x12, 0x0c,
+        0x08, 0x64, 0x15, 0x66, 0x66, 0x86, 0x40,
+        0x1d, 0x00, 0x00, 0x48, 0x41,
+    };
+    mesh_device_metrics_t m;
+    assert(mesh_device_metrics_decode(buf, sizeof buf, &m));
+    assert(m.has_battery && m.battery_level == 100);
+    assert(m.has_voltage && m.voltage > 4.19f && m.voltage < 4.21f);
+    assert(m.has_channel_utilization && m.channel_utilization == 12.5f);
+    assert(!mesh_device_metrics_decode(buf, sizeof buf - 1, &m));
+    assert(!m.has_battery);
+    printf("  device telemetry ok\n");
+}
+
 int main(void)
 {
     printf("mesh payloads (User, Position)\n");
@@ -115,6 +134,7 @@ int main(void)
     test_position();
     test_position_needs_both();
     test_garbage();
+    test_device_metrics();
     printf("mesh payloads: all passed\n");
     return 0;
 }

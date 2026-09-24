@@ -3,14 +3,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 static mesh_node_t s_nodes[MESH_NODES_MAX];
 static int         s_count;
+static uint32_t    s_revision;
+
+uint32_t mesh_nodedb_revision(void) { return s_revision; }
 
 void mesh_nodedb_clear(void)
 {
     memset(s_nodes, 0, sizeof s_nodes);
     s_count = 0;
+    s_revision++;
 }
 
 int mesh_nodedb_count(void) { return s_count; }
@@ -184,6 +189,9 @@ bool mesh_nodedb_set_user(uint32_t num, const char *long_name,
 {
     mesh_node_t *n = ensure(num);
     if (n == NULL) return false;
+    char before_long[MESH_LONG_NAME_MAX], before_short[MESH_SHORT_NAME_MAX];
+    memcpy(before_long, n->long_name, sizeof before_long);
+    memcpy(before_short, n->short_name, sizeof before_short);
 
     /* An empty name does not overwrite one we already have. Some firmwares send
      * a NodeInfo with only the short name filled in, and taking that literally
@@ -197,6 +205,9 @@ bool mesh_nodedb_set_user(uint32_t num, const char *long_name,
     if (hw_model != 0) {
         snprintf(n->hw_model, sizeof n->hw_model, "%lu", (unsigned long)hw_model);
     }
+    if (memcmp(before_long, n->long_name, sizeof before_long) != 0 ||
+        memcmp(before_short, n->short_name, sizeof before_short) != 0)
+        s_revision++;
     return true;
 }
 
@@ -210,6 +221,28 @@ bool mesh_nodedb_set_position(uint32_t num, int32_t lat, int32_t lon,
     n->lon = lon;
     n->has_pos = true;
     if (has_alt) n->altitude_m = alt_m;
+    return true;
+}
+
+bool mesh_nodedb_set_metrics(uint32_t num, const mesh_device_metrics_t *metrics)
+{
+    if (!metrics) return false;
+    mesh_node_t *n = ensure(num);
+    if (!n) return false;
+    if (metrics->has_battery) {
+        n->has_battery = true;
+        n->battery_pct = (uint8_t)(metrics->battery_level > 100 ? 101 : metrics->battery_level);
+    }
+    if (metrics->has_voltage && isfinite(metrics->voltage) && metrics->voltage >= 0) {
+        n->voltage = metrics->voltage;
+        n->has_voltage = true;
+    }
+    if (metrics->has_channel_utilization && isfinite(metrics->channel_utilization) &&
+        metrics->channel_utilization >= 0 && metrics->channel_utilization <= 100) {
+        n->channel_utilization = metrics->channel_utilization;
+        n->has_channel_utilization = true;
+    }
+    s_revision++;
     return true;
 }
 
@@ -399,7 +432,7 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
             e->lat = lat;
             e->lon = lon;
         }
-        if (batt > 0 && batt <= 100) {
+        if (batt > 0 && batt <= 101) {
             e->has_battery = true;
             e->battery_pct = (uint8_t)batt;
         }

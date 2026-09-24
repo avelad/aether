@@ -11,6 +11,7 @@
 #include "os_i18n.h"
 #include "mesh_config.h"
 #include "mesh_url.h"
+#include "svc_mesh.h"
 #include "svc_net.h"
 #include "net_creds.h"
 #include <time.h>
@@ -90,6 +91,9 @@ static const char *const T_MESH_CHANS[OS_LANG_COUNT] =
 static const char *const T_MESH_MODE[OS_LANG_COUNT] =
     S("What it does", "Qué hace", "Ce qu'il fait", "Was er tut",
       "Cosa fa", "O que faz");
+static const char *const T_MESH_FREQ[OS_LANG_COUNT] =
+    S("Explicit frequency", "Frecuencia explícita", "Fréquence explicite",
+      "Explizite Frequenz", "Frequenza esplicita", "Frequência explícita");
 static const char *const T_NO_BROWSER[OS_LANG_COUNT] =
     S("Open — there is no browser", "Abrir — no hay navegador",
       "Ouvrir — pas de navigateur", "Öffnen — kein Browser",
@@ -270,7 +274,8 @@ static void mesh_join_cb(lv_event_t *e)
     mesh_config_t cfg;
     mesh_config_load(&cfg);
     if (!mesh_url_join(&u, &cfg, NULL)) return;   /* nothing placed; stay put */
-    mesh_config_save(&cfg);
+    if (!mesh_config_save(&cfg)) return;
+    svc_mesh_reconfigure();
     os_view_pop();
 }
 
@@ -420,6 +425,11 @@ static void on_create(lv_obj_t *root)
             key_row(c, pick(T_MESH_CHANS), a, NULL);
             key_row(c, pick(T_MESH_MODE),
                     pick(u.add_only ? T_MESH_ADD : T_MESH_REPLACE), NULL);
+            if (!u.add_only && u.has_lora && u.override_freq_mhz > 0.0f) {
+                char freq[32];
+                snprintf(freq, sizeof freq, "%.5f MHz", (double)u.override_freq_mhz);
+                key_row(c, pick(T_MESH_FREQ), freq, NULL);
+            }
             /* The thing a channel QR does not look like it does. Whoever holds
              * this code holds the key, so it belongs on the screen where the
              * code is, not in a manual — and it is as true of a code we are

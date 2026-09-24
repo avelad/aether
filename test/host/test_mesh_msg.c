@@ -154,6 +154,24 @@ static void test_hash_collision(void)
           "the payload was corrupted by the failed first attempt");
 }
 
+static void test_sparse_slots(void)
+{
+    const uint8_t aq[] = {0x01};
+    mesh_channel_t slots[MESH_CHANNEL_SLOTS] = {0};
+    slots[0] = make_channel("Primary", aq, 1);
+    slots[3] = make_channel("Group", aq, 1);
+    const char *text = "slot three";
+    mesh_header_t hdr = {.to = MESH_NODE_BROADCAST, .from = 42, .id = 44};
+    mesh_data_t data = {.portnum = MESH_PORT_TEXT_MESSAGE,
+                        .payload = (const uint8_t *)text, .payload_len = strlen(text)};
+    uint8_t frame[MESH_MAX_LORA_LEN], scratch[MESH_MAX_PAYLOAD_LEN];
+    const size_t n = mesh_msg_build(&slots[3], &hdr, &data, frame, sizeof frame);
+    mesh_msg_t got;
+    CHECK(n > 0 && mesh_msg_parse(frame, n, slots, MESH_CHANNEL_SLOTS,
+                                  scratch, sizeof scratch, &got), "sparse slot did not decode");
+    CHECK(got.channel == 3, "sparse slot became %d instead of 3", got.channel);
+}
+
 /* A disabled channel is not a channel. */
 static void test_disabled_and_edges(void)
 {
@@ -254,6 +272,7 @@ int main(void)
     test_text_round_trip();
     test_wrong_key_rejected();
     test_hash_collision();
+    test_sparse_slots();
     test_disabled_and_edges();
     test_prepare_failure();
 

@@ -102,20 +102,10 @@ void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num)
                  (unsigned)(node_num & 0xFFFF));
     }
 
-    /* CLIENT_MUTE, which is NOT Meshtastic's own default (CLIENT).
-     *
-     * meshtastic.es's best-practice guide asks for CLIENT_MUTE on "most
-     * personal nodes, indoor, or poor connectivity", and this is a handheld
-     * with a whip antenna that spends its life in a pocket — exactly that
-     * shape. A node that repeats from inside a bag costs its own battery and
-     * everybody else's airtime to relay packets it barely heard.
-     *
-     * The setting is one tap away and the screen explains both sides, so
-     * somebody putting this on a rooftop can turn repeating on deliberately.
-     * The default is for where the device actually is. */
-    cfg->role = MESH_ROLE_CLIENT_MUTE;
+    /* This handheld is always CLIENT_MUTE; role is not configurable. */
     snprintf(cfg->preset, sizeof cfg->preset, "%s", "LongFast");
     cfg->slot = 0;                     /* derive from the channel name */
+    cfg->override_freq_hz = 0;
     cfg->tx_power_dbm = 22;            /* what both fitted PAs actually reach */
     cfg->hop_limit = 3;                /* Meshtastic's default */
 
@@ -134,12 +124,6 @@ void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num)
      * keeping the part that is strictly better than a timer, which is that a
      * node sitting still says nothing at all. */
     cfg->position_min_interval_s = 1800;
-
-    cfg->telemetry_enabled = false;
-    /* Twelve hours, the guide's number for device metrics. The old 1800 was
-     * dormant — telemetry ships off — but a dormant wrong number is the one
-     * somebody turns on. */
-    cfg->telemetry_interval_s = 43200;
 
     /* Channel 0: the public default. Empty name, PSK index 1 — which is the
      * published key, so this channel is readable by anyone. */
@@ -183,6 +167,21 @@ void mesh_config_reprepare(mesh_config_t *cfg)
         cfg->channels[i].preset_name = pre ? pre->name : NULL;
         if (cfg->channels[i].enabled) mesh_channel_prepare(&cfg->channels[i]);
     }
+}
+
+uint32_t mesh_config_frequency_hz(const mesh_config_t *cfg)
+{
+    if (!cfg) return 0;
+    const mesh_preset_t *p = mesh_preset_by_name(cfg->preset);
+    if (!p) return 0;
+    if (cfg->override_freq_hz) {
+        const uint32_t half = p->bandwidth_hz / 2;
+        if (cfg->override_freq_hz < MESH_EU868_START_HZ + half ||
+            cfg->override_freq_hz > MESH_EU868_END_HZ - half) return 0;
+        return cfg->override_freq_hz;
+    }
+    return mesh_preset_freq_hz(p->bandwidth_hz,
+                               cfg->slot ? cfg->slot : mesh_preset_slot(p));
 }
 
 /* ------------------------------------------------------------- parsing --- */
@@ -299,10 +298,9 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
         else if (key_is(key, "pkc_key"))   cfg->has_pkc_key = hex_in(val, cfg->pkc_private, 32);
         else if (key_is(key, "long"))      snprintf(cfg->long_name, sizeof cfg->long_name, "%s", val);
         else if (key_is(key, "short"))     snprintf(cfg->short_name, sizeof cfg->short_name, "%s", val);
-        else if (key_is(key, "role"))      cfg->role = key_is(val, "mute") ? MESH_ROLE_CLIENT_MUTE
-                                                                          : MESH_ROLE_CLIENT;
         else if (key_is(key, "preset"))    snprintf(cfg->preset, sizeof cfg->preset, "%s", val);
         else if (key_is(key, "slot"))      cfg->slot = (uint8_t)strtoul(val, NULL, 10);
+        else if (key_is(key, "freq_hz"))   cfg->override_freq_hz = (uint32_t)strtoul(val, NULL, 10);
         else if (key_is(key, "tx"))        cfg->tx_power_dbm = (int8_t)strtol(val, NULL, 10);
         else if (key_is(key, "hops"))      cfg->hop_limit = (uint8_t)strtoul(val, NULL, 10);
         else if (key_is(key, "pos"))       cfg->position_enabled = key_is(val, "on");
@@ -311,8 +309,6 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
         else if (key_is(key, "pos_smart")) cfg->position_smart = key_is(val, "on");
         else if (key_is(key, "pos_move"))  cfg->position_min_distance_m = (uint16_t)strtoul(val, NULL, 10);
         else if (key_is(key, "pos_floor")) cfg->position_min_interval_s = (uint16_t)strtoul(val, NULL, 10);
-        else if (key_is(key, "tel"))       cfg->telemetry_enabled = key_is(val, "on");
-        else if (key_is(key, "tel_every")) cfg->telemetry_interval_s = (uint16_t)strtoul(val, NULL, 10);
         /* else: a key from a later version. Ignored on purpose. */
     }
 
@@ -342,9 +338,9 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
         "node = %u\n"
         "long = %s\n"
         "short = %s\n"
-        "role = %s\n"
         "preset = %s\n"
         "slot = %u\n"
+        "freq_hz = %u\n"
         "tx = %d\n"
         "hops = %u\n"
         "pos = %s\n"
@@ -352,19 +348,15 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
         "pos_every = %u\n"
         "pos_smart = %s\n"
         "pos_move = %u\n"
-        "pos_floor = %u\n"
-        "tel = %s\n"
-        "tel_every = %u\n",
+        "pos_floor = %u\n",
         (unsigned)cfg->node_num, cfg->long_name, cfg->short_name,
-        cfg->role == MESH_ROLE_CLIENT_MUTE ? "mute" : "client",
-        cfg->preset, (unsigned)cfg->slot, (int)cfg->tx_power_dbm,
+        cfg->preset, (unsigned)cfg->slot, (unsigned)cfg->override_freq_hz,
+        (int)cfg->tx_power_dbm,
         (unsigned)cfg->hop_limit,
         cfg->position_enabled ? "on" : "off",
         (unsigned)cfg->position_precision, (unsigned)cfg->position_interval_s,
         cfg->position_smart ? "on" : "off",
-        (unsigned)cfg->position_min_distance_m, (unsigned)cfg->position_min_interval_s,
-        cfg->telemetry_enabled ? "on" : "off",
-        (unsigned)cfg->telemetry_interval_s);
+        (unsigned)cfg->position_min_distance_m, (unsigned)cfg->position_min_interval_s);
 
     if (n < 0 || (size_t)n >= cap) return 0;
     size_t used = (size_t)n;

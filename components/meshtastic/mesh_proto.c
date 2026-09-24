@@ -2,6 +2,48 @@
 
 #include <string.h>
 
+bool mesh_device_metrics_decode(const uint8_t *buf, size_t len,
+                                mesh_device_metrics_t *out)
+{
+    if (!out) return false;
+    memset(out, 0, sizeof *out);
+    mesh_pb_reader_t outer;
+    mesh_pb_reader_init(&outer, buf, len);
+    uint32_t field; uint8_t wire;
+    bool found = false;
+    while (mesh_pb_tag(&outer, &field, &wire)) {
+        if (field != 2 || wire != MESH_PB_BYTES) {
+            if (!mesh_pb_skip(&outer, wire)) break;
+            continue;
+        }
+        const uint8_t *payload; size_t n;
+        if (!mesh_pb_bytes(&outer, &payload, &n)) break;
+        mesh_pb_reader_t inner;
+        mesh_pb_reader_init(&inner, payload, n);
+        while (mesh_pb_tag(&inner, &field, &wire)) {
+            if (field == 1 && wire == MESH_PB_VARINT) {
+                uint64_t level;
+                if (!mesh_pb_varint(&inner, &level)) break;
+                if (level <= UINT32_MAX) {
+                    out->battery_level = (uint32_t)level;
+                    out->has_battery = true;
+                }
+            } else if ((field == 2 || field == 3) && wire == MESH_PB_I32) {
+                uint32_t bits;
+                if (!mesh_pb_fixed32(&inner, &bits)) break;
+                float value;
+                memcpy(&value, &bits, sizeof value);
+                if (field == 2) { out->voltage = value; out->has_voltage = true; }
+                else { out->channel_utilization = value; out->has_channel_utilization = true; }
+            } else if (!mesh_pb_skip(&inner, wire)) break;
+        }
+        if (!mesh_pb_ok(&inner)) break;
+        found = true;
+    }
+    if (!mesh_pb_ok(&outer) || !found) { memset(out, 0, sizeof *out); return false; }
+    return true;
+}
+
 /* A varint is at most ten bytes for a 64-bit value. Anything longer is
  * malformed and must be rejected rather than read forever. */
 #define VARINT_MAX_BYTES 10
@@ -403,4 +445,69 @@ bool mesh_routing_decode(const uint8_t *buf, size_t len, uint32_t *error)
         }
     }
     return mesh_pb_ok(&r);
+}
+
+bool mesh_route_decode(const uint8_t *buf, size_t len, mesh_route_t *out)
+{
+    if (!out || (!buf && len)) return false;
+    memset(out, 0, sizeof *out);
+    mesh_pb_reader_t r;
+    mesh_pb_reader_init(&r, buf, len);
+    uint32_t field; uint8_t wire;
+    while (mesh_pb_tag(&r, &field, &wire)) {
+        if (field < 1 || field > 4) {
+            if (!mesh_pb_skip(&r, wire)) return false;
+            continue;
+        }
+        uint8_t *count = field == 1 ? &out->route_count :
+                         field == 2 ? &out->snr_towards_count :
+                         field == 3 ? &out->route_back_count : &out->snr_back_count;
+        const bool fixed = (field == 1 || field == 3);
+        mesh_pb_reader_t packed;
+        mesh_pb_reader_t *src = &r;
+        if (wire == MESH_PB_BYTES) {
+            const uint8_t *p; size_t n;
+            if (!mesh_pb_bytes(&r, &p, &n)) return false;
+            mesh_pb_reader_init(&packed, p, n);
+            src = &packed;
+            if (n == 0) continue;
+        } else if (wire != (fixed ? MESH_PB_I32 : MESH_PB_VARINT)) {
+            return false;
+        }
+        do {
+            if (*count >= MESH_ROUTE_MAX_HOPS) return false;
+            if (fixed) {
+                uint32_t v;
+                if (!mesh_pb_fixed32(src, &v)) return false;
+                if (field == 1) out->route[(*count)++] = v;
+                else out->route_back[(*count)++] = v;
+            } else {
+                uint64_t v;
+                if (!mesh_pb_varint(src, &v)) return false;
+                if (field == 2) out->snr_towards[(*count)++] = (int32_t)(uint32_t)v;
+                else out->snr_back[(*count)++] = (int32_t)(uint32_t)v;
+            }
+        } while (src == &packed && src->pos < src->len);
+        if (!mesh_pb_ok(src)) return false;
+    }
+    return mesh_pb_ok(&r);
+}
+
+size_t mesh_route_encode(const mesh_route_t *route, uint8_t *out, size_t cap)
+{
+    if (!route || !out || route->route_count > MESH_ROUTE_MAX_HOPS ||
+        route->route_back_count > MESH_ROUTE_MAX_HOPS ||
+        route->snr_towards_count > MESH_ROUTE_MAX_HOPS ||
+        route->snr_back_count > MESH_ROUTE_MAX_HOPS) return 0;
+    mesh_pb_writer_t w;
+    mesh_pb_writer_init(&w, out, cap);
+    for (uint8_t i = 0; i < route->route_count; i++)
+        mesh_pb_put_fixed32(&w, 1, route->route[i]);
+    for (uint8_t i = 0; i < route->snr_towards_count; i++)
+        mesh_pb_put_varint(&w, 2, (uint64_t)(int64_t)route->snr_towards[i]);
+    for (uint8_t i = 0; i < route->route_back_count; i++)
+        mesh_pb_put_fixed32(&w, 3, route->route_back[i]);
+    for (uint8_t i = 0; i < route->snr_back_count; i++)
+        mesh_pb_put_varint(&w, 4, (uint64_t)(int64_t)route->snr_back[i]);
+    return mesh_pb_writer_ok(&w) ? w.len : 0;
 }

@@ -182,13 +182,9 @@ Which is also why the preset names have to be the firmware's exact strings.
 "LongModerate" would hash to a different channel *and* a different frequency
 slot than "LongMod".
 
-*(Superseded plan: the stock table was to be checked against `RadioInterface`
-and meshtastic.es before any number was written. It was, and this is the
-result.)* They
-are widely published and easy to get almost right, which is the dangerous kind
-of easy: a wrong coding rate does not fail, it just never decodes. Treat the
-table as unverified until it is checked against the firmware's own
-`RadioInterface` definitions and against meshtastic.es for the Spanish usage.
+The stock table has been checked against the named firmware version above.
+The community SFNarrow override is separate from those stock presets; it needs
+its own field check when radio settings change.
 
 ---
 
@@ -202,25 +198,25 @@ half of it. Meshtastic is not "text over LoRa".
 | Feature | Why it earns its place |
 |---|---|
 | Primary + secondary channels (8 slots) | The mesh has them; a client that only does channel 0 cannot join a group |
-| **Join / share a channel by QR** | The `meshtastic.org/e/#…` link is base64url protobuf — **we already have the reader (C2) and the generator (C1)**. Best-value integration in the phase. **Codec done** (`mesh_url.c`), in Meshtastic's own two modes; what remains is the two screens |
+| **Join / share a channel by QR** | The `meshtastic.org/e/#…` link is base64url protobuf. The codec and both join/share screens are built, including the explicit frequency in full links |
 | Text on a channel | The point |
-| **Direct messages** | Addressed to a node number instead of broadcast. Works **without PKC** |
-| Acknowledgements and retries | `want_ack`; a message with no ack must say so rather than look sent |
+| **Direct messages** | Addressed to a node number instead of broadcast. Current Meshtastic peers require PKC; our X25519/AES path is built and checked on hardware |
+| Acknowledgements and retries | Incoming acknowledgements and routing errors update message state. A timeout and retransmission loop for direct messages is still missing |
 | Node list with **hop count** | `hop_start − hop_limit` from the header, plus the neighbour it arrived through |
-| **Node position** | Latitude, longitude, altitude, and distance/bearing against our own GNSS |
+| **Node position** | Received coordinates are shown; altitude is stored. Distance/bearing against our own GNSS is still missing; the node detail currently shows a dash for distance |
 | **Nodes on the map, with a layers button** | The map already draws Remote ID aircraft on `s_air` with the same projection; mesh nodes are a second layer. The button says what is DRAWN, never what the radio listens to |
-| Our own position broadcast, with precision | See §6 — a privacy decision with a Settings screen, off by default |
-| **Rebroadcast mode** | Whether we relay other people's traffic. On a battery handheld this is the single biggest power and airtime decision |
-| Device role — **CLIENT or CLIENT_MUTE** | See §5.1. Default CLIENT, because that is Meshtastic's own default and deviating quietly would surprise |
-| **Telemetry** | Other nodes' battery and voltage, and **channel utilisation** — the number that tells you the mesh is congested rather than broken. Ours goes out on an interval that is configurable and can be off, because it is airtime like anything else |
+| Our own position broadcast, with precision | See §6 — Settings and the precision/scheduling logic exist, but the radio sender is still missing; off by default |
+| Device role — **CLIENT_MUTE** | Fixed for this handheld; it never relays other nodes' traffic |
+| **Telemetry** | Receive other nodes' battery, voltage and channel utilisation. Our own telemetry stays off to avoid extra traffic |
 | Duty-cycle and airtime budget | A 10 % limit is a real constraint; the radio screen shows what is spent |
 | Message notification | Fires with the app closed, through `os_notify`. **Per channel and for direct messages separately** — see §4.1 |
 
-### 4.1 Notifications, favourites, and two things the OS does not do yet
+### 4.1 Notifications and favourites
 
-Settled while drawing M4, and two of them are OS work rather than app work.
+Both use the app's message and node stores; notification references are handled
+by the OS and consumed when the app opens.
 
-**Notifications are configurable per conversation.** One switch for direct
+**Notifications configurable per conversation.** One switch for direct
 messages and one per channel, in *Settings › Meshtastic › Avisos* **and** on a
 long-press of the conversation row — the same setting in both places, because
 nobody walks to Settings to silence a channel that is bothering them right now.
@@ -237,7 +233,7 @@ several notifications from one app can be waiting, and opening the newest when
 the oldest was tapped is the wrong conversation. The Calendar wants the same
 thing for an event, which is why it lives there and not here.
 
-**Many notifications collapse into one.** A busy mesh cannot give a banner per
+**Several unread conversations collapse into one summary.** A busy mesh cannot give a banner per
 packet. The rule is: one unread conversation posts its own line and opens that
 thread; two or more become a single "7 unread messages in 3 conversations" that
 opens the list. The mechanism already exists — `os_notify_update()` replaces a
@@ -281,21 +277,27 @@ a card" screen, which would have been a second answer to a question the OS
 already answers. The only hand-written part is the `WHY_*` entry in
 `app_launcher.c` — see [APP-PATTERN.md](APP-PATTERN.md).
 
-### In v2, deliberately not v1
+### v2 status
 
-- **PKC direct messages** (X25519 + AES-CCM). Without them a DM is *addressed*,
-  not *private from the channel* — and the UI must say exactly that rather than
-  imply otherwise.
+- **PKC direct messages — built and checked on hardware.** X25519 + AES-CCM;
+  sending waits for the recipient's public key.
 - **Waypoints** — shared map pins. Pairs naturally with the Maps layer and is
   genuinely useful in the field; it is v2 only because it needs the map layer
   from v1 to exist first.
 - **Emoji reactions** (the tapback flag on the Data payload). The font work in
   §5.2 is the prerequisite.
-- **Traceroute** — asks the mesh for the actual path to a node. The best answer
-  to "how does this reach me", and a small module.
+- **Traceroute — built and confirmed working on the user's device.** The node view starts a
+  port-70 RouteDiscovery on the primary channel. It tracks queueing, the radio
+  send, response, routing errors and timeout, and shows named outward and
+  return hops with quarter-dB SNR when reported. This CLIENT_MUTE device also
+  answers traces addressed to it without relaying other packets. The reviewed
+  [vertical](mockups/meshtastic-traceroute.svg) and
+  [horizontal](mockups/meshtastic-traceroute-horizontal.svg) mocks remain as UI
+  references. The peer firmware/version was not recorded, so that detail of
+  interoperability remains to be documented.
 - **Canned messages** — fixed quick replies. An on-screen keyboard is slow and
   a glove makes it slower; this is worth more here than on a phone.
-- Favourites and ignored nodes.
+- **Favourites — built.** Ignored nodes are pending.
 
 ### Out, and why
 
@@ -311,33 +313,12 @@ already answers. The only hand-written part is the `WHY_*` entry in
 
 ---
 
-## 5.1 CLIENT and CLIENT_MUTE, since the names do not say it
+## 5.1 CLIENT_MUTE on this handheld
 
-Both take part in the mesh fully: both send, both receive, both appear in
-everyone's node list. **The only difference is whether we repeat other people's
-packets.**
-
-- **CLIENT** relays. A packet that arrives with hops left is retransmitted, so
-  our node extends the mesh's reach for everybody else. That costs battery and
-  eats our share of the duty cycle, and neither is small: relaying is
-  transmitting, and transmitting is the expensive thing a LoRa radio does.
-- **CLIENT_MUTE** does not relay. It is a leaf: it talks for itself and stays
-  quiet for everyone else. Cheaper, and invisible to the mesh's routing.
-
-The trade is not obvious in either direction, which is why it is a setting and
-not a default we hide. A handheld in a pocket with a small internal antenna
-often adds little coverage by relaying, and in a dense area it can make things
-*worse* by adding collisions to a channel that already has enough. But a mesh
-where everyone is muted does not route at all.
-
-**Default CLIENT**, because that is Meshtastic's own default and a client that
-silently refuses to relay is a bad citizen nobody asked to be. The screen says
-what the choice costs in one line, and CLIENT_MUTE is one tap away for anyone
-watching their battery.
-
-`ROUTER` is deliberately not offered: it tells the mesh to prefer you as a relay
-and belongs to a mains-powered node with a real antenna, not to something
-running off a battery in a rucksack.
+This handheld is always **CLIENT_MUTE**: it sends and receives its own traffic
+and never relays packets for other nodes. The role has no setting or saved
+field. The receive deduplicator remains necessary because neighbours can send
+several copies of the same packet.
 
 ## 5.2 Emoji, because the mesh already speaks in them
 
@@ -434,10 +415,11 @@ default channel that anyone within range can hear. Meshtastic offers a precision
 control; we surface it as a *choice with a stated consequence*, defaulting to
 **off**, and never turn it on as a side effect of anything else.
 
-**It is configurable in Settings**, not hard-wired: a switch to broadcast at
+**The intended behaviour is configurable in Settings**, not hard-wired: a switch to broadcast at
 all, the precision to broadcast at (a deliberately coarse option matters — many
 people want to be findable to within a kilometre and not to within ten metres),
-and the interval. Off by default; everything else is the user's call.
+and the interval. Off by default. The precision and movement/interval functions
+are tested, but `svc_mesh` does not yet encode or transmit POSITION_APP packets.
 
 **Built, and the rule is the firmware's** (`truncateCoordinate()` in
 `src/mesh/PositionPrecision.cpp`, v2.7.26.54e0d8d):
@@ -573,11 +555,12 @@ Two details that are not obvious:
   in-flight would show a spinner that can never finish, which is the opposite of
   what the gate asks for.
 
-**M4's gate is met at the model level.** Three outgoing states, not two:
-SENDING while attempts remain, DELIVERED on an acknowledgement, UNACKED when
-they run out. A late ack does not resurrect a message already given up on, and a
-duplicate ack is ordinary mesh noise rather than an error — both would otherwise
-make the screen flicker between states. The screens are what is left.
+**M4's message model has three outgoing states:** SENDING, DELIVERED after an
+acknowledgement, and UNACKED after an explicit routing error or local packet-build
+failure. A late or duplicate ack does not resurrect a message already given up
+on. `mesh_msgs_retried()` can count attempts and end in UNACKED, but no service
+loop calls it: an unanswered direct message can remain SENDING until reboot.
+Timeout handling and retransmission are still needed to meet M4's gate.
 
 ### exFAT: not supported, and not going to be
 
@@ -639,10 +622,10 @@ at all.
 | | What | Gate |
 |---|---|---|
 | **M0** | ✅ **Done.** Colour emoji set, `lv_imgfont` binding, picker on the keyboard's `USER_2` page | A note shows ❤️ as one glyph, 👍🏽 as 👍, and an emoji we do not carry as a box |
-| **M1** | 🟢 **code complete, gate open.** The `mesh_phy` seam, the header, PSK expansion, channel hash, the nonce, the cipher, the `Data` codec, whole-frame build/parse and the flood router — all host-tested. The NodeDB moves to M4, where the node list it feeds is built. **The gate still needs captured packets** (see below) | **Host**: decrypt and decode known-good captured packets; round-trip a text message through the encode path |
-| **M2** | `mesh_phy_sx1262` on `InitSx1262()` + Semtech's `sx126x_*`, duty-cycle accounting from `sx126x_get_lora_time_on_air_in_ms`, config applied | **Hardware**: exchange text with a stock Meshtastic node on SFNarrow |
-| **M3** | 🟢 **code complete, both gates met.** The preset table, persisted config, node identity from the MAC, the radio screen (region, preset with derived parameters, hop limit, TX power, role), position broadcasting with movement, and joining and sharing by QR through `os_codeinfo` — which describes a scanned code and waits for an explicit tap. The channel browser is built too: eight slots, each saying whether its key is the published default, one of your own, or absent — which is what decides whether a channel is private at all. No editor, because a channel is joined from a QR and hand-typing base64 is how people end up on a mesh they cannot reach | Config survives a reboot ✅; a scanned channel QR joins the right slot without touching the primary ✅ |
-| **M4** | 🟠 **the app exists.** Conversations and the node list, on the model built below — history with acknowledgements, NodeDB with favourites and a monthly prune, and the notification reference that opens the right conversation. Conversations, threads, the node list and node detail are on screen, with pinning. **Left: sending** — the UI has nowhere to hand a message until `mesh_phy` has a radio behind it, which is M2 | A message with no ack is visibly unacknowledged ✅ — green *entregado*, red *sin acuse*, and the reason underneath |
+| **M1** | 🟢 **code complete, gate open.** The `mesh_phy` seam, the header, PSK expansion, channel hash, the nonce, the cipher, the `Data` codec, whole-frame build/parse and receive deduplication — all host-tested. The NodeDB moves to M4, where the node list it feeds is built. **The gate still needs captured packets** (see below) | **Host**: decrypt and decode known-good captured packets; round-trip a text message through the encode path |
+| **M2** | 🟢 **done on hardware.** `mesh_phy_sx1262` drives the radio with duty-cycle accounting; channel and PKC direct messages were exchanged with a stock T-Deck Plus in both directions | **Hardware**: exchange text with a stock Meshtastic node on SFNarrow ✅ |
+| **M3** | 🟠 **config and QR built; position sending pending.** The preset table, persisted config, node identity from the MAC, radio screen, precision and movement rules, QR join/share and eight-slot channel browser are built. The position controls currently do not make `svc_mesh` transmit a POSITION_APP packet. No manual channel editor: a channel is joined from a QR | Config survives a reboot ✅; a scanned channel QR joins the right slot without touching the primary ✅; position broadcast still needs implementation and a field test |
+| **M4** | 🟠 **mostly built; direct-message timeout/retry pending.** Conversations and node list, history with incoming acknowledgements and routing errors, NodeDB favourites and prune, notification references that open the right conversation, and sending on real hardware are built. A direct message with no reply can stay SENDING until reboot | Add bounded retransmission and an UNACKED timeout, then verify against a silent peer |
 | **M5** | 🟢 **done.** Maps draws the node layer from the same NodeDB the app uses — green dots, amber for a favourite, nodes with no position skipped rather than put on null island. A layers button opens a sheet with Aircraft and Mesh nodes, and the note that a layer only controls what is drawn. Tapping a node puts it on the map's card (name, `!number`, battery, hops, RSSI) with a button into the app's node detail, and the card closes by tapping the map off it or by its X | A layer switched off stops being drawn and changes nothing about the radio ✅ — verified by counting the drawn dots with the switch on and off |
 
 M1 is the majority of the work and **none of it needs hardware**, which is the
@@ -667,15 +650,12 @@ the rule §3 pinned from `bwCodeToKHz()` — reading that field as 62 kHz would 
 put us 800 ppt off and decoded nothing. This is the second foreign vector the
 URL codec has, and the first produced by a generator rather than a test suite.
 
-**One field is decoded and then dropped: `override_frequency`.** The generator
-sets 869.617 98 MHz explicitly rather than relying on slot arithmetic. We parse
-it into `mesh_url_t.override_freq_mhz`, and nothing reads it — `mesh_url_join()`
-does not carry it into `mesh_config_t`, which has no field for it. Our own slot
-arithmetic lands on 869.618 75 MHz, 0.77 kHz away, which a 62.5 kHz LoRa receiver
-tolerates comfortably; so this is not "we cannot talk to them". It is a sender's
-explicit instruction being silently discarded, and the next URL that sets a
-frequency our arithmetic does not agree with would put us quietly on the wrong
-one. **Open, and named here rather than left in a struct.**
+**The explicit `override_frequency` is now kept.** The generator sets
+869.617 98 MHz rather than relying on slot arithmetic. Full QR links carry this
+frequency through `mesh_url_join()`, `/store/mesh.cfg`, shared QR generation and
+the common resolver used by Settings and the radio. Add-only links leave the
+receiver's radio unchanged. A replacement link with an unsupported preset,
+region or frequency outside the EU868 band is refused before changing channels.
 
 #### The best-practice guide
 
@@ -687,26 +667,25 @@ against what this firmware ships:
 | Hop limit 3, never 7 | 3 | unchanged ✅ |
 | CLIENT_MUTE for personal and indoor nodes | CLIENT — Meshtastic's own default | **CLIENT_MUTE** |
 | Mobile position: 1800 s minimum, smart position off | smart on, 300 s floor | smart on, **1800 s floor** |
-| Device metrics 43200 s | 1800 s (dormant) | **43200 s** |
+| Device metrics from this handheld | Off | **Off**; metrics received from other nodes are shown |
 | Environmental metrics off | off | unchanged ✅ |
 
 Two deliberate departures, both recorded rather than glossed:
 
-- **The role default now differs from Meshtastic's.** This is a handheld with a
+- **The fixed role differs from Meshtastic's default.** This is a handheld with a
   whip antenna that lives in a pocket, which is the exact shape the guide asks
   to mute; a node repeating from inside a bag spends its battery and everyone's
-  airtime relaying packets it barely heard. The setting is one tap away and the
-  screen argues both sides, so a rooftop install is a deliberate change.
+  airtime relaying packets it barely heard. This device has no role setting.
 - **Smart position stays on.** The guide says disable it for mobile nodes; the
   1800 s floor reaches the same ceiling — at most one position per half hour —
   while keeping the part that beats a timer, which is that a node sitting still
   says nothing at all.
 
-### 9.2c Direct messages are NOT private, and that is our gap
+### 9.2c Direct-message privacy: historical gap and implemented fix
 
-The app has always said direct messages are encrypted with the channel key
-rather than the recipient's. That is accurate for what is built, and it is the
-**pre-2.5 Meshtastic behaviour**.
+The first implementation encrypted direct messages with the channel key. That
+was **pre-2.5 Meshtastic behaviour**; the PKC send and receive paths are now
+built and have been exercised with a stock T-Deck Plus.
 
 [Meshtastic 2.5.0](https://meshtastic.org/blog/introducing-new-public-key-cryptography-in-v2_5/)
 changed it. Each node generates an X25519 key pair on first boot and publishes
@@ -716,14 +695,11 @@ and the recipient's public one, with four extra bytes of nonce. Only the
 recipient can read it. Before 2.5, in the project's own words, *anyone in the
 channel could read all your direct messages*.
 
-So the true statement about this firmware is sharper than the one the screen was
-making:
+The original gap mattered because:
 
-- A direct message here is readable by **everyone on the channel it went out
-  on**.
+- A channel-encrypted direct message is readable by **everyone on that channel**.
 - On the default channel, whose key is published, that is **everyone**.
-- Real Meshtastic has not had this weakness since 2024, so a user comparing us
-  to their T-Deck is comparing against something stronger.
+- The app now requires the peer's public key before sending a direct message.
 
 ### The wire format, read out of the firmware
 
@@ -781,17 +757,16 @@ key. That is the clamp working, and it now has an assertion of its own.
   orange lines when it does not — no key yet, channel-encrypted, and on a
   published-key channel, hidden from nobody.
 
-**Still to build:** the send path calling `mesh_pkc` — which is M2-blocked
-anyway, since nothing can transmit — and NodeInfo carrying the public key over
-the air. The crypto, the storage and the screens are done; nothing has yet put a
-PKC packet on a wire because there is no wire.
+**Built and verified:** the send path calls `mesh_pkc`, NodeInfo carries our
+public key, and PKC direct messages crossed the air in both directions with a
+stock node. The private key still lives in plain text in local configuration,
+as noted above.
 
 **This is phase 6v2 in the ROADMAP, committed rather than wished for**, with PKC as its first item; multi-channel and telemetry ride along because they touch the same code.
 
-The thread screen now says all three, including whose gap it is. **PKC moves out
-of the backlog and becomes the named prerequisite for calling direct messages
-private.** Until it exists, the honest description of this feature is "addressed
-to one person", not "private".
+The thread screen reflects whether the peer's public key is known. It blocks
+sending until that key is available, rather than silently falling back to
+channel encryption.
 
 ### 9.3 What M5 was actually checked against
 
@@ -888,7 +863,7 @@ primitives, and that is where the test now sits. Both times the control found a
 real hole in the tests rather than in the code; the second time it showed the
 test had been aimed at the wrong layer entirely.
 
-### Whole frames, and the flood router
+### Whole frames, and receive deduplication
 
 `mesh_msg.c` is where the pieces meet: build a frame from a `Data`, or take one
 apart. Receiving is not obvious and is worth stating, because it is not
@@ -904,21 +879,14 @@ plausible rubbish and the only thing between rubbish and acceptance is whether
 it happens to parse. Nothing above that layer may treat "it decoded" as "the
 sender is who the header says" — that is the PKC work listed as v2.
 
-`mesh_router.c` is the flood router, and the failure it guards against is not a
-wrong answer but a **storm**: two nodes in range of each other bouncing one
-message back and forth until the hop limit expires, on a channel with a 10 %
-duty cycle. What prevents it is that every node remembers what it has already
-seen, so the tests are mostly about the *second* sighting of a packet. Three
-things there are easy to get wrong and each has a test with a negative control:
+`mesh_router.c` keeps a bounded record of received packet identities so a
+packet repeated by neighbours reaches the app once. It never relays. The tests
+check both a new sender and a repeated packet:
 
 - a packet's identity is **(from, id)**, not either alone — two nodes may pick
   the same packet id and that is not a duplicate;
-- **`hop_start` is not touched when relaying.** It records what the original
-  sender allowed, and overwriting it makes every later receiver compute zero
-  hops travelled, for the whole mesh;
-- **CLIENT_MUTE is checked last, not first.** A muted node still has to record
-  what it saw, or the app shows the same message once per neighbour that
-  repeats it.
+- a packet repeated by a neighbour remains a duplicate even when its relay
+  header changes.
 
 **The gate is not met yet, and the reason is worth stating.** It asks to
 "decrypt and decode known-good captured packets", and we have none. Nothing
@@ -1009,21 +977,16 @@ has to scroll.
 
 ## 10. Still to settle
 
-1. The stock EU868 preset table, pinned against a named Meshtastic version.
-2. Whether the driver's RadioLib path exposes the SX1262 high-power PA, and the
+1. Whether the driver's RadioLib path exposes the SX1262 high-power PA, and the
    real conducted power at each setting.
-3. Whether `mesh_phy` needs a second entry point for the LR1121's different
+2. Whether `mesh_phy` needs a second entry point for the LR1121's different
    command set, or whether RadioLib hides that difference completely.
-4. The emoji set. **Partly answered** by §9.2 — real Spanish node names use
+3. The emoji set. **Partly answered** by §9.2 — real Spanish node names use
    🚐 🦉 🌍 ✏️, none of which we carry. The 45 in §5.2 are built and on screen; adding or
    removing one is an edit to `GROUPS` in `tools/gen-emoji.py` and a regenerate,
    because that list emits both the images and the keyboard palette.
-5. **Captured packets.** Everything in M1 is verified against the source that
-   produces packets, not against a packet. *(One exception now exists and it is
-   worth naming: `test_mesh_url.c` decodes a link taken verbatim from
-   Meshtastic-Apple's own test suite — a string another implementation actually
-   emitted. That is the only evidence in this phase that catches a mistake we
-   and our own tests would share, and the packet path still has no equivalent.)* This is the one thing M2 must bring
-   back before any of it can be called interoperable. The 43 in §5.2 are built and on screen; adding or
-   removing one is an edit to `GROUPS` in `tools/gen-emoji.py` and a regenerate,
-   because that list emits both the images and the keyboard palette.
+4. **Captured-packet regression fixture.** The board has exchanged traffic
+   with a stock T-Deck Plus, so interoperability is established on hardware.
+   The host suite still lacks a saved, byte-exact over-the-air packet from that
+   exchange. Adding one would catch future codec regressions without needing a
+   board each time.

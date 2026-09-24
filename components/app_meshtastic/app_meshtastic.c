@@ -453,6 +453,7 @@ static void send_cb(lv_event_t *e)
             r == SVC_MESH_TX_NO_RADIO   ? M(M_TX_NORADIO)
           : r == SVC_MESH_TX_BUSY       ? M(M_TX_BUSY)
           : r == SVC_MESH_TX_DUTY_SPENT ? M(M_TX_DUTY)
+          : r == SVC_MESH_TX_NO_CHANNEL ? M(M_TX_NOCHANNEL)
                                         : M(M_TX_LONG));
     }
 }
@@ -609,6 +610,7 @@ static void thread_fill(lv_obj_t *feed)
         conv_ref(&s_open, ref, sizeof ref);
         os_notify_drop_ref("meshtastic", ref);
     }
+    svc_mesh_refresh_notifications();
 
     /* SCROLLED TO THE LAST BUBBLE, NOT TO A COORDINATE.
      *
@@ -794,6 +796,36 @@ static void conv_delete_cb(lv_event_t *e)
      * swipe's own callback never continues on a deleted row. */
 }
 
+static mesh_conv_t s_alert_conv;
+static void rebuild(lv_obj_t *root);
+
+static void conv_alert_toggle_cb(lv_event_t *e)
+{
+    (void)e;
+    svc_mesh_alert_set_muted(&s_alert_conv, !svc_mesh_alert_muted(&s_alert_conv));
+    os_modal_close();
+    if (s_main_root) rebuild(s_main_root);
+}
+
+static void conv_long_cb(lv_event_t *e)
+{
+    const int index = (int)(intptr_t)lv_event_get_user_data(e);
+    if (index < 0 || index >= s_conv_n) return;
+    s_alert_conv = s_conv[index];
+    lv_obj_t *sheet = os_modal_open(OS_MODAL_SHEET);
+    char title[64];
+    conv_title(&s_alert_conv, title, sizeof title);
+    line(sheet, title, 0xe6edf3);
+    lv_obj_t *button = lv_button_create(sheet);
+    lv_obj_set_width(button, LV_PCT(100));
+    lv_obj_set_height(button, OS_ROW_MIN);
+    lv_obj_add_event_cb(button, conv_alert_toggle_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *label = lv_label_create(button);
+    lv_label_set_text(label, svc_mesh_alert_muted(&s_alert_conv)
+                             ? M(M_ALERT_ON) : M(M_ALERT_OFF));
+    lv_obj_center(label);
+}
+
 static void conv_row(lv_obj_t *parent, int index, void *user)
 {
     (void)user;
@@ -820,6 +852,8 @@ static void conv_row(lv_obj_t *parent, int index, void *user)
         lv_obj_add_event_cb(card, conv_open_cb, LV_EVENT_CLICKED,
                             (void *)(intptr_t)index);
     }
+    lv_obj_add_event_cb(card, conv_long_cb, LV_EVENT_LONG_PRESSED,
+                        (void *)(intptr_t)index);
 
     char title[64];
     conv_title(c, title, sizeof title);
@@ -840,6 +874,7 @@ static void conv_row(lv_obj_t *parent, int index, void *user)
     lv_obj_set_flex_grow(t, 1);
     lv_obj_set_style_text_color(t, lv_color_hex(c->dm ? 0x9d7cff : 0xe6edf3),
                                 LV_PART_MAIN);
+    if (svc_mesh_alert_muted(c)) line(card, M(M_ALERT_MUTED), 0x8a949e);
 
     const int unread = mesh_msgs_unread(c);
     if (unread > 0) {
@@ -953,6 +988,7 @@ static void node_layout(lv_event_t *e)
  * someone, so it is where the button belongs. */
 static void node_open(uint32_t num);
 static void dm_cb(lv_event_t *e);
+static void trace_open_cb(lv_event_t *e);
 
 /* --- long press on a message -------------------------------------------
  *
@@ -1140,8 +1176,19 @@ static void node_detail_create(lv_obj_t *root)
     }
 
     if (n->has_battery) {
-        snprintf(v, sizeof v, "%u %%", n->battery_pct);
-        kv(c, M(M_BATT), v);
+        if (n->battery_pct > 100) kv(c, M(M_BATT), M(M_EXTERNAL_POWER));
+        else {
+            snprintf(v, sizeof v, "%u %%", n->battery_pct);
+            kv(c, M(M_BATT), v);
+        }
+    }
+    if (n->has_voltage) {
+        snprintf(v, sizeof v, "%.2f V", (double)n->voltage);
+        kv(c, M(M_VOLTAGE), v);
+    }
+    if (n->has_channel_utilization) {
+        snprintf(v, sizeof v, "%.1f %%", (double)n->channel_utilization);
+        kv(c, M(M_CHANNEL_UTIL), v);
     }
 
     char seen[16];
@@ -1176,6 +1223,18 @@ static void node_detail_create(lv_obj_t *root)
     lv_label_set_text(ml, M(M_MESSAGE));
     lv_obj_center(ml);
 
+    if (n->num != s_cfg.node_num) {
+        lv_obj_t *tb = lv_button_create(actions);
+        lv_obj_set_size(tb, LV_PCT(100), OS_ROW_MIN);
+        lv_obj_set_style_bg_color(tb, lv_color_hex(0x1f3b63), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(tb, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(tb, trace_open_cb, LV_EVENT_CLICKED,
+                            (void *)(uintptr_t)n->num);
+        lv_obj_t *tl = lv_label_create(tb);
+        lv_label_set_text(tl, M(M_TRACE_ACTION));
+        lv_obj_center(tl);
+    }
+
     lv_obj_t *b = lv_button_create(actions);
     lv_obj_set_height(b, OS_ROW_MIN);
     lv_obj_set_width(b, LV_PCT(100));
@@ -1192,6 +1251,217 @@ static void node_detail_create(lv_obj_t *root)
     lv_label_set_long_mode(why, LV_LABEL_LONG_WRAP);
     lv_obj_remove_event_cb(root, node_layout);
     lv_obj_add_event_cb(root, node_layout, LV_EVENT_SIZE_CHANGED, NULL);
+}
+
+/* A traceroute belongs to the node the user opened, not to whichever node
+ * the list happens to select while the radio is waiting. The service keeps
+ * the packet id and result; this view only snapshots and draws them. */
+static lv_obj_t *s_trace_root;
+static lv_timer_t *s_trace_timer;
+static uint32_t s_trace_seen_rev;
+static uint32_t s_trace_seen_nodes_rev;
+static uint32_t s_trace_target;
+static svc_mesh_tx_t s_trace_send_error;
+
+static const char *trace_name(uint32_t num, char *buf, size_t cap)
+{
+    if (num == MESH_NODE_BROADCAST || num == 0) return M(M_TRACE_UNKNOWN);
+    const mesh_node_t *n = mesh_nodedb_find(num);
+    if (n) return mesh_nodedb_name(n, buf, cap);
+    snprintf(buf, cap, "!%08x", (unsigned)num);
+    return buf;
+}
+
+static void trace_hop(lv_obj_t *row, uint32_t num, const char *role,
+                      bool has_snr, int32_t snr_q4, bool destination)
+{
+    lv_obj_t *card = lv_obj_create(row);
+    lv_obj_set_size(card, 173, 128);
+    lv_obj_set_style_bg_color(card, lv_color_hex(destination ? 0x14251e : 0x161b22), 0);
+    lv_obj_set_style_border_color(card, lv_color_hex(destination ? 0x238636 : 0x30363d), 0);
+    lv_obj_set_style_radius(card, 12, 0);
+    lv_obj_set_style_pad_all(card, 10, 0);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(card, 4, 0);
+    lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    char fallback[48];
+    lv_obj_t *name = line(card, trace_name(num, fallback, sizeof fallback), 0xe6edf3);
+    lv_obj_set_style_text_font(name, &aether_font_20, 0);
+    lv_obj_t *sub = line(card, role, 0x8b949e);
+    lv_obj_set_style_text_font(sub, &aether_font_20, 0);
+    if (has_snr && snr_q4 != -128) {
+        char db[32];
+        snprintf(db, sizeof db, "SNR %.1f dB", snr_q4 / 4.0);
+        lv_obj_t *sn = line(card, db, 0x58a6ff);
+        lv_obj_set_style_text_font(sn, &aether_font_20, 0);
+    }
+}
+
+static const char *trace_tx_error(svc_mesh_tx_t e)
+{
+    switch (e) {
+        case SVC_MESH_TX_NO_RADIO: return M(M_TX_NORADIO);
+        case SVC_MESH_TX_NO_CHANNEL: return M(M_TX_NOCHANNEL);
+        case SVC_MESH_TX_DUTY_SPENT: return M(M_TX_DUTY);
+        case SVC_MESH_TX_BUSY: return M(M_TX_BUSY);
+        default: return M(M_TRACE_FAILED);
+    }
+}
+
+static void trace_redraw(void);
+static void trace_retry_cb(lv_event_t *e)
+{
+    (void)e;
+    s_trace_send_error = svc_mesh_trace_start(s_trace_target);
+    trace_redraw();
+}
+
+static void trace_redraw(void)
+{
+    if (!s_trace_root) return;
+    svc_mesh_trace_t snap;
+    svc_mesh_trace_snapshot(&snap);
+    s_trace_seen_rev = snap.revision;
+    s_trace_seen_nodes_rev = mesh_nodedb_revision();
+    lv_obj_t *root = s_trace_root;
+    lv_obj_clean(root);
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(root, 10, 0);
+    lv_obj_set_style_pad_row(root, 8, 0);
+    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(root, LV_DIR_VER);
+
+    char fallback[48], title[96];
+    snprintf(title, sizeof title, "%s · %s", M(M_TRACE_TITLE),
+             trace_name(s_trace_target, fallback, sizeof fallback));
+    lv_obj_t *heading = line(root, title, 0xe6edf3);
+    lv_obj_set_style_text_font(heading, &aether_font_26, 0);
+
+    const char *status = M(M_TRACE_WAITING);
+    uint32_t status_color = 0x1f3b63;
+    if (s_trace_send_error != SVC_MESH_TX_OK) {
+        status = trace_tx_error(s_trace_send_error); status_color = 0x6e3b27;
+    } else if (snap.target != s_trace_target) {
+        status = M(M_TRACE_FAILED); status_color = 0x6e3b27;
+    } else {
+        switch (snap.state) {
+            case SVC_MESH_TRACE_QUEUED: status = M(M_TRACE_QUEUED); break;
+            case SVC_MESH_TRACE_WAITING: status = M(M_TRACE_WAITING); break;
+            case SVC_MESH_TRACE_RECEIVED:
+                status = M(M_TRACE_RECEIVED); status_color = 0x14251e; break;
+            case SVC_MESH_TRACE_TIMEOUT:
+                status = M(M_TRACE_TIMEOUT); status_color = 0x6e3b27; break;
+            case SVC_MESH_TRACE_FAILED:
+                status = M(M_TRACE_FAILED); status_color = 0x6e3b27; break;
+            default: status = M(M_TRACE_FAILED); status_color = 0x6e3b27; break;
+        }
+    }
+    lv_obj_t *banner = lv_obj_create(root);
+    lv_obj_set_size(banner, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(banner, 54, 0);
+    lv_obj_set_style_bg_color(banner, lv_color_hex(status_color), 0);
+    lv_obj_set_style_border_width(banner, 0, 0);
+    lv_obj_set_style_radius(banner, 12, 0);
+    lv_obj_remove_flag(banner, LV_OBJ_FLAG_SCROLLABLE);
+    char status_detail[100];
+    if (snap.state == SVC_MESH_TRACE_FAILED && snap.routing_error &&
+        s_trace_send_error == SVC_MESH_TX_OK) {
+        snprintf(status_detail, sizeof status_detail, "%s (%u)", status,
+                 (unsigned)snap.routing_error);
+        status = status_detail;
+    }
+    lv_obj_t *st = line(banner, status, 0xe6edf3);
+    lv_obj_set_style_text_font(st, &aether_font_20, 0);
+
+    if (s_trace_send_error == SVC_MESH_TX_OK &&
+        snap.target == s_trace_target && snap.state == SVC_MESH_TRACE_RECEIVED) {
+        lv_obj_t *path = lv_obj_create(root);
+        lv_obj_set_size(path, LV_PCT(100), 155);
+        lv_obj_set_style_bg_opa(path, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(path, 0, 0);
+        lv_obj_set_style_pad_all(path, 0, 0);
+        lv_obj_set_style_pad_column(path, 8, 0);
+        lv_obj_set_flex_flow(path, LV_FLEX_FLOW_ROW);
+        lv_obj_set_scroll_dir(path, LV_DIR_HOR);
+        trace_hop(path, s_cfg.node_num, M(M_TRACE_ORIGIN), false, 0, false);
+        for (uint8_t i = 0; i < snap.route.route_count; i++) {
+            char role[24];
+            snprintf(role, sizeof role, "%s %u", M(M_HOP), (unsigned)(i + 1));
+            trace_hop(path, snap.route.route[i], role,
+                      i < snap.route.snr_towards_count,
+                      snap.route.snr_towards[i], false);
+        }
+        trace_hop(path, s_trace_target, M(M_TRACE_DEST),
+                  snap.route.snr_towards_count > snap.route.route_count,
+                  snap.route.snr_towards_count > snap.route.route_count ?
+                    snap.route.snr_towards[snap.route.route_count] : 0, true);
+
+        lv_obj_t *back = row_card(root);
+        line(back, M(M_TRACE_RETURN), 0xe6edf3);
+        if (snap.route.route_back_count == 0 && snap.return_hops != 0) {
+            line(back, M(M_TRACE_RETURN_UNKNOWN), 0x8b949e);
+        } else {
+            char route_text[350] = "";
+            char namebuf[48];
+            snprintf(route_text, sizeof route_text, "%s", trace_name(s_trace_target, namebuf, sizeof namebuf));
+            for (uint8_t i = 0; i < snap.route.route_back_count; i++) {
+                char part[64];
+                snprintf(part, sizeof part, "  ›  %s",
+                         trace_name(snap.route.route_back[i], namebuf, sizeof namebuf));
+                strncat(route_text, part, sizeof route_text - strlen(route_text) - 1);
+            }
+            strncat(route_text, "  ›  ", sizeof route_text - strlen(route_text) - 1);
+            strncat(route_text, M(M_TRACE_ORIGIN), sizeof route_text - strlen(route_text) - 1);
+            lv_obj_t *path_text = line(back, route_text, 0x8b949e);
+            lv_label_set_long_mode(path_text, LV_LABEL_LONG_WRAP);
+        }
+    }
+
+    lv_obj_t *retry = lv_button_create(root);
+    lv_obj_set_size(retry, LV_PCT(100), OS_ROW_MIN);
+    lv_obj_set_style_bg_color(retry, lv_color_hex(0x1f6feb), 0);
+    lv_obj_add_event_cb(retry, trace_retry_cb, LV_EVENT_CLICKED, NULL);
+    if (s_trace_send_error == SVC_MESH_TX_OK && snap.target == s_trace_target &&
+        (snap.state == SVC_MESH_TRACE_QUEUED ||
+         snap.state == SVC_MESH_TRACE_WAITING))
+        lv_obj_add_state(retry, LV_STATE_DISABLED);
+    lv_obj_t *rl = lv_label_create(retry);
+    lv_label_set_text(rl, M(M_TRACE_RETRY));
+    lv_obj_center(rl);
+}
+
+static void trace_tick(lv_timer_t *t)
+{
+    (void)t;
+    svc_mesh_trace_t snap;
+    svc_mesh_trace_snapshot(&snap);
+    if (s_trace_root &&
+        (snap.revision != s_trace_seen_rev ||
+         mesh_nodedb_revision() != s_trace_seen_nodes_rev))
+        trace_redraw();
+}
+
+static void trace_view_deleted(lv_event_t *e)
+{
+    (void)e;
+    if (s_trace_timer) { lv_timer_delete(s_trace_timer); s_trace_timer = NULL; }
+    s_trace_root = NULL;
+}
+
+static void trace_view_create(lv_obj_t *root)
+{
+    s_trace_root = root;
+    lv_obj_add_event_cb(root, trace_view_deleted, LV_EVENT_DELETE, NULL);
+    trace_redraw();
+    s_trace_timer = lv_timer_create(trace_tick, 700, NULL);
+}
+
+static void trace_open_cb(lv_event_t *e)
+{
+    s_trace_target = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    s_trace_send_error = svc_mesh_trace_start(s_trace_target);
+    const os_view_t v = {.on_create = trace_view_create};
+    os_view_push(&v);
 }
 
 /* Pushing a node detail, in one place. The row, the map's card and a long
@@ -1357,6 +1627,7 @@ static void rebuild(lv_obj_t *root);
 static void live_tick(lv_timer_t *t);
 static lv_timer_t *s_live_timer;
 static uint32_t    s_seen_rev;
+static uint32_t    s_seen_nodes_rev;
 
 static lv_obj_t *s_search_ta;
 
@@ -1482,6 +1753,7 @@ static void rebuild(lv_obj_t *root)
     /* Whatever this draw is about to show IS the current revision -- recorded
      * here so the watcher below does not immediately redraw it again. */
     s_seen_rev = mesh_msgs_revision();
+    s_seen_nodes_rev = mesh_nodedb_revision();
     if (s_live_timer == NULL) s_live_timer = lv_timer_create(live_tick, 700, NULL);
     /* Re-read: a channel added in Settings while this app was open would
      * otherwise not exist as far as the list is concerned. */
@@ -1559,22 +1831,50 @@ static void on_create(lv_obj_t *root)
 {
     s_map_origin = false;
     mesh_config_load(&s_cfg);
-    const uint32_t now = now_s();
-    mesh_nodedb_load(now);
-    mesh_msgs_load(now);
+    /* When the radio has run, svc_mesh already restored these stores. When it
+     * has never run (radio disabled), the app still needs the card history.
+     * Never reload a populated live store: the card can lag reception by a
+     * minute and a reload would erase the very message that notified us. */
+    static bool opened_once;
+    if (!opened_once) {
+        opened_once = true;
+        if (mesh_nodedb_count() == 0) mesh_nodedb_load(now_s());
+        if (mesh_msgs_count() == 0) mesh_msgs_load(now_s());
+    }
 
     /* Opened from a notification? Then go where it points rather than to the
      * list — the reference is consumed, so opening the app by hand afterwards
      * lands here as usual. */
     const char *ref = os_notify_take_ref("meshtastic");
+    mesh_conv_t target = {0};
+    bool open_thread = false;
     if (ref != NULL && ref[0] != '\0') {
-        /* The thread view lands next; for now the reference selects the tab so
-         * the wiring is exercised end to end rather than left untested. */
         s_nodes = false;
-        s_tab = (ref[0] == 'd') ? 2 : 1;
+        s_tab = (ref[0] == 'd') ? 2 : (ref[0] == 'c' ? 1 : 0);
+        if (ref[0] == 'd' && strlen(ref) == 9) {
+            char *end;
+            unsigned long node = strtoul(ref + 1, &end, 16);
+            if (*end == '\0' && node > 0 && node <= UINT32_MAX) {
+                target.dm = true;
+                target.node = (uint32_t)node;
+                open_thread = true;
+            }
+        } else if (ref[0] == 'c') {
+            char *end;
+            unsigned long channel = strtoul(ref + 1, &end, 10);
+            if (end != ref + 1 && *end == '\0' && channel < MESH_CHANNEL_SLOTS) {
+                target.channel = (uint8_t)channel;
+                open_thread = true;
+            }
+        }
     }
 
     rebuild(root);
+    if (open_thread) {
+        s_open = target;
+        const os_view_t v = {.on_create = thread_create};
+        os_view_push(&v);
+    }
 }
 
 /* THE LIST REDRAWS ITSELF WHEN THE MESH MOVES.
@@ -1597,8 +1897,10 @@ static void live_tick(lv_timer_t *t)
      * can see, once per message. */
     if (s_thread_root != NULL) return;
     const uint32_t rev = mesh_msgs_revision();
-    if (rev == s_seen_rev) return;
+    const uint32_t nodes_rev = mesh_nodedb_revision();
+    if (rev == s_seen_rev && nodes_rev == s_seen_nodes_rev) return;
     s_seen_rev = rev;
+    s_seen_nodes_rev = nodes_rev;
     rebuild(s_main_root);
 }
 
@@ -1615,6 +1917,8 @@ static void on_destroy(void)
     s_list = NULL;
     if (s_search_timer) { lv_timer_delete(s_search_timer); s_search_timer = NULL; }
     if (s_live_timer)   { lv_timer_delete(s_live_timer);   s_live_timer = NULL; }
+    if (s_trace_timer)  { lv_timer_delete(s_trace_timer); s_trace_timer = NULL; }
+    s_trace_root = NULL;
     s_main_root = s_detail_root = NULL;
     s_thread_root = s_compose_bar = s_compose = s_tx_err = NULL;
     s_search_ta = NULL;

@@ -19,6 +19,7 @@
 #include <stdint.h>
 
 #include "mesh_msgs.h"
+#include "mesh_proto.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -61,6 +62,12 @@ void svc_mesh_reconfigure(void);
 
 void svc_mesh_stats(svc_mesh_stats_t *out);
 
+/* Notification preferences are independent of the radio configuration.
+ * Direct messages share one switch; channels have one switch per slot. */
+bool svc_mesh_alert_muted(const mesh_conv_t *conv);
+void svc_mesh_alert_set_muted(const mesh_conv_t *conv, bool muted);
+void svc_mesh_refresh_notifications(void);
+
 /* --- transmitting ---------------------------------------------------------
  *
  * QUEUED, NOT SENT. The caller is the UI task and a transmit blocks for the
@@ -77,6 +84,7 @@ typedef enum {
     SVC_MESH_TX_NO_RADIO,     /* switched off, or no SX1262 */
     SVC_MESH_TX_BUSY,         /* queue full */
     SVC_MESH_TX_DUTY_SPENT,   /* the 10% hour is gone */
+    SVC_MESH_TX_NO_CHANNEL,   /* channel slot disabled or no longer configured */
     SVC_MESH_TX_TOO_LONG,
 } svc_mesh_tx_t;
 
@@ -103,6 +111,31 @@ svc_mesh_tx_t svc_mesh_announce(void);
  * `node` of MESH_NODE_BROADCAST asks everybody in earshot, which fills a list
  * fast and is a lot of other people's airtime. Offered, not done by itself. */
 svc_mesh_tx_t svc_mesh_request_nodeinfo(uint32_t node);
+
+typedef enum {
+    SVC_MESH_TRACE_IDLE,
+    SVC_MESH_TRACE_QUEUED,
+    SVC_MESH_TRACE_WAITING,
+    SVC_MESH_TRACE_RECEIVED,
+    SVC_MESH_TRACE_TIMEOUT,
+    SVC_MESH_TRACE_FAILED,
+} svc_mesh_trace_state_t;
+
+typedef struct {
+    svc_mesh_trace_state_t state;
+    uint32_t target;
+    uint32_t request_id;
+    uint32_t revision;
+    uint32_t routing_error;
+    int8_t return_hops;  /* -1 when the sender did not set hop_start */
+    mesh_route_t route;
+} svc_mesh_trace_t;
+
+/* Traceroute uses the primary channel, as Meshtastic does. A single active
+ * request is kept; a retry replaces it, and late replies cannot replace the
+ * newer result because source and request id must both match. */
+svc_mesh_tx_t svc_mesh_trace_start(uint32_t node);
+void svc_mesh_trace_snapshot(svc_mesh_trace_t *out);
 
 /* Something outside the service changed stored state — the app marking a
  * conversation read is the case this exists for. The write is deferred to the

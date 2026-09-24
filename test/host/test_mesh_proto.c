@@ -307,6 +307,46 @@ static void test_writer_overflow(void)
     CHECK(mesh_data_encode(&small, out, 7) == 0, "7 bytes should not be enough");
 }
 
+static void test_route_discovery(void)
+{
+    printf("RouteDiscovery: packed and unpacked hops, SNR and bounds\n");
+    /* Field 1 packed fixed32, field 2 packed int32, field 3 unpacked
+     * fixed32, field 4 unpacked int32. Computed from mesh.proto, not our
+     * encoder. */
+    static const uint8_t packet[] = {
+        0x0a, 0x08, 0x44, 0x33, 0x22, 0x11, 0x88, 0x77, 0x66, 0x55,
+        0x12, 0x0b, 0x10, 0xf8, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0x01,
+        0x1d, 0xcc, 0xbb, 0xaa, 0x99,
+        0x20, 0x08,
+    };
+    mesh_route_t route;
+    CHECK(mesh_route_decode(packet, sizeof packet, &route), "route did not decode");
+    CHECK(route.route_count == 2 && route.route[0] == 0x11223344u &&
+          route.route[1] == 0x55667788u, "outward nodes wrong");
+    CHECK(route.snr_towards_count == 2 && route.snr_towards[0] == 16 &&
+          route.snr_towards[1] == -8, "quarter-dB readings wrong");
+    CHECK(route.route_back_count == 1 && route.route_back[0] == 0x99aabbccu &&
+          route.snr_back_count == 1 && route.snr_back[0] == 8,
+          "return path wrong");
+    uint8_t encoded[120];
+    size_t n = mesh_route_encode(&route, encoded, sizeof encoded);
+    mesh_route_t again;
+    CHECK(n > 0 && mesh_route_decode(encoded, n, &again), "encoded route invalid");
+    CHECK(again.route_count == 2 && again.route_back[0] == 0x99aabbccu &&
+          again.snr_towards[1] == -8, "route round trip lost data");
+    CHECK(mesh_route_encode(&route, encoded, 4) == 0, "truncation accepted");
+    static const uint8_t malformed[] = {0x0a, 0x03, 0x01, 0x02, 0x03};
+    CHECK(!mesh_route_decode(malformed, sizeof malformed, &again),
+          "partial fixed32 accepted");
+    uint8_t too_many[2 + 4 * (MESH_ROUTE_MAX_HOPS + 1)];
+    too_many[0] = 0x0a;
+    too_many[1] = 4 * (MESH_ROUTE_MAX_HOPS + 1);
+    memset(too_many + 2, 0, sizeof too_many - 2);
+    CHECK(!mesh_route_decode(too_many, sizeof too_many, &again),
+          "unbounded hop list accepted");
+}
+
 /* Random bytes, because this parser's input arrives from strangers over a radio
  * and "malformed" is not a list somebody thought of in advance. A fixed seed so
  * a failure is reproducible; run under ASan, where an out-of-bounds read is a
@@ -359,6 +399,7 @@ int main(void)
     test_malformed();
     test_failure_leaves_nothing();
     test_writer_overflow();
+    test_route_discovery();
     test_fuzz();
 
     if (fails) {

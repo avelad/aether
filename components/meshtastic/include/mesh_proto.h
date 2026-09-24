@@ -109,6 +109,7 @@ typedef enum {
     MESH_PORT_NODEINFO      = 4,
     MESH_PORT_ROUTING       = 5,
     MESH_PORT_TELEMETRY     = 67,
+    MESH_PORT_TRACEROUTE    = 70,
 } mesh_port_t;
 
 /* meshtastic.Data, from meshtastic/mesh.proto v2.7.26. This is what sits
@@ -150,6 +151,31 @@ bool mesh_data_decode(const uint8_t *buf, size_t len, mesh_data_t *out);
  * `*error` is 0 when the field is absent — that is the ack. Non-zero is a
  * delivery failure the sender is entitled to see. */
 bool mesh_routing_decode(const uint8_t *buf, size_t len, uint32_t *error);
+
+/* RouteDiscovery (TRACEROUTE_APP, port 70). Both packed and unpacked repeated
+ * fields occur on the mesh. A bounded result keeps malformed packets from
+ * filling memory; SNR values are quarter dB, with -128 meaning unknown. */
+#define MESH_ROUTE_MAX_HOPS 16
+typedef struct {
+    uint32_t route[MESH_ROUTE_MAX_HOPS];
+    uint32_t route_back[MESH_ROUTE_MAX_HOPS];
+    int32_t snr_towards[MESH_ROUTE_MAX_HOPS];
+    int32_t snr_back[MESH_ROUTE_MAX_HOPS];
+    uint8_t route_count, route_back_count;
+    uint8_t snr_towards_count, snr_back_count;
+} mesh_route_t;
+bool mesh_route_decode(const uint8_t *buf, size_t len, mesh_route_t *out);
+size_t mesh_route_encode(const mesh_route_t *route, uint8_t *out, size_t cap);
+
+/* DeviceMetrics inside Telemetry (port 67). Other telemetry variants are
+ * ignored; absent optional fields never overwrite values already known. */
+typedef struct {
+    bool has_battery, has_voltage, has_channel_utilization;
+    uint32_t battery_level;  /* >100 means external power */
+    float voltage, channel_utilization;
+} mesh_device_metrics_t;
+bool mesh_device_metrics_decode(const uint8_t *buf, size_t len,
+                                mesh_device_metrics_t *out);
 
 /* --- what rides inside a Data, for the two ports that populate a node list ---
  *

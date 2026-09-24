@@ -396,6 +396,17 @@ static void test_pkc_persists(void)
 
 int main(void)
 {
+    mesh_nodedb_clear();
+    mesh_device_metrics_t metrics = {
+        .has_battery = true, .battery_level = 101,
+        .has_voltage = true, .voltage = 4.2f,
+        .has_channel_utilization = true, .channel_utilization = 12.5f,
+    };
+    CHECK(mesh_nodedb_set_metrics(0xAA, &metrics), "device metrics stored");
+    mesh_node_t *metric_node = mesh_nodedb_find(0xAA);
+    CHECK(metric_node && metric_node->battery_pct == 101 &&
+          metric_node->has_voltage && metric_node->has_channel_utilization,
+          "telemetry fields missing");
     /* Full-capacity persistence, with the largest names and public keys, not
      * just 1024 tiny entries. Uses the same budget as the production SD store. */
     CHECK(MESH_NODES_MAX == 1024, "requested node capacity");

@@ -1320,12 +1320,13 @@ static void mesh_pos_cb(lv_event_t *e)
 /* "62.5 kHz · SF7 · CR 4/5 · 869.618 MHz · slot 4" — what the chosen preset
  * resolves to. Written out because a preset name means nothing to somebody
  * comparing against another node's screen. */
-static void mesh_params_text(char *out, size_t cap, const mesh_preset_t *p)
+static void mesh_params_text(char *out, size_t cap, const mesh_config_t *cfg)
 {
+    const mesh_preset_t *p = mesh_preset_by_name(cfg->preset);
     if (p == NULL) { snprintf(out, cap, "-"); return; }
 
-    const uint8_t slot = mesh_preset_slot(p);
-    const uint32_t hz = mesh_preset_freq_hz(p->bandwidth_hz, slot);
+    const uint32_t hz = mesh_config_frequency_hz(cfg);
+    if (!hz) { snprintf(out, cap, "-"); return; }
 
     char bw[16];
     if (p->bandwidth_hz % 1000 == 0) {
@@ -1347,7 +1348,7 @@ static void mesh_params_refresh(void)
 {
     if (s_mesh_params == NULL) return;
     char line[96];
-    mesh_params_text(line, sizeof line, mesh_preset_by_name(s_mesh_cfg.preset));
+    mesh_params_text(line, sizeof line, &s_mesh_cfg);
     lv_label_set_text(s_mesh_params, line);
 }
 
@@ -1359,6 +1360,7 @@ static void mesh_preset_cb(lv_event_t *e)
     snprintf(s_mesh_cfg.preset, sizeof s_mesh_cfg.preset, "%s",
              mesh_presets[i].name);
     s_mesh_cfg.slot = mesh_presets[i].slot;
+    s_mesh_cfg.override_freq_hz = 0;
     /* Not housekeeping: a channel with an empty name hashes the PRESET's name,
      * so changing the preset moves the default channel's hash. Leaving the old
      * one behind would match nothing and look like a dead radio. */
@@ -1367,17 +1369,19 @@ static void mesh_preset_cb(lv_event_t *e)
     mesh_params_refresh();
 }
 
-static void mesh_role_cb(lv_event_t *e)
-{
-    s_mesh_cfg.role = lv_dropdown_get_selected(lv_event_get_target(e)) == 1
-                          ? MESH_ROLE_CLIENT_MUTE : MESH_ROLE_CLIENT;
-    mesh_config_save(&s_mesh_cfg);
-}
-
 static void mesh_hops_cb(lv_event_t *e)
 {
     s_mesh_cfg.hop_limit = (uint8_t)lv_dropdown_get_selected(lv_event_get_target(e));
     mesh_config_save(&s_mesh_cfg);
+}
+
+static void mesh_alert_cb(lv_event_t *e)
+{
+    const unsigned slot = (unsigned)(uintptr_t)lv_event_get_user_data(e);
+    mesh_conv_t conv = {.dm = slot == MESH_CHANNEL_SLOTS,
+                        .channel = (uint8_t)slot};
+    svc_mesh_alert_set_muted(&conv,
+        !lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 
 static void mesh_tx_cb(lv_event_t *e)
@@ -1945,15 +1949,22 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_obj_add_event_cb(ts, mesh_tx_cb, LV_EVENT_VALUE_CHANGED, tv);
     radio_note(c, settings_d(D_MESH_TX_NOTE));
 
-    lv_obj_t *rr = settings_row(c, settings_d(D_MESH_ROLE));
-    lv_obj_t *rd = settings_dropdown(rr, 160);
-    char ropts[128];
-    snprintf(ropts, sizeof ropts, "%s\n%s", settings_d(D_MESH_ROLE_CLIENT),
-             settings_d(D_MESH_ROLE_MUTE));
-    settings_dropdown_options(rd, ropts);
-    lv_dropdown_set_selected(rd, s_mesh_cfg.role == MESH_ROLE_CLIENT_MUTE ? 1 : 0);
-    lv_obj_add_event_cb(rd, mesh_role_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    radio_note(c, settings_d(D_MESH_ROLE_NOTE));
+    settings_group_head(root, settings_d(D_MESH_ALERTS));
+    c = settings_card(root);
+    for (unsigned slot = 0; slot <= MESH_CHANNEL_SLOTS; slot++) {
+        if (slot < MESH_CHANNEL_SLOTS && !s_mesh_cfg.channels[slot].enabled) continue;
+        mesh_conv_t conv = {.dm = slot == MESH_CHANNEL_SLOTS,
+                            .channel = (uint8_t)slot};
+        char label[64];
+        if (conv.dm) snprintf(label, sizeof label, "%s", settings_d(D_MESH_ALERT_DIRECT));
+        else snprintf(label, sizeof label, "#%s",
+                      mesh_channel_effective_name(&s_mesh_cfg.channels[slot]));
+        lv_obj_t *row = settings_row(c, label);
+        lv_obj_t *sw = lv_switch_create(row);
+        if (!svc_mesh_alert_muted(&conv)) lv_obj_add_state(sw, LV_STATE_CHECKED);
+        lv_obj_add_event_cb(sw, mesh_alert_cb, LV_EVENT_VALUE_CHANGED,
+                            (void *)(uintptr_t)slot);
+    }
 
     /* Position, last and off. §6 of the analysis: a choice with a stated
      * consequence, never a side effect of anything else. */
@@ -2043,4 +2054,3 @@ void settings_mesh_detail(lv_obj_t *root)
 
     settings_mirror_start(root);
 }
-

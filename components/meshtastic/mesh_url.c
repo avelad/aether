@@ -343,6 +343,12 @@ size_t mesh_url_encode(const mesh_config_t *cfg, bool add_only, char *out, size_
         mesh_pb_put_varint(&lw, 7, 3);                      /* region EU_868 */
         if (cfg->hop_limit) mesh_pb_put_varint(&lw, 8, cfg->hop_limit);
         if (cfg->slot) mesh_pb_put_varint(&lw, 11, cfg->slot);  /* channel_num */
+        if (cfg->override_freq_hz) {
+            const float mhz = (float)((double)cfg->override_freq_hz / 1000000.0);
+            uint32_t bits;
+            memcpy(&bits, &mhz, sizeof bits);
+            mesh_pb_put_fixed32(&lw, 14, bits);
+        }
         if (!mesh_pb_writer_ok(&lw)) return 0;
         mesh_pb_put_bytes(&w, 2, lora, lw.len);
     }
@@ -391,6 +397,37 @@ bool mesh_url_join(const mesh_url_t *u, mesh_config_t *cfg, int *placed)
     if (placed) *placed = 0;
     if (u->channel_count == 0) return false;
 
+    /* Check the whole radio change before touching the channel list. A QR for
+     * another region or an unsupported custom modem must not replace keys and
+     * leave us listening on the old frequency. */
+    const mesh_preset_t *target = NULL;
+    uint32_t override_hz = 0;
+    if (!u->add_only && u->has_lora) {
+        if (u->region != 0 && u->region != 3) return false; /* EU_868 only */
+        if (u->use_preset) {
+            target = mesh_preset_by_name(mesh_url_preset_name(u->modem_preset));
+        } else {
+            const uint32_t hz = mesh_url_bandwidth_hz(u->bandwidth_code);
+            for (size_t i = 0; i < mesh_preset_count; i++) {
+                if (mesh_presets[i].bandwidth_hz == hz &&
+                    mesh_presets[i].spread_factor == u->spread_factor &&
+                    mesh_presets[i].coding_rate == u->coding_rate) {
+                    target = &mesh_presets[i];
+                    break;
+                }
+            }
+        }
+        if (!target) return false;
+        const uint32_t half = target->bandwidth_hz / 2;
+        if (u->override_freq_mhz != 0.0f) {
+            const double hz = (double)u->override_freq_mhz * 1000000.0;
+            if (!(hz >= (double)MESH_EU868_START_HZ + half &&
+                  hz <= (double)MESH_EU868_END_HZ - half)) return false;
+            override_hz = (uint32_t)(hz + 0.5);
+        } else if (!mesh_preset_freq_hz(target->bandwidth_hz,
+                        u->slot ? u->slot : mesh_preset_slot(target))) return false;
+    }
+
     int n = 0;
 
     if (!u->add_only) {
@@ -404,29 +441,11 @@ bool mesh_url_join(const mesh_url_t *u, mesh_config_t *cfg, int *placed)
             n++;
         }
         /* And the radio, when the link carried one. */
-        if (u->has_lora && u->use_preset) {
-            const char *name = mesh_url_preset_name(u->modem_preset);
-            /* A preset we cannot run -- the 500 kHz ones in EU868 -- leaves the
-             * radio alone rather than silently picking something else. */
-            if (name != NULL) snprintf(cfg->preset, sizeof cfg->preset, "%s", name);
-        } else if (u->has_lora) {
-            /* use_preset off: the link spelled the parameters out. Match them
-             * against our table rather than inventing a custom entry, so what
-             * the screen shows is a name we can also explain. */
-            const uint32_t hz = mesh_url_bandwidth_hz(u->bandwidth_code);
-            for (size_t i = 0; i < mesh_preset_count; i++) {
-                if (mesh_presets[i].bandwidth_hz == hz &&
-                    mesh_presets[i].spread_factor == u->spread_factor &&
-                    mesh_presets[i].coding_rate == u->coding_rate) {
-                    snprintf(cfg->preset, sizeof cfg->preset, "%s",
-                             mesh_presets[i].name);
-                    break;
-                }
-            }
-        }
         if (u->has_lora) {
+            snprintf(cfg->preset, sizeof cfg->preset, "%s", target->name);
             if (u->hop_limit) cfg->hop_limit = u->hop_limit;
-            if (u->slot) cfg->slot = u->slot;
+            cfg->slot = u->slot;
+            cfg->override_freq_hz = override_hz;
         }
     } else {
         /* Add: the primary and the radio settings are untouched. */

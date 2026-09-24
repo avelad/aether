@@ -1,6 +1,7 @@
 #include "svc_mesh.h"
 
 #include <string.h>
+#include <stdlib.h>
 
 #include "board.h"
 #include "esp_log.h"
@@ -21,7 +22,9 @@
 #include "esp_random.h"
 #include "mesh_router.h"
 #include "os_notify.h"
+#include "os_i18n.h"
 #include "os_svc.h"
+#include "nvs.h"
 
 static const char *TAG = "svc_mesh";
 
@@ -69,6 +72,10 @@ static volatile int      s_last_rssi_v;
 static volatile float    s_last_snr_v;
 static volatile int64_t  s_last_heard_v;
 static volatile bool s_dirty;
+static uint32_t s_alert_mask;
+static bool s_alert_loaded;
+static bool s_summary_note;
+static char s_single_note_ref[16];
 
 /* THE TRANSMIT QUEUE.
  *
@@ -92,11 +99,29 @@ typedef struct {
     bool        ack;
     uint32_t    ack_id;        /* the packet id being acknowledged */
     bool        ack_pkc;       /* it arrived sealed, so the reply is too */
+    bool        trace;
+    bool        trace_reply;
+    uint32_t    trace_request_id;
+    uint8_t     trace_reply_hops;
+    uint8_t     trace_payload[MESH_MAX_PAYLOAD_LEN];
+    size_t      trace_payload_len;
 } txq_item_t;
 
 static txq_item_t s_txq[TXQ_SLOTS];
 static int        s_txq_head, s_txq_count;
 static uint32_t   s_node_num;
+static svc_mesh_trace_t s_trace;
+static int64_t s_trace_sent_us;
+#define TRACE_TIMEOUT_US (60LL * 1000000LL)
+
+static void trace_expire_locked(void)
+{
+    if (s_trace.state == SVC_MESH_TRACE_WAITING && s_trace_sent_us > 0 &&
+        esp_timer_get_time() - s_trace_sent_us >= TRACE_TIMEOUT_US) {
+        s_trace.state = SVC_MESH_TRACE_TIMEOUT;
+        s_trace.revision++;
+    }
+}
 
 /* WHAT A TRANSMIT NEEDS, CACHED. tx_one() used to call mesh_config_load() on
  * every packet, which puts CONFIG_TEXT_MAX -- 4096 bytes -- on the stack of a
@@ -140,6 +165,179 @@ static void greet_remember(uint32_t node)
 static void lock(void)   { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
 
+static void alert_load(void)
+{
+    if (s_alert_loaded) return;
+    s_alert_loaded = true;
+    nvs_handle_t h;
+    if (nvs_open("mesh_alert", NVS_READONLY, &h) == ESP_OK) {
+        int32_t v;
+        if (nvs_get_i32(h, "muted", &v) == ESP_OK) s_alert_mask = (uint32_t)v;
+        nvs_close(h);
+    }
+}
+
+static uint32_t alert_bit(const mesh_conv_t *conv)
+{
+    if (!conv) return 0;
+    if (conv->dm) return 1u << MESH_CHANNEL_SLOTS;
+    return conv->channel < MESH_CHANNEL_SLOTS ? 1u << conv->channel : 0;
+}
+
+bool svc_mesh_alert_muted(const mesh_conv_t *conv)
+{
+    alert_load();
+    return (s_alert_mask & alert_bit(conv)) != 0;
+}
+
+static void note_ref(const mesh_conv_t *conv, char out[16])
+{
+    if (conv->dm) snprintf(out, 16, "d%08x", (unsigned)conv->node);
+    else snprintf(out, 16, "c%u", conv->channel);
+}
+
+static void refresh_notes(bool interrupt);
+
+void svc_mesh_alert_set_muted(const mesh_conv_t *conv, bool muted)
+{
+    const uint32_t bit = alert_bit(conv);
+    if (!bit) return;
+    alert_load();
+    if (muted) s_alert_mask |= bit;
+    else s_alert_mask &= ~bit;
+    nvs_handle_t h;
+    if (nvs_open("mesh_alert", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "muted", (int32_t)s_alert_mask);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    refresh_notes(false);
+}
+
+static void note_preview(const mesh_hist_t *m, char *title, size_t title_cap,
+                         char *body, size_t body_cap)
+{
+    const mesh_node_t *sender = mesh_nodedb_find(m->from);
+    char fallback[48], who[48];
+    if (sender) snprintf(who, sizeof who, "%s", mesh_nodedb_name(sender, fallback, sizeof fallback));
+    else snprintf(who, sizeof who, "!%08x", (unsigned)m->from);
+    if (m->conv.dm) {
+        snprintf(title, title_cap, "%s", who);
+        snprintf(body, body_cap, "%s", m->text);
+    } else {
+        const uint8_t ci = m->conv.channel;
+        const char *name = ci < s_channel_n ? mesh_channel_effective_name(&s_channels[ci]) : "?";
+        snprintf(title, title_cap, "%s", name);
+        snprintf(body, body_cap, "%s: %s", who, m->text);
+    }
+}
+
+static void note_append_line(char *body, size_t cap, const char *line)
+{
+    size_t used = strlen(body);
+    if (used >= cap - 1) return;
+    if (used) body[used++] = '\n';
+    /* Keep three readable previews within one shade card. Do not cut a UTF-8
+     * character in half when a sender or message is longer than one line. */
+    size_t n = strlen(line);
+    if (n > 64) {
+        n = 64;
+        while (n && ((unsigned char)line[n] & 0xc0u) == 0x80u) n--;
+    }
+    if (n > cap - used - 1) n = cap - used - 1;
+    while (n && ((unsigned char)line[n] & 0xc0u) == 0x80u) n--;
+    for (size_t i = 0; i < n; i++)
+        body[used + i] = (line[i] == '\n' || line[i] == '\r') ? ' ' : line[i];
+    body[used + n] = '\0';
+}
+
+static void refresh_notes(bool interrupt)
+{
+    typedef struct { mesh_conv_t conv; int unread, seen; } note_conv_t;
+    note_conv_t *convs = malloc(sizeof(note_conv_t) * MESH_MSGS_MAX);
+    if (!convs) return;
+    int count = 0, total = 0;
+    for (int i = mesh_msgs_count() - 1; i >= 0; i--) {
+        const mesh_hist_t *m = mesh_msgs_at(i);
+        if (!m || m->state != MESH_MSG_RECEIVED || svc_mesh_alert_muted(&m->conv)) continue;
+        bool seen = false;
+        for (int j = 0; j < count; j++)
+            if (mesh_conv_same(&convs[j].conv, &m->conv)) { seen = true; break; }
+        if (seen) continue;
+        const int unread = mesh_msgs_unread(&m->conv);
+        if (unread <= 0) continue;
+        convs[count++] = (note_conv_t){.conv = m->conv, .unread = unread};
+        total += unread;
+    }
+
+    if (count != 1 && s_single_note_ref[0]) {
+        os_notify_drop_ref("meshtastic", s_single_note_ref);
+        s_single_note_ref[0] = '\0';
+    }
+    if (count < 2 && s_summary_note) {
+        os_notify_drop_ref("meshtastic", "all");
+        s_summary_note = false;
+    }
+    if (count == 0) { free(convs); return; }
+    char ref[16], title[48], body[OS_NOTE_BODY_LEN] = {0};
+    if (count >= 2) {
+        static const char *const formats[OS_LANG_COUNT] = {
+            "%d unread messages in %d conversations",
+            "%d mensajes sin leer en %d conversaciones",
+            "%d messages non lus dans %d conversations",
+            "%d ungelesene Nachrichten in %d Unterhaltungen",
+            "%d messaggi non letti in %d conversazioni",
+            "%d mensagens por ler em %d conversas",
+        };
+        snprintf(body, sizeof body, formats[os_i18n_lang()], total, count);
+        snprintf(title, sizeof title, "Meshtastic");
+        snprintf(ref, sizeof ref, "all");
+    } else {
+        static const char *const formats[OS_LANG_COUNT] = {
+            "%d unread messages", "%d mensajes sin leer", "%d messages non lus",
+            "%d ungelesene Nachrichten", "%d messaggi non letti",
+            "%d mensagens por ler",
+        };
+        note_ref(&convs[0].conv, ref);
+        if (total > 1) snprintf(body, sizeof body, formats[os_i18n_lang()], total);
+    }
+    int shown = 0;
+    for (int i = mesh_msgs_count() - 1; i >= 0 && shown < 3; i--) {
+        const mesh_hist_t *m = mesh_msgs_at(i);
+        if (!m || m->state != MESH_MSG_RECEIVED) continue;
+        for (int j = 0; j < count; j++) {
+            if (!mesh_conv_same(&convs[j].conv, &m->conv)) continue;
+            if (convs[j].seen++ >= convs[j].unread) break;
+            char row_title[48], preview[MESH_TEXT_MAX + 56], line[MESH_TEXT_MAX + 108];
+            note_preview(m, row_title, sizeof row_title, preview, sizeof preview);
+            if (count == 1) {
+                snprintf(title, sizeof title, "%s", row_title);
+                snprintf(line, sizeof line, "%s", preview);
+            } else {
+                snprintf(line, sizeof line, "%s · %s", row_title, preview);
+            }
+            note_append_line(body, sizeof body, line);
+            shown++;
+            break;
+        }
+    }
+    if (count >= 2) {
+        if (interrupt) os_notify_post_ref("meshtastic", OS_NOTE_INFO, title, body, ref);
+        else os_notify_post_ref_quiet("meshtastic", OS_NOTE_INFO, title, body, ref);
+        s_summary_note = true;
+        free(convs);
+        return;
+    }
+    if (s_single_note_ref[0] && strcmp(s_single_note_ref, ref) != 0)
+        os_notify_drop_ref("meshtastic", s_single_note_ref);
+    snprintf(s_single_note_ref, sizeof s_single_note_ref, "%s", ref);
+    if (interrupt) os_notify_post_ref("meshtastic", OS_NOTE_INFO, title, body, ref);
+    else os_notify_post_ref_quiet("meshtastic", OS_NOTE_INFO, title, body, ref);
+    free(convs);
+}
+
+void svc_mesh_refresh_notifications(void) { refresh_notes(false); }
+
 /* --- what arrives off the air --------------------------------------------- */
 
 static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *user)
@@ -172,9 +370,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
     }
 
 
-    /* The router decides what this packet is to us -- ours, a repeat, or
-     * something to relay. Relaying is not wired up yet; nothing transmits in
-     * this tranche. */
+    /* This handheld records packets it has seen but never relays them. */
     const mesh_rx_t verdict = mesh_router_rx(&s_router, &h);
 
     /* OUR OWN PACKET, REPEATED BY SOMEBODY. Nothing ever took a message out of
@@ -203,7 +399,8 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
      * build entirely, so a busy mesh costs nothing, and the next investigation
      * does not have to write them again. The user-facing readout is the six
      * live rows in Settings > Meshtastic, which need no console at all. */
-    static const char *const VERDICT[] = { "dup", "ours", "accept", "relay" };
+    static const char *const VERDICT[] = { "dup", "ours", "accept" };
+    (void)VERDICT; /* ESP_LOGD compiles out in release and simulator builds. */
 
     /* Try the channels we hold keys for. Failing is the NORMAL outcome for
      * traffic on somebody else's channel -- mesh_msg.h says so in as many words
@@ -243,7 +440,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
              h.channel, h.hop_limit, h.hop_start,
              h.want_ack ? " ack" : "", h.via_mqtt ? " mqtt" : "",
              (unsigned)(len - MESH_HEADER_LEN), rssi, (double)snr,
-             verdict <= MESH_RX_RELAY ? VERDICT[verdict] : "?",
+             verdict <= MESH_RX_ACCEPT ? VERDICT[verdict] : "?",
              decoded ? "DECRYPTED" : "sealed");
     /* THE NODE LIST LEARNS FROM EVERY PACKET, INCLUDING DUPLICATES.
      *
@@ -308,6 +505,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
                 if (u.public_key_len == 32) {
                     mesh_nodedb_set_pkc(h.from, u.public_key);
                 }
+                refresh_notes(false);
 
                 /* ANSWERING IS HALF THE MECHANISM. A node that asks who we are
                  * and gets nothing back keeps us as "!a0e1c2ca" for ever, and
@@ -340,6 +538,60 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
             }
             break;
         }
+        case MESH_PORT_TELEMETRY: {
+            mesh_device_metrics_t metrics;
+            if (mesh_device_metrics_decode(msg.data.payload, msg.data.payload_len, &metrics))
+                mesh_nodedb_set_metrics(h.from, &metrics);
+            break;
+        }
+        case MESH_PORT_TRACEROUTE: {
+            if (msg.channel != 0) break; /* traceroute runs on the primary channel */
+            mesh_route_t route;
+            if (!mesh_route_decode(msg.data.payload, msg.data.payload_len, &route)) break;
+            if (h.to == s_node_num && msg.data.request_id == 0 &&
+                msg.data.want_response &&
+                h.from != s_node_num) {
+                /* We are an endpoint even though CLIENT_MUTE never relays.
+                 * Echo the route gathered on the outward trip and its final
+                 * received SNR; relays will add the return path themselves. */
+                if (route.snr_towards_count < MESH_ROUTE_MAX_HOPS) {
+                    int32_t q4 = (int32_t)(snr * 4.0f);
+                    if (q4 < -127) q4 = -127;
+                    if (q4 > 127) q4 = 127;
+                    route.snr_towards[route.snr_towards_count++] = q4;
+                }
+                txq_item_t reply;
+                memset(&reply, 0, sizeof reply);
+                reply.trace = reply.trace_reply = true;
+                reply.to = h.from;
+                reply.id = esp_random();
+                reply.trace_request_id = h.id;
+                reply.trace_reply_hops = h.hop_start > s_hop_limit ? h.hop_start : s_hop_limit;
+                reply.trace_payload_len = mesh_route_encode(&route,
+                    reply.trace_payload, sizeof reply.trace_payload);
+                if (reply.trace_payload_len > 0 ||
+                    (route.route_count == 0 && route.snr_towards_count == 0))
+                    txq_push(&reply);
+            } else if (h.to == s_node_num && msg.data.request_id != 0) {
+                lock();
+                if (s_trace.state == SVC_MESH_TRACE_WAITING &&
+                    s_trace.target == h.from &&
+                    s_trace.request_id == msg.data.request_id) {
+                    if (route.snr_back_count < MESH_ROUTE_MAX_HOPS) {
+                        int32_t q4 = (int32_t)(snr * 4.0f);
+                        if (q4 < -127) q4 = -127;
+                        if (q4 > 127) q4 = 127;
+                        route.snr_back[route.snr_back_count++] = q4;
+                    }
+                    s_trace.route = route;
+                    s_trace.return_hops = (int8_t)hops;
+                    s_trace.state = SVC_MESH_TRACE_RECEIVED;
+                    s_trace.revision++;
+                }
+                unlock();
+            }
+            break;
+        }
         case MESH_PORT_TEXT_MESSAGE: {
             /* Not NUL-terminated on the wire, and not necessarily printable
              * either -- it is bytes until proven otherwise. */
@@ -357,52 +609,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
             };
             mesh_msgs_add_rx(&conv, h.from, h.id, now_s, hops, text);
 
-            /* THE NOTIFICATION, WHICH THIS PATH WENT WITHOUT.
-             *
-             * The receive path was called complete without it: the app already
-             * read a notification reference and acted on it, and nothing ever
-             * posted one, so the Phase 6 gate line "a message raises a
-             * notification" was simply not met.
-             *
-             * POSTED OUTSIDE EVERY MESH LOCK, and that is not incidental.
-             * os_notify_post_ref() takes the LVGL lock itself, and the screen
-             * takes the LVGL lock and then reads from here -- so holding a mesh
-             * lock across this call is two tasks taking two locks in opposite
-             * orders, which is a hang rather than a slowdown.
-             *
-             * The reference is what the app already expects: 'd' for a direct
-             * message, anything else for a channel. */
-            char who[48], nm[48], ref[16];
-            const mesh_node_t *sender = mesh_nodedb_find(h.from);
-            if (sender != NULL) {
-                snprintf(who, sizeof who, "%s", mesh_nodedb_name(sender, nm, sizeof nm));
-            } else {
-                snprintf(who, sizeof who, "!%08x", (unsigned)h.from);
-            }
-
-            /* THE TITLE IS THE CONVERSATION, NOT THE SPEAKER -- on a channel.
-             *
-             * Notifications now collapse to one per conversation, and a channel
-             * where five people are talking would otherwise show the last one's
-             * name over everybody's words. The channel is what the entry is
-             * about; who said it belongs with what they said. A direct message
-             * has only one possible speaker, so there the two are the same and
-             * the sender stays the title. */
-            char title[48], body[MESH_TEXT_MAX + 56];
-            if (dm) {
-                snprintf(ref, sizeof ref, "d%08x", (unsigned)h.from);
-                snprintf(title, sizeof title, "%s", who);
-                snprintf(body, sizeof body, "%s", text);
-            } else {
-                const int ci = (int)conv.channel;
-                const char *cname = (ci >= 0 && ci < (int)s_channel_n)
-                                        ? mesh_channel_effective_name(&s_channels[ci])
-                                        : NULL;
-                snprintf(ref, sizeof ref, "c%d", ci);
-                snprintf(title, sizeof title, "%s", cname ? cname : "?");
-                snprintf(body, sizeof body, "%s: %s", who, text);
-            }
-            os_notify_post_ref("meshtastic", OS_NOTE_INFO, title, body, ref);
+            refresh_notes(true);
             ESP_LOGD(TAG, "   text from !%08x%s: \"%s\"",
                      (unsigned)h.from, dm ? " (direct)" : "", text);
             break;
@@ -430,6 +637,15 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
 
             const uint32_t rid = msg.data.request_id;
             if (rid == 0) break;
+
+            lock();
+            if (s_trace.state == SVC_MESH_TRACE_WAITING &&
+                s_trace.request_id == rid && err) {
+                s_trace.state = SVC_MESH_TRACE_FAILED;
+                s_trace.routing_error = err;
+                s_trace.revision++;
+            }
+            unlock();
 
             if (err == 0) {
                 if (mesh_msgs_ack(rid)) s_dirty = true;
@@ -464,6 +680,16 @@ static bool build_radio_cfg(void)
 {
     mesh_config_t cfg;
     if (!mesh_config_load(&cfg)) mesh_config_defaults(&cfg, 0);
+    /* The service may start before anyone opens Settings. A zero source node
+     * number makes every packet, including a trace request, unroutable. */
+    if (cfg.node_num == 0) {
+        uint8_t mac[6];
+        if (!board_mac(mac) || !mesh_config_adopt_identity(&cfg, mac) ||
+            !mesh_config_save(&cfg)) {
+            ESP_LOGW(TAG, "could not establish a persistent mesh identity");
+            return false;
+        }
+    }
 
     const mesh_preset_t *p = mesh_preset_by_name(cfg.preset);
     if (!p) {
@@ -471,11 +697,13 @@ static bool build_radio_cfg(void)
         return false;
     }
 
-    /* Through the shared resolver, so the frequency this tunes to is the one
-     * Settings draws. See mesh_preset_slot() for the gap it still carries. */
-    const uint8_t slot = mesh_preset_slot(p);
-
-    s_radio.freq_hz        = mesh_preset_freq_hz(p->bandwidth_hz, slot);
+    /* The same resolver Settings uses, including an explicit frequency from a
+     * replacement QR. Zero means the configuration cannot be tuned safely. */
+    s_radio.freq_hz        = mesh_config_frequency_hz(&cfg);
+    if (!s_radio.freq_hz) {
+        ESP_LOGW(TAG, "invalid frequency for preset '%s'", cfg.preset);
+        return false;
+    }
     s_radio.bandwidth_hz   = p->bandwidth_hz;
     s_radio.spread_factor  = p->spread_factor;
     s_radio.coding_rate    = p->coding_rate;
@@ -489,12 +717,13 @@ static bool build_radio_cfg(void)
      * channel name hashes as, so it has to reach every channel first. The
      * preset_name pointer is into the static preset table, so it survives. */
     mesh_config_reprepare(&cfg);
-    s_channel_n = 0;
+    s_channel_n = MESH_CHANNEL_SLOTS;
+    int enabled_channels = 0;
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
-        if (!cfg.channels[i].enabled) continue;
-        s_channels[s_channel_n++] = cfg.channels[i];
+        s_channels[i] = cfg.channels[i];
+        if (cfg.channels[i].enabled) enabled_channels++;
     }
-    ESP_LOGI(TAG, "%u channel(s) with keys", (unsigned)s_channel_n);
+    ESP_LOGI(TAG, "%d channel(s) with keys", enabled_channels);
 
     /* THE KEY PAIR, MADE ONCE AND KEPT.
      *
@@ -553,7 +782,7 @@ static bool build_radio_cfg(void)
     s_hop_limit = cfg.hop_limit;
     snprintf(s_long_name, sizeof s_long_name, "%s", cfg.long_name);
     snprintf(s_short_name, sizeof s_short_name, "%s", cfg.short_name);
-    mesh_router_init(&s_router, cfg.node_num, cfg.role);
+    mesh_router_init(&s_router, cfg.node_num);
 
     /* What we already knew, so a reboot does not empty the node list. */
     static bool loaded;
@@ -572,6 +801,13 @@ static void radio_down(void)
     if (!s_configured) return;
     s_configured = false;
     s_radio_name = "none";
+    lock();
+    if (s_trace.state == SVC_MESH_TRACE_QUEUED ||
+        s_trace.state == SVC_MESH_TRACE_WAITING) {
+        s_trace.state = SVC_MESH_TRACE_FAILED;
+        s_trace.revision++;
+    }
+    unlock();
     ESP_LOGI(TAG, "radio off");
 }
 
@@ -632,17 +868,35 @@ static bool radio_up(void)
 static const mesh_channel_t *conv_channel(const mesh_conv_t *conv)
 {
     if (s_channel_n == 0) return NULL;
-    if (conv->dm) return &s_channels[0];        /* the primary */
+    if (conv->dm) return s_channels[0].enabled ? &s_channels[0] : NULL;
     const int slot = conv->channel;
-    if (slot < 0 || (size_t)slot >= s_channel_n) return &s_channels[0];
-    return &s_channels[slot];
+    if (slot < 0 || (size_t)slot >= s_channel_n) return NULL;
+    return s_channels[slot].enabled ? &s_channels[slot] : NULL;
 }
 
 /* Put one queued item on the air. Runs on the mesh task, never on the UI. */
 static void tx_one(const txq_item_t *it)
 {
+    if (it->trace && !it->trace_reply) {
+        lock();
+        const bool current = s_trace.state == SVC_MESH_TRACE_QUEUED &&
+            s_trace.request_id == it->id && s_trace.target == it->to;
+        unlock();
+        if (!current) return;
+    }
     const mesh_channel_t *ch = conv_channel(&it->conv);
-    if (ch == NULL) return;
+    if (ch == NULL) {
+        if (!it->ack && !it->nodeinfo && !it->trace) mesh_msgs_nak(it->id);
+        if (it->trace && !it->trace_reply) {
+            lock();
+            if (s_trace.request_id == it->id) {
+                s_trace.state = SVC_MESH_TRACE_FAILED;
+                s_trace.revision++;
+            }
+            unlock();
+        }
+        return;
+    }
 
     mesh_header_t h;
     memset(&h, 0, sizeof h);
@@ -652,6 +906,10 @@ static void tx_one(const txq_item_t *it)
 
     h.hop_limit = s_hop_limit;
     h.hop_start = s_hop_limit;
+    if (it->trace_reply && it->trace_reply_hops <= MESH_HOP_MAX) {
+        h.hop_limit = it->trace_reply_hops;
+        h.hop_start = it->trace_reply_hops;
+    }
 
     /* RELAY_NODE: THE ONE BYTE OURS DID NOT SET.
      *
@@ -672,7 +930,17 @@ static void tx_one(const txq_item_t *it)
     mesh_data_t d;
     memset(&d, 0, sizeof d);
 
-    if (it->ack) {
+    if (it->trace) {
+        d.portnum = MESH_PORT_TRACEROUTE;
+        d.payload = it->trace_payload_len ? it->trace_payload : NULL;
+        d.payload_len = it->trace_payload_len;
+        d.want_response = !it->trace_reply;
+        d.request_id = it->trace_reply ? it->trace_request_id : 0;
+        h.to = it->to;
+        d.dest = h.to;   /* RouteDiscovery requires Data.dest as well as header.to */
+        d.source = s_node_num;
+        h.want_ack = true;
+    } else if (it->ack) {
         /* Routing with error_reason NONE. Proto3 does not serialise a zero, so
          * the Routing message is EMPTY and the whole content of the reply is
          * Data.request_id -- which is the id of their packet, not ours. */
@@ -733,7 +1001,7 @@ static void tx_one(const txq_item_t *it)
      * so encrypting it to a key the other end has not got yet would be a
      * chicken and egg with no way in. */
     uint8_t their_pub[32];
-    const bool pkc = s_has_key && !it->nodeinfo &&
+    const bool pkc = s_has_key && !it->nodeinfo && !it->trace &&
                      (it->ack ? it->ack_pkc : it->conv.dm) &&
                      mesh_nodedb_pkc(h.to, their_pub);
     if (pkc) {
@@ -767,7 +1035,16 @@ static void tx_one(const txq_item_t *it)
          * UNACKED is what the message list already draws for "we tried and it
          * did not land", and a person can send it again. An ack or a NodeInfo
          * has no record to mark: neither is a message anybody is waiting on. */
-        if (!it->ack && !it->nodeinfo) mesh_msgs_nak(it->id);
+        if (!it->ack && !it->nodeinfo && !it->trace) mesh_msgs_nak(it->id);
+        if (it->trace && !it->trace_reply) {
+            lock();
+            if (s_trace.state == SVC_MESH_TRACE_QUEUED &&
+                s_trace.request_id == it->id) {
+                s_trace.state = SVC_MESH_TRACE_FAILED;
+                s_trace.revision++;
+            }
+            unlock();
+        }
         ESP_LOGW(TAG, "tx: would not build");
         return;
     }
@@ -794,7 +1071,7 @@ static void tx_one(const txq_item_t *it)
 
     const bool ok = mesh_phy()->send(frame, n);
     ESP_LOGI(TAG, "tx %s id %08x to !%08x, %ub  %s",
-             it->ack ? "ack" : it->nodeinfo ? "nodeinfo" : "text",
+             it->ack ? "ack" : it->nodeinfo ? "nodeinfo" : it->trace ? "trace" : "text",
              (unsigned)it->id, (unsigned)h.to, (unsigned)n,
              ok ? "sent" : "REFUSED");
 
@@ -814,6 +1091,17 @@ static void tx_one(const txq_item_t *it)
      * a relaying neighbour looks like somebody else's and gets shown twice. */
     if (ok) mesh_router_sent(&s_router, &h);
 
+    if (it->trace && !it->trace_reply) {
+        lock();
+        if (s_trace.state == SVC_MESH_TRACE_QUEUED &&
+            s_trace.request_id == it->id && s_trace.target == it->to) {
+            s_trace.state = ok ? SVC_MESH_TRACE_WAITING : SVC_MESH_TRACE_FAILED;
+            s_trace_sent_us = ok ? esp_timer_get_time() : 0;
+            s_trace.revision++;
+        }
+        unlock();
+    }
+
     /* OUT OF "SENDING", BECAUSE NOTHING EVER TOOK IT OUT.
      *
      * A broadcast is not acknowledged by anybody -- that is what broadcast
@@ -828,7 +1116,8 @@ static void tx_one(const txq_item_t *it)
      * as unacknowledged until one arrives -- claiming otherwise here would make
      * the acknowledgement model decorative. Wiring the routing ack is the next
      * piece of work, not something to paper over. */
-    if (ok && !it->nodeinfo && !it->ack && h.to == MESH_NODE_BROADCAST) {
+    if (ok && !it->nodeinfo && !it->ack && !it->trace &&
+        h.to == MESH_NODE_BROADCAST) {
         mesh_msgs_ack(it->id);
         s_dirty = true;
     }
@@ -850,6 +1139,7 @@ svc_mesh_tx_t svc_mesh_send_text(const mesh_conv_t *conv, const char *text)
 {
     if (conv == NULL || text == NULL || text[0] == '\0') return SVC_MESH_TX_TOO_LONG;
     if (strlen(text) >= MESH_TEXT_MAX) return SVC_MESH_TX_TOO_LONG;
+    if (!conv_channel(conv)) return SVC_MESH_TX_NO_CHANNEL;
 
     /* THEY CANNOT READ US UNTIL THEY HAVE OUR KEY, and one broadcast at boot
      * is a thin way to deliver it -- a node that was transmitting at that
@@ -903,6 +1193,45 @@ svc_mesh_tx_t svc_mesh_announce(void)
     it.nodeinfo = true;
     it.id = esp_random();
     return txq_push(&it);
+}
+
+svc_mesh_tx_t svc_mesh_trace_start(uint32_t node)
+{
+    if (node == 0 || node == MESH_NODE_BROADCAST || node == s_node_num)
+        return SVC_MESH_TX_TOO_LONG;
+    mesh_conv_t primary = {.channel = 0};
+    if (!conv_channel(&primary)) return SVC_MESH_TX_NO_CHANNEL;
+    txq_item_t it;
+    memset(&it, 0, sizeof it);
+    it.trace = true;
+    it.to = node;
+    it.id = esp_random();
+    if (it.id == 0) it.id = 1;
+    if (!s_configured) return SVC_MESH_TX_NO_RADIO;
+    if (mesh_phy()->airtime_ms() >= 360000u) return SVC_MESH_TX_DUTY_SPENT;
+    lock();
+    if (s_txq_count >= TXQ_SLOTS) { unlock(); return SVC_MESH_TX_BUSY; }
+    const uint32_t rev = s_trace.revision + 1;
+    memset(&s_trace, 0, sizeof s_trace);
+    s_trace.state = SVC_MESH_TRACE_QUEUED;
+    s_trace.target = node;
+    s_trace.request_id = it.id;
+    s_trace.revision = rev;
+    s_trace.return_hops = -1;
+    s_trace_sent_us = 0;
+    s_txq[(s_txq_head + s_txq_count) % TXQ_SLOTS] = it;
+    s_txq_count++;
+    unlock();
+    return SVC_MESH_TX_OK;
+}
+
+void svc_mesh_trace_snapshot(svc_mesh_trace_t *out)
+{
+    if (!out) return;
+    lock();
+    trace_expire_locked();
+    *out = s_trace;
+    unlock();
 }
 
 svc_mesh_tx_t svc_mesh_request_nodeinfo(uint32_t node)
