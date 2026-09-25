@@ -382,6 +382,11 @@ static void bubble(lv_obj_t *root, const mesh_hist_t *m)
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(b, bubble_long_cb, LV_EVENT_LONG_PRESSED,
                         (void *)(uintptr_t)m->id);
+    /* Own bubbles are aligned to the right and have no sender row to tap.
+     * A short tap opens their reply/reaction sheet as well as a long press. */
+    if (mine)
+        lv_obj_add_event_cb(b, bubble_long_cb, LV_EVENT_SHORT_CLICKED,
+                            (void *)(uintptr_t)m->id);
     lv_obj_set_width(b, LV_PCT(78));
     lv_obj_set_height(b, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_color(b, lv_color_hex(mine ? 0x1f6feb : 0x161b22), LV_PART_MAIN);
@@ -1312,7 +1317,11 @@ static void node_detail_create(lv_obj_t *root)
     if (n->short_name[0]) kv(c, M(M_SHORTNAME), n->short_name);
     kv(c, "ID", id);
     if (n->hw_model[0])   kv(c, "Hardware", n->hw_model);
+    /* A User that omitted proto3's zero-valued role is CLIENT. A node learned
+     * only from a packet header has no User yet, so its role stays unknown. */
     if (n->has_role && role_name(n->role)) kv(c, M(M_ROLE), role_name(n->role));
+    else if (!n->has_role && (n->long_name[0] || n->short_name[0]))
+        kv(c, M(M_ROLE), "CLIENT");
 
     char hops[32];
     hops_text(hops, sizeof hops, n->hops);

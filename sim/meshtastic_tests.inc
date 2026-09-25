@@ -78,15 +78,12 @@ static void mesh_test_traceroute(void)
             mesh_msg_parse(sent, n, cfg.channels, MESH_CHANNEL_SLOTS,
                            scratch, sizeof scratch, &msg) &&
             msg.data.portnum == MESH_PORT_NODEINFO && h.to == stranger) {
-            mesh_user_t user;
             identity_request = h.want_ack && msg.data.want_response &&
-                               mesh_user_decode(msg.data.payload,
-                                                msg.data.payload_len, &user) &&
-                               user.role == 1 && user.long_name[0];
+                               msg.data.payload_len == 0;
             break;
         }
     }
-    step("whois sends our User with want_response", identity_request);
+    step("whois sends empty NodeInfo with want_response", identity_request);
 
     mesh_header_t who_hdr = {.from = stranger, .to = us, .id = 0xabbcc001,
                              .hop_start = 3, .hop_limit = 3};
@@ -139,6 +136,22 @@ static void mesh_test_traceroute(void)
          named && named->has_role && named->role == 0);
     step("own node stays out of NodeDB", mesh_nodedb_find(us) == NULL);
 
+    mesh_channel_t foreign_channel = cfg.channels[0];
+    snprintf(foreign_channel.name, sizeof foreign_channel.name, "%s", "Foreign");
+    step("foreign channel prepared", mesh_channel_prepare(&foreign_channel) &&
+         foreign_channel.hash != cfg.channels[0].hash);
+    mesh_header_t foreign_hdr = {.from = 0x44556677u, .to = MESH_NODE_BROADCAST,
+                                 .id = 0xabba0001, .hop_start = 3, .hop_limit = 3};
+    mesh_data_t foreign_data = {.portnum = MESH_PORT_TEXT_MESSAGE,
+                                .payload = (const uint8_t *)"foreign", .payload_len = 7};
+    uint8_t foreign_frame[MESH_MAX_LORA_LEN];
+    const size_t foreign_len = mesh_msg_build(&foreign_channel, &foreign_hdr,
+                                               &foreign_data, foreign_frame,
+                                               sizeof foreign_frame);
+    mesh_phy_fake_receive(foreign_frame, foreign_len, -81, 3.0f);
+    step("undecodable foreign-channel header is not a queryable node",
+         mesh_nodedb_find(foreign_hdr.from) == NULL);
+
     const uint32_t unknown_sender = 0x123abc45;
     mesh_header_t text_hdr = {.from = unknown_sender, .to = MESH_NODE_BROADCAST,
                               .id = 0x12340001, .hop_start = 3, .hop_limit = 3};
@@ -162,12 +175,8 @@ static void mesh_test_traceroute(void)
             mesh_msg_parse(sent, n, cfg.channels, MESH_CHANNEL_SLOTS,
                            scratch, sizeof scratch, &msg) &&
             msg.data.portnum == MESH_PORT_NODEINFO && h.to == unknown_sender)
-            if (msg.data.want_response && msg.data.payload_len > 0) {
-                mesh_user_t user;
-                automatic_whois = mesh_user_decode(msg.data.payload,
-                                                    msg.data.payload_len, &user) &&
-                                  user.role == 1 && user.long_name[0];
-            }
+            automatic_whois = msg.data.want_response &&
+                              msg.data.payload_len == 0;
     }
     step("unknown text sender triggers bounded whois", automatic_whois);
     const int sent_after_whois = mesh_phy_fake_sent_count();
@@ -209,8 +218,8 @@ static void mesh_test_traceroute(void)
     const uint32_t named_without_role = 0xaabbccdeu;
     mesh_nodedb_heard(named_without_role, (uint32_t)time(NULL), -78, 3.0f, 0);
     mesh_nodedb_set_user(named_without_role, "Nodo sin rol", "NSR", 0);
-    step("recent named node requests missing role",
-         svc_mesh_request_recent_nodeinfo(named_without_role));
+    step("named node does not request omitted default role",
+         !svc_mesh_request_recent_nodeinfo(named_without_role));
 
     os_radio_set(OS_RADIO_MESH, false);
     for (int i = 0; i < 400 && svc_mesh_running(); i++) settle(5);
@@ -522,11 +531,8 @@ static void mesh_test_traceroute(void)
             mesh_msg_parse(sent, n, cfg.channels, MESH_CHANNEL_SLOTS,
                            scratch, sizeof scratch, &msg) &&
             h.to == recent_node && msg.data.portnum == MESH_PORT_NODEINFO &&
-            msg.data.want_response && msg.data.payload_len > 0) {
-            mesh_user_t user;
-            detail_requested = mesh_user_decode(msg.data.payload,
-                                                 msg.data.payload_len, &user) &&
-                               user.role == 1;
+            msg.data.want_response && msg.data.payload_len == 0) {
+            detail_requested = true;
         }
     }
     step("opening recent nameless detail requests NodeInfo", detail_requested);
@@ -677,6 +683,17 @@ static int run_meshtastic_test(void)
     }
     os_ui_set_rotation_mode(0);
     settle(80);
+    const uint32_t own_id = 0xdead1234u;
+    mesh_msgs_add_tx(&ch, own_id, (uint32_t)time(NULL), "My own message");
+    settle(850);
+    lv_obj_t *own_label = find_by_text(lv_screen_active(), "My own message");
+    if (own_label)
+        lv_obj_send_event(lv_obj_get_parent(own_label), LV_EVENT_SHORT_CLICKED, NULL);
+    step("own bubble tap opens reply actions",
+         find_by_text(lv_layer_top(), "Reply") != NULL);
+    step("reply to own message opens quote",
+         click_text("Reply") &&
+         find_by_text(lv_screen_active(), "↪ My own message   ×") != NULL);
     os_app_home();
     mesh_msgs_clear();
     mesh_msgs_load((uint32_t)time(NULL));
