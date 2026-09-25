@@ -622,6 +622,7 @@ static void build_face(void)
     lv_obj_set_style_bg_opa(s_body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_body, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_body, 12, LV_PART_MAIN);
+    os_corner_list_end(s_body, 12);
     lv_obj_set_style_pad_row(s_body, 10, LV_PART_MAIN);
     lv_obj_set_scroll_dir(s_body, LV_DIR_VER);
     lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);

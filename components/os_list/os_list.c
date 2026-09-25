@@ -3,6 +3,7 @@
 #include <stdlib.h>
 
 #include "os_i18n.h"
+#include "os_metrics.h"
 
 #define DEFAULT_PAGE 60
 
@@ -71,6 +72,7 @@ lv_obj_t *os_list_create(lv_obj_t *parent)
     lv_obj_set_style_bg_opa(list, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(list, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(list, 0, LV_PART_MAIN);
+    os_corner_list_end(list, 0);
     lv_obj_set_style_pad_row(list, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(list, LV_DIR_VER);

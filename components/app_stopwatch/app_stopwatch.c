@@ -273,6 +273,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_bg_opa(s_list, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_list, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_list, 0, LV_PART_MAIN);
+    os_corner_list_end(s_list, 0);
     lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
 

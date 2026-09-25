@@ -2389,6 +2389,7 @@ static void on_create(lv_obj_t *root)
     s_settings_root = root;
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 16, LV_PART_MAIN);
+    os_corner_list_end(root, 16);
     lv_obj_set_style_pad_row(root, 12, LV_PART_MAIN);
     lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);

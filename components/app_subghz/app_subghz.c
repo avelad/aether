@@ -903,6 +903,7 @@ static void build_listen(lv_obj_t *left, lv_obj_t *right)
     lv_obj_set_style_bg_opa(s_list, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_list, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_list, 0, LV_PART_MAIN);
+    os_corner_list_end(s_list, 0);
     lv_obj_set_style_pad_row(s_list, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
@@ -1128,6 +1129,7 @@ static void build_saved(lv_obj_t *left, lv_obj_t *right)
     lv_obj_set_style_bg_opa(list, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(list, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(list, 0, LV_PART_MAIN);
+    os_corner_list_end(list, 0);
     lv_obj_set_style_pad_row(list, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
@@ -1506,6 +1508,7 @@ static void build_analyse(lv_obj_t *left, lv_obj_t *right)
     lv_obj_set_style_bg_opa(s_an_list, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_an_list, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_an_list, 0, LV_PART_MAIN);
+    os_corner_list_end(s_an_list, 0);
     lv_obj_set_style_pad_row(s_an_list, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_an_list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(s_an_list, LV_DIR_VER);

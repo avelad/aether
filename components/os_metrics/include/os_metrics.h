@@ -19,6 +19,7 @@
  */
 #pragma once
 
+#include <stdint.h>
 #include "lvgl.h"
 
 /* Nothing tappable may be smaller. 7.0 mm. `--audit-touch` fails on it. */
@@ -111,6 +112,31 @@
  * a device rather than adjusted until a screenshot looks right. */
 #define OS_CORNER_INSET  40
 #define OS_STATUSBAR_H   48   /* was 40: the text now clears the curve */
+
+/* A scrolling list needs room after its final row so that the row can be
+ * lifted above the rounded lower-left corner. Keep the rows at their original
+ * horizontal positions; only the scroll end changes, and only in landscape. */
+static inline void os_corner_list_end_apply(lv_obj_t *obj, int32_t portrait_pad)
+{
+    bool wide = lv_display_get_horizontal_resolution(NULL) >
+                lv_display_get_vertical_resolution(NULL);
+    int32_t want = wide ? OS_CORNER_INSET : portrait_pad;
+    if (lv_obj_get_style_pad_bottom(obj, LV_PART_MAIN) != want)
+        lv_obj_set_style_pad_bottom(obj, want, LV_PART_MAIN);
+}
+
+static inline void os_corner_list_end_resize(lv_event_t *e)
+{
+    os_corner_list_end_apply(lv_event_get_target(e),
+                             (int32_t)(intptr_t)lv_event_get_user_data(e));
+}
+
+static inline void os_corner_list_end(lv_obj_t *obj, int32_t portrait_pad)
+{
+    lv_obj_add_event_cb(obj, os_corner_list_end_resize, LV_EVENT_SIZE_CHANGED,
+                        (void *)(intptr_t)portrait_pad);
+    os_corner_list_end_apply(obj, portrait_pad);
+}
 
 /* REACH THE FLOOR WITHOUT CHANGING THE DRAWING — §2's other half.
  *

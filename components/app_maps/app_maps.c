@@ -355,6 +355,7 @@ static void wake_sync(bool want)
     else      os_power_wake_unlock();
 }
 static lv_obj_t  *s_stage;
+static lv_obj_t  *s_attrib;
 static lv_obj_t  *s_marker;
 static lv_obj_t  *s_air;      /* aircraft and their tracks, drawn over the tiles */
 static lv_obj_t  *s_mesh;     /* mesh nodes, the same projection one layer up   */
@@ -1709,6 +1710,9 @@ static void map_layout(lv_event_t *e)
     if (e) s_reveal_pending = true;
     if (!s_stage || !s_plus) return;
     bool wide = lv_obj_get_width(s_stage) > lv_obj_get_height(s_stage);
+    if (s_attrib)
+        lv_obj_align(s_attrib, LV_ALIGN_BOTTOM_LEFT,
+                     wide ? OS_CORNER_INSET + 6 : 6, -4);
     if (wide) {
         lv_obj_t *buttons[] = {s_locate, s_layer_btn, s_minus, s_plus, s_prefetch};
         for (int i = 0; i < 5; i++) if (buttons[i])
@@ -1947,8 +1951,11 @@ static void on_create(lv_obj_t *root)
 
     /* ODbL: credit contributors whenever OSM-derived tiles are on screen. */
     lv_obj_t *attrib = lv_label_create(s_stage);
+    s_attrib = attrib;
     lv_label_set_text(attrib, T(M_ATTRIB));
-    lv_obj_align(attrib, LV_ALIGN_BOTTOM_LEFT, 6, -4);
+    lv_obj_align(attrib, LV_ALIGN_BOTTOM_LEFT,
+                 lv_obj_get_width(s_stage) > lv_obj_get_height(s_stage)
+                     ? OS_CORNER_INSET + 6 : 6, -4);
     lv_obj_set_style_text_color(attrib, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
     lv_obj_set_style_bg_color(attrib, lv_color_hex(0x0b0e12), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(attrib, LV_OPA_70, LV_PART_MAIN);
@@ -1978,7 +1985,7 @@ static void on_destroy(void)
     cache_clear();
     memset(s_dsc, 0, sizeof(s_dsc));
     memset(s_pool, 0, sizeof(s_pool));
-    s_stage = s_marker = s_hint = s_zlabel = s_air = NULL;
+    s_stage = s_marker = s_hint = s_zlabel = s_air = s_attrib = NULL;
     s_mesh = s_layers = NULL;
     s_plus = s_minus = s_layer_btn = s_gps_scrim = s_gpssheet = s_gpschip = NULL;
     s_choice = NULL;

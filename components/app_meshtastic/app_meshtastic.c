@@ -765,6 +765,7 @@ static void thread_create(lv_obj_t *root)
     lv_obj_set_style_bg_opa(feed, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(feed, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(feed, 0, LV_PART_MAIN);
+    os_corner_list_end(feed, 0);
     lv_obj_set_style_pad_row(feed, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(feed, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(feed, LV_DIR_VER);
