@@ -186,8 +186,7 @@ static void unlock(void);
 static bool request_nodeinfo_throttled(uint32_t node, bool global_limit)
 {
     const mesh_node_t *known = mesh_nodedb_find(node);
-    if (!known || ((known->long_name[0] || known->short_name[0]) &&
-                   (global_limit || known->has_role))) return false;
+    if (!known || known->long_name[0] || known->short_name[0]) return false;
     const int64_t now = esp_timer_get_time();
     const int64_t cooldown_us = global_limit ? 600000000LL : 60000000LL;
     lock();
@@ -578,15 +577,13 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
              (unsigned)(len - MESH_HEADER_LEN), rssi, (double)snr,
              verdict <= MESH_RX_ACCEPT ? VERDICT[verdict] : "?",
              decoded ? "DECRYPTED" : "sealed");
-    /* THE NODE LIST LEARNS FROM EVERY PACKET, INCLUDING DUPLICATES.
-     *
-     * A repeat arriving through a nearer relay is better link information than
-     * the original -- one of these was heard at -107 dBm and again at -27 -- so
-     * the link fields take it. What must NOT be taken twice is the content, and
-     * that is gated on the router's verdict below. */
+    /* Link measurements from duplicates still matter, but only after decoding.
+     * A header from another channel identifies a transmitter, not a peer we
+     * can query; putting it in NodeDB offers a NodeInfo request that the
+     * transmitter cannot hear on our channel. */
     const uint32_t now_s = (uint32_t)time(NULL);
     const int hops = mesh_header_hops_away(&h);
-    if (h.from != s_node_num)
+    if (decoded && h.from != s_node_num)
         mesh_nodedb_heard(h.from, now_s, (int16_t)rssi, snr, hops);
 
     /* THE ACKNOWLEDGEMENT WE OWE THEM.
@@ -1193,22 +1190,24 @@ static void tx_one(const txq_item_t *it)
         h.to = it->to;
         h.want_ack = false;         /* acknowledging an acknowledgement never ends */
     } else if (it->nodeinfo) {
-        /* Our User message. Meshtastic's own field order, and the id is the
-         * "!hex" string rather than the number -- that is what goes on the
-         * wire and what every other node stores. */
+        /* A directed identity query is an EMPTY NODEINFO_APP with
+         * want_response, as sent by official clients. A reply or announcement
+         * carries our User, including the public key they need for a DM. */
         d.portnum = MESH_PORT_NODEINFO;
-        mesh_pb_writer_t w;
-        mesh_pb_writer_init(&w, payload, sizeof payload);
-        char id[16];
-        snprintf(id, sizeof id, "!%08x", (unsigned)s_node_num);
-        mesh_pb_put_bytes(&w, 1, (const uint8_t *)id, strlen(id));
-        mesh_pb_put_bytes(&w, 2, (const uint8_t *)s_long_name, strlen(s_long_name));
-        mesh_pb_put_bytes(&w, 3, (const uint8_t *)s_short_name, strlen(s_short_name));
-        mesh_pb_put_varint(&w, 7, 1); /* fixed CLIENT_MUTE role */
-        if (s_has_key) mesh_pb_put_bytes(&w, 8, s_pkc_pub, sizeof s_pkc_pub);
-        if (!mesh_pb_writer_ok(&w)) { tx_failed(it); return; }
-        d.payload = payload;
-        d.payload_len = w.len;
+        if (!it->nodeinfo_request) {
+            mesh_pb_writer_t w;
+            mesh_pb_writer_init(&w, payload, sizeof payload);
+            char id[16];
+            snprintf(id, sizeof id, "!%08x", (unsigned)s_node_num);
+            mesh_pb_put_bytes(&w, 1, (const uint8_t *)id, strlen(id));
+            mesh_pb_put_bytes(&w, 2, (const uint8_t *)s_long_name, strlen(s_long_name));
+            mesh_pb_put_bytes(&w, 3, (const uint8_t *)s_short_name, strlen(s_short_name));
+            mesh_pb_put_varint(&w, 7, 1); /* fixed CLIENT_MUTE role */
+            if (s_has_key) mesh_pb_put_bytes(&w, 8, s_pkc_pub, sizeof s_pkc_pub);
+            if (!mesh_pb_writer_ok(&w)) { tx_failed(it); return; }
+            d.payload = payload;
+            d.payload_len = w.len;
+        }
         d.want_response = it->want_response;
         d.request_id = it->nodeinfo_reply_id;
         h.to = it->to ? it->to : MESH_NODE_BROADCAST;

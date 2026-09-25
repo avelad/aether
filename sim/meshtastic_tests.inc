@@ -660,6 +660,23 @@ static int run_meshtastic_test(void)
          os_view_depth() == 2);
     step("opening app keeps unsaved live message", mesh_msgs_count() == 3 &&
          find_by_text(lv_screen_active(), "Not on card yet") != NULL);
+    mesh_msgs_add_rx_ref(&ch, 0x22222222, 8, (uint32_t)time(NULL), 0,
+                         "❤️", 4, true);
+    settle(850);
+    for (int wide = 0; wide < 2; wide++) {
+        os_ui_set_rotation_mode(wide ? 90 : 0);
+        settle(80);
+        lv_obj_t *message = find_by_text(lv_screen_active(), "Not on card yet");
+        lv_obj_t *reaction = find_by_text(lv_screen_active(), "❤️ 1");
+        lv_area_t message_box = {0}, reaction_box = {0};
+        if (message) lv_obj_get_coords(message, &message_box);
+        if (reaction) lv_obj_get_coords(reaction, &reaction_box);
+        step(wide ? "landscape reaction stays below text" :
+                    "portrait reaction stays below text",
+             message && reaction && reaction_box.y1 > message_box.y2);
+    }
+    os_ui_set_rotation_mode(0);
+    settle(80);
     os_app_home();
     mesh_msgs_clear();
     mesh_msgs_load((uint32_t)time(NULL));

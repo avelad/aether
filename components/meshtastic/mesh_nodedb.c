@@ -202,8 +202,10 @@ bool mesh_nodedb_set_user(uint32_t num, const char *long_name,
     mesh_node_t *n = ensure(num);
     if (n == NULL) return false;
     char before_long[MESH_LONG_NAME_MAX], before_short[MESH_SHORT_NAME_MAX];
+    char before_hw[sizeof n->hw_model];
     memcpy(before_long, n->long_name, sizeof before_long);
     memcpy(before_short, n->short_name, sizeof before_short);
+    memcpy(before_hw, n->hw_model, sizeof before_hw);
 
     /* An empty name does not overwrite one we already have. Some firmwares send
      * a NodeInfo with only the short name filled in, and taking that literally
@@ -218,7 +220,8 @@ bool mesh_nodedb_set_user(uint32_t num, const char *long_name,
         snprintf(n->hw_model, sizeof n->hw_model, "%lu", (unsigned long)hw_model);
     }
     if (memcmp(before_long, n->long_name, sizeof before_long) != 0 ||
-        memcmp(before_short, n->short_name, sizeof before_short) != 0)
+        memcmp(before_short, n->short_name, sizeof before_short) != 0 ||
+        memcmp(before_hw, n->hw_model, sizeof before_hw) != 0)
         s_revision++;
     return true;
 }
@@ -327,6 +330,7 @@ bool mesh_nodedb_set_pkc(uint32_t num, const uint8_t pub[32])
     }
     memcpy(e->pkc_public, pub, 32);
     e->has_pkc = true;
+    s_revision++;
     return true;
 }
 

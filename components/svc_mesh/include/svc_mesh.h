@@ -103,8 +103,8 @@ svc_mesh_tx_t svc_mesh_announce(void);
 
 /* Ask one node who it is.
  *
- * Send our User in a directed NODEINFO_APP with want_response set, as stock
- * firmware does. Broadcast requests are refused to avoid a reply storm. */
+ * Send an empty directed NODEINFO_APP with want_response set, as official
+ * clients do. Broadcast requests are refused to avoid a reply storm. */
 svc_mesh_tx_t svc_mesh_request_nodeinfo(uint32_t node);
 
 /* When a node detail lacks a name or role, request identity only for a node

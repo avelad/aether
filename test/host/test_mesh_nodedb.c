@@ -44,6 +44,12 @@ static void test_hearing(void)
     CHECK(mesh_nodedb_set_position(0x1111u, 394788900, -64487400, false, 0),
           "position update accepted");
     CHECK(mesh_nodedb_revision() != link_rev, "position must wake the open detail");
+    const uint32_t user_rev = mesh_nodedb_revision();
+    CHECK(mesh_nodedb_set_user(0x1111u, "Nodo", "ND", 0), "User update accepted");
+    CHECK(mesh_nodedb_revision() != user_rev, "new name wakes the open detail");
+    const uint32_t hw_rev = mesh_nodedb_revision();
+    CHECK(mesh_nodedb_set_user(0x1111u, "", "", 42), "hardware update accepted");
+    CHECK(mesh_nodedb_revision() != hw_rev, "hardware-only update wakes the open detail");
 
     /* Neither of these is a node, and either would sit at the top forever. */
     CHECK(mesh_nodedb_heard(0, 1000, -90, 1.0f, 1) == NULL, "node 0 is not a node");
@@ -352,9 +358,13 @@ static void test_pkc_keys(void)
     CHECK(!mesh_nodedb_set_pkc(0xAABBCCDD, zero), "an all-zero key is refused");
     CHECK(!mesh_nodedb_has_pkc(0xAABBCCDD), "and did not take");
 
+    const uint32_t key_rev = mesh_nodedb_revision();
     CHECK(mesh_nodedb_set_pkc(0xAABBCCDD, k1), "a real key is stored");
     CHECK(mesh_nodedb_has_pkc(0xAABBCCDD), "and reported");
+    CHECK(mesh_nodedb_revision() != key_rev, "new key wakes the node detail");
+    const uint32_t same_key_rev = mesh_nodedb_revision();
     CHECK(mesh_nodedb_set_pkc(0xAABBCCDD, k1), "the same key again is fine — NodeInfo repeats");
+    CHECK(mesh_nodedb_revision() == same_key_rev, "repeated key does not redraw the detail");
 
     /* The one that matters. */
     CHECK(!mesh_nodedb_set_pkc(0xAABBCCDD, k2), "a DIFFERENT key for the same node is refused");

@@ -388,6 +388,10 @@ static void bubble(lv_obj_t *root, const mesh_hist_t *m)
     lv_obj_set_style_border_width(b, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(b, 9, LV_PART_MAIN);
+    /* The quote, text and reactions are separate rows. Without a layout the
+     * labels all start at the same origin and the emoji covers the message. */
+    lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(b, 6, LV_PART_MAIN);
     lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
     if (m->reply_id) {
         const mesh_hist_t *original = mesh_msgs_find(&s_open, m->reply_id);
@@ -436,11 +440,26 @@ static void bubble(lv_obj_t *root, const mesh_hist_t *m)
             }
             if (j < 4) counts[j]++;
         }
-        for (int j = 0; j < used; j++) {
-            char chip[40];
-            snprintf(chip, sizeof chip, "%.19s %u", glyphs[j], counts[j]);
-            lv_obj_t *c = line(b, chip, 0xb8d8ff);
-            lv_obj_set_width(c, LV_SIZE_CONTENT);
+        if (used) {
+            lv_obj_t *chips = lv_obj_create(b);
+            lv_obj_remove_style_all(chips);
+            lv_obj_set_size(chips, LV_PCT(100), LV_SIZE_CONTENT);
+            lv_obj_set_flex_flow(chips, LV_FLEX_FLOW_ROW_WRAP);
+            lv_obj_set_style_pad_column(chips, 6, LV_PART_MAIN);
+            lv_obj_set_style_pad_row(chips, 4, LV_PART_MAIN);
+            lv_obj_remove_flag(chips, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+            for (int j = 0; j < used; j++) {
+                char chip[40];
+                snprintf(chip, sizeof chip, "%.19s %u", glyphs[j], counts[j]);
+                lv_obj_t *c = lv_label_create(chips);
+                lv_label_set_text(c, chip);
+                lv_obj_set_style_text_color(c, lv_color_hex(0xb8d8ff), LV_PART_MAIN);
+                lv_obj_set_style_bg_color(c, lv_color_hex(0x2b3f59), LV_PART_MAIN);
+                lv_obj_set_style_bg_opa(c, LV_OPA_COVER, LV_PART_MAIN);
+                lv_obj_set_style_radius(c, 7, LV_PART_MAIN);
+                lv_obj_set_style_pad_hor(c, 7, LV_PART_MAIN);
+                lv_obj_set_style_pad_ver(c, 3, LV_PART_MAIN);
+            }
         }
     }
 
