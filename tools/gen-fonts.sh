@@ -176,6 +176,9 @@ KEYS_BIG_RANGE="0x25,0x28,0x29,0x2B-0x2F,0x30-0x39,0x3D,0x41,0x43,0xD7,0xF7,0x22
 # the Home screen's warning banner, which is what started this.
 ROBOTO="$ROOT/components/assets/fonts/Roboto.ttf"
 TEXT_RANGE="0x20-0x7F,0xA0-0xFF,0x152,0x153,0x2010-0x2015,0x2018,0x2019,0x201C,0x201D,0x2020-0x2022,0x2026,0x2030,0x2032,0x2033,0x2039,0x203A,0x2070-0x209C,0x00B1,0x2212,0x221A,0x221E,0x2248,0x2260,0x2264,0x2265,0x00A4,0x20A0-0x20BF,0x0300-0x030F"
+# Roboto lacks the reply arrow used by Meshtastic's quoted messages. Keep that
+# one text glyph in the shared Aether face using LVGL's bundled DejaVu Sans.
+TEXT_EXTRA_RANGE="0x21AA"
 
 # 48 px: the big readouts — a compass heading, degrees off level, a clock.
 #
@@ -290,10 +293,11 @@ fi
 gen_ui_font() {
     local size="$1" name="$2"
     local out="$ROOT/components/assets/${name}.c"
-    echo "Generating $(basename "$out") at ${size} px (Roboto + FontAwesome symbols)…"
+    echo "Generating $(basename "$out") at ${size} px (Roboto + reply arrow + FontAwesome symbols)…"
     npx --yes "lv_font_conv@$LVFC_VERSION" \
         --font "$ROBOTO" --size "$size" --bpp 4 --format lvgl \
         --range "$TEXT_RANGE" \
+        --font "$DEJAVU" --range "$TEXT_EXTRA_RANGE" \
         --font "$FONTAWESOME" --range "$SYMBOL_RANGE" \
         --no-compress --no-kerning --lv-font-name "$name" \
         -o "$out"

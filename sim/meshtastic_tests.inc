@@ -694,6 +694,19 @@ static int run_meshtastic_test(void)
     step("reply to own message opens quote",
          click_text("Reply") &&
          find_by_text(lv_screen_active(), "↪ My own message   ×") != NULL);
+    lv_obj_t *reply_label = find_by_text(lv_screen_active(), "↪ My own message   ×");
+    lv_font_glyph_dsc_t reply_arrow;
+    const lv_font_t *ui_fonts[] = {
+        &aether_font_16, &aether_font_20, &aether_font_26, &aether_font_32
+    };
+    bool reply_arrow_available = true;
+    for (unsigned i = 0; i < sizeof ui_fonts / sizeof ui_fonts[0]; i++)
+        reply_arrow_available &= lv_font_get_glyph_dsc(ui_fonts[i],
+                                                        &reply_arrow, 0x21AA, 0);
+    step("reply quote uses Aether font with a visible arrow at every size",
+         reply_label &&
+         lv_obj_get_style_text_font(reply_label, LV_PART_MAIN) == &aether_font_26 &&
+         reply_arrow_available);
     os_app_home();
     mesh_msgs_clear();
     mesh_msgs_load((uint32_t)time(NULL));
