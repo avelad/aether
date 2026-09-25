@@ -20,11 +20,13 @@ typedef struct os_app {
     uint32_t    color;                 /* icon-tile accent 0xRRGGBB (0 = default) */
     bool        needs_sd;              /* unavailable while no microSD is mounted */
     bool        needs_gps;             /* unavailable while GPS is switched off  */
+    bool        needs_internet;        /* requires an IP connection via Ethernet or Wi-Fi */
 
     /* --- AND THE SOFT KIND, WHICH IS A DIFFERENT PROMISE ------------------
      *
-     * `needs_*` is a door: the tile is dimmed, the app refuses to open, and if
-     * the thing goes off while somebody is inside they are sent Home. That is
+     * `needs_*` is a door: the tile is dimmed (keyboard apps are hidden), the
+     * app refuses to open, and if the thing goes off while somebody is inside
+     * they are sent Home. That is
      * the right answer when the app is genuinely useless without it -- Files
      * with no card has nothing to list.
      *

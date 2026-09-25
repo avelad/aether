@@ -96,6 +96,7 @@ list(FILTER SVC_SRC EXCLUDE REGEX "svc_net/svc_net\\.c$")
 # things the host has none of. net_stub.c supplies net_hosted_install() instead,
 # filling the same seam with a clock -- see the note at the bottom of it.
 list(FILTER SVC_SRC EXCLUDE REGEX "svc_net/net_hosted\\.c$")
+list(FILTER SVC_SRC EXCLUDE REGEX "svc_netscan/svc_netscan\\.c$")
 # svc_vendor is four megabytes over TLS through esp_http_client, which the host
 # has no version of. vendor_stub.c stands in with the same sequence of states,
 # for the same reason coproc_stub.c does -- see the note at the top of it.
@@ -107,7 +108,7 @@ list(FILTER SVC_SRC EXCLUDE REGEX "svc_vendor/svc_vendor\\.c$")
 list(FILTER MISC_SRC EXCLUDE REGEX "meshtastic/mesh_phy_board\\.c$")
 
 add_executable(aether_sim
-    main_sim.c os_ui_sim.c board_sim.c net_stub.c os_store_sim.c http_sim.c
+    main_sim.c os_ui_sim.c board_sim.c net_stub.c netscan_stub.c os_store_sim.c http_sim.c
     shims/idf_shim.c shims/nvs_shim.c shims/sdpath.c wifi_stub.c
     coproc_stub.c vendor_stub.c
     ${LVGL_SRC_ALL} ${APP_SRC} ${OS_SRC} ${SVC_SRC} ${MISC_SRC}

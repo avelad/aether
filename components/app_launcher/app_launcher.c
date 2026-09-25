@@ -18,8 +18,16 @@
 #include "os_i18n.h"
 #include "os_time.h"
 #include "svc_gnss.h"
+#include "svc_net.h"
 
 #define HOME_BG_DEFAULT 0x0e1116
+
+static bool net_connected(void)
+{
+    net_status_t st;
+    svc_net_get(&st);
+    return st.connected;
+}
 
 static lv_obj_t   *s_root;   /* live while the launcher is on screen */
 static bool s_reset_anchor;
@@ -315,6 +323,7 @@ static void drag_end(void)
         const os_app_t *a = id ? os_app_find(id) : NULL;
         bool gated = a && ((a->needs_sd && !board_sd_mounted()) ||
             (a->needs_gps && !svc_gnss_enabled()) ||
+            (a->needs_internet && !net_connected()) ||
             (a->needs_radio && !os_radio_any(a->needs_radio)));
         lv_obj_set_style_opa(s_drag_cell, gated ? LV_OPA_40 : LV_OPA_COVER, LV_PART_MAIN);
         s_drag_cell = NULL;
@@ -482,6 +491,14 @@ static const char *const WHY_GPS[OS_LANG_COUNT] = {
     [OS_LANG_IT] = "Il ricevitore GNSS è disattivato. Attivalo nel centro di controllo o in Impostazioni > GNSS.",
     [OS_LANG_PT] = "O recetor GNSS está desligado. Ligue-o no centro de controlo ou em Definições > GNSS.",
 };
+static const char *const WHY_INTERNET[OS_LANG_COUNT] = {
+    [OS_LANG_EN] = "Needs a network connection. Connect Ethernet or join Wi-Fi in Settings > Network.",
+    [OS_LANG_ES] = "Necesita conexión de red. Conecta Ethernet o únete a una red Wi-Fi en Ajustes > Red.",
+    [OS_LANG_FR] = "Nécessite une connexion réseau. Branchez Ethernet ou rejoignez un réseau Wi-Fi dans Réglages > Réseau.",
+    [OS_LANG_DE] = "Benötigt eine Netzwerkverbindung. Schließen Sie Ethernet an oder verbinden Sie WLAN unter Einstellungen > Netzwerk.",
+    [OS_LANG_IT] = "Richiede una connessione di rete. Collega Ethernet o connettiti al Wi-Fi in Impostazioni > Rete.",
+    [OS_LANG_PT] = "Precisa de uma ligação de rede. Ligue Ethernet ou entre numa rede Wi-Fi em Definições > Rede.",
+};
 static const char *const WHY_AIR[OS_LANG_COUNT] = {
     [OS_LANG_EN] = "Airplane mode is on, so every transmitter is off. Turn it off in the control centre, or switch just the radio you need back on — the mode stays set.",
     [OS_LANG_ES] = "El modo avión está activado, así que todos los transmisores están apagados. Desactívalo en el centro de control, o vuelve a encender solo la radio que necesites: el modo sigue puesto.",
@@ -534,6 +551,7 @@ static void why_show(const os_app_t *a)
     const char *const *tbl =
           a->needs_sd  && !board_sd_mounted()          ? WHY_SD
         : a->needs_gps && !svc_gnss_enabled()          ? WHY_GPS
+        : a->needs_internet && !net_connected()         ? WHY_INTERNET
         : os_airplane()                                ? WHY_AIR
         : a->needs_radio == (OS_RADIO_RID | OS_RADIO_WIFI) ? WHY_WIFI_OR_RID
         : a->needs_radio == (OS_RADIO_RID | OS_RADIO_BT)   ? WHY_BT_OR_RID
@@ -727,6 +745,7 @@ static void build_home(lv_obj_t *root)
         lv_obj_remove_flag(cell, LV_OBJ_FLAG_SCROLLABLE);
         bool gated = (a->needs_sd && !board_sd_mounted()) ||
                      (a->needs_gps && !svc_gnss_enabled()) ||
+                     (a->needs_internet && !net_connected()) ||
                      (a->needs_radio && !os_radio_any(a->needs_radio));
         if (gated) {
             lv_obj_set_style_opa(cell, LV_OPA_40, LV_PART_MAIN);

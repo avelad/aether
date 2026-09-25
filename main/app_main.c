@@ -63,6 +63,7 @@
 #include "app_espectro.h"
 #endif
 #include "app_wifi.h"
+#include "app_net.h"
 #include "app_settings.h"
 
 static const char *TAG = "aether";
@@ -118,6 +119,7 @@ static void start_shell(void)
     app_remoteid_register();
     app_ble_register();
     app_wifi_register();
+    app_net_register();
 #ifndef CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR
     app_nfc_register();   /* hides itself unless the keyboard accessory is on */
     app_subghz_register();   /* likewise: the CC1101 rides the same accessory */

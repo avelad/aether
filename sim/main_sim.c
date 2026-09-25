@@ -41,6 +41,7 @@
 #include "app_subghz.h"
 #include "app_espectro.h"
 #include "app_wifi.h"
+#include "app_net.h"
 #include "app_settings.h"
 #include "os_codeinfo.h"
 #include "app_stopwatch.h"
@@ -732,6 +733,7 @@ static void start_shell(void)
     app_remoteid_register();
     app_ble_register();
     app_wifi_register();
+    app_net_register();
     app_nfc_register();
     app_subghz_register();
     app_espectro_register();

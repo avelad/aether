@@ -246,6 +246,20 @@ the same table the Bluetooth scanner uses.
 Works off **either** the Remote ID sniffer or a Wi-Fi station scan — both list
 networks, so either will do.
 
+## Network
+
+Tools for the active Ethernet or Wi-Fi connection. **Explore LAN** sends ARP
+requests only to the current IPv4 segment (at most one /24) and lists detected
+devices with MAC, known manufacturer, gateway and ICMP response time. **Services**
+looks for common mDNS announcements. **Ping** graphs round-trip times;
+**Route** lists ICMP hops; **Ports** checks eight common TCP ports. Ping, Route
+and Ports accept an IPv4 address or domain, including `.local` names via mDNS.
+
+The launcher requires an IP connection. A timeout means only that a device or
+hop did not answer; it does not prove the device is absent or a port is closed.
+The simulator shows labelled example data and does not scan the host computer's
+network.
+
 ## Sub-GHz
 
 The 300–928 MHz radio on the keyboard accessory, so **the app is not on Home

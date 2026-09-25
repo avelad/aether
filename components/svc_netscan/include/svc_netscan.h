@@ -1,0 +1,67 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define NETSCAN_HOST_MAX 128
+#define NETSCAN_SERVICE_MAX 32
+#define NETSCAN_PING_MAX 32
+#define NETSCAN_HOP_MAX 20
+
+typedef enum { NETSCAN_IDLE, NETSCAN_SCAN, NETSCAN_MDNS, NETSCAN_PING,
+               NETSCAN_ROUTE, NETSCAN_PORTS } netscan_job_t;
+typedef enum { NETSCAN_PORT_UNKNOWN, NETSCAN_PORT_OPEN, NETSCAN_PORT_CLOSED,
+               NETSCAN_PORT_TIMEOUT } netscan_port_state_t;
+typedef enum { NETSCAN_ERROR_NONE, NETSCAN_ERROR_ADDRESS, NETSCAN_ERROR_MDNS,
+               NETSCAN_ERROR_ICMP, NETSCAN_ERROR_INTERFACE,
+               NETSCAN_ERROR_RESOLVE } netscan_error_t;
+
+typedef struct {
+    char ip[16];
+    char name[64];
+    uint8_t mac[6];
+    bool has_mac;
+    char vendor[48];
+    uint32_t seen_ms;
+    int16_t rtt_ms;
+    bool has_rtt;
+    bool is_self, is_gateway;
+    uint8_t evidence; /* 1 ARP, 2 ICMP, 4 TCP, 8 mDNS */
+} netscan_host_t;
+
+typedef struct {
+    char instance[64];
+    char host[64];
+    char type[24];
+    char ip[16];
+    uint16_t port;
+} netscan_service_t;
+
+typedef struct {
+    uint16_t port;
+    netscan_port_state_t state;
+} netscan_port_t;
+
+typedef struct {
+    netscan_job_t job;
+    bool busy;
+    bool synthetic; /* simulator only; never claim host probes were sent */
+    netscan_error_t error;
+    char network[32];
+    char target[96];
+    char resolved[16];
+    unsigned progress, total;
+    unsigned host_count, service_count, ping_count, hop_count, port_count;
+    unsigned sent, received;
+    netscan_host_t hosts[NETSCAN_HOST_MAX];
+    netscan_service_t services[NETSCAN_SERVICE_MAX];
+    int16_t ping_ms[NETSCAN_PING_MAX]; /* -1 means timeout */
+    struct { char ip[16]; int16_t rtt_ms; } hops[NETSCAN_HOP_MAX];
+    netscan_port_t ports[8];
+} netscan_snapshot_t;
+
+/* Operations run on a worker, never in the LVGL task. One operation at a time. */
+bool svc_netscan_start(netscan_job_t job, const char *target);
+void svc_netscan_cancel(void);
+void svc_netscan_snapshot(netscan_snapshot_t *out);

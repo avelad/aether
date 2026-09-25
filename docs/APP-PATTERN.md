@@ -41,7 +41,20 @@ An app says what it cannot work without, and the OS enforces it in one place.
 |---|---|---|
 | `.needs_sd`  | no microSD is mounted | (insert a card) |
 | `.needs_gps` | the GNSS receiver is switched off | control centre, or Settings › GNSS |
+| `.needs_internet` | neither Ethernet nor Wi-Fi has an IP connection | Settings › Network |
 | `.needs_radio` | **none** of the radios in the mask is on | control centre, or Settings › Background services |
+| `.needs_keyboard` | the keyboard accessory is absent | attach the accessory |
+
+`needs_internet` uses `svc_net_get().connected`: it means an IP link is up, not
+that a public server is reachable. This also allows LAN-only networks. The
+launcher dims the tile and explains how to connect; `os_core` refuses to open
+it and returns Home if the connection disappears.
+
+`needs_keyboard` is the one different hard gate: its tile is **hidden**, not
+dimmed, when the accessory is absent. The accessory carries hardware such as
+NFC and Sub-GHz, so showing an unusable tile to someone without it adds clutter.
+The tile returns in its saved position when the accessory is attached, and an
+open app is sent Home if it is removed.
 
 Use them only when the app is genuinely useless without that thing — the Compass
 reads a magnetometer and works with no GPS at all, so it sets none of them.
@@ -52,11 +65,11 @@ reads a magnetometer and works with no GPS at all, so it sets none of them.
 
 | | `.needs_*` | `.wants_*` |
 |---|---|---|
-| Home tile | dimmed to 40 % | normal |
+| Home tile | dimmed to 40 % (`needs_keyboard` is hidden) | normal |
 | Opening it | refused | opens |
 | Turning the thing off while inside | sent Home | nothing happens |
-| Where the person is told | a five-second toast on Home | inside the app, in its own words |
-| Who explains it | `WHY_*` in `app_launcher.c` | the app itself |
+| Where the person is told | a five-second toast on Home (`needs_keyboard` has no tile to tap) | inside the app, in its own words |
+| Who explains it | `WHY_*` in `app_launcher.c` (`needs_keyboard` is hidden) | the app itself |
 
 **Maps is why the second one exists.** It carried `.needs_gps = true` and so
 refused to open with the receiver switched off — a map that draws tiles from the
@@ -82,7 +95,7 @@ An app may switch the thing on **only** from that affordance, because a person
 has just tapped a button that says so in words. Nothing else in an app may touch
 a radio or a receiver.
 
-`wants_*` costs nothing in `os_core`: the three gate sites all key off
+`wants_*` costs nothing in `os_core`: the hard gate sites all key off
 `needs_*`, so a soft permission is simply absent from them. That is the point.
 Never set both for the same resource.
 
@@ -133,7 +146,7 @@ not listen for aircraft.
 radio it accepts. An app must never start or stop the service itself; a map has
 no business switching a radio on.
 
-If you add a fifth **hard** gate, it belongs in the same three places the
+If you add another **hard** gate, it belongs in the same three places the
 existing ones are: `os_app_open()`, the launcher's `gated` expression, and
 `gates_tick()` in `os_core.c`. A **soft** one belongs in none of them — it is a
 field on `os_app_t` that only the app itself reads.

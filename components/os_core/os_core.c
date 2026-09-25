@@ -240,6 +240,11 @@ void os_app_open(const char *id)
     /* Apps stay shut while the resource they depend on is unavailable. */
     if (next->needs_sd && !board_sd_mounted()) return;
     if (next->needs_gps && !svc_gnss_enabled()) return;
+    if (next->needs_internet) {
+        net_status_t net;
+        svc_net_get(&net);
+        if (!net.connected) return;
+    }
     if (next->needs_radio && !os_radio_any(next->needs_radio)) return;
     if (next->needs_keyboard && !board_keyboard_present()) return;
 
@@ -422,7 +427,7 @@ static void gates_tick(void)
     bool on_home = (s_current != NULL && strcmp(s_current->id, "launcher") == 0);
     /* No card-detect line, so poll. When the card comes or goes, rebuild Home
      * so the SD-gated apps and the banner follow. */
-    static int sd_was = -1, gps_was = -1;
+    static int sd_was = -1, gps_was = -1, net_was = -1;
     static int32_t radio_was = -1;
     /* THE ACCESSORY, ONCE A SECOND. board_keyboard_probe() brings one up the
      * moment it turns up and costs a GPIO read once it has; the rotation hold
@@ -447,6 +452,15 @@ static void gates_tick(void)
 
     int sd_now = board_sd_poll() ? 1 : 0;
     int gps_now = svc_gnss_enabled() ? 1 : 0;
+    net_status_t net;
+    svc_net_get(&net);
+    const int net_now = net.connected ? 1 : 0;
+
+    if (net_was != -1 && net_now != net_was) {
+        if (!net_now && s_current != NULL && s_current->needs_internet) os_app_home();
+        else if (on_home) os_app_reload();
+    }
+    net_was = net_now;
 
     /* All four radios at once. Watching only Remote ID was enough while it was
      * the only one; now switching Wi-Fi on turns Remote ID off underneath, and

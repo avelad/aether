@@ -96,3 +96,17 @@ entries:
 archive: libapp_calculator.a
 entries:
     * (aether_cold_bss)
+
+# Network diagnostics keep two ~25 KB snapshots: one updated by the worker,
+# one read by LVGL. Neither is used by an ISR or DMA. Leaving them in internal
+# SRAM consumes nearly the whole margin needed by the 64 KB DMA reservation
+# before the UI even opens.
+[mapping:aether_netscan_extram]
+archive: libsvc_netscan.a
+entries:
+    * (aether_cold_bss)
+
+[mapping:aether_net_app_extram]
+archive: libapp_net.a
+entries:
+    * (aether_cold_bss)

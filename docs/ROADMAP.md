@@ -1412,23 +1412,25 @@ it for "connect".
   > the decoded per-kind payload `app_ble`'s detail screens need, and then
   > everything that needs hardware.
 
-- **A "Red" app — who is on this network. Analysed, viable, not committed.**
+- **A "Red" app — who is on this network. Implemented, awaiting hardware verification.**
   A host list for the LAN: address, name, MAC, vendor, round-trip time, and how
   the host answered. Plus ping and traceroute against anything, local or not.
 
   **What made it look worth doing.** The pieces are mostly already here.
-  `vendor_db_oui()` names a maker from a MAC and is host-tested. `esp_ping`
-  ships with ESP-IDF 5.5.4, takes a configurable TTL — which is a traceroute —
-  and reports the reply's TTL and round-trip time. `etharp_get_entry()` walks
-  lwIP's ARP cache, so the MAC of anything on the segment is readable without
-  sending a packet for it. Verified in 5.5.4, not assumed.
+  `vendor_db_oui()` names a maker from a MAC and is host-tested. `etharp_get_entry()`
+  walks lwIP's small ARP cache. The app runs a bounded ARP sweep, mDNS queries,
+  ICMP ping with RTT history, a TCP check of eight ports and a route trace.
+  Ping and route accept IPv4, DNS names and `.local` names. `esp_ping` does not
+  expose Time Exceeded replies as hops despite allowing a configurable TTL, so
+  traceroute matches the quoted probe in raw ICMP replies instead.
 
   **What the fields are actually worth**, since the obvious list does not
   survive contact:
   - *Hostname* is the second most valuable field after the address, because
     `192.168.1.35` says nothing. It comes from mDNS (which is what names Macs,
     printers and everything domestic), reverse DNS (works when the router
-    resolves its own DHCP leases) or NetBIOS. **mDNS is not a dependency today.**
+    resolves its own DHCP leases) or NetBIOS. **mDNS is now a dependency**;
+    reverse DNS and NetBIOS remain outstanding.
   - *MAC and vendor* are only true for the local segment — anything routed
     returns the router's MAC — and a phone with a randomised MAC has no vendor.
     Both need saying on screen or the field lies.
@@ -1452,19 +1454,21 @@ it for "connect".
   middle is decoration. Traceroute IS real topology — a path is genuinely linear
   and draws itself as a list of hops — so that is where the idea belongs.
 
-  **Two things to settle before building.** An active sweep is different in kind
+  **The active-scan boundary.** An active sweep is different in kind
   from what this OS does today: the Wi-Fi and BLE scanners are passive, and a
   host sweep sends packets to machines that did not ask, which trips an IDS on
   any corporate network. Default to the network we are actually on, derived from
-  address and mask with no free-range field, and say so the first time. And it
-  is Ethernet-only until Phase 5 gives the co-processor Wi-Fi station mode, so
-  the honest promise is "plug in and look", not "walk into a café and scan".
+  address and mask with no free-range field. The app states that Explore sends
+  ARP requests. The Wi-Fi station backend now exists and the launcher gates
+  the app on an active IPv4 connection through either transport.
 
   IPv6 is out: NDP discovery is a different mechanism and half-doing it is worse
-  than saying no. Shape would follow the house pattern — `net_scan` pure C and
-  host-tested, `svc_netscan` owning the sweep so it survives leaving the app,
-  `app_net` for the screens. Roughly a Contacts-sized tranche; traceroute is the
-  part with the edges.
+  than saying no. `svc_netscan` owns network work off the LVGL task and
+  `app_net` presents its snapshots. The simulator builds the screens without
+  probing the host's LAN. The LAN list now shows per-host RTT, gateway/self
+  labels and a known MAC manufacturer. The V2 image builds with 21% of its app
+  partition free. **Still open:** hardware checks for both interfaces, name
+  coverage beyond advertised mDNS and persistent first/last-seen timestamps.
 
 - Meshtastic v2 is **no longer backlog** — it is phase 6v2 in the table above, because the DM
   privacy gap is a correctness problem rather than a feature somebody might want.
