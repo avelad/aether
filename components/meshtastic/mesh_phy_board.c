@@ -1,5 +1,5 @@
 /*
- * mesh_phy_sx1262 — the real radio, behind the seam mesh_phy.h defines.
+ * mesh_phy_board — the real radio, behind the seam mesh_phy.h defines.
  *
  * Everything chip-specific is one layer down in board_lora_*; this file is the
  * policy that sits on top of it: the duty-cycle budget, the receive task, and
@@ -8,7 +8,7 @@
  * WHY A TASK LIVES HERE. mesh_phy_t has no poll: it hands packets up through a
  * callback, so somebody has to be waiting on the radio. Putting that task in
  * the implementation rather than in the service keeps the interface honest --
- * the LR1121 will want its own arrangement, and a fake one needs no task at all.
+ * a fake PHY needs no task at all.
  */
 #include "mesh_phy.h"
 
@@ -175,8 +175,8 @@ static void rx_task(void *arg)
 static bool phy_configure(const mesh_radio_cfg_t *cfg)
 {
     if (!cfg) return false;
-    if (board_lora_start() != BOARD_LORA_SX1262) {
-        ESP_LOGW(TAG, "no SX1262 fitted");
+    if (board_lora_start() == BOARD_LORA_NONE) {
+        ESP_LOGW(TAG, "no LoRa radio available");
         return false;
     }
 
@@ -190,7 +190,10 @@ static bool phy_configure(const mesh_radio_cfg_t *cfg)
         .sync_word    = cfg->sync_word,
         .boosted_rx   = cfg->boosted_rx_gain,
     };
-    if (!board_lora_configure(&b)) return false;
+    if (!board_lora_configure(&b)) {
+        ESP_LOGW(TAG, "LoRa configuration failed for fitted radio");
+        return false;
+    }
 
     s_cfg = *cfg;
     portENTER_CRITICAL(&s_util_lock);

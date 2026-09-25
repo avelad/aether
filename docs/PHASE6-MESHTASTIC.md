@@ -62,8 +62,7 @@ Two implementations, never both linked:
 | | When | Notes |
 |---|---|---|
 | ~~`mesh_phy_radiolib.cpp`~~ | never | **Dropped.** RadioLib is no longer in the project — see the note above |
-| `mesh_phy_sx1262.c` | M2 | over the driver's `InitSx1262()` and Semtech's `sx126x_*` calls. No Arduino |
-| `mesh_phy_lr1121.c` | later | the AIR's chip, same interface |
+| `mesh_phy_board.c` | M2 | uses the board LoRa API; chip-specific driver calls stay in `board.cpp` |
 | `mesh_phy_fake.c` | tests | reads and writes packets from files; the whole stack is host-testable with it |
 
 RadioLib already arrives through `llgok/arduino_cpp_bus_driver`, which v2.1.0
@@ -655,7 +654,7 @@ at all.
 |---|---|---|
 | **M0** | ✅ **Done.** Colour emoji set, `lv_imgfont` binding, picker on the keyboard's `USER_2` page | A note shows ❤️ as one glyph, 👍🏽 as 👍, and an emoji we do not carry as a box |
 | **M1** | 🟢 **code complete, gate open.** The `mesh_phy` seam, the header, PSK expansion, channel hash, the nonce, the cipher, the `Data` codec, whole-frame build/parse and receive deduplication — all host-tested. The NodeDB moves to M4, where the node list it feeds is built. **The gate still needs captured packets** (see below) | **Host**: decrypt and decode known-good captured packets; round-trip a text message through the encode path |
-| **M2** | 🟢 **done on hardware.** `mesh_phy_sx1262` drives the radio with duty-cycle accounting; channel and PKC direct messages were exchanged with a stock T-Deck Plus in both directions | **Hardware**: exchange text with a stock Meshtastic node on SFNarrow ✅ |
+| **M2** | 🟢 **done on hardware.** `mesh_phy_board` drives the radio with duty-cycle accounting; channel and PKC direct messages were exchanged with a stock T-Deck Plus in both directions | **Hardware**: exchange text with a stock Meshtastic node on SFNarrow ✅ |
 | **M3** | 🟡 **code complete, field gate open.** Config, QR, channel browser and precision/movement rules are built. Position broadcasting now uses a recent GNSS fix and transmits a privacy-truncated POSITION_APP packet. No manual channel editor: a channel is joined from a QR | Config and QR checks ✅; confirm position packet and precision on a stock receiver |
 | **M4** | 🟡 **code complete, field gate open.** Conversations, node list, acknowledgements and routing errors, favourites and prune are built. Direct messages now retry twice at 30-second intervals and become UNACKED after a final 30-second wait | Confirm retries, ACK cancellation and final UNACKED against a silent stock peer |
 | **M5** | 🟢 **done.** Maps draws the node layer from the same NodeDB the app uses — green dots, amber for a favourite, nodes with no position skipped rather than put on null island. A layers button opens a sheet with Aircraft and Mesh nodes, and the note that a layer only controls what is drawn. Tapping a node puts it on the map's card (name, `!number`, battery, hops, RSSI) with a button into the app's node detail, and the card closes by tapping the map off it or by its X | A layer switched off stops being drawn and changes nothing about the radio ✅ — verified by counting the drawn dots with the switch on and off |

@@ -6,7 +6,7 @@
  * the beginning and never written, so "M1 is host-tested" was true of the
  * pieces and not of the path through them.
  *
- * Host tests and the simulator link this instead of mesh_phy_sx1262.
+ * Host tests and the simulator link this instead of mesh_phy_board.
  */
 #pragma once
 

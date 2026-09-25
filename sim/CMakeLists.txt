@@ -104,7 +104,7 @@ list(FILTER SVC_SRC EXCLUDE REGEX "svc_vendor/svc_vendor\\.c$")
 # The radio is the board's; the simulator links the fake instead. Both define
 # mesh_phy(), so leaving this out is a duplicate-symbol link error rather than a
 # silent wrong choice -- which is the way round it should fail.
-list(FILTER MISC_SRC EXCLUDE REGEX "meshtastic/mesh_phy_sx1262\\.c$")
+list(FILTER MISC_SRC EXCLUDE REGEX "meshtastic/mesh_phy_board\\.c$")
 
 add_executable(aether_sim
     main_sim.c os_ui_sim.c board_sim.c net_stub.c os_store_sim.c http_sim.c

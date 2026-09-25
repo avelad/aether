@@ -2,23 +2,16 @@
  * The radio seam.
  *
  * Everything above this line is plain C that knows nothing about SPI or the
- * chip. That is the whole point: the base board has an SX1262 and the AIR an
- * LR1121, they take different commands, and neither should reach the router,
- * the channel table or the app.
+ * chip. Different boards use different radios, and none of their commands
+ * should reach the router, the channel table or the app.
  *
- * Three implementations, never more than one linked:
+ * Two implementations, never more than one linked:
  *
  *   mesh_phy_fake.c      host and simulator. Packets come from and go to a
  *                        callback, so the entire stack above is testable with
  *                        no radio in existence.
- *   mesh_phy_sx1262.c    the device (M2). Over the driver's InitSx1262() and
- *                        Semtech's own sx126x_* calls. No Arduino anywhere:
- *                        the RadioLib route this seam was originally designed
- *                        to quarantine disappeared when the driver pin moved
- *                        to main -- see docs/PHASE6-MESHTASTIC.md 1.
- *   mesh_phy_lr1121.c    the AIR's chip, later, behind the same interface.
- *
- * Swapping the second for the third is one file and no caller changes.
+ *   mesh_phy_board.c     the device. Uses board_lora_*; board owns the
+ *                        chip-specific driver and supported radio types.
  */
 #pragma once
 
