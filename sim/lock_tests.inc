@@ -23,6 +23,18 @@ static int lock_test_dots(lv_obj_t *o)
     return n;
 }
 
+static lv_obj_t *lock_test_unread_dot(lv_obj_t *o)
+{
+    if (lv_obj_get_width(o) == 8 && lv_obj_get_height(o) == 8 &&
+        (lv_color_to_u32(lv_obj_get_style_bg_color(o, LV_PART_MAIN)) & 0xffffff) == 0xe5484d)
+        return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        lv_obj_t *dot = lock_test_unread_dot(lv_obj_get_child(o, i));
+        if (dot) return dot;
+    }
+    return NULL;
+}
+
 static bool lock_test_touch(const char *digits)
 {
     for (const char *p = digits; *p; p++) {
@@ -198,16 +210,22 @@ static int run_lock_test(void)
             const char *ref = os_notify_take_ref("lock-test-b");
             step("preview unlocks first and activates its stable reference",
                  !os_lock_is_locked() && ref && !strcmp(ref, "b"));
+            step("opening a lock-screen preview clears its unread indicator",
+                 os_notify_unread() == 1);
             lock_test_clear();
+            step("clearing the remaining notification removes the unread indicator",
+                 os_notify_unread() == 0);
             os_notify_post_ref("lock-test-a", OS_NOTE_INFO, "Old", "Old body", "replace");
             os_notify_at(0, &note);
             uint32_t old_id = note.id;
             count = os_notify_count();
             revision = os_notify_revision();
             os_notify_post_ref("lock-test-a", OS_NOTE_INFO, "New", "New body", "replace");
-            step("same-count replacement invalidates the old identity",
+            /* Updating a card by reference changes its preview in place. Its
+             * identity remains valid until that card is actually removed. */
+            step("same-reference update preserves the card identity",
                  os_notify_count() == count && os_notify_revision() != revision &&
-                 !os_notify_activate_id(old_id));
+                 os_notify_at(0, &note) && note.id == old_id);
             lock_test_clear();
             os_lock_lock();
             settle(30);
@@ -227,8 +245,38 @@ static int run_lock_test(void)
         }
     }
     os_lock_unlock();
-    lv_tick_set_cb(s_lock_test_clock_cb);
     lock_test_clear();
+    os_notify_open_shade();
+    os_notify_close_shade();
+    int notes_before = os_notify_count();
+    os_notify_post_ref("lock-test-a", OS_NOTE_INFO, "Banner tap", "Open me", "banner");
+    lock_test_refresh();
+    lv_obj_t *unread_dot = lock_test_unread_dot(lv_screen_active());
+    step("status indicator appears for an unread notification",
+         unread_dot && !lv_obj_has_flag(unread_dot, LV_OBJ_FLAG_HIDDEN));
+    lv_obj_t *banner_title = find_by_text(lv_layer_top(), "Banner tap");
+    if (banner_title) {
+        lv_obj_t *banner = lv_obj_get_parent(lv_obj_get_parent(banner_title));
+        lv_obj_send_event(banner, LV_EVENT_CLICKED, NULL);
+        settle(12);
+    }
+    lock_test_refresh();
+    lock_test_refresh();
+    step("opening a banner removes its last unread notification",
+         banner_title && os_notify_count() == notes_before && os_notify_unread() == 0);
+    step("status indicator disappears after opening the last notification",
+         unread_dot && lv_obj_has_flag(unread_dot, LV_OBJ_FLAG_HIDDEN));
+    lock_test_clear();
+    os_notify_post_ref("lock-test-a", OS_NOTE_INFO, "Read card", "", "read");
+    os_notify_open_shade();
+    os_notify_close_shade();
+    os_notify_post_ref("lock-test-b", OS_NOTE_INFO, "Unread card", "", "unread");
+    os_notify_drop_ref("lock-test-a", "read");
+    step("removing a read card preserves a newer unread indicator",
+         os_notify_unread() == 1);
+    os_notify_drop_ref("lock-test-b", "unread");
+    step("removing the last unread card clears the indicator", os_notify_unread() == 0);
+    lv_tick_set_cb(s_lock_test_clock_cb);
     os_notify_post_ref("lock-test-a", OS_NOTE_INFO, "Same title", "First", "one");
     os_note_view_t v;
     os_notify_at(0, &v);
@@ -252,6 +300,8 @@ static int run_lock_test(void)
     }
     step("ring overflow never activates an evicted identity",
          os_notify_count() == 16 && !os_notify_activate_id(newest_id));
+    step("ring overflow never leaves more unread than stored",
+         os_notify_unread() <= os_notify_count());
     os_notify_drop_ref("lock-test-a", "ring-4");
     step("oldest deletion after wrap preserves the newest entry",
          os_notify_at(0, &v) && !strcmp(v.ref, "ring-19") && os_notify_count() == 15);

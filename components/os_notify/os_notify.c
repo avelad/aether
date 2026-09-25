@@ -20,6 +20,7 @@ typedef struct {
     char            body[OS_NOTE_BODY_LEN];
     char            ref[OS_NOTE_REF_LEN];   /* opaque to us; see the header */
     os_note_level_t level;
+    bool            unread;
 } note_t;
 
 /* The reference of the notification whose app is being opened right now.
@@ -81,6 +82,8 @@ uint32_t os_notify_revision(void) { return s_revision; }
 
 static void remove_index(int index)
 {
+    const int removed = (s_head - 1 - index + OS_NOTE_MAX) % OS_NOTE_MAX;
+    if (s_notes[removed].unread) s_unread--;
     /* Fill the deleted slot with NEWER entries, then move the write cursor
      * back. Moving older entries forward and also decrementing s_head loses
      * the newest survivor and keeps the deleted oldest entry inside the ring. */
@@ -627,6 +630,10 @@ void os_notify_open_shade(void)
 {
     if (s_locked || s_shade != NULL) return;
     s_unread = 0;
+    for (int i = 0; i < s_count; i++) {
+        int idx = (s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX;
+        s_notes[idx].unread = false;
+    }
 
     s_shade = lv_obj_create(lv_layer_top());
     lv_obj_set_size(s_shade, LV_PCT(100), LV_PCT(100));
@@ -727,10 +734,6 @@ void os_notify_drop_ref(const char *app_id, const char *ref)
     if (!app_id || !ref || ref[0] == '\0') return;
     os_ui_lock();
     const int gone = drop_note_ref(app_id, ref);
-    if (gone > 0) {
-        s_unread -= gone;
-        if (s_unread < 0) s_unread = 0;
-    }
     os_ui_unlock();
     /* If the shade is open while this happens, it is showing entries that no
      * longer exist. reflow reopens it from the current list. */
@@ -786,6 +789,7 @@ static void post_ref(const char *app_id, os_note_level_t level,
     }
 
     note_t *slot = &s_notes[s_head];
+    if (s_count == OS_NOTE_MAX && slot->unread) s_unread--;
     /* Zero is reserved. Wrap also avoids the identities still in the ring. */
     bool collision;
     do {
@@ -798,6 +802,7 @@ static void post_ref(const char *app_id, os_note_level_t level,
     } while (collision);
     slot->id = s_next_id;
     slot->level = level;
+    slot->unread = true;
     strlcpy(slot->app_id, app_id ? app_id : "", sizeof(slot->app_id));
     strlcpy(slot->title, title ? title : "", sizeof(slot->title));
     strlcpy(slot->body, body ? body : "", sizeof(slot->body));
