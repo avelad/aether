@@ -14,20 +14,26 @@
 #include <unistd.h>
 
 #include "esp_netif.h"
+#include "esp_attr.h"
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lwip/etharp.h"
+#include "lwip/dns.h"
 #include "lwip/inet_chksum.h"
 #include "lwip/netif.h"
 #include "mdns.h"
 #include "svc_net.h"
 #include "vendor_db.h"
 
-static netscan_snapshot_t s_data;
+static EXT_RAM_BSS_ATTR netscan_snapshot_t s_results[NETSCAN_PORTS + 1];
 static SemaphoreHandle_t s_lock;
-static volatile bool s_cancel;
+static SemaphoreHandle_t s_mdns_lock;
+static SemaphoreHandle_t s_dns_lock;
+static volatile bool s_cancel[NETSCAN_PORTS + 1];
 static bool s_mdns_ready;
 static esp_netif_t *s_mdns_netif;
 
@@ -35,36 +41,36 @@ static void lock(void) { xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(s_lock); }
 static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 
-static void set_error(netscan_error_t error)
+static void set_error(netscan_snapshot_t *d, netscan_error_t error)
 {
     lock();
-    s_data.error = error;
+    d->error = error;
     unlock();
 }
 
-static bool same_network(const net_status_t *started)
+static bool same_network(const net_status_t *started, netscan_job_t job)
 {
     net_status_t now;
     svc_net_get(&now);
-    return !s_cancel && now.connected && now.backend == started->backend &&
+    return !s_cancel[job] && now.connected && now.backend == started->backend &&
            strcmp(now.ip, started->ip) == 0;
 }
 
-static void add_host(uint32_t addr, const uint8_t *mac, uint8_t evidence)
+static void add_host(netscan_snapshot_t *d, uint32_t addr, const uint8_t *mac, uint8_t evidence)
 {
     struct in_addr in = {.s_addr = addr};
     char ip[16];
     inet_ntop(AF_INET, &in, ip, sizeof ip);
     lock();
     unsigned i = 0;
-    while (i < s_data.host_count && strcmp(s_data.hosts[i].ip, ip) != 0) ++i;
-    if (i == s_data.host_count) {
+    while (i < d->host_count && strcmp(d->hosts[i].ip, ip) != 0) ++i;
+    if (i == d->host_count) {
         if (i == NETSCAN_HOST_MAX) { unlock(); return; }
-        memset(&s_data.hosts[i], 0, sizeof s_data.hosts[i]);
-        snprintf(s_data.hosts[i].ip, sizeof s_data.hosts[i].ip, "%s", ip);
-        ++s_data.host_count;
+        memset(&d->hosts[i], 0, sizeof d->hosts[i]);
+        snprintf(d->hosts[i].ip, sizeof d->hosts[i].ip, "%s", ip);
+        ++d->host_count;
     }
-    netscan_host_t *h = &s_data.hosts[i];
+    netscan_host_t *h = &d->hosts[i];
     h->evidence |= evidence;
     h->seen_ms = now_ms();
     if (mac) {
@@ -103,12 +109,44 @@ static esp_err_t arp_in_tcpip(void *arg)
     return ESP_OK;
 }
 
-static void scan_lan(const net_status_t *net, unsigned ifindex)
+/* The hosted Wi-Fi route is arbitrated once a second. A newly connected Wi-Fi
+ * link can already report an IP while the stale Ethernet netif is still the
+ * default, so select by the address actually reported by svc_net. */
+typedef struct {
+    uint32_t address;
+    esp_netif_t *found;
+} netif_match_t;
+
+static esp_err_t find_active_netif(void *arg)
+{
+    netif_match_t *match = arg;
+    for (esp_netif_t *iface = esp_netif_next_unsafe(NULL); iface;
+         iface = esp_netif_next_unsafe(iface)) {
+        esp_netif_ip_info_t info;
+        if (esp_netif_get_ip_info(iface, &info) == ESP_OK &&
+            info.ip.addr == match->address) {
+            match->found = iface;
+            break;
+        }
+    }
+    return ESP_OK;
+}
+
+static esp_netif_t *active_netif(const net_status_t *net)
+{
+    struct in_addr wanted;
+    if (inet_pton(AF_INET, net->ip, &wanted) != 1) return NULL;
+    netif_match_t match = {.address = wanted.s_addr};
+    if (esp_netif_tcpip_exec(find_active_netif, &match) != ESP_OK) return NULL;
+    return match.found;
+}
+
+static void scan_lan(netscan_snapshot_t *d, const net_status_t *net, unsigned ifindex)
 {
     struct in_addr self, mask;
     if (inet_pton(AF_INET, net->ip, &self) != 1 ||
         inet_pton(AF_INET, net->netmask, &mask) != 1) {
-        set_error(NETSCAN_ERROR_ADDRESS); return;
+        set_error(d, NETSCAN_ERROR_ADDRESS); return;
     }
     const uint32_t ip = ntohl(self.s_addr), m = ntohl(mask.s_addr);
     const uint32_t base = ip & m, broadcast = base | ~m;
@@ -123,18 +161,18 @@ static void scan_lan(const net_status_t *net, unsigned ifindex)
         if (last >= broadcast) last = broadcast - 1;
     }
     lock();
-    snprintf(s_data.network, sizeof s_data.network, "%u.%u.%u.%u%s",
+    snprintf(d->network, sizeof d->network, "%u.%u.%u.%u%s",
              (unsigned)(first >> 24), (unsigned)((first >> 16) & 255),
              (unsigned)((first >> 8) & 255), (unsigned)(first & 255),
              (broadcast - base > 256) ? " (partial /24)" : "");
-    s_data.total = last - first + 1;
+    d->total = last - first + 1;
     unlock();
-    add_host(self.s_addr, NULL, 0);
+    add_host(d, self.s_addr, NULL, 0);
     lock();
-    for (unsigned i = 0; i < s_data.host_count; ++i)
-        if (strcmp(s_data.hosts[i].ip, net->ip) == 0) s_data.hosts[i].is_self = true;
+    for (unsigned i = 0; i < d->host_count; ++i)
+        if (strcmp(d->hosts[i].ip, net->ip) == 0) d->hosts[i].is_self = true;
     unlock();
-    for (uint32_t addr = first; addr <= last && same_network(net); ++addr) {
+    for (uint32_t addr = first; addr <= last && same_network(net, NETSCAN_SCAN); ++addr) {
         if (addr == ip) continue;
         arp_ctx_t c = {.ifindex = (uint8_t)ifindex,
                        .target.addr = htonl(addr), .request = true};
@@ -142,64 +180,73 @@ static void scan_lan(const net_status_t *net, unsigned ifindex)
             vTaskDelay(pdMS_TO_TICKS(65));
             c.request = false;
             if (esp_netif_tcpip_exec(arp_in_tcpip, &c) == ESP_OK && c.found)
-                add_host(c.target.addr, c.mac, 1);
+                add_host(d, c.target.addr, c.mac, 1);
         }
-        lock(); s_data.progress = addr - first + 1; unlock();
+        lock(); d->progress = addr - first + 1; unlock();
     }
     lock();
-    for (unsigned i = 0; i < s_data.host_count; ++i)
-        if (net->gw[0] && strcmp(s_data.hosts[i].ip, net->gw) == 0)
-            s_data.hosts[i].is_gateway = true;
+    for (unsigned i = 0; i < d->host_count; ++i)
+        if (net->gw[0] && strcmp(d->hosts[i].ip, net->gw) == 0)
+            d->hosts[i].is_gateway = true;
     unlock();
 }
 
 static bool mdns_ready(void)
 {
-    if (!s_mdns_ready) s_mdns_ready = (mdns_init() == ESP_OK);
+    xSemaphoreTake(s_mdns_lock, portMAX_DELAY);
+    if (!s_mdns_ready) {
+        esp_err_t err = mdns_init();
+        s_mdns_ready = (err == ESP_OK || err == ESP_ERR_INVALID_STATE);
+    }
     if (s_mdns_ready) {
         /* The hosted Wi-Fi interface is a custom Ethernet-shaped netif, not
          * IDF's built-in WIFI_STA_DEF. Register whichever route is active. */
-        esp_netif_t *iface = esp_netif_get_default_netif();
+        net_status_t net;
+        svc_net_get(&net);
+        esp_netif_t *iface = active_netif(&net);
         if (iface && iface != s_mdns_netif) {
-            mdns_register_netif(iface);
-            s_mdns_netif = iface;
+            if (mdns_register_netif(iface) == ESP_OK) s_mdns_netif = iface;
         }
     }
-    return s_mdns_ready;
+    bool ready = s_mdns_ready;
+    xSemaphoreGive(s_mdns_lock);
+    return ready;
 }
 
-static void browse_services(const net_status_t *net)
+static void browse_services(netscan_snapshot_t *d, const net_status_t *net)
 {
-    if (!mdns_ready()) { set_error(NETSCAN_ERROR_MDNS); return; }
+    if (!mdns_ready()) { set_error(d, NETSCAN_ERROR_MDNS); return; }
+    esp_netif_t *active = active_netif(net);
+    netscan_snapshot_t *lan = &s_results[NETSCAN_SCAN];
     static const struct { const char *type, *proto; } types[] = {
         {"_http", "_tcp"}, {"_https", "_tcp"}, {"_ssh", "_tcp"},
         {"_ipp", "_tcp"}, {"_printer", "_tcp"}, {"_smb", "_tcp"},
         {"_airplay", "_tcp"}, {"_workstation", "_tcp"},
     };
-    lock(); s_data.total = sizeof types / sizeof types[0]; unlock();
-    for (unsigned i = 0; i < sizeof types / sizeof types[0] && same_network(net); ++i) {
+    lock(); d->total = sizeof types / sizeof types[0]; unlock();
+    for (unsigned i = 0; i < sizeof types / sizeof types[0] && same_network(net, NETSCAN_MDNS); ++i) {
         mdns_result_t *results = NULL;
         if (mdns_query_ptr(types[i].type, types[i].proto, 1200, 12, &results) == ESP_OK) {
             for (mdns_result_t *r = results; r; r = r->next) {
-                if (r->esp_netif && r->esp_netif != esp_netif_get_default_netif()) continue;
+                if (r->esp_netif && r->esp_netif != active) continue;
                 if (r->addr && r->addr->addr.type == IPADDR_TYPE_V4 && r->hostname) {
                     uint32_t addr = r->addr->addr.u_addr.ip4.addr;
-                    add_host(addr, NULL, 8);
+                    add_host(lan, addr, NULL, 8);
                     struct in_addr in = {.s_addr = addr};
                     char found_ip[16];
                     inet_ntop(AF_INET, &in, found_ip, sizeof found_ip);
                     lock();
-                    for (unsigned h = 0; h < s_data.host_count; ++h)
-                        if (strcmp(s_data.hosts[h].ip, found_ip) == 0) {
-                            snprintf(s_data.hosts[h].name, sizeof s_data.hosts[h].name,
+                    for (unsigned h = 0; h < lan->host_count; ++h)
+                        if (strcmp(lan->hosts[h].ip, found_ip) == 0) {
+                            snprintf(lan->hosts[h].name, sizeof lan->hosts[h].name,
                                      "%s.local", r->hostname);
                             break;
                         }
                     unlock();
                 }
                 lock();
-                if (s_data.service_count < NETSCAN_SERVICE_MAX) {
-                    netscan_service_t *v = &s_data.services[s_data.service_count++];
+                if (d->service_count < NETSCAN_SERVICE_MAX) {
+                    netscan_service_t *v = &d->services[d->service_count++];
                     snprintf(v->type, sizeof v->type, "%s.%s", types[i].type, types[i].proto);
                     snprintf(v->instance, sizeof v->instance, "%s", r->instance_name ? r->instance_name : "");
                     snprintf(v->host, sizeof v->host, "%s", r->hostname ? r->hostname : "");
@@ -212,11 +259,21 @@ static void browse_services(const net_status_t *net)
             }
             mdns_query_results_free(results);
         }
-        lock(); s_data.progress = i + 1; unlock();
+        lock(); d->progress = i + 1; unlock();
     }
 }
 
-static bool resolve_target(const char *name, struct in_addr *out)
+static esp_err_t set_active_dns(void *arg)
+{
+    const char *address = arg;
+    ip_addr_t server;
+    if (!ipaddr_aton(address, &server)) return ESP_ERR_INVALID_ARG;
+    dns_setserver(0, &server);
+    return ESP_OK;
+}
+
+static bool resolve_target(const char *name, struct in_addr *out,
+                           const net_status_t *net, netscan_job_t job)
 {
     if (inet_pton(AF_INET, name, out) == 1) return true;
     const size_t n = strlen(name);
@@ -230,12 +287,29 @@ static bool resolve_target(const char *name, struct in_addr *out)
         out->s_addr = addr.addr;
         return true;
     }
+    /* DHCP's DNS is per netif, but lwIP's resolver is global. Ethernet and
+     * hosted Wi-Fi can both have an address, so restore the active link's DNS
+     * before every lookup. A transient timeout gets two bounded retries. */
+    xSemaphoreTake(s_dns_lock, portMAX_DELAY);
     struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM};
-    struct addrinfo *result = NULL;
-    if (getaddrinfo(name, NULL, &hints, &result) != 0 || !result) return false;
-    *out = ((struct sockaddr_in *)result->ai_addr)->sin_addr;
-    freeaddrinfo(result);
-    return true;
+    for (unsigned attempt = 0; attempt < 3 && same_network(net, job); ++attempt) {
+        net_status_t current;
+        svc_net_get(&current);
+        if (current.dns[0] && strcmp(current.dns, "0.0.0.0") != 0)
+            esp_netif_tcpip_exec(set_active_dns, current.dns);
+        struct addrinfo *result = NULL;
+        int err = getaddrinfo(name, NULL, &hints, &result);
+        if (err == 0 && result) {
+            *out = ((struct sockaddr_in *)result->ai_addr)->sin_addr;
+            freeaddrinfo(result);
+            xSemaphoreGive(s_dns_lock);
+            return true;
+        }
+        if (result) freeaddrinfo(result);
+        if (attempt < 2) vTaskDelay(pdMS_TO_TICKS(350));
+    }
+    xSemaphoreGive(s_dns_lock);
+    return false;
 }
 
 typedef struct __attribute__((packed)) {
@@ -293,7 +367,7 @@ static int echo_probe(int sock, struct in_addr target, uint16_t id, uint16_t seq
     }
 }
 
-static void ping_discovered(const net_status_t *net, unsigned ifindex)
+static void ping_discovered(netscan_snapshot_t *d, const net_status_t *net, unsigned ifindex)
 {
     int sock = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
     if (sock < 0) return; /* ARP discoveries remain useful without ICMP */
@@ -301,59 +375,60 @@ static void ping_discovered(const net_status_t *net, unsigned ifindex)
     struct timeval timeout = {.tv_sec = 0, .tv_usec = 160000};
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
     lock();
-    unsigned count = s_data.host_count;
-    s_data.total += count;
+    unsigned count = d->host_count;
+    d->total += count;
     unlock();
     uint16_t id = (uint16_t)(now_ms() & 0xffffu);
-    for (unsigned i = 0; i < count && same_network(net); ++i) {
+    for (unsigned i = 0; i < count && same_network(net, NETSCAN_SCAN); ++i) {
         char ip[16];
         bool self;
         lock();
-        snprintf(ip, sizeof ip, "%s", s_data.hosts[i].ip);
-        self = s_data.hosts[i].is_self;
+        snprintf(ip, sizeof ip, "%s", d->hosts[i].ip);
+        self = d->hosts[i].is_self;
         unlock();
-        if (self) { lock(); ++s_data.progress; unlock(); continue; }
+        if (self) { lock(); ++d->progress; unlock(); continue; }
         struct in_addr target;
         if (inet_pton(AF_INET, ip, &target) == 1) {
             char from[16] = "";
             int16_t ms = -1;
             if (echo_probe(sock, target, id, (uint16_t)(i + 1), 64, from, &ms) == 0) {
                 lock();
-                s_data.hosts[i].evidence |= 2;
-                s_data.hosts[i].rtt_ms = ms;
-                s_data.hosts[i].has_rtt = true;
+                d->hosts[i].evidence |= 2;
+                d->hosts[i].rtt_ms = ms;
+                d->hosts[i].has_rtt = true;
                 unlock();
             }
         }
-        lock(); ++s_data.progress; unlock();
+        lock(); ++d->progress; unlock();
     }
     close(sock);
 }
 
-static void run_echo(const net_status_t *net, unsigned ifindex, struct in_addr target, bool route)
+static void run_echo(netscan_snapshot_t *d, const net_status_t *net, unsigned ifindex,
+                     struct in_addr target, bool route)
 {
     int sock = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
-    if (sock < 0) { set_error(NETSCAN_ERROR_ICMP); return; }
+    if (sock < 0) { set_error(d, NETSCAN_ERROR_ICMP); return; }
     bind_interface(sock, ifindex);
     struct timeval timeout = {.tv_sec = 0, .tv_usec = 800000};
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
     uint16_t id = (uint16_t)(now_ms() & 0xffffu);
     unsigned limit = route ? NETSCAN_HOP_MAX : 16;
-    lock(); s_data.total = limit; unlock();
-    for (unsigned i = 0; i < limit && same_network(net); ++i) {
+    lock(); d->total = limit; unlock();
+    for (unsigned i = 0; i < limit && same_network(net, route ? NETSCAN_ROUTE : NETSCAN_PING); ++i) {
         char from[16] = "";
         int16_t ms = -1;
         int kind = echo_probe(sock, target, id, (uint16_t)(i + 1), route ? (int)(i + 1) : 64,
                               from, &ms);
         lock();
-        ++s_data.sent;
-        if (kind == 0) ++s_data.received;
+        ++d->sent;
+        if (kind == 0) ++d->received;
         if (route) {
-            unsigned j = s_data.hop_count++;
-            snprintf(s_data.hops[j].ip, sizeof s_data.hops[j].ip, "%s", from);
-            s_data.hops[j].rtt_ms = ms;
-        } else s_data.ping_ms[s_data.ping_count++] = ms;
-        s_data.progress = i + 1;
+            unsigned j = d->hop_count++;
+            snprintf(d->hops[j].ip, sizeof d->hops[j].ip, "%s", from);
+            d->hops[j].rtt_ms = ms;
+        } else d->ping_ms[d->ping_count++] = ms;
+        d->progress = i + 1;
         unlock();
         if (route && (kind == 0 || kind == 3)) break;
         if (!route) vTaskDelay(pdMS_TO_TICKS(300));
@@ -390,88 +465,109 @@ static netscan_port_state_t test_port(struct in_addr ip, unsigned ifindex, uint1
     return state;
 }
 
-static void run_ports(const net_status_t *net, unsigned ifindex, struct in_addr target)
+static void run_ports(netscan_snapshot_t *d, const net_status_t *net, unsigned ifindex,
+                      struct in_addr target)
 {
     static const uint16_t ports[] = {22, 53, 80, 443, 445, 631, 3389, 8080};
-    lock(); s_data.total = sizeof ports / sizeof ports[0]; unlock();
-    for (unsigned i = 0; i < sizeof ports / sizeof ports[0] && same_network(net); ++i) {
+    lock(); d->total = sizeof ports / sizeof ports[0]; unlock();
+    for (unsigned i = 0; i < sizeof ports / sizeof ports[0] && same_network(net, NETSCAN_PORTS); ++i) {
         netscan_port_state_t state = test_port(target, ifindex, ports[i]);
         lock();
-        s_data.ports[i] = (netscan_port_t){.port = ports[i], .state = state};
-        s_data.port_count = s_data.progress = i + 1;
+        d->ports[i] = (netscan_port_t){.port = ports[i], .state = state};
+        d->port_count = d->progress = i + 1;
         unlock();
     }
 }
 
 static void worker(void *arg)
 {
-    (void)arg;
+    netscan_job_t job = (netscan_job_t)(intptr_t)arg;
+    netscan_snapshot_t *d = &s_results[job];
     net_status_t net;
     svc_net_get(&net);
-    esp_netif_t *iface = esp_netif_get_default_netif();
+    esp_netif_t *iface = active_netif(&net);
     int index = iface ? esp_netif_get_netif_impl_index(iface) : 0;
     lock();
-    netscan_job_t job = s_data.job;
-    char target[sizeof s_data.target];
-    snprintf(target, sizeof target, "%s", s_data.target);
+    char target[sizeof d->target];
+    snprintf(target, sizeof target, "%s", d->target);
     unlock();
-    if (!net.connected || index <= 0) set_error(NETSCAN_ERROR_INTERFACE);
+    if (!net.connected || index <= 0) set_error(d, NETSCAN_ERROR_INTERFACE);
+    else if (esp_netif_get_default_netif() != iface &&
+             esp_netif_set_default_netif(iface) != ESP_OK)
+        set_error(d, NETSCAN_ERROR_INTERFACE);
     else if (job == NETSCAN_SCAN) {
-        scan_lan(&net, (unsigned)index);
-        if (same_network(&net)) ping_discovered(&net, (unsigned)index);
+        scan_lan(d, &net, (unsigned)index);
+        if (same_network(&net, job)) ping_discovered(d, &net, (unsigned)index);
     }
-    else if (job == NETSCAN_MDNS) browse_services(&net);
+    else if (job == NETSCAN_MDNS) browse_services(d, &net);
     else {
         struct in_addr ip;
-        if (!resolve_target(target, &ip)) set_error(NETSCAN_ERROR_RESOLVE);
+        lock(); d->resolving = true; unlock();
+        bool resolved = resolve_target(target, &ip, &net, job);
+        lock(); d->resolving = false; unlock();
+        if (!resolved) set_error(d, NETSCAN_ERROR_RESOLVE);
         else {
-            lock(); inet_ntop(AF_INET, &ip, s_data.resolved, sizeof s_data.resolved); unlock();
-            if (job == NETSCAN_PING) run_echo(&net, (unsigned)index, ip, false);
-            else if (job == NETSCAN_ROUTE) run_echo(&net, (unsigned)index, ip, true);
-            else if (job == NETSCAN_PORTS) run_ports(&net, (unsigned)index, ip);
+            lock(); inet_ntop(AF_INET, &ip, d->resolved, sizeof d->resolved); unlock();
+            if (job == NETSCAN_PING) run_echo(d, &net, (unsigned)index, ip, false);
+            else if (job == NETSCAN_ROUTE) run_echo(d, &net, (unsigned)index, ip, true);
+            else if (job == NETSCAN_PORTS) run_ports(d, &net, (unsigned)index, ip);
         }
     }
-    lock(); s_data.busy = false; unlock();
-    vTaskDelete(NULL);
+    lock(); d->busy = false; unlock();
+    vTaskDeleteWithCaps(NULL);
 }
 
 bool svc_netscan_start(netscan_job_t job, const char *target)
 {
     if (job < NETSCAN_SCAN || job > NETSCAN_PORTS) return false;
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
-    if (!s_lock) return false;
+    if (!s_mdns_lock) s_mdns_lock = xSemaphoreCreateMutex();
+    if (!s_dns_lock) s_dns_lock = xSemaphoreCreateMutex();
+    if (!s_lock || !s_mdns_lock || !s_dns_lock) return false;
     net_status_t net;
     svc_net_get(&net);
     if (!net.connected) return false;
     lock();
-    if (s_data.busy) { unlock(); return false; }
-    /* Keep discoveries while another diagnostic runs. Only the result owned
-     * by the new operation is replaced. */
-    s_data.progress = s_data.total = s_data.sent = s_data.received = 0;
-    s_data.error = NETSCAN_ERROR_NONE;
-    s_data.resolved[0] = '\0';
-    if (job == NETSCAN_SCAN) s_data.host_count = 0;
-    if (job == NETSCAN_MDNS) s_data.service_count = 0;
-    if (job == NETSCAN_PING) s_data.ping_count = 0;
-    if (job == NETSCAN_ROUTE) s_data.hop_count = 0;
-    if (job == NETSCAN_PORTS) s_data.port_count = 0;
-    s_data.job = job;
-    s_data.busy = true;
-    snprintf(s_data.target, sizeof s_data.target, "%s", target ? target : "");
-    s_cancel = false;
+    netscan_snapshot_t *d = &s_results[job];
+    if (d->busy) { unlock(); return false; }
+    /* Each operation has its own results, cancellation and worker. */
+    memset(d, 0, sizeof *d);
+    d->job = job;
+    d->busy = true;
+    snprintf(d->target, sizeof d->target, "%s", target ? target : "");
+    s_cancel[job] = false;
     unlock();
-    if (xTaskCreate(worker, "netscan", 8192, NULL, 3, NULL) != pdPASS) {
-        lock(); s_data.busy = false; unlock();
+    /* All five jobs may overlap. Their 8 KB stacks live in PSRAM so a scan
+     * cannot consume the internal DMA reserve while a diagnostic is opened. */
+    if (xTaskCreateWithCaps(worker, "netscan", 8192, (void *)(intptr_t)job, 3,
+                            NULL, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
+        lock(); d->busy = false; d->error = NETSCAN_ERROR_RESOURCE; unlock();
         return false;
     }
     return true;
 }
 
-void svc_netscan_cancel(void) { s_cancel = true; }
+void svc_netscan_cancel(netscan_job_t job)
+{
+    if (job >= NETSCAN_SCAN && job <= NETSCAN_PORTS) s_cancel[job] = true;
+}
 
-void svc_netscan_snapshot(netscan_snapshot_t *out)
+void svc_netscan_snapshot(netscan_job_t job, netscan_snapshot_t *out)
 {
     if (!out) return;
-    if (!s_lock) { memset(out, 0, sizeof *out); return; }
-    lock(); memcpy(out, &s_data, sizeof *out); unlock();
+    if (job < NETSCAN_SCAN || job > NETSCAN_PORTS || !s_lock) {
+        memset(out, 0, sizeof *out); return;
+    }
+    lock(); memcpy(out, &s_results[job], sizeof *out); unlock();
+}
+
+uint32_t svc_netscan_busy_mask(void)
+{
+    if (!s_lock) return 0;
+    uint32_t mask = 0;
+    lock();
+    for (int job = NETSCAN_SCAN; job <= NETSCAN_PORTS; ++job)
+        if (s_results[job].busy) mask |= 1u << job;
+    unlock();
+    return mask;
 }

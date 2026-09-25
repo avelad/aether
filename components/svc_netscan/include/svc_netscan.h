@@ -15,7 +15,7 @@ typedef enum { NETSCAN_PORT_UNKNOWN, NETSCAN_PORT_OPEN, NETSCAN_PORT_CLOSED,
                NETSCAN_PORT_TIMEOUT } netscan_port_state_t;
 typedef enum { NETSCAN_ERROR_NONE, NETSCAN_ERROR_ADDRESS, NETSCAN_ERROR_MDNS,
                NETSCAN_ERROR_ICMP, NETSCAN_ERROR_INTERFACE,
-               NETSCAN_ERROR_RESOLVE } netscan_error_t;
+               NETSCAN_ERROR_RESOLVE, NETSCAN_ERROR_RESOURCE } netscan_error_t;
 
 typedef struct {
     char ip[16];
@@ -46,7 +46,7 @@ typedef struct {
 typedef struct {
     netscan_job_t job;
     bool busy;
-    bool synthetic; /* simulator only; never claim host probes were sent */
+    bool resolving;
     netscan_error_t error;
     char network[32];
     char target[96];
@@ -61,7 +61,8 @@ typedef struct {
     netscan_port_t ports[8];
 } netscan_snapshot_t;
 
-/* Operations run on a worker, never in the LVGL task. One operation at a time. */
+/* Each operation owns its result and worker. Different operations may overlap. */
 bool svc_netscan_start(netscan_job_t job, const char *target);
-void svc_netscan_cancel(void);
-void svc_netscan_snapshot(netscan_snapshot_t *out);
+void svc_netscan_cancel(netscan_job_t job);
+void svc_netscan_snapshot(netscan_job_t job, netscan_snapshot_t *out);
+uint32_t svc_netscan_busy_mask(void);

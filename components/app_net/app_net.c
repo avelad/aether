@@ -3,16 +3,19 @@
 #include "app_net.h"
 
 #include <stdio.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "esp_attr.h"
 #include "lvgl.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_input.h"
+#include "os_power.h"
 #include "svc_net.h"
 #include "svc_netscan.h"
 
@@ -28,16 +31,37 @@ static const char *app_name(void) { return T(N_NAME); }
 typedef enum { V_LAN, V_SERVICES, V_PING, V_ROUTE, V_PORTS, V_COUNT } view_t;
 static view_t s_view;
 static lv_obj_t *s_root, *s_body, *s_status, *s_target_field;
+static lv_obj_t *s_host_list, *s_detail_panel;
 static lv_obj_t *s_tabs[V_COUNT];
 static lv_timer_t *s_timer;
-static netscan_snapshot_t s_snap;
+static EXT_RAM_BSS_ATTR netscan_snapshot_t s_snap;
 static char s_target[96] = "";
 static int s_selected = -1;
 static unsigned s_last_progress, s_last_items;
 static bool s_last_busy;
+static uint32_t s_busy_mask, s_last_busy_mask;
+static bool s_last_resolving;
 static netscan_error_t s_last_error;
 static int s_last_view = -1;
 static bool s_wide;
+static bool s_wake_held, s_editing;
+
+static netscan_job_t view_job(view_t view)
+{
+    static const netscan_job_t jobs[V_COUNT] = {
+        NETSCAN_SCAN, NETSCAN_MDNS, NETSCAN_PING, NETSCAN_ROUTE, NETSCAN_PORTS
+    };
+    return jobs[view];
+}
+
+static void wake_sync(uint32_t busy_mask)
+{
+    bool want = busy_mask != 0;
+    if (want == s_wake_held) return;
+    s_wake_held = want;
+    if (want) os_power_wake_lock();
+    else os_power_wake_unlock();
+}
 
 static lv_obj_t *plain(lv_obj_t *parent)
 {
@@ -82,12 +106,16 @@ static void start_job(netscan_job_t job)
         os_input_hide();
         lv_obj_remove_state(s_target_field, LV_STATE_FOCUSED);
     }
-    if (svc_netscan_start(job, s_target)) {
+    s_editing = false;
+    bool started = svc_netscan_start(job, s_target);
+    if (started) {
         os_haptic_click();
-        svc_netscan_snapshot(&s_snap);
-        s_last_view = -1;
-        body_build();
     }
+    svc_netscan_snapshot(view_job(s_view), &s_snap);
+    s_busy_mask = svc_netscan_busy_mask();
+    wake_sync(s_busy_mask);
+    s_last_view = -1;
+    body_build();
 }
 
 static void start_clicked(lv_event_t *e)
@@ -97,14 +125,16 @@ static void start_clicked(lv_event_t *e)
 static void cancel_clicked(lv_event_t *e)
 {
     LV_UNUSED(e);
-    svc_netscan_cancel();
+    svc_netscan_cancel(view_job(s_view));
 }
 
 static void tab_clicked(lv_event_t *e)
 {
     if (s_target_field) snprintf(s_target, sizeof s_target, "%s", lv_textarea_get_text(s_target_field));
     os_input_hide();
+    s_editing = false;
     s_view = (view_t)(intptr_t)lv_event_get_user_data(e);
+    svc_netscan_snapshot(view_job(s_view), &s_snap);
     s_last_view = -1;
     body_build();
     os_haptic_click();
@@ -135,30 +165,38 @@ static void target_selected(lv_event_t *e)
 static void tool_selected(lv_event_t *e)
 {
     s_view = (view_t)(intptr_t)lv_event_get_user_data(e);
+    s_editing = false;
+    svc_netscan_snapshot(view_job(s_view), &s_snap);
     s_last_view = -1;
     body_build();
+}
+
+static void detail_label(lv_obj_t *parent, const char *text, uint32_t color, bool big)
+{
+    lv_obj_t *l = label(parent, text, color, big);
+    lv_obj_set_width(l, LV_PCT(100));
 }
 
 static void host_detail(lv_obj_t *parent)
 {
     if (s_selected < 0 || (unsigned)s_selected >= s_snap.host_count) return;
     const netscan_host_t *h = &s_snap.hosts[s_selected];
-    label(parent, h->name[0] ? h->name : h->ip, 0xffffff, true);
-    label(parent, h->ip, 0x8a949e, false);
+    detail_label(parent, h->name[0] ? h->name : h->ip, 0xffffff, true);
+    detail_label(parent, h->ip, 0x8a949e, false);
     char buf[96];
     if (h->has_mac) {
         snprintf(buf, sizeof buf, "MAC  %02X:%02X:%02X:%02X:%02X:%02X",
                  h->mac[0], h->mac[1], h->mac[2], h->mac[3], h->mac[4], h->mac[5]);
-        label(parent, buf, 0xffffff, false);
+        detail_label(parent, buf, 0xffffff, false);
     }
     snprintf(buf, sizeof buf, "%s  %s", T(N_VENDOR), h->vendor[0] ? h->vendor : "—");
-    label(parent, buf, 0xffffff, false);
+    detail_label(parent, buf, 0xffffff, false);
     snprintf(buf, sizeof buf, "%s  %s", T(N_REPLY), evidence_str(h->evidence));
-    label(parent, h->is_self ? T(N_SELF) : buf, 0xffffff, false);
-    if (h->is_gateway) label(parent, T(N_GATEWAY), 0x4c8dff, false);
+    detail_label(parent, h->is_self ? T(N_SELF) : buf, 0xffffff, false);
+    if (h->is_gateway) detail_label(parent, T(N_GATEWAY), 0x4c8dff, false);
     if (h->has_rtt) {
         snprintf(buf, sizeof buf, "RTT  %d ms", (int)h->rtt_ms);
-        label(parent, buf, 0xffffff, false);
+        detail_label(parent, buf, 0xffffff, false);
     }
     lv_obj_t *actions = plain(parent);
     lv_obj_set_width(actions, LV_PCT(100));
@@ -220,48 +258,78 @@ static void lan_view(void)
     char str[96];
     snprintf(str, sizeof str, "%s · %s / %s", net.backend == NET_BACKEND_ETH ? "Ethernet" : "Wi-Fi",
              net.ip, net.netmask);
-    label(s_body, str, 0x8a949e, false);
-    lv_obj_t *bar = plain(s_body);
-    lv_obj_set_width(bar, LV_PCT(100));
-    lv_obj_set_height(bar, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    snprintf(str, sizeof str, "%u %s", s_snap.host_count, T(N_HOSTS));
-    label(bar, str, 0xffffff, false);
-    button(bar, T(N_SCAN), start_clicked, (void *)(intptr_t)NETSCAN_SCAN);
-    if (!s_snap.host_count) label(s_body, T(N_SCAN_HINT), 0x8a949e, false);
     if (s_wide && s_snap.host_count) {
+        /* The host list fills the viewport. Network controls live in the
+         * independently scrolling detail pane instead of taking a row above
+         * both columns. */
+        lv_obj_remove_flag(s_body, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(s_body, LV_DIR_NONE);
         if (s_selected < 0) {
             s_selected = 0;
             snprintf(s_target, sizeof s_target, "%s", s_snap.hosts[0].ip);
         }
         lv_obj_t *split = plain(s_body);
         lv_obj_set_width(split, LV_PCT(100));
-        lv_obj_set_height(split, LV_SIZE_CONTENT);
+        lv_obj_set_flex_grow(split, 1);
         lv_obj_set_flex_flow(split, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(split, 20, LV_PART_MAIN);
         lv_obj_t *list = plain(split);
         lv_obj_set_width(list, LV_PCT(42));
-        lv_obj_set_height(list, LV_SIZE_CONTENT);
+        lv_obj_set_height(list, LV_PCT(100));
+        lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(list, LV_DIR_VER);
         lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(list, 8, LV_PART_MAIN);
+        s_host_list = list;
+        char count[64];
+        snprintf(count, sizeof count, "%u %s", s_snap.host_count, T(N_HOSTS));
+        detail_label(list, count, 0x8a949e, false);
         host_rows(list);
         lv_obj_t *detail = plain(split);
         lv_obj_set_flex_grow(detail, 1);
-        lv_obj_set_height(detail, LV_SIZE_CONTENT);
+        lv_obj_set_height(detail, LV_PCT(100));
+        lv_obj_add_flag(detail, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(detail, LV_DIR_VER);
         lv_obj_set_flex_flow(detail, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_style_pad_row(detail, 8, LV_PART_MAIN);
+        s_detail_panel = detail;
+        lv_obj_t *bar = plain(detail);
+        lv_obj_set_width(bar, LV_PCT(100));
+        lv_obj_set_height(bar, OS_ROW_MIN);
+        lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                              LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_t *network = label(bar, str, 0x8a949e, false);
+        lv_label_set_long_mode(network, LV_LABEL_LONG_DOT);
+        lv_obj_set_flex_grow(network, 1);
+        if (s_snap.busy) button(bar, T(N_CANCEL), cancel_clicked, NULL);
+        else button(bar, T(N_SCAN), start_clicked, (void *)(intptr_t)NETSCAN_SCAN);
         host_detail(detail);
+        detail_label(detail, T(N_ARP_HINT), 0x8a949e, false);
     } else {
+        label(s_body, str, 0x8a949e, false);
+        lv_obj_t *bar = plain(s_body);
+        lv_obj_set_width(bar, LV_PCT(100));
+        lv_obj_set_height(bar, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                              LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        snprintf(str, sizeof str, "%u %s", s_snap.host_count, T(N_HOSTS));
+        label(bar, str, 0xffffff, false);
+        if (s_snap.busy) button(bar, T(N_CANCEL), cancel_clicked, NULL);
+        else button(bar, T(N_SCAN), start_clicked, (void *)(intptr_t)NETSCAN_SCAN);
+        if (!s_snap.host_count) label(s_body, T(N_SCAN_HINT), 0x8a949e, false);
         if (s_selected >= 0 && (unsigned)s_selected < s_snap.host_count)
             host_detail(s_body);
         host_rows(s_body);
+        label(s_body, T(N_ARP_HINT), 0x8a949e, false);
     }
-    label(s_body, T(N_ARP_HINT), 0x8a949e, false);
 }
 
 static void services_view(void)
 {
-    button(s_body, T(N_REFRESH), start_clicked, (void *)(intptr_t)NETSCAN_MDNS);
+    if (s_snap.busy) button(s_body, T(N_CANCEL), cancel_clicked, NULL);
+    else button(s_body, T(N_REFRESH), start_clicked, (void *)(intptr_t)NETSCAN_MDNS);
     if (!s_snap.service_count) label(s_body, T(N_NO_SERVICES), 0x8a949e, false);
     for (unsigned i = 0; i < s_snap.service_count; ++i) {
         const netscan_service_t *v = &s_snap.services[i];
@@ -282,31 +350,97 @@ static void services_view(void)
     }
 }
 
-static void target_input(void)
+static void target_edited(lv_event_t *e)
 {
-    s_target_field = lv_textarea_create(s_body);
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_VALUE_CHANGED) s_editing = true;
+    else if (code == LV_EVENT_DEFOCUSED) s_editing = false;
+}
+
+static void target_input(lv_obj_t *parent, bool inline_action)
+{
+    s_target_field = lv_textarea_create(parent);
     lv_textarea_set_one_line(s_target_field, true);
     lv_textarea_set_placeholder_text(s_target_field, T(N_TARGET));
     lv_textarea_set_text(s_target_field, s_target);
-    lv_obj_set_width(s_target_field, LV_PCT(100));
+    if (inline_action) lv_obj_set_flex_grow(s_target_field, 1);
+    else lv_obj_set_width(s_target_field, LV_PCT(100));
     lv_obj_set_height(s_target_field, OS_ROW_MIN);
     lv_obj_set_style_text_font(s_target_field, &aether_font_26, LV_PART_MAIN);
+    lv_obj_add_event_cb(s_target_field, target_edited, LV_EVENT_ALL, NULL);
     os_input_bind(s_target_field);
+}
+
+static void target_controls(netscan_job_t job, int start_label)
+{
+    lv_obj_t *parent = s_body;
+    if (s_wide) {
+        parent = plain(s_body);
+        lv_obj_set_width(parent, LV_PCT(100));
+        lv_obj_set_height(parent, OS_ROW_MIN);
+        lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(parent, LV_FLEX_ALIGN_START,
+                              LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(parent, 12, LV_PART_MAIN);
+    }
+    target_input(parent, s_wide);
+    lv_obj_t *action = s_snap.busy
+        ? button(parent, T(N_CANCEL), cancel_clicked, NULL)
+        : button(parent, T(start_label), start_clicked, (void *)(intptr_t)job);
+    if (s_wide) lv_obj_set_width(action, 250);
 }
 
 static void ping_view(void)
 {
-    target_input();
-    button(s_body, T(N_START_PING), start_clicked, (void *)(intptr_t)NETSCAN_PING);
+    target_controls(NETSCAN_PING, N_START_PING);
     if (s_snap.job != NETSCAN_PING) return;
     char buf[160];
-    snprintf(buf, sizeof buf, "%s -> %s · %u/%u", s_snap.target, s_snap.resolved,
-             s_snap.received, s_snap.sent);
+    if (s_snap.resolved[0] && strcmp(s_snap.target, s_snap.resolved) != 0)
+        snprintf(buf, sizeof buf, "%s -> %s", s_snap.target, s_snap.resolved);
+    else snprintf(buf, sizeof buf, "%s", s_snap.target);
+    if (s_snap.sent) {
+        size_t used = strlen(buf);
+        snprintf(buf + used, sizeof buf - used, " · %u/%u", s_snap.received, s_snap.sent);
+    }
     label(s_body, buf, 0xffffff, false);
-    /* Compact RTT strip. Each bar is one probe; an amber X is a timeout. */
-    lv_obj_t *strip = plain(s_body);
-    lv_obj_set_width(strip, LV_PCT(100));
-    lv_obj_set_height(strip, 130);
+    if (!s_snap.ping_count) return;
+    int min_ms = INT_MAX, max_ms = 0, sum_ms = 0, samples = 0;
+    for (unsigned i = 0; i < s_snap.ping_count; ++i) {
+        int ms = s_snap.ping_ms[i];
+        if (ms < 0) continue;
+        if (ms < min_ms) min_ms = ms;
+        if (ms > max_ms) max_ms = ms;
+        sum_ms += ms;
+        ++samples;
+    }
+    if (samples) {
+        snprintf(buf, sizeof buf, "%s %d ms  ·  %s %d ms  ·  %s %d ms",
+                 T(N_MIN), min_ms, T(N_AVG), (sum_ms + samples / 2) / samples,
+                 T(N_MAX), max_ms);
+        label(s_body, buf, 0x8a949e, false);
+    }
+    /* The axis uses the actual RTT range. A timeout has its own amber mark. */
+    int axis_max = ((max_ms + 9) / 10) * 10;
+    if (axis_max < 20) axis_max = 20;
+    lv_obj_t *chart = plain(s_body);
+    lv_obj_set_width(chart, LV_PCT(100));
+    lv_obj_set_height(chart, 140);
+    lv_obj_set_flex_flow(chart, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(chart, 8, LV_PART_MAIN);
+    lv_obj_t *axis = plain(chart);
+    lv_obj_set_width(axis, 74);
+    lv_obj_set_height(axis, LV_PCT(100));
+    lv_obj_set_flex_flow(axis, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(axis, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                          LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    snprintf(buf, sizeof buf, "%d ms", axis_max);
+    label(axis, buf, 0x8a949e, false);
+    snprintf(buf, sizeof buf, "%d", axis_max / 2);
+    label(axis, buf, 0x8a949e, false);
+    label(axis, "0", 0x8a949e, false);
+    lv_obj_t *strip = plain(chart);
+    lv_obj_set_flex_grow(strip, 1);
+    lv_obj_set_height(strip, LV_PCT(100));
     lv_obj_set_flex_flow(strip, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(strip, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
     lv_obj_set_style_pad_column(strip, 3, LV_PART_MAIN);
@@ -314,7 +448,7 @@ static void ping_view(void)
         int ms = s_snap.ping_ms[i];
         lv_obj_t *mark = lv_obj_create(strip);
         lv_obj_set_flex_grow(mark, 1);
-        lv_obj_set_height(mark, ms < 0 ? 8 : 8 + (ms > 100 ? 100 : ms));
+        lv_obj_set_height(mark, ms < 0 ? 8 : 4 + (ms * 130) / axis_max);
         lv_obj_set_style_bg_color(mark, lv_color_hex(ms < 0 ? 0xf0b849 : 0x4c8dff), LV_PART_MAIN);
         lv_obj_set_style_radius(mark, 2, LV_PART_MAIN);
         lv_obj_set_style_border_width(mark, 0, LV_PART_MAIN);
@@ -326,11 +460,12 @@ static void ping_view(void)
 
 static void route_view(void)
 {
-    target_input();
-    button(s_body, T(N_START_ROUTE), start_clicked, (void *)(intptr_t)NETSCAN_ROUTE);
+    target_controls(NETSCAN_ROUTE, N_START_ROUTE);
     if (s_snap.job != NETSCAN_ROUTE) return;
     char buf[160];
-    snprintf(buf, sizeof buf, "%s -> %s", s_snap.target, s_snap.resolved);
+    if (s_snap.resolved[0] && strcmp(s_snap.target, s_snap.resolved) != 0)
+        snprintf(buf, sizeof buf, "%s -> %s", s_snap.target, s_snap.resolved);
+    else snprintf(buf, sizeof buf, "%s", s_snap.target);
     label(s_body, buf, 0xffffff, false);
     for (unsigned i = 0; i < s_snap.hop_count; ++i) {
         const char *ip = s_snap.hops[i].ip;
@@ -344,11 +479,12 @@ static void route_view(void)
 
 static void ports_view(void)
 {
-    target_input();
-    button(s_body, T(N_START_PORTS), start_clicked, (void *)(intptr_t)NETSCAN_PORTS);
+    target_controls(NETSCAN_PORTS, N_START_PORTS);
     if (s_snap.job != NETSCAN_PORTS) return;
     char buf[160];
-    snprintf(buf, sizeof buf, "%s -> %s", s_snap.target, s_snap.resolved);
+    if (s_snap.resolved[0] && strcmp(s_snap.target, s_snap.resolved) != 0)
+        snprintf(buf, sizeof buf, "%s -> %s", s_snap.target, s_snap.resolved);
+    else snprintf(buf, sizeof buf, "%s", s_snap.target);
     label(s_body, buf, 0xffffff, false);
     for (unsigned i = 0; i < s_snap.port_count; ++i) {
         const netscan_port_t *p = &s_snap.ports[i];
@@ -365,7 +501,9 @@ static void status_update(void)
 {
     if (!s_status) return;
     char buf[128];
-    if (s_snap.busy && s_snap.total)
+    if (s_snap.resolving)
+        snprintf(buf, sizeof buf, "%s", T(N_RESOLVING));
+    else if (s_snap.busy && s_snap.total)
         snprintf(buf, sizeof buf, "%s  %u/%u", T(N_WORKING), s_snap.progress, s_snap.total);
     else if (s_snap.busy) snprintf(buf, sizeof buf, "%s", T(N_WORKING));
     else if (s_snap.error) {
@@ -373,10 +511,12 @@ static void status_update(void)
                 : s_snap.error == NETSCAN_ERROR_MDNS ? N_ERR_MDNS
                 : s_snap.error == NETSCAN_ERROR_ICMP ? N_ERR_ICMP
                 : s_snap.error == NETSCAN_ERROR_INTERFACE ? N_ERR_INTERFACE
+                : s_snap.error == NETSCAN_ERROR_RESOURCE ? N_ERR_RESOURCE
                 : N_ERR_RESOLVE;
         snprintf(buf, sizeof buf, "%s", T(key));
     }
-    else if (s_snap.synthetic) snprintf(buf, sizeof buf, "%s", T(N_SYNTHETIC));
+    else if (s_busy_mask & ~(1u << view_job(s_view)))
+        snprintf(buf, sizeof buf, "%s", T(N_BACKGROUND));
     else buf[0] = '\0';
     lv_label_set_text(s_status, buf);
 }
@@ -385,8 +525,13 @@ static void body_build(void)
 {
     if (!s_body) return;
     int32_t scroll = lv_obj_get_scroll_y(s_body);
+    int32_t list_scroll = s_host_list ? lv_obj_get_scroll_y(s_host_list) : 0;
+    int32_t detail_scroll = s_detail_panel ? lv_obj_get_scroll_y(s_detail_panel) : 0;
     s_target_field = NULL;
+    s_host_list = s_detail_panel = NULL;
     lv_obj_clean(s_body);
+    lv_obj_add_flag(s_body, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(s_body, LV_DIR_VER);
     for (int i = 0; i < V_COUNT; ++i)
         lv_obj_set_style_bg_opa(s_tabs[i], i == s_view ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
     switch (s_view) {
@@ -397,16 +542,25 @@ static void body_build(void)
     case V_PORTS: ports_view(); break;
     default: break;
     }
-    if (s_snap.busy) button(s_body, T(N_CANCEL), cancel_clicked, NULL);
     status_update();
-    if (scroll > 0) {
+    if (scroll > 0 && lv_obj_has_flag(s_body, LV_OBJ_FLAG_SCROLLABLE)) {
         lv_obj_update_layout(s_body);
         lv_obj_scroll_to_y(s_body, scroll, LV_ANIM_OFF);
+    }
+    if (s_host_list && list_scroll > 0) {
+        lv_obj_update_layout(s_host_list);
+        lv_obj_scroll_to_y(s_host_list, list_scroll, LV_ANIM_OFF);
+    }
+    if (s_detail_panel && detail_scroll > 0) {
+        lv_obj_update_layout(s_detail_panel);
+        lv_obj_scroll_to_y(s_detail_panel, detail_scroll, LV_ANIM_OFF);
     }
     s_last_progress = s_snap.progress;
     s_last_items = s_snap.host_count + s_snap.service_count + s_snap.ping_count +
                    s_snap.hop_count + s_snap.port_count;
     s_last_busy = s_snap.busy;
+    s_last_resolving = s_snap.resolving;
+    s_last_busy_mask = s_busy_mask;
     s_last_error = s_snap.error;
     s_last_view = s_view;
 }
@@ -414,14 +568,19 @@ static void body_build(void)
 static void tick(lv_timer_t *timer)
 {
     LV_UNUSED(timer);
-    svc_netscan_snapshot(&s_snap);
+    svc_netscan_snapshot(view_job(s_view), &s_snap);
+    s_busy_mask = svc_netscan_busy_mask();
+    wake_sync(s_busy_mask);
     unsigned items = s_snap.host_count + s_snap.service_count + s_snap.ping_count +
                      s_snap.hop_count + s_snap.port_count;
-    if (!s_body || lv_obj_is_scrolling(s_body)) return;
+    if (!s_body || lv_obj_is_scrolling(s_body) ||
+        (s_host_list && lv_obj_is_scrolling(s_host_list)) ||
+        (s_detail_panel && lv_obj_is_scrolling(s_detail_panel))) return;
     if (s_last_view == s_view && s_last_progress == s_snap.progress &&
         s_last_items == items && s_last_busy == s_snap.busy &&
-        s_last_error == s_snap.error) return;
-    if (s_target_field && lv_obj_has_state(s_target_field, LV_STATE_FOCUSED)) return;
+        s_last_resolving == s_snap.resolving &&
+        s_last_error == s_snap.error && s_last_busy_mask == s_busy_mask) return;
+    if (s_editing) { status_update(); return; }
     body_build();
 }
 
@@ -477,15 +636,18 @@ static void resized(lv_event_t *e)
     s_wide = wide;
     if (s_target_field) snprintf(s_target, sizeof s_target, "%s", lv_textarea_get_text(s_target_field));
     lv_obj_clean(s_root);
-    s_body = s_status = s_target_field = NULL;
+    s_body = s_status = s_target_field = s_host_list = s_detail_panel = NULL;
     build_face();
 }
 
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
+    s_editing = false;
     s_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
-    svc_netscan_snapshot(&s_snap);
+    svc_netscan_snapshot(view_job(s_view), &s_snap);
+    s_busy_mask = svc_netscan_busy_mask();
+    wake_sync(s_busy_mask);
     build_face();
     lv_obj_add_event_cb(root, resized, LV_EVENT_SIZE_CHANGED, NULL);
     s_timer = lv_timer_create(tick, 500, NULL);
@@ -494,8 +656,10 @@ static void on_create(lv_obj_t *root)
 static void on_destroy(void)
 {
     os_input_hide();
+    s_editing = false;
     if (s_timer) { lv_timer_delete(s_timer); s_timer = NULL; }
-    s_root = s_body = s_status = s_target_field = NULL;
+    wake_sync(0);
+    s_root = s_body = s_status = s_target_field = s_host_list = s_detail_panel = NULL;
 }
 
 static const os_app_t APP = {
