@@ -63,8 +63,8 @@ Phase 7.
 | 4 · Online maps | ✅ done | — |
 | B1–B4 · Pre-Phase-5 blockers | ✅ done | — |
 | 5 · Remote ID + C6 | 🟠 **half** | The whole co-processor half — see below |
-| 6 · Meshtastic | 🟡 **M3 and M4 await field checks** | Colour emoji OS-wide; protocol stack, configuration, app and Maps layer built. **M2 verified against a T-Deck Plus**: channel traffic and PKC direct messages both ways. Position broadcasting and bounded direct-message retries now pass simulator tests; verify them against stock radio peers — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
-| 6v2 · Meshtastic v2 | 🟠 **PKC, sparse channels, device metrics, QR frequencies and traceroute built** | PKC direct messages work. Sparse channel slots retain their on-air identities. Device metrics include battery, voltage, Channel Util and Air Util TX; our measured values now broadcast at a 30-minute interval. Full QR links preserve explicit frequency. Favourites, traceroute, quoted replies and reactions are built. Waypoints, canned messages, ignored nodes and distance/bearing remain. Position broadcast, telemetry, replies/reactions and direct-message retries await field checks. |
+| 6 · Meshtastic | 🟡 **M3 and M4 await field checks** | Colour emoji OS-wide; protocol stack, configuration, app and Maps layer built. **M2 verified against a T-Deck Plus**: channel traffic and PKC direct messages both ways. **LoRa runs on V1 (SX1262) only** — V2's LR2021 and the AIR's LR1121 have no driver backend. Known gaps: the TX power slider is not applied (always 22 dBm), preset/hop changes do not retune until the next reconfigure, the airtime budget is enforced but not shown. Position broadcasting and bounded direct-message retries pass simulator tests; verify them against stock radio peers — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
+| 6v2 · Meshtastic v2 | 🟠 **PKC, sparse channels, device metrics, QR frequencies and traceroute built** | PKC direct messages work. Sparse channel slots retain their on-air identities. Device metrics include battery, voltage, Channel Util and Air Util TX; our measured values broadcast every 30 minutes. Full QR links preserve explicit frequency. Favourites, traceroute, quoted replies and reactions are built. **Not built:** waypoints, canned messages, ignored nodes, distance/bearing. Position broadcast, telemetry, replies/reactions and direct-message retries await field checks. |
 | 7 · Hardware integration | ⛔ cannot start | The board |
 | 8 · AIR target | 🟠 **it compiles again, and that is all it is** | `board.cpp` had drifted: it was calling the base board's parts on a board that has none of them — an ES8311 where there is an ES8389, a PT4103 backlight where there is an SY7200A, an ICM-20948 where there is a BHI260AP and a QMC6310N. Fixed, plus a real bug the break was hiding: the AIR was declared an AMOLED when its HI8561 is a TFT with a backlight, which would have sent every brightness change down the DCS path. **The C5 co-processor image builds** — same tree, `esp32c5` as the target, 5 GHz in the channel sweep and the band reported rather than assumed. **None of it is verified: there is no AIR board here** |
 | 9 · V2 target | 🟠 **it builds, and it now carries what V2 actually has** | New, 2026-09-14. `lilygo_device_driver` 2.3.0 added a second revision of the base board under the same device choice. **2026-09-23: V2 has more than 2.3.0 let on** — the keyboard accessory (so NFC, Sub-GHz and the 2.4 GHz scan), both panels, a BHI260AP + QMC6309 and a power key on GPIO 11. All of it is wired now. `build_t_display_p4_v2/aether.bin`, 4.73 MB, 21 % of the 6 MB app partition free (the NFC and sub-GHz stacks came with the accessory). **No V2 board exists here and nothing is verified.** See Phase 9 below |
@@ -792,20 +792,21 @@ role, and the router has no relay path.
 **Scope: LoRa only. MQTT is out** — no internet bridge and none of the config
 tree hanging off it.
 
-The radio is behind a seam. `mesh_phy` has three implementations —
-**RadioLib today** (the only file in the project that touches Arduino), our own
-SX1262 later, and a fake one that makes the whole stack host-testable before any
-hardware exists. Swapping the first for the second is one file.
+The radio is behind a seam. `mesh_phy` has two implementations —
+`mesh_phy_board.c` on the device, over `board_lora_*()` and Semtech's own SX126x
+driver (RadioLib and Arduino left the project with the driver update), and a
+fake one that makes the whole stack host-testable. **`board_lora_*()` drives
+the SX1262 on V1 only**; the V2's LR2021 and the AIR's LR1121 report no radio.
 
 **M0 is done and shipped**: colour emoji, everywhere in the OS. Not a
 Meshtastic feature as such, but Spanish mesh traffic is full of them and the OS
-used to draw every one as a box. `lv_imgfont` binds 43 Noto Color Emoji images
-(SIL OFL 1.1, 143 KB at two sizes) to codepoints and hangs them off
+used to draw every one as a box. `lv_imgfont` binds 90 Noto Color Emoji images
+(SIL OFL 1.1, ~295 KB at two sizes) to codepoints and hangs them off
 `aether_font_16.fallback`, so **every label in the OS gained emoji from one
 line** — notes, contacts, calendar events, and mesh messages when they arrive.
-The keyboard's free `USER_2` page became the picker. The first analysis said
-monochrome; building it proved that wrong, and the reversal with its evidence is
-in [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) §5.2.
+The keyboard's `USER_2` and `USER_3` pages are the two-page picker. The first
+analysis said monochrome; building it proved that wrong, and the reversal with
+its evidence is in [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) §5.2.
 
 Then five tranches: **M1** the stack with a fake PHY (the majority of the work,
 none of it needing hardware) · **M2** the real radio · **M3** Settings, including
@@ -830,14 +831,15 @@ Two things worth carrying up here because they are easy to get wrong:
 > that is *why* SFNarrow uses it. An earlier note in this repository claimed it
 > exceeded the EU868 limit; that was wrong and is corrected in the analysis. The
 > real ceiling is the **SX1262 and LR1121 PAs at +22 dBm**, so a node asking for
-> 27 transmits 22 — and must say so instead of displaying a number it does not
-> emit.
+> 27 transmits 22. Today the service always transmits at 22: the Settings power
+> slider (0–22) is saved but not applied.
 
 > **SFNarrow is not a preset.** It is `use_preset = false` plus hand-entered
 > BW/SF/CR and a frequency override, so the preset list has to be ours rather
-> than Meshtastic's enum. The stock EU868 table is **unverified** until pinned
-> against a named firmware version: a wrong coding rate does not fail loudly, it
-> just never decodes.
+> than Meshtastic's enum. The stock EU868 table is **pinned** against firmware
+> v2.7.26.54e0d8d (seven stock presets plus SFNarrow; the 500 kHz Turbo presets
+> cannot fit EU868). One gap: stock presets always tune slot 1, which is right at
+> 250 kHz and may be wrong for LongMod/LongSlow at 125 kHz.
 
 - **v2:** PKC direct messages, favourites and received device metrics are done.
   Full channel QR links now preserve explicit frequency settings. Traceroute is
@@ -845,10 +847,20 @@ Two things worth carrying up here because they are easy to get wrong:
   remains under field check after a request was seen crossing the mesh while
   the handheld still waited for the reply.
   Quoted replies and reactions are built and await field checks. Waypoints,
-  canned messages, ignored nodes and distance/bearing remain.
+  canned messages, ignored nodes and distance/bearing are not built.
   Position broadcast and direct-message timeout/retry are built and await field checks.
   This handheld now broadcasts measured battery/voltage and radio-use telemetry at most every
   30 minutes while Meshtastic is on; field verification is pending.
+- **Also built, beyond the original tranches:** a manual channel editor
+  (public / random own key / clear), an Internal/MMCX antenna choice that
+  resets to internal each time the radio starts, swipe-to-delete for direct
+  conversations, and node search, sort and favourites filter.
+- **Open code gaps (audit 2026-09-28):** power slider not applied; preset,
+  hop-limit and power changes do not call `svc_mesh_reconfigure()`; airtime
+  budget not displayed; the "Send when I move" note says 5 minutes where the
+  floor is 30; no LoRa backend for LR2021 (V2) or LR1121 (AIR); no saved
+  encrypted frame in the host suite (payload captures exist). Details in
+  [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) §10.
 
 ---
 

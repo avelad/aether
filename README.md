@@ -17,7 +17,7 @@ boards; V2 is not a respin of V1.
 | | T-Display-P4 **V1.0** | T-Display-P4 **V2.0** | T-Display-P4 **AIR** |
 |---|---|---|---|
 | Radio co-processor (Remote ID) | ESP32-C6 | ESP32-C5 (dual-band) | ESP32-C5 (dual-band) |
-| LoRa (Meshtastic) | SX1262 | LR2021 | LR1121 |
+| LoRa (Meshtastic) | SX1262 | LR2021 *(not driven yet)* | LR1121 *(not driven yet)* |
 | GPS | L76K (UART) | L76K (UART) | onboard GNSS |
 | Compass / IMU | ICM20948 | — | QMC6310N + BHI260AP |
 | Charger / gauge | LGS4056 + BQ27220 | AXP517 | AXP517 |
@@ -35,7 +35,8 @@ what is actually finished.
 
 ## Apps
 
-Launcher · Settings · Compass · Camera · Maps · Remote ID · Meshtastic — on every target.
+Launcher · Settings · Compass · Camera · Maps · Remote ID · Meshtastic — on every target
+(Meshtastic transmits and receives only on V1 for now: the V2 and AIR LoRa chips have no driver yet).
 **Recorder** — on any board with a microphone. **NFC, Sub-GHz and Espectro** —
 compiled only for V1 and V2, whose keyboard accessory carries those radios;
 they are absent from the AIR firmware. **Infrared** — AIR only.

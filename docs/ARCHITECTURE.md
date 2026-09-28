@@ -78,7 +78,7 @@ V1. Three boards, two device choices.
 | Display | MIPI-DSI (2 lanes, RGB565/888), auto-detected: **HI8561 TFT 540×1168** or **RM69A10 AMOLED 568×1232** — see §2.1 | same two | same two |
 | Backlight | **PT4103** PWM (GPIO51), ≤ 1 kHz | **SY7200A** PWM (GPIO50), 20 kHz | **SY7200A** PWM (GPIO50) |
 | Remote ID radio | **ESP32-C6** on SDIO2 (GPIO14–19), `kEsp32c6En`/`WakeUp` via XL9535 | **ESP32-C5** on SDIO2, *same pins as V1* | **ESP32-C5** on SDIO2 (dual-band 2.4/5 GHz) |
-| LoRa (Meshtastic) | **SX1262** (SPI1, `cs=24 busy=6`), RadioLib | **LR2021** (SPI1, `cs=7 busy=6`), fitted — no runtime choice | **LR1121** (SPI1, `cs=7 busy=6`), RadioLib |
+| LoRa (Meshtastic) | **SX1262** (SPI1, `cs=24 busy=6`), Semtech SX126x driver via `usp_cpp_bus_driver` — **the only LoRa chip Aether drives** | **LR2021** (SPI1, `cs=7 busy=6`), fitted — **not driven yet** | **LR1121** (SPI1, `cs=7 busy=6`) — **not driven yet** |
 | GPS | **L76K** UART (tx=22 rx=23) + `kGpsWakeUp` | **L76K** UART (tx=37 rx=38, PPS=36) | onboard **GNSS** |
 | Compass / IMU | **ICM20948** (accel+gyro+AK09916 mag), or **QMI8658** + **QMC6309** — autodetected | **BHI260AP** + **QMC6309** mag | **QMC6310N** mag + **BHI260AP** |
 | Charger / gauge | LGS4056HDA + **BQ27220** | **AXP517** (both) | **AXP517** |
@@ -281,7 +281,7 @@ aether/
 │   ├── svc_mesh/                      Meshtastic client service (§9)
 │   ├── rid_link/                      vendored from esp32-p4 (COBS+CRC link protocol)
 │   ├── opendroneid/                   vendored from esp32-p4 (ODID decode)
-│   ├── meshtastic_proto/             nanopb-generated from official .proto (pinned)
+│   ├── meshtastic/                    protocol stack: header, crypto, hand-written protobuf, NodeDB, messages, config, QR (§9)
 │   ├── app_launcher/
 │   ├── app_settings/
 │   ├── app_compass/
@@ -289,7 +289,7 @@ aether/
 │   ├── app_recorder/                  registered only if a mic is present (runtime-gated)
 │   ├── app_maps/
 │   ├── app_remoteid/
-│   ├── app_mesh/
+│   ├── app_meshtastic/                conversations, nodes, traceroute
 │   ├── app_nfc/                       AIR only (Kconfig-gated); base+keyboard NFC is backlog
 │   └── app_ir/                        AIR only (Kconfig-gated)
 ├── coproc/
@@ -355,7 +355,8 @@ void os_app_register(const os_app_t *app);   // called from a constructor per ap
 A **service** owns a radio + a data store and runs whether or not its app is foreground:
 
 - `svc_rid` — drives the C6/C5 link, feeds `aircraft_store`, emits `EVT_RID_NEW_AIRCRAFT`.
-- `svc_mesh` — drives LoRa, maintains the mesh NodeDB + message log, emits `EVT_MESH_RX`.
+- `svc_mesh` — drives LoRa through `mesh_phy`, maintains the mesh NodeDB + message log, and
+  raises Meshtastic notifications through `os_notify` directly (no event bus message).
 
 A **service supervisor** in `os_core` starts/stops each service task and powers its radio based
 on two inputs: the Settings **background toggle**, and whether the owning app is foreground.
@@ -405,10 +406,10 @@ A typed key/value model persisted in **NVS**, with a Settings app rendering it. 
   AMOLED — abstracted behind `board_set_brightness()`, since the driver auto-detects the panel),
   auto-dim timeout, **rotation** (Auto / 0 / 90 / 180 / 270; see §7.6).
 - **Notifications:** per-app enable + sound/haptic/led; global Do Not Disturb.
-- **Services:** `rid.background` (on/off), `mesh.background` (on/off); full Meshtastic LoRa config
-  (region, named preset **or** custom BW/SF/CR, frequency override, hop limit, TX power, boosted
-  gain) + primary channel name/PSK — defaulting to the "SFNarrow" preset (§9); Remote ID TTL and
-  log-to-SD.
+- **Services:** `rid.background` (on/off), `mesh.background` (on/off); Meshtastic config in
+  `/store/mesh.cfg` — names, a preset from a fixed EU868 table (SFNarrow is one row), hop limit,
+  TX power (saved, not yet applied), eight channels, position sharing, per-conversation alerts —
+  defaulting to LongFast (§9); Remote ID TTL and log-to-SD.
 - **Language:** UI language (see 7.2).
 - **Time:** set from **GPS/GNSS** (configurable sync interval) or **SNTP over Ethernet** when the
   base board is connected; the RTC (PCF8563 on base) holds time between syncs; timezone; manual
@@ -616,51 +617,53 @@ networking.
 
 ## 9. Meshtastic client service (`svc_mesh`) — subset design
 
-**Decision: reimplement a client subset on RadioLib + nanopb + mbedTLS**, using the **official
-protobufs** (pinned). Rationale: the LILYGO driver already ships RadioLib with a non-Arduino HAL
-(`RadioLibHal`), so we avoid dragging the Arduino-coupled upstream firmware into an ESP-IDF OS,
-and an app only needs a messaging client, not a full node with MQTT/modules/admin.
+**Decision: reimplement a client subset** in plain C over mbedTLS, with a small
+hand-written protobuf codec pinned field by field to `meshtastic/protobufs`
+v2.7.26. The original plan was RadioLib + nanopb + generated protobufs; both
+went: RadioLib left with the LILYGO driver update, and nanopb is not in the
+Espressif registry and would have added a generator to the build. An app only
+needs a messaging client, not a full node with MQTT/modules/admin. The reasoning
+and every decision live in [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md); status
+lives in the ROADMAP.
 
-**Layers**
+**Layers** (all in `components/meshtastic` unless noted)
 
-1. **PHY** — RadioLib on SX1262 (base) / LR1121 (AIR) via the driver's HAL. The LoRa config is
-   **fully configurable in Settings** and supports either a **named Meshtastic modem preset**
-   (LongFast, …) or a **custom modem config** (explicit BW/SF/CR) with a frequency override, plus
-   hop limit, TX power and boosted-RX gain. Meshtastic sync word `0x2b`, preamble.
-   **Default shipped config = "SFNarrow"** (the target community's preset, from the supplied
-   guide): EU868, custom modem **BW 62.5 kHz / SF 7 / CR 4/5**, **frequency override 869.618 MHz**,
-   hop limit 5, TX 27 dBm, boosted RX gain on; primary channel 0 name **"SFNarrow"**, PSK = the
-   default key (base64 `AQ==` = the 1-byte `0x01` default, which expands to the well-known 16-byte
-   key — see layer 3). All of it is editable at runtime.
-2. **Packet** — parse the (unencrypted) header: `dest`, `sender`, `packetId`, `flags`
-   (`hopLimit`, `wantAck`, `viaMQTT`), and the 1-byte **channel hash** that selects which channel
-   (and therefore which key) to try.
-3. **Crypto** — AES-256/128-**CTR** via **mbedTLS**. The **key is the channel PSK itself** (the
-   short "default" PSK expands to a well-known 16-byte key; longer PSKs are used as-is, 128 or
-   256-bit). The 1-byte channel hash in the header is `f(channel name, PSK)` and only *selects* the
-   key — it is not part of it. The CTR nonce/IV is built from `packetId` + `sender`. Decrypt →
-   payload.
-4. **Decode** — nanopb decodes the payload `Data` submessage; we handle `TEXT_MESSAGE`,
-   `NODEINFO` (`User`), `POSITION`, and basic `TELEMETRY`.
-5. **Router** — dedup by `(sender, packetId)` in a seen-cache; **flood rebroadcast** when
-   `hopLimit > 0` and the packet isn't ours; TX our own messages with a fresh `packetId`.
-6. **NodeDB** — in-RAM node table (id, long/short name, position, SNR, lastHeard), persisted to
-   `/sdcard/mesh/` and/or NVS.
+1. **PHY** — `mesh_phy` seam. `mesh_phy_board.c` sits on `board_lora_*()`, which
+   drives the **SX1262 on V1 only**, through Semtech's SX126x driver
+   (`usp_cpp_bus_driver`). V2 (LR2021) and AIR (LR1121) have no backend yet.
+   `mesh_phy_fake.c` serves host tests and the simulator. Sync word `0x2B`,
+   preamble 16, boosted RX on, TX at the PA ceiling (22 dBm). Duty cycle: 360 s
+   of TX per rolling hour, enforced.
+2. **Config** — `/store/mesh.cfg`, text. Region is fixed to **EU868**; the preset
+   is a row of our own table (seven stock presets + SFNarrow). Default:
+   **LongFast**, hop limit 3, position off. A full QR link may carry an explicit
+   frequency.
+3. **Packet + crypto** — 16-byte header, channel hash, AES-CTR with the expanded
+   PSK for channels; **PKC** (X25519 + AES-CCM) for direct messages, which are
+   never sent with a channel key.
+4. **Decode** — `mesh_proto.c`: `Data`, `User`, `Position`, `Routing`,
+   `DeviceMetrics`, `RouteDiscovery`. Text, NodeInfo, Position, Routing,
+   Telemetry and Traceroute ports are handled; others are ignored.
+5. **Router** — `(from, id)` seen-cache for deduplication. The device is fixed
+   **CLIENT_MUTE**: it never relays, but it acknowledges `want_ack` packets
+   addressed to it and answers NodeInfo and traceroute requests addressed to it.
+6. **NodeDB + messages** — up to 1024 nodes and 300 messages in RAM,
+   persisted to `/sdcard/Meshtastic/nodes.txt` and `messages.txt` by
+   write-and-rename, pruned after 30 days on load.
 
-**App UI** (`app_mesh`): channel message list + compose (LVGL on-screen keyboard), node list with
-detail, and node positions surfaced to Maps. Incoming messages raise `os_notify`.
+**Service** (`svc_mesh`) — one task (12 KB stack, priority 3, below LVGL) owns
+the radio lifecycle (gated on the Meshtastic radio switch and airplane mode), a
+four-slot transmit queue, DM retries (3 attempts, 30 s ACK window), traceroute,
+position and telemetry timers, and notifications through `os_notify`.
 
-**Scope by version**
+**App UI** (`app_meshtastic`, `.needs_sd`): conversations (all / channels /
+direct), node list with search, sort and favourites, node detail, traceroute,
+replies and reactions. Settings › Meshtastic holds identity, radio, alerts,
+location, antenna, channels and QR sharing. Maps draws the node layer.
 
-- **v1:** primary channel, PSK (default key), TX/RX text, node list + positions, message
-  notification. Interop target: a stock Meshtastic network on the **SFNarrow** custom-modem config
-  above (which requires the custom BW/SF/CR path, not just a named preset).
-- **v2:** multiple channels; **PKC** direct messages (X25519 + AES-CCM, added upstream in 2.5.0)
-  via mbedTLS; telemetry views.
-
-**Interop caveat:** we track the protocol version we build against; upstream protocol drift is
-our maintenance cost (the price of Option B). Because we pull the **official `.proto`**, schema
-changes are a regenerate-and-review, not a rewrite.
+**Interop caveat:** we track the protocol version we build against (firmware
+v2.7.26.54e0d8d); upstream drift is our maintenance cost, and with a
+hand-written codec a new field is a reviewed edit, not a regenerate.
 
 **Licensing:** using Meshtastic definitions/algorithms makes the OS a GPL-3.0 combined work —
 already required by the GPL-3.0 LILYGO driver. See LICENSE.
@@ -678,7 +681,7 @@ already required by the GPL-3.0 LILYGO driver. See LICENSE.
 | Recorder | both **if mic** | ES8311 / ES8389 ADC (I2S) | record WAV mono to `/sdcard/recordings` + playback; runtime-gated on `board_has_mic()` (the mic may be on the keyboard accessory); keyboard **Record** key launches it |
 | Maps | both | GPS + SD tiles | slippy-map from `/sdcard/maps`, own position + Remote ID overlay |
 | Remote ID | both | C6 / C5 sniffer | §8, local LVGL UI |
-| Meshtastic | both | SX1262 / LR1121 | §9, messaging client |
+| Meshtastic | all (radio on V1 only) | SX1262 (V1); LR2021 / LR1121 not driven | §9, messaging client |
 | NFC | **AIR** | ST25R3916 (ST RFAL, I2C) | read/save/emulate ISO14443A/B + ISO15693; MIFARE. Flipper-style, scoped. Base+keyboard NFC (SPI) is backlog |
 | Infrared | **AIR** | IR TX/RX (RMT, NEC) | learn/save/replay remote codes to `/sdcard/ir` |
 
@@ -736,8 +739,8 @@ sub-GHz (CC1101), 2.4 GHz (nRF24L01), and **NFC** (ST25R3916 over SPI).
 ## 12. Testing
 
 - **Host-testable (IDF `linux` target + Unity):** `rid_link` COBS+CRC framing (already has 2003
-  round-trip checks upstream), Meshtastic packet parse + AES-CTR against known vectors, nanopb
-  decode of captured payloads, i18n catalog completeness (no missing keys per language).
+  round-trip checks upstream), Meshtastic header, crypto, PKC (RFC 7748 vectors), protobuf
+  decode of payloads captured off the air (`test/host/test_mesh_*.c`), i18n catalog completeness (no missing keys per language).
 - **On-hardware bring-up gates** are enumerated per phase in the ROADMAP.
 
 ---
@@ -748,7 +751,7 @@ sub-GHz (CC1101), 2.4 GHz (nRF24L01), and **NFC** (ST25R3916 over SPI).
 2. `SKY13453` antenna routing on the base board vs concurrent LoRa + C6 RX.
 3. AIR GPS source API (onboard GNSS access path) and its driver.
 4. Camera stack (`esp_video`) support for the specific sensor variant fitted.
-5. Meshtastic region/preset defaults to ship, and the exact protocol version to target for v1.
+5. ~~Meshtastic region/preset defaults and protocol version~~ — settled: EU868, LongFast default, firmware v2.7.26.54e0d8d.
 6. **Microphone presence**: whether a physical mic is fitted on the base board, on the AIR, or
    only on the keyboard accessory (the *Record* key hints at the last) — probe the codec I2S-RX at
    boot; Recorder gates on `board_has_mic()`.

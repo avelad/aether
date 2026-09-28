@@ -391,6 +391,11 @@ just **295 KB** between them — a whole app averages ~15 KB.
 | `app_mesh` | ~25 KB | comparable to the others |
 | **Total** | **395–685 KB** | |
 
+> **Superseded for Meshtastic (2026-09-28).** RadioLib and nanopb never shipped:
+> the LILYGO driver update replaced RadioLib with Semtech's SX126x driver, and
+> the protobuf subset is a hand-written `mesh_proto.c`. The app is
+> `app_meshtastic`. See [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md).
+
 That puts the P4 app at **2.45 – 2.75 MB**, or **61–69 % of a 4 MB slot**, with
 roughly **1.25 MB of headroom** left for Phase 8 (NFC, IR) and the keyboard RF
 apps.
@@ -1524,7 +1529,7 @@ between them come from the hardware, not from taste.
 | Remote ID | C6/C5, **sniffer** | Wi-Fi, Bluetooth | off |
 | Wi-Fi (internet) | C6/C5, **hosted** | Remote ID | off |
 | Bluetooth (GATT) | C6/C5, **hosted** | Remote ID | off |
-| Meshtastic | **LoRa** — SX1262 / LR1121, SPI1 | nothing | off (it transmits) |
+| Meshtastic | **LoRa** — SX1262 (V1; LR2021/LR1121 not driven yet), SPI1 | nothing | off (it transmits) |
 | GNSS | its own receiver | nothing | **stays on** |
 | Ethernet | IP101 + the P4's own MAC | nothing | **stays on** |
 
