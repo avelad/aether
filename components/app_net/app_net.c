@@ -45,6 +45,7 @@ static netscan_error_t s_last_error;
 static int s_last_view = -1;
 static bool s_wide;
 static bool s_wake_held, s_editing;
+static bool s_visible[NETSCAN_PORTS + 1];
 
 static netscan_job_t view_job(view_t view)
 {
@@ -52,6 +53,21 @@ static netscan_job_t view_job(view_t view)
         NETSCAN_SCAN, NETSCAN_MDNS, NETSCAN_PING, NETSCAN_ROUTE, NETSCAN_PORTS
     };
     return jobs[view];
+}
+
+/* Results belong to this opening of the app and, for diagnostics, to the
+ * target currently shown in the input. Workers may finish after a tab change
+ * or after Home, so keep their busy state but never draw an older result. */
+static void snapshot_current(void)
+{
+    netscan_job_t job = view_job(s_view);
+    svc_netscan_snapshot(job, &s_snap);
+    if (!s_visible[job] ||
+        (job >= NETSCAN_PING && strcmp(s_snap.target, s_target) != 0)) {
+        bool busy = s_snap.busy;
+        memset(&s_snap, 0, sizeof s_snap);
+        s_snap.busy = busy;
+    }
 }
 
 static void wake_sync(uint32_t busy_mask)
@@ -109,9 +125,13 @@ static void start_job(netscan_job_t job)
     s_editing = false;
     bool started = svc_netscan_start(job, s_target);
     if (started) {
+        s_visible[job] = true;
         os_haptic_click();
+    } else {
+        svc_netscan_snapshot(job, &s_snap);
+        if (s_snap.error == NETSCAN_ERROR_RESOURCE) s_visible[job] = true;
     }
-    svc_netscan_snapshot(view_job(s_view), &s_snap);
+    snapshot_current();
     s_busy_mask = svc_netscan_busy_mask();
     wake_sync(s_busy_mask);
     s_last_view = -1;
@@ -134,7 +154,7 @@ static void tab_clicked(lv_event_t *e)
     os_input_hide();
     s_editing = false;
     s_view = (view_t)(intptr_t)lv_event_get_user_data(e);
-    svc_netscan_snapshot(view_job(s_view), &s_snap);
+    snapshot_current();
     s_last_view = -1;
     body_build();
     os_haptic_click();
@@ -155,6 +175,9 @@ static void target_selected(lv_event_t *e)
 {
     const char *ip = (const char *)lv_event_get_user_data(e);
     snprintf(s_target, sizeof s_target, "%s", ip);
+    s_visible[NETSCAN_PING] = false;
+    s_visible[NETSCAN_ROUTE] = false;
+    s_visible[NETSCAN_PORTS] = false;
     s_selected = -1;
     for (unsigned i = 0; i < s_snap.host_count; ++i)
         if (strcmp(s_snap.hosts[i].ip, ip) == 0) { s_selected = (int)i; break; }
@@ -166,7 +189,7 @@ static void tool_selected(lv_event_t *e)
 {
     s_view = (view_t)(intptr_t)lv_event_get_user_data(e);
     s_editing = false;
-    svc_netscan_snapshot(view_job(s_view), &s_snap);
+    snapshot_current();
     s_last_view = -1;
     body_build();
 }
@@ -568,7 +591,7 @@ static void body_build(void)
 static void tick(lv_timer_t *timer)
 {
     LV_UNUSED(timer);
-    svc_netscan_snapshot(view_job(s_view), &s_snap);
+    snapshot_current();
     s_busy_mask = svc_netscan_busy_mask();
     wake_sync(s_busy_mask);
     unsigned items = s_snap.host_count + s_snap.service_count + s_snap.ping_count +
@@ -644,9 +667,14 @@ static void resized(lv_event_t *e)
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
+    s_view = V_LAN;
+    s_selected = -1;
+    s_target[0] = '\0';
+    memset(s_visible, 0, sizeof s_visible);
+    s_last_view = -1;
     s_editing = false;
     s_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
-    svc_netscan_snapshot(view_job(s_view), &s_snap);
+    snapshot_current();
     s_busy_mask = svc_netscan_busy_mask();
     wake_sync(s_busy_mask);
     build_face();
@@ -659,6 +687,8 @@ static void on_destroy(void)
     os_input_hide();
     s_editing = false;
     if (s_timer) { lv_timer_delete(s_timer); s_timer = NULL; }
+    for (int job = NETSCAN_SCAN; job <= NETSCAN_PORTS; ++job)
+        svc_netscan_cancel((netscan_job_t)job);
     wake_sync(0);
     s_root = s_body = s_status = s_target_field = s_host_list = s_detail_panel = NULL;
 }
