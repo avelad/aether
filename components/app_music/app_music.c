@@ -990,6 +990,7 @@ static lv_obj_t *s_qlist;
 
 static void qrow_cb(lv_event_t *e)
 {
+    if (os_list_click_blocked(s_qlist, e)) return;
     player_start_pos((int)(intptr_t)lv_event_get_user_data(e));
     os_view_pop();                 /* back to the track you just chose */
 }
@@ -1105,6 +1106,7 @@ static void queue_view(lv_obj_t *root)
     lv_obj_set_style_text_color(hn, lv_color_hex(0x484f58), LV_PART_MAIN);
 
     s_qlist = os_list_create(root);
+    os_list_set_virtual(s_qlist, OS_ROW_MIN);
     os_list_set(s_qlist, left, queue_build_row, NULL);
     pl_unlock();
 }
@@ -1875,6 +1877,7 @@ static void refresh_view(void);
 
 static void row_cb(lv_event_t *e)
 {
+    if (os_list_click_blocked(s_list, e)) return;
     int i = (int)(intptr_t)lv_event_get_user_data(e);
     if (i < 0 || i >= s_ecount) return;
 
@@ -2030,6 +2033,7 @@ static void on_create(lv_obj_t *root)
     os_nowplaying_bar(root);
 
     s_list = os_list_create(root);
+    os_list_set_virtual(s_list, OS_ROW_MIN);
 
     /* ONLY ON A FRESH OPEN. on_resume() rebuilds through here when the
      * now-playing view is popped, and scan_start_dir() resets the browser to

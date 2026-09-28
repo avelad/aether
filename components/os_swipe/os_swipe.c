@@ -21,6 +21,15 @@ static lv_obj_t *s_open;
  * one click, every swipe-to-open was immediately followed by a tap-to-close and
  * the row snapped shut: the animation ran out to -77 px and straight back. */
 static lv_obj_t *s_gesture_row;
+static void slide_exec(void *obj, int32_t v);
+
+static void front_deleted_cb(lv_event_t *e)
+{
+    lv_obj_t *front = lv_event_get_target(e);
+    if (s_open == front) s_open = NULL;
+    if (s_gesture_row == front) s_gesture_row = NULL;
+    lv_anim_delete(front, slide_exec);
+}
 
 
 static void slide_exec(void *obj, int32_t v)
@@ -217,6 +226,7 @@ lv_obj_t *os_swipe_row_create(lv_obj_t *parent, lv_event_cb_t on_delete,
     lv_obj_set_gesture_bubble(front, false);
     lv_obj_add_event_cb(front, front_settled_cb, LV_EVENT_SIZE_CHANGED, NULL);
     lv_obj_add_event_cb(front, front_settled_cb, LV_EVENT_STYLE_CHANGED, NULL);
+    lv_obj_add_event_cb(front, front_deleted_cb, LV_EVENT_DELETE, NULL);
     lv_obj_add_event_cb(front, front_gesture_cb, LV_EVENT_GESTURE, NULL);
     lv_obj_add_event_cb(front, front_click_guard, LV_EVENT_CLICKED, NULL);
     if (on_click) lv_obj_add_event_cb(front, on_click, LV_EVENT_CLICKED, user);

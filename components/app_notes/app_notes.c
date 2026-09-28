@@ -815,6 +815,7 @@ static void rebuild_editor_async(void *unused)
  * loses a note. */
 static void swipe_delete_cb(lv_event_t *ev)
 {
+    if (os_list_click_blocked(s_list, ev)) return;
     int k = (int)(intptr_t)lv_event_get_user_data(ev);
     if (k < 0 || k >= s_scount) return;
     delete_note(s_all[s_shown[k]].name);
@@ -823,6 +824,7 @@ static void swipe_delete_cb(lv_event_t *ev)
 
 static void open_cb(lv_event_t *ev)
 {
+    if (os_list_click_blocked(s_list, ev)) return;
     int k = (int)(intptr_t)lv_event_get_user_data(ev);
     if (k < 0 || k >= s_scount) return;
     os_haptic_click();
@@ -1024,6 +1026,7 @@ static void show_list(void)
         else            os_empty(s_root, T(T_EMPTY), NULL);
     } else {
         s_list = os_list_create(s_root);
+        os_list_set_virtual(s_list, ROW_H);
         /* os_list_create() asks for flex_grow 1, and flex_grow only resolves
          * against a definite height. */
         lv_obj_set_height(s_list, 0);

@@ -21,6 +21,15 @@ landscape.
 ./sim/build/aether_sim --smoke
 ```
 
+`--test-os-list` checks the opt-in virtual list with 5,000 synthetic rows. It
+jumps to distant indices, verifies that the corresponding row is present while
+the number of mounted children stays bounded, and checks that replacing the
+data set resets the scroll position. `test/ui/run.sh` runs it automatically.
+
+```bash
+./sim/build/aether_sim --test-os-list
+```
+
 `--test-calculator` drives the calculator's real button callbacks in portrait and
 landscape. It checks consecutive digits, decimals, backspace, sign, result
 continuation, implicit multiplication and scientific exponents. It also checks

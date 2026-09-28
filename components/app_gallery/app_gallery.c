@@ -624,6 +624,7 @@ static void refresh_view(void);
 
 static void row_cb(lv_event_t *e)
 {
+    if (os_list_click_blocked(s_list, e)) return;
     int i = (int)(intptr_t)lv_event_get_user_data(e);
     if (i < 0 || i >= s_count) return;
     if (s_entries[i].isdir) {
@@ -640,6 +641,7 @@ static void row_cb(lv_event_t *e)
 /* The trash the swipe reveals. Only ever reached on an image row. */
 static void swipe_delete_cb(lv_event_t *e)
 {
+    if (os_list_click_blocked(s_list, e)) return;
     int i = (int)(intptr_t)lv_event_get_user_data(e);
     if (i < 0 || i >= s_count || s_entries[i].isdir) return;
     char path[PATHBUF * 2];
@@ -814,6 +816,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_text_color(s_path_lbl, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
 
     s_list = os_list_create(root);
+    os_list_set_virtual(s_list, OS_ROW_MIN);
 
     /* Only on a fresh open -- on_resume() rebuilds through here and would
      * otherwise walk the user back out of whatever folder they opened. */

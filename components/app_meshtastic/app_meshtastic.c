@@ -882,6 +882,7 @@ static void thread_create(lv_obj_t *root)
 
 static void conv_open_cb(lv_event_t *e)
 {
+    if (os_list_click_blocked(s_list, e)) return;
     const int index = (int)(intptr_t)lv_event_get_user_data(e);
     if (index < 0 || index >= s_conv_n) return;
     s_open = s_conv[index];
@@ -894,6 +895,7 @@ static void conv_open_cb(lv_event_t *e)
 
 static void conv_delete_cb(lv_event_t *e)
 {
+    if (os_list_click_blocked(s_list, e)) return;
     const int index = (int)(intptr_t)lv_event_get_user_data(e);
     if (index < 0 || index >= s_conv_n || !s_conv[index].dm) return;
     const mesh_conv_t conv = s_conv[index];
@@ -946,7 +948,7 @@ static void conv_row(lv_obj_t *parent, int index, void *user)
     if (c->dm) {
         card = os_swipe_row_create(parent, conv_delete_cb, conv_open_cb,
                                    (void *)(intptr_t)index);
-        lv_obj_set_height(card, LV_SIZE_CONTENT);
+        lv_obj_set_height(card, 144);
         lv_obj_set_style_min_height(card, OS_ROW_MIN, LV_PART_MAIN);
         lv_obj_set_style_bg_color(card, lv_color_hex(0x161b22), LV_PART_MAIN);
         lv_obj_set_style_radius(card, 10, LV_PART_MAIN);
@@ -958,6 +960,7 @@ static void conv_row(lv_obj_t *parent, int index, void *user)
         lv_obj_set_style_text_font(card, &aether_font_26, LV_PART_MAIN);
     } else {
         card = row_card(parent);
+        lv_obj_set_height(card, 144);
         lv_obj_set_clickable(card, true);
         lv_obj_add_event_cb(card, conv_open_cb, LV_EVENT_CLICKED,
                             (void *)(intptr_t)index);
@@ -1715,6 +1718,7 @@ static void node_open(uint32_t num)
 
 static void node_open_cb(lv_event_t *e)
 {
+    if (os_list_click_blocked(s_list, e)) return;
     const int index = (int)(intptr_t)lv_event_get_user_data(e);
     const mesh_node_t *n = mesh_nodedb_at(index);
     if (n != NULL) node_open(n->num);
@@ -1820,6 +1824,7 @@ static void node_row(lv_obj_t *parent, int index, void *user)
     if (n == NULL) return;
 
     lv_obj_t *card = row_card(parent);
+    lv_obj_set_height(card, 144);
     lv_obj_set_clickable(card, true);
     lv_obj_add_event_cb(card, node_open_cb, LV_EVENT_CLICKED, (void *)(intptr_t)real);
 
@@ -2052,10 +2057,7 @@ static void rebuild(lv_obj_t *root)
             return;
         }
         s_list = os_list_create(root);
-        /* Three lines a row here against one elsewhere, so a page of sixty is
-         * three times the work it is on every other list. Twenty fills the
-         * screen twice over and the rest arrives on scroll. */
-        os_list_set_page_size(s_list, 20);
+        os_list_set_virtual(s_list, 144);
         os_list_set(s_list, s_idx_n, node_row, NULL);
         return;
     }
@@ -2063,6 +2065,7 @@ static void rebuild(lv_obj_t *root)
     collect_convs();
     if (s_conv_n == 0) { empty(root, M(M_NOMSG), M(M_QUIET)); return; }
     s_list = os_list_create(root);
+    os_list_set_virtual(s_list, 144);
     os_list_set(s_list, s_conv_n, conv_row, NULL);
 }
 

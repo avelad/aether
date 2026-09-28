@@ -1154,6 +1154,7 @@ static void banner(lv_obj_t *root)
 
 static void row_open_cb(lv_event_t *ev)
 {
+    if (os_list_click_blocked(s_list, ev)) return;
     int i = (int)(intptr_t)lv_event_get_user_data(ev);
     os_haptic_click();
     os_input_hide();
@@ -1162,6 +1163,7 @@ static void row_open_cb(lv_event_t *ev)
 
 static void row_delete_cb(lv_event_t *ev)
 {
+    if (os_list_click_blocked(s_list, ev)) return;
     int i = (int)(intptr_t)lv_event_get_user_data(ev);
     if (i < 0 || i >= s_count) return;
     os_haptic_click();
@@ -1360,6 +1362,7 @@ static void show_list(void)
     lv_obj_set_width(s_results, 0);
     lv_obj_set_flex_grow(s_results, 1);
     s_list = os_list_create(s_root);
+    os_list_set_virtual(s_list, OS_ROW_MIN);
     filter_list();
 }
 

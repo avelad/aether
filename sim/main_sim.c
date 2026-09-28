@@ -55,6 +55,7 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "os_lock.h"
+#include "os_list.h"
 #include "os_notify.h"
 #include "os_power.h"
 #include "os_kbdled.h"
@@ -680,6 +681,64 @@ static int count_objects(lv_obj_t *o)
     for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
         n += count_objects(lv_obj_get_child(o, i));
     return n;
+}
+
+static void settle(int frames);
+static void harness_unlock(void);
+
+static void virtual_list_test_row(lv_obj_t *parent, int index, void *user)
+{
+    (void)user;
+    lv_obj_t *row = lv_button_create(parent);
+    lv_obj_set_size(row, LV_PCT(100), 96);
+    lv_obj_t *label = lv_label_create(row);
+    lv_label_set_text_fmt(label, "%d", index);
+}
+
+static bool virtual_list_has_index(lv_obj_t *list, int index)
+{
+    char expected[16];
+    snprintf(expected, sizeof expected, "%d", index);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(list); i++) {
+        lv_obj_t *row = lv_obj_get_child(list, i);
+        if (lv_obj_get_child_count(row) == 0) continue; /* logical extent */
+        lv_obj_t *label = lv_obj_get_child(row, 0);
+        if (strcmp(lv_label_get_text(label), expected) == 0) return true;
+    }
+    return false;
+}
+
+static int run_os_list_test(void)
+{
+    for (int f = 0; f < 3000 && os_app_count() == 0; f++) settle(1);
+    if (!os_app_count()) return 1;
+    harness_unlock();
+    os_ui_lock();
+    lv_obj_t *list = os_list_create(lv_screen_active());
+    lv_obj_set_size(list, 400, 500);
+    os_list_set_virtual(list, 96);
+    os_list_set(list, 5000, virtual_list_test_row, NULL);
+
+    const int checks[] = {0, 500, 2500, 4999};
+    int bad = 0;
+    for (unsigned i = 0; i < sizeof checks / sizeof checks[0]; i++) {
+        lv_obj_scroll_to_y(list, checks[i] * 104, LV_ANIM_OFF);
+        lv_obj_update_layout(list);
+        int count = (int)lv_obj_get_child_count(list);
+        if (count > 40 || !virtual_list_has_index(list, checks[i])) {
+            printf("E os-list: index %d missing or %d children mounted\n", checks[i], count);
+            bad++;
+        }
+    }
+    os_list_set(list, 10, virtual_list_test_row, NULL);
+    if (lv_obj_get_scroll_y(list) != 0 || !virtual_list_has_index(list, 0)) {
+        printf("E os-list: new data set did not reset to the first row\n");
+        bad++;
+    }
+    lv_obj_delete(list);
+    os_ui_unlock();
+    if (!bad) printf("I os-list: 5,000 rows, bounded window, direct jumps and reset passed\n");
+    return bad ? 1 : 0;
 }
 
 static void start_shell(void)
@@ -1530,6 +1589,7 @@ int main(int argc, char **argv)
     bool settings_test = false;
     bool meshtastic_test = false;
     bool launcher_test = false;
+    bool os_list_test = false;
     const char *shot_app = NULL, *shot_out = NULL, *cmp_ref = NULL;
     const char *wifi_join_ssid = NULL;
     int wifi_join_cred = 1;
@@ -1561,6 +1621,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--test-meshtastic")) meshtastic_test = true;
         if (!strcmp(argv[i], "--test-settings")) settings_test = true;
         if (!strcmp(argv[i], "--test-launcher")) launcher_test = true;
+        if (!strcmp(argv[i], "--test-os-list")) os_list_test = true;
         if (!strcmp(argv[i], "--audit-fonts")) audit = true;
         if (!strcmp(argv[i], "--audit-touch")) touch = true;
         /* --shot <app-id> <out.bmp> [--landscape] renders one app and writes
@@ -1697,6 +1758,7 @@ int main(int argc, char **argv)
     if (settings_test) return run_settings_test();
     if (meshtastic_test) return run_meshtastic_test();
     if (launcher_test) return run_launcher_test();
+    if (os_list_test) return run_os_list_test();
 
     if (shot_app) {
         for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }

@@ -116,6 +116,40 @@ echo "$calc_log" | grep -E '^  |^calculator:'
 [ "$calc_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
+echo "virtual list bounds and direct jumps:"
+list_log=$(cd "$ROOT/sim" && run_sim "$SIM" --test-os-list)
+list_rc=$?
+echo "$list_log" | grep -E '^I os-list:|^E os-list:'
+[ "$list_rc" -eq 0 ] || fail=$((fail+1))
+
+echo
+echo "Files scroll does not activate a row:"
+FILES_SCROLL_OUT=$(mktemp -d /tmp/aether-ui-files-scroll.XXXXXX)
+mkdir -p "$FILES_SCROLL_OUT/sdcard"
+cp "$ROOT/test/ui/maps-nvs.txt" "$FILES_SCROLL_OUT/sim_nvs.txt"
+for n in $(seq -w 1 120); do touch "$FILES_SCROLL_OUT/sdcard/file-$n.txt"; done
+files_drag_log=$(cd "$FILES_SCROLL_OUT" && SDL_VIDEODRIVER=dummy \
+  AETHER_SIM_SD="$FILES_SCROLL_OUT/sdcard" run_sim "$SIM" \
+  --shot files "$FILES_SCROLL_OUT/drag.bmp" --drag 300,900,300,260,0 \
+  --tap 250,500,400)
+files_drag_rc=$?
+files_short_log=$(cd "$FILES_SCROLL_OUT" && SDL_VIDEODRIVER=dummy \
+  AETHER_SIM_SD="$FILES_SCROLL_OUT/sdcard" run_sim "$SIM" \
+  --shot files "$FILES_SCROLL_OUT/short.bmp" --drag 250,500,250,486,400)
+files_short_rc=$?
+files_tap_log=$(cd "$FILES_SCROLL_OUT" && SDL_VIDEODRIVER=dummy \
+  AETHER_SIM_SD="$FILES_SCROLL_OUT/sdcard" run_sim "$SIM" \
+  --shot files "$FILES_SCROLL_OUT/tap.bmp" --tap 250,500,400)
+files_tap_rc=$?
+echo "$files_drag_log" | grep '^I shot: files ->'
+echo "$files_short_log" | grep '^I shot: files ->'
+echo "$files_tap_log" | grep '^I shot: files ->'
+[ "$files_drag_rc" -eq 0 ] && echo "$files_drag_log" | grep -q 'view depth 1, showing files' || fail=$((fail+1))
+[ "$files_short_rc" -eq 0 ] && echo "$files_short_log" | grep -q 'view depth 1, showing files' || fail=$((fail+1))
+[ "$files_tap_rc" -eq 0 ] && echo "$files_tap_log" | grep -q 'view depth 2, showing files' || fail=$((fail+1))
+rm -rf "$FILES_SCROLL_OUT"
+
+echo
 echo "Remote ID:"
 rid_log=$(cd "$ROOT/sim" && AETHER_SCAN_FEED=/nonexistent-remoteid-test run_sim "$SIM" --test-remoteid)
 rid_rc=$?

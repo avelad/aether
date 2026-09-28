@@ -474,7 +474,11 @@ static void new_cb(lv_event_t *e)
     }
     open_editor(-1);
 }
-static void row_cb(lv_event_t *e) { open_editor((int)(intptr_t)lv_event_get_user_data(e)); }
+static void row_cb(lv_event_t *e)
+{
+    if (os_list_click_blocked(s_list, e)) return;
+    open_editor((int)(intptr_t)lv_event_get_user_data(e));
+}
 
 static void toggle_cb(lv_event_t *e)
 {
@@ -584,6 +588,7 @@ static void build_list(lv_obj_t *root)
     }
 
     s_list = os_list_create(root);
+    os_list_set_virtual(s_list, 108);
     lv_obj_set_flex_grow(s_list, 1);
     os_list_set(s_list, n, list_row, NULL);
 }
