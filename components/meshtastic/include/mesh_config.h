@@ -63,7 +63,6 @@ typedef struct {
     char     preset[MESH_CHANNEL_NAME_MAX];
     uint8_t  slot;
     uint32_t override_freq_hz;     /* 0 = derive from preset/slot */
-    int8_t   tx_power_dbm;          /* what we ask for; the PA may be lower */
     uint8_t  hop_limit;             /* 0-7 — three bits on the wire, not a policy */
 
     /* Position. OFF by default and never turned on as a side effect of

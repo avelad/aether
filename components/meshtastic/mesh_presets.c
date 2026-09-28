@@ -60,10 +60,23 @@ uint32_t mesh_preset_freq_hz(uint32_t bandwidth_hz, uint8_t slot)
     return MESH_EU868_START_HZ + bandwidth_hz / 2 + (uint32_t)(slot - 1) * bandwidth_hz;
 }
 
-uint8_t mesh_preset_slot(const mesh_preset_t *p)
+uint32_t mesh_preset_name_hash(const char *name)
 {
-    if (p == NULL) return 1;
-    return p->slot ? p->slot : 1;
+    uint32_t h = 5381;
+    if (name == NULL) return h;
+    for (const unsigned char *s = (const unsigned char *)name; *s; s++)
+        h = ((h << 5) + h) + *s;
+    return h;
+}
+
+uint8_t mesh_preset_slot(const mesh_preset_t *p, const char *primary_name)
+{
+    if (p == NULL) return 0;
+    const uint32_t n = mesh_preset_slots(p->bandwidth_hz);
+    if (n == 0) return 0;
+    if (p->slot) return p->slot;
+    const char *name = (primary_name && primary_name[0]) ? primary_name : p->name;
+    return (uint8_t)(mesh_preset_name_hash(name) % n + 1u);
 }
 
 const mesh_preset_t *mesh_preset_by_name(const char *name)

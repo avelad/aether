@@ -44,7 +44,7 @@ enum {
     /* Meshtastic's own radio settings. The note ids above are the background
      * service; these are what the radio is configured with. */
     D_MESH_IDENTITY, D_MESH_RADIO, D_MESH_LOCATION, D_MESH_SHARE_RADIO,
-    D_MESH_REGION, D_MESH_PRESET, D_MESH_HOPS, D_MESH_TX, D_MESH_TX_NOTE,
+    D_MESH_REGION, D_MESH_PRESET, D_MESH_HOPS,
     D_MESH_ALERTS, D_MESH_ALERT_DIRECT,
     D_MESH_ID, D_MESH_NOID,
     D_MESH_ANT, D_MESH_ANT_INT, D_MESH_ANT_EXT, D_MESH_ANT_NOTE,

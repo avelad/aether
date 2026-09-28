@@ -425,7 +425,8 @@ bool mesh_url_join(const mesh_url_t *u, mesh_config_t *cfg, int *placed)
                   hz <= (double)MESH_EU868_END_HZ - half)) return false;
             override_hz = (uint32_t)(hz + 0.5);
         } else if (!mesh_preset_freq_hz(target->bandwidth_hz,
-                        u->slot ? u->slot : mesh_preset_slot(target))) return false;
+                        u->slot ? u->slot : mesh_preset_slot(target,
+                            u->channel_count > 0 ? u->channels[0].name : NULL))) return false;
     }
 
     int n = 0;

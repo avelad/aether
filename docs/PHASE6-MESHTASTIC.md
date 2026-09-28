@@ -104,17 +104,19 @@ it.
 
 - `board_lora_max_power_dbm()` returns 22 and `board_lora_configure()` clamps any
   request to it.
-- Settings › Meshtastic has a **Power slider, 0–22 dBm**, with the note "Device
-  maximum: 22 dBm". **The slider is not applied**: it is saved as `tx` in
-  `/store/mesh.cfg`, but `svc_mesh` builds the radio configuration with
-  `tx_power_dbm = mesh_phy()->max_power_dbm()`, so the radio always transmits at
-  22 dBm whatever the slider says. Nothing arriving from a QR carries a power, so
-  no "clamped" message exists or is needed yet.
+- **There is no power control.** The service always transmits at
+  `mesh_phy()->max_power_dbm()` — the fitted PA's ceiling — which in this
+  sub-band is below what the regulation allows, so there is nothing to clamp
+  and nothing to say. A 0–22 dBm slider used to sit in Settings; it was saved
+  and never applied, and was removed (2026-09-28). An old `tx =` line in
+  `/store/mesh.cfg` is ignored like any unknown key.
 - The **duty-cycle budget is enforced, not shown**. `mesh_phy_board.c` keeps a
   rolling hour in one-minute buckets, refuses a packet that would exceed 360 s,
   and the compose bar says "This hour's airtime is spent". The figure itself
   (`svc_mesh_stats()`) has no caller since the live radio readout was removed
-  from Settings.
+  from Settings. **Proposed placement:** a read-only Power row and an "Airtime
+  this hour" bar with Channel use in the Radio card —
+  [mockup](mockups/meshtastic-airtime.svg). Not built.
 
 > Still to verify on hardware: the actual conducted power, and whether
 > `usp_cpp_bus_driver`'s `Sx126x::Configure()` selects the SX1262's high-power PA
@@ -161,7 +163,7 @@ so a new community config can be tried in the field without a reflash — the
 built-in table stays the fallback, exactly as the vendor tables work. **Not
 built**: nothing reads such a file.
 
-**Defaults shipped** (`mesh_config_defaults()`): LongFast, hop limit 3, TX 22 dBm,
+**Defaults shipped** (`mesh_config_defaults()`): LongFast, hop limit 3,
 position off, channel 0 empty-named with PSK `AQ==`. SFNarrow is one row of the
 preset dropdown and arrives with a QR link; it is not the default.
 
@@ -206,14 +208,16 @@ function that applies the substitution, and the channel hash uses it.
 Which is also why the preset names have to be the firmware's exact strings.
 "LongModerate" would hash to a different channel than "LongMod".
 
-**The frequency slot does not use it yet — known gap.** Upstream derives the
-slot for a stock preset from a hash of the same effective name, modulo the
-number of slots. Ours is `mesh_preset_slot()`, which returns the table's pinned
-slot (SFNarrow: 4) or **1** for every stock preset. That is correct for the five
-250 kHz presets, because EU868 has exactly one 250 kHz slot. It is a guess for
-**LongMod and LongSlow** (125 kHz, two slots), which may tune to the other slot
-than a stock node on the same preset. A full QR link that carries an explicit
-frequency avoids the question.
+**The frequency slot uses it too — as upstream does.** `applyModemConfig()`
+computes `channel_num = hash(getName(primary)) % numChannels` (djb2 over
+unsigned bytes) unless a slot is pinned. `mesh_preset_slot(p, primary_name)`
+does the same, and `mesh_config_frequency_hz()` and the QR join both call it.
+At 250 kHz EU868 has one slot, so every 250 kHz preset lands on slot 1. At
+125 kHz there are two: **LongMod hashes to slot 2 (869.5875 MHz)** and LongSlow
+to slot 1. Until 2026-09-28 every stock preset tuned slot 1, which put LongMod
+on the wrong frequency. The hash is pinned by a foreign vector — LongFast's US
+default, slot 20 of 104 — and a negative control restoring the old rule fails
+the suite.
 
 The stock table has been checked against the named firmware version above.
 The community SFNarrow override is separate from those stock presets; it needs
@@ -492,8 +496,8 @@ in metres from `mesh_position_bucket_cm()` — roughly 23 km down to ~90 m, or
 "Exact"; switching on lands on the coarsest); "Send every" (15 min, 30 min, 1 h,
 2 h, 4 h; default 2 h); "Send when I move" and its minimum distance (50 m –
 1 km; default 100 m). The movement floor is fixed at **1800 s** and is not
-exposed. Off by default. **Known text bug:** the note under "Send when I move"
-still says "at most once every 5 minutes"; the code enforces 30. `svc_mesh` takes a GNSS hold
+exposed. Off by default; the note under "Send when I move" says "at most once every
+30 minutes". `svc_mesh` takes a GNSS hold
 while position sharing is enabled and sends `POSITION_APP` only with a recent
 fix. It applies the chosen precision before encoding latitude and longitude;
 altitude is omitted so a coarse horizontal position does not reveal precise
@@ -604,11 +608,11 @@ mesh as a second, ghost node.
   when something changed. The app sets `.needs_sd = true` and explains itself
   when there is no card.
 
-**Settings changes and the radio — known gap.** Name, position and channel
-changes call `svc_mesh_reconfigure()`, which retunes the radio on the service's
-next tick. **The preset, hop-limit and power controls only save**: a new preset
-or hop limit reaches the radio on the next reconfigure from any other cause
-(another setting, toggling Meshtastic, a reboot).
+**Settings changes reach the radio.** Name, preset, hop limit, position and
+channel changes all save and then call `svc_mesh_reconfigure()`, which retunes
+on the service's next tick (it caches the preset, channels and hop limit when
+the radio comes up). Until 2026-09-28 the preset and hop-limit controls only
+saved.
 
 The NodeDB is rewritten often. It must be written **to a temporary file and
 renamed**, not updated in place, or one power cut takes the whole node list —
@@ -708,7 +712,7 @@ stored order is a list of app ids.
 | **M0** | ✅ **Done.** Colour emoji set, `lv_imgfont` binding, picker on the keyboard's `USER_2` page | A note shows ❤️ as one glyph, 👍🏽 as 👍, and an emoji we do not carry as a box |
 | **M1** | 🟢 **code complete, gate half met.** The `mesh_phy` seam, the header, PSK expansion, channel hash, the nonce, the cipher, the `Data` codec, whole-frame build/parse and receive deduplication — all host-tested. `test_mesh_payloads.c` decodes a User and a Position **captured off the air** from the Extremadura mesh. **Still missing: a whole encrypted frame** as a fixture (see §9.1) | **Host**: decrypt and decode known-good captured packets; round-trip a text message through the encode path |
 | **M2** | 🟢 **done on hardware (V1 / SX1262 only).** `mesh_phy_board` drives the radio with duty-cycle accounting; channel and PKC direct messages were exchanged with a stock T-Deck Plus in both directions. V2 (LR2021) and AIR (LR1121) have no LoRa backend — see §1 | **Hardware**: exchange text with a stock Meshtastic node on SFNarrow ✅ |
-| **M3** | 🟡 **code complete, field gate open.** Config, QR join/share, channel browser, a manual channel editor and precision/movement rules are built. Position broadcasting uses a recent GNSS fix and transmits a privacy-truncated POSITION_APP packet. Known gaps: the power slider is not applied, and preset/hop changes wait for the next reconfigure (§2, §7) | Config and QR checks ✅; confirm position packet and precision on a stock receiver |
+| **M3** | 🟡 **code complete, field gate open.** Config, QR join/share, channel browser, a manual channel editor and precision/movement rules are built. Position broadcasting uses a recent GNSS fix and transmits a privacy-truncated POSITION_APP packet. TX is always at the PA ceiling (no power control); preset and hop changes retune immediately | Config and QR checks ✅; confirm position packet and precision on a stock receiver |
 | **M4** | 🟡 **code complete, field gate open.** Conversations, node list, acknowledgements and routing errors, favourites and prune are built. Direct messages retry twice at 30-second intervals and become UNACKED after a final 30-second wait | Confirm retries, ACK cancellation and final UNACKED against a silent stock peer |
 | **M5** | 🟢 **done.** Maps draws the node layer from the same NodeDB the app uses — green dots, amber for a favourite, nodes with no position skipped rather than put on null island. Maps loads the node file itself, so the layer is populated without opening Meshtastic first. A layers button opens a sheet with Aircraft and Mesh nodes (each with its count), and the note that a layer only controls what is drawn. Tapping a node puts it on the map's card (name, `!number`, battery, last heard, RSSI, hops) with a button into the app's node detail, and the card closes by tapping the map off it or by its X | A layer switched off stops being drawn and changes nothing about the radio ✅ — verified by counting the drawn dots with the switch on and off |
 
@@ -1086,11 +1090,8 @@ has to scroll.
    The host suite still lacks a saved, byte-exact over-the-air packet from that
    exchange. Adding one would catch future codec regressions without needing a
    board each time.
-5. **Code gaps found by the 2026-09-28 doc audit**, recorded here rather than
-   papered over:
-   - the Settings power slider is saved but never applied (§2);
-   - preset, hop-limit and power changes do not call `svc_mesh_reconfigure()` (§7);
-   - stock-preset frequency slot is always 1, which may be wrong for LongMod and
-     LongSlow (§3);
-   - the "Send when I move" note says 5 minutes, the code enforces 30 (§6);
-   - the airtime budget is enforced but shown nowhere (§2).
+5. **The airtime budget is enforced but shown nowhere.** Placement proposed in
+   [mockups/meshtastic-airtime.svg](mockups/meshtastic-airtime.svg), not built.
+   The other gaps the 2026-09-28 audit found — an unapplied power slider,
+   preset/hop changes that did not retune, the stock-preset slot, and the
+   5-minute note — are fixed.

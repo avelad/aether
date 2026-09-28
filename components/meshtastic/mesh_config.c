@@ -106,7 +106,6 @@ void mesh_config_defaults(mesh_config_t *cfg, uint32_t node_num)
     snprintf(cfg->preset, sizeof cfg->preset, "%s", "LongFast");
     cfg->slot = 0;                     /* derive from the channel name */
     cfg->override_freq_hz = 0;
-    cfg->tx_power_dbm = 22;            /* what both fitted PAs actually reach */
     cfg->hop_limit = 3;                /* Meshtastic's default */
 
     /* Off, and never turned on as a side effect of anything else. */
@@ -180,8 +179,11 @@ uint32_t mesh_config_frequency_hz(const mesh_config_t *cfg)
             cfg->override_freq_hz > MESH_EU868_END_HZ - half) return 0;
         return cfg->override_freq_hz;
     }
+    /* The primary channel's stored name, not the cached effective name: this
+     * takes a const config whose channel caches may predate a preset change. */
     return mesh_preset_freq_hz(p->bandwidth_hz,
-                               cfg->slot ? cfg->slot : mesh_preset_slot(p));
+                               cfg->slot ? cfg->slot
+                                         : mesh_preset_slot(p, cfg->channels[0].name));
 }
 
 /* ------------------------------------------------------------- parsing --- */
@@ -301,7 +303,9 @@ bool mesh_config_parse(const char *text, mesh_config_t *cfg, int *bad_lines)
         else if (key_is(key, "preset"))    snprintf(cfg->preset, sizeof cfg->preset, "%s", val);
         else if (key_is(key, "slot"))      cfg->slot = (uint8_t)strtoul(val, NULL, 10);
         else if (key_is(key, "freq_hz"))   cfg->override_freq_hz = (uint32_t)strtoul(val, NULL, 10);
-        else if (key_is(key, "tx"))        cfg->tx_power_dbm = (int8_t)strtol(val, NULL, 10);
+        /* "tx" was a power setting the radio never applied; the service always
+         * transmits at the fitted PA's ceiling. An old file's line is ignored
+         * like any other unknown key. */
         else if (key_is(key, "hops"))      cfg->hop_limit = (uint8_t)strtoul(val, NULL, 10);
         else if (key_is(key, "pos"))       cfg->position_enabled = key_is(val, "on");
         else if (key_is(key, "pos_bits"))  cfg->position_precision = (uint8_t)strtoul(val, NULL, 10);
@@ -341,7 +345,6 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
         "preset = %s\n"
         "slot = %u\n"
         "freq_hz = %u\n"
-        "tx = %d\n"
         "hops = %u\n"
         "pos = %s\n"
         "pos_bits = %u\n"
@@ -351,7 +354,6 @@ size_t mesh_config_format(const mesh_config_t *cfg, char *out, size_t cap)
         "pos_floor = %u\n",
         (unsigned)cfg->node_num, cfg->long_name, cfg->short_name,
         cfg->preset, (unsigned)cfg->slot, (unsigned)cfg->override_freq_hz,
-        (int)cfg->tx_power_dbm,
         (unsigned)cfg->hop_limit,
         cfg->position_enabled ? "on" : "off",
         (unsigned)cfg->position_precision, (unsigned)cfg->position_interval_s,

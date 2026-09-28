@@ -408,7 +408,7 @@ A typed key/value model persisted in **NVS**, with a Settings app rendering it. 
 - **Notifications:** per-app enable + sound/haptic/led; global Do Not Disturb.
 - **Services:** `rid.background` (on/off), `mesh.background` (on/off); Meshtastic config in
   `/store/mesh.cfg` — names, a preset from a fixed EU868 table (SFNarrow is one row), hop limit,
-  TX power (saved, not yet applied), eight channels, position sharing, per-conversation alerts —
+  eight channels, position sharing, per-conversation alerts —
   defaulting to LongFast (§9); Remote ID TTL and log-to-SD.
 - **Language:** UI language (see 7.2).
 - **Time:** set from **GPS/GNSS** (configurable sync interval) or **SNTP over Ethernet** when the

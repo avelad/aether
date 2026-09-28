@@ -76,23 +76,27 @@ uint32_t mesh_preset_freq_hz(uint32_t bandwidth_hz, uint8_t slot);
  * channel names and are hashed byte for byte. */
 const mesh_preset_t *mesh_preset_by_name(const char *name);
 
-/* The slot a preset actually tunes to.
+/* djb2, byte for byte as the firmware's hash() in src/mesh/RadioInterface.cpp
+ * (v2.7.26.54e0d8d): 5381, then hash * 33 + (unsigned char)c. */
+uint32_t mesh_preset_name_hash(const char *name);
+
+/* The 1-based slot a preset actually tunes to.
  *
- * ONE RULE, IN ONE PLACE. Settings resolved `slot ? slot : 1` to draw the
- * frequency and svc_mesh was about to resolve it differently to tune the radio,
- * which is how a screen ends up showing one number while the antenna is on
- * another. A caught-in-review bug, and only caught because a negative control
- * asked what LongFast resolves to: `slot == 0` fed straight to
- * mesh_preset_freq_hz() returns 0 Hz, so every stock preset would have tuned
- * the radio to nothing.
+ * ONE RULE, IN ONE PLACE, so Settings and the radio cannot disagree. It is
+ * applyModemConfig()'s rule:
  *
- * KNOWN GAP, recorded rather than papered over: the stock firmware derives the
- * slot for these from a hash of the CHANNEL NAME, and this returns 1. That is
- * correct for the community presets, which pin a slot explicitly -- SFNarrow is
- * slot 4 -- and it is a guess for the rest. Interoperating on LongFast needs
- * the real hash, and needs it pinned against a named firmware version, because
- * a wrong slot does not fail loudly: it just never hears anybody. */
-uint8_t mesh_preset_slot(const mesh_preset_t *p);
+ *   channel_num = (channel_num ? channel_num - 1 : hash(primaryName)) % numChannels
+ *
+ * A preset that pins a slot (SFNarrow: 4) uses it. Every other preset hashes
+ * the PRIMARY CHANNEL'S EFFECTIVE NAME -- its stored name, or the preset's own
+ * name when that is empty, exactly as Channels::getName() substitutes. Pass
+ * the stored name; NULL or "" means "empty, use the preset's name".
+ *
+ * At 250 kHz EU868 has one slot and the answer is always 1. At 125 kHz
+ * (LongMod, LongSlow) there are two, and a guess lands a stock node on the
+ * other one half the time -- silence, not an error. Returns 0 when the
+ * bandwidth does not fit the band at all. */
+uint8_t mesh_preset_slot(const mesh_preset_t *p, const char *primary_name);
 
 #ifdef __cplusplus
 }

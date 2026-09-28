@@ -63,7 +63,7 @@ Phase 7.
 | 4 · Online maps | ✅ done | — |
 | B1–B4 · Pre-Phase-5 blockers | ✅ done | — |
 | 5 · Remote ID + C6 | 🟠 **half** | The whole co-processor half — see below |
-| 6 · Meshtastic | 🟡 **M3 and M4 await field checks** | Colour emoji OS-wide; protocol stack, configuration, app and Maps layer built. **M2 verified against a T-Deck Plus**: channel traffic and PKC direct messages both ways. **LoRa runs on V1 (SX1262) only** — V2's LR2021 and the AIR's LR1121 have no driver backend. Known gaps: the TX power slider is not applied (always 22 dBm), preset/hop changes do not retune until the next reconfigure, the airtime budget is enforced but not shown. Position broadcasting and bounded direct-message retries pass simulator tests; verify them against stock radio peers — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
+| 6 · Meshtastic | 🟡 **M3 and M4 await field checks** | Colour emoji OS-wide; protocol stack, configuration, app and Maps layer built. **M2 verified against a T-Deck Plus**: channel traffic and PKC direct messages both ways. **LoRa runs on V1 (SX1262) only** — V2's LR2021 and the AIR's LR1121 have no driver backend. TX is always at the PA ceiling (22 dBm; the unapplied power slider was removed). The airtime budget is enforced but not yet shown — [placement mockup](mockups/meshtastic-airtime.svg). Position broadcasting and bounded direct-message retries pass simulator tests; verify them against stock radio peers — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
 | 6v2 · Meshtastic v2 | 🟠 **PKC, sparse channels, device metrics, QR frequencies and traceroute built** | PKC direct messages work. Sparse channel slots retain their on-air identities. Device metrics include battery, voltage, Channel Util and Air Util TX; our measured values broadcast every 30 minutes. Full QR links preserve explicit frequency. Favourites, traceroute, quoted replies and reactions are built. **Not built:** waypoints, canned messages, ignored nodes, distance/bearing. Position broadcast, telemetry, replies/reactions and direct-message retries await field checks. |
 | 7 · Hardware integration | ⛔ cannot start | The board |
 | 8 · AIR target | 🟠 **it compiles again, and that is all it is** | `board.cpp` had drifted: it was calling the base board's parts on a board that has none of them — an ES8311 where there is an ES8389, a PT4103 backlight where there is an SY7200A, an ICM-20948 where there is a BHI260AP and a QMC6310N. Fixed, plus a real bug the break was hiding: the AIR was declared an AMOLED when its HI8561 is a TFT with a backlight, which would have sent every brightness change down the DCS path. **The C5 co-processor image builds** — same tree, `esp32c5` as the target, 5 GHz in the channel sweep and the band reported rather than assumed. **None of it is verified: there is no AIR board here** |
@@ -831,15 +831,15 @@ Two things worth carrying up here because they are easy to get wrong:
 > that is *why* SFNarrow uses it. An earlier note in this repository claimed it
 > exceeded the EU868 limit; that was wrong and is corrected in the analysis. The
 > real ceiling is the **SX1262 and LR1121 PAs at +22 dBm**, so a node asking for
-> 27 transmits 22. Today the service always transmits at 22: the Settings power
-> slider (0–22) is saved but not applied.
+> 27 transmits 22. The service always transmits at 22; there is no power
+> setting.
 
 > **SFNarrow is not a preset.** It is `use_preset = false` plus hand-entered
 > BW/SF/CR and a frequency override, so the preset list has to be ours rather
 > than Meshtastic's enum. The stock EU868 table is **pinned** against firmware
 > v2.7.26.54e0d8d (seven stock presets plus SFNarrow; the 500 kHz Turbo presets
-> cannot fit EU868). One gap: stock presets always tune slot 1, which is right at
-> 250 kHz and may be wrong for LongMod/LongSlow at 125 kHz.
+> cannot fit EU868). Stock presets derive their slot from the primary channel's
+> name exactly as upstream does, so LongMod tunes slot 2 (869.5875 MHz).
 
 - **v2:** PKC direct messages, favourites and received device metrics are done.
   Full channel QR links now preserve explicit frequency settings. Traceroute is
@@ -855,10 +855,8 @@ Two things worth carrying up here because they are easy to get wrong:
   (public / random own key / clear), an Internal/MMCX antenna choice that
   resets to internal each time the radio starts, swipe-to-delete for direct
   conversations, and node search, sort and favourites filter.
-- **Open code gaps (audit 2026-09-28):** power slider not applied; preset,
-  hop-limit and power changes do not call `svc_mesh_reconfigure()`; airtime
-  budget not displayed; the "Send when I move" note says 5 minutes where the
-  floor is 30; no LoRa backend for LR2021 (V2) or LR1121 (AIR); no saved
+- **Open gaps (audit 2026-09-28):** airtime budget not displayed
+  ([mockup](mockups/meshtastic-airtime.svg)); no LoRa backend for LR2021 (V2) or LR1121 (AIR); no saved
   encrypted frame in the host suite (payload captures exist). Details in
   [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) §10.
 

@@ -1394,14 +1394,17 @@ static void mesh_preset_cb(lv_event_t *e)
      * so changing the preset moves the default channel's hash. Leaving the old
      * one behind would match nothing and look like a dead radio. */
     mesh_config_reprepare(&s_mesh_cfg);
-    mesh_config_save(&s_mesh_cfg);
+    /* And retune: a preset that is saved but not applied is a screen showing
+     * one frequency while the antenna listens on another. */
+    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
     mesh_params_refresh();
 }
 
 static void mesh_hops_cb(lv_event_t *e)
 {
     s_mesh_cfg.hop_limit = (uint8_t)lv_dropdown_get_selected(lv_event_get_target(e));
-    mesh_config_save(&s_mesh_cfg);
+    /* svc_mesh caches the hop limit when the radio is tuned. */
+    if (mesh_config_save(&s_mesh_cfg)) svc_mesh_reconfigure();
 }
 
 static void mesh_alert_cb(lv_event_t *e)
@@ -1411,18 +1414,6 @@ static void mesh_alert_cb(lv_event_t *e)
                         .channel = (uint8_t)slot};
     svc_mesh_alert_set_muted(&conv,
         !lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
-}
-
-static void mesh_tx_cb(lv_event_t *e)
-{
-    s_mesh_cfg.tx_power_dbm = (int8_t)lv_slider_get_value(lv_event_get_target(e));
-    mesh_config_save(&s_mesh_cfg);
-    lv_obj_t *lbl = (lv_obj_t *)lv_event_get_user_data(e);
-    if (lbl) {
-        char v[16];
-        snprintf(v, sizeof v, "%d dBm", s_mesh_cfg.tx_power_dbm);
-        lv_label_set_text(lbl, v);
-    }
 }
 
 /* ==========================================================================
@@ -1957,34 +1948,10 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_dropdown_set_selected(hd, s_mesh_cfg.hop_limit);
     lv_obj_add_event_cb(hd, mesh_hops_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    lv_obj_t *tr = settings_row(c, settings_d(D_MESH_TX));
-    lv_obj_t *tv = lv_label_create(tr);
-    char v[16];
-    snprintf(v, sizeof v, "%d dBm", s_mesh_cfg.tx_power_dbm);
-    lv_label_set_text(tv, v);
-    /* Reserve knob overhang without changing the padding of other settings.
-     * The full-width track is measured inside this dedicated container. */
-    lv_obj_t *track = lv_obj_create(c);
-    lv_obj_set_size(track, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(track, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(track, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(track, 16, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(track, 10, LV_PART_MAIN);
-    lv_obj_set_flex_flow(track, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollable(track, false);
-    lv_obj_set_clickable(track, false);
-    lv_obj_t *ts = lv_slider_create(track);
-    lv_obj_set_width(ts, LV_PCT(100));
-    /* The floor is where a LoRa link stops being useful; the ceiling is the
-     * PA, not the regulation. */
-    lv_slider_set_range(ts, 0, 22);
-    lv_slider_set_value(ts, s_mesh_cfg.tx_power_dbm, LV_ANIM_OFF);
-    /* Dragging TX power is a horizontal gesture; keep it on the slider so the
-     * screen's swipe-back handler does not close Meshtastic settings. */
-    lv_obj_set_gesture_bubble(ts, false);
-    lv_obj_set_gesture_bubble(track, false);
-    lv_obj_add_event_cb(ts, mesh_tx_cb, LV_EVENT_VALUE_CHANGED, tv);
-    radio_note(c, settings_d(D_MESH_TX_NOTE));
+    /* No power control. The service always transmits at the fitted PA's
+     * ceiling (22 dBm on both chips), which in EU868's 869.4-869.65 MHz
+     * sub-band is still below the 27 dBm it allows. A slider here used to be
+     * saved and never applied. */
 
     settings_group_head(root, settings_d(D_MESH_ALERTS));
     c = settings_card(root);

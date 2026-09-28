@@ -110,6 +110,12 @@ static void test_defaults(void)
     CHECK(strcmp(c.preset, "LongFast") == 0, "the default preset is LongFast");
     CHECK(mesh_config_frequency_hz(&c) == 869525000,
           "default radio frequency should be 869525000 Hz");
+    /* LongMod has two 125 kHz slots and hashes to the second, as upstream
+     * does -- the radio and Settings both read this one resolver. */
+    snprintf(c.preset, sizeof c.preset, "%s", "LongMod");
+    CHECK(mesh_config_frequency_hz(&c) == 869587500,
+          "LongMod should tune slot 2, 869587500 Hz, got %u",
+          (unsigned)mesh_config_frequency_hz(&c));
     snprintf(c.preset, sizeof c.preset, "%s", "SFNarrow");
     c.slot = 1;
     c.override_freq_hz = 869618000;
@@ -169,7 +175,6 @@ static void test_round_trip(void)
     snprintf(a.preset, sizeof a.preset, "%s", "SFNarrow");
     a.slot = 4;
     a.override_freq_hz = 869618000;
-    a.tx_power_dbm = 17;
     a.hop_limit = 5;
     a.position_enabled = true;
     a.position_precision = 13;
@@ -209,7 +214,7 @@ static void test_round_trip(void)
     CHECK(b.override_freq_hz == 869618000 &&
           mesh_config_frequency_hz(&b) == 869618000,
           "explicit frequency lost or ignored");
-    CHECK(b.tx_power_dbm == 17, "tx power lost");
+    CHECK(strstr(text, "tx =") == NULL, "TX power is fixed and must not be serialized");
     CHECK(b.hop_limit == 5, "hop limit lost");
     CHECK(b.position_enabled && b.position_precision == 13, "position settings lost");
     CHECK(b.position_interval_s == 600, "position interval lost");
@@ -273,6 +278,7 @@ static void test_foreign_text(void)
         "  role   =   mute  \n"          /* whitespace everywhere */
         "preset = SFNarrow\n"
         "future_key = 42\n"              /* from a later version */
+        "tx = 17\n"                      /* retired: power is the PA ceiling */
         "ch0.name = \n"
         "ch0.psk = AQ==\n"               /* padded */
         "ch2.name = Emergencia\n"

@@ -168,6 +168,51 @@ static void test_table_invariants(void)
     CHECK(mesh_preset_by_name(NULL) == NULL, "NULL name");
 }
 
+/* The frequency slot of a preset that does not pin one: djb2 of the primary
+ * channel's effective name, modulo the slots, as applyModemConfig() does. */
+static void test_slot_from_name(void)
+{
+    printf("presets: the slot comes from the primary channel's name\n");
+
+    /* A foreign vector, not our own arithmetic: LongFast's default in the US
+     * (902-928 MHz, 104 slots of 250 kHz) is slot 20, 906.875 MHz -- the
+     * number every Meshtastic user in the US sees. */
+    CHECK(mesh_preset_name_hash("LongFast") % 104 == 19,
+          "LongFast should land on US slot 20, got %u",
+          (unsigned)(mesh_preset_name_hash("LongFast") % 104 + 1));
+
+    /* Bytes are unsigned, as upstream casts them. Signed chars would change
+     * every name with an accent or an emoji. 5381*33+0xC3, *33+0xB1. */
+    CHECK(mesh_preset_name_hash("\xc3\xb1") == 5866521u,
+          "hash must treat bytes as unsigned");
+
+    const mesh_preset_t *fast = mesh_preset_by_name("LongFast");
+    const mesh_preset_t *mod  = mesh_preset_by_name("LongMod");
+    const mesh_preset_t *slow = mesh_preset_by_name("LongSlow");
+    const mesh_preset_t *sfn  = mesh_preset_by_name("SFNarrow");
+    CHECK(fast && mod && slow && sfn, "presets missing");
+
+    /* 250 kHz: one slot in EU868, whatever the name. */
+    CHECK(mesh_preset_slot(fast, NULL) == 1, "LongFast must be slot 1");
+    CHECK(mesh_preset_slot(fast, "Granada") == 1, "250 kHz has one slot");
+
+    /* 125 kHz: two slots, and the name decides. The negative control for the
+     * old rule, which answered 1 for every stock preset: LongMod is slot 2. */
+    CHECK(mesh_preset_slot(mod, NULL) == 2, "LongMod should be slot 2, got %u",
+          mesh_preset_slot(mod, NULL));
+    CHECK(mesh_preset_slot(mod, "") == 2, "an empty name is the preset's name");
+    CHECK(mesh_preset_slot(slow, NULL) == 1, "LongSlow should be slot 1, got %u",
+          mesh_preset_slot(slow, NULL));
+
+    /* A named primary channel hashes its own name, not the preset's. */
+    CHECK(mesh_preset_slot(mod, "LongSlow") == 1,
+          "a primary named LongSlow must hash as LongSlow");
+
+    /* A pinned slot is not overridden by any name. */
+    CHECK(mesh_preset_slot(sfn, NULL) == 4 && mesh_preset_slot(sfn, "Iberia") == 4,
+          "SFNarrow pins slot 4");
+}
+
 int main(void)
 {
     printf("mesh_presets: EU868, against firmware v2.7.26.54e0d8d\n");
@@ -175,6 +220,7 @@ int main(void)
     test_500khz_presets_absent();
     test_slots_and_frequencies();
     test_table_invariants();
+    test_slot_from_name();
 
     if (fails) {
         printf("mesh_presets: %d FAILED\n", fails);
