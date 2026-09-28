@@ -19,7 +19,6 @@ static const char *TAG = "os_ui";
 
 #define OS_UI_TICK_MS       1
 #define OS_UI_TASK_STACK    (16 * 1024)
-#define OS_UI_TASK_PRIO     4
 #define OS_UI_MIN_DELAY_MS  5
 
 static lv_display_t     *s_display;
@@ -438,18 +437,11 @@ esp_err_t os_ui_init(void)
 
     board_backlight_on();
 
-    /* PINNED, ON A CHIP THAT HAS TWO CORES.
-     *
-     * The P4 is dual-core and nothing was pinned, so the scheduler was free to
-     * put the screen and a radio on the same core and did. Priority alone got
-     * the keyboard usable again; pinning the UI to core 0 keeps the radio's
-     * busy-wait work on the other core.
-     *
-     * CORE 0 DRAWS. The music decoder also runs there at lower priority so
-     * busy-waiting accessory radios on core 1 cannot starve audio production.
-     * The I2S writer stays on core 1. */
+    /* Keep LVGL on core 0, away from busy-waiting accessory radios on core 1.
+     * Audio tasks share this core at a higher priority so decoding, capture
+     * and I2S writes can run before the next screen frame. */
     if (xTaskCreatePinnedToCore(lvgl_task, "lvgl", OS_UI_TASK_STACK, NULL,
-                                OS_UI_TASK_PRIO, NULL, 0) != pdPASS) {
+                                OS_UI_TASK_PRIO, NULL, OS_UI_TASK_CORE) != pdPASS) {
         return ESP_FAIL;
     }
 

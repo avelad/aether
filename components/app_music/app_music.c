@@ -31,6 +31,7 @@
 #include "os_i18n.h"
 #include "os_list.h"
 #include "os_nowplaying.h"
+#include "os_ui.h"
 
 #define MUSIC_DIR   "/sdcard/Music"
 #define ROOT_DIR    "/sdcard"
@@ -577,7 +578,8 @@ static void ring_start(void)
     s_ring_head = s_ring_tail = 0;
     s_ring_stop = false;
     if (s_ring && !s_writer)
-        xTaskCreatePinnedToCore(writer_task, "musicw", 3072, NULL, 5, &s_writer, 1);
+        xTaskCreatePinnedToCore(writer_task, "musicw", 3072, NULL,
+                                OS_AUDIO_TASK_PRIO, &s_writer, OS_AUDIO_TASK_CORE);
 }
 
 static void ring_finish(void)
@@ -961,12 +963,11 @@ static void player_start_pos(int pos)
     s_stop_req = false;
     s_changed = false;
     s_state = PL_PLAYING;
-    /* The accessory nRF scanner busy-waits on core 1 at priority 5. An MP3
-     * frame needs sustained CPU time, and its one-tick pauses cannot feed it
-     * fast enough. Decode on core 0 below LVGL (priority 4): the UI preempts
-     * us when it has work, while the PCM ring absorbs the resulting jitter.
-     * Keep musicw on core 1 so I2S writes are independent of drawing. */
-    xTaskCreatePinnedToCore(play_task, "music", 8192, NULL, 3, &s_task, 0);
+    /* Decode and drain the PCM ring on LVGL's core, above the UI priority.
+     * Both tasks block while waiting for data or the codec, leaving time for
+     * drawing without letting a screen frame interrupt the audio stream. */
+    xTaskCreatePinnedToCore(play_task, "music", 8192, NULL,
+                            OS_AUDIO_TASK_PRIO, &s_task, OS_AUDIO_TASK_CORE);
     publish_np();
 }
 

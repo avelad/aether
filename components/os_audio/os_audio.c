@@ -7,6 +7,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
+#include "os_ui.h"
 
 /* THIS SPEAKER LIVES AT THE TOP OF THE REGISTER.
  *
@@ -242,7 +243,9 @@ static void alert_begin(bool force, uint8_t bursts, uint8_t beeps)
     s_bursts = bursts;
     s_beeps  = beeps;
     s_alert_run = true;
-    if (xTaskCreatePinnedToCore(alert_task, "alert", 3072, NULL, 4, &s_alert_task, 1) != pdPASS) {
+    if (xTaskCreatePinnedToCore(alert_task, "alert", 3072, NULL,
+                                OS_AUDIO_TASK_PRIO, &s_alert_task,
+                                OS_AUDIO_TASK_CORE) != pdPASS) {
         s_alert_run = false;
         s_alert_task = NULL;
     }

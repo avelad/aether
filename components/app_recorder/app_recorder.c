@@ -26,6 +26,7 @@
 #include "os_power.h"
 #include "os_i18n.h"
 #include "os_swipe.h"
+#include "os_ui.h"
 
 #define REC_DIR      "/sdcard/recordings"
 #define MAX_ITEMS    64
@@ -196,7 +197,8 @@ static void recording_start(void)
      * must not, because the screen going dark is how somebody loses track of
      * whether it is still running, and the button that stops it with it. */
     if (!s_wake_held) { os_power_wake_lock(); s_wake_held = true; }
-    xTaskCreatePinnedToCore(rec_task, "rec", 4096, NULL, 5, &s_rec_task, 1);
+    xTaskCreatePinnedToCore(rec_task, "rec", 4096, NULL,
+                            OS_AUDIO_TASK_PRIO, &s_rec_task, OS_AUDIO_TASK_CORE);
 }
 
 static void recording_stop(void)
@@ -253,7 +255,8 @@ static void playback_start(int idx)
     s_play_idx = idx;
     s_play_stop = false;
     s_playing = true;
-    xTaskCreatePinnedToCore(play_task, "recplay", 4096, NULL, 4, &s_play_task, 1);
+    xTaskCreatePinnedToCore(play_task, "recplay", 4096, NULL,
+                            OS_AUDIO_TASK_PRIO, &s_play_task, OS_AUDIO_TASK_CORE);
 }
 
 /* --- UI --- */

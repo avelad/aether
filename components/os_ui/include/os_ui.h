@@ -16,6 +16,13 @@
 extern "C" {
 #endif
 
+/* Audio shares LVGL's core and runs first when both have work. Keep these
+ * values together so every task uses the same affinity and priority. */
+#define OS_UI_TASK_CORE       0
+#define OS_UI_TASK_PRIO       4
+#define OS_AUDIO_TASK_CORE    OS_UI_TASK_CORE
+#define OS_AUDIO_TASK_PRIO    (OS_UI_TASK_PRIO + 1)
+
 /* Initialize LVGL on the board panel + touch and start the UI task. Call once,
  * after board_init(). */
 esp_err_t os_ui_init(void);
