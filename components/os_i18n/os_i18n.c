@@ -26,12 +26,6 @@ bool os_i18n_set_lang(os_lang_t lang)
     return true;
 }
 
-void os_i18n_apply_restart(os_lang_t lang)
-{
-    os_i18n_set_lang(lang);
-    esp_restart();
-}
-
 void os_i18n_init(void)
 {
     nvs_handle_t h;

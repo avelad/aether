@@ -28,6 +28,7 @@
 #include "os_i18n.h"
 #include "os_svc.h"
 #include "nvs.h"
+#include "esp_attr.h"
 
 static const char *TAG = "svc_mesh";
 
@@ -53,7 +54,7 @@ static const char *TAG = "svc_mesh";
 static SemaphoreHandle_t s_lock;
 static TaskHandle_t      s_task;
 static bool              s_configured;
-static mesh_router_t     s_router;
+EXT_RAM_BSS_ATTR static mesh_router_t     s_router;
 static mesh_radio_cfg_t  s_radio;
 static char              s_preset[24];
 static const char       *s_radio_name = "none";
@@ -82,7 +83,7 @@ static volatile float    s_last_snr_v;
 static volatile int64_t  s_last_heard_v;
 static volatile bool s_dirty;
 static int64_t s_whois_last_us;
-static struct { uint32_t node; int64_t at_us; } s_whois_recent[64];
+EXT_RAM_BSS_ATTR static struct { uint32_t node; int64_t at_us; } s_whois_recent[64];
 static unsigned s_whois_next;
 static uint32_t s_alert_mask;
 static bool s_alert_loaded;
@@ -130,9 +131,9 @@ typedef struct {
     size_t      trace_payload_len;
 } txq_item_t;
 
-static txq_item_t s_txq[TXQ_SLOTS];
+EXT_RAM_BSS_ATTR static txq_item_t s_txq[TXQ_SLOTS];
 static int        s_txq_head, s_txq_count;
-static struct {
+EXT_RAM_BSS_ATTR static struct {
     txq_item_t item;
     int64_t deadline_us;
     uint8_t attempts;
@@ -1759,8 +1760,6 @@ void svc_mesh_start(void)
      * to PSRAM left 56 KB free where there had been 6.6 KB. */
     xTaskCreatePinnedToCore(mesh_task, "mesh", 12288, NULL, 3, &s_task, 1);
 }
-
-void svc_mesh_stop(void) { radio_down(); }
 
 bool svc_mesh_running(void) { return s_configured; }
 

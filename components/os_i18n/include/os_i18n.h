@@ -32,11 +32,8 @@ void os_i18n_init(void);
 os_lang_t os_i18n_lang(void);
 
 /* Persist a new language. Returns true if it changed (caller then restarts the
- * device to apply it — see os_i18n_apply_restart). */
+ * device to apply it). */
 bool os_i18n_set_lang(os_lang_t lang);
-
-/* Persist `lang` and reboot to apply it. Does not return on success. */
-void os_i18n_apply_restart(os_lang_t lang);
 
 #ifdef __cplusplus
 }

@@ -20,6 +20,7 @@
 #include "os_codeview.h"
 #include "os_i18n.h"
 #include "svc_gnss.h"
+#include "esp_attr.h"
 
 #define SKY_SIZE 240
 #define DOT      14
@@ -62,7 +63,7 @@ static const char *cons_name(gnss_cons_t c)
 /* --- shared state --- */
 
 static gnss_state_t s_state;
-static gnss_sat_t   s_sats[GNSS_MAX_SATS];
+EXT_RAM_BSS_ATTR static gnss_sat_t   s_sats[GNSS_MAX_SATS];
 static int          s_sat_count;
 static lv_timer_t  *s_timer;
 

@@ -147,13 +147,6 @@ static svc_cal_err_t save(void)
 
 int svc_calendar_count(void) { return s_count; }
 
-bool svc_calendar_get(int index, ical_event_t *out)
-{
-    if (index < 0 || index >= s_count || !out) return false;
-    *out = s_ev[index];
-    return true;
-}
-
 static int find_uid(const char *uid)
 {
     if (!uid || !uid[0]) return -1;

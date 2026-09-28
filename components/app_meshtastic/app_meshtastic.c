@@ -41,6 +41,7 @@
 
 #include "app_meshtastic_i18n_M.inc"
 #include "heart_icons.h"
+#include "esp_attr.h"
 
 /* Missing translation falls back to English, never to a null. */
 static const char *M(int id)
@@ -55,7 +56,7 @@ static const char *M(int id)
  * caller here treats zero as "do not judge age". */
 static uint32_t now_s(void) { return (uint32_t)time(NULL); }
 
-static mesh_config_t s_cfg;
+EXT_RAM_BSS_ATTR static mesh_config_t s_cfg;
 static lv_obj_t     *s_list;
 static int           s_tab;      /* 0 all, 1 channels, 2 directs */
 static bool          s_nodes;    /* the nodes tab rather than conversations */
@@ -1737,7 +1738,7 @@ static bool s_fav_only;
 
 static node_sort_t s_sort;
 static char        s_search[24];
-static uint16_t    s_idx[MESH_NODES_MAX];
+EXT_RAM_BSS_ATTR static uint16_t    s_idx[MESH_NODES_MAX];
 static int         s_idx_n;
 
 /* Case-insensitive substring, ASCII. Node names are Latin here and a full

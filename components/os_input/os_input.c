@@ -446,8 +446,6 @@ static void spawn_accent_popover(const char **accents)
 static void (*s_kb_cb)(int32_t);
 static int32_t s_kb_shown;
 
-int32_t os_input_kb_height(void) { return s_kb_shown; }
-
 void os_input_set_kb_cb(void (*fn)(int32_t height))
 {
     s_kb_cb = fn;
@@ -843,9 +841,21 @@ static void apply_key(board_key_t key, char ch)
     }
 }
 
+/* 20 ms while a keyboard is fitted, because this is a keyboard. Without one
+ * the timer would still wake the LVGL task fifty times a second for a read
+ * that answers false before touching the bus -- on the AIR, which cannot carry
+ * the accessory, for ever. Half a second is only how long plugging one in
+ * takes to be noticed. */
+#define KEY_POLL_MS    20
+#define KEY_ABSENT_MS  500
+
 static void key_tick(lv_timer_t *t)
 {
-    (void)t;
+    static uint32_t period = KEY_POLL_MS;
+    const uint32_t want = board_keyboard_present() ? KEY_POLL_MS : KEY_ABSENT_MS;
+    if (want != period) { period = want; lv_timer_set_period(t, want); }
+    if (want == KEY_ABSENT_MS) { s_held = BOARD_KEY_NONE; return; }
+
     board_key_event_t ev;
     bool saw_any = false;
 
@@ -954,11 +964,9 @@ void os_input_init(void)
     lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_NUMBER, map_num, ctrl_num);
 
     kb_mode_load();
-    /* 20 ms, because this is a keyboard. It costs one I2C register read when
-     * the FIFO is empty, which is almost always, and nothing at all when no
-     * accessory is attached -- board_read_key() answers false before touching
-     * the bus. */
-    if (s_key_timer == NULL) s_key_timer = lv_timer_create(key_tick, 20, NULL);
+    /* One I2C register read per tick when the FIFO is empty, which is almost
+     * always; key_tick() slows itself down while no keyboard is fitted. */
+    if (s_key_timer == NULL) s_key_timer = lv_timer_create(key_tick, KEY_POLL_MS, NULL);
 
     os_ui_unlock();
 }

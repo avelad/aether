@@ -40,6 +40,7 @@
 #include "os_store.h"
 #include "os_swipe.h"
 #include "vcard.h"
+#include "esp_attr.h"
 
 #include "app_contacts_i18n_K.inc"
 
@@ -230,7 +231,7 @@ static lv_obj_t *avatar(lv_obj_t *parent, const vcard_t *c, int size)
 static lv_obj_t *s_root;
 static lv_obj_t *s_list, *s_search, *s_header, *s_toolbar, *s_results, *s_search_wrap, *s_clear;
 static char s_query[VCARD_NAME_MAX * 2];
-static int s_shown[MAX_CONTACTS], s_nshown;
+EXT_RAM_BSS_ATTR static int s_shown[MAX_CONTACTS], s_nshown;
 static int       s_open = -1;      /* which contact the detail view is showing */
 
 static lv_obj_t *flat_row(lv_obj_t *parent)
@@ -935,7 +936,7 @@ static void push_detail(int index)
 /* A directory entry can be 255 bytes. Sized to hold one whole rather than to
  * hold most: a name that had to be cut is a name that will not open. */
 typedef struct { char name[256]; } vcf_t;
-static vcf_t s_vcf[VCF_MAX];
+EXT_RAM_BSS_ATTR static vcf_t s_vcf[VCF_MAX];
 static int   s_nvcf;
 
 static vcard_t *s_incoming;      /* parsed, not yet merged */

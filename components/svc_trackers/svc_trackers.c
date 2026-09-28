@@ -37,11 +37,6 @@ void svc_trackers_reset(void)
 
 size_t svc_trackers_count(void) { return s_n; }
 
-const trk_suspect_t *svc_trackers_at(size_t i)
-{
-    return i < s_n ? &s_s[i] : NULL;
-}
-
 static trk_suspect_t *find(const uint8_t addr[6])
 {
     for (size_t i = 0; i < s_n; i++)

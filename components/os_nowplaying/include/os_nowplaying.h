@@ -32,10 +32,6 @@ void os_nowplaying_set(const char *title, const char *artist, bool playing);
 /* Nothing is loaded any more -- Stop, or the app going away. Every bar hides. */
 void os_nowplaying_clear(void);
 
-/* True when there is something to show. */
-bool os_nowplaying_active(void);
-bool os_nowplaying_playing(void);
-
 /* What the bar does when it is touched. `open` is the row itself: bring the
  * user to the full now-playing view. `toggle` is the play/pause glyph. Either
  * may be NULL, and the widget then simply does not offer that action -- which

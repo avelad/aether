@@ -16,6 +16,7 @@
 #include "os_nowplaying.h"
 #include "os_power.h"
 #include "os_store.h"
+#include "esp_attr.h"
 
 #define STORE_PATH   OS_STORE_ROOT "/alarms.bin"
 /* Bumped whenever the record layout changes; an older file is discarded rather
@@ -44,7 +45,7 @@ typedef struct {
 static SemaphoreHandle_t s_lock;
 static TaskHandle_t      s_task;
 
-static alarm_t s_list[ALARM_MAX];
+EXT_RAM_BSS_ATTR static alarm_t s_list[ALARM_MAX];
 static int     s_count;
 static int     s_snooze_min = 9;      /* the traditional nine minutes */
 
@@ -348,7 +349,6 @@ bool svc_alarms_set_enabled(int index, bool on)
 
 int32_t svc_alarms_next_in(void)    { return s_next_in; }
 int     svc_alarms_next_index(void) { return s_next_index; }
-bool    svc_alarms_is_ringing(void) { return s_ringing; }
 int     svc_alarms_ringing_index(void) { return s_ring_index; }
 
 void svc_alarms_snooze(void)

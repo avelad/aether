@@ -32,6 +32,7 @@
 #include "os_list.h"
 #include "os_nowplaying.h"
 #include "os_ui.h"
+#include "esp_attr.h"
 
 #define MUSIC_DIR   "/sdcard/Music"
 #define ROOT_DIR    "/sdcard"
@@ -477,10 +478,10 @@ static TaskHandle_t          s_task;
  * Never cleared by the task itself -- that is the race it exists to close. */
 static volatile bool         s_task_done;
 
-static uint8_t s_buf[CHUNK];
-static uint8_t s_stereo[CHUNK * 2];
-static uint8_t s_mp3in[MP3_IN];
-static short   s_pcm[MP3_PCM];
+EXT_RAM_BSS_ATTR static uint8_t s_buf[CHUNK];
+EXT_RAM_BSS_ATTR static uint8_t s_stereo[CHUNK * 2];
+EXT_RAM_BSS_ATTR static uint8_t s_mp3in[MP3_IN];
+EXT_RAM_BSS_ATTR static short   s_pcm[MP3_PCM];
 
 /* Write `samples` 16-bit samples, upmixing mono to the codec's stereo channel. */
 /* DECODE AHEAD, AND LET A SMALL TASK POUR IT OUT.

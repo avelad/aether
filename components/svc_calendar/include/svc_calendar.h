@@ -51,7 +51,6 @@ void svc_calendar_init(void);
  * The service owns the array; the app reads and edits through these so there
  * is exactly one copy and one writer. */
 int  svc_calendar_count(void);
-bool svc_calendar_get(int index, ical_event_t *out);
 
 /* Add or replace by UID. An event with no UID gets one. */
 svc_cal_err_t svc_calendar_put(const ical_event_t *e);

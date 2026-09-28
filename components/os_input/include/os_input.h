@@ -41,7 +41,6 @@ void os_input_hide(void);
  *
  * A screen that needs to move registers here and is told the height to clear.
  * Zero means the keyboard has gone down. */
-int32_t os_input_kb_height(void);
 void    os_input_set_kb_cb(void (*fn)(int32_t height));
 
 void os_input_bind_number(lv_obj_t *textarea);

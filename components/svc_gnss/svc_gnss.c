@@ -120,8 +120,6 @@ void svc_gnss_request_time_sync(void)
     s_sync_deadline_us = esp_timer_get_time() + (int64_t)SYNC_MAX_S * 1000000;
 }
 
-bool svc_gnss_time_synced(void) { return s_synced; }
-
 
 void svc_gnss_restart(int mode)
 {

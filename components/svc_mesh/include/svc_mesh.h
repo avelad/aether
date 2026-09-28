@@ -49,7 +49,6 @@ typedef struct {
 } svc_mesh_stats_t;
 
 void svc_mesh_start(void);
-void svc_mesh_stop(void);
 bool svc_mesh_running(void);
 
 /* Re-read the configuration and retune. Called when Settings changes a preset

@@ -22,7 +22,6 @@ extern "C" {
 void        os_clipboard_set(const char *text);
 const char *os_clipboard_get(void);   /* "" when empty, never NULL */
 bool        os_clipboard_has(void);
-void        os_clipboard_clear(void);
 
 #ifdef __cplusplus
 }

@@ -27,6 +27,7 @@
 #include "os_i18n.h"
 #include "os_swipe.h"
 #include "os_ui.h"
+#include "esp_attr.h"
 
 #define REC_DIR      "/sdcard/recordings"
 #define MAX_ITEMS    64
@@ -49,7 +50,7 @@ static const char *recorder_name(void) { return T(R_NAME); }
 
 /* --- library --- */
 
-static char s_items[MAX_ITEMS][NAME_LEN];
+EXT_RAM_BSS_ATTR static char s_items[MAX_ITEMS][NAME_LEN];
 static long s_sizes[MAX_ITEMS];
 static int  s_count;
 
@@ -110,7 +111,7 @@ static volatile bool     s_rec_stop;
 static volatile uint32_t s_rec_secs;
 static TaskHandle_t      s_rec_task;
 static char              s_rec_path[PATHBUF + NAME_LEN];
-static uint8_t           s_rec_buf[CHUNK];
+EXT_RAM_BSS_ATTR static uint8_t           s_rec_buf[CHUNK];
 static uint8_t           s_rec_level; /* published by capture, read by LVGL */
 
 /* A level envelope from the exact PCM block written to disk. Averaging both
@@ -217,7 +218,7 @@ static volatile bool s_play_stop;
 static volatile int  s_play_idx = -1;
 static TaskHandle_t  s_play_task;
 static char          s_play_path[PATHBUF + NAME_LEN];
-static uint8_t       s_play_buf[CHUNK];
+EXT_RAM_BSS_ATTR static uint8_t       s_play_buf[CHUNK];
 
 static void play_task(void *arg)
 {

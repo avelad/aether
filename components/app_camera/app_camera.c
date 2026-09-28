@@ -36,6 +36,7 @@
 #include "esp_timer.h"
 #include "os_power.h"
 #include "os_i18n.h"
+#include "esp_attr.h"
 
 #define DCIM_DIR  "/sdcard/DCIM"
 #define PATHBUF   256
@@ -221,7 +222,7 @@ static void capture_task(void *arg)
  * LVGL object, which is what makes the teardown above safe: a task outliving
  * the screen can still finish its scan and publish into these, and the only
  * reader has already stopped looking. */
-static char     s_code[CODES_MAX_TEXT];
+EXT_RAM_BSS_ATTR static char     s_code[CODES_MAX_TEXT];
 static bool     s_have_code;
 static int      s_misses;
 

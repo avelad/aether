@@ -180,7 +180,6 @@ bool os_notify_at(int index, os_note_view_t *out);
  * resolver returns, or sensible fallbacks. Exposed so a screen that draws
  * notifications outside the shade renders them the same way it does. */
 const char *os_notify_app_name(const char *app_id);
-const char *os_notify_app_icon(const char *app_id);
 uint32_t    os_notify_app_color(const char *app_id);
 
 /* Act on the `index`-th notification exactly as tapping its card does:

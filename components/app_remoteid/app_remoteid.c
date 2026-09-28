@@ -29,6 +29,7 @@
 #include "os_metrics.h"
 #include "rid_table.h"
 #include "svc_scan.h"
+#include "esp_attr.h"
 
 /* ------------------------------------------------------------------ i18n */
 
@@ -80,7 +81,7 @@ typedef struct {
     uint8_t addr[6];
     bool      live;
 } rrow_t;
-static rrow_t  s_rows[RID_MAX];
+EXT_RAM_BSS_ATTR static rrow_t  s_rows[RID_MAX];
 static size_t  s_row_n;
 static lv_obj_t *s_header, *s_bar;
 static lv_obj_t *s_empty;

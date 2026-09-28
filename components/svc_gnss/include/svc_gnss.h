@@ -107,7 +107,6 @@ void svc_gnss_restart(int mode);
 /* Ask for a one-shot clock sync from GNSS (no-op if the clock already looks
  * set). Call at boot when no network time source is available. */
 void svc_gnss_request_time_sync(void);
-bool svc_gnss_time_synced(void);
 void svc_gnss_state(gnss_state_t *out);
 /* True only when a valid fix was parsed recently while the receiver is on. */
 bool svc_gnss_recent_fix(uint32_t max_age_ms);

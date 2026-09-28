@@ -22,6 +22,7 @@
 #include "svc_scan.h"
 #include "svc_trackers.h"
 #include "vendor_db.h"
+#include "esp_attr.h"
 
 /* ------------------------------------------------------------------ i18n */
 
@@ -353,7 +354,7 @@ typedef struct {
     lv_obj_t *row, *name, *tag, *db, *dist;
     bool      live;
 } row_t;
-static row_t    s_rows[SCAN_DEV_MAX];
+EXT_RAM_BSS_ATTR static row_t    s_rows[SCAN_DEV_MAX];
 static size_t   s_row_n;
 
 /* One item owns one fresh read. Layout changes never restart the request. */

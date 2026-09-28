@@ -31,7 +31,7 @@ typedef struct {
     bool sticky;              /* a deliberate prefetch: the view cannot prune it */
 } job_t;
 
-static job_t             s_queue[QUEUE_MAX];
+EXT_RAM_BSS_ATTR static job_t             s_queue[QUEUE_MAX];
 static int               s_head, s_tail, s_len;
 static job_t             s_active[TILES_WORKERS];   /* in flight right now */
 static bool              s_busy[TILES_WORKERS];

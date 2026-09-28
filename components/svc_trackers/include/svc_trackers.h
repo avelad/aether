@@ -66,4 +66,3 @@ bool svc_trackers_take_alert(uint8_t out_addr[6]);
 bool svc_trackers_is_suspect(const uint8_t addr[6]);
 
 size_t svc_trackers_count(void);
-const trk_suspect_t *svc_trackers_at(size_t i);

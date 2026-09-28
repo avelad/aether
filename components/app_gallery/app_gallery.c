@@ -37,6 +37,7 @@
 #include "codes.h"
 #include "os_codeinfo.h"
 #include "os_swipe.h"
+#include "esp_attr.h"
 
 #define DCIM_DIR    "/sdcard/DCIM"
 #define ROOT_DIR    "/sdcard"
@@ -138,7 +139,7 @@ static size_t         s_fit_cap;
 static lv_image_dsc_t s_dsc;
 
 /* What the picture on screen holds, refreshed whenever the picture changes. */
-static codes_result_t s_codes[4];
+EXT_RAM_BSS_ATTR static codes_result_t s_codes[4];
 static int            s_ncodes;
 
 static uint32_t be32(const uint8_t *p)

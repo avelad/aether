@@ -8,6 +8,7 @@
 #include "freertos/task.h"
 #include "nvs.h"
 #include "os_ui.h"
+#include "esp_attr.h"
 
 /* THIS SPEAKER LIVES AT THE TOP OF THE REGISTER.
  *
@@ -149,7 +150,7 @@ static TaskHandle_t     s_alert_task;
  * Written before the worker starts and read only by it. */
 static uint8_t          s_bursts, s_beeps;
 static volatile bool    s_alert_run;
-static int16_t          s_tone[2][CHUNK_FRAMES * 2];   /* low, high; stereo */
+EXT_RAM_BSS_ATTR static int16_t          s_tone[2][CHUNK_FRAMES * 2];   /* low, high; stereo */
 
 static void tone_fill(void)
 {
@@ -276,5 +277,3 @@ void os_audio_notify(void) { alert_begin(false, 1, 2); }
 void os_audio_alarm_start(void) { alert_begin(true, MAX_BURSTS, BURST_BEEPS); }
 
 void os_audio_alert_stop(void) { s_alert_run = false; }
-
-bool os_audio_alert_active(void) { return s_alert_task != NULL; }

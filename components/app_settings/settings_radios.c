@@ -38,6 +38,7 @@
 #include "mesh_position.h"
 #include "mesh_url.h"
 #include "mesh_presets.h"
+#include "esp_attr.h"
 
 /* --- background services (the control centre's other two toggles) --- */
 
@@ -1134,7 +1135,7 @@ void settings_rid_detail(lv_obj_t *root)
  * the firmware's own slot arithmetic, so the line cannot drift from what the
  * radio would actually be configured with.
  */
-static mesh_config_t s_mesh_cfg;
+EXT_RAM_BSS_ATTR static mesh_config_t s_mesh_cfg;
 static lv_obj_t     *s_mesh_params;
 static lv_obj_t     *s_mesh_prec;
 static lv_obj_t     *s_mesh_long;

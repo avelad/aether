@@ -92,7 +92,7 @@ typedef struct {
     bool      valid;
 } tile_t;
 
-static tile_t   s_cache[CACHE_MAX];
+EXT_RAM_BSS_ATTR static tile_t   s_cache[CACHE_MAX];
 static uint32_t s_clock;
 static char     s_source[32] = TILES_DEFAULT_SOURCE;
 static uint32_t s_seen_gen;
@@ -392,7 +392,7 @@ typedef struct { int32_t x, y; char key[ODID_ID_SIZE + 1]; } air_hit_t;
  * wants. Two arrays and not one tagged union, because the two layers are drawn
  * by two callbacks and each owns its own list. */
 typedef struct { int32_t x, y; uint32_t num; } node_hit_t;
-static air_hit_t s_hit[HIT_MAX];
+EXT_RAM_BSS_ATTR static air_hit_t s_hit[HIT_MAX];
 static size_t    s_hit_n;
 EXT_RAM_BSS_ATTR static node_hit_t s_nhit[MESH_NODES_MAX];
 static size_t     s_nhit_n;
@@ -429,7 +429,7 @@ bool app_maps_return(void)
 }
 
 static lv_obj_t      *s_pool[POOL_MAX];
-static lv_image_dsc_t s_dsc[POOL_MAX];
+EXT_RAM_BSS_ATTR static lv_image_dsc_t s_dsc[POOL_MAX];
 
 static bool s_have_tiles;
 

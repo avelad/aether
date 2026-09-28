@@ -16,6 +16,9 @@ static const char *NVS_NS = "kbdled";
  * and it costs nothing when nothing changes -- the getters are a few loads and
  * the bus is only touched on a change. */
 #define TICK_MS 25
+/* With no keyboard there are no LEDs to drive, so the task only has to notice
+ * one arriving. The AIR never carries the accessory at all. */
+#define ABSENT_MS 500
 /* After a failed write, leave the bus alone for a second. The expander is
  * shared, and a failure means somebody else had it. */
 #define BACKOFF_TICKS (1000 / TICK_MS)
@@ -64,7 +67,7 @@ static void led_task(void *arg)
     int backoff = 0;
 
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(TICK_MS));
+        vTaskDelay(pdMS_TO_TICKS(board_keyboard_present() ? TICK_MS : ABSENT_MS));
 
         os_kbdled_input_t in = {0};
         board_radio_state_t st;

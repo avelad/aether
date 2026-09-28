@@ -46,6 +46,7 @@ static void *nfc_big_alloc(size_t n) { return malloc(n); }
 #include "os_i18n.h"
 #include "os_power.h"
 #include "os_swipe.h"
+#include "esp_attr.h"
 
 #define NFC_DIR   "/sdcard/nfc"
 #define DUMP_MAX  1024        /* plenty for Phase 1's T2T / NFC-V / ST25TB */
@@ -111,7 +112,7 @@ static void field_off(void)
 /* The most recent read, held so Save can write it and the detail can draw it. */
 static board_nfc_tag_t s_tag;
 static bool            s_have_tag;
-static uint8_t         s_dump[DUMP_MAX];
+EXT_RAM_BSS_ATTR static uint8_t         s_dump[DUMP_MAX];
 static size_t          s_dump_len;
 
 /* ---- the store: one file per card --------------------------------------- */
@@ -1031,7 +1032,7 @@ static void build_saved(void)
     /* Names are held so their pointers stay alive for the swipe callbacks: the
      * delete button keeps a `void*` to the file name, and a stack string would
      * be gone by the time it fires. */
-    static char names[64][64];
+    EXT_RAM_BSS_ATTR static char names[64][64];
     int n = 0;
 
     DIR *d = opendir(NFC_DIR);

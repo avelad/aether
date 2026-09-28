@@ -17,13 +17,11 @@
 
 static const char *TAG = "os_ui";
 
-#define OS_UI_TICK_MS       1
 #define OS_UI_TASK_STACK    (16 * 1024)
 #define OS_UI_MIN_DELAY_MS  5
 
 static lv_display_t     *s_display;
 static void             *s_draw_buf;
-static esp_timer_handle_t s_tick_timer;
 static SemaphoreHandle_t s_lock;
 static int               s_rot_mode = 0;   /* 0/90/180/270; there is no auto */
 static int               s_applied_deg = 0;
@@ -229,9 +227,24 @@ void os_ui_set_activity_cb(void (*fn)(void)) { s_activity_cb = fn; }
 static void (*s_after_refresh)(void);
 void os_ui_after_refresh(void (*fn)(void)) { s_after_refresh = fn; }
 
+/* How often the touchscreen is read: see the INPUT FASTER THAN DRAWING note
+ * where the indev is created. While the screen is dark the only thing a read
+ * can find is the tap that wakes it, and a tap lasts longer than 40 ms, so the
+ * I2C read drops from 83 a second to 25 for as long as the device sits idle. */
+#define TOUCH_READ_MS       12
+#define TOUCH_READ_DARK_MS  40
+
 static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
-    (void)indev;
+    /* Here and not in os_ui_gate_input(): that is called from os_power's
+     * esp_timer, and LVGL's timers belong to this task. */
+    static uint32_t period = TOUCH_READ_MS;
+    const uint32_t want = s_input_gated ? TOUCH_READ_DARK_MS : TOUCH_READ_MS;
+    if (want != period) {
+        lv_timer_t *rt = lv_indev_get_read_timer(indev);
+        if (rt != NULL) { lv_timer_set_period(rt, want); period = want; }
+    }
+
     int x = 0, y = 0;
     const bool down = board_touch_read(&x, &y);
 
@@ -284,7 +297,12 @@ bool os_ui_was_drag(void)
     return s_drag_px > (OS_UI_TAP_SLOP_PX * OS_UI_TAP_SLOP_PX);
 }
 
-static void tick_cb(void *arg) { (void)arg; lv_tick_inc(OS_UI_TICK_MS); }
+/* LVGL asks for the time instead of being told it. It used to be told, by a
+ * 1 ms periodic esp_timer: a thousand dispatches a second through the
+ * esp_timer task on core 0 -- LVGL's own core -- to count milliseconds the
+ * system timer already counts, and every one of them a wake-up for an idle
+ * device. */
+static uint32_t tick_get_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 
 static void lvgl_task(void *arg)
 {
@@ -389,7 +407,7 @@ esp_err_t os_ui_init(void)
      * Only the READ timer is shortened. Halving the refresh period as well
      * would double the drawing on a 568x1232 panel to fix an input problem. */
     lv_timer_t *rt = lv_indev_get_read_timer(indev);
-    if (rt != NULL) lv_timer_set_period(rt, 12);
+    if (rt != NULL) lv_timer_set_period(rt, TOUCH_READ_MS);
 
     /* TEN PIXELS OF SCROLL LIMIT IS FIVE dp ON THIS PANEL, and that is the
      * same 1 px = 1 dp mistake UI-DESIGN.md records everywhere else -- only
@@ -425,15 +443,7 @@ esp_err_t os_ui_init(void)
         ESP_LOGE(TAG, "no DPI panel handle — flush completion cannot be signalled");
     }
 
-    const esp_timer_create_args_t tick_args = {
-        .callback = tick_cb,
-        .name = "lv_tick",
-    };
-    if (esp_timer_create(&tick_args, &s_tick_timer) != ESP_OK ||
-        esp_timer_start_periodic(s_tick_timer, OS_UI_TICK_MS * 1000) != ESP_OK) {
-        ESP_LOGE(TAG, "tick timer failed");
-        return ESP_FAIL;
-    }
+    lv_tick_set_cb(tick_get_ms);
 
     board_backlight_on();
 

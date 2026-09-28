@@ -53,9 +53,6 @@ void os_nowplaying_clear(void)
     s_playing = false;
 }
 
-bool os_nowplaying_active(void)  { return s_active; }
-bool os_nowplaying_playing(void) { return s_playing; }
-
 void os_nowplaying_set_controls(void (*open)(void), void (*toggle)(void))
 {
     s_open = open;

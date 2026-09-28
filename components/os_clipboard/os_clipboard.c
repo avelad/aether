@@ -1,8 +1,9 @@
 #include "os_clipboard.h"
 
 #include <string.h>
+#include "esp_attr.h"
 
-static char s_buf[OS_CLIPBOARD_MAX];
+EXT_RAM_BSS_ATTR static char s_buf[OS_CLIPBOARD_MAX];
 
 void os_clipboard_set(const char *text)
 {
@@ -12,4 +13,3 @@ void os_clipboard_set(const char *text)
 
 const char *os_clipboard_get(void) { return s_buf; }
 bool os_clipboard_has(void) { return s_buf[0] != '\0'; }
-void os_clipboard_clear(void) { s_buf[0] = '\0'; }

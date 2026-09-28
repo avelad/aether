@@ -56,6 +56,7 @@
 #include "os_swipe.h"
 #include "os_text.h"
 #include "os_time.h"
+#include "esp_attr.h"
 
 #define NOTES_DIR  "/sdcard/notes"
 #define PATHBUF    320
@@ -653,7 +654,7 @@ static void build_editor(lv_obj_t *parent, const char *name)
     lv_obj_set_size(col, LV_PCT(100), LV_PCT(100));
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
 
-    static char body[NOTE_MAX];
+    EXT_RAM_BSS_ATTR static char body[NOTE_MAX];
     load_note(name, body, sizeof body);
 
     /* --- what you can do with it ------------------------------------- */

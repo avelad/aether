@@ -64,7 +64,6 @@ bool os_audio_vibrate_allowed(void);  /* Sound or Vibrate */
  */
 void os_audio_alert_start(void);
 void os_audio_alert_stop(void);
-bool os_audio_alert_active(void);
 
 /* ONE CHIRP, FOR SOMETHING THAT HAS HAPPENED rather than something that is
  * still waiting for you.

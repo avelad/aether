@@ -85,8 +85,11 @@ entries:
 #   libapp_calendar.a    ~29 KB
 #   libapp_calculator.a  ~27 KB
 #
-# NOT app_music or app_recorder, which look similar in a size report and are
-# not: their chunk buffers feed I2S.
+# (app_music and app_recorder were once kept out of this list because "their
+# chunk buffers feed I2S". Measured against IDF's i2s_common.c, they do not:
+# i2s_channel_write/read memcpy between the caller's buffer and the driver's
+# own DMA descriptors, so the caller's buffer may live anywhere. Their big
+# buffers are now EXT_RAM_BSS_ATTR in the source.)
 [mapping:aether_calendar_app_extram]
 archive: libapp_calendar.a
 entries:
@@ -108,5 +111,41 @@ entries:
 
 [mapping:aether_net_app_extram]
 archive: libapp_net.a
+entries:
+    * (aether_cold_bss)
+
+# Pure-logic parsers and tables. These are compiled by the host tests too, so
+# they carry no ESP-IDF header: the placement is decided here instead of with
+# EXT_RAM_BSS_ATTR in the source. Each holds a line buffer or a small cache
+# that a screen or a background scan fills; none has an ISR, a spinlock or a
+# DMA buffer (grepped).
+#
+#   net_creds.o     ~12 KB  saved networks + the two text scratch buffers
+#   vcard.o          ~4 KB  line buffer
+#   ical.o           ~2 KB  line buffer
+#   vendor_db.o     ~2.4 KB OUI lookup cache
+#   svc_trackers.o  ~0.8 KB suspect table
+[mapping:aether_net_creds_extram]
+archive: libsvc_net.a
+entries:
+    net_creds (aether_cold_bss)
+
+[mapping:aether_vcard_extram]
+archive: libvcard.a
+entries:
+    * (aether_cold_bss)
+
+[mapping:aether_ical_extram]
+archive: libical.a
+entries:
+    * (aether_cold_bss)
+
+[mapping:aether_vendor_db_extram]
+archive: libvendor_db.a
+entries:
+    * (aether_cold_bss)
+
+[mapping:aether_trackers_extram]
+archive: libsvc_trackers.a
 entries:
     * (aether_cold_bss)

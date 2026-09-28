@@ -11,6 +11,7 @@
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_power.h"
+#include "esp_attr.h"
 
 #include "os_magcal_i18n_M.inc"
 
@@ -101,7 +102,7 @@ static lv_obj_t   *s_body;
 static lv_obj_t   *s_bar;
 static lv_obj_t   *s_go;
 static lv_timer_t *s_timer;
-static magcal_t    s_run;
+EXT_RAM_BSS_ATTR static magcal_t    s_run;
 static int64_t     s_end_us;
 static bool        s_running;
 static void      (*s_done)(bool);

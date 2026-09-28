@@ -10,6 +10,7 @@
 
 #include "nvs.h"
 #include "os_ui.h"
+#include "esp_attr.h"
 
 #define OS_NOTE_MAX       16
 
@@ -34,7 +35,7 @@ static char s_open_app[OS_NOTE_ID_LEN];
 /* Remove one stored notification, keeping the ring compact. */
 static void drop_note(const char *app_id, const char *title);
 
-static note_t s_notes[OS_NOTE_MAX];
+EXT_RAM_BSS_ATTR static note_t s_notes[OS_NOTE_MAX];
 static int    s_count;   /* stored, capped at OS_NOTE_MAX */
 static int    s_head;    /* next write slot */
 static uint32_t s_next_id, s_revision;
@@ -101,11 +102,6 @@ const char *os_notify_app_name(const char *app_id)
 {
     const char *n = (s_provider && s_provider->name) ? s_provider->name(app_id) : NULL;
     return n ? n : (app_id ? app_id : "");
-}
-
-const char *os_notify_app_icon(const char *app_id)
-{
-    return (s_provider && s_provider->icon) ? s_provider->icon(app_id) : NULL;
 }
 
 uint32_t os_notify_app_color(const char *app_id)

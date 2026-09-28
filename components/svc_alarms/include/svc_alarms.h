@@ -57,9 +57,6 @@ int     svc_alarms_next_index(void);
 
 /* --- ringing --- */
 
-/* True while an alarm is going off. The shell polls this to raise the
- * full-screen alert over whatever is on the display, including the lock. */
-bool svc_alarms_is_ringing(void);
 /* Which alarm is ringing, or -1. */
 int  svc_alarms_ringing_index(void);
 
