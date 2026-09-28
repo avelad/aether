@@ -20,6 +20,7 @@ extern "C" {
 #include "esp_mac.h"
 #include "esp_timer.h"
 #include "esp_sleep.h"
+#include "esp_ota_ops.h"
 #include "driver/jpeg_decode.h"
 #include "driver/jpeg_encode.h"
 #include "esp_heap_caps.h"
@@ -3324,6 +3325,45 @@ extern "C" bool board_prepare_power_off(void)
     ok &= d.SetPower3v3Enabled(false);
 #endif
     return ok;
+}
+
+/* A RESTART THAT TAKES THE POWER AWAY, where the board can. See board.h.
+ *
+ * 5 s is LILYGO's number and it is a discharge time, not a guess at boot
+ * time: with the rail cut and every line high-impedance, it is how long their
+ * boards needed for the parts that used to lock up after a warm reset. */
+extern "C" void board_restart(void)
+{
+#if BOARD_IS_V2 || BOARD_IS_AIR
+    static constexpr uint64_t kDischargeUs = 5ULL * 1000 * 1000;
+
+    /* A DEEP-SLEEP WAKE CAN SKIP THE BOOTLOADER'S OTA DECISIONS, so an image
+     * that is still on probation, or a boot partition that was just switched,
+     * goes through a real reset -- otherwise a bad update would never be
+     * rolled back, and a good one might not be the one that starts. */
+    esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    const esp_partition_t *boot = esp_ota_get_boot_partition();
+    const bool pending_verify = running != nullptr &&
+        esp_ota_get_state_partition(running, &state) == ESP_OK &&
+        state == ESP_OTA_IMG_PENDING_VERIFY;
+    const bool switched = running != nullptr && boot != nullptr &&
+        running->address != boot->address;
+
+    if (pending_verify || switched) {
+        ESP_LOGI(TAG, "restart: OTA state needs the bootloader -- plain reset");
+    } else if (esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL) == ESP_OK &&
+               esp_sleep_enable_timer_wakeup(kDischargeUs) == ESP_OK &&
+               board_prepare_power_off()) {
+        ESP_LOGI(TAG, "restart: rails down, GPIOs isolated -- 5 s deep sleep");
+        esp_deep_sleep_start();
+    } else {
+        /* Half-prepared is still better rebooted than left: the software
+         * reset brings every driver back up from scratch. */
+        ESP_LOGE(TAG, "restart: power-cycle preparation failed -- plain reset");
+    }
+#endif
+    esp_restart();
 }
 
 /* The scanner's yield hook. A code scan is a long compute run -- twenty

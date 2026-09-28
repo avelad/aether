@@ -1020,6 +1020,19 @@ size_t board_nrf_read_rows(uint8_t *dst, size_t max);
  * Safe to call more than once. */
 bool board_prepare_power_off(void);
 
+/* Reboot. Does not return.
+ *
+ * On V1 this is esp_restart(). On V2 and the AIR it is a POWER CYCLE: the
+ * peripherals are shut down, the GPIOs isolated, the 3V3 rail cut, and the P4
+ * sleeps 5 s on a timer so the chips really discharge before it boots again --
+ * LILYGO's answer (lilygobox-espidf cdc2c29) to parts that come back locked
+ * after a reset that never took their power away. A firmware update waiting
+ * to be verified, or a changed boot partition, still gets esp_restart(), so
+ * the bootloader's rollback sees it; so does any failure on the way down.
+ *
+ * The caller unmounts the card first. */
+void board_restart(void);
+
 /* The IMU to sleep and back.
  *
  * It cannot simply be switched off when no app is looking: auto-rotate reads

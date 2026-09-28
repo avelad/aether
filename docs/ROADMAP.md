@@ -179,6 +179,14 @@ Stand up the project on the base T-Display-P4 and prove the two-target build wor
 >   chips, and an I2C part can come back locked. `board_prepare_power_off()`
 >   now does both, the way LILYGO's `cdc2c29` does. Without it the rail would
 >   have stayed up through our deep sleep. Unmeasured on either board.
+> - **Restart is a power cycle on V2 and the AIR**, adopted from LILYGO's
+>   `cdc2c29`: `board_restart()` shuts the drivers down, isolates the GPIOs,
+>   cuts 3V3 and deep-sleeps 5 s on a timer so the parts discharge — a warm
+>   reset never took their power away, and LILYGO saw chips come back locked.
+>   An image pending OTA verification or a switched boot partition still gets
+>   `esp_restart()`, so the bootloader's rollback is not bypassed. The power
+>   menu, the language change and the factory reset all go through it; V1 keeps
+>   `esp_restart()`. Unmeasured on either board.
 > - `acf1ba2` only changes HI8561 gesture logging.
 >
 > **Before that, `96bf067`** (2026-09-23), with `cpp_bus_driver` `83f8871`.

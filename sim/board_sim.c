@@ -32,6 +32,7 @@
 
 #include "board.h"
 #include "board_sim.h"
+#include "esp_system.h"   /* esp_restart, for board_restart */
 
 bool sim_audio_has_mic(void);   /* audio_sim.c */
 #include "libs/tjpgd/tjpgd.h"
@@ -810,6 +811,9 @@ bool board_imu_sleep(bool sleep) { (void)sleep; return true; }
  * mounted, but the call has to exist or the menu will not link — and a menu
  * that only links on the device is a menu nobody photographs. */
 void board_sd_unmount(void) { }
+
+/* No rails to cycle on the host: a restart is a restart. */
+void board_restart(void) { esp_restart(); }
 
 /* The simulator has no peripherals to fail. AETHER_SIM_DEGRADED lets the
  * degraded row be SEEN without a broken board — otherwise the only screen that

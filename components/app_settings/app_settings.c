@@ -202,7 +202,12 @@ static void rotation_cb(lv_event_t *e)
 static void language_cb(lv_event_t *e)
 {
     uint32_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
-    if ((os_lang_t)sel != os_i18n_lang()) os_i18n_apply_restart((os_lang_t)sel);  /* reboots */
+    /* os_i18n cannot reach the board, so the reboot is ours: through the
+     * board, which power-cycles the boards that need it. */
+    if ((os_lang_t)sel != os_i18n_lang() && os_i18n_set_lang((os_lang_t)sel)) {
+        board_sd_unmount();
+        board_restart();
+    }
 }
 static void swatch_cb(lv_event_t *e)
 {
@@ -1473,7 +1478,8 @@ static void reset_do_cb(lv_event_t *e)
     lv_obj_t *lbl = lv_obj_get_child(btn, 0);
     if (lv_obj_has_state(btn, LV_STATE_USER_1)) {   /* second tap: execute */
         nvs_flash_erase();
-        esp_restart();
+        board_sd_unmount();
+        board_restart();
         return;
     }
     lv_obj_add_state(btn, LV_STATE_USER_1);          /* first tap: arm */

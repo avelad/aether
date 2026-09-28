@@ -109,7 +109,8 @@ static void do_restart(lv_timer_t *t)
     vTaskDelay(pdMS_TO_TICKS(80));
 
     board_sd_unmount();
-    esp_restart();
+    /* A power cycle on V2 and the AIR, a reset on V1 -- see board.h. */
+    board_restart();
 }
 
 /* ------------------------------------------------------------- the sheet --- */
