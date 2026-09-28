@@ -19,6 +19,7 @@ extern "C" {
 }
 #include "esp_mac.h"
 #include "esp_timer.h"
+#include "esp_sleep.h"
 #include "driver/jpeg_decode.h"
 #include "driver/jpeg_encode.h"
 #include "esp_heap_caps.h"
@@ -3304,7 +3305,25 @@ extern "C" bool board_prepare_power_off(void)
      * That last part is why this belongs on the power button rather than being
      * left to the rails going away on their own -- an unmounted card is a card
      * that survives. */
-    return Driver::GetInstance().PrepareDriversForPowerOff();
+    auto &d = Driver::GetInstance();
+    bool ok = d.PrepareDriversForPowerOff();
+#if BOARD_IS_V2 || BOARD_IS_AIR
+    /* THE 3V3 RAIL IS OURS TO CUT NOW, and it has to be cut last. Up to
+     * driver 96bf067 DeinitPower() dropped the peripherals' 3.3 V enable on
+     * the way out; b1e4cea took that away and added SetPower3v3Enabled(),
+     * because cutting the rail alone is not enough: every signal line still
+     * driven from the P4 back-powers the chips through their protection
+     * diodes, they never fully reset, and an I2C part can come back locked.
+     * So, as LILYGO's own firmware does (lilygobox-espidf cdc2c29): put the
+     * GPIOs into their isolated sleep state -- high impedance, no pulls -- and
+     * then drop the rail. The enable pin has an external pull-down, so it
+     * stays off through deep sleep without a hold. Not measured here: there is
+     * no V2, and the AIR has never been powered off on this firmware. */
+    esp_sleep_config_gpio_isolate();
+    esp_sleep_enable_gpio_switch(true);
+    ok &= d.SetPower3v3Enabled(false);
+#endif
+    return ok;
 }
 
 /* The scanner's yield hook. A code scan is a long compute run -- twenty

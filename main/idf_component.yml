@@ -18,8 +18,8 @@
 ##
 ## FIVE submodules, not three. The driver's three `path:` siblings are the
 ## obvious ones, but `cpp_bus_driver` needs vendoring too: the driver moves in
-## lockstep with unreleased `cpp_bus_driver` commits (83f8871 beside driver
-## 96bf067, the pair LILYGO's own lilygobox-espidf pins), so `override_path`
+## lockstep with unreleased `cpp_bus_driver` commits (acf1ba2 beside driver
+## b1e4cea, the pair LILYGO's own lilygobox-espidf pins), so `override_path`
 ## redirects that registry name at the submodule.
 ##
 ## The siblings carry `matches:` so a build does not drag in a stack its board

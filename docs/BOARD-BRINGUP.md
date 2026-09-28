@@ -565,6 +565,7 @@ driver. The next week of commits filled V2 in:
 | `6dd5c94` / `124e520` | Type-A USB host power held low through init and shutdown |
 | `9d8e0d7` / `06c60ee` / `0193cd0` | AXP517 charging, Type-C sink and a PD/PPS policy (12 V / 2 A in, 512 mA charge), 10 kΩ B3950 NTC protection, and an **external-battery selector** read on GPIO 8 |
 | `96bf067` (09-23) | not V2: **V1 now autodetects its IMU** — ICM-20948, or QMI8658 + QMC6309 |
+| `b1e4cea` (09-28) | the peripherals' 3V3 enable (GPIO 12) is no longer cut by `DeinitPower()`: the app calls `SetPower3v3Enabled(false)` after isolating the GPIOs, which `board_prepare_power_off()` now does |
 
 LILYGO's own application, `lilygobox-espidf`, agrees: its V2 HAL (`4c28db0`,
 `073e41a`, `4eb7249`) enables the keyboard expansion, NFC, CC1101 and nRF24 on
@@ -622,7 +623,7 @@ in Aether calls it today. LILYGO's `4eb7249` shows what calling it involves: the
 Type-A port and Type-C OTG share the boost and have to be coordinated with the
 charger.
 
-**What Aether wires on V2 now**, as of the driver bump to `96bf067`: the
+**What Aether wires on V2 now**, as of the driver bump to `b1e4cea`: the
 keyboard expansion (keyboard, backlight, LEDs, NFC, sub-GHz, 2.4 GHz scan), the
 AMOLED/TFT choice, haptics, the BHI260AP accelerometer and QMC6309 compass, and
 the power key on GPIO 11. **Not wired**: AXP517 battery and charging, ES8389

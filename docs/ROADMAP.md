@@ -67,7 +67,7 @@ Phase 7.
 | 6v2 · Meshtastic v2 | 🟠 **PKC, sparse channels, device metrics, QR frequencies and traceroute built** | PKC direct messages work. Sparse channel slots retain their on-air identities. Device metrics include battery, voltage, Channel Util and Air Util TX; our measured values now broadcast at a 30-minute interval. Full QR links preserve explicit frequency. Favourites, traceroute, quoted replies and reactions are built. Waypoints, canned messages, ignored nodes and distance/bearing remain. Position broadcast, telemetry, replies/reactions and direct-message retries await field checks. |
 | 7 · Hardware integration | ⛔ cannot start | The board |
 | 8 · AIR target | 🟠 **it compiles again, and that is all it is** | `board.cpp` had drifted: it was calling the base board's parts on a board that has none of them — an ES8311 where there is an ES8389, a PT4103 backlight where there is an SY7200A, an ICM-20948 where there is a BHI260AP and a QMC6310N. Fixed, plus a real bug the break was hiding: the AIR was declared an AMOLED when its HI8561 is a TFT with a backlight, which would have sent every brightness change down the DCS path. **The C5 co-processor image builds** — same tree, `esp32c5` as the target, 5 GHz in the channel sweep and the band reported rather than assumed. **None of it is verified: there is no AIR board here** |
-| 9 · V2 target | 🟠 **it builds, and it now carries what V2 actually has** | New, 2026-09-14. `lilygo_device_driver` 2.3.0 added a second revision of the base board under the same device choice. **2026-09-23: V2 has more than 2.3.0 let on** — the keyboard accessory (so NFC, Sub-GHz and the 2.4 GHz scan), both panels, a BHI260AP + QMC6309 and a power key on GPIO 11. All of it is wired now. `build_t_display_p4_v2/aether.bin`, 4.62 MB, **8 % of the app partition free** (the NFC and sub-GHz stacks came with the accessory). **No V2 board exists here and nothing is verified.** See Phase 9 below |
+| 9 · V2 target | 🟠 **it builds, and it now carries what V2 actually has** | New, 2026-09-14. `lilygo_device_driver` 2.3.0 added a second revision of the base board under the same device choice. **2026-09-23: V2 has more than 2.3.0 let on** — the keyboard accessory (so NFC, Sub-GHz and the 2.4 GHz scan), both panels, a BHI260AP + QMC6309 and a power key on GPIO 11. All of it is wired now. `build_t_display_p4_v2/aether.bin`, 4.73 MB, 21 % of the 6 MB app partition free (the NFC and sub-GHz stacks came with the accessory). **No V2 board exists here and nothing is verified.** See Phase 9 below |
 | C1 · Generate QR | ✅ done | — |
 | C2 · Read QR | ✅ **done** | 164 of 165 corpus images through the RGB565 path. Gallery and camera preview both read |
 | C3 · Contacts | ✅ **done** | vCard 2.1/3.0/4.0 in, 3.0 out, unmodelled properties survive. MECARD to share |
@@ -169,11 +169,22 @@ Stand up the project on the base T-Display-P4 and prove the two-target build wor
 
 > ### The driver: pinned to a `main` commit, vendored as submodules
 >
-> **Now at `96bf067`** (2026-09-23), with `cpp_bus_driver` at `83f8871` — the
-> exact pair LILYGO's own `lilygobox-espidf` pins; the three bridge libraries are
-> unchanged. **All three P4 targets build; V1 flashed and booted clean** (one ROM
-> banner, no missing peripheral, the ICM-20948 detected, the whole keyboard
-> accessory up on its new bus). What the eight commits since `00e4138` changed:
+> **Now at `b1e4cea`** (2026-09-28), with `cpp_bus_driver` at `acf1ba2` — again
+> the exact pair LILYGO's own `lilygobox-espidf` pins. All three P4 targets build.
+>
+> - **`b1e4cea` moved a decision into the application.** `DeinitPower()` on V2
+>   and the AIR no longer drops the peripherals' 3.3 V enable; the new
+>   `SetPower3v3Enabled()` does, and the caller is expected to isolate the
+>   GPIOs first — a rail cut with signal lines still driven back-powers the
+>   chips, and an I2C part can come back locked. `board_prepare_power_off()`
+>   now does both, the way LILYGO's `cdc2c29` does. Without it the rail would
+>   have stayed up through our deep sleep. Unmeasured on either board.
+> - `acf1ba2` only changes HI8561 gesture logging.
+>
+> **Before that, `96bf067`** (2026-09-23), with `cpp_bus_driver` `83f8871`.
+> V1 flashed on it and booted clean (one ROM banner, no missing peripheral, the
+> ICM-20948 detected, the whole keyboard accessory up on its new bus). What the
+> eight commits since `00e4138` changed:
 >
 > - **`f13a77d`, breaking.** `status()` → `chip_status()`; the per-chip
 >   `IsPt4103Ready`, `IsSy7200aReady`, `IsHi8561TouchReady`, `InitSx1262`,
@@ -194,7 +205,7 @@ Stand up the project on the base T-Display-P4 and prove the two-target build wor
 >   so this is inventory, not a change.
 > - `lewisxhe/sensorlib` 0.4.1 is now pulled in for V1 as well (the QMI8658 and
 >   QMC6309 come from it), and `bhi2xy_sensorapi_cpp_bus_driver` for V2.
-> - The AIR spiffs-include bug is **still present** at `96bf067`; the patch stays.
+> - The AIR spiffs-include bug is **still present** at `96bf067` and at `b1e4cea`; the patch stays.
 >
 > **Before that, 2.3.0** (`00e4138`, 2026-09-15), with `cpp_bus_driver` 2.3.0
 > (`ea846e9`) and the three bridge libraries at 1.1.0. What that bump cost,
