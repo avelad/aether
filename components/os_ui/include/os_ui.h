@@ -41,6 +41,10 @@ void os_ui_unlock(void);
 /* The active LVGL display, or NULL before os_ui_init(). */
 lv_display_t *os_ui_display(void);
 
+/* Keep a single-line label still when it fits, then scroll longer text in
+ * one direction with a pause before the first pass and between repeats. */
+void os_ui_label_scroll_circular(lv_obj_t *label);
+
 /* Display rotation: 0, 90, 180 or 270, persisted in NVS. Anything else is
  * taken as 0.
  *

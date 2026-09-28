@@ -17,6 +17,7 @@
 #include "os_modal.h"
 #include "os_i18n.h"
 #include "os_time.h"
+#include "os_ui.h"
 #include "svc_gnss.h"
 #include "svc_net.h"
 
@@ -707,6 +708,10 @@ static void build_home(lv_obj_t *root)
     s_cell_w = (avail_w - (cols - 1) * s_gap_x) / cols;
     int label_heights[ORDER_MAX], cell_heights[ORDER_MAX], page_indices[ORDER_MAX];
     for (int i = 0; i < s_order_n; ++i) {
+        if (!wide) {
+            label_heights[i] = lv_font_get_line_height(&aether_font_20);
+            continue;
+        }
         lv_point_t text;
         char name[128];
         lv_text_get_size(&text, tile_name(s_order[i]->name(), name, sizeof name),
@@ -781,14 +786,19 @@ static void build_home(lv_obj_t *root)
 
         lv_obj_t *label = lv_label_create(cell);
         char name[128];
-        lv_label_set_text(label, tile_name(a->name(), name, sizeof name));
-        /* Full names, measured with the same width/font/spacing as above. */
-        lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(label, LV_PCT(100));
         lv_obj_set_style_text_font(label, &aether_font_20, LV_PART_MAIN);
         lv_obj_set_style_text_letter_space(label, 0, LV_PART_MAIN);
         lv_obj_set_style_text_line_space(label, 0, LV_PART_MAIN);
-        lv_obj_set_height(label, LV_SIZE_CONTENT);
+        const char *shown = wide ? tile_name(a->name(), name, sizeof name) : a->name();
+        lv_label_set_text(label, shown);
+        if (wide) {
+            lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+            lv_obj_set_height(label, LV_SIZE_CONTENT);
+        } else {
+            os_ui_label_scroll_circular(label);
+            lv_obj_set_height(label, lv_font_get_line_height(&aether_font_20));
+        }
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_set_style_text_color(label, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     }
