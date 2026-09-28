@@ -1,7 +1,7 @@
 # CLAUDE.md — working notes for this repo
 
 **Aether** is a multi-app OS/firmware (GPL-3.0) for the LILYGO **T-Display-P4** family,
-on **ESP-IDF 5.5.4**. An ESP32-**P4** runs the apps on an LVGL 9.5 shell (launcher,
+on **ESP-IDF 5.5.5**. An ESP32-**P4** runs the apps on an LVGL 9.5 shell (launcher,
 per-app notifications, Settings); an ESP32-**C6/C5** co-processor runs the radios
 (Meshtastic, Remote ID, Wi-Fi survey). One repo builds both.
 
@@ -73,10 +73,12 @@ npm run build:c5       # coproc, ESP32-C5
 
 For a fast **incremental** P4 build or a one-off `flash`/`monitor`, drive `idf.py`
 directly. It needs the **eim** activation script (not `export.sh`, which fails on this
-non-default install), sourced in the **same** `bash -c` that runs `idf.py`:
+non-default install), sourced in the **same** `bash -c` that runs `idf.py`. Use the
+**same version** `npm run build` uses — it picks the newest installed, 5.5.5 — or a build
+dir it configured refuses you ("configured with .../v5.5.5/venv/bin/python"):
 
 ```bash
-bash -c 'source ~/.espressif/tools/activate_idf_v5.5.4.sh >/dev/null 2>&1; \
+bash -c 'source ~/.espressif/tools/activate_idf_v5.5.5.sh >/dev/null 2>&1; \
   idf.py -B build_t_display_p4 -D SDKCONFIG=sdkconfig.t_display_p4 \
   -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.t_display_p4" build'
 ```

@@ -172,7 +172,7 @@ set_source_files_properties(${HELIX_SRC} PROPERTIES COMPILE_OPTIONS
 # AES-128; test/host/test_mesh_crypt.c pins whichever one is linked to the NIST
 # vector, so the two cannot drift apart unnoticed.
 if(NOT DEFINED ENV{IDF_PATH})
-    set(IDF_ROOT "$ENV{HOME}/.espressif/v5.5.4/esp-idf")
+    set(IDF_ROOT "$ENV{HOME}/.espressif/v5.5.5/esp-idf")
 else()
     set(IDF_ROOT "$ENV{IDF_PATH}")
 endif()
@@ -180,7 +180,7 @@ set(MBEDTLS_DIR ${IDF_ROOT}/components/mbedtls/mbedtls)
 if(NOT EXISTS ${MBEDTLS_DIR}/library/aes.c)
     message(FATAL_ERROR
         "mbedTLS not found at ${MBEDTLS_DIR}. The Meshtastic channel cipher "
-        "needs it. Set IDF_PATH, or install ESP-IDF 5.5.4 -- see the README.")
+        "needs it. Set IDF_PATH, or install ESP-IDF 5.5.5 -- see the README.")
 endif()
 set(MBEDTLS_SRC
     ${MBEDTLS_DIR}/library/aes.c

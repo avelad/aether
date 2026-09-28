@@ -433,7 +433,7 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
 # host exercises the device's implementation rather than a lookalike. That needs
 # an ESP-IDF checkout; without one this test is skipped LOUDLY, because the rest
 # of this suite deliberately has no dependencies at all and that is worth keeping.
-MBEDTLS="${IDF_PATH:-$HOME/.espressif/v5.5.4/esp-idf}/components/mbedtls/mbedtls"
+MBEDTLS="${IDF_PATH:-$HOME/.espressif/v5.5.5/esp-idf}/components/mbedtls/mbedtls"
 if [ -f "$MBEDTLS/library/aes.c" ]; then
   AESCE=""
   [ -f "$MBEDTLS/library/aesce.c" ] && AESCE="$MBEDTLS/library/aesce.c"

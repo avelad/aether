@@ -6,7 +6,7 @@
 #   ./build.sh t_display_p4_air    # AIR target
 #   ./build.sh t_display_p4 flash monitor
 #
-# Requires an activated ESP-IDF 5.5.4 environment (`. $IDF_PATH/export.sh`).
+# Requires an activated ESP-IDF 5.5.5 environment (`. $IDF_PATH/export.sh`).
 #
 # NOTE: `npm run build` (tools/buildsys) is the maintained path -- it finds the
 # toolchain itself, builds the co-processor half first and embeds it. This

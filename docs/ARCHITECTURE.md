@@ -61,7 +61,7 @@ multi-target build.
 
 ## 2. Hardware targets
 
-Both targets are **ESP32-P4** application hosts. We build against **ESP-IDF 5.5.4** (the line the
+Both targets are **ESP32-P4** application hosts. We build against **ESP-IDF 5.5.5** (the line the
 public LILYGO driver supports; see §2.2 for why not 6.0.2). All board specifics come from the GPL-3.0
 [`lilygo_device_driver`](https://github.com/Xinyuan-LilyGO/lilygo_device_driver) (an ESP-IDF
 component, C++11, needs ≥ IDF 5.5.3), which centralizes pin maps, power sequencing and chip
@@ -157,11 +157,11 @@ that shape how Aether uses the driver:
   **The stack still targets ESP-IDF 5.5.x and does not compile on 6.0.2** (the `esp_lcd` MIPI-DSI
   DPI config, `i2s` and `ledc` APIs changed in 6.0). Verified: Aether's own code and the
   CMake/Kconfig configure cleanly on 6.0.2, but `cpp_bus_driver`'s low-level sources fail. **Aether
-  builds on ESP-IDF 5.5.4** until LILYGO publishes the 6.0 port. See PHASE0.md.
+  builds on ESP-IDF 5.5.x** (5.5.5 since 2026-09-28, 5.5.4 before) until LILYGO publishes the 6.0 port. See PHASE0.md.
   - **Consequences:** **both targets now build** — base and AIR. AIR has never run on hardware and
     `board/` still returns nothing for its magnetometer and IMU, so building is not working. **NFC**
     is no longer blocked on availability: `stsw-st25rfal002_cpp_bus_driver` is vendored, and what
-    remains is writing the app (Phase 8). Aether's IDF (5.5.4) differs from the `esp32-p4`
+    remains is writing the app (Phase 8). Aether's IDF (5.5.5) differs from the `esp32-p4`
     co-processor project (6.0.2) — fine, they are separate builds.
 - **LVGL port pattern** (adopted for Phase 1 `os_ui`, from `common_lvgl.cpp`): a hand-rolled port,
   **not** `esp_lvgl_port`. `lv_display_set_buffers(..., LV_DISPLAY_RENDER_MODE_PARTIAL)` with a
@@ -689,7 +689,7 @@ sub-GHz (CC1101), 2.4 GHz (nRF24L01), and **NFC** (ST25R3916 over SPI).
 
 ## 11. Build & multi-target
 
-- **ESP-IDF 5.5.4**; `idf.py set-target esp32p4` for both boards (same host MCU); the
+- **ESP-IDF 5.5.5**; `idf.py set-target esp32p4` for both boards (same host MCU); the
   co-processor sub-projects target `esp32c6` (base) / `esp32c5` (AIR).
 - **Driver dependency:** `lilygo_device_driver` pinned to **`2a039bd`** as a git submodule under
   `libraries/`, alongside `cpp_bus_driver`, `usp_cpp_bus_driver`,

@@ -91,7 +91,7 @@ For a quick incremental build of one board, use
 By hand, with an activated environment:
 
 ```bash
-. ~/.espressif/tools/activate_idf_v5.5.4.sh   # ESP-IDF 5.5.4 (EIM), or `. $IDF_PATH/export.sh`
+. ~/.espressif/tools/activate_idf_v5.5.5.sh   # ESP-IDF 5.5.5 (EIM), or `. $IDF_PATH/export.sh`
 ./build.sh t_display_p4                       # V1.0 board → build_t_display_p4/
 ./build.sh t_display_p4 flash monitor
 ```
