@@ -665,20 +665,19 @@ static void card_update_node(void)
 
     /* Only a reading somebody actually took. A node read back from the card
      * file with no RSSI would otherwise claim a confident 0 dBm. */
-    if (nd->rssi_dbm != 0) {
-        snprintf(buf, sizeof buf, "%d dBm · %s", (int)nd->rssi_dbm, T(M_CACHED));
-        lv_label_set_text(s_card_rssi, buf);
-    } else {
-        lv_label_set_text(s_card_rssi, T(M_CACHED));
-    }
+    buf[0] = '\0';
+    if (nd->rssi_dbm != 0)
+        snprintf(buf, sizeof buf, "%d dBm", (int)nd->rssi_dbm);
     char hops[32] = "";
     if (nd->hops == 0) snprintf(hops, sizeof hops, "%s", T(M_NODE_DIRECT));
     else if (nd->hops == 1) snprintf(hops, sizeof hops, "%s", T(M_NODE_HOP1));
     else if (nd->hops > 1) snprintf(hops, sizeof hops, T(M_NODE_HOPS), (int)nd->hops);
     if (hops[0]) {
-        snprintf(buf, sizeof buf, "%s · %s", lv_label_get_text(s_card_rssi), hops);
-        lv_label_set_text(s_card_rssi, buf);
+        size_t len = strlen(buf);
+        snprintf(buf + len, sizeof buf - len, "%s%s", len ? " · " : "", hops);
     }
+    lv_label_set_text(s_card_rssi, buf);
+    lv_obj_set_hidden(s_card_rssi, buf[0] == '\0');
 }
 
 static void card_update(void)
@@ -734,6 +733,7 @@ static void card_update(void)
 
     snprintf(buf, sizeof buf, "%s · %d dBm", T(M_DECLARED_HEIGHT), a->rssi);
     lv_label_set_text(s_card_rssi, buf);
+    lv_obj_set_hidden(s_card_rssi, false);
 
 }
 
