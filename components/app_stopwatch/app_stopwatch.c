@@ -124,7 +124,7 @@ static void rebuild_laps(void)
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                               LV_FLEX_ALIGN_CENTER);
-        lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(row, false);
 
         uint32_t colour = 0xe6edf3;
         if (i == best)  colour = 0x3fb950;
@@ -245,7 +245,7 @@ static void on_create(lv_obj_t *root)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
-    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(root, false);
 
     s_display = lv_label_create(root);
     lv_obj_set_style_text_font(s_display, &aether_display_48, LV_PART_MAIN);
@@ -262,7 +262,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
 
     s_left = action(row, 0x21262d, 0xc9d1d9, left_cb, &s_left_lbl);
     s_right = action(row, 0x123a22, 0x3fb950, toggle_cb, &s_right_lbl);

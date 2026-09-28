@@ -88,7 +88,7 @@ static lv_obj_t *make_view_root(bool opaque)
     const int deg = os_ui_rotation_applied();
     if (deg == 90 || deg == 270)
         lv_obj_set_style_pad_hor(root, OS_SAFE_CORNER, LV_PART_MAIN);
-    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(root, false);
     if (opaque) {
         lv_obj_set_style_bg_color(root, lv_color_hex(0x0e1116), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
@@ -103,8 +103,8 @@ static void update_navbar(void)
     if (s_depth <= 0) return;
     bool home = (s_depth == 1 && s_current != NULL &&
                  strcmp(s_current->id, "launcher") == 0);
-    if (home) lv_obj_add_flag(s_back, LV_OBJ_FLAG_HIDDEN);
-    else      lv_obj_remove_flag(s_back, LV_OBJ_FLAG_HIDDEN);
+    if (home) lv_obj_set_hidden(s_back, true);
+    else      lv_obj_set_hidden(s_back, false);
 
     /* The whole bar goes on Home: back has nowhere to go and you are already
      * home. It returns its 96 px to the grid — UI-DESIGN §5.
@@ -112,8 +112,8 @@ static void update_navbar(void)
      * The STATUS bar stays, because the clock lives there and it is the shade's
      * tap target in both orientations. Only the navigation bar hides. */
     if (s_navbar == NULL) return;
-    if (home) lv_obj_add_flag(s_navbar, LV_OBJ_FLAG_HIDDEN);
-    else      lv_obj_remove_flag(s_navbar, LV_OBJ_FLAG_HIDDEN);
+    if (home) lv_obj_set_hidden(s_navbar, true);
+    else      lv_obj_set_hidden(s_navbar, false);
     publish_bottom_inset();
 }
 
@@ -125,7 +125,7 @@ static void publish_bottom_inset(void)
     const bool wide = lv_display_get_horizontal_resolution(NULL) >
                       lv_display_get_vertical_resolution(NULL);
     const bool showing = s_navbar != NULL &&
-                         !lv_obj_has_flag(s_navbar, LV_OBJ_FLAG_HIDDEN);
+                         !lv_obj_is_hidden(s_navbar);
     os_modal_set_bottom_inset((!wide && showing) ? 96 : 0);
 }
 
@@ -169,12 +169,12 @@ static void reflow_chrome(void)
          * flex flow undoing it. The thirds do that on their own now, in both
          * orientations and with one rule: back first, home second, the last
          * third empty. */
-        lv_obj_remove_flag(s_home, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_obj_set_ignore_layout(s_home, false);
     } else {
         lv_obj_set_size(s_navbar, LV_PCT(100), 96);
         lv_obj_set_style_border_side(s_navbar, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
         lv_obj_set_size(s_content, LV_PCT(100), LV_SIZE_CONTENT);
-        lv_obj_remove_flag(s_home, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_obj_set_ignore_layout(s_home, false);
     }
     lv_obj_set_flex_grow(s_content, 1);
     publish_bottom_inset();
@@ -347,18 +347,18 @@ static const os_notify_provider_t PROVIDER = {
  *
  * A user flag rather than a list inside the checker, because a list in the
  * checker is a place to add names to make a build go green, and this has to
- * read as a claim made where the control is built. LV_OBJ_FLAG_USER_1 is
- * otherwise unused in this OS. */
-#define OS_TOUCH_EXEMPT_FLAG LV_OBJ_FLAG_USER_1
+ * read as a claim made where the control is built. User flag 0
+ * (LV_OBJ_FLAG_USER_1) is otherwise unused in this OS. */
+#define OS_TOUCH_EXEMPT_BIT 0
 
 void os_touch_exempt(lv_obj_t *obj)
 {
-    if (obj) lv_obj_add_flag(obj, OS_TOUCH_EXEMPT_FLAG);
+    if (obj) lv_obj_set_user_flag(obj, OS_TOUCH_EXEMPT_BIT, true);
 }
 
 bool os_touch_is_exempt(const lv_obj_t *obj)
 {
-    return obj && lv_obj_has_flag((lv_obj_t *)obj, OS_TOUCH_EXEMPT_FLAG);
+    return obj && lv_obj_get_user_flag((lv_obj_t *)obj, OS_TOUCH_EXEMPT_BIT);
 }
 
 /* --- status bar --- */
@@ -613,7 +613,7 @@ static lv_obj_t *status_icon(lv_obj_t *parent, const char *glyph, uint32_t col)
     lv_label_set_text(l, glyph);
     lv_obj_set_style_text_font(l, &aether_icons_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(l, lv_color_hex(col), LV_PART_MAIN);
-    lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(l, true);
     return l;
 }
 
@@ -622,10 +622,10 @@ static lv_obj_t *status_icon(lv_obj_t *parent, const char *glyph, uint32_t col)
 static void icon_show(lv_obj_t *l, bool on)
 {
     if (!l) return;
-    const bool hidden = lv_obj_has_flag(l, LV_OBJ_FLAG_HIDDEN);
+    const bool hidden = lv_obj_is_hidden(l);
     if (on == !hidden) return;
-    if (on) lv_obj_remove_flag(l, LV_OBJ_FLAG_HIDDEN);
-    else    lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+    if (on) lv_obj_set_hidden(l, false);
+    else    lv_obj_set_hidden(l, true);
 }
 
 /* THE TWO KEYS THAT ARE NOT TEXT, and the seam that lets os_input hand them
@@ -713,7 +713,7 @@ static void status_tick(lv_timer_t *t)
                 lv_obj_set_style_text_color(s_batt_icon, lv_color_hex(col), LV_PART_MAIN);
                 shown_col = col;
             }
-            lv_obj_remove_flag(s_batt_icon, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(s_batt_icon, false);
         }
     }
     if (have_bat && bat.present) {
@@ -734,7 +734,7 @@ static void status_tick(lv_timer_t *t)
         /* No gauge: say nothing rather than draw a full battery that is a
          * guess. */
         set_text_if_changed(s_batt, "");
-        if (s_batt_icon) lv_obj_add_flag(s_batt_icon, LV_OBJ_FLAG_HIDDEN);
+        if (s_batt_icon) lv_obj_set_hidden(s_batt_icon, true);
     }
 
     /* THE TOGGLE IS THE AUTHORITY, NOT AIRPLANE MODE. Setting airplane mode
@@ -761,8 +761,8 @@ static void status_tick(lv_timer_t *t)
     icon_show(s_mesh_ant_ext, os_radio_on(OS_RADIO_MESH) &&
                               board_lora_antenna() == BOARD_ANT_EXTERNAL);
 
-    if (os_notify_unread() > 0) lv_obj_remove_flag(s_unread_dot, LV_OBJ_FLAG_HIDDEN);
-    else                        lv_obj_add_flag(s_unread_dot, LV_OBJ_FLAG_HIDDEN);
+    if (os_notify_unread() > 0) lv_obj_set_hidden(s_unread_dot, false);
+    else                        lv_obj_set_hidden(s_unread_dot, true);
 
     /* Everything else periodic belongs to whoever registered it. */
     for (int i = 0; i < s_tick_n; i++) s_ticks[i].fn();
@@ -777,7 +777,7 @@ static lv_obj_t *bare_row(lv_obj_t *parent, int h, uint32_t bg)
     lv_obj_set_style_bg_color(o, lv_color_hex(bg), LV_PART_MAIN);
     lv_obj_set_style_pad_hor(o, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(o, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(o, false);
     return o;
 }
 
@@ -794,7 +794,7 @@ void os_core_start(void)
     lv_obj_set_style_bg_color(scr, lv_color_hex(0x0e1116), LV_PART_MAIN);
     lv_obj_set_style_pad_all(scr, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(scr, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(scr, false);
     lv_obj_set_flex_flow(scr, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(scr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START);
@@ -837,7 +837,7 @@ void os_core_start(void)
     lv_obj_set_style_text_font(s_date, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_date, lv_color_hex(0xadbac7), LV_PART_MAIN);
     lv_obj_set_style_text_align(s_date, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_label_set_long_mode(s_date, LV_LABEL_LONG_CLIP);
+    lv_label_set_long_mode(s_date, LV_LABEL_LONG_MODE_CLIP);
     lv_label_set_text(s_date, "");
 
     lv_obj_t *right = lv_obj_create(sb);
@@ -849,8 +849,8 @@ void os_core_start(void)
     lv_obj_set_flex_align(right, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(right, 6, LV_PART_MAIN);
-    lv_obj_remove_flag(right, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(right, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_clickable(right, false);
+    lv_obj_set_scrollable(right, false);
 
     /* WHAT IS LISTENING, WHERE THE NAME USED TO BE.
      *
@@ -872,20 +872,20 @@ void os_core_start(void)
     lv_label_set_text(s_mesh_icon, AETHER_SYM_MESH);
     lv_obj_set_style_text_font(s_mesh_icon, &aether_icons_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_mesh_icon, lv_color_hex(0x7048e8), LV_PART_MAIN);
-    lv_obj_add_flag(s_mesh_icon, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_mesh_icon, true);
 
     s_mesh_ant_ext = lv_label_create(right);
     lv_label_set_text(s_mesh_ant_ext, "EXT");
     lv_obj_set_style_text_font(s_mesh_ant_ext, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_mesh_ant_ext, lv_color_hex(0x9b7bff), LV_PART_MAIN);
-    lv_obj_add_flag(s_mesh_ant_ext, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_mesh_ant_ext, true);
 
     s_unread_dot = lv_obj_create(right);
     lv_obj_set_size(s_unread_dot, 8, 8);
     lv_obj_set_style_radius(s_unread_dot, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_unread_dot, lv_color_hex(0xe5484d), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_unread_dot, 0, LV_PART_MAIN);
-    lv_obj_add_flag(s_unread_dot, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_unread_dot, true);
 
     s_batt_icon = lv_label_create(right);
     lv_label_set_text(s_batt_icon, AETHER_SYM_BATTERY);
@@ -916,7 +916,7 @@ void os_core_start(void)
     /* Content meets the navigation bar in both flows; the theme's flex gap
      * otherwise leaves a strip beside full-bleed apps such as Maps. */
     lv_obj_set_style_pad_gap(s_band, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(s_band, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_band, false);
 
     /* Content fills the band. Created BEFORE the bar so back and home come
      * after it in both flows — the order survives rotation instead of the
@@ -927,7 +927,7 @@ void os_core_start(void)
     lv_obj_set_style_border_width(s_content, 0, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_content, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_content, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(s_content, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_content, false);
 
     /* Navigation bar: back and home, 96 x 96 each, at the BOTTOM — UI-DESIGN
      * §4. Nothing else goes here.

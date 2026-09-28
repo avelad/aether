@@ -224,6 +224,26 @@ CONFIG_LV_DEF_REFR_PERIOD=10
 CONFIG_LV_USE_CLIB_STRING=y
 CONFIG_LV_USE_SYSMON=y
 
+# LVGL's PPA draw unit (CONFIG_LV_USE_PPA) stays OFF. Read in 9.6.0, not assumed:
+#
+# - It takes only fills with radius 0, no gradient and full opacity, and (with
+#   LV_USE_PPA_IMG) images that are unscaled, unrotated, opaque RGB565/888 from
+#   memory. This UI is rounded cards and font glyphs, so little of a frame
+#   qualifies, and each job is BLOCKING on the LVGL task with a cache sync on
+#   PSRAM either side of it.
+# - It needs every draw buffer aligned to the L2 cache line, which is 128 B
+#   here (CONFIG_CACHE_L2_CACHE_LINE_128B), not the 64 usually quoted. At 64,
+#   esp_cache_msync() refuses both the write-back and the invalidate
+#   (ESP_ERR_INVALID_ARG, no UNALIGNED flag passed) and LVGL ignores the
+#   error, so the PPA and the CPU each work on stale pixels. And LV_DRAW_BUF_ALIGN does not cover
+#   os_ui.c's own heap_caps_malloc()'d draw buffer; that would need
+#   heap_caps_aligned_alloc(128, ...).
+# - The hot path it does not touch is ours: the CPU rotation in os_ui.c's
+#   flush_cb under landscape. That is where the PPA's rotate would pay.
+#
+# To try it: LV_USE_PPA=y with LV_DRAW_BUF_ALIGN=128, the aligned draw buffer,
+# and a before/after from the sysmon overlay on the board.
+
 # The FreeRTOS timer service task gets 8 KB, as LILYGO give it.
 #
 # 2048 was the IDF default and it overflowed: "Stack protection fault, task

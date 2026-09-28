@@ -108,7 +108,7 @@ static lv_obj_t *centred_label(lv_obj_t *root, const char *text, uint32_t colour
 {
     lv_obj_t *l = lv_label_create(root);
     lv_label_set_text(l, text ? text : "");
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(l, LV_PCT(100));
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
@@ -146,8 +146,8 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_radius(plate, 12, LV_PART_MAIN);
     lv_obj_set_style_border_width(plate, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(plate, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(plate, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(plate, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(plate, false);
+    lv_obj_set_clickable(plate, false);
 
     lv_obj_t *img = lv_image_create(plate);
     lv_image_set_src(img, &s_dsc);

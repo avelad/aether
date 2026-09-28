@@ -156,7 +156,7 @@ static lv_obj_t *button_row(lv_obj_t *parent)
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(r, false);
     return r;
 }
 
@@ -210,7 +210,7 @@ static void build_idle(void)
     lv_obj_set_flex_align(rollers, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(rollers, 4, LV_PART_MAIN);
-    lv_obj_remove_flag(rollers, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(rollers, false);
 
     struct { lv_obj_t **out; const char *opts; const char *unit; } cols[] = {
         {&s_rh, s_opt_24, "h"}, {&s_rm, s_opt_60, "min"}, {&s_rs, s_opt_60, "s"},
@@ -225,7 +225,7 @@ static void build_idle(void)
         lv_obj_set_flex_align(wrap, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                               LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(wrap, 3, LV_PART_MAIN);
-        lv_obj_remove_flag(wrap, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(wrap, false);
 
         lv_obj_t *r = lv_roller_create(wrap);
         lv_roller_set_options(r, cols[i].opts, LV_ROLLER_MODE_NORMAL);
@@ -253,7 +253,7 @@ static void build_idle(void)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(presets, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_set_style_pad_row(presets, OS_TOUCH_GAP, LV_PART_MAIN);
-    lv_obj_remove_flag(presets, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(presets, false);
 
     for (int i = 0; i < PRESET_COUNT; i++) {
         lv_obj_t *b = lv_button_create(presets);
@@ -287,7 +287,7 @@ static void build_running(bool paused)
     lv_obj_set_flex_grow(stage, 1);
     lv_obj_set_style_bg_opa(stage, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(stage, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(stage, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(stage, false);
 
     s_arc = lv_arc_create(stage);
     lv_obj_set_size(s_arc, 260, 260);
@@ -296,7 +296,7 @@ static void build_running(bool paused)
     lv_arc_set_bg_angles(s_arc, 0, 360);
     lv_arc_set_range(s_arc, 0, 1000);
     lv_obj_remove_style(s_arc, NULL, LV_PART_KNOB);
-    lv_obj_remove_flag(s_arc, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(s_arc, false);
     lv_obj_set_style_arc_width(s_arc, 12, LV_PART_MAIN);
     lv_obj_set_style_arc_width(s_arc, 12, LV_PART_INDICATOR);
     lv_obj_set_style_arc_color(s_arc, lv_color_hex(0x21262d), LV_PART_MAIN);
@@ -330,7 +330,7 @@ static void build_fired(void)
     lv_obj_set_flex_align(stage, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(stage, 14, LV_PART_MAIN);
-    lv_obj_remove_flag(stage, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(stage, false);
 
     lv_obj_t *ic = lv_label_create(stage);
     lv_label_set_text(ic, AETHER_SYM_TIMER);
@@ -375,7 +375,7 @@ static void on_create(lv_obj_t *root)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 12, LV_PART_MAIN);
-    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(root, false);
 
     build();
     /* 200 ms is enough for a display that only shows whole seconds, and the

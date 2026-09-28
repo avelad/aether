@@ -4,7 +4,7 @@
 
 static unsigned maps_test_label_count(lv_obj_t *root, const char *text)
 {
-    if (lv_obj_has_flag(root, LV_OBJ_FLAG_HIDDEN)) return 0;
+    if (lv_obj_is_hidden(root)) return 0;
     unsigned n = lv_obj_check_type(root, &lv_label_class) &&
                  !strcmp(lv_label_get_text(root), text);
     for (uint32_t i = 0; i < lv_obj_get_child_count(root); i++)
@@ -53,7 +53,7 @@ static bool maps_test_visible(const char *text)
     lv_obj_t *label = find_by_text(lv_screen_active(), text);
     if (!label) return false;
     for (lv_obj_t *o = label; o; o = lv_obj_get_parent(o))
-        if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return false;
+        if (lv_obj_is_hidden(o)) return false;
     return true;
 }
 
@@ -63,7 +63,7 @@ static lv_obj_t *maps_test_node_card(lv_obj_t *root, const char *name)
         !strcmp(lv_label_get_text(root), name)) {
         for (lv_obj_t *o = lv_obj_get_parent(root); o; o = lv_obj_get_parent(o)) {
             if (lv_obj_check_type(o, &lv_textarea_class)) break;
-            if (lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE)) return o;
+            if (lv_obj_is_clickable(o)) return o;
         }
     }
     for (uint32_t i = 0; i < lv_obj_get_child_count(root); i++) {

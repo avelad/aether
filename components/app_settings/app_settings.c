@@ -97,7 +97,7 @@ lv_obj_t *settings_card(lv_obj_t *root)
     lv_obj_set_style_pad_hor(c, 14, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(c, 4, LV_PART_MAIN);
     lv_obj_set_style_pad_row(c, 2, LV_PART_MAIN);
-    lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(c, false);
     return c;
 }
 
@@ -120,7 +120,7 @@ lv_obj_t *settings_stacked(lv_obj_t *card, const char *label)
     lv_obj_set_style_pad_hor(r, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(r, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(r, false);
     lv_obj_t *l = lv_label_create(r);
     lv_label_set_text(l, label);
     lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);   /* §7: body */
@@ -133,7 +133,7 @@ void settings_hint(lv_obj_t *parent, const char *text)
 {
     lv_obj_t *h = lv_label_create(parent);
     lv_label_set_text(h, text);
-    lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(h, LV_PCT(100));
     lv_obj_set_style_text_font(h, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
     lv_obj_set_style_text_color(h, lv_color_hex(0x7d8590), LV_PART_MAIN);
@@ -152,7 +152,7 @@ lv_obj_t *settings_row(lv_obj_t *card, const char *label)
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(r, false);
     lv_obj_t *l = lv_label_create(r);
     lv_label_set_text(l, label);
     /* §7's `body`, the same as the top-level list. Two type scales inside one
@@ -169,7 +169,7 @@ lv_obj_t *settings_detail_root(lv_obj_t *root)
     lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
     /* os_core hands out non-scrollable roots, so set_scroll_dir alone did
      * nothing -- in portrait the content happened to fit and nobody noticed. */
-    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(root, true);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
     return settings_card(root);
 }
@@ -439,7 +439,7 @@ static void home_detail(lv_obj_t *root)
      * whatever the orientation gives it. */
     lv_obj_set_flex_align(sw, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(sw, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(sw, false);
 
     /* Read it fresh every time this screen is built, so returning here shows
      * the colour actually in force rather than whatever was picked first. */
@@ -454,7 +454,7 @@ static void home_detail(lv_obj_t *root)
         lv_obj_set_style_bg_color(dot, lv_color_hex(HOME_SWATCHES[i]), LV_PART_MAIN);
         lv_obj_set_style_border_color(dot, lv_color_hex(0x58a6ff), LV_PART_MAIN);
         lv_obj_set_style_border_width(dot, HOME_SWATCHES[i] == cur ? 3 : 0, LV_PART_MAIN);
-        lv_obj_remove_flag(dot, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(dot, false);
         lv_obj_add_event_cb(dot, swatch_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)HOME_SWATCHES[i]);
     }
 
@@ -475,7 +475,7 @@ static void home_detail(lv_obj_t *root)
      * straight through the label. */
     s_home_reset_hint = lv_label_create(c);
     lv_obj_set_width(s_home_reset_hint, LV_PCT(100));
-    lv_label_set_long_mode(s_home_reset_hint, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(s_home_reset_hint, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_font(s_home_reset_hint, &aether_font_20, LV_PART_MAIN);
     lv_label_set_text(s_home_reset_hint, "");
     lv_obj_add_event_cb(s_home_reset_hint, home_reset_hint_gone, LV_EVENT_DELETE, NULL);
@@ -522,7 +522,7 @@ static void notifs_detail(lv_obj_t *root)
 
     lv_obj_t *help = lv_label_create(c);
     lv_label_set_text(help, T(T_BANNER_HELP));
-    lv_label_set_long_mode(help, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(help, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(help, LV_PCT(100));
     lv_obj_set_style_text_color(help, lv_color_hex(0x7d8590), LV_PART_MAIN);
 
@@ -556,7 +556,7 @@ static void notifs_detail(lv_obj_t *root)
 
     lv_obj_t *mn = lv_label_create(c);
     lv_label_set_text(mn, T(T_MUTE_NOTE));
-    lv_label_set_long_mode(mn, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(mn, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(mn, LV_PCT(100));
     lv_obj_set_style_text_color(mn, lv_color_hex(0x7d8590), LV_PART_MAIN);
     lv_obj_set_style_pad_top(mn, 8, LV_PART_MAIN);
@@ -581,7 +581,7 @@ static void language_detail(lv_obj_t *root)
 static void dd_fit_cb(void *p)
 {
     lv_obj_t *list = (lv_obj_t *)p;
-    if (list == NULL || !lv_obj_is_valid(list)) return;
+    if (list == NULL || !lv_obj_is_in_widget_tree(list)) return;
 
     lv_obj_update_layout(list);
     const int32_t sw = lv_display_get_horizontal_resolution(NULL);
@@ -639,7 +639,7 @@ void settings_dropdown_options(lv_obj_t *dd, const char *opts)
      * label parented to the dropdown inherits the same face this widget will
      * draw with, which is the property that has to match. */
     lv_obj_t *probe = lv_label_create(lv_obj_get_parent(dd));
-    lv_obj_add_flag(probe, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(probe, true);
     lv_obj_set_width(probe, LV_SIZE_CONTENT);
 
     int32_t widest = 0;
@@ -729,7 +729,7 @@ static void about_detail(lv_obj_t *root)
 
     lv_obj_t *hn = lv_label_create(c);
     lv_label_set_text(hn, T(T_DEVNAME_HELP));
-    lv_label_set_long_mode(hn, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(hn, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(hn, LV_PCT(100));
     lv_obj_set_style_text_color(hn, lv_color_hex(0x7d8590), LV_PART_MAIN);
 
@@ -767,7 +767,7 @@ static void about_detail(lv_obj_t *root)
         lv_obj_t *r = settings_row(c, T(T_HW_MISSING));
         lv_obj_t *val = lv_label_create(r);
         lv_label_set_text(val, missing);
-        lv_label_set_long_mode(val, LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(val, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_style_text_color(val, lv_color_hex(0xe5484d), LV_PART_MAIN);
     }
 }
@@ -915,7 +915,7 @@ static void lock_detail(lv_obj_t *root)
     lv_obj_set_style_pad_all(br, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(br, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(br, LV_FLEX_FLOW_ROW);
-    lv_obj_remove_flag(br, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(br, false);
     lv_obj_t *save = lv_button_create(br);
     lv_obj_set_flex_grow(save, 1);
     lv_obj_add_event_cb(save, pin_save_cb, LV_EVENT_CLICKED, NULL);
@@ -1211,7 +1211,7 @@ static void battery_detail(lv_obj_t *root)
     lv_obj_set_style_radius(track, 5, LV_PART_MAIN);
     lv_obj_set_style_bg_color(track, lv_color_hex(0x21262d), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(track, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_remove_flag(track, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(track, false);
 
     s_bat_bar = lv_obj_create(track);
     lv_obj_remove_style_all(s_bat_bar);
@@ -1220,7 +1220,7 @@ static void battery_detail(lv_obj_t *root)
     lv_obj_set_style_bg_opa(s_bat_bar, LV_OPA_COVER, LV_PART_MAIN);
 
     s_bat_state = lv_label_create(hero);
-    lv_label_set_long_mode(s_bat_state, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(s_bat_state, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_bat_state, LV_PCT(100));
     lv_obj_set_style_text_color(s_bat_state, lv_color_hex(0x8b949e), LV_PART_MAIN);
     lv_label_set_text(s_bat_state, "");
@@ -1299,8 +1299,8 @@ static void kbd_legend_fill(os_kbdled_mode_t mode)
     const char *keys[3]  = { settings_d(D_KBD_L_CAPS), "Fn", "Alt" };
     const char *const *txt = mode == OS_KBDLED_KEYS ? keys : radio;
     for (int i = 0; i < 3; i++) lv_label_set_text(s_kbd_legend_l[i], txt[i]);
-    if (mode == OS_KBDLED_OFF) lv_obj_add_flag(s_kbd_legend, LV_OBJ_FLAG_HIDDEN);
-    else                       lv_obj_remove_flag(s_kbd_legend, LV_OBJ_FLAG_HIDDEN);
+    if (mode == OS_KBDLED_OFF) lv_obj_set_hidden(s_kbd_legend, true);
+    else                       lv_obj_set_hidden(s_kbd_legend, false);
 }
 
 static void kbd_led_cb(lv_event_t *e)
@@ -1327,12 +1327,12 @@ static void kbd_refresh(void)
     lv_obj_t *const with[] = { s_kbd_card, s_kbd_keys };
     for (int i = 0; i < 2; i++) {
         if (!with[i]) continue;
-        if (here) lv_obj_remove_flag(with[i], LV_OBJ_FLAG_HIDDEN);
-        else      lv_obj_add_flag(with[i], LV_OBJ_FLAG_HIDDEN);
+        if (here) lv_obj_set_hidden(with[i], false);
+        else      lv_obj_set_hidden(with[i], true);
     }
     if (s_kbd_none) {
-        if (here) lv_obj_add_flag(s_kbd_none, LV_OBJ_FLAG_HIDDEN);
-        else      lv_obj_remove_flag(s_kbd_none, LV_OBJ_FLAG_HIDDEN);
+        if (here) lv_obj_set_hidden(s_kbd_none, true);
+        else      lv_obj_set_hidden(s_kbd_none, false);
     }
 }
 
@@ -1413,7 +1413,7 @@ static void keyboard_detail(lv_obj_t *root)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(s_kbd_legend, 28, LV_PART_MAIN);
     lv_obj_set_style_pad_bottom(s_kbd_legend, 14, LV_PART_MAIN);
-    lv_obj_remove_flag(s_kbd_legend, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_kbd_legend, false);
     for (int i = 0; i < 3; i++) {
         lv_obj_t *item = lv_obj_create(s_kbd_legend);
         lv_obj_remove_style_all(item);
@@ -1422,7 +1422,8 @@ static void keyboard_detail(lv_obj_t *root)
         lv_obj_set_flex_align(item, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                               LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(item, 10, LV_PART_MAIN);
-        lv_obj_remove_flag(item, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_scrollable(item, false);
+        lv_obj_set_clickable(item, false);
         lv_obj_t *dot = lv_obj_create(item);
         lv_obj_remove_style_all(dot);
         lv_obj_set_size(dot, 16, 16);
@@ -1440,14 +1441,14 @@ static void keyboard_detail(lv_obj_t *root)
      * controls explain themselves; a paragraph per control was a manual. */
     s_kbd_keys = lv_label_create(root);
     lv_label_set_text(s_kbd_keys, settings_d(D_KBD_KEYS_NOTE));
-    lv_label_set_long_mode(s_kbd_keys, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(s_kbd_keys, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_kbd_keys, LV_PCT(100));
     lv_obj_set_style_text_font(s_kbd_keys, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_kbd_keys, lv_color_hex(0x7d8590), LV_PART_MAIN);
 
     s_kbd_none = lv_label_create(root);
     lv_label_set_text(s_kbd_none, settings_d(D_KBD_NONE_NOTE));
-    lv_label_set_long_mode(s_kbd_none, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(s_kbd_none, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_kbd_none, LV_PCT(100));
     lv_obj_set_style_text_color(s_kbd_none, lv_color_hex(0x7d8590), LV_PART_MAIN);
     lv_obj_set_style_pad_left(s_kbd_none, 4, LV_PART_MAIN);
@@ -1492,7 +1493,7 @@ static void reset_detail(lv_obj_t *root)
 
     lv_obj_t *warn = lv_label_create(c);
     lv_label_set_text(warn, settings_d(D_RESET_WARN));
-    lv_label_set_long_mode(warn, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(warn, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(warn, LV_PCT(100));
     lv_obj_set_style_text_color(warn, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
     lv_obj_set_style_pad_ver(warn, 8, LV_PART_MAIN);
@@ -1624,7 +1625,7 @@ static void internal_storage(lv_obj_t *root)
 
     lv_obj_t *n = lv_label_create(root);
     lv_label_set_text(n, settings_d(D_INT_NOTE));
-    lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(n, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(n, LV_PCT(100));
     lv_obj_set_style_text_color(n, lv_color_hex(0x7d8590), LV_PART_MAIN);
     lv_obj_set_style_pad_ver(n, 8, LV_PART_MAIN);
@@ -1639,7 +1640,7 @@ static void internal_storage(lv_obj_t *root)
     lv_obj_set_style_bg_opa(rowo, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(rowo, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(rowo, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(rowo, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(rowo, false);
     lv_obj_t *ol = lv_label_create(rowo);
     lv_label_set_text(ol, settings_d(D_PRUNE_OLDER));
     lv_obj_align(ol, LV_ALIGN_LEFT_MID, 0, 0);
@@ -1672,7 +1673,7 @@ static void internal_storage(lv_obj_t *root)
 
     lv_obj_t *k = lv_label_create(root);
     lv_label_set_text(k, settings_d(D_PRUNE_KEEPS));
-    lv_label_set_long_mode(k, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(k, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(k, LV_PCT(100));
     lv_obj_set_style_text_color(k, lv_color_hex(0x7d8590), LV_PART_MAIN);
     lv_obj_set_style_pad_ver(k, 8, LV_PART_MAIN);
@@ -1756,7 +1757,7 @@ static void storage_detail(lv_obj_t *root)
                                             : settings_d(D_VENDOR_NO));
     lv_obj_t *vn = lv_label_create(root);
     lv_label_set_text(vn, settings_d(D_VENDOR_NOTE));
-    lv_label_set_long_mode(vn, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(vn, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(vn, LV_PCT(100));
     lv_obj_set_style_text_color(vn, lv_color_hex(0x7d8590), LV_PART_MAIN);
     lv_obj_set_style_pad_ver(vn, 10, LV_PART_MAIN);
@@ -1905,7 +1906,7 @@ static void sensors_detail(lv_obj_t *root)
     s_cal_state = lv_label_create(r);
     lv_obj_add_event_cb(s_cal_state, cal_row_gone, LV_EVENT_DELETE, NULL);
     cal_state_paint();
-    lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(r, true);
     lv_obj_add_event_cb(r, cal_again_cb, LV_EVENT_CLICKED, NULL);
 }
 
@@ -1967,7 +1968,7 @@ static void gnss_detail(lv_obj_t *root)
     lv_obj_set_style_pad_ver(br, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_column(br, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(br, LV_FLEX_FLOW_ROW);
-    lv_obj_remove_flag(br, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(br, false);
 
     static const int MODES[] = {0, 1, 2, 3};
     const int LBL[] = {D_HOT, D_WARM, D_COLD, D_FACTORY};
@@ -2186,7 +2187,7 @@ static void maps_detail(lv_obj_t *root)
 
     lv_obj_t *hint = lv_label_create(c);
     lv_label_set_text(hint, settings_d(D_DL_NOTE));
-    lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(hint, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(hint, LV_PCT(100));
     lv_obj_set_style_text_color(hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
     lv_obj_set_style_pad_ver(hint, 8, LV_PART_MAIN);
@@ -2290,7 +2291,7 @@ static lv_obj_t *add_list_row(lv_obj_t *card, const section_t *s, bool last)
 {
     lv_obj_t *r = lv_obj_create(card);
     lv_obj_set_size(r, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(r, false);
     if (!s->inline_toggle)
         lv_obj_add_event_cb(r, section_cb, LV_EVENT_CLICKED, (void *)s);
     lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, 0);
@@ -2305,8 +2306,8 @@ static lv_obj_t *add_list_row(lv_obj_t *card, const section_t *s, bool last)
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_t *icon = lv_obj_create(r);
     lv_obj_set_size(icon, 56, 56);
-    lv_obj_remove_flag(icon, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(icon, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(icon, false);
+    lv_obj_set_clickable(icon, false);
     lv_obj_set_style_bg_color(icon, lv_color_hex(s->color), 0);
     lv_obj_set_style_border_width(icon, 0, 0);
     lv_obj_set_style_radius(icon, 14, 0);
@@ -2318,8 +2319,8 @@ static lv_obj_t *add_list_row(lv_obj_t *card, const section_t *s, bool last)
     lv_obj_t *copy = lv_obj_create(r);
     lv_obj_set_size(copy, 0, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(copy, 1);
-    lv_obj_remove_flag(copy, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(copy, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(copy, false);
+    lv_obj_set_clickable(copy, false);
     lv_obj_set_style_bg_opa(copy, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(copy, 0, 0);
     lv_obj_set_style_pad_all(copy, 0, 0);
@@ -2328,14 +2329,14 @@ static lv_obj_t *add_list_row(lv_obj_t *card, const section_t *s, bool last)
     lv_obj_t *label = lv_label_create(copy);
     lv_label_set_text(label, T(s->title));
     lv_obj_set_width(label, LV_PCT(100));
-    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_font(label, &aether_font_26, 0);
     lv_obj_set_style_text_color(label, lv_color_hex(0xe6edf3), 0);
     if (s->status) {
         lv_obj_t *status = lv_label_create(copy);
         lv_label_set_text(status, s->status());
         lv_obj_set_width(status, LV_PCT(100));
-        lv_label_set_long_mode(status, LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(status, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_style_text_font(status, &aether_font_20, 0);
         lv_obj_set_style_text_color(status, lv_color_hex(0x8b949e), 0);
         settings_mirror_add_text(status, s->status);
@@ -2397,13 +2398,13 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_pad_all(root, 16, LV_PART_MAIN);
     os_corner_list_end(root, 16);
     lv_obj_set_style_pad_row(root, 12, LV_PART_MAIN);
-    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(root, true);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
 
     lv_obj_t *dev = lv_label_create(root);
     lv_label_set_text(dev, os_setup_device_name());
     lv_obj_set_width(dev, LV_PCT(100));
-    lv_label_set_long_mode(dev, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(dev, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_font(dev, &aether_font_32, LV_PART_MAIN);
     lv_obj_set_style_text_color(dev, lv_color_hex(0xffffff), LV_PART_MAIN);
 

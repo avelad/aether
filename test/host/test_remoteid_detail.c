@@ -158,7 +158,7 @@ int main(void)
         lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
         lv_obj_update_layout(root);
         assert(s_row_n == 8);
-        assert(lv_obj_has_flag(s_rows[2].motion, LV_OBJ_FLAG_HIDDEN));
+        assert(lv_obj_is_hidden(s_rows[2].motion));
         assert(lv_obj_get_y(s_rows[1].row) > lv_obj_get_y(s_rows[0].row));
         lv_obj_t *card = s_rows[1].row;
         for (int i = 0; i < 100; i++) {

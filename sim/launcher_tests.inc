@@ -46,7 +46,7 @@ static bool launcher_test_geometry(int rotation)
         lv_obj_t *page = lv_obj_get_child(pager, p);
         lv_area_t pa;
         lv_obj_get_content_coords(page, &pa);
-        ok &= !lv_obj_has_flag(page, LV_OBJ_FLAG_SCROLLABLE);
+        ok &= !lv_obj_is_scrollable(page);
         int first_y = -1, columns = 0, row_y = -1, rows = 0;
         for (uint32_t i = 0; i < lv_obj_get_child_count(page); ++i) {
             lv_obj_t *cell = lv_obj_get_child(page, i);
@@ -75,7 +75,7 @@ static bool launcher_test_geometry(int rotation)
                 LV_TEXT_FLAG_NONE);
             bool fits = !strcmp(unwrapped, a->name()) &&
                 lv_label_get_long_mode(label) ==
-                    (wide ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_MODE_SCROLL_CIRCULAR) &&
+                    (wide ? LV_LABEL_LONG_MODE_WRAP : LV_LABEL_LONG_MODE_SCROLL_CIRCULAR) &&
                 (wide || !strchr(shown, '\n')) &&
                 (!wide || text.x <= lv_obj_get_content_width(label)) &&
                 (wide ? text.y <= lv_obj_get_content_height(label)
@@ -181,7 +181,7 @@ static int run_launcher_test(void)
     os_time_date(before, sizeof before);
     lv_obj_t *date = launcher_test_label(lv_screen_active(), before);
     step("status date remains visible inside calculator",
-         date && !lv_obj_has_flag(date, LV_OBJ_FLAG_HIDDEN));
+         date && !lv_obj_is_hidden(date));
     os_time_set_zone("UTC-23", "Test after midnight"); settle(600);
     os_time_date(after, sizeof after);
     step("status date refreshes to the next local day without navigation",
@@ -289,7 +289,7 @@ static int run_launcher_test(void)
     os_ui_sim_touch(0,0,false); settle(80);
     bool no_ghost = true;
     for (uint32_t i=0;i<lv_obj_get_child_count(lv_layer_top());++i)
-        no_ghost &= lv_obj_has_flag(lv_obj_get_child(lv_layer_top(),i),LV_OBJ_FLAG_HIDDEN);
+        no_ghost &= lv_obj_is_hidden(lv_obj_get_child(lv_layer_top(),i));
     if (strcmp(os_app_current(),"launcher") || !no_ghost)
     {
         printf("E launcher: rotation release current=%s overlays=%u\n",os_app_current(),
@@ -298,7 +298,7 @@ static int run_launcher_test(void)
             lv_obj_t *o=lv_obj_get_child(lv_layer_top(),i);
             printf("E overlay: size=%dx%d children=%u hidden=%d scale=%d\n",
                 (int)lv_obj_get_width(o),(int)lv_obj_get_height(o),(unsigned)lv_obj_get_child_count(o),
-                lv_obj_has_flag(o,LV_OBJ_FLAG_HIDDEN),(int)lv_obj_get_style_transform_scale_x(o,LV_PART_MAIN));
+                lv_obj_is_hidden(o),(int)lv_obj_get_style_transform_scale_x(o,LV_PART_MAIN));
         }
         lv_obj_invalidate(lv_screen_active()); lv_refr_now(NULL);
         os_ui_sim_screenshot("rotation-failed.bmp");

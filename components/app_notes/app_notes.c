@@ -445,7 +445,7 @@ static void end_selection(lv_event_t *ev)
         lv_textarea_set_text_selection(s_editor, false);
         lv_obj_set_scroll_dir(s_editor, LV_DIR_VER);
     }
-    if (s_toolbar) lv_obj_add_flag(s_toolbar, LV_OBJ_FLAG_HIDDEN);
+    if (s_toolbar) lv_obj_set_hidden(s_toolbar, true);
 }
 
 /* Long press on the body turns dragging from "scroll" into "select". */
@@ -457,7 +457,7 @@ static void editor_long_cb(lv_event_t *ev)
     os_haptic_click();
     lv_textarea_set_text_selection(s_editor, true);
     lv_obj_set_scroll_dir(s_editor, LV_DIR_NONE);   /* drag now selects */
-    if (s_toolbar) lv_obj_remove_flag(s_toolbar, LV_OBJ_FLAG_HIDDEN);
+    if (s_toolbar) lv_obj_set_hidden(s_toolbar, false);
     refresh_tools();
 }
 
@@ -470,7 +470,7 @@ static lv_obj_t *bare(lv_obj_t *parent)
     lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(o, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(o, false);
     return o;
 }
 
@@ -738,7 +738,7 @@ static void build_editor(lv_obj_t *parent, const char *name)
     lv_obj_set_flex_flow(s_toolbar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(s_toolbar, LV_FLEX_ALIGN_SPACE_BETWEEN,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_add_flag(s_toolbar, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_toolbar, true);
 
     const struct { int id; lv_event_cb_t cb; } tools[] = {
         { T_ALL,   sel_all_cb    },
@@ -776,7 +776,7 @@ static void editor_view_create(lv_obj_t *root)
     lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(root, false);
     lv_obj_add_event_cb(root, size_cb, LV_EVENT_SIZE_CHANGED, NULL);
     build_editor(root, s_open);
 }
@@ -871,7 +871,7 @@ static void build_row(lv_obj_t *parent, int k, void *user)
 
     lv_obj_t *t = lv_label_create(top);
     lv_label_set_text(t, e->title[0] ? e->title : T(T_UNTITLED));
-    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_flex_grow(t, 1);
     lv_obj_set_width(t, 0);
     lv_obj_set_height(t, LINE_BODY);           /* one line, then dots */
@@ -894,7 +894,7 @@ static void build_row(lv_obj_t *parent, int k, void *user)
 
     lv_obj_t *s = lv_label_create(row);
     lv_label_set_text(s, e->snip);
-    lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(s, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(s, LV_PCT(100));
     lv_obj_set_height(s, LINE_CAPTION);
     lv_obj_set_style_text_font(s, &aether_font_20, LV_PART_MAIN);
@@ -1033,7 +1033,7 @@ static void show_list(void)
     if (compact) return;
 
     lv_obj_t *fab = lv_button_create(s_root);
-    lv_obj_add_flag(fab, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_set_ignore_layout(fab, true);
     lv_obj_set_size(fab, OS_TOUCH_COMFY, OS_TOUCH_COMFY);
     lv_obj_align(fab, LV_ALIGN_BOTTOM_RIGHT, -s_edge, -32);
     lv_obj_set_style_radius(fab, LV_RADIUS_CIRCLE, LV_PART_MAIN);
@@ -1083,7 +1083,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(root, false);
     lv_obj_add_event_cb(root, size_cb, LV_EVENT_SIZE_CHANGED, NULL);
     show_list();
 }

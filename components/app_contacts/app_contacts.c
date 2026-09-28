@@ -215,8 +215,8 @@ static lv_obj_t *avatar(lv_obj_t *parent, const vcard_t *c, int size)
     lv_obj_set_style_bg_color(a, lv_color_hex(name_colour(disp)), LV_PART_MAIN);
     lv_obj_set_style_border_width(a, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(a, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(a, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(a, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(a, false);
+    lv_obj_set_clickable(a, false);
 
     lv_obj_t *l = lv_label_create(a);
     lv_label_set_text(l, ini);
@@ -243,7 +243,7 @@ static lv_obj_t *flat_row(lv_obj_t *parent)
     lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(r, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(r, false);
     return r;
 }
 
@@ -282,7 +282,7 @@ static lv_obj_t *wide_btn(lv_obj_t *parent, const char *text, uint32_t colour,
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, text);
     lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_center(l);
     return b;
@@ -295,7 +295,7 @@ static lv_obj_t *text_label(lv_obj_t *parent, const char *text, uint32_t colour,
     lv_label_set_text(l, text);
     lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
     lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(l, LV_PCT(100));
     return l;
 }
@@ -330,7 +330,7 @@ static void column_root(lv_obj_t *root)
  * bars are out — everything below the fold is simply unreachable. */
 static void scrollable(lv_obj_t *root)
 {
-    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(root, true);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
 }
 
@@ -564,7 +564,7 @@ static void add_row(lv_obj_t *parent, const char *text, lv_event_cb_t cb)
     lv_obj_set_style_pad_ver(r, 4, LV_PART_MAIN);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(r, true);
     lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *b = lv_button_create(r);
@@ -573,7 +573,7 @@ static void add_row(lv_obj_t *parent, const char *text, lv_event_cb_t cb)
     lv_obj_set_style_bg_color(b, lv_color_hex(0x2f9e44), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(b, false);
     lv_obj_t *pl = lv_label_create(b);
     lv_label_set_text(pl, LV_SYMBOL_PLUS);
     lv_obj_center(pl);
@@ -841,7 +841,7 @@ static void detail_create(lv_obj_t *root)
     lv_obj_set_style_pad_all(names, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(names, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(names, 4, LV_PART_MAIN);
-    lv_obj_remove_flag(names, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(names, false);
 
     char disp[VCARD_NAME_MAX * 2];
     vcard_display_name(c, disp, sizeof disp);
@@ -1218,15 +1218,15 @@ static void build_row(lv_obj_t *parent, int index, void *user)
     lv_obj_set_style_border_width(text, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(text, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(text, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(text, false);
     /* The row itself is what LVGL must hit-test, not the labels inside it. */
-    lv_obj_remove_flag(text, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(text, false);
 
     char disp[VCARD_NAME_MAX * 2];
     vcard_display_name(c, disp, sizeof disp);
     lv_obj_t *n = lv_label_create(text);
     lv_label_set_text(n, disp[0] ? disp : T(K_UNNAMED));
-    lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(n, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_height(n, 32);
     lv_obj_set_width(n, LV_PCT(100));
     lv_obj_set_style_text_color(n, lv_color_hex(0xe6edf3), LV_PART_MAIN);
@@ -1239,7 +1239,7 @@ static void build_row(lv_obj_t *parent, int index, void *user)
         lv_obj_t *s = lv_label_create(text);
         lv_obj_set_style_text_font(s, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
         lv_label_set_text(s, sub);
-        lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(s, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_height(s, 26);
         lv_obj_set_width(s, LV_PCT(100));
         lv_obj_set_style_text_color(s, lv_color_hex(0x8a949e), LV_PART_MAIN);
@@ -1264,8 +1264,8 @@ static void filter_list(void)
     for (int i = 0; i < s_count; i++)
         if (vcard_matches(&s_book[i], s_query)) s_shown[s_nshown++] = i;
     if (s_clear) {
-        if (s_query[0]) lv_obj_remove_flag(s_clear, LV_OBJ_FLAG_HIDDEN);
-        else lv_obj_add_flag(s_clear, LV_OBJ_FLAG_HIDDEN);
+        if (s_query[0]) lv_obj_set_hidden(s_clear, false);
+        else lv_obj_set_hidden(s_clear, true);
     }
     if (s_list) {
         os_list_set(s_list, s_nshown, build_row, NULL);
@@ -1279,8 +1279,8 @@ static void filter_list(void)
         else snprintf(text, sizeof text, T(K_RESULTS), s_nshown, s_count);
         lv_label_set_text(s_results, text);
         lv_obj_t *status = lv_obj_get_parent(s_results);
-        if (s_nshown == 0) lv_obj_add_flag(status, LV_OBJ_FLAG_HIDDEN);
-        else lv_obj_remove_flag(status, LV_OBJ_FLAG_HIDDEN);
+        if (s_nshown == 0) lv_obj_set_hidden(status, true);
+        else lv_obj_set_hidden(status, false);
     }
 }
 
@@ -1370,7 +1370,7 @@ static void on_create(lv_obj_t *root)
     s_root = root;
     s_open = -1;
     column_root(root);
-    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(root, false);
 
     /* THE BOOK OUTLIVES THE SCREEN, which on_destroy() already says: "re-reading
      * a 300 KB file on every open to rebuild what we already have is work for

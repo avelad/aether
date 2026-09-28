@@ -22,12 +22,12 @@ lv_obj_t *os_empty(lv_obj_t *parent, const char *title, const char *hint)
     lv_obj_set_style_pad_top(box, EMPTY_PAD, LV_PART_MAIN);
     lv_obj_set_style_pad_bottom(box, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(box, 16, LV_PART_MAIN);   /* §6: `s` */
-    lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(box, false);
     lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
 
     lv_obj_t *t = lv_label_create(box);
     lv_label_set_text(t, title);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(t, LV_PCT(100));
     lv_obj_set_style_text_color(t, lv_color_hex(EMPTY_TITLE), LV_PART_MAIN);
 
@@ -37,7 +37,7 @@ lv_obj_t *os_empty(lv_obj_t *parent, const char *title, const char *hint)
     if (hint != NULL && hint[0] != '\0') {
         lv_obj_t *h = lv_label_create(box);
         lv_label_set_text(h, hint);
-        lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(h, LV_PCT(100));
         lv_obj_set_style_text_color(h, lv_color_hex(EMPTY_HINT), LV_PART_MAIN);
     }

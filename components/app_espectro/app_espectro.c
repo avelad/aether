@@ -659,7 +659,7 @@ static lv_obj_t *sheet_column(lv_obj_t *parent)
     lv_obj_set_style_border_width(c, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(c, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(c, 12, LV_PART_MAIN);
-    lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(c, false);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
     return c;
 }
@@ -684,7 +684,7 @@ static void sheet_group(lv_obj_t *card, const char *title, uint8_t group,
     lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(row, OS_CHIP_GAP, LV_PART_MAIN);
     lv_obj_set_style_pad_row(row, OS_CHIP_GAP, LV_PART_MAIN);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW_WRAP);
 
     for (int i = 0; i < n && s_nchips < CHIPS_MAX; i++) {
@@ -726,7 +726,7 @@ static void options_open(lv_event_t *ev)
         lv_obj_set_style_border_width(host, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_all(host, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_column(host, 32, LV_PART_MAIN);
-        lv_obj_remove_flag(host, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(host, false);
         lv_obj_set_flex_flow(host, LV_FLEX_FLOW_ROW);
         colA = sheet_column(host);
         colB = sheet_column(host);
@@ -739,7 +739,7 @@ static void options_open(lv_event_t *ev)
 
     lv_obj_t *foot = lv_label_create(card);
     lv_label_set_text(foot, T(T_FOOT));
-    lv_label_set_long_mode(foot, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(foot, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(foot, LV_PCT(100));
     lv_obj_set_style_text_font(foot, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_style_text_color(foot, lv_color_hex(C_DIM), LV_PART_MAIN);
@@ -755,10 +755,10 @@ static void view_cb(lv_event_t *ev)
     chip_style(s_view_chip[1], s_view == VIEW_WATERFALL);
     if (s_canvas) {
         if (s_view == VIEW_WATERFALL) {
-            lv_obj_remove_flag(s_canvas, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(s_canvas, false);
             wf_place();
         } else {
-            lv_obj_add_flag(s_canvas, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(s_canvas, true);
         }
     }
     telemetry_paint();
@@ -784,7 +784,7 @@ static lv_obj_t *card_make(lv_obj_t *parent)
     lv_obj_set_style_border_color(c, lv_color_hex(C_BORDER), LV_PART_MAIN);
     lv_obj_set_style_border_width(c, 1, LV_PART_MAIN);
     lv_obj_set_style_radius(c, 16, LV_PART_MAIN);
-    lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(c, false);
     return c;
 }
 
@@ -799,7 +799,7 @@ static lv_obj_t *stat_col(lv_obj_t *parent, bool grow)
     lv_obj_set_style_border_width(c, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(c, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(c, 2, LV_PART_MAIN);
-    lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(c, false);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
     return c;
 }
@@ -855,7 +855,7 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_border_width(body, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(body, s_wide ? 20 : 32, LV_PART_MAIN);
     lv_obj_set_style_pad_row(body, s_wide ? 16 : 24, LV_PART_MAIN);
-    lv_obj_remove_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(body, false);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
 
     /* Telemetry. The reading is the PEAK until a channel is pinned, and then it
@@ -908,7 +908,7 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_border_width(statusrow, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(statusrow, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(statusrow, 8, LV_PART_MAIN);
-    lv_obj_remove_flag(statusrow, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(statusrow, false);
     lv_obj_set_flex_flow(statusrow, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(statusrow, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -934,20 +934,20 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_bg_opa(s_stage, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_stage, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_stage, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(s_stage, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_stage, false);
     /* APP-PATTERN §4: a full-surface touch target must not let the shell read
      * the drag as "go back" or "open the shade". Maps closed itself this way. */
-    lv_obj_remove_flag(s_stage, LV_OBJ_FLAG_GESTURE_BUBBLE);
-    lv_obj_add_flag(s_stage, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_gesture_bubble(s_stage, false);
+    lv_obj_set_clickable(s_stage, true);
     lv_obj_add_event_cb(s_stage, stage_draw, LV_EVENT_DRAW_POST_END, NULL);
     lv_obj_add_event_cb(s_stage, stage_click, LV_EVENT_CLICKED, NULL);
 
     s_canvas = lv_canvas_create(s_stage);
-    lv_obj_remove_flag(s_canvas, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(s_canvas, false);
 
     lv_obj_update_layout(root);
     if (s_view == VIEW_WATERFALL) wf_place();
-    else                          lv_obj_add_flag(s_canvas, LV_OBJ_FLAG_HIDDEN);
+    else                          lv_obj_set_hidden(s_canvas, true);
     telemetry_paint();
 }
 

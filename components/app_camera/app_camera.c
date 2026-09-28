@@ -340,8 +340,8 @@ static void refresh_code_btn(void)
     if (have) memcpy(text, s_code, sizeof(text));
     unlock();
 
-    if (!have) { lv_obj_add_flag(s_code_btn, LV_OBJ_FLAG_HIDDEN); return; }
-    lv_obj_remove_flag(s_code_btn, LV_OBJ_FLAG_HIDDEN);
+    if (!have) { lv_obj_set_hidden(s_code_btn, true); return; }
+    lv_obj_set_hidden(s_code_btn, false);
     const char *kind = os_codeinfo_kind(text);
     lv_label_set_text_fmt(lv_obj_get_child(s_code_btn, 0), "%s%s%s",
                           T(C_CODE_FOUND), kind ? "  ·  " : "", kind ? kind : "");
@@ -466,7 +466,7 @@ static void shutter_cb(lv_event_t *e)
         lv_image_set_src(s_thumb, &s_thumb_dsc);
         uint32_t z = w ? (256u * THUMB_PX) / w : 256u;
         lv_image_set_scale(s_thumb, z ? z : 1);
-        lv_obj_remove_flag(s_thumb, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_thumb, false);
         set_hint(T(C_SAVED), 0x2f9e44);
     } else {
         free(shot);
@@ -541,7 +541,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_radius(stage, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_all(stage, 0, LV_PART_MAIN);
     lv_obj_set_style_clip_corner(stage, true, LV_PART_MAIN);
-    lv_obj_remove_flag(stage, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(stage, false);
 
     s_preview = lv_image_create(stage);
     lv_obj_center(s_preview);
@@ -555,7 +555,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_radius(s_code_btn, 10, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(s_code_btn, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(s_code_btn, code_btn_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_add_flag(s_code_btn, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_code_btn, true);
     lv_obj_t *code_lbl = lv_label_create(s_code_btn);
     lv_label_set_text(code_lbl, "");
     lv_obj_center(code_lbl);
@@ -575,7 +575,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(bar, false);
 
     lv_obj_t *thumb_box = lv_obj_create(bar);
     lv_obj_set_size(thumb_box, THUMB_PX, THUMB_PX);
@@ -587,13 +587,13 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_border_width(thumb_box, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(thumb_box, 0, LV_PART_MAIN);
     lv_obj_set_style_clip_corner(thumb_box, true, LV_PART_MAIN);
-    lv_obj_remove_flag(thumb_box, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(thumb_box, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(thumb_box, false);
+    lv_obj_set_clickable(thumb_box, true);
     lv_obj_add_event_cb(thumb_box, thumb_cb, LV_EVENT_CLICKED, NULL);
 
     s_thumb = lv_image_create(thumb_box);
     lv_obj_center(s_thumb);
-    lv_obj_add_flag(s_thumb, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_thumb, true);
 
     lv_obj_t *shutter = lv_button_create(bar);
     lv_obj_set_size(shutter, 72, 72);
@@ -609,7 +609,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_size(spacer, THUMB_PX, THUMB_PX);
     lv_obj_set_style_bg_opa(spacer, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(spacer, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(spacer, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(spacer, false);
 
     /* The real size comes from ui_tick(), which measures the stage on every
      * turn -- the display has not finished resizing to the rotation by now,

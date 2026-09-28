@@ -1,7 +1,7 @@
 # CLAUDE.md — working notes for this repo
 
 **Aether** is a multi-app OS/firmware (GPL-3.0) for the LILYGO **T-Display-P4** family,
-on **ESP-IDF 5.5.5**. An ESP32-**P4** runs the apps on an LVGL 9.5 shell (launcher,
+on **ESP-IDF 5.5.5**. An ESP32-**P4** runs the apps on an LVGL 9.6 shell (launcher,
 per-app notifications, Settings); an ESP32-**C6/C5** co-processor runs the radios
 (Meshtastic, Remote ID, Wi-Fi survey). One repo builds both.
 

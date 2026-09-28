@@ -217,7 +217,7 @@ void os_magcal_open(void (*done)(bool ok), bool allow_skip)
 
     s_body = lv_label_create(card);
     lv_obj_set_width(s_body, LV_PCT(100));
-    lv_label_set_long_mode(s_body, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(s_body, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_font(s_body, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_body, lv_color_hex(0x8a949e), LV_PART_MAIN);
 
@@ -239,7 +239,7 @@ void os_magcal_open(void (*done)(bool ok), bool allow_skip)
          * out. board_read_mag also answers false while the IMU is asleep,
          * which is why the probe happens here and not before the screen. */
         lv_label_set_text(s_body, T(M_NOMAG));
-        lv_obj_add_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_bar, true);
         button(card, T(M_CANCEL), 0x21262d, cancel_cb);
         return;
     }

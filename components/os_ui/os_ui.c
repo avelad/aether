@@ -152,7 +152,7 @@ int os_ui_rotation_applied(void) { return s_applied_deg; }
  * issue the next flush until flush-ready, which the DSI transfer signals.
  *
  * (LILYGO reach for the P4's PPA block first and fall back to exactly this
- * lv_draw_sw_rotate. The accelerator is worth having and is not needed for
+ * lv_draw_rotate. The accelerator is worth having and is not needed for
  * correctness — see BOARD-BRINGUP.md.) */
 static void *s_rot_buf;
 static size_t s_rot_cap;
@@ -193,7 +193,7 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
             lv_display_flush_ready(disp);
             return;
         }
-        lv_draw_sw_rotate(px, dest, sw, sh, (int32_t)sstride, (int32_t)dstride, rot, cf);
+        lv_draw_rotate(px, dest, sw, sh, (int32_t)sstride, (int32_t)dstride, rot, cf);
         src = dest;
     }
 

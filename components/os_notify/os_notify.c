@@ -342,8 +342,8 @@ static void banner_show(const note_t *n)
     lv_obj_set_flex_flow(s_banner, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(s_banner, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_START);
-    lv_obj_remove_flag(s_banner, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(s_banner, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_scrollable(s_banner, false);
+    lv_obj_set_gesture_bubble(s_banner, false);
     lv_obj_add_event_cb(s_banner, banner_click_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(s_banner, banner_gesture_cb, LV_EVENT_GESTURE, NULL);
 
@@ -352,8 +352,8 @@ static void banner_show(const note_t *n)
     lv_obj_set_style_radius(badge, 9, LV_PART_MAIN);
     lv_obj_set_style_bg_color(badge, lv_color_hex(color), LV_PART_MAIN);
     lv_obj_set_style_border_width(badge, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(badge, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(badge, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_clickable(badge, false);
+    lv_obj_set_scrollable(badge, false);
     lv_obj_t *sym = lv_label_create(badge);
     lv_label_set_text(sym, icon ? icon : AETHER_SYM_BELL);
     lv_obj_set_style_text_font(sym, &aether_icons_20, LV_PART_MAIN);
@@ -368,8 +368,8 @@ static void banner_show(const note_t *n)
     lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(col, 2, LV_PART_MAIN);
-    lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_clickable(col, false);
+    lv_obj_set_scrollable(col, false);
 
     lv_obj_t *a = lv_label_create(col);
     lv_label_set_text(a, appnm);
@@ -377,14 +377,14 @@ static void banner_show(const note_t *n)
 
     lv_obj_t *t = lv_label_create(col);
     lv_label_set_text(t, n->title);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(t, LV_PCT(100));
     lv_obj_set_style_text_color(t, lv_color_hex(0xffffff), LV_PART_MAIN);
 
     if (n->body[0] != '\0') {
         lv_obj_t *body = lv_label_create(col);
         lv_label_set_text(body, n->body);
-        lv_label_set_long_mode(body, LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(body, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(body, LV_PCT(100));
         lv_obj_set_style_text_color(body, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
     }
@@ -536,12 +536,12 @@ static void add_row(lv_obj_t *panel, note_t *n)
                           LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_all(card, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_column(card, 10, LV_PART_MAIN);
-    lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(card, false);
     lv_obj_set_user_data(card, n);
     lv_obj_add_event_cb(card, row_cb, LV_EVENT_CLICKED, n->app_id);
     /* Without clearing the flag the swipe would be delivered to the layer, not
      * to this card -- see the note where the shade is built. */
-    lv_obj_remove_flag(card, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_gesture_bubble(card, false);
     lv_obj_add_event_cb(card, card_gesture_cb, LV_EVENT_GESTURE, NULL);
 
     lv_obj_t *badge = lv_obj_create(card);
@@ -549,8 +549,8 @@ static void add_row(lv_obj_t *panel, note_t *n)
     lv_obj_set_style_radius(badge, 10, LV_PART_MAIN);
     lv_obj_set_style_bg_color(badge, lv_color_hex(color), LV_PART_MAIN);
     lv_obj_set_style_border_width(badge, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(badge, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(badge, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_clickable(badge, false);
+    lv_obj_set_scrollable(badge, false);
     lv_obj_t *sym = lv_label_create(badge);
     lv_label_set_text(sym, icon ? icon : AETHER_SYM_BELL);
     /* 20 px, not the launcher's 28: the badge is 38 px and LVGL fonts are
@@ -567,8 +567,8 @@ static void add_row(lv_obj_t *panel, note_t *n)
     lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(col, 2, LV_PART_MAIN);
-    lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_clickable(col, false);
+    lv_obj_set_scrollable(col, false);
 
     lv_obj_t *app = lv_label_create(col);
     lv_label_set_text(app, appnm);
@@ -582,7 +582,7 @@ static void add_row(lv_obj_t *panel, note_t *n)
         lv_obj_t *body = lv_label_create(col);
         lv_label_set_text(body, n->body);
         lv_obj_set_style_text_color(body, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
-        lv_label_set_long_mode(body, LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(body, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(body, LV_PCT(100));
     }
 }
@@ -650,7 +650,7 @@ void os_notify_open_shade(void)
      * gesture is delivered to the top-most ancestor, i.e. the layer, and never
      * to a handler sitting on a child. Clearing the flag here makes the walk
      * stop on this object, which is the only way it hears the swipe. */
-    lv_obj_remove_flag(s_shade, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_gesture_bubble(s_shade, false);
     lv_obj_add_event_cb(s_shade, shade_gesture_cb, LV_EVENT_GESTURE, NULL);
     lv_obj_add_event_cb(s_shade, backdrop_cb, LV_EVENT_CLICKED, NULL);
 
@@ -673,7 +673,7 @@ void os_notify_open_shade(void)
     lv_obj_set_style_bg_opa(grip, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(grip, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(grip, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(grip, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(grip, false);
     lv_obj_add_event_cb(grip, backdrop_cb, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *hint = lv_label_create(grip);

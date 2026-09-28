@@ -28,7 +28,7 @@ int main(void) {
     refresh_signal();
     lv_obj_update_layout(tab);
     for (int i = 0; i < 22; ++i)
-        assert(lv_obj_has_flag(s_signal_rows[i].row, LV_OBJ_FLAG_HIDDEN));
+        assert(lv_obj_is_hidden(s_signal_rows[i].row));
     s_sat_count = 20;
     refresh_signal();
     lv_obj_update_layout(tab);

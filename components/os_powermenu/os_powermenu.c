@@ -47,7 +47,7 @@ static void curtain(const char *what, const char *why, uint32_t colour)
     lv_obj_set_style_bg_color(o, lv_color_hex(0x0b0e12), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
     /* Nothing under this may be reached; it is the last screen. */
-    lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(o, true);
     lv_obj_set_flex_flow(o, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(o, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -127,8 +127,8 @@ static void row_set(lv_obj_t *row, const char *title, const char *sub,
     lv_obj_set_style_text_color(lv_obj_get_child(col, 0), lv_color_hex(ink), LV_PART_MAIN);
     lv_obj_t *subtitle = lv_obj_get_child(col, 1);
     lv_label_set_text(subtitle, sub);
-    if (sub[0]) lv_obj_remove_flag(subtitle, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(subtitle, LV_OBJ_FLAG_HIDDEN);
+    if (sub[0]) lv_obj_set_hidden(subtitle, false);
+    else lv_obj_set_hidden(subtitle, true);
 }
 
 static void forget_armed(void)
@@ -195,7 +195,7 @@ static lv_obj_t *row(lv_obj_t *card, const char *sym, uint32_t icon_bg,
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(r, false);
     lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *ico = lv_obj_create(r);
@@ -203,7 +203,8 @@ static lv_obj_t *row(lv_obj_t *card, const char *sym, uint32_t icon_bg,
     lv_obj_set_style_radius(ico, 14, LV_PART_MAIN);
     lv_obj_set_style_bg_color(ico, lv_color_hex(icon_bg), LV_PART_MAIN);
     lv_obj_set_style_border_width(ico, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(ico, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_clickable(ico, false);
+    lv_obj_set_scrollable(ico, false);
     lv_obj_t *si = lv_label_create(ico);
     lv_label_set_text(si, sym);
     lv_obj_set_style_text_font(si, &aether_icons_28, LV_PART_MAIN);
@@ -220,7 +221,8 @@ static lv_obj_t *row(lv_obj_t *card, const char *sym, uint32_t icon_bg,
     /* lv_obj_create() is clickable and LVGL hit-tests children first, so this
      * column would eat every press meant for the row under it — the same trap
      * the scanner lists fell into. */
-    lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_clickable(col, false);
+    lv_obj_set_scrollable(col, false);
 
     lv_obj_t *t = lv_label_create(col);
     lv_label_set_text(t, title);
@@ -229,7 +231,7 @@ static lv_obj_t *row(lv_obj_t *card, const char *sym, uint32_t icon_bg,
 
     lv_obj_t *s = lv_label_create(col);
     lv_label_set_text(s, sub);
-    if (!sub[0]) lv_obj_add_flag(s, LV_OBJ_FLAG_HIDDEN);
+    if (!sub[0]) lv_obj_set_hidden(s, true);
     lv_obj_set_style_text_font(s, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
     lv_obj_set_style_text_color(s, lv_color_hex(0x6b7480), LV_PART_MAIN);
     return r;

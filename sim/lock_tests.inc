@@ -253,7 +253,7 @@ static int run_lock_test(void)
     lock_test_refresh();
     lv_obj_t *unread_dot = lock_test_unread_dot(lv_screen_active());
     step("status indicator appears for an unread notification",
-         unread_dot && !lv_obj_has_flag(unread_dot, LV_OBJ_FLAG_HIDDEN));
+         unread_dot && !lv_obj_is_hidden(unread_dot));
     lv_obj_t *banner_title = find_by_text(lv_layer_top(), "Banner tap");
     if (banner_title) {
         lv_obj_t *banner = lv_obj_get_parent(lv_obj_get_parent(banner_title));
@@ -265,7 +265,7 @@ static int run_lock_test(void)
     step("opening a banner removes its last unread notification",
          banner_title && os_notify_count() == notes_before && os_notify_unread() == 0);
     step("status indicator disappears after opening the last notification",
-         unread_dot && lv_obj_has_flag(unread_dot, LV_OBJ_FLAG_HIDDEN));
+         unread_dot && lv_obj_is_hidden(unread_dot));
     lock_test_clear();
     os_notify_post_ref("lock-test-a", OS_NOTE_INFO, "Read card", "", "read");
     os_notify_open_shade();

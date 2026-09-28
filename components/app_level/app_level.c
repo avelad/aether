@@ -209,11 +209,11 @@ static void update_cb(lv_timer_t *t)
     float shown;
 
     if (s_flat) {
-        lv_obj_add_flag(s_plane, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_ref_l, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_ref_r, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(s_ring, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(s_bubble, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_plane, true);
+        lv_obj_set_hidden(s_ref_l, true);
+        lv_obj_set_hidden(s_ref_r, true);
+        lv_obj_set_hidden(s_ring, false);
+        lv_obj_set_hidden(s_bubble, false);
 
         /* A g of lean per full deflection would need the device on its side;
          * scale so a few degrees is a visible move, then stop at the ring. */
@@ -223,11 +223,11 @@ static void update_cb(lv_timer_t *t)
         lv_obj_align(s_bubble, LV_ALIGN_CENTER, bx, by);
         shown = tilt;
     } else {
-        lv_obj_remove_flag(s_plane, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(s_ref_l, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(s_ref_r, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_ring, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_bubble, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_plane, false);
+        lv_obj_set_hidden(s_ref_l, false);
+        lv_obj_set_hidden(s_ref_r, false);
+        lv_obj_set_hidden(s_ring, true);
+        lv_obj_set_hidden(s_bubble, true);
 
         int32_t dy_px = (int32_t)clampf(pitch * PITCH_PX_PER_DEG,
                                         (float)(-h / 2), (float)(h / 2));
@@ -291,8 +291,8 @@ static void build_face(lv_obj_t *root)
 
     lv_obj_set_style_bg_color(root, lv_color_hex(COL_BG), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(root, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(root, false);
+    lv_obj_set_clickable(root, true);
     lv_obj_add_event_cb(root, tap_cb, LV_EVENT_CLICKED, NULL);
     s_green = false;
 
@@ -308,8 +308,8 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_border_width(s_plane, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_plane, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_plane, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(s_plane, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(s_plane, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(s_plane, false);
+    lv_obj_set_clickable(s_plane, false);
     lv_obj_set_style_transform_pivot_x(s_plane, pw / 2, LV_PART_MAIN);
     lv_obj_set_style_transform_pivot_y(s_plane, 0, LV_PART_MAIN);
     lv_obj_align(s_plane, LV_ALIGN_TOP_MID, 0, h / 2);
@@ -320,8 +320,8 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_bg_color(s_edge, lv_color_hex(COL_EDGE), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_edge, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_edge, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(s_edge, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(s_edge, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(s_edge, false);
+    lv_obj_set_clickable(s_edge, false);
 
     /* The target: two fixed marks the horizon has to meet. Without them a
      * level line and a line that merely happens to be near the middle look
@@ -332,8 +332,8 @@ static void build_face(lv_obj_t *root)
         lv_obj_set_style_bg_color(m, lv_color_hex(0xffffff), LV_PART_MAIN);
         lv_obj_set_style_border_width(m, 0, LV_PART_MAIN);
         lv_obj_set_style_radius(m, 4, LV_PART_MAIN);
-        lv_obj_remove_flag(m, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_remove_flag(m, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_scrollable(m, false);
+        lv_obj_set_clickable(m, false);
         lv_obj_align(m, i ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID,
                      i ? -28 : 28, 0);
         if (i) s_ref_r = m; else s_ref_l = m;
@@ -348,8 +348,8 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_bg_opa(s_ring, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_color(s_ring, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_ring, 6, LV_PART_MAIN);
-    lv_obj_remove_flag(s_ring, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(s_ring, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(s_ring, false);
+    lv_obj_set_clickable(s_ring, false);
 
     s_bubble = lv_obj_create(root);
     lv_obj_set_size(s_bubble, ring * 4 / 5, ring * 4 / 5);
@@ -359,8 +359,8 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_bg_opa(s_bubble, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_color(s_bubble, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_bubble, 5, LV_PART_MAIN);
-    lv_obj_remove_flag(s_bubble, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(s_bubble, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(s_bubble, false);
+    lv_obj_set_clickable(s_bubble, false);
 
     /* --- the readout, over everything ----------------------------------- */
     s_deg = lv_label_create(root);

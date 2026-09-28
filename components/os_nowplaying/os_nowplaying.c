@@ -79,7 +79,7 @@ static void row_gone(lv_event_t *e)
 static void row_delete_async(void *p)
 {
     lv_obj_t *row = (lv_obj_t *)p;
-    if (row != NULL && lv_obj_is_valid(row)) lv_obj_delete(row);
+    if (row != NULL && lv_obj_is_in_widget_tree(row)) lv_obj_delete(row);
 }
 
 static void stop_cb(lv_event_t *e)
@@ -302,9 +302,9 @@ static lv_obj_t *build_bar(lv_obj_t *parent, bool with_steps)
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(bar, false);
     if (s_open != NULL) {
-        lv_obj_add_flag(bar, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_clickable(bar, true);
         lv_obj_add_event_cb(bar, press_cb, LV_EVENT_PRESSED, NULL);
         lv_obj_add_event_cb(bar, release_cb, LV_EVENT_RELEASED, NULL);
         /* LV_EVENT_PRESS_LOST fires when the press is stolen -- by a scroll,
@@ -326,7 +326,7 @@ static lv_obj_t *build_bar(lv_obj_t *parent, bool with_steps)
     lv_obj_set_width(col, 0);           /* grow decides it; 0 lets it shrink */
     lv_obj_set_height(col, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(col, false);
     /* AND NOT CLICKABLE, WHICH IS WHY THE MIDDLE OF THE BAR WAS DEAD.
      *
      * lv_obj_create() sets LV_OBJ_FLAG_CLICKABLE by default -- lv_obj.c:584 --
@@ -337,8 +337,8 @@ static lv_obj_t *build_bar(lv_obj_t *parent, bool with_steps)
      *
      * The bubble flag is belt and braces: anything that does reach a child is
      * passed up to the bar rather than stopping here. */
-    lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(col, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_set_clickable(col, false);
+    lv_obj_set_event_bubble(col, true);
 
     lv_obj_t *t = lv_label_create(col);
     s_title_lbl = t;

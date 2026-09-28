@@ -104,7 +104,7 @@ static lv_obj_t *make_grid(lv_obj_t *box)
      * row is unaffected — it has no slack to distribute. */
     lv_obj_set_flex_align(g, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_START);
-    lv_obj_remove_flag(g, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(g, false);
     return g;
 }
 
@@ -158,7 +158,8 @@ static lv_obj_t *make_tile_ud(lv_obj_t *grid, lv_event_cb_t cb, const void *ud)
                           LV_FLEX_ALIGN_CENTER);
     /* Not clickable: a clickable container eats the press meant for the button
      * inside it — the same trap the scanner list rows fell into. */
-    lv_obj_remove_flag(cell, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(cell, false);
+    lv_obj_set_clickable(cell, false);
 
     lv_obj_t *btn = lv_button_create(cell);
     lv_obj_set_size(btn, TILE_D, TILE_D);
@@ -174,7 +175,7 @@ static lv_obj_t *make_tile_ud(lv_obj_t *grid, lv_event_cb_t cb, const void *ud)
 
     lv_obj_t *tx = lv_label_create(cell);
     lv_obj_set_style_text_font(tx, &aether_font_16, LV_PART_MAIN);
-    lv_label_set_long_mode(tx, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(tx, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(tx, LV_PCT(100));
     lv_obj_set_style_text_align(tx, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     return cell;
@@ -232,7 +233,7 @@ static lv_obj_t *make_slider(lv_obj_t *box, const char *icon, int value, lv_even
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(r, false);
 
     lv_obj_t *ic = lv_label_create(r);
     lv_label_set_text(ic, icon);
@@ -278,7 +279,7 @@ void os_ctrl_build(lv_obj_t *parent)
     lv_obj_set_style_pad_all(box, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(box, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(box, false);
 
     lv_obj_t *g = make_grid(box);
 

@@ -3,9 +3,9 @@
 
 This is THE thing that stops the simulator lying. LVGL here is configured
 entirely through Kconfig -- 109 CONFIG_LV_* entries -- and lv_conf_internal.h
-already knows how to read them (it sets LV_KCONFIG_PRESENT when it sees
-CONFIG_LV_COLOR_DEPTH). So instead of hand-writing an lv_conf.h that would
-drift, we copy the device's own switches across verbatim: no option names are
+already knows how to read them (since LVGL 9.6 it sets LV_KCONFIG_PRESENT when
+it sees CONFIG_LV_STDLIB_BUILTIN). So instead of hand-writing an lv_conf.h
+that would drift, we copy the device's own switches across verbatim: no option names are
 translated, so there is nothing to get out of step.
 
 The only additions are the handful of host-only switches at the bottom, which

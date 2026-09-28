@@ -85,7 +85,8 @@ static void sky_ring(lv_obj_t *parent, int diameter, lv_opa_t opa)
     lv_obj_set_style_border_color(r, lv_color_hex(0x30363d), LV_PART_MAIN);
     lv_obj_set_style_border_opa(r, opa, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(r, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(r, false);
+    lv_obj_set_clickable(r, false);
 }
 
 static void sky_label(lv_obj_t *parent, const char *txt, lv_align_t align)
@@ -114,7 +115,7 @@ static void build_sky(lv_obj_t *tab)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
 
     for (int i = 0; i < 2; i++) {
         lv_obj_t *col = lv_obj_create(row);
@@ -123,7 +124,7 @@ static void build_sky(lv_obj_t *tab)
         lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
         lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-        lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(col, false);
 
         lv_obj_t *cap = lv_label_create(col);
         lv_label_set_text(cap, i == 0 ? T(G_INVIEW) : T(G_INUSE));
@@ -145,7 +146,7 @@ static void build_sky(lv_obj_t *tab)
     lv_obj_set_style_border_width(s_sky, 2, LV_PART_MAIN);
     lv_obj_set_style_border_color(s_sky, lv_color_hex(0x30363d), LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_sky, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(s_sky, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_sky, false);
 
     sky_ring(s_sky, SKY_SIZE * 2 / 3, LV_OPA_60);   /* elevation 30° */
     sky_ring(s_sky, SKY_SIZE / 3, LV_OPA_60);       /* elevation 60° */
@@ -161,8 +162,9 @@ static void build_sky(lv_obj_t *tab)
         lv_obj_set_style_border_width(d, 2, LV_PART_MAIN);
         lv_obj_set_style_border_color(d, lv_color_hex(0xffffff), LV_PART_MAIN);
         lv_obj_set_style_shadow_width(d, 0, LV_PART_MAIN);
-        lv_obj_remove_flag(d, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_flag(d, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_scrollable(d, false);
+        lv_obj_set_clickable(d, false);
+        lv_obj_set_hidden(d, true);
         s_dots[i] = d;
     }
 }
@@ -180,7 +182,7 @@ static void refresh_sky(void)
     const float span = centre - DOT;          /* horizon ring, minus the dot */
 
     for (int i = 0; i < GNSS_MAX_SATS; i++) {
-        if (i >= s_sat_count) { lv_obj_add_flag(s_dots[i], LV_OBJ_FLAG_HIDDEN); continue; }
+        if (i >= s_sat_count) { lv_obj_set_hidden(s_dots[i], true); continue; }
         const gnss_sat_t *s = &s_sats[i];
 
         /* 90° elevation sits at the centre, 0° at the rim. */
@@ -194,7 +196,7 @@ static void refresh_sky(void)
         /* Filled = counted in the fix; hollow = merely tracked. */
         lv_obj_set_style_bg_opa(s_dots[i], s->used ? LV_OPA_COVER : LV_OPA_30, LV_PART_MAIN);
         lv_obj_set_style_border_opa(s_dots[i], s->used ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
-        lv_obj_remove_flag(s_dots[i], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_dots[i], false);
     }
 }
 
@@ -224,7 +226,7 @@ static void build_signal_row(lv_obj_t *parent, int i)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
 
     lv_obj_t *prn = lv_label_create(row);
     lv_label_set_text(prn, "");
@@ -252,14 +254,14 @@ static void build_signal_row(lv_obj_t *parent, int i)
     lv_obj_set_style_border_width(track, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(track, 3, LV_PART_MAIN);
     lv_obj_set_style_pad_all(track, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(track, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(track, false);
 
     lv_obj_t *fill = lv_obj_create(track);
     lv_obj_set_size(fill, LV_PCT(1), LV_PCT(100));
     lv_obj_align(fill, LV_ALIGN_LEFT_MID, 0, 0);
     lv_obj_set_style_border_width(fill, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(fill, 3, LV_PART_MAIN);
-    lv_obj_remove_flag(fill, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(fill, false);
 
     /* THE NUMBER, NOT JUST THE COLOUR.
      *
@@ -293,12 +295,12 @@ static void refresh_signal(void)
     for (int i = 0; i < GNSS_MAX_SATS; i++) {
         if (i >= s_sat_count) {
             if (s_signal_rows[i].row)
-                lv_obj_add_flag(s_signal_rows[i].row, LV_OBJ_FLAG_HIDDEN);
+                lv_obj_set_hidden(s_signal_rows[i].row, true);
             continue;
         }
         if (!s_signal_rows[i].row) build_signal_row(s_siglist, i);
         const gnss_sat_t *s = &s_sats[i];
-        lv_obj_remove_flag(s_signal_rows[i].row, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_signal_rows[i].row, false);
         lv_label_set_text_fmt(s_signal_rows[i].prn, "%u", (unsigned)s->prn);
         lv_label_set_text(s_signal_rows[i].fix, s->used ? LV_SYMBOL_GPS : LV_SYMBOL_CLOSE);
         lv_obj_set_style_text_color(s_signal_rows[i].fix,
@@ -346,7 +348,7 @@ static lv_obj_t *status_row(lv_obj_t *card, const char *key)
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(r, false);
 
     lv_obj_t *k = lv_label_create(r);
     lv_label_set_text(k, key);
@@ -393,7 +395,7 @@ static void build_status(lv_obj_t *tab)
     lv_obj_set_style_pad_hor(card, 14, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(card, 2, LV_PART_MAIN);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(card, false);
 
     static const int KEYS[] = {G_LAT, G_LON, G_ALT, G_SPEED, G_COURSE, G_ACC, G_TIME};
     for (int i = 0; i < 7; i++) s_status_rows[i] = status_row(card, T(KEYS[i]));
@@ -456,8 +458,8 @@ static void refresh_status(void)
     if (s_share) {
         lv_obj_set_style_opa(s_share, s_state.valid ? LV_OPA_COVER : LV_OPA_40,
                              LV_PART_MAIN);
-        if (s_state.valid) lv_obj_add_flag(s_share, LV_OBJ_FLAG_CLICKABLE);
-        else lv_obj_remove_flag(s_share, LV_OBJ_FLAG_CLICKABLE);
+        if (s_state.valid) lv_obj_set_clickable(s_share, true);
+        else lv_obj_set_clickable(s_share, false);
     }
 }
 

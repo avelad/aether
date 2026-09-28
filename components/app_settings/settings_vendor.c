@@ -129,9 +129,9 @@ static void tick_cb(lv_timer_t *t)
     else              lv_label_set_text(s_size_val, "-");
 
     if (busy) {
-        lv_obj_remove_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(s_bar_pct, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(s_bar_bytes, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_bar, false);
+        lv_obj_set_hidden(s_bar_pct, false);
+        lv_obj_set_hidden(s_bar_bytes, false);
         lv_bar_set_value(s_bar, j.pct, LV_ANIM_OFF);
         lv_label_set_text_fmt(s_bar_pct, "%d%%", j.pct);
         /* BYTES, RATE AND WHAT IS LEFT -- the three a person waiting actually
@@ -153,9 +153,9 @@ static void tick_cb(lv_timer_t *t)
             snprintf(line + n, sizeof line - n, " · %lds", (long)j.eta_s);
         lv_label_set_text(s_bar_bytes, line);
     } else {
-        lv_obj_add_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_bar_pct, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_bar_bytes, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_bar, true);
+        lv_obj_set_hidden(s_bar_pct, true);
+        lv_obj_set_hidden(s_bar_bytes, true);
     }
 
     /* THE NETWORK IS CHECKED HERE TOO, not only when the button is pressed:
@@ -164,8 +164,8 @@ static void tick_cb(lv_timer_t *t)
     net_status_t net;
     svc_net_get(&net);
     const bool online = net.connected;
-    if (!online && !busy) lv_obj_remove_flag(s_warn, LV_OBJ_FLAG_HIDDEN);
-    else                  lv_obj_add_flag(s_warn, LV_OBJ_FLAG_HIDDEN);
+    if (!online && !busy) lv_obj_set_hidden(s_warn, false);
+    else                  lv_obj_set_hidden(s_warn, true);
 
     lv_label_set_text(s_update_lbl, busy ? settings_d(D_VDB_CANCEL) : settings_d(D_VDB_UPDATE));
     const bool armed = busy || online;
@@ -241,7 +241,7 @@ void settings_vendor_detail(lv_obj_t *root)
     lv_obj_set_height(s_bar, 8);
     lv_bar_set_range(s_bar, 0, 100);
     lv_obj_set_style_margin_top(s_bar, 8, LV_PART_MAIN);
-    lv_obj_add_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_bar, true);
 
     lv_obj_t *line = lv_obj_create(c);
     lv_obj_remove_style_all(line);
@@ -256,12 +256,12 @@ void settings_vendor_detail(lv_obj_t *root)
     lv_obj_set_style_text_color(s_bar_bytes, lv_color_hex(0x7d8590), LV_PART_MAIN);
     lv_obj_set_style_text_font(s_bar_pct, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_style_text_font(s_bar_bytes, &aether_font_20, LV_PART_MAIN);
-    lv_obj_add_flag(s_bar_pct, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(s_bar_bytes, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_bar_pct, true);
+    lv_obj_set_hidden(s_bar_bytes, true);
 
     s_warn = lv_label_create(c);
     lv_label_set_text(s_warn, settings_d(D_VDB_NEED_NET));
-    lv_label_set_long_mode(s_warn, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(s_warn, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_warn, LV_PCT(100));
     lv_obj_set_style_text_font(s_warn, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_warn, lv_color_hex(0xe3902b), LV_PART_MAIN);
@@ -270,7 +270,7 @@ void settings_vendor_detail(lv_obj_t *root)
     lv_obj_set_style_radius(s_warn, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_warn, 16, LV_PART_MAIN);
     lv_obj_set_style_margin_top(s_warn, 8, LV_PART_MAIN);
-    lv_obj_add_flag(s_warn, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_warn, true);
 
     s_update = action(c, update_cb, 0x1f6feb, &s_update_lbl);
     s_del    = action(c, delete_cb, 0x21262d, &s_del_lbl);

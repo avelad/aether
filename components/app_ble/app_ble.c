@@ -121,7 +121,7 @@ static lv_obj_t *kv_row(lv_obj_t *parent, const char *k, const char *v, uint32_t
     lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -133,7 +133,7 @@ static lv_obj_t *kv_row(lv_obj_t *parent, const char *k, const char *v, uint32_t
     lv_obj_t *vl = lv_label_create(row);
     lv_label_set_text(vl, v);
     lv_obj_set_style_text_color(vl, lv_color_hex(color), LV_PART_MAIN);
-    lv_label_set_long_mode(vl, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(vl, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_flex_grow(vl, 1);
     lv_obj_set_style_text_align(vl, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     return row;
@@ -155,7 +155,7 @@ static lv_obj_t *group(lv_obj_t *parent, const char *title)
     lv_obj_set_style_border_width(g, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(g, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(g, 4, LV_PART_MAIN);
-    lv_obj_remove_flag(g, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(g, false);
     lv_obj_set_flex_flow(g, LV_FLEX_FLOW_COLUMN);
     return g;
 }
@@ -169,11 +169,11 @@ static void note(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg)
     lv_obj_set_style_border_width(n, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(n, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(n, 12, LV_PART_MAIN);
-    lv_obj_remove_flag(n, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(n, false);
 
     lv_obj_t *l = lv_label_create(n);
     lv_label_set_text(l, text);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(l, LV_PCT(100));
     lv_obj_set_style_text_color(l, lv_color_hex(fg), LV_PART_MAIN);
 }
@@ -283,7 +283,7 @@ static void filter_row(lv_obj_t *parent, const char *label, bool *flag)
     lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(row, 14, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -379,7 +379,7 @@ static lv_obj_t *detail_label(lv_obj_t *parent, const char *text, uint32_t color
     lv_obj_t *label = lv_label_create(parent);
     lv_label_set_text(label, text);
     lv_obj_set_width(label, LV_PCT(100));
-    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
     return label;
 }
@@ -392,7 +392,7 @@ static lv_obj_t *detail_column(lv_obj_t *parent, int32_t width)
     lv_obj_set_style_border_width(obj, 0, 0);
     lv_obj_set_style_pad_all(obj, 0, 0);
     lv_obj_set_style_pad_row(obj, 12, 0);
-    lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(obj, false);
     lv_obj_set_flex_flow(obj, LV_FLEX_FLOW_COLUMN);
     return obj;
 }
@@ -409,7 +409,7 @@ static lv_obj_t *detail_value(lv_obj_t *parent, const char *key, const char *val
     } else {
         lv_obj_set_width(lv_obj_get_child(row, 0), LV_PCT(45));
         lv_obj_set_width(lv_obj_get_child(row, 1), 0);
-        lv_label_set_long_mode(lv_obj_get_child(row, 0), LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(lv_obj_get_child(row, 0), LV_LABEL_LONG_MODE_WRAP);
     }
     return row;
 }
@@ -468,8 +468,8 @@ static void detail_paint(void)
                   g->state == GATT_READING || g->state == GATT_LIVE;
     const char *status = g->state == GATT_CONNECTING ? T(T_CONNECTING) :
                          g->state == GATT_DISCOVERING ? T(T_DISCOVERING) : T(T_READING);
-    if (active) lv_obj_remove_flag(s_detail_bar, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(s_detail_bar, LV_OBJ_FLAG_HIDDEN);
+    if (active) lv_obj_set_hidden(s_detail_bar, false);
+    else lv_obj_set_hidden(s_detail_bar, true);
     if (g->state == GATT_READING && g->read_total) {
         snprintf(buf, sizeof buf, "%s %u/%u", status, g->read_done, g->read_total);
         detail_text(s_detail_status, buf);
@@ -482,22 +482,22 @@ static void detail_paint(void)
     bool any = g->has_battery;
     for (size_t i = 0; i < 6; i++) {
         detail_text(lv_obj_get_child(s_detail_fields[i], 1), fields[i]);
-        if (fields[i][0]) { lv_obj_remove_flag(s_detail_fields[i], LV_OBJ_FLAG_HIDDEN); any = true; }
-        else lv_obj_add_flag(s_detail_fields[i], LV_OBJ_FLAG_HIDDEN);
+        if (fields[i][0]) { lv_obj_set_hidden(s_detail_fields[i], false); any = true; }
+        else lv_obj_set_hidden(s_detail_fields[i], true);
     }
     if (g->has_battery) {
         snprintf(buf, sizeof buf, "%u %%", g->battery);
         detail_text(lv_obj_get_child(s_detail_battery, 1), buf);
-        lv_obj_remove_flag(s_detail_battery, LV_OBJ_FLAG_HIDDEN);
-    } else lv_obj_add_flag(s_detail_battery, LV_OBJ_FLAG_HIDDEN);
-    if (any) lv_obj_add_flag(s_detail_no_info, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_remove_flag(s_detail_no_info, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_detail_battery, false);
+    } else lv_obj_set_hidden(s_detail_battery, true);
+    if (any) lv_obj_set_hidden(s_detail_no_info, true);
+    else lv_obj_set_hidden(s_detail_no_info, false);
     bool capacity = g->svc_count == GATT_MAX_SVC || g->chr_count == GATT_MAX_CHR;
     const char *error = s_detail_snapshot.connectable && !s_detail_can_read ? T(T_TRANSPORT_OFF) :
                         g->state == GATT_CANCELLED ? T(T_CANCELLED) : detail_error_text(g->err);
     detail_text(s_detail_error, error[0] ? error : capacity ? T(T_CAPACITY) : "");
-    if (error[0] || capacity) lv_obj_remove_flag(s_detail_error, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(s_detail_error, LV_OBJ_FLAG_HIDDEN);
+    if (error[0] || capacity) lv_obj_set_hidden(s_detail_error, false);
+    else lv_obj_set_hidden(s_detail_error, true);
     if (!s_detail_can_read) return;
     snprintf(buf, sizeof buf, "%s · %u · %s · %u", T(T_SERVICES), g->svc_count,
              T(T_CHARACTERISTICS), g->chr_count);
@@ -544,7 +544,7 @@ static void detail_build(lv_obj_t *root)
     lv_obj_set_style_pad_all(root, 16, 0);
     lv_obj_set_style_pad_row(root, 12, 0);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(root, false);
     s_detail_built_services = s_detail_built_chars = 0;
     memset(s_detail_groups, 0, sizeof s_detail_groups);
     memset(s_detail_chr_value, 0, sizeof s_detail_chr_value);
@@ -562,7 +562,7 @@ static void detail_build(lv_obj_t *root)
     lv_obj_add_event_cb(s_detail_action, detail_action_cb, LV_EVENT_CLICKED, NULL);
     s_detail_action_label = lv_label_create(s_detail_action);
     lv_obj_set_width(s_detail_action_label, LV_PCT(100));
-    lv_label_set_long_mode(s_detail_action_label, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(s_detail_action_label, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_align(s_detail_action_label, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(s_detail_action_label, T(T_CANCEL));
     lv_obj_center(s_detail_action_label);
@@ -590,11 +590,11 @@ static void detail_build(lv_obj_t *root)
     snprintf(buf, sizeof buf, "%s\n%s", addr, addr_type_str(d->addr_type));
     detail_label(left, buf, 0x8a949e);
     s_detail_info = group(left, s_detail_can_read ? T(T_DIS) : NULL);
-    if (!s_detail_can_read) lv_obj_add_flag(s_detail_info, LV_OBJ_FLAG_HIDDEN);
+    if (!s_detail_can_read) lv_obj_set_hidden(s_detail_info, true);
     const int keys[] = {T_MANUF, T_MODEL, T_FIRMWARE, T_HARDWARE, T_SERIAL, T_SOFTWARE};
     for (size_t i = 0; i < 6; i++) {
         s_detail_fields[i] = detail_value(s_detail_info, T(keys[i]), "");
-        lv_obj_add_flag(s_detail_fields[i], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_detail_fields[i], true);
     }
     s_detail_battery = detail_value(s_detail_info, T(T_BATTERY), "");
     s_detail_no_info = detail_label(s_detail_info, T(T_NO_IDENTITY), 0x8a949e);
@@ -746,9 +746,9 @@ static void row_paint(row_t *r, const scan_dev_t *d)
         /* The list row shows nothing at all for an unidentified device --
          * a column of "Sin identificar" would be noise. The detail says it. */
         lv_label_set_text(r->tag, d->kind == BLE_KIND_UNKNOWN ? "" : ble_kind_name(d->kind));
-        lv_obj_remove_flag(r->tag, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(r->tag, false);
     } else {
-        lv_obj_add_flag(r->tag, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(r->tag, true);
     }
 
     snprintf(buf, sizeof buf, "%d dBm", (int)(d->rssi.value - 0.5f));
@@ -775,8 +775,8 @@ static void row_build(row_t *r, lv_obj_t *parent)
     lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
     lv_obj_set_style_text_font(row, &aether_font_26, LV_PART_MAIN);   /* §7: body */
     lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(row, false);
+    lv_obj_set_clickable(row, true);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN,
                           LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -788,15 +788,15 @@ static void row_build(row_t *r, lv_obj_t *parent)
     lv_obj_set_style_bg_opa(left, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(left, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(left, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(left, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(left, false);
     /* A clickable child would swallow the press and do nothing with it. The
      * row is the target; its columns are decoration. */
-    lv_obj_remove_flag(left, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(left, false);
     lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
 
     r->name = lv_label_create(left);
     lv_obj_set_style_text_color(r->name, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_label_set_long_mode(r->name, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(r->name, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(r->name, LV_PCT(100));
 
     r->tag = lv_label_create(left);
@@ -808,8 +808,8 @@ static void row_build(row_t *r, lv_obj_t *parent)
     lv_obj_set_style_bg_opa(right, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(right, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(right, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(right, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(right, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(right, false);
+    lv_obj_set_clickable(right, false);
     lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
 
     /* Full width plus a right text-align, rather than trusting the flex
@@ -851,7 +851,7 @@ static void empty_show(lv_obj_t *parent, bool show)
         lv_obj_set_style_bg_opa(s_empty, LV_OPA_TRANSP, LV_PART_MAIN);
         lv_obj_set_style_border_width(s_empty, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_all(s_empty, 24, LV_PART_MAIN);
-        lv_obj_remove_flag(s_empty, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(s_empty, false);
         lv_obj_set_flex_flow(s_empty, LV_FLEX_FLOW_COLUMN);
 
         /* "Nothing yet" and "nothing passes your filter" are different
@@ -1021,7 +1021,7 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_radius(bar, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(bar, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(bar, 12, LV_PART_MAIN);
-    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(bar, false);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);

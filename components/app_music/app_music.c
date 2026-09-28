@@ -1036,21 +1036,21 @@ static void queue_row(lv_obj_t *parent, int pos, bool playing)
     lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(col, false);
     /* Same trap as the library rows: a clickable box over the button eats the
      * press, and the only live strip would be the icon at the left edge. */
-    lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(col, false);
 
     lv_obj_t *nm = lv_label_create(col);
     lv_label_set_text(nm, disp_title(tr));
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(nm, LV_PCT(100));
     lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
     lv_obj_t *ar = lv_label_create(col);
     lv_label_set_text(ar, tr->artist[0] ? tr->artist : T(M_UNKNOWN));
     lv_obj_set_style_text_font(ar, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
-    lv_label_set_long_mode(ar, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(ar, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(ar, LV_PCT(100));
     lv_obj_set_style_text_color(ar, lv_color_hex(0x8b949e), LV_PART_MAIN);
 }
@@ -1095,8 +1095,8 @@ static void queue_view(lv_obj_t *root)
     lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(hdr, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(hdr, false);
+    lv_obj_set_clickable(hdr, false);
     lv_obj_t *hl = lv_label_create(hdr);
     lv_label_set_text(hl, T(M_UPNEXT));
     lv_obj_set_style_text_color(hl, lv_color_hex(0x6e7681), LV_PART_MAIN);
@@ -1410,11 +1410,11 @@ static void refresh_art(void)
     if (have && load_art(&cur)) {
         lv_image_set_src(s_art_img, &s_art_dsc);
         fit_art();
-        lv_obj_remove_flag(s_art_img, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_art_note, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_art_img, false);
+        lv_obj_set_hidden(s_art_note, true);
     } else {
-        lv_obj_add_flag(s_art_img, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(s_art_note, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_art_img, true);
+        lv_obj_set_hidden(s_art_note, false);
     }
 }
 
@@ -1629,10 +1629,10 @@ static void set_enabled(lv_obj_t *b, bool on)
 {
     if (!b) return;
     if (on) {
-        lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_clickable(b, true);
         lv_obj_set_style_opa(b, LV_OPA_COVER, LV_PART_MAIN);
     } else {
-        lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_clickable(b, false);
         lv_obj_set_style_opa(b, LV_OPA_40, LV_PART_MAIN);
     }
 }
@@ -1664,7 +1664,7 @@ static lv_obj_t *round_btn(lv_obj_t *row, const char *sym, int size, uint32_t bg
 static lv_obj_t *meta_label(lv_obj_t *root, uint32_t color)
 {
     lv_obj_t *l = lv_label_create(root);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(l, LV_PCT(100));
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_color(l, lv_color_hex(color), LV_PART_MAIN);
@@ -1688,8 +1688,8 @@ static void now_playing(lv_obj_t *root)
     lv_obj_set_style_border_width(s_art_box, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_art_box, 0, LV_PART_MAIN);
     lv_obj_set_style_clip_corner(s_art_box, true, LV_PART_MAIN);
-    lv_obj_remove_flag(s_art_box, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(s_art_box, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(s_art_box, false);
+    lv_obj_set_clickable(s_art_box, false);
 
     s_art_note = lv_label_create(s_art_box);
     lv_label_set_text(s_art_note, LV_SYMBOL_AUDIO);
@@ -1698,7 +1698,7 @@ static void now_playing(lv_obj_t *root)
 
     s_art_img = lv_image_create(s_art_box);   /* ID3 cover, or one in the folder */
     lv_obj_center(s_art_img);
-    lv_obj_add_flag(s_art_img, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_art_img, true);
     s_art_shown = -1;
 
     /* Everything that is not the cover, so the two can sit in a column upright
@@ -1712,8 +1712,8 @@ static void now_playing(lv_obj_t *root)
     lv_obj_set_flex_flow(s_info, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_info, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(s_info, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(s_info, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(s_info, false);
+    lv_obj_set_clickable(s_info, false);
 
     s_title  = meta_label(s_info, 0xffffff);
     /* THE TEXT FACE, NOT THE DISPLAY ONE. A song title is text -- it is exactly
@@ -1739,8 +1739,8 @@ static void now_playing(lv_obj_t *root)
     lv_obj_set_style_pad_ver(prog, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_row(prog, 10, LV_PART_MAIN);
     lv_obj_set_flex_flow(prog, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(prog, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(prog, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(prog, false);
+    lv_obj_set_clickable(prog, false);
 
     /* A slider, not a bar: the same shape, but it can be dragged. */
     s_bar = lv_slider_create(prog);
@@ -1754,14 +1754,14 @@ static void now_playing(lv_obj_t *root)
      * you go back -- so without this, scrubbing closed the screen instead of
      * seeking. Same trap os_swipe documents for its front panel and Maps hit
      * when panning. */
-    lv_obj_remove_flag(s_bar, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_gesture_bubble(s_bar, false);
     /* AND THE FLAG ON THE BAR ALONE WAS NOT ENOUGH, because the finger does
      * not always land ON the bar: it is 6 px tall, and a press a few pixels
      * off lands on the container behind it, whose gesture still bubbles all
      * the way to the screen -- and out of the screen. So the container is
      * silenced too, and the bar is given a target a thumb can actually hit;
      * scrubbing a six-pixel line was never going to work anyway. */
-    lv_obj_remove_flag(prog, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_gesture_bubble(prog, false);
     os_touch_reach(s_bar, 200, 6);
     /* The unplayed part has to be visible, or the bar reads as a short blue
      * line floating in the dark rather than as progress through a track. */
@@ -1781,8 +1781,8 @@ static void now_playing(lv_obj_t *root)
     lv_obj_set_flex_flow(times, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(times, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(times, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(times, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(times, false);
+    lv_obj_set_clickable(times, false);
     s_elapsed = lv_label_create(times);
     lv_obj_set_style_text_color(s_elapsed, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
     s_total = lv_label_create(times);
@@ -1799,8 +1799,8 @@ static void now_playing(lv_obj_t *root)
     lv_obj_set_flex_flow(ctl, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(ctl, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(ctl, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(ctl, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(ctl, false);
+    lv_obj_set_clickable(ctl, false);
     /* FIVE, AND THE PLAY BUTTON IN THE MIDDLE OF THEM.
      *
      * This row is a symmetry: a big circle with a step either side of it and a
@@ -1836,8 +1836,8 @@ static void now_playing(lv_obj_t *root)
     lv_obj_set_flex_flow(modes, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(modes, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(modes, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(modes, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(modes, false);
+    lv_obj_set_clickable(modes, false);
     s_shufbtn = round_btn(modes, LV_SYMBOL_SHUFFLE, 44, 0x0d1117, shuffle_cb);
     s_repbtn  = round_btn(modes, LV_SYMBOL_LOOP, 44, 0x0d1117, repeat_cb);
 
@@ -1934,21 +1934,21 @@ static void build_row(lv_obj_t *parent, int i, void *user)
      * before their parent -- so this column sat on top of the row and ate
      * every press aimed at the title. Only the icon at the left edge, the
      * one strip of row this box does not cover, actually opened anything. */
-    lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_clickable(col, false);
+    lv_obj_set_scrollable(col, false);
 
     lv_obj_t *nm = lv_label_create(col);
     char label[OS_DIR_NAME_MAX];
     os_text_label(en->name, label, sizeof label);
     lv_label_set_text(nm, tr ? disp_title(tr) : label);
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(nm, LV_PCT(100));
     lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
     if (tr && tr->artist[0]) {
         lv_obj_t *ar = lv_label_create(col);
         lv_label_set_text(ar, tr->artist);
-        lv_label_set_long_mode(ar, LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(ar, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_width(ar, LV_PCT(100));
         lv_obj_set_style_text_color(ar, lv_color_hex(0x7d8590), LV_PART_MAIN);
     }
@@ -2011,10 +2011,10 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(hdr, false);
 
     s_path_lbl = lv_label_create(hdr);
-    lv_label_set_long_mode(s_path_lbl, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(s_path_lbl, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_flex_grow(s_path_lbl, 1);
     lv_obj_set_style_text_color(s_path_lbl, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
 

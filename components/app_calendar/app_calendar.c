@@ -134,7 +134,7 @@ static lv_obj_t *plain(lv_obj_t *parent)
     lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(o, false);
     return o;
 }
 
@@ -185,8 +185,8 @@ static lv_obj_t *day_hit(lv_obj_t *grid, int col, int row, const char *txt,
     lv_obj_remove_style_all(pad);
     lv_obj_set_grid_cell(pad, LV_GRID_ALIGN_STRETCH, col, 1,
                               LV_GRID_ALIGN_STRETCH, row, 1);
-    lv_obj_remove_flag(pad, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(pad, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(pad, false);
+    lv_obj_set_clickable(pad, true);
     /* A DAY IS PICKED BY A TAP, NOT BY A FLICK PAST IT. The month scrolls, and
      * these cells move with it, so LVGL cannot always tell the release that
      * ends a scroll from one that ends a tap -- scrolling the month selected
@@ -600,7 +600,7 @@ static void build_month(void)
     lv_obj_set_style_border_color(s_panel, lv_color_hex(0x21262d), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_panel, 1, LV_PART_MAIN);
     if (wide) {
-        lv_obj_add_flag(s_panel, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(s_panel, true);
         lv_obj_set_scroll_dir(s_panel, LV_DIR_VER);
     }
     refresh_panel();
@@ -624,8 +624,8 @@ static void day_dot(lv_obj_t *cell, int y, int m, int d)
     lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(dot, lv_color_hex(ev ? 0x4c8dff : 0x2f9e44), LV_PART_MAIN);
     lv_obj_set_style_border_width(dot, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(dot, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(dot, false);
+    lv_obj_set_clickable(dot, false);
     /* Out of the layout, then aligned to the cell. It used to be a child of the
      * grid, and a child of a grid container is a GRID ITEM: the layout assigns
      * it a square and quietly overrides any align, which put every dot in the
@@ -633,7 +633,7 @@ static void day_dot(lv_obj_t *cell, int y, int m, int d)
      * inside the day's hit pad alongside the number, where there is no layout
      * to fight — the flag stays because the year view's cells are still grid
      * children. */
-    lv_obj_add_flag(dot, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_set_ignore_layout(dot, true);
     lv_obj_align_to(dot, cell, LV_ALIGN_OUT_BOTTOM_MID, 0, -1);
 }
 
@@ -689,7 +689,7 @@ static void event_line(lv_obj_t *parent, const char *when, const char *title,
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     if (cb) {
-        lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_clickable(r, true);
         lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
     }
 
@@ -700,7 +700,7 @@ static void event_line(lv_obj_t *parent, const char *when, const char *title,
 
     lv_obj_t *t = lv_label_create(r);
     lv_label_set_text(t, title);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_flex_grow(t, 1);
     lv_obj_set_width(t, 0);
     lv_obj_set_style_text_color(t, lv_color_hex(0xe6edf3), LV_PART_MAIN);
@@ -734,7 +734,7 @@ static void refresh_panel(void)
                           T(T_WEEK), cal_iso_week(s_sel_y, s_sel_m, s_sel_d),
                           T(T_DAYOFYEAR), doy,
                           T(T_LEFT), cal_days_in_year(s_sel_y) - doy);
-    lv_label_set_long_mode(head, landscape() ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(head, landscape() ? LV_LABEL_LONG_MODE_WRAP : LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(head, LV_PCT(100));
     lv_obj_set_style_text_color(head, lv_color_hex(0x8a949e), LV_PART_MAIN);
 
@@ -756,7 +756,7 @@ static void refresh_panel(void)
         lv_obj_t *more = lv_label_create(s_panel);
         lv_label_set_text_fmt(more, T(T_MORE), total - shown);
         lv_obj_set_style_text_color(more, lv_color_hex(0x4c8dff), LV_PART_MAIN);
-        lv_obj_add_flag(more, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_clickable(more, true);
         lv_obj_add_event_cb(more, panel_more_cb, LV_EVENT_CLICKED, NULL);
     }
 
@@ -779,7 +779,7 @@ static void refresh_panel(void)
     lv_label_set_text_fmt(add, "%s  %s", LV_SYMBOL_PLUS, T(T_ADD));
     lv_obj_set_style_text_color(add, lv_color_hex(0x2f9e44), LV_PART_MAIN);
     lv_obj_set_style_pad_top(add, 2, LV_PART_MAIN);
-    lv_obj_add_flag(add, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(add, true);
     lv_obj_add_event_cb(add, panel_add_cb, LV_EVENT_CLICKED, NULL);
 }
 
@@ -808,7 +808,7 @@ static lv_obj_t *cap(lv_obj_t *p, const char *t, uint32_t c)
 {
     lv_obj_t *l = lv_label_create(p);
     lv_label_set_text(l, t);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(l, LV_PCT(100));
     lv_obj_set_style_text_color(l, lv_color_hex(c), LV_PART_MAIN);
     return l;
@@ -872,7 +872,7 @@ static void view_root(lv_obj_t *r)
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(r, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_row(r, 6, LV_PART_MAIN);
-    lv_obj_add_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(r, true);
     lv_obj_set_scroll_dir(r, LV_DIR_VER);
 }
 
@@ -1161,7 +1161,7 @@ static void build_day(lv_obj_t *r)
     lv_label_set_text_fmt(a, "%s  %s", LV_SYMBOL_PLUS, T(T_ADD));
     lv_obj_set_style_text_color(a, lv_color_hex(0x2f9e44), LV_PART_MAIN);
     lv_obj_set_style_pad_top(a, 8, LV_PART_MAIN);
-    lv_obj_add_flag(a, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(a, true);
     lv_obj_add_event_cb(a, day_add_cb, LV_EVENT_CLICKED, NULL);
 }
 
@@ -1295,7 +1295,7 @@ static void build(void)
     lv_obj_set_size(left, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(left, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(left, 8, LV_PART_MAIN);
-    lv_obj_add_flag(left, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(left, true);
     lv_obj_add_event_cb(left, go_up, LV_EVENT_CLICKED, NULL);
     /* The whole strip is the target, not the words in it: "agosto 2026" and the
      * up-link beside it are one tap that goes up a level. 151 x 21 was 12 x 1.7
@@ -1371,7 +1371,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
-    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(root, false);
     lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
     lv_obj_add_event_cb(root, on_gesture, LV_EVENT_GESTURE, NULL);
 

@@ -149,7 +149,7 @@ static void fit_image_cb(lv_event_t *e)
         s_img_obj = (lv_obj_t *)lv_event_get_user_data(e);
     }
     if (s_img_obj == NULL || s_img_stage == NULL) return;
-    if (!lv_obj_is_valid(s_img_obj) || !lv_obj_is_valid(s_img_stage)) return;
+    if (!lv_obj_is_in_widget_tree(s_img_obj) || !lv_obj_is_in_widget_tree(s_img_stage)) return;
 
     const int32_t vw = lv_obj_get_content_width(s_img_stage);
     const int32_t vh = lv_obj_get_content_height(s_img_stage);
@@ -245,7 +245,7 @@ static void file_detail(lv_obj_t *root)
                 lv_obj_set_style_bg_color(stage, lv_color_hex(0x0b0e12), LV_PART_MAIN);
                 lv_obj_set_style_border_width(stage, 0, LV_PART_MAIN);
                 lv_obj_set_style_radius(stage, 12, LV_PART_MAIN);
-                lv_obj_remove_flag(stage, LV_OBJ_FLAG_SCROLLABLE);
+                lv_obj_set_scrollable(stage, false);
 
                 lv_obj_t *img = lv_image_create(stage);
                 lv_image_set_src(img, &s_imgdsc);
@@ -283,7 +283,7 @@ not_an_image:
     lv_obj_set_style_pad_all(card, 12, LV_PART_MAIN);
 
     lv_obj_t *body = lv_label_create(card);
-    lv_label_set_long_mode(body, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(body, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(body, LV_PCT(100));
 
     FILE *f = fopen(s_file, "rb");
@@ -411,7 +411,7 @@ static void build_row(lv_obj_t *parent, int i, void *user)
         /* §2's floor. Folder rows do not go through os_swipe (deleting a folder
          * is not a gesture), so they need it stated here. */
         lv_obj_set_height(row, OS_ROW_MIN);   /* §2's floor -- a HEIGHT, see os_metrics.h */
-        lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_clickable(row, true);
         lv_obj_add_event_cb(row, entry_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     } else {
         row = os_swipe_row_create(parent, swipe_delete_cb, entry_cb,
@@ -427,7 +427,7 @@ static void build_row(lv_obj_t *parent, int i, void *user)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
     /* §7's `body`, on the ROW so the folder glyph grows with the name. A 16 px
      * label in a 96 px cell reads as a mistake: the cell was made bigger for a
      * finger and the text stayed the size it was for a smaller one. */
@@ -446,7 +446,7 @@ static void build_row(lv_obj_t *parent, int i, void *user)
     char label[OS_DIR_NAME_MAX];
     os_text_label(en->name, label, sizeof label);
     lv_label_set_text(nm, label);
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_flex_grow(nm, 1);
     lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
@@ -511,11 +511,11 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(hdr, false);
 
 
     s_path_lbl = lv_label_create(hdr);
-    lv_label_set_long_mode(s_path_lbl, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(s_path_lbl, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_flex_grow(s_path_lbl, 1);
     lv_obj_set_style_text_color(s_path_lbl, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
 

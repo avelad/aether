@@ -225,7 +225,7 @@ static lv_obj_t *card(lv_obj_t *parent)
     lv_obj_set_style_radius(c, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(c, 4, LV_PART_MAIN);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(c, false);
     return c;
 }
 
@@ -241,14 +241,14 @@ static void kv_row(lv_obj_t *c, const char *k, const char *v)
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(r, false);
     lv_obj_t *kl = lv_label_create(r);
     lv_label_set_text(kl, k);
     lv_obj_t *vl = lv_label_create(r);
     lv_label_set_text(vl, v);
     lv_obj_set_style_text_color(vl, lv_color_hex(0x8b949e), LV_PART_MAIN);
     lv_obj_set_style_text_font(vl, &aether_font_16, LV_PART_MAIN);
-    lv_label_set_long_mode(vl, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(vl, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_flex_grow(vl, 1);
     lv_obj_set_style_text_align(vl, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
 }
@@ -356,7 +356,7 @@ static void build_write(void)
     lv_obj_set_flex_align(wrap, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(wrap, 12, LV_PART_MAIN);
-    lv_obj_remove_flag(wrap, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(wrap, false);
 
     lv_obj_t *ic = lv_label_create(wrap);
     lv_label_set_text(ic, AETHER_SYM_NFC);
@@ -365,7 +365,7 @@ static void build_write(void)
 
     s_wr_lbl = lv_label_create(wrap);
     lv_label_set_text(s_wr_lbl, T(T_WRITE_HOLD));
-    lv_label_set_long_mode(s_wr_lbl, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(s_wr_lbl, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_wr_lbl, LV_PCT(80));
     lv_obj_set_style_text_align(s_wr_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
 
@@ -375,7 +375,7 @@ static void build_write(void)
     lv_obj_set_style_radius(track, 4, LV_PART_MAIN);
     lv_obj_set_style_bg_color(track, lv_color_hex(0x21262d), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(track, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_remove_flag(track, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(track, false);
     s_wr_bar = lv_obj_create(track);
     lv_obj_remove_style_all(s_wr_bar);
     lv_obj_set_height(s_wr_bar, LV_PCT(100));
@@ -452,7 +452,7 @@ static void build_emulate(void)
     lv_obj_set_flex_align(wrap, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(wrap, 12, LV_PART_MAIN);
-    lv_obj_remove_flag(wrap, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(wrap, false);
 
     lv_obj_t *ic = lv_label_create(wrap);
     lv_label_set_text(ic, AETHER_SYM_NFC);
@@ -473,7 +473,7 @@ static void build_emulate(void)
 
     s_wr_lbl = lv_label_create(wrap);
     lv_label_set_text(s_wr_lbl, T(T_EMU_HINT));
-    lv_label_set_long_mode(s_wr_lbl, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(s_wr_lbl, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_wr_lbl, LV_PCT(80));
     lv_obj_set_style_text_align(s_wr_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_wr_lbl, lv_color_hex(0x8b949e), LV_PART_MAIN);
@@ -508,7 +508,7 @@ static void build_read(void)
         lv_obj_set_flex_align(wrap, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                               LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_row(wrap, 12, LV_PART_MAIN);
-        lv_obj_remove_flag(wrap, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(wrap, false);
 
         lv_obj_t *ring = lv_label_create(wrap);
         lv_label_set_text(ring, AETHER_SYM_NFC);
@@ -517,7 +517,7 @@ static void build_read(void)
 
         lv_obj_t *h = lv_label_create(wrap);
         lv_label_set_text(h, T(T_HINT_TAP));
-        lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(h, LV_PCT(80));
         lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
 
@@ -580,7 +580,7 @@ static void build_read(void)
         lv_obj_t *note = lv_label_create(scroll);
         lv_label_set_text(note, s_tag.type == BOARD_NFC_T_CLASSIC
                                     ? T(T_CLASSIC_NOTE) : T(T_NO_DUMP));
-        lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(note, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(note, LV_PCT(100));
         lv_obj_set_style_text_color(note, lv_color_hex(0xf0b429), LV_PART_MAIN);
         lv_obj_set_style_pad_hor(note, 4, LV_PART_MAIN);
@@ -599,7 +599,7 @@ static void build_read(void)
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(bar, 12, LV_PART_MAIN);
-    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(bar, false);
 
     s_save_btn = lv_button_create(bar);
     lv_obj_set_height(s_save_btn, OS_CHIP_H);
@@ -650,7 +650,7 @@ static void build_read(void)
 
     lv_obj_t *more = lv_label_create(bar);
     lv_label_set_text(more, T(T_WAVE_NEXT));
-    lv_label_set_long_mode(more, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(more, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_flex_grow(more, 1);
     lv_obj_set_style_text_color(more, lv_color_hex(0x8b949e), LV_PART_MAIN);
     lv_obj_set_style_text_font(more, &aether_font_16, LV_PART_MAIN);
@@ -762,7 +762,7 @@ static void build_mfc_result(void)
     if (opened == 0) {
         lv_obj_t *note = lv_label_create(scroll);
         lv_label_set_text(note, T(T_MFC_NONE));
-        lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(note, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(note, LV_PCT(100));
         lv_obj_set_style_text_color(note, lv_color_hex(0x8b949e), LV_PART_MAIN);
     } else {
@@ -805,7 +805,7 @@ static void build_mfc_result(void)
     lv_obj_set_height(bar, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(bar, 12, LV_PART_MAIN);
-    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(bar, false);
 
     if (opened > 0) {
         lv_obj_t *sb = lv_button_create(bar);
@@ -874,7 +874,7 @@ static void build_mfc(void)
     lv_obj_set_flex_align(wrap, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(wrap, 12, LV_PART_MAIN);
-    lv_obj_remove_flag(wrap, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(wrap, false);
 
     lv_obj_t *ic = lv_label_create(wrap);
     lv_label_set_text(ic, AETHER_SYM_NFC);
@@ -896,7 +896,7 @@ static void build_mfc(void)
     lv_obj_set_style_radius(track, 4, LV_PART_MAIN);
     lv_obj_set_style_bg_color(track, lv_color_hex(0x21262d), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(track, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_remove_flag(track, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(track, false);
     s_mfc_bar = lv_obj_create(track);
     lv_obj_remove_style_all(s_mfc_bar);
     lv_obj_set_height(s_mfc_bar, LV_PCT(100));
@@ -1015,7 +1015,7 @@ static void build_saved(void)
     if (!board_info()->sd_mounted) {
         lv_obj_t *m = lv_label_create(s_body);
         lv_label_set_text(m, T(T_NOSD));
-        lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(m, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(m, LV_PCT(100));
         lv_obj_set_style_text_color(m, lv_color_hex(0x8b949e), LV_PART_MAIN);
         return;
@@ -1052,7 +1052,7 @@ static void build_saved(void)
         lv_obj_set_style_text_color(e1, lv_color_hex(0xe6edf3), LV_PART_MAIN);
         lv_obj_t *e2 = lv_label_create(list);
         lv_label_set_text(e2, T(T_EMPTY_HINT));
-        lv_label_set_long_mode(e2, LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(e2, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(e2, LV_PCT(100));
         lv_obj_set_style_text_color(e2, lv_color_hex(0x8b949e), LV_PART_MAIN);
         lv_obj_set_style_text_font(e2, &aether_font_16, LV_PART_MAIN);
@@ -1090,7 +1090,7 @@ static void build_saved(void)
         lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
         lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-        lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(col, false);
 
         /* The name is the UID minus the extension -- what the store filed it
          * under, which is what a person will recognise it by until Phase 2
@@ -1178,7 +1178,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
-    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(root, false);
 
     lv_obj_t *bar = lv_obj_create(root);
     lv_obj_set_width(bar, LV_PCT(100));
@@ -1188,7 +1188,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(bar, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
-    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(bar, false);
     s_seg_read  = seg_button(bar, T(T_READ),  to_read);
     s_seg_saved = seg_button(bar, T(T_SAVED), to_saved);
     seg_paint();

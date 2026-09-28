@@ -255,7 +255,7 @@ static lv_obj_t *card(lv_obj_t *parent)
     lv_obj_set_style_pad_all(c, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_row(c, 6, LV_PART_MAIN);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(c, false);
     return c;
 }
 
@@ -570,7 +570,7 @@ static void tx_ask(lv_event_t *e)
 
         lv_obj_t *w = lv_label_create(m);
         lv_label_set_text(w, T(T_ROLLING_WHY));
-        lv_label_set_long_mode(w, LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(w, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(w, LV_PCT(100));
         lv_obj_set_style_text_font(w, &aether_font_16, LV_PART_MAIN);
 
@@ -581,7 +581,7 @@ static void tx_ask(lv_event_t *e)
         lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_all(r, 0, LV_PART_MAIN);
         lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-        lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(r, false);
         action(r, T(T_GOT_IT), tx_cancel, 0x21262d);
         return;
     }
@@ -606,7 +606,7 @@ static void tx_ask(lv_event_t *e)
      * the moment a person decides, and it is the only moment they are told. */
     lv_obj_t *warn = lv_label_create(m);
     lv_label_set_text(warn, T(T_TX_WARN));
-    lv_label_set_long_mode(warn, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(warn, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(warn, LV_PCT(100));
     lv_obj_set_style_text_color(warn, lv_color_hex(0xf0b429), LV_PART_MAIN);
     lv_obj_set_style_text_font(warn, &aether_font_16, LV_PART_MAIN);
@@ -619,7 +619,7 @@ static void tx_ask(lv_event_t *e)
     lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
     action(row, T(T_CANCEL), tx_cancel, 0x21262d);
     action(row, T(T_SEND), tx_do, 0x1f6feb);
 }
@@ -652,7 +652,7 @@ static void detail_build(lv_obj_t *root)
     lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_column(root, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
-    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(root, true);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
 
     /* Left: what was decoded, in the protocol's own words. */
@@ -681,7 +681,7 @@ static void detail_build(lv_obj_t *root)
         lv_obj_t *body = card(left);
         lv_obj_t *l = lv_label_create(body);
         lv_label_set_text(l, s_focus.text);
-        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(l, LV_PCT(100));
         lv_obj_set_style_text_font(l, &aether_font_16, LV_PART_MAIN);
     }
@@ -719,7 +719,7 @@ static void detail_build(lv_obj_t *root)
         lv_obj_set_style_text_font(rt, &aether_font_20, LV_PART_MAIN);
         lv_obj_t *rw = lv_label_create(roll);
         lv_label_set_text(rw, T(T_ROLLING_WHY));
-        lv_label_set_long_mode(rw, LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(rw, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(rw, LV_PCT(100));
         lv_obj_set_style_text_font(rw, &aether_font_16, LV_PART_MAIN);
     }
@@ -728,7 +728,7 @@ static void detail_build(lv_obj_t *root)
     lv_obj_set_style_bg_color(warn, lv_color_hex(0x2a1e14), LV_PART_MAIN);
     lv_obj_t *wl = lv_label_create(warn);
     lv_label_set_text(wl, T(T_TX_WARN));
-    lv_label_set_long_mode(wl, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(wl, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(wl, LV_PCT(100));
     lv_obj_set_style_text_color(wl, lv_color_hex(0xf0b429), LV_PART_MAIN);
     lv_obj_set_style_text_font(wl, &aether_font_16, LV_PART_MAIN);
@@ -741,7 +741,7 @@ static void detail_build(lv_obj_t *root)
     lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
     /* Send stays reachable on a rolling code -- pressing it is how a person
      * finds out why -- but it stops looking like the thing to do. */
     action(row, T(T_SEND), tx_ask, s_focus.rolling ? 0x21262d : 0x1f6feb);
@@ -780,7 +780,7 @@ static void signal_clicked(lv_event_t *e)
 static void list_row(lv_obj_t *parent, const board_subghz_signal_t *sig, int idx)
 {
     lv_obj_t *c = card(parent);
-    lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(c, true);
     lv_obj_add_event_cb(c, signal_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)idx);
     if (idx == 0) {
         /* The newest one, marked the way the mockup marks it. */
@@ -798,13 +798,13 @@ static void list_row(lv_obj_t *parent, const board_subghz_signal_t *sig, int idx
     lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(top, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(top, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(top, false);
     /* AND IT MUST NOT BE CLICKABLE. lv_obj_create objects are clickable by
      * default and LVGL does not bubble an event unless asked, so this inner
      * row would swallow every press that landed on the protocol name -- the
      * row would only open from the few pixels of padding around it. Found by
      * clicking the label in the simulator rather than the card. */
-    lv_obj_remove_flag(top, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(top, false);
 
     lv_obj_t *nm = lv_label_create(top);
     lv_label_set_text(nm, sig->protocol[0] ? sig->protocol : T(T_RAW));
@@ -854,7 +854,7 @@ static void list_row(lv_obj_t *parent, const board_subghz_signal_t *sig, int idx
         snprintf(detail + at, sizeof(detail) - at, " · %s", tail);
     }
     lv_obj_t *d = muted(c, detail);
-    lv_label_set_long_mode(d, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(d, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(d, LV_PCT(100));
 
     if (sig->rolling) {
@@ -929,7 +929,7 @@ static void build_listen(lv_obj_t *left, lv_obj_t *right)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
     muted(row, "RSSI");
     s_rssi_bar = lv_bar_create(row);
     lv_obj_set_flex_grow(s_rssi_bar, 1);
@@ -944,7 +944,7 @@ static void build_listen(lv_obj_t *left, lv_obj_t *right)
     s_status_lbl = lv_label_create(status);
     lv_label_set_text(s_status_lbl,
                       board_subghz_running() ? T(T_LISTENING) : T(T_NO_RADIO));
-    lv_label_set_long_mode(s_status_lbl, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(s_status_lbl, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_status_lbl, LV_PCT(100));
     lv_obj_set_style_text_font(s_status_lbl, &aether_font_16, LV_PART_MAIN);
 }
@@ -1024,7 +1024,7 @@ static void build_record(lv_obj_t *left, lv_obj_t *right)
     lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
     lv_obj_t *b = action(row, T(s_recording ? T_REC_STOP : T_REC_START), record_toggle,
                          s_recording ? 0xf85149 : 0x21262d);
     s_rec_btn_lbl = lv_obj_get_child(b, 0);
@@ -1073,7 +1073,7 @@ static void saved_detail(void)
     lv_obj_t *nm = lv_label_create(c);
     lv_label_set_text(nm, s_saved_names[s_saved_sel]);
     lv_obj_set_style_text_font(nm, &aether_font_20, LV_PART_MAIN);
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(nm, LV_PCT(100));
 
     char sub[96];
@@ -1109,7 +1109,7 @@ static void saved_detail(void)
     lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
     /* Same rule as the live detail: a rolling code keeps Send reachable but
      * stops it looking like the thing to do. */
     action(row, T(T_SEND), tx_ask, s_focus.rolling ? 0x21262d : 0x1f6feb);
@@ -1150,7 +1150,7 @@ static void build_saved(lv_obj_t *left, lv_obj_t *right)
 
             lv_obj_t *nm = lv_label_create(front);
             lv_label_set_text(nm, s_saved_names[i]);
-            lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+            lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
             lv_obj_set_flex_grow(nm, 1);
             lv_obj_set_style_text_font(nm, &aether_font_16, LV_PART_MAIN);
             muted(front, s_saved_meta[i]);
@@ -1236,7 +1236,7 @@ static void freq_sheet(lv_event_t *e)
     lv_obj_set_style_pad_row(grid, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_column(grid, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_remove_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(grid, false);
 
     for (int i = 0; i < FREQ_COUNT; i++) {
         lv_obj_t *b = lv_button_create(grid);
@@ -1263,7 +1263,7 @@ static void freq_sheet(lv_event_t *e)
     /* Why three of those chips are amber. */
     lv_obj_t *note = lv_label_create(m);
     lv_label_set_text(note, T(T_LOW_BAND_NOTE));
-    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(note, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(note, LV_PCT(100));
     lv_obj_set_style_text_font(note, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_style_text_color(note, lv_color_hex(0x8b949e), LV_PART_MAIN);
@@ -1280,7 +1280,7 @@ static void freq_sheet(lv_event_t *e)
     lv_obj_set_style_pad_all(prow, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(prow, OS_CHIP_GAP, LV_PART_MAIN);
     lv_obj_set_flex_flow(prow, LV_FLEX_FLOW_ROW);
-    lv_obj_remove_flag(prow, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(prow, false);
     for (int i = 0; i < PRESET_COUNT; i++) {
         lv_obj_t *b = lv_button_create(prow);
         lv_obj_set_height(b, OS_CHIP_H);
@@ -1365,7 +1365,7 @@ static void peak_row(lv_obj_t *parent, const board_subghz_peak_t *p, int idx)
 {
     const bool keep = idx >= 0 && idx < AN_ROWS_MAX;
     lv_obj_t *c = card(parent);
-    lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(c, true);
     lv_obj_add_event_cb(c, analyse_pick, LV_EVENT_CLICKED, (void *)(uintptr_t)p->frequency);
     if (idx == 0) {
         lv_obj_set_style_border_side(c, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);
@@ -1382,10 +1382,10 @@ static void peak_row(lv_obj_t *parent, const board_subghz_peak_t *p, int idx)
     lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(top, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(top, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(top, false);
     /* Not clickable: an inner container swallows the tap otherwise, which is
      * the bug the listen list already paid for once. */
-    lv_obj_remove_flag(top, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(top, false);
 
     char hz[24];
     snprintf(hz, sizeof(hz), "%lu.%02lu MHz",
@@ -1528,7 +1528,7 @@ static void build_analyse(lv_obj_t *left, lv_obj_t *right)
     lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
 
     s_an_bar = lv_bar_create(row);
     lv_obj_set_flex_grow(s_an_bar, 1);
@@ -1546,7 +1546,7 @@ static void build_analyse(lv_obj_t *left, lv_obj_t *right)
     lv_obj_t *hint = card(right);
     lv_obj_t *hl = lv_label_create(hint);
     lv_label_set_text(hl, T(T_ANALYSE_HINT));
-    lv_label_set_long_mode(hl, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(hl, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(hl, LV_PCT(100));
     lv_obj_set_style_text_font(hl, &aether_font_16, LV_PART_MAIN);
 
@@ -1558,7 +1558,7 @@ static void build_analyse(lv_obj_t *left, lv_obj_t *right)
     lv_obj_set_style_pad_all(actions, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(actions, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
-    lv_obj_remove_flag(actions, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(actions, false);
     action(actions, T(T_REC_STOP), analyse_stop_clicked, 0x21262d);
 
     board_subghz_analyse_start();
@@ -1588,7 +1588,7 @@ static void build_body(void)
     lv_obj_set_style_pad_all(left, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(left, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(left, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(left, false);
 
     lv_obj_t *right = lv_obj_create(s_body);
     lv_obj_set_height(right, LV_PCT(100));
@@ -1598,7 +1598,7 @@ static void build_body(void)
     lv_obj_set_style_pad_all(right, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(right, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(right, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(right, false);
 
     switch (s_mode) {
     case MODE_LISTEN: build_listen(left, right); break;
@@ -1754,7 +1754,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
-    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(root, false);
     lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
 
     /* The header: the three segments and the frequency, in one row when there
@@ -1768,7 +1768,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_pad_column(bar, OS_CHIP_GAP, LV_PART_MAIN);
     lv_obj_set_style_pad_row(bar, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(bar, wide() ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(bar, false);
 
     lv_obj_t *segs = lv_obj_create(bar);
     lv_obj_set_width(segs, wide() ? LV_PCT(55) : LV_PCT(100));
@@ -1778,7 +1778,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_pad_all(segs, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(segs, OS_CHIP_GAP, LV_PART_MAIN);
     lv_obj_set_flex_flow(segs, LV_FLEX_FLOW_ROW);
-    lv_obj_remove_flag(segs, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(segs, false);
     s_seg[0] = seg_button(segs, T(T_LISTEN), MODE_LISTEN);
     s_seg[1] = seg_button(segs, T(T_RECORD), MODE_RECORD);
     s_seg[2] = seg_button(segs, T(T_SAVED), MODE_SAVED);
@@ -1806,7 +1806,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_pad_all(s_body, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(s_body, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_column(s_body, 12, LV_PART_MAIN);
-    lv_obj_remove_flag(s_body, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_body, false);
 
     s_rssi_floor = 0.0f;
     s_rssi_peak = -127.0f;

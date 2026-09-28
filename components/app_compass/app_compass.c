@@ -239,7 +239,7 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_radius(face, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(face, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(face, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(face, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(face, false);
 
     /* The rotating card. Everything on it is a child so one transform turns
      * the lot; ticks every 15 degrees rather than 5 because each is a live
@@ -252,7 +252,7 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_pad_all(s_dial, 0, LV_PART_MAIN);
     lv_obj_set_style_transform_pivot_x(s_dial, pivot, LV_PART_MAIN);
     lv_obj_set_style_transform_pivot_y(s_dial, pivot, LV_PART_MAIN);
-    lv_obj_remove_flag(s_dial, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_dial, false);
 
     for (int deg = 0; deg < 360; deg += 15) {
         bool major = (deg % 45) == 0;
@@ -266,8 +266,8 @@ static void build_face(lv_obj_t *root)
         lv_obj_set_style_bg_color(tick, lv_color_hex(major ? 0xe6edf3 : 0x6b7480),
                                   LV_PART_MAIN);
         lv_obj_set_style_border_width(tick, 0, LV_PART_MAIN);
-        lv_obj_remove_flag(tick, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_remove_flag(tick, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_scrollable(tick, false);
+        lv_obj_set_clickable(tick, false);
         lv_obj_align(tick, LV_ALIGN_CENTER, (int)(r * cos(a)), (int)(r * sin(a)));
         lv_obj_set_style_transform_pivot_x(tick, 1, LV_PART_MAIN);
         lv_obj_set_style_transform_pivot_y(tick, len / 2, LV_PART_MAIN);
@@ -304,8 +304,8 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_radius(ptr, 2, LV_PART_MAIN);
     lv_obj_set_style_bg_color(ptr, lv_color_hex(0xe5484d), LV_PART_MAIN);
     lv_obj_set_style_border_width(ptr, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(ptr, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(ptr, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(ptr, false);
+    lv_obj_set_clickable(ptr, false);
 
     s_heading = lv_label_create(root);
     lv_obj_set_style_text_color(s_heading, lv_color_hex(0xffffff), LV_PART_MAIN);

@@ -256,7 +256,7 @@ static void tick_cb(lv_timer_t *t)
     lv_label_set_text(s_slot_val, known ? s_slot : "-");
 
     if (s_img_bytes <= 0) {
-        lv_obj_add_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_bar, true);
         lv_label_set_text(s_offer_head, settings_d(D_CP_NOFILE));
         lv_label_set_text(s_offer_sub, settings_d(D_CP_NOFILE_NOTE));
     } else {
@@ -268,19 +268,19 @@ static void tick_cb(lv_timer_t *t)
                               slash ? slash + 1 : COPROC_IMAGE_PATH,
                               s_img_bytes / 1024);
         if (st == CP_INSTALLING) {
-            lv_obj_remove_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(s_bar, false);
             lv_bar_set_value(s_bar, s_pct, LV_ANIM_OFF);
             lv_label_set_text_fmt(s_offer_sub, "%d%%", s_pct);
         } else {
-            lv_obj_add_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(s_bar, true);
             lv_label_set_text(s_offer_sub, settings_d(D_CP_FOUND));
         }
     }
 
     /* Only while it matters. Standing next to the note permanently, it read as
      * one paragraph of small grey text and neither line was heard. */
-    if (st == CP_INSTALLING) lv_obj_remove_flag(s_warn, LV_OBJ_FLAG_HIDDEN);
-    else                     lv_obj_add_flag(s_warn, LV_OBJ_FLAG_HIDDEN);
+    if (st == CP_INSTALLING) lv_obj_set_hidden(s_warn, false);
+    else                     lv_obj_set_hidden(s_warn, true);
 
     /* The button stays visible and stops responding rather than disappearing:
      * a control that vanishes mid-task reads as the screen having lost the
@@ -332,7 +332,7 @@ void settings_coproc_detail(lv_obj_t *root)
 
     r = settings_row(c, settings_d(D_CP_FW));
     s_fw_val = lv_label_create(r);
-    lv_label_set_long_mode(s_fw_val, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(s_fw_val, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_color(s_fw_val, lv_color_hex(0x7d8590), LV_PART_MAIN);
 
     r = settings_row(c, settings_d(D_CP_SLOT));
@@ -345,11 +345,11 @@ void settings_coproc_detail(lv_obj_t *root)
     lv_obj_set_flex_flow(s_offer, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(s_offer, 16, LV_PART_MAIN);
     lv_obj_set_style_pad_row(s_offer, 8, LV_PART_MAIN);
-    lv_obj_remove_flag(s_offer, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_offer, false);
 
     s_offer_head = lv_label_create(s_offer);
     s_offer_sub  = lv_label_create(s_offer);
-    lv_label_set_long_mode(s_offer_sub, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(s_offer_sub, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_offer_sub, LV_PCT(100));
     lv_obj_set_style_text_color(s_offer_sub, lv_color_hex(0x7d8590), LV_PART_MAIN);
 
@@ -357,7 +357,7 @@ void settings_coproc_detail(lv_obj_t *root)
     lv_obj_set_width(s_bar, LV_PCT(100));
     lv_obj_set_height(s_bar, 8);
     lv_bar_set_range(s_bar, 0, 100);
-    lv_obj_add_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_bar, true);
 
     s_btn = lv_button_create(c);
     lv_obj_set_width(s_btn, LV_PCT(100));
@@ -372,11 +372,11 @@ void settings_coproc_detail(lv_obj_t *root)
 
     s_warn = lv_label_create(c);
     lv_label_set_text(s_warn, settings_d(D_CP_WARN));
-    lv_label_set_long_mode(s_warn, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(s_warn, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_warn, LV_PCT(100));
     lv_obj_set_style_text_font(s_warn, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_warn, lv_color_hex(0xe3902b), LV_PART_MAIN);
-    lv_obj_add_flag(s_warn, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_warn, true);
 
     /* EVEN "IT IS ALREADY UP" GOES THROUGH THE WORKER. coproc_version() is a
      * request with a timeout, so asking it here would stall the UI for as long

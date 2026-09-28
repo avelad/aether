@@ -372,9 +372,9 @@ static void ui_tick(lv_timer_t *t)
                                   LV_PART_MAIN);
         if (s_recording) {
             memset(s_wave_history, 0, sizeof(s_wave_history));
-            lv_obj_remove_flag(s_wave, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(s_wave, false);
         } else {
-            lv_obj_add_flag(s_wave, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(s_wave, true);
             rebuild_list();              /* a take just finished */
         }
         recorder_relayout();
@@ -496,12 +496,12 @@ static void rebuild_list(void)
          * before their parent -- so this column sat on top of the row and ate
          * every press aimed at the title. Only the icon at the left edge, the
          * one strip of row this box does not cover, actually opened anything. */
-        lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_clickable(col, false);
+        lv_obj_set_scrollable(col, false);
 
         lv_obj_t *nm = lv_label_create(col);
         lv_label_set_text(nm, s_items[i]);
-        lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_width(nm, LV_PCT(100));
         lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
@@ -550,7 +550,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_flow(s_header, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_header, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(s_header, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_header, false);
 
     s_timer_lbl = lv_label_create(s_header);
     lv_label_set_text(s_timer_lbl, "0:00");
@@ -564,8 +564,8 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_border_width(s_wave, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_wave, 18, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_wave, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(s_wave, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_wave, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_scrollable(s_wave, false);
+    lv_obj_set_hidden(s_wave, true);
     lv_obj_add_event_cb(s_wave, wave_draw, LV_EVENT_DRAW_MAIN_END, NULL);
 
     s_action = lv_obj_create(s_header);
@@ -577,7 +577,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_flow(s_action, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_action, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(s_action, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_action, false);
 
     s_recbtn = lv_button_create(s_action);
     lv_obj_set_size(s_recbtn, 84, 84);

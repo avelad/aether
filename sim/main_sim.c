@@ -14,8 +14,7 @@
 #include <unistd.h>
 
 #include "lvgl.h"
-#include "widgets/slider/lv_slider_private.h"
-#include "misc/lv_text_private.h"   /* lv_text_encoded_next, for the font audit */
+#include "lvgl_private.h"   /* obj classes, the slider struct, lv_text_encoded_next */
 #include "nvs_flash.h"
 
 #include "app_alarms.h"
@@ -88,7 +87,7 @@ bool os_ui_sim_screenshot(const char *path);
  * pressed growth. Run after --shot navigation to exercise production layouts. */
 static void check_slider_ends(lv_obj_t *o, int *checked, int *bad)
 {
-    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return;
+    if (lv_obj_is_hidden(o)) return;
     if (lv_obj_check_type(o, &lv_slider_class)) {
         lv_obj_scroll_to_view_recursive(o, LV_ANIM_OFF);
         lv_obj_update_layout(o);
@@ -123,7 +122,7 @@ static void check_slider_ends(lv_obj_t *o, int *checked, int *bad)
                 lv_obj_t *container = lv_obj_get_parent(o);
                 for (uint32_t i = 0; i < lv_obj_get_child_count(container); i++) {
                     lv_obj_t *sibling = lv_obj_get_child(container, i);
-                    if (sibling == o || lv_obj_has_flag(sibling, LV_OBJ_FLAG_HIDDEN)) continue;
+                    if (sibling == o || lv_obj_is_hidden(sibling)) continue;
                     lv_area_t sibling_coords;
                     lv_obj_get_coords(sibling, &sibling_coords);
                     if (knob.x1 <= sibling_coords.x2 && knob.x2 >= sibling_coords.x1 &&
@@ -189,7 +188,7 @@ static uint32_t sim_tick(void)
 static void thrash_scroll(lv_obj_t *o, int depth)
 {
     if (!o || depth > 8) return;
-    if (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE)) {
+    if (lv_obj_is_scrollable(o)) {
         for (int i = 0; i < 12; i++) {
             lv_obj_scroll_by(o, 0, -400, LV_ANIM_OFF);
             sim_tick();
@@ -231,7 +230,7 @@ static void check_clipping(lv_obj_t *o, const char *app)
         bool readable = false;
         for (const char *c = t ? t : ""; *c; c++)
             if ((*c >= 'A' && *c <= 'z') || (*c >= '0' && *c <= '9')) { readable = true; break; }
-        if (readable && (lm == LV_LABEL_LONG_CLIP || lm == LV_LABEL_LONG_WRAP)) {
+        if (readable && (lm == LV_LABEL_LONG_MODE_CLIP || lm == LV_LABEL_LONG_MODE_WRAP)) {
             lv_obj_t *par = lv_obj_get_parent(o);
             if (par) {
                 int32_t w = lv_obj_get_width(o), pw = lv_obj_get_content_width(par);
@@ -280,7 +279,7 @@ static bool scrolls_horizontally(lv_obj_t *o)
          * the entire OS — the negative control's label at x = -400 produced
          * nothing. What matters is whether there is real content to the side,
          * which is what a horizontal scroller actually has. */
-        if (lv_obj_has_flag(p, LV_OBJ_FLAG_SCROLLABLE) &&
+        if (lv_obj_is_scrollable(p) &&
             (lv_obj_get_scroll_left(p) > 0 || lv_obj_get_scroll_right(p) > 0))
             return true;
     }
@@ -290,7 +289,7 @@ static bool scrolls_horizontally(lv_obj_t *o)
 static void check_offscreen(lv_obj_t *o, const char *app, const char *lang)
 {
     if (lv_obj_check_type(o, &lv_label_class) &&
-        !lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) {
+        !lv_obj_is_hidden(o)) {
         const char *t = lv_label_get_text(o);
         if (t && t[0] && !scrolls_horizontally(o)) {
             lv_area_t a;
@@ -346,8 +345,8 @@ static int s_dead_zone;
 static void check_dead_zones(lv_obj_t *o, const char *app, lv_obj_t *owner, int depth)
 {
     if (!o || depth > 12) return;
-    bool clickable = lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE) &&
-                     !lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN);
+    bool clickable = lv_obj_is_clickable(o) &&
+                     !lv_obj_is_hidden(o);
     bool handles = clickable && has_any_cb(o);
 
     if (owner && clickable && !handles) {
@@ -503,8 +502,8 @@ static void check_touch(lv_obj_t *o, const char *app, const char *where, int dep
 {
     if (!o || depth > 12) return;
 
-    if (!lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) &&
-        lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE) && has_any_cb(o) &&
+    if (!lv_obj_is_hidden(o) &&
+        lv_obj_is_clickable(o) && has_any_cb(o) &&
         !os_touch_is_exempt(o)) {
         lv_area_t a;
         lv_obj_get_click_area(o, &a);
@@ -547,7 +546,7 @@ static const char *scroll_where(const char *app)
 static void check_scroll(lv_obj_t *o, const char *where, int depth)
 {
     if (!o || depth > 8) return;
-    if (!lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) {
+    if (!lv_obj_is_hidden(o)) {
         /* Measure a settled layout. Idempotent, and free on a screen that is
          * already settled -- but a geometry check has no business reading
          * coordinates it has not asked to be recomputed.
@@ -573,7 +572,7 @@ static void check_scroll(lv_obj_t *o, const char *where, int depth)
          * This only started firing when the simulator got a network and the map
          * finally had tiles to draw. Silence before that was the check having
          * nothing to look at, not the check passing. */
-        bool pans = !lv_obj_has_flag(o, LV_OBJ_FLAG_GESTURE_BUBBLE);
+        bool pans = !lv_obj_is_gesture_bubble(o);
 
         /* A SCALED IMAGE DOES NOT MEASURE WHAT IT DRAWS, and this check works
          * on geometry. lv_image_set_scale() is a draw-time transform: the
@@ -602,7 +601,7 @@ static void check_scroll(lv_obj_t *o, const char *where, int depth)
 
         if (w >= 200 && h >= 150 && below > 24 && lv_obj_get_child_count(o) > 0 &&
             !pans && !scaled_child) {
-            if (!lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE)) {
+            if (!lv_obj_is_scrollable(o)) {
                 /* THE bug: content below the fold and no way to reach it. Not
                  * flagged scrollable, so the old check skipped it entirely —
                  * which is why it stayed silent on the very case it was written
@@ -641,7 +640,7 @@ static void check_scroll(lv_obj_t *o, const char *where, int depth)
                     printf("        child %u: %dx%d @%d,%d  %s\n", ci,
                            (int)lv_obj_get_width(c), (int)lv_obj_get_height(c),
                            (int)lv_obj_get_x(c), (int)lv_obj_get_y(c),
-                           lv_obj_has_flag(c, LV_OBJ_FLAG_SCROLLABLE) ? "scrollable" : "fixed");
+                           lv_obj_is_scrollable(c) ? "scrollable" : "fixed");
                 }
                 s_scroll_stuck++;
             } else {
@@ -668,7 +667,7 @@ static int collect(lv_obj_t *o, lv_obj_t **out, int n, int max, int depth)
     if (!o || n >= max || depth > 8) return n;
     for (uint32_t i = 0; i < lv_obj_get_child_count(o) && n < max; i++) {
         lv_obj_t *c = lv_obj_get_child(o, i);
-        if (lv_obj_has_flag(c, LV_OBJ_FLAG_CLICKABLE)) out[n++] = c;
+        if (lv_obj_is_clickable(c)) out[n++] = c;
         n = collect(c, out, n, max, depth + 1);
     }
     return n;
@@ -1115,7 +1114,7 @@ static bool click_text(const char *text)
     if (!l) l = find_by_text(lv_layer_top(), text);
     /* The label is inside the control; walk up to whatever takes the press. */
     for (lv_obj_t *o = l; o; o = lv_obj_get_parent(o)) {
-        if (lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE)) {
+        if (lv_obj_is_clickable(o)) {
             lv_obj_send_event(o, LV_EVENT_CLICKED, NULL);
             return true;
         }

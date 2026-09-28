@@ -12,11 +12,22 @@ pkg_check_modules(SDL2 REQUIRED sdl2)
 
 # LVGL reads the device's own CONFIG_LV_* switches, generated from sdkconfig by
 # gen_lv_kconfig.py. Nothing is translated, so nothing can drift.
+#
+# THE V1 IMAGE'S sdkconfig, NOT THE BARE `sdkconfig`. Nothing regenerates the
+# bare one -- every real build names its variant's -- so it was a months-old
+# copy, and after the LVGL 9.6 bump it lacked the CONFIG_LV_STDLIB_BUILTIN that
+# lv_conf_internal.h now keys Kconfig detection on: the simulator would have
+# quietly compiled LVGL's defaults instead of the device's switches.
+set(LV_SDKCONFIG ${ROOT}/sdkconfig.t_display_p4)
+if(NOT EXISTS ${LV_SDKCONFIG})
+    message(FATAL_ERROR "${LV_SDKCONFIG} is missing: run `npm run build:v1` once, "
+                        "the simulator takes LVGL's configuration from it.")
+endif()
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/sdkconfig_lv.h
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/gen_lv_kconfig.py
-            ${ROOT}/sdkconfig ${CMAKE_CURRENT_SOURCE_DIR}/sdkconfig_lv.h
-    DEPENDS ${ROOT}/sdkconfig ${CMAKE_CURRENT_SOURCE_DIR}/gen_lv_kconfig.py
+            ${LV_SDKCONFIG} ${CMAKE_CURRENT_SOURCE_DIR}/sdkconfig_lv.h
+    DEPENDS ${LV_SDKCONFIG} ${CMAKE_CURRENT_SOURCE_DIR}/gen_lv_kconfig.py
     COMMENT "Copying CONFIG_LV_* from sdkconfig")
 add_custom_target(lvconf DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/sdkconfig_lv.h)
 

@@ -395,7 +395,7 @@ static void spawn_accent_popover(const char **accents)
 
     s_popover = lv_buttonmatrix_create(lv_layer_top());
     lv_buttonmatrix_set_map(s_popover, (const char **)accents);
-    lv_obj_remove_flag(s_popover, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+    lv_obj_set_click_focusable(s_popover, false);
 
     /* Pin the UI font. An object on lv_layer_top() does NOT inherit the
      * display theme's font — it falls back to LVGL's Montserrat, which carries
@@ -465,11 +465,11 @@ static void show_kb(bool show)
          * the keyboard was down. */
         lv_obj_set_height(s_keyboard, kb_height());
         lv_obj_align(s_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
-        lv_obj_remove_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_keyboard, false);
         s_kb_shown = kb_height();
     } else {
         close_popover();
-        lv_obj_add_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_keyboard, true);
         s_kb_shown = 0;
     }
     if (s_kb_cb != NULL) s_kb_cb(s_kb_shown);
@@ -510,7 +510,7 @@ static void reveal_focused(lv_obj_t *ta)
     if (over <= 0) return;                       /* already clear of the keys */
 
     for (lv_obj_t *p = lv_obj_get_parent(ta); p != NULL; p = lv_obj_get_parent(p)) {
-        if (!lv_obj_has_flag(p, LV_OBJ_FLAG_SCROLLABLE)) continue;
+        if (!lv_obj_is_scrollable(p)) continue;
         /* Only a container that actually has somewhere to go. Asking one that
          * is already at its end to scroll does nothing and hides the fact that
          * the field cannot be revealed at all. */
@@ -953,7 +953,7 @@ void os_input_init(void)
     s_keyboard = lv_keyboard_create(lv_layer_top());
     lv_obj_set_size(s_keyboard, LV_PCT(100), kb_height());
     lv_obj_align(s_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_obj_add_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_keyboard, true);
 
     /* Own the key handling: drop the stock handler that types on press. */
     lv_obj_remove_event_cb(s_keyboard, lv_keyboard_def_event_cb);

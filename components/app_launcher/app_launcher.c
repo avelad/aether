@@ -242,8 +242,9 @@ static lv_obj_t *new_page(lv_obj_t *pager)
     lv_obj_set_flex_align(page, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollbar_mode(page, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_remove_flag(page, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE |
-                            LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_scrollable(page, false);
+    lv_obj_set_clickable(page, false);
+    lv_obj_set_gesture_bubble(page, false);
     return page;
 }
 
@@ -288,16 +289,16 @@ static void build_dots(lv_obj_t *root, int pages)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(row, false);
+    lv_obj_set_clickable(row, false);
 
     for (int i = 0; i < pages; i++) {
         lv_obj_t *d = lv_obj_create(row);
         lv_obj_set_size(d, 10, 10);
         lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, LV_PART_MAIN);
         lv_obj_set_style_border_width(d, 0, LV_PART_MAIN);
-        lv_obj_remove_flag(d, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_remove_flag(d, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_clickable(d, false);
+        lv_obj_set_scrollable(d, false);
     }
     s_dots = row;
     page_dots_refresh();
@@ -312,11 +313,11 @@ static bool      s_drag_grid_scrolled;
 static void drag_end(void)
 {
     if (s_drag_grid && s_drag_grid_scrolled)
-        lv_obj_add_flag(s_drag_grid, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(s_drag_grid, true);
     if (s_drag_cell) {
-        lv_obj_add_flag(s_drag_cell,
-                        LV_OBJ_FLAG_SCROLL_CHAIN_HOR | LV_OBJ_FLAG_SCROLL_CHAIN_VER);
-        lv_obj_add_flag(s_drag_cell, LV_OBJ_FLAG_GESTURE_BUBBLE);
+        lv_obj_set_scroll_chain_hor(s_drag_cell, true);
+        lv_obj_set_scroll_chain_ver(s_drag_cell, true);
+        lv_obj_set_gesture_bubble(s_drag_cell, true);
     }
     if (s_drag_ghost) { lv_obj_delete(s_drag_ghost); s_drag_ghost = NULL; }
     if (s_drag_cell) {
@@ -372,21 +373,22 @@ static void tile_long_press_cb(lv_event_t *e)
      * and the moment the finger moved LVGL reinterpreted the press as a scroll
      * of the parent and took the press away from the tile — so the drag handler
      * saw the finger frozen at wherever it had first landed. */
-    s_drag_grid_scrolled = lv_obj_has_flag(s_drag_grid, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(s_drag_grid, LV_OBJ_FLAG_SCROLLABLE);
+    s_drag_grid_scrolled = lv_obj_is_scrollable(s_drag_grid);
+    lv_obj_set_scrollable(s_drag_grid, false);
     /* And cut the scroll CHAIN at the tile. LVGL walks up from the pressed
      * object looking for a scrollable ancestor, and the moment it finds one it
      * starts scrolling and takes the press away — which it did after three
      * pixels of movement, leaving the drag handler watching a frozen finger.
      * Only for the duration: the rest of the time dragging a tile should scroll
      * the grid, which is what these flags are for. */
-    lv_obj_remove_flag(cell, LV_OBJ_FLAG_SCROLL_CHAIN_HOR | LV_OBJ_FLAG_SCROLL_CHAIN_VER);
+    lv_obj_set_scroll_chain_hor(cell, false);
+    lv_obj_set_scroll_chain_ver(cell, false);
     /* And stop the gesture reaching the shell. Past 50 px of travel LVGL calls
      * the movement a gesture and bubbles it to the screen, where os_core reads
      * rightward as "go back" — which on Home means os_app_home(), rebuilding the
      * launcher and destroying the tile mid-drag. Third time this flag has bitten:
      * Maps, the alarm rollers, and now this. */
-    lv_obj_remove_flag(cell, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_gesture_bubble(cell, false);
 
     lv_area_t ar;
     lv_obj_get_coords(cell, &ar);
@@ -398,8 +400,8 @@ static void tile_long_press_cb(lv_event_t *e)
     lv_obj_set_style_bg_opa(s_drag_ghost, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_drag_ghost, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_drag_ghost, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(s_drag_ghost, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(s_drag_ghost, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(s_drag_ghost, false);
+    lv_obj_set_clickable(s_drag_ghost, false);
     lv_obj_set_style_transform_scale(s_drag_ghost, 280, LV_PART_MAIN);  /* ~1.1x */
     lv_obj_set_style_opa(s_drag_ghost, LV_OPA_90, LV_PART_MAIN);
 
@@ -412,7 +414,7 @@ static void tile_long_press_cb(lv_event_t *e)
     lv_obj_set_style_bg_color(icon,
         lv_obj_get_style_bg_color(src_icon, LV_PART_MAIN), LV_PART_MAIN);
     lv_obj_set_style_border_width(icon, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(icon, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(icon, false);
     lv_obj_t *src_sym = lv_obj_get_child(src_icon, 0);
     lv_obj_t *sym = lv_label_create(icon);
     lv_label_set_text(sym, lv_label_get_text(src_sym));
@@ -572,7 +574,7 @@ static void why_show(const os_app_t *a)
 
     lv_obj_t *l = lv_label_create(card);
     lv_label_set_text(l, msg);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(l, LV_PCT(100));
     lv_obj_set_style_text_color(l, lv_color_hex(0xadbac7), LV_PART_MAIN);
 
@@ -690,7 +692,7 @@ static void build_home(lv_obj_t *root)
      * scrolled, and 50 px later the drag became the shell's rightward gesture,
      * which on Home rebuilds Home on the page it was already on. That was
      * "I can get to page two but not back": the way back starts in the gap. */
-    lv_obj_add_flag(s_pager, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(s_pager, true);
     lv_obj_set_scroll_dir(s_pager, LV_DIR_HOR);
     lv_obj_set_scroll_snap_x(s_pager, LV_SCROLL_SNAP_CENTER);
     lv_obj_set_scrollbar_mode(s_pager, LV_SCROLLBAR_MODE_OFF);
@@ -747,7 +749,7 @@ static void build_home(lv_obj_t *root)
         lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                               LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_row(cell, s_icon_label_gap, LV_PART_MAIN);
-        lv_obj_remove_flag(cell, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(cell, false);
         bool gated = (a->needs_sd && !board_sd_mounted()) ||
                      (a->needs_gps && !svc_gnss_enabled()) ||
                      (a->needs_internet && !net_connected()) ||
@@ -762,7 +764,7 @@ static void build_home(lv_obj_t *root)
 
         /* Rearranging works on gated tiles too: not being able to move an icon
          * because the card is out would be baffling. */
-        lv_obj_add_flag(cell, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_clickable(cell, true);
         lv_obj_add_event_cb(cell, tile_long_press_cb, LV_EVENT_LONG_PRESSED, NULL);
         lv_obj_add_event_cb(cell, tile_pressing_cb, LV_EVENT_PRESSING, NULL);
         lv_obj_add_event_cb(cell, tile_released_cb, LV_EVENT_RELEASED, NULL);
@@ -774,8 +776,8 @@ static void build_home(lv_obj_t *root)
         lv_obj_set_style_bg_color(icon, lv_color_hex(a->color ? a->color : 0x30363d),
                                   LV_PART_MAIN);
         lv_obj_set_style_border_width(icon, 0, LV_PART_MAIN);
-        lv_obj_remove_flag(icon, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_remove_flag(icon, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_clickable(icon, false);
+        lv_obj_set_scrollable(icon, false);
 
         lv_obj_t *sym = lv_label_create(icon);
         lv_label_set_text(sym, a->icon ? a->icon : LV_SYMBOL_DUMMY);
@@ -793,7 +795,7 @@ static void build_home(lv_obj_t *root)
         const char *shown = wide ? tile_name(a->name(), name, sizeof name) : a->name();
         lv_label_set_text(label, shown);
         if (wide) {
-            lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+            lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
             lv_obj_set_height(label, LV_SIZE_CONTENT);
         } else {
             os_ui_label_scroll_circular(label);

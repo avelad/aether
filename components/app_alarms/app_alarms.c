@@ -162,7 +162,7 @@ static void ring_build(void *unused)
     lv_obj_set_style_bg_opa(s_ring, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_ring, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_ring, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(s_ring, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_ring, false);
     /* Layer-top does not inherit the theme font — see docs/APP-PATTERN.md. */
     lv_obj_set_style_text_font(s_ring, &aether_font_16, LV_PART_MAIN);
     /* Above the lock screen, which is also parented here. */
@@ -297,7 +297,7 @@ static void build_editor(lv_obj_t *root)
      * than the screen in landscape — rollers, seven day circles, a switch, a
      * label field and two buttons against ~390 px — so everything below the
      * days was simply unreachable. */
-    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(root, true);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
 
     /* Time. Two infinite rollers rather than a keypad: an alarm is set by
@@ -306,7 +306,7 @@ static void build_editor(lv_obj_t *root)
     lv_obj_set_size(row, LV_PCT(100), 180);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
 
     char hopts[24 * 4 + 1] = {0};
     for (int h = 0; h < 24; h++) {
@@ -330,7 +330,7 @@ static void build_editor(lv_obj_t *root)
     /* Spinning a roller is a drag, and LVGL turns a drag into a gesture that
      * bubbles to the screen — where the shell reads downward as "open the
      * control centre". Setting the time kept pulling the shade down. */
-    lv_obj_remove_flag(s_hour_roller, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_gesture_bubble(s_hour_roller, false);
 
     s_min_roller = lv_roller_create(row);
     lv_roller_set_options(s_min_roller, mopts, LV_ROLLER_MODE_INFINITE);
@@ -338,7 +338,7 @@ static void build_editor(lv_obj_t *root)
     lv_obj_set_style_text_font(s_min_roller, &aether_display_48, LV_PART_SELECTED);
     lv_obj_align(s_min_roller, LV_ALIGN_CENTER, 80, 0);
     lv_roller_set_selected(s_min_roller, s_draft.minute, LV_ANIM_OFF);
-    lv_obj_remove_flag(s_min_roller, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_gesture_bubble(s_min_roller, false);
 
     /* Repeat: seven circles, in the user's week order. */
     section(root, T(A_REPEAT));
@@ -347,7 +347,7 @@ static void build_editor(lv_obj_t *root)
     lv_obj_set_style_bg_opa(days, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(days, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(days, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(days, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(days, false);
     lv_obj_set_flex_flow(days, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(days, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -373,7 +373,7 @@ static void build_editor(lv_obj_t *root)
     lv_obj_set_style_border_width(vrow, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(vrow, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(vrow, 10, LV_PART_MAIN);
-    lv_obj_remove_flag(vrow, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(vrow, false);
     lv_obj_t *vlbl = lv_label_create(vrow);
     lv_label_set_text(vlbl, T(A_VIBRATE));
     lv_obj_align(vlbl, LV_ALIGN_LEFT_MID, 0, 0);
@@ -388,7 +388,7 @@ static void build_editor(lv_obj_t *root)
     lv_obj_set_style_border_width(srow, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(srow, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(srow, 10, LV_PART_MAIN);
-    lv_obj_remove_flag(srow, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(srow, false);
     lv_obj_t *slbl = lv_label_create(srow);
     lv_label_set_text(slbl, T(A_SNOOZE));
     lv_obj_align(slbl, LV_ALIGN_LEFT_MID, 0, 0);
@@ -495,8 +495,8 @@ static void list_row(lv_obj_t *parent, int index, void *user)
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(row, 8, LV_PART_MAIN);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(row, false);
+    lv_obj_set_clickable(row, true);
     lv_obj_add_event_cb(row, row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
 
     /* The one that will actually ring next, so "next in 8 h" has something to
@@ -559,7 +559,7 @@ static void build_list(lv_obj_t *root)
     lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(bar, 6, LV_PART_MAIN);
-    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(bar, false);
 
     lv_obj_t *add = lv_button_create(bar);
     lv_obj_set_size(add, 44, 36);

@@ -168,7 +168,7 @@ lv_obj_t *os_swipe_row_create(lv_obj_t *parent, lv_event_cb_t on_delete,
     lv_obj_set_style_border_width(outer, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(outer, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(outer, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(outer, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(outer, false);
     /* The front slides past the edge; without clipping it would draw over the
      * row beside it. */
     lv_obj_set_style_clip_corner(outer, true, LV_PART_MAIN);
@@ -210,11 +210,11 @@ lv_obj_t *os_swipe_row_create(lv_obj_t *parent, lv_event_cb_t on_delete,
     lv_obj_set_style_bg_opa(front, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(front, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(front, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(front, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(front, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(front, false);
+    lv_obj_set_clickable(front, true);
     /* Without clearing this the gesture is delivered to the layer, not here —
      * the same trap that makes Maps close itself when you pan. */
-    lv_obj_remove_flag(front, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_gesture_bubble(front, false);
     lv_obj_add_event_cb(front, front_settled_cb, LV_EVENT_SIZE_CHANGED, NULL);
     lv_obj_add_event_cb(front, front_settled_cb, LV_EVENT_STYLE_CHANGED, NULL);
     lv_obj_add_event_cb(front, front_gesture_cb, LV_EVENT_GESTURE, NULL);

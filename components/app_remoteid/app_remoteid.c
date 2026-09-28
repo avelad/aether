@@ -138,10 +138,10 @@ static lv_obj_t *plain(lv_obj_t *parent)
     lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(o, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(o, false);
     /* lv_obj_create hands out CLICKABLE by default, and a clickable child eats
      * the press its parent wanted. app_ble lost most of its taps to this. */
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(o, false);
     return o;
 }
 
@@ -172,7 +172,7 @@ static lv_obj_t *group(lv_obj_t *parent, const char *title)
     lv_obj_set_width(caption, LV_PCT(100));
     lv_obj_set_style_text_font(caption, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(caption, lv_color_hex(0xa5b0be), LV_PART_MAIN);
-    lv_label_set_long_mode(caption, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(caption, LV_LABEL_LONG_MODE_WRAP);
 
     lv_obj_t *fields = plain(card);
     lv_obj_set_width(fields, LV_PCT(100));
@@ -212,7 +212,7 @@ static lv_obj_t *kv(lv_obj_t *parent, int key, const char *value, uint32_t color
     lv_obj_t *label = lv_label_create(field);
     lv_label_set_text(label, T(key));
     lv_obj_set_width(label, LV_PCT(100));
-    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_font(label, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(label, lv_color_hex(0x98a5b4), LV_PART_MAIN);
 
@@ -221,7 +221,7 @@ static lv_obj_t *kv(lv_obj_t *parent, int key, const char *value, uint32_t color
     lv_obj_set_width(vl, LV_PCT(100));
     lv_obj_set_style_text_font(vl, s_field_position ? &aether_font_32 : &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(vl, lv_color_hex(color), LV_PART_MAIN);
-    lv_label_set_long_mode(vl, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(vl, LV_LABEL_LONG_MODE_WRAP);
     return vl;
 }
 
@@ -234,10 +234,10 @@ static void note(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg)
     lv_obj_set_style_border_width(n, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(n, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(n, 12, LV_PART_MAIN);
-    lv_obj_remove_flag(n, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(n, false);
     lv_obj_t *l = lv_label_create(n);
     lv_label_set_text(l, text);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(l, LV_PCT(100));
     lv_obj_set_style_text_color(l, lv_color_hex(fg), LV_PART_MAIN);
 }
@@ -322,7 +322,7 @@ static void detail_build(lv_obj_t *root)
 {
     s_detail_value_n = 0;
     if (!s_detail_updating) {
-        lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(root, true);
         lv_obj_set_scroll_dir(root, LV_DIR_VER);
         lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_style_pad_all(root, 18, LV_PART_MAIN);
@@ -360,7 +360,7 @@ static void detail_build(lv_obj_t *root)
     if (!s_detail_updating) {
         lv_obj_set_style_text_font(title, &aether_font_32, LV_PART_MAIN);
         lv_obj_set_style_text_color(title, lv_color_hex(0xffffff), LV_PART_MAIN);
-        lv_label_set_long_mode(title, LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(title, LV_PCT(100));
     }
 
@@ -374,7 +374,7 @@ static void detail_build(lv_obj_t *root)
         lv_obj_set_style_text_color(sub, lv_color_hex(0x9ba7b5), LV_PART_MAIN);
         lv_obj_set_style_text_font(sub, &aether_font_20, LV_PART_MAIN);
         lv_obj_set_width(sub, LV_PCT(100));
-        lv_label_set_long_mode(sub, LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(sub, LV_LABEL_LONG_MODE_WRAP);
     }
 
     if (!s_detail_updating) {
@@ -621,7 +621,7 @@ static lv_obj_t *card_label(lv_obj_t *parent, const lv_font_t *font, uint32_t co
 {
     lv_obj_t *label = lv_label_create(parent);
     lv_obj_set_width(label, LV_PCT(100));
-    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_font(label, font, LV_PART_MAIN);
     lv_obj_set_style_text_color(label, lv_color_hex(color), LV_PART_MAIN);
     return label;
@@ -666,7 +666,7 @@ static void rrow_build(rrow_t *r, lv_obj_t *parent)
     lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(row, 24, LV_PART_MAIN);
     lv_obj_set_style_pad_row(row, 14, LV_PART_MAIN);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
     lv_obj_add_event_cb(row, row_clicked, LV_EVENT_CLICKED, r->uas_id);
 
@@ -727,12 +727,12 @@ static void rrow_paint(rrow_t *r, const rid_aircraft_t *a, uint32_t now)
         a->odid.Location.Status == ODID_STATUS_AIRBORNE ? 0x7ee2a0 :
         a->odid.Location.Status == ODID_STATUS_EMERGENCY ? 0xff9d9d : 0xb3becb), LV_PART_MAIN);
     if (located) {
-        lv_obj_remove_flag(r->motion, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(r->motion, false);
         fmt_1dp(buf, sizeof buf, a->odid.Location.Height, "m");
         detail_text(r->height, buf);
         fmt_1dp(buf, sizeof buf, a->odid.Location.SpeedHorizontal, "m/s");
         detail_text(r->speed, buf);
-    } else lv_obj_add_flag(r->motion, LV_OBJ_FLAG_HIDDEN);
+    } else lv_obj_set_hidden(r->motion, true);
     snprintf(buf, sizeof buf, "%d dBm", a->rssi);
     detail_text(r->right_top, buf);
     lv_obj_set_style_text_color(r->right_top,
@@ -759,7 +759,8 @@ static void empty_show(lv_obj_t *parent, bool show)
         lv_obj_set_style_radius(badge, 24, LV_PART_MAIN);
         lv_obj_set_style_bg_color(badge, lv_color_hex(0x18232d), LV_PART_MAIN);
         lv_obj_set_style_border_width(badge, 0, LV_PART_MAIN);
-        lv_obj_remove_flag(badge, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_scrollable(badge, false);
+        lv_obj_set_clickable(badge, false);
         lv_obj_t *icon = lv_label_create(badge);
         lv_label_set_text(icon, AETHER_SYM_AIRPLANE);
         lv_obj_set_style_text_font(icon, &aether_icons_40, LV_PART_MAIN);
@@ -903,14 +904,15 @@ static void build_face(lv_obj_t *root)
         lv_obj_set_flex_flow(stat, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(stat, LV_FLEX_ALIGN_START,
                              LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_remove_flag(stat, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_scrollable(stat, false);
+        lv_obj_set_clickable(stat, false);
         lv_obj_t *label = lv_label_create(stat);
         lv_label_set_text(label, T(i ? T_POSITION_COUNT : T_AIRCRAFT_COUNT));
         lv_obj_set_style_text_font(label, &aether_font_20, LV_PART_MAIN);
         lv_obj_set_style_text_color(label, lv_color_hex(0x94a5b8), LV_PART_MAIN);
         lv_obj_set_width(label, 0);
         lv_obj_set_flex_grow(label, 1);
-        lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_t *value = lv_label_create(stat);
         lv_obj_set_width(value, LV_SIZE_CONTENT);
         lv_obj_set_style_text_font(value, &aether_font_32, LV_PART_MAIN);

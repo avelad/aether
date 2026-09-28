@@ -12,7 +12,7 @@ Horizontal no replica una columna vertical: aprovecha el ancho y evita panel lat
 
 ## Nombres completos y capacidad
 
-Conservar nombres completos, sin `LV_LABEL_LONG_DOT`. Usar `LV_LABEL_LONG_WRAP` con altura suficiente. Reservar habitualmente dos líneas, pero no fijar una altura que recorte una traducción más larga. Medir todos los nombres con la fuente LVGL real: para nombres sin espacios, priorizar anchura suficiente antes de cortar entre letras. No reducir la fuente para forzar columnas.
+Conservar nombres completos, sin `LV_LABEL_LONG_MODE_DOTS`. Usar `LV_LABEL_LONG_MODE_WRAP` con altura suficiente. Reservar habitualmente dos líneas, pero no fijar una altura que recorte una traducción más larga. Medir todos los nombres con la fuente LVGL real: para nombres sin espacios, priorizar anchura suficiente antes de cortar entre letras. No reducir la fuente para forzar columnas.
 
 Iconos reales de 108 px en vertical y 104 px en horizontal; símbolos existentes de 40 px escalados a 1,125×. Celdas repartidas sobre el ancho disponible. Márgenes de página de 24/16 px, separaciones de columna de 16/12 px y de fila de 8 px. La altura se mide por fila. Esto conserva las tres filas horizontales sin reservar una segunda línea de texto a todas las filas porque un único nombre la necesite.
 

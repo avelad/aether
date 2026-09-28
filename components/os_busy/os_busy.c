@@ -42,7 +42,7 @@ void os_busy_begin(const char *title, const char *warning)
     lv_obj_set_size(s_root, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(s_root, lv_color_hex(0x0b0e12), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_root, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_add_flag(s_root, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(s_root, true);
     lv_obj_add_event_cb(s_root, eat_cb, LV_EVENT_ALL, NULL);
     /* THE FONT, ON THE ROOT EVERYTHING DESCENDS FROM. Nothing on the top layer
      * inherits the theme's, and forgetting it is how "PIN (6 dígitos)" once
@@ -61,7 +61,7 @@ void os_busy_begin(const char *title, const char *warning)
 
     s_title = lv_label_create(s_root);
     lv_label_set_text(s_title, title ? title : "");
-    lv_label_set_long_mode(s_title, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(s_title, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_title, LV_PCT(100));
     lv_obj_set_style_text_align(s_title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_font(s_title, &aether_font_32, LV_PART_MAIN);
@@ -70,7 +70,7 @@ void os_busy_begin(const char *title, const char *warning)
 
     s_detail = lv_label_create(s_root);
     lv_label_set_text(s_detail, "");
-    lv_label_set_long_mode(s_detail, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(s_detail, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(s_detail, LV_PCT(100));
     lv_obj_set_style_text_align(s_detail, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_detail, lv_color_hex(0x6b7480), LV_PART_MAIN);
@@ -93,7 +93,7 @@ void os_busy_begin(const char *title, const char *warning)
 
     s_warn = lv_label_create(s_root);
     lv_label_set_text(s_warn, warning ? warning : "");
-    lv_label_set_long_mode(s_warn, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(s_warn, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_warn, LV_PCT(100));
     lv_obj_set_style_text_align(s_warn, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_warn, lv_color_hex(0xe3902b), LV_PART_MAIN);
@@ -102,7 +102,7 @@ void os_busy_begin(const char *title, const char *warning)
     lv_obj_set_style_radius(s_warn, 16, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_warn, 24, LV_PART_MAIN);
     lv_obj_set_style_margin_top(s_warn, 64, LV_PART_MAIN);
-    if (!warning) lv_obj_add_flag(s_warn, LV_OBJ_FLAG_HIDDEN);
+    if (!warning) lv_obj_set_hidden(s_warn, true);
 }
 
 void os_busy_progress(int pct, const char *detail)

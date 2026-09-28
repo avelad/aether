@@ -399,6 +399,14 @@ presence and SD status; a file reads/writes on the SD. (AIR build is gated on th
 > (`os_power`: configurable auto-off, per-app wake lock, brightness); **per-app i18n** (`os_i18n`
 > owns the language only; cold-restart to switch); **Settings** app (iOS grouped list).
 >
+> **LVGL 9.6 (2026-09-28)** 🟡 **built and simulated, not yet run on the board.** 9.6.0 is the
+> floor (`main/idf_component.yml`), and nothing `LV_DEPRECATED` is used any more: the per-flag
+> setters (`lv_obj_set_hidden()` …) replace `lv_obj_add/remove/has_flag()`, `lv_draw_rotate()`
+> replaces `lv_draw_sw_rotate()`, and private headers come in through `lvgl_private.h`. All three
+> P4 images build with no LVGL warning; the simulator was compared against 9.5 screen by screen —
+> the differences are glyph and diagonal-line anti-aliasing, and right-aligned or centred text that
+> no longer counts a trailing space. `LV_USE_PPA` stays off (see `sdkconfig.defaults`).
+>
 > **From the UI review of `lilygobox-espidf` — implemented (✓) / remaining:**
 > - ✓ **Boot flow:** splash (`os_setup`) → **first-boot** (once): **① language** (applied
 >   immediately, no restart) → **② device name** → **③ enable lock screen?** → **Home**; later boots

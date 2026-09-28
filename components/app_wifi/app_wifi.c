@@ -122,7 +122,7 @@ static lv_obj_t *plain(lv_obj_t *parent)
     lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(o, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(o, false);
     return o;
 }
 
@@ -271,7 +271,7 @@ static void view_list(lv_obj_t *parent)
         lv_label_set_text(ssid, w->hidden ? T(T_HIDDEN) : w->ssid);
         lv_obj_set_style_text_color(ssid,
             lv_color_hex(w->hidden ? 0x8a949e : 0xffffff), LV_PART_MAIN);
-        lv_label_set_long_mode(ssid, LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(ssid, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_width(ssid, LV_PCT(100));
         /* A colour swatch matching the graphs, so a row can be found in them. */
         lv_obj_set_style_border_side(ssid, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);
@@ -297,7 +297,7 @@ static void view_list(lv_obj_t *parent)
          * "AVM Audiovisuelles Marketing und Computersysteme GmbH" is a real
          * company name, and the row is 401 px. Caught by --smoke on the same
          * change that caused it. */
-        lv_label_set_long_mode(meta, LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(meta, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_width(meta, LV_PCT(100));
 
         /* An open network is the one thing a user must see at a glance. OWE is
@@ -684,7 +684,7 @@ static void view_rating(lv_obj_t *parent)
     lv_obj_set_style_border_width(best, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(best, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_all(best, 12, LV_PART_MAIN);
-    lv_obj_remove_flag(best, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(best, false);
     small_label(best, buf, 0x3fb950);
 
     /* Header row. */
@@ -746,7 +746,7 @@ static void view_rating(lv_obj_t *parent)
         lv_obj_set_style_border_width(track, 0, LV_PART_MAIN);
         lv_obj_set_style_radius(track, 4, LV_PART_MAIN);
         lv_obj_set_style_pad_all(track, 0, LV_PART_MAIN);
-        lv_obj_remove_flag(track, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(track, false);
 
         lv_obj_t *fill = lv_obj_create(track);
         lv_obj_set_size(fill, LV_PCT(pct), LV_PCT(100));
@@ -754,7 +754,7 @@ static void view_rating(lv_obj_t *parent)
         lv_obj_set_style_bg_color(fill, lv_color_hex(col), LV_PART_MAIN);
         lv_obj_set_style_border_width(fill, 0, LV_PART_MAIN);
         lv_obj_set_style_radius(fill, 4, LV_PART_MAIN);
-        lv_obj_remove_flag(fill, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(fill, false);
 
         /* How many APs actually sit on this channel, which is the number a
          * plain counter would have shown — and which is deliberately NOT what
@@ -893,7 +893,7 @@ static void build_face(lv_obj_t *root)
         lv_obj_t *l = lv_label_create(b);
         lv_label_set_text(l, T(TAB_STR[i]));
         lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);   /* §7 */
-        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_width(l, LV_PCT(100));
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_center(l);

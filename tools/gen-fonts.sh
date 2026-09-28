@@ -344,7 +344,7 @@ gen_font "$ROBOTO" 48 "$DISPLAY_RANGE" aether_display_48
 python3 "$ROOT/tools/unconst_font.py" "$ROOT/components/assets/aether_display_48.c"
 
 # The version ladders lv_font_conv emits are resolved here rather than left in
-# the tree: this project requires LVGL 9.5, so the 6/7/8 branches are dead code
+# the tree: this project requires LVGL 9.6, so the 6/7/8 branches are dead code
 # that still has to be read, and one of them declares a glyph cache LVGL 9 does
 # not have. The pruner refuses anything it does not recognise.
 echo "Resolving LVGL version conditionals…"

@@ -611,7 +611,7 @@ static lv_obj_t *make_row(lv_obj_t *parent)
     lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(r, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(r, 6, LV_PART_MAIN);
-    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(r, false);
     return r;
 }
 
@@ -640,7 +640,7 @@ static lv_obj_t *make_grid(lv_obj_t *parent)
     lv_obj_set_style_border_width(g, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(g, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(g, 6, LV_PART_MAIN);
-    lv_obj_remove_flag(g, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(g, false);
     return g;
 }
 
@@ -958,7 +958,7 @@ static void cv_build_picker(int which)
     lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(hdr, 10, LV_PART_MAIN);
-    lv_obj_remove_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(hdr, false);
     lv_obj_t *back = lv_button_create(hdr);
     lv_obj_set_style_bg_color(back, lv_color_hex(0x21262d), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(back, 0, LV_PART_MAIN);
@@ -1088,7 +1088,7 @@ static lv_obj_t *cv_row(lv_obj_t *parent, lv_obj_t **out_val, lv_obj_t **out_uni
     lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
 
     lv_obj_t *val = lv_label_create(row);
     lv_obj_set_flex_grow(val, 1);
@@ -1134,7 +1134,7 @@ static void build_converter(void)
     lv_obj_set_flex_align(mid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(mid, 10, LV_PART_MAIN);
-    lv_obj_remove_flag(mid, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(mid, false);
     lv_obj_t *swap = lv_button_create(mid);
     lv_obj_set_size(swap, 40, 34);
     lv_obj_set_style_bg_opa(swap, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -1161,7 +1161,7 @@ static void build_converter(void)
     lv_obj_set_style_pad_all(s_keys, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(s_keys, 6, LV_PART_MAIN);
     lv_obj_set_style_pad_column(s_keys, 6, LV_PART_MAIN);
-    lv_obj_remove_flag(s_keys, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_keys, false);
     rebuild_keys();
 
     cv_recompute();
@@ -1252,7 +1252,7 @@ static void build(void)
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(bar, false);
 
     /* History only makes sense in the calculator modes. */
     if (s_mode != MODE_CONV) round_button(bar, AETHER_SYM_HISTORY, open_history);
@@ -1260,7 +1260,8 @@ static void build(void)
         lv_obj_t *spacer = lv_obj_create(bar);
         lv_obj_remove_style_all(spacer);
         lv_obj_set_size(spacer, 40, 40);
-        lv_obj_remove_flag(spacer, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_clickable(spacer, false);
+        lv_obj_set_scrollable(spacer, false);
     }
 
     lv_obj_t *mode = lv_button_create(bar);
@@ -1309,7 +1310,7 @@ static void build(void)
     lv_obj_set_style_pad_all(s_keys, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(s_keys, 6, LV_PART_MAIN);
     lv_obj_set_style_pad_column(s_keys, 6, LV_PART_MAIN);
-    lv_obj_remove_flag(s_keys, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_keys, false);
 
     rebuild_keys();
     refresh_display();
@@ -1330,7 +1331,7 @@ static void on_create(lv_obj_t *root)
 
     lv_obj_set_style_bg_color(root, lv_color_hex(0x000000), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(root, false);
     lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
 
     build();

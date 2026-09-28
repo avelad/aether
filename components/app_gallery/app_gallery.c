@@ -13,7 +13,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
-#include "misc/cache/instance/lv_image_cache.h"
+#include "lvgl_private.h"   /* lv_image_cache_drop(): private API since LVGL 9.6 */
 #include "esp_timer.h"
 #include "esp_log.h"
 
@@ -386,8 +386,8 @@ static void code_poll_cb(lv_timer_t *t);
 static void refresh_code_btn(void)
 {
     if (!s_code_btn) return;
-    if (s_ncodes <= 0) { lv_obj_add_flag(s_code_btn, LV_OBJ_FLAG_HIDDEN); return; }
-    lv_obj_remove_flag(s_code_btn, LV_OBJ_FLAG_HIDDEN);
+    if (s_ncodes <= 0) { lv_obj_set_hidden(s_code_btn, true); return; }
+    lv_obj_set_hidden(s_code_btn, false);
     const char *kind = os_codeinfo_kind(s_codes[0].text);
     lv_label_set_text_fmt(lv_obj_get_child(s_code_btn, 0), "%s%s%s",
                           T(G_CODE_FOUND), kind ? "  ·  " : "", kind ? kind : "");
@@ -473,12 +473,12 @@ static void show_index(int idx)
             if (z > 256) z = 256;                 /* never upscale past 1:1 */
             lv_image_set_scale(s_img, z ? z : 1);
         }
-        lv_obj_remove_flag(s_img, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_fail, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_img, false);
+        lv_obj_set_hidden(s_fail, true);
         scan_for_codes();
     } else {
-        lv_obj_add_flag(s_img, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(s_fail, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_img, true);
+        lv_obj_set_hidden(s_fail, false);
         s_ncodes = 0;
     }
     refresh_code_btn();
@@ -548,7 +548,7 @@ static void viewer(lv_obj_t *root)
     lv_obj_set_style_radius(stage, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(stage, 0, LV_PART_MAIN);
     lv_obj_set_style_clip_corner(stage, true, LV_PART_MAIN);
-    lv_obj_remove_flag(stage, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(stage, false);
 
     s_img = lv_image_create(stage);
     lv_obj_center(s_img);
@@ -557,7 +557,7 @@ static void viewer(lv_obj_t *root)
     lv_label_set_text(s_fail, T(G_LOADFAIL));
     lv_obj_set_style_text_color(s_fail, lv_color_hex(0x7d8590), LV_PART_MAIN);
     lv_obj_center(s_fail);
-    lv_obj_add_flag(s_fail, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_fail, true);
 
     /* A banner over the bottom of the picture, only while there is a code in
      * it. Never automatic: it says what was found and waits to be pressed. */
@@ -567,13 +567,13 @@ static void viewer(lv_obj_t *root)
     lv_obj_set_style_radius(s_code_btn, 10, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(s_code_btn, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(s_code_btn, code_btn_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_add_flag(s_code_btn, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_code_btn, true);
     lv_obj_t *cbl = lv_label_create(s_code_btn);
     lv_label_set_text(cbl, T(G_CODE_FOUND));
     lv_obj_center(cbl);
 
     s_caption = lv_label_create(root);
-    lv_label_set_long_mode(s_caption, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(s_caption, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(s_caption, LV_PCT(100));
     lv_obj_set_style_text_align(s_caption, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_caption, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
@@ -588,7 +588,7 @@ static void viewer(lv_obj_t *root)
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(bar, false);
     bar_btn(bar, LV_SYMBOL_LEFT, 0x21262d, prev_cb);
     bar_btn(bar, LV_SYMBOL_TRASH, 0x8e2a2a, del_cb);
     bar_btn(bar, LV_SYMBOL_RIGHT, 0x21262d, next_cb);
@@ -671,7 +671,7 @@ static void build_row(lv_obj_t *parent, int i, void *user)
          * its text happened to be, so the same list looked different depending
          * on which app was showing it. */
         lv_obj_set_height(row, OS_ROW_MIN);
-        lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_clickable(row, true);
         lv_obj_add_event_cb(row, row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     } else {
         row = os_swipe_row_create(parent, swipe_delete_cb, row_cb,
@@ -687,7 +687,7 @@ static void build_row(lv_obj_t *parent, int i, void *user)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
     lv_obj_set_style_text_font(row, &aether_font_26, LV_PART_MAIN);   /* §7: body */
 
     lv_obj_t *ic = lv_label_create(row);
@@ -698,7 +698,7 @@ static void build_row(lv_obj_t *parent, int i, void *user)
     char label[OS_DIR_NAME_MAX];
     os_text_label(en->name, label, sizeof label);
     lv_label_set_text(nm, label);
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_flex_grow(nm, 1);
     lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
@@ -806,10 +806,10 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(hdr, false);
 
     s_path_lbl = lv_label_create(hdr);
-    lv_label_set_long_mode(s_path_lbl, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(s_path_lbl, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_flex_grow(s_path_lbl, 1);
     lv_obj_set_style_text_color(s_path_lbl, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
 

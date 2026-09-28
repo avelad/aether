@@ -59,11 +59,11 @@ lv_obj_t *os_modal_open(os_modal_pos_t pos)
     lv_obj_set_size(s_scrim, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(s_scrim, lv_color_black(), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_scrim, MODAL_SCRIM_OPA, LV_PART_MAIN);
-    lv_obj_remove_flag(s_scrim, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_scrim, false);
     /* Clickable for two reasons: it is the dismiss target, and it is what stops
      * the screen behind from being operated through the modal. Without it a
      * "modal" is a picture of one. */
-    lv_obj_add_flag(s_scrim, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(s_scrim, true);
     lv_obj_add_event_cb(s_scrim, scrim_clicked, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *card = lv_obj_create(s_scrim);

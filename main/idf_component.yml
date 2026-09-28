@@ -57,13 +57,14 @@ dependencies:
       - if: "$CONFIG{LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR} == True"
       - if: "$CONFIG{LILYGO_DEVICE_DRIVER_T_DISPLAY_P4} == True && $CONFIG{LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2} == True"
 
-  ## 9.5.0 IS THE FLOOR, not a preference. The generated fonts under
-  ## components/assets carry no version conditionals any more -- they are
-  ## resolved for LVGL 9 by tools/lvgl9-font-prune.py -- so a build against
-  ## anything older would compile a const font descriptor into a struct that
-  ## does not match and lose a glyph cache that older LVGL needs.
+  ## 9.6.0 IS THE FLOOR, not a preference. The code is written against the
+  ## 9.6 API with nothing LV_DEPRECATED left in it (per-flag setters instead of
+  ## lv_obj_add_flag(), lv_rotation_t, ...), which 9.5 does not have. Before
+  ## that, 9.5 was already the floor: the generated fonts under
+  ## components/assets carry no version conditionals -- they are resolved for
+  ## LVGL 9 by tools/lvgl9-font-prune.py.
   lvgl/lvgl:
-    version: "^9.5.0"
+    version: "^9.6.0"
 
   ## LittleFS for the `storage` partition (os_store). Not in-IDF — IDF ships
   ## SPIFFS, which corrupts on a power cut mid-write. This is a battery device

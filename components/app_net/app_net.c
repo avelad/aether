@@ -86,7 +86,7 @@ static lv_obj_t *plain(lv_obj_t *parent)
     lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(o, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(o, false);
     return o;
 }
 
@@ -96,7 +96,7 @@ static lv_obj_t *label(lv_obj_t *parent, const char *str, uint32_t color, bool b
     lv_label_set_text(l, str);
     lv_obj_set_style_text_color(l, lv_color_hex(color), LV_PART_MAIN);
     lv_obj_set_style_text_font(l, big ? &aether_font_26 : &aether_font_20, LV_PART_MAIN);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     if (parent == s_body) lv_obj_set_width(l, LV_PCT(100));
     return l;
 }
@@ -246,7 +246,7 @@ static void host_rows(lv_obj_t *parent)
         lv_obj_set_style_border_color(row, lv_color_hex(0x30363d), LV_PART_MAIN);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-        lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_clickable(row, true);
         lv_obj_add_event_cb(row, target_selected, LV_EVENT_CLICKED, h->ip);
         if ((int)i == s_selected) {
             lv_obj_set_style_bg_color(row, lv_color_hex(0x1c2734), LV_PART_MAIN);
@@ -262,11 +262,11 @@ static void host_rows(lv_obj_t *parent)
                  h->name[0] ? " · " : "", h->is_self ? T(N_SELF) : evidence_str(h->evidence),
                  h->is_gateway ? " · " : "", h->is_gateway ? T(N_GATEWAY) : "", mac);
         lv_obj_t *m = label(row, meta, 0x8a949e, false);
-        lv_label_set_long_mode(m, LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(m, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_width(m, LV_PCT(100));
         if (h->vendor[0]) {
             lv_obj_t *vendor = label(row, h->vendor, 0x8a949e, false);
-            lv_label_set_long_mode(vendor, LV_LABEL_LONG_DOT);
+            lv_label_set_long_mode(vendor, LV_LABEL_LONG_MODE_DOTS);
             lv_obj_set_width(vendor, LV_PCT(100));
         }
     }
@@ -285,7 +285,7 @@ static void lan_view(void)
         /* The host list fills the viewport. Network controls live in the
          * independently scrolling detail pane instead of taking a row above
          * both columns. */
-        lv_obj_remove_flag(s_body, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(s_body, false);
         lv_obj_set_scroll_dir(s_body, LV_DIR_NONE);
         if (s_selected < 0) {
             s_selected = 0;
@@ -299,7 +299,7 @@ static void lan_view(void)
         lv_obj_t *list = plain(split);
         lv_obj_set_width(list, LV_PCT(42));
         lv_obj_set_height(list, LV_PCT(100));
-        lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(list, true);
         lv_obj_set_scroll_dir(list, LV_DIR_VER);
         lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_style_pad_row(list, 8, LV_PART_MAIN);
@@ -311,7 +311,7 @@ static void lan_view(void)
         lv_obj_t *detail = plain(split);
         lv_obj_set_flex_grow(detail, 1);
         lv_obj_set_height(detail, LV_PCT(100));
-        lv_obj_add_flag(detail, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(detail, true);
         lv_obj_set_scroll_dir(detail, LV_DIR_VER);
         lv_obj_set_flex_flow(detail, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_style_pad_row(detail, 8, LV_PART_MAIN);
@@ -323,7 +323,7 @@ static void lan_view(void)
         lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN,
                               LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_t *network = label(bar, str, 0x8a949e, false);
-        lv_label_set_long_mode(network, LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(network, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_flex_grow(network, 1);
         if (s_snap.busy) button(bar, T(N_CANCEL), cancel_clicked, NULL);
         else button(bar, T(N_SCAN), start_clicked, (void *)(intptr_t)NETSCAN_SCAN);
@@ -368,7 +368,7 @@ static void services_view(void)
         snprintf(buf, sizeof buf, "%s · %s:%u", v->type, v->host,
                  (unsigned)v->port);
         lv_obj_t *l = label(row, buf, 0x8a949e, false);
-        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_width(l, LV_PCT(100));
     }
 }
@@ -476,7 +476,7 @@ static void ping_view(void)
         lv_obj_set_style_radius(mark, 2, LV_PART_MAIN);
         lv_obj_set_style_border_width(mark, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_all(mark, 0, LV_PART_MAIN);
-        lv_obj_remove_flag(mark, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(mark, false);
     }
     label(s_body, T(N_PING_HINT), 0x8a949e, false);
 }
@@ -553,7 +553,7 @@ static void body_build(void)
     s_target_field = NULL;
     s_host_list = s_detail_panel = NULL;
     lv_obj_clean(s_body);
-    lv_obj_add_flag(s_body, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_body, true);
     lv_obj_set_scroll_dir(s_body, LV_DIR_VER);
     for (int i = 0; i < V_COUNT; ++i)
         lv_obj_set_style_bg_opa(s_tabs[i], i == s_view ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
@@ -566,7 +566,7 @@ static void body_build(void)
     default: break;
     }
     status_update();
-    if (scroll > 0 && lv_obj_has_flag(s_body, LV_OBJ_FLAG_SCROLLABLE)) {
+    if (scroll > 0 && lv_obj_is_scrollable(s_body)) {
         lv_obj_update_layout(s_body);
         lv_obj_scroll_to_y(s_body, scroll, LV_ANIM_OFF);
     }
@@ -630,7 +630,7 @@ static void build_face(void)
         lv_obj_set_style_pad_all(b, 2, LV_PART_MAIN);
         lv_obj_add_event_cb(b, tab_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_t *l = label(b, T(tab_names[i]), 0xffffff, false);
-        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_width(l, LV_PCT(100));
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_center(l);

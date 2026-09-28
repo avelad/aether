@@ -78,7 +78,7 @@ static void radio_note(lv_obj_t *c, const char *text)
 {
     lv_obj_t *n = lv_label_create(c);
     lv_label_set_text(n, text);
-    lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(n, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(n, LV_PCT(100));
     lv_obj_set_style_text_color(n, lv_color_hex(0x7d8590), LV_PART_MAIN);
     lv_obj_set_style_pad_ver(n, 10, LV_PART_MAIN);
@@ -398,7 +398,7 @@ static void wj_build(lv_obj_t *parent)
         lv_obj_set_style_border_width(box, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_all(box, 0, LV_PART_MAIN);
         lv_obj_set_style_margin_top(box, 24, LV_PART_MAIN);
-        lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scrollable(box, false);
         lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                               LV_FLEX_ALIGN_CENTER);
@@ -408,7 +408,7 @@ static void wj_build(lv_obj_t *parent)
 
         lv_obj_t *l = lv_label_create(parent);
         lv_label_set_text(l, wj_phase_text(j.state));
-        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(l, LV_PCT(100));
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_set_style_margin_top(l, 16, LV_PART_MAIN);
@@ -646,7 +646,8 @@ static void net_info_create(lv_obj_t *root)
     lv_obj_set_style_bg_opa(sp, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(sp, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(sp, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(sp, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(sp, false);
+    lv_obj_set_clickable(sp, false);
     lv_obj_add_event_cb(sp, spark_draw, LV_EVENT_DRAW_MAIN, NULL);
 
     /* --- the network --- */
@@ -686,7 +687,7 @@ static void net_info_create(lv_obj_t *root)
     lv_obj_set_style_border_width(s_pass, 0, LV_PART_MAIN);
     os_input_bind(s_pass);
     /* Open networks take no password, so do not ask for one. */
-    if (scan_auth_is_open((scan_auth_t)n->auth)) lv_obj_add_flag(s_pass, LV_OBJ_FLAG_HIDDEN);
+    if (scan_auth_is_open((scan_auth_t)n->auth)) lv_obj_set_hidden(s_pass, true);
 
     lv_obj_t *sb = lv_button_create(sc);
     lv_obj_set_width(sb, LV_PCT(100));
@@ -781,7 +782,7 @@ static void net_row(lv_obj_t *card, const scan_net_t *n)
      * dBm at its own x depending on how long the name was. */
     lv_obj_t *name = lv_obj_get_child(r, 0);
     lv_obj_set_flex_grow(name, 1);
-    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
 
     /* The padlock's column exists whether or not there is a padlock in it, so
      * an open network does not pull the whole row left. Open gets no icon
@@ -934,8 +935,8 @@ static void w_disc_cb(lv_event_t *e) { (void)e; svc_net_wifi_disconnect(); }
 static void w_show(lv_obj_t *o, bool on)
 {
     if (o == NULL) return;
-    if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
-    else    lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    if (on) lv_obj_set_hidden(o, false);
+    else    lv_obj_set_hidden(o, true);
 }
 
 static void w_set(lv_obj_t *l, const char *t)
@@ -971,7 +972,7 @@ static void w_tick(lv_timer_t *t)
     /* HIDDEN, NOT DESTROYED. Six rows of "—" is a card that looks broken, and
      * building them only when there is a connection would mean rebuilding the
      * card every time somebody walks out of range -- which is the thing this
-     * screen exists not to do. lv_obj_add_flag(HIDDEN) keeps every pointer
+     * screen exists not to do. lv_obj_set_hidden() keeps every pointer
      * valid and every timer pointing at something real. */
     w_show(lv_obj_get_parent(s_w_link),  have && wifi.connected);
     w_show(lv_obj_get_parent(s_w_state), have && wifi.connected);
@@ -1684,7 +1685,7 @@ static void chan_edit_create(lv_obj_t *root)
     lv_obj_set_style_pad_ver(kb, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_column(kb, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(kb, LV_FLEX_FLOW_ROW);
-    lv_obj_remove_flag(kb, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(kb, false);
     s_ce_chips[0] = ce_chip(kb, settings_d(D_MESH_CHAN_PUBLIC),  CHAN_PUBLIC);
     s_ce_chips[1] = ce_chip(kb, settings_d(D_MESH_CHAN_PRIVATE), CHAN_PRIVATE);
     s_ce_chips[2] = ce_chip(kb, settings_d(D_MESH_CHAN_CLEAR),   CHAN_CLEAR);
@@ -1753,7 +1754,7 @@ static void chan_list_create(lv_obj_t *root)
             lv_label_set_text(v, chan_kind_text(k));
         }
         lv_obj_set_style_text_color(v, lv_color_hex(chan_kind_colour(k)), LV_PART_MAIN);
-        lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_clickable(r, true);
         if (k != CHAN_EMPTY) {
             lv_obj_add_event_cb(r, chan_open_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         } else {
@@ -1853,7 +1854,7 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_obj_set_style_pad_ver(ab, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_column(ab, OS_CHIP_GAP, LV_PART_MAIN);
     lv_obj_set_flex_flow(ab, LV_FLEX_FLOW_ROW);
-    lv_obj_remove_flag(ab, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(ab, false);
     s_ant_int = ant_chip(ab, settings_d(D_MESH_ANT_INT), BOARD_ANT_INTERNAL);
     s_ant_ext = ant_chip(ab, settings_d(D_MESH_ANT_EXT), BOARD_ANT_EXTERNAL);
     lv_obj_add_event_cb(s_ant_int, ant_gone, LV_EVENT_DELETE, NULL);
@@ -1915,7 +1916,7 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_obj_add_event_cb(s_mesh_short, mesh_name_cb, LV_EVENT_READY, NULL);
 
     s_mesh_name_note = lv_label_create(c);
-    lv_label_set_long_mode(s_mesh_name_note, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(s_mesh_name_note, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_mesh_name_note, LV_PCT(100));
     lv_label_set_text(s_mesh_name_note, settings_d(D_MESH_NAME_NOTE));
     lv_obj_set_style_text_color(s_mesh_name_note, lv_color_hex(0x7d8590), LV_PART_MAIN);
@@ -1947,7 +1948,7 @@ void settings_mesh_detail(lv_obj_t *root)
     s_mesh_params = lv_label_create(c);
     lv_obj_set_style_text_color(s_mesh_params, lv_color_hex(0x6e7681), 0);
     lv_obj_set_width(s_mesh_params, LV_PCT(100));
-    lv_label_set_long_mode(s_mesh_params, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(s_mesh_params, LV_LABEL_LONG_MODE_WRAP);
     mesh_params_refresh();
 
     lv_obj_t *hr = settings_row(c, settings_d(D_MESH_HOPS));
@@ -1970,8 +1971,8 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_obj_set_style_pad_hor(track, 16, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(track, 10, LV_PART_MAIN);
     lv_obj_set_flex_flow(track, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(track, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(track, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(track, false);
+    lv_obj_set_clickable(track, false);
     lv_obj_t *ts = lv_slider_create(track);
     lv_obj_set_width(ts, LV_PCT(100));
     /* The floor is where a LoRa link stops being useful; the ceiling is the
@@ -1980,8 +1981,8 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_slider_set_value(ts, s_mesh_cfg.tx_power_dbm, LV_ANIM_OFF);
     /* Dragging TX power is a horizontal gesture; keep it on the slider so the
      * screen's swipe-back handler does not close Meshtastic settings. */
-    lv_obj_remove_flag(ts, LV_OBJ_FLAG_GESTURE_BUBBLE);
-    lv_obj_remove_flag(track, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_gesture_bubble(ts, false);
+    lv_obj_set_gesture_bubble(track, false);
     lv_obj_add_event_cb(ts, mesh_tx_cb, LV_EVENT_VALUE_CHANGED, tv);
     radio_note(c, settings_d(D_MESH_TX_NOTE));
 
@@ -2055,7 +2056,7 @@ void settings_mesh_detail(lv_obj_t *root)
     settings_group_head(root, settings_d(D_MESH_CHANS));
     c = settings_card(root);
     lv_obj_t *cr2 = settings_row(c, settings_d(D_MESH_CHANS));
-    lv_obj_add_flag(cr2, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(cr2, true);
     lv_obj_add_event_cb(cr2, chan_list_open, LV_EVENT_CLICKED, NULL);
     lv_obj_t *cch = lv_label_create(cr2);
     {

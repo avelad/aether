@@ -171,7 +171,7 @@ static void chevron(lv_obj_t *row)
      * became a third line, left-aligned under the status text, and lv_obj_align
      * did nothing because a flex parent positions its children itself.
      * IGNORE_LAYOUT is what takes it out of that and lets the align stand. */
-    lv_obj_add_flag(ch, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_set_ignore_layout(ch, true);
     lv_obj_align(ch, LV_ALIGN_RIGHT_MID, 0, 0);
 }
 
@@ -186,7 +186,7 @@ static lv_obj_t *link_row(lv_obj_t *card, const char *name, lv_event_cb_t cb)
     lv_obj_set_style_text_color(st, lv_color_hex(0x7d8590), LV_PART_MAIN);
     lv_label_set_text(st, "…");
 
-    lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(r, true);
     lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, NULL);
     chevron(r);
     return st;
@@ -203,7 +203,7 @@ void settings_net_detail(lv_obj_t *root)
 
     lv_obj_t *c2 = settings_card(root);
     lv_obj_t *r = settings_row(c2, settings_d(D_COPROC));
-    lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(r, true);
     lv_obj_add_event_cb(r, open_coproc, LV_EVENT_CLICKED, NULL);
     chevron(r);
 
@@ -211,7 +211,7 @@ void settings_net_detail(lv_obj_t *root)
      * not having one, so they live with the transports rather than three
      * sections away from the thing that fetches them. */
     lv_obj_t *r2 = settings_row(c2, settings_d(D_VDB));
-    lv_obj_add_flag(r2, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(r2, true);
     lv_obj_add_event_cb(r2, open_vendors, LV_EVENT_CLICKED, NULL);
     chevron(r2);
 
@@ -247,12 +247,12 @@ static void eth_tick(lv_timer_t *t)
      * and the card comes straight back when a cable does. */
     const bool has_addr = on && st.connected;
     if (s_e_addr_head) {
-        if (has_addr) lv_obj_remove_flag(s_e_addr_head, LV_OBJ_FLAG_HIDDEN);
-        else          lv_obj_add_flag(s_e_addr_head, LV_OBJ_FLAG_HIDDEN);
+        if (has_addr) lv_obj_set_hidden(s_e_addr_head, false);
+        else          lv_obj_set_hidden(s_e_addr_head, true);
     }
     if (s_e_addr_card) {
-        if (has_addr) lv_obj_remove_flag(s_e_addr_card, LV_OBJ_FLAG_HIDDEN);
-        else          lv_obj_add_flag(s_e_addr_card, LV_OBJ_FLAG_HIDDEN);
+        if (has_addr) lv_obj_set_hidden(s_e_addr_card, false);
+        else          lv_obj_set_hidden(s_e_addr_card, true);
     }
 
     if (!on) {

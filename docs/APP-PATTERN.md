@@ -450,7 +450,7 @@ So **any full-surface drag interaction must stop that bubbling**, or dragging
 will close the app:
 
 ```c
-lv_obj_remove_flag(s_stage, LV_OBJ_FLAG_GESTURE_BUBBLE);
+lv_obj_set_gesture_bubble(s_stage, false);
 ```
 
 Maps panned west and closed itself; panned south and opened the control centre.
@@ -510,7 +510,7 @@ no clipping indicator, just content nobody could get to. If a screen can be
 taller than its root:
 
 ```c
-lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+lv_obj_set_scrollable(root, true);
 lv_obj_set_scroll_dir(root, LV_DIR_VER);
 ```
 

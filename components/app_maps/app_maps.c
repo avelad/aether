@@ -30,7 +30,7 @@
 
 #include "aether_icons.h"
 #include "board.h"
-#include "draw/lv_image_decoder_private.h"   /* dsc.decoded — the pixels we want */
+#include "lvgl_private.h"   /* lv_image_decoder_dsc_t.decoded -- the pixels we want */
 #include "maptile.h"
 #include "esp_attr.h"       /* EXT_RAM_BSS_ATTR: keep big caches out of internal RAM */
 #include "esp_heap_caps.h"
@@ -607,7 +607,7 @@ static void card_close_cb(lv_event_t *e)
  * dismiss it. */
 static bool card_covers(const lv_point_t *p)
 {
-    if (!s_card || lv_obj_has_flag(s_card, LV_OBJ_FLAG_HIDDEN)) return false;
+    if (!s_card || lv_obj_is_hidden(s_card)) return false;
     lv_area_t a;
     lv_obj_get_coords(s_card, &a);
     return p->x >= a.x1 && p->x <= a.x2 && p->y >= a.y1 && p->y <= a.y2;
@@ -615,7 +615,7 @@ static bool card_covers(const lv_point_t *p)
 
 static void card_hide(void)
 {
-    lv_obj_add_flag(s_card, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_card, true);
 }
 
 /* The card, about a mesh node. Deliberately the SAME card as the aircraft's:
@@ -627,7 +627,7 @@ static void card_update_node(void)
     /* Pruned, or it stopped reporting a position: hide rather than describe a
      * node the map is no longer drawing. */
     if (nd == NULL || !nd->has_pos) { card_hide(); return; }
-    lv_obj_remove_flag(s_card, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_card, false);
     /* IN FRONT OF THE DOTS IT DESCRIBES.
      *
      * The card is created before the mesh layer, so the node dots drew over
@@ -684,8 +684,8 @@ static void card_update_node(void)
 static void card_update(void)
 {
     if (!s_card) return;
-    if ((s_layers && !lv_obj_has_flag(s_layers, LV_OBJ_FLAG_HIDDEN)) ||
-        (s_gps_scrim && !lv_obj_has_flag(s_gps_scrim, LV_OBJ_FLAG_HIDDEN)) || s_choice) {
+    if ((s_layers && !lv_obj_is_hidden(s_layers)) ||
+        (s_gps_scrim && !lv_obj_is_hidden(s_gps_scrim)) || s_choice) {
         card_hide(); return;
     }
     if (s_focus_node != 0) { card_update_node(); return; }
@@ -698,7 +698,7 @@ static void card_update(void)
     }
     /* No focus, or it has gone: hide rather than show a stale aircraft. */
     if (!a) { card_hide(); return; }
-    lv_obj_remove_flag(s_card, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_card, false);
     /* IN FRONT OF THE DOTS IT DESCRIBES.
      *
      * The card is created before the mesh layer, so the node dots drew over
@@ -1023,7 +1023,7 @@ static void reveal_selection(void)
 {
     if (!s_reveal_pending) return;
     s_reveal_pending = false;
-    if (!s_card || lv_obj_has_flag(s_card, LV_OBJ_FLAG_HIDDEN)) return;
+    if (!s_card || lv_obj_is_hidden(s_card)) return;
     double lat = 0, lon = 0;
     if (s_focus_node) {
         const mesh_node_t *node = mesh_nodedb_find(s_focus_node);
@@ -1167,11 +1167,11 @@ static void draw(void)
             /* 256 in LVGL's fixed-point scale means 1:1. */
             lv_image_set_scale(img, (uint32_t)(256 * px_per_tile / TILE_PX));
             lv_obj_set_pos(img, px, py);
-            lv_obj_remove_flag(img, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(img, false);
             slot++;
         }
     }
-    for (int i = slot; i < POOL_MAX; i++) lv_obj_add_flag(s_pool[i], LV_OBJ_FLAG_HIDDEN);
+    for (int i = slot; i < POOL_MAX; i++) lv_obj_set_hidden(s_pool[i], true);
 
     /* Own position marker, when the fix is on screen. */
     gnss_state_t st;
@@ -1182,9 +1182,9 @@ static void draw(void)
         int px = (int)lround((mx - cx) * px_per_tile) + vw / 2;
         int py = (int)lround((my - cy) * px_per_tile) + vh / 2;
         lv_obj_set_pos(s_marker, px - 8, py - 8);
-        lv_obj_remove_flag(s_marker, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_marker, false);
     } else {
-        lv_obj_add_flag(s_marker, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_marker, true);
     }
 
     /* The overlay projects with the same numbers the tiles just used, so it
@@ -1202,8 +1202,8 @@ static void draw(void)
     /* Hidden rather than emptied: the plate above would otherwise sit on the
      * map as a small dark smudge with nothing in it. */
     const char *ht = lv_label_get_text(s_hint);
-    if (ht != NULL && ht[0] != '\0') lv_obj_remove_flag(s_hint, LV_OBJ_FLAG_HIDDEN);
-    else                             lv_obj_add_flag(s_hint, LV_OBJ_FLAG_HIDDEN);
+    if (ht != NULL && ht[0] != '\0') lv_obj_set_hidden(s_hint, false);
+    else                             lv_obj_set_hidden(s_hint, true);
 
     lv_label_set_text_fmt(s_zlabel, "z%d", s_zoom);
     reveal_selection();
@@ -1244,7 +1244,7 @@ static void choice_add(int index, uint32_t node, const char *key)
     char name[MESH_LONG_NAME_MAX + 8], text[96];
     if (node) snprintf(text, sizeof text, "%s · !%08x", mesh_nodedb_name(mesh_nodedb_find(node), name, sizeof name), (unsigned)node);
     else snprintf(text, sizeof text, "%s", key);
-    lv_obj_set_width(label, LV_PCT(100)); lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(label, LV_PCT(100)); lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
     lv_label_set_text(label, text); lv_obj_center(label);
 }
 
@@ -1376,9 +1376,9 @@ static void gps_sheet_show(bool on)
 {
     if (!s_gps_scrim) return;
     if (on) {
-        lv_obj_remove_flag(s_gps_scrim, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_gps_scrim, false);
         lv_obj_move_foreground(s_gps_scrim);
-    } else lv_obj_add_flag(s_gps_scrim, LV_OBJ_FLAG_HIDDEN);
+    } else lv_obj_set_hidden(s_gps_scrim, true);
 }
 
 static void gps_on_cb(lv_event_t *e)
@@ -1404,9 +1404,9 @@ static void build_gps_sheet(void)
     lv_obj_set_size(s_gps_scrim, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(s_gps_scrim, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(s_gps_scrim, LV_OPA_60, 0);
-    lv_obj_add_flag(s_gps_scrim, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(s_gps_scrim, LV_OBJ_FLAG_GESTURE_BUBBLE);
-    lv_obj_add_flag(s_gps_scrim, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_clickable(s_gps_scrim, true);
+    lv_obj_set_gesture_bubble(s_gps_scrim, false);
+    lv_obj_set_hidden(s_gps_scrim, true);
     s_gpssheet = lv_obj_create(s_gps_scrim);
     lv_obj_set_width(s_gpssheet, LV_PCT(94));
     lv_obj_set_style_max_width(s_gpssheet, 560, 0);
@@ -1420,17 +1420,17 @@ static void build_gps_sheet(void)
     lv_obj_set_style_pad_all(s_gpssheet, 14, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_gpssheet, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(s_gpssheet, 8, LV_PART_MAIN);
-    lv_obj_add_flag(s_gpssheet, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_gpssheet, true);
 
     lv_obj_t *h = lv_label_create(s_gpssheet);
     lv_label_set_text(h, T(M_GPS_OFF_TITLE));
-    lv_label_set_long_mode(h, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(h, LV_PCT(100));
     lv_obj_set_style_text_color(h, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
     lv_obj_t *b = lv_label_create(s_gpssheet);
     lv_label_set_text(b, T(M_GPS_OFF_BODY));
-    lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(b, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(b, LV_PCT(100));
     lv_obj_set_style_text_color(b, lv_color_hex(0x8b949e), LV_PART_MAIN);
 
@@ -1467,7 +1467,7 @@ static void locate_cb(lv_event_t *e)
     svc_gnss_state(&st);
     if (!st.valid) {
         lv_label_set_text(s_gpschip, T(M_NOFIX));
-        lv_obj_remove_flag(s_gpschip, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_gpschip, false);
         os_haptic_tick();
         return;
     }
@@ -1524,20 +1524,20 @@ static void tick(lv_timer_t *t)
      * can recenter. The target stays in one place in every state. */
     const bool gps_on = svc_gnss_enabled();
     if (s_gpschip != NULL) {
-        if (gps_on && st.valid) lv_obj_add_flag(s_gpschip, LV_OBJ_FLAG_HIDDEN);
+        if (gps_on && st.valid) lv_obj_set_hidden(s_gpschip, true);
         else {
             lv_label_set_text(s_gpschip, gps_on ? T(M_NOFIX) : T(M_NOGPS));
-            lv_obj_remove_flag(s_gpschip, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(s_gpschip, false);
         }
     }
     if (gps_on && s_gpssheet != NULL) gps_sheet_show(false);
     if (s_locate != NULL) {
         if (!gps_on) {
-            lv_obj_remove_flag(s_locate, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(s_locate, false);
             lv_obj_set_style_text_opa(s_locate, LV_OPA_40, LV_PART_MAIN);
         } else {
             lv_obj_set_style_text_opa(s_locate, LV_OPA_COVER, LV_PART_MAIN);
-            lv_obj_remove_flag(s_locate, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(s_locate, false);
             lv_obj_set_style_text_opa(s_locate, st.valid ? LV_OPA_COVER : LV_OPA_40, 0);
         }
     }
@@ -1617,10 +1617,10 @@ static void layers_cb(lv_event_t *e)
 {
     (void)e;
     if (s_layers == NULL) return;
-    if (lv_obj_has_flag(s_layers, LV_OBJ_FLAG_HIDDEN))
-        lv_obj_remove_flag(s_layers, LV_OBJ_FLAG_HIDDEN);
+    if (lv_obj_is_hidden(s_layers))
+        lv_obj_set_hidden(s_layers, false);
     else
-        lv_obj_add_flag(s_layers, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_layers, true);
     lv_obj_move_foreground(s_layers);
     card_update();
 }
@@ -1630,7 +1630,7 @@ static void layer_row(lv_obj_t *parent, const char *label, uint32_t dot,
 {
     lv_obj_t *row = lv_obj_create(parent);
     lv_obj_set_size(row, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(row, true);
     lv_obj_add_event_cb(row, layer_toggle_cb, LV_EVENT_CLICKED, flag);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
@@ -1638,22 +1638,24 @@ static void layer_row(lv_obj_t *parent, const char *label, uint32_t dot,
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(row, false);
 
     lv_obj_t *d = lv_obj_create(row);
     lv_obj_set_size(d, 12, 12);
     lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(d, lv_color_hex(dot), LV_PART_MAIN);
     lv_obj_set_style_border_width(d, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(d, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(d, false);
+    lv_obj_set_clickable(d, false);
 
     lv_obj_t *text = lv_obj_create(row);
     lv_obj_remove_style_all(text);
-    lv_obj_remove_flag(text, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_clickable(text, false);
+    lv_obj_set_scrollable(text, false);
     lv_obj_set_size(text, 0, LV_SIZE_CONTENT); lv_obj_set_flex_grow(text, 1);
     lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN);
     lv_obj_t *l = lv_label_create(text);
-    lv_obj_set_width(l, LV_PCT(100)); lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(l, LV_PCT(100)); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_label_set_text(l, label);
     lv_obj_set_flex_grow(l, 1);
     lv_obj_set_style_pad_left(l, 8, LV_PART_MAIN);
@@ -1666,7 +1668,7 @@ static void layer_row(lv_obj_t *parent, const char *label, uint32_t dot,
 
     lv_obj_t *sw = lv_switch_create(row);
     if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
-    lv_obj_remove_flag(sw, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(sw, false);
     lv_obj_set_size(sw, 64, 36);
 }
 
@@ -1687,8 +1689,8 @@ static void build_layers_sheet(void)
     lv_obj_set_style_pad_all(s_layers, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_row(s_layers, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_layers, LV_FLEX_FLOW_COLUMN);
-    lv_obj_add_flag(s_layers, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_layers, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_scrollable(s_layers, true);
+    lv_obj_set_hidden(s_layers, true);
 
     lv_obj_t *close = lv_button_create(s_layers);
     lv_obj_set_size(close, LV_PCT(100), OS_ROW_MIN);
@@ -1699,7 +1701,7 @@ static void build_layers_sheet(void)
     layer_row(s_layers, T(M_LYR_MESH), 0x2f9e44, s_show_mesh, &s_show_mesh);
     lv_obj_t *note = lv_label_create(s_layers);
     lv_obj_set_width(note, LV_PCT(100));
-    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(note, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_font(note, &aether_font_20, 0);
     lv_label_set_text(note, T(M_LAYER_NOTE));
 
@@ -1731,7 +1733,7 @@ static void map_layout(lv_event_t *e)
         lv_obj_align(s_layers, LV_ALIGN_CENTER, 0, 0);
     }
     lv_obj_set_style_max_height(s_card, wide ? LV_PCT(76) : LV_PCT(60), 0);
-    lv_obj_add_flag(s_card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_card, true);
     lv_obj_set_scroll_dir(s_card, LV_DIR_VER);
     if (s_hint) {
         lv_obj_set_width(s_hint, wide ? lv_obj_get_width(s_stage)-(s_prefetch ? 5 : 4)*MAP_BTN_STEP-112 : lv_obj_get_width(s_stage)-224);
@@ -1775,8 +1777,8 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_border_width(s_stage, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_stage, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_stage, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(s_stage, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_stage, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(s_stage, false);
+    lv_obj_set_clickable(s_stage, true);
     /* Swallow gestures instead of letting them bubble to the shell. LVGL turns
      * a drag into an LV_EVENT_GESTURE on release and, with this flag set (it is
      * on by default), passes it up to the screen — where os_core reads a
@@ -1784,7 +1786,7 @@ static void on_create(lv_obj_t *root)
      * panning the map west closed the map, and panning south opened the control
      * centre. On a full-screen pan surface every drag belongs to the map; the
      * nav bar's back button and the status bar's tap still reach both. */
-    lv_obj_remove_flag(s_stage, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_gesture_bubble(s_stage, false);
     lv_obj_add_event_cb(s_stage, drag_cb, LV_EVENT_PRESSING, NULL);
     lv_obj_add_event_cb(s_stage, press_cb, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(s_stage, tap_cb, LV_EVENT_RELEASED, NULL);
@@ -1792,7 +1794,7 @@ static void on_create(lv_obj_t *root)
 
     for (int i = 0; i < POOL_MAX; i++) {
         s_pool[i] = lv_image_create(s_stage);
-        lv_obj_add_flag(s_pool[i], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_pool[i], true);
     }
 
     s_marker = lv_obj_create(s_stage);
@@ -1801,8 +1803,9 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_bg_color(s_marker, lv_color_hex(0x1f6feb), LV_PART_MAIN);
     lv_obj_set_style_border_color(s_marker, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_marker, 3, LV_PART_MAIN);
-    lv_obj_remove_flag(s_marker, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(s_marker, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_scrollable(s_marker, false);
+    lv_obj_set_clickable(s_marker, false);
+    lv_obj_set_hidden(s_marker, true);
 
     /* Aircraft go above the tiles and the own-position marker, and below the
      * controls, so a zoom button is never hidden under a drone. */
@@ -1811,7 +1814,8 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_bg_opa(s_air, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_air, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_air, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(s_air, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(s_air, false);
+    lv_obj_set_clickable(s_air, false);
     lv_obj_add_event_cb(s_air, draw_aircraft, LV_EVENT_DRAW_MAIN, NULL);
 
     if (s_focus_pending) {
@@ -1833,7 +1837,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_pad_all(s_card, 16, 0);
     lv_obj_set_style_pad_row(s_card, 8, 0);
     lv_obj_set_flex_flow(s_card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_add_flag(s_card, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_card, true);
     lv_obj_t *header = lv_obj_create(s_card);
     lv_obj_remove_style_all(header);
     lv_obj_set_size(header, LV_PCT(100), LV_SIZE_CONTENT);
@@ -1842,7 +1846,7 @@ static void on_create(lv_obj_t *root)
     s_card_title = lv_label_create(header);
     lv_obj_set_width(s_card_title, 0);
     lv_obj_set_flex_grow(s_card_title, 1);
-    lv_label_set_long_mode(s_card_title, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(s_card_title, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_font(s_card_title, &aether_font_32, 0);
     s_card_close = lv_button_create(header);
     lv_obj_set_size(s_card_close, OS_TOUCH_FLOOR, OS_TOUCH_FLOOR);
@@ -1857,7 +1861,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_t *labels[] = {s_card_sub, s_card_trk, s_card_rssi};
     for (int i = 0; i < 3; i++) {
         lv_obj_set_width(labels[i], LV_PCT(100));
-        lv_label_set_long_mode(labels[i], LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(labels[i], LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_style_text_color(labels[i], lv_color_hex(0xaab6c4), 0);
         lv_obj_set_style_text_font(labels[i], i ? &aether_font_20 : &aether_font_26, 0);
     }
@@ -1881,7 +1885,8 @@ static void on_create(lv_obj_t *root)
     s_mesh = lv_obj_create(s_stage);
     lv_obj_remove_style_all(s_mesh);
     lv_obj_set_size(s_mesh, LV_PCT(100), LV_PCT(100));
-    lv_obj_remove_flag(s_mesh, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_clickable(s_mesh, false);
+    lv_obj_set_scrollable(s_mesh, false);
     lv_obj_add_event_cb(s_mesh, draw_mesh, LV_EVENT_DRAW_MAIN, NULL);
 
     s_plus = round_btn(s_stage, LV_SYMBOL_PLUS, zoom_cb, (void *)(intptr_t)1);
@@ -1907,7 +1912,7 @@ static void on_create(lv_obj_t *root)
      * label below this one solved it years ago; this is that solution. */
     s_hint = lv_label_create(s_stage);
     lv_obj_set_style_text_font(s_hint, &aether_font_20, 0);
-    lv_label_set_long_mode(s_hint, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(s_hint, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_align(s_hint, LV_ALIGN_TOP_MID, 0, 10);
     lv_obj_set_style_text_color(s_hint, lv_color_hex(0xf0d9a8), LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_hint, lv_color_hex(0x0b0e12), LV_PART_MAIN);
@@ -1915,7 +1920,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_pad_hor(s_hint, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(s_hint, 4, LV_PART_MAIN);
     lv_obj_set_style_radius(s_hint, 6, LV_PART_MAIN);
-    lv_obj_add_flag(s_hint, LV_OBJ_FLAG_HIDDEN);   /* nothing to say yet */
+    lv_obj_set_hidden(s_hint, true);   /* nothing to say yet */
 
     /* THE CHIP, which is the whole of the soft permission on screen.
      *
@@ -1941,11 +1946,11 @@ static void on_create(lv_obj_t *root)
     /* Tappable, and with the ext area §2 asks of anything under a thumb: the
      * chip is smaller than a target and is the most obvious thing to press
      * once you have read it. */
-    lv_obj_add_flag(s_gpschip, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(s_gpschip, true);
     lv_obj_update_layout(s_gpschip);
     os_touch_reach(s_gpschip, lv_obj_get_width(s_gpschip), lv_obj_get_height(s_gpschip));
     lv_obj_add_event_cb(s_gpschip, locate_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_add_flag(s_gpschip, LV_OBJ_FLAG_HIDDEN);   /* tick() decides */
+    lv_obj_set_hidden(s_gpschip, true);   /* tick() decides */
 
     build_gps_sheet();
 
@@ -2004,11 +2009,11 @@ static void on_destroy(void)
 
 static bool on_back(void)
 {
-    if (s_gps_scrim && !lv_obj_has_flag(s_gps_scrim, LV_OBJ_FLAG_HIDDEN)) {
+    if (s_gps_scrim && !lv_obj_is_hidden(s_gps_scrim)) {
         gps_sheet_show(false); draw(); return true;
     }
-    if (s_layers && !lv_obj_has_flag(s_layers, LV_OBJ_FLAG_HIDDEN)) {
-        lv_obj_add_flag(s_layers, LV_OBJ_FLAG_HIDDEN); draw(); return true;
+    if (s_layers && !lv_obj_is_hidden(s_layers)) {
+        lv_obj_set_hidden(s_layers, true); draw(); return true;
     }
     if (s_choice) {
         lv_obj_delete(s_choice); s_choice = NULL; draw(); return true;

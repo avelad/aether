@@ -279,7 +279,7 @@ static lv_obj_t *note_card(lv_obj_t *parent, const char *app_id)
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(card, false);
 
     lv_obj_t *dot = lv_obj_create(card);
     lv_obj_set_size(dot, 10, 10);
@@ -287,10 +287,10 @@ static lv_obj_t *note_card(lv_obj_t *parent, const char *app_id)
     lv_obj_set_style_bg_color(dot, lv_color_hex(os_notify_app_color(app_id)),
                               LV_PART_MAIN);
     lv_obj_set_style_border_width(dot, 0, LV_PART_MAIN);
-    lv_obj_remove_flag(dot, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(dot, false);
     /* Not clickable, so it cannot swallow a tap meant for the card -- the
      * exact fault that made the now-playing row dead in its middle. */
-    lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(dot, false);
     return card;
 }
 
@@ -298,7 +298,7 @@ static lv_obj_t *card_text(lv_obj_t *card, const char *text, uint32_t colour)
 {
     lv_obj_t *l = lv_label_create(card);
     lv_label_set_text(l, text);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_flex_grow(l, 1);
     lv_obj_set_width(l, 0);
     const lv_font_t *font = s_pin[0] ? &aether_font_20 : &aether_font_26;
@@ -364,7 +364,7 @@ static void sync_notifications(void)
         if (!next[i].card) {
             next[i].card = note_card(s_notes_box, next[i].app);
             next[i].label = card_text(next[i].card, text[i], has_pin ? 0xb9c1cb : 0xe6edf3);
-            if (has_pin) lv_obj_remove_flag(next[i].card, LV_OBJ_FLAG_CLICKABLE);
+            if (has_pin) lv_obj_set_clickable(next[i].card, false);
             else lv_obj_add_event_cb(next[i].card, note_tap_cb, LV_EVENT_CLICKED,
                                      (void *)(uintptr_t)next[i].id);
         } else lv_label_set_text(next[i].label, text[i]);
@@ -374,8 +374,8 @@ static void sync_notifications(void)
         if (s_cards[i].card) lv_obj_delete(s_cards[i].card);
     memcpy(s_cards, next, sizeof s_cards);
     s_card_count = n;
-    if (n) lv_obj_remove_flag(s_notes_box, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(s_notes_box, LV_OBJ_FLAG_HIDDEN);
+    if (n) lv_obj_set_hidden(s_notes_box, false);
+    else lv_obj_set_hidden(s_notes_box, true);
     s_notes_revision = os_notify_revision();
 }
 
@@ -388,7 +388,8 @@ static void build_notifications(lv_obj_t *head, bool has_pin)
     lv_obj_set_flex_flow(s_notes_box, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(s_notes_box, 6, LV_PART_MAIN);
     lv_obj_set_style_pad_top(s_notes_box, 14, LV_PART_MAIN);
-    lv_obj_remove_flag(s_notes_box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(s_notes_box, false);
+    lv_obj_set_clickable(s_notes_box, false);
     sync_notifications();
 }
 
@@ -401,7 +402,7 @@ static void build_keypad(lv_obj_t *head, lv_obj_t *parent)
     lv_obj_set_style_pad_all(dots, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(dots, 12, LV_PART_MAIN);
     lv_obj_set_flex_flow(dots, LV_FLEX_FLOW_ROW);
-    lv_obj_remove_flag(dots, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(dots, false);
     s_dot_count = (int)strlen(s_pin);
     for (int i = 0; i < s_dot_count && i < PIN_MAX; i++) {
         lv_obj_t *d = lv_obj_create(dots);
@@ -410,7 +411,8 @@ static void build_keypad(lv_obj_t *head, lv_obj_t *parent)
         lv_obj_set_style_bg_color(d, lv_color_hex(0x30363d), LV_PART_MAIN);
         lv_obj_set_style_border_width(d, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_all(d, 0, LV_PART_MAIN);
-        lv_obj_remove_flag(d, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_clickable(d, false);
+        lv_obj_set_scrollable(d, false);
         s_dots[i] = d;
     }
 
@@ -429,7 +431,7 @@ static void build_keypad(lv_obj_t *head, lv_obj_t *parent)
     lv_obj_set_width(grid, PIN_KEY * 3 + OS_TOUCH_GAP * 2);
     lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(grid, false);
 
     for (int i = 0; i < 11; i++) {
         lv_obj_t *b = lv_button_create(grid);
@@ -450,7 +452,7 @@ static void build_keypad(lv_obj_t *head, lv_obj_t *parent)
              * centred itself — putting the zero under the 1, where no keypad on
              * earth puts it. Transparent and unclickable keeps the column. */
             lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
-            lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_clickable(b, false);
             /* And empty. A label with no text set draws LVGL's own "Text",
              * which nobody saw while the spacer was hidden. */
             lv_label_set_text(l, "");
@@ -496,13 +498,13 @@ static void show(void)
     lv_obj_set_flex_align(s_overlay, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(s_overlay, 8, LV_PART_MAIN);
-    lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_overlay, false);
     /* LVGL walks UP from the pressed object while LV_OBJ_FLAG_GESTURE_BUBBLE is
      * set, and that flag is on by default for everything with a parent -- so a
      * gesture is delivered to the top-most ancestor, i.e. the layer, and never
      * to a handler sitting on a child. Clearing the flag here makes the walk
      * stop on this object, which is the only way it hears the swipe. */
-    lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_gesture_bubble(s_overlay, false);
     lv_obj_add_event_cb(s_overlay, overlay_gesture_cb, LV_EVENT_GESTURE, NULL);
 
     /* THE CLOCK AND THE KEYPAD ARE TWO BLOCKS, so they can sit one above the
@@ -521,7 +523,7 @@ static void show(void)
     lv_obj_set_flex_align(head, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(head, 8, LV_PART_MAIN);
-    lv_obj_remove_flag(head, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(head, false);
     s_head = head;
 
     const bool has_pin = (s_pin[0] != '\0');
@@ -553,8 +555,8 @@ static void show(void)
     lv_obj_remove_style_all(s_spacer);
     lv_obj_set_width(s_spacer, 1);
     lv_obj_set_height(s_spacer, 0);
-    lv_obj_remove_flag(s_spacer, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(s_spacer, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(s_spacer, false);
+    lv_obj_set_clickable(s_spacer, false);
 
     lv_obj_t *np = os_nowplaying_bar(head);
     s_np_bar = np;
@@ -572,7 +574,7 @@ static void show(void)
         lv_obj_t *hint = lv_label_create(head);
         s_pin_hint = hint;
         lv_obj_set_width(hint, LV_PCT(100));
-        lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+        lv_label_set_long_mode(hint, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_label_set_text(hint, L(L_ENTER_PIN));
         lv_obj_set_style_text_color(hint, lv_color_hex(0x7d8590), LV_PART_MAIN);

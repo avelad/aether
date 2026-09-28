@@ -216,7 +216,7 @@ static void key_row(lv_obj_t *card, const char *k, const char *v, lv_obj_t **val
     lv_obj_set_style_pad_top(kl, 8, LV_PART_MAIN);
     lv_obj_t *vl = lv_label_create(card);
     lv_label_set_text(vl, v);
-    lv_label_set_long_mode(vl, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(vl, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(vl, LV_PCT(100));
     lv_obj_set_style_text_color(vl, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     if (val_out) *val_out = vl;
@@ -232,7 +232,8 @@ static lv_obj_t *card_of(lv_obj_t *root)
     lv_obj_set_style_radius(c, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(c, 12, LV_PART_MAIN);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(c, false);
+    lv_obj_set_clickable(c, false);
     return c;
 }
 
@@ -330,7 +331,7 @@ static lv_obj_t *action(lv_obj_t *root, const char *text, bool on,
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_set_style_opa(b, on ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
     if (on && cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
-    else lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    else lv_obj_set_clickable(b, false);
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, text);
     lv_obj_set_style_text_color(l, lv_color_hex(on ? 0xe6edf3 : 0x8b949e), LV_PART_MAIN);
@@ -350,7 +351,7 @@ static void on_create(lv_obj_t *root)
      *
      * The very same two lines are in settings_detail_root(), under the very
      * same note. Two screens have now hit it; the third will too. */
-    lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(root, true);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
 
     kind_t k = classify(s_payload);
@@ -436,7 +437,7 @@ static void on_create(lv_obj_t *root)
              * showing as of one we just read. */
             lv_obj_t *warn = lv_label_create(c);
             lv_label_set_text(warn, pick(T_MESH_KEY));
-            lv_label_set_long_mode(warn, LV_LABEL_LONG_WRAP);
+            lv_label_set_long_mode(warn, LV_LABEL_LONG_MODE_WRAP);
             lv_obj_set_width(warn, LV_PCT(100));
             lv_obj_set_style_text_color(warn, lv_color_hex(0xe8590c), LV_PART_MAIN);
         } else {
@@ -492,7 +493,7 @@ static void on_create(lv_obj_t *root)
 
     lv_obj_t *note = lv_label_create(root);
     lv_label_set_text(note, pick(T_NOTHING_RAN));
-    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(note, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(note, LV_PCT(100));
     lv_obj_set_style_text_color(note, lv_color_hex(0x484f58), LV_PART_MAIN);
     lv_obj_set_style_pad_top(note, 10, LV_PART_MAIN);
