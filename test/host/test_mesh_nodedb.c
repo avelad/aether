@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "mesh_nodedb.h"
+#include "mesh_hw_model.h"
 
 static int fails;
 
@@ -21,6 +22,16 @@ static int fails;
             fails++;                                                          \
         }                                                                     \
     } while (0)
+
+static void test_hw_models(void)
+{
+    CHECK(mesh_hw_model_name(43) && strcmp(mesh_hw_model_name(43), "HELTEC_V3") == 0,
+          "Heltec V3 hardware ID must resolve");
+    CHECK(mesh_hw_model_name(50) && strcmp(mesh_hw_model_name(50), "T_DECK") == 0,
+          "T-Deck hardware ID must resolve");
+    CHECK(mesh_hw_model_name(254) == NULL && mesh_hw_model_name(UINT32_MAX) == NULL,
+          "unknown hardware IDs must remain unknown");
+}
 
 static void test_hearing(void)
 {
@@ -428,6 +439,7 @@ int main(void)
           metric_node->has_air_util_tx && metric_node->air_util_tx == 0.75f,
           "telemetry fields missing");
     CHECK(mesh_nodedb_set_role(0xAA, 1), "peer role stored");
+    CHECK(mesh_nodedb_set_user(0xAA, "", "", 43), "peer hardware stored");
     char role_file[512];
     CHECK(mesh_nodedb_format(role_file, sizeof role_file) > 0, "role serialized");
     int role_bad = 0;
@@ -436,6 +448,8 @@ int main(void)
     metric_node = mesh_nodedb_find(0xAA);
     CHECK(metric_node && metric_node->has_role && metric_node->role == 1,
           "CLIENT_MUTE role survives reboot");
+    CHECK(metric_node && strcmp(metric_node->hw_model, "43") == 0,
+          "hardware ID survives reboot");
     /* Full-capacity persistence, with the largest names and public keys, not
      * just 1024 tiny entries. Uses the same budget as the production SD store. */
     CHECK(MESH_NODES_MAX == 1024, "requested node capacity");
@@ -448,6 +462,7 @@ int main(void)
         n->long_name[sizeof n->long_name - 1] = 0;
         n->has_pos = true; n->lat = -900000000; n->lon = -1800000000;
         n->has_battery = true; n->battery_pct = 100;
+        snprintf(n->hw_model, sizeof n->hw_model, "%u", UINT32_MAX);
         n->has_pkc = true; memset(n->pkc_public, 0xff, sizeof n->pkc_public);
         mesh_nodedb_set_favourite(i, true);
     }
@@ -456,7 +471,11 @@ int main(void)
     int bad_full = 0;
     CHECK(mesh_nodedb_parse(full, &bad_full) == MESH_NODES_MAX && !bad_full, "all 1024 reload");
     CHECK(mesh_nodedb_find(MESH_NODES_MAX) && mesh_nodedb_find(MESH_NODES_MAX)->has_pkc, "last key survives");
+    CHECK(mesh_nodedb_find(MESH_NODES_MAX) &&
+          strcmp(mesh_nodedb_find(MESH_NODES_MAX)->hw_model, "4294967295") == 0,
+          "last hardware ID survives full-capacity reload");
     printf("mesh_nodedb: who is out there\n");
+    test_hw_models();
     test_hearing();
     test_pkc_keys();
     test_pkc_persists();

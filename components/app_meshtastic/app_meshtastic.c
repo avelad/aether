@@ -24,6 +24,7 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "mesh_config.h"
+#include "mesh_hw_model.h"
 #include "mesh_msgs.h"
 #include "app_maps.h"
 #include "mesh_nodedb.h"
@@ -1303,7 +1304,8 @@ static void node_detail_create(lv_obj_t *root)
     lv_obj_set_size(actions, wide ? 320 : LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(actions, OS_TOUCH_GAP, 0);
-    if (s_map_origin && os_view_depth() == 2 && app_maps_has_return()) {
+    bool returning_to_map = s_map_origin && os_view_depth() == 2 && app_maps_has_return();
+    if (returning_to_map) {
         lv_obj_t *back = lv_button_create(actions);
         lv_obj_set_size(back, LV_PCT(100), OS_ROW_MIN);
         lv_obj_add_event_cb(back, return_map_cb, LV_EVENT_CLICKED, NULL);
@@ -1325,7 +1327,13 @@ static void node_detail_create(lv_obj_t *root)
     if (n->long_name[0])  kv(c, M(M_LONGNAME), n->long_name);
     if (n->short_name[0]) kv(c, M(M_SHORTNAME), n->short_name);
     kv(c, "ID", id);
-    if (n->hw_model[0])   kv(c, "Hardware", n->hw_model);
+    if (n->hw_model[0]) {
+        char *end;
+        unsigned long long id = strtoull(n->hw_model, &end, 10);
+        const char *model = *end == '\0' && id <= UINT32_MAX
+            ? mesh_hw_model_name((uint32_t)id) : NULL;
+        kv(c, "Hardware", model ? model : n->hw_model);
+    }
     /* A User that omitted proto3's zero-valued role is CLIENT. A node learned
      * only from a packet header has no User yet, so its role stays unknown. */
     if (n->has_role && role_name(n->role)) kv(c, M(M_ROLE), role_name(n->role));
@@ -1393,7 +1401,7 @@ static void node_detail_create(lv_obj_t *root)
 
     /* Message first: writing to somebody is what a node detail is usually
      * opened for, and pinning is the housekeeping beside it. */
-    if (n->has_pos) {
+    if (n->has_pos && !returning_to_map) {
         lv_obj_t *map = lv_button_create(actions);
         lv_obj_set_size(map, LV_PCT(100), OS_ROW_MIN);
         lv_obj_set_style_bg_color(map, lv_color_hex(0x1f3b63), LV_PART_MAIN);

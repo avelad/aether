@@ -982,6 +982,15 @@ with a distance in metres, a favourite star, and "Heard hace 12 días". The map
 has a **filter** button beside the layers button, and the layers button carries
 a **count badge**.
 
+The node detail resolves the numeric hardware ID using Meshtastic's official
+`HardwareModel` enum. The 150 current names are bundled in
+`components/meshtastic/mesh_hw_model.c`; refresh that file before a firmware
+build with `python3 tools/update-meshtastic-hardware.py`. The script reads
+`meshtastic/protobufs/meshtastic/mesh.proto` and requires network access only
+when refreshing. An ID absent from the bundled list remains visible as a number.
+The node file stores the numeric ID so it can be resolved after a reboot or
+against a newer list later.
+
 ### And the emoji question, answered
 
 §5.2 has been carrying "confirm the set against real Spanish traffic" as an open

@@ -357,7 +357,7 @@ size_t mesh_nodedb_format(char *out, size_t cap)
 
     int n = snprintf(out, cap,
                      "# Aether Meshtastic node list. Learned from packets.\n"
-                     "# num heard hops rssi fav lat lon batt key role name\n");
+                     "# num heard hops rssi fav lat lon batt key role [hardware] name\n");
     if (n < 0 || (size_t)n >= cap) return 0;
     size_t used = (size_t)n;
 
@@ -386,12 +386,13 @@ size_t mesh_nodedb_format(char *out, size_t cap)
         }
 
         n = snprintf(out + used, cap - used,
-                     "%08x %u %d %d %d %d %d %u %s @R%d %s\n",
+                     "%08x %u %d %d %d %d %d %u %s @R%d%s%s %s\n",
                      (unsigned)e->num, (unsigned)e->last_heard_s, (int)e->hops,
                      (int)e->rssi_dbm, e->favourite ? 1 : 0,
                      e->has_pos ? (int)e->lat : 0, e->has_pos ? (int)e->lon : 0,
                      e->has_battery ? e->battery_pct : 0, key,
-                     e->has_role ? (int)e->role : -1, nm);
+                     e->has_role ? (int)e->role : -1,
+                     e->hw_model[0] ? " @H" : "", e->hw_model, nm);
         /* Never a partial line: a truncated last entry would load as a node
          * with somebody else's name. */
         if (n < 0 || (size_t)n >= cap - used) return 0;
@@ -488,6 +489,17 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
                 e->role = (uint8_t)role;
                 consumed = (int)(end + 1 - line);
             } else if (end && *end == ' ' && role == -1) {
+                consumed = (int)(end + 1 - line);
+            }
+        }
+        /* Newer files carry the numeric model after the optional role. Keep
+         * old files readable: without @H, the remaining text is the name. */
+        if (consumed > 0 && strncmp(line + consumed, "@H", 2) == 0) {
+            char *end = NULL;
+            unsigned long long model = strtoull(line + consumed + 2, &end, 10);
+            if (end > line + consumed + 2 && *end == ' ' && model > 0 &&
+                model <= UINT32_MAX) {
+                snprintf(e->hw_model, sizeof e->hw_model, "%lu", (unsigned long)model);
                 consumed = (int)(end + 1 - line);
             }
         }

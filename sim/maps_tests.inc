@@ -111,6 +111,7 @@ static int run_maps_test(void)
             node->has_pos = true; node->lat = 404260000; node->lon = -37000000;
             if (i == MESH_NODES_MAX) {
                 node->has_pos = true; node->lat = 404168000; node->lon = -37038000;
+                snprintf(node->hw_model, sizeof node->hw_model, "43");
             }
         }
         step("persist 1024 nodes", mesh_nodedb_save());
@@ -124,6 +125,7 @@ static int run_maps_test(void)
         step("list opens positioned node", node_card != NULL);
         settle(40);
         step("node list selection opens detail", os_view_depth() == 2);
+        step("hardware ID shows device model", find_by_text(lv_screen_active(), "HELTEC_V3") != NULL);
         step("node detail offers map", find_by_text(lv_screen_active(), "View on map") != NULL);
         lv_obj_t *view_map = find_by_text(lv_screen_active(), "View on map");
         if (view_map) lv_obj_scroll_to_view(view_map, LV_ANIM_OFF);
@@ -157,6 +159,8 @@ static int run_maps_test(void)
         step("map opens node detail", click_text("View node") && !strcmp(os_app_current(), "meshtastic") && os_view_depth() == 2);
         settle(100);
         step("correct node after database reload", find_by_text(lv_screen_active(), "!00000400") != NULL);
+        step("map detail keeps hardware model", find_by_text(lv_screen_active(), "HELTEC_V3") != NULL);
+        step("map detail only offers return", find_by_text(lv_screen_active(), "View on map") == NULL);
         step("favorite heart touch floor", maps_test_favorite_touch(lv_screen_active()));
         step("return action touch floor", maps_test_target("Back to map"));
         os_ui_set_rotation_mode(wide ? 0 : 90); settle(60);

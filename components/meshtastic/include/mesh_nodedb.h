@@ -36,7 +36,7 @@ typedef struct {
     uint32_t num;                          /* the identity everyone keys on */
     char     long_name[MESH_LONG_NAME_MAX];
     char     short_name[MESH_SHORT_NAME_MAX];
-    char     hw_model[20];                 /* "HELTEC_V3" — theirs, not ours */
+    char     hw_model[20];                 /* decimal HardwareModel ID; resolved for display */
     bool     has_role;
     uint8_t  role;                         /* DeviceConfig.Role from their User */
 
