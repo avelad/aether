@@ -71,6 +71,9 @@ typedef struct os_app {
      * the detail view can change needs telling, or it shows a stale list: add
      * an alarm, come back, and the new one is not there. */
     void (*on_resume)(void);
+    /* Optional. Home was explicitly pressed. Called before the launcher is
+     * rebuilt so it can discard a remembered page without affecting reloads. */
+    void (*on_home)(void);
     /* Optional. Back was pressed while THIS app owns the screen -- no detail
      * view on top of it. Return true if the app dealt with it.
      *

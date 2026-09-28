@@ -279,6 +279,14 @@ static int run_launcher_test(void)
     int current=(lv_obj_get_scroll_x(pager)+lv_obj_get_width(pager)/2)/lv_obj_get_width(pager);
     const char *retained=lv_obj_get_user_data(lv_obj_get_child(lv_obj_get_child(pager,current),0));
     step("gate refresh retains later page anchor",retained && !strcmp(retained,anchor));
+    os_app_open("settings"); settle(80);
+    step("settings opens from later home page",!strcmp(os_app_current(),"settings"));
+    /* In landscape the Home key is the middle third of the right rail. */
+    tap(lv_display_get_horizontal_resolution(NULL)-48,
+        lv_display_get_vertical_resolution(NULL)/2,80);
+    pager=launcher_test_pager();
+    step("settings Home key returns to first page",pager &&
+         !strcmp(os_app_current(),"launcher") && lv_obj_get_scroll_x(pager)==0);
     os_ui_set_rotation_mode(0); settle(80);
     step("overflow reflows safely to portrait",launcher_test_geometry(0));
     map=launcher_test_tile("maps");

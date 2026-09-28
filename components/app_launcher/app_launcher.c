@@ -882,12 +882,15 @@ static void on_destroy(void)
 
 static const char *launcher_name(void) { return "Aether"; }
 
+static void on_home(void) { s_reset_anchor = true; }
+
 static const os_app_t LAUNCHER_APP = {
     .id = "launcher",
     .name = launcher_name,
     .icon = AETHER_SYM_HOME,
     .on_create = on_create,
     .on_destroy = on_destroy,
+    .on_home = on_home,
 };
 
 void app_launcher_register(void) { os_app_register(&LAUNCHER_APP); }

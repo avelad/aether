@@ -191,7 +191,7 @@ static void back_event_cb(lv_event_t *e) { (void)e; os_view_pop(); }
 
 /* Home is a jump, not a pop: from three views deep inside Settings it goes
  * straight to the launcher rather than unwinding one screen per tap. */
-static void home_event_cb(lv_event_t *e) { (void)e; os_app_open("launcher"); }
+static void home_event_cb(lv_event_t *e) { (void)e; os_app_home(); }
 
 /* One navigation key: 96 x 96, transparent so it takes the bar's colour, and
  * filled only while pressed. The whole square is the target — the glyph is
@@ -315,7 +315,12 @@ void os_core_set_aircraft_notifier(void (*fn)(const char *key))
 
 const char *os_app_current(void) { return s_current ? s_current->id : ""; }
 
-void os_app_home(void) { os_app_open("launcher"); }
+void os_app_home(void)
+{
+    const os_app_t *home = os_app_find("launcher");
+    if (home && home->on_home) home->on_home();
+    os_app_open("launcher");
+}
 
 void os_app_reload(void)
 {
