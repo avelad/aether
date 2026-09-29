@@ -864,6 +864,9 @@ static void build_row(lv_obj_t *parent, int k, void *user)
                           LV_FLEX_ALIGN_START);
 
     lv_obj_t *top = bare(row);
+    /* Layout only. Left clickable it counted as a 34 px control of its own on
+     * top of the row. */
+    lv_obj_set_clickable(top, false);
     lv_obj_set_width(top, LV_PCT(100));
     lv_obj_set_height(top, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);

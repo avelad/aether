@@ -828,8 +828,16 @@ static void thread_create(lv_obj_t *root)
     lv_obj_set_scrollable(bar, false);
 
     s_compose = lv_textarea_create(bar);
+    /* A one-line textarea is content-high, and its height is worked out from
+     * the placeholder wrapped at the width it has BEFORE the row hands it the
+     * leftover. Width 0 + grow + an explicit height, as the other fields do:
+     * without them the placeholder wrapped one character per line and the bar
+     * came out 4858 px tall, squeezing the messages to nothing. */
+    lv_obj_set_width(s_compose, 0);
     lv_obj_set_flex_grow(s_compose, 1);
     lv_textarea_set_one_line(s_compose, true);
+    /* After set_one_line(), which resets the height to content. */
+    lv_obj_set_height(s_compose, OS_ROW_MIN);
     lv_textarea_set_placeholder_text(s_compose, M(M_COMPOSE));
     lv_textarea_set_max_length(s_compose, MESH_TEXT_MAX - 1);
     os_input_bind(s_compose);
@@ -981,6 +989,9 @@ static void conv_row(lv_obj_t *parent, int index, void *user)
     lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(head, false);
+    /* Layout only. Left clickable it counted as a 32 px control of its own on
+     * top of the card. */
+    lv_obj_set_clickable(head, false);
 
     lv_obj_t *t = lv_label_create(head);
     lv_label_set_text(t, title);
@@ -1028,6 +1039,7 @@ static void conv_row(lv_obj_t *parent, int index, void *user)
                               LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(r, 8, LV_PART_MAIN);
         lv_obj_set_scrollable(r, false);
+        lv_obj_set_clickable(r, false);
         state_label(r, m);
         snprintf(sub, sizeof sub, "%s", m->text);
         lv_obj_t *tl = line(r, sub, 0x8a949e);
@@ -1986,6 +1998,8 @@ static void chip(lv_obj_t *bar, const char *text, bool on, int which)
     lv_obj_set_style_radius(b, 12, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(b, 18, LV_PART_MAIN);
+    /* "All" is three letters: without a floor it drew 59 px wide, 83 reached. */
+    lv_obj_set_style_min_width(b, OS_CHIP_H, LV_PART_MAIN);
     lv_obj_set_style_radius(b, OS_CHIP_H / 2, LV_PART_MAIN);
     lv_obj_add_event_cb(b, tab_cb, LV_EVENT_CLICKED, (void *)(intptr_t)which);
     lv_obj_t *l = lv_label_create(b);

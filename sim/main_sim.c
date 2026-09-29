@@ -446,7 +446,13 @@ static struct { const char *app; int max; bool soft; int seen; } TOUCH_BASELINE[
     /* 275 of these are 69 x 88 day cells, and the 69 is ARITHMETIC: seven
      * columns at 88 px is 616 px on a 540 px panel. A week has seven days and
      * the panel is the width it is — see DAY_ROW in app_calendar.c. */
+    /* 20 keys, in TWO shapes. Landscape basic is four rows under a header that
+     * is itself 88 px, in 520: 74 px keys, and 88 would need 55 px more than the
+     * screen has. Portrait basic is five rows in the half of the key area the
+     * scientific layout uses for its functions -- left empty on purpose so
+     * switching modes never moves a key -- which leaves 83. */
     {"calendar",    2}, {"maps",        0}, {"settings",    1},
+    {"calculator",  2},
 };
 
 static int s_touch_unbaselined;
@@ -2148,6 +2154,12 @@ int main(int argc, char **argv)
             check_touch(lv_screen_active(), os_app_at(i)->id, "portrait", 0);
         }
 
+        /* Upright, explicitly. This sweep used to start from whatever the steps
+         * above left behind: auto (-1) followed a simulated sensor still on its
+         * side from the lock-screen rotation test, so "portrait" ran at
+         * 1232x568 and the scroll check never saw portrait at all. */
+        os_ui_set_rotation_mode(0);
+        for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
         sweep_apps("portrait");
 
         /* Again on its side. Rotation is where layouts that were only ever
