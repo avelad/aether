@@ -73,3 +73,38 @@ bool coproc_update(const char *path, void (*progress)(int pct))
     s_slot ^= 1;
     return true;
 }
+
+/* The rest of the update API os_update calls. The image the simulator
+ * "carries" is none (os_update_init is never given one), so the boot sync has
+ * nothing to push; these answer for the Updates app's co-processor line. */
+bool coproc_update_image(const uint8_t *img, size_t len, void (*progress)(int pct))
+{
+    (void)img; (void)len;
+    if (!s_up) return false;
+    for (int pct = 0; pct <= 100; pct += 4) {
+        if (progress) progress(pct);
+        usleep(150 * 1000);
+    }
+    s_slot ^= 1;
+    return true;
+}
+
+bool coproc_image_version(const uint8_t *img, size_t len, char *out, size_t cap)
+{
+    (void)img; (void)len; (void)out; (void)cap;
+    return false;
+}
+
+bool coproc_image_elf_sha(const uint8_t *img, size_t len, uint8_t out[32])
+{
+    (void)img; (void)len; (void)out;
+    return false;
+}
+
+/* A far chip too old to report its hash -- the case the app must not call
+ * "different" on a guess. */
+bool coproc_app_sha(uint8_t out[32])
+{
+    (void)out;
+    return false;
+}

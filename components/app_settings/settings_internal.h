@@ -77,16 +77,12 @@ enum {
     D_IN_USE, D_STANDBY, D_LINK, D_NO_CABLE, D_DUPLEX_FULL, D_DUPLEX_HALF,
     D_IPADDR, D_NETMASK2, D_ROUTER, D_DNS,
     D_CUR_NET, D_NO_CONN, D_OTHER_NETS, D_KNOWN_NETS, D_SAVED_NET, D_AUTOJOIN_SHORT,
-    D_VDB_RATE, D_VDB_LEFT, D_VDB_GOT, D_OFF_STATE, D_COPROC, D_ADDRESS,
+    D_VDB_RATE, D_VDB_LEFT, D_VDB_GOT, D_OFF_STATE, D_ADDRESS,
     D_SHARE_NET, D_PASS_HINT, D_SHARE_QR,
     D_DL, D_DL_URL, D_DL_KEY, D_DL_STATS, D_DL_NOTE, D_CLEAR, D_CLEAR_OK,
-    /* the co-processor's firmware */
-    D_CP_STATE, D_CP_FW, D_CP_CONN, D_CP_CONNECTING, D_CP_ABSENT, D_CP_SLOT, D_CP_FOUND,
-    D_CP_NOFILE, D_CP_NOFILE_NOTE, D_CP_INSTALL, D_CP_WRITING, D_CP_WARN,
-    /* The full-screen curtain says it at length: it has the room the status row
-     * has not, and it is the last thing anybody reads before walking away. */
-    D_CP_BUSY_TITLE, D_CP_BUSY_WARN,
-    D_CP_DONE, D_CP_FAIL, D_CP_NOTE,
+    /* "Connected" -- the Ethernet row. The co-processor firmware screen that
+     * also used it moved to the Updates app (os_update). */
+    D_CP_CONN,
     /* --- the vendor tables, built in settings_vendor.c --- */
     D_VDB, D_VDB_STATE, D_VDB_WHEN, D_VDB_OUI, D_VDB_SIG, D_VDB_SIZE,
     D_VDB_INSTALLED, D_VDB_ABSENT, D_VDB_NEVER, D_VDB_UNDATED,
@@ -189,9 +185,6 @@ int settings_rd_mesh(void);
 int settings_rd_air(void);
 int settings_rd_trk(void);
 
-/* --- the co-processor's firmware, built in settings_coproc.c --- */
-
-void settings_coproc_detail(lv_obj_t *root);
 
 /* --- the vendor tables, built in settings_vendor.c --- */
 void settings_vendor_detail(lv_obj_t *root);

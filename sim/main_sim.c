@@ -41,6 +41,8 @@
 #include "app_espectro.h"
 #include "app_wifi.h"
 #include "app_net.h"
+#include "app_updates.h"
+#include "os_update.h"
 #include "app_settings.h"
 #include "os_codeinfo.h"
 #include "app_stopwatch.h"
@@ -795,6 +797,7 @@ static void start_shell(void)
     app_nfc_register();
     app_subghz_register();
     app_espectro_register();
+    app_updates_register();
     app_settings_register();
     /* Last, as on the board: the home grid's order for anything not in the
      * fixed list is registration order. */
@@ -816,7 +819,9 @@ static void start_shell(void)
     svc_timer_init();
     svc_alarms_init();  /* alarms ring with the app closed */
     svc_calendar_init(); /* event reminders, and the birthday check */
-
+    /* As on the board, after the receiver. With no carried image it only
+     * confirms the (pretend) running slot and stops. */
+    os_update_boot();
 }
 
 /* --audit-fonts: open every app in every language and ask each label's font for

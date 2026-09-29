@@ -88,8 +88,13 @@ bash -c 'source ~/.espressif/tools/activate_idf_v5.5.5.sh >/dev/null 2>&1; \
 - **Flash the P4** yourself over its port (usually `/dev/cu.usbmodem*`):
   `idf.py -B build_t_display_p4 -p <port> flash`.
 - **The C6 flashes itself.** The P4 carries the co-processor image and pushes it over
-  the link when the SHA differs (`main/coproc_sync.c`). Never ask the user to tap a
-  button or hold BOOT.
+  the link when the SHA differs (`os_update_boot()`, `components/os_update`). Never
+  ask the user to tap a button or hold BOOT.
+- **Updates from the card** are the Updates app (`docs/UPDATES.md`): a P4 image is the
+  combined update (it carries its co-processor), a C6/C5 image is co-processor only and
+  pins it. Files are identified by their header (`components/fw_image`), never by name;
+  each P4 image carries `aether_fw_desc_t` (board + carried co-processor). Rollback is on,
+  so the running image must be confirmed — `os_update_boot()` does it once the shell is up.
 - The user-facing web flasher is `npm run flasher` (`docs/WEB-FLASHER.md`).
 
 ## Simulator & host tests
@@ -131,7 +136,7 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   ported Flipper sub-GHz stack (see Sub-GHz below). `components/flipper_core` — the
   Furi shim both of them stand on (threads, flags, FuriString, GPIO/SPI sentinels).
 - `coproc/` — co-processor firmware. `sim/` — host simulator. `tools/buildsys/` — the
-  Node build driver. `docs/` — design docs. `main/` — P4 app entry + `coproc_sync`.
+  Node build driver. `docs/` — design docs. `main/` — P4 app entry + the image descriptor (`aether_fw_desc.c`).
 
 ## Landmines (each of these has cost real debugging time)
 
@@ -231,4 +236,4 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 `APP-PATTERN.md` (write an app), `UI-DESIGN.md` (design system), `SIMULATOR.md`,
 `BOARD-BRINGUP.md`, `FLIPPER-NFC-PORT.md`, `SUBGHZ-ANALYSIS.md` / `SUBGHZ-PORT.md`, `PHASE5-ANALYSIS.md` /
 `PHASE5-REMOTEID.md` / `PHASE5-WIFI-JOIN.md` (radios), `PHASE6-MESHTASTIC.md`,
-`WEB-FLASHER.md`.
+`WEB-FLASHER.md`, `UPDATES.md` (firmware from the card).

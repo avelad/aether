@@ -380,17 +380,18 @@ function renderLocalPane() {
     if (!im) continue;
     const option = el("div", "image-option");
     option.appendChild(imageCard(im, im.label));
-    // OTA takes only the application image, never a merged flash image or
-    // bootloader. Match its exact name for manifests collected before `ota`.
-    const otaPath = im.ota?.path ?? im.parts.find(
-      (part) => part.path.split("/").pop() === "aether_coproc.bin",
-    )?.path;
-    if (im.role === "coproc" && otaPath && im.parts.some((part) => part.path === otaPath)) {
+    // The card copy is the application image alone, for both roles. A system
+    // image carries its co-processor, so it is the combined update; the
+    // co-processor's own image is the "co-processor only" one. The device
+    // identifies either by its header (Updates app), so the name is only for
+    // the person. `ota` is absent from manifests collected before it existed.
+    const otaPath = im.ota?.path;
+    if (otaPath && im.parts.some((part) => part.path === otaPath)) {
       const ota = el("div", "ota");
       const download = el("a", "btn ghost");
-      download.textContent = t("image.otaDownload");
+      download.textContent = t(im.role === "app" ? "image.otaDownload.app" : "image.otaDownload.coproc");
       download.href = `/dist/${otaPath}`;
-      download.download = "aether-coproc.bin";
+      download.download = im.ota.filename ?? otaPath.split("/").pop();
       ota.appendChild(download);
       const instructions = el("p", "sub");
       instructions.textContent = t("image.otaInstructions");

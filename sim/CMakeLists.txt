@@ -76,6 +76,7 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/scan_table/*.c
                    ${ROOT}/components/ident_cache/*.c
                    ${ROOT}/components/os_storage/*.c
+                   ${ROOT}/components/fw_image/*.c
                    ${ROOT}/components/os_modal/*.c
                    ${ROOT}/components/os_empty/*.c
                    ${ROOT}/components/svc_net/net_creds.c
@@ -121,7 +122,7 @@ list(FILTER MISC_SRC EXCLUDE REGEX "meshtastic/mesh_phy_board\\.c$")
 add_executable(aether_sim
     main_sim.c os_ui_sim.c board_sim.c net_stub.c netscan_stub.c os_store_sim.c http_sim.c
     shims/idf_shim.c shims/nvs_shim.c shims/sdpath.c wifi_stub.c
-    coproc_stub.c vendor_stub.c
+    coproc_stub.c vendor_stub.c update_stub.c
     ${LVGL_SRC_ALL} ${APP_SRC} ${OS_SRC} ${SVC_SRC} ${MISC_SRC}
     audio_sim.c)
 

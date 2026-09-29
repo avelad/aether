@@ -1,0 +1,11 @@
+{
+  "U_CHECKING": "Checking the image",
+  "U_CP_TITLE": "Installing the co-processor",
+  "U_CP_WARN": "Do not remove power or switch the device off. If this is interrupted the co-processor keeps the firmware it had and the install has to be started again.",
+  "U_DEC": ".",
+  "U_RESTARTING": "Restarting…",
+  "U_STEP_1": "1 of 2",
+  "U_STEP_2": "2 of 2",
+  "U_SYS_TITLE": "Installing the system",
+  "U_SYS_WARN": "Do not remove power or switch the device off. If this is interrupted the device keeps starting the current version and the install has to be started again."
+}

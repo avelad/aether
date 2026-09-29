@@ -84,6 +84,7 @@ extern const lv_font_t aether_icons_20;
 #define AETHER_SYM_QR         "\xEE\xBD\xAB"  /* qr_code U+EF6B */
 #define AETHER_SYM_INFO       "\xEE\xA2\x8E"  /* info U+E88E */
 #define AETHER_SYM_COPROC     "\xEE\x8C\xA2"  /* memory U+E322 */
+#define AETHER_SYM_UPDATE     "\xEF\x8B\x8D"  /* system_update U+F2CD */
 #define AETHER_SYM_WIFI_0     "\xEF\x82\xB0"  /* signal_wifi_0_bar U+F0B0 */
 #define AETHER_SYM_WIFI_1     "\xEE\xAF\xA4"  /* network_wifi_1_bar U+EBE4 */
 #define AETHER_SYM_WIFI_2     "\xEE\xAF\x96"  /* network_wifi_2_bar U+EBD6 */

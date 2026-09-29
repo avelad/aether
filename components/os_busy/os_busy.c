@@ -11,6 +11,7 @@
  * root is deleted on the way out and its children go with it, so there is no
  * second flag that can disagree with what is on the panel. */
 static lv_obj_t *s_root;
+static lv_obj_t *s_icon;
 static lv_obj_t *s_title;
 static lv_obj_t *s_detail;
 static lv_obj_t *s_pct;
@@ -23,9 +24,10 @@ static lv_obj_t *s_warn;
  * it does nothing with what it catches. */
 static void eat_cb(lv_event_t *e) { (void)e; }
 
-void os_busy_begin(const char *title, const char *warning)
+void os_busy_begin(const char *icon, const char *title, const char *warning)
 {
     if (s_root) {                       /* already up: relabel, do not rebuild */
+        if (icon) lv_label_set_text(s_icon, icon);
         if (title) lv_label_set_text(s_title, title);
         if (warning) lv_label_set_text(s_warn, warning);
         return;
@@ -54,10 +56,10 @@ void os_busy_begin(const char *title, const char *warning)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_hor(s_root, 48, LV_PART_MAIN);   /* §6: `l`, 24 dp */
 
-    lv_obj_t *ico = lv_label_create(s_root);
-    lv_label_set_text(ico, AETHER_SYM_COPROC);
-    lv_obj_set_style_text_font(ico, &aether_icons_40, LV_PART_MAIN);
-    lv_obj_set_style_text_color(ico, lv_color_hex(0xe3902b), LV_PART_MAIN);
+    s_icon = lv_label_create(s_root);
+    lv_label_set_text(s_icon, icon ? icon : AETHER_SYM_COPROC);
+    lv_obj_set_style_text_font(s_icon, &aether_icons_40, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_icon, lv_color_hex(0xe3902b), LV_PART_MAIN);
 
     s_title = lv_label_create(s_root);
     lv_label_set_text(s_title, title ? title : "");
@@ -125,7 +127,7 @@ void os_busy_end(void)
 {
     if (!s_root) return;
     lv_obj_delete(s_root);
-    s_root = s_title = s_detail = s_pct = s_bar = s_warn = NULL;
+    s_root = s_icon = s_title = s_detail = s_pct = s_bar = s_warn = NULL;
     os_power_wake_unlock();
 }
 

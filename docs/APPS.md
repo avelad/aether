@@ -293,6 +293,25 @@ is the point of a rolling code.
 timings inside are the same convention, so the conversion is small, but the
 files do not interchange yet.
 
+## Updates
+
+The firmware of both chips, from the microSD card: what is installed (the
+system, its slot and date; the co-processor, and whether it is the one the
+system carries), where updates come from (the card; the Internet is shown as
+coming soon), and every firmware file in `/update` and the card root.
+
+A file is recognised by its own header, not its name, and is one of three
+things: **System + co-processor** (a P4 image, which carries its co-processor),
+**Co-processor only**, or **not compatible with this device** — said in exactly
+those words, never naming the board it was for. Installing asks first, with the
+checks it made; the system can be installed keeping the current co-processor.
+Writing raises the same full-screen curtain as every firmware write, and a
+system install restarts into the new image, which the bootloader abandons if it
+does not start. See [UPDATES.md](UPDATES.md).
+
+⚠️ On battery alone it will not write below 50 %; on a cable there is no
+minimum. The confirmation says which applies and why the button is off.
+
 ## Settings
 
 Grouped the way a phone groups them: connections first, then the device, then

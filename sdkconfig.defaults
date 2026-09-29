@@ -9,6 +9,13 @@ CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
+# --- Updates from the card (os_update) ---
+# A new system boots on probation and os_update_boot() confirms it once the
+# shell is up; one that never gets that far is abandoned by the bootloader for
+# the slot that wrote it. The bootloader is not updated over the air, so this
+# takes effect on a board only after one full flash over the cable.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
 # --- PSRAM (32 MB on-board, 32-bit HEX mode on the P4; framebuffers live here) ---
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_HEX=y

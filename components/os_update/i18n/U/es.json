@@ -1,0 +1,11 @@
+{
+  "U_CHECKING": "Comprobando la imagen",
+  "U_CP_TITLE": "Instalando el coprocesador",
+  "U_CP_WARN": "No quites la alimentación ni apagues el dispositivo. Si se interrumpe, el coprocesador conserva el firmware que tenía y hay que empezar de nuevo.",
+  "U_DEC": ",",
+  "U_RESTARTING": "Reiniciando…",
+  "U_STEP_1": "1 de 2",
+  "U_STEP_2": "2 de 2",
+  "U_SYS_TITLE": "Instalando el sistema",
+  "U_SYS_WARN": "No quites la alimentación ni apagues el dispositivo. Si se interrumpe, el dispositivo sigue arrancando la versión actual y hay que empezar de nuevo."
+}

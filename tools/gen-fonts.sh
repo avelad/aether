@@ -132,6 +132,11 @@ GLYPHS=(
     # firmware, not the radio it will one day be. Read from the .codepoints
     # file like the rest.
     "memory:e322:COPROC"
+    # The Updates app, and the install curtain while the SYSTEM is written (the
+    # chip above stays for the co-processor's). A phone with a down arrow:
+    # system_update is f2cd in the .codepoints file -- the same codepoint as
+    # install_mobile, which is an alias, not a second glyph.
+    "system_update:f2cd:UPDATE"
     # Wi-Fi signal strength, five steps. Bars rather than a number alone: dBm is
     # a logarithmic scale most people cannot place, and "is this one any good?"
     # is the question the list is there to answer.

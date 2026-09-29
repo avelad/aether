@@ -47,11 +47,8 @@ void coproc_report(void);
  * a flood, which is exactly when it stops working -- see RID_LINK_REQ_LOG_TAIL. */
 bool coproc_log_tail(char *out, size_t cap);
 
-/* Where Settings looks for an image, and what coproc/README.md tells a person
- * to copy onto the card. One definition so the two cannot drift. */
-#define COPROC_IMAGE_PATH "/sdcard/aether-coproc.bin"
-
-/* Push an image at `path` into the co-processor's inactive slot and tell it to
+/* Push an image at `path` -- a co-processor image the Updates app found on the
+ * card (os_update) -- into the co-processor's inactive slot and tell it to
  * boot that next. `progress` is called with 0..100 and may be NULL.
  *
  * The co-processor verifies a SHA-256 of the whole image before accepting it,
@@ -67,7 +64,7 @@ bool coproc_update(const char *path, void (*progress)(int pct));
  * to take the card out, copy a file onto it and press Install, which makes
  * every co-processor change cost a trip to a laptop; an image the P4 already
  * carries can be pushed the moment the two disagree about which firmware is
- * running. See coproc_sync() in main. */
+ * running. See os_update_boot() in components/os_update. */
 bool coproc_update_image(const uint8_t *img, size_t len, void (*progress)(int pct));
 
 /* The version string an ESP-IDF image carries in its own esp_app_desc_t. False

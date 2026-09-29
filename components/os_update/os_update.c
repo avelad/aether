@@ -1,0 +1,743 @@
+/*
+ * os_update — see os_update.h for what this owns and why.
+ *
+ * THE SHAPE, borrowed from the old Settings › Co-processor screen because it
+ * had already paid for its lessons: a worker task does anything that can take
+ * longer than a frame (hashing a 5 MB file, writing flash, talking over the
+ * link), it only ever writes the small volatile state below, and an LVGL timer
+ * renders that state -- here, into the os_busy curtain. The timer belongs to
+ * the LVGL timer list, not to a screen, so an install outlives the app that
+ * started it and the curtain comes down when the install ends.
+ */
+#include "os_update.h"
+
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_log.h"
+#include "esp_app_desc.h"
+#include "esp_ota_ops.h"
+#include "nvs.h"
+#include "mbedtls/sha256.h"
+#include "lvgl.h"
+
+#include "aether_icons.h"
+#include "board.h"
+#include "coproc.h"
+#include "os_busy.h"
+#include "os_i18n.h"
+#include "svc_scan.h"
+
+#if __has_include("hal/efuse_hal.h")
+#include "hal/efuse_hal.h"
+#define HAVE_EFUSE_HAL 1
+#endif
+
+#include "os_update_i18n_U.inc"
+
+static const char *TAG = "os_update";
+
+static const char *U(int id)
+{
+    const char *s = U_STR[os_i18n_lang()][id];
+    return s ? s : U_STR[OS_LANG_EN][id];
+}
+
+/* --- persistent choices ----------------------------------------------------
+ *
+ * cp_pin     the co-processor was chosen by hand ("system only", or a
+ *            co-processor image from the card): the boot sync leaves it alone.
+ * after_sys  a combined install has just rebooted: the sync is step 2 of 2,
+ *            and says so on the curtain. */
+#define NVS_NS "update"
+
+static bool nvs_flag(const char *key)
+{
+    nvs_handle_t h;
+    int32_t v = 0;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) return false;
+    if (nvs_get_i32(h, key, &v) != ESP_OK) v = 0;
+    nvs_close(h);
+    return v != 0;
+}
+
+static void nvs_set_flag(const char *key, bool on)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
+        ESP_LOGE(TAG, "nvs: cannot record %s", key);
+        return;
+    }
+    if (on) nvs_set_i32(h, key, 1);
+    else    nvs_erase_key(h, key);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+/* --- what this system is ---------------------------------------------------- */
+
+static const uint8_t *s_carried;
+static size_t         s_carried_len;
+
+#ifndef ESP_PLATFORM
+/* The simulator has no image header; sim/update_stub.c describes a V1. */
+const aether_fw_desc_t *os_update_sim_desc(void);
+#endif
+
+/* Our own descriptor, read from where the linker put it: straight after
+ * esp_app_desc_t in the first DROM segment, which is where the image format
+ * says it is and where esp_app_get_description() points. */
+static const aether_fw_desc_t *running_desc(void)
+{
+#ifdef ESP_PLATFORM
+    const aether_fw_desc_t *d = (const aether_fw_desc_t *)
+        ((const uint8_t *)esp_app_get_description() + sizeof(esp_app_desc_t));
+    return d->magic == AETHER_FW_DESC_MAGIC ? d : NULL;
+#else
+    return os_update_sim_desc();
+#endif
+}
+
+static void host_of(fw_host_t *h)
+{
+    const board_info_t *bi = board_info();
+    switch (bi ? bi->target : BOARD_TARGET_T_DISPLAY_P4) {
+    case BOARD_TARGET_T_DISPLAY_P4_V2:  h->board = FW_BOARD_V2;  break;
+    case BOARD_TARGET_T_DISPLAY_P4_AIR: h->board = FW_BOARD_AIR; break;
+    default:                            h->board = FW_BOARD_V1;  break;
+    }
+    h->coproc_chip = h->board == FW_BOARD_V1 ? FW_CHIP_ESP32C6 : FW_CHIP_ESP32C5;
+#ifdef HAVE_EFUSE_HAL
+    h->chip_rev = (int)efuse_hal_chip_revision();
+#else
+    h->chip_rev = -1;
+#endif
+}
+
+void os_update_running(os_update_running_t *out)
+{
+    memset(out, 0, sizeof *out);
+    const esp_app_desc_t *a = esp_app_get_description();
+    fw_info_t *in = &out->info;
+    in->kind = FW_KIND_SYSTEM;
+    in->chip = FW_CHIP_ESP32P4;
+    in->hash_appended = true;
+    snprintf(in->version, sizeof in->version, "%s", a->version);
+    snprintf(in->project, sizeof in->project, "%s", a->project_name);
+    snprintf(in->date, sizeof in->date, "%s", a->date);
+    snprintf(in->time, sizeof in->time, "%s", a->time);
+#ifdef ESP_PLATFORM
+    memcpy(in->elf_sha, a->app_elf_sha256, sizeof in->elf_sha);
+#endif
+    const aether_fw_desc_t *d = running_desc();
+    if (d) { in->has_desc = true; in->desc = *d; }
+
+    const esp_partition_t *p = esp_ota_get_running_partition();
+    snprintf(out->slot, sizeof out->slot, "%s", p ? p->label : "?");
+    host_of(&out->host);
+}
+
+/* --- the worker and the state it publishes ------------------------------- */
+
+static volatile bool               s_worker;     /* one at a time            */
+static volatile os_update_op_t     s_op;
+static volatile os_update_phase_t  s_phase;
+static volatile int                s_pct;
+static volatile os_update_err_t    s_err;
+
+/* What the curtain names. Written before the phase that shows it. */
+static char s_what[80];
+static long s_what_size;
+static bool s_step;          /* part of a two-step combined install */
+
+static os_update_coproc_t s_cp;  /* written by the worker, copied out whole */
+static uint8_t            s_cp_sha[32];   /* what it runs, when it said */
+
+static volatile bool s_borrowed;
+static volatile bool s_release_wanted;
+static lv_timer_t   *s_tick;
+static bool          s_curtain;
+
+#define BORROW_MS 3000
+
+static bool take_link(void)
+{
+    if (!s_borrowed) s_borrowed = svc_scan_link_borrow(BORROW_MS);
+    return s_borrowed;
+}
+
+/* Hands the link back and lets the co-processor go if nobody wants it. Never
+ * while a worker runs: a chip mid-write must not lose its power. */
+static void give_link(void)
+{
+    if (s_borrowed) { s_borrowed = false; svc_scan_link_return(); }
+    if (!svc_scan_running()) coproc_stop();
+}
+
+static void on_progress(int pct) { s_pct = pct; }
+
+/* How a worker body ends: the state it leaves behind. The body RETURNS after
+ * this; the trampoline below is the only place a task deletes itself, so no
+ * body relies on vTaskDelete() not returning. */
+static void end(os_update_phase_t phase, os_update_err_t err)
+{
+    s_err = err;
+    s_phase = phase;
+}
+
+static void trampoline(void *arg)
+{
+    ((void (*)(void))arg)();
+    s_worker = false;
+    vTaskDelete(NULL);
+}
+
+/* "5990546-dirty@ota_0" -> version and slot. */
+static void read_coproc(void)
+{
+    char v[64];
+    os_update_coproc_t cp = s_cp;
+    cp.pinned = nvs_flag("cp_pin");
+    if (!coproc_version(v, sizeof v)) {
+        cp.state = OS_UPD_CP_ABSENT;
+        s_cp = cp;
+        return;
+    }
+    char *at = strchr(v, '@');
+    if (at) { *at = '\0'; snprintf(cp.slot, sizeof cp.slot, "%s", at + 1); }
+    else    snprintf(cp.slot, sizeof cp.slot, "?");
+    snprintf(cp.version, sizeof cp.version, "%s", v);
+
+    uint8_t sha[32];
+    const aether_fw_desc_t *d = running_desc();
+    cp.sha_known = coproc_app_sha(sha);
+    if (cp.sha_known) memcpy(s_cp_sha, sha, sizeof sha);
+    cp.matches_carried = cp.sha_known && d &&
+                         memcmp(sha, d->coproc_elf_sha, sizeof sha) == 0;
+    cp.state = OS_UPD_CP_READY;
+    s_cp = cp;
+}
+
+static bool start_worker(void (*body)(void), const char *name, os_update_op_t op)
+{
+    if (s_worker) return false;
+    s_worker = true;
+    /* A release still pending from the last worker is cancelled: this one
+     * inherits the borrow, and the tick must not hand the link back under it. */
+    s_release_wanted = false;
+    s_op = op;
+    s_pct = 0;
+    s_err = OS_UPD_OK;
+    /* 8 KB: a SHA-256 context and the link's request path on top of stdio. The
+     * 16 KB read buffer is on the heap, not here -- ESP-IDF counts BYTES. */
+    if (xTaskCreate(trampoline, name, 8192, (void *)body, 4, NULL) != pdPASS) {
+        s_worker = false;
+        return false;
+    }
+    return true;
+}
+
+/* --- hashing a file -------------------------------------------------------- */
+
+#define CHUNK (16 * 1024)
+
+/* The integrity check an install depends on: the SHA-256 of every byte but the
+ * last 32 equals the last 32. A card copy cut short or bit-flipped fails here,
+ * before anything is erased. esp_ota_end() checks again after the write; this
+ * one is what keeps a bad file from costing a slot. */
+static os_update_err_t verify_file(const char *path, const fw_info_t *info, uint8_t *buf)
+{
+    struct stat st;
+    if (stat(path, &st) != 0) return OS_UPD_E_READ;
+    const size_t hashed = fw_image_hashed_len(info, (size_t)st.st_size);
+    if (hashed == 0) return OS_UPD_E_CORRUPT;
+
+    FILE *f = fopen(path, "rb");
+    if (!f) return OS_UPD_E_READ;
+
+    mbedtls_sha256_context sha;
+    mbedtls_sha256_init(&sha);
+    mbedtls_sha256_starts(&sha, 0);
+    size_t done = 0;
+    os_update_err_t err = OS_UPD_OK;
+    while (done < hashed) {
+        size_t want = hashed - done < CHUNK ? hashed - done : CHUNK;
+        if (fread(buf, 1, want, f) != want) { err = OS_UPD_E_READ; break; }
+        mbedtls_sha256_update(&sha, buf, want);
+        done += want;
+        s_pct = (int)((uint64_t)done * 100 / hashed);
+    }
+    uint8_t digest[32], tail[32];
+    mbedtls_sha256_finish(&sha, digest);
+    mbedtls_sha256_free(&sha);
+    if (err == OS_UPD_OK && fread(tail, 1, 32, f) != 32) err = OS_UPD_E_READ;
+    fclose(f);
+    if (err == OS_UPD_OK && memcmp(digest, tail, 32) != 0) err = OS_UPD_E_CORRUPT;
+    return err;
+}
+
+/* --- installing the system ------------------------------------------------- */
+
+static os_update_file_t s_file;   /* the one being installed */
+static bool             s_keep;
+
+static void system_body(void)
+{
+    uint8_t *buf = malloc(CHUNK);
+    if (!buf) { end(OS_UPD_FAILED, OS_UPD_E_WRITE); return; }
+
+    s_phase = OS_UPD_VERIFY;
+    os_update_err_t err = verify_file(s_file.path, &s_file.info, buf);
+    if (err != OS_UPD_OK) { free(buf); end(OS_UPD_FAILED, err); return; }
+
+    const esp_partition_t *slot = esp_ota_get_next_update_partition(NULL);
+    FILE *f = slot ? fopen(s_file.path, "rb") : NULL;
+    if (!f) {
+        free(buf);
+        end(OS_UPD_FAILED, slot ? OS_UPD_E_READ : OS_UPD_E_WRITE);
+        return;
+    }
+
+    s_pct = 0;
+    s_phase = OS_UPD_WRITE;
+    ESP_LOGI(TAG, "writing %s (%ld bytes) into %s", s_file.name, s_file.size, slot->label);
+    /* Sequential: the slot is erased a sector ahead of the write rather than
+     * all at once, so the bar moves from the first second instead of sitting
+     * at zero through a six-megabyte erase. */
+    esp_ota_handle_t h = 0;
+    if (esp_ota_begin(slot, OTA_WITH_SEQUENTIAL_WRITES, &h) != ESP_OK) {
+        fclose(f);
+        free(buf);
+        end(OS_UPD_FAILED, OS_UPD_E_WRITE);
+        return;
+    }
+    long done = 0;
+    while (done < s_file.size) {
+        const size_t n = fread(buf, 1, CHUNK, f);
+        if (n == 0) { err = OS_UPD_E_READ; break; }
+        if (esp_ota_write(h, buf, n) != ESP_OK) { err = OS_UPD_E_WRITE; break; }
+        done += (long)n;
+        s_pct = (int)((int64_t)done * 100 / s_file.size);
+    }
+    fclose(f);
+    free(buf);
+    if (err != OS_UPD_OK) { esp_ota_abort(h); end(OS_UPD_FAILED, err); return; }
+    /* esp_ota_end() validates the whole image in place -- segments, checksum,
+     * the appended hash -- and refuses to mark a slot bootable otherwise. */
+    if (esp_ota_end(h) != ESP_OK || esp_ota_set_boot_partition(slot) != ESP_OK) {
+        end(OS_UPD_FAILED, OS_UPD_E_WRITE);
+        return;
+    }
+
+    /* THE CHOICE ABOUT THE CO-PROCESSOR IS WRITTEN BEFORE THE RESTART, because
+     * the next thing to read it is the new system's boot sync. */
+    nvs_set_flag("cp_pin", s_keep);
+    nvs_set_flag("after_sys", !s_keep);
+
+    s_pct = 100;
+    s_phase = OS_UPD_RESTART;
+    ESP_LOGW(TAG, "system written to %s; restarting into it", slot->label);
+    /* Long enough for the curtain to say so. The new image boots on probation
+     * and os_update_boot() confirms it; if it never gets that far, the
+     * bootloader goes back to the one that wrote it. */
+    vTaskDelay(pdMS_TO_TICKS(1500));
+    board_restart();
+    end(OS_UPD_DONE, OS_UPD_OK);
+}
+
+/* --- installing a co-processor image from the card ------------------------ */
+
+static void coproc_body(void)
+{
+    uint8_t *buf = malloc(CHUNK);
+    if (!buf) { end(OS_UPD_FAILED, OS_UPD_E_WRITE); return; }
+    s_phase = OS_UPD_VERIFY;
+    const os_update_err_t err = verify_file(s_file.path, &s_file.info, buf);
+    free(buf);
+    if (err != OS_UPD_OK) { end(OS_UPD_FAILED, err); return; }
+
+    s_pct = 0;
+    s_phase = OS_UPD_WRITE;
+    if (!take_link() || (!coproc_is_up() && !coproc_start())) {
+        end(OS_UPD_FAILED, OS_UPD_E_LINK);
+        return;
+    }
+    if (!coproc_update(s_file.path, on_progress)) {
+        end(OS_UPD_FAILED, OS_UPD_E_WRITE);
+        return;
+    }
+
+    /* Pinned as soon as the far chip has accepted it, so a power cut between
+     * here and the answer below still leaves the boot sync out of it. */
+    nvs_set_flag("cp_pin", true);
+    nvs_set_flag("after_sys", false);
+
+    /* THE ANSWER COMES FROM THE CHIP: accepted is not booted, and its own
+     * bootloader can still roll back. A power cycle and a question are the
+     * only way to tell those apart. The borrow is held across it. */
+    coproc_stop();
+    if (coproc_start()) read_coproc();
+    else                s_cp.state = OS_UPD_CP_ABSENT;
+    end(OS_UPD_DONE, OS_UPD_OK);
+}
+
+/* --- asking the co-processor what it runs --------------------------------- */
+
+static void probe_body(void)
+{
+    /* Already up if the receiver runs or the app was opened before: ask, do
+     * not power-cycle it again. */
+    if (take_link() && (coproc_is_up() || coproc_start())) {
+        read_coproc();
+    } else {
+        os_update_coproc_t cp = s_cp;
+        cp.state = OS_UPD_CP_ABSENT;
+        cp.pinned = nvs_flag("cp_pin");
+        s_cp = cp;
+    }
+    end(OS_UPD_IDLE, OS_UPD_OK);
+}
+
+/* --- the boot sync --------------------------------------------------------- */
+
+static void mark_valid(void)
+{
+    const esp_partition_t *run = esp_ota_get_running_partition();
+    esp_ota_img_states_t st;
+    if (run && esp_ota_get_state_partition(run, &st) == ESP_OK &&
+        st == ESP_OTA_IMG_PENDING_VERIFY) {
+        /* The shell is drawn and every service started: this image boots.
+         * Confirmed BEFORE the co-processor push, deliberately -- a power cut
+         * during that push must not also cost the system it just installed. */
+        if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK)
+            ESP_LOGW(TAG, "%s confirmed; rollback cancelled", run->label);
+        else
+            ESP_LOGE(TAG, "could not confirm %s", run->label);
+    }
+}
+
+static void sync_body(void)
+{
+    mark_valid();
+
+    const bool step = nvs_flag("after_sys");
+    nvs_set_flag("after_sys", false);
+
+    char ours[64] = {0};
+    if (s_carried == NULL ||
+        !coproc_image_version(s_carried, s_carried_len, ours, sizeof ours)) {
+        ESP_LOGW(TAG, "this system carries no co-processor image");
+        end(OS_UPD_IDLE, OS_UPD_OK);
+        return;
+    }
+    if (nvs_flag("cp_pin")) {
+        /* Chosen by hand, and it stays chosen until a combined install. */
+        ESP_LOGI(TAG, "co-processor pinned by hand; carried %s left unused", ours);
+        end(OS_UPD_IDLE, OS_UPD_OK);
+        return;
+    }
+    if (!take_link()) {
+        /* The receiver would not lend it. The two will still disagree next
+         * boot, and a co-processor on the previous firmware still works. */
+        ESP_LOGW(TAG, "the receiver would not lend the link");
+        end(OS_UPD_IDLE, OS_UPD_E_LINK);
+        return;
+    }
+    /* Every way out from here gives the link back when the worker ends. */
+    s_release_wanted = true;
+    if (!coproc_is_up() && !coproc_start()) {
+        ESP_LOGW(TAG, "no co-processor to sync with");
+        end(OS_UPD_IDLE, OS_UPD_E_LINK);
+        return;
+    }
+    char theirs[64] = {0};
+    if (!coproc_version(theirs, sizeof theirs)) {
+        ESP_LOGW(TAG, "the co-processor will not say what it runs");
+        end(OS_UPD_IDLE, OS_UPD_E_LINK);
+        return;
+    }
+
+    /* THE HASH IF IT CAN, THE VERSION IF IT CANNOT. app_elf_sha256 changes
+     * with every build; a git describe does not change across two builds of a
+     * dirty tree. A co-processor too old to answer the hash is the one that
+     * most needs replacing, so the version is the fallback that gets one new
+     * image across, after which the exact check works. */
+    uint8_t ours_sha[32], theirs_sha[32];
+    const bool exact = coproc_image_elf_sha(s_carried, s_carried_len, ours_sha) &&
+                       coproc_app_sha(theirs_sha);
+    /* PREFIX, NOT EQUALITY: the reply carries "@ota_N", where it runs from. */
+    const bool same = exact ? memcmp(ours_sha, theirs_sha, 32) == 0
+                            : strncmp(theirs, ours, strlen(ours)) == 0;
+    if (same) {
+        ESP_LOGI(TAG, "co-processor on %s; nothing to do (%s)", theirs,
+                 exact ? "image hash" : "version only");
+        end(OS_UPD_IDLE, OS_UPD_OK);
+        return;
+    }
+
+    fw_host_t host;
+    host_of(&host);
+    snprintf(s_what, sizeof s_what, "%s %s", os_update_chip_name(host.coproc_chip), ours);
+    s_what_size = (long)s_carried_len;
+    s_step = step;
+    s_pct = 0;
+    s_phase = OS_UPD_WRITE;          /* this, and only this, raises the curtain */
+    ESP_LOGW(TAG, "co-processor runs %s, this system carries %s -- updating", theirs, ours);
+    if (!coproc_update_image(s_carried, s_carried_len, on_progress)) {
+        ESP_LOGE(TAG, "the update did not take; the co-processor keeps %s", theirs);
+        end(OS_UPD_FAILED, OS_UPD_E_WRITE);
+        return;
+    }
+    coproc_stop();
+    if (coproc_start() && coproc_version(theirs, sizeof theirs))
+        ESP_LOGW(TAG, "co-processor now runs %s", theirs);
+    else
+        ESP_LOGE(TAG, "the co-processor did not come back from the update");
+    end(OS_UPD_DONE, OS_UPD_OK);
+}
+
+/* --- the curtain ----------------------------------------------------------- */
+
+static bool curtain_wanted(os_update_op_t op, os_update_phase_t ph)
+{
+    if (op == OS_UPD_OP_SYNC) return ph == OS_UPD_WRITE;
+    if (op == OS_UPD_OP_SYSTEM || op == OS_UPD_OP_COPROC)
+        return ph == OS_UPD_VERIFY || ph == OS_UPD_WRITE || ph == OS_UPD_RESTART;
+    return false;
+}
+
+static void curtain_render(os_update_op_t op, os_update_phase_t ph, int pct)
+{
+    const bool sys = op == OS_UPD_OP_SYSTEM;
+    os_busy_begin(sys ? AETHER_SYM_UPDATE : AETHER_SYM_COPROC,
+                  U(sys ? U_SYS_TITLE : U_CP_TITLE),
+                  U(sys ? U_SYS_WARN : U_CP_WARN));
+    s_curtain = true;
+
+    char size[24], line[160];
+    os_update_fmt_size(s_what_size, size, sizeof size);
+    if (ph == OS_UPD_VERIFY) {
+        os_busy_progress(pct, U(U_CHECKING));
+        return;
+    }
+    if (ph == OS_UPD_RESTART) {
+        os_busy_progress(100, U(U_RESTARTING));
+        return;
+    }
+    if (s_step) snprintf(line, sizeof line, "%s  \xC2\xB7  %s  \xC2\xB7  %s",
+                         U(op == OS_UPD_OP_SYSTEM ? U_STEP_1 : U_STEP_2), s_what, size);
+    else        snprintf(line, sizeof line, "%s  \xC2\xB7  %s", s_what, size);
+    os_busy_progress(pct, line);
+}
+
+static void tick_cb(lv_timer_t *t)
+{
+    (void)t;
+    const os_update_op_t op = s_op;
+    const os_update_phase_t ph = s_phase;
+
+    if (curtain_wanted(op, ph)) curtain_render(op, ph, s_pct);
+    else if (s_curtain) { os_busy_end(); s_curtain = false; }
+
+    if (s_worker) return;
+    /* The worker is over. Give back what it borrowed if somebody asked, and
+     * stop ticking unless the app still wants the link (it releases later). */
+    if (s_release_wanted) { s_release_wanted = false; give_link(); }
+    if (!s_curtain) { lv_timer_delete(s_tick); s_tick = NULL; }
+}
+
+static void ensure_tick(void)
+{
+    if (!s_tick) s_tick = lv_timer_create(tick_cb, 200, NULL);
+}
+
+/* --- public ---------------------------------------------------------------- */
+
+void os_update_init(const uint8_t *carried, size_t len)
+{
+    s_carried = carried;
+    s_carried_len = len;
+}
+
+void os_update_boot(void)
+{
+    s_phase = OS_UPD_IDLE;
+    if (!start_worker(sync_body, "upd_sync", OS_UPD_OP_SYNC)) return;
+    ensure_tick();
+}
+
+bool os_update_probe(void)
+{
+    if (s_worker) return false;
+    os_update_coproc_t cp = s_cp;
+    if (cp.state != OS_UPD_CP_READY) cp.state = OS_UPD_CP_CONNECTING;
+    s_cp = cp;
+    s_phase = OS_UPD_IDLE;
+    return start_worker(probe_body, "upd_probe", OS_UPD_OP_NONE);
+}
+
+void os_update_coproc(os_update_coproc_t *out)
+{
+    *out = s_cp;
+    out->pinned = nvs_flag("cp_pin");
+}
+
+void os_update_release(void)
+{
+    if (s_worker) { s_release_wanted = true; ensure_tick(); return; }
+    give_link();
+}
+
+void os_update_status(os_update_status_t *out)
+{
+    out->op = s_op;
+    out->phase = s_phase;
+    out->pct = s_pct;
+    out->err = s_err;
+}
+
+bool os_update_busy(void) { return s_worker; }
+
+void os_update_power(os_update_power_t *out)
+{
+    board_battery_t b;
+    memset(out, 0, sizeof *out);
+    out->percent = -1;
+    if (!board_battery_read(&b)) {
+        /* No gauge to ask. A rule that can never be satisfied would lock the
+         * device out of updates for good, so the unknown case is allowed. */
+        out->ok = true;
+        return;
+    }
+    out->external = b.external || !b.present;
+    out->percent = b.present ? b.percent : -1;
+    out->ok = out->external || (out->percent >= OS_UPDATE_MIN_BATTERY) ||
+              (out->percent < 0);
+}
+
+os_update_err_t os_update_install(const os_update_file_t *f, bool keep_coproc)
+{
+    if (s_worker) return OS_UPD_E_BUSY;
+    if (!f || !f->compatible) return OS_UPD_E_INCOMPATIBLE;
+    os_update_power_t pw;
+    os_update_power(&pw);
+    if (!pw.ok) return OS_UPD_E_POWER;
+
+    s_file = *f;
+    s_keep = keep_coproc;
+    snprintf(s_what, sizeof s_what, "%s", f->name);
+    s_what_size = f->size;
+    s_step = f->info.kind == FW_KIND_SYSTEM && !keep_coproc;
+    s_phase = OS_UPD_IDLE;
+
+    const bool sys = f->info.kind == FW_KIND_SYSTEM;
+    if (!start_worker(sys ? system_body : coproc_body, sys ? "upd_sys" : "upd_cp",
+                      sys ? OS_UPD_OP_SYSTEM : OS_UPD_OP_COPROC))
+        return OS_UPD_E_BUSY;
+    ensure_tick();
+    tick_cb(NULL);            /* the curtain now, not a tick from now */
+    return OS_UPD_OK;
+}
+
+/* --- the card --------------------------------------------------------------- */
+
+static bool is_bin(const char *name)
+{
+    const size_t n = strlen(name);
+    return n > 4 && name[0] != '.' && strcasecmp(name + n - 4, ".bin") == 0;
+}
+
+static int scan_dir(const char *dir, const fw_host_t *host, const os_update_running_t *run,
+                    os_update_file_t *out, int n, int max)
+{
+    DIR *d = opendir(dir);
+    if (!d) return n;
+    struct dirent *e;
+    uint8_t head[FW_IMAGE_HEAD_BYTES];
+    const int64_t mine = fw_image_build_stamp(run->info.date, run->info.time);
+
+    while (n < max && (e = readdir(d)) != NULL) {
+        if (!is_bin(e->d_name)) continue;
+        os_update_file_t *f = &out[n];
+        memset(f, 0, sizeof *f);
+        snprintf(f->path, sizeof f->path, "%s/%s", dir, e->d_name);
+        snprintf(f->name, sizeof f->name, "%s", e->d_name);
+
+        struct stat st;
+        if (stat(f->path, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        f->size = (long)st.st_size;
+        FILE *fp = fopen(f->path, "rb");
+        if (!fp) continue;
+        const size_t got = fread(head, 1, sizeof head, fp);
+        fclose(fp);
+        if (!fw_image_parse(head, got, &f->info)) continue;   /* not firmware */
+
+        f->compatible = fw_image_compatible(&f->info, host) &&
+                        fw_image_hashed_len(&f->info, (size_t)f->size) > 0;
+        if (f->info.kind == FW_KIND_SYSTEM) {
+            const int64_t theirs = fw_image_build_stamp(f->info.date, f->info.time);
+            if (memcmp(f->info.elf_sha, run->info.elf_sha, 32) == 0 && theirs == mine)
+                f->age = OS_UPD_AGE_SAME;
+            else if (theirs && mine)
+                f->age = theirs > mine ? OS_UPD_AGE_NEWER
+                       : theirs < mine ? OS_UPD_AGE_OLDER : OS_UPD_AGE_SAME;
+        } else if (f->info.kind == FW_KIND_COPROC && s_cp.state == OS_UPD_CP_READY &&
+                   s_cp.sha_known && memcmp(f->info.elf_sha, s_cp_sha, 32) == 0) {
+            /* Only "this is the one it runs" is knowable: the far chip reports a
+             * hash and a git describe, never a build date. */
+            f->age = OS_UPD_AGE_SAME;
+        }
+        n++;
+    }
+    closedir(d);
+    return n;
+}
+
+static int by_rank(const void *a, const void *b)
+{
+    const os_update_file_t *x = a, *y = b;
+    if (x->compatible != y->compatible) return x->compatible ? -1 : 1;
+    if (x->info.kind != y->info.kind) return x->info.kind < y->info.kind ? -1 : 1;
+    const int64_t sx = fw_image_build_stamp(x->info.date, x->info.time);
+    const int64_t sy = fw_image_build_stamp(y->info.date, y->info.time);
+    if (sx != sy) return sx > sy ? -1 : 1;
+    return strcmp(x->name, y->name);
+}
+
+int os_update_scan(os_update_file_t *out, int max)
+{
+    os_update_running_t run;
+    os_update_running(&run);
+    int n = scan_dir(OS_UPDATE_DIR, &run.host, &run, out, 0, max);
+    n = scan_dir("/sdcard", &run.host, &run, out, n, max);
+    qsort(out, (size_t)n, sizeof *out, by_rank);
+    return n;
+}
+
+/* --- formatting ------------------------------------------------------------- */
+
+void os_update_fmt_size(long bytes, char *out, size_t cap)
+{
+    if (bytes >= 1024 * 1024) {
+        const long tenths = (bytes * 10 + 512 * 1024) / (1024 * 1024);
+        snprintf(out, cap, "%ld%s%ld MB", tenths / 10, U(U_DEC), tenths % 10);
+    } else {
+        snprintf(out, cap, "%ld KB", (bytes + 512) / 1024);
+    }
+}
+
+const char *os_update_chip_name(uint16_t chip)
+{
+    switch (chip) {
+    case FW_CHIP_ESP32C6: return "ESP32-C6";
+    case FW_CHIP_ESP32C5: return "ESP32-C5";
+    case FW_CHIP_ESP32P4: return "ESP32-P4";
+    default:              return "ESP32";
+    }
+}

@@ -33,7 +33,20 @@ function readFlasherArgs(root, id) {
   return { dir, args: JSON.parse(readFileSync(f, "utf8")) };
 }
 
-function buildEntry(root, id, outDir) {
+// The name a card copy is given. The device never reads it -- the Updates app
+// identifies a file by its own header (components/fw_image) -- but a person
+// with three boards and a card reader does, so it says which board or chip and
+// which commit. `app` images carry their co-processor, which is what makes them
+// the combined update.
+function sdName(id, git) {
+  const b = BUILDS[id];
+  const tag = git ?? "local";
+  return b.role === "app"
+    ? `aether-${b.board}-${tag}.bin`
+    : `aether-coproc-${b.target.replace(/^esp32/, "")}-${tag}.bin`;
+}
+
+function buildEntry(root, id, outDir, git) {
   const found = readFlasherArgs(root, id);
   if (!found) return null;
   const { dir, args } = found;
@@ -62,12 +75,17 @@ function buildEntry(root, id, outDir) {
     })
     .sort((a, x) => a.offset - x.offset);
 
-  const otaPart = b.role === "coproc"
-    ? parts.find((part) => part.path === `${id}/${b.app}`)
-    : null;
-  if (b.role === "coproc" && !otaPart) {
+  // THE APPLICATION IMAGE ALONE is what goes on the card, for both roles --
+  // never the bootloader, the partition table or a merged flash image, which
+  // the device's OTA path would reject.
+  const otaPart = parts.find((part) => part.path === `${id}/${b.app}`);
+  if (!otaPart) {
     throw new Error(`${id}: application image ${b.app} is missing from flash_files`);
   }
+  const sdDir = path.join(outDir, "sd");
+  mkdirSync(sdDir, { recursive: true });
+  const filename = sdName(id, git);
+  copyFileSync(path.join(outDir, otaPart.path), path.join(sdDir, filename));
 
   return {
     id,
@@ -85,12 +103,13 @@ function buildEntry(root, id, outDir) {
     // Ours, not the IDF's: the P4 is the board's own USB, the co-processors are
     // only reachable through a USB-TTL adapter.
     connection: b.role === "app" ? "usb" : "uart",
-    ...(b.role === "coproc" ? {
-      ota: {
-        path: otaPart.path,
-        filename: "aether-coproc.bin",
-      },
-    } : {}),
+    // What the web flasher offers as "download for the microSD", and the copy
+    // `npm run build` leaves in dist/sd/ under the same name.
+    ota: {
+      path: otaPart.path,
+      filename,
+      sd: `sd/${filename}`,
+    },
     parts,
   };
 }
@@ -100,9 +119,10 @@ export function collect({ root = ROOT_DEFAULT, log = console.log } = {}) {
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
 
+  const git = gitDescribe(root);
   const builds = [];
   for (const id of ORDER) {
-    const entry = buildEntry(root, id, outDir);
+    const entry = buildEntry(root, id, outDir, git);
     if (entry) builds.push(entry);
     else log(`dist: ${id} has not been built — left out`);
   }
@@ -114,7 +134,7 @@ export function collect({ root = ROOT_DEFAULT, log = console.log } = {}) {
   const have = new Set(builds.map((b) => b.id));
   const manifest = {
     generatedAt: new Date().toISOString(),
-    git: gitDescribe(root),
+    git,
     boards: BOARDS.map((b) => ({
       ...b,
       // The application first: it is what you want almost every time, and the

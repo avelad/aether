@@ -1,0 +1,11 @@
+{
+  "U_CHECKING": "Verifica dell'immagine",
+  "U_CP_TITLE": "Installazione del coprocessore",
+  "U_CP_WARN": "Non togliere l'alimentazione e non spegnere il dispositivo. Se si interrompe, il coprocessore mantiene il firmware che aveva e l'installazione va ricominciata.",
+  "U_DEC": ",",
+  "U_RESTARTING": "Riavvio…",
+  "U_STEP_1": "1 di 2",
+  "U_STEP_2": "2 di 2",
+  "U_SYS_TITLE": "Installazione del sistema",
+  "U_SYS_WARN": "Non togliere l'alimentazione e non spegnere il dispositivo. Se si interrompe, il dispositivo continua ad avviare la versione attuale e l'installazione va ricominciata."
+}

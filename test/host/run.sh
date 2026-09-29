@@ -21,6 +21,15 @@ cc -std=c11 -Wall -Wextra -O1 \
    -o /tmp/aether_mesh_payloads -lm
 /tmp/aether_mesh_payloads
 
+# What a firmware file on the card is -- system, co-processor, or not ours --
+# read from the file's own header rather than its name. Also reads dist/ when
+# it holds real builds, which pins the hand-made layouts to the toolchain's.
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/fw_image/include \
+   test/host/test_fw_image.c components/fw_image/fw_image.c \
+   -o /tmp/aether_fw_image_test
+/tmp/aether_fw_image_test
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/calc_engine/include \
    test/host/test_calc_engine.c components/calc_engine/calc_engine.c \

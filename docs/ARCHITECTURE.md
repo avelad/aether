@@ -37,7 +37,8 @@ multi-target build.
   app, so no app implements its own.
 - **Display rotation** (fixed value or auto via accelerometer, portrait default; landscape
   forced while a keyboard is active).
-- **Firmware update over cable** (USB) that preserves user settings (NVS) and data (SD) — §7.7.
+- **Firmware update** over cable (USB) or from the microSD (the Updates app), both preserving user
+  settings (NVS) and data (SD) — §7.7.
 - Apps: Compass, Camera, Maps (GPS + SD tiles + Remote ID overlay), Remote ID, Meshtastic,
   **Recorder** (if a mic is present), **NFC** and **Sub-GHz** on V1 and V2 (keyboard accessory —
   the same accessory fits both revisions) and NFC on the AIR, and — AIR only — **Infrared**.
@@ -524,7 +525,15 @@ the PSRAM framebuffer budget is unchanged. Touch coordinates are transformed to 
 Firmware can be flashed **over the cable (USB-C)**. The P4 partition table has a dedicated **NVS**
 partition and two 6 MiB app slots (`ota_0` and `ota_1`). Reflashing an app slot leaves NVS settings
 and the **microSD** (recordings, captures, maps, logs, NFC/IR saves) untouched. The only path that
-clears settings is the **factory reset** in Settings (NVS only; SD is never wiped). Changing from
+clears settings is the **factory reset** in Settings (NVS only; SD is never wiped).
+
+**From the card, too** — the Updates app (`components/os_update`, design in
+[UPDATES.md](UPDATES.md)). A system image is written into the inactive slot and
+booted on probation: `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` is on, the new image
+confirms itself once the shell is up, and one that never gets that far is
+abandoned for the slot that wrote it. The bootloader itself only changes over the
+cable, so a board gets rollback with its next full USB flash. A system image
+carries its co-processor, which the next boot pushes over the link. Changing from
 the previous 5 MiB slot layout requires flashing the new partition table and backing up and
 restoring internal LittleFS data, since `storage` moves and shrinks to 0x3D0000 bytes. The
 co-processor (C6/C5) is flashed separately over its own link (§8).
@@ -573,7 +582,8 @@ Direct reuse of the `esp32-p4` project with the network/web/MAVLink layers remov
   (BLE / BLE-LR / Wi-Fi-Beacon / Wi-Fi-NAN), RSSI, IDs and position; feeds the Maps overlay.
 - New-aircraft events raise a notification (the old "alarm") through `os_notify`.
 
-No OTA-over-link: the co-processor is flashed on its own; the P4 just reads/writes the link.
+The co-processor is updated over the link by the P4 (§7.7, `components/os_update`): from the
+image the system carries, at boot, or from a co-processor image on the card.
 
 ### 8.1 Co-processor dual-mode (decided — Phase 3)
 

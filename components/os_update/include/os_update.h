@@ -1,0 +1,173 @@
+/*
+ * os_update — installing firmware, for both chips.
+ *
+ * WHAT THIS OWNS: the whole of "change the firmware" that does not need a
+ * cable. The Updates app is its face; this is the part that must keep working
+ * when nobody is looking at that face -- an install the person walked away
+ * from, and the co-processor sync on the boot after a system update.
+ *
+ * THREE WAYS IN, TWO KINDS OF FILE. A system image (the P4's) carries the
+ * co-processor image it was built with (main/CMakeLists, EMBED_FILES), so it IS
+ * the combined update: install it, reboot, and the sync below brings the
+ * co-processor into step. "System only" is the same file with the carried
+ * co-processor left alone; "co-processor only" is a C6/C5 image. Both of those
+ * PIN the co-processor, so the next boot's sync does not quietly undo them.
+ * What a file is comes from its own header (fw_image.h), never from its name.
+ *
+ * ONE WORKER AT A TIME, and it owns the co-processor link while it runs. The
+ * link is borrowed from svc_scan, not taken (the lesson in the old Settings ›
+ * Co-processor screen: two tasks pumping one bus both lose).
+ *
+ * THE CURTAIN IS THIS COMPONENT'S. os_busy is raised for every write, by a
+ * timer that belongs to the LVGL timer list rather than to a screen, so it
+ * outlives the app and is lowered when the write is over.
+ *
+ * Calls marked (LVGL) are for the LVGL task; everything else is a query.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "fw_image.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Where the card is searched: this folder, then the card's root -- the root so
+ * the aether-coproc.bin the old Settings screen asked for is still found. */
+#define OS_UPDATE_DIR "/sdcard/update"
+
+/* Below this, on battery alone, nothing is written. On a cable (with or
+ * without a pack) there is no minimum. */
+#define OS_UPDATE_MIN_BATTERY 50
+
+/* Boot, from app_main, before the shell: the co-processor image this system
+ * carries. NULL/0 when it carries none (the simulator). */
+void os_update_init(const uint8_t *carried, size_t len);
+
+/* (LVGL) Once the shell is up: confirm this image to the bootloader, then bring
+ * the co-processor into step with the image it carries unless the person has
+ * pinned it. Raises the curtain only if something is actually written. */
+void os_update_boot(void);
+
+/* --- what is running ----------------------------------------------------- */
+
+typedef struct {
+    fw_info_t info;          /* this system, as its own header describes it   */
+    char      slot[20];      /* "ota_0" -- room for a whole partition label    */
+    fw_host_t host;          /* this board, for fw_image_compatible()          */
+} os_update_running_t;
+
+void os_update_running(os_update_running_t *out);
+
+typedef enum {
+    OS_UPD_CP_UNKNOWN = 0,
+    OS_UPD_CP_CONNECTING,
+    OS_UPD_CP_READY,
+    OS_UPD_CP_ABSENT,
+} os_update_cp_state_t;
+
+typedef struct {
+    os_update_cp_state_t state;
+    char version[64];        /* as reported, without the "@slot" suffix       */
+    char slot[20];
+    bool sha_known;          /* the chip answered RID_LINK_REQ_APP_SHA         */
+    bool matches_carried;    /* it runs exactly the image this system carries */
+    bool pinned;             /* the person chose a co-processor by hand       */
+} os_update_coproc_t;
+
+/* (LVGL) Ask the co-processor what it runs, on the worker. False if the worker
+ * is busy -- ask again later, the answer arrives through os_update_coproc(). */
+bool os_update_probe(void);
+void os_update_coproc(os_update_coproc_t *out);
+
+/* (LVGL) The app is closing: give the link back, now or when the worker ends. */
+void os_update_release(void);
+
+/* --- what is on the card -------------------------------------------------- */
+
+typedef enum {
+    OS_UPD_AGE_UNKNOWN = 0,
+    OS_UPD_AGE_OLDER,
+    OS_UPD_AGE_SAME,
+    OS_UPD_AGE_NEWER,
+} os_update_age_t;
+
+typedef struct {
+    char            path[160];
+    char            name[64];
+    long            size;
+    fw_info_t       info;
+    bool            compatible;
+    os_update_age_t age;     /* against what it would replace, when knowable */
+} os_update_file_t;
+
+/* Reads a few hundred bytes of every .bin in OS_UPDATE_DIR and the card root.
+ * Files that are not ESP images are skipped; the rest are returned, compatible
+ * first, newest first. Returns the count. */
+int os_update_scan(os_update_file_t *out, int max);
+
+/* --- installing ------------------------------------------------------------ */
+
+typedef struct {
+    bool ok;                 /* allowed to write now                           */
+    bool external;           /* on a cable                                     */
+    int  percent;            /* battery, -1 when there is none or no gauge     */
+} os_update_power_t;
+
+void os_update_power(os_update_power_t *out);
+
+typedef enum {
+    OS_UPD_IDLE = 0,
+    OS_UPD_VERIFY,           /* hashing the file                               */
+    OS_UPD_WRITE,            /* writing a slot, or pushing to the far chip     */
+    OS_UPD_RESTART,          /* the system is written; the device reboots      */
+    OS_UPD_DONE,
+    OS_UPD_FAILED,
+} os_update_phase_t;
+
+typedef enum {
+    OS_UPD_OP_NONE = 0,
+    OS_UPD_OP_SYSTEM,
+    OS_UPD_OP_COPROC,
+    OS_UPD_OP_SYNC,          /* the boot-time co-processor sync                */
+} os_update_op_t;
+
+typedef enum {
+    OS_UPD_OK = 0,
+    OS_UPD_E_POWER,          /* on battery, below the minimum                 */
+    OS_UPD_E_INCOMPATIBLE,
+    OS_UPD_E_READ,           /* the card                                       */
+    OS_UPD_E_CORRUPT,        /* the hash does not match: a damaged copy        */
+    OS_UPD_E_WRITE,          /* the flash, or the far chip refused it          */
+    OS_UPD_E_LINK,           /* no co-processor to talk to                     */
+    OS_UPD_E_BUSY,
+} os_update_err_t;
+
+typedef struct {
+    os_update_op_t    op;
+    os_update_phase_t phase;
+    int               pct;   /* 0..100 within the phase                        */
+    os_update_err_t   err;
+} os_update_status_t;
+
+/* (LVGL) Start installing `f`. `keep_coproc` applies to a system image: write
+ * only the system and pin the co-processor that is there. A system install
+ * ends in a restart; a co-processor install ends in OS_UPD_DONE. */
+os_update_err_t os_update_install(const os_update_file_t *f, bool keep_coproc);
+
+void os_update_status(os_update_status_t *out);
+bool os_update_busy(void);
+
+/* "4,6 MB" / "961 KB", with the current language's decimal separator. */
+void os_update_fmt_size(long bytes, char *out, size_t cap);
+
+/* The chip's marketing name, "ESP32-C6". */
+const char *os_update_chip_name(uint16_t chip);
+
+#ifdef __cplusplus
+}
+#endif

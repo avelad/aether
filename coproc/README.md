@@ -261,12 +261,18 @@ on a chip that is otherwise only recoverable with a screwdriver.
 
 Image today: 205 KB against 1 MB slots. Measure again when the radio lands.
 
-Updating it is **Settings › Co-processor**: copy `aether_coproc.bin` to the card
-as `aether-coproc.bin` and press Install. The screen reports the version and the
-slot, and the slot is what tells you the image booted rather than merely
-arriving.
+Updating it by hand is the **Updates** app: copy the image into `/update` on the
+card, under any name -- it is recognised by its own header, not its name -- and
+install it. `npm run build` leaves it in `dist/sd/` as
+`aether-coproc-<chip>-<git>.bin`, and the web flasher offers the same file.
 
     cd coproc/firmware && idf.py build
-    cp build/aether_coproc.bin /Volumes/<card>/aether-coproc.bin
+    cp build/aether_coproc.bin /Volumes/<card>/update/
+
+A co-processor installed by hand is **pinned**: the P4 normally pushes the image
+it carries whenever the two disagree (os_update's boot sync), and that would undo
+it on the next boot. The pin holds until a system image is installed without
+"keep the current co-processor". Nobody normally needs this route at all: a
+system image carries its matching co-processor.
 
 What the co-processor still does not do is sniff. That is the next piece.

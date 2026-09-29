@@ -11,7 +11,7 @@
 
 #include "board.h"
 #include "os_ui.h"
-#include "coproc_sync.h"
+#include "os_update.h"
 #include "os_core.h"
 #include "svc_vendor.h"
 #include "vendor_db.h"
@@ -64,6 +64,7 @@
 #endif
 #include "app_wifi.h"
 #include "app_net.h"
+#include "app_updates.h"
 #include "app_settings.h"
 
 static const char *TAG = "aether";
@@ -125,6 +126,10 @@ static void start_shell(void)
     app_subghz_register();   /* likewise: the CC1101 rides the same accessory */
     app_espectro_register(); /* and so does the nRF24 behind the 2.4 GHz scan  */
 #endif
+    /* The firmware of both chips, from the card. Beside Settings rather than
+     * inside it: an update is something done deliberately, and it is the one
+     * screen whose install outlives the screen. */
+    app_updates_register();
     app_settings_register();
     /* LAST, so it lands at the end of the home grid. The board has no power
      * button -- OS_POWER_BUTTON_GPIO is -1 because there is nothing to poll --
@@ -154,11 +159,13 @@ static void start_shell(void)
      * Remote ID off came back from a reboot with nothing listening until a
      * toggle was touched. */
     if (os_radio_any(OS_RADIO_RID | OS_RADIO_WIFI | OS_RADIO_BT)) svc_scan_start();
-    /* AFTER the receiver, deliberately. This borrows the link rather than
-     * taking it, and borrowing from a service that is running is the path that
-     * gets exercised on every boot -- so it is the one worth being the normal
-     * case. It does nothing at all when the two chips already agree. */
-    coproc_sync_start();
+    /* AFTER the receiver, deliberately. The sync borrows the link rather than
+     * taking it, and borrowing from a running service is the path worth being
+     * the normal case. It first confirms this image to the bootloader -- the
+     * shell is up, so it boots -- then brings the co-processor into step with
+     * the image this system carries, under the install curtain, and does
+     * nothing at all when the two chips already agree or the person pinned it. */
+    os_update_boot();
     /* The LoRa supervisor. It reconciles itself with the mesh radio gate and
      * with airplane mode, so starting it here costs nothing on a device with
      * Meshtastic switched off -- and on one with it switched on, the radio
@@ -196,6 +203,12 @@ void app_main(void)
         ESP_LOGE(TAG, "NVS unavailable (%s) — NOTHING WILL PERSIST this boot",
                  esp_err_to_name(ret));
     }
+
+    /* The co-processor image this system carries (EMBED_FILES): what the boot
+     * sync pushes, and the half of the combined update the Updates app names. */
+    extern const uint8_t coproc_image_start[] asm("_binary_coproc_image_bin_start");
+    extern const uint8_t coproc_image_end[]   asm("_binary_coproc_image_bin_end");
+    os_update_init(coproc_image_start, (size_t)(coproc_image_end - coproc_image_start));
 
     os_store_init();
     vendor_db_init();   /* names a vendor when the tables are in /store */

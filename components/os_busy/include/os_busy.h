@@ -3,7 +3,7 @@
  *
  * A full-screen curtain over everything, with a progress bar and a warning,
  * for the one class of operation this OS has that MUST NOT BE INTERRUPTED: a
- * co-processor firmware write. The P4 cannot put that chip into download mode,
+ * firmware write -- the co-processor's, or the system's own (os_update). The P4 cannot put that chip into download mode,
  * so an image half-written and then abandoned costs a USB-TTL adapter and two
  * buttons on a device that may not be near a desk. Everything else in this OS
  * can be cancelled, backed out of, or simply left; this cannot.
@@ -41,11 +41,13 @@
 extern "C" {
 #endif
 
-/* Raise the curtain. `title` says what is happening, `warning` says what must
- * not; both are already localized -- this component owns no strings, because
- * the thing that knows what it is doing is the thing that should name it.
- * `warning` may be NULL. Calling it again while up only re-labels it. */
-void os_busy_begin(const char *title, const char *warning);
+/* Raise the curtain. `icon` is an aether_icons glyph naming WHAT is being
+ * written (the chip for the co-processor, the phone for the system; NULL is the
+ * chip), `title` says what is happening, `warning` says what must not; both are
+ * already localized -- this component owns no strings, because the thing that
+ * knows what it is doing is the thing that should name it. `warning` may be
+ * NULL. Calling it again while up only re-labels it. */
+void os_busy_begin(const char *icon, const char *title, const char *warning);
 
 /* Progress, 0..100, and a line under the title -- a file name, a stage. Either
  * may be left out: a negative percentage hides the number and leaves the bar

@@ -79,7 +79,7 @@ not fail; it quietly produces a V1 binary.
 
 `main/CMakeLists.txt` does `EMBED_FILES "coproc_image.bin"`. The P4 application
 carries the co-processor's image inside itself and pushes it over the link on
-boot (`main/coproc_sync.c`), because the P4 is the only route into that chip.
+boot (`os_update_boot()` in `components/os_update`), because the P4 is the only route into that chip.
 
 So the five builds are dependent jobs, grouped by co-processor image:
 
@@ -213,7 +213,13 @@ dist/
   t_display_p4_air/ …
   coproc_c6/        bootloader.bin  partition-table.bin  ota_data_initial.bin  aether_coproc.bin
   coproc_c5/        …
+  sd/               aether-v1-<git>.bin  aether-v2-…  aether-air-…
+                    aether-coproc-c6-<git>.bin  aether-coproc-c5-<git>.bin
 ```
+
+`dist/sd/` holds the card copies the Updates app installs: each build's
+application image under a name that says which board or chip and which commit.
+The manifest's per-build `ota` field (`path`, `filename`, `sd`) points at them.
 
 `dist/` is generated and gitignored.
 
@@ -352,13 +358,15 @@ co-processor image is one binary listed under both V2 and AIR — see §1 — so
 that one entry does appear on two cards. It is the same file either way, which
 is why it is not a leak of one board's images into another's.)
 
-The co-processor option offers serial flashing (which needs a USB-TTL adapter)
-and a **Download .bin for microSD OTA** button for local builds. The download
-uses only the chosen co-processor's application image (C6 for V1, C5 for V2/AIR),
-saved as `aether-coproc.bin`. Copy it to the root of the microSD, insert the card
-and open **Settings › Network › Co-processor › Install**. The manifest's `ota` field
-identifies that application part; older manifests use the exact application
-filename `aether_coproc.bin`. The procedure behind it (the P4 running
+Both options offer a **download for the microSD** for local builds: *system +
+co-processor* on the Aether card (a P4 image carries its co-processor, so it is
+the combined update) and *co-processor only* on the co-processor card. Either is
+the application image alone, saved as the manifest's `ota.filename`
+(`aether-v1-<git>.bin`, `aether-coproc-c6-<git>.bin`). Copy it into `/update` on
+the card and open the **Updates** app, which identifies a file by its header,
+not its name ([UPDATES.md](UPDATES.md)). A manifest collected before `ota`
+existed offers no download. The co-processor option also offers serial flashing,
+which needs a USB-TTL adapter. The procedure behind it (the P4 running
 `coproc/prepare_download`, BOOT held, RESET tapped) belongs in
 `coproc/README.md`, and the card links there instead of restating it.
 

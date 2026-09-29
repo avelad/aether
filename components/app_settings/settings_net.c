@@ -145,12 +145,6 @@ static void open_wifi(lv_event_t *e)
     const os_view_t v = {.on_create = settings_wifi_detail};
     os_view_push(&v);
 }
-static void open_coproc(lv_event_t *e)
-{
-    (void)e;
-    const os_view_t v = {.on_create = settings_coproc_detail};
-    os_view_push(&v);
-}
 static void open_vendors(lv_event_t *e)
 {
     (void)e;
@@ -202,11 +196,9 @@ void settings_net_detail(lv_obj_t *root)
     settings_hint(root, settings_d(D_NET_PRIORITY));
 
     lv_obj_t *c2 = settings_card(root);
-    lv_obj_t *r = settings_row(c2, settings_d(D_COPROC));
-    lv_obj_set_clickable(r, true);
-    lv_obj_add_event_cb(r, open_coproc, LV_EVENT_CLICKED, NULL);
-    chevron(r);
-
+    /* The co-processor's firmware used to be a row here. It is the Updates
+     * app's now, beside the system's own -- one place for "change the
+     * firmware", whichever chip it is. */
     /* The manufacturer tables come off the network and their only failure is
      * not having one, so they live with the transports rather than three
      * sections away from the thing that fetches them. */

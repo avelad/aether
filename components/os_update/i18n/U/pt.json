@@ -1,0 +1,11 @@
+{
+  "U_CHECKING": "A verificar a imagem",
+  "U_CP_TITLE": "A instalar o coprocessador",
+  "U_CP_WARN": "Não retires a alimentação nem desligues o dispositivo. Se for interrompido, o coprocessador mantém o firmware que tinha e a instalação tem de recomeçar.",
+  "U_DEC": ",",
+  "U_RESTARTING": "A reiniciar…",
+  "U_STEP_1": "1 de 2",
+  "U_STEP_2": "2 de 2",
+  "U_SYS_TITLE": "A instalar o sistema",
+  "U_SYS_WARN": "Não retires a alimentação nem desligues o dispositivo. Se for interrompido, o dispositivo continua a arrancar a versão atual e a instalação tem de recomeçar."
+}

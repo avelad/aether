@@ -151,14 +151,17 @@ somewhere else.
 
 Two sample notes are checked in so Notes has something to open.
 
-**Settings › Co-processor needs a firmware image to offer.** It reads
-`/sdcard/aether-coproc.bin`, and none is checked in — a 205 KB blob of nothing
-is not a fixture worth versioning. Make one when the screen is what you are
-working on:
+**Updates needs firmware images to list.** It reads `/sdcard/update` and the
+card root, and none is checked in -- five megabytes per image is not a fixture
+worth versioning. A random blob will not do any more: files are identified by
+their ESP image header, and one without it is not listed at all. Use real
+builds:
 
-    dd if=/dev/urandom of=sim/sdcard/aether-coproc.bin bs=1024 count=205
+    mkdir -p sim/sdcard/update && cp dist/sd/*.bin sim/sdcard/update/
 
-Without it the screen draws its empty state, which is the other half worth
+The simulator runs as a V1 carrying a C6 (sim/update_stub.c), so the V1 system
+and the C6 image are installable and the V2/AIR/C5 ones show as not compatible.
+Without any the screen draws its empty state, which is the other half worth
 looking at.
 
 ## What is faked, and how honestly
