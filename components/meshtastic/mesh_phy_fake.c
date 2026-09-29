@@ -1,5 +1,6 @@
 #include "mesh_phy_fake.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -48,8 +49,34 @@ static void fake_set_rx_handler(mesh_phy_rx_cb_t fn, void *user)
     s_rx_cb = fn;
 }
 
-static uint32_t fake_airtime_ms(void) { return s_airtime_ms; }
-static float fake_channel_utilization_pct(void) { return (float)s_channel_air_ms / 600.0f; }
+#ifdef AETHER_SIM
+/* AETHER_MESH_AIRTIME="<tx ms>,<channel ms in the last minute>" presets both
+ * counters, so the Settings airtime rows can be looked at in any state without
+ * transmitting for an hour. Read once, the first time either is asked for. */
+static void fake_env_airtime(void)
+{
+    static bool done;
+    if (done) return;
+    done = true;
+    const char *e = getenv("AETHER_MESH_AIRTIME");
+    if (!e) return;
+    unsigned long tx = 0, ch = 0;
+    if (sscanf(e, "%lu,%lu", &tx, &ch) >= 1) {
+        s_airtime_ms = (uint32_t)tx;
+        s_channel_air_ms = (uint32_t)ch;
+    }
+}
+#else
+static void fake_env_airtime(void) {}
+#endif
+
+static uint32_t fake_airtime_ms(void) { fake_env_airtime(); return s_airtime_ms; }
+static float fake_channel_utilization_pct(void)
+{
+    fake_env_airtime();
+    const float pct = (float)s_channel_air_ms / 600.0f;
+    return pct > 100.0f ? 100.0f : pct;
+}
 static float fake_air_util_tx_pct(void) { return (float)s_airtime_ms / 36000.0f; }
 
 /* The same +22 the real parts stop at, so a clamp being tested on the host is

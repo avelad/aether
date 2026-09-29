@@ -45,7 +45,9 @@ typedef struct {
     float       last_snr;
     int64_t     last_heard_us;  /* esp_timer, 0 when nothing yet */
 
-    uint32_t    airtime_ms;     /* transmitted this hour, for the 10% budget */
+    uint32_t    airtime_ms;     /* transmitted this rolling hour, for the 10% budget */
+    uint32_t    airtime_limit_ms; /* the budget itself: 10% of an hour */
+    float       channel_util_pct; /* all LoRa activity heard, last minute */
 } svc_mesh_stats_t;
 
 void svc_mesh_start(void);

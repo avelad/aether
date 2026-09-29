@@ -1783,4 +1783,6 @@ void svc_mesh_stats(svc_mesh_stats_t *out)
     out->last_snr      = s_last_snr_v;
     out->last_heard_us = s_last_heard_v;
     out->airtime_ms    = mesh_phy()->airtime_ms();
+    out->airtime_limit_ms = 360000u;
+    out->channel_util_pct = mesh_phy()->channel_utilization_pct();
 }

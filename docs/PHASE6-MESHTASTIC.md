@@ -110,13 +110,18 @@ it.
   and nothing to say. A 0–22 dBm slider used to sit in Settings; it was saved
   and never applied, and was removed (2026-09-28). An old `tx =` line in
   `/store/mesh.cfg` is ignored like any unknown key.
-- The **duty-cycle budget is enforced, not shown**. `mesh_phy_board.c` keeps a
+- The **duty-cycle budget is enforced and shown**. `mesh_phy_board.c` keeps a
   rolling hour in one-minute buckets, refuses a packet that would exceed 360 s,
-  and the compose bar says "This hour's airtime is spent". The figure itself
-  (`svc_mesh_stats()`) has no caller since the live radio readout was removed
-  from Settings. **Proposed placement:** a read-only Power row and an "Airtime
-  this hour" bar with Channel use in the Radio card —
-  [mockup](mockups/meshtastic-airtime.svg). Not built.
+  and the compose bar says "This hour's airtime is spent". Settings ›
+  Meshtastic › Radio shows it
+  ([mockup](mockups/meshtastic-airtime.svg)): a read-only "Power · 22 dBm ·
+  chip maximum" row, "Airtime this hour" with a bar against 360 s, the
+  percentage, "Channel use" over the last minute, and a note — green while
+  there is room, amber from 80 % ("Nearly spent"), red at 100 % ("Spent").
+  It reads `svc_mesh_stats()` from a one-second LVGL timer that lives and dies
+  with the screen; the duty buckets are behind a spinlock because that read
+  also rolls them forward. The simulator presets both counters with
+  `AETHER_MESH_AIRTIME="<tx ms>,<channel ms>"`.
 
 > Still to verify on hardware: the actual conducted power, and whether
 > `usp_cpp_bus_driver`'s `Sx126x::Configure()` selects the SX1262's high-power PA
@@ -247,7 +252,7 @@ half of it. Meshtastic is not "text over LoRa".
 | Our own position broadcast, with precision | See §6 — a recent GNSS fix is sent on the primary channel with configured precision and movement/interval limits; off by default |
 | Device role — **CLIENT_MUTE** | Fixed for this handheld; it never relays other nodes' traffic |
 | **Telemetry** | Receive battery, voltage, Channel Util and Air Util TX from peers when present. Our measured battery/voltage and radio airtime are broadcast on the primary channel after one minute, then at most every 30 minutes while the radio is on; unavailable battery values are omitted |
-| Duty-cycle and airtime budget | A 10 % limit is a real constraint. Enforced (360 s per rolling hour, refused sends say so); **not displayed** anywhere since the live readout left Settings |
+| Duty-cycle and airtime budget | A 10 % limit is a real constraint. Enforced (360 s per rolling hour, refused sends say so) and shown in Settings › Meshtastic › Radio with channel use — see §2 |
 | Message notification | Fires with the app closed, through `os_notify`. **Per channel and for direct messages separately** — see §4.1 |
 | Antenna choice | Settings › Meshtastic offers Internal / External (MMCX) through the SKY13453. Internal is forced every time the radio comes up; External lasts only for the session |
 | Conversations | Tabs All / Channels / Direct / Nodes. A direct conversation is deleted by swiping its row; channel conversations cannot be deleted. Long-press a row to mute or unmute its alerts |
@@ -1090,8 +1095,6 @@ has to scroll.
    The host suite still lacks a saved, byte-exact over-the-air packet from that
    exchange. Adding one would catch future codec regressions without needing a
    board each time.
-5. **The airtime budget is enforced but shown nowhere.** Placement proposed in
-   [mockups/meshtastic-airtime.svg](mockups/meshtastic-airtime.svg), not built.
-   The other gaps the 2026-09-28 audit found — an unapplied power slider,
-   preset/hop changes that did not retune, the stock-preset slot, and the
-   5-minute note — are fixed.
+5. The gaps the 2026-09-28 audit found — an unapplied power slider,
+   preset/hop changes that did not retune, the stock-preset slot, the 5-minute
+   note and an airtime budget shown nowhere — are all fixed.

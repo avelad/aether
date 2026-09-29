@@ -54,6 +54,9 @@ static const char *TAG = "mesh_phy";
 static uint32_t s_bucket_ms[DUTY_BUCKETS];
 static int64_t  s_bucket_epoch_min = -1;
 static int      s_bucket_head;
+/* The mesh task charges the budget and Settings reads it once a second from
+ * the LVGL task. Reading also rolls the ring forward, so both paths write. */
+static portMUX_TYPE s_duty_lock = portMUX_INITIALIZER_UNLOCKED;
 
 /* One-minute channel occupancy, including our TX, valid RX and modem-reported
  * CRC/header failures. Ten-second buckets decay without a wall-clock fix. */
@@ -92,16 +95,20 @@ static void duty_advance(void)
 
 static uint32_t duty_spent_ms(void)
 {
-    duty_advance();
     uint32_t sum = 0;
+    portENTER_CRITICAL(&s_duty_lock);
+    duty_advance();
     for (int i = 0; i < DUTY_BUCKETS; i++) sum += s_bucket_ms[i];
+    portEXIT_CRITICAL(&s_duty_lock);
     return sum;
 }
 
 static void duty_charge(uint32_t ms)
 {
+    portENTER_CRITICAL(&s_duty_lock);
     duty_advance();
     s_bucket_ms[s_bucket_head] += ms;
+    portEXIT_CRITICAL(&s_duty_lock);
 }
 
 static void util_advance_locked(void)

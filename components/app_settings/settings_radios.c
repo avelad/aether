@@ -38,6 +38,7 @@
 #include "mesh_position.h"
 #include "mesh_url.h"
 #include "mesh_presets.h"
+#include "mesh_phy.h"
 #include "esp_attr.h"
 
 /* --- background services (the control centre's other two toggles) --- */
@@ -1273,10 +1274,15 @@ static uint32_t prec_index(uint8_t bits)
  *
  * So they are dropped both when the screen dies and before it is rebuilt. The
  * NULL guards in mesh_pos_sync() are only real once somebody does this. */
+/* The airtime rows, refreshed once a second while the screen is open. */
+static lv_obj_t   *s_air_value, *s_air_bar, *s_air_detail, *s_air_util, *s_air_note;
+static lv_timer_t *s_air_timer;
+
 static void mesh_detail_forget(void)
 {
     s_mesh_params = s_mesh_prec = s_mesh_long = s_mesh_short = NULL;
     s_mesh_name_note = s_mesh_every = s_mesh_smart = s_mesh_dist = NULL;
+    s_air_value = s_air_bar = s_air_detail = s_air_util = s_air_note = NULL;
 }
 
 static void mesh_detail_gone(lv_event_t *e)
@@ -1286,6 +1292,10 @@ static void mesh_detail_gone(lv_event_t *e)
         lv_timer_delete(s_mesh_name_timer);
         s_mesh_name_timer = NULL;
         mesh_name_cb(NULL);
+    }
+    if (s_air_timer) {
+        lv_timer_delete(s_air_timer);
+        s_air_timer = NULL;
     }
     mesh_detail_forget();
 }
@@ -1775,6 +1785,48 @@ static void chan_list_open(lv_event_t *e)
  * Issue 205 on the wadamesh tracker asks for exactly this as an indicator; the
  * chips ARE the indicator, because a control that shows its own state needs no
  * second widget agreeing with it. */
+/* THE DUTY-CYCLE BUDGET, SHOWN.
+ *
+ * 869.4-869.65 MHz allows 10 % -- 360 s of transmission per rolling hour --
+ * and mesh_phy_board refuses a packet that would go over. Refused sends were
+ * the only sign of it; this is the number behind them. Green while there is
+ * room, amber from 80 %, red once spent. Mockup: docs/mockups/meshtastic-airtime.svg. */
+static void mesh_air_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (s_air_value == NULL) return;
+    svc_mesh_stats_t st;
+    svc_mesh_stats(&st);
+    const uint32_t limit = st.airtime_limit_ms ? st.airtime_limit_ms : 360000u;
+    const uint32_t spent = st.airtime_ms > limit ? limit : st.airtime_ms;
+    const uint32_t pct = (uint32_t)(((uint64_t)spent * 100u) / limit);
+    const uint32_t colour = pct >= 100 ? 0xe5484d : pct >= 80 ? 0xf0b429 : 0x2f9e44;
+
+    char buf[160];
+    /* Whole seconds, rounded up: a first short packet reads "1 s", never
+     * "0 s" beside a bar that has started to fill. */
+    snprintf(buf, sizeof buf, "%u s", (unsigned)((st.airtime_ms + 999u) / 1000u));
+    lv_label_set_text(s_air_value, buf);
+    lv_obj_set_style_text_color(s_air_value,
+        lv_color_hex(pct >= 80 ? colour : 0xe6edf3), LV_PART_MAIN);
+
+    lv_bar_set_value(s_air_bar, (int32_t)pct, LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(s_air_bar, lv_color_hex(colour), LV_PART_INDICATOR);
+
+    snprintf(buf, sizeof buf, "%u %% %s", (unsigned)pct, settings_d(D_MESH_AIRTIME_OF));
+    lv_label_set_text(s_air_detail, buf);
+
+    snprintf(buf, sizeof buf, "%u %% " LV_SYMBOL_BULLET " %s",
+             (unsigned)(st.channel_util_pct + 0.5f), settings_d(D_MESH_LAST_MIN));
+    lv_label_set_text(s_air_util, buf);
+
+    lv_label_set_text(s_air_note, settings_d(pct >= 100 ? D_MESH_AIRTIME_SPENT
+                                           : pct >= 80  ? D_MESH_AIRTIME_HIGH
+                                                        : D_MESH_AIRTIME_NOTE));
+    lv_obj_set_style_text_color(s_air_note,
+        lv_color_hex(pct >= 80 ? colour : 0x7d8590), LV_PART_MAIN);
+}
+
 static lv_obj_t *s_ant_int, *s_ant_ext;
 
 static void ant_paint(void)
@@ -1951,7 +2003,43 @@ void settings_mesh_detail(lv_obj_t *root)
     /* No power control. The service always transmits at the fitted PA's
      * ceiling (22 dBm on both chips), which in EU868's 869.4-869.65 MHz
      * sub-band is still below the 27 dBm it allows. A slider here used to be
-     * saved and never applied. */
+     * saved and never applied; the row says what is actually emitted. */
+    {
+        char pw[64];
+        snprintf(pw, sizeof pw, "%d dBm " LV_SYMBOL_BULLET " %s",
+                 mesh_phy()->max_power_dbm(), settings_d(D_MESH_POWER_MAX));
+        settings_info_row(c, settings_d(D_MESH_POWER), pw);
+    }
+
+    /* Airtime: value, bar, what the percentage is of, channel use, and a note
+     * that turns amber and then red as the budget runs out. */
+    s_air_value = settings_value_row(c, settings_d(D_MESH_AIRTIME), "");
+    s_air_bar = lv_bar_create(c);
+    lv_obj_set_width(s_air_bar, LV_PCT(100));
+    lv_obj_set_height(s_air_bar, 8);
+    /* The track has to show, or an empty hour draws nothing at all and a
+     * nearly full one has no end to be measured against. */
+    lv_obj_set_style_bg_color(s_air_bar, lv_color_hex(0x30363d), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_air_bar, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_air_bar, LV_OPA_COVER, LV_PART_INDICATOR);
+    lv_obj_set_style_radius(s_air_bar, 4, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_air_bar, 4, LV_PART_INDICATOR);
+    lv_bar_set_range(s_air_bar, 0, 100);
+    s_air_detail = lv_label_create(c);
+    lv_label_set_long_mode(s_air_detail, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(s_air_detail, LV_PCT(100));
+    lv_obj_set_style_text_font(s_air_detail, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_air_detail, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_pad_top(s_air_detail, 8, LV_PART_MAIN);
+    s_air_util = settings_value_row(c, settings_d(D_MESH_CHAN_USE), "");
+    s_air_note = lv_label_create(c);
+    lv_label_set_long_mode(s_air_note, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(s_air_note, LV_PCT(100));
+    lv_obj_set_style_text_font(s_air_note, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(s_air_note, 10, LV_PART_MAIN);
+    mesh_air_tick(NULL);
+    if (s_air_timer) lv_timer_delete(s_air_timer);
+    s_air_timer = lv_timer_create(mesh_air_tick, 1000, NULL);
 
     settings_group_head(root, settings_d(D_MESH_ALERTS));
     c = settings_card(root);
