@@ -272,6 +272,15 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    -o /tmp/aether_nodedb_test -lm
 /tmp/aether_nodedb_test
 
+# Waypoints: the codec against hand-computed bytes, and the store's rules with a
+# negative control for each (lock replay, tombstone, backwards clock).
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   -DMESH_WPS_NO_STORE -I components/meshtastic/include \
+   test/host/test_mesh_waypoints.c components/meshtastic/mesh_waypoints.c \
+   components/meshtastic/mesh_proto.c \
+   -o /tmp/aether_meshwps_test -lm
+/tmp/aether_meshwps_test
+
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    -I components/meshtastic/include \
    test/host/test_mesh_position.c components/meshtastic/mesh_position.c \

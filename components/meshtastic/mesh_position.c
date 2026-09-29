@@ -38,7 +38,11 @@ uint32_t mesh_position_distance_m(int32_t lat1, int32_t lon1,
                                   int32_t lat2, int32_t lon2)
 {
     const double dlat = ((double)lat2 - (double)lat1) * DEG_PER_UNIT;
-    const double dlon = ((double)lon2 - (double)lon1) * DEG_PER_UNIT;
+    double dlon = ((double)lon2 - (double)lon1) * DEG_PER_UNIT;
+    /* Across the antimeridian the short way round is the answer: 179.9999 and
+     * -179.9999 are 20 m apart, not 360 degrees. */
+    if (dlon > 180.0) dlon -= 360.0;
+    else if (dlon < -180.0) dlon += 360.0;
 
     /* Longitude degrees shrink towards the poles. Taken at the midpoint so the
      * result is symmetric -- using either end would make A-to-B and B-to-A
@@ -77,4 +81,29 @@ bool mesh_position_should_send(const mesh_pos_when_t *cfg, bool ever_sent,
 
     return mesh_position_distance_m(last_lat, last_lon, lat, lon) >=
            cfg->min_distance_m;
+}
+
+uint16_t mesh_position_bearing_deg(int32_t lat1, int32_t lon1,
+                                   int32_t lat2, int32_t lon2)
+{
+    const double rad = 3.14159265358979323846 / 180.0;
+    const double p1 = lat1 * 1e-7 * rad, p2 = lat2 * 1e-7 * rad;
+    /* 64-bit: two longitudes either side of the antimeridian differ by nearly
+     * 2^32 in these units and the subtraction overflows an int32_t. The
+     * trigonometry below is periodic, so the wrapped difference needs no
+     * normalising. */
+    const double dl = (double)((int64_t)lon2 - (int64_t)lon1) * 1e-7 * rad;
+    const double y = sin(dl) * cos(p2);
+    const double x = cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl);
+    double deg = atan2(y, x) / rad;
+    if (deg < 0) deg += 360.0;
+    int d = (int)(deg + 0.5);
+    if (d >= 360) d -= 360;
+    return (uint16_t)d;
+}
+
+const char *mesh_position_compass8(uint16_t bearing_deg)
+{
+    static const char *const names[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+    return names[((bearing_deg % 360u) * 2u + 45u) / 90u % 8u];
 }

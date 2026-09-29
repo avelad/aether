@@ -548,3 +548,84 @@ size_t mesh_route_encode(const mesh_route_t *route, uint8_t *out, size_t cap)
         mesh_pb_put_varint(&w, 4, (uint64_t)(int64_t)route->snr_back[i]);
     return mesh_pb_writer_ok(&w) ? w.len : 0;
 }
+
+/* ------------------------------------------------------------- Waypoint -- */
+
+void mesh_text_sanitize(char *s)
+{
+    if (!s) return;
+    for (; *s; s++)
+        if ((unsigned char)*s < 0x20 || *s == 0x7f) *s = ' ';
+}
+
+/* Copy at most cap-1 bytes without ending inside a multi-byte character. */
+static void copy_utf8(char *dst, size_t cap, const uint8_t *src, size_t n)
+{
+    if (n >= cap) {
+        n = cap - 1;
+        while (n && (src[n] & 0xC0u) == 0x80u) n--;
+    }
+    memcpy(dst, src, n);
+    dst[n] = '\0';
+    /* An embedded NUL ends the string early, which is safe; what must not
+     * survive is a newline or tab, because the store is one line each. */
+    mesh_text_sanitize(dst);
+}
+
+bool mesh_waypoint_decode(const uint8_t *buf, size_t len, mesh_waypoint_t *out)
+{
+    if (!out) return false;
+    memset(out, 0, sizeof *out);
+    if (!buf) return false;
+    mesh_pb_reader_t r;
+    mesh_pb_reader_init(&r, buf, len);
+    uint32_t field; uint8_t wire;
+    while (mesh_pb_tag(&r, &field, &wire)) {
+        uint64_t v; uint32_t f32;
+        const uint8_t *b; size_t n;
+        switch (field) {
+        case 1: case 4: case 5:
+            if (wire != MESH_PB_VARINT) { if (!mesh_pb_skip(&r, wire)) return false; break; }
+            if (!mesh_pb_varint(&r, &v) || v > UINT32_MAX) { memset(out, 0, sizeof *out); return false; }
+            if (field == 1) out->id = (uint32_t)v;
+            else if (field == 4) out->expire = (uint32_t)v;
+            else out->locked_to = (uint32_t)v;
+            break;
+        case 2: case 3: case 8:
+            if (wire != MESH_PB_I32) { if (!mesh_pb_skip(&r, wire)) return false; break; }
+            if (!mesh_pb_fixed32(&r, &f32)) { memset(out, 0, sizeof *out); return false; }
+            if (field == 2) { out->latitude_i = (int32_t)f32; out->has_lat = true; }
+            else if (field == 3) { out->longitude_i = (int32_t)f32; out->has_lon = true; }
+            else out->icon = f32;
+            break;
+        case 6: case 7:
+            if (wire != MESH_PB_BYTES) { if (!mesh_pb_skip(&r, wire)) return false; break; }
+            if (!mesh_pb_bytes(&r, &b, &n)) { memset(out, 0, sizeof *out); return false; }
+            if (field == 6) copy_utf8(out->name, sizeof out->name, b, n);
+            else copy_utf8(out->description, sizeof out->description, b, n);
+            break;
+        default:
+            if (!mesh_pb_skip(&r, wire)) { memset(out, 0, sizeof *out); return false; }
+            break;
+        }
+    }
+    if (!mesh_pb_ok(&r)) { memset(out, 0, sizeof *out); return false; }
+    return true;
+}
+
+size_t mesh_waypoint_encode(const mesh_waypoint_t *w, uint8_t *out, size_t cap)
+{
+    if (!w || !out || !w->has_lat || !w->has_lon) return 0;
+    mesh_pb_writer_t o;
+    mesh_pb_writer_init(&o, out, cap);
+    if (w->id) mesh_pb_put_varint(&o, 1, w->id);
+    mesh_pb_put_fixed32(&o, 2, (uint32_t)w->latitude_i);
+    mesh_pb_put_fixed32(&o, 3, (uint32_t)w->longitude_i);
+    if (w->expire) mesh_pb_put_varint(&o, 4, w->expire);
+    if (w->locked_to) mesh_pb_put_varint(&o, 5, w->locked_to);
+    if (w->name[0]) mesh_pb_put_bytes(&o, 6, (const uint8_t *)w->name, strlen(w->name));
+    if (w->description[0])
+        mesh_pb_put_bytes(&o, 7, (const uint8_t *)w->description, strlen(w->description));
+    if (w->icon) mesh_pb_put_fixed32(&o, 8, w->icon);
+    return mesh_pb_writer_ok(&o) ? o.len : 0;
+}

@@ -8,6 +8,7 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "mesh_position.h"
 
@@ -252,6 +253,44 @@ static void test_should_send(void)
     CHECK(!mesh_position_should_send(NULL, true, 0, 0, 0, 0, 0, 0), "NULL config");
 }
 
+/* Expected values computed independently with the forward-azimuth formula in
+ * Python, not from our own output. */
+static void test_bearing(void)
+{
+    printf("position: bearing is an angle, not atan2 of two degree differences\n");
+    CHECK(mesh_position_bearing_deg(0, 0, 10000000, 0) == 0, "due north");
+    CHECK(mesh_position_bearing_deg(0, 0, 0, 10000000) == 90, "due east");
+    CHECK(mesh_position_bearing_deg(0, 0, -10000000, 0) == 180, "due south");
+    CHECK(mesh_position_bearing_deg(0, 0, 0, -10000000) == 270, "due west");
+    /* Madrid -> Barcelona and Madrid -> Sevilla. */
+    CHECK(mesh_position_bearing_deg(MADRID_LAT, MADRID_LON, 413874000, 21686000) == 76,
+          "Madrid to Barcelona is 75.75, got %u",
+          mesh_position_bearing_deg(MADRID_LAT, MADRID_LON, 413874000, 21686000));
+    CHECK(mesh_position_bearing_deg(MADRID_LAT, MADRID_LON, 373891000, -59845000) == 211,
+          "Madrid to Sevilla is 211.1, got %u",
+          mesh_position_bearing_deg(MADRID_LAT, MADRID_LON, 373891000, -59845000));
+    /* The trap: one degree north AND one east at 40 N is 36.9, not 45. */
+    CHECK(mesh_position_bearing_deg(400000000, 0, 410000000, 10000000) == 37,
+          "one degree each way at 40 N is 36.9 degrees, got %u",
+          mesh_position_bearing_deg(400000000, 0, 410000000, 10000000));
+    CHECK(mesh_position_bearing_deg(5, 5, 5, 5) == 0, "the same point is 0, never garbage");
+    CHECK(mesh_position_bearing_deg(0, 1799999999, 0, -1799999999) == 90,
+          "across the antimeridian the short way is east");
+
+    /* Two points 0.0002 degrees apart either side of 180: about 22 m at the
+     * equator. Without the wrap this is 40 000 km. */
+    CHECK(mesh_position_distance_m(0, 1799999000, 0, -1799999000) < 50,
+          "the distance across the antimeridian must be the short one, got %u m",
+          (unsigned)mesh_position_distance_m(0, 1799999000, 0, -1799999000));
+
+    CHECK(!strcmp(mesh_position_compass8(0), "N") && !strcmp(mesh_position_compass8(22), "N") &&
+          !strcmp(mesh_position_compass8(23), "NE") && !strcmp(mesh_position_compass8(45), "NE") &&
+          !strcmp(mesh_position_compass8(90), "E") && !strcmp(mesh_position_compass8(211), "SW") &&
+          !strcmp(mesh_position_compass8(270), "W") && !strcmp(mesh_position_compass8(337), "NW") &&
+          !strcmp(mesh_position_compass8(338), "N") && !strcmp(mesh_position_compass8(359), "N"),
+          "eight points, edges at 22.5 degrees");
+}
+
 int main(void)
 {
     printf("mesh_position: precision against firmware v2.7.26.54e0d8d\n");
@@ -263,6 +302,7 @@ int main(void)
     test_bucket_metres();
     test_distance();
     test_should_send();
+    test_bearing();
 
     if (fails) {
         printf("mesh_position: %d FAILED\n", fails);

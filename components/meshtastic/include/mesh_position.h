@@ -104,6 +104,18 @@ bool mesh_position_should_send(const mesh_pos_when_t *cfg, bool ever_sent,
 uint32_t mesh_position_distance_m(int32_t lat1, int32_t lon1,
                                   int32_t lat2, int32_t lon2);
 
+/* Initial compass bearing from point 1 to point 2, whole degrees 0-359 (0 =
+ * north, 90 = east). Forward azimuth on a sphere rather than the equirectangular
+ * shortcut used for distance: a bearing is an angle, and a point one degree
+ * north and one degree east of 40 N is at about 37 degrees, not the 45 that
+ * atan2 of the raw differences gives (longitude degrees are shorter). Identical points give 0 -- callers show no bearing when the distance is
+ * below what the fix can resolve. */
+uint16_t mesh_position_bearing_deg(int32_t lat1, int32_t lon1,
+                                   int32_t lat2, int32_t lon2);
+
+/* "N", "NE", "E" ... for a bearing; eight points, never NULL. */
+const char *mesh_position_compass8(uint16_t bearing_deg);
+
 #ifdef __cplusplus
 }
 #endif

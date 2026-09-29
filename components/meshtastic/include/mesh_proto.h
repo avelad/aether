@@ -108,6 +108,7 @@ typedef enum {
     MESH_PORT_POSITION      = 3,
     MESH_PORT_NODEINFO      = 4,
     MESH_PORT_ROUTING       = 5,
+    MESH_PORT_WAYPOINT      = 8,
     MESH_PORT_TELEMETRY     = 67,
     MESH_PORT_TRACEROUTE    = 70,
 } mesh_port_t;
@@ -215,6 +216,49 @@ typedef struct {
 } mesh_pos_t;
 
 bool mesh_pos_decode(const uint8_t *buf, size_t len, mesh_pos_t *out);
+
+/* WAYPOINT_APP (port 8). meshtastic.Waypoint, mesh.proto v2.7.26:
+ *
+ *   uint32 id = 1;  optional sfixed32 latitude_i = 2;  optional sfixed32
+ *   longitude_i = 3;  uint32 expire = 4;  uint32 locked_to = 5;  string name = 6;
+ *   string description = 7;  fixed32 icon = 8;
+ *
+ * NOT Position's numbering: there latitude is 1 and longitude 2. mesh.options
+ * caps name at 30 and description at 100 BYTES (nanopb max_size), so the arrays
+ * below hold that plus the terminator, and a name with an emoji in it has fewer
+ * than 30 characters, not 30 plus a surprise.
+ *
+ * `latitude_i`/`longitude_i` are `optional`: absent is not (0,0), and a
+ * waypoint with only one of them is not a place. `expire` is Unix seconds, 0
+ * "never set"; Android sends INT32_MAX for "never" so stock firmware screens,
+ * which draw only `expire > now`, keep showing it -- both are read as never.
+ * `icon` is a Unicode codepoint, 0 meaning the pushpin. */
+#define MESH_WP_NAME_MAX   31
+#define MESH_WP_DESC_MAX   101
+#define MESH_WP_EXPIRE_NEVER 0x7FFFFFFFu
+
+typedef struct {
+    uint32_t id;
+    bool     has_lat, has_lon;
+    int32_t  latitude_i, longitude_i;    /* 1e-7 degrees */
+    uint32_t expire;                     /* as on the wire */
+    uint32_t locked_to;                  /* 0 = anybody may edit it */
+    uint32_t icon;
+    char     name[MESH_WP_NAME_MAX];
+    char     description[MESH_WP_DESC_MAX];
+} mesh_waypoint_t;
+
+/* Strings arrive from strangers: control characters become spaces (the store is
+ * one line per waypoint) and a cut is never made inside a UTF-8 sequence. */
+bool   mesh_waypoint_decode(const uint8_t *buf, size_t len, mesh_waypoint_t *out);
+/* Proto3 rules: defaults are omitted, except the two `optional` coordinates,
+ * which are written whenever they are set -- (0,0) included. 0 when it did not
+ * fit or the coordinates are missing. */
+size_t mesh_waypoint_encode(const mesh_waypoint_t *w, uint8_t *out, size_t cap);
+
+/* Control characters -> spaces, in place. Shared with the store so what is
+ * written back is what would have been decoded. */
+void   mesh_text_sanitize(char *s);
 
 #ifdef __cplusplus
 }
