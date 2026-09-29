@@ -113,6 +113,7 @@
   "M_WP_PRIVACY": "Lo vedrà chiunque ascolti %s. La posizione è ESATTA.",
   "M_WP_PRIVACY2": "La tua posizione trasmessa è arrotondata a %s; questo pin no.",
   "M_WP_PRIVACY_DM": "Lo vedrà solo %s: cifrato con la sua chiave, senza passare da alcun canale. La posizione è ESATTA.",
+  "M_WP_SAVE": "Salva",
   "M_WP_SEND": "Invia su %s",
   "M_WP_SEND_TO": "Invia a %s",
   "M_WP_STATUS": "Stato",

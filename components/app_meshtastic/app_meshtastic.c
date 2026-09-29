@@ -2499,7 +2499,9 @@ static void e_sync(void)
     }
     if (s_e_chan_lbl) lv_label_set_text(s_e_chan_lbl, ch);
     if (s_e_send_lbl) {
-        snprintf(text, sizeof text, s_e_dm ? M(M_WP_SEND_TO) : M(M_WP_SEND), s_e_dm ? who : ch);
+        /* Editing SAVES: the destination was chosen when it was created. */
+        if (!s_e_new) snprintf(text, sizeof text, "%s", M(M_WP_SAVE));
+        else snprintf(text, sizeof text, s_e_dm ? M(M_WP_SEND_TO) : M(M_WP_SEND), s_e_dm ? who : ch);
         lv_label_set_text(s_e_send_lbl, text);
     }
     /* A lock is about who may change a pin later, which only means something for
@@ -2623,6 +2625,8 @@ static void e_dm_pick_cb(lv_event_t *e)
 static void e_chan_cb(lv_event_t *e)
 {
     (void)e;
+    /* Editing resends to where it went the first time: there is nothing to pick. */
+    if (!s_e_new) return;
     int enabled = 0;
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) if (s_cfg.channels[i].enabled) enabled++;
     uint32_t nodes[SHARE_CHATS_MAX], last[SHARE_CHATS_MAX];
@@ -2709,6 +2713,12 @@ static void e_send_cb(lv_event_t *e)
     } else {
         os_view_pop();
     }
+}
+
+static void e_cancel_cb(lv_event_t *e)
+{
+    (void)e;
+    os_view_pop();
 }
 
 static void e_kb_cb(int32_t height)
@@ -2933,8 +2943,26 @@ static void wp_editor_create(lv_obj_t *root)
     lv_obj_set_style_text_font(s_e_err, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_e_err, lv_color_hex(0xf85149), LV_PART_MAIN);
     lv_obj_set_hidden(s_e_err, true);
-    lv_obj_t *send = big_button(bar, "", 0x1f6feb, 0xffffff, e_send_cb, NULL);
-    s_e_send_lbl = lv_obj_get_child(send, 0);
+    if (s_e_new) {
+        lv_obj_t *send = big_button(bar, "", 0x1f6feb, 0xffffff, e_send_cb, NULL);
+        s_e_send_lbl = lv_obj_get_child(send, 0);
+    } else {
+        /* EDITING: Cancel and Save, side by side. Cancel leaves without touching
+         * the pin or the air; Save stores it and resends it where it went. */
+        lv_obj_t *row = lv_obj_create(bar);
+        lv_obj_remove_style_all(row);
+        lv_obj_set_size(row, LV_PCT(100), OS_ROW_MIN);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_style_pad_column(row, 12, LV_PART_MAIN);
+        lv_obj_set_scrollable(row, false);
+        lv_obj_t *cancel = big_button(row, M(M_WP_CANCEL), 0x30363d, 0xe6edf3, e_cancel_cb, NULL);
+        lv_obj_set_width(cancel, 0);
+        lv_obj_set_flex_grow(cancel, 1);
+        lv_obj_t *save = big_button(row, "", 0x1f6feb, 0xffffff, e_send_cb, NULL);
+        lv_obj_set_width(save, 0);
+        lv_obj_set_flex_grow(save, 1);
+        s_e_send_lbl = lv_obj_get_child(save, 0);
+    }
 
     e_counters();
     e_icon_sync();
@@ -2972,7 +3000,7 @@ static void wp_edit_open_existing(uint32_t id)
     s_e = *w;
     s_e_new = false;
     s_e_exp = -1;                                  /* keep its expiry unless one is chosen */
-    s_e_dm = 0;
+    s_e_dm = w->dm_node;                           /* resend to where it went the first time */
     s_e_map_origin = false;
     const os_view_t v = {.on_create = wp_editor_create};
     os_view_push(&v);

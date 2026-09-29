@@ -439,6 +439,46 @@ static void test_persistence(void)
     CHECK(mesh_wps_find(4) && mesh_wps_find(4)->icon == 0, "an impossible codepoint loads as the default");
 }
 
+
+static void test_private_destination(void)
+{
+    printf("waypoints: where it went is remembered, so an edit goes to the same place\n");
+    mesh_wps_clear();
+    mesh_wp_t m; memset(&m, 0, sizeof m);
+    m.id = 700; m.lat = 1; m.lon = 1; m.dm_node = OTHER;
+    snprintf(m.name, sizeof m.name, "private");
+    CHECK(mesh_wps_put_local(&m, NOW), "put");
+    CHECK(mesh_wps_find(700)->dm_node == OTHER, "our private pin keeps its recipient");
+
+    /* One somebody sent us privately: the way back is to them. */
+    mesh_waypoint_t w = wp(701, 100, 100, 0, 0, "from a friend");
+    mesh_wps_receive(&w, OWL, ME, 0, NOW);
+    CHECK(mesh_wps_find(701)->dm_node == 0, "a received pin has no private peer until told");
+    CHECK(mesh_wps_set_dm(701, OWL) && mesh_wps_find(701)->dm_node == OWL, "marked as exchanged with the sender");
+    CHECK(!mesh_wps_set_dm(701, OWL), "again is not a change");
+
+    static char text[MESH_WPS_TEXT_MAX];
+    mesh_wps_format(text, sizeof text);
+    CHECK(strstr(text, " d0000") != NULL || strstr(text, " d5a111d02") != NULL, "written as a token");
+    CHECK(mesh_wps_parse(text, NULL) == 2 && mesh_wps_find(700)->dm_node == OTHER &&
+          mesh_wps_find(701)->dm_node == OWL, "both survive a reload");
+    CHECK(!strcmp(mesh_wps_find(700)->name, "private"), "and the name is intact");
+
+    /* A file with no token reads as always. */
+    const char *old = "# waypoints v1\n"
+        "W 00000009 1 1 0 00000000 0000000a 0 0 00000000 0 0 0\told\t\n";
+    CHECK(mesh_wps_parse(old, NULL) == 1 && mesh_wps_find(9)->dm_node == 0, "an old line has no private peer");
+
+    /* The same pin later arriving on a channel is a channel pin again. */
+    mesh_wps_clear();
+    mesh_waypoint_t a = wp(702, 100, 100, 0, 0, "shared");
+    mesh_wps_receive(&a, OWL, ME, 0, NOW);
+    mesh_wps_set_dm(702, OWL);
+    a.latitude_i = 200;
+    CHECK(mesh_wps_receive(&a, OWL, ME, 0, NOW + 1) == MESH_WP_RX_UPDATED, "an update by broadcast");
+    CHECK(mesh_wps_find(702)->dm_node == 0, "resets the private peer: it is out on a channel now");
+}
+
 int main(void)
 {
     test_codec_decode();
@@ -454,6 +494,7 @@ int main(void)
     test_capacity();
     test_tx_states();
     test_persistence();
+    test_private_destination();
     if (fails) { printf("%d failure(s)\n", fails); return 1; }
     printf("mesh_waypoints: all passed\n");
     return 0;

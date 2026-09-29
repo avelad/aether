@@ -113,6 +113,7 @@
   "M_WP_PRIVACY": "Qualquer pessoa a ouvir %s vê-lo-á. A posição é EXATA.",
   "M_WP_PRIVACY2": "A sua posição difundida é arredondada a %s; este pin não.",
   "M_WP_PRIVACY_DM": "Só %s o vê: cifrado para a sua chave, sem passar por nenhum canal. A posição é EXATA.",
+  "M_WP_SAVE": "Guardar",
   "M_WP_SEND": "Enviar por %s",
   "M_WP_SEND_TO": "Enviar a %s",
   "M_WP_STATUS": "Estado",

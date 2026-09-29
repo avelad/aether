@@ -961,6 +961,10 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
                 lock();
                 const bool held = mesh_wps_find(w.id) != NULL;
                 mesh_wps_mark_seen(w.id);
+                /* The way back, for an edit: to whoever sent it. Only for the
+                 * version we actually took from them. */
+                if (held && (r == MESH_WP_RX_NEW || r == MESH_WP_RX_UPDATED))
+                    mesh_wps_set_dm(w.id, h.from);
                 unlock();
                 char text[MESH_TEXT_MAX];
                 snprintf(text, sizeof text, "\xF0\x9F\x93\x8D %s", w.name);
@@ -1854,6 +1858,7 @@ svc_mesh_tx_t svc_mesh_waypoint_send(mesh_wp_t *w)
                                      w->locked_to, pkt);
     if (r != SVC_MESH_TX_OK) { unlock(); return r; }
     w->from = 0;
+    w->dm_node = 0;                 /* out on a channel, whatever it was before */
     w->pkt_id = pkt;
     w->tx = MESH_WP_TX_QUEUED;
     mesh_wps_put_local(w, now);     /* room was checked above */
@@ -1972,6 +1977,7 @@ svc_mesh_tx_t svc_mesh_waypoint_send_to(mesh_wp_t *w, uint32_t node)
      * transmit state of its own -- the message in the chat carries the delivery. */
     w->tx = MESH_WP_TX_NONE;
     w->pkt_id = 0;
+    w->dm_node = node;              /* so an edit goes back to the same person */
     const svc_mesh_tx_t r = direct_queue_locked(w, node, w->locked_to, now);
     if (r != SVC_MESH_TX_OK) { unlock(); return r; }
     mesh_wps_put_local(w, now);      /* room was checked above */

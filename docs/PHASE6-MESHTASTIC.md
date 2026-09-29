@@ -335,7 +335,8 @@ already answers. The only hand-written part is the `WHY_*` entry in
   [editor](mockups/meshtastic-waypoints-editor.svg),
   [app](mockups/meshtastic-waypoints-app.svg),
   [landscape](mockups/meshtastic-waypoints-landscape.svg) and
-  [private shares](mockups/meshtastic-waypoints-direct.svg), updated to what was
+  [private shares](mockups/meshtastic-waypoints-direct.svg) and
+  [editing](mockups/meshtastic-waypoints-edit.svg), updated to what was
   built. Checked against `mesh.proto` v2.7.26, the firmware's `WaypointModule` /
   `ReliableRouter`, and the Android and iOS clients:
   - **Wire.** Port 8, a broadcast on one channel. `id`=1, `latitude_i`=2 and
@@ -389,6 +390,14 @@ already answers. The only hand-written part is the `WHY_*` entry in
     a conversation. The lock does not apply and its switch is hidden. Detail
     view has no "send to a direct chat" button — it was built first and removed:
     the choice belongs to creation.
+    **Editing resends to where it went the first time.** A pin remembers a
+    private destination (`mesh_wp_t.dm_node`, persisted as an optional ` d<node>`
+    token so a file without it reads as always): the recipient of one we sent,
+    or the sender of one somebody sent us. Editing shows **Cancel** and **Save**
+    — no "send", no destination to pick — and Save stores it and resends it to
+    that chat, sealed, or to its channel if it went out on one. Cancel leaves
+    without touching the pin or the air. A later broadcast of the same pin makes
+    it a channel pin again (`dm_node` resets).
     In a direct thread, the 📍 button beside the compose bar lists our active
     pins and sends one to *that* chat (`svc_mesh_waypoint_share`).
     Either way it lands in the thread as a message linked to the pin

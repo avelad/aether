@@ -113,6 +113,7 @@
   "M_WP_PRIVACY": "Toute personne à l'écoute de %s le verra. La position est EXACTE.",
   "M_WP_PRIVACY2": "Votre position diffusée est arrondie à %s ; ce pin non.",
   "M_WP_PRIVACY_DM": "Seul %s le verra : chiffré pour sa clé, sans passer par aucun canal. La position est EXACTE.",
+  "M_WP_SAVE": "Enregistrer",
   "M_WP_SEND": "Envoyer sur %s",
   "M_WP_SEND_TO": "Envoyer à %s",
   "M_WP_STATUS": "État",

@@ -76,6 +76,11 @@ typedef struct {
     char     desc[MESH_WP_DESC_MAX];
     uint32_t from;                /* sender of the version we hold; 0 = us */
     uint8_t  channel;
+    /* Where it was sent, when that was ONE PERSON rather than a channel: the node
+     * it went to, or -- for a pin somebody sent us privately -- the node it came
+     * from. 0 means it went out on `channel`. Editing a pin resends it to the same
+     * place, so this is what "the same place" means for a private one. */
+    uint32_t dm_node;
     uint32_t changed_s;           /* wall clock, 0 when there was none */
     uint32_t pkt_id;              /* our last packet for it, to match its state */
     mesh_wp_tx_t tx;
@@ -122,6 +127,9 @@ bool mesh_wps_put_local(const mesh_wp_t *w, uint32_t now_s);
  * a free slot, or something could be evicted. Lets a caller queue the packet
  * first and record it second, without a half-done change to undo. */
 bool mesh_wps_has_room(uint32_t id, uint32_t now_s);
+
+/* Note that a pin we hold was exchanged privately with `node`. */
+bool mesh_wps_set_dm(uint32_t id, uint32_t node);
 
 /* Forget it, and remember the id so it does not come back. False if unknown. */
 bool mesh_wps_delete(uint32_t id, uint32_t now_s);

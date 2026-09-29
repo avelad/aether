@@ -113,6 +113,7 @@
   "M_WP_PRIVACY": "Jeder, der %s mithört, sieht ihn. Die Position ist EXAKT.",
   "M_WP_PRIVACY2": "Deine Positionsübertragung ist auf %s gerundet; dieser Pin nicht.",
   "M_WP_PRIVACY_DM": "Nur %s sieht ihn: an seinen Schlüssel verschlüsselt, über keinen Kanal. Die Position ist EXAKT.",
+  "M_WP_SAVE": "Speichern",
   "M_WP_SEND": "Senden über %s",
   "M_WP_SEND_TO": "Senden an %s",
   "M_WP_STATUS": "Status",

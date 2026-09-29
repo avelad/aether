@@ -1250,6 +1250,96 @@ static void mesh_test_waypoint_direct_ui(void)
     }
     step("nothing went out on a channel", !leaked);
     os_app_home();
+
+    /* EDITING RESENDS TO WHERE IT WENT, and offers Save and Cancel -- not a
+     * destination. */
+    step("the private pin remembers its recipient", priv_pin && priv_pin->dm_node == buddy);
+    const uint32_t priv_id = priv_pin ? priv_pin->id : 0;
+    os_app_open("meshtastic");
+    settle(150);
+    step("Pins tab", click_text("Pins"));
+    settle(100);
+    step("open the private pin", click_text("Punto privado"));
+    settle(120);
+    step("press Edit", click_text("Edit"));
+    settle(120);
+    step("the editor is in edit mode", has_text("Edit waypoint"));
+    step("it offers Save and Cancel", has_text("Save") && has_text("Cancel"));
+    step("and not a destination to send to", !has_text("Send on #LongFast") && !has_text("Send to Amigo"));
+    step("the destination is where it went", has_text("Amigo \xC2\xB7 Direct"));
+    test_shot("wp_edit_private");
+    app_meshtastic_sim_editor_dest();
+    settle(60);
+    step("the destination cannot be changed while editing", !has_text("Channels") || !has_text("Last message"));
+
+    /* Cancel: nothing changes, nothing is sent. */
+    const int frames_c = mesh_phy_fake_sent_count();
+    const int msgs_c = mesh_msgs_count();
+    app_meshtastic_sim_editor_name("Cambiado");
+    step("Cancel", click_modal("Cancel") || click_text("Cancel"));
+    settle(150);
+    mesh_wp_t *after_cancel = mesh_wps_find(priv_id);
+    step("cancelling leaves the pin as it was", after_cancel && !strcmp(after_cancel->name, "Punto privado"));
+    settle(200);
+    step("and transmits nothing", mesh_phy_fake_sent_count() == frames_c && mesh_msgs_count() == msgs_c);
+
+    /* Save: stored, and resent to the same chat. */
+    step("edit again", click_text("Edit"));
+    settle(120);
+    app_meshtastic_sim_editor_name("Punto privado 2");
+    step("Save", click_text("Save"));
+    settle(300);
+    mesh_wp_t *saved = mesh_wps_find(priv_id);
+    step("saving stores the change", saved && !strcmp(saved->name, "Punto privado 2") && saved->dm_node == buddy);
+    const mesh_hist_t *resent = mesh_msgs_at(mesh_msgs_count() - 1);
+    step("and sends it to the same chat again, sealed",
+         mesh_msgs_count() == msgs_c + 1 && resent && resent->conv.dm && resent->conv.node == buddy &&
+         resent->wp_id == priv_id && !strcmp(resent->text, "\xF0\x9F\x93\x8D Punto privado 2"));
+    bool leaked2 = false;
+    for (int i = frames_c; i < mesh_phy_fake_sent_count(); i++) {
+        size_t n; uint8_t scratch[MESH_MAX_PAYLOAD_LEN]; mesh_msg_t msg; mesh_waypoint_t w;
+        mesh_config_t c; mesh_config_defaults(&c, 0x10203040u);
+        const uint8_t *fr = mesh_phy_fake_sent(i, &n);
+        if (mesh_msg_parse(fr, n, c.channels, MESH_CHANNEL_SLOTS, scratch, sizeof scratch, &msg) &&
+            msg.data.portnum == MESH_PORT_WAYPOINT &&
+            mesh_waypoint_decode(msg.data.payload, msg.data.payload_len, &w) && w.id == priv_id)
+            leaked2 = true;
+    }
+    step("the edit did not go out on a channel either", !leaked2);
+    os_app_home();
+
+    /* A channel pin: Save, and back on its channel. */
+    mesh_wp_t chan_pin;
+    memset(&chan_pin, 0, sizeof chan_pin);
+    chan_pin.lat = 404100000; chan_pin.lon = -37100000;
+    snprintf(chan_pin.name, sizeof chan_pin.name, "En canal");
+    step("a channel pin", svc_mesh_waypoint_send(&chan_pin) == SVC_MESH_TX_OK && mesh_wps_find(chan_pin.id)->dm_node == 0);
+    os_app_open("meshtastic");
+    settle(150);
+    click_text("Pins");
+    settle(100);
+    step("open it", click_text("En canal"));
+    settle(120);
+    click_text("Edit");
+    settle(120);
+    step("editing a channel pin also says Save and Cancel", has_text("Save") && has_text("Cancel") &&
+         !has_text("Send on #LongFast"));
+    app_meshtastic_sim_editor_name("En canal 2");
+    click_text("Save");
+    settle(100);
+    mesh_wp_t *cp = mesh_wps_find(chan_pin.id);
+    mesh_header_t ch_h; mesh_waypoint_t ch_w;
+    bool back_on_channel = false;
+    for (int wait = 0; wait < 600 && !back_on_channel; wait++) {
+        settle(5);
+        if (cp && cp->pkt_id) {
+            mesh_config_t c; mesh_config_defaults(&c, 0x10203040u);
+            back_on_channel = mesh_test_sent_wp(cp->pkt_id, c.channels, &ch_h, &ch_w, NULL, NULL) &&
+                              !strcmp(ch_w.name, "En canal 2") && ch_h.to == MESH_NODE_BROADCAST;
+        }
+    }
+    step("saving a channel pin resends it on its channel", back_on_channel);
+    os_app_home();
     os_radio_set(OS_RADIO_MESH, false);
 }
 

@@ -113,6 +113,7 @@
   "M_WP_PRIVACY": "Anyone listening to %s will see it. The position is EXACT.",
   "M_WP_PRIVACY2": "Your position broadcast is rounded to %s; this pin is not.",
   "M_WP_PRIVACY_DM": "Only %s will see it: sealed to their key, not sent to any channel. The position is EXACT.",
+  "M_WP_SAVE": "Save",
   "M_WP_SEND": "Send on %s",
   "M_WP_SEND_TO": "Send to %s",
   "M_WP_STATUS": "Status",

@@ -321,6 +321,15 @@ int mesh_wps_fail_queued(void)
     return n;
 }
 
+bool mesh_wps_set_dm(uint32_t id, uint32_t node)
+{
+    mesh_wp_t *w = mesh_wps_find(id);
+    if (!w || w->dm_node == node) return false;
+    w->dm_node = node;
+    bump();
+    return true;
+}
+
 bool mesh_wps_mark_seen(uint32_t id)
 {
     bool any = false;
@@ -365,12 +374,15 @@ size_t mesh_wps_format(char *out, size_t cap)
     used = (size_t)n;
     for (int i = 0; i < s_count; i++) {
         const mesh_wp_t *w = &s_wps[i];
+        char dm[9] = "";
+        if (w->dm_node) snprintf(dm, sizeof dm, "%08x", (unsigned)w->dm_node);
         n = snprintf(out + used, cap - used,
-                     "W %08x %d %d %u %08x %08x %u %u %08x %u %u %u\t%s\t%s\n",
+                     "W %08x %d %d %u %08x %08x %u %u %08x %u %u %u%s%s\t%s\t%s\n",
                      (unsigned)w->id, (int)w->lat, (int)w->lon, (unsigned)w->expire_s,
                      (unsigned)w->locked_to, (unsigned)w->from, (unsigned)w->channel,
                      (unsigned)w->changed_s, (unsigned)w->pkt_id, (unsigned)w->tx,
-                     w->unseen ? 1u : 0u, (unsigned)w->icon, w->name, w->desc);
+                     w->unseen ? 1u : 0u, (unsigned)w->icon,
+                     w->dm_node ? " d" : "", w->dm_node ? dm : "", w->name, w->desc);
         /* Never a partial line: a cut description would load as a shorter one. */
         if (n < 0 || (size_t)n >= cap - used) return 0;
         used += (size_t)n;
@@ -413,10 +425,18 @@ int mesh_wps_parse(const char *text, int *bad_lines)
 
         unsigned id, expire, locked, from, channel, changed, pkt, tx, unseen, icon;
         int lat, lon, consumed = 0;
+        unsigned dm_node = 0;
         if (sscanf(line, "W %8x %d %d %u %8x %8x %u %u %8x %u %u %u%n",
                    &id, &lat, &lon, &expire, &locked, &from, &channel,
-                   &changed, &pkt, &tx, &unseen, &icon, &consumed) != 12 ||
-            consumed <= 0 || line[consumed] != '\t' || id == 0 ||
+                   &changed, &pkt, &tx, &unseen, &icon, &consumed) != 12) { bad++; continue; }
+        /* The private-destination token, written only when there is one, so a
+         * file with none reads exactly as it always did. */
+        if (consumed > 0 && line[consumed] == ' ' && line[consumed + 1] == 'd') {
+            int used_dm = 0;
+            if (sscanf(line + consumed + 2, "%8x%n", &dm_node, &used_dm) == 1 && used_dm > 0)
+                consumed += 2 + used_dm;
+        }
+        if (consumed <= 0 || line[consumed] != '\t' || id == 0 ||
             !valid_position(lat, lon) || tx > MESH_WP_TX_FAILED || s_count >= MESH_WPS_MAX ||
             index_of(id) >= 0) {
             bad++;
@@ -427,6 +447,7 @@ int mesh_wps_parse(const char *text, int *bad_lines)
         w->id = id; w->lat = lat; w->lon = lon; w->expire_s = expire;
         w->locked_to = locked; w->from = from;
         w->channel = (uint8_t)(channel > 255 ? 0 : channel);
+        w->dm_node = dm_node;
         w->changed_s = changed; w->pkt_id = pkt; w->tx = (mesh_wp_tx_t)tx;
         w->unseen = unseen != 0; w->icon = sane_icon(icon);
         /* A file is not more trustworthy than a packet: somebody could have
