@@ -349,9 +349,11 @@ There is no duplicated large clock: time stays in the status bar and a single
 
 Icons are **108 px upright and 104 px sideways**, with the existing 40 px icon
 face scaled to 1.125×. Labels use the 20 px Latin-1 face and show complete names.
-Overflowing single-word labels are balanced across two lines at UTF-8 boundaries
-instead of leaving an orphan letter. Row heights are measured separately, so
-one longer name does not consume another line in every row.
+A label is **one line in both orientations**: a name wider than its cell scrolls
+round (`os_ui_label_scroll_circular`, the Now Playing marquee) instead of
+wrapping. Sideways used to balance a long single word across two lines at a
+UTF-8 boundary, and "Temporizador" and "Actualizaciones" came out clipped while
+the upright marquee read them whole — so both orientations now do the same.
 
 The root retains the shell's safe corners. Page margins are 24 px upright and
 16 px sideways; column gaps 16/12 px, row gaps 8 px. Width is shared across the

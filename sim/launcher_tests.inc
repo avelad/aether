@@ -67,19 +67,17 @@ static bool launcher_test_geometry(int rotation)
             for (const char *c = shown; *c && u + 1 < sizeof unwrapped; ++c)
                 if (*c != '\n') unwrapped[u++] = *c;
             unwrapped[u] = '\0';
-            bool wide = rotation == 90 || rotation == 270;
+            /* One line in both orientations: a name wider than its cell
+             * scrolls round, so the whole name is the label's text and its
+             * box is exactly one line tall. */
             lv_text_get_size(&text, shown, font,
                 lv_obj_get_style_text_letter_space(label, LV_PART_MAIN),
                 lv_obj_get_style_text_line_space(label, LV_PART_MAIN),
-                wide ? lv_obj_get_content_width(label) : LV_COORD_MAX,
-                LV_TEXT_FLAG_NONE);
+                LV_COORD_MAX, LV_TEXT_FLAG_NONE);
             bool fits = !strcmp(unwrapped, a->name()) &&
-                lv_label_get_long_mode(label) ==
-                    (wide ? LV_LABEL_LONG_MODE_WRAP : LV_LABEL_LONG_MODE_SCROLL_CIRCULAR) &&
-                (wide || !strchr(shown, '\n')) &&
-                (!wide || text.x <= lv_obj_get_content_width(label)) &&
-                (wide ? text.y <= lv_obj_get_content_height(label)
-                      : lv_obj_get_content_height(label) == lv_font_get_line_height(font)) &&
+                lv_label_get_long_mode(label) == LV_LABEL_LONG_MODE_SCROLL_CIRCULAR &&
+                !strchr(shown, '\n') &&
+                lv_obj_get_content_height(label) == lv_font_get_line_height(font) &&
                 ca.x1 >= pa.x1 && ca.x2 <= pa.x2 && ca.y1 >= pa.y1 && ca.y2 <= pa.y2 &&
                 ia.x1 >= ca.x1 && ia.x2 <= ca.x2 && ia.y1 >= ca.y1 && ia.y2 <= ca.y2 &&
                 la.x1 >= ca.x1 && la.x2 <= ca.x2 && la.y1 > ia.y2 && la.y2 <= ca.y2 &&

@@ -605,34 +605,6 @@ static void tile_cb(lv_event_t *e)
 
 
 
-/* Avoid orphan letters on the second line of a long unspaced app name.
- * Prefer a single line whenever it fits; otherwise split at a UTF-8 boundary
- * which balances the measured widths. Spaces retain LVGL's natural wrapping. */
-static const char *tile_name(const char *name, char *buf, size_t cap)
-{
-    size_t len = strlen(name);
-    if (len + 2 > cap || strchr(name, ' ') || strchr(name, '\n')) return name;
-    lv_point_t full;
-    lv_text_get_size(&full, name, &aether_font_20, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    if (full.x <= s_cell_w) return name;
-    int best = INT32_MAX;
-    size_t split = 0;
-    for (size_t i = 1; i < len; ++i) {
-        if (((unsigned char)name[i] & 0xc0) == 0x80) continue;
-        memcpy(buf, name, i); buf[i] = '\0';
-        lv_point_t left, right;
-        lv_text_get_size(&left, buf, &aether_font_20, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        lv_text_get_size(&right, name + i, &aether_font_20, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        if (left.x > s_cell_w || right.x > s_cell_w) continue;
-        int delta = left.x > right.x ? left.x - right.x : right.x - left.x;
-        if (delta < best) { best = delta; split = i; }
-    }
-    if (!split) return name;
-    memcpy(buf, name, split); buf[split] = '\n';
-    memcpy(buf + split + 1, name + split, len - split + 1);
-    return buf;
-}
-
 /* Measure per row, not the longest label in the entire catalogue: one
  * two-line name must not waste an extra line on every other row. */
 static int plan_pages(int cols, int avail_h, const int *labels, int *heights, int *indices)
@@ -708,18 +680,13 @@ static void build_home(lv_obj_t *root)
     while (cols > 1 && (avail_w - (cols - 1) * s_gap_x) / cols < s_icon_size)
         --cols;
     s_cell_w = (avail_w - (cols - 1) * s_gap_x) / cols;
+    /* ONE LINE PER LABEL, IN BOTH ORIENTATIONS. A name wider than its cell
+     * scrolls round rather than wrapping: sideways, wrapping a single long
+     * word ("Actualizaciones", "Temporizador") across two lines clipped it,
+     * where upright the marquee already read it whole. */
     int label_heights[ORDER_MAX], cell_heights[ORDER_MAX], page_indices[ORDER_MAX];
-    for (int i = 0; i < s_order_n; ++i) {
-        if (!wide) {
-            label_heights[i] = lv_font_get_line_height(&aether_font_20);
-            continue;
-        }
-        lv_point_t text;
-        char name[128];
-        lv_text_get_size(&text, tile_name(s_order[i]->name(), name, sizeof name),
-                         &aether_font_20, 0, 0, s_cell_w, LV_TEXT_FLAG_NONE);
-        label_heights[i] = text.y;
-    }
+    for (int i = 0; i < s_order_n; ++i)
+        label_heights[i] = lv_font_get_line_height(&aether_font_20);
     int avail_h = lv_obj_get_content_height(s_pager) - 8;
     int pages = plan_pages(cols, avail_h, label_heights, cell_heights, page_indices);
     if (pages > 1) {
@@ -787,20 +754,13 @@ static void build_home(lv_obj_t *root)
         lv_obj_center(sym);
 
         lv_obj_t *label = lv_label_create(cell);
-        char name[128];
         lv_obj_set_width(label, LV_PCT(100));
         lv_obj_set_style_text_font(label, &aether_font_20, LV_PART_MAIN);
         lv_obj_set_style_text_letter_space(label, 0, LV_PART_MAIN);
         lv_obj_set_style_text_line_space(label, 0, LV_PART_MAIN);
-        const char *shown = wide ? tile_name(a->name(), name, sizeof name) : a->name();
-        lv_label_set_text(label, shown);
-        if (wide) {
-            lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
-            lv_obj_set_height(label, LV_SIZE_CONTENT);
-        } else {
-            os_ui_label_scroll_circular(label);
-            lv_obj_set_height(label, lv_font_get_line_height(&aether_font_20));
-        }
+        lv_label_set_text(label, a->name());
+        os_ui_label_scroll_circular(label);
+        lv_obj_set_height(label, lv_font_get_line_height(&aether_font_20));
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_set_style_text_color(label, lv_color_hex(0xe6edf3), LV_PART_MAIN);
     }
