@@ -329,8 +329,55 @@ already answers. The only hand-written part is the `WHY_*` entry in
 
 - **PKC direct messages — built and checked on hardware.** X25519 + AES-CCM;
   sending waits for the recipient's public key.
-- **Waypoints — not built.** Shared map pins. Pairs naturally with the Maps
-  layer; `WAYPOINT_APP` packets are currently ignored.
+- **Waypoints — not built; design approved.** Shared map pins; `WAYPOINT_APP`
+  packets are currently ignored. Reviewed mocks:
+  [map](mockups/meshtastic-waypoints-map.svg),
+  [editor](mockups/meshtastic-waypoints-editor.svg),
+  [app](mockups/meshtastic-waypoints-app.svg) and
+  [landscape](mockups/meshtastic-waypoints-landscape.svg). What was decided,
+  checked against `mesh.proto` v2.7.26, the firmware's `WaypointModule` /
+  `ReliableRouter`, and the Android and iOS clients:
+  - **Wire.** Port 8, a broadcast on one channel. `id`=1, `latitude_i`=2 and
+    `longitude_i`=3 (sfixed32; not `Position`'s 1 and 2), `expire`=4,
+    `locked_to`=5, `name`=6 (30 **bytes**), `description`=7 (100 bytes),
+    `icon`=8 (a Unicode codepoint; 0 is 📍). The firmware keeps only the last
+    waypoint it heard, so storage and the list are ours.
+  - **Semantics copied from the clients.** The newest packet per `id` wins;
+    `expire > now` is active; `expire` 0 (or `INT32_MAX`) never expires; deleting
+    for everyone resends the same `id` with `expire = 1` (read in iOS, not
+    checked in Android). `locked_to` is enforced twice — against the incoming
+    packet **and** against the stored waypoint, or a non-owner could take a
+    locked one over by replaying its `id` with `locked_to = 0`.
+  - **Store.** 64 waypoints, in PSRAM, persisted to
+    `/sdcard/Meshtastic/waypoints.txt` (tmp + rename, as `nodes.txt`). "Delete
+    for me" keeps a tombstone of the `id`, or the next rebroadcast resurrects
+    it. Without a valid wall clock a received waypoint counts as active, and a
+    clock that went backwards prunes nothing (the node list's rule).
+  - **Sending.** `want_ack` is **false**: on a broadcast it only drives the
+    sender's own retransmission (`ReliableRouter.cpp`), which we do not run.
+    The state is "repeated by a neighbour", from `MESH_RX_OURS`, exactly as for
+    channel text. It goes out on one channel (primary by default, a selector
+    when several are enabled) and spends the airtime budget.
+  - **Privacy.** A waypoint is an *exact* position on a channel that may have
+    the public key. The editor says so, and says it again when our own position
+    broadcast is coarse (§6).
+  - **Icons.** Only glyphs in our emoji set are offered and drawn; a foreign
+    codepoint falls back to 📍 and is kept as received.
+  - **UI.** A Waypoints row in the Maps layers sheet; a third subject on the
+    one map card (`s_focus_wp`, exclusive with node and aircraft); long-press
+    the map (500 ms, no drag) to drop one; a **Pins** tab in Meshtastic, a
+    detail view, and a purple-bordered bubble in the channel thread. Notify
+    only for a new or changed, still-active `id`, never for expiry.
+  - **Added in review.** A "Set at my position" button on the Pins tab, a
+    dashed distance line to the selected pin, and a purple layer colour. The
+    editor is a full view with a fixed send bar and no Cancel (system Back
+    cancels); its counters are in bytes.
+
+  Tranches: **W1** codec, store and receive (host tests, hand-computed bytes,
+  lock-hijack and tombstone negative controls) · **W2** layer, card, tab and
+  read-only detail · **W3** create, edit, delete, lock · **W4** notifications
+  and distance/bearing (which also closes that gap for nodes). No board is
+  available, so transmit is verified to the frame only.
 - **Replies and emoji reactions — built, field check pending.** Text replies
   carry `reply_id`; tapbacks carry the emoji flag and the referenced packet ID.
   The chat shows a compact quote above replies and reaction counts on the
