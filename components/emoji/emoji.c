@@ -61,6 +61,11 @@ static const lv_image_dsc_t *lookup(uint32_t cp, bool big)
     return NULL;
 }
 
+const lv_image_dsc_t *emoji_image(uint32_t codepoint, bool big)
+{
+    return lookup(codepoint, big);
+}
+
 static const void *path_cb(const lv_font_t *font, uint32_t unicode,
                            uint32_t unicode_next, int32_t *offset_y, void *user)
 {

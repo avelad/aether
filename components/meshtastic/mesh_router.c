@@ -29,6 +29,19 @@ mesh_rx_t mesh_router_rx(mesh_router_t *r, const mesh_header_t *h)
 {
     if (r == NULL || h == NULL) return MESH_RX_DUPLICATE;
 
+    /* OUR OWN PACKET COMING BACK, checked before the duplicate test.
+     *
+     * mesh_router_sent() records everything we transmit so that an echo is not
+     * mistaken for somebody else's traffic -- and that made the echo a
+     * DUPLICATE, so the one verdict that says "a neighbour repeated it" was
+     * unreachable for anything we had actually sent. Every copy is OURS, however
+     * many neighbours repeat it; the caller decides what that is worth, and must
+     * not treat the content as new. */
+    if (h->from == r->node_num) {
+        if (!seen_before(r, h->from, h->id)) remember(r, h->from, h->id);
+        return MESH_RX_OURS;
+    }
+
     /* A muted node still records what it saw, so relayed copies do not reach
      * the app twice. */
     if (seen_before(r, h->from, h->id)) {
@@ -36,11 +49,6 @@ mesh_rx_t mesh_router_rx(mesh_router_t *r, const mesh_header_t *h)
         return MESH_RX_DUPLICATE;
     }
     remember(r, h->from, h->id);
-
-    /* Our own broadcast, relayed back by a neighbour. Not new, not to be
-     * repeated -- and worth telling apart from a duplicate, because it is the
-     * only evidence a broadcast reached anybody at all. */
-    if (h->from == r->node_num) return MESH_RX_OURS;
 
     return MESH_RX_ACCEPT;
 }

@@ -42,6 +42,10 @@
 #include "aether_font.h"
 #include "rid_table.h"
 #include "mesh_nodedb.h"
+#include "mesh_waypoints.h"
+#include "mesh_position.h"
+#include "svc_mesh.h"
+#include "emoji.h"
 #include "svc_scan.h"
 #include "svc_tiles.h"
 
@@ -359,6 +363,7 @@ static lv_obj_t  *s_attrib;
 static lv_obj_t  *s_marker;
 static lv_obj_t  *s_air;      /* aircraft and their tracks, drawn over the tiles */
 static lv_obj_t  *s_mesh;     /* mesh nodes, the same projection one layer up   */
+static lv_obj_t  *s_wp;       /* waypoints, and the long-press ring, on top of both */
 static lv_obj_t  *s_layers;   /* the layers sheet, hidden until asked for       */
 
 /* WHAT A LAYER SWITCH MEANS, and it is worth being strict about: it controls
@@ -372,6 +377,7 @@ static lv_obj_t  *s_layers;   /* the layers sheet, hidden until asked for       
  * later would look broken. */
 static bool s_show_air  = true;
 static bool s_show_mesh = true;
+static bool s_show_wp   = true;
 static char       s_focus_id[ODID_ID_SIZE + 1];   /* the aircraft the card is about */
 static lv_obj_t  *s_prefetch; /* moves with the card, like s_locate */
 static lv_obj_t  *s_card, *s_card_title, *s_card_sub, *s_card_trk, *s_card_rssi;
@@ -396,6 +402,30 @@ EXT_RAM_BSS_ATTR static air_hit_t s_hit[HIT_MAX];
 static size_t    s_hit_n;
 EXT_RAM_BSS_ATTR static node_hit_t s_nhit[MESH_NODES_MAX];
 static size_t     s_nhit_n;
+/* Waypoints: keyed on the waypoint's own id, drawn by their own callback, and
+ * hit-tested where the pin's HEAD is -- the point that is under a fingertip --
+ * not where its tip stands on the coordinate. */
+typedef struct { int32_t x, y; uint32_t id; } wp_hit_t;
+EXT_RAM_BSS_ATTR static wp_hit_t s_whit[MESH_WPS_MAX];
+static size_t     s_whit_n;
+/* The waypoint the card is about, 0 for none. Exclusive with s_focus_node and
+ * s_focus_id: one card, one subject. */
+static uint32_t   s_focus_wp;
+static void (*s_wp_open)(uint32_t id);
+static void (*s_wp_create)(double lat, double lon);
+/* How far the finger travelled while down. A map's whole interaction is
+ * dragging, so "was that a tap?" cannot be answered by the press alone. Here,
+ * not beside its user, because the long-press ring reads it too. */
+static int32_t s_drag_px;
+/* A LONG PRESS, ARBITRATED BY US. LVGL's own LV_EVENT_LONG_PRESSED fires at its
+ * global 400 ms and does not care that the finger has been dragging the map the
+ * whole time; the ring needs the elapsed time anyway, so one timer owns both. */
+#define LP_MS      500
+#define LP_RING_MS 150      /* the ring only appears once it is clearly a hold */
+static bool s_lp_armed, s_lp_fired;
+static int32_t s_lp_x, s_lp_y;
+static uint32_t s_lp_t0;
+static lv_timer_t *s_lp_timer;
 /* Which mesh node the card is about, 0 for none. Never set at the same time as
  * s_focus_id: one card, one subject. */
 static uint32_t   s_focus_node;
@@ -408,14 +438,16 @@ static lv_obj_t  *s_gpssheet;
 static lv_obj_t  *s_zlabel;
 static lv_timer_t *s_timer;
 static lv_obj_t *s_choice;
-static lv_obj_t *s_layer_air_count, *s_layer_mesh_count;
+static lv_obj_t *s_layer_air_count, *s_layer_mesh_count, *s_layer_wp_count;
+static uint32_t s_hint_t0;   /* when the map opened: the first-use hint is brief */
 static bool s_reveal_pending;
-EXT_RAM_BSS_ATTR static struct { uint32_t node; char id[ODID_ID_SIZE + 1]; } s_choices[MESH_NODES_MAX + HIT_MAX];
+EXT_RAM_BSS_ATTR static struct { uint32_t node; uint32_t wp; char id[ODID_ID_SIZE + 1]; } s_choices[MESH_NODES_MAX + HIT_MAX + MESH_WPS_MAX];
 static struct {
     bool valid, restoring;
     double lat, lon;
     int zoom;
     uint32_t node;
+    uint32_t wp;
     char id[ODID_ID_SIZE + 1];
 } s_return;
 
@@ -569,7 +601,12 @@ static void detail_cb(lv_event_t *e)
     s_return.valid = true;
     s_return.lat = s_lat; s_return.lon = s_lon; s_return.zoom = s_zoom;
     s_return.node = s_focus_node;
+    s_return.wp = s_focus_wp;
     snprintf(s_return.id, sizeof s_return.id, "%s", s_focus_id);
+    if (s_focus_wp != 0) {
+        if (s_wp_open) s_wp_open(s_focus_wp);
+        return;
+    }
     if (s_focus_node != 0) {
         if (s_mesh_handler) s_mesh_handler(s_focus_node);
         return;
@@ -584,6 +621,16 @@ void app_maps_set_detail_handler(void (*fn)(const char *key)) { s_detail_handler
  * and neither has to include the other's screens. */
 void app_maps_set_mesh_handler(void (*fn)(uint32_t num)) { s_mesh_handler = fn; }
 
+/* Same seam for waypoints, two-way: the card's button opens a waypoint's detail,
+ * and a long press asks for a new one at a place. Registered, not called, for
+ * the reason above -- app_meshtastic already includes this header. */
+void app_maps_set_waypoint_handler(void (*open)(uint32_t id),
+                                   void (*create)(double lat, double lon))
+{
+    s_wp_open = open;
+    s_wp_create = create;
+}
+
 static void card_update(void);
 
 /* Nothing is selected any more. Both focuses, always: leaving one set would put
@@ -592,6 +639,7 @@ static void card_forget(void)
 {
     s_focus_id[0] = '\0';
     s_focus_node = 0;
+    s_focus_wp = 0;
     card_update();
 }
 
@@ -680,6 +728,84 @@ static void card_update_node(void)
     lv_obj_set_hidden(s_card_rssi, buf[0] == '\0');
 }
 
+/* The pin's glyph: what the sender chose when this device can draw it, the
+ * pushpin when it cannot -- a codepoint outside our set would be a box. */
+static uint32_t wp_glyph(uint32_t icon)
+{
+    const uint32_t cp = icon ? icon : 0x1F4CD;
+    return emoji_image(cp, false) ? cp : 0x1F4CD;
+}
+
+static void utf8_put(char *out, uint32_t cp)
+{
+    if (cp < 0x80) { out[0] = (char)cp; out[1] = 0; }
+    else if (cp < 0x800) { out[0] = (char)(0xC0 | (cp >> 6)); out[1] = (char)(0x80 | (cp & 63)); out[2] = 0; }
+    else if (cp < 0x10000) { out[0] = (char)(0xE0 | (cp >> 12)); out[1] = (char)(0x80 | ((cp >> 6) & 63)); out[2] = (char)(0x80 | (cp & 63)); out[3] = 0; }
+    else { out[0] = (char)(0xF0 | (cp >> 18)); out[1] = (char)(0x80 | ((cp >> 12) & 63)); out[2] = (char)(0x80 | ((cp >> 6) & 63)); out[3] = (char)(0x80 | (cp & 63)); out[4] = 0; }
+}
+
+/* The card, about a waypoint: the same card, a third kind of subject. */
+static void card_update_wp(void)
+{
+    const uint32_t now = (uint32_t)time(NULL);
+    const mesh_wp_t *w = mesh_wps_find(s_focus_wp);
+    /* Retracted or expired while selected: stop describing it. */
+    if (w == NULL || !mesh_wp_active(w, now)) { card_hide(); return; }
+    lv_obj_set_hidden(s_card, false);
+    lv_obj_move_foreground(s_card);     /* in front of the pins it describes */
+
+    char glyph[8], buf[192], ch[48], who[64], fb[48];
+    utf8_put(glyph, wp_glyph(w->icon));
+    snprintf(buf, sizeof buf, "%s %s", glyph, w->name);
+    lv_label_set_text(s_card_title, buf);
+
+    svc_mesh_channel_name(w->channel, ch, sizeof ch);
+    buf[0] = '\0';
+    if (w->from != 0) {
+        const mesh_node_t *nd = mesh_nodedb_find(w->from);
+        char name[MESH_LONG_NAME_MAX + 8];
+        if (nd) snprintf(who, sizeof who, "%s", mesh_nodedb_name(nd, name, sizeof name));
+        else snprintf(who, sizeof who, "!%08x", (unsigned)w->from);
+        snprintf(buf, sizeof buf, T(M_WP_FROM), who);
+        strncat(buf, " \xC2\xB7 ", sizeof buf - strlen(buf) - 1);
+    }
+    strncat(buf, ch, sizeof buf - strlen(buf) - 1);
+    if (w->changed_s && now >= w->changed_s) {
+        char age[32];
+        svc_mesh_fmt_age(age, sizeof age, now - w->changed_s);
+        strncat(buf, " \xC2\xB7 ", sizeof buf - strlen(buf) - 1);
+        strncat(buf, age, sizeof buf - strlen(buf) - 1);
+    }
+    lv_label_set_text(s_card_sub, buf);
+
+    char rel[64];
+    svc_mesh_fmt_relative(rel, sizeof rel, w->lat, w->lon);
+    snprintf(buf, sizeof buf, "%s%s%s", w->desc, (w->desc[0] && rel[0]) ? "\n" : "", rel);
+    lv_label_set_text(s_card_trk, buf);
+    lv_obj_set_style_text_color(s_card_trk, lv_color_hex(0xaab6c4), 0);
+    lv_obj_set_hidden(s_card_trk, buf[0] == '\0');
+
+    char exp[64];
+    svc_mesh_fmt_expiry(exp, sizeof exp, w->expire_s, now);
+    if (w->locked_to == 0) {
+        snprintf(buf, sizeof buf, "%s", exp);
+    } else if (w->locked_to == svc_mesh_node_num()) {
+        snprintf(buf, sizeof buf, "%s \xC2\xB7 %s", exp, T(M_WP_LOCKED_YOU));
+    } else {
+        const mesh_node_t *nd = mesh_nodedb_find(w->locked_to);
+        char name[MESH_LONG_NAME_MAX + 8];
+        if (nd) snprintf(who, sizeof who, "%s", mesh_nodedb_name(nd, name, sizeof name));
+        else snprintf(who, sizeof who, "!%08x", (unsigned)w->locked_to);
+        char lock[96];
+        snprintf(lock, sizeof lock, T(M_WP_LOCKED_TO), who);
+        snprintf(buf, sizeof buf, "%s \xC2\xB7 %s", exp, lock);
+    }
+    (void)fb;
+    lv_label_set_text(s_card_rssi, buf);
+    lv_obj_set_hidden(s_card_rssi, false);
+    lv_label_set_text(lv_obj_get_child(s_card_go, 0), T(M_DETAIL));
+}
+
 static void card_update(void)
 {
     if (!s_card) return;
@@ -687,6 +813,7 @@ static void card_update(void)
         (s_gps_scrim && !lv_obj_is_hidden(s_gps_scrim)) || s_choice) {
         card_hide(); return;
     }
+    if (s_focus_wp != 0) { card_update_wp(); return; }
     if (s_focus_node != 0) { card_update_node(); return; }
     const rid_table_t *t = svc_scan_aircraft();
     const rid_aircraft_t *a = NULL;
@@ -820,6 +947,184 @@ static void draw_mesh(lv_event_t *ev)
             s_nhit[s_nhit_n].y = py;
             s_nhit[s_nhit_n].num = nd->num;
             s_nhit_n++;
+        }
+    }
+}
+
+/* WAYPOINTS. A teardrop pin whose TIP stands on the coordinate -- a pin drawn
+ * centred on its point would sit half a pin-height off the place it names --
+ * with the glyph in a white disc at its head. Purple, so it reads apart from the
+ * green node dots and red aircraft for anybody who cannot rely on shape alone.
+ *
+ * Only ACTIVE waypoints are drawn: an expired one is not on the map, whether or
+ * not the store has pruned it yet. Rebuilt every frame, like the other layers'
+ * hit lists, so a retracted pin leaves no tappable ghost. */
+#define WP_HEAD_R  20
+#define WP_TIP     34            /* head centre is this far above the tip */
+#define WP_PURPLE  0x8957e5
+
+static void draw_pin(lv_layer_t *layer, const lv_area_t *a, int32_t vw, int32_t px,
+                     int32_t py, const mesh_wp_t *w, bool selected)
+{
+    const int32_t hy = py - WP_TIP;
+
+    if (selected) {
+        lv_draw_rect_dsc_t halo;
+        lv_draw_rect_dsc_init(&halo);
+        halo.bg_opa = LV_OPA_TRANSP;
+        halo.radius = LV_RADIUS_CIRCLE;
+        halo.border_color = lv_color_white(); halo.border_width = 3; halo.border_opa = LV_OPA_COVER;
+        const lv_area_t ring = {px - WP_HEAD_R - 10, hy - WP_HEAD_R - 10, px + WP_HEAD_R + 10, hy + WP_HEAD_R + 10};
+        lv_draw_rect(layer, &halo, &ring);
+    }
+
+    /* The tip: a white triangle a little larger than the purple one, so the
+     * outline that the head has runs on down to the point. */
+    lv_draw_triangle_dsc_t tri;
+    lv_draw_triangle_dsc_init(&tri);
+    tri.color = lv_color_white(); tri.opa = LV_OPA_COVER;
+    tri.p[0].x = px - 17; tri.p[0].y = hy + 8;
+    tri.p[1].x = px + 17; tri.p[1].y = hy + 8;
+    tri.p[2].x = px;      tri.p[2].y = py + 3;
+    lv_draw_triangle(layer, &tri);
+    tri.color = lv_color_hex(WP_PURPLE);
+    tri.p[0].x = px - 14; tri.p[1].x = px + 14; tri.p[2].y = py - 1;
+    lv_draw_triangle(layer, &tri);
+
+    lv_draw_rect_dsc_t head;
+    lv_draw_rect_dsc_init(&head);
+    head.bg_color = lv_color_hex(WP_PURPLE); head.bg_opa = LV_OPA_COVER;
+    head.radius = LV_RADIUS_CIRCLE;
+    head.border_color = lv_color_white(); head.border_width = 3; head.border_opa = LV_OPA_COVER;
+    const lv_area_t hd = {px - WP_HEAD_R, hy - WP_HEAD_R, px + WP_HEAD_R, hy + WP_HEAD_R};
+    lv_draw_rect(layer, &head, &hd);
+    head.bg_color = lv_color_white(); head.border_width = 0;
+    const lv_area_t disc = {px - 15, hy - 15, px + 15, hy + 15};
+    lv_draw_rect(layer, &head, &disc);
+
+    const lv_image_dsc_t *img = emoji_image(wp_glyph(w->icon), true);
+    if (img) {
+        lv_draw_image_dsc_t id;
+        lv_draw_image_dsc_init(&id);
+        id.src = img;
+        const lv_area_t at = {px - 14, hy - 14, px + 13, hy + 13};
+        lv_draw_image(layer, &id, &at);
+    }
+
+    /* Names only when there is room for them, or for the chosen one. At the
+     * world view sixty-four plates are a wall of text. */
+    if ((selected || s_zoom >= 12) && px > a->x1 && px < a->x2) {
+        lv_draw_label_dsc_t label; lv_draw_label_dsc_init(&label);
+        label.font = &aether_font_20; label.color = lv_color_white();
+        label.text = w->name;
+        label.text_local = 1;
+        lv_point_t size; lv_text_get_size(&size, label.text, label.font, 0, 0, vw - 24, LV_TEXT_FLAG_NONE);
+        int32_t left = px + WP_HEAD_R + 8;
+        if (left + size.x + 8 > a->x2 - 4) left = px - WP_HEAD_R - 8 - size.x - 8;
+        if (left < a->x1 + 4) left = a->x1 + 4;
+        lv_area_t plate = {left, hy - size.y / 2 - 4, left + 8 + size.x, hy + size.y / 2 + 4};
+        lv_draw_rect_dsc_t pl; lv_draw_rect_dsc_init(&pl);
+        pl.bg_color = lv_color_hex(0x161b22); pl.bg_opa = LV_OPA_90; pl.radius = 4;
+        lv_draw_rect(layer, &pl, &plate);
+        plate.x1 += 4; lv_draw_label(layer, &label, &plate);
+    }
+}
+
+static void draw_wp(lv_event_t *ev)
+{
+    lv_obj_t *cv = lv_event_get_target(ev);
+    lv_layer_t *layer = lv_event_get_layer(ev);
+    lv_area_t a;
+    lv_obj_get_coords(cv, &a);
+    s_whit_n = 0;
+
+    const int n = mesh_wps_count();
+    if (s_show_wp && n > 0) {
+        const uint32_t now = (uint32_t)time(NULL);
+        const double ppt = tile_screen_px();
+        const double cx = lon_to_tilex(s_lon, s_zoom);
+        const double cy = lat_to_tiley(s_lat, s_zoom);
+        const int32_t vw = lv_area_get_width(&a), vh = lv_area_get_height(&a);
+        /* The way from us to the chosen pin: a dashed line and how far it is.
+         * Only for the selected one -- a web of lines to every pin is noise --
+         * and only with a fix. The chip is drawn after the pins so no pin
+         * covers the number. */
+        int32_t chip_x = 0, chip_y = 0;
+        char chip[24] = "";
+        const mesh_wp_t *sel = s_focus_wp ? mesh_wps_find(s_focus_wp) : NULL;
+        gnss_state_t fix;
+        svc_gnss_state(&fix);
+        if (sel && mesh_wp_active(sel, now) && fix.valid && fix.fix != GNSS_FIX_NONE) {
+            const double ox = (lon_to_tilex(fix.lon, s_zoom) - cx) * ppt + vw / 2.0;
+            const double oy = (lat_to_tiley(fix.lat, s_zoom) - cy) * ppt + vh / 2.0;
+            const double sx = (lon_to_tilex(sel->lon / 1e7, s_zoom) - cx) * ppt + vw / 2.0;
+            const double sy = (lat_to_tiley(sel->lat / 1e7, s_zoom) - cy) * ppt + vh / 2.0;
+            lv_draw_line_dsc_t dl;
+            lv_draw_line_dsc_init(&dl);
+            dl.color = lv_color_hex(0x1f6feb);
+            dl.width = 3;
+            dl.dash_width = 10; dl.dash_gap = 8;
+            dl.p1.x = (float)(a.x1 + ox); dl.p1.y = (float)(a.y1 + oy);
+            dl.p2.x = (float)(a.x1 + sx); dl.p2.y = (float)(a.y1 + sy);
+            lv_draw_line(layer, &dl);
+            svc_mesh_fmt_distance(chip, sizeof chip,
+                mesh_position_distance_m((int32_t)llround(fix.lat * 1e7), (int32_t)llround(fix.lon * 1e7),
+                                         sel->lat, sel->lon));
+            chip_x = a.x1 + (int32_t)lround((ox + sx) / 2.0);
+            chip_y = a.y1 + (int32_t)lround((oy + sy) / 2.0);
+        }
+        /* Two passes so the chosen pin is never under a neighbour; oldest
+         * first within a pass, so the newest is on top. */
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = n - 1; i >= 0; i--) {
+                const mesh_wp_t *w = mesh_wps_at(i);
+                if (w == NULL || !mesh_wp_active(w, now)) continue;
+                if ((w->id == s_focus_wp) != (pass == 1)) continue;
+                const double mx = (lon_to_tilex(w->lon / 1e7, s_zoom) - cx) * ppt + vw / 2.0;
+                const double my = (lat_to_tiley(w->lat / 1e7, s_zoom) - cy) * ppt + vh / 2.0;
+                if (mx < -60 || my < -20 || mx > vw + 60 || my > vh + 90) continue;
+                const int32_t px = a.x1 + (int32_t)lround(mx), py = a.y1 + (int32_t)lround(my);
+                draw_pin(layer, &a, vw, px, py, w, w->id == s_focus_wp);
+                if (s_whit_n < MESH_WPS_MAX) {
+                    s_whit[s_whit_n].x = px;
+                    s_whit[s_whit_n].y = py - WP_TIP;
+                    s_whit[s_whit_n].id = w->id;
+                    s_whit_n++;
+                }
+            }
+        }
+        if (chip[0]) {
+            lv_draw_label_dsc_t cl; lv_draw_label_dsc_init(&cl);
+            cl.font = &aether_font_20; cl.color = lv_color_white();
+            cl.text = chip; cl.text_local = 1;
+            lv_point_t sz; lv_text_get_size(&sz, cl.text, cl.font, 0, 0, vw, LV_TEXT_FLAG_NONE);
+            lv_area_t plate = {chip_x - sz.x / 2 - 8, chip_y - sz.y / 2 - 5, chip_x + sz.x / 2 + 8, chip_y + sz.y / 2 + 5};
+            lv_draw_rect_dsc_t pd; lv_draw_rect_dsc_init(&pd);
+            pd.bg_color = lv_color_hex(0x0d1117); pd.bg_opa = LV_OPA_90; pd.radius = 8;
+            lv_draw_rect(layer, &pd, &plate);
+            plate.x1 += 8; plate.y1 += 5;
+            lv_draw_label(layer, &cl, &plate);
+        }
+    }
+
+    /* THE LONG-PRESS RING. Not drawn for the first moments of a touch -- every
+     * pan starts as a press -- and never once the finger has moved: it fills in
+     * step with the timer that will act, so what is on screen is what will
+     * happen. */
+    if (s_lp_armed && !s_lp_fired && s_drag_px <= 10) {
+        const uint32_t el = lv_tick_elaps(s_lp_t0);
+        if (el >= LP_RING_MS) {
+            int32_t sweep = (int32_t)(360u * (el - LP_RING_MS) / (LP_MS - LP_RING_MS));
+            if (sweep > 359) sweep = 359;
+            lv_draw_arc_dsc_t arc;
+            lv_draw_arc_dsc_init(&arc);
+            arc.center.x = s_lp_x; arc.center.y = s_lp_y; arc.radius = 56; arc.width = 8;
+            arc.color = lv_color_hex(WP_PURPLE); arc.opa = LV_OPA_40;
+            arc.start_angle = 0; arc.end_angle = 359;
+            lv_draw_arc(layer, &arc);
+            arc.opa = LV_OPA_COVER; arc.color = lv_color_white();
+            arc.start_angle = 270; arc.end_angle = (270 + sweep) % 360;
+            if (sweep > 0) lv_draw_arc(layer, &arc);
         }
     }
 }
@@ -1025,7 +1330,11 @@ static void reveal_selection(void)
     s_reveal_pending = false;
     if (!s_card || lv_obj_is_hidden(s_card)) return;
     double lat = 0, lon = 0;
-    if (s_focus_node) {
+    if (s_focus_wp) {
+        const mesh_wp_t *w = mesh_wps_find(s_focus_wp);
+        if (!w) return;
+        lat = w->lat / 1e7; lon = w->lon / 1e7;
+    } else if (s_focus_node) {
         const mesh_node_t *node = mesh_nodedb_find(s_focus_node);
         if (!node || !node->has_pos) return;
         lat = node->lat / 1e7; lon = node->lon / 1e7;
@@ -1068,11 +1377,20 @@ void app_maps_focus(double lat, double lon, const char *uas_id)
 {
     s_reveal_pending = true;
     s_focus_node = 0;
+    s_focus_wp = 0;
     snprintf(s_focus_id, sizeof s_focus_id, "%s", uas_id ? uas_id : "");
     s_focus_lat = lat;
     s_focus_lon = lon;
     s_focus_pending = true;
     if (s_stage) { s_lat = lat; s_lon = lon; s_focus_pending = false; s_followed = true; draw(); }
+}
+
+void app_maps_focus_waypoint(uint32_t id, double lat, double lon)
+{
+    app_maps_focus(lat, lon, NULL);
+    s_focus_wp = id;
+    s_show_wp = true;
+    if (s_stage) draw();
 }
 
 void app_maps_focus_mesh_node(uint32_t node, double lat, double lon)
@@ -1191,6 +1509,7 @@ static void draw(void)
      * has to be invalidated by the same function that moved them. */
     if (s_air) lv_obj_invalidate(s_air);
     if (s_mesh) lv_obj_invalidate(s_mesh);
+    if (s_wp) lv_obj_invalidate(s_wp);
     card_update();
 
     tiles_stats_t ts;
@@ -1198,6 +1517,10 @@ static void draw(void)
     if (missing > 0 && ts.pending > 0) lv_label_set_text_fmt(s_hint, "%s %d", T(M_FETCHING), ts.pending);
     else if (missing > 0)              lv_label_set_text(s_hint, T(M_NOTILES));
     /* GNSS state belongs to its chip, never a second copy in the tile hint. */
+    /* The first-use hint: brief, and only while there is nothing to tap. */
+    else if (s_wp_create && s_show_wp && lv_tick_elaps(s_hint_t0) < 8000 &&
+             mesh_wps_active_count((uint32_t)time(NULL)) == 0)
+                                       lv_label_set_text(s_hint, T(M_WP_HINT));
     else                               lv_label_set_text(s_hint, "");
     /* Hidden rather than emptied: the plate above would otherwise sit on the
      * map as a small dark smudge with nothing in it. */
@@ -1213,9 +1536,89 @@ static void draw(void)
 
 /* How far the finger travelled while down. A map's whole interaction is
  * dragging, so "was that a tap?" cannot be answered by the press alone. */
-static int32_t s_drag_px;
+static void lp_stop(void)
+{
+    s_lp_armed = false;
+    if (s_lp_timer) { lv_timer_delete(s_lp_timer); s_lp_timer = NULL; }
+    if (s_wp) lv_obj_invalidate(s_wp);
+}
 
-static void press_cb(lv_event_t *e) { (void)e; s_drag_px = 0; }
+/* Screen point -> coordinates: the inverse of the projection every layer uses,
+ * written from the same helpers so the pin lands where the ring was. */
+static void screen_to_geo(int32_t sx, int32_t sy, double *lat, double *lon)
+{
+    lv_area_t st;
+    lv_obj_get_coords(s_stage, &st);
+    const double ppt = tile_screen_px();
+    const double n = (double)(1 << s_zoom);
+    const double tx = lon_to_tilex(s_lon, s_zoom) + (sx - st.x1 - lv_area_get_width(&st) / 2.0) / ppt;
+    const double ty = lat_to_tiley(s_lat, s_zoom) + (sy - st.y1 - lv_area_get_height(&st) / 2.0) / ppt;
+    *lon = tx / n * 360.0 - 180.0;
+    *lat = atan(sinh(M_PI * (1.0 - 2.0 * ty / n))) * 180.0 / M_PI;
+}
+
+/* Is the point within a fingertip of anything already tappable? A hold on an
+ * existing pin, node or aircraft is a hold on that, not a request for a new pin. */
+static bool hit_near(const lv_point_t *p)
+{
+    const int32_t reach = OS_TOUCH_FLOOR / 2;
+    for (size_t i = 0; i < s_hit_n; i++) {
+        const int32_t dx = p->x - s_hit[i].x, dy = p->y - s_hit[i].y;
+        if (dx * dx + dy * dy <= reach * reach) return true;
+    }
+    for (size_t i = 0; i < s_nhit_n; i++) {
+        const int32_t dx = p->x - s_nhit[i].x, dy = p->y - s_nhit[i].y;
+        if (dx * dx + dy * dy <= reach * reach) return true;
+    }
+    for (size_t i = 0; i < s_whit_n; i++) {
+        const int32_t dx = p->x - s_whit[i].x, dy = p->y - s_whit[i].y;
+        if (dx * dx + dy * dy <= reach * reach) return true;
+    }
+    return false;
+}
+
+static void lp_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (!s_lp_armed || s_drag_px > 10) { lp_stop(); return; }
+    if (s_wp) lv_obj_invalidate(s_wp);          /* the ring fills */
+    if (lv_tick_elaps(s_lp_t0) < LP_MS) return;
+
+    lp_stop();
+    s_lp_fired = true;                          /* the release that follows is not a tap */
+    double lat, lon;
+    screen_to_geo(s_lp_x, s_lp_y, &lat, &lon);
+    if (!s_wp_create || fabs(lat) > 90.0) return;
+    os_haptic_tick();
+    s_show_wp = true;                           /* a pin you cannot see is not one */
+    /* The way back, exactly as a card's Detail button leaves it. */
+    s_return.valid = true;
+    s_return.lat = s_lat; s_return.lon = s_lon; s_return.zoom = s_zoom;
+    s_return.node = 0; s_return.wp = 0; s_return.id[0] = '\0';
+    s_wp_create(lat, lon);
+}
+
+static void press_cb(lv_event_t *e)
+{
+    (void)e;
+    s_drag_px = 0;
+    s_lp_fired = false;
+    lp_stop();
+    lv_indev_t *indev = lv_indev_active();
+    if (!indev || !s_wp_create) return;
+    lv_point_t p;
+    lv_indev_get_point(indev, &p);
+    /* Not under an open sheet or the card, and not on something tappable. */
+    if ((s_layers && !lv_obj_is_hidden(s_layers)) ||
+        (s_gps_scrim && !lv_obj_is_hidden(s_gps_scrim)) || s_choice ||
+        card_covers(&p) || hit_near(&p)) return;
+    s_lp_armed = true;
+    s_lp_x = p.x; s_lp_y = p.y;
+    s_lp_t0 = lv_tick_get();
+    s_lp_timer = lv_timer_create(lp_tick, 50, NULL);
+}
+
+static void press_lost_cb(lv_event_t *e) { (void)e; lp_stop(); }
 
 /* Tapping an aircraft makes the card about that one. With several overhead the
  * card could otherwise only ever describe whichever the Remote ID list handed
@@ -1226,15 +1629,17 @@ static void choice_cb(lv_event_t *e)
     if (index >= 0) {
         s_reveal_pending = true;
         s_focus_node = s_choices[index].node;
+        s_focus_wp = s_choices[index].wp;
         snprintf(s_focus_id, sizeof s_focus_id, "%s", s_choices[index].id);
     }
     lv_obj_delete(s_choice); s_choice = NULL;
     draw();
 }
 
-static void choice_add(int index, uint32_t node, const char *key)
+static void choice_add(int index, uint32_t node, const char *key, uint32_t wp)
 {
     s_choices[index].node = node;
+    s_choices[index].wp = wp;
     snprintf(s_choices[index].id, sizeof s_choices[index].id, "%s", key ? key : "");
     lv_obj_t *button = lv_button_create(s_choice);
     lv_obj_set_size(button, LV_PCT(100), LV_SIZE_CONTENT);
@@ -1242,7 +1647,13 @@ static void choice_add(int index, uint32_t node, const char *key)
     lv_obj_add_event_cb(button, choice_cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
     lv_obj_t *label = lv_label_create(button);
     char name[MESH_LONG_NAME_MAX + 8], text[96];
-    if (node) snprintf(text, sizeof text, "%s · !%08x", mesh_nodedb_name(mesh_nodedb_find(node), name, sizeof name), (unsigned)node);
+    if (wp) {
+        const mesh_wp_t *w = mesh_wps_find(wp);
+        char glyph[8];
+        utf8_put(glyph, w ? wp_glyph(w->icon) : 0x1F4CD);
+        snprintf(text, sizeof text, "%s %s", glyph, w ? w->name : "?");
+    }
+    else if (node) snprintf(text, sizeof text, "%s · !%08x", mesh_nodedb_name(mesh_nodedb_find(node), name, sizeof name), (unsigned)node);
     else snprintf(text, sizeof text, "%s", key);
     lv_obj_set_width(label, LV_PCT(100)); lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
     lv_label_set_text(label, text); lv_obj_center(label);
@@ -1251,9 +1662,11 @@ static void choice_add(int index, uint32_t node, const char *key)
 static void tap_cb(lv_event_t *e)
 {
     (void)e;
+    lp_stop();
+    if (s_lp_fired) { s_lp_fired = false; return; }   /* the release of a long press */
     if (s_drag_px > 10) return;          /* that was a pan, not a tap */
     lv_indev_t *indev = lv_indev_active();
-    if (!indev || (s_hit_n == 0 && s_nhit_n == 0)) return;
+    if (!indev || (s_hit_n == 0 && s_nhit_n == 0 && s_whit_n == 0)) return;
     lv_point_t p;
     lv_indev_get_point(indev, &p);
 
@@ -1262,6 +1675,10 @@ static void tap_cb(lv_event_t *e)
      * larger than the dot. */
     const int32_t reach = OS_TOUCH_FLOOR / 2;
     size_t candidates = 0;
+    for (size_t i = 0; i < s_whit_n; i++) {
+        int32_t dx = p.x-s_whit[i].x, dy = p.y-s_whit[i].y;
+        if (dx*dx+dy*dy <= reach*reach) candidates++;
+    }
     for (size_t i = 0; i < s_hit_n; i++) {
         int32_t dx = p.x-s_hit[i].x, dy = p.y-s_hit[i].y;
         if (dx*dx+dy*dy <= reach*reach) candidates++;
@@ -1284,13 +1701,17 @@ static void tap_cb(lv_event_t *e)
         lv_obj_t *label = lv_label_create(close);
         lv_label_set_text_fmt(label, "%s  %s", T(M_CHOOSE), LV_SYMBOL_CLOSE); lv_obj_center(label);
         int index = 0;
+        for (size_t i = 0; i < s_whit_n; i++) {
+            int32_t dx = p.x-s_whit[i].x, dy = p.y-s_whit[i].y;
+            if (dx*dx+dy*dy <= reach*reach) choice_add(index++, 0, NULL, s_whit[i].id);
+        }
         for (size_t i = 0; i < s_hit_n; i++) {
             int32_t dx = p.x-s_hit[i].x, dy = p.y-s_hit[i].y;
-            if (dx*dx+dy*dy <= reach*reach) choice_add(index++, 0, s_hit[i].key);
+            if (dx*dx+dy*dy <= reach*reach) choice_add(index++, 0, s_hit[i].key, 0);
         }
         for (size_t i = 0; i < s_nhit_n; i++) {
             int32_t dx = p.x-s_nhit[i].x, dy = p.y-s_nhit[i].y;
-            if (dx*dx+dy*dy <= reach*reach) choice_add(index++, s_nhit[i].num, NULL);
+            if (dx*dx+dy*dy <= reach*reach) choice_add(index++, s_nhit[i].num, NULL, 0);
         }
         card_hide(); return;
     }
@@ -1313,7 +1734,17 @@ static void tap_cb(lv_event_t *e)
         if (d2 < nbest_d2) { nbest_d2 = d2; nbest = i; }
     }
 
-    if (best_d2 > reach * reach && nbest_d2 > reach * reach) {
+    /* And waypoints, on the same distance. A tie goes to the pin: it is the
+     * larger thing and the one drawn on top. */
+    size_t wbest = 0;
+    int32_t wbest_d2 = reach * reach + 1;
+    for (size_t i = 0; i < s_whit_n; i++) {
+        int32_t dx = p.x - s_whit[i].x, dy = p.y - s_whit[i].y;
+        int32_t d2 = dx * dx + dy * dy;
+        if (d2 < wbest_d2) { wbest_d2 = d2; wbest = i; }
+    }
+
+    if (best_d2 > reach * reach && nbest_d2 > reach * reach && wbest_d2 > reach * reach) {
         /* Empty map: that IS how you put the card away, the way it works on
          * every other map. A pan cannot reach here -- s_drag_px stopped it
          * above -- so this is a deliberate tap on nothing. */
@@ -1321,12 +1752,18 @@ static void tap_cb(lv_event_t *e)
         return;
     }
 
-    if (nbest_d2 < best_d2) {
+    if (wbest_d2 <= nbest_d2 && wbest_d2 <= best_d2) {
+        s_focus_wp = s_whit[wbest].id;
+        s_focus_node = 0;
+        s_focus_id[0] = '\0';
+    } else if (nbest_d2 < best_d2) {
         s_focus_node = s_nhit[nbest].num;
         s_focus_id[0] = '\0';              /* one card, one subject */
+        s_focus_wp = 0;
     } else {
         snprintf(s_focus_id, sizeof s_focus_id, "%s", s_hit[best].key);
         s_focus_node = 0;
+        s_focus_wp = 0;
     }
     os_haptic_tick();
     s_reveal_pending = true;
@@ -1509,6 +1946,8 @@ static void tick(lv_timer_t *t)
     }
     if (s_layer_air_count) lv_label_set_text_fmt(s_layer_air_count, T(M_WITH_POSITION), air_count);
     if (s_layer_mesh_count) lv_label_set_text_fmt(s_layer_mesh_count, T(M_WITH_POSITION), node_count);
+    if (s_layer_wp_count) lv_label_set_text_fmt(s_layer_wp_count, T(M_WP_ACTIVE),
+                                                (unsigned)mesh_wps_active_count((uint32_t)time(NULL)));
 
     (void)t;
     /* A DOWNLOAD LANDED, so what was absent may not be. This flag was computed
@@ -1606,11 +2045,13 @@ static void layer_toggle_cb(lv_event_t *e)
     if (*flag) lv_obj_add_state(sw, LV_STATE_CHECKED);
     else lv_obj_remove_state(sw, LV_STATE_CHECKED);
     if (!*flag && ((flag == &s_show_mesh && s_focus_node) ||
+                   (flag == &s_show_wp && s_focus_wp) ||
                    (flag == &s_show_air && s_focus_id[0]))) card_forget();
     /* Only the drawing changes. Nothing here touches a radio or a service --
      * see the comment on s_show_air. */
     if (s_air)  lv_obj_invalidate(s_air);
     if (s_mesh) lv_obj_invalidate(s_mesh);
+    if (s_wp)   lv_obj_invalidate(s_wp);
 }
 
 static void layers_cb(lv_event_t *e)
@@ -1657,13 +2098,13 @@ static void layer_row(lv_obj_t *parent, const char *label, uint32_t dot,
     lv_obj_t *l = lv_label_create(text);
     lv_obj_set_width(l, LV_PCT(100)); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_label_set_text(l, label);
-    lv_obj_set_flex_grow(l, 1);
     lv_obj_set_style_pad_left(l, 8, LV_PART_MAIN);
     lv_obj_t *count = lv_label_create(text);
     lv_obj_set_style_text_font(count, &aether_font_20, 0);
     lv_obj_set_style_text_color(count, lv_color_hex(0xaab6c4), 0);
     lv_label_set_text_fmt(count, T(M_WITH_POSITION), 0u);
     if (flag == &s_show_air) s_layer_air_count = count;
+    else if (flag == &s_show_wp) s_layer_wp_count = count;
     else s_layer_mesh_count = count;
 
     lv_obj_t *sw = lv_switch_create(row);
@@ -1699,6 +2140,7 @@ static void build_layers_sheet(void)
     lv_label_set_text(title, T(M_CLOSE_LAYERS)); lv_obj_center(title);
     layer_row(s_layers, T(M_LYR_AIR),  0xe5484d, s_show_air,  &s_show_air);
     layer_row(s_layers, T(M_LYR_MESH), 0x2f9e44, s_show_mesh, &s_show_mesh);
+    layer_row(s_layers, T(M_LYR_WP),   WP_PURPLE, s_show_wp,   &s_show_wp);
     lv_obj_t *note = lv_label_create(s_layers);
     lv_obj_set_width(note, LV_PCT(100));
     lv_label_set_long_mode(note, LV_LABEL_LONG_MODE_WRAP);
@@ -1756,6 +2198,7 @@ static void on_create(lv_obj_t *root)
     if (s_return.restoring) {
         s_lat = s_return.lat; s_lon = s_return.lon; s_zoom = s_return.zoom;
         s_focus_node = s_return.node;
+        s_focus_wp = s_return.wp;
         snprintf(s_focus_id, sizeof s_focus_id, "%s", s_return.id);
         s_followed = true;
     }
@@ -1790,6 +2233,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_add_event_cb(s_stage, drag_cb, LV_EVENT_PRESSING, NULL);
     lv_obj_add_event_cb(s_stage, press_cb, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(s_stage, tap_cb, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(s_stage, press_lost_cb, LV_EVENT_PRESS_LOST, NULL);
     lv_obj_add_event_cb(s_stage, map_layout, LV_EVENT_SIZE_CHANGED, NULL);
 
     for (int i = 0; i < POOL_MAX; i++) {
@@ -1877,6 +2321,8 @@ static void on_create(lv_obj_t *root)
      * available with their last-contact age; the map never claims that a saved
      * coordinate is current or substitutes contact age for position age. */
     mesh_nodedb_load((uint32_t)time(NULL));
+    svc_mesh_waypoints_load();
+    s_hint_t0 = lv_tick_get();
 
     /* The mesh layer, above the tiles and below the controls. Its own canvas
      * rather than a branch inside draw_aircraft(): two layers that share a
@@ -1888,6 +2334,15 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_clickable(s_mesh, false);
     lv_obj_set_scrollable(s_mesh, false);
     lv_obj_add_event_cb(s_mesh, draw_mesh, LV_EVENT_DRAW_MAIN, NULL);
+
+    /* Waypoints above the nodes, for the same reason nodes are above aircraft:
+     * the newest thing somebody put on the map is the one they want to see. */
+    s_wp = lv_obj_create(s_stage);
+    lv_obj_remove_style_all(s_wp);
+    lv_obj_set_size(s_wp, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_clickable(s_wp, false);
+    lv_obj_set_scrollable(s_wp, false);
+    lv_obj_add_event_cb(s_wp, draw_wp, LV_EVENT_DRAW_MAIN, NULL);
 
     s_plus = round_btn(s_stage, LV_SYMBOL_PLUS, zoom_cb, (void *)(intptr_t)1);
     s_minus = round_btn(s_stage, LV_SYMBOL_MINUS, zoom_cb, (void *)(intptr_t)-1);
@@ -1985,20 +2440,23 @@ static void on_create(lv_obj_t *root)
 static void on_destroy(void)
 {
     wake_sync(false);           /* never leave the screen pinned on behind us */
+    lp_stop();
+    s_lp_fired = false;
     if (s_timer) { lv_timer_delete(s_timer); s_timer = NULL; }
     svc_gnss_release();
     cache_clear();
     memset(s_dsc, 0, sizeof(s_dsc));
     memset(s_pool, 0, sizeof(s_pool));
     s_stage = s_marker = s_hint = s_zlabel = s_air = s_attrib = NULL;
-    s_mesh = s_layers = NULL;
+    s_mesh = s_wp = s_layers = NULL;
     s_plus = s_minus = s_layer_btn = s_gps_scrim = s_gpssheet = s_gpschip = NULL;
     s_choice = NULL;
-    s_layer_air_count = s_layer_mesh_count = NULL;
+    s_layer_air_count = s_layer_mesh_count = s_layer_wp_count = NULL;
     /* The hit lists point at nothing now, and a focus kept across a close would
      * pop the card up over the next map the moment it was built. */
-    s_hit_n = s_nhit_n = 0;
+    s_hit_n = s_nhit_n = s_whit_n = 0;
     s_focus_node = 0;
+    s_focus_wp = 0;
     s_focus_id[0] = '\0';
     s_card = s_locate = s_card_go = s_prefetch = NULL;
     s_hit_n = 0;
@@ -2039,3 +2497,16 @@ static const os_app_t MAPS_APP = {
 };
 
 void app_maps_register(void) { os_app_register(&MAPS_APP); }
+
+#ifdef AETHER_SIM
+/* What the last frame drew and hit-tested, for the simulator's tests: the hit
+ * list is the only place the projection has already been done. */
+size_t app_maps_sim_wp_hits(int32_t *x, int32_t *y, uint32_t *id, size_t cap)
+{
+    for (size_t i = 0; i < s_whit_n && i < cap; i++) {
+        x[i] = s_whit[i].x; y[i] = s_whit[i].y; id[i] = s_whit[i].id;
+    }
+    return s_whit_n;
+}
+uint32_t app_maps_sim_focus_wp(void) { return s_focus_wp; }
+#endif

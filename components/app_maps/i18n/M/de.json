@@ -12,6 +12,7 @@
   "M_LAYER_NOTE": "Ebenen ändern nur die Darstellung.",
   "M_LYR_AIR": "Luftfahrzeuge",
   "M_LYR_MESH": "Mesh-Knoten",
+  "M_LYR_WP": "Wegpunkte",
   "M_NAME": "Karten",
   "M_NODE_DIRECT": "direkt",
   "M_NODE_HOP1": "1 Hop",
@@ -28,5 +29,10 @@
   "M_TRACK_FMT": "Spur: %d Punkte",
   "M_VIEW_AIR": "Fluggerät ansehen",
   "M_VIEW_NODE": "Knoten ansehen",
-  "M_WITH_POSITION": "%u mit Position"
+  "M_WITH_POSITION": "%u mit Position",
+  "M_WP_ACTIVE": "%u aktiv",
+  "M_WP_FROM": "von %s",
+  "M_WP_HINT": "Karte lange drücken, um einen Wegpunkt zu setzen",
+  "M_WP_LOCKED_TO": "Gesperrt für %s",
+  "M_WP_LOCKED_YOU": "Nur du kannst es bearbeiten"
 }

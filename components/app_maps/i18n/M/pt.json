@@ -12,6 +12,7 @@
   "M_LAYER_NOTE": "As camadas só mudam a visualização.",
   "M_LYR_AIR": "Aeronaves",
   "M_LYR_MESH": "Nós da malha",
+  "M_LYR_WP": "Waypoints",
   "M_NAME": "Mapas",
   "M_NODE_DIRECT": "direto",
   "M_NODE_HOP1": "1 salto",
@@ -28,5 +29,10 @@
   "M_TRACK_FMT": "Traço: %d pontos",
   "M_VIEW_AIR": "Ver aeronave",
   "M_VIEW_NODE": "Ver nó",
-  "M_WITH_POSITION": "%u com posição"
+  "M_WITH_POSITION": "%u com posição",
+  "M_WP_ACTIVE": "%u ativos",
+  "M_WP_FROM": "de %s",
+  "M_WP_HINT": "Mantenha premido o mapa para fixar um waypoint",
+  "M_WP_LOCKED_TO": "Bloqueado para %s",
+  "M_WP_LOCKED_YOU": "Só tu podes editá-lo"
 }

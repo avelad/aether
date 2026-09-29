@@ -15,6 +15,9 @@
  */
 #pragma once
 
+#include <stdbool.h>
+#include <stdint.h>
+
 #include "lvgl.h"
 
 #ifdef __cplusplus
@@ -23,6 +26,12 @@ extern "C" {
 
 lv_font_t *emoji_font_text(void);
 lv_font_t *emoji_font_key(void);
+
+/* The picture for a codepoint at the label size (18 px) or the picker size
+ * (28 px), or NULL when the set does not carry it. For a caller that draws the
+ * glyph itself -- a map pin -- and for anything that must know whether a glyph
+ * WILL draw before offering it, because a codepoint outside the set is a box. */
+const lv_image_dsc_t *emoji_image(uint32_t codepoint, bool big);
 
 #ifdef __cplusplus
 }

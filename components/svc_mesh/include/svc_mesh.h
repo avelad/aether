@@ -17,6 +17,7 @@
 
 #include "mesh_msgs.h"
 #include "mesh_proto.h"
+#include "mesh_waypoints.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -85,6 +86,8 @@ typedef enum {
     SVC_MESH_TX_NO_CHANNEL,   /* channel slot disabled or no longer configured */
     SVC_MESH_TX_NO_KEY,       /* direct message cannot be sealed for this peer */
     SVC_MESH_TX_TOO_LONG,
+    SVC_MESH_TX_NOT_ALLOWED,  /* a waypoint locked to another node */
+    SVC_MESH_TX_NO_POSITION,  /* a waypoint needs a place */
 } svc_mesh_tx_t;
 
 /* Send a text message to a channel or a node. The message is recorded in the
@@ -147,6 +150,57 @@ typedef struct {
  * newer result because source and request id must both match. */
 svc_mesh_tx_t svc_mesh_trace_start(uint32_t node);
 void svc_mesh_trace_snapshot(svc_mesh_trace_t *out);
+
+/* --- waypoints -------------------------------------------------------------
+ *
+ * Shared pins, broadcast on one channel (docs/PHASE6-MESHTASTIC.md, v2 status).
+ * The store is mesh_waypoints; this is what puts a change on the air.
+ *
+ * CREATE OR EDIT. `w->id` 0 makes a new waypoint (an id above 255, as iOS does,
+ * so a small id from another client is never ours by accident). `w->channel`
+ * picks the channel; `w->locked_to`, when non-zero, is forced to OUR node number
+ * -- a pin cannot be locked to somebody else from here, and the store would
+ * refuse it on the way back in anyway. The version is recorded QUEUED before
+ * the radio task can pop it, the way text is, and moves to SENT when it leaves
+ * the antenna and REPEATED when a neighbour puts it back on the air.
+ *
+ * Refused, with a reason a screen can say: no radio, queue full, airtime spent,
+ * no such channel, no position, or NOT_ALLOWED when the held pin is locked to
+ * another node. Nothing is stored on a refusal. */
+svc_mesh_tx_t svc_mesh_waypoint_send(mesh_wp_t *w);
+
+/* Delete. `everyone` sends the same id again with expire = 1 and needs a radio;
+ * it is refused (and nothing is deleted) when the pin is locked to somebody else
+ * or the radio cannot take it. Without `everyone` the pin is only forgotten
+ * here, and its id remembered so the next rebroadcast does not bring it back. */
+svc_mesh_tx_t svc_mesh_waypoint_delete(uint32_t id, bool everyone);
+
+/* Looked at: one waypoint, or all with 0. Clears its notification too. */
+void svc_mesh_waypoint_seen(uint32_t id);
+
+/* Our position, when there is a fresh fix: 1e-7 degrees, what waypoints and
+ * distances use. False with no fix. */
+bool svc_mesh_own_position(int32_t *lat, int32_t *lon);
+uint32_t svc_mesh_node_num(void);
+
+/* --- presentation shared by the map and the app ---------------------------
+ *
+ * Six-language text for a place: kept in ONE table here because the map card,
+ * the Pins tab, the detail view and the notification all say the same things,
+ * and four copies of six languages is how one of them ends up in the wrong
+ * decimal separator. */
+void svc_mesh_fmt_distance(char *out, size_t cap, uint32_t metres);      /* 760 m, 3,2 km */
+/* "3,2 km · 041° NE" from our own fix; false (and empty) when there is none. */
+bool svc_mesh_fmt_relative(char *out, size_t cap, int32_t lat, int32_t lon);
+void svc_mesh_fmt_age(char *out, size_t cap, uint32_t age_s);            /* 2 h ago */
+/* "Expires in 5 h", "No expiry" or "Expired". */
+void svc_mesh_fmt_expiry(char *out, size_t cap, uint32_t expire_s, uint32_t now_s);
+/* The channel's name as the node list shows it, or "Ch N" when unknown. */
+const char *svc_mesh_channel_name(uint8_t slot, char *buf, size_t cap);
+
+/* Read the waypoint file, once, when the card is there. Idempotent: every screen
+ * that draws waypoints calls it, and none of them can reload over live state. */
+void svc_mesh_waypoints_load(void);
 
 /* Something outside the service changed stored state — the app marking a
  * conversation read is the case this exists for. The write is deferred to the

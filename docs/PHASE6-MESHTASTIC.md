@@ -247,7 +247,7 @@ half of it. Meshtastic is not "text over LoRa".
 | Acknowledgements and retries | Incoming acknowledgements and routing errors update message state. A direct message now has three attempts with a 30-second ACK window after each send; exhaustion becomes UNACKED |
 | Node list with **hop count** | `hop_start − hop_limit` from the header. The relay byte is stored (`relay_low_byte`) but not shown. The list searches name, short name and `!id`, sorts by recent/name/hops/signal and filters to favourites |
 | **Node detail** | Names, `!id`, hardware model, role, hops, RSSI/SNR, position, battery, voltage, Channel Util, Air Util TX, last heard. Actions: ask who this is (nameless nodes), view on map, message (only when their key is known), trace route, favourite |
-| **Node position** | Received coordinates are shown; altitude is stored. The detail opens Maps centered on that node. Distance/bearing against our own GNSS is still missing, so no placeholder is shown |
+| **Node position** | Received coordinates are shown; altitude is stored. The detail opens Maps centered on that node. The detail adds distance and compass bearing from our own GNSS fix when there is one |
 | **Nodes on the map, with a layers button** | The map already draws Remote ID aircraft on `s_air` with the same projection; mesh nodes are a second layer. The button says what is DRAWN, never what the radio listens to |
 | Our own position broadcast, with precision | See §6 — a recent GNSS fix is sent on the primary channel with configured precision and movement/interval limits; off by default |
 | Device role — **CLIENT_MUTE** | Fixed for this handheld; it never relays other nodes' traffic |
@@ -329,55 +329,97 @@ already answers. The only hand-written part is the `WHY_*` entry in
 
 - **PKC direct messages — built and checked on hardware.** X25519 + AES-CCM;
   sending waits for the recipient's public key.
-- **Waypoints — not built; design approved.** Shared map pins; `WAYPOINT_APP`
-  packets are currently ignored. Reviewed mocks:
+- **Waypoints — built and simulator-verified; not yet on the air.** Shared map
+  pins on `WAYPOINT_APP`. Reviewed mocks:
   [map](mockups/meshtastic-waypoints-map.svg),
   [editor](mockups/meshtastic-waypoints-editor.svg),
   [app](mockups/meshtastic-waypoints-app.svg) and
-  [landscape](mockups/meshtastic-waypoints-landscape.svg). What was decided,
-  checked against `mesh.proto` v2.7.26, the firmware's `WaypointModule` /
+  [landscape](mockups/meshtastic-waypoints-landscape.svg), updated to what was
+  built. Checked against `mesh.proto` v2.7.26, the firmware's `WaypointModule` /
   `ReliableRouter`, and the Android and iOS clients:
   - **Wire.** Port 8, a broadcast on one channel. `id`=1, `latitude_i`=2 and
     `longitude_i`=3 (sfixed32; not `Position`'s 1 and 2), `expire`=4,
     `locked_to`=5, `name`=6 (30 **bytes**), `description`=7 (100 bytes),
     `icon`=8 (a Unicode codepoint; 0 is 📍). The firmware keeps only the last
-    waypoint it heard, so storage and the list are ours.
+    waypoint it heard, so storage and the list are ours. The codec
+    (`mesh_proto.c`) is pinned by hand-computed bytes in both directions.
   - **Semantics copied from the clients.** The newest packet per `id` wins;
-    `expire > now` is active; `expire` 0 (or `INT32_MAX`) never expires; deleting
-    for everyone resends the same `id` with `expire = 1` (read in iOS, not
-    checked in Android). `locked_to` is enforced twice — against the incoming
-    packet **and** against the stored waypoint, or a non-owner could take a
-    locked one over by replaying its `id` with `locked_to = 0`.
-  - **Store.** 64 waypoints, in PSRAM, persisted to
-    `/sdcard/Meshtastic/waypoints.txt` (tmp + rename, as `nodes.txt`). "Delete
-    for me" keeps a tombstone of the `id`, or the next rebroadcast resurrects
-    it. Without a valid wall clock a received waypoint counts as active, and a
-    clock that went backwards prunes nothing (the node list's rule).
+    `expire > now` is active; `expire` 0 or `INT32_MAX` never expires — and *we*
+    send `INT32_MAX` for "never", as Android does, because stock firmware
+    screens draw only `expire > now` and would hide a 0; deleting for everyone
+    resends the same `id` with `expire = 1` (read in iOS, not checked in
+    Android). `locked_to` is enforced twice — against the incoming packet
+    **and** against the stored waypoint, or a non-owner could take a locked one
+    over by replaying its `id` with `locked_to = 0`. Each half has a negative
+    control in `test_mesh_waypoints.c`, and one runs the whole receive path in
+    the simulator.
+  - **Store** (`mesh_waypoints.c`). 64 waypoints, in PSRAM, persisted to
+    `/sdcard/Meshtastic/waypoints.txt` (tmp + rename, as `nodes.txt`), newest
+    change first. "Delete for me" keeps a tombstone of the `id` until its own
+    expiry (30 days if it had none), or the next rebroadcast resurrects it; a
+    retraction from the mesh does the same, against a straggler copy of the
+    version it retracted. Without a valid wall clock a received waypoint counts
+    as active, and a clock that went backwards prunes nothing (the node list's
+    rule). A table full of our own pins refuses a stranger's rather than
+    losing one of ours.
   - **Sending.** `want_ack` is **false**: on a broadcast it only drives the
     sender's own retransmission (`ReliableRouter.cpp`), which we do not run.
-    The state is "repeated by a neighbour", from `MESH_RX_OURS`, exactly as for
-    channel text. It goes out on one channel (primary by default, a selector
-    when several are enabled) and spends the airtime budget.
+    The state has three steps and a failure — *queued*, *sent* (left our
+    antenna) and *repeated by a neighbour* (`MESH_RX_OURS`, the only evidence a
+    broadcast reached anybody) — and unlike channel text, which is marked
+    delivered at TX-done, the last two are kept apart. It goes out on one
+    channel (primary by default, a picker when several are enabled), spends
+    the airtime budget, and a lock is always forced to *our* node number.
+    Refusals carry a reason (no radio, queue full, airtime spent, no channel,
+    no position, locked to another node) and store nothing.
   - **Privacy.** A waypoint is an *exact* position on a channel that may have
     the public key. The editor says so, and says it again when our own position
     broadcast is coarse (§6).
-  - **Icons.** Only glyphs in our emoji set are offered and drawn; a foreign
-    codepoint falls back to 📍 and is kept as received.
-  - **UI.** A Waypoints row in the Maps layers sheet; a third subject on the
-    one map card (`s_focus_wp`, exclusive with node and aircraft); long-press
-    the map (500 ms, no drag) to drop one; a **Pins** tab in Meshtastic, a
-    detail view, and a purple-bordered bubble in the channel thread. Notify
-    only for a new or changed, still-active `id`, never for expiry.
-  - **Added in review.** A "Set at my position" button on the Pins tab, a
-    dashed distance line to the selected pin, and a purple layer colour. The
-    editor is a full view with a fixed send bar and no Cancel (system Back
-    cancels); its counters are in bytes.
+  - **Icons.** Only glyphs in our emoji set are offered (both keyboard pages,
+    as a scrolling grid in a sheet) and drawn; a foreign codepoint falls back to
+    📍 and is kept as received.
+  - **UI.** A Waypoints row in the Maps layers sheet; purple pins (tip on the
+    coordinate) with a name plate from zoom 12; a dashed line and distance to
+    the selected one; a third subject on the one map card (`s_focus_wp`,
+    exclusive with node and aircraft); a **long press** on empty map (own
+    500 ms timer, ring from 150 ms, ignored after a drag or on anything
+    tappable) opens the editor there; a **Pins** tab in Meshtastic; a detail
+    view; and a purple-bordered bubble in the channel thread, placed among the
+    messages by its last change. The editor is a full view with a fixed send
+    bar and no Cancel (system Back cancels), byte counters, and two columns in
+    landscape. The position is read-only: to move a pin, retract it and set
+    another.
+  - **Notifications.** One unseen waypoint posts its own line (`📍 #Channel`,
+    body *name · distance · sender*) and opens its detail; two or more become
+    one summary that opens Pins. Only for a new or changed, still-active `id`,
+    never for expiry; a muted channel stays silent; opening it takes the line
+    down.
+  - **GNSS.** The app holds the receiver while it is open, *if* the user has
+    GPS on, so distances and "Set at my position" have a fix. That is a
+    battery cost paid only while Meshtastic is in front.
+  - **Bugs this work found and fixed.** `mesh_router_sent()` made every echo of
+    our own packet a DUPLICATE, so `MESH_RX_OURS` — the "a neighbour repeated
+    it" verdict — was unreachable for anything we had sent; every echo is now
+    OURS and its content is never processed (else our own text would be filed
+    as received). `mesh_position_bearing_deg()` overflowed `int32_t` across the
+    antimeridian (UBSan), and `mesh_position_distance_m()` reported 20 000 km
+    between two points either side of ±180°. The Maps layers sheet drew no layer
+    *names*: `flex_grow` on a label in a content-sized column collapsed it to
+    zero height.
 
-  Tranches: **W1** codec, store and receive (host tests, hand-computed bytes,
-  lock-hijack and tombstone negative controls) · **W2** layer, card, tab and
-  read-only detail · **W3** create, edit, delete, lock · **W4** notifications
-  and distance/bearing (which also closes that gap for nodes). No board is
-  available, so transmit is verified to the frame only.
+  Tranches, all done: **W1** codec, store, receive · **W2** layer, card, tab,
+  detail · **W3** create, edit, delete, lock · **W4** notifications, and
+  distance/bearing (which also closes that gap for nodes). Verified by
+  `test_mesh_waypoints.c` (host, with mutations of the lock, tombstone and clock
+  rules shown to fail), `test_mesh_position.c` and `test_mesh_router.c`, and in
+  the simulator by `--test-meshtastic` (receive, lock, send, SENT → REPEATED,
+  edit, timed expiry, refusals, retraction, delete for me and for everyone,
+  reload, the Pins tab, detail, map pin and card, and a long press), plus
+  `--test-maps`, `--audit-fonts`, `--audit-touch` and `--smoke`. **Not verified
+  on the air:** there is no board, so transmit is proven to the frame, and
+  interoperability with a stock node or with Android/iOS clients is still to be
+  checked — in particular that they draw a `Waypoint` we sent, honour our
+  `INT32_MAX`, and accept our `expire = 1` retraction.
 - **Replies and emoji reactions — built, field check pending.** Text replies
   carry `reply_id`; tapbacks carry the emoji flag and the referenced packet ID.
   The chat shows a compact quote above replies and reaction counts on the
@@ -397,7 +439,7 @@ already answers. The only hand-written part is the `WHY_*` entry in
 - **Canned messages — not built.** Fixed quick replies. An on-screen keyboard is
   slow and a glove makes it slower; this is worth more here than on a phone.
 - **Favourites — built.** Ignored nodes — not built.
-- **Distance and bearing to a node — not built.**
+- **Distance and bearing to a node — built** (node detail, and for waypoints), from our own fix; nothing is shown without one.
 
 ### Port and CLIENT_MUTE interoperability audit (2026-09-24)
 
@@ -414,7 +456,7 @@ receives channel traffic and answers requests addressed to itself.
 | `ROUTING_APP` (5) | Receive ACK/NAK and answer directed `want_ack`; no relay |
 | `TELEMETRY_APP` (67) | Decode received DeviceMetrics (battery, voltage, Channel Util, Air Util TX); transmit our measured battery/voltage and one-minute detected channel activity plus one-hour TX airtime on the primary channel every 30 minutes. Other telemetry variants are ignored |
 | `TRACEROUTE_APP` (70) | Send route requests, decode matching replies, answer requests addressed to us; no relay |
-| `TEXT_MESSAGE_COMPRESSED_APP` (7), `ALERT_APP` (11), `WAYPOINT_APP` (8) | Not displayed or decoded as user messages yet. Waypoints remain a planned feature |
+| `TEXT_MESSAGE_COMPRESSED_APP` (7), `ALERT_APP` (11), `WAYPOINT_APP` (8) | Waypoints (8): received, stored, shown and sent (see v2 status). Compressed text (7) and alerts (11): not displayed or decoded as user messages yet |
 | Other registered or private ports | Header can identify the sender, but the payload is ignored; no generic application handler |
 
 The node list may therefore show an ID when a packet is only a visible mesh

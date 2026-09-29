@@ -12,6 +12,7 @@
   "M_LAYER_NOTE": "Les couches ne changent que l’affichage.",
   "M_LYR_AIR": "Aéronefs",
   "M_LYR_MESH": "Nœuds du maillage",
+  "M_LYR_WP": "Waypoints",
   "M_NAME": "Cartes",
   "M_NODE_DIRECT": "direct",
   "M_NODE_HOP1": "1 saut",
@@ -28,5 +29,10 @@
   "M_TRACK_FMT": "Trace : %d points",
   "M_VIEW_AIR": "Voir l’aéronef",
   "M_VIEW_NODE": "Voir le nœud",
-  "M_WITH_POSITION": "%u avec position"
+  "M_WITH_POSITION": "%u avec position",
+  "M_WP_ACTIVE": "%u actifs",
+  "M_WP_FROM": "de %s",
+  "M_WP_HINT": "Appuyez longuement sur la carte pour placer un waypoint",
+  "M_WP_LOCKED_TO": "Verrouillé pour %s",
+  "M_WP_LOCKED_YOU": "Vous seul pouvez le modifier"
 }

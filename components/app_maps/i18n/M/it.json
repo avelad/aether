@@ -12,6 +12,7 @@
   "M_LAYER_NOTE": "I livelli cambiano solo la visualizzazione.",
   "M_LYR_AIR": "Aeromobili",
   "M_LYR_MESH": "Nodi della rete",
+  "M_LYR_WP": "Waypoint",
   "M_NAME": "Mappe",
   "M_NODE_DIRECT": "diretto",
   "M_NODE_HOP1": "1 hop",
@@ -28,5 +29,10 @@
   "M_TRACK_FMT": "Traccia: %d punti",
   "M_VIEW_AIR": "Vedi aeromobile",
   "M_VIEW_NODE": "Vedi nodo",
-  "M_WITH_POSITION": "%u con posizione"
+  "M_WITH_POSITION": "%u con posizione",
+  "M_WP_ACTIVE": "%u attivi",
+  "M_WP_FROM": "da %s",
+  "M_WP_HINT": "Tieni premuta la mappa per fissare un waypoint",
+  "M_WP_LOCKED_TO": "Bloccato per %s",
+  "M_WP_LOCKED_YOU": "Solo tu puoi modificarlo"
 }

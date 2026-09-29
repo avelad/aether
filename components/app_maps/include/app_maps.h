@@ -16,6 +16,16 @@ void app_maps_focus(double lat, double lon, const char *uas_id);
 /* Centre and select a Meshtastic node, showing its marker and map card. */
 void app_maps_focus_mesh_node(uint32_t node, double lat, double lon);
 
+/* Centre and select a waypoint, showing its pin and map card. */
+void app_maps_focus_waypoint(uint32_t id, double lat, double lon);
+
+/* The waypoint seam, both ways. `open` is the card's Detail button (the waypoint
+ * id, and app_meshtastic opens its detail); `create` is a long press on the empty
+ * map, with the place under the finger, and app_meshtastic opens its editor
+ * there. Registered rather than called for the reason above. */
+void app_maps_set_waypoint_handler(void (*open)(uint32_t id),
+                                   void (*create)(double lat, double lon));
+
 /* The way back: the card over the map carries a button to the aircraft's full
  * Remote ID detail, and this is how app_remoteid lends it that.
  *
@@ -32,6 +42,13 @@ void app_maps_set_mesh_handler(void (*fn)(uint32_t num));
 /* One-shot return from a detail opened by the map. Restores camera and selection. */
 bool app_maps_return(void);
 bool app_maps_has_return(void);
+#ifdef AETHER_SIM
+#include <stddef.h>
+/* Simulator tests only: the pins the last frame drew, at the head of each, and
+ * which waypoint the card is about. */
+size_t app_maps_sim_wp_hits(int32_t *x, int32_t *y, uint32_t *id, size_t cap);
+uint32_t app_maps_sim_focus_wp(void);
+#endif
 #ifdef __cplusplus
 }
 #endif

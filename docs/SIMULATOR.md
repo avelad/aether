@@ -497,3 +497,11 @@ having it:
   and `os_i18n_set_lang()` persists. It restores it now.
 
 A check must not change your settings.
+
+### A landmine: airplane mode outlives the run
+
+`sim/sim_nvs.txt` (git-ignored) persists the simulated preferences between runs,
+airplane mode included. With it on, the mesh service never brings the radio up and
+`--test-meshtastic` fails at its first radio step (`mesh radio starts`) with no log
+line to say why — the same shape as a regression, and not one. If that is the only
+failure, look for `svc airplane i 1` in that file.

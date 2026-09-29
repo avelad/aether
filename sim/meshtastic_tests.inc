@@ -7,6 +7,8 @@
 #include "mesh_packet.h"
 #include "mesh_position.h"
 #include "mesh_pkc.h"
+#include "mesh_waypoints.h"
+#include "app_maps.h"
 #include <math.h>
 
 static int mesh_test_sent_id(uint32_t id)
@@ -590,6 +592,317 @@ static void mesh_test_traceroute(void)
     os_radio_set(OS_RADIO_MESH, false);
 }
 
+/* ------------------------------------------------------------- waypoints -- */
+
+static void mesh_test_rx_wp(const mesh_channel_t *ch, uint32_t from, uint32_t pkt,
+                            const mesh_waypoint_t *w)
+{
+    uint8_t payload[176];
+    const size_t n = mesh_waypoint_encode(w, payload, sizeof payload);
+    mesh_header_t h = {.from = from, .to = MESH_NODE_BROADCAST, .id = pkt,
+                       .hop_start = 3, .hop_limit = 3};
+    mesh_data_t d = {.portnum = MESH_PORT_WAYPOINT, .payload = payload, .payload_len = n};
+    uint8_t frame[MESH_MAX_LORA_LEN];
+    const size_t len = mesh_msg_build(ch, &h, &d, frame, sizeof frame);
+    mesh_phy_fake_receive(frame, len, -80, 3.0f);
+    settle(10);
+}
+
+/* The waypoint we transmitted with packet id `pkt`, decoded from the air. */
+static bool mesh_test_sent_wp(uint32_t pkt, const mesh_channel_t *chs, mesh_header_t *h,
+                              mesh_waypoint_t *w, uint8_t *frame_out, size_t *len_out)
+{
+    for (int i = 0; i < mesh_phy_fake_sent_count(); i++) {
+        size_t n;
+        uint8_t scratch[MESH_MAX_PAYLOAD_LEN];
+        mesh_msg_t msg;
+        const uint8_t *sent = mesh_phy_fake_sent(i, &n);
+        if (!mesh_header_unpack(sent, n, h) || h->id != pkt) continue;
+        if (!mesh_msg_parse(sent, n, chs, MESH_CHANNEL_SLOTS, scratch, sizeof scratch, &msg)) continue;
+        if (msg.data.portnum != MESH_PORT_WAYPOINT) continue;
+        if (frame_out) { memcpy(frame_out, sent, n); *len_out = n; }
+        return mesh_waypoint_decode(msg.data.payload, msg.data.payload_len, w);
+    }
+    return false;
+}
+
+/* The service puts one packet on the air per pass of its 500 ms loop, so a test
+ * that queued several has to wait for its own, not for a fixed number of frames. */
+static bool mesh_test_wait_wp(uint32_t pkt, const mesh_channel_t *chs, mesh_header_t *h,
+                              mesh_waypoint_t *w)
+{
+    for (int i = 0; i < 600; i++) {
+        if (mesh_test_sent_wp(pkt, chs, h, w, NULL, NULL)) return true;
+        settle(5);
+    }
+    return false;
+}
+
+static bool has_text(const char *text)
+{
+    return find_by_text(lv_screen_active(), text) || find_by_text(lv_layer_top(), text);
+}
+
+static void mesh_test_waypoints(void)
+{
+    const uint32_t us = 0x10203040u, owl = 0xa1b2c3d4u, other = 0x5a111d02u;
+    mesh_config_t cfg;
+    mesh_config_defaults(&cfg, us);
+    step("waypoint test saves the primary channel", mesh_config_save(&cfg));
+    os_radio_set(OS_RADIO_MESH, true);
+    svc_mesh_start();
+    for (int i = 0; i < 400 && !svc_mesh_running(); i++) settle(5);
+    step("waypoint test: radio running", svc_mesh_running());
+    if (!svc_mesh_running()) return;
+    mesh_wps_clear();
+    svc_mesh_waypoint_seen(0);
+    const int notes_at_start = os_notify_count();
+
+    /* RECEIVE, from a stranger on the primary channel. */
+    mesh_waypoint_t refugio = {.id = 5001, .has_lat = true, .has_lon = true,
+                               .latitude_i = 404200000, .longitude_i = -37000000,
+                               .icon = 0x1F3D4u};
+    snprintf(refugio.name, sizeof refugio.name, "Refugio Norte");
+    snprintf(refugio.description, sizeof refugio.description, "Agua en la fuente");
+    mesh_test_rx_wp(&cfg.channels[0], owl, 0x77000001, &refugio);
+    const mesh_wp_t *held = mesh_wps_find(5001);
+    step("received waypoint is stored", held && !strcmp(held->name, "Refugio Norte") &&
+         held->from == owl && held->unseen && held->lat == 404200000);
+    step("it is active and counted", mesh_wps_active_count((uint32_t)time(NULL)) == 1);
+    step("a new waypoint raises one notification", os_notify_count() == notes_at_start + 1);
+    svc_mesh_waypoint_seen(5001);
+    step("looking at it takes the notification down", os_notify_count() == notes_at_start);
+    mesh_waypoint_t again = refugio;
+    again.latitude_i += 5000;
+    mesh_test_rx_wp(&cfg.channels[0], owl, 0x77000101, &again);
+    step("a moved waypoint is news again", os_notify_count() == notes_at_start + 1 &&
+         mesh_wps_find(5001)->unseen);
+    mesh_test_rx_wp(&cfg.channels[0], owl, 0x77000102, &again);
+    step("the same waypoint again is not", os_notify_count() == notes_at_start + 1);
+
+    /* THE LOCK, through the whole receive path: a locked pin, then a replay of
+     * its id from somebody else with the lock removed. */
+    mesh_waypoint_t hide = {.id = 5002, .has_lat = true, .has_lon = true,
+                            .latitude_i = 404300000, .longitude_i = -36900000, .locked_to = owl};
+    snprintf(hide.name, sizeof hide.name, "Owl hide");
+    mesh_test_rx_wp(&cfg.channels[0], owl, 0x77000002, &hide);
+    step("locked waypoint stored", mesh_wps_find(5002) && mesh_wps_find(5002)->locked_to == owl);
+    step("a second unseen one collapses into a single summary", os_notify_count() == notes_at_start + 1);
+    mesh_waypoint_t replay = hide;
+    replay.locked_to = 0;
+    snprintf(replay.name, sizeof replay.name, "taken over");
+    mesh_test_rx_wp(&cfg.channels[0], other, 0x77000003, &replay);
+    step("an unlocking replay from another node is refused end to end",
+         !strcmp(mesh_wps_find(5002)->name, "Owl hide") && mesh_wps_find(5002)->locked_to == owl);
+
+    /* A waypoint we cannot edit cannot be sent, and nothing is queued. */
+    const int before_locked = mesh_phy_fake_sent_count();
+    mesh_wp_t edit = *mesh_wps_find(5002);
+    snprintf(edit.name, sizeof edit.name, "hax");
+    step("editing a pin locked to another node is refused",
+         svc_mesh_waypoint_send(&edit) == SVC_MESH_TX_NOT_ALLOWED);
+    step("and so is retracting it for everyone",
+         svc_mesh_waypoint_delete(5002, true) == SVC_MESH_TX_NOT_ALLOWED && mesh_wps_find(5002));
+    settle(100);
+    step("neither put anything on the air", mesh_phy_fake_sent_count() == before_locked);
+
+    /* RETRACTION from the owner, then a straggler copy of the old version. */
+    mesh_waypoint_t gone = refugio;
+    gone.expire = 1;
+    mesh_test_rx_wp(&cfg.channels[0], owl, 0x77000004, &gone);
+    step("expire = 1 removes it", mesh_wps_find(5001) == NULL);
+    mesh_test_rx_wp(&cfg.channels[0], owl, 0x77000005, &refugio);
+    step("a late copy of the retracted version does not bring it back", mesh_wps_find(5001) == NULL);
+
+    /* SEND. */
+    mesh_wp_t mine;
+    memset(&mine, 0, sizeof mine);
+    mine.lat = 404150000; mine.lon = -37050000; mine.channel = 0; mine.icon = 0x1F697u;
+    snprintf(mine.name, sizeof mine.name, "Aparcamiento");
+    snprintf(mine.desc, sizeof mine.desc, "Detras de la plaza");
+    step("send is accepted", svc_mesh_waypoint_send(&mine) == SVC_MESH_TX_OK);
+    step("the new id is above 255 and held", mine.id > 255 && mesh_wps_find(mine.id) &&
+         mesh_wps_find(mine.id)->from == 0);
+    const uint32_t mine_id = mine.id, mine_pkt = mine.pkt_id;
+    for (int i = 0; i < 400 && mesh_wps_find(mine_id)->tx != MESH_WP_TX_SENT; i++) settle(5);
+    step("it leaves the antenna: SENT", mesh_wps_find(mine_id)->tx == MESH_WP_TX_SENT);
+
+    mesh_header_t sh;
+    mesh_waypoint_t sw;
+    uint8_t frame[MESH_MAX_LORA_LEN];
+    size_t flen = 0;
+    const bool on_air = mesh_test_sent_wp(mine_pkt, cfg.channels, &sh, &sw, frame, &flen);
+    step("what went out decodes as our waypoint", on_air && sw.id == mine_id &&
+         !strcmp(sw.name, "Aparcamiento") && !strcmp(sw.description, "Detras de la plaza") &&
+         sw.latitude_i == 404150000 && sw.longitude_i == -37050000 && sw.icon == 0x1F697u);
+    step("broadcast, no want_ack, our node", on_air && sh.to == MESH_NODE_BROADCAST &&
+         !sh.want_ack && sh.from == us);
+    step("never-expiring is sent as INT32_MAX, which stock screens keep drawing",
+         on_air && sw.expire == MESH_WP_EXPIRE_NEVER);
+
+    /* A neighbour repeats it: the only evidence it reached anybody. */
+    mesh_phy_fake_receive(frame, flen, -90, 2.0f);
+    settle(20);
+    step("heard back from a neighbour: REPEATED", mesh_wps_find(mine_id)->tx == MESH_WP_TX_REPEATED);
+    step("our own echo is not stored twice", mesh_wps_count() >= 1 &&
+         mesh_wps_find(mine_id)->from == 0);
+
+    /* EDIT keeps the id, and a lock is forced to OUR number. */
+    mesh_wp_t e2 = *mesh_wps_find(mine_id);
+    e2.locked_to = 1;
+    snprintf(e2.name, sizeof e2.name, "Aparcamiento 2");
+    step("an edit is accepted", svc_mesh_waypoint_send(&e2) == SVC_MESH_TX_OK && e2.id == mine_id);
+    mesh_header_t eh; mesh_waypoint_t ew;
+    step("the edit went out under the same id, locked to us",
+         mesh_test_wait_wp(e2.pkt_id, cfg.channels, &eh, &ew) && ew.id == mine_id &&
+         !strcmp(ew.name, "Aparcamiento 2") && ew.locked_to == us);
+
+    /* EXPIRY needs a clock; a duration is sent as an absolute time. */
+    mesh_wp_t timed = mine;
+    timed.id = 0;
+    timed.expire_s = (uint32_t)time(NULL) + 3600;
+    snprintf(timed.name, sizeof timed.name, "Timed");
+    step("a timed waypoint is accepted", svc_mesh_waypoint_send(&timed) == SVC_MESH_TX_OK);
+    mesh_waypoint_t tw;
+    step("its expiry is on the air as sent", mesh_test_wait_wp(timed.pkt_id, cfg.channels, &eh, &tw) &&
+         tw.expire == timed.expire_s);
+
+    /* REFUSALS, each with a reason. */
+    mesh_wp_t bad = mine; bad.id = 0; bad.lat = 0; bad.lon = 0;
+    step("no position is refused", svc_mesh_waypoint_send(&bad) == SVC_MESH_TX_NO_POSITION);
+    bad = mine; bad.id = 0; bad.name[0] = '\0';
+    step("no name is refused", svc_mesh_waypoint_send(&bad) == SVC_MESH_TX_TOO_LONG);
+    bad = mine; bad.id = 0; bad.channel = 5;
+    step("a channel we do not hold is refused", svc_mesh_waypoint_send(&bad) == SVC_MESH_TX_NO_CHANNEL);
+
+    /* DELETE FOR EVERYONE sends the same id with expire = 1. */
+    const int before_del = mesh_phy_fake_sent_count();
+    step("delete for everyone is accepted", svc_mesh_waypoint_delete(mine_id, true) == SVC_MESH_TX_OK);
+    step("and the pin is gone here", mesh_wps_find(mine_id) == NULL);
+    bool retracted = false;
+    for (int wait = 0; wait < 400 && !retracted; wait++) {
+        settle(5);
+        for (int i = before_del; i < mesh_phy_fake_sent_count() && !retracted; i++) {
+            size_t n; uint8_t scratch[MESH_MAX_PAYLOAD_LEN]; mesh_msg_t msg; mesh_header_t h; mesh_waypoint_t w;
+            const uint8_t *sent = mesh_phy_fake_sent(i, &n);
+            if (mesh_header_unpack(sent, n, &h) &&
+                mesh_msg_parse(sent, n, cfg.channels, MESH_CHANNEL_SLOTS, scratch, sizeof scratch, &msg) &&
+                msg.data.portnum == MESH_PORT_WAYPOINT &&
+                mesh_waypoint_decode(msg.data.payload, msg.data.payload_len, &w))
+                retracted = (w.id == mine_id && w.expire == 1);
+        }
+    }
+    step("a retraction with expire = 1 is on the air", retracted);
+
+    /* DELETE FOR ME says nothing to anybody, and is remembered. */
+    mesh_test_rx_wp(&cfg.channels[0], owl, 0x77000010, &refugio);
+    step("a retracted id stays gone even when sent again", mesh_wps_find(5001) == NULL);
+    mesh_waypoint_t fuente = refugio;
+    fuente.id = 5003;
+    snprintf(fuente.name, sizeof fuente.name, "Fuente");
+    mesh_test_rx_wp(&cfg.channels[0], owl, 0x77000011, &fuente);
+    step("a second received waypoint", mesh_wps_find(5003) != NULL);
+    const int before_me = mesh_phy_fake_sent_count();
+    step("delete for me is accepted", svc_mesh_waypoint_delete(5003, false) == SVC_MESH_TX_OK);
+    settle(100);
+    step("and transmits nothing", mesh_phy_fake_sent_count() == before_me);
+    mesh_test_rx_wp(&cfg.channels[0], owl, 0x77000012, &fuente);
+    step("the next rebroadcast does not resurrect it", mesh_wps_find(5003) == NULL);
+
+    /* PERSISTENCE across a reload. */
+    mesh_waypoint_t keep = refugio;
+    keep.id = 5004;
+    snprintf(keep.name, sizeof keep.name, "Casa rural");
+    mesh_test_rx_wp(&cfg.channels[0], owl, 0x77000013, &keep);
+    step("waypoints are saved to the card", mesh_wps_save());
+    const int count = mesh_wps_count();
+    mesh_wps_clear();
+    step("and read back", mesh_wps_load((uint32_t)time(NULL)) && mesh_wps_count() == count &&
+         mesh_wps_find(5004) && !strcmp(mesh_wps_find(5004)->name, "Casa rural"));
+    step("tombstones come back with them", mesh_wps_tombstoned(5003, (uint32_t)time(NULL)));
+    os_radio_set(OS_RADIO_MESH, false);
+}
+
+/* What a person sees and touches: the Pins tab, the detail, the map. */
+static void mesh_test_waypoints_ui(void)
+{
+    const uint32_t owl = 0xa1b2c3d4u;
+    mesh_config_t cfg;
+    mesh_config_defaults(&cfg, 0x10203040u);
+    mesh_wps_clear();
+    mesh_waypoint_t w = {.id = 6001, .has_lat = true, .has_lon = true,
+                         .latitude_i = 404168000, .longitude_i = -37038000, .icon = 0x1F3D4u};
+    snprintf(w.name, sizeof w.name, "Refugio Norte");
+    snprintf(w.description, sizeof w.description, "Agua en la fuente");
+    mesh_test_rx_wp(&cfg.channels[0], owl, 0x78000001, &w);
+    w.id = 6002; w.latitude_i = 404300000; w.longitude_i = -36900000; w.icon = 0x1F697u;
+    snprintf(w.name, sizeof w.name, "Aparcamiento");
+    mesh_test_rx_wp(&cfg.channels[0], owl, 0x78000002, &w);
+
+    os_app_home();
+    os_app_open("meshtastic");
+    settle(150);
+    step("the Pins tab exists", click_text("Pins"));
+    settle(120);
+    step("the pins are listed", find_by_text(lv_screen_active(), "Refugio Norte") &&
+         find_by_text(lv_screen_active(), "Aparcamiento"));
+    step("the list says nothing is hidden when nothing expired",
+         find_by_text(lv_screen_active(), "expired, hidden") == NULL);
+
+    step("opening a pin shows its detail", click_text("Refugio Norte"));
+    settle(120);
+    step("the detail has the position and the way to edit it",
+         find_by_text(lv_screen_active(), "Position") && find_by_text(lv_screen_active(), "Edit") &&
+         find_by_text(lv_screen_active(), "Agua en la fuente"));
+    step("looking at it marks it seen", mesh_wps_find(6001) && !mesh_wps_find(6001)->unseen);
+
+    step("Delete opens the two-way choice", click_text("Delete…"));
+    settle(80);
+    step("the sheet offers delete for me and for everyone",
+         has_text("Delete for me only") && has_text("Delete for everyone"));
+    step("delete for me removes it", click_text("Delete for me only"));
+    settle(120);
+    step("it is gone from the store", mesh_wps_find(6001) == NULL);
+    step("and from the list", find_by_text(lv_screen_active(), "Refugio Norte") == NULL &&
+         find_by_text(lv_screen_active(), "Aparcamiento") != NULL);
+
+    /* THE MAP. */
+    os_app_home();
+    app_maps_focus_waypoint(6002, 40.43, -3.69);
+    os_app_open("maps");
+    settle(200);
+    int32_t hx[8], hy[8];
+    uint32_t hid[8];
+    const size_t hits = app_maps_sim_wp_hits(hx, hy, hid, 8);
+    step("the map draws the pin", hits >= 1 && hid[0] == 6002);
+    step("and it is the selected one", app_maps_sim_focus_wp() == 6002);
+    step("its card names it, glyph first", has_text("\xF0\x9F\x9A\x97 Aparcamiento"));
+
+    /* LONG PRESS on empty map: a short tap only puts the card away, a hold opens
+     * the editor at that place. */
+    os_app_home();
+    app_maps_focus(40.4168, -3.7038, NULL);
+    os_app_open("maps");
+    settle(200);
+    tap(100, 900, 150);
+    step("a short tap on empty map does not open an editor",
+         !strcmp(os_app_current(), "maps") && !has_text("New waypoint"));
+    os_ui_sim_touch(100, 900, true);
+    settle(120);                                  /* under the 500 ms */
+    step("a hold that has not finished opens nothing", !strcmp(os_app_current(), "maps"));
+    settle(300);
+    os_ui_sim_touch(100, 900, false);
+    settle(200);
+    step("a long press on empty map opens the editor", !strcmp(os_app_current(), "meshtastic") &&
+         has_text("New waypoint"));
+    step("it offers to send on the primary channel", has_text("Send on #LongFast"));
+    step("sending with no name is refused", click_text("Send on #LongFast"));
+    settle(60);
+    step("and says why", has_text("Give it a name"));
+    step("nothing was queued or stored", mesh_wps_find(6002) != NULL && mesh_wps_count() == 1);
+    os_app_home();
+}
+
 static void mesh_test_swipe(lv_obj_t *front)
 {
     lv_area_t a;
@@ -759,6 +1072,8 @@ static int run_meshtastic_test(void)
          (lv_color_to_u32(lv_obj_get_style_bg_color(lv_obj_get_parent(all_chip),
                                                     LV_PART_MAIN)) & 0xffffff) == 0x1f6feb);
     mesh_test_traceroute();
+    mesh_test_waypoints();
+    mesh_test_waypoints_ui();
     printf("meshtastic: %d failures\n", s_story_fail);
     return s_story_fail ? 1 : 0;
 }

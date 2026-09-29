@@ -15,6 +15,7 @@
 
 #include "mesh_msg.h"
 #include "mesh_msgs.h"
+#include "mesh_waypoints.h"
 #include "mesh_nodedb.h"
 #include "mesh_packet.h"
 #include "mesh_phy.h"
@@ -129,6 +130,12 @@ typedef struct {
     uint8_t     trace_reply_hops;
     uint8_t     trace_payload[MESH_MAX_PAYLOAD_LEN];
     size_t      trace_payload_len;
+    /* A waypoint, already encoded when it was queued: the radio task never
+     * reads the store, so an edit that lands while it waits cannot change what
+     * this packet says. 167 bytes is the longest Waypoint the schema allows. */
+    bool        waypoint;
+    uint8_t     wp_payload[176];
+    size_t      wp_len;
 } txq_item_t;
 
 EXT_RAM_BSS_ATTR static txq_item_t s_txq[TXQ_SLOTS];
@@ -331,6 +338,7 @@ static void note_ref(const mesh_conv_t *conv, char out[16])
 }
 
 static void refresh_notes(bool interrupt);
+static void refresh_wp_notes(bool interrupt);
 
 void svc_mesh_alert_set_muted(const mesh_conv_t *conv, bool muted)
 {
@@ -471,7 +479,171 @@ static void refresh_notes(bool interrupt)
     free(convs);
 }
 
-void svc_mesh_refresh_notifications(void) { refresh_notes(false); }
+/* --- waypoint notifications ------------------------------------------------
+ *
+ * One waypoint that has not been looked at posts its own line and opens its
+ * detail; two or more collapse into a single summary that opens the Pins tab --
+ * the rule messages follow. Nothing is posted for a waypoint that EXPIRES (the
+ * store only ever reports new or changed ones), a muted channel stays silent,
+ * and a retraction takes the line down. The titles start with the pushpin so
+ * they can never collide with a text notification, which os_notify_update()
+ * would otherwise merge on app id and title. */
+static char s_wp_note_ref[16];
+static bool s_wp_summary;
+
+void svc_mesh_fmt_distance(char *out, size_t cap, uint32_t m)
+{
+    /* Metres below a kilometre, then one decimal, with the language's own
+     * separator: English uses a point, the other five a comma. */
+    const char sep = os_i18n_lang() == 0 ? '.' : ',';
+    if (m < 1000) snprintf(out, cap, "%u m", (unsigned)m);
+    else if (m < 100000) snprintf(out, cap, "%u%c%u km", (unsigned)(m / 1000), sep, (unsigned)((m % 1000) / 100));
+    else snprintf(out, cap, "%u km", (unsigned)(m / 1000));
+}
+
+/* N NE E SE S SW W NW. West is O (oeste, ouest) in four of the six languages
+ * and NE/NW/SW/SE become NO/SO in the ones that spell east O or Ost. */
+static const char *compass_name(uint16_t deg)
+{
+    static const char *const names[OS_LANG_COUNT][8] = {
+        {"N", "NE", "E", "SE", "S", "SW", "W", "NW"},   /* en */
+        {"N", "NE", "E", "SE", "S", "SO", "O", "NO"},   /* es */
+        {"N", "NE", "E", "SE", "S", "SO", "O", "NO"},   /* fr */
+        {"N", "NO", "O", "SO", "S", "SW", "W", "NW"},   /* de: Nordost, Ost, Südost */
+        {"N", "NE", "E", "SE", "S", "SO", "O", "NO"},   /* it */
+        {"N", "NE", "E", "SE", "S", "SO", "O", "NO"},   /* pt */
+    };
+    const char *en = mesh_position_compass8(deg);
+    for (int i = 0; i < 8; i++)
+        if (strcmp(en, names[0][i]) == 0) return names[os_i18n_lang()][i];
+    return en;
+}
+
+bool svc_mesh_fmt_relative(char *out, size_t cap, int32_t lat, int32_t lon)
+{
+    if (cap) out[0] = '\0';
+    int32_t mlat, mlon;
+    if (!svc_mesh_own_position(&mlat, &mlon)) return false;
+    char dist[24];
+    const uint32_t m = mesh_position_distance_m(mlat, mlon, lat, lon);
+    svc_mesh_fmt_distance(dist, sizeof dist, m);
+    /* Below what a consumer GNSS fix can resolve a bearing is noise. */
+    if (m < 20) { snprintf(out, cap, "%s", dist); return true; }
+    const uint16_t b = mesh_position_bearing_deg(mlat, mlon, lat, lon);
+    snprintf(out, cap, "%s \xC2\xB7 %03u\xC2\xB0 %s", dist, (unsigned)b, compass_name(b));
+    return true;
+}
+
+static void span_text(char *out, size_t cap, uint32_t s)
+{
+    if (s < 3600) snprintf(out, cap, "%u min", (unsigned)(s < 60 ? 1 : s / 60));
+    else if (s < 86400) snprintf(out, cap, "%u h", (unsigned)(s / 3600));
+    else snprintf(out, cap, "%u d", (unsigned)(s / 86400));
+}
+
+void svc_mesh_fmt_age(char *out, size_t cap, uint32_t age_s)
+{
+    static const char *const f[OS_LANG_COUNT] = {
+        "%s ago", "hace %s", "il y a %s", "vor %s", "%s fa", "há %s"};
+    char span[16];
+    span_text(span, sizeof span, age_s);
+    snprintf(out, cap, f[os_i18n_lang()], span);
+}
+
+void svc_mesh_fmt_expiry(char *out, size_t cap, uint32_t expire_s, uint32_t now_s)
+{
+    static const char *const in[OS_LANG_COUNT] = {
+        "Expires in %s", "Caduca en %s", "Expire dans %s", "Läuft in %s ab",
+        "Scade tra %s", "Expira em %s"};
+    static const char *const never[OS_LANG_COUNT] = {
+        "No expiry", "Sin caducidad", "Sans expiration", "Läuft nie ab",
+        "Nessuna scadenza", "Sem expiração"};
+    static const char *const gone[OS_LANG_COUNT] = {
+        "Expired", "Caducado", "Expiré", "Abgelaufen", "Scaduto", "Expirado"};
+    const int l = os_i18n_lang();
+    if (expire_s == 0) { snprintf(out, cap, "%s", never[l]); return; }
+    if (!mesh_wp_clock_ok(now_s)) { snprintf(out, cap, "%s", never[l]); return; }
+    if (expire_s <= now_s) { snprintf(out, cap, "%s", gone[l]); return; }
+    char span[16];
+    span_text(span, sizeof span, expire_s - now_s);
+    snprintf(out, cap, in[l], span);
+}
+
+const char *svc_mesh_channel_name(uint8_t slot, char *buf, size_t cap)
+{
+    if (slot < s_channel_n && s_channels[slot].enabled) {
+        const char *name = mesh_channel_effective_name(&s_channels[slot]);
+        snprintf(buf, cap, "#%s", name[0] ? name : "?");
+    } else {
+        snprintf(buf, cap, "Ch %u", (unsigned)slot);
+    }
+    return buf;
+}
+
+static void refresh_wp_notes(bool interrupt)
+{
+    const uint32_t now = (uint32_t)time(NULL);
+    int n = 0;
+    mesh_wp_t newest;
+    memset(&newest, 0, sizeof newest);
+    lock();
+    for (int i = 0; i < mesh_wps_count(); i++) {
+        const mesh_wp_t *w = mesh_wps_at(i);
+        if (!w || !w->unseen || !mesh_wp_active(w, now)) continue;
+        const mesh_conv_t conv = {.dm = false, .channel = w->channel};
+        if (svc_mesh_alert_muted(&conv)) continue;
+        if (n++ == 0) newest = *w;             /* index 0 changed last */
+    }
+    unlock();
+
+    if (n == 0) {
+        if (s_wp_note_ref[0]) os_notify_drop_ref("meshtastic", s_wp_note_ref);
+        if (s_wp_summary) os_notify_drop_ref("meshtastic", "wall");
+        s_wp_note_ref[0] = '\0';
+        s_wp_summary = false;
+        return;
+    }
+    char title[OS_NOTE_TITLE_LEN], body[OS_NOTE_BODY_LEN], ref[16];
+    if (n >= 2) {
+        static const char *const formats[OS_LANG_COUNT] = {
+            "%d new waypoints", "%d waypoints nuevos", "%d nouveaux waypoints",
+            "%d neue Wegpunkte", "%d nuovi waypoint", "%d novos waypoints",
+        };
+        snprintf(title, sizeof title, "\xF0\x9F\x93\x8D Waypoints");
+        snprintf(body, sizeof body, formats[os_i18n_lang()], n);
+        snprintf(ref, sizeof ref, "wall");
+        if (s_wp_note_ref[0]) { os_notify_drop_ref("meshtastic", s_wp_note_ref); s_wp_note_ref[0] = '\0'; }
+        if (interrupt) os_notify_post_ref("meshtastic", OS_NOTE_INFO, title, body, ref);
+        else os_notify_post_ref_quiet("meshtastic", OS_NOTE_INFO, title, body, ref);
+        s_wp_summary = true;
+        return;
+    }
+    const mesh_node_t *from = mesh_nodedb_find(newest.from);
+    char who[48], fb[48], dist[24] = "";
+    if (from) snprintf(who, sizeof who, "%s", mesh_nodedb_name(from, fb, sizeof fb));
+    else snprintf(who, sizeof who, "!%08x", (unsigned)newest.from);
+    int32_t lat, lon;
+    if (svc_mesh_own_position(&lat, &lon))
+        svc_mesh_fmt_distance(dist, sizeof dist, mesh_position_distance_m(lat, lon, newest.lat, newest.lon));
+    char ch[48];
+    svc_mesh_channel_name(newest.channel, ch, sizeof ch);
+    snprintf(title, sizeof title, "\xF0\x9F\x93\x8D %.42s", ch);
+    snprintf(body, sizeof body, "%s%s%s%s%s", newest.name, dist[0] ? " \xC2\xB7 " : "", dist,
+             " \xC2\xB7 ", who);
+    snprintf(ref, sizeof ref, "w%08x", (unsigned)newest.id);
+    if (s_wp_summary) { os_notify_drop_ref("meshtastic", "wall"); s_wp_summary = false; }
+    if (s_wp_note_ref[0] && strcmp(s_wp_note_ref, ref) != 0)
+        os_notify_drop_ref("meshtastic", s_wp_note_ref);
+    snprintf(s_wp_note_ref, sizeof s_wp_note_ref, "%s", ref);
+    if (interrupt) os_notify_post_ref("meshtastic", OS_NOTE_INFO, title, body, ref);
+    else os_notify_post_ref_quiet("meshtastic", OS_NOTE_INFO, title, body, ref);
+}
+
+void svc_mesh_refresh_notifications(void)
+{
+    refresh_notes(false);
+    refresh_wp_notes(false);
+}
 
 /* --- what arrives off the air --------------------------------------------- */
 
@@ -520,6 +692,12 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
      * it is the strongest claim the air can support. */
     if (verdict == MESH_RX_OURS) {
         if (mesh_msgs_ack(h.id)) s_dirty = true;
+        /* Kept apart from SENT for a waypoint: this is the only evidence a
+         * broadcast reached anybody. */
+        lock();
+        const bool changed = mesh_wps_set_tx(h.id, MESH_WP_TX_REPEATED);
+        unlock();
+        if (changed) s_dirty = true;
     }
 
     /* TEMPORARY PROBE -- REMOVE BEFORE THIS TRANCHE IS CALLED DONE.
@@ -623,7 +801,10 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
         txq_push(&a);
     }
 
-    if (decoded && verdict != MESH_RX_DUPLICATE) {
+    /* OURS is an echo of something we sent: evidence that it was repeated, handled
+     * above, and never content -- processing it would file our own message as
+     * one we received. */
+    if (decoded && verdict != MESH_RX_DUPLICATE && verdict != MESH_RX_OURS) {
         switch (msg.data.portnum) {
         case MESH_PORT_NODEINFO: {
             mesh_user_t u;
@@ -745,6 +926,34 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
                              (int)s_trace.state);
                 }
                 unlock();
+            }
+            break;
+        }
+        case MESH_PORT_WAYPOINT: {
+            /* Broadcast, or addressed to us. A waypoint addressed to somebody
+             * else that we happened to decrypt is not ours to show. */
+            if (h.to != MESH_NODE_BROADCAST && h.to != s_node_num) break;
+            mesh_waypoint_t w;
+            if (!mesh_waypoint_decode(msg.data.payload, msg.data.payload_len, &w)) {
+                ESP_LOGW(TAG, "invalid waypoint from !%08x", (unsigned)h.from);
+                break;
+            }
+            const uint8_t ch = (uint8_t)(msg.channel < 0 ? 0 : msg.channel);
+            /* The store is written from here, from the radio task and from the
+             * UI's send/delete, so all three go through the service lock. */
+            lock();
+            const mesh_wp_rx_t r = mesh_wps_receive(&w, h.from, s_node_num, ch, now_s);
+            unlock();
+            ESP_LOGD(TAG, "   waypoint %08x \"%s\" from !%08x: %s", (unsigned)w.id, w.name,
+                     (unsigned)h.from,
+                     r == MESH_WP_RX_NEW ? "new" : r == MESH_WP_RX_UPDATED ? "updated" :
+                     r == MESH_WP_RX_DELETED ? "retracted" : r == MESH_WP_RX_LOCKED ? "REFUSED (locked)" :
+                     r == MESH_WP_RX_INVALID ? "invalid" : "ignored");
+            if (r == MESH_WP_RX_NEW || r == MESH_WP_RX_UPDATED) {
+                request_unknown_sender(h.from);
+                refresh_wp_notes(true);
+            } else if (r == MESH_WP_RX_DELETED) {
+                refresh_wp_notes(false);
             }
             break;
         }
@@ -967,6 +1176,7 @@ static bool build_radio_cfg(void)
         ESP_LOGI(TAG, "%d node(s), %d message(s) restored",
                  mesh_nodedb_count(), mesh_msgs_count());
     }
+    svc_mesh_waypoints_load();
     return true;
 }
 
@@ -986,7 +1196,7 @@ static void radio_down(void)
     lock();
     while (s_txq_count > 0) {
         const txq_item_t *it = &s_txq[s_txq_head];
-        if (!it->ack && !it->nodeinfo && !it->trace && !it->telemetry &&
+        if (!it->ack && !it->nodeinfo && !it->trace && !it->telemetry && !it->waypoint &&
             mesh_msgs_nak(it->id)) s_dirty = true;
         s_txq_head = (s_txq_head + 1) % TXQ_SLOTS;
         s_txq_count--;
@@ -1001,6 +1211,8 @@ static void radio_down(void)
         s_trace.state = SVC_MESH_TRACE_FAILED;
         s_trace.revision++;
     }
+    /* Waypoints still waiting for the air did not leave. */
+    if (mesh_wps_fail_queued()) s_dirty = true;
     unlock();
     ESP_LOGI(TAG, "radio off");
 }
@@ -1082,6 +1294,13 @@ static void tx_failed(const txq_item_t *it)
         const int i = pending_find(it->id);
         if (i >= 0) s_dm_pending[i].active = false;
         unlock();
+    }
+    if (it->waypoint) {
+        lock();
+        const bool changed = mesh_wps_set_tx(it->id, MESH_WP_TX_FAILED);
+        unlock();
+        if (changed) s_dirty = true;
+        return;
     }
     if (!it->ack && !it->nodeinfo && !it->trace && !it->position && !it->telemetry &&
         mesh_msgs_nak(it->id)) s_dirty = true;
@@ -1213,6 +1432,16 @@ static void tx_one(const txq_item_t *it)
         d.request_id = it->nodeinfo_reply_id;
         h.to = it->to ? it->to : MESH_NODE_BROADCAST;
         h.want_ack = it->nodeinfo_request;
+    } else if (it->waypoint) {
+        /* A broadcast, unencrypted beyond the channel's own key, and never
+         * want_ack: on a broadcast that flag only drives the SENDER's own
+         * retransmission (ReliableRouter.cpp), which this handheld does not
+         * run. What we can honestly report is "repeated by a neighbour", and
+         * MESH_RX_OURS supplies it. */
+        d.portnum = MESH_PORT_WAYPOINT;
+        d.payload = it->wp_payload;
+        d.payload_len = it->wp_len;
+        h.to = MESH_NODE_BROADCAST;
     } else {
         d.portnum = MESH_PORT_TEXT_MESSAGE;
         d.payload = (const uint8_t *)it->text;
@@ -1311,7 +1540,8 @@ static void tx_one(const txq_item_t *it)
     const bool ok = mesh_phy()->send(frame, n);
     ESP_LOGI(TAG, "tx %s id %08x to !%08x, %ub  %s",
              it->ack ? "ack" : it->nodeinfo ? "nodeinfo" : it->trace ? "trace" :
-             it->position ? "position" : it->telemetry ? "telemetry" : "text",
+             it->position ? "position" : it->telemetry ? "telemetry" :
+             it->waypoint ? "waypoint" : "text",
              (unsigned)it->id, (unsigned)h.to, (unsigned)n,
              ok ? "sent" : "REFUSED");
 
@@ -1390,7 +1620,14 @@ static void tx_one(const txq_item_t *it)
      *
      * A direct message remains SENDING while the timed retry slot waits for
      * an ACK. That slot ends in UNACKED after its final response window. */
-    if (ok && !it->nodeinfo && !it->ack && !it->trace && !it->telemetry &&
+    if (it->waypoint) {
+        /* SENT is a claim about our radio; REPEATED will follow if a
+         * neighbour puts it back on the air. */
+        lock();
+        const bool changed = mesh_wps_set_tx(it->id, ok ? MESH_WP_TX_SENT : MESH_WP_TX_FAILED);
+        unlock();
+        if (changed) s_dirty = true;
+    } else if (ok && !it->nodeinfo && !it->ack && !it->trace && !it->telemetry &&
         h.to == MESH_NODE_BROADCAST) {
         mesh_msgs_ack(it->id);
         s_dirty = true;
@@ -1494,6 +1731,142 @@ bool svc_mesh_can_dm(uint32_t node)
 {
     return s_configured && node != 0 && node != s_node_num && s_has_key &&
            mesh_nodedb_has_pkc(node);
+}
+
+/* --- waypoints ------------------------------------------------------------ */
+
+uint32_t svc_mesh_node_num(void) { return s_node_num; }
+
+bool svc_mesh_own_position(int32_t *lat, int32_t *lon)
+{
+    if (!svc_gnss_enabled() || !svc_gnss_recent_fix(60000)) return false;
+    gnss_state_t fix;
+    svc_gnss_state(&fix);
+    if (!fix.valid || fix.fix == GNSS_FIX_NONE || !isfinite(fix.lat) ||
+        !isfinite(fix.lon) || fabs(fix.lat) > 90.0 || fabs(fix.lon) > 180.0)
+        return false;
+    if (lat) *lat = (int32_t)llround(fix.lat * 1e7);
+    if (lon) *lon = (int32_t)llround(fix.lon * 1e7);
+    return true;
+}
+
+/* Loaded once, and only when the card is there to load from: a device that
+ * asked before the card mounted must be able to ask again, and one that has
+ * loaded must never reload over what the radio has heard since. */
+void svc_mesh_waypoints_load(void)
+{
+    static bool loaded;
+    if (loaded || !board_sd_mounted()) return;
+    lock();
+    if (!loaded) {
+        loaded = true;
+        mesh_wps_load((uint32_t)time(NULL));
+    }
+    unlock();
+}
+
+static svc_mesh_tx_t wp_queue(const mesh_wp_t *w, uint32_t expire_wire, uint32_t locked_to,
+                              uint32_t pkt_id)
+{
+    mesh_waypoint_t wire;
+    memset(&wire, 0, sizeof wire);
+    wire.id = w->id;
+    wire.has_lat = wire.has_lon = true;
+    wire.latitude_i = w->lat;
+    wire.longitude_i = w->lon;
+    wire.expire = expire_wire;
+    wire.locked_to = locked_to;
+    wire.icon = w->icon;
+    snprintf(wire.name, sizeof wire.name, "%s", w->name);
+    snprintf(wire.description, sizeof wire.description, "%s", w->desc);
+
+    txq_item_t it;
+    memset(&it, 0, sizeof it);
+    it.waypoint = true;
+    it.conv = (mesh_conv_t){.dm = false, .channel = w->channel};
+    it.id = pkt_id;
+    it.wp_len = mesh_waypoint_encode(&wire, it.wp_payload, sizeof it.wp_payload);
+    if (it.wp_len == 0) return SVC_MESH_TX_TOO_LONG;
+    return txq_push_locked(&it);
+}
+
+svc_mesh_tx_t svc_mesh_waypoint_send(mesh_wp_t *w)
+{
+    if (!w) return SVC_MESH_TX_TOO_LONG;
+    if (!s_configured) return SVC_MESH_TX_NO_RADIO;
+    /* A pin needs a place. (0,0) is a real spot in the Gulf of Guinea and never
+     * what a person meant: it is what an unset position looks like. */
+    if ((w->lat == 0 && w->lon == 0) || w->lat < -900000000 || w->lat > 900000000 ||
+        w->lon < -1800000000 || w->lon > 1800000000) return SVC_MESH_TX_NO_POSITION;
+    if (w->name[0] == '\0' || strlen(w->name) >= MESH_WP_NAME_MAX ||
+        strlen(w->desc) >= MESH_WP_DESC_MAX) return SVC_MESH_TX_TOO_LONG;
+    const mesh_conv_t conv = {.dm = false, .channel = w->channel};
+    if (!conv_channel(&conv)) return SVC_MESH_TX_NO_CHANNEL;
+
+    const uint32_t now = (uint32_t)time(NULL);
+    lock();
+    const mesh_wp_t *held = w->id ? mesh_wps_find(w->id) : NULL;
+    if (held && !mesh_wp_can_modify(held, s_node_num)) {
+        unlock();
+        return SVC_MESH_TX_NOT_ALLOWED;
+    }
+    if (w->id == 0) {
+        /* Above 255 as iOS does, and never one we hold or have deleted. */
+        do { w->id = esp_random(); }
+        while (w->id <= 255 || mesh_wps_find(w->id) || mesh_wps_tombstoned(w->id, now));
+    }
+    if (!mesh_wps_has_room(w->id, now)) { unlock(); return SVC_MESH_TX_BUSY; }
+    uint32_t pkt = esp_random();
+    if (pkt == 0) pkt = 1;
+    w->locked_to = w->locked_to ? s_node_num : 0;
+    const svc_mesh_tx_t r = wp_queue(w, w->expire_s ? w->expire_s : MESH_WP_EXPIRE_NEVER,
+                                     w->locked_to, pkt);
+    if (r != SVC_MESH_TX_OK) { unlock(); return r; }
+    w->from = 0;
+    w->pkt_id = pkt;
+    w->tx = MESH_WP_TX_QUEUED;
+    mesh_wps_put_local(w, now);     /* room was checked above */
+    unlock();
+    s_dirty = true;
+    return SVC_MESH_TX_OK;
+}
+
+svc_mesh_tx_t svc_mesh_waypoint_delete(uint32_t id, bool everyone)
+{
+    const uint32_t now = (uint32_t)time(NULL);
+    lock();
+    const mesh_wp_t *held = mesh_wps_find(id);
+    if (!held) { unlock(); return SVC_MESH_TX_OK; }
+    if (everyone) {
+        if (!mesh_wp_can_modify(held, s_node_num)) { unlock(); return SVC_MESH_TX_NOT_ALLOWED; }
+        const mesh_conv_t conv = {.dm = false, .channel = held->channel};
+        if (!conv_channel(&conv)) { unlock(); return SVC_MESH_TX_NO_CHANNEL; }
+        if (!s_configured) { unlock(); return SVC_MESH_TX_NO_RADIO; }
+        uint32_t pkt = esp_random();
+        if (pkt == 0) pkt = 1;
+        /* The same id with expire = 1: what iOS sends, and what every client
+         * reads as a retraction. Nothing is deleted here if it cannot be queued
+         * -- "for everyone" that reached nobody would be a lie. */
+        const svc_mesh_tx_t r = wp_queue(held, 1, held->locked_to, pkt);
+        if (r != SVC_MESH_TX_OK) { unlock(); return r; }
+    }
+    mesh_wps_delete(id, now);
+    unlock();
+    s_dirty = true;
+    refresh_wp_notes(false);
+    return SVC_MESH_TX_OK;
+}
+
+void svc_mesh_waypoint_seen(uint32_t id)
+{
+    lock();
+    const bool any = mesh_wps_mark_seen(id);
+    unlock();
+    if (any) { s_dirty = true; refresh_wp_notes(false); }
+    char ref[16];
+    if (id) snprintf(ref, sizeof ref, "w%08x", (unsigned)id);
+    else snprintf(ref, sizeof ref, "wall");
+    os_notify_drop_ref("meshtastic", ref);
 }
 
 void svc_mesh_touch(void)
@@ -1683,10 +2056,24 @@ static bool should_run(void)
     return !os_airplane() && os_radio_on(OS_RADIO_MESH);
 }
 
+/* THE CHANNEL NAMES, WITHOUT THE RADIO. build_radio_cfg() fills s_channels only
+ * when the radio comes up, so with Meshtastic switched off the map card and the
+ * notification would say "Ch 0" for a channel called #LongFast. Read once here,
+ * on this task (which is sized for mesh_config_load()) and before the loop. */
+static void channel_names_prime(void)
+{
+    mesh_config_t cfg;
+    if (!mesh_config_load(&cfg)) mesh_config_defaults(&cfg, 0);
+    mesh_config_reprepare(&cfg);
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) s_channels[i] = cfg.channels[i];
+    s_channel_n = MESH_CHANNEL_SLOTS;
+}
+
 static void mesh_task(void *arg)
 {
     (void)arg;
     int ticks = 0;
+    channel_names_prime();
     for (;;) {
         const bool want = should_run();
 
@@ -1725,6 +2112,11 @@ static void mesh_task(void *arg)
             s_dirty = false;
             mesh_nodedb_save();
             mesh_msgs_save();
+            lock();
+            const int gone = mesh_wps_prune((uint32_t)time(NULL));
+            unlock();
+            mesh_wps_save();
+            if (gone) refresh_wp_notes(false);
         }
         vTaskDelay(pdMS_TO_TICKS(POLL_MS));
     }
