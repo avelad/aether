@@ -88,6 +88,8 @@ typedef enum {
     SVC_MESH_TX_TOO_LONG,
     SVC_MESH_TX_NOT_ALLOWED,  /* a waypoint locked to another node */
     SVC_MESH_TX_NO_POSITION,  /* a waypoint needs a place */
+    SVC_MESH_TX_NO_SUCH,      /* no such (active) waypoint */
+    SVC_MESH_TX_NO_CHAT,      /* no direct conversation with that node yet */
 } svc_mesh_tx_t;
 
 /* Send a text message to a channel or a node. The message is recorded in the
@@ -174,6 +176,16 @@ svc_mesh_tx_t svc_mesh_waypoint_send(mesh_wp_t *w);
  * or the radio cannot take it. Without `everyone` the pin is only forgotten
  * here, and its id remembered so the next rebroadcast does not bring it back. */
 svc_mesh_tx_t svc_mesh_waypoint_delete(uint32_t id, bool everyone);
+
+/* Share a waypoint we hold with somebody we already have a DIRECT conversation
+ * with. It goes sealed to their key, with an acknowledgement and the same retries
+ * as a direct message, and it appears in that thread as a message linked to the
+ * pin (`wp_id`) -- so it carries the delivery state, the unread mark and the
+ * notification the way text does. Refused with NO_CHAT when there is no such
+ * conversation (a share never starts one), NO_KEY without their public key, and
+ * NO_SUCH when the pin is gone or expired. The receiver stores it as any other
+ * waypoint. It cannot be retracted by broadcast. */
+svc_mesh_tx_t svc_mesh_waypoint_share(uint32_t id, uint32_t node);
 
 /* Looked at: one waypoint, or all with 0. Clears its notification too. */
 void svc_mesh_waypoint_seen(uint32_t id);

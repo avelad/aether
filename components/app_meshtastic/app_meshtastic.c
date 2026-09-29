@@ -138,7 +138,9 @@ static const char *wp_state_text(mesh_wp_tx_t st)
     switch (st) {
     case MESH_WP_TX_QUEUED:   return M(M_WP_ST_QUEUED);
     case MESH_WP_TX_SENT:     return M(M_WP_ST_SENT);
-    case MESH_WP_TX_REPEATED: return M(M_WP_ST_REPEATED);
+    /* A neighbour repeating it is tracked (and tested) but is not a status the
+     * screens announce: it reads as sent, which it is. */
+    case MESH_WP_TX_REPEATED: return M(M_WP_ST_SENT);
     case MESH_WP_TX_FAILED:   return M(M_WP_ST_FAILED);
     default:                  return "";
     }
@@ -173,6 +175,105 @@ static const char *wp_tx_error(svc_mesh_tx_t r)
     case SVC_MESH_TX_TOO_LONG:    return M(M_WP_ERR_NAME);
     default:                      return M(M_TX_BUSY);
     }
+}
+
+/* ------------------------------------------------- text that must not go stale -- */
+
+/* "Expires in 43 min", "2 h ago" and a distance were worked out when a view was
+ * BUILT and then sat there: a list left open said 43 minutes for an hour. The
+ * views that show one register the label here, tagged with the pin and with what
+ * it says, and a slow tick re-derives the text in place -- never rebuilding the
+ * view, which would throw away a scroll position or a keyboard. A label that is
+ * deleted removes itself. Something that is no longer active is reported instead
+ * of edited, because the right answer there is for the view to redraw. */
+typedef enum { DYN_EXPIRY, DYN_DIST, DYN_REL, DYN_META, DYN_SUB } dyn_kind_t;
+enum { VIEW_LIST = 0, VIEW_THREAD = 1, VIEW_DETAIL = 2 };
+#define DYN_MAX 160
+static struct { lv_obj_t *label; uint32_t id; uint8_t kind, view; } s_dyn[DYN_MAX];
+static int s_dyn_n;
+
+static void dyn_gone_cb(lv_event_t *e)
+{
+    lv_obj_t *t = lv_event_get_target(e);
+    for (int i = 0; i < s_dyn_n; i++) if (s_dyn[i].label == t) s_dyn[i].label = NULL;
+}
+
+static void dyn_compact(void)
+{
+    int k = 0;
+    for (int i = 0; i < s_dyn_n; i++) if (s_dyn[i].label) s_dyn[k++] = s_dyn[i];
+    s_dyn_n = k;
+}
+
+/* A view is being rebuilt: forget what it had registered. */
+static void dyn_reset(int view)
+{
+    for (int i = 0; i < s_dyn_n; i++) if (s_dyn[i].view == view) s_dyn[i].label = NULL;
+    dyn_compact();
+}
+
+static void dyn_add(lv_obj_t *label, uint32_t id, dyn_kind_t kind, int view)
+{
+    if (!label) return;
+    if (s_dyn_n >= DYN_MAX) dyn_compact();
+    if (s_dyn_n >= DYN_MAX) return;
+    s_dyn[s_dyn_n].label = label;
+    s_dyn[s_dyn_n].id = id;
+    s_dyn[s_dyn_n].kind = (uint8_t)kind;
+    s_dyn[s_dyn_n].view = (uint8_t)view;
+    s_dyn_n++;
+    lv_obj_add_event_cb(label, dyn_gone_cb, LV_EVENT_DELETE, NULL);
+}
+
+static void dyn_format(const mesh_wp_t *w, dyn_kind_t kind, char *out, size_t cap)
+{
+    const uint32_t now = now_s();
+    char a[80], b[80], who[64], ch[48], age[40];
+    switch (kind) {
+    case DYN_EXPIRY:
+        svc_mesh_fmt_expiry(out, cap, w->expire_s, now);
+        break;
+    case DYN_DIST:
+        if (!wp_dist_text(w, out, cap) && cap) out[0] = '\0';
+        break;
+    case DYN_REL:
+        if (!svc_mesh_fmt_relative(out, cap, w->lat, w->lon) && cap) out[0] = '\0';
+        break;
+    case DYN_META:
+        svc_mesh_fmt_expiry(b, sizeof b, w->expire_s, now);
+        if (svc_mesh_fmt_relative(a, sizeof a, w->lat, w->lon)) snprintf(out, cap, "%s \xC2\xB7 %s", a, b);
+        else snprintf(out, cap, "%s", b);
+        break;
+    case DYN_SUB:
+        chan_name(w->channel, ch, sizeof ch);
+        age[0] = '\0';
+        if (w->changed_s && now >= w->changed_s) svc_mesh_fmt_age(age, sizeof age, now - w->changed_s);
+        snprintf(out, cap, "%s \xC2\xB7 %s%s%s", node_label(w->from, who, sizeof who), ch,
+                 age[0] ? " \xC2\xB7 " : "", age);
+        break;
+    }
+}
+
+/* Re-derive every registered text that changed. Returns a bit per view that has a
+ * pin which is no longer active. Cheap enough to call every tick; it does its work
+ * every few seconds, which is finer than the minute the text has. */
+static unsigned dyn_tick(void)
+{
+    static uint32_t last;
+    if (last && lv_tick_elaps(last) < 5000) return 0;
+    last = lv_tick_get();
+    unsigned expired = 0;
+    const uint32_t now = now_s();
+    for (int i = 0; i < s_dyn_n; i++) {
+        if (!s_dyn[i].label) continue;
+        const mesh_wp_t *w = mesh_wps_find(s_dyn[i].id);
+        if (!w || !mesh_wp_active(w, now)) { expired |= 1u << s_dyn[i].view; continue; }
+        char text[200];
+        dyn_format(w, (dyn_kind_t)s_dyn[i].kind, text, sizeof text);
+        const char *have = lv_label_get_text(s_dyn[i].label);
+        if (!have || strcmp(have, text) != 0) lv_label_set_text(s_dyn[i].label, text);
+    }
+    return expired;
 }
 
 /* ---------------------------------------------------------------- helpers -- */
@@ -446,9 +547,17 @@ static void senders_tick(lv_timer_t *t)
     }
 }
 
+static void wp_bubble(lv_obj_t *root, const mesh_wp_t *w, const mesh_hist_t *m);
+
 static void bubble(lv_obj_t *root, const mesh_hist_t *m)
 {
     if (m->reaction && mesh_msgs_find(&s_open, m->reply_id)) return;
+    /* A pin shared in this chat, while it is still a pin we hold. Once it has
+     * expired or been deleted the message is what it always was: its text. */
+    if (m->wp_id) {
+        const mesh_wp_t *w = mesh_wps_find(m->wp_id);
+        if (w && mesh_wp_active(w, now_s())) { wp_bubble(root, w, m); return; }
+    }
     const bool mine = (m->from == 0);
 
     lv_obj_t *row = lv_obj_create(root);
@@ -608,9 +717,14 @@ static void wp_bubble_map_cb(lv_event_t *e)
     wp_show_map((uint32_t)(uintptr_t)lv_event_get_user_data(e));
 }
 
-static void wp_bubble(lv_obj_t *root, const mesh_wp_t *w)
+static void wp_bubble(lv_obj_t *root, const mesh_wp_t *w, const mesh_hist_t *m)
 {
-    const bool mine = (w->from == 0);
+    /* `m` is the message that carried the pin when it was shared in a direct
+     * chat: it owns the sender, the time and the delivery state. Without one this
+     * is a broadcast pin placed in the channel's thread by its last change. */
+    const uint32_t from = m ? m->from : w->from;
+    const uint32_t when = m ? m->time_s : w->changed_s;
+    const bool mine = (from == 0);
     lv_obj_t *row = lv_obj_create(root);
     lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -622,21 +736,21 @@ static void wp_bubble(lv_obj_t *root, const mesh_wp_t *w)
                           mine ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START);
     lv_obj_set_scrollable(row, false);
 
-    if (!mine) {
+    if (!mine && !(m && s_open.dm)) {
         char who[80];
-        sender_text(who, sizeof who, w->from, w->changed_s);
+        sender_text(who, sizeof who, from, when);
         lv_obj_t *l = line(row, who, 0x6e7681);
         lv_obj_set_width(l, LV_SIZE_CONTENT);
         if (s_sender_n < SENDER_LABELS) {
             s_senders[s_sender_n].label = l;
-            s_senders[s_sender_n].node = w->from;
-            s_senders[s_sender_n].when = w->changed_s;
+            s_senders[s_sender_n].node = from;
+            s_senders[s_sender_n].when = when;
             s_sender_n++;
         }
     } else {
-        char when[16];
-        clock_text(when, sizeof when, w->changed_s);
-        lv_obj_t *l = line(row, when, 0x6e7681);
+        char clock[16];
+        clock_text(clock, sizeof clock, when);
+        lv_obj_t *l = line(row, clock, 0x6e7681);
         lv_obj_set_width(l, LV_SIZE_CONTENT);
     }
 
@@ -682,10 +796,11 @@ static void wp_bubble(lv_obj_t *root, const mesh_wp_t *w)
         snprintf(meta, sizeof meta, "%s · %s", rel, exp);
     else
         snprintf(meta, sizeof meta, "%s", exp);
-    lv_obj_t *m = line(b, meta, 0xaab6c4);
-    lv_label_set_long_mode(m, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_style_text_font(m, &aether_font_20, LV_PART_MAIN);
-    if (mine && w->tx != MESH_WP_TX_NONE) {
+    lv_obj_t *ml = line(b, meta, 0xaab6c4);
+    lv_label_set_long_mode(ml, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_style_text_font(ml, &aether_font_20, LV_PART_MAIN);
+    dyn_add(ml, w->id, DYN_META, VIEW_THREAD);
+    if (!m && mine && w->tx != MESH_WP_TX_NONE) {
         lv_obj_t *s = line(b, wp_state_text(w->tx), wp_state_colour(w->tx));
         lv_obj_set_style_text_font(s, &aether_font_20, LV_PART_MAIN);
     }
@@ -699,9 +814,16 @@ static void wp_bubble(lv_obj_t *root, const mesh_wp_t *w)
     lv_obj_t *gl = lv_label_create(go);
     lv_label_set_text(gl, M(M_SHOW_MAP));
     lv_obj_center(gl);
+
+    /* Delivery, as a glyph under the bubble, the way a direct message shows it. */
+    if (m && mine) {
+        lv_obj_t *f = state_label(row, m);
+        lv_obj_set_width(f, LV_SIZE_CONTENT);
+    }
 }
 
-static lv_obj_t *s_compose, *s_tx_err, *s_thread_root, *s_compose_bar;
+static lv_obj_t *s_compose, *s_tx_err, *s_thread_root, *s_compose_bar, *s_share_btn;
+static void share_open_cb(lv_event_t *e);
 
 static void reply_preview_update(void)
 {
@@ -818,7 +940,7 @@ static void thread_gone(lv_event_t *e)
     if (s_sender_timer) { lv_timer_delete(s_sender_timer); s_sender_timer = NULL; }
     if (s_thread_timer) { lv_timer_delete(s_thread_timer); s_thread_timer = NULL; }
     s_sender_n = 0;
-    s_thread_root = s_compose_bar = s_compose = s_tx_err = s_reply_preview = NULL;
+    s_thread_root = s_compose_bar = s_compose = s_tx_err = s_reply_preview = s_share_btn = NULL;
     s_reply_id = 0;
 }
 
@@ -873,6 +995,7 @@ static int wp_thread_list(uint32_t *ids, int cap)
 static void thread_fill(lv_obj_t *feed)
 {
     s_sender_n = 0;
+    dyn_reset(VIEW_THREAD);
     lv_obj_clean(feed);
 
     /* WHERE THE READING STOPPED LAST TIME.
@@ -951,7 +1074,7 @@ static void thread_fill(lv_obj_t *feed)
             const mesh_wp_t *w = mesh_wps_find(wids[wi]);
             if (!w) { wi++; continue; }
             if (!w->changed_s || w->changed_s > m->time_s) break;
-            wp_bubble(feed, w);
+            wp_bubble(feed, w, NULL);
             last = lv_obj_get_child(feed, -1);
             wi++;
         }
@@ -973,7 +1096,7 @@ static void thread_fill(lv_obj_t *feed)
     for (; wi < wn; wi++) {
         const mesh_wp_t *w = mesh_wps_find(wids[wi]);
         if (!w) continue;
-        wp_bubble(feed, w);
+        wp_bubble(feed, w, NULL);
         last = lv_obj_get_child(feed, -1);
     }
 
@@ -1109,6 +1232,22 @@ static void thread_create(lv_obj_t *root)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(bar, false);
 
+    /* SHARE A WAYPOINT, in a direct chat only. The recipients of a private pin
+     * are exactly the conversations that already exist -- a share is a message,
+     * and never the way a conversation begins. */
+    if (s_open.dm) {
+        s_share_btn = lv_button_create(bar);
+        lv_obj_set_size(s_share_btn, OS_CHIP_H, OS_CHIP_H);
+        lv_obj_set_ext_click_area(s_share_btn, OS_CHIP_EXT);
+        lv_obj_set_style_radius(s_share_btn, OS_CHIP_H / 2, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(s_share_btn, lv_color_hex(0x21262d), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(s_share_btn, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(s_share_btn, share_open_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *pl = lv_label_create(s_share_btn);
+        lv_label_set_text(pl, "\xF0\x9F\x93\x8D");
+        lv_obj_center(pl);
+    }
+
     s_compose = lv_textarea_create(bar);
     /* A one-line textarea is content-high, and its height is worked out from
      * the placeholder wrapped at the width it has BEFORE the row hands it the
@@ -1163,6 +1302,7 @@ static void thread_create(lv_obj_t *root)
     if (s_open.dm && !svc_mesh_can_dm(s_open.node)) {
         lv_obj_add_state(sb, LV_STATE_DISABLED);
         lv_obj_add_state(s_compose, LV_STATE_DISABLED);
+        if (s_share_btn) lv_obj_add_state(s_share_btn, LV_STATE_DISABLED);
         lv_textarea_set_placeholder_text(s_compose, "");
         lv_label_set_text(s_tx_err, M(M_DM_WAITKEY));
         /* Asking costs one small packet and is the only way out of this
@@ -2759,6 +2899,163 @@ static void wp_edit_open_existing(uint32_t id)
 
 static void wp_edit_cb(lv_event_t *e) { (void)e; wp_edit_open_existing(s_wp); }
 
+/* ---- sharing a waypoint in a direct chat -------------------------------- */
+
+/* The direct conversations we can actually send to: they already exist (a share
+ * is never how one starts), and we hold the other node's key. Newest first. */
+#define SHARE_CHATS_MAX 12
+static int direct_chats(uint32_t *nodes, uint32_t *last_s, int cap)
+{
+    int n = 0;
+    for (int i = mesh_msgs_count() - 1; i >= 0 && n < cap; i--) {
+        const mesh_hist_t *m = mesh_msgs_at(i);
+        if (!m || !m->conv.dm || m->conv.node == 0 || !svc_mesh_can_dm(m->conv.node)) continue;
+        bool seen = false;
+        for (int k = 0; k < n; k++) if (nodes[k] == m->conv.node) { seen = true; break; }
+        if (seen) continue;
+        nodes[n] = m->conv.node;
+        last_s[n] = m->time_s;
+        n++;
+    }
+    return n;
+}
+
+/* From the direct thread: pick one of our pins and send it to this person. */
+static void share_pick_cb(lv_event_t *e)
+{
+    const uint32_t id = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    os_modal_close();
+    const svc_mesh_tx_t r = svc_mesh_waypoint_share(id, s_open.node);
+    if (r != SVC_MESH_TX_OK && s_tx_err) lv_label_set_text(s_tx_err, r == SVC_MESH_TX_NO_SUCH ? M(M_WP_ERR_GONE) :
+                                                                       r == SVC_MESH_TX_NO_CHAT ? M(M_WP_ERR_NOCHAT) :
+                                                                       r == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) : wp_tx_error(r));
+    else if (s_tx_err) lv_label_set_text(s_tx_err, "");
+}
+
+static void share_open_cb(lv_event_t *e)
+{
+    (void)e;
+    if (!s_open.dm) return;
+    char who[64], t[200];
+    node_label(s_open.node, who, sizeof who);
+    lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
+    snprintf(t, sizeof t, M(M_WP_PICK_TITLE), who);
+    lv_obj_t *h = lv_label_create(card);
+    lv_label_set_text(h, t);
+    lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_width(h, LV_PCT(100));
+    lv_obj_set_style_text_font(h, &aether_font_32, LV_PART_MAIN);
+
+    uint32_t ids[MESH_WPS_MAX];
+    int n = 0;
+    const uint32_t now = now_s();
+    for (int i = 0; i < mesh_wps_count() && n < MESH_WPS_MAX; i++) {
+        const mesh_wp_t *w = mesh_wps_at(i);
+        if (w && mesh_wp_active(w, now)) ids[n++] = w->id;
+    }
+    if (n == 0) { modal_caption(card, M(M_WP_PICK_NONE)); return; }
+
+    lv_obj_t *list = lv_obj_create(card);
+    lv_obj_remove_style_all(list);
+    lv_obj_set_width(list, LV_PCT(100));
+    lv_obj_set_height(list, LV_SIZE_CONTENT);
+    lv_obj_set_style_max_height(list, lv_display_get_vertical_resolution(NULL) * 50 / 100, LV_PART_MAIN);
+    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(list, 8, LV_PART_MAIN);
+    lv_obj_set_scroll_dir(list, LV_DIR_VER);
+    for (int i = 0; i < n; i++) {
+        const mesh_wp_t *w = mesh_wps_find(ids[i]);
+        if (!w) continue;
+        lv_obj_t *b = lv_button_create(list);
+        lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x111827), LV_PART_MAIN);
+        lv_obj_set_style_radius(b, 12, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+        lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(b, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(b, 12, LV_PART_MAIN);
+        lv_obj_add_event_cb(b, share_pick_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)w->id);
+        icon_slot(b, w->icon, 48, 34);
+        lv_obj_t *nm = lv_label_create(b);
+        lv_label_set_text(nm, w->name);
+        lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_width(nm, 0);
+        lv_obj_set_flex_grow(nm, 1);
+        lv_obj_set_style_text_font(nm, &aether_font_26, LV_PART_MAIN);
+        char dist[24];
+        if (wp_dist_text(w, dist, sizeof dist)) {
+            lv_obj_t *d = lv_label_create(b);
+            lv_label_set_text(d, dist);
+            lv_obj_set_style_text_font(d, &aether_font_20, LV_PART_MAIN);
+            lv_obj_set_style_text_color(d, lv_color_hex(0x8a949e), LV_PART_MAIN);
+        }
+    }
+    snprintf(t, sizeof t, M(M_WP_PICK_NOTE), who);
+    modal_caption(card, t);
+}
+
+/* From the detail: pick one of the direct chats and send this pin to it. */
+static void wp_share_pick_cb(lv_event_t *e)
+{
+    const uint32_t node = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    os_modal_close();
+    const svc_mesh_tx_t r = svc_mesh_waypoint_share(s_wp, node);
+    if (!s_wp_err) return;
+    char who[64], t[160];
+    if (r == SVC_MESH_TX_OK) {
+        snprintf(t, sizeof t, M(M_WP_SHARED), node_label(node, who, sizeof who));
+        lv_obj_set_style_text_color(s_wp_err, lv_color_hex(0x3fb950), LV_PART_MAIN);
+    } else {
+        snprintf(t, sizeof t, "%s", r == SVC_MESH_TX_NO_SUCH ? M(M_WP_ERR_GONE) :
+                                    r == SVC_MESH_TX_NO_CHAT ? M(M_WP_ERR_NOCHAT) :
+                                    r == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) : wp_tx_error(r));
+        lv_obj_set_style_text_color(s_wp_err, lv_color_hex(0xf85149), LV_PART_MAIN);
+    }
+    lv_label_set_text(s_wp_err, t);
+    lv_obj_set_hidden(s_wp_err, false);
+}
+
+static void wp_share_cb(lv_event_t *e)
+{
+    (void)e;
+    const mesh_wp_t *w = mesh_wps_find(s_wp);
+    if (w == NULL) return;
+    uint32_t nodes[SHARE_CHATS_MAX], last[SHARE_CHATS_MAX];
+    const int n = direct_chats(nodes, last, SHARE_CHATS_MAX);
+    lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
+    char t[200];
+    snprintf(t, sizeof t, M(M_WP_SHARE_TITLE), w->name);
+    lv_obj_t *h = lv_label_create(card);
+    lv_label_set_text(h, t);
+    lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_width(h, LV_PCT(100));
+    lv_obj_set_style_text_font(h, &aether_font_32, LV_PART_MAIN);
+    for (int i = 0; i < n; i++) {
+        char who[64], age[40], sub[100];
+        node_label(nodes[i], who, sizeof who);
+        const uint32_t now = now_s();
+        age[0] = '\0';
+        if (last[i] && now >= last[i]) svc_mesh_fmt_age(age, sizeof age, now - last[i]);
+        snprintf(sub, sizeof sub, M(M_WP_LAST_MSG), age);
+        lv_obj_t *b = lv_button_create(card);
+        lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x111827), LV_PART_MAIN);
+        lv_obj_set_style_radius(b, 12, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+        lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        lv_obj_add_event_cb(b, wp_share_pick_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)nodes[i]);
+        lv_obj_t *a = lv_label_create(b);
+        lv_label_set_text(a, who);
+        lv_obj_set_style_text_font(a, &aether_font_26, LV_PART_MAIN);
+        lv_obj_t *c = lv_label_create(b);
+        lv_label_set_text(c, sub);
+        lv_obj_set_style_text_font(c, &aether_font_20, LV_PART_MAIN);
+        lv_obj_set_style_text_color(c, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    }
+    modal_caption(card, M(M_WP_SHARE_NOTE));
+}
+
 /* ---- the detail ---------------------------------------------------------- */
 
 static void wp_detail_gone(lv_event_t *e)
@@ -2777,6 +3074,7 @@ static void wp_detail_create(lv_obj_t *root)
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
     s_wp_err = NULL;
+    dyn_reset(VIEW_DETAIL);
 
     const mesh_wp_t *w = mesh_wps_find(s_wp);
     if (w == NULL) { empty(root, M(M_NOPINS), M(M_NOPINS_HINT)); return; }
@@ -2816,15 +3114,19 @@ static void wp_detail_create(lv_obj_t *root)
     char v[160], who[64], ch[48], rel[80];
     snprintf(v, sizeof v, "%.5f  %.5f", w->lat / 1e7, w->lon / 1e7);
     kv(c, M(M_WP_POSITION), v);
-    if (svc_mesh_fmt_relative(rel, sizeof rel, w->lat, w->lon)) kv(c, M(M_WP_DISTANCE), rel);
+    if (svc_mesh_fmt_relative(rel, sizeof rel, w->lat, w->lon)) {
+        kv(c, M(M_WP_DISTANCE), rel);
+        dyn_add(lv_obj_get_child(lv_obj_get_child(c, -1), 1), w->id, DYN_REL, VIEW_DETAIL);
+    }
     chan_name(w->channel, ch, sizeof ch);
     kv(c, M(M_WP_CHANNEL), ch);
     kv(c, M(M_WP_BY), node_label(w->from, who, sizeof who));
-    if (w->from == 0 && w->tx != MESH_WP_TX_NONE)
+    if (w->from == 0 && w->tx != MESH_WP_TX_NONE && wp_state_text(w->tx)[0])
         kv_col(c, M(M_WP_STATUS), wp_state_text(w->tx), wp_state_colour(w->tx));
     char exp[64];
     svc_mesh_fmt_expiry(exp, sizeof exp, w->expire_s, now_s());
     kv(c, M(M_WP_EXPIRES), exp);
+    dyn_add(lv_obj_get_child(lv_obj_get_child(c, -1), 1), w->id, DYN_EXPIRY, VIEW_DETAIL);
     if (w->locked_to == 0) kv(c, M(M_WP_EDITING), M(M_WP_OPEN_TO_ALL));
     else if (w->locked_to == s_cfg.node_num) kv(c, M(M_WP_EDITING), M(M_WP_ONLY_YOU));
     else { snprintf(v, sizeof v, M(M_WP_LOCKED_BY), node_label(w->locked_to, who, sizeof who)); kv(c, M(M_WP_EDITING), v); }
@@ -2839,6 +3141,11 @@ static void wp_detail_create(lv_obj_t *root)
     else big_button(actions, M(M_SHOW_MAP), 0x1f3b63, 0xe6edf3, wp_map_cb, NULL);
     if (mesh_wp_can_modify(w, s_cfg.node_num))
         big_button(actions, M(M_WP_EDIT), 0x1f6feb, 0xffffff, wp_edit_cb, NULL);
+    {
+        uint32_t nodes[SHARE_CHATS_MAX], last[SHARE_CHATS_MAX];
+        if (direct_chats(nodes, last, SHARE_CHATS_MAX) > 0)
+            big_button(actions, M(M_WP_SHARE), 0x1f3b63, 0xe6edf3, wp_share_cb, NULL);
+    }
     big_button(actions, M(M_WP_DELETE), 0x30363d, 0xff7b72, wp_delete_cb, NULL);
     s_wp_err = lv_label_create(actions);
     lv_obj_set_width(s_wp_err, LV_PCT(100));
@@ -2932,7 +3239,8 @@ static void pin_row(lv_obj_t *parent, int index, void *user)
         lv_obj_set_style_text_color(lk, lv_color_hex(0x8a949e), LV_PART_MAIN);
     }
     if (w->from == 0) {
-        snprintf(sub, sizeof sub, "%s · %s", M(M_YOU), wp_state_text(w->tx));
+        const char *st = wp_state_text(w->tx);
+        snprintf(sub, sizeof sub, "%s%s%s", M(M_YOU), st[0] ? " · " : "", st);
         lv_obj_t *s = line(mid, sub, wp_state_colour(w->tx));
         lv_obj_set_style_text_font(s, &aether_font_20, LV_PART_MAIN);
     } else {
@@ -2943,6 +3251,7 @@ static void pin_row(lv_obj_t *parent, int index, void *user)
                  age[0] ? " · " : "", age);
         lv_obj_t *s = line(mid, sub, 0x8a949e);
         lv_obj_set_style_text_font(s, &aether_font_20, LV_PART_MAIN);
+        dyn_add(s, w->id, DYN_SUB, VIEW_LIST);
     }
 
     lv_obj_t *right = lv_obj_create(card);
@@ -2957,6 +3266,7 @@ static void pin_row(lv_obj_t *parent, int index, void *user)
         lv_obj_t *d = lv_label_create(right);
         lv_label_set_text(d, dist);
         lv_obj_set_style_text_color(d, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+        dyn_add(d, w->id, DYN_DIST, VIEW_LIST);
     }
     char exp[64];
     svc_mesh_fmt_expiry(exp, sizeof exp, w->expire_s, now_s());
@@ -2964,6 +3274,7 @@ static void pin_row(lv_obj_t *parent, int index, void *user)
     lv_label_set_text(x, exp);
     lv_obj_set_style_text_font(x, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(x, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    dyn_add(x, w->id, DYN_EXPIRY, VIEW_LIST);
 }
 
 static void pin_here_cb(lv_event_t *e)
@@ -3166,6 +3477,7 @@ static void rebuild(lv_obj_t *root)
     s_seen_nodes_rev = mesh_nodedb_revision();
     s_seen_wps_rev = mesh_wps_revision();
     s_pin_btn = NULL;
+    dyn_reset(VIEW_LIST);
     if (s_live_timer == NULL) s_live_timer = lv_timer_create(live_tick, 700, NULL);
     /* Re-read: a channel added in Settings while this app was open would
      * otherwise not exist as far as the list is concerned. */
@@ -3329,6 +3641,20 @@ static void live_tick(lv_timer_t *t)
     if (s_main_root == NULL) return;
     pins_sync_btn();                 /* a fix arriving enables the button */
     {
+        /* Expiries, ages and distances tick on their own; a pin that lapsed has
+         * to leave the view it is in. */
+        const unsigned lapsed = dyn_tick();
+        if ((lapsed & (1u << VIEW_THREAD)) && s_thread_root) thread_fill(s_thread_root);
+        if ((lapsed & (1u << VIEW_DETAIL)) && s_wp_detail_root) {
+            lv_obj_clean(s_wp_detail_root);
+            wp_detail_create(s_wp_detail_root);
+        }
+        if ((lapsed & (1u << VIEW_LIST)) && s_pins && s_thread_root == NULL && os_view_depth() == 1) {
+            rebuild(s_main_root);
+            return;
+        }
+    }
+    {
         const uint32_t wrev = mesh_wps_revision();
         if (wrev != s_seen_wps_rev) {
             s_seen_wps_rev = wrev;
@@ -3389,7 +3715,7 @@ static void on_destroy(void)
     s_main_root = s_detail_root = NULL;
     s_wp_detail_root = s_wp_err = s_pin_btn = NULL;
     if (s_gnss_held) { svc_gnss_release(); s_gnss_held = false; }
-    s_thread_root = s_compose_bar = s_compose = s_tx_err = NULL;
+    s_thread_root = s_compose_bar = s_compose = s_tx_err = s_share_btn = NULL;
     s_search_ta = NULL;
 }
 

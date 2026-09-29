@@ -57,6 +57,11 @@ typedef struct {
     uint8_t          tries;
     int8_t           hops;      /* -1 unknown, as everywhere else */
     uint32_t         reply_id;  /* packet being quoted or reacted to */
+    /* A waypoint shared in this direct conversation, 0 for an ordinary message.
+     * The message is what carries the delivery state, the retries and the
+     * unread mark; the pin itself lives in mesh_waypoints, so this is only the
+     * link, and it may point at a pin that has since expired or been deleted. */
+    uint32_t         wp_id;
     bool             reaction;
     char             text[MESH_TEXT_MAX];
 } mesh_hist_t;

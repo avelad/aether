@@ -933,6 +933,7 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
             /* Broadcast, or addressed to us. A waypoint addressed to somebody
              * else that we happened to decrypt is not ours to show. */
             if (h.to != MESH_NODE_BROADCAST && h.to != s_node_num) break;
+            const bool direct = (h.to == s_node_num);
             mesh_waypoint_t w;
             if (!mesh_waypoint_decode(msg.data.payload, msg.data.payload_len, &w)) {
                 ESP_LOGW(TAG, "invalid waypoint from !%08x", (unsigned)h.from);
@@ -944,12 +945,31 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
             lock();
             const mesh_wp_rx_t r = mesh_wps_receive(&w, h.from, s_node_num, ch, now_s);
             unlock();
-            ESP_LOGD(TAG, "   waypoint %08x \"%s\" from !%08x: %s", (unsigned)w.id, w.name,
-                     (unsigned)h.from,
+            ESP_LOGD(TAG, "   waypoint %08x \"%s\" from !%08x%s: %s", (unsigned)w.id, w.name,
+                     (unsigned)h.from, direct ? " (direct)" : "",
                      r == MESH_WP_RX_NEW ? "new" : r == MESH_WP_RX_UPDATED ? "updated" :
                      r == MESH_WP_RX_DELETED ? "retracted" : r == MESH_WP_RX_LOCKED ? "REFUSED (locked)" :
                      r == MESH_WP_RX_INVALID ? "invalid" : "ignored");
-            if (r == MESH_WP_RX_NEW || r == MESH_WP_RX_UPDATED) {
+            if (direct && r != MESH_WP_RX_INVALID && r != MESH_WP_RX_DELETED && w.expire != 1) {
+                /* SHARED WITH US, IN A CHAT. The pin is stored like any other,
+                 * and the news is the MESSAGE: it lands in that conversation, is
+                 * counted unread and notifies the way text does. Saying it a
+                 * second time as a waypoint notification would be one event
+                 * announced twice, so the pin arrives already seen. A pin we
+                 * refused (locked to somebody else) still gets its line, linked
+                 * to nothing rather than to a copy that is not theirs. */
+                lock();
+                const bool held = mesh_wps_find(w.id) != NULL;
+                mesh_wps_mark_seen(w.id);
+                unlock();
+                char text[MESH_TEXT_MAX];
+                snprintf(text, sizeof text, "\xF0\x9F\x93\x8D %s", w.name);
+                const mesh_conv_t conv = {.dm = true, .channel = 0, .node = h.from};
+                mesh_hist_t *m = mesh_msgs_add_rx_ref(&conv, h.from, h.id, now_s, hops, text, 0, false);
+                if (m && held && r != MESH_WP_RX_LOCKED) m->wp_id = w.id;
+                request_unknown_sender(h.from);
+                refresh_notes(true);
+            } else if (r == MESH_WP_RX_NEW || r == MESH_WP_RX_UPDATED) {
                 request_unknown_sender(h.from);
                 refresh_wp_notes(true);
             } else if (r == MESH_WP_RX_DELETED) {
@@ -1196,8 +1216,8 @@ static void radio_down(void)
     lock();
     while (s_txq_count > 0) {
         const txq_item_t *it = &s_txq[s_txq_head];
-        if (!it->ack && !it->nodeinfo && !it->trace && !it->telemetry && !it->waypoint &&
-            mesh_msgs_nak(it->id)) s_dirty = true;
+        if (!it->ack && !it->nodeinfo && !it->trace && !it->telemetry &&
+            !(it->waypoint && !it->conv.dm) && mesh_msgs_nak(it->id)) s_dirty = true;
         s_txq_head = (s_txq_head + 1) % TXQ_SLOTS;
         s_txq_count--;
     }
@@ -1295,7 +1315,7 @@ static void tx_failed(const txq_item_t *it)
         if (i >= 0) s_dm_pending[i].active = false;
         unlock();
     }
-    if (it->waypoint) {
+    if (it->waypoint && !it->conv.dm) {
         lock();
         const bool changed = mesh_wps_set_tx(it->id, MESH_WP_TX_FAILED);
         unlock();
@@ -1441,7 +1461,12 @@ static void tx_one(const txq_item_t *it)
         d.portnum = MESH_PORT_WAYPOINT;
         d.payload = it->wp_payload;
         d.payload_len = it->wp_len;
-        h.to = MESH_NODE_BROADCAST;
+        /* SHARED IN A DIRECT CHAT: addressed, sealed to their key by the
+         * generic path below, and it DOES ask for an acknowledgement -- it is a
+         * direct message in every respect but its port, so it rides the same
+         * retry and delivery machinery. */
+        h.to = it->conv.dm ? it->conv.node : MESH_NODE_BROADCAST;
+        h.want_ack = it->conv.dm;
     } else {
         d.portnum = MESH_PORT_TEXT_MESSAGE;
         d.payload = (const uint8_t *)it->text;
@@ -1620,7 +1645,7 @@ static void tx_one(const txq_item_t *it)
      *
      * A direct message remains SENDING while the timed retry slot waits for
      * an ACK. That slot ends in UNACKED after its final response window. */
-    if (it->waypoint) {
+    if (it->waypoint && !it->conv.dm) {
         /* SENT is a claim about our radio; REPEATED will follow if a
          * neighbour puts it back on the air. */
         lock();
@@ -1765,8 +1790,8 @@ void svc_mesh_waypoints_load(void)
     unlock();
 }
 
-static svc_mesh_tx_t wp_queue(const mesh_wp_t *w, uint32_t expire_wire, uint32_t locked_to,
-                              uint32_t pkt_id)
+static bool wp_build_item(const mesh_wp_t *w, uint32_t expire_wire, uint32_t locked_to,
+                          uint32_t pkt_id, txq_item_t *it)
 {
     mesh_waypoint_t wire;
     memset(&wire, 0, sizeof wire);
@@ -1780,13 +1805,19 @@ static svc_mesh_tx_t wp_queue(const mesh_wp_t *w, uint32_t expire_wire, uint32_t
     snprintf(wire.name, sizeof wire.name, "%s", w->name);
     snprintf(wire.description, sizeof wire.description, "%s", w->desc);
 
+    memset(it, 0, sizeof *it);
+    it->waypoint = true;
+    it->conv = (mesh_conv_t){.dm = false, .channel = w->channel};
+    it->id = pkt_id;
+    it->wp_len = mesh_waypoint_encode(&wire, it->wp_payload, sizeof it->wp_payload);
+    return it->wp_len != 0;
+}
+
+static svc_mesh_tx_t wp_queue(const mesh_wp_t *w, uint32_t expire_wire, uint32_t locked_to,
+                              uint32_t pkt_id)
+{
     txq_item_t it;
-    memset(&it, 0, sizeof it);
-    it.waypoint = true;
-    it.conv = (mesh_conv_t){.dm = false, .channel = w->channel};
-    it.id = pkt_id;
-    it.wp_len = mesh_waypoint_encode(&wire, it.wp_payload, sizeof it.wp_payload);
-    if (it.wp_len == 0) return SVC_MESH_TX_TOO_LONG;
+    if (!wp_build_item(w, expire_wire, locked_to, pkt_id, &it)) return SVC_MESH_TX_TOO_LONG;
     return txq_push_locked(&it);
 }
 
@@ -1826,6 +1857,79 @@ svc_mesh_tx_t svc_mesh_waypoint_send(mesh_wp_t *w)
     w->pkt_id = pkt;
     w->tx = MESH_WP_TX_QUEUED;
     mesh_wps_put_local(w, now);     /* room was checked above */
+    unlock();
+    s_dirty = true;
+    return SVC_MESH_TX_OK;
+}
+
+/* Is there already a direct conversation with this node? */
+static bool have_direct_chat(uint32_t node)
+{
+    for (int i = mesh_msgs_count() - 1; i >= 0; i--) {
+        const mesh_hist_t *m = mesh_msgs_at(i);
+        if (m && m->conv.dm && m->conv.node == node) return true;
+    }
+    return false;
+}
+
+svc_mesh_tx_t svc_mesh_waypoint_share(uint32_t id, uint32_t node)
+{
+    if (!s_configured) return SVC_MESH_TX_NO_RADIO;
+    /* Only a person we already talk to: a share is a message, and it appears in
+     * that conversation. Enforced here as well as by the screens, so no caller
+     * can open a chat with somebody by handing them a pin. */
+    if (node == 0 || node == MESH_NODE_BROADCAST || !have_direct_chat(node)) return SVC_MESH_TX_NO_CHAT;
+    if (!svc_mesh_can_dm(node)) return SVC_MESH_TX_NO_KEY;
+    const mesh_conv_t conv = {.dm = true, .node = node};
+    if (!conv_channel(&conv)) return SVC_MESH_TX_NO_CHANNEL;
+
+    const uint32_t now = (uint32_t)time(NULL);
+    lock();
+    const mesh_wp_t *held = mesh_wps_find(id);
+    if (!held || !mesh_wp_active(held, now)) { unlock(); return SVC_MESH_TX_NO_SUCH; }
+
+    /* Their copy is keyed on the same id, so it is the same pin. The lock only
+     * survives when it is ours to assert: a packet that names somebody else as
+     * owner is refused at the far end, so a pin locked to another node goes as an
+     * open copy (and is ignored by anybody who already holds the locked one). */
+    const uint32_t lock_to = held->locked_to == s_node_num ? s_node_num : 0;
+    mesh_wp_t pin = *held;
+
+    if (!greeted(node)) {
+        txq_item_t hello;
+        memset(&hello, 0, sizeof hello);
+        hello.nodeinfo = true;
+        hello.to = node;
+        hello.want_response = true;
+        hello.id = esp_random();
+        if (txq_push_locked(&hello) == SVC_MESH_TX_OK) greet_remember(node);
+    }
+
+    txq_item_t it;
+    uint32_t pkt = esp_random();
+    while (pkt == 0 || pending_find(pkt) >= 0) pkt = esp_random();
+    int pending_slot = -1;
+    for (int i = 0; i < DM_PENDING_SLOTS; i++)
+        if (!s_dm_pending[i].active) { pending_slot = i; break; }
+    if (pending_slot < 0) { unlock(); return SVC_MESH_TX_BUSY; }
+    if (!wp_build_item(&pin, pin.expire_s ? pin.expire_s : MESH_WP_EXPIRE_NEVER, lock_to, pkt, &it)) {
+        unlock();
+        return SVC_MESH_TX_TOO_LONG;
+    }
+    it.conv = conv;
+    const svc_mesh_tx_t r = txq_push_locked(&it);
+    if (r != SVC_MESH_TX_OK) { unlock(); return r; }
+
+    /* The message that carries the delivery state, exactly as text does. */
+    char text[MESH_TEXT_MAX];
+    snprintf(text, sizeof text, "\xF0\x9F\x93\x8D %s", pin.name);
+    mesh_hist_t *m = mesh_msgs_add_tx_ref(&conv, pkt, now, text, 0, false);
+    if (m) m->wp_id = pin.id;
+    s_dm_pending[pending_slot].item = it;
+    s_dm_pending[pending_slot].deadline_us = 0;
+    s_dm_pending[pending_slot].attempts = 0;
+    s_dm_pending[pending_slot].queued = true;
+    s_dm_pending[pending_slot].active = true;
     unlock();
     s_dirty = true;
     return SVC_MESH_TX_OK;

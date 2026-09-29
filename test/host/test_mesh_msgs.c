@@ -247,10 +247,45 @@ static void test_replies_and_reactions(void)
     CHECK(mesh_msgs_unread(&CH0) == 1, "reaction changed unread count after reload");
 }
 
+
+static void test_shared_waypoint_link(void)
+{
+    printf("msgs: a shared waypoint is a link on the message, and text cannot forge one\n");
+    mesh_msgs_clear();
+    mesh_hist_t *m = mesh_msgs_add_tx(&DM, 0xA001u, 2000, "\xF0\x9F\x93\x8D Refugio");
+    CHECK(m != NULL, "add");
+    m->wp_id = 0x5001u;
+    mesh_hist_t *r = mesh_msgs_add_rx(&DM, DM.node, 0xA002u, 2001, 1, "\xF0\x9F\x93\x8D Casa");
+    r->wp_id = 0x5002u;
+    /* Ordinary messages whose text imitates the tokens. */
+    mesh_msgs_add_rx(&DM, DM.node, 0xA003u, 2002, 1, "wp:00000042 hola");
+    mesh_msgs_add_rx(&DM, DM.node, 0xA004u, 2003, 1, "v2:00000001:1 hola");
+    mesh_hist_t *both = mesh_msgs_add_rx_ref(&DM, DM.node, 0xA005u, 2004, 1, "wp:00000042 x", 0xA001u, false);
+    CHECK(both != NULL, "reply add");
+
+    static char text[16384];
+    CHECK(mesh_msgs_format(text, sizeof text) > 0, "format");
+    CHECK(mesh_msgs_parse(text, NULL) == 5, "five messages back");
+    CHECK(mesh_msgs_at(0)->wp_id == 0x5001u && mesh_msgs_at(0)->from == 0, "our shared link survived");
+    CHECK(mesh_msgs_at(1)->wp_id == 0x5002u, "the received link survived");
+    CHECK(mesh_msgs_at(2)->wp_id == 0 && !strcmp(mesh_msgs_at(2)->text, "wp:00000042 hola"),
+          "text that looks like a link stays text, got wp %08x \"%s\"",
+          (unsigned)mesh_msgs_at(2)->wp_id, mesh_msgs_at(2)->text);
+    CHECK(mesh_msgs_at(3)->reply_id == 0 && !mesh_msgs_at(3)->reaction &&
+          !strcmp(mesh_msgs_at(3)->text, "v2:00000001:1 hola"),
+          "text that looks like reply metadata stays text");
+    CHECK(mesh_msgs_at(4)->reply_id == 0xA001u && mesh_msgs_at(4)->wp_id == 0 &&
+          !strcmp(mesh_msgs_at(4)->text, "wp:00000042 x"), "a reply that also imitates a link");
+    /* A file written before the token existed still loads. */
+    CHECK(mesh_msgs_parse("0000a001 d5a111d02 00000000 2000 1 1 -1 hola\n", NULL) == 1 &&
+          mesh_msgs_at(0)->wp_id == 0, "old lines parse");
+}
+
 int main(void)
 {
     printf("mesh_msgs: the history and its acknowledgements\n");
     test_ack_states();
+    test_shared_waypoint_link();
     test_ack_only_ours();
     test_conversations();
     test_ring();

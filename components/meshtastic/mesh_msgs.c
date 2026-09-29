@@ -341,17 +341,22 @@ size_t mesh_msgs_format(char *out, size_t cap)
         if (m->conv.dm) snprintf(conv, sizeof conv, "d%08x", (unsigned)m->conv.node);
         else            snprintf(conv, sizeof conv, "c%u", m->conv.channel);
 
-        if (m->reply_id || m->reaction)
-            n = snprintf(out + used, cap - used,
-                         "%08x %s %08x %u %d %u %d v2:%08x:%u %s\n",
-                         (unsigned)m->id, conv, (unsigned)m->from,
-                         (unsigned)m->time_s, (int)m->state, m->tries,
-                         (int)m->hops, (unsigned)m->reply_id, m->reaction ? 1u : 0u, esc);
-        else
-            n = snprintf(out + used, cap - used, "%08x %s %08x %u %d %u %d %s\n",
-                         (unsigned)m->id, conv, (unsigned)m->from,
-                         (unsigned)m->time_s, (int)m->state, m->tries,
-                         (int)m->hops, esc);
+        /* Optional tokens between the fixed fields and the text, each recognised
+         * by its own prefix, so a line written before a token existed still
+         * parses: "v2:reply:reaction", then "wp:id" for a shared waypoint. */
+        char meta[40] = "";
+        /* A message whose OWN text begins "v2:" or "wp:" would be read back as
+         * one of these tokens -- and anybody on the mesh can send that text --
+         * so it always gets an explicit, empty token in front. */
+        if (m->reply_id || m->reaction || !strncmp(m->text, "v2:", 3))
+            snprintf(meta, sizeof meta, "v2:%08x:%u ", (unsigned)m->reply_id, m->reaction ? 1u : 0u);
+        char wp[16] = "";
+        if (m->wp_id || !strncmp(m->text, "wp:", 3))
+            snprintf(wp, sizeof wp, "wp:%08x ", (unsigned)m->wp_id);
+        n = snprintf(out + used, cap - used, "%08x %s %08x %u %d %u %d %s%s%s\n",
+                     (unsigned)m->id, conv, (unsigned)m->from,
+                     (unsigned)m->time_s, (int)m->state, m->tries,
+                     (int)m->hops, meta, wp, esc);
         if (n < 0 || (size_t)n >= cap - used) return 0;   /* never truncate */
         used += (size_t)n;
     }
@@ -428,6 +433,12 @@ int mesh_msgs_parse(const char *text, int *bad_lines)
                 meta_len > 0 && reaction <= 1) {
                 m->reply_id = reply;
                 m->reaction = reaction != 0;
+                body += meta_len;
+            }
+            unsigned wpid = 0;
+            meta_len = 0;
+            if (sscanf(body, "wp:%8x %n", &wpid, &meta_len) == 1 && meta_len > 0) {
+                m->wp_id = wpid;
                 body += meta_len;
             }
             unescape(body, m->text, sizeof m->text);

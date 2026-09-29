@@ -5,7 +5,7 @@
 #include <string.h>
 
 #define FAKE_MAX_PKT   256
-#define FAKE_MAX_SENT   32
+#define FAKE_MAX_SENT   128   /* was 32; the waypoint tests alone send more */
 
 static mesh_phy_rx_cb_t s_rx_cb;
 static void            *s_rx_user;

@@ -333,8 +333,9 @@ already answers. The only hand-written part is the `WHY_*` entry in
   pins on `WAYPOINT_APP`. Reviewed mocks:
   [map](mockups/meshtastic-waypoints-map.svg),
   [editor](mockups/meshtastic-waypoints-editor.svg),
-  [app](mockups/meshtastic-waypoints-app.svg) and
-  [landscape](mockups/meshtastic-waypoints-landscape.svg), updated to what was
+  [app](mockups/meshtastic-waypoints-app.svg),
+  [landscape](mockups/meshtastic-waypoints-landscape.svg) and
+  [private shares](mockups/meshtastic-waypoints-direct.svg), updated to what was
   built. Checked against `mesh.proto` v2.7.26, the firmware's `WaypointModule` /
   `ReliableRouter`, and the Android and iOS clients:
   - **Wire.** Port 8, a broadcast on one channel. `id`=1, `latitude_i`=2 and
@@ -367,11 +368,36 @@ already answers. The only hand-written part is the `WHY_*` entry in
     The state has three steps and a failure — *queued*, *sent* (left our
     antenna) and *repeated by a neighbour* (`MESH_RX_OURS`, the only evidence a
     broadcast reached anybody) — and unlike channel text, which is marked
-    delivered at TX-done, the last two are kept apart. It goes out on one
+    delivered at TX-done, the last two are kept apart. "Repeated" is tracked and
+    tested but has no wording of its own on screen: it reads as *Sent*. It goes out on one
     channel (primary by default, a picker when several are enabled), spends
     the airtime budget, and a lock is always forced to *our* node number.
     Refusals carry a reason (no radio, queue full, airtime spent, no channel,
     no position, locked to another node) and store nothing.
+  - **Shared in a direct chat.** Only with a person we already have a direct
+    conversation with (the Direct tab) and whose public key we hold: a share is
+    a message, never the way a conversation starts, and the service enforces
+    that as well as the screens (`NO_CHAT`, `NO_KEY`, `NO_SUCH`). From the
+    thread, a 📍 button beside the compose bar lists our active pins; from a
+    pin's detail, "Send to a direct chat…" lists those conversations. It goes
+    out **sealed to their key**, addressed, with `want_ack` and the direct
+    message's retries, and lands in the thread as a message linked to the pin
+    (`mesh_hist_t.wp_id`, persisted as a `wp:` token — and a message whose own
+    text begins `wp:` or `v2:` is written with an explicit empty token, so
+    nobody can forge a link by typing one). That message carries the delivery
+    glyph, the unread mark and the notification, so a pin that arrives this way
+    is stored already *seen* rather than announced twice. It keeps the pin's
+    `id`, so it is the same pin on their side; the lock is asserted only when
+    it is ours to assert. It cannot be retracted by broadcast: "Delete for
+    everyone" does not reach it, and the sheet says so. A directly-addressed
+    retraction (`expire = 1`) removes the pin and adds no message. Untested
+    against a stock node, which may or may not surface a PKI-addressed waypoint.
+  - **Text that follows the clock.** "Expires in 43 min", "2 h ago" and
+    distances are re-derived in place every few seconds in the Pins list, the
+    detail and the thread bubbles (`dyn_*` in `app_meshtastic.c`), without
+    rebuilding the view; a pin that lapses leaves the view it is in. They were
+    computed once when the view was built and went stale. A test moves the
+    expiry instead of waiting an hour, and fails if the tick is disabled.
   - **Privacy.** A waypoint is an *exact* position on a channel that may have
     the public key. The editor says so, and says it again when our own position
     broadcast is coarse (§6).
@@ -405,7 +431,8 @@ already answers. The only hand-written part is the `WHY_*` entry in
     antimeridian (UBSan), and `mesh_position_distance_m()` reported 20 000 km
     between two points either side of ±180°. The Maps layers sheet drew no layer
     *names*: `flex_grow` on a label in a content-sized column collapsed it to
-    zero height.
+    zero height. The fake PHY kept only the first 32 transmitted frames; it now
+    keeps 128, which the waypoint tests alone exceed.
 
   Tranches, all done: **W1** codec, store, receive · **W2** layer, card, tab,
   detail · **W3** create, edit, delete, lock · **W4** notifications, and
