@@ -187,6 +187,15 @@ svc_mesh_tx_t svc_mesh_waypoint_delete(uint32_t id, bool everyone);
  * waypoint. It cannot be retracted by broadcast. */
 svc_mesh_tx_t svc_mesh_waypoint_share(uint32_t id, uint32_t node);
 
+/* CREATE a waypoint and send it ONLY to somebody we already have a direct
+ * conversation with -- no channel is involved, nothing is broadcast. It is kept
+ * as our own pin (so it is on our map and in our Pins), but it has no transmit
+ * state: the message in that chat carries the delivery. `w->id` 0 makes a new
+ * one. The same refusals as a share (NO_CHAT, NO_KEY) plus those of a send
+ * (NO_POSITION, TOO_LONG for no name, NOT_ALLOWED for a pin locked to another
+ * node). Nothing is stored on a refusal. */
+svc_mesh_tx_t svc_mesh_waypoint_send_to(mesh_wp_t *w, uint32_t node);
+
 /* Looked at: one waypoint, or all with 0. Clears its notification too. */
 void svc_mesh_waypoint_seen(uint32_t id);
 

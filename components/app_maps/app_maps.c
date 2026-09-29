@@ -2320,7 +2320,16 @@ static void on_create(lv_obj_t *root)
     /* Both map and detail use the same 30-day pruning policy. Favorites remain
      * available with their last-contact age; the map never claims that a saved
      * coordinate is current or substitutes contact age for position age. */
-    mesh_nodedb_load((uint32_t)time(NULL));
+    /* NEVER RELOAD A POPULATED LIVE STORE. This used to load the card's copy on
+     * every open, which threw away whatever the radio had learned since the last
+     * save -- up to a minute of it, and a node's public key is among it, so
+     * opening the map switched off direct messages to anybody heard in that
+     * window until their NodeInfo came round again. The card is read only when
+     * memory is empty (the app was never opened, the radio never ran); a live
+     * store just gets the same 30-day prune. */
+    const uint32_t now_s = (uint32_t)time(NULL);
+    if (mesh_nodedb_count() == 0) mesh_nodedb_load(now_s);
+    else if (now_s != 0) mesh_nodedb_prune(now_s, MESH_NODE_STALE_S);
     svc_mesh_waypoints_load();
     s_hint_t0 = lv_tick_get();
 

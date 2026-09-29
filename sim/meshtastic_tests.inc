@@ -9,6 +9,7 @@
 #include "mesh_pkc.h"
 #include "mesh_waypoints.h"
 #include "app_maps.h"
+#include "app_meshtastic.h"
 #include "os_modal.h"
 #include <math.h>
 
@@ -656,6 +657,18 @@ static void test_shot(const char *name)
     os_ui_sim_screenshot(path);
 }
 
+/* Press a control in the open sheet. click_text() looks at the screen first, and
+ * a stacked view underneath can carry the same words (a chat's name is on the
+ * list AND in its own sheet). */
+static bool click_modal(const char *text)
+{
+    lv_obj_t *l = find_by_text(lv_layer_top(), text);
+    for (lv_obj_t *o = l; o; o = lv_obj_get_parent(o)) {
+        if (lv_obj_is_clickable(o)) { lv_obj_send_event(o, LV_EVENT_CLICKED, NULL); return true; }
+    }
+    return false;
+}
+
 static bool has_text(const char *text)
 {
     return find_by_text(lv_screen_active(), text) || find_by_text(lv_layer_top(), text);
@@ -1039,6 +1052,60 @@ static void mesh_test_waypoint_direct(void)
     step("a share with no ACK is retried under the same id", mesh_test_sent_id(pkt2) == 2 &&
          second && second->tries == 2 && second->wp_id == mine.id);
 
+    /* CREATE AND SEND PRIVATELY: no channel is involved. */
+    {
+        const int frames_before = mesh_phy_fake_sent_count();
+        mesh_wp_t priv;
+        memset(&priv, 0, sizeof priv);
+        priv.lat = 404200000; priv.lon = -37000000; priv.icon = 0x1F332u;
+        snprintf(priv.name, sizeof priv.name, "Solo para ti");
+        const int held_before = mesh_wps_count();
+        step("private send to a node with no chat is refused, and stores nothing",
+             svc_mesh_waypoint_send_to(&priv, keyed_only) == SVC_MESH_TX_NO_CHAT &&
+             mesh_wps_count() == held_before && priv.id == 0);
+        step("private send to a chat without a key is refused, and stores nothing",
+             svc_mesh_waypoint_send_to(&priv, no_key) == SVC_MESH_TX_NO_KEY && mesh_wps_count() == held_before);
+        mesh_wp_t nameless = priv; nameless.name[0] = '\0';
+        step("no name is refused", svc_mesh_waypoint_send_to(&nameless, buddy) == SVC_MESH_TX_TOO_LONG);
+        mesh_wp_t nowhere = priv; nowhere.lat = 0; nowhere.lon = 0;
+        step("no position is refused", svc_mesh_waypoint_send_to(&nowhere, buddy) == SVC_MESH_TX_NO_POSITION);
+
+        const int msgs_b = mesh_msgs_count();
+        step("private send to the buddy is accepted", svc_mesh_waypoint_send_to(&priv, buddy) == SVC_MESH_TX_OK);
+        const mesh_wp_t *own = mesh_wps_find(priv.id);
+        step("it is one of our own pins, with no channel transmit state",
+             priv.id > 255 && own && own->from == 0 && own->tx == MESH_WP_TX_NONE && own->pkt_id == 0 &&
+             !strcmp(own->name, "Solo para ti"));
+        const mesh_hist_t *pm = mesh_msgs_count() > msgs_b ? mesh_msgs_at(mesh_msgs_count() - 1) : NULL;
+        step("and a message in the chat carries it", pm && pm->conv.dm && pm->conv.node == buddy &&
+             pm->wp_id == priv.id && pm->from == 0 && !strcmp(pm->text, "\xF0\x9F\x93\x8D Solo para ti"));
+        const uint32_t ppkt = pm ? pm->id : 0;
+        for (int wait = 0; wait < 600 && mesh_test_sent_id(ppkt) < 1; wait++) settle(5);
+        step("it was transmitted", ppkt && mesh_test_sent_id(ppkt) == 1);
+        settle(300);
+
+        /* NEVER ON A CHANNEL: nothing sent since is readable with the channel key
+         * and carries this pin, and none is a broadcast waypoint. */
+        bool on_channel = false, sealed = false;
+        for (int i = frames_before; i < mesh_phy_fake_sent_count(); i++) {
+            size_t n; mesh_header_t h; uint8_t scratch[MESH_MAX_PAYLOAD_LEN]; mesh_msg_t msg; mesh_waypoint_t w;
+            const uint8_t *fr = mesh_phy_fake_sent(i, &n);
+            if (!mesh_header_unpack(fr, n, &h)) continue;
+            if (mesh_msg_parse(fr, n, cfg.channels, MESH_CHANNEL_SLOTS, scratch, sizeof scratch, &msg) &&
+                msg.data.portnum == MESH_PORT_WAYPOINT &&
+                mesh_waypoint_decode(msg.data.payload, msg.data.payload_len, &w) && w.id == priv.id)
+                on_channel = true;
+            if (h.id == ppkt && mesh_msg_parse_pkc(fr, n, shared_rx, scratch, sizeof scratch, &msg) &&
+                msg.data.portnum == MESH_PORT_WAYPOINT && h.to == buddy && h.want_ack &&
+                mesh_waypoint_decode(msg.data.payload, msg.data.payload_len, &w) &&
+                w.id == priv.id && !strcmp(w.name, "Solo para ti"))
+                sealed = true;
+        }
+        step("it went sealed to the buddy", sealed);
+        step("and no frame carrying it is readable on any channel", !on_channel);
+        mesh_wps_delete(priv.id, (uint32_t)time(NULL));
+    }
+
     /* RECEIVE: the buddy shares a pin with us. */
     const int notes_before = os_notify_count();
     const int msgs_now = mesh_msgs_count();
@@ -1133,22 +1200,55 @@ static void mesh_test_waypoint_direct_ui(void)
     settle(30);
     os_app_home();
 
-    /* From the detail. */
-    os_app_open("meshtastic");
-    settle(150);
-    step("the Pins tab", click_text("Pins"));
-    settle(100);
-    step("open the pin", click_text("Refugio Norte"));
-    settle(120);
-    step("the detail offers to send it to a private chat", has_text("Send to a direct chat…"));
-    test_shot("wp_detail_share");
-    step("open the chat list", click_text("Send to a direct chat…"));
+    /* CREATED FROM THE MAP, AND SENT PRIVATELY -- no channel in between. */
+    const int frames_before = mesh_phy_fake_sent_count();
+    os_app_home();
+    app_maps_focus(40.4168, -3.7038, NULL);
+    os_app_open("maps");
+    settle(200);
+    os_ui_sim_touch(100, 900, true);
+    settle(420);
+    os_ui_sim_touch(100, 900, false);
+    settle(200);
+    step("a long press on the map opens the editor", !strcmp(os_app_current(), "meshtastic") &&
+         has_text("New waypoint"));
+    step("the destination starts as the channel", has_text("Send on #LongFast"));
+    app_meshtastic_sim_editor_dest();
+    step("the destination list is open", has_text("Send to") || has_text("Amigo"));
     settle(80);
-    test_shot("wp_share_sheet");
-    step("only the existing direct chats are offered", has_text("Amigo") &&
-         has_text("Only direct chats you already have. Only they will see it, and “Delete for everyone” cannot retract it."));
-    os_modal_close();
+    test_shot("wp_dest_sheet");
+    step("it offers the channel and the existing direct chats", has_text("Channels") && has_text("Direct") &&
+         has_text("Amigo"));
+    step("choose the direct chat", click_modal("Amigo"));
+    settle(60);
+    step("the send button now says who", has_text("Send to Amigo"));
+    step("and the warning says it goes to nobody else",
+         has_text("Only Amigo will see it: sealed to their key, not sent to any channel. The position is EXACT."));
+    test_shot("wp_editor_private");
+    app_meshtastic_sim_editor_name("Punto privado");
     settle(30);
+    step("send it", click_text("Send to Amigo"));
+    settle(300);
+    mesh_wp_t *priv_pin = NULL;
+    for (int i = 0; i < mesh_wps_count(); i++)
+        if (!strcmp(mesh_wps_at(i)->name, "Punto privado")) priv_pin = mesh_wps_at(i);
+    step("it is one of our pins, at the place that was pressed", priv_pin && priv_pin->from == 0 &&
+         priv_pin->tx == MESH_WP_TX_NONE && priv_pin->lat != 0);
+    const mesh_hist_t *last_msg = mesh_msgs_at(mesh_msgs_count() - 1);
+    step("and a message in the buddy's chat carries it", priv_pin && last_msg && last_msg->conv.dm &&
+         last_msg->conv.node == buddy && last_msg->wp_id == priv_pin->id);
+    step("we land back on the map", !strcmp(os_app_current(), "maps"));
+    bool leaked = false;
+    for (int i = frames_before; i < mesh_phy_fake_sent_count(); i++) {
+        size_t n; uint8_t scratch[MESH_MAX_PAYLOAD_LEN]; mesh_msg_t msg; mesh_waypoint_t w;
+        mesh_config_t c; mesh_config_defaults(&c, 0x10203040u);
+        const uint8_t *fr = mesh_phy_fake_sent(i, &n);
+        if (mesh_msg_parse(fr, n, c.channels, MESH_CHANNEL_SLOTS, scratch, sizeof scratch, &msg) &&
+            msg.data.portnum == MESH_PORT_WAYPOINT &&
+            mesh_waypoint_decode(msg.data.payload, msg.data.payload_len, &w) && priv_pin && w.id == priv_pin->id)
+            leaked = true;
+    }
+    step("nothing went out on a channel", !leaked);
     os_app_home();
     os_radio_set(OS_RADIO_MESH, false);
 }

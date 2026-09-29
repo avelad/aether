@@ -70,6 +70,8 @@ static bool          s_nodes;    /* the nodes tab rather than conversations */
 /* -------------------------------------------------------- waypoints: shared -- */
 
 static void wp_open(uint32_t id);            /* pushes the detail view */
+#define SHARE_CHATS_MAX 12
+static int direct_chats(uint32_t *nodes, uint32_t *last_s, int cap);
 static void wp_show_map(uint32_t id);
 
 /* The pin's glyph: what the sender chose when this device can draw it, the
@@ -2349,6 +2351,7 @@ static lv_obj_t *big_button(lv_obj_t *parent, const char *text, uint32_t bg, uin
     if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(l, lv_color_hex(fg), LV_PART_MAIN);
     lv_obj_center(l);
     return b;
@@ -2415,10 +2418,23 @@ static void wp_delete_cb(lv_event_t *e)
 
 /* ---- the editor ---------------------------------------------------------- */
 
+/* Why a private send was refused, in words. */
+static const char *wp_direct_error(svc_mesh_tx_t r)
+{
+    switch (r) {
+    case SVC_MESH_TX_NO_SUCH: return M(M_WP_ERR_GONE);
+    case SVC_MESH_TX_NO_CHAT: return M(M_WP_ERR_NOCHAT);
+    case SVC_MESH_TX_NO_KEY:  return M(M_DM_WAITKEY);
+    default:                  return wp_tx_error(r);
+    }
+}
+
 static mesh_wp_t  s_e;                  /* the working copy */
 static bool       s_e_new;
 static int        s_e_exp;              /* 0..3 = 1h 8h 24h 7d, 4 = never, -1 = as it was */
 static bool       s_e_map_origin;
+static uint32_t   s_e_dm;               /* 0 = a channel, else the node it goes to privately */
+static lv_obj_t  *s_e_lock_row;
 static lv_obj_t  *s_e_root, *s_e_name, *s_e_desc, *s_e_name_cnt, *s_e_desc_cnt;
 static lv_obj_t  *s_e_icon_img, *s_e_icon_btn, *s_e_chan_lbl, *s_e_priv, *s_e_err;
 static lv_obj_t  *s_e_send_lbl, *s_e_lock_sw, *s_e_chip[5], *s_e_exp_note;
@@ -2474,23 +2490,35 @@ static void e_icon_sync(void)
  * that this pin is not. */
 static void e_sync(void)
 {
-    char ch[48], text[360];
-    chan_name(s_e.channel, ch, sizeof ch);
+    char ch[80], text[360], who[64];
+    if (s_e_dm) {
+        node_label(s_e_dm, who, sizeof who);
+        snprintf(ch, sizeof ch, "%s \xC2\xB7 %s", who, M(M_DIRECTS));
+    } else {
+        chan_name(s_e.channel, ch, sizeof ch);
+    }
     if (s_e_chan_lbl) lv_label_set_text(s_e_chan_lbl, ch);
     if (s_e_send_lbl) {
-        snprintf(text, sizeof text, M(M_WP_SEND), ch);
+        snprintf(text, sizeof text, s_e_dm ? M(M_WP_SEND_TO) : M(M_WP_SEND), s_e_dm ? who : ch);
         lv_label_set_text(s_e_send_lbl, text);
     }
+    /* A lock is about who may change a pin later, which only means something for
+     * one out on a channel. */
+    if (s_e_lock_row) lv_obj_set_hidden(s_e_lock_row, s_e_dm != 0);
     if (s_e_priv) {
-        snprintf(text, sizeof text, M(M_WP_PRIVACY), ch);
-        if (s_cfg.position_enabled && s_cfg.position_precision > MESH_POS_PRECISION_OFF &&
-            s_cfg.position_precision < MESH_POS_PRECISION_EXACT) {
-            char coarse[24], second[160];
-            svc_mesh_fmt_distance(coarse, sizeof coarse,
-                                  (uint32_t)(mesh_position_bucket_cm(s_cfg.position_precision) / 100u));
-            snprintf(second, sizeof second, M(M_WP_PRIVACY2), coarse);
-            strncat(text, "\n", sizeof text - strlen(text) - 1);
-            strncat(text, second, sizeof text - strlen(text) - 1);
+        if (s_e_dm) {
+            snprintf(text, sizeof text, M(M_WP_PRIVACY_DM), who);
+        } else {
+            snprintf(text, sizeof text, M(M_WP_PRIVACY), ch);
+            if (s_cfg.position_enabled && s_cfg.position_precision > MESH_POS_PRECISION_OFF &&
+                s_cfg.position_precision < MESH_POS_PRECISION_EXACT) {
+                char coarse[24], second[160];
+                svc_mesh_fmt_distance(coarse, sizeof coarse,
+                                      (uint32_t)(mesh_position_bucket_cm(s_cfg.position_precision) / 100u));
+                snprintf(second, sizeof second, M(M_WP_PRIVACY2), coarse);
+                strncat(text, "\n", sizeof text - strlen(text) - 1);
+                strncat(text, second, sizeof text - strlen(text) - 1);
+            }
         }
         lv_label_set_text(s_e_priv, text);
     }
@@ -2576,27 +2604,77 @@ static void e_icon_cb(lv_event_t *e)
 static void e_chan_pick_cb(lv_event_t *e)
 {
     s_e.channel = (uint8_t)(uintptr_t)lv_event_get_user_data(e);
+    s_e_dm = 0;
     os_modal_close();
     e_sync();
 }
 
+static void e_dm_pick_cb(lv_event_t *e)
+{
+    s_e_dm = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    os_modal_close();
+    e_sync();
+}
+
+/* WHERE IT GOES: a channel, or -- for a NEW pin -- one of the direct chats that
+ * already exist. A private pin never touches a channel. An existing pin stays on
+ * channels: its copy out there would otherwise be left saying something the
+ * local one no longer does. */
 static void e_chan_cb(lv_event_t *e)
 {
     (void)e;
     int enabled = 0;
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) if (s_cfg.channels[i].enabled) enabled++;
-    if (enabled <= 1) return;                 /* nothing to choose between */
+    uint32_t nodes[SHARE_CHATS_MAX], last[SHARE_CHATS_MAX];
+    const int chats = s_e_new ? direct_chats(nodes, last, SHARE_CHATS_MAX) : 0;
+    if (enabled + chats <= 1) return;         /* nothing to choose between */
+
     lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
     lv_obj_t *h = lv_label_create(card);
-    lv_label_set_text(h, M(M_WP_CHANNEL));
+    lv_label_set_text(h, M(M_WP_DEST));
     lv_obj_set_style_text_color(h, lv_color_hex(0x6b7480), LV_PART_MAIN);
     lv_obj_set_style_align(h, LV_ALIGN_CENTER, LV_PART_MAIN);
+
+    lv_obj_t *list = lv_obj_create(card);
+    lv_obj_remove_style_all(list);
+    lv_obj_set_width(list, LV_PCT(100));
+    lv_obj_set_height(list, LV_SIZE_CONTENT);
+    lv_obj_set_style_max_height(list, lv_display_get_vertical_resolution(NULL) * 60 / 100, LV_PART_MAIN);
+    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(list, 8, LV_PART_MAIN);
+    lv_obj_set_scroll_dir(list, LV_DIR_VER);
+
+    if (enabled > 0) modal_caption(list, M(M_CHANNELS));
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
         if (!s_cfg.channels[i].enabled) continue;
         char ch[48];
         chan_name((uint8_t)i, ch, sizeof ch);
-        big_button(card, ch, i == s_e.channel ? 0x1f6feb : 0x21262d, 0xe6edf3,
+        big_button(list, ch, (!s_e_dm && i == s_e.channel) ? 0x1f6feb : 0x21262d, 0xe6edf3,
                    e_chan_pick_cb, (void *)(uintptr_t)i);
+    }
+    if (chats > 0) modal_caption(list, M(M_DIRECTS));
+    for (int i = 0; i < chats; i++) {
+        char who[64], age[40], sub[100];
+        node_label(nodes[i], who, sizeof who);
+        const uint32_t now = now_s();
+        age[0] = '\0';
+        if (last[i] && now >= last[i]) svc_mesh_fmt_age(age, sizeof age, now - last[i]);
+        snprintf(sub, sizeof sub, M(M_WP_LAST_MSG), age);
+        lv_obj_t *b = lv_button_create(list);
+        lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);
+        lv_obj_set_style_bg_color(b, lv_color_hex(s_e_dm == nodes[i] ? 0x1f6feb : 0x21262d), LV_PART_MAIN);
+        lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+        lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        lv_obj_add_event_cb(b, e_dm_pick_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)nodes[i]);
+        lv_obj_t *a = lv_label_create(b);
+        lv_label_set_text(a, who);
+        lv_obj_set_style_text_font(a, &aether_font_26, LV_PART_MAIN);
+        lv_obj_t *c = lv_label_create(b);
+        lv_label_set_text(c, sub);
+        lv_obj_set_style_text_font(c, &aether_font_20, LV_PART_MAIN);
+        lv_obj_set_style_text_color(c, lv_color_hex(0xaab6c4), LV_PART_MAIN);
     }
 }
 
@@ -2617,9 +2695,9 @@ static void e_send_cb(lv_event_t *e)
     else if (s_e_exp == 4) w.expire_s = 0;
     w.locked_to = lv_obj_has_state(s_e_lock_sw, LV_STATE_CHECKED) ? (s_cfg.node_num ? s_cfg.node_num : 1u) : 0;
 
-    const svc_mesh_tx_t r = svc_mesh_waypoint_send(&w);
+    const svc_mesh_tx_t r = s_e_dm ? svc_mesh_waypoint_send_to(&w, s_e_dm) : svc_mesh_waypoint_send(&w);
     if (r != SVC_MESH_TX_OK) {
-        lv_label_set_text(s_e_err, wp_tx_error(r));
+        lv_label_set_text(s_e_err, wp_direct_error(r));
         lv_obj_set_hidden(s_e_err, false);
         return;
     }
@@ -2653,7 +2731,7 @@ static void e_gone(lv_event_t *e)
     os_input_set_kb_cb(NULL);
     s_e_root = s_e_name = s_e_desc = s_e_name_cnt = s_e_desc_cnt = NULL;
     s_e_icon_img = s_e_icon_btn = s_e_chan_lbl = s_e_priv = s_e_err = s_e_send_lbl = NULL;
-    s_e_lock_sw = s_e_exp_note = NULL;
+    s_e_lock_sw = s_e_exp_note = s_e_lock_row = NULL;
     for (int i = 0; i < 5; i++) s_e_chip[i] = NULL;
 }
 
@@ -2800,7 +2878,7 @@ static void wp_editor_create(lv_obj_t *root)
     lv_obj_set_style_text_font(s_e_exp_note, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_e_exp_note, lv_color_hex(0x8a949e), LV_PART_MAIN);
 
-    e_caption(colB, M(M_WP_CHANNEL), NULL);
+    e_caption(colB, M(M_WP_DEST), NULL);
     lv_obj_t *cb = lv_button_create(colB);
     lv_obj_set_size(cb, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_style_bg_color(cb, lv_color_hex(0x0d1117), LV_PART_MAIN);
@@ -2813,6 +2891,7 @@ static void wp_editor_create(lv_obj_t *root)
     lv_obj_align(s_e_chan_lbl, LV_ALIGN_LEFT_MID, 8, 0);
 
     lv_obj_t *lock = row_card(colB);
+    s_e_lock_row = lock;
     lv_obj_set_clickable(lock, false);
     lv_obj_set_flex_flow(lock, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(lock, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -2866,6 +2945,7 @@ static void wp_editor_create(lv_obj_t *root)
 static void e_defaults(void)
 {
     memset(&s_e, 0, sizeof s_e);
+    s_e_dm = 0;
     /* First enabled channel, which is the primary in every configuration we ship. */
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++)
         if (s_cfg.channels[i].enabled) { s_e.channel = (uint8_t)i; break; }
@@ -2892,6 +2972,7 @@ static void wp_edit_open_existing(uint32_t id)
     s_e = *w;
     s_e_new = false;
     s_e_exp = -1;                                  /* keep its expiry unless one is chosen */
+    s_e_dm = 0;
     s_e_map_origin = false;
     const os_view_t v = {.on_create = wp_editor_create};
     os_view_push(&v);
@@ -2903,7 +2984,6 @@ static void wp_edit_cb(lv_event_t *e) { (void)e; wp_edit_open_existing(s_wp); }
 
 /* The direct conversations we can actually send to: they already exist (a share
  * is never how one starts), and we hold the other node's key. Newest first. */
-#define SHARE_CHATS_MAX 12
 static int direct_chats(uint32_t *nodes, uint32_t *last_s, int cap)
 {
     int n = 0;
@@ -2994,68 +3074,6 @@ static void share_open_cb(lv_event_t *e)
     modal_caption(card, t);
 }
 
-/* From the detail: pick one of the direct chats and send this pin to it. */
-static void wp_share_pick_cb(lv_event_t *e)
-{
-    const uint32_t node = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
-    os_modal_close();
-    const svc_mesh_tx_t r = svc_mesh_waypoint_share(s_wp, node);
-    if (!s_wp_err) return;
-    char who[64], t[160];
-    if (r == SVC_MESH_TX_OK) {
-        snprintf(t, sizeof t, M(M_WP_SHARED), node_label(node, who, sizeof who));
-        lv_obj_set_style_text_color(s_wp_err, lv_color_hex(0x3fb950), LV_PART_MAIN);
-    } else {
-        snprintf(t, sizeof t, "%s", r == SVC_MESH_TX_NO_SUCH ? M(M_WP_ERR_GONE) :
-                                    r == SVC_MESH_TX_NO_CHAT ? M(M_WP_ERR_NOCHAT) :
-                                    r == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) : wp_tx_error(r));
-        lv_obj_set_style_text_color(s_wp_err, lv_color_hex(0xf85149), LV_PART_MAIN);
-    }
-    lv_label_set_text(s_wp_err, t);
-    lv_obj_set_hidden(s_wp_err, false);
-}
-
-static void wp_share_cb(lv_event_t *e)
-{
-    (void)e;
-    const mesh_wp_t *w = mesh_wps_find(s_wp);
-    if (w == NULL) return;
-    uint32_t nodes[SHARE_CHATS_MAX], last[SHARE_CHATS_MAX];
-    const int n = direct_chats(nodes, last, SHARE_CHATS_MAX);
-    lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
-    char t[200];
-    snprintf(t, sizeof t, M(M_WP_SHARE_TITLE), w->name);
-    lv_obj_t *h = lv_label_create(card);
-    lv_label_set_text(h, t);
-    lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_width(h, LV_PCT(100));
-    lv_obj_set_style_text_font(h, &aether_font_32, LV_PART_MAIN);
-    for (int i = 0; i < n; i++) {
-        char who[64], age[40], sub[100];
-        node_label(nodes[i], who, sizeof who);
-        const uint32_t now = now_s();
-        age[0] = '\0';
-        if (last[i] && now >= last[i]) svc_mesh_fmt_age(age, sizeof age, now - last[i]);
-        snprintf(sub, sizeof sub, M(M_WP_LAST_MSG), age);
-        lv_obj_t *b = lv_button_create(card);
-        lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);
-        lv_obj_set_style_bg_color(b, lv_color_hex(0x111827), LV_PART_MAIN);
-        lv_obj_set_style_radius(b, 12, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-        lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-        lv_obj_add_event_cb(b, wp_share_pick_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)nodes[i]);
-        lv_obj_t *a = lv_label_create(b);
-        lv_label_set_text(a, who);
-        lv_obj_set_style_text_font(a, &aether_font_26, LV_PART_MAIN);
-        lv_obj_t *c = lv_label_create(b);
-        lv_label_set_text(c, sub);
-        lv_obj_set_style_text_font(c, &aether_font_20, LV_PART_MAIN);
-        lv_obj_set_style_text_color(c, lv_color_hex(0x8a949e), LV_PART_MAIN);
-    }
-    modal_caption(card, M(M_WP_SHARE_NOTE));
-}
-
 /* ---- the detail ---------------------------------------------------------- */
 
 static void wp_detail_gone(lv_event_t *e)
@@ -3141,11 +3159,6 @@ static void wp_detail_create(lv_obj_t *root)
     else big_button(actions, M(M_SHOW_MAP), 0x1f3b63, 0xe6edf3, wp_map_cb, NULL);
     if (mesh_wp_can_modify(w, s_cfg.node_num))
         big_button(actions, M(M_WP_EDIT), 0x1f6feb, 0xffffff, wp_edit_cb, NULL);
-    {
-        uint32_t nodes[SHARE_CHATS_MAX], last[SHARE_CHATS_MAX];
-        if (direct_chats(nodes, last, SHARE_CHATS_MAX) > 0)
-            big_button(actions, M(M_WP_SHARE), 0x1f3b63, 0xe6edf3, wp_share_cb, NULL);
-    }
     big_button(actions, M(M_WP_DELETE), 0x30363d, 0xff7b72, wp_delete_cb, NULL);
     s_wp_err = lv_label_create(actions);
     lv_obj_set_width(s_wp_err, LV_PCT(100));
@@ -3756,6 +3769,14 @@ static void map_open_node(uint32_t num)
     const os_view_t v = {.on_create = node_detail_create, .on_back = node_back};
     os_view_push(&v);
 }
+
+#ifdef AETHER_SIM
+void app_meshtastic_sim_editor_name(const char *name)
+{
+    if (s_e_name) lv_textarea_set_text(s_e_name, name);
+}
+void app_meshtastic_sim_editor_dest(void) { if (s_e_root) e_chan_cb(NULL); }
+#endif
 
 void app_meshtastic_register(void)
 {

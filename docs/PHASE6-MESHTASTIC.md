@@ -374,22 +374,31 @@ already answers. The only hand-written part is the `WHY_*` entry in
     the airtime budget, and a lock is always forced to *our* node number.
     Refusals carry a reason (no radio, queue full, airtime spent, no channel,
     no position, locked to another node) and store nothing.
-  - **Shared in a direct chat.** Only with a person we already have a direct
-    conversation with (the Direct tab) and whose public key we hold: a share is
-    a message, never the way a conversation starts, and the service enforces
-    that as well as the screens (`NO_CHAT`, `NO_KEY`, `NO_SUCH`). From the
-    thread, a 📍 button beside the compose bar lists our active pins; from a
-    pin's detail, "Send to a direct chat…" lists those conversations. It goes
-    out **sealed to their key**, addressed, with `want_ack` and the direct
-    message's retries, and lands in the thread as a message linked to the pin
+  - **Sent privately, with no channel.** The destination is chosen when the pin
+    is *created* — long-press the map, and the editor's "Send to" is a channel
+    or one of the direct chats that already exist (the Direct tab) whose public
+    key we hold. Pick a chat and the pin goes **sealed to their key, addressed,
+    with `want_ack` and the direct message's retries, and nothing is
+    broadcast**; the simulator suite asserts that no frame carrying it is
+    readable with any channel key. It is still one of *our* pins (on our map,
+    in our Pins) but has no transmit state of its own, because the message in
+    that chat carries the delivery. Only for a **new** pin: one already out on a
+    channel stays on channels, or its copy there would be left saying something
+    the local one no longer does. The service refuses with `NO_CHAT`, `NO_KEY`,
+    `NO_SUCH`, and stores nothing on a refusal, so a private send can never open
+    a conversation. The lock does not apply and its switch is hidden. Detail
+    view has no "send to a direct chat" button — it was built first and removed:
+    the choice belongs to creation.
+    In a direct thread, the 📍 button beside the compose bar lists our active
+    pins and sends one to *that* chat (`svc_mesh_waypoint_share`).
+    Either way it lands in the thread as a message linked to the pin
     (`mesh_hist_t.wp_id`, persisted as a `wp:` token — and a message whose own
     text begins `wp:` or `v2:` is written with an explicit empty token, so
     nobody can forge a link by typing one). That message carries the delivery
     glyph, the unread mark and the notification, so a pin that arrives this way
     is stored already *seen* rather than announced twice. It keeps the pin's
-    `id`, so it is the same pin on their side; the lock is asserted only when
-    it is ours to assert. It cannot be retracted by broadcast: "Delete for
-    everyone" does not reach it, and the sheet says so. A directly-addressed
+    `id`, so it is the same pin on their side. It cannot be retracted by
+    broadcast: "Delete for everyone" does not reach it. A directly-addressed
     retraction (`expire = 1`) removes the pin and adds no message. Untested
     against a stock node, which may or may not surface a PKI-addressed waypoint.
   - **Text that follows the clock.** "Expires in 43 min", "2 h ago" and
@@ -423,7 +432,10 @@ already answers. The only hand-written part is the `WHY_*` entry in
   - **GNSS.** The app holds the receiver while it is open, *if* the user has
     GPS on, so distances and "Set at my position" have a fix. That is a
     battery cost paid only while Meshtastic is in front.
-  - **Bugs this work found and fixed.** `mesh_router_sent()` made every echo of
+  - **Bugs this work found and fixed.** Maps reloaded the node file from the card on every open, discarding what the
+    radio had learned since the last save — a node's public key included, so opening
+    the map switched off direct messages to anybody heard in that minute; it now
+    reads the card only when memory is empty, as the app does. `mesh_router_sent()` made every echo of
     our own packet a DUPLICATE, so `MESH_RX_OURS` — the "a neighbour repeated
     it" verdict — was unreachable for anything we had sent; every echo is now
     OURS and its content is never processed (else our own text would be filed

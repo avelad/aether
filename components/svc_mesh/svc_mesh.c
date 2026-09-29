@@ -1872,29 +1872,26 @@ static bool have_direct_chat(uint32_t node)
     return false;
 }
 
-svc_mesh_tx_t svc_mesh_waypoint_share(uint32_t id, uint32_t node)
+/* The checks every private send shares. Not under the lock. */
+static svc_mesh_tx_t direct_checks(uint32_t node)
 {
     if (!s_configured) return SVC_MESH_TX_NO_RADIO;
-    /* Only a person we already talk to: a share is a message, and it appears in
-     * that conversation. Enforced here as well as by the screens, so no caller
-     * can open a chat with somebody by handing them a pin. */
+    /* Only a person we already talk to: a private pin is a message, and it
+     * appears in that conversation. Enforced here as well as by the screens, so
+     * no caller can open a chat with somebody by handing them a pin. */
     if (node == 0 || node == MESH_NODE_BROADCAST || !have_direct_chat(node)) return SVC_MESH_TX_NO_CHAT;
     if (!svc_mesh_can_dm(node)) return SVC_MESH_TX_NO_KEY;
     const mesh_conv_t conv = {.dm = true, .node = node};
     if (!conv_channel(&conv)) return SVC_MESH_TX_NO_CHANNEL;
+    return SVC_MESH_TX_OK;
+}
 
-    const uint32_t now = (uint32_t)time(NULL);
-    lock();
-    const mesh_wp_t *held = mesh_wps_find(id);
-    if (!held || !mesh_wp_active(held, now)) { unlock(); return SVC_MESH_TX_NO_SUCH; }
-
-    /* Their copy is keyed on the same id, so it is the same pin. The lock only
-     * survives when it is ours to assert: a packet that names somebody else as
-     * owner is refused at the far end, so a pin locked to another node goes as an
-     * open copy (and is ignored by anybody who already holds the locked one). */
-    const uint32_t lock_to = held->locked_to == s_node_num ? s_node_num : 0;
-    mesh_wp_t pin = *held;
-
+/* Queue `pin` to `node`, sealed, and record the message that carries its delivery
+ * state. Called with the service lock held; leaves it held. */
+static svc_mesh_tx_t direct_queue_locked(const mesh_wp_t *pin, uint32_t node, uint32_t lock_to,
+                                         uint32_t now)
+{
+    const mesh_conv_t conv = {.dm = true, .node = node};
     if (!greeted(node)) {
         txq_item_t hello;
         memset(&hello, 0, sizeof hello);
@@ -1904,32 +1901,80 @@ svc_mesh_tx_t svc_mesh_waypoint_share(uint32_t id, uint32_t node)
         hello.id = esp_random();
         if (txq_push_locked(&hello) == SVC_MESH_TX_OK) greet_remember(node);
     }
-
     txq_item_t it;
     uint32_t pkt = esp_random();
     while (pkt == 0 || pending_find(pkt) >= 0) pkt = esp_random();
     int pending_slot = -1;
     for (int i = 0; i < DM_PENDING_SLOTS; i++)
         if (!s_dm_pending[i].active) { pending_slot = i; break; }
-    if (pending_slot < 0) { unlock(); return SVC_MESH_TX_BUSY; }
-    if (!wp_build_item(&pin, pin.expire_s ? pin.expire_s : MESH_WP_EXPIRE_NEVER, lock_to, pkt, &it)) {
-        unlock();
+    if (pending_slot < 0) return SVC_MESH_TX_BUSY;
+    if (!wp_build_item(pin, pin->expire_s ? pin->expire_s : MESH_WP_EXPIRE_NEVER, lock_to, pkt, &it))
         return SVC_MESH_TX_TOO_LONG;
-    }
     it.conv = conv;
     const svc_mesh_tx_t r = txq_push_locked(&it);
-    if (r != SVC_MESH_TX_OK) { unlock(); return r; }
+    if (r != SVC_MESH_TX_OK) return r;
 
     /* The message that carries the delivery state, exactly as text does. */
     char text[MESH_TEXT_MAX];
-    snprintf(text, sizeof text, "\xF0\x9F\x93\x8D %s", pin.name);
+    snprintf(text, sizeof text, "\xF0\x9F\x93\x8D %s", pin->name);
     mesh_hist_t *m = mesh_msgs_add_tx_ref(&conv, pkt, now, text, 0, false);
-    if (m) m->wp_id = pin.id;
+    if (m) m->wp_id = pin->id;
     s_dm_pending[pending_slot].item = it;
     s_dm_pending[pending_slot].deadline_us = 0;
     s_dm_pending[pending_slot].attempts = 0;
     s_dm_pending[pending_slot].queued = true;
     s_dm_pending[pending_slot].active = true;
+    return SVC_MESH_TX_OK;
+}
+
+svc_mesh_tx_t svc_mesh_waypoint_share(uint32_t id, uint32_t node)
+{
+    const svc_mesh_tx_t chk = direct_checks(node);
+    if (chk != SVC_MESH_TX_OK) return chk;
+
+    const uint32_t now = (uint32_t)time(NULL);
+    lock();
+    const mesh_wp_t *held = mesh_wps_find(id);
+    if (!held || !mesh_wp_active(held, now)) { unlock(); return SVC_MESH_TX_NO_SUCH; }
+    /* Their copy is keyed on the same id, so it is the same pin. The lock only
+     * survives when it is ours to assert: a packet that names somebody else as
+     * owner is refused at the far end, so a pin locked to another node goes as an
+     * open copy (and is ignored by anybody who already holds the locked one). */
+    const mesh_wp_t pin = *held;
+    const svc_mesh_tx_t r = direct_queue_locked(&pin, node, pin.locked_to == s_node_num ? s_node_num : 0, now);
+    unlock();
+    if (r == SVC_MESH_TX_OK) s_dirty = true;
+    return r;
+}
+
+svc_mesh_tx_t svc_mesh_waypoint_send_to(mesh_wp_t *w, uint32_t node)
+{
+    if (!w) return SVC_MESH_TX_TOO_LONG;
+    if ((w->lat == 0 && w->lon == 0) || w->lat < -900000000 || w->lat > 900000000 ||
+        w->lon < -1800000000 || w->lon > 1800000000) return SVC_MESH_TX_NO_POSITION;
+    if (w->name[0] == '\0' || strlen(w->name) >= MESH_WP_NAME_MAX ||
+        strlen(w->desc) >= MESH_WP_DESC_MAX) return SVC_MESH_TX_TOO_LONG;
+    const svc_mesh_tx_t chk = direct_checks(node);
+    if (chk != SVC_MESH_TX_OK) return chk;
+
+    const uint32_t now = (uint32_t)time(NULL);
+    lock();
+    const mesh_wp_t *held = w->id ? mesh_wps_find(w->id) : NULL;
+    if (held && !mesh_wp_can_modify(held, s_node_num)) { unlock(); return SVC_MESH_TX_NOT_ALLOWED; }
+    if (w->id == 0) {
+        do { w->id = esp_random(); }
+        while (w->id <= 255 || mesh_wps_find(w->id) || mesh_wps_tombstoned(w->id, now));
+    }
+    if (!mesh_wps_has_room(w->id, now)) { unlock(); return SVC_MESH_TX_BUSY; }
+    w->locked_to = w->locked_to ? s_node_num : 0;
+    w->from = 0;
+    /* OURS, AND NEVER ON A CHANNEL: there is no broadcast to track, so it has no
+     * transmit state of its own -- the message in the chat carries the delivery. */
+    w->tx = MESH_WP_TX_NONE;
+    w->pkt_id = 0;
+    const svc_mesh_tx_t r = direct_queue_locked(w, node, w->locked_to, now);
+    if (r != SVC_MESH_TX_OK) { unlock(); return r; }
+    mesh_wps_put_local(w, now);      /* room was checked above */
     unlock();
     s_dirty = true;
     return SVC_MESH_TX_OK;
