@@ -2,10 +2,12 @@
   "name": "aether-firmware",
   "version": "0.0.0",
   "private": true,
-  "description": "Build driver and WebSerial flasher for the Aether firmware. See docs/WEB-FLASHER.md.",
+  "description": "Build driver, WebSerial flasher and documentation site for the Aether firmware. See docs/BUILD-AND-FLASH.md.",
   "license": "GPL-3.0",
   "type": "module",
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18.17"
+  },
   "scripts": {
     "build": "node tools/buildsys/build-all.mjs",
     "build:fast": "node tools/buildsys/build-all.mjs --incremental",
@@ -15,9 +17,11 @@
     "build:c6": "node tools/buildsys/build-all.mjs --only coproc_c6",
     "build:c5": "node tools/buildsys/build-all.mjs --only coproc_c5",
     "dist": "node tools/buildsys/collect-dist.mjs",
-    "flasher": "node tools/flasher/serve.mjs"
+    "flasher": "node tools/flasher/serve.mjs",
+    "docs": "node tools/docs/serve.mjs"
   },
   "dependencies": {
-    "esptool-js": "^0.6.1"
+    "esptool-js": "^0.6.1",
+    "marked": "^16.4.2"
   }
 }
