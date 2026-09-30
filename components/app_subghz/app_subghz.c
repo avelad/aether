@@ -1628,13 +1628,19 @@ static void seg_clicked(lv_event_t *e)
     set_mode(m);
 }
 
+/* The tick's copy of the signal list. Sixteen records of ~620 bytes -- the
+ * decoded text and the serialised .sub travel with each -- were a 10,104-byte
+ * frame on the 16 KB LVGL task, five times a second (-Wframe-larger-than=4096,
+ * 2026-09-30). Only the LVGL task runs tick(), so one static copy is enough. */
+EXT_RAM_BSS_ATTR static board_subghz_signal_t s_fresh[16];
+
 static void tick(lv_timer_t *t)
 {
     (void)t;
     wake_sync();
 
     if (s_mode == MODE_LISTEN) {
-        board_subghz_signal_t fresh[16];
+        board_subghz_signal_t *fresh = s_fresh;
         const uint8_t n = board_subghz_signals(fresh, 16);
         /* Redraw only when the list actually changed: a rebuild every 200 ms
          * would fight the finger scrolling it. */

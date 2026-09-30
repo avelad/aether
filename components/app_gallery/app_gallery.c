@@ -336,8 +336,10 @@ static void scan_task_entry(void *arg)
      * "CPU 1: gal_scan", over and over, with the screen flashing. On a photo
      * of a screenful of text the search has hundreds of false candidates to
      * group, and asking for more answers makes it explore all of them. The
-     * viewer has only ever shown s_codes[0]. */
-    codes_result_t found[4];
+     * viewer has only ever shown s_codes[0]. And one result, not four: at
+     * ~1 KB each, four made a 4,176-byte frame on this 8 KB task before the
+     * decoder below it had used a byte (-Wframe-larger-than=4096, 2026-09-30). */
+    codes_result_t found[1];
     const int n = codes_scan_rgb565(job->px, GAL_SCAN_W, GAL_SCAN_H,
                                     GAL_SCAN_W * 2, found, 1);
     if (s_code_lock) xSemaphoreTake(s_code_lock, portMAX_DELAY);
