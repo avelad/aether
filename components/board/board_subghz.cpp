@@ -89,7 +89,7 @@ static uint8_t s_preset;
 
 /* PSRAM, like every buffer of this size in the OS: sixteen signals at 240-odd
  * bytes each is ~4 KB, and internal .bss is what the boot DMA pool competes
- * for (CLAUDE.md's landmine, met in person on this app's first flash). */
+ * for (AGENTS.md's landmine, met in person on this app's first flash). */
 EXT_RAM_BSS_ATTR static board_subghz_signal_t s_signals[SIGNALS_MAX];
 /* The timestamps behind s_signals[].age_ms, in the board's own clock. */
 static uint32_t s_signal_when[SIGNALS_MAX];

@@ -100,7 +100,7 @@ static volatile bool s_clear_req;
 static volatile uint16_t s_rate_x10;
 
 /* ~48 KB of ring and history. PSRAM, like every buffer of this size in the OS:
- * internal .bss is what the boot DMA pool competes for (CLAUDE.md's landmine,
+ * internal .bss is what the boot DMA pool competes for (AGENTS.md's landmine,
  * met in person by the sub-GHz app on its first flash). */
 static rfscan_acc_t *s_acc;
 

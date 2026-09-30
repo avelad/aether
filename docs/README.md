@@ -48,6 +48,7 @@ Documents about one app each live in [`apps/`](apps/README.md).
 ## Elsewhere in the repository
 
 - [Repository README](../README.md) — what Aether is and how to start.
+- [Agent instructions](../AGENTS.md) — working rules for AI coding agents (and a fast orientation for people).
 - [Co-processor firmware](../coproc/README.md) — building and the one-time USB flash.
 - [Hardware files](../hardware/README.md) — schematics and datasheets.
 - [Driver patches](../tools/patches/README.md) — local patches carried on the LILYGO driver.

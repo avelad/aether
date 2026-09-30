@@ -1,0 +1,250 @@
+# AGENTS.md — working notes for this repo
+
+Instructions for any AI coding agent working here (Claude Code, Codex, Cursor,
+Copilot, Gemini, …) and a fast orientation for people. `CLAUDE.md` only imports
+this file, so there is one source: edit this one.
+
+**Aether** is a multi-app OS/firmware (GPL-3.0) for the LILYGO **T-Display-P4** family,
+on **ESP-IDF 5.5.5**. An ESP32-**P4** runs the apps on an LVGL 9.6 shell (launcher,
+per-app notifications, Settings); an ESP32-**C6/C5** co-processor runs the radios
+(Meshtastic, Remote ID, Wi-Fi survey). One repo builds both.
+
+This file is the fast path. Depth lives in `docs/` — follow the pointers rather than
+re-deriving. **`docs/ROADMAP.md` is the single source of truth for status**; the other
+docs hold the *why*.
+
+## Golden rules (these override defaults)
+
+- **Commit straight to `main`. Never create a branch** in this repo.
+- **Repo docs, code comments and commit messages are in English**, even when the chat
+  is in Spanish.
+- **Attribute AI help in every commit** — see *AI agent attribution* below.
+- **Verify, don't assume.** "It compiles" is not evidence. Check what the user would
+  actually see (simulator screenshot, on-device behavior). Never write "the framework
+  can't do X" into a doc without measuring it.
+- **Mock up any new screen before building it**, and **validate every UI change in the
+  simulator** (screenshot, compare to the mockup). See `docs/UI-DESIGN.md`
+  (**1 dp = 2 px**, so 48 dp = 96 px) and `docs/APP-PATTERN.md` (read before writing any
+  app — fonts and i18n bite).
+- **Mockups never go into the repo** — show them in the chat or keep them in a scratch
+  dir; no `docs/mockups/`, no links to mock files from the docs.
+- **Probes must not block the LVGL task, and must be removed in the same session.** See
+  the serial trap below — even a read-only monitor can freeze the UI.
+- Don't touch another session's in-flight files. Stage only what you changed; check
+  `git status` before committing (submodule pointer changes under `libraries/*` are
+  usually not yours).
+
+## AI agent attribution
+
+We welcome contributions that were written or assisted by AI coding agents.
+However, any commit that involved AI assistance must say so clearly.
+
+Attribution is important when using agents for coding. Commits should be
+authored by the human contributor and co-signed by the AI agent(s). Always use a
+`Co-Authored-By` trailer in commit messages.
+
+The format generally is:
+`Co-Authored-By: <Tool Name> (<Current Model Name or Version>) <email address>`.
+Substitute the actual names and versions at runtime — e.g.
+`Co-Authored-By: Claude Code (Claude Opus 5.5) <noreply@anthropic.com>`.
+
+For GitHub to link these to the correct accounts, these specific email addresses
+should be used by these common models:
+
+- Gemini (including gemini-cli and other Gemini models and agent integrations):
+  `gemini-cli@users.noreply.github.com`
+- Claude (including Claude Code and other integrations of Claude):
+  `noreply@anthropic.com`
+- Copilot (including Microsoft Copilot, GitHub Copilot, or other variations):
+  `198982749+Copilot@users.noreply.github.com`
+- ChatGPT (including Codex and other integrations):
+  `chatgpt-codex-connector[bot]@users.noreply.github.com`
+- Cursor: `cursoragent@cursor.com`
+- Warp: `agent@warp.dev`
+
+## Build & flash
+
+`build.sh` is **broken** — do not use it. Use the Node build driver, which clean-builds
+(removes `build_*/` and the `sdkconfig`, regenerating from `sdkconfig.defaults*`), so
+config changes in `sdkconfig.defaults` take effect:
+
+```bash
+npm run build          # all four images -> dist/
+npm run build:v1       # t_display_p4  (base: keyboard + NFC expansion)
+npm run build:v2       # t_display_p4_v2
+npm run build:air      # t_display_p4_air (no expansion)
+npm run build:c6       # coproc, ESP32-C6
+npm run build:c5       # coproc, ESP32-C5
+```
+
+For a fast **incremental** P4 build or a one-off `flash`/`monitor`, drive `idf.py`
+directly. It needs the **eim** activation script (not `export.sh`, which fails on this
+non-default install), sourced in the **same** `bash -c` that runs `idf.py`. Use the
+**same version** `npm run build` uses — it picks the newest installed, 5.5.5 — or a build
+dir it configured refuses you ("configured with .../v5.5.5/venv/bin/python"):
+
+```bash
+bash -c 'source ~/.espressif/tools/activate_idf_v5.5.5.sh >/dev/null 2>&1; \
+  idf.py -B build_t_display_p4 -D SDKCONFIG=sdkconfig.t_display_p4 \
+  -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.t_display_p4" build'
+```
+
+- **Per-variant flags are mandatory** (`-B build_<target>`, `-D SDKCONFIG=…`,
+  `-D SDKCONFIG_DEFAULTS=…`). Never build with bare `idf.py build`.
+- **Flash the P4** yourself over its port (usually `/dev/cu.usbmodem*`):
+  `idf.py -B build_t_display_p4 -p <port> flash`.
+- **The C6 flashes itself.** The P4 carries the co-processor image and pushes it over
+  the link when the SHA differs (`os_update_boot()`, `components/os_update`). Never
+  ask the user to tap a button or hold BOOT.
+- **Updates from the card** are the Updates app (`docs/apps/UPDATES.md`): a P4 image is the
+  combined update (it carries its co-processor), a C6/C5 image is co-processor only and
+  pins it. Files are identified by their header (`components/fw_image`), never by name;
+  each P4 image carries `aether_fw_desc_t` (board + carried co-processor). Rollback is on,
+  so the running image must be confirmed — `os_update_boot()` does it once the shell is up.
+- The user-facing web flasher is `npm run flasher` (`docs/BUILD-AND-FLASH.md`).
+
+## Simulator & host tests
+
+The **simulator** builds the whole UI against SDL on the host — use it for every UI
+change (`sim/README.md`):
+
+```bash
+./sim/run.sh                       # build + run
+./sim/build/aether_sim --smoke     # portrait+landscape regression sweep
+./sim/build/aether_sim --shot <screen> /tmp/x.bmp   # screenshot a screen
+```
+
+Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run.sh`.
+`lv_conf.h` for host builds is generated from `sdkconfig`, not hand-written.
+
+## Architecture (brief — see `docs/ARCHITECTURE.md`)
+
+- **P4 = the app processor.** `main/` boots the board and the OS shell (`os_ui` +
+  `os_core`); apps are components (`app_*`) gated by capabilities. The **RFAL C stack**
+  and the app layer are single-owner state machines — one task drives NFC, one the UI.
+- **C6/C5 = the co-processor.** `coproc/firmware/` is ONE tree built for either chip. It
+  does BLE observing, Wi-Fi capture/Remote ID, OTA receive, boot-mode negotiation. Its
+  only console is the link back to the P4.
+- **One antenna, five radio modes** (`docs/COPROCESSOR.md` §14):
+  the ears take turns; only the Wi-Fi station is exclusive.
+
+## Repo layout
+
+- `components/app_*` — the apps. `components/os_*` — the shell/services the apps sit on
+  (`os_ui`, `os_core`, `os_input`, `os_i18n`, `os_store`, `os_notify`, …).
+  `components/svc_*` — background services (`svc_mesh`, `svc_scan`, `svc_gnss`, …).
+- `components/board` — board HAL (display, touch, NFC, power). `BOARD_IS_BASE` (V1
+  only) and the `BOARD_HAS_*` macros are **file-local to `board.cpp`**; other files
+  re-derive what they need from the Kconfig target (the accessory files use
+  `BOARD_HAS_EXPANSION` = any T-Display-P4, V1 or V2).
+- `components/flipper_nfc` + `libraries/flipper-nfc` — the ported Flipper NFC stack
+  (see NFC below). `components/flipper_subghz` + `libraries/flipper-subghz` — the
+  ported Flipper sub-GHz stack (see Sub-GHz below). `components/flipper_core` — the
+  Furi shim both of them stand on (threads, flags, FuriString, GPIO/SPI sentinels).
+- `coproc/` — co-processor firmware. `sim/` — host simulator. `tools/buildsys/` — the
+  Node build driver. `docs/` — design docs. `main/` — P4 app entry + the image descriptor (`aether_fw_desc.c`).
+
+## Landmines (each of these has cost real debugging time)
+
+- **ESP-IDF `xTaskCreate` takes stack in BYTES**, not words (unlike vanilla FreeRTOS).
+  Dividing by `sizeof(StackType_t)` starves the task and it overflows.
+- **FAT rejects `:` in filenames.** Only surfaces on hardware, never in the simulator's
+  host FS. Name files with bare hex, not colon-separated.
+- **Big static buffers must go in PSRAM.** Tag `.bss` arrays with `EXT_RAM_BSS_ATTR`
+  (`esp_attr.h`); a few tens of KB of internal `.bss` starves the boot DMA-pool
+  reservation and the board crash-loops on "Could not reserve internal/DMA pool".
+- **GCC 14 makes an implicit function declaration a hard error even under `-w`.** A
+  vendored/ported file that uses an undeclared symbol fails the build; give it the
+  declaration (shim header, or `-include`).
+- **Serial console: use a pty at 115200, never pyserial.** pyserial asserts DTR/RTS on
+  open, which is the board's auto-reset — captures come back empty because the board is
+  held in reset. AND the P4 console is **USB-serial-JTAG**: when a host attaches it
+  switches to blocking writes, so an `ESP_LOG` on the LVGL task **freezes the UI** once
+  the TX FIFO fills. **Do not capture serial while the UI is the thing being tested** —
+  read the on-screen result instead.
+- **Camera frames** go through the P4's 2D (PPA) engine at the display's *applied*
+  rotation angle.
+
+## NFC (ST25R3916 on the keyboard expansion)
+
+- T-Display-P4 **V1 and V2** (the accessory fits both since driver `f13a77d`; not the
+  AIR); `app_nfc` is `needs_keyboard` (hidden without the accessory). The
+  chip is driven from a **dedicated task calling the RFAL worker every 1 ms** (LILYGO's
+  own cadence); ticking it from the LVGL timer kills B/F/V anticollision.
+- **Read/write/emulate run on a vendored port of Flipper Zero's NFC stack** (same chip,
+  both GPL-3): `libraries/flipper-nfc/` is **verbatim** (sync = re-run
+  `tools/vendor-flipper-nfc.sh`, which also re-applies `tools/flipper-nfc-patches/`).
+  `components/flipper_nfc/` is the ESP-IDF seam (Furi shim, HAL rewrite, board runners).
+  RFAL still does discovery; `board_nfc` hands the chip between them. See
+  `docs/apps/NFC.md`. MIFARE Classic *emulation* is the one gap (needs
+  `digital_signal` custom-parity TX, not ported) — a Classic emulates UID-only.
+
+## Sub-GHz (CC1101 on the same keyboard expansion)
+
+- V1 and V2, like NFC; `app_subghz` is `needs_keyboard`. **Landscape is its
+  primary orientation** — the radio arrives with the keyboard, and the keyboard holds
+  landscape.
+- **Flipper Zero's sub-GHz stack, vendored verbatim** (`libraries/flipper-subghz/`,
+  sync = `tools/vendor-flipper-subghz.sh`; M\*LIB comes from its own repo at the commit
+  Flipper pins, because `lib/mlib` is a submodule and a sparse clone leaves it empty).
+  `components/flipper_subghz/` is the seam. See `docs/apps/SUBGHZ.md`, and
+  `docs/apps/SUBGHZ.md` for why this shape.
+- **Their one STM32 file is ours: RMT replaces TIM2.** `rmt_symbol_word_t` *is* a
+  (level, duration) pair, so the decoders need no conversion. Two P4 limits to respect:
+  a duration field is **15 bits** (32.767 ms at 1 µs, so the end-of-transmission silence
+  is *synthesised*, not measured), and RX is a transaction that must be re-armed from
+  the ISR (`flags.en_partial_rx`).
+- **GDO0 is a real SoC pin (GPIO 25 on V1, 30 on V2)**; the module's power and its three-way antenna
+  switch (315 / 434 / 868-915) are on the XL9555. `board_subghz.cpp` derives the antenna
+  path from the frequency — an app never asks for one without the other.
+- **Never `DeinitCc1101`** while our driver is up: LILYGO's object owns the SPI *device*
+  on the shared bus. Stop = idle + sleep. (Same trap as NFC.)
+- **The CC1101's bus has no hardware CS** (`cs: -1` in the boot log, vs `cs: 27` for
+  the ST25R3916): we drive its CS (GPIO 36 on V1, 31 on V2) per transfer and wait for CHIP_RDYn on MISO, the
+  way `Cc1101::Transfer` does. Its reset needs the datasheet's µs delays, not
+  `cc1101_reset()`'s 1 µs ones.
+- **`malloc` returns ZEROED memory on a Flipper** and the vendored code counts on it,
+  so `libraries/flipper-subghz` compiles with `-Dmalloc=flipper_subghz_alloc`. An
+  `assert()` in their driver aborts the firmware, so `flipper_subghz_chip.c` calls
+  nothing that can — their tables and arithmetic, our transfers.
+- Mostly **static-code** protocols are registered (`flipper_subghz_protocol_defs.c`);
+  **Nice FloR-S is the exception** — it decodes from the timing stream alone, so the
+  app names it and says a rolling code cannot be replayed rather than showing nothing.
+  The rest of the rolling families need the Keeloq keystore, which this build does
+  not carry.
+- **The OOK slicer has no squelch**: with no carrier GDO0 chatters, so the worker
+  applies upstream's prolong filter (< 60 µs absorbed into the previous run) and the
+  recorder gates on a learned RSSI floor. Without both, recordings are noise and no
+  decoder ever completes. RSSI is sampled by the worker and cached — one task owns
+  the chip.
+- **`.sub` is Flipper's format, for real** (phase 4). `lib/flipper_format` +
+  `lib/toolbox/stream` are vendored and built in **`flipper_core`**, over a Storage
+  shim on stdio (`flipper_storage.c`) — there, not in either port, because NFC carried
+  link-only stubs for the same symbols and two definitions do not link. A decoded
+  signal is serialised **when it decodes**, not when it is saved: the decoder is a
+  rolling state machine and by Save time it describes a later parcel. Any `.sub`
+  becomes a pulse list — RAW timings, or the frame the protocol's encoder rebuilds
+  from its key (`SubGhzTransmitter`), which is how a file from a Flipper transmits
+  here. Round-tripped by `test/host/test_subghz_sub.c`.
+- **The analyser** sweeps a 28-channel band plan (4 ms dwell) and ranks peaks against
+  a learned floor; receiving stops while it runs. The antenna switch is on the
+  **keyboard's I2C bus, shared with its expander** — bit-banged up to driver 2.3.0,
+  a hardware port since `f13a77d` — and a `SetCc1101RfSwitch` that fails silently
+  leaves the chip tuned behind the wrong filter, so `set_antenna()` retries.
+- **Build all three P4 variants** after touching `board*.cpp`: the no-accessory
+  branch is `#else`d out of the V1 and V2 builds, and the V1/V2 pins differ, so a
+  mistake is invisible until the other variant is built. Pins that C files carry
+  as bare numbers (GDO0, NFC IRQ) are `static_assert`ed against the driver's.
+
+## Docs index
+
+`docs/README.md` is the map (and `npm run docs` serves it as a site). Status:
+`ROADMAP.md` (**authoritative**). System: `ARCHITECTURE.md`, `HARDWARE.md`
+(board facts, driver history), `ENGINEERING-NOTES.md` (cross-cutting lessons).
+Building: `BUILD-AND-FLASH.md`, `sim/README.md`. Apps and UI:
+`APP-PATTERN.md`, `UI-DESIGN.md`. System: `COPROCESSOR.md`, `SCANNERS.md`,
+`WIFI.md`. **One document per app lives in `docs/apps/`**: `README.md` (every
+app and its on-screen limits), `REMOTEID.md`, `MESHTASTIC.md`, `NFC.md`,
+`SUBGHZ.md`, `ESPECTRO.md`, `UPDATES.md` — a new app-specific doc goes there.
+Code cites `COPROCESSOR §n` / `SCANNERS §n` by number — keep the numbering
+stable.

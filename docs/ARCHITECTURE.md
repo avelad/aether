@@ -418,7 +418,7 @@ target:
 
 - `npm run build` clean-builds every image into `dist/`; per-target scripts and
   the incremental `idf.py` invocation are in
-  [BUILD-AND-FLASH.md](BUILD-AND-FLASH.md) and `CLAUDE.md`. **Per-variant flags
+  [BUILD-AND-FLASH.md](BUILD-AND-FLASH.md) and `AGENTS.md`. **Per-variant flags
   are mandatory** (`-B build_<target>`, `SDKCONFIG`, `SDKCONFIG_DEFAULTS`): a V2
   build that loses its defaults silently produces a V1 binary.
 - **Board selection** comes from the driver's Kconfig choice, pinned per target
