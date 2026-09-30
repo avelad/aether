@@ -22,6 +22,14 @@ docs hold the *why*.
 - **Verify, don't assume.** "It compiles" is not evidence. Check what the user would
   actually see (simulator screenshot, on-device behavior). Never write "the framework
   can't do X" into a doc without measuring it.
+- **Read the source, not a summary.** A load-bearing claim about someone else's code
+  needs the whole function, verbatim; a summarizer's "no such code" means *not
+  established*, not *absent*. For how this hardware is driven, the reference is
+  LILYGO's own firmware, `Xinyuan-LilyGO/lilygobox-espidf`.
+- **Test expectations come from an independent reference**, never from the code's own
+  output. Prefer known-answer vectors to round trips — a round trip passes when both
+  ends share the mistake. Before quoting a counter as evidence, read what fills it and
+  confirm it covers the thing being claimed.
 - **Mock up any new screen before building it**, and **validate every UI change in the
   simulator** (screenshot, compare to the mockup). See `docs/UI-DESIGN.md`
   (**1 dp = 2 px**, so 48 dp = 96 px) and `docs/APP-PATTERN.md` (read before writing any
@@ -30,9 +38,11 @@ docs hold the *why*.
   dir; no `docs/mockups/`, no links to mock files from the docs.
 - **Probes must not block the LVGL task, and must be removed in the same session.** See
   the serial trap below — even a read-only monitor can freeze the UI.
-- Don't touch another session's in-flight files. Stage only what you changed; check
-  `git status` before committing (submodule pointer changes under `libraries/*` are
-  usually not yours).
+- Don't touch another session's in-flight files. **Commit with a pathspec**
+  (`git commit -m … -- <your paths>`), not `git add` + a plain commit: other sessions
+  leave files staged and a plain commit sweeps them in. Check `git diff --cached --stat`
+  before and `git show --stat HEAD` after (submodule pointer changes under
+  `libraries/*` are usually not yours).
 
 ## AI agent attribution
 
@@ -112,7 +122,12 @@ change (`sim/README.md`):
 ./sim/run.sh                       # build + run
 ./sim/build/aether_sim --smoke     # portrait+landscape regression sweep
 ./sim/build/aether_sim --shot <screen> /tmp/x.bmp   # screenshot a screen
+./sim/build/aether_sim --audit-fonts   # every app, six languages: must print "0 bad"
 ```
+
+`--landscape` shoots the other orientation, `--click <label>` presses a control by its
+text before the shot, and `--panel tft` switches from the default AMOLED panel to the
+other shipping screen — check both.
 
 Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run.sh`.
 `lv_conf.h` for host builds is generated from `sdkconfig`, not hand-written.
@@ -153,6 +168,22 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 - **Big static buffers must go in PSRAM.** Tag `.bss` arrays with `EXT_RAM_BSS_ATTR`
   (`esp_attr.h`); a few tens of KB of internal `.bss` starves the boot DMA-pool
   reservation and the board crash-loops on "Could not reserve internal/DMA pool".
+  **Never lower `CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL`** to get past it (it is LILYGO's
+  measured figure for SDIO DMA + crypto); move cold tables out with
+  `main/aether_extram.lf` instead.
+- **Old and new co-processors must both speak `rid_link`.** A P4 carrying a new C6/C5
+  image still has to talk to the old one long enough to push it; a link change that
+  only the new side understands is a dead link mid-update.
+- **LVGL containers are clickable by default and events do not bubble.** An inner
+  `lv_obj_create` row inside a clickable card swallows the tap on its text; clear
+  `LV_OBJ_FLAG_CLICKABLE` on inner containers, and test by clicking the label.
+- **Parallel sessions share `managed_components/`.** A build of another target
+  re-fetches it, so a sudden "No such file" for a managed header may be that session,
+  not a real break — rebuild once it finishes before believing it
+  (`docs/BUILD-AND-FLASH.md` §1.2a).
+- **"Discarded input sections" in the `.map` is not proof of dead code** — a function
+  inlined into its own file is discarded too while still used. Grep the whole tree,
+  `sim/*.inc` included, before deleting.
 - **GCC 14 makes an implicit function declaration a hard error even under `-w`.** A
   vendored/ported file that uses an undeclared symbol fails the build; give it the
   declaration (shim header, or `-include`).
