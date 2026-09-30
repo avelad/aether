@@ -1445,11 +1445,15 @@ static void tx_one(const txq_item_t *it)
         h.to = it->to;
         h.want_ack = false;         /* acknowledging an acknowledgement never ends */
     } else if (it->nodeinfo) {
-        /* A directed identity query is an EMPTY NODEINFO_APP with
-         * want_response, as sent by official clients. A reply or announcement
-         * carries our User, including the public key they need for a DM. */
+        /* EVERY NodeInfo carries our User, the identity query included. It
+         * used to go out EMPTY, on the belief that official clients do that;
+         * they do not -- Android's requestUserInfo() puts its own User in the
+         * payload -- and a stock node files whatever User a NodeInfo carries
+         * under the sender. Asking a stranger who they were told them we had
+         * no name and no key, and the phone on a stock T-Deck showed us blank
+         * the moment we asked. */
         d.portnum = MESH_PORT_NODEINFO;
-        if (!it->nodeinfo_request) {
+        {
             mesh_pb_writer_t w;
             mesh_pb_writer_init(&w, payload, sizeof payload);
             char id[16];

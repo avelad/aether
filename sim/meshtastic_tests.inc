@@ -25,6 +25,16 @@ static int mesh_test_sent_id(uint32_t id)
     return count;
 }
 
+/* A NodeInfo that says who we are: our names and the key a DM needs. Stock
+ * nodes file whatever User a NodeInfo carries -- a request included. */
+static bool mesh_test_is_our_user(const mesh_msg_t *msg)
+{
+    mesh_user_t u;
+    return msg->data.payload_len > 0 &&
+           mesh_user_decode(msg->data.payload, msg->data.payload_len, &u) &&
+           u.long_name[0] && u.short_name[0] && u.public_key_len == 32;
+}
+
 static void mesh_test_traceroute(void)
 {
     const uint32_t us = 0x10203040u, target = 0x55667788u;
@@ -83,11 +93,11 @@ static void mesh_test_traceroute(void)
                            scratch, sizeof scratch, &msg) &&
             msg.data.portnum == MESH_PORT_NODEINFO && h.to == stranger) {
             identity_request = h.want_ack && msg.data.want_response &&
-                               msg.data.payload_len == 0;
+                               mesh_test_is_our_user(&msg);
             break;
         }
     }
-    step("whois sends empty NodeInfo with want_response", identity_request);
+    step("whois carries our User, with want_response", identity_request);
 
     mesh_header_t who_hdr = {.from = stranger, .to = us, .id = 0xabbcc001,
                              .hop_start = 3, .hop_limit = 3};
@@ -180,7 +190,7 @@ static void mesh_test_traceroute(void)
                            scratch, sizeof scratch, &msg) &&
             msg.data.portnum == MESH_PORT_NODEINFO && h.to == unknown_sender)
             automatic_whois = msg.data.want_response &&
-                              msg.data.payload_len == 0;
+                              mesh_test_is_our_user(&msg);
     }
     step("unknown text sender triggers bounded whois", automatic_whois);
     const int sent_after_whois = mesh_phy_fake_sent_count();
@@ -563,7 +573,7 @@ static void mesh_test_traceroute(void)
             mesh_msg_parse(sent, n, cfg.channels, MESH_CHANNEL_SLOTS,
                            scratch, sizeof scratch, &msg) &&
             h.to == recent_node && msg.data.portnum == MESH_PORT_NODEINFO &&
-            msg.data.want_response && msg.data.payload_len == 0) {
+            msg.data.want_response && mesh_test_is_our_user(&msg)) {
             detail_requested = true;
         }
     }
