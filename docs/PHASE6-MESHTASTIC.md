@@ -419,9 +419,11 @@ already answers. The only hand-written part is the `WHY_*` entry in
   - **Privacy.** A waypoint is an *exact* position on a channel that may have
     the public key. The editor says so, and says it again when our own position
     broadcast is coarse (§6).
-  - **Icons.** Only glyphs in our emoji set are offered (both keyboard pages,
+  - **Icons.** Only glyphs in our emoji set are offered (keyboard pages 1 and 2,
     as a scrolling grid in a sheet) and drawn; a foreign codepoint falls back to
-    📍 and is kept as received.
+    📍 and is kept as received. Page 3 (§9.2) is not offered here, but a pin
+    that arrives with one of its single-codepoint glyphs — 🗼 is the obvious
+    one — now draws it instead of falling back.
   - **UI.** A Waypoints row in the Maps layers sheet; purple pins (tip on the
     coordinate) with a name plate from zoom 12; a dashed line and distance to
     the selected one; a third subject on the one map card (`s_focus_wp`,
@@ -584,7 +586,7 @@ other size, so `tools/gen-emoji.py` renders at 109 and resamples down.
   leaves **`USER_2` free** for the picker. No new widget.
 
 **Cost (first set):** 44 glyphs at two sizes was **143 KB** — 1.4 % of the 10 MB
-app partition, against a 1.4 MB binary. The set is now 90 glyphs on two picker
+app partition, against a 1.4 MB binary. The set is now 135 glyphs on three picker
 pages; see §9.2 for the current cost. Two sizes because LVGL images are fixed
 bitmaps: 18 px sits on a line of the 21 px UI font, 28 px is the picker, where an
 18 px glyph on an 84 px key looks like a mistake.
@@ -1217,6 +1219,52 @@ from 2.44 MB to 2.62 MB — 75 % of the app partition still free. That is the
 largest single thing in this OS that is not code, and it buys a picker nobody
 has to scroll.
 
+### Page three: what a mesh says about itself
+
+Counted on a real dump — 742 node names, 39 reactions and the message history of
+a T-Display on the Madrid mesh — **194 of the 237 nodes that put an emoji in
+their name used at least one we did not carry**, and 28 of the 39 reactions were
+keycaps. `GROUPS3` adds 45 more on `USER_4`, chosen by count: every glyph with
+four or more uses, then the rest in order of use (where two tied at one, the one
+somebody *typed* in a message went first). The top of the list, by nodes: 🗼 69
+(a node on a tower — by far the commonest), 🌞 36 (solar; nobody uses ☀ for it),
+📟 18 (handheld), ⛰️ 15, 🔌 15 (mains), 🌐 12, then the hop-count keypad. The
+picker is now three pages with one arrow on the ends and two in the middle.
+
+**Keycaps and flags are not one codepoint**, and that is why this was not just
+45 more images. `2️⃣` is `2 U+FE0F U+20E3` and 🇪🇸 is two regional indicators.
+Two facts about LVGL made it tractable, both read in its source:
+
+- `lv_font_get_glyph_dsc()` hands every font in the fallback chain the codepoint
+  *after* the one asked about, whenever the head font's `.kerning` is `NORMAL` —
+  which is the default, because `--no-kerning` only leaves out the tables. So
+  the image callback sees the pair and draws the keycap or flag **at the first
+  codepoint**; U+FE0F, U+20E3 and the flag's second indicator resolve to an
+  invisible 1 px image.
+- The digit is in the primary face, which wins before a fallback is consulted.
+  `emoji_attach()` wraps the UI faces' lookup to answer "not found" for a digit
+  followed by U+FE0F or U+20E3, which sends it down to the emoji face. It is
+  stateless, so the measuring and drawing passes agree.
+
+The text on the wire and on the card stays ordinary Unicode; there are no private
+codepoints. Backspace in the picker removes what you *see* as one character (a
+keycap is three codepoints, a flag two, a joined sequence up to four), because
+LVGL's own delete takes one codepoint at a time and would strip the invisible
+parts first. 🇪🇦 (Ceuta and Melilla) is drawn with the Spanish flag by Noto and
+so is a receive-only alias, not a slot; ♂ and ♀ are invisible so 🚶‍♂️ degrades to
+🚶 rather than leaving a box. The four symbols whose default presentation is text
+(⛰ 🛰 ⛱ 🗳) are typed with U+FE0F so a phone shows them as the emoji; pages 1
+and 2 send the bare codepoint and want the same pass.
+
+Verified in the simulator against the real dump: the keycaps draw as reaction
+chips and in the picker, adjacent flags draw as two, and each backspace removes
+exactly one glyph. **Cost:** 136 glyphs at two sizes is **441.5 KB** of pixels
+(+146 KB); the P4 image builds at 0x4dafc0 with 19 % of its app partition free.
+Regenerating needs Noto Color Emoji **pinned to the `v2.047` tag** — upstream
+deleted `fonts/` from `main`, so the old URL is a 404 — plus Pillow and fontTools
+(the bitmap is read from the CBDT table by glyph name, because a keycap is a
+GSUB ligature and Pillow has no raqm here to apply one).
+
 ## 10. Still to settle
 
 1. Whether `usp_cpp_bus_driver`'s SX126x configuration selects the SX1262
@@ -1224,9 +1272,9 @@ has to scroll.
 2. **LoRa on V2 and AIR.** Neither the LR2021 nor the LR1121 has a
    `board_lora_*` backend; `mesh_phy` itself needs no change, only `board.cpp`.
 3. The emoji set. **Answered** by §9.2 — real Spanish node names use
-   🚐 🦉 🌍 ✏️, and all four are now on the second picker page. Adding or
-   removing one is an edit to `GROUPS`/`GROUPS2` in `tools/gen-emoji.py` and a
-   regenerate, because those lists emit both the images and the keyboard palette.
+   🚐 🦉 🌍 ✏️, and all four are now on the second picker page; a larger dump
+   then filled a third. Adding or removing one is an edit to
+   `GROUPS`/`GROUPS2`/`GROUPS3` in `tools/gen-emoji.py` and a regenerate, because those lists emit both the images and the keyboard palette.
 4. **Captured-packet regression fixture.** The board has exchanged traffic
    with a stock T-Deck Plus, so interoperability is established on hardware.
    The host suite still lacks a saved, byte-exact over-the-air packet from that

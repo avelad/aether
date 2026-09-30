@@ -29,12 +29,30 @@ typedef struct {
 extern const aether_emoji_entry_t aether_emoji_table[];
 extern const uint16_t             aether_emoji_table_len;
 
-/* The picker's two pages, in the order it shows them, as UTF-8 strings.
- * Page 1 is what a mesh conversation needs; page 2 is what a person needs. */
+/* A glyph that is TWO or three codepoints on the wire: a keycap
+ * (digit U+FE0F U+20E3) or a flag (two regional indicators). Keyed by the first
+ * codepoint and the one after it, because that is all lv_imgfont hands the
+ * callback; a keycap is keyed by U+20E3 and matches a following U+FE0F too. */
+typedef struct {
+    uint32_t              first;
+    uint32_t              second;
+    const lv_image_dsc_t *text;
+    const lv_image_dsc_t *key;
+} aether_emoji_seq_t;
+
+extern const aether_emoji_seq_t aether_emoji_seq_table[];
+extern const uint16_t           aether_emoji_seq_table_len;
+
+/* The picker's three pages, in the order it shows them, as UTF-8 strings.
+ * Page 1 is what a mesh conversation needs; page 2 is what a person needs;
+ * page 3 is what a mesh actually says about itself -- hop-count keypad, tower,
+ * solar, the Spanish flag. */
 extern const char *const aether_emoji_palette[];
 extern const uint16_t    aether_emoji_palette_len;
 extern const char *const aether_emoji_palette2[];
 extern const uint16_t    aether_emoji_palette2_len;
+extern const char *const aether_emoji_palette3[];
+extern const uint16_t    aether_emoji_palette3_len;
 
 /* The key that opens the picker. Deliberately outside the palette so the
  * keyboard can tell "open the emoji page" from "type this emoji". */
@@ -53,6 +71,12 @@ extern const uint16_t    aether_emoji_palette2_len;
 /* nature:  🦉 🐕 🐈 🐦 🐝 🌊 🌵 🍄 🌻 */
 /* travel:  🚐 🚙 🚚 🚌 🚂 ✈ 🚁 ⛵ 🛴 */
 /* things:  🌍 ✏ 📷 🔧 🔑 💧 🍞 🧀 ⚡ */
+/* keypad:  1️⃣ 2️⃣ 3️⃣ 4️⃣ 5️⃣ 6️⃣ 7️⃣ 8️⃣ 9️⃣ 0️⃣ */
+/* nodes:   🗼 🌞 🔌 📟 🛰 🌐 ⛰ 🚧 🏢 🏡 🛖 */
+/* flags:   🇪🇸 */
+/* fun:     🥳 😁 👹 👽 🧌 🛸 */
+/* animals: 🦅 🐱 🦜 🦋 🦁 🐺 🐋 🐇 */
+/* odds:    🔆 🚜 ⛱ 🗽 🥔 🍍 🕸 🚀 🗳 */
 
 #ifdef __cplusplus
 }

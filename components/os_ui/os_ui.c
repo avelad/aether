@@ -358,10 +358,10 @@ esp_err_t os_ui_init(void)
      * into EVERY label in the OS — a note, a contact, a mesh message — because
      * lv_font_get_glyph_dsc() walks the fallback chain for any codepoint the
      * primary face lacks. See components/emoji. */
-    aether_font_16.fallback = emoji_font_text();
-    aether_font_20.fallback = emoji_font_text();
-    aether_font_26.fallback = emoji_font_text();
-    aether_font_32.fallback = emoji_font_text();
+    emoji_attach(&aether_font_16);
+    emoji_attach(&aether_font_20);
+    emoji_attach(&aether_font_26);
+    emoji_attach(&aether_font_32);
     /* Big readouts carry a deliberate subset of glyphs; falling back to the
      * UI face means an unexpected character is small rather than a box.
      *

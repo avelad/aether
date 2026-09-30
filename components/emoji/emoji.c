@@ -15,6 +15,25 @@
  * finds nothing, and LVGL draws its placeholder box. That is the honest answer
  * for "somebody sent us a glyph we do not have".
  *
+ * SEQUENCES (keycaps, flags)
+ *
+ * A keycap is three codepoints -- "2" U+FE0F U+20E3 -- and a flag is two
+ * regional indicators, so neither fits the one-codepoint contract above. The
+ * callback is handed the codepoint AFTER the one it is asked about (LVGL passes
+ * it on to the whole fallback chain; the generated faces leave .kerning at its
+ * default, NORMAL, and simply carry no kern table), and that is enough:
+ *
+ *   - the image is drawn AT THE FIRST codepoint, chosen by the pair;
+ *   - the rest of the sequence resolves to an invisible 1 px image (U+FE0F,
+ *     U+20E3, and the second indicator of a flag we carry).
+ *
+ * The one thing a callback cannot do is win against the primary face for a
+ * codepoint the primary HAS. Every digit is in aether_font_16, so "2" would be
+ * drawn as text and the keycap never asked for. emoji_attach() wraps the
+ * primary's lookup to answer "not found" for a digit that is followed by
+ * U+FE0F or U+20E3, which sends it down the chain to here. Stateless, so the
+ * measuring pass and the drawing pass agree.
+ *
  * METRICS
  *
  * lv_imgfont_create() leaves base_line at 0, which would sit emoji on the
@@ -46,6 +65,18 @@
 static lv_font_t *s_text;
 static lv_font_t *s_key;
 
+/* U+FE0F after a digit is the same keycap as U+20E3: "2" U+FE0F U+20E3 is what
+ * everybody sends, but the second one is what the sequence is keyed by. */
+static const lv_image_dsc_t *seq_lookup(uint32_t first, uint32_t second, bool big)
+{
+    if (second == 0xFE0F) second = 0x20E3;
+    for (uint16_t i = 0; i < aether_emoji_seq_table_len; i++) {
+        const aether_emoji_seq_t *e = &aether_emoji_seq_table[i];
+        if (e->first == first && e->second == second) return big ? e->key : e->text;
+    }
+    return NULL;
+}
+
 static const lv_image_dsc_t *lookup(uint32_t cp, bool big)
 {
     uint16_t lo = 0, hi = aether_emoji_table_len;
@@ -70,10 +101,11 @@ static const void *path_cb(const lv_font_t *font, uint32_t unicode,
                            uint32_t unicode_next, int32_t *offset_y, void *user)
 {
     (void)font;
-    (void)unicode_next;  /* every glyph we carry is a single codepoint */
 
     const bool big = (user != NULL);
-    const lv_image_dsc_t *img = lookup(unicode, big);
+    /* A sequence first: "2" is not an emoji, "2" U+20E3 is. */
+    const lv_image_dsc_t *img = seq_lookup(unicode, unicode_next, big);
+    if (img == NULL) img = lookup(unicode, big);
     if (img == NULL) return NULL;   /* let the fallback walk continue */
 
     *offset_y = big ? OFS_KEY : OFS_TEXT;
@@ -106,4 +138,27 @@ lv_font_t *emoji_font_key(void)
         if (s_key != NULL) s_key->fallback = &aether_font_16;
     }
     return s_key;
+}
+
+/* The UI faces' own lookup, with one exception: a digit that begins a keycap is
+ * not ours to draw. Returning false sends it down the fallback chain, where the
+ * emoji face answers with the keycap image. Everything else is exactly what the
+ * generated face did before. */
+static bool ui_glyph_dsc(const lv_font_t *font, lv_font_glyph_dsc_t *dsc,
+                         uint32_t letter, uint32_t letter_next)
+{
+    if (letter >= '0' && letter <= '9' &&
+        (letter_next == 0xFE0F || letter_next == 0x20E3))
+        return false;
+    return lv_font_get_glyph_dsc_fmt_txt(font, dsc, letter, letter_next);
+}
+
+void emoji_attach(lv_font_t *ui)
+{
+    if (ui == NULL) return;
+    ui->fallback = emoji_font_text();
+    /* Only the generated faces, which all use the fmt_txt lookup. A face that
+     * does not is left alone: its digits stay text, which is the old behaviour. */
+    if (ui->get_glyph_dsc == lv_font_get_glyph_dsc_fmt_txt)
+        ui->get_glyph_dsc = ui_glyph_dsc;
 }

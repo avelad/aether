@@ -9,7 +9,8 @@
  *   emoji_font_key()   28 px, the keyboard picker's own font. Falls back to
  *                      aether_font_16 so its "abc" and backspace keys draw.
  *
- * Both are created on first use and never freed — they live as long as the UI.
+ * A codepoint is looked up alone, or as the first of a keycap / flag sequence
+ * (see emoji.c). Both are created on first use and never freed — they live as long as the UI.
  * A codepoint outside the generated set resolves to nothing and LVGL draws its
  * placeholder box; the set itself is listed in aether_emoji.h.
  */
@@ -23,6 +24,12 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* Give a UI face colour emoji: sets .fallback to emoji_font_text() and lets a
+ * keycap ("2" U+FE0F U+20E3) reach it. Call this instead of assigning
+ * .fallback by hand -- the digit half is what makes 1️⃣ draw as a keycap and
+ * not as a 1 followed by a box. */
+void emoji_attach(lv_font_t *ui);
 
 lv_font_t *emoji_font_text(void);
 lv_font_t *emoji_font_key(void);

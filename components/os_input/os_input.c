@@ -242,15 +242,19 @@ static const char       *emoji_map[AETHER_EMOJI_MAX + 16];
 static lv_buttonmatrix_ctrl_t emoji_ctrl[AETHER_EMOJI_MAX + 8];
 static const char       *emoji_map2[AETHER_EMOJI_MAX + 16];
 static lv_buttonmatrix_ctrl_t emoji_ctrl2[AETHER_EMOJI_MAX + 8];
+static const char       *emoji_map3[AETHER_EMOJI_MAX + 16];
+static lv_buttonmatrix_ctrl_t emoji_ctrl3[AETHER_EMOJI_MAX + 8];
 
-/* Two pages rather than one long one. Ninety glyphs on a screen is a search,
- * not a choice, and a picker you have to read is slower than the keyboard it
- * was meant to save you from. Page 1 is what a mesh conversation needs — an
- * answer, a problem, a place; page 2 is everything else. The arrow steps
- * between them and is in the same place on both. */
+/* Three pages rather than one long one. A hundred and thirty glyphs on a screen
+ * is a search, not a choice, and a picker you have to read is slower than the
+ * keyboard it was meant to save you from. Page 1 is what a mesh conversation
+ * needs — an answer, a problem, a place; page 2 is what a person needs; page 3
+ * is what a mesh says about itself — the hop-count keypad, a tower, solar. The
+ * arrows step between them: one on the ends, two in the middle, always at the
+ * same place in the bottom row. */
 static void build_one_emoji_map(const char *const *palette, uint16_t count,
                                 const char **map, lv_buttonmatrix_ctrl_t *ctrl,
-                                const char *step)
+                                const char *prev, const char *next)
 {
     uint16_t n = count;
     if (n > AETHER_EMOJI_MAX) n = AETHER_EMOJI_MAX;
@@ -266,11 +270,13 @@ static void build_one_emoji_map(const char *const *palette, uint16_t count,
         if ((i + 1) % EMOJI_COLS == 0) map[m++] = "\n";
     }
     /* Same furniture as every other page, so leaving the picker is where the
-     * thumb already expects it to be. The step arrow takes its width from the
-     * space bar, which is the one key with room to give. */
+     * thumb already expects it to be. The step arrows take their width from the
+     * space bar, which is the one key with room to give: 4 units with one
+     * arrow, 3 with two, so the row is 9 wide either way. */
     map[m++] = "abc";                   ctrl[c++] = 2;
-    map[m++] = step;                    ctrl[c++] = 1;
-    map[m++] = " ";                     ctrl[c++] = 4;
+    if (prev) { map[m++] = prev;        ctrl[c++] = 1; }
+    if (next) { map[m++] = next;        ctrl[c++] = 1; }
+    map[m++] = " ";                     ctrl[c++] = (prev && next) ? 3 : 4;
     map[m++] = LV_SYMBOL_BACKSPACE;     ctrl[c++] = 2;
     map[m] = "";
 }
@@ -278,9 +284,11 @@ static void build_one_emoji_map(const char *const *palette, uint16_t count,
 static void build_emoji_map(void)
 {
     build_one_emoji_map(aether_emoji_palette, aether_emoji_palette_len,
-                        emoji_map, emoji_ctrl, LV_SYMBOL_RIGHT);
+                        emoji_map, emoji_ctrl, NULL, LV_SYMBOL_RIGHT);
     build_one_emoji_map(aether_emoji_palette2, aether_emoji_palette2_len,
-                        emoji_map2, emoji_ctrl2, LV_SYMBOL_LEFT);
+                        emoji_map2, emoji_ctrl2, LV_SYMBOL_LEFT, LV_SYMBOL_RIGHT);
+    build_one_emoji_map(aether_emoji_palette3, aether_emoji_palette3_len,
+                        emoji_map3, emoji_ctrl3, LV_SYMBOL_LEFT, NULL);
 }
 
 /* The picker draws its keys in the 28 px emoji face; everything else stays on
@@ -290,7 +298,8 @@ static void set_mode(lv_keyboard_mode_t mode)
 {
     lv_obj_set_style_text_font(s_keyboard,
                                (mode == LV_KEYBOARD_MODE_USER_2 ||
-                                mode == LV_KEYBOARD_MODE_USER_3) ? emoji_font_key()
+                                mode == LV_KEYBOARD_MODE_USER_3 ||
+                                mode == LV_KEYBOARD_MODE_USER_4) ? emoji_font_key()
                                                                : &aether_font_16,
                                0);
     lv_keyboard_set_mode(s_keyboard, mode);
@@ -301,6 +310,7 @@ static void apply_language_map(os_lang_t lang)
     if (!s_keyboard) return;
     lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_USER_2, emoji_map, emoji_ctrl);
     lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_USER_3, emoji_map2, emoji_ctrl2);
+    lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_USER_4, emoji_map3, emoji_ctrl3);
     /* Both symbol pages are language-independent, but they carry the shared
      * action key, whose glyph flips between "done" and newline — so they are
      * re-applied here with the letter maps rather than once at init. */
@@ -521,6 +531,75 @@ static void reveal_focused(lv_obj_t *ta)
     }
 }
 
+/* Backspace removes what a person SEES as one character, not one codepoint. A
+ * keycap is three ("2" U+FE0F U+20E3), a flag two, a person with a skin tone or
+ * a joined sign two to four, and LVGL's own delete takes one at a time -- so a
+ * finger on backspace would strip the invisible parts first and look as though
+ * nothing happened, and leave a bare digit behind. Ordinary text is one
+ * codepoint and behaves exactly as before. */
+static bool glyph_modifier(uint32_t c)
+{
+    return c == 0xFE0F || c == 0x20E3 || (c >= 0x1F3FB && c <= 0x1F3FF) ||
+           (c >= 0xE0020 && c <= 0xE007F);
+}
+
+static bool regional_indicator(uint32_t c)
+{
+    return c >= 0x1F1E6 && c <= 0x1F1FF;
+}
+
+static uint32_t utf8_next_cp(const char **pp)
+{
+    const unsigned char *p = (const unsigned char *)*pp;
+    uint32_t c = p[0];
+    int extra = 0;
+    if (c < 0x80)      extra = 0;
+    else if (c < 0xE0) { c &= 0x1F; extra = 1; }
+    else if (c < 0xF0) { c &= 0x0F; extra = 2; }
+    else               { c &= 0x07; extra = 3; }
+    p++;
+    for (; extra > 0 && (*p & 0xC0) == 0x80; extra--, p++) c = (c << 6) | (*p & 0x3F);
+    *pp = (const char *)p;
+    return c;
+}
+
+static void delete_glyph(lv_obj_t *ta)
+{
+    const char *txt = lv_textarea_get_text(ta);
+    const uint32_t pos = lv_textarea_get_cursor_pos(ta);   /* in characters */
+
+    /* The last few codepoints before the cursor, and how many regional
+     * indicators run up to it (flags pair up from the start of the run). */
+    uint32_t tail[8];
+    unsigned have = 0, ri_run = 0;
+    const char *p = txt;
+    for (uint32_t i = 0; i < pos && *p; i++) {
+        const uint32_t c = utf8_next_cp(&p);
+        if (have == 8) { memmove(tail, tail + 1, 7 * sizeof tail[0]); have = 7; }
+        tail[have++] = c;
+        ri_run = regional_indicator(c) ? ri_run + 1 : 0;
+    }
+
+    unsigned n = 1;
+    if (have) {
+        int k = (int)have - 1;
+        if (regional_indicator(tail[k])) {
+            n = (ri_run % 2 == 0) ? 2 : 1;
+        } else {
+            n = 0;
+            for (;;) {
+                while (k >= 0 && glyph_modifier(tail[k])) { n++; k--; }
+                if (k < 0) break;
+                n++; k--;                                   /* the base */
+                if (k >= 0 && tail[k] == 0x200D) { n++; k--; continue; }
+                break;                                      /* not joined */
+            }
+            if (n == 0) n = 1;
+        }
+    }
+    while (n--) lv_textarea_delete_char(ta);
+}
+
 static bool handle_key(const char *txt)
 {
     if (!txt || !txt[0]) return false;
@@ -530,9 +609,12 @@ static bool handle_key(const char *txt)
         /* From the letters, and from the second symbol page back to the first. */
         set_mode(LV_KEYBOARD_MODE_SPECIAL);
     } else if (strcmp(txt, LV_SYMBOL_RIGHT) == 0) {
-        set_mode(LV_KEYBOARD_MODE_USER_3);      /* the picker's second page */
+        /* Page 1 -> 2 -> 3; there is no arrow on page 3 to get here from. */
+        set_mode(lv_keyboard_get_mode(s_keyboard) == LV_KEYBOARD_MODE_USER_2
+                     ? LV_KEYBOARD_MODE_USER_3 : LV_KEYBOARD_MODE_USER_4);
     } else if (strcmp(txt, LV_SYMBOL_LEFT) == 0) {
-        set_mode(LV_KEYBOARD_MODE_USER_2);
+        set_mode(lv_keyboard_get_mode(s_keyboard) == LV_KEYBOARD_MODE_USER_4
+                     ? LV_KEYBOARD_MODE_USER_3 : LV_KEYBOARD_MODE_USER_2);
     } else if (strcmp(txt, AETHER_EMOJI_KEY) == 0) {
         /* The key's own glyph is deliberately outside the palette, so this can
          * never collide with typing an emoji from the picker. */
@@ -553,7 +635,7 @@ static bool handle_key(const char *txt)
     } else if (!ta) {
         return false;
     } else if (strcmp(txt, LV_SYMBOL_BACKSPACE) == 0) {
-        lv_textarea_delete_char(ta);
+        delete_glyph(ta);
     } else {
         lv_textarea_add_text(ta, txt);
         return true;                  /* a literal character went in */

@@ -484,10 +484,10 @@ esp_err_t os_ui_init(void)
      * emoji fallback, each readout falls back to a proportionate UI face, and
      * unstyled labels inherit the 26 px body font. Otherwise screenshots and
      * layout audits measure a different UI from the one on the device. */
-    aether_font_16.fallback = emoji_font_text();
-    aether_font_20.fallback = emoji_font_text();
-    aether_font_26.fallback = emoji_font_text();
-    aether_font_32.fallback = emoji_font_text();
+    emoji_attach(&aether_font_16);
+    emoji_attach(&aether_font_20);
+    emoji_attach(&aether_font_26);
+    emoji_attach(&aether_font_32);
     aether_display_20.fallback = &aether_font_16;
     aether_display_28.fallback = &aether_font_20;
     aether_display_48.fallback = &aether_font_32;

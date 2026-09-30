@@ -801,11 +801,14 @@ the SX1262 on V1 only**; the V2's LR2021 and the AIR's LR1121 report no radio.
 
 **M0 is done and shipped**: colour emoji, everywhere in the OS. Not a
 Meshtastic feature as such, but Spanish mesh traffic is full of them and the OS
-used to draw every one as a box. `lv_imgfont` binds 90 Noto Color Emoji images
-(SIL OFL 1.1, ~295 KB at two sizes) to codepoints and hangs them off
+used to draw every one as a box. `lv_imgfont` binds 135 Noto Color Emoji images
+(SIL OFL 1.1, ~440 KB at two sizes) to codepoints and hangs them off
 `aether_font_16.fallback`, so **every label in the OS gained emoji from one
 line** — notes, contacts, calendar events, and mesh messages when they arrive.
-The keyboard's `USER_2` and `USER_3` pages are the two-page picker. The first
+The keyboard's `USER_2`, `USER_3` and `USER_4` pages are the three-page picker;
+the third was chosen from a real node list and carries the hop-count keypad
+(1️⃣–9️⃣ 0️⃣, which are three codepoints, drawn by a lookup that sees the next
+one) and the Spanish flag ([PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) §9.2). The first
 analysis said monochrome; building it proved that wrong, and the reversal with
 its evidence is in [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) §5.2.
 
