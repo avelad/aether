@@ -272,13 +272,15 @@ The 300–928 MHz radio on the keyboard accessory, so **the app is not on Home
 without the keyboard** — the chip is on a board that is not plugged in, which is
 not the same as a setting somebody turned off.
 
-Three segments. **Escuchar** listens on one frequency and lists what the
+Four segments. **Escuchar** listens on one frequency and lists what the
 decoders recognise — 23 fixed-code families, Flipper Zero's own, each row
 showing the key that protocol found and how many times the parcel repeated.
 **Grabar** records the raw timings, which is what the interesting signals need:
 most of what a remote sends has no decoder, and a recording replays verbatim
-without anyone having understood it. **Guardados** is the microSD, one file per
-signal, swipe-to-delete.
+without anyone having understood it. **Guardados** is the microSD — Flipper's
+own `.sub` files, so they interchange with a Flipper — one file per signal,
+swipe-to-delete. **Analizar** sweeps the band and says where a signal is, and
+hands the channel it found to Escuchar.
 
 The frequency chip also names the **antenna path** in circuit (315 / 434 /
 868 MHz), because the module filters one band at a time and a frequency on the
@@ -290,10 +292,12 @@ the modulation about to go out. Transmitting is regulated and it is the one
 thing in this app a person is answerable for. There is no jammer, no continuous
 carrier and no rolling-code brute force here, and there will not be.
 
-⚠️ **Rolling-code remotes (Keeloq, Nice Flor-S, Somfy, Security+) are not
-decoded.** They need a manufacturer keystore this build does not carry. They can
-still be recorded — and a recording of a rolling code opens nothing twice, which
-is the point of a rolling code.
+⚠️ **Rolling-code remotes are not decoded** (Keeloq, Somfy, Security+ and the
+rest): they need a manufacturer keystore this build does not carry. Nice FloR-S
+is the exception that is *named* — the app says it is a rolling code and cannot
+be replayed, rather than showing nothing. Any of them can still be recorded,
+and a recording of a rolling code opens nothing twice, which is the point of a
+rolling code.
 
 ⚠️ Saved signals are **Aether's own `.asub` format**, not a Flipper `.sub`. The
 timings inside are the same convention, so the conversion is small, but the

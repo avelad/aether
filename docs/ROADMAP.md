@@ -79,7 +79,7 @@ builds.
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Power budget, soak run, airplane-mode rail |
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LR1121, AXP517, ES8389 unwired |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; LR2021, AXP517, ES8389 unwired |
-| [K · Keyboard-accessory radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation vs. a reader; Sub-GHz decode and replay from the air |
+| [K · Keyboard-accessory radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation vs. a reader; T2T / NFC-V / ST25TB writes |
 | [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ | One corpus image (v12 under strong keystone) |
 | [U · Firmware updates](#u--firmware-updates) | 🟢 | Card update and rollback on the board |
 
@@ -303,7 +303,7 @@ arrived and runs continuously; what remains is the measured, long-duration part.
 - [ ] **Airplane mode** cuts the co-processor rail and recovers the link.
 - [ ] Meshtastic v2 field checks (Phase 6).
 - [ ] Level sign checks, Compass variants (Phase 2).
-- [ ] NFC emulation against a reader; Sub-GHz static-code decode and replay (K).
+- [ ] NFC emulation against a reader, and the RFAL writes against real tags (K).
 - [ ] GATT walk; Bluetooth beside a joined station; Network tools on both interfaces (Phase 5).
 - [ ] Card update of system and co-processor, and a forced rollback (U).
 - [ ] Re-run the `-Wframe-larger-than=4096` build after work that adds buffers.
@@ -375,8 +375,8 @@ Detail: [NFC.md](apps/NFC.md), [SUBGHZ.md](apps/SUBGHZ.md), [ESPECTRO.md](apps/E
 | Radio bring-up, RMT capture, listening | ✅ | Chip version 0x14; edges reach the decoders |
 | `.sub` files (Flipper format) | ✅ | Read and written; round-trip host test |
 | Frequency analyser | 🟢 | 28-channel plan with learned floor |
-| Decoding a static-code remote from the air | 🔴 | Only a rolling-code target has been available |
-| Replay opening a real receiver | 🔴 | Same reason |
+| Decoding a static-code remote from the air | ✅ | A fixed-code remote decoded and named on the board |
+| Replay opening a real receiver | ✅ | The replayed signal opened a real door |
 | Rolling-code families (Keeloq keystore), `bin_raw` | — | Keystore cannot be shipped |
 
 ### 2.4 GHz scanner (nRF24L01) — `espectro`
