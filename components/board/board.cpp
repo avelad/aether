@@ -3399,6 +3399,20 @@ extern "C" void board_restart(void)
          * reset brings every driver back up from scratch. */
         ESP_LOGE(TAG, "restart: power-cycle preparation failed -- plain reset");
     }
+#else
+    /* V1 CANNOT CUT ITS 3V3 (the driver keeps kPowerEn3v3 on, a hardware
+     * limit), but a warm reset with every peripheral still running is not safe
+     * either. MEASURED on V1: about one esp_restart() in twelve never got past
+     * the panel's bring-up -- the DSI host's read of the panel ID waits for ever
+     * in panel_io_dbi_rx_param(), the task watchdog fires on every period and
+     * the screen stays dark until the reset button. The panel and its reset
+     * line live on the XL9535, which a P4 reset does not touch, so they came
+     * back in whatever state the running system left them. Shutting the
+     * drivers down first -- screen deinitialised, its reset held low -- gives
+     * the next boot the same panel a power-on does. A failure on the way down
+     * still restarts. */
+    if (!board_prepare_power_off())
+        ESP_LOGE(TAG, "restart: driver shutdown incomplete -- restarting anyway");
 #endif
     esp_restart();
 }

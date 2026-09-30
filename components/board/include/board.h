@@ -1035,7 +1035,10 @@ bool board_prepare_power_off(void);
 
 /* Reboot. Does not return.
  *
- * On V1 this is esp_restart(). On V2 and the AIR it is a POWER CYCLE: the
+ * On V1 the drivers are shut down (board_prepare_power_off()) and then
+ * esp_restart(): V1 cannot cut its 3V3, and a bare warm reset left the panel
+ * hanging the next boot about one time in twelve. On V2 and the AIR it is a
+ * POWER CYCLE: the
  * peripherals are shut down, the GPIOs isolated, the 3V3 rail cut, and the P4
  * sleeps 5 s on a timer so the chips really discharge before it boots again --
  * LILYGO's answer (lilygobox-espidf cdc2c29) to parts that come back locked
