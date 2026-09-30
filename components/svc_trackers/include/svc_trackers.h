@@ -6,7 +6,7 @@
  * advertisement tells those apart, and neither does "I have seen it for a long
  * time": sit in a café for an hour and every tag in the room qualifies.
  *
- * PHASE5-ANALYSIS §9.4 names the signal that does work — *the same tag has been
+ * SCANNERS §9.4 names the signal that does work — *the same tag has been
  * in range while I moved kilometres* — so this correlates sightings against the
  * device's OWN movement, from GNSS. That is the whole idea; the rest is
  * bookkeeping.

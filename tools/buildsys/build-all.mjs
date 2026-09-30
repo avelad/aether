@@ -8,7 +8,7 @@
 //   npm run build -- --no-dist        compile only, do not collect
 //   npm run build:fast                reuse configured build directories
 //
-// See docs/WEB-FLASHER.md.
+// See docs/BUILD-AND-FLASH.md.
 
 import { copyFileSync, existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";

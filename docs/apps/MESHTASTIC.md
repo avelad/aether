@@ -1,8 +1,10 @@
-# Phase 6 — Meshtastic over LoRa
+# Meshtastic over LoRa
 
-The reasoning behind Phase 6. Status lives in [ROADMAP.md](ROADMAP.md) and
-nowhere else; this file carries the *why*, the decisions already taken, and the
-things that will be forgotten if they are not written down.
+> **Reasoning, not status.** What is built and what has been checked on the air
+> lives in [ROADMAP.md](../ROADMAP.md) (Phase 6) and nowhere else. This file carries
+> the *why*, the decisions already taken, and the things that would be forgotten
+> if they were not written down. The tranche table in §9 records scope and
+> gates, not progress.
 
 **Scope, decided:** LoRa only. **No MQTT** — no internet bridge, no
 uplink/downlink toggles, and none of the configuration tree that hangs off
@@ -21,7 +23,7 @@ is `InitSx1262()` over a `RadioLibHal`.
 > **Superseded, and in the best possible direction.** That paragraph was written
 > when the driver was pinned to v2.1.0. Since the pin moved to `main` commit
 > `2a039bd` and `usp_cpp_bus_driver` was vendored (see
-> [ROADMAP](ROADMAP.md#phase-0--platform-build-and-bring-up)), **RadioLib and Arduino are gone from this
+> [ROADMAP](../ROADMAP.md#phase-0--platform-build-and-bring-up)), **RadioLib and Arduino are gone from this
 > project entirely** — verified, not assumed: zero references to either in the
 > pinned driver's sources, and `managed_components/` no longer contains
 > `llgok__arduino_cpp_bus_driver`, `llgok__radiolib_cpp_bus_driver` or
@@ -322,13 +324,13 @@ pattern: the launcher tile dims to 40 %, the app refuses to open, and a tap
 shows a five-second explanation. An earlier M4 mockup invented an in-app "insert
 a card" screen, which would have been a second answer to a question the OS
 already answers. The only hand-written part is the `WHY_*` entry in
-`app_launcher.c` — see [APP-PATTERN.md](APP-PATTERN.md).
+`app_launcher.c` — see [APP-PATTERN.md](../APP-PATTERN.md).
 
-### v2 status
+### v2 features
 
-- **PKC direct messages — built and checked on hardware.** X25519 + AES-CCM;
+- **PKC direct messages.** X25519 + AES-CCM;
   sending waits for the recipient's public key.
-- **Waypoints — built and simulator-verified; not yet on the air.** Shared map
+- **Waypoints.** Shared map
   pins on `WAYPOINT_APP`. Checked against `mesh.proto` v2.7.26, the firmware's `WaypointModule` /
   `ReliableRouter`, and the Android and iOS clients:
   - **Wire.** Port 8, a broadcast on one channel. `id`=1, `latitude_i`=2 and
@@ -449,7 +451,7 @@ already answers. The only hand-written part is the `WHY_*` entry in
     zero height. The fake PHY kept only the first 32 transmitted frames; it now
     keeps 128, which the waypoint tests alone exceed.
 
-  Tranches, all done: **W1** codec, store, receive · **W2** layer, card, tab,
+  Tranches: **W1** codec, store, receive · **W2** layer, card, tab,
   detail · **W3** create, edit, delete, lock · **W4** notifications, and
   distance/bearing (which also closes that gap for nodes). Verified by
   `test_mesh_waypoints.c` (host, with mutations of the lock, tombstone and clock
@@ -457,26 +459,24 @@ already answers. The only hand-written part is the `WHY_*` entry in
   the simulator by `--test-meshtastic` (receive, lock, send, SENT → REPEATED,
   edit, timed expiry, refusals, retraction, delete for me and for everyone,
   reload, the Pins tab, detail, map pin and card, and a long press), plus
-  `--test-maps`, `--audit-fonts`, `--audit-touch` and `--smoke`. **Not verified
-  on the air:** there is no board, so transmit is proven to the frame, and
-  interoperability with a stock node or with Android/iOS clients is still to be
-  checked — in particular that they draw a `Waypoint` we sent, honour our
-  `INT32_MAX`, and accept our `expire = 1` retraction.
-- **Replies and emoji reactions — built, field check pending.** Text replies
+  `--test-maps`, `--audit-fonts`, `--audit-touch` and `--smoke`. What the air
+  has to confirm against stock nodes and the Android/iOS clients: that they draw
+  a `Waypoint` we sent, honour our `INT32_MAX`, and accept our `expire = 1`
+  retraction.
+- **Replies and emoji reactions.** Text replies
   carry `reply_id`; tapbacks carry the emoji flag and the referenced packet ID.
   The chat shows a compact quote above replies and reaction counts on the
   original message. Both survive a restart, and an unavailable original is
   identified by packet ID. Long-press a message to reply or react.
-- **Traceroute — built; live replies need another field check.** The node view starts a
+- **Traceroute.** The node view starts a
   port-70 RouteDiscovery on the primary channel. It tracks queueing, the radio
   send, response, routing errors and a 30-second timeout, and shows named outward and
   return hops with quarter-dB SNR when reported. This CLIENT_MUTE device also
-  answers traces addressed to it without relaying other packets. A request has been observed traversing the mesh while the handheld
-  still waited for a reply; that observation does not prove the return packet
-  reached the handheld. Incoming replies on any configured channel are now
-  matched by target and request ID, and the service logs unmatched replies.
-- **Favourites — built.**
-- **Distance and bearing to a node — built** (node detail, and for waypoints), from our own fix; nothing is shown without one.
+  answers traces addressed to it without relaying other packets. Incoming
+  replies on any configured channel are matched by target and request ID, and
+  the service logs unmatched replies.
+- **Favourites.**
+- **Distance and bearing to a node** (node detail, and for waypoints), from our own fix; nothing is shown without one.
 
 ### Port and CLIENT_MUTE interoperability audit (2026-09-24)
 
@@ -493,7 +493,7 @@ receives channel traffic and answers requests addressed to itself.
 | `ROUTING_APP` (5) | Receive ACK/NAK and answer directed `want_ack`; no relay |
 | `TELEMETRY_APP` (67) | Decode received DeviceMetrics (battery, voltage, Channel Util, Air Util TX); transmit our measured battery/voltage and one-minute detected channel activity plus one-hour TX airtime on the primary channel every 30 minutes. Other telemetry variants are ignored |
 | `TRACEROUTE_APP` (70) | Send route requests, decode matching replies, answer requests addressed to us; no relay |
-| `WAYPOINT_APP` (8) | Received, stored, shown and sent (see v2 status) |
+| `WAYPOINT_APP` (8) | Received, stored, shown and sent (see v2 features) |
 | `ALERT_APP` (11) | Filed as a plain text message (stock firmware and both official apps show it as one; nothing sends it). Not sent |
 | `TEXT_MESSAGE_COMPRESSED_APP` (7) | Ignored, by decision (see *Out, and why*) |
 | Other registered or private ports | Header can identify the sender, but the payload is ignored; no generic application handler |
@@ -844,14 +844,16 @@ stored order is a list of app ids.
 
 ## 9. Tranches
 
-| | What | Gate |
+Scope and gate of each tranche. Progress against the gates is in the ROADMAP.
+
+| | Scope | Gate |
 |---|---|---|
-| **M0** | ✅ **Done.** Colour emoji set, `lv_imgfont` binding, picker on the keyboard's `USER_2` page | A note shows ❤️ as one glyph, 👍🏽 as 👍, and an emoji we do not carry as a box |
-| **M1** | 🟢 **code complete, gate half met.** The `mesh_phy` seam, the header, PSK expansion, channel hash, the nonce, the cipher, the `Data` codec, whole-frame build/parse and receive deduplication — all host-tested. `test_mesh_payloads.c` decodes a User and a Position **captured off the air** from the Extremadura mesh. **Still missing: a whole encrypted frame** as a fixture (see §9.1) | **Host**: decrypt and decode known-good captured packets; round-trip a text message through the encode path |
-| **M2** | 🟢 **done on hardware (V1 / SX1262 only).** `mesh_phy_board` drives the radio with duty-cycle accounting; channel and PKC direct messages were exchanged with a stock T-Deck Plus in both directions. V2 (LR2021) and AIR (LR1121) have no LoRa backend — see §1 | **Hardware**: exchange text with a stock Meshtastic node on SFNarrow ✅ |
-| **M3** | 🟡 **code complete, field gate open.** Config, QR join/share, channel browser, a manual channel editor and precision/movement rules are built. Position broadcasting uses a recent GNSS fix and transmits a privacy-truncated POSITION_APP packet. TX is always at the PA ceiling (no power control); preset and hop changes retune immediately | Config and QR checks ✅; confirm position packet and precision on a stock receiver |
-| **M4** | 🟡 **code complete, field gate open.** Conversations, node list, acknowledgements and routing errors, favourites and prune are built. Direct messages retry twice at 30-second intervals and become UNACKED after a final 30-second wait | Confirm retries, ACK cancellation and final UNACKED against a silent stock peer |
-| **M5** | 🟢 **done.** Maps draws the node layer from the same NodeDB the app uses — green dots, amber for a favourite, nodes with no position skipped rather than put on null island. Maps loads the node file itself, so the layer is populated without opening Meshtastic first. A layers button opens a sheet with Aircraft and Mesh nodes (each with its count), and the note that a layer only controls what is drawn. Tapping a node puts it on the map's card (name, `!number`, battery, last heard, RSSI, hops) with a button into the app's node detail, and the card closes by tapping the map off it or by its X | A layer switched off stops being drawn and changes nothing about the radio ✅ — verified by counting the drawn dots with the switch on and off |
+| **M0** | Colour emoji set, `lv_imgfont` binding, the keyboard picker pages | A note shows ❤️ as one glyph, 👍🏽 as 👍, and an emoji we do not carry as a box |
+| **M1** | The `mesh_phy` seam, header, PSK expansion, channel hash, nonce, cipher, `Data` codec, whole-frame build/parse and receive deduplication — all host-tested, with a fake PHY | **Host**: decrypt and decode known-good captured packets (payloads from the Extremadura mesh; a whole encrypted frame from a stock T-Deck); round-trip a text message |
+| **M2** | `mesh_phy_board` drives the radio with duty-cycle accounting (SX1262 on V1; no LR2021/LR1121 backend — §1) | **Hardware**: exchange channel text and PKC direct messages with a stock node on SFNarrow |
+| **M3** | Settings: presets, channels, QR join/share, manual channel editor, position precision and movement rules, position broadcast | Config and QR checks; position packet and precision confirmed on a stock receiver |
+| **M4** | The app: conversations, node list, acknowledgements and routing errors, favourites, prune, direct-message retries (two retries at 30 s, then UNACKED) | Retries, ACK cancellation and final UNACKED against a silent stock peer |
+| **M5** | The mesh layer in Maps, from the same NodeDB, behind the layers button; node card with a way into the app | A layer switched off stops being drawn and changes nothing about the radio |
 
 M1 is the majority of the work and **none of it needs hardware**, which is the
 whole reason the seam in §1 comes first.
@@ -1028,7 +1030,7 @@ Two things were found by looking rather than by building:
 
 ---
 
-## 9.1 What M1 has, and the one thing its gate still lacks
+## 9.1 What M1 checks, and against what
 
 Built and host-tested (`test/host/test_meshtastic.c`), every expected value read
 out of the firmware at tag **v2.7.26.54e0d8d** rather than from documentation:
@@ -1112,12 +1114,11 @@ check both a new sender and a repeated packet:
 - a packet repeated by a neighbour remains a duplicate even when its relay
   header changes.
 
-**The gate is half met.** It asks to "decrypt and decode known-good captured
-packets". The decode half has real captures now: `test_mesh_payloads.c` holds a
-User and a Position logged off the Extremadura mesh. The decrypt half has
-hardware evidence — M2 exchanged channel and PKC traffic with a stock T-Deck
-Plus — but no saved whole encrypted frame in the host suite, so a future codec
-regression would still need a board to be caught.
+**The gate's two halves have their own fixtures.** The decode half:
+`test_mesh_payloads.c` holds a User and a Position logged off the Extremadura
+mesh. The decrypt half: a whole encrypted frame a stock T-Deck (2.7.26) sent on
+SFNarrow, as the V1 received it, checked byte for byte — a round-trip through
+our own writer could not catch a codec change that stays self-consistent.
 
 ## 9.2 Evidence from a real device
 

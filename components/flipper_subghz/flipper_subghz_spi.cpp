@@ -1,5 +1,5 @@
 /* ESP-IDF bridge for the CC1101's half of furi_hal_spi, plus the deadline timer
- * Flipper's driver uses while it waits for the chip. See docs/SUBGHZ-PORT.md.
+ * Flipper's driver uses while it waits for the chip. See docs/apps/SUBGHZ.md.
  *
  * SIMPLER THAN THE NFC BRIDGE, and for a reason worth writing down: every
  * CC1101 access in Flipper's driver is ONE full-duplex burst of 1-9 bytes --
@@ -9,7 +9,7 @@
  *
  * THE BUS OBJECT IS LILYGO'S, AND STAYS LILYGO'S. `chip().cc1101` owns the SPI
  * *device* on that bus; tearing it down is what broke the NFC handoff
- * (docs/FLIPPER-NFC-PORT.md), so board_subghz wakes that object and leaves it
+ * (docs/apps/NFC.md), so board_subghz wakes that object and leaves it
  * alive while we drive the registers through it. */
 #include "sdkconfig.h"
 

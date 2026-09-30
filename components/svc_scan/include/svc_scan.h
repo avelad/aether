@@ -1,7 +1,7 @@
 /*
  * svc_scan — the one consumer of the radio link, and the owner of what it saw.
  *
- * PHASE5-ANALYSIS §9.6 and §10.6: this is deliberately born as svc_scan rather
+ * SCANNERS §9.6 and §10.6: this is deliberately born as svc_scan rather
  * than svc_rid. Three apps and Settings' network picker read from it, so a
  * Remote-ID-shaped service retrofitted later would be expensive in four places
  * at once.

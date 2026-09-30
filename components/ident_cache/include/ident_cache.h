@@ -1,7 +1,7 @@
 /*
  * ident_cache — what a GATT walk found, kept so it never has to be done twice.
  *
- * PHASE5-ANALYSIS §11.9 replaced a proposed polling interval with this, and the
+ * SCANNERS §11.9 replaced a proposed polling interval with this, and the
  * reasoning is worth keeping next to the code: the Device Information Service
  * holds model, manufacturer, serial, firmware and hardware revision, and **none
  * of them change for the life of the device**. Re-reading them on a timer costs

@@ -1,7 +1,7 @@
 # Updates — firmware for both chips, from the card
 
 The Updates app installs the system (the P4's image) and the co-processor's
-(C6/C5) from files on the microSD. Status lives in [ROADMAP.md](ROADMAP.md);
+(C6/C5) from files on the microSD. Status lives in [ROADMAP.md](../ROADMAP.md);
 this is why it is built the way it is.
 
 The code: `components/fw_image` (what a file is, pure C, host-tested),

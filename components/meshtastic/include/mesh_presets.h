@@ -32,7 +32,7 @@ extern "C" {
  * A 250 kHz span, which is narrower than people expect and is the reason two
  * stock presets are missing from the table below. The 27 dBm limit is real —
  * this sub-band permits it at a 10 % duty cycle — but no chip we ship reaches
- * it; see docs/PHASE6-MESHTASTIC.md §2. */
+ * it; see docs/apps/MESHTASTIC.md §2. */
 #define MESH_EU868_START_HZ    869400000u
 #define MESH_EU868_END_HZ      869650000u
 #define MESH_EU868_SPACING_HZ  0u

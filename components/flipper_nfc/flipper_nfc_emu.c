@@ -1,5 +1,5 @@
 /* Flipper-backed NFC-A card emulation. See include/flipper_nfc_emu.h and
- * docs/FLIPPER-NFC-PORT.md (layer 4, listener).
+ * docs/apps/NFC.md (layer 4, listener).
  *
  * We drive Flipper's listener protocol stack directly, without its NfcListener
  * front-end (nfc_listener.c). That front-end pulls in nfc_device.c -- the

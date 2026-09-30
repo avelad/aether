@@ -2,7 +2,7 @@
  * vendor_db — who made this, from a file rather than an array.
  *
  * Two lookups the scanners want and neither can hold in flash
- * (PHASE5-ANALYSIS §10.4):
+ * (SCANNERS §10.4):
  *
  *   IEEE OUI        A4:CA:A0:… -> the company that owns that address block.
  *                   ~35,000 entries. As a C array it is about a megabyte —

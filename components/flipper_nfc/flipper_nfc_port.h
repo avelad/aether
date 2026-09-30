@@ -1,6 +1,6 @@
 /* Shared internals of the ported NFC stack's board-facing runners
  * (flipper_nfc_mfc.c read/write and flipper_nfc_emu.c). Private to this
- * component. See docs/FLIPPER-NFC-PORT.md. */
+ * component. See docs/apps/NFC.md. */
 #pragma once
 
 #ifdef __cplusplus

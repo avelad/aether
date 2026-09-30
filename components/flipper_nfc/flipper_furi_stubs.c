@@ -4,7 +4,7 @@
  * drives keys itself through the mf_classic_poller_sync API, which uses only
  * the low-level auth/read/halt primitives. These satisfy the linker and assert
  * loudly if ever called, so the day Phase 3b wires the async attacks, the
- * missing implementation is obvious. See docs/FLIPPER-NFC-PORT.md.
+ * missing implementation is obvious. See docs/apps/NFC.md.
  *
  * THE STREAM AND FILE-FORMAT STUBS THAT USED TO BE HERE ARE GONE. Sub-GHz
  * needed `.sub` for real, so flipper_core now builds Flipper's own

@@ -7,7 +7,7 @@
 // No dependencies of its own: node:http and the files on disk. esptool-js is
 // served straight out of node_modules — its published bundle.js is a single
 // self-contained ES module, so there is no build step and nothing is fetched
-// from a CDN. See docs/WEB-FLASHER.md § 2.1.
+// from a CDN. See docs/BUILD-AND-FLASH.md § 2.1.
 
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { Readable } from "node:stream";

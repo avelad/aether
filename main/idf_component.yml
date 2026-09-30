@@ -28,7 +28,7 @@
 ##
 ## IMPORTANT: this driver targets ESP-IDF **5.5.x** and does NOT compile against
 ## 6.0.x (esp_lcd MIPI-DSI / i2s / ledc API breaks). Build Aether with ESP-IDF
-## 5.5.x (5.5.5) until LILYGO publishes the 6.0 port. See docs/PHASE0.md.
+## 5.5.x (5.5.5) until LILYGO publishes the 6.0 port. See docs/ARCHITECTURE.md §2.2.
 dependencies:
   idf: ">=5.5.3"
 

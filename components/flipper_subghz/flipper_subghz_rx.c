@@ -1,5 +1,5 @@
 /* The receive worker: drain the captured edges, feed every decoder, report what
- * any of them recognises. See docs/SUBGHZ-PORT.md.
+ * any of them recognises. See docs/apps/SUBGHZ.md.
  *
  * WHY THIS IS OURS AND NOT UPSTREAM'S. Flipper's subghz_worker.c + receiver.c
  * do the same job in ~270 lines, but between them they pull in SubGhzEnvironment
@@ -41,7 +41,7 @@
 static const char* TAG = "subghz_rx";
 
 /* The GDO0 pin, which on this board is a real SoC GPIO (the fact the whole port
- * rests on -- see docs/SUBGHZ-ANALYSIS.md): 25 on V1, 30 on V2 (driver
+ * rests on -- see docs/apps/SUBGHZ.md): 25 on V1, 30 on V2 (driver
  * f13a77d). Kept here rather than read from the LILYGO header so this file
  * stays free of C++ driver includes; board_subghz asserts the two agree. */
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)

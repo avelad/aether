@@ -550,7 +550,7 @@ static void drain_link(uint32_t now_ms)
              * emptied the Wi-Fi app, and the app was still openable because
              * needs_radio says either radio will do.
              *
-             * PHASE5-ANALYSIS §10.5 settles which way round it goes -- in
+             * SCANNERS §10.5 settles which way round it goes -- in
              * sniffer mode "app_wifi works: yes, this is §8's free lunch" --
              * and the device list above has always behaved that way. What the
              * station toggle governs is JOINING, which lives in svc_net and

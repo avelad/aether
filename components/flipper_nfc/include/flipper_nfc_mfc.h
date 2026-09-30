@@ -1,5 +1,5 @@
 /* Flipper-backed MIFARE Classic read for the board layer. See
- * docs/FLIPPER-NFC-PORT.md (layer 4).
+ * docs/apps/NFC.md (layer 4).
  *
  * This is the seam between board_nfc (which owns the chip lifecycle, the app's
  * .anfc store and the key dictionary) and Flipper's proven transport + Crypto1.

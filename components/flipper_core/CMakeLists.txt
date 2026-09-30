@@ -6,7 +6,7 @@
 # What is here: FreeRTOS-backed threads, per-thread flags, mutexes and delays;
 # FuriString; the RNG; the generic GPIO shim with its chip-select sentinels; and
 # furi_crash_impl. What is NOT here: anything that knows a register map, a bus
-# or a protocol. See docs/FLIPPER-NFC-PORT.md and docs/SUBGHZ-PORT.md.
+# or a protocol. See docs/apps/NFC.md and docs/apps/SUBGHZ.md.
 # THE FILE FORMAT LIVES HERE TOO, and the reason is a link error waiting to
 # happen. `.sub` is FlipperFormat; every sub-GHz protocol's serialize and
 # deserialize is written against it and SubGhzTransmitter is constructed from

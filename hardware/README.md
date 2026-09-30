@@ -12,10 +12,10 @@ Everything LILYGO publishes about this device:
   One small program per peripheral, each split by board with the same
   `CONFIG_LILYGO_DEVICE_DRIVER_*` macros we use. The shortest way to find out
   what a part is called on a board you do not have: it is where the V2 layout
-  in `docs/BOARD-BRINGUP.md` §5d was checked.
+  in `docs/HARDWARE.md` §5d was checked.
 - **The vendor's own application** — <https://github.com/Xinyuan-LilyGO/lilygobox-espidf>
   Runs on the same driver. Not a dependency; read as evidence. Two bugs in this
-  repo were found by reading it — see `docs/BOARD-BRINGUP.md` §5.
+  repo were found by reading it — see `docs/HARDWARE.md` §5.
 
 ## Three boards now, and only one of them is on a desk
 
@@ -23,7 +23,7 @@ Everything LILYGO publishes about this device:
 Aether builds for both plus the **AIR**. The PDFs below are V1.0's. There is no
 V2 schematic here and no V2 board; what this repository knows about that
 revision comes from the driver's `device/t_display_p4/v2/config.h` and is
-tabulated in `docs/BOARD-BRINGUP.md` §5d.
+tabulated in `docs/HARDWARE.md` §5d.
 
 ## The schematics are copied here on purpose
 
@@ -38,7 +38,7 @@ Both from `project/` in the device repo, at `main` on 2026-08-15.
 free: these files have their revision and their date in the filename, so they
 will not churn — the cost is paid exactly once and never again. And they are the
 only authoritative answer to questions that block design decisions in
-`docs/BOARD-BRINGUP.md`. A link that has moved during bring-up is worse than
+`docs/HARDWARE.md`. A link that has moved during bring-up is worse than
 five megabytes.
 
 The checksums above are what makes the copy honest: it can be diffed against
@@ -54,7 +54,7 @@ reason the AIR target compiles.
 
 ## What is still unanswered, and where to look
 
-`docs/BOARD-BRINGUP.md` §1 asks whether the SKY13453 antenna switch forces LoRa
+`docs/HARDWARE.md` §1 asks whether the SKY13453 antenna switch forces LoRa
 and the co-processor to share a path. **These PDFs should answer it and this
 repo does not yet claim they do.** A text search finds the switch's control
 signal (`VCTL`) but the net labels in these drawings are placed graphically, so
@@ -63,7 +63,7 @@ guessing from a low-resolution render is exactly how a wrong answer gets written
 down as a fact.
 
 The same goes for the power button's GPIO, which `os_power`'s long-press menu
-needs (`docs/BOARD-BRINGUP.md`, and `os_power_button.c`). The code is written so
+needs (`docs/HARDWARE.md`, and `os_power_button.c`). The code is written so
 that only one constant changes when somebody reads it off the sheet.
 
 The 2.3.0 driver states that pin for **V2** — GPIO 11 — and still says nothing

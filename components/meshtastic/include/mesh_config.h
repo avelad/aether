@@ -3,7 +3,7 @@
  *
  * Internal flash (`/store/mesh.cfg`), beside contacts and the calendar, because
  * it must survive a missing microSD and a reflash. The *data* — messages, the
- * node database, positions — goes to the card; see docs/PHASE6-MESHTASTIC.md §7.
+ * node database, positions — goes to the card; see docs/apps/MESHTASTIC.md §7.
  *
  * The format is text, one `key = value` per line, PSKs in base64 exactly as
  * every Meshtastic app shows them. Not a protobuf blob: this file is the one
@@ -66,7 +66,7 @@ typedef struct {
     uint8_t  hop_limit;             /* 0-7 — three bits on the wire, not a policy */
 
     /* Position. OFF by default and never turned on as a side effect of
-     * anything — see docs/PHASE6-MESHTASTIC.md §6. */
+     * anything — see docs/apps/MESHTASTIC.md §6. */
     bool     position_enabled;
     uint8_t  position_precision;
     /* The plain timer. 7200 s to match what a real T-Deck ships with — the 900

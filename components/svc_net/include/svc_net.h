@@ -115,7 +115,7 @@ struct esp_netif_obj *svc_net_eth_netif(void);
 
 /* --- Wi-Fi ---------------------------------------------------------------
  *
- * Joining is a state machine because §3.2 of PHASE5-WIFI-JOIN says a spinner is
+ * Joining is a state machine because §3.2 of WIFI says a spinner is
  * not good enough: three of the eight failures are only tellable apart by HOW
  * FAR it got, and a screen that cannot say which one produces the useless
  * "could not connect". So the phase is published, not hidden. */

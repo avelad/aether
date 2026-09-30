@@ -45,7 +45,7 @@ static void reply(uint8_t op, uint8_t status, const void *extra, size_t n)
 
 /* THE MODE IS NOT REMEMBERED HERE.
  *
- * PHASE5-ANALYSIS §1.1 weighed a strapping pin (there is none), the C6's own
+ * COPROCESSOR §1.1 weighed a strapping pin (there is none), the C6's own
  * NVS (which vanishes under it when it is reflashed independently) and a boot
  * negotiation, and chose the negotiation. So this chip boots with no radio
  * running at all and waits to be told -- the P4 stays the one place a setting
@@ -64,7 +64,7 @@ static uint8_t s_want = RID_LINK_RADIO_BLE | RID_LINK_RADIO_WIFI;
  *
  * THEY CANNOT BOTH HEAR. This firmware started the BLE observer and the Wi-Fi
  * capture together and called that "both radios, one mode", on the strength of
- * PHASE5-ANALYSIS §8.1 reading them as views of one stream. They are views of
+ * SCANNERS §8.1 reading them as views of one stream. They are views of
  * one stream. They are not simultaneous: there is a single 2.4 GHz path, and
  * with a BLE scan running the coexistence arbiter hands a promiscuous Wi-Fi
  * receiver nothing whatsoever.
@@ -134,7 +134,7 @@ static void set_mode(uint8_t mode, uint8_t want)
          * under a running association, and leaving one connected while the
          * sniffer hops channels is a radio being asked for two things at once. */
         sta_stop();
-        /* BOTH EARS, ONE MODE -- BY TURNS. PHASE5-ANALYSIS §8.1 has Remote ID,
+        /* BOTH EARS, ONE MODE -- BY TURNS. SCANNERS §8.1 has Remote ID,
          * the BLE scanner and the Wi-Fi survey as views on one stream rather
          * than modes competing for the chip, and that is right about the
          * stream and wrong about the clock: §8.1c measured that they cannot

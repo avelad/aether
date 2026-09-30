@@ -85,7 +85,7 @@ npm run flasher      # write them to a board from a browser, over WebSerial
 
 `npm run build:v1` / `:v2` / `:air` / `:c6` / `:c5` build one variant (a board
 pulls in the co-processor image it embeds; V2 and AIR share one C5 image). See
-[docs/WEB-FLASHER.md](docs/WEB-FLASHER.md).
+[docs/BUILD-AND-FLASH.md](docs/BUILD-AND-FLASH.md).
 For a quick incremental build of one board, use
 `npm run build:v1 -- --incremental` (or `:v2` / `:air`).
 
@@ -129,28 +129,22 @@ tools/build-vendor-db.sh sim/store
 The simulator drives the scanner apps from **this Mac's own Wi-Fi and
 Bluetooth**, so a Remote ID transmitter or a real AirTag in the room reaches the
 firmware's own parsers. Its commands are in
-[docs/SIMULATOR.md](docs/SIMULATOR.md) § 8.
+[sim/README.md](sim/README.md#command-reference).
 
 ## Documentation
+
+Everything is in [`docs/`](docs/README.md), indexed in
+[docs/README.md](docs/README.md). Run `npm run docs` to read it as a website.
+Start with:
 
 | | |
 |---|---|
 | [ROADMAP.md](docs/ROADMAP.md) | **What is done and what is not.** The single source; if another file disagrees, it is stale. |
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | System design, component tree, services, storage, multi-target build. |
-| [APPS.md](docs/APPS.md) | What each app is, and the limitations it states on screen. |
-| [APP-PATTERN.md](docs/APP-PATTERN.md) | How to build an app: descriptor, gates, i18n, lifecycle. |
-| [UI-DESIGN.md](docs/UI-DESIGN.md) | How to lay a screen out: the panel in millimetres, touch minimums, spacing and type — and which of it the shell should own rather than each app. |
-| [SIMULATOR.md](docs/SIMULATOR.md) | What the simulator proves, what it cannot, and every command. |
-| [WEB-FLASHER.md](docs/WEB-FLASHER.md) | `npm run build` and `npm run flasher`: how the four builds are found, ordered and served to a browser. |
-
-Long-form reasoning, linked from the roadmap phase it belongs to — these carry
-the *why*, never the status:
-
-| | |
-|---|---|
-| [PHASE5-ANALYSIS.md](docs/PHASE5-ANALYSIS.md) | The co-processor: one binary or two, the link, where credentials must not live, what the third radio is good for. |
-| [PHASE5-REMOTEID.md](docs/PHASE5-REMOTEID.md) | Remote ID itself: the fields, and keying by UAS ID. |
-| [PHASE5-WIFI-JOIN.md](docs/PHASE5-WIFI-JOIN.md) | Joining a network: the five decisions, and the eight ways it fails. |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | System design: boards, layers, component tree, services, storage, build. |
+| [APP-PATTERN.md](docs/APP-PATTERN.md) | How to build an app, and the traps behind each rule. |
+| [UI-DESIGN.md](docs/UI-DESIGN.md) | How a screen is laid out: millimetres, touch minimums, spacing, type. |
+| [BUILD-AND-FLASH.md](docs/BUILD-AND-FLASH.md) | `npm run build`, `npm run flasher` and `npm run docs`. |
+| [sim/README.md](sim/README.md) | The simulator: what it proves, what it cannot, every command. |
 
 ## License
 

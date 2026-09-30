@@ -1,7 +1,7 @@
 /* The one thing this chip does that TRANSMITS.
  *
  * Everything else here is a receiver: the BLE observer never sends a SCAN_REQ,
- * the Wi-Fi capture never associates, and PHASE5-ANALYSIS §8.4 made that a
+ * the Wi-Fi capture never associates, and SCANNERS §8.4 made that a
  * property of the build rather than a promise in a comment -- the central role
  * was switched off in sdkconfig.
  *

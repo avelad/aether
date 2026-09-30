@@ -4,7 +4,7 @@
 # two hardware revisions behind one device choice, and the second one changes
 # the co-processor, the PMIC, the codec, the radio and the backlight driver,
 # and deletes the NFC reader, the RTC, the IMU, the Ethernet PHY and the
-# keyboard expansion. See docs/BOARD-BRINGUP.md §5d for the full table.
+# keyboard expansion. See docs/HARDWARE.md §5d for the full table.
 CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4=y
 CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2=y
 

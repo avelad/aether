@@ -1,4 +1,4 @@
-# Flipper Zero's NFC stack, ported to ESP-IDF. See docs/FLIPPER-NFC-PORT.md.
+# Flipper Zero's NFC stack, ported to ESP-IDF. See docs/apps/NFC.md.
 #
 # The vendored tree in libraries/flipper-nfc/ is UNTOUCHED (sync = re-run
 # tools/vendor-flipper-nfc.sh). This component is the seam: the shim in shim/,

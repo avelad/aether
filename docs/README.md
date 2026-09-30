@@ -1,0 +1,53 @@
+# Aether documentation
+
+Aether is a multi-app OS for the LILYGO T-Display-P4 family: an ESP32-P4 runs the
+apps on an LVGL shell, and an ESP32-C6/C5 co-processor runs the 2.4 GHz radios.
+This is the map of its documentation. Run `npm run docs` to read it as a
+website.
+
+**Two rules keep these documents honest.** Status — what is built, what is
+verified and on which board — lives in the [ROADMAP](ROADMAP.md) and nowhere
+else. Every other document carries design and reasoning: why a decision went
+the way it did, and what was measured to settle it.
+
+## Project
+
+- [Roadmap and status](ROADMAP.md) — what is done and what is not, per phase; the single source of status.
+- [Architecture](ARCHITECTURE.md) — boards, layers, component tree, app framework, services, storage, build.
+- [Engineering notes](ENGINEERING-NOTES.md) — cross-cutting lessons: memory, input, audio, sensors, fonts, codes.
+
+## Hardware and build
+
+- [Hardware](HARDWARE.md) — the boards as measured, the LILYGO driver's history, open measurements.
+- [Build and flash](BUILD-AND-FLASH.md) — `npm run build`, the web flasher, and this documentation site.
+- [Simulator](../sim/README.md) — the UI on SDL: what it proves, what it cannot, every command.
+
+## Building apps and screens
+
+- [App pattern](APP-PATTERN.md) — how to build an app, and the bug behind each rule.
+- [UI design](UI-DESIGN.md) — how a screen is laid out: millimetres, touch, spacing, type, shared components.
+
+## System
+
+- [Co-processor](COPROCESSOR.md) — one firmware, the SDIO link, updates, and the radio model.
+- [Scanners](SCANNERS.md) — the scanner service behind Remote ID, Bluetooth and Wi-Fi; tracker watch, GATT, vendor names.
+- [Wi-Fi](WIFI.md) — joining a network, its failures, and where the password lives.
+
+## Apps
+
+Documents about one app each live in [`apps/`](apps/README.md).
+
+- [The apps](apps/README.md) — every app on Home: what it is, and the limitations it states on screen.
+- [Remote ID](apps/REMOTEID.md) — decoding, the aircraft table, and aircraft on the map.
+- [Meshtastic](apps/MESHTASTIC.md) — the LoRa client: radio, presets, crypto, privacy, storage.
+- [NFC](apps/NFC.md) — the ST25R3916 on Flipper Zero's ported stack.
+- [Sub-GHz](apps/SUBGHZ.md) — the CC1101 on Flipper Zero's ported stack, over RMT.
+- [Espectro](apps/ESPECTRO.md) — 2.4 GHz occupancy on the nRF24L01.
+- [Updates](apps/UPDATES.md) — firmware for both chips from the microSD, and rollback.
+
+## Elsewhere in the repository
+
+- [Repository README](../README.md) — what Aether is and how to start.
+- [Co-processor firmware](../coproc/README.md) — building and the one-time USB flash.
+- [Hardware files](../hardware/README.md) — schematics and datasheets.
+- [Driver patches](../tools/patches/README.md) — local patches carried on the LILYGO driver.

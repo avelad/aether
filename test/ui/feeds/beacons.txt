@@ -3,7 +3,7 @@
 # Real AD structures run through the same ble_adv_parse the firmware uses.
 # TAB-separated: B <addr> <rssi> <connectable> <hex>
 #
-# 1. A sensor -- PHASE5-ANALYSIS section 11.8's worked example byte for byte:
+# 1. A sensor -- COPROCESSOR section 11.8's worked example byte for byte:
 #    flags, an incomplete UUID list (Heart Rate + Device Information), the
 #    complete local name "Polar H10", TX power -12.
 # 2. The "mudo" example from the same section: flags plus an incomplete list

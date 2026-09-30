@@ -1,5 +1,5 @@
 /* Flipper-backed MIFARE Classic read. See include/flipper_nfc_mfc.h and
- * docs/FLIPPER-NFC-PORT.md (layer 4).
+ * docs/apps/NFC.md (layer 4).
  *
  * Runs Flipper's async Standard dictionary attack (its own state machine, crypto
  * and key-reuse optimisation) in ONE poller session -- the field stays up for

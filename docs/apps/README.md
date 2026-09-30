@@ -4,13 +4,19 @@ One entry per app on the Home screen, in registration order — which is also th
 order the grid draws them, four to a row.
 
 **This is what each app *is* and what it cannot do.** How to build one is
-[APP-PATTERN.md](APP-PATTERN.md); what is finished and what is not is
-[ROADMAP.md](ROADMAP.md). Nothing here repeats those.
+[APP-PATTERN.md](../APP-PATTERN.md); what is finished and what is not is
+[ROADMAP.md](../ROADMAP.md). Nothing here repeats those.
 
 A ⚠️ marks a limitation the user will meet in normal use. Every one of them is
 **stated on screen in the app**, not only here: the rule this project settled on
 is that a limitation discovered at 06:45 is not acceptable, so the app says it
 before it matters.
+
+**Apps with a design document of their own**, in this folder:
+[Remote ID](REMOTEID.md), [Meshtastic](MESHTASTIC.md), [NFC](NFC.md),
+[Sub-GHz](SUBGHZ.md), [Espectro](ESPECTRO.md) and [Updates](UPDATES.md). The
+Bluetooth and Wi-Fi apps share the scanner design in
+[SCANNERS.md](../SCANNERS.md); joining a network is [WIFI.md](../WIFI.md).
 
 ---
 
@@ -24,7 +30,7 @@ everything the user arranged. Unknown ids in the stored list are skipped (an app
 was removed); registered apps missing from it are appended (an app was added).
 
 A dimmed tile is an app whose gate is unmet. Tapping it explains why for five
-seconds — see [APP-PATTERN.md](APP-PATTERN.md) § Gates.
+seconds — see [APP-PATTERN.md](../APP-PATTERN.md) § Gates.
 
 ## Maps
 
@@ -64,7 +70,7 @@ actually is.
 
 ⚠️ **The axis signs are assumed, not measured.** Nothing has felt real gravity.
 Two conventions are marked with `SIGN CHECK` comments in
-[`app_level.c`](../components/app_level/app_level.c): the bubble rises to the
+[`app_level.c`](../../components/app_level/app_level.c): the bubble rises to the
 *high* side, and rolling the case clockwise moves the horizon clockwise. If
 either runs backwards on the board, flip the sign **at its labelled site** — not
 downstream, where the next person finds two compensating errors.
@@ -173,7 +179,7 @@ in the Atlantic.
 A new aircraft raises a notification with the app closed.
 
 ⚠️ Aircraft live in RAM and are gone at reboot, deliberately — see
-[ROADMAP.md](ROADMAP.md) Phase 5 for why the persistent log was rejected.
+[ROADMAP.md](../ROADMAP.md) Phase 5 for why the persistent log was rejected.
 
 Remote ID transmitters are deliberately **absent from the Bluetooth and Wi-Fi
 scanners**: a drone 60 m up is not a gadget in a Bluetooth list, and the same

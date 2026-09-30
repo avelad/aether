@@ -632,7 +632,7 @@ extern "C" void board_nfc_stop(void)
  *  furi_hal_nfc for the read and back again (see mfc_task): the dictionary and
  *  the .anfc store stay ours, the transport and cipher are Flipper's, driven
  *  through mf_classic_poller_sync in components/flipper_nfc. See
- *  docs/FLIPPER-NFC-PORT.md.
+ *  docs/apps/NFC.md.
  *
  *  UNVERIFIED ON HARDWARE — this is the first exercise of the ported transport;
  *  the flipper_mfc ESP_LOGs are here for that bring-up.

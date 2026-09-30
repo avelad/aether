@@ -1130,7 +1130,7 @@ static const os_app_t BLE_APP = {
     .notifies = true,
 };
 
-/* The alert is the feature, not a screen — PHASE5-ANALYSIS §9.5. It has to
+/* The alert is the feature, not a screen — SCANNERS §9.5. It has to
  * arrive with the app closed, so the OS raises it and this only supplies the
  * words. The body carries the limitation on screen rather than in a document:
  * a tracker that rotates its address every few minutes is not caught, and a

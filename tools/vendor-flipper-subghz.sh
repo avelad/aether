@@ -5,7 +5,7 @@
 # T-Mix-RF module is the chip Flipper drives, both projects are GPL-3, and
 # sub-GHz is not one protocol but ~55 of them. We take their tree UNTOUCHED; the
 # ESP-IDF adaptation lives OUTSIDE this folder, in components/flipper_subghz.
-# See docs/SUBGHZ-ANALYSIS.md. Re-run to update.
+# See docs/apps/SUBGHZ.md. Re-run to update.
 #
 # Usage: tools/vendor-flipper-subghz.sh [git-ref]
 set -euo pipefail

@@ -6,7 +6,7 @@
  * NFC uses tx/rx, which buffer into a window opened by the cs marker and flush
  * as one hardware-CS transaction. Sub-GHz uses trx, because every CC1101 access
  * is a single full-duplex burst of 1-9 bytes and needs no window at all.
- * See docs/FLIPPER-NFC-PORT.md and docs/SUBGHZ-PORT.md. */
+ * See docs/apps/NFC.md and docs/apps/SUBGHZ.md. */
 #pragma once
 
 #include <stddef.h>

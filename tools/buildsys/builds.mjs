@@ -1,5 +1,5 @@
 // The five builds, and the fact that they are not five jobs but three pairs
-// sharing two co-processor images. See docs/WEB-FLASHER.md § 1.1.
+// sharing two co-processor images. See docs/BUILD-AND-FLASH.md § 1.1.
 
 export const BOARDS = [
   { id: "v1", label: "T-Display-P4 V1.0", coproc: "ESP32-C6" },

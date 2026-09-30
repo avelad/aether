@@ -7,7 +7,7 @@
  *
  * Two tables with the same shape and different payloads: BLE devices keyed by
  * address, Wi-Fi networks keyed by BSSID. `svc_scan` owns both and app_ble,
- * app_wifi and Settings' network picker read them (PHASE5-ANALYSIS §10.5).
+ * app_wifi and Settings' network picker read them (SCANNERS §10.5).
  *
  * The three jobs that look trivial and are not:
  *
@@ -58,7 +58,7 @@ typedef enum {
 /* Address types, mirroring the BLE spec. The distinction matters far beyond
  * display: a device using a resolvable random address becomes a different row
  * every rotation, which is exactly what defeats both tracker detection and the
- * GATT identity cache (PHASE5-ANALYSIS §11.9.5). */
+ * GATT identity cache (SCANNERS §11.9.5). */
 typedef enum {
     SCAN_ADDR_PUBLIC = 0,
     SCAN_ADDR_RANDOM_STATIC,
@@ -161,7 +161,7 @@ typedef struct {
     uint8_t   apple_type;         /* BLE_APPLE_* */
 
     /* The 16-bit service UUIDs it advertised. A MENU, NOT THE FOOD
-     * (PHASE5-ANALYSIS §11.8): 0x180A here means "I have a Device Information
+     * (SCANNERS §11.8): 0x180A here means "I have a Device Information
      * Service", not one byte of its contents — those are characteristic values
      * and only exist behind a connection.
      *
@@ -194,7 +194,7 @@ typedef struct {
  * readable — but every one of these has to be derivable from what an
  * advertisement ACTUALLY offers, or it is a promise the radio cannot keep.
  *
- * PHASE5-ANALYSIS §11 is explicit that connectable-versus-not is the only
+ * SCANNERS §11 is explicit that connectable-versus-not is the only
  * filter the advertisement itself gives us. The other three are filters on what
  * we managed to learn, which is a different claim and is why they are named for
  * knowledge ("has a name", "we identified it") rather than for the device.

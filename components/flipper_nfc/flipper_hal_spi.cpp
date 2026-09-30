@@ -1,5 +1,5 @@
 /* ESP-IDF bridge for the ST25R3916's half of furi_hal_spi, and the meaning of
- * its chip-select sentinel. See docs/FLIPPER-NFC-PORT.md.
+ * its chip-select sentinel. See docs/apps/NFC.md.
  *
  * Flipper's st25r3916 driver drives chip-select by hand around a burst of SPI
  * ops. Our bus (cpp_bus_driver, the same object the RFAL path uses) drives CS in

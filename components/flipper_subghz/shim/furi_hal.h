@@ -3,7 +3,7 @@
  * nothing from it but the GPIO/SPI types. This shadows flipper_nfc's copy of
  * the same header (our shim/ comes first on the include path) so a sub-GHz
  * translation unit does not drag the NFC HAL in behind it.
- * See docs/SUBGHZ-PORT.md. */
+ * See docs/apps/SUBGHZ.md. */
 #pragma once
 
 #include "furi_hal_gpio.h"

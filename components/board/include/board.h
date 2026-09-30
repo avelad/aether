@@ -197,7 +197,7 @@ bool   board_gps_available(void);
 /* Wake the module and turn on RMC/GGA/GSA/GSV + GPS|GLONASS|BeiDou. */
 /* THE SKY13453 SELECTS AN ANTENNA, NOT A RADIO.
  *
- * ARCHITECTURE §2 and BOARD-BRINGUP §1 have carried the question of what this
+ * ARCHITECTURE §2 and HARDWARE §1 have carried the question of what this
  * switch routes since before the board existed, and the guess recorded there --
  * that it might force LoRa and the co-processor to share a path -- was wrong.
  * VCTL picks between two LoRa antennas: RF1, the one soldered to the board, and
@@ -381,7 +381,7 @@ void board_nfc_stop(void);
  *
  * Unlike NFC, this runs on ITS OWN worker task: edges arrive from an RMT
  * capture at microsecond resolution and a decoder cannot be driven from an LVGL
- * timer. The app polls a mutex-protected list. See docs/SUBGHZ-PORT.md. */
+ * timer. The app polls a mutex-protected list. See docs/apps/SUBGHZ.md. */
 
 /* The modulations Flipper's preset tables cover; the values match
  * flipper_subghz_preset_t. OOK 650 kHz is what almost every gate remote uses. */
@@ -569,7 +569,7 @@ board_nfc_emu_state_t board_nfc_emulate_status(void);
  * hands the chip from RFAL to Flipper for the read and back again.
  *
  * WHAT IS PROVEN AND WHAT IS NOT: our own RFAL Crypto1 transport reached {nR}{aR}
- * but the tag NAK'd, so we pivoted to Flipper's stack (docs/FLIPPER-NFC-PORT.md).
+ * but the tag NAK'd, so we pivoted to Flipper's stack (docs/apps/NFC.md).
  * That port compiles but until a default-key card actually reads it is
  * unverified on hardware. */
 typedef enum {
@@ -974,7 +974,7 @@ uint32_t board_lora_airtime_ms(const board_lora_cfg_t *cfg, size_t len);
  * sweep of tens of milliseconds listens to each channel about a tenth of a
  * percent of the time. Absolute occupancy is therefore a SMALL number, and any
  * colour scale built on percent thresholds from a desk would paint the whole
- * real world as idle. See docs/ESPECTRO.md.
+ * real world as idle. See docs/apps/ESPECTRO.md.
  *
  * It runs on its own task, pinned to core 1 -- the settling wait is a busy-wait
  * and core 0 belongs to the UI. */

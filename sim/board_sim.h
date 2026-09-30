@@ -15,7 +15,7 @@
 /* Which of the two shipping panels this run pretends to be.
  *
  * They are not the same size — RM69A10 AMOLED 568x1232, HI8561 TFT 540x1168
- * (ARCHITECTURE §2.1) — and a simulator pinned to one of them cannot see a
+ * (ARCHITECTURE §2.2) — and a simulator pinned to one of them cannot see a
  * layout that only adds up on the other. Chosen by AETHER_PANEL or --panel,
  * read once; resolved here rather than at each call site so board_sim.c and
  * os_ui_sim.c cannot disagree about how big the screen is.

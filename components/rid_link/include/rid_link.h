@@ -9,7 +9,7 @@
  *
  * FRAMING: COBS, then CRC16, delimited by a zero byte.
  *
- * SDIO is a packet channel and makes the framing redundant — PHASE5-ANALYSIS §2
+ * SDIO is a packet channel and makes the framing redundant — COPROCESSOR §2
  * says so and keeps it anyway, because it stays diff-compatible with the
  * `esp32-p4` project this is ported from, and because a UART fallback exists in
  * ARCHITECTURE §2 if SDIO2 turns out not to be drivable beside the microSD.
@@ -23,7 +23,7 @@
  * WHAT IT CARRIES, and why all of it is here on day one:
  *
  *  - Remote ID containers, the reason the link exists.
- *  - BLE and Wi-Fi observations. PHASE5-ANALYSIS §8 found these are the SAME
+ *  - BLE and Wi-Fi observations. SCANNERS §8 found these are the SAME
  *    reception filtered differently, not a second mode — so they are message
  *    types, decided "from the start" (§8.5) rather than bolted on.
  *  - Mode negotiation. §1.1's boot handshake needs a link that exists BEFORE a
@@ -99,7 +99,7 @@ typedef enum {
     RID_LINK_MSG_LOG      = 0x11,  /* a line of the co-processor's own log */
 
     /* --- P4 -> C6: what to do ----------------------------------------- */
-    RID_LINK_MSG_MODE_GET = 0x20,  /* the boot handshake, PHASE5-ANALYSIS §1.1 */
+    RID_LINK_MSG_MODE_GET = 0x20,  /* the boot handshake, COPROCESSOR §1.1 */
     /* One byte of mode, and optionally a second: which ears to run, as a
      * RID_LINK_RADIO_* mask. The two cannot listen at the same time (see the
      * note on RID_LINK_RADIO_BLE), so telling the co-processor which ones are
@@ -216,7 +216,7 @@ typedef enum {
      * It also leaves the sniffer's channel hopping for as long as the link
      * is up. Nothing here is ever automatic,
      * ever a sweep, ever on a timer: one device, chosen by a person
-     * (PHASE5-ANALYSIS §11.9). The RSP says only whether the walk was
+     * (SCANNERS §11.9). The RSP says only whether the walk was
      * STARTED; what it finds arrives as RID_LINK_MSG_GATT.
      *
      * CONNECT: seq(1) + addr_type(1) + addr(6), address most significant byte
@@ -376,7 +376,7 @@ typedef enum {
  * them can be true at a time.
  *
  * MODE 2 WAS RESERVED FOR 802.15.4 CAPTURE, and that is not being built --
- * PHASE5-ANALYSIS §8.3 costed it as a genuine third mode (a separate protocol
+ * SCANNERS §8.3 costed it as a genuine third mode (a separate protocol
  * on the same front end, mutually exclusive with everything else here) and the
  * decision is that it never earns that. The value stays 2 rather than being
  * deleted, because it turned out to already mean something real: it is what
@@ -480,7 +480,7 @@ typedef struct {
      * field was called `heard`, and reading them as the whole co-processor is
      * how a Wi-Fi capture that forwarded nothing was reported as measured. */
     uint32_t ble_heard;
-    /* Dropped by the co-processor's own dedupe and rate limit. PHASE5-ANALYSIS
+    /* Dropped by the co-processor's own dedupe and rate limit. COPROCESSOR
      * §8.2 makes that filtering mandatory — a busy street would swamp the link
      * otherwise — and a filter that never says how much it discarded is
      * indistinguishable from a quiet street. */
@@ -518,7 +518,7 @@ bool   rid_link_status_decode(const uint8_t *in, size_t len, rid_link_status_t *
  * the chip that is hardest to test.
  *
  * So the co-processor forwards what it heard and the P4 decides what it was.
- * What the co-processor DOES own is the filtering PHASE5-ANALYSIS §8.2 makes
+ * What the co-processor DOES own is the filtering SCANNERS §8.2 makes
  * mandatory: one record per address, sent when the payload changes or the
  * rate limit lets it through. That needs no parsing -- a drone's payload
  * changes on every position update and flows, a static beacon repeats itself
@@ -560,7 +560,7 @@ bool   rid_link_ble_obs_decode(const uint8_t *in, size_t len, rid_link_ble_obs_t
  * Beacon parser: scan_net_observe() wants SSID, channel, band, security and
  * PHY already extracted, and the host bridge hands them over that way. A
  * Beacon is also several hundred bytes of information elements where an
- * advertisement is thirty -- forwarding them raw is the flood PHASE5-ANALYSIS
+ * advertisement is thirty -- forwarding them raw is the flood COPROCESSOR
  * §8.2 says the link must not carry.
  *
  * The co-processor walks those elements once and gets both answers out of the

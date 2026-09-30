@@ -1,5 +1,5 @@
 /* Flipper-backed NFC-A card emulation for the board layer. See
- * docs/FLIPPER-NFC-PORT.md (layer 4, listener).
+ * docs/apps/NFC.md (layer 4, listener).
  *
  * Companion to flipper_nfc_mfc.h (read/write). This runs Flipper's ported
  * listener stack so the device answers a reader as a card:

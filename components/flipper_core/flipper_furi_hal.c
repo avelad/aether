@@ -14,7 +14,7 @@
  * not a fallback: Flipper's driver polls MISO for CHIP_RDYn while CS is low,
  * which a hardware-CS bus cannot expose, and false means "ready". The chip is
  * ready within ~150 us of a wake, which board_subghz waits out before its first
- * access. See docs/SUBGHZ-PORT.md and docs/FLIPPER-NFC-PORT.md. */
+ * access. See docs/apps/SUBGHZ.md and docs/apps/NFC.md. */
 #include "furi.h"
 
 #include "driver/gpio.h"

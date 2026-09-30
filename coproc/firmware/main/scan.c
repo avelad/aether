@@ -8,7 +8,7 @@
  * that is hardest to test. So this forwards what it heard and the P4 decides
  * what it was -- see the note on rid_link_ble_obs_t.
  *
- * What it DOES own is the filtering PHASE5-ANALYSIS §8.2 makes mandatory: in a
+ * What it DOES own is the filtering SCANNERS §8.2 makes mandatory: in a
  * busy street the raw advertisement rate is a flood and the link would drown.
  * One record per address, sent when the payload changes or when the repeat
  * interval lets it through. That needs no parsing, which is the point: a
@@ -16,7 +16,7 @@
  * shop beacon repeating itself is dropped after the first.
  *
  * Observer only. This chip never advertises, never connects and never pairs --
- * PHASE5-ANALYSIS §8.4 -- and the roles are switched off in sdkconfig so that
+ * SCANNERS §8.4 -- and the roles are switched off in sdkconfig so that
  * is a property of the build and not a promise in a comment.
  */
 #include <string.h>

@@ -1,12 +1,13 @@
-# Bring-up: what to do the day the board arrives
+# Hardware: the boards, measured
 
-Written against the LILYGO driver at `7d01866` / `cpp_bus_driver 24d8e10`, with
-the API surface read rather than remembered. Every item below names what to
-measure and what would count as a failure, because a bring-up list whose items
-cannot fail is a wish list.
-
-Ordered by *what is unverifiable without hardware and blocks everything else*
-first.
+> **Facts and measurements, not status.** What works on each board lives in
+> [ROADMAP.md](ROADMAP.md). This document is what the hardware turned out to be
+> when measured — which is not always what the datasheet or the vendor driver
+> said — plus the LILYGO driver's history and the questions still open.
+>
+> It began as the bring-up checklist written before the board arrived, against
+> driver `7d01866`. Every item named what to measure and what would count as a
+> failure; the answers are recorded where the questions were.
 
 ---
 
@@ -251,38 +252,6 @@ that the first time somebody unscrewed the antenna. External is a session
 choice, in Settings › Meshtastic, and it dies with the session. And whichever is
 chosen serves both directions: one antenna, transmit and receive.
 
-### The GPS issue next door, and what it is not
-
-`wadamesh` issue 268 is a T-Display-P4 that cannot get a GNSS fix. It is closed
-with no visible resolution, and **none of it applies here** — worth recording so
-nobody chases it again:
-
-* Their symptom is `610 bytes, 10 lines in 1.2 s @ 9600 baud` with **no complete
-  `$` sentence**, which is a baud or framing fault. We decode NMEA cleanly and
-  always have; our fault was the antenna.
-* The `voltage value 0 is out of the recommended range [500, 2700]` in their log
-  is the **P4's own internal LDO** — that millivolt range is the chip's — and
-  not an antenna bias. An earlier reading of this as active-antenna power was a
-  guess with nothing behind it.
-* Their GPS wake finding matches ours: XL9535 **IO11 must be HIGH** or the
-  module sleeps and the UART goes silent. We raise it through
-  `l76k->Sleep(false)`, which is why we get sentences at all.
-
-*What is worth keeping is a disagreement in the pin map.* Theirs and LILYGO's
-agree on fourteen of sixteen XL9535 pins and differ on two:
-
-| Pin | wadamesh | LILYGO driver |
-|---|---|---|
-| IO6 | `IO_5V_EN` | `kAudioPowerEn` |
-| IO10 | `IO_VCCA_EN` | `kUsbPhyPowerEn` |
-
-Both maps are reverse-engineered from the same board, one by the vendor. Nothing
-here needs the answer today and **nothing in issue 268 settles it** — but if a
-power-rail question ever appears, this is the pair to be suspicious of. They
-also power-CYCLE the rails at boot (VCCA low; 5 V high/low/high; 3V3
-low/high/low, 200 ms apart), which our driver does not, and which nothing we
-have measured says we need.
-
 ### The GPS issue next door: both its lessons were already true here
 
 `wadamesh` issue 268 is a T-Display-P4 that could not get a GNSS fix. It turns
@@ -330,49 +299,24 @@ measured says we need to.
 
 ---
 
-**Still unanswered, and still blocking:** the power button's GPIO (§5c), which
-no log can reveal — it needs a person reading `hardware/` at zoom. And §1's
-antenna question, which needs two radios and a known sender.
-
-**New and unexplained:** `board: open /dev/video0 failed`, seen once at 54 s.
-The camera is next on the list regardless.
+**Still open:** the V1 power button's GPIO (§5c), which no log can reveal — it
+needs a person reading `hardware/` at zoom.
 
 ---
 
-## 1. The two questions nothing in this repo can answer
+## 1. The two questions that could have changed the design — answered
 
-**The antenna switch.** `os_svc.h` has carried this since it was written:
-ARCHITECTURE §2 leaves open whether the base board's SKY13453 forces LoRa and
-the co-processor to share a path in a way that breaks concurrent receive. Our
-whole radio model says Meshtastic excludes nothing. **If that is wrong, the
-model needs a third arm and several screens change.**
+**The antenna switch.** The worry was that the SKY13453 forced LoRa and the
+co-processor to share a path, which would have made Meshtastic exclusive with
+Remote ID. It does not: it selects between the on-board LoRa antenna and the
+MMCX socket (§0, *The SKY13453 answered*). The radio model stands.
 
-*Measure:* run Remote ID and Meshtastic together, with a known LoRa sender.
-Count packets received on each with the other idle, then with the other active.
-*Fails if* either count drops materially.
-
-**Does `board_screen_off(true)` cut the backlight, or only the panel?** We call
-`hi8561->SetScreenOff()`, which blanks the display. The backlight is a separate
-PWM object and nothing stops it. If the LED string stays lit behind a black
-panel, the screen-off timeout saves almost nothing, on the single largest draw
-the device has.
-
-*Measure:* current draw with the screen on, after the auto-off timeout, and with
-`hi8561_backlight->DisableOutput()` called by hand.
-*Fails if* the second and third differ.
-
-> **Half of this one is already answered, and it was a bug.** Both panels answer
-> `SetBrightness()` by writing DCS `WRDISBV` — right for an AMOLED, which emits
-> its own light, and meaningless on a TFT whose light comes from an LED string
-> the panel does not drive. **The brightness slider was writing to the wrong
-> chip**, and the backlight sat wherever the boot fade left it: 100 %.
->
-> Found by reading LILYGO's own application, `lilygobox-espidf`, which drives
-> this panel through the PWM and not through the panel command. It is fixed
-> here, with their quadratic map (perceived brightness goes as roughly the
-> square root of luminance, so a linear duty wastes the bottom of the slider)
-> and their 10 % floor. **Still needs the board to confirm the slider now moves
-> anything.**
+**Does screen-off cut the backlight?** Not applicable to this board: it is the
+RM69A10 **AMOLED**, where the panel is the light and brightness is a DCS
+command. The question remains for the HI8561 TFT variant (the AIR), where the
+backlight is a separate PWM and the slider now drives it with LILYGO's quadratic
+map and 10 % floor. What is left to measure on the AMOLED is whether panel
+sleep saves meaningfully more than blanking (§3).
 
 ---
 
@@ -407,7 +351,7 @@ never make. None is speculative; the signatures are in
 | IMU | **done** | It follows the screen. It cannot be slept "when no app needs it", because auto-rotate reads the accelerometer from `os_ui` continuously whatever is on screen — but a device in a pocket has nothing to rotate, so `os_power` sleeps it with the display. |
 | GNSS | **already correct** | Checked rather than assumed: `board_gps_stop()` calls `l76k->Sleep(true)` and `svc_gnss` already runs a hold-based power policy. Nothing to do. |
 | Screen | open | `SetScreenSleep(bool)` — see §1. **On this board the panel is the light**, so there is no LED string left lit behind a black screen; what is left to measure is whether sleep beats off on an AMOLED |
-| Power off | **built, untested on hardware** | The long-press menu exists (`os_powermenu`), and `board_prepare_power_off()` is called from it. **The button's GPIO is still unknown** — `OS_POWER_BUTTON_GPIO` is -1 and the task does not start, so on the board this menu is unreachable until somebody reads the pin off `hardware/`. |
+| Power off | **built, untested on hardware** | The long-press menu exists (`os_powermenu`), and `board_prepare_power_off()` is called from it. **On V1 the button's GPIO is still unknown** — `OS_POWER_BUTTON_GPIO` is -1 there and the task does not start, so the menu is unreachable by button until somebody reads the pin off `hardware/`. V2 uses GPIO 11 from its driver config. |
 | Boot | **measured: 5180 ms** | `Init(kSync)` serialises every peripheral bring-up, and on real hardware that is five seconds of black screen before LVGL even starts. `kAsync` is now the biggest boot win available — see §0 |
 | Logs | open | runtime log levels (`80e74fc`) — turn the driver's chatter down in a release build |
 
@@ -503,10 +447,10 @@ Fixed: `board_sd_poll()` unmounts through the driver.
    this filesystem on this card, and swapping one unverified call for another
    unverified call is not an improvement, it is a different guess. *Measure with
    a card yanked mid-write, then fix.*
-2. **Cutting the co-processor while esp-hosted holds a bus.** LILYGO bumped
+2. **Cutting the co-processor while the link holds a bus.** LILYGO bumped
    `esp_hosted` specifically for "SDMMC deinit handling" (`9d05654`). Our
-   airplane mode now cuts the C6's enable line, and when the hosted link exists
-   it will have to be torn down *first* — the card is on SDMMC slot 0 and the
+   airplane mode cuts the C6's enable line, and the SDIO link has to be torn
+   down *first* — the card is on SDMMC slot 0 and the
    C6 on its own interface, but a host driver left waiting on a chip that
    vanished is the shape of the bug they fixed.
 3. **USB mass storage** (`1d4f883`) — they added flash-drive support and made
@@ -639,14 +583,261 @@ errors". That is the policy `board_init()` here has had since the first boot —
 a failed `Init()` logs and carries on, and only a missing panel is fatal — so
 there is nothing to adopt, just a second opinion that it was the right call.
 
-## 6. The order to do them in
+## 6. Open measurements
 
-1. §1's two measurements. Both can invalidate a design decision, and finding
-   that out after building on top of it is the expensive path.
-2. Airplane mode against a real rail (§2).
-3. `board_prepare_power_off()` on the power button — the smallest item here, and the
-   one whose absence risks a corrupt card.
-4. ~~The sleep calls in §3~~ — audio and the IMU are done, GNSS was already
-   right. What remains there is the screen, which §1 has to answer first.
-5. Then §5's list, in the order it is written: power-off charging is the one
-   with a user-visible hole behind it.
+1. **Airplane mode against the real rail** (§2): the co-processor unpowered,
+   and the link recovering on the way out.
+2. **The V1 power button's GPIO** (§5c), then `board_prepare_power_off()`
+   behind it — the item whose absence risks a corrupt card.
+3. **Power budget**: current per radio mode and screen state with a USB meter.
+   The DPI panel holds a max-CPU PM lock while it exists, so power management
+   alone saves nothing until screen-off tears the panel down.
+4. **AMOLED sleep versus blank** (§3).
+5. **microSD removal detection** with a card pulled mid-write (§5b).
+6. §5's list from LILYGO's application, in order: power-off charging first.
+7. **V2 and AIR**: everything in §5d, the day a board exists.
+
+---
+
+## 7. The LILYGO driver: pin history
+
+### The driver: pinned to a `main` commit, vendored as submodules
+
+**Now at `b1e4cea`** (2026-09-28), with `cpp_bus_driver` at `acf1ba2` — again
+the exact pair LILYGO's own `lilygobox-espidf` pins. All three P4 targets build.
+
+- **`b1e4cea` moved a decision into the application.** `DeinitPower()` on V2
+  and the AIR no longer drops the peripherals' 3.3 V enable; the new
+  `SetPower3v3Enabled()` does, and the caller is expected to isolate the
+  GPIOs first — a rail cut with signal lines still driven back-powers the
+  chips, and an I2C part can come back locked. `board_prepare_power_off()`
+  now does both, the way LILYGO's `cdc2c29` does. Without it the rail would
+  have stayed up through our deep sleep. Unmeasured on either board.
+- **Restart is a power cycle on V2 and the AIR**, adopted from LILYGO's
+  `cdc2c29`: `board_restart()` shuts the drivers down, isolates the GPIOs,
+  cuts 3V3 and deep-sleeps 5 s on a timer so the parts discharge — a warm
+  reset never took their power away, and LILYGO saw chips come back locked.
+  An image pending OTA verification or a switched boot partition still gets
+  `esp_restart()`, so the bootloader's rollback is not bypassed. The power
+  menu, the language change and the factory reset all go through it; V1 keeps
+  `esp_restart()`. Unmeasured on either board.
+- `acf1ba2` only changes HI8561 gesture logging.
+
+**Before that, `96bf067`** (2026-09-23), with `cpp_bus_driver` `83f8871`.
+V1 flashed on it and booted clean (one ROM banner, no missing peripheral, the
+ICM-20948 detected, the whole keyboard accessory up on its new bus). What the
+eight commits since `00e4138` changed:
+
+- **`f13a77d`, breaking.** `status()` → `chip_status()`; the per-chip
+  `IsPt4103Ready`, `IsSy7200aReady`, `IsHi8561TouchReady`, `InitSx1262`,
+  `IsSx1262Ready` went private behind `IsScreenBacklightReady`, `IsTouchReady`,
+  `InitRadio` + `radio_type()`. The keyboard's backlight became its own
+  `keyboard_sy7200a` — **on V2 the old name, `sy7200a`, is the screen's**, so
+  the rename is not cosmetic. And the keyboard expansion is now shared between
+  V1 and V2 (Phase 9).
+- **V1's buses moved.** The onboard I²C is on LP I²C now, and the accessory's
+  on a hardware port instead of bit-banged — the bus the sub-GHz antenna switch
+  used to lose transactions on.
+- **`96bf067`: V1 autodetects its IMU**, ICM-20948 or QMI8658 + QMC6309, and
+  `board_read_accel` / `board_read_mag` now follow `imu_type()`. The second
+  variant's axes are **not verified**: the compass frame was only ever measured
+  on the ICM-20948.
+- `9d8e0d7` … `0193cd0` and `cpp_bus_driver` `83f8871`: the AXP517 rewrite
+  (PD/PPS sink, NTC, 64 mA termination). Aether does not drive the AXP517 yet,
+  so this is inventory, not a change.
+- `lewisxhe/sensorlib` 0.4.1 is now pulled in for V1 as well (the QMI8658 and
+  QMC6309 come from it), and `bhi2xy_sensorapi_cpp_bus_driver` for V2.
+- The AIR spiffs-include bug is **still present** at `96bf067` and at `b1e4cea`; the patch stays.
+
+**Before that, 2.3.0** (`00e4138`, 2026-09-15), with `cpp_bus_driver` 2.3.0
+(`ea846e9`) and the three bridge libraries at 1.1.0. What that bump cost,
+since "update the submodules" understates it:
+
+- **Header renames.** `lilygo_device_driver_library.h` → `lilygo_device_driver.h`,
+  and the per-device headers moved under `device/<board>/`. Three files here.
+- **`Es8311::SetClockReconfig` → `ReconfigureClock`.** A rename, but the
+  compiler helpfully suggests `SetClockCoeff`, which is *half* of it — the
+  codec's dividers without the I2S peripheral's clock. Taking the suggestion
+  compiles, links, and plays audio at the wrong speed. There is now a comment
+  at the call site saying so.
+- **PCF8563 rewritten** around the datasheet. `CheckClockIntegrityFlag()` is
+  gone and unmourned: it returned true when integrity was *good*, which is the
+  opposite of what its name says, and this repository had already been bitten
+  by that. `GetTime()` now returns the VL flag alongside the time, from the
+  same burst read. `TimeAlarm` → `Alarm`, and arming is two calls because
+  `SetAlarm()` deliberately restores the previous interrupt-enable rather than
+  setting it.
+- **An upstream bug.** `t_display_p4_air/driver.cpp` at 2.3.0 uses
+  `SpiffsConfig` / `InitSpiffs()` without including the header 2.3.0 moved
+  them into, so **the AIR target does not compile as published**. One line,
+  carried in `tools/patches/`.
+- **Two local patches were found only because the bump refused to check out
+  over a dirty submodule** — including the OV2710 alternate-address detect
+  that is the reason the camera works at all. Both are now tracked in
+  `tools/patches/` with a README, which is what should have existed before.
+
+The `compatibility_2_x.h` shim upstream ships absorbs the `*Guide` → `*Base`
+and `HardwareI2c1` → `HardwareI2c` renames. It is documented as going away in
+3.0.0, so that is a bill deferred, not paid.
+
+**`00e4138` (2026-09-15), taken on top**, adds shared USB-host/Ethernet
+helpers. It carries one more breaking change that cost this repository
+nothing only because nothing here calls it: `SetUsbHostPowerEnabled()` is now
+**V2-only** on `TDisplayP4Driver` — V1's implementation was deleted outright,
+and the AIR's became a no-op returning true. On V2 the pin also moved, from
+`kUsbPhyPowerEn` (XL9535 IO13) to `kUsbHostPowerEn` (IO10), with a new
+`InitUsbHostPower()` beside it. Anything that later wants USB-host power has
+to ask per board, and on the AIR must not believe the return value.
+
+It does **not** add a dependency: `idf_component.yml` is unchanged between
+`978365b` and `00e4138`, so the `iot_usbh_ecm` / `iot_eth` components the
+commit message mentions are the example repository's, not the driver's.
+
+The AIR spiffs-include bug is **still present** at `00e4138`; the patch stays.
+
+Previously pinned to
+[`2a039bd`](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/commit/2a039bda881b8ec07b15ae3d6b39134af4b5a65e)
+(`main`, 2026-08-07, version 2.1.1), vendored under `libraries/` as a git
+submodule together with the four libraries it needs. History below, because the
+reasoning matters and one conclusion in it was wrong.
+
+A `git:` dependency takes any ref in `version:` — tag, branch or SHA — so a
+commit could always have been pinned if it were fetchable. It was not, and the
+reason is one line of the driver's own `idf_component.yml`:
+
+```yaml
+usp_cpp_bus_driver:
+  path: "../usp_cpp_bus_driver"
+```
+
+A **local sibling path**, not a registry name and not a git URL — so the
+component manager has nowhere to look. Verified rather than assumed:
+`usp_cpp_bus_driver` is 404 on GitHub under Xinyuan-LilyGO and 404 on the
+Espressif registry, as are `stsw-st25rfal002_cpp_bus_driver` and
+`bhi2xy_sensorapi_cpp_bus_driver`. And it is not only an AIR problem: that
+first one is matched for `T_DISPLAY_P4`, our base target.
+
+**The ask, tracked in [issue #1](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/issues/1),
+has been answered — and the answer is no, with a workable alternative.**
+
+LilyGO [replied on 2026-08-07](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/issues/1#issuecomment-5210931002).
+They confirm the driver cannot be consumed as a standalone `git:` dependency,
+and they **will not** publish the supporting libraries to the Espressif
+registry. That is deliberate, not an oversight: several are hardware-specific
+bridge components released in lockstep with the driver, and keeping them as
+submodules is how they pin compatible revisions together.
+
+**Two things in our own analysis above need correcting.** The 404s were real
+but the conclusion drawn from them was too strong: the libraries are not
+unpublished, they are published **under the `Llgok` account** rather than
+under `Xinyuan-LilyGO`, which is the only place we looked. Verified:
+
+| Repository | | |
+|---|---|---|
+| [`Llgok/cpp_bus_driver`](https://github.com/Llgok/cpp_bus_driver) | public | GPL-3.0 |
+| [`Llgok/usp_cpp_bus_driver`](https://github.com/Llgok/usp_cpp_bus_driver) | public | GPL-3.0 |
+| [`Llgok/stsw-st25rfal002_cpp_bus_driver`](https://github.com/Llgok/stsw-st25rfal002_cpp_bus_driver) | public | GPL-3.0 |
+| [`Llgok/bhi2xy_sensorapi_cpp_bus_driver`](https://github.com/Llgok/bhi2xy_sensorapi_cpp_bus_driver) | public | GPL-3.0 |
+
+**All four are GPL-3.0, so vendoring them alongside this repo is clean.**
+
+**The supported route is git submodules in a sibling layout**, demonstrated by
+[`lilygo_device_driver_example`](https://github.com/Xinyuan-LilyGO/lilygo_device_driver_example):
+every library sits under `libraries/` as a sibling, so the driver's own
+`path: "../usp_cpp_bus_driver"` resolves, and `main/idf_component.yml` points
+at the driver with `override_path`. Pinning a commit is then a `git -C
+libraries/lilygo_device_driver checkout <sha>` — which is how `2a039bd` above
+is pinned.
+
+**What this changes for us:**
+
+- **The pin is achievable.** Everything in the table below becomes reachable —
+  including `SetEsp32c6PowerEnabled` for a real airplane mode and
+  `SetScreenSleep` for the panel half of screen-off.
+- **The AIR target stops being blocked.** The note further up says AIR is
+  deferred to Phase 8 "gated on the public driver". The deps are public and
+  GPL-3.0; that gate can go. The `board/` AIR path is already written.
+- **The cost is the clone.** Building stops being `git clone && idf.py build`
+  and becomes `git clone --recursive`, with a `libraries/` tree and four
+  submodules to keep in step. That is a real change for anyone building this
+  and belongs in the README before it belongs in the build.
+
+**Not done yet — this is a decision, not a chore.** Weigh the power APIs and
+AIR against pinning ourselves to four submodules under a personal account.
+
+### What 66 commits of `main` would buy us
+
+Worth knowing, because most of it is power and we have nowhere else to get it.
+v2.1.0 offers `SetSleep(SleepLevel, bool)` and little else; the target commit
+has a per-peripheral surface:
+
+| New API | What it is for here |
+|---|---|
+| `SetEsp32c6PowerEnabled(bool)` | **Airplane mode that actually cuts the co-processor**, rather than only telling it to stop |
+| `SetScreenSleep(bool)` | The panel half of screen-off, which `board_screen_off()` currently does with the backlight alone |
+| `SetRadioPowerState`, `SetAudioPowerEnabled`, `SetCameraPowerEnabled`, `SetEthernetPowerEnabled`, `SetSdPowerEnabled`, `SetUsbHostPowerEnabled` | Per-subsystem rails. Wider than this table originally claimed |
+| `SetL76kSleep`, `SetIcm20948Sleep` | GNSS and IMU, both of which we already power on demand |
+| `SetEs8311PowerState` | The audio codec, idle most of the time |
+| `SetSx1262/Lr2021/Cc1101/Nrf24l01PowerState` | Per-radio, for Phase 6 and the keyboard accessory |
+| `IsBq27220Ready()`, `IsXl9535Ready()`, … | Presence probes for chips we currently assume are there |
+| `Deinit*` / per-peripheral `Init*` | Bring a thing down and back without a reboot |
+
+**One measured number worth copying out before it is lost:** commit `a8220bc`
+says `kUsbPhyPowerEn` must be left permanently ON on the ESP32-P4 or the board
+draws **an extra 20 mA**. That is a vendor measurement nobody derives from a
+schematic.
+
+**It touched `board/` and only `board/`**, as predicted. What actually broke
+was not the renames listed here but the `cpp_bus_driver` 2.2.0 rewrite:
+`xyzFloat` became `Icm20948::Vector3`, `getMagValues`/`getGValues` became
+`ReadMagnetometer`/`ReadAcceleration`, and `Xl95x5::Value` was dropped for a
+plain level. Nine errors, all in `board.cpp`.
+
+One thing improved in passing: the old accessors returned `void` and could not
+distinguish a live reading from a dead bus, so a failed transfer surfaced as
+(0,0,0) — a valid-looking "north" and a valid-looking "flat". The 2.2.0 calls
+return `bool` and `board_read_mag`/`board_read_accel` now propagate it, plus
+the magnetometer's `overflow` flag, which the datasheet says invalidates the
+sample.
+
+**Not wired yet, deliberately:** `SetEsp32c6PowerEnabled` into airplane mode
+and `SetScreenSleep` into `board_screen_off`. Both are one line, and both cut
+power to something that has to come back. That needs a board on a desk, not a
+compiler — Phase 8.
+
+**What it costs.** Cloning is `--recursive` (the driver has nested submodules
+of its own, via `usp_cpp_bus_driver` → `Lora-net/usp`), and five pinned
+submodules now have to be moved in step. Four of the five are under a personal
+account, `Llgok`. All GPL-3.0.
+
+---
+
+## 8. Board variants: the V1/V2 Kconfig trap
+
+**The trap, and why it is written down here.** V1 and V2 are the *same* Kconfig
+device — `CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4` is set for both — separated
+only by a second choice, `DEVICE_VERSION_V1` / `_V2`, defaulting to V1. They
+also share one C++ class, `TDisplayP4Driver`, whose members are `#if`-d on that
+macro. So a V1-shaped call fails at the member, late and one file at a time, and
+a V2 build that loses its `SDKCONFIG_DEFAULTS` does not fail, it silently
+produces a V1 binary.
+
+`board.cpp` splits three ways (`BOARD_IS_BASE` / `BOARD_IS_V2` /
+`BOARD_IS_AIR`) with `BOARD_HAS_*` macros where boards genuinely overlap — now
+including `BOARD_HAS_KBD_EXPANSION` and `BOARD_HAS_PANEL_CHOICE` for V1 + V2.
+The accessory's files (`board_nfc`, `board_subghz`, `board_nrf_scan` and the two
+Flipper SPI bridges) test for any T-Display-P4. The pins that differ and that C
+files carry as bare numbers (GDO0 25/30, NFC IRQ 26/27) switch on the version
+and are `static_assert`ed against the driver's.
+
+---
+
+## 9. Power and battery, measured
+
+### The battery screen is alive, and says what it costs
+
+**On the board.** It was drawn once on entry and then sat there, showing a figure from thirty seconds ago about a thing that moves. Every value is now a label rewritten on a one-second timer, and the gauge answers far more than a percentage: draw (mA), power, voltage, temperature, and capacity now against capacity when new. The draw is the one that earns its place — switching a radio on moves it by a couple of hundred milliamps, and no other screen on this device can say what a feature costs. MEASURED against the pack: 4.10 V, 39.7 °C, 970 of 1 000 mAh. The current reads 0 on a cable at 97 %, which is what a terminated charge looks like; **left: watch it on battery**. The direction comes from the status flags rather than the sign of the register — TI's datasheet and cpp_bus_driver's header disagree about which way is discharge, so the reading is a magnitude and the flags say the rest
+
+### The status bar tells charging from plugged-in
+
+**Battery, charging and full-on-cable seen on two V1s; the switch-off fix is measured and flashed but not yet looked at, and the charge-terminated-at-95 % rule is inferred.** It was one battery outline, always drawn full, with the state in its colour, and charging and "full on a cable" were the same blue. Now the glyph says where the power comes from: bars for the level on battery (green / amber < 35 % / red < 15 %), a bolt while charging, a green plug when full on a cable, and a blue plug with no percentage when the battery is not connected. TWO GAUGE FACTS UNDER IT, both measured or read, not assumed: BatteryStatus() [DSG] is clear in CHARGE *and* in RELAX (TI SLUUBD4A §1.1.11), so `charging` now needs ≥ 40 mA — a magnitude, so the disputed sign stays out of it; and **the battery switch is invisible to BATTPRES** — switched off with USB in, BATTPRES stays set, SOC freezes and 0–9 mA flows (560 mA the moment it is switched back on). A cable in, nothing going in and below 95 % is therefore reported as "battery disconnected" after 5 s; at or above 95 % it is a finished charge, because the LGS4056H terminates before the gauge sets FC (seen idle at 97 %). CHGINH is not used: the gauge runs on its INTERNAL temperature, which is its own die heating under charge (38→46 °C in 30 s), and the charger ignored the flag at 45 °C. The Settings "Temperatura" row is that die, not the cell. Settings → Power & battery gains a Power source row and a "External only · Battery disconnected" screen. **Left: the keyboard's 2×21700 pack is on hold** — the keyboard carries no gauge, charger or ADC tap, and whether it feeds VBUS or VBAT decides if a configurable capacity means anything; asked upstream in [Xinyuan-LilyGO/T-Display-P4#32](https://github.com/Xinyuan-LilyGO/T-Display-P4/issues/32). V2/AIR (AXP517) still report no battery through `board_battery_read`.

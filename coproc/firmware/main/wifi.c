@@ -5,7 +5,7 @@
  * Beacon parser -- scan_net_observe() wants SSID, channel, security and PHY
  * already extracted -- and a Beacon is several hundred bytes of information
  * elements where an advertisement is thirty. Forwarding them raw is exactly the
- * flood PHASE5-ANALYSIS §8.2 says the link must not carry.
+ * flood SCANNERS §8.2 says the link must not carry.
  *
  * One walk over those elements answers both questions: the survey's fields, and
  * whether the vendor element Remote ID rides in is present. That is not a

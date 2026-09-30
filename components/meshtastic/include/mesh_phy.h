@@ -55,7 +55,7 @@ typedef struct {
 
     /* Milliseconds of transmit time this hour, for the duty-cycle budget. The
      * EU 869.4-869.65 MHz sub-band allows 10%, which is a real constraint and
-     * not a formality — see docs/PHASE6-MESHTASTIC.md 2. */
+     * not a formality — see docs/apps/MESHTASTIC.md 2. */
     uint32_t (*airtime_ms)(void);
 
     /* Rolling utilization: all detected LoRa activity over one minute, and

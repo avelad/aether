@@ -1,5 +1,5 @@
 /* `.sub` files: Flipper's own format, read and written by Flipper's own code.
- * This is phase 4 of docs/SUBGHZ-ANALYSIS.md. See docs/SUBGHZ-PORT.md.
+ * docs/apps/SUBGHZ.md §4.4 is the design.
  *
  * WHY THIS IS SO SHORT. Almost nothing here is ours. `flipper_format` and its
  * stream layer are vendored and built in flipper_core over a Storage shim, and

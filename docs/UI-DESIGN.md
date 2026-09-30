@@ -1,123 +1,5 @@
 # How a screen is laid out
 
-## Optional physical keyboard and lock screen (implemented)
-
-The [LILYGO T-Display P4 Keyboard](https://lilygo.cc/products/t-display-p4-keyboard)
-is an optional accessory, not part of the guaranteed input surface. Every app
-and the lock must remain usable through touch without it, in portrait and
-landscape. NFC is the existing hardware-dependent exception: its reader rides
-the accessory, so `app_nfc` declares `needs_keyboard` and the shell hides/gates
-it using the stable `board_keyboard_present()` capability. Preserve that gating.
-Attaching the accessory can hold landscape if the user's keyboard-rotation
-setting is enabled; it must not force an assumption in the layout itself.
-
-The lock keeps its 112px PIN keys visible even with three notification groups.
-Without a PIN, notification previews use 26px body text, a minimum 96px card
-and at most two wrapped lines. In landscape those previews occupy a separate
-column. With a PIN only app names/counts appear, using 20px captions and
-non-actionable cards. An incorrect PIN shows a localized error until typing
-the next attempt.
-
-Notification changes reconcile cards live, preserving partial PIN input and
-unchanged card objects. Stable notification identities, rather than mutable
-ring indexes, determine what a preview opens after unlocking. Locking closes
-existing banners/shade and blocks future notification overlays/activation until
-unlock; notifications remain stored and can still sound/vibrate as configured.
-Physical keys, including Home and Record, are claimed even without a PIN so
-they cannot type into or activate the app underneath. Touch always remains
-available; physical PIN entry is an additional route, not a requirement.
-
-## Settings overview (implemented)
-
-Settings stacks five full-width sections in both orientations: Connections,
-Display & sound, Security & preferences, Location & maps, and System.
-Portrait uses one column of options; landscape uses two columns inside each
-section, ordered left to right by row. One vertical scroll reaches all 20
-options. Rotation resizes existing rows without replacing live controls.
-
-Rows retain 96px touch targets, 56px coloured icon tiles, 26px titles and 20px
-live summaries beneath the titles. Section headings use 20px text;
-the chosen device name uses 32px text. Margins are 16px and
-columns are separated by 24px. The airplane switch keeps its original action;
-all other rows open the existing detail screens. All copy uses the six
-application language tables.
-
-## Contacts overview (implemented)
-
-Contacts uses one explicit type scale in both orientations: 32px screen/contact
-headings, 26px names, values, input and actions, and 20px field labels,
-organisation/job metadata and result counters. Detail labels and values form
-compact pairs with a 4px internal gap; screens use 16px margins and spacing.
-
-Portrait stacks the toolbar and 96px search field. Landscape places them in
-one row, reflowing on rotation without losing the query. Import has a text
-label; Add, Import, Clear and detail actions have 96px targets. Clear appears
-beside the search only while a query is present. The compact caption reports
-matched/total contacts. Empty books and searches without matches use os_empty
-inside the list, with the result counter hidden to avoid duplicate messages.
-
-Search matches display names, organisations, every phone and every email.
-Latin-1 case and accents are folded; phone spaces and separators are ignored.
-Other UTF-8 scripts remain searchable. Filtered rows retain original book
-indexes for opening/deleting, and editing/importing rebuilds the same filter.
-Names and secondary values occupy one bounded line each with ellipsis.
-Editor fields, type pickers and removal controls use 96px targets; add-field
-actions make the whole row tappable. Detail action labels wrap within buttons.
-
-## Remote ID aircraft overview (implemented)
-
-Remote ID uses Aether fonts, existing Material Symbols and native LVGL cards.
-Portrait stacks the title, two aircraft/position counters and aircraft list.
-Landscape places the title and compact counters in one header, leaving the
-full width below for aircraft. Aircraft rows remain reconciled.
-
-There is no large receiver-status card, link-age indicator or simulator text.
-The shell already gates the app on Remote ID being enabled. Counters come from
-the aircraft table, and the empty state explains reception limits without
-claiming the airspace is empty. All widgets use actual LVGL capabilities.
-
-## Maps usability M1–M8 (implemented)
-
-Map controls have fixed 96px effective targets with 112px spacing. Portrait
-keeps zoom at the top and layers/location at opposite bottom corners; landscape
-uses a top row. Selection never moves controls. Prefetch is only offered when
-tile downloading is online. Hints are bounded clear of those targets.
-
-The opaque selection card is a bottom card in portrait and a 376px side panel
-in landscape, with a wrapping 32px identity, 26px primary data, 20px metadata,
-an 88px close button and a 96px detail action. Overflow scrolls. A new selection
-hidden by its card moves the camera once; received coordinates never change.
-
-Aircraft use heading-oriented triangles (no heading stub for unknown direction);
-nodes use green/amber circles. Both selected types have a halo and contrasted
-labels. Hit storage covers all 1024 nodes, not just 24. Taps within a 44px radius
-that include multiple entities offer a scrollable identity picker.
-
-Layers have an explicit 96px close action, 96px whole-row toggles, position
-counts and an explanation that only visualization changes. They do not operate
-radios. The opening control remains usable to close the panel again.
-
-Location-off uses a bounded 560px dialog with an input-blocking scrim and 96px
-actions. The location target stays visible while waiting for a fix; the separate
-chip explains the wait even when tiles are missing. Touch does not require the
-optional keyboard. Waiting for coverage appears only in that chip, never again
-in the tile hint, including after tapping Location.
-
-Maps and Meshtastic load nodes with the same 30-day policy: ordinary expired
-nodes are omitted; favorites remain. Saved coordinates and last contact are
-identified separately, without inventing a position timestamp. The map card
-shows unknown Remote ID height/speed and absent node RSSI as missing, not zero.
-
-Node detail scrolls and reflows into metadata/actions in landscape. Field values
-wrap within bounded columns; Message and Favorite are 96px. Details opened from
-Maps expose a one-shot "Back to map" action and the shell Back uses the same
-route. Both restore camera, user-selected zoom (even uncached), selection and
-layer visibility. Normal detail navigation remains unchanged.
-
-The database capacity is 1024. Its SD text budget covers full names and public
-keys for every slot; temporary buffers are allocated only for load/save. Node
-list indexes are 16-bit so entries beyond 255 can be searched and sorted.
-
 APP-PATTERN says how an app is *built*. This says how big things have to be,
 and why — the numbers a layout has to hit before anyone can use it with a
 thumb.
@@ -129,31 +11,23 @@ panel. It does not take Material's components: this is a 43 mm-wide instrument
 with 24 apps, not a phone.
 
 Part 1 (§1–§9) is metrics: how big a thing has to be. Part 2 (§10–§17) is
-ownership: which of these things an app should not be building at all.
+ownership: which of these things an app should not be building at all. Part 3
+(§18–§23) records the specifications of individual screens and of the long-list
+mechanism, as built.
 
-> **Status — reconciled with the implementation and simulator (2026-09-16).**
-> §3, §11 and §12 retain the *before* measurements that motivated this work;
-> they are not a description of the shipping shell. The shell in §4 is built:
-> a 48 px status bar, a 96 px navigation bar in portrait, and a 96 px right rail
-> in landscape. Home is paged, and the 96 px touch and type scale in §2 and §7
-> is implemented through `os_metrics.h` and the generated 20/26/32 px faces.
->
-> `os_modal` and `os_empty` (§13) are also built and adopted at their known call
-> sites. In particular, Settings' PIN prompt now gets its scrim and Latin-1 font
-> from `os_modal`; the accented-glyph failure recorded in §12 is closed.
->
-> The simulator still has real work to report: the latest isolated TFT run of
-> `--audit-touch` reports 42 controls under the 88 px floor in three shapes,
-> with no Maps control under the floor. Existing Calculator/Settings findings
-> remain outside this pass. The former Meshtastic non-scrollable detail is now
-> scrollable and responsive. `--audit-fonts` passes with `0 bad`. These are findings, not
-> reasons to roll back the built shell.
+> **Reading this document.** §3, §11 and §12 keep the *before* measurements
+> that motivated the work; they do not describe the shipping shell. The shell in
+> §4 is built — a 48 px status bar, a 96 px navigation bar in portrait, a 96 px
+> right rail in landscape — as are paged Home (§5), the touch and type scale
+> (§2, §7, through `os_metrics.h` and the generated 20/26/32 px faces), and
+> `os_modal` and `os_empty` (§13). Open audit findings are reported by
+> `--audit-touch` and `--audit-fonts` themselves, not written down here.
 
 ---
 
 ## 1. The device, in millimetres
 
-Two panels ship, and they are not the same size (ARCHITECTURE §2.1):
+Two panels ship, and they are not the same size (ARCHITECTURE §2.2):
 
 | Panel | Pixels | Diagonal | Density | Glass |
 |---|---|---|---|---|
@@ -1001,3 +875,169 @@ one run in four with `recorder 4x4` and `24x24` — not small targets, but a row
 caught mid-layout, because the Recorder rebuilds its list on a timer and 25
 ticks was not enough. It settles for 90 now. A check that fails at random is a
 check people learn to re-run.
+
+---
+
+# Part 3 — Screen specifications
+
+## 18. The keyboard accessory and the lock screen
+
+The [LILYGO T-Display P4 Keyboard](https://lilygo.cc/products/t-display-p4-keyboard)
+is an optional accessory, not part of the guaranteed input surface. Every app
+and the lock must remain usable through touch without it, in portrait and
+landscape. NFC is the existing hardware-dependent exception: its reader rides
+the accessory, so `app_nfc` declares `needs_keyboard` and the shell hides/gates
+it using the stable `board_keyboard_present()` capability. Preserve that gating.
+Attaching the accessory can hold landscape if the user's keyboard-rotation
+setting is enabled; it must not force an assumption in the layout itself.
+
+The lock keeps its 112px PIN keys visible even with three notification groups.
+Without a PIN, notification previews use 26px body text, a minimum 96px card
+and at most two wrapped lines. In landscape those previews occupy a separate
+column. With a PIN only app names/counts appear, using 20px captions and
+non-actionable cards. An incorrect PIN shows a localized error until typing
+the next attempt.
+
+Notification changes reconcile cards live, preserving partial PIN input and
+unchanged card objects. Stable notification identities, rather than mutable
+ring indexes, determine what a preview opens after unlocking. Locking closes
+existing banners/shade and blocks future notification overlays/activation until
+unlock; notifications remain stored and can still sound/vibrate as configured.
+Physical keys, including Home and Record, are claimed even without a PIN so
+they cannot type into or activate the app underneath. Touch always remains
+available; physical PIN entry is an additional route, not a requirement.
+
+## 19. Settings home
+
+Settings stacks five full-width sections in both orientations: Connections,
+Display & sound, Security & preferences, Location & maps, and System.
+Portrait uses one column of options; landscape uses two columns inside each
+section, ordered left to right by row. One vertical scroll reaches all 20
+options. Rotation resizes existing rows without replacing live controls.
+
+Rows retain 96px touch targets, 56px coloured icon tiles, 26px titles and 20px
+live summaries beneath the titles. Section headings use 20px text;
+the chosen device name uses 32px text. Margins are 16px and
+columns are separated by 24px. The airplane switch keeps its original action;
+all other rows open the existing detail screens. All copy uses the six
+application language tables.
+
+## 20. Contacts
+
+Contacts uses one explicit type scale in both orientations: 32px screen/contact
+headings, 26px names, values, input and actions, and 20px field labels,
+organisation/job metadata and result counters. Detail labels and values form
+compact pairs with a 4px internal gap; screens use 16px margins and spacing.
+
+Portrait stacks the toolbar and 96px search field. Landscape places them in
+one row, reflowing on rotation without losing the query. Import has a text
+label; Add, Import, Clear and detail actions have 96px targets. Clear appears
+beside the search only while a query is present. The compact caption reports
+matched/total contacts. Empty books and searches without matches use os_empty
+inside the list, with the result counter hidden to avoid duplicate messages.
+
+Search matches display names, organisations, every phone and every email.
+Latin-1 case and accents are folded; phone spaces and separators are ignored.
+Other UTF-8 scripts remain searchable. Filtered rows retain original book
+indexes for opening/deleting, and editing/importing rebuilds the same filter.
+Names and secondary values occupy one bounded line each with ellipsis.
+Editor fields, type pickers and removal controls use 96px targets; add-field
+actions make the whole row tappable. Detail action labels wrap within buttons.
+
+## 21. Remote ID overview
+
+Remote ID uses Aether fonts, existing Material Symbols and native LVGL cards.
+Portrait stacks the title, two aircraft/position counters and aircraft list.
+Landscape places the title and compact counters in one header, leaving the
+full width below for aircraft. Aircraft rows remain reconciled.
+
+There is no large receiver-status card, link-age indicator or simulator text.
+The shell already gates the app on Remote ID being enabled. Counters come from
+the aircraft table, and the empty state explains reception limits without
+claiming the airspace is empty. All widgets use actual LVGL capabilities.
+
+## 22. Maps controls and cards (M1–M8)
+
+Map controls have fixed 96px effective targets with 112px spacing. Portrait
+keeps zoom at the top and layers/location at opposite bottom corners; landscape
+uses a top row. Selection never moves controls. Prefetch is only offered when
+tile downloading is online. Hints are bounded clear of those targets.
+
+The opaque selection card is a bottom card in portrait and a 376px side panel
+in landscape, with a wrapping 32px identity, 26px primary data, 20px metadata,
+an 88px close button and a 96px detail action. Overflow scrolls. A new selection
+hidden by its card moves the camera once; received coordinates never change.
+
+Aircraft use heading-oriented triangles (no heading stub for unknown direction);
+nodes use green/amber circles. Both selected types have a halo and contrasted
+labels. Hit storage covers all 1024 nodes, not just 24. Taps within a 44px radius
+that include multiple entities offer a scrollable identity picker.
+
+Layers have an explicit 96px close action, 96px whole-row toggles, position
+counts and an explanation that only visualization changes. They do not operate
+radios. The opening control remains usable to close the panel again.
+
+Location-off uses a bounded 560px dialog with an input-blocking scrim and 96px
+actions. The location target stays visible while waiting for a fix; the separate
+chip explains the wait even when tiles are missing. Touch does not require the
+optional keyboard. Waiting for coverage appears only in that chip, never again
+in the tile hint, including after tapping Location.
+
+Maps and Meshtastic load nodes with the same 30-day policy: ordinary expired
+nodes are omitted; favorites remain. Saved coordinates and last contact are
+identified separately, without inventing a position timestamp. The map card
+shows unknown Remote ID height/speed and absent node RSSI as missing, not zero.
+
+Node detail scrolls and reflows into metadata/actions in landscape. Field values
+wrap within bounded columns; Message and Favorite are 96px. Details opened from
+Maps expose a one-shot "Back to map" action and the shell Back uses the same
+route. Both restore camera, user-selected zoom (even uncached), selection and
+layer visibility. Normal detail navigation remains unchanged.
+
+The database capacity is 1024. Its SD text budget covers full names and public
+keys for every slot; temporary buffers are allocated only for load/save. Node
+list indexes are 16-bit so entries beyond 255 can be searched and sorted.
+
+## 23. Long lists: `os_list` virtualisation
+
+LVGL 9.6 has no virtual list that maps data indices onto recycled rows (it
+deprecates `lv_list` and recommends a plain flex column), but it has the scroll
+events, coordinates and child operations to build one. `os_list` does.
+
+**Before**, "Show more" rebuilt every row from zero to the shown count on each
+press, so widget memory and update time grew with how far the user had read.
+
+**Now**, `os_list_set_virtual(list, row_height)` enables a fixed-height window:
+
+- A transparent child carries the full logical height, so the scrollbar
+  represents the whole list; mounted rows sit at their absolute index, with
+  eight extra rows on either side to reduce churn. **Object count depends on the
+  viewport, not on the number of items.**
+- Scroll and size events move the window, guarded against re-entry. A row
+  receiving a touch is kept until it can be removed safely; `os_swipe` clears
+  its weak references when a row is deleted by scrolling.
+- If `total × pitch` exceeds LVGL's coordinate range, the list falls back to
+  paging.
+- `os_list_set()` starts a new data set at the top; `os_list_update()` keeps an
+  anchor. Sorting or insertion needs a stable identity from the app, because the
+  same index may then mean a different item.
+- **`os_list_click_blocked()`** is the shared activation guard: a finger that
+  stops a moving list (or lands within the 120 ms settling interval, or moves
+  too far) cannot open or delete the row beneath it. Row callbacks check it.
+
+Every `os_list` caller uses it, each with a fixed row height: Alarms (108 px),
+Contacts, Files, Gallery, the Music library and queue (96 px), Notes (112 px),
+Meshtastic nodes and conversations (144 px). A new caller must choose a fixed
+height and check its touch interactions before enabling it.
+
+**What it does not bound**: the apps' own metadata arrays (Files, Gallery and
+Music still hold one entry per item), thumbnails and decoded files. True row
+*reuse* — `create(parent, type)` plus `bind(row, index, data)` over a pool — would
+cut allocation churn further; the create/delete window already bounds peak
+widget memory.
+
+**Checked by** `--test-os-list` (5,000 synthetic rows; jumps to 0, 500, 2,500 and
+4,999; mounted-child bound and row identity; reset on a new data set), part of
+`test/ui/run.sh`. A 1,000-file directory in the simulator held the screen at
+152–215 LVGL objects wherever it was scrolled, and the scroll path passed under
+AddressSanitizer. Heap use and frame time on hardware are not yet measured.

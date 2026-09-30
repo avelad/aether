@@ -92,17 +92,17 @@ bash -c 'source ~/.espressif/tools/activate_idf_v5.5.5.sh >/dev/null 2>&1; \
 - **The C6 flashes itself.** The P4 carries the co-processor image and pushes it over
   the link when the SHA differs (`os_update_boot()`, `components/os_update`). Never
   ask the user to tap a button or hold BOOT.
-- **Updates from the card** are the Updates app (`docs/UPDATES.md`): a P4 image is the
+- **Updates from the card** are the Updates app (`docs/apps/UPDATES.md`): a P4 image is the
   combined update (it carries its co-processor), a C6/C5 image is co-processor only and
   pins it. Files are identified by their header (`components/fw_image`), never by name;
   each P4 image carries `aether_fw_desc_t` (board + carried co-processor). Rollback is on,
   so the running image must be confirmed — `os_update_boot()` does it once the shell is up.
-- The user-facing web flasher is `npm run flasher` (`docs/WEB-FLASHER.md`).
+- The user-facing web flasher is `npm run flasher` (`docs/BUILD-AND-FLASH.md`).
 
 ## Simulator & host tests
 
 The **simulator** builds the whole UI against SDL on the host — use it for every UI
-change (`docs/SIMULATOR.md`):
+change (`sim/README.md`):
 
 ```bash
 ./sim/run.sh                       # build + run
@@ -121,7 +121,7 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 - **C6/C5 = the co-processor.** `coproc/firmware/` is ONE tree built for either chip. It
   does BLE observing, Wi-Fi capture/Remote ID, OTA receive, boot-mode negotiation. Its
   only console is the link back to the P4.
-- **One antenna, five radio modes** (`docs/PHASE5-ANALYSIS.md`, memory *radio-modes*):
+- **One antenna, five radio modes** (`docs/COPROCESSOR.md` §14, memory *radio-modes*):
   the ears take turns; only the Wi-Fi station is exclusive.
 
 ## Repo layout
@@ -172,7 +172,7 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   `tools/vendor-flipper-nfc.sh`, which also re-applies `tools/flipper-nfc-patches/`).
   `components/flipper_nfc/` is the ESP-IDF seam (Furi shim, HAL rewrite, board runners).
   RFAL still does discovery; `board_nfc` hands the chip between them. See
-  `docs/FLIPPER-NFC-PORT.md`. MIFARE Classic *emulation* is the one gap (needs
+  `docs/apps/NFC.md`. MIFARE Classic *emulation* is the one gap (needs
   `digital_signal` custom-parity TX, not ported) — a Classic emulates UID-only.
 
 ## Sub-GHz (CC1101 on the same keyboard expansion)
@@ -183,8 +183,8 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 - **Flipper Zero's sub-GHz stack, vendored verbatim** (`libraries/flipper-subghz/`,
   sync = `tools/vendor-flipper-subghz.sh`; M\*LIB comes from its own repo at the commit
   Flipper pins, because `lib/mlib` is a submodule and a sparse clone leaves it empty).
-  `components/flipper_subghz/` is the seam. See `docs/SUBGHZ-PORT.md`, and
-  `docs/SUBGHZ-ANALYSIS.md` for why this shape.
+  `components/flipper_subghz/` is the seam. See `docs/apps/SUBGHZ.md`, and
+  `docs/apps/SUBGHZ.md` for why this shape.
 - **Their one STM32 file is ours: RMT replaces TIM2.** `rmt_symbol_word_t` *is* a
   (level, duration) pair, so the decoders need no conversion. Two P4 limits to respect:
   a duration field is **15 bits** (32.767 ms at 1 µs, so the end-of-transmission silence
@@ -234,9 +234,13 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 
 ## Docs index
 
-`ARCHITECTURE.md` (system + build), `ROADMAP.md` (**status, authoritative**),
-`ENGINEERING-NOTES.md` (the why and the lessons the roadmap used to carry),
-`APP-PATTERN.md` (write an app), `UI-DESIGN.md` (design system), `SIMULATOR.md`,
-`BOARD-BRINGUP.md`, `FLIPPER-NFC-PORT.md`, `SUBGHZ-ANALYSIS.md` / `SUBGHZ-PORT.md`, `PHASE5-ANALYSIS.md` /
-`PHASE5-REMOTEID.md` / `PHASE5-WIFI-JOIN.md` (radios), `PHASE6-MESHTASTIC.md`,
-`WEB-FLASHER.md`, `UPDATES.md` (firmware from the card).
+`docs/README.md` is the map (and `npm run docs` serves it as a site). Status:
+`ROADMAP.md` (**authoritative**). System: `ARCHITECTURE.md`, `HARDWARE.md`
+(board facts, driver history), `ENGINEERING-NOTES.md` (cross-cutting lessons).
+Building: `BUILD-AND-FLASH.md`, `sim/README.md`. Apps and UI:
+`APP-PATTERN.md`, `UI-DESIGN.md`. System: `COPROCESSOR.md`, `SCANNERS.md`,
+`WIFI.md`. **One document per app lives in `docs/apps/`**: `README.md` (every
+app and its on-screen limits), `REMOTEID.md`, `MESHTASTIC.md`, `NFC.md`,
+`SUBGHZ.md`, `ESPECTRO.md`, `UPDATES.md` — a new app-specific doc goes there.
+Code cites `COPROCESSOR §n` / `SCANNERS §n` by number — keep the numbering
+stable.

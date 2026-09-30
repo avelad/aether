@@ -1278,7 +1278,7 @@ static void nrf_pump(void)
     if (s_nrf_last_pump_ms == 0) s_nrf_last_pump_ms = now;
 
     /* Rates the hardware gives, near enough for the simulator; the measured
-     * ones are in docs/ESPECTRO.md. */
+     * ones are in docs/apps/ESPECTRO.md. */
     const uint32_t per_sec = s_nrf_cadence == BOARD_NRF_FAST      ? 30u
                            : s_nrf_cadence == BOARD_NRF_SENSITIVE ? 9u
                                                                   : 22u;
@@ -1354,7 +1354,7 @@ bool board_nrf_read(board_nrf_snapshot_t *out)
     nrf_pump();
     memset(out, 0, sizeof(*out));
     out->running = s_nrf_running;
-    /* The rates measured on hardware (docs/ESPECTRO.md), so the number on the
+    /* The rates measured on hardware (docs/apps/ESPECTRO.md), so the number on the
      * simulator's screen is the number the device shows. */
     out->rate_x10 = !s_nrf_running ? 0
                   : s_nrf_cadence == BOARD_NRF_FAST      ? 295

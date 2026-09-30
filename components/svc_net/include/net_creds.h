@@ -13,7 +13,7 @@
  *  sentence were separated deliberately. Encrypted NVS is a Kconfig option plus
  *  ONE eFuse key block — and an eFuse is a one-time bit inside the SoC, so
  *  burning it is a decision that cannot be taken back. It is deferred; see
- *  PHASE5-WIFI-JOIN §1.3 for the four options and what each one actually costs.
+ *  WIFI §1.3 for the four options and what each one actually costs.
  *
  *  What moving here bought, ahead of that decision: when the answer comes, it
  *  is a rebuild. In a LittleFS file it would have been a data migration on a

@@ -1,16 +1,14 @@
-# Joining a Wi-Fi network — decisions, and what is left to build
+# Wi-Fi: joining a network, and where the password lives
 
-> **This document carries the reasoning, not the status.** What is built and what
-> is not lives in [ROADMAP.md](ROADMAP.md), in one place, because two files that
-> both claim to know end up disagreeing. Read this for *why* a decision went the
-> way it did.
+> **Reasoning, not status.** What is built and verified lives in
+> [ROADMAP.md](ROADMAP.md) (Phase 5). The station itself runs on the
+> co-processor ([COPROCESSOR.md](COPROCESSOR.md)): it associates and moves
+> layer-2 frames over the link, and DHCP, DNS, TLS and every socket live on the
+> P4 (`coproc/firmware/main/sta.h`, `components/svc_net`).
 
-
-
-The network **information** screen is built. **Joining** is not, and waits for
-the co-processor to exist. This records the five decisions taken before writing
-anything, and specifies the deferred half in enough detail that it need not be
-argued again.
+This records the five decisions taken before the join flow was written, the one
+that was later overruled, and the open eFuse decision behind encrypting stored
+passwords.
 
 Mockup of the whole flow — seven screens and the failure table:
 <https://claude.ai/code/artifact/bee28a04-5649-4826-bc8c-1baa8ce7981c>
@@ -29,8 +27,8 @@ Mockup of the whole flow — seven screens and the failure table:
 
 ### 1.1 The encryption is not there, and it blocks storing anything
 
-`PHASE5-ANALYSIS §3.2` decided long ago that credentials live on the P4, in NVS.
-Going to implement it revealed that half of that was never built:
+[COPROCESSOR §3](COPROCESSOR.md) decided that credentials live on the P4, in
+NVS. Going to implement it revealed that half of that was never built:
 
 - `partitions.csv` has **no `nvs_keys` partition**.
 - Neither `CONFIG_NVS_ENCRYPTION` nor `CONFIG_SECURE_FLASH_ENC_ENABLED` is set.
@@ -40,9 +38,8 @@ Going to implement it revealed that half of that was never built:
 
 A password stored today is readable by anyone who dumps the flash.
 
-**This wants doing before the first device holds data**, because it is a
-partition-table change: free now, a migration later. Not urgent this week —
-there are no devices — but it is the first item of the Wi-Fi work.
+It is a partition-table and eFuse change, so it is cheapest before devices
+hold data. §1.3 is where it stands.
 
 ### 1.2 Why it never reconnects on its own
 
@@ -99,16 +96,12 @@ migrated when it is decided.
 
 ---
 
-## 2. Built: the information screen
+## 2. The information screen
 
-Everything it shows comes from **having listened**. The fields that only exist
-once you are on the network — address, gateway, DNS — are **absent**, not shown
-as dashes: a column of dashes does not inform, it just looks broken. They arrive
-with the section that can fill them.
-
-There is no "Join" button either. Joining needs the co-processor, and this
-codebase's rule is that a control which cannot work is worse than no control —
-`os_ctrl`'s screenshot tile already follows it.
+Everything it shows about a network comes from **having listened**. Fields that
+only exist once you are on the network — address, gateway, DNS — are **absent**
+until then, not shown as dashes: a column of dashes does not inform, it just
+looks broken.
 
 | Group | Fields |
 |---|---|
@@ -125,21 +118,21 @@ derivation living in two places.
 
 ---
 
-## 3. Built: joining a network
+## 3. Joining a network
 
-**Built.** Three screens, every failure distinguished, `svc_net` carrying two
-backends behind one status, and passwords remembered.
+Three screens, every failure distinguished, `svc_net` carrying two backends
+(Ethernet and Wi-Fi) behind one status, and passwords remembered.
 
 **Decision 1 is overruled, deliberately and with the debt written down.** §1.1
 made encrypted NVS the prerequisite for storing a password. The encryption needs
 a board — both key-protection schemes burn eFuses irreversibly (ARCHITECTURE
 §7.8) — and holding the feature hostage to it means retyping a twenty-character
-WPA key every single time on a device that has not shipped and holds nobody's
-data. So passwords are stored in **plain text**, in `os_store`, and:
+WPA key every single time. So passwords are stored **unencrypted** (first in
+`os_store`, in NVS since §1.3), and:
 
 - the screen where a password is typed says so, in as many words;
 - the file itself carries the warning in its header comment;
-- `net_creds.h` opens with what must happen when the board arrives.
+- `net_creds.h` opens with what must happen before this ships.
 
 The thing §1.2 forbids is still forbidden: remembering the password and
 remembering to *connect* are different promises, and only the first is kept. A
@@ -164,11 +157,11 @@ So the join form has three shapes, chosen by `scan_auth_credentials()`:
 | `SCAN_CRED_PSK` | WPA, WPA2, **WPA3**, transition, WAPI, WEP | one password. WPA3 is a WPA2 network with a better handshake and needs no extra field |
 | `SCAN_CRED_ENTERPRISE` | WPA3-Enterprise, the 192-bit suite | identity, username, password — and the warning that without a CA certificate nothing checks who is at the other end |
 
-The Wi-Fi radio does not exist either. `net_wifi_ops` is a seam in the shape of
-`mesh_phy`: the simulator fills it, the co-processor fills it when it lands, and
-nothing above changes. `AETHER_WIFI_RESULT` picks the outcome, which is what
-makes the seven failure screens reachable at all — you cannot ask a café to put
-up a captive portal at the moment you want to check the wording.
+`net_wifi_ops` is a seam in the shape of `mesh_phy`: the simulator fills it,
+the co-processor fills it on the board (`net_hosted.c`), and nothing above
+changes. In the simulator `AETHER_WIFI_RESULT` picks the outcome, which is what
+makes every failure screen reachable — you cannot ask a café to put up a
+captive portal at the moment you want to check the wording.
 
 
 
@@ -180,11 +173,11 @@ up a captive portal at the moment you want to check the wording.
 > turned out to be smaller than stated: a station stops the **Wi-Fi survey**,
 > not Bluetooth, which coexists with it. Remote ID and Wi-Fi remain exclusive
 > at the toggle, so there is no state in which a warning would have anything to
-> warn about. See `ARCHITECTURE §8.1`.
+> warn about. See [COPROCESSOR §14](COPROCESSOR.md).
 
-The step a phone does not need. Joining **stops Remote ID** — the C6 runs the
-sniffer or esp-hosted, never both (`ARCHITECTURE §8.1`) — and the user cannot
-deduce that. Asking for the password and warning afterwards is the wrong order:
+The step a phone does not need. Joining **stops Remote ID** — one Wi-Fi MAC
+cannot both hop channels and hold an association — and the user cannot deduce
+that. Asking for the password and warning afterwards is the wrong order:
 by then they have already spent the effort.
 
 The warning must promise that **disconnecting brings Remote ID back**
@@ -207,18 +200,17 @@ what produces the useless "could not connect".
 | Out of range | "Network not found." | Move closer. **Never ask for the password again**: it is not what failed. |
 | Associated, no address | "Connected, but the network gave no address." | Telling this apart matters: the password *was* right. |
 | Captive portal | "This network wants a browser sign-in." | Nothing — **Aether has no browser**. Hotels and airports will not work, and that has to be said. |
-| WPA3 required | "This network requires WPA3, which this device does not support." | Nothing. Say it **when the beacon is read**, before asking for a password. |
 | Airplane mode on | Already covered by the five-second message that exists. | Turn it off, or switch just Wi-Fi back on. |
 | Co-processor not responding | "The radio co-processor is not responding." | The ugly one: it must **return to sniffer mode and confirm Remote ID revives**. A half-finished mode switch leaves the device with no radio at all. |
 | Hidden network | Does not appear in the list, by definition. | Needs "Other network…" with the SSID and security typed by hand. Separate screen. |
 
-### 3.4 To settle with the board in hand
+### 3.4 Still to settle
 
 - **Saved networks in the list.** iOS separates "My networks" from "Other
   networks". With decision 2 the split is still useful as a record of which
   passwords are known, but it does not matter until there are passwords.
 - **Retries**: how many, and how long to wait before giving up.
-- **What happens if Remote ID does not revive** on the way back from hosted mode.
+- **What happens if Remote ID does not revive** on the way back from station mode.
 
 ---
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build and run the Aether UI on this machine. Needs SDL2 (brew install sdl2).
 #
-# What this proves and what it does not is in docs/SIMULATOR.md. The short
+# What this proves and what it does not is in sim/README.md. The short
 # version: layout and logic, yes. Performance, memory and whether it works with
 # a thumb, no -- those stay hardware questions.
 set -e

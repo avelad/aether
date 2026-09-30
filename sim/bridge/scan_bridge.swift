@@ -39,7 +39,7 @@ let feedPath = ProcessInfo.processInfo.environment["AETHER_SCAN_FEED"]
 /// The request half of the link. svc_scan writes here; this reads it. On the
 /// board the same two shapes become message types over SDIO — the point of
 /// giving the bridge a request/response channel now is that the C6 firmware
-/// inherits a protocol that has already been exercised (PHASE5-ANALYSIS §11.7).
+/// inherits a protocol that has already been exercised (SCANNERS §11.7).
 let cmdPath  = feedPath + ".cmd"
 let gattPath = feedPath + ".gatt"
 
@@ -167,7 +167,7 @@ final class BLE: NSObject, CBCentralManagerDelegate {
 // two CBCentralManagers in separate processes do not coexist. With the scanner
 // running, a second one saw ZERO devices; with it stopped, forty. The C6 has
 // the same shape — one radio serving both — so the constraint is the hardware's,
-// not the host's (PHASE5-ANALYSIS §11.11).
+// not the host's (SCANNERS §11.11).
 //
 // Everything here is driven by an explicit request. Nothing connects on its own,
 // ever: a connection transmits, and on the board that means Remote ID hears

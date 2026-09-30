@@ -1,12 +1,31 @@
-# Porting Flipper Zero's NFC stack to Aether (ESP32-P4)
+# NFC: the ST25R3916 on Flipper Zero's stack
 
-## Why
+> **Reasoning and structure, not status.** What works on hardware lives in
+> [ROADMAP.md](../ROADMAP.md) (section K). This document is why NFC runs Flipper's
+> code, how the port is put together, and the traps it hit.
 
-The ST25R3916 on the keyboard expansion is the exact chip the Flipper Zero uses.
-Our own RFAL-based transport got as far as activate → nonce → send {nR}{aR} → tag
-replies, but stalled on a subtle MIFARE Classic bit-framing/timing detail. Rather
-than keep debugging a bespoke path, we adopt Flipper's proven implementation
-(GPL-3, like us) and keep upstream sync cheap.
+The ST25R3916 rides the keyboard accessory, so `app_nfc` exists on V1 and V2
+only while the accessory is attached (`needs_keyboard`); the AIR has no reader.
+
+## Two stacks, one chip
+
+- **ST's RFAL** does discovery and the simple memory reads and writes: NFC-A/B/F/V
+  and ST25TB, type identification from SAK/ATQA, T2T / NFC-V / ST25TB dumps. It
+  is driven from a **dedicated task calling the RFAL worker every 1 ms**, which
+  is LILYGO's own cadence; ticking it from the LVGL timer in 30 ms bursts let
+  NFC-A through and killed the B/F/V anticollision in the gaps.
+- **Flipper Zero's stack** does MIFARE Classic read and write and all card
+  emulation. `board_nfc` hands the chip between the two (see *The chip
+  handoff*).
+
+## Why Flipper's stack
+
+The ST25R3916 is the exact chip the Flipper Zero uses. Our own RFAL-based
+MIFARE Classic transport (software Crypto1) got as far as activate → nonce →
+`{nR}{aR}` → tag reply, then stalled on a bit-framing detail that ~15 bench
+cycles did not pin down. Rather than keep debugging a bespoke path, we adopted
+Flipper's proven implementation (GPL-3.0, like us), vendored verbatim so
+upstream sync stays a copy.
 
 ## Layout
 
@@ -15,8 +34,14 @@ than keep debugging a bespoke path, we adopt Flipper's proven implementation
   `UPSTREAM.md`). This is `lib/nfc/` (the poller/scanner framework, every protocol,
   the helpers), `lib/drivers/st25r3916*` (the register driver), `lib/toolbox/`
   (bit_buffer, simple_array), `lib/bit_lib/`, and `lib/digital_signal/`.
-- `components/flipper_nfc/` — **ours**: the ESP-IDF adaptation. This is the only
-  code we maintain, and the only seam between Flipper's world and ours.
+- `components/flipper_core/` — **ours**, shared with sub-GHz: the chip-free Furi
+  shim (threads, flags, mutexes, `FuriString`, GPIO sentinels) and the vendored
+  `flipper_format` + stream layer over a Storage shim ([SUBGHZ.md §3](SUBGHZ.md)).
+- `components/flipper_nfc/` — **ours**: the ESP-IDF adaptation — the SPI bridge,
+  the `furi_hal_nfc` rewrite, the MIFARE Classic and emulation runners. This is
+  the only NFC-specific code we maintain.
+- `tools/flipper-nfc-patches/` — the few patches re-applied on top of the
+  verbatim tree by the vendor script.
 
 ## The seam (what the shim provides)
 
@@ -44,39 +69,39 @@ shim has three parts, in dependency order:
    as the register/IRQ reference (that file is STM32-specific, so it is a reference,
    not a copy). The IRQ wait becomes a FreeRTOS event group fed by the GPIO ISR.
 
-## Order of work
+## How the port was built, layer by layer
 
-1. ✅ Furi core shim + `st25r3916` driver + SPI shim compiling.
-2. ✅ `furi_hal_nfc` (poller: field, ISO14443-A activation, TX/custom-parity, RX,
+1. Furi core shim + `st25r3916` driver + SPI shim compiling.
+2. `furi_hal_nfc` (poller: field, ISO14443-A activation, TX/custom-parity, RX,
    timers). The two STM32-specific pieces are rewritten for the P4: the IRQ is a
    GPIO26 ISR (`hal/flipper_hal_nfc_irq.c`) and the FWT/BlockTx timers are
    `esp_timer` one-shots (`hal/flipper_hal_nfc_timer.c`). The listener's
    custom-parity TX is stubbed (needs `digital_signal`; see the caveat).
-3. ✅ Wire `lib/nfc` poller + `iso14443_3a` + `mf_classic` on top; read a Classic.
-   *Compiles and links into the T-Display-P4 image.* Furi thread flags became
+3. Wire `lib/nfc` poller + `iso14443_3a` + `mf_classic` on top; read a Classic.
+   Furi thread flags became
    per-thread (one EventGroup per task) for the sync API's cross-thread signal;
    `FuriThread`/`FuriString` shimmed; the storage/stream/keys_dict/flipper_format
-   surface is link-only stubs (only the async dict/nested attacks and NfcDevice
-   load/save reach it, and our port takes neither). Trimmed `nfc_poller_defs`
-   registers only these two protocols. **Not yet run on hardware.**
-4. ✅ **VERIFIED ON HARDWARE (2026-09-16).** `board_nfc`'s MIFARE Classic path
-   runs on `mf_classic_poller_sync` (`components/flipper_nfc/flipper_nfc_mfc.c`):
-   the app keeps its UI, store and dictionary. A real MIFARE Classic 1K read back
-   **16/16 sectors** (an NDEF/MAD card: key B `FFFFFFFFFFFF`, key A
-   `A0A1A2A3A4A5`/`D3F7D3F7D3F7`) — the read our RFAL transport never achieved.
-5. 🟡 Write (MIFARE Classic **restore done + verified**: `flipper_mfc_write` writes
-   the saved dump's data blocks back with the dump's keys, trailers/block-0
-   untouched — 47/47 on a 1K), and the other protocols (Ultralight, DESFire,
-   NFC-V, …) still to wire in for read/write.
-6. 🟡 **Emulation on Flipper's listener** (`flipper_nfc_emu.c`), replacing the RFAL
+   surface started as link-only stubs; `flipper_format` and the stream layer are
+   now real, in `flipper_core`, and `keys_dict` stays a stub because only the
+   nested attacks reach it. Trimmed `nfc_poller_defs` registers only the
+   protocols the port drives.
+4. `board_nfc`'s MIFARE Classic path runs on Flipper's poller
+   (`components/flipper_nfc/flipper_nfc_mfc.c`); the app keeps its UI, store and
+   dictionary. First hardware read (2026-09-16): a MIFARE Classic 1K, **16/16
+   sectors** — the read the RFAL transport never achieved.
+5. MIFARE Classic restore: `flipper_mfc_write` writes the saved dump's data
+   blocks back with the keys the read left in its trailers. Trailers and block 0
+   are never written, so it cannot brick a sector (47/47 blocks on a 1K). Other
+   protocols (Ultralight, DESFire, NFC-V) can ride the same port for read/write.
+6. **Emulation on Flipper's listener** (`flipper_nfc_emu.c`), replacing the RFAL
    `rfalListen` path. NFC-A UID emulation (any card — the ST25R3916 answers
    anticollision in hardware) and full MIFARE Ultralight / NTAG emulation (the
    saved pages answer READ / FAST_READ / GET_VERSION). Uses the listener mode
    already in the ported HAL — standard-parity FIFO TX, **no `digital_signal`**.
    MIFARE Classic emulation is the one thing still out (its Crypto1 responses need
-   custom-parity TX; see the caveat). *Built + flashed; awaiting a reader/phone.*
+   custom-parity TX; see the caveat).
 
-## The chip handoff (layer 4) — the subtlety that bit
+## The chip handoff — the subtlety that bit
 
 RFAL and Flipper share the *one* ST25R3916 SPI device and its GPIO26 interrupt.
 The trap: `DeinitSt25r3916()` does not merely release RFAL's ISR, it tears down
@@ -93,7 +118,7 @@ The read runs Flipper's **async Standard dictionary attack** (its state machine 
 key-reuse), one RF field session for the whole card: `flipper_nfc_mfc.c` allocs
 an `nfc_poller`, answers its `RequestKey` events from the dictionary, and extracts
 the found keys + read blocks from `nfc_poller_get_data`. A 1K reads 16/16 sectors
-in ~6.5 s against the full dictionary. Standard mode is pure dictionary — it never
+in ~5.5 s against the full dictionary. Standard mode is pure dictionary — it never
 enters the nested/enhanced states that need the SD-backed storage/keys_dict stubs
 (Phase 3b). This replaced a first cut that used the per-key
 `mf_classic_poller_sync` API, which cycled the field on/off every attempt and was
@@ -127,7 +152,7 @@ GPIO26 ISR for the oscillator/VDD measure, so a clean init already proves the
 bridge, the ISR and the `esp_timer` timers. Watch the `flipper_mfc` /
 `FuriHalNfc` logs on the serial console (pty, not pyserial).
 
-## Emulation (the listener) — layer 4
+## Emulation (the listener)
 
 `flipper_nfc_emu.c` answers a reader as a card, on Flipper's ported **listener**
 stack. It drives the protocol listeners directly, WITHOUT the generic

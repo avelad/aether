@@ -7,7 +7,7 @@
  *
  * What this does NOT reproduce is the property the partition was chosen for:
  * power-fail safety. A host filesystem will not lose power mid-write, so
- * "survives a power cut" stays a hardware claim. See docs/SIMULATOR.md.
+ * "survives a power cut" stays a hardware claim. See sim/README.md.
  */
 #include "os_store.h"
 

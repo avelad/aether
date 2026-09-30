@@ -8,7 +8,7 @@
  * believes it reads off the end of the buffer. Nothing here trusts a length it
  * has not checked against the remaining bytes.
  *
- * WHAT THIS CAN AND CANNOT SEE (PHASE5-ANALYSIS §11.8)
+ * WHAT THIS CAN AND CANNOT SEE (SCANNERS §11.8)
  *
  * Everything below comes from the advertisement alone — no connection, no
  * transmission, and therefore no way for the observed device to know we exist.
@@ -58,7 +58,7 @@ extern "C" {
 #define BLE_AD_MFG_DATA         0xFF
 
 /* Bluetooth SIG company identifiers we decode by name. The full table is ~3,600
- * entries and lives in a file (PHASE5-ANALYSIS §10.4); these few are here
+ * entries and lives in a file (SCANNERS §10.4); these few are here
  * because the parser branches on them. */
 #define BLE_CO_APPLE       0x004C
 #define BLE_CO_MICROSOFT   0x0006

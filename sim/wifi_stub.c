@@ -7,7 +7,7 @@
  * of sniffer mode and back — and a stub that half-does the real thing is worse
  * than one that is honestly scripted.
  *
- * WHAT IT IS FOR is the failures. PHASE5-WIFI-JOIN §3.3 lists eight, each with
+ * WHAT IT IS FOR is the failures. WIFI §3.3 lists eight, each with
  * a different answer for the person holding the device, and seven of them
  * cannot be produced on demand with real hardware — you cannot ask a café to
  * put up a captive portal at the moment you want to check the wording. So the

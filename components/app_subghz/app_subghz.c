@@ -5,7 +5,7 @@
  * The radio is the CC1101 on the keyboard accessory (board_subghz.c), so the
  * app is `needs_keyboard` and never appears on Home without it -- exactly like
  * NFC, and for the same physical reason. Underneath it is Flipper Zero's
- * sub-GHz stack, ported (docs/SUBGHZ-PORT.md); what this file owns is the
+ * sub-GHz stack, ported (docs/apps/SUBGHZ.md); what this file owns is the
  * screen, the store and the questions asked before transmitting.
  *
  * THREE SEGMENTS, and the third is where the other two end up:

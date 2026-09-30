@@ -8,301 +8,35 @@
 > been superseded, the roadmap is right and the note is history.
 >
 > Topic documents carry their own reasoning and are not repeated here:
-> [PHASE5-ANALYSIS](PHASE5-ANALYSIS.md), [PHASE5-REMOTEID](PHASE5-REMOTEID.md),
-> [PHASE5-WIFI-JOIN](PHASE5-WIFI-JOIN.md), [PHASE6-MESHTASTIC](PHASE6-MESHTASTIC.md),
-> [FLIPPER-NFC-PORT](FLIPPER-NFC-PORT.md), [SUBGHZ-ANALYSIS](SUBGHZ-ANALYSIS.md) /
-> [SUBGHZ-PORT](SUBGHZ-PORT.md), [ESPECTRO](ESPECTRO.md), [UPDATES](UPDATES.md),
-> [BOARD-BRINGUP](BOARD-BRINGUP.md).
+> [COPROCESSOR](COPROCESSOR.md), [SCANNERS](SCANNERS.md), [REMOTEID](apps/REMOTEID.md),
+> [WIFI](WIFI.md), [MESHTASTIC](apps/MESHTASTIC.md), [NFC](apps/NFC.md),
+> [SUBGHZ](apps/SUBGHZ.md), [ESPECTRO](apps/ESPECTRO.md), [UPDATES](apps/UPDATES.md),
+> [HARDWARE](HARDWARE.md).
 
 ## Contents
 
-1. [The LILYGO driver: pin history](#1-the-lilygo-driver-pin-history)
-2. [Board variants: the V1/V2 Kconfig trap](#2-board-variants-the-v1v2-kconfig-trap)
-3. [Memory, performance and the link](#3-memory-performance-and-the-link)
-4. [Power and battery](#4-power-and-battery)
-5. [Input, keyboard accessory and shell](#5-input-keyboard-accessory-and-shell)
-6. [Audio and notifications](#6-audio-and-notifications)
-7. [Radios: co-processor, scanners, Wi-Fi](#7-radios-co-processor-scanners-wi-fi)
-8. [Sensors: compass and level](#8-sensors-compass-and-level)
-9. [Fonts, icons and the early apps (B1–B4)](#9-fonts-icons-and-the-early-apps-b1b4)
-10. [Codes, Contacts and Calendar (C1–C4)](#10-codes-contacts-and-calendar-c1c4)
-11. [The Network app](#11-the-network-app)
+1. [Memory and performance](#1-memory-and-performance)
+2. [Input, keyboard accessory and shell](#2-input-keyboard-accessory-and-shell)
+3. [Audio and notifications](#3-audio-and-notifications)
+4. [Sensors: compass and level](#4-sensors-compass-and-level)
+5. [Fonts, icons and the early apps (B1–B4)](#5-fonts-icons-and-the-early-apps-b1b4)
+6. [Codes, Contacts and Calendar (C1–C4)](#6-codes-contacts-and-calendar-c1c4)
+7. [The Network app](#7-the-network-app)
+
+Moved to their topic documents: the LILYGO driver's history, the V1/V2 Kconfig
+trap and the battery measurements ([HARDWARE.md](HARDWARE.md) §7–§9); the link,
+the co-processor and its update path ([COPROCESSOR.md](COPROCESSOR.md)); the
+scanners, GATT and the vendor tables ([SCANNERS.md](SCANNERS.md)).
 
 ---
 
-## 1. The LILYGO driver: pin history
-
-### The driver: pinned to a `main` commit, vendored as submodules
-
-**Now at `b1e4cea`** (2026-09-28), with `cpp_bus_driver` at `acf1ba2` — again
-the exact pair LILYGO's own `lilygobox-espidf` pins. All three P4 targets build.
-
-- **`b1e4cea` moved a decision into the application.** `DeinitPower()` on V2
-  and the AIR no longer drops the peripherals' 3.3 V enable; the new
-  `SetPower3v3Enabled()` does, and the caller is expected to isolate the
-  GPIOs first — a rail cut with signal lines still driven back-powers the
-  chips, and an I2C part can come back locked. `board_prepare_power_off()`
-  now does both, the way LILYGO's `cdc2c29` does. Without it the rail would
-  have stayed up through our deep sleep. Unmeasured on either board.
-- **Restart is a power cycle on V2 and the AIR**, adopted from LILYGO's
-  `cdc2c29`: `board_restart()` shuts the drivers down, isolates the GPIOs,
-  cuts 3V3 and deep-sleeps 5 s on a timer so the parts discharge — a warm
-  reset never took their power away, and LILYGO saw chips come back locked.
-  An image pending OTA verification or a switched boot partition still gets
-  `esp_restart()`, so the bootloader's rollback is not bypassed. The power
-  menu, the language change and the factory reset all go through it; V1 keeps
-  `esp_restart()`. Unmeasured on either board.
-- `acf1ba2` only changes HI8561 gesture logging.
-
-**Before that, `96bf067`** (2026-09-23), with `cpp_bus_driver` `83f8871`.
-V1 flashed on it and booted clean (one ROM banner, no missing peripheral, the
-ICM-20948 detected, the whole keyboard accessory up on its new bus). What the
-eight commits since `00e4138` changed:
-
-- **`f13a77d`, breaking.** `status()` → `chip_status()`; the per-chip
-  `IsPt4103Ready`, `IsSy7200aReady`, `IsHi8561TouchReady`, `InitSx1262`,
-  `IsSx1262Ready` went private behind `IsScreenBacklightReady`, `IsTouchReady`,
-  `InitRadio` + `radio_type()`. The keyboard's backlight became its own
-  `keyboard_sy7200a` — **on V2 the old name, `sy7200a`, is the screen's**, so
-  the rename is not cosmetic. And the keyboard expansion is now shared between
-  V1 and V2 (Phase 9).
-- **V1's buses moved.** The onboard I²C is on LP I²C now, and the accessory's
-  on a hardware port instead of bit-banged — the bus the sub-GHz antenna switch
-  used to lose transactions on.
-- **`96bf067`: V1 autodetects its IMU**, ICM-20948 or QMI8658 + QMC6309, and
-  `board_read_accel` / `board_read_mag` now follow `imu_type()`. The second
-  variant's axes are **not verified**: the compass frame was only ever measured
-  on the ICM-20948.
-- `9d8e0d7` … `0193cd0` and `cpp_bus_driver` `83f8871`: the AXP517 rewrite
-  (PD/PPS sink, NTC, 64 mA termination). Aether does not drive the AXP517 yet,
-  so this is inventory, not a change.
-- `lewisxhe/sensorlib` 0.4.1 is now pulled in for V1 as well (the QMI8658 and
-  QMC6309 come from it), and `bhi2xy_sensorapi_cpp_bus_driver` for V2.
-- The AIR spiffs-include bug is **still present** at `96bf067` and at `b1e4cea`; the patch stays.
-
-**Before that, 2.3.0** (`00e4138`, 2026-09-15), with `cpp_bus_driver` 2.3.0
-(`ea846e9`) and the three bridge libraries at 1.1.0. What that bump cost,
-since "update the submodules" understates it:
-
-- **Header renames.** `lilygo_device_driver_library.h` → `lilygo_device_driver.h`,
-  and the per-device headers moved under `device/<board>/`. Three files here.
-- **`Es8311::SetClockReconfig` → `ReconfigureClock`.** A rename, but the
-  compiler helpfully suggests `SetClockCoeff`, which is *half* of it — the
-  codec's dividers without the I2S peripheral's clock. Taking the suggestion
-  compiles, links, and plays audio at the wrong speed. There is now a comment
-  at the call site saying so.
-- **PCF8563 rewritten** around the datasheet. `CheckClockIntegrityFlag()` is
-  gone and unmourned: it returned true when integrity was *good*, which is the
-  opposite of what its name says, and this repository had already been bitten
-  by that. `GetTime()` now returns the VL flag alongside the time, from the
-  same burst read. `TimeAlarm` → `Alarm`, and arming is two calls because
-  `SetAlarm()` deliberately restores the previous interrupt-enable rather than
-  setting it.
-- **An upstream bug.** `t_display_p4_air/driver.cpp` at 2.3.0 uses
-  `SpiffsConfig` / `InitSpiffs()` without including the header 2.3.0 moved
-  them into, so **the AIR target does not compile as published**. One line,
-  carried in `tools/patches/`.
-- **Two local patches were found only because the bump refused to check out
-  over a dirty submodule** — including the OV2710 alternate-address detect
-  that is the reason the camera works at all. Both are now tracked in
-  `tools/patches/` with a README, which is what should have existed before.
-
-The `compatibility_2_x.h` shim upstream ships absorbs the `*Guide` → `*Base`
-and `HardwareI2c1` → `HardwareI2c` renames. It is documented as going away in
-3.0.0, so that is a bill deferred, not paid.
-
-**`00e4138` (2026-09-15), taken on top**, adds shared USB-host/Ethernet
-helpers. It carries one more breaking change that cost this repository
-nothing only because nothing here calls it: `SetUsbHostPowerEnabled()` is now
-**V2-only** on `TDisplayP4Driver` — V1's implementation was deleted outright,
-and the AIR's became a no-op returning true. On V2 the pin also moved, from
-`kUsbPhyPowerEn` (XL9535 IO13) to `kUsbHostPowerEn` (IO10), with a new
-`InitUsbHostPower()` beside it. Anything that later wants USB-host power has
-to ask per board, and on the AIR must not believe the return value.
-
-It does **not** add a dependency: `idf_component.yml` is unchanged between
-`978365b` and `00e4138`, so the `iot_usbh_ecm` / `iot_eth` components the
-commit message mentions are the example repository's, not the driver's.
-
-The AIR spiffs-include bug is **still present** at `00e4138`; the patch stays.
-
-Previously pinned to
-[`2a039bd`](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/commit/2a039bda881b8ec07b15ae3d6b39134af4b5a65e)
-(`main`, 2026-08-07, version 2.1.1), vendored under `libraries/` as a git
-submodule together with the four libraries it needs. History below, because the
-reasoning matters and one conclusion in it was wrong.
-
-A `git:` dependency takes any ref in `version:` — tag, branch or SHA — so a
-commit could always have been pinned if it were fetchable. It was not, and the
-reason is one line of the driver's own `idf_component.yml`:
-
-```yaml
-usp_cpp_bus_driver:
-  path: "../usp_cpp_bus_driver"
-```
-
-A **local sibling path**, not a registry name and not a git URL — so the
-component manager has nowhere to look. Verified rather than assumed:
-`usp_cpp_bus_driver` is 404 on GitHub under Xinyuan-LilyGO and 404 on the
-Espressif registry, as are `stsw-st25rfal002_cpp_bus_driver` and
-`bhi2xy_sensorapi_cpp_bus_driver`. And it is not only an AIR problem: that
-first one is matched for `T_DISPLAY_P4`, our base target.
-
-**The ask, tracked in [issue #1](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/issues/1),
-has been answered — and the answer is no, with a workable alternative.**
-
-LilyGO [replied on 2026-08-07](https://github.com/Xinyuan-LilyGO/lilygo_device_driver/issues/1#issuecomment-5210931002).
-They confirm the driver cannot be consumed as a standalone `git:` dependency,
-and they **will not** publish the supporting libraries to the Espressif
-registry. That is deliberate, not an oversight: several are hardware-specific
-bridge components released in lockstep with the driver, and keeping them as
-submodules is how they pin compatible revisions together.
-
-**Two things in our own analysis above need correcting.** The 404s were real
-but the conclusion drawn from them was too strong: the libraries are not
-unpublished, they are published **under the `Llgok` account** rather than
-under `Xinyuan-LilyGO`, which is the only place we looked. Verified:
-
-| Repository | | |
-|---|---|---|
-| [`Llgok/cpp_bus_driver`](https://github.com/Llgok/cpp_bus_driver) | public | GPL-3.0 |
-| [`Llgok/usp_cpp_bus_driver`](https://github.com/Llgok/usp_cpp_bus_driver) | public | GPL-3.0 |
-| [`Llgok/stsw-st25rfal002_cpp_bus_driver`](https://github.com/Llgok/stsw-st25rfal002_cpp_bus_driver) | public | GPL-3.0 |
-| [`Llgok/bhi2xy_sensorapi_cpp_bus_driver`](https://github.com/Llgok/bhi2xy_sensorapi_cpp_bus_driver) | public | GPL-3.0 |
-
-**All four are GPL-3.0, so vendoring them alongside this repo is clean.**
-
-**The supported route is git submodules in a sibling layout**, demonstrated by
-[`lilygo_device_driver_example`](https://github.com/Xinyuan-LilyGO/lilygo_device_driver_example):
-every library sits under `libraries/` as a sibling, so the driver's own
-`path: "../usp_cpp_bus_driver"` resolves, and `main/idf_component.yml` points
-at the driver with `override_path`. Pinning a commit is then a `git -C
-libraries/lilygo_device_driver checkout <sha>` — which is how `2a039bd` above
-is pinned.
-
-**What this changes for us:**
-
-- **The pin is achievable.** Everything in the table below becomes reachable —
-  including `SetEsp32c6PowerEnabled` for a real airplane mode and
-  `SetScreenSleep` for the panel half of screen-off.
-- **The AIR target stops being blocked.** The note further up says AIR is
-  deferred to Phase 8 "gated on the public driver". The deps are public and
-  GPL-3.0; that gate can go. The `board/` AIR path is already written.
-- **The cost is the clone.** Building stops being `git clone && idf.py build`
-  and becomes `git clone --recursive`, with a `libraries/` tree and four
-  submodules to keep in step. That is a real change for anyone building this
-  and belongs in the README before it belongs in the build.
-
-**Not done yet — this is a decision, not a chore.** Weigh the power APIs and
-AIR against pinning ourselves to four submodules under a personal account.
-
-### What 66 commits of `main` would buy us
-
-Worth knowing, because most of it is power and we have nowhere else to get it.
-v2.1.0 offers `SetSleep(SleepLevel, bool)` and little else; the target commit
-has a per-peripheral surface:
-
-| New API | What it is for here |
-|---|---|
-| `SetEsp32c6PowerEnabled(bool)` | **Airplane mode that actually cuts the co-processor**, rather than only telling it to stop |
-| `SetScreenSleep(bool)` | The panel half of screen-off, which `board_screen_off()` currently does with the backlight alone |
-| `SetRadioPowerState`, `SetAudioPowerEnabled`, `SetCameraPowerEnabled`, `SetEthernetPowerEnabled`, `SetSdPowerEnabled`, `SetUsbHostPowerEnabled` | Per-subsystem rails. Wider than this table originally claimed |
-| `SetL76kSleep`, `SetIcm20948Sleep` | GNSS and IMU, both of which we already power on demand |
-| `SetEs8311PowerState` | The audio codec, idle most of the time |
-| `SetSx1262/Lr2021/Cc1101/Nrf24l01PowerState` | Per-radio, for Phase 6 and the keyboard accessory |
-| `IsBq27220Ready()`, `IsXl9535Ready()`, … | Presence probes for chips we currently assume are there |
-| `Deinit*` / per-peripheral `Init*` | Bring a thing down and back without a reboot |
-
-**One measured number worth copying out before it is lost:** commit `a8220bc`
-says `kUsbPhyPowerEn` must be left permanently ON on the ESP32-P4 or the board
-draws **an extra 20 mA**. That is a vendor measurement nobody derives from a
-schematic.
-
-**It touched `board/` and only `board/`**, as predicted. What actually broke
-was not the renames listed here but the `cpp_bus_driver` 2.2.0 rewrite:
-`xyzFloat` became `Icm20948::Vector3`, `getMagValues`/`getGValues` became
-`ReadMagnetometer`/`ReadAcceleration`, and `Xl95x5::Value` was dropped for a
-plain level. Nine errors, all in `board.cpp`.
-
-One thing improved in passing: the old accessors returned `void` and could not
-distinguish a live reading from a dead bus, so a failed transfer surfaced as
-(0,0,0) — a valid-looking "north" and a valid-looking "flat". The 2.2.0 calls
-return `bool` and `board_read_mag`/`board_read_accel` now propagate it, plus
-the magnetometer's `overflow` flag, which the datasheet says invalidates the
-sample.
-
-**Not wired yet, deliberately:** `SetEsp32c6PowerEnabled` into airplane mode
-and `SetScreenSleep` into `board_screen_off`. Both are one line, and both cut
-power to something that has to come back. That needs a board on a desk, not a
-compiler — Phase 8.
-
-**What it costs.** Cloning is `--recursive` (the driver has nested submodules
-of its own, via `usp_cpp_bus_driver` → `Lora-net/usp`), and five pinned
-submodules now have to be moved in step. Four of the five are under a personal
-account, `Llgok`. All GPL-3.0.
-
----
-
-## 2. Board variants: the V1/V2 Kconfig trap
-
-**The trap, and why it is written down here.** V1 and V2 are the *same* Kconfig
-device — `CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4` is set for both — separated
-only by a second choice, `DEVICE_VERSION_V1` / `_V2`, defaulting to V1. They
-also share one C++ class, `TDisplayP4Driver`, whose members are `#if`-d on that
-macro. So a V1-shaped call fails at the member, late and one file at a time, and
-a V2 build that loses its `SDKCONFIG_DEFAULTS` does not fail, it silently
-produces a V1 binary.
-
-`board.cpp` splits three ways (`BOARD_IS_BASE` / `BOARD_IS_V2` /
-`BOARD_IS_AIR`) with `BOARD_HAS_*` macros where boards genuinely overlap — now
-including `BOARD_HAS_KBD_EXPANSION` and `BOARD_HAS_PANEL_CHOICE` for V1 + V2.
-The accessory's files (`board_nfc`, `board_subghz`, `board_nrf_scan` and the two
-Flipper SPI bridges) test for any T-Display-P4. The pins that differ and that C
-files carry as bare numbers (GDO0 25/30, NFC IRQ 26/27) switch on the version
-and are `static_assert`ed against the driver's.
-
----
-
-## 3. Memory, performance and the link
+## 1. Memory and performance
 
 ### The internal heap had 963 bytes left
 
 **Found by measurement, fixed, measured again.** A Meshtastic message never left the device: the AES accelerator could not allocate 72 bytes of DMA descriptors. The cause was not Meshtastic — the DMA-capable internal heap was **208 KB of 224 KB allocated** across ~1350 small blocks, because `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384` sends everything under 16 KB to internal RAM and LVGL builds its whole object tree out of ~120-byte pieces. Setting it to 0 takes the free DMA-internal heap from 6.6 KB to **56 KB** and its minimum-ever from 963 bytes to 55 KB — **and halves LVGL's frame cost** (850 µs → 412 µs average, 16.3 ms → 11.5 ms worst), because the allocator had been walking three nearly-full heaps before failing over. The mesh task's stack went 8 KB → 12 KB in the same pass: its reported headroom was 648 bytes, and it had been measured before the task had ever sealed a direct message
 
-### The link carries an Ethernet frame
-
-**Measured, then raised, then measured again.** The question was whether this device can have Wi-Fi at all, since the P4 has no radio and every byte would cross the SDIO link. At the old 250-byte payload: **286 KB/s down, 849 KB/s up**, and the downward direction was limited by the PACKET rate (1,173 frames/s at 244 bytes, 1,443 at 64) rather than the byte rate — so every byte added to a frame was carried for nothing. The payload is 1536 now, an 802.3 frame plus this protocol's header, and the same measurement says **700 KB/s down (5.6 Mbit/s), 898 KB/s up**. A co-processor OTA is 186 KB/s, which is the C6's flash write and not the bus. Three things had to give: the length field was **eight bits**, so 1530 was silently written as 250 — caught by the host test on the first run; the framer's scratch buffer was a local, and at 1.5 KB it panicked the device on every boot until the caller started owning it; and the per-record maxima were derived from the frame size, which would have inflated every entry in the observation ring by a kilobyte to hold air
-
-### The vendor tables, fetched by the device
-
-**Built and proven on hardware.** They used to be built by a Python tool on a laptop and pushed in by reading the whole flash partition back with esptool, adding two files with littlefs-python and writing it again — documented, working, and done exactly once. Settings › Fabricantes now downloads both registries, parses them and writes the same two files: measured on the board, **3,830,836 bytes of IEEE CSV → 40,081 manufacturers, 209,204 of SIG YAML → 4,024 companies**, in about ninety seconds over Ethernet. It says when it last ran, checks for a network before it starts four megabytes, and deletes on a deliberate second tap. **The Python tool is gone**: `tools/build-vendor-db.sh` compiles the SAME `vendor_build.c` the firmware runs, so the simulator is filled by the device's own code and two parsers cannot drift apart over IEEE's quoting rules. While both existed they were compared on the real registries and produced byte-identical files — which is how three genuine bugs were found: duplicate OUI assignments the device was filing twice, a name truncation that counted characters instead of bytes (so a Chinese vendor's name came out at 189 bytes into a 64-byte field), and a quote-stripper that removed the closing quote from four company names that legitimately contain one
-
-### Vendor tables are data, and the repository ships none of it
-
-IEEE's OUI
-registry and the Bluetooth SIG's assigned numbers are published, but published
-is not redistributable under GPL-3.0, and a megabyte of somebody else's table
-is not something to vendor on an assumption. **The device fetches and builds them itself** — Settings › Fabricantes, which downloads the two registries, parses them and writes the same two files. `tools/build-vendor-db.sh` compiles the SAME builder for the host so the simulator can be filled; the Python version that used to live here is gone, because two parsers that have to agree about IEEE's quoting rules is a bug waiting to be written. It builds
-both files into `/store` — internal flash, not the microSD; without them the
-scanners show the address, which is what they show for an unknown vendor
-anyway. **On this device since 2026-09-03:** 40,059 IEEE blocks and 4,024
-Bluetooth SIG companies, 902 KB of the 5,952 KB partition.
-
----
-
-## 4. Power and battery
-
-### The battery screen is alive, and says what it costs
-
-**On the board.** It was drawn once on entry and then sat there, showing a figure from thirty seconds ago about a thing that moves. Every value is now a label rewritten on a one-second timer, and the gauge answers far more than a percentage: draw (mA), power, voltage, temperature, and capacity now against capacity when new. The draw is the one that earns its place — switching a radio on moves it by a couple of hundred milliamps, and no other screen on this device can say what a feature costs. MEASURED against the pack: 4.10 V, 39.7 °C, 970 of 1 000 mAh. The current reads 0 on a cable at 97 %, which is what a terminated charge looks like; **left: watch it on battery**. The direction comes from the status flags rather than the sign of the register — TI's datasheet and cpp_bus_driver's header disagree about which way is discharge, so the reading is a magnitude and the flags say the rest
-
-### The status bar tells charging from plugged-in
-
-**Battery, charging and full-on-cable seen on two V1s; the switch-off fix is measured and flashed but not yet looked at, and the charge-terminated-at-95 % rule is inferred.** It was one battery outline, always drawn full, with the state in its colour, and charging and "full on a cable" were the same blue. Now the glyph says where the power comes from: bars for the level on battery (green / amber < 35 % / red < 15 %), a bolt while charging, a green plug when full on a cable, and a blue plug with no percentage when the battery is not connected. TWO GAUGE FACTS UNDER IT, both measured or read, not assumed: BatteryStatus() [DSG] is clear in CHARGE *and* in RELAX (TI SLUUBD4A §1.1.11), so `charging` now needs ≥ 40 mA — a magnitude, so the disputed sign stays out of it; and **the battery switch is invisible to BATTPRES** — switched off with USB in, BATTPRES stays set, SOC freezes and 0–9 mA flows (560 mA the moment it is switched back on). A cable in, nothing going in and below 95 % is therefore reported as "battery disconnected" after 5 s; at or above 95 % it is a finished charge, because the LGS4056H terminates before the gauge sets FC (seen idle at 97 %). CHGINH is not used: the gauge runs on its INTERNAL temperature, which is its own die heating under charge (38→46 °C in 30 s), and the charger ignored the flag at 45 °C. The Settings "Temperatura" row is that die, not the cell. Settings → Power & battery gains a Power source row and a "External only · Battery disconnected" screen. **Left: the keyboard's 2×21700 pack is on hold** — the keyboard carries no gauge, charger or ADC tap, and whether it feeds VBUS or VBAT decides if a configurable capacity means anything; asked upstream in [Xinyuan-LilyGO/T-Display-P4#32](https://github.com/Xinyuan-LilyGO/T-Display-P4/issues/32). V2/AIR (AXP517) still report no battery through `board_battery_read`.
-
----
-
-## 5. Input, keyboard accessory and shell
+## 2. Input, keyboard accessory and shell
 
 ### The keyboard accessory is seen at all
 
@@ -330,7 +64,7 @@ Bluetooth SIG companies, 902 KB of the 5,952 KB partition.
 
 ---
 
-## 6. Audio and notifications
+## 3. Audio and notifications
 
 ### A notification could skip a song
 
@@ -346,149 +80,7 @@ Bluetooth SIG companies, 902 KB of the 5,952 KB partition.
 
 ---
 
-## 7. Radios: co-processor, scanners, Wi-Fi
-
-### `coproc/firmware` — ONE tree built for C6 or C5
-
-**Listening on both ears, by turns, and it updates itself.** Link, OTA receiver, boot mode negotiation, a BLE observer forwarding deduplicated raw advertisements, and Wi-Fi capture for the survey and for Remote ID on **both** its Wi-Fi carriers, Beacon and NAN. **The P4 carries this image and pushes it** (`os_update_boot()`, `components/os_update`): it compares the `app_elf_sha256` in the image it holds against `RID_LINK_REQ_APP_SHA` from the far chip and, when they differ, borrows the link and installs — measured at 965 KB in 1.9 s, then a power cycle into the other slot. The card-and-Install route in `coproc/README.md` still works and is no longer the only one. Its log reaches the P4 over the link, which is the only console it has. 887 KB against 1.875 MB slots — the default 1 MB layout did not fit once Wi-Fi linked, and re-partitioning cost the one manual flash a partition table always costs. The chip is a build target, not a fork — see [ARCHITECTURE §11](ARCHITECTURE.md)
-
-### Remote ID over Wi-Fi NAN
-
-**Built.** Left out of the first Wi-Fi build because a NAN service discovery frame buries the container three envelopes deep and guessing at the offsets would have filed arbitrary bytes as an aircraft. The offsets do not have to be guessed: `odid_from_wifi_nan()` reads them the way the reference implementation's transmitter writes them, sits in `odid_container` beside the BLE and Beacon unwrappers, and is host-tested against the same hostile input. The subtype filter was the other half — a NAN frame is an Action frame, and the capture only ever looked at Beacons
-
-### One radio, two ears
-
-**Measured and scheduled.** They cannot listen together: with a BLE scan running the coexistence arbiter gave the Wi-Fi capture **0 frames in 25 s**, and ~20 a second the instant the scan was cancelled. So the co-processor takes turns — 6 s BLE, 4 s Wi-Fi — and `MODE_SET` carries which ears the P4 actually wants, so an app nobody is reading does not cost the other one its share. On the board: 19–20 networks and 43 BLE devices alive at the same time, with an aircraft in the table throughout
-
-### Wi-Fi survey over the link
-
-**Proven on hardware.** Beacons and Probe Responses parsed on the co-processor — SSID, channel, width, PHY, and the strongest AKM rather than the first — because the P4 has no Beacon parser and a Beacon is hundreds of bytes where an advertisement is thirty. Measured: 966 frames handed over, 544 forwarded, 188 refused by the dedupe in 110 s. **It is not gated on the Wi-Fi toggle**: that toggle means the station, and gating the survey on it left the app permanently empty whenever Remote ID was on
-
-### BLE observation over the link
-
-**Proven on hardware, and in `svc_scan`.** Extended discovery, legacy and Coded PHY, passive. Measured: 59 sightings forwarded against 702 discarded by the dedupe in ten seconds, and the P4's frame count matched the co-processor's own. Sightings land in the same `scan_*_observe()` calls the host feed uses, so the tables cannot tell where they came from
-
-### Wi-Fi passwords moved to NVS
-
-**Moved, still not encrypted, and the eFuse decision is deferred.** §1.1 decided they would live in NVS; `net_creds` put them in a LittleFS file, so "turn on NVS encryption" would not have protected them. They are in NVS now — one blob of the same text, the format and its host tests untouched — which is the half of the debt that can be paid without burning anything. A device that has the old file gets it read once, written to NVS and deleted. **The eFuse is the open question**: the HMAC scheme costs one key block of six and leaves cable flashing exactly as it is; the flash-encryption scheme in Release mode ends cable flashing permanently. [PHASE5-WIFI-JOIN §1.3](PHASE5-WIFI-JOIN.md) has the four options and the two that only look like options
-
-### Bluetooth beside a Wi-Fi station
-
-**Built, not yet proven on the air.** `RID_LINK_MODE_WIFI_STA` used to stop BOTH sniffers. Only the Wi-Fi one has to go — a survey hops channels, an association holds one — while BLE is a separate stack that `CONFIG_ESP_COEX_SW_COEXIST_ENABLE` schedules against Wi-Fi in slots. So the mode now honours the BLE ear in `want`, and `net_hosted` passes through whatever the Bluetooth toggle asks for, keeping it in step while the station is up. Per IDF's `coexist.rst` the arbitration only exists when both stacks are active: Wi-Fi IDLE hands the RF module to Bluetooth, and Wi-Fi CONNECTED + BLE CONNECTED is 50/50. **Left: a device joined to a network with the Bluetooth app still filling**
-
-### GATT over the link
-
-**Built, not yet proven on hardware.** The co-processor's NimBLE central role is on for one file (`coproc/firmware/main/gatt.c`) and nothing else: connect, discover, read the Device Information Service, drop the link. Results are STREAMED as `RID_LINK_MSG_GATT` records rather than answered as one reply — a walk is kilobytes and takes seconds, so a screen that showed nothing until the end would look broken. The BLE and Wi-Fi ears stand down for the duration and resume on their own; Remote ID is deaf meanwhile, which is why nothing here ever starts without a tap. `svc_gatt_available()` is now true on the board, so **app_ble**'s button appears. **Left: a real device walked end to end**
-
-### Updating the co-processor from the P4
-
-**Proven on hardware.** 210,016 bytes pushed over SDIO, SHA-256 verified on the far side, booted from the other slot — `5990546-dirty` → `5990546-dirty@ota_0`. The manual USB-TTL flash in [coproc/README](../coproc/README.md) is now a one-time cost. Driven then from Settings › Co-processor; now from the **Updates** app, which reads the image from the card (U1)
-
-### `app_ble`: why the decoded payload is not a union
-
-**`app_ble`'s blocker is gone.** `scan_dev_t` kept the device's `kind` and
-nothing under it, because `ble_adv_t`'s `svc_data` and `mfg_data` point into
-the caller's buffer and do not survive the parse. The table now keeps the
-DECODED payload — iBeacon UUID and major/minor, Eddystone URL and telemetry,
-the Apple Continuity type — in separate slots rather than a union.
-
-The union is what makes it interesting. It would have saved ~76 bytes a device
-and been wrong: an Eddystone beacon **rotates** UID, URL and TLM from one
-address, so last-wins storage shows the URL for about a second in three and
-nothing the rest of the time, which reads as a broken radio. The same rotation
-was relabelling the row "Eddystone TLM" every few seconds; telemetry now says
-how a beacon is doing without changing what it is.
-
-The company id was the same story and is fixed: the table keeps it now, which
-is what let the SIG lookup name a maker.
-
-### `aircraft_store` is not being ported
-
-reference implementation is the in-RAM table this project already has as
-`rid_table` — ingest, expire, track history — plus JSON for a web page and a
-MAVLink stream, both of which were dropped. Nothing is missing from the port.
-
-What was *tried* and rejected is the thing the reference never had:
-**Persisting the log to flash**. Even folding the live table in once every
-30 s, and only while something is overhead, a device parked under a flight
-path rewrites a 20 KB blob continuously. LittleFS wear-levels; it does not
-make the writes free. A history worth keeping is worth a design that is not
-"write the whole table again" — and it is not what Phase 5 is for.
-
-Aircraft therefore live in RAM and are gone at reboot, on purpose.
-
-### IEEE 802.15.4 capture: decided against (2026-09-04)
-
-**IEEE 802.15.4 capture — decided against, 2026-09-04, and not a backlog
-item.** The co-processor does have the radio, and
-[PHASE5-ANALYSIS.md](PHASE5-ANALYSIS.md) §8.3 costed it honestly: a separate
-protocol on the same 2.4 GHz front end, so a genuine third **mode** that
-cannot run beside Remote ID rather than another filter on the same reception.
-That price is the reason. Every hour spent on it is an hour the Remote ID
-receiver is off, on a device whose whole point is that it is listening — and
-nothing was asking for Thread or Zigbee. `RID_LINK_MODE_154` is gone; the
-value it held is now `RID_LINK_MODE_QUIET`, which is what the OTA quiesce had
-been using it for all along.
-
-Rejected in the same analysis, and still: Thread border router (stationary
-mains infrastructure, the wrong device shape) and Matter controller (a
-product, not a feature).
-
-### BLE scanner, tracker watch and Wi-Fi survey: original shape
-
-- **BLE scanner + unwanted-tracker detection, and Wi-Fi survey.** *(Partly built
-  — see the note at the end of this entry.)* Cheaper than
-  they look: PHASE5-ANALYSIS §8 shows they receive *exactly* what the Remote ID
-  sniffer already receives and simply keep what it discards, so they run
-  concurrently with Remote ID rather than as separate modes. The real cost is
-  link bandwidth — the C6 must deduplicate and rate-limit before sending — which
-  means `rid_link` needs message types for non-RID observations **from the
-  start**.
-**Shape (§10, revised):** **two apps.** §9 proposed a single `app_scan` with
-a Bluetooth tab and a Wi-Fi tab; once the requirements became specific — EMA-
-smoothed RSSI, log-distance estimates, manufacturer-data parsing, a channel-
-overlap graph, a signal-over-time graph and channel rating — Wi-Fi alone
-became a four-view app, so `app_ble` and `app_wifi` are separate.
-Tracker detection is still **not** an app: it is `svc_trackers` (a background
-watch that correlates a repeated address against the GNSS fix), a Settings
-toggle, a notification, and a flag on the row in `app_ble`. The value is the
-alert, not a screen. Its limitation — trackers that rotate their address
-quickly are not caught — belongs on screen, like the Alarms banner.
-Two things fall out of §10 and are cheaper to honour early than to retrofit:
-the EMA / distance / channel-rating maths belongs in a host-tested
-`scan_metrics` component, and the OUI (~35,000 entries, ~1 MB) and Bluetooth
-SIG company tables must be **files in `storage`**, not arrays in flash.
-**Alcance cerrado de `app_ble` (§11.10):** v1 son 15 pantallas, todas en
-escaneo **pasivo** — lista ordenable, ocho detalles (uno por tipo de aparato),
-filtros, caché de identidades, ajustes y el aviso de rastreador. Las 7
-pantallas de GATT van con el diferido de abajo. El ajuste de polling no se
-construye.
-**GATT extraction (§11)** — reading model/firmware/serial/battery from the
-Device Information Service — is **feasible but deferred**, and deliberately
-not part of `app_ble` v1. It is the one part of the scanner that *transmits*,
-so Remote ID goes deaf while a connection is open, and the headline devices
-(AirPods, Watch, HomePod, anything paired and in use) refuse anyway. Scope it
-as a developer's tool — one device, explicit action, never a sweep. **What
-must be reserved now** is a request/response message class in the link: it is
-currently C6→P4 telemetry only.
-**80/160/320 MHz cannot be observed on the base board** — those widths exist
-only in 5/6 GHz and the C6 is 2.4 GHz only; HT40 is the ceiling here, and the
-AIR's dual-band C5 is what lifts it.
-
-**Built so far (host-tested, no board):** `scan_metrics` (EMA, log-distance,
-channel crowding), `ble_adv` (advertisement parser, ASan-clean against
-hostile payloads), `scan_table` (dedup, ageing, deterministic order),
-`svc_scan`, `app_ble` (list, detail, sort) and `app_wifi` (four views).
-**The feed is synthetic and every screen says so** — there is no C6 firmware,
-no SDIO link and no board, so nothing here has seen a real advertisement.
-`svc_trackers` and its alert are **built** — host-tested, and the story
-asserts the watch is running. Still to come: filters, the identity cache,
-the decoded per-kind payload `app_ble`'s detail screens need, and then
-everything that needs hardware.
-
----
-
-## 8. Sensors: compass and level
+## 4. Sensors: compass and level
 
 **Compass and Level rebuilt on LILYGO's official method (2026-09-30)**, from
 `lilygobox-espidf` 5db8622 (their compass app with calibration). What changed, and
@@ -523,7 +115,7 @@ what is and is not verified:
 
 ---
 
-## 9. Fonts, icons and the early apps (B1–B4)
+## 5. Fonts, icons and the early apps (B1–B4)
 
 ### B1 — Review every app icon
 The Home mockup made it obvious: **Files and Maps were indistinguishable** — same
@@ -563,13 +155,13 @@ line lv_font_conv leaves in the generated `.c`.
 ### B2 — Calendar and Notes
 Requested as the next build item, **ahead of Phase 5**. Process agreed with the user:
 **Functionality analysis first, validate, only then implement.** Analysis lives in
-[NOTES-CALENDAR.md](APPS.md), rev. 2; no code starts until it is validated.
+[apps/README.md](apps/README.md); no code starts until it is validated.
 
 **Calendar is done** — three levels (years / year / month), no events, with a continuous
 vertical month scroll and `cal_dates` host-tested underneath. It does not use `lv_calendar`
 after all: the year level needs twelve mini-months the widget cannot draw, and rolling our
 own also makes the first day of the week a runtime locale rule instead of LVGL's
-compile-time constant. **Notes is done too** — see [NOTES.md](APPS.md). It brought three OS-level pieces with it:
+compile-time constant. **Notes is done too** — see [apps/README.md](apps/README.md). It brought three OS-level pieces with it:
 `os_text` (UTF-8 index arithmetic, host-tested, because LVGL reports selections in character
 indices and slicing those as byte offsets corrupts accented text), `os_clipboard` (neither
 LVGL nor this OS had one), and `os_input_bind_multiline` + `os_input_hide` — the keyboard had
@@ -604,7 +196,7 @@ has no caller anywhere in the tree**, so the note editor cannot be sized from th
 
 ### B3 — Calculator
 Basic and scientific, four layouts, modelled on iOS. Analysis and the two departures from
-it in [CALCULATOR.md](APPS.md).
+it in [apps/README.md](apps/README.md).
 
 - `calc_engine` — a recursive-descent evaluator with **no LVGL and no hardware**, so it is
   host-tested: precedence, associativity, angle modes, factorial and percent, the y-th
@@ -651,7 +243,7 @@ mouse validates badly and a thumb decides.
 
 ---
 
-## 10. Codes, Contacts and Calendar (C1–C4)
+## 6. Codes, Contacts and Calendar (C1–C4)
 
 Four rounds, agreed 2026-08-03. Reading and writing 2D codes, and the two
 personal-data apps that make a scanned code worth something.
@@ -1028,7 +620,7 @@ it for "connect".
 
 ---
 
-## 11. The Network app
+## 7. The Network app
 
 `app_net` (shown as "Red") is a host list for the LAN: address, name, MAC, vendor, round-trip time, and how
 the host answered. Plus ping and traceroute against anything, local or not.

@@ -5,7 +5,7 @@
  * packets and nothing else. An earlier version carried its own COBS and CRC16,
  * which is how two ends of one protocol quietly stop agreeing.
  *
- * SDIO, as ARCHITECTURE §8.1 and PHASE5-ANALYSIS §2 decided. The reasoning
+ * SDIO, as ARCHITECTURE §8.1 and COPROCESSOR §2 decided. The reasoning
  * held up: the link has to exist before a mode is negotiated, so a transport
  * that only appears after the choice cannot carry the choice. What settled it
  * in practice is that the pins are known and proven rather than guessed --

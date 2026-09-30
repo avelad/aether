@@ -1,5 +1,5 @@
 /*
- * app_wifi — four views of one dataset (PHASE5-ANALYSIS §10.2).
+ * app_wifi — four views of one dataset (SCANNERS §10.2).
  *
  * AP list · channel overlap · signal over time · channel rating. They are four
  * because they are four genuinely different questions, and folding them into

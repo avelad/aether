@@ -93,7 +93,7 @@ CONFIG_LV_USE_TEXTAREA=y
 # Colour emoji. lv_imgfont binds a codepoint to an image and hands back an
 # lv_font_t*, which is how components/emoji hangs the emoji set off
 # aether_font_16's .fallback. Off by default upstream; without it emoji.c does
-# not compile at all. See docs/PHASE6-MESHTASTIC.md 5.2.
+# not compile at all. See docs/apps/MESHTASTIC.md 5.2.
 CONFIG_LV_USE_IMGFONT=y
 # CONFIG_LV_FONT_MONTSERRAT_20 is not set
 # CONFIG_LV_FONT_MONTSERRAT_28 is not set

@@ -4,7 +4,7 @@
 # consuming project — its own Kconfig only selects the device + log level, and its
 # board config headers #error out without a screen pixel format. (The driver's
 # `main` branch moved these into its own Kconfig with a LILYGO_DEVICE_DRIVER_
-# prefix, but that branch isn't public-buildable yet — see docs/PHASE0.md.)
+# prefix, but that branch isn't public-buildable yet — see docs/ARCHITECTURE.md §2.2.)
 
 menu "Aether board options"
 

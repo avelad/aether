@@ -154,7 +154,7 @@ bool link_send_waiting(uint8_t type, const void *body, size_t len, uint32_t wait
      * Finished transfers are reclaimed here rather than in a callback, because
      * that is the only place that needs to know. When the host stops reading,
      * the pool empties, this refuses, and the caller counts a drop: exactly
-     * the backpressure PHASE5-ANALYSIS §8.2 asks for, rather than a stall. */
+     * the backpressure SCANNERS §8.2 asks for, rather than a stall. */
     /* ALLOCATED, NOT DECLARED -- and every slot aligned, not just the first.
      *
      * s_tx[N][RID_LINK_FRAME_MAX] with __attribute__((aligned(4))) aligns the

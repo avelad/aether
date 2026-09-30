@@ -4,7 +4,7 @@
  * -- the one STM32-specific piece of their sub-GHz stack. Everything it does to
  * the chip is theirs (their driver, their preset tables); what changed is the
  * timing engine underneath (RMT, see flipper_subghz_rmt.c) and the bus
- * (flipper_subghz_spi.cpp). See docs/SUBGHZ-PORT.md.
+ * (flipper_subghz_spi.cpp). See docs/apps/SUBGHZ.md.
  *
  * ASYNCHRONOUS SERIAL MODE IS THE POINT. The preset tables set PKTCTRL0 to
  * async continuous and IOCFG0 to 0x0D, which turns GDO0 from a status line into

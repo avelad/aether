@@ -16,7 +16,7 @@
  *
  * WHAT THIS DOES NOT REPRODUCE: the device's TLS, its certificate bundle, its
  * timeouts under a flaky RMII link, or its memory pressure. Anything that
- * turns on those is still a hardware claim. See docs/SIMULATOR.md.
+ * turns on those is still a hardware claim. See sim/README.md.
  */
 #include <stdlib.h>
 #include <string.h>

@@ -492,7 +492,7 @@ static void gates_tick(void)
          * stopped the receiver, and the BLE app went quiet with both its
          * toggles apparently in order.
          *
-         * PHASE5-ANALYSIS §8.1 is why one test serves all three: Remote ID,
+         * SCANNERS §8.1 is why one test serves all three: Remote ID,
          * the BLE scanner and the Wi-Fi survey listen to exactly the same air
          * and differ only in which frames survive the filter. Whichever toggle
          * is on, the same co-processor mode is what serves it -- and which

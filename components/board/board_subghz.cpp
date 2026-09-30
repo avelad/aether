@@ -17,7 +17,7 @@
  *    app cannot get this wrong because it is never asked.
  * 3. THE SPI DEVICE IS LILYGO'S. `chip().cc1101` owns the device handle on the
  *    shared bus, and DeinitCc1101 would tear it down under Flipper's driver --
- *    the exact trap the NFC port hit (docs/FLIPPER-NFC-PORT.md). So this file
+ *    the exact trap the NFC port hit (docs/apps/NFC.md). So this file
  *    wakes that object and leaves it alive; stopping means idling the chip and
  *    sleeping it, never deinit.
  */

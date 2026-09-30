@@ -35,7 +35,7 @@ CONFIG_ESP_CONSOLE_UART_NUM=0
 # 205 KB, and Bluedroid costs several times what an observer needs.
 #
 # Observer and central. It never ADVERTISES and never pairs -- peripheral and
-# broadcaster stay off, which is what PHASE5-ANALYSIS §8.4 was really about:
+# broadcaster stay off, which is what SCANNERS §8.4 was really about:
 # this chip must not be findable.
 #
 # CENTRAL IS ON, AND IT WAS OFF. The comment here used to say "never connects",
@@ -64,7 +64,7 @@ CONFIG_BT_NIMBLE_EXT_ADV=y
 #
 # The sniffer never associates. It listens in promiscuous mode for Beacons and
 # NAN action frames, which is where Remote ID over Wi-Fi lives and where the
-# survey's SSID, channel and security come from -- PHASE5-ANALYSIS §8.1.
+# survey's SSID, channel and security come from -- SCANNERS §8.1.
 #
 # Coexistence is not optional: BLE observation and Wi-Fi capture run at the same
 # time on one 2.4 GHz radio, and without the arbiter they trample each other.

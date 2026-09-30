@@ -1,5 +1,5 @@
 // The flasher page: board → image → device → options → write.
-// See docs/WEB-FLASHER.md § 2.5 (flow), § 2.6 (devices), § 2.7 (writing).
+// See docs/BUILD-AND-FLASH.md § 2.5 (flow), § 2.6 (devices), § 2.7 (writing).
 
 import { ESPLoader, Transport } from "/vendor/esptool-js.js";
 import { LANG, t, applyStatic } from "./i18n.js";

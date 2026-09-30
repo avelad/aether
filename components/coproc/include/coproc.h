@@ -160,7 +160,7 @@ void coproc_poll(uint32_t wait_ms);
 bool coproc_status(rid_link_status_t *out);
 
 /* Tells the co-processor which stack to run. It boots with none running --
- * PHASE5-ANALYSIS §1.1 chose a boot negotiation over a strapping pin it does
+ * COPROCESSOR §1.1 chose a boot negotiation over a strapping pin it does
  * not have and NVS that vanishes when it is reflashed -- so nothing is heard
  * until this is called.
  *

@@ -1,4 +1,4 @@
-# Flipper Zero's sub-GHz stack, ported to ESP-IDF. See docs/SUBGHZ-PORT.md.
+# Flipper Zero's sub-GHz stack, ported to ESP-IDF. See docs/apps/SUBGHZ.md.
 #
 # The vendored tree in libraries/flipper-subghz/ is UNTOUCHED (sync = re-run
 # tools/vendor-flipper-subghz.sh). This component is the seam:

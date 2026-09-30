@@ -1,4 +1,4 @@
-# Host build of the Aether UI. See docs/SIMULATOR.md for what this can and
+# Host build of the Aether UI. See sim/README.md for what this can and
 # cannot tell us -- in short: layout and logic yes, performance, memory and
 # touch usability no.
 cmake_minimum_required(VERSION 3.16)
@@ -210,7 +210,7 @@ set(MBEDTLS_SRC
 # cipher_wrap.c is a table of every cipher the config enables, and it names all
 # of them whether or not anything calls them. The device builds against
 # ESP-IDF's trimmed mbedTLS config; reproducing that config here by hand is the
-# drift hazard SIMULATOR.md §4 is about, so instead we compile what the stock
+# drift hazard sim/README.md (The one rule) is about, so instead we compile what the stock
 # config's table references. Nothing below is reachable from Aether -- only the
 # linker ever asks for them.
 foreach(opt aesce.c bignum_mod.c bignum_mod_raw.c ecp_curves_new.c

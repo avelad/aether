@@ -1,4 +1,4 @@
-/* Furi core concurrency, over ESP-IDF/FreeRTOS. See docs/FLIPPER-NFC-PORT.md.
+/* Furi core concurrency, over ESP-IDF/FreeRTOS. See docs/apps/NFC.md.
  *
  * Thread flags are the NFC event system: the ISR and the timers raise flags and
  * the poller thread waits on them. FreeRTOS EventGroups give exactly the any/all
@@ -304,7 +304,7 @@ uint32_t furi_hal_random_get(void) {
  *
  * On a Flipper, malloc returns ZEROED memory -- their memmgr promises it and
  * their code relies on it, which cost this port a crash when a decoder read an
- * uninitialised field (see docs/SUBGHZ-PORT.md). Newlib makes no such promise,
+ * uninitialised field (see docs/apps/SUBGHZ.md). Newlib makes no such promise,
  * so every vendored source is built with -Dmalloc pointing here. It lives in
  * flipper_core because both ports need the same promise, and because a macro
  * that redirects malloc must not resolve to a symbol in a component that

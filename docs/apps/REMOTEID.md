@@ -1,9 +1,13 @@
-# Remote ID — what to build, now that there is something to receive
+# Remote ID: decoding, the aircraft table and the map
 
-> **This document carries the reasoning, not the status.** What is built and what
-> is not lives in [ROADMAP.md](ROADMAP.md), in one place, because two files that
-> both claim to know end up disagreeing. Read this for *why* a decision went the
-> way it did.
+> **Reasoning, not status.** What is built and verified lives in
+> [ROADMAP.md](../ROADMAP.md) (Phase 5). The co-processor side — capture, the link,
+> the radio turns — is [COPROCESSOR.md](../COPROCESSOR.md) and
+> [SCANNERS.md](../SCANNERS.md).
+>
+> Written in July 2026, before the board, when the decode path was proven on a
+> Mac against a real transmitter. On the board, capture was later verified for
+> all four technologies (BT4, BT5 Long Range, Wi-Fi Beacon, Wi-Fi NAN).
 
 
 
@@ -68,18 +72,20 @@ nothing. So the *decoder*, the *store* and the *whole UI* are verifiable here;
 | `firmware-c6` | the sniffer: BLE legacy, BLE-LR, Wi-Fi beacon, Wi-Fi NAN, container extraction, link TX |
 | `firmware-p4/aircraft_store` | ODID accumulated per aircraft across message types, plus a 128-point track ring |
 
-**The division of labour is the part worth copying most:** the C6 recognises only
-the *container* and forwards raw ODID bytes; the P4 decodes **once** and feeds
-every consumer. Aether needs the same, with `svc_rid` where the reference has its
-web server.
+**The division of labour is the part worth copying most:** the P4 decodes
+**once** and feeds every consumer. Aether goes one step further: the
+co-processor forwards raw BLE advertisements rather than extracted containers,
+because the same advertisement also feeds the Bluetooth scanner
+([SCANNERS §8.1b](../SCANNERS.md)); Wi-Fi Beacon and NAN containers arrive
+extracted. The reference's `aircraft_store` became `rid_table`, fed by
+`svc_scan` — in RAM only, by decision, because persisting sightings would
+rewrite flash continuously under a flight path.
 
 ### Two things that do not transfer unchanged
 
-- **The link is UART there; PHASE5-ANALYSIS §2 recommended SDIO here.** Both are
-  defensible — the reference proves UART carries Remote ID comfortably, and §2's
-  case for SDIO was about *also* carrying Wi-Fi in the other mode. It is a
-  T-Display-P4 pinout question, not a protocol one: `rid_link`'s framing is
-  transport-agnostic and survives either choice.
+- **The link is UART there and SDIO here** ([COPROCESSOR §2](../COPROCESSOR.md)),
+  because the same link also carries Wi-Fi. `rid_link`'s framing is
+  transport-agnostic and survived the change.
 - **The board is different** (Waveshare P4 DEV Kit). Pinout, Ethernet, audio and
   the C6 wiring are all ours to redo.
 
@@ -119,7 +125,7 @@ convenient.
 
 ---
 
-## 5. Proposed shape
+## 5. Shape
 
 ```
 app_remoteid
@@ -127,15 +133,14 @@ app_remoteid
 ├── detail        the six groups above, scrolled
 └── map           position + track, over app_maps' tiles
 
-svc_rid           one consumer of rid_link; owns the aircraft store
-odid              vendored libopendroneid, host-tested
-rid_link          the framing, vendored; SIM backend = the bridge
+svc_scan          one consumer of rid_link; fans out to rid_table and scan_table
+rid_table         aircraft: dedup, ageing, track, keyed by UAS ID
+odid              vendored libopendroneid + container unwrappers, host-tested
+rid_link          the framing, shared with the co-processor; SIM backend = the bridge
 ```
 
-`svc_rid` sits beside `svc_scan` and takes the same shape: a table the app reads,
-a poll the app drives, and a source that is the bridge on the host and the link
-on the board. The bridge already forwards service data — it needs one line to
-stop discarding 0xFFFA.
+The source is the CoreBluetooth bridge in the simulator and the link on the
+board; the table cannot tell which.
 
 **Aircraft belong on the map, not only in a list.** `app_maps` already renders
 tiles and a GNSS marker; a track polyline and an aircraft marker are the same
@@ -146,11 +151,9 @@ machinery. That is the single most valuable screen here, and the reference agree
 
 ## 6. Order of work
 
-Steps 1–4 needed no hardware and were the dry run for step 5, which is the C6
-firmware and `rid_link` on the board. None of the dry run is wasted: the decoder,
-the table and the UI are the same code either way.
-
-**Which of them are done is in [ROADMAP.md](ROADMAP.md) Phase 5**, not here.
+The decoder, the table and the UI were built and verified on the host first,
+against the Mac's BLE reception; the co-processor capture and the link came
+second and reused them unchanged.
 
 ## 7. Aircraft are drawn on the map that already exists
 
@@ -179,17 +182,10 @@ minutes, catching an aircraft that has actually moved between two received
 Location messages has not happened yet. The code path is the same one the marker
 proved, but that is an argument, not evidence.
 
-### One consequence worth naming rather than discovering
+### Who starts the receiver
 
-`svc_scan` is currently **started and stopped by whichever app is open**. That
-is a simulator convenience: on the board it means a radio switching on because
-somebody opened Maps. So `app_maps` deliberately neither starts nor stops it —
-it only reads. The practical effect today is that aircraft appear on the map
-while the scanner is running, and freeze at their last known position when
-Remote ID is closed. Nothing is invented and nothing is lost, but a track stops
-growing.
-
-**The real answer is a background service governed by the control centre**, the
-way the Remote ID and Meshtastic toggles were always meant to work (ROADMAP
-Phase 1). Refcounting the two consumers would be the wrong fix for the right
-symptom.
+In the first build `svc_scan` was started and stopped by whichever app was
+open, so aircraft froze on the map when Remote ID was closed, and opening Maps
+would have switched a radio on. It is now governed by the radio preferences:
+`os_core` starts and stops the scanner from `os_svc`'s flags
+([COPROCESSOR §12](../COPROCESSOR.md)), and `app_maps` only reads the table.

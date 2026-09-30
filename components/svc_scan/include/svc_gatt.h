@@ -2,7 +2,7 @@
  * svc_gatt — ask a device what it is, one device at a time.
  *
  * This is the request/response half of the radio link, and it exists as its own
- * thing because PHASE5-ANALYSIS §11.7 said to reserve exactly this: until now
+ * thing because SCANNERS §11.7 said to reserve exactly this: until now
  * everything flowed C6 -> P4 as telemetry, and retrofitting a request channel
  * after the protocol is fixed is the expensive path.
  *

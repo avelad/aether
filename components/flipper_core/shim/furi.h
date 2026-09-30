@@ -1,4 +1,4 @@
-/* Furi core, shimmed to ESP-IDF/FreeRTOS. See docs/FLIPPER-NFC-PORT.md.
+/* Furi core, shimmed to ESP-IDF/FreeRTOS. See docs/apps/NFC.md.
  *
  * The concurrency surface the NFC stack uses: thread flags (its event system),
  * mutexes, delays and random. Thread flags map to a FreeRTOS EventGroup -- the

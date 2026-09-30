@@ -1,5 +1,5 @@
 /* The protocol registry, trimmed -- the same move flipper_nfc_poller_defs.c
- * makes for NFC. See docs/SUBGHZ-PORT.md.
+ * makes for NFC. See docs/apps/SUBGHZ.md.
  *
  * Upstream's protocol_items.c registers all 55 protocols. This one registers
  * the STATIC-CODE families, which is not a subset chosen by convenience:

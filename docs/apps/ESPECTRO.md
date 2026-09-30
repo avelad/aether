@@ -1,6 +1,6 @@
 # Espectro — 2.4 GHz occupancy on the nRF24L01+
 
-Status lives in [ROADMAP.md](ROADMAP.md). This is the *why*.
+Status lives in [ROADMAP.md](../ROADMAP.md). This is the *why*.
 
 The keyboard accessory carries an nRF24L01+ beside the CC1101 and the ST25R3916.
 It is a 2.4 GHz transceiver, not a spectrum analyser, and the difference is the
@@ -179,7 +179,7 @@ Sub-GHz behaves the same way.
 
 The chip is never `Deinit`'d: the SPI device belongs to LILYGO's driver object,
 and tearing it down under our own driver is the exact trap the NFC port hit
-(`FLIPPER-NFC-PORT.md`). Stopping means CE low, out of RX, and `PowerDown`.
+(`NFC.md`). Stopping means CE low, out of RX, and `PowerDown`.
 
 The nRF24 shares SPI with the CC1101, the ST25R3916 **and the LoRa radio**. At a
 few hundred transactions a second it is the busiest user that bus has had; one

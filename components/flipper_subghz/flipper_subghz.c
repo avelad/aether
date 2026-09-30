@@ -1,5 +1,5 @@
 /* The front door: the chip half of the public API. Receiving and transmitting
- * live in flipper_subghz_rx.c, which owns the worker. See docs/SUBGHZ-PORT.md. */
+ * live in flipper_subghz_rx.c, which owns the worker. See docs/apps/SUBGHZ.md. */
 #include "flipper_subghz.h"
 
 #include <stdlib.h>

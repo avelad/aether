@@ -26,7 +26,7 @@
  *    never leaves RX mode and only CE moves.
  *
  * 4. THE SPI DEVICE IS LILYGO'S. Stopping means idle and PowerDown, never
- *    Deinit -- the same trap the NFC port hit (docs/FLIPPER-NFC-PORT.md).
+ *    Deinit -- the same trap the NFC port hit (docs/apps/NFC.md).
  */
 #include "board.h"
 #include "sdkconfig.h"

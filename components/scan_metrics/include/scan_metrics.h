@@ -25,7 +25,7 @@
  *     nearly as much as one sitting on 6. This weights by actual spectral
  *     overlap and by power, so the recommendation is defensible.
  *
- * 2.4 GHz only, deliberately: the C6 has no other band. See PHASE5-ANALYSIS
+ * 2.4 GHz only, deliberately: the C6 has no other band. See COPROCESSOR
  * §10.1 — 80/160/320 MHz exist solely in 5 and 6 GHz and can never be observed
  * on this board.
  */

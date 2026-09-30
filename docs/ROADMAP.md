@@ -8,7 +8,7 @@ It records **status only**. The reasoning behind each decision lives in the
 topic documents linked from each section and in
 [ENGINEERING-NOTES.md](ENGINEERING-NOTES.md); how the system is built is
 [ARCHITECTURE.md](ARCHITECTURE.md); what each app does and cannot do is
-[APPS.md](APPS.md).
+[apps/README.md](apps/README.md).
 
 ### How to read the status markers
 
@@ -87,17 +87,18 @@ builds.
 
 ## Phase 0 — Platform, build and bring-up
 
-**State: ✅** · Detail: [BOARD-BRINGUP.md](BOARD-BRINGUP.md), [WEB-FLASHER.md](WEB-FLASHER.md)
+**State: ✅** · Detail: [HARDWARE.md](HARDWARE.md), [BUILD-AND-FLASH.md](BUILD-AND-FLASH.md), [sim/README.md](../sim/README.md)
 
 | Item | State | Notes |
 |---|---|---|
 | Board bring-up (V1) | ✅ | Display, touch, microSD (4-bit), fuel gauge, Ethernet, camera, codec, IMU, GNSS, SX1262, keyboard accessory. Two first-boot faults fixed: panel woken after the DPI stream, and three stack frames larger than their tasks |
 | Multi-target build | ✅ | `npm run build` clean-builds V1, V2, AIR, C6 and C5 into `dist/`, including the microSD update files. `build.sh` is retired |
 | Web flasher | ✅ | `npm run flasher`; several devices at once; offers the card update files |
+| Documentation site | ✅ | `npm run docs` renders `docs/` and the repository READMEs as a local website, read-only over the Markdown sources |
 | Partition table | ✅ | Two 6 MiB OTA slots, 128 KB NVS, 3.8 MB LittleFS `storage`. Rollback enabled |
-| LILYGO driver | ✅ | Vendored as submodules at `b1e4cea`; two local patches in `tools/patches/` (AIR SPIFFS include, OV2710 alternate address). Pin history: [ENGINEERING-NOTES §1](ENGINEERING-NOTES.md#1-the-lilygo-driver-pin-history) |
+| LILYGO driver | ✅ | Vendored as submodules at `b1e4cea`; two local patches in `tools/patches/` (AIR SPIFFS include, OV2710 alternate address). Pin history: [HARDWARE §7](HARDWARE.md#7-the-lilygo-driver-pin-history) |
 | Host unit tests | ✅ | 49 suites in `test/host/` (`test/host/run.sh`) |
-| Simulator | ✅ | Full UI on SDL; `--smoke`, `--audit-fonts`, `--audit-touch` and per-app scripted suites ([SIMULATOR.md](SIMULATOR.md)) |
+| Simulator | ✅ | Full UI on SDL; `--smoke`, `--audit-fonts`, `--audit-touch` and per-app scripted suites ([sim/README.md](../sim/README.md)) |
 
 **Open**
 
@@ -119,7 +120,7 @@ builds.
 | App framework (`os_core`) | ✅ | Registry, lifecycle, navigation stack with edge-back, gates (`needs_*`, `wants_*`, `needs_keyboard`) |
 | Shell layout (UI-DESIGN §4) | ✅ | 48 px status bar with title, 96 px navigation bar in portrait, 96 px rail in landscape, rounded-corner safe area |
 | Shared components | ✅ | `os_modal` (every modal; enforced by a grep gate), `os_empty`, `os_list` (virtualised rows), `os_swipe`, `os_busy`. `os_actionbar` measured and deliberately not built |
-| Home | ✅ | Paged grid sized per orientation (4×6 portrait, 9×2 landscape), drag to rearrange (order stored by app id), status-bar date |
+| Home | ✅ | Grid sized per orientation (four columns portrait, eight landscape), paged when it overflows, drag to rearrange (order stored by app id), status-bar date |
 | Notifications | ✅ | Shade, banners with body, per-app mute, aggregated per-app cards, sound and vibration by ringer mode (four modes) |
 | Control centre | ✅ | Ringer, rotation lock, radio toggles, brightness and volume |
 | Lock screen | ✅ | Swipe or 6-digit PIN; private notifications; PIN from the physical number row |
@@ -135,7 +136,7 @@ builds.
 
 - Arrow keys move within a field, not between widgets.
 - Whether `SetScreenSleep()` saves meaningfully more than blanking on the AMOLED
-  (BOARD-BRINGUP §3) — not measured.
+  (HARDWARE §3) — not measured.
 - Keyboard detach detection while a key is pending (the detect line doubles as
   the TCA8418 interrupt).
 
@@ -143,7 +144,7 @@ builds.
 
 ## Phase 2 — Core apps
 
-**State: 🟡** · Detail: [APPS.md](APPS.md)
+**State: 🟡** · Detail: [apps/README.md](apps/README.md)
 
 | App | State | Notes |
 |---|---|---|
@@ -162,7 +163,7 @@ builds.
 
 ## Phase 3 — GNSS and offline maps
 
-**State: ✅** · Detail: [BOARD-BRINGUP.md §0](BOARD-BRINGUP.md), [APPS.md](APPS.md)
+**State: ✅** · Detail: [HARDWARE.md §0](HARDWARE.md), [apps/README.md](apps/README.md)
 
 | Item | State | Notes |
 |---|---|---|
@@ -195,7 +196,7 @@ offline. PNG is refused at download (no hardware decoder).
 
 ## Phase 5 — Co-processor, Remote ID, Wi-Fi and Bluetooth
 
-**State: 🟡** · Detail: [PHASE5-ANALYSIS.md](PHASE5-ANALYSIS.md), [PHASE5-REMOTEID.md](PHASE5-REMOTEID.md), [PHASE5-WIFI-JOIN.md](PHASE5-WIFI-JOIN.md), [coproc/README.md](../coproc/README.md)
+**State: 🟡** · Detail: [COPROCESSOR](COPROCESSOR.md), [REMOTEID.md](apps/REMOTEID.md), [WIFI.md](WIFI.md), [coproc/README.md](../coproc/README.md)
 
 | Item | State | Notes |
 |---|---|---|
@@ -213,12 +214,12 @@ offline. PNG is refused at download (no hardware decoder).
 | Bluetooth beside a joined station | 🟢 | Built on IDF coexistence; not yet shown on the air |
 | Vendor tables | ✅ | Downloaded and built on the device (40,081 IEEE, 4,024 SIG entries); the repository ships none |
 | Network tools (`app_net`) | 🟢 | LAN hosts (ARP, mDNS, ports), ping, traceroute. Needs a hardware pass on both interfaces |
-| **Wi-Fi credentials at rest** | 🔴 | In NVS, **unencrypted**. NVS encryption needs an eFuse scheme (HMAC key block, or flash encryption that ends cable flashing); the choice is open — [PHASE5-WIFI-JOIN §1.3](PHASE5-WIFI-JOIN.md) |
+| **Wi-Fi credentials at rest** | 🔴 | In NVS, **unencrypted**. NVS encryption needs an eFuse scheme (HMAC key block, or flash encryption that ends cable flashing); the choice is open — [WIFI §1.3](WIFI.md) |
 
 **Open**
 
 - Decide and apply the NVS encryption scheme (irreversible per board).
-- Airplane mode cutting the co-processor rail — measure (BOARD-BRINGUP §2).
+- Airplane mode cutting the co-processor rail — measure (HARDWARE §2).
 - Remote ID notification with the app closed, and background toggle behaviour,
   as part of the soak (Phase 7).
 
@@ -227,7 +228,7 @@ offline. PNG is refused at download (no hardware decoder).
 ## Phase 6 — Meshtastic
 
 **State: 🟡 — field testing against stock peers in progress (2026-09-30).**
-Detail: [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md)
+Detail: [MESHTASTIC.md](apps/MESHTASTIC.md)
 
 Scope is LoRa only; this handheld is always `CLIENT_MUTE` (never relays). EU868
 presets pinned against firmware v2.7.26 plus SFNarrow; TX is fixed at the PA
@@ -257,7 +258,7 @@ ceiling (22 dBm) with the airtime budget enforced and shown in Settings.
 - Complete the field checks marked 🟢/🟡 above against a stock node and both
   official apps.
 - Confirm the SX1262 high-power PA path and measure conducted power
-  (PHASE6-MESHTASTIC §10).
+  (MESHTASTIC §10).
 
 ---
 
@@ -324,7 +325,7 @@ sweep.
 
 ## Phase 9 — T-Display-P4 V2
 
-**State: ⛔ builds, never run.** Detail: [BOARD-BRINGUP §5d](BOARD-BRINGUP.md)
+**State: ⛔ builds, never run.** Detail: [HARDWARE §5d](HARDWARE.md)
 
 | Subsystem | State |
 |---|---|
@@ -341,19 +342,19 @@ sweep.
 | RTC | Absent by design (P4 internal RTC) |
 
 **Gate:** a V2 boots, the panel lights, Settings › About reports the
-peripherals BOARD-BRINGUP §5d lists, and the accessory types.
+peripherals HARDWARE §5d lists, and the accessory types.
 
 **Build note.** V1 and V2 are one Kconfig device separated by a version choice; `board.cpp`
 splits three ways (`BOARD_IS_BASE` / `BOARD_IS_V2` / `BOARD_IS_AIR`). All three
 P4 variants must be built after any change to `board*.cpp`
-([ENGINEERING-NOTES §2](ENGINEERING-NOTES.md#2-board-variants-the-v1v2-kconfig-trap)).
+([HARDWARE §8](HARDWARE.md#8-board-variants-the-v1v2-kconfig-trap)).
 
 ---
 
 ## K — Keyboard-accessory radios
 
 **State: 🟡** · V1 and V2 (the accessory fits both); not on the AIR.
-Detail: [FLIPPER-NFC-PORT.md](FLIPPER-NFC-PORT.md), [SUBGHZ-PORT.md](SUBGHZ-PORT.md), [SUBGHZ-ANALYSIS.md](SUBGHZ-ANALYSIS.md), [ESPECTRO.md](ESPECTRO.md)
+Detail: [NFC.md](apps/NFC.md), [SUBGHZ.md](apps/SUBGHZ.md), [ESPECTRO.md](apps/ESPECTRO.md)
 
 ### NFC (ST25R3916)
 
@@ -388,7 +389,7 @@ rates. Draws occupancy, never power (the RPD is one bit).
 
 ## C — Codes, Contacts and Calendar
 
-**State: ✅** · Reasoning: [ENGINEERING-NOTES §10](ENGINEERING-NOTES.md#10-codes-contacts-and-calendar-c1c4)
+**State: ✅** · Reasoning: [ENGINEERING-NOTES §6](ENGINEERING-NOTES.md#6-codes-contacts-and-calendar-c1c4)
 
 | Round | State | Notes |
 |---|---|---|
@@ -401,7 +402,7 @@ rates. Draws occupancy, never power (the RPD is one bit).
 
 ## U — Firmware updates
 
-**State: 🟢** · Detail: [UPDATES.md](UPDATES.md)
+**State: 🟢** · Detail: [UPDATES.md](apps/UPDATES.md)
 
 The Updates app installs the system, the co-processor, or both from `/update`
 on the microSD, identifying each file by its header (`fw_image`) rather than

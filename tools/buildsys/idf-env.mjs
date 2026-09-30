@@ -1,5 +1,5 @@
 // Finds an ESP-IDF 5.5.x and runs idf.py inside it. The only file that knows
-// about installation layouts. See docs/WEB-FLASHER.md § 1.3.
+// about installation layouts. See docs/BUILD-AND-FLASH.md § 1.3.
 //
 // Two things here are not style, they are the difference between working and
 // not:

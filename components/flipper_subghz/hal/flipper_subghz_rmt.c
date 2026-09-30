@@ -1,5 +1,5 @@
 /* The timing engine: what Flipper does with TIM2 on an STM32, done with RMT on
- * the ESP32-P4. See docs/SUBGHZ-PORT.md.
+ * the ESP32-P4. See docs/apps/SUBGHZ.md.
  *
  * Sub-GHz remotes send bare OOK pulse trains -- no sync word, no CRC, no length
  * byte -- so the CC1101 runs in asynchronous serial mode, where GDO0 carries the

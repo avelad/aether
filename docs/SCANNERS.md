@@ -1,578 +1,37 @@
-# Phase 5 analysis — C6 dual-mode, and updating over the air
-
-> **This document carries the reasoning, not the status.** What is built and what
-> is not lives in [ROADMAP.md](ROADMAP.md), in one place, because two files that
-> both claim to know end up disagreeing. Read this for *why* a decision went the
-> way it did.
-
-
-
-**Status: analysis only. No code, no decisions taken.**
-
-Five questions, answered against the board's actual wiring and the measured
-sizes of what we already build rather than against how ESP32 projects usually
-look:
-
-1. can the two modes really live in **one** C6 firmware?
-2. should the link be **GPIO/UART or SDIO**?
-3. what is the C6's **4 MB flash** good for — and should it hold Wi-Fi
-   credentials?
-4. can we **download an update over the internet, park it on the microSD, and
-   flash the P4 and/or the C6** from there?
-5. what are the C6's **three radios** actually good for here — and which do we
-   adopt, defer, or reject? (§7)
-
-Two of the four hit hard blockers that must be settled before any firmware is
-written. Both are found below, with the evidence.
-
----
-
-## 0. What is actually wired
-
-This decides most of the rest, so it comes first. From the vendor driver's
-`device/t_display_p4/v1/config.h` (was `t_display_p4_config.h` before driver 2.3.0):
-
-| Line | Where it goes |
-|---|---|
-| SDIO2 CLK / CMD / D0–D3 | **GPIO 18, 19, 14, 15, 16, 17** — a full 4-bit SDIO bus |
-| `kEsp32c6En` | XL9535 expander **IO14** (over I²C) |
-| `kEsp32c6WakeUp` | XL9535 expander **IO13** (over I²C) |
-
-That is the **entire** connection: six SDIO lines plus two expander pins. Note
-what is *not* there:
-
-> **There is no BOOT/strapping line from the P4 to the C6.** `kChipBoot = 35` in
-> that file is the **P4's own** boot pin, not the co-processor's. This single
-> fact decides question 4 and is developed in §4.2.
-
----
-
-## 1. One firmware, both modes — yes, and the ROADMAP's doubt was misplaced
-
-[ROADMAP.md](ROADMAP.md) Phase 5 records the open decision as:
-
-> one combined binary (as first planned) vs **two OTA slots on the C6** selected
-> by the boot flag. Linking both stacks into one image is a poor fit for the
-> C6's flash/RAM; two slots is likely the sounder route.
-
-That reasoning double-counts. The two modes are not two independent stacks:
-
-| Component | Sniffer mode | Wi-Fi/BT mode | Shared? |
-|---|---|---|---|
-| `esp_wifi` driver + PHY | yes (promiscuous RX) | yes (station) | **shared** |
-| Bluetooth controller + host | yes (BLE scan) | yes (BLE/BT) | **shared** |
-| IDF core, FreeRTOS, heap, NVS | yes | yes | **shared** |
-| SDIO slave driver | for the link | for esp-hosted | **shared** |
-| OpenDroneID parse + `rid_link` | yes | no | sniffer only |
-| esp-hosted adapter/serialisation | no | yes | hosted only |
-
-The Wi-Fi and Bluetooth stacks dominate the image and **both modes need both of
-them**. What actually differs is application logic on top: an ODID parser
-against esp-hosted's RPC layer. That is a delta of a few hundred KB, not a
-doubling.
-
-**And RAM never holds both.** Flash stores two code paths; only one runs. In
-sniffer mode the esp-hosted adapter is dead code that is never entered, and vice
-versa. The "poor fit for the C6's RAM" concern applies to running both at once,
-which nothing proposes.
-
-So a single firmware is not merely possible — it is the arrangement that makes
-the mode switch cheap. **The number to measure before committing** is the
-combined image size, because §4.3 shows the C6's own OTA slots are what squeeze
-it, not the modes.
-
-### 1.1 The mode flag — and why it may need no flag at all
-
-The current design (ARCHITECTURE §8.1) has the C6 read a **boot-mode flag** and
-**reboot** to switch. With one firmware there is a better option, and the
-missing strapping line rules out the obvious alternative:
-
-| Where the flag lives | Verdict |
-|---|---|
-| A strapping pin the P4 drives | **Not available.** Only EN and WakeUp reach the C6, and neither is a boot strap. Whether WakeUp is even readable as a GPIO at boot is unverified. |
-| The C6's own NVS, written over the link | Works, but makes the C6 stateful — and it is the chip that gets reflashed independently, so the flag can vanish under it. |
-| **Nowhere: negotiated at boot over the link** | The C6 boots into a neutral state with neither stack started, the P4 tells it which mode, it starts that one. No strap, no C6 state, and **no reboot**. |
-
-The third is only available *because* it is one firmware, which is a second
-argument for the user's requirement. The P4 stays the single source of truth,
-matching how it already owns every other setting.
-
-> **To verify:** switching `esp_wifi` between promiscuous sniffing and station
-> mode at runtime needs `esp_wifi_stop()` / re-init, and the BT controller may
-> need the same. If that proves unreliable, the fallback is a C6 reset over
-> `kEsp32c6En` followed by the same negotiation — still no flag, just slower.
-
----
-
-## 2. The link: SDIO, and drop the UART re-mux
-
-ARCHITECTURE §2 currently plans to **re-mux two SDIO2 lines as a UART** at
-921600 baud for `rid_link`, and use SDIO only for esp-hosted. That was the right
-call when the sniffer was going to be its own firmware. With one firmware it is
-the wrong one.
-
-**Bandwidth is not the question.** Remote ID frames are small and sporadic;
-921600 baud (~90 KB/s) is ample. Wi-Fi for map tiles and OTA is not — it needs
-SDIO. So the UART can only ever be the *second* transport, never the only one.
-
-**Recommendation: SDIO for both modes.** What it buys:
-
-- **It deletes an open hardware question.** "SDIO2→UART re-mux on the LILYGO
-  board" is item 1 in ARCHITECTURE §13's list of things to verify. If we never
-  re-mux, there is nothing to verify.
-- **One transport, one driver** on the P4, instead of two plus the code that
-  switches pin functions between them.
-- **The link exists before a mode is chosen**, which is what makes §1.1's
-  boot-time negotiation possible at all. A transport that only appears *after*
-  the mode is selected cannot be used to select the mode.
-- SDIO is what esp-hosted expects, so Wi-Fi mode is the stock configuration.
-
-What it costs: `rid_link`'s COBS+CRC16 framing is designed for a byte stream. On
-SDIO it becomes a packet channel and the framing is redundant — either keep it
-(harmless, a few bytes per frame, and it stays diff-compatible with the
-`esp32-p4` project we are porting from) or define a thin packet header. **Keep
-it**; the compatibility is worth more than the bytes.
-
-> **To verify:** the P4 driving SDIO2 as a host while SDIO1 runs the microSD.
-> Two independent SDMMC slots should be fine, but "should" is doing work in that
-> sentence and only a board settles it.
-
----
-
-## 3. The C6's 4 MB — and where credentials must NOT live
-
-### 3.1 What the flash is for
-
-4 MB is generous for the co-processor's own needs and the pressure on it comes
-entirely from **its own OTA slots** (§4.3), not from the modes. §6.1 works the
-layout out exactly: after the bootloader, table, NVS, otadata and phy_init,
-**1.875 MB per app slot** is what is actually left. That leaves little spare,
-which answers the temptation below before it is raised.
-
-### 3.2 Wi-Fi passwords on the C6: **no**
-
-It is technically possible — the C6 has NVS and esp-hosted variants sometimes do
-this. It would still be wrong here, for four reasons:
-
-1. **It splits user data across two chips.** A factory reset would have to wipe
-   two places; a backup would have to read two. The P4 already owns every
-   setting, every alarm, every note.
-2. **The C6 is the chip that gets reflashed independently.** ARCHITECTURE §8
-   says so explicitly. Credentials stored there vanish on a co-processor update
-   — silently, and at the worst moment.
-3. **It is the wrong security boundary.** The P4 has NVS encryption and flash
-   encryption available to it as the main application processor. Putting secrets
-   on the peripheral, reachable over a bus, widens the attack surface for no
-   gain.
-4. **esp-hosted's own model puts credentials on the host.** The slave is told
-   what to connect to; it does not decide. Going against that means fighting the
-   component we are adopting.
-
-**The C6 should be as close to stateless as we can make it**: firmware, and
-nothing else. Wi-Fi credentials, the saved-network list, paired BT devices and
-the connection history all belong on the P4 — in NVS for the secrets and, if the
-list grows, in the LittleFS `storage` partition that Alarms just proved out.
-
-Device lists and scan results are *transient* and belong nowhere permanent.
-
----
-
-## 4. Update over the internet → microSD → flash
-
-This is where the two blockers are.
-
-### 4.1 Blocker 1: the P4 has nowhere to put a new image
-
-```
-nvs      data nvs      0x9000    128 KB
-phy_init data phy      0x29000     4 KB
-factory  app  factory  0x30000   10 MB   <- the running app, and the ONLY app slot
-storage  data littlefs 0xA30000 5.81 MB
-```
-
-There is **one** app partition and no `otadata`. You cannot overwrite the
-partition you are executing from, so **a downloaded image cannot be applied
-today at all** — not from the SD, not from anywhere. Rollback is off as well
-(`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` is not set).
-
-This needs a **repartition**, which erases flash and so must be decided before
-anything ships. The pleasant surprise is that it costs nothing:
-
-| | now | proposed |
-|---|---|---|
-| app slots | 1 × 10 MB | **2 × 4 MB** (ota_0 / ota_1) |
-| app size today | **2.0 MB measured** | same |
-| `storage` | 5.81 MB | **7.81 MB** |
-
-The `factory` partition is 10 MB against a 2.0 MB app — five times what it uses.
-Two 4 MB slots still leave **twice** today's size for Remote ID, Meshtastic and
-everything after, and hand 2 MB *back* to `storage`.
-
-```
-nvs       data nvs      0x9000   0x20000
-otadata   data ota      0x29000   0x2000
-phy_init  data phy      0x2B000   0x1000
-ota_0     app  ota_0    0x30000  0x400000
-ota_1     app  ota_1   0x430000  0x400000
-storage   data littlefs 0x830000 0x7D0000
-```
-
-(Ends exactly at 0x1000000, as the current table does.)
-
-> **The decision to take now:** 4 MB slots and 7.81 MB storage, or 5 MB slots
-> and 5.8 MB storage. Nothing in the tree needs more than 4 MB, and map tiles
-> are what actually consume storage — but this is a one-shot choice.
-
-### 4.2 Blocker 2: the P4 cannot flash the C6
-
-The classic approach is `esp_serial_flasher`: the host holds the target's
-BOOT pin low, pulses reset, and speaks the ROM bootloader protocol.
-
-**It cannot work here.** §0 established that only EN and WakeUp reach the C6.
-Without a line to its GPIO9 strapping pin, the P4 has no way to put it into
-serial download mode. `kChipBoot = 35` is the P4's own pin and is not connected
-to the co-processor.
-
-So **the C6 must update itself**: receive the image over the link, write it to
-its own OTA partition, verify, and reboot into it. That is ordinary `esp_ota_*`
-work on the C6 side, but it has two consequences:
-
-- the C6 firmware must **always** carry an OTA receiver, in both modes — it is
-  the only route in;
-- it needs **two app slots in 4 MB**, which is what constrains the combined
-  image (§3.1). Measure the combined build before fixing the slot size.
-
-It also means a bricked C6 is only recoverable over USB by hand. A rollback
-slot is not optional there — unlike on the P4, where it is merely wise.
-
-### 4.3 What the flow would look like
-
-Given both fixes, the shape is straightforward and the microSD is the right
-staging area — a 2 MB image does not belong in RAM, and the card already holds
-map tiles:
-
-```
-Internet ──► P4 downloads ──► /sdcard/update/*.bin  (+ manifest, + SHA-256)
-                                      │
-                        ┌─────────────┴─────────────┐
-                        ▼                           ▼
-              P4: esp_ota_write into        C6: stream over SDIO,
-              the inactive slot,            C6 writes its own OTA
-              verify, mark, reboot          slot, verifies, reboots
-```
-
-Points worth deciding up front rather than discovering:
-
-- **Verify before applying, and verify what was applied.** A signature (or at
-  minimum a SHA-256 in a manifest) checked on the P4 before writing, and the
-  bootloader's own check after.
-- **The two images must be versioned together.** A P4 build expecting a link
-  protocol the C6 does not speak is a soft brick. The manifest should name both
-  and the P4 should refuse a mismatched pair.
-- **Only over Wi-Fi or Ethernet, never in Remote ID mode** — in sniffer mode
-  there is no network at all, which is the same constraint that makes Phase 4's
-  tile prefetch a headline feature.
-- **Battery gate.** Applying an update below some charge is how devices die.
-
----
-
-## 5. Summary of what this changes
-
-| Question | Answer |
-|---|---|
-| One C6 firmware, both modes? | **Yes** — the stacks are shared, and RAM only ever runs one. The ROADMAP's doubt double-counted. |
-| GPIO/UART or SDIO? | **SDIO for both.** Deletes the re-mux open question, gives one transport, and is what makes boot-time mode negotiation possible. |
-| Mode flag? | **Possibly none** — negotiate over the link at boot, no strap, no C6 state, no reboot. Fallback is a reset plus the same negotiation. |
-| Wi-Fi passwords on the C6? | **No.** The P4 owns user data; the C6 is the chip that gets reflashed independently. |
-| Update from the internet via SD? | **Not today.** Two blockers: the P4 has no second app slot, and the P4 cannot put the C6 in download mode. Both fixable; the first needs a repartition decided before shipping. |
-| C6 slots of 2 + 2 MB? | **No — 1.875 + 1.875.** A 4 MB part is not 4 MB of app slots (§6.1). |
-| A `+2 MB` P4 partition for the C6 image? | **Not as a partition.** Same guarantee as a file in `storage`, without freezing 2 MB (§6.2). |
-| Is a 4 MB P4 slot enough with Phase 6? | **Yes** — 2.45–2.75 MB projected, 61–69 % used, measured basis in §6.3. |
-
-### Changes this implies to documents already written
-
-- **ARCHITECTURE §2**: drop the SDIO2→UART re-mux; the link is SDIO in both modes.
-- **ARCHITECTURE §8**: "No OTA-over-link" becomes "OTA over the link is the
-  **only** way to update the C6", because no BOOT line exists.
-- **ARCHITECTURE §8.1**: the mode switch need not reboot the co-processor.
-- **ARCHITECTURE §13**: item 1 (the re-mux) disappears; add "SDIO2 host while
-  SDIO1 runs the card" and "is `kEsp32c6WakeUp` readable by the C6 at boot".
-- **ROADMAP Phase 5**: the open decision resolves to one binary.
-- **partitions.csv**: a repartition is required for P4 OTA, and it is cheap.
-
-Everything above is reasoning over wiring and measured sizes. **Nothing here has
-been tried on a board**, and three of the claims — the SDIO2/SDIO1 coexistence,
-the runtime Wi-Fi mode switch, and the combined image size — are the kind that
-only hardware settles.
-
----
-
-## 6. Sizing it properly — with Phase 6 counted in
-
-Three follow-up questions, and two of them contained an arithmetic slip worth
-catching before it became a partition table.
-
-### 6.1 The C6 is **not** 2 + 2 — it cannot be
-
-A 4 MB part does not hold two 2 MB app slots, because the app slots are not all
-of the flash:
-
-```
-bootloader        0x000000 .. 0x008000     32 KB
-partition table   0x008000 .. 0x009000      4 KB
-nvs               0x009000 .. 0x00F000     24 KB
-otadata           0x00F000 .. 0x011000      8 KB
-phy_init          0x011000 .. 0x012000      4 KB
-                  -> first 64 KB-aligned app offset is 0x020000
-```
-
-That leaves **3.88 MB for two slots — 1.94 MB each**. A clean 2 + 2 overshoots
-by exactly 128 KB. The honest layout is **1.875 MB (0x1E0000) per slot**, which
-rounds cleanly and leaves a little slack at the end.
-
-So the real question for the C6 firmware is not "does 2 MB fit" but **"does the
-combined image fit in 1.875 MB"**. That is the single most important number to
-measure before writing any of it, and §1 argues it should — the Wi-Fi and BT
-stacks are shared, and the delta is application logic.
-
-### 6.2 The P4 does **not** need a `+2` partition for the C6 image
-
-The proposal was `4 + 4 + 2 + 5.8`, the `+2` being somewhere to hold the C6
-image on the way to the co-processor. The arithmetic works (10 MB of app and
-co-processor plus ~0.14 MB of overhead leaves ~5.8 MB), but a **partition is the
-wrong shape** for it.
-
-A partition is a *fixed reservation*. The C6 image is a file: it has a size, it
-gets replaced, and between updates the space is doing nothing. We already have
-7.81 MB of power-fail-safe LittleFS in `storage`, which Alarms proved out. Put
-the image there:
-
-| | reserved partition | file in `storage` |
-|---|---|---|
-| costs | 2 MB, always | the image's actual size, only while present |
-| leftover space | unusable | map tiles, notes, anything |
-| replacing it | needs a fixed size forever | write and rename, atomically |
-| survives without a microSD | yes | yes |
-| version-paired with the P4 app | yes | yes |
-
-The one thing a partition buys is not needing a filesystem to read it — but that
-filesystem was chosen for power-fail safety and already holds the alarms. The
-image is also verifiable by hash before use, so a corrupt read is caught either
-way.
-
-**Recommendation: `4 + 4 + 7.81`, with the C6 image shipped as a file in
-`storage`.** That keeps the version pairing §4.3 asks for — the P4 update writes
-both, so they can never drift — without freezing 2 MB into the layout.
-
-### 6.3 Is 4 MB enough once Phase 5 *and* Phase 6 land?
-
-Measured, not guessed. The app is **2,062,768 bytes today**, and the parts that
-Phases 5 and 6 are usually assumed to add are largely **already linked**:
-
-| Already paid for | Flash | Needed by |
-|---|---|---|
-| mbedTLS + mbedcrypto | **326 KB** | Meshtastic AES-CTR — already here for TLS |
-| RadioLib | 19.7 KB (stub) | Meshtastic SX1262 — the library is vendored and linked |
-| lwIP | 163 KB | already here for Ethernet; Wi-Fi reuses it |
-| LVGL | 464 KB | every UI, including the new apps |
-
-So the marginal cost is the application code, and our own 49 components total
-just **295 KB** between them — a whole app averages ~15 KB.
-
-| To add | Estimate | Basis |
-|---|---|---|
-| opendroneid + aircraft_store + `svc_rid` | 60–90 KB | parsing tables and a store |
-| `app_remoteid` | ~25 KB | `app_settings` is 22 KB and is our largest |
-| esp-hosted + `esp_wifi_remote` on the host | 100–200 KB | an RPC shim; the driver lives on the C6 |
-| Wi-Fi setup screens | ~25 KB | a list, a keyboard field, saved networks |
-| nanopb + the Meshtastic subset protobufs | 80–200 KB | generated code, and the range is the subset's width |
-| RadioLib SX1262 driver, pulled in properly | 40–80 KB | currently only a stub is linked |
-| `svc_mesh` router + NodeDB | ~40 KB | crypto already paid |
-| `app_mesh` | ~25 KB | comparable to the others |
-| **Total** | **395–685 KB** | |
-
-> **Superseded for Meshtastic (2026-09-28).** RadioLib and nanopb never shipped:
-> the LILYGO driver update replaced RadioLib with Semtech's SX126x driver, and
-> the protobuf subset is a hand-written `mesh_proto.c`. The app is
-> `app_meshtastic`. See [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md).
-
-That puts the P4 app at **2.45 – 2.75 MB**, or **61–69 % of a 4 MB slot**, with
-roughly **1.25 MB of headroom** left for Phase 8 (NFC, IR) and the keyboard RF
-apps.
-
-**4 MB is viable.** 5 MB slots would leave more room but cost 2 MB of `storage`,
-and storage is what map tiles actually consume — a single z14 city is thousands
-of tiles. Prefer the headroom where it gets used.
-
-> The widest band above is the Meshtastic protobufs, and it is the one to narrow
-> first: taking all of the official `.proto` files generates far more code than a
-> messaging client needs. ARCHITECTURE §9 already scopes v1 to one PSK channel,
-> text, and a node list — generate only those messages.
-
-### 6.4 Retracted: the 43 KB of SPIFFS does not exist
-
-An earlier revision of this section claimed `libspiffs` cost **43.1 KB** of the
-image, read from the linker map, and proposed reclaiming it. **That was wrong,
-and the method was wrong.**
-
-The map's archive-member list records what the linker *pulled in to consider*,
-not what survived. ESP-IDF builds with `-ffunction-sections -Wl,--gc-sections`,
-and checking the actual ELF settles it:
-
-```
-$ riscv32-esp-elf-nm build/aether.elf | grep -ci spiffs
-0
-```
-
-**Zero SPIFFS symbols reach the binary.** The vendored driver does have an
-unused `TDisplayP4Driver::InitSpiffs()` and does list `spiffs` in its REQUIRES,
-but nothing calls it, so the linker discards the lot. There is nothing to
-remove.
-
-The lesson generalises to the rest of this document: **map-derived sizes are an
-upper bound, not a measurement.** The font figures elsewhere here survive that
-test — those symbols are present in the ELF and the 99.8 KB saving was measured
-as a binary-size delta, not read off the map — but any future number taken from
-the map should be confirmed against the ELF before it is acted on.
-
----
-
-## 7. What the C6 can actually do, and what we should use it for
-
-The co-processor has been discussed here as "the Wi-Fi/Remote ID chip". It is
-three radios, and one of them has never been mentioned in any document in this
-repository.
-
-### 7.0 A correction first: there is no classic Bluetooth
-
-ROADMAP Phase 5 says the alternative mode is "normal **Wi-Fi + BT**", and
-ARCHITECTURE §8.1 promises "**BT peripherals**". The ESP32-C6 has **Bluetooth
-5.3 LE only — no BR/EDR**. That rules out, permanently and at the silicon:
-
-- A2DP — no Bluetooth headphones or speakers
-- HFP — no headsets
-- classic HID — no classic Bluetooth keyboard or mouse
-- SPP — no classic serial port profile
-
-Anything Bluetooth on this device is **BLE**, and both documents should say so
-before someone plans a feature on the promise.
-
-### 7.1 The three radios
-
-| Radio | What the C6 has | Notes for this board |
-|---|---|---|
-| **Wi-Fi** | 802.11ax (Wi-Fi 6), **2.4 GHz only** | no 5 GHz — the C5 on the AIR is the dual-band part |
-| **Bluetooth** | **BLE 5.3** — 2 Mbps PHY, Coded PHY (long range), extended advertising | no classic BT, see §7.0 |
-| **802.15.4** | native radio for **Thread / Zigbee / Matter-over-Thread** | shares the 2.4 GHz front end with Wi-Fi; they contend |
-
-The one-radio-at-a-time constraint from ARCHITECTURE §8.1 still governs: 802.15.4
-is a **third contender for the same slot**, not a free extra.
-
-That is a payoff of the single-firmware decision in §1, though. A third mode is
-another branch selected at boot over the link — no new partition, no new image,
-no new flashing story. **Which is why the cost was underestimated here:** what
-this measures is how cheap the mode is to *add*, and §8.3 is about how expensive
-it is to *be in*.
-
-### 7.2 What each is worth on *this* device
-
-The question is not what the chip supports but what a **handheld RF field tool
-with a screen, a GPS, LoRa and a Flipper-style accessory** would do with it.
-
-#### Wi-Fi — the reason Normal mode exists
-
-| Use | Verdict |
-|---|---|
-| Internet for **online map tiles** and Phase 4 prefetch | the headline |
-| **OTA updates** (§4) | now has a concrete design |
-| **NTP** time sync | the RTC drifts; the GNSS needs sky |
-| Wi-Fi **scanning / survey** — SSIDs, channels, RSSI, security | cheap: the driver is already there in Normal mode, and it fits the tool identity |
-
-#### BLE — mostly already paid for
-
-The Remote ID sniffer **already needs BLE extended scanning** (legacy
-advertising and Coded PHY, per ARCHITECTURE §8). The scanning infrastructure is
-therefore not a new cost, only a new UI:
-
-| Use | Verdict |
-|---|---|
-| **Remote ID over BLE** | not optional — it is one of the four RID transports |
-| **BLE scanner** — advertisements, RSSI, manufacturer data, name | near-free given the above; strongly on-brand |
-| **Unwanted-tracker detection** — AirTag / SmartTag / Tile following you | a genuinely useful, privacy-positive feature built on the same scan |
-| BLE **GATT peripheral** so a phone app talks to the device | needs a phone app written; large scope, unclear payoff |
-| BLE **HID host** (keyboard/mouse) | the device already has a physical keyboard accessory over I²C |
-| Exposing a **Meshtastic BLE interface** so a phone drives our node | building a product for someone else's app |
-
-#### 802.15.4 — the overlooked one
-
-| Use | Verdict |
-|---|---|
-| **Zigbee / Thread sniffer** — promiscuous capture, channel scan, PAN and device list | called the standout here, and **decided against** — §8.3. It sits beside CC1101 and nRF24 as a third band of the same tool, and it is the only one of the three that cannot listen while the device is listening for aircraft |
-| **Matter controller** — commission and drive smart-home devices | enormous: the Matter stack, certificates, commissioning flows, fabric management, and Thread *and* Wi-Fi at once. Not a feature, a product |
-| **Thread border router** | a border router is stationary mains-powered infrastructure. A battery handheld is the wrong shape |
-| Zigbee end device / coordinator | niche; no story for why this device joins someone's Zigbee network |
-
-### 7.3 The proposal
-
-Three buckets, for a decision rather than a plan:
-
-**Adopt now — Phase 5 as scoped**
-
-- **Wi-Fi**: internet for tiles, OTA, NTP. This is what Normal mode is for.
-- **BLE reception as part of Remote ID.** Not a choice — a RID transport.
-
-**Future, and cheap because the groundwork is already there**
-
-> §8 sharpens this: the first two are not future *modes* at all. They receive
-> exactly what the Remote ID sniffer already receives and keep what it discards,
-> so they run **concurrently with Remote ID** rather than instead of it.
-
-- **BLE scanner + unwanted-tracker detection.** Reuses the extended scanning the
-  RID sniffer needs; the marginal cost is an app and a strings table.
-- **Wi-Fi survey.** Same argument on the other radio.
-- ~~**802.15.4 sniffer** as a *third mode*.~~ **Not built, decided 2026-09-04.**
-  The argument below was that it "most enlarges what the device is" and that a
-  mode is cheap to add. The first half is true and the second is the mistake:
-  what is expensive is not adding the mode, it is *being in* it. §8.3 works out
-  why — see there.
-
-**Reject**
-
-- **Classic Bluetooth anything.** Not supported by the silicon (§7.0).
-- **Thread border router.** Wrong device shape.
-- **Matter controller.** Out of scale for this project; revisit only if the
-  device's purpose changes.
-- **BLE GATT peripheral / phone companion app.** Not until there is a reason a
-  phone should be involved at all — this device is deliberately standalone.
-
-> The three "future" items share a property worth stating: each is a **read-only
-> receiver**. They observe and display, which is what this device is for, and
-> they avoid the certification, pairing and state-management weight that comes
-> with transmitting or joining networks.
-
-### 7.4 What this changes in the documents
-
-- **ARCHITECTURE §8.1** and **ROADMAP Phase 5**: "Wi-Fi + BT" → "Wi-Fi + BLE",
-  and drop "BT peripherals".
-- **ARCHITECTURE §8**: note that the C6's 802.15.4 radio exists and is a
-  candidate third mode, so the mode selector is not designed as a boolean. *(The
-  radio still exists and the selector is still an enumeration; the candidate is
-  now `QUIET` rather than 802.15.4 — §8.3.)*
-- **ROADMAP backlog**: add the BLE scanner, tracker detection and Wi-Fi survey,
-  with this section as the rationale. *(All three built. The 802.15.4 sniffer
-  was on this list and has been decided against rather than deferred — §8.3.)*
+# Scanners: Bluetooth, the Wi-Fi survey, trackers and GATT
+
+> **Reasoning, not status.** What is built and verified lives in
+> [ROADMAP.md](ROADMAP.md) (Phase 5). This document records why the scanners
+> are shaped the way they are.
+>
+> **Section numbers are stable** and continue [COPROCESSOR.md](COPROCESSOR.md)
+> (§0–§7, §12–§14), because code comments cite both documents by number.
+> Where a later section supersedes an earlier one, both are kept and the later
+> one says so: the earlier reasoning is why the later answer is shaped as it is.
+
+**What was built, in one paragraph.** One passive reception on the
+co-processor feeds three tables on the P4 through `svc_scan`: aircraft
+(`rid_table`), Bluetooth devices and Wi-Fi networks (`scan_table`). Three apps
+read them — `app_remoteid`, `app_ble` and `app_wifi` — and Settings reads the
+network table for its join list. `svc_trackers` watches the device table in the
+background. The arithmetic is `scan_metrics`; the vendor names come from files
+the device downloads (`vendor_db`). GATT is one explicit, one-device read
+(§11), run by a NimBLE central on the co-processor (`coproc/firmware/main/gatt.c`)
+rather than the P4-hosted HCI design §11.3 leaned towards, because it needed
+only the Device Information walk and the link's request/response class carries
+the results.
 
 ---
 
 ## 8. The BLE scanner and Wi-Fi survey are not modes — they are filters
 
-§7.3 filed "BLE scanner", "unwanted-tracker detection" and "Wi-Fi survey" under
+[COPROCESSOR §7](COPROCESSOR.md) filed "BLE scanner", "unwanted-tracker detection" and "Wi-Fi survey" under
 *future features*. That undersells them, and the reason is worth spelling out
 because it changes what they cost.
 
 ### 8.1 They listen to exactly what Remote ID already listens to
 
-ARCHITECTURE §8 states what the sniffer firmware does:
+The original design stated what the sniffer firmware does:
 
 > Wi-Fi promiscuous (Beacon + NAN) and BLE ext-scan (legacy + Coded PHY),
 > extracts the OpenDroneID *container* bytes and forwards them over `rid_link`.
@@ -596,6 +55,27 @@ So these are not a fourth and fifth *mode* competing for the radio. They are
 **additional views on a stream the device is already paying for**, and they can
 run **with Remote ID active**, at the same time, which is the question that
 prompted this section.
+
+### 8.1b The co-processor forwards raw advertisements, it does not extract
+
+The first design had the sniffer "extract the OpenDroneID container bytes and
+forward them". Held against §8.1's own table, that costs more than it saves.
+The P4 feeds one raw advertisement to **both** `odid_from_ble_ad()` for the
+aircraft table and `ble_adv_parse()` for the device table — `svc_scan.c` does
+exactly this today against the host feed. Extracting on the co-processor would
+mean sending the same advertisement twice, and would put a second copy of a
+host-tested parser on the chip that is hardest to test and slowest to reflash.
+
+So `RID_LINK_MSG_BLE_OBS` carries address, RSSI, flags and the advertisement
+bytes as heard, and the P4 decides what they were. The co-processor keeps the
+job §8.2 gives it — deduplication — and that job turns out to need no parsing
+at all: forward when the payload **changes**, or when the repeat interval lets
+it through. A drone re-broadcasting a new position changes on every message and
+flows; a shop beacon repeating itself is dropped after the first. Measured on
+the bench: 59 forwarded against 702 discarded in ten seconds.
+
+ODID over Wi-Fi still arrives as `RID_LINK_MSG_ODID`. A Beacon is not an
+advertisement and there is no second consumer for the rest of it.
 
 ### 8.1c Measured: one stream, yes — but not at the same instant
 
@@ -636,27 +116,6 @@ aircraft broadcasts over BLE *or* over a Wi-Fi Beacon and that is not the user's
 choice to make; Bluetooth alone wants one; Wi-Fi alone wants the other, and gets
 the whole radio rather than four seconds in ten of it.
 
-### 8.1b Built: the co-processor forwards raw advertisements, it does not extract
-
-ARCHITECTURE §8 has the sniffer "extract the OpenDroneID container bytes and
-forward them". Held against §8.1's own table, that costs more than it saves.
-The P4 feeds one raw advertisement to **both** `odid_from_ble_ad()` for the
-aircraft table and `ble_adv_parse()` for the device table — `svc_scan.c` does
-exactly this today against the host feed. Extracting on the co-processor would
-mean sending the same advertisement twice, and would put a second copy of a
-host-tested parser on the chip that is hardest to test and slowest to reflash.
-
-So `RID_LINK_MSG_BLE_OBS` carries address, RSSI, flags and the advertisement
-bytes as heard, and the P4 decides what they were. The co-processor keeps the
-job §8.2 gives it — deduplication — and that job turns out to need no parsing
-at all: forward when the payload **changes**, or when the repeat interval lets
-it through. A drone re-broadcasting a new position changes on every message and
-flows; a shop beacon repeating itself is dropped after the first. Measured on
-the bench: 59 forwarded against 702 discarded in ten seconds.
-
-ODID over Wi-Fi still arrives as `RID_LINK_MSG_ODID`. A Beacon is not an
-advertisement and there is no second consumer for the rest of it.
-
 ### 8.2 What it does cost
 
 This section read "and it is not the radio", and listed three costs "none of
@@ -678,7 +137,7 @@ Then three more, which are what this section originally had right:
    of frames. That is a design constraint on the link protocol, and it should be
    designed in from the start rather than discovered.
 2. **C6 RAM.** Device tables live on the sniffer side to do that deduplication.
-   Bounded tables with LRU eviction, the same shape as `aircraft_store`.
+   Bounded tables with LRU eviction, the same shape as the P4's `rid_table`.
 3. **P4 storage and UI.** Another list, another detail view; the `os_list`
    paging that Files and the Gallery already use handles the size.
 
@@ -696,7 +155,7 @@ So the split is:
 - **BLE scanner, tracker detection, Wi-Fi survey** — concurrent with Remote ID,
   because they are the same reception filtered differently.
 - **802.15.4 sniffing** — a genuine third **mode**, mutually exclusive with the
-  other two, selected the same way (§1.1).
+  other two, selected the same way ([COPROCESSOR §1.1](COPROCESSOR.md)).
 
 > **DECIDED AGAINST, 2026-09-04.** Everything above stands as analysis; what it
 > was missing is what the exclusivity actually costs *this* device.
@@ -715,7 +174,7 @@ So the split is:
 
 ### 8.4 And yes: BLE here is only ever a receiver
 
-Every BLE use proposed in §7 — Remote ID reception, the scanner, tracker
+Every BLE use proposed in [COPROCESSOR §7](COPROCESSOR.md) — Remote ID reception, the scanner, tracker
 detection — is **passive scanning**. The device never advertises, never
 connects, never pairs, never becomes a peripheral.
 
@@ -727,13 +186,13 @@ That is deliberate and worth keeping as a rule rather than an accident:
   should be.
 
 The one proposal that would have broken it — a GATT peripheral for a phone
-companion app — is rejected in §7.3, and this is a second reason to keep it
+companion app — is rejected in [COPROCESSOR §7.2](COPROCESSOR.md), and this is a second reason to keep it
 rejected.
 
 ### 8.5 What this changes
 
 - These three stop being "future modes" and become **apps on the existing
-  sniffer stream**, which makes them far cheaper than §7.3 implied.
+  sniffer stream**, which makes them far cheaper than [COPROCESSOR §7](COPROCESSOR.md) first implied.
 - The `rid_link` protocol needs **message types for non-RID observations** from
   the start, and a **dedupe/rate-limit policy on the C6 side**. Retrofitting
   either into a shipped protocol is the expensive version.
@@ -773,7 +232,7 @@ Not a tab on anything. It has:
 - **regulatory meaning**, which is why the device has the feature at all;
 - **notifications** on a new aircraft, so it needs a service anyway.
 
-`svc_rid` + `app_remoteid`, exactly as ARCHITECTURE §8 already scopes it.
+`app_remoteid`, fed by the scanner service (§10.6).
 
 ### 9.3 BLE and Wi-Fi: **one** app, two tabs
 
@@ -791,7 +250,7 @@ tiles teaching the same interaction twice. `lv_tabview` is already in the tree
 (GPS Info), the paged `os_list` already handles a list that grows without bound,
 and one app means one strings table in six languages instead of two.
 
-**Proposal: `app_scan`** — one tile, two tabs. It is the RF-tool counterpart to
+**Proposal (superseded by §10.2): `app_scan`** — one tile, two tabs. It is the RF-tool counterpart to
 what Maps is for navigation.
 
 > A third tab is where an **802.15.4 sniffer** would have landed, and the reason
@@ -834,7 +293,7 @@ So: `svc_trackers`, with
 
 | | Kind | Why |
 |---|---|---|
-| `app_remoteid` | app + `svc_rid` | distinct subject, map overlay, notifications |
+| `app_remoteid` | app + scanner service | distinct subject, map overlay, notifications |
 | `app_scan` | app, two tabs (BLE, Wi-Fi) | same question, same UI shape, one tile |
 | tracker detection | **`svc_trackers`** + Settings toggle + notification + a flag in the BLE tab | the value is the alert, not a screen |
 | 802.15.4 | **not being built** — the mode is exclusive with listening for aircraft | §8.3 |
@@ -845,10 +304,11 @@ permutation and anyone who dislikes where they fall can drag them.
 
 ### 9.6 What this implies for the layers below
 
-- `svc_rid` should not be *only* RID. The stream carries BLE advertisements,
+- The Remote ID service should not be *only* RID. The stream carries BLE advertisements,
   Beacons and ODID containers; the natural shape is one link consumer that fans
-  out to `aircraft_store`, a device table and a network table. Deciding that now
-  costs nothing; retrofitting it once `svc_rid` exists costs a rewrite.
+  out to the aircraft table, a device table and a network table. Deciding that
+  early cost nothing; retrofitting it would have cost a rewrite. It became
+  `svc_scan` (§10.6).
 - `rid_link` needs the non-RID message types from the start (§8.5).
 - The C6 needs the dedupe/rate-limit policy from the start (§8.2), because the
   P4 cannot fix a firehose after the fact.
@@ -953,17 +413,17 @@ Two lookup tables are needed, and they have very different weights:
 | Bluetooth SIG company identifiers | ~3,600 | ~80 KB | borderline |
 | IEEE OUI → vendor (for BSSIDs) | ~35,000 | **~1 MB** | **impossible in flash** |
 
-The OUI list alone would eat a quarter of the 4 MB app slot §6.3 just sized. But
+The OUI list alone would eat a quarter of an app slot ([COPROCESSOR §6](COPROCESSOR.md)). But
 this project now has somewhere for exactly this: **`storage`, the 7.81 MB
 LittleFS partition**, with an atomic writer already proven by Alarms.
 
 Both tables should be **files**, not arrays:
 
 - they are **data that changes** — new vendors appear monthly — and a file can be
-  refreshed by the update mechanism in §4 **without a firmware rebuild**;
+  refreshed **without a firmware rebuild** (the device now downloads and builds them itself — see the appendix);
 - a missing file degrades gracefully: the app shows the raw address, which is
   what it would show anyway for an unknown vendor;
-- the same argument already settled the C6 image in §6.2.
+- the same argument settled where the co-processor image lives ([COPROCESSOR §6.2](COPROCESSOR.md)).
 
 Format should be a **sorted binary table with a fixed-size index**, so a lookup
 is a binary search over a file rather than a parse — 35,000 entries is too many
@@ -979,8 +439,8 @@ to hold in RAM on a device also holding decoded map tiles.
 The user's instinct is right and it points at the layering:
 
 **`svc_scan` owns the network table; Settings and `app_wifi` are two readers of
-it.** The Wi-Fi setup flow (ROADMAP Phase 5: "scan list, password entry, saved
-credentials, reconnect, forget") needs exactly the SSID/RSSI/security list that
+it.** The Wi-Fi setup flow ([WIFI.md](WIFI.md): scan list, password entry, saved
+credentials, reconnect, forget) needs exactly the SSID/RSSI/security list that
 `app_wifi`'s AP view renders, and it must not scan independently.
 
 There is one wrinkle worth designing around rather than discovering:
@@ -1017,8 +477,8 @@ radio) and stayed permanently empty.
 | `scan_metrics` | pure C, host-tested: EMA, distance, channel rating |
 | OUI + SIG company tables | files in `storage`, refreshable by update |
 
-The consequence flagged in §9.6 gets stronger, not weaker: **`svc_rid` must be
-born as `svc_scan`** — a link consumer that fans out — because three apps and
+The consequence flagged in §9.6 gets stronger, not weaker: **the Remote ID
+service must be born as `svc_scan`** — a link consumer that fans out — because three apps and
 Settings now read from it. Building it RID-first and retrofitting is the
 expensive path, and it is now expensive in four places.
 
@@ -1031,7 +491,7 @@ Asked before deciding, which is the right order — because this is not "more of
 
 ### 11.1 Mechanically: yes, and less work than it looks
 
-Every piece is already in ESP-IDF 5.5.4, verified rather than assumed:
+Every piece is already in ESP-IDF 5.5, verified rather than assumed:
 
 - **`ble_gattc_read()`, `ble_gattc_disc_all_svcs()`, `peer_disc_all()`** — the
   NimBLE GATT client. `examples/bluetooth/nimble/blecent` is *exactly* this flow:
@@ -1065,7 +525,7 @@ connection interval for as long as it is held.
 > connection is open.** For a feature whose purpose is airspace awareness, that
 > means GATT can never be automatic and never be a background sweep.
 
-### 11.3 Where the host runs — and §6 already answered it
+### 11.3 Where the host runs
 
 Verified: **the P4 has no Bluetooth hardware at all** (`soc_caps.h` for esp32p4
 defines neither `SOC_BT_SUPPORTED` nor `SOC_BLE_SUPPORTED`; the C6 has BLE 5.0+,
@@ -1074,7 +534,7 @@ The *host* has a choice, and it is not a wash:
 
 | | NimBLE host **on the C6** | Controller on C6, **host on the P4** over HCI |
 |---|---|---|
-| C6 flash | host + client, against a **1.875 MB** slot (§6.1) | ~nothing — VHCI bridge only |
+| C6 flash | host + client, against a **1.875 MB** slot ([COPROCESSOR §6.1](COPROCESSOR.md)) | ~nothing — VHCI bridge only |
 | C6 RAM | host + connection state, against **512 KB** already holding sniffer buffers | ~nothing |
 | P4 cost | none | host, against a **4 MB** slot and **32 MB PSRAM** |
 | link traffic | parsed results | raw HCI packets, both directions |
@@ -1163,9 +623,9 @@ headphones and watches.
 | **Reject** | bulk/automatic connection sweeps (§11.6b) |
 
 Three things must be **measured on real hardware**, not estimated — the size
-claims in this document have been wrong before when read indirectly (§6.4):
+claims in this document have been wrong before when read indirectly ([COPROCESSOR §6.4](COPROCESSOR.md)):
 
-1. NimBLE host flash and RAM wherever it lands, against §6.1's budgets;
+1. NimBLE host flash and RAM wherever it lands, against [COPROCESSOR §6.1](COPROCESSOR.md)'s budgets;
 2. whether HCI-over-link latency keeps a connection stable at the intervals real
    peripherals request;
 3. how fast the sniffer recovers after a connection closes — because that gap is
@@ -1389,7 +849,7 @@ All 23 screens are drawn to the panel's real metrics (540 × 1168) — one thing
 per panel, nothing mixed — and checked: none overflows the panel height, so
 nothing drawn here ends up cut off on the board.
 
-**`app_ble` v1 — being built:**
+**`app_ble` v1 — as built:**
 
 | | Screens | Radio |
 |---|---|---|
@@ -1450,8 +910,8 @@ neither. So GATT stays a deliberate, one-device action there.
 
 **Feasible in the simulator: yes, completely.** CoreBluetooth is a full GATT
 client — connect, discover, read, notify — so the seven deferred screens of
-§11.10 can be built and *verified against real hardware* without a board, which
-is a much better position than designing them blind.
+§11.10 could be built and verified against real devices before the board
+arrived.
 
 > **One constraint found by testing, which the design has to respect:** two
 > `CBCentralManager`s in separate processes do not coexist. With the scan bridge
@@ -1465,118 +925,64 @@ And it forces the thing §11.7 said to reserve: a **request/response message
 class** in the link. Building GATT in the bridge makes that shape exist and be
 exercised before the C6 firmware depends on it.
 
+---
 
-## 12. The Remote ID switch, and what it turns off
+## Appendix — measurements and lessons from the build
 
-Settings › Services and the control-centre tile both had a Remote ID toggle from Phase 4.
-Neither did anything. Each had its own private copy of the same two NVS accessors, both
-wrote `svc/rid_bg`, and **nothing read it** — the scanner ran regardless. The switch was
-decoration, which is worse than no switch: it tells the user the receiver is off.
+### Wi-Fi survey over the link
 
-The supervisor those copies were waiting for now exists.
+**Proven on hardware.** Beacons and Probe Responses parsed on the co-processor — SSID, channel, width, PHY, and the strongest AKM rather than the first — because the P4 has no Beacon parser and a Beacon is hundreds of bytes where an advertisement is thirty. Measured: 966 frames handed over, 544 forwarded, 188 refused by the dedupe in 110 s. **It is not gated on the Wi-Fi toggle**: that toggle means the station, and gating the survey on it left the app permanently empty whenever Remote ID was on
 
-- `os_svc` (new component) owns the preference. It is its own component because os_core
-  already depends on os_ctrl, and os_ctrl has to read the flag — putting it in os_core
-  would close a dependency cycle.
-- **The default is ON.** It is a receive-only safety feature, and a handheld that is
-  silently not listening for aircraft is worse than one that says it isn't. This forced a
-  real fix: NVS cannot tell "never set" from "set to 0" unless you check the return code,
-  which neither old copy did.
-- `os_core`'s status tick watches the flag. On a change it starts or stops `svc_scan`, and
-  sends you Home if the app you are in depends on it.
-- `os_app_t.needs_rid` gates the app the same way `needs_sd` and `needs_gps` already did:
-  the launcher tile dims and `os_app_open()` refuses.
-- **`svc_scan_stop()` now clears its tables.** Stopping used to only lower a flag, and Maps
-  reads the aircraft table directly — so switching the receiver off left drones on the map,
-  the one state the toggle exists to prevent.
+### BLE observation over the link
 
-Verified in the three states that matter, with a two-aircraft feed:
+**Proven on hardware, and in `svc_scan`.** Extended discovery, legacy and Coded PHY, passive. Measured: 59 sightings forwarded against 702 discarded by the dedupe in ten seconds, and the P4's frame count matched the co-processor's own. Sightings land in the same `scan_*_observe()` calls the host feed uses, so the tables cannot tell where they came from
 
-| Stored | Remote ID app | Maps |
-|---|---|---|
-| nothing (untouched device) | opens, 2 aircraft | — |
-| `rid_bg = 0` | **refuses; `showing launcher`** | **0 aircraft** |
-| `rid_bg = 1` | opens, 2 aircraft | — |
+### Remote ID over Wi-Fi NAN
 
-## 13. Two defects the tooling was hiding
+**Built.** Left out of the first Wi-Fi build because a NAN service discovery frame buries the container three envelopes deep and guessing at the offsets would have filed arbitrary bytes as an aircraft. The offsets do not have to be guessed: `odid_from_wifi_nan()` reads them the way the reference implementation's transmitter writes them, sits in `odid_container` beside the BLE and Beacon unwrappers, and is host-tested against the same hostile input. The subtype filter was the other half — a NAN frame is an Action frame, and the capture only ever looked at Beacons
 
-**The firmware had not compiled since libopendroneid was vendored.** Its printf debug dumps
-use `%u` for `uint32_t` — correct where that is `unsigned int`, wrong on riscv32 where it is
-`long unsigned int` — and IDF builds with `-Werror=format`. Every check run up to this point
-was a *simulator* check, a different toolchain that never saw it. `idf.py build` had simply
-not been run. The fix downgrades the warning for that one vendored file rather than forking
-a dependency that is meant to be updated by copying over it.
+### One radio, two ears
 
-**`sim/run.sh` dropped every argument.** It ended `exec ./build/aether_sim` with no `"$@"`,
-so `run.sh --shot ...` built, opened the interactive window, and hung until killed — looking
-exactly like a check that ran and found nothing. Anything that prints headers and no results
-should be suspected of this shape of bug first. The commands are now documented in
-docs/SIMULATOR.md §8.
+**Measured and scheduled.** They cannot listen together: with a BLE scan running the coexistence arbiter gave the Wi-Fi capture **0 frames in 25 s**, and ~20 a second the instant the scan was cancelled. So the co-processor takes turns — 6 s BLE, 4 s Wi-Fi — and `MODE_SET` carries which ears the P4 actually wants, so an app nobody is reading does not cost the other one its share. On the board: 19–20 networks and 43 BLE devices alive at the same time, with an aircraft in the table throughout
 
-A third, smaller one: `--audit-fonts` cycles all six languages and `os_i18n_set_lang()`
-persists, so the sweep left the device in Portuguese. A check must not change your settings;
-it now puts the language back.
+### GATT over the link
+
+**Built, not yet proven on hardware.** The co-processor's NimBLE central role is on for one file (`coproc/firmware/main/gatt.c`) and nothing else: connect, discover, read the Device Information Service, drop the link. Results are STREAMED as `RID_LINK_MSG_GATT` records rather than answered as one reply — a walk is kilobytes and takes seconds, so a screen that showed nothing until the end would look broken. The BLE and Wi-Fi ears stand down for the duration and resume on their own; Remote ID is deaf meanwhile, which is why nothing here ever starts without a tap. `svc_gatt_available()` is now true on the board, so **app_ble**'s button appears. **Left: a real device walked end to end**
+
+### `app_ble`: why the decoded payload is not a union
+
+**`app_ble`'s blocker is gone.** `scan_dev_t` kept the device's `kind` and
+nothing under it, because `ble_adv_t`'s `svc_data` and `mfg_data` point into
+the caller's buffer and do not survive the parse. The table now keeps the
+DECODED payload — iBeacon UUID and major/minor, Eddystone URL and telemetry,
+the Apple Continuity type — in separate slots rather than a union.
+
+The union is what makes it interesting. It would have saved ~76 bytes a device
+and been wrong: an Eddystone beacon **rotates** UID, URL and TLM from one
+address, so last-wins storage shows the URL for about a second in three and
+nothing the rest of the time, which reads as a broken radio. The same rotation
+was relabelling the row "Eddystone TLM" every few seconds; telemetry now says
+how a beacon is doing without changing what it is.
+
+The company id was the same story and is fixed: the table keeps it now, which
+is what let the SIG lookup name a maker.
+
+### The vendor tables, fetched by the device
+
+**Built and proven on hardware.** They used to be built by a Python tool on a laptop and pushed in by reading the whole flash partition back with esptool, adding two files with littlefs-python and writing it again — documented, working, and done exactly once. Settings › Fabricantes now downloads both registries, parses them and writes the same two files: measured on the board, **3,830,836 bytes of IEEE CSV → 40,081 manufacturers, 209,204 of SIG YAML → 4,024 companies**, in about ninety seconds over Ethernet. It says when it last ran, checks for a network before it starts four megabytes, and deletes on a deliberate second tap. **The Python tool is gone**: `tools/build-vendor-db.sh` compiles the SAME `vendor_build.c` the firmware runs, so the simulator is filled by the device's own code and two parsers cannot drift apart over IEEE's quoting rules. While both existed they were compared on the real registries and produced byte-identical files — which is how three genuine bugs were found: duplicate OUI assignments the device was filing twice, a name truncation that counted characters instead of bytes (so a Chinese vendor's name came out at 189 bytes into a 64-byte field), and a quote-stripper that removed the closing quote from four company names that legitimately contain one
+
+### Vendor tables are data, and the repository ships none of it
+
+IEEE's OUI
+registry and the Bluetooth SIG's assigned numbers are published, but published
+is not redistributable under GPL-3.0, and a megabyte of somebody else's table
+is not something to vendor on an assumption. **The device fetches and builds them itself** — Settings › Fabricantes, which downloads the two registries, parses them and writes the same two files. `tools/build-vendor-db.sh` compiles the SAME builder for the host so the simulator can be filled; the Python version that used to live here is gone, because two parsers that have to agree about IEEE's quoting rules is a bug waiting to be written. It builds
+both files into `/store` — internal flash, not the microSD; without them the
+scanners show the address, which is what they show for an unknown vendor
+anyway. **On this device since 2026-09-03:** 40,059 IEEE blocks and 4,024
+Bluetooth SIG companies, 902 KB of the 5,952 KB partition.
 
 ---
 
-## 14. The radio model the toggles actually enforce
+## 4. Power and battery
 
-Phase 4 shipped two decorative switches. There are now five, and the rules
-between them come from the hardware, not from taste.
-
-| Radio | Chip | Excludes | Airplane mode |
-|---|---|---|---|
-| Remote ID | C6/C5, **sniffer** | Wi-Fi, Bluetooth | off |
-| Wi-Fi (internet) | C6/C5, **hosted** | Remote ID | off |
-| Bluetooth (GATT) | C6/C5, **hosted** | Remote ID | off |
-| Meshtastic | **LoRa** — SX1262 (V1; LR2021/LR1121 not driven yet), SPI1 | nothing | off (it transmits) |
-| GNSS | its own receiver | nothing | **stays on** |
-| Ethernet | IP101 + the P4's own MAC | nothing | **stays on** |
-
-Three consequences worth stating, because each one was nearly got wrong:
-
-**Internet is not Wi-Fi.** `svc_net` is the base board's wired Ethernet and its
-header says outright that it touches no co-processor. Map tiles, SNTP and OTA
-can therefore run over the cable *while Remote ID is listening* — so nothing in
-the UI may tell the user to switch Wi-Fi on "to get online" as though it were
-the only route. §4 already said updates go "only over Wi-Fi or Ethernet".
-
-**Meshtastic conflicts with nothing.** It is a different chip on a different
-bus, so it runs beside Remote ID or beside Wi-Fi. It does transmit, which is
-the only reason airplane mode turns it off.
-
-**What the Wi-Fi exclusion is about, and what it is not.** "Wi-Fi excludes
-Remote ID" is a statement about the **station** — joining a network for
-internet, which needs esp-hosted and is a different firmware on the C6. It is
-not a statement about *listening* to Wi-Fi. Remote ID's own sniffer reads
-Beacons, so with Remote ID on, the survey and the BLE device list are both
-alive; §8.1c is what they cost. A user who switches Remote ID on and finds the
-Wi-Fi app empty has been told something about esp-hosted that they never
-asked.
-
-**GNSS is a receiver.** Airplane mode is about silencing transmitters, which is
-why iOS and Android both leave GPS running — and why leaving it on is what
-makes the mode useful on a plane at all, where Maps and Compass are exactly
-what you want. Ethernet is a cable and emits nothing either.
-
-Leaving airplane mode **restores nothing**. A mode whose exit silently powers
-radios back up is one that transmits without being asked. Individually
-switching a radio back on while airplane mode stays set is allowed, as on a
-phone.
-
-### Still unverified, and it would change this
-
-ARCHITECTURE §2 leaves open whether the base board's **SKY13453 antenna switch**
-forces LoRa and the C6 to share a path "in a way that breaks concurrent RX". If
-it does, Meshtastic becomes exclusive with Remote ID too and the model above
-needs a third arm. Nothing here can answer that without the board.
-
-### What is policy and what is wiring
-
-All of the above is enforced today in `os_svc` and `os_core`, and is testable:
-the switches, the exclusion, the app gating and the messages all work in the
-simulator. What does **not** exist yet is the half that talks to the hardware —
-`rid_link`, the C6 firmware, the mode negotiation of §1.1, and any LoRa driver
-at all. So `os_radio_set()` currently settles a preference that only `svc_scan`
-reads. That is the right order: the policy is where the mistakes are cheap to
-find, and the transport can land against rules that are already fixed.

@@ -153,7 +153,7 @@ int os_ui_rotation_applied(void) { return s_applied_deg; }
  *
  * (LILYGO reach for the P4's PPA block first and fall back to exactly this
  * lv_draw_rotate. The accelerator is worth having and is not needed for
- * correctness — see BOARD-BRINGUP.md.) */
+ * correctness — see HARDWARE.md.) */
 static void *s_rot_buf;
 static size_t s_rot_cap;
 

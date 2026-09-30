@@ -1,4 +1,4 @@
-# Build driver and web flasher
+# Build, flash and read the docs
 
 The npm entry points over the existing ESP-IDF tree:
 
@@ -7,6 +7,7 @@ The npm entry points over the existing ESP-IDF tree:
 | `npm run build` | Clean-builds the five firmware images and collects them into `dist/`. |
 | `npm run build:fast` | Reuses configured build directories and collects the five images into `dist/`. |
 | `npm run flasher` | Serves a local page that writes those images to a board over WebSerial. |
+| `npm run docs` | Serves this documentation as a local website, rendered from the Markdown (§3). |
 
 Nothing here replaces `idf.py`. Both are drivers: they find the toolchain, run
 the same command lines the docs already state, and read the offsets out of the
@@ -364,7 +365,7 @@ the combined update) and *co-processor only* on the co-processor card. Either is
 the application image alone, saved as the manifest's `ota.filename`
 (`aether-v1-<git>.bin`, `aether-coproc-c6-<git>.bin`). Copy it into `/update` on
 the card and open the **Updates** app, which identifies a file by its header,
-not its name ([UPDATES.md](UPDATES.md)). A manifest collected before `ota`
+not its name ([UPDATES.md](apps/UPDATES.md)). A manifest collected before `ota`
 existed offers no download. The co-processor option also offers serial flashing,
 which needs a USB-TTL adapter. The procedure behind it (the P4 running
 `coproc/prepare_download`, BOOT held, RESET tapped) belongs in
@@ -526,7 +527,38 @@ when the user knows better.
 The device list stops filtering by chip whenever the source declares none —
 there is nothing to filter on — and the confirmation above is what covers it.
 
-## 3. Files
+## 3. `npm run docs`
+
+```bash
+npm run docs
+npm run docs -- --port 8080 --no-open
+```
+
+A local website over `docs/` and the repository's READMEs, on
+`http://localhost:7340` (the next free port if that one is taken), bound to
+127.0.0.1 only. Like the flasher it is `node:http` and the files on disk; its
+one dependency is [`marked`](https://marked.js.org), the Markdown parser.
+
+- **The Markdown is the source, and nothing is ever written back.** Every page
+  is rendered from its `.md` on each request. There is no build step and no
+  generated HTML to keep in step.
+- **The sidebar is [docs/README.md](README.md)'s own index**: each `## Group`
+  heading and its `- [Title](file) — description` items. A document under
+  `docs/` that the index does not list still appears, under *Other*, so a new
+  file is never invisible.
+- **Links work as written for GitHub.** Relative `.md` links become pages,
+  heading anchors use GitHub's slugs, and links into the code (`file.c`, or an
+  IDE-style `file.c:215`) open a read-only source view at that line. Anything
+  else under the repository is served raw; `.git`, build output and
+  `node_modules` are not served at all.
+- **Search** (`/` to focus) is full text over every indexed document, accent-
+  and case-insensitive, and lands on the nearest heading.
+- **Pages reload themselves** when their file changes on disk, keeping the
+  scroll position, so a document can be edited beside the browser.
+- Light and dark follow the system, with a toggle; the layout works down to a
+  phone's width, and printing drops the chrome.
+
+## 4. Files
 
 ```
 package.json                        new, repository root
@@ -540,6 +572,9 @@ tools/flasher/public/style.css
 tools/flasher/public/i18n.js        §2.3, the six language tables
 tools/flasher/public/app.js         flow (§2.5), devices (§2.6), writing (§2.7),
                                     URL and file sources (§2.8)
+tools/docs/serve.mjs                §3: rendering, index, search, live reload
+tools/docs/public/app.js            search box, theme, table of contents, copy buttons
+tools/docs/public/style.css
 .gitignore                          += dist/
 ```
 

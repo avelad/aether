@@ -1,4 +1,4 @@
-/* Furi GPIO, shimmed to ESP-IDF. See docs/FLIPPER-NFC-PORT.md.
+/* Furi GPIO, shimmed to ESP-IDF. See docs/apps/NFC.md.
  *
  * Flipper's st25r3916 driver toggles the chip-select by hand around a burst of
  * SPI ops: furi_hal_gpio_write(handle->cs, false) ... furi_hal_gpio_write(cs,

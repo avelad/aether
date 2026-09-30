@@ -230,7 +230,7 @@ What is there now:
   numbers and the CRC are `components/rid_link`, shared with the P4 by symlink
   so both ends check a frame identically.
 
-  **SDIO**, as ARCHITECTURE §8.1 and PHASE5-ANALYSIS §2 decided, and the
+  **SDIO**, as ARCHITECTURE §8.1 and COPROCESSOR §2 decided, and the
   practical reason is that the pins are known rather than guessed: LILYGO's
   driver routes the co-processor on SDIO2 and esp-hosted was seen enumerating
   over them on this board. The UART alternative meant re-muxing two of those

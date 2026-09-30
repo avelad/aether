@@ -1,6 +1,6 @@
 /* <furi_hal_cortex.h>: the one piece of Cortex-M in Flipper's CC1101 driver is
  * a deadline timer, used while polling MISO for CHIP_RDYn. On the P4 that is
- * esp_timer's microsecond clock. See docs/SUBGHZ-PORT.md. */
+ * esp_timer's microsecond clock. See docs/apps/SUBGHZ.md. */
 #pragma once
 
 #include <stdbool.h>

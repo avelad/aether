@@ -3,7 +3,7 @@
  * Underneath: Flipper Zero's CC1101 driver and protocol decoders, vendored at
  * libraries/flipper-subghz/, driven by an ESP-IDF HAL of our own (RMT edge
  * capture, the shared Furi shim, the CC1101 on the keyboard accessory's SPI).
- * See docs/SUBGHZ-PORT.md.
+ * See docs/apps/SUBGHZ.md.
  *
  * Nothing here is LVGL-aware and nothing here touches NVS: board_subghz owns
  * the radio's power and the app owns the screen. */

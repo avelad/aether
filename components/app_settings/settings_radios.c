@@ -199,7 +199,7 @@ static void duration_str(char *out, size_t cap, uint32_t secs)
 /* ==========================================================================
  * Joining a Wi-Fi network.
  *
- * Three screens and not one, in this order for a reason PHASE5-WIFI-JOIN §3.1
+ * Three screens and not one, in this order for a reason WIFI §3.1
  * spells out: joining STOPS REMOTE ID, the person cannot deduce that, and
  * asking for the password first means warning them after they have already
  * spent the effort of thumbing in twenty characters.
