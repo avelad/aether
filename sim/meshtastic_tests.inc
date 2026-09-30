@@ -219,6 +219,19 @@ static void mesh_test_traceroute(void)
          stored_reaction && stored_reaction->reaction &&
          stored_reaction->reply_id == quoted.reply_id &&
          mesh_msgs_unread(&ch0) == unread_before_reaction);
+    mesh_data_t alert = text_data;
+    alert.portnum = MESH_PORT_ALERT;
+    alert.payload = (const uint8_t *)"Alerta";
+    alert.payload_len = strlen((const char *)alert.payload);
+    text_hdr.id++;
+    text_len = mesh_msg_build(&cfg.channels[0], &text_hdr, &alert,
+                              who_frame, sizeof who_frame);
+    const int unread_before_alert = mesh_msgs_unread(&ch0);
+    mesh_phy_fake_receive(who_frame, text_len, -79, 3.0f);
+    const mesh_hist_t *stored_alert = mesh_msgs_find(&ch0, text_hdr.id);
+    step("alert port is filed as a plain text message",
+         stored_alert && !strcmp(stored_alert->text, "Alerta") &&
+         mesh_msgs_unread(&ch0) == unread_before_alert + 1);
     const uint32_t named_without_role = 0xaabbccdeu;
     mesh_nodedb_heard(named_without_role, (uint32_t)time(NULL), -78, 3.0f, 0);
     mesh_nodedb_set_user(named_without_role, "Nodo sin rol", "NSR", 0);

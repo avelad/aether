@@ -505,7 +505,7 @@ receives channel traffic and answers requests addressed to itself.
 | `TELEMETRY_APP` (67) | Decode received DeviceMetrics (battery, voltage, Channel Util, Air Util TX); transmit our measured battery/voltage and one-minute detected channel activity plus one-hour TX airtime on the primary channel every 30 minutes. Other telemetry variants are ignored |
 | `TRACEROUTE_APP` (70) | Send route requests, decode matching replies, answer requests addressed to us; no relay |
 | `WAYPOINT_APP` (8) | Received, stored, shown and sent (see v2 status) |
-| `ALERT_APP` (11) | Not displayed or decoded as a user message yet |
+| `ALERT_APP` (11) | Filed as a plain text message (stock firmware and both official apps show it as one; nothing sends it). Not sent |
 | `TEXT_MESSAGE_COMPRESSED_APP` (7) | Ignored, by decision (see *Out, and why*) |
 | Other registered or private ports | Header can identify the sender, but the payload is ignored; no generic application handler |
 

@@ -981,6 +981,10 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
             }
             break;
         }
+        /* ALERT_APP is plain UTF-8 text on another port. Stock firmware and
+         * both official apps show it as a message and nothing sends it, so it
+         * is filed exactly like one. */
+        case MESH_PORT_ALERT:
         case MESH_PORT_TEXT_MESSAGE: {
             /* Not NUL-terminated on the wire, and not necessarily printable
              * either -- it is bytes until proven otherwise. */
