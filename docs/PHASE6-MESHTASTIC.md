@@ -21,7 +21,7 @@ is `InitSx1262()` over a `RadioLibHal`.
 > **Superseded, and in the best possible direction.** That paragraph was written
 > when the driver was pinned to v2.1.0. Since the pin moved to `main` commit
 > `2a039bd` and `usp_cpp_bus_driver` was vendored (see
-> [ROADMAP](ROADMAP.md#phase-0)), **RadioLib and Arduino are gone from this
+> [ROADMAP](ROADMAP.md#phase-0--platform-build-and-bring-up)), **RadioLib and Arduino are gone from this
 > project entirely** — verified, not assumed: zero references to either in the
 > pinned driver's sources, and `managed_components/` no longer contains
 > `llgok__arduino_cpp_bus_driver`, `llgok__radiolib_cpp_bus_driver` or
@@ -1268,11 +1268,9 @@ GSUB ligature and Pillow has no raqm here to apply one).
    🚐 🦉 🌍 ✏️, and all four are now on the second picker page; a larger dump
    then filled a third. Adding or removing one is an edit to
    `GROUPS`/`GROUPS2`/`GROUPS3` in `tools/gen-emoji.py` and a regenerate, because those lists emit both the images and the keyboard palette.
-4. **Captured-packet regression fixture.** The board has exchanged traffic
-   with a stock T-Deck Plus, so interoperability is established on hardware.
-   The host suite still lacks a saved, byte-exact over-the-air packet from that
-   exchange. Adding one would catch future codec regressions without needing a
-   board each time.
+4. **Captured-packet regression fixture — done (2026-09-30).** A whole
+   encrypted frame a stock T-Deck (2.7.26) sent on SFNarrow, as the V1 received
+   it, is checked byte for byte in the host suite.
 5. The gaps the 2026-09-28 audit found — an unapplied power slider,
    preset/hop changes that did not retune, the stock-preset slot, the 5-minute
    note and an airtime budget shown nowhere — are all fixed.

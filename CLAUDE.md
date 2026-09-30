@@ -235,6 +235,7 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 ## Docs index
 
 `ARCHITECTURE.md` (system + build), `ROADMAP.md` (**status, authoritative**),
+`ENGINEERING-NOTES.md` (the why and the lessons the roadmap used to carry),
 `APP-PATTERN.md` (write an app), `UI-DESIGN.md` (design system), `SIMULATOR.md`,
 `BOARD-BRINGUP.md`, `FLIPPER-NFC-PORT.md`, `SUBGHZ-ANALYSIS.md` / `SUBGHZ-PORT.md`, `PHASE5-ANALYSIS.md` /
 `PHASE5-REMOTEID.md` / `PHASE5-WIFI-JOIN.md` (radios), `PHASE6-MESHTASTIC.md`,
