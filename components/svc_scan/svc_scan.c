@@ -412,19 +412,65 @@ static void link_task(void *arg)
 
 static const svc_scan_link_holder_t *s_holder;
 
-void svc_scan_link_set_holder(const svc_scan_link_holder_t *h) { s_holder = h; }
+/* ONE BORROWER AT A TIME, AND THE RECEIVER BACK ONLY AFTER THE LAST.
+ *
+ * The borrow knew how to take the link from the receiver and from a registered
+ * holder, and nothing kept two borrowers from each other. MEASURED on V1: a
+ * boot with Wi-Fi on runs the update sync and the rejoin at the same moment,
+ * both borrowed, both pumped -- the sync logged "will not say what it runs" and
+ * the join ended in NET_ERR_COPROC.
+ *
+ * `s_lends` counts the borrows not yet returned, the holder's standing one
+ * included. `s_busy` says a borrower other than the holder is on the bus: the
+ * holder's own use is governed by yield/resume, so registering clears it. The
+ * receiver is let back in only when `s_lends` falls to zero -- returning the
+ * link used to clear s_link_yield outright, so a borrow made while Wi-Fi was up
+ * restarted the receiver underneath the station the moment it was returned. */
+static int  s_lends;
+static bool s_busy;
+static portMUX_TYPE s_lend_lock = portMUX_INITIALIZER_UNLOCKED;
+
+void svc_scan_link_set_holder(const svc_scan_link_holder_t *h)
+{
+    portENTER_CRITICAL(&s_lend_lock);
+    s_holder = h;
+    if (h != NULL) s_busy = false;
+    portEXIT_CRITICAL(&s_lend_lock);
+}
+
+static bool lend_claim(uint32_t timeout_ms)
+{
+    for (uint32_t waited = 0;; waited += 20) {
+        portENTER_CRITICAL(&s_lend_lock);
+        const bool got = !s_busy;
+        if (got) s_busy = true;
+        portEXIT_CRITICAL(&s_lend_lock);
+        if (got) return true;
+        if (waited >= timeout_ms) return false;
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
 
 bool svc_scan_link_borrow(uint32_t timeout_ms)
 {
+    if (!lend_claim(timeout_ms)) return false;
+
     /* WHOEVER HAS IT, NOT JUST THIS FILE'S TASK. See the header. */
     if (s_holder != NULL && s_holder->yield != NULL &&
-        !s_holder->yield(timeout_ms))
+        !s_holder->yield(timeout_ms)) {
+        s_busy = false;
         return false;
+    }
 
     s_link_yield = true;
     for (uint32_t waited = 0; s_link_task && waited < timeout_ms; waited += 20)
         vTaskDelay(pdMS_TO_TICKS(20));
-    if (s_link_task) { s_link_yield = false; return false; }   /* it did not let go */
+    if (s_link_task) {                                   /* it did not let go */
+        if (s_lends == 0) s_link_yield = false;
+        s_busy = false;
+        return false;
+    }
+    s_lends++;
     /* THE SINK STAYS. This used to clear it, on the grounds that the ring's
      * writer had stopped -- true of the receiver, and wrong about the ring. A
      * borrower pumps the same link and can turn up the same records: net_hosted
@@ -440,9 +486,14 @@ bool svc_scan_link_borrow(uint32_t timeout_ms)
 
 void svc_scan_link_return(void)
 {
+    portENTER_CRITICAL(&s_lend_lock);
+    if (s_lends > 0) s_lends--;
+    s_busy = false;
+    const bool last = (s_lends == 0);
+    portEXIT_CRITICAL(&s_lend_lock);
     /* drain_link() re-arms on its next tick, which is within the second, and
      * link_task() finds the bus already up. */
-    s_link_yield = false;
+    if (last) s_link_yield = false;
     if (s_holder != NULL && s_holder->resume != NULL) s_holder->resume();
 }
 

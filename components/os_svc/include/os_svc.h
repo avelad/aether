@@ -107,6 +107,22 @@ void os_airplane_set(bool on);
  * os_radio_set() and os_airplane_set() reconciles on its own from then on. */
 void os_radio_apply(void);
 
+/* WHO LETS GO OF THE CO-PROCESSOR BEFORE ITS RAIL IS CUT.
+ *
+ * The C6 is not only a rail: while the receiver or a Wi-Fi station holds the
+ * SDIO link, cutting its power under them leaves a task pumping a chip that is
+ * no longer there. MEASURED on V1: airplane mode with a network joined kept
+ * net_hosted polling a dead bus for good -- a timeout error every few
+ * milliseconds and a status still reading "connected".
+ *
+ * So when no radio wants the co-processor any more, the rail is not cut here
+ * if a release is registered: the release asks every user to stop, and the last
+ * one to let go of the link cuts the rail itself (coproc_stop()). os_svc sits
+ * below all of them and cannot name them, hence a hook. Called on the UI task,
+ * so it must only ask, never wait. With none registered the rail is cut at
+ * once, which is right at boot, before anything has touched the link. */
+void os_svc_set_coproc_release(void (*release)(void));
+
 /* The unwanted-tracker watch. On by default: it is receive-only and its whole
  * value is being on when you did not think to switch it on. */
 #define OS_SVC_TRACKERS      "trk"

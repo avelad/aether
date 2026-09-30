@@ -16,6 +16,7 @@
 #include "svc_gnss.h"
 #include "svc_scan.h"
 #include "svc_net.h"
+#include "os_update.h"
 #include "svc_trackers.h"
 #include "os_time.h"
 #include "os_ui.h"
@@ -529,6 +530,15 @@ static void gates_tick(void)
         const int32_t was = (radio_was == -1) ? 0 : radio_was;
         if ((radio_now & OS_RADIO_WIFI) && !(was & OS_RADIO_WIFI))
             s_autojoin_due = true;
+        /* AND OFF MEANS OFF THE NETWORK. Nothing used to follow the switch the
+         * other way: with Bluetooth still on the co-processor kept its power,
+         * and the station stayed associated behind a Wi-Fi toggle reading off.
+         * (Airplane mode reaches the same call through os_svc's release.) */
+        if (!(radio_now & OS_RADIO_WIFI) && (was & OS_RADIO_WIFI))
+            svc_net_wifi_disconnect();
+        /* The boot sync waits for a co-processor radio when none was on. */
+        if ((radio_now & OS_RADIO_C6) && !(was & OS_RADIO_C6))
+            os_update_radio_on();
         if (radio_was != -1) {
             /* Home only if nothing the app accepts is left: the BLE scanner
              * survives Remote ID going off as long as Bluetooth came up. */

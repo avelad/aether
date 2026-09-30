@@ -10,6 +10,7 @@
 #include "nvs_flash.h"
 
 #include "board.h"
+#include "coproc.h"
 #include "os_ui.h"
 #include "os_update.h"
 #include "os_core.h"
@@ -182,6 +183,17 @@ static void start_shell(void)
 
     }
 
+/* os_svc's hook: no radio wants the co-processor any more. Ask the two things
+ * that hold its link to let go; the last of them cuts the rail (coproc_stop()).
+ * Only asks -- this runs on the UI task. With nothing holding the link the rail
+ * is cut here, which is also what a boot in airplane mode needs. */
+static void coproc_release(void)
+{
+    svc_net_wifi_disconnect();
+    svc_scan_stop();
+    if (!coproc_is_up()) board_coproc_power(false);
+}
+
 void app_main(void)
 {
     /* A SILENT NVS LOOKS EXACTLY LIKE "NOTHING IS SAVED".
@@ -236,6 +248,7 @@ void app_main(void)
      * otherwise. Here, immediately after board_init() and before any service
      * starts. */
     os_radio_apply();
+    os_svc_set_coproc_release(coproc_release);
 
     const board_info_t *bi = board_info();
     /* `model` says "T-Display-P4" on V1 AND V2 -- LILYGO use one name for both

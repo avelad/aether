@@ -78,6 +78,9 @@ bool os_radio_any(uint32_t mask)
  * is called on paths that often set what was already set. */
 static int s_coproc_applied = -1;   /* -1 = never applied */
 static int s_lora_applied   = -1;
+static void (*s_coproc_release)(void);
+
+void os_svc_set_coproc_release(void (*release)(void)) { s_coproc_release = release; }
 
 static void rails_follow(void)
 {
@@ -86,7 +89,12 @@ static void rails_follow(void)
     const bool want_lora   = os_radio_on(OS_RADIO_MESH);
 
     if ((int)want_coproc != s_coproc_applied) {
-        board_coproc_power(want_coproc);
+        /* Off goes through whoever holds the link, when anybody can -- see
+         * os_svc_set_coproc_release(). On is left to the link itself as well
+         * in practice (coproc_start() power-cycles), but saying so here keeps
+         * the rail honest for a reader of this function. */
+        if (!want_coproc && s_coproc_release != NULL) s_coproc_release();
+        else board_coproc_power(want_coproc);
         s_coproc_applied = want_coproc;
     }
     /* Sleep, not power: the radio keeps its configuration and comes back

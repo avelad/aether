@@ -54,10 +54,14 @@ _Static_assert((int)NET_PHY_HT40  == (int)RID_LINK_STA_PHY_HT40,  "phy enums dri
 _Static_assert((int)NET_PHY_HE20  == (int)RID_LINK_STA_PHY_HE20,  "phy enums drifted");
 _Static_assert((int)NET_PHY_VHT20 == (int)RID_LINK_STA_PHY_VHT20, "phy enums drifted");
 
-/* Long enough that the receiver has certainly finished a poll, short enough
- * that a person waiting on a join does not think it hung. Settings uses the
- * same figure for the same reason. */
-#define BORROW_MS 2000
+/* Long enough for the receiver to START, not merely to finish a poll. Switching
+ * Wi-Fi on with every other radio off powers the co-processor from cold, and
+ * svc_scan's task does not look at the borrow until coproc_start() (a 1.55 s
+ * power cycle and the enumeration) and the mode request are over. MEASURED on
+ * V1: the link came up 1.8 s after the toggle and the old 2000 ms borrow gave up
+ * first, so the join failed with NET_ERR_COPROC whenever Wi-Fi was the first
+ * radio on. Still short enough that a join that cannot start says so. */
+#define BORROW_MS 5000
 
 typedef enum {
     HOSTED_OFF = 0,
@@ -151,6 +155,8 @@ static void on_eth(const uint8_t *frame, size_t len)
     esp_netif_receive(s_netif, copy, len, copy);
 }
 
+static net_err_t translate(uint8_t reason);
+
 static void on_sta(const rid_link_sta_t *st)
 {
     s_sta = *st;
@@ -190,7 +196,18 @@ static void on_sta(const rid_link_sta_t *st)
      *
      * Letting go here puts the co-processor back where svc_scan wants it. A
      * retry is a new worker, which is what the join screen already does. */
-    if (st->state == RID_LINK_STA_FAILED) s_stop = true;
+    /* AND THE FAILURE IS LATCHED, not left for the poll to read off s_sta. The
+     * co-processor follows FAILED with DOWN within milliseconds, and the poll
+     * runs on a UI tick: it saw DOWN, reported IDLE, and the one retry that
+     * exists for exactly this (svc_net_wifi.c, retry_auto: the intermittent
+     * reason 202 at boot) never fired. MEASURED on V1: the rejoin failed on 2
+     * of 4 boots in a row and then sat idle with Wi-Fi on; with the latch, 8 of 8
+     * boots joined, 7 of them on the retry. */
+    if (st->state == RID_LINK_STA_FAILED) {
+        s_err   = translate(st->reason);
+        s_state = HOSTED_FAILED;
+        s_stop  = true;
+    }
 
     /* And neither has one whose connection has ended. The first DOWN is the
      * station announcing that it exists, which is not that -- hence was_up. */
@@ -322,6 +339,11 @@ static void hosted_task(void *arg)
         goto done;
     }
 
+    /* Called off while waiting for the link -- the toggle, or airplane mode
+     * whose release found the bus down and cut the rail. Starting the chip now
+     * would power it back up inside the mode that just switched it off. */
+    if (s_stop) goto give_back;
+
     /* The receiver leaves the bus UP when it yields, so this is usually a
      * no-op. It is not when Wi-Fi is the first radio switched on since boot. */
     if (!coproc_is_up() && !coproc_start()) {
@@ -439,6 +461,12 @@ give_back:
      * RID_SCAN itself when it takes the link again -- it is the side that knows
      * which ears the toggles ask for -- so this only has to let go. */
     svc_scan_link_return();
+    /* UNLESS NOBODY WILL. With no radio left that wants the receiver -- the
+     * Wi-Fi toggle and airplane mode both end here -- the last one off the
+     * link is the one that powers the co-processor down; os_update's give_link
+     * does the same. Otherwise the chip stayed powered and enumerated with
+     * nobody reading it. */
+    if (!svc_scan_running()) coproc_stop();
 
 done:
     s_task = NULL;

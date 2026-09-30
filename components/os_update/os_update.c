@@ -32,6 +32,7 @@
 #include "coproc.h"
 #include "os_busy.h"
 #include "os_i18n.h"
+#include "os_svc.h"
 #include "svc_scan.h"
 
 #if __has_include("hal/efuse_hal.h")
@@ -164,7 +165,10 @@ static volatile bool s_release_wanted;
 static lv_timer_t   *s_tick;
 static bool          s_curtain;
 
-#define BORROW_MS 3000
+/* The receiver may be starting from cold -- a 1.55 s power cycle, the
+ * enumeration and the mode request, ~2.3 s measured on V1 -- before it looks at
+ * a borrow at all. */
+#define BORROW_MS 5000
 
 static bool take_link(void)
 {
@@ -422,9 +426,26 @@ static void mark_valid(void)
     }
 }
 
+/* The sync found no radio allowed to power the co-processor and left it. */
+static bool s_sync_deferred;
+
 static void sync_body(void)
 {
     mark_valid();
+
+    /* NOT WHILE ITS RAIL IS MEANT TO BE OFF. With every co-processor radio off
+     * -- airplane mode above all -- the rail is cut, and asking the chip what it
+     * runs means powering it. MEASURED on V1: every boot in airplane mode
+     * brought the C6 up for two seconds to answer this question. The sync waits
+     * for the first radio instead (os_update_radio_on), and "after_sys" is left
+     * set so a combined install still says "2 of 2" when it gets there. */
+    if (!os_radio_any(OS_RADIO_C6)) {
+        ESP_LOGI(TAG, "no co-processor radio on; sync deferred until one is");
+        s_sync_deferred = true;
+        end(OS_UPD_IDLE, OS_UPD_OK);
+        return;
+    }
+    s_sync_deferred = false;
 
     const bool step = nvs_flag("after_sys");
     nvs_set_flag("after_sys", false);
@@ -569,6 +590,14 @@ void os_update_boot(void)
 {
     s_phase = OS_UPD_IDLE;
     if (!start_worker(sync_body, "upd_sync", OS_UPD_OP_SYNC)) return;
+    ensure_tick();
+}
+
+void os_update_radio_on(void)
+{
+    if (!s_sync_deferred) return;
+    s_sync_deferred = false;
+    if (!start_worker(sync_body, "upd_sync", OS_UPD_OP_SYNC)) { s_sync_deferred = true; return; }
     ensure_tick();
 }
 

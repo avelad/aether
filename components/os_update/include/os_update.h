@@ -53,6 +53,10 @@ void os_update_init(const uint8_t *carried, size_t len);
  * pinned it. Raises the curtain only if something is actually written. */
 void os_update_boot(void);
 
+/* (LVGL) A co-processor radio has just been switched on. If the boot sync was
+ * deferred because none was (airplane mode, or every radio off), it runs now. */
+void os_update_radio_on(void);
+
 /* --- what is running ----------------------------------------------------- */
 
 typedef struct {
