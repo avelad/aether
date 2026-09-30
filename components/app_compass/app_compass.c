@@ -1,24 +1,20 @@
 /*
  * Compass: a magnetic bearing, and nothing it cannot justify.
  *
- * REBUILT, after three wrong answers in a row. What was wrong was never the
- * screen -- it was that the bearing came from atan2() over two magnetometer
- * axes chosen by hope. That formula hides three unknowns at once (which axes
- * are horizontal, which way the angle runs, where zero is) and a single reading
- * next to a phone fits every combination of them, so each fix was a guess and
- * each guess survived exactly one measurement.
- *
- * The arithmetic now lives in mag_heading.c, uses GRAVITY as well as the field,
- * and is decided by host tests against synthetic orientations whose answers are
- * known -- handedness, the wrap at north, and tilt. What reaches this file is a
- * bearing and a tilt angle.
- *
- * This app does three things with them and no more: smooth, draw, and say when
- * it cannot. Everything else belongs somewhere that can be tested.
+ * The bearing comes from svc_motion, which fuses gyroscope, gravity and field
+ * on its own task (LILYGO's filter, see mag_fusion.h) and owns the stored
+ * calibration. This app draws it and says when it cannot: uncalibrated, or no
+ * sensor. It does no arithmetic on the sensors itself any more -- the old one
+ * computed a bearing from each raw sample on the UI task, and everything that
+ * went wrong with it was in that arithmetic.
  *
  *   CALIBRATION is os_magcal's, run from first-boot setup and from Settings.
  *   A compass with no calibration is not a compass, so this says so rather
  *   than drawing a plausible needle.
+ *
+ *   THE BEARING IS OF THE TOP OF THE SCREEN. svc_motion reports the board's
+ *   +X, which is the top in portrait; with the display turned, the top is a
+ *   quarter turn away and the reading is corrected by the applied rotation.
  *
  *   DECLINATION is not applied: this is MAGNETIC north and a phone shows TRUE
  *   north. Under a degree apart in Spain, tens of degrees at high latitudes.
@@ -32,15 +28,12 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
-#include "board.h"
-#include "esp_timer.h"
-#include "nvs.h"
 #include "os_core.h"
 #include "os_i18n.h"
-#include "mag_heading.h"
-#include "os_magcal.h"
 #include "os_power.h"
+#include "os_ui.h"
 #include "svc_gnss.h"
+#include "svc_motion.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -73,69 +66,45 @@ static const char *cardinal(float heading_deg)
 }
 
 
+static void say(const char *text, uint32_t colour)
+{
+    /* A SENTENCE IS NOT A READOUT. aether_display_48 carries ASCII plus five
+     * symbols and no accented Latin -- it is sized for "127° NW", not for
+     * prose -- so a message in it drew its accents through the 16 px fallback.
+     * Body size is both the fix and the right typography. */
+    lv_obj_set_style_text_font(s_heading, &aether_font_26, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_heading, lv_color_hex(colour), LV_PART_MAIN);
+    lv_label_set_text(s_heading, text);
+}
+
 static void update_cb(lv_timer_t *t)
 {
     (void)t;
+    motion_state_t st;
+    svc_motion_get(&st);
 
-    /* NO CALIBRATION, NO BEARING. The hard iron on this board is bigger than
+    /* NO CALIBRATION, NO BEARING. The hard iron on these boards is bigger than
      * the earth's field, so an uncalibrated reading is not a rough compass --
-     * it is a needle that barely moves while the device turns. Saying so is the
-     * only honest thing to draw. */
-    if (!os_magcal_is_calibrated()) {
-        lv_obj_set_style_text_font(s_heading, &aether_font_26, LV_PART_MAIN);
-        lv_obj_set_style_text_color(s_heading, lv_color_hex(0xf59e0b), LV_PART_MAIN);
-        lv_label_set_text(s_heading, T(T_NOCAL));
+     * it is a needle that barely moves while the device turns. */
+    if (!st.calibrated) {
+        say(T(T_NOCAL), 0xf59e0b);
+        lv_label_set_text(s_hint, T(T_WHERE));
         return;
     }
-
-    float m[3], a[3];
-    if (!board_read_mag(&m[0], &m[1], &m[2]) ||
-        !board_read_accel(&a[0], &a[1], &a[2])) {
-        /* A SENTENCE IS NOT A READOUT. aether_display_48 carries ASCII plus
-         * five symbols and no accented Latin -- it is sized for "127° NW", not
-         * for prose -- so "sin magnetometro" drew its accent through the 16 px
-         * fallback: one glyph three sizes smaller than the rest of the line.
-         * Body size is both the fix and the right typography. */
-        lv_obj_set_style_text_font(s_heading, &aether_font_26, LV_PART_MAIN);
-        lv_label_set_text(s_heading, T(T_NOMAG));
-        return;
-    }
-
-    float c[3];
-    os_magcal_correct(m, c);
-    const mag_heading_t hd = mag_heading(c, a);
-    if (!hd.valid) {
-        lv_obj_set_style_text_font(s_heading, &aether_font_26, LV_PART_MAIN);
-        lv_label_set_text(s_heading, T(T_NOMAG));
+    lv_label_set_text(s_hint, "");
+    if (!st.imu || !st.heading_valid) {
+        /* Briefly true on every open while the filter takes its first field
+         * sample; for good only when there is no sensor. */
+        say(st.imu ? "\xE2\x80\xA6" : T(T_NOMAG), 0xffffff);
         return;
     }
     lv_obj_set_style_text_font(s_heading, &aether_display_48, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_heading, lv_color_hex(0xffffff), LV_PART_MAIN);
 
-    /* SMOOTHED AS A DIRECTION, NOT AS A NUMBER. Averaging degrees is wrong at
-     * the wrap, where 359 and 1 average to 180 and the needle flips south; a
-     * unit vector has no seam. It is the HEADING that is smoothed rather than
-     * the field, so the filter is the same however strong the field is and
-     * however the device is tilted -- the old one smoothed raw axes and
-     * therefore had to be retuned every time the calibration changed. */
-    static float hx, hy;
-    static bool  primed;
-    const float rad = hd.heading_deg * 0.01745329f;
-    const float nx = cosf(rad), ny = sinf(rad);
-    if (!primed) { hx = nx; hy = ny; primed = true; }
-    else {
-        /* One constant, and a small one: a fifth of the gap per tick is about
-         * 600 ms to settle at 150 ms per tick. Enough to take the last degree
-         * of sensor noise off the number without the needle trailing a turn.
-         * There is no adaptive term any more -- it existed to hide jitter that
-         * a working calibration does not produce. */
-        const float k = 0.20f;
-        hx += k * (nx - hx);
-        hy += k * (ny - hy);
-    }
-
-    float heading = atan2f(hy, hx) * 180.0f / (float)M_PI;
-    if (heading < 0) heading += 360.0f;
-
+    /* The filter is already smooth -- the gyro carries it and the field pulls
+     * it with a 0.6 s time constant -- so no smoothing is stacked on top. */
+    float heading = st.heading_deg - (float)os_ui_rotation_applied();
+    heading = fmodf(heading + 720.0f, 360.0f);
 
     /* The bezel turns and the pointer stays put -- that is what a real compass
      * does, and it is the only way the number under the pointer is the heading
@@ -206,9 +175,8 @@ static void on_create(lv_obj_t *root)
      * Released on the way out, which restarts the user's own timeout from that
      * moment. */
     os_power_wake_lock();
-    /* This app reads the IMU, so it says so: with rotation locked the sensor
-     * is otherwise asleep. See os_power.h. */
-    os_power_imu_hold();
+    /* The motion service holds the IMU awake while anyone acquires it. */
+    svc_motion_acquire();
     s_croot = root;
     s_was_wide = lv_display_get_horizontal_resolution(NULL) >
                  lv_display_get_vertical_resolution(NULL);
@@ -328,6 +296,9 @@ static void build_face(lv_obj_t *root)
 
     s_hint = lv_label_create(root);
     lv_obj_set_style_text_color(s_hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_width(s_hint, LV_PCT(90));
+    lv_label_set_long_mode(s_hint, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_style_text_align(s_hint, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(s_hint, LV_ALIGN_BOTTOM_MID, 0, -64);
     lv_label_set_text(s_hint, "");
 
@@ -340,7 +311,7 @@ static void build_face(lv_obj_t *root)
 static void on_destroy(void)
 {
     os_power_wake_unlock();
-    os_power_imu_release();
+    svc_motion_release();
     svc_gnss_release();
     if (s_timer != NULL) {
         lv_timer_delete(s_timer);

@@ -1,17 +1,16 @@
 #include "os_magcal.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "aether_font.h"
-#include "board.h"
 #include "esp_timer.h"
-#include "magcal.h"
-#include "nvs.h"
+#include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_power.h"
-#include "esp_attr.h"
+#include "svc_motion.h"
 
 #include "os_magcal_i18n_M.inc"
 
@@ -21,170 +20,242 @@ static const char *T(int id)
     return s ? s : M_STR[OS_LANG_EN][id];
 }
 
-/* The stored result, STAMPED WITH THE FRAME IT WAS MEASURED IN.
+void os_magcal_init(void) { svc_motion_init(); }
+
+bool os_magcal_is_calibrated(void) { return svc_motion_calibrated(); }
+
+/* --- the screen ----------------------------------------------------------
  *
- * A calibration is a pair of vectors in the magnetometer's axes, so it is only
- * meaningful in the axes it was taken in. Change what board_read_mag() returns
- * and every stored blob becomes not merely stale but actively wrong: the offset
- * gets subtracted from the wrong axis, which leaves a residual bigger than the
- * field itself. The compass then barely moves -- a hundred degrees of turning
- * shifts the reading by fifteen -- and nothing on screen suggests recalibrating,
- * because as far as it knows it is calibrated.
- *
- * THAT IS NOT HYPOTHETICAL. It happened twice in one session: once when the fit
- * changed and the axes with it, and again when the axis swap was reverted and
- * the blob from before the revert was quietly reused. The first time was caught
- * by renaming the key and the second was not, because remembering to rename a
- * key is not a mechanism.
- *
- * So the frame has a number, it is written into the blob, and a blob that does
- * not match is read as absent. BUMP IT WHENEVER board_read_mag() CHANGES WHAT
- * IT RETURNS -- that is the whole contract. */
-#define NVS_NS  "compass"
-#define NVS_KEY "cal"
+ * THE RING IS LILYGO'S IDEA (lilygobox-espidf 5db8622, compass_view.cpp): a
+ * ball that the device's tilt pushes around a track, lighting the part of the
+ * track it touches. It is there to teach the gesture, not to measure it --
+ * whether the calibration is good is decided by the fit in svc_motion, and the
+ * bar under it is the only thing that reports on that. What the ring says is
+ * "you have tipped it every way", which is the part people skip: turning a
+ * device flat on the spot is the obvious gesture, and it is the one that cannot
+ * calibrate a compass that will ever be held at an angle. */
 
-/* 1  min/max fit, the AK09916's own axes.
- * 2  sphere fit, and board_read_mag() briefly returning the accelerometer-
- *    aligned frame from the ICM-20948 datasheet.
- * 3  sphere fit, the AK09916's own axes again -- the alignment moved into
- *    mag_heading.c, where gravity is available and a host test can check it. */
-#define MAGCAL_FRAME 3
+#define RING_PX       280
+#define RING_W        14
+#define BALL_PX       44
+#define SEGMENTS      72
+#define TICK_MS       50
+#define NOMAG_MS      2500     /* no IMU this long after starting: there is none */
+#define DONE_HOLD_MS  1200     /* long enough to read "calibrated" */
 
-static float s_offset[3] = {0, 0, 0};
-static float s_scale[3]  = {1, 1, 1};
-static bool  s_have;
-
-void os_magcal_init(void)
-{
-    nvs_handle_t h;
-    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) return;
-    float buf[7];
-    size_t len = sizeof(buf);
-    if (nvs_get_blob(h, NVS_KEY, buf, &len) == ESP_OK && len == sizeof(buf) &&
-        buf[0] == (float)MAGCAL_FRAME) {
-        memcpy(s_offset, buf + 1, sizeof(s_offset));
-        memcpy(s_scale, buf + 4, sizeof(s_scale));
-        s_have = true;
-    }
-    nvs_close(h);
-}
-
-bool os_magcal_is_calibrated(void) { return s_have; }
-
-void os_magcal_correct(const float raw[3], float out[3])
-{
-    magcal_apply(raw, s_offset, s_scale, out);
-}
-
-static void store(const float offset[3], const float scale[3])
-{
-    memcpy(s_offset, offset, sizeof(s_offset));
-    memcpy(s_scale, scale, sizeof(s_scale));
-    s_have = true;
-
-    nvs_handle_t h;
-    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
-    float buf[7];
-    buf[0] = (float)MAGCAL_FRAME;
-    memcpy(buf + 1, s_offset, sizeof(s_offset));
-    memcpy(buf + 4, s_scale, sizeof(s_scale));
-    nvs_set_blob(h, NVS_KEY, buf, sizeof(buf));
-    nvs_commit(h);
-    nvs_close(h);
-}
-
-/* --- the screen ---------------------------------------------------------- */
-
-#define SAMPLE_MS   50            /* the AK09916 runs at 20 Hz */
-#define RUN_MS      20000         /* give up after this, rather than forever */
-
-static lv_obj_t   *s_body;
+static lv_obj_t   *s_card;
+static lv_obj_t   *s_body;       /* the instructions, before a run */
+static lv_obj_t   *s_status;     /* what to do now, under the ring, during one */
+static lv_obj_t   *s_track;
+static lv_obj_t   *s_ball;
 static lv_obj_t   *s_bar;
 static lv_obj_t   *s_go;
+static lv_obj_t   *s_go_label;
+static lv_obj_t   *s_quit;
 static lv_timer_t *s_timer;
-EXT_RAM_BSS_ATTR static magcal_t    s_run;
-static int64_t     s_end_us;
-static bool        s_running;
+static bool        s_touched[SEGMENTS];
+static bool        s_running;      /* holding the motion service and the screen */
+static bool        s_seen_run;     /* the service has reported this run */
+static int64_t     s_started_us;
+static int64_t     s_done_us;
+static bool        s_ok;
+
+/* What the card is doing. The timer runs from the first Start until the card
+ * goes, and only RUNNING and DONE give it anything to do. */
+static enum { PH_READY, PH_RUNNING, PH_DONE, PH_STOPPED } s_phase;
 static void      (*s_done)(bool);
 
-static void finish(bool ok)
+static void release(void)
 {
-    if (s_timer) { lv_timer_delete(s_timer); s_timer = NULL; }
     if (s_running) {
-        /* Give the IMU and the screen back to the policy that owns them. */
-        os_power_imu_release();
+        svc_motion_cal_cancel();
+        svc_motion_release();
         os_power_wake_unlock();
         s_running = false;
     }
+}
+
+/* The card is gone -- a button closed it, or a tap on the scrim did, which
+ * os_modal handles without telling anyone. Either way this is where the
+ * sensor is given back and the caller hears the outcome, exactly once. */
+static void card_deleted(lv_event_t *e)
+{
+    (void)e;
+    release();
+    if (s_timer) { lv_timer_delete(s_timer); s_timer = NULL; }
+    s_card = s_body = s_status = s_track = s_ball = s_bar = s_go = s_go_label = s_quit = NULL;
     void (*cb)(bool) = s_done;
     s_done = NULL;
-    os_modal_close();
-    if (cb) cb(ok);
+    if (cb) cb(s_ok);
+}
+
+static void draw_ring(lv_event_t *e)
+{
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t a;
+    lv_obj_get_coords(s_track, &a);
+    lv_draw_arc_dsc_t d;
+    lv_draw_arc_dsc_init(&d);
+    d.center.x = (a.x1 + a.x2) / 2;
+    d.center.y = (a.y1 + a.y2) / 2;
+    d.radius = (uint16_t)(lv_area_get_width(&a) / 2);
+    d.width = RING_W;
+    /* The grey track first, then the touched runs over it. Drawn here and not
+     * as the object's border, because LVGL paints a border AFTER the children
+     * and it covered both the red runs and the ball. */
+    d.color = lv_color_hex(0x30363d);
+    d.start_angle = 0;
+    d.end_angle = 360;
+    lv_draw_arc(layer, &d);
+    d.rounded = 1;
+    d.color = lv_color_hex(0xe5484d);
+    /* Contiguous runs, one arc each, rather than a stroke per segment. */
+    for (int i = 0; i < SEGMENTS;) {
+        if (!s_touched[i]) { i++; continue; }
+        const int start = i;
+        while (i < SEGMENTS && s_touched[i]) i++;
+        d.start_angle = (lv_value_precise_t)(start * 360 / SEGMENTS);
+        d.end_angle = (lv_value_precise_t)(i * 360 / SEGMENTS);
+        lv_draw_arc(layer, &d);
+    }
+}
+
+static void show_state(const char *text, uint32_t colour)
+{
+    lv_label_set_text(s_status, text);
+    lv_obj_set_style_text_color(s_status, lv_color_hex(colour), LV_PART_MAIN);
+}
+
+static void move_ball(const motion_state_t *st)
+{
+    if (!st->attitude_valid) {
+        lv_obj_center(s_ball);
+        lv_obj_set_style_bg_color(s_ball, lv_color_hex(0x30363d), LV_PART_MAIN);
+        return;
+    }
+    lv_obj_set_style_bg_color(s_ball, lv_color_hex(0xe5484d), LV_PART_MAIN);
+    /* The horizontal part of "up" in the board frame: zero flat, one on edge.
+     * The ball reaches the track only when the device is stood on a side,
+     * which is the point -- and it turns with the display, so it runs the way
+     * the screen in front of the person is tipped. */
+    const float rot = (float)lv_display_get_rotation(lv_obj_get_display(s_track)) * 1.5707963f;
+    const float x = st->up[1], y = st->up[0];
+    const float dx = x * cosf(rot) - y * sinf(rot);
+    const float dy = y * cosf(rot) + x * sinf(rot);
+    const float reach = (RING_PX - BALL_PX) * 0.5f - 2.0f;
+    const int bx = (int)lroundf(reach * dx), by = (int)lroundf(reach * dy);
+    lv_obj_align(s_ball, LV_ALIGN_CENTER, bx, by);
+
+    if (hypotf((float)bx, (float)by) >= reach - 2.0f) {
+        const float ang = atan2f((float)by, (float)bx) * 57.29578f + 360.0f;
+        const int seg = (int)lroundf(ang * SEGMENTS / 360.0f) % SEGMENTS;
+        bool changed = false;
+        for (int k = -1; k <= 1; k++) {
+            const int i = (seg + k + SEGMENTS) % SEGMENTS;
+            changed |= !s_touched[i];
+            s_touched[i] = true;
+        }
+        if (changed) lv_obj_invalidate(s_track);
+    }
+}
+
+static void to_retry(const char *why)
+{
+    release();
+    s_phase = PH_STOPPED;
+    show_state(why, 0xf59e0b);
+    lv_label_set_text(s_go_label, T(M_RETRY));
+    lv_obj_set_hidden(s_go, false);
 }
 
 static void tick(lv_timer_t *t)
 {
     (void)t;
-    float raw[3];
-    if (board_read_mag(&raw[0], &raw[1], &raw[2])) {
-        magcal_feed(&s_run, raw[0], raw[1], raw[2]);
+    if (!s_card) return;
+    const int64_t now = esp_timer_get_time();
+
+    if (s_phase == PH_DONE) {
+        if (now - s_done_us >= (int64_t)DONE_HOLD_MS * 1000) os_modal_close();
+        return;
     }
+    if (s_phase != PH_RUNNING) return;
 
-    /* The bar is how much of the TURN has been done -- twelve sectors of
-     * heading, and how many have been visited. It used to be how far the field
-     * had swung on each axis, which fills up on a wobble and is why a
-     * calibration taken over a quarter of a circle could ever be stored.
-     * A bar driven by elapsed time would reach the end whatever you did. */
-    if (s_bar) lv_bar_set_value(s_bar, magcal_progress(&s_run), LV_ANIM_OFF);
+    motion_state_t st;
+    svc_motion_get(&st);
 
-    if (magcal_ready(&s_run)) {
-        float offset[3], scale[3];
-        const magcal_result_t r = magcal_finish(&s_run, offset, scale);
-
-
-        if (r == MAGCAL_OK) {
-            store(offset, scale);
-            lv_label_set_text(s_body, T(M_DONE));
-            finish(true);
-            return;
+    /* The first snapshots after a start can still describe the PREVIOUS run --
+     * the task picks the request up on its next pass. Only a result that
+     * follows a "collecting" from this run is this run's result. */
+    if (st.cal == MOTION_CAL_COLLECTING) s_seen_run = true;
+    if (!s_seen_run) {
+        if (!st.imu && now - s_started_us > (int64_t)NOMAG_MS * 1000) {
+            to_retry(T(M_NOMAG));
+            lv_obj_set_hidden(s_go, true);
         }
+        return;
     }
-    if (esp_timer_get_time() >= s_end_us) {
+
+    if (st.cal == MOTION_CAL_DONE) {
+        s_ok = true;
+        release();
+        lv_bar_set_value(s_bar, 100, LV_ANIM_ON);
+        show_state(T(M_DONE), 0x2f9e44);
+        os_haptic_click();
+        s_done_us = now;
+        s_phase = PH_DONE;      /* the timer carries on, for the hold */
+        return;
+    }
+    if (st.cal == MOTION_CAL_FAILED || st.cal == MOTION_CAL_IDLE) {
         /* WHICH FAILURE, because the two want opposite things from the person
-         * holding it: one says keep moving, the other says stop moving TOWARDS
-         * that. Saying "not enough movement" to somebody standing next to a
-         * speaker is how a calibration screen gets waved at until it is given
-         * up on. */
-        float o[3], sc[3];
-        const magcal_result_t why = magcal_finish(&s_run, o, sc);
-        lv_label_set_text(s_body,
-                          why == MAGCAL_INTERFERENCE ? T(M_NOISY) : T(M_FAILED));
-        if (s_go) lv_obj_remove_state(s_go, LV_STATE_DISABLED);
-        if (s_timer) { lv_timer_delete(s_timer); s_timer = NULL; }
-        if (s_running) { os_power_imu_release(); os_power_wake_unlock(); s_running = false; }
+         * holding it: one says keep moving, the other says move AWAY from
+         * something. Telling somebody beside a speaker to tumble harder is how
+         * a calibration screen gets waved at until it is given up on. */
+        const bool noisy = st.cal_why == MAGCAL_EVAL_FIT_ERROR ||
+                           st.cal_why == MAGCAL_EVAL_FIELD_RANGE ||
+                           st.cal_why == MAGCAL_EVAL_BAD_SHAPE;
+        to_retry(noisy ? T(M_NOISY) : T(M_FAILED));
+        return;
     }
+
+    move_ball(&st);
+    lv_bar_set_value(s_bar, st.cal_progress, LV_ANIM_ON);
+
+    bool ring_full = true;
+    for (int i = 0; i < SEGMENTS && ring_full; i++) ring_full = s_touched[i];
+    if (!st.attitude_valid)  show_state(T(M_WAIT), 0x8a949e);
+    else if (st.cal_checking) show_state(T(M_CHECKING), 0xe6edf3);
+    else if (ring_full)       show_state(T(M_TILT_MORE), 0xe6edf3);
+    else                      show_state(T(M_TILT), 0xe6edf3);
 }
 
 static void start_cb(lv_event_t *e)
 {
     (void)e;
-    /* THE MAGNETOMETER IS ASLEEP UNLESS SOMETHING ASKS FOR IT. With rotation
-     * locked nothing else reads it, and the driver leaves it asleep after init,
-     * so a calibration screen that just started sampling would read nothing and
-     * blame the user for not moving. The hold is the policy's own word for
-     * "I am reading this" -- see os_power.h. */
-    os_power_imu_hold();
-    os_power_wake_lock();          /* and the screen must not time out mid-run */
+    /* THE SENSOR IS ASLEEP UNLESS SOMETHING ASKS FOR IT. Acquiring the motion
+     * service holds it awake (os_power) and the screen must not time out
+     * mid-run either. */
+    svc_motion_acquire();
+    os_power_wake_lock();
+    svc_motion_cal_start();
     s_running = true;
-
-    magcal_begin(&s_run);
-    s_end_us = esp_timer_get_time() + (int64_t)RUN_MS * 1000;
-    lv_label_set_text(s_body, T(M_ROTATE));
-    if (s_go) lv_obj_add_state(s_go, LV_STATE_DISABLED);
-    if (!s_timer) s_timer = lv_timer_create(tick, SAMPLE_MS, NULL);
+    s_phase = PH_RUNNING;
+    s_seen_run = false;
+    s_ok = false;
+    s_done_us = 0;
+    s_started_us = esp_timer_get_time();
+    memset(s_touched, 0, sizeof s_touched);
+    lv_obj_invalidate(s_track);
+    lv_bar_set_value(s_bar, 0, LV_ANIM_OFF);
+    lv_obj_set_hidden(s_bar, false);
+    lv_obj_set_hidden(s_go, true);
+    lv_obj_set_hidden(s_body, true);
+    lv_obj_set_hidden(s_status, false);
+    lv_label_set_text(lv_obj_get_child(s_quit, 0), T(M_CANCEL));
+    show_state(T(M_WAIT), 0x8a949e);
+    if (!s_timer) s_timer = lv_timer_create(tick, TICK_MS, NULL);
 }
 
-static void cancel_cb(lv_event_t *e) { (void)e; finish(false); }
+static void quit_cb(lv_event_t *e) { (void)e; os_modal_close(); }
 
 static lv_obj_t *button(lv_obj_t *parent, const char *text, uint32_t bg,
                         lv_event_cb_t cb)
@@ -205,46 +276,66 @@ void os_magcal_open(void (*done)(bool ok), bool allow_skip)
 {
     if (os_modal_is_open()) return;
     s_done = done;
+    s_ok = false;
+    s_done_us = 0;
+    s_phase = PH_READY;
+    memset(s_touched, 0, sizeof s_touched);
 
-    lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
-    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(card, 24, LV_PART_MAIN);
+    s_card = os_modal_open(OS_MODAL_CENTRE);
+    lv_obj_set_flex_flow(s_card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(s_card, 24, LV_PART_MAIN);
+    lv_obj_add_event_cb(s_card, card_deleted, LV_EVENT_DELETE, NULL);
 
-    lv_obj_t *t = lv_label_create(card);
+    lv_obj_t *t = lv_label_create(s_card);
+    lv_obj_set_width(t, LV_PCT(100));
     lv_label_set_text(t, T(M_TITLE));
     lv_obj_set_style_text_font(t, &aether_font_32, LV_PART_MAIN);
     lv_obj_set_style_text_color(t, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
-    s_body = lv_label_create(card);
+    s_body = lv_label_create(s_card);
     lv_obj_set_width(s_body, LV_PCT(100));
     lv_label_set_long_mode(s_body, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_font(s_body, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_body, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_label_set_text(s_body, T(M_BODY));
 
-    /* Ask with the sensor awake, or the answer is always "no magnetometer":
-     * board_read_mag() fails while the IMU is asleep, which is its state
-     * whenever rotation is locked and nothing holds it. */
-    os_power_imu_hold();
-    float probe[3];
-    const bool have_mag = board_read_mag(&probe[0], &probe[1], &probe[2]);
-    os_power_imu_release();
+    /* The track: a grey circle, with the touched runs drawn over it in red,
+     * both by draw_ring(). */
+    s_track = lv_obj_create(s_card);
+    lv_obj_set_size(s_track, RING_PX, RING_PX);
+    lv_obj_set_style_radius(s_track, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_track, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_track, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_track, 0, LV_PART_MAIN);
+    lv_obj_set_scrollable(s_track, false);
+    lv_obj_set_clickable(s_track, false);
+    lv_obj_add_event_cb(s_track, draw_ring, LV_EVENT_DRAW_MAIN, NULL);
 
-    s_bar = lv_bar_create(card);
+    s_ball = lv_obj_create(s_track);
+    lv_obj_set_size(s_ball, BALL_PX, BALL_PX);
+    lv_obj_set_style_radius(s_ball, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_ball, 0, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_ball, lv_color_hex(0x30363d), LV_PART_MAIN);
+    lv_obj_set_scrollable(s_ball, false);
+    lv_obj_set_clickable(s_ball, false);
+    lv_obj_center(s_ball);
+
+    s_status = lv_label_create(s_card);
+    lv_obj_set_width(s_status, LV_PCT(100));
+    lv_label_set_long_mode(s_status, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_style_text_align(s_status, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_status, &aether_font_26, LV_PART_MAIN);
+    lv_obj_set_hidden(s_status, true);
+
+    s_bar = lv_bar_create(s_card);
     lv_obj_set_size(s_bar, LV_PCT(100), 12);
     lv_bar_set_range(s_bar, 0, 100);
     lv_bar_set_value(s_bar, 0, LV_ANIM_OFF);
+    lv_obj_set_hidden(s_bar, true);
 
-    if (!have_mag) {
-        /* Sampling is pointless, so the card says so and offers only a way
-         * out. board_read_mag also answers false while the IMU is asleep,
-         * which is why the probe happens here and not before the screen. */
-        lv_label_set_text(s_body, T(M_NOMAG));
-        lv_obj_set_hidden(s_bar, true);
-        button(card, T(M_CANCEL), 0x21262d, cancel_cb);
-        return;
-    }
-
-    lv_label_set_text(s_body, T(M_BODY));
-    s_go = button(card, T(M_START), 0x2f6feb, start_cb);
-    button(card, allow_skip ? T(M_SKIP) : T(M_CANCEL), 0x21262d, cancel_cb);
+    s_go = button(s_card, T(M_START), 0x2f6feb, start_cb);
+    s_go_label = lv_obj_get_child(s_go, 0);
+    s_quit = button(s_card, allow_skip ? T(M_SKIP) : T(M_CANCEL), 0x21262d, quit_cb);
 }

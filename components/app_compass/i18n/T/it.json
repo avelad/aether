@@ -1,5 +1,6 @@
 {
   "T_NAME": "Bussola",
   "T_NOCAL": "non calibrata",
-  "T_NOMAG": "nessun magnetometro"
+  "T_NOMAG": "nessun magnetometro",
+  "T_WHERE": "Calibrala in Impostazioni › Sensori"
 }

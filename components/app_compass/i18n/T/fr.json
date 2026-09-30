@@ -1,5 +1,6 @@
 {
   "T_NAME": "Boussole",
   "T_NOCAL": "non étalonnée",
-  "T_NOMAG": "pas de magnétomètre"
+  "T_NOMAG": "pas de magnétomètre",
+  "T_WHERE": "Calibrez-la dans Réglages › Capteurs"
 }

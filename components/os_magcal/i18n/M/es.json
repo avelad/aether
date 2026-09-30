@@ -1,12 +1,16 @@
 {
-  "M_BODY": "Aléjalo del metal y VOLTÉALO — gíralo también sobre sí mismo, no sólo en plano.",
+  "M_BODY": "Lejos de metales, gira el aparato y dale la vuelta en todas direcciones, despacio, como dibujando un ocho.",
   "M_CANCEL": "Cancelar",
+  "M_CHECKING": "Sigue girando · comprobando",
   "M_DONE": "Brújula calibrada",
   "M_FAILED": "Le falta voltearse — gíralo también sobre sí mismo",
   "M_NOISY": "Hay algo magnético cerca — apártate y prueba otra vez",
   "M_NOMAG": "Este dispositivo no tiene magnetómetro",
-  "M_ROTATE": "Sigue girando…",
+  "M_RETRY": "Reintentar",
   "M_SKIP": "Omitir",
   "M_START": "Empezar",
-  "M_TITLE": "Calibrar la brújula"
+  "M_TILT": "Inclínalo y gíralo despacio",
+  "M_TILT_MORE": "Ahora inclínalo hacia los otros lados",
+  "M_TITLE": "Calibrar la brújula",
+  "M_WAIT": "Esperando al sensor…"
 }

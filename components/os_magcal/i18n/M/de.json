@@ -1,12 +1,16 @@
 {
-  "M_BODY": "Von Metall fernhalten und das Gerät ÜBERSCHLAGEN — nicht nur flach drehen.",
+  "M_BODY": "Fern von Metall das Gerät langsam in alle Richtungen drehen und wenden, wie eine Acht.",
   "M_CANCEL": "Abbrechen",
+  "M_CHECKING": "Weiter drehen · wird geprüft",
   "M_DONE": "Kompass kalibriert",
   "M_FAILED": "Zu wenig gekippt — auch über die eigene Achse drehen",
   "M_NOISY": "Etwas Magnetisches ist in der Nähe — weiter weg und erneut versuchen",
   "M_NOMAG": "Kein Magnetometer in diesem Gerät",
-  "M_ROTATE": "Weiter drehen…",
+  "M_RETRY": "Erneut versuchen",
   "M_SKIP": "Überspringen",
   "M_START": "Starten",
-  "M_TITLE": "Kompass kalibrieren"
+  "M_TILT": "Langsam kippen und drehen",
+  "M_TILT_MORE": "Jetzt in die anderen Richtungen kippen",
+  "M_TITLE": "Kompass kalibrieren",
+  "M_WAIT": "Warte auf den Sensor…"
 }

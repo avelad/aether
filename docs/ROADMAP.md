@@ -66,7 +66,7 @@ Phase 7.
 | 6 · Meshtastic | 🟡 **M3 and M4 await field checks** | Colour emoji OS-wide; protocol stack, configuration, app and Maps layer built. **M2 verified against a T-Deck Plus**: channel traffic and PKC direct messages both ways. **LoRa runs on V1 (SX1262) only** — V2's LR2021 and the AIR's LR1121 have no driver backend. TX is always at the PA ceiling (22 dBm; the unapplied power slider was removed). The airtime budget is enforced and shown in Settings › Meshtastic › Radio, with channel use. Position broadcasting and bounded direct-message retries pass simulator tests; verify them against stock radio peers — [PHASE6-MESHTASTIC.md](PHASE6-MESHTASTIC.md) |
 | 6v2 · Meshtastic v2 | 🟠 **PKC, sparse channels, device metrics, QR frequencies, traceroute and waypoints built** | PKC direct messages work. Sparse channel slots retain their on-air identities. Device metrics include battery, voltage, Channel Util and Air Util TX; our measured values broadcast every 30 minutes. Full QR links preserve explicit frequency. Favourites, traceroute, quoted replies and reactions are built. Waypoints (shared map pins: Maps layer, long-press to set one, Pins tab, editor, notifications, and sending one sealed to a direct chat) and distance/bearing to nodes are built and pass the simulator suite, but have never been on the air. Position broadcast, telemetry, replies/reactions, waypoints and direct-message retries await field checks. |
 | 7 · Hardware integration | ⛔ cannot start | The board |
-| 8 · AIR target | 🟠 **it compiles again, and that is all it is** | `board.cpp` had drifted: it was calling the base board's parts on a board that has none of them — an ES8311 where there is an ES8389, a PT4103 backlight where there is an SY7200A, an ICM-20948 where there is a BHI260AP and a QMC6310N. Fixed, plus a real bug the break was hiding: the AIR was declared an AMOLED when its HI8561 is a TFT with a backlight, which would have sent every brightness change down the DCS path. **The C5 co-processor image builds** — same tree, `esp32c5` as the target, 5 GHz in the channel sweep and the band reported rather than assumed. **None of it is verified: there is no AIR board here** |
+| 8 · AIR target | 🟠 **it compiles again, and that is all it is** | `board.cpp` had drifted: it was calling the base board's parts on a board that has none of them — an ES8311 where there is an ES8389, a PT4103 backlight where there is an SY7200A, an ICM-20948 where there is a BHI260AP and a QMC6310N. Fixed, plus a real bug the break was hiding: the AIR was declared an AMOLED when its HI8561 is a TFT with a backlight, which would have sent every brightness change down the DCS path. **The C5 co-processor image builds** — same tree, `esp32c5` as the target, 5 GHz in the channel sweep and the band reported rather than assumed. Since 2026-09-30 the BHI260AP (accelerometer + gyroscope) and the QMC6310N are wired too, on LILYGO's axis table. **None of it is verified: there is no AIR board here** |
 | 9 · V2 target | 🟠 **it builds, and it now carries what V2 actually has** | New, 2026-09-14. `lilygo_device_driver` 2.3.0 added a second revision of the base board under the same device choice. **2026-09-23: V2 has more than 2.3.0 let on** — the keyboard accessory (so NFC, Sub-GHz and the 2.4 GHz scan), both panels, a BHI260AP + QMC6309 and a power key on GPIO 11. All of it is wired now. `build_t_display_p4_v2/aether.bin`, 4.73 MB, 21 % of the 6 MB app partition free (the NFC and sub-GHz stacks came with the accessory). **No V2 board exists here and nothing is verified.** See Phase 9 below |
 | C1 · Generate QR | ✅ done | — |
 | C2 · Read QR | ✅ **done** | 164 of 165 corpus images through the RGB565 path. Gallery and camera preview both read |
@@ -165,8 +165,8 @@ Stand up the project on the base T-Display-P4 and prove the two-target build wor
   I2C bus scan.
 - Multi-target selection wired to the driver's Kconfig choice. **Base target builds**; the **AIR
   target **now builds** (`build_t_display_p4_air/aether.bin`, 2.7 MB) — the driver deps it needed are
-  vendored as submodules under `libraries/`. It has never run on hardware, and `board/` still returns
-  nothing for the AIR magnetometer, IMU and audio codec (`TODO(phase8)` at board.cpp:308, :328, :338).
+  vendored as submodules under `libraries/`. It has never run on hardware; the AIR IMU and
+  magnetometer are wired since 2026-09-30 (`board_read_motion`), the audio codec still is not.
 
 > ### The driver: pinned to a `main` commit, vendored as submodules
 >
@@ -505,6 +505,37 @@ optional buzz; settings persist across reboot.
 > **hardware JPEG encoder**.
 >
 > **Phase 2 is feature-complete on paper — none of it has run on hardware.**
+>
+> **Compass and Level rebuilt on LILYGO's official method (2026-09-30)**, from
+> `lilygobox-espidf` 5db8622 (their compass app with calibration). What changed, and
+> what is and is not verified:
+>
+> - **One motion frame per board, in `board.cpp`.** `board_read_motion()` replaces
+>   `board_read_mag`/`board_read_accel`: accelerometer, gyroscope and magnetometer in
+>   the accelerometer's own right-handed frame, with LILYGO's magnetometer alignment —
+>   V1 ICM-20948 `(x,−y,−z)`, V1 QMI8658+QMC6309 as-is, V2 BHI260AP+QMC6309 `(−y,−x,z)`,
+>   AIR BHI260AP+QMC6310N `(x,y,−z)` (the BHI rows carried back from LILYGO's mirrored
+>   frame). **The old V1 mapping `(y,x,−z)` was the MPU-9250's**; a 90° "case offset"
+>   hid it while the device lay flat, and it cost up to 21° at a 10° tilt. Flat, the
+>   new V1 row reproduces exactly the bearings measured against a phone, so the offset
+>   is gone. **The gyroscope is read on all four IMU variants now, and the AIR's IMU and
+>   magnetometer are wired for the first time.** V2/AIR rows are LILYGO's, unmeasured here.
+> - **`svc_motion`**: a 50 Hz task (off the LVGL task) running LILYGO's quaternion
+>   fusion (`mag_fusion.c`: gyro-integrated, gravity at 2.5 rad/s gated to ±0.2 g,
+>   field correcting yaw only with a 0.6 s time constant) and their calibration
+>   (`magcal.c`: axis-aligned ellipsoid, offset + per-axis gain, RMS ≤ 3 %, 3-D
+>   coverage, four stable checks, 60 s timeout). Stored as frame 4 in NVS
+>   `compass/cal`, so every older calibration is discarded and must be redone.
+> - **The calibration card** (still opened from first-run setup and Settings ›
+>   Sensors) teaches the tumble with LILYGO's tilt ring; turning flat on the table is
+>   now refused, since it cannot pin the vertical offset. The Compass corrects for
+>   the display rotation; the Level reads the fused gravity instead of raw samples.
+> - **Verified:** host tests (`test_mag_fusion.c`: handedness, tilt to 60°, face down,
+>   gyro sign, jolts; `test_magcal.c`: recovery within 3°, flat turn, still device,
+>   the desk sweep and a passing magnet refused), all three P4 builds, and the
+>   simulator (a tilted device keeps its bearing). **Not verified on hardware:** the
+>   V2/AIR axes, the gyro signs on each part, the rotation correction's sign, and the
+>   Level's two `SIGN CHECK` sites (unchanged: its frame is still the accelerometer's).
 
 Validate the framework with self-contained apps.
 
@@ -954,7 +985,7 @@ and are `static_assert`ed against the driver's.
 |---|---|
 | Screen, touch, backlight, camera, SD, haptics | shared code; the AMOLED/TFT choice now follows the driver's detection as on V1 — believed right, unproven |
 | Keyboard accessory — keyboard, backlight, LEDs, NFC, Sub-GHz, nRF24 scan | **the V1 code**, on V2's pins through the driver. Unproven |
-| IMU (BHI260AP) / compass (QMC6309) | **wired**: accelerometer through the BHI260AP's FIFO (LILYGO's scale, 4096 LSB/g), compass through SensorLib, in g and µT like V1. **Axes unmeasured** — auto-rotate and the compass may need a frame correction |
+| IMU (BHI260AP) / compass (QMC6309) | **wired**: accelerometer and gyroscope through the BHI260AP's FIFO (LILYGO's scales, 4096 LSB/g and ±2000 dps), compass through SensorLib, aligned to the accelerometer with LILYGO's table (`board_read_motion`). **Axes are LILYGO's, unmeasured here** |
 | Power key (GPIO 11) | **wired** into `os_power`'s existing long-press state machine |
 | GNSS (L76K) | **the V1 code, verbatim.** V2 moves the module's pins and adds a PPS line, so its constellation strap is unknown |
 | Radio (LR2021) | sleep/standby only. V2's driver drops `RadioOperatingMode` — one part, soldered — so the call names the chip |

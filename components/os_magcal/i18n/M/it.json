@@ -1,12 +1,16 @@
 {
-  "M_BODY": "Tienila lontana dal metallo e CAPOVOLGILA — falla ruotare su sé stessa, non solo in piano.",
+  "M_BODY": "Lontano dal metallo, gira e capovolgi il dispositivo in tutte le direzioni, lentamente, come per disegnare un otto.",
   "M_CANCEL": "Annulla",
+  "M_CHECKING": "Continua a girare · verifica",
   "M_DONE": "Bussola calibrata",
   "M_FAILED": "Manca il capovolgimento — ruotala anche su sé stessa",
   "M_NOISY": "C'è qualcosa di magnetico vicino — allontanati e riprova",
   "M_NOMAG": "Nessun magnetometro su questo dispositivo",
-  "M_ROTATE": "Continua a ruotare…",
+  "M_RETRY": "Riprova",
   "M_SKIP": "Salta",
   "M_START": "Inizia",
-  "M_TITLE": "Calibrare la bussola"
+  "M_TILT": "Inclinalo e giralo lentamente",
+  "M_TILT_MORE": "Ora inclinalo negli altri versi",
+  "M_TITLE": "Calibrare la bussola",
+  "M_WAIT": "In attesa del sensore…"
 }

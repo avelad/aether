@@ -1,5 +1,6 @@
 {
   "T_NAME": "Compass",
   "T_NOCAL": "not calibrated",
-  "T_NOMAG": "no magnetometer"
+  "T_NOMAG": "no magnetometer",
+  "T_WHERE": "Calibrate it in Settings › Sensors"
 }

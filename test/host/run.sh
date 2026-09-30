@@ -130,22 +130,23 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -DESP_PLATFORM \
    -o /tmp/aether_gatt_link_test -lm
 /tmp/aether_gatt_link_test
 
-# The compass geometry: handedness, tilt and the wrap at north, decided against
-# synthetic orientations whose answer is known. Three wrong compasses in a row
-# were all sign and axis mistakes that no single reading off a phone could tell
-# apart.
+# The attitude filter behind the Compass and the Level: handedness, tilt, the
+# wrap at north and the gyro's sign, decided against synthetic orientations
+# whose answer is known. Three wrong compasses in a row were all sign and axis
+# mistakes that no single reading off a phone could tell apart.
 cc -std=c11 -Wall -Wextra -O1 \
-   -I components/os_magcal/include \
-   test/host/test_mag_heading.c components/os_magcal/mag_heading.c \
-   -o /tmp/aether_magheading_test -lm
-/tmp/aether_magheading_test
+   -I components/svc_motion/include \
+   test/host/test_mag_fusion.c components/svc_motion/mag_fusion.c \
+   -o /tmp/aether_magfusion_test -lm
+/tmp/aether_magfusion_test
 
-# Where north is. The fixtures include samples logged off the board: the sweep
-# whose stored calibration sent the needle to the wrong wall, and the same
-# device lying still. Both must be refused, each for its own reason.
+# Where north is: the ellipsoid calibration. The fixtures include samples logged
+# off the board -- the sweep whose stored calibration sent the needle to the
+# wrong wall, and the same device lying still -- and both must be refused; so
+# must a turn made flat on the table, which cannot pin the vertical offset.
 cc -std=c11 -Wall -Wextra -O1 \
-   -I components/os_magcal/include \
-   test/host/test_magcal.c components/os_magcal/magcal.c \
+   -I components/svc_motion/include \
+   test/host/test_magcal.c components/svc_motion/magcal.c \
    -o /tmp/aether_magcal_test -lm
 /tmp/aether_magcal_test
 

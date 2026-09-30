@@ -1,12 +1,16 @@
 {
-  "M_BODY": "Afaste-a do metal e VIRE-A — rode-a também sobre si mesma, não só na horizontal.",
+  "M_BODY": "Longe de metais, rode e vire o aparelho em todas as direções, devagar, como a desenhar um oito.",
   "M_CANCEL": "Cancelar",
+  "M_CHECKING": "Continue a rodar · a verificar",
   "M_DONE": "Bússola calibrada",
   "M_FAILED": "Falta virá-la — rode-a também sobre si mesma",
   "M_NOISY": "Há algo magnético por perto — afaste-se e tente outra vez",
   "M_NOMAG": "Este dispositivo não tem magnetómetro",
-  "M_ROTATE": "Continua a rodar…",
+  "M_RETRY": "Tentar de novo",
   "M_SKIP": "Ignorar",
   "M_START": "Começar",
-  "M_TITLE": "Calibrar a bússola"
+  "M_TILT": "Incline-o e rode-o devagar",
+  "M_TILT_MORE": "Agora incline-o para os outros lados",
+  "M_TITLE": "Calibrar a bússola",
+  "M_WAIT": "À espera do sensor…"
 }

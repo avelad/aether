@@ -1,12 +1,16 @@
 {
-  "M_BODY": "Éloignez-la du métal et RETOURNEZ-LA — faites-la basculer, pas seulement pivoter à plat.",
+  "M_BODY": "Loin du métal, tournez et retournez l'appareil dans tous les sens, lentement, comme pour dessiner un huit.",
   "M_CANCEL": "Annuler",
+  "M_CHECKING": "Continuez à tourner · vérification",
   "M_DONE": "Boussole calibrée",
   "M_FAILED": "Pas assez de basculement — retournez-la aussi",
   "M_NOISY": "Quelque chose de magnétique est tout près — éloignez-vous et réessayez",
   "M_NOMAG": "Pas de magnétomètre sur cet appareil",
-  "M_ROTATE": "Continuez à tourner…",
+  "M_RETRY": "Réessayer",
   "M_SKIP": "Ignorer",
   "M_START": "Démarrer",
-  "M_TITLE": "Calibrer la boussole"
+  "M_TILT": "Inclinez-le et tournez-le lentement",
+  "M_TILT_MORE": "Inclinez-le maintenant dans les autres sens",
+  "M_TITLE": "Calibrer la boussole",
+  "M_WAIT": "En attente du capteur…"
 }

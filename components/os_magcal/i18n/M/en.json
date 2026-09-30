@@ -1,12 +1,16 @@
 {
-  "M_BODY": "Keep away from metal and TUMBLE the device — turn it over as well as round, not flat on the spot.",
+  "M_BODY": "Away from metal, turn the device over and round in every direction, slowly, like drawing a figure of eight.",
   "M_CANCEL": "Cancel",
+  "M_CHECKING": "Keep turning · checking",
   "M_DONE": "Compass calibrated",
   "M_FAILED": "Not enough of a tumble — turn it over as well as round",
   "M_NOISY": "Something magnetic is nearby — move away from it and try again",
   "M_NOMAG": "No magnetometer on this device",
-  "M_ROTATE": "Keep turning…",
+  "M_RETRY": "Try again",
   "M_SKIP": "Skip",
   "M_START": "Start",
-  "M_TITLE": "Calibrate the compass"
+  "M_TILT": "Tilt it and turn it slowly",
+  "M_TILT_MORE": "Now tilt it the other ways",
+  "M_TITLE": "Calibrate the compass",
+  "M_WAIT": "Waiting for the sensor…"
 }

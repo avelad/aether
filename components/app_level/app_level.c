@@ -1,5 +1,12 @@
 /*
- * Level app: a spirit level on the ICM-20948 accelerometer.
+ * Level app: a spirit level on the IMU's gravity.
+ *
+ * GRAVITY COMES FROM svc_motion, not from the accelerometer directly: the
+ * filtered "up" of the same fusion the Compass reads, in the same frame
+ * board_read_motion() reports (the accelerometer's own, so every sign below is
+ * what it was). The gyro carries the attitude through a jolt and gravity pulls
+ * it back, which is steadier than the low-pass this app used to run on raw
+ * samples -- that one had to choose between shivering and lagging.
  *
  * Two views, picked by which way the case is facing, the way iOS does it:
  *
@@ -28,13 +35,13 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
-#include "board.h"
 #include "esp_timer.h"
 #include "nvs.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_power.h"
+#include "svc_motion.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -85,10 +92,8 @@ static lv_obj_t   *s_deg;        /* the number, always dead centre            */
 static lv_obj_t   *s_hint;
 static lv_timer_t *s_timer;
 
-/* Gravity, smoothed. Raw samples jitter by a few hundredths of a g; unfiltered,
- * the number flickers between -1 and 1 and the line shivers even on a table. */
+/* Gravity, as svc_motion last reported it: a unit vector, already filtered. */
 static float s_ax, s_ay, s_az;
-static bool  s_primed;
 static bool  s_flat = true;
 static bool  s_green;
 static int64_t s_zero_since_us;
@@ -133,16 +138,12 @@ static void zero_save(void)
 static bool read_angles(float *out_flat_tilt, float *out_dx, float *out_dy,
                         float *out_roll, float *out_pitch)
 {
-    float x, y, z;
-    if (!board_read_accel(&x, &y, &z)) return false;
-
-    if (!s_primed) { s_ax = x; s_ay = y; s_az = z; s_primed = true; }
-    else {
-        const float a = 0.2f;   /* ~5 samples to settle at 20 Hz: quick but calm */
-        s_ax += a * (x - s_ax);
-        s_ay += a * (y - s_ay);
-        s_az += a * (z - s_az);
-    }
+    motion_state_t st;
+    svc_motion_get(&st);
+    if (!st.imu || !st.attitude_valid) return false;
+    s_ax = st.up[0];
+    s_ay = st.up[1];
+    s_az = st.up[2];
 
     float n = sqrtf(s_ax * s_ax + s_ay * s_ay + s_az * s_az);
     if (n < 0.1f) return false;         /* free fall, or a sensor that gave up */
@@ -400,13 +401,11 @@ static void on_create(lv_obj_t *root)
      * Released on the way out, which restarts the user's own timeout from that
      * moment. */
     os_power_wake_lock();
-    /* This app reads the IMU, so it says so: with rotation locked the sensor
-     * is otherwise asleep. See os_power.h. */
-    os_power_imu_hold();
+    /* The motion service holds the IMU awake while anyone acquires it. */
+    svc_motion_acquire();
     s_root = root;
     s_was_wide = lv_display_get_horizontal_resolution(NULL) >
                  lv_display_get_vertical_resolution(NULL);
-    s_primed = false;
     s_flat = true;
     s_zero_since_us = 0;
     zero_load();
@@ -417,11 +416,10 @@ static void on_create(lv_obj_t *root)
 static void on_destroy(void)
 {
     os_power_wake_unlock();
-    os_power_imu_release();
+    svc_motion_release();
     if (s_timer) { lv_timer_delete(s_timer); s_timer = NULL; }
     s_root = s_plane = s_edge = s_ref_l = s_ref_r = NULL;
     s_ring = s_bubble = s_deg = s_hint = NULL;
-    s_primed = false;
     s_green = false;
 }
 

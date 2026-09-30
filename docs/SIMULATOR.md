@@ -206,7 +206,10 @@ window, which never exits on its own — so a script must always pass a mode.
 | `--audit-fonts` | Opens every app in all six languages and checks every label resolves every glyph, including the shade and control centre, which only exist while open. | 1 if any label would draw a box |
 | `--shot <app-id> <out.bmp>` | Opens one app, runs it for ~700 frames so its timers have fired, writes the frame as a BMP, and prints the deepest scroll offset, the aircraft count, the view depth and which app is actually in front. | 1 if the shell never started |
 | `--shot banner <out.bmp>` | Shows a Meshtastic message banner over Home for visual review. | 1 if the shell never started |
+| `--shot magcal <out.bmp>` | Opens the compass calibration card over Home, as first-run setup does; `--tap 284,776` then presses Start. | 1 if the shell never started |
 | `--landscape` | With `--shot`, rotates before capturing. | — |
+| `--magcal on\|off` | Runs with the compass calibrated (identity — the simulated field has no hard iron) or not, for this process only: the stored calibration is swapped in for the load and put back. | — |
+| `--tilt pitch[,roll]` | Starts with the imaginary device tipped, as the arrow keys would leave it (see sim/README.md). The simulated field turns with it, so a tilted compass must still read 40°. | — |
 | `--panel amoled\|tft` | Which of the two shipping screens this run is. Default **amoled** (568×1232); `tft` is 540×1168. Same as `AETHER_PANEL`. | — |
 | `--tap x,y[,waitframes]` | With `--shot`: press and release at a point before capturing. Repeatable. | — |
 | `--drag x1,y1,x2,y2[,waitframes]` | With `--shot`: a real finger — press, move in steps, release. A scroll cannot be tested with a tap. | — |

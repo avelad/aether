@@ -794,13 +794,26 @@ void board_backlight_on(void);
 /* Read one touch point. Returns true and sets *x,*y when a finger is down. */
 bool board_touch_read(int *x, int *y);
 
-/* Read the magnetometer (micro-tesla-ish raw floats). Returns false if no IMU.
- * Heading/calibration/tilt handling is the caller's job (compass app). */
-bool board_read_mag(float *x, float *y, float *z);
+/* One motion sample: accelerometer, gyroscope and magnetometer in ONE
+ * right-handed frame -- the accelerometer's own -- on every board. What lines
+ * the three parts up is board.cpp's business and nobody else's; svc_motion
+ * fuses them without knowing which board it is on.
+ *
+ * Returns false when there is no IMU, it is asleep (see board_imu_sleep), or
+ * this call produced no new accelerometer sample. The magnetometer runs slower
+ * than anyone polls, so between its samples the last one is repeated with
+ * `mag_fresh` false. */
+typedef struct {
+    int64_t t_us;          /* esp_timer time of the read */
+    float   accel_g[3];    /* specific force: +1 g along "up" when still */
+    float   gyro_dps[3];   /* right-handed, deg/s */
+    float   mag_ut[3];     /* RAW (uncalibrated) field, uT */
+    bool    gyro_valid;
+    bool    mag_valid;     /* mag_ut holds a reading */
+    bool    mag_fresh;     /* ...taken since the previous call */
+} board_motion_t;
 
-/* Read the accelerometer (units of g). Returns false if no IMU. Used for
- * auto-rotation and (later) tilt compensation. */
-bool board_read_accel(float *x, float *y, float *z);
+bool board_read_motion(board_motion_t *out);
 
 /* Audio output volume 0..100, mapped to the ES8311 DAC gain (base board).
  * Persists nothing itself — os_audio owns the value. */

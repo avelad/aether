@@ -117,8 +117,11 @@ correct-looking, and proof of nothing.
 
 Stand it upright to reach the Level's surface view; roll one step off zero to
 watch the green drop out. The angles become a gravity vector in `board_sim.c`,
-so the app under test sees only `board_read_accel()` — the call it makes on the
-device.
+and the earth's field (Madrid, the device's +X at 40° magnetic) is turned by the
+same attitude, so both reach the apps through `board_read_motion()` and
+`svc_motion` — the path they take on the device. There is no simulated gyro:
+the fusion runs on gravity alone, which is a mode it supports anyway. A tilted
+compass still reading 40° is tilt compensation checked on the host.
 
 ---
 

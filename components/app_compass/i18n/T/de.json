@@ -1,5 +1,6 @@
 {
   "T_NAME": "Kompass",
   "T_NOCAL": "nicht kalibriert",
-  "T_NOMAG": "kein Magnetometer"
+  "T_NOMAG": "kein Magnetometer",
+  "T_WHERE": "Kalibrieren unter Einstellungen › Sensoren"
 }

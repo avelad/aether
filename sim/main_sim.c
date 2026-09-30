@@ -65,6 +65,7 @@
 #include "os_powermenu.h"
 #include "os_store.h"
 #include "os_setup.h"
+#include "os_magcal.h"
 #include "os_time.h"
 #include "os_ui.h"
 #include "svc_scan.h"
@@ -1582,6 +1583,31 @@ static void type_keys(const char *keys)
 #include "launcher_tests.inc"
 
 
+/* Swap a calibration into NVS just long enough for os_magcal_init() to load
+ * it, then restore whatever was there. Frame 4, identity: the simulated field
+ * has no hard iron, so identity IS its calibration. */
+static void sim_magcal_seed(bool on)
+{
+    float was[7];
+    size_t was_len = sizeof was;
+    bool had = false;
+    nvs_handle_t h;
+    if (nvs_open("compass", NVS_READWRITE, &h) != ESP_OK) { os_magcal_init(); return; }
+    had = nvs_get_blob(h, "cal", was, &was_len) == ESP_OK;
+    if (on) {
+        const float blob[7] = {4, 0, 0, 0, 1, 1, 1};
+        nvs_set_blob(h, "cal", blob, sizeof blob);
+    } else {
+        nvs_erase_key(h, "cal");
+    }
+    nvs_commit(h);
+    os_magcal_init();
+    if (had) nvs_set_blob(h, "cal", was, was_len);
+    else nvs_erase_key(h, "cal");
+    nvs_commit(h);
+    nvs_close(h);
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -1602,6 +1628,7 @@ int main(int argc, char **argv)
     bool launcher_test = false;
     bool os_list_test = false;
     const char *shot_app = NULL, *shot_out = NULL, *cmp_ref = NULL;
+    const char *magcal_seed = NULL, *tilt_arg = NULL;
     const char *wifi_join_ssid = NULL;
     int wifi_join_cred = 1;
     const char *code_payload = NULL;
@@ -1680,6 +1707,8 @@ int main(int argc, char **argv)
          * the soft-permission chip or its sheet. This is the only way to reach
          * the other half of Maps from a screenshot. */
         if (!strcmp(argv[i], "--gps-off")) gps_off = true;
+        if (!strcmp(argv[i], "--magcal") && i + 1 < argc) magcal_seed = argv[i + 1];
+        if (!strcmp(argv[i], "--tilt") && i + 1 < argc) tilt_arg = argv[i + 1];
         /* Type on the physical keyboard. \t is Tab, \b Backspace, \n Enter,
          * and \< \> the left and right arrows. */
         if (!strcmp(argv[i], "--keys") && i + 1 < argc) keys = argv[i + 1];
@@ -1741,9 +1770,18 @@ int main(int argc, char **argv)
     vendor_db_init();
     os_i18n_init();
     os_time_init();
+    /* --magcal on|off: photograph the compass calibrated or not WITHOUT
+     * changing what is stored -- the blob is swapped in for the load and put
+     * back straight after, the same rule the rotation follows for --shot. */
+    if (magcal_seed) sim_magcal_seed(!strcmp(magcal_seed, "on"));
+    else os_magcal_init();
     os_haptic_init();
 
     if (board_init() != ESP_OK) return 1;
+    if (tilt_arg) {
+        float tp = 0, tr = 0;
+        if (sscanf(tilt_arg, "%f,%f", &tp, &tr) >= 1) board_sim_tilt_nudge(tp, tr);
+    }
     if (os_ui_init() != ESP_OK) return 1;
 
     os_power_init();
@@ -1852,8 +1890,21 @@ int main(int argc, char **argv)
         }
         harness_unlock();
         if (gps_off) svc_gnss_set_enabled(false);
+        /* `--shot magcal` opens the calibration card over Home, the way first-
+         * run setup does; `--tap` then presses Start. */
+        if (!strcmp(shot_app, "magcal")) {
+            for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
+            os_magcal_open(NULL, true);
+            for (int f = 0; f < 60; f++) { sim_tick(); usleep(2000); }
+            for (int t = 0; t < act_n; t++) {
+                os_ui_sim_touch(act[t].x1, act[t].y1, true);
+                for (int f = 0; f < 12; f++) { sim_tick(); usleep(2000); }
+                os_ui_sim_touch(act[t].x1, act[t].y1, false);
+                for (int f = 0; f < act[t].wait / 2; f++) { sim_tick(); usleep(2000); }
+            }
+        }
         if (joined) { void sim_wifi_join_now(const char *); sim_wifi_join_now(joined); }
-        if (strcmp(shot_app, "banner") != 0)
+        if (strcmp(shot_app, "banner") != 0 && strcmp(shot_app, "magcal") != 0)
             os_app_open(shot_app);   /* returns void; a bad id simply does nothing */
         /* Enough frames for the app's own timers to have run at least once —
          * a scanner that fills its list on a 1 s tick is blank before that. */

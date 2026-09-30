@@ -7,6 +7,7 @@
 #include "board.h"
 
 #include <fcntl.h>
+#include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -34,9 +35,11 @@ extern "C" {
 #include "linux/videodev2.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "lilygo_device_driver.h"
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
-#include "bhy2_parse.h"   /* the BHI260AP's FIFO parsers, for board_read_accel */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2) || \
+    defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
+#include "bhy2_parse.h"   /* the BHI260AP's FIFO parsers, for board_read_motion */
 #endif
 
 static const char *TAG = "board";
@@ -138,8 +141,11 @@ static int s_kbd_backlight = -1;
 static uint8_t s_volume_reg = 191;   /* 0 dB until somebody sets a preference */
 #endif
 
+static SemaphoreHandle_t s_imu_lock;   /* see board_read_motion */
+
 extern "C" esp_err_t board_init(void)
 {
+    s_imu_lock = xSemaphoreCreateMutex();
     auto &d = Driver::GetInstance();
     const bool full = d.Init(Driver::InitMode::kSync);
 
@@ -1172,43 +1178,76 @@ extern "C" void board_screen_off(bool off)
     Driver::GetInstance().SetScreenSleep(off);
 }
 
-/* ---- motion: which IMU is fitted ------------------------------------------
+/* ---- motion: one frame for three sensors ----------------------------------
  *
- * THREE ANSWERS NOW, and the driver knows which. V1 carries either an
- * ICM-20948 or -- on later builds -- a QMI8658 accelerometer beside a QMC6309
- * magnetometer; driver 96bf067 probes for both and says which it found in
- * imu_type(). V2 carries the AIR's BHI260AP with the same QMC6309 beside it.
+ * THE CONTRACT (board.h): accelerometer, gyroscope and magnetometer in ONE
+ * right-handed frame, which is the accelerometer's own. The fusion in
+ * svc_motion knows nothing about boards; everything it needs to be right is
+ * decided here, one line per part.
  *
- * The contract every caller relies on is unchanged: acceleration in g,
- * magnetic field in uT, the sensor's own axes. WHICH axes those are is a
- * property of the part and of how it sits on the board, and the only frame
- * ever measured is the ICM-20948's on V1 (see board_read_mag). The other two
- * are passed through untouched and are NOT verified: a heading on them may be
- * mirrored until somebody holds one beside a phone. */
+ * THE TABLE IS LILYGO'S, from their official firmware (lilygobox-espidf
+ * 5db8622, hal/device/.../imu.cpp), which aligns the magnetometer to the
+ * accelerometer on every board:
+ *
+ *   V1  ICM-20948 (its AK09916)   mag ( x, -y, -z)
+ *   V1  QMI8658 + QMC6309         mag ( x,  y,  z)
+ *   V2  BHI260AP + QMC6309        mag (-y, -x,  z)   see below
+ *   AIR BHI260AP + QMC6310N       mag ( x,  y, -z)   see below
+ *
+ * On the two BHI260AP boards LILYGO also mirror the accelerometer's Z and
+ * compensate with the gyro's sign and the yaw's. A mirrored frame is
+ * left-handed, and our fusion takes its handedness from a cross product, so
+ * the rows above are THEIR table carried back into the part's own
+ * (right-handed) frame: the same physics, with the accelerometer and gyroscope
+ * left exactly as the part reports them.
+ *
+ * WHAT CORROBORATES IT. The V1 row is the ICM-20948 datasheet's own statement
+ * (the AK09916's Y and Z are inverted against the gyro's), and, flat, it gives
+ * exactly the bearings measured against a phone on 2026-09 with the old
+ * compass -- whose own axis swap, (y, x, -z), was the MPU-9250's and was
+ * hidden behind a 90 degree "case offset" that only held while the device lay
+ * flat. The other three rows are LILYGO's and not yet measured here.
+ *
+ * ONE LOCK. The reader is svc_motion's task; board_imu_sleep() comes from the
+ * UI task when the screen goes off. The BHI260AP's FIFO in particular cannot
+ * be drained while it is being unsubscribed. */
 
-#if BOARD_HAS_KBD_EXPANSION   /* i.e. a T-Display-P4, V1 or V2: both have one */
-/* The QMC6309's last good sample. It samples slower than we poll and answers
- * "not ready" in between; repeating the last sample is what the ICM path does
- * too (see below), and blinking the compass off between samples is worse. */
-static float s_qmc_last[3];
-static bool s_qmc_have;
+static bool imu_lock(void)
+{
+    return s_imu_lock != nullptr && xSemaphoreTake(s_imu_lock, pdMS_TO_TICKS(50)) == pdTRUE;
+}
+static void imu_unlock(void) { xSemaphoreGive(s_imu_lock); }
 
-static bool qmc6309_read(SensorQMC6309 *qmc, float *x, float *y, float *z)
+/* The magnetometer samples slower than svc_motion polls (20 Hz against 50),
+ * so between samples the last one is repeated and flagged as not fresh: the
+ * fusion corrects yaw only on fresh ones and the calibration keeps only those. */
+static float s_mag_last[3];
+static bool  s_mag_have;
+
+static void mag_store(board_motion_t *m, bool fresh, float x, float y, float z)
+{
+    if (fresh) {
+        s_mag_last[0] = x; s_mag_last[1] = y; s_mag_last[2] = z;
+        s_mag_have = true;
+    }
+    m->mag_fresh = fresh;
+    m->mag_valid = s_mag_have;
+    memcpy(m->mag_ut, s_mag_last, sizeof m->mag_ut);
+}
+
+#if BOARD_HAS_KBD_EXPANSION || BOARD_IS_AIR
+/* SensorLib's QMC63xx answer "not ready" between samples; `overflow` means the
+ * field saturated -- near a speaker magnet -- and the datasheet calls that
+ * sample invalid. SensorLib speaks Gauss; the board API speaks uT. */
+template <typename Qmc>
+static bool qmc_read(Qmc *qmc, float out[3])
 {
     if (qmc == nullptr) return false;
-    MagnetometerData m;
-    if (qmc->readData(m)) {
-        if (m.overflow) return false;       /* saturated: the sample is invalid */
-        /* SensorLib speaks Gauss; the board API speaks uT. 1 G = 100 uT. */
-        s_qmc_last[0] = m.magnetic_field.x * 100.0f;
-        s_qmc_last[1] = m.magnetic_field.y * 100.0f;
-        s_qmc_last[2] = m.magnetic_field.z * 100.0f;
-        s_qmc_have = true;
-    }
-    if (!s_qmc_have) return false;
-    *x = s_qmc_last[0];
-    *y = s_qmc_last[1];
-    *z = s_qmc_last[2];
+    MagnetometerData d;
+    if (!qmc->readData(d) || d.overflow) return false;
+    out[0] = d.magnetic_field.x * 100.0f;
+    out[1] = d.magnetic_field.y * 100.0f;
+    out[2] = d.magnetic_field.z * 100.0f;
     return true;
 }
 #endif
@@ -1217,17 +1256,17 @@ static bool qmc6309_read(SensorQMC6309 *qmc, float *x, float *y, float *z)
 using ImuType = lilygo_device_driver::t_display_p4::device::ImuType;
 #endif
 
-#if BOARD_IS_V2
+#if BOARD_IS_V2 || BOARD_IS_AIR
 /* THE BHI260AP IS NOT A REGISTER READ. It runs its own firmware (the driver
- * uploads it at init) and reports through a FIFO of virtual sensors, so an
- * accelerometer reading is: subscribe once, then drain the FIFO and keep the
- * newest sample the callback saw. The same shape as LILYGO's own V2 HAL
- * (lilygobox-espidf 4c28db0, v2/imu.cpp), whose scale this uses: the
- * passthrough accelerometer reports at +-8 g, 4096 LSB/g. */
+ * uploads it at init) and reports through a FIFO of virtual sensors, so a
+ * reading is: subscribe once, then drain the FIFO and keep the newest sample
+ * each callback saw. LILYGO's scales: the passthrough accelerometer at +-8 g,
+ * 4096 LSB/g, and the gyroscope at +-2000 dps. */
 static constexpr float kBhiAccelScale = 1.0f / 4096.0f;
-static float s_bhi_acc[3];
-static bool s_bhi_have;
-static bool s_bhi_configured;
+static constexpr float kBhiGyroScale  = 2000.0f / 32768.0f;
+static float s_bhi_acc[3], s_bhi_gyr[3];
+static bool  s_bhi_acc_new, s_bhi_gyr_new;
+static bool  s_bhi_configured;
 
 static void bhi_parse_acc(const struct bhy2_fifo_parse_data_info *info, void *)
 {
@@ -1237,7 +1276,18 @@ static void bhi_parse_acc(const struct bhy2_fifo_parse_data_info *info, void *)
     s_bhi_acc[0] = v.x * kBhiAccelScale;
     s_bhi_acc[1] = v.y * kBhiAccelScale;
     s_bhi_acc[2] = v.z * kBhiAccelScale;
-    s_bhi_have = true;
+    s_bhi_acc_new = true;
+}
+
+static void bhi_parse_gyr(const struct bhy2_fifo_parse_data_info *info, void *)
+{
+    if (info == nullptr || info->data_ptr == nullptr || info->data_size < 6) return;
+    struct bhy2_data_xyz v = {};
+    bhy2_parse_xyz(info->data_ptr, &v);
+    s_bhi_gyr[0] = v.x * kBhiGyroScale;
+    s_bhi_gyr[1] = v.y * kBhiGyroScale;
+    s_bhi_gyr[2] = v.z * kBhiGyroScale;
+    s_bhi_gyr_new = true;
 }
 
 static bool bhi_configure(Driver &d)
@@ -1246,108 +1296,90 @@ static bool bhi_configure(Driver &d)
     if (bhi == nullptr || !d.IsBhi260apReady()) return false;
     if (s_bhi_configured) return true;
     if (!bhi->RegisterFifoCallback(BHY2_SENSOR_ID_ACC_PASS, bhi_parse_acc) ||
+        !bhi->RegisterFifoCallback(BHY2_SENSOR_ID_GYRO_PASS, bhi_parse_gyr) ||
         !bhi->ProcessFifo() || !bhi->UpdateVirtualSensorList() ||
-        !bhi->ConfigureSensor(BHY2_SENSOR_ID_ACC_PASS, 100.0f, 0)) {
+        !bhi->ConfigureSensor(BHY2_SENSOR_ID_ACC_PASS, 100.0f, 0) ||
+        !bhi->ConfigureSensor(BHY2_SENSOR_ID_GYRO_PASS, 100.0f, 0)) {
+        /* Half a subscription is worse than none: undo it, the way LILYGO do. */
+        bhi->ConfigureSensor(BHY2_SENSOR_ID_ACC_PASS, 0.0f, 0);
+        bhi->ConfigureSensor(BHY2_SENSOR_ID_GYRO_PASS, 0.0f, 0);
         return false;
     }
     s_bhi_configured = true;
     return true;
 }
+
+/* Drain the FIFO. False when no new accelerometer sample came out of it:
+ * repeating an old one would feed the fusion the same instant twice. */
+static bool bhi_read(Driver &d, board_motion_t *m)
+{
+    if (!bhi_configure(d)) return false;
+    s_bhi_acc_new = s_bhi_gyr_new = false;
+    if (!d.chip().bhi260ap->ProcessFifo() || !s_bhi_acc_new) return false;
+    memcpy(m->accel_g, s_bhi_acc, sizeof m->accel_g);
+    memcpy(m->gyro_dps, s_bhi_gyr, sizeof m->gyro_dps);
+    m->gyro_valid = s_bhi_gyr_new;
+    return true;
+}
 #endif
 
-extern "C" bool board_read_mag(float *x, float *y, float *z)
+static bool motion_read_locked(board_motion_t *m)
 {
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
     if (!d.IsImuReady()) return false;
     if (d.imu_type() == ImuType::kQmi8658Qmc6309) {
-        return qmc6309_read(d.chip().qmc6309.get(), x, y, z);
+        auto *qmi = d.chip().qmi8658.get();
+        /* +-2 g and +-256 dps, set by the driver's InitQmi8658(); SensorLib
+         * scales to g and dps. */
+        if (qmi == nullptr || !qmi->getAccelerometer(m->accel_g[0], m->accel_g[1], m->accel_g[2]))
+            return false;
+        m->gyro_valid = qmi->getGyroscope(m->gyro_dps[0], m->gyro_dps[1], m->gyro_dps[2]);
+        float f[3];
+        const bool fresh = qmc_read(d.chip().qmc6309.get(), f);
+        mag_store(m, fresh, f[0], f[1], f[2]);
+        return true;
     }
     if (!d.chip().icm20948) return false;
-    /* The 2.2.0 API replaced getMagValues(), which returned void and could not
-     * tell a live reading from a dead bus. This one reports both, so a failed
-     * transfer now surfaces as "no heading" instead of as (0,0,0) north.
-     *
-     * `overflow` is honoured because AK09916 sets it when the field saturates
-     * and the datasheet calls the sample invalid — near a speaker magnet, say.
-     * `data_ready` deliberately is NOT: the magnetometer samples slower than we
-     * poll, so gating on it would blink the compass off between samples for no
-     * gain. Repeating the last sample is what the old code did and it is right. */
-    cpp_bus_driver::Icm20948::Vector3 mag{};
-    bool ready = false, overrun = false, overflow = false;
-    if (!d.chip().icm20948->ReadMagnetometer(mag, ready, overrun, overflow)) return false;
-    if (overflow) return false;
-
-    /* THE SENSOR'S OWN AXES, AND THAT IS DELIBERATE.
-     *
-     * The AK09916 inside the ICM-20948 does not share the package's frame: the
-     * datasheet's orientation diagram puts its X where the gyro's Y is, its Y
-     * where the gyro's X is, and inverts Z. So this briefly applied that swap,
-     * on the reasoning that one device frame is better than two.
-     *
-     * MEASURED AGAINST A PHONE, IT WAS WRONG. Flat, side by side: the phone
-     * read 283 degrees and this read 167, and 90 - 167 is exactly 283 -- the
-     * signature of a reflected pair, which is what the swap introduced. Passing
-     * the sensor's axes through, as this did originally, is what agrees with
-     * the world. Whether the case is rotated relative to the accelerometer, or
-     * the driver's frame is not the one the diagram describes, is not something
-     * one bearing can say, and it does not need to: the compass reads the
-     * magnetometer and nothing else.
-     *
-     * WHAT THIS COSTS, and it is owed before tilt compensation lands: mag and
-     * accel are NOT in the same frame here. Correcting a tilted heading needs
-     * them to be, and that alignment has to be measured on this board rather
-     * than read off a diagram -- as this attempt demonstrates.
-     *
-     * IF YOU CHANGE WHAT THIS RETURNS, bump MAGCAL_FRAME in os_magcal.c. A
-     * stored calibration is a pair of vectors in these axes and is worse than
-     * useless in any others. */
-    *x = mag.x;
-    *y = mag.y;
-    *z = mag.z;
+    /* One burst for all three: accel, gyro and the AK09916's shadow registers. */
+    cpp_bus_driver::Icm20948::SensorData s;
+    if (!d.chip().icm20948->ReadData(s)) return false;
+    m->accel_g[0] = s.acceleration_g.x;
+    m->accel_g[1] = s.acceleration_g.y;
+    m->accel_g[2] = s.acceleration_g.z;
+    m->gyro_dps[0] = s.angular_velocity_dps.x;
+    m->gyro_dps[1] = s.angular_velocity_dps.y;
+    m->gyro_dps[2] = s.angular_velocity_dps.z;
+    m->gyro_valid = true;
+    mag_store(m, s.magnetometer_data_ready && !s.magnetometer_overflow,
+              s.magnetic_field_ut.x, -s.magnetic_field_ut.y, -s.magnetic_field_ut.z);
     return true;
 #elif BOARD_IS_V2
     auto &d = Driver::GetInstance();
-    if (!d.IsQmc6309Ready()) return false;
-    return qmc6309_read(d.chip().qmc6309.get(), x, y, z);
-#else
-    (void)x; (void)y; (void)z;  /* AIR: QMC6310N/BHI260AP — TODO(phase8) */
-    return false;
+    if (!d.IsQmc6309Ready() || !bhi_read(d, m)) return false;
+    float f[3];
+    const bool fresh = qmc_read(d.chip().qmc6309.get(), f);
+    mag_store(m, fresh, -f[1], -f[0], f[2]);
+    return true;
+#else   /* AIR */
+    auto &d = Driver::GetInstance();
+    if (!d.IsQmc6310nReady() || !bhi_read(d, m)) return false;
+    float f[3];
+    const bool fresh = qmc_read(d.chip().qmc6310n.get(), f);
+    mag_store(m, fresh, f[0], f[1], -f[2]);
+    return true;
 #endif
 }
 
-extern "C" bool board_read_accel(float *x, float *y, float *z)
+extern "C" bool board_read_motion(board_motion_t *m)
 {
-#if BOARD_IS_BASE
-    auto &d = Driver::GetInstance();
-    if (!d.IsImuReady()) return false;
-    if (d.imu_type() == ImuType::kQmi8658Qmc6309) {
-        /* +-2 g, set by the driver's InitQmi8658(); SensorLib scales to g. */
-        auto *qmi = d.chip().qmi8658.get();
-        return qmi != nullptr && qmi->getAccelerometer(*x, *y, *z);
-    }
-    if (!d.chip().icm20948) return false;
-    /* Same shape as board_read_mag: the 2.2.0 call reports bus failure where
-     * getGValues() could not. Auto-rotate reads this, and a stuck (0,0,0) reads
-     * as "flat" -- which is exactly the orientation that keeps the last one. */
-    cpp_bus_driver::Icm20948::Vector3 g{};
-    if (!d.chip().icm20948->ReadAcceleration(g)) return false;
-    *x = g.x;
-    *y = g.y;
-    *z = g.z;
-    return true;
-#elif BOARD_IS_V2
-    auto &d = Driver::GetInstance();
-    if (!bhi_configure(d)) return false;
-    if (!d.chip().bhi260ap->ProcessFifo() || !s_bhi_have) return false;
-    *x = s_bhi_acc[0];
-    *y = s_bhi_acc[1];
-    *z = s_bhi_acc[2];
-    return true;
-#else
-    (void)x; (void)y; (void)z;  /* AIR: BHI260AP — TODO(phase8) */
-    return false;
-#endif
+    if (m == nullptr) return false;
+    memset(m, 0, sizeof *m);
+    if (!imu_lock()) return false;
+    const bool ok = motion_read_locked(m);
+    imu_unlock();
+    if (ok) m->t_us = esp_timer_get_time();
+    return ok;
 }
 
 extern "C" bool board_audio_ready(void)
@@ -3272,29 +3304,34 @@ extern "C" uint32_t board_lora_airtime_ms(const board_lora_cfg_t *cfg, size_t le
 
 extern "C" bool board_imu_sleep(bool sleep)
 {
+    if (!imu_lock()) return false;
+    bool ok = true;
 #if BOARD_IS_BASE
     /* Whichever part the driver found; for the QMI8658 + QMC6309 pair it
      * sleeps both and rolls back a half-wake. */
-    return Driver::GetInstance().SetImuSleep(sleep);
-#elif BOARD_IS_V2
+    ok = Driver::GetInstance().SetImuSleep(sleep);
+#else
     auto &d = Driver::GetInstance();
-    bool ok = true;
     if (sleep) {
-        /* Unsubscribe before suspending, the way LILYGO's V2 HAL does, so the
+        /* Unsubscribe before suspending, the way LILYGO's HAL does, so the
          * FIFO does not wake to a backlog of stale samples. */
         if (s_bhi_configured && d.chip().bhi260ap) {
             ok &= d.chip().bhi260ap->ConfigureSensor(BHY2_SENSOR_ID_ACC_PASS, 0.0f, 0);
+            ok &= d.chip().bhi260ap->ConfigureSensor(BHY2_SENSOR_ID_GYRO_PASS, 0.0f, 0);
         }
         s_bhi_configured = false;
-        s_bhi_have = false;
     }
     ok &= d.SetBhi260apSleep(sleep);
+#if BOARD_IS_V2
     ok &= d.SetQmc6309Sleep(sleep);
-    return ok;
 #else
-    (void)sleep;
-    return false;
+    ok &= d.SetQmc6310nSleep(sleep);
 #endif
+#endif
+    /* A field from before the sleep is not a reading of where it points now. */
+    s_mag_have = false;
+    imu_unlock();
+    return ok;
 }
 
 extern "C" bool board_prepare_power_off(void)

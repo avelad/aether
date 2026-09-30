@@ -727,14 +727,6 @@ bool board_nfc_emulate_start(const board_nfc_tag_t *tag, const uint8_t *data, si
 board_nfc_emu_state_t board_nfc_emulate_status(void) { return BOARD_NFC_EMU_WAIT; }
 
 /* --- sensors: still, and level ---------------------------------------- */
-bool board_read_mag(float *x, float *y, float *z)
-{
-    if (x) *x = 21.0f;
-    if (y) *y = -8.0f;
-    if (z) *z = 43.0f;
-    return true;
-}
-
 /* The accelerometer is the one fake worth *driving*: a constant "flat on a
  * table" reads as a permanent 0 degrees, which makes the Level app look correct
  * without proving any of it. The arrow keys tip the imaginary device instead —
@@ -768,13 +760,43 @@ void board_sim_tilt_reset(void)
     printf("I sim: tilt reset to flat\n");
 }
 
-bool board_read_accel(float *x, float *y, float *z)
+/* One motion sample, in the frame board.h promises. Gravity follows the arrow
+ * keys as above; the field is the earth's at Madrid (45 uT, dipping 55) seen
+ * by a device whose +X points 40 degrees east of magnetic north, turned by the
+ * same tilt -- so a compass tilted in the simulator must keep reading 40,
+ * which is tilt compensation checked on the host. No gyro: the fusion then
+ * runs on gravity alone, which is a mode it has to support anyway. */
+#define SIM_BEARING_DEG 40.0f
+
+bool board_read_motion(board_motion_t *m)
 {
+    if (!m) return false;
+    memset(m, 0, sizeof *m);
     const float d2r = 3.14159265358979323846f / 180.0f;
-    float p = s_tilt_pitch * d2r, r = s_tilt_roll * d2r;
-    if (x) *x =  sinf(p) * sinf(r);
-    if (y) *y = -sinf(p) * cosf(r);
-    if (z) *z =  cosf(p);
+    const float p = s_tilt_pitch * d2r, r = s_tilt_roll * d2r, h = SIM_BEARING_DEG * d2r;
+    const float cp = cosf(p), sp = sinf(p), cr = cosf(r), sr = sinf(r);
+
+    /* body = Rz(roll) * Rx(pitch) * world, world being North-West-Up. */
+    m->accel_g[0] =  sp * sr;
+    m->accel_g[1] = -sp * cr;
+    m->accel_g[2] =  cp;
+
+    const float dip = 55.0f * d2r;
+    float w[3] = {45.0f * cosf(dip), 0.0f, -45.0f * sinf(dip)};
+    /* Into a frame turned `h` clockwise: Rz(+h) of the world vector. */
+    const float yx = cosf(h) * w[0] - sinf(h) * w[1];
+    const float yy = sinf(h) * w[0] + cosf(h) * w[1];
+    w[0] = yx; w[1] = yy;
+    /* Rx(pitch), then Rz(roll). */
+    const float px = w[0], py = cp * w[1] - sp * w[2], pz = sp * w[1] + cp * w[2];
+    m->mag_ut[0] = cr * px - sr * py;
+    m->mag_ut[1] = sr * px + cr * py;
+    m->mag_ut[2] = pz;
+    m->mag_valid = m->mag_fresh = true;
+
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    m->t_us = (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
     return true;
 }
 

@@ -1,5 +1,6 @@
 {
   "T_NAME": "Brújula",
   "T_NOCAL": "sin calibrar",
-  "T_NOMAG": "sin magnetómetro"
+  "T_NOMAG": "sin magnetómetro",
+  "T_WHERE": "Calíbrala en Ajustes › Sensores"
 }

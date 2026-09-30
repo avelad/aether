@@ -1,5 +1,6 @@
 {
   "T_NAME": "Bússola",
   "T_NOCAL": "sem calibração",
-  "T_NOMAG": "sem magnetómetro"
+  "T_NOMAG": "sem magnetómetro",
+  "T_WHERE": "Calibre-a em Definições › Sensores"
 }
