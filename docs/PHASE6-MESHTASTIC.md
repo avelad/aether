@@ -113,8 +113,7 @@ it.
 - The **duty-cycle budget is enforced and shown**. `mesh_phy_board.c` keeps a
   rolling hour in one-minute buckets, refuses a packet that would exceed 360 s,
   and the compose bar says "This hour's airtime is spent". Settings ›
-  Meshtastic › Radio shows it
-  ([mockup](mockups/meshtastic-airtime.svg)): a read-only "Power · 22 dBm ·
+  Meshtastic › Radio shows it: a read-only "Power · 22 dBm ·
   chip maximum" row, "Airtime this hour" with a bar against 360 s, the
   percentage, "Channel use" over the last minute, and a note — green while
   there is room, amber from 80 % ("Nearly spent"), red at 100 % ("Spent").
@@ -330,14 +329,7 @@ already answers. The only hand-written part is the `WHY_*` entry in
 - **PKC direct messages — built and checked on hardware.** X25519 + AES-CCM;
   sending waits for the recipient's public key.
 - **Waypoints — built and simulator-verified; not yet on the air.** Shared map
-  pins on `WAYPOINT_APP`. Reviewed mocks:
-  [map](mockups/meshtastic-waypoints-map.svg),
-  [editor](mockups/meshtastic-waypoints-editor.svg),
-  [app](mockups/meshtastic-waypoints-app.svg),
-  [landscape](mockups/meshtastic-waypoints-landscape.svg) and
-  [private shares](mockups/meshtastic-waypoints-direct.svg) and
-  [editing](mockups/meshtastic-waypoints-edit.svg), updated to what was
-  built. Checked against `mesh.proto` v2.7.26, the firmware's `WaypointModule` /
+  pins on `WAYPOINT_APP`. Checked against `mesh.proto` v2.7.26, the firmware's `WaypointModule` /
   `ReliableRouter`, and the Android and iOS clients:
   - **Wire.** Port 8, a broadcast on one channel. `id`=1, `latitude_i`=2 and
     `longitude_i`=3 (sfixed32; not `Position`'s 1 and 2), `expire`=4,
@@ -479,10 +471,7 @@ already answers. The only hand-written part is the `WHY_*` entry in
   port-70 RouteDiscovery on the primary channel. It tracks queueing, the radio
   send, response, routing errors and a 30-second timeout, and shows named outward and
   return hops with quarter-dB SNR when reported. This CLIENT_MUTE device also
-  answers traces addressed to it without relaying other packets. The reviewed
-  [vertical](mockups/meshtastic-traceroute.svg) and
-  [horizontal](mockups/meshtastic-traceroute-horizontal.svg) mocks remain as UI
-  references. A request has been observed traversing the mesh while the handheld
+  answers traces addressed to it without relaying other packets. A request has been observed traversing the mesh while the handheld
   still waited for a reply; that observation does not prove the return packet
   reached the handheld. Incoming replies on any configured channel are now
   matched by target and request ID, and the service logs unmatched replies.

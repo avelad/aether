@@ -22,6 +22,8 @@ docs hold the *why*.
   simulator** (screenshot, compare to the mockup). See `docs/UI-DESIGN.md`
   (**1 dp = 2 px**, so 48 dp = 96 px) and `docs/APP-PATTERN.md` (read before writing any
   app — fonts and i18n bite).
+- **Mockups never go into the repo** — show them in the chat or keep them in a scratch
+  dir; no `docs/mockups/`, no links to mock files from the docs.
 - **Probes must not block the LVGL task, and must be removed in the same session.** See
   the serial trap below — even a read-only monitor can freeze the UI.
 - Don't touch another session's in-flight files. Stage only what you changed; check
