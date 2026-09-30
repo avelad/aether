@@ -23,6 +23,8 @@ const ROOT = path.resolve(HERE, "../..");
 const DOCS = path.join(ROOT, "docs");
 const PUBLIC = path.join(HERE, "public");
 const INDEX = "docs/README.md";
+// The project's one logo, served as is: favicon and header mark alike.
+const LOGO = path.join(ROOT, "assets", "logo", "aether-logo.svg");
 
 // Directories never served: build output, dependencies, git's own state.
 const HIDDEN = /(^|\/)(\.git|node_modules|managed_components|build[^/]*|dist)(\/|$)/;
@@ -242,12 +244,12 @@ function page(rel) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · Aether docs</title>
 <link rel="stylesheet" href="/static/style.css">
-<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
 </head>
 <body data-path="${esc(rel)}">
 <header class="top">
   <button class="menu" type="button" aria-label="Menu" aria-controls="nav" aria-expanded="false">☰</button>
-  <a class="brand" href="/"><span class="logo" aria-hidden="true"></span>Aether <span>docs</span></a>
+  <a class="brand" href="/"><img class="logo" src="/logo.svg" alt="" width="28" height="28">Aether <span>docs</span></a>
   <div class="search">
     <input id="q" type="search" placeholder="Search the docs  ( / )" autocomplete="off" spellcheck="false" aria-label="Search">
     <div id="results" class="results" hidden></div>
@@ -370,6 +372,7 @@ function handle(req, res) {
     if (!rel || !existsSync(path.join(ROOT, rel)) || !statSync(path.join(ROOT, rel)).isFile()) return send(res, 404, notFound(p.slice(5)), TYPES[".html"]);
     return send(res, 200, sourcePage(rel), TYPES[".html"]);
   }
+  if (p === "/logo.svg" || p === "/favicon.ico") return sendFile(res, LOGO, TYPES[".svg"]);
   if (p === "/api/search") return send(res, 200, JSON.stringify(search(url.searchParams.get("q") ?? "")), TYPES[".json"]);
   if (p === "/api/events") {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
@@ -392,9 +395,9 @@ function sourcePage(rel) {
   const rows = lines.map((l, i) => `<tr id="L${i + 1}"><td class="ln"><a href="#L${i + 1}">${i + 1}</a></td><td class="lc">${esc(l) || " "}</td></tr>`).join("");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(
     path.basename(rel),
-  )} · Aether docs</title><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/icon.svg" type="image/svg+xml"></head><body data-path="${esc(
+  )} · Aether docs</title><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/logo.svg" type="image/svg+xml"></head><body data-path="${esc(
     rel,
-  )}"><header class="top"><a class="brand" href="/"><span class="logo" aria-hidden="true"></span>Aether <span>docs</span></a></header><main class="content source"><div class="meta"><code>${esc(
+  )}"><header class="top"><a class="brand" href="/"><img class="logo" src="/logo.svg" alt="" width="28" height="28">Aether <span>docs</span></a></header><main class="content source"><div class="meta"><code>${esc(
     rel,
   )}</code><a href="/raw/${encodeURI(rel)}">Raw</a></div><div class="src"><table>${rows}</table></div></main></body></html>`;
 }

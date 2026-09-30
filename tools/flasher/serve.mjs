@@ -22,6 +22,8 @@ const ROOT = path.resolve(HERE, "../..");
 const PUBLIC = path.join(HERE, "public");
 const DIST = path.join(ROOT, "dist");
 const ESPTOOL = path.join(ROOT, "node_modules", "esptool-js", "bundle.js");
+// The project's one logo, served as is: favicon and header mark alike.
+const LOGO = path.join(ROOT, "assets", "logo", "aether-logo.svg");
 
 // A browser fetch to a release asset almost always dies on CORS, so Node
 // downloads it and hands it over. The server listens on 127.0.0.1 only and the
@@ -114,6 +116,7 @@ function handle(req, res) {
   if (p === "/") p = "/index.html";
 
   if (p === "/vendor/esptool-js.js") return sendFile(res, ESPTOOL);
+  if (p === "/logo.svg" || p === "/favicon.ico") return sendFile(res, LOGO);
 
   if (p === "/fetch") {
     const target = url.searchParams.get("url");

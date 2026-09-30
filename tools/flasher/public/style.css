@@ -16,7 +16,8 @@ code { font: 11.5px var(--mono); color: var(--dim); }
 a { color: var(--accent); }
 
 header { display: flex; align-items: baseline; gap: 14px; border-bottom: 1px solid var(--line); padding-bottom: 18px; margin-bottom: 26px; flex-wrap: wrap; }
-header h1 { font-size: 19px; margin: 0; letter-spacing: -.01em; }
+header h1 { font-size: 19px; margin: 0; letter-spacing: -.01em; display: flex; align-items: center; gap: 10px; }
+header h1 .logo { width: 30px; height: 30px; display: block; }
 header .sub { color: var(--dim); font-size: 13px; }
 header .spacer { flex: 1; }
 .badge { font: 11px/1 var(--mono); color: var(--dim); border: 1px solid var(--line); border-radius: 99px; padding: 5px 9px; }
