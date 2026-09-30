@@ -4,10 +4,10 @@
 import { ESPLoader, Transport } from "/vendor/esptool-js.js";
 import { LANG, t, applyStatic } from "./i18n.js";
 
-// Measured on two real boards: only 115200 works. Anything else makes
-// ESPLoader.main() issue a baud change (it does so whenever baudrate differs
-// from the 115200 ROM rate) that neither board survives — so there is no
-// speed to choose, and no selector.
+// Keep WebSerial at its previously measured working rate. esptool-js 0.6.1
+// closes and reopens the port in changeBaud(); CLI esptool changes it in place.
+// This is a web-flasher policy, not a hardware/CLI baud limit. See the V1
+// USB-UART measurements in docs/BUILD-AND-FLASH.md § 2.7.
 const BAUD = 115200;
 
 // esptool erases flash a sector at a time, so an offset that is not a multiple

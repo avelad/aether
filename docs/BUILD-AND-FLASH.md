@@ -457,16 +457,79 @@ One `writeFlash` over the manifest's parts, per-part and overall progress, then 
 hard reset. esptool-js's own output goes to a monospace log panel, cleared at the
 start of each run. When something fails, that is the thing to paste.
 
-**115200 baud, fixed, with no selector.** Measured on two real boards: nothing
-else works. `ESPLoader.main()` issues a baud change whenever the requested rate
-differs from the 115200 the ROM starts at, and neither board survives that
-change — so the page asks for 115200, the change is never issued, and there is
-no speed left to choose. A selector here would only offer four ways to fail.
+**The web flasher fixes the rate at 115200, with no selector.** Earlier browser
+measurements on two boards failed above that rate. This is a policy of the current
+web flasher, **not a hardware limit or a limit of command-line flashing**.
+In esptool-js 0.6.1, `ESPLoader.main()` calls `changeBaud()` when the requested
+rate differs from 115200; `changeBaud()` sends the command, disconnects and
+reopens WebSerial. Python esptool 4.12.0 changes the open port's baud rate in
+place. This implementation difference alone does not establish the cause of the
+previous browser failures; the browser was not retested in the CLI experiment.
+
+ESP-IDF 5.5.5's `idf.py` defaults to **460800** (`BAUD_RATE` in
+`tools/idf_py_actions/serial_ext.py`), and accepts `-b` / `--baud` or `ESPBAUD`.
+The initial handshake at 115200 is separate from the requested transfer speed
+([esptool basic options](https://docs.espressif.com/projects/esptool/en/release-v4/esp32/esptool/basic-options.html)).
 
 The one option left is an erase-all checkbox, default off. It is disabled for the
 C5 image: esptool-js honours `eraseAll` only while the stub is running, and that
 build declares `stub: false`, so a ticked box would silently erase nothing. The
 page says why rather than lying.
+
+#### V1 CLI measurements (2026-09-30)
+
+Measured with ESP-IDF 5.5.5 / esptool 4.12.0, macOS 26.6.2, an ESP32-P4 revision
+v1.0 and 16 MB flash. The connected port was the **USB-UART bridge, VID:PID
+`1a86:55d3`**, not the P4's native USB-Serial/JTAG port. Do not generalize these
+results to the native USB port, V2, AIR, C6/C5, or another cable/host.
+
+The test first read and digest-verified the existing 256 KiB at `0x30000`, then
+rewrote those exact bytes three times per rate, without compression and with
+flash parameters kept unchanged. Every write must exit successfully and report
+`Hash of data verified.`: esptool compares the host file MD5 with a digest
+computed from flash after the last write completes. A final independent readback
+is compared with the original file using SHA-256. Only the backed-up, sector-aligned
+region is written; NVS, partition tables, OTA selection and the rest of the
+firmware are left intact.
+
+| Requested baud | Verified writes | Median transfer time, 256 KiB |
+|---:|---:|---:|
+| 115200 | 3/3 | 22.8 s |
+| 230400 | 3/3 | 11.5 s |
+| 460800 | 3/3 | 6.1 s |
+| 921600 | 3/3 | 3.4 s |
+| 1500000 | 3/3 | 2.7 s |
+| 2000000 | 3/3 | 2.6 s |
+| 3000000 | 3/3 | 2.3 s |
+
+All 21 writes passed without retries. These times are esptool's transfer/write
+interval, excluding connection setup and the final digest check. The fastest
+rate tested was 3000000, about 9.9 times faster than 115200 for this block;
+it is not a measured maximum or a full-image endurance test.
+
+**Bulk reads behave differently on this connection.** The original and final
+256 KiB reads at 115200 succeeded and their SHA-256 values matched. Additional
+64 KiB reads matched the original bytes at 230400 (3/3), but failed at 460800,
+921600, 2000000 and 3000000 (0/3 each), with `Invalid head of packet (0x00)`.
+An initial 256 KiB read at 921600 also failed. No 1500000 read trial was run.
+Successful short commands or write-side digest verification therefore do not
+prove reliable bulk reads. Use 115200 for backups, or 230400 within the smaller
+read size tested here; the underlying read failure was not diagnosed.
+
+The final reset command completed successfully, and no serial monitor was left
+open. The experiment preserved the installed firmware rather than flashing a
+new build; it did not visually verify the display after reset.
+
+To explicitly select that rate for a V1 flash, after activating IDF 5.5.5:
+
+```bash
+idf.py -B build_t_display_p4 -D SDKCONFIG=sdkconfig.t_display_p4 \
+  -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.t_display_p4" \
+  -p /dev/cu.usbmodem5B910813241 -b 3000000 flash
+```
+
+Use the actual port on the current host. The web flasher remains at 115200;
+CLI measurements do not validate a WebSerial speed change.
 
 ### 2.8 Two more sources: a URL, and your own files
 
