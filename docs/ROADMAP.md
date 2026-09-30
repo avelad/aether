@@ -74,7 +74,7 @@ builds.
 | [2 · Core apps](#phase-2--core-apps) | 🟡 | Level sign checks; Compass on the other IMU variants; Recorder and Alarms hardware pass |
 | [3 · GNSS and offline maps](#phase-3--gnss-and-offline-maps) | ✅ | Remote ID track polyline from a real aircraft |
 | [4 · Online maps](#phase-4--online-maps) | ✅ | — |
-| [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | NVS encryption; GATT walk and BT beside a joined station on the board |
+| [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | NVS encryption |
 | [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Position broadcast and QR on the air; LoRa on V2/AIR |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Power budget, soak run, airplane-mode rail |
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LR1121, AXP517, ES8389 unwired |
@@ -208,18 +208,17 @@ offline. PNG is refused at download (no hardware decoder).
 | Remote ID (`app_remoteid`, `rid_table`, `odid`) | ✅ | **Verified on the board against a transmitter cycling BT4, BT5 Long Range, Wi-Fi Beacon and Wi-Fi NAN.** List, live detail, map overlay, new-aircraft notification |
 | Bluetooth scanner (`app_ble`) | ✅ | Passive, legacy and Coded PHY; eight per-type detail screens, filters, identity cache, vendor names |
 | Unwanted-tracker watch (`svc_trackers`) | 🟢 | Host-tested; background alert. Not yet triggered by a real tracker |
-| GATT read over the link | 🟢 | Device Information walk on explicit request; results streamed. No end-to-end walk recorded on the board |
+| GATT read over the link | ✅ | Device Information walk on explicit request; results streamed. Walked on V1 2026-09-30: seven devices, all complete, Device Information from a MacBook (`Mac14,9`) and an Apple Watch (`Watch7,2`), also while joined to Wi-Fi |
 | Wi-Fi survey (`app_wifi`) | ✅ | Beacon/Probe parsing on the co-processor; four views; works with Remote ID on |
 | Wi-Fi station | ✅ | Join open/OWE, PSK (incl. WPA3) and enterprise; saved networks rejoin; `svc_net` merges Ethernet and Wi-Fi |
-| Bluetooth beside a joined station | 🟢 | Built on IDF coexistence; not yet shown on the air |
+| Bluetooth beside a joined station | ✅ | On V1 2026-09-30: 16/16 pings to the router (3–15 ms) while the BLE ear heard 23 devices; the same from a rejoin at boot |
 | Vendor tables | ✅ | Downloaded and built on the device (40,081 IEEE, 4,024 SIG entries); the repository ships none |
-| Network tools (`app_net`) | 🟢 | LAN hosts (ARP, mDNS, ports), ping, traceroute. Needs a hardware pass on both interfaces |
+| Network tools (`app_net`) | ✅ | LAN hosts (ARP, mDNS, ports), ping, traceroute. Both interfaces on V1 2026-09-30; mDNS over Wi-Fi found nothing until that pass (the co-processor's interface was never registered) |
 | **Wi-Fi credentials at rest** | 🔴 | In NVS, **unencrypted**. NVS encryption needs an eFuse scheme (HMAC key block, or flash encryption that ends cable flashing); the choice is open — [WIFI §1.3](WIFI.md) |
 
 **Open**
 
 - Decide and apply the NVS encryption scheme (irreversible per board).
-- Airplane mode cutting the co-processor rail — measure (HARDWARE §2).
 - Remote ID notification with the app closed, and background toggle behaviour,
   as part of the soak (Phase 7).
 
@@ -301,13 +300,13 @@ arrived and runs continuously; what remains is the measured, long-duration part.
       management alone saves nothing until screen-off tears the panel down.
 - [ ] **Soak run.** Multi-hour run with Remote ID, Meshtastic and the scanners
       on; heap minimum, task stacks, no watchdog.
-- [ ] **Airplane mode** cuts the co-processor rail and recovers the link.
+- [x] **Airplane mode** cuts the co-processor rail and recovers the link (2026-09-30, HARDWARE §2).
 - [ ] Meshtastic position broadcast and QR links on the air (Phase 6); the rest of v2 was checked 2026-09-30.
 - [ ] Level sign checks, Compass variants (Phase 2).
 - [ ] NFC emulation against a reader, and the RFAL writes against real tags (K).
-- [ ] GATT walk; Bluetooth beside a joined station; Network tools on both interfaces (Phase 5).
+- [x] GATT walk; Bluetooth beside a joined station; Network tools on both interfaces (Phase 5, 2026-09-30).
 - [ ] Card update of system and co-processor, and a forced rollback (U).
-- [ ] Re-run the `-Wframe-larger-than=4096` build after work that adds buffers.
+- [x] Re-run the `-Wframe-larger-than=4096` build after work that adds buffers (2026-09-30, all three P4 builds; HARDWARE). Keep re-running it.
 
 ---
 

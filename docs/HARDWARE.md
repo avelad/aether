@@ -100,6 +100,14 @@ room.
 **Re-run that build flag after any work that adds buffers.** It is cheap, and
 it is the only check here that found bugs nobody had a symptom for.
 
+**Re-run 2026-09-30**, clean, on V1, V2 and the AIR (the same four frames on
+each). Two new ones were moved off the stack: `tick()` in Sub-GHz at
+**10,104 bytes** on the LVGL task, five times a second — sixteen
+`board_subghz_signal_t` of ~620 bytes each — and Gallery's `scan_task_entry()`
+at 4,176 on its 8 KB task, from four 1 KB code results when it asks for one.
+Left as before, both LVGL-task-only: `draw_aircraft()` now 4,504 and
+`vcard_parse()` 4,392.
+
 ---
 
 ### The GNSS constellation is a hardware pin, not a setting
@@ -323,19 +331,36 @@ sleep saves meaningfully more than blanking (§3).
 ## 2. Airplane mode, now that it reaches the rails
 
 `os_radio_apply()` runs at boot and `rails_follow()` after every change, so the
-co-processor rail should follow the preference. **This has only ever been tested
-against a stub that records what it was told.**
+co-processor rail follows the preference. **Measured on V1, 2026-09-30.**
 
-*Measure:* airplane mode on, then confirm the C6 is unpowered — not merely
-quiet. A scope on the rail, or simply that the link does not come back without
-a re-init.
-*Fails if* the chip answers.
+*How:* with airplane mode on, the SDIO slot was brought up and the C6
+enumerated **without** touching its enable line. It did not answer (28 ms).
+The control: the same attempt with the rail switched on by hand answered in
+34 ms, so the method does tell a live chip from a dead one. Leaving airplane
+mode and switching Remote ID on brought the link back in ~1.8 s (the 1.55 s
+power cycle in `coproc_start()` plus enumeration), with both ears hearing
+again.
 
-Note the cost the code already documents: cutting that rail **reboots** the
-co-processor, so leaving airplane mode is a cold start and the link has to be
-brought up again. If that turns out to take long enough to be felt, the
-alternative is the co-processor's own sleep rather than its rail — which is what
-LoRa already does here, and for the same reason.
+What the measurement found, and what changed because of it:
+
+- **The rail was cut under a running link.** `rails_follow()` switched the
+  enable line off while svc_scan's task was still polling the bus: ~80
+  `sdmmc_io ... 0x107` timeouts over 0.7 s before the task noticed. With a
+  network joined it was worse — net_hosted kept polling the dead chip for good
+  and the status still said *connected*. Now `os_svc_set_coproc_release()`
+  lets the rail go through whoever holds the link: the release asks the
+  station and the receiver to stop, and the last one off the link cuts the rail
+  in `coproc_stop()`. Measured after: no bus errors in either case, the station
+  disassociates cleanly, and the chip does not answer afterwards.
+- **A boot in airplane mode powered the C6 for ~2 s**, because the update sync
+  (`os_update_boot()`) asked it which image it runs. The sync now waits until a
+  co-processor radio is switched on (`os_update_radio_on()`).
+- Switching Wi-Fi off alone (Bluetooth still on) left the station associated
+  behind a toggle reading off. It is now dropped, and the receiver comes back
+  with the BLE ear only.
+
+Cutting that rail still **reboots** the co-processor, so leaving airplane mode
+is a cold start: ~1.8 s, short enough not to need the chip's own sleep instead.
 
 ---
 
@@ -449,10 +474,8 @@ Fixed: `board_sd_poll()` unmounts through the driver.
    a card yanked mid-write, then fix.*
 2. **Cutting the co-processor while the link holds a bus.** LILYGO bumped
    `esp_hosted` specifically for "SDMMC deinit handling" (`9d05654`). Our
-   airplane mode cuts the C6's enable line, and the SDIO link has to be torn
-   down *first* — the card is on SDMMC slot 0 and the
-   C6 on its own interface, but a host driver left waiting on a chip that
-   vanished is the shape of the bug they fixed.
+   airplane mode did cut the C6's enable line under a running link — measured
+   and fixed 2026-09-30, see §2: the link is now torn down first.
 3. **USB mass storage** (`1d4f883`) — they added flash-drive support and made
    the menu survive insertion and removal. Files is the app that would want it.
 
@@ -585,8 +608,7 @@ there is nothing to adopt, just a second opinion that it was the right call.
 
 ## 6. Open measurements
 
-1. **Airplane mode against the real rail** (§2): the co-processor unpowered,
-   and the link recovering on the way out.
+1. ~~**Airplane mode against the real rail**~~ — measured 2026-09-30, §2.
 2. **The V1 power button's GPIO** (§5c), then `board_prepare_power_off()`
    behind it — the item whose absence risks a corrupt card.
 3. **Power budget**: current per radio mode and screen state with a USB meter.
@@ -619,8 +641,15 @@ the exact pair LILYGO's own `lilygobox-espidf` pins. All three P4 targets build.
   reset never took their power away, and LILYGO saw chips come back locked.
   An image pending OTA verification or a switched boot partition still gets
   `esp_restart()`, so the bootloader's rollback is not bypassed. The power
-  menu, the language change and the factory reset all go through it; V1 keeps
-  `esp_restart()`. Unmeasured on either board.
+  menu, the language change and the factory reset all go through it.
+  Unmeasured on V2 and the AIR.
+- **V1 shuts its drivers down before `esp_restart()`** (2026-09-30). V1 cannot
+  cut its 3V3, and a bare warm reset was measured to hang **1 in 12** boots:
+  the DSI host's read of the panel ID (`panel_io_dbi_rx_param()`) waits for
+  ever, the task watchdog fires each period and the screen stays dark until the
+  reset button. The panel and its reset line are on the XL9535, which a P4
+  reset does not touch. With `board_prepare_power_off()` first — screen
+  deinitialised, reset held low — **47 of 47** restarts came up.
 - `acf1ba2` only changes HI8561 gesture logging.
 
 **Before that, `96bf067`** (2026-09-23), with `cpp_bus_driver` `83f8871`.
