@@ -369,7 +369,14 @@ void svc_gatt_ingest(const rid_link_gatt_t *g)
         snprintf(c->uuid, GATT_UUID_LEN, "%.*s", GATT_UUID_LEN - 1, text);
         c->svc = g->b < s_r.svc_count ? g->b : 0;
         c->props = g->props;
-        if (g->b < s_r.svc_count) s_r.svc[g->b].chr_count++;
+        /* THE FIRST CHARACTERISTIC FIXES first_chr, NOT THE SERVICE RECORD.
+         * The co-processor lists every service before any characteristic, so
+         * setting it when the service arrived left it 0 for all of them. The
+         * characteristics do arrive in service order, so each run is whole. */
+        if (g->b < s_r.svc_count) {
+            if (s_r.svc[g->b].chr_count == 0) s_r.svc[g->b].first_chr = (uint8_t)s_r.chr_count;
+            s_r.svc[g->b].chr_count++;
+        }
         s_r.chr_count++;
         break;
     }
