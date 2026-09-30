@@ -341,6 +341,21 @@ static void mesh_test_traceroute(void)
     const uint32_t retry_id = retry_hist ? retry_hist->id : 0;
     for (int wait = 0; wait < 400 && mesh_test_sent_id(retry_id) < 1; wait++) settle(5);
     step("direct message first attempt transmitted", retry_id && mesh_test_sent_id(retry_id) == 1);
+    /* A relay repeats it. That is not the recipient's ack. */
+    for (int i = mesh_phy_fake_sent_count() - 1; i >= 0; i--) {
+        size_t n;
+        const uint8_t *sent = mesh_phy_fake_sent(i, &n);
+        mesh_header_t h;
+        if (mesh_header_unpack(sent, n, &h) && h.id == retry_id) {
+            uint8_t echo[MESH_MAX_LORA_LEN];
+            memcpy(echo, sent, n);
+            mesh_phy_fake_receive(echo, n, -95, 2.0f);
+            break;
+        }
+    }
+    settle(20);
+    step("a relay's echo of a direct message is not delivery",
+         retry_hist && retry_hist->state == MESH_MSG_SENDING);
     svc_mesh_test_expire_dm(retry_id);
     for (int wait = 0; wait < 400 && mesh_test_sent_id(retry_id) < 2; wait++) settle(5);
     step("direct message retry keeps packet id", mesh_test_sent_id(retry_id) == 2 &&

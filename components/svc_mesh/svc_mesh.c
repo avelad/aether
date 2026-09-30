@@ -689,9 +689,16 @@ static void on_rx(const uint8_t *buf, size_t len, int rssi, float snr, void *use
      * wait for. What there IS, and what means something, is hearing our own
      * packet come back through a relaying neighbour: it left the antenna and at
      * least one node thought it worth repeating. That is what this marks, and
-     * it is the strongest claim the air can support. */
+     * it is the strongest claim the air can support.
+     *
+     * NOT FOR A DIRECT MESSAGE. That one does get a real ack, from the person
+     * it was for, and a relay repeating it says nothing about whether they have
+     * it: with a stock T-Deck unable to transmit, a relay's echo turned "sending"
+     * into "delivered" while the retries went on underneath. Stock clients keep
+     * the two apart too -- Android shows an echo as an implicit ack, not as
+     * received. So a direct message waits for its ack or runs out of attempts. */
     if (verdict == MESH_RX_OURS) {
-        if (mesh_msgs_ack(h.id)) s_dirty = true;
+        if (h.to == MESH_NODE_BROADCAST && mesh_msgs_ack(h.id)) s_dirty = true;
         /* Kept apart from SENT for a waypoint: this is the only evidence a
          * broadcast reached anybody. */
         lock();
