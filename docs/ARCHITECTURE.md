@@ -222,7 +222,7 @@ fonts, gates, lifecycle and the traps behind each rule — is
 |---|---|---|
 | Compile time | Kconfig target in `main/app_main.c` | The accessory's apps are not built for the AIR |
 | Hidden | `needs_keyboard` | NFC, Sub-GHz and Espectro disappear without the accessory |
-| Dimmed, refuses to open | `needs_sd`, `needs_gps`, `needs_radio` (any one of a mask) | Files with no card; Remote ID with its radio off |
+| Dimmed, refuses to open | `needs_sd`, `needs_gps`, `needs_internet`, `needs_radio` (any one of a mask) | Files with no card; Network with no IP connection; Remote ID with its radio off |
 | Opens, offers | `wants_gps` | Maps works without a fix and offers to switch GNSS on |
 
 A dimmed tile explains itself when tapped, and an app is sent Home if its gate

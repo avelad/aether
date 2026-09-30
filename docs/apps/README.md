@@ -1,348 +1,640 @@
 # The apps
 
-One entry per app on the Home screen, in registration order — which is also the
-order the grid draws them, four to a row.
+Every app on the Home screen, one entry each, in the order a device that has
+never been rearranged shows them. Each entry has the same shape:
 
-**This is what each app *is* and what it cannot do.** How to build one is
-[APP-PATTERN.md](../APP-PATTERN.md); what is finished and what is not is
-[ROADMAP.md](../ROADMAP.md). Nothing here repeats those.
+- **What it does** and **what it does not do** — checked against the code, not
+  remembered.
+- **Needs** — the gate that hides or dims its tile, and the boards it works on.
+- **Status** — a link to its row in the [ROADMAP](../ROADMAP.md), which is the
+  only place that says what has been verified on hardware.
+- **Design** — its own document, when it has one.
 
-A ⚠️ marks a limitation the user will meet in normal use. Every one of them is
-**stated on screen in the app**, not only here: the rule this project settled on
-is that a limitation discovered at 06:45 is not acceptable, so the app says it
-before it matters.
+A ⚠️ marks a limitation the user meets in normal use. Every one of them is
+**stated on screen in the app**, not only here: a limitation discovered at 06:45
+is not acceptable, so the app says it before it matters.
 
-**Apps with a design document of their own**, in this folder:
-[Remote ID](REMOTEID.md), [Meshtastic](MESHTASTIC.md), [NFC](NFC.md),
-[Sub-GHz](SUBGHZ.md), [Espectro](ESPECTRO.md) and [Updates](UPDATES.md). The
-Bluetooth and Wi-Fi apps share the scanner design in
-[SCANNERS.md](../SCANNERS.md); joining a network is [WIFI.md](../WIFI.md).
+How to build an app is [APP-PATTERN.md](../APP-PATTERN.md); how a screen is laid
+out is [UI-DESIGN.md](../UI-DESIGN.md).
+
+**Boards.** V1 is the T-Display-P4 with its ES8311 codec, BQ27220 gauge and
+SX1262 LoRa radio. V2 and the AIR build every app but do not drive their audio
+codec (ES8389), their LoRa radio or their PMIC yet, and neither has run on
+hardware. The keyboard accessory fits V1 and V2, not the AIR.
+
+| | App | Needs |
+|---|---|---|
+| 1 | [Maps](#maps) | microSD; uses GPS if on |
+| 2 | [Compass](#compass) | — |
+| 3 | [Level](#level) | — |
+| 4 | [GPS Info](#gps-info) | GPS on |
+| 5 | [Camera](#camera) | microSD |
+| 6 | [Gallery](#gallery) | microSD |
+| 7 | [Notes](#notes) | microSD |
+| 8 | [Contacts](#contacts) | — |
+| 9 | [Meshtastic](#meshtastic) | microSD |
+| 10 | [Calendar](#calendar) | — |
+| 11 | [Calculator](#calculator) | — |
+| 12 | [Stopwatch](#stopwatch) | — |
+| 13 | [Timer](#timer) | — |
+| 14 | [Alarms](#alarms) | — |
+| 15 | [Music](#music) | microSD |
+| 16 | [Recorder](#recorder) | microSD |
+| 17 | [Files](#files) | microSD |
+| 18 | [Remote ID](#remote-id) | Remote ID on |
+| 19 | [Bluetooth](#bluetooth) | Remote ID or Bluetooth on |
+| 20 | [Wi-Fi](#wi-fi) | Remote ID or Wi-Fi on |
+| 21 | [Network](#network) | an IP connection |
+| 22 | [NFC](#nfc) | keyboard accessory |
+| 23 | [Sub-GHz](#sub-ghz) | keyboard accessory |
+| 24 | [Espectro](#espectro) | keyboard accessory |
+| 25 | [Updates](#updates) | — |
+| 26 | [Settings](#settings) | — |
+| 27 | [Power](#power) | — |
+
+A dimmed tile is an app whose gate is unmet; tapping it says which switch to go
+and find. An app that needs the keyboard accessory is **hidden**, not dimmed,
+while the accessory is absent. The Home screen itself is described in
+[UI-DESIGN §5](../UI-DESIGN.md#5-home--built).
 
 ---
 
-## Home / Launcher
-
-The springboard: clock, date, and a grid of tiles over a colour the user picks.
-
-Tiles can be dragged to rearrange, and the order is stored **by app id, never by
-index** — a firmware update that adds an app would otherwise silently reshuffle
-everything the user arranged. Unknown ids in the stored list are skipped (an app
-was removed); registered apps missing from it are appended (an app was added).
-
-A dimmed tile is an app whose gate is unmet. Tapping it explains why for five
-seconds — see [APP-PATTERN.md](../APP-PATTERN.md) § Gates.
-
 ## Maps
 
-An offline slippy map from tiles on the microSD, at the standard
-`{z}/{x}/{y}` layout so any downloader produces a usable tree. Tiles decode on
-the P4's **hardware JPEG decoder** — a screenful is ~18 tiles and software
-decoding would not keep up — into an LRU of decoded RGB565 buffers, so panning
-re-blits rather than re-decodes.
+A slippy map from tiles on the microSD, with everything else the device knows
+drawn on top of it.
 
-PNG tiles are drawn too, from `.png` beside `.jpg`, but are not preferred and
-never will be: there is no hardware PNG path on this chip, so each costs perhaps
-twenty times a JPEG. The downloader still refuses to *fetch* PNG; refusing to
-*display* it was a different decision wearing the same justification.
+**What it does**
+- Pans and zooms over `{z}/{x}/{y}` JPEG tiles, decoded on the P4's hardware JPEG
+  decoder into an LRU of decoded tiles; PNG tiles are drawn too, in software.
+- Downloads missing tiles when there is a network (Wadamesh by default, or a
+  custom URL template), serving the tile on screen first, and prefetches an area
+  at a chosen zoom. Settings › Maps manages the source and the cache.
+- Layers, each switchable: **aircraft** from Remote ID (with track, operator and
+  take-off point), **Meshtastic nodes** (up to 1,024) and **waypoints**.
+- Tapping an entity opens a card; the card leads to the aircraft or node detail,
+  which offers a way back to the same map view. Overlapping entities offer a
+  picker.
+- A long press on the map creates a Meshtastic waypoint there.
+- Centres on and marks your position when GPS has a fix.
 
-Maps also carries the **Remote ID overlay** — aircraft, their tracks, the
-operator and the take-off point — rather than Remote ID growing a second map.
-An aircraft inherits the pan, the zoom and the cached tiles that already work.
-Tapping a drone selects it; the card names it and leads to its full detail.
+**What it does not do**
+- Fetch PNG tiles: there is no hardware PNG decoder, so a PNG download is
+  refused.
+- Route, search places, or show vector data.
 
-⚠️ With Remote ID listening there is no Wi-Fi (one co-processor, one mode), so
-online tiles then arrive only over wired Ethernet. This is why the Phase 4
-prefetch is a headline feature rather than a nicety.
+⚠️ Without GPS the map works but cannot centre on you; an amber chip says so and
+offers to switch GPS on. OpenStreetMap attribution is on screen whenever OSM
+tiles are.
 
-**OpenStreetMap attribution is mandatory** whenever OSM-derived tiles are on
-screen, however they reached the card. Nothing may cover it.
+**Needs** microSD (`needs_sd`); uses GPS if on (`wants_gps`). All boards.
+**Status** [Phases 3–4](../ROADMAP.md#phase-3--gnss-and-offline-maps).
 
 ## Compass
 
-Reads the magnetometer. Works with no GPS at all, which is why it sets none of
-the gates.
+A tilt-compensated compass.
+
+**What it does**
+- Shows heading from the fused motion frame (`svc_motion`: accelerometer,
+  gyroscope and magnetometer at 50 Hz, LILYGO's fusion), so the bearing holds
+  when the device is tilted.
+- Corrects for the display rotation.
+- Calibration is a guided tumble in **Settings › Sensors** (also offered in
+  first-run setup), stored in NVS.
+
+**What it does not do**
+- Declination (it points to magnetic north) or a map-linked bearing to a target.
+
+⚠️ Says "not calibrated" until calibrated, and "no magnetometer" where there is
+none.
+
+**Needs** nothing. V1 (both IMU variants), V2 and AIR — axes on V2 and AIR are
+LILYGO's table, unmeasured here.
+**Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
 ## Level
 
-A spirit level from the accelerometer, in two views: a bubble for a flat
-surface, a horizon line for a wall. Tap to zero against whatever the surface
-actually is.
+A spirit level.
 
-⚠️ **The axis signs are assumed, not measured.** Nothing has felt real gravity.
-Two conventions are marked with `SIGN CHECK` comments in
-[`app_level.c`](../../components/app_level/app_level.c): the bubble rises to the
-*high* side, and rolling the case clockwise moves the horizon clockwise. If
-either runs backwards on the board, flip the sign **at its labelled site** — not
-downstream, where the next person finds two compensating errors.
+**What it does**
+- Two views chosen by attitude: a **bubble** when lying flat (both axes), a
+  **horizon line** when held upright against a surface.
+- Tap to zero against the actual surface; tap again to reset.
+
+**What it does not do**
+- Measure angles between two surfaces, or log.
+
+⚠️ The sign of each axis is marked `SIGN CHECK` in `app_level.c` and still has
+to be confirmed against real gravity.
+
+**Needs** nothing ("no accelerometer" where there is none). All boards.
+**Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
 ## GPS Info
 
-Satellites, fix quality, constellations, and the receiver's own state. Needs
-GNSS switched on.
+What the GNSS receiver is doing.
 
-## Camera · Gallery · Recorder · Music · Files
+**What it does**
+- **Sky**: satellites by azimuth and elevation, per constellation, marked in use
+  or in view.
+- **Signal**: per-satellite signal strength.
+- **Status**: fix (none / 2D / 3D), latitude, longitude, altitude, speed,
+  course, HDOP, UTC.
+- **Share position** as a `geo:` QR code.
 
-The microSD apps. Each needs a card mounted and says so when there is none.
+**What it does not do**
+- Choose constellations or rate: the receiver runs its own configuration (the
+  constellation set is a board strap).
 
-Camera and Recorder are the two whose hardware is least proven: the simulator
-deliberately returns *no* frame and *no* microphone rather than faking either,
-because a simulator that pretends to have hardware is worse than one that admits
-it does not.
+**Needs** GPS switched on (`needs_gps`). All boards.
+**Status** [Phase 3](../ROADMAP.md#phase-3--gnss-and-offline-maps).
+
+## Camera
+
+**What it does**
+- Live preview from the MIPI-CSI sensor, rotated by the P4's 2D engine to the
+  display's angle.
+- Shutter: hardware JPEG to `/sdcard/DCIM`; the thumbnail of the last shot opens
+  it in Gallery.
+- Reads **QR codes** from the preview, four times a second on its own task, and
+  offers what it found in a banner. Nothing a code says is ever acted on without
+  a tap.
+
+**What it does not do**
+- Video, zoom, flash, or settings (exposure, resolution).
+
+**Needs** microSD (`needs_sd`). All boards (OV2710).
+**Status** [Phase 2](../ROADMAP.md#phase-2--core-apps) · codes:
+[C](../ROADMAP.md#c--codes-contacts-and-calendar).
+
+## Gallery
+
+**What it does**
+- Lists JPEG and PNG images from `/sdcard/DCIM` (the card root if it has none),
+  full screen with previous/next, and deletes.
+- Reads **QR codes** in the image being shown, from pixels already decoded, and
+  offers them in a banner.
+
+**What it does not do**
+- Edit, rotate, zoom, albums, or video.
+
+**Needs** microSD (`needs_sd`). All boards.
+**Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
 ## Notes
 
-A plain-text editor over the microSD. Three traps were found by reading LVGL
-rather than assuming it:
+Plain-text notes, one `.txt` per note in `/sdcard/notes`, readable on a computer.
 
-- ⚠️ **The Enter key had to be built.** `os_input` mapped `LV_SYMBOL_OK` to
-  *closing the keyboard*, and no newline key existed in any of the six layouts,
-  because every caller before Notes was a single-line field. The bottom-right
-  key is now shared: a newline glyph over a multiline field, the tick over a
-  single-line one — and the accessory keyboard's Enter makes the same split by
-  asking the focused field for its `one_line` flag, never a remembered one. It
-  used to read a global written on focus, and the field an opening screen
-  auto-focuses sends no focus event: letters went in, Enter did nothing.
-- **Dragging already means scrolling.** LVGL selects text by dragging across it;
-  on a long note, dragging is also how you scroll. Both cannot be the default,
-  so selection is an explicit mode.
-- **Character indices are not byte offsets.** LVGL reports selections in
-  characters; C string operations need bytes. Our text is UTF-8 and the custom
-  font exists precisely for á é í ó ú ñ ü ç ß, so treating one as the other
-  slices a character in half and corrupts the file — and only for people who
-  type accents, which is five of the six languages. `os_text` is that
-  arithmetic, host-tested.
+**What it does**
+- List with the first line and a relative time, and search.
+- Editor with a real newline key, word count, and a selection mode (long press)
+  with copy, cut, paste and undo.
+- **Share as a code** (QR), and receives text from a scanned code
+  (`os_notes_import`).
+
+**What it does not do**
+- Formatting, checklists, folders, or sync.
+
+⚠️ A note longer than a QR version 20 can hold says so rather than drawing an
+unreadable code.
+
+**Needs** microSD (`needs_sd`). All boards.
+**Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
+
+## Contacts
+
+An address book that is a real `.vcf` on the internal partition
+(`/store/contacts.vcf`), so it survives a missing card and a reflash.
+
+**What it does**
+- List with search (names, organisation, every phone and email; accents and
+  phone separators ignored), detail, editor.
+- Fields: first and last name, organisation, job title, several phones and
+  emails with their type, birthday (with or without a year), note. Properties it
+  does not model are kept and re-emitted untouched.
+- **Import** `.vcf` files from the card (vCard 2.1, 3.0, 4.0), showing new,
+  duplicate and skipped counts **before** anything is written.
+- **Share as a code** (MECARD QR).
+- Birthdays appear in Calendar.
+
+**What it does not do**
+- Photos (dropped on import, and the summary counts them), groups, favourites,
+  sync, automatic merging of duplicates, calling or messaging.
+- Export `.vcf` to the card.
+- **Save a contact from a scanned code**: the code screen still offers "Save
+  contact" as unavailable.
+
+**Needs** nothing. All boards.
+**Status** [C3](../ROADMAP.md#c--codes-contacts-and-calendar).
+
+## Meshtastic
+
+A Meshtastic client over LoRa, always `CLIENT_MUTE` (it never relays).
+
+**What it does**
+- Conversations: channels and PKC direct messages, with delivery state, retries,
+  quoted replies, emoji reactions and per-conversation muting.
+- Node list: search, sort, favourites, hops, signal, battery and position;
+  node detail with distance, bearing, telemetry, "ask who this is" and
+  **traceroute**.
+- **Waypoints**: a Pins tab, an editor, sending to a channel or sealed to one
+  direct chat, locking, expiry, delete for me or for everyone.
+- Position and device telemetry broadcasts, within the airtime budget.
+- Settings › Meshtastic: identity, EU868 presets (including SFNarrow), channels,
+  a manual channel editor, **QR join and share**, alerts, location precision,
+  antenna (internal or MMCX).
+- Notifications per channel and per direct chat; the mesh layer in Maps.
+
+**What it does not do**
+- MQTT, relaying, remote administration, store-and-forward, range test, canned
+  messages, ignored nodes, compressed text — all decided out.
+- Regions other than EU868; transmit power control (always the PA ceiling).
+
+**Needs** microSD (`needs_sd`; messages and nodes live on it). Radio on **V1
+only** — V2's LR2021 and the AIR's LR1121 have no backend, so the app opens
+with the radio off.
+**Status** [Phase 6](../ROADMAP.md#phase-6--meshtastic) · **Design**
+[MESHTASTIC.md](MESHTASTIC.md).
 
 ## Calendar
 
-A month grid with the first day of the week following the locale. Events are
-parked until there is a reason for them; the grid and the date arithmetic
-(`cal_dates`) are host-tested on their own.
+**What it does**
+- Three levels: years (1900–2100), a year of twelve months, and a month that
+  scrolls continuously; the first day of the week follows the locale.
+- **Events** in `/store/calendar.ics`: title, place, notes, all-day or timed,
+  repeat (daily, weekly, monthly, yearly), and an alert (at the time, 5/15/30
+  minutes, 1 hour or 1 day before) that fires with the app closed.
+- **Birthdays** from Contacts, marked on the grid.
+- A repeat rule it does not understand is kept verbatim, shown as "kept as it
+  came", and the event appears on its start date only — never guessed.
+
+**What it does not do**
+- **Import or export `.ics` from the screen**: the service can import a file,
+  but no screen calls it yet.
+- Add an event from a scanned code, several calendars, invitations, time zones
+  per event, or sync.
+
+**Needs** nothing. All boards.
+**Status** [C4](../ROADMAP.md#c--codes-contacts-and-calendar).
 
 ## Calculator
 
-Scientific keypad plus a session history, with the **unit converter inside it**
-rather than beside it: converting is arithmetic on a number you often just
-calculated, and a separate app would mean retyping it.
+**What it does**
+- **Basic**, **Scientific** (with the `2nd` layer and degrees/radians/grads) and
+  a **Converter** (angle, area, data, energy, force, fuel, length, mass, power,
+  pressure, speed, temperature, time, volume), laid out for each orientation.
+- A session history.
 
-The engine (`calc_engine`) and the converter tables (`conv_engine`) are pure C
-and host-tested. Fonts were the interesting problem — the keypad needs maths
-glyphs the UI face does not carry, solved from DejaVu Sans, which LVGL already
-vendors with its licence, rather than deepening the licence surface.
+**What it does not do**
+- Keep history after closing (by design), graphing, or programming.
 
-## Stopwatch · Timer
+**Needs** nothing. All boards.
+**Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
-⚠️ **The counting does not live in the app.** `lv_tick` stops being trustworthy
-the moment the screen sleeps, and an app that is closed is not running at all.
-Both read `chrono`, a host-tested monotonic source, and both keep running with
-the app shut — `svc_timer` owns the countdown and posts the notification.
+## Stopwatch
 
-⚠️ **The device cannot make a sound of its own.** `os_audio` exposes volume and
-the three-state ringer and nothing else: no tone, no beep. The board HAL has
-only raw PCM. A timer therefore ends in a notification and a vibration, not a
-chime, until somebody writes a tone generator.
+**What it does**
+- Elapsed time and laps, from a monotonic clock that SNTP or GNSS cannot move.
+- The value and laps survive closing and reopening the app.
+
+**What it does not do**
+- Keep counting while the app is closed.
+
+**Needs** nothing. All boards.
+**Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
+
+## Timer
+
+**What it does**
+- A countdown with pause and resume, showing when it ends.
+- Keeps counting with the app closed (`svc_timer`); at the end it notifies,
+  vibrates and sounds according to the ringer mode.
+
+**What it does not do**
+- Several timers at once.
+
+**Needs** nothing. All boards; sound on V1 only (the V2/AIR codec is not
+driven).
+**Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
 ## Alarms
 
-The promise, stated exactly, permanently on screen in all six languages:
+**What it does**
+- Up to 24 alarms, each with a label, days of the week (or once) and vibration.
+- Rings with the app closed and over the lock screen; snooze (nine minutes by
+  default) or dismiss.
+- Stored in `/store`, so an alarm survives a missing card; the RTC's hardware
+  alarm is armed alongside as a backstop against clock changes.
 
-> **An alarm rings while the device is powered on. The screen may be off or
-> locked; the device may not be.**
+**What it does not do**
+- Ring with the device **switched off**.
 
-⚠️ That is the one thing about this feature that will surprise someone, and
-discovering it at 06:45 is not acceptable. There is no sleep support anywhere in
-this firmware — `esp_sleep` appears nowhere — so there is nothing to wake *from*.
+⚠️ On screen, in six languages: an alarm rings while the device is powered on;
+the screen may be off or locked, the device may not be.
 
-The PCF8563's hardware alarm is armed alongside every scheduled one and its
-interrupt is genuinely wired (`PCF8563 INT → XL9535 IO12 → expander INT → P4
-GPIO 5`), so the path to a future power-off alarm exists. Today the chip is a
-**backstop**: a battery-backed second opinion that survives the system clock
-being yanked by SNTP or a GNSS fix.
+**Needs** nothing. All boards; sound on V1 only.
+**Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
-Alarms is also what forced the internal filesystem. Notes and Calendar were put
-on the microSD deliberately to avoid that work; an alarm cannot be, because an
-alarm that vanishes when you pull the card is not an alarm. That is why
-`os_store` exists, on LittleFS rather than the SPIFFS the partition line named
-for two years: this is a battery device with no graceful shutdown, and a store
-that cannot survive a power cut is the wrong foundation for something whose
-whole job is to still be there tomorrow morning.
+## Music
+
+**What it does**
+- Plays **WAV and MP3** from the card (Helix decoder), with ID3v1/v2 titles,
+  artists and albums.
+- Folder browser, queue, shuffle, repeat all / one.
+- Keeps playing while you use other apps; a now-playing bar follows you across
+  the OS and on the lock screen. A notification tone never interrupts a track.
+
+**What it does not do**
+- FLAC, AAC or OGG; playlists files; streaming; Bluetooth audio (the radios are
+  BLE only).
+
+**Needs** microSD (`needs_sd`). V1 only for sound (ES8311).
+**Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
+
+## Recorder
+
+**What it does**
+- Records the microphone to 16-bit mono WAV at 16 kHz in `/sdcard/recordings`,
+  with a live level meter.
+- Plays takes back and deletes them. The accessory keyboard's microphone key
+  opens it.
+
+**What it does not do**
+- Compressed formats, editing, or recording while music plays (one codec).
+
+**Needs** microSD (`needs_sd`); says "No microphone" where there is none. V1
+only (ES8311).
+**Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
+
+## Files
+
+**What it does**
+- Browses the card, with Back going up a folder.
+- Previews text and images, shows sizes, and deletes.
+
+**What it does not do**
+- Rename, move, copy, or create folders; open other file types.
+
+⚠️ A folder whose name holds a character the card's filesystem will not accept
+cannot be opened, and says so.
+
+**Needs** microSD (`needs_sd`). All boards.
+**Status** [Phase 2](../ROADMAP.md#phase-2--core-apps).
 
 ## Remote ID
 
-The aircraft broadcasting ASTM F3411 identification around you: a live list, a
-detail with every field the standard defines, and the map overlay.
+Aircraft broadcasting ASTM F3411 / EU Remote ID around you.
 
-Aircraft are keyed by **UAS ID, not by transmitter address** — a transmitter
-that rotates its address mid-flight is one aircraft, not a stream of new ones.
-An absent field reads as absent rather than as zero, because 0,0 is a real place
-in the Atlantic.
+**What it does**
+- Receives all four technologies — Bluetooth 4 legacy, Bluetooth 5 Long Range,
+  Wi-Fi Beacon and Wi-Fi NAN — on the co-processor.
+- A live list with counters, and a detail with every group the standard defines:
+  identification, classification, position and movement, accuracy, self ID and
+  operator.
+- Aircraft are keyed by **UAS ID**, not transmitter address; an absent field
+  reads as absent, not zero.
+- Hands an aircraft to Maps, which draws its track, operator and take-off point.
+- Notifies a new aircraft with the app closed.
 
-A new aircraft raises a notification with the app closed.
+**What it does not do**
+- Keep aircraft after a reboot (in RAM by decision), log to a file, or forward
+  anywhere.
 
-⚠️ Aircraft live in RAM and are gone at reboot, deliberately — see
-[ROADMAP.md](../ROADMAP.md) Phase 5 for why the persistent log was rejected.
+⚠️ Remote ID is only broadcast while an aircraft is powered on and nearby; an
+empty list does not mean empty airspace. With Remote ID on, the Wi-Fi station is
+off (one Wi-Fi MAC).
 
-Remote ID transmitters are deliberately **absent from the Bluetooth and Wi-Fi
-scanners**: a drone 60 m up is not a gadget in a Bluetooth list, and the same
-advertisement must not be counted twice.
+**Needs** Remote ID switched on (`needs_radio`). All boards (C6 on V1, C5 on V2
+and the AIR).
+**Status** [Phase 5](../ROADMAP.md#phase-5--co-processor-remote-id-wi-fi-and-bluetooth)
+· **Design** [REMOTEID.md](REMOTEID.md), [SCANNERS.md](../SCANNERS.md).
 
 ## Bluetooth
 
-A passive BLE scanner. Every device it lists came from an advertisement it
-overheard; it transmits nothing unless you explicitly switch active scanning on,
-and the setting says what that costs (it emits a `SCAN_REQ`).
+A passive Bluetooth LE scanner.
 
-It identifies thirteen kinds from the advertisement alone — iBeacon, the four
-Eddystone frames, Apple Continuity and Find My, Swift Pair, Fast Pair, Tile,
-Xiaomi, Tuya — and estimates distance from signal strength.
+**What it does**
+- Lists devices heard from their advertisements: name, identification (iBeacon,
+  Eddystone, Apple Continuity and Find My, Swift Pair, Fast Pair, Tile, Xiaomi,
+  Tuya…), smoothed signal and an estimated distance.
+- Sorting and filters (connectable, identified, named, near).
+- A detail per kind of device: the decoded payload, advertised services (with
+  the warning that the list is incomplete), address type and what it means.
+- Names the maker from the Bluetooth SIG company id and, for a public address,
+  from the IEEE block.
+- **Connect and read**, on explicit request, one device: its Device Information
+  (model, firmware, hardware, serial) and battery, cached so it is never read
+  twice.
+- The **unwanted-tracker watch** (`svc_trackers`) flags a tag that has stayed
+  with you across a real distance, and notifies.
 
-⚠️ **Distance is an estimate**, from a log-distance model over a smoothed RSSI.
-It is a shape, not a measurement.
+**What it does not do**
+- Pair, write, or subscribe to characteristics; connect to many devices at
+  once.
+- Classic Bluetooth (the co-processor is BLE only).
 
-It names the **maker** two ways where it can, and they answer different
-questions: the Bluetooth SIG company from the manufacturer data is what the
-device *says* it is; the IEEE address block is what its address says, which a
-device cannot choose. The second is only offered for a public address — a
-random or resolvable one belongs to nobody, so naming a vendor for it would be
-a fiction.
+⚠️ Distance is an estimate. A tracker that rotates its address every few minutes
+is not caught. Connecting is an active step the other device will notice.
+Remote ID transmitters are not listed here.
 
-⚠️ Both need lookup tables that are **not part of the firmware** — about a
-megabyte, changing monthly. The device downloads and builds them itself (Settings › Fabricantes); `tools/build-vendor-db.sh` compiles the same builder for the host to fill the simulator. They belong
-in `/store`, the LittleFS partition in internal flash — NOT on the microSD, as
-this said for a year. Settings › Storage says whether they are there. Without
-them the scanners show the address.
-
-Getting them onto a device that is already assembled means rewriting that
-partition, which holds alarms, contacts and the mesh config as well. With the
-current partition table, read it with `esptool read_flash 0xC30000 0x3D0000`,
-add the two files to the image with littlefs-python, and write it back. Read
-first, always — the partition is the user's data and the copy is the only way
-back. Devices still using the previous table have `storage` at `0xA30000` with
-size `0x5D0000`; back up their files before flashing the new table, then create
-a new, smaller LittleFS volume and restore the files that fit.
-
-The **unwanted-tracker watch** rides this same scan. It warns when a findable
-tag has stayed with you *across a real distance* — not merely for a long time,
-because sitting in a café for an hour would qualify every tag in the room. It
-needs GNSS for exactly that reason.
-
-⚠️ A tracker that rotates its Bluetooth address every few minutes is not caught
-this way. Apple's separated-mode AirTags rotate slowly enough; a detector that
-implied otherwise would be worse than none.
+**Needs** Remote ID or Bluetooth on (`needs_radio`). All boards. Vendor names
+need the tables downloaded in Settings › Manufacturers.
+**Status** [Phase 5](../ROADMAP.md#phase-5--co-processor-remote-id-wi-fi-and-bluetooth)
+· **Design** [SCANNERS.md](../SCANNERS.md).
 
 ## Wi-Fi
 
-A Wi-Fi analyser: the networks in range with signal, channel, width, PHY and
-security; channel crowding; a signal-over-time graph; and a rating.
+A Wi-Fi analyser.
 
-**The band is read, never asserted.** It used to say "This board is 2.4 GHz
-only" and explain that 80/160/320 MHz cannot exist here — true of a C6, false of
-a C5, and a claim about hardware the app cannot see. It names the bands the
-channels it was given fall in, so a co-processor that hears 5 GHz simply
-produces 5 GHz channels and the label follows.
+**What it does**
+- Four views: **networks** (SSID, BSSID, channel, width, PHY, security, maker),
+  **channels** (overlap on a 22 MHz spectral model), **time** (signal over the
+  last two minutes) and **rating** (the best channels).
+- The bands shown are the ones heard: 2.4 GHz on the C6, 2.4 and 5 GHz on the C5.
+- Works from the Remote ID sniffer or from the station, whichever is running.
 
-The channel model is 22 MHz wide, not 20 — the spectral mask is what overlaps,
-not the nominal spacing. A 20 MHz model reports zero overlap at Δ4 and would
-happily recommend channel 5 next to a loud access point on 1. A bonded HT40
-network occupies 2 × 22 MHz, not 40: modelling it as exactly 40 leaves it
-covering 0.95 of its own primary.
+**What it does not do**
+- Join a network — that is Settings › Wi-Fi ([WIFI.md](../WIFI.md)).
+- Capture packets, or see 80/160 MHz on a 2.4 GHz-only co-processor.
 
-Each row also names the access point's maker, from its BSSID's address block —
-the same table the Bluetooth scanner uses.
-
-Works off **either** the Remote ID sniffer or a Wi-Fi station scan — both list
-networks, so either will do.
+**Needs** Remote ID or Wi-Fi on (`needs_radio`). All boards.
+**Status** [Phase 5](../ROADMAP.md#phase-5--co-processor-remote-id-wi-fi-and-bluetooth)
+· **Design** [SCANNERS.md](../SCANNERS.md).
 
 ## Network
 
-Tools for the active Ethernet or Wi-Fi connection. **Explore LAN** sends ARP
-requests only to the current IPv4 segment (at most one /24) and lists detected
-devices with MAC, known manufacturer, gateway and ICMP response time. **Services**
-looks for common mDNS announcements. **Ping** graphs round-trip times;
-**Route** lists ICMP hops; **Ports** checks eight common TCP ports. Ping, Route
-and Ports accept an IPv4 address or domain, including `.local` names via mDNS.
+Tools for the active Ethernet or Wi-Fi connection.
 
-The launcher requires an IP connection. A timeout means only that a device or
-hop did not answer; it does not prove the device is absent or a port is closed.
-The simulator shows labelled example data and does not scan the host computer's
-network.
+**What it does**
+- **Explore LAN**: ARP requests to the current IPv4 segment (at most a /24);
+  devices with address, MAC, maker, gateway and self marked, and round-trip
+  time.
+- **Services**: common mDNS announcements.
+- **Ping** with a graph, **Route** (ICMP hops), **Ports** (eight common TCP
+  ports), each against an IPv4 address or a name, including `.local`.
+
+**What it does not do**
+- IPv6, scanning outside the local segment, OS fingerprinting, or reverse-DNS
+  and NetBIOS names.
+
+⚠️ A timeout does not prove a host is off or a port closed; Explore sends ARP
+requests, and says so.
+
+**Needs** an IP connection (`needs_internet`). Ethernet on V1; Wi-Fi on all
+boards.
+**Status** [Phase 5](../ROADMAP.md#phase-5--co-processor-remote-id-wi-fi-and-bluetooth).
+
+## NFC
+
+The ST25R3916 on the keyboard accessory, on Flipper Zero's ported stack.
+
+**What it does**
+- **Read** NFC-A, B, F, V and ST25TB: type, UID, ATQA/SAK and memory, one card
+  after another.
+- **MIFARE Classic**: "Read data" opens sectors with Flipper's dictionary (and a
+  `keys.txt` on the card first).
+- **Save** to the card (`.anfc`), and act from a read or a saved card:
+- **Write** a saved dump back — MIFARE Classic data blocks (never trailers or
+  block 0), and T2T / NFC-V / ST25TB memory.
+- **Emulate** an NFC-A UID, or a full MIFARE Ultralight / NTAG.
+
+**What it does not do**
+- Emulate a MIFARE Classic beyond its UID (needs custom-parity TX, not ported).
+- Recover unknown Classic keys (nested, darkside, hardnested), read DESFire
+  contents, or clone "magic" cards.
+
+**Needs** the keyboard accessory (`needs_keyboard`, hidden without it). V1 and
+V2.
+**Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**
+[NFC.md](NFC.md).
 
 ## Sub-GHz
 
-The 300–928 MHz radio on the keyboard accessory, so **the app is not on Home
-without the keyboard** — the chip is on a board that is not plugged in, which is
-not the same as a setting somebody turned off.
+The CC1101 on the keyboard accessory, on Flipper Zero's ported stack.
 
-Four segments. **Escuchar** listens on one frequency and lists what the
-decoders recognise — 23 fixed-code families, Flipper Zero's own, each row
-showing the key that protocol found and how many times the parcel repeated.
-**Grabar** records the raw timings, which is what the interesting signals need:
-most of what a remote sends has no decoder, and a recording replays verbatim
-without anyone having understood it. **Guardados** is the microSD — Flipper's
-own `.sub` files, so they interchange with a Flipper — one file per signal,
-swipe-to-delete. **Analizar** sweeps the band and says where a signal is, and
-hands the channel it found to Escuchar.
+**What it does**
+- **Listen** on one frequency and decode 23 fixed-code families (Princeton,
+  CAME, Nice Flo, Holtek, Linear, Gate TX, Hörmann…); Nice FloR-S is named as a
+  rolling code.
+- **Record** raw timings, gated on a learned noise floor.
+- **Saved**: Flipper's own `.sub` files, so they interchange with a Flipper.
+- **Send** a saved signal — raw timings, or a decoded key rebuilt by its
+  protocol's encoder.
+- **Analyse**: sweeps the band, ranks where a signal is, and hands the channel to
+  Listen.
+- The antenna path (315 / 434 / 868–915 MHz) follows the frequency by itself;
+  it tunes below 300 MHz too, less sensitively.
 
-The frequency chip also names the **antenna path** in circuit (315 / 434 /
-868 MHz), because the module filters one band at a time and a frequency on the
-wrong path hears nothing. Picking a frequency moves the switch; you are never
-asked to do it yourself.
+**What it does not do**
+- Decode rolling-code families (Keeloq and the rest need a manufacturer
+  keystore this build cannot carry), or replay one — a receiver refuses a code
+  it has seen.
+- Jam, send a continuous carrier, or brute-force codes.
 
-⚠️ **Sending asks first, every time**, naming the protocol, the frequency and
-the modulation about to go out. Transmitting is regulated and it is the one
-thing in this app a person is answerable for. There is no jammer, no continuous
-carrier and no rolling-code brute force here, and there will not be.
+⚠️ Sending asks first, every time, naming the protocol, frequency and
+modulation, and reminds that transmitting is only for equipment you own and in
+the permitted band.
 
-⚠️ **Rolling-code remotes are not decoded** (Keeloq, Somfy, Security+ and the
-rest): they need a manufacturer keystore this build does not carry. Nice FloR-S
-is the exception that is *named* — the app says it is a rolling code and cannot
-be replayed, rather than showing nothing. Any of them can still be recorded,
-and a recording of a rolling code opens nothing twice, which is the point of a
-rolling code.
+**Needs** the keyboard accessory (`needs_keyboard`). V1 and V2. Landscape first.
+**Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**
+[SUBGHZ.md](SUBGHZ.md).
 
-⚠️ Saved signals are **Aether's own `.asub` format**, not a Flipper `.sub`. The
-timings inside are the same convention, so the conversion is small, but the
-files do not interchange yet.
+## Espectro
+
+What is using the 2.4 GHz band, from the accessory's nRF24L01.
+
+**What it does**
+- Sweeps channels 0–125 (or the ISM band 0–85) and shows **occupancy**: of the
+  recent sweeps, how often each channel was busy.
+- **Bars** (what is busy) and a **waterfall** (when it was busy), sharing one
+  channel axis and cursor; peak marker.
+- Options: range, cadence (fast / balanced / sensitive), window, and an absolute
+  or automatic colour scale; pause and clear.
+
+**What it does not do**
+- Measure power: the nRF24's RPD is one bit per channel (above −64 dBm or not),
+  and the screen says so.
+- Decode what it sees.
+
+**Needs** the keyboard accessory (`needs_keyboard`). V1 and V2.
+**Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**
+[ESPECTRO.md](ESPECTRO.md).
 
 ## Updates
 
-The firmware of both chips, from the microSD card: what is installed (the
-system, its slot and date; the co-processor, and whether it is the one the
-system carries), where updates come from (the card; the Internet is shown as
-coming soon), and every firmware file in `/update` and the card root.
+The firmware of both chips, from the microSD card.
 
-A file is recognised by its own header, not its name, and is one of three
-things: **System + co-processor** (a P4 image, which carries its co-processor),
-**Co-processor only**, or **not compatible with this device** — said in exactly
-those words, never naming the board it was for. Installing asks first, with the
-checks it made; the system can be installed keeping the current co-processor.
-Writing raises the same full-screen curtain as every firmware write, and a
-system install restarts into the new image, which the bootloader abandons if it
-does not start. See [UPDATES.md](UPDATES.md).
+**What it does**
+- Shows what is installed: the system (version, slot, date) and the
+  co-processor, and whether it is the one the system carries.
+- Lists every firmware file in `/update` and the card root, recognised by its
+  **header**, not its name: *System + co-processor*, *Co-processor only*, or
+  *Not compatible with this device*.
+- Installs with a confirmation that lists its checks; the system can be
+  installed keeping the current co-processor. The write happens under a
+  full-screen curtain; a system install restarts into the new image and rolls
+  back by itself if it does not boot.
+
+**What it does not do**
+- Download from the Internet (shown as coming soon).
 
 ⚠️ On battery alone it will not write below 50 %; on a cable there is no
-minimum. The confirmation says which applies and why the button is off.
+minimum.
+
+**Needs** nothing (the card, to find files). All boards.
+**Status** [U](../ROADMAP.md#u--firmware-updates) · **Design**
+[UPDATES.md](UPDATES.md).
 
 ## Settings
 
-Grouped the way a phone groups them: connections first, then the device, then
-the sensors, then the dangerous end. Each radio has its own row with its state
-beside it and its own screen behind it; airplane mode carries its switch in the
-row, because there is nothing behind it to drill into.
+Five sections, in both orientations: **Connections**, **Display & sound**,
+**Security & preferences**, **Location & maps**, **System**.
 
-Every control here that the control centre also owns follows it live — the shade
-opens *over* this screen, so a switch that read its value once would sit there
-showing the old position while the tile above said the opposite.
+**What it does**
+- **Connections**: airplane mode; Wi-Fi (join, saved networks, the network's
+  details); Bluetooth; Remote ID; Meshtastic (identity, radio, channels, QR,
+  alerts, location, antenna); Ethernet; manufacturer tables.
+- **Display & sound**: brightness, screen-off timeout, rotation, sound and
+  haptics (ringer mode, keypress vibration), notifications (banner, per-app
+  silence).
+- **Security & preferences**: lock screen and PIN, keyboard (which keyboards,
+  the accessory's backlight, LEDs and rotation), language, date and time, Home
+  and wallpaper.
+- **Location & maps**: GNSS, map tiles (source, cache, download).
+- **System**: power and battery (level, draw, voltage, temperature, health,
+  power source), sensors (compass calibration), storage (card and internal,
+  pruning), background services, about, factory reset.
+- Every control the control centre also owns follows it live.
+
+**What it does not do**
+- Accounts, backup or restore; a factory reset clears settings, never the card.
+
+**Needs** nothing. All boards; the battery screen has no gauge on V2 and the
+AIR yet.
+**Status** [Phase 1](../ROADMAP.md#phase-1--os-shell).
+
+## Power
+
+The power menu as a tile, because V1's power button has no confirmed GPIO yet.
+
+**What it does**
+- **Power off** (a second tap confirms; the card is unmounted first) or
+  **restart** (on V2 and the AIR a full power cycle, letting the rails
+  discharge). Not offered while a firmware write is running.
+
+**Needs** nothing. All boards.
+**Status** [Phase 0](../ROADMAP.md#phase-0--platform-build-and-bring-up).
 
 ---
 
 ## Two rules these apps are built to
 
 **A limitation belongs on screen, not in this file.** Alarms' "only while
-powered on", the tracker watch's rotating-address gap, the BLE scanner's
-"distance is an estimate" — each is drawn in the app, in six languages. This
-document records them; it is not where the user finds them.
+powered on", the tracker watch's rotating-address gap, the scanner's "distance
+is an estimate" — each is drawn in the app, in six languages. This document
+records them; it is not where the user finds them.
 
 **A control that cannot work is worse than no control.** The screenshot tile
-appears only when there is a card to write to. The Wi-Fi screen offers no "Join"
-button while the co-processor that would do the joining does not exist. A gated
-app is dimmed and, when tapped, says which switch to go and find.
+appears only when there is a card to write to. A gated app is dimmed and, when
+tapped, says which switch to go and find. An action the device cannot perform is
+shown off, with the reason written on the button.
