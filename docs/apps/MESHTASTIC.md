@@ -459,10 +459,10 @@ already answers. The only hand-written part is the `WHY_*` entry in
   the simulator by `--test-meshtastic` (receive, lock, send, SENT → REPEATED,
   edit, timed expiry, refusals, retraction, delete for me and for everyone,
   reload, the Pins tab, detail, map pin and card, and a long press), plus
-  `--test-maps`, `--audit-fonts`, `--audit-touch` and `--smoke`. What the air
-  has to confirm against stock nodes and the Android/iOS clients: that they draw
-  a `Waypoint` we sent, honour our `INT32_MAX`, and accept our `expire = 1`
-  retraction.
+  `--test-maps`, `--audit-fonts`, `--audit-touch` and `--smoke`. On the air
+  (2026-09-30, below) a stock T-Deck decodes ours on a channel and sealed to it,
+  and we store its own, icon included. Still unchecked: that a phone app *draws*
+  ours, honours `INT32_MAX`, and accepts our `expire = 1` retraction.
 - **Replies and emoji reactions.** Text replies
   carry `reply_id`; tapbacks carry the emoji flag and the referenced packet ID.
   The chat shows a compact quote above replies and reaction counts on the
@@ -503,8 +503,69 @@ header, its channel cannot be decrypted, or no `User` packet has reached us.
 This is not evidence that every such sender has a broken NodeInfo codec. The
 automatic request is limited to decoded text senders and nameless nodes heard
 in the last five minutes to avoid a request storm.
-The recent QR and telemetry changes, the identity exchange with stock peers,
-and traceroute to a peer without cached NodeInfo need renewed field checks.
+Telemetry, the identity exchange and traceroute were checked against a stock
+peer on 2026-09-30 (next section). QR links and traceroute to a peer without
+cached NodeInfo were not.
+
+### Field check against a stock T-Deck (2026-09-30)
+
+A V1 running Aether and a T-Deck Plus on stock 2.7.26.54e0d8d, both on the
+Mac's USB, on SFNarrow, a metre apart. The T-Deck was driven through the
+Meshtastic Python library; Aether through a temporary serial harness calling
+the same `svc_mesh` API the app calls (removed the same day). Every line was
+seen decoded on the far side, not inferred from our own log.
+
+| Checked | Result |
+|---|---|
+| Channel text, both ways | ✓ |
+| PKC direct message, both ways, with ack | ✓ we ack theirs sealed; a stock retry of a DM we already acked is acked again |
+| NodeInfo announce, and our answer to their request | ✓ CLIENT_MUTE role and key; the answer carries their `request_id` |
+| Their NodeInfo | ✓ names, model, key |
+| Telemetry, both ways | ✓ battery (101 on USB), voltage, Channel Util, Air Util TX |
+| Their position | ✓ stored as sent, already truncated by *their* channel's `position_precision` |
+| Quoted reply and reaction, both ways | ✓ `reply_id`, `emoji = 1` |
+| Alert (port 11) from them | ✓ filed as text |
+| Traceroute, both ways | ✓ the reply comes back, SNR towards and back reported |
+| Waypoints, both ways, on a channel and sealed to one node | ✓ icon, expiry, description; the sealed one acked |
+| DM retries with the T-Deck unable to transmit | ✓ after a fix — SENDING through three attempts, then UNACKED; acked on a retry once it transmits again |
+| Asking a node we do not know for its NodeInfo | ✓ on our side — asked once, with our full User, acked by the T-Deck; it did not answer, for the stock reasons below |
+| Our position broadcast | ✗ not checked: no GNSS fix indoors |
+
+**Three bugs, found and fixed that day**, each with a test that fails without
+its fix:
+
+1. **A relay repeating our DM counted as its delivery.** The echo rule is for
+   broadcasts; a DM waits for its recipient's ack.
+2. **Our NodeInfo request carried an empty payload.** Stock firmware files the
+   User a NodeInfo carries under the sender, so the app on the T-Deck showed us
+   with no name, role or key the moment we asked. Android puts its own User in
+   a request; so do we.
+3. **The node list stored one name per node.** Every short name was lost on
+   reboot, and a nameless node came back named `!<num>`, which read as
+   introduced, so it was never asked again. Old files heal on load.
+
+**Stock NodeInfo replies are rationed** — read from the T-Deck's own log
+(`security.debug_log_api_enabled`), not inferred:
+
+- A node answers **a given requester at most once per 12 hours**, and the
+  clock starts when a request is *heard*: `NodeInfoModule` is promiscuous, so a
+  request we send to **some other node** starts it too. On a live mesh, where
+  we ask unknown text senders, a stock neighbour may not answer us for half a
+  day.
+- It sends **no NodeInfo within ~10 minutes of its last**, scaled by
+  congestion: `1 + (online − 40) × 2^SF / (BW_kHz × 100)`. On SFNarrow (SF7,
+  62.5 kHz) with ~90 nodes online that measured **1251–1398 s**, growing with
+  the mesh. A request inside that window goes unanswered *and* starts the
+  12-hour clock, so a node that has just booted cannot usefully be asked for
+  ~20 minutes.
+- `lora.tx_enabled = false` silences a stock node without a reboot, which is
+  how the retry test was run.
+
+**Caution for the next field check.** A NodeInfo injected through a client
+*as the local node*, without `macaddr`, overwrote that node's own entry; on the
+next boot the firmware found its number "in use by another MAC" and picked a
+random one (`!f6973ca4` became `!0f18702b`). Never send a hand-built User as
+the local node.
 
 ### Out, and why
 

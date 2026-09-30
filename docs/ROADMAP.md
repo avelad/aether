@@ -32,8 +32,8 @@ simulator run, is never recorded as hardware verification.
   run every image since. The shell, the core apps, the co-processor link, Remote
   ID, Wi-Fi, NFC, Sub-GHz, the 2.4 GHz scanner and the keyboard accessory have
   all been exercised on it. Meshtastic interoperates with a stock T-Deck
-  (firmware 2.7.26) on SFNarrow, and field testing of the protocol is under
-  way.
+  (firmware 2.7.26) on SFNarrow; the v2 features were checked against it on
+  2026-09-30, and only our position broadcast and QR links remain.
 - **Every assumption that could have invalidated the architecture has been
   answered** (Phase 7.2): the SDIO link coexists with the microSD, the co-processor
   switches modes without a reboot, and the SKY13453 antenna switch concerns only
@@ -43,8 +43,8 @@ simulator run, is never recorded as hardware verification.
   audio codec wired.
 - **The largest open debts:** Wi-Fi credentials are not encrypted at rest (NVS
   encryption needs an irreversible eFuse decision), the power budget and soak
-  run have not been done, and the Meshtastic v2 features still need their
-  field check against stock peers.
+  run have not been done, and Meshtastic's position broadcast still needs a
+  field check (it needs a GNSS fix outdoors).
 
 ---
 
@@ -75,7 +75,7 @@ builds.
 | [3 · GNSS and offline maps](#phase-3--gnss-and-offline-maps) | ✅ | Remote ID track polyline from a real aircraft |
 | [4 · Online maps](#phase-4--online-maps) | ✅ | — |
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | NVS encryption; GATT walk and BT beside a joined station on the board |
-| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | v2 features against stock peers; LoRa on V2/AIR |
+| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Position broadcast and QR on the air; LoRa on V2/AIR |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Power budget, soak run, airplane-mode rail |
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LR1121, AXP517, ES8389 unwired |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; LR2021, AXP517, ES8389 unwired |
@@ -227,7 +227,7 @@ offline. PNG is refused at download (no hardware decoder).
 
 ## Phase 6 — Meshtastic
 
-**State: 🟡 — field testing against stock peers in progress (2026-09-30).**
+**State: 🟡 — v2 checked against a stock T-Deck on 2026-09-30; position broadcast and QR links remain.**
 Detail: [MESHTASTIC.md](apps/MESHTASTIC.md)
 
 Scope is LoRa only; this handheld is always `CLIENT_MUTE` (never relays). EU868
@@ -245,18 +245,19 @@ ceiling (22 dBm) with the airtime budget enforced and shown in Settings.
 | Notifications (per channel / DM, muting, aggregation) | ✅ | |
 | Maps layer (nodes, distance, bearing) | ✅ | |
 | Position broadcast | 🟢 | Field check owed |
-| Device telemetry (battery, voltage, channel/air util) | 🟢 | Received values shown; our broadcast every 30 min — field check owed |
+| Device telemetry (battery, voltage, channel/air util) | ✅ | Both ways with a stock T-Deck, 2026-09-30; ours every 30 min |
 | Favourites, search, sort | ✅ | |
-| Quoted replies and reactions | 🟢 | Field check owed |
-| Traceroute | 🟡 | Request seen crossing the mesh; the return path to the handheld not yet confirmed |
-| Waypoints (map, Pins, editor, private shares) | 🟢 | Simulator suite; interoperability with stock nodes and the Android/iOS apps untested |
-| `ALERT_APP` (port 11) | 🟢 | Received as text |
+| Quoted replies and reactions | ✅ | Both ways with a stock T-Deck, 2026-09-30 |
+| Traceroute | ✅ | Both ways with a stock T-Deck, 2026-09-30; the reply returns |
+| Waypoints (map, Pins, editor, private shares) | ✅ | Both ways with a stock T-Deck, on a channel and sealed; whether a phone app draws ours is untested |
+| `ALERT_APP` (port 11) | ✅ | Received as text from a stock T-Deck |
 | LoRa on V2 (LR2021) / AIR (LR1121) | ⛔ | No `board_lora_*` backend; `mesh_phy` needs no change |
 
 **Open**
 
-- Complete the field checks marked 🟢/🟡 above against a stock node and both
-  official apps.
+- Position broadcast and QR links on the air; whether the Android/iOS apps
+  draw our waypoints. Results and stock quirks of the 2026-09-30 check (NodeInfo
+  replies are rationed to one per requester per 12 h): MESHTASTIC, *Field check*.
 - Confirm the SX1262 high-power PA path and measure conducted power
   (MESHTASTIC §10).
 
@@ -301,7 +302,7 @@ arrived and runs continuously; what remains is the measured, long-duration part.
 - [ ] **Soak run.** Multi-hour run with Remote ID, Meshtastic and the scanners
       on; heap minimum, task stacks, no watchdog.
 - [ ] **Airplane mode** cuts the co-processor rail and recovers the link.
-- [ ] Meshtastic v2 field checks (Phase 6).
+- [ ] Meshtastic position broadcast and QR links on the air (Phase 6); the rest of v2 was checked 2026-09-30.
 - [ ] Level sign checks, Compass variants (Phase 2).
 - [ ] NFC emulation against a reader, and the RFAL writes against real tags (K).
 - [ ] GATT walk; Bluetooth beside a joined station; Network tools on both interfaces (Phase 5).
