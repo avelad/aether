@@ -25,6 +25,8 @@ dependencies.lock
 
 # Claude Code local (per-user) settings
 .claude/settings.local.json
+# Per-machine preview servers for the desktop app (npm run docs / flasher).
+.claude/launch.json
 
 # Node tooling (only for optional web/lint helpers, if ever added)
 node_modules/
