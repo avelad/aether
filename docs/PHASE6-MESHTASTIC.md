@@ -504,7 +504,9 @@ receives channel traffic and answers requests addressed to itself.
 | `ROUTING_APP` (5) | Receive ACK/NAK and answer directed `want_ack`; no relay |
 | `TELEMETRY_APP` (67) | Decode received DeviceMetrics (battery, voltage, Channel Util, Air Util TX); transmit our measured battery/voltage and one-minute detected channel activity plus one-hour TX airtime on the primary channel every 30 minutes. Other telemetry variants are ignored |
 | `TRACEROUTE_APP` (70) | Send route requests, decode matching replies, answer requests addressed to us; no relay |
-| `TEXT_MESSAGE_COMPRESSED_APP` (7), `ALERT_APP` (11), `WAYPOINT_APP` (8) | Waypoints (8): received, stored, shown and sent (see v2 status). Compressed text (7) and alerts (11): not displayed or decoded as user messages yet |
+| `WAYPOINT_APP` (8) | Received, stored, shown and sent (see v2 status) |
+| `ALERT_APP` (11) | Not displayed or decoded as a user message yet |
+| `TEXT_MESSAGE_COMPRESSED_APP` (7) | Ignored, by decision (see *Out, and why*) |
 | Other registered or private ports | Header can identify the sender, but the payload is ignored; no generic application handler |
 
 The node list may therefore show an ID when a packet is only a visible mesh
@@ -525,6 +527,9 @@ and traceroute to a peer without cached NodeInfo need renewed field checks.
 - **Range test** — floods the channel by design.
 - **Neighbour info**, **detection sensor**, **audio/codec2**.
 - **Canned messages** and **ignored nodes** — decided (2026-09-30): not wanted.
+- **Compressed text** (port 7, Unishox2) — decided (2026-09-30): not wanted.
+  Stock firmware neither sends nor decompresses it (both paths are commented
+  out in upstream `Router.cpp`), so a mesh of stock nodes never carries it.
 - **Time from the mesh**: we have GNSS and SNTP. Worth reading as a fallback
   only if it turns out both are commonly absent.
 
