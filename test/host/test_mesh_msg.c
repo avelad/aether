@@ -119,6 +119,47 @@ static void test_wrong_key_rejected(void)
     CHECK(got.data.payload_len == 0, "a rejected frame left a payload behind");
 }
 
+/* A frame captured off the air, byte for byte: a stock T-Deck (firmware
+ * 2.7.26) sending "Aether fixture 1" on SFNarrow, received by the V1 on
+ * 2026-09-30. The channel is named "SFNarrow" with the public default key, so
+ * nothing here is secret. Round trips through our own writer cannot catch a
+ * codec change that stays self-consistent; this can. */
+static void test_captured_frame(void)
+{
+    printf("frame: one captured off the air decodes byte for byte\n");
+
+    static const uint8_t air[] = {
+        0xff, 0xff, 0xff, 0xff, 0x2b, 0x70, 0x18, 0x0f, 0x89, 0x1b, 0xa1, 0xbc,
+        0x84, 0x20, 0x00, 0x2b, 0x0e, 0x89, 0xeb, 0xf2, 0xa9, 0x5b, 0x04, 0x69,
+        0x01, 0x03, 0xff, 0x84, 0x3c, 0x83, 0x0e, 0xda, 0x13, 0x9b, 0x49, 0xb6,
+        0x99, 0x88,
+    };
+    const uint8_t aq[] = {0x01};
+    mesh_channel_t ch = make_channel("SFNarrow", aq, 1);
+    CHECK(ch.hash == 0x20, "SFNarrow + default key should hash to 0x20, got 0x%02x", ch.hash);
+
+    uint8_t scratch[MESH_MAX_PAYLOAD_LEN];
+    mesh_msg_t got;
+    CHECK(mesh_msg_parse(air, sizeof air, &ch, 1, scratch, sizeof scratch, &got),
+          "the captured frame did not decode");
+    CHECK(got.channel == 0, "decoded on the wrong channel");
+    CHECK(got.header.from == 0x0f18702bu && got.header.to == MESH_NODE_BROADCAST &&
+          got.header.id == 0xbca11b89u, "header: from %08x to %08x id %08x",
+          (unsigned)got.header.from, (unsigned)got.header.to, (unsigned)got.header.id);
+    CHECK(got.header.hop_limit == 4 && got.header.hop_start == 4, "hops %u/%u",
+          got.header.hop_limit, got.header.hop_start);
+    CHECK(got.data.portnum == MESH_PORT_TEXT_MESSAGE, "port %u", (unsigned)got.data.portnum);
+    CHECK(got.data.payload_len == 16 && !memcmp(got.data.payload, "Aether fixture 1", 16),
+          "text %.*s", (int)got.data.payload_len, (const char *)got.data.payload);
+
+    uint8_t other[16];
+    memset(other, 0x77, sizeof other);
+    mesh_channel_t wrong = make_channel("SFNarrow", other, sizeof other);
+    wrong.hash = ch.hash;
+    CHECK(!mesh_msg_parse(air, sizeof air, &wrong, 1, scratch, sizeof scratch, &got),
+          "a wrong key accepted the captured frame");
+}
+
 /* Hashes collide by design — one byte, eight slots. The receiver must keep
  * trying, and must not have destroyed the ciphertext on the first attempt. */
 static void test_hash_collision(void)
@@ -270,6 +311,7 @@ int main(void)
 {
     printf("mesh_msg: whole frames\n");
     test_text_round_trip();
+    test_captured_frame();
     test_wrong_key_rejected();
     test_hash_collision();
     test_sparse_slots();
