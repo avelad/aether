@@ -204,13 +204,31 @@ static bool mdns_ready(void)
         net_status_t net;
         svc_net_get(&net);
         esp_netif_t *iface = active_netif(&net);
+        /* REGISTERING IS NOT ENABLING. mdns_register_netif() only adds the
+         * interface to the list; nothing is sent or heard on it until
+         * mdns_netif_action() opens it. The predefined ETH_DEF key is enabled
+         * by the component itself, so the cable worked and the co-processor's
+         * WIFI_CP answered nothing -- measured as no services at all over
+         * Wi-Fi on a LAN with a printer and a Mac on it. */
         if (iface && iface != s_mdns_netif) {
-            if (mdns_register_netif(iface) == ESP_OK) s_mdns_netif = iface;
+            esp_err_t reg = mdns_register_netif(iface);
+            if ((reg == ESP_OK || reg == ESP_ERR_INVALID_STATE) &&
+                mdns_netif_action(iface, MDNS_EVENT_ENABLE_IP4) == ESP_OK)
+                s_mdns_netif = iface;
         }
     }
     bool ready = s_mdns_ready;
     xSemaphoreGive(s_mdns_lock);
     return ready;
+}
+
+/* THE FIRST IPv4 ADDRESS, NOT THE FIRST ADDRESS. A responder that has both
+ * answers with its AAAA as well, and the list is not ordered by family. */
+static const esp_ip4_addr_t *first_v4(const mdns_ip_addr_t *a)
+{
+    for (; a; a = a->next)
+        if (a->addr.type == IPADDR_TYPE_V4) return &a->addr.u_addr.ip4;
+    return NULL;
 }
 
 static void browse_services(netscan_snapshot_t *d, const net_status_t *net)
@@ -224,13 +242,29 @@ static void browse_services(netscan_snapshot_t *d, const net_status_t *net)
         {"_airplay", "_tcp"}, {"_workstation", "_tcp"},
     };
     lock(); d->total = sizeof types / sizeof types[0]; unlock();
+    /* One host answers for several types, so the last A lookup is kept. */
+    char asked[64] = "";
+    esp_ip4_addr_t asked_addr = {0};
     for (unsigned i = 0; i < sizeof types / sizeof types[0] && same_network(net, NETSCAN_MDNS); ++i) {
         mdns_result_t *results = NULL;
         if (mdns_query_ptr(types[i].type, types[i].proto, 1200, 12, &results) == ESP_OK) {
             for (mdns_result_t *r = results; r; r = r->next) {
                 if (r->esp_netif && r->esp_netif != active) continue;
-                if (r->addr && r->addr->addr.type == IPADDR_TYPE_V4 && r->hostname) {
-                    uint32_t addr = r->addr->addr.u_addr.ip4.addr;
+                const esp_ip4_addr_t *v4 = first_v4(r->addr);
+                /* NO ADDRESS IN THE ANSWER IS NOT NO ADDRESS. A responder may
+                 * leave its A record out of the additional section -- measured
+                 * with a Brother printer, whose three services all came back
+                 * with a hostname and nothing else -- so ask for it by name. */
+                if (!v4 && r->hostname) {
+                    if (strcmp(asked, r->hostname) != 0) {
+                        snprintf(asked, sizeof asked, "%s", r->hostname);
+                        asked_addr.addr = 0;
+                        mdns_query_a(r->hostname, 1000, &asked_addr);
+                    }
+                    if (asked_addr.addr != 0) v4 = &asked_addr;
+                }
+                if (v4 && r->hostname) {
+                    uint32_t addr = v4->addr;
                     add_host(lan, addr, NULL, 8);
                     struct in_addr in = {.s_addr = addr};
                     char found_ip[16];
@@ -252,8 +286,7 @@ static void browse_services(netscan_snapshot_t *d, const net_status_t *net)
                     snprintf(v->host, sizeof v->host, "%s", r->hostname ? r->hostname : "");
                     v->port = r->port;
                     v->ip[0] = '\0';
-                    if (r->addr && r->addr->addr.type == IPADDR_TYPE_V4)
-                        snprintf(v->ip, sizeof v->ip, IPSTR, IP2STR(&r->addr->addr.u_addr.ip4));
+                    if (v4) snprintf(v->ip, sizeof v->ip, IPSTR, IP2STR(v4));
                 }
                 unlock();
             }

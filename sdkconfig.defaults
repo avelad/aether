@@ -268,3 +268,12 @@ CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=8192
 # instruction COUNT but on fetching them: this flash is DIO at 80 MHz, and
 # PSRAM here is HEX at 200 MHz. LILYGO set this on the same board.
 CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+
+# mDNS: no predefined Wi-Fi interfaces, because the P4 runs no esp_wifi.
+#
+# MDNS_MAX_INTERFACES is 3 and STA, AP and ETH were all predefined, so every
+# slot was taken and mdns_register_netif() on the co-processor's own netif
+# (WIFI_CP, net_hosted.c) returned ESP_ERR_NO_MEM. Measured on V1: Network
+# tools found no mDNS service at all over Wi-Fi. ETH_DEF stays, for the cable.
+CONFIG_MDNS_PREDEF_NETIF_STA=n
+CONFIG_MDNS_PREDEF_NETIF_AP=n
