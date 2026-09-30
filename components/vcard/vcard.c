@@ -28,6 +28,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 /* --- small helpers -------------------------------------------------------- */
 
@@ -535,4 +536,97 @@ size_t vcard_mecard(const vcard_t *c, char *out, size_t max)
     if (c->note[0]) { put(&o, "NOTE:"); put_me(&o, c->note); put(&o, ";"); }
     put(&o, ";");
     return o.ok ? (size_t)(o.p - out) : 0;
+}
+
+/* --- reading MECARD -------------------------------------------------------- */
+
+/* One MECARD value up to its unescaped terminator, unescaped into `out`.
+ * `stop` is the set of characters that end it: ";" for a field, ",;" for the
+ * family half of N. Returns where the scan stopped. */
+static const char *me_value(const char *r, const char *stop, char *out, size_t cap)
+{
+    size_t w = 0;
+    while (*r && !strchr(stop, *r)) {
+        char ch = *r++;
+        if (ch == '\\' && *r) ch = *r++;
+        if (w + 1 < cap) out[w++] = ch;
+    }
+    out[w] = '\0';
+    return r;
+}
+
+/* A property this build does not model, kept as the vCard line it would have
+ * been, so an address or a web page from a code still reaches the export. */
+static void keep_as_vcard(vcard_t *c, const char *prop, const char *prefix,
+                          const char *value, const char *suffix)
+{
+    char esc[VCARD_NOTE_MAX * 2 + 4], line[VCARD_NOTE_MAX * 2 + 48];
+    if (!value[0] || !dirfmt_escape(value, esc, sizeof esc)) return;
+    snprintf(line, sizeof line, "%s:%s%s%s", prop, prefix, esc, suffix);
+    keep_extra(c, line);
+}
+
+bool vcard_parse_mecard(const char *text, vcard_t *out)
+{
+    if (!text || !out) return false;
+    memset(out, 0, sizeof *out);
+    if (strncasecmp(text, "MECARD:", 7) != 0) return false;
+
+    const char *r = text + 7;
+    char key[16], val[VCARD_NOTE_MAX * 2];
+    while (*r) {
+        if (*r == ';') { r++; continue; }          /* the closing ";;" */
+        size_t k = 0;
+        while (*r && *r != ':' && *r != ';' && k + 1 < sizeof key) key[k++] = up(*r++);
+        key[k] = '\0';
+        if (*r != ':') { while (*r && *r != ';') r++; continue; }
+        r++;
+
+        if (!strcmp(key, "N")) {
+            /* Family,Given -- the DoCoMo order, and the one vcard_mecard()
+             * writes. A name with no comma is somebody's whole name, not a
+             * surname, so it goes where the display name starts. */
+            char fam[VCARD_NAME_MAX * 2];
+            r = me_value(r, ",;", fam, sizeof fam);
+            if (*r == ',') {
+                r = me_value(r + 1, ";", val, sizeof val);
+                copy_into(out->family, VCARD_NAME_MAX, fam, &out->truncated);
+                copy_into(out->given, VCARD_NAME_MAX, val, &out->truncated);
+            } else {
+                copy_into(out->given, VCARD_NAME_MAX, fam, &out->truncated);
+            }
+            continue;
+        }
+
+        r = me_value(r, ";", val, sizeof val);
+        if (!strcmp(key, "TEL") || !strcmp(key, "TEL-AV")) {
+            /* MECARD carries no type. A number put in a code to be scanned by
+             * a phone is almost always somebody's mobile. */
+            add_field(out->tel, &out->ntel, VCARD_TEL_MAX, "", val, &out->truncated);
+            if (out->ntel && val[0] && !out->tel[out->ntel - 1].label[0])
+                strcpy(out->tel[out->ntel - 1].label, "CELL");
+        } else if (!strcmp(key, "EMAIL")) {
+            add_field(out->email, &out->nemail, VCARD_EMAIL_MAX, "", val, &out->truncated);
+        } else if (!strcmp(key, "ORG")) {
+            copy_into(out->org, VCARD_NAME_MAX, val, &out->truncated);
+        } else if (!strcmp(key, "NOTE")) {
+            copy_into(out->note, VCARD_NOTE_MAX, val, &out->truncated);
+        } else if (!strcmp(key, "BDAY")) {
+            int y = 0, m = 0, d = 0;
+            if (sscanf(val, "%4d%2d%2d", &y, &m, &d) == 3 ||
+                sscanf(val, "%4d-%2d-%2d", &y, &m, &d) == 3)
+                vcard_bday_set(out, y, m, d);
+        } else if (!strcmp(key, "ADR")) {
+            keep_as_vcard(out, "ADR", ";;", val, ";;;;");
+        } else if (!strcmp(key, "URL")) {
+            keep_as_vcard(out, "URL", "", val, "");
+        } else if (!strcmp(key, "NICKNAME")) {
+            keep_as_vcard(out, "NICKNAME", "", val, "");
+        }
+        /* SOUND (a kana reading) and anything else: not a field here. */
+    }
+
+    char disp[VCARD_NAME_MAX * 2];
+    vcard_display_name(out, disp, sizeof disp);
+    return disp[0] != '\0';
 }

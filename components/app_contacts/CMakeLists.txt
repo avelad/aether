@@ -2,7 +2,7 @@ idf_component_register(
     SRCS "app_contacts.c"
     INCLUDE_DIRS "include"
     REQUIRES os_metrics assets lvgl__lvgl os_core os_empty os_i18n os_input os_list os_swipe
-             os_haptic os_store os_codeview vcard
+             os_haptic os_store os_storage os_codeview vcard board
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

@@ -85,6 +85,17 @@ size_t os_storage_dir_bytes_within(const char *dir, uint32_t budget_ms,
  * and a second implementation would round differently. */
 void os_storage_format_bytes(size_t bytes, char *out, size_t cap);
 
+/* Write `data` as a new file in `dir` and never over an existing one: an
+ * export is a copy somebody will look for later, so a second one the same day
+ * gets "-2" rather than replacing the first. The name is
+ * "<stem>-YYYY-MM-DD.<ext>" -- no date while the clock is not yet set, because
+ * 1970 on a file name is a lie -- and it goes through "<name>.tmp" and a
+ * rename, so a pulled card leaves no half-written export behind. The chosen
+ * name (without the directory) comes back in `name_out`. */
+bool os_storage_export_file(const char *dir, const char *stem, const char *ext,
+                            const void *data, size_t len,
+                            char *name_out, size_t cap);
+
 #ifdef __cplusplus
 }
 #endif

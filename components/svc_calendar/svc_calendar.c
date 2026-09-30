@@ -23,12 +23,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #include "esp_heap_caps.h"
 #include "nvs.h"
 #include "os_core.h"
 #include "os_lock.h"
+#include "os_storage.h"
 #include "os_notify.h"
 #include "os_store.h"
 #include "vcard.h"
@@ -422,8 +424,12 @@ static bool same_event(const ical_event_t *a, const ical_event_t *b)
 static ical_event_t *s_incoming;
 static int           s_nincoming;
 
-static int scan(const char *path)
+/* Parses the file into s_incoming. `vevents` is how many the file claimed to
+ * hold, so the summary can say how many did not survive the parse -- the
+ * difference between "12 of 13" and quietly importing 12. */
+static int scan(const char *path, int *vevents)
 {
+    *vevents = 0;
     char *buf = big_alloc(FILE_MAX);
     if (!buf) return 0;
     int n = read_file(path, buf, FILE_MAX);
@@ -431,22 +437,44 @@ static int scan(const char *path)
     s_nincoming = 0;
     if (s_incoming && n > 0)
         s_nincoming = ical_parse(buf, (size_t)n, s_incoming, SVC_CAL_MAX_EVENTS);
+    for (int k = 0; n > 0 && k + 12 <= n; k++)
+        if (strncasecmp(buf + k, "BEGIN:VEVENT", 12) == 0) (*vevents)++;
     free(buf);
     return s_nincoming;
 }
 
-int svc_calendar_scan_file(const char *path, int *new_count, int *dup_count)
+int svc_calendar_scan_file(const char *path, svc_cal_scan_t *out)
 {
-    int total = scan(path);
-    int nw = 0, dup = 0;
+    svc_cal_scan_t r;
+    memset(&r, 0, sizeof r);
+    int claimed = 0;
+    int total = scan(path, &claimed);
+    long today = today_number(), best = 0, earliest = 0;
     for (int i = 0; i < total; i++) {
         bool d = false;
         for (int k = 0; k < s_count && !d; k++) d = same_event(&s_ev[k], &s_incoming[i]);
         for (int k = 0; k < i && !d; k++) d = same_event(&s_incoming[k], &s_incoming[i]);
-        if (d) dup++; else nw++;
+        if (d) { r.dup++; continue; }
+        r.fresh++;
+        if (s_incoming[i].rrule.opaque) r.opaque++;
+        long day = ical_day_number(&s_incoming[i].start);
+        if (!earliest || day < earliest) earliest = day;
+        if (day >= today && (!best || day < best)) {
+            best = day;
+            r.first = s_incoming[i].start;
+            r.has_first = true;
+        }
     }
-    if (new_count) *new_count = nw;
-    if (dup_count) *dup_count = dup;
+    if (!r.has_first && earliest) {
+        for (int i = 0; i < total; i++)
+            if (ical_day_number(&s_incoming[i].start) == earliest) {
+                r.first = s_incoming[i].start;
+                r.has_first = true;
+                break;
+            }
+    }
+    if (claimed > total) r.skipped = claimed - total;
+    if (out) *out = r;
     return total;
 }
 
@@ -471,6 +499,18 @@ svc_cal_err_t svc_calendar_import(const char *path, int *added)
      * needs told — otherwise the summary promised more than arrived. */
     if (e == SVC_CAL_OK && hit_cap) e = SVC_CAL_FULL;
     return e;
+}
+
+bool svc_calendar_export(const char *stem, char *name_out, size_t cap)
+{
+    if (s_unreadable || s_count == 0) return false;
+    char *buf = big_alloc(FILE_MAX);
+    if (!buf) return false;
+    size_t n = ical_emit_all(s_ev, s_count, buf, FILE_MAX);
+    bool ok = n && os_storage_export_file("/sdcard", stem, "ics", buf, n,
+                                          name_out, cap);
+    free(buf);
+    return ok;
 }
 
 int svc_calendar_prune_count(int days_ago)

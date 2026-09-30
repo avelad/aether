@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <time.h>
 
 #include "os_storage.h"
 
@@ -163,6 +164,42 @@ static void test_format(void)
     seq(b, "2,0 GB", "ten tenths carries into the whole");
 }
 
+static void test_export(void)
+{
+    char dir[200], name[128], again[128], path[330];
+    snprintf(dir, sizeof dir, "%s/exp", ROOT);
+    CHECK(os_storage_ensure(dir), "export dir");
+
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    char want[64];
+    snprintf(want, sizeof want, "book-%04d-%02d-%02d.vcf",
+             tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+
+    CHECK(os_storage_export_file(dir, "book", "vcf", "ABC", 3, name, sizeof name),
+          "an export writes");
+    seq(name, want, "the name carries the stem, today's date and the extension");
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    struct stat st;
+    CHECK(stat(path, &st) == 0 && st.st_size == 3, "the file holds exactly the data");
+
+    CHECK(os_storage_export_file(dir, "book", "vcf", "DEFG", 4, again, sizeof again),
+          "a second export the same day writes");
+    CHECK(strcmp(again, name) != 0, "…under another name");
+    CHECK(strstr(again, "-2.vcf") != NULL, "…the same name with -2");
+    CHECK(stat(path, &st) == 0 && st.st_size == 3, "…and the first one is untouched");
+
+    snprintf(path, sizeof path, "%s/%s.tmp", dir, name);
+    CHECK(stat(path, &st) != 0, "no temporary file is left behind");
+
+    CHECK(!os_storage_export_file("/nonexistent/aether", "book", "vcf", "A", 1,
+                                  name, sizeof name),
+          "a missing card is a failure, not a created directory");
+    CHECK(!os_storage_export_file(NULL, "book", "vcf", "A", 1, name, sizeof name),
+          "no directory is a failure");
+}
+
 int main(void)
 {
     snprintf(ROOT, sizeof ROOT, "/tmp/aether_storage_test_%d", (int)getpid());
@@ -175,6 +212,7 @@ int main(void)
     test_ensure_parent();
     test_dir_bytes();
     test_format();
+    test_export();
 
     snprintf(cmd, sizeof cmd, "rm -rf %s", ROOT);
     if (system(cmd) != 0) printf("  (could not clean up %s)\n", ROOT);

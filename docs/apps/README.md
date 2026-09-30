@@ -158,7 +158,8 @@ What the GNSS receiver is doing.
   it in Gallery.
 - Reads **QR codes** from the preview, four times a second on its own task, and
   offers what it found in a banner. Nothing a code says is ever acted on without
-  a tap.
+  a tap: a Wi-Fi code offers to join, a place opens in Maps, a Meshtastic
+  channel offers to join, a contact opens Contacts' editor filled in.
 
 **What it does not do**
 - Video, zoom, flash, or settings (exposure, resolution).
@@ -212,17 +213,22 @@ An address book that is a real `.vcf` on the internal partition
 - Fields: first and last name, organisation, job title, several phones and
   emails with their type, birthday (with or without a year), note. Properties it
   does not model are kept and re-emitted untouched.
-- **Import** `.vcf` files from the card (vCard 2.1, 3.0, 4.0), showing new,
-  duplicate and skipped counts **before** anything is written.
+- **Card** (toolbar): **export** the whole book as one vCard 3.0 file in the
+  root of the card (`aether-contacts-YYYY-MM-DD.vcf`, never overwriting an
+  earlier one), and **import** `.vcf` files from the card (vCard 2.1, 3.0,
+  4.0), showing new, duplicate and skipped counts **before** anything is
+  written.
+- **Save a scanned contact**: a MECARD or vCard read by Camera or Gallery opens
+  the editor already filled in, saying it came from a code; nothing is kept
+  until Save, and a person already in the book (same name and a shared phone
+  or email) is flagged with a way to look at them first. Saving lands on the
+  new contact.
 - **Share as a code** (MECARD QR).
 - Birthdays appear in Calendar.
 
 **What it does not do**
 - Photos (dropped on import, and the summary counts them), groups, favourites,
   sync, automatic merging of duplicates, calling or messaging.
-- Export `.vcf` to the card.
-- **Save a contact from a scanned code**: the code screen still offers "Save
-  contact" as unavailable.
 
 **Needs** nothing. All boards.
 **Status** [C3](../ROADMAP.md#c--codes-contacts-and-calendar).
@@ -267,10 +273,14 @@ with the radio off.
 - **Birthdays** from Contacts, marked on the grid.
 - A repeat rule it does not understand is kept verbatim, shown as "kept as it
   came", and the event appears on its start date only — never guessed.
+- **Card** (at the Years level): **export** every event as one `.ics` in the
+  root of the card (`aether-calendar-YYYY-MM-DD.ics`), and **import** `.ics`
+  files from the card. The summary before writing says how many are new, how
+  many are already here, how many repeat rules will be kept as they came and
+  how many events had no date; afterwards the calendar opens on the first
+  imported event.
 
 **What it does not do**
-- **Import or export `.ics` from the screen**: the service can import a file,
-  but no screen calls it yet.
 - Add an event from a scanned code, several calendars, invitations, time zones
   per event, or sync.
 

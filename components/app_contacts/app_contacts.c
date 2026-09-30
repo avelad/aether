@@ -38,6 +38,8 @@
 #include "os_input.h"
 #include "os_list.h"
 #include "os_store.h"
+#include "os_storage.h"
+#include "board.h"
 #include "os_swipe.h"
 #include "vcard.h"
 #include "esp_attr.h"
@@ -340,6 +342,18 @@ static void show_list(void);
 
 static vcard_t    s_edit;          /* what is being edited, before it is kept */
 static bool       s_edit_is_new;
+/* A contact read from a code, waiting for the app to open on it. The editor
+ * says where it came from, warns when it is somebody already in the book, and
+ * a save lands on the new contact rather than on the list. */
+static vcard_t    s_pending;
+static bool       s_pending_set;
+static bool       s_from_code;
+static int        s_dup = -1;       /* who in the book it matches, or -1 */
+static bool       s_just_saved;     /* the detail view says "saved" once */
+/* The detail view was opened from the duplicate warning, over an editor that
+ * is still open: look, do not touch -- editing it there would overwrite the
+ * form underneath. */
+static bool       s_peek;
 static lv_obj_t  *s_edit_root;
 static lv_obj_t  *s_f_given, *s_f_family, *s_f_org, *s_f_title, *s_f_note;
 static lv_obj_t  *s_f_tel[VCARD_TEL_MAX],   *s_dd_tel[VCARD_TEL_MAX];
@@ -428,6 +442,8 @@ static void editor_pull(void)
 }
 
 static void editor_build(lv_obj_t *root);
+static void push_detail(int index);
+static void push_detail_peek(int index, bool peek);
 static void editor_save_cb(lv_event_t *ev);
 static void editor_cancel_cb(lv_event_t *ev);
 
@@ -615,9 +631,45 @@ static void contact_row(lv_obj_t *root, const char *const *types,
     *out_ta = field(root, NULL, f->value, false);
 }
 
+/* A tinted strip with a line of text: where a contact came from, or who it
+ * might already be. Built here rather than as os_modal, because it is part of
+ * the form and has to scroll with it. */
+static lv_obj_t *notice(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg)
+{
+    lv_obj_t *box = flat_row(parent);
+    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(box, lv_color_hex(bg), LV_PART_MAIN);
+    lv_obj_set_style_radius(box, 14, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(box, 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(box, OS_TOUCH_GAP, LV_PART_MAIN);
+    body_text(box, text, fg);
+    return box;
+}
+
+static void see_existing_cb(lv_event_t *ev)
+{
+    (void)ev;
+    if (s_dup < 0 || s_dup >= s_count) return;
+    os_haptic_click();
+    editor_pull();                 /* keep what was typed if they come back */
+    os_input_hide();
+    push_detail_peek(s_dup, true);
+}
+
 static void editor_build(lv_obj_t *root)
 {
     heading(root, s_edit_is_new ? T(K_NEW) : T(K_EDIT));
+    if (s_from_code) {
+        notice(root, T(K_FROM_CODE), 0x0d2a4a, 0x9cc4ff);
+        if (s_dup >= 0 && s_dup < s_count) {
+            char disp[VCARD_NAME_MAX * 2], msg[160];
+            vcard_display_name(&s_book[s_dup], disp, sizeof disp);
+            snprintf(msg, sizeof msg, T(K_DUP_HERE), disp);
+            lv_obj_t *box = notice(root, msg, 0x3d2a05, 0xf0b64d);
+            wide_btn(box, T(K_SEE_EXISTING), 0x30363d, see_existing_cb, NULL);
+        }
+    }
     s_f_given  = field(root, T(K_GIVEN), s_edit.given, false);
     s_f_family = field(root, T(K_FAMILY), s_edit.family, false);
     s_f_org    = field(root, T(K_ORG), s_edit.org, false);
@@ -693,7 +745,9 @@ static void editor_build(lv_obj_t *root)
     lv_obj_t *cancel = wide_btn(row, T(K_CANCEL), 0x30363d, editor_cancel_cb, NULL);
     lv_obj_set_flex_grow(cancel, 1);
     lv_obj_set_width(cancel, LV_SIZE_CONTENT);
-    lv_obj_t *save = wide_btn(row, T(K_SAVE), 0x2f9e44, editor_save_cb, NULL);
+    bool dup = s_from_code && s_dup >= 0 && s_dup < s_count;
+    lv_obj_t *save = wide_btn(row, T(dup ? K_SAVE_ANYWAY : K_SAVE), 0x2f9e44,
+                              editor_save_cb, NULL);
     lv_obj_set_flex_grow(save, 1);
     lv_obj_set_width(save, LV_SIZE_CONTENT);
 }
@@ -741,6 +795,7 @@ static void editor_save_cb(lv_event_t *ev)
     } else if (s_open >= 0 && s_open < s_count) {
         s_book[s_open] = s_edit;
     }
+    vcard_t kept = s_edit;
     sort_book();
     s_dirty = true;
     s_list_stale = true;
@@ -748,13 +803,31 @@ static void editor_save_cb(lv_event_t *ev)
     /* The sort has moved things, so the detail view behind us is looking at
      * the wrong index. Go back to the list, which is always right. */
     s_open = -1;
+    bool from_code = s_from_code && s_edit_is_new;
+    s_from_code = false;
+    s_dup = -1;
     os_view_pop();
+
+    /* A contact that arrived from a code lands on itself, saying so: the list
+     * would leave the person looking for what they just added. Found by
+     * content, because the sort has moved it. */
+    if (from_code && s_err == BOOK_OK) {
+        for (int i = 0; i < s_count; i++) {
+            if (memcmp(&s_book[i], &kept, sizeof kept) == 0) {
+                s_just_saved = true;
+                push_detail(i);
+                break;
+            }
+        }
+    }
 }
 
 static void editor_cancel_cb(lv_event_t *ev)
 {
     (void)ev;
     os_input_hide();
+    s_from_code = false;
+    s_dup = -1;
     os_view_pop();
 }
 
@@ -907,6 +980,8 @@ static void detail_create(lv_obj_t *root)
         detail_line(root, key, val);
     }
 
+    if (s_peek) return;
+
     lv_obj_t *row = flat_row(root);
     lv_obj_set_style_pad_column(row, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_set_style_pad_top(row, 10, LV_PART_MAIN);
@@ -916,12 +991,22 @@ static void detail_create(lv_obj_t *root)
     lv_obj_t *s = wide_btn(row, T(K_SHARE), 0x30363d, share_cb, NULL);
     lv_obj_set_flex_grow(s, 1);
     lv_obj_set_width(s, LV_SIZE_CONTENT);
+
+    if (s_just_saved) {
+        s_just_saved = false;
+        lv_obj_t *box = notice(root, T(K_SAVED), 0x1b3a24, 0x8ddb9c);
+        lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+    }
 }
 
-static void push_detail(int index)
+static void push_detail(int index) { push_detail_peek(index, false); }
+
+static void push_detail_peek(int index, bool peek)
 {
     if (index < 0 || index >= s_count) return;
     s_open = index;
+    s_peek = peek;
     static os_view_t v;
     static char title[VCARD_NAME_MAX * 2];
     vcard_display_name(&s_book[index], title, sizeof title);
@@ -1089,17 +1174,82 @@ static void pick_cb(lv_event_t *ev)
     os_view_push(&v);
 }
 
-static void import_create(lv_obj_t *root)
+/* --- the card: export above, import below --------------------------------- */
+
+static lv_obj_t *s_card_root;
+static char      s_export_msg[160];   /* what the last export did, shown once */
+static uint32_t  s_export_colour;
+
+static void card_create(lv_obj_t *root);
+
+static void export_cb(lv_event_t *ev)
 {
+    (void)ev;
+    os_haptic_click();
+    if (s_dirty) s_err = book_save();
+
+    /* The book as vCard 3.0, which both iOS and Android read -- the same bytes
+     * the store holds, emitted fresh rather than copied, so a book that could
+     * not be read from the store is never exported as if it were whole. */
+    char *buf = big_alloc(FILE_MAX);
+    size_t n = buf ? vcard_emit_all(s_book, s_count, buf, FILE_MAX) : 0;
+    char name[128];
+    bool ok = n && os_storage_export_file("/sdcard", T(K_FILE_STEM), "vcf",
+                                          buf, n, name, sizeof name);
+    free(buf);
+    if (ok) {
+        snprintf(s_export_msg, sizeof s_export_msg, T(K_EXPORTED), name);
+        s_export_colour = 0x8ddb9c;
+    } else {
+        snprintf(s_export_msg, sizeof s_export_msg, "%s", T(K_EXPORT_FAIL));
+        s_export_colour = 0xf85149;
+    }
+    if (s_card_root) {
+        lv_obj_clean(s_card_root);
+        card_create(s_card_root);
+    }
+}
+
+static void card_create(lv_obj_t *root)
+{
+    s_card_root = root;
     column_root(root);
     scrollable(root);
-    heading(root, T(K_IMPORT_TITLE));
-    scan_card();
+    heading(root, T(K_CARD_TITLE));
 
+    if (!board_sd_mounted()) {
+        body_text(root, T(K_NO_CARD), 0x8a949e);
+        return;
+    }
+
+    secondary_text(root, T(K_TO_CARD));
+    char label[64];
+    if (s_count == 1) snprintf(label, sizeof label, "%s", T(K_EXPORT_1));
+    else              snprintf(label, sizeof label, T(K_EXPORT_N), s_count);
+    /* An empty book or one that could not be read has nothing honest to
+     * export: the button stays, off, rather than writing an empty file. */
+    lv_obj_t *e = wide_btn(root, label, 0x1f6feb, export_cb, NULL);
+    if (s_count == 0 || s_unreadable) {
+        lv_obj_set_state(e, LV_STATE_DISABLED, true);
+        lv_obj_set_style_bg_opa(e, LV_OPA_40, LV_PART_MAIN);
+    }
+    if (s_export_msg[0]) {
+        lv_obj_t *box = notice(root, s_export_msg, 0x161b22, s_export_colour);
+        (void)box;
+        s_export_msg[0] = '\0';
+    } else {
+        secondary_text(root, T(K_EXPORT_NOTE));
+    }
+
+    lv_obj_t *from = secondary_text(root, T(K_FROM_CARD));
+    lv_obj_set_style_pad_top(from, 16, LV_PART_MAIN);
+    scan_card();
     if (s_nvcf == 0) { body_text(root, T(K_NO_VCF), 0x8a949e); return; }
     for (int i = 0; i < s_nvcf; i++)
         wide_btn(root, s_vcf[i].name, 0x161b22, pick_cb, (void *)(intptr_t)i);
 }
+
+static void card_destroy(void) { s_card_root = NULL; }
 
 static void import_cb(lv_event_t *ev)
 {
@@ -1107,8 +1257,8 @@ static void import_cb(lv_event_t *ev)
     os_haptic_click();
     os_input_hide();
     static os_view_t v;
-    v.on_create = import_create;
-    v.on_destroy = NULL;
+    v.on_create = card_create;
+    v.on_destroy = card_destroy;
     os_view_push(&v);
 }
 
@@ -1328,7 +1478,7 @@ static void show_list(void)
     lv_obj_set_flex_grow(title, 1);
     lv_obj_set_width(title, 0);
     lv_obj_set_style_min_width(title, 170, LV_PART_MAIN);
-    lv_obj_t *import = wide_btn(s_toolbar, T(K_IMPORT), 0x30363d, import_cb, NULL);
+    lv_obj_t *import = wide_btn(s_toolbar, T(K_CARD), 0x30363d, import_cb, NULL);
     lv_obj_set_size(import, 160, 96);
     lv_obj_set_style_pad_all(import, 12, LV_PART_MAIN);
     icon_btn(s_toolbar, LV_SYMBOL_PLUS, 0x4c8dff, new_cb, false);
@@ -1366,6 +1516,48 @@ static void show_list(void)
     filter_list();
 }
 
+/* --- a contact from a code ----------------------------------------------- */
+
+/* After on_create, not inside it: the editor is a pushed view, and pushing one
+ * while the shell is still building the app's root would stack it on a view
+ * that does not exist yet. */
+static void open_pending(void *unused)
+{
+    (void)unused;
+    if (!s_pending_set || !s_root) return;
+    s_pending_set = false;
+    s_edit = s_pending;
+    s_edit_is_new = true;
+    s_from_code = true;
+    s_open = -1;
+    s_dup = -1;
+    for (int i = 0; i < s_count && s_dup < 0; i++)
+        if (vcard_same_person(&s_book[i], &s_edit)) s_dup = i;
+    push_editor();
+}
+
+bool app_contacts_create_from(const char *payload)
+{
+    if (!payload) return false;
+    vcard_t c;
+    bool ok;
+    if (strncasecmp(payload, "MECARD:", 7) == 0) {
+        ok = vcard_parse_mecard(payload, &c);
+    } else {
+        ok = vcard_parse(payload, strlen(payload), &c, 1, NULL) == 1;
+        if (ok) {
+            char disp[VCARD_NAME_MAX * 2];
+            vcard_display_name(&c, disp, sizeof disp);
+            ok = disp[0] != '\0';
+        }
+    }
+    if (!ok) return false;
+    s_pending = c;
+    s_pending_set = true;
+    os_app_open("contacts");
+    return true;
+}
+
 /* --- app ------------------------------------------------------------------ */
 
 static void on_create(lv_obj_t *root)
@@ -1383,6 +1575,7 @@ static void on_create(lv_obj_t *root)
     if (!s_loaded) book_load();
     lv_obj_add_event_cb(root, list_layout, LV_EVENT_SIZE_CHANGED, NULL);
     show_list();
+    if (s_pending_set) lv_async_call(open_pending, NULL);
 }
 
 /* The detail view can edit or the editor can add, and both change the order --

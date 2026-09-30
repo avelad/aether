@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 
 bool os_storage_ensure(const char *dir)
 {
@@ -170,4 +171,41 @@ void os_storage_format_bytes(size_t bytes, char *out, size_t cap)
     } else {
         snprintf(out, cap, "%zu B", bytes);
     }
+}
+
+bool os_storage_export_file(const char *dir, const char *stem, const char *ext,
+                            const void *data, size_t len,
+                            char *name_out, size_t cap)
+{
+    if (!dir || !stem || !ext || (!data && len) || !name_out || cap < 8) return false;
+    struct stat st;
+    if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) return false;
+
+    char date[40] = "";   /* sized for GCC's worst case of each %d, not for real dates */
+    time_t now = time(NULL);
+    struct tm tm;
+    if (localtime_r(&now, &tm) && tm.tm_year + 1900 >= 2024)
+        snprintf(date, sizeof date, "-%04d-%02d-%02d",
+                 tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+
+    char name[128], path[320];
+    bool free_name = false;
+    for (int k = 1; k < 100 && !free_name; k++) {
+        if (k == 1) snprintf(name, sizeof name, "%s%s.%s", stem, date, ext);
+        else        snprintf(name, sizeof name, "%s%s-%d.%s", stem, date, k, ext);
+        snprintf(path, sizeof path, "%s/%s", dir, name);
+        free_name = stat(path, &st) != 0;
+    }
+    if (!free_name) return false;
+
+    char tmp[330];
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return false;
+    bool ok = fwrite(data, 1, len, f) == len;
+    ok = (fclose(f) == 0) && ok;
+    if (ok) ok = rename(tmp, path) == 0;
+    if (!ok) { remove(tmp); return false; }
+    snprintf(name_out, cap, "%s", name);
+    return true;
 }

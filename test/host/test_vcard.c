@@ -442,6 +442,61 @@ static void test_mecard_escaping(void)
           "a semicolon and a colon inside a MECARD value are escaped");
 }
 
+static void test_mecard_read(void)
+{
+    /* What vcard_mecard() writes, read back: the round trip a contact shared
+     * from one of these devices and scanned by another makes. */
+    vcard_t c, r;
+    memset(&c, 0, sizeof c);
+    strcpy(c.given, "Ana");
+    strcpy(c.family, "Ruiz");
+    c.ntel = 2;
+    strcpy(c.tel[0].value, "+34600112233");
+    strcpy(c.tel[1].value, "915 55 01 02");
+    c.nemail = 1; strcpy(c.email[0].value, "ana@example.org");
+    strcpy(c.org, "Taller, Norte");
+    strcpy(c.note, "Room 3; ask for: him");
+    char me[512];
+    check(vcard_mecard(&c, me, sizeof me) > 0, "MECARD to read back");
+    check(vcard_parse_mecard(me, &r), "our own MECARD parses");
+    eq(r.given, "Ana", "N's second half is the given name");
+    eq(r.family, "Ruiz", "N's first half is the family name");
+    check(r.ntel == 2, "both phones come back");
+    eq(r.tel[1].value, "915 55 01 02", "a phone keeps its spaces");
+    eq(r.tel[0].label, "CELL", "a MECARD phone is typed as a mobile");
+    check(r.nemail == 1, "the email comes back");
+    eq(r.email[0].value, "ana@example.org", "…as written");
+    eq(r.org, "Taller, Norte", "an escaped comma in a value is a comma");
+    eq(r.note, "Room 3; ask for: him", "escaped ; and : are unescaped");
+
+    /* What phones and generators actually put in codes. */
+    check(vcard_parse_mecard("MECARD:N:Ana García;TEL:600112233;;", &r),
+          "a MECARD whose N has no comma parses");
+    eq(r.given, "Ana García", "…and the whole name is kept, not filed as a surname");
+    check(r.family[0] == 0, "…with no invented family name");
+
+    check(vcard_parse_mecard("mecard:N:Ruiz,Ana;BDAY:19840312;"
+                             "ADR:Calle Mayor 3\\, Madrid;URL:https://example.org;;", &r),
+          "lowercase prefix, BDAY, ADR and URL parse");
+    int y, m, d;
+    check(vcard_bday_get(&r, &y, &m, &d) && y == 1984 && m == 3 && d == 12,
+          "BDAY YYYYMMDD becomes the birthday");
+    check(strstr(r.extra, "ADR:;;Calle Mayor 3\\, Madrid;;;;") != NULL,
+          "ADR is kept as the vCard line, re-escaped for vCard");
+    bool url = false;
+    for (size_t i = 0; i < r.extra_len; i += strlen(r.extra + i) + 1)
+        if (!strcmp(r.extra + i, "URL:https://example.org")) url = true;
+    check(url, "URL is kept as a vCard line");
+
+    check(!vcard_parse_mecard("BEGIN:VCARD\r\nFN:X\r\nEND:VCARD", &r),
+          "a vCard is not a MECARD");
+    check(!vcard_parse_mecard("MECARD:;;", &r), "an empty MECARD names nobody");
+    check(!vcard_parse_mecard("MECARD:NOTE:only a note;;", &r),
+          "a MECARD with nothing to call the contact by is refused");
+    check(vcard_parse_mecard("MECARD:TEL:600112233;;", &r),
+          "a number alone is still somebody to call");
+}
+
 /* --- robustness ----------------------------------------------------------- */
 
 static void test_malformed(void)
@@ -527,6 +582,7 @@ int main(void)
     test_sorting();
     test_mecard();
     test_mecard_escaping();
+    test_mecard_read();
     test_malformed();
     test_overlong();
 

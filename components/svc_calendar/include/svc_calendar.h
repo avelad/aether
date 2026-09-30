@@ -95,12 +95,29 @@ void svc_calendar_refresh_birthdays(void);
 
 /* --- import and prune --- */
 
-/* Count what a file would add without adding it, the way Contacts does: a
+/* What a file would add, counted without adding it, the way Contacts does: a
  * merge into one file has no undo, so the summary comes first. */
-int svc_calendar_scan_file(const char *path, int *new_count, int *dup_count);
+typedef struct {
+    int  fresh;        /* events not already in the calendar */
+    int  dup;          /* already here, or twice in the file */
+    int  opaque;       /* of the fresh ones: a repeat rule kept as it came */
+    int  skipped;      /* VEVENTs that did not parse -- no start date, mostly */
+    bool has_first;    /* `first` is set */
+    ical_dt_t first;   /* where to look afterwards: the first fresh event from
+                        * today on, or the earliest if all are in the past */
+} svc_cal_scan_t;
+
+/* Returns how many events the file holds. */
+int svc_calendar_scan_file(const char *path, svc_cal_scan_t *out);
 
 /* Commit the file scanned above. */
 svc_cal_err_t svc_calendar_import(const char *path, int *added);
+
+/* Write every event to a new .ics in the root of the card, named
+ * "<stem>-YYYY-MM-DD.ics" (see os_storage_export_file). The file's name comes
+ * back in `name_out`. False when there is nothing honest to write -- no
+ * events, or a calendar file that could not be read -- or the write failed. */
+bool svc_calendar_export(const char *stem, char *name_out, size_t cap);
 
 /* How many events ended before `days_ago` and could go. An event whose series
  * still has occurrences ahead of it is never counted, whenever it started. */

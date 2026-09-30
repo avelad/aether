@@ -16,6 +16,8 @@
 #include "net_creds.h"
 #include <time.h>
 #include "os_notes_import.h"
+#include "app_contacts.h"
+#include "vcard.h"
 
 typedef enum {
     K_WIFI, K_GEO, K_URL, K_TEL, K_SMS, K_CONTACT, K_EVENT, K_TEXT, K_MESH,
@@ -101,10 +103,11 @@ static const char *const T_NO_BROWSER[OS_LANG_COUNT] =
 static const char *const T_NO_PHONE[OS_LANG_COUNT] =
     S("Call — no telephony", "Llamar — sin telefonía", "Appeler — pas de téléphonie",
       "Anrufen — keine Telefonie", "Chiama — nessuna telefonia", "Ligar — sem telefonia");
-static const char *const T_NO_BOOK[OS_LANG_COUNT] =
-    S("Save contact — no address book", "Guardar contacto — no hay agenda",
-      "Enregistrer — pas de carnet", "Speichern — kein Adressbuch",
-      "Salva — nessuna rubrica", "Guardar — sem agenda");
+/* It used to be off, reading "no address book", from before Contacts existed.
+ * It opens Contacts' editor filled in; nothing is kept until Save there. */
+static const char *const T_SAVE_CONTACT[OS_LANG_COUNT] =
+    S("Save to Contacts", "Guardar en Contactos", "Enregistrer dans Contacts",
+      "In Kontakten speichern", "Salva in Contatti", "Guardar em Contactos");
 static const char *const T_NOTHING_RAN[OS_LANG_COUNT] =
     S("Nothing has been run. A code only describes something; what to do with it "
       "is yours to decide.",
@@ -138,6 +141,11 @@ static const char *const T_LON[OS_LANG_COUNT] =
     S("LONGITUDE", "LONGITUD", "LONGITUDE", "LÄNGE", "LONGITUDINE", "LONGITUDE");
 static const char *const T_NUMBER[OS_LANG_COUNT] =
     S("NUMBER", "NÚMERO", "NUMÉRO", "NUMMER", "NUMERO", "NÚMERO");
+static const char *const T_EMAIL[OS_LANG_COUNT] =
+    S("EMAIL", "EMAIL", "E-MAIL", "E-MAIL", "EMAIL", "EMAIL");
+static const char *const T_ORG[OS_LANG_COUNT] =
+    S("ORGANISATION", "ORGANIZACIÓN", "ORGANISATION", "ORGANISATION",
+      "ORGANIZZAZIONE", "ORGANIZAÇÃO");
 
 static const char *pick(const char *const t[])
 {
@@ -314,6 +322,12 @@ static void note_cb(lv_event_t *e)
     os_notes_import(s_payload);
 }
 
+static void contact_cb(lv_event_t *e)
+{
+    (void)e;
+    app_contacts_create_from(s_payload);
+}
+
 static void showpass_cb(lv_event_t *e)
 {
     (void)e;
@@ -445,12 +459,23 @@ static void on_create(lv_obj_t *root)
         }
         break;
     }
-    case K_CONTACT:
-        field(s_payload, "N:", a, sizeof a);
-        key_row(c, pick(T_NAME), a[0] ? a : s_payload, NULL);
-        field(s_payload, "TEL:", b, sizeof b);
-        if (b[0]) key_row(c, pick(T_NUMBER), b, NULL);
+    case K_CONTACT: {
+        /* Read with the address book's own parser, so what this screen shows
+         * is exactly what Contacts would be handed -- and a MECARD's
+         * "Family,Given" reads as a name rather than as a comma. */
+        vcard_t v;
+        bool ok = starts(s_payload, "MECARD:")
+                      ? vcard_parse_mecard(s_payload, &v)
+                      : vcard_parse(s_payload, strlen(s_payload), &v, 1, NULL) == 1;
+        if (!ok) { key_row(c, pick(T_RAW), s_payload, NULL); break; }
+        char disp[VCARD_NAME_MAX * 2];
+        vcard_display_name(&v, disp, sizeof disp);
+        key_row(c, pick(T_NAME), disp, NULL);
+        for (int i = 0; i < v.ntel; i++) key_row(c, pick(T_NUMBER), v.tel[i].value, NULL);
+        for (int i = 0; i < v.nemail; i++) key_row(c, pick(T_EMAIL), v.email[i].value, NULL);
+        if (v.org[0]) key_row(c, pick(T_ORG), v.org, NULL);
         break;
+    }
     default:
         key_row(c, pick(T_RAW), s_payload, NULL);
         break;
@@ -483,9 +508,20 @@ static void on_create(lv_obj_t *root)
                mesh_join_cb, NULL);
         action(root, pick(T_COPY), true, copy_cb, s_payload);
     } else if (k == K_CONTACT) {
+        vcard_t probe;
+        bool named = starts(s_payload, "MECARD:")
+                         ? vcard_parse_mecard(s_payload, &probe)
+                         : vcard_parse(s_payload, strlen(s_payload), &probe, 1, NULL) == 1;
+        if (named) {
+            /* The same test Contacts applies: a card with nothing to call the
+             * person by would open an editor that cannot save. */
+            char who[VCARD_NAME_MAX * 2];
+            vcard_display_name(&probe, who, sizeof who);
+            named = who[0] != '\0';
+        }
+        action(root, pick(T_SAVE_CONTACT), named, contact_cb, NULL);
         action(root, pick(T_COPY), true, copy_cb, s_payload);
         action(root, pick(T_NOTE), true, note_cb, NULL);
-        action(root, pick(T_NO_BOOK), false, NULL, NULL);
     } else {
         action(root, pick(T_COPY), true, copy_cb, s_payload);
         action(root, pick(T_NOTE), true, note_cb, NULL);

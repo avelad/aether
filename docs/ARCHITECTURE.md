@@ -282,6 +282,9 @@ Two stores, deliberately separate:
   apps keep their own folders (`nfc/`, `subghz/`, `update/`). `DCIM` and `Music`
   are capitalised because a camera or player expects them. `os_storage_ensure()` creates paths;
   `os_storage_dir_bytes()` tells Settings where the space went.
+  Exports (Contacts, Calendar) go to the card root through
+  `os_storage_export_file()`: dated names, never over an earlier file, written
+  via a temporary file and a rename.
 - **`/store`** — the internal LittleFS partition (`os_store`), for what must
   survive a missing card: contacts, the calendar, Meshtastic configuration,
   vendor tables. Writes go to a temporary file and are renamed atomically.

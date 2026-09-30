@@ -87,6 +87,13 @@ size_t vcard_emit_all(const vcard_t *v, int n, char *out, size_t max);
  * version-20 cap on its own. */
 size_t vcard_mecard(const vcard_t *c, char *out, size_t max);
 
+/* The other direction: one MECARD, as a phone or this device's own Share put it
+ * in a code. N is Family,Given; a name with no comma is taken whole. TEL is
+ * typed CELL, since MECARD carries no type; BDAY becomes the birthday; ADR, URL
+ * and NICKNAME are kept as the vCard lines they would have been. False when the
+ * text is not a MECARD or leaves nothing to call the contact by. */
+bool vcard_parse_mecard(const char *text, vcard_t *out);
+
 /* "Given Family", or whichever half exists, or the organisation, or the first
  * phone or email — a contact always has to show as something. */
 void vcard_display_name(const vcard_t *c, char *out, size_t max);

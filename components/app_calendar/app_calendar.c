@@ -17,7 +17,9 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
+#include <dirent.h>
 
 #include "aether_font.h"
 #include "aether_icons.h"
@@ -25,11 +27,13 @@
 #include "ical.h"
 #include "os_input.h"
 #include "svc_calendar.h"
+#include "board.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_ui.h"
 #include "os_time.h"
+#include "esp_attr.h"
 
 /* --- i18n ------------------------------------------------------------- */
 
@@ -1176,6 +1180,245 @@ static void open_day(int y, int m, int d)
     os_view_push(&v);
 }
 
+/* --- import --------------------------------------------------------------- */
+
+/* The same shape as Contacts' import, on purpose: pick a file from the card,
+ * see what it would do, and only then write. A merge into one file has no
+ * undo, so the summary is where the answer can still be no. */
+
+#define ICS_MAX 32
+/* A directory entry can be 255 bytes; a name that had to be cut will not open. */
+typedef struct { char name[256]; } ics_name_t;
+EXT_RAM_BSS_ATTR static ics_name_t s_ics[ICS_MAX];
+static int            s_nics;
+static char           s_ics_path[288];
+static char           s_ics_picked[256];
+static svc_cal_scan_t s_scan;
+static int            s_scan_total;
+/* One line shown under the header the next time the level is built, then
+ * forgotten: what an import did, said where the person is looking. */
+static char           s_flash[112];
+static uint32_t       s_flash_colour;
+
+static bool is_ics(const char *n)
+{
+    size_t l = strlen(n);
+    return l > 4 && strcasecmp(n + l - 4, ".ics") == 0;
+}
+
+static void ics_scan_card(void)
+{
+    s_nics = 0;
+    DIR *d = opendir("/sdcard");
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d)) && s_nics < ICS_MAX)
+        if (e->d_name[0] != '.' && is_ics(e->d_name))
+            snprintf(s_ics[s_nics++].name, sizeof s_ics[0].name, "%s", e->d_name);
+    closedir(d);
+}
+
+static void import_commit_cb(lv_event_t *e)
+{
+    (void)e;
+    os_haptic_click();
+    int added = 0;
+    svc_cal_err_t err = svc_calendar_import(s_ics_path, &added);
+
+    /* Land where the new events are, not where the person started. */
+    if (s_scan.has_first && added) {
+        s_level = LV_MONTH;
+        s_year = s_scan.first.year;
+        s_month = s_scan.first.month;
+        s_sel_y = s_scan.first.year;
+        s_sel_m = s_scan.first.month;
+        s_sel_d = s_scan.first.day;
+    }
+    switch (err) {
+    case SVC_CAL_OK:
+        snprintf(s_flash, sizeof s_flash, T(T_IMPORTED), added);
+        s_flash_colour = 0x8ddb9c;
+        break;
+    case SVC_CAL_FULL:
+        snprintf(s_flash, sizeof s_flash, T(T_IMPORT_CAP), added);
+        s_flash_colour = 0xf0b64d;
+        break;
+    case SVC_CAL_NO_SPACE:
+        snprintf(s_flash, sizeof s_flash, "%s", T(T_NOSPACE));
+        s_flash_colour = 0xf85149;
+        break;
+    case SVC_CAL_UNREADABLE:
+        snprintf(s_flash, sizeof s_flash, "%s", T(T_UNREADABLE));
+        s_flash_colour = 0xf85149;
+        break;
+    default:
+        snprintf(s_flash, sizeof s_flash, "%s", T(T_SAVEFAIL));
+        s_flash_colour = 0xf85149;
+        break;
+    }
+    os_view_pop();                 /* the summary */
+    os_view_pop();                 /* the file list */
+    /* on_resume rebuilds when the import changed the calendar, and that build
+     * shows the line and clears it. A failed write changes no revision, so
+     * nothing rebuilt and the line is still waiting: build it here. */
+    if (s_root && s_flash[0]) build();
+}
+
+static void import_cancel_cb(lv_event_t *e) { (void)e; os_view_pop(); }
+
+static void build_import_summary(lv_obj_t *r)
+{
+    view_root(r);
+    lv_obj_t *h = cap(r, s_ics_picked, 0xe6edf3);
+    lv_obj_set_style_text_font(h, &aether_font_32, LV_PART_MAIN);
+
+    if (svc_calendar_unreadable()) {
+        cap(r, T(T_UNREADABLE), 0xf85149);
+    } else if (s_scan_total == 0 && s_scan.skipped == 0) {
+        cap(r, T(T_SUM_NONE), 0x8a949e);
+    } else {
+        char line[112];
+        snprintf(line, sizeof line, T(T_SUM_NEW), s_scan.fresh);
+        cap(r, line, 0x56d364);
+        if (s_scan.dup) {
+            snprintf(line, sizeof line, T(T_SUM_DUP), s_scan.dup);
+            cap(r, line, 0x8a949e);
+        }
+        if (s_scan.opaque) {
+            snprintf(line, sizeof line, T(T_SUM_OPAQUE), s_scan.opaque);
+            cap(r, line, 0xf0883e);
+        }
+        if (s_scan.skipped) {
+            snprintf(line, sizeof line, T(T_SUM_SKIP), s_scan.skipped);
+            cap(r, line, 0x8a949e);
+        }
+        /* Said plainly, because this screen exists so the answer can still be no. */
+        lv_obj_t *ask = cap(r, T(T_SUM_ASK), 0x8a949e);
+        lv_obj_set_style_pad_top(ask, 8, LV_PART_MAIN);
+    }
+
+    lv_obj_t *rw = row(r);
+    lv_obj_set_style_pad_column(rw, OS_TOUCH_GAP, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(rw, 12, LV_PART_MAIN);
+    lv_obj_t *c = btn(rw, T(T_CANCEL), 0x30363d, import_cancel_cb);
+    lv_obj_set_height(c, OS_ROW_MIN);
+    if (s_scan.fresh > 0 && !svc_calendar_unreadable()) {
+        lv_obj_t *g = btn(rw, T(T_IMPORT), 0x2f9e44, import_commit_cb);
+        lv_obj_set_height(g, OS_ROW_MIN);
+    }
+}
+
+static void ics_pick_cb(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i < 0 || i >= s_nics) return;
+    os_haptic_click();
+    snprintf(s_ics_picked, sizeof s_ics_picked, "%s", s_ics[i].name);
+    snprintf(s_ics_path, sizeof s_ics_path, "/sdcard/%s", s_ics[i].name);
+    s_scan_total = svc_calendar_scan_file(s_ics_path, &s_scan);
+
+    static os_view_t v;
+    v.on_create = build_import_summary;
+    v.on_destroy = NULL;
+    os_view_push(&v);
+}
+
+static lv_obj_t *s_card_root;
+static char      s_export_msg[160];   /* what the last export did, shown once */
+static uint32_t  s_export_colour;
+
+static void build_import_list(lv_obj_t *r);
+
+static void export_cb(lv_event_t *e)
+{
+    (void)e;
+    os_haptic_click();
+    char name[128];
+    if (svc_calendar_export(T(T_FILE_STEM), name, sizeof name)) {
+        snprintf(s_export_msg, sizeof s_export_msg, T(T_EXPORTED), name);
+        s_export_colour = 0x8ddb9c;
+    } else {
+        snprintf(s_export_msg, sizeof s_export_msg, "%s", T(T_EXPORT_FAIL));
+        s_export_colour = 0xf85149;
+    }
+    if (s_card_root) {
+        lv_obj_clean(s_card_root);
+        build_import_list(s_card_root);
+    }
+}
+
+/* The card, both ways: export above, import below -- the same screen Contacts
+ * shows, reached from the Years level. */
+static void build_import_list(lv_obj_t *r)
+{
+    s_card_root = r;
+    view_root(r);
+    lv_obj_t *h = cap(r, T(T_CARD_TITLE), 0xe6edf3);
+    lv_obj_set_style_text_font(h, &aether_font_32, LV_PART_MAIN);
+    if (!board_sd_mounted()) { cap(r, T(T_NO_CARD), 0x8a949e); return; }
+
+    cap(r, T(T_TO_CARD), 0x8a949e);
+    int n = svc_calendar_count();
+    char label[64];
+    if (n == 1) snprintf(label, sizeof label, "%s", T(T_EXPORT_1));
+    else        snprintf(label, sizeof label, T(T_EXPORT_N), n);
+    lv_obj_t *er = row(r);
+    lv_obj_t *eb = btn(er, label, 0x1f6feb, export_cb);
+    lv_obj_set_height(eb, OS_ROW_MIN);
+    /* Nothing honest to write: the button stays, off, rather than creating an
+     * empty file or exporting a calendar that could not be read. */
+    if (n == 0 || svc_calendar_unreadable()) {
+        lv_obj_set_state(eb, LV_STATE_DISABLED, true);
+        lv_obj_set_style_bg_opa(eb, LV_OPA_40, LV_PART_MAIN);
+    }
+    if (s_export_msg[0]) {
+        lv_obj_t *f = plain(r);
+        lv_obj_set_width(f, LV_PCT(100));
+        lv_obj_set_height(f, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_opa(f, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(f, lv_color_hex(0x161b22), LV_PART_MAIN);
+        lv_obj_set_style_radius(f, 14, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(f, 14, LV_PART_MAIN);
+        cap(f, s_export_msg, s_export_colour);
+        s_export_msg[0] = '\0';
+    } else {
+        cap(r, T(T_EXPORT_NOTE), 0x8a949e);
+    }
+
+    lv_obj_t *from = cap(r, T(T_FROM_CARD), 0x8a949e);
+    lv_obj_set_style_pad_top(from, 16, LV_PART_MAIN);
+    ics_scan_card();
+    if (s_nics == 0) { cap(r, T(T_NO_ICS), 0x8a949e); return; }
+    for (int i = 0; i < s_nics; i++) {
+        lv_obj_t *b = lv_button_create(r);
+        lv_obj_set_width(b, LV_PCT(100));
+        lv_obj_set_height(b, OS_ROW_MIN);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x161b22), LV_PART_MAIN);
+        lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_hor(b, 18, LV_PART_MAIN);
+        lv_obj_add_event_cb(b, ics_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_t *l = lv_label_create(b);
+        lv_label_set_text(l, s_ics[i].name);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_width(l, LV_PCT(100));
+        lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+    }
+}
+
+static void card_destroy(void) { s_card_root = NULL; }
+
+static void import_cb(lv_event_t *e)
+{
+    (void)e;
+    os_haptic_click();
+    static os_view_t v;
+    v.on_create = build_import_list;
+    v.on_destroy = card_destroy;
+    os_view_push(&v);
+}
+
 /* --- navigation ------------------------------------------------------- */
 
 static void on_resume(void)
@@ -1323,6 +1566,24 @@ static void build(void)
     lv_obj_set_flex_flow(right, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(right, OS_CHIP_GAP, LV_PART_MAIN);
 
+    /* Import lives at the top of the hierarchy, where the whole calendar is
+     * in view and the header has room; the month header is already full. */
+    if (s_level == LV_YEARS) {
+        lv_obj_t *imp = lv_button_create(right);
+        lv_obj_set_height(imp, OS_CHIP_H);
+        lv_obj_set_ext_click_area(imp, OS_CHIP_EXT);
+        lv_obj_set_style_pad_hor(imp, 18, LV_PART_MAIN);
+        lv_obj_set_style_radius(imp, 16, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(imp, lv_color_hex(0x161b22), LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(imp, 0, LV_PART_MAIN);
+        lv_obj_add_event_cb(imp, import_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *il = lv_label_create(imp);
+        lv_label_set_text(il, T(T_CARD));
+        lv_obj_set_style_text_font(il, &aether_font_20, LV_PART_MAIN);   /* §7 */
+        lv_obj_set_style_text_color(il, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
+        lv_obj_center(il);
+    }
+
     lv_obj_t *today = lv_button_create(right);
     lv_obj_set_height(today, OS_CHIP_H);
     lv_obj_set_ext_click_area(today, OS_CHIP_EXT);
@@ -1342,6 +1603,20 @@ static void build(void)
         bool vert = (s_level == LV_MONTH);
         icon_button(right, vert ? LV_SYMBOL_UP : LV_SYMBOL_LEFT, prev_cb);
         icon_button(right, vert ? LV_SYMBOL_DOWN : LV_SYMBOL_RIGHT, next_cb);
+    }
+
+    if (s_flash[0]) {
+        lv_obj_t *f = plain(s_root);
+        lv_obj_set_width(f, LV_PCT(100));
+        lv_obj_set_height(f, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_opa(f, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(f, lv_color_hex(0x161b22), LV_PART_MAIN);
+        lv_obj_set_style_radius(f, 14, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(f, 14, LV_PART_MAIN);
+        lv_obj_set_style_margin_bottom(f, 8, LV_PART_MAIN);
+        lv_obj_t *fl = cap(f, s_flash, s_flash_colour);
+        lv_obj_set_style_text_align(fl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        s_flash[0] = '\0';
     }
 
     s_body = plain(s_root);

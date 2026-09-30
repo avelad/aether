@@ -80,7 +80,7 @@ builds.
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LR1121, AXP517, ES8389 unwired |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; LR2021, AXP517, ES8389 unwired |
 | [K · Keyboard-accessory radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation vs. a reader; T2T / NFC-V / ST25TB writes |
-| [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | 🟡 | Save a scanned contact; `.ics` import/export from the UI |
+| [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | 🟡 | Hardware pass for the scanned-contact save and card import/export |
 | [U · Firmware updates](#u--firmware-updates) | 🟢 | Card update and rollback on the board |
 
 ---
@@ -396,8 +396,8 @@ rates. Draws occupancy, never power (the RPD is one bit).
 |---|---|---|
 | C1 · Generate QR | ✅ | Versions 1–20, all ECC levels; Wi-Fi, note, position and contact (MECARD) |
 | C2 · Read QR | ✅ | Camera preview and Gallery; 164/165 synthetic corpus images; zero false positives. Remaining miss: version 12 under strong keystone (needs piecewise gridding) |
-| C3 · Contacts | 🟡 | `/store/contacts.vcf`; vCard 2.1/3.0/4.0 import from the card, unmodelled properties preserved, MECARD sharing. **Missing:** saving a contact from a scanned code (the code screen still shows it as unavailable) and exporting `.vcf` to the card |
-| C4 · Calendar events | 🟡 | `/store/calendar.ics`; RRULE subset that refuses to guess; reminders; birthdays from Contacts. **Missing:** `.ics` import and export from the UI (`svc_calendar_import()` exists, nothing calls it) and adding an event from a scanned code |
+| C3 · Contacts | 🟢 | `/store/contacts.vcf`; vCard 2.1/3.0/4.0 import, unmodelled properties preserved, MECARD sharing. **New (2026-09-30), simulator-verified:** a scanned MECARD or vCard opens the editor pre-filled with a duplicate warning (`vcard_parse_mecard`, host-tested); export to the card |
+| C4 · Calendar events | 🟢 | `/store/calendar.ics`; RRULE subset that refuses to guess; reminders; birthdays from Contacts. **New (2026-09-30), simulator-verified:** `.ics` import with a summary before writing, and export, from the Card screen at the Years level. **Not built:** adding an event from a scanned code |
 
 ---
 
