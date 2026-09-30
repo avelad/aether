@@ -308,6 +308,36 @@ static void test_round_trip(void)
 }
 
 /* A file is a packet somebody could have edited. */
+/* Both names come back as they went in, and a node that never introduced
+ * itself comes back nameless -- not named after its own number, which made it
+ * look introduced and stopped every later NodeInfo request for it. */
+static void test_names_persist(void)
+{
+    printf("nodedb: long, short and missing names survive a reboot\n");
+    mesh_nodedb_clear();
+    const uint32_t now = 100u * 24u * 3600u;
+    mesh_nodedb_heard(0x11111111u, now, -70, 5.0f, 1);
+    mesh_nodedb_set_user(0x11111111u, "Ladvan T-Deck", "LDVN", 50);
+    mesh_nodedb_heard(0x22222222u, now, -70, 5.0f, 1);
+    mesh_nodedb_set_user(0x22222222u, "", "\xF0\x9F\xA6\x89", 0);
+    mesh_nodedb_heard(0x33333333u, now, -70, 5.0f, 1);
+
+    char text[4096];
+    CHECK(mesh_nodedb_format(text, sizeof text) > 0, "formatted");
+    int bad = -1;
+    CHECK(mesh_nodedb_parse(text, &bad) == 3 && bad == 0, "parsed back");
+
+    const mesh_node_t *a = mesh_nodedb_find(0x11111111u);
+    CHECK(a && !strcmp(a->long_name, "Ladvan T-Deck") && !strcmp(a->short_name, "LDVN"),
+          "long+short came back as \"%s\"/\"%s\"", a ? a->long_name : "?", a ? a->short_name : "?");
+    const mesh_node_t *b = mesh_nodedb_find(0x22222222u);
+    CHECK(b && b->long_name[0] == '\0' && !strcmp(b->short_name, "\xF0\x9F\xA6\x89"),
+          "short-only came back as \"%s\"/\"%s\"", b ? b->long_name : "?", b ? b->short_name : "?");
+    const mesh_node_t *c = mesh_nodedb_find(0x33333333u);
+    CHECK(c && c->long_name[0] == '\0' && c->short_name[0] == '\0',
+          "nameless came back named \"%s\"", c ? c->long_name : "?");
+}
+
 static void test_parse_hostile(void)
 {
     printf("nodedb: a hand-edited file loads what it can\n");
@@ -487,6 +517,7 @@ int main(void)
     test_prune_keeps_favourites();
     test_prune_backwards_clock();
     test_round_trip();
+    test_names_persist();
     test_parse_hostile();
     test_format_never_truncates();
     test_name();

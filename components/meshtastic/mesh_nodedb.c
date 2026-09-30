@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <ctype.h>
 #include <string.h>
 #include <math.h>
 
@@ -363,8 +364,22 @@ size_t mesh_nodedb_format(char *out, size_t cap)
 
     for (int i = 0; i < s_count; i++) {
         const mesh_node_t *e = &s_nodes[i];
-        char name[MESH_LONG_NAME_MAX + 8];
-        const char *nm = mesh_nodedb_name(e, name, sizeof name);
+        /* The short name in hex: it may hold a space or an emoji, and the name
+         * that ends the line is the long one only. Writing the display name
+         * there instead lost every short name on reboot and turned a node that
+         * never introduced itself into one named "!0f18702b" -- which read as
+         * introduced, so it was never asked again. */
+        char shorthex[2 * MESH_SHORT_NAME_MAX + 4] = "";
+        if (e->short_name[0]) {
+            static const char D[] = "0123456789abcdef";
+            size_t k = 0;
+            shorthex[k++] = ' '; shorthex[k++] = '@'; shorthex[k++] = 'S';
+            for (const unsigned char *c = (const unsigned char *)e->short_name; *c; c++) {
+                shorthex[k++] = D[*c >> 4];
+                shorthex[k++] = D[*c & 15];
+            }
+            shorthex[k] = '\0';
+        }
 
         /* The public key, or "-" for none.
          *
@@ -386,13 +401,13 @@ size_t mesh_nodedb_format(char *out, size_t cap)
         }
 
         n = snprintf(out + used, cap - used,
-                     "%08x %u %d %d %d %d %d %u %s @R%d%s%s %s\n",
+                     "%08x %u %d %d %d %d %d %u %s @R%d%s%s%s %s\n",
                      (unsigned)e->num, (unsigned)e->last_heard_s, (int)e->hops,
                      (int)e->rssi_dbm, e->favourite ? 1 : 0,
                      e->has_pos ? (int)e->lat : 0, e->has_pos ? (int)e->lon : 0,
                      e->has_battery ? e->battery_pct : 0, key,
                      e->has_role ? (int)e->role : -1,
-                     e->hw_model[0] ? " @H" : "", e->hw_model, nm);
+                     e->hw_model[0] ? " @H" : "", e->hw_model, shorthex, e->long_name);
         /* Never a partial line: a truncated last entry would load as a node
          * with somebody else's name. */
         if (n < 0 || (size_t)n >= cap - used) return 0;
@@ -503,7 +518,27 @@ int mesh_nodedb_parse(const char *text, int *bad_lines)
                 consumed = (int)(end + 1 - line);
             }
         }
-        if (consumed > 0 && line[consumed] != '\0') {
+        /* The short name, hex, when the file is new enough to carry one. */
+        if (consumed > 0 && strncmp(line + consumed, "@S", 2) == 0) {
+            const char *h = line + consumed + 2;
+            size_t k = 0;
+            while (isxdigit((unsigned char)h[0]) && isxdigit((unsigned char)h[1]) &&
+                   k < sizeof e->short_name - 1) {
+                int hi = h[0], lo = h[1];
+                hi = (hi <= '9') ? hi - '0' : (hi | 32) - 'a' + 10;
+                lo = (lo <= '9') ? lo - '0' : (lo | 32) - 'a' + 10;
+                e->short_name[k++] = (char)((hi << 4) | lo);
+                h += 2;
+            }
+            e->short_name[k] = '\0';
+            while (*h && *h != ' ') h++;
+            consumed = (int)(h - line) + (*h == ' ');
+        }
+        /* An older file wrote "!<num>" for a node with no name. That is not a
+         * name, and taking it as one hid the node from every NodeInfo request. */
+        char self_id[12];
+        snprintf(self_id, sizeof self_id, "!%08x", num);
+        if (consumed > 0 && line[consumed] != '\0' && strcmp(line + consumed, self_id) != 0) {
             snprintf(e->long_name, sizeof e->long_name, "%s", line + consumed);
         }
         /* The favourite flag changed after the insert placed it, so its slot
