@@ -486,9 +486,7 @@ already answers. The only hand-written part is the `WHY_*` entry in
   still waited for a reply; that observation does not prove the return packet
   reached the handheld. Incoming replies on any configured channel are now
   matched by target and request ID, and the service logs unmatched replies.
-- **Canned messages — not built.** Fixed quick replies. An on-screen keyboard is
-  slow and a glove makes it slower; this is worth more here than on a phone.
-- **Favourites — built.** Ignored nodes — not built.
+- **Favourites — built.**
 - **Distance and bearing to a node — built** (node detail, and for waypoints), from our own fix; nothing is shown without one.
 
 ### Port and CLIENT_MUTE interoperability audit (2026-09-24)
@@ -526,6 +524,7 @@ and traceroute to a peer without cached NodeInfo need renewed field checks.
 - **Store & forward** — belongs to a mains-powered router, not a handheld.
 - **Range test** — floods the channel by design.
 - **Neighbour info**, **detection sensor**, **audio/codec2**.
+- **Canned messages** and **ignored nodes** — decided (2026-09-30): not wanted.
 - **Time from the mesh**: we have GNSS and SNTP. Worth reading as a fallback
   only if it turns out both are commonly absent.
 
