@@ -591,6 +591,23 @@ The fallback was forced as well: a first attempt at 3000000 or 1500000 (stub
 upload refused) or 2000000 (no connection) recovered at the next rate and read
 256 KiB with the same MD5 at 921600 and at 460800.
 
+#### When esptool stops reaching the bootloader (2026-10-01)
+
+Later the same day, with nothing changed in firmware, host or cable, the V1
+stopped entering download mode from esptool's default reset: "No serial data
+received" on every attempt, while the ROM banner showed the boot strap read
+differently from one reset to the next (`boot:0x30f`, `0x307`, `0x1b`, `0xb`).
+A full power cycle did not clear it. Holding IO0 low for **500 ms** after EN is
+released, instead of esptool's 50 ms, connected every time:
+
+```bash
+printf '[esptool]\ncustom_reset_sequence = D0|R1|W0.2|D1|R0|W0.5|D0\n' > /tmp/esptool.cfg
+ESPTOOL_CFGFILE=/tmp/esptool.cfg idf.py -B build_t_display_p4 -p <port> -b 921600 flash
+```
+
+Cause not found. esptool-js's classic reset uses the same 50 ms, so the web
+flasher may see the same thing on a board in this state; it was not retested.
+
 #### Reproducing the measurements
 
 After activating IDF 5.5.5, use the actual port on the current host:

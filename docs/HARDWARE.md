@@ -611,9 +611,51 @@ there is nothing to adopt, just a second opinion that it was the right call.
 1. ~~**Airplane mode against the real rail**~~ — measured 2026-09-30, §2.
 2. **The V1 power button's GPIO** (§5c), then `board_prepare_power_off()`
    behind it — the item whose absence risks a corrupt card.
-3. **Power budget**: current per radio mode and screen state with a USB meter.
-   The DPI panel holds a max-CPU PM lock while it exists, so power management
-   alone saves nothing until screen-off tears the panel down.
+3. ~~**Power budget**~~ — battery side measured 2026-10-01 (§6.1). Still owed:
+   Wi-Fi associated, Ethernet with a link, brightness levels, GNSS, and the
+   draw on the USB side (charger included).
+
+### 6.1 Power budget, battery side (V1, 2026-10-01)
+
+No USB meter here, and macOS reports only what a port is *allocated*
+(`UsbPowerSinkAllocation`), not what it delivers. The board's own BQ27220 does
+measure: on battery alone, `Current()` and `Voltage()` are the system's draw.
+A temporary probe stepped through the states by itself with the USB cable
+unplugged (20 s to settle, then 40 one-second samples each; the spread within a
+window was 1–3 mA). Pack ~3.85 V, brightness 100 %, the lock screen showing.
+`Current()` agrees with the pack: SoC fell 8 % of 1000 mAh in 13.5 min at a mean
+~400 mA.
+
+| State | mA | W | vs. its baseline |
+|---|---:|---:|---|
+| Screen off, everything off | 164 | 0.63 | the floor |
+| Screen on, everything off | 366 | 1.43 | screen ≈ +200 mA |
+| + Ethernet driver on, no cable | 365 | 1.43 | ≈ 0 |
+| + Meshtastic receiving (SX1262) | 371 | 1.45 | +5 |
+| + Bluetooth (co-processor, BLE ear) | 445 | 1.72 | +79 |
+| + Remote ID (both ears) | 455 | 1.76 | +89 |
+| + Wi-Fi on, not associated (survey) | 460 | 1.77 | +94 |
+| Remote ID + Meshtastic + Ethernet, screen on | 468 | 1.79 | |
+| Remote ID + Meshtastic + Ethernet, screen off | 258 | 0.99 | |
+
+What it says:
+
+- **The floor is 164 mA with the screen dark and every radio off** — about 6 h
+  on the 1000 mAh pack. Most likely the P4 itself: the DPI panel holds a max-CPU
+  PM lock while it exists and screen-off only blanks it. That attribution is
+  inferred, not isolated; tearing the panel down at screen-off is the
+  experiment that would show it.
+- **The co-processor costs ~80–95 mA whatever it listens with**: one radio
+  receiving is the cost, so BLE alone is nearly as dear as Remote ID's two ears.
+  Its rail off (airplane, or no C6 toggle) is the saving.
+- LoRa receive and an idle Ethernet driver are nearly free.
+- The default kit in a pocket (Remote ID + Meshtastic, screen off) is 258 mA:
+  **about 3.9 h**.
+- AveragePower() read about a tenth of this; Settings now shows V × I
+  (`board_battery_read()`).
+
+Not measured: Wi-Fi associated (the saved network was out of range, `NO_AP_FOUND`),
+Ethernet with a link (no cable), brightness levels, GNSS, and the USB side.
 4. **AMOLED sleep versus blank** (§3).
 5. **microSD removal detection** with a card pulled mid-write (§5b).
 6. §5's list from LILYGO's application, in order: power-off charging first.

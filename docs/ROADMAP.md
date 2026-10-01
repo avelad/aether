@@ -76,7 +76,7 @@ builds.
 | [4 · Online maps](#phase-4--online-maps) | ✅ | — |
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | NVS encryption |
 | [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Position broadcast and QR on the air; LoRa on V2/AIR |
-| [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Power budget, soak run, airplane-mode rail |
+| [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Soak run; the rest of the power budget |
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LR1121, AXP517, ES8389 unwired |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; LR2021, AXP517, ES8389 unwired |
 | [K · Keyboard-accessory radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation vs. a reader; T2T / NFC-V / ST25TB writes |
@@ -295,9 +295,11 @@ arrived and runs continuously; what remains is the measured, long-duration part.
 
 ### 7.3 Remaining checks
 
-- [ ] **Power budget.** Current per radio mode and screen state with a USB meter;
-      the DPI panel holds a max-CPU PM lock while it exists, so power
-      management alone saves nothing until screen-off tears the panel down.
+- [x] **Power budget, battery side** (2026-10-01, HARDWARE §6.1): screen-off floor
+      164 mA (most likely the P4 held at max CPU by the DPI panel's PM lock; not isolated), screen ≈ +200 mA,
+      co-processor ≈ +80–95 mA with any ear, LoRa RX +5 mA; Remote ID + Meshtastic
+      with the screen off ≈ 3.9 h. Owed: Wi-Fi associated, Ethernet with a link,
+      brightness levels, the USB side.
 - [ ] **Soak run.** Multi-hour run with Remote ID, Meshtastic and the scanners
       on; heap minimum, task stacks, no watchdog.
 - [x] **Airplane mode** cuts the co-processor rail and recovers the link (2026-09-30, HARDWARE §2).
