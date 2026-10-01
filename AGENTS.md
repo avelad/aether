@@ -18,6 +18,7 @@ docs hold the *why*.
 - **Commit straight to `main`. Never create a branch** in this repo.
 - **Repo docs, code comments and commit messages are in English**, even when the chat
   is in Spanish.
+- **Every commit subject follows Conventional Commits** — see *Commit messages* below.
 - **Attribute AI help in every commit** — see *AI agent attribution* below.
 - **Verify, don't assume.** "It compiles" is not evidence. Check what the user would
   actually see (simulator screenshot, on-device behavior). Never write "the framework
@@ -43,6 +44,25 @@ docs hold the *why*.
   leave files staged and a plain commit sweeps them in. Check `git diff --cached --stat`
   before and `git show --stat HEAD` after (submodule pointer changes under
   `libraries/*` are usually not yours).
+
+## Commit messages
+
+Every commit subject is `<type>(<scope>): <summary>` — the scope is optional
+but preferred. No free-form subjects ("Fix LAN diagnostics…", "Improve V1…").
+
+- **Types:** `feat` (new user-visible behavior), `fix` (a bug), `docs` (docs only),
+  `refactor` (no behavior change), `perf`, `test`, `build` (build driver, CMake,
+  sdkconfig, dependencies), `ci`, `chore` (anything else: tooling, cleanup,
+  vendor syncs), `revert`.
+- **Scope:** the area touched, short and lower-case — an app or component without
+  its prefix (`nfc`, `subghz`, `mesh`, `gatt`, `os_ui`, `board`, `coproc`, `sim`,
+  `flash`, `stack`, …). Several areas: the main one, or none.
+- **Summary:** English, imperative, lower-case start, no trailing period, about
+  72 characters at most. The *why* goes in the body.
+- A breaking change (e.g. a `rid_link` change an old co-processor cannot speak)
+  gets `!` after the type/scope and a `BREAKING CHANGE:` line in the body.
+
+Example: `fix(gatt): first_chr is set by the service's first characteristic`.
 
 ## AI agent attribution
 
