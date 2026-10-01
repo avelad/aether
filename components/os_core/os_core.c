@@ -369,14 +369,20 @@ bool os_touch_is_exempt(const lv_obj_t *obj)
 
 /* --- status bar --- */
 
-static void statusbar_cb(lv_event_t *e) { (void)e; os_notify_toggle_shade(); }
+static void statusbar_cb(lv_event_t *e)
+{
+    (void)e;
+    /* An ignored horizontal swipe must not become a shade-toggle tap. */
+    if (os_ui_was_drag()) return;
+    os_notify_toggle_shade();
+}
 
 static void gesture_cb(lv_event_t *e)
 {
     (void)e;
     lv_indev_t *indev = lv_indev_active();
     lv_dir_t dir = lv_indev_get_gesture_dir(indev);
-    if (dir != LV_DIR_BOTTOM && dir != LV_DIR_RIGHT) return;
+    if (dir != LV_DIR_BOTTOM) return;
 
     /* THE DRAG WAS OPENING THE SHADE AND THE RELEASE WAS CLOSING IT.
      *
@@ -386,14 +392,10 @@ static void gesture_cb(lv_event_t *e)
      * release toggled it shut, which is why it "opened and closed itself" most
      * of the time and only worked when the finger happened to land somewhere
      * else. lv_indev_wait_release() ends this press for LVGL's purposes: no
-     * click, no scroll, nothing further until the finger comes up.
-     *
-     * It is called for the back gesture too, where the same trap is waiting for
-     * whatever the finger started on. */
+     * click, no scroll, nothing further until the finger comes up. */
     lv_indev_wait_release(indev);
 
-    if (dir == LV_DIR_BOTTOM) os_notify_open_shade();  /* pull the shade */
-    else                      os_view_pop();           /* edge-back      */
+    os_notify_open_shade();
 }
 
 /* --- periodic work ------------------------------------------------------

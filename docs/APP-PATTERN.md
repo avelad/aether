@@ -442,18 +442,19 @@ the font can drift.
 
 ## 4. Gestures
 
-The shell reads a rightward flick as "go back" and a downward one as "open the
-shade", from a handler on the screen. LVGL bubbles gestures up from the pressed
-object by default.
+The shell reads a downward flick as "open the shade", from a handler on the
+screen. There is no global swipe-to-go-back gesture; use the navigation bar
+Back button. LVGL bubbles gestures up from the pressed object by default.
 
 So **any full-surface drag interaction must stop that bubbling**, or dragging
-will close the app:
+can open the shade:
 
 ```c
 lv_obj_set_gesture_bubble(s_stage, false);
 ```
 
-Maps panned west and closed itself; panned south and opened the control centre.
+Before global swipe-to-go-back was removed, Maps panned west and closed itself.
+Panning south opened the control centre.
 Spinning the alarm rollers pulled the shade down. The nav-bar back button and
 the status-bar tap still work, so nothing is lost.
 

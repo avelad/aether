@@ -189,7 +189,8 @@ is on its side, and a rail spends width, which is the axis with room.
 
 **Home is a dedicated control.** The previous shell only offered a rightward
 flick or repeated Back; the current bar supplies the visible affordance whenever
-Home is not already open.
+Home is not already open. Global swipe-to-go-back is disabled; navigation uses
+the Back and Home controls.
 
 ### Which side the rail is on
 
@@ -208,10 +209,9 @@ orientations, because that is where the clock is. Nothing about the shade moves.
 ### The keyboard covers the bar
 
 `os_input`'s keyboard is parented to `lv_layer_top()` and aligned to the bottom,
-so while it is up it sits over the navigation bar. That is the same trade iOS
-makes, and the flick gesture still works — but it means **the bar is not a
-guaranteed way out while typing**, and any flow that traps the user behind a
-keyboard has to provide its own escape.
+so while it is up it sits over the navigation bar. **The bar is not a
+guaranteed way out while typing**, and there is no global back gesture. Any
+flow that traps the user behind a keyboard has to provide its own escape.
 
 ## 5. Home — **built**
 

@@ -384,10 +384,8 @@ static void tile_long_press_cb(lv_event_t *e)
     lv_obj_set_scroll_chain_hor(cell, false);
     lv_obj_set_scroll_chain_ver(cell, false);
     /* And stop the gesture reaching the shell. Past 50 px of travel LVGL calls
-     * the movement a gesture and bubbles it to the screen, where os_core reads
-     * rightward as "go back" — which on Home means os_app_home(), rebuilding the
-     * launcher and destroying the tile mid-drag. Third time this flag has bitten:
-     * Maps, the alarm rollers, and now this. */
+     * the movement a gesture and bubbles it to the screen, where a downward
+     * swipe opens the shade. Tile reordering owns the drag in every direction. */
     lv_obj_set_gesture_bubble(cell, false);
 
     lv_area_t ar;
@@ -645,10 +643,8 @@ static void build_home(lv_obj_t *root)
 
     /* THE PAGER: one horizontal snap-scroller holding a grid per page.
      *
-     * §5 says the gesture is free, and that is what makes this viable at all.
-     * A rightward flick on Home reaches os_view_pop() at depth 1, which just
-     * rebuilds Home — it does nothing visible — and leftward does nothing at
-     * all. Paging costs no gesture that anything else wanted. */
+     * Horizontal swipes belong to paging. The shell has no global back gesture
+     * and only handles downward swipes to open the shade. */
     s_pager = lv_obj_create(root);
     lv_obj_set_width(s_pager, LV_PCT(100));
     lv_obj_set_flex_grow(s_pager, 1);
@@ -661,8 +657,8 @@ static void build_home(lv_obj_t *root)
      * ever given to a clickable one. With the pager unclickable, a finger that
      * landed between tiles -- or anywhere on a last page that holds one app --
      * was pressed on Home's root, which has no pager above it: nothing
-     * scrolled, and 50 px later the drag became the shell's rightward gesture,
-     * which on Home rebuilds Home on the page it was already on. That was
+     * scrolled, and with the former global back gesture the drag became a
+     * rightward navigation gesture, which rebuilt Home on the same page. That was
      * "I can get to page two but not back": the way back starts in the gap. */
     lv_obj_set_clickable(s_pager, true);
     lv_obj_set_scroll_dir(s_pager, LV_DIR_HOR);

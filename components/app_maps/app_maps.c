@@ -2223,12 +2223,11 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_scrollable(s_stage, false);
     lv_obj_set_clickable(s_stage, true);
     /* Swallow gestures instead of letting them bubble to the shell. LVGL turns
-     * a drag into an LV_EVENT_GESTURE on release and, with this flag set (it is
+     * a drag into an LV_EVENT_GESTURE and, with this flag set (it is
      * on by default), passes it up to the screen — where os_core reads a
-     * rightward flick as "go back" and a downward one as "open the shade". So
-     * panning the map west closed the map, and panning south opened the control
-     * centre. On a full-screen pan surface every drag belongs to the map; the
-     * nav bar's back button and the status bar's tap still reach both. */
+     * downward flick as "open the shade". On a full-screen pan surface every
+     * drag belongs to the map. The nav bar's back button and the status bar's
+     * tap remain available. */
     lv_obj_set_gesture_bubble(s_stage, false);
     lv_obj_add_event_cb(s_stage, drag_cb, LV_EVENT_PRESSING, NULL);
     lv_obj_add_event_cb(s_stage, press_cb, LV_EVENT_PRESSED, NULL);

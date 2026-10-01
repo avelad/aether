@@ -117,7 +117,7 @@ builds.
 
 | Item | State | Notes |
 |---|---|---|
-| App framework (`os_core`) | ✅ | Registry, lifecycle, navigation stack with edge-back, gates (`needs_*`, `wants_*`, `needs_keyboard`) |
+| App framework (`os_core`) | ✅ | Registry, lifecycle, navigation stack with Back/Home controls (no global back gesture), gates (`needs_*`, `wants_*`, `needs_keyboard`) |
 | Shell layout (UI-DESIGN §4) | ✅ | 48 px status bar with title, 96 px navigation bar in portrait, 96 px rail in landscape, rounded-corner safe area |
 | Shared components | ✅ | `os_modal` (every modal; enforced by a grep gate), `os_empty`, `os_list` (virtualised rows), `os_swipe`, `os_busy`. `os_actionbar` measured and deliberately not built |
 | Home | ✅ | Grid sized per orientation (four columns portrait, eight landscape), paged when it overflows, drag to rearrange (order stored by app id), status-bar date |
