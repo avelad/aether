@@ -71,7 +71,7 @@ builds.
 |---|---|---|
 | [0 · Platform, build and bring-up](#phase-0--platform-build-and-bring-up) | ✅ | Async driver init (5.2 s boot); V1 power-button GPIO |
 | [1 · OS shell](#phase-1--os-shell) | ✅ | Arrow-key focus between widgets; AMOLED sleep vs. blank measurement |
-| [2 · Core apps](#phase-2--core-apps) | 🟡 | Level sign checks; Compass on the other IMU variants; Recorder and Alarms hardware pass |
+| [2 · Core apps](#phase-2--core-apps) | 🟡 | Compass on the other IMU variants; Recorder and Alarms hardware pass |
 | [3 · GNSS and offline maps](#phase-3--gnss-and-offline-maps) | ✅ | Remote ID track polyline from a real aircraft |
 | [4 · Online maps](#phase-4--online-maps) | ✅ | — |
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | NVS encryption |
@@ -156,8 +156,8 @@ builds.
 | Notes | ✅ | Redesigned to UI-DESIGN; search; import from codes |
 | Calculator | ✅ | Basic and scientific, four layouts; `calc_engine` host-tested |
 | Stopwatch · Timer · Alarms | 🟢 | `svc_alarms` fires with the app closed and takes the codec from a playing track; no dedicated hardware check recorded |
-| Compass | 🟡 | Rebuilt 2026-09-30 on LILYGO's fusion and calibration (`svc_motion`, 50 Hz). V1 (ICM-20948) bearings match a phone when flat. **Owed:** V1 QMI8658 variant, V2/AIR axes, gyro signs per part, display-rotation correction sign |
-| Level | 🟡 | Reads fused gravity. **Owed:** the two `SIGN CHECK` sites in `app_level.c` against real gravity |
+| Compass | 🟡 | Rebuilt 2026-09-30 on LILYGO's fusion and calibration (`svc_motion`, 50 Hz). V1 (ICM-20948), 2026-10-01: flat against a phone, north read 0–3° and east 88–91°; the display-rotation correction checked at 90° (the bearing is the top of the screen as read) and the card keeps N on north while turned. **Owed:** V1 QMI8658 variant, V2/AIR axes |
+| Level | ✅ on V1 | Reads fused gravity. Checked against real gravity 2026-10-01: the board frame is +X top edge, +Y right edge, +Z into the glass, and the app had it as x right, y up, z out — the bubble went down with the right edge raised and left with the top raised. Now projected onto the screen by the applied rotation; right edge raised → bubble right, verified in landscape |
 
 ---
 
@@ -304,7 +304,7 @@ arrived and runs continuously; what remains is the measured, long-duration part.
       on; heap minimum, task stacks, no watchdog.
 - [x] **Airplane mode** cuts the co-processor rail and recovers the link (2026-09-30, HARDWARE §2).
 - [ ] Meshtastic position broadcast and QR links on the air (Phase 6); the rest of v2 was checked 2026-09-30.
-- [ ] Level sign checks, Compass variants (Phase 2).
+- [x] Level sign checks (fixed, 2026-10-01); Compass on V1's ICM-20948 incl. the rotation correction. Owed on other hardware: the QMI8658 variant, V2/AIR axes (Phase 2).
 - [ ] NFC emulation against a reader, and the RFAL writes against real tags (K).
 - [x] GATT walk; Bluetooth beside a joined station; Network tools on both interfaces (Phase 5, 2026-09-30).
 - [x] Card update of system and co-processor, and a forced rollback (U, 2026-10-01).

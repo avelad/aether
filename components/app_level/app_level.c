@@ -22,11 +22,14 @@
  * test flashes green as you sweep past level — exactly the moment you must not
  * trust it.
  *
- * AXIS MAPPING (x right, y up the screen, z out of the glass) and the sign of
- * each is the first thing to check on real hardware: there is no board in CI, so
- * nothing here has felt actual gravity. If the bubble runs the wrong way or the
- * line leans the wrong way, flip the sign at its one labelled site below rather
- * than compensating somewhere downstream. See docs/LEVEL.md.
+ * AXES, MEASURED ON V1 AGAINST REAL GRAVITY (2026-10-01). svc_motion's `up` is
+ * the true up vector in the board frame, and that frame is +X = the top edge in
+ * portrait, +Y = the right edge, +Z = INTO the glass -- the same frame Compass
+ * reads its bearing in. This file used to assume x right, y up, z out, with two
+ * SIGN CHECK sites never run on a board: the bubble went DOWN with the right
+ * edge raised and LEFT with the top raised, and the horizon moved the wrong way
+ * for a lean. Everything is now projected onto the SCREEN, by the rotation the
+ * display actually applies, before any of it is used: see screen_axes().
  */
 #include "app_level.h"
 
@@ -38,6 +41,7 @@
 #include "esp_timer.h"
 #include "nvs.h"
 #include "os_core.h"
+#include "os_ui.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_power.h"
@@ -134,6 +138,18 @@ static void zero_save(void)
     nvs_close(h);
 }
 
+/* A board-frame vector (X top edge, Y right edge, in portrait) as seen on the
+ * screen: its component to the right and toward the top, for the rotation the
+ * display applies. MEASURED: at 90 the top of the screen is the board's -Y and
+ * its right is +X -- the same rule Compass corrects its bearing by. */
+static void screen_axes(float bx, float by, float *right, float *top)
+{
+    const float a = (float)os_ui_rotation_applied() / RAD2DEG;
+    const float c = cosf(a), s = sinf(a);
+    *top   = bx * c - by * s;
+    *right = bx * s + by * c;
+}
+
 /* The angles both views are built from. Returns false when there is no IMU. */
 static bool read_angles(float *out_flat_tilt, float *out_dx, float *out_dy,
                         float *out_roll, float *out_pitch)
@@ -155,22 +171,33 @@ static bool read_angles(float *out_flat_tilt, float *out_dx, float *out_dy,
     else        { if (az_abs > FLAT_ENTER) s_flat = true;  }
 
     /* Flat: how far off horizontal, and which way the bubble runs. The bubble
-     * rises to the HIGH side, the opposite of where gravity leans — hence the
-     * negation. SIGN CHECK #1 on hardware. */
+     * rises to the HIGH side, and `up` leans toward the high side, so it moves
+     * with up's on-screen component. The zero offsets are kept in the BOARD
+     * frame (tap_cb), so they are removed before the projection and survive a
+     * change of rotation. Verified: right edge raised, bubble right; top edge
+     * raised, bubble up. */
     *out_flat_tilt = acosf(clampf(az_abs, 0.0f, 1.0f)) * RAD2DEG;
-    *out_dx = -(nx - s_off_flat_x);
-    *out_dy = -(ny - s_off_flat_y);
+    float r_right, r_top;
+    screen_axes(nx - s_off_flat_x, ny - s_off_flat_y, &r_right, &r_top);
+    *out_dx = r_right;
+    *out_dy = r_top;
 
     /* Surface: rotation of the case about the screen normal, folded to the
-     * nearest quarter turn so portrait and landscape both read 0 — you should be
-     * able to lay any edge against a shelf. SIGN CHECK #2. */
-    float roll = atan2f(nx, -ny) * RAD2DEG;
+     * nearest quarter turn so portrait and landscape both read 0 -- you should
+     * be able to lay any edge against a shelf. Turned clockwise, `up` swings
+     * left on the screen, so the angle is negative and the horizon, drawn
+     * rotated by it, stays level with the world. Verified at -33 degrees. */
+    float right, top;
+    screen_axes(nx, ny, &right, &top);
+    float roll = atan2f(right, top) * RAD2DEG;
     roll -= 90.0f * roundf(roll / 90.0f);
     *out_roll = roll - s_off_surface;
 
     /* ...and how far it leans toward or away from you, which is the other thing
-     * a surface can be out by. It slides the horizon up and down. */
-    *out_pitch = asinf(clampf(nz, -1.0f, 1.0f)) * RAD2DEG;
+     * a surface can be out by. It slides the horizon: screen tipped to face the
+     * floor (`up` into the glass) shows more ground, as an attitude indicator
+     * does. Out of the glass is -Z. */
+    *out_pitch = asinf(clampf(-nz, -1.0f, 1.0f)) * RAD2DEG;
     return true;
 }
 
@@ -250,7 +277,7 @@ static void update_cb(lv_timer_t *t)
      * rotation can be zero while the case leans, which parks the horizon away
      * from its marks. Deliberate — a colour that disagreed with the digits would
      * be worse than one that ignores the lean, and the lean is still visible as
-     * the line's height. See docs/LEVEL.md. */
+     * the line's height. See docs/apps/README.md. */
     int64_t now = esp_timer_get_time();
     if (fabsf(shown) < LEVEL_EPS_DEG) {
         if (s_zero_since_us == 0) s_zero_since_us = now;
@@ -274,7 +301,9 @@ static void tap_cb(lv_event_t *e)
         if (n < 0.1f) return;
         s_off_flat_x = s_ax / n;
         s_off_flat_y = s_ay / n;
-        float roll = atan2f(s_ax / n, -s_ay / n) * RAD2DEG;
+        float right, top;
+        screen_axes(s_ax / n, s_ay / n, &right, &top);
+        float roll = atan2f(right, top) * RAD2DEG;
         s_off_surface = roll - 90.0f * roundf(roll / 90.0f);
         s_zeroed = true;
     }
