@@ -637,9 +637,14 @@ static bool gauge_read(board_battery_t *out)
      * `st.flag.discharging` is not ambiguous, and it is already what `charging`
      * and `external` above are built from. */
     out->current_ma = cur_mag;
-    const int pw = static_cast<int>(g.GetAveragePower());
-    out->power_mw = pw < 0 ? -pw : pw;
     out->voltage_mv = static_cast<int>(g.GetVoltage());
+    /* POWER IS VOLTAGE TIMES CURRENT, NOT AveragePower(). MEASURED on V1
+     * (2026-10-01, on battery, eleven 40 s windows): AveragePower() read about
+     * a tenth of V x I -- 130 mW against 1,435 mW with the screen on -- while
+     * Current() agreed with the pack: SoC fell 8 % of 1000 mAh in 13.5 min at
+     * a mean ~400 mA. Settings showed that tenth as the device's draw. Both
+     * factors come from the same gauge in the same read. */
+    out->power_mw = (out->voltage_mv > 0) ? out->voltage_mv * cur_mag / 1000 : -1;
 
     /* Celsius in tenths, so the screen can show one decimal without this
      * having to know that it wants to. NOT the pack: LILYGO put the gauge in
