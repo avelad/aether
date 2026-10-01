@@ -114,7 +114,9 @@ bash -c 'source ~/.espressif/tools/activate_idf_v5.5.5.sh >/dev/null 2>&1; \
 - The user-facing web flasher is `npm run flasher` (`docs/BUILD-AND-FLASH.md`).
 - **Flashing speed is not console speed.** On the measured V1 USB-UART bridge
   `1a86:55d3`, CLI stub writes passed through **3000000** (`idf.py -b 3000000`),
-  but CLI reads above **230400** failed. The web flasher uses **921600** for P4
+  but CLI reads above **230400** failed — on the stream's first data packet, not
+  at the speed change (`flash_id` works at 3000000). A full compressed install:
+  87 s at 460800, 64 s at 921600, 56 s at 3000000. The web flasher uses **921600** for P4
   stub sessions on that bridge, starting the ROM at that rate to avoid WebSerial
   close/reopen speed changes; connection fallback is 460800 then 115200. Other
   interfaces/chips and ROM-only sessions retain 115200. Do not generalize this
@@ -202,12 +204,17 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 - **GCC 14 makes an implicit function declaration a hard error even under `-w`.** A
   vendored/ported file that uses an undeclared symbol fails the build; give it the
   declaration (shim header, or `-include`).
-- **Serial console: use a pty at 115200, never pyserial.** pyserial asserts DTR/RTS on
-  open, which is the board's auto-reset — captures come back empty because the board is
-  held in reset. For the P4 **USB-serial-JTAG** console: when a host attaches it
-  switches to blocking writes, so an `ESP_LOG` on the LVGL task **freezes the UI** once
-  the TX FIFO fills. **Do not capture serial while the UI is the thing being tested** —
-  read the on-screen result instead.
+- **Serial console (V1): the USB port is a WCH CH343 bridge (`1a86:55d3`) on UART0 at
+  115200, not the P4's USB-Serial/JTAG.** Measured 2026-10-01: **RTS asserted holds EN
+  low** — the board sits in reset with no output — and releasing it boots.
+  So opening the port resets the board (even `idf.py monitor --no-reset`), and anything
+  that opens it and leaves RTS asserted (pyserial or node-serialport with defaults)
+  keeps it in reset: captures come back empty. Use `idf.py monitor --no-reset` in a pty,
+  which releases the lines. Input for a probe arrives on UART0's RX FIFO. The older note
+  here blamed USB-Serial/JTAG blocking writes for a UI freeze during a capture; that is
+  not the port this board exposes, and a pty monitor stayed attached for hours on
+  2026-09-30 with the UI running. Still keep log floods off the LVGL task: UART output
+  costs ~87 µs a character whether or not anyone listens.
 - **Camera frames** go through the P4's 2D (PPA) engine at the display's *applied*
   rotation angle.
 

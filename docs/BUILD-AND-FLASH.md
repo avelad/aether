@@ -508,7 +508,7 @@ C6/C5 or the P4's native USB-Serial/JTAG interface.
 | Mode / operation | Rates that passed (baud) | Failure / limit | Current choice |
 |---|---|---|---|
 | CLI + stub, write | 115200, 230400, 460800, 921600, 1500000, 2000000, 3000000; 3/3 each | No failure through 3M; not a measured maximum | Explicit `-b 3000000` on this setup; IDF default remains 460800 |
-| CLI + stub, read | 115200; 230400 (3/3 at both 64 and 256 KiB) | 460800, 921600, 2M, 3M: 0/3 at 64 KiB, invalid packet 0x00; 1.5M not tested | 230400 for tested block sizes; full-flash CLI backup at this rate untested |
+| CLI + stub, read | 115200; 230400 (3/3 at both 64 and 256 KiB; 2/2 again 2026-10-01) | 460800, 921600, 2M, 3M: 0/3 at 64 KiB, invalid packet 0x00 (0/10 again 2026-10-01 at 460800, 921600 and 3M); 1.5M not tested | 230400 for tested block sizes; full-flash CLI backup at this rate untested |
 | Web + stub, direct ROM start, write | 115200, 230400, 460800, 921600 | 1.5M/3M stub upload failed; 2M connection failed | 921600 → 460800 → 115200 on connection failure |
 | Web + stub, direct ROM start, read | 115200, 230400, 460800, 921600; 921600 repeated 3/3 | Full 16 MiB production backup also passed digest verification | Same profile; restart failed reads at a lower rate |
 | Web, conventional 115200 start then speed change | 115200 | Higher-rate session failures on this setup | Replaced by direct start for the measured bridge |
@@ -540,6 +540,30 @@ Do not extrapolate them to a complete compressed firmware installation.
 The final CLI 230400 read sweep took 13.10, 12.83 and 13.06 s including process
 startup/connection and passed SHA-256 comparison three times.
 
+**What the CLI read failure is, and is not (2026-10-01).** It is not the speed
+change: `flash_id` after the same change passed 2/2 at 230400, 460800, 921600 and
+3000000, and every write at those rates verified. It fails on the **first data
+packet** of the READ_FLASH stream (no progress line is ever printed), when the
+stub starts sending 4 KiB packets with up to 64 in flight. The same stream at
+921600 passes through WebSerial, opened with a 64 KiB buffer and no speed change.
+So the limit is the sustained device→host stream through Python esptool on this
+host and bridge; which layer drops the byte was not isolated.
+
+**A complete install, measured (2026-10-01).** The whole V1 image set
+(bootloader, partition table, OTA data, a 4.9 MB app; compressed, every part
+`Hash of data verified.`) with `idf.py -b <rate> flash`, wall time including
+connection and reset:
+
+| Rate | Total | App part |
+|---:|---:|---:|
+| 460800 (IDF default) | 87 s | 70.8 s |
+| 921600 | 64 s | 48.5 s |
+| 3000000 | 56 s (2 more runs: app 40.7 s each) | 40.7 s |
+
+Compressed, the flash's own erase and write dominate: 3000000 is ~13 % faster
+than 921600 here, not 3×. Through the web flasher's own session code at
+921600 the same set wrote and verified in **58 s**.
+
 The final integrated `connectSession` / `readVerified` code also passed three
 consecutive cycles at 921600: each rewrote the same 256 KiB uncompressed, then
 compressed, and read/compared every byte with the original. All six writes passed
@@ -550,10 +574,22 @@ The production web backup downloaded exactly 16,777,216 bytes, MD5
 `30998c21c58517f62c6e3dfae7fc87c3`, SHA-256
 `73b9db0da61a1f0506f0557811d70a6bb40119daa6192d1325d4108a86303efb`.
 Its `0x30000..0x70000` bytes matched the independent pre-test reference.
-Its elapsed time was not retained, so no full-flash speed claim is made.
+Its elapsed time was not retained then; re-measured 2026-10-01 through the
+same `connectSession` / `readVerified` code: **16 MiB in 209.6 s** at 921600
+(~80 KB/s), MD5 verified, and its `0x30000` region identical to a separate CLI
+read at 115200.
 The page was visually checked in Chrome against the scratch mockup; the firmware
-simulator does not render this web page. Reset commands completed; the board's
-physical display was not visually inspected.
+simulator does not render this web page.
+
+**The reset fix, checked on the board (2026-10-01).** With one port held open
+across the reset and switched to 115200 to listen: upstream 0.6.1's `HardReset`
+(RTS released only) left the chip in the stub, silent for 15 s; the patched one
+gave `rst:0x1 (POWERON), boot:0x30f (SPI_FAST_FLASH_BOOT)` and the new app's
+banner. On this bridge **RTS asserted holds EN low**: anything that opens the
+port and leaves RTS asserted keeps the board in reset, and releasing it boots.
+The fallback was forced as well: a first attempt at 3000000 or 1500000 (stub
+upload refused) or 2000000 (no connection) recovered at the next rate and read
+256 KiB with the same MD5 at 921600 and at 460800.
 
 #### Reproducing the measurements
 
