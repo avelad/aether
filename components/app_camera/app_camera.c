@@ -118,6 +118,16 @@ static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
  * better of the two shapes. */
 #define CAM_MOUNT_TURN 270
 
+/* The quarter turn that stands the sensor's frame up on the screen as it is
+ * held right now -- see the capture task for why it depends on the canvas.
+ * The preview and the saved photo both use it, so what is saved is what was
+ * framed. */
+static int upright_turn(void)
+{
+    const int applied = os_ui_rotation_applied();
+    return (applied == 90 || applied == 270) ? 90 : CAM_MOUNT_TURN;
+}
+
 static uint32_t s_out_w = 568, s_out_h = 320;
 static bool s_letterbox_clear = true;
 
@@ -190,8 +200,7 @@ static void capture_task(void *arg)
          * at 90 (reported as "180 out" against 270). 180 and 270 follow from
          * the same parity and are NOT verified -- nobody has held the device
          * upside down with a camera open. */
-        const int applied = os_ui_rotation_applied();
-        const int rot = (applied == 90 || applied == 270) ? 90 : CAM_MOUNT_TURN;
+        const int rot = upright_turn();
 
         lock();
         /* Read under the lock: ui_tick() writes these when the stage resizes. */
@@ -460,6 +469,28 @@ static void shutter_cb(lv_event_t *e)
      * sent the last report looking at the card instead of the sensor. */
     if (!shot) { set_hint(T(s_cam_failed ? C_NOCAM : C_FAILED), 0xe5484d); return; }
 
+    /* SAVED THE WAY THE PREVIEW SHOWS IT. The sensor's frame is a quarter
+     * turn from the screen, and the preview is turned by the PPA on its way
+     * to the stage -- the photo used to be encoded straight from the sensor,
+     * so it opened lying on its side. Same turn, same engine, scale 1. The
+     * simulator has no PPA and saves the frame as it comes. */
+    {
+        const int turn = upright_turn();
+        const bool swap = (turn == 90 || turn == 270);
+        const uint32_t uw = swap ? h : w, uh = swap ? w : h;
+        const size_t align = board_ppa_align();
+        const size_t cap = (len + align - 1) / align * align;
+        uint8_t *up = heap_caps_aligned_calloc(align, 1, cap, MALLOC_CAP_SPIRAM);
+        if (up && board_ppa_fit(shot, w, h, up, cap, uw, uh, turn)) {
+            free(shot);
+            shot = up;
+            w = uw;
+            h = uh;
+        } else {
+            free(up);
+        }
+    }
+
     uint8_t *jpg = NULL;
     size_t jpg_len = 0;
     bool ok = board_jpeg_encode_rgb565(shot, w, h, JPEG_Q, &jpg, &jpg_len);
@@ -489,9 +520,12 @@ static void shutter_cb(lv_event_t *e)
         const size_t align = board_ppa_align();
         /* No smaller than 1/16 of the frame: that is the PPA's floor ("invalid
          * scale" below it), and LVGL takes the last step down to THUMB_PX on
-         * an image that small for nothing. */
-        const uint32_t tw = (w + 15) / 16 > THUMB_PX ? (w + 15) / 16 : THUMB_PX;
-        const uint32_t th = w ? (tw * h + w / 2) / w : tw;
+         * an image that small for nothing. The long side is the one that has
+         * to fit the box, and the photo is portrait now. */
+        const uint32_t lng = w > h ? w : h;
+        const uint32_t tl = (lng + 15) / 16 > THUMB_PX ? (lng + 15) / 16 : THUMB_PX;
+        const uint32_t tw = w >= h ? tl : (tl * w + h / 2) / h;
+        const uint32_t th = w >= h ? (tl * h + w / 2) / w : tl;
         const size_t tlen = (size_t)tw * th * 2, tcap = (tlen + align - 1) / align * align;
         uint8_t *small = heap_caps_aligned_calloc(align, 1, tcap, MALLOC_CAP_SPIRAM);
         if (small && board_ppa_fit(shot, w, h, small, tcap, tw, th, 0)) {
@@ -512,7 +546,8 @@ static void shutter_cb(lv_event_t *e)
         s_thumb_dsc.data = s_thumb_buf;
         s_thumb_dsc.data_size = len;
         lv_image_set_src(s_thumb, &s_thumb_dsc);
-        uint32_t z = w ? (256u * THUMB_PX) / w : 256u;
+        const uint32_t big = w > h ? w : h;   /* the long side fits the box */
+        uint32_t z = big ? (256u * THUMB_PX) / big : 256u;
         lv_image_set_scale(s_thumb, z ? z : 1);
         lv_obj_set_hidden(s_thumb, false);
         set_hint(T(C_SAVED), 0x2f9e44);
