@@ -108,11 +108,27 @@ cares where a file came from: a download into the card (or a stream into the
 slot) followed by the same verification and write is the whole of it. The link
 measures ~700 KB/s down, so a system image is seconds of transfer.
 
-## 8. Not measured yet
+## 8. Measured on V1 (2026-10-01)
 
-- How long the P4 takes to write 4.8 MB from the card. The simulator paces it
-  at ~4 s; the board will say.
-- The rollback on a board: an image that does not confirm, and the bootloader
-  returning to the old slot.
-- `efuse_hal_chip_revision()` against the header's range on real V1 and V2
-  silicon.
+Driven through `os_update`'s own calls (the ones the screen makes) by a
+temporary console probe, with the files copied to `/update` over the serial
+port and checked by SHA-256 on the card. Two P4 builds told apart by version
+(A, B), and a co-processor build other than the one they carry.
+
+| Path | Result |
+|---|---|
+| Corrupt copy (one byte flipped mid-image) | `OS_UPD_E_CORRUPT` after hashing 5.1 MB in 5.4 s; the other slot untouched |
+| Another board's image (a V2 header) | listed as not compatible |
+| System + co-processor | verify 5.6 s, write 5.1 MB in **58–84 s**, restart into the other slot, confirmed ("rollback cancelled"); the sync found the chips matched |
+| Older system image | allowed; same flow |
+| Co-processor only | 985 KB pushed in ~4.4 s; the chip reboots into it, **pinned**; the pin survives a reboot ("pinned by hand; carried … left unused") |
+| System without the switch, after a pin | unpinned; on the next boot the sync pushed the carried co-processor back (`f0ec1ef` → `8341cf5`) |
+| Forced rollback | an image that never confirmed (`PENDING_VERIFY`), restarted: the bootloader loaded the previous slot and marked the new one `ABORTED`. Installing over the aborted slot later worked and confirmed |
+
+`efuse_hal_chip_revision()` against the header range: V1 silicon v1.0 passed
+for the V1 images. **Not measured:** V2 and AIR silicon, and the curtain on
+the screen during these installs (the probe could not capture it mid-write).
+
+The link is the Updates app's while it is open: after a co-processor install
+the receiver hears nothing until the app closes (`os_update_release()`), and
+then resumes within seconds — measured, and as designed.

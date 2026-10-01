@@ -305,7 +305,7 @@ arrived and runs continuously; what remains is the measured, long-duration part.
 - [ ] Level sign checks, Compass variants (Phase 2).
 - [ ] NFC emulation against a reader, and the RFAL writes against real tags (K).
 - [x] GATT walk; Bluetooth beside a joined station; Network tools on both interfaces (Phase 5, 2026-09-30).
-- [ ] Card update of system and co-processor, and a forced rollback (U).
+- [x] Card update of system and co-processor, and a forced rollback (U, 2026-10-01).
 - [x] Re-run the `-Wframe-larger-than=4096` build after work that adds buffers (2026-09-30, all three P4 builds; HARDWARE). Keep re-running it.
 
 ---
@@ -402,16 +402,20 @@ rates. Draws occupancy, never power (the RPD is one bit).
 
 ## U — Firmware updates
 
-**State: 🟢** · Detail: [UPDATES.md](apps/UPDATES.md)
+**State: ✅ on V1** · Detail: [UPDATES.md](apps/UPDATES.md)
 
 The Updates app installs the system, the co-processor, or both from `/update`
 on the microSD, identifying each file by its header (`fw_image`) rather than
 its name. The system image goes to the inactive OTA slot with rollback enabled;
 the next boot confirms it and pushes the carried co-processor image.
 
-**Owed on hardware:** write time for ~5 MB, a real rollback, and the
-chip-revision read. Boards receive the rollback-capable bootloader only with
-their next full USB flash. Update from the internet is not built.
+**On V1, 2026-10-01** (UPDATES §8): every path from the card — system plus
+co-processor, co-processor only (pinned, and the pin survives a reboot), system
+without the switch (unpins; the boot sync pushes the carried co-processor back),
+an older image, a corrupt copy refused before any erase, another board's image
+not offered, and a forced rollback to the previous slot. **Still owed:** V2 and
+the AIR. Boards receive the rollback-capable bootloader only with their next
+full USB flash. Update from the internet is not built.
 
 ---
 
