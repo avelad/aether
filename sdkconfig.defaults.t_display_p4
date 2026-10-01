@@ -27,29 +27,33 @@ CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V1=y
 CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
 CONFIG_ESP32P4_REV_MIN_100=y
 
-# EVERY SENSOR DRIVER, AND LET THE RUNTIME PICK -- exactly as LILYGO do.
+# ONLY THE OV2710, AT 1280x720 -- the sensor this board carries, at the size
+# LILYGO's firmware runs it.
 #
-# This file used to say the opposite, at length: "EXACTLY ONE SENSOR, AND
-# ENABLING A SECOND BREAKS DETECTION... esp_video_init() walks the detect
-# table and returns ESP_FAIL on the FIRST entry that does not answer." That
-# was read out of managed_components/espressif__esp_video, which is an older
-# copy that IS NOT COMPILED -- the build uses the vendored
-# libraries/esp-video-components/esp_video, and its loop does the opposite:
+# Every driver used to be built in, on the reading that esp_video skips a
+# sensor that does not answer and tries the next. It does -- but the NACKs that
+# skipping costs are not harmless on this I2C master. Measured on V1
+# (2026-10-01, transactions recorded with --wrap around i2c_master_*): after a
+# transmit_receive to an address with nothing on it, the driver alternates
+# between ESP_OK-with-no-data and an error, and the misreport carries into the
+# next device -- the OV2710's first PID read came back ESP_OK with the buffer
+# untouched, so the driver compared stack garbage ("not OV2710, PID=0xf710")
+# and the camera failed 29-30 power cycles in a row. The same reads from a
+# fresh handle, with no absent address before them, return 0x2710 every time.
 #
-#     cam_dev = config->sensor_cfg.detect->detect(&cfg);
-#     if (!cam_dev) {
-#         ret = ESP_OK;                <-- not an error
-#         ESP_LOGE(TAG, "Failed to detect camera sensor with address=%x", ...);
-#         goto fail_2;                 <-- cleans up, returns ESP_OK
-#     }
+# And the other drivers could never match anyway: board_camera_start() waits
+# for an ACK at CAM_SENSOR_ADDR, which the profile below fixes at 0x36, before
+# esp_video looks at all. (tools/patches no longer adds an OV2710 entry at
+# 0x30 for the same reason -- nothing answers there.)
 #
-# A sensor that does not answer is skipped and the next one is tried, and
-# s_video_device_inited_flags stops the search once one comes up. The ESP_LOGE
-# is noise. So detection is automatic, one binary covers boards fitted with
-# different parts, and the OV2710 driver being built in costs nothing.
-CONFIG_CAMERA_SC2336=y
+# 1280x720, not the 1920x1080 the component defaults to: a 1080p RGB565 frame
+# is 4 MB, and with it streaming the shutter could not find room to encode.
+CONFIG_CAMERA_SC2336=n
 CONFIG_CAMERA_OV2710=y
-CONFIG_CAMERA_OV5645=y
+CONFIG_CAMERA_OV5645=n
+CONFIG_CAMERA_OV2710_MIPI_RAW10_1280X720_25FPS=y
+CONFIG_CAMERA_OV2710_MIPI_RAW10_1920X1080_25FPS=n
+CONFIG_CAMERA_OV2710_MIPI_DEFAULT_FMT_RAW10_1280X720_25FPS=y
 
 # THE POWER RAILS ARE A SINGLE COMPILE-TIME CHOICE, and they are not a label:
 #

@@ -25,6 +25,7 @@ extern "C" {
 #include "driver/jpeg_decode.h"
 #include "driver/jpeg_encode.h"
 #include "esp_heap_caps.h"
+#include "esp_memory_utils.h"
 #include "esp_vfs_fat.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
@@ -1878,6 +1879,36 @@ static bool cam_video_retryable(esp_err_t e)
     return e == ESP_FAIL || e == ESP_ERR_NOT_FOUND || e == ESP_ERR_TIMEOUT;
 }
 
+/* ONE THROWAWAY READ BEFORE ESP_VIDEO READS THE CHIP ID.
+ *
+ * The probe right after the rails come up is NACKed (the sensor is not up
+ * yet), and on this IDF I2C master that leaves a stale completion behind: the
+ * next transaction to the sensor returns ESP_OK WITHOUT HAVING READ ANYTHING.
+ * Measured on V1 by pre-filling the read buffer: the OV2710's PID_H came back
+ * as the fill byte (PID=0xaa10), and without the fill as whatever was on the
+ * driver's stack -- the "not OV2710, PID=0xf710 / 0xf510" of every failed
+ * start, 13 to 30 power cycles in a row. PID_L, the second read, was always
+ * right, and the same two reads from a handle that was not first in line
+ * after the probe read 0x2710 every time.
+ *
+ * LILYGO's identical startup gets away with it because other traffic on the
+ * bus happens to take the stale completion first; nothing here does. So take
+ * it deliberately: one register read whose result is discarded. Any 16-bit
+ * register address will do -- every sensor this Kconfig can name uses them. */
+static void cam_drain_after_probe(i2c_master_bus_handle_t bus)
+{
+    i2c_device_config_t dc = {};
+    dc.dev_addr_length = I2C_ADDR_BIT_LEN_7;
+    dc.device_address  = CAM_SENSOR_ADDR;
+    dc.scl_speed_hz    = 100000;            /* the SCCB rate esp_video uses */
+    i2c_master_dev_handle_t dev = nullptr;
+    if (i2c_master_bus_add_device(bus, &dc, &dev) != ESP_OK) return;
+    const uint8_t reg[2] = {0x30, 0x0a};
+    uint8_t val = 0;
+    (void)i2c_master_transmit_receive(dev, reg, sizeof reg, &val, 1, CAM_SENSOR_POLL_MS);
+    i2c_master_bus_rm_device(dev);
+}
+
 /* WaitForCameraSensorReady: poll the sensor's own address until it answers,
  * rather than waiting out a guessed settling time. One address, because the
  * Kconfig already decided which part this build is for -- an earlier version
@@ -1887,16 +1918,27 @@ static bool cam_wait_sensor_ready(i2c_master_bus_handle_t bus, int64_t deadline_
     unsigned attempt = 0;
     while (esp_timer_get_time() < deadline_us) {
         attempt++;
-        const int64_t left_ms = (deadline_us - esp_timer_get_time()) / 1000;
+        const int64_t probe_us = esp_timer_get_time();
+        const int64_t left_ms = (deadline_us - probe_us) / 1000;
         const uint32_t to = (uint32_t)(left_ms < CAM_SENSOR_POLL_MS ? left_ms : CAM_SENSOR_POLL_MS);
         const esp_err_t rc = i2c_master_probe(bus, CAM_SENSOR_ADDR, to ? to : 1);
-        if (rc == ESP_OK) return true;
+        if (rc == ESP_OK) {
+            cam_drain_after_probe(bus);
+            return true;
+        }
         if (rc != ESP_ERR_NOT_FOUND && rc != ESP_ERR_TIMEOUT) {
             ESP_LOGW(TAG, "camera: SCCB probe of %#04x failed: %s",
                      CAM_SENSOR_ADDR, esp_err_to_name(rc));
             return false;
         }
-        vTaskDelay(pdMS_TO_TICKS(10));
+        /* The rest of the poll interval, as theirs does -- this slept a flat
+         * 10 ms and probed ten times as often. The probe right after power-on
+         * is always NACKed; the next one, 100 ms on, finds the sensor up.
+         * (That is not what broke detection; cam_drain_after_probe() says
+         * what did.) */
+        const int64_t spent_ms = (esp_timer_get_time() - probe_us) / 1000;
+        if (spent_ms < CAM_SENSOR_POLL_MS)
+            vTaskDelay(pdMS_TO_TICKS(CAM_SENSOR_POLL_MS - spent_ms));
     }
     ESP_LOGW(TAG, "camera: %#04x never answered (%u probes)", CAM_SENSOR_ADDR, attempt);
     return false;
@@ -2184,12 +2226,20 @@ extern "C" bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_
         return false;
     }
 
-    /* The encoder DMAs both ways, so its buffers need aligned memory. */
+    /* The encoder DMAs both ways. Only the OUTPUT has to be cache-line
+     * aligned (jpeg_encoder_process() refuses it otherwise); the input is
+     * written back with ESP_CACHE_MSYNC_FLAG_UNALIGNED, so pixels already in
+     * PSRAM are read where they are. Copying them first cost a second frame:
+     * at 1080p, with the camera streaming, 8.7 MB was free and the frame copy
+     * (4 MB) + this copy (4 MB) + the output (2 MB) did not fit -- every shot
+     * failed "output buffer alloc failed" (measured on V1). */
     size_t in_size = (size_t)w * h * 2;
+    const bool in_place = esp_ptr_external_ram(pixels);
     jpeg_encode_memory_alloc_cfg_t mem_in = {};
     mem_in.buffer_direction = JPEG_ENC_ALLOC_INPUT_BUFFER;
     size_t in_alloc = 0;
-    uint8_t *in_buf = (uint8_t *)jpeg_alloc_encoder_mem(in_size, &mem_in, &in_alloc);
+    uint8_t *in_buf = in_place ? (uint8_t *)pixels
+                               : (uint8_t *)jpeg_alloc_encoder_mem(in_size, &mem_in, &in_alloc);
 
     jpeg_encode_memory_alloc_cfg_t mem_out = {};
     mem_out.buffer_direction = JPEG_ENC_ALLOC_OUTPUT_BUFFER;
@@ -2204,7 +2254,7 @@ extern "C" bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_
 
     bool ok = false;
     if (in_buf && out_buf) {
-        memcpy(in_buf, pixels, in_size);
+        if (!in_place) memcpy(in_buf, pixels, in_size);
         jpeg_encode_cfg_t cfg = {};
         cfg.width = w;
         cfg.height = h;
@@ -2228,7 +2278,7 @@ extern "C" bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_
         }
     }
 
-    if (in_buf) free(in_buf);
+    if (in_buf && !in_place) free(in_buf);
     if (out_buf) free(out_buf);
     jpeg_del_encoder_engine(enc);
     return ok;

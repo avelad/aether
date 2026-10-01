@@ -753,6 +753,8 @@ since "update the submodules" understates it:
   over a dirty submodule** — including the OV2710 alternate-address detect
   that is the reason the camera works at all. Both are now tracked in
   `tools/patches/` with a README, which is what should have existed before.
+  (The OV2710 one was dropped on 2026-10-01: measured, the sensor answers at
+  `0x36` and nothing is at `0x30`; see `tools/patches/README.md`.)
 
 The `compatibility_2_x.h` shim upstream ships absorbs the `*Guide` → `*Base`
 and `HardwareI2c1` → `HardwareI2c` renames. It is documented as going away in

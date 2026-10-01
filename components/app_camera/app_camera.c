@@ -77,6 +77,20 @@ static volatile uint32_t s_epoch;
 
 static SemaphoreHandle_t s_lock;
 
+/* ONE CAPTURE TASK OWNS THE SENSOR AT A TIME.
+ *
+ * on_destroy() only retires the capture task; it exits on its next turn and
+ * calls board_camera_stop() on the way out -- and board_camera_start() is
+ * "already open, carry on" when the device is up. So reopening the camera
+ * before the old task had gone (close, another app, back, inside ~0.1 s; or
+ * at any point while the old one was still inside its 3 s startup) handed the
+ * new task a device the old one then closed and powered off under it, or put
+ * both through startup at once. Measured on V1: SCCB writes failing, the
+ * watchdog on cam_scan, then "assert failed: csi_dma_trans_done_callback"
+ * and a reboot. The new task waits for the old one here, on its own stack;
+ * the LVGL task never waits for anything. */
+static SemaphoreHandle_t s_cam_owner;
+
 static uint8_t      *s_frame;        /* our RGB565 copy of the newest frame */
 static uint32_t      s_fw, s_fh;
 static size_t        s_flen;
@@ -128,8 +142,18 @@ static void capture_task(void *arg)
      * be the difference between detecting the part and reading nonsense out of
      * it. Rotation is locked while this app is open anyway. */
 
+    while (xSemaphoreTake(s_cam_owner, pdMS_TO_TICKS(50)) != pdTRUE) {
+        if (s_epoch != mine) { vTaskDelete(NULL); return; }
+    }
+    if (s_epoch != mine) {          /* retired while waiting its turn */
+        xSemaphoreGive(s_cam_owner);
+        vTaskDelete(NULL);
+        return;
+    }
+
     if (!board_camera_start()) {
         if (s_epoch == mine) s_cam_failed = true;
+        xSemaphoreGive(s_cam_owner);
         vTaskDelete(NULL);
         return;
     }
@@ -212,6 +236,7 @@ static void capture_task(void *arg)
     }
 
     board_camera_stop();
+    xSemaphoreGive(s_cam_owner);
     vTaskDelete(NULL);
 }
 
@@ -431,7 +456,9 @@ static void shutter_cb(lv_event_t *e)
         if (shot) memcpy(shot, s_frame, len);
     }
     unlock();
-    if (!shot) { set_hint(T(C_FAILED), 0xe5484d); return; }
+    /* No frame because there is no camera is not a failed save: saying so
+     * sent the last report looking at the card instead of the sensor. */
+    if (!shot) { set_hint(T(s_cam_failed ? C_NOCAM : C_FAILED), 0xe5484d); return; }
 
     uint8_t *jpg = NULL;
     size_t jpg_len = 0;
@@ -453,8 +480,29 @@ static void shutter_cb(lv_event_t *e)
     }
 
     if (ok) {
-        /* Reuse the snapshot as the thumbnail — no need to decode the JPEG back. */
+        /* The thumbnail is the snapshot, shrunk by the 2D engine -- no need to
+         * decode the JPEG back. Keeping the whole frame as a 56 px icon held a
+         * full frame of PSRAM for as long as the app was open, which is the
+         * margin the NEXT shot's encoder needs. The simulator has no PPA and
+         * keeps the frame. */
         free_thumb();
+        const size_t align = board_ppa_align();
+        /* No smaller than 1/16 of the frame: that is the PPA's floor ("invalid
+         * scale" below it), and LVGL takes the last step down to THUMB_PX on
+         * an image that small for nothing. */
+        const uint32_t tw = (w + 15) / 16 > THUMB_PX ? (w + 15) / 16 : THUMB_PX;
+        const uint32_t th = w ? (tw * h + w / 2) / w : tw;
+        const size_t tlen = (size_t)tw * th * 2, tcap = (tlen + align - 1) / align * align;
+        uint8_t *small = heap_caps_aligned_calloc(align, 1, tcap, MALLOC_CAP_SPIRAM);
+        if (small && board_ppa_fit(shot, w, h, small, tcap, tw, th, 0)) {
+            free(shot);
+            shot = small;
+            w = tw;
+            h = th;
+            len = tlen;
+        } else {
+            free(small);
+        }
         s_thumb_buf = shot;
         s_thumb_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
         s_thumb_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
@@ -622,7 +670,9 @@ static void on_create(lv_obj_t *root)
         ESP_LOGW("camera", "no PPA client; the preview will not be transformed");
 
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
+    if (!s_cam_owner) s_cam_owner = xSemaphoreCreateMutex();
     s_cam_failed = false;
+    if (!s_cam_owner) { s_cam_failed = true; return; }
 
     lock();
     s_have_code = false;

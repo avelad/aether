@@ -96,7 +96,7 @@ builds.
 | Web flasher | ✅ | `npm run flasher`; several devices at once; card update files; verified P4 flash backup; measured V1 UART profile at 921600 (BUILD-AND-FLASH §2.7) |
 | Documentation site | ✅ | `npm run docs` renders `docs/` and the repository READMEs as a local website, read-only over the Markdown sources |
 | Partition table | ✅ | Two 6 MiB OTA slots, 128 KB NVS, 3.8 MB LittleFS `storage`. Rollback enabled |
-| LILYGO driver | ✅ | Vendored as submodules at `b1e4cea`; two local patches in `tools/patches/` (AIR SPIFFS include, OV2710 alternate address). Pin history: [HARDWARE §7](HARDWARE.md#7-the-lilygo-driver-pin-history) |
+| LILYGO driver | ✅ | Vendored as submodules at `b1e4cea`; two local patches in `tools/patches/` (AIR SPIFFS include, I2S ring note; the OV2710 alternate-address patch was dropped 2026-10-01). Pin history: [HARDWARE §7](HARDWARE.md#7-the-lilygo-driver-pin-history) |
 | Host unit tests | ✅ | 49 suites in `test/host/` (`test/host/run.sh`) |
 | Simulator | ✅ | Full UI on SDL; `--smoke`, `--audit-fonts`, `--audit-touch` and per-app scripted suites ([sim/README.md](../sim/README.md)) |
 
@@ -148,7 +148,7 @@ builds.
 
 | App | State | Notes |
 |---|---|---|
-| Camera | ✅ | CSI preview through the PPA at the applied rotation, hardware JPEG capture, QR scanning of the preview. 180°/270° with the keyboard fitted not yet held |
+| Camera | ✅ | CSI preview through the PPA at the applied rotation, hardware JPEG capture at 1280×720 (LILYGO's mode), QR scanning of the preview. Startup checked on V1 over cold boots and fast close/reopen cycles (2026-10-01). 180°/270° with the keyboard fitted not yet held |
 | Gallery | ✅ | JPEG/PNG from the card, QR detection on open |
 | Music | ✅ | WAV and MP3 (Helix) from the card, ID3v1/v2.2–2.4, now-playing bar across the OS; a notification tone never takes the codec from a track |
 | Recorder | 🟢 | WAV capture with live levels; playback shares the codec with Music; no dedicated hardware check recorded |

@@ -23,12 +23,16 @@ CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2=y
 # two CONFIG_ESP32P4_* lines out of the V1 defaults -- not --force, for the
 # reasons that file spells out at length.
 
-# Every sensor driver built in, runtime detection picks. Same reasoning as the
-# V1 file: the vendored esp_video skips a sensor that does not answer and tries
-# the next, so an unfitted part costs one failed read.
-CONFIG_CAMERA_SC2336=y
+# Only the OV2710, at 1280x720 -- see the V1 file: probing absent sensors
+# leaves this I2C master misreporting the next read, and the readiness wait
+# only accepts the profile's address anyway. Carried over unmeasured: there is
+# no V2 here.
+CONFIG_CAMERA_SC2336=n
 CONFIG_CAMERA_OV2710=y
-CONFIG_CAMERA_OV5645=y
+CONFIG_CAMERA_OV5645=n
+CONFIG_CAMERA_OV2710_MIPI_RAW10_1280X720_25FPS=y
+CONFIG_CAMERA_OV2710_MIPI_RAW10_1920X1080_25FPS=n
+CONFIG_CAMERA_OV2710_MIPI_DEFAULT_FMT_RAW10_1280X720_25FPS=y
 
 # THE CAMERA POWER-RAIL PROFILE IS A GUESS ON THIS BOARD.
 #
