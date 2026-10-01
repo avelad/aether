@@ -654,6 +654,13 @@ What it says:
 - AveragePower() read about a tenth of this; Settings now shows V × I
   (`board_battery_read()`).
 
+On the cable afterwards the gauge read correctly: charging at ~138 mA at a
+reported 100 % (4.16 V, the end of the taper), and Settings' power, now V × I,
+578 mW. **Open:** once, just after a full power cycle (battery switch off and on,
+USB attached), the board reported *no battery* for a while with the switch on —
+the pack carried under 40 mA for more than 5 s below 95 %, which is what
+`gauge_read()` takes for a disconnected pack. Not reproduced; cause unknown.
+
 Not measured: Wi-Fi associated (the saved network was out of range, `NO_AP_FOUND`),
 Ethernet with a link (no cable), brightness levels, GNSS, and the USB side.
 4. **AMOLED sleep versus blank** (§3).
