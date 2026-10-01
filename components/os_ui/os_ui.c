@@ -66,7 +66,21 @@ static void apply_rotation(int deg)
  * content's "up" along the panel's left edge -- the pose you are in after
  * turning the device clockwise. Gravity then lies along the panel's +X, and
  * that is the pose measured at gy=-0.99. */
-static int s_rot_override = -2;         /* -2: none */
+static int  s_rot_override = -2;        /* -2: none */
+static bool s_kbd_held;                 /* the keyboard's landscape hold is on */
+
+/* TWO HOLDS, NOT ONE SLOT. The keyboard's landscape and an app's own angle
+ * (the camera's) used to share s_rot_override, so the camera's clear on exit
+ * released the keyboard's hold too -- and since s_kbd_held still said "held",
+ * os_ui_keyboard_landscape_apply() saw nothing to change and never put it
+ * back: Back or Home from the camera with the keyboard on left the shell
+ * portrait. An app's hold wins while it lasts; under it sits the keyboard's,
+ * and under that the stored preference. */
+static int resting_angle(void)
+{
+    if (s_kbd_held) return 90;
+    return s_rot_mode >= 0 ? s_rot_mode : s_applied_deg;
+}
 
 void os_ui_rotation_override(int deg)
 {
@@ -78,9 +92,7 @@ void os_ui_rotation_override_clear(void)
 {
     if (s_rot_override == -2) return;
     s_rot_override = -2;
-    /* Back to the stored preference. In auto mode the next poll picks it up;
-     * applying the last angle it chose avoids a frame at the wrong one. */
-    apply_rotation(s_rot_mode >= 0 ? s_rot_mode : s_applied_deg);
+    apply_rotation(resting_angle());
 }
 
 void os_ui_set_rotation_mode(int mode)
@@ -108,7 +120,6 @@ int os_ui_rotation_mode(void) { return s_rot_mode; }
 /* --- landscape while the keyboard is attached ---------------------------- */
 
 static bool s_kbd_landscape = true;
-static bool s_kbd_held;          /* the override is ours right now */
 
 void os_ui_set_keyboard_landscape(bool on)
 {
@@ -128,12 +139,12 @@ void os_ui_keyboard_landscape_apply(bool keyboard_attached)
     const bool want = s_kbd_landscape && keyboard_attached;
     if (want == s_kbd_held) return;      /* nothing has changed */
     s_kbd_held = want;
-    /* CLEAR RATHER THAN SET-TO-THE-PREFERENCE. The override is a hold, and
-     * releasing it restores whatever the setting says -- including a setting
-     * the person changed while the keyboard was attached. Writing the angle
-     * back by hand would overwrite that with a stale copy. */
-    if (want) os_ui_rotation_override(90);
-    else      os_ui_rotation_override_clear();
+    /* RESOLVE RATHER THAN SET-TO-THE-PREFERENCE. Releasing the hold restores
+     * whatever the setting says -- including a setting the person changed
+     * while the keyboard was attached. Writing the angle back by hand would
+     * overwrite that with a stale copy. An app holding its own angle keeps it;
+     * its clear picks this up. */
+    if (s_rot_override == -2) apply_rotation(resting_angle());
 }
 int os_ui_rotation_applied(void) { return s_applied_deg; }
 

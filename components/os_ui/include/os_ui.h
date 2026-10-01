@@ -31,7 +31,8 @@ esp_err_t os_ui_init(void);
 /* Hold the display at one angle for as long as a screen needs it, WITHOUT
  * touching the user's stored preference -- os_ui_set_rotation_mode() writes to
  * NVS, which is right for a setting and wrong for an app that wants to be held
- * sideways while it is open. Clearing restores whatever the preference was. */
+ * sideways while it is open. Clearing restores the keyboard's landscape hold
+ * if it is on, and the preference otherwise. */
 void os_ui_rotation_override(int deg);
 void os_ui_rotation_override_clear(void);
 
@@ -60,9 +61,10 @@ int  os_ui_rotation_mode(void);
  *
  * A QWERTY the width of the device is a landscape keyboard; holding the screen
  * portrait above it is holding it sideways. So the accessory being plugged in
- * turns the screen 90 degrees, through os_ui_rotation_override() rather than
- * through the setting -- unplugging it has to give back whatever the person
- * had chosen, and a preference that silently rewrote itself could not.
+ * turns the screen 90 degrees, through a hold of its own (under an app's
+ * os_ui_rotation_override(), over the setting) rather than through the
+ * setting -- unplugging it has to give back whatever the person had chosen,
+ * and a preference that silently rewrote itself could not.
  *
  * IT IS A SETTING BECAUSE THE ANSWER IS NOT ALWAYS YES. A keyboard left
  * attached on a desk, a screen being read rather than typed into: both are

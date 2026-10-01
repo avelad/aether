@@ -199,6 +199,12 @@ static int run_launcher_test(void)
     os_ui_set_keyboard_landscape(true); settle(600);
     step("keyboard applies landscape without changing preference",os_ui_rotation_applied()==90 &&
          os_ui_rotation_mode()==0 && launcher_test_geometry(90));
+    /* The camera holds its own angle; leaving it used to release the
+     * keyboard's hold with it, and Home came back portrait. */
+    os_app_open("camera"); settle(200);
+    os_app_home(); settle(200);
+    step("leaving an app with its own hold keeps the keyboard's landscape",
+         os_ui_rotation_applied()==90 && os_ui_rotation_mode()==0);
     unsetenv("AETHER_KEYBOARD");
     /* Disconnect between the last gate poll and a drop: the visible tree still
      * contains NFC, so preserving hidden IDs must not save it twice. */
