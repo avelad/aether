@@ -1,0 +1,75 @@
+{
+  "setup": {
+    "board": "V1",
+    "chip": "ESP32-P4 rev 1.0",
+    "usb_vid_pid": "1a86:55d3",
+    "os": "macOS 26.6.2",
+    "browser": "Chrome 153",
+    "esptool_js": "0.6.1",
+    "esptool": "4.12.0"
+  },
+  "bytes": 262144,
+  "address": "0x30000",
+  "reference_sha256": "49e1f472afd19de00db1889b011086a7425bbee5ab501af93994c1a53a3a1300",
+  "web_final_cycles": [
+    {
+      "mode": "production-session",
+      "repetition": 1,
+      "baud": 921600,
+      "writeSeconds": 3.586600000023842,
+      "compressedWriteSeconds": 2.776899999976158,
+      "readSeconds": 3.4428000000715255,
+      "ok": true
+    },
+    {
+      "mode": "production-session",
+      "repetition": 2,
+      "baud": 921600,
+      "writeSeconds": 3.5936000000238417,
+      "compressedWriteSeconds": 2.7665,
+      "readSeconds": 3.4540999999046327,
+      "ok": true
+    },
+    {
+      "mode": "production-session",
+      "repetition": 3,
+      "baud": 921600,
+      "writeSeconds": 3.587,
+      "compressedWriteSeconds": 2.7836999999284746,
+      "readSeconds": 3.423,
+      "ok": true
+    }
+  ],
+  "cli_read_230400": [
+    {
+      "operation": "read",
+      "baud": 230400,
+      "repetition": 1,
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 13.104
+    },
+    {
+      "operation": "read",
+      "baud": 230400,
+      "repetition": 2,
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 12.825
+    },
+    {
+      "operation": "read",
+      "baud": 230400,
+      "repetition": 3,
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 13.057
+    }
+  ],
+  "full_web_backup": {
+    "bytes": 16777216,
+    "md5": "30998c21c58517f62c6e3dfae7fc87c3",
+    "sha256": "73b9db0da61a1f0506f0557811d70a6bb40119daa6192d1325d4108a86303efb",
+    "reference_region_matches": true
+  }
+}

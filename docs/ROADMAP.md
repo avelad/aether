@@ -93,7 +93,7 @@ builds.
 |---|---|---|
 | Board bring-up (V1) | ✅ | Display, touch, microSD (4-bit), fuel gauge, Ethernet, camera, codec, IMU, GNSS, SX1262, keyboard accessory. Two first-boot faults fixed: panel woken after the DPI stream, and three stack frames larger than their tasks |
 | Multi-target build | ✅ | `npm run build` clean-builds V1, V2, AIR, C6 and C5 into `dist/`, including the microSD update files. `build.sh` is retired |
-| Web flasher | ✅ | `npm run flasher`; several devices at once; offers the card update files |
+| Web flasher | ✅ | `npm run flasher`; several devices at once; card update files; verified P4 flash backup; measured V1 UART profile at 921600 (BUILD-AND-FLASH §2.7) |
 | Documentation site | ✅ | `npm run docs` renders `docs/` and the repository READMEs as a local website, read-only over the Markdown sources |
 | Partition table | ✅ | Two 6 MiB OTA slots, 128 KB NVS, 3.8 MB LittleFS `storage`. Rollback enabled |
 | LILYGO driver | ✅ | Vendored as submodules at `b1e4cea`; two local patches in `tools/patches/` (AIR SPIFFS include, OV2710 alternate address). Pin history: [HARDWARE §7](HARDWARE.md#7-the-lilygo-driver-pin-history) |

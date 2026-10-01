@@ -295,6 +295,7 @@ Expect roughly 20–30 minutes for the full four from cold.
 | `/` | `tools/flasher/public/` |
 | `/dist/*` | `dist/` |
 | `/vendor/esptool-js.js` | `node_modules/esptool-js/bundle.js` |
+| `/vendor/spark-md5.js` | `node_modules/spark-md5/spark-md5.js` |
 | `/doc/coproc` | `coproc/README.md`, the one document a card links to |
 | `/fetch?url=…` | whatever that URL holds — §2.8 |
 
@@ -302,7 +303,7 @@ Then it opens the browser (`open` / `xdg-open` / `start`). Port 7331, `--port`
 and `PORT` override, next free port if taken. `--no-open` for a headless run.
 
 If `dist/manifest.json` is missing the page still loads and shows an empty state
-naming `npm run build`. If `node_modules/esptool-js` is missing the server stops
+naming `npm run build`. If esptool-js or spark-md5 is missing the server stops
 before opening anything and says `npm install`.
 
 ### 2.2 esptool-js
@@ -457,79 +458,126 @@ One `writeFlash` over the manifest's parts, per-part and overall progress, then 
 hard reset. esptool-js's own output goes to a monospace log panel, cleared at the
 start of each run. When something fails, that is the thing to paste.
 
-**The web flasher fixes the rate at 115200, with no selector.** Earlier browser
-measurements on two boards failed above that rate. This is a policy of the current
-web flasher, **not a hardware limit or a limit of command-line flashing**.
-In esptool-js 0.6.1, `ESPLoader.main()` calls `changeBaud()` when the requested
-rate differs from 115200; `changeBaud()` sends the command, disconnects and
-reopens WebSerial. Python esptool 4.12.0 changes the open port's baud rate in
-place. This implementation difference alone does not establish the cause of the
-previous browser failures; the browser was not retested in the CLI experiment.
+**115200 was a web policy, not the V1's flashing limit.** The web flasher now
+starts at **921600** for an ESP32-P4 image using a stub and USB bridge
+`1a86:55d3`. Failed connections fall back to 460800, then 115200, before any
+erase/write. Other chips, unidentified images, USB interfaces and ROM-only
+sessions retain 115200. A write failure is reported, never silently retried.
 
-ESP-IDF 5.5.5's `idf.py` defaults to **460800** (`BAUD_RATE` in
-`tools/idf_py_actions/serial_ext.py`), and accepts `-b` / `--baud` or `ESPBAUD`.
-The initial handshake at 115200 is separate from the requested transfer speed
+`serial-session.js` starts the ROM handshake at the selected speed. In
+esptool-js 0.6.1, `main()` otherwise changes speed by closing and reopening
+WebSerial, which failed on the tested connection. Starting at the final speed
+avoided that failure. This is an observed workaround, not proof of a driver root
+cause. The dependency is pinned because `romBaudrate` is an internal field.
+Python esptool changes the open port's speed in place. ESP-IDF 5.5.5's `idf.py`
+defaults to **460800** and accepts `-b`, `--baud` or `ESPBAUD`; its initial
+115200 handshake is separate from the transfer speed
 ([esptool basic options](https://docs.espressif.com/projects/esptool/en/release-v4/esp32/esptool/basic-options.html)).
 
-The one option left is an erase-all checkbox, default off. It is disabled for the
-C5 image: esptool-js honours `eraseAll` only while the stub is running, and that
-build declares `stub: false`, so a ticked box would silently erase nothing. The
-page says why rather than lying.
+Writes now provide `calculateMD5Hash`, enabling the library's comparison with
+the digest computed from device flash. The reset implementation asserts and
+releases RTS: upstream 0.6.1's `HardReset` only releases it. Connections close
+on success and failure, including each unsuccessful connection attempt.
 
-#### V1 CLI measurements (2026-09-30)
+The erase-all checkbox defaults off. It is disabled for the C5 image, whose
+manifest declares `stub: false`; upstream only implements erase-all with a stub.
 
-Measured with ESP-IDF 5.5.5 / esptool 4.12.0, macOS 26.6.2, an ESP32-P4 revision
-v1.0 and 16 MB flash. The connected port was the **USB-UART bridge, VID:PID
-`1a86:55d3`**, not the P4's native USB-Serial/JTAG port. Do not generalize these
-results to the native USB port, V2, AIR, C6/C5, or another cable/host.
+#### Reading / saving a backup
 
-The test first read and digest-verified the existing 256 KiB at `0x30000`, then
-rewrote those exact bytes three times per rate, without compression and with
-flash parameters kept unchanged. Every write must exit successfully and report
-`Hash of data verified.`: esptool compares the host file MD5 with a digest
-computed from flash after the last write completes. A final independent readback
-is compared with the original file using SHA-256. Only the backed-up, sector-aligned
-region is written; NVS, partition tables, OTA selection and the rest of the
-firmware are left intact.
+Select one device and an ESP32-P4 source, then **Save flash backup**. This reads
+the detected flash size (up to 32 MiB), verifies the device's trailing MD5,
+resets/releases the device and downloads a raw `.bin`. It never erases or writes.
+A failed read starts again at the next profile speed; incomplete or corrupt
+copies are never downloaded. Multi-device backup and ROM-only backup are not
+implemented. This raw full-flash backup is not a microSD Updates image.
 
-| Requested baud | Verified writes | Median transfer time, 256 KiB |
-|---:|---:|---:|
-| 115200 | 3/3 | 22.8 s |
-| 230400 | 3/3 | 11.5 s |
-| 460800 | 3/3 | 6.1 s |
-| 921600 | 3/3 | 3.4 s |
-| 1500000 | 3/3 | 2.7 s |
-| 2000000 | 3/3 | 2.6 s |
-| 3000000 | 3/3 | 2.3 s |
+`readVerified()` follows Espressif's
+[READ_FLASH protocol](https://github.com/espressif/esptool/blob/master/docs/en/advanced-topics/serial-protocol.rst):
+4096-byte packets, a 64-packet window, cumulative byte acknowledgements, and a
+16-byte MD5 trailer. It allocates once, avoiding upstream `readFlash()`'s repeated
+copy of all preceding bytes, and consumes/verifies the trailer that upstream
+leaves unread. MD5 detects transfer corruption; it is not an authenticity check.
 
-All 21 writes passed without retries. These times are esptool's transfer/write
-interval, excluding connection setup and the final digest check. The fastest
-rate tested was 3000000, about 9.9 times faster than 115200 for this block;
-it is not a measured maximum or a full-image endurance test.
+#### Measured support matrix (2026-09-30 / 2026-10-01)
 
-**Bulk reads behave differently on this connection.** The original and final
-256 KiB reads at 115200 succeeded and their SHA-256 values matched. Additional
-64 KiB reads matched the original bytes at 230400 (3/3), but failed at 460800,
-921600, 2000000 and 3000000 (0/3 each), with `Invalid head of packet (0x00)`.
-An initial 256 KiB read at 921600 also failed. No 1500000 read trial was run.
-Successful short commands or write-side digest verification therefore do not
-prove reliable bulk reads. Use 115200 for backups, or 230400 within the smaller
-read size tested here; the underlying read failure was not diagnosed.
+V1, ESP32-P4 revision v1.0, 16 MiB flash, **USB-UART bridge `1a86:55d3`**, macOS
+26.6.2, Chrome 153, esptool-js 0.6.1 and ESP-IDF 5.5.5 / esptool 4.12.0.
+These are measurements of this unit/host/cable, not guarantees for V2, AIR,
+C6/C5 or the P4's native USB-Serial/JTAG interface.
 
-The final reset command completed successfully, and no serial monitor was left
-open. The experiment preserved the installed firmware rather than flashing a
-new build; it did not visually verify the display after reset.
+| Mode / operation | Rates that passed (baud) | Failure / limit | Current choice |
+|---|---|---|---|
+| CLI + stub, write | 115200, 230400, 460800, 921600, 1500000, 2000000, 3000000; 3/3 each | No failure through 3M; not a measured maximum | Explicit `-b 3000000` on this setup; IDF default remains 460800 |
+| CLI + stub, read | 115200; 230400 (3/3 at both 64 and 256 KiB) | 460800, 921600, 2M, 3M: 0/3 at 64 KiB, invalid packet 0x00; 1.5M not tested | 230400 for tested block sizes; full-flash CLI backup at this rate untested |
+| Web + stub, direct ROM start, write | 115200, 230400, 460800, 921600 | 1.5M/3M stub upload failed; 2M connection failed | 921600 → 460800 → 115200 on connection failure |
+| Web + stub, direct ROM start, read | 115200, 230400, 460800, 921600; 921600 repeated 3/3 | Full 16 MiB production backup also passed digest verification | Same profile; restart failed reads at a lower rate |
+| Web, conventional 115200 start then speed change | 115200 | Higher-rate session failures on this setup | Replaced by direct start for the measured bridge |
+| Web ROM-only (including C5), other chips/interfaces | No new hardware measurements | No verified backup without stub | Conservative 115200; not a newly validated speed ceiling |
+| CLI ROM-only, other boards/interfaces | Not measured in this experiment | Cannot infer their limit from V1 UART results | Existing tool options; no new recommendation |
 
-To explicitly select that rate for a V1 flash, after activating IDF 5.5.5:
+The tests backed up and independently digest-verified the existing 256 KiB at
+`0x30000`, then rewrote exactly those bytes with flash parameters unchanged.
+No test patterns, partition changes or new firmware were installed. Every CLI
+write exited successfully and reported `Hash of data verified.` A final read's
+SHA-256 matched the original:
+`49e1f472afd19de00db1889b011086a7425bbee5ab501af93994c1a53a3a1300`.
+
+| Baud | CLI write median (3 trials) | Web write (one trial) | Web read |
+|---:|---:|---:|---:|
+| 115200 | 22.8 s | 23.23 s | 23.21 s |
+| 230400 | 11.5 s | 11.91 s | 11.84 s |
+| 460800 | 6.1 s | 6.28 s | 6.23 s |
+| 921600 | 3.4 s | 3.59 s | 3.44 s (median of 3) |
+| 1500000 | 2.7 s | Failed before writing | Not tested |
+| 2000000 | 2.6 s | Failed before writing | Not tested |
+| 3000000 | 2.3 s | Failed before writing | Not tested |
+
+All timings above use the same 256 KiB, writes without compression. CLI times
+are the tool's transfer interval; web times include the operation and digest
+check. Neither includes connection/stub setup. Thus the within-tool speedups
+are about **9.9× CLI writing**, **6.5× web writing**, and **6.7× web reading**.
+Do not extrapolate them to a complete compressed firmware installation.
+The final CLI 230400 read sweep took 13.10, 12.83 and 13.06 s including process
+startup/connection and passed SHA-256 comparison three times.
+
+The final integrated `connectSession` / `readVerified` code also passed three
+consecutive cycles at 921600: each rewrote the same 256 KiB uncompressed, then
+compressed, and read/compared every byte with the original. All six writes passed
+device MD5 verification and all three reads passed both MD5 and byte comparison.
+This also checks that the trailing read digest is consumed and the port is reusable.
+
+The production web backup downloaded exactly 16,777,216 bytes, MD5
+`30998c21c58517f62c6e3dfae7fc87c3`, SHA-256
+`73b9db0da61a1f0506f0557811d70a6bb40119daa6192d1325d4108a86303efb`.
+Its `0x30000..0x70000` bytes matched the independent pre-test reference.
+Its elapsed time was not retained, so no full-flash speed claim is made.
+The page was visually checked in Chrome against the scratch mockup; the firmware
+simulator does not render this web page. Reset commands completed; the board's
+physical display was not visually inspected.
+
+#### Reproducing the measurements
+
+After activating IDF 5.5.5, use the actual port on the current host:
 
 ```bash
 idf.py -B build_t_display_p4 -D SDKCONFIG=sdkconfig.t_display_p4 \
   -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.t_display_p4" \
   -p /dev/cu.usbmodem5B910813241 -b 3000000 flash
+
+# Read-only by default; fresh output directory, baseline and per-trial logs/JSON.
+python tools/benchmark-flash-baud.py --port /dev/cu.usbmodem5B910813241 \
+  --output /tmp/aether-baud-new --rates 115200 230400 --repeats 3
+# Add --write for the complete rate sweep (rewrites the backed-up bytes).
+node --test test/flasher/serial-session.test.mjs
 ```
 
-Use the actual port on the current host. The web flasher remains at 115200;
-CLI measurements do not validate a WebSerial speed change.
+The benchmark's `seconds` is whole-process time, unlike esptool's logged transfer
+interval. `--write` restores at 115200 after a failed write and on interruption;
+retain the baseline file and inspect restoration logs if it fails. Close browser
+serial sessions and monitors before starting it. Hardware dumps stay outside Git.
+Final hardware outcomes are retained in `test/flasher/v1-measurements.json`.
+Unit tests cover known-answer MD5 vectors, profile boundaries, connection fallback,
+reset sequencing, packet acknowledgements, truncated/corrupt reads and range guards.
 
 ### 2.8 Two more sources: a URL, and your own files
 

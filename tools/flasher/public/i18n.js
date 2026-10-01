@@ -4,6 +4,11 @@
 
 const STRINGS = {
   en: {
+    "backup.btn": "Save flash backup",
+    "backup.hint": "Verified full backup. Does not modify the board.",
+    "backup.reading": "Reading flash…",
+    "backup.done": "Verified backup ready for download.",
+    "backup.failed": "Backup failed. See the log; no incomplete file was downloaded.",
     "tab.local": "Built here",
     "tab.url": "From a URL",
     "tab.files": "Your own files",
@@ -122,6 +127,11 @@ const STRINGS = {
   },
 
   es: {
+    "backup.btn": "Guardar copia de la flash",
+    "backup.hint": "Copia completa verificada. No modifica la placa.",
+    "backup.reading": "Leyendo la flash…",
+    "backup.done": "Copia verificada lista para descargar.",
+    "backup.failed": "La copia ha fallado. Consulta el registro; no se ha descargado un archivo incompleto.",
     "tab.local": "Compiladas aqu\u00ed",
     "tab.url": "Desde una URL",
     "tab.files": "Ficheros propios",
@@ -240,6 +250,11 @@ const STRINGS = {
   },
 
   fr: {
+    "backup.btn": "Sauvegarder la mémoire flash",
+    "backup.hint": "Sauvegarde complète vérifiée. Ne modifie pas la carte.",
+    "backup.reading": "Lecture de la mémoire flash…",
+    "backup.done": "Sauvegarde vérifiée prête à télécharger.",
+    "backup.failed": "Échec de la sauvegarde. Consultez le journal ; aucun fichier incomplet téléchargé.",
     "tab.local": "Compil\u00e9es ici",
     "tab.url": "Depuis une URL",
     "tab.files": "Vos propres fichiers",
@@ -346,6 +361,11 @@ const STRINGS = {
   },
 
   de: {
+    "backup.btn": "Flash sichern",
+    "backup.hint": "Geprüfte vollständige Sicherung. Die Platine bleibt unverändert.",
+    "backup.reading": "Flash wird gelesen…",
+    "backup.done": "Geprüfte Sicherung zum Herunterladen bereit.",
+    "backup.failed": "Sicherung fehlgeschlagen. Siehe Protokoll; keine unvollständige Datei heruntergeladen.",
     "tab.local": "Hier gebaut",
     "tab.url": "Von einer URL",
     "tab.files": "Eigene Dateien",
@@ -452,6 +472,11 @@ const STRINGS = {
   },
 
   it: {
+    "backup.btn": "Salva backup della flash",
+    "backup.hint": "Backup completo verificato. Non modifica la scheda.",
+    "backup.reading": "Lettura della flash…",
+    "backup.done": "Backup verificato pronto da scaricare.",
+    "backup.failed": "Backup non riuscito. Consulta il registro; nessun file incompleto scaricato.",
     "tab.local": "Compilate qui",
     "tab.url": "Da un URL",
     "tab.files": "File tuoi",
@@ -558,6 +583,11 @@ const STRINGS = {
   },
 
   pt: {
+    "backup.btn": "Guardar cópia da flash",
+    "backup.hint": "Cópia completa verificada. Não modifica a placa.",
+    "backup.reading": "A ler a flash…",
+    "backup.done": "Cópia verificada pronta para descarregar.",
+    "backup.failed": "A cópia falhou. Consulte o registo; nenhum ficheiro incompleto foi descarregado.",
     "tab.local": "Compiladas aqui",
     "tab.url": "A partir de um URL",
     "tab.files": "Ficheiros teus",

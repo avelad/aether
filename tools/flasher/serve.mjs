@@ -22,6 +22,7 @@ const ROOT = path.resolve(HERE, "../..");
 const PUBLIC = path.join(HERE, "public");
 const DIST = path.join(ROOT, "dist");
 const ESPTOOL = path.join(ROOT, "node_modules", "esptool-js", "bundle.js");
+const SPARK_MD5 = path.join(ROOT, "node_modules", "spark-md5", "spark-md5.js");
 // The project's one logo, served as is: favicon and header mark alike.
 const LOGO = path.join(ROOT, "assets", "logo", "aether-logo.svg");
 
@@ -116,6 +117,7 @@ function handle(req, res) {
   if (p === "/") p = "/index.html";
 
   if (p === "/vendor/esptool-js.js") return sendFile(res, ESPTOOL);
+  if (p === "/vendor/spark-md5.js") return sendFile(res, SPARK_MD5);
   if (p === "/logo.svg" || p === "/favicon.ico") return sendFile(res, LOGO);
 
   if (p === "/fetch") {
@@ -162,9 +164,9 @@ function listen(server, port, attemptsLeft = 20) {
 async function main() {
   const { port, open } = parseArgs(process.argv.slice(2));
 
-  if (!existsSync(ESPTOOL)) {
+  if (!existsSync(ESPTOOL) || !existsSync(SPARK_MD5)) {
     console.error(
-      "\nesptool-js is not installed — the page cannot talk to a board without it.\n" +
+      "\nFlasher dependencies are missing (esptool-js / spark-md5).\n" +
         "\n  npm install\n",
     );
     process.exit(1);

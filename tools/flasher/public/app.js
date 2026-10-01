@@ -2,13 +2,14 @@
 // See docs/BUILD-AND-FLASH.md § 2.5 (flow), § 2.6 (devices), § 2.7 (writing).
 
 import { ESPLoader, Transport } from "/vendor/esptool-js.js";
+import "/vendor/spark-md5.js";
+import { ROM_BAUD, makeLoader, connectSession, closeSession, readVerified, transferRates } from "./serial-session.js";
 import { LANG, t, applyStatic } from "./i18n.js";
 
-// Keep WebSerial at its previously measured working rate. esptool-js 0.6.1
-// closes and reopens the port in changeBaud(); CLI esptool changes it in place.
-// This is a web-flasher policy, not a hardware/CLI baud limit. See the V1
-// USB-UART measurements in docs/BUILD-AND-FLASH.md § 2.7.
-const BAUD = 115200;
+// MD5 is the stub protocol's integrity check, not a security signature.
+const md5 = (bytes) => SparkMD5.ArrayBuffer.hash(
+  bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+);
 
 // esptool erases flash a sector at a time, so an offset that is not a multiple
 // of this cannot be written at all.
@@ -210,7 +211,7 @@ async function probe(rec) {
   let transport = null;
   try {
     transport = new Transport(rec.port, false);
-    const loader = new ESPLoader({ transport, baudrate: BAUD, terminal });
+    const loader = makeLoader(ESPLoader, transport, ROM_BAUD, terminal);
     // esptool-js picks the reset strategy itself: UsbJtagSerialReset whenever
     // the PID is 0x1001, which is exactly this board's own USB and exactly the
     // sequence a hand-rolled DTR/RTS attempt gets wrong.
@@ -814,6 +815,9 @@ function renderFlash() {
     const rec = sel[0] ?? null;
     const ok = !!rec && !state.busy && ready();
     $("flashBtn").disabled = !ok;
+    $("backupBtn").hidden = s.chip !== "ESP32-P4" || !s.useStub;
+    $("backupBtn").disabled = !rec || state.busy;
+    $("backupBtn").title = t("backup.hint");
     $("flashHint").textContent = state.busy
       ? t("flash.busy")
       : rec
@@ -971,6 +975,70 @@ function renderDevProgress(rec, files, index, written, total) {
   }
 }
 
+async function backup() {
+  const rec = selectedPorts()[0];
+  const s = source();
+  if (!rec || selectedPorts().length !== 1 || state.busy || s?.chip !== "ESP32-P4" || !s.useStub) return;
+  state.busy = true;
+  terminal.clean();
+  render();
+  let lastError;
+  try {
+    for (const baudrate of transferRates(rec.port, s.chip, true)) {
+      let session;
+      try {
+        banner("info", t("flash.connecting"));
+        session = await connectSession({ Loader: ESPLoader, Transport, port: rec.port,
+          chip: s.chip, useStub: true, terminal, rates: [baudrate] });
+        const { loader } = session;
+        if (loader.chip.CHIP_NAME !== s.chip) throw new Error(t("flash.guardFail", s.chip, loader.chip.CHIP_NAME));
+        const sizeName = await loader.detectFlashSize();
+        const size = loader.flashSizeBytes(sizeName);
+        if (!Number.isSafeInteger(size) || size <= 0 || size > 32 * 1024 * 1024) throw new Error("Unsupported flash size.");
+        banner("info", t("backup.reading"));
+        $("progress").hidden = false;
+        $("progParts").textContent = "";
+        $("progLabel").textContent = t("backup.reading");
+        let lastPaint = 0;
+        const started = performance.now();
+        const data = await readVerified(loader, 0, size, md5, (received, total) => {
+          const now = performance.now();
+          if (received !== total && now - lastPaint < 100) return;
+          lastPaint = now;
+          $("progPct").textContent = `${Math.round(100 * received / total)} % · ${kb(received)} / ${kb(total)}`;
+          $("progBar").style.width = `${100 * received / total}%`;
+        });
+        logLine(`Read ${data.length} bytes in ${((performance.now() - started) / 1000).toFixed(2)} s; MD5 ${md5(data)} verified.\n`);
+        // Release and reset before offering the verified backup for download.
+        await closeSession(session);
+        session = null;
+        const url = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `aether-p4-backup-${Date.now()}.bin`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        banner("ok", t("backup.done"));
+        return;
+      } catch (error) {
+        lastError = error;
+        logLine(`Read at ${baudrate} failed: ${error.message ?? error}\n`);
+      } finally {
+        if (session) await closeSession(session);
+      }
+    }
+    throw lastError;
+  } catch (error) {
+    logLine(`${error.message ?? error}\n`);
+    banner("err", t("backup.failed"));
+  } finally {
+    state.busy = false;
+    render();
+  }
+}
+
 async function flash() {
   const s = source();
   const sel = selectedPorts();
@@ -985,21 +1053,13 @@ async function flash() {
     banner("info", t("flash.connecting"));
     render();
 
-    let transport = null;
+    let session = null;
     try {
       const files = await loadParts(s);
 
-      transport = new Transport(rec.port, false);
-      const loader = new ESPLoader({ transport, baudrate: BAUD, terminal });
-
-      if (s.useStub) {
-        await loader.main();
-      } else {
-        // A build that declares stub: false is driven from ROM.
-        await loader.detectChip();
-        if (loader.chip.postConnect) await loader.chip.postConnect(loader);
-        // No changeBaud: BAUD is the ROM rate, which is the point.
-      }
+      session = await connectSession({ Loader: ESPLoader, Transport, port: rec.port,
+        chip: s.chip, useStub: s.useStub, terminal });
+      const { loader } = session;
 
       rec.chip = loader.chip.CHIP_NAME;
       rec.status = "known";
@@ -1027,17 +1087,19 @@ async function flash() {
         flashFreq: s.flash.freq,
         eraseAll: $("eraseAll").checked,
         compress: true,
+        calculateMD5Hash: md5,
         reportProgress: (i, written, total) => renderProgress(files, i, written, total),
       });
 
       await loader.after("hard_reset");
+      session.resetDone = true;
       banner("ok", t("flash.done"));
     } catch (e) {
       const msg = String(e.message ?? e);
       logLine(`\n${msg}\n`);
       banner("err", `<span class="i">✕</span><span>${msg}</span>`);
     } finally {
-      try { await transport?.disconnect(); } catch { /* never opened */ }
+      try { if (session) await closeSession(session, !session.resetDone); } catch (e) { logLine(`Cleanup: ${e.message}\n`); }
       state.busy = false;
       render();
     }
@@ -1084,17 +1146,11 @@ async function flash() {
           },
         };
 
-        let transport = null;
+        let session = null;
         try {
-          transport = new Transport(rec.port, false);
-          const loader = new ESPLoader({ transport, baudrate: BAUD, terminal: devTerminal });
-
-          if (s.useStub) {
-            await loader.main();
-          } else {
-            await loader.detectChip();
-            if (loader.chip.postConnect) await loader.chip.postConnect(loader);
-          }
+          session = await connectSession({ Loader: ESPLoader, Transport, port: rec.port,
+            chip: s.chip, useStub: s.useStub, terminal: devTerminal });
+          const { loader } = session;
 
           rec.chip = loader.chip.CHIP_NAME;
           rec.status = "known";
@@ -1116,10 +1172,12 @@ async function flash() {
             flashFreq: s.flash.freq,
             eraseAll: shouldErase,
             compress: true,
+            calculateMD5Hash: md5,
             reportProgress: (i, written, total) => renderDevProgress(rec, files, i, written, total),
           });
 
           await loader.after("hard_reset");
+          session.resetDone = true;
           rec._flashing = false;
           rec._flashDone = true;
           rec._statusText = t("device.st.done");
@@ -1135,7 +1193,7 @@ async function flash() {
           updateDevCardHeader(rec);
           throw err;
         } finally {
-          try { await transport?.disconnect(); } catch { /* never opened */ }
+          try { if (session) await closeSession(session, !session.resetDone); } catch (e) { logLine(`Cleanup: ${e.message}\n`); }
         }
       });
 
@@ -1201,6 +1259,7 @@ async function main() {
     for (const rec of state.ports) if (rec.status === "unknown") await probe(rec);
   };
   $("flashBtn").onclick = flash;
+  $("backupBtn").onclick = backup;
   $("multiFlashBtn").onclick = flash;
   $("urlLoad").onclick = loadUrl;
   $("urlInput").onkeydown = (e) => { if (e.key === "Enter") loadUrl(); };

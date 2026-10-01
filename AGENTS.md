@@ -112,6 +112,21 @@ bash -c 'source ~/.espressif/tools/activate_idf_v5.5.5.sh >/dev/null 2>&1; \
   each P4 image carries `aether_fw_desc_t` (board + carried co-processor). Rollback is on,
   so the running image must be confirmed — `os_update_boot()` does it once the shell is up.
 - The user-facing web flasher is `npm run flasher` (`docs/BUILD-AND-FLASH.md`).
+- **Flashing speed is not console speed.** On the measured V1 USB-UART bridge
+  `1a86:55d3`, CLI stub writes passed through **3000000** (`idf.py -b 3000000`),
+  but CLI reads above **230400** failed. The web flasher uses **921600** for P4
+  stub sessions on that bridge, starting the ROM at that rate to avoid WebSerial
+  close/reopen speed changes; connection fallback is 460800 then 115200. Other
+  interfaces/chips and ROM-only sessions retain 115200. Do not generalize this
+  to native USB, V2/AIR or co-processors without measuring. Full matrix, sample
+  sizes and reproduction: `docs/BUILD-AND-FLASH.md` §2.7.
+- **Verify transfers, preserve the device.** The web backup reads full flash,
+  checks the stub's trailing MD5 and downloads only verified bytes. Keep hardware
+  dumps out of Git. `tools/benchmark-flash-baud.py` defaults to reads; `--write`
+  rewrites only its independently verified backup and restores on failure.
+  Close all other serial users before a benchmark. Run
+  `node --test test/flasher/serial-session.test.mjs` after transfer changes;
+  rerun hardware tests before changing pinned esptool-js or the baud profile.
 
 ## Simulator & host tests
 
@@ -189,7 +204,7 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   declaration (shim header, or `-include`).
 - **Serial console: use a pty at 115200, never pyserial.** pyserial asserts DTR/RTS on
   open, which is the board's auto-reset — captures come back empty because the board is
-  held in reset. AND the P4 console is **USB-serial-JTAG**: when a host attaches it
+  held in reset. For the P4 **USB-serial-JTAG** console: when a host attaches it
   switches to blocking writes, so an `ESP_LOG` on the LVGL task **freezes the UI** once
   the TX FIFO fills. **Do not capture serial while the UI is the thing being tested** —
   read the on-screen result instead.
