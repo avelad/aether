@@ -124,7 +124,7 @@ int mesh_msgs_retried(uint32_t id, int max_tries);
  * look ancient and empty the history in one call. */
 int mesh_msgs_prune(uint32_t now_s, uint32_t older_than_s);
 
-/* Forget one conversation. Returns how many went. */
+/* Forget one conversation and its read mark. Returns how many messages went. */
 int mesh_msgs_forget(const mesh_conv_t *conv);
 
 /* How many unread — messages received since the conversation was last opened.

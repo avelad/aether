@@ -121,7 +121,7 @@
   "D_MESH_CHAN_PUBLIC_NOTE": "Dieser Kanal nutzt den Standardschlüssel von Meshtastic, der veröffentlicht ist. Jeder mit der App kann mitlesen. Das ist kein Fehler, sondern der öffentliche Kanal.",
   "D_MESH_CHAN_REMOVE": "Von diesem Gerät entfernen",
   "D_MESH_CHAN_REMOVE_NAMED": "%s entfernen",
-  "D_MESH_CHAN_REMOVE_NOTE": "Du kannst auf diesem Kanal keine Nachrichten mehr empfangen oder senden. Er wird nur von diesem Gerät entfernt. Der Verlauf bleibt erhalten.",
+  "D_MESH_CHAN_REMOVE_NOTE": "Du kannst auf diesem Kanal keine Nachrichten mehr empfangen oder senden. Er wird nur von diesem Gerät entfernt. Der Chat und sein Verlauf werden gelöscht.",
   "D_MESH_CHAN_REMOVE_TITLE": "Kanal entfernen",
   "D_MESH_CHAN_SAVE": "Speichern",
   "D_MESH_CHAN_SAVE_ERROR": "Die Kanaleinstellungen konnten nicht gespeichert werden. Versuche es erneut.",

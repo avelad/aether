@@ -201,7 +201,16 @@ int mesh_msgs_forget(const mesh_conv_t *conv)
     }
     for (int i = w; i < s_count; i++) memset(&s_msgs[i], 0, sizeof s_msgs[i]);
     s_count = w;
-    if (removed > 0) bump();
+    bool mark_removed = false;
+    for (int i = 0; i < s_read_n; i++) {
+        if (!mesh_conv_same(&s_read[i].conv, conv)) continue;
+        memmove(&s_read[i], &s_read[i + 1],
+                (s_read_n - i - 1) * sizeof s_read[0]);
+        memset(&s_read[--s_read_n], 0, sizeof s_read[0]);
+        mark_removed = true;
+        break;
+    }
+    if (removed > 0 || mark_removed) bump();
     return removed;
 }
 

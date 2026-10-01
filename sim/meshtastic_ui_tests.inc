@@ -118,6 +118,9 @@ static int run_mesh_ui_test(void)
         os_i18n_set_lang(lang);
         for (int wide = 0; wide < 2; wide++) {
             os_app_home(); mesh_ui_seed();
+            mesh_msgs_clear();
+            mesh_msgs_add_rx(&conv, peer, 0x12345678, (uint32_t)time(NULL), 1, "Nos vemos en la cima");
+            mesh_msgs_save();
             os_ui_set_rotation_mode(wide ? 90 : 0); settle(50);
             os_notify_post_ref("meshtastic", OS_NOTE_INFO, "Montaña", "Message", "c1");
             os_notify_activate(0); settle(850);
@@ -190,11 +193,28 @@ static int run_mesh_ui_test(void)
             step("cancel keeps channel", mesh_ui_click(D_STR[lang][D_MESH_CHAN_CANCEL]));
             mesh_config_t cfg; mesh_config_load(&cfg);
             step("cancel retains key and history", cfg.channels[1].enabled && cfg.channels[1].psk[0] == 0x42 && mesh_msgs_find(&conv,0x12345678));
+            const mesh_conv_t primary = {.channel = 0};
+            const mesh_conv_t direct = {.dm = true, .node = peer};
+            mesh_msgs_add_rx(&primary, peer, 0x101, (uint32_t)time(NULL), 1, "Primary survives");
+            mesh_msgs_add_rx(&direct, peer, 0x102, (uint32_t)time(NULL), 1, "Direct survives");
+            os_notify_post_ref("meshtastic", OS_NOTE_INFO, "Montaña", "Delete this notice", "c1");
             mesh_ui_click(D_STR[lang][D_MESH_CHAN_REMOVE]);
             char remove[128]; snprintf(remove,sizeof remove,D_STR[lang][D_MESH_CHAN_REMOVE_NAMED],"Montaña");
             step("named remove confirms", mesh_ui_click(remove));
             mesh_config_load(&cfg);
-            step("removal preserves primary and history", !cfg.channels[1].enabled && cfg.channels[0].enabled && mesh_msgs_find(&conv,0x12345678));
+            step("removal preserves primary and deletes history", !cfg.channels[1].enabled && cfg.channels[0].enabled && !mesh_msgs_find(&conv,0x12345678));
+            step("deleted history stays deleted after reload", mesh_msgs_load((uint32_t)time(NULL)) && !mesh_msgs_find(&conv,0x12345678));
+            step("other conversations survive deletion", mesh_msgs_find(&primary, 0x101) && mesh_msgs_find(&direct, 0x102));
+            bool stale_notice = false;
+            os_note_view_t note;
+            for (int i = 0; os_notify_at(i, &note); i++)
+                stale_notice |= !strcmp(note.app_id, "meshtastic") && !strcmp(note.ref, "c1");
+            step("deleted channel notices disappear", !stale_notice);
+            os_app_home(); os_app_open("meshtastic"); settle(100);
+            step("deleted channel chat disappears", !find_by_text(lv_screen_active(), "#Montaña") && !find_by_text(lv_screen_active(), "Nos vemos en la cima"));
+            mesh_ui_shot("removed-chat", lang, wide);
+            os_app_home(); os_app_open("settings"); app_settings_open_section("Meshtastic"); settle(60);
+            mesh_ui_click(D_STR[lang][D_MESH_CHANS]);
             step("create opens editor", mesh_ui_click(D_STR[lang][D_MESH_CHAN_CREATE]));
             mesh_ui_shot("create",lang,wide);
             audit_all_layers("mesh-create","fixture");

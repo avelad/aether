@@ -121,7 +121,7 @@
   "D_MESH_CHAN_PUBLIC_NOTE": "Usa la clave pública de Meshtastic. Cualquiera que escuche el canal puede leer los mensajes.",
   "D_MESH_CHAN_REMOVE": "Quitar de este dispositivo",
   "D_MESH_CHAN_REMOVE_NAMED": "Quitar %s",
-  "D_MESH_CHAN_REMOVE_NOTE": "Dejarás de recibir y enviar mensajes en este canal. Se quita solo de este dispositivo. Tu historial se conserva.",
+  "D_MESH_CHAN_REMOVE_NOTE": "Dejarás de recibir y enviar mensajes en este canal. Se quita solo de este dispositivo. Se eliminarán el chat y su historial.",
   "D_MESH_CHAN_REMOVE_TITLE": "Quitar canal",
   "D_MESH_CHAN_SAVE": "Guardar",
   "D_MESH_CHAN_SAVE_ERROR": "No se pudieron guardar los ajustes del canal. Inténtalo de nuevo.",

@@ -95,7 +95,8 @@ static void test_conversations(void)
     mesh_msgs_add_tx(&CH0, 0xBBu, 3000, "mio");
     CHECK(mesh_msgs_unread(&CH0) == 0, "our own message counted as unread");
 
-    /* Forgetting a conversation takes only its messages. */
+    /* Forgetting a conversation removes its messages and read mark only. */
+    mesh_msgs_mark_read(&CH1, 4000);
     const uint32_t rev_before_forget = mesh_msgs_revision();
     CHECK(mesh_msgs_forget(&CH1) == 1, "forget should have removed one");
     CHECK(mesh_msgs_revision() != rev_before_forget, "forget must refresh conversation lists");
@@ -104,6 +105,11 @@ static void test_conversations(void)
     CHECK(mesh_msgs_revision() == rev_after_forget, "empty forget must not refresh lists");
     CHECK(mesh_msgs_count() == 3, "forget removed the wrong number");
     CHECK(mesh_msgs_unread(&DM) == 1, "forgetting a channel touched the direct");
+    char saved[4096];
+    CHECK(mesh_msgs_format(saved, sizeof saved) > 0, "forgotten history formats");
+    CHECK(strstr(saved, "r c1 ") == NULL, "forget retained channel read mark");
+    mesh_msgs_add_rx(&CH1, 0xAAu, 0xCCu, 3000, 1, "new channel");
+    CHECK(mesh_msgs_unread(&CH1) == 1, "reused slot inherited old read mark");
 }
 
 static void test_ring(void)

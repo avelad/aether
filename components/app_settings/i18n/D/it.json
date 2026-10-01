@@ -121,7 +121,7 @@
   "D_MESH_CHAN_PUBLIC_NOTE": "Questo canale usa la chiave predefinita di Meshtastic, che è pubblicata. Chiunque abbia l'app può leggerlo. Non è un guasto: è il canale pubblico.",
   "D_MESH_CHAN_REMOVE": "Rimuovi da questo dispositivo",
   "D_MESH_CHAN_REMOVE_NAMED": "Rimuovi %s",
-  "D_MESH_CHAN_REMOVE_NOTE": "Non riceverai né invierai più messaggi su questo canale. Viene rimosso solo da questo dispositivo. La cronologia resta.",
+  "D_MESH_CHAN_REMOVE_NOTE": "Non riceverai né invierai più messaggi su questo canale. Viene rimosso solo da questo dispositivo. La chat e la sua cronologia verranno eliminate.",
   "D_MESH_CHAN_REMOVE_TITLE": "Rimuovi canale",
   "D_MESH_CHAN_SAVE": "Salva",
   "D_MESH_CHAN_SAVE_ERROR": "Impossibile salvare le impostazioni. Riprova.",

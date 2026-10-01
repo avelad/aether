@@ -121,7 +121,7 @@
   "D_MESH_CHAN_PUBLIC_NOTE": "Uses Meshtastic’s public key. Anyone listening to the channel can read messages.",
   "D_MESH_CHAN_REMOVE": "Remove from this device",
   "D_MESH_CHAN_REMOVE_NAMED": "Remove %s",
-  "D_MESH_CHAN_REMOVE_NOTE": "You will stop receiving and sending messages on this channel. It is removed only from this device. Your history is kept.",
+  "D_MESH_CHAN_REMOVE_NOTE": "You will stop receiving and sending messages on this channel. It is removed only from this device. Your chat and its history will be deleted.",
   "D_MESH_CHAN_REMOVE_TITLE": "Remove channel",
   "D_MESH_CHAN_SAVE": "Save",
   "D_MESH_CHAN_SAVE_ERROR": "Could not save the channel settings. Try again.",

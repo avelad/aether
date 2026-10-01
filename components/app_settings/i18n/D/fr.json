@@ -121,7 +121,7 @@
   "D_MESH_CHAN_PUBLIC_NOTE": "Ce canal utilise la clé par défaut de Meshtastic, qui est publiée. N'importe qui avec l'app peut le lire. Ce n'est pas un défaut : c'est le canal public.",
   "D_MESH_CHAN_REMOVE": "Retirer de cet appareil",
   "D_MESH_CHAN_REMOVE_NAMED": "Retirer %s",
-  "D_MESH_CHAN_REMOVE_NOTE": "Vous ne recevrez et n'enverrez plus de messages sur ce canal. Il est retiré de cet appareil uniquement. L'historique est conservé.",
+  "D_MESH_CHAN_REMOVE_NOTE": "Vous ne recevrez et n'enverrez plus de messages sur ce canal. Il est retiré de cet appareil uniquement. La conversation et son historique seront supprimés.",
   "D_MESH_CHAN_REMOVE_TITLE": "Retirer le canal",
   "D_MESH_CHAN_SAVE": "Enregistrer",
   "D_MESH_CHAN_SAVE_ERROR": "Impossible d'enregistrer les réglages. Réessayez.",
