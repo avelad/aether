@@ -251,6 +251,14 @@ Direct, preserves channel conversations, and reloads the saved history. Run
 with an isolated working directory (NVS and internal store) and an isolated
 `AETHER_SIM_SD`, with `setup/done=1` in the test NVS file.
 
+`--test-mesh-ui` checks message actions, every emoji page, rotation, Unicode
+reaction references, keyboard sequence insertion/deletion and automatic page
+growth, channel creation/removal/cancellation, and invitation add/replacement
+with literal protobuf vectors. It runs all six languages in portrait and
+landscape. Run separately with `--panel tft` and `--panel amoled`, in isolated
+working directories and cards as above. Set `AETHER_MESH_UI_SHOTS` to an existing
+scratch directory to save the screens; no physical radio or camera is accessed.
+
 ---
 
 ## What it cannot prove, in detail

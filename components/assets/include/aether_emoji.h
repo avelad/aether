@@ -54,8 +54,11 @@ extern const uint16_t    aether_emoji_palette2_len;
 extern const char *const aether_emoji_palette3[];
 extern const uint16_t    aether_emoji_palette3_len;
 
-/* The key that opens the picker. Deliberately outside the palette so the
- * keyboard can tell "open the emoji page" from "type this emoji". */
+/* All selectable emoji, in picker order. Page count is a consumer detail. */
+extern const char *const aether_emoji_catalog[];
+extern const uint16_t    aether_emoji_catalog_len;
+
+/* Opens the picker on letter maps; types the face on the emoji map. */
 #define AETHER_EMOJI_KEY "\xE2\x98\xBA"
 
 

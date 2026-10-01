@@ -1,0 +1,278 @@
+/* UI flows use pointer taps, production views and an isolated card. Invitation
+ * vectors are literal ChannelSet protobuf fixtures, not encoder round trips. */
+#include "app_settings.h"
+#include "os_codeinfo.h"
+#include "os_clipboard.h"
+#include "aether_emoji.h"
+#include "../components/app_settings/settings_internal.h" /* Test-only string ids. */
+#include "app_settings_i18n_D.inc"
+#include "app_meshtastic_i18n_M.inc"
+#include "os_codeinfo_i18n_T.inc"
+
+static lv_obj_t *mesh_ui_button(lv_obj_t *o, const char *text)
+{
+    if (lv_obj_is_hidden(o)) return NULL;
+    if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), text)) {
+        for (lv_obj_t *p = lv_obj_get_parent(o); p; p = lv_obj_get_parent(p))
+            if (lv_obj_check_type(p, &lv_button_class) ||
+                (lv_obj_is_clickable(p) && lv_obj_get_event_count(p) > 0 && lv_obj_get_height(p) <= 120)) return p;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        lv_obj_t *b = mesh_ui_button(lv_obj_get_child(o, i), text);
+        if (b) return b;
+    }
+    return NULL;
+}
+static bool mesh_ui_click(const char *text)
+{
+    lv_obj_t *b = mesh_ui_button(lv_layer_top(), text);
+    if (!b) b = mesh_ui_button(lv_screen_active(), text);
+    if (!b || !lv_obj_is_clickable(b) || lv_obj_has_state(b, LV_STATE_DISABLED)) return false;
+    lv_obj_scroll_to_view_recursive(b, LV_ANIM_OFF);
+    settle(20);
+    lv_area_t a; lv_obj_get_coords(b, &a);
+    tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 80);
+    return true;
+}
+static void mesh_ui_shot(const char *name, int lang, int wide)
+{
+    const char *dir = getenv("AETHER_MESH_UI_SHOTS");
+    if (!dir) return;
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s-%d-%s.bmp", dir, name, lang, wide ? "landscape" : "portrait");
+    settle(40);
+    lv_obj_invalidate(lv_screen_active());
+    lv_obj_invalidate(lv_layer_top());
+    lv_refr_now(NULL);
+    os_ui_sim_screenshot(path);
+}
+static bool mesh_ui_inside(lv_obj_t *o)
+{
+    lv_area_t a; lv_obj_get_coords(o, &a);
+    return a.x1 >= 0 && a.y1 >= 0 &&
+        a.x2 < lv_display_get_horizontal_resolution(NULL) &&
+        a.y2 < lv_display_get_vertical_resolution(NULL);
+}
+static lv_obj_t *mesh_ui_textarea(lv_obj_t *o)
+{
+    if (lv_obj_is_hidden(o)) return NULL;
+    if (lv_obj_check_type(o, &lv_textarea_class)) return o;
+    for (int i = (int)lv_obj_get_child_count(o) - 1; i >= 0; i--) {
+        lv_obj_t *t = mesh_ui_textarea(lv_obj_get_child(o, i));
+        if (t) return t;
+    }
+    return NULL;
+}
+static lv_obj_t *mesh_ui_keyboard(lv_obj_t *o)
+{
+    if (lv_obj_is_hidden(o)) return NULL;
+    if (lv_obj_check_type(o,&lv_keyboard_class)) return o;
+    for (uint32_t i=0;i<lv_obj_get_child_count(o);i++) {
+        lv_obj_t *kb=mesh_ui_keyboard(lv_obj_get_child(o,i));
+        if (kb) return kb;
+    }
+    return NULL;
+}
+static bool mesh_ui_key(const char *text)
+{
+    lv_obj_t *kb=mesh_ui_keyboard(lv_layer_top());
+    if (!kb) return false;
+    for (uint32_t i=0;i<100;i++) {
+        const char *t=lv_buttonmatrix_get_button_text(kb,i);
+        if (!t) break;
+        if (strcmp(t,text)) continue;
+        lv_buttonmatrix_set_selected_button(kb,i);
+        lv_obj_send_event(kb,LV_EVENT_PRESSED,NULL);
+        settle(10);
+        return true;
+    }
+    return false;
+}
+static void mesh_ui_seed(void)
+{
+    mesh_config_t cfg;
+    mesh_config_defaults(&cfg, 0x10203040);
+    mesh_channel_t *ch = &cfg.channels[1];
+    snprintf(ch->name, sizeof ch->name, "Montaña");
+    ch->enabled = true; ch->psk_len = 32;
+    memset(ch->psk, 0x42, 32); mesh_config_reprepare(&cfg);
+    step("UI fixture saves two channels", mesh_config_save(&cfg));
+}
+static int run_mesh_ui_test(void)
+{
+    for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
+    if (!os_app_count()) return 1;
+    harness_unlock();
+    mesh_ui_seed();
+    os_radio_set(OS_RADIO_MESH, true); svc_mesh_start();
+    for (int f = 0; f < 400 && !svc_mesh_running(); ++f) settle(5);
+    const uint32_t peer = 0x55667788;
+    mesh_nodedb_heard(peer, (uint32_t)time(NULL), -70, 5, 1);
+    mesh_nodedb_set_user(peer, "Ana", "ANA", 0);
+    uint8_t pub[32] = {9}; mesh_nodedb_set_pkc(peer, pub);
+    const mesh_conv_t conv = {.channel = 1};
+    mesh_msgs_clear();
+    mesh_msgs_add_rx(&conv, peer, 0x12345678, (uint32_t)time(NULL), 1, "Nos vemos en la cima");
+    mesh_msgs_save();
+    for (int lang = 0; lang < OS_LANG_COUNT; lang++) {
+        os_i18n_set_lang(lang);
+        for (int wide = 0; wide < 2; wide++) {
+            os_app_home(); mesh_ui_seed();
+            os_ui_set_rotation_mode(wide ? 90 : 0); settle(50);
+            os_notify_post_ref("meshtastic", OS_NOTE_INFO, "Montaña", "Message", "c1");
+            os_notify_activate(0); settle(850);
+            lv_obj_t *msg = find_by_text(lv_screen_active(), "Nos vemos en la cima");
+            step("received message opens in its channel", msg != NULL);
+            if (!msg) continue;
+            lv_obj_scroll_to_view_recursive(msg, LV_ANIM_OFF); settle(20);
+            lv_area_t a; lv_obj_get_coords(msg, &a);
+            os_ui_sim_touch((a.x1+a.x2)/2, (a.y1+a.y2)/2, true);
+            settle(350);
+            os_ui_sim_touch((a.x1+a.x2)/2, (a.y1+a.y2)/2, false); settle(80);
+            lv_obj_t *react = mesh_ui_button(lv_layer_top(), M_STR[lang][M_REACT]);
+            step("options action uses readable text", react &&
+                lv_obj_get_style_text_font(lv_obj_get_child(react, 0), 0) == &aether_font_26 && mesh_ui_inside(react));
+            mesh_ui_shot("options", lang, wide);
+            audit_all_layers("mesh-options", "fixture");
+            step("reaction action opens grid", mesh_ui_click(M_STR[lang][M_REACT]) && os_view_depth() == 3);
+            mesh_ui_shot("reactions", lang, wide);
+            unsigned seen = 0, last_first = 0;
+            for (int page = 0; page < 40; page++) {
+                unsigned count = 0; bool targets_fit = true;
+                for (unsigned i = seen; i < aether_emoji_catalog_len; i++) {
+                    lv_obj_t *b = mesh_ui_button(lv_screen_active(), aether_emoji_catalog[i]);
+                    if (!b) break;
+                    targets_fit &= mesh_ui_inside(b) && lv_obj_get_width(b) == 96 && lv_obj_get_height(b) == 96;
+                    count++;
+                }
+                step("emoji targets fit display and touch size", targets_fit && count > 0);
+                if (!seen) step("grid matches portrait 4x5 and landscape 8x2",count == (wide ? 16 : 20));
+                if (!count) break;
+                last_first = seen;
+                seen += count;
+                if (seen >= aether_emoji_catalog_len) break;
+                if (!mesh_ui_click(LV_SYMBOL_RIGHT)) break;
+            }
+            step("all font emoji are reachable, including added pages", seen >= 136 && seen == aether_emoji_catalog_len);
+            mesh_ui_shot("reactions-last", lang, wide);
+            os_ui_set_rotation_mode(wide ? 0 : 90); settle(60);
+            step("rotation preserves the current range",mesh_ui_button(lv_screen_active(),aether_emoji_catalog[last_first]) != NULL);
+            os_ui_set_rotation_mode(wide ? 90 : 0); settle(60);
+            if (lang == OS_LANG_EN) {
+                mesh_config_t offline;
+                mesh_config_load(&offline);
+                offline.channels[1].enabled=false;
+                mesh_config_save(&offline);svc_mesh_reconfigure();settle(800);
+                step("failed reaction remains open",mesh_ui_click("☺") && os_view_depth()==3 && find_by_text(lv_screen_active(),M_STR[lang][M_TX_NOCHANNEL]));
+                lv_obj_t *next=mesh_ui_button(lv_screen_active(),LV_SYMBOL_RIGHT);
+                step("send error preserves pager bounds",next && mesh_ui_inside(next));
+                mesh_ui_shot("reactions-error",lang,wide);
+                offline.channels[1].enabled=true;mesh_config_reprepare(&offline);
+                mesh_config_save(&offline);svc_mesh_reconfigure();settle(800);
+                step("full catalogue face sends reaction", mesh_ui_click("☺") && os_view_depth() == 2);
+                bool referenced = false;
+                for (int i = 0; i < mesh_msgs_count(); i++) {
+                    const mesh_hist_t *m = mesh_msgs_at(i);
+                    referenced |= m->reaction && m->reply_id == 0x12345678 &&
+                        mesh_conv_same(&m->conv, &conv) && !strcmp(m->text, "☺");
+                }
+                step("reaction preserves Unicode, channel and message reference", referenced);
+            } else os_view_pop();
+            settle(20);
+            os_app_home(); os_app_open("settings"); app_settings_open_section("Meshtastic"); settle(60);
+            step("channel row opens configured list", mesh_ui_click(D_STR[lang][D_MESH_CHANS]));
+            mesh_ui_shot("channels", lang, wide);
+            audit_all_layers("mesh-channels", "fixture");
+            step("channel title is tappable", mesh_ui_click("Montaña"));
+            step("remove opens confirmation", mesh_ui_click(D_STR[lang][D_MESH_CHAN_REMOVE]));
+            mesh_ui_shot("remove", lang, wide);
+            audit_all_layers("mesh-remove", "fixture");
+            step("cancel keeps channel", mesh_ui_click(D_STR[lang][D_MESH_CHAN_CANCEL]));
+            mesh_config_t cfg; mesh_config_load(&cfg);
+            step("cancel retains key and history", cfg.channels[1].enabled && cfg.channels[1].psk[0] == 0x42 && mesh_msgs_find(&conv,0x12345678));
+            mesh_ui_click(D_STR[lang][D_MESH_CHAN_REMOVE]);
+            char remove[128]; snprintf(remove,sizeof remove,D_STR[lang][D_MESH_CHAN_REMOVE_NAMED],"Montaña");
+            step("named remove confirms", mesh_ui_click(remove));
+            mesh_config_load(&cfg);
+            step("removal preserves primary and history", !cfg.channels[1].enabled && cfg.channels[0].enabled && mesh_msgs_find(&conv,0x12345678));
+            step("create opens editor", mesh_ui_click(D_STR[lang][D_MESH_CHAN_CREATE]));
+            mesh_ui_shot("create",lang,wide);
+            audit_all_layers("mesh-create","fixture");
+            lv_obj_t *name = mesh_ui_textarea(lv_screen_active());
+            if (name) lv_textarea_set_text(name,"Local");
+            mesh_ui_click(D_STR[lang][D_MESH_CHAN_PRIVATE]);
+            step("new channel saves",name && mesh_ui_click(D_STR[lang][D_MESH_CHAN_SAVE]));
+            mesh_config_load(&cfg);
+            step("new private channel gets a key",cfg.channels[1].enabled && !strcmp(cfg.channels[1].name,"Local") && cfg.channels[1].psk_len == 32);
+            /* Free the fixture slot for the independent invitation vector. */
+            mesh_ui_click("Local"); mesh_ui_click(D_STR[lang][D_MESH_CHAN_REMOVE]);
+            snprintf(remove,sizeof remove,D_STR[lang][D_MESH_CHAN_REMOVE_NAMED],"Local");
+            mesh_ui_click(remove);
+            step("join opens entry", mesh_ui_click(D_STR[lang][D_MESH_CHAN_JOIN]));
+            mesh_ui_click(D_STR[lang][D_MESH_CHAN_LINK]);
+            os_view_pop();settle(40);
+            step("back from link entry closes its keyboard",mesh_ui_keyboard(lv_layer_top()) == NULL);
+            step("join entry reopens after cancellation",mesh_ui_click(D_STR[lang][D_MESH_CHAN_JOIN]));
+            mesh_ui_shot("join", lang, wide);
+            audit_all_layers("mesh-join","fixture");
+            lv_obj_t *preview = mesh_ui_button(lv_screen_active(),D_STR[lang][D_MESH_CHAN_PREVIEW]);
+            step("preview action fits display", preview && mesh_ui_inside(preview));
+            if (lang == OS_LANG_EN && !wide) {
+                mesh_ui_click(D_STR[lang][D_MESH_CHAN_LINK]);
+                lv_obj_t *field=mesh_ui_textarea(lv_screen_active());
+                if (field) lv_textarea_set_text(field,"");
+                step("keyboard opens emoji page",mesh_ui_key(AETHER_EMOJI_KEY));
+                step("keyboard reaches sequence page",mesh_ui_key(LV_SYMBOL_RIGHT) && mesh_ui_key(LV_SYMBOL_RIGHT));
+                step("keyboard types whole flag",mesh_ui_key("🇪🇸") && field && !strcmp(lv_textarea_get_text(field),"🇪🇸"));
+                step("keyboard deletes flag as one glyph",mesh_ui_key(LV_SYMBOL_BACKSPACE) && !lv_textarea_get_text(field)[0]);
+                step("keyboard reaches automatically added fourth page",mesh_ui_key(LV_SYMBOL_RIGHT));
+                step("keyboard types selector face instead of reopening picker",mesh_ui_key("☺") && !strcmp(lv_textarea_get_text(field),"☺"));
+                os_input_hide();
+            }
+            os_clipboard_set("https://meshtastic.org/e/#ChgSEEFCQ0RFRkdISUpLTE1OT1AaBFJ1dGE?add=true");
+            step("paste link action", mesh_ui_click(D_STR[lang][D_MESH_CHAN_PASTE]));
+            step("preview opens invitation", mesh_ui_click(D_STR[lang][D_MESH_CHAN_PREVIEW]));
+            mesh_ui_shot("preview-add",lang,wide);
+            audit_all_layers("mesh-preview","fixture");
+            step("join invitation applies",mesh_ui_click(T_STR[lang][T_MESH_JOIN]));
+            mesh_config_load(&cfg);
+            step("literal invitation adds Ruta with exact key",cfg.channels[1].enabled && !strcmp(cfg.channels[1].name,"Ruta") && cfg.channels[1].psk_len==16 && cfg.channels[1].psk[0]==0x41 && cfg.channels[1].psk[15]==0x50);
+            os_codeinfo_show("https://meshtastic.org/e/#CgMSAQESBggBQANIAQ"); settle(60);
+            mesh_ui_shot("preview-replace",lang,wide);
+            step("replacement is explicit", mesh_ui_button(lv_screen_active(),T_STR[lang][T_MESH_REPLACE_ACTION]) != NULL);
+            if (lang == OS_LANG_EN && !wide) {
+                step("explicit replacement applies", mesh_ui_click(T_STR[lang][T_MESH_REPLACE_ACTION]));
+                mesh_config_load(&cfg);
+                step("replacement has public primary and removes secondary",cfg.channels[0].enabled && cfg.channels[0].psk_len == 1 && cfg.channels[0].psk[0] == 1 && !cfg.channels[1].enabled);
+                for (int slot=1; slot<MESH_CHANNEL_SLOTS; slot++) {
+                    cfg.channels[slot].enabled=true;
+                    snprintf(cfg.channels[slot].name,sizeof cfg.channels[slot].name,"Slot%d",slot);
+                    cfg.channels[slot].psk_len=1;cfg.channels[slot].psk[0]=1;
+                }
+                mesh_config_reprepare(&cfg); mesh_config_save(&cfg);
+                os_codeinfo_show("https://meshtastic.org/e/#ChgSEEFCQ0RFRkdISUpLTE1OT1AaBFJ1dGE?add=true");settle(40);
+                lv_obj_t *join=mesh_ui_button(lv_screen_active(),T_STR[lang][T_MESH_JOIN]);
+                step("full channel list prevents invitation import",join && !lv_obj_is_clickable(join));
+                mesh_config_t unchanged;mesh_config_load(&unchanged);
+                bool intact=true;
+                for (int slot=0;slot<MESH_CHANNEL_SLOTS;slot++)
+                    intact &= unchanged.channels[slot].enabled == cfg.channels[slot].enabled &&
+                        !strcmp(unchanged.channels[slot].name,cfg.channels[slot].name) &&
+                        unchanged.channels[slot].psk_len == cfg.channels[slot].psk_len &&
+                        !memcmp(unchanged.channels[slot].psk,cfg.channels[slot].psk,cfg.channels[slot].psk_len);
+                step("blocked import leaves all saved channels intact",intact);
+                os_view_pop();
+                cfg.channels[MESH_CHANNEL_SLOTS-1].enabled=false;mesh_config_save(&cfg);
+                os_codeinfo_show("https://meshtastic.org/e/#ChgSEEFCQ0RFRkdISUpLTE1OT1AaBFJ1dGEKGRIQQUJDREVGR0hJSktMTU5PUBoFUnV0YTI?add=true");settle(40);
+                join=mesh_ui_button(lv_screen_active(),T_STR[lang][T_MESH_JOIN]);
+                step("two channels with one free slot reject partial import",join && !lv_obj_is_clickable(join));
+                mesh_config_load(&unchanged);
+                step("partial invitation never occupies the last slot",!unchanged.channels[MESH_CHANNEL_SLOTS-1].enabled && !strcmp(unchanged.channels[1].name,"Slot1"));
+                os_view_pop();
+            } else os_view_pop();
+        }
+    }
+    step("new views have no missing glyphs",s_audit_bad == 0 && s_theme_bad == 0);
+    printf("mesh UI: %s\n",s_story_fail ? "FAILED" : "all checks passed");
+    return s_story_fail ? 1 : 0;
+}

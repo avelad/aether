@@ -1575,34 +1575,175 @@ static void press_reply_cb(lv_event_t *e)
     reply_preview_update();
 }
 
+/* A view, rather than a tall sheet: the keyboard's generated catalogue can
+ * grow and this picker calculates its capacity from the available canvas. */
+static lv_obj_t *s_react_root;
+static lv_obj_t *s_react_error, *s_react_quote;
+static mesh_conv_t s_react_conv;
+static uint32_t s_react_msg_id;
+static unsigned s_react_first, s_react_capacity, s_react_anchor;
+static int32_t s_react_width, s_react_height;
+static void react_build(lv_obj_t *root);
+
 static void press_reaction_send_cb(lv_event_t *e)
 {
-    const char *emoji = lv_event_get_user_data(e);
-    os_modal_close();
-    const svc_mesh_tx_t result = svc_mesh_send_text_ref(&s_open, emoji,
-                                                       s_press_msg_id, true);
-    if (result != SVC_MESH_TX_OK && s_tx_err)
-        lv_label_set_text(s_tx_err, result == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) :
-                                     result == SVC_MESH_TX_NO_RADIO ? M(M_TX_NORADIO) :
-                                     result == SVC_MESH_TX_DUTY_SPENT ? M(M_TX_DUTY) :
-                                     M(M_TX_BUSY));
+    const char *text = lv_event_get_user_data(e);
+    const svc_mesh_tx_t r = svc_mesh_send_text_ref(&s_react_conv, text,
+                                                  s_react_msg_id, true);
+    if (r == SVC_MESH_TX_OK) { os_view_pop(); return; }
+    if (s_react_error) {
+        lv_label_set_text(s_react_error, r == SVC_MESH_TX_NO_KEY ? M(M_DM_WAITKEY) :
+            r == SVC_MESH_TX_NO_RADIO ? M(M_TX_NORADIO) :
+            r == SVC_MESH_TX_NO_CHANNEL ? M(M_TX_NOCHANNEL) :
+            r == SVC_MESH_TX_DUTY_SPENT ? M(M_TX_DUTY) : M(M_TX_BUSY));
+        lv_obj_set_hidden(s_react_error, false);
+        if (s_react_quote && s_react_width > s_react_height)
+            lv_obj_set_hidden(s_react_quote, true);
+    }
 }
+
+static void react_page_cb(lv_event_t *e)
+{
+    const bool next = (bool)(uintptr_t)lv_event_get_user_data(e);
+    if (next && s_react_first + s_react_capacity < aether_emoji_catalog_len)
+        s_react_anchor = s_react_first + s_react_capacity;
+    else if (!next && s_react_first >= s_react_capacity)
+        s_react_anchor = s_react_first - s_react_capacity;
+    if (s_react_root) react_build(s_react_root);
+}
+
+static lv_obj_t *react_plain(lv_obj_t *parent)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_scrollable(o, false);
+    lv_obj_set_clickable(o, false);
+    return o;
+}
+
+static void react_build(lv_obj_t *root)
+{
+    s_react_error = s_react_quote = NULL;
+    lv_obj_clean(root);
+    const bool wide = lv_display_get_horizontal_resolution(NULL) >
+                      lv_display_get_vertical_resolution(NULL);
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_hor(root, 32, 0);
+    lv_obj_set_style_pad_ver(root, wide ? 16 : 32, 0);
+    lv_obj_set_style_pad_row(root, 16, 0);
+    lv_obj_update_layout(root);
+    s_react_width = lv_obj_get_width(root);
+    s_react_height = lv_obj_get_height(root);
+    const int32_t width = lv_obj_get_content_width(root);
+    const int32_t height = lv_obj_get_content_height(root);
+    unsigned cols = (width + 16) / (OS_ROW_MIN + 16);
+    if (cols > (wide ? 8 : 4)) cols = wide ? 8 : 4;
+    if (!cols) cols = 1;
+    /* Landscape swaps the quote for a send error, keeping two grid rows on
+     * the smaller panel even when the error wraps onto a second line. */
+    int rows = (height - 40 - 50 - OS_ROW_MIN - 48 + 16) / (OS_ROW_MIN + 16);
+    if (rows > (wide ? 2 : 5)) rows = wide ? 2 : 5;
+    if (rows < 1) rows = 1;
+    s_react_capacity = cols * (unsigned)rows;
+    if (s_react_anchor >= aether_emoji_catalog_len) s_react_anchor = 0;
+    s_react_first = s_react_anchor / s_react_capacity * s_react_capacity;
+
+    lv_obj_t *title = lv_label_create(root);
+    lv_label_set_text(title, M(M_REACT));
+    lv_obj_set_style_text_font(title, &aether_font_32, 0);
+    lv_obj_t *quote = s_react_quote = lv_label_create(root);
+    lv_obj_set_width(quote, LV_PCT(100));
+    lv_label_set_long_mode(quote, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_font(quote, &aether_font_26, 0);
+    lv_obj_set_style_text_color(quote, lv_color_hex(0x9da7b3), 0);
+    const mesh_hist_t *msg = mesh_msgs_find(&s_react_conv, s_react_msg_id);
+    char name[48];
+    const mesh_node_t *node = msg ? mesh_nodedb_find(msg->from) : NULL;
+    const char *who = msg && msg->from == 0 ? M(M_YOU) :
+        node ? mesh_nodedb_name(node, name, sizeof name) : M(M_ACTIONS);
+    lv_label_set_text_fmt(quote, "%s: %s", who, msg ? msg->text : "");
+
+    s_react_error = lv_label_create(root);
+    lv_obj_set_width(s_react_error, LV_PCT(100));
+    lv_obj_set_style_text_font(s_react_error, &aether_font_20, 0);
+    lv_obj_set_style_text_color(s_react_error, lv_color_hex(0xff7b72), 0);
+    lv_label_set_text(s_react_error, "");
+    lv_obj_set_hidden(s_react_error, true);
+
+    lv_obj_t *grid = react_plain(root);
+    lv_obj_set_size(grid, LV_PCT(100), rows * (OS_ROW_MIN + 16) - 16);
+    lv_obj_set_style_pad_hor(grid, (width - (int32_t)(cols * (OS_ROW_MIN + 16) - 16)) / 2, 0);
+    lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_row(grid, 16, 0);
+    lv_obj_set_style_pad_column(grid, 16, 0);
+    for (unsigned i = 0; i < s_react_capacity &&
+                         s_react_first + i < aether_emoji_catalog_len; i++) {
+        const char *text = aether_emoji_catalog[s_react_first + i];
+        lv_obj_t *b = lv_button_create(grid);
+        lv_obj_set_size(b, OS_ROW_MIN, OS_ROW_MIN);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x21262d), 0);
+        lv_obj_set_style_radius(b, 16, 0);
+        lv_obj_set_style_shadow_width(b, 0, 0);
+        lv_obj_add_event_cb(b, press_reaction_send_cb, LV_EVENT_CLICKED, (void *)text);
+        lv_obj_t *l = lv_label_create(b);
+        lv_obj_set_style_text_font(l, emoji_font_key(), 0);
+        lv_label_set_text(l, text);
+        lv_obj_center(l);
+        lv_obj_update_layout(l);
+        lv_obj_set_style_transform_pivot_x(l, lv_obj_get_width(l) / 2, 0);
+        lv_obj_set_style_transform_pivot_y(l, lv_obj_get_height(l) / 2, 0);
+        lv_obj_set_style_transform_scale(l, 448, 0);
+    }
+    lv_obj_t *footer = react_plain(root);
+    lv_obj_set_size(footer, LV_PCT(100), OS_ROW_MIN);
+    lv_obj_set_flex_flow(footer, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(footer, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    for (unsigned i = 0; i < 3; i++) {
+        if (i == 1) {
+            lv_obj_t *page = lv_label_create(footer);
+            lv_obj_set_style_text_font(page, &aether_font_26, 0);
+            lv_label_set_text_fmt(page, "%u / %u", s_react_first / s_react_capacity + 1,
+                (aether_emoji_catalog_len + s_react_capacity - 1) / s_react_capacity);
+            continue;
+        }
+        const bool next = i == 2;
+        lv_obj_t *b = lv_button_create(footer);
+        lv_obj_set_size(b, OS_ROW_MIN, OS_ROW_MIN);
+        lv_obj_add_event_cb(b, react_page_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)next);
+        if (next ? s_react_first + s_react_capacity >= aether_emoji_catalog_len : !s_react_first)
+            lv_obj_add_state(b, LV_STATE_DISABLED);
+        lv_obj_t *l = lv_label_create(b);
+        lv_obj_set_style_text_font(l, &aether_font_26, 0);
+        lv_label_set_text(l, next ? LV_SYMBOL_RIGHT : LV_SYMBOL_LEFT);
+        lv_obj_center(l);
+    }
+}
+
+static void react_resize(lv_event_t *e)
+{
+    lv_obj_t *root = lv_event_get_target(e);
+    if (lv_obj_get_width(root) != s_react_width || lv_obj_get_height(root) != s_react_height)
+        react_build(root);
+}
+
+static void react_create(lv_obj_t *root)
+{
+    s_react_root = root;
+    react_build(root);
+    lv_obj_add_event_cb(root, react_resize, LV_EVENT_SIZE_CHANGED, NULL);
+}
+static void react_destroy(void) { s_react_root = s_react_error = s_react_quote = NULL; }
 
 static void press_react_cb(lv_event_t *e)
 {
     (void)e;
     os_modal_close();
-    lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
-    static const char *const emoji[] = {"❤️", "👍", "😂", "🎉"};
-    for (unsigned i = 0; i < sizeof emoji / sizeof emoji[0]; i++) {
-        lv_obj_t *b = lv_button_create(card);
-        lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);
-        lv_obj_add_event_cb(b, press_reaction_send_cb, LV_EVENT_CLICKED,
-                            (void *)emoji[i]);
-        lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, emoji[i]);
-        lv_obj_center(l);
-    }
+    s_react_conv = s_open;
+    s_react_msg_id = s_press_msg_id;
+    s_react_first = s_react_anchor = 0;
+    const os_view_t view = {.on_create = react_create, .on_destroy = react_destroy};
+    os_view_push(&view);
 }
 
 static void press_info_cb(lv_event_t *e)
@@ -1620,6 +1761,19 @@ static void press_dm_cb(lv_event_t *e)
     if (svc_mesh_can_dm(s_node)) dm_cb(NULL);
 }
 
+static void press_options_layout(lv_event_t *e)
+{
+    lv_obj_t *card = lv_event_get_target(e);
+    lv_obj_t *actions = lv_event_get_user_data(e);
+    const bool wide = lv_display_get_horizontal_resolution(NULL) >
+                      lv_display_get_vertical_resolution(NULL);
+    lv_obj_set_style_max_height(card, lv_display_get_vertical_resolution(NULL) - OS_STATUSBAR_H, 0);
+    const int32_t width = lv_obj_get_content_width(card);
+    lv_obj_set_flex_flow(actions, wide ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_COLUMN);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(actions); i++)
+        lv_obj_set_width(lv_obj_get_child(actions, i), wide ? (width - 16) / 2 : width);
+}
+
 static void bubble_long_cb(lv_event_t *e)
 {
     const uint32_t id = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
@@ -1629,6 +1783,11 @@ static void bubble_long_cb(lv_event_t *e)
     s_press_msg_id = id;
 
     lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
+    lv_obj_set_style_pad_row(card, 16, 0);
+    lv_obj_t *heading = lv_label_create(card);
+    lv_label_set_text(heading, M(M_ACTIONS));
+    lv_obj_set_width(heading, LV_PCT(100));
+    lv_obj_set_style_text_font(heading, &aether_font_32, 0);
 
     char nm[48], title[64];
     const mesh_node_t *n = mesh_nodedb_find(s_press_node);
@@ -1638,19 +1797,25 @@ static void bubble_long_cb(lv_event_t *e)
 
     lv_obj_t *h = lv_label_create(card);
     lv_label_set_text(h, title);
-    lv_obj_set_style_text_color(h, lv_color_hex(0x6b7480), LV_PART_MAIN);
+    lv_obj_set_style_text_color(h, lv_color_hex(0x9da7b3), LV_PART_MAIN);
+    lv_obj_set_style_text_font(h, &aether_font_20, 0);
+    lv_obj_set_width(h, LV_PCT(100));
     lv_obj_set_style_align(h, LV_ALIGN_CENTER, LV_PART_MAIN);
 
+    lv_obj_t *actions = react_plain(card);
+    lv_obj_set_size(actions, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_row(actions, 16, 0);
+    lv_obj_set_style_pad_column(actions, 16, 0);
     const struct { const char *t; lv_event_cb_t cb; uint32_t bg; } ROWS[] = {
-        { M(M_REPLY),    press_reply_cb, 0x1f6feb },
+        { M(M_REPLY),    press_reply_cb, 0x21262d },
         { M(M_REACT),    press_react_cb, 0x21262d },
         { M(M_NODEINFO), press_info_cb, 0x21262d },
-        { M(M_DMTO),     press_dm_cb,   0x1f6feb },
+        { M(M_DMTO),     press_dm_cb,   0x21262d },
     };
     for (unsigned i = 0; i < sizeof ROWS / sizeof ROWS[0]; i++) {
         if (i >= 2 && (s_press_node == 0 || s_open.dm)) continue;
         if (i == 3 && !svc_mesh_can_dm(s_press_node)) continue;
-        lv_obj_t *b = lv_button_create(card);
+        lv_obj_t *b = lv_button_create(actions);
         lv_obj_set_width(b, LV_PCT(100));
         lv_obj_set_height(b, OS_ROW_MIN);
         lv_obj_set_style_bg_color(b, lv_color_hex(ROWS[i].bg), LV_PART_MAIN);
@@ -1658,9 +1823,13 @@ static void bubble_long_cb(lv_event_t *e)
         lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
         lv_obj_add_event_cb(b, ROWS[i].cb, LV_EVENT_CLICKED, NULL);
         lv_obj_t *l = lv_label_create(b);
+        lv_obj_set_style_text_font(l, &aether_font_26, 0);
         lv_label_set_text(l, ROWS[i].t);
         lv_obj_center(l);
     }
+    lv_obj_add_event_cb(card, press_options_layout, LV_EVENT_SIZE_CHANGED, actions);
+    lv_obj_update_layout(card);
+    lv_obj_send_event(card, LV_EVENT_SIZE_CHANGED, NULL);
 }
 
 static void whois_cb(lv_event_t *e)

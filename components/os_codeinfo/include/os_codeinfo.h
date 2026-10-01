@@ -17,6 +17,10 @@ extern "C" {
 /* Push the information view for a decoded payload. */
 void os_codeinfo_show(const char *payload);
 
+/* A channel invitation from Settings. The callback runs after a successful
+ * import and after the preview closes, so its caller can refresh the list. */
+void os_codeinfo_show_mesh(const char *payload, void (*applied)(void));
+
 /* How many of these the OS knows how to describe, for a caller that wants to
  * label a button before opening anything. Returns a short type name in the
  * current language, or NULL when the format is not recognised -- which is the

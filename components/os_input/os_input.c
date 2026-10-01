@@ -236,28 +236,19 @@ static const lv_buttonmatrix_ctrl_t ctrl_num[] = {
  * with hidden buttons: LVGL still gives them their share of the width, which
  * keeps every emoji the same size instead of stretching the short row. */
 #define EMOJI_COLS 9
-#define AETHER_EMOJI_MAX 64   /* generous: the palette is generated, not fixed */
+#define EMOJI_PAGE_SIZE 45
+static const char *emoji_map[EMOJI_PAGE_SIZE + 16];
+static lv_buttonmatrix_ctrl_t emoji_ctrl[EMOJI_PAGE_SIZE + 8];
+static uint16_t s_emoji_page;
 
-static const char       *emoji_map[AETHER_EMOJI_MAX + 16];
-static lv_buttonmatrix_ctrl_t emoji_ctrl[AETHER_EMOJI_MAX + 8];
-static const char       *emoji_map2[AETHER_EMOJI_MAX + 16];
-static lv_buttonmatrix_ctrl_t emoji_ctrl2[AETHER_EMOJI_MAX + 8];
-static const char       *emoji_map3[AETHER_EMOJI_MAX + 16];
-static lv_buttonmatrix_ctrl_t emoji_ctrl3[AETHER_EMOJI_MAX + 8];
-
-/* Three pages rather than one long one. A hundred and thirty glyphs on a screen
- * is a search, not a choice, and a picker you have to read is slower than the
- * keyboard it was meant to save you from. Page 1 is what a mesh conversation
- * needs — an answer, a problem, a place; page 2 is what a person needs; page 3
- * is what a mesh says about itself — the hop-count keypad, a tower, solar. The
- * arrows step between them: one on the ends, two in the middle, always at the
- * same place in the bottom row. */
+/* The generated catalogue is shared with reactions. Fixed-size pages keep the
+ * keyboard geometry stable while the catalogue can grow without a UI edit. */
 static void build_one_emoji_map(const char *const *palette, uint16_t count,
                                 const char **map, lv_buttonmatrix_ctrl_t *ctrl,
                                 const char *prev, const char *next)
 {
     uint16_t n = count;
-    if (n > AETHER_EMOJI_MAX) n = AETHER_EMOJI_MAX;
+    if (n > EMOJI_PAGE_SIZE) n = EMOJI_PAGE_SIZE;
 
     const uint16_t rows = (uint16_t)((n + EMOJI_COLS - 1) / EMOJI_COLS);
     const uint16_t slots = (uint16_t)(rows * EMOJI_COLS);
@@ -283,12 +274,14 @@ static void build_one_emoji_map(const char *const *palette, uint16_t count,
 
 static void build_emoji_map(void)
 {
-    build_one_emoji_map(aether_emoji_palette, aether_emoji_palette_len,
-                        emoji_map, emoji_ctrl, NULL, LV_SYMBOL_RIGHT);
-    build_one_emoji_map(aether_emoji_palette2, aether_emoji_palette2_len,
-                        emoji_map2, emoji_ctrl2, LV_SYMBOL_LEFT, LV_SYMBOL_RIGHT);
-    build_one_emoji_map(aether_emoji_palette3, aether_emoji_palette3_len,
-                        emoji_map3, emoji_ctrl3, LV_SYMBOL_LEFT, NULL);
+    const uint16_t count = aether_emoji_catalog_len;
+    const uint16_t pages = (count + EMOJI_PAGE_SIZE - 1) / EMOJI_PAGE_SIZE;
+    if (!pages || s_emoji_page >= pages) s_emoji_page = 0;
+    const uint16_t first = s_emoji_page * EMOJI_PAGE_SIZE;
+    build_one_emoji_map(aether_emoji_catalog + first, count - first,
+                       emoji_map, emoji_ctrl,
+                       s_emoji_page ? LV_SYMBOL_LEFT : NULL,
+                       s_emoji_page + 1 < pages ? LV_SYMBOL_RIGHT : NULL);
 }
 
 /* The picker draws its keys in the 28 px emoji face; everything else stays on
@@ -297,9 +290,7 @@ static void build_emoji_map(void)
 static void set_mode(lv_keyboard_mode_t mode)
 {
     lv_obj_set_style_text_font(s_keyboard,
-                               (mode == LV_KEYBOARD_MODE_USER_2 ||
-                                mode == LV_KEYBOARD_MODE_USER_3 ||
-                                mode == LV_KEYBOARD_MODE_USER_4) ? emoji_font_key()
+                               (mode == LV_KEYBOARD_MODE_USER_2) ? emoji_font_key()
                                                                : &aether_font_16,
                                0);
     lv_keyboard_set_mode(s_keyboard, mode);
@@ -309,8 +300,6 @@ static void apply_language_map(os_lang_t lang)
 {
     if (!s_keyboard) return;
     lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_USER_2, emoji_map, emoji_ctrl);
-    lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_USER_3, emoji_map2, emoji_ctrl2);
-    lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_USER_4, emoji_map3, emoji_ctrl3);
     /* Both symbol pages are language-independent, but they carry the shared
      * action key, whose glyph flips between "done" and newline — so they are
      * re-applied here with the letter maps rather than once at init. */
@@ -609,15 +598,21 @@ static bool handle_key(const char *txt)
         /* From the letters, and from the second symbol page back to the first. */
         set_mode(LV_KEYBOARD_MODE_SPECIAL);
     } else if (strcmp(txt, LV_SYMBOL_RIGHT) == 0) {
-        /* Page 1 -> 2 -> 3; there is no arrow on page 3 to get here from. */
-        set_mode(lv_keyboard_get_mode(s_keyboard) == LV_KEYBOARD_MODE_USER_2
-                     ? LV_KEYBOARD_MODE_USER_3 : LV_KEYBOARD_MODE_USER_4);
+        if ((s_emoji_page + 1) * EMOJI_PAGE_SIZE < aether_emoji_catalog_len)
+            s_emoji_page++;
+        build_emoji_map();
+        lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_USER_2, emoji_map, emoji_ctrl);
+        set_mode(LV_KEYBOARD_MODE_USER_2);
     } else if (strcmp(txt, LV_SYMBOL_LEFT) == 0) {
-        set_mode(lv_keyboard_get_mode(s_keyboard) == LV_KEYBOARD_MODE_USER_4
-                     ? LV_KEYBOARD_MODE_USER_3 : LV_KEYBOARD_MODE_USER_2);
-    } else if (strcmp(txt, AETHER_EMOJI_KEY) == 0) {
-        /* The key's own glyph is deliberately outside the palette, so this can
-         * never collide with typing an emoji from the picker. */
+        if (s_emoji_page) s_emoji_page--;
+        build_emoji_map();
+        lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_USER_2, emoji_map, emoji_ctrl);
+        set_mode(LV_KEYBOARD_MODE_USER_2);
+    } else if (strcmp(txt, AETHER_EMOJI_KEY) == 0 &&
+               lv_keyboard_get_mode(s_keyboard) != LV_KEYBOARD_MODE_USER_2) {
+        s_emoji_page = 0;
+        build_emoji_map();
+        lv_keyboard_set_map(s_keyboard, LV_KEYBOARD_MODE_USER_2, emoji_map, emoji_ctrl);
         set_mode(LV_KEYBOARD_MODE_USER_2);
     } else if (strcmp(txt, "#+=") == 0) {
         set_mode(LV_KEYBOARD_MODE_USER_1);

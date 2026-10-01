@@ -23,6 +23,8 @@
 #include "os_codeview.h"
 #include "os_haptic.h"
 #include "os_input.h"
+#include "os_codeinfo.h"
+#include "os_clipboard.h"
 #include "scan_table.h"
 #include <time.h>
 
@@ -1476,62 +1478,174 @@ static uint32_t chan_kind_colour(chan_kind_t k)
     }
 }
 
-static int s_chan_slot;   /* which slot the detail view is about */
+static void chan_list_create(lv_obj_t *root);
+static lv_obj_t *s_chan_list_root;
+static int s_chan_slot;
+static lv_obj_t *s_chan_remove_error;
+
+static lv_obj_t *chan_plain(lv_obj_t *parent)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_clickable(o, false);
+    lv_obj_set_scrollable(o, false);
+    return o;
+}
+
+static lv_obj_t *chan_text(lv_obj_t *parent, const char *text, bool title)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, title ? &aether_font_32 : &aether_font_20, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(title ? 0xe6edf3 : 0x9da7b3), 0);
+    return l;
+}
+
+static lv_obj_t *chan_button(lv_obj_t *parent, const char *text, bool primary,
+                             lv_event_cb_t cb, void *data)
+{
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(primary ? 0x1f6feb : 0x21262d), 0);
+    lv_obj_set_style_radius(b, 16, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, data);
+    lv_obj_t *l = lv_label_create(b);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_font(l, &aether_font_26, 0);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    lv_label_set_text(l, text);
+    lv_obj_center(l);
+    return b;
+}
+
+static void chan_page_layout(lv_event_t *e)
+{
+    lv_obj_t *root = lv_event_get_target(e), *body = lv_event_get_user_data(e);
+    lv_obj_t *info = lv_obj_get_child(body, 0), *actions = lv_obj_get_child(body, 1);
+    const bool wide = lv_obj_get_width(root) > lv_obj_get_height(root);
+    lv_obj_set_style_pad_ver(root, wide ? 16 : 32, 0);
+    lv_obj_set_flex_flow(body, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_width(info, wide ? 0 : LV_PCT(100));
+    lv_obj_set_height(info, wide ? LV_PCT(100) : 0);
+    lv_obj_set_flex_grow(info, 1);
+    lv_obj_set_width(actions, wide ? 320 : LV_PCT(100));
+    lv_obj_set_height(actions, LV_SIZE_CONTENT);
+}
+
+static void chan_columns(lv_obj_t *root, const char *title,
+                          lv_obj_t **info, lv_obj_t **actions)
+{
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_hor(root, 32, 0);
+    lv_obj_set_style_pad_ver(root, 32, 0);
+    lv_obj_set_style_pad_row(root, 16, 0);
+    lv_obj_set_scrollable(root, false);
+    chan_text(root, title, true);
+    lv_obj_t *body = chan_plain(root);
+    lv_obj_set_size(body, LV_PCT(100), 0);
+    lv_obj_set_flex_grow(body, 1);
+    lv_obj_set_style_pad_row(body, 24, 0);
+    lv_obj_set_style_pad_column(body, 32, 0);
+    *info = chan_plain(body);
+    lv_obj_set_flex_flow(*info, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(*info, 16, 0);
+    lv_obj_set_scrollable(*info, true);
+    lv_obj_set_scroll_dir(*info, LV_DIR_VER);
+    os_corner_list_end(*info, 16);
+    *actions = chan_plain(body);
+    lv_obj_set_flex_flow(*actions, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(*actions, 16, 0);
+    lv_obj_add_event_cb(root, chan_page_layout, LV_EVENT_SIZE_CHANGED, body);
+    lv_obj_update_layout(root);
+    lv_obj_send_event(root, LV_EVENT_SIZE_CHANGED, NULL);
+}
+
+static void chan_list_refresh(void)
+{
+    mesh_config_load(&s_mesh_cfg);
+    if (s_chan_list_root) {
+        lv_obj_remove_event_cb(s_chan_list_root, chan_page_layout);
+        lv_obj_clean(s_chan_list_root);
+        chan_list_create(s_chan_list_root);
+    }
+    os_input_hide();
+}
+
+static void chan_cancel_cb(lv_event_t *e) { (void)e; os_view_pop(); }
+
+static void chan_remove_do(lv_event_t *e)
+{
+    (void)e;
+    if (s_chan_slot <= 0 || s_chan_slot >= MESH_CHANNEL_SLOTS) return;
+    mesh_config_t next;
+    mesh_config_load(&next);
+    memset(&next.channels[s_chan_slot], 0, sizeof next.channels[0]);
+    mesh_config_reprepare(&next);
+    if (!mesh_config_save(&next)) {
+        if (s_chan_remove_error)
+            lv_label_set_text(s_chan_remove_error, settings_d(D_MESH_CHAN_SAVE_ERROR));
+        return;
+    }
+    svc_mesh_reconfigure();
+    os_view_pop();                /* confirmation */
+    os_view_pop();                /* channel detail/editor */
+    chan_list_refresh();
+}
+
+static void chan_remove_destroy(void) { s_chan_remove_error = NULL; }
+static void chan_remove_create(lv_obj_t *root)
+{
+    lv_obj_t *info, *actions;
+    chan_columns(root, settings_d(D_MESH_CHAN_REMOVE_TITLE), &info, &actions);
+    const mesh_channel_t *ch = &s_mesh_cfg.channels[s_chan_slot];
+    chan_text(info, mesh_channel_effective_name(ch), true);
+    lv_obj_t *note = chan_text(info, settings_d(D_MESH_CHAN_REMOVE_NOTE), false);
+    lv_obj_set_style_text_font(note, &aether_font_26, 0);
+    chan_button(actions, settings_d(D_MESH_CHAN_CANCEL), false, chan_cancel_cb, NULL);
+    char label[128];
+    snprintf(label, sizeof label, settings_d(D_MESH_CHAN_REMOVE_NAMED), mesh_channel_effective_name(ch));
+    lv_obj_t *b = chan_button(actions, label, false, chan_remove_do, NULL);
+    lv_obj_set_style_bg_color(b, lv_color_hex(0x5a1e1e), 0);
+    lv_obj_set_style_text_color(b, lv_color_hex(0xffb4b4), 0);
+    lv_label_set_long_mode(lv_obj_get_child(b, 0), LV_LABEL_LONG_MODE_DOTS);
+    s_chan_remove_error = chan_text(actions, "", false);
+    lv_obj_set_style_text_color(s_chan_remove_error, lv_color_hex(0xff7b72), 0);
+}
 
 static void chan_forget_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_chan_slot <= 0 || s_chan_slot >= MESH_CHANNEL_SLOTS) return;
-    memset(&s_mesh_cfg.channels[s_chan_slot], 0, sizeof s_mesh_cfg.channels[0]);
-    mesh_config_reprepare(&s_mesh_cfg);
-    mesh_config_save(&s_mesh_cfg);
-    os_view_pop();
+    if (s_chan_slot <= 0 || s_chan_slot >= MESH_CHANNEL_SLOTS ||
+        !s_mesh_cfg.channels[s_chan_slot].enabled) return;
+    const os_view_t v = {.on_create = chan_remove_create, .on_destroy = chan_remove_destroy};
+    os_view_push(&v);
 }
 
 static void chan_detail_create(lv_obj_t *root)
 {
-    lv_obj_t *c = settings_detail_root(root);
     if (s_chan_slot < 0 || s_chan_slot >= MESH_CHANNEL_SLOTS) return;
     const mesh_channel_t *ch = &s_mesh_cfg.channels[s_chan_slot];
-    const chan_kind_t k = chan_kind(ch);
-
-    char buf[64];
-    snprintf(buf, sizeof buf, "%d%s", s_chan_slot,
-             s_chan_slot == 0 ? "" : "");
-    lv_obj_t *r = settings_row(c, settings_d(D_MESH_CHAN_SLOT));
-    lv_obj_t *v = lv_label_create(r);
-    lv_label_set_text(v, buf);
-
-    r = settings_row(c, settings_d(D_MESH_CHAN_KEY));
-    v = lv_label_create(r);
-    lv_label_set_text(v, chan_kind_text(k));
-    lv_obj_set_style_text_color(v, lv_color_hex(chan_kind_colour(k)), LV_PART_MAIN);
-
-    /* The hash is what the radio actually matches on, and it is the first thing
-     * to look at when two nodes cannot hear each other on a channel they both
-     * think they have. */
-    snprintf(buf, sizeof buf, "0x%02X", ch->hash);
-    r = settings_row(c, settings_d(D_MESH_CHAN_HASH));
-    v = lv_label_create(r);
-    lv_label_set_text(v, buf);
-
-    if (k == CHAN_PUBLIC) radio_note(c, settings_d(D_MESH_CHAN_PUBLIC_NOTE));
-    if (k == CHAN_CLEAR)  radio_note(c, settings_d(D_MESH_CHAN_CLEAR_NOTE));
-
-    /* Slot 0 is the primary and cannot be forgotten: a node with no primary
-     * channel is a node that talks to nobody, and there is no screen here to
-     * build one back from nothing. */
-    if (s_chan_slot > 0 && k != CHAN_EMPTY) {
-        lv_obj_t *b = lv_button_create(c);
-        lv_obj_set_width(b, LV_PCT(100));
-        lv_obj_set_style_bg_color(b, lv_color_hex(0x2b1416), LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-        lv_obj_add_event_cb(b, chan_forget_cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, settings_d(D_MESH_CHAN_FORGET));
-        lv_obj_set_style_text_color(l, lv_color_hex(0xff9d9d), LV_PART_MAIN);
-        lv_obj_center(l);
-    }
+    const chan_kind_t kind = chan_kind(ch);
+    lv_obj_t *info, *actions;
+    chan_columns(root, mesh_channel_effective_name(ch), &info, &actions);
+    chan_text(info, settings_d(s_chan_slot ? D_MESH_CHAN_SECONDARY : D_MESH_CHAN_PRIMARY), false);
+    lv_obj_t *key = chan_text(info, chan_kind_text(kind), false);
+    lv_obj_set_style_text_font(key, &aether_font_26, 0);
+    lv_obj_set_style_text_color(key, lv_color_hex(chan_kind_colour(kind)), 0);
+    if (kind == CHAN_PUBLIC) chan_text(info, settings_d(D_MESH_CHAN_PUBLIC_NOTE), false);
+    if (kind == CHAN_CLEAR) chan_text(info, settings_d(D_MESH_CHAN_CLEAR_NOTE), false);
+    char value[16];
+    snprintf(value, sizeof value, "%d", s_chan_slot);
+    settings_info_row(info, settings_d(D_MESH_CHAN_SLOT), value);
+    snprintf(value, sizeof value, "0x%02X", ch->hash);
+    settings_info_row(info, settings_d(D_MESH_CHAN_HASH), value);
+    if (s_chan_slot && kind != CHAN_EMPTY)
+        chan_button(actions, settings_d(D_MESH_CHAN_REMOVE), false, chan_forget_cb, NULL);
+    else chan_text(actions, settings_d(D_MESH_CHAN_PRIMARY_NOTE), false);
 }
 
 static void chan_open_cb(lv_event_t *e)
@@ -1562,10 +1676,9 @@ static void chan_open_cb(lv_event_t *e)
  * left rather than rebuilding it, so a channel saved here would not appear in
  * the list behind until the whole screen was left and re-entered -- reported
  * exactly that way. */
-static void chan_list_create(lv_obj_t *root);
-static lv_obj_t  *s_chan_list_root;
 static int        s_ce_slot;
 static lv_obj_t  *s_ce_name;
+static lv_obj_t  *s_ce_error;
 static chan_kind_t s_ce_kind;
 static lv_obj_t  *s_ce_chips[3];
 
@@ -1588,82 +1701,86 @@ static void ce_kind_cb(lv_event_t *e)
 static void ce_save_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_ce_slot < 0 || s_ce_slot >= MESH_CHANNEL_SLOTS) return;
-    mesh_channel_t *ch = &s_mesh_cfg.channels[s_ce_slot];
-
-    const char *nm = s_ce_name ? lv_textarea_get_text(s_ce_name) : "";
-    snprintf(ch->name, sizeof ch->name, "%s", nm ? nm : "");
-
-    switch (s_ce_kind) {
-    case CHAN_PUBLIC:
-        /* Length 1 is an INDEX into the published key, not a key. Index 1 is
-         * the one every stock node ships with. */
-        ch->psk[0] = 1;
-        ch->psk_len = 1;
-        break;
-    case CHAN_CLEAR:
-        ch->psk_len = 0;
-        break;
-    default: {
-        /* A key only this device knows until somebody shares it. Generated
-         * here rather than typed: a key a person can remember is a key an
-         * attacker can guess. */
-        for (size_t i = 0; i < 32; i += 4) {
-            const uint32_t r = esp_random();
-            memcpy(&ch->psk[i], &r, 4);
-        }
-        ch->psk_len = 32;
-        break;
+    if (s_ce_slot <= 0 || s_ce_slot >= MESH_CHANNEL_SLOTS || !s_ce_name) return;
+    const char *name = lv_textarea_get_text(s_ce_name);
+    mesh_config_t next;
+    mesh_config_load(&next);
+    bool valid = name && name[0] && strlen(name) < sizeof next.channels[0].name;
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++)
+        if (i != s_ce_slot && next.channels[i].enabled && !strcmp(next.channels[i].name, name)) valid = false;
+    if (!valid) {
+        lv_label_set_text(s_ce_error, settings_d(D_MESH_CHAN_NAME_ERROR));
+        return;
     }
+    mesh_channel_t *ch = &next.channels[s_ce_slot];
+    snprintf(ch->name, sizeof ch->name, "%s", name);
+    switch (s_ce_kind) {
+    case CHAN_PUBLIC: ch->psk[0] = 1; ch->psk_len = 1; break;
+    case CHAN_CLEAR: ch->psk_len = 0; break;
+    default:
+        if (ch->psk_len != 32) {
+            for (size_t i = 0; i < 32; i += 4) {
+                const uint32_t random = esp_random();
+                memcpy(ch->psk + i, &random, sizeof random);
+            }
+            ch->psk_len = 32;
+        }
+        break;
     }
     ch->enabled = true;
-
-    /* The hash and the derived key come from the name and the preset, so they
-     * have to be recomputed before anything is saved or transmitted. */
-    mesh_config_reprepare(&s_mesh_cfg);
-    mesh_config_save(&s_mesh_cfg);
+    mesh_config_reprepare(&next);
+    if (!mesh_config_save(&next)) {
+        lv_label_set_text(s_ce_error, settings_d(D_MESH_CHAN_SAVE_ERROR));
+        return;
+    }
+    os_input_hide();
     svc_mesh_reconfigure();
     os_view_pop();
-    /* And redraw what we just came back to. */
-    if (s_chan_list_root != NULL) {
-        lv_obj_clean(s_chan_list_root);
-        chan_list_create(s_chan_list_root);
-    }
+    chan_list_refresh();
+    os_input_hide();
 }
 
 static void ce_delete_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_ce_slot <= 0 || s_ce_slot >= MESH_CHANNEL_SLOTS) return;   /* never slot 0 */
-    memset(&s_mesh_cfg.channels[s_ce_slot], 0, sizeof(mesh_channel_t));
-    mesh_config_reprepare(&s_mesh_cfg);
-    mesh_config_save(&s_mesh_cfg);
-    svc_mesh_reconfigure();
-    os_view_pop();
-    if (s_chan_list_root != NULL) {
-        lv_obj_clean(s_chan_list_root);
-        chan_list_create(s_chan_list_root);
-    }
+    s_chan_slot = s_ce_slot;
+    chan_forget_cb(NULL);
 }
 
 static lv_obj_t *ce_chip(lv_obj_t *bar, const char *text, chan_kind_t k)
 {
     lv_obj_t *b = lv_button_create(bar);
+    lv_obj_set_width(b, 0);
     lv_obj_set_flex_grow(b, 1);
-    lv_obj_set_height(b, OS_CHIP_H);
-    lv_obj_set_style_radius(b, OS_CHIP_H / 2, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_set_height(b, OS_ROW_MIN);
+    lv_obj_set_style_pad_all(b, 12, 0);
+    lv_obj_set_style_radius(b, 16, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_add_event_cb(b, ce_kind_cb, LV_EVENT_CLICKED, (void *)(intptr_t)k);
     lv_obj_t *l = lv_label_create(b);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(l, text);
-    lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_font(l, &aether_font_20, 0);
     lv_obj_center(l);
     return b;
 }
 
+static void ce_deleted(lv_event_t *e)
+{
+    (void)e;
+    if (s_ce_name) lv_group_remove_obj(s_ce_name);
+    os_input_hide();
+    s_ce_name = s_ce_error = NULL;
+    memset(s_ce_chips, 0, sizeof s_ce_chips);
+}
+
 static void chan_edit_create(lv_obj_t *root)
 {
+    lv_obj_add_event_cb(root, ce_deleted, LV_EVENT_DELETE, NULL);
     lv_obj_t *c = settings_detail_root(root);
+    chan_text(c, settings_d(D_MESH_CHAN_CREATE), true);
     const mesh_channel_t *ch = &s_mesh_cfg.channels[s_ce_slot];
 
     char slot[24];
@@ -1673,6 +1790,7 @@ static void chan_edit_create(lv_obj_t *root)
     lv_obj_t *nr = settings_stacked(c, settings_d(D_MESH_CHAN_NAME));
     s_ce_name = lv_textarea_create(nr);
     lv_obj_set_width(s_ce_name, LV_PCT(100));
+    lv_obj_set_style_text_font(s_ce_name, &aether_font_26, 0);
     lv_textarea_set_one_line(s_ce_name, true);
     lv_textarea_set_max_length(s_ce_name, MESH_CHANNEL_NAME_MAX - 1);
     lv_textarea_set_text(s_ce_name, ch->name);
@@ -1684,7 +1802,7 @@ static void chan_edit_create(lv_obj_t *root)
     lv_obj_set_style_border_width(kb, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(kb, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(kb, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(kb, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(kb, OS_CHIP_GAP, LV_PART_MAIN);
     lv_obj_set_flex_flow(kb, LV_FLEX_FLOW_ROW);
     lv_obj_set_scrollable(kb, false);
     s_ce_chips[0] = ce_chip(kb, settings_d(D_MESH_CHAN_PUBLIC),  CHAN_PUBLIC);
@@ -1693,6 +1811,8 @@ static void chan_edit_create(lv_obj_t *root)
     ce_paint();
 
     settings_hint(c, settings_d(D_MESH_CHAN_NEW_NOTE));
+    s_ce_error = chan_text(c, "", false);
+    lv_obj_set_style_text_color(s_ce_error, lv_color_hex(0xff7b72), 0);
 
     lv_obj_t *sv = lv_button_create(c);
     lv_obj_set_width(sv, LV_PCT(100));
@@ -1703,6 +1823,7 @@ static void chan_edit_create(lv_obj_t *root)
     lv_obj_add_event_cb(sv, ce_save_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_center(lv_label_create(sv));
     lv_label_set_text(lv_obj_get_child(sv, 0), settings_d(D_MESH_CHAN_SAVE));
+    lv_obj_set_style_text_font(lv_obj_get_child(sv, 0), &aether_font_26, 0);
 
     /* Slot 0 is the primary: every node has one and a message from a stranger
      * lands on it, so it is emptied by a factory reset and not by a button. */
@@ -1720,55 +1841,150 @@ static void chan_edit_create(lv_obj_t *root)
     }
 }
 
-static void chan_edit_open(lv_event_t *e)
+static lv_obj_t *s_chan_join_field, *s_chan_join_error;
+static void chan_join_destroy(void)
 {
-    s_ce_slot = (int)(intptr_t)lv_event_get_user_data(e);
-    s_ce_kind = chan_kind(&s_mesh_cfg.channels[s_ce_slot]);
-    if (s_ce_kind == CHAN_EMPTY) s_ce_kind = CHAN_PUBLIC;   /* the usual answer */
-    const os_view_t v = {                         .on_create = chan_edit_create};
+    if (s_chan_join_field) lv_group_remove_obj(s_chan_join_field);
+    os_input_hide();
+    s_chan_join_field = s_chan_join_error = NULL;
+}
+static void chan_join_done(void)
+{
+    os_view_pop();                /* link entry, after the preview has closed */
+    chan_list_refresh();
+    os_input_hide();
+}
+static void chan_join_preview_cb(lv_event_t *e)
+{
+    (void)e;
+    if (!s_chan_join_field) return;
+    const char *text = lv_textarea_get_text(s_chan_join_field);
+    mesh_url_t parsed;
+    if (!mesh_url_decode(text, &parsed) || !parsed.channel_count) {
+        lv_label_set_text(s_chan_join_error, settings_d(D_MESH_CHAN_INVALID));
+        return;
+    }
+    os_input_hide();
+    os_codeinfo_show_mesh(text, chan_join_done);
+}
+static void chan_paste_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_chan_join_field) {
+        lv_textarea_set_text(s_chan_join_field, os_clipboard_get());
+        lv_label_set_text(s_chan_join_error, "");
+    }
+}
+static void chan_link_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_chan_join_field) {
+        lv_group_focus_obj(s_chan_join_field);
+        lv_obj_send_event(s_chan_join_field, LV_EVENT_FOCUSED, NULL);
+    }
+}
+static void chan_scan_cb(lv_event_t *e)
+{
+    (void)e;
+    os_input_hide();
+    os_app_open("camera");
+}
+static void chan_join_create(lv_obj_t *root)
+{
+    lv_obj_t *methods, *form;
+    chan_columns(root, settings_d(D_MESH_CHAN_JOIN), &methods, &form);
+    chan_button(methods, settings_d(D_MESH_CHAN_SCAN), false, chan_scan_cb, NULL);
+    chan_button(methods, settings_d(D_MESH_CHAN_LINK), false, chan_link_cb, NULL);
+    chan_text(methods, settings_d(D_MESH_CHAN_LINK_NOTE), false);
+    chan_text(form, settings_d(D_MESH_CHAN_LINK), false);
+    s_chan_join_field = lv_textarea_create(form);
+    lv_obj_set_size(s_chan_join_field, LV_PCT(100), OS_ROW_MIN);
+    lv_obj_set_style_text_font(s_chan_join_field, &aether_font_26, 0);
+    lv_textarea_set_one_line(s_chan_join_field, true);
+    lv_obj_set_height(s_chan_join_field, OS_ROW_MIN);
+    lv_textarea_set_max_length(s_chan_join_field, MESH_URL_MAX - 1);
+    lv_textarea_set_placeholder_text(s_chan_join_field, "https://meshtastic.org/e/#...");
+    os_input_bind(s_chan_join_field);
+    chan_button(form, settings_d(D_MESH_CHAN_PASTE), false, chan_paste_cb, NULL);
+    chan_button(form, settings_d(D_MESH_CHAN_PREVIEW), true, chan_join_preview_cb, NULL);
+    s_chan_join_error = chan_text(methods, "", false);
+    lv_obj_set_style_text_color(s_chan_join_error, lv_color_hex(0xff7b72), 0);
+}
+static void chan_join_open(lv_event_t *e)
+{
+    (void)e;
+    const os_view_t v = {.on_create = chan_join_create, .on_destroy = chan_join_destroy};
     os_view_push(&v);
 }
+static void chan_create_open(lv_event_t *e)
+{
+    (void)e;
+    for (int i = 1; i < MESH_CHANNEL_SLOTS; i++) {
+        if (!s_mesh_cfg.channels[i].enabled) {
+            s_ce_slot = i;
+            s_ce_kind = CHAN_PUBLIC;
+            const os_view_t v = {.on_create = chan_edit_create};
+            os_view_push(&v);
+            return;
+        }
+    }
+}
 
+static void chan_list_deleted(lv_event_t *e)
+{
+    if (lv_event_get_target(e) == s_chan_list_root) s_chan_list_root = NULL;
+}
 static void chan_list_create(lv_obj_t *root)
 {
     s_chan_list_root = root;
-    lv_obj_t *c = settings_detail_root(root);
+    lv_obj_remove_event_cb(root, chan_list_deleted);
+    lv_obj_add_event_cb(root, chan_list_deleted, LV_EVENT_DELETE, NULL);
+    lv_obj_t *list, *actions;
+    chan_columns(root, settings_d(D_MESH_CHANS), &list, &actions);
+    unsigned count = 0;
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
         const mesh_channel_t *ch = &s_mesh_cfg.channels[i];
-        const chan_kind_t k = chan_kind(ch);
-
-        char label[64];
-        if (k == CHAN_EMPTY) snprintf(label, sizeof label, "%d", i);
-        else snprintf(label, sizeof label, "%d · %s", i,
-                      mesh_channel_effective_name(ch));
-
-        lv_obj_t *r = settings_row(c, label);
-        lv_obj_t *v = lv_label_create(r);
-        /* Slot 0 says "primary" as well as its key kind: it is the one every
-         * node has and the one a stranger's message arrives on. */
-        if (i == 0 && k != CHAN_EMPTY) {
-            char both[64];
-            snprintf(both, sizeof both, "%s · %s",
-                     settings_d(D_MESH_CHAN_PRIMARY), chan_kind_text(k));
-            lv_label_set_text(v, both);
-        } else {
-            lv_label_set_text(v, chan_kind_text(k));
-        }
-        lv_obj_set_style_text_color(v, lv_color_hex(chan_kind_colour(k)), LV_PART_MAIN);
-        lv_obj_set_clickable(r, true);
-        if (k != CHAN_EMPTY) {
-            lv_obj_add_event_cb(r, chan_open_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        } else {
-            /* An empty slot is the "add" button. A separate one would have to
-             * pick the slot itself, and the slot is the thing being chosen. */
-            lv_obj_add_event_cb(r, chan_edit_open, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        }
+        if (!ch->enabled) continue;
+        count++;
+        lv_obj_t *card = lv_button_create(list);
+        lv_obj_set_size(card, LV_PCT(100), OS_TOUCH_COMFY);
+        lv_obj_set_style_bg_color(card, lv_color_hex(0x161b22), 0);
+        lv_obj_set_style_shadow_width(card, 0, 0);
+        lv_obj_set_style_radius(card, 16, 0);
+        lv_obj_set_style_pad_hor(card, 24, 0);
+        lv_obj_set_style_pad_ver(card, 16, 0);
+        lv_obj_set_style_pad_row(card, 8, 0);
+        lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+        lv_obj_add_event_cb(card, chan_open_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_t *name = chan_text(card, mesh_channel_effective_name(ch), false);
+        lv_obj_set_style_text_font(name, &aether_font_26, 0);
+        lv_obj_set_style_text_color(name, lv_color_hex(0xe6edf3), 0);
+        lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+        char meta[128];
+        snprintf(meta, sizeof meta, "%s · %s", settings_d(i ? D_MESH_CHAN_SECONDARY : D_MESH_CHAN_PRIMARY),
+                 chan_kind_text(chan_kind(ch)));
+        chan_text(card, meta, false);
     }
+    char caption[96];
+    snprintf(caption, sizeof caption, settings_d(D_MESH_CHAN_COUNT), count, (unsigned)MESH_CHANNEL_SLOTS);
+    lv_obj_t *total = chan_text(root, caption, false);
+    lv_obj_move_to_index(total, 1);
+    lv_obj_t *join = chan_button(actions, settings_d(D_MESH_CHAN_JOIN), true, chan_join_open, NULL);
+    lv_obj_t *create = chan_button(actions, settings_d(D_MESH_CHAN_CREATE), false, chan_create_open, NULL);
+    if (count == MESH_CHANNEL_SLOTS) {
+        /* Joining may update an existing channel, so keep its entry available. */
+        lv_obj_add_state(create, LV_STATE_DISABLED);
+        chan_text(actions, settings_d(D_MESH_CHAN_FULL), false);
+    }
+    (void)join;
+    lv_obj_update_layout(root);
+    lv_obj_send_event(root, LV_EVENT_SIZE_CHANGED, NULL);
 }
 
 static void chan_list_open(lv_event_t *e)
 {
     (void)e;
+    mesh_config_load(&s_mesh_cfg);
     const os_view_t v = {.on_create = chan_list_create};
     os_view_push(&v);
 }

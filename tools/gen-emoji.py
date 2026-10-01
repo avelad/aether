@@ -508,9 +508,20 @@ def main():
                    "(uint16_t)(sizeof aether_emoji_palette%s / "
                    "sizeof *aether_emoji_palette%s);" % (which, which, which))
 
+    # One complete selectable catalogue. Consumers paginate this list themselves,
+    # so growing any source group never requires editing a picker screen.
+    src.append("/* Complete selectable catalogue; excludes controls and invisible glyphs. */")
+    src.append("const char *const aether_emoji_catalog[] = {")
+    for spec, _ in visible:
+        typed = (spec, 0xFE0F) if spec in TEXT_DEFAULT else spec
+        src.append('    "%s",' % utf8_c(typed))
+    src.append("};")
+    src.append("const uint16_t aether_emoji_catalog_len = "
+               "(uint16_t)(sizeof aether_emoji_catalog / sizeof *aether_emoji_catalog);\n")
+
     out_c = os.path.join(ROOT, "components/assets/aether_emoji.c")
     with open(out_c, "w", encoding="utf-8") as f:
-        f.write("\n".join(src) + "\n")
+        f.write("\n".join(src).rstrip() + "\n")
 
     utf8 = lambda cp: "".join("\\x%02X" % b for b in chr(cp).encode())
     hdr = ['''/*
@@ -569,8 +580,11 @@ extern const uint16_t    aether_emoji_palette2_len;
 extern const char *const aether_emoji_palette3[];
 extern const uint16_t    aether_emoji_palette3_len;
 
-/* The key that opens the picker. Deliberately outside the palette so the
- * keyboard can tell "open the emoji page" from "type this emoji". */
+/* All selectable emoji, in picker order. Page count is a consumer detail. */
+extern const char *const aether_emoji_catalog[];
+extern const uint16_t    aether_emoji_catalog_len;
+
+/* Opens the picker on letter maps; types the face on the emoji map. */
 #define AETHER_EMOJI_KEY "%s"
 ''' % (SIZES[0], 16, SIZES[1], SIZES[0], SIZES[1], utf8(KB_KEY[0]))]
     hdr.append("\n/* The set, for reference. */")
