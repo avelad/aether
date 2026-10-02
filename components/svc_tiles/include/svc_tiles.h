@@ -45,6 +45,9 @@ void svc_tiles_init(void);
 /* Preferences, persisted. */
 bool        svc_tiles_enabled(void);
 void        svc_tiles_set_enabled(bool on);
+/* Persisted opt-in: two extra tile rows around each visible edge, same zoom. */
+bool        svc_tiles_extended(void);
+void        svc_tiles_set_extended(bool on);
 const char *svc_tiles_url(void);          /* template: {z} {x} {y} {apikey} */
 void        svc_tiles_set_url(const char *tmpl);
 const char *svc_tiles_apikey(void);
@@ -67,8 +70,15 @@ bool svc_tiles_online(void);
  * for is the thing being looked at. */
 void svc_tiles_request(int z, int x, int y);
 
+/* Queue the two surrounding rings behind visible requests, nearest first.
+ * Call after requesting visible tiles. Bounds are unwrapped, at zoom z.
+ * Cached margin tiles are checked by the worker; no SD scan on the UI task. */
+void svc_tiles_request_margin(int z, int x0, int y0, int x1, int y1);
+
 /* Throw away queued tiles that the viewport has left behind: anything outside
- * zoom z or the tile rectangle [x0,x1] x [y0,y1]. Returns how many went.
+ * zoom z or the tile rectangle [x0,x1] x [y0,y1], enlarged by two when extended
+ * downloading is enabled. Retained visible jobs precede the margin. Returns how
+ * many went.
  *
  * The queue is fed by whatever is missing on screen, and zooming out from 14 to
  * 5 walks through nine levels, each of which queues a screenful. Nothing used

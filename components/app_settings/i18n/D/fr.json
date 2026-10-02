@@ -33,6 +33,8 @@
   "D_DATEFMT": "Format de date",
   "D_DISCHARGING": "Sur batterie",
   "D_DL": "Télécharger les tuiles",
+  "D_DL_EXTENDED": "Télécharger les alentours",
+  "D_DL_EXTENDED_NOTE": "Enregistre deux rangées de tuiles supplémentaires sur chaque bord, au même niveau de zoom. Utilise plus de données et d’espace sur la carte.",
   "D_DL_KEY": "Clé API",
   "D_DL_NOTE": "Les téléchargements doivent servir du JPEG : il n'y a pas de décodeur PNG matériel, donc un téléchargement PNG est rejeté. Les tuiles PNG déjà sur la carte sont tout de même affichées, en logiciel et lentement. Le téléchargement reste désactivé tant qu'aucune URL autorisée n'est fournie.",
   "D_DL_STATS": "File / faites / échouées",

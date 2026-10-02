@@ -69,7 +69,9 @@ drawn on top of it.
   decoder into an LRU of decoded tiles; PNG tiles are drawn too, in software.
 - Downloads missing tiles when there is a network (Wadamesh by default, or a
   custom URL template), serving the tile on screen first and saving it to the
-  microSD for offline use. Settings › Maps manages the source and the cache.
+  microSD for offline use. Settings › Maps manages the source and the cache,
+  and optionally downloads two extra rows around every visible edge at the
+  same zoom level, after visible requests. This uses more data and card space.
 - Layers, each switchable: **aircraft** from Remote ID (with track, operator and
   take-off point), **Meshtastic nodes** (up to 1,024) and **waypoints**.
 - Tapping an entity opens a card; the card leads to the aircraft or node detail,

@@ -189,7 +189,9 @@ builds.
 `svc_tiles` downloads missing tiles into the card cache: Wadamesh JPEG tiles by
 default, custom URL templates with an optional API key, a rate-limited queue
 that serves the visible tile first, and cache management in Settings › Maps.
-Works over Ethernet or Wi-Fi; cached tiles render offline. PNG is refused at download (no hardware decoder).
+An optional extended area adds two tile rows around each visible edge at the
+same zoom, behind visible requests, with a 128-job queue. Works over Ethernet
+or Wi-Fi; cached tiles render offline. PNG is refused at download (no hardware decoder).
 
 ---
 

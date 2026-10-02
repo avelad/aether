@@ -33,6 +33,8 @@
   "D_DATEFMT": "Formato data",
   "D_DISCHARGING": "A batteria",
   "D_DL": "Scarica tessere",
+  "D_DL_EXTENDED": "Scarica area circostante",
+  "D_DL_EXTENDED_NOTE": "Salva due file aggiuntive di tessere su ogni bordo, allo stesso livello di zoom. Consuma più dati e spazio sulla scheda.",
   "D_DL_KEY": "Chiave API",
   "D_DL_NOTE": "I download devono servire JPEG: non esiste un decodificatore PNG in hardware, quindi un download PNG viene rifiutato. Le tessere PNG già presenti sulla scheda vengono comunque disegnate, via software e lentamente. Il download resta spento finché non inserisci un URL che hai diritto di usare.",
   "D_DL_STATS": "Coda / fatte / fallite",

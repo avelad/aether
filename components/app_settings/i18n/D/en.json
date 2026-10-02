@@ -33,6 +33,8 @@
   "D_DATEFMT": "Date format",
   "D_DISCHARGING": "On battery",
   "D_DL": "Download tiles",
+  "D_DL_EXTENDED": "Download surrounding area",
+  "D_DL_EXTENDED_NOTE": "Saves two extra rows of tiles around every edge, at the same zoom level. Uses more data and card space.",
   "D_DL_KEY": "API key",
   "D_DL_NOTE": "Downloads must serve JPEG: there is no hardware PNG decoder, so a PNG download is rejected. PNG tiles already on the card are still drawn, in software and slowly. Downloading is off until you set a URL you are entitled to use.",
   "D_DL_STATS": "Queue / done / failed",

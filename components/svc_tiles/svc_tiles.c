@@ -20,7 +20,7 @@
 
 #define TAG        "tiles"
 #define MAPS_ROOT  "/sdcard/maps"
-#define QUEUE_MAX  64
+#define QUEUE_MAX  128
 #define CHUNK      2048
 #define TILE_MAX   (512 * 1024)
 #define POLITE_MS  250        /* between requests: be a good citizen */
@@ -28,6 +28,7 @@
 
 typedef struct {
     int  z, x, y;
+    bool background;
 } job_t;
 
 EXT_RAM_BSS_ATTR static job_t             s_queue[QUEUE_MAX];
@@ -53,6 +54,13 @@ static volatile uint32_t s_generation;
 static int64_t           s_next_ms;
 
 static bool s_enabled = true;
+static bool s_extended;
+/* Only schedule a margin when its bounds change, not on every map redraw.
+ * Missing cached tiles are checked by a worker, keeping SD walks off LVGL. */
+static struct {
+    bool valid;
+    int z, x0, y0, x1, y1;
+} s_margin;
 static char s_url[TILES_URL_MAX] = TILES_DEFAULT_URL;
 static char s_key[TILES_KEY_MAX];
 static char s_source[TILES_SRC_MAX] = TILES_DEFAULT_SOURCE;
@@ -73,6 +81,7 @@ static void save(void)
     if (nvs_open("tiles", NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_i32(h, "defaults", 1);
         nvs_set_i32(h, "en", s_enabled ? 1 : 0);
+        nvs_set_i32(h, "extended", s_extended ? 1 : 0);
         nvs_set_str(h, "url", s_url);
         nvs_set_str(h, "key", s_key);
         nvs_set_str(h, "src", s_source);
@@ -89,6 +98,7 @@ static void load(void)
     if (nvs_open("tiles", NVS_READONLY, &h) == ESP_OK) {
         int32_t v = 0;
         if (nvs_get_i32(h, "en", &v) == ESP_OK) s_enabled = v != 0;
+        if (nvs_get_i32(h, "extended", &v) == ESP_OK) s_extended = v != 0;
         size_t n = sizeof(s_url);
         configured_url = nvs_get_str(h, "url", s_url, &n) == ESP_OK && s_url[0];
         n = sizeof(s_key);
@@ -110,24 +120,37 @@ static void load(void)
 }
 
 bool svc_tiles_enabled(void) { return s_enabled; }
-void svc_tiles_set_enabled(bool on) { s_enabled = on; save(); }
+void svc_tiles_set_enabled(bool on) { s_enabled = on; s_margin.valid = false; save(); }
+bool svc_tiles_extended(void) { return s_extended; }
+void svc_tiles_set_extended(bool on)
+{
+    s_extended = on;
+    s_margin.valid = false;
+    save();
+}
 const char *svc_tiles_url(void) { return s_url; }
 const char *svc_tiles_apikey(void) { return s_key; }
 const char *svc_tiles_source(void) { return s_source; }
 
 void svc_tiles_set_url(const char *tmpl)
 {
+    s_margin.valid = false;
     strlcpy(s_url, tmpl ? tmpl : "", sizeof(s_url));
     save();
 }
 void svc_tiles_set_apikey(const char *key)
 {
+    s_margin.valid = false;
     strlcpy(s_key, key ? key : "", sizeof(s_key));
     save();
 }
 void svc_tiles_set_source(const char *name)
 {
-    if (name && *name) { strlcpy(s_source, name, sizeof(s_source)); save(); }
+    if (name && *name) {
+        s_margin.valid = false;
+        strlcpy(s_source, name, sizeof(s_source));
+        save();
+    }
 }
 
 bool svc_tiles_online(void)
@@ -201,7 +224,20 @@ void svc_tiles_request(int z, int x, int y)
 
     bool wake = false;
     lock();
-    if (!queued(z, x, y)) wake = push_front(&(job_t){z, x, y});
+    if (!queued(z, x, y)) wake = push_front(&(job_t){z, x, y, false});
+    else {
+        /* A margin job entering the screen must not wait behind background work. */
+        for (int i = 0; i < s_len; ++i) {
+            int pos = (s_head + i) % QUEUE_MAX;
+            job_t j = s_queue[pos];
+            if (j.z != z || j.x != x || j.y != y || !j.background) continue;
+            for (int k = i; k > 0; --k)
+                s_queue[(s_head + k) % QUEUE_MAX] = s_queue[(s_head + k - 1) % QUEUE_MAX];
+            j.background = false;
+            s_queue[s_head] = j;
+            break;
+        }
+    }
     unlock();
     if (wake && s_work) xSemaphoreGive(s_work);
 }
@@ -228,11 +264,23 @@ int svc_tiles_retain_view(int z, int x0, int y0, int x1, int y1)
      * and the order of what survives is preserved. */
     job_t keep[QUEUE_MAX];
     int n = 0;
-    for (int i = 0; i < s_len; i++) {
-        const job_t *j = &s_queue[(s_head + i) % QUEUE_MAX];
-        bool wanted = j->z == z && j->y >= y0 && j->y <= y1 &&
-                      x_in_range(j->x, x0, x1, z);
-        if (wanted) keep[n++] = *j;
+    int margin = s_extended ? 2 : 0;
+    /* Stable partition: visible jobs, nearest ring, then outer ring. */
+    for (int pass = 0; pass < 3; ++pass) {
+        for (int i = 0; i < s_len; i++) {
+            job_t j = s_queue[(s_head + i) % QUEUE_MAX];
+            bool wanted = j.z == z && j.y >= y0 - margin && j.y <= y1 + margin &&
+                          x_in_range(j.x, x0 - margin, x1 + margin, z);
+            if (!wanted) continue;
+            j.background = !(j.y >= y0 && j.y <= y1 && x_in_range(j.x, x0, x1, z));
+            int priority = 0;
+            if (j.background) {
+                bool near = j.y >= y0 - 1 && j.y <= y1 + 1 &&
+                            x_in_range(j.x, x0 - 1, x1 + 1, z);
+                priority = near ? 1 : 2;
+            }
+            if (priority == pass) keep[n++] = j;
+        }
     }
     int dropped = s_len - n;
     for (int i = 0; i < n; i++) s_queue[i] = keep[i];
@@ -241,6 +289,46 @@ int svc_tiles_retain_view(int z, int x0, int y0, int x1, int y1)
     s_stats.pending = s_len;
     unlock();
     return dropped;
+}
+
+void svc_tiles_request_margin(int z, int x0, int y0, int x1, int y1)
+{
+    if (!s_extended || !svc_tiles_online()) { s_margin.valid = false; return; }
+    if (s_margin.valid && s_margin.z == z && s_margin.x0 == x0 && s_margin.y0 == y0 &&
+        s_margin.x1 == x1 && s_margin.y1 == y1) return;
+
+    bool full = false, added = false;
+    const int world = 1 << z;
+    /* Complete the nearest ring before the outer ring. Jobs already on the
+     * card are skipped by the worker, without HTTP or JPEG decoding. */
+    for (int ring = 1; ring <= 2; ++ring) {
+        for (int y = y0 - ring; y <= y1 + ring; ++y) {
+            if (y < 0 || y >= world) continue;
+            for (int x = x0 - ring; x <= x1 + ring; ++x) {
+                if (y > y0 - ring && y < y1 + ring && x > x0 - ring && x < x1 + ring) continue;
+                int tx = ((x % world) + world) % world;
+                /* At low zoom, wrapping a border can land inside the view. */
+                if (y >= y0 && y <= y1 && x_in_range(tx, x0, x1, z)) continue;
+                bool wake = false;
+                lock();
+                if (!queued(z, tx, y)) {
+                    if (s_len < QUEUE_MAX) {
+                        s_queue[(s_head + s_len) % QUEUE_MAX] = (job_t){z, tx, y, true};
+                        s_stats.pending = ++s_len;
+                        wake = true;
+                        added = true;
+                    } else full = true;
+                }
+                unlock();
+                if (wake && s_work) xSemaphoreGive(s_work);
+            }
+        }
+    }
+    s_margin.z = z; s_margin.x0 = x0; s_margin.y0 = y0;
+    s_margin.x1 = x1; s_margin.y1 = y1;
+    s_margin.valid = !full;
+    /* Newly queued inner-ring jobs precede old outer-ring jobs after a pan. */
+    if (added) svc_tiles_retain_view(z, x0, y0, x1, y1);
 }
 
 /* --- fetching --- */
@@ -369,6 +457,20 @@ static void worker(void *arg)
             s_busy[w] = true;
             s_stats.active++;
             have = true;
+        }
+        unlock();
+
+        if (!have) continue;
+        if (tile_on_card(j.z, j.x, j.y)) {
+            lock();
+            s_busy[w] = false;
+            s_stats.active--;
+            unlock();
+            continue;
+        }
+
+        lock();
+        {
             /* Claim the next slot in the shared politeness schedule BEFORE
              * letting go of the lock, so two workers stagger by POLITE_MS
              * instead of both leaving at once. Concurrency here is for
@@ -379,8 +481,6 @@ static void worker(void *arg)
             s_next_ms = start_at + POLITE_MS;
         }
         unlock();
-
-        if (!have) continue;
 
         const int64_t now = now_ms();
         if (start_at > now) vTaskDelay(pdMS_TO_TICKS(start_at - now));

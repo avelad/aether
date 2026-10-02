@@ -17,6 +17,8 @@ static void reset(void)
 {
     lock();
     s_head = s_len = 0;
+    s_extended = false;
+    s_margin.valid = false;
     memset(s_busy, 0, sizeof s_busy);
     memset(&s_stats, 0, sizeof s_stats);
     unlock();
@@ -59,7 +61,7 @@ static void test_dedup(void)
     /* And against a tile a worker is already fetching: the map re-requests
      * every miss on every redraw, and a redraw lands mid-download. */
     lock();
-    s_active[0] = (job_t){14, 9, 9};
+    s_active[0] = (job_t){14, 9, 9, false};
     s_busy[0] = true;
     unlock();
     svc_tiles_request(14, 9, 9);
@@ -78,7 +80,7 @@ static void test_full_evicts_oldest(void)
     assert(is(QUEUE_MAX - 1, 14, 0, 0));
 
     /* One more. The old code refused it — which is to say it refused the tile
-     * the map was drawing, and kept 64 the map had left behind. */
+     * the map was drawing, and kept a full queue the map had left behind. */
     svc_tiles_request(14, 999, 0);
     assert(s_len == QUEUE_MAX);
     assert(is(0, 14, 999, 0));                 /* the arrival is next out */
@@ -152,6 +154,110 @@ static void test_wakeups(void)
     printf("  wake-up accounting ok\n");
 }
 
+/* Known bounds: 4x6 visible tiles plus two rings form exactly 8x10. */
+static void test_extended_area(void)
+{
+    reset();
+    assert(QUEUE_MAX == 128);
+    assert(!svc_tiles_extended());
+    svc_tiles_request_margin(14, 10, 20, 13, 25);
+    assert(s_len == 0);
+    svc_tiles_set_extended(true);
+    for (int y = 20; y <= 25; ++y)
+        for (int x = 10; x <= 13; ++x) svc_tiles_request(14, x, y);
+    svc_tiles_request_margin(14, 10, 20, 13, 25);
+    assert(s_len == 80);
+    for (int y = 18; y <= 27; ++y) {
+        for (int x = 8; x <= 15; ++x) {
+            int count = 0;
+            for (int i = 0; i < s_len; ++i)
+                if (is(i, 14, x, y)) ++count;
+            assert(count == 1);
+        }
+    }
+    for (int i = 0; i < 80; ++i) {
+        const job_t *j = at(i);
+        assert(j->background == (i >= 24));
+        if (i >= 24 && i < 48)
+            assert(j->x >= 9 && j->x <= 14 && j->y >= 19 && j->y <= 26);
+    }
+    /* Repainting the same view neither duplicates nor restarts finished work. */
+    svc_tiles_request_margin(14, 10, 20, 13, 25);
+    assert(s_len == 80);
+    s_head = s_len = 0;
+    svc_tiles_request_margin(14, 10, 20, 13, 25);
+    assert(s_len == 0);
+    printf("  extended 8x10 coverage, nearest-first and repaint stability ok\n");
+}
+
+static void test_margin_priority_and_pruning(void)
+{
+    reset();
+    svc_tiles_set_extended(true);
+    svc_tiles_request_margin(14, 10, 20, 13, 25);
+    assert(s_len == 56);
+    svc_tiles_request(14, 8, 18); /* outer-ring tile becomes visible */
+    assert(s_len == 56 && is(0, 14, 8, 18) && !at(0)->background);
+    svc_tiles_request(14, 10, 20);
+    assert(is(0, 14, 10, 20) && !at(0)->background);
+    svc_tiles_retain_view(14, 8, 18, 11, 23);
+    bool background_seen = false;
+    for (int i = 0; i < s_len; ++i) {
+        const job_t *j = at(i);
+        assert(j->x >= 6 && j->x <= 13 && j->y >= 16 && j->y <= 25);
+        if (j->background) background_seen = true;
+        else assert(!background_seen);
+    }
+    svc_tiles_set_extended(false);
+    svc_tiles_retain_view(14, 8, 18, 11, 23);
+    for (int i = 0; i < s_len; ++i) {
+        const job_t *j = at(i);
+        assert(!j->background && j->x >= 8 && j->x <= 11 && j->y >= 18 && j->y <= 23);
+    }
+    int before = s_len;
+    assert(svc_tiles_retain_view(15, 8, 18, 11, 23) == before);
+    assert(s_len == 0);
+    printf("  visible promotion, pan, disabling and zoom pruning ok\n");
+}
+
+static void test_margin_yields_to_full_queue(void)
+{
+    reset();
+    svc_tiles_set_extended(true);
+    for (int x = 0; x < QUEUE_MAX; ++x) svc_tiles_request(14, x, 50);
+    svc_tiles_request_margin(14, 10, 20, 13, 25);
+    assert(s_len == QUEUE_MAX);
+    for (int i = 0; i < s_len; ++i) {
+        assert(!at(i)->background && at(i)->y == 50);
+        assert(at(i)->x == QUEUE_MAX - 1 - i);
+    }
+    assert(!s_margin.valid); /* retry scheduling when space becomes available */
+    printf("  full queue preserves visible requests ahead of margin ok\n");
+}
+
+static void test_margin_world_edges(void)
+{
+    reset();
+    svc_tiles_set_extended(true);
+    svc_tiles_request(2, 0, 0);
+    svc_tiles_request_margin(2, 0, 0, 0, 0);
+    /* Four wrapped columns, three valid rows at the north pole. */
+    assert(s_len == 12);
+    for (int y = 0; y <= 2; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            int count = 0;
+            for (int i = 0; i < s_len; ++i) if (is(i, 2, x, y)) ++count;
+            assert(count == 1);
+        }
+    }
+    reset();
+    svc_tiles_set_extended(true);
+    svc_tiles_request(0, 0, 0);
+    svc_tiles_request_margin(0, 0, 0, 0, 0);
+    assert(s_len == 1);
+    printf("  margin wraps longitude, clips poles and deduplicates low zoom ok\n");
+}
+
 int main(void)
 {
     s_lock = xSemaphoreCreateMutex();
@@ -164,6 +270,10 @@ int main(void)
     test_retain_view();
     test_retain_view_wraps();
     test_wakeups();
+    test_extended_area();
+    test_margin_priority_and_pruning();
+    test_margin_world_edges();
+    test_margin_yields_to_full_queue();
     printf("svc_tiles: all ok\n");
     return 0;
 }

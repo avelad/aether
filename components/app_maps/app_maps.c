@@ -1484,6 +1484,8 @@ static void draw(void)
             slot++;
         }
     }
+    svc_tiles_request_margin(s_zoom, tx0, ty0, tx1, ty1);
+
     for (int i = slot; i < POOL_MAX; i++) lv_obj_set_hidden(s_pool[i], true);
 
     /* Own position marker, when the fix is on screen. */

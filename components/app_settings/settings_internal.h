@@ -87,7 +87,7 @@ enum {
     D_CUR_NET, D_NO_CONN, D_OTHER_NETS, D_KNOWN_NETS, D_SAVED_NET, D_AUTOJOIN_SHORT,
     D_VDB_RATE, D_VDB_LEFT, D_VDB_GOT, D_OFF_STATE, D_ADDRESS,
     D_SHARE_NET, D_PASS_HINT, D_SHARE_QR,
-    D_DL, D_DL_URL, D_DL_KEY, D_DL_STATS, D_DL_NOTE, D_CLEAR, D_CLEAR_OK,
+    D_DL, D_DL_EXTENDED, D_DL_EXTENDED_NOTE, D_DL_URL, D_DL_KEY, D_DL_STATS, D_DL_NOTE, D_CLEAR, D_CLEAR_OK,
     /* "Connected" -- the Ethernet row. The co-processor firmware screen that
      * also used it moved to the Updates app (os_update). */
     D_CP_CONN,

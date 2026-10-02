@@ -33,6 +33,8 @@
   "D_DATEFMT": "Datumsformat",
   "D_DISCHARGING": "Akkubetrieb",
   "D_DL": "Kacheln herunterladen",
+  "D_DL_EXTENDED": "Umgebung herunterladen",
+  "D_DL_EXTENDED_NOTE": "Speichert an jedem Rand zwei zusätzliche Kachelreihen bei gleicher Zoomstufe. Benötigt mehr Daten und Speicherplatz auf der Karte.",
   "D_DL_KEY": "API-Schlüssel",
   "D_DL_NOTE": "Downloads müssen JPEG liefern: es gibt keinen PNG-Decoder in Hardware, daher wird ein PNG-Download abgelehnt. Bereits auf der Karte liegende PNG-Kacheln werden trotzdem gezeichnet, in Software und langsam. Der Download bleibt aus, bis eine zulässige URL eingetragen ist.",
   "D_DL_STATS": "Warteschlange / fertig / Fehler",

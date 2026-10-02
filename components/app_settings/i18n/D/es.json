@@ -33,6 +33,8 @@
   "D_DATEFMT": "Formato de fecha",
   "D_DISCHARGING": "Con batería",
   "D_DL": "Descargar teselas",
+  "D_DL_EXTENDED": "Descargar zona ampliada",
+  "D_DL_EXTENDED_NOTE": "Guarda dos filas extra de teselas por cada borde, al mismo nivel de zoom. Consume más datos y espacio en la tarjeta.",
   "D_DL_KEY": "Clave API",
   "D_DL_NOTE": "Las descargas deben servir JPEG: no hay decodificador PNG por hardware, así que una descarga PNG se rechaza. Las teselas PNG que ya estén en la tarjeta sí se dibujan, por software y despacio. La descarga está apagada hasta que pongas una URL que tengas derecho a usar.",
   "D_DL_STATS": "Cola / hechas / fallidas",

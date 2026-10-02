@@ -33,6 +33,8 @@
   "D_DATEFMT": "Formato de data",
   "D_DISCHARGING": "Com bateria",
   "D_DL": "Descarregar mosaicos",
+  "D_DL_EXTENDED": "Descarregar área alargada",
+  "D_DL_EXTENDED_NOTE": "Guarda duas filas extra de mosaicos em cada margem, ao mesmo nível de zoom. Consome mais dados e espaço no cartão.",
   "D_DL_KEY": "Chave API",
   "D_DL_NOTE": "As descargas têm de servir JPEG: não há descodificador PNG por hardware, por isso uma descarga PNG é rejeitada. Os mosaicos PNG que já estejam no cartão continuam a ser desenhados, por software e devagar. A descarga fica desligada até indicares um URL que tenhas direito a usar.",
   "D_DL_STATS": "Fila / feitos / falhados",

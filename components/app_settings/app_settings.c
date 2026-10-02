@@ -2042,6 +2042,10 @@ static void dl_en_cb(lv_event_t *e)
 {
     svc_tiles_set_enabled(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
+static void dl_extended_cb(lv_event_t *e)
+{
+    svc_tiles_set_extended(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
 static void url_done_cb(lv_event_t *e)
 {
     svc_tiles_set_url(lv_textarea_get_text(lv_event_get_target(e)));
@@ -2144,6 +2148,17 @@ static void maps_detail(lv_obj_t *root)
     lv_obj_t *dsw = lv_switch_create(dr);
     if (svc_tiles_enabled()) lv_obj_add_state(dsw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(dsw, dl_en_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *er = settings_row(c, settings_d(D_DL_EXTENDED));
+    lv_obj_t *esw = lv_switch_create(er);
+    /* Leave the standard switch target intact; wrap longer translations. */
+    lv_obj_t *el = lv_obj_get_child(er, 0);
+    lv_obj_set_flex_grow(el, 1);
+    lv_label_set_long_mode(el, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(el, 0);
+    if (svc_tiles_extended()) lv_obj_add_state(esw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(esw, dl_extended_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    settings_hint(c, settings_d(D_DL_EXTENDED_NOTE));
 
     lv_obj_t *ul = lv_label_create(c);
     lv_label_set_text(ul, settings_d(D_DL_URL));
