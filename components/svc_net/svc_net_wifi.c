@@ -243,8 +243,16 @@ static void autojoin_poll(void)
         return;
     }
 
-    /* A REFUSED KEY GETS A SECOND GO, and then it is believed. */
-    if (s_join.err == NET_ERR_BAD_PASSWORD && retry_auto()) return;
+    /* A REFUSED KEY GETS A SECOND GO, and then it is believed. So does an
+     * access point that never answered: the co-processor reports
+     * AUTH_EXPIRE / ASSOC_EXPIRE as a timeout, which arrives here as
+     * NET_ERR_NO_ADDRESS. MEASURED on V1 as "state: init -> auth" and, a
+     * second later, "disconnected, reason 2" on a boot rejoin, with the same
+     * stored key joining moments after -- the reason-202 story again, under
+     * another code. */
+    if ((s_join.err == NET_ERR_BAD_PASSWORD || s_join.err == NET_ERR_NO_ADDRESS) &&
+        retry_auto())
+        return;
 
     /* ONLY "not in range" MOVES ON. A wrong password is not a reason to try
      * somewhere else -- the next network is not a better guess at this one, and
