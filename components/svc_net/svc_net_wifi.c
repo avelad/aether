@@ -32,6 +32,7 @@ static bool s_auto_walking;
 static int  s_auto_next;        /* index into net_creds, counting downwards */
 static int  s_auto_current;     /* the one being tried, for the retry below */
 static bool s_auto_retried;
+static int  s_auto_busy;        /* tries left while the link is lent out */
 
 static net_join_t            s_join;
 static net_status_t          s_wifi_status;
@@ -133,6 +134,13 @@ static int next_auto(int from)
     return -1;
 }
 
+/* How many times a rejoin waits out a co-processor that is busy -- see
+ * autojoin_poll(). Each try already waits five seconds for the link inside the
+ * backend (net_hosted.c, BORROW_MS), so eight is about fifty seconds: several
+ * times the 6.5 s a co-processor update MEASURED on V1, and short enough that
+ * a co-processor that is genuinely gone stops being asked. */
+#define AUTO_BUSY_TRIES 8
+
 static bool try_auto(int index)
 {
     const net_cred_t *c = net_creds_at(index);
@@ -140,6 +148,7 @@ static bool try_auto(int index)
     s_auto_next = index - 1;
     s_auto_current = index;
     s_auto_retried = false;
+    s_auto_busy = AUTO_BUSY_TRIES;
     return svc_net_wifi_join(c->ssid, c->password);
 }
 
@@ -211,6 +220,28 @@ static void autojoin_poll(void)
 
     if (s_join.state == NET_JOIN_DONE) { s_auto_walking = false; return; }
     if (s_join.state != NET_JOIN_FAILED) return;
+
+    /* A BUSY CO-PROCESSOR IS NOT A FAILED NETWORK. At boot the rejoin and
+     * os_update_boot() start within the same second, and when the system
+     * carries a newer co-processor image the update borrows the link for the
+     * whole transfer. The join could not get the link, said NET_ERR_COPROC,
+     * and -- that being neither "not found" nor a refused key -- the walk
+     * ended there. MEASURED on V1: every boot that updated the co-processor
+     * came up with Wi-Fi on and no network.
+     *
+     * So the same network again, a bounded number of times, until the link is
+     * free. Unless a cable has come up meanwhile: the rejoin does not start
+     * beside one (svc_net_wifi_autojoin()), and it does not continue beside one
+     * either. */
+    if (s_join.err == NET_ERR_COPROC && s_auto_busy > 0) {
+        net_status_t eth;
+        if (svc_net_eth_status(&eth) && eth.connected) { s_auto_walking = false; return; }
+        s_auto_busy--;
+        const net_cred_t *c = net_creds_at(s_auto_current);
+        if (c != NULL && svc_net_wifi_join(c->ssid, c->password)) return;
+        s_auto_walking = false;
+        return;
+    }
 
     /* A REFUSED KEY GETS A SECOND GO, and then it is believed. */
     if (s_join.err == NET_ERR_BAD_PASSWORD && retry_auto()) return;
