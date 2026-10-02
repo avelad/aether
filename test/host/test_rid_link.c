@@ -838,6 +838,83 @@ static void test_rx_block_matches_byte(void)
     }
 }
 
+/* --- the fast CRC and COBS against independent references ---------------
+ *
+ * The CRC is sliced four bytes a step and COBS copies whole groups; both have
+ * to produce what the plain forms produce, byte for byte, or one chip running
+ * new firmware and the other old stops understanding it. These references are
+ * written from the definitions -- the polynomial, and the paper's
+ * byte-by-byte algorithm -- not from the code under test, and they are fed
+ * frames of every length up to a full one at several zero densities: none,
+ * where the 254-byte group split decides everything, through mostly zeros. */
+static uint16_t ref_crc16(const uint8_t *d, size_t n)
+{
+    uint16_t crc = 0xFFFF;
+    for (size_t i = 0; i < n; i++) {
+        crc ^= (uint16_t)d[i] << 8;
+        for (int b = 0; b < 8; b++)
+            crc = (crc & 0x8000) ? (uint16_t)((crc << 1) ^ 0x1021) : (uint16_t)(crc << 1);
+    }
+    return crc;
+}
+
+static size_t ref_cobs(const uint8_t *in, size_t len, uint8_t *out)
+{
+    size_t r = 0, w = 1, code_at = 0;
+    uint8_t code = 1;
+    while (r < len) {
+        if (in[r] == 0) { out[code_at] = code; code_at = w++; code = 1; r++; continue; }
+        out[w++] = in[r++];
+        if (++code == 0xFF && r < len) { out[code_at] = code; code_at = w++; code = 1; }
+    }
+    out[code_at] = code;
+    return w;
+}
+
+static void test_fast_paths_match_reference(void)
+{
+    static uint8_t in[RID_LINK_PAYLOAD_MAX], a[RID_LINK_FRAME_MAX], b[RID_LINK_FRAME_MAX];
+    uint32_t x = 0x12345678;
+    /* zeros one byte in N: never, 1/1000, 1/50, 1/4, 1/1 */
+    static const unsigned per[] = { 0, 1000, 50, 4, 1 };
+    int bad_crc = 0, bad_cobs = 0, cases = 0;
+    for (size_t pi = 0; pi < sizeof per / sizeof per[0]; pi++) {
+        for (size_t n = 0; n <= RID_LINK_PAYLOAD_MAX; n += (n < 600 ? 1 : 7)) {
+            for (size_t i = 0; i < n; i++) {
+                x = x * 1103515245u + 12345u;
+                const uint8_t v = (uint8_t)(x >> 16);
+                in[i] = (per[pi] && (x >> 8) % per[pi] == 0) ? 0 : (v ? v : 0xA5);
+            }
+            cases++;
+            if (rid_link_crc16(in, n) != ref_crc16(in, n)) bad_crc++;
+            const size_t ea = rid_link_cobs_encode(in, n, a, sizeof a);
+            const size_t eb = ref_cobs(in, n, b);
+            if (ea != eb || memcmp(a, b, eb) != 0) bad_cobs++;
+        }
+    }
+    ieq(bad_crc, 0, "sliced CRC differs from the bitwise reference");
+    ieq(bad_cobs, 0, "group COBS differs from the bytewise reference");
+    CHECK(cases > 3000, "enough cases ran");
+
+    /* The exact edges of a group: 253, 254 and 255 non-zero bytes, with and
+     * without a zero after them. */
+    for (size_t n = 252; n <= 512; n++) {
+        for (int tail0 = 0; tail0 < 2; tail0++) {
+            memset(in, 0x5A, n);
+            if (tail0) in[n - 1] = 0;
+            const size_t ea = rid_link_cobs_encode(in, n, a, sizeof a);
+            const size_t eb = ref_cobs(in, n, b);
+            if (ea != eb || memcmp(a, b, eb) != 0) { printf("  FAIL: COBS edge n=%u tail0=%d\n", (unsigned)n, tail0); fails++; }
+        }
+    }
+
+    /* Too small a buffer still refuses, at exactly the size it needs less one. */
+    memset(in, 0x5A, 600);
+    const size_t need = ref_cobs(in, 600, b);
+    ieq((long)rid_link_cobs_encode(in, 600, a, need - 1), 0, "one byte short is refused");
+    ieq((long)rid_link_cobs_encode(in, 600, a, need), (long)need, "exactly enough is accepted");
+}
+
 int main(void)
 {
     test_crc();
@@ -852,6 +929,7 @@ int main(void)
     test_gatt_record();
     test_legacy_version();
     test_rx_block_matches_byte();
+    test_fast_paths_match_reference();
 
     if (fails) { printf("%d FAILED\n", fails); return 1; }
     printf("rid_link: all pass\n");
