@@ -2023,6 +2023,17 @@ static cam_result_t cam_attempt(int64_t deadline_us)
         return cam_io_retryable(e) ? CAM_POWER_CYCLE : CAM_STOP;
     }
 
+    /* A BOUNDED WAIT FOR A FRAME. esp_video resets it to forever on every
+     * open, so a sensor that stops sending -- its rail dropped, its SCCB
+     * wedged -- left the capture task inside VIDIOC_DQBUF for good: it never
+     * saw it had been retired, never stopped the device, and kept the next
+     * opening of the camera waiting on it until a reboot. Measured on V1 by
+     * cutting the camera rail mid-stream. Half a second is a dozen frames. */
+    struct timeval dq = {};
+    dq.tv_usec = 500 * 1000;
+    if (ioctl(s_cam_fd, VIDIOC_S_DQBUF_TIMEOUT, &dq) != 0)
+        ESP_LOGW(TAG, "camera: VIDIOC_S_DQBUF_TIMEOUT failed: %s", strerror(errno));
+
     if (video_was_up) {
         /* "摄像头重新上电后，通过组件公开接口重写传感器的完整寄存器配置" --
          * after the camera is powered up again, rewrite the sensor's whole
@@ -2171,8 +2182,15 @@ extern "C" void board_camera_stop(void)
 {
     if (s_cam_fd >= 0) {
         if (s_cam_streaming) {
+            /* Checked, because a stop that fails here leaves the CSI DMA and
+             * its interrupt running on the buffers released below -- and the
+             * next open crashes inside that interrupt. esp_video gave up on
+             * the whole stop when the sensor did not answer its stream-off
+             * over SCCB; tools/patches/esp-video-components-stop-without-
+             * sensor.patch makes it stop the controller regardless. */
             int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-            ioctl(s_cam_fd, VIDIOC_STREAMOFF, &type);
+            if (ioctl(s_cam_fd, VIDIOC_STREAMOFF, &type) != 0)
+                ESP_LOGE(TAG, "camera: VIDIOC_STREAMOFF failed: %s", strerror(errno));
             s_cam_streaming = false;
         }
         cam_release_buffers();
