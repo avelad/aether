@@ -85,3 +85,23 @@ CONFIG_LILYGO_DEVICE_DRIVER_CAMERA_TYPE_OV2710=y
 # want of 8 KB of contiguous internal RAM -- so the setting goes back and the
 # question is asked again properly.
 CONFIG_ESP_VIDEO_ENABLE_ISP_PIPELINE_CONTROLLER=y
+
+# ETHERNET RX: 30 DMA buffers of 768 B, not IDF's 20 of 512.
+#
+# 20 x 512 holds about seven full frames, and at 100 Mbit/s that is under a
+# millisecond of slack before the EMAC drops frames for want of a descriptor --
+# which TCP then has to retransmit. MEASURED on V1, 2026-10-02, 16 MB over HTTP
+# from a wired host on the LAN, with the DMA's own missed-frame counter
+# (EMAC_MISSEDFRAMEANDBUFFEROVERFLOWCOUNTER_REG):
+#
+#     20 x 512    0.7-4.2 MB/s, 31-214 frames missed per download
+#     30 x 768    6.1-6.2 MB/s, none missed     (+15 KB internal)
+#     30 x 1536   7.0-7.3 MB/s, none missed     (+46 KB internal)
+#
+# 30 is IDF's ceiling for the count. 768 is the middle row on purpose: internal
+# RAM is what the camera ran out of once (above), and the driver insists on
+# internal DMA memory for these. They are separate 768-byte blocks allocated at
+# install, so the largest free internal block -- what the camera needs -- read
+# 63488 B with and without them. The size must be a multiple of 64 on the P4.
+CONFIG_ETH_DMA_BUFFER_SIZE=768
+CONFIG_ETH_DMA_RX_BUFFER_NUM=30
