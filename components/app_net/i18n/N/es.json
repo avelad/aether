@@ -13,6 +13,7 @@
   "N_GATEWAY": "Puerta de enlace",
   "N_HOSTS": "dispositivos",
   "N_LAN": "LAN",
+  "N_LOSS": "Pérdida de paquetes",
   "N_MAX": "máx.",
   "N_MIN": "mín.",
   "N_NAME": "Red",

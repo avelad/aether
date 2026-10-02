@@ -13,6 +13,7 @@
   "N_GATEWAY": "Gateway",
   "N_HOSTS": "Geräte",
   "N_LAN": "LAN",
+  "N_LOSS": "Paketverlust",
   "N_MAX": "Max.",
   "N_MIN": "Min.",
   "N_NAME": "Netzwerk",
