@@ -71,14 +71,32 @@ CONFIG_BT_NIMBLE_EXT_ADV=y
 CONFIG_ESP_WIFI_ENABLED=y
 CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
 
-# Nothing is transmitted and nothing is received on a socket, so the buffers
-# that exist for a station's traffic are dead weight on a chip with 512 KB.
-CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
-CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=8
+# A STATION'S BUFFERS, BECAUSE THIS CHIP IS ALSO THE P4's WI-FI CARD.
+#
+# These were sized for the sniffer alone -- 4 static + 8 dynamic RX, 8 TX, no
+# A-MPDU -- on the reasoning that nothing here is received on a socket. Then
+# the station (sta.c) started carrying every packet of the P4's network, and
+# the sniffer's budget became a station's ceiling. MEASURED on V1, 2026-10-02,
+# 4 MB over HTTP from the LAN: 171 KB/s, with 1.67 MB of frames crossing the
+# link per MB delivered (TCP retransmitting), and esp_wifi_internal_tx()
+# refusing the P4's ACKs for want of a TX buffer. With the figures below:
+# 636-1151 KB/s (503 KB/s with the BLE ear on), retransmissions ~10 %, no TX
+# refusals. The SDIO link itself lost nothing in either case.
+#
+# Static RX buffers are allocated up front (10 x 1.6 KB); the dynamic counts are
+# ceilings, taken from the heap only under load. Free heap in station mode went
+# from 278 KB to 267 KB.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=10
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32
 CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=0
-CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=8
-CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=n
-CONFIG_ESP_WIFI_AMPDU_RX_ENABLED=n
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=32
+CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=y
+CONFIG_ESP_WIFI_AMPDU_RX_ENABLED=y
+# A block-ack window of 16 rather than IDF's 6. MEASURED with the rest of this
+# change in place, 16 MB from the LAN: at 6, 2433/2049/652/1951 KB/s with 651
+# refused transmits; at 16, 2281/3155/2244/2333 KB/s with 10.
+CONFIG_ESP_WIFI_RX_BA_WIN=16
+CONFIG_ESP_WIFI_TX_BA_WIN=16
 CONFIG_ESP_WIFI_NVS_ENABLED=n
 
 # --- fitting in a 1 MB slot -------------------------------------------------

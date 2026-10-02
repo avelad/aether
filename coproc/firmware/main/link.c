@@ -20,8 +20,20 @@ static const char *TAG = "link";
  * Ethernet payload. The static assert below is what says so, and it is what
  * caught this the first time the payload grew. */
 #define RECV_BUF_SIZE   1600
-#define RECV_BUF_COUNT  8
-#define SEND_QUEUE_LEN  8
+/* DEEP ENOUGH FOR A STATION, not just a sniffer. Eight of each was enough for
+ * sightings and replies; carrying the P4's network it was a wall. A TCP window
+ * arrives off the air in bursts, and on_rx() in sta.c runs on the Wi-Fi task
+ * and blocks while this queue is full -- so a shallow queue stalls the radio's
+ * own receive path behind the host's next read. MEASURED on V1, 2026-10-02,
+ * 16 MB over HTTP from the LAN, everything else as shipped with this change:
+ *
+ *     8 / 8      1416, 683 KB/s -- on_rx waited on the queue 6726 times
+ *     16 / 32    2220, 2883, 2746, 2122 KB/s -- 194 waits
+ *
+ * 40 frames x 1.6 KB, about 64 KB of the C6's heap; 211 KB stays free with the
+ * station up. */
+#define RECV_BUF_COUNT  16
+#define SEND_QUEUE_LEN  32
 
 _Static_assert(RID_LINK_FRAME_MAX <= RECV_BUF_SIZE,
                "a frame must fit one receive buffer or the P4 has to reassemble");

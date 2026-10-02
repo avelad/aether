@@ -333,6 +333,26 @@ bool sta_start(void)
     rc = esp_wifi_start();
     if (rc != ESP_OK) { ESP_LOGE(TAG, "esp_wifi_start: %d", rc); esp_wifi_deinit(); return false; }
 
+    /* NO MODEM SLEEP. esp_wifi starts a station in WIFI_PS_MIN_MODEM, which
+     * dozes between beacons and leaves the access point to hold whatever
+     * arrives meanwhile -- up to a DTIM period per round trip, per IDF's own
+     * Wi-Fi guide. Over a LAN the stream keeps the radio awake and it barely
+     * shows; over the internet, where each round trip is long enough to fall
+     * asleep in, it is the difference between a download and a stall.
+     *
+     * MEASURED on V1, 2026-10-02, the vendor table (standards-oui.ieee.org,
+     * 3.8 MB) with the station buffers in sdkconfig.defaults:
+     *     MIN_MODEM  66, 285, 1, 9 KB/s -- two of four runs stalled for good
+     *     NONE       179, 158, 196, 120 KB/s
+     *     the cable  145, 233 KB/s over the same path
+     * Before either change it ran at 3-7 KB/s.
+     *
+     * The cost is the radio's idle current while associated, and only then:
+     * the station exists only while the P4 has Wi-Fi switched on. With the BLE
+     * ear on, coexistence still sleeps the Wi-Fi side in BLE's slots. */
+    rc = esp_wifi_set_ps(WIFI_PS_NONE);
+    if (rc != ESP_OK) ESP_LOGW(TAG, "set_ps(NONE): %d", rc);
+
     esp_wifi_get_mac(WIFI_IF_STA, s_mac);
     s_running = true;
     s_state = RID_LINK_STA_DOWN;
