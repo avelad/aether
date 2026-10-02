@@ -3494,8 +3494,19 @@ extern "C" void board_restart(void)
  * seconds on a cluttered frame -- and pinned to a core it starves the idle
  * task, which is what the task watchdog kept reporting: "IDLE1 (CPU 1)" with
  * "CPU 1: cam_scan" holding it. One tick between decode attempts costs the
- * scan nothing it will notice and gives the system its core back. */
+ * scan nothing it will notice and gives the system its core back.
+ *
+ * THROTTLED, SO THE SCANNER CAN CALL IT AS OFTEN AS IT LIKES. Between decode
+ * attempts was not often enough: qr_refine() scores a few hundred candidate
+ * grids, each up to tens of milliseconds, and the watchdog caught cam_scan in
+ * grid_sharpness() on a cluttered scene (V1, 2026-10-02). The scanner now
+ * calls this per grid; it only sleeps once 50 ms have gone by. One scanner
+ * runs at a time, so one timestamp serves. */
 extern "C" void codes_yield(void)
 {
+    static int64_t last_us;
+    const int64_t now = esp_timer_get_time();
+    if (now - last_us < 50 * 1000) return;
     vTaskDelay(1);
+    last_us = esp_timer_get_time();
 }

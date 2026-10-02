@@ -538,6 +538,11 @@ bool qr_refine(const bin_t *b, qr_symbol_t *s)
             qr_transform_t t;
             float dx = ix * s->module, dy = iy * s->module;
             if (!with_corner(s, dx, dy, &t)) continue;
+            /* Up to 389 grids of up to 97x97 modules, nine samples each: the
+             * longest stretch of arithmetic in a scan, and a single grid can
+             * take tens of milliseconds. The platform's yield is throttled, so
+             * asking once per grid costs nothing when it is not due. */
+            codes_yield();
             long q = grid_sharpness(b, &t, s->size);
             if (best < 0 || q < best) { best = q; best_dx = dx; best_dy = dy; }
         }
@@ -553,6 +558,7 @@ bool qr_refine(const bin_t *b, qr_symbol_t *s)
                 qr_transform_t t;
                 float dx = cx + ix * step, dy = cy + iy * step;
                 if (!with_corner(s, dx, dy, &t)) continue;
+                codes_yield();
                 long q = grid_sharpness(b, &t, s->size);
                 if (q < best) { best = q; best_dx = dx; best_dy = dy; }
             }

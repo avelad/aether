@@ -148,7 +148,7 @@ builds.
 
 | App | State | Notes |
 |---|---|---|
-| Camera | ✅ | CSI preview through the PPA at the applied rotation, hardware JPEG capture at 1280×720 (LILYGO's mode), QR scanning of the preview. Startup checked on V1 over cold boots and fast close/reopen cycles (2026-10-01). 180°/270° with the keyboard fitted not yet held |
+| Camera | ✅ | CSI preview through the PPA at the applied rotation, hardware JPEG capture at 1280×720 (LILYGO's mode), QR scanning of the preview. Startup checked on V1 over cold boots and fast close/reopen cycles (2026-10-01). No full-frame CPU copy per frame (the core-1 watchdog, 5–6 fps → ~10 fps) and a failed sensor stream-off no longer leaves the CSI DMA running (the reopen crash): 80 open/close cycles and two 5-minute soaks on V1, no panic or watchdog (2026-10-02). Open: an SCCB write to the sensor sometimes fails ~1.6 s into a session, and once (of ~80) the sensor then came back sending a data type the ISP rejects, which IDF logs from its interrupt until the interrupt watchdog fires. 180°/270° with the keyboard fitted not yet held |
 | Gallery | ✅ | JPEG/PNG from the card, QR detection on open |
 | Music | ✅ | WAV and MP3 (Helix) from the card, ID3v1/v2.2–2.4, now-playing bar across the OS; a notification tone never takes the codec from a track |
 | Recorder | 🟢 | WAV capture with live levels; playback shares the codec with Music; no dedicated hardware check recorded |

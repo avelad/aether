@@ -91,9 +91,10 @@ static SemaphoreHandle_t s_lock;
  * the LVGL task never waits for anything. */
 static SemaphoreHandle_t s_cam_owner;
 
-static uint8_t      *s_frame;        /* our RGB565 copy of the newest frame */
+static uint8_t      *s_frame;        /* our RGB565 copy of a recent frame */
 static uint32_t      s_fw, s_fh;
-static size_t        s_flen;
+static size_t        s_flen;         /* the pixels: s_fw * s_fh * 2 */
+static size_t        s_fcap;         /* the allocation, rounded up to the cache line */
 static volatile bool s_frame_new;
 static volatile bool s_cam_failed;
 
@@ -168,6 +169,7 @@ static void capture_task(void *arg)
         return;
     }
 
+    int64_t full_at = 0;            /* when s_frame was last refreshed */
     while (s_epoch == mine) {
         board_frame_t f;
         if (!board_camera_get(&f)) { vTaskDelay(pdMS_TO_TICKS(10)); continue; }
@@ -206,11 +208,42 @@ static void capture_task(void *arg)
         /* Read under the lock: ui_tick() writes these when the stage resizes. */
         const uint32_t out_w = s_out_w, out_h = s_out_h;
         const size_t need = (size_t)out_w * out_h * 2;
-        if (s_frame == NULL || s_flen != f.len) {
-            free(s_frame);
-            s_frame = heap_caps_malloc(f.len, MALLOC_CAP_SPIRAM);
-            if (!s_frame) s_frame = heap_caps_malloc(f.len, MALLOC_CAP_DEFAULT);
-            s_flen = s_frame ? f.len : 0;
+        /* THE FULL FRAME IS COPIED FIVE TIMES A SECOND, AND NOT BY THE CPU.
+         *
+         * This was a memcpy of every frame, and it is what starved the core.
+         * Measured on V1 at 720p: 1.8 MB from the driver's buffer to ours took
+         * ~110 ms a frame -- PSRAM to PSRAM, with the panel and the CSI DMA on
+         * the same bus -- so the loop managed 5-6 frames a second, this task
+         * (priority 3) was busy for 90% of every second, the scanner had the
+         * rest, and IDLE1 had nothing: "task_wdt: IDLE1 (CPU 1)" every five
+         * seconds with "CPU 1: camera" or "cam_scan" holding it.
+         *
+         * Nothing needs a full frame thirty times a second. The scanner reads
+         * one every SCAN_GAP_MS and the shutter one per press, so the copy is
+         * made at the scanner's pace, and the 2D engine makes it -- a DMA job
+         * this task sleeps through. The preview never needed the copy at all:
+         * it is transformed straight out of the driver's buffer below. */
+        const int64_t now = esp_timer_get_time();
+        if (now - full_at >= (int64_t)SCAN_GAP_MS * 1000) {
+            full_at = now;
+            const size_t align = board_ppa_align();
+            const size_t fcap = (f.len + align - 1) / align * align;
+            if (s_frame == NULL || s_fcap != fcap) {
+                free(s_frame);
+                s_frame = heap_caps_aligned_calloc(align, 1, fcap, MALLOC_CAP_SPIRAM);
+                s_fcap = s_frame ? fcap : 0;
+                s_flen = 0;
+            }
+            if (s_frame) {
+                /* Scale 1, no turn: a copy. The simulator has no PPA and
+                 * declines, and there the CPU does it. */
+                if (!board_ppa_fit(f.data, f.width, f.height, s_frame, s_fcap,
+                                   f.width, f.height, 0))
+                    memcpy(s_frame, f.data, f.len);
+                s_flen = f.len;
+                s_fw = f.width;
+                s_fh = f.height;
+            }
         }
         if (s_view == NULL || s_view_len != need) {
             free(s_view);
@@ -225,11 +258,6 @@ static void capture_task(void *arg)
             s_view_len = s_view ? need : 0;
             s_view_cap = s_view ? cap : 0;
             s_letterbox_clear = true;
-        }
-        if (s_frame) {
-            memcpy(s_frame, f.data, f.len);   /* the shutter's and scanner's copy */
-            s_fw = f.width;
-            s_fh = f.height;
         }
         if (s_view) {
             /* Only when the margins are new: the transform writes the picture,
@@ -454,42 +482,37 @@ static void shutter_cb(lv_event_t *e)
     (void)e;
     if (!board_sd_mounted()) { set_hint(T(C_NOSD), 0xe5484d); return; }
 
-    /* Snapshot the frame so the encoder isn't racing the capture task. */
+    /* Snapshot the frame so the encoder isn't racing the capture task.
+     *
+     * SAVED THE WAY THE PREVIEW SHOWS IT. The sensor's frame is a quarter
+     * turn from the screen, and the preview is turned by the PPA on its way
+     * to the stage -- the photo used to be encoded straight from the sensor,
+     * so it opened lying on its side. Same turn, same engine, scale 1, and
+     * straight out of s_frame: copying it first was another 1.8 MB memcpy,
+     * ~110 ms on this task. The simulator has no PPA and saves the frame as
+     * it comes. */
     lock();
     uint32_t w = s_fw, h = s_fh;
     size_t len = s_flen;
     uint8_t *shot = NULL;
     if (s_frame && len) {
-        shot = heap_caps_malloc(len, MALLOC_CAP_SPIRAM);
-        if (!shot) shot = heap_caps_malloc(len, MALLOC_CAP_DEFAULT);
-        if (shot) memcpy(shot, s_frame, len);
-    }
-    unlock();
-    /* No frame because there is no camera is not a failed save: saying so
-     * sent the last report looking at the card instead of the sensor. */
-    if (!shot) { set_hint(T(s_cam_failed ? C_NOCAM : C_FAILED), 0xe5484d); return; }
-
-    /* SAVED THE WAY THE PREVIEW SHOWS IT. The sensor's frame is a quarter
-     * turn from the screen, and the preview is turned by the PPA on its way
-     * to the stage -- the photo used to be encoded straight from the sensor,
-     * so it opened lying on its side. Same turn, same engine, scale 1. The
-     * simulator has no PPA and saves the frame as it comes. */
-    {
         const int turn = upright_turn();
         const bool swap = (turn == 90 || turn == 270);
         const uint32_t uw = swap ? h : w, uh = swap ? w : h;
         const size_t align = board_ppa_align();
         const size_t cap = (len + align - 1) / align * align;
-        uint8_t *up = heap_caps_aligned_calloc(align, 1, cap, MALLOC_CAP_SPIRAM);
-        if (up && board_ppa_fit(shot, w, h, up, cap, uw, uh, turn)) {
-            free(shot);
-            shot = up;
+        shot = heap_caps_aligned_calloc(align, 1, cap, MALLOC_CAP_SPIRAM);
+        if (shot && board_ppa_fit(s_frame, w, h, shot, cap, uw, uh, turn)) {
             w = uw;
             h = uh;
-        } else {
-            free(up);
+        } else if (shot) {
+            memcpy(shot, s_frame, len);
         }
     }
+    unlock();
+    /* No frame because there is no camera is not a failed save: saying so
+     * sent the last report looking at the card instead of the sensor. */
+    if (!shot) { set_hint(T(s_cam_failed ? C_NOCAM : C_FAILED), 0xe5484d); return; }
 
     uint8_t *jpg = NULL;
     size_t jpg_len = 0;
@@ -768,7 +791,7 @@ static void on_destroy(void)
     s_view_len = s_view_cap = 0;
     free(s_frame);
     s_frame = NULL;
-    s_flen = 0;
+    s_flen = s_fcap = 0;
     s_frame_new = false;
     s_have_code = false;
     s_misses = 0;
