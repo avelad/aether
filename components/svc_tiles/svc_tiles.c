@@ -28,11 +28,10 @@
 
 typedef struct {
     int  z, x, y;
-    bool sticky;              /* a deliberate prefetch: the view cannot prune it */
 } job_t;
 
 EXT_RAM_BSS_ATTR static job_t             s_queue[QUEUE_MAX];
-static int               s_head, s_tail, s_len;
+static int               s_head, s_len;
 static job_t             s_active[TILES_WORKERS];   /* in flight right now */
 static bool              s_busy[TILES_WORKERS];
 static SemaphoreHandle_t s_lock;
@@ -183,7 +182,6 @@ static bool push_front(const job_t *j)
 {
     bool evicted = false;
     if (s_len == QUEUE_MAX) {
-        s_tail = (s_tail - 1 + QUEUE_MAX) % QUEUE_MAX;
         s_len--;
         evicted = true;
     }
@@ -196,18 +194,6 @@ static bool push_front(const job_t *j)
     return !evicted;
 }
 
-/* The prefetch end: behind everything the screen wants, and it does not
- * displace anything to get in. Caller holds the lock. */
-static bool push_back(const job_t *j)
-{
-    if (s_len == QUEUE_MAX) return false;
-    s_queue[s_tail] = *j;
-    s_tail = (s_tail + 1) % QUEUE_MAX;
-    s_len++;
-    s_stats.pending = s_len;
-    return true;
-}
-
 void svc_tiles_request(int z, int x, int y)
 {
     if (!svc_tiles_online()) return;
@@ -215,26 +201,9 @@ void svc_tiles_request(int z, int x, int y)
 
     bool wake = false;
     lock();
-    if (!queued(z, x, y)) wake = push_front(&(job_t){z, x, y, false});
+    if (!queued(z, x, y)) wake = push_front(&(job_t){z, x, y});
     unlock();
     if (wake && s_work) xSemaphoreGive(s_work);
-}
-
-int svc_tiles_prefetch(int z, int x0, int y0, int x1, int y1)
-{
-    int n = 0;
-    for (int x = x0; x <= x1; x++) {
-        for (int y = y0; y <= y1; y++) {
-            if (!svc_tiles_online()) return n;
-            if (tile_on_card(z, x, y)) continue;
-            bool wake = false;
-            lock();
-            if (!queued(z, x, y)) wake = push_back(&(job_t){z, x, y, true});
-            unlock();
-            if (wake) { n++; if (s_work) xSemaphoreGive(s_work); }
-        }
-    }
-    return n;
 }
 
 /* Does tile column `x` fall in [x0,x1] once the globe's wrap is allowed for?
@@ -261,25 +230,13 @@ int svc_tiles_retain_view(int z, int x0, int y0, int x1, int y1)
     int n = 0;
     for (int i = 0; i < s_len; i++) {
         const job_t *j = &s_queue[(s_head + i) % QUEUE_MAX];
-        bool wanted = j->sticky;
-        if (!wanted && j->z >= z && j->z <= z + 1) {
-            /* The rectangle is given at z; one level in, every edge doubles and
-             * the far edge gains the half-tile it now covers.
-             *
-             * MULTIPLIED, NOT SHIFTED. The caller's range comes straight off
-             * the viewport arithmetic and is unwrapped, so x0 is -1 across the
-             * antimeridian and y0 is -1 at the top of the world; << on a
-             * negative is undefined behaviour, and the sanitizer says so. */
-            const int scale = 1 << (j->z - z);
-            wanted = j->y >= y0 * scale && j->y <= y1 * scale + scale - 1 &&
-                     x_in_range(j->x, x0 * scale, x1 * scale + scale - 1, j->z);
-        }
+        bool wanted = j->z == z && j->y >= y0 && j->y <= y1 &&
+                      x_in_range(j->x, x0, x1, z);
         if (wanted) keep[n++] = *j;
     }
     int dropped = s_len - n;
     for (int i = 0; i < n; i++) s_queue[i] = keep[i];
     s_head = 0;
-    s_tail = n % QUEUE_MAX;
     s_len = n;
     s_stats.pending = s_len;
     unlock();

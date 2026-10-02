@@ -16,7 +16,7 @@
 static void reset(void)
 {
     lock();
-    s_head = s_tail = s_len = 0;
+    s_head = s_len = 0;
     memset(s_busy, 0, sizeof s_busy);
     memset(&s_stats, 0, sizeof s_stats);
     unlock();
@@ -59,7 +59,7 @@ static void test_dedup(void)
     /* And against a tile a worker is already fetching: the map re-requests
      * every miss on every redraw, and a redraw lands mid-download. */
     lock();
-    s_active[0] = (job_t){14, 9, 9, false};
+    s_active[0] = (job_t){14, 9, 9};
     s_busy[0] = true;
     unlock();
     svc_tiles_request(14, 9, 9);
@@ -86,27 +86,6 @@ static void test_full_evicts_oldest(void)
     printf("  full queue evicts the oldest ok\n");
 }
 
-/* --- prefetch sits behind the screen and is sticky ------------------------ */
-
-static void test_prefetch_is_background(void)
-{
-    reset();
-    int n = svc_tiles_prefetch(14, 10, 10, 11, 11);
-    assert(n == 4);
-    assert(s_len == 4);
-    svc_tiles_request(14, 500, 500);
-    /* The viewport jumps the queue; the deliberate download waits. */
-    assert(is(0, 14, 500, 500));
-    assert(s_len == 5);
-
-    /* And a prefetch does not shove a visible tile out to get in. */
-    reset();
-    for (int i = 0; i < QUEUE_MAX; i++) svc_tiles_request(14, i, 0);
-    assert(svc_tiles_prefetch(9, 0, 0, 3, 3) == 0);
-    assert(s_len == QUEUE_MAX);
-    printf("  prefetch is background and yields ok\n");
-}
-
 /* --- the view prunes what it has left behind ------------------------------ */
 
 static void test_retain_view(void)
@@ -117,21 +96,13 @@ static void test_retain_view(void)
     svc_tiles_request(5,  10,  10);    /* zoomed away from */
     svc_tiles_request(15, 201, 201);   /* one level in, inside */
     svc_tiles_request(15, 999, 999);   /* one level in, outside */
-    svc_tiles_prefetch(3, 0, 0, 0, 0); /* deliberate: untouchable */
-    assert(s_len == 6);
+    assert(s_len == 5);
 
     int dropped = svc_tiles_retain_view(14, 99, 99, 101, 101);
-    assert(dropped == 3);
-    assert(s_len == 3);
+    assert(dropped == 4);
+    assert(s_len == 1);
 
-    bool saw_view = false, saw_deep = false, saw_sticky = false;
-    for (int i = 0; i < s_len; i++) {
-        const job_t *j = at(i);
-        if (j->z == 14 && j->x == 100) saw_view = true;
-        if (j->z == 15 && j->x == 201) saw_deep = true;
-        if (j->sticky && j->z == 3)    saw_sticky = true;
-    }
-    assert(saw_view && saw_deep && saw_sticky);
+    assert(is(0, 14, 100, 100));
 
     /* PANNING IS THE CASE THAT USED TO SURVIVE PRUNING: same zoom throughout,
      * so a zoom-only filter kept every one of these. */
@@ -155,15 +126,13 @@ static void test_retain_view_wraps(void)
     assert(svc_tiles_retain_view(14, -1, 49, 1, 51) == 1);
     assert(s_len == 2);
 
-    /* And the same rectangle one level in, where the negative edge is doubled:
-     * x0 = -1 at z14 is -2 at z15, which wraps to the last two columns. */
+    /* A negative y edge at the north pole still retains valid visible tiles. */
     reset();
-    const int n15 = 1 << 15;
-    svc_tiles_request(15, n15 - 1, 99);   /* -1 at z15: inside */
-    svc_tiles_request(15, 3, 99);         /*  3 at z15: outside [-2, 3]... just inside */
-    svc_tiles_request(15, 4, 99);         /*  4 at z15: outside */
-    svc_tiles_request(15, 500, 0);        /* and the top of the world, outside */
-    assert(svc_tiles_retain_view(14, -1, 49, 1, 51) == 2);
+    svc_tiles_request(14, 0, 0);
+    svc_tiles_request(14, n - 1, 1);
+    svc_tiles_request(14, 0, 2);
+    svc_tiles_request(15, 0, 0);       /* a zoom level no longer visible */
+    assert(svc_tiles_retain_view(14, -1, -1, 1, 1) == 2);
     assert(s_len == 2);
     printf("  antimeridian wrap ok\n");
 }
@@ -192,7 +161,6 @@ int main(void)
     test_newest_first();
     test_dedup();
     test_full_evicts_oldest();
-    test_prefetch_is_background();
     test_retain_view();
     test_retain_view_wraps();
     test_wakeups();

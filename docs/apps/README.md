@@ -68,8 +68,8 @@ drawn on top of it.
 - Pans and zooms over `{z}/{x}/{y}` JPEG tiles, decoded on the P4's hardware JPEG
   decoder into an LRU of decoded tiles; PNG tiles are drawn too, in software.
 - Downloads missing tiles when there is a network (Wadamesh by default, or a
-  custom URL template), serving the tile on screen first, and prefetches an area
-  at a chosen zoom. Settings › Maps manages the source and the cache.
+  custom URL template), serving the tile on screen first and saving it to the
+  microSD for offline use. Settings › Maps manages the source and the cache.
 - Layers, each switchable: **aircraft** from Remote ID (with track, operator and
   take-off point), **Meshtastic nodes** (up to 1,024) and **waypoints**.
 - Tapping an entity opens a card; the card leads to the aircraft or node detail,

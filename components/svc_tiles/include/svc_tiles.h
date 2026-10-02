@@ -67,17 +67,8 @@ bool svc_tiles_online(void);
  * for is the thing being looked at. */
 void svc_tiles_request(int z, int x, int y);
 
-/* Queue every tile of a rectangle — the pre-trip prefetch. Returns how many
- * were queued.
- *
- * These go to the BACK, and they are sticky: a deliberate download survives the
- * viewport pruning below, and never displaces a tile that is on screen. */
-int svc_tiles_prefetch(int z, int x0, int y0, int x1, int y1);
-
 /* Throw away queued tiles that the viewport has left behind: anything outside
- * zoom [z, z+1], and anything outside the tile rectangle [x0,x1] x [y0,y1]
- * (given at zoom z; the level above is scaled by two). Prefetched tiles are
- * kept whatever the view does. Returns how many went.
+ * zoom z or the tile rectangle [x0,x1] x [y0,y1]. Returns how many went.
  *
  * The queue is fed by whatever is missing on screen, and zooming out from 14 to
  * 5 walks through nine levels, each of which queues a screenful. Nothing used

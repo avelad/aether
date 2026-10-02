@@ -379,7 +379,6 @@ static bool s_show_air  = true;
 static bool s_show_mesh = true;
 static bool s_show_wp   = true;
 static char       s_focus_id[ODID_ID_SIZE + 1];   /* the aircraft the card is about */
-static lv_obj_t  *s_prefetch; /* moves with the card, like s_locate */
 static lv_obj_t  *s_card, *s_card_title, *s_card_sub, *s_card_trk, *s_card_rssi;
 static lv_obj_t  *s_locate;   /* kept, so the card can be got out from under it */
 static lv_obj_t *s_plus, *s_minus, *s_layer_btn, *s_gps_scrim, *s_card_close;
@@ -1436,11 +1435,7 @@ static void draw(void)
      * The rectangle matters as much as the zoom, and it is why this moved down
      * here: panning never changes the level, so pruning by zoom alone left a
      * long drag queueing screenful after screenful of ground already gone past
-     * -- all of it still fetched, ahead of what the map was showing.
-     *
-     * The window is this level and the next, because that is what the download
-     * button queues; those jobs are sticky besides, so a deliberate prefetch
-     * survives a redraw wherever it points. */
+     * -- all of it still fetched, ahead of what the map was showing. */
     svc_tiles_retain_view(s_zoom, tx0, ty0, tx1, ty1);
 
     int slot = 0;
@@ -1914,23 +1909,6 @@ static void locate_cb(lv_event_t *e)
     draw();
 }
 
-static void prefetch_cb(lv_event_t *e)
-{
-    (void)e;
-    if (!svc_tiles_online()) return;
-    /* The visible area plus one level in — the pre-trip top-up that matters
-     * when Remote ID later takes the radio and only the cache is left. */
-    int vw = lv_obj_get_width(s_stage), vh = lv_obj_get_height(s_stage);
-    for (int dz = 0; dz <= 1; dz++) {
-        int z = s_zoom + dz;
-        if (z > ZOOM_MAX) break;
-        double cx = lon_to_tilex(s_lon, z), cy = lat_to_tiley(s_lat, z);
-        int rx = (vw / TILE_PX / 2 + 1) << dz;
-        int ry = (vh / TILE_PX / 2 + 1) << dz;
-        svc_tiles_prefetch(z, (int)cx - rx, (int)cy - ry, (int)cx + rx, (int)cy + ry);
-    }
-}
-
 static void tick(lv_timer_t *t)
 {
     /* Keep the aircraft moving while the map is up. The service itself is
@@ -2158,8 +2136,8 @@ static void map_layout(lv_event_t *e)
         lv_obj_align(s_attrib, LV_ALIGN_BOTTOM_LEFT,
                      wide ? OS_CORNER_INSET + 6 : 6, -4);
     if (wide) {
-        lv_obj_t *buttons[] = {s_locate, s_layer_btn, s_minus, s_plus, s_prefetch};
-        for (int i = 0; i < 5; i++) if (buttons[i])
+        lv_obj_t *buttons[] = {s_locate, s_layer_btn, s_minus, s_plus};
+        for (int i = 0; i < 4; i++) if (buttons[i])
             lv_obj_align(buttons[i], LV_ALIGN_TOP_RIGHT, -16-i*MAP_BTN_STEP, 24);
         lv_obj_set_width(s_card, 376);
         lv_obj_align(s_card, LV_ALIGN_BOTTOM_LEFT, 16, -s_card_off);
@@ -2169,7 +2147,6 @@ static void map_layout(lv_event_t *e)
         lv_obj_align(s_minus, LV_ALIGN_TOP_RIGHT, -16, 24+MAP_BTN_STEP);
         lv_obj_align(s_locate, LV_ALIGN_BOTTOM_RIGHT, -16, -(s_card_off+32));
         lv_obj_align(s_layer_btn, LV_ALIGN_BOTTOM_LEFT, 16, -(s_card_off+32));
-        if (s_prefetch) lv_obj_align(s_prefetch, LV_ALIGN_TOP_RIGHT, -16, 24+2*MAP_BTN_STEP);
         lv_obj_set_width(s_card, LV_PCT(94));
         lv_obj_align(s_card, LV_ALIGN_BOTTOM_MID, 0, -(s_card_off+OS_ROW_MIN+OS_TOUCH_GAP+32));
         lv_obj_align(s_layers, LV_ALIGN_CENTER, 0, 0);
@@ -2178,7 +2155,7 @@ static void map_layout(lv_event_t *e)
     lv_obj_set_scrollable(s_card, true);
     lv_obj_set_scroll_dir(s_card, LV_DIR_VER);
     if (s_hint) {
-        lv_obj_set_width(s_hint, wide ? lv_obj_get_width(s_stage)-(s_prefetch ? 5 : 4)*MAP_BTN_STEP-112 : lv_obj_get_width(s_stage)-224);
+        lv_obj_set_width(s_hint, wide ? lv_obj_get_width(s_stage)-4*MAP_BTN_STEP-112 : lv_obj_get_width(s_stage)-224);
         lv_obj_align(s_hint, LV_ALIGN_TOP_LEFT, 110, 24);
     }
 }
@@ -2355,7 +2332,6 @@ static void on_create(lv_obj_t *root)
     s_plus = round_btn(s_stage, LV_SYMBOL_PLUS, zoom_cb, (void *)(intptr_t)1);
     s_minus = round_btn(s_stage, LV_SYMBOL_MINUS, zoom_cb, (void *)(intptr_t)-1);
     s_locate = round_btn(s_stage, LV_SYMBOL_GPS, locate_cb, NULL);
-    if (svc_tiles_online()) s_prefetch = round_btn(s_stage, LV_SYMBOL_DOWNLOAD, prefetch_cb, NULL);
     s_layer_btn = round_btn(s_stage, LV_SYMBOL_LIST, layers_cb, NULL);
     build_layers_sheet();
 
@@ -2466,7 +2442,7 @@ static void on_destroy(void)
     s_focus_node = 0;
     s_focus_wp = 0;
     s_focus_id[0] = '\0';
-    s_card = s_locate = s_card_go = s_prefetch = NULL;
+    s_card = s_locate = s_card_go = NULL;
     s_hit_n = 0;
     s_card_off = 14;
     s_card = s_card_title = s_card_sub = s_card_trk = s_card_rssi = NULL;
