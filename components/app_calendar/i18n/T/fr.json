@@ -55,6 +55,8 @@
   "T_R_YEARLY": "Chaque année",
   "T_SAVE": "Enregistrer",
   "T_SAVEFAIL": "Enregistrement impossible.",
+  "T_SCAN_DUP_TIME": "Un événement porte déjà ce titre à cette heure. L'enregistrer en ajoute un autre.",
+  "T_SCAN_DUP_UID": "Cet événement est déjà dans le calendrier. L'enregistrer le met à jour.",
   "T_STARTS": "Début",
   "T_SUM_ASK": "Rien n’a encore été enregistré.",
   "T_SUM_DUP": "Déjà présents : %d",

@@ -421,6 +421,15 @@ static bool same_event(const ical_event_t *a, const ical_event_t *b)
            strcmp(a->summary, b->summary) == 0;
 }
 
+svc_cal_match_t svc_calendar_match(const ical_event_t *e)
+{
+    if (!e || !s_ev) return SVC_CAL_MATCH_NONE;
+    if (find_uid(e->uid) >= 0) return SVC_CAL_MATCH_UID;
+    for (int k = 0; k < s_count; k++)
+        if (same_event(&s_ev[k], e)) return SVC_CAL_MATCH_TIME;
+    return SVC_CAL_MATCH_NONE;
+}
+
 static ical_event_t *s_incoming;
 static int           s_nincoming;
 

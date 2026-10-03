@@ -55,6 +55,8 @@
   "T_R_YEARLY": "Every year",
   "T_SAVE": "Save",
   "T_SAVEFAIL": "Couldn't save.",
+  "T_SCAN_DUP_TIME": "There is already an event with this title at this time. Saving adds another.",
+  "T_SCAN_DUP_UID": "This event is already in the calendar. Saving updates it.",
   "T_STARTS": "Starts",
   "T_SUM_ASK": "Nothing has been saved yet.",
   "T_SUM_DUP": "Already here: %d",

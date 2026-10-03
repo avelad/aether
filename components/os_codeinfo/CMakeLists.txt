@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "os_codeinfo.c"
     INCLUDE_DIRS "include"
-    REQUIRES os_input assets os_metrics lvgl__lvgl os_core os_i18n os_clipboard os_notes_import app_maps app_contacts vcard meshtastic svc_net svc_mesh
+    REQUIRES os_input assets os_metrics lvgl__lvgl os_core os_i18n os_clipboard os_notes_import app_maps app_contacts vcard app_calendar ical os_time meshtastic svc_net svc_mesh
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

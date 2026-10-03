@@ -55,6 +55,8 @@
   "T_R_YEARLY": "Ogni anno",
   "T_SAVE": "Salva",
   "T_SAVEFAIL": "Impossibile salvare.",
+  "T_SCAN_DUP_TIME": "C'è già un evento con questo titolo a quest'ora. Salvando, se ne aggiunge un altro.",
+  "T_SCAN_DUP_UID": "Questo evento è già nel calendario. Salvando, viene aggiornato.",
   "T_STARTS": "Inizio",
   "T_SUM_ASK": "Non è stato ancora salvato nulla.",
   "T_SUM_DUP": "Già presenti: %d",

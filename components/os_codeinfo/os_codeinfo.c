@@ -21,6 +21,9 @@
 #include "os_notes_import.h"
 #include "app_contacts.h"
 #include "vcard.h"
+#include "app_calendar.h"
+#include "ical.h"
+#include "os_time.h"
 
 typedef enum {
     K_WIFI, K_GEO, K_URL, K_TEL, K_SMS, K_CONTACT, K_EVENT, K_TEXT, K_MESH,
@@ -60,7 +63,10 @@ static kind_t classify(const char *p)
     if (starts(p, "tel:"))     return K_TEL;
     if (starts(p, "sms:") || starts(p, "smsto:")) return K_SMS;
     if (starts(p, "MECARD:") || starts(p, "BEGIN:VCARD")) return K_CONTACT;
-    if (starts(p, "BEGIN:VEVENT")) return K_EVENT;
+    /* Bare, as the zxing-style generators write it, or wrapped the way a
+     * calendar exports one. */
+    if (starts(p, "BEGIN:VEVENT") ||
+        (starts(p, "BEGIN:VCALENDAR") && strstr(p, "BEGIN:VEVENT"))) return K_EVENT;
     /* Anything that is only printable text is text; anything else is a format
      * we do not know, and saying so is better than calling it text. */
     for (const unsigned char *q = (const unsigned char *)p; *q; q++)
@@ -238,6 +244,54 @@ static void contact_cb(lv_event_t *e)
 {
     (void)e;
     app_contacts_create_from(s_payload);
+}
+
+static void event_cb(lv_event_t *e)
+{
+    (void)e;
+    app_calendar_create_from(s_payload);
+}
+
+static bool event_of(const char *p, ical_event_t *e)
+{
+    return ical_parse(p, strlen(p), e, 1) == 1 && e->start.year != 0;
+}
+
+/* "sábado 10 oct 2026": the full weekday, because the short one is the
+ * calendar grid's single letter and "S" names two days. */
+static void fmt_day(const ical_dt_t *d, char *out, size_t cap)
+{
+    const long dn = ical_day_number(d);
+    const int wd = (int)(((dn % 7) + 7 + 3) % 7);      /* 1970-01-01 was a Thursday */
+    snprintf(out, cap, "%s %d %s %d", os_time_weekday_name(wd), d->day,
+             os_time_month_abbr(d->month), d->year);
+}
+
+static void fmt_hm(const ical_dt_t *d, char *out, size_t cap)
+{
+    if (os_time_is_24h()) { snprintf(out, cap, "%02d:%02d", d->hour, d->minute); return; }
+    int h = d->hour % 12;
+    snprintf(out, cap, "%d:%02d %s", h ? h : 12, d->minute, d->hour < 12 ? "AM" : "PM");
+}
+
+/* Start to end in one line; the end's date only when it is another day. */
+static void fmt_when(const ical_event_t *e, char *out, size_t cap)
+{
+    char d0[48], d1[48], h0[16], h1[16];
+    fmt_day(&e->start, d0, sizeof d0);
+    const bool other_day = e->end.year && ical_day_number(&e->end) != ical_day_number(&e->start);
+    if (other_day) fmt_day(&e->end, d1, sizeof d1);
+    if (e->all_day) {
+        if (other_day) snprintf(out, cap, "%s – %s", d0, d1);
+        else snprintf(out, cap, "%s · %s", d0, pick(T_ALL_DAY));
+        return;
+    }
+    fmt_hm(&e->start, h0, sizeof h0);
+    fmt_hm(&e->end, h1, sizeof h1);
+    if (other_day) snprintf(out, cap, "%s %s – %s %s", d0, h0, d1, h1);
+    else if (ical_minute_of_day(&e->end) > ical_minute_of_day(&e->start))
+        snprintf(out, cap, "%s · %s – %s", d0, h0, h1);
+    else snprintf(out, cap, "%s · %s", d0, h0);
 }
 
 static void showpass_cb(lv_event_t *e)
@@ -472,6 +526,18 @@ static void on_create(lv_obj_t *root)
         if (v.org[0]) key_row(c, pick(T_ORG), v.org, NULL);
         break;
     }
+    case K_EVENT: {
+        /* Read with the calendar's own parser, so this shows exactly what the
+         * editor will be handed -- UTC already in local time. */
+        static ical_event_t ev;
+        if (!event_of(s_payload, &ev)) { key_row(c, pick(T_RAW), s_payload, NULL); break; }
+        key_row(c, pick(T_TITLE), ev.summary[0] ? ev.summary : "—", NULL);
+        char when[160];   /* two full dates and two times, worst case */
+        fmt_when(&ev, when, sizeof when);
+        key_row(c, pick(T_WHEN), when, NULL);
+        if (ev.location[0]) key_row(c, pick(T_PLACE), ev.location, NULL);
+        break;
+    }
     default:
         key_row(c, pick(T_RAW), s_payload, NULL);
         break;
@@ -511,6 +577,11 @@ static void on_create(lv_obj_t *root)
             named = who[0] != '\0';
         }
         action(root, pick(T_SAVE_CONTACT), named, contact_cb, NULL);
+        action(root, pick(T_COPY), true, copy_cb, s_payload);
+        action(root, pick(T_NOTE), true, note_cb, NULL);
+    } else if (k == K_EVENT) {
+        static ical_event_t probe;
+        action(root, pick(T_SAVE_EVENT), event_of(s_payload, &probe), event_cb, NULL);
         action(root, pick(T_COPY), true, copy_cb, s_payload);
         action(root, pick(T_NOTE), true, note_cb, NULL);
     } else {

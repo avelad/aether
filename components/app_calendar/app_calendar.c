@@ -792,6 +792,9 @@ static void refresh_panel(void)
 static int  s_vy, s_vm, s_vd;          /* which day the pushed views are about */
 static ical_event_t s_ev;              /* the event being shown or edited */
 static bool s_ev_new;
+/* Set only for an event from a scanned code: whether it is already here, so
+ * the editor can say what Save will do before it does it. */
+static svc_cal_match_t s_ev_match;
 
 /* Alerts offered, in minutes before. -1 is none. */
 static const int16_t ALERTS[] = {-1, 0, 5, 15, 30, 60, 1440};
@@ -945,6 +948,11 @@ static void build_editor(lv_obj_t *r)
 {
     view_root(r);
 
+    /* Said before the fields, because it changes what Save means: with the
+     * same UID, svc_calendar_put() replaces the event already here. */
+    if (s_ev_match == SVC_CAL_MATCH_UID) cap(r, T(T_SCAN_DUP_UID), 0xe8590c);
+    else if (s_ev_match == SVC_CAL_MATCH_TIME) cap(r, T(T_SCAN_DUP_TIME), 0xe8590c);
+
     ev_title = ev_field(r, T(T_TITLE), s_ev.summary, 0);
 
     lv_obj_t *ar = row(r);
@@ -1036,6 +1044,7 @@ static void open_editor_new(int y, int m, int d)
     s_ev.alarm_min = -1;
     s_ev.rrule.interval = 1;
     s_ev_new = true;
+    s_ev_match = SVC_CAL_MATCH_NONE;
     static os_view_t v;
     v.on_create = build_editor;
     v.on_destroy = NULL;
@@ -1047,6 +1056,7 @@ static void edit_cb(lv_event_t *e)
     (void)e;
     os_haptic_click();
     s_ev_new = false;
+    s_ev_match = SVC_CAL_MATCH_NONE;
     static os_view_t v;
     v.on_create = build_editor;
     v.on_destroy = NULL;
@@ -1631,6 +1641,36 @@ static void build(void)
     }
 }
 
+/* --- an event from a scanned code ---------------------------------------- */
+
+static ical_event_t s_pending_ev;
+static bool s_pending;
+
+static void open_pending(void *arg)
+{
+    (void)arg;
+    if (!s_pending || !s_root) return;
+    s_pending = false;
+    s_ev = s_pending_ev;
+    s_ev_new = true;
+    s_ev_match = svc_calendar_match(&s_ev);
+    static os_view_t v;
+    v.on_create = build_editor;
+    v.on_destroy = NULL;
+    os_view_push(&v);
+}
+
+bool app_calendar_create_from(const char *payload)
+{
+    if (!payload) return false;
+    ical_event_t e;
+    if (ical_parse(payload, strlen(payload), &e, 1) != 1 || !e.start.year) return false;
+    s_pending_ev = e;
+    s_pending = true;
+    os_app_open("calendar");
+    return true;
+}
+
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
@@ -1638,6 +1678,14 @@ static void on_create(lv_obj_t *root)
     s_year = s_today_y;
     s_month = s_today_m;
     s_sel_y = s_today_y; s_sel_m = s_today_m; s_sel_d = s_today_d;
+    /* Behind the editor, the month the event is in: Save comes back here, and
+     * the new dot should be on screen rather than months away. */
+    if (s_pending && s_pending_ev.start.year >= CAL_YEAR_MIN &&
+        s_pending_ev.start.year <= CAL_YEAR_MAX) {
+        s_year = s_pending_ev.start.year;
+        s_month = s_pending_ev.start.month;
+        s_sel_y = s_year; s_sel_m = s_month; s_sel_d = s_pending_ev.start.day;
+    }
     s_level = LV_MONTH;
     s_was_landscape = landscape();
     s_busy = false;
@@ -1651,11 +1699,13 @@ static void on_create(lv_obj_t *root)
     lv_obj_add_event_cb(root, on_gesture, LV_EVENT_GESTURE, NULL);
 
     build();
+    if (s_pending) lv_async_call(open_pending, NULL);
 }
 
 static void on_destroy(void)
 {
     lv_async_call_cancel(position_month, NULL);
+    lv_async_call_cancel(open_pending, NULL);
     s_root = s_title = s_up = s_body = s_panel = s_scroller = NULL;
     s_win_n = 0;
 }

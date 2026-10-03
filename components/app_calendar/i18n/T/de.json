@@ -55,6 +55,8 @@
   "T_R_YEARLY": "Jährlich",
   "T_SAVE": "Speichern",
   "T_SAVEFAIL": "Speichern fehlgeschlagen.",
+  "T_SCAN_DUP_TIME": "Es gibt schon einen Termin mit diesem Titel zu dieser Zeit. Speichern fügt einen weiteren hinzu.",
+  "T_SCAN_DUP_UID": "Dieser Termin ist schon im Kalender. Speichern aktualisiert ihn.",
   "T_STARTS": "Beginn",
   "T_SUM_ASK": "Noch wurde nichts gespeichert.",
   "T_SUM_DUP": "Schon vorhanden: %d",

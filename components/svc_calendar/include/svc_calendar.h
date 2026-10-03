@@ -56,6 +56,16 @@ int  svc_calendar_count(void);
 svc_cal_err_t svc_calendar_put(const ical_event_t *e);
 svc_cal_err_t svc_calendar_remove(const char *uid);
 
+/* Whether an event that came from outside -- a scanned code -- is already
+ * here, by the import's own test. SAME_UID matters most: svc_calendar_put()
+ * would REPLACE that event, so saving updates it rather than adding one. */
+typedef enum {
+    SVC_CAL_MATCH_NONE = 0,
+    SVC_CAL_MATCH_UID,       /* same UID: saving replaces it */
+    SVC_CAL_MATCH_TIME,      /* same title at the same start: saving adds a copy */
+} svc_cal_match_t;
+svc_cal_match_t svc_calendar_match(const ical_event_t *e);
+
 /* Was the file unreadable at load? While this is true nothing is saved over
  * it, and the app says so rather than showing an empty calendar. */
 bool svc_calendar_unreadable(void);

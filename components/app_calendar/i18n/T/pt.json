@@ -55,6 +55,8 @@
   "T_R_YEARLY": "Todos os anos",
   "T_SAVE": "Guardar",
   "T_SAVEFAIL": "Não foi possível guardar.",
+  "T_SCAN_DUP_TIME": "Já existe um evento com este título a esta hora. Guardar adiciona outro.",
+  "T_SCAN_DUP_UID": "Este evento já está no calendário. Guardar atualiza-o.",
   "T_STARTS": "Começa",
   "T_SUM_ASK": "Ainda não foi guardado nada.",
   "T_SUM_DUP": "Já existiam: %d",

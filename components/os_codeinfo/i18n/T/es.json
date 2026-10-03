@@ -1,5 +1,6 @@
 {
   "T_ADDR": "DIRECCIÓN COMPLETA",
+  "T_ALL_DAY": "todo el día",
   "T_COPY": "Copiar",
   "T_COPY_PASS": "Copiar la contraseña",
   "T_EMAIL": "EMAIL",
@@ -46,8 +47,12 @@
   "T_NUMBER": "NÚMERO",
   "T_ORG": "ORGANIZACIÓN",
   "T_PASSWORD": "CONTRASEÑA",
+  "T_PLACE": "LUGAR",
   "T_RAW": "CONTENIDO EN BRUTO",
   "T_SAVE_CONTACT": "Guardar en Contactos",
+  "T_SAVE_EVENT": "Guardar en Calendario",
   "T_SECURITY": "SEGURIDAD",
-  "T_SHOW_PASS": "Ver la contraseña"
+  "T_SHOW_PASS": "Ver la contraseña",
+  "T_TITLE": "TÍTULO",
+  "T_WHEN": "CUÁNDO"
 }
