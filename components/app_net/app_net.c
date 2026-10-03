@@ -239,6 +239,9 @@ static lv_obj_t *column(lv_obj_t *parent, int32_t height, bool scroll)
     lv_obj_set_flex_flow(o, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(o, 12, LV_PART_MAIN);
     lv_obj_set_scrollable(o, scroll);
+    /* LVGL starts a drag only on a hit-testable object. Keep passive rows
+     * transparent to input, but let their scrolling viewport receive it. */
+    lv_obj_set_clickable(o, scroll);
     if (scroll) lv_obj_set_scroll_dir(o, LV_DIR_VER);
     return o;
 }
