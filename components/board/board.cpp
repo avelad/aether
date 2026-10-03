@@ -1692,7 +1692,26 @@ extern "C" bool board_audio_rec_start(uint32_t sample_rate)
     s_codec_rate = sample_rate;
     /* The PGA and the ADC, and only those. */
     d.SetEs8311OperatingMode(Driver::Es8311OperatingMode::kCapture);
-    return d.chip().es8311->SetI2sChannelEnable(true);
+    if (!d.chip().es8311->SetI2sChannelEnable(true)) return false;
+
+    /* THE FRONT END SETTLES BEFORE ANYTHING IS KEPT.
+     *
+     * Every take began with a thump. Read sample by sample on V1, 2026-10-03:
+     * 0.8 ms in, the signal steps to -21000 (two thirds of full scale), decays
+     * through the ADC's DC filter to -13000 by 20 ms, overshoots to +7000 at
+     * 50-100 ms and is down to room noise (+-150) by ~300 ms. That is the PGA,
+     * the ADC and the mic bias coming up, not sound -- playback waits 180 ms
+     * for the same reason (board_audio_play_start). So the first 300 ms are
+     * read and dropped here, and a take starts 0.3 s after the button. */
+    uint8_t drop[512];
+    size_t left = (size_t)sample_rate * 2 * 2 * 300 / 1000;   /* stereo, 16-bit */
+    const int64_t until = esp_timer_get_time() + 600000;      /* never hang here */
+    while (left > 0 && esp_timer_get_time() < until) {
+        const size_t n = d.chip().es8311->ReadI2s(drop, left < sizeof drop ? left : sizeof drop);
+        if (n == 0) break;
+        left -= n < left ? n : left;
+    }
+    return true;
 #else
     (void)sample_rate;
     return false;
