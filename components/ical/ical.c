@@ -13,6 +13,8 @@
  *   - RRULE, of which this expands a subset and refuses to guess at the rest.
  *   - VALARM as a nested block, whose TRIGGER is a duration like -PT15M.
  */
+/* localtime_r and the TZ it reads are POSIX; the host tests build with -std=c11. */
+#define _POSIX_C_SOURCE 200809L
 #include "ical.h"
 
 #include "dirfmt.h"
@@ -20,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* --- dates ---------------------------------------------------------------- */
 
@@ -81,25 +84,22 @@ int ical_minute_of_day(const ical_dt_t *d)
 
 /* --- parsing dates -------------------------------------------------------- */
 
-/* UTC to local. The device has one zone and no TZ database here, so this is
- * the caller's offset in minutes, set once by the app from os_time. Zero until
- * told otherwise, which reads a UTC file as UTC -- wrong by the offset, but
- * wrong in a way that is one line to fix rather than silently plausible. */
-static int s_utc_offset_min;
-
-void ical_set_utc_offset(int minutes) { s_utc_offset_min = minutes; }
-
-static void add_minutes(ical_dt_t *d, int mins)
+/* UTC to local, in the zone the system runs in (os_time sets TZ to a POSIX
+ * rule) and decided per date, so summer time is right on either side of the
+ * change. This used to add a fixed offset "set once by the app from os_time" --
+ * nothing ever set it, so every UTC time was read as local: an event from a
+ * code or a .ics two hours early in Spanish summer (V1, 2026-10-03). A fixed
+ * offset would still have been an hour wrong for half the year. */
+static void utc_to_local(ical_dt_t *d)
 {
-    int t = d->hour * 60 + d->minute + mins;
-    long day = ical_day_number(d);
-    while (t < 0)     { t += 1440; day--; }
-    while (t >= 1440) { t -= 1440; day++; }
-    ical_dt_t base;
-    from_day_number(day, &base);
-    d->year = base.year; d->month = base.month; d->day = base.day;
-    d->hour = (int8_t)(t / 60);
-    d->minute = (int8_t)(t % 60);
+    const time_t t = (time_t)ical_day_number(d) * 86400 + d->hour * 3600 + d->minute * 60;
+    struct tm tm;
+    if (!localtime_r(&t, &tm)) return;
+    d->year = (int16_t)(tm.tm_year + 1900);
+    d->month = (int8_t)(tm.tm_mon + 1);
+    d->day = (int8_t)tm.tm_mday;
+    d->hour = (int8_t)tm.tm_hour;
+    d->minute = (int8_t)tm.tm_min;
 }
 
 /* `20260805`, `20260805T093000`, `20260805T073000Z`. Returns false if it is
@@ -126,7 +126,7 @@ static bool parse_dt(const char *v, ical_dt_t *out, bool *is_date)
     if (is_date) *is_date = dateonly;
 
     if (!dateonly && n && (v[n - 1] == 'Z' || v[n - 1] == 'z'))
-        add_minutes(out, s_utc_offset_min);
+        utc_to_local(out);
     return true;
 }
 

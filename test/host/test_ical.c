@@ -7,10 +7,14 @@
  * The recurrence dates below were counted by hand off August 2026, whose 5th
  * is a Wednesday.
  */
+/* setenv and tzset are POSIX; run.sh builds with -std=c11. */
+#define _POSIX_C_SOURCE 200809L
 #include "ical.h"
 
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <time.h>
 
 static int fails;
 
@@ -294,6 +298,43 @@ static void test_calendar_wrapper(void)
     check(strcmp(v[0].uid, v[1].uid) != 0, "two events get two ids");
 }
 
+/* --- UTC ------------------------------------------------------------------ */
+
+/* A trailing Z is UTC, and what the device shows is local time in its own zone
+ * -- with summer time decided per date, not once. Expectations from the EU rule
+ * itself (CET+1, CEST+2, change at 01:00 UTC on the last Sunday of October,
+ * which in 2026 is the 25th), not from this code. */
+static ical_dt_t utc_start(const char *dtstart)
+{
+    char text[160];
+    snprintf(text, sizeof text,
+             "BEGIN:VEVENT\r\nSUMMARY:x\r\nDTSTART:%s\r\nEND:VEVENT\r\n", dtstart);
+    ical_event_t e;
+    ical_dt_t none = {0};
+    return ical_parse(text, strlen(text), &e, 1) == 1 ? e.start : none;
+}
+
+static void test_utc_is_read_as_local_time(void)
+{
+    setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
+    tzset();
+    ical_dt_t d = utc_start("20261010T100000Z");
+    check(d.day == 10 && d.hour == 12 && d.minute == 0, "summer: 10:00Z is 12:00 in Madrid");
+    d = utc_start("20261210T100000Z");
+    check(d.day == 10 && d.hour == 11, "winter: 10:00Z is 11:00 in Madrid");
+    d = utc_start("20261025T005900Z");
+    check(d.hour == 2 && d.minute == 59, "a minute before the change is still summer time");
+    d = utc_start("20261025T010000Z");
+    check(d.hour == 2 && d.minute == 0, "at 01:00Z the clocks go back to 02:00");
+    d = utc_start("20261231T233000Z");
+    check(d.year == 2027 && d.month == 1 && d.day == 1 && d.hour == 0 && d.minute == 30,
+          "UTC late on New Year's Eve is local New Year's Day");
+    d = utc_start("20261010T100000");
+    check(d.hour == 10, "without the Z it is local already and left alone");
+    setenv("TZ", "UTC0", 1);
+    tzset();
+}
+
 /* --- robustness ----------------------------------------------------------- */
 
 static void test_malformed(void)
@@ -380,6 +421,7 @@ int main(void)
     test_alarm();
     test_round_trip();
     test_calendar_wrapper();
+    test_utc_is_read_as_local_time();
     test_malformed();
     test_folding();
     test_last_day();
