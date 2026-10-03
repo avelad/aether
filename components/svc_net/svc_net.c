@@ -222,6 +222,21 @@ static bool eth_install(void)
     return true;
 }
 
+/* Sanitised because a hostname is not free-form text. */
+void svc_net_hostname(char *out, size_t cap)
+{
+    if (out == NULL || cap == 0) return;
+    size_t n = 0;
+    for (const char *p = os_setup_device_name(); *p && n + 1 < cap; p++) {
+        char c = *p;
+        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+        bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
+        if (!ok && c == ' ') c = '-', ok = true;
+        if (ok) out[n++] = c;
+    }
+    out[n] = '\0';
+}
+
 bool svc_net_start(void)
 {
     eth_pins_float();
@@ -238,20 +253,10 @@ bool svc_net_start(void)
 
     /* The name the user gave this device at first boot is the name it should
      * answer to on the network -- that was the stated reason for asking, and
-     * until now it was collected and never used. DHCP and mDNS both pick it up.
-     * Sanitised because a hostname is not free-form text. */
+     * until now it was collected and never used. DHCP and mDNS both pick it up. */
     char host[32];
-    const char *want = os_setup_device_name();
-    size_t n = 0;
-    for (const char *p = want; *p && n + 1 < sizeof(host); p++) {
-        char c = *p;
-        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
-        bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
-        if (!ok && c == ' ') c = '-', ok = true;
-        if (ok) host[n++] = c;
-    }
-    host[n] = '\0';
-    if (n > 0) esp_netif_set_hostname(s_netif, host);
+    svc_net_hostname(host, sizeof host);
+    if (host[0]) esp_netif_set_hostname(s_netif, host);
 
     esp_event_handler_register(ETH_EVENT, ESP_EVENT_ANY_ID, on_eth_event, NULL);
     esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, on_got_ip, NULL);

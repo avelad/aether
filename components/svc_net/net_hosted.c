@@ -169,6 +169,14 @@ static void on_sta(const rid_link_sta_t *st)
         }
         if (!s_link_up) {
             s_link_up = true;
+            /* THE DEVICE'S NAME, NOT lwIP's. This interface never had one, so
+             * DHCP sent CONFIG_LWIP_LOCAL_HOSTNAME and the router listed the
+             * device as "espressif" over Wi-Fi and "aether-p4" over the cable
+             * (seen in the Network app on V1, 2026-10-03). Set before every
+             * DHCP start, so a rename counts from the next join. */
+            char host[32];
+            svc_net_hostname(host, sizeof host);
+            if (host[0]) esp_netif_set_hostname(s_netif, host);
             /* ACTION_CONNECTED IS WHAT STARTS DHCP. Without it the interface is
              * up and silent, which looks exactly like an access point that took
              * the password and then ignored us. */

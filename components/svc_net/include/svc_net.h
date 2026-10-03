@@ -26,6 +26,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -112,6 +113,11 @@ bool svc_net_eth_enabled(void);
  * route_arbitrate() there for why esp_netif cannot decide that on its own. */
 struct esp_netif_obj;
 struct esp_netif_obj *svc_net_eth_netif(void);
+
+/* The device name as a DHCP hostname: lower-case letters, digits and '-',
+ * spaces turned into '-', the rest dropped. Empty when nothing survives. Both
+ * interfaces ask, so the device is called the same thing on either. */
+void svc_net_hostname(char *out, size_t cap);
 
 /* --- Wi-Fi ---------------------------------------------------------------
  *
