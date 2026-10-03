@@ -188,6 +188,20 @@ static void alert_task(void *arg)
     (void)arg;
     tone_fill();
 
+    /* AN ALARM TAKES THE CODEC ONLY ONCE THE PLAYER HAS LET GO OF IT.
+     *
+     * svc_alarms asks the player to stop, but that request only sets a flag;
+     * the player's task gets round to board_audio_play_stop() a moment later.
+     * Opening the codec in between was opening it for the player to close:
+     * measured on V1, 2026-10-03, with a track playing, the tone ran for two
+     * seconds, the music task's stop disabled the channel and slept the codec
+     * under it, and every write after that failed -- an alarm showing on the
+     * screen and making no sound. Bounded: a player that never lets go must
+     * not cost the alarm altogether. A notification never gets here with the
+     * codec open (alert_begin skips it), so this only ever waits for an alarm. */
+    for (int i = 0; i < 150 && board_audio_play_open(); i++)
+        vTaskDelay(pdMS_TO_TICKS(20));
+
     if (!board_audio_play_start(TONE_SR)) {
         /* Codec busy (Music or Recorder owns the channel) or absent. Nothing
          * to do but leave it alone — the notification still fires. */

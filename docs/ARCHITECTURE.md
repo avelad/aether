@@ -243,7 +243,10 @@ a specific place in it, through an opaque reference the app gets back).
 Per-app mute in Settings silences banner and sound but keeps the entry. Sound
 and vibration follow the ringer mode (sound + vibration, sound, vibration,
 silent), and a notification tone never takes the audio codec from a playing
-track.
+track. An alarm does: `svc_alarms` stops the player, and the tone opens the
+codec only once the player has closed it (bounded at 3 s) — opening it any
+earlier is opening it for the player to close under the alarm. A paused player
+holds nothing: its PCM writer parks until the codec is reopened for it.
 
 ---
 

@@ -508,6 +508,7 @@ static uint8_t *s_ring;
 static volatile size_t s_ring_head;      /* decoder writes here */
 static volatile size_t s_ring_tail;      /* writer reads here */
 static volatile bool   s_ring_stop;
+static volatile bool   s_writer_parked;  /* not inside a write; see writer_task */
 static TaskHandle_t    s_writer;
 
 static size_t ring_used(void)
@@ -516,8 +517,12 @@ static size_t ring_used(void)
     return h >= t ? h - t : PCM_RING_BYTES - t + h;
 }
 
-static void ring_put(const uint8_t *p, size_t n)
+/* Returns what it took. Short only when the ring is full and nobody will drain
+ * it -- paused (the writer has parked), or asked to stop -- so the caller can
+ * deal with the pause instead of waiting here for ever. */
+static size_t ring_put(const uint8_t *p, size_t n)
 {
+    const size_t asked = n;
     /* NO RING, STILL AUDIO. If the PSRAM allocation failed there is nothing to
      * buffer into, and the answer is the one this had before the ring existed:
      * write straight to the codec. It stutters when the card stalls -- which is
@@ -530,12 +535,16 @@ static void ring_put(const uint8_t *p, size_t n)
             p += wrote;
             n -= wrote;
         }
-        return;
+        return asked - n;
     }
 
     while (n && !s_ring_stop) {
         const size_t free_bytes = PCM_RING_BYTES - 1 - ring_used();
-        if (free_bytes == 0) { vTaskDelay(pdMS_TO_TICKS(5)); continue; }
+        if (free_bytes == 0) {
+            if (s_state != PL_PLAYING || s_stop_req || s_changed) break;
+            vTaskDelay(pdMS_TO_TICKS(5));
+            continue;
+        }
         size_t chunk = n < free_bytes ? n : free_bytes;
         const size_t to_end = PCM_RING_BYTES - s_ring_head;
         if (chunk > to_end) chunk = to_end;
@@ -544,12 +553,29 @@ static void ring_put(const uint8_t *p, size_t n)
         p += chunk;
         n -= chunk;
     }
+    return asked - n;
 }
 
 static void writer_task(void *arg)
 {
     (void)arg;
     while (!s_ring_stop) {
+        /* ONLY WHILE PLAYING. A pause closes the codec (pause_gate) and a stop
+         * hands it to whoever asked -- an alarm, usually. This kept draining the
+         * ring into the closed channel regardless: measured on V1, 2026-10-03,
+         * every write then failed after ~1 s, for as long as the pause lasted,
+         * and the first write after an alarm had retuned the codec put stale
+         * 44.1 kHz music into its tone. What is in the ring stays there for the
+         * resume. Cleared BEFORE the look, so pause_gate never reads a stale
+         * "parked" while a write is about to start. And only once the codec is
+         * open: a resume flips the state before pause_gate has reopened it, and
+         * a write landing in that window blocked for 0.7 s inside the retune. */
+        s_writer_parked = false;
+        if (s_state != PL_PLAYING || !board_audio_play_open()) {
+            s_writer_parked = true;
+            vTaskDelay(pdMS_TO_TICKS(10));
+            continue;
+        }
         const size_t used = ring_used();
         if (used == 0) { vTaskDelay(pdMS_TO_TICKS(2)); continue; }
         size_t chunk = used;
@@ -589,7 +615,14 @@ static void ring_finish(void)
     for (int i = 0; i < 100 && s_writer; i++) vTaskDelay(pdMS_TO_TICKS(5));
 }
 
-static void write_pcm(const short *pcm, int samples, int channels)
+static bool pause_gate(uint32_t rate, bool *open);
+
+/* `rate` and `open` are the decoder's own, for the one case ring_put() hands
+ * back: a full ring under a pause. The decoder is nearly always waiting here
+ * (it runs ahead of real time), so this is where a pause is noticed -- the
+ * codec closes, and what did not fit goes in after the resume, not lost. */
+static void write_pcm(const short *pcm, int samples, int channels,
+                      uint32_t rate, bool *open)
 {
     const void *src = pcm;
     size_t want = (size_t)samples * 2;
@@ -599,10 +632,13 @@ static void write_pcm(const short *pcm, int samples, int channels)
         src = s_stereo;
         want = (size_t)samples * 4;
     }
-    /* The return was thrown away, and a short write is exactly the event worth
-     * knowing about: it means audio went missing rather than late. Rare enough
-     * to log, loud enough that it should never be silent. */
-    ring_put((const uint8_t *)src, want);
+    const uint8_t *p = (const uint8_t *)src;
+    while (want && !s_ring_stop && !s_stop_req && !s_changed) {
+        const size_t put = ring_put(p, want);
+        p += put;
+        want -= put;
+        if (want) while (pause_gate(rate, open) && !s_stop_req && !s_changed) {}
+    }
 }
 
 /* What is actually being decoded, for the line under the title.
@@ -644,7 +680,14 @@ static bool pause_gate(uint32_t rate, bool *open)
         if (!*open) { board_audio_play_start(rate); *open = true; }
         return false;
     }
-    if (*open) { board_audio_play_stop(); *open = false; }
+    if (*open) {
+        /* Not under a write that is still in flight: the writer parks within
+         * one 4 KB chunk (~25 ms) of seeing the pause. Bounded all the same. */
+        for (int i = 0; i < 50 && s_writer && !s_writer_parked; i++)
+            vTaskDelay(pdMS_TO_TICKS(10));
+        board_audio_play_stop();
+        *open = false;
+    }
     vTaskDelay(pdMS_TO_TICKS(60));
     return true;
 }
@@ -680,13 +723,16 @@ static void play_wav_file(const char *path)
         }
         size_t n = fread(s_buf, 1, sizeof(s_buf), f);
         if (n == 0) break;
-        write_pcm((const short *)s_buf, (int)(n / 2), w.channels);
+        write_pcm((const short *)s_buf, (int)(n / 2), w.channels, w.sample_rate, &open);
         done += n;
         if (bps) s_pos_sec = done / bps;
     }
     fclose(f);
     ring_finish();
-    board_audio_play_stop();
+    /* Only if this track still holds the codec. Stopped while paused, it was
+     * already closed -- and by now an alarm may own it, which this used to
+     * close under the ringing tone. */
+    if (open) board_audio_play_stop();
 }
 
 static void play_mp3_file(const char *path, uint32_t id3_skip)
@@ -775,7 +821,7 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
             s_dur_sec = bitrate ? (uint32_t)(((uint64_t)audio_bytes * 8) / bitrate) : 0;
             started = true;
         }
-        write_pcm(s_pcm, fi.outputSamps, fi.nChans);
+        write_pcm(s_pcm, fi.outputSamps, fi.nChans, rate, &started);
         if (bitrate) s_pos_sec = (uint32_t)(((uint64_t)consumed * 8) / bitrate);
     }
 
@@ -785,8 +831,12 @@ static void play_mp3_file(const char *path, uint32_t id3_skip)
     /* Let what is already decoded finish playing before the codec goes down,
      * or the end of every track is clipped by up to a ring's worth. Bounded,
      * because a writer that has stopped making progress must not hold the
-     * track open for ever. */
-    for (int i = 0; i < 400 && ring_used() > 0; i++) vTaskDelay(pdMS_TO_TICKS(5));
+     * track open for ever. Not on a stop: that asked for silence, and the one
+     * who usually asks -- an alarm -- is waiting for the codec meanwhile
+     * (the writer has parked anyway, so the ring would not drain). Nor with
+     * the codec closed by a pause: there is nothing to drain it into. */
+    for (int i = 0; i < 400 && ring_used() > 0 && !s_stop_req && started; i++)
+        vTaskDelay(pdMS_TO_TICKS(5));
     ring_finish();
 
     if (started) board_audio_play_stop();
