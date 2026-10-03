@@ -307,6 +307,10 @@ static void recorder_relayout(void)
     lv_obj_set_height(s_header, wide ? (s_recording ? 160 : 132) : LV_SIZE_CONTENT);
     lv_obj_set_width(s_timer_lbl, wide ? 140 : LV_SIZE_CONTENT);
     lv_obj_set_width(s_action, wide ? 124 : LV_SIZE_CONTENT);
+    /* The column is 124 px in landscape and "Aufnehmen" is 133: held to the
+     * column, scrolling the way the launcher's names do when it does not fit.
+     * Sized by its text in portrait, where nothing constrains it. */
+    lv_obj_set_width(s_reclbl, wide ? LV_PCT(100) : LV_SIZE_CONTENT);
     lv_obj_set_width(s_wave, wide ? LV_SIZE_CONTENT : LV_PCT(100));
     lv_obj_set_height(s_wave, wide ? 126 : 146);
     lv_obj_set_flex_grow(s_wave, wide ? 1 : 0);
@@ -592,6 +596,8 @@ static void on_create(lv_obj_t *root)
 
     s_reclbl = lv_label_create(s_action);
     lv_label_set_text(s_reclbl, T(R_REC));
+    os_ui_label_scroll_circular(s_reclbl);
+    lv_obj_set_style_text_align(s_reclbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_reclbl, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
 
     s_list = lv_obj_create(root);
