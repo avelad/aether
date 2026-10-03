@@ -16,6 +16,7 @@
 #include "os_i18n.h"
 #include "os_input.h"
 #include "os_power.h"
+#include "os_ui.h"
 #include "svc_net.h"
 #include "svc_netscan.h"
 
@@ -45,6 +46,7 @@ static int s_selected = -1;
 static unsigned s_last_progress, s_last_items;
 static bool s_last_busy;
 static uint32_t s_busy_mask, s_last_busy_mask;
+static uint32_t s_last_hosts_hash;
 static bool s_last_resolving;
 static netscan_error_t s_last_error;
 static int s_last_view = -1;
@@ -300,12 +302,18 @@ static void property(lv_obj_t *parent, const char *key, const char *value)
 
 static void host_detail(lv_obj_t *parent, const netscan_host_t *h)
 {
-    detail_label(parent, h->name[0] ? h->name : h->ip, 0xffffff, true);
+    bool named = h->name[0] && strcmp(h->name, h->ip) != 0;
+    const char *role = h->is_self ? T(N_SELF) : h->is_gateway ? T(N_GATEWAY) : "";
+    lv_obj_t *title = label(parent, named ? h->name : h->ip, 0xffffff, true);
+    lv_obj_set_width(title, LV_PCT(100));
+    lv_obj_set_height(title, lv_font_get_line_height(&aether_font_26));
+    os_ui_label_scroll_circular(title);
     char buf[96];
-    snprintf(buf, sizeof buf, "%s%s%s", h->ip,
-             h->is_self || h->is_gateway ? " · " : "",
-             h->is_self ? T(N_SELF) : h->is_gateway ? T(N_GATEWAY) : "");
-    detail_label(parent, buf, h->is_self || h->is_gateway ? 0x70a8ff : 0xa8b4bf, !s_wide);
+    if (named || role[0]) {
+        snprintf(buf, sizeof buf, "%s%s%s", named ? h->ip : "",
+                 named && role[0] ? " · " : "", role);
+        detail_label(parent, buf, role[0] ? 0x70a8ff : 0xa8b4bf, !s_wide);
+    }
     if (h->has_mac) {
         snprintf(buf, sizeof buf, "%02X:%02X:%02X:%02X:%02X:%02X",
                  h->mac[0], h->mac[1], h->mac[2], h->mac[3], h->mac[4], h->mac[5]);
@@ -350,17 +358,25 @@ static void host_rows(lv_obj_t *parent)
             lv_obj_set_style_bg_color(row, lv_color_hex(0x1c2c3c), LV_PART_MAIN);
             lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
         }
-        lv_obj_t *name = label(row, h->name[0] ? h->name : h->ip, 0xffffff, true);
+        bool named = h->name[0] && strcmp(h->name, h->ip) != 0;
+        lv_obj_t *name = label(row, named ? h->name : h->ip, 0xffffff, true);
         lv_obj_set_width(name, LV_PCT(100));
-        lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_height(name, lv_font_get_line_height(&aether_font_26));
+        os_ui_label_scroll_circular(name);
+        if (!named && !h->is_gateway && !h->is_self) continue;
         lv_obj_t *meta = plain(row);
         lv_obj_set_width(meta, LV_PCT(100));
         lv_obj_set_height(meta, LV_SIZE_CONTENT);
         lv_obj_set_flex_flow(meta, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(meta, 12, LV_PART_MAIN);
-        lv_obj_t *ip = label(meta, h->ip, 0xa8b4bf, true);
-        lv_obj_set_width(ip, 0);
-        lv_obj_set_flex_grow(ip, 1);
+        if (named) {
+            lv_obj_t *ip = label(meta, h->ip, 0xa8b4bf, true);
+            lv_obj_set_width(ip, 0);
+            lv_obj_set_flex_grow(ip, 1);
+        } else {
+            lv_obj_set_flex_align(meta, LV_FLEX_ALIGN_END,
+                                 LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        }
         if (h->is_gateway || h->is_self) {
             lv_obj_t *badge = label(meta, T(h->is_self ? N_SELF : N_GATEWAY), 0x70a8ff, false);
             lv_obj_set_style_max_width(badge, LV_PCT(52), LV_PART_MAIN);
@@ -712,6 +728,16 @@ static void status_update(void)
     lv_obj_set_hidden(s_status, !buf[0]);
 }
 
+/* Names and host metadata can arrive without advancing the scan counter. */
+static uint32_t hosts_hash(void)
+{
+    const unsigned char *p = (const unsigned char *)s_snap.hosts;
+    size_t size = s_snap.host_count * sizeof s_snap.hosts[0];
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < size; ++i) hash = (hash ^ p[i]) * 16777619u;
+    return hash;
+}
+
 static void body_build(void)
 {
     if (!s_body) return;
@@ -757,6 +783,7 @@ static void body_build(void)
         lv_obj_scroll_to_y(s_detail_panel, detail_scroll, LV_ANIM_OFF);
     }
     s_last_progress = s_snap.progress;
+    s_last_hosts_hash = hosts_hash();
     s_last_items = s_snap.host_count + s_snap.service_count + s_snap.ping_count +
                    s_snap.hop_count + s_snap.port_count;
     s_last_busy = s_snap.busy;
@@ -774,12 +801,31 @@ static void tick(lv_timer_t *timer)
     wake_sync(s_busy_mask);
     unsigned items = s_snap.host_count + s_snap.service_count + s_snap.ping_count +
                      s_snap.hop_count + s_snap.port_count;
+    if (s_detail_root && s_view == V_LAN) {
+        lv_obj_t *content = lv_obj_get_child(s_detail_root, 0);
+        if (content && !lv_obj_is_scrolling(content)) {
+            for (unsigned i = 0; i < s_snap.host_count; ++i) {
+                const netscan_host_t *h = &s_snap.hosts[i];
+                if (strcmp(h->ip, s_detail_host.ip) ||
+                    memcmp(h, &s_detail_host, sizeof *h) == 0) continue;
+                int32_t scroll = lv_obj_get_scroll_y(content);
+                s_detail_host = *h;
+                lv_obj_clean(s_detail_root);
+                detail_create(s_detail_root);
+                content = lv_obj_get_child(s_detail_root, 0);
+                lv_obj_update_layout(content);
+                lv_obj_scroll_to_y(content, scroll, LV_ANIM_OFF);
+                break;
+            }
+        }
+    }
     if (os_view_depth() > 1) return;
     if (!s_body || lv_obj_is_scrolling(s_body) ||
         (s_host_list && lv_obj_is_scrolling(s_host_list)) ||
         (s_results && lv_obj_is_scrolling(s_results)) ||
         (s_detail_panel && lv_obj_is_scrolling(s_detail_panel))) return;
     if (s_last_view == s_view && s_last_progress == s_snap.progress &&
+        s_last_hosts_hash == hosts_hash() &&
         s_last_items == items && s_last_busy == s_snap.busy &&
         s_last_resolving == s_snap.resolving &&
         s_last_error == s_snap.error && s_last_busy_mask == s_busy_mask) return;

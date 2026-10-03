@@ -1,5 +1,6 @@
 /* IPv4 LAN tools. Every socket and blocking query lives on the worker. */
 #include "svc_netscan.h"
+#include "dns_ptr.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -17,6 +18,7 @@
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "esp_random.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
@@ -141,6 +143,9 @@ static esp_netif_t *active_netif(const net_status_t *net)
     return match.found;
 }
 
+static void name_host(netscan_snapshot_t *d, const net_status_t *net, unsigned ifindex,
+                      const char *ip);
+
 static void scan_lan(netscan_snapshot_t *d, const net_status_t *net, unsigned ifindex)
 {
     struct in_addr self, mask;
@@ -172,6 +177,7 @@ static void scan_lan(netscan_snapshot_t *d, const net_status_t *net, unsigned if
     for (unsigned i = 0; i < d->host_count; ++i)
         if (strcmp(d->hosts[i].ip, net->ip) == 0) d->hosts[i].is_self = true;
     unlock();
+    name_host(d, net, ifindex, net->ip);
     for (uint32_t addr = first; addr <= last && same_network(net, NETSCAN_SCAN); ++addr) {
         if (addr == ip) continue;
         arp_ctx_t c = {.ifindex = (uint8_t)ifindex,
@@ -179,8 +185,18 @@ static void scan_lan(netscan_snapshot_t *d, const net_status_t *net, unsigned if
         if (esp_netif_tcpip_exec(arp_in_tcpip, &c) == ESP_OK) {
             vTaskDelay(pdMS_TO_TICKS(65));
             c.request = false;
-            if (esp_netif_tcpip_exec(arp_in_tcpip, &c) == ESP_OK && c.found)
+            if (esp_netif_tcpip_exec(arp_in_tcpip, &c) == ESP_OK && c.found) {
                 add_host(d, c.target.addr, c.mac, 1);
+                struct in_addr found = {.s_addr = c.target.addr};
+                char found_ip[16];
+                inet_ntop(AF_INET, &found, found_ip, sizeof found_ip);
+                lock();
+                for (unsigned i = 0; i < d->host_count; ++i)
+                    if (!strcmp(d->hosts[i].ip, found_ip))
+                        d->hosts[i].is_gateway = net->gw[0] && !strcmp(found_ip, net->gw);
+                unlock();
+                name_host(d, net, ifindex, found_ip);
+            }
         }
         lock(); d->progress = addr - first + 1; unlock();
     }
@@ -231,9 +247,12 @@ static const esp_ip4_addr_t *first_v4(const mdns_ip_addr_t *a)
     return NULL;
 }
 
-static void browse_services(netscan_snapshot_t *d, const net_status_t *net)
+static void browse_services(netscan_snapshot_t *d, const net_status_t *net, netscan_job_t job)
 {
-    if (!mdns_ready()) { set_error(d, NETSCAN_ERROR_MDNS); return; }
+    if (!mdns_ready()) {
+        if (job == NETSCAN_MDNS) set_error(d, NETSCAN_ERROR_MDNS);
+        return;
+    }
     esp_netif_t *active = active_netif(net);
     netscan_snapshot_t *lan = &s_results[NETSCAN_SCAN];
     static const struct { const char *type, *proto; } types[] = {
@@ -241,14 +260,18 @@ static void browse_services(netscan_snapshot_t *d, const net_status_t *net)
         {"_ipp", "_tcp"}, {"_printer", "_tcp"}, {"_smb", "_tcp"},
         {"_airplay", "_tcp"}, {"_workstation", "_tcp"},
     };
-    lock(); d->total = sizeof types / sizeof types[0]; unlock();
+    lock(); d->total += sizeof types / sizeof types[0]; unlock();
     /* One host answers for several types, so the last A lookup is kept. */
     char asked[64] = "";
     esp_ip4_addr_t asked_addr = {0};
-    for (unsigned i = 0; i < sizeof types / sizeof types[0] && same_network(net, NETSCAN_MDNS); ++i) {
+    uint32_t started = now_ms();
+    for (unsigned i = 0; i < sizeof types / sizeof types[0] && same_network(net, job); ++i) {
+        if (job == NETSCAN_SCAN && now_ms() - started >= 12000) break;
         mdns_result_t *results = NULL;
-        if (mdns_query_ptr(types[i].type, types[i].proto, 1200, 12, &results) == ESP_OK) {
-            for (mdns_result_t *r = results; r; r = r->next) {
+        size_t limit = job == NETSCAN_SCAN ? NETSCAN_HOST_MAX : 12;
+        if (mdns_query_ptr(types[i].type, types[i].proto, 1200, limit, &results) == ESP_OK) {
+            for (mdns_result_t *r = results; r && same_network(net, job); r = r->next) {
+                if (job == NETSCAN_SCAN && now_ms() - started >= 12000) break;
                 if (r->esp_netif && r->esp_netif != active) continue;
                 const esp_ip4_addr_t *v4 = first_v4(r->addr);
                 /* NO ADDRESS IN THE ANSWER IS NOT NO ADDRESS. A responder may
@@ -272,14 +295,15 @@ static void browse_services(netscan_snapshot_t *d, const net_status_t *net)
                     lock();
                     for (unsigned h = 0; h < lan->host_count; ++h)
                         if (strcmp(lan->hosts[h].ip, found_ip) == 0) {
-                            snprintf(lan->hosts[h].name, sizeof lan->hosts[h].name,
-                                     "%s.local", r->hostname);
+                            if (!lan->hosts[h].name[0])
+                                snprintf(lan->hosts[h].name, sizeof lan->hosts[h].name,
+                                         "%s.local", r->hostname);
                             break;
                         }
                     unlock();
                 }
                 lock();
-                if (d->service_count < NETSCAN_SERVICE_MAX) {
+                if (job == NETSCAN_MDNS && d->service_count < NETSCAN_SERVICE_MAX) {
                     netscan_service_t *v = &d->services[d->service_count++];
                     snprintf(v->type, sizeof v->type, "%s.%s", types[i].type, types[i].proto);
                     snprintf(v->instance, sizeof v->instance, "%s", r->instance_name ? r->instance_name : "");
@@ -292,7 +316,7 @@ static void browse_services(netscan_snapshot_t *d, const net_status_t *net)
             }
             mdns_query_results_free(results);
         }
-        lock(); d->progress = i + 1; unlock();
+        lock(); ++d->progress; unlock();
     }
 }
 
@@ -356,6 +380,74 @@ static void bind_interface(int sock, unsigned index)
     struct ifreq iface = {0};
     if (!if_indextoname(index, iface.ifr_name)) return;
     setsockopt(sock, SOL_SOCKET, SO_BINDTODEVICE, &iface, sizeof iface);
+}
+
+/* A dedicated UDP socket avoids changing lwIP's global forward resolver.
+ * The router can retain DHCP names even when it is not the advertised DNS. */
+static bool reverse_lookup(const char *ip, const char *server, unsigned ifindex,
+                           const net_status_t *net, unsigned wait_ms,
+                           char *name, size_t capacity)
+{
+    struct sockaddr_in dst = {.sin_family = AF_INET, .sin_port = htons(53)};
+    if (inet_pton(AF_INET, server, &dst.sin_addr) != 1 || !dst.sin_addr.s_addr) return false;
+    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (sock < 0) return false;
+    bind_interface(sock, ifindex);
+    struct timeval timeout = {.tv_sec = 0, .tv_usec = 50000};
+    if (setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout) != 0) {
+        close(sock);
+        return false;
+    }
+    uint8_t packet[512];
+    uint16_t id = (uint16_t)esp_random();
+    size_t size = netscan_ptr_query(ip, id, packet, sizeof packet);
+    bool found = false;
+    if (size && connect(sock, (struct sockaddr *)&dst, sizeof dst) == 0 &&
+        send(sock, packet, size, 0) == (ssize_t)size) {
+        uint32_t start = now_ms();
+        while (now_ms() - start < wait_ms && same_network(net, NETSCAN_SCAN)) {
+            unsigned elapsed = now_ms() - start;
+            if (elapsed >= wait_ms) break;
+            unsigned remaining = wait_ms - elapsed;
+            timeout.tv_usec = (remaining < 50 ? remaining : 50) * 1000;
+            if (setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout) != 0) break;
+            ssize_t n = recv(sock, packet, sizeof packet, 0);
+            if (n < 0) {
+                if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) continue;
+                break;
+            }
+            if (n < 12 || packet[0] != (uint8_t)(id >> 8) || packet[1] != (uint8_t)id) continue;
+            found = netscan_ptr_answer(packet, (size_t)n, ip, id, name, capacity);
+            break;
+        }
+    }
+    close(sock);
+    return found;
+}
+
+static void name_host(netscan_snapshot_t *d, const net_status_t *net, unsigned ifindex,
+                      const char *ip)
+{
+    lock();
+    bool needed = false;
+    for (unsigned i = 0; i < d->host_count; ++i)
+        if (!strcmp(d->hosts[i].ip, ip)) needed = !d->hosts[i].name[0];
+    unlock();
+    if (!needed || !same_network(net, NETSCAN_SCAN)) return;
+    /* Resolve immediately after discovery, so names arrive throughout the
+     * sweep. A full 128-host list adds at most about 16 seconds of DNS waits. */
+    char name[64] = "";
+    bool fallback = net->dns[0] && strcmp(net->dns, "0.0.0.0") && strcmp(net->dns, net->gw);
+    unsigned wait = fallback ? 62 : 125;
+    bool found = reverse_lookup(ip, net->gw, ifindex, net, wait, name, sizeof name);
+    if (!found && fallback && same_network(net, NETSCAN_SCAN))
+        reverse_lookup(ip, net->dns, ifindex, net, wait, name, sizeof name);
+    if (!name[0] || !same_network(net, NETSCAN_SCAN)) return;
+    lock();
+    for (unsigned i = 0; i < d->host_count; ++i)
+        if (!strcmp(d->hosts[i].ip, ip) && !d->hosts[i].name[0])
+            snprintf(d->hosts[i].name, sizeof d->hosts[i].name, "%s", name);
+    unlock();
 }
 
 /* Returns 0 for destination, 11 for an intermediate router, 3 for unreachable,
@@ -531,8 +623,9 @@ static void worker(void *arg)
     else if (job == NETSCAN_SCAN) {
         scan_lan(d, &net, (unsigned)index);
         if (same_network(&net, job)) ping_discovered(d, &net, (unsigned)index);
+        if (same_network(&net, job)) browse_services(d, &net, job);
     }
-    else if (job == NETSCAN_MDNS) browse_services(d, &net);
+    else if (job == NETSCAN_MDNS) browse_services(d, &net, job);
     else {
         struct in_addr ip;
         lock(); d->resolving = true; unlock();

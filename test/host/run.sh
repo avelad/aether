@@ -7,6 +7,14 @@ cd "$(dirname "$0")/../.."
 # language, and no compiler warns; nor does one warn when "%d devices" becomes
 # "%s aparatos", which is undefined behaviour the moment the language changes.
 
+# Reverse DNS: independent wire vectors, compression and malformed replies.
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/svc_netscan \
+   test/host/test_dns_ptr.c components/svc_netscan/dns_ptr.c \
+   -o /tmp/aether_dns_ptr_test
+/tmp/aether_dns_ptr_test
+python3 test/host/test_lan_bridge.py
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/svc_gnss/include \
    test/host/test_gnss_parser.c components/svc_gnss/gnss_parser.c \

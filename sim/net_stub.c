@@ -35,21 +35,28 @@ static time_t       s_checked;
  * Asked of `route` rather than parsed out of a PF_ROUTE sysctl: this is a
  * simulator, it runs at most once a second, and forty lines of sockaddr
  * arithmetic to learn one string is forty lines that can be wrong. */
-static void read_gateway(char *out, size_t max)
+static void read_gateway(char *out, size_t max, char iface[IF_NAMESIZE])
 {
     out[0] = '\0';
+    iface[0] = '\0';
     FILE *p = popen("route -n get default 2>/dev/null", "r");
     if (!p) return;
     char line[256];
     while (fgets(line, sizeof line, p)) {
         const char *g = strstr(line, "gateway:");
-        if (!g) continue;
-        g += 8;
-        while (*g == ' ' || *g == '\t') g++;
-        snprintf(out, max, "%s", g);
-        char *nl = strchr(out, '\n');
-        if (nl) *nl = '\0';
-        break;
+        if (g) {
+            g += 8;
+            while (*g == ' ' || *g == '\t') ++g;
+            snprintf(out, max, "%s", g);
+            out[strcspn(out, "\r\n")] = 0;
+        }
+        g = strstr(line, "interface:");
+        if (g) {
+            g += 10;
+            while (*g == ' ' || *g == '\t') ++g;
+            snprintf(iface, IF_NAMESIZE, "%s", g);
+            iface[strcspn(iface, "\r\n")] = 0;
+        }
     }
     pclose(p);
 }
@@ -67,6 +74,8 @@ static void refresh(void)
 
     memset(&s_st, 0, sizeof s_st);
 
+    char route_iface[IF_NAMESIZE];
+    read_gateway(s_st.gw, sizeof s_st.gw, route_iface);
     struct ifaddrs *list = NULL;
     if (getifaddrs(&list) != 0) return;
 
@@ -74,6 +83,7 @@ static void refresh(void)
         if (!ia->ifa_addr || ia->ifa_addr->sa_family != AF_INET) continue;
         if (!(ia->ifa_flags & IFF_UP) || !(ia->ifa_flags & IFF_RUNNING)) continue;
         if (ia->ifa_flags & IFF_LOOPBACK) continue;
+        if (route_iface[0] && strcmp(ia->ifa_name, route_iface)) continue;
 
         const struct sockaddr_in *sin = (const struct sockaddr_in *)(void *)ia->ifa_addr;
         uint32_t a = ntohl(sin->sin_addr.s_addr);
@@ -92,7 +102,6 @@ static void refresh(void)
     }
     freeifaddrs(list);
 
-    if (s_st.connected) read_gateway(s_st.gw, sizeof s_st.gw);
     /* An address with no route to anywhere is a subnet, not the internet. */
     if (!s_st.gw[0]) s_st.connected = false;
 }

@@ -480,14 +480,17 @@ Tools for the active Ethernet or Wi-Fi connection.
 **What it does**
 - **Explore LAN**: ARP requests to the current IPv4 segment (at most a /24);
   devices with address, MAC, maker, gateway and self marked, and round-trip
-  time.
+  time. Automatically looks up discovered hosts through reverse DNS (router,
+  then the active connection's DNS) and common mDNS service announcements.
+  DNS names arrive as each host is discovered; mDNS completes missing names.
+  Unanswered lookups keep the IP address. Long names stay on one line and use
+  the launcher's circular text scroll, with the IP kept visible below.
 - **Services**: common mDNS announcements.
 - **Ping** with a graph, **Route** (ICMP hops), **Ports** (eight common TCP
   ports), each against an IPv4 address or a name, including `.local`.
 
 **What it does not do**
-- IPv6, scanning outside the local segment, OS fingerprinting, or reverse-DNS
-  and NetBIOS names.
+- IPv6, scanning outside the local segment, OS fingerprinting, or NetBIOS names.
 
 ⚠️ A timeout does not prove a host is off or a port closed; Explore sends ARP
 requests, and says so.

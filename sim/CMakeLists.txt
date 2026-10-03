@@ -120,7 +120,7 @@ list(FILTER SVC_SRC EXCLUDE REGEX "svc_vendor/svc_vendor\\.c$")
 list(FILTER MISC_SRC EXCLUDE REGEX "meshtastic/mesh_phy_board\\.c$")
 
 add_executable(aether_sim
-    main_sim.c os_ui_sim.c board_sim.c net_stub.c netscan_stub.c os_store_sim.c http_sim.c
+    main_sim.c os_ui_sim.c board_sim.c net_stub.c netscan_stub.c lan_live.c os_store_sim.c http_sim.c
     shims/idf_shim.c shims/nvs_shim.c shims/sdpath.c wifi_stub.c
     coproc_stub.c vendor_stub.c update_stub.c
     ${LVGL_SRC_ALL} ${APP_SRC} ${OS_SRC} ${SVC_SRC} ${MISC_SRC}
@@ -261,3 +261,6 @@ add_dependencies(aether_sim aether_i18n)
 
 # Lets code tell a host build from the firmware -- used by temporary probes.
 target_compile_definitions(aether_sim PRIVATE AETHER_SIM)
+
+set_source_files_properties(lan_live.c PROPERTIES COMPILE_DEFINITIONS
+    "AETHER_LAN_BRIDGE_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/lan_bridge.py\"")

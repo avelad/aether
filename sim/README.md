@@ -632,3 +632,35 @@ airplane mode included. With it on, the mesh service never brings the radio up a
 `--test-meshtastic` fails at its first radio step (`mesh radio starts`) with no log
 line to say why — the same shape as a regression, and not one. If that is the only
 failure, look for `svc airplane i 1` in that file.
+
+
+### Live LAN discovery
+
+The Network app's LAN and Services tabs now read the Mac's real network when
+Explore LAN or Search services is pressed. `lan_live.c` runs `lan_bridge.py` in
+a background subprocess and publishes locked snapshots; it does no network
+probing on the LVGL thread. Cancel and app close terminate that job's subprocess
+group, including its ping and Bonjour queries.
+
+Discovery uses the host interface selected by the default IPv4 route. As on the
+board, the sweep is limited to the current segment and at most its /24, and the
+host list stops at 128 entries. macOS `ping` triggers neighbour resolution;
+`arp` supplies MACs from that interface's neighbour cache, so a cached neighbour
+is not proof that a device still answers. DNS names are queried as discoveries
+arrive (router first, active resolver second), while common Bonjour services
+are browsed concurrently. Only actual answers and cached neighbours are shown;
+DNS records alone do not create hosts. The UI marks self and gateway, records
+real ICMP response times, and uses the same vendor database as the other apps.
+
+The helper uses Python 3 and macOS `ping`, `arp`, `dig`, `scutil` and `dns-sd`.
+It is independent of the Wi-Fi/BLE bridge; that bridge still serves the radios.
+Ping, Route and Ports tabs retain their existing diagnostic UI fixtures.
+
+For a screenshot that waits for real discovery before capturing:
+
+```bash
+./sim/build/aether_sim --shot net /tmp/lan.bmp --click 'Explore LAN' --wait-net-scan
+```
+
+`--wait-net-scan` pumps the UI while waiting, with a 60-second limit. The scan is
+started only by the explicit button click; simply opening LAN sends no sweep.

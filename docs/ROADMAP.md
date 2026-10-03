@@ -214,7 +214,7 @@ or Wi-Fi; cached tiles render offline. PNG is refused at download (no hardware d
 | Wi-Fi station | ✅ | Join open/OWE, PSK (incl. WPA3) and enterprise; saved networks rejoin; `svc_net` merges Ethernet and Wi-Fi |
 | Bluetooth beside a joined station | ✅ | On V1 2026-09-30: 16/16 pings to the router (3–15 ms) while the BLE ear heard 23 devices; the same from a rejoin at boot |
 | Vendor tables | ✅ | Downloaded and built on the device (40,081 IEEE, 4,024 SIG entries); the repository ships none |
-| Network tools (`app_net`) | ✅ | LAN hosts (ARP, mDNS, ports), ping, traceroute. Both interfaces on V1 2026-09-30; mDNS over Wi-Fi found nothing until that pass (the co-processor's interface was never registered) |
+| Network tools (`app_net`) | ✅ | LAN hosts (ARP, mDNS, ports), ping, traceroute. Progressive reverse-DNS/mDNS naming: host-verified 2026-10-02, device check pending. Simulator LAN/Services use the host network. Both interfaces on V1 2026-09-30; mDNS over Wi-Fi found nothing until that pass (the co-processor's interface was never registered) |
 | **Wi-Fi credentials at rest** | 🔴 | In NVS, **unencrypted**. NVS encryption needs an eFuse scheme (HMAC key block, or flash encryption that ends cable flashing); the choice is open — [WIFI §1.3](WIFI.md) |
 
 **Open**
@@ -453,6 +453,6 @@ full USB flash. Update from the internet is not built.
 - MIFARE Classic key recovery; Classic emulation beyond UID.
 - Infrared learn/replay (AIR).
 - Cellular (nRF9151) on the AIR.
-- Hostname coverage beyond mDNS in the Network app (reverse DNS, NetBIOS).
+- Broader hostname coverage in the Network app (NetBIOS and more mDNS service types).
 - CJK and Cyrillic scripts (per-language fonts on the card).
 - Firmware update from the internet.

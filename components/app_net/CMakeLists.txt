@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "app_net.c"
     INCLUDE_DIRS "include"
-    REQUIRES assets lvgl__lvgl os_core os_i18n os_input os_haptic os_power svc_netscan svc_net
+    REQUIRES assets lvgl__lvgl os_core os_ui os_i18n os_input os_haptic os_power svc_netscan svc_net
 )
 include("${CMAKE_SOURCE_DIR}/cmake/aether_i18n.cmake")
 aether_i18n_generate(${COMPONENT_LIB})

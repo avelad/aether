@@ -83,6 +83,7 @@ bool os_ui_sim_screenshot(const char *path);
 #include "svc_alarms.h"
 #include "svc_gnss.h"
 #include "svc_net.h"
+#include "svc_netscan.h"
 #include "svc_tiles.h"
 #include "svc_calendar.h"
 #include "svc_timer.h"
@@ -1614,7 +1615,7 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IOLBF, 0);
     long limit = 0;
     bool smoke = false, audit = false, shot_wide = false, story = false;
-    bool shot_rotate_after = false;
+    bool shot_rotate_after = false, wait_net_scan = false;
     /* --click <label>, repeatable: see the parser below. */
     const char *click_text_arg[4] = {0};
     int click_n = 0;
@@ -1672,6 +1673,7 @@ int main(int argc, char **argv)
             shot_app = argv[i + 1];
             shot_out = argv[i + 2];
         }
+        if (!strcmp(argv[i], "--wait-net-scan")) { wait_net_scan = true; continue; }
         if (!strcmp(argv[i], "--rotate-after")) { shot_rotate_after = true; continue; }
         /* --click <text>, repeatable: press whatever control carries that
          * label before the screenshot is taken. A segmented control, a tab, a
@@ -1923,6 +1925,18 @@ int main(int argc, char **argv)
                 return 1;
             }
             for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
+        }
+        if (wait_net_scan) {
+            unsigned waited = 0;
+            while (svc_netscan_busy_mask() && waited++ < 30000) {
+                sim_tick(); usleep(2000);
+            }
+            if (svc_netscan_busy_mask()) {
+                printf("E shot: LAN scan did not finish within 60 seconds\n");
+                return 1;
+            }
+            /* Let the app's 500 ms refresh observe the completed snapshot. */
+            settle(350);
         }
         if (wifi_join_ssid) {
             app_settings_open_wifi_join(wifi_join_ssid, wifi_join_cred);
