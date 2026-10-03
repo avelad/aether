@@ -593,12 +593,12 @@ static netscan_port_state_t test_port(struct in_addr ip, unsigned ifindex, uint1
 static void run_ports(netscan_snapshot_t *d, const net_status_t *net, unsigned ifindex,
                       struct in_addr target)
 {
-    static const uint16_t ports[] = {22, 53, 80, 443, 445, 631, 3389, 8080};
-    lock(); d->total = sizeof ports / sizeof ports[0]; unlock();
-    for (unsigned i = 0; i < sizeof ports / sizeof ports[0] && same_network(net, NETSCAN_PORTS); ++i) {
-        netscan_port_state_t state = test_port(target, ifindex, ports[i]);
+    lock(); d->total = NETSCAN_PORT_MAX; unlock();
+    for (unsigned i = 0; i < NETSCAN_PORT_MAX && same_network(net, NETSCAN_PORTS); ++i) {
+        uint16_t port = netscan_common_ports[i].port;
+        netscan_port_state_t state = test_port(target, ifindex, port);
         lock();
-        d->ports[i] = (netscan_port_t){.port = ports[i], .state = state};
+        d->ports[i] = (netscan_port_t){.port = port, .state = state};
         d->port_count = d->progress = i + 1;
         unlock();
     }

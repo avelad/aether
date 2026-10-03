@@ -697,12 +697,17 @@ static void ports_view(void)
         lv_obj_t *row = table_row(results);
         snprintf(buf, sizeof buf, "%u/tcp", (unsigned)p->port);
         lv_obj_t *port = label(row, buf, 0xffffff, true);
-        lv_obj_set_width(port, 160);
+        lv_obj_set_width(port, 152);
+        lv_obj_t *service = label(row, netscan_port_service(p->port), 0xa8b4bf, true);
+        lv_obj_set_width(service, 0);
+        lv_obj_set_flex_grow(service, 1);
+        lv_obj_set_height(service, lv_font_get_line_height(&aether_font_26));
+        os_ui_label_scroll_circular(service);
         uint32_t color = p->state == NETSCAN_PORT_OPEN ? 0x3fb950 :
                          p->state == NETSCAN_PORT_TIMEOUT ? 0xf0b849 : 0xa8b4bf;
         lv_obj_t *status = label(row, state, color, true);
-        lv_obj_set_width(status, 0);
-        lv_obj_set_flex_grow(status, 1);
+        lv_obj_set_width(status, s_wide ? 200 : 150);
+        lv_label_set_long_mode(status, LV_LABEL_LONG_MODE_WRAP);
     }
 }
 

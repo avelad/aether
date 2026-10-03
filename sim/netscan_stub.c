@@ -48,11 +48,11 @@ void svc_netscan_snapshot(netscan_job_t job, netscan_snapshot_t *out)
         strcpy(out->hops[1].ip, "198.51.100.1"); out->hops[1].rtt_ms = 12;
         strcpy(out->hops[3].ip, out->resolved); out->hops[3].rtt_ms = 24;
     } else if (out->job == NETSCAN_PORTS) {
-        static const uint16_t ports[] = {22, 53, 80, 443, 445, 631, 3389, 8080};
-        out->port_count = sizeof ports / sizeof ports[0];
+        out->port_count = NETSCAN_PORT_MAX;
         for (unsigned i = 0; i < out->port_count; ++i)
-            out->ports[i] = (netscan_port_t){.port = ports[i],
-                .state = i == 2 || i == 3 ? NETSCAN_PORT_OPEN :
-                         i == 5 ? NETSCAN_PORT_TIMEOUT : NETSCAN_PORT_CLOSED};
+            out->ports[i] = (netscan_port_t){.port = netscan_common_ports[i].port,
+                .state = netscan_common_ports[i].port == 80 || netscan_common_ports[i].port == 443
+                    ? NETSCAN_PORT_OPEN : netscan_common_ports[i].port == 631
+                    ? NETSCAN_PORT_TIMEOUT : NETSCAN_PORT_CLOSED};
     }
 }

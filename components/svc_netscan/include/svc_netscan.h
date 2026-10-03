@@ -8,6 +8,16 @@
 #define NETSCAN_SERVICE_MAX 32
 #define NETSCAN_PING_MAX 32
 #define NETSCAN_HOP_MAX 20
+#define NETSCAN_PORT_MAX 20
+
+typedef struct {
+    uint16_t port;
+    const char *service;
+} netscan_port_spec_t;
+
+/* Conventional service names, not fingerprints of the responding server. */
+extern const netscan_port_spec_t netscan_common_ports[NETSCAN_PORT_MAX];
+const char *netscan_port_service(uint16_t port);
 
 typedef enum { NETSCAN_IDLE, NETSCAN_SCAN, NETSCAN_MDNS, NETSCAN_PING,
                NETSCAN_ROUTE, NETSCAN_PORTS } netscan_job_t;
@@ -58,7 +68,7 @@ typedef struct {
     netscan_service_t services[NETSCAN_SERVICE_MAX];
     int16_t ping_ms[NETSCAN_PING_MAX]; /* -1 means timeout */
     struct { char ip[16]; int16_t rtt_ms; } hops[NETSCAN_HOP_MAX];
-    netscan_port_t ports[8];
+    netscan_port_t ports[NETSCAN_PORT_MAX];
 } netscan_snapshot_t;
 
 /* Each operation owns its result and worker. Different operations may overlap. */

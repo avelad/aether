@@ -486,8 +486,13 @@ Tools for the active Ethernet or Wi-Fi connection.
   Unanswered lookups keep the IP address. Long names stay on one line and use
   the launcher's circular text scroll, with the IP kept visible below.
 - **Services**: common mDNS announcements.
-- **Ping** with a graph, **Route** (ICMP hops), **Ports** (eight common TCP
+- **Ping** with a graph, **Route** (ICMP hops), **Ports** (20 common TCP
   ports), each against an IPv4 address or a name, including `.local`.
+  Ports shows the conventional service beside each number: FTP, SSH/SFTP,
+  Telnet, DNS, HTTP, HTTPS, SMB, SMTP submission, IPP, FTPS, OpenVPN, PPTP,
+  MQTT, RDP, VNC, Jellyfin/Emby, Home Assistant and Plex. A label does not
+  identify the actual responding service; VPNs using UDP are outside this
+  TCP check.
 
 **What it does not do**
 - IPv6, scanning outside the local segment, OS fingerprinting, or NetBIOS names.
