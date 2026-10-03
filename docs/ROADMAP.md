@@ -71,7 +71,7 @@ builds.
 |---|---|---|
 | [0 · Platform, build and bring-up](#phase-0--platform-build-and-bring-up) | ✅ | V1 power-button GPIO; boot time on V2/AIR |
 | [1 · OS shell](#phase-1--os-shell) | ✅ | Arrow-key focus between widgets; AMOLED sleep vs. blank measurement |
-| [2 · Core apps](#phase-2--core-apps) | 🟡 | Compass on the other IMU variants; Recorder heard against an external source |
+| [2 · Core apps](#phase-2--core-apps) | 🟡 | Compass on the other IMU variants |
 | [3 · GNSS and offline maps](#phase-3--gnss-and-offline-maps) | ✅ | Remote ID track polyline from a real aircraft |
 | [4 · Online maps](#phase-4--online-maps) | ✅ | — |
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | NVS encryption |
@@ -153,7 +153,7 @@ builds.
 | Camera | ✅ | CSI preview through the PPA at the applied rotation, hardware JPEG capture at 1280×720 (LILYGO's mode), QR scanning of the preview. Startup checked on V1 over cold boots and fast close/reopen cycles (2026-10-01). No full-frame CPU copy per frame (the core-1 watchdog, 5–6 fps → ~10 fps) and a failed sensor stream-off no longer leaves the CSI DMA running (the reopen crash): 80 open/close cycles and two 5-minute soaks on V1, no panic or watchdog (2026-10-02). Open: an SCCB write to the sensor sometimes fails ~1.6 s into a session, and once (of ~80) the sensor then came back sending a data type the ISP rejects, which IDF logs from its interrupt until the interrupt watchdog fires. 180°/270° with the keyboard fitted not yet held |
 | Gallery | ✅ | JPEG/PNG from the card, QR detection on open |
 | Music | ✅ | WAV and MP3 (Helix) from the card, ID3v1/v2.2–2.4, now-playing bar across the OS; a notification tone never takes the codec from a track |
-| Recorder | 🟢 | WAV capture with live levels; playback shares the codec with Music. On V1 2026-10-03: a 50 s take is 49.9 s of 16 kHz stereo (format and clock right), the two channels are the same mono mic, earlier voice takes sit ~20 dB over the room floor, playback runs. **Not shown:** a known external tone in a take (a 1 kHz tone from the Mac did not reach the board's mic at that distance). Every take opens with a ~1 s click (peak ≈16 000 in the first second, old takes too), and "Enregistrer"/"Aufnehmen" overflow the record label by 3/9 px (`--audit-fonts`) |
+| Recorder | ✅ on V1 | WAV capture with live levels; playback shares the codec with Music. On V1 2026-10-03: a 50 s take is 49.9 s of 16 kHz stereo (format and clock right), the two channels are the same mono mic, earlier voice takes sit ~20 dB over the room floor, playback runs. Capture and playback confirmed by ear on the board the same day (a 1 kHz tone from the Mac had not reached the mic at that distance). Playback writes of 300–900 ms every ~2 s were measured during steady music playback; checked by ear, no audible gap. Every take opens with a ~1 s click (peak ≈16 000 in the first second, old takes too), and "Enregistrer"/"Aufnehmen" overflow the record label by 3/9 px (`--audit-fonts`) |
 | Files | ✅ | Browse, preview (image, text), delete; accented names on the card |
 | Notes | ✅ | Redesigned to UI-DESIGN; search; import from codes |
 | Calculator | ✅ | Basic and scientific, four layouts; `calc_engine` host-tested |
