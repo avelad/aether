@@ -69,9 +69,9 @@ builds.
 
 | Phase | State | Outstanding |
 |---|---|---|
-| [0 · Platform, build and bring-up](#phase-0--platform-build-and-bring-up) | ✅ | Async driver init (5.2 s boot); V1 power-button GPIO |
+| [0 · Platform, build and bring-up](#phase-0--platform-build-and-bring-up) | ✅ | V1 power-button GPIO; boot time on V2/AIR |
 | [1 · OS shell](#phase-1--os-shell) | ✅ | Arrow-key focus between widgets; AMOLED sleep vs. blank measurement |
-| [2 · Core apps](#phase-2--core-apps) | 🟡 | Compass on the other IMU variants; Recorder and Alarms hardware pass |
+| [2 · Core apps](#phase-2--core-apps) | 🟡 | Compass on the other IMU variants; Recorder heard against an external source |
 | [3 · GNSS and offline maps](#phase-3--gnss-and-offline-maps) | ✅ | Remote ID track polyline from a real aircraft |
 | [4 · Online maps](#phase-4--online-maps) | ✅ | — |
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | NVS encryption |
@@ -102,8 +102,10 @@ builds.
 
 **Open**
 
-- **Boot time.** `Init(kSync)` takes 5.18 s before LVGL starts; `kAsync` is the
-  largest boot improvement available and is not yet adopted.
+- **Boot time on V2 and the AIR.** V1's driver init went from 5.18 s to 1.43 s
+  on 2026-10-03 (GNSS identified on first use, driver logging at WARNING;
+  HARDWARE §0) and `app_main()` returns at 4.5 s. V2 and the AIR still run
+  `Init(kSync)`, unmeasured. `kAsync` was not adopted: HARDWARE §0 says why.
 - **V1 power button.** The GPIO is still unconfirmed on V1
   (`OS_POWER_BUTTON_GPIO` is −1 there, so the long-press power menu is
   unreachable by button); V2 uses GPIO 11 from the driver's config.
@@ -151,11 +153,11 @@ builds.
 | Camera | ✅ | CSI preview through the PPA at the applied rotation, hardware JPEG capture at 1280×720 (LILYGO's mode), QR scanning of the preview. Startup checked on V1 over cold boots and fast close/reopen cycles (2026-10-01). No full-frame CPU copy per frame (the core-1 watchdog, 5–6 fps → ~10 fps) and a failed sensor stream-off no longer leaves the CSI DMA running (the reopen crash): 80 open/close cycles and two 5-minute soaks on V1, no panic or watchdog (2026-10-02). Open: an SCCB write to the sensor sometimes fails ~1.6 s into a session, and once (of ~80) the sensor then came back sending a data type the ISP rejects, which IDF logs from its interrupt until the interrupt watchdog fires. 180°/270° with the keyboard fitted not yet held |
 | Gallery | ✅ | JPEG/PNG from the card, QR detection on open |
 | Music | ✅ | WAV and MP3 (Helix) from the card, ID3v1/v2.2–2.4, now-playing bar across the OS; a notification tone never takes the codec from a track |
-| Recorder | 🟢 | WAV capture with live levels; playback shares the codec with Music; no dedicated hardware check recorded |
+| Recorder | 🟢 | WAV capture with live levels; playback shares the codec with Music. On V1 2026-10-03: a 50 s take is 49.9 s of 16 kHz stereo (format and clock right), the two channels are the same mono mic, earlier voice takes sit ~20 dB over the room floor, playback runs. **Not shown:** a known external tone in a take (a 1 kHz tone from the Mac did not reach the board's mic at that distance). Every take opens with a ~1 s click (peak ≈16 000 in the first second, old takes too), and "Enregistrer"/"Aufnehmen" overflow the record label by 3/9 px (`--audit-fonts`) |
 | Files | ✅ | Browse, preview (image, text), delete; accented names on the card |
 | Notes | ✅ | Redesigned to UI-DESIGN; search; import from codes |
 | Calculator | ✅ | Basic and scientific, four layouts; `calc_engine` host-tested |
-| Stopwatch · Timer · Alarms | 🟢 | `svc_alarms` fires with the app closed and takes the codec from a playing track; no dedicated hardware check recorded |
+| Stopwatch · Timer · Alarms | ✅ Alarms on V1 | On V1 2026-10-03, app closed, from Home: one-shot alarms fired on the minute and switched themselves off, over a playing MP3, a playing WAV and a paused track. That pass found the alarm going **silent ~2 s in** over a playing track (the player's late stop closed the codec under the tone) and the paused player writing into the closed codec once a second; both fixed and re-checked (0 failed writes). Stopwatch and Timer: no dedicated hardware check recorded |
 | Compass | 🟡 | Rebuilt 2026-09-30 on LILYGO's fusion and calibration (`svc_motion`, 50 Hz). V1 (ICM-20948), 2026-10-01: flat against a phone, north read 0–3° and east 88–91°; the display-rotation correction checked at 90° (the bearing is the top of the screen as read) and the card keeps N on north while turned. **Owed:** V1 QMI8658 variant, V2/AIR axes |
 | Level | ✅ on V1 | Reads fused gravity. Checked against real gravity 2026-10-01: the board frame is +X top edge, +Y right edge, +Z into the glass, and the app had it as x right, y up, z out — the bubble went down with the right edge raised and left with the top raised. Now projected onto the screen by the applied rotation; right edge raised → bubble right, verified in landscape |
 
@@ -214,7 +216,7 @@ or Wi-Fi; cached tiles render offline. PNG is refused at download (no hardware d
 | Wi-Fi station | ✅ | Join open/OWE, PSK (incl. WPA3) and enterprise; saved networks rejoin; `svc_net` merges Ethernet and Wi-Fi |
 | Bluetooth beside a joined station | ✅ | On V1 2026-09-30: 16/16 pings to the router (3–15 ms) while the BLE ear heard 23 devices; the same from a rejoin at boot |
 | Vendor tables | ✅ | Downloaded and built on the device (40,081 IEEE, 4,024 SIG entries); the repository ships none |
-| Network tools (`app_net`) | ✅ | LAN hosts (ARP, mDNS, ports), ping, traceroute. Progressive reverse-DNS/mDNS naming: host-verified 2026-10-02, device check pending. Simulator LAN/Services use the host network. Both interfaces on V1 2026-09-30; mDNS over Wi-Fi found nothing until that pass (the co-processor's interface was never registered) |
+| Network tools (`app_net`) | ✅ | LAN hosts (ARP, mDNS, ports), ping, traceroute. Progressive reverse-DNS/mDNS naming: on V1 2026-10-03 every host got a name over Ethernet (11/11 at service level, 9/9 on screen) and Wi-Fi (9/9, 10/10), each within one 250 ms poll of its discovery; mDNS completed the one reverse DNS missed. Over Wi-Fi the device names itself `espressif` (the co-processor's DHCP hostname), over Ethernet `aether-p4`. Simulator LAN/Services use the host network. Both interfaces on V1 2026-09-30; mDNS over Wi-Fi found nothing until that pass (the co-processor's interface was never registered) |
 | **Wi-Fi credentials at rest** | 🔴 | In NVS, **unencrypted**. NVS encryption needs an eFuse scheme (HMAC key block, or flash encryption that ends cable flashing); the choice is open — [WIFI §1.3](WIFI.md) |
 
 **Open**
@@ -448,7 +450,6 @@ full USB flash. Update from the internet is not built.
 
 - LoRa backends for LR2021 (V2) and LR1121 (AIR).
 - AXP517 and ES8389 support (V2, AIR).
-- Async driver initialisation (boot time).
 - Power-off charging screen; double-tap to wake.
 - MIFARE Classic key recovery; Classic emulation beyond UID.
 - Infrared learn/replay (AIR).
