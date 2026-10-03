@@ -196,7 +196,14 @@ CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4=y
 CONFIG_SCREEN_PIXEL_FORMAT_RGB565=y
 CONFIG_CAMERA_TYPE_SC2336=y
 CONFIG_CAMERA_PIXEL_FORMAT_RGB565=y
-CONFIG_LILYGO_DEVICE_DRIVER_LOG_LEVEL_INFO=y
+# WARNING, NOT INFO: THE INFO LINES WERE TWO SECONDS OF BOOT.
+# Both LILYGO libraries printf every bus configuration and chip ID -- 22.8 KB
+# during board_init(), measured on V1 2026-10-03 -- and the console is a
+# 115200-baud UART that blocks the writer, so that is ~2 s spent printing.
+# Our own board log already names every part that did not come up. Set both
+# back to INFO when debugging a driver.
+CONFIG_LILYGO_DEVICE_DRIVER_LOG_LEVEL_WARNING=y
+CONFIG_CPP_BUS_DRIVER_LOG_LEVEL_WARNING=y
 CONFIG_LV_USE_SNAPSHOT=y
 
 # THE VFS TABLE FILLS UP, AND THE SYMPTOM IS A BOOT LOOP IN lwip.

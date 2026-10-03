@@ -51,6 +51,32 @@ entry implies: **the device shows nothing for the first five seconds**, and the
 driver is the whole of it — LVGL is up 0.7 s later. This moves `kAsync` from
 "worth timing" to the largest single boot cost we have measured.
 
+**Measured again 2026-10-03, and cut to 1434 ms without `kAsync`.** A boot log
+with millisecond host timestamps split the 5.2 s: the L76K alone was 2.6 s
+(`InitL76k()` opens the UART at 9600, waits out a sentence that never comes —
+the module kept last boot's 115200 because the 3V3 rail is never cut — then
+retries at 115200), and about 2 s was the driver *printing*: both LILYGO
+libraries `printf` every bus configuration and chip ID, 22.8 KB during
+`board_init()`, on a 115200-baud console that blocks the writer. So:
+
+- V1's `board_init()` runs the same parts in the same order as
+  `InitDrivers(kSync)` itself (`driver_init_v1()`), minus the L76K and minus
+  the driver's own 52 MHz card mount (`board_init()` mounted the card again at
+  20 MHz straight after, undoing it). At boot the receiver is only put to
+  sleep; `board_gps_start()` identifies it on first use, on the gnss task
+  (2.5 s, measured), and a failure there reaches `board_degraded()`.
+- `CONFIG_LILYGO_DEVICE_DRIVER_LOG_LEVEL_WARNING` and
+  `CONFIG_CPP_BUS_DRIVER_LOG_LEVEL_WARNING` in `sdkconfig.defaults`. Set them
+  back to INFO to debug a driver.
+
+`app_main()` now returns at 4.5 s instead of 8.9 s. **`kAsync` was not taken**:
+it runs every part's init in its own task at once, and the XL9535's
+`GpioWrite()` is an unlocked read-modify-write of a port that carries the SD
+power, the co-processor enable, the radio reset and the GNSS wake line
+together — two tasks writing the same port can lose a bit. It would also leave
+every reader of `Is*Ready()` unable to tell "not yet" from "failed". V2 and the
+AIR still call `Init(kSync)`; nothing here has been measured on them.
+
 ### The screen was black, and every instrument said it was fine
 
 Worth writing down because the diagnosis had nothing to hold on to. The driver
@@ -377,8 +403,8 @@ never make. None is speculative; the signatures are in
 | GNSS | **already correct** | Checked rather than assumed: `board_gps_stop()` calls `l76k->Sleep(true)` and `svc_gnss` already runs a hold-based power policy. Nothing to do. |
 | Screen | open | `SetScreenSleep(bool)` — see §1. **On this board the panel is the light**, so there is no LED string left lit behind a black screen; what is left to measure is whether sleep beats off on an AMOLED |
 | Power off | **built, untested on hardware** | The long-press menu exists (`os_powermenu`), and `board_prepare_power_off()` is called from it. **On V1 the button's GPIO is still unknown** — `OS_POWER_BUTTON_GPIO` is -1 there and the task does not start, so the menu is unreachable by button until somebody reads the pin off `hardware/`. V2 uses GPIO 11 from its driver config. |
-| Boot | **measured: 5180 ms** | `Init(kSync)` serialises every peripheral bring-up, and on real hardware that is five seconds of black screen before LVGL even starts. `kAsync` is now the biggest boot win available — see §0 |
-| Logs | open | runtime log levels (`80e74fc`) — turn the driver's chatter down in a release build |
+| Boot | **done on V1: 5180 → 1434 ms** | Driver init without the L76K (identified on first use) and without the driver's INFO logging; `app_main()` returns at 4.5 s instead of 8.9 s (2026-10-03) — see §0 |
+| Logs | **done for the drivers** | Both LILYGO libraries at WARNING in `sdkconfig.defaults`: their INFO lines were ~2 s of blocking UART at boot. Our own components' levels are unchanged |
 
 *Each of the two done above needs a current measurement either side to be worth
 anything. **A power change nobody measured is a power change nobody made.***

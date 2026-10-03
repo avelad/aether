@@ -144,11 +144,73 @@ static uint8_t s_volume_reg = 191;   /* 0 dB until somebody sets a preference */
 
 static SemaphoreHandle_t s_imu_lock;   /* see board_read_motion */
 
+#if BOARD_IS_BASE
+/* THE GNSS IS IDENTIFIED WHEN SOMETHING FIRST WANTS IT, NOT AT BOOT.
+ *
+ * Measured on V1, 2026-10-03: InitL76k() was 2.6 s of a 5.2 s driver init. It
+ * opens the UART at 9600, waits for an NMEA sentence that never comes (the
+ * module kept the 115200 it was given last boot, because the 3V3 rail is never
+ * cut), retries at 115200, then sets the rate, 5 Hz and sleep -- and nothing
+ * uses the receiver until svc_gnss is asked for a fix. So boot only puts it to
+ * sleep (two expander writes and the wake line, what InitL76k() ends with) and
+ * board_gps_start() runs the full identification on the gnss task the first
+ * time. The `missing=` list cannot know the answer yet, so a failed
+ * identification is reported from there instead (board_degraded()). */
+static bool s_gnss_init_failed;
+
+static bool gnss_sleep_unidentified(Driver &d)
+{
+    namespace xg = lilygo_device_driver::t_display_p4::gpio::xl9535;
+    using Mode = cpp_bus_driver::Xl95x5::Mode;
+    if (!d.IsXl9535Ready() || !d.chip().xl9535 || !d.chip().l76k) return false;
+    bool ok = d.chip().xl9535->GpioWrite(xg::kGpsWakeUp, 0);
+    ok &= d.chip().xl9535->SetGpioMode(xg::kGpsWakeUp, Mode::kOutput);
+    ok &= d.chip().l76k->Sleep(true);
+    return ok;
+}
+
+/* V1's Driver::InitDrivers(kSync), written out so the GNSS can be left out of
+ * it (above). Same parts, same order, same arguments as driver b1e4cea's
+ * v1/driver.cpp -- re-read that function when the driver is bumped -- with two
+ * differences: no InitL76k(), and no 52 MHz InitSdmmc(), because board_init()
+ * mounts the card itself and every mount here was being undone by that one
+ * (the boot log showed the card come up at 50 MHz and then again at 20). */
+static bool driver_init_v1(Driver &d)
+{
+    if (!d.InitMinimal()) return false;   /* expander and the LDO rails */
+    bool ok = d.InitBq27220();
+    ok &= d.InitSgm38121();
+    if (d.InitScreen()) {
+        ok &= d.InitTouch();
+        ok &= d.InitScreenBacklight();
+    } else {
+        ok = false;
+    }
+    ok &= d.InitPcf8563();
+    ok &= d.InitAw86224();
+    ok &= d.InitEs8311() &&
+          d.SetEs8311OperatingMode(Driver::Es8311OperatingMode::kSleep);
+    if (!gnss_sleep_unidentified(d)) {
+        ESP_LOGW(TAG, "GNSS: could not put the receiver to sleep at boot");
+    }
+    ok &= d.InitImu();
+    ok &= d.InitRadio();
+    return ok;
+}
+#endif
+
 extern "C" esp_err_t board_init(void)
 {
     s_imu_lock = xSemaphoreCreateMutex();
     auto &d = Driver::GetInstance();
+#if BOARD_IS_BASE
+    const int64_t t0 = esp_timer_get_time();
+    const bool full = driver_init_v1(d);
+    ESP_LOGI(TAG, "driver init %s in %lld ms", full ? "complete" : "INCOMPLETE",
+             (long long)((esp_timer_get_time() - t0) / 1000));
+#else
     const bool full = d.Init(Driver::InitMode::kSync);
+#endif
 
     /* A FAILED Init() IS NOT A REASON TO STOP.
      *
@@ -288,7 +350,8 @@ extern "C" esp_err_t board_init(void)
         {"RTC",       &Driver::IsPcf8563Ready,          false},
         {"haptics",   &Driver::IsAw86224Ready,          false},
         {"codec",     &Driver::IsEs8311Ready,           false},
-        {"GNSS",      &Driver::IsL76kReady,             false},
+        /* No GNSS here: it is identified on first use (driver_init_v1), and a
+         * failure then reaches board_degraded() through s_gnss_init_failed. */
         /* ICM-20948, or QMI8658 + QMC6309 -- the driver detects which since
          * 96bf067 and answers for whichever it found. */
         {"IMU",       &Driver::IsImuReady,              false},
@@ -371,6 +434,17 @@ extern "C" esp_err_t board_init(void)
 
 extern "C" const char *board_degraded(void)
 {
+#if BOARD_IS_BASE
+    /* The one part that can fail after boot. Composed on the reader's side so
+     * the gnss task never writes a string the UI may be reading. */
+    if (s_gnss_init_failed) {
+        static char with_gnss[sizeof s_missing + 8];
+        strlcpy(with_gnss, s_missing, sizeof with_gnss);
+        if (with_gnss[0]) strlcat(with_gnss, ", ", sizeof with_gnss);
+        strlcat(with_gnss, "GNSS", sizeof with_gnss);
+        return with_gnss;
+    }
+#endif
     return s_missing[0] ? s_missing : NULL;
 }
 
@@ -2366,11 +2440,32 @@ extern "C" board_lora_ant_t board_lora_antenna(void)
 #endif
 }
 
+#if BOARD_HAS_L76K_GNSS
+/* First use identifies the receiver (driver_init_v1 explains why not at boot).
+ * Only ever called from the gnss task, which is also the only caller of the
+ * functions below, so the 2.6 s it can take blocks nothing else. */
+static bool gps_identified(Driver &d)
+{
+#if BOARD_IS_BASE
+    if (d.IsL76kReady()) return true;
+    if (s_gnss_init_failed) return false;
+    const int64_t t0 = esp_timer_get_time();
+    const bool ok = d.InitL76k();
+    ESP_LOGI(TAG, "GNSS: receiver %s in %lld ms", ok ? "identified" : "NOT FOUND",
+             (long long)((esp_timer_get_time() - t0) / 1000));
+    s_gnss_init_failed = !ok;
+    return ok;
+#else
+    return d.IsL76kReady();
+#endif
+}
+#endif
+
 extern "C" bool board_gps_start(void)
 {
 #if BOARD_HAS_L76K_GNSS
     auto &d = Driver::GetInstance();
-    if (!d.chip().l76k) return false;
+    if (!d.chip().l76k || !gps_identified(d)) return false;
     auto &g = *d.chip().l76k;
 
     g.Sleep(false);
@@ -2430,7 +2525,7 @@ extern "C" size_t board_gps_read(char *buf, size_t cap)
 {
 #if BOARD_HAS_L76K_GNSS
     auto &d = Driver::GetInstance();
-    if (!d.chip().l76k || buf == nullptr || cap == 0) return 0;
+    if (!d.chip().l76k || !d.IsL76kReady() || buf == nullptr || cap == 0) return 0;
     size_t pending = d.chip().l76k->GetRxBufferLength();
     if (pending == 0) return 0;
     if (pending > cap) pending = cap;
@@ -2453,7 +2548,7 @@ extern "C" bool board_gps_restart(board_gps_restart_t mode)
 {
 #if BOARD_HAS_L76K_GNSS
     auto &d = Driver::GetInstance();
-    if (!d.chip().l76k) return false;
+    if (!d.chip().l76k || !gps_identified(d)) return false;
     using RM = cpp_bus_driver::L76k::RestartMode;
     /* A FACTORY RESET ALSO WIPES THE SENTENCE CONFIGURATION.
      *
