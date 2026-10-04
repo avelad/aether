@@ -3706,7 +3706,9 @@ static void rebuild(lv_obj_t *root)
     lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(bar, OS_CHIP_GAP, LV_PART_MAIN);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
-    lv_obj_set_scrollable(bar, false);
+    /* Translated chips can exceed the portrait width. Keep the list below
+     * fixed while the sections scroll along their own row. */
+    lv_obj_set_scroll_dir(bar, LV_DIR_HOR);
 
     chip(bar, M(M_ALL),      !s_nodes && !s_pins && s_tab == 0, 0);
     chip(bar, M(M_CHANNELS), !s_nodes && !s_pins && s_tab == 1, 1);
@@ -3738,7 +3740,7 @@ static void rebuild(lv_obj_t *root)
         lv_obj_set_style_pad_all(sb, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_column(sb, OS_CHIP_EXT, LV_PART_MAIN);
         lv_obj_set_flex_flow(sb, LV_FLEX_FLOW_ROW);
-        lv_obj_set_scrollable(sb, false);
+        lv_obj_set_scroll_dir(sb, LV_DIR_HOR);
         sort_chip(sb, M(M_SORT_RECENT), s_sort == SORT_RECENT, SORT_RECENT);
         sort_chip(sb, M(M_SORT_NAME),   s_sort == SORT_NAME,   SORT_NAME);
         sort_chip(sb, M(M_SORT_HOPS),   s_sort == SORT_HOPS,   SORT_HOPS);

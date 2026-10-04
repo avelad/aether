@@ -275,6 +275,8 @@ with literal protobuf vectors. It runs all six languages in portrait and
 landscape. Run separately with `--panel tft` and `--panel amoled`, in isolated
 working directories and cards as above. Set `AETHER_MESH_UI_SHOTS` to an existing
 scratch directory to save the screens; no physical radio or camera is accessed.
+Set `AETHER_MESH_UI_CHIPS_ONLY=1` to run just the section and node-filter
+horizontal swipe checks across all languages and both orientations.
 
 ---
 

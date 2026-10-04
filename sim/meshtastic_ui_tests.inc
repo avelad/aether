@@ -98,6 +98,31 @@ static void mesh_ui_seed(void)
     memset(ch->psk, 0x42, 32); mesh_config_reprepare(&cfg);
     step("UI fixture saves two channels", mesh_config_save(&cfg));
 }
+
+/* Reach the last chip with pointer input, not scroll_to_view: a disabled
+ * scroller must fail even though LVGL can move it programmatically. */
+static bool mesh_ui_swipe_chips(const char *last)
+{
+    lv_obj_t *button = mesh_ui_button(lv_screen_active(), last);
+    if (!button) return false;
+    lv_obj_t *row = lv_obj_get_parent(button);
+    lv_area_t r, b;
+    lv_obj_get_coords(row, &r);
+    for (int attempt = 0; attempt < 4; attempt++) {
+        lv_obj_get_coords(button, &b);
+        if (b.x1 >= r.x1 && b.x2 <= r.x2) return true;
+        const int x = r.x2 - 30, y = (r.y1 + r.y2) / 2;
+        os_ui_sim_touch(x, y, true); settle(12);
+        for (int i = 1; i <= 24; i++) {
+            os_ui_sim_touch(x - (r.x2 - r.x1 - 60) * i / 24, y, true);
+            settle(3);
+        }
+        os_ui_sim_touch(r.x1 + 30, y, false); settle(100);
+    }
+    lv_obj_get_coords(button, &b);
+    return b.x1 >= r.x1 && b.x2 <= r.x2;
+}
+
 static int run_mesh_ui_test(void)
 {
     for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
@@ -122,6 +147,15 @@ static int run_mesh_ui_test(void)
             mesh_msgs_add_rx(&conv, peer, 0x12345678, (uint32_t)time(NULL), 1, "Nos vemos en la cima");
             mesh_msgs_save();
             os_ui_set_rotation_mode(wide ? 90 : 0); settle(50);
+            os_app_open("meshtastic"); settle(80);
+            step("section row swipes to the last chip", mesh_ui_swipe_chips(M_STR[lang][M_PINS]));
+            mesh_ui_shot("sections-scrolled", lang, wide);
+            step("nodes section opens", mesh_ui_click(M_STR[lang][M_NODES]));
+            step("node filters swipe to favourites", mesh_ui_swipe_chips(M_STR[lang][M_FAV_ONLY]));
+            mesh_ui_shot("filters-scrolled", lang, wide);
+            audit_all_layers("meshtastic", OS_LANG_LABELS[lang]);
+            os_app_home();
+            if (getenv("AETHER_MESH_UI_CHIPS_ONLY")) continue;
             os_notify_post_ref("meshtastic", OS_NOTE_INFO, "Montaña", "Message", "c1");
             os_notify_activate(0); settle(850);
             lv_obj_t *msg = find_by_text(lv_screen_active(), "Nos vemos en la cima");
