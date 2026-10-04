@@ -141,7 +141,6 @@ static void start_job(netscan_job_t job)
     if (s_target_field && job != NETSCAN_SCAN && job != NETSCAN_MDNS) {
         snprintf(s_target, sizeof s_target, "%s", lv_textarea_get_text(s_target_field));
         os_input_hide();
-        lv_obj_remove_state(s_target_field, LV_STATE_FOCUSED);
     }
     s_editing = false;
     bool started = svc_netscan_start(job, s_target);

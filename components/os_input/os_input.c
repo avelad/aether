@@ -35,49 +35,50 @@ static void (*s_key_action)(int key);
 static bool (*s_key_sink)(int key, char ch);
 static lv_timer_t *s_key_timer;
 
-/* EVERY BOUND FIELD IN ONE GROUP, which is what makes Tab mean anything: it is
- * the OS's list of "places text can go, in the order they were built". Nothing
- * drives it with an indev -- focus still arrives by touch -- so the group is
- * used for its ORDER and for the focused state the cursor is drawn from.
- * LVGL removes a deleted object from its group by itself. */
-static lv_group_t *s_group;
-
-/* Auto-repeat. A keyboard whose Backspace deletes one character per press is a
- * keyboard you cannot correct a line with, and the same is true of an arrow you
- * have to tap forty times. The matrix reports press AND release, so "still
- * held" is knowable rather than guessed. */
+/* Registration does not start editing. Only the active view's fields can
+ * receive text; covered views remain registered until LVGL deletes them. */
+typedef struct input_field {
+    struct input_field *next;
+    lv_obj_t *obj;
+    lv_keyboard_mode_t mode;
+    bool multiline;
+} input_field_t;
+static input_field_t *s_fields;
+static lv_obj_t *s_active, *s_view, *s_overlay;
+static bool s_initial_focus;
+static lv_obj_t *s_resized;
+static int32_t s_original_height;
 static board_key_t s_held;
-static char        s_held_ch;
-static uint32_t    s_repeat_at;
+static char s_held_ch;
+static uint32_t s_repeat_at;
 #define REPEAT_DELAY_MS 450
 #define REPEAT_EVERY_MS 55
 
-/* THE GROUP IS THE TRUTH, and the keyboard's binding is the fallback.
- *
- * They can disagree, and it took a three-field form to show it: LVGL focuses
- * the first object added to an empty group, so a form arrives with its first
- * field focused and a cursor in it -- while lv_keyboard is bound to nothing,
- * because nobody has tapped. Reading only the keyboard meant the physical
- * keyboard typed into a field that was visibly waiting for it.
- *
- * Click-focus does not update the group either, so the handlers below push the
- * touch into it. One place decides, and the cursor is drawn from the same
- * state the characters go to. */
-static lv_obj_t *focused_ta(void)
+static bool eligible(lv_obj_t *ta)
 {
-    if (s_group) {
-        lv_obj_t *g = lv_group_get_focused(s_group);
-        if (g && lv_obj_check_type(g, &lv_textarea_class)) return g;
+    lv_obj_t *scope = s_overlay ? s_overlay : s_view;
+    if (!scope) scope = lv_screen_active();
+    /* Full-screen curtains (lock, notifications, busy/update and alarms)
+     * also suspend text without needing to know each application's overlay. */
+    lv_obj_t *top = lv_layer_top();
+    for (uint32_t i = 0; i < lv_obj_get_child_count(top); i++) {
+        lv_obj_t *o = lv_obj_get_child(top, i);
+        if (o == s_overlay || lv_obj_is_hidden(o)) continue;
+        if (lv_obj_is_clickable(o) &&
+            lv_obj_get_width(o) >= lv_display_get_horizontal_resolution(NULL) &&
+            lv_obj_get_height(o) >= lv_display_get_vertical_resolution(NULL)) return false;
     }
-    return s_keyboard ? lv_keyboard_get_textarea(s_keyboard) : NULL;
+    bool inside = false;
+    for (lv_obj_t *p = ta; p; p = lv_obj_get_parent(p)) {
+        if (lv_obj_is_hidden(p) || lv_obj_has_state(p, LV_STATE_DISABLED)) return false;
+        if (p == scope) inside = true;
+    }
+    return inside;
 }
 
-/* Keep the group pointing at whatever the finger just focused. Guarded,
- * because focusing the already-focused object would send the events again. */
-static void group_follow(lv_obj_t *ta)
+static lv_obj_t *focused_ta(void)
 {
-    if (s_group == NULL || lv_group_get_focused(s_group) == ta) return;
-    lv_group_focus_obj(ta);
+    return s_active && eligible(s_active) ? s_active : NULL;
 }
 
 static lv_obj_t *s_popover;   /* iOS-style accent picker, spawned on long-press */
@@ -443,22 +444,29 @@ static void spawn_accent_popover(const char **accents)
  * ========================================================================== */
 /* Whoever wants to know how much room the keyboard is taking. */
 static void (*s_kb_cb)(int32_t);
+static lv_obj_t *s_cb_view;
+
+static bool has_layout_callback(void)
+{
+    return s_kb_cb && !s_overlay && s_cb_view == s_view;
+}
 static int32_t s_kb_shown;
 
 void os_input_set_kb_cb(void (*fn)(int32_t height))
 {
     s_kb_cb = fn;
+    s_cb_view = fn ? s_view : NULL;
     /* Told immediately, so a screen created while the keyboard is already up
      * does not have to wait for it to be lowered and raised again. */
     if (fn != NULL) fn(s_kb_shown);
 }
 
+static void restore_viewport(void);
+
 static void show_kb(bool show)
 {
-    /* THE ONE PLACE THE DRAWN KEYBOARD GOES UP, which is why the setting is
-     * enforced here rather than in each of the three focus handlers -- three
-     * copies of a rule is three chances for one of them to be forgotten. */
-    if (show && s_kb_mode == OS_KB_PHYSICAL) return;
+    /* Apply the effective keyboard preference at the shared entry point. */
+    if (show && s_kb_mode == OS_KB_PHYSICAL && board_keyboard_present()) return;
     if (show) {
         /* Re-measure on every raise: the device may have been rotated while
          * the keyboard was down. */
@@ -470,54 +478,47 @@ static void show_kb(bool show)
         close_popover();
         lv_obj_set_hidden(s_keyboard, true);
         s_kb_shown = 0;
+        restore_viewport();
     }
-    if (s_kb_cb != NULL) s_kb_cb(s_kb_shown);
+    if (has_layout_callback()) s_kb_cb(s_kb_shown);
 }
 
-/* PUT THE FIELD WHERE THE PERSON CAN SEE IT.
- *
- * The keyboard lives on lv_layer_top() and covers the bottom 42% of the screen.
- * LVGL knows nothing about that -- layer_top is outside every screen's layout,
- * so a scrollable container has no idea part of it just became invisible, and
- * lv_obj_scroll_to_view() considers a field "in view" while it is behind the
- * keys.
- *
- * REPORTED AS "the keyboard opens but I cannot see what I am typing", on the
- * share-a-network field, which sits near the bottom of a long settings screen.
- * Every field low on a scrolling screen has the same problem and always did;
- * the ones written so far happened to sit high enough.
- *
- * So: after raising the keyboard, if the field is behind it, scroll the nearest
- * ancestor that CAN scroll until it is not. It is done here rather than in each
- * screen for the same reason unbind_if_current() is -- a screen that forgets
- * this is a screen somebody types into blind, and screens are written often. */
+/* The top-layer keyboard is outside the screen's layout. Reduce the active
+ * viewport before scrolling so LVGL does not consider a covered field visible.
+ * Composers with a dedicated layout callback reserve that space themselves. */
 #define REVEAL_GAP 12          /* a little air under the field, not none */
+
+static void restore_viewport(void)
+{
+    if (!s_resized) return;
+    lv_obj_set_height(s_resized, s_original_height);
+    s_resized = NULL;
+}
 
 static void reveal_focused(lv_obj_t *ta)
 {
-    if (s_keyboard == NULL || ta == NULL) return;
-
-    /* Without this the coordinates are the previous frame's, and on the frame a
-     * screen is built that means they are all zero. */
+    if (!s_kb_shown || !ta) return;
     lv_obj_update_layout(lv_screen_active());
-
-    const int32_t kb_top = (int32_t)lv_display_get_vertical_resolution(NULL) - kb_height();
-
-    lv_area_t a;
-    lv_obj_get_coords(ta, &a);
-    const int32_t over = a.y2 + REVEAL_GAP - kb_top;
-    if (over <= 0) return;                       /* already clear of the keys */
-
-    for (lv_obj_t *p = lv_obj_get_parent(ta); p != NULL; p = lv_obj_get_parent(p)) {
-        if (!lv_obj_is_scrollable(p)) continue;
-        /* Only a container that actually has somewhere to go. Asking one that
-         * is already at its end to scroll does nothing and hides the fact that
-         * the field cannot be revealed at all. */
-        if (lv_obj_get_scroll_bottom(p) <= 0) continue;
-        const int32_t room = lv_obj_get_scroll_bottom(p);
-        lv_obj_scroll_by(p, 0, -(over < room ? over : room), LV_ANIM_ON);
-        return;
+    const int32_t kb_top = lv_display_get_vertical_resolution(NULL) - s_kb_shown;
+    /* Dedicated composers already reserve the keyboard's overlap. All other
+     * views get a smaller viewport, so flex layouts and scroll ranges agree
+     * about which part of the screen is available. */
+    lv_obj_t *root = s_overlay ? s_overlay : s_view;
+    if (root && !has_layout_callback()) {
+        if (s_resized != root) {
+            restore_viewport();
+            s_resized = root;
+            s_original_height = lv_obj_get_style_height(root, 0);
+        }
+        lv_area_t r; lv_obj_get_coords(root, &r);
+        int32_t height = kb_top - r.y1 - REVEAL_GAP;
+        if (height < 1) height = 1;
+        lv_obj_set_height(root, height);
+        lv_obj_update_layout(lv_screen_active());
     }
+    /* Cursor visibility also works for a multiline editor taller than the
+     * viewport. Scroll the outer form for ordinary one-line fields. */
+    lv_obj_scroll_to_view_recursive(ta, LV_ANIM_OFF);
 }
 
 /* Backspace removes what a person SEES as one character, not one codepoint. A
@@ -626,7 +627,8 @@ static bool handle_key(const char *txt)
         /* Only ever on the map while a multiline field has focus. */
         if (ta) lv_textarea_add_text(ta, "\n");
     } else if (strcmp(txt, LV_SYMBOL_OK) == 0) {
-        show_kb(false);
+        if (ta) lv_obj_send_event(ta, LV_EVENT_READY, NULL);
+        os_input_hide();
     } else if (!ta) {
         return false;
     } else if (strcmp(txt, LV_SYMBOL_BACKSPACE) == 0) {
@@ -733,76 +735,116 @@ static void set_action_key(bool multiline)
             sizeof s_action_key);
 }
 
-/* The keyboard outlives every screen: it is parented to lv_layer_top(), while
- * the textarea it types into belongs to whatever view is up. Pop that view and
- * lv_keyboard keeps the freed pointer, and keyboard_event() below types into
- * whatever lv_keyboard_get_textarea() returns. Not the crash the smoke sweep
- * was hitting -- that one was Settings' own statics, and ASan named it -- but a
- * dangling pointer with a live path to it, closed here while it is cheap.
- *
- * So every bound textarea is watched for its own deletion, and the keyboard is
- * told to let go. Cheap, and it belongs here rather than in each screen: a
- * screen that forgot would crash the device, and screens are written often. */
-static void unbind_if_current(lv_obj_t *ta)
+static input_field_t *find_field(lv_obj_t *ta)
 {
-    if (s_keyboard == NULL) return;
-    if (lv_keyboard_get_textarea(s_keyboard) != ta) return;
-    lv_keyboard_set_textarea(s_keyboard, NULL);
-    show_kb(false);
+    for (input_field_t *f = s_fields; f; f = f->next)
+        if (f->obj == ta) return f;
+    return NULL;
 }
 
-static void textarea_event_multi(lv_event_t *e)
+static void activate(lv_obj_t *ta)
 {
-    lv_event_code_t code = lv_event_get_code(e);
-    lv_obj_t *ta = lv_event_get_target(e);
-    if (code == LV_EVENT_FOCUSED) {
-        group_follow(ta);
-        set_action_key(true);
-        apply_language_map(os_i18n_lang());
-        set_mode(LV_KEYBOARD_MODE_TEXT_LOWER);
-        lv_keyboard_set_textarea(s_keyboard, ta);
-        show_kb(true);
-        reveal_focused(ta);
-    } else if (code == LV_EVENT_DEFOCUSED) {
-        show_kb(false);
-    } else if (code == LV_EVENT_DELETE) {
-        unbind_if_current(ta);
+    input_field_t *f = find_field(ta);
+    if (!f || !eligible(ta)) return;
+    if (s_active != ta) {
+        os_input_hide();
+        f = find_field(ta);
+        if (!f || !eligible(ta)) return;
+        s_active = ta;
+        /* Set the destination before the event, including a recursive focus
+         * from LVGL's pointer handler. */
+        lv_obj_send_event(ta, LV_EVENT_FOCUSED, NULL);
+        f = find_field(ta);
+        if (!f || s_active != ta) return;
     }
+    set_action_key(f->multiline);
+    apply_language_map(os_i18n_lang());
+    set_mode(f->mode);
+    lv_keyboard_set_textarea(s_keyboard, ta);
+    show_kb(true);
+    reveal_focused(ta);
+}
+
+void os_input_focus(lv_obj_t *ta)
+{
+    os_ui_lock(); activate(ta); os_ui_unlock();
 }
 
 static void textarea_event(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
     lv_obj_t *ta = lv_event_get_target(e);
-    if (code == LV_EVENT_FOCUSED) {
-        group_follow(ta);
-        set_action_key(false);
-        apply_language_map(os_i18n_lang());  /* match the active language */
-        set_mode(LV_KEYBOARD_MODE_TEXT_LOWER);
-        lv_keyboard_set_textarea(s_keyboard, ta);
-        show_kb(true);
-        reveal_focused(ta);
+    if (code == LV_EVENT_FOCUSED || code == LV_EVENT_CLICKED) {
+        activate(ta);
     } else if (code == LV_EVENT_DEFOCUSED) {
-        show_kb(false);
+        if (s_active == ta) {
+            s_active = NULL;
+            lv_keyboard_set_textarea(s_keyboard, NULL);
+            show_kb(false);
+        }
     } else if (code == LV_EVENT_DELETE) {
-        unbind_if_current(ta);
+        if (s_active == ta) os_input_hide();
+        input_field_t **link = &s_fields;
+        while (*link && (*link)->obj != ta) link = &(*link)->next;
+        if (*link) { input_field_t *f = *link; *link = f->next; lv_free(f); }
     }
 }
 
-static void textarea_event_num(lv_event_t *e)
+static void scope_event(lv_event_t *e)
 {
-    lv_event_code_t code = lv_event_get_code(e);
-    lv_obj_t *ta = lv_event_get_target(e);
-    if (code == LV_EVENT_FOCUSED) {
-        group_follow(ta);
-        set_mode(LV_KEYBOARD_MODE_NUMBER);
-        lv_keyboard_set_textarea(s_keyboard, ta);
-        show_kb(true);
-        reveal_focused(ta);
-    } else if (code == LV_EVENT_DEFOCUSED) {
+    if (lv_event_get_code(e) != LV_EVENT_DELETE) return;
+    lv_obj_t *root = lv_event_get_target(e);
+    if (root == s_view || root == s_overlay) os_input_hide();
+    if (s_resized == root) s_resized = NULL;
+    if (s_cb_view == root) { s_kb_cb = NULL; s_cb_view = NULL; }
+    if (s_view == root) s_view = NULL;
+    if (s_overlay == root) s_overlay = NULL;
+}
+
+void os_input_set_view(lv_obj_t *root)
+{
+    os_input_hide();
+    s_view = root;
+    s_initial_focus = true;
+    if (root) {
+        lv_obj_remove_event_cb(root, scope_event);
+        lv_obj_add_event_cb(root, scope_event, LV_EVENT_DELETE, NULL);
+    }
+}
+
+void os_input_set_overlay(lv_obj_t *root)
+{
+    os_input_hide();
+    s_overlay = root;
+    s_initial_focus = root != NULL;
+    if (root) {
+        lv_obj_remove_event_cb(root, scope_event);
+        lv_obj_add_event_cb(root, scope_event, LV_EVENT_DELETE, NULL);
+    }
+}
+
+static void input_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (s_active && !eligible(s_active)) os_input_hide();
+    if (s_initial_focus) {
+        s_initial_focus = false;
+        if (s_kb_mode == OS_KB_PHYSICAL && board_keyboard_present()) {
+            for (input_field_t *f = s_fields; f; f = f->next)
+                if (eligible(f->obj)) { activate(f->obj); break; }
+        }
+    }
+    if (s_active && s_kb_mode == OS_KB_PHYSICAL && board_keyboard_present() && s_kb_shown)
         show_kb(false);
-    } else if (code == LV_EVENT_DELETE) {
-        unbind_if_current(ta);
+    if (s_kb_shown && s_active) {
+        /* Rotation and cursor movement can change the visible editing area. */
+        lv_obj_set_height(s_keyboard, kb_height());
+        lv_obj_align(s_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
+        if (s_kb_shown != kb_height()) {
+            s_kb_shown = kb_height();
+            if (has_layout_callback()) s_kb_cb(s_kb_shown);
+        }
+        reveal_focused(s_active);
     }
 }
 
@@ -835,7 +877,7 @@ void os_input_set_kb_mode(os_kb_mode_t mode)
     /* A drawn keyboard that is up when "physical only" is chosen has to go
      * down: the setting is about what may appear, and one already on screen is
      * the most visible counter-example there is. */
-    if (mode == OS_KB_PHYSICAL) {
+    if (mode == OS_KB_PHYSICAL && board_keyboard_present()) {
         os_ui_lock();
         show_kb(false);
         os_ui_unlock();
@@ -847,9 +889,7 @@ os_kb_mode_t os_input_kb_mode(void) { return s_kb_mode; }
 void os_input_set_key_action_cb(void (*fn)(int key)) { s_key_action = fn; }
 void os_input_set_key_sink(bool (*fn)(int key, char ch)) { s_key_sink = fn; }
 
-/* WHERE A CHARACTER GOES: the field the drawn keyboard is bound to. That is
- * the OS's one answer to "what has focus", and using it means the physical
- * keyboard types into exactly what the drawn one would have. */
+/* Physical and virtual keys share the same explicitly active field. */
 
 /* Keys that mean the same thing again if you hold them. Enter and Tab do not:
  * one is a decision and the other moves focus, and repeating either is how a
@@ -865,16 +905,16 @@ static bool repeatable(board_key_t k)
  * has to reach exactly the same code the first press did. */
 static void apply_key(board_key_t key, char ch)
 {
-    /* TAB FIRST, BEFORE THE FIELD IS REQUIRED. It moves focus, which is
-     * something to do whether or not anything is focused YET -- and putting it
-     * after the early return below is why it did nothing on the device: a
-     * screen whose field had not been tapped had no focused textarea, so the
-     * one key whose whole job is to give a field focus never ran.
-     *
-     * Focusing sends LV_EVENT_FOCUSED, which is what re-points the keyboard at
-     * the new field, so nothing else has to be told. */
+    /* Tab can begin editing when no field is active. */
     if (key == BOARD_KEY_TAB) {
-        if (s_group) lv_group_focus_next(s_group);
+        input_field_t *start = find_field(s_active);
+        input_field_t *f = start && start->next ? start->next : s_fields;
+        input_field_t *first = f;
+        while (f) {
+            if (eligible(f->obj)) { activate(f->obj); break; }
+            f = f->next ? f->next : s_fields;
+            if (f == first) break;
+        }
         return;
     }
 
@@ -888,18 +928,7 @@ static void apply_key(board_key_t key, char ch)
     case BOARD_KEY_UP:        lv_textarea_cursor_up(ta); break;
     case BOARD_KEY_DOWN:      lv_textarea_cursor_down(ta); break;
     case BOARD_KEY_ENTER:
-        /* The same split the drawn keyboard's bottom-right key makes: a
-         * newline where one is allowed, and "done" where it is not.
-         *
-         * ASK THE FIELD, not `s_multiline`. That global is only written when a
-         * focus event reaches one of the handlers below -- and the field the
-         * physical keyboard types into very often never sent one: adding the
-         * first object to an empty group makes LVGL focus it there and then,
-         * before the handler is even attached, so opening a note put the
-         * cursor in the editor with the OS still believing the last
-         * single-line field it saw was current. Letters went in (they only
-         * need the focused object); Enter took the "done" branch and did
-         * nothing visible. Reading `one_line` off the field cannot go stale. */
+        /* Enter inserts a newline in multiline fields and commits a single line. */
         if (!lv_textarea_get_one_line(ta)) {
             lv_textarea_add_char(ta, '\n');
         } else {
@@ -907,12 +936,11 @@ static void apply_key(board_key_t key, char ch)
              * do the same thing here -- the keyboard goes away -- as well as
              * telling the app, which is how a compose field sends. */
             lv_obj_send_event(ta, LV_EVENT_READY, NULL);
-            show_kb(false);
+            os_input_hide();
         }
         break;
     case BOARD_KEY_ESC:
-        lv_obj_send_event(ta, LV_EVENT_DEFOCUSED, NULL);
-        show_kb(false);
+        os_input_hide();
         break;
     default: break;   /* modifiers are already applied; F-keys are unbound */
     }
@@ -1044,6 +1072,7 @@ void os_input_init(void)
     /* One I2C register read per tick when the FIFO is empty, which is almost
      * always; key_tick() slows itself down while no keyboard is fitted. */
     if (s_key_timer == NULL) s_key_timer = lv_timer_create(key_tick, KEY_POLL_MS, NULL);
+    lv_timer_create(input_tick, 30, NULL);
 
     os_ui_unlock();
 }
@@ -1068,42 +1097,43 @@ static void prepare_field(lv_obj_t *ta)
     lv_obj_set_style_anim_duration(ta, 700, LV_PART_CURSOR);
     lv_textarea_set_cursor_click_pos(ta, true);
 
-    if (s_group == NULL) s_group = lv_group_create();
-    lv_group_add_obj(s_group, ta);
+
 }
 
-void os_input_bind(lv_obj_t *textarea)
+static void bind_field(lv_obj_t *ta, lv_keyboard_mode_t mode, bool multiline)
 {
-    if (textarea == NULL) return;
+    if (!ta) return;
     os_ui_lock();
-    prepare_field(textarea);
-    lv_obj_add_event_cb(textarea, textarea_event, LV_EVENT_ALL, NULL);
+    input_field_t *f = find_field(ta);
+    if (!f) {
+        f = lv_malloc(sizeof *f);
+        if (!f) { os_ui_unlock(); return; }
+        *f = (input_field_t){ .obj = ta };
+        input_field_t **tail = &s_fields;
+        while (*tail) tail = &(*tail)->next;
+        *tail = f;
+        prepare_field(ta);
+        lv_obj_add_event_cb(ta, textarea_event, LV_EVENT_ALL, NULL);
+    }
+    f->mode = mode;
+    f->multiline = multiline;
     os_ui_unlock();
 }
+
+void os_input_bind(lv_obj_t *ta) { bind_field(ta, LV_KEYBOARD_MODE_TEXT_LOWER, false); }
+void os_input_bind_multiline(lv_obj_t *ta) { bind_field(ta, LV_KEYBOARD_MODE_TEXT_LOWER, true); }
+void os_input_bind_number(lv_obj_t *ta) { bind_field(ta, LV_KEYBOARD_MODE_NUMBER, false); }
 
 void os_input_hide(void)
 {
-    /* A multiline field has no "done" key -- the bottom-right one types a
-     * newline -- so the app needs a way to put the keyboard away. */
     os_ui_lock();
-    show_kb(false);
-    os_ui_unlock();
-}
-
-void os_input_bind_multiline(lv_obj_t *textarea)
-{
-    if (textarea == NULL) return;
-    os_ui_lock();
-    prepare_field(textarea);
-    lv_obj_add_event_cb(textarea, textarea_event_multi, LV_EVENT_ALL, NULL);
-    os_ui_unlock();
-}
-
-void os_input_bind_number(lv_obj_t *textarea)
-{
-    if (textarea == NULL) return;
-    os_ui_lock();
-    prepare_field(textarea);
-    lv_obj_add_event_cb(textarea, textarea_event_num, LV_EVENT_ALL, NULL);
+    lv_obj_t *ta = s_active;
+    s_active = NULL;
+    s_held = BOARD_KEY_NONE;
+    if (s_keyboard) {
+        lv_keyboard_set_textarea(s_keyboard, NULL);
+        show_kb(false);
+    }
+    if (ta) lv_obj_send_event(ta, LV_EVENT_DEFOCUSED, NULL);
     os_ui_unlock();
 }

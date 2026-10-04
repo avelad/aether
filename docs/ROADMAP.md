@@ -127,7 +127,7 @@ builds.
 | Control centre | ✅ | Ringer, rotation lock, radio toggles, brightness and volume |
 | Lock screen | ✅ | Swipe or 6-digit PIN; private notifications; PIN from the physical number row |
 | Power and screen (`os_power`) | ✅ | Auto-off, wake locks, brightness; battery screen with live draw, voltage, temperature and health; charging vs. plugged-in vs. battery switched off |
-| Input | ✅ | On-screen keyboard with six per-language layouts and accent popovers; numeric keypad; multiline; clipboard; colour emoji OS-wide (three picker pages) |
+| Input | ✅ | On-screen keyboard with six per-language layouts and accent popovers; numeric keypad; multiline; explicit focus except attached physical-only entry; keyboard viewport and covered-view isolation; clipboard; colour emoji OS-wide (three picker pages) |
 | Keyboard accessory — input | ✅ | Detection by GPIO with hot-plug, key matrix into the focused field, Tab/Backspace/arrows with repeat, logo key → Home, mic key → Recorder, rotation override, backlight, three status LEDs (radio activity / modifiers / off) |
 | Rotation | ✅ | Auto and fixed angles; touch transformed; keyboard override restores the user's choice on unplug |
 | i18n | ✅ | Six languages (ES, EN, FR, DE, IT, PT); per-app catalogues; `--audit-fonts` checks every label |

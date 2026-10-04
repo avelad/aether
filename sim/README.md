@@ -21,6 +21,23 @@ landscape.
 ./sim/build/aether_sim --smoke
 ```
 
+`--smoke` also checks shared text input in both orientations: all three
+keyboard preferences with/without the accessory, no unsolicited focus or
+virtual keyboard, lower-field visibility, numeric rebinding, virtual OK,
+Escape, same-field reopening, Tab, covered views, modals, notification shade,
+rotation and physical-only fallback after unplugging. It exercises the real
+Wi-Fi password, enterprise credentials and the password at the bottom of the
+network-information screen. Any input assertion fails the smoke run.
+
+`--test-input` extends those checks to every field in real Settings,
+Meshtastic conversations, channel names/links, node search and waypoint editors,
+Notes, Contacts, Calendar, Alarms and LAN diagnostics. The smoke also exercises
+the real PIN, channel and waypoint forms; `--test-input-extra` runs this subset.
+It seeds fixtures: run from an isolated working directory with completed-setup
+NVS and an isolated `AETHER_SIM_SD`. Set `AETHER_INPUT_SHOTS` to an existing
+scratch directory to capture each state. Run once per `--panel tft` / `amoled`;
+each run covers portrait and landscape. Captures stay outside the repository.
+
 `--test-os-list` checks the opt-in virtual list with 5,000 synthetic rows. It
 jumps to distant indices, verifies that the corresponding row is present while
 the number of mounted children stays bounded, and checks that replacing the

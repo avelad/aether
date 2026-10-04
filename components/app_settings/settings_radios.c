@@ -1781,7 +1781,6 @@ static lv_obj_t *ce_chip(lv_obj_t *bar, const char *text, chan_kind_t k)
 static void ce_deleted(lv_event_t *e)
 {
     (void)e;
-    if (s_ce_name) lv_group_remove_obj(s_ce_name);
     os_input_hide();
     s_ce_name = s_ce_error = NULL;
     memset(s_ce_chips, 0, sizeof s_ce_chips);
@@ -1855,7 +1854,6 @@ static void chan_edit_create(lv_obj_t *root)
 static lv_obj_t *s_chan_join_field, *s_chan_join_error;
 static void chan_join_destroy(void)
 {
-    if (s_chan_join_field) lv_group_remove_obj(s_chan_join_field);
     os_input_hide();
     s_chan_join_field = s_chan_join_error = NULL;
 }
@@ -1890,8 +1888,7 @@ static void chan_link_cb(lv_event_t *e)
 {
     (void)e;
     if (s_chan_join_field) {
-        lv_group_focus_obj(s_chan_join_field);
-        lv_obj_send_event(s_chan_join_field, LV_EVENT_FOCUSED, NULL);
+        os_input_focus(s_chan_join_field);
     }
 }
 static void chan_scan_cb(lv_event_t *e)

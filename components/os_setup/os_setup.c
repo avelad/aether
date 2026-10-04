@@ -81,6 +81,7 @@ void os_setup_set_device_name(const char *name)
 static lv_obj_t *page(lv_flex_align_t main_align)
 {
     lv_obj_t *scr = lv_screen_active();
+    os_input_set_view(scr);
     lv_obj_clean(scr);
     lv_obj_set_style_bg_color(scr, lv_color_hex(0x0b0e12), LV_PART_MAIN);
     lv_obj_set_style_pad_all(scr, 22, LV_PART_MAIN);

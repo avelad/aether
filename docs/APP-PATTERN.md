@@ -591,3 +591,27 @@ And then actually look at it: `./sim/run.sh`.
 return the right size and the wrong colours; a map can draw every tile it was
 asked for and still leave a band of screen empty. Verify the thing the user
 would notice.
+
+## Text input and focus
+
+Register each textarea with `os_input_bind()`, `os_input_bind_number()` or
+`os_input_bind_multiline()`. Registration does not begin editing. Rebinding
+replaces the input type without installing another handler. The shell supplies
+an input scope for each active view; `os_modal` supplies a scope for its overlay.
+Fields in covered views, disabled fields and hidden fields cannot receive text
+or Tab navigation.
+
+Views enter without focus or a virtual keyboard, except when the accessory is
+present and the preference is **physical only**: the first eligible field then
+receives focus. Touch or `os_input_focus()` explicitly begins editing. The
+virtual keyboard appears when permitted, including a temporary fallback if
+physical-only is selected but the accessory is absent. Attaching an accessory
+does not select a field mid-session.
+
+The default layout reduces the active view's height above the virtual keyboard
+and scrolls the field into view. A fixed composer may instead register
+`os_input_set_kb_cb()` to reserve its own overlap; the callback belongs to that
+view and must be unregistered when its composer is destroyed. Closing restores
+the viewport. `os_input_hide()` ends editing and clears focus and the keyboard's
+binding; do not remove `LV_STATE_FOCUSED` manually. Single-line OK/Enter raises
+`LV_EVENT_READY` before ending editing; multiline Enter inserts a newline.

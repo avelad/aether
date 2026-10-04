@@ -1,4 +1,5 @@
 #include "os_modal.h"
+#include "os_input.h"
 
 #include "aether_font.h"
 
@@ -116,12 +117,14 @@ lv_obj_t *os_modal_open(os_modal_pos_t pos)
     } else {
         lv_obj_align(card, LV_ALIGN_CENTER, 0, 0);
     }
+    os_input_set_overlay(s_scrim);
     return card;
 }
 
 void os_modal_close(void)
 {
     if (s_scrim == NULL) return;
+    os_input_set_overlay(NULL);
     lv_obj_delete(s_scrim);
     s_scrim = NULL;
     s_card = NULL;

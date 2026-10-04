@@ -249,6 +249,7 @@ void os_app_open(const char *id)
     if (next->needs_radio && !os_radio_any(next->needs_radio)) return;
     if (next->needs_keyboard && !board_keyboard_present()) return;
 
+    os_input_set_view(NULL);
     clear_stack();
     s_current = next;
 
@@ -258,6 +259,7 @@ void os_app_open(const char *id)
     s_depth = 1;
     update_navbar();
 
+    os_input_set_view(root);
     if (next->on_create != NULL) next->on_create(root);
 }
 
@@ -270,6 +272,7 @@ void os_view_push(const os_view_t *view)
     s_stack[s_depth].on_back = view->on_back;
     s_depth++;
     update_navbar();
+    os_input_set_view(root);
     if (view->on_create != NULL) view->on_create(root);
 }
 
@@ -286,12 +289,14 @@ void os_view_pop(void)
     /* The callback may switch apps and destroy this stack. Do not touch the
      * old view after a handled return. */
     if (s_stack[top].on_back && s_stack[top].on_back()) return;
+    os_input_set_view(NULL);
     if (s_stack[top].on_destroy != NULL) s_stack[top].on_destroy();
     if (s_stack[top].root != NULL) lv_obj_delete(s_stack[top].root);
     s_stack[top].root = NULL;
     s_stack[top].on_destroy = NULL;
     s_stack[top].on_back = NULL;
     s_depth = top;
+    os_input_set_view(s_stack[top - 1].root);
     update_navbar();
     /* Back at the app's own root, which was never rebuilt — tell it, so a list
      * the detail view just changed is not left showing yesterday's contents. */

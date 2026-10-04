@@ -1583,6 +1583,7 @@ static void type_keys(const char *keys)
 #include "meshtastic_tests.inc"
 #include "meshtastic_ui_tests.inc"
 #include "launcher_tests.inc"
+#include "input_tests.inc"
 
 
 /* Swap a calibration into NVS just long enough for os_magcal_init() to load
@@ -1630,6 +1631,7 @@ int main(int argc, char **argv)
     bool mesh_ui_test = false;
     bool launcher_test = false;
     bool os_list_test = false;
+    bool input_test = false, input_extra_test = false;
     const char *shot_app = NULL, *shot_out = NULL, *cmp_ref = NULL;
     const char *magcal_seed = NULL, *tilt_arg = NULL;
     const char *wifi_join_ssid = NULL;
@@ -1663,6 +1665,8 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--test-mesh-ui")) mesh_ui_test = true;
         if (!strcmp(argv[i], "--test-settings")) settings_test = true;
         if (!strcmp(argv[i], "--test-launcher")) launcher_test = true;
+        if (!strcmp(argv[i], "--test-input-extra")) input_extra_test = true;
+        if (!strcmp(argv[i], "--test-input")) input_test = true;
         if (!strcmp(argv[i], "--test-os-list")) os_list_test = true;
         if (!strcmp(argv[i], "--audit-fonts")) audit = true;
         if (!strcmp(argv[i], "--audit-touch")) touch = true;
@@ -1761,7 +1765,7 @@ int main(int argc, char **argv)
         }
     }
 
-    if ((maps_test || launcher_test || meshtastic_test || mesh_ui_test) && (!getenv("AETHER_SIM_SD") ||
+    if ((maps_test || launcher_test || meshtastic_test || mesh_ui_test || input_test || input_extra_test) && (!getenv("AETHER_SIM_SD") ||
                      !strcmp(getenv("AETHER_SIM_SD"), "sim/sdcard") ||
                      !strcmp(getenv("AETHER_SIM_SD"), "sdcard"))) {
         fprintf(stderr, "--test-maps/--test-launcher/--test-meshtastic/--test-mesh-ui need an isolated AETHER_SIM_SD; they modify fixtures and preferences.\n");
@@ -1814,6 +1818,8 @@ int main(int argc, char **argv)
     if (mesh_ui_test) return run_mesh_ui_test();
     if (launcher_test) return run_launcher_test();
     if (os_list_test) return run_os_list_test();
+    if (input_test) return run_input_test();
+    if (input_extra_test) return run_input_extra_test();
 
     if (shot_app) {
         for (int f = 0; f < 3000 && os_app_count() == 0; f++) { sim_tick(); usleep(2000); }
@@ -2192,6 +2198,8 @@ int main(int argc, char **argv)
             return 1;
         }
 
+        int input_failed = run_input_smoke_test();
+
         /* Every app must have a name in every language.
          *
          * "It opened without crashing" was the whole of this check, and an app
@@ -2351,7 +2359,7 @@ int main(int argc, char **argv)
         /* A font problem found while clicking is a failure, not a note. This
          * is the only path that opens modals, so it is the only one that can
          * catch the class of bug that put boxes in the PIN screen. */
-        return (s_audit_bad || s_theme_bad || s_touch_grown) ? 1 : 0;
+        return (input_failed || s_audit_bad || s_theme_bad || s_touch_grown) ? 1 : 0;
     }
 
     for (long frame = 0; !limit || frame < limit; frame++) {
