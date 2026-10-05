@@ -10,6 +10,7 @@
   "K_CLEAR_SEARCH": "Limpar",
   "K_DAY": "DD",
   "K_DUP_HERE": "Já tem %s (mesmo telefone ou email).",
+  "K_DUP_NAME": "Já tem %s (mesmo nome, sem telefone nem email).",
   "K_EDIT": "Editar",
   "K_EMAIL": "E-mail",
   "K_EMPTY": "Ainda não há contactos",

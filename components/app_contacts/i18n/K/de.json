@@ -10,6 +10,7 @@
   "K_CLEAR_SEARCH": "Leeren",
   "K_DAY": "TT",
   "K_DUP_HERE": "%s ist schon gespeichert (gleiche Nummer oder E-Mail).",
+  "K_DUP_NAME": "%s ist schon gespeichert (gleicher Name, ohne Nummer oder E-Mail).",
   "K_EDIT": "Bearbeiten",
   "K_EMAIL": "E-Mail",
   "K_EMPTY": "Noch keine Kontakte",

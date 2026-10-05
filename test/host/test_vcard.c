@@ -259,8 +259,18 @@ static void test_duplicates(void)
 
     strcpy(a.given, "Ana"); strcpy(a.family, "Ruiz");
     strcpy(b.given, "Ana"); strcpy(b.family, "Ruiz");
-    check(!vcard_same_person(&a, &b),
-          "same name and nothing else is NOT a duplicate — relatives share names");
+    check(vcard_same_person(&a, &b),
+          "same name and no way to reach either IS a duplicate — nothing tells them apart, "
+          "and re-importing your own export must not copy such a card again");
+
+    /* One reachable, one not: could be relatives, could be the same person
+     * half-filled. Not merged, because a merge cannot be undone. */
+    vcard_t h;
+    memset(&h, 0, sizeof h);
+    strcpy(h.given, "Ana"); strcpy(h.family, "Ruiz");
+    h.ntel = 1; strcpy(h.tel[0].value, "+34 611 22 33 44");
+    check(!vcard_same_person(&a, &h) && !vcard_same_person(&h, &a),
+          "a number on one side only is not enough to merge");
 
     a.ntel = 1; strcpy(a.tel[0].value, "+34 600 11 22 33");
     b.ntel = 1; strcpy(b.tel[0].value, "600112233");

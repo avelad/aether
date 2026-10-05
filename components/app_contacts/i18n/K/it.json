@@ -10,6 +10,7 @@
   "K_CLEAR_SEARCH": "Cancella",
   "K_DAY": "GG",
   "K_DUP_HERE": "Hai già %s (stesso telefono o email).",
+  "K_DUP_NAME": "Hai già %s (stesso nome, senza telefono né email).",
   "K_EDIT": "Modifica",
   "K_EMAIL": "E-mail",
   "K_EMPTY": "Ancora nessun contatto",

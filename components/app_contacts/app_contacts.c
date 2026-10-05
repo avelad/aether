@@ -665,7 +665,10 @@ static void editor_build(lv_obj_t *root)
         if (s_dup >= 0 && s_dup < s_count) {
             char disp[VCARD_NAME_MAX * 2], msg[160];
             vcard_display_name(&s_book[s_dup], disp, sizeof disp);
-            snprintf(msg, sizeof msg, T(K_DUP_HERE), disp);
+            /* The reason the match was made, and it is not always a number:
+             * two cards with no number or address are one by name alone. */
+            const bool by_name = s_edit.ntel == 0 && s_edit.nemail == 0;
+            snprintf(msg, sizeof msg, T(by_name ? K_DUP_NAME : K_DUP_HERE), disp);
             lv_obj_t *box = notice(root, msg, 0x3d2a05, 0xf0b64d);
             wide_btn(box, T(K_SEE_EXISTING), 0x30363d, see_existing_cb, NULL);
         }
