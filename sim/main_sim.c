@@ -1543,8 +1543,8 @@ static void harness_unlock(void)
 }
 
 /* Type on the physical keyboard. \t is Tab, \b Backspace, \B a HELD
- * Backspace (which is the only way to reach the auto-repeat), \n Enter, and
- * \< \> the arrows. Called after the taps, because the field a key types into
+ * Backspace (which is the only way to reach the auto-repeat), \n Enter,
+ * \< \> \^ \v the arrows and \e Esc. Called after the taps, because the field a key types into
  * is the one a tap focused. */
 static void type_keys(const char *keys)
 {
@@ -1564,6 +1564,9 @@ static void type_keys(const char *keys)
             case 'n': code = BOARD_KEY_ENTER;     c = 0; break;
             case '<': code = BOARD_KEY_LEFT;      c = 0; break;
             case '>': code = BOARD_KEY_RIGHT;     c = 0; break;
+            case '^': code = BOARD_KEY_UP;        c = 0; break;
+            case 'v': code = BOARD_KEY_DOWN;      c = 0; break;
+            case 'e': code = BOARD_KEY_ESC;       c = 0; break;
             default:  c = *k; break;
             }
         }

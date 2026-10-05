@@ -51,6 +51,9 @@ static int32_t s_original_height;
 static board_key_t s_held;
 static char s_held_ch;
 static uint32_t s_repeat_at;
+static lv_obj_t *s_nav;           /* the control the arrows have reached */
+static void nav_clear(void);
+static bool nav_candidate(lv_obj_t *o);
 #define REPEAT_DELAY_MS 450
 #define REPEAT_EVERY_MS 55
 
@@ -804,6 +807,7 @@ static void scope_event(lv_event_t *e)
 void os_input_set_view(lv_obj_t *root)
 {
     os_input_hide();
+    nav_clear();
     s_view = root;
     s_initial_focus = true;
     if (root) {
@@ -815,6 +819,7 @@ void os_input_set_view(lv_obj_t *root)
 void os_input_set_overlay(lv_obj_t *root)
 {
     os_input_hide();
+    nav_clear();
     s_overlay = root;
     s_initial_focus = root != NULL;
     if (root) {
@@ -827,6 +832,13 @@ static void input_tick(lv_timer_t *t)
 {
     (void)t;
     if (s_active && !eligible(s_active)) os_input_hide();
+    if (s_nav) {
+        /* A finger on the glass ends keyboard navigation. */
+        for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in))
+            if (lv_indev_get_type(in) == LV_INDEV_TYPE_POINTER &&
+                lv_indev_get_state(in) == LV_INDEV_STATE_PRESSED) { nav_clear(); break; }
+        if (s_nav && !nav_candidate(s_nav)) nav_clear();
+    }
     if (s_initial_focus) {
         s_initial_focus = false;
         if (s_kb_mode == OS_KB_PHYSICAL && board_keyboard_present()) {
@@ -901,17 +913,226 @@ static bool repeatable(board_key_t k)
            k == BOARD_KEY_UP   || k == BOARD_KEY_DOWN;
 }
 
+/* --- moving between controls with the arrows ------------------------------
+ *
+ * Outside a text field the arrows move a ring between the controls of the
+ * foreground view or modal -- the same scope a field must be in to take text
+ * -- to the nearest one in that direction; Enter presses it and Esc goes back.
+ * Inside a field they never leave it: the cursor is what they move there, and
+ * Esc ends the editing and leaves the ring on the field to carry on from.
+ *
+ * Spatial rather than tab order, because the screens are grids and two-column
+ * lists, and the order objects were created in is not an order anybody sees.
+ * The ring only exists while the keyboard is being used: a touch clears it, as
+ * on a phone with a keyboard. */
+#define NAV_MAX 256
+/* The arrows put the ring here, rather than Esc leaving it on the field just
+ * edited. Only then does typing start editing: Esc is a promise that further
+ * keys go nowhere until somebody chooses a field again. */
+static bool       s_nav_arrived;
+static lv_style_t s_ring;
+static bool       s_ring_ready;
+
+static lv_obj_t *nav_scope(void)
+{
+    lv_obj_t *scope = s_overlay ? s_overlay : s_view;
+    return scope ? scope : lv_screen_active();
+}
+
+/* Something a finger could press: clickable, with a handler of its own (LVGL
+ * makes every container clickable, and a bare one does nothing), or a field. */
+static bool nav_candidate(lv_obj_t *o)
+{
+    if (!lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE)) return false;
+    if (lv_obj_get_width(o) <= 0 || lv_obj_get_height(o) <= 0) return false;
+    if (!find_field(o) && lv_obj_get_event_count(o) == 0) return false;
+    return eligible(o);
+}
+
+/* The innermost ones. A launcher page, a list or a card that takes taps of
+ * its own (to swipe, to dismiss) holds the controls the arrows are for; the
+ * ring belongs on those, so a candidate with candidates inside is skipped. */
+static int nav_collect(lv_obj_t *o, lv_obj_t **out, int n)
+{
+    if (n >= NAV_MAX || lv_obj_is_hidden(o)) return n;
+    const int before = n;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o) && n < NAV_MAX; i++)
+        n = nav_collect(lv_obj_get_child(o, i), out, n);
+    if (n == before && n < NAV_MAX && o != nav_scope() && nav_candidate(o)) out[n++] = o;
+    return n;
+}
+
+static void nav_deleted(lv_event_t *e)
+{
+    if (lv_event_get_target(e) == s_nav) s_nav = NULL;
+}
+
+static void nav_clear(void)
+{
+    if (!s_nav) return;
+    lv_obj_remove_event_cb(s_nav, nav_deleted);
+    lv_obj_remove_state(s_nav, LV_STATE_FOCUS_KEY);
+    lv_obj_remove_style(s_nav, &s_ring, LV_STATE_FOCUS_KEY);
+    s_nav = NULL;
+}
+
+static void nav_set(lv_obj_t *o)
+{
+    s_nav_arrived = false;
+    if (o == s_nav) return;
+    nav_clear();
+    if (!o) return;
+    if (!s_ring_ready) {
+        /* 2 dp of the cursor's blue, following the control's own corner
+         * radius, drawn INSIDE its edge: a list row fills its list and a field
+         * sits in a header that clips, and an outline outside either was cut
+         * away -- the ring was there and nothing showed. */
+        lv_style_init(&s_ring);
+        lv_style_set_outline_width(&s_ring, 4);
+        lv_style_set_outline_pad(&s_ring, -4);
+        lv_style_set_outline_color(&s_ring, lv_color_hex(0x4c8dff));
+        lv_style_set_outline_opa(&s_ring, LV_OPA_COVER);
+        s_ring_ready = true;
+    }
+    s_nav = o;
+    lv_obj_add_style(o, &s_ring, LV_STATE_FOCUS_KEY);
+    lv_obj_add_state(o, LV_STATE_FOCUS_KEY);
+    lv_obj_add_event_cb(o, nav_deleted, LV_EVENT_DELETE, NULL);
+    lv_obj_scroll_to_view_recursive(o, LV_ANIM_OFF);
+    /* A paged container (the launcher) snaps when a finger lets go; scrolled
+     * from here it would stop between two pages, so settle it on one. */
+    for (lv_obj_t *p = lv_obj_get_parent(o); p; p = lv_obj_get_parent(p))
+        if (lv_obj_get_scroll_snap_x(p) != LV_SCROLL_SNAP_NONE ||
+            lv_obj_get_scroll_snap_y(p) != LV_SCROLL_SNAP_NONE)
+            lv_obj_update_snap(p, LV_ANIM_ON);
+}
+
+/* Gap between two ranges on one axis; 0 when they overlap. */
+static int32_t nav_gap(int32_t a1, int32_t a2, int32_t b1, int32_t b2)
+{
+    return b1 > a2 ? b1 - a2 : a1 > b2 ? a1 - b2 : 0;
+}
+
+static void nav_move(board_key_t key)
+{
+    static lv_obj_t *cand[NAV_MAX];
+    const int n = nav_collect(nav_scope(), cand, 0);
+    if (n == 0) return;
+    if (s_nav && !nav_candidate(s_nav)) nav_clear();
+
+    /* The first arrow shows where the ring is rather than moving it: the
+     * first control, reading order, top-left. */
+    if (!s_nav) {
+        lv_obj_t *best = NULL;
+        lv_area_t ba = {0};
+        for (int i = 0; i < n; i++) {
+            lv_area_t a;
+            lv_obj_get_coords(cand[i], &a);
+            if (!best || a.y1 < ba.y1 - 8 || (a.y1 <= ba.y1 + 8 && a.x1 < ba.x1)) {
+                best = cand[i];
+                ba = a;
+            }
+        }
+        nav_set(best);
+        s_nav_arrived = true;
+        return;
+    }
+
+    lv_area_t c;
+    lv_obj_get_coords(s_nav, &c);
+    const bool horiz = key == BOARD_KEY_LEFT || key == BOARD_KEY_RIGHT;
+    lv_obj_t *best = NULL;
+    int64_t best_score = 0;
+    for (int i = 0; i < n; i++) {
+        lv_obj_t *o = cand[i];
+        if (o == s_nav) continue;
+        lv_area_t a;
+        lv_obj_get_coords(o, &a);
+        /* Wholly on that side (a few px of tolerance for touching edges), or
+         * failing that its centre is: a wide row below a narrow button is
+         * still "down" from it. */
+        int32_t ahead;
+        switch (key) {
+        case BOARD_KEY_RIGHT: ahead = a.x1 - c.x2; break;
+        case BOARD_KEY_LEFT:  ahead = c.x1 - a.x2; break;
+        case BOARD_KEY_DOWN:  ahead = a.y1 - c.y2; break;
+        default:              ahead = c.y1 - a.y2; break;
+        }
+        if (ahead < -4) {
+            const int32_t cc = horiz ? (c.x1 + c.x2) / 2 : (c.y1 + c.y2) / 2;
+            const int32_t ac = horiz ? (a.x1 + a.x2) / 2 : (a.y1 + a.y2) / 2;
+            const bool fwd = key == BOARD_KEY_RIGHT || key == BOARD_KEY_DOWN;
+            if (fwd ? ac <= cc : ac >= cc) continue;
+            ahead = fwd ? ac - cc : cc - ac;
+        }
+        if (ahead < 0) ahead = 0;
+        /* Sideways distance counts three times over: in a grid the next
+         * column on the same row must beat a closer cell on the row below. */
+        const int32_t side = horiz ? nav_gap(c.y1, c.y2, a.y1, a.y2)
+                                   : nav_gap(c.x1, c.x2, a.x1, a.x2);
+        const int64_t score = (int64_t)ahead + 3 * (int64_t)side;
+        if (!best || score < best_score) { best = o; best_score = score; }
+    }
+    if (best) nav_set(best);
+    s_nav_arrived = s_nav != NULL;
+}
+
+/* What a finger does, in the order a finger does it -- RELEASED is where LVGL
+ * toggles a checkable control, CLICKED is where most handlers live -- and
+ * stopping if any of it deleted the control. */
+static void nav_press(void)
+{
+    lv_obj_t *o = s_nav;
+    if (!o || !nav_candidate(o)) { nav_clear(); return; }
+    if (find_field(o)) { nav_clear(); activate(o); return; }
+    static const lv_event_code_t seq[] = {
+        LV_EVENT_PRESSED, LV_EVENT_RELEASED, LV_EVENT_SHORT_CLICKED, LV_EVENT_CLICKED,
+    };
+    for (size_t i = 0; i < sizeof seq / sizeof seq[0]; i++)
+        if (lv_obj_send_event(o, seq[i], NULL) != LV_RESULT_OK) return;
+}
+
+/* A key with no field being edited. */
+static void nav_key(board_key_t key, char ch)
+{
+    switch (key) {
+    case BOARD_KEY_LEFT: case BOARD_KEY_RIGHT:
+    case BOARD_KEY_UP:   case BOARD_KEY_DOWN:
+        nav_move(key);
+        break;
+    case BOARD_KEY_ENTER:
+        nav_press();
+        break;
+    case BOARD_KEY_ESC:
+        nav_clear();
+        if (s_key_action) s_key_action((int)BOARD_KEY_ESC);
+        break;
+    case BOARD_KEY_CHAR:
+        /* Typing on a field the ring is on starts editing it, with that
+         * character: an editor that opened without taking focus (a new note)
+         * should not swallow the first word until somebody presses Enter. */
+        if (s_nav && s_nav_arrived && find_field(s_nav)) {
+            lv_obj_t *ta = s_nav;
+            nav_clear();
+            activate(ta);
+            if (focused_ta() == ta) lv_textarea_add_char(ta, (uint32_t)ch);
+        }
+        break;
+    default: break;
+    }
+}
+
 /* One key's effect on the focused field. Split out because the repeat below
  * has to reach exactly the same code the first press did. */
 static void apply_key(board_key_t key, char ch)
 {
     /* Tab can begin editing when no field is active. */
     if (key == BOARD_KEY_TAB) {
-        input_field_t *start = find_field(s_active);
+        input_field_t *start = find_field(s_active ? s_active : s_nav);
         input_field_t *f = start && start->next ? start->next : s_fields;
         input_field_t *first = f;
         while (f) {
-            if (eligible(f->obj)) { activate(f->obj); break; }
+            if (eligible(f->obj)) { nav_clear(); activate(f->obj); break; }
             f = f->next ? f->next : s_fields;
             if (f == first) break;
         }
@@ -919,7 +1140,7 @@ static void apply_key(board_key_t key, char ch)
     }
 
     lv_obj_t *ta = focused_ta();
-    if (ta == NULL) return;
+    if (ta == NULL) { nav_key(key, ch); return; }
     switch (key) {
     case BOARD_KEY_CHAR:      lv_textarea_add_char(ta, (uint32_t)ch); break;
     case BOARD_KEY_BACKSPACE: lv_textarea_delete_char(ta); break;
@@ -940,7 +1161,9 @@ static void apply_key(board_key_t key, char ch)
         }
         break;
     case BOARD_KEY_ESC:
+        /* Out of the field, and the ring on it: the arrows carry on from here. */
         os_input_hide();
+        nav_set(ta);
         break;
     default: break;   /* modifiers are already applied; F-keys are unbound */
     }
@@ -1015,7 +1238,7 @@ static void key_tick(lv_timer_t *t)
     if (s_kb_mode == OS_KB_ONSCREEN) { s_held = BOARD_KEY_NONE; return; }
     /* A field that has gone away takes the repeat with it -- otherwise closing
      * a screen mid-hold leaves a key deleting into whatever is focused next. */
-    if (focused_ta() == NULL) { s_held = BOARD_KEY_NONE; return; }
+    if (focused_ta() == NULL && s_nav == NULL) { s_held = BOARD_KEY_NONE; return; }
     /* Signed difference, so the comparison survives the tick counter wrapping
      * -- which it does every 49 days, and a keyboard that stops repeating on
      * one particular afternoon is a bug nobody would ever reproduce. */

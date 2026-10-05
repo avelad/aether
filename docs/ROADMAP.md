@@ -70,7 +70,7 @@ builds.
 | Phase | State | Outstanding |
 |---|---|---|
 | [0 · Platform, build and bring-up](#phase-0--platform-build-and-bring-up) | ✅ | V1 power-button GPIO; boot time on V2/AIR |
-| [1 · OS shell](#phase-1--os-shell) | ✅ | Arrow-key focus between widgets; AMOLED sleep vs. blank measurement |
+| [1 · OS shell](#phase-1--os-shell) | ✅ | AMOLED sleep vs. blank measurement; arrow navigation on the board |
 | [2 · Core apps](#phase-2--core-apps) | 🟡 | Compass on the other IMU variants |
 | [3 · GNSS and offline maps](#phase-3--gnss-and-offline-maps) | ✅ | Remote ID track polyline from a real aircraft |
 | [4 · Online maps](#phase-4--online-maps) | ✅ | — |
@@ -128,7 +128,7 @@ builds.
 | Lock screen | ✅ | Swipe or 6-digit PIN; private notifications; PIN from the physical number row |
 | Power and screen (`os_power`) | ✅ | Auto-off, wake locks, brightness; battery screen with live draw, voltage, temperature and health; charging vs. plugged-in vs. battery switched off |
 | Input | ✅ | On-screen keyboard with six per-language layouts and accent popovers; numeric keypad; multiline; explicit focus except attached physical-only entry; keyboard viewport and covered-view isolation; clipboard; colour emoji OS-wide (three picker pages) |
-| Keyboard accessory — input | ✅ | Detection by GPIO with hot-plug, key matrix into the focused field, Tab/Backspace/arrows with repeat, logo key → Home, mic key → Recorder, rotation override, backlight, three status LEDs (radio activity / modifiers / off) |
+| Keyboard accessory — input | ✅ | Detection by GPIO with hot-plug, key matrix into the focused field, Tab/Backspace/arrows with repeat, arrows move a ring between controls outside a field (Enter presses, Esc goes back; simulator 2026-10-05, board check owed), logo key → Home, mic key → Recorder, rotation override, backlight, three status LEDs (radio activity / modifiers / off) |
 | Rotation | ✅ | Auto and fixed angles; touch transformed; keyboard override restores the user's choice on unplug |
 | i18n | ✅ | Six languages (ES, EN, FR, DE, IT, PT); per-app catalogues; `--audit-fonts` checks every label |
 | Settings | ✅ | Sectioned home; display, date/time (SNTP, GNSS, DST-aware zones), battery, network, sensors, storage, notifications, keyboard, lock, language, about, factory reset |
@@ -136,7 +136,6 @@ builds.
 
 **Open**
 
-- Arrow keys move within a field, not between widgets.
 - Whether `SetScreenSleep()` saves meaningfully more than blanking on the AMOLED
   (HARDWARE §3) — not measured.
 - Keyboard detach detection while a key is pending (the detect line doubles as

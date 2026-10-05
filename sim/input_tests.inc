@@ -218,6 +218,57 @@ static void input_contract_pass(int wide)
     os_input_set_kb_mode(OS_KB_BOTH);
 }
 
+/* Arrow navigation outside a field: the ring moves, Enter edits, the arrows
+ * never leave a field being edited, Esc leaves the ring on it and keys after
+ * Esc type nothing, a touch clears the ring, and Esc with nothing being
+ * edited is the back key. */
+static void input_nav_pass(int wide)
+{
+    const os_view_t fixture = {.on_create = input_test_create};
+    os_ui_set_rotation_mode(wide ? 90 : 0); settle(80);
+    setenv("AETHER_KEYBOARD", "1", 1); os_input_set_kb_mode(OS_KB_BOTH);
+    os_app_open("settings"); os_view_push(&fixture); settle(80);
+    lv_obj_t *root = input_test_root;
+    sim_key_push(BOARD_KEY_DOWN, 0); settle(40);
+    step("first arrow rings the first control without editing it",
+         lv_obj_has_state(input_test_first, LV_STATE_FOCUS_KEY) &&
+         !lv_obj_has_state(input_test_first, LV_STATE_FOCUSED));
+    sim_key_push(BOARD_KEY_DOWN, 0); settle(40);
+    step("down moves the ring to the control below",
+         lv_obj_has_state(input_test_last, LV_STATE_FOCUS_KEY) &&
+         !lv_obj_has_state(input_test_first, LV_STATE_FOCUS_KEY));
+    input_test_shot("nav-ring", wide);
+    sim_key_push(BOARD_KEY_UP, 0); settle(40);
+    step("up moves it back", lv_obj_has_state(input_test_first, LV_STATE_FOCUS_KEY));
+    sim_key_push(BOARD_KEY_ENTER, 0); settle(40);
+    step("Enter on a ringed field edits it and drops the ring",
+         lv_obj_has_state(input_test_first, LV_STATE_FOCUSED) &&
+         !lv_obj_has_state(input_test_first, LV_STATE_FOCUS_KEY));
+    sim_key_push(BOARD_KEY_DOWN, 0); sim_key_push(BOARD_KEY_UP, 0);
+    sim_key_push(BOARD_KEY_RIGHT, 0); settle(40);
+    step("arrows never leave a field being edited",
+         lv_obj_has_state(input_test_first, LV_STATE_FOCUSED) &&
+         !lv_obj_has_state(input_test_last, LV_STATE_FOCUS_KEY));
+    sim_key_push(BOARD_KEY_ESC, 0); settle(40);
+    step("Esc ends editing and leaves the ring on the field",
+         !lv_obj_has_state(input_test_first, LV_STATE_FOCUSED) &&
+         lv_obj_has_state(input_test_first, LV_STATE_FOCUS_KEY));
+    sim_key_push(BOARD_KEY_CHAR, 'Q'); settle(40);
+    step("keys after Esc type nothing", !strcmp(lv_textarea_get_text(input_test_first), "First field"));
+    sim_key_push(BOARD_KEY_DOWN, 0); settle(40);
+    sim_key_push(BOARD_KEY_CHAR, '5'); settle(40);
+    step("typing on a field the arrows reached edits it",
+         lv_obj_has_state(input_test_last, LV_STATE_FOCUSED) &&
+         !strcmp(lv_textarea_get_text(input_test_last), "1235"));
+    sim_key_push(BOARD_KEY_ESC, 0); settle(40);
+    input_test_tap(input_test_first); settle(40);
+    step("a touch clears the ring", !lv_obj_has_state(input_test_last, LV_STATE_FOCUS_KEY));
+    os_input_hide(); settle(30);
+    sim_key_push(BOARD_KEY_ESC, 0); settle(80);
+    step("Esc with nothing being edited goes back", input_test_root != root || input_test_foreground() != root);
+    os_app_home(); settle(40);
+}
+
 static void input_wifi_pass(int wide)
 {
     for (int cred = 1; cred <= 2; cred++) {
@@ -364,6 +415,7 @@ static int run_input_smoke_test(void)
     os_i18n_set_lang(OS_LANG_EN); os_ui_set_keyboard_landscape(false);
     for (int wide = 0; wide < 2; wide++) {
         input_contract_pass(wide);
+        input_nav_pass(wide);
         input_wifi_pass(wide);
         input_extra_pass(wide);
     }

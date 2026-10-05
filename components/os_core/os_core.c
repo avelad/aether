@@ -664,6 +664,13 @@ static void key_action(int key)
      * microphone, say -- which is the right answer to a key nobody can act on:
      * nothing happens and no screen changes underneath. */
     if (key == BOARD_KEY_RECORD) { os_app_open("recorder"); return; }
+    /* Esc with no field being edited is the back key: a modal first, as a
+     * tap outside it would, then the view stack. */
+    if (key == BOARD_KEY_ESC) {
+        if (os_modal_is_open()) os_modal_close();
+        else os_view_pop();
+        return;
+    }
 }
 
 /* ONE GLYPH PER POWER STATE, AND THE COLOUR ON TOP.

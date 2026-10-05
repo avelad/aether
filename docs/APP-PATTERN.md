@@ -615,3 +615,15 @@ view and must be unregistered when its composer is destroyed. Closing restores
 the viewport. `os_input_hide()` ends editing and clears focus and the keyboard's
 binding; do not remove `LV_STATE_FOCUSED` manually. Single-line OK/Enter raises
 `LV_EVENT_READY` before ending editing; multiline Enter inserts a newline.
+
+**Arrow keys on the accessory.** With no field being edited, the arrows move a
+ring (`LV_STATE_FOCUS_KEY`, drawn inside the control's edge) to the nearest
+control in that direction within the same scope; Enter presses it the way a
+finger does (PRESSED, RELEASED, SHORT_CLICKED, CLICKED) or starts editing a
+field, Esc goes back (closing a modal first), and a touch clears the ring.
+Inside a field being edited the arrows only move the cursor -- they never leave
+it; Esc ends editing and leaves the ring on the field. Typing on a field the
+arrows reached starts editing it; after Esc, keys type nothing until a field is
+chosen again. A control is reachable if it is clickable, has an event callback
+of its own (or is a bound field) and contains no reachable control: give inner
+containers no callbacks and clear their `LV_OBJ_FLAG_CLICKABLE`, as for touch.

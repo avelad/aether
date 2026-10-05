@@ -355,6 +355,7 @@ window, which never exits on its own — so a script must always pass a mode.
 | `--tilt pitch[,roll]` | Starts with the imaginary device tipped, as the arrow keys would leave it (see sim/README.md). The simulated field turns with it, so a tilted compass must still read 40°. | — |
 | `--panel amoled\|tft` | Which of the two shipping screens this run is. Default **amoled** (568×1232); `tft` is 540×1168. Same as `AETHER_PANEL`. | — |
 | `--tap x,y[,waitframes]` | With `--shot`: press and release at a point before capturing. Repeatable. | — |
+| `--keys <text>` | With `--shot`: type on the accessory keyboard after the taps (needs `AETHER_KEYBOARD=1`). `\t` Tab, `\b` Backspace, `\B` held Backspace, `\n` Enter, `\e` Esc, `\<` `\>` `\^` `\v` the arrows. | — |
 | `--drag x1,y1,x2,y2[,waitframes]` | With `--shot`: a real finger — press, move in steps, release. A scroll cannot be tested with a tap. | — |
 
 `--tap` and `--drag` are applied **in command-line order**, interleaved. They used to be two
