@@ -176,7 +176,8 @@ What the GNSS receiver is doing.
 - Lists JPEG and PNG images from `/sdcard/DCIM` (the card root if it has none),
   full screen with previous/next, and deletes.
 - Reads **QR codes** in the image being shown, from pixels already decoded, and
-  offers them in a banner.
+  offers them in a banner -- in JPEG images only: a PNG is handed to LVGL still
+  encoded, so there are no pixels here to scan.
 
 **What it does not do**
 - Edit, rotate, zoom, albums, or video.

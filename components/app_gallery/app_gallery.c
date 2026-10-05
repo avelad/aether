@@ -141,6 +141,12 @@ static lv_image_dsc_t s_dsc;
 /* What the picture on screen holds, refreshed whenever the picture changes. */
 EXT_RAM_BSS_ATTR static codes_result_t s_codes[4];
 static int            s_ncodes;
+/* What the button last showed. Reset with every scan, not kept for the life
+ * of the firmware: it was a function static, so after one QR had been shown a
+ * second one scanned in under the 300 ms poll (89-96 ms for a clean code on
+ * V1) went from 1 to 1 as far as this could tell -- the scan found the code
+ * and the button over the NEW viewer stayed hidden. */
+static int s_code_last = -1;
 
 static uint32_t be32(const uint8_t *p)
 {
@@ -358,6 +364,7 @@ static void scan_for_codes(void)
     const uint32_t mine = ++s_scan_epoch;
     if (s_code_lock) xSemaphoreTake(s_code_lock, portMAX_DELAY);
     s_ncodes = 0;
+    s_code_last = -1;   /* whatever this scan finds, the next poll shows it */
     if (s_code_lock) xSemaphoreGive(s_code_lock);
 
     if (!s_buf || s_dsc.header.cf != LV_COLOR_FORMAT_RGB565) return;
@@ -398,8 +405,7 @@ static void refresh_code_btn(void)
 static void code_poll_cb(lv_timer_t *t)
 {
     (void)t;
-    static int last = -1;
-    if (s_ncodes != last) { last = s_ncodes; refresh_code_btn(); }
+    if (s_ncodes != s_code_last) { s_code_last = s_ncodes; refresh_code_btn(); }
 }
 
 static void show_index(int idx)
