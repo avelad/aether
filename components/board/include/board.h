@@ -944,6 +944,10 @@ size_t board_lora_receive(uint8_t *buf, size_t cap, board_lora_rx_info_t *info);
  * timeout expires, which at SF12 is seconds -- never call it from the UI task. */
 bool board_lora_send(const uint8_t *buf, size_t len, uint32_t timeout_ms);
 
+/* How many times the receive poll found the radio out of receive and put it
+ * back. Should stay 0; anything else is a lost command or a chip fault. */
+uint32_t board_lora_rx_rearms(void);
+
 /* THE CEILING THE FITTED PA ACTUALLY REACHES, which is not what a community
  * configuration may ask for. Both the SX1262 and the LR1121 stop at +22 dBm, so
  * a config asking for the 27 that the 869.4-869.65 sub-band legally permits

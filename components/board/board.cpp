@@ -3168,6 +3168,27 @@ extern "C" bool board_coproc_power(bool on)
 #endif
 }
 
+#if BOARD_IS_BASE
+/* ONE TASK AT A TIME ON THE SX1262.
+ *
+ * mesh_rx polls the chip every 50 ms while the mesh task transmits, and
+ * nothing serialised them. The HAL waits for BUSY to fall before each command,
+ * but two tasks can both see it low: the second command then lands while the
+ * chip is still busy with the first, and the datasheet says it is ignored. If
+ * that one is the SetRx at the end of a transmit, the radio stays in standby,
+ * deaf, until the next transmit re-arms it. Every board_lora_* call that
+ * touches the chip holds this. */
+static bool s_lora_asleep;
+static SemaphoreHandle_t lora_mutex(void)
+{
+    static StaticSemaphore_t buf;
+    static SemaphoreHandle_t m = xSemaphoreCreateMutexStatic(&buf);
+    return m;
+}
+static void lora_lock(void) { xSemaphoreTake(lora_mutex(), portMAX_DELAY); }
+static void lora_unlock(void) { xSemaphoreGive(lora_mutex()); }
+#endif
+
 extern "C" bool board_lora_sleep(bool sleep)
 {
     auto &d = Driver::GetInstance();
@@ -3176,7 +3197,14 @@ extern "C" bool board_lora_sleep(bool sleep)
      * with, which is the point of asking the driver rather than the chip: the
      * base board ships with an SX1262 and the schematic allows others. */
     using Mode = Driver::RadioOperatingMode;
-    return d.SetRadioOperatingMode(sleep ? Mode::kSleep : Mode::kStandby);
+    lora_lock();
+    const bool ok = d.SetRadioOperatingMode(sleep ? Mode::kSleep : Mode::kStandby);
+    /* Asleep means nobody polls it: an SPI transaction is what wakes an SX1262,
+     * so a receive loop still asking for its IRQs would undo the sleep, and the
+     * RX watchdog below would put a radio back to listening in airplane mode. */
+    s_lora_asleep = sleep;
+    lora_unlock();
+    return ok;
 #elif BOARD_IS_V2
     /* V2 IS FITTED, NOT POPULATED-AT-CHOICE. V1 asks the driver "whatever
      * radio this board has"; V2's driver drops RadioOperatingMode entirely
@@ -3285,18 +3313,37 @@ extern "C" board_lora_kind_t board_lora_start(void)
 extern "C" void board_lora_stop(void)
 {
 #if BOARD_IS_BASE
+    lora_lock();
     if (s_lora_kind == BOARD_LORA_SX1262) {
         auto &d = Driver::GetInstance();
         if (d.chip().sx1262) d.chip().sx1262->SetSleep();
     }
     s_lora_cfg_valid = false;
+    lora_unlock();
 #endif
 }
+
+#if BOARD_IS_BASE
+static bool lora_configure_locked(const board_lora_cfg_t *cfg);
+#endif
 
 extern "C" bool board_lora_configure(const board_lora_cfg_t *cfg)
 {
 #if BOARD_IS_BASE
     if (!cfg || s_lora_kind != BOARD_LORA_SX1262) return false;
+    lora_lock();
+    const bool ok = lora_configure_locked(cfg);
+    lora_unlock();
+    return ok;
+#else
+    (void)cfg;
+    return false;
+#endif
+}
+
+#if BOARD_IS_BASE
+static bool lora_configure_locked(const board_lora_cfg_t *cfg)
+{
     auto &d = Driver::GetInstance();
     if (!d.chip().sx1262) return false;
     auto &r = *d.chip().sx1262;
@@ -3332,26 +3379,69 @@ extern "C" bool board_lora_configure(const board_lora_cfg_t *cfg)
     s_lora_cfg_valid = true;
 
     /* Straight back to listening: everything this radio is for starts with
-     * hearing somebody else. */
+     * hearing somebody else. Configuring is also how a sleeping radio wakes. */
+    s_lora_asleep = false;
     return r.StartReceive();
-#else
-    (void)cfg;
-    return false;
-#endif
 }
+#endif
+
+#if BOARD_IS_BASE
+static size_t lora_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t *info);
+#endif
 
 extern "C" size_t board_lora_receive(uint8_t *buf, size_t cap,
                                      board_lora_rx_info_t *info)
 {
 #if BOARD_IS_BASE
     if (!buf || cap == 0 || s_lora_kind != BOARD_LORA_SX1262) return 0;
+    lora_lock();
+    const size_t n = lora_receive_locked(buf, cap, info);
+    lora_unlock();
+    return n;
+#else
+    (void)buf; (void)cap; (void)info;
+    return 0;
+#endif
+}
+
+#if BOARD_IS_BASE
+static uint32_t s_lora_rearms;
+static int64_t  s_lora_mode_checked_us;
+
+/* THE RECEIVER MUST STILL BE LISTENING, AND NOTHING ELSE WOULD NOTICE.
+ *
+ * Measured on V1, 2026-10-05: in a 95-minute soak the radio heard ~9 packets a
+ * minute, then nothing for 27 minutes, and started hearing again right after
+ * our own next transmit -- the one thing that re-arms RX. Continuous RX never
+ * leaves receive on its own, so a radio found anywhere else was put there by a
+ * lost command or a chip fault. Once a second, when nothing is pending, ask the
+ * chip its mode; if it is not receiving, re-arm it and say so, because the
+ * count is the evidence for which of the two it was. */
+static void lora_rx_watchdog_locked(usp_cpp_bus_driver::Sx126x &r)
+{
+    const int64_t now = esp_timer_get_time();
+    if (now - s_lora_mode_checked_us < 1000000) return;
+    s_lora_mode_checked_us = now;
+    sx126x_chip_status_t st = {};
+    if (!r.GetChipStatus(st) || st.chip_mode == SX126X_CHIP_MODE_RX) return;
+    s_lora_rearms++;
+    const bool ok = r.StartReceive();
+    ESP_LOGW(TAG, "LoRa: radio found in mode %d, not receiving; re-armed (%s, %lu so far)",
+             (int)st.chip_mode, ok ? "ok" : "failed", (unsigned long)s_lora_rearms);
+}
+
+static size_t lora_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t *info)
+{
     auto &d = Driver::GetInstance();
-    if (!d.chip().sx1262) return 0;
+    if (!d.chip().sx1262 || s_lora_asleep) return 0;
     auto &r = *d.chip().sx1262;
 
     sx126x_irq_mask_t irq = 0;
     if (!r.GetIrqStatus(irq)) return 0;
-    if (irq == 0) return 0;
+    if (irq == 0) {
+        if (s_lora_cfg_valid) lora_rx_watchdog_locked(r);
+        return 0;
+    }
 
     size_t out = 0;
     if (irq & SX126X_IRQ_RX_DONE) {
@@ -3393,16 +3483,39 @@ extern "C" size_t board_lora_receive(uint8_t *buf, size_t cap,
      * is still listening and does not need re-arming. */
     r.ClearIrqStatus(SX126X_IRQ_ALL);
     return out;
+}
+#endif
+
+extern "C" uint32_t board_lora_rx_rearms(void)
+{
+#if BOARD_IS_BASE
+    return s_lora_rearms;
 #else
-    (void)buf; (void)cap; (void)info;
     return 0;
 #endif
 }
+
+#if BOARD_IS_BASE
+static bool lora_send_locked(const uint8_t *buf, size_t len, uint32_t timeout_ms);
+#endif
 
 extern "C" bool board_lora_send(const uint8_t *buf, size_t len, uint32_t timeout_ms)
 {
 #if BOARD_IS_BASE
     if (!buf || len == 0 || s_lora_kind != BOARD_LORA_SX1262) return false;
+    lora_lock();
+    const bool sent = lora_send_locked(buf, len, timeout_ms);
+    lora_unlock();
+    return sent;
+#else
+    (void)buf; (void)len; (void)timeout_ms;
+    return false;
+#endif
+}
+
+#if BOARD_IS_BASE
+static bool lora_send_locked(const uint8_t *buf, size_t len, uint32_t timeout_ms)
+{
     auto &d = Driver::GetInstance();
     if (!d.chip().sx1262) return false;
     auto &r = *d.chip().sx1262;
@@ -3447,11 +3560,8 @@ extern "C" bool board_lora_send(const uint8_t *buf, size_t len, uint32_t timeout
      * transmit is a node that silently stops hearing the mesh. */
     r.StartReceive();
     return sent;
-#else
-    (void)buf; (void)len; (void)timeout_ms;
-    return false;
-#endif
 }
+#endif
 
 extern "C" int8_t board_lora_max_power_dbm(void)
 {
