@@ -309,7 +309,19 @@ arrived and runs continuously; what remains is the measured, long-duration part.
       with the screen off ≈ 3.9 h. Owed: Wi-Fi associated, Ethernet with a link,
       brightness levels, the USB side.
 - [ ] **Soak run.** Multi-hour run with Remote ID, Meshtastic and the scanners
-      on; heap minimum, task stacks, no watchdog.
+      on; heap minimum, task stacks, no watchdog. **First pass, 95 min on V1
+      (2026-10-05)**, Remote ID + Meshtastic (scanners fed by the sniffer;
+      Bluetooth host and Wi-Fi off), screen mostly off: one boot, no panic or
+      watchdog. Internal free 151.9 KB (minimum 78 KB, reached during boot),
+      DMA 113.6 KB, both unchanged from minute 5 to the end; PSRAM one 3.3 KB
+      step and otherwise flat. Lowest stack headroom outside system tasks:
+      `mesh_rx` 1452 bytes, reached in the first 5 minutes and unchanged after.
+      Meshtastic heard 587 packets, 0 malformed, but none from 11:48 to 12:15 —
+      ~9/min before — then resumed right after our own telemetry TX; whether
+      the mesh went quiet or the receiver stalled is not established (no
+      reference node on air during the gap). Afterwards a T-Deck DM was
+      received and acked (ack at the T-Deck 14 s after sending). Owed: a
+      multi-hour run that logs the radio's own activity, to settle the gap.
 - [x] **Airplane mode** cuts the co-processor rail and recovers the link (2026-09-30, HARDWARE §2).
 - [ ] Meshtastic position broadcast and QR links on the air (Phase 6); the rest of v2 was checked 2026-09-30.
 - [x] Level sign checks (fixed, 2026-10-01); Compass on V1's ICM-20948 incl. the rotation correction. Owed on other hardware: the QMI8658 variant, V2/AIR axes (Phase 2).
