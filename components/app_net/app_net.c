@@ -216,10 +216,9 @@ static void tool_selected(lv_event_t *e)
     view_t next = (view_t)(intptr_t)lv_event_get_user_data(e);
     if (s_detail_root) os_view_pop();
     s_view = next;
-    s_editing = false;
-    snapshot_current();
-    s_last_view = -1;
-    body_build();
+    /* The LAN action already chooses both the target and the operation. */
+    s_target_field = NULL;
+    start_job(view_job(next));
 }
 
 static void detail_label(lv_obj_t *parent, const char *text, uint32_t color, bool big)
