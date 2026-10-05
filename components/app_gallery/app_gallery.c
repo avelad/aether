@@ -38,6 +38,7 @@
 #include "os_codeinfo.h"
 #include "os_swipe.h"
 #include "esp_attr.h"
+#include "src/libs/lodepng/lodepng.h"
 
 #define DCIM_DIR    "/sdcard/DCIM"
 #define ROOT_DIR    "/sdcard"
@@ -179,9 +180,14 @@ static bool image_size(const uint8_t *d, size_t n, uint32_t *w, uint32_t *h)
     return false;
 }
 
+/* Bytes of the encoded PNG in s_buf; 0 when s_buf holds decoded pixels. */
+static size_t s_png_len;
+static uint32_t s_png_w, s_png_h;
+
 static void free_image(void)
 {
     s_ncodes = 0;
+    s_png_len = 0;
     if (s_buf) { free(s_buf); s_buf = NULL; }
     /* s_fit is not freed here: it is sized by the stage, not by the picture,
      * and the next image wants the same one. It goes with the app. */
@@ -261,6 +267,9 @@ static bool load_image(int idx)
     s_dsc.header.h = (uint16_t)h;
     s_dsc.data = s_buf;
     s_dsc.data_size = got;
+    s_png_len = got;
+    s_png_w = w;
+    s_png_h = h;
     return true;
 }
 
@@ -295,8 +304,8 @@ static int image_ordinal(int idx)          /* 1-based position among images */
  *
  * Free, or nearly: the viewer has already decoded the image to RGB565, so the
  * scanner reads the buffer that is on screen rather than touching the file
- * again. Only for images decoded to pixels -- a PNG still handed over encoded
- * has nothing to scan. */
+ * again. A PNG is handed to LVGL still encoded, so the scan task decodes its
+ * own copy of the file (scan_png). */
 static lv_obj_t      *s_code_btn;
 
 static void code_btn_cb(lv_event_t *e)
@@ -332,7 +341,73 @@ static void code_btn_cb(lv_event_t *e)
 static SemaphoreHandle_t s_code_lock;
 static volatile uint32_t s_scan_epoch;
 
-typedef struct { uint8_t *px; uint32_t epoch; } scan_job_t;
+/* `px` is the RGB565 the viewer already shrank, or NULL and `png` is a copy of
+ * the file: a PNG reaches LVGL still encoded, so its pixels exist nowhere the
+ * scanner can read until this task decodes them. */
+typedef struct { uint8_t *px; uint8_t *png; size_t png_len; uint32_t epoch; } scan_job_t;
+
+/* The pixel budget the JPEG path scans at (GAL_SCAN_W x GAL_SCAN_H), kept for
+ * any shape: aspect is preserved rather than letterboxed into a portrait box. */
+#define GAL_SCAN_PIXELS ((uint32_t)GAL_SCAN_W * GAL_SCAN_H)
+/* White added round the picture. A QR needs a quiet zone of four modules, and
+ * a PNG cropped to the symbol's edge -- what generators and screenshots of
+ * one often are -- has none. */
+#define GAL_SCAN_PAD 16
+
+/* Decode a PNG to grey, flattened onto white and box-filtered down to the
+ * scan budget. White, not black, under transparency: a QR exported as black
+ * modules on a transparent background is the common case, and lodepng's own
+ * conversion to grey takes the red channel and ignores alpha, which turns
+ * that whole picture black. Returns the scan result count, or 0. */
+static int scan_png(const uint8_t *png, size_t len, codes_result_t *out)
+{
+    /* LVGL'S LODEPNG IS NOT UPSTREAM'S. Its decoder hands back an
+     * lv_draw_buf_t * through the `unsigned char **`, not the pixels: reading
+     * that pointer as RGBA scans the buffer's header and whatever follows.
+     * The pixels are RGBA8888 (lodepng_convert's order) at its stride. */
+    unsigned char *raw = NULL;
+    unsigned w = 0, h = 0;
+    const unsigned err = lodepng_decode32(&raw, &w, &h, png, len);
+    lv_draw_buf_t *db = (lv_draw_buf_t *)raw;
+    if (err != 0 || !db || !w || !h) {
+        if (db) lv_draw_buf_destroy(db);
+        return 0;
+    }
+    const uint8_t *rgba = db->data;
+    const size_t stride = db->header.stride;
+
+    /* Integer scale-down factor, never up: a box filter over whole source
+     * pixels keeps module edges sharp enough and costs one pass. */
+    uint32_t f = 1;
+    while ((uint64_t)(w / f) * (h / f) > GAL_SCAN_PIXELS) f++;
+    const int dw = (int)(w / f), dh = (int)(h / f);
+    const int gw = dw + 2 * GAL_SCAN_PAD, gh = dh + 2 * GAL_SCAN_PAD;
+    uint8_t *gray = heap_caps_malloc((size_t)gw * gh, MALLOC_CAP_SPIRAM);
+    if (!gray) gray = malloc((size_t)gw * gh);
+    if (!gray) { lv_draw_buf_destroy(db); return 0; }
+    memset(gray, 255, (size_t)gw * gh);
+
+    for (int y = 0; y < dh; y++) {
+        uint8_t *row = gray + (size_t)(y + GAL_SCAN_PAD) * gw + GAL_SCAN_PAD;
+        for (int x = 0; x < dw; x++) {
+            uint32_t sum = 0;
+            for (uint32_t sy = 0; sy < f; sy++) {
+                const uint8_t *p = rgba + (size_t)(y * f + sy) * stride + (size_t)x * f * 4;
+                for (uint32_t sx = 0; sx < f; sx++, p += 4) {
+                    /* BT.601 luma, then alpha over white. */
+                    const uint32_t l = (77u * p[0] + 150u * p[1] + 29u * p[2]) >> 8;
+                    sum += (l * p[3] + 255u * (255u - p[3])) / 255u;
+                }
+            }
+            row[x] = (uint8_t)(sum / (f * f));
+        }
+    }
+    lv_draw_buf_destroy(db);
+
+    const int n = codes_scan_gray(gray, gw, gh, gw, out, 1);
+    free(gray);
+    return n;
+}
 
 static void scan_task_entry(void *arg)
 {
@@ -346,8 +421,9 @@ static void scan_task_entry(void *arg)
      * ~1 KB each, four made a 4,176-byte frame on this 8 KB task before the
      * decoder below it had used a byte (-Wframe-larger-than=4096, 2026-09-30). */
     codes_result_t found[1];
-    const int n = codes_scan_rgb565(job->px, GAL_SCAN_W, GAL_SCAN_H,
-                                    GAL_SCAN_W * 2, found, 1);
+    const int n = job->px ? codes_scan_rgb565(job->px, GAL_SCAN_W, GAL_SCAN_H,
+                                              GAL_SCAN_W * 2, found, 1)
+                          : scan_png(job->png, job->png_len, found);
     if (s_code_lock) xSemaphoreTake(s_code_lock, portMAX_DELAY);
     if (job->epoch == s_scan_epoch) {         /* still the picture on screen */
         memcpy(s_codes, found, sizeof(found));
@@ -355,6 +431,7 @@ static void scan_task_entry(void *arg)
     }
     if (s_code_lock) xSemaphoreGive(s_code_lock);
     free(job->px);
+    free(job->png);
     free(job);
     vTaskDelete(NULL);
 }
@@ -367,7 +444,28 @@ static void scan_for_codes(void)
     s_code_last = -1;   /* whatever this scan finds, the next poll shows it */
     if (s_code_lock) xSemaphoreGive(s_code_lock);
 
-    if (!s_buf || s_dsc.header.cf != LV_COLOR_FORMAT_RGB565) return;
+    if (!s_buf) return;
+
+    if (s_png_len) {
+        /* A PNG, still encoded. The task decodes its own copy: s_buf belongs
+         * to the viewer and is freed the moment the next picture opens. The
+         * decoded RGBA is w*h*4, bounded like a JPEG's pixels are. */
+        const size_t len = s_png_len;
+        if ((uint64_t)s_png_w * s_png_h * 4 > DECODED_MAX) return;
+        uint8_t *copy = heap_caps_malloc(len, MALLOC_CAP_SPIRAM);
+        if (!copy) return;
+        memcpy(copy, s_buf, len);
+        scan_job_t *job = calloc(1, sizeof *job);
+        if (!job) { free(copy); return; }
+        job->png = copy;
+        job->png_len = len;
+        job->epoch = mine;
+        if (xTaskCreatePinnedToCore(scan_task_entry, "gal_scan", 8192, job, 3, NULL, 1)
+                != pdPASS) { free(copy); free(job); }
+        return;
+    }
+
+    if (s_dsc.header.cf != LV_COLOR_FORMAT_RGB565) return;
     if (!s_full_w || !s_full_h || !board_ppa_init()) return;
 
     const size_t need = (size_t)GAL_SCAN_W * GAL_SCAN_H * 2;
@@ -378,7 +476,7 @@ static void scan_for_codes(void)
     if (!board_ppa_fit(s_buf, s_full_w, s_full_h, px, cap,
                        GAL_SCAN_W, GAL_SCAN_H, 0)) { free(px); return; }
 
-    scan_job_t *job = malloc(sizeof *job);
+    scan_job_t *job = calloc(1, sizeof *job);
     if (!job) { free(px); return; }
     job->px = px;
     job->epoch = mine;
@@ -444,7 +542,12 @@ static void show_index(int idx)
          * The scale is only ever down: a photo smaller than the stage is left
          * alone, which is what the old `z > 256` guard said. */
         bool fitted = false;
-        if ((int32_t)s_dsc.header.w > vw || (int32_t)s_dsc.header.h > vh) {
+        /* Only pixels can be fitted. A PNG is still encoded in s_buf, and
+         * handing it to the PPA as w x h of RGB565 reads megabytes past the end
+         * of a file-sized buffer; LVGL scales it in software instead, which
+         * LODEPNG's whole-frame decode has always been fine with. */
+        if (s_dsc.header.cf == LV_COLOR_FORMAT_RGB565 &&
+            ((int32_t)s_dsc.header.w > vw || (int32_t)s_dsc.header.h > vh)) {
             const uint32_t ow = (uint32_t)(vw & ~1), oh = (uint32_t)(vh & ~1);
             const size_t need = (size_t)ow * oh * 2;
             const size_t align = board_ppa_align();
