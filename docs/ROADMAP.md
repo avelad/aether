@@ -319,8 +319,19 @@ arrived and runs continuously; what remains is the measured, long-duration part.
       ~9/min before — then resumed right after our own telemetry TX; whether
       the mesh went quiet or the receiver stalled is not established (no
       reference node on air during the gap). Afterwards a T-Deck DM was
-      received and acked (ack at the T-Deck 14 s after sending). Owed: a
-      multi-hour run that logs the radio's own activity, to settle the gap.
+      received and acked (ack at the T-Deck 14 s after sending). **Second
+      pass, 3 h 10 min on V1 (2026-10-05, 13:17-16:27)**, after the SX1262
+      fix (748a6e7), same radios, with a stock T-Deck on the Mac logging every
+      packet it heard as a witness: one boot, no panic or watchdog; internal
+      free 152.1 KB and DMA 113.8 KB, unchanged from minute 1 to the end;
+      PSRAM within 1.3 KB; stack headroom unchanged (`mesh_rx` 1452 bytes).
+      Meshtastic heard 487 packets, 0 malformed; longest silence 159 s,
+      against the witness's longest of 166 s on a 614-packet log -- the
+      morning's 27-minute gap did not recur. The receive watchdog never
+      fired, apart from one re-arm forced on purpose at the start (sleep and
+      wake the radio; re-armed in 0.7 s and kept receiving). A T-Deck DM was
+      received and acked in 4.5 s. Owed: a run of several hours more; the
+      first gap's cause stays unproven (the race the fix closed, or not).
 - [x] **Airplane mode** cuts the co-processor rail and recovers the link (2026-09-30, HARDWARE §2).
 - [ ] Meshtastic position broadcast and QR links on the air (Phase 6); the rest of v2 was checked 2026-09-30.
 - [x] Level sign checks (fixed, 2026-10-01); Compass on V1's ICM-20948 incl. the rotation correction. Owed on other hardware: the QMI8658 variant, V2/AIR axes (Phase 2).
