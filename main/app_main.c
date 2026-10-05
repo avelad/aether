@@ -267,6 +267,7 @@ void app_main(void)
         return;
     }
     os_power_init();  /* screen auto-off + brightness */
+    os_notify_set_wake(os_power_wake);  /* a notification turns the screen on */
     os_power_button_start();  /* short press: screen. long press: the power menu */
     os_kbdled_init();  /* the keyboard's LEDs: radio activity or modifiers */
     os_audio_init();  /* volume + ringer */

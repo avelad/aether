@@ -5,7 +5,6 @@
 #include "aether_icons.h"
 #include "os_audio.h"
 #include "os_haptic.h"
-#include "os_power.h"
 
 #include <string.h>
 
@@ -760,6 +759,8 @@ const char *os_notify_take_ref(const char *app_id)
     return out;
 }
 
+static void (*s_wake)(void);   /* os_power_wake, set by app_main */
+
 static void post_ref(const char *app_id, os_note_level_t level,
                      const char *title, const char *body, const char *ref,
                      bool interrupt)
@@ -834,10 +835,15 @@ static void post_ref(const char *app_id, os_note_level_t level,
          * buzzed into a dark device, the banner gone before anyone could look.
          * os_power_wake() re-locks through its wake hook when a lock is set, so
          * the notification lands on the lock screen, not on an open device.
-         * Only when it interrupts: a muted app or a quiet update stays dark. */
-        os_power_wake();
+         * Only when it interrupts: a muted app or a quiet update stays dark.
+         * A hook, not a call: os_power sits above os_core, which needs this
+         * component, and the dependency would close a cycle that broke the
+         * link order. app_main connects it. */
+        if (s_wake) s_wake();
     }
 }
+
+void os_notify_set_wake(void (*wake)(void)) { s_wake = wake; }
 
 void os_notify_post_ref(const char *app_id, os_note_level_t level,
                         const char *title, const char *body, const char *ref)

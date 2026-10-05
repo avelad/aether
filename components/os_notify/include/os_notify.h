@@ -49,6 +49,11 @@ void os_notify_set_provider(const os_notify_provider_t *provider);
  * (the control center — os_ctrl). Optional. */
 void os_notify_set_header_builder(void (*builder)(lv_obj_t *parent));
 
+/* What turns the screen on when a notification interrupts. app_main passes
+ * os_power_wake; os_notify cannot call it directly without a dependency cycle
+ * (os_power -> os_powermenu -> os_core -> os_notify). */
+void os_notify_set_wake(void (*wake)(void));
+
 /* Post a notification (safe from any task; runs under the UI lock). */
 void os_notify_post(const char *app_id, os_note_level_t level,
                     const char *title, const char *body);
