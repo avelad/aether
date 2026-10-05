@@ -350,6 +350,45 @@ static void test_arrivals(void)
     ieq(drained, RID_NEW_QUEUE, "overflow drops the excess, it does not overrun");
 }
 
+/* Measured on V1, 2026-10-03, against a transmitter cycling BT4, BT5, Wi-Fi
+ * Beacon and NAN with one address per carrier: every return to Bluetooth
+ * began with a Location from an address the table no longer held, which made
+ * a second row -- announced at once, by MAC -- before its Basic ID folded it
+ * back in. One aircraft, a "new aircraft" notification per cycle. */
+static void test_unidentified_rows_wait_for_a_name(void)
+{
+    printf("A row known only by address is not announced until it has a name\n");
+    rid_table_t t = {0};
+    char key[64];
+
+    /* First sighting is a Location: no name yet, so nothing to say. */
+    rid_table_ingest(&t, A1, ODID_TECH_BLE_LEGACY, -40, 0, LOCATION, 25, 1000);
+    CHECK(!rid_table_take_new(&t, key, sizeof key), "an address alone is not announced at once");
+    rid_table_ingest(&t, A1, ODID_TECH_BLE_LEGACY, -40, 0, BASIC_ID, 25, 1500);
+    CHECK(rid_table_take_new(&t, key, sizeof key), "the name announces it");
+    seq(key, "TEST0000000000000001", "by its UAS ID, not by the address it was first heard on");
+    CHECK(!rid_table_take_new(&t, key, sizeof key), "once");
+
+    /* Back on another carrier's address, Location first again. */
+    rid_table_ingest(&t, A2, ODID_TECH_BLE_LEGACY, -41, 0, LOCATION, 25, 60000);
+    CHECK(!rid_table_take_new(&t, key, sizeof key), "a known aircraft on another address is not new");
+    rid_table_ingest(&t, A2, ODID_TECH_BLE_LEGACY, -41, 0, BASIC_ID, 25, 60500);
+    ieq((long)t.n, 1, "folded back into one aircraft");
+    CHECK(!rid_table_take_new(&t, key, sizeof key), "and the merge announces nothing");
+
+    /* A transmitter that never sends its Basic ID is still an aircraft: it is
+     * announced by address once the grace has passed, from the periodic
+     * expiry sweep even if it has gone quiet meanwhile. */
+    uint8_t a3[6] = {0xde,0xad,0xbe,0xef,0x00,0x03};
+    rid_table_reset(&t);
+    rid_table_ingest(&t, a3, ODID_TECH_BLE_LEGACY, -45, 0, LOCATION, 25, 100000);
+    rid_table_expire(&t, 100000 + RID_ANNOUNCE_GRACE_MS - 1, 600000);
+    CHECK(!rid_table_take_new(&t, key, sizeof key), "not before the grace");
+    rid_table_expire(&t, 100000 + RID_ANNOUNCE_GRACE_MS, 600000);
+    CHECK(rid_table_take_new(&t, key, sizeof key), "announced by address after the grace");
+    seq(key, "DE:AD:BE:EF:00:03", "under the address, the only name it has");
+}
+
 int main(void)
 {
     printf("rid_table host tests\n");
@@ -361,6 +400,7 @@ int main(void)
     test_key();
     test_not_in_ble_list();
     test_arrivals();
+    test_unidentified_rows_wait_for_a_name();
 
     if (fails) { printf("%d FAILED\n", fails); return 1; }
     printf("rid_table: all pass\n");

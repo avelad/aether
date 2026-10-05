@@ -64,6 +64,7 @@ typedef struct {
 
     uint32_t first_seen_ms, last_seen_ms;
     uint32_t msg_count;
+    bool     announced;                 /* queued in newq once; see RID_ANNOUNCE_GRACE_MS */
 
     /* Everything heard so far, merged. Read it for every field on screen. */
     ODID_UAS_Data odid;
@@ -80,6 +81,10 @@ typedef struct {
  * eight arrivals inside one poll is already a swarm, and dropping the ninth
  * notification is better than growing a buffer nobody drains. */
 #define RID_NEW_QUEUE 8
+/* How long a row known only by its address waits for a Basic ID before it is
+ * announced by address. ASTM F3411 repeats the static messages every few
+ * seconds, so a real name nearly always arrives well inside this. */
+#define RID_ANNOUNCE_GRACE_MS 10000
 
 typedef struct {
     rid_aircraft_t e[RID_MAX];

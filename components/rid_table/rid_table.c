@@ -72,6 +72,7 @@ size_t rid_track_read(const rid_aircraft_t *a, rid_point_t *out, size_t out_len)
  * aircraft. */
 static void merge_into(rid_aircraft_t *dst, const rid_aircraft_t *src)
 {
+    dst->announced = dst->announced || src->announced;
     if (src->first_seen_ms < dst->first_seen_ms) dst->first_seen_ms = src->first_seen_ms;
     if (src->last_seen_ms > dst->last_seen_ms) {
         dst->last_seen_ms = src->last_seen_ms;
@@ -132,6 +133,24 @@ static void absorb(rid_aircraft_t *a, ODID_messagetype_t type, const ODID_UAS_Da
     default:
         break;
     }
+}
+
+/* ANNOUNCED WHEN IT HAS A NAME, NOT WHEN IT IS FIRST HEARD.
+ *
+ * This queued every new row at once. A row made from a message with no Basic ID
+ * is keyed by address, and a transmitter with one address per carrier comes
+ * back on Bluetooth with a Location first -- so each return made a second row,
+ * announced by MAC, that its Basic ID then folded into the aircraft already
+ * known. Measured on V1, 2026-10-03: one transmitter, a "new aircraft"
+ * notification per carrier cycle. An unnamed row now waits for its name
+ * (announced by UAS ID, or not at all if it turns out to be someone known) and
+ * is announced by address only after RID_ANNOUNCE_GRACE_MS without one. */
+static void announce_due(rid_table_t *t, rid_aircraft_t *a, uint32_t now_ms)
+{
+    if (a->announced) return;
+    if (!a->uas_id[0] && since(now_ms, a->first_seen_ms) < RID_ANNOUNCE_GRACE_MS) return;
+    a->announced = true;
+    if (t->newq_n < RID_NEW_QUEUE) rid_key(a, t->newq[t->newq_n++], sizeof t->newq[0]);
 }
 
 rid_aircraft_t *rid_table_ingest(rid_table_t *t,
@@ -201,15 +220,8 @@ rid_aircraft_t *rid_table_ingest(rid_table_t *t,
     a->last_seen_ms = now_ms;
     a->msg_count++;
 
-    /* Queued here rather than at allocation, so the key is the best one this
-     * message could give: a pack carrying Basic ID names the aircraft on the
-     * very first sighting, and announcing it by address instead would be worse
-     * information for no reason. */
-    if (arrived) {
-        t->arrivals++;
-        if (t->newq_n < RID_NEW_QUEUE)
-            rid_key(a, t->newq[t->newq_n++], sizeof t->newq[0]);
-    }
+    if (arrived) t->arrivals++;
+    announce_due(t, a, now_ms);
 
     if (pack) {
         /* Every message in the pack, each into its own slot. */
@@ -248,6 +260,9 @@ size_t rid_table_expire(rid_table_t *t, uint32_t now_ms, uint32_t ttl_ms)
         w++;
     }
     t->n = w;
+    /* The grace runs out here as well as on a message: an unnamed transmitter
+     * that goes quiet must still be announced. */
+    for (size_t i = 0; i < t->n; i++) announce_due(t, &t->e[i], now_ms);
     return removed;
 }
 
