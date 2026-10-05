@@ -80,7 +80,7 @@ builds.
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LR1121, AXP517, ES8389 unwired |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; LR2021, AXP517, ES8389 unwired |
 | [K · Keyboard-accessory radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation vs. a reader; T2T / NFC-V / ST25TB writes |
-| [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | 🟡 | Hardware pass for the scanned-contact save and card import/export |
+| [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | QR in PNG images from the Gallery |
 | [U · Firmware updates](#u--firmware-updates) | 🟢 | Card update and rollback on the board |
 
 ---
@@ -222,8 +222,13 @@ or Wi-Fi; cached tiles render offline. PNG is refused at download (no hardware d
 **Open**
 
 - Decide and apply the NVS encryption scheme (irreversible per board).
-- Remote ID notification with the app closed, and background toggle behaviour,
-  as part of the soak (Phase 7).
+- ~~Remote ID notification with the app closed, and background toggle
+  behaviour~~ — on V1, 2026-10-03/05, against a transmitter cycling four
+  carriers one minute on, one off: one notification per listening session, by
+  serial, with the app closed and the screen off (it had announced the same
+  aircraft again on every carrier cycle, by MAC; fixed in `rid_table`).
+  Switching Remote ID off and on starts a new session and announces it again.
+  A notification now turns the screen on, onto the lock screen.
 
 ---
 
@@ -400,8 +405,8 @@ rates. Draws occupancy, never power (the RPD is one bit).
 |---|---|---|
 | C1 · Generate QR | ✅ | Versions 1–20, all ECC levels; Wi-Fi, note, position and contact (MECARD) |
 | C2 · Read QR | ✅ | Camera preview and Gallery; 164/165 synthetic corpus images; zero false positives. Remaining miss: version 12 under strong keystone (needs piecewise gridding) |
-| C3 · Contacts | 🟢 | `/store/contacts.vcf`; vCard 2.1/3.0/4.0 import, unmodelled properties preserved, MECARD sharing. **New (2026-09-30), simulator-verified:** a scanned MECARD or vCard opens the editor pre-filled with a duplicate warning (`vcard_parse_mecard`, host-tested); export to the card |
-| C4 · Calendar events | 🟢 | `/store/calendar.ics`; RRULE subset that refuses to guess; reminders; birthdays from Contacts. **New (2026-09-30), simulator-verified:** `.ics` import with a summary before writing, and export, from the Card screen at the Years level. **Not built:** adding an event from a scanned code |
+| C3 · Contacts | ✅ on V1 | `/store/contacts.vcf`; vCard 2.1/3.0/4.0 import, unmodelled properties preserved, MECARD sharing; a scanned MECARD or vCard opens the editor pre-filled with a duplicate warning. **On V1, 2026-10-05:** import from the card (2.1 quoted-printable accents, 3.0 with an `X-` property kept, 4.0, a duplicate counted), export byte-identical to the store, a MECARD QR read from the Gallery and saved. Re-importing your own export adds again any contact with a name and no phone or email: the duplicate rule needs a shared number or address on purpose (relatives share names) |
+| C4 · Calendar events | ✅ on V1 | `/store/calendar.ics`; RRULE subset that refuses to guess; reminders; birthdays from Contacts; `.ics` import with a summary before writing, and export, from the Card screen at the Years level; **an event from a scanned code** (VEVENT, bare or in a VCALENDAR) opens the editor pre-filled, warning when it is already here. **On V1, 2026-10-05:** import (UTC in summer and winter, all-day, weekly with COUNT and a reminder, one undated event skipped), export byte-identical, re-import all duplicates, a VEVENT QR from the Gallery saved at the right local time. UTC times are read in the device's zone per date (they were read as local until 2026-10-03) |
 
 ---
 
