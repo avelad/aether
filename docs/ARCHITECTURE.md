@@ -247,6 +247,8 @@ track. An alarm does: `svc_alarms` stops the player, and the tone opens the
 codec only once the player has closed it (bounded at 3 s) — opening it any
 earlier is opening it for the player to close under the alarm. A paused player
 holds nothing: its PCM writer parks until the codec is reopened for it.
+A notification that interrupts (not a muted app, not a quiet update) turns the
+screen on, as a phone does; with a lock set, it lands on the lock screen.
 
 ---
 

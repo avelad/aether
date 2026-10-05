@@ -5,6 +5,7 @@
 #include "aether_icons.h"
 #include "os_audio.h"
 #include "os_haptic.h"
+#include "os_power.h"
 
 #include <string.h>
 
@@ -828,6 +829,13 @@ static void post_ref(const char *app_id, os_note_level_t level,
     if (!quiet && interrupt) {
         os_audio_notify();
         os_haptic_alert();
+        /* AND THE SCREEN COMES ON, as it does on any phone. Measured on V1,
+         * 2026-10-03: a Remote ID "new aircraft" with the screen off beeped and
+         * buzzed into a dark device, the banner gone before anyone could look.
+         * os_power_wake() re-locks through its wake hook when a lock is set, so
+         * the notification lands on the lock screen, not on an open device.
+         * Only when it interrupts: a muted app or a quiet update stays dark. */
+        os_power_wake();
     }
 }
 
