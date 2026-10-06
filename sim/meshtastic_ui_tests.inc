@@ -123,6 +123,30 @@ static bool mesh_ui_swipe_chips(const char *last)
     return b.x1 >= r.x1 && b.x2 <= r.x2;
 }
 
+/* Reach the last channel card of a preview with a finger drag, for the same
+ * reason: the channel list once ignored every drag and hid a fourth channel. */
+static bool mesh_ui_swipe_to_card(const char *last)
+{
+    lv_obj_t *label = find_by_text(lv_screen_active(), last);
+    if (!label) return false;
+    lv_obj_t *card = lv_obj_get_parent(label), *list = lv_obj_get_parent(card);
+    lv_area_t r, c;
+    lv_obj_get_coords(list, &r);
+    for (int attempt = 0; attempt < 6; attempt++) {
+        lv_obj_get_coords(card, &c);
+        if (c.y1 >= r.y1 && c.y2 <= r.y2) return true;
+        const int x = (r.x1 + r.x2) / 2, y = r.y2 - 30;
+        os_ui_sim_touch(x, y, true); settle(12);
+        for (int i = 1; i <= 24; i++) {
+            os_ui_sim_touch(x, y - (r.y2 - r.y1 - 60) * i / 24, true);
+            settle(3);
+        }
+        os_ui_sim_touch(x, r.y1 + 30, false); settle(100);
+    }
+    lv_obj_get_coords(card, &c);
+    return c.y1 >= r.y1 && c.y2 <= r.y2;
+}
+
 static int run_mesh_ui_test(void)
 {
     for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
@@ -294,6 +318,12 @@ static int run_mesh_ui_test(void)
             os_codeinfo_show("https://meshtastic.org/e/#CgMSAQESBggBQANIAQ"); settle(60);
             mesh_ui_shot("preview-replace",lang,wide);
             step("replacement is explicit", mesh_ui_button(lv_screen_active(),T_STR[lang][T_MESH_REPLACE_ACTION]) != NULL);
+            os_view_pop();
+            os_codeinfo_show("https://meshtastic.org/e/#CgsSAQEaBkNhbmFsMQoLEgEBGgZDYW5hbDIKCxIBARoGQ2FuYWwzCgsSAQEaBkNhbmFsNAoLEgEBGgZDYW5hbDUKCxIBARoGQ2FuYWw2CgsSAQEaBkNhbmFsNwoLEgEBGgZDYW5hbDgSBggBEAA4Aw"); settle(60);
+            step("eight-channel preview swipes to the last channel", mesh_ui_swipe_to_card("Canal8"));
+            mesh_ui_shot("preview-eight-scrolled",lang,wide);
+            os_view_pop();
+            os_codeinfo_show("https://meshtastic.org/e/#CgMSAQESBggBQANIAQ"); settle(60);
             if (lang == OS_LANG_EN && !wide) {
                 step("explicit replacement applies", mesh_ui_click(T_STR[lang][T_MESH_REPLACE_ACTION]));
                 mesh_config_load(&cfg);

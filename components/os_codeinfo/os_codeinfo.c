@@ -366,6 +366,11 @@ static void mesh_preview_create(lv_obj_t *root)
     lv_obj_t *info = mesh_plain(columns), *actions = mesh_plain(columns);
     lv_obj_set_flex_flow(info, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(info, 16, 0);
+    /* LVGL scrolls only what a press lands on (or its parents), and a press
+     * lands on clickable objects only: mesh_plain() and the channel cards are
+     * not clickable, so without this a drag found nothing to scroll and a
+     * fourth channel in landscape could never be reached. */
+    lv_obj_set_clickable(info, true);
     lv_obj_set_scrollable(info, true);
     lv_obj_set_scroll_dir(info, LV_DIR_VER);
     os_corner_list_end(info, 16);
