@@ -37,7 +37,7 @@
 
 typedef struct {
     uint8_t  addr[6];
-    uint32_t first_ms;
+    uint32_t first_ms;               /* when it was first heard WITH a fix */
     uint32_t last_ms;
     double   first_lat, first_lon;   /* where WE were when it first appeared */
     double   moved_m;                /* how far we have gone since, cumulative */

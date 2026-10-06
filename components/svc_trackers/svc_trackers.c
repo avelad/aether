@@ -98,6 +98,14 @@ void svc_trackers_update(const scan_dev_table_t *t, bool have_fix,
 
         if (!have_fix) continue;
         if (!s->have_origin) {
+            /* The clock starts HERE, with the distance, not when the tag was
+             * first heard. Both halves of the test must cover one stretch: a
+             * tag that sat beside the board for half an hour without a fix
+             * had its ten minutes already, so the first fix and the next one
+             * 300 m away -- a first fix settling, the board never moving --
+             * alerted within seconds (2026-10-06, three of the user's own
+             * AirTags, the board left still outdoors). */
+            s->first_ms = now_ms;
             s->first_lat = lat;
             s->first_lon = lon;
             s->have_origin = true;

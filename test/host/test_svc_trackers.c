@@ -106,6 +106,35 @@ static void test_no_fix_never_alerts(void)
     CHECK(svc_trackers_count() == 1, "it is still tracked, just not accused");
 }
 
+static void test_time_without_fix_does_not_count(void)
+{
+    printf("Presence before the first fix does not count towards the time\n");
+    svc_trackers_reset();
+    scan_dev_table_t t = {0};
+    put(&t, TAG, BLE_KIND_APPLE_FINDMY);
+    uint8_t got[6];
+
+    /* Half an hour indoors with the tag beside the board and no fix. */
+    uint32_t ms = 0;
+    for (; ms <= 30u * 60u * 1000u; ms += 60u * 1000u) {
+        tick(&t, ms);
+        svc_trackers_update(&t, false, 0, 0, ms);
+    }
+    /* A first fix, then one 400 m away five seconds later. Seen on hardware:
+     * a stationary board alerted on three of its owner's AirTags this way. */
+    tick(&t, ms); svc_trackers_update(&t, true, LAT0, LON0, ms);
+    ms += 5000u;
+    tick(&t, ms); svc_trackers_update(&t, true, LAT_400M, LON0, ms);
+    CHECK(!svc_trackers_take_alert(got),
+          "the ten minutes start with the fix, not with the first sighting");
+
+    /* Ten minutes with a fix and still 400 m from where the fix began: that
+     * is the same evidence test_follows_you accepts, and it still alerts. */
+    ms += TRK_MIN_MS;
+    tick(&t, ms); svc_trackers_update(&t, true, LAT_400M, LON0, ms);
+    CHECK(svc_trackers_take_alert(got), "time and distance with a fix still alert");
+}
+
 static void test_ignores_non_tags(void)
 {
     printf("AirPods and pairing beacons are not trackers\n");
@@ -192,6 +221,7 @@ int main(void)
     test_follows_you();
     test_moving_but_brief();
     test_no_fix_never_alerts();
+    test_time_without_fix_does_not_count();
     test_ignores_non_tags();
     test_gap_forgets();
     test_jitter_is_not_movement();
