@@ -129,6 +129,18 @@ static void front_gesture_cb(lv_event_t *e)
 static void front_click_guard(lv_event_t *e)
 {
     lv_obj_t *front = lv_event_get_target(e);
+    /* A press from the keyboard (Enter on the arrows' ring) has no input
+     * device behind it, and what the drag and gesture checks describe is the
+     * LAST touch: after a finger scrolled the list, os_ui_was_drag() stays true
+     * until the next touch, and every Enter on a row was swallowed. Only an
+     * open row still closes instead of opening. */
+    if (!lv_indev_active()) {
+        if (s_open == front) {
+            close_row(front);
+            lv_event_stop_processing(e);
+        }
+        return;
+    }
     if (os_ui_was_drag()) {
         /* Scrolled past, not tapped. os_ui measures it: it is the one place
          * that sees every touch before a widget has an opinion about it. */

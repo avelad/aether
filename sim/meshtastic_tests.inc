@@ -1443,6 +1443,95 @@ static void mesh_test_swipe(lv_obj_t *front)
     settle(120);
 }
 
+/* THE ACCESSORY'S ARROWS IN THE CONVERSATION LIST. Reported on the board:
+ * the ring got lost and Enter would not open a conversation. Three causes,
+ * each pinned here: the ring could land on a swipe row's delete button,
+ * hidden behind the row; the list rebuilds on every packet and took the
+ * ringed row with it; and a finger scroll left os_ui_was_drag() set, which
+ * the swipe row's guard read for a keyboard Enter too. */
+static lv_obj_t *mesh_nav_ringed(lv_obj_t *o)
+{
+    if (lv_obj_has_state(o, LV_STATE_FOCUS_KEY)) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        lv_obj_t *r = mesh_nav_ringed(lv_obj_get_child(o, i));
+        if (r) return r;
+    }
+    return NULL;
+}
+static bool mesh_nav_visible(lv_obj_t *o)
+{
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    lv_point_t c = {(a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2};
+    lv_obj_t *hit = lv_indev_search_obj(lv_screen_active(), &c);
+    for (lv_obj_t *p = hit; p; p = lv_obj_get_parent(p)) if (p == o) return true;
+    return false;
+}
+static void mesh_test_keyboard_nav(void)
+{
+    void sim_key_push(int key, char ch);
+    setenv("AETHER_KEYBOARD", "1", 1);
+    os_input_set_kb_mode(OS_KB_BOTH);
+    os_ui_set_rotation_mode(0);
+    mesh_msgs_clear();
+    const mesh_conv_t ch = {.channel = 0};
+    mesh_msgs_add_rx(&ch, 0x11111111, 901, (uint32_t)time(NULL), 0, "Channel line");
+    for (uint32_t i = 0; i < 5; i++) {
+        const mesh_conv_t d = {.dm = true, .node = 0x0a000001u + i};
+        mesh_msgs_add_rx(&d, d.node, 910 + i, (uint32_t)time(NULL), 0, "Direct line");
+    }
+    svc_mesh_touch();
+    os_app_home(); settle(40);
+    os_app_open("meshtastic"); settle(150);
+
+    bool all_visible = true, any = false;
+    for (int i = 0; i < 7; i++) {
+        sim_key_push(BOARD_KEY_DOWN, 0); settle(40);
+        lv_obj_t *r = mesh_nav_ringed(lv_screen_active());
+        if (r) { any = true; if (!mesh_nav_visible(r)) all_visible = false; }
+    }
+    step("arrows only ring controls a finger could reach", any && all_visible);
+
+    sim_key_push(BOARD_KEY_UP, 0); settle(40);
+    lv_obj_t *before = mesh_nav_ringed(lv_screen_active());
+    lv_area_t was = {0};
+    if (before) lv_obj_get_coords(before, &was);
+    const mesh_conv_t d0 = {.dm = true, .node = 0x0a000001u};
+    mesh_msgs_add_rx(&d0, d0.node, 920, (uint32_t)time(NULL), 0, "Arrives mid-navigation");
+    svc_mesh_touch(); settle(200);
+    lv_obj_t *after = mesh_nav_ringed(lv_screen_active());
+    lv_area_t now = {0};
+    if (after) lv_obj_get_coords(after, &now);
+    /* Where it was on the glass, on whatever row now sits there: the rebuild
+     * reorders the list (the conversation that just spoke moves up), so the
+     * row the ring was on may be elsewhere or gone. */
+    const int32_t ocx = (was.x1 + was.x2) / 2, ocy = (was.y1 + was.y2) / 2;
+    step("a list rebuild keeps the ring where it was",
+         before && after && mesh_nav_visible(after) &&
+         ocx >= now.x1 && ocx <= now.x2 && ocy >= now.y1 && ocy <= now.y2);
+
+    /* A finger scroll, then Enter on a direct conversation. */
+    lv_area_t la;
+    lv_obj_get_coords(after ? after : lv_screen_active(), &la);
+    const int x = (la.x1 + la.x2) / 2, y = (la.y1 + la.y2) / 2;
+    os_ui_sim_touch(x, y, true); settle(10);
+    for (int k = 1; k <= 8; k++) { os_ui_sim_touch(x, y + k * 6, true); settle(4); }
+    for (int k = 8; k >= 0; k--) { os_ui_sim_touch(x, y + k * 6, true); settle(4); }
+    os_ui_sim_touch(x, y, false); settle(120);
+    step("a finger on the glass cleared the ring", mesh_nav_ringed(lv_screen_active()) == NULL);
+    lv_obj_t *dm_row = NULL;
+    for (int i = 0; i < 8 && !dm_row; i++) {
+        sim_key_push(BOARD_KEY_DOWN, 0); settle(40);
+        lv_obj_t *r = mesh_nav_ringed(lv_screen_active());
+        if (r && find_by_text(r, "Direct line")) dm_row = r;
+    }
+    sim_key_push(BOARD_KEY_ENTER, 0); settle(150);
+    step("Enter opens a direct conversation after a finger scroll",
+         dm_row && os_view_depth() == 2);
+    os_view_pop(); settle(60);
+    unsetenv("AETHER_KEYBOARD");
+}
+
 static int run_meshtastic_test(void)
 {
     for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
@@ -1601,6 +1690,7 @@ static int run_meshtastic_test(void)
     mesh_test_waypoint_direct();
     mesh_test_waypoint_direct_ui();
     mesh_test_waypoint_dynamic_ui();
+    mesh_test_keyboard_nav();
     printf("meshtastic: %d failures\n", s_story_fail);
     return s_story_fail ? 1 : 0;
 }

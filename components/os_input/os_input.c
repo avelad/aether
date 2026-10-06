@@ -52,8 +52,10 @@ static board_key_t s_held;
 static char s_held_ch;
 static uint32_t s_repeat_at;
 static lv_obj_t *s_nav;           /* the control the arrows have reached */
+static lv_obj_t *s_nav_lost_scope;  /* see nav_deleted() */
 static void nav_clear(void);
 static bool nav_candidate(lv_obj_t *o);
+static void nav_restore(void);
 #define REPEAT_DELAY_MS 450
 #define REPEAT_EVERY_MS 55
 
@@ -832,6 +834,7 @@ static void input_tick(lv_timer_t *t)
 {
     (void)t;
     if (s_active && !eligible(s_active)) os_input_hide();
+    if (s_nav_lost_scope) nav_restore();
     if (s_nav) {
         /* A finger on the glass ends keyboard navigation. */
         for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in))
@@ -939,14 +942,46 @@ static lv_obj_t *nav_scope(void)
     return scope ? scope : lv_screen_active();
 }
 
+static bool nav_inside(const lv_area_t *a, int32_t x, int32_t y)
+{
+    return x >= a->x1 && x <= a->x2 && y >= a->y1 && y <= a->y2;
+}
+
+/* Covered by something drawn over it: a later sibling, of it or of any
+ * ancestor inside the scope, that is not hidden and contains its centre. The
+ * case that matters is os_swipe's row, whose delete button sits BEHIND an
+ * opaque front panel -- a finger cannot reach it, so the ring must not either:
+ * it went there, out of sight, and Enter on it did nothing. */
+static bool nav_covered(lv_obj_t *o)
+{
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    const lv_point_t c = {(a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2};
+    const lv_obj_t *scope = nav_scope();
+    for (lv_obj_t *n = o; n && n != scope; n = lv_obj_get_parent(n)) {
+        lv_obj_t *p = lv_obj_get_parent(n);
+        if (!p) break;
+        const int32_t cnt = (int32_t)lv_obj_get_child_count(p);
+        for (int32_t i = lv_obj_get_index(n) + 1; i < cnt; i++) {
+            lv_obj_t *s = lv_obj_get_child(p, i);
+            if (lv_obj_is_hidden(s) || lv_obj_has_flag(s, LV_OBJ_FLAG_FLOATING)) continue;
+            lv_area_t sa;
+            lv_obj_get_coords(s, &sa);
+            if (nav_inside(&sa, c.x, c.y)) return true;
+        }
+    }
+    return false;
+}
+
 /* Something a finger could press: clickable, with a handler of its own (LVGL
- * makes every container clickable, and a bare one does nothing), or a field. */
+ * makes every container clickable, and a bare one does nothing), or a field,
+ * and not hidden under something else. */
 static bool nav_candidate(lv_obj_t *o)
 {
     if (!lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE)) return false;
     if (lv_obj_get_width(o) <= 0 || lv_obj_get_height(o) <= 0) return false;
     if (!find_field(o) && lv_obj_get_event_count(o) == 0) return false;
-    return eligible(o);
+    return eligible(o) && !nav_covered(o);
 }
 
 /* The innermost ones. A launcher page, a list or a card that takes taps of
@@ -962,13 +997,26 @@ static int nav_collect(lv_obj_t *o, lv_obj_t **out, int n)
     return n;
 }
 
+/* WHERE THE RING WAS, WHEN A REBUILD TOOK ITS CONTROL AWAY. Lists rebuild
+ * themselves -- Meshtastic's on every packet that changes a conversation --
+ * and the ring went with the deleted row, so it vanished under the user every
+ * few seconds. The next tick puts it back on whatever now sits in that place,
+ * if the scope is still the one it was lost from. */
+static lv_area_t s_nav_lost;
+static bool      s_nav_lost_arrived;
+
 static void nav_deleted(lv_event_t *e)
 {
-    if (lv_event_get_target(e) == s_nav) s_nav = NULL;
+    if (lv_event_get_target(e) != s_nav) return;
+    lv_obj_get_coords(s_nav, &s_nav_lost);
+    s_nav_lost_scope = nav_scope();
+    s_nav_lost_arrived = s_nav_arrived;
+    s_nav = NULL;
 }
 
 static void nav_clear(void)
 {
+    s_nav_lost_scope = NULL;
     if (!s_nav) return;
     lv_obj_remove_event_cb(s_nav, nav_deleted);
     lv_obj_remove_state(s_nav, LV_STATE_FOCUS_KEY);
@@ -1075,6 +1123,26 @@ static void nav_move(board_key_t key)
     }
     if (best) nav_set(best);
     s_nav_arrived = s_nav != NULL;
+}
+
+static void nav_restore(void)
+{
+    lv_obj_t *scope = s_nav_lost_scope;
+    s_nav_lost_scope = NULL;
+    if (s_nav || scope != nav_scope() || s_active) return;
+    static lv_obj_t *cand[NAV_MAX];
+    const int n = nav_collect(scope, cand, 0);
+    const int32_t cx = (s_nav_lost.x1 + s_nav_lost.x2) / 2;
+    const int32_t cy = (s_nav_lost.y1 + s_nav_lost.y2) / 2;
+    for (int i = 0; i < n; i++) {
+        lv_area_t a;
+        lv_obj_get_coords(cand[i], &a);
+        if (nav_inside(&a, cx, cy)) {
+            nav_set(cand[i]);
+            s_nav_arrived = s_nav_lost_arrived;
+            return;
+        }
+    }
 }
 
 /* What a finger does, in the order a finger does it -- RELEASED is where LVGL
