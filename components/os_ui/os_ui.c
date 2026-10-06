@@ -456,17 +456,12 @@ esp_err_t os_ui_init(void)
 
     lv_tick_set_cb(tick_get_ms);
 
-    board_backlight_on();
-
-    /* Keep LVGL on core 0, away from busy-waiting accessory radios on core 1.
-     * Audio tasks share this core at a higher priority so decoding, capture
-     * and I2S writes can run before the next screen frame. */
-    if (xTaskCreatePinnedToCore(lvgl_task, "lvgl", OS_UI_TASK_STACK, NULL,
-                                OS_UI_TASK_PRIO, NULL, OS_UI_TASK_CORE) != pdPASS) {
-        return ESP_FAIL;
-    }
-
-    /* Restore rotation mode and start the auto-rotate poll. */
+    /* RESTORE THE ANGLE BEFORE THE FIRST FRAME, keyboard hold included. This
+     * used to run after the LVGL task had started and applied only the stored
+     * angle; the keyboard's landscape hold waited for os_core's first gate
+     * tick, after the splash -- so with an upright preference and the keyboard
+     * on, the splash came up portrait and the shell turned under it. The board
+     * has already probed the accessory, so the hold can be resolved here. */
     nvs_handle_t rh;
     if (nvs_open("display", NVS_READONLY, &rh) == ESP_OK) {
         int32_t m = 0;
@@ -478,7 +473,18 @@ esp_err_t os_ui_init(void)
         if (nvs_get_i32(rh, "kbdrot", &k) == ESP_OK) s_kbd_landscape = (k != 0);
         nvs_close(rh);
     }
-    apply_rotation(s_rot_mode);
+    s_kbd_held = s_kbd_landscape && bi->has_keyboard;
+    apply_rotation(resting_angle());
+
+    board_backlight_on();
+
+    /* Keep LVGL on core 0, away from busy-waiting accessory radios on core 1.
+     * Audio tasks share this core at a higher priority so decoding, capture
+     * and I2S writes can run before the next screen frame. */
+    if (xTaskCreatePinnedToCore(lvgl_task, "lvgl", OS_UI_TASK_STACK, NULL,
+                                OS_UI_TASK_PRIO, NULL, OS_UI_TASK_CORE) != pdPASS) {
+        return ESP_FAIL;
+    }
 
     ESP_LOGI(TAG, "LVGL up (%dx%d, %d bpp)", w, h, bpp);
     return ESP_OK;
