@@ -4,6 +4,7 @@
  * classes share the same core surface (GetInstance/Init/bus()/screen_info/…), so
  * most of this file is target-agnostic with a few guarded differences.
  */
+#include "radio_bus.h"
 #include "board.h"
 
 #include <fcntl.h>
@@ -3185,8 +3186,11 @@ static SemaphoreHandle_t lora_mutex(void)
     static SemaphoreHandle_t m = xSemaphoreCreateMutexStatic(&buf);
     return m;
 }
-static void lora_lock(void) { xSemaphoreTake(lora_mutex(), portMAX_DELAY); }
-static void lora_unlock(void) { xSemaphoreGive(lora_mutex()); }
+/* The radio bus as well: the SX1262 shares SPI2 with the accessory's radios,
+ * two of which select themselves by hand (radio_bus.h). Always taken inside
+ * the LoRa mutex, never the other way round. */
+static void lora_lock(void) { xSemaphoreTake(lora_mutex(), portMAX_DELAY); radio_bus_lock(); }
+static void lora_unlock(void) { radio_bus_unlock(); xSemaphoreGive(lora_mutex()); }
 #endif
 
 extern "C" bool board_lora_sleep(bool sleep)

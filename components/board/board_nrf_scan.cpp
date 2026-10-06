@@ -28,6 +28,7 @@
  * 4. THE SPI DEVICE IS LILYGO'S. Stopping means idle and PowerDown, never
  *    Deinit -- the same trap the NFC port hit (docs/apps/NFC.md).
  */
+#include "radio_bus.h"
 #include "board.h"
 #include "sdkconfig.h"
 
@@ -130,13 +131,21 @@ static void sweep(Nrf &n, uint8_t *bits, uint32_t dwell, bool yield_midway)
 {
     memset(bits, 0, RFSCAN_BYTES);
     for (uint8_t ch = 0; ch < RFSCAN_CHANNELS; ch++) {
+        /* The bus only around the two transfers: the nRF24 selects itself by
+         * hand and shares SPI2 with the LoRa radio (radio_bus.h), but holding
+         * it through the dwell would stall LoRa for a whole sweep. */
         gpio_set_level((gpio_num_t)NRF_CE_GPIO, 0);   /* leaves RX: clears RPD */
+        radio_bus_lock();
         n.SetRfChannel(ch);
+        radio_bus_unlock();
         gpio_set_level((gpio_num_t)NRF_CE_GPIO, 1);   /* back into RX          */
         esp_rom_delay_us(SETTLE_US + dwell);
 
         bool detected = false;
-        if (n.GetCarrierDetect(&detected) && detected) {
+        radio_bus_lock();
+        const bool read = n.GetCarrierDetect(&detected);
+        radio_bus_unlock();
+        if (read && detected) {
             bits[ch >> 3] |= (uint8_t)(1u << (ch & 7));
         }
 
@@ -192,8 +201,10 @@ static void scan_task(void *arg)
 
     /* CE low and the chip out of RX before the task that owns them goes away. */
     gpio_set_level((gpio_num_t)NRF_CE_GPIO, 0);
+    radio_bus_lock();
     n.StopReceive();
     d.SetNrf24l01OperatingMode(Driver::Nrf24l01OperatingMode::kSleep);
+    radio_bus_unlock();
 
     s_running = false;
     s_task = NULL;
@@ -216,7 +227,10 @@ extern "C" bool board_nrf_start(board_nrf_cadence_t cadence)
     rfscan_acc_init(s_acc, s_window);
 
     auto &d = Driver::GetInstance();
+    /* Held through the bring-up, released before every return below. */
+    radio_bus_lock();
     if (!d.SetNrf24l01OperatingMode(Driver::Nrf24l01OperatingMode::kStandby)) {
+        radio_bus_unlock();
         ESP_LOGE(TAG, "nRF24 wake failed");
         return false;
     }
@@ -242,6 +256,7 @@ extern "C" bool board_nrf_start(board_nrf_cadence_t cadence)
     if (!n.Configure(cfg)) {
         ESP_LOGE(TAG, "nRF24 configure failed");
         d.SetNrf24l01OperatingMode(Driver::Nrf24l01OperatingMode::kSleep);
+        radio_bus_unlock();
         return false;
     }
 
@@ -250,8 +265,10 @@ extern "C" bool board_nrf_start(board_nrf_cadence_t cadence)
     if (!n.StartReceive()) {
         ESP_LOGE(TAG, "nRF24 receive failed");
         d.SetNrf24l01OperatingMode(Driver::Nrf24l01OperatingMode::kSleep);
+        radio_bus_unlock();
         return false;
     }
+    radio_bus_unlock();
 
     s_cadence = cadence;
     s_rate_x10 = 0;
@@ -263,8 +280,10 @@ extern "C" bool board_nrf_start(board_nrf_cadence_t cadence)
         != pdPASS) {
         ESP_LOGE(TAG, "task create failed");
         s_running = false;
+        radio_bus_lock();
         n.StopReceive();
         d.SetNrf24l01OperatingMode(Driver::Nrf24l01OperatingMode::kSleep);
+        radio_bus_unlock();
         return false;
     }
 

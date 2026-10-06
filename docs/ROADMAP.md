@@ -406,7 +406,7 @@ Detail: [NFC.md](apps/NFC.md), [SUBGHZ.md](apps/SUBGHZ.md), [ESPECTRO.md](apps/E
 |---|---|---|
 | Radio bring-up, RMT capture, listening | ✅ | Chip version 0x14; edges reach the decoders |
 | `.sub` files (Flipper format) | ✅ | Read and written; round-trip host test |
-| Frequency analyser | 🟢 | 28-channel plan with learned floor |
+| Frequency analyser | ✅ on V1 | 35-channel plan, a floor per channel (cellular downlink and the board's own spurs were reported as signals against one shared floor); LoRa at 869.6 MHz found on 868.95 within a sweep (2026-10-06). The radio SPI bus lock fixed the CC1101 being rewritten by LoRa traffic. A remote on 433.92 not yet swept |
 | Decoding a static-code remote from the air | ✅ | A fixed-code remote decoded and named on the board |
 | Replay opening a real receiver | ✅ | The replayed signal opened a real door |
 | Rolling-code families (Keeloq keystore), `bin_raw` | — | Keystore cannot be shipped |

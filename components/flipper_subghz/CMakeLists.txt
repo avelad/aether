@@ -80,7 +80,7 @@ idf_component_register(
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "shim" "." "${FLIPPER_SUBGHZ}/.." "${FLIPPER_SUBGHZ}/subghz" "${FLIPPER_SUBGHZ}/drivers"
                       "${FLIPPER_SUBGHZ}/mlib"
-    REQUIRES flipper_core lilygo_device_driver cpp_bus_driver
+    REQUIRES flipper_core lilygo_device_driver cpp_bus_driver radio_bus
              esp_driver_rmt esp_driver_gpio esp_timer esp_rom
 )
 

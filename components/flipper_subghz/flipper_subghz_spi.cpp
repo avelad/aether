@@ -11,6 +11,7 @@
  * *device* on that bus; tearing it down is what broke the NFC handoff
  * (docs/apps/NFC.md), so board_subghz wakes that object and leaves it
  * alive while we drive the registers through it. */
+#include "radio_bus.h"
 #include "sdkconfig.h"
 
 /* The CC1101 rides the keyboard accessory, which both T-Display-P4 revisions
@@ -120,6 +121,7 @@ extern "C" bool flipper_subghz_bus_reset(void) {
     auto* spi = fsg_spi();
     if(!spi) return false;
     fsg_cs_init();
+    radio_bus_lock();   /* CS is low across all of this: see radio_bus.h */
 
     const gpio_num_t cs = (gpio_num_t)cc1101_pins::kCs;
     gpio_set_level(cs, 1);
@@ -140,6 +142,7 @@ extern "C" bool flipper_subghz_bus_reset(void) {
     if(ok) ok = fsg_wait_ready(10);
 
     gpio_set_level(cs, 1);
+    radio_bus_unlock();
     esp_rom_delay_us(100);
     return ok;
 }
@@ -155,6 +158,10 @@ extern "C" bool furi_hal_spi_bus_trx(
     if(!spi || size == 0) return false;
 
     fsg_cs_init();
+    /* THE BUS IS OURS FROM CS LOW TO CS HIGH, not only for the transaction:
+     * the SX1262 shares it, and LoRa clocked while CS is low and we wait for
+     * CHIP_RDYn reaches the CC1101 as commands (radio_bus.h). */
+    radio_bus_lock();
     gpio_set_level((gpio_num_t)cc1101_pins::kCs, 0);
     bool ok = fsg_wait_ready(timeout_ms ? timeout_ms : 5);
     /* WriteRead is full duplex over one CS assertion, which is what the chip's
@@ -162,6 +169,7 @@ extern "C" bool furi_hal_spi_bus_trx(
      * command in byte 0 of the request. */
     if(ok) ok = spi->WriteRead(tx_buffer, rx_buffer, size);
     gpio_set_level((gpio_num_t)cc1101_pins::kCs, 1);
+    radio_bus_unlock();
     return ok;
 }
 

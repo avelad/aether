@@ -147,10 +147,27 @@ format defines. The pre-`.sub` `.asub` records are still read, never written.
 
 ### 4.5 The analyser
 
-A 28-channel band plan swept at 4 ms dwell, peaks ranked against a learned
-floor; reception stops while it runs. Any channel it finds can be handed to
-Listen. It answers the question that comes before every other one: *where* is
-the signal.
+A 35-channel band plan swept at 4 ms dwell (about 5 sweeps a second); reception
+stops while it runs. Any channel it finds can be handed to Listen. It answers
+the question that comes before every other one: *where* is the signal.
+
+**Each channel learns its own floor** -- down at once to a quieter reading, up
+slowly -- and a reading counts when it rises 12 dB above it, or three times the
+channel's usual wobble if that is more. Measured on V1 in a quiet room
+(2026-10-06): clean channels read -91.5 dBm, but 925/927/928 MHz carry
+GSM/LTE-900 downlink at -61 to -75, 779 MHz LTE-800 downlink swings between
+-87 and -54, and 868.35 sits at a steady -74. Against the single floor it used
+to have (the quietest channel's), fourteen channels were "found" on every pass
+with nothing transmitting; now a minute of silence leaves one or two stray
+readings, and 779 MHz shows a few when the cell is busy -- real energy, just not
+a remote.
+
+**Checked on V1** with LoRa at 869.618 MHz from a T-Deck about a metre away and
+from the board's own SX1262: found on the nearest channel, 868.95 MHz (peak -42
+dBm from the T-Deck, -18 from the board's own radio), within a sweep of each
+transmission. The board's own LoRa, centimetres from the CC1101, also leaves a
+single stray reading on several distant channels: the front end is overloaded,
+not the sweep wrong. A remote on 433.92 MHz has not been swept yet.
 
 ---
 

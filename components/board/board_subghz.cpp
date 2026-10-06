@@ -21,6 +21,7 @@
  *    wakes that object and leaves it alive; stopping means idling the chip and
  *    sleeping it, never deinit.
  */
+#include "radio_bus.h"
 #include "board.h"
 #include "sdkconfig.h"
 
@@ -231,6 +232,16 @@ extern "C" bool board_subghz_available(void)
     return board_keyboard_present() && Driver::GetInstance().IsCc1101Ready();
 }
 
+/* LILYGO's Cc1101 drives its chip select by hand as well (Cc1101::Transfer),
+ * so its calls hold the radio bus like the bridge's do (radio_bus.h). */
+static bool cc1101_mode(Driver &d, Driver::Cc1101OperatingMode m)
+{
+    radio_bus_lock();
+    const bool ok = d.SetCc1101OperatingMode(m);
+    radio_bus_unlock();
+    return ok;
+}
+
 extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
 {
     if (!board_subghz_available()) return false;
@@ -250,7 +261,7 @@ extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
     /* The rail first, then the path, then the chip: a wake into an unpowered
      * module answers nothing, and a frequency on the wrong path hears nothing. */
     set_antenna(switch_for(frequency_hz));
-    if (!d.SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kStandby)) {
+    if (!cc1101_mode(d, Driver::Cc1101OperatingMode::kStandby)) {
         ESP_LOGE(TAG, "CC1101 wake failed");
         return false;
     }
@@ -260,7 +271,7 @@ extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
     vTaskDelay(pdMS_TO_TICKS(2));
 
     if (!flipper_subghz_begin()) {
-        d.SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kSleep);
+        cc1101_mode(d, Driver::Cc1101OperatingMode::kSleep);
         return false;
     }
 
@@ -277,7 +288,7 @@ extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
     s_last_pulse_count = 0;
     if (!flipper_subghz_rx_start(on_decoded, on_pulse, nullptr)) {
         flipper_subghz_end();
-        d.SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kSleep);
+        cc1101_mode(d, Driver::Cc1101OperatingMode::kSleep);
         return false;
     }
     s_running = true;
@@ -292,7 +303,7 @@ extern "C" void board_subghz_stop(void)
     flipper_subghz_rx_stop();
     flipper_subghz_end();
     /* Sleep, never deinit: the SPI device belongs to the LILYGO driver. */
-    Driver::GetInstance().SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kSleep);
+    cc1101_mode(Driver::GetInstance(), Driver::Cc1101OperatingMode::kSleep);
 }
 
 extern "C" bool board_subghz_running(void) { return s_running; }
@@ -356,10 +367,24 @@ static const uint32_t kSweep[] = {
 };
 #define SWEEP_COUNT (sizeof(kSweep) / sizeof(kSweep[0]))
 
-/* How far above the floor a reading has to sit before it counts as somebody
- * transmitting rather than the band breathing. Same 12 dB the listen screen
- * uses, and provisional for the same reason. */
+/* How far above ITS OWN floor a channel has to rise before it counts as
+ * somebody transmitting rather than the band breathing -- the same 12 dB the
+ * listen screen uses -- or three times its usual wobble, if that is more.
+ *
+ * PER CHANNEL, BECAUSE ONE FLOOR LIED. Measured on V1, 2026-10-06, in a quiet
+ * room: the clean channels sit at -91.5 dBm (the reading's own floor), but
+ * 925/927/928 MHz carry GSM/LTE-900 downlink at -61 to -75, 779 MHz LTE-800
+ * downlink swinging -87 to -54, and 868.35 a steady -74. Against one floor --
+ * the minimum over every channel -- all of them were "heard" on every pass,
+ * and the analyser listed fourteen channels with nobody pressing anything.
+ * A carrier that is always there is the floor of its channel. */
 #define ANALYSE_MARGIN_DB 12.0f
+/* How the floor follows a channel: down at once to a quieter reading, up only
+ * slowly, so a carrier that stays becomes floor within about ten seconds of
+ * sweeping while a remote held for a few seconds still stands out. */
+#define FLOOR_FALL   0.5f
+#define FLOOR_RISE   (1.0f / 64.0f)
+#define WOBBLE_ALPHA (1.0f / 16.0f)
 /* Milliseconds parked on each channel. */
 #define ANALYSE_DWELL_MS 4
 
@@ -372,7 +397,8 @@ static uint32_t s_peak_when[SWEEP_COUNT];
 static volatile uint16_t s_sweep_index;
 static volatile uint32_t s_sweep_passes;
 static volatile float s_sweep_rssi = -127.0f;
-static float s_sweep_floor;
+static float s_floor[SWEEP_COUNT];    /* -127 = not yet read */
+static float s_wobble[SWEEP_COUNT];   /* mean distance from the floor */
 
 static void analyser_task(void *arg)
 {
@@ -383,7 +409,7 @@ static void analyser_task(void *arg)
     while (!s_analyser_stop) {
         for (uint16_t i = 0; i < SWEEP_COUNT && !s_analyser_stop; i++) {
             /* The antenna switch only moves when the band does: three paths
-             * cover twenty-eight channels, and moving it needlessly puts I2C
+             * cover thirty-five channels, and moving it needlessly puts I2C
              * traffic between us and the next reading. */
             const Driver::Cc1101RfSwitch want = switch_for(kSweep[i]);
             if (want != path && set_antenna(want)) path = want;
@@ -396,10 +422,26 @@ static void analyser_task(void *arg)
             s_sweep_index = i;
             s_sweep_rssi = rssi;
 
-            if (rssi > -127.0f && rssi < s_sweep_floor) s_sweep_floor = rssi;
+            if (rssi <= -127.0f) continue;      /* no reading */
+            /* The first reading is the floor: a channel that is busy from the
+             * start is busy, not found. */
+            if (s_floor[i] <= -127.0f) { s_floor[i] = rssi; continue; }
+            const float above = rssi - s_floor[i];
+            const float margin = 3.0f * s_wobble[i] > ANALYSE_MARGIN_DB
+                               ? 3.0f * s_wobble[i] : ANALYSE_MARGIN_DB;
+            const bool hit = above > margin;
+            /* A hit does not teach the floor: a remote held down must not
+             * become the floor it is measured against. */
+            if (!hit) {
+                s_floor[i] += above * (above < 0.0f ? FLOOR_FALL : FLOOR_RISE);
+                s_wobble[i] += ((above < 0.0f ? -above : above) - s_wobble[i]) * WOBBLE_ALPHA;
+            } else {
+                s_floor[i] += above * FLOOR_RISE / 8.0f;   /* a carrier that stays still settles */
+            }
+
             if (!lock(20)) continue;
-            if (rssi > s_peaks[i].peak_dbm) s_peaks[i].peak_dbm = rssi;
-            if (rssi > s_sweep_floor + ANALYSE_MARGIN_DB) {
+            if (hit) {
+                if (rssi > s_peaks[i].peak_dbm) s_peaks[i].peak_dbm = rssi;
                 s_peaks[i].hits++;
                 s_peak_when[i] = (uint32_t)(esp_timer_get_time() / 1000);
             }
@@ -422,10 +464,10 @@ extern "C" bool board_subghz_analyse_start(void)
     if (!s_mutex) return false;
 
     auto &d = Driver::GetInstance();
-    if (!d.SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kStandby)) return false;
+    if (!cc1101_mode(d, Driver::Cc1101OperatingMode::kStandby)) return false;
     vTaskDelay(pdMS_TO_TICKS(2));
     if (!flipper_subghz_begin()) {
-        d.SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kSleep);
+        cc1101_mode(d, Driver::Cc1101OperatingMode::kSleep);
         return false;
     }
     /* OOK wide: the sweep is looking for carriers, not decoding them, and the
@@ -439,7 +481,10 @@ extern "C" bool board_subghz_analyse_start(void)
         s_peaks[i].age_ms = 0;
         s_peak_when[i] = 0;
     }
-    s_sweep_floor = 0.0f;
+    for (size_t i = 0; i < SWEEP_COUNT; i++) {
+        s_floor[i] = -127.0f;
+        s_wobble[i] = 0.0f;
+    }
     s_sweep_index = 0;
     s_sweep_passes = 0;
     s_sweep_rssi = -127.0f;
@@ -448,7 +493,7 @@ extern "C" bool board_subghz_analyse_start(void)
     if (xTaskCreate(analyser_task, "subghz_sweep", 4096, NULL, 5, &s_analyser) != pdPASS) {
         s_analyser = NULL;
         flipper_subghz_end();
-        d.SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kSleep);
+        cc1101_mode(d, Driver::Cc1101OperatingMode::kSleep);
         return false;
     }
     s_analysing = true;
@@ -463,7 +508,7 @@ extern "C" void board_subghz_analyse_stop(void)
     for (int i = 0; i < 50 && s_analyser; i++) vTaskDelay(pdMS_TO_TICKS(10));
 
     flipper_subghz_end();
-    Driver::GetInstance().SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kSleep);
+    cc1101_mode(Driver::GetInstance(), Driver::Cc1101OperatingMode::kSleep);
 }
 
 extern "C" bool board_subghz_analysing(void) { return s_analysing; }
@@ -474,7 +519,7 @@ extern "C" uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *out, uint8_t 
 
     const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
     uint8_t n = 0;
-    /* Only channels something was actually heard on; a list of twenty-eight
+    /* Only channels something was actually heard on; a list of thirty-five
      * silent frequencies is not an answer. */
     for (size_t i = 0; i < SWEEP_COUNT && n < max; i++) {
         if (s_peaks[i].hits == 0) continue;
@@ -624,7 +669,7 @@ extern "C" bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
 
     auto &d = Driver::GetInstance();
     set_antenna(switch_for(frequency_hz));
-    if (!d.SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kStandby)) {
+    if (!cc1101_mode(d, Driver::Cc1101OperatingMode::kStandby)) {
         s_transmitting = false;
         return false;
     }
@@ -637,7 +682,7 @@ extern "C" bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
         ok = flipper_subghz_tx_raw(pulses, count);
         flipper_subghz_end();
     }
-    d.SetCc1101OperatingMode(Driver::Cc1101OperatingMode::kSleep);
+    cc1101_mode(d, Driver::Cc1101OperatingMode::kSleep);
     s_transmitting = false;
 
     if (was_running) board_subghz_start(was_freq, was_preset);

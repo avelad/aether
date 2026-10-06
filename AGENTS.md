@@ -276,6 +276,11 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   the ST25R3916): we drive its CS (GPIO 36 on V1, 31 on V2) per transfer and wait for CHIP_RDYn on MISO, the
   way `Cc1101::Transfer` does. Its reset needs the datasheet's µs delays, not
   `cc1101_reset()`'s 1 µs ones.
+- **SPI2 is shared by the SX1262 (LoRa), CC1101, nRF24 and ST25R3916.** The CC1101
+  and nRF24 select themselves by hand, so hold `radio_bus_lock()` from CS low to CS
+  high and around every SX1262 access. Without it a Meshtastic acknowledgement
+  clocked while the CC1101 was selected rewrote its registers: every channel of
+  the analyser read -12 dBm from then on (V1, 2026-10-06).
 - **`malloc` returns ZEROED memory on a Flipper** and the vendored code counts on it,
   so `libraries/flipper-subghz` compiles with `-Dmalloc=flipper_subghz_alloc`. An
   `assert()` in their driver aborts the firmware, so `flipper_subghz_chip.c` calls
