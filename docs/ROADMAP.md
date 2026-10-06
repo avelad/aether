@@ -54,7 +54,7 @@ simulator run, is never recorded as hardware verification.
 | **T-Display-P4 V1** (`t_display_p4`) | ✅ | ✅ in daily use | 5.11 MB · 19 % free | ESP32-P4 rev v1.0 (pre-production), RM69A10 AMOLED 568×1232, SX1262, keyboard accessory |
 | **T-Display-P4 V2** (`t_display_p4_v2`) | ✅ | ⛔ no board | 5.28 MB · 16 % free | See Phase 9 |
 | **T-Display-P4 AIR** (`t_display_p4_air`) | ✅ | ⛔ no board | 4.76 MB · 24 % free | No keyboard accessory; its apps are excluded from the image. See Phase 8 |
-| **Co-processor ESP32-C6** (`coproc_c6`) | ✅ | ✅ on V1 | 985 KB · slot 1.875 MB | Pushed by the P4 at boot when its SHA differs |
+| **Co-processor ESP32-C6** (`coproc_c6`) | ✅ | ✅ on V1 | 985 KB · slot 1.875 MB | Version `1.0.0` (`coproc/firmware/version.txt`); pushed by the P4 at boot when its version differs |
 | **Co-processor ESP32-C5** (`coproc_c5`) | ✅ | ⛔ no board | 1.03 MB · slot 1.875 MB | Same tree, dual-band channel plan |
 
 Toolchain: **ESP-IDF 5.5.5**, **LVGL 9.6** (no deprecated API in use), LILYGO

@@ -64,6 +64,15 @@ but preferred. No free-form subjects ("Fix LAN diagnostics…", "Improve V1…")
 
 Example: `fix(gatt): first_chr is set by the service's first characteristic`.
 
+**A commit that changes the co-processor bumps its version** in
+`coproc/firmware/version.txt` (`MAJOR.MINOR.PATCH`), in the same commit:
+`fix` → patch (1.0.0 → 1.0.1), `feat` → minor (→ 1.1.0), a breaking change
+(`feat!`/`fix!`) → major (→ 2.0.0). "Changes the co-processor" means anything
+compiled into its image — `coproc/firmware/` and the components it links
+(`rid_link`, `odid`). The P4 pushes the co-processor only when the version
+differs, so a change without a bump never reaches a chip that already runs that
+number. Docs, tests and comment-only edits do not bump it.
+
 ## AI agent attribution
 
 We welcome contributions that were written or assisted by AI coding agents.
@@ -124,7 +133,7 @@ bash -c 'source ~/.espressif/tools/activate_idf_v5.5.5.sh >/dev/null 2>&1; \
 - **Flash the P4** yourself over its port (usually `/dev/cu.usbmodem*`):
   `idf.py -B build_t_display_p4 -p <port> flash`.
 - **The C6 flashes itself.** The P4 carries the co-processor image and pushes it over
-  the link when the SHA differs (`os_update_boot()`, `components/os_update`). Never
+  the link when its **version** differs (`os_update_boot()`, `components/os_update`). Never
   ask the user to tap a button or hold BOOT.
 - **Updates from the card** are the Updates app (`docs/apps/UPDATES.md`): a P4 image is the
   combined update (it carries its co-processor), a C6/C5 image is co-processor only and

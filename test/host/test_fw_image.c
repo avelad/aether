@@ -138,6 +138,34 @@ static void stamps(void)
     CHECK(fw_image_build_stamp(NULL, "00:00:00") == 0);
 }
 
+static void semver(void)
+{
+    fw_semver_t a, b;
+    CHECK(fw_semver_parse("1.0.0", &a) && a.major == 1 && a.minor == 0 && a.patch == 0);
+    CHECK(fw_semver_parse("1.0.0@ota_1", &b) && fw_semver_cmp(&a, &b) == 0);
+    CHECK(fw_semver_parse("12.34.567", &a) && a.major == 12 && a.minor == 34 && a.patch == 567);
+    /* What the co-processor said before it had a number. */
+    CHECK(!fw_semver_parse("5990546-dirty", NULL));
+    CHECK(!fw_semver_parse("5990546-dirty@ota_0", NULL));
+    CHECK(!fw_semver_parse("v1.0.0", NULL));
+    CHECK(!fw_semver_parse("1.0", NULL));
+    CHECK(!fw_semver_parse("1.0.0-dirty", NULL));
+    CHECK(!fw_semver_parse("1..0", NULL));
+    CHECK(!fw_semver_parse("", NULL));
+    CHECK(!fw_semver_parse(NULL, NULL));
+    CHECK(!fw_semver_parse("1.0.9999999999", NULL));
+    /* Numeric, not lexical: 1.10.0 is after 1.9.0. */
+    fw_semver_parse("1.9.0", &a);
+    fw_semver_parse("1.10.0", &b);
+    CHECK(fw_semver_cmp(&a, &b) < 0 && fw_semver_cmp(&b, &a) > 0);
+    fw_semver_parse("2.0.0", &a);
+    fw_semver_parse("1.99.99", &b);
+    CHECK(fw_semver_cmp(&a, &b) > 0);
+    fw_semver_parse("1.0.1", &a);
+    fw_semver_parse("1.0.0", &b);
+    CHECK(fw_semver_cmp(&a, &b) > 0);
+}
+
 static void hashed(void)
 {
     fw_info_t in = { .hash_appended = true };
@@ -176,6 +204,7 @@ int main(void)
 {
     synthetic();
     stamps();
+    semver();
     hashed();
     real("dist/t_display_p4/aether.bin",     FW_KIND_SYSTEM, FW_CHIP_ESP32P4, FW_BOARD_V1);
     real("dist/t_display_p4_v2/aether.bin",  FW_KIND_SYSTEM, FW_CHIP_ESP32P4, FW_BOARD_V2);

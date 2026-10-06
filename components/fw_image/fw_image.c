@@ -154,3 +154,31 @@ const char *fw_board_name(uint8_t board)
     default:           return NULL;
     }
 }
+
+bool fw_semver_parse(const char *s, fw_semver_t *out)
+{
+    if (s == NULL) return false;
+    uint32_t f[3];
+    for (int k = 0; k < 3; k++) {
+        if (*s < '0' || *s > '9') return false;
+        uint64_t v = 0;
+        int digits = 0;
+        while (*s >= '0' && *s <= '9') {
+            v = v * 10 + (uint64_t)(*s++ - '0');
+            if (++digits > 9) return false;
+        }
+        f[k] = (uint32_t)v;
+        if (k < 2 && *s++ != '.') return false;
+    }
+    if (*s != '\0' && *s != '@') return false;
+    if (out) { out->major = f[0]; out->minor = f[1]; out->patch = f[2]; }
+    return true;
+}
+
+int fw_semver_cmp(const fw_semver_t *a, const fw_semver_t *b)
+{
+    if (a->major != b->major) return a->major < b->major ? -1 : 1;
+    if (a->minor != b->minor) return a->minor < b->minor ? -1 : 1;
+    if (a->patch != b->patch) return a->patch < b->patch ? -1 : 1;
+    return 0;
+}

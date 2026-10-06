@@ -139,9 +139,18 @@ consequences follow and both are built:
 - the chip needs two app slots, which is what bounds the image (§6.1).
 
 The P4 carries the co-processor image inside its own and compares its
-`app_elf_sha256` with the running one (`RID_LINK_REQ_APP_SHA`) at every boot;
-when they differ it quiesces the radios (`MODE_QUIET`) and pushes the image
-under the `os_busy` curtain. Measured: 965 KB in 1.9 s, then a power cycle into
+**version** with the running one at every boot; when they differ it quiesces
+the radios (`MODE_QUIET`) and pushes the image under the `os_busy` curtain.
+The version is a number, `MAJOR.MINOR.PATCH` in `coproc/firmware/version.txt`,
+bumped by hand in the commit that changes the co-processor (`fix` → patch,
+`feat` → minor, a breaking change → major). Two builds with the same number
+are the same co-processor, so flashing a P4 whose co-processor tree did not
+change pushes nothing — comparing `app_elf_sha256` did, on every rebuild.
+Direction does not matter: an older P4 pushes back the co-processor it
+carries, since that is the one it speaks to. A chip from before numbering
+reports a `git describe`, which is not a version; for it the sync falls back
+to the image hash (`RID_LINK_REQ_APP_SHA`), updates it once, and compares
+numbers from then on. Measured: 965 KB in 1.9 s, then a power cycle into
 the other slot. A co-processor image from the card pins a version and suppresses
 the boot sync ([UPDATES.md](apps/UPDATES.md)). A USB-TTL flash
 ([coproc/README.md](../coproc/README.md)) is needed only once per board, for the

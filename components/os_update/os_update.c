@@ -222,8 +222,15 @@ static void read_coproc(void)
     const aether_fw_desc_t *d = running_desc();
     cp.sha_known = coproc_app_sha(sha);
     if (cp.sha_known) memcpy(s_cp_sha, sha, sizeof sha);
-    cp.matches_carried = cp.sha_known && d &&
-                         memcmp(sha, d->coproc_elf_sha, sizeof sha) == 0;
+    /* The same rule the boot sync applies: the number when both have one. */
+    char carried[sizeof d->coproc_version + 1] = {0};
+    if (d) memcpy(carried, d->coproc_version, sizeof d->coproc_version);
+    fw_semver_t vt, vo;
+    if (d && fw_semver_parse(cp.version, &vt) && fw_semver_parse(carried, &vo))
+        cp.matches_carried = fw_semver_cmp(&vt, &vo) == 0;
+    else
+        cp.matches_carried = cp.sha_known && d &&
+                             memcmp(sha, d->coproc_elf_sha, sizeof sha) == 0;
     cp.state = OS_UPD_CP_READY;
     s_cp = cp;
 }
@@ -484,20 +491,34 @@ static void sync_body(void)
         return;
     }
 
-    /* THE HASH IF IT CAN, THE VERSION IF IT CANNOT. app_elf_sha256 changes
-     * with every build; a git describe does not change across two builds of a
-     * dirty tree. A co-processor too old to answer the hash is the one that
-     * most needs replacing, so the version is the fallback that gets one new
-     * image across, after which the exact check works. */
-    uint8_t ours_sha[32], theirs_sha[32];
-    const bool exact = coproc_image_elf_sha(s_carried, s_carried_len, ours_sha) &&
-                       coproc_app_sha(theirs_sha);
-    /* PREFIX, NOT EQUALITY: the reply carries "@ota_N", where it runs from. */
-    const bool same = exact ? memcmp(ours_sha, theirs_sha, 32) == 0
-                            : strncmp(theirs, ours, strlen(ours)) == 0;
+    /* THE NUMBER WHEN BOTH HAVE ONE. The co-processor is versioned by hand
+     * (coproc/firmware/version.txt, bumped in the commit that changes it), so
+     * a P4 rebuilt from an untouched co-processor tree carries the version the
+     * chip already runs and pushes nothing -- the image hash would differ on
+     * every rebuild and push the same code again each time. Which way the
+     * numbers differ does not matter: the P4 talks to the co-processor it
+     * carries, so an older P4 takes its own one back.
+     *
+     * THE HASH, OR THE GIT DESCRIBE, FOR A CHIP FROM BEFORE NUMBERING. Those
+     * reported a git describe, which never parses as a version; such a chip
+     * is updated once by the old rule and answers in numbers from then on. */
+    const char *how;
+    bool same;
+    fw_semver_t vt, vo;
+    if (fw_semver_parse(theirs, &vt) && fw_semver_parse(ours, &vo)) {
+        same = fw_semver_cmp(&vt, &vo) == 0;
+        how = "version";
+    } else {
+        uint8_t ours_sha[32], theirs_sha[32];
+        const bool exact = coproc_image_elf_sha(s_carried, s_carried_len, ours_sha) &&
+                           coproc_app_sha(theirs_sha);
+        /* PREFIX, NOT EQUALITY: the reply carries "@ota_N", where it runs from. */
+        same = exact ? memcmp(ours_sha, theirs_sha, 32) == 0
+                     : strncmp(theirs, ours, strlen(ours)) == 0;
+        how = exact ? "image hash" : "version string";
+    }
     if (same) {
-        ESP_LOGI(TAG, "co-processor on %s; nothing to do (%s)", theirs,
-                 exact ? "image hash" : "version only");
+        ESP_LOGI(TAG, "co-processor on %s; nothing to do (%s)", theirs, how);
         end(OS_UPD_IDLE, OS_UPD_OK);
         return;
     }
@@ -716,11 +737,17 @@ static int scan_dir(const char *dir, const fw_host_t *host, const os_update_runn
             else if (theirs && mine)
                 f->age = theirs > mine ? OS_UPD_AGE_NEWER
                        : theirs < mine ? OS_UPD_AGE_OLDER : OS_UPD_AGE_SAME;
-        } else if (f->info.kind == FW_KIND_COPROC && s_cp.state == OS_UPD_CP_READY &&
-                   s_cp.sha_known && memcmp(f->info.elf_sha, s_cp_sha, 32) == 0) {
-            /* Only "this is the one it runs" is knowable: the far chip reports a
-             * hash and a git describe, never a build date. */
-            f->age = OS_UPD_AGE_SAME;
+        } else if (f->info.kind == FW_KIND_COPROC && s_cp.state == OS_UPD_CP_READY) {
+            /* The far chip reports a version and a hash, never a build date.
+             * Numbered on both sides, the numbers order them; otherwise only
+             * "this is the one it runs" is knowable. */
+            fw_semver_t vf, vr;
+            if (fw_semver_parse(f->info.version, &vf) && fw_semver_parse(s_cp.version, &vr)) {
+                const int c = fw_semver_cmp(&vf, &vr);
+                f->age = c > 0 ? OS_UPD_AGE_NEWER : c < 0 ? OS_UPD_AGE_OLDER : OS_UPD_AGE_SAME;
+            } else if (s_cp.sha_known && memcmp(f->info.elf_sha, s_cp_sha, 32) == 0) {
+                f->age = OS_UPD_AGE_SAME;
+            }
         }
         n++;
     }

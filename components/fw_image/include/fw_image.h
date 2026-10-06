@@ -117,6 +117,27 @@ bool fw_image_compatible(const fw_info_t *info, const fw_host_t *host);
  * not parse. Git hashes have no order, so "newer" and "older" come from here. */
 int64_t fw_image_build_stamp(const char *date, const char *time);
 
+/* THE CO-PROCESSOR'S VERSION IS A NUMBER, and the P4 decides by it. Its
+ * esp_app_desc_t.version comes from coproc/firmware/version.txt, "MAJOR.MINOR.
+ * PATCH", bumped by hand in the commit that changes the co-processor (fix ->
+ * patch, feat -> minor, breaking -> major). Two builds of the same number are
+ * the same co-processor as far as an update is concerned: a new P4 image that
+ * carries the version the chip already runs does not push it again.
+ *
+ * Strict: exactly three decimal fields, nothing before or after -- except an
+ * "@slot" suffix, which is how the chip reports where it runs from. A git
+ * describe ("5990546-dirty", "v0.3-12-gabc") is not a version and does not
+ * parse: that is the co-processor from before numbering, and the caller falls
+ * back to the image hash for it. */
+typedef struct {
+    uint32_t major, minor, patch;
+} fw_semver_t;
+
+bool fw_semver_parse(const char *s, fw_semver_t *out);
+
+/* <0, 0, >0, like strcmp. */
+int fw_semver_cmp(const fw_semver_t *a, const fw_semver_t *b);
+
 /* The integrity rule: an image with hash_appended ends in the SHA-256 of every
  * byte before it. Given the file size, how many leading bytes are hashed; 0 if
  * the image cannot carry one. The caller streams the file through SHA-256 and

@@ -22,6 +22,12 @@ update, and no container format was needed:
 | **System only** | the same file, *Keep the current co-processor* on | The co-processor is **pinned**: the boot sync leaves it alone |
 | **Co-processor only** | a C6/C5 image | Pushed over the link, then pinned, or the next boot's sync would undo it |
 
+The boot sync compares the co-processor's **version** (`coproc/firmware/version.txt`,
+`MAJOR.MINOR.PATCH`) with the carried one, not its image hash: a system rebuilt
+from an unchanged co-processor tree carries the same number and pushes nothing
+([COPROCESSOR.md §4.2](../COPROCESSOR.md)). The same numbers let the list call a
+co-processor file on the card newer, older or the same as the one running.
+
 The pin (`update/cp_pin` in NVS) holds until a system is installed without the
 switch. A separate "system without its co-processor" build was rejected: it
 would break the USB route, where a freshly flashed P4 is what brings the
