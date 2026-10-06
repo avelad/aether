@@ -81,7 +81,7 @@ builds.
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; LR2021, AXP517, ES8389 unwired |
 | [K · Keyboard-accessory radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation vs. a reader; T2T / NFC-V / ST25TB writes |
 | [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | — |
-| [U · Firmware updates](#u--firmware-updates) | 🟢 | Card update and rollback on the board |
+| [U · Firmware updates](#u--firmware-updates) | ✅ on V1 | Card update and rollback on V2/AIR; update from the internet |
 
 ---
 
