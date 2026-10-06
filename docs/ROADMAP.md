@@ -80,7 +80,7 @@ builds.
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LR1121, AXP517, ES8389 unwired |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; LR2021, AXP517, ES8389 unwired |
 | [K · Keyboard-accessory radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation vs. a reader; T2T / NFC-V / ST25TB writes |
-| [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | Gallery PNG QR scanning: the V1 check |
+| [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | QR v12 under strong keystone |
 | [U · Firmware updates](#u--firmware-updates) | 🟢 | Card update and rollback on the board |
 
 ---
@@ -426,7 +426,7 @@ rates. Draws occupancy, never power (the RPD is one bit).
 | Round | State | Notes |
 |---|---|---|
 | C1 · Generate QR | ✅ | Versions 1–20, all ECC levels; Wi-Fi, note, position and contact (MECARD) |
-| C2 · Read QR | ✅ | Camera preview and Gallery; 164/165 synthetic corpus images; zero false positives. Remaining miss: version 12 under strong keystone (needs piecewise gridding). Gallery PNGs are scanned too since 2026-10-05 (simulator: a 1480 px transparent, a 232 px cropped to the symbol, a 165 px coloured palette PNG, all read); owed on V1 |
+| C2 · Read QR | ✅ | Camera preview and Gallery; 164/165 synthetic corpus images; zero false positives. Remaining miss: version 12 under strong keystone (needs piecewise gridding). Gallery PNGs are scanned too: on V1 (2026-10-06) a 1480 px transparent, a 232 px cropped to the symbol and a 165 px palette PNG all show their banner (decode 0.9 s for the large one, scan 17-46 ms), and JPEGs still read |
 | C3 · Contacts | ✅ on V1 | `/store/contacts.vcf`; vCard 2.1/3.0/4.0 import, unmodelled properties preserved, MECARD sharing; a scanned MECARD or vCard opens the editor pre-filled with a duplicate warning. **On V1, 2026-10-05:** import from the card (2.1 quoted-printable accents, 3.0 with an `X-` property kept, 4.0, a duplicate counted), export byte-identical to the store, a MECARD QR read from the Gallery and saved. Re-importing the export counted one name-only contact as new; two cards of one name with no phone or email on either side are now one person (relatives are still told apart by what they can be reached on) |
 | C4 · Calendar events | ✅ on V1 | `/store/calendar.ics`; RRULE subset that refuses to guess; reminders; birthdays from Contacts; `.ics` import with a summary before writing, and export, from the Card screen at the Years level; **an event from a scanned code** (VEVENT, bare or in a VCALENDAR) opens the editor pre-filled, warning when it is already here. **On V1, 2026-10-05:** import (UTC in summer and winter, all-day, weekly with COUNT and a reminder, one undated event skipped), export byte-identical, re-import all duplicates, a VEVENT QR from the Gallery saved at the right local time. UTC times are read in the device's zone per date (they were read as local until 2026-10-03) |
 
