@@ -82,7 +82,13 @@ static void test_position(void)
     buf[i++] = 0x15;
     for (int b = 0; b < 4; b++) buf[i++] = (uint8_t)((uint32_t)lon >> (8 * b));
     buf[i++] = 0x18; buf[i++] = 0xb9; buf[i++] = 0x05;      /* altitude 697 */
-    buf[i++] = 0x58; buf[i++] = 0x20;                        /* precision 32 */
+    /* Field numbers from meshtastic/protobufs mesh.proto, message Position:
+     * PDOP = 11, precision_bits = 23. Tag 23 varint is (23 << 3) | 0 = 184,
+     * two varint bytes b8 01. A PDOP of 11 must not be read as a precision:
+     * this test once encoded precision as field 11, the decoder's own mistake,
+     * and passed while stock nodes' PDOP showed up as precisions of 75-203. */
+    buf[i++] = 0x58; buf[i++] = 0x0b;                        /* PDOP 11 */
+    buf[i++] = 0xb8; buf[i++] = 0x01; buf[i++] = 0x20;       /* precision 32 */
 
     mesh_pos_t p;
     assert(mesh_pos_decode(buf, i, &p));

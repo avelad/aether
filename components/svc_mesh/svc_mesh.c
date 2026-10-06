@@ -1419,7 +1419,7 @@ static void tx_one(const txq_item_t *it)
         mesh_pb_writer_init(&w, payload, sizeof payload);
         mesh_pb_put_fixed32(&w, 1, (uint32_t)it->latitude_i);
         mesh_pb_put_fixed32(&w, 2, (uint32_t)it->longitude_i);
-        mesh_pb_put_varint(&w, 11, it->precision_bits);
+        mesh_pb_put_varint(&w, 23, it->precision_bits);   /* precision_bits; 11 is PDOP */
         if (!mesh_pb_writer_ok(&w)) { tx_failed(it); return; }
         d.payload = payload;
         d.payload_len = w.len;

@@ -445,7 +445,7 @@ bool mesh_pos_decode(const uint8_t *buf, size_t len, mesh_pos_t *out)
             if (!mesh_pb_fixed32(&r, &f32)) return false;
             out->time_s = f32;
             break;
-        case 11:
+        case 23: /* precision_bits; 11 is PDOP, which this once read instead */
             if (!mesh_pb_varint(&r, &v)) return false;
             out->precision_bits = (uint8_t)v;
             break;
