@@ -13,6 +13,7 @@
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_notify.h"
+#include "os_power.h"
 #include "svc_gnss.h"
 #include "svc_scan.h"
 #include "svc_net.h"
@@ -458,6 +459,10 @@ static void gates_tick(void)
     static int kbd_was = -1;
     const int kbd_i = kbd_now ? 1 : 0;
     if (kbd_was != -1 && kbd_i != kbd_was) {
+        /* A keyboard that has just come up has its backlight parked low; push
+         * the remembered level at it, here rather than only in Settings, which
+         * is rarely the screen that is open when one is plugged in. */
+        if (kbd_now) os_power_kbd_apply();
         if (!kbd_now && s_current != NULL && s_current->needs_keyboard) os_app_home();
         else if (on_home) os_app_reload();
     }

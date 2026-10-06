@@ -616,24 +616,24 @@ uint8_t board_nfc_mfc_result(uint8_t *dump, size_t dump_cap,
  * line up with a resistor of its own, and the mainboard pulls the same pin down
  * internally -- so the line reads HIGH only when something is plugged into it.
  * That is the driver's own documented arrangement and it is what makes hot-plug
- * possible at all; `board_info_t.has_keyboard` is the answer as of boot, and
- * this is the answer now. */
+ * possible at all; `board_info_t.has_keyboard` is the answer as of the last
+ * plug or pull, and this is the raw line now (low also while a key is unread). */
 bool board_keyboard_attached(void);
 
-/* Bring the accessory up if it is there and is not already. False if nothing is
- * plugged in. Safe and cheap to call repeatedly: it returns immediately once
- * the key matrix has answered. */
+/* HOT PLUG, BOTH WAYS -- call it once a second (the OS tick does). Brings an
+ * accessory up when the line has read high on two calls in a row, and tears it
+ * down (radios stopped, chips released) when the line is low and the key
+ * matrix has stopped answering on I2C three times running -- the driver's
+ * ready flags never clear on their own, measured on V1. Returns whether it is
+ * there now. Cheap while nothing changes: a GPIO read. */
 bool board_keyboard_probe(void);
 
 /* PRESENCE FOR GATING -- stable while typing, unlike board_keyboard_attached().
- * The attach GPIO doubles as the TCA8418's active-low interrupt, so once the
- * matrix is running a pending key pulls it down and a raw read says "gone" for
- * as long as the key is unread. Anything that shows or hides a keyboard-gated
- * app (the Home grid, the app-open guard) must not flicker on a keystroke, so
- * it asks this instead: once the chip has answered it stays present until it is
- * actually torn down, no matter what the interrupt line is doing this instant.
- * A first hot plug-in is still noticed -- board_keyboard_probe() on the once-a-
- * second gate brings the chip up and rebuilds Home. */
+ * The attach GPIO doubles as the TCA8418's active-low interrupt, so a pending
+ * key pulls it down and a raw read says "gone" for as long as the key is
+ * unread. Anything that shows or hides a keyboard-gated app (the Home grid,
+ * the app-open guard) asks this instead: the key matrix's ready flag, which
+ * board_keyboard_probe() sets on a plug-in and clears on a pull. */
 bool board_keyboard_present(void);
 
 /* The keyboard's own backlight, 0..100. It is a PWM on the SY7200A's enable

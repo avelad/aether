@@ -130,6 +130,8 @@ static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4_AIR;
  * the PWM has no readback, so this is the only place the current value lives
  * and it has to be declared before board_init() writes it. */
 static int s_kbd_backlight = -1;
+/* Bring-up shared by boot and hot plug; defined with the accessory below. */
+static bool kbd_bring_up(void);
 #endif
 
 /* Last DAC volume written, in ES8311 register units, so playback can re-assert
@@ -305,26 +307,7 @@ extern "C" esp_err_t board_init(void)
      * accessory -- a sub-radio that will not start is not a keyboard that is
      * absent. That was the exact bug the driver's own keyboard_connected()
      * flag had; asking the key matrix is what replaces it. */
-    d.InitKeyboardExpansion();
-    s_info.has_keyboard = d.IsTca8418Ready();
-    if (s_info.has_keyboard) {
-        /* Init leaves the whole accessory asleep, which for the key matrix is
-         * only about the radios beside it -- the TCA8418 has no sleep command
-         * and keeps scanning either way. Waking it is what makes the backlight
-         * and the indicator LEDs answer. */
-        d.SetKeyboardExpansionOperatingMode(
-            Driver::KeyboardExpansionOperatingMode::kActive);
-        /* THE NFC READER SLEEPS UNTIL THE NFC APP WANTS IT. Waking the whole
-         * accessory above also woke the ST25R3916, and there is no reason for a
-         * 13.56 MHz reader to be powered while nobody is reading a card -- it is
-         * only active inside the NFC app, which wakes it in board_nfc_read_start
-         * and sleeps it again in board_nfc_stop. */
-        d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
-        /* The accessory comes up with its backlight output parked low, which
-         * is a state and not an absence -- say so, so the screen shows 0 and
-         * not "unavailable". */
-        s_kbd_backlight = 0;
-    }
+    s_info.has_keyboard = kbd_bring_up();
 #else
     s_info.has_keyboard = false;  /* no keyboard accessory on AIR */
 #endif
@@ -853,22 +836,159 @@ extern "C" bool board_battery_read(board_battery_t *out)
 
 #if BOARD_HAS_KBD_EXPANSION
 namespace kbd_gpio = lilygo_device_driver::t_display_p4::keyboard_expansion::gpio;
+
+/* Modifier state, which is the whole reason this is not a lookup table.
+ *
+ * Shift and Fn are held; Caps latches. All three are keys on the same matrix,
+ * so their state can only be known by having watched the events go past --
+ * which is exactly the bookkeeping every caller would otherwise duplicate. */
+static bool s_shift, s_fn, s_caps;
+/* Alt changes no character, so board_read_key() has no use for it -- it is
+ * tracked only because the indicator LEDs can show it. */
+static bool s_alt;
+
+/* HOT PLUG IS LILYGO'S RECIPE (lilygobox-espidf, t_display_p4/
+ * keyboard_expansion.cpp), measured on V1 on 2026-10-06 with a probe:
+ *
+ * - Pulled out, the attach line drops (the mainboard's pull-down wins) and the
+ *   TCA8418 stops answering on I2C -- but every IsXxxReady() flag in the driver
+ *   stays true, because nothing but a deinit clears them. So "present" cannot
+ *   be a driver flag alone: a low line has to be confirmed by asking the chip,
+ *   and KBD_FAILS reads that fail in a row mean it is gone. A low line with a
+ *   chip that answers is only a key waiting to be read.
+ * - Gone, the accessory is torn down with DeinitKeyboardExpansion(kForced),
+ *   which sends no commands to chips that are not there but does release the
+ *   host's SPI/I2C handles (or reconnecting would run out of SPI device slots).
+ * - Any deinit ends in gpio_reset_pin() on the attach line, which leaves it
+ *   PULLED UP: from then on it reads "attached" for ever. So after every
+ *   teardown, and after every failed bring-up, the line is re-armed as an input
+ *   with the pull-down, which is what InitKeyboardExpansion() itself does once
+ *   the expander answers.
+ * - Plugged back in, the line must read high on two probes in a row before the
+ *   whole accessory is brought up again (LILYGO debounces the edge too).
+ *
+ * Everything here that touches the accessory's chips holds s_kbd_mux, so the
+ * LED task cannot be half-way through an XL9555 write while the objects it
+ * writes through are being destroyed. */
+#define KBD_FAILS 3
+static SemaphoreHandle_t s_kbd_mux;
+static int s_kbd_fails;     /* consecutive I2C failures with the line low */
+static int s_kbd_seen;      /* consecutive probes that saw the line high, while absent */
+
+static void kbd_lock(void)
+{
+    if (s_kbd_mux == nullptr) s_kbd_mux = xSemaphoreCreateRecursiveMutex();
+    xSemaphoreTakeRecursive(s_kbd_mux, portMAX_DELAY);
+}
+static void kbd_unlock(void) { xSemaphoreGiveRecursive(s_kbd_mux); }
+
+static void kbd_arm_attach_line(void)
+{
+    const gpio_config_t io = {
+        .pin_bit_mask = 1ULL << kbd_gpio::tca8418::kInt,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_ENABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    gpio_config(&io);
+}
+
+static bool kbd_line_high(void)
+{
+    return gpio_get_level((gpio_num_t)kbd_gpio::tca8418::kInt) != 0;
+}
+
+/* Init, and if the key matrix answered, wake what has to be awake. False with
+ * everything released again otherwise. */
+static bool kbd_bring_up(void)
+{
+    auto &d = Driver::GetInstance();
+    kbd_lock();
+    d.InitKeyboardExpansion();
+    const bool up = d.IsTca8418Ready();
+    if (up) {
+        /* Init leaves the whole accessory asleep, which for the key matrix is
+         * only about the radios beside it -- the TCA8418 has no sleep command
+         * and keeps scanning either way. Waking it is what makes the backlight
+         * and the indicator LEDs answer. */
+        d.SetKeyboardExpansionOperatingMode(
+            Driver::KeyboardExpansionOperatingMode::kActive);
+        /* THE NFC READER SLEEPS UNTIL THE NFC APP WANTS IT. Waking the whole
+         * accessory above also woke the ST25R3916, and there is no reason for a
+         * 13.56 MHz reader to be powered while nobody is reading a card -- it is
+         * only active inside the NFC app, which wakes it in board_nfc_read_start
+         * and sleeps it again in board_nfc_stop. */
+        d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+        /* The accessory comes up with its backlight output parked low, which
+         * is a state and not an absence -- say so, so the screen shows 0 and
+         * not "unavailable". */
+        s_kbd_backlight = 0;
+    } else {
+        /* Nothing there, or an XL9555 with no key matrix behind it. Release
+         * the handles Init created and put the attach line back on its
+         * pull-down: Init gives up before configuring it when the expander
+         * does not answer, and a deinit leaves it pulled up. */
+        d.DeinitKeyboardExpansion(Driver::KeyboardExpansionDeinitMode::kForced);
+        kbd_arm_attach_line();
+    }
+    s_shift = s_fn = s_caps = s_alt = false;
+    s_kbd_fails = 0;
+    kbd_unlock();
+    return up;
+}
+
+/* The accessory has gone. Stop everything that drives its radios -- each stop
+ * waits for its own task -- then release the chips. Runs on the task that
+ * probes (the OS tick), the same one that then sends a keyboard-gated app
+ * home. */
+static void kbd_tear_down(void)
+{
+    ESP_LOGW(TAG, "keyboard accessory removed");
+    board_nfc_stop();
+    board_subghz_analyse_stop();
+    board_subghz_record_stop();
+    board_subghz_stop();
+    board_nrf_stop();
+    kbd_lock();
+    Driver::GetInstance().DeinitKeyboardExpansion(
+        Driver::KeyboardExpansionDeinitMode::kForced);
+    kbd_arm_attach_line();
+    s_kbd_backlight = -1;
+    s_shift = s_fn = s_caps = s_alt = false;
+    s_kbd_fails = 0;
+    s_kbd_seen = 0;
+    s_info.has_keyboard = false;
+    kbd_unlock();
+}
+
+/* A low attach line with the matrix up: a pending key, or nothing there. The
+ * chip says which. Call with s_kbd_mux held. */
+static bool kbd_chip_answers(void)
+{
+    auto &d = Driver::GetInstance();
+    if (!d.IsTca8418Ready() || d.chip().tca8418 == nullptr) return false;
+    if (d.chip().tca8418->GetFingerCount() != UINT8_MAX) {
+        s_kbd_fails = 0;
+        return true;
+    }
+    s_kbd_fails++;
+    return false;
+}
 #endif
 
 extern "C" bool board_keyboard_attached(void)
 {
 #if BOARD_HAS_KBD_EXPANSION
-    /* THE PIN IS ALREADY CONFIGURED FOR THIS. InitKeyboardExpansion() sets the
-     * interrupt line to input-with-pulldown precisely so that its external
-     * pull-up -- which lives on the accessory -- is the only thing that can
-     * make it read high.
+    /* The pull-up lives on the accessory and the mainboard pulls the line down,
+     * so it reads HIGH only when something is plugged in -- as long as it is
+     * armed that way, which kbd_arm_attach_line() sees to after every deinit.
      *
      * IT IS ALSO THE TCA8418'S INTERRUPT, which is active LOW: once the matrix
      * is running, a pending key event pulls this down for as long as it goes
-     * unread. So a low reading means "nothing attached, OR a key is waiting",
-     * and only the first of those is interesting before the matrix is up.
-     * Which is exactly how this is used: to notice an accessory appearing. */
-    return gpio_get_level((gpio_num_t)kbd_gpio::tca8418::kInt) != 0;
+     * unread. So a low reading means "nothing attached, OR a key is waiting";
+     * board_keyboard_probe() asks the chip which. */
+    return kbd_line_high();
 #else
     return false;
 #endif
@@ -878,14 +998,22 @@ extern "C" bool board_keyboard_probe(void)
 {
 #if BOARD_HAS_KBD_EXPANSION
     auto &d = Driver::GetInstance();
-    if (d.IsTca8418Ready()) return true;
-    if (!board_keyboard_attached()) return false;
-    d.InitKeyboardExpansion();
-    if (!d.IsTca8418Ready()) return false;
-    d.SetKeyboardExpansionOperatingMode(
-        Driver::KeyboardExpansionOperatingMode::kActive);
-    s_info.has_keyboard = true;
-    return true;
+    if (d.IsTca8418Ready()) {
+        if (kbd_line_high()) { s_kbd_fails = 0; return true; }
+        kbd_lock();
+        const bool here = kbd_chip_answers() || s_kbd_fails < KBD_FAILS;
+        kbd_unlock();
+        if (here) return true;
+        kbd_tear_down();
+        return false;
+    }
+    if (!kbd_line_high()) { s_kbd_seen = 0; return false; }
+    if (++s_kbd_seen < 2) return false;     /* debounce the plug-in */
+    s_kbd_seen = 0;
+    const bool up = kbd_bring_up();
+    ESP_LOGI(TAG, "keyboard accessory %s", up ? "attached" : "did not come up");
+    if (up) s_info.has_keyboard = true;
+    return up;
 #else
     return false;
 #endif
@@ -894,11 +1022,10 @@ extern "C" bool board_keyboard_probe(void)
 extern "C" bool board_keyboard_present(void)
 {
 #if BOARD_HAS_KBD_EXPANSION
-    /* The cached ready flag, NOT the interrupt GPIO: IsTca8418Ready() is set
-     * when the matrix answers and cleared only when the chip is torn down, so a
-     * key event pulling INT low does not make it flip. board_keyboard_attached()
-     * is the right question for "did something just appear?" (see probe()); this
-     * is the right one for "is it here right now?" while keys are flying. */
+    /* The driver's ready flag, NOT the interrupt GPIO: a key event pulling INT
+     * low must not make it flip. It is now cleared when the accessory goes --
+     * board_keyboard_probe() tears it down once the chip stops answering -- so
+     * it follows a pull within the OS tick. */
     return Driver::GetInstance().IsTca8418Ready();
 #else
     return false;
@@ -912,9 +1039,12 @@ extern "C" esp_err_t board_set_keyboard_backlight(uint8_t percent)
     /* The accessory's own SY7200A, `keyboard_sy7200a` since driver f13a77d.
      * On V2 `sy7200a` is the SCREEN's backlight -- the old name would compile
      * there and dim the wrong light. */
-    if (!d.IsKeyboardBacklightReady() || d.chip().keyboard_sy7200a == nullptr)
-        return ESP_ERR_INVALID_STATE;
     if (percent > 100) percent = 100;
+    kbd_lock();
+    if (!d.IsKeyboardBacklightReady() || d.chip().keyboard_sy7200a == nullptr) {
+        kbd_unlock();
+        return ESP_ERR_INVALID_STATE;
+    }
 
     /* ZERO IS THE OUTPUT OFF, not a duty of zero. The accessory's driver is a
      * charge pump on an enable pin: parking the pin low is what actually stops
@@ -922,9 +1052,9 @@ extern "C" esp_err_t board_set_keyboard_backlight(uint8_t percent)
     const bool ok = percent == 0
         ? d.chip().keyboard_sy7200a->DisableOutput(cpp_bus_driver::Pwm::IdleLevel::kLow)
         : d.chip().keyboard_sy7200a->SetDuty({.value = percent, .scale = 100});
-    if (!ok) return ESP_FAIL;
-    s_kbd_backlight = percent;
-    return ESP_OK;
+    if (ok) s_kbd_backlight = percent;
+    kbd_unlock();
+    return ok ? ESP_OK : ESP_FAIL;
 #else
     (void)percent;
     return ESP_ERR_NOT_SUPPORTED;
@@ -946,7 +1076,10 @@ extern "C" bool board_set_keyboard_led(int index, bool on)
     using Led = Driver::KeyboardExpansionLed;
     static const Led MAP[3] = { Led::kLed1, Led::kLed2, Led::kLed3 };
     if (index < 0 || index > 2) return false;
-    return Driver::GetInstance().SetKeyboardExpansionLed(MAP[index], on);
+    kbd_lock();
+    const bool ok = Driver::GetInstance().SetKeyboardExpansionLed(MAP[index], on);
+    kbd_unlock();
+    return ok;
 #else
     (void)index; (void)on;
     return false;
@@ -956,15 +1089,6 @@ extern "C" bool board_set_keyboard_led(int index, bool on)
 #if BOARD_HAS_KBD_EXPANSION
 namespace kbd_dev = lilygo_device_driver::t_display_p4::keyboard_expansion::device;
 
-/* Modifier state, which is the whole reason this is not a lookup table.
- *
- * Shift and Fn are held; Caps latches. All three are keys on the same matrix,
- * so their state can only be known by having watched the events go past --
- * which is exactly the bookkeeping every caller would otherwise duplicate. */
-static bool s_shift, s_fn, s_caps;
-/* Alt changes no character, so board_read_key() has no use for it -- it is
- * tracked only because the indicator LEDs can show it. */
-static bool s_alt;
 
 static board_key_t key_of(kbd_dev::tca8418::KeyCode k)
 {
@@ -1008,9 +1132,27 @@ extern "C" bool board_read_key(board_key_event_t *out)
     if (out == nullptr) return false;
     auto &d = Driver::GetInstance();
     if (!d.IsTca8418Ready() || d.chip().tca8418 == nullptr) return false;
+    /* THE LINE SAYS WHETHER THERE IS ANYTHING TO READ. The interrupt is active
+     * low, so high is an empty FIFO and no bus traffic is needed -- and once
+     * the line is low and the chip has stopped answering, the accessory is on
+     * its way out: leave the bus alone (each failed read prints two lines on
+     * the console, from this task, fifty times a second) until
+     * board_keyboard_probe() tears it down. */
+    if (kbd_line_high() || s_kbd_fails >= KBD_FAILS) return false;
 
+    kbd_lock();
+    const bool answers = kbd_chip_answers();
     cpp_bus_driver::Tca8418::TouchInfo ev;
-    if (!d.chip().tca8418->ReadKeyEvent(&ev)) return false;
+    bool got = false;
+    if (answers) {
+        got = d.chip().tca8418->ReadKeyEvent(&ev);
+        /* Drained: clear the key-event flag, or the line stays low for good
+         * and every tick goes back to the bus for nothing. */
+        if (!got)
+            d.chip().tca8418->ClearIrqFlag(cpp_bus_driver::Tca8418::IrqFlag::kKeyEvents);
+    }
+    kbd_unlock();
+    if (!got) return false;
     /* The same FIFO carries GPIO events, which this keyboard does not use. */
     if (ev.event_type != cpp_bus_driver::Tca8418::EventType::kKeypad) return false;
 
