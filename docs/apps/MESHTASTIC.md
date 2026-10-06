@@ -576,6 +576,25 @@ its fix:
   `psk.count < 3 ? "Unencrypted" : "Encrypted"`); the link does carry the
   one-byte default key. Android was not tried.
 
+### Position broadcast, Aether to Aether (2026-10-06)
+
+A second Aether (`!a0e1c2ce`, same firmware) outdoors with a fix; the V1
+indoors on SFNarrow with a temporary logging probe (`--wrap` on the position
+decoder, removed the same day). Three broadcasts arrived directly, 0 hops,
+−51 to −61 dBm: two at 11 bits and one at 16 (the precision was changed
+between them on purpose), each truncated to the middle of its square, no
+altitude, as §6 says. The node list offers *View on map* for it.
+
+The same log showed stock nodes' positions with "precisions" of 75–203, which
+no precision can be: **we read and wrote `precision_bits` as field 11, which is
+`PDOP`; it is field 23** (`meshtastic/protobufs`, `mesh.proto`, `Position`).
+Every position we sent before the fix told stock receivers PDOP = 11 and no
+precision. The truncation itself was right. The host test had encoded its
+vector with the same field 11, so it agreed with the decoder; it now carries
+PDOP 11 *and* precision 32 and fails on the old decoder. Still owed: a stock
+receiver (the T-Deck or a phone app) showing one of our positions with its
+precision.
+
 **Caution for the next field check.** A NodeInfo injected through a client
 *as the local node*, without `macaddr`, overwrote that node's own entry; on the
 next boot the firmware found its number "in use by another MAC" and picked a

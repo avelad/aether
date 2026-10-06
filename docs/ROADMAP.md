@@ -33,7 +33,8 @@ simulator run, is never recorded as hardware verification.
   ID, Wi-Fi, NFC, Sub-GHz, the 2.4 GHz scanner and the keyboard accessory have
   all been exercised on it. Meshtastic interoperates with a stock T-Deck
   (firmware 2.7.26) on SFNarrow; the v2 features were checked against it on
-  2026-09-30 and QR links on 2026-10-06; only our position broadcast remains.
+  2026-09-30 and QR links on 2026-10-06; our position broadcast has reached
+  another Aether, and a stock receiver is what remains.
 - **Every assumption that could have invalidated the architecture has been
   answered** (Phase 7.2): the SDIO link coexists with the microSD, the co-processor
   switches modes without a reboot, and the SKY13453 antenna switch concerns only
@@ -43,7 +44,7 @@ simulator run, is never recorded as hardware verification.
   audio codec wired.
 - **The largest open debts:** the power budget and soak
   run have not been done, and Meshtastic's position broadcast still needs a
-  field check (it needs a GNSS fix outdoors).
+  stock receiver to show it.
 
 ---
 
@@ -73,8 +74,8 @@ builds.
 | [2 · Core apps](#phase-2--core-apps) | 🟡 | Compass on the other IMU variants |
 | [3 · GNSS and offline maps](#phase-3--gnss-and-offline-maps) | ✅ | Remote ID track polyline from a real aircraft |
 | [4 · Online maps](#phase-4--online-maps) | ✅ | — |
-| [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a real tracker |
-| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Position broadcast on the air; LoRa on V2/AIR |
+| [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a tag separated from its owner |
+| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; LoRa on V2/AIR |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Soak run; the rest of the power budget |
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LR1121, AXP517, ES8389 unwired |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; LR2021, AXP517, ES8389 unwired |
@@ -208,7 +209,7 @@ or Wi-Fi; cached tiles render offline. PNG is refused at download (no hardware d
 | Shared 2.4 GHz front end | ✅ | BLE and Wi-Fi capture take turns (6 s / 4 s), only for the ears the P4 wants; measured 19–20 networks and 43 BLE devices alive with an aircraft tracked |
 | Remote ID (`app_remoteid`, `rid_table`, `odid`) | ✅ | **Verified on the board against a transmitter cycling BT4, BT5 Long Range, Wi-Fi Beacon and Wi-Fi NAN.** List, live detail, map overlay, new-aircraft notification |
 | Bluetooth scanner (`app_ble`) | ✅ | Passive, legacy and Coded PHY; eight per-type detail screens, filters, identity cache, vendor names |
-| Unwanted-tracker watch (`svc_trackers`) | 🟢 | Host-tested; background alert. Not yet triggered by a real tracker |
+| Unwanted-tracker watch (`svc_trackers`) | 🟢 | Background alert fired on 2026-10-06 on the board carried outdoors with a fix for the position test: three Apple Find My advertisers (static random addresses; one at 43 sightings, −58 dBm), notification and *Possible tracker* detail. All three sent a 2-byte `0x12` frame (`12 02 00 03`), not the 25-byte one that a lost or offline device sends with its public key (furiousMAC/continuity, `messages/findmy.md`); they were most likely the carrier's own Apple devices. A tag separated from its owner is still owed |
 | GATT read over the link | ✅ | Device Information walk on explicit request; results streamed. Walked on V1 2026-09-30: seven devices, all complete, Device Information from a MacBook (`Mac14,9`) and an Apple Watch (`Watch7,2`), also while joined to Wi-Fi |
 | Wi-Fi survey (`app_wifi`) | ✅ | Beacon/Probe parsing on the co-processor; four views; works with Remote ID on |
 | Wi-Fi station | ✅ | Join open/OWE, PSK (incl. WPA3) and enterprise; saved networks rejoin; `svc_net` merges Ethernet and Wi-Fi |
@@ -230,7 +231,7 @@ or Wi-Fi; cached tiles render offline. PNG is refused at download (no hardware d
 
 ## Phase 6 — Meshtastic
 
-**State: 🟡 — v2 checked against a stock T-Deck on 2026-09-30, QR links on 2026-10-06; position broadcast remains.**
+**State: 🟡 — v2 checked against a stock T-Deck on 2026-09-30, QR links on 2026-10-06; our position on a stock receiver remains.**
 Detail: [MESHTASTIC.md](apps/MESHTASTIC.md)
 
 Scope is LoRa only; this handheld is always `CLIENT_MUTE` (never relays). EU868
@@ -247,7 +248,7 @@ ceiling (22 dBm) with the airtime budget enforced and shown in Settings.
 | Channels, QR join/share, manual editor | ✅ | On V1, 2026-10-06: a four-channel link (SFNarrow, Iberia, Test, Madrid) read from the Gallery replaced the configuration, and text on Iberia went both ways. Our "Channel and radio" QR read by the iOS app shows all four channels and EU868 with SF7, 62.5 kHz, CR 4/5 and 869.618 MHz (not saved: no radio was paired to the phone). Android not tried |
 | Notifications (per channel / DM, muting, aggregation) | ✅ | |
 | Maps layer (nodes, distance, bearing) | ✅ | |
-| Position broadcast | 🟢 | Field check owed |
+| Position broadcast | 🟢 | Aether → Aether on the air, 2026-10-06 (11 and 16 bits, truncated as sent). Precision went out as field 11 (PDOP) instead of 23 until then; fixed. A stock receiver is still owed |
 | Device telemetry (battery, voltage, channel/air util) | ✅ | Both ways with a stock T-Deck, 2026-09-30; ours every 30 min |
 | Favourites, search, sort | ✅ | |
 | Quoted replies and reactions | ✅ | Both ways with a stock T-Deck, 2026-09-30 |
@@ -258,7 +259,7 @@ ceiling (22 dBm) with the airtime budget enforced and shown in Settings.
 
 **Open**
 
-- Position broadcast on the air; whether the Android/iOS apps
+- Our position shown by a stock receiver; whether the Android/iOS apps
   draw our waypoints. Results and stock quirks of the 2026-09-30 check (NodeInfo
   replies are rationed to one per requester per 12 h): MESHTASTIC, *Field check*.
 - Confirm the SX1262 high-power PA path and measure conducted power
@@ -330,7 +331,7 @@ arrived and runs continuously; what remains is the measured, long-duration part.
       received and acked in 4.5 s. Owed: a run of several hours more; the
       first gap's cause stays unproven (the race the fix closed, or not).
 - [x] **Airplane mode** cuts the co-processor rail and recovers the link (2026-09-30, HARDWARE §2).
-- [ ] Meshtastic position broadcast on the air (Phase 6); the rest of v2 was checked 2026-09-30, QR links 2026-10-06.
+- [ ] Meshtastic position on a stock receiver (Phase 6); Aether → Aether 2026-10-06, the rest of v2 2026-09-30, QR links 2026-10-06.
 - [x] Level sign checks (fixed, 2026-10-01); Compass on V1's ICM-20948 incl. the rotation correction. Owed on other hardware: the QMI8658 variant, V2/AIR axes (Phase 2).
 - [ ] NFC emulation against a reader, and the RFAL writes against real tags (K).
 - [x] GATT walk; Bluetooth beside a joined station; Network tools on both interfaces (Phase 5, 2026-09-30).
