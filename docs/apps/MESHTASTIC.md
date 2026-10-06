@@ -504,8 +504,8 @@ This is not evidence that every such sender has a broken NodeInfo codec. The
 automatic request is limited to decoded text senders and nameless nodes heard
 in the last five minutes to avoid a request storm.
 Telemetry, the identity exchange and traceroute were checked against a stock
-peer on 2026-09-30 (next section). QR links and traceroute to a peer without
-cached NodeInfo were not.
+peer on 2026-09-30 (next section), QR links on 2026-10-06 (*QR links on V1*,
+below). Traceroute to a peer without cached NodeInfo was not.
 
 ### Field check against a stock T-Deck (2026-09-30)
 
@@ -560,6 +560,21 @@ its fix:
   ~20 minutes.
 - `lora.tx_enabled = false` silences a stock node without a reboot, which is
   how the retry test was run.
+
+### QR links on V1 (2026-10-06)
+
+- **Join.** A full link with four channels (SFNarrow, Iberia, Test, Madrid),
+  photographed and opened from the Gallery, showed all four in the preview and
+  replaced the configuration; text on Iberia then went both ways. The preview
+  first showed three in landscape: the channel list could not be dragged
+  (fixed the same day; `--test-mesh-ui` now drags an eight-channel preview).
+- **Share.** The iOS app read our "Channel and radio" QR as those four channels
+  plus region EU868, preset off, 62.5 kHz, CR 4/5, SF7 and an override of
+  869.618 MHz, which is SFNarrow. It was read, not saved: the phone had no radio
+  paired. The app labels every channel *Unencrypted* because it calls any key
+  shorter than 3 bytes that (`SaveChannelQRCode.swift`,
+  `psk.count < 3 ? "Unencrypted" : "Encrypted"`); the link does carry the
+  one-byte default key. Android was not tried.
 
 **Caution for the next field check.** A NodeInfo injected through a client
 *as the local node*, without `macaddr`, overwrote that node's own entry; on the

@@ -33,7 +33,7 @@ simulator run, is never recorded as hardware verification.
   ID, Wi-Fi, NFC, Sub-GHz, the 2.4 GHz scanner and the keyboard accessory have
   all been exercised on it. Meshtastic interoperates with a stock T-Deck
   (firmware 2.7.26) on SFNarrow; the v2 features were checked against it on
-  2026-09-30, and only our position broadcast and QR links remain.
+  2026-09-30 and QR links on 2026-10-06; only our position broadcast remains.
 - **Every assumption that could have invalidated the architecture has been
   answered** (Phase 7.2): the SDIO link coexists with the microSD, the co-processor
   switches modes without a reboot, and the SKY13453 antenna switch concerns only
@@ -74,7 +74,7 @@ builds.
 | [3 · GNSS and offline maps](#phase-3--gnss-and-offline-maps) | ✅ | Remote ID track polyline from a real aircraft |
 | [4 · Online maps](#phase-4--online-maps) | ✅ | — |
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a real tracker |
-| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Position broadcast and QR on the air; LoRa on V2/AIR |
+| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Position broadcast on the air; LoRa on V2/AIR |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Soak run; the rest of the power budget |
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LR1121, AXP517, ES8389 unwired |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; LR2021, AXP517, ES8389 unwired |
@@ -230,7 +230,7 @@ or Wi-Fi; cached tiles render offline. PNG is refused at download (no hardware d
 
 ## Phase 6 — Meshtastic
 
-**State: 🟡 — v2 checked against a stock T-Deck on 2026-09-30; position broadcast and QR links remain.**
+**State: 🟡 — v2 checked against a stock T-Deck on 2026-09-30, QR links on 2026-10-06; position broadcast remains.**
 Detail: [MESHTASTIC.md](apps/MESHTASTIC.md)
 
 Scope is LoRa only; this handheld is always `CLIENT_MUTE` (never relays). EU868
@@ -244,7 +244,7 @@ ceiling (22 dBm) with the airtime budget enforced and shown in Settings.
 | PKC direct messages, acks | ✅ | Both ways with acknowledgements |
 | Direct-message retries | ✅ | On the air 2026-09-30: three attempts then *unacked*; a relay's echo is no longer taken as delivery |
 | NodeInfo exchange | ✅ | Requests carry our User (as Android does), verified on the T-Deck's app 2026-09-30; short names persist; nameless nodes are asked |
-| Channels, QR join/share, manual editor | 🟢 | QR links keep explicit frequency; field check owed |
+| Channels, QR join/share, manual editor | ✅ | On V1, 2026-10-06: a four-channel link (SFNarrow, Iberia, Test, Madrid) read from the Gallery replaced the configuration, and text on Iberia went both ways. Our "Channel and radio" QR read by the iOS app shows all four channels and EU868 with SF7, 62.5 kHz, CR 4/5 and 869.618 MHz (not saved: no radio was paired to the phone). Android not tried |
 | Notifications (per channel / DM, muting, aggregation) | ✅ | |
 | Maps layer (nodes, distance, bearing) | ✅ | |
 | Position broadcast | 🟢 | Field check owed |
@@ -258,7 +258,7 @@ ceiling (22 dBm) with the airtime budget enforced and shown in Settings.
 
 **Open**
 
-- Position broadcast and QR links on the air; whether the Android/iOS apps
+- Position broadcast on the air; whether the Android/iOS apps
   draw our waypoints. Results and stock quirks of the 2026-09-30 check (NodeInfo
   replies are rationed to one per requester per 12 h): MESHTASTIC, *Field check*.
 - Confirm the SX1262 high-power PA path and measure conducted power
@@ -330,7 +330,7 @@ arrived and runs continuously; what remains is the measured, long-duration part.
       received and acked in 4.5 s. Owed: a run of several hours more; the
       first gap's cause stays unproven (the race the fix closed, or not).
 - [x] **Airplane mode** cuts the co-processor rail and recovers the link (2026-09-30, HARDWARE §2).
-- [ ] Meshtastic position broadcast and QR links on the air (Phase 6); the rest of v2 was checked 2026-09-30.
+- [ ] Meshtastic position broadcast on the air (Phase 6); the rest of v2 was checked 2026-09-30, QR links 2026-10-06.
 - [x] Level sign checks (fixed, 2026-10-01); Compass on V1's ICM-20948 incl. the rotation correction. Owed on other hardware: the QMI8658 variant, V2/AIR axes (Phase 2).
 - [ ] NFC emulation against a reader, and the RFAL writes against real tags (K).
 - [x] GATT walk; Bluetooth beside a joined station; Network tools on both interfaces (Phase 5, 2026-09-30).
