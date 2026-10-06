@@ -63,13 +63,13 @@ static int align_positions(int ver, int *out)
 /* A 3x3 vote around the module's centre. The offsets are a third of a module,
  * so on a 3-pixel module they are still distinct pixels and on a 12-pixel one
  * they stay well inside it. */
-static bool sample(const bin_t *b, const qr_transform_t *t, int u, int v)
+static bool sample(const bin_t *b, const qr_symbol_t *s, int u, int v)
 {
     int dark = 0;
     for (int dy = -1; dy <= 1; dy++)
         for (int dx = -1; dx <= 1; dx++) {
             float x, y;
-            qr_map(t, u + 0.5f + dx * 0.33f, v + 0.5f + dy * 0.33f, &x, &y);
+            qr_map_symbol(s, u + 0.5f + dx * 0.33f, v + 0.5f + dy * 0.33f, &x, &y);
             if (bin_get(b, (int)(x + 0.5f), (int)(y + 0.5f))) dark++;
         }
     return dark >= 5;
@@ -262,7 +262,7 @@ bool qr_decode(const bin_t *b, const qr_symbol_t *sym, codes_result_t *out)
     memset(fn, 0, (size_t)size * size);
     for (int y = 0; y < size; y++)
         for (int x = 0; x < size; x++)
-            grid[y * size + x] = sample(b, &sym->t, x, y) ? 1 : 0;
+            grid[y * size + x] = sample(b, sym, x, y) ? 1 : 0;
     mark_function(fn, size, ver);
 
     /* Format, from the copy beside the top-left finder. */

@@ -101,7 +101,14 @@ static int scan_once(const uint8_t *gray, int w, int h, int stride,
             qr_symbol_t r = sym[i];
             r.size += VERSION_STEP[v];
             if (r.size < 21 || r.size > CODES_MAX_MODULES) continue;
-            if (qr_refine(b, &r) && qr_decode(b, &r, &out[0])) got = 1;
+            if (!qr_refine(b, &r)) continue;
+            if (qr_decode(b, &r, &out[0])) { got = 1; continue; }
+            /* Still unread, and big: find its alignment patterns and map it a
+             * cell at a time (qr_piecewise). One homography from four points
+             * cannot place the far modules of a 65-module symbol under a
+             * strong keystone to within a pixel; measured points around each
+             * cell can. */
+            if (qr_piecewise(b, &r) && qr_decode(b, &r, &out[0])) got = 1;
         }
 
     bin_free(b);

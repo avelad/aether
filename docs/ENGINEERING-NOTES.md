@@ -321,23 +321,30 @@ synthetic robustness and *not* real photographs; only the board closes that.
 **Not supported, deliberately:** Micro QR, Kanji mode, QR model 1, Structured
 Append, and Data Matrix / Aztec / PDF417.
 
-**Where it stands.** Through `codes_scan_rgb565`, which is the entry point the
-Gallery and the camera actually call, the reader decodes **164 of 165** corpus
-images. Through `codes_scan_gray` it decodes **162**; the difference is two
-noisy images, and it is not luck — 5-6-5 quantisation rounds the luma to six
-bits and that is enough to stop per-pixel noise breaking the finder ratios.
+**Where it stands.** `test/host/test_codes_corpus.c` scores the corpus on every
+host run, with floors that only go up. Through `codes_scan_rgb565`, which is the
+entry point the camera and the Gallery's JPEGs call, the reader decodes **all
+165** corpus images, the three with no code included (it reads nothing there).
+Through `codes_scan_gray` (the Gallery's PNGs) it decodes **164**; the miss is a
+noisy one, and it is not luck — 5-6-5 quantisation rounds the luma to six bits
+and that is enough to stop per-pixel noise breaking the finder ratios.
 
 Clean, rotated by 7 degrees, rotated by 90, blurred, dimmed, lit by a gradient,
-small at three pixels a module, noisy, and 17 of 18 strong-perspective images
-all read.
+small at three pixels a module, noisy, and all 18 strong-perspective images read.
 
-The one that misses is `long_e3_persp`: version 12, 65 modules at 6.4 pixels a
-module, under the full keystone. Its size is now estimated correctly and its
-finders are found, but one homography cannot describe 65 modules that
-accurately — the far modules land near four pixels. Big symbols are normally
-gridded piecewise from *all* their alignment patterns (version 12 has six per
-axis) rather than from a single four-point map, and that is what this last image
-wants. It is a real piece of work, not a tweak.
+The last one in was `long_e3_persp`: version 12, 65 modules at 6.4 pixels a
+module, under the full keystone. Its size and finders were right, but the map
+from three finder centres and a fourth corner fitted to grid sharpness put the
+far modules near four pixels out. The corpus's keystone is a pure projection,
+so one homography *can* describe it; what was short was measured points. Now,
+when a located symbol still fails, `qr_piecewise` measures its alignment
+patterns (six on version 12) from near to far -- each searched within three
+modules of the prediction by matching the 5x5 bullseye on a quarter-module
+lattice, and each found one refitting the map by least squares over every
+point so far, so the next prediction walks out on measurements instead of
+extrapolating from one corner -- then samples each cell of the pattern lattice
+through its own homography. Traced on that image: the first map put the three
+far patterns three to five modules out; the walk found all of them.
 
 **The Gallery reads codes and the information view is built.** Opening a photo
 scans the RGB565 the viewer has already decoded -- so it costs nothing extra --

@@ -465,6 +465,7 @@ int qr_detect(const bin_t *b, qr_symbol_t *out, int max)
 
                 for (int pass = 0; pass < (have_align ? 2 : 1) && found < max; pass++) {
                     out[found].t = pass == 0 && have_align ? t2 : t;
+                    out[found].grid = NULL;
                     out[found].size = size;
                     out[found].module = m;
                     out[found].cx[0] = tl.x; out[found].cy[0] = tl.y;
@@ -568,6 +569,180 @@ bool qr_refine(const bin_t *b, qr_symbol_t *s)
     qr_transform_t t;
     if (!with_corner(s, best_dx, best_dy, &t)) return false;
     s->t = t;
+    s->grid = NULL;
     qr_map(&t, s->size - 3.5f, s->size - 3.5f, &s->cx[2], &s->cy[2]);
+    return true;
+}
+
+/* --- a piecewise grid, for big symbols under a keystone -------------------- */
+
+/* The alignment pattern centres, in modules: the specification's table, as the
+ * encoder and decoder compute it. */
+static int align_lines(int ver, int *out)
+{
+    if (ver < 2) return 0;
+    int n = ver / 7 + 2;
+    int size = 17 + 4 * ver;
+    int step = ((ver * 4 + n * 2 + 1) / (n * 2 - 2)) * 2;
+    out[0] = 6;
+    for (int i = 1, pos = size - 7; i < n; i++, pos -= step) out[n - i] = pos;
+    return n;
+}
+
+void qr_map_symbol(const qr_symbol_t *s, float u, float v, float *x, float *y)
+{
+    const qr_grid_t *g = s->grid;
+    if (!g || g->n < 2) { qr_map(&s->t, u, v, x, y); return; }
+    /* The cell whose lattice lines bracket (u,v); past the outer lines, the
+     * outermost cell carries on -- the finders and the edge modules sit
+     * there, at most seven modules out. */
+    int i = 0, j = 0;
+    while (i < g->n - 2 && u >= g->pos[i + 1]) i++;
+    while (j < g->n - 2 && v >= g->pos[j + 1]) j++;
+    qr_map(&g->cell[j][i], u, v, x, y);
+}
+
+/* How much (cx,cy) looks like an alignment pattern -- the 5x5 bullseye of dark
+ * ring, light ring, dark centre -- with modules ex and ey wide: one point per
+ * module of the twenty-five that agrees. */
+static int align_score(const bin_t *b, float cx, float cy,
+                       float exx, float exy, float eyx, float eyy)
+{
+    int score = 0;
+    for (int dy = -2; dy <= 2; dy++)
+        for (int dx = -2; dx <= 2; dx++) {
+            const int ring = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+            const bool want = ring != 1;
+            const float x = cx + dx * exx + dy * eyx, y = cy + dx * exy + dy * eyy;
+            if (bin_get(b, (int)(x + 0.5f), (int)(y + 0.5f)) == want) score++;
+        }
+    return score;
+}
+
+/* Where the pattern centred at module (u,v) really is, searched within three
+ * modules of where `t` puts it, on a quarter-module lattice in the symbol's own
+ * axes. Among positions that tie on the best score, their mean: a pattern a
+ * module and a half across matches over a little square of offsets, and its
+ * middle is the centre to better than the step. */
+static bool locate_align(const bin_t *b, const qr_transform_t *t, float u, float v,
+                         float *ox, float *oy)
+{
+    float px, py, ax, ay, bx, by;
+    qr_map(t, u, v, &px, &py);
+    qr_map(t, u + 1.0f, v, &ax, &ay);
+    qr_map(t, u, v + 1.0f, &bx, &by);
+    const float exx = ax - px, exy = ay - py, eyx = bx - px, eyy = by - py;
+    if (exx * exx + exy * exy < 1.0f || eyx * eyx + eyy * eyy < 1.0f) return false;
+
+    int best = -1, ties = 0;
+    float sx = 0, sy = 0;
+    for (int jb = -12; jb <= 12; jb++)
+        for (int ia = -12; ia <= 12; ia++) {
+            const float a = ia * 0.25f, c = jb * 0.25f;
+            const float x = px + a * exx + c * eyx, y = py + a * exy + c * eyy;
+            const int sc = align_score(b, x, y, exx, exy, eyx, eyy);
+            if (sc > best) { best = sc; ties = 0; sx = sy = 0; }
+            if (sc == best) { sx += x; sy += y; ties++; }
+        }
+    /* Twenty-three of twenty-five: a module or two lost to blur or noise, not
+     * a patch of data that happens to have a dark middle. */
+    if (best < 23 || ties == 0) return false;
+    *ox = sx / ties;
+    *oy = sy / ties;
+    return true;
+}
+
+/* The homography that best fits n >= 4 correspondences, by least squares
+ * over the same two linear equations per point that solve_perspective()
+ * takes exactly from four. */
+static bool fit_perspective(int n, const float *u, const float *v,
+                            const float *x, const float *y, float *c)
+{
+    double a[8][9] = {{0}};
+    for (int k = 0; k < n; k++) {
+        const double r0[9] = {u[k], v[k], 1, 0, 0, 0, -x[k] * u[k], -x[k] * v[k], x[k]};
+        const double r1[9] = {0, 0, 0, u[k], v[k], 1, -y[k] * u[k], -y[k] * v[k], y[k]};
+        for (int i = 0; i < 8; i++)
+            for (int j = 0; j < 9; j++) a[i][j] += r0[i] * r0[j] + r1[i] * r1[j];
+    }
+    for (int i = 0; i < 8; i++) {
+        int p = i;
+        for (int r = i + 1; r < 8; r++) if (fabs(a[r][i]) > fabs(a[p][i])) p = r;
+        if (fabs(a[p][i]) < 1e-12) return false;
+        if (p != i) for (int k = 0; k < 9; k++) { double t = a[i][k]; a[i][k] = a[p][k]; a[p][k] = t; }
+        for (int r = 0; r < 8; r++) {
+            if (r == i) continue;
+            const double f = a[r][i] / a[i][i];
+            for (int k = i; k < 9; k++) a[r][k] -= f * a[i][k];
+        }
+    }
+    for (int i = 0; i < 8; i++) c[i] = (float)(a[i][8] / a[i][i]);
+    return true;
+}
+
+bool qr_piecewise(const bin_t *b, qr_symbol_t *s)
+{
+    static qr_grid_t g;
+    const int ver = (s->size - 17) / 4;
+    int line[8];
+    const int n = align_lines(ver, line);
+    if (n < 2 || n > 4) return false;
+
+    /* What is known for certain: the three finder centres. */
+    float pu[3 + 16], pv[3 + 16], px[3 + 16], py[3 + 16];
+    int np = 3;
+    const float e = s->size - 3.5f;
+    pu[0] = 3.5f; pv[0] = 3.5f; px[0] = s->cx[0]; py[0] = s->cy[0];
+    pu[1] = e;    pv[1] = 3.5f; px[1] = s->cx[1]; py[1] = s->cy[1];
+    pu[2] = 3.5f; pv[2] = e;    px[2] = s->cx[3]; py[2] = s->cy[3];
+
+    /* NEAR TO FAR, REFITTING AS IT GOES. Measured on the corpus's version-12
+     * keystone: the map built from the finders and one guessed corner puts the
+     * three patterns nearest the top-left within a module, and the three far
+     * ones three to five modules out -- outside any window that is safe to
+     * search. Every pattern found joins the finder centres in a least-squares
+     * fit, and the next search is predicted from that, so the guess walks out
+     * across the symbol on measured points instead of extrapolating from one
+     * corner. Twice round, for any pattern the first pass predicted too far. */
+    qr_transform_t cur = s->t;
+    bool found[4][4] = {{false}};
+    float nx[4][4], ny[4][4];
+    int measured = 0;
+    for (int round = 0; round < 2; round++)
+        for (int d = 0; d <= 2 * (n - 1); d++)
+            for (int j = 0; j < n; j++) {
+                const int i = d - j;
+                if (i < 0 || i >= n || found[j][i]) continue;
+                const bool finder = (i == 0 && j == 0) || (i == n - 1 && j == 0) ||
+                                    (i == 0 && j == n - 1);
+                if (finder) continue;
+                const float u = line[i] + 0.5f, v = line[j] + 0.5f;
+                codes_yield();
+                if (!locate_align(b, &cur, u, v, &nx[j][i], &ny[j][i])) continue;
+                found[j][i] = true;
+                measured++;
+                pu[np] = u; pv[np] = v; px[np] = nx[j][i]; py[np] = ny[j][i]; np++;
+                qr_transform_t fit;
+                if (fit_perspective(np, pu, pv, px, py, fit.c)) cur = fit;
+            }
+    if (measured == 0) return false;
+
+    /* The nodes nothing was measured at -- the three under the finders, and
+     * any pattern not found -- come from the fit over everything that was. */
+    for (int j = 0; j < n; j++)
+        for (int i = 0; i < n; i++)
+            if (!found[j][i]) qr_map(&cur, line[i] + 0.5f, line[j] + 0.5f, &nx[j][i], &ny[j][i]);
+
+    g.n = n;
+    for (int i = 0; i < n; i++) g.pos[i] = line[i] + 0.5f;
+    for (int j = 0; j + 1 < n; j++)
+        for (int i = 0; i + 1 < n; i++) {
+            const float u[4] = {g.pos[i], g.pos[i + 1], g.pos[i], g.pos[i + 1]};
+            const float v[4] = {g.pos[j], g.pos[j], g.pos[j + 1], g.pos[j + 1]};
+            const float x[4] = {nx[j][i], nx[j][i + 1], nx[j + 1][i], nx[j + 1][i + 1]};
+            const float y[4] = {ny[j][i], ny[j][i + 1], ny[j + 1][i], ny[j + 1][i + 1]};
+            if (!solve_perspective(u, v, x, y, g.cell[j][i].c)) return false;
+        }
+    s->grid = &g;
     return true;
 }

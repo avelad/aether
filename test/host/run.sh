@@ -101,6 +101,14 @@ cc -std=c11 -Wall -Wextra -O1 \
    -o /tmp/aether_codes_test -lm
 /tmp/aether_codes_test
 
+# The reader against the degraded corpus (tools/gen-code-corpus.py), through
+# both entry points. Its floors only ever go up.
+cc -std=c11 -Wall -Wextra -O2 \
+   -I components/codes/include -I components/codes \
+   test/host/test_codes_corpus.c components/codes/*.c \
+   -o /tmp/aether_codes_corpus -lm
+/tmp/aether_codes_corpus
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/scan_metrics/include \
    test/host/test_scan_metrics.c components/scan_metrics/scan_metrics.c \
