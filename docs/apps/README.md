@@ -176,10 +176,11 @@ What the GNSS receiver is doing.
 - Lists JPEG and PNG images from `/sdcard/DCIM` (the card root if it has none),
   full screen with previous/next, and deletes.
 - Reads **QR codes** in the image being shown and offers them in a banner. A
-  JPEG is scanned from the pixels the viewer already decoded; a PNG reaches
-  LVGL still encoded, so the scan task decodes its own copy, flattens
-  transparency onto white (black modules on a transparent background are the
-  usual export) and adds a quiet zone for codes cropped to their edge.
+  JPEG or PNG is decoded once when it opens, to RGB565 (so LVGL's disabled
+  image cache never makes it decode again on each redraw); a PNG's scan reads
+  a grey made in the same pass, with transparency flattened onto white (black
+  modules on a transparent background are the usual export) and a quiet zone
+  for codes cropped to their edge.
 - A PNG with transparency is drawn over the viewer's black stage, so a black
   QR on a transparent background shows as black on black; the banner still
   finds it.

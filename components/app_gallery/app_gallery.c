@@ -179,14 +179,18 @@ static bool image_size(const uint8_t *d, size_t n, uint32_t *w, uint32_t *h)
     return false;
 }
 
-/* Bytes of the encoded PNG in s_buf; 0 when s_buf holds decoded pixels. */
-static size_t s_png_len;
-static uint32_t s_png_w, s_png_h;
+/* The grey a PNG's scan reads, made from the same decode as its pixels
+ * (png_decode) and handed to the scan task when the picture is shown. */
+static uint8_t *s_png_gray;
+static int      s_png_gw, s_png_gh;
+
+static bool png_decode(size_t len);
 
 static void free_image(void)
 {
     s_ncodes = 0;
-    s_png_len = 0;
+    free(s_png_gray);
+    s_png_gray = NULL;
     if (s_buf) { free(s_buf); s_buf = NULL; }
     /* s_fit is not freed here: it is sized by the stage, not by the picture,
      * and the next image wants the same one. It goes with the app. */
@@ -230,8 +234,10 @@ static bool load_image(int idx)
      * on the P4, TJPGD on the host. One decode, one bitmap, and the scale is
      * then an ordinary transform over real pixels.
      *
-     * PNG stays encoded on purpose -- LODEPNG decodes a whole frame at once, so
-     * it has never had this problem. */
+     * PNG goes the same way (png_decode), for a different reason: LVGL's image
+     * cache is off, so a PNG handed over encoded was decoded again on EVERY
+     * redraw -- measured on V1, 0.85 s each for a 1480 px one, half a dozen
+     * times in ten seconds of just looking at it. */
     if (w && h && s_buf[0] == 0xFF && s_buf[1] == 0xD8) {
         /* IMG_MAX bounds the FILE; this bounds what it becomes. A 4 MB JPEG can
          * be 24 megapixels, which is 48 MB of RGB565 and nowhere to put it. Say
@@ -260,15 +266,9 @@ static bool load_image(int idx)
         return true;
     }
 
-    s_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-    s_dsc.header.cf = LV_COLOR_FORMAT_RAW;
-    s_dsc.header.w = (uint16_t)w;
-    s_dsc.header.h = (uint16_t)h;
-    s_dsc.data = s_buf;
-    s_dsc.data_size = got;
-    s_png_len = got;
-    s_png_w = w;
-    s_png_h = h;
+    /* lodepng decodes to ARGB8888 before it becomes RGB565 here, so that is
+     * the size to bound. */
+    if ((uint64_t)w * h * 4 > DECODED_MAX || !png_decode(got)) { free_image(); return false; }
     return true;
 }
 
@@ -303,8 +303,7 @@ static int image_ordinal(int idx)          /* 1-based position among images */
  *
  * Free, or nearly: the viewer has already decoded the image to RGB565, so the
  * scanner reads the buffer that is on screen rather than touching the file
- * again. A PNG is handed to LVGL still encoded, so it is decoded once more
- * through LVGL's own decoder and brought down to grey (png_to_gray). */
+ * again. A PNG's grey is made in the same pass as its pixels (png_decode). */
 static lv_obj_t      *s_code_btn;
 
 static void code_btn_cb(lv_event_t *e)
@@ -341,7 +340,7 @@ static SemaphoreHandle_t s_code_lock;
 static volatile uint32_t s_scan_epoch;
 
 /* `px` is the RGB565 the viewer already shrank, at GAL_SCAN_W x GAL_SCAN_H;
- * or NULL, and `gray` is a PNG already brought down to grey (png_to_gray). */
+ * or NULL, and `gray` is a PNG's grey, made when it was decoded (png_decode). */
 typedef struct { uint8_t *px; uint8_t *gray; int gw, gh; uint32_t epoch; } scan_job_t;
 
 /* The pixel budget the JPEG path scans at (GAL_SCAN_W x GAL_SCAN_H), kept for
@@ -352,67 +351,94 @@ typedef struct { uint8_t *px; uint8_t *gray; int gw, gh; uint32_t epoch; } scan_
  * one often are -- has none. */
 #define GAL_SCAN_PAD 16
 
-/* A PNG reaches LVGL still encoded, so its pixels exist only while LVGL's own
- * decoder holds them. Decode it HERE, ON THE UI TASK, through that decoder:
+/* A PNG, DECODED ONCE, ON THE UI TASK, through LVGL's own decoder, into the
+ * same RGB565 a JPEG becomes and the grey its scan will read.
  *
- * MEASURED on V1 with a 1480 x 1480 PNG: decoding it on the scan task while
- * the viewer drew it put two 8.8 MB decodes (plus lodepng's scanlines) in
- * PSRAM at once, on two cores; both failed with lodepng error 83, out of
- * memory, and only LVGL retried. LVGL's image cache is off here
- * (LV_CACHE_DEF_SIZE 0), so there is no decoded copy to borrow either. On
- * this task the two decodes simply take turns.
+ * On the UI task because that is where the viewer's own decodes ran, and two
+ * at once do not fit: MEASURED on V1 with a 1480 x 1480 PNG, a scan task
+ * decoding while the viewer drew put two 8.8 MB ARGB buffers (plus lodepng's
+ * scanlines) in PSRAM at once, and both failed with lodepng error 83.
  *
- * Grey is made here too, flattened onto white -- black modules on a
- * transparent background is the usual export, and a transparent pixel is
- * black in every channel -- and box-filtered to the scan budget, with a quiet
- * zone round it. Only that small buffer goes to the scan task. */
-static uint8_t *png_to_gray(int *gw_out, int *gh_out)
+ * Pixels go over black, the stage they are drawn on, which is how a
+ * transparent PNG has always looked here. The grey goes over WHITE: black
+ * modules on a transparent background is the usual QR export, and over black
+ * it would be black on black. It is box-filtered to the scan budget with a
+ * quiet zone round it. */
+static bool png_decode(size_t len)
 {
+    lv_image_dsc_t raw = {0};
+    raw.header.magic = LV_IMAGE_HEADER_MAGIC;
+    raw.header.cf = LV_COLOR_FORMAT_RAW;
+    raw.data = s_buf;
+    raw.data_size = (uint32_t)len;
+
     lv_image_decoder_dsc_t dsc;
-    if (lv_image_decoder_open(&dsc, &s_dsc, NULL) != LV_RESULT_OK) return NULL;
+    if (lv_image_decoder_open(&dsc, &raw, NULL) != LV_RESULT_OK) return false;
     const lv_draw_buf_t *db = dsc.decoded;
-    if (!db || !db->data) { lv_image_decoder_close(&dsc); return NULL; }
+    if (!db || !db->data) { lv_image_decoder_close(&dsc); return false; }
     const uint32_t w = db->header.w, h = db->header.h, stride = db->header.stride;
     const lv_color_format_t cf = db->header.cf;
     const int bpp = (cf == LV_COLOR_FORMAT_ARGB8888 || cf == LV_COLOR_FORMAT_XRGB8888) ? 4
                   : cf == LV_COLOR_FORMAT_RGB888 ? 3 : cf == LV_COLOR_FORMAT_RGB565 ? 2 : 0;
-    if (!bpp || !w || !h) { lv_image_decoder_close(&dsc); return NULL; }
+    if (!bpp || !w || !h || w > 0xFFFF || h > 0xFFFF) { lv_image_decoder_close(&dsc); return false; }
 
     uint32_t f = 1;
     while ((uint64_t)(w / f) * (h / f) > GAL_SCAN_PIXELS) f++;
     const int dw = (int)(w / f), dh = (int)(h / f);
     const int gw = dw + 2 * GAL_SCAN_PAD, gh = dh + 2 * GAL_SCAN_PAD;
+    uint16_t *px = heap_caps_malloc((size_t)w * h * 2, MALLOC_CAP_SPIRAM);
     uint8_t *gray = heap_caps_malloc((size_t)gw * gh, MALLOC_CAP_SPIRAM);
-    if (!gray) gray = malloc((size_t)gw * gh);
-    if (!gray) { lv_image_decoder_close(&dsc); return NULL; }
+    if (!px || !gray) { free(px); free(gray); lv_image_decoder_close(&dsc); return false; }
     memset(gray, 255, (size_t)gw * gh);
 
-    for (int y = 0; y < dh; y++) {
-        uint8_t *row = gray + (size_t)(y + GAL_SCAN_PAD) * gw + GAL_SCAN_PAD;
-        for (int x = 0; x < dw; x++) {
-            uint32_t sum = 0;
-            for (uint32_t sy = 0; sy < f; sy++) {
-                const uint8_t *p = db->data + (size_t)(y * f + sy) * stride + (size_t)x * f * bpp;
-                for (uint32_t sx = 0; sx < f; sx++, p += bpp) {
-                    uint32_t r, g, b, a = 255;
-                    if (bpp == 2) {
-                        const uint16_t v = (uint16_t)(p[0] | (p[1] << 8));
-                        r = (v >> 8) & 0xF8; g = (v >> 3) & 0xFC; b = (v << 3) & 0xF8;
-                    } else {
-                        b = p[0]; g = p[1]; r = p[2];      /* LVGL's order in memory */
-                        if (cf == LV_COLOR_FORMAT_ARGB8888) a = p[3];
-                    }
-                    const uint32_t l = (77u * r + 150u * g + 29u * b) >> 8;   /* BT.601 */
-                    sum += (l * a + 255u * (255u - a)) / 255u;                /* over white */
-                }
+    /* One pass for both: each pixel's colour lands in px, and its luma over
+     * white is summed into the grey cell its box falls in. */
+    uint32_t *acc = calloc((size_t)dw, sizeof *acc);
+    if (!acc) { free(px); free(gray); lv_image_decoder_close(&dsc); return false; }
+    for (uint32_t y = 0; y < h; y++) {
+        const uint8_t *p = db->data + (size_t)y * stride;
+        uint16_t *out = px + (size_t)y * w;
+        for (uint32_t x = 0; x < w; x++, p += bpp) {
+            uint32_t r, g, b, a = 255;
+            if (bpp == 2) {
+                const uint16_t v = (uint16_t)(p[0] | (p[1] << 8));
+                out[x] = v;
+                r = (v >> 8) & 0xF8; g = (v >> 3) & 0xFC; b = (v << 3) & 0xF8;
+            } else {
+                b = p[0]; g = p[1]; r = p[2];      /* LVGL's order in memory */
+                if (cf == LV_COLOR_FORMAT_ARGB8888) a = p[3];
+                const uint32_t rr = r * a / 255u, gg = g * a / 255u, bb = b * a / 255u;
+                out[x] = (uint16_t)(((rr & 0xF8) << 8) | ((gg & 0xFC) << 3) | (bb >> 3));
             }
-            row[x] = (uint8_t)(sum / (f * f));
+            const uint32_t gx = x / f;
+            if (gx < (uint32_t)dw) {
+                const uint32_t l = (77u * r + 150u * g + 29u * b) >> 8;   /* BT.601 */
+                acc[gx] += (l * a + 255u * (255u - a)) / 255u;           /* over white */
+            }
+        }
+        if ((y + 1) % f == 0 && y / f < (uint32_t)dh) {
+            uint8_t *row = gray + (size_t)(y / f + GAL_SCAN_PAD) * gw + GAL_SCAN_PAD;
+            for (int gx = 0; gx < dw; gx++) { row[gx] = (uint8_t)(acc[gx] / (f * f)); acc[gx] = 0; }
         }
     }
+    free(acc);
     lv_image_decoder_close(&dsc);
-    *gw_out = gw;
-    *gh_out = gh;
-    return gray;
+
+    free(s_buf);
+    s_buf = (uint8_t *)px;
+    s_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    s_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+    s_dsc.header.w = (uint16_t)w;
+    s_dsc.header.h = (uint16_t)h;
+    s_dsc.header.stride = w * 2;
+    s_dsc.data = s_buf;
+    s_dsc.data_size = (uint32_t)(w * h * 2);
+    s_full_w = w;
+    s_full_h = h;
+    s_png_gray = gray;
+    s_png_gw = gw;
+    s_png_gh = gh;
+    return true;
 }
 
 static void scan_task_entry(void *arg)
@@ -452,19 +478,17 @@ static void scan_for_codes(void)
 
     if (!s_buf) return;
 
-    if (s_png_len) {
-        if ((uint64_t)s_png_w * s_png_h * 4 > DECODED_MAX) return;
-        int gw = 0, gh = 0;
-        uint8_t *gray = png_to_gray(&gw, &gh);
-        if (!gray) return;
+    if (s_png_gray) {
+        /* A PNG: its grey was made with its pixels, and the task takes it. */
         scan_job_t *job = calloc(1, sizeof *job);
-        if (!job) { free(gray); return; }
-        job->gray = gray;
-        job->gw = gw;
-        job->gh = gh;
+        if (!job) return;
+        job->gray = s_png_gray;
+        job->gw = s_png_gw;
+        job->gh = s_png_gh;
         job->epoch = mine;
+        s_png_gray = NULL;
         if (xTaskCreatePinnedToCore(scan_task_entry, "gal_scan", 8192, job, 3, NULL, 1)
-                != pdPASS) { free(gray); free(job); }
+                != pdPASS) { free(job->gray); free(job); }
         return;
     }
 
