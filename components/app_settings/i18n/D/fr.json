@@ -287,7 +287,6 @@
   "D_WJ_IDENT": "Identité",
   "D_WJ_JOIN": "Rejoindre",
   "D_WJ_NOBACKEND": "Le récepteur entend les réseaux mais ne peut pas en rejoindre un : cela demande le mode station Wi-Fi du co-processeur, que son firmware n'a pas encore.",
-  "D_WJ_NOSAVE": "Le mot de passe est enregistré en clair : le chiffrement NVS n'est pas là et demande la carte. Quiconque peut lire la mémoire peut le lire.",
   "D_WJ_OPENNET": "Réseau ouvert : tout ce que vous envoyez est lisible par qui écoute.",
   "D_WJ_OWE": "Sans mot de passe, mais chiffré : chaque client négocie sa propre clé.",
   "D_WJ_PASS": "Mot de passe",

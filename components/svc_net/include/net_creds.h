@@ -2,26 +2,10 @@
  * net_creds — the Wi-Fi passwords this device has been told.
  *
  * ============================================================================
- *  THESE ARE STORED IN PLAIN TEXT. THAT IS A KNOWN DEBT, NOT AN OVERSIGHT.
+ *  THESE ARE STORED IN PLAIN TEXT, BY DECISION (ARCHITECTURE §7.8).
  *
- *  Anyone who can read the flash can read these. On a device that has not
- *  shipped, that is an accepted trade for having the feature — and the screen
- *  where a password is typed says so, because somebody typing their home Wi-Fi
- *  key is entitled to know.
- *
- *  THEY ARE IN NVS NOW, AND STILL NOT ENCRYPTED, and the two halves of that
- *  sentence were separated deliberately. Encrypted NVS is a Kconfig option plus
- *  ONE eFuse key block — and an eFuse is a one-time bit inside the SoC, so
- *  burning it is a decision that cannot be taken back. It is deferred; see
- *  WIFI §1.3 for the four options and what each one actually costs.
- *
- *  What moving here bought, ahead of that decision: when the answer comes, it
- *  is a rebuild. In a LittleFS file it would have been a data migration on a
- *  device somebody is already using.
- *
- *  WHAT MUST HAPPEN WHEN THE DECISION IS TAKEN: CONFIG_NVS_ENCRYPTION, the HMAC
- *  key-protection scheme, and delete this block. Until then the note stays on
- *  screen.
+ *  Every real key scheme burns eFuses, and people must be able to put other
+ *  firmware on their board. Anyone who can read the flash can read these.
  * ============================================================================
  *
  * Not the card: a network you joined is not data you carry between devices, and
@@ -29,7 +13,7 @@
  *
  * Enterprise networks keep an identity and a username as well. They are not
  * more secret than the password, but they are equally personal, and splitting
- * them across two stores would mean two things to encrypt later.
+ * them across two stores would mean two places to look after.
  */
 #pragma once
 

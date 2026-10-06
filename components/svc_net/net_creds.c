@@ -111,9 +111,8 @@ size_t net_creds_format(char *out, size_t cap)
     int n = snprintf(out, cap,
                      "# Aether saved Wi-Fi networks.\n"
                      "#\n"
-                     "# THESE PASSWORDS ARE IN PLAIN TEXT. NVS encryption is the\n"
-                     "# prerequisite and it needs a board -- see net_creds.h and\n"
-                     "# ARCHITECTURE 7.8. Anyone who can read this flash can read them.\n"
+                     "# THESE PASSWORDS ARE IN PLAIN TEXT, by decision (ARCHITECTURE\n"
+                     "# 7.8). Anyone who can read this flash can read them.\n"
                      "#\n"
                      "# ssid\tsaved\tpassword\tidentity\tusername\tauto\n");
     if (n < 0 || (size_t)n >= cap) return 0;
@@ -198,14 +197,7 @@ int net_creds_parse(const char *text, int *bad_out)
  * NVS, AS ONE BLOB OF THE SAME TEXT. The format above does not change and
  * neither do its tests: what moved is only which store holds the bytes.
  *
- * WHY MOVE AT ALL, GIVEN IT IS STILL NOT ENCRYPTED. Because it is the half of
- * the debt that can be paid without burning anything. Encrypted NVS is a
- * Kconfig option plus one eFuse key block; with the passwords already inside
- * NVS, turning it on later is a rebuild. With them in a LittleFS file it would
- * have been a data migration on a device somebody is using, written at the
- * moment we least want to be writing one. The eFuse decision is deferred on
- * purpose -- see the note at the top of this file's header -- and this is the
- * work that decision does not block.
+ * Unencrypted, by decision (net_creds.h, ARCHITECTURE §7.8).
  *
  * ONE BLOB RATHER THAN SIXTEEN ENTRIES, which is the less NVS-shaped of the two
  * and the right one here. Sixteen entries would put the storage layer in charge

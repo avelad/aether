@@ -287,7 +287,6 @@
   "D_WJ_IDENT": "Identity",
   "D_WJ_JOIN": "Join",
   "D_WJ_NOBACKEND": "The receiver hears networks but cannot join one: that needs the co-processor's Wi-Fi station mode, which its firmware does not have yet.",
-  "D_WJ_NOSAVE": "The password is stored unencrypted: NVS encryption is not in yet and needs the board. Anyone who can dump the memory can read it.",
   "D_WJ_OPENNET": "Open network: anything you send is readable by anyone listening.",
   "D_WJ_OWE": "No password, but encrypted: every client negotiates its own key.",
   "D_WJ_PASS": "Password",

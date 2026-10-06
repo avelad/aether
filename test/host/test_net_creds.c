@@ -1,8 +1,8 @@
 /* Host test for the saved Wi-Fi networks. No filesystem: the table and the file
  * format are what is under test, and both are pure.
  *
- * The passwords in here are stored in PLAIN TEXT on purpose and under protest —
- * see net_creds.h. That makes the format's edge cases matter more, not less: a
+ * The passwords in here are stored in PLAIN TEXT, by decision — see
+ * net_creds.h. That makes the format's edge cases matter more, not less: a
  * password that survives a round trip wrong is one somebody retypes for ever
  * without knowing why.
  */

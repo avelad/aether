@@ -527,7 +527,6 @@ static void wj_build(lv_obj_t *parent)
     /* Said where the password is typed, not in a manual. */
     radio_note(parent, settings_d(D_WJ_AUTO_NOTE));
     if (s_wj_cred == SCAN_CRED_ENTERPRISE) radio_note(parent, settings_d(D_WJ_ENT_NOTE));
-    radio_note(parent, settings_d(D_WJ_NOSAVE));
 
     if (net_creds_find(s_wj_ssid) != NULL) {
         lv_obj_t *fb = lv_button_create(parent);

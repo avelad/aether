@@ -287,7 +287,6 @@
   "D_WJ_IDENT": "Identità",
   "D_WJ_JOIN": "Entra",
   "D_WJ_NOBACKEND": "Il ricevitore sente le reti ma non può unirsi a nessuna: serve la modalità stazione Wi-Fi del co-processore, che il suo firmware non ha ancora.",
-  "D_WJ_NOSAVE": "La password è salvata in chiaro: la cifratura NVS non c'è ancora e richiede la scheda. Chi può leggere la memoria la legge.",
   "D_WJ_OPENNET": "Rete aperta: quello che invii lo legge chiunque ascolti.",
   "D_WJ_OWE": "Senza password, ma cifrata: ogni client negozia la propria chiave.",
   "D_WJ_PASS": "Password",

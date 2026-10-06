@@ -88,11 +88,11 @@ typedef struct {
      * messages undecodable — with no error anywhere, because a DM we cannot
      * decrypt is indistinguishable from one meant for somebody else.
      *
-     * STORED IN PLAIN TEXT, in /store/mesh.cfg, with the same debt as the Wi-Fi
-     * passwords: NVS encryption is the fix and it needs a board (ARCHITECTURE
-     * §7.8). Anyone who can read the flash can read this key and then read every
-     * direct message ever sent to this node. That is worse than a Wi-Fi
-     * password and it is written here so nobody has to discover it.
+     * STORED IN PLAIN TEXT, in /store/mesh.cfg, like the Wi-Fi passwords and by
+     * the same decision (ARCHITECTURE §7.8). Anyone who can read the flash can
+     * read this key and then read every direct message ever sent to this node.
+     * That is worse than a Wi-Fi password and it is written here so nobody has
+     * to discover it.
      *
      * The public half is derived rather than stored — one source of truth, and
      * a stored pair can disagree with itself. */

@@ -109,13 +109,13 @@ networks, no paired devices, no history.
    both.
 2. The co-processor is updated independently; anything stored on it can vanish
    under an update.
-3. Secrets belong on the application processor, which has NVS and flash
-   encryption available — not on a peripheral reachable over a bus.
+3. Secrets belong on the application processor, which owns the storage — not on
+   a peripheral reachable over a bus.
 4. It matches the station's own split: the co-processor associates and moves
    frames; DHCP, DNS, TLS and every socket live on the P4 (`coproc/firmware/main/sta.h`).
 
-Credentials therefore live in the P4's NVS. They are not yet encrypted at rest;
-the eFuse decision that encryption requires is in [WIFI.md §1.3](WIFI.md).
+Credentials therefore live in the P4's NVS, unencrypted by decision
+([ARCHITECTURE §7.8](ARCHITECTURE.md)).
 
 ---
 

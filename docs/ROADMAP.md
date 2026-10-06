@@ -41,8 +41,7 @@ simulator run, is never recorded as hardware verification.
 - **V2 and AIR build but have never run.** No board of either is available.
   LoRa has no backend on either (LR2021 / LR1121), and neither has its PMIC or
   audio codec wired.
-- **The largest open debts:** Wi-Fi credentials are not encrypted at rest (NVS
-  encryption needs an irreversible eFuse decision), the power budget and soak
+- **The largest open debts:** the power budget and soak
   run have not been done, and Meshtastic's position broadcast still needs a
   field check (it needs a GNSS fix outdoors).
 
@@ -74,7 +73,7 @@ builds.
 | [2 · Core apps](#phase-2--core-apps) | 🟡 | Compass on the other IMU variants |
 | [3 · GNSS and offline maps](#phase-3--gnss-and-offline-maps) | ✅ | Remote ID track polyline from a real aircraft |
 | [4 · Online maps](#phase-4--online-maps) | ✅ | — |
-| [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | NVS encryption |
+| [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a real tracker |
 | [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Position broadcast and QR on the air; LoRa on V2/AIR |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Soak run; the rest of the power budget |
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LR1121, AXP517, ES8389 unwired |
@@ -216,11 +215,9 @@ or Wi-Fi; cached tiles render offline. PNG is refused at download (no hardware d
 | Bluetooth beside a joined station | ✅ | On V1 2026-09-30: 16/16 pings to the router (3–15 ms) while the BLE ear heard 23 devices; the same from a rejoin at boot |
 | Vendor tables | ✅ | Downloaded and built on the device (40,081 IEEE, 4,024 SIG entries); the repository ships none |
 | Network tools (`app_net`) | ✅ | LAN hosts (ARP, mDNS, ports), ping, traceroute. Progressive reverse-DNS/mDNS naming: on V1 2026-10-03 every host got a name over Ethernet (11/11 at service level, 9/9 on screen) and Wi-Fi (9/9, 10/10), each within one 250 ms poll of its discovery; mDNS completed the one reverse DNS missed. Both interfaces now send the device name as the DHCP hostname (Wi-Fi sent lwIP's default `espressif` until 2026-10-03; the router now resolves both addresses as `aether-p4`). Simulator LAN/Services use the host network. Both interfaces on V1 2026-09-30; mDNS over Wi-Fi found nothing until that pass (the co-processor's interface was never registered) |
-| **Wi-Fi credentials at rest** | 🔴 | In NVS, **unencrypted**. NVS encryption needs an eFuse scheme (HMAC key block, or flash encryption that ends cable flashing); the choice is open — [WIFI §1.3](WIFI.md) |
 
 **Open**
 
-- Decide and apply the NVS encryption scheme (irreversible per board).
 - ~~Remote ID notification with the app closed, and background toggle
   behaviour~~ — on V1, 2026-10-03/05, against a transmitter cycling four
   carriers one minute on, one off: one notification per listening session, by
@@ -460,7 +457,7 @@ full USB flash. Update from the internet is not built.
 | Idle wake-ups | ✅ | LVGL tick from a callback, slower polls while dark |
 | UI conformance | ✅ | `--audit-touch` (96 px targets) and `--audit-fonts` in the smoke run |
 | Licensing | ✅ | All fonts OFL/Apache; no third-party data tables shipped |
-| Security | 🔴 | NVS encryption (Phase 5); no secure boot |
+| Security | 🔴 | No secure boot |
 
 ---
 
@@ -471,6 +468,9 @@ full USB flash. Update from the internet is not built.
 - **IEEE 802.15.4 capture**, Thread border router, Matter controller.
 - **Persisting Remote ID history to flash** (aircraft live in RAM by design).
 - **IPv6 host discovery** in the Network app.
+- **Encrypting stored secrets** (Wi-Fi passwords, Meshtastic keys, the lock PIN).
+  Every real key scheme burns eFuses, and people must be able to change firmware
+  on their board. They are stored unencrypted.
 - Contacts sync, photos, groups; CalDAV and multiple calendars; telephony.
 
 ## Backlog

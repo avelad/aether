@@ -6,9 +6,8 @@
 > layer-2 frames over the link, and DHCP, DNS, TLS and every socket live on the
 > P4 (`coproc/firmware/main/sta.h`, `components/svc_net`).
 
-This records the five decisions taken before the join flow was written, the one
-that was later overruled, and the open eFuse decision behind encrypting stored
-passwords.
+This records the five decisions taken before the join flow was written, and the
+one that was later overruled.
 
 Mockup of the whole flow — seven screens and the failure table:
 <https://claude.ai/code/artifact/bee28a04-5649-4826-bc8c-1baa8ce7981c>
@@ -19,27 +18,22 @@ Mockup of the whole flow — seven screens and the failure table:
 
 | # | Question | Decided |
 |---|---|---|
-| 1 | Where the password lives | **Add `nvs_keys` and enable NVS encryption**, before Wi-Fi exists |
+| 1 | Where the password lives | **On the P4, in NVS** (stored unencrypted; §1.1) |
 | 2 | Saved networks | **Store the password; never reconnect unasked** |
 | 3 | On disconnect | **Remote ID comes back automatically** |
 | 4 | Per-network random MAC | **No — the real MAC, always** |
 | 5 | Password field | **Masked, with a "show" button** |
 
-### 1.1 The encryption is not there, and it blocks storing anything
+### 1.1 Where the password lives
 
-[COPROCESSOR §3](COPROCESSOR.md) decided that credentials live on the P4, in
-NVS. Going to implement it revealed that half of that was never built:
+[COPROCESSOR §3](COPROCESSOR.md) put credentials on the P4. They are in NVS, as
+one blob of the same text the old file held, and they are **not encrypted**, by
+decision ([ARCHITECTURE §7.8](ARCHITECTURE.md)): every real key scheme burns
+eFuses, and people must be able to put other firmware on their board. Anyone who
+can read the flash can read them.
 
-- `partitions.csv` has **no `nvs_keys` partition**.
-- Neither `CONFIG_NVS_ENCRYPTION` nor `CONFIG_SECURE_FLASH_ENC_ENABLED` is set.
-  What `sdkconfig` *does* carry is `CONFIG_SOC_FLASH_ENC_SUPPORTED` and its
-  siblings — those are **chip capabilities, not configuration**, and they are
-  easy to skim and mistake for the real thing.
-
-A password stored today is readable by anyone who dumps the flash.
-
-It is a partition-table and eFuse change, so it is cheapest before devices
-hold data. §1.3 is where it stands.
+Not the card: a network you joined is not data you carry between devices, and a
+password on a microSD travels to whatever reads that card next.
 
 ### 1.2 Why it never reconnects on its own
 
@@ -52,47 +46,6 @@ The asymmetry with airplane mode is deliberate. Leaving airplane mode restores
 **nothing**, because restoring would mean transmitting unasked. Disconnecting
 from Wi-Fi **does** bring Remote ID back, because it only receives — and because
 that is what makes the trade acceptable: the warning beforehand can promise it.
-
-### 1.3 The eFuse decision, deferred on purpose (2026-09-04)
-
-Going to implement the encryption turned up two things worth writing down
-before anybody argues them again.
-
-**The passwords were never in NVS.** §1.1 decided they would live in NVS and
-`net_creds` put them in a LittleFS file, so "turn on NVS encryption" would not
-have protected them at all. They are in NVS now, as one blob of the same text —
-unencrypted, but where encryption can reach them. That move was worth making
-ahead of the decision: afterwards it is a rebuild, whereas from a file it would
-have been a data migration on a device somebody is already using.
-
-**An eFuse is a one-time bit inside the SoC, not an address in flash.** That
-distinction decides the whole question, because the two key-protection schemes
-differ enormously in what they cost:
-
-| Scheme | eFuses | Can you still flash by cable? |
-|---|---|---|
-| **HMAC** (`NVS_SEC_KEY_PROTECT_USING_HMAC`) | one key block of six, purpose `HMAC_UP` | **yes, unchanged** — the IDF docs say this scheme reaches secure storage *without* flash encryption |
-| **Flash-encryption-based** | the flash key in `BLOCK_KEY0`, read- and write-protected, plus `SPI_BOOT_CRYPT_CNT` | development mode: only encrypted images, a counted number of times. **Release mode: never again — new plaintext images can ONLY arrive over OTA** |
-
-Two things that look like differences and are not:
-
-- *"Encrypting the file ourselves avoids the eFuse."* It does not. The key has
-  to come from somewhere, and every somewhere that is not a read-protected
-  eFuse — baked into the image, derived from the MAC, derived from anything the
-  flash dump also contains — is obfuscation rather than encryption. The only
-  eFuse-free answer that is honest is a passphrase typed at boot.
-- *"A file can hold several networks and NVS cannot."* Both hold sixteen. The
-  file already did; `NET_CREDS_MAX` has always been 16.
-
-So the real choice is between **NVS + HMAC** (one eFuse block of six, Espressif's
-crypto, cable flashing unaffected, and the existing NVS contents become
-unreadable once) and **not storing passwords at all**, which is what §1.1
-originally asked for and §3 overruled. The second has got *less* attractive
-since: Wi-Fi is about to be the AIR's only route to the network, so it will be
-used far more often than when that trade was made.
-
-**Deferred.** Nothing is burned, and the storage move means nothing has to be
-migrated when it is decided.
 
 ---
 
@@ -123,16 +76,9 @@ derivation living in two places.
 Three screens, every failure distinguished, `svc_net` carrying two backends
 (Ethernet and Wi-Fi) behind one status, and passwords remembered.
 
-**Decision 1 is overruled, deliberately and with the debt written down.** §1.1
-made encrypted NVS the prerequisite for storing a password. The encryption needs
-a board — both key-protection schemes burn eFuses irreversibly (ARCHITECTURE
-§7.8) — and holding the feature hostage to it means retyping a twenty-character
-WPA key every single time. So passwords are stored **unencrypted** (first in
-`os_store`, in NVS since §1.3), and:
-
-- the screen where a password is typed says so, in as many words;
-- the file itself carries the warning in its header comment;
-- `net_creds.h` opens with what must happen before this ships.
+**Passwords are remembered**, so a twenty-character WPA key is typed once.
+They are stored unencrypted (§1.1), and the stored text says so in its header
+comment.
 
 The thing §1.2 forbids is still forbidden: remembering the password and
 remembering to *connect* are different promises, and only the first is kept. A

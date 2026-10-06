@@ -85,9 +85,8 @@ bool svc_net_wifi_join(const char *ssid, const char *password)
         s_join.err   = NET_ERR_OTHER;
         return false;
     }
-    /* The password is not kept anywhere. See the header: encrypted NVS is the
-     * prerequisite and it is deliberately not built, so a password held here
-     * would be one sitting in plain flash the moment anything persisted it. */
+    /* The password is not kept here: net_creds is the one place that stores
+     * it, so there is one place that says how (ARCHITECTURE §7.8). */
     return true;
 }
 

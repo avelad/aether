@@ -287,7 +287,6 @@
   "D_WJ_IDENT": "Identität",
   "D_WJ_JOIN": "Beitreten",
   "D_WJ_NOBACKEND": "Der Empfänger hört Netze, kann sich aber keinem anschließen: dafür braucht es den WLAN-Stationsmodus des Co-Prozessors, den seine Firmware noch nicht hat.",
-  "D_WJ_NOSAVE": "Das Passwort wird unverschlüsselt gespeichert: die NVS-Verschlüsselung fehlt noch und braucht die Platine. Wer den Speicher auslesen kann, liest es mit.",
   "D_WJ_OPENNET": "Offenes Netz: alles, was du sendest, kann jeder mitlesen.",
   "D_WJ_OWE": "Kein Passwort, aber verschlüsselt: jeder Client handelt seinen eigenen Schlüssel aus.",
   "D_WJ_PASS": "Passwort",

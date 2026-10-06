@@ -326,19 +326,12 @@ layout differs.
 - **The co-processor** is updated by the P4 over the link: the P4 image carries
   it and pushes it at boot when the hashes differ ([COPROCESSOR §4](COPROCESSOR.md)).
 
-### 7.8 NVS encryption — not enabled
+### 7.8 Stored secrets are not encrypted
 
-NVS is **not encrypted**, and Wi-Fi passwords are stored there. Encryption needs
-one of two key-protection schemes, and both burn eFuses irreversibly:
-
-| Scheme | Needs | Permanent cost |
-|---|---|---|
-| Flash-encryption based | flash encryption + an `nvs_keys` partition | In release mode, plaintext images can never be flashed by cable again |
-| HMAC | one eFuse key block with purpose `HMAC_UP` | One of six key blocks; cable flashing unaffected |
-
-Turning encryption on without a real key scheme would be theatre. The decision
-is open and recorded in [WIFI §1.3](WIFI.md); what is at stake is the Wi-Fi
-credentials, the Meshtastic channel keys and the lock PIN.
+Wi-Fi passwords, Meshtastic channel and private keys, and the lock PIN are
+stored unencrypted, by decision: every real key scheme burns eFuses, and people
+must be able to put other firmware on their board. Anyone who can read the
+flash can read them.
 
 ---
 
@@ -463,9 +456,8 @@ target:
 2. **Airplane mode against the rail** — the co-processor actually unpowered, and
    the link recovering ([HARDWARE §2](HARDWARE.md)).
 3. **The V1 power button's GPIO** ([HARDWARE §5c](HARDWARE.md)).
-4. **NVS encryption scheme** (§7.8).
-5. **LoRa, PMIC and audio on V2 and the AIR** — LR2021, LR1121, AXP517, ES8389.
-6. **V2 and AIR axes** for the IMU and magnetometer (LILYGO's table, unmeasured).
+4. **LoRa, PMIC and audio on V2 and the AIR** — LR2021, LR1121, AXP517, ES8389.
+5. **V2 and AIR axes** for the IMU and magnetometer (LILYGO's table, unmeasured).
 
 Answered, and recorded where they were asked: the SDIO link beside the microSD
 (yes), the SDIO→UART re-mux (never needed), the SKY13453 routing (LoRa antenna

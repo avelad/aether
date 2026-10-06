@@ -66,7 +66,7 @@ static net_err_t scripted(void)
 static bool sim_begin(const char *ssid, const char *password)
 {
     /* The password is looked at only to prove it arrived, and then forgotten,
-     * which is what the real backend must also do until encrypted NVS exists. */
+     * as the real backend does: net_creds is the one place that keeps it. */
     (void)password;
     snprintf(s_ssid, sizeof s_ssid, "%s", ssid ? ssid : "");
     s_scripted = scripted();
