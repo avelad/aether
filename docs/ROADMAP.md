@@ -457,7 +457,6 @@ full USB flash. Update from the internet is not built.
 | Idle wake-ups | ✅ | LVGL tick from a callback, slower polls while dark |
 | UI conformance | ✅ | `--audit-touch` (96 px targets) and `--audit-fonts` in the smoke run |
 | Licensing | ✅ | All fonts OFL/Apache; no third-party data tables shipped |
-| Security | 🔴 | No secure boot |
 
 ---
 
@@ -468,9 +467,10 @@ full USB flash. Update from the internet is not built.
 - **IEEE 802.15.4 capture**, Thread border router, Matter controller.
 - **Persisting Remote ID history to flash** (aircraft live in RAM by design).
 - **IPv6 host discovery** in the Network app.
-- **Encrypting stored secrets** (Wi-Fi passwords, Meshtastic keys, the lock PIN).
-  Every real key scheme burns eFuses, and people must be able to change firmware
-  on their board. They are stored unencrypted.
+- **Encrypting stored secrets** (Wi-Fi passwords, Meshtastic keys, the lock PIN)
+  and **secure boot**. Both burn eFuses, and people must be able to change
+  firmware on their board. Secrets are stored unencrypted, and any signed or
+  unsigned image boots.
 - Contacts sync, photos, groups; CalDAV and multiple calendars; telephony.
 
 ## Backlog
