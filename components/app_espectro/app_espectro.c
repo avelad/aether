@@ -63,6 +63,8 @@
 #include "scan_table.h"
 #include "svc_scan.h"
 
+#include "espectro_priv.h"
+
 #include "app_espectro_i18n_T.inc"
 
 static const char *T(int id)
@@ -71,21 +73,12 @@ static const char *T(int id)
     return s ? s : T_STR[OS_LANG_EN][id];
 }
 
+const char *esp_T(int id) { return T(id); }
+
 /* ------------------------------------------------------------------ palette */
 
-#define C_CARD    0x161b22
-#define C_BORDER  0x262d37
-#define C_TEXT    0xe6edf3
-#define C_MUTED   0x8a949e
-#define C_DIM     0x6b7480
-#define C_GRID    0x1f252e
-#define C_AXIS    0x384150
-#define C_ACCENT  0x4c8dff
-#define C_CHIP_ON 0x1f6feb
-#define C_GREEN   0x30d158
-#define C_YELLOW  0xffd60a
-#define C_RED     0xff453a
-#define C_WHITE   0xffffff
+/* The shared palette is in espectro_priv.h; these three are the 2.4 GHz
+ * view's own. */
 #define C_BLE     0xa78bfa
 #define C_NET     0x8fb4ff   /* a bracket's label            */
 #define C_NET_HOT 0xcfe0ff   /* ...when it covers the cursor */
@@ -94,7 +87,7 @@ static const char *T(int id)
  * orange and finally white for a channel that was busy on every sweep in the
  * row. Nine steps because a row is 32 sweeps and eight thresholds is as fine as
  * the eye reads a 4 px band. */
-static const uint32_t THERMAL[9] = {
+const uint32_t ESP_THERMAL[9] = {
     0x0a0d12, 0x0e2244, 0x14417f, 0x1668c0, 0x0f9488,
     0x35c759, 0xffd60a, 0xff7a1a, 0xffffff,
 };
@@ -102,16 +95,6 @@ static const uint32_t THERMAL[9] = {
 /* The occupancy that fills a bar, and the top of the absolute colour ramp. See
  * the header: the measured world lives under a tenth of this scale's old value. */
 #define ABS_FULL 100      /* per-mille */
-
-/* How tall one waterfall row is drawn, and the tallest canvas we will need.
- *
- * THE CANVAS IS 1:1 IN Y ON PURPOSE. Stretching N data rows onto a plot of some
- * other height gives some rows one pixel and their neighbours two, which turned
- * a legible band into a mush of speckle in the simulator. So the canvas is
- * exactly as tall as the plot and a row is painted as a WF_ROW_PX band: only X
- * is scaled, and there by a whole number of pixels per channel. */
-#define WF_ROW_PX  4
-#define WF_MAX_H 640
 
 /* Wi-Fi's three non-overlapping channels, in nRF24 channel numbers: a 20 MHz
  * channel centred on 2412/2437/2462 MHz reaches ten either side. */
@@ -145,6 +128,7 @@ static bool s_paused;
 static bool s_auto;              /* auto-ranged colour scale */
 static bool s_ism;               /* show 0-85 instead of 0-125 */
 static bool s_nets = true;       /* the Wi-Fi layer */
+static int  s_band = ESP_BAND_24; /* which radio, and where it listens */
 static int  s_cursor = -1;       /* pinned channel, -1 for none */
 
 static board_nrf_snapshot_t s_snap;
@@ -160,7 +144,7 @@ static bool s_wf_dirty;
 static struct { lv_obj_t *obj; uint8_t group; uint8_t value; } s_chips[CHIPS_MAX];
 static int s_nchips;
 
-enum { G_WINDOW = 0, G_CADENCE, G_SCALE, G_RANGE, G_NETS };
+enum { G_WINDOW = 0, G_CADENCE, G_SCALE, G_RANGE, G_NETS, G_BAND, G_HOLD };
 
 /* --------------------------------------------------------------- settings */
 
@@ -180,6 +164,8 @@ static void settings_load(void)
         if (nvs_get_i32(h, "auto", &v) == ESP_OK) s_auto = v != 0;
         if (nvs_get_i32(h, "ism", &v) == ESP_OK)  s_ism = v != 0;
         if (nvs_get_i32(h, "nets", &v) == ESP_OK) s_nets = v != 0;
+        if (nvs_get_i32(h, "band", &v) == ESP_OK && v >= 0 && v < ESP_BAND_COUNT) s_band = (int)v;
+        if (nvs_get_i32(h, "hold", &v) == ESP_OK && v >= 0 && v <= 2) sg_set_hold((uint8_t)v);
         if (nvs_get_i32(h, "cadence", &v) == ESP_OK && v >= 0 && v <= BOARD_NRF_SENSITIVE) {
             cadence = (uint8_t)v;
         }
@@ -200,6 +186,8 @@ static void settings_save(void)
     nvs_set_i32(h, "auto", s_auto);
     nvs_set_i32(h, "ism", s_ism);
     nvs_set_i32(h, "nets", s_nets);
+    nvs_set_i32(h, "band", s_band);
+    nvs_set_i32(h, "hold", sg_hold());
     nvs_set_i32(h, "cadence", (int32_t)board_nrf_cadence());
     nvs_set_i32(h, "window", (int32_t)board_nrf_window());
     nvs_commit(h);
@@ -401,8 +389,8 @@ static void draw_text(lv_layer_t *layer, const char *txt, int32_t x, int32_t y,
      * which is how the scale ended up inside the plot and the band tags ended
      * up beside their bands rather than in them. */
     lv_area_t a;
-    if (align == LV_TEXT_ALIGN_LEFT)       a = (lv_area_t){ x, y, x + 140, y + 26 };
-    else if (align == LV_TEXT_ALIGN_RIGHT) a = (lv_area_t){ x - 140, y, x, y + 26 };
+    if (align == LV_TEXT_ALIGN_LEFT)       a = (lv_area_t){ x, y, x + 420, y + 26 };
+    else if (align == LV_TEXT_ALIGN_RIGHT) a = (lv_area_t){ x - 420, y, x, y + 26 };
     else                                   a = (lv_area_t){ x - 70, y, x + 70, y + 26 };
     lv_draw_label(layer, &d, &a);
 }
@@ -418,6 +406,18 @@ static void fill(lv_layer_t *layer, int32_t x1, int32_t y1, int32_t x2, int32_t 
     d.radius = 0;
     lv_area_t a = { x1, y1, x2, y2 };
     lv_draw_rect(layer, &d, &a);
+}
+
+void esp_draw_text(lv_layer_t *layer, const char *txt, int32_t x, int32_t y,
+                   uint32_t colour, const lv_font_t *font, lv_text_align_t align)
+{
+    draw_text(layer, txt, x, y, colour, font, align);
+}
+
+void esp_fill(lv_layer_t *layer, int32_t x1, int32_t y1, int32_t x2, int32_t y2,
+              uint32_t colour, lv_opa_t opa)
+{
+    fill(layer, x1, y1, x2, y2, colour, opa);
 }
 
 /* Everything is drawn in DRAW_POST_END rather than MAIN_END because the
@@ -614,7 +614,7 @@ static void wf_paint(void)
         for (int x = 0; x < g.n; x++) {
             uint32_t colour;
             if (row < (int)got) {
-                colour = THERMAL[wf_level(s_rows[(size_t)row * RFSCAN_CHANNELS + g.lo + x],
+                colour = ESP_THERMAL[wf_level(s_rows[(size_t)row * RFSCAN_CHANNELS + g.lo + x],
                                           maxcell)];
             } else {
                 /* NOT the palette's black. A row nothing has been measured into
@@ -739,6 +739,10 @@ static void telemetry_paint(void)
 static void tick(lv_timer_t *t)
 {
     (void)t;
+    if (s_band != ESP_BAND_24) {
+        sg_tick(s_paused);
+        return;
+    }
     if (!s_paused) {
         board_nrf_read(&s_snap);
         /* Paused freezes BOTH layers: bars from one moment under networks
@@ -843,6 +847,8 @@ static bool chip_is_on(uint8_t group, uint8_t value)
         case G_SCALE:   return s_auto == (value != 0);
         case G_RANGE:   return s_ism == (value != 0);
         case G_NETS:    return s_nets == (value == 0);
+        case G_BAND:    return s_band == (int)value;
+        case G_HOLD:    return sg_hold() == value;
         default:        return false;
     }
 }
@@ -852,6 +858,16 @@ static void chips_repaint(void)
     for (int i = 0; i < s_nchips; i++) {
         if (s_chips[i].obj) chip_style(s_chips[i].obj, chip_is_on(s_chips[i].group, s_chips[i].value));
     }
+}
+
+static void band_set(int band);
+
+/* Deferred: the chip that asked lives on the sheet, and closing the sheet from
+ * inside its own click deletes the object whose event is still running. */
+static void band_async(void *arg)
+{
+    if (os_modal_is_open()) os_modal_close();
+    band_set((int)(intptr_t)arg);
 }
 
 static void sheet_chip_cb(lv_event_t *ev)
@@ -881,6 +897,12 @@ static void sheet_chip_cb(lv_event_t *ev)
             nets_collect();
             net_col_show();
             wf_place();
+            break;
+        case G_BAND:
+            lv_async_call(band_async, (void *)(intptr_t)value);
+            return;
+        case G_HOLD:
+            sg_set_hold(value);
             break;
         default: break;
     }
@@ -981,6 +1003,24 @@ static void options_open(lv_event_t *ev)
         colB = sheet_column(host);
     }
 
+    /* The band is a chip on the bar sideways; upright the bar is full, so it
+     * leads the sheet. */
+    const char *bands[ESP_BAND_COUNT];
+    for (int b = 0; b < ESP_BAND_COUNT; b++) bands[b] = sg_band_label(b);
+    if (!s_wide) sheet_group(card, T(T_BAND), G_BAND, bands, ESP_BAND_COUNT);
+
+    if (s_band != ESP_BAND_24) {
+        const char *hold[3] = { "1 s", "3 s", "10 s" };
+        sheet_group(colA, T(T_HOLD), G_HOLD, hold, 3);
+        lv_obj_t *foot = lv_label_create(card);
+        lv_label_set_text(foot, T(T_FOOT_SG));
+        lv_label_set_long_mode(foot, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_width(foot, LV_PCT(100));
+        lv_obj_set_style_text_font(foot, &aether_font_16, LV_PART_MAIN);
+        lv_obj_set_style_text_color(foot, lv_color_hex(C_DIM), LV_PART_MAIN);
+        return;
+    }
+
     sheet_group(colA, T(T_WINDOW), G_WINDOW, win, 3);
     sheet_group(colA, T(T_CADENCE), G_CADENCE, cad, 3);
     sheet_group(colB, T(T_SCALE), G_SCALE, scl, 2);
@@ -1004,6 +1044,19 @@ static void options_open(lv_event_t *ev)
     lv_obj_set_style_text_color(nfoot, lv_color_hex(C_DIM), LV_PART_MAIN);
 }
 
+/* Sideways the band has its own chip, and its own small sheet. */
+static void band_open(lv_event_t *ev)
+{
+    (void)ev;
+    lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
+    s_nchips = 0;
+    memset(s_chips, 0, sizeof s_chips);
+    lv_obj_add_event_cb(card, sheet_gone, LV_EVENT_DELETE, NULL);
+    const char *bands[ESP_BAND_COUNT];
+    for (int b = 0; b < ESP_BAND_COUNT; b++) bands[b] = sg_band_label(b);
+    sheet_group(card, T(T_BAND), G_BAND, bands, ESP_BAND_COUNT);
+}
+
 static void view_cb(lv_event_t *ev)
 {
     const int v = (int)(intptr_t)lv_event_get_user_data(ev);
@@ -1012,6 +1065,10 @@ static void view_cb(lv_event_t *ev)
     settings_save();
     chip_style(s_view_chip[0], s_view == VIEW_BARS);
     chip_style(s_view_chip[1], s_view == VIEW_WATERFALL);
+    if (s_band != ESP_BAND_24) {
+        sg_set_view(s_view);
+        return;
+    }
     if (s_canvas) {
         if (s_view == VIEW_WATERFALL) {
             lv_obj_set_hidden(s_canvas, false);
@@ -1089,6 +1146,38 @@ static void stat_tag(lv_obj_t *parent, const char *txt)
     lv_obj_set_style_text_color(l, lv_color_hex(C_DIM), LV_PART_MAIN);
 }
 
+/* The dot (green while the radio sweeps) and the chip's name, at the end of
+ * the telemetry strip. Returns the dot. */
+lv_obj_t *esp_status(lv_obj_t *tel, const char *chip_name)
+{
+    lv_obj_t *statusrow = lv_obj_create(tel);
+    lv_obj_set_size(statusrow, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(statusrow, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(statusrow, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(statusrow, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(statusrow, 8, LV_PART_MAIN);
+    lv_obj_set_scrollable(statusrow, false);
+    lv_obj_set_flex_flow(statusrow, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(statusrow, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t *dot = lv_obj_create(statusrow);
+    lv_obj_set_size(dot, 12, 12);
+    lv_obj_set_style_radius(dot, 6, LV_PART_MAIN);
+    lv_obj_set_style_border_width(dot, 0, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(dot, lv_color_hex(C_DIM), LV_PART_MAIN);
+
+    lv_obj_t *chip = lv_label_create(statusrow);
+    lv_label_set_text(chip, chip_name);
+    lv_obj_set_style_text_font(chip, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(chip, lv_color_hex(C_MUTED), LV_PART_MAIN);
+    return dot;
+}
+
+lv_obj_t *esp_card(lv_obj_t *parent) { return card_make(parent); }
+lv_obj_t *esp_stat_col(lv_obj_t *parent, bool grow) { return stat_col(parent, grow); }
+void esp_stat_tag(lv_obj_t *parent, const char *txt) { stat_tag(parent, txt); }
+
 static void build_face(lv_obj_t *root)
 {
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
@@ -1108,6 +1197,10 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
 
+    if (s_wide) {
+        lv_obj_t *bc = chip_make(head, sg_band_label(s_band), false, false);
+        lv_obj_add_event_cb(bc, band_open, LV_EVENT_CLICKED, NULL);
+    }
     s_view_chip[0] = chip_make(head, T(T_BARS), s_view == VIEW_BARS, false);
     lv_obj_add_event_cb(s_view_chip[0], view_cb, LV_EVENT_CLICKED, (void *)(intptr_t)VIEW_BARS);
     s_view_chip[1] = chip_make(head, T(T_WATERFALL), s_view == VIEW_WATERFALL, false);
@@ -1121,7 +1214,7 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_flex_grow(spring, 1);
 
     s_nets_chip = NULL;
-    if (s_wide) {
+    if (s_wide && s_band == ESP_BAND_24) {
         s_nets_chip = chip_make(head, "Wi-Fi", s_nets, false);
         lv_obj_add_event_cb(s_nets_chip, nets_cb, LV_EVENT_CLICKED, NULL);
     }
@@ -1139,6 +1232,15 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_pad_row(body, s_wide ? 16 : 24, LV_PART_MAIN);
     lv_obj_set_scrollable(body, false);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+
+    if (s_band != ESP_BAND_24) {
+        s_peak_big = s_peak_sub = s_occ = s_rate = s_dot = NULL;
+        s_peak_col = s_net_col = s_net_lbl = NULL;
+        s_stage = NULL;
+        s_canvas = NULL;
+        sg_build(body, s_wide, s_view, s_paused);
+        return;
+    }
 
     /* Telemetry. The reading is the PEAK until a channel is pinned, and then it
      * is that channel — one box, because two would make the user work out which
@@ -1206,27 +1308,7 @@ static void build_face(lv_obj_t *root)
     lv_label_set_text(s_rate, "—");
     lv_obj_set_style_text_font(s_rate, &aether_font_26, LV_PART_MAIN);
 
-    lv_obj_t *statusrow = lv_obj_create(tel);
-    lv_obj_set_size(statusrow, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(statusrow, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(statusrow, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(statusrow, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(statusrow, 8, LV_PART_MAIN);
-    lv_obj_set_scrollable(statusrow, false);
-    lv_obj_set_flex_flow(statusrow, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(statusrow, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-
-    s_dot = lv_obj_create(statusrow);
-    lv_obj_set_size(s_dot, 12, 12);
-    lv_obj_set_style_radius(s_dot, 6, LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_dot, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_dot, lv_color_hex(C_DIM), LV_PART_MAIN);
-
-    lv_obj_t *chip = lv_label_create(statusrow);
-    lv_label_set_text(chip, "nRF24L01+");
-    lv_obj_set_style_text_font(chip, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(chip, lv_color_hex(C_MUTED), LV_PART_MAIN);
+    s_dot = esp_status(tel, "nRF24L01+");
 
     /* The plot. */
     lv_obj_t *plot = card_make(body);
@@ -1264,6 +1346,29 @@ static void on_resize(lv_event_t *ev)
     s_wide = wide;
     s_canvas = NULL;
     s_stage = NULL;
+    sg_forget();
+    lv_obj_clean(s_root);
+    build_face(s_root);
+}
+
+/* One radio at a time: the nRF24 and the CC1101 share the accessory's SPI bus
+ * and its power rail, and a picture of one band while the other sweeps would
+ * spend the bus on a measurement nobody is looking at. */
+static void band_set(int band)
+{
+    if (band < 0 || band >= ESP_BAND_COUNT || !s_root) return;
+    if (band == s_band) return;
+    if (s_band == ESP_BAND_24) board_nrf_stop();
+    else                       sg_stop();
+    s_band = band;
+    s_cursor = -1;
+    settings_save();
+    if (s_band == ESP_BAND_24) board_nrf_start(board_nrf_cadence());
+    else                       sg_start(s_band);
+
+    s_canvas = NULL;
+    s_stage = NULL;
+    sg_forget();
     lv_obj_clean(s_root);
     build_face(s_root);
 }
@@ -1300,7 +1405,8 @@ static void on_create(lv_obj_t *root)
     os_power_wake_lock();
 
     settings_load();
-    board_nrf_start(board_nrf_cadence());
+    if (s_band == ESP_BAND_24) board_nrf_start(board_nrf_cadence());
+    else                       sg_start(s_band);
     nets_collect();
 
     build_face(root);
@@ -1315,11 +1421,14 @@ static void on_destroy(void)
     if (os_modal_is_open()) os_modal_close();
     s_nchips = 0;
     board_nrf_stop();
+    sg_stop();
     os_power_wake_unlock();
     settings_save();
 
     free(s_rows);  s_rows = NULL;
     free(s_cvbuf); s_cvbuf = NULL;
+    sg_forget();
+    sg_free();
 
     s_root = NULL;
     s_stage = NULL;

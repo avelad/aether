@@ -1,0 +1,714 @@
+/*
+ * Espectro, sub-GHz: the CC1101 as a swept receiver.
+ *
+ * WHAT IS DIFFERENT FROM THE 2.4 GHz HALF, AND WHY THE SCREEN SAYS SO. The
+ * nRF24 gives one bit per channel, so that view draws occupancy and never
+ * power. The CC1101 gives an RSSI in dBm for every step, so this one has a real
+ * power axis -- and three readings on it: the last sweep (bars), the maximum
+ * held over a few seconds (a white mark: a remote is a burst a sweep can miss),
+ * and the floor each step has learned (a dashed mark: a cellular downlink is
+ * the floor of its step, not a signal). components/spec_acc keeps them.
+ *
+ * THE BANDS ARE MEASURED, NOT CHOSEN (V1, 2026-10-07; docs/apps/ESPECTRO.md):
+ * a step costs ~250 us of SPI and settling plus a dwell the receive filter
+ * dictates -- 812 kHz ~200 us, 203 kHz ~400, 101 kHz ~600, 58 kHz ~800 --
+ * once the data rate stops being the bottleneck (flipper_subghz_chip.c). Each
+ * band's step and filter follow from how wide it is and how often it should
+ * refresh: 433 ISM at 25 kHz steps sweeps 13 times a second.
+ *
+ * THE PANORAMA HAS HOLES, AND DRAWS THEM. The synthesiser covers 281-348,
+ * 387-464 and 779-928 MHz -- TI specifies 300 up, and below that is used on
+ * this board already (the analyser's Clemsa/Pujol channels at 287.8 and 290
+ * MHz); 348-387 and 464-779 cannot be tuned at all. A linear axis
+ * would give half the plot to the 315 MHz hole and leave the 433 band five
+ * pixels wide, so the axis is BROKEN: each hole is a hatched strip of fixed
+ * width, and tapping it says why there is nothing there. "Nothing heard" and
+ * "cannot be heard here" are different claims and must not look alike.
+ */
+#include "espectro_priv.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "aether_font.h"
+#include "board.h"
+#include "esp_heap_caps.h"
+#include "os_i18n.h"
+#include "os_ui.h"
+#include "spec_acc.h"
+
+#include "app_espectro_i18n_T.inc"
+
+static const char *T(int id)
+{
+    const char *s = T_STR[os_i18n_lang()][id];
+    return s ? s : T_STR[OS_LANG_EN][id];
+}
+
+/* ------------------------------------------------------------------ bands */
+
+typedef struct {
+    uint32_t lo_khz, hi_khz;
+} seg_t;
+
+typedef struct {
+    uint8_t  nseg;
+    seg_t    seg[3];
+    uint32_t step_khz;
+    uint8_t  chanbw;       /* MDMCFG4 top nibble: the receive filter */
+    uint16_t rbw_khz;      /* the same, for the screen */
+    uint16_t dwell_us;
+    uint8_t  row_sweeps;
+} band_t;
+
+/* Index = ESP_BAND_*; ESP_BAND_24 is the nRF24's and has no row here. Rates on
+ * V1: 433 12.9 Hz, 868 7.8, 915 10.7, panorama 4.9 (300-320 MHz swept 13.9;
+ * the 315 band now starts at 281 with the panorama, for the Spanish gate
+ * remotes below the datasheet's floor). Rows are kept at about four a
+ * second. */
+static const band_t BANDS[ESP_BAND_COUNT] = {
+    [ESP_BAND_315] = { 1, {{281000, 320000}}, 200, 0x80, 203, 400, 2 },
+    [ESP_BAND_433] = { 1, {{433050, 434775}}, 25, 0xF0, 58, 800, 3 },
+    [ESP_BAND_868] = { 1, {{863000, 870000}}, 50, 0xC0, 101, 600, 2 },
+    [ESP_BAND_915] = { 1, {{902000, 928000}}, 200, 0x80, 203, 400, 3 },
+    [ESP_BAND_PANORAMA] = { 3, {{281000, 348000}, {387000, 464000}, {779000, 928000}},
+                            750, 0x00, 812, 200, 1 },
+};
+
+/* Where an antenna path is matched, marked under the panorama's axis. */
+static const struct { uint32_t khz; const char *tag; } ANT[4] = {
+    { 315000, "315" }, { 433920, "433" }, { 868300, "868" }, { 915000, "915" },
+};
+
+const char *sg_band_label(int band)
+{
+    switch (band) {
+        case ESP_BAND_24:       return T(T_BAND_24);
+        case ESP_BAND_315:      return "315 MHz";
+        case ESP_BAND_433:      return "433 MHz";
+        case ESP_BAND_868:      return "868 MHz";
+        case ESP_BAND_915:      return "915 MHz";
+        case ESP_BAND_PANORAMA: return T(T_PANORAMA);
+        default:                return "";
+    }
+}
+
+/* ------------------------------------------------------------------ state */
+
+enum { VIEW_BARS = 0, VIEW_WATERFALL = 1 };
+
+static int s_band = -1;
+static uint16_t s_n;                       /* steps */
+static uint32_t s_freq[BOARD_SPECTRUM_STEPS_MAX];
+static uint8_t  s_seg_of[BOARD_SPECTRUM_STEPS_MAX];
+static uint16_t s_seg_first[3];            /* first step of each segment */
+static uint8_t  s_hold = 1;                /* 1 s / 3 s / 10 s */
+
+static board_spectrum_snapshot_t s_snap;
+static int8_t  *s_rows;                    /* WF rows * s_n, PSRAM */
+static uint8_t *s_cvbuf;
+static uint32_t s_seen_rows;
+static bool s_wf_dirty;
+
+static bool s_wide;
+static int  s_view;
+/* What the telemetry reads: a step, a hole (-2 - hole index), or -1 for the
+ * peak. */
+static int  s_cursor = -1;
+
+static lv_obj_t *s_stage, *s_canvas;
+static lv_obj_t *s_big, *s_sub;            /* s_sub: portrait only */
+static lv_obj_t *s_now, *s_max, *s_floor;  /* landscape only */
+static lv_obj_t *s_now_col, *s_max_col, *s_floor_col;
+static lv_obj_t *s_note_col, *s_note;      /* the hole's explanation */
+static lv_obj_t *s_rate, *s_dot;
+
+uint8_t sg_hold(void) { return s_hold; }
+void sg_set_hold(uint8_t idx) { s_hold = idx > 2 ? 2 : idx; }
+
+/* The window of the maximum, in waterfall rows, from the rate actually being
+ * measured -- a nominal one would make "3 s" mean something else on every
+ * band. */
+static uint16_t win_rows(void)
+{
+    static const uint8_t SECS[3] = { 1, 3, 10 };
+    const band_t *b = &BANDS[s_band];
+    uint32_t rate_x10 = s_snap.rate_x10 ? s_snap.rate_x10 : 50;
+    uint32_t rows = (uint32_t)SECS[s_hold] * rate_x10 / (10u * b->row_sweeps);
+    return (uint16_t)(rows ? rows : 1);
+}
+
+/* ---------------------------------------------------------------- radio */
+
+bool sg_start(int band)
+{
+    if (band <= ESP_BAND_24 || band >= ESP_BAND_COUNT) return false;
+    const band_t *b = &BANDS[band];
+    s_band = band;
+    s_n = 0;
+    for (uint8_t sgi = 0; sgi < b->nseg; sgi++) {
+        s_seg_first[sgi] = s_n;
+        for (uint32_t k = b->seg[sgi].lo_khz; k <= b->seg[sgi].hi_khz && s_n < BOARD_SPECTRUM_STEPS_MAX;
+             k += b->step_khz) {
+            s_freq[s_n] = k * 1000u;
+            s_seg_of[s_n] = sgi;
+            s_n++;
+        }
+    }
+    s_cursor = -1;
+    s_seen_rows = 0;
+    memset(&s_snap, 0, sizeof s_snap);
+
+    if (!s_rows) {
+        s_rows = heap_caps_malloc((size_t)(WF_MAX_H / WF_ROW_PX) * BOARD_SPECTRUM_STEPS_MAX,
+                                  MALLOC_CAP_SPIRAM);
+    }
+    return board_subghz_spectrum_start(s_freq, s_n, b->chanbw, b->dwell_us, b->row_sweeps);
+}
+
+void sg_stop(void)
+{
+    board_subghz_spectrum_stop();
+    s_band = -1;
+}
+
+void sg_free(void)
+{
+    free(s_rows);  s_rows = NULL;
+    free(s_cvbuf); s_cvbuf = NULL;
+}
+
+/* -------------------------------------------------------------- geometry */
+
+#define GUT_LEFT   58
+#define GUT_BOTTOM 46
+#define DB_TOP    (-30)
+#define DB_BOTTOM (-115)
+
+typedef struct {
+    int32_t px1, py1, px2, py2;
+    int pitch, bw;
+    int gap;          /* pixels per hole */
+    int gap_cols;     /* the same, in canvas columns */
+} geom_t;
+
+static int nholes(void) { return s_band > ESP_BAND_24 ? BANDS[s_band].nseg - 1 : 0; }
+
+static bool geom_of(geom_t *g)
+{
+    if (!s_stage || s_n == 0) return false;
+    lv_area_t a;
+    lv_obj_get_content_coords(s_stage, &a);
+    g->px1 = a.x1 + GUT_LEFT;
+    g->py1 = a.y1 + 10;
+    g->py2 = a.y2 - GUT_BOTTOM;
+    const int32_t avail = (a.x2 - 8) - g->px1;
+    const int holes = nholes();
+    if (g->py2 - g->py1 < 40) return false;
+
+    /* Holes want 64 px and get at least 12: what is left after the steps. */
+    int pitch = (int)((avail - holes * 48) / s_n);
+    if (pitch < 1) pitch = 1;
+    int gap = holes ? (int)((avail - (int32_t)pitch * s_n) / holes) : 0;
+    if (gap > 64) gap = 64;
+    if (holes && gap < 12) return false;
+    g->pitch = pitch;
+    g->gap_cols = holes ? gap / pitch : 0;
+    g->gap = g->gap_cols * pitch;
+    g->bw = pitch > 2 ? pitch - 1 : pitch;
+    g->px2 = g->px1 + (int32_t)pitch * s_n + holes * g->gap;
+    return true;
+}
+
+static inline int32_t step_x(const geom_t *g, int i)
+{
+    return g->px1 + (int32_t)i * g->pitch + s_seg_of[i] * g->gap;
+}
+
+/* Left edge of hole h (between segment h and h + 1). */
+static inline int32_t hole_x(const geom_t *g, int h)
+{
+    return step_x(g, s_seg_first[h + 1]) - g->gap;
+}
+
+static inline int32_t db_y(const geom_t *g, int dbm)
+{
+    if (dbm < DB_BOTTOM) dbm = DB_BOTTOM;
+    if (dbm > DB_TOP) dbm = DB_TOP;
+    return g->py2 - (int32_t)(dbm - DB_BOTTOM) * (g->py2 - g->py1) / (DB_TOP - DB_BOTTOM);
+}
+
+/* ---------------------------------------------------------------- colours */
+
+/* Absolute, from what the bench showed: clean steps read -91 to -105 dBm
+ * depending on the filter, the cellular downlink -55 to -80, a remote a metre
+ * away -40 and up. White is the held maximum's, never a bar's. */
+static uint32_t db_colour(int dbm)
+{
+    if (dbm > -55) return C_RED;
+    if (dbm > -75) return C_YELLOW;
+    if (dbm > -90) return C_GREEN;
+    return 0x1668c0;
+}
+
+static uint32_t db_thermal(int dbm)
+{
+    if (dbm <= -128) return C_CARD;
+    /* -100 -> 0, -40 -> 8. The bottom sits just under the clean floor
+     * (-91 with the wide filters) so the noise is near black and anything
+     * above it shows: at -110 the floor was the ramp's third step and the
+     * whole waterfall came out a flat mid blue in the simulator. */
+    int l = (dbm + 100) * 8 / 60;
+    if (l < 0) l = 0;
+    if (l > 8) l = 8;
+    return ESP_THERMAL[l];
+}
+
+/* ----------------------------------------------------------------- format */
+
+static void fmt_freq(char *out, size_t cap, uint32_t hz)
+{
+    const uint32_t khz = hz / 1000u;
+    snprintf(out, cap, "%u.%03u MHz", (unsigned)(khz / 1000u), (unsigned)(khz % 1000u));
+}
+
+/* An axis label: MHz with only the decimals it needs -- 433.25, 433.5, 434. */
+static void fmt_mhz(char *out, size_t cap, uint32_t khz)
+{
+    unsigned frac = (unsigned)(khz % 1000u), digits = 3;
+    if (frac == 0) { snprintf(out, cap, "%u", (unsigned)(khz / 1000u)); return; }
+    while (frac % 10u == 0) { frac /= 10u; digits--; }
+    snprintf(out, cap, "%u.%0*u", (unsigned)(khz / 1000u), (int)digits, frac);
+}
+
+static void fmt_db(char *out, size_t cap, int dbm)
+{
+    if (dbm <= -128) snprintf(out, cap, "—");
+    else             snprintf(out, cap, "%d dBm", dbm);
+}
+
+/* ----------------------------------------------------------------- drawing */
+
+/* Diagonal hatching from short dashes: LVGL draws no clipped line, and a hole
+ * must not look like a quiet band. */
+static void hatch(lv_layer_t *layer, int32_t x1, int32_t y1, int32_t x2, int32_t y2)
+{
+    esp_fill(layer, x1, y1, x2, y2, 0x11151b, LV_OPA_COVER);
+    for (int32_t y = y1; y <= y2; y += 3) {
+        for (int32_t x = x1 + (int32_t)((y - y1) % 12); x <= x2; x += 12) {
+            esp_fill(layer, x, y, x + 2 > x2 ? x2 : x + 2, y + 1 > y2 ? y2 : y + 1, C_BORDER,
+                     LV_OPA_COVER);
+        }
+    }
+}
+
+static void stage_draw(lv_event_t *ev)
+{
+    lv_layer_t *layer = lv_event_get_layer(ev);
+    geom_t g;
+    if (!geom_of(&g)) return;
+    const int holes = nholes();
+    char buf[32];
+
+    if (s_view == VIEW_BARS) {
+        for (int d = -40; d >= -100; d -= 20) {
+            esp_fill(layer, g.px1, db_y(&g, d), g.px2, db_y(&g, d), C_GRID, LV_OPA_COVER);
+            snprintf(buf, sizeof buf, "%d", d);
+            esp_draw_text(layer, buf, g.px1 - 8, db_y(&g, d) - 10, C_DIM, &aether_font_16,
+                          LV_TEXT_ALIGN_RIGHT);
+        }
+        esp_draw_text(layer, "dBm", g.px1 - 8, g.py1 - 4, C_DIM, &aether_font_16,
+                      LV_TEXT_ALIGN_RIGHT);
+
+        for (int i = 0; i < s_n && i < s_snap.n; i++) {
+            const int32_t x = step_x(&g, i);
+            const int last = s_snap.last[i];
+            if (last > -128) {
+                const int32_t y = db_y(&g, last);
+                esp_fill(layer, x, y, x + g.bw - 1, g.py2, db_colour(last), LV_OPA_COVER);
+            }
+            /* The floor every other step, so it reads as a dashed line. */
+            if (s_snap.floor[i] > -128 && (i & 1) == 0) {
+                const int32_t y = db_y(&g, s_snap.floor[i]);
+                esp_fill(layer, x, y, x + g.bw - 1, y + 1, C_MUTED, LV_OPA_COVER);
+            }
+            /* The held maximum only where it stands out from the floor --
+             * spec_acc's own margin. Over plain noise it sits a few dB above
+             * the last sweep on every step, and drawn there it was a white
+             * stipple across the whole band that meant nothing. */
+            if (s_snap.max[i] > -128 && s_snap.max[i] > last && s_snap.floor[i] > -128 &&
+                s_snap.max[i] - s_snap.floor[i] > (int)SPEC_MARGIN_DB) {
+                const int32_t y = db_y(&g, s_snap.max[i]);
+                esp_fill(layer, x, y, x + g.bw - 1, y + 1, C_WHITE, 220);
+            }
+        }
+    } else {
+        /* The waterfall's gutter is a clock. */
+        const uint16_t rate = s_snap.rate_x10 ? s_snap.rate_x10 : 50;
+        const int visible = (int)((g.py2 - g.py1) / WF_ROW_PX);
+        const int span_s = (int)((uint32_t)visible * BANDS[s_band].row_sweeps * 10u / rate);
+        for (int q = 0; q <= 4; q++) {
+            if (q == 0) snprintf(buf, sizeof buf, "%s", T(T_NOW));
+            else        snprintf(buf, sizeof buf, "-%ds", span_s * q / 4);
+            esp_draw_text(layer, buf, g.px1 - 8, g.py1 + (g.py2 - g.py1) * q / 4 - (q ? 10 : 0),
+                          q ? C_DIM : C_TEXT, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
+        }
+    }
+
+    for (int h = 0; h < holes; h++) {
+        const int32_t x = hole_x(&g, h);
+        hatch(layer, x + 1, g.py1, x + g.gap - 2, g.py2);
+        if (s_cursor == -2 - h) {
+            esp_fill(layer, x, g.py1, x + g.gap - 1, g.py1 + 1, C_WHITE, LV_OPA_COVER);
+            esp_fill(layer, x, g.py1, x, g.py2, C_WHITE, 200);
+            esp_fill(layer, x + g.gap - 1, g.py1, x + g.gap - 1, g.py2, C_WHITE, 200);
+        }
+    }
+
+    /* The axis: a baseline per segment, so the holes read as breaks. */
+    const band_t *b = &BANDS[s_band];
+    for (int sgi = 0; sgi < b->nseg; sgi++) {
+        const int first = s_seg_first[sgi];
+        const int last = sgi + 1 < b->nseg ? s_seg_first[sgi + 1] - 1 : s_n - 1;
+        esp_fill(layer, step_x(&g, first), g.py2, step_x(&g, last) + g.pitch - 1, g.py2,
+                 C_AXIS, LV_OPA_COVER);
+    }
+
+    if (holes) {
+        /* Segment edges in MHz, and where the antenna is matched. */
+        for (int sgi = 0; sgi < b->nseg; sgi++) {
+            const int first = s_seg_first[sgi];
+            const int last = sgi + 1 < b->nseg ? s_seg_first[sgi + 1] - 1 : s_n - 1;
+            snprintf(buf, sizeof buf, "%u", (unsigned)(b->seg[sgi].lo_khz / 1000u));
+            esp_draw_text(layer, buf, step_x(&g, first), g.py2 + 6, C_DIM, &aether_font_16,
+                          LV_TEXT_ALIGN_LEFT);
+            snprintf(buf, sizeof buf, "%u", (unsigned)(b->seg[sgi].hi_khz / 1000u));
+            esp_draw_text(layer, buf, step_x(&g, last) + g.pitch, g.py2 + 6, C_DIM,
+                          &aether_font_16, LV_TEXT_ALIGN_RIGHT);
+        }
+        for (int k = 0; k < 4; k++) {
+            for (int i = 0; i + 1 < s_n; i++) {
+                if (s_freq[i] / 1000u <= ANT[k].khz && s_freq[i + 1] / 1000u > ANT[k].khz &&
+                    s_seg_of[i] == s_seg_of[i + 1]) {
+                    const int32_t x = step_x(&g, i);
+                    esp_fill(layer, x, g.py2 + 1, x + 1, g.py2 + 5, C_ACCENT, LV_OPA_COVER);
+                    esp_draw_text(layer, ANT[k].tag, x, g.py2 + 24, 0x8fb4ff, &aether_font_16,
+                                  LV_TEXT_ALIGN_CENTER);
+                    break;
+                }
+            }
+        }
+    } else {
+        /* A fine span: round-number ticks, as many as fit. */
+        static const uint32_t TICK_KHZ[] = { 100, 250, 500, 1000, 2000, 5000, 10000 };
+        const uint32_t span = b->seg[0].hi_khz - b->seg[0].lo_khz;
+        uint32_t tick = TICK_KHZ[0];
+        for (unsigned t = 0; t < sizeof TICK_KHZ / sizeof TICK_KHZ[0]; t++) {
+            tick = TICK_KHZ[t];
+            if (span / tick <= (s_wide ? 7u : 4u)) break;
+        }
+        for (uint32_t k = (b->seg[0].lo_khz + tick - 1) / tick * tick; k <= b->seg[0].hi_khz;
+             k += tick) {
+            const int i = (int)((k - b->seg[0].lo_khz) / b->step_khz);
+            if (i >= s_n) break;
+            const int32_t x = step_x(&g, i);
+            esp_fill(layer, x, g.py2 + 1, x, g.py2 + 5, C_AXIS, LV_OPA_COVER);
+            fmt_mhz(buf, sizeof buf, k);
+            esp_draw_text(layer, buf, x, g.py2 + 6, C_DIM, &aether_font_16,
+                          LV_TEXT_ALIGN_CENTER);
+        }
+        /* Step and filter, because they change what one bar means. */
+        snprintf(buf, sizeof buf, T(T_STEP_RBW), (unsigned)b->step_khz, (unsigned)b->rbw_khz);
+        esp_draw_text(layer, buf, g.px1, g.py2 + 26, 0x4a525e, &aether_font_16,
+                      LV_TEXT_ALIGN_LEFT);
+        esp_draw_text(layer, "MHz", g.px2, g.py2 + 26, 0x4a525e, &aether_font_16,
+                      LV_TEXT_ALIGN_RIGHT);
+    }
+
+    if (s_cursor >= 0 && s_cursor < s_n) {
+        const int32_t x = step_x(&g, s_cursor);
+        esp_fill(layer, x - 1, g.py1, x + g.bw, g.py1 + 1, C_WHITE, LV_OPA_COVER);
+        esp_fill(layer, x - 1, g.py1, x - 1, g.py2, C_WHITE, 200);
+        esp_fill(layer, x + g.bw, g.py1, x + g.bw, g.py2, C_WHITE, 200);
+    }
+}
+
+/* ---------------------------------------------------------------- waterfall */
+
+static int canvas_cols(const geom_t *g) { return s_n + nholes() * g->gap_cols; }
+
+static void wf_paint(void)
+{
+    geom_t g;
+    if (!s_canvas || !s_rows || !s_cvbuf || !geom_of(&g)) return;
+    const int rows = (int)((g.py2 - g.py1) / WF_ROW_PX);
+    if (rows <= 0) return;
+    const size_t got = board_subghz_spectrum_rows(s_rows, (size_t)rows);
+
+    for (int r = 0; r < rows; r++) {
+        int c = 0;
+        for (int i = 0; i < s_n; i++) {
+            if (i > 0 && s_seg_of[i] != s_seg_of[i - 1]) {
+                for (int k = 0; k < g.gap_cols; k++, c++) {
+                    const bool line = ((c + r) % 4) == 0;
+                    lv_canvas_set_px(s_canvas, c, r, lv_color_hex(line ? C_BORDER : 0x11151b),
+                                     LV_OPA_COVER);
+                }
+            }
+            const uint32_t colour = r < (int)got ? db_thermal(s_rows[(size_t)r * s_n + i])
+                                                 : C_CARD;
+            lv_canvas_set_px(s_canvas, c++, r, lv_color_hex(colour), LV_OPA_COVER);
+        }
+    }
+}
+
+/* One canvas pixel per step (and per hole column), one per row, stretched by
+ * whole numbers in both directions. */
+static void wf_place(void)
+{
+    geom_t g;
+    if (!s_canvas || !geom_of(&g)) return;
+    int rows = (int)((g.py2 - g.py1) / WF_ROW_PX);
+    if (rows > WF_MAX_H / WF_ROW_PX) rows = WF_MAX_H / WF_ROW_PX;
+    const int cols = canvas_cols(&g);
+    if (!s_cvbuf) {
+        s_cvbuf = heap_caps_malloc(LV_CANVAS_BUF_SIZE(BOARD_SPECTRUM_STEPS_MAX + 2 * 64,
+                                                      WF_MAX_H / WF_ROW_PX, 16, 64),
+                                   MALLOC_CAP_SPIRAM);
+        if (!s_cvbuf) return;
+    }
+    lv_area_t a;
+    lv_obj_get_content_coords(s_stage, &a);
+    lv_canvas_set_buffer(s_canvas, s_cvbuf, cols, rows, LV_COLOR_FORMAT_RGB565);
+    lv_obj_set_pos(s_canvas, g.px1 - a.x1, g.py1 - a.y1);
+    lv_obj_set_size(s_canvas, cols * g.pitch, rows * WF_ROW_PX);
+    lv_image_set_inner_align(s_canvas, LV_IMAGE_ALIGN_STRETCH);
+    lv_image_set_antialias(s_canvas, false);
+    s_wf_dirty = true;
+}
+
+void sg_set_view(int view)
+{
+    s_view = view;
+    if (s_canvas) {
+        lv_obj_set_hidden(s_canvas, view != VIEW_WATERFALL);
+        if (view == VIEW_WATERFALL) wf_place();
+    }
+    if (s_stage) lv_obj_invalidate(s_stage);
+}
+
+/* ---------------------------------------------------------------- telemetry */
+
+static void set_text(lv_obj_t *l, const char *txt)
+{
+    /* Scrolling labels restart their marquee on every set; ten a second would
+     * keep a long one at its first letters. */
+    if (l && strcmp(lv_label_get_text(l), txt) != 0) lv_label_set_text(l, txt);
+}
+
+static void telemetry_paint(void)
+{
+    if (!s_big) return;
+    char big[48], a[24], b[24], c[24], sub[96];
+
+    const bool in_hole = s_cursor <= -2;
+    if (in_hole) {
+        const int h = -2 - s_cursor;
+        const band_t *bd = &BANDS[s_band];
+        snprintf(big, sizeof big, "%u – %u MHz", (unsigned)(bd->seg[h].hi_khz / 1000u),
+                 (unsigned)(bd->seg[h + 1].lo_khz / 1000u));
+        set_text(s_big, big);
+        lv_obj_set_style_text_color(s_big, lv_color_hex(C_MUTED), LV_PART_MAIN);
+        if (s_note) set_text(s_note, T(T_NO_TUNE));
+        if (s_sub) set_text(s_sub, T(T_NO_TUNE));
+    } else {
+        const int i = s_cursor >= 0 ? s_cursor : (s_snap.n ? s_snap.peak : 0);
+        if (i < s_n) fmt_freq(big, sizeof big, s_freq[i]);
+        else         snprintf(big, sizeof big, "—");
+        set_text(s_big, big);
+        const int last = i < s_snap.n ? s_snap.last[i] : -128;
+        const int mx = i < s_snap.n ? s_snap.max[i] : -128;
+        const int fl = i < s_snap.n ? s_snap.floor[i] : -128;
+        lv_obj_set_style_text_color(s_big, lv_color_hex(s_cursor >= 0 || mx <= -128
+                                                            ? C_TEXT : db_colour(mx)),
+                                    LV_PART_MAIN);
+        fmt_db(a, sizeof a, last);
+        fmt_db(b, sizeof b, mx);
+        fmt_db(c, sizeof c, fl);
+        if (s_now) set_text(s_now, a);
+        if (s_max) set_text(s_max, b);
+        if (s_floor) set_text(s_floor, c);
+        if (s_sub) {
+            snprintf(sub, sizeof sub, "%s · %s %s · %s %s", a, T(T_MAX), b, T(T_FLOOR), c);
+            set_text(s_sub, sub);
+        }
+    }
+    if (s_now_col) lv_obj_set_hidden(s_now_col, in_hole);
+    if (s_max_col) lv_obj_set_hidden(s_max_col, in_hole);
+    if (s_floor_col) lv_obj_set_hidden(s_floor_col, in_hole);
+    if (s_note_col) lv_obj_set_hidden(s_note_col, !in_hole);
+
+    if (s_rate) {
+        char r[24];
+        if (s_snap.running && s_snap.rate_x10) {
+            snprintf(r, sizeof r, "%u.%u Hz", (unsigned)(s_snap.rate_x10 / 10),
+                     (unsigned)(s_snap.rate_x10 % 10));
+        } else {
+            snprintf(r, sizeof r, "—");
+        }
+        set_text(s_rate, r);
+    }
+    if (s_dot) {
+        lv_obj_set_style_bg_color(s_dot, lv_color_hex(s_snap.running ? C_GREEN : C_DIM),
+                                  LV_PART_MAIN);
+    }
+}
+
+void sg_tick(bool paused)
+{
+    if (s_band <= ESP_BAND_24) return;
+    if (!paused) board_subghz_spectrum_read(&s_snap, win_rows());
+
+    if (s_view == VIEW_WATERFALL) {
+        const uint32_t rows = s_snap.sweeps / BANDS[s_band].row_sweeps;
+        if (s_wf_dirty || rows != s_seen_rows) {
+            s_seen_rows = rows;
+            s_wf_dirty = false;
+            wf_paint();
+        }
+    }
+    telemetry_paint();
+    if (s_stage) lv_obj_invalidate(s_stage);
+}
+
+/* ------------------------------------------------------------------- input */
+
+/* A tap pins a step, or a hole; tapping it again lets go. */
+static void stage_click(lv_event_t *ev)
+{
+    (void)ev;
+    geom_t g;
+    if (!geom_of(&g)) return;
+    lv_indev_t *indev = lv_indev_active();
+    if (!indev) return;
+    lv_point_t p;
+    lv_indev_get_point(indev, &p);
+    if (p.x < g.px1 || p.x >= g.px2 || p.y < g.py1 || p.y > g.py2 + 30) return;
+
+    int pick = -1;
+    for (int h = 0; h < nholes(); h++) {
+        const int32_t x = hole_x(&g, h);
+        if (p.x >= x && p.x < x + g.gap) pick = -2 - h;
+    }
+    if (pick == -1) {
+        /* The nearest step whose column starts at or before the finger. */
+        for (int i = 0; i < s_n; i++) {
+            if (step_x(&g, i) <= p.x) pick = i;
+            else break;
+        }
+    }
+    s_cursor = (pick == s_cursor) ? -1 : pick;
+    telemetry_paint();
+    lv_obj_invalidate(s_stage);
+}
+
+/* -------------------------------------------------------------------- face */
+
+static lv_obj_t *value_label(lv_obj_t *col, const lv_font_t *font)
+{
+    lv_obj_t *l = lv_label_create(col);
+    lv_label_set_text(l, "—");
+    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
+    return l;
+}
+
+void sg_forget(void)
+{
+    s_stage = s_canvas = NULL;
+    s_big = s_sub = s_now = s_max = s_floor = NULL;
+    s_now_col = s_max_col = s_floor_col = s_note_col = s_note = NULL;
+    s_rate = s_dot = NULL;
+}
+
+void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
+{
+    (void)paused;
+    sg_forget();
+    s_wide = wide;
+    s_view = view;
+
+    lv_obj_t *tel = esp_card(body);
+    lv_obj_set_height(tel, wide ? 88 : 150);
+    lv_obj_set_style_pad_all(tel, wide ? 12 : 20, LV_PART_MAIN);
+    lv_obj_set_flex_flow(tel, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(tel, wide ? 16 : 20, LV_PART_MAIN);
+    lv_obj_set_flex_align(tel, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t *left = esp_stat_col(tel, !wide);
+    esp_stat_tag(left, T(T_PEAK));
+    s_big = value_label(left, wide ? &aether_font_26 : &aether_font_32);
+    if (!wide) {
+        s_sub = lv_label_create(left);
+        lv_label_set_text(s_sub, "");
+        os_ui_label_scroll_circular(s_sub);
+        lv_obj_set_width(s_sub, LV_PCT(100));
+        lv_obj_set_style_text_font(s_sub, &aether_font_20, LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_sub, lv_color_hex(C_MUTED), LV_PART_MAIN);
+    } else {
+        s_now_col = esp_stat_col(tel, false);
+        esp_stat_tag(s_now_col, T(T_NOW_DB));
+        s_now = value_label(s_now_col, &aether_font_26);
+        s_max_col = esp_stat_col(tel, false);
+        esp_stat_tag(s_max_col, T(T_MAX));
+        s_max = value_label(s_max_col, &aether_font_26);
+        s_floor_col = esp_stat_col(tel, false);
+        esp_stat_tag(s_floor_col, T(T_FLOOR));
+        s_floor = value_label(s_floor_col, &aether_font_26);
+        lv_obj_set_style_text_color(s_floor, lv_color_hex(C_MUTED), LV_PART_MAIN);
+
+        s_note_col = esp_stat_col(tel, true);
+        esp_stat_tag(s_note_col, T(T_NO_COVER));
+        s_note = lv_label_create(s_note_col);
+        lv_label_set_text(s_note, "");
+        os_ui_label_scroll_circular(s_note);
+        lv_obj_set_width(s_note, LV_PCT(100));
+        lv_obj_set_style_text_font(s_note, &aether_font_20, LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_note, lv_color_hex(C_TEXT), LV_PART_MAIN);
+        lv_obj_set_hidden(s_note_col, true);
+
+        /* What is left of the strip goes before the rate, so the rate and the
+         * chip stay at the right edge whatever the readings' widths. */
+        lv_obj_t *spring = lv_obj_create(tel);
+        lv_obj_set_style_bg_opa(spring, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(spring, 0, LV_PART_MAIN);
+        lv_obj_set_size(spring, 1, 1);
+        lv_obj_set_flex_grow(spring, 1);
+    }
+
+    lv_obj_t *right = esp_stat_col(tel, false);
+    esp_stat_tag(right, T(T_SWEEPS));
+    s_rate = value_label(right, &aether_font_26);
+    s_dot = esp_status(tel, "CC1101");
+
+    lv_obj_t *plot = esp_card(body);
+    lv_obj_set_flex_grow(plot, 1);
+    lv_obj_set_style_pad_all(plot, 12, LV_PART_MAIN);
+
+    s_stage = lv_obj_create(plot);
+    lv_obj_set_size(s_stage, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_opa(s_stage, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_stage, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_stage, 0, LV_PART_MAIN);
+    lv_obj_set_scrollable(s_stage, false);
+    lv_obj_set_gesture_bubble(s_stage, false);
+    lv_obj_set_clickable(s_stage, true);
+    lv_obj_add_event_cb(s_stage, stage_draw, LV_EVENT_DRAW_POST_END, NULL);
+    lv_obj_add_event_cb(s_stage, stage_click, LV_EVENT_CLICKED, NULL);
+
+    s_canvas = lv_canvas_create(s_stage);
+    lv_obj_set_clickable(s_canvas, false);
+
+    lv_obj_update_layout(lv_obj_get_parent(body));
+    sg_set_view(view);
+    telemetry_paint();
+}

@@ -574,7 +574,8 @@ the permitted band.
 
 ## Espectro
 
-What is using the 2.4 GHz band, from the accessory's nRF24L01.
+What is using the 2.4 GHz band, from the accessory's nRF24L01, and the sub-GHz
+bands, from its CC1101.
 
 **What it does**
 - Sweeps channels 0–125 (or the ISM band 0–85) and shows **occupancy**: of the
@@ -583,14 +584,18 @@ What is using the 2.4 GHz band, from the accessory's nRF24L01.
   channel axis and cursor; peak marker.
 - Options: range, cadence (fast / balanced / sensitive), window, and an absolute
   or automatic colour scale; pause and clear.
+- **Sub-GHz on the CC1101** (band chip): 315 (from 281 MHz), 433, 868 and
+  915 MHz spans and a 281–928 MHz panorama with the untunable stretches
+  hatched; power in dBm with the last sweep, a held maximum and the learned
+  floor, in bars or a waterfall.
 - **Wi-Fi layer**: the 2.4 GHz networks the co-processor has heard, as brackets
   above the plot (channel · networks · strongest dBm), and the strongest network
   over the channel being read in the telemetry. BLE's advertising channels are
   marked under the axis.
 
 **What it does not do**
-- Measure power: the nRF24's RPD is one bit per channel (above −64 dBm or not),
-  and the screen says so.
+- Measure power on 2.4 GHz: the nRF24's RPD is one bit per channel (above
+  −64 dBm or not), and the screen says so. Sub-GHz does measure it.
 - Decode what it sees.
 - Scan for networks: the layer shows only what the table already holds (Remote
   ID's passive survey, or Settings' list), because a station scan transmits.

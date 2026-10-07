@@ -1,10 +1,11 @@
-# Espectro — 2.4 GHz occupancy on the nRF24L01+
+# Espectro — 2.4 GHz occupancy on the nRF24L01+, sub-GHz power on the CC1101
 
 Status lives in [ROADMAP.md](../ROADMAP.md). This is the *why*.
 
 The keyboard accessory carries an nRF24L01+ beside the CC1101 and the ST25R3916.
-It is a 2.4 GHz transceiver, not a spectrum analyser, and the difference is the
-whole design.
+The nRF24 is a 2.4 GHz transceiver, not a spectrum analyser, and the difference
+is the whole design of §1–5. The CC1101 can say how strong a signal is, and §7
+is what changes when it can.
 
 ---
 
@@ -227,4 +228,102 @@ and tearing it down under our own driver is the exact trap the NFC port hit
 
 The nRF24 shares SPI with the CC1101, the ST25R3916 **and the LoRa radio**. At a
 few hundred transactions a second it is the busiest user that bus has had; one
-app runs at a time, but `svc_mesh` does not stop when an app opens.
+app runs at a time, but `svc_mesh` does not stop when an app opens. Within the
+app, **one radio at a time**: picking a sub-GHz band stops the nRF24, and back.
+
+## 7. Sub-GHz on the CC1101
+
+The **band** chip (sideways; a group in Options upright) picks 2.4 GHz or one
+of five CC1101 views. The CC1101 gives an RSSI in dBm per step, so these have a
+real power axis, and three readings on it, kept by `components/spec_acc` (host
+test: `test/host/test_spec_acc.c`, against a brute-force recount):
+
+- **bars**, the last sweep;
+- a **white mark**, the maximum held over 1, 3 or 10 s (Options) -- a remote is
+  a burst a sweep can miss. Drawn only where it stands 12 dB over the floor:
+  over plain noise the held maximum sits a few dB over the last sweep on every
+  step, and drawn there it was a stipple across the band that meant nothing;
+- a **dashed mark**, the floor each step learns, with the analyser's rules
+  (SUBGHZ.md §4.5): a carrier that is always there is the floor of its step.
+
+The waterfall maps −100…−40 dBm onto the thermal ramp: at −110 the clean floor
+was the ramp's third step and the whole picture a flat blue.
+
+### 7.1 The cost of a step, measured before anything was drawn
+
+V1, 2026-10-07, with a session probe, the board's own carriers as references:
+a clean step at **919 MHz (−91 dBm)** and a steady one at **920 MHz (−61 dBm)**,
+hopped between with a growing wait, so a wait too short reads the *previous*
+step's level.
+
+- **Tuning was two calibrations a step.** The analyser's path strobes SCAL, and
+  SRX calibrates again because every Flipper preset sets `MCSM0.FS_AUTOCAL`.
+  The spectrum calibrates each step **once** at start, keeps FSCAL3/2/1, and
+  hops by writing frequency and calibration together with autocal off
+  (datasheet §28.2). What is left is **~250 µs a step**: four SPI transactions
+  on a bus with no hardware CS, and the IDLE→RX settling.
+- **The data rate, not the filter, set the RSSI's pace.** With the preset's
+  3.79 kBaud, 920 MHz still read −90 after an 800 µs wait and −61 only at
+  1600. Nothing is demodulated here, so the rate is free: from `DRATE_E` 0xA
+  up the reading settles at the filter's own pace. 0xA (30 kBaud) reads
+  closest to the receive preset: −63 against −61 dBm on that carrier (0xC read
+  −67), the same −91 floor.
+
+| Filter (`CHANBW`) | Settled after | 920 MHz carrier reads |
+|---|---|---|
+| 812 kHz (0x00) | ~200 µs | −63 dBm |
+| 203 kHz (0x80) | ~400 µs | −66 dBm |
+| 101 kHz (0xC0) | ~600 µs | −67 dBm |
+| 58 kHz (0xF0) | ~800 µs | −72 dBm |
+
+A narrower filter reads that carrier lower: it is not a pure tone. A fine sweep
+around it (58 kHz filter, 25 kHz steps) put the peak at 919.975–920.000 MHz
+with symmetric skirts, so the frequency axis is right to a step.
+
+### 7.2 The bands
+
+Step and filter follow from how wide a band is and how often it should refresh.
+Rates measured on V1 with the app (2026-10-07):
+
+| Band | Range | Step | Filter | Steps | Sweeps/s |
+|---|---|---|---|---|---|
+| 315 | 281–320 MHz | 200 kHz | 203 kHz | 196 | ~7.7 (300–320 swept 13.9) |
+| 433 | 433.050–434.775 | 25 kHz | 58 kHz | 70 | 12.9 |
+| 868 | 863–870 | 50 kHz | 101 kHz | 141 | 7.8 |
+| 915 | 902–928 | 200 kHz | 203 kHz | 131 | 10.7 |
+| Panorama | 281–348 · 387–464 · 779–928 | 750 kHz | 812 kHz | 392 | 4.9 |
+
+**281 MHz is below TI's 300**, and is used on purpose, as the analyser already
+does: the Clemsa / Pujol gate remotes common in Spain sit at 287.8 and 290 MHz.
+
+What each band showed in a quiet room: GSM-900 downlink across 925–960 MHz
+(−55 to −80), LTE-800 downlink around 791–821 (−41 held at 803.75), a steady
+carrier at 868.55, and steady ones at exactly 312 and 920 MHz -- 312 is
+12 × 26 MHz, the CC1101's own crystal, so these are probably the board's
+spurs (not proven). They become the floor of their steps, as they should.
+
+### 7.3 The panorama's broken axis
+
+The synthesiser cannot tune 348–387 and 464–779 MHz. A linear 281–928 axis
+gives half the plot to the second hole and leaves the 433 band five pixels
+wide, so the axis is **broken**: each hole is a hatched strip of fixed width
+(64 px sideways, down to 12 upright), the segments keep a common scale, and
+the edges and the matched antenna paths (315, 433, 868, 915) are marked under
+it. Tapping a hole names it and says *the CC1101 cannot tune here* -- "nothing
+heard" and "cannot be heard" are different claims and must not look alike.
+LVGL draws no rotated label, so the strip carries no text of its own.
+
+### 7.4 Checked with a known signal
+
+A direct message from the T-Deck to the board (SFNarrow, 869.618 MHz) with the
+868 band open and a 10 s hold: the peak moved to **869.550 MHz** and the held
+maximum to **−23 dBm**, while the last sweep was back on the floor. Two
+transmissions were on the air -- the T-Deck's message and the board's own
+acknowledgement, centimetres from the CC1101 (−18 dBm measured from it on
+2026-10-06) -- and this did not separate them. The peak sits 68 kHz from
+LoRa's centre, under a step and a half. A remote on 433.92 MHz has not been
+swept yet.
+
+**One owner of the chip.** Starting the receiver or the analyser stops the
+spectrum, and the spectrum stops them; stopping reloads the receive preset, so
+whoever tunes next gets autocalibration back.
