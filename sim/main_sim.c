@@ -1621,6 +1621,7 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IOLBF, 0);
     long limit = 0;
     bool smoke = false, audit = false, shot_wide = false, story = false;
+    bool kbd_portrait = false;
     bool shot_rotate_after = false, wait_net_scan = false;
     /* --click <label>, repeatable: see the parser below. */
     const char *click_text_arg[4] = {0};
@@ -1700,6 +1701,10 @@ int main(int argc, char **argv)
             continue;
         }
         if (!strcmp(argv[i], "--landscape")) shot_wide = true;
+        /* With AETHER_KEYBOARD=1 the accessory holds landscape, so a keyboard
+         * app's portrait face was unreachable from --shot. This releases the
+         * hold, as Settings > Display does on the device. */
+        if (!strcmp(argv[i], "--keyboard-portrait")) kbd_portrait = true;
         /* --wifi-join <ssid> [open] pushes Settings' join form for a network
          * without going through the scan list, whose rows move between runs.
          * See app_settings_open_wifi_join(). */
@@ -1839,6 +1844,13 @@ int main(int argc, char **argv)
          * frame against a 540x1168 golden. Same defect --audit-fonts had with
          * the language: a check must not change your settings. */
         int rot_was = os_ui_rotation_mode();
+        if (kbd_portrait) {
+            os_ui_set_keyboard_landscape(false);
+            os_ui_keyboard_landscape_apply(board_keyboard_attached());
+            /* Auto keeps whatever angle is applied, and the hold applied 90. */
+            os_ui_set_rotation_mode(0);
+            for (int f = 0; f < 30; f++) { sim_tick(); usleep(2000); }
+        }
         if (shot_wide || !strcmp(shot_app, "banner")) {
             os_ui_set_rotation_mode(shot_wide ? 90 : 0);
             for (int f = 0; f < 30; f++) { sim_tick(); usleep(2000); }

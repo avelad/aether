@@ -360,6 +360,7 @@ window, which never exits on its own — so a script must always pass a mode.
 | `--shot banner <out.bmp>` | Shows a Meshtastic message banner over Home for visual review. | 1 if the shell never started |
 | `--shot magcal <out.bmp>` | Opens the compass calibration card over Home, as first-run setup does; `--tap 284,776` then presses Start. | 1 if the shell never started |
 | `--landscape` | With `--shot`, rotates before capturing. | — |
+| `--keyboard-portrait` | With `--shot` and `AETHER_KEYBOARD=1`: releases the accessory's landscape hold, so a keyboard app's portrait face can be captured. | — |
 | `--magcal on\|off` | Runs with the compass calibrated (identity — the simulated field has no hard iron) or not, for this process only: the stored calibration is swapped in for the load and put back. | — |
 | `--tilt pitch[,roll]` | Starts with the imaginary device tipped, as the arrow keys would leave it (see sim/README.md). The simulated field turns with it, so a tilted compass must still read 40°. | — |
 | `--panel amoled\|tft` | Which of the two shipping screens this run is. Default **amoled** (568×1232); `tft` is 540×1168. Same as `AETHER_PANEL`. | — |
