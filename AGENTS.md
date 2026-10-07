@@ -227,6 +227,14 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   re-fetches it, so a sudden "No such file" for a managed header may be that session,
   not a real break — rebuild once it finishes before believing it
   (`docs/BUILD-AND-FLASH.md` §1.2a).
+- **Never take `os_ui_lock()` from a task above LVGL's priority** (`esp_timer` is 22).
+  The mutex inherits priority, so LVGL runs at the waiter's level for as long as its
+  pass lasts and starves the audio tasks on its core: a 1 Hz `esp_timer` poll did
+  this and the music dropped out for 664 ms. Use an `lv_timer` instead.
+- **An LVGL layout that never settles fails silently**: it stops after
+  `LV_OBJ_LAYOUT_UPDATE_MAX_PASSES` with the assert off and just costs ~0.8 s per
+  relayout. Never create or delete widgets from a `SIZE_CHANGED` handler; a new
+  `LV_SIZE_CONTENT` child clears the parent's flex-assigned size (`os_list`, 2026-10-07).
 - **"Discarded input sections" in the `.map` is not proof of dead code** — a function
   inlined into its own file is discarded too while still used. Grep the whole tree,
   `sim/*.inc` included, before deleting.
