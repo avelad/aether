@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "app_espectro.c"
     INCLUDE_DIRS "include"
-    REQUIRES assets lvgl__lvgl os_core os_i18n os_metrics os_modal os_power board rfscan_acc esp_timer
+    REQUIRES assets lvgl__lvgl os_core os_i18n os_metrics os_modal os_power board rfscan_acc esp_timer scan_table svc_scan os_ui
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

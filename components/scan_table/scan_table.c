@@ -290,6 +290,30 @@ int scan_block_center_mhz(uint8_t channel, scan_band_t band, uint16_t width_mhz)
     return primary;
 }
 
+bool scan_net_edges_mhz(uint8_t channel, scan_band_t band, uint8_t sec,
+                        uint16_t width_mhz, int *lo_mhz, int *hi_mhz)
+{
+    if (band == SCAN_BAND_UNKNOWN) band = scan_band_from_channel(channel);
+    const int primary = scan_chan_freq_mhz(channel, band);
+    if (!primary || !lo_mhz || !hi_mhz) return false;
+
+    int lo = primary - 10, hi = primary + 10;
+    if (band == SCAN_BAND_2G4) {
+        if (width_mhz >= 40 && sec == SCAN_SEC_ABOVE)      hi = primary + 30;
+        else if (width_mhz >= 40 && sec == SCAN_SEC_BELOW) lo = primary - 30;
+    } else if (width_mhz > 20) {
+        const int centre = scan_block_center_mhz(channel, band, width_mhz);
+        /* 40 MHz on 5 GHz is a pair of 20s whose side `sec` gives, like 2.4;
+         * the block table only knows 80 and 160. */
+        if (width_mhz == 40 && sec == SCAN_SEC_ABOVE)      hi = primary + 30;
+        else if (width_mhz == 40 && sec == SCAN_SEC_BELOW) lo = primary - 30;
+        else if (centre != primary) { lo = centre - width_mhz / 2; hi = centre + width_mhz / 2; }
+    }
+    *lo_mhz = lo;
+    *hi_mhz = hi;
+    return true;
+}
+
 const char *scan_band_label(scan_band_t b)
 {
     switch (b) {

@@ -583,11 +583,17 @@ What is using the 2.4 GHz band, from the accessory's nRF24L01.
   channel axis and cursor; peak marker.
 - Options: range, cadence (fast / balanced / sensitive), window, and an absolute
   or automatic colour scale; pause and clear.
+- **Wi-Fi layer**: the 2.4 GHz networks the co-processor has heard, as brackets
+  above the plot (channel · networks · strongest dBm), and the strongest network
+  over the channel being read in the telemetry. BLE's advertising channels are
+  marked under the axis.
 
 **What it does not do**
 - Measure power: the nRF24's RPD is one bit per channel (above −64 dBm or not),
   and the screen says so.
 - Decode what it sees.
+- Scan for networks: the layer shows only what the table already holds (Remote
+  ID's passive survey, or Settings' list), because a station scan transmits.
 
 **Needs** the keyboard accessory (`needs_keyboard`). V1 and V2.
 **Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**

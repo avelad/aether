@@ -852,6 +852,30 @@ static void test_width_and_frequency(void)
     CHECK(scan_block_center_mhz(6, SCAN_BAND_2G4, 40) == 2437,
           "2.4 GHz keeps its own centre; `sec` says which side the other half is");
 
+    /* The edges of the emission, against the 802.11 band plan rather than the
+     * function's own arithmetic: channel 1 is 2412 +-10; HT40+ on 6 bonds
+     * channel 10 (2457), so the pair spans 2427-2467; HT40- on 11 bonds 7
+     * (2442), 2432-2472; channel 14 sits at 2484. */
+    int lo = 0, hi = 0;
+    CHECK(scan_net_edges_mhz(1, SCAN_BAND_2G4, SCAN_SEC_NONE, 20, &lo, &hi) &&
+          lo == 2402 && hi == 2422, "channel 1 at 20 MHz is 2402-2422");
+    CHECK(scan_net_edges_mhz(6, SCAN_BAND_2G4, SCAN_SEC_ABOVE, 40, &lo, &hi) &&
+          lo == 2427 && hi == 2467, "HT40+ on 6 reaches up over channel 10");
+    CHECK(scan_net_edges_mhz(11, SCAN_BAND_2G4, SCAN_SEC_BELOW, 40, &lo, &hi) &&
+          lo == 2432 && hi == 2472, "HT40- on 11 reaches down over channel 7");
+    CHECK(scan_net_edges_mhz(6, SCAN_BAND_2G4, SCAN_SEC_NONE, 40, &lo, &hi) &&
+          lo == 2427 && hi == 2447, "40 MHz with no side drawn as its primary, not guessed");
+    CHECK(scan_net_edges_mhz(14, SCAN_BAND_2G4, SCAN_SEC_NONE, 20, &lo, &hi) &&
+          lo == 2474 && hi == 2494, "channel 14 keeps its own centre");
+    CHECK(scan_net_edges_mhz(36, SCAN_BAND_5G, SCAN_SEC_NONE, 80, &lo, &hi) &&
+          lo == 5170 && hi == 5250, "80 MHz on 36 is the 36-48 block, 5170-5250");
+    CHECK(scan_net_edges_mhz(100, SCAN_BAND_5G, SCAN_SEC_NONE, 160, &lo, &hi) &&
+          lo == 5490 && hi == 5650, "160 MHz on 100 is the 100-128 block");
+    CHECK(scan_net_edges_mhz(36, SCAN_BAND_5G, SCAN_SEC_ABOVE, 40, &lo, &hi) &&
+          lo == 5170 && hi == 5210, "40 MHz on 36 bonds 40 above it");
+    CHECK(!scan_net_edges_mhz(15, SCAN_BAND_2G4, SCAN_SEC_NONE, 20, &lo, &hi),
+          "a channel the band does not have has no edges");
+
     /* And the width reaches the record. */
     scan_net_table_t t;
     scan_net_reset(&t);

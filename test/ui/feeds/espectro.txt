@@ -1,0 +1,19 @@
+# A crowded 2.4 GHz block of flats, for Espectro's Wi-Fi layer.
+#
+# Channels 1, 6 and 11 with several networks each, a neighbour on 3 that
+# overlaps two of them, an HT40+ network on 6 (bonding 10), a hidden one and
+# a 5 GHz network the 2.4 GHz layer must leave out.
+#
+# TAB-separated: W <bssid> <rssi> <channel> <sec> <auth> <phy> <band> <width> <ssid>
+W	aa:01:00:00:00:01	-61	1	0	3	1	1	20	Vodafone-2C4F
+W	aa:01:00:00:00:02	-74	1	0	3	1	1	20	DIGIFIBRA-PLUS
+W	aa:01:00:00:00:03	-83	1	0	3	1	1	20	
+W	aa:01:00:00:00:04	-79	3	0	3	1	1	20	Orange-77A1
+W	aa:01:00:00:00:05	-48	6	0	3	1	1	20	MOVISTAR_8A21
+W	aa:01:00:00:00:06	-66	6	0	3	1	1	20	MiFibra-0F3E
+W	aa:01:00:00:00:07	-71	6	0	3	1	1	20	Casa Lopez
+W	aa:01:00:00:00:08	-80	6	0	0	1	1	20	Bar Paco WiFi
+W	aa:01:00:00:00:09	-70	6	1	3	2	1	40	HUAWEI-B535
+W	aa:01:00:00:00:0a	-77	11	0	3	1	1	20	LOWI_51D0
+W	aa:01:00:00:00:0b	-82	11	0	3	1	1	20	Jazztel_2G
+W	aa:01:00:00:00:0c	-52	36	0	6	2	2	80	MOVISTAR_PLUS_5G

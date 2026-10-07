@@ -415,6 +415,11 @@ Detail: [NFC.md](apps/NFC.md), [SUBGHZ.md](apps/SUBGHZ.md), [ESPECTRO.md](apps/E
 fingerprints visible, hard edge at the ISM band top; 29.5 / 22.1 / 8.9 Hz sweep
 rates. Draws occupancy, never power (the RPD is one bit).
 
+✅ **Wi-Fi layer on V1** (2026-10-07): the networks `svc_scan` holds drawn
+over the 2.4 GHz plot and named in the telemetry; read from the table only,
+never by scanning (a station scan transmits). Checked by reading the screen's
+labels over the console; a screenshot was not taken (the board was locked).
+
 ---
 
 ## C — Codes, Contacts and Calendar

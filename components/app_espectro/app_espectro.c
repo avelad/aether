@@ -24,6 +24,20 @@
  * from a router. They share one geometry function so a channel is at the same x
  * in both, and so the cursor survives switching between them.
  *
+ * THE NETWORKS ARE A SECOND MEASUREMENT, AND THEY LOOK LIKE ONE. The Wi-Fi
+ * layer comes from svc_scan -- beacons the co-processor heard, through another
+ * antenna -- not from the nRF24, so it never shares the bars' axis: brackets in
+ * a lane of their own above the plot, a faint wash behind the bars, and the
+ * telemetry naming who covers the channel being read. A network listed over a
+ * busy channel is a suspect, not a proof; a hump with nothing over it is the
+ * interesting case (an oven, a video sender, Zigbee).
+ *
+ * THIS APP NEVER ASKS FOR A SCAN. The station's survey (svc_net_wifi_scan) is
+ * an ACTIVE one -- probe requests on every channel, from a radio centimetres
+ * from the nRF24 -- so asking for it would paint the board's own transmissions
+ * across the very band being measured. It reads whatever the table already
+ * holds: Remote ID's passive survey fills it, and so does Settings' list.
+ *
  * NO EMPTY STATE FOR A MISSING RADIO, deliberately: the descriptor carries
  * needs_keyboard, so without the accessory this app is not on Home at all and
  * os_core sends it Home if the accessory leaves while it is open. A screen
@@ -44,7 +58,10 @@
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_power.h"
+#include "os_ui.h"
 #include "rfscan_acc.h"
+#include "scan_table.h"
+#include "svc_scan.h"
 
 #include "app_espectro_i18n_T.inc"
 
@@ -69,6 +86,9 @@ static const char *T(int id)
 #define C_YELLOW  0xffd60a
 #define C_RED     0xff453a
 #define C_WHITE   0xffffff
+#define C_BLE     0xa78bfa
+#define C_NET     0x8fb4ff   /* a bracket's label            */
+#define C_NET_HOT 0xcfe0ff   /* ...when it covers the cursor */
 
 /* The waterfall's thermal ramp: black through blue, teal and green to yellow,
  * orange and finally white for a channel that was busy on every sweep in the
@@ -111,8 +131,12 @@ static lv_obj_t *s_peak_sub;   /* portrait only */
 static lv_obj_t *s_occ;        /* landscape only */
 static lv_obj_t *s_rate;
 static lv_obj_t *s_dot;
+static lv_obj_t *s_peak_col;   /* landscape: gives way to the networks column */
+static lv_obj_t *s_net_col;    /* landscape only */
+static lv_obj_t *s_net_lbl;    /* the networks over the channel being read */
 static lv_obj_t *s_view_chip[2];
 static lv_obj_t *s_pause_chip;
+static lv_obj_t *s_nets_chip;
 static lv_timer_t *s_tick;
 
 static bool s_wide;
@@ -120,6 +144,7 @@ static int  s_view;
 static bool s_paused;
 static bool s_auto;              /* auto-ranged colour scale */
 static bool s_ism;               /* show 0-85 instead of 0-125 */
+static bool s_nets = true;       /* the Wi-Fi layer */
 static int  s_cursor = -1;       /* pinned channel, -1 for none */
 
 static board_nrf_snapshot_t s_snap;
@@ -135,7 +160,7 @@ static bool s_wf_dirty;
 static struct { lv_obj_t *obj; uint8_t group; uint8_t value; } s_chips[CHIPS_MAX];
 static int s_nchips;
 
-enum { G_WINDOW = 0, G_CADENCE, G_SCALE, G_RANGE };
+enum { G_WINDOW = 0, G_CADENCE, G_SCALE, G_RANGE, G_NETS };
 
 /* --------------------------------------------------------------- settings */
 
@@ -154,6 +179,7 @@ static void settings_load(void)
         if (nvs_get_i32(h, "view", &v) == ESP_OK) s_view = v ? VIEW_WATERFALL : VIEW_BARS;
         if (nvs_get_i32(h, "auto", &v) == ESP_OK) s_auto = v != 0;
         if (nvs_get_i32(h, "ism", &v) == ESP_OK)  s_ism = v != 0;
+        if (nvs_get_i32(h, "nets", &v) == ESP_OK) s_nets = v != 0;
         if (nvs_get_i32(h, "cadence", &v) == ESP_OK && v >= 0 && v <= BOARD_NRF_SENSITIVE) {
             cadence = (uint8_t)v;
         }
@@ -173,11 +199,106 @@ static void settings_save(void)
     nvs_set_i32(h, "view", s_view == VIEW_WATERFALL);
     nvs_set_i32(h, "auto", s_auto);
     nvs_set_i32(h, "ism", s_ism);
+    nvs_set_i32(h, "nets", s_nets);
     nvs_set_i32(h, "cadence", (int32_t)board_nrf_cadence());
     nvs_set_i32(h, "window", (int32_t)board_nrf_window());
     nvs_commit(h);
     nvs_close(h);
 }
+
+/* ---------------------------------------------------------------- networks */
+
+/* The 2.4 GHz networks svc_scan holds, folded into the stretches of band they
+ * cover: one bracket per distinct (edges), carrying how many networks share it
+ * and the strongest of them. Twenty networks on channel 6 are one fact about
+ * channel 6, and twenty overlapping brackets would be none. */
+#define NB_MAX    16
+#define NB_ROWS   2
+#define LANE_ROW  26
+#define LANE_H    (NB_ROWS * LANE_ROW + 6)
+
+typedef struct {
+    int16_t lo, hi;               /* nRF channels, inclusive, clipped to 0..125 */
+    char    tag[8];               /* "6", or "6+10" for a bonded pair           */
+    uint8_t count;
+    int8_t  best;                 /* dBm, the strongest network in the block    */
+    int8_t  row;                  /* lane row, -1 when there was no room        */
+    char    ssid[SCAN_SSID_MAX];  /* the strongest one's, "" when hidden        */
+} net_block_t;
+
+static net_block_t s_nb[NB_MAX];
+static int s_nnb;
+
+static void nets_collect(void)
+{
+    s_nnb = 0;
+    if (!s_nets) return;
+    const scan_net_table_t *t = svc_scan_networks();
+    for (size_t i = 0; i < t->n; i++) {
+        const scan_net_t *w = &t->e[i];
+        if (w->band != SCAN_BAND_2G4 && scan_band_from_channel(w->channel) != SCAN_BAND_2G4) continue;
+        int lo, hi;
+        if (!scan_net_edges_mhz(w->channel, SCAN_BAND_2G4, w->sec, w->width_mhz, &lo, &hi)) continue;
+        /* MHz to nRF channel, inclusive: a block 2402-2422 is channels 2..22,
+         * exactly the band the fixed W1 guide has always drawn. */
+        lo -= 2400;
+        hi -= 2400;
+        if (lo < 0) lo = 0;
+        if (hi > RFSCAN_CHANNELS - 1) hi = RFSCAN_CHANNELS - 1;
+        if (hi < lo) continue;
+
+        const int8_t rssi = (int8_t)w->rssi.value;
+        int k = 0;
+        while (k < s_nnb && !(s_nb[k].lo == lo && s_nb[k].hi == hi)) k++;
+        if (k == s_nnb) {
+            if (s_nnb == NB_MAX) continue;
+            net_block_t *b = &s_nb[s_nnb++];
+            memset(b, 0, sizeof *b);
+            b->lo = (int16_t)lo;
+            b->hi = (int16_t)hi;
+            b->best = -127;
+            const int bonded = hi - lo > 30 ? (w->sec == SCAN_SEC_ABOVE ? w->channel + 4
+                                                                       : w->channel - 4) : 0;
+            if (bonded > 0) snprintf(b->tag, sizeof b->tag, "%u+%d", (unsigned)w->channel, bonded);
+            else            snprintf(b->tag, sizeof b->tag, "%u", (unsigned)w->channel);
+        }
+        net_block_t *b = &s_nb[k];
+        if (b->count < 255) b->count++;
+        if (rssi > b->best) {
+            b->best = rssi;
+            snprintf(b->ssid, sizeof b->ssid, "%s", w->hidden ? "" : w->ssid);
+        }
+    }
+
+    /* Rows by POSITION, not by strength: placing the strongest first would
+     * reshuffle the lane every time two networks traded a decibel, and the
+     * label under a finger would move. Left to right, first row with room. */
+    for (int i = 1; i < s_nnb; i++) {
+        const net_block_t key = s_nb[i];
+        int j = i - 1;
+        while (j >= 0 && (s_nb[j].lo > key.lo || (s_nb[j].lo == key.lo && s_nb[j].hi > key.hi))) {
+            s_nb[j + 1] = s_nb[j];
+            j--;
+        }
+        s_nb[j + 1] = key;
+    }
+    int row_end[NB_ROWS];
+    for (int r = 0; r < NB_ROWS; r++) row_end[r] = -1000;
+    for (int i = 0; i < s_nnb; i++) {
+        s_nb[i].row = -1;
+        for (int r = 0; r < NB_ROWS; r++) {
+            if (s_nb[i].lo > row_end[r]) {
+                s_nb[i].row = (int8_t)r;
+                row_end[r] = s_nb[i].hi;
+                break;
+            }
+        }
+    }
+}
+
+/* The lane is there only while there is something to put in it: reserving 58 px
+ * of a 200 px plot for a message would spend the scarce axis on an absence. */
+static bool lane_on(void) { return s_nets && s_nnb > 0; }
 
 /* -------------------------------------------------------------- geometry */
 
@@ -199,7 +320,7 @@ static bool geom_of(geom_t *g)
     lv_area_t a;
     lv_obj_get_content_coords(s_stage, &a);
     g->px1 = a.x1 + GUT_LEFT;
-    g->py1 = a.y1 + 10;
+    g->py1 = a.y1 + 10 + (lane_on() ? LANE_H : 0);
     g->py2 = a.y2 - GUT_BOTTOM;
     g->lo = 0;
     g->hi = s_ism ? 85 : (RFSCAN_CHANNELS - 1);
@@ -311,9 +432,47 @@ static void stage_draw(lv_event_t *ev)
     const int32_t h = g.py2 - g.py1;
     const uint16_t maxpm = s_snap.max_permille;
 
+    if (lane_on()) {
+        /* The networks actually heard. A faint wash per block behind the bars,
+         * so where several overlap the band darkens with them; none over the
+         * waterfall, whose colours are the measurement and must not be tinted.
+         * Brackets above, in the lane, aligned to the same channels. */
+        const int32_t lane_y = g.py1 - LANE_H;
+        for (int i = 0; i < s_nnb; i++) {
+            const net_block_t *b = &s_nb[i];
+            if (b->hi < g.lo || b->lo > g.hi) continue;
+            const int lo = b->lo < g.lo ? g.lo : b->lo, hi = b->hi > g.hi ? g.hi : b->hi;
+            const int32_t x1 = ch_x(&g, lo), x2 = ch_x(&g, hi + 1) - 1;
+            if (s_view == VIEW_BARS) fill(layer, x1, g.py1, x2, g.py2, C_ACCENT, 14);
+            if (b->row < 0) continue;
+
+            const bool hot = s_cursor >= b->lo && s_cursor <= b->hi;
+            const uint32_t line = hot ? C_NET_HOT : C_ACCENT;
+            const int32_t y = lane_y + b->row * LANE_ROW + 4;
+            fill(layer, x1, y, x2, y + 1, line, LV_OPA_COVER);
+            fill(layer, x1, y, x1 + 1, y + 20, line, LV_OPA_COVER);
+            fill(layer, x2 - 1, y, x2, y + 20, line, LV_OPA_COVER);
+
+            /* As much of "channel · networks · strongest" as the bracket holds.
+             * Measured by count rather than by glyph: LVGL keeps its text
+             * metrics private, and 9 px is this face's widest digit at 16. */
+            char lab[32];
+            const int32_t room = x2 - x1 - 12;
+            snprintf(lab, sizeof lab, "%s · %u · %d", b->tag, (unsigned)b->count, (int)b->best);
+            if ((int32_t)strlen(lab) * 9 > room) snprintf(lab, sizeof lab, "%s · %u", b->tag, (unsigned)b->count);
+            if ((int32_t)strlen(lab) * 9 > room) snprintf(lab, sizeof lab, "%s", b->tag);
+            if ((int32_t)strlen(lab) * 9 <= room + 12) {
+                draw_text(layer, lab, x1 + 6, y + 1, hot ? C_WHITE : C_NET, &aether_font_16,
+                          LV_TEXT_ALIGN_LEFT);
+            }
+        }
+    }
+
     /* Wi-Fi's three channels, behind everything in bars and over the canvas in
-     * the waterfall: the whole point of the picture is which of them is busy. */
-    for (int i = 0; i < 3; i++) {
+     * the waterfall: the whole point of the picture is which of them is busy.
+     * Only when no real network is drawn -- a guide beside the real thing
+     * would be two answers to one question. */
+    for (int i = 0; i < 3 && !lane_on(); i++) {
         if (WIFI[i].lo < g.lo || WIFI[i].hi > g.hi) continue;
         const int32_t x1 = ch_x(&g, WIFI[i].lo);
         const int32_t x2 = ch_x(&g, WIFI[i].hi + 1) - 1;
@@ -385,6 +544,21 @@ static void stage_draw(lv_event_t *ev)
 
     /* The baseline, then the channel axis under it. */
     fill(layer, g.px1, g.py2, g.px2, g.py2, C_AXIS, LV_OPA_COVER);
+
+    /* Bluetooth's three advertising channels, 2402/2426/2480 MHz: the spikes
+     * the first measurement found at exactly these channels (ESPECTRO §2).
+     * Marked under the axis, never on the bars, because nothing here says a
+     * given hit was BLE -- only where BLE would land. */
+    static const uint8_t BLE_CH[3] = { 2, 26, 80 };
+    for (int i = 0; i < 3; i++) {
+        if (BLE_CH[i] < g.lo || BLE_CH[i] > g.hi) continue;
+        const int32_t x = ch_x(&g, BLE_CH[i]);
+        fill(layer, x, g.py2 + 2, x + (g.bw > 2 ? g.bw - 1 : 2), g.py2 + 6, C_BLE, LV_OPA_COVER);
+    }
+    if (g.hi >= 80) {
+        draw_text(layer, "BLE", ch_x(&g, 80) + g.pitch + 6, g.py2 + 4, C_BLE, &aether_font_16,
+                  LV_TEXT_ALIGN_LEFT);
+    }
     for (int ch = g.lo; ch <= g.hi; ch += 25) {
         char buf[16];
         snprintf(buf, sizeof buf, "%d", ch);
@@ -477,6 +651,33 @@ static void wf_place(void)
 
 /* ---------------------------------------------------------------- telemetry */
 
+/* Who covers channel `ch`: the strongest network over it and how many more.
+ * The empty answers are kept apart, because they mean different things: no
+ * receiver at all, a receiver that has heard nothing on 2.4 GHz, and networks
+ * that exist but not over this channel. */
+static void nets_text(int ch, char *out, size_t cap)
+{
+    int count = 0, best = -128;
+    const net_block_t *top = NULL;
+    for (int i = 0; i < s_nnb; i++) {
+        const net_block_t *b = &s_nb[i];
+        if (ch < b->lo || ch > b->hi) continue;
+        count += b->count;
+        if (b->best > best) { best = b->best; top = b; }
+    }
+    if (top) {
+        const char *name = top->ssid[0] ? top->ssid : T(T_HIDDEN);
+        if (count > 1) snprintf(out, cap, "%s  %d dBm  +%d", name, best, count - 1);
+        else           snprintf(out, cap, "%s  %d dBm", name, best);
+    } else if (!svc_scan_running() || svc_scan_source() == SCAN_SOURCE_NONE) {
+        snprintf(out, cap, "%s", T(T_NETS_NORX));
+    } else if (s_nnb == 0) {
+        snprintf(out, cap, "%s", T(T_NETS_NONE));
+    } else {
+        snprintf(out, cap, "—");
+    }
+}
+
 static void telemetry_paint(void)
 {
     if (!s_peak_big) return;
@@ -507,6 +708,15 @@ static void telemetry_paint(void)
                                     LV_PART_MAIN);
     }
 
+    if (s_net_lbl) {
+        char nets[80];
+        nets_text(ch, nets, sizeof nets);
+        /* Only when it changed: this runs ten times a second, and setting a
+         * scrolling label's text restarts its marquee from the beginning --
+         * a long name would never get past its first letters. */
+        if (strcmp(lv_label_get_text(s_net_lbl), nets) != 0) lv_label_set_text(s_net_lbl, nets);
+    }
+
     if (s_rate) {
         char r[32];
         if (s_snap.running && s_snap.rate_x10) {
@@ -529,7 +739,16 @@ static void telemetry_paint(void)
 static void tick(lv_timer_t *t)
 {
     (void)t;
-    if (!s_paused) board_nrf_read(&s_snap);
+    if (!s_paused) {
+        board_nrf_read(&s_snap);
+        /* Paused freezes BOTH layers: bars from one moment under networks
+         * from another would be a picture of nothing that happened. */
+        const bool had_lane = lane_on();
+        nets_collect();
+        /* The lane coming or going moves the plot's top edge, and the
+         * waterfall's canvas is placed against it. */
+        if (had_lane != lane_on() && s_view == VIEW_WATERFALL) wf_place();
+    }
 
     if (s_view == VIEW_WATERFALL) {
         const uint32_t rows = s_snap.sweeps / RFSCAN_ROW_SWEEPS;
@@ -556,12 +775,34 @@ static void stage_click(lv_event_t *ev)
     if (!indev) return;
     lv_point_t p;
     lv_indev_get_point(indev, &p);
-    if (p.x < g.px1 || p.x >= g.px2 || p.y < g.py1 || p.y > g.py2) return;
+    /* The lane counts as the plot: a bracket is a target, and tapping it pins
+     * the channel under the finger like a tap on the bars below it. */
+    const int32_t top = lane_on() ? g.py1 - LANE_H : g.py1;
+    if (p.x < g.px1 || p.x >= g.px2 || p.y < top || p.y > g.py2) return;
 
     const int ch = g.lo + (int)((p.x - g.px1) / g.pitch);
     s_cursor = (ch == s_cursor) ? -1 : (ch > g.hi ? g.hi : ch);
     telemetry_paint();
     lv_obj_invalidate(s_stage);
+}
+
+/* The networks reading follows the layer's switch. Sideways it is a column that
+ * takes the slack the channel column had, so a long SSID is cut with an
+ * ellipsis rather than pushing the sweep rate off the strip. */
+static void net_col_show(void)
+{
+    if (s_net_col) {
+        lv_obj_set_hidden(s_net_col, !s_nets);
+        /* Not growing is not enough: a column that stops growing keeps the
+         * width the last layout gave it, which cut "CH 16 · 2416 MHz" to
+         * "CH 16 · 241" in the simulator. It has to go back to its content. */
+        if (s_peak_col) {
+            lv_obj_set_flex_grow(s_peak_col, s_nets ? 0 : 1);
+            if (s_nets) lv_obj_set_width(s_peak_col, LV_SIZE_CONTENT);
+        }
+    } else if (s_net_lbl) {
+        lv_obj_set_hidden(s_net_lbl, !s_nets);
+    }
 }
 
 /* ------------------------------------------------------------------- chips */
@@ -601,6 +842,7 @@ static bool chip_is_on(uint8_t group, uint8_t value)
         case G_CADENCE: return (uint8_t)board_nrf_cadence() == value;
         case G_SCALE:   return s_auto == (value != 0);
         case G_RANGE:   return s_ism == (value != 0);
+        case G_NETS:    return s_nets == (value == 0);
         default:        return false;
     }
 }
@@ -632,6 +874,12 @@ static void sheet_chip_cb(lv_event_t *ev)
         case G_RANGE:
             s_ism = (value != 0);
             if (s_cursor > (s_ism ? 85 : RFSCAN_CHANNELS - 1)) s_cursor = -1;
+            wf_place();
+            break;
+        case G_NETS:
+            s_nets = (value == 0);
+            nets_collect();
+            net_col_show();
             wf_place();
             break;
         default: break;
@@ -711,6 +959,7 @@ static void options_open(lv_event_t *ev)
     const char *cad[3] = { T(T_FAST), T(T_BALANCED), T(T_SENSITIVE) };
     const char *scl[2] = { T(T_ABS), T(T_AUTO) };
     const char *rng[2] = { T(T_ALL), T(T_ISM) };
+    const char *net[2] = { T(T_SHOW), T(T_HIDE) };
 
     /* FOUR GROUPS DO NOT FIT IN A LANDSCAPE SHEET. Stacked, the last one and
      * the footnote fell off the bottom of a 568 px screen and only a scrollbar
@@ -736,6 +985,9 @@ static void options_open(lv_event_t *ev)
     sheet_group(colA, T(T_CADENCE), G_CADENCE, cad, 3);
     sheet_group(colB, T(T_SCALE), G_SCALE, scl, 2);
     sheet_group(colB, T(T_RANGE), G_RANGE, rng, 2);
+    /* Upright the switch lives here: the bar is 568 px wide and a fifth chip
+     * pushed Options off its end. Sideways it is on the bar (nets_cb). */
+    if (!s_wide) sheet_group(card, T(T_NETS), G_NETS, net, 2);
 
     lv_obj_t *foot = lv_label_create(card);
     lv_label_set_text(foot, T(T_FOOT));
@@ -743,6 +995,13 @@ static void options_open(lv_event_t *ev)
     lv_obj_set_width(foot, LV_PCT(100));
     lv_obj_set_style_text_font(foot, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_style_text_color(foot, lv_color_hex(C_DIM), LV_PART_MAIN);
+
+    lv_obj_t *nfoot = lv_label_create(card);
+    lv_label_set_text(nfoot, T(T_FOOT_NETS));
+    lv_label_set_long_mode(nfoot, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(nfoot, LV_PCT(100));
+    lv_obj_set_style_text_font(nfoot, &aether_font_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(nfoot, lv_color_hex(C_DIM), LV_PART_MAIN);
 }
 
 static void view_cb(lv_event_t *ev)
@@ -761,6 +1020,24 @@ static void view_cb(lv_event_t *ev)
             lv_obj_set_hidden(s_canvas, true);
         }
     }
+    telemetry_paint();
+    if (s_stage) lv_obj_invalidate(s_stage);
+}
+
+/* SIDEWAYS THE LAYER'S SWITCH IS ON THE BAR, NOT IN THE SHEET. As a fifth
+ * group in Options it pushed the footnotes off a 568 px landscape sheet --
+ * Cadence and Range already wrap to two rows of chips each -- and a layer you
+ * switch while looking at the plot belongs where the plot is. Upright the bar
+ * has no room for it and the stacked sheet does, so there it is a group. */
+static void nets_cb(lv_event_t *ev)
+{
+    (void)ev;
+    s_nets = !s_nets;
+    settings_save();
+    chip_style(s_nets_chip, s_nets);
+    nets_collect();
+    net_col_show();
+    wf_place();
     telemetry_paint();
     if (s_stage) lv_obj_invalidate(s_stage);
 }
@@ -843,6 +1120,11 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_height(spring, 1);
     lv_obj_set_flex_grow(spring, 1);
 
+    s_nets_chip = NULL;
+    if (s_wide) {
+        s_nets_chip = chip_make(head, "Wi-Fi", s_nets, false);
+        lv_obj_add_event_cb(s_nets_chip, nets_cb, LV_EVENT_CLICKED, NULL);
+    }
     s_pause_chip = chip_make(head, s_paused ? T(T_RESUME) : T(T_PAUSE), s_paused, false);
     lv_obj_add_event_cb(s_pause_chip, pause_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *opts = chip_make(head, T(T_OPTIONS), false, false);
@@ -876,8 +1158,11 @@ static void build_face(lv_obj_t *root)
 
     s_peak_sub = NULL;
     s_occ = NULL;
+    s_net_col = NULL;
+    s_net_lbl = NULL;
 
     lv_obj_t *left = stat_col(tel, true);
+    s_peak_col = left;
     stat_tag(left, T(T_PEAK));
     s_peak_big = lv_label_create(left);
     lv_label_set_text(s_peak_big, "CH 0 · 2400 MHz");
@@ -888,13 +1173,32 @@ static void build_face(lv_obj_t *root)
         lv_label_set_text(s_peak_sub, "");
         lv_obj_set_style_text_font(s_peak_sub, &aether_font_20, LV_PART_MAIN);
         lv_obj_set_style_text_color(s_peak_sub, lv_color_hex(C_MUTED), LV_PART_MAIN);
+
+        s_net_lbl = lv_label_create(left);
+        lv_label_set_text(s_net_lbl, "");
+        /* A long SSID scrolls rather than being cut: the name is the answer
+         * this line exists to give. The shell's marquee, as on Home. */
+        os_ui_label_scroll_circular(s_net_lbl);
+        lv_obj_set_width(s_net_lbl, LV_PCT(100));
+        lv_obj_set_style_text_font(s_net_lbl, &aether_font_20, LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_net_lbl, lv_color_hex(C_NET), LV_PART_MAIN);
     } else {
         lv_obj_t *occ = stat_col(tel, false);
         stat_tag(occ, T(T_OCCUPANCY));
         s_occ = lv_label_create(occ);
         lv_label_set_text(s_occ, "");
         lv_obj_set_style_text_font(s_occ, &aether_font_26, LV_PART_MAIN);
+
+        s_net_col = stat_col(tel, true);
+        stat_tag(s_net_col, T(T_NETS_HERE));
+        s_net_lbl = lv_label_create(s_net_col);
+        lv_label_set_text(s_net_lbl, "");
+        os_ui_label_scroll_circular(s_net_lbl);
+        lv_obj_set_width(s_net_lbl, LV_PCT(100));
+        lv_obj_set_style_text_font(s_net_lbl, &aether_font_26, LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_net_lbl, lv_color_hex(C_NET_HOT), LV_PART_MAIN);
     }
+    net_col_show();
 
     lv_obj_t *right = stat_col(tel, false);
     stat_tag(right, T(T_SWEEPS));
@@ -997,6 +1301,7 @@ static void on_create(lv_obj_t *root)
 
     settings_load();
     board_nrf_start(board_nrf_cadence());
+    nets_collect();
 
     build_face(root);
     lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
@@ -1020,8 +1325,11 @@ static void on_destroy(void)
     s_stage = NULL;
     s_canvas = NULL;
     s_peak_big = s_peak_sub = s_occ = s_rate = s_dot = NULL;
+    s_peak_col = s_net_col = s_net_lbl = NULL;
+    s_nnb = 0;
     s_view_chip[0] = s_view_chip[1] = NULL;
     s_pause_chip = NULL;
+    s_nets_chip = NULL;
 }
 
 static const os_app_t ESPECTRO_APP = {

@@ -166,6 +166,50 @@ decimal places. The **Range** chip narrows the axis to the ISM band; the default
 is the full 0–125 so that the first run shows the emptiness rather than hiding
 it, which would look like the app was choosing what to tell you.
 
+### The Wi-Fi layer
+
+The question the bars leave open is *whose* hump that is. The networks
+`svc_scan` holds answer it, with one rule above all: **they are a second
+measurement and must look like one.** Beacons heard by the co-processor,
+through another antenna, are not the nRF24's occupancy, so they never share the
+bars' axis.
+
+- **Brackets in a lane above the plot**, one per stretch of band, carrying
+  *channel · networks · strongest dBm* (or as much of it as fits). Networks are
+  folded by their edges (`scan_net_edges_mhz()`: HT40 takes its side from
+  `sec`), so twenty networks on channel 6 are one bracket. Two rows, filled left
+  to right by position, never by strength -- strength reorders as two networks
+  trade a decibel, and the label under a finger would move. A block with no
+  room in either row (three-deep overlaps: channels 3, 6 and 6+10) loses only
+  its bracket.
+- **A faint wash behind the bars**, every block, so overlaps darken; none over
+  the waterfall, whose colours are the measurement.
+- **The telemetry names who covers the channel being read** -- the peak, or the
+  pinned channel -- and keeps its three empty answers apart: no Wi-Fi receiver,
+  nothing heard on 2.4 GHz, nothing over this channel.
+- The lane exists only while there is something in it; with no networks the
+  fixed W1/W6/W11 guides come back. Without networks to compare, the guides
+  are the only reference the plot has.
+- **The switch is the `Wi-Fi` chip on the bar sideways**, and a group in
+  Options upright. As a fifth group in the landscape sheet it pushed the
+  footnotes off a 568 px screen, and upright the bar has no room for a fifth
+  chip.
+
+**This app never asks for a scan.** The station's survey is *active*
+(`esp_wifi_scan_start` with the default scan type: probe requests on every
+channel), from a radio centimetres from the nRF24, so asking for one would
+paint the board's own transmissions across the band being measured. Remote ID's
+passive survey fills the table without transmitting.
+
+Read the overlay as a list of suspects. A network over a busy channel is a
+candidate, not a proof -- beacons are small and occupancy is traffic -- and a
+hump with nothing over it is the interesting case: an oven, a video sender,
+Zigbee.
+
+**Checked on V1, 2026-10-07**, with the co-processor feeding the table: the peak sat on channel 77
+(2477 MHz), and the telemetry named a network on Wi-Fi channel 13
+(2462–2482 MHz) at −84 dBm, read back from the screen's labels over the console.
+
 ## 6. The gate
 
 `.needs_keyboard` — the tile is **absent**, not dimmed, without the accessory,

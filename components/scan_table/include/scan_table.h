@@ -263,6 +263,20 @@ int scan_chan_freq_mhz(uint8_t channel, scan_band_t band);
  * the emission on the wrong side of the axis. */
 int scan_block_center_mhz(uint8_t channel, scan_band_t band, uint16_t width_mhz);
 
+/* The edges of the whole emission, in MHz: where a network's energy actually
+ * sits, for drawing it over a measurement of the band. False when the channel
+ * is not one the band has.
+ *
+ * On 2.4 GHz a 40 MHz network is NOT centred on its primary and the block
+ * tells it nothing: HT40 there is primary plus a secondary above or below,
+ * which only `sec` says. So `sec` decides the side, and a 40 MHz report with
+ * no side is drawn as its 20 MHz primary -- the part that is certainly there --
+ * rather than as a guess at which half is missing. 5 GHz widths go through
+ * scan_block_center_mhz(). Nominal 20 MHz per channel, the figure the band
+ * plan uses, not the 22 MHz spectral mask scan_metrics models overlap with. */
+bool scan_net_edges_mhz(uint8_t channel, scan_band_t band, uint8_t sec,
+                        uint16_t width_mhz, int *lo_mhz, int *hi_mhz);
+
 /* "2,4 GHz", "5 GHz", "6 GHz", or NULL when unknown. Not localized: the unit
  * is the unit in every language this OS speaks. */
 const char *scan_band_label(scan_band_t b);
