@@ -15,6 +15,7 @@ typedef struct {
     char *name;
     bool  isdir;
     long  size;
+    time_t mtime;
 } walk_ent_t;
 
 static int walk_cmp(const void *a, const void *b)
@@ -75,6 +76,7 @@ int os_dirwalk(const char *dir, os_dir_cb cb, void *user)
         ents[n].name = copy;
         ents[n].isdir = S_ISDIR(st.st_mode);
         ents[n].size = ents[n].isdir ? 0 : (long)st.st_size;
+        ents[n].mtime = st.st_mtime;
         n++;
     }
     closedir(d);
@@ -101,6 +103,7 @@ int os_dirwalk(const char *dir, os_dir_cb cb, void *user)
             .path  = full,
             .isdir = ents[i].isdir,
             .size  = ents[i].size,
+            .mtime = ents[i].mtime,
         };
         cb(&ent, user);
     }

@@ -24,6 +24,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <time.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -57,6 +58,9 @@ typedef struct {
     const char *path;   /* dir + "/" + name, already joined and bounded */
     bool        isdir;
     long        size;   /* bytes; 0 for a directory */
+    /* Last modification, from the same stat(). With `size`, what tells a
+     * caller that a file it has seen before is still the same file. */
+    time_t      mtime;
 } os_dir_entry_t;
 
 /* Called once per entry. DIRECTORIES FIRST, THEN FILES, EACH ALPHABETICALLY —

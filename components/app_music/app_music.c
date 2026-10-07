@@ -344,6 +344,77 @@ static void id3_read(FILE *f, track_t *t)
 
 /* ================= library ================= */
 
+/* TAGS ARE READ ONCE PER FILE, NOT ONCE PER VISIT.
+ *
+ * Every listing opened every MP3 in the folder and walked its ID3 frames --
+ * on entering the folder, on Back into it, and on every return to the app.
+ * That is the LVGL task holding the UI lock on a card read: 0.9 s for the
+ * eighteen tracks of one album, measured on V1, 2026-10-07, with the screen
+ * frozen for all of it.
+ *
+ * The files do not change while we look at them, so the answer is kept in
+ * PSRAM until reboot, keyed by the path with the size and modification time
+ * that the walker's own stat() already found. A tag editor that rewrites the
+ * tag inside its padding keeps the size but not the mtime, so the pair is what
+ * says "same file". Keys live in their own array so a lookup walks 8-byte
+ * hashes, not 400-byte records. */
+#define MEMO_MAX 4096                       /* ~2 MB of PSRAM at most */
+
+typedef struct {
+    long    size;
+    time_t  mtime;
+    track_t t;
+} memo_t;
+
+static uint64_t *s_memo_key;
+static memo_t   *s_memo;
+static int       s_memo_n, s_memo_cap, s_memo_next;
+
+static uint64_t memo_hash(const char *path)
+{
+    uint64_t h = 1469598103934665603ULL;    /* FNV-1a */
+    for (const unsigned char *p = (const unsigned char *)path; *p; p++) {
+        h ^= *p;
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static bool memo_get(const os_dir_entry_t *de, track_t *out)
+{
+    const uint64_t k = memo_hash(de->path);
+    for (int i = 0; i < s_memo_n; i++) {
+        if (s_memo_key[i] != k) continue;
+        const memo_t *m = &s_memo[i];
+        if (m->size != de->size || m->mtime != de->mtime) return false;
+        *out = m->t;
+        return true;
+    }
+    return false;
+}
+
+static void memo_put(const os_dir_entry_t *de, const track_t *t)
+{
+    const uint64_t k = memo_hash(de->path);
+    int slot = -1;
+    for (int i = 0; i < s_memo_n; i++) if (s_memo_key[i] == k) { slot = i; break; }
+    if (slot < 0 && s_memo_n < s_memo_cap) slot = s_memo_n++;
+    if (slot < 0 && s_memo_cap < MEMO_MAX) {
+        const int cap = s_memo_cap ? s_memo_cap * 2 : 256;
+        uint64_t *nk = heap_caps_realloc(s_memo_key, (size_t)cap * sizeof *nk, MALLOC_CAP_SPIRAM);
+        if (nk) s_memo_key = nk;
+        memo_t *nm = nk ? heap_caps_realloc(s_memo, (size_t)cap * sizeof *nm, MALLOC_CAP_SPIRAM) : NULL;
+        if (nm) { s_memo = nm; s_memo_cap = cap; slot = s_memo_n++; }
+    }
+    /* Full: overwrite in turn. A library past four thousand tracks re-reads
+     * some tags now and then, which is what all of them used to do. */
+    if (slot < 0 && s_memo_n > 0) { slot = s_memo_next; s_memo_next = (s_memo_next + 1) % s_memo_n; }
+    if (slot < 0) return;
+    s_memo_key[slot] = k;
+    s_memo[slot].size = de->size;
+    s_memo[slot].mtime = de->mtime;
+    s_memo[slot].t = *t;
+}
 
 static void take_entry(const os_dir_entry_t *de, void *user)
 {
@@ -365,13 +436,16 @@ static void take_entry(const os_dir_entry_t *de, void *user)
 
     track_t *t = track_push();
     if (!t) return;
-    memset(t, 0, sizeof(*t));
-    strlcpy(t->file, de->name, NAME_LEN);
-    t->is_mp3 = mp3;
-    if (mp3) {
-        /* de->path is the join the walker already built and bounded. */
-        FILE *f = fopen(de->path, "rb");
-        if (f) { id3_read(f, t); fclose(f); }
+    if (!memo_get(de, t)) {
+        memset(t, 0, sizeof(*t));
+        strlcpy(t->file, de->name, NAME_LEN);
+        t->is_mp3 = mp3;
+        if (mp3) {
+            /* de->path is the join the walker already built and bounded. */
+            FILE *f = fopen(de->path, "rb");
+            if (f) { id3_read(f, t); fclose(f); }
+        }
+        memo_put(de, t);
     }
     entry_t *en = entry_push();
     if (!en) return;
