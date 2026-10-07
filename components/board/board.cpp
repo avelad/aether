@@ -2073,6 +2073,57 @@ extern "C" bool board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
     return true;
 }
 
+/* The display's own client: the flush runs on the LVGL task while the camera
+ * preview and its code scanner may hold the other one's pending slots. The
+ * engine is shared either way and the driver queues the work. */
+static ppa_client_handle_t s_ppa_disp;
+
+extern "C" bool board_ppa_rotate(const void *src, uint32_t w, uint32_t h, uint32_t src_stride,
+                                 void *dst, size_t dst_size, uint32_t dst_stride,
+                                 int bpp, int ccw_deg)
+{
+    if (!src || !dst || !w || !h || (bpp != 16 && bpp != 24)) return false;
+    if (!s_ppa_disp) {
+        ppa_client_config_t c = {};
+        c.oper_type = PPA_OPERATION_SRM;
+        c.max_pending_trans_num = 1;
+        if (ppa_register_client(&c, &s_ppa_disp) != ESP_OK) { s_ppa_disp = nullptr; return false; }
+    }
+    const bool swap = (ccw_deg == 90 || ccw_deg == 270);
+    const ppa_srm_color_mode_t cm = bpp == 24 ? PPA_SRM_COLOR_MODE_RGB888 : PPA_SRM_COLOR_MODE_RGB565;
+
+    ppa_srm_oper_config_t op = {};
+    op.in.buffer   = src;
+    op.in.pic_w    = src_stride;  op.in.pic_h   = h;
+    op.in.block_w  = w;           op.in.block_h = h;
+    op.in.srm_cm   = cm;
+    op.out.buffer  = dst;         op.out.buffer_size = dst_size;
+    op.out.pic_w   = dst_stride;  op.out.pic_h  = swap ? w : h;
+    op.out.srm_cm  = cm;
+    /* The engine's angles are counter-clockwise, which is what is asked for. */
+    op.rotation_angle = ccw_deg == 90  ? PPA_SRM_ROTATION_ANGLE_90  :
+                        ccw_deg == 180 ? PPA_SRM_ROTATION_ANGLE_180 :
+                        ccw_deg == 270 ? PPA_SRM_ROTATION_ANGLE_270 :
+                                         PPA_SRM_ROTATION_ANGLE_0;
+    op.scale_x = 1.0f;
+    op.scale_y = 1.0f;
+    op.mode = PPA_TRANS_MODE_BLOCKING;
+    const esp_err_t rc = ppa_do_scale_rotate_mirror(s_ppa_disp, &op);
+    if (rc != ESP_OK) {
+        /* Once: the caller falls back, and a line per flush would flood the
+         * console from the LVGL task. */
+        static bool told = false;
+        if (!told) {
+            told = true;
+            ESP_LOGW(TAG, "ppa rotate: %s -- %ux%u stride %u -> %u, %d deg; rotating in software",
+                     esp_err_to_name(rc), (unsigned)w, (unsigned)h, (unsigned)src_stride,
+                     (unsigned)dst_stride, ccw_deg);
+        }
+        return false;
+    }
+    return true;
+}
+
 #define CAM_DEVICE              "/dev/video0"
 #define CAM_BUFFERS             2       /* kCameraBufferCount */
 #define CAM_STARTUP_TIMEOUT_MS  3000    /* kCameraStartupTimeoutMs */

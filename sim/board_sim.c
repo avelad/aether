@@ -325,6 +325,15 @@ bool   board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
     (void)dw; (void)dh; (void)turn_deg;
     return false;
 }
+/* Declined too, so the simulator's display keeps rotating with lv_draw_rotate. */
+bool   board_ppa_rotate(const void *src, uint32_t w, uint32_t h, uint32_t src_stride,
+                        void *dst, size_t dst_size, uint32_t dst_stride,
+                        int bpp, int ccw_deg)
+{
+    (void)src; (void)w; (void)h; (void)src_stride; (void)dst; (void)dst_size;
+    (void)dst_stride; (void)bpp; (void)ccw_deg;
+    return false;
+}
 
 #ifndef __APPLE__
 bool board_camera_start(void) { return false; }

@@ -162,21 +162,40 @@ int os_ui_rotation_applied(void) { return s_applied_deg; }
  * pixels into a second buffer. One buffer is enough because LVGL will not
  * issue the next flush until flush-ready, which the DSI transfer signals.
  *
- * (LILYGO reach for the P4's PPA block first and fall back to exactly this
- * lv_draw_rotate. The accelerator is worth having and is not needed for
- * correctness — see HARDWARE.md.) */
+ * THE PPA TURNS IT, the CPU only when the PPA refuses. LILYGO's application
+ * does the same: their flush asks the P4's 2D engine first and falls back to
+ * this lv_draw_rotate. In software a full landscape frame cost the LVGL task
+ * 18-26 ms of CPU on its core (V1, 2026-10-07); on the PPA the task sleeps
+ * while the engine works. The engine writes its output through DMA, so the
+ * buffer is cache-line aligned and sized in whole lines -- the driver refuses
+ * anything else. */
 static void *s_rot_buf;
 static size_t s_rot_cap;
 
 static void *rot_buf(size_t need)
 {
     if (s_rot_buf && s_rot_cap >= need) return s_rot_buf;
-    void *p = heap_caps_malloc(need, MALLOC_CAP_SPIRAM);
+    const size_t align = board_ppa_align();
+    const size_t cap = (need + align - 1) / align * align;
+    void *p = heap_caps_aligned_calloc(align, 1, cap, MALLOC_CAP_SPIRAM);
     if (!p) return NULL;
-    free(s_rot_buf);
+    heap_caps_free(s_rot_buf);
     s_rot_buf = p;
-    s_rot_cap = need;
+    s_rot_cap = cap;
     return p;
+}
+
+/* LVGL's ROTATION_90 turns the picture counter-clockwise and 270 clockwise
+ * (rotate270_rgb565 writes src[y][x] to dst[x][h-1-y]); the PPA counts
+ * counter-clockwise too, so the angle passes straight through. */
+static int rot_ccw_deg(lv_display_rotation_t rot)
+{
+    switch (rot) {
+        case LV_DISPLAY_ROTATION_90:  return 90;
+        case LV_DISPLAY_ROTATION_180: return 180;
+        case LV_DISPLAY_ROTATION_270: return 270;
+        default:                      return 0;
+    }
 }
 
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
@@ -204,7 +223,11 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
             lv_display_flush_ready(disp);
             return;
         }
-        lv_draw_rotate(px, dest, sw, sh, (int32_t)sstride, (int32_t)dstride, rot, cf);
+        const uint32_t px_bytes = lv_color_format_get_size(cf);
+        if (!board_ppa_rotate(px, (uint32_t)sw, (uint32_t)sh, sstride / px_bytes,
+                              dest, s_rot_cap, dstride / px_bytes,
+                              (int)px_bytes * 8, rot_ccw_deg(rot)))
+            lv_draw_rotate(px, dest, sw, sh, (int32_t)sstride, (int32_t)dstride, rot, cf);
         src = dest;
     }
 

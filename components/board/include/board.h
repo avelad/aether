@@ -291,6 +291,17 @@ bool   board_ppa_fit(const void *src, uint32_t sw, uint32_t sh,
                      void *dst, size_t dst_size, uint32_t dw, uint32_t dh,
                      int turn_deg);
 
+/* Turn a block of pixels for the panel on the PPA, without scaling: `w` x `h`
+ * pixels of `bpp` bits (16 or 24) read from `src`, whose rows are `src_stride`
+ * pixels apart, turned `ccw_deg` (90, 180 or 270) COUNTER-clockwise into
+ * `dst`, whose rows are `dst_stride` pixels apart. `dst` and `dst_size` must
+ * be multiples of board_ppa_align(). Blocks until the engine is done, and
+ * returns false when it refused -- the caller rotates in software then. Its
+ * own PPA client, separate from board_ppa_init()'s. */
+bool board_ppa_rotate(const void *src, uint32_t w, uint32_t h, uint32_t src_stride,
+                      void *dst, size_t dst_size, uint32_t dst_stride,
+                      int bpp, int ccw_deg);
+
 bool board_camera_start(void);
 bool board_camera_get(board_frame_t *out);   /* blocks briefly for a frame */
 void board_camera_put(board_frame_t *frame);
