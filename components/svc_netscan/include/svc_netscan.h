@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 #define NETSCAN_HOST_MAX 128
-#define NETSCAN_SERVICE_MAX 32
+#define NETSCAN_SERVICE_MAX 64
 #define NETSCAN_PING_MAX 32
 #define NETSCAN_HOP_MAX 20
 #define NETSCAN_PORT_MAX 20
@@ -27,9 +27,15 @@ typedef enum { NETSCAN_ERROR_NONE, NETSCAN_ERROR_ADDRESS, NETSCAN_ERROR_MDNS,
                NETSCAN_ERROR_ICMP, NETSCAN_ERROR_INTERFACE,
                NETSCAN_ERROR_RESOLVE, NETSCAN_ERROR_RESOURCE } netscan_error_t;
 
+typedef enum { NETSCAN_NAME_NONE, NETSCAN_NAME_NETBIOS, NETSCAN_NAME_MDNS,
+               NETSCAN_NAME_DNS } netscan_name_source_t;
+typedef enum { NETSCAN_SERVICE_MDNS, NETSCAN_SERVICE_SSDP } netscan_service_source_t;
+
 typedef struct {
     char ip[16];
     char name[64];
+    netscan_name_source_t name_source;
+    char friendly[64], manufacturer[64], model[64];
     uint8_t mac[6];
     bool has_mac;
     char vendor[48];
@@ -37,13 +43,16 @@ typedef struct {
     int16_t rtt_ms;
     bool has_rtt;
     bool is_self, is_gateway;
-    uint8_t evidence; /* 1 ARP, 2 ICMP, 4 TCP, 8 mDNS */
+    uint8_t evidence; /* 1 ARP, 2 ICMP, 4 TCP, 8 mDNS, 16 NetBIOS, 32 SSDP */
 } netscan_host_t;
 
 typedef struct {
     char instance[64];
     char host[64];
-    char type[24];
+    char type[128];
+    netscan_service_source_t source;
+    char identity[192]; /* SSDP USN; mDNS identity uses type + instance. */
+    char manufacturer[64], model[64];
     char ip[16];
     uint16_t port;
 } netscan_service_t;
@@ -57,6 +66,7 @@ typedef struct {
     netscan_job_t job;
     bool busy;
     bool resolving;
+    bool services_truncated;
     netscan_error_t error;
     char network[32];
     char target[96];
@@ -76,3 +86,7 @@ bool svc_netscan_start(netscan_job_t job, const char *target);
 void svc_netscan_cancel(netscan_job_t job);
 void svc_netscan_snapshot(netscan_job_t job, netscan_snapshot_t *out);
 uint32_t svc_netscan_busy_mask(void);
+
+/* Caller holds its snapshot lock. Higher-ranked name sources replace lower ones. */
+void netscan_set_name(netscan_host_t *host, const char *name, netscan_name_source_t source);
+void netscan_merge_service(netscan_snapshot_t *snapshot, const netscan_service_t *service);

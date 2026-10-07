@@ -289,3 +289,11 @@ target_compile_definitions(aether_sim PRIVATE AETHER_SIM)
 
 set_source_files_properties(lan_live.c PROPERTIES COMPILE_DEFINITIONS
     "AETHER_LAN_BRIDGE_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/lan_bridge.py\"")
+
+# The live LAN bridge parses the same NetBIOS, DNS-SD and SSDP bytes as P4.
+add_library(aether_discovery_wire SHARED ../components/svc_netscan/discovery_wire.c)
+
+target_compile_definitions(aether_sim PRIVATE AETHER_DISCOVERY_WIRE_PATH="$<TARGET_FILE:aether_discovery_wire>")
+add_dependencies(aether_sim aether_discovery_wire)
+
+target_compile_definitions(aether_sim PRIVATE AETHER_NET_FIXTURE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../test/host/fixtures/net-discovery.json")

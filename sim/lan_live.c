@@ -25,6 +25,7 @@ static bool s_vendor_checked[NETSCAN_HOST_MAX];
 static netscan_snapshot_t s_results[NETSCAN_MDNS + 1];
 static pid_t s_pid[NETSCAN_MDNS + 1];
 static bool s_cancel[NETSCAN_MDNS + 1];
+static net_status_t s_network[NETSCAN_MDNS + 1];
 static pthread_once_t s_cleanup = PTHREAD_ONCE_INIT;
 typedef struct { netscan_job_t job; net_status_t net; } request_t;
 
@@ -54,9 +55,9 @@ static void register_cleanup(void) { atexit(stop_all); }
 
 static void consume(request_t *request, char *line)
 {
-    char *fields[7], *save = NULL;
+    char *fields[10], *save = NULL;
     unsigned count = 0;
-    for (char *f = strtok_r(line, "\t\r\n", &save); f && count < 7;
+    for (char *f = strtok_r(line, "\t\r\n", &save); f && count < 10;
          f = strtok_r(NULL, "\t\r\n", &save)) fields[count++] = f;
     if (!count) return;
     pthread_mutex_lock(&s_lock);
@@ -65,10 +66,10 @@ static void consume(request_t *request, char *line)
     if (!strcmp(fields[0], "P") && count == 3) {
         d->progress = (unsigned)strtoul(fields[1], NULL, 10);
         d->total = (unsigned)strtoul(fields[2], NULL, 10);
-    } else if (!strcmp(fields[0], "H") && count == 6) {
+    } else if (!strcmp(fields[0], "H") && count == 7) {
         struct in_addr address;
         if (inet_pton(AF_INET, fields[1], &address) != 1) { pthread_mutex_unlock(&s_lock); return; }
-        netscan_snapshot_t *lan = &s_results[NETSCAN_SCAN];
+        netscan_snapshot_t *lan = d;
         unsigned i = 0;
         while (i < lan->host_count && strcmp(lan->hosts[i].ip, fields[1])) ++i;
         if (i < NETSCAN_HOST_MAX) {
@@ -79,7 +80,7 @@ static void consume(request_t *request, char *line)
             netscan_host_t *h = &lan->hosts[i];
             h->is_self = !strcmp(h->ip, request->net.ip);
             h->is_gateway = !strcmp(h->ip, request->net.gw);
-            if (strcmp(fields[4], "-")) snprintf(h->name, sizeof h->name, "%s", fields[4]);
+            if (strcmp(fields[4], "-")) netscan_set_name(h, fields[4], (netscan_name_source_t)atoi(fields[6]));
             h->evidence |= (uint8_t)strtoul(fields[5], NULL, 10);
             int rtt = atoi(fields[3]);
             if (rtt >= 0 && rtt <= INT16_MAX) { h->rtt_ms = rtt; h->has_rtt = true; }
@@ -93,15 +94,28 @@ static void consume(request_t *request, char *line)
                 h->has_mac = true;
             }
         }
-    } else if (!strcmp(fields[0], "S") && count == 6 && request->job == NETSCAN_MDNS &&
-               d->service_count < NETSCAN_SERVICE_MAX) {
-        netscan_service_t *s = &d->services[d->service_count++];
-        snprintf(s->instance, sizeof s->instance, "%s", fields[1]);
-        snprintf(s->type, sizeof s->type, "%s", fields[2]);
-        snprintf(s->host, sizeof s->host, "%s", fields[3]);
-        s->port = (uint16_t)strtoul(fields[4], NULL, 10);
-        if (strcmp(fields[5], "-")) snprintf(s->ip, sizeof s->ip, "%s", fields[5]);
-    } else if (!strcmp(fields[0], "E")) d->error = NETSCAN_ERROR_INTERFACE;
+    } else if (!strcmp(fields[0], "M") && count == 5) {
+        for (unsigned i = 0; i < d->host_count; ++i) if (!strcmp(d->hosts[i].ip, fields[1])) {
+            netscan_host_t *h = &d->hosts[i];
+            if (strcmp(fields[2], "-")) snprintf(h->friendly, sizeof h->friendly, "%s", fields[2]);
+            if (strcmp(fields[3], "-")) snprintf(h->manufacturer, sizeof h->manufacturer, "%s", fields[3]);
+            if (strcmp(fields[4], "-")) snprintf(h->model, sizeof h->model, "%s", fields[4]);
+            break;
+        }
+    } else if (!strcmp(fields[0], "S") && count == 10) {
+        netscan_service_t s = {0};
+        snprintf(s.instance, sizeof s.instance, "%s", fields[1]);
+        snprintf(s.type, sizeof s.type, "%s", fields[2]);
+        snprintf(s.host, sizeof s.host, "%s", fields[3]);
+        s.port = (uint16_t)strtoul(fields[4], NULL, 10);
+        if (strcmp(fields[5], "-")) snprintf(s.ip, sizeof s.ip, "%s", fields[5]);
+        s.source = (netscan_service_source_t)atoi(fields[6]);
+        if (strcmp(fields[7], "-")) snprintf(s.identity, sizeof s.identity, "%s", fields[7]);
+        if (strcmp(fields[8], "-")) snprintf(s.manufacturer, sizeof s.manufacturer, "%s", fields[8]);
+        if (strcmp(fields[9], "-")) snprintf(s.model, sizeof s.model, "%s", fields[9]);
+        netscan_merge_service(d, &s);
+    } else if (!strcmp(fields[0], "T")) d->services_truncated = true;
+    else if (!strcmp(fields[0], "E")) d->error = NETSCAN_ERROR_INTERFACE;
     pthread_mutex_unlock(&s_lock);
 }
 
@@ -112,7 +126,8 @@ static void *worker(void *arg)
     int pipes[2];
     int status = -1;
     pid_t pid = 0;
-    if (!interface_for_ip(request->net.ip, iface)) goto finish;
+    if (getenv("AETHER_LAN_FIXTURE")) snprintf(iface, sizeof iface, "lo0");
+    else if (!interface_for_ip(request->net.ip, iface)) goto finish;
     pthread_mutex_lock(&s_spawn_lock);
     if (pipe(pipes)) { pthread_mutex_unlock(&s_spawn_lock); goto finish; }
     fcntl(pipes[0], F_SETFD, FD_CLOEXEC);
@@ -129,6 +144,7 @@ static void *worker(void *arg)
     char *argv[] = {"python3", "-u", AETHER_LAN_BRIDGE_PATH,
         "--ip", request->net.ip, "--mask", request->net.netmask,
         "--gateway", request->net.gw, "--dns", request->net.dns, "--interface", iface,
+        "--wire-library", AETHER_DISCOVERY_WIRE_PATH,
         request->job == NETSCAN_MDNS ? "--services-only" : NULL, NULL};
     int err = posix_spawnp(&pid, "python3", &actions, &attr, argv, environ);
     posix_spawn_file_actions_destroy(&actions); posix_spawnattr_destroy(&attr);
@@ -155,8 +171,13 @@ finish:
     d->busy = false;
     if (!s_cancel[request->job] && !d->error) d->progress = d->total;
     printf("I sim-lan: job %d, %u hosts, %u services, error %d%s\n", request->job,
-           s_results[NETSCAN_SCAN].host_count, d->service_count, d->error,
+           d->host_count, d->service_count, d->error,
            s_cancel[request->job] ? ", cancelled" : "");
+    unsigned names[4] = {0}, ssdp_count = 0;
+    for (unsigned i = 0; i < d->host_count; ++i) ++names[d->hosts[i].name_source];
+    for (unsigned i = 0; i < d->service_count; ++i) ssdp_count += d->services[i].source == NETSCAN_SERVICE_SSDP;
+    printf("I sim-lan: names DNS %u, mDNS %u, NetBIOS %u; SSDP %u; truncated %d\n",
+           names[3], names[2], names[1], ssdp_count, d->services_truncated);
     pthread_mutex_unlock(&s_lock);
     free(request);
     return NULL;
@@ -174,6 +195,7 @@ bool sim_lan_start(netscan_job_t job)
     if (s_results[job].busy) { pthread_mutex_unlock(&s_lock); free(request); return false; }
     memset(&s_results[job], 0, sizeof s_results[job]);
     if (job == NETSCAN_SCAN) memset(s_vendor_checked, 0, sizeof s_vendor_checked);
+    s_network[job] = request->net;
     s_results[job].job = job; s_results[job].busy = true; s_cancel[job] = false;
     pthread_t thread;
     int err = pthread_create(&thread, NULL, worker, request);
@@ -193,7 +215,15 @@ void sim_lan_cancel(netscan_job_t job)
 }
 void sim_lan_snapshot(netscan_job_t job, netscan_snapshot_t *out)
 {
-    pthread_mutex_lock(&s_lock); *out = s_results[job]; pthread_mutex_unlock(&s_lock);
+    net_status_t current; svc_net_get(&current);
+    pthread_mutex_lock(&s_lock);
+    if (s_results[job].busy && (!current.connected || current.backend != s_network[job].backend ||
+        strcmp(current.ip, s_network[job].ip) || strcmp(current.netmask, s_network[job].netmask) ||
+        strcmp(current.gw, s_network[job].gw))) {
+        s_cancel[job] = true;
+        if (s_pid[job]) kill(-s_pid[job], SIGTERM);
+    }
+    *out = s_results[job]; pthread_mutex_unlock(&s_lock);
     if (job != NETSCAN_SCAN) return;
     /* vendor_db's cache belongs to the UI thread. Resolve each new MAC once,
      * outside the snapshot lock, rather than racing the other scanner apps. */

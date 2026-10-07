@@ -1,0 +1,25 @@
+{
+  "events": [
+    ["P", 0, 254],
+    ["H", "192.0.2.10", "-", -1, "aether-sim", 0, 3],
+    ["H", "192.0.2.1", "60:b5:8d:6b:20:d0", 2, "router.test", 3, 3],
+    ["H", "192.0.2.40", "02:00:00:00:00:40", -1, "-", 1, 0],
+    ["H", "192.0.2.41", "02:00:00:00:00:41", 3, "printer.local", 11, 2],
+    ["H", "192.0.2.42", "02:00:00:00:00:42", -1, "-", 1, 0],
+    ["H", "192.0.2.40", "-", -1, "NAS-SALON", 17, 1],
+    ["H", "192.0.2.40", "-", -1, "-", 32, 0],
+    ["M", "192.0.2.40", "Servidor del salón", "Example Devices", "Media Server"],
+    ["M", "192.0.2.42", "Televisión del salón", "Example Devices", "Living Room TV"],
+    ["S", "Impresora del despacho", "_ipps._tcp", "printer.local", 631, "192.0.2.41", 0, "-", "-", "-"],
+    ["S", "Servidor del salón", "urn:schemas-upnp-org:device:MediaServer:1", "192.0.2.40", 8200, "192.0.2.40", 1, "uuid:sample::urn:schemas-upnp-org:device:MediaServer:1", "Example Devices", "Media Server"],
+    ["S", "Accesorio domótico", "_hap._tcp", "bridge.local", 51826, "192.0.2.42", 0, "-", "-", "-"],
+    ["S", "Servicio personalizado", "_example._udp", "bridge.local", 9000, "192.0.2.42", 0, "-", "-", "-"],
+    ["S", "Servicio personalizado", "_example._tcp", "bridge.local", 9001, "192.0.2.42", 0, "-", "-", "-"],
+    ["S", "Servicio personalizado", "_example._udp", "bridge.local", 9000, "192.0.2.42", 0, "-", "-", "-"],
+    ["H", "192.0.2.42", "-", -1, "bridge.local", 8, 2],
+    ["H", "192.0.2.42", "-", -1, "TV-SALON", 16, 1],
+    ["H", "192.0.2.41", "-", 3, "printer.test", 3, 3],
+    ["H", "192.0.2.41", "-", 3, "printer.local", 8, 2],
+    ["P", 254, 254]
+  ]
+}

@@ -688,12 +688,19 @@ board, the sweep is limited to the current segment and at most its /24, and the
 host list stops at 128 entries. macOS `ping` triggers neighbour resolution;
 `arp` supplies MACs from that interface's neighbour cache, so a cached neighbour
 is not proof that a device still answers. DNS names are queried as discoveries
-arrive (router first, active resolver second), while common Bonjour services
-are browsed concurrently. Only actual answers and cached neighbours are shown;
+arrive (router first, active resolver second), while enumerated and known
+Bonjour service types and SSDP/UPnP announcements are discovered concurrently.
+NetBIOS queries remaining unnamed neighbours in batches, including hosts
+without an ICMP reply. Name priority is DNS > mDNS > NetBIOS. SSDP friendly
+name, manufacturer and model are shown separately. Only actual answers and cached neighbours are shown;
 DNS records alone do not create hosts. The UI marks self and gateway, records
 real ICMP response times, and uses the same vendor database as the other apps.
 
 The helper uses Python 3 and macOS `ping`, `arp`, `dig`, `scutil` and `dns-sd`.
+Its DNS-SD enumeration, NetBIOS, SSDP and XML parsers are the same C sources
+compiled into P4, loaded from `libaether_discovery_wire` built with the simulator.
+Service results are capped at 64, deduplicated by mDNS instance/type or SSDP
+USN. Services owns its snapshot and does not mutate a concurrent LAN run.
 It is independent of the Wi-Fi/BLE bridge; that bridge still serves the radios.
 Ping, Route and Ports tabs retain their existing diagnostic UI fixtures.
 
@@ -705,3 +712,24 @@ For a screenshot that waits for real discovery before capturing:
 
 `--wait-net-scan` pumps the UI while waiting, with a 60-second limit. The scan is
 started only by the explicit button click; simply opening LAN sends no sweep.
+
+
+### Network discovery regression
+
+`./build/aether_sim --test-net` automatically selects the fixed discovery corpus
+and verifies name priority, SSDP metadata, protocol labels, both orientations,
+overlapping LAN/Services jobs, cancellation and restart. Repeat with
+`--panel tft` to cover the second panel. It sends no host-network probes.
+
+For deterministic screenshots, set
+`AETHER_LAN_FIXTURE=../test/host/fixtures/net-discovery.json` from `sim/` and use
+the existing scan buttons with `--wait-net-scan`. This also supplies a known
+IPv4 connection on an offline host. The fixture includes DNS/NetBIOS names,
+SSDP friendly names and a custom mDNS service on both TCP and UDP.
+
+The fixture tests UI and merge semantics. Actual UDP queries and HTTP/XML
+retrieval are tested against independent localhost responders in
+`test/host/test_discovery_live.py`, run by `test/host/run.sh`; the latter builds
+the shared parser library independently of SDL. Local socket access is required.
+Real device timing and Ethernet/hosted-Wi-Fi behaviour require hardware tests.
+See [Network](../docs/apps/NETWORK.md) for the protocol budgets and limits.

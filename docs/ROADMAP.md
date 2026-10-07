@@ -215,7 +215,7 @@ or Wi-Fi; cached tiles render offline. PNG is refused at download (no hardware d
 | Wi-Fi station | ✅ | Join open/OWE, PSK (incl. WPA3) and enterprise; saved networks rejoin; `svc_net` merges Ethernet and Wi-Fi |
 | Bluetooth beside a joined station | ✅ | On V1 2026-09-30: 16/16 pings to the router (3–15 ms) while the BLE ear heard 23 devices; the same from a rejoin at boot |
 | Vendor tables | ✅ | Downloaded and built on the device (40,081 IEEE, 4,024 SIG entries); the repository ships none |
-| Network tools (`app_net`) | ✅ | LAN hosts (ARP, mDNS, ports), ping, traceroute. Progressive reverse-DNS/mDNS naming: on V1 2026-10-03 every host got a name over Ethernet (11/11 at service level, 9/9 on screen) and Wi-Fi (9/9, 10/10), each within one 250 ms poll of its discovery; mDNS completed the one reverse DNS missed. Both interfaces now send the device name as the DHCP hostname (Wi-Fi sent lwIP's default `espressif` until 2026-10-03; the router now resolves both addresses as `aether-p4`). Simulator LAN/Services use the host network. Both interfaces on V1 2026-09-30; mDNS over Wi-Fi found nothing until that pass (the co-processor's interface was never registered) |
+| Network tools (`app_net`) | ✅ | LAN hosts (ARP, mDNS, SSDP, NetBIOS names), ports, ping, traceroute. Broader discovery implemented 2026-10-07: automatic DNS-SD types plus fallback, three asynchronous mDNS queries, NetBIOS for unnamed hosts, SSDP device metadata, deterministic name priority and independent LAN/Services snapshots. Shared-parser known-answer and localhost transport tests pass; simulator UI regression passes on both panels/orientations and font audit has 0 bad. Real host enumeration found 17 types including a temporary custom UDP service; final Services retained 20 mDNS + 16 SSDP advertisements with device metadata and an overflow notice. P4 V1 build passes. New protocol coverage/latency on V1 Ethernet and hosted Wi-Fi still requires hardware measurement (see [Network](apps/NETWORK.md)). Progressive reverse-DNS/mDNS naming: on V1 2026-10-03 every host got a name over Ethernet (11/11 at service level, 9/9 on screen) and Wi-Fi (9/9, 10/10), each within one 250 ms poll of its discovery; mDNS completed the one reverse DNS missed. Both interfaces now send the device name as the DHCP hostname (Wi-Fi sent lwIP's default `espressif` until 2026-10-03; the router now resolves both addresses as `aether-p4`). Simulator LAN/Services use the host network. Both interfaces on V1 2026-09-30; mDNS over Wi-Fi found nothing until that pass (the co-processor's interface was never registered) |
 
 **Open**
 
@@ -502,6 +502,6 @@ full USB flash. Update from the internet is not built.
 - MIFARE Classic key recovery; Classic emulation beyond UID.
 - Infrared learn/replay (AIR).
 - Cellular (nRF9151) on the AIR.
-- Broader hostname coverage in the Network app (NetBIOS and more mDNS service types).
+- Measure the added Network discovery protocols on V1 Ethernet and hosted Wi-Fi: DNS-SD type enumeration, NetBIOS names and SSDP descriptions; record coverage and latency independently of the earlier reverse-DNS/mDNS measurements.
 - CJK and Cyrillic scripts (per-language fonts on the card).
 - Firmware update from the internet.

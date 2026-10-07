@@ -6,21 +6,30 @@ Bonjour supplies common service announcements. No privileged raw-ARP socket or
 Wi-Fi/BLE bridge changes are needed. Discovery is limited to the current /24.
 """
 import argparse
+import json
+import os
+import socket
 import concurrent.futures
 import ipaddress
 import re
 import signal
 import subprocess
 import sys
+sys.dont_write_bytecode = True
+from discovery_wire import Wire, enumerate_types, netbios, ssdp
 import threading
 import time
 
 STOP = threading.Event()
+ADDRESS_CACHE = {}
+ADDRESS_LOCK = threading.Lock()
 CHILDREN = set()
 OUTPUT_LOCK = threading.Lock()
 CHILD_LOCK = threading.RLock()
 TYPES = ['_http._tcp', '_https._tcp', '_ssh._tcp', '_ipp._tcp',
-         '_printer._tcp', '_smb._tcp', '_airplay._tcp', '_workstation._tcp']
+         '_printer._tcp', '_smb._tcp', '_airplay._tcp', '_workstation._tcp',
+         '_ipps._tcp', '_raop._tcp', '_googlecast._tcp', '_hap._tcp',
+         '_spotify-connect._tcp', '_nfs._tcp', '_sftp-ssh._tcp']
 
 
 def shutdown(*_):
@@ -91,30 +100,48 @@ def dns_name(ip, source, servers):
     return ''
 
 
-def browse(kind):
-    text = command(['dns-sd', '-B', kind, 'local.'], 2.5)
+def browse(item):
+    kind, iface, deadline = item
+    if STOP.is_set() or time.monotonic() >= deadline:
+        if not STOP.is_set(): emit('T')
+        return []
+    text = command(['dns-sd', '-i', str(iface), '-B', kind, 'local.'], min(1.2, deadline - time.monotonic()))
     names = set()
     for line in text.splitlines():
         fields = line.split(None, 6)
-        if len(fields) == 7 and fields[1] == 'Add' and fields[3] != '1':
+        if len(fields) == 7 and fields[1] == 'Add' and fields[3] == str(iface):
             names.add(fields[6])
     return [(name, kind) for name in names]
 
 
 def resolve_service(item):
-    name, kind, deadline = item
+    name, kind, deadline, iface = item
     if time.monotonic() >= deadline:
+        emit('T')
         return None
-    text = command(['dns-sd', '-L', name, kind, 'local.'], 1.5)
+    text = command(['dns-sd', '-i', str(iface), '-L', name, kind, 'local.'], 1.5)
     match = re.search(r'can be reached at ([^\s:]+):([0-9]+)', text)
     if not match:
         return None
     host, port = match[1].rstrip('.'), int(match[2])
     if time.monotonic() >= deadline:
+        emit('T')
         return None
-    text = command(['dns-sd', '-G', 'v4', host], 1.5)
-    addresses = re.findall(r'\s((?:[0-9]{1,3}\.){3}[0-9]{1,3})\s+[0-9]+\s*$', text, re.M)
-    return name, kind, host, port, list(dict.fromkeys(addresses))
+    with ADDRESS_LOCK:
+        owner = host not in ADDRESS_CACHE
+        if owner:
+            ADDRESS_CACHE[host] = (threading.Event(), [])
+        ready, ips = ADDRESS_CACHE[host]
+    if owner:
+        try:
+            text = command(['dns-sd', '-i', str(iface), '-G', 'v4', host], min(1.5, max(0.01, deadline - time.monotonic())))
+            ips.extend(dict.fromkeys(re.findall(r'\s((?:[0-9]{1,3}\.){3}[0-9]{1,3})\s+[0-9]+\s*$', text, re.M)))
+        finally:
+            ready.set()
+    else:
+        ready.wait(max(0, deadline - time.monotonic()))
+    return name, kind, host, port, list(ips) if ready.is_set() else []
+
 
 
 def main():
@@ -125,9 +152,22 @@ def main():
     parser.add_argument('--dns', default='')
     parser.add_argument('--interface', required=True)
     parser.add_argument('--services-only', action='store_true')
+    parser.add_argument('--wire-library')
     args = parser.parse_args()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, shutdown)
+    fixture = os.environ.get('AETHER_LAN_FIXTURE')
+    if fixture:
+        with open(fixture, encoding='utf-8') as stream:
+            events = json.load(stream)['events']
+        for event in events:
+            if STOP.is_set():
+                return
+            emit(*event)
+            STOP.wait(0.03)
+        emit('D')
+        return
+    wire = Wire(args.wire_library)
     addresses = scan_addresses(args.ip, args.mask)
     allowed = set(addresses) | {args.ip}
     rows = {}
@@ -137,52 +177,89 @@ def main():
     if match:
         args.dns = match[1]
 
-    def row(ip, mac='', rtt=-1, name='', evidence=0, dns_answer=False):
+    def row(ip, mac='', rtt=-1, name='', evidence=0, source=0):
         with rows_lock:
             if ip not in rows and len(rows) >= 128:
                 return
-            old = rows.setdefault(ip, {'mac': '', 'rtt': -1, 'name': '', 'evidence': 0})
+            old = rows.setdefault(ip, {'mac': '', 'rtt': -1, 'name': '', 'evidence': 0, 'source': 0})
             if mac:
                 old['mac'] = mac
             if rtt >= 0:
                 old['rtt'] = rtt
-            if name and (dns_answer or not old['name']):
+            if name and (not old['name'] or source > old['source']):
                 old['name'] = name
+                old['source'] = source
             old['evidence'] |= evidence
-            emit('H', ip, old['mac'] or '-', old['rtt'], old['name'] or '-', old['evidence'])
+            emit('H', ip, old['mac'] or '-', old['rtt'], old['name'] or '-', old['evidence'], old['source'])
 
     def mdns():
-        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-            services = list(dict.fromkeys(item for batch in pool.map(browse, TYPES) for item in batch))
-            deadline = time.monotonic() + 10
-            for result in pool.map(resolve_service, [(name, kind, deadline) for name, kind in services[:128]]):
-                if STOP.is_set():
-                    return
-                if not result:
-                    continue
-                instance, kind, host, port, ips = result
-                if not ips:
-                    emit('S', instance, kind, host, port, '-')
-                for ip in ips:
-                    if ip not in allowed:
-                        continue
-                    row(ip, name=host, evidence=8)
-                    emit('S', instance, kind, host, port, ip)
+        discovered = enumerate_types(wire, args.ip, allowed, STOP)
+        kinds = list(dict.fromkeys(discovered + TYPES))[:32]
+        if len(discovered) == 32:
+            emit('T')
+        deadline = time.monotonic() + 12
+        iface = socket.if_nametoindex(args.interface)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as browsing, \
+                concurrent.futures.ThreadPoolExecutor(max_workers=3) as resolving:
+            queries = [browsing.submit(browse, (kind, iface, deadline)) for kind in kinds]
+            seen, lookups = set(), []
+            for query in concurrent.futures.as_completed(queries):
+                for name, kind in query.result():
+                    if (name, kind) not in seen and len(seen) < 128:
+                        seen.add((name, kind))
+                        lookups.append(resolving.submit(resolve_service, (name, kind, deadline, iface)))
+                ready = [future for future in lookups if future.done()]
+                for future in ready:
+                    publish_service(future.result())
+                    lookups.remove(future)
+            for future in concurrent.futures.as_completed(lookups):
+                publish_service(future.result())
+
+    def publish_service(result):
+        if STOP.is_set() or not result:
+            return
+        instance, kind, host, port, ips = result
+        if not ips:
+            emit('S', instance, kind, host, port, '-', 0, '-', '-', '-')
+        for ip in ips:
+            if ip not in allowed:
+                continue
+            row(ip, name=host, evidence=8, source=2)
+            emit('S', instance, kind, host, port, ip, 0, '-', '-', '-')
+
+    def upnp():
+        for ip, reply, device in ssdp(wire, args.ip, allowed, STOP):
+            if reply is None:
+                emit('T')
+                continue
+            if STOP.is_set():
+                return
+            friendly = device.friendly.decode('utf-8', errors='replace') if device else ''
+            manufacturer = device.manufacturer.decode('utf-8', errors='replace') if device else ''
+            model = device.model.decode('utf-8', errors='replace') if device else ''
+            row(ip, evidence=32)
+            emit('M', ip, friendly or '-', manufacturer or '-', model or '-')
+            url = reply.location.decode('ascii', errors='replace')
+            emit('S', friendly or ip, reply.type.decode(), ip,
+                 wire.url_port(url, ip) or 0, ip, 1, reply.usn.decode(), manufacturer or '-', model or '-')
 
     if args.services_only:
         emit('P', 0, len(TYPES))
-        mdns()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(mdns), pool.submit(upnp)]
+            for future in futures:
+                future.result()
         emit('D')
         return
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as names_pool, \
-            concurrent.futures.ThreadPoolExecutor(max_workers=1) as mdns_pool:
+            concurrent.futures.ThreadPoolExecutor(max_workers=2) as mdns_pool:
         queried = set()
 
         def name_host(ip):
             name = dns_name(ip, args.ip, [args.gateway, args.dns])
             if name:
-                row(ip, name=name, dns_answer=True)
+                row(ip, name=name, source=3)
 
         def schedule(ip):
             with rows_lock:
@@ -199,7 +276,7 @@ def main():
 
         row(args.ip)
         schedule(args.ip)
-        mdns_pool.submit(mdns)
+        discovery_futures = [mdns_pool.submit(mdns), mdns_pool.submit(upnp)]
         collect_neighbours()
         emit('P', 0, len(addresses))
 
@@ -221,6 +298,11 @@ def main():
                     collect_neighbours()
                 emit('P', progress, len(addresses))
         collect_neighbours()
+        for future in discovery_futures:
+            future.result()
+    pending = [ip for ip, data in rows.items() if ip != args.ip and not data['name']]
+    for ip, name in netbios(wire, args.ip, pending, STOP):
+        row(ip, name=name, evidence=16, source=1)
     emit('D')
 
 

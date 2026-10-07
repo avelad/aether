@@ -14,6 +14,15 @@ cc -std=c11 -Wall -Wextra -O1 \
    -o /tmp/aether_dns_ptr_test
 /tmp/aether_dns_ptr_test
 python3 test/host/test_lan_bridge.py
+cc -std=c11 -Wall -Wextra -Werror -O1 \
+   -I components/svc_netscan -I components/svc_netscan/include \
+   test/host/test_discovery_wire.c components/svc_netscan/discovery_wire.c \
+   components/svc_netscan/net_results.c -o /tmp/aether_discovery_test
+/tmp/aether_discovery_test
+# Python's localhost responders load exactly the firmware's pure C parsers.
+cc -std=c11 -Wall -Wextra -Werror -shared -fPIC \
+   components/svc_netscan/discovery_wire.c -o /tmp/aether_discovery_wire.so
+AETHER_DISCOVERY_WIRE=/tmp/aether_discovery_wire.so python3 test/host/test_discovery_live.py
 
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/svc_gnss/include \

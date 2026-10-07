@@ -494,11 +494,16 @@ Tools for the active Ethernet or Wi-Fi connection.
 - **Explore LAN**: ARP requests to the current IPv4 segment (at most a /24);
   devices with address, MAC, maker, gateway and self marked, and round-trip
   time. Automatically looks up discovered hosts through reverse DNS (router,
-  then the active connection's DNS) and common mDNS service announcements.
-  DNS names arrive as each host is discovered; mDNS completes missing names.
+  then the active connection's DNS), automatic mDNS type enumeration with a
+  known-type fallback, and NetBIOS Node Status for hosts still unnamed. mDNS
+  starts alongside ARP; name precedence is DNS, mDNS, then NetBIOS. SSDP
+  announcements add devices and their separate friendly name, manufacturer
+  and model when the device description is available.
   Unanswered lookups keep the IP address. Long names stay on one line and use
   the launcher's circular text scroll, with the IP kept visible below.
-- **Services**: common mDNS announcements.
+- **Services**: enumerated and known mDNS services plus SSDP/UPnP
+  announcements, labelled by protocol. Up to 64 entries; a limit notice
+  explains when discovery may be incomplete.
 - **Ping** with a graph, **Route** (ICMP hops), **Ports** (20 common TCP
   ports), each against an IPv4 address or a name, including `.local`.
   Ports shows the conventional service beside each number: FTP, SSH/SFTP,
@@ -508,14 +513,16 @@ Tools for the active Ethernet or Wi-Fi connection.
   TCP check.
 
 **What it does not do**
-- IPv6, scanning outside the local segment, OS fingerprinting, or NetBIOS names.
+- IPv6, scanning outside the local segment, OS fingerprinting, or LLMNR.
 
 ⚠️ A timeout does not prove a host is off or a port closed; Explore sends ARP
-requests, and says so.
+requests and mDNS/SSDP queries, and looks up names with DNS/NetBIOS; the
+app explains this before a scan.
 
 **Needs** an IP connection (`needs_internet`). Ethernet on V1; Wi-Fi on all
 boards.
-**Status** [Phase 5](../ROADMAP.md#phase-5--co-processor-remote-id-wi-fi-and-bluetooth).
+**Status** [Phase 5](../ROADMAP.md#phase-5--co-processor-remote-id-wi-fi-and-bluetooth)
+· **Design and tests** [NETWORK.md](NETWORK.md).
 
 ## NFC
 

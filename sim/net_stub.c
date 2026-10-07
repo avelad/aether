@@ -21,6 +21,7 @@
 #include <arpa/inet.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <time.h>
@@ -74,6 +75,12 @@ static void refresh(void)
 
     memset(&s_st, 0, sizeof s_st);
 
+    if (getenv("AETHER_LAN_FIXTURE")) {
+        s_st.connected = true; s_st.backend = NET_BACKEND_ETH;
+        strcpy(s_st.ip, "192.0.2.10"); strcpy(s_st.netmask, "255.255.255.0");
+        strcpy(s_st.gw, "192.0.2.1"); strcpy(s_st.dns, "192.0.2.1");
+        return;
+    }
     char route_iface[IF_NAMESIZE];
     read_gateway(s_st.gw, sizeof s_st.gw, route_iface);
     struct ifaddrs *list = NULL;

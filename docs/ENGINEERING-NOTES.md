@@ -635,7 +635,7 @@ the host answered. Plus ping and traceroute against anything, local or not.
 **What made it look worth doing.** The pieces are mostly already here.
 `vendor_db_oui()` names a maker from a MAC and is host-tested. `etharp_get_entry()`
 walks lwIP's small ARP cache. The app runs a bounded ARP sweep, mDNS queries,
-ICMP ping with RTT history, a TCP check of eight ports and a route trace.
+ICMP ping with RTT history, a TCP check of 20 common ports and a route trace.
 Ping and route accept IPv4, DNS names and `.local` names. `esp_ping` does not
 expose Time Exceeded replies as hops despite allowing a configurable TTL, so
 traceroute matches the quoted probe in raw ICMP replies instead.
@@ -646,13 +646,15 @@ survive contact:
   `192.168.1.35` says nothing. It comes from mDNS (which is what names Macs,
   printers and everything domestic), reverse DNS (works when the router
   resolves its own DHCP leases) or NetBIOS. **mDNS is now a dependency**;
-  reverse DNS and NetBIOS remain outstanding.
+  reverse DNS is implemented, and broader discovery now adds automatic DNS-SD
+  type enumeration, a known-type fallback and NetBIOS Node Status. Name source
+  priority is DNS > mDNS > NetBIOS. SSDP friendly names remain separate fields.
 - *MAC and vendor* are only true for the local segment — anything routed
   returns the router's MAC — and a phone with a randomised MAC has no vendor.
   Both need saying on screen or the field lies.
 - *"Up/down"* is redundant: being in the list IS up. What is worth showing is
-  HOW it answered — ARP, ICMP or TCP — because a host that answers ARP and not
-  ICMP exists and has a firewall, and that is information.
+  HOW it answered — ARP, ICMP, TCP, mDNS, NetBIOS or SSDP. An ARP answer
+  establishes presence; a missing ICMP reply does not establish why it was absent.
 - *OS guess* is the one to refuse in its usual form. Real fingerprinting needs
   crafted packets and a signature database of megabytes. The honest version is
   the TTL bucket — 64 Linux, 128 Windows, 255 network gear — which is a hint,
@@ -660,7 +662,7 @@ survive contact:
   as the opaque RRULE and the carried Wi-Fi band: do not guess in a field that
   reads like a fact.
 - Missing from the obvious list and worth more than the OS guess: **open ports
-  from a short fixed set** (631 open is a printer), **advertised mDNS
+  from a short fixed set** (631 conventionally carries IPP), **advertised mDNS
   services** (better still — the device saying what it is instead of us
   inferring), first/last seen for consistency with `scan_table`, and marking
   the gateway and ourselves.
@@ -680,8 +682,15 @@ the app on an active IPv4 connection through either transport.
 
 IPv6 is out: NDP discovery is a different mechanism and half-doing it is worse
 than saying no. `svc_netscan` owns network work off the LVGL task and
-`app_net` presents its snapshots. The simulator builds the screens without
-probing the host's LAN. The LAN list now shows per-host RTT, gateway/self
-labels and a known MAC manufacturer. The V2 image builds with 21% of its app
-partition free. **Still open:** hardware checks for both interfaces, name
-coverage beyond advertised mDNS and persistent first/last-seen timestamps.
+`app_net` presents its snapshots. The simulator now probes the host's real LAN
+only after an explicit action, and can replay a fixed corpus for UI regression.
+It shares the firmware's pure C DNS-SD/NetBIOS/SSDP parsers, with independent
+localhost responders for transport tests. mDNS starts alongside ARP; the
+firmware reuses a completed discovery catalogue for overlapping requests,
+while each job retains its own results. All tables and temporary large buffers
+live in PSRAM on P4. Protocol limits, name precedence, cancellation and the
+simulator workflow are documented in [NETWORK](apps/NETWORK.md).
+
+Earlier V1 Ethernet/Wi-Fi validation remains recorded in ROADMAP. The added
+protocols need their own on-device coverage and latency measurements;
+persistent first/last-seen timestamps remain open.

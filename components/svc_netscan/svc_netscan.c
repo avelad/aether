@@ -1,6 +1,9 @@
 /* IPv4 LAN tools. Every socket and blocking query lives on the worker. */
 #include "svc_netscan.h"
 #include "dns_ptr.h"
+#include "discovery_wire.h"
+#include "esp_http_client.h"
+#include <stdlib.h>
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -55,7 +58,8 @@ static bool same_network(const net_status_t *started, netscan_job_t job)
     net_status_t now;
     svc_net_get(&now);
     return !s_cancel[job] && now.connected && now.backend == started->backend &&
-           strcmp(now.ip, started->ip) == 0;
+           strcmp(now.ip, started->ip) == 0 && strcmp(now.netmask, started->netmask) == 0 &&
+           strcmp(now.gw, started->gw) == 0;
 }
 
 static void add_host(netscan_snapshot_t *d, uint32_t addr, const uint8_t *mac, uint8_t evidence)
@@ -247,77 +251,336 @@ static const esp_ip4_addr_t *first_v4(const mdns_ip_addr_t *a)
     return NULL;
 }
 
-static void browse_services(netscan_snapshot_t *d, const net_status_t *net, netscan_job_t job)
+/* A fresh catalogue can be reused by overlapping LAN/Services requests. Its
+ * lock owns queries, not the result/UI lock. Services never writes LAN state. */
+static SemaphoreHandle_t s_discovery_lock;
+static EXT_RAM_BSS_ATTR netscan_snapshot_t s_catalog;
+static net_status_t s_catalog_net;
+static uint32_t s_catalog_at;
+static bool s_catalog_complete;
+
+static void bind_interface(int sock, unsigned index);
+
+static bool local_address(const net_status_t *net, const char *ip)
+{
+    struct in_addr self, mask, peer;
+    return inet_pton(AF_INET, net->ip, &self) == 1 &&
+           inet_pton(AF_INET, net->netmask, &mask) == 1 &&
+           inet_pton(AF_INET, ip, &peer) == 1 &&
+           (self.s_addr & mask.s_addr) == (peer.s_addr & mask.s_addr) &&
+           peer.s_addr != (self.s_addr & mask.s_addr) &&
+           peer.s_addr != ((self.s_addr & mask.s_addr) | ~mask.s_addr);
+}
+
+static int discovery_socket(const net_status_t *net, unsigned index)
+{
+    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (sock < 0) return -1;
+    bind_interface(sock, index);
+    struct sockaddr_in src = {.sin_family = AF_INET};
+    inet_pton(AF_INET, net->ip, &src.sin_addr);
+    struct timeval timeout = {.tv_usec = 50000};
+    unsigned char ttl = 255;
+    if (bind(sock, (struct sockaddr *)&src, sizeof src) != 0 ||
+        setsockopt(sock, IPPROTO_IP, IP_MULTICAST_IF, &src.sin_addr, sizeof src.sin_addr) != 0 ||
+        setsockopt(sock, IPPROTO_IP, IP_MULTICAST_TTL, &ttl, sizeof ttl) != 0 ||
+        setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout) != 0) {
+        close(sock); return -1;
+    }
+    return sock;
+}
+
+static void apply_catalog(netscan_snapshot_t *d)
+{
+    for (unsigned i = 0; i < s_catalog.host_count; ++i) {
+        netscan_host_t *src = &s_catalog.hosts[i];
+        struct in_addr addr;
+        if (inet_pton(AF_INET, src->ip, &addr) != 1) continue;
+        add_host(d, addr.s_addr, NULL, src->evidence);
+        lock();
+        for (unsigned h = 0; h < d->host_count; ++h) {
+            netscan_host_t *dst = &d->hosts[h];
+            if (strcmp(dst->ip, src->ip)) continue;
+            netscan_set_name(dst, src->name, src->name_source);
+            if (src->friendly[0]) {
+                strcpy(dst->friendly, src->friendly);
+                strcpy(dst->manufacturer, src->manufacturer);
+                strcpy(dst->model, src->model);
+            }
+            break;
+        }
+        unlock();
+    }
+    lock();
+    for (unsigned i = 0; i < s_catalog.service_count; ++i)
+        netscan_merge_service(d, &s_catalog.services[i]);
+    d->services_truncated |= s_catalog.services_truncated;
+    if (d->job == NETSCAN_MDNS) d->error = s_catalog.error;
+    unlock();
+}
+
+static void catalogue_host(const char *ip, const char *hostname,
+                           netscan_name_source_t source, uint8_t evidence,
+                           const netdisc_device_t *device)
+{
+    struct in_addr addr;
+    if (inet_pton(AF_INET, ip, &addr) != 1) return;
+    add_host(&s_catalog, addr.s_addr, NULL, evidence);
+    lock();
+    for (unsigned h = 0; h < s_catalog.host_count; ++h) {
+        netscan_host_t *dst = &s_catalog.hosts[h];
+        if (strcmp(dst->ip, ip)) continue;
+        netscan_set_name(dst, hostname, source);
+        if (device) {
+            strcpy(dst->friendly, device->friendly);
+            strcpy(dst->manufacturer, device->manufacturer);
+            strcpy(dst->model, device->model);
+        }
+        break;
+    }
+    unlock();
+}
+
+static unsigned enumerate_types(const net_status_t *net, netscan_job_t job,
+                                unsigned index, netdisc_type_t types[NETDISC_TYPE_MAX])
+{
+    int sock = discovery_socket(net, index);
+    if (sock < 0) return 0;
+    struct sockaddr_in dst = {.sin_family = AF_INET, .sin_port = htons(5353)};
+    inet_pton(AF_INET, "224.0.0.251", &dst.sin_addr);
+    uint8_t packet[1500]; uint16_t id = (uint16_t)esp_random();
+    size_t n = netdisc_types_query(id, packet, sizeof packet);
+    unsigned count = 0;
+    /* Ephemeral source port requests RFC 6762 legacy unicast replies. This
+     * avoids a second multicast listener and the library's type-PTR mapping. */
+    if (sendto(sock, packet, n, 0, (struct sockaddr *)&dst, sizeof dst) == (ssize_t)n) {
+        uint32_t start = now_ms();
+        while (now_ms() - start < 1000 && same_network(net, job)) {
+            struct sockaddr_in from = {0}; socklen_t len = sizeof from;
+            ssize_t got = recvfrom(sock, packet, sizeof packet, 0, (struct sockaddr *)&from, &len);
+            char ip[16]; inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
+            if (got > 0 && from.sin_port == htons(5353) && local_address(net, ip))
+                count = netdisc_types_answer(packet, (size_t)got, id, types, count, NETDISC_TYPE_MAX);
+        }
+    }
+    close(sock); return count;
+}
+
+typedef struct { char host[64]; esp_ip4_addr_t addr; } address_cache_t;
+static void collect_mdns(mdns_result_t *results, const netdisc_type_t *type,
+                         netscan_snapshot_t *d, const net_status_t *net,
+                         esp_netif_t *active, uint32_t started,
+                         address_cache_t cache[32], unsigned *cache_count)
+{
+    for (mdns_result_t *r = results; r && same_network(net, d->job); r = r->next) {
+        if (r->esp_netif && r->esp_netif != active) continue;
+        const esp_ip4_addr_t *v4 = first_v4(r->addr);
+        if (!v4 && r->hostname && now_ms() - started < 11000) {
+            unsigned c = 0;
+            while (c < *cache_count && strcmp(cache[c].host, r->hostname)) ++c;
+            if (c == *cache_count && c < 32) {
+                snprintf(cache[c].host, sizeof cache[c].host, "%s", r->hostname);
+                cache[c].addr.addr = 0;
+                unsigned remaining = 12000 - (now_ms() - started);
+                mdns_result_t *addresses = NULL;
+                mdns_query(r->hostname, NULL, NULL, MDNS_TYPE_A, remaining < 700 ? remaining : 700, 8, &addresses);
+                for (mdns_result_t *a = addresses; a; a = a->next) {
+                    if (a->esp_netif && a->esp_netif != active) continue;
+                    const esp_ip4_addr_t *ip = first_v4(a->addr);
+                    if (ip) { cache[c].addr = *ip; break; }
+                }
+                mdns_query_results_free(addresses);
+                ++*cache_count;
+            }
+            if (c < *cache_count && cache[c].addr.addr) v4 = &cache[c].addr;
+        }
+        netscan_service_t service = {.source = NETSCAN_SERVICE_MDNS};
+        snprintf(service.type, sizeof service.type, "%s.%s", type->service, type->proto);
+        snprintf(service.instance, sizeof service.instance, "%s", r->instance_name ? r->instance_name : "");
+        snprintf(service.host, sizeof service.host, "%s", r->hostname ? r->hostname : "");
+        service.port = r->port;
+        if (v4) {
+            snprintf(service.ip, sizeof service.ip, IPSTR, IP2STR(v4));
+            if (!local_address(net, service.ip)) continue;
+            char name[64];
+            int n = snprintf(name, sizeof name, "%s.local", r->hostname ? r->hostname : "");
+            catalogue_host(service.ip, r->hostname && n < (int)sizeof name ? name : "",
+                           NETSCAN_NAME_MDNS, 8, NULL);
+        }
+        lock(); netscan_merge_service(&s_catalog, &service); unlock();
+    }
+    apply_catalog(d);
+}
+
+static void discover_mdns(netscan_snapshot_t *d, const net_status_t *net, unsigned index)
 {
     if (!mdns_ready()) {
-        if (job == NETSCAN_MDNS) set_error(d, NETSCAN_ERROR_MDNS);
-        return;
+        set_error(&s_catalog, NETSCAN_ERROR_MDNS);
+        return; /* SSDP remains available independently. */
     }
     esp_netif_t *active = active_netif(net);
-    netscan_snapshot_t *lan = &s_results[NETSCAN_SCAN];
-    static const struct { const char *type, *proto; } types[] = {
-        {"_http", "_tcp"}, {"_https", "_tcp"}, {"_ssh", "_tcp"},
-        {"_ipp", "_tcp"}, {"_printer", "_tcp"}, {"_smb", "_tcp"},
-        {"_airplay", "_tcp"}, {"_workstation", "_tcp"},
+    netdisc_type_t types[NETDISC_TYPE_MAX];
+    unsigned count = enumerate_types(net, d->job, index, types);
+    if (count == NETDISC_TYPE_MAX) { lock(); s_catalog.services_truncated = true; unlock(); }
+    static const char *fallback[] = {
+        "_http", "_https", "_ssh", "_ipp", "_printer", "_smb", "_airplay", "_workstation",
+        "_ipps", "_raop", "_googlecast", "_hap", "_spotify-connect", "_nfs", "_sftp-ssh"
     };
-    lock(); d->total += sizeof types / sizeof types[0]; unlock();
-    /* One host answers for several types, so the last A lookup is kept. */
-    char asked[64] = "";
-    esp_ip4_addr_t asked_addr = {0};
-    uint32_t started = now_ms();
-    for (unsigned i = 0; i < sizeof types / sizeof types[0] && same_network(net, job); ++i) {
-        if (job == NETSCAN_SCAN && now_ms() - started >= 12000) break;
-        mdns_result_t *results = NULL;
-        size_t limit = job == NETSCAN_SCAN ? NETSCAN_HOST_MAX : 12;
-        if (mdns_query_ptr(types[i].type, types[i].proto, 1200, limit, &results) == ESP_OK) {
-            for (mdns_result_t *r = results; r && same_network(net, job); r = r->next) {
-                if (job == NETSCAN_SCAN && now_ms() - started >= 12000) break;
-                if (r->esp_netif && r->esp_netif != active) continue;
-                const esp_ip4_addr_t *v4 = first_v4(r->addr);
-                /* NO ADDRESS IN THE ANSWER IS NOT NO ADDRESS. A responder may
-                 * leave its A record out of the additional section -- measured
-                 * with a Brother printer, whose three services all came back
-                 * with a hostname and nothing else -- so ask for it by name. */
-                if (!v4 && r->hostname) {
-                    if (strcmp(asked, r->hostname) != 0) {
-                        snprintf(asked, sizeof asked, "%s", r->hostname);
-                        asked_addr.addr = 0;
-                        mdns_query_a(r->hostname, 1000, &asked_addr);
-                    }
-                    if (asked_addr.addr != 0) v4 = &asked_addr;
-                }
-                if (v4 && r->hostname) {
-                    uint32_t addr = v4->addr;
-                    add_host(lan, addr, NULL, 8);
-                    struct in_addr in = {.s_addr = addr};
-                    char found_ip[16];
-                    inet_ntop(AF_INET, &in, found_ip, sizeof found_ip);
-                    lock();
-                    for (unsigned h = 0; h < lan->host_count; ++h)
-                        if (strcmp(lan->hosts[h].ip, found_ip) == 0) {
-                            if (!lan->hosts[h].name[0])
-                                snprintf(lan->hosts[h].name, sizeof lan->hosts[h].name,
-                                         "%s.local", r->hostname);
-                            break;
-                        }
-                    unlock();
-                }
-                lock();
-                if (job == NETSCAN_MDNS && d->service_count < NETSCAN_SERVICE_MAX) {
-                    netscan_service_t *v = &d->services[d->service_count++];
-                    snprintf(v->type, sizeof v->type, "%s.%s", types[i].type, types[i].proto);
-                    snprintf(v->instance, sizeof v->instance, "%s", r->instance_name ? r->instance_name : "");
-                    snprintf(v->host, sizeof v->host, "%s", r->hostname ? r->hostname : "");
-                    v->port = r->port;
-                    v->ip[0] = '\0';
-                    if (v4) snprintf(v->ip, sizeof v->ip, IPSTR, IP2STR(v4));
-                }
-                unlock();
-            }
-            mdns_query_results_free(results);
+    for (unsigned f = 0; f < sizeof fallback / sizeof fallback[0] && count < NETDISC_TYPE_MAX; ++f) {
+        bool present = false;
+        for (unsigned i = 0; i < count; ++i)
+            if (!strcmp(types[i].service, fallback[f]) && !strcmp(types[i].proto, "_tcp")) present = true;
+        if (!present) {
+            snprintf(types[count].service, sizeof types[count].service, "%s", fallback[f]);
+            strcpy(types[count++].proto, "_tcp");
         }
-        lock(); ++d->progress; unlock();
     }
+    uint32_t start = now_ms();
+    address_cache_t cache[32] = {0}; unsigned cache_count = 0, next = 0;
+    struct { mdns_search_once_t *search; unsigned type; } slots[3] = {0};
+    bool running;
+    do {
+        running = false;
+        for (unsigned i = 0; i < 3; ++i) {
+            if (!slots[i].search && next < count && same_network(net, d->job) && now_ms() - start < 10800) {
+                slots[i].type = next++;
+                netdisc_type_t *t = &types[slots[i].type];
+                slots[i].search = mdns_query_async_new(NULL, t->service, t->proto, MDNS_TYPE_PTR, 1200, 32, NULL);
+                if (!slots[i].search) { set_error(&s_catalog, NETSCAN_ERROR_RESOURCE); }
+            }
+            if (!slots[i].search) continue;
+            running = true;
+            mdns_result_t *results = NULL; uint8_t result_count = 0;
+            if (!mdns_query_async_get_results(slots[i].search, 20, &results, &result_count)) continue;
+            if (result_count == 32) { lock(); s_catalog.services_truncated = true; unlock(); }
+            if (same_network(net, d->job) && now_ms() - start < 12000)
+                collect_mdns(results, &types[slots[i].type], d, net, active, start, cache, &cache_count);
+            /* get_results marks completion; retry a pending SEARCH_END race
+             * before freeing results that are still owned by the search. */
+            while (mdns_query_async_delete(slots[i].search) == ESP_ERR_INVALID_STATE)
+                vTaskDelay(pdMS_TO_TICKS(10));
+            mdns_query_results_free(results); slots[i].search = NULL;
+        }
+    } while (running || (next < count && same_network(net, d->job) && now_ms() - start < 10800));
+    if (next < count || now_ms() - start >= 12000) {
+        lock(); s_catalog.services_truncated = true; unlock();
+    }
+}
+
+static void description(const netdisc_ssdp_t *reply, const char *ip,
+                        netdisc_device_t *device, uint16_t *port, unsigned index)
+{
+    if (!netdisc_description_url(reply->location, ip, port)) return;
+    struct ifreq iface = {0};
+    if (!if_indextoname(index, iface.ifr_name)) return;
+    esp_http_client_config_t cfg = {.url = reply->location, .if_name = &iface, .timeout_ms = 500,
+        .disable_auto_redirect = true, .buffer_size = 1024};
+    esp_http_client_handle_t http = esp_http_client_init(&cfg);
+    if (!http) return;
+    char *xml = heap_caps_malloc(NETDISC_XML_MAX + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (xml && esp_http_client_open(http, 0) == ESP_OK) {
+        int announced = esp_http_client_fetch_headers(http);
+        if (esp_http_client_get_status_code(http) == 200 && announced <= NETDISC_XML_MAX) {
+            size_t used = 0; uint32_t start = now_ms();
+            while (used <= NETDISC_XML_MAX && now_ms() - start < 700) {
+                int got = esp_http_client_read(http, xml + used, NETDISC_XML_MAX + 1 - used);
+                if (got < 0) break;
+                if (!got) {
+                    if (used <= NETDISC_XML_MAX && esp_http_client_is_complete_data_received(http))
+                        netdisc_device_xml(xml, used, device);
+                    break;
+                }
+                used += (unsigned)got;
+            }
+        }
+        esp_http_client_close(http);
+    }
+    free(xml); esp_http_client_cleanup(http);
+}
+
+static void discover_ssdp(netscan_snapshot_t *d, const net_status_t *net, unsigned index)
+{
+    int sock = discovery_socket(net, index);
+    if (sock < 0) return;
+    struct sockaddr_in dst = {.sin_family = AF_INET, .sin_port = htons(1900)};
+    inet_pton(AF_INET, "239.255.255.250", &dst.sin_addr);
+    static const char query[] = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n";
+    /* Store announcements before HTTP fetches, so slow descriptions cannot
+     * hide other replies. Bounded PSRAM storage, deduplicated by USN. */
+    typedef struct { netdisc_ssdp_t reply; char ip[16]; } announcement_t;
+    announcement_t *items = heap_caps_calloc(16, sizeof *items, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!items) { close(sock); return; }
+    unsigned count = 0; bool limited = false; uint32_t start = now_ms();
+    sendto(sock, query, sizeof query - 1, 0, (struct sockaddr *)&dst, sizeof dst);
+    while (now_ms() - start < 1500 && same_network(net, d->job)) {
+        char packet[2048]; struct sockaddr_in from = {0}; socklen_t len = sizeof from;
+        ssize_t n = recvfrom(sock, packet, sizeof packet, 0, (struct sockaddr *)&from, &len);
+        if (n <= 0) continue;
+        char ip[16]; inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
+        netdisc_ssdp_t reply;
+        if (!local_address(net, ip) || !netdisc_ssdp_answer(packet, (size_t)n, &reply)) continue;
+        unsigned i = 0;
+        while (i < count && strcmp(items[i].reply.usn, reply.usn)) ++i;
+        if (i == count) {
+            if (count < 16) { items[count].reply = reply; strcpy(items[count++].ip, ip); }
+            else limited = true;
+        }
+    }
+    close(sock);
+    struct { char url[256]; netdisc_device_t device; } cached[8]; unsigned cached_count = 0;
+    for (unsigned i = 0; i < count && same_network(net, d->job); ++i) {
+        netdisc_ssdp_t *r = &items[i].reply;
+        netdisc_device_t device = {0}; uint16_t port = 0;
+        bool valid_url = netdisc_description_url(r->location, items[i].ip, &port);
+        unsigned c = 0;
+        while (c < cached_count && strcmp(cached[c].url, r->location)) ++c;
+        if (valid_url && c == cached_count && cached_count < 8 && now_ms() - start < 4000) {
+            description(r, items[i].ip, &device, &port, index);
+            strcpy(cached[c].url, r->location); cached[cached_count++].device = device;
+        } else if (c < cached_count) device = cached[c].device;
+        netscan_service_t service = {.source = NETSCAN_SERVICE_SSDP, .port = port};
+        snprintf(service.instance, sizeof service.instance, "%s", device.friendly[0] ? device.friendly : items[i].ip);
+        strcpy(service.host, items[i].ip); strcpy(service.ip, items[i].ip);
+        strcpy(service.type, r->type); strcpy(service.identity, r->usn);
+        strcpy(service.manufacturer, device.manufacturer); strcpy(service.model, device.model);
+        catalogue_host(items[i].ip, "", NETSCAN_NAME_NONE, 32, &device);
+        lock(); netscan_merge_service(&s_catalog, &service); unlock();
+        apply_catalog(d);
+    }
+    if (limited) { lock(); s_catalog.services_truncated = true; unlock(); }
+    free(items);
+}
+
+static void browse_services(netscan_snapshot_t *d, const net_status_t *net, unsigned index)
+{
+    while (xSemaphoreTake(s_discovery_lock, pdMS_TO_TICKS(50)) != pdTRUE)
+        if (!same_network(net, d->job)) return;
+    if (!same_network(net, d->job)) { xSemaphoreGive(s_discovery_lock); return; }
+    bool reusable = s_catalog_complete && now_ms() - s_catalog_at < 5000 &&
+        s_catalog_net.backend == net->backend && !strcmp(s_catalog_net.ip, net->ip) && !strcmp(s_catalog_net.netmask, net->netmask) && !strcmp(s_catalog_net.gw, net->gw);
+    if (!reusable) {
+        lock(); memset(&s_catalog, 0, sizeof s_catalog); unlock();
+        s_catalog_complete = false;
+        discover_mdns(d, net, index);
+        if (same_network(net, d->job)) discover_ssdp(d, net, index);
+        s_catalog_complete = same_network(net, d->job) && s_catalog.error == NETSCAN_ERROR_NONE;
+        s_catalog_net = *net; s_catalog_at = now_ms();
+    }
+    if (same_network(net, d->job)) apply_catalog(d);
+    xSemaphoreGive(s_discovery_lock);
+}
+
+typedef struct {
+    netscan_snapshot_t *snapshot; net_status_t net; unsigned index;
+    SemaphoreHandle_t done;
+} discovery_request_t;
+static void discovery_worker(void *arg)
+{
+    discovery_request_t *r = arg;
+    browse_services(r->snapshot, &r->net, r->index);
+    SemaphoreHandle_t done = r->done;
+    xSemaphoreGive(done);
+    vTaskDeleteWithCaps(NULL);
 }
 
 static esp_err_t set_active_dns(void *arg)
@@ -431,7 +694,7 @@ static void name_host(netscan_snapshot_t *d, const net_status_t *net, unsigned i
     lock();
     bool needed = false;
     for (unsigned i = 0; i < d->host_count; ++i)
-        if (!strcmp(d->hosts[i].ip, ip)) needed = !d->hosts[i].name[0];
+        if (!strcmp(d->hosts[i].ip, ip)) needed = d->hosts[i].name_source < NETSCAN_NAME_DNS;
     unlock();
     if (!needed || !same_network(net, NETSCAN_SCAN)) return;
     /* Resolve immediately after discovery, so names arrive throughout the
@@ -445,9 +708,52 @@ static void name_host(netscan_snapshot_t *d, const net_status_t *net, unsigned i
     if (!name[0] || !same_network(net, NETSCAN_SCAN)) return;
     lock();
     for (unsigned i = 0; i < d->host_count; ++i)
-        if (!strcmp(d->hosts[i].ip, ip) && !d->hosts[i].name[0])
-            snprintf(d->hosts[i].name, sizeof d->hosts[i].name, "%s", name);
+        if (!strcmp(d->hosts[i].ip, ip))
+            netscan_set_name(&d->hosts[i], name, NETSCAN_NAME_DNS);
     unlock();
+}
+
+static void name_netbios(netscan_snapshot_t *d, const net_status_t *net, unsigned index)
+{
+    int sock = discovery_socket(net, index);
+    if (sock < 0) return;
+    unsigned cursor = 0; uint32_t start = now_ms();
+    while (same_network(net, NETSCAN_SCAN) && now_ms() - start < 6000) {
+        struct { char ip[16]; uint16_t id; } pending[8]; unsigned count = 0;
+        lock();
+        while (cursor < d->host_count && count < 8) {
+            netscan_host_t *h = &d->hosts[cursor++];
+            if (h->name[0] || h->is_self) continue;
+            strcpy(pending[count].ip, h->ip);
+            pending[count].id = (uint16_t)(esp_random() & 0xfff8) + count;
+            ++count;
+        }
+        unlock();
+        if (!count) break;
+        for (unsigned i = 0; i < count; ++i) {
+            uint8_t query[50]; size_t n = netdisc_nbstat_query(pending[i].id, query, sizeof query);
+            struct sockaddr_in dst = {.sin_family = AF_INET, .sin_port = htons(137)};
+            inet_pton(AF_INET, pending[i].ip, &dst.sin_addr);
+            sendto(sock, query, n, 0, (struct sockaddr *)&dst, sizeof dst);
+        }
+        uint32_t sent = now_ms();
+        while (now_ms() - sent < 350 && same_network(net, NETSCAN_SCAN)) {
+            uint8_t packet[1500]; struct sockaddr_in from = {0}; socklen_t len = sizeof from;
+            ssize_t n = recvfrom(sock, packet, sizeof packet, 0, (struct sockaddr *)&from, &len);
+            if (n <= 0 || from.sin_port != htons(137)) continue;
+            char ip[16], name[64]; inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
+            for (unsigned i = 0; i < count; ++i) {
+                if (strcmp(ip, pending[i].ip) || !netdisc_nbstat_answer(packet, (size_t)n, pending[i].id, name, sizeof name)) continue;
+                lock();
+                for (unsigned h = 0; h < d->host_count; ++h) if (!strcmp(d->hosts[h].ip, ip)) {
+                    netscan_set_name(&d->hosts[h], name, NETSCAN_NAME_NETBIOS);
+                    d->hosts[h].evidence |= 16; break;
+                }
+                unlock();
+            }
+        }
+    }
+    close(sock);
 }
 
 /* Returns 0 for destination, 11 for an intermediate router, 3 for unreachable,
@@ -621,11 +927,20 @@ static void worker(void *arg)
              esp_netif_set_default_netif(iface) != ESP_OK)
         set_error(d, NETSCAN_ERROR_INTERFACE);
     else if (job == NETSCAN_SCAN) {
+        discovery_request_t request = {.snapshot = d, .net = net, .index = (unsigned)index,
+            .done = xSemaphoreCreateBinary()};
+        bool launched = request.done && xTaskCreateWithCaps(discovery_worker, "netdiscover", 12288,
+            &request, 3, NULL, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
         scan_lan(d, &net, (unsigned)index);
+        if (launched) {
+            /* Join even after cancellation: request lives on this worker's stack. */
+            while (xSemaphoreTake(request.done, pdMS_TO_TICKS(50)) != pdTRUE) {}
+        } else if (same_network(&net, job)) browse_services(d, &net, (unsigned)index);
+        if (request.done) vSemaphoreDelete(request.done);
+        if (same_network(&net, job)) name_netbios(d, &net, (unsigned)index);
         if (same_network(&net, job)) ping_discovered(d, &net, (unsigned)index);
-        if (same_network(&net, job)) browse_services(d, &net, job);
     }
-    else if (job == NETSCAN_MDNS) browse_services(d, &net, job);
+    else if (job == NETSCAN_MDNS) browse_services(d, &net, (unsigned)index);
     else {
         struct in_addr ip;
         lock(); d->resolving = true; unlock();
@@ -649,7 +964,8 @@ bool svc_netscan_start(netscan_job_t job, const char *target)
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
     if (!s_mdns_lock) s_mdns_lock = xSemaphoreCreateMutex();
     if (!s_dns_lock) s_dns_lock = xSemaphoreCreateMutex();
-    if (!s_lock || !s_mdns_lock || !s_dns_lock) return false;
+    if (!s_discovery_lock) s_discovery_lock = xSemaphoreCreateMutex();
+    if (!s_lock || !s_mdns_lock || !s_dns_lock || !s_discovery_lock) return false;
     net_status_t net;
     svc_net_get(&net);
     if (!net.connected) return false;
@@ -663,9 +979,9 @@ bool svc_netscan_start(netscan_job_t job, const char *target)
     snprintf(d->target, sizeof d->target, "%s", target ? target : "");
     s_cancel[job] = false;
     unlock();
-    /* All five jobs may overlap. Their 8 KB stacks live in PSRAM so a scan
+    /* All five jobs may overlap. Their 12 KB stacks live in PSRAM so a scan
      * cannot consume the internal DMA reserve while a diagnostic is opened. */
-    if (xTaskCreateWithCaps(worker, "netscan", 8192, (void *)(intptr_t)job, 3,
+    if (xTaskCreateWithCaps(worker, "netscan", 12288, (void *)(intptr_t)job, 3,
                             NULL, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
         lock(); d->busy = false; d->error = NETSCAN_ERROR_RESOURCE; unlock();
         return false;

@@ -43,6 +43,7 @@ Documents about one app each live in [`apps/`](apps/README.md).
 - [NFC](apps/NFC.md) — the ST25R3916 on Flipper Zero's ported stack.
 - [Sub-GHz](apps/SUBGHZ.md) — the CC1101 on Flipper Zero's ported stack, over RMT.
 - [Espectro](apps/ESPECTRO.md) — 2.4 GHz occupancy on the nRF24L01.
+- [Network](apps/NETWORK.md) — IPv4 tools, DNS/mDNS/NetBIOS names, SSDP devices, and simulator tests.
 - [Updates](apps/UPDATES.md) — firmware for both chips from the microSD, and rollback.
 
 ## Elsewhere in the repository

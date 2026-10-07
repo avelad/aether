@@ -1590,6 +1590,7 @@ static void type_keys(const char *keys)
 #include "input_tests.inc"
 #include "ring_tests.inc"
 #include "subghz_tests.inc"
+#include "net_tests.inc"
 
 
 /* Swap a calibration into NVS just long enough for os_magcal_init() to load
@@ -1630,7 +1631,7 @@ int main(int argc, char **argv)
     bool touch = false;   /* --audit-touch: the §9 check on its own */
     bool slider_ends = false;
     bool calculator_test = false, subghz_test = false;
-    bool remoteid_test = false;
+    bool remoteid_test = false, net_test = false;
     bool lock_test = false;
     bool ring_test = false;
     bool maps_test = false;
@@ -1665,6 +1666,10 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--smoke")) smoke = true;
         if (!strcmp(argv[i], "--check-slider-ends")) slider_ends = true;
         if (!strcmp(argv[i], "--story")) story = true;
+        if (!strcmp(argv[i], "--test-net")) {
+            net_test = true;
+            if (!getenv("AETHER_LAN_FIXTURE")) setenv("AETHER_LAN_FIXTURE", AETHER_NET_FIXTURE_PATH, 1);
+        }
         if (!strcmp(argv[i], "--test-subghz")) subghz_test = true;
         if (!strcmp(argv[i], "--test-calculator")) calculator_test = true;
         if (!strcmp(argv[i], "--test-remoteid")) remoteid_test = true;
@@ -1824,6 +1829,7 @@ int main(int argc, char **argv)
 
     os_setup_start(start_shell);
 
+    if (net_test) return run_net_test();
     if (story) return run_story();
     if (subghz_test) return run_subghz_test();
     if (calculator_test) return run_calculator_test();

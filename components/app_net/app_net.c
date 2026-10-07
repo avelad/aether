@@ -180,15 +180,20 @@ static void tab_clicked(lv_event_t *e)
     os_haptic_click();
 }
 
-static const char *evidence_str(uint8_t e)
+static const char *evidence_str(uint8_t evidence)
 {
-    if ((e & 3) == 3) return "ARP + ICMP";
-    if ((e & 9) == 9) return "ARP + mDNS";
-    if (e & 1) return "ARP";
-    if (e & 8) return "mDNS";
-    if (e & 2) return "ICMP";
-    if (e & 4) return "TCP";
-    return "—";
+    /* One UI owner; lv_label_set_text copies this bounded summary immediately. */
+    static char text[64];
+    static const struct { uint8_t bit; const char *name; } kinds[] = {
+        {1, "ARP"}, {2, "ICMP"}, {4, "TCP"}, {8, "mDNS"}, {16, "NetBIOS"}, {32, "SSDP"}
+    };
+    text[0] = 0;
+    for (unsigned i = 0; i < sizeof kinds / sizeof kinds[0]; ++i) {
+        if (!(evidence & kinds[i].bit)) continue;
+        if (text[0]) strcat(text, " + ");
+        strcat(text, kinds[i].name);
+    }
+    return text[0] ? text : "—";
 }
 
 static void target_selected(lv_event_t *e)
@@ -261,7 +266,7 @@ static void help_create(lv_obj_t *root)
         detail_label(content, T(N_SCAN_HINT), 0xffffff, true);
     }
     int hint = s_view == V_LAN ? N_ARP_HINT : s_view == V_PING ? N_PING_HINT :
-               s_view == V_ROUTE ? N_ROUTE_HINT : N_PORT_HINT;
+               s_view == V_ROUTE ? N_ROUTE_HINT : s_view == V_SERVICES ? N_SERVICES_HINT : N_PORT_HINT;
     detail_label(content, T(hint), 0xa8b4bf, true);
 }
 
@@ -320,6 +325,14 @@ static void host_detail(lv_obj_t *parent, const netscan_host_t *h)
                  h->mac[0], h->mac[1], h->mac[2], h->mac[3], h->mac[4], h->mac[5]);
         property(parent, "MAC", buf);
     }
+    if (h->name_source != NETSCAN_NAME_NONE) {
+        const char *source = h->name_source == NETSCAN_NAME_DNS ? "DNS" :
+                             h->name_source == NETSCAN_NAME_MDNS ? "mDNS" : "NetBIOS";
+        property(parent, T(N_NAME_SOURCE), source);
+    }
+    if (h->friendly[0]) property(parent, T(N_FRIENDLY), h->friendly);
+    if (h->manufacturer[0]) property(parent, T(N_MANUFACTURER), h->manufacturer);
+    if (h->model[0]) property(parent, T(N_MODEL), h->model);
     if (h->vendor[0]) property(parent, T(N_VENDOR), h->vendor);
     property(parent, T(N_REPLY), evidence_str(h->evidence));
     if (h->has_rtt) {
@@ -473,6 +486,7 @@ static void services_view(void)
     lv_obj_set_width(action, 0);
     lv_obj_set_flex_grow(action, 1);
     lv_obj_t *results = result_area();
+    if (s_snap.services_truncated) detail_label(results, T(N_SERVICE_LIMIT), 0xffb74d, false);
     if (!s_snap.service_count) detail_label(results, T(N_NO_SERVICES), 0xa8b4bf, true);
     for (unsigned i = 0; i < s_snap.service_count; ++i) {
         const netscan_service_t *v = &s_snap.services[i];
@@ -484,9 +498,19 @@ static void services_view(void)
         lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
         lv_obj_set_style_border_color(row, lv_color_hex(0x283641), LV_PART_MAIN);
         detail_label(row, v->instance[0] ? v->instance : v->host, 0xffffff, true);
-        char buf[160];
-        snprintf(buf, sizeof buf, "%s · %s:%u", v->type, v->host, (unsigned)v->port);
+        char buf[256];
+        const char *type = v->type;
+        if (v->source == NETSCAN_SERVICE_SSDP && strstr(type, ":device:")) type = strstr(type, ":device:") + 8;
+        snprintf(buf, sizeof buf, "%s · %s", v->source == NETSCAN_SERVICE_SSDP ? "SSDP" : "mDNS", type);
         detail_label(row, buf, 0xa8b4bf, false);
+        if (v->port) snprintf(buf, sizeof buf, "%s:%u", v->host[0] ? v->host : v->ip, (unsigned)v->port);
+        else snprintf(buf, sizeof buf, "%s", v->host[0] ? v->host : v->ip);
+        detail_label(row, buf, 0xa8b4bf, false);
+        if (v->manufacturer[0] || v->model[0]) {
+            snprintf(buf, sizeof buf, "%s%s%s", v->manufacturer,
+                     v->manufacturer[0] && v->model[0] ? " · " : "", v->model);
+            detail_label(row, buf, 0xa8b4bf, false);
+        }
     }
 }
 
@@ -741,7 +765,10 @@ static uint32_t hosts_hash(void)
     size_t size = s_snap.host_count * sizeof s_snap.hosts[0];
     uint32_t hash = 2166136261u;
     for (size_t i = 0; i < size; ++i) hash = (hash ^ p[i]) * 16777619u;
-    return hash;
+    p = (const unsigned char *)s_snap.services;
+    size = s_snap.service_count * sizeof s_snap.services[0];
+    for (size_t i = 0; i < size; ++i) hash = (hash ^ p[i]) * 16777619u;
+    return (hash ^ (unsigned)s_snap.services_truncated) * 16777619u;
 }
 
 static void body_build(void)

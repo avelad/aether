@@ -5,6 +5,7 @@ import sys
 import unittest
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "sim"))
 
 spec = importlib.util.spec_from_file_location('lan_bridge', Path(__file__).resolve().parents[2] / 'sim/lan_bridge.py')
 bridge = importlib.util.module_from_spec(spec)
