@@ -38,6 +38,7 @@ typedef struct {
     bool            has_scrolled;
     uint32_t        last_scroll_tick;
     lv_obj_t       *blocked_press_obj;
+    lv_timer_t     *resize_timer;   /* a SIZE_CHANGED waiting for the layout to settle */
     os_list_row_cb  row;
     void           *user;
 } list_state_t;
@@ -48,6 +49,7 @@ static void virtual_update(lv_obj_t *list);
 static void free_state_cb(lv_event_t *e)
 {
     list_state_t *st = lv_event_get_user_data(e);
+    if (st->resize_timer) lv_timer_delete(st->resize_timer);
     free(st->mounted);
     free(st);
 }
@@ -68,15 +70,48 @@ static bool contains_active(lv_obj_t *list, lv_obj_t *row)
     return false;
 }
 
+static void resize_settled_cb(lv_timer_t *t)
+{
+    lv_obj_t *list = lv_timer_get_user_data(t);
+    list_state_t *st = lv_obj_get_user_data(list);
+    st->resize_timer = NULL;          /* one-shot: LVGL deletes it after this */
+    if (virtual_available(st)) virtual_update(list);
+}
+
+/* A RESIZE IS ANSWERED AFTER THE LAYOUT, NEVER INSIDE IT.
+ *
+ * SIZE_CHANGED arrives in the middle of lv_obj_update_layout(), and answering
+ * it there by mounting rows made the layout chase itself. Creating any widget
+ * calls lv_obj_refresh_self_size(), and a button is born LV_SIZE_CONTENT, so
+ * every new row cleared the list's h_layout: on the next pass the list fell
+ * back to its own style height (130 px, LVGL's default), the flex grew it back
+ * to the viewport, and each of those two sizes fired SIZE_CHANGED again --
+ * the short one unmounting rows, the tall one mounting them, which cleared
+ * h_layout once more. LVGL gives up after LV_OBJ_LAYOUT_UPDATE_MAX_PASSES and
+ * says nothing (its assert is off), so it looked like nothing at all: just
+ * every relayout of a screen holding a list longer than the overscan window
+ * costing ~0.8 s on the P4, measured on V1, 2026-10-07, with the clock
+ * ticking over enough to trigger one. All 0.8 s under the UI lock.
+ *
+ * By the time a zero-period timer runs, the size has settled; mounting then
+ * costs one more pass, and the next resize finds nothing to change. */
 static void virtual_scroll_cb(lv_event_t *e)
 {
     lv_obj_t *list = lv_event_get_target(e);
     list_state_t *st = lv_obj_get_user_data(list);
-    if (st && lv_event_get_code(e) == LV_EVENT_SCROLL && !st->updating) {
+    if (!st) return;
+    if (lv_event_get_code(e) == LV_EVENT_SIZE_CHANGED) {
+        if (!st->resize_timer && virtual_available(st)) {
+            st->resize_timer = lv_timer_create(resize_settled_cb, 0, list);
+            if (st->resize_timer) lv_timer_set_repeat_count(st->resize_timer, 1);
+        }
+        return;
+    }
+    if (!st->updating) {
         st->last_scroll_tick = lv_tick_get();
         st->has_scrolled = true;
     }
-    if (st && virtual_available(st)) virtual_update(list);
+    if (virtual_available(st)) virtual_update(list);
 }
 
 static void row_press_cb(lv_event_t *e)
