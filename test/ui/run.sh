@@ -200,6 +200,20 @@ echo "$maps_log" | grep -E '^  |^maps:'
 [ "$maps_rc" -eq 0 ] || fail=$((fail+1))
 case "$MAP_OUT" in /tmp/aether-ui-maps.*) rm -rf -- "$MAP_OUT";; esac
 
+echo
+echo "Sub-GHz workbench, both panels and orientations:"
+for sg_panel in amoled tft; do
+  SG_OUT=$(mktemp -d /tmp/aether-ui-subghz.XXXXXX)
+  mkdir -p "$SG_OUT/sdcard" "$SG_OUT/store"
+  printf 'setup\tdone\ti\t1\ni18n\tlang\ti\t0\n' > "$SG_OUT/sim_nvs.txt"
+  sg_log=$(cd "$SG_OUT" && AETHER_PANEL="$sg_panel" AETHER_SIM_SD="$SG_OUT/sdcard" \
+    run_sim "$SIM" --test-subghz)
+  sg_rc=$?
+  echo "$sg_log" | grep -E '^  |^subghz UI:'
+  [ "$sg_rc" -eq 0 ] || fail=$((fail+1))
+  case "$SG_OUT" in /tmp/aether-ui-subghz.*) rm -rf -- "$SG_OUT";; esac
+done
+
 # The story is one run, one device, the sequence a person performs. Every
 # scenario above is a slice; this is the only check that fails when the SEAMS
 # between them are wrong.

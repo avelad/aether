@@ -23,6 +23,7 @@
  */
 #include "radio_bus.h"
 #include "board.h"
+#include "subghz_acquisition.h"
 #include "sdkconfig.h"
 
 /* The accessory, and therefore the radio, rides the keyboard expansion, which
@@ -106,6 +107,9 @@ static size_t s_last_pulse_count;
 static bool s_recording;
 static int32_t *s_record;
 static size_t s_record_len;
+static bool s_record_burst;
+static int32_t s_pretrigger[128];
+static size_t s_pretrigger_pos, s_pretrigger_count;
 /* The noise floor the recorder gates against, tracked while recording. The
  * CC1101's OOK slicer has no squelch -- with no carrier it slices noise and
  * chatters continuously -- so recording every run it reports fills the buffer
@@ -172,13 +176,13 @@ static void on_decoded(const flipper_subghz_decoded_t *d, const int32_t *pulses,
     s_events = s_events + 1;
     if (!lock()) return;
 
-    /* A held remote repeats the same parcel several times a second. The
-     * decoder's own hash is what upstream dedupes on, and it is per protocol,
-     * so the pair (protocol, hash) is the identity of a signal. */
+    /* An eight-bit hash can collide between two buttons. Compare the actual
+     * serialized key; timing jitter does not make a different button. */
     for (uint8_t i = 0; i < s_signal_count; i++) {
-        if (s_signals[i].hash == d->hash &&
-            strcmp(s_signals[i].protocol, d->protocol ? d->protocol : "") == 0) {
-            s_signals[i].count++;
+        if (strcmp(s_signals[i].protocol, d->protocol ? d->protocol : "") == 0 &&
+            (flipper_subghz_same_key(s_signals[i].sub, d->sub) ||
+             (!s_signals[i].sub[0] && !d->sub[0] && !strcmp(s_signals[i].text, d->text)))) {
+            if (s_signals[i].count != UINT16_MAX) s_signals[i].count++;
             s_signal_when[i] = (uint32_t)(esp_timer_get_time() / 1000);
             unlock();
             return;
@@ -223,10 +227,27 @@ static void on_pulse(int32_t signed_us, void *ctx)
     if (!s_recording || !s_record) return;
 
     const float rssi = flipper_subghz_rssi();
-    if (rssi < s_noise_floor) s_noise_floor = rssi;
-    if (rssi < s_noise_floor + SQUELCH_MARGIN_DB) return; /* nobody is talking */
-
+    if (!s_record_burst) {
+        if (rssi > -127.0f && rssi < s_noise_floor) s_noise_floor = rssi;
+        if (rssi < s_noise_floor + SQUELCH_MARGIN_DB) {
+            /* Keep a short pre-trigger, including the sync interval before
+             * RSSI catches up. These are captured runs, not fabricated data. */
+            s_pretrigger[s_pretrigger_pos] = signed_us;
+            s_pretrigger_pos = (s_pretrigger_pos + 1) % 128;
+            if (s_pretrigger_count < 128) s_pretrigger_count++;
+            return;
+        }
+        const size_t begin = (s_pretrigger_pos + 128 - s_pretrigger_count) % 128;
+        for (size_t i = 0; i < s_pretrigger_count && s_record_len < RECORD_MAX; i++)
+            s_record[s_record_len++] = s_pretrigger[(begin + i) % 128];
+        s_pretrigger_count = 0;
+        s_record_burst = true;
+    }
+    /* Once triggered, keep ALL runs through the trailing quiet interval.
+     * Gating each pulse on cached RSSI used to remove frame boundaries. */
     if (s_record_len < RECORD_MAX) s_record[s_record_len++] = signed_us;
+    if (signed_us <= -10000 && rssi < s_noise_floor + SQUELCH_MARGIN_DB)
+        s_record_burst = false;
 }
 
 extern "C" bool board_subghz_available(void)
@@ -381,13 +402,6 @@ static const uint32_t kSweep[] = {
  * the minimum over every channel -- all of them were "heard" on every pass,
  * and the analyser listed fourteen channels with nobody pressing anything.
  * A carrier that is always there is the floor of its channel. */
-#define ANALYSE_MARGIN_DB 12.0f
-/* How the floor follows a channel: down at once to a quieter reading, up only
- * slowly, so a carrier that stays becomes floor within about ten seconds of
- * sweeping while a remote held for a few seconds still stands out. */
-#define FLOOR_FALL   0.5f
-#define FLOOR_RISE   (1.0f / 64.0f)
-#define WOBBLE_ALPHA (1.0f / 16.0f)
 /* Milliseconds parked on each channel. */
 #define ANALYSE_DWELL_MS 4
 
@@ -397,17 +411,18 @@ static bool s_analysing;
 
 EXT_RAM_BSS_ATTR static board_subghz_peak_t s_peaks[SWEEP_COUNT];
 static uint32_t s_peak_when[SWEEP_COUNT];
+static uint32_t s_sample_when[SWEEP_COUNT];
 static volatile uint16_t s_sweep_index;
 static volatile uint32_t s_sweep_passes;
 static volatile float s_sweep_rssi = -127.0f;
-static float s_floor[SWEEP_COUNT];    /* -127 = not yet read */
-static float s_wobble[SWEEP_COUNT];   /* mean distance from the floor */
+static sg_acquisition_t s_channels[SWEEP_COUNT];
+static bool s_assistant_baseline;
 
 static void analyser_task(void *arg)
 {
     (void)arg;
     Driver::Cc1101RfSwitch path = switch_for(kSweep[0]);
-    set_antenna(path);
+    bool antenna_ok = false;
 
     while (!s_analyser_stop) {
         for (uint16_t i = 0; i < SWEEP_COUNT && !s_analyser_stop; i++) {
@@ -415,7 +430,11 @@ static void analyser_task(void *arg)
              * cover thirty-five channels, and moving it needlessly puts I2C
              * traffic between us and the next reading. */
             const Driver::Cc1101RfSwitch want = switch_for(kSweep[i]);
-            if (want != path && set_antenna(want)) path = want;
+            if (!antenna_ok || want != path) {
+                if (!set_antenna(want)) continue;
+                path = want;
+                antenna_ok = true;
+            }
 
             flipper_subghz_set_frequency(kSweep[i]);
             flipper_subghz_rx_chip_only();
@@ -426,26 +445,17 @@ static void analyser_task(void *arg)
             s_sweep_rssi = rssi;
 
             if (rssi <= -127.0f) continue;      /* no reading */
-            /* The first reading is the floor: a channel that is busy from the
-             * start is busy, not found. */
-            if (s_floor[i] <= -127.0f) { s_floor[i] = rssi; continue; }
-            const float above = rssi - s_floor[i];
-            const float margin = 3.0f * s_wobble[i] > ANALYSE_MARGIN_DB
-                               ? 3.0f * s_wobble[i] : ANALYSE_MARGIN_DB;
-            const bool hit = above > margin;
-            /* A hit does not teach the floor: a remote held down must not
-             * become the floor it is measured against. */
-            if (!hit) {
-                s_floor[i] += above * (above < 0.0f ? FLOOR_FALL : FLOOR_RISE);
-                s_wobble[i] += ((above < 0.0f ? -above : above) - s_wobble[i]) * WOBBLE_ALPHA;
-            } else {
-                s_floor[i] += above * FLOOR_RISE / 8.0f;   /* a carrier that stays still settles */
-            }
-
             if (!lock(20)) continue;
+            const bool hit = sg_acquisition_observe(&s_channels[i], rssi, s_assistant_baseline);
+
+            s_peaks[i].rssi_dbm = rssi;
+            s_peaks[i].samples++;
+            s_sample_when[i] = (uint32_t)(esp_timer_get_time() / 1000);
             if (hit) {
+                s_peaks[i].floor_dbm = s_channels[i].floor;
+                s_peaks[i].hit_dbm = rssi;
                 if (rssi > s_peaks[i].peak_dbm) s_peaks[i].peak_dbm = rssi;
-                s_peaks[i].hits++;
+                if (s_peaks[i].hits != UINT32_MAX) s_peaks[i].hits++;
                 s_peak_when[i] = (uint32_t)(esp_timer_get_time() / 1000);
             }
             unlock();
@@ -457,7 +467,7 @@ static void analyser_task(void *arg)
     vTaskDelete(NULL);
 }
 
-extern "C" bool board_subghz_analyse_start(void)
+static bool analyse_start(flipper_subghz_preset_t preset)
 {
     if (s_analysing) return true;
     if (!board_subghz_available()) return false;
@@ -474,21 +484,21 @@ extern "C" bool board_subghz_analyse_start(void)
         cc1101_mode(d, Driver::Cc1101OperatingMode::kSleep);
         return false;
     }
-    /* OOK wide: the sweep is looking for carriers, not decoding them, and the
-     * wider filter is the one that will not miss a channel by being narrow. */
-    flipper_subghz_load_preset(FLIPPER_SUBGHZ_PRESET_OOK650);
+    /* The ordinary analyser keeps AM650 coverage; the assistant uses AM270
+     * and an idle-remote baseline before asking for a press. */
+    flipper_subghz_load_preset(preset);
 
     for (size_t i = 0; i < SWEEP_COUNT; i++) {
+        memset(&s_peaks[i], 0, sizeof(s_peaks[i]));
         s_peaks[i].frequency = kSweep[i];
         s_peaks[i].peak_dbm = -127.0f;
-        s_peaks[i].hits = 0;
-        s_peaks[i].age_ms = 0;
         s_peak_when[i] = 0;
+        s_sample_when[i] = 0;
     }
     for (size_t i = 0; i < SWEEP_COUNT; i++) {
-        s_floor[i] = -127.0f;
-        s_wobble[i] = 0.0f;
+        sg_acquisition_init(&s_channels[i]);
     }
+    s_assistant_baseline = preset == FLIPPER_SUBGHZ_PRESET_OOK270;
     s_sweep_index = 0;
     s_sweep_passes = 0;
     s_sweep_rssi = -127.0f;
@@ -501,6 +511,29 @@ extern "C" bool board_subghz_analyse_start(void)
         return false;
     }
     s_analysing = true;
+    return true;
+}
+
+extern "C" bool board_subghz_analyse_start(void)
+{
+    return analyse_start(FLIPPER_SUBGHZ_PRESET_OOK650);
+}
+
+extern "C" bool board_subghz_analyse_start_narrow(void)
+{
+    return analyse_start(FLIPPER_SUBGHZ_PRESET_OOK270);
+}
+
+extern "C" bool board_subghz_analyse_begin_search(void)
+{
+    if (!s_analysing || !lock()) return false;
+    for (size_t i = 0; i < SWEEP_COUNT; i++) {
+        /* A fluctuating ambient carrier observed with the remote idle is
+         * background too. Do not learn only the quiet troughs of LTE traffic. */
+        sg_acquisition_search(&s_channels[i]);
+    }
+    s_assistant_baseline = false;
+    unlock();
     return true;
 }
 
@@ -529,6 +562,7 @@ extern "C" uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *out, uint8_t 
         if (s_peaks[i].hits == 0) continue;
         out[n] = s_peaks[i];
         out[n].age_ms = now > s_peak_when[i] ? now - s_peak_when[i] : 0u;
+        out[n].sample_age_ms = now > s_sample_when[i] ? now - s_sample_when[i] : 0u;
         n++;
     }
     unlock();
@@ -800,7 +834,7 @@ extern "C" size_t board_subghz_last_pulses(int32_t *buf, size_t cap)
     return n;
 }
 
-extern "C" bool board_subghz_record_start(void)
+extern "C" bool board_subghz_record_start_with_floor(float floor_dbm)
 {
     if (!s_running) return false;
     if (!s_record) {
@@ -811,9 +845,16 @@ extern "C" bool board_subghz_record_start(void)
     /* Start from what the band sounds like right now and let it fall: a floor
      * that only ever goes down cannot be raised by the signal we are waiting
      * for. */
-    s_noise_floor = flipper_subghz_rssi();
+    s_noise_floor = floor_dbm > -127.0f && floor_dbm < 0.0f ? floor_dbm : -95.0f;
+    s_record_burst = false;
+    s_pretrigger_pos = s_pretrigger_count = 0;
     s_recording = true;
     return true;
+}
+
+extern "C" bool board_subghz_record_start(void)
+{
+    return board_subghz_record_start_with_floor(flipper_subghz_rssi());
 }
 
 extern "C" void board_subghz_record_stop(void) { s_recording = false; }
@@ -895,6 +936,8 @@ extern "C" size_t board_subghz_encode(const board_subghz_signal_t *s, int32_t *b
     (void)s; (void)b; (void)c; return 0;
 }
 extern "C" bool board_subghz_analyse_start(void) { return false; }
+extern "C" bool board_subghz_analyse_start_narrow(void) { return false; }
+extern "C" bool board_subghz_analyse_begin_search(void) { return false; }
 extern "C" bool board_subghz_spectrum_start(const uint32_t *f, uint16_t n, uint8_t b,
                                             uint16_t d, uint8_t r)
 {
@@ -934,6 +977,7 @@ extern "C" bool board_subghz_load(const char *p, board_subghz_signal_t *s,
 }
 extern "C" size_t board_subghz_last_pulses(int32_t *b, size_t c) { (void)b; (void)c; return 0; }
 extern "C" bool board_subghz_record_start(void) { return false; }
+extern "C" bool board_subghz_record_start_with_floor(float f) { (void)f; return false; }
 extern "C" void board_subghz_record_stop(void) {}
 extern "C" size_t board_subghz_record_len(void) { return 0; }
 extern "C" size_t board_subghz_record_take(int32_t *b, size_t c) { (void)b; (void)c; return 0; }

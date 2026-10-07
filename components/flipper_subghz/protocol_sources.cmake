@@ -1,0 +1,40 @@
+set(FLIPPER_SUBGHZ "${CMAKE_CURRENT_LIST_DIR}/../../libraries/flipper-subghz/lib")
+set(FLIPPER_SUBGHZ_PROTOCOL_SRCS
+    # the machinery every protocol is written against
+    "${FLIPPER_SUBGHZ}/subghz/registry.c"
+    # Phase 5: the encoder side. transmitter.c asks the environment for the
+    # registry and nothing else, so it needs no keystore and no storage.
+    "${FLIPPER_SUBGHZ}/subghz/transmitter.c"
+    "${FLIPPER_SUBGHZ}/subghz/blocks/decoder.c"
+    "${FLIPPER_SUBGHZ}/subghz/blocks/encoder.c"
+    "${FLIPPER_SUBGHZ}/subghz/blocks/generic.c"
+    "${FLIPPER_SUBGHZ}/subghz/blocks/math.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/base.c"
+    "${FLIPPER_SUBGHZ}/toolbox/manchester_decoder.c"
+    "${FLIPPER_SUBGHZ}/toolbox/manchester_encoder.c"
+    # the static-code protocols (the rolling-code families need the keystore)
+    "${FLIPPER_SUBGHZ}/subghz/protocols/ansonic.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/bett.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/came.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/chamberlain_code.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/clemsa.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/doitrand.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/dooya.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/gate_tx.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/holtek.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/holtek_ht12x.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/hormann.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/intertechno_v3.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/linear.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/linear_delta3.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/magellan.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/marantec.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/mastercode.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/megacode.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/nice_flo.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/nice_flor_s.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/phoenix_v2.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/power_smart.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/princeton.c"
+    "${FLIPPER_SUBGHZ}/subghz/protocols/smc5326.c"
+)

@@ -407,6 +407,9 @@ Detail: [NFC.md](apps/NFC.md), [SUBGHZ.md](apps/SUBGHZ.md), [ESPECTRO.md](apps/E
 | Frequency analyser | ✅ on V1 | 35-channel plan, a floor per channel (cellular downlink and the board's own spurs were reported as signals against one shared floor); LoRa at 869.6 MHz found on 868.95 within a sweep (2026-10-06). The radio SPI bus lock fixed the CC1101 being rewritten by LoRa traffic. A remote on 433.92 not yet swept |
 | Decoding a static-code remote from the air | ✅ | A fixed-code remote decoded and named on the board |
 | Replay opening a real receiver | ✅ | The replayed signal opened a real door |
+| Remote library | ✅ host/simulator | Named remotes, independent A/B buttons, search, favourites and rename; `.sub` files preserved when associations are removed. Native LVGL screens verified on both panels and orientations; new physical workflows pending |
+| Detection assistant | ✅ host/simulator | Per-channel ambient maxima, three new hits, AM270 acquisition and release/repress confirmation → repeated protocol/key confirmation across four presets; unsupported-signal RAW fallback. Regression vectors reject stronger 927 MHz background for a 433.92 MHz remote; physical acquisition fix pending validation |
+| RAW laboratory | ✅ host/simulator | Actual vendored decoders on a cancellable worker, eight distinct results, time-based zoom/pan, separate key saving; original RAW bytes preserved. Hand-authored CAME/Princeton known-answer tests |
 | Rolling-code families (Keeloq keystore), `bin_raw` | — | Keystore cannot be shipped |
 
 ### 2.4 GHz scanner (nRF24L01) — `espectro`

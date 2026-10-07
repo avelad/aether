@@ -1,8 +1,8 @@
 idf_component_register(
-    SRCS "app_subghz.c"
+    SRCS "app_subghz.c" "subghz_workbench.c" "subghz_detection.c"
     INCLUDE_DIRS "include"
     REQUIRES assets lvgl__lvgl os_core os_i18n os_haptic os_swipe os_empty
-             os_metrics os_modal board
+             os_metrics os_modal os_input os_power board flipper_subghz subghz_library
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

@@ -60,6 +60,17 @@ cd sim
 SDL_VIDEODRIVER=dummy ./build/aether_sim --test-calculator
 ```
 
+`--test-subghz` covers the remote library, all three detection stages and the
+RAW laboratory in both orientations. Channel acquisition includes the idle
+background maximum, release/repress confirmation and a stronger fluctuating
+927 MHz interferer beside a 433.92 MHz remote. It requires an isolated `AETHER_SIM_SD`
+and supplies the keyboard fixture. It taps actual controls and checks A/B file
+separation, rename/search/unlink, RAW preservation, fonts and pan-slider ends.
+Set `AETHER_SUBGHZ_SHOTS` to an existing scratch directory for each rendered
+state, `AETHER_SUBGHZ_SPANISH=1` for Spanish, or `AETHER_SUBGHZ_NOISY=1` to
+exercise four-preset failure and the RAW fallback. Offline decoding and `.sub`
+handling are the real firmware implementations; reception is a radio fixture.
+
 `--check-slider-ends` checks each visible slider after `--shot` navigation at
 minimum and maximum, both released and pressed. It checks the renderer's actual
 knob rectangle against the parent bounds and neighbouring controls, and fails

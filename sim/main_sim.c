@@ -1589,6 +1589,7 @@ static void type_keys(const char *keys)
 #include "launcher_tests.inc"
 #include "input_tests.inc"
 #include "ring_tests.inc"
+#include "subghz_tests.inc"
 
 
 /* Swap a calibration into NVS just long enough for os_magcal_init() to load
@@ -1628,7 +1629,7 @@ int main(int argc, char **argv)
     int click_n = 0;
     bool touch = false;   /* --audit-touch: the §9 check on its own */
     bool slider_ends = false;
-    bool calculator_test = false;
+    bool calculator_test = false, subghz_test = false;
     bool remoteid_test = false;
     bool lock_test = false;
     bool ring_test = false;
@@ -1664,6 +1665,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--smoke")) smoke = true;
         if (!strcmp(argv[i], "--check-slider-ends")) slider_ends = true;
         if (!strcmp(argv[i], "--story")) story = true;
+        if (!strcmp(argv[i], "--test-subghz")) subghz_test = true;
         if (!strcmp(argv[i], "--test-calculator")) calculator_test = true;
         if (!strcmp(argv[i], "--test-remoteid")) remoteid_test = true;
         if (!strcmp(argv[i], "--test-lock")) lock_test = true;
@@ -1777,13 +1779,14 @@ int main(int argc, char **argv)
         }
     }
 
-    if ((maps_test || launcher_test || meshtastic_test || mesh_ui_test || input_test || input_extra_test) && (!getenv("AETHER_SIM_SD") ||
+    if ((subghz_test || maps_test || launcher_test || meshtastic_test || mesh_ui_test || input_test || input_extra_test) && (!getenv("AETHER_SIM_SD") ||
                      !strcmp(getenv("AETHER_SIM_SD"), "sim/sdcard") ||
                      !strcmp(getenv("AETHER_SIM_SD"), "sdcard"))) {
-        fprintf(stderr, "--test-maps/--test-launcher/--test-meshtastic/--test-mesh-ui need an isolated AETHER_SIM_SD; they modify fixtures and preferences.\n");
+        fprintf(stderr, "--test-subghz/--test-maps/--test-launcher/--test-meshtastic/--test-mesh-ui need an isolated AETHER_SIM_SD; they modify fixtures and preferences.\n");
         return 2;
     }
     /* Before anything opens the card: the sweep must never touch the real one. */
+    if (subghz_test) setenv("AETHER_KEYBOARD","1",1);
     if (smoke) smoke_sandbox_card();
 
     nvs_flash_init();
@@ -1822,6 +1825,7 @@ int main(int argc, char **argv)
     os_setup_start(start_shell);
 
     if (story) return run_story();
+    if (subghz_test) return run_subghz_test();
     if (calculator_test) return run_calculator_test();
     if (remoteid_test) return run_remoteid_test();
     if (lock_test) return run_lock_test();

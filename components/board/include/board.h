@@ -474,11 +474,20 @@ size_t board_subghz_encode(const board_subghz_signal_t *sig, int32_t *buf, size_
 typedef struct {
     uint32_t frequency;   /* Hz */
     float    peak_dbm;    /* the strongest reading seen here */
-    uint16_t hits;        /* how many sweeps found it above the floor */
+    float    floor_dbm;   /* this channel's measured floor before the hit */
+    float    hit_dbm;     /* latest hit, not the historical maximum */
+    float    rssi_dbm;    /* latest observation, including quiet readings */
+    uint32_t hits;        /* how many sweeps found it above the floor */
+    uint32_t samples;     /* distinct observations on this channel */
     uint32_t age_ms;      /* since the last hit */
+    uint32_t sample_age_ms;
 } board_subghz_peak_t;
 
 bool board_subghz_analyse_start(void);
+/* Assistant acquisition uses AM270 to reject adjacent-channel leakage. */
+bool board_subghz_analyse_start_narrow(void);
+/* Finish the idle-remote baseline and reject its observed ambient excursions. */
+bool board_subghz_analyse_begin_search(void);
 void board_subghz_analyse_stop(void);
 bool board_subghz_analysing(void);
 
@@ -550,6 +559,9 @@ size_t board_subghz_last_pulses(int32_t *buf, size_t cap);
  * Signed microseconds, positive while the carrier is on -- the .sub RAW
  * convention. */
 bool   board_subghz_record_start(void);
+/* Use a previously measured quiet floor, e.g. the assistant's channel sweep.
+ * This also works when the remote is already held down at RX start. */
+bool   board_subghz_record_start_with_floor(float floor_dbm);
 void   board_subghz_record_stop(void);
 size_t board_subghz_record_len(void);
 size_t board_subghz_record_take(int32_t *buf, size_t cap);

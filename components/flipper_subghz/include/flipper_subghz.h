@@ -171,6 +171,24 @@ size_t flipper_subghz_file_pulses(const char* path, int32_t* buf, size_t cap);
  * the caller's cue to fall back to the timings it captured. */
 size_t flipper_subghz_pulses_from_sub(const char* sub_text, int32_t* buf, size_t cap);
 
+/* Offline decoding uses independent protocol instances and never touches the
+ * radio. Run on a worker: a large capture must not occupy the LVGL task.
+ * A progress callback returning false cancels the operation. */
+typedef struct {
+    flipper_subghz_decoded_t decoded;
+    uint32_t frames;
+} flipper_subghz_decode_result_t;
+typedef bool (*flipper_subghz_decode_progress_cb)(size_t done, size_t total, void* ctx);
+bool flipper_subghz_decode_raw(
+    const int32_t* pulses, size_t count, uint32_t frequency,
+    flipper_subghz_preset_t preset, flipper_subghz_decode_result_t* results,
+    size_t capacity, size_t* found,
+    flipper_subghz_decode_progress_cb progress, void* ctx);
+
+/* Compare the complete protocol key and bit count, rather than the decoder's
+ * eight-bit hash. Timing estimates (TE/Guard_time) do not identify a button. */
+bool flipper_subghz_same_key(const char* a, const char* b);
+
 /* --- transmitting --------------------------------------------------------- */
 
 /* Replay a pulse list. Blocks until the last edge has left, then returns the

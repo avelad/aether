@@ -28,6 +28,7 @@
  * modal naming what is about to go out, on a band a person is responsible for.
  */
 #include "app_subghz.h"
+#include "subghz_workbench.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -116,11 +117,14 @@ typedef enum { MODE_LISTEN, MODE_RECORD, MODE_SAVED, MODE_ANALYSE } subghz_mode_
 
 static lv_obj_t *s_root;
 static lv_obj_t *s_body;
+static lv_obj_t *s_bar, *s_segments, *s_tuning_row;
+static bool s_relayout_pending;
 static lv_obj_t *s_seg[MODE_COUNT];
 static lv_obj_t *s_freq_chip;
 static lv_timer_t *s_tick;
 static subghz_mode_t s_mode;
 static bool s_was_wide;
+static bool s_workbench_active;
 
 /* The frequency the radio is on. Authoritative, because the analyser can hand
  * over a channel the picker does not list; s_freq_idx only says which picker
@@ -188,6 +192,7 @@ static int32_t *s_focus_pulses;
 static size_t s_focus_pulse_count;
 
 static void build_body(void);
+static void header_layout(void);
 static void build_analyse(lv_obj_t *left, lv_obj_t *right);
 static void seg_paint(void);
 
@@ -228,8 +233,8 @@ static void wake_release(void)
 
 static void wake_sync(void)
 {
-    const bool want = (s_mode == MODE_LISTEN) || (s_mode == MODE_ANALYSE) ||
-                      (s_mode == MODE_RECORD && s_recording);
+    const bool want = !s_workbench_active && ((s_mode == MODE_LISTEN) || (s_mode == MODE_ANALYSE) ||
+                      (s_mode == MODE_RECORD && s_recording));
     if (want == s_wake_held) return;
     s_wake_held = want;
     if (want) os_power_wake_lock();
@@ -629,21 +634,50 @@ static void tx_ask(lv_event_t *e)
 static void detail_save(lv_event_t *e)
 {
     (void)e;
-    char name[40];
-    /* Named by protocol and time: a person renames from Files if they care,
-     * and a name that collides silently overwrites the wrong signal. */
-    snprintf(name, sizeof(name), "%s-%lu",
-             s_focus.protocol[0] ? s_focus.protocol : "RAW",
-             (unsigned long)(lv_tick_get() / 1000u));
-    for (char *p = name; *p; p++) {
-        /* FAT rejects a handful of characters, and a protocol name can carry
-         * spaces and slashes -- the same lesson the NFC store learned. */
-        if (*p == ' ' || *p == '/' || *p == ':' || *p == '\\') *p = '_';
+    subghz_workbench_save(&s_focus,s_focus_pulses,s_focus_pulse_count,NULL);
+}
+
+static bool workbench_save(const board_subghz_signal_t *sig,const int32_t *pulses,
+                           size_t count,char *name,size_t cap)
+{
+    mkdir(SUBGHZ_DIR,0777);
+    /* A reboot resets LVGL ticks. Probe filenames before saving so neither a
+     * reboot nor two captures in one tick overwrites an existing signal. */
+    for (unsigned suffix=0;suffix<10000;suffix++) {
+        snprintf(name,cap,"signal-%lu-%u",(unsigned long)lv_tick_get(),suffix);
+        char path[128]; struct stat st;
+        snprintf(path,sizeof(path),SUBGHZ_DIR"/%s.sub",name);
+        if (stat(path,&st)==0) continue;
+        if (store_save(name,sig,pulses,count)) return true;
+        remove(path); return false;
     }
-    if (store_save(name, &s_focus, s_focus_pulses, s_focus_pulse_count)) {
-        os_haptic_click();
-        if (s_status_lbl) lv_label_set_text(s_status_lbl, T(T_SAVED_OK));
-    }
+    return false;
+}
+static void workbench_pause(void)
+{
+    s_workbench_active=true;
+    board_subghz_record_stop(); s_recording=false;
+    board_subghz_analyse_stop(); board_subghz_stop(); wake_sync();
+}
+static void workbench_send(const board_subghz_signal_t *sig,const int32_t *pulses,size_t count)
+{
+    int32_t *copy=malloc(count*sizeof(int32_t)); if (!copy) return;
+    memcpy(copy,pulses,count*sizeof(int32_t));
+    free(s_focus_pulses); s_focus_pulses=copy; s_focus_pulse_count=count; s_focus=*sig;
+    tx_ask(NULL);
+}
+static void library_open(lv_event_t *e) { (void)e; subghz_workbench_library_open(); }
+static void saved_group(lv_event_t *e)
+{
+    (void)e;
+    if (s_saved_sel>=0 && s_saved_sel<s_saved_count)
+        subghz_workbench_save(&s_focus,s_focus_pulses,s_focus_pulse_count,s_saved_names[s_saved_sel]);
+}
+static void saved_raw(lv_event_t *e)
+{
+    (void)e;
+    if (s_saved_sel>=0 && s_saved_sel<s_saved_count)
+        subghz_workbench_raw_open(&s_focus,s_focus_pulses,s_focus_pulse_count,s_saved_names[s_saved_sel]);
 }
 
 static void detail_build(lv_obj_t *root)
@@ -1116,6 +1150,9 @@ static void saved_detail(void)
     action(row, T(T_DELETE), saved_delete, 0x21262d);
     lv_obj_add_event_cb(lv_obj_get_child(row, 1), saved_delete, LV_EVENT_CLICKED,
                         (void *)(intptr_t)s_saved_sel);
+    action(s_detail_pane,T(T_GROUP),saved_group,0x21262d);
+    if (!s_focus.protocol[0] || !strcmp(s_focus.protocol,"RAW"))
+        action(s_detail_pane,T(T_RAW_LAB),saved_raw,0x1f6feb);
 }
 
 static void build_saved(lv_obj_t *left, lv_obj_t *right)
@@ -1581,8 +1618,8 @@ static void build_body(void)
     lv_obj_set_flex_flow(s_body, w ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
 
     lv_obj_t *left = lv_obj_create(s_body);
-    lv_obj_set_height(left, LV_PCT(100));
-    lv_obj_set_flex_grow(left, w ? 3 : 1);
+    lv_obj_set_size(left,w?0:LV_PCT(100),w?LV_PCT(100):0);
+    lv_obj_set_flex_grow(left,w?3:(s_mode==MODE_SAVED?2:1));
     lv_obj_set_style_bg_opa(left, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(left, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(left, 0, LV_PART_MAIN);
@@ -1591,8 +1628,8 @@ static void build_body(void)
     lv_obj_set_scrollable(left, false);
 
     lv_obj_t *right = lv_obj_create(s_body);
-    lv_obj_set_height(right, LV_PCT(100));
-    lv_obj_set_flex_grow(right, 2);
+    lv_obj_set_size(right,w?0:LV_PCT(100),w?LV_PCT(100):(s_mode==MODE_SAVED?0:LV_SIZE_CONTENT));
+    lv_obj_set_flex_grow(right,w?2:(s_mode==MODE_SAVED?3:0));
     lv_obj_set_style_bg_opa(right, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(right, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(right, 0, LV_PART_MAIN);
@@ -1625,6 +1662,8 @@ static void seg_clicked(lv_event_t *e)
         board_subghz_analyse_stop();
         board_subghz_start(s_freq_hz, (uint8_t)s_preset);
     }
+    if ((m==MODE_LISTEN || m==MODE_RECORD) && !board_subghz_running())
+        board_subghz_start(s_freq_hz,(uint8_t)s_preset);
     set_mode(m);
 }
 
@@ -1638,6 +1677,11 @@ static void tick(lv_timer_t *t)
 {
     (void)t;
     wake_sync();
+    if (s_workbench_active) return;
+    if (s_relayout_pending) {
+        s_relayout_pending=false; s_was_wide=wide();
+        header_layout(); build_body();
+    }
 
     if (s_mode == MODE_LISTEN) {
         board_subghz_signal_t *fresh = s_fresh;
@@ -1719,19 +1763,33 @@ static void tick(lv_timer_t *t)
     }
 }
 
+/* Resize handlers only request a later rebuild. Creating widgets while LVGL
+ * is resolving a flex layout can keep the layout from ever settling. */
 static void on_resize(lv_event_t *e)
 {
     (void)e;
-    const bool w = wide();
-    if (w == s_was_wide || !s_root) return;
-    s_was_wide = w;
-    build_body();
+    if(s_root && wide()!=s_was_wide) s_relayout_pending=true;
+}
+
+static void header_layout(void)
+{
+    const bool w=wide();
+    lv_obj_set_flex_flow(s_bar,w?LV_FLEX_FLOW_ROW:LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_width(s_segments,w?LV_PCT(55):LV_PCT(100));
+    lv_obj_set_size(s_tuning_row,w?0:LV_PCT(100),OS_CHIP_H);
+    lv_obj_set_flex_grow(s_tuning_row,w?1:0);
+    /* Only a row distributes horizontal space. A growing frequency button
+     * inside a content-sized column collapsed to zero height in portrait. */
+    lv_obj_set_width(s_freq_chip,0);
+    lv_obj_set_flex_grow(s_freq_chip,1);
 }
 
 static lv_obj_t *seg_button(lv_obj_t *bar, const char *text, int idx)
 {
     lv_obj_t *b = lv_button_create(bar);
+    lv_obj_set_width(b, 0);
     lv_obj_set_flex_grow(b, 1);
+    lv_obj_set_style_pad_hor(b, 4, LV_PART_MAIN);
     lv_obj_set_height(b, OS_CHIP_H);
     lv_obj_set_ext_click_area(b, OS_CHIP_EXT);
     lv_obj_set_style_radius(b, 8, LV_PART_MAIN);
@@ -1747,10 +1805,14 @@ static lv_obj_t *seg_button(lv_obj_t *bar, const char *text, int idx)
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
-    s_was_wide = wide();
+    s_was_wide = wide(); s_relayout_pending=false;
     s_signal_count = 0;
     s_drawn_count = 0;
     s_recording = false;
+    s_workbench_active = false;
+    const subghz_workbench_port_t workbench={.load=store_load,.save=workbench_save,
+        .send=workbench_send,.pause=workbench_pause};
+    subghz_workbench_init(&workbench);
     /* BEFORE the segment bar is built, because that bar paints from it. The
      * app always opens on Escuchar; a static that survived the last close was
      * what made it open showing Guardados. */
@@ -1765,18 +1827,18 @@ static void on_create(lv_obj_t *root)
 
     /* The header: the three segments and the frequency, in one row when there
      * is width for it. */
-    lv_obj_t *bar = lv_obj_create(root);
+    lv_obj_t *bar = lv_obj_create(root); s_bar=bar;
     lv_obj_set_width(bar, LV_PCT(100));
     lv_obj_set_height(bar, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(bar, OS_CHIP_GAP, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(bar, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(bar, OS_CHIP_GAP, LV_PART_MAIN);
     lv_obj_set_flex_flow(bar, wide() ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollable(bar, false);
 
-    lv_obj_t *segs = lv_obj_create(bar);
+    lv_obj_t *segs = lv_obj_create(bar); s_segments=segs;
     lv_obj_set_width(segs, wide() ? LV_PCT(55) : LV_PCT(100));
     lv_obj_set_height(segs, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(segs, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -1791,21 +1853,43 @@ static void on_create(lv_obj_t *root)
     s_seg[3] = seg_button(segs, T(T_ANALYSE), MODE_ANALYSE);
     seg_paint();
 
-    s_freq_chip = lv_button_create(bar);
+    s_tuning_row=lv_obj_create(bar);
+    lv_obj_set_style_bg_opa(s_tuning_row,LV_OPA_TRANSP,LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_tuning_row,0,LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_tuning_row,0,LV_PART_MAIN);
+    lv_obj_set_style_pad_column(s_tuning_row,OS_CHIP_GAP,LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_tuning_row,LV_FLEX_FLOW_ROW);
+    lv_obj_set_scrollable(s_tuning_row,false);
+    lv_obj_set_clickable(s_tuning_row,false);
+    s_freq_chip = lv_button_create(s_tuning_row);
     lv_obj_set_flex_grow(s_freq_chip, 1);
     lv_obj_set_height(s_freq_chip, OS_CHIP_H);
+    lv_obj_set_style_pad_ver(s_freq_chip, 4, LV_PART_MAIN);
     lv_obj_set_ext_click_area(s_freq_chip, OS_CHIP_EXT);
     lv_obj_set_style_radius(s_freq_chip, 8, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(s_freq_chip, 0, LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_freq_chip, lv_color_hex(0x161b22), LV_PART_MAIN);
     lv_obj_add_event_cb(s_freq_chip, freq_sheet, LV_EVENT_CLICKED, NULL);
     lv_obj_t *fl = lv_label_create(s_freq_chip);
+    lv_obj_set_width(fl, LV_PCT(100));
+    lv_label_set_long_mode(fl, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_font(fl, &aether_font_16, LV_PART_MAIN);
     lv_obj_center(fl);
     freq_chip_paint();
+    lv_obj_t *library_button=lv_button_create(s_tuning_row);
+    lv_obj_set_size(library_button,LV_SIZE_CONTENT,OS_CHIP_H);
+    lv_obj_set_ext_click_area(library_button,OS_CHIP_EXT);
+    lv_obj_set_style_shadow_width(library_button,0,LV_PART_MAIN);
+    lv_obj_set_style_bg_color(library_button,lv_color_hex(0x161b22),LV_PART_MAIN);
+    lv_obj_add_event_cb(library_button,library_open,LV_EVENT_CLICKED,NULL);
+    lv_obj_t *library_label=lv_label_create(library_button);
+    lv_label_set_text(library_label,T(T_LIBRARY));
+    lv_obj_set_style_text_font(library_label,&aether_font_20,LV_PART_MAIN);
+    lv_obj_center(library_label);
+    header_layout();
 
     s_body = lv_obj_create(root);
-    lv_obj_set_width(s_body, LV_PCT(100));
+    lv_obj_set_size(s_body,LV_PCT(100),0);
     lv_obj_set_flex_grow(s_body, 1);
     lv_obj_set_style_bg_opa(s_body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_body, 0, LV_PART_MAIN);
@@ -1827,12 +1911,21 @@ static void on_create(lv_obj_t *root)
 
 static void on_resume(void)
 {
+    if (s_workbench_active) {
+        s_workbench_active=false;
+        if (s_mode==MODE_ANALYSE) board_subghz_analyse_start();
+        else if (s_mode==MODE_LISTEN || s_mode==MODE_RECORD) board_subghz_start(s_freq_hz,(uint8_t)s_preset);
+        wake_sync();
+    }
     /* A detail view may have saved or deleted something. */
-    if (s_mode == MODE_SAVED) build_body();
+    if(s_relayout_pending) {
+        s_relayout_pending=false; s_was_wide=wide(); header_layout(); build_body();
+    } else if (s_mode == MODE_SAVED) build_body();
 }
 
 static void on_destroy(void)
 {
+    subghz_workbench_cleanup();
     if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
     board_subghz_record_stop();
     board_subghz_analyse_stop();
@@ -1845,7 +1938,7 @@ static void on_destroy(void)
     s_focus_pulses = NULL;
     s_focus_pulse_count = 0;
     s_recording = false;
-    s_root = s_body = NULL;
+    s_root = s_body = s_bar = s_segments = s_tuning_row = NULL;
     s_list = s_detail_pane = NULL;
     s_freq_chip = NULL;
     s_seg[0] = s_seg[1] = s_seg[2] = NULL;

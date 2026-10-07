@@ -64,7 +64,7 @@ the chip tuned behind the wrong filter, so `set_antenna()` retries.
 | `components/flipper_core/` | ours | The chip-free Furi shim shared with NFC: threads, flags, mutexes, `FuriString`, RNG, GPIO sentinels, crash handler — and `lib/flipper_format` + `lib/toolbox/stream` over a Storage shim on stdio (`flipper_storage.c`). They live here, not in either port, because NFC carried link-only stubs for the same symbols and two definitions do not link |
 | `components/flipper_subghz/` | ours | The ESP-IDF seam (§4) |
 | `components/board/board_subghz.cpp` | ours | Rail, antenna path, chip handoff, plain-C API |
-| `components/app_subghz/` | ours | The app: Listen, Record, Saved, Analyse |
+| `components/app_subghz/` | ours | The app: Listen, Record, Saved, Analyse and the workbench |
 
 ---
 
@@ -211,10 +211,91 @@ clickable by default and swallowed every press on a list row's protocol name.
 Four segments — **Listen, Record, Saved, Analyse** — with a frequency chip that
 also shows which antenna path is in circuit. Landscape is two panes (list left,
 live signal or record right, per [UI-DESIGN.md](../UI-DESIGN.md)); portrait stacks
-them. The keyboard is optional even here: every action is a touch target.
+them. In portrait the frequency and Remotes action share a separate full-width
+row; the signal list and live monitor also span the full width. Rotation
+recomposes these panes from a UI timer, rather than creating widgets inside a
+resize event. The keyboard is optional even here: every action is a touch target.
 
 **Sending asks first, every time**, naming the protocol, frequency and
 modulation about to go out. Not a setting, not a first-run warning.
+
+### 6.1 Remote library
+
+The **Remotes** button opens a searchable library. Each remote has a name,
+a favourite flag and separately named buttons, initially **A**, **B**, etc.
+Adding a second button is an explicit choice of the existing remote when
+saving: neither matching frequencies nor protocol serial numbers prove two
+signals came from the same physical remote. Live reception also compares the
+complete serialized key and bit count, rather than an eight-bit hash, so two
+buttons cannot disappear into a hash collision.
+
+The library stores up to 32 remotes and 128 button associations in
+`/sdcard/subghz/library.tsv`. Every button points to its own unchanged `.sub`
+file. Renaming or removing an association never changes or deletes that file.
+The index is written to a temporary file; FAT replacement keeps a backup until
+the replacement succeeds, and a missing index can recover that backup. An
+invalid index is reported rather than silently replaced with an empty library.
+Transmission retains the app's existing per-shot confirmation; Nice FloR-S
+is identified as rolling and remains unavailable for replay.
+
+### 6.2 Detection assistant
+
+**Add** walks through three actual radio operations:
+
+1. Measure the band with the remote idle for at least two seconds and two
+   completed analyser passes. Each channel retains its own floor and maximum
+   ambient excursion; a search hit must exceed that idle maximum by 6 dB as
+   well as the adaptive floor margin. This includes fluctuating background
+   carriers, not just their quiet troughs.
+2. Ask the user to hold a button. AM270 narrows acquisition to reduce adjacent
+   channel leakage. Only three new radio hits since the baseline can qualify;
+   polling a remembered peak does not count. Rank the latest hit against its
+   own floor. Ask the user to release and press the same button again: three
+   distinct quiet observations over at least 500 ms, followed by three new
+   hits, link the candidate to that action. A carrier that never stops is
+   rejected after six seconds and the search continues on other channels.
+3. Stop the sweep, tune that channel and try AM650, AM270, FM238 and FM476 for
+   three seconds each. Two or more decoded frames with the same complete key
+   confirm a result. Unsupported signals can be saved as RAW instead.
+
+The result includes protocol, frequency, bit count, serialized key, fixed or
+rolling status and the actual matched-frame count. Cancelling, repeating or
+leaving the view stops its capture. The assistant holds a wake lock only while
+measuring or receiving. A recorder seeded from the candidate's measured floor
+keeps a short pre-trigger and the entire triggered burst through its trailing
+quiet interval, so low RSSI between bits does not remove frame boundaries.
+The channel search covers the existing analyser plan; it is not a continuous
+search across every possible CC1101 frequency.
+
+### 6.3 RAW laboratory
+
+Saved RAW files open a time-based waveform with zoom and a pan slider.
+**Decode** feeds the captured signed durations, in order, to independent
+instances of the same registered protocol decoders on a worker task. It does
+not retune or transmit. Closing the screen cancels without waiting for the
+worker; the worker owns its input and never touches LVGL objects.
+
+Results group by protocol and complete key, count matching frames and expose
+up to eight distinct signals from one sample. Saving a recognised result writes
+a new key file and offers the same remote grouping flow. The original RAW
+file remains unchanged. A negative result means no supported decoder matched
+the available timings; incomplete captures and unsupported rolling families
+remain possible. Inspection is limited to the first 16,384 runs, with a visible
+limit notice. No leading gap or extra frame is fabricated to obtain a match.
+
+The host links the real protocol decoders, `.sub` reader/writer and encoders;
+only radio measurements and on-air reception are fixtures. Known-answer tests
+use hand-authored CAME and Princeton timings with expected keys fixed before
+decoding. `--test-subghz` taps production controls, checks separate A/B files,
+rename/search/unlink, RAW preservation and slider endpoints in both orientations.
+The acquisition classifier and state machine have independent RSSI/action
+vectors: stronger fluctuating 927 MHz background versus a 433.92 MHz remote,
+repeated polling without new measurements, release/repress, and rejection of
+a continuous interferer. The UI fixture exercises that same classifier; it
+does not decode a signal on a wrong frequency. The new acquisition workflow
+still needs verification with the user's physical remote after the fix.
+Set `AETHER_SUBGHZ_NOISY=1` for the unsupported-signal path and
+`AETHER_SUBGHZ_SHOTS` to a scratch directory for rendered screenshots.
 
 ## 7. Boundaries
 

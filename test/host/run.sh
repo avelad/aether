@@ -577,3 +577,24 @@ cc -std=c2x -w -O1 \
    libraries/flipper-subghz/lib/toolbox/strint.c \
    -o /tmp/aether_sub_test
 /tmp/aether_sub_test
+
+# Real offline protocol decoding, using hand-authored known-answer timings.
+python3 test/host/run_subghz.py
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/app_subghz -I components/board/include \
+   test/host/test_subghz_detection.c components/app_subghz/subghz_detection.c \
+   -o /tmp/aether_subghz_detection_test
+/tmp/aether_subghz_detection_test
+cc -std=c11 -Wall -Wextra -Werror -O1 -I components/subghz_library/include \
+   components/subghz_library/subghz_library.c test/host/test_subghz_library.c \
+   -o /tmp/aether_subghz_library_test
+/tmp/aether_subghz_library_test
+
+# Run the same independently authored index vectors against FAT rename rules.
+cc -std=c11 -Wall -Wextra -Werror -O1 -I components/subghz_library/include \
+   -Drename=sg_test_fat_rename -c components/subghz_library/subghz_library.c \
+   -o /tmp/aether_subghz_library_fat.o
+cc -std=c11 -Wall -Wextra -Werror -O1 -I components/subghz_library/include \
+   /tmp/aether_subghz_library_fat.o test/host/test_subghz_library.c \
+   -o /tmp/aether_subghz_library_fat_test
+/tmp/aether_subghz_library_fat_test

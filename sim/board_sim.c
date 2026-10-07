@@ -868,23 +868,28 @@ const char *board_degraded(void)
  * the firmware will actually produce -- multi-line, with its own field names.
  *
  * AETHER_SUBGHZ_QUIET=1 gives the empty band instead, for the empty state. */
+#include "flipper_subghz.h"
 static bool s_sg_running;
 static bool s_sg_recording;
 static uint32_t s_sg_freq;
 static uint8_t s_sg_preset;
 static int s_sg_ticks;
 static size_t s_sg_record_len;
+static uint32_t s_sg_record_started;
 
 static const board_subghz_signal_t SG_SCRIPT[] = {
     {
         .protocol = "Princeton",
-        .text = "Princeton 24bit\nKey:0x004C5A31\nSn:0x04C5A Btn:1\nTe:402us",
+        .text = "Princeton 24bit\nKey:0x004C5A31\nSn:0x4C5A3 Btn:1\nTe:400us",
         .hash = 0x5A,
         .frequency = 433920000u,
         .preset = 0,
         .age_ms = 2000,
         .count = 4,
-        .pulses = 148,
+        .pulses = 151,
+        .sub = "Filetype: Flipper SubGhz Key File\nVersion: 1\n"
+               "Frequency: 433920000\nPreset: FuriHalSubGhzPresetOok650Async\n"
+               "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 4C 5A 31\nTE: 400\nGuard_time: 36\n",
     },
     {
         .protocol = "CAME",
@@ -895,6 +900,9 @@ static const board_subghz_signal_t SG_SCRIPT[] = {
         .age_ms = 40000,
         .count = 2,
         .pulses = 96,
+        .sub = "Filetype: Flipper SubGhz Key File\nVersion: 1\n"
+               "Frequency: 433920000\nPreset: FuriHalSubGhzPresetOok650Async\n"
+               "Protocol: CAME\nBit: 12\nKey: 00 00 00 00 00 00 00 E1\n",
     },
     /* A rolling code, so the refusal path and its card are on screen in the
      * simulator and not only in front of a real gate. Nice FloR-S is what a
@@ -917,35 +925,26 @@ static const board_subghz_signal_t SG_SCRIPT[] = {
                "Preset: FuriHalSubGhzPresetOok650Async\n"
                "Protocol: Nice FloR-S\n"
                "Bit: 52\n"
-               "Key: 00 1A 72 B0 04 C5 A3 10\n",
+               "Key: 00 01 A7 2B 00 4C 5A 31\n",
     },
 };
 
 bool board_subghz_protocol_is_rolling(const char *protocol)
 {
-    return protocol && strcmp(protocol, "Nice FloR-S") == 0;
-}
-
-/* `.sub` on the host. The firmware writes this through Flipper's own
- * flipper_format; here it is written by hand, because the simulator links no
- * part of the radio stack. Same keys, same order, same spelling -- enough for
- * the UI to save, list and reopen a signal, and for a person to read the file.
- * The format itself is proven by test/host/test_subghz_sub.c, not here. */
-static const char *sg_preset_name(uint8_t preset)
-{
-    switch (preset) {
-    case 1:  return "FuriHalSubGhzPresetOok270Async";
-    case 2:  return "FuriHalSubGhzPreset2FSKDev238Async";
-    case 3:  return "FuriHalSubGhzPreset2FSKDev476Async";
-    default: return "FuriHalSubGhzPresetOok650Async";
-    }
+    return flipper_subghz_protocol_is_rolling(protocol);
 }
 
 /* --- the analyser, scripted ------------------------------------------------
  * A sweep the UI can be photographed against: three channels that answer and a
  * cursor that walks the band. The real one is board_subghz.cpp's. */
 static bool s_sg_sweeping;
-static uint32_t s_sg_sweep_ticks;
+static uint32_t s_sg_sweep_ticks, s_sg_sweep_started;
+#include "subghz_acquisition.h"
+static bool s_sg_narrow, s_sg_baseline;
+static sg_acquisition_t s_sg_channels[2];
+static board_subghz_peak_t s_sg_peaks[2];
+static uint32_t s_sg_pass, s_sg_hit_when[2], s_sg_sample_when;
+static uint32_t sp_now_ms(void);
 
 static const uint32_t SG_SWEEP[] = {
     300000000u, 315000000u, 330000000u, 390000000u, 418000000u, 433420000u,
@@ -959,7 +958,52 @@ bool board_subghz_analyse_start(void)
     s_sg_running = false;
     s_sg_sweeping = true;
     s_sg_sweep_ticks = 0;
+    s_sg_sweep_started = sp_now_ms();
+    s_sg_narrow = false;
     return true;
+}
+
+bool board_subghz_analyse_start_narrow(void)
+{
+    if (!board_subghz_analyse_start()) return false;
+    s_sg_narrow = s_sg_baseline = true; s_sg_pass = 0;
+    for (int i = 0; i < 2; i++) {
+        sg_acquisition_init(&s_sg_channels[i]);
+        s_sg_peaks[i] = (board_subghz_peak_t){.frequency=i?927000000u:433920000u,.peak_dbm=-127};
+        s_sg_hit_when[i] = 0;
+    }
+    return true;
+}
+
+static void sg_acquisition_fixture(void)
+{
+    uint32_t target = (sp_now_ms() - s_sg_sweep_started) / (4u * SG_SWEEP_COUNT);
+    while (s_sg_pass < target) {
+        s_sg_pass++;
+        s_sg_sample_when = s_sg_sweep_started + s_sg_pass * 4u * SG_SWEEP_COUNT;
+        /* The stronger 927 MHz ambient signal fluctuates with the remote idle
+         * too. The 433.92 MHz carrier follows the user's press/release. */
+        float readings[2] = {s_sg_baseline || getenv("AETHER_SUBGHZ_REMOTE_RELEASED")?-95:-58,
+                             s_sg_pass%4?-75:-48};
+        for (int i = 0; i < 2; i++) {
+            board_subghz_peak_t* p = &s_sg_peaks[i];
+            bool hit = sg_acquisition_observe(&s_sg_channels[i],readings[i],s_sg_baseline);
+            p->rssi_dbm = readings[i]; p->samples++;
+            if (hit) {
+                p->hits++; p->floor_dbm = s_sg_channels[i].floor; p->hit_dbm = readings[i];
+                if (readings[i] > p->peak_dbm) p->peak_dbm = readings[i];
+                s_sg_hit_when[i] = s_sg_sample_when;
+            }
+        }
+    }
+}
+
+bool board_subghz_analyse_begin_search(void)
+{
+    if (!s_sg_sweeping) return false;
+    sg_acquisition_fixture();
+    for (int i = 0; i < 2; i++) sg_acquisition_search(&s_sg_channels[i]);
+    s_sg_baseline = false; return true;
 }
 
 void board_subghz_analyse_stop(void) { s_sg_sweeping = false; }
@@ -1088,11 +1132,19 @@ uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *out, uint8_t max)
 {
     if (!out || max == 0 || !s_sg_sweeping) return 0;
     if (getenv("AETHER_SUBGHZ_QUIET")) return 0;
+    if (s_sg_narrow) {
+        sg_acquisition_fixture(); uint8_t n = 0; uint32_t now = sp_now_ms();
+        for (int i = 0; i < 2 && n < max; i++) if (s_sg_peaks[i].hits) {
+            out[n] = s_sg_peaks[i]; out[n].age_ms = now - s_sg_hit_when[i];
+            out[n].sample_age_ms = now - s_sg_sample_when; n++;
+        }
+        return n;
+    }
 
     /* Six, not three: the list has to OVERFLOW for the scroll to be worth
      * testing, and the scroll is what the in-place row update exists for. */
     static const struct { uint32_t hz; float dbm; uint16_t hits; uint32_t age; } SCRIPT[] = {
-        { 433920000u, -42.0f, 6, 2000 },
+        { 433920000u, -42.0f, 6, 0 },
         { 868350000u, -71.0f, 1, 14000 },
         { 434420000u, -76.0f, 2, 18000 },
         { 315000000u, -88.0f, 1, 31000 },
@@ -1102,8 +1154,10 @@ uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *out, uint8_t max)
     const uint8_t have = (uint8_t)(sizeof(SCRIPT) / sizeof(SCRIPT[0]));
     const uint8_t n = have < max ? have : max;
     for (uint8_t i = 0; i < n; i++) {
+        memset(&out[i],0,sizeof(out[i]));
         out[i].frequency = SCRIPT[i].hz;
         out[i].peak_dbm = SCRIPT[i].dbm;
+        out[i].floor_dbm = -96.0f;
         out[i].hits = SCRIPT[i].hits;
         out[i].age_ms = SCRIPT[i].age;
     }
@@ -1113,7 +1167,7 @@ uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *out, uint8_t max)
 void board_subghz_analyse_state(uint32_t *frequency, float *rssi,
                                 uint16_t *index, uint16_t *total, uint32_t *sweeps)
 {
-    s_sg_sweep_ticks++;
+    s_sg_sweep_ticks = (sp_now_ms() - s_sg_sweep_started) / 4u;
     const int i = (int)(s_sg_sweep_ticks % SG_SWEEP_COUNT);
     if (frequency) *frequency = SG_SWEEP[i];
     if (rssi) *rssi = -92.0f + (float)((s_sg_sweep_ticks * 11) % 45);
@@ -1122,92 +1176,48 @@ void board_subghz_analyse_state(uint32_t *frequency, float *rssi,
     if (sweeps) *sweeps = s_sg_sweep_ticks / SG_SWEEP_COUNT;
 }
 
-/* No encoder in the simulator -- the answer is "fall back to the recording",
- * which is what 0 means. */
+/* The host uses the same file format and protocol encoders as the device.
+ * Only the radio measurements and on-air signals are fixtures. */
 size_t board_subghz_encode(const board_subghz_signal_t *sig, int32_t *buf, size_t cap)
 {
-    (void)sig; (void)buf; (void)cap;
-    return 0;
+    if (!sig || !buf || !cap || !sig->sub[0]) return 0;
+    return flipper_subghz_pulses_from_sub(sig->sub, buf, cap);
 }
 
 bool board_subghz_save(const char *path, const board_subghz_signal_t *sig,
                        const int32_t *pulses, size_t count)
 {
     if (!path || !sig) return false;
-    FILE *f = fopen(path, "w");
-    if (!f) return false;
-
-    if (sig->sub[0]) {
-        fputs(sig->sub, f);
-    } else {
-        fprintf(f, "Filetype: Flipper SubGhz RAW File\nVersion: 1\n");
-        fprintf(f, "Frequency: %u\n", (unsigned)sig->frequency);
-        fprintf(f, "Preset: %s\n", sg_preset_name(sig->preset));
-        fprintf(f, "Protocol: RAW\n");
-        for (size_t i = 0; i < count; i += 512) {
-            const size_t n = (count - i) < 512 ? (count - i) : 512;
-            fputs("RAW_Data:", f);
-            for (size_t k = 0; k < n; k++) fprintf(f, " %d", (int)pulses[i + k]);
-            fputc('\n', f);
-        }
-    }
-    fclose(f);
-    return true;
+    if (sig->sub[0]) return flipper_subghz_file_save_key(path, sig->sub);
+    return flipper_subghz_file_save_raw(path, sig->frequency,
+               (flipper_subghz_preset_t)sig->preset, pulses, count);
 }
 
 bool board_subghz_load(const char *path, board_subghz_signal_t *sig,
                        int32_t *pulses, size_t cap, size_t *count)
 {
     if (!path || !sig) return false;
-    FILE *f = fopen(path, "r");
-    if (!f) return false;
-
     memset(sig, 0, sizeof(*sig));
     if (count) *count = 0;
-    size_t n = 0;
-    bool is_raw = false;
-    char line[1024];
-
-    while (fgets(line, sizeof(line), f)) {
-        if (!strncmp(line, "Frequency: ", 11)) {
-            sig->frequency = (uint32_t)strtoul(line + 11, NULL, 10);
-        } else if (!strncmp(line, "Preset: ", 8)) {
-            if (strstr(line, "Ook270")) sig->preset = 1;
-            else if (strstr(line, "2FSKDev238")) sig->preset = 2;
-            else if (strstr(line, "2FSKDev476")) sig->preset = 3;
-            else sig->preset = 0;
-        } else if (!strncmp(line, "Protocol: ", 10)) {
-            snprintf(sig->protocol, sizeof(sig->protocol), "%s", line + 10);
-            sig->protocol[strcspn(sig->protocol, "\r\n")] = '\0';
-            is_raw = strcmp(sig->protocol, "RAW") == 0;
-        } else if (!strncmp(line, "RAW_Data:", 9) && pulses) {
-            char *p = line + 9;
-            while (n < cap) {
-                char *end = NULL;
-                long v = strtol(p, &end, 10);
-                if (end == p) break;
-                pulses[n++] = (int32_t)v;
-                p = end;
-            }
+    flipper_subghz_file_info_t info;
+    if (!flipper_subghz_file_info(path, &info)) return false;
+    snprintf(sig->protocol, sizeof(sig->protocol), "%s", info.protocol);
+    sig->frequency = info.frequency;
+    sig->preset = (uint8_t)info.preset;
+    sig->rolling = flipper_subghz_protocol_is_rolling(info.protocol);
+    if (strcmp(info.protocol, "RAW")) {
+        FILE *f = fopen(path, "r");
+        if (f) {
+            size_t n = fread(sig->sub, 1, sizeof(sig->sub) - 1, f);
+            sig->sub[n] = 0;
+            fclose(f);
         }
     }
-    fclose(f);
-
-    /* A key file: carry its own text back, the way the firmware does. */
-    if (!is_raw) {
-        FILE *g = fopen(path, "r");
-        if (g) {
-            const size_t got = fread(sig->sub, 1, sizeof(sig->sub) - 1, g);
-            sig->sub[got] = '\0';
-            fclose(g);
-        }
-        /* No encoder here, so a key file yields the scripted frame instead. */
-        if (pulses && cap) n = board_subghz_last_pulses(pulses, cap);
+    if (pulses && cap) {
+        size_t n = flipper_subghz_file_pulses(path, pulses, cap);
+        sig->pulses = (uint32_t)n;
+        if (count) *count = n;
     }
-
-    sig->rolling = board_subghz_protocol_is_rolling(sig->protocol);
-    sig->pulses = (uint32_t)n;
-    if (count) *count = n;
     return true;
 }
 
@@ -1223,7 +1233,7 @@ bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
     return true;
 }
 
-void board_subghz_stop(void) { s_sg_running = false; s_sg_recording = false; }
+void board_subghz_stop(void) { board_subghz_record_stop(); s_sg_running = false; }
 bool board_subghz_running(void) { return s_sg_running; }
 board_radio_state_t board_subghz_activity(uint32_t *e)
 {
@@ -1258,7 +1268,17 @@ uint8_t board_subghz_signals(board_subghz_signal_t *out, uint8_t max)
     /* Before the QUIET check, not after: the clock behind the RSSI wander is
      * this counter, and a quiet band still has a band. */
     s_sg_ticks++;
-    if (getenv("AETHER_SUBGHZ_QUIET")) return 0;
+    if (getenv("AETHER_SUBGHZ_QUIET") || getenv("AETHER_SUBGHZ_NOISY")) return 0;
+    if (s_sg_narrow && s_sg_freq != 433920000u) return 0;
+    const char *only = getenv("AETHER_SUBGHZ_PROTOCOL");
+    if (only) {
+        for (size_t i = 0; i < sizeof(SG_SCRIPT)/sizeof(SG_SCRIPT[0]); i++) {
+            if (strcmp(only, SG_SCRIPT[i].protocol)) continue;
+            out[0] = SG_SCRIPT[i]; out[0].frequency = s_sg_freq; out[0].preset = s_sg_preset;
+            return 1;
+        }
+        return 0;
+    }
     /* All three arrive within the first couple of seconds of listening. */
     const uint8_t have = s_sg_ticks > 2 ? 3 : (s_sg_ticks > 1 ? 2 : 1);
     const uint8_t n = have < max ? have : max;
@@ -1276,15 +1296,17 @@ void board_subghz_clear(void) { s_sg_ticks = 0; }
 size_t board_subghz_last_pulses(int32_t *buf, size_t cap)
 {
     if (!buf || cap == 0) return 0;
-    /* A plausible Princeton parcel: a long sync low, then 24 wide/narrow bit
-     * pairs. Enough that the detail view's count is a real number and a saved
-     * file round-trips through the store. */
+    /* Independent timing fixture: Princeton 0x4C5A31, 400/1200 us,
+     * three complete frames. Offline decoding still runs the real stack. */
     size_t n = 0;
-    if (n < cap) buf[n++] = -9640;
-    for (int bit = 0; bit < 24 && n + 1 < cap; bit++) {
-        const bool one = (0x4C5A31u >> (23 - bit)) & 1u;
-        buf[n++] = one ? 1206 : 402;
-        buf[n++] = one ? -402 : -1206;
+    buf[n++] = -14400;
+    for (int frame = 0; frame < 3; frame++) {
+        for (int bit = 23; bit >= 0 && n + 1 < cap; bit--) {
+            const bool one = (0x4C5A31u >> bit) & 1u;
+            buf[n++] = one ? 1200 : 400;
+            buf[n++] = one ? -400 : -1200;
+        }
+        if (n + 1 < cap) { buf[n++] = 400; buf[n++] = -14400; }
     }
     return n;
 }
@@ -1294,21 +1316,40 @@ bool board_subghz_record_start(void)
     if (!s_sg_running) return false;
     s_sg_recording = true;
     s_sg_record_len = 0;
+    s_sg_record_started = sp_now_ms();
     return true;
 }
 
-void board_subghz_record_stop(void) { s_sg_recording = false; }
+bool board_subghz_record_start_with_floor(float floor_dbm)
+{
+    (void)floor_dbm;
+    return board_subghz_record_start();
+}
+
+void board_subghz_record_stop(void) {
+    board_subghz_record_len(); s_sg_recording = false;
+}
 
 size_t board_subghz_record_len(void)
 {
     /* Grows while recording, the way a real capture does. */
-    if (s_sg_recording) s_sg_record_len += 37;
+    if (s_sg_recording) {
+        size_t n = (sp_now_ms() - s_sg_record_started) / 4u;
+        s_sg_record_len = n < 151 ? n : 151;
+    }
     return s_sg_record_len;
 }
 
 size_t board_subghz_record_take(int32_t *buf, size_t cap)
 {
-    return board_subghz_last_pulses(buf, cap);
+    size_t n = board_subghz_record_len();
+    if (n > cap) n = cap;
+    if (!buf || !n) return 0;
+    if (getenv("AETHER_SUBGHZ_NOISY")) {
+        for (size_t i = 0; i < n; i++) buf[i] = i & 1 ? -211 : 137;
+        return n;
+    }
+    return board_subghz_last_pulses(buf, n);
 }
 
 bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,

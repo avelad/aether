@@ -73,6 +73,7 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/maptile/*.c
                    ${ROOT}/components/rfscan_acc/*.c
                    ${ROOT}/components/spec_acc/*.c
+                   ${ROOT}/components/subghz_library/*.c
                    ${ROOT}/components/scan_metrics/*.c
                    ${ROOT}/components/scan_table/*.c
                    ${ROOT}/components/ident_cache/*.c
@@ -146,6 +147,29 @@ find_package(CURL REQUIRED)
 target_link_libraries(aether_sim PRIVATE CURL::libcurl)
 
 add_dependencies(aether_sim lvconf)
+
+# Offline Sub-GHz analysis runs the actual protocol decoders on the host too.
+# Chip/RMT/SPI sources remain excluded; board_sim still owns the radio fixture.
+include(${ROOT}/components/flipper_subghz/protocol_sources.cmake)
+include(${ROOT}/components/flipper_core/format_sources.cmake)
+set(SUBGHZ_HOST_SRCS
+    ${ROOT}/components/flipper_subghz/flipper_subghz_decode.c
+    ${ROOT}/components/flipper_subghz/flipper_subghz_file.c
+    ${ROOT}/components/flipper_subghz/flipper_subghz_protocol_defs.c
+    ${ROOT}/components/flipper_subghz/flipper_subghz_stubs.c
+    ${ROOT}/components/flipper_core/flipper_furi_string.c
+    ${ROOT}/components/flipper_core/flipper_storage.c
+    ${FLIPPER_SUBGHZ_PROTOCOL_SRCS} ${FLIPPER_FORMAT_SRCS})
+target_sources(aether_sim PRIVATE flipper_host.c ${SUBGHZ_HOST_SRCS})
+target_include_directories(aether_sim PRIVATE
+    ${ROOT}/components/flipper_subghz/shim
+    ${ROOT}/components/flipper_core/shim
+    ${FLIPPER_SUBGHZ}/.. ${FLIPPER_SUBGHZ} ${FLIPPER_SUBGHZ}/subghz
+    ${FLIPPER_SUBGHZ}/drivers ${FLIPPER_SUBGHZ}/mlib)
+set_source_files_properties(${ROOT}/components/flipper_subghz/flipper_subghz_file.c
+    ${FLIPPER_SUBGHZ_PROTOCOL_SRCS} ${FLIPPER_FORMAT_SRCS}
+    PROPERTIES COMPILE_OPTIONS
+        "-w;-std=gnu2x;-D_ATTRIBUTE(x)=__attribute__(x);-Dmalloc=flipper_core_alloc;-include;${ROOT}/components/flipper_core/shim/furi.h;-include;string.h;-include;stdio.h")
 
 # The real Helix MP3 decoder -- the same vendored sources the P4 runs, not a
 # second decoder chosen for the host. Music's WAV path always worked here; MP3
