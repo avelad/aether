@@ -490,6 +490,47 @@ uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *out, uint8_t max);
 void board_subghz_analyse_state(uint32_t *frequency, float *rssi,
                                 uint16_t *index, uint16_t *total, uint32_t *sweeps);
 
+/* --- the spectrum ------------------------------------------------------------
+ *
+ * The CC1101 as a swept receiver: a list of frequencies, each read for its RSSI
+ * on every pass, folded into last / windowed maximum / learned floor
+ * (components/spec_acc). Espectro's sub-GHz view. Nothing is decoded and
+ * nothing is transmitted; receiving and the analyser stop while it runs.
+ *
+ * THE LIST IS THE CALLER'S, so one mechanism serves a fine span (433.05-434.79
+ * at 25 kHz) and the panorama with its gaps (281-928 MHz, skipping what the
+ * synthesiser cannot reach). Each step is calibrated once at start and hopped
+ * to on its stored calibration (CC1101 datasheet §28.2); the antenna path
+ * follows the frequency and only moves when the band does.
+ *
+ * `chanbw` is the receive filter, MDMCFG4's top nibble (flipper_subghz.h);
+ * `dwell_us` the wait between entering RX and reading; `row_sweeps` how many
+ * sweeps one waterfall row folds together. */
+#define BOARD_SPECTRUM_STEPS_MAX 512
+
+typedef struct {
+    bool     running;
+    uint16_t n;
+    uint32_t sweeps;
+    uint16_t rate_x10;     /* sweeps per second x10, measured on the device */
+    uint16_t step_us;      /* what one step costs, measured */
+    uint16_t peak;         /* the step with the highest windowed maximum */
+    int8_t   last[BOARD_SPECTRUM_STEPS_MAX];   /* dBm, -128 = no reading */
+    int8_t   max[BOARD_SPECTRUM_STEPS_MAX];
+    int8_t   floor[BOARD_SPECTRUM_STEPS_MAX];
+} board_spectrum_snapshot_t;
+
+bool board_subghz_spectrum_start(const uint32_t *freqs, uint16_t n, uint8_t chanbw,
+                                 uint16_t dwell_us, uint8_t row_sweeps);
+void board_subghz_spectrum_stop(void);
+bool board_subghz_spectrum_running(void);
+
+/* `win_rows` is the maximum's window, in waterfall rows. */
+bool board_subghz_spectrum_read(board_spectrum_snapshot_t *out, uint16_t win_rows);
+
+/* Up to `max_rows` waterfall rows, NEWEST FIRST, n bytes of dBm each. */
+size_t board_subghz_spectrum_rows(int8_t *dst, size_t max_rows);
+
 /* Write a signal. A decoded one becomes a key file (`sig->sub`), anything else
  * a RAW file of `pulses`. */
 bool board_subghz_save(const char *path, const board_subghz_signal_t *sig,

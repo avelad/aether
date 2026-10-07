@@ -127,6 +127,20 @@ uint32_t flipper_subghz_rx_dropped(void);
 void flipper_subghz_rx_chip_only(void);
 float flipper_subghz_rssi_now(void);
 
+/* --- spectrum --------------------------------------------------------------
+ *
+ * Hopping on stored calibrations (CC1101 datasheet §28.2): calibrate each step
+ * once, keep its FSCAL3/2/1, and hop by writing the frequency and its
+ * calibration together. Same ownership rule as the analyser: the worker is not
+ * running, and the caller's task is the only one on the chip.
+ *
+ * `chanbw` is MDMCFG4's top nibble, CHANBW_E:CHANBW_M -- the receive filter,
+ * fXOSC / (8 * (4 + M) * 2^E): 0x00 is 812 kHz, 0xF0 is 58 kHz. Autocalibration
+ * is switched off; flipper_subghz_load_preset() puts it back. */
+bool flipper_subghz_spectrum_begin(uint8_t chanbw);
+bool flipper_subghz_calibrate(uint32_t hz, uint8_t fscal[3]);
+bool flipper_subghz_hop(uint32_t hz, const uint8_t fscal[3]);
+
 /* --- `.sub` files --------------------------------------------------------- */
 
 typedef struct {

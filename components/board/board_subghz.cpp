@@ -51,6 +51,8 @@
 
 extern "C" {
 #include "flipper_subghz.h"
+#include "esp_rom_sys.h"
+#include "spec_acc.h"
 }
 
 using Driver = lilygo_device_driver::TDisplayP4Driver;
@@ -245,6 +247,7 @@ static bool cc1101_mode(Driver &d, Driver::Cc1101OperatingMode m)
 extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
 {
     if (!board_subghz_available()) return false;
+    board_subghz_spectrum_stop();   /* one owner of the chip at a time */
     if (s_running) board_subghz_stop();
 
     if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
@@ -458,6 +461,7 @@ extern "C" bool board_subghz_analyse_start(void)
 {
     if (s_analysing) return true;
     if (!board_subghz_available()) return false;
+    board_subghz_spectrum_stop();
     if (s_running) board_subghz_stop();
 
     if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
@@ -551,6 +555,179 @@ extern "C" void board_subghz_analyse_state(uint32_t *frequency, float *rssi,
     if (index) *index = (uint16_t)(i + 1);
     if (total) *total = (uint16_t)SWEEP_COUNT;
     if (sweeps) *sweeps = s_sweep_passes;
+}
+
+/* --- the spectrum -----------------------------------------------------------
+ *
+ * board.h has the contract. The cost of a step is what this file is about:
+ * the analyser's tuning pays two ~720 us calibrations per channel (SCAL, then
+ * SRX recalibrates because the presets set FS_AUTOCAL), which a 35-channel
+ * plan can afford and a 70-step span cannot. Here every step is calibrated
+ * ONCE, when the sweep starts, and each hop writes the frequency with its own
+ * stored calibration -- what is left is the IDLE->RX settling, the dwell and
+ * four SPI transactions.
+ *
+ * The dwell is a busy-wait (esp_rom_delay_us), so the task is pinned to core 1
+ * like the nRF24's -- core 0 is LVGL's -- and gives a tick back every 32 steps. */
+static_assert(BOARD_SPECTRUM_STEPS_MAX == SPEC_STEPS_MAX, "board.h and spec_acc.h disagree");
+
+EXT_RAM_BSS_ATTR static uint32_t s_sp_freq[SPEC_STEPS_MAX];
+EXT_RAM_BSS_ATTR static uint8_t s_sp_cal[SPEC_STEPS_MAX][3];
+EXT_RAM_BSS_ATTR static bool s_sp_cal_ok[SPEC_STEPS_MAX];
+EXT_RAM_BSS_ATTR static float s_sp_sweep[SPEC_STEPS_MAX];
+EXT_RAM_BSS_ATTR static spec_acc_t s_sp_acc;
+EXT_RAM_BSS_ATTR static int8_t s_sp_rows[SPEC_ROWS * SPEC_STEPS_MAX];
+static uint16_t s_sp_n, s_sp_dwell;
+static TaskHandle_t s_sp_task;
+static volatile bool s_sp_stop;
+static bool s_spectrum;
+static volatile uint16_t s_sp_rate_x10, s_sp_step_us;
+
+static void spectrum_task(void *arg)
+{
+    (void)arg;
+    Driver::Cc1101RfSwitch path = switch_for(s_sp_freq[0]);
+    set_antenna(path);
+
+    for (uint16_t i = 0; i < s_sp_n && !s_sp_stop; i++) {
+        s_sp_cal_ok[i] = flipper_subghz_calibrate(s_sp_freq[i], s_sp_cal[i]);
+        if ((i & 31) == 31) vTaskDelay(1);
+    }
+
+    int64_t rate_t0 = esp_timer_get_time();
+    uint32_t rate_n = 0;
+    int64_t step_sum = 0;
+    uint32_t step_cnt = 0;
+    bool logged = false;
+
+    while (!s_sp_stop) {
+        for (uint16_t i = 0; i < s_sp_n && !s_sp_stop; i++) {
+            const Driver::Cc1101RfSwitch want = switch_for(s_sp_freq[i]);
+            if (want != path && set_antenna(want)) path = want;
+
+            const int64_t t = esp_timer_get_time();
+            float rssi = -128.0f;
+            if (s_sp_cal_ok[i] && flipper_subghz_hop(s_sp_freq[i], s_sp_cal[i])) {
+                esp_rom_delay_us(s_sp_dwell);
+                rssi = flipper_subghz_rssi_now();
+                if (rssi <= -127.0f) rssi = -128.0f;
+            }
+            s_sp_sweep[i] = rssi;
+            step_sum += esp_timer_get_time() - t;
+            step_cnt++;
+            if ((i & 31) == 31) vTaskDelay(1);
+        }
+        if (s_sp_stop) break;
+        if (lock(20)) {
+            spec_acc_push(&s_sp_acc, s_sp_sweep);
+            unlock();
+        }
+        vTaskDelay(1);
+
+        rate_n++;
+        const int64_t now = esp_timer_get_time();
+        if (now - rate_t0 >= 1000000) {
+            s_sp_rate_x10 = (uint16_t)((int64_t)rate_n * 10000000 / (now - rate_t0));
+            s_sp_step_us = (uint16_t)(step_sum / (step_cnt ? step_cnt : 1));
+            if (!logged) {
+                /* Once per start, never per sweep: the console costs ~87 us a
+                 * character on this board. */
+                ESP_LOGI(TAG, "spectrum: %u steps, dwell %u us: %u.%u sweeps/s, %u us/step",
+                         s_sp_n, s_sp_dwell, s_sp_rate_x10 / 10, s_sp_rate_x10 % 10,
+                         s_sp_step_us);
+                logged = true;
+            }
+            rate_t0 = now;
+            rate_n = 0;
+            step_sum = 0;
+            step_cnt = 0;
+        }
+    }
+
+    s_sp_task = NULL;
+    vTaskDelete(NULL);
+}
+
+extern "C" bool board_subghz_spectrum_start(const uint32_t *freqs, uint16_t n, uint8_t chanbw,
+                                            uint16_t dwell_us, uint8_t row_sweeps)
+{
+    if (!freqs || n == 0) return false;
+    if (s_spectrum) board_subghz_spectrum_stop();
+    if (!board_subghz_available()) return false;
+    if (s_analysing) board_subghz_analyse_stop();
+    if (s_running) board_subghz_stop();
+
+    if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
+    if (!s_mutex) return false;
+
+    auto &d = Driver::GetInstance();
+    if (!cc1101_mode(d, Driver::Cc1101OperatingMode::kStandby)) return false;
+    vTaskDelay(pdMS_TO_TICKS(2));
+    if (!flipper_subghz_begin() || !flipper_subghz_spectrum_begin(chanbw)) {
+        flipper_subghz_end();
+        cc1101_mode(d, Driver::Cc1101OperatingMode::kSleep);
+        return false;
+    }
+
+    s_sp_n = n > SPEC_STEPS_MAX ? SPEC_STEPS_MAX : n;
+    memcpy(s_sp_freq, freqs, sizeof(uint32_t) * s_sp_n);
+    s_sp_dwell = dwell_us;
+    s_sp_rate_x10 = 0;
+    s_sp_step_us = 0;
+    spec_acc_init(&s_sp_acc, s_sp_n, row_sweeps, s_sp_rows);
+
+    s_sp_stop = false;
+    if (xTaskCreatePinnedToCore(spectrum_task, "subghz_spec", 4096, NULL, 5, &s_sp_task, 1)
+        != pdPASS) {
+        s_sp_task = NULL;
+        flipper_subghz_end();
+        cc1101_mode(d, Driver::Cc1101OperatingMode::kSleep);
+        return false;
+    }
+    s_spectrum = true;
+    return true;
+}
+
+extern "C" void board_subghz_spectrum_stop(void)
+{
+    if (!s_spectrum) return;
+    s_spectrum = false;
+    s_sp_stop = true;
+    for (int i = 0; i < 100 && s_sp_task; i++) vTaskDelay(pdMS_TO_TICKS(10));
+    /* Back to the presets' own state machine for whoever tunes next. */
+    flipper_subghz_load_preset(FLIPPER_SUBGHZ_PRESET_OOK650);
+    flipper_subghz_end();
+    cc1101_mode(Driver::GetInstance(), Driver::Cc1101OperatingMode::kSleep);
+}
+
+extern "C" bool board_subghz_spectrum_running(void) { return s_spectrum; }
+
+extern "C" bool board_subghz_spectrum_read(board_spectrum_snapshot_t *out, uint16_t win_rows)
+{
+    if (!out) return false;
+    out->running = s_spectrum;
+    out->rate_x10 = s_sp_rate_x10;
+    out->step_us = s_sp_step_us;
+    if (!s_spectrum || !lock(20)) { out->n = 0; return false; }
+    out->n = s_sp_acc.n;
+    out->sweeps = s_sp_acc.sweeps;
+    out->peak = spec_acc_peak(&s_sp_acc, win_rows);
+    for (uint16_t i = 0; i < s_sp_acc.n; i++) {
+        out->last[i] = s_sp_acc.last[i];
+        out->max[i] = spec_acc_max(&s_sp_acc, i, win_rows);
+        const float f = s_sp_acc.floor_[i];
+        out->floor[i] = f <= SPEC_NONE ? SPEC_NONE : (int8_t)(f - 0.5f);
+    }
+    unlock();
+    return true;
+}
+
+extern "C" size_t board_subghz_spectrum_rows(int8_t *dst, size_t max_rows)
+{
+    if (!dst || !s_spectrum || !lock(20)) return 0;
+    const size_t k = spec_acc_rows(&s_sp_acc, dst, max_rows);
+    unlock();
+    return k;
 }
 
 extern "C" size_t board_subghz_encode(const board_subghz_signal_t *sig, int32_t *buf, size_t cap)
@@ -694,7 +871,7 @@ extern "C" board_radio_state_t board_subghz_activity(uint32_t *events)
     if (events) *events = s_events;
     if (s_transmitting) return BOARD_RADIO_TRANSMITTING;
     /* The analyser is the receiver too, just hopping. */
-    return (s_running || s_analysing) ? BOARD_RADIO_LISTENING : BOARD_RADIO_IDLE;
+    return (s_running || s_analysing || s_spectrum) ? BOARD_RADIO_LISTENING : BOARD_RADIO_IDLE;
 }
 
 #else /* no keyboard accessory on this board: the radio does not exist */
@@ -718,6 +895,18 @@ extern "C" size_t board_subghz_encode(const board_subghz_signal_t *s, int32_t *b
     (void)s; (void)b; (void)c; return 0;
 }
 extern "C" bool board_subghz_analyse_start(void) { return false; }
+extern "C" bool board_subghz_spectrum_start(const uint32_t *f, uint16_t n, uint8_t b,
+                                            uint16_t d, uint8_t r)
+{
+    (void)f; (void)n; (void)b; (void)d; (void)r; return false;
+}
+extern "C" void board_subghz_spectrum_stop(void) {}
+extern "C" bool board_subghz_spectrum_running(void) { return false; }
+extern "C" bool board_subghz_spectrum_read(board_spectrum_snapshot_t *o, uint16_t w)
+{
+    (void)w; if (o) { o->running = false; o->n = 0; } return false;
+}
+extern "C" size_t board_subghz_spectrum_rows(int8_t *d, size_t m) { (void)d; (void)m; return 0; }
 extern "C" void board_subghz_analyse_stop(void) {}
 extern "C" bool board_subghz_analysing(void) { return false; }
 extern "C" uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *o, uint8_t m)

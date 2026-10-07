@@ -72,6 +72,7 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
                    ${ROOT}/components/chrono/*.c
                    ${ROOT}/components/maptile/*.c
                    ${ROOT}/components/rfscan_acc/*.c
+                   ${ROOT}/components/spec_acc/*.c
                    ${ROOT}/components/scan_metrics/*.c
                    ${ROOT}/components/scan_table/*.c
                    ${ROOT}/components/ident_cache/*.c

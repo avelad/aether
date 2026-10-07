@@ -257,6 +257,84 @@ void flipper_subghz_chip_idle(void) {
     furi_hal_spi_release(HANDLE);
 }
 
+/* --- spectrum: hopping on stored calibrations ------------------------------
+ *
+ * The analyser's path tunes the way a receiver does: SIDLE, frequency, SCAL,
+ * wait for IDLE -- and then SRX calibrates AGAIN, because every Flipper preset
+ * sets MCSM0.FS_AUTOCAL. Two ~720 us calibrations per channel is fine for 35
+ * channels and is the whole budget of a 70-step sweep.
+ *
+ * The datasheet's frequency-hopping recipe (CC1101 §28.2) is the way out:
+ * calibrate every step once, keep FSCAL3/2/1, and on each hop write the
+ * frequency and its calibration together, with autocalibration off. What is
+ * left per step is the IDLE->RX settling and the RSSI's own response time. */
+
+bool flipper_subghz_chip_spectrum_begin(uint8_t chanbw) {
+    flipper_subghz_chip_load_preset(FLIPPER_SUBGHZ_PRESET_OOK650);
+    furi_hal_spi_acquire(HANDLE);
+    /* CHANBW_E/M in the top nibble; DRATE_E = 0xA (30 kBaud) below it.
+     *
+     * THE DATA RATE IS WHAT SETS THE RSSI'S PACE, not the filter alone. With
+     * the preset's 3.79 kBaud a fresh reading took over 800 us after SRX:
+     * measured on V1 (2026-10-07) by hopping between 919 MHz (clean, -91 dBm)
+     * and a steady carrier at 920 MHz (-61 dBm), where every shorter wait read
+     * the PREVIOUS step's level. Nothing is demodulated here, so the rate is
+     * free: from DRATE_E 0xA up, settling is down to the filter's own
+     * (812 kHz ~200 us, 203 kHz ~400, 101 kHz ~600, 58 kHz ~800), and 0xA is
+     * the one that reads closest to the receive preset (-63 against -61 dBm on
+     * that carrier; 0xC read -67). */
+    bool ok = chip_write_reg(CC1101_MDMCFG4, (uint8_t)((chanbw & 0xF0) | 0x0A));
+    /* FS_AUTOCAL = 0 (bits 5:4), PO_TIMEOUT as the preset had it. */
+    ok = chip_write_reg(CC1101_MCSM0, 0x08) && ok;
+    /* GDO0 is the async data line in the preset; nothing listens to it here. */
+    ok = chip_write_reg(CC1101_IOCFG0, CC1101IocfgHighImpedance) && ok;
+    furi_hal_spi_release(HANDLE);
+    return ok;
+}
+
+static bool chip_burst_write(uint8_t reg, const uint8_t* data, size_t n) {
+    uint8_t tx[8] = {(uint8_t)(reg | CC1101_BURST)};
+    uint8_t rx[8] = {0};
+    if(n > sizeof(tx) - 1) return false;
+    memcpy(&tx[1], data, n);
+    if(!furi_hal_spi_bus_trx(HANDLE, tx, rx, n + 1, CC1101_TIMEOUT)) return false;
+    return (rx[0] & 0x80) == 0;
+}
+
+static uint32_t freq_word(uint32_t hz) {
+    return (uint32_t)((uint64_t)hz * CC1101_FDIV / CC1101_QUARTZ);
+}
+
+bool flipper_subghz_chip_calibrate(uint32_t hz, uint8_t fscal[3]) {
+    const uint32_t word = freq_word(hz);
+    if((word & CC1101_FMASK) != word) return false;
+    const uint8_t f[3] = {(uint8_t)(word >> 16), (uint8_t)(word >> 8), (uint8_t)word};
+
+    furi_hal_spi_acquire(HANDLE);
+    chip_strobe(CC1101_STROBE_SIDLE, NULL);
+    bool ok = chip_burst_write(CC1101_FREQ2, f, 3);
+    if(ok) chip_strobe(CC1101_STROBE_SCAL, NULL);
+    ok = chip_wait_state(CC1101StateIDLE, 10000) && ok;
+    ok = chip_read_reg(CC1101_FSCAL3 | CC1101_BURST, &fscal[0], NULL) && ok;
+    ok = chip_read_reg(CC1101_FSCAL2 | CC1101_BURST, &fscal[1], NULL) && ok;
+    ok = chip_read_reg(CC1101_FSCAL1 | CC1101_BURST, &fscal[2], NULL) && ok;
+    furi_hal_spi_release(HANDLE);
+    return ok;
+}
+
+bool flipper_subghz_chip_hop(uint32_t hz, const uint8_t fscal[3]) {
+    const uint32_t word = freq_word(hz);
+    const uint8_t f[3] = {(uint8_t)(word >> 16), (uint8_t)(word >> 8), (uint8_t)word};
+
+    furi_hal_spi_acquire(HANDLE);
+    chip_strobe(CC1101_STROBE_SIDLE, NULL);
+    bool ok = chip_burst_write(CC1101_FREQ2, f, 3);
+    ok = chip_burst_write(CC1101_FSCAL3, fscal, 3) && ok;
+    ok = chip_strobe(CC1101_STROBE_SRX, NULL) && ok;
+    furi_hal_spi_release(HANDLE);
+    return ok;
+}
+
 float flipper_subghz_chip_rssi(void) {
     uint8_t raw = 0;
     furi_hal_spi_acquire(HANDLE);

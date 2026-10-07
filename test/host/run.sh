@@ -72,6 +72,14 @@ cc -std=c11 -Wall -Wextra -O1 \
    -o /tmp/aether_rfscan_test -lm
 /tmp/aether_rfscan_test
 
+# The sub-GHz spectrum's window, rows and floor, against a brute-force recount
+# of the raw sweeps.
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/spec_acc/include \
+   test/host/test_spec_acc.c components/spec_acc/spec_acc.c \
+   -o /tmp/aether_spec_acc_test -lm
+/tmp/aether_spec_acc_test
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/os_text/include \
    test/host/test_os_text.c components/os_text/os_text.c \

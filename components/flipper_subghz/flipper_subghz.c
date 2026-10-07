@@ -53,3 +53,15 @@ void flipper_subghz_rx_chip_only(void) {
 float flipper_subghz_rssi_now(void) {
     return flipper_subghz_chip_rssi();
 }
+
+bool flipper_subghz_spectrum_begin(uint8_t chanbw) {
+    return flipper_subghz_chip_spectrum_begin(chanbw);
+}
+
+bool flipper_subghz_calibrate(uint32_t hz, uint8_t fscal[3]) {
+    return flipper_subghz_chip_calibrate(hz, fscal);
+}
+
+bool flipper_subghz_hop(uint32_t hz, const uint8_t fscal[3]) {
+    return flipper_subghz_chip_hop(hz, fscal);
+}

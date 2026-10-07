@@ -963,6 +963,125 @@ bool board_subghz_analyse_start(void)
 }
 
 void board_subghz_analyse_stop(void) { s_sg_sweeping = false; }
+
+/* --- the spectrum, synthesised ---------------------------------------------
+ * The real one is board_subghz.cpp's. This one folds sweeps into the same
+ * spec_acc the device uses, from an air modelled on what V1 measured on
+ * 2026-10-06/07: a floor near -91 dBm (lower with a narrow filter), the
+ * GSM-900 downlink at 925-960 MHz, LTE-800 at 779, a steady -74 at 868.35 and
+ * a remote at 433.92 that is pressed for a second every four. Paced by the
+ * wall clock at the rates the device reached, so the waterfall moves at the
+ * speed it would. */
+#include "spec_acc.h"
+
+static spec_acc_t s_sp_acc;
+static int8_t s_sp_rows[SPEC_ROWS * SPEC_STEPS_MAX];
+static uint32_t s_sp_freq[SPEC_STEPS_MAX];
+static float s_sp_sweep[SPEC_STEPS_MAX];
+static uint16_t s_sp_n;
+static uint8_t s_sp_bw;
+static uint16_t s_sp_rate_x10;
+static bool s_sp_on;
+static uint32_t s_sp_last_ms, s_sp_t0_ms;
+
+static uint32_t sp_now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint32_t)((uint64_t)ts.tv_sec * 1000ull + (uint64_t)ts.tv_nsec / 1000000ull);
+}
+
+static float sp_air(uint32_t hz, uint32_t t_ms, float floor_db)
+{
+    const float mhz = (float)hz / 1e6f;
+    float db = floor_db + (float)((rand() % 30) - 15) / 10.0f;
+    float rbw = s_sp_bw == 0x00 ? 0.812f : s_sp_bw == 0x80 ? 0.203f
+              : s_sp_bw == 0xC0 ? 0.101f : 0.058f;
+    #define SP_PEAK(c, p, w) do { float d_ = fabsf(mhz - (c)); float v_ = (p) - d_ / ((w) + rbw) * 30.0f; \
+                                  if (v_ > db) db = v_; } while (0)
+    for (float c = 925.2f; c < 960.0f; c += 1.6f) SP_PEAK(c, -62.0f - (float)(((int)(c * 10)) % 7) * 2.5f, 0.1f);
+    SP_PEAK(779.0f, -66.0f, 4.0f);
+    SP_PEAK(868.35f, -74.0f, 0.05f);
+    SP_PEAK(920.0f, -61.0f, 0.02f);
+    if ((t_ms / 1000u) % 4u == 0) SP_PEAK(433.92f, -44.0f, 0.15f);
+    if ((t_ms / 700u) % 9u == 0) SP_PEAK(869.6f, -58.0f, 0.06f);
+    #undef SP_PEAK
+    return db;
+}
+
+static void sp_pump(void)
+{
+    if (!s_sp_on) return;
+    const uint32_t now = sp_now_ms();
+    const uint32_t per_sec = s_sp_rate_x10 / 10u ? s_sp_rate_x10 / 10u : 1u;
+    if (s_sp_last_ms == 0) s_sp_last_ms = now;
+    uint32_t due = ((now - s_sp_last_ms) * per_sec) / 1000u;
+    if (due == 0) return;
+    s_sp_last_ms = now;
+    if (due > 8) due = 8;
+    const float floor_db = s_sp_bw == 0xF0 ? -97.0f : s_sp_bw == 0xC0 ? -95.0f : -91.0f;
+    for (uint32_t k = 0; k < due; k++) {
+        for (uint16_t i = 0; i < s_sp_n; i++) s_sp_sweep[i] = sp_air(s_sp_freq[i], now - s_sp_t0_ms, floor_db);
+        spec_acc_push(&s_sp_acc, s_sp_sweep);
+    }
+}
+
+bool board_subghz_spectrum_start(const uint32_t *freqs, uint16_t n, uint8_t chanbw,
+                                 uint16_t dwell_us, uint8_t row_sweeps)
+{
+    if (!board_subghz_available() || !freqs || n == 0) return false;
+    s_sg_running = false;
+    s_sg_sweeping = false;
+    s_sp_n = n > SPEC_STEPS_MAX ? SPEC_STEPS_MAX : n;
+    memcpy(s_sp_freq, freqs, sizeof(uint32_t) * s_sp_n);
+    s_sp_bw = chanbw;
+    /* The device's own figure: ~250 us a step plus the dwell. */
+    const uint32_t sweep_us = (uint32_t)s_sp_n * (250u + dwell_us) + 2000u;
+    s_sp_rate_x10 = (uint16_t)(10000000u / sweep_us);
+    spec_acc_init(&s_sp_acc, s_sp_n, row_sweeps, s_sp_rows);
+    s_sp_on = true;
+    s_sp_t0_ms = sp_now_ms();
+    s_sp_last_ms = 0;
+    /* Pre-filled, as the nRF24's is: a --shot fires the instant the screen
+     * exists, and a waterfall of two rows is a picture of nothing. */
+    const float floor_db = s_sp_bw == 0xF0 ? -97.0f : s_sp_bw == 0xC0 ? -95.0f : -91.0f;
+    for (int k = 0; k < SPEC_ROWS * row_sweeps / 2; k++) {
+        const uint32_t t = (uint32_t)k * 10000u / (s_sp_rate_x10 ? s_sp_rate_x10 : 1u);
+        for (uint16_t i = 0; i < s_sp_n; i++) s_sp_sweep[i] = sp_air(s_sp_freq[i], t, floor_db);
+        spec_acc_push(&s_sp_acc, s_sp_sweep);
+    }
+    return true;
+}
+
+void board_subghz_spectrum_stop(void) { s_sp_on = false; }
+bool board_subghz_spectrum_running(void) { return s_sp_on; }
+
+bool board_subghz_spectrum_read(board_spectrum_snapshot_t *out, uint16_t win_rows)
+{
+    if (!out) return false;
+    sp_pump();
+    out->running = s_sp_on;
+    out->rate_x10 = s_sp_on ? s_sp_rate_x10 : 0;
+    out->step_us = 0;
+    if (!s_sp_on) { out->n = 0; return false; }
+    out->n = s_sp_acc.n;
+    out->sweeps = s_sp_acc.sweeps;
+    out->peak = spec_acc_peak(&s_sp_acc, win_rows);
+    for (uint16_t i = 0; i < s_sp_acc.n; i++) {
+        out->last[i] = s_sp_acc.last[i];
+        out->max[i] = spec_acc_max(&s_sp_acc, i, win_rows);
+        const float f = s_sp_acc.floor_[i];
+        out->floor[i] = f <= SPEC_NONE ? SPEC_NONE : (int8_t)(f - 0.5f);
+    }
+    return true;
+}
+
+size_t board_subghz_spectrum_rows(int8_t *dst, size_t max_rows)
+{
+    if (!dst || !s_sp_on) return 0;
+    sp_pump();
+    return spec_acc_rows(&s_sp_acc, dst, max_rows);
+}
 bool board_subghz_analysing(void) { return s_sg_sweeping; }
 
 uint8_t board_subghz_analyse_peaks(board_subghz_peak_t *out, uint8_t max)
