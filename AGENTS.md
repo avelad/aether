@@ -31,6 +31,14 @@ docs hold the *why*.
   output. Prefer known-answer vectors to round trips — a round trip passes when both
   ends share the mistake. Before quoting a counter as evidence, read what fills it and
   confirm it covers the thing being claimed.
+- **Use the P4's hardware engines whenever they fit, with a software fallback.** Pixel
+  work goes to the PPA (rotate, scale, mirror, blend, fill — `board_ppa_fit()`,
+  `board_ppa_rotate()`), JPEG to the hardware codec (`board_jpeg_decode_rgb565()`),
+  bulk copies to DMA/DMA2D — never a CPU loop on the LVGL task. Check the engine's
+  limits (PPA output: 128-byte aligned buffer and size) and keep the CPU path for when
+  it refuses. Measure what you gain: the display rotation on the PPA is ~4 ms *slower*
+  per full frame but halves LVGL's load on core 0 (V1, 2026-10-07) — the win is the
+  freed CPU, so say which one you measured.
 - **Mock up any new screen before building it**, and **validate every UI change in the
   simulator** (screenshot, compare to the mockup). See `docs/UI-DESIGN.md`
   (**1 dp = 2 px**, so 48 dp = 96 px) and `docs/APP-PATTERN.md` (read before writing any
