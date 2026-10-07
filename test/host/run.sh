@@ -56,6 +56,14 @@ cc -std=c11 -Wall -Wextra -O1 \
    -o /tmp/aether_chrono_test -lm
 /tmp/aether_chrono_test
 
+# What rings in front when the alarm and the timer go off together, and when the
+# tone starts again: hand-written step sequences, not round trips.
+cc -std=c11 -Wall -Wextra -O1 \
+   -I components/os_ring \
+   test/host/test_ring_queue.c components/os_ring/ring_queue.c \
+   -o /tmp/aether_ring_queue_test
+/tmp/aether_ring_queue_test
+
 # The 2.4 GHz scan's sliding window, against a brute-force recount of the same
 # sweeps: a ring that drifts by one is invisible on a graph.
 cc -std=c11 -Wall -Wextra -O1 \
@@ -333,7 +341,9 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
 # widening it until it fits everything, which is how a shared component becomes
 # a worse version of the bespoke ones it replaced.
 #
-#   app_alarms      the ringing alarm     — a full screen (§14)
+#   os_ring         the ringing alarm or  — a full screen (§14); moved here
+#                   timer                   from app_alarms when the timer
+#                                           got the same takeover
 #   app_calculator  the converter picker  — a full screen (§14)
 #   app_launcher    the drag ghost        — a proxy that follows a finger,
 #                                           and it has no text at all
@@ -359,7 +369,7 @@ echo "Checking nobody opens the top layer behind os_modal's back…"
 # overlay. Its MENU is an os_modal SHEET like everything else.
 TOP_OFFENDERS=$(grep -rln "lv_obj_create(lv_layer_top())" components 2>/dev/null \
   | grep -vE "components/(os_modal|os_notify|os_input)/" \
-  | grep -vE "components/(app_alarms/app_alarms|app_calculator/app_calculator|app_launcher/app_launcher|os_lock/os_lock|os_powermenu/os_powermenu|os_busy/os_busy)\.c" \
+  | grep -vE "components/(os_ring/os_ring|app_calculator/app_calculator|app_launcher/app_launcher|os_lock/os_lock|os_powermenu/os_powermenu|os_busy/os_busy)\.c" \
   || true)
 if [ -n "$TOP_OFFENDERS" ]; then
   echo "E layer-top: these build on lv_layer_top() outside the owners and the"

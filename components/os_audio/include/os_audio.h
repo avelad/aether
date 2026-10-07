@@ -77,13 +77,19 @@ void os_audio_alert_stop(void);
  * Obeys the ringer, does nothing if the codec is busy, and never blocks. */
 void os_audio_notify(void);
 
-/* Same tone, but it rings through Silent — for alarms only.
+/* Same tone, but it rings through Silent — for whatever os_ring puts on screen.
  *
  * The one deliberate hole in the ringer policy, and narrow on purpose: someone
- * who sets a 06:45 alarm and then flicks the ringer to Silent for a meeting has
- * not asked to sleep in. Every other alert keeps obeying the switch. Stop it
- * with os_audio_alert_stop() like any other. */
+ * who sets a 06:45 alarm, or a timer for the oven, and then flicks the ringer
+ * to Silent for a meeting has not asked to miss it. os_ring is the only caller;
+ * every notification keeps obeying the switch. Stop it with
+ * os_audio_alert_stop() like any other. */
 void os_audio_alarm_start(void);
+
+/* True while a tone (alert, alarm or chirp) still holds its task. A start
+ * while one is running is ignored, so a caller that wants its own tone from
+ * the top stops the old one and starts once this reads false. */
+bool os_audio_alert_busy(void);
 
 #ifdef __cplusplus
 }

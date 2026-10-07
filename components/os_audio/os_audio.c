@@ -281,13 +281,15 @@ void os_audio_alert_start(void) { alert_begin(false, MAX_BURSTS, BURST_BEEPS); }
  * five -- which is what anybody would want and is free here. */
 void os_audio_notify(void) { alert_begin(false, 1, 2); }
 
-/* An alarm rings through Silent, the way every phone does.
+/* An alarm rings through Silent, the way every phone does -- and so, since
+ * os_ring, does a finished timer: both take the screen until answered.
  *
  * This is the one deliberate hole in the ringer policy, and it is narrow on
  * purpose: someone who sets a 06:45 alarm and then flicks the ringer to Silent
- * to get through a meeting has not asked to sleep in. Every other alert — the
- * timer, notifications — still goes through os_audio_alert_start() and still
- * obeys the switch. */
+ * to get through a meeting has not asked to sleep in. Notifications still
+ * obey the switch. */
 void os_audio_alarm_start(void) { alert_begin(true, MAX_BURSTS, BURST_BEEPS); }
+
+bool os_audio_alert_busy(void) { return s_alert_task != NULL; }
 
 void os_audio_alert_stop(void) { s_alert_run = false; }

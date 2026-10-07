@@ -1,9 +1,11 @@
 /*
- * Timer — countdown with pause, and a notification when it finishes.
+ * Timer — countdown with pause, and a full-screen ring when it finishes.
  *
  * This file owns no timing at all: svc_timer counts, and keeps counting when
- * the app is closed, which is the only way a finish notification means
- * anything. Here we render its state and send it commands.
+ * the app is closed, which is the only way finishing means anything. Here we
+ * render its state and send it commands, and describe the ringing screen to
+ * os_ring -- which is why app_timer_register() installs that at boot, like the
+ * alarm clock does: when the time is up the app is usually not open.
  */
 #include "aether_font.h"
 #include "app_timer.h"
@@ -17,6 +19,8 @@
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_notify.h"
+#include "os_ring.h"
 #include "os_time.h"
 #include "svc_timer.h"
 
@@ -98,14 +102,6 @@ static void cancel_cb(lv_event_t *ev)
     (void)ev;
     os_haptic_click();
     svc_timer_cancel();
-    build();
-}
-
-static void dismiss_cb(lv_event_t *ev)
-{
-    (void)ev;
-    os_haptic_click();
-    svc_timer_ack();
     build();
 }
 
@@ -319,34 +315,6 @@ static void build_running(bool paused)
     refresh_running();
 }
 
-static void build_fired(void)
-{
-    lv_obj_t *stage = lv_obj_create(s_root);
-    lv_obj_set_width(stage, LV_PCT(100));
-    lv_obj_set_flex_grow(stage, 1);
-    lv_obj_set_style_bg_opa(stage, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(stage, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(stage, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(stage, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(stage, 14, LV_PART_MAIN);
-    lv_obj_set_scrollable(stage, false);
-
-    lv_obj_t *ic = lv_label_create(stage);
-    lv_label_set_text(ic, AETHER_SYM_TIMER);
-    lv_obj_set_style_text_font(ic, &aether_icons_28, LV_PART_MAIN);
-    lv_obj_set_style_text_color(ic, lv_color_hex(0xf59f0b), LV_PART_MAIN);
-
-    lv_obj_t *msg = lv_label_create(stage);
-    lv_label_set_text(msg, T(T_DONE));
-    /* T(T_DONE) is prose: the Spanish is "Se acabo el tiempo" with an acute. */
-    lv_obj_set_style_text_font(msg, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(msg, lv_color_hex(0xffffff), LV_PART_MAIN);
-
-    lv_obj_t *row = button_row(s_root);
-    pill(row, T(T_DISMISS), 0x21262d, 0xc9d1d9, dismiss_cb);
-}
-
 static void build(void)
 {
     if (!s_root) return;
@@ -358,7 +326,8 @@ static void build(void)
     switch (s_shown) {
         case SVC_TIMER_RUNNING: build_running(false); break;
         case SVC_TIMER_PAUSED:  build_running(true);  break;
-        case SVC_TIMER_FIRED:   build_fired();        break;
+        /* FIRED draws the rollers, ready for the next one: the ringing itself
+         * is os_ring's screen, in front of this one and of everything else. */
         default:                build_idle();         break;
     }
 }
@@ -390,6 +359,69 @@ static void on_destroy(void)
     s_shown = (svc_timer_state_t)-1;
 }
 
+/* --- the ringing screen ------------------------------------------------
+ *
+ * os_ring draws it, keeps it in front, rings through Silent and buzzes; these
+ * run on the LVGL task and only describe the timer. */
+
+static void ring_duration(char *buf, size_t n)
+{
+    chrono_duration(svc_timer_total_ms() / 1000, buf, n);
+}
+
+/* How long it has been ringing, counting up behind a minus sign: how long it
+ * has been ignored is the one new thing this screen can tell you. U+2212, which
+ * the display face carries, not a hyphen. */
+static void ring_text(char *big, size_t big_n, char *sub, size_t sub_n)
+{
+    char t[20];
+    chrono_format(svc_timer_overtime_ms(), t, sizeof t, dec_sep(), false);
+    snprintf(big, big_n, "\xE2\x88\x92%s", t);
+    char d[24];
+    ring_duration(d, sizeof d);
+    snprintf(sub, sub_n, "%s \xC2\xB7 %s", T(T_NAME), d);
+}
+
+/* On the alarm's screen while this waits behind it. The caption face is
+ * Latin-1 only, so this minus is a hyphen. */
+static void ring_chip(char *buf, size_t n)
+{
+    char t[20];
+    chrono_format(svc_timer_overtime_ms(), t, sizeof t, dec_sep(), false);
+    snprintf(buf, n, "%s \xC2\xB7 -%s", T(T_NAME), t);
+}
+
+static const char *ring_repeat_label(void) { return T(T_REPEAT); }
+static const char *ring_stop_label(void)   { return T(T_STOP); }
+
+/* Both answer the ring through the service, which calls os_ring_clear(). */
+static void ring_repeat(void) { svc_timer_repeat(); }
+static void ring_stop(void)   { svc_timer_ack(); }
+
+/* A quiet record in the shade: the takeover is already the loud part. */
+static void ring_notify(void)
+{
+    char d[24], body[96];
+    ring_duration(d, sizeof d);
+    snprintf(body, sizeof body, "%s \xC2\xB7 %s", T(T_DONE), d);
+    os_notify_post_ref_quiet("timer", OS_NOTE_ALERT, T(T_NAME), body, NULL);
+}
+
+static const os_ring_desc_t RING = {
+    .icon = AETHER_SYM_TIMER,
+    .color = 0xf59f0b,
+    .text = ring_text,
+    .chip = ring_chip,
+    .label = { ring_repeat_label, ring_stop_label },
+    .action = { ring_repeat, ring_stop },
+    .notify = ring_notify,
+};
+
+/* On the timer task, above LVGL's priority: os_ring_raise() takes no UI lock,
+ * which is what makes this safe there. A timer always buzzes, as an alarm with
+ * vibration on does; os_haptic still honours the master switch. */
+static void on_ring(void) { os_ring_raise(OS_RING_TIMER, &RING, true); }
+
 static const char *name(void) { return T(T_NAME); }
 
 static const os_app_t APP = {
@@ -402,4 +434,9 @@ static const os_app_t APP = {
     .notifies = true,
 };
 
-void app_timer_register(void) { os_app_register(&APP); }
+void app_timer_register(void)
+{
+    os_app_register(&APP);
+    os_ring_init();
+    svc_timer_set_ring_cb(on_ring);
+}

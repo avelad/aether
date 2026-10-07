@@ -1,10 +1,11 @@
 {
   "T_CANCEL": "Annuler",
-  "T_DISMISS": "Fermer",
   "T_DONE": "Temps écoulé",
   "T_ENDS": "se termine à",
   "T_NAME": "Minuteur",
   "T_PAUSE": "Pause",
+  "T_REPEAT": "Répéter",
   "T_RESUME": "Reprendre",
-  "T_START": "Démarrer"
+  "T_START": "Démarrer",
+  "T_STOP": "Arrêter"
 }

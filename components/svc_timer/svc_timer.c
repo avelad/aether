@@ -4,38 +4,17 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
-#include "os_audio.h"
-#include "os_haptic.h"
-#include "os_i18n.h"
-#include "os_notify.h"
-#include "os_power.h"
-#include "os_ui.h"
-
-static const char *const TITLE[OS_LANG_COUNT] = {
-    [OS_LANG_EN] = "Timer",      [OS_LANG_ES] = "Temporizador",
-    [OS_LANG_FR] = "Minuteur",   [OS_LANG_DE] = "Timer",
-    [OS_LANG_IT] = "Timer",      [OS_LANG_PT] = "Temporizador",
-};
-static const char *const BODY[OS_LANG_COUNT] = {
-    [OS_LANG_EN] = "Time is up", [OS_LANG_ES] = "Se acabó el tiempo",
-    [OS_LANG_FR] = "Temps écoulé", [OS_LANG_DE] = "Zeit abgelaufen",
-    [OS_LANG_IT] = "Tempo scaduto", [OS_LANG_PT] = "Acabou o tempo",
-};
-
-static const char *pick(const char *const t[])
-{
-    const char *s = t[os_i18n_lang()];
-    return s ? s : t[OS_LANG_EN];
-}
+#include "os_ring.h"
 
 static SemaphoreHandle_t s_wake;    /* a command arrived: recompute the wait */
 static SemaphoreHandle_t s_lock;    /* guards the 64-bit fields below */
 static TaskHandle_t      s_task;
 
 static svc_timer_state_t s_state = SVC_TIMER_IDLE;
-static int64_t s_deadline_us;       /* while running */
+static int64_t s_deadline_us;       /* while running; kept once it fires */
 static int64_t s_remaining_ms;      /* while paused */
 static int64_t s_total_ms;
+static void  (*s_ring_cb)(void);
 
 static void lock(void)   { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
@@ -52,19 +31,14 @@ static int64_t remaining_locked(void)
     return 0;
 }
 
+/* Runs on this task, at priority 5 -- above LVGL's 4 -- so it must not take
+ * os_ui_lock() (AGENTS.md: the mutex would lend LVGL our priority and starve
+ * the audio tasks on its core). It used to, to wake the screen. Now it only
+ * tells os_ring, through the app's callback, which does the waking, the tone
+ * through Silent, the buzz and the shade entry on the LVGL task itself. */
 static void fire(void)
 {
-    os_notify_post("timer", OS_NOTE_ALERT, pick(TITLE), pick(BODY));
-
-    /* The screen may be off, and set_screen() runs the lock screen's wake
-     * callback, which touches LVGL. The UI mutex is recursive, so taking it
-     * here is safe even though os_power reaches for it too. */
-    os_ui_lock();
-    os_power_wake();
-    os_ui_unlock();
-
-    if (os_audio_vibrate_allowed()) os_haptic_alert();
-    os_audio_alert_start();   /* no-op unless the ringer is Sound */
+    if (s_ring_cb) s_ring_cb();
 }
 
 static void worker(void *arg)
@@ -109,7 +83,7 @@ void svc_timer_init(void)
 void svc_timer_start(uint32_t seconds)
 {
     if (seconds == 0) return;
-    os_audio_alert_stop();
+    os_ring_clear(OS_RING_TIMER);   /* restarting answers a ring */
     lock();
     s_total_ms = (int64_t)seconds * 1000;
     s_deadline_us = esp_timer_get_time() + s_total_ms * 1000;
@@ -143,7 +117,7 @@ void svc_timer_resume(void)
 
 void svc_timer_cancel(void)
 {
-    os_audio_alert_stop();
+    os_ring_clear(OS_RING_TIMER);
     lock();
     s_state = SVC_TIMER_IDLE;
     s_remaining_ms = 0;
@@ -154,7 +128,7 @@ void svc_timer_cancel(void)
 
 void svc_timer_ack(void)
 {
-    os_audio_alert_stop();
+    os_ring_clear(OS_RING_TIMER);
     lock();
     if (s_state == SVC_TIMER_FIRED) s_state = SVC_TIMER_IDLE;
     unlock();
@@ -184,3 +158,27 @@ int64_t svc_timer_total_ms(void)
     unlock();
     return v;
 }
+
+void svc_timer_repeat(void)
+{
+    lock();
+    int64_t total = s_total_ms;
+    unlock();
+    if (total > 0) svc_timer_start((uint32_t)(total / 1000));
+}
+
+int64_t svc_timer_overtime_ms(void)
+{
+    lock();
+    int64_t v = 0;
+    if (s_state == SVC_TIMER_FIRED) {
+        /* The deadline is left where it was when it fired, so this is simply
+         * how long it has been ringing unanswered. */
+        v = (esp_timer_get_time() - s_deadline_us) / 1000;
+        if (v < 0) v = 0;
+    }
+    unlock();
+    return v;
+}
+
+void svc_timer_set_ring_cb(void (*cb)(void)) { s_ring_cb = cb; }

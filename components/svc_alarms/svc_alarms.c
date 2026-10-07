@@ -9,12 +9,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nvs.h"
-#include "os_audio.h"
-#include "os_haptic.h"
-#include "os_i18n.h"
-#include "os_notify.h"
-#include "os_nowplaying.h"
-#include "os_power.h"
+#include "os_ring.h"
 #include "os_store.h"
 #include "esp_attr.h"
 
@@ -25,15 +20,6 @@
 #define STORE_VER    2   /* 2 added the per-alarm vibrate flag */
 
 #define TICK_MS      1000          /* the wall clock only moves in seconds */
-
-static const char *const TITLE[OS_LANG_COUNT] = {
-    "Alarm", "Alarma", "Alarme", "Wecker", "Sveglia", "Alarme",
-};
-static const char *pick(const char *const t[])
-{
-    const char *s = t[os_i18n_lang()];
-    return s ? s : t[OS_LANG_EN];
-}
 
 typedef struct {
     uint32_t magic;
@@ -52,11 +38,10 @@ static int     s_snooze_min = 9;      /* the traditional nine minutes */
 static int     s_next_index = -1;
 static int32_t s_next_in    = -1;
 static bool    s_ringing;
-static bool    s_wake_held;   /* the screen hold taken while it rings */
 static int     s_ring_index = -1;
 static int64_t s_snooze_until_us;     /* 0 unless snoozed */
 static int     s_snooze_index = -1;   /* which alarm is snoozed */
-static void  (*s_ring_cb)(void);
+static void  (*s_ring_cb)(int index, bool vibrate);
 
 /* The last minute we evaluated, so a tick inside the same minute cannot fire
  * the same alarm twice. */
@@ -166,50 +151,21 @@ static void fire(int index)
     s_ring_index = index;
     s_snooze_until_us = 0;
 
-    /* Screen first: the point of an alarm is to be noticed, and the shell hangs
-     * its full-screen alert off the same wake.
-     *
-     * AND IT STAYS ON UNTIL SOMEBODY ANSWERS IT. os_power_wake() only resets
-     * the idle countdown, so a ringing alarm went dark again after the user's
-     * timeout -- still audible, with the buttons that stop it behind a screen
-     * that had to be woken first. A hold keeps it lit until dismiss or snooze
-     * releases it, and releasing restarts the countdown from that moment.
-     *
-     * Taken once per ring, not once per fire(): a second alarm going off while
-     * the first is still sounding must not leave a hold nobody will release. */
-    os_power_wake();
-    if (!s_wake_held) { os_power_wake_lock(); s_wake_held = true; }
-    /* THE PLAYER GIVES UP THE CODEC FIRST. There is one of them, and an alarm
-     * is the one thing allowed to take it — but taking it from underneath a
-     * running track does not stop that track: it goes on writing into a
-     * channel that has been retuned and then slept, races through the file in
-     * silence, and starts the next one. Asking first leaves the device in a
-     * state somebody can understand when they pick it up.
-     *
-     * A no-op when nothing is playing, which is nearly always. */
-    os_nowplaying_stop();
-
-    /* Alarms ring through Silent — the one deliberate hole in the ringer
-     * policy. os_audio_alert_start() would go quiet exactly when it matters. */
-    os_audio_alarm_start();
-    /* Per alarm, not per device: a silent-but-buzzing alarm is the whole point
-     * for some people and useless noise for others. os_haptic still honours the
-     * master switch and Silent-mode policy underneath. */
-    if (s_list[index].vibrate) os_haptic_alert();
-
-    const char *label = s_list[index].label;
-    os_notify_post("alarms", OS_NOTE_ALERT, pick(TITLE),
-                   label[0] ? label : NULL);
-    if (s_ring_cb) s_ring_cb();
+    /* The screen, the tone through Silent, the buzz, the hold that keeps the
+     * screen lit and the player stopping first all belong to os_ring now; the
+     * app hands it what to draw. This only says that it is time, and whether
+     * THIS alarm buzzes -- per alarm, not per device: a silent-but-buzzing
+     * alarm is the whole point for some people and useless noise for others. */
+    if (s_ring_cb) s_ring_cb(index, s_list[index].vibrate);
 }
 
 static void stop_ringing(void)
 {
-    os_audio_alert_stop();
     s_ringing = false;
     s_ring_index = -1;
-    /* The screen goes back to the user's timeout, counting from now. */
-    if (s_wake_held) { os_power_wake_unlock(); s_wake_held = false; }
+    /* The tone stops and the screen goes back to the user's timeout, counting
+     * from now -- unless the timer is ringing behind us. */
+    os_ring_clear(OS_RING_ALARM);
 }
 
 /* --- the worker --- */
@@ -375,6 +331,13 @@ void svc_alarms_dismiss(void)
     unlock();
 }
 
+void svc_alarms_ring_now(int index)
+{
+    lock();
+    if (index >= 0 && index < s_count && !s_ringing) fire(index);
+    unlock();
+}
+
 int svc_alarms_snooze_minutes(void) { return s_snooze_min; }
 
 void svc_alarms_set_snooze_minutes(int minutes)
@@ -386,4 +349,4 @@ void svc_alarms_set_snooze_minutes(int minutes)
     unlock();
 }
 
-void svc_alarms_set_ring_cb(void (*cb)(void)) { s_ring_cb = cb; }
+void svc_alarms_set_ring_cb(void (*cb)(int index, bool vibrate)) { s_ring_cb = cb; }

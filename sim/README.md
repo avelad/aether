@@ -245,6 +245,15 @@ test notifications and the selected foreground app are temporary fixtures.
 `--shot lock --lock-pin` uses the fixture PIN `123456` and restores the stored
 PIN afterwards. Isolated NVS is still recommended for screenshots and tests.
 
+Ring assertions: `--test-ring` lets a real 1 s timer run out on `svc_timer`'s
+thread, rings an alarm over it through `svc_alarms`, and presses os_ring's own
+buttons: the alarm takes the screen with the timer in a chip, the timer comes
+back after Dismiss, Repeat reruns the same duration, Stop and Snooze clear it,
+the overtime counts, and the buttons clear §2's floor in both orientations. It
+adds a switched-off alarm and removes it again; run it with isolated NVS and
+`AETHER_SIM_STORE`. `--shot ring-timer|ring-alarm|ring-both <out.bmp>` photographs
+the takeover, which is not an app and exists only while something rings.
+
 Settings assertions: `--test-settings` checks stacked sections, one/two columns,
 96px rows, retained controls on live rotation, GNSS summary updates and real
 pointer navigation into all 19 detail screens in both orientations.

@@ -7,12 +7,11 @@
  * app — and apps are torn down when closed. This file edits records and draws
  * them.
  *
- * The ringing overlay is the exception, and it is why app_alarms_register()
- * must run at boot rather than when the app opens: the moment an alarm goes off
- * the app is almost certainly not running, and something still has to take the
- * screen. It lives on lv_layer_top() and is moved to the front, so it covers
- * the lock screen too — which also lives there, and would otherwise be drawn
- * over it.
+ * What the ringing screen SAYS is the exception, and it is why
+ * app_alarms_register() must run at boot rather than when the app opens: the
+ * moment an alarm goes off the app is almost certainly not running. The screen
+ * itself, the tone and the buzz are os_ring's, shared with the Timer; this file
+ * only hands it the time, the label and the two buttons.
  */
 #include "app_alarms.h"
 
@@ -22,13 +21,12 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
-#include "os_audio.h"
 #include "os_core.h"
 #include "os_i18n.h"
 #include "os_input.h"
 #include "os_list.h"
 #include "os_notify.h"
-#include "os_power.h"
+#include "os_ring.h"
 #include "os_time.h"
 #include "os_ui.h"
 #include "svc_alarms.h"
@@ -62,8 +60,6 @@ static const char *slot_name(int slot)
 
 static lv_obj_t *s_root;
 static lv_obj_t *s_list;
-static lv_obj_t *s_ring;          /* the takeover screen; may outlive the app */
-static lv_timer_t *s_ring_timer;  /* keeps it in front of later arrivals    */
 static int       s_edit_index;    /* -1 while adding */
 static alarm_t   s_draft;
 
@@ -96,132 +92,58 @@ static void fmt_days(const alarm_t *a, char *buf, size_t n)
     }
 }
 
-/* --- the ringing takeover --------------------------------------------------
+/* --- what the ringing screen says ------------------------------------------
  *
- * Built on lv_layer_top() and moved to the front so it covers the lock screen,
- * which lives on the same layer. Torn down on snooze or dismiss, leaving
- * whatever was underneath — the lock screen or the launcher — exactly as it
- * was, which is what a phone does. */
+ * os_ring draws it, keeps it in front of the lock screen, rings and buzzes;
+ * these callbacks run on the LVGL task and only describe the alarm. */
 
-/* Staying on top is not a one-off. lv_layer_top() has other tenants — the lock
- * screen, the notification banner, the keyboard — and whoever is created LAST
- * is drawn last. Moving to the front once only wins against what already
- * exists: let the screen time out while an alarm is ringing and the lock
- * appears straight over it, which is exactly how "it does not come to the
- * front" was reported. So the overlay re-asserts itself for as long as it is
- * up. The check keeps it from invalidating the screen every tick. */
-static void ring_top_cb(lv_timer_t *t)
+static void ring_text(char *big, size_t big_n, char *sub, size_t sub_n)
 {
-    (void)t;
-    if (!s_ring) return;
-    lv_obj_t *top = lv_layer_top();
-    uint32_t n = lv_obj_get_child_count(top);
-    if (n && lv_obj_get_child(top, n - 1) == s_ring) return;
-    lv_obj_move_foreground(s_ring);
-}
-
-static void ring_close(void)
-{
-    if (s_ring_timer) { lv_timer_delete(s_ring_timer); s_ring_timer = NULL; }
-    if (s_ring) { lv_obj_delete(s_ring); s_ring = NULL; }
-}
-
-static void snooze_cb(lv_event_t *e) { (void)e; svc_alarms_snooze(); ring_close(); }
-static void dismiss_cb(lv_event_t *e) { (void)e; svc_alarms_dismiss(); ring_close(); }
-
-static lv_obj_t *ring_button(lv_obj_t *parent, const char *txt, uint32_t bg,
-                             uint32_t fg, bool wide, lv_event_cb_t cb)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    /* Shorter and narrower in landscape, where the height is the scarce axis. */
-    lv_obj_set_size(b, wide ? LV_PCT(52) : LV_PCT(76), wide ? 52 : 78);
-    lv_obj_set_style_radius(b, wide ? 26 : 39, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, txt);
-    lv_obj_set_style_text_color(l, lv_color_hex(fg), LV_PART_MAIN);
-    lv_obj_set_style_text_font(l, &aether_font_16, LV_PART_MAIN);
-    lv_obj_center(l);
-    return b;
-}
-
-static void ring_build(void *unused)
-{
-    (void)unused;
-    if (s_ring) return;
-    int idx = svc_alarms_ringing_index();
-    if (idx < 0) return;
     alarm_t a;
-    if (!svc_alarms_get(idx, &a)) return;
-
-    s_ring = lv_obj_create(lv_layer_top());
-    lv_obj_set_size(s_ring, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(s_ring, lv_color_hex(0x0b0e12), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(s_ring, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_ring, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_ring, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(s_ring, false);
-    /* Layer-top does not inherit the theme font — see docs/APP-PATTERN.md. */
-    lv_obj_set_style_text_font(s_ring, &aether_font_16, LV_PART_MAIN);
-    /* Above the lock screen, which is also parented here. */
-    lv_obj_move_foreground(s_ring);
-
-    /* Laid out, not nailed to fixed offsets. The first version placed the icon,
-     * the time and the buttons at absolute distances that only added up in
-     * portrait; in landscape the icon sat on top of the digits and the buttons
-     * ran off the bottom. A flex column with a compact landscape variant adds
-     * up at both shapes. */
-    bool wide = lv_display_get_horizontal_resolution(NULL) >
-                lv_display_get_vertical_resolution(NULL);
-
-    lv_obj_set_flex_flow(s_ring, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(s_ring, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_all(s_ring, wide ? 12 : 24, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(s_ring, wide ? 8 : 16, LV_PART_MAIN);
-
-    lv_obj_t *icon = lv_label_create(s_ring);
-    lv_label_set_text(icon, AETHER_SYM_BELL);
-    lv_obj_set_style_text_font(icon, &aether_icons_28, LV_PART_MAIN);
-    lv_obj_set_style_text_color(icon, lv_color_hex(0xf59f0b), LV_PART_MAIN);
-
-    char buf[24];
-    fmt_time(&a, buf, sizeof(buf));
-    lv_obj_t *t = lv_label_create(s_ring);
-    lv_label_set_text(t, buf);
-    lv_obj_set_style_text_font(t, &aether_display_48, LV_PART_MAIN);
-    lv_obj_set_style_text_color(t, lv_color_hex(0xffffff), LV_PART_MAIN);
-
-    lv_obj_t *lbl = lv_label_create(s_ring);
-    lv_label_set_text(lbl, a.label[0] ? a.label : T(A_NAME));
-    lv_obj_set_style_text_color(lbl, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
-
-    char snz[32];
-    snprintf(snz, sizeof(snz), "%s %d min", T(A_SNOOZE), svc_alarms_snooze_minutes());
-    ring_button(s_ring, snz, 0x21262d, 0xe6edf3, wide, snooze_cb);
-    ring_button(s_ring, T(A_DISMISS), 0xe5484d, 0xffffff, wide, dismiss_cb);
-
-    if (s_ring_timer) lv_timer_delete(s_ring_timer);
-    s_ring_timer = lv_timer_create(ring_top_cb, 200, NULL);
+    if (!svc_alarms_get(svc_alarms_ringing_index(), &a)) return;
+    fmt_time(&a, big, big_n);
+    strlcpy(sub, a.label[0] ? a.label : T(A_ALARM), sub_n);
 }
 
-/* Called from the alarms task, so it cannot touch LVGL directly.
- *
- * lv_async_call() is not a free pass: it links a node into an LVGL list, so it
- * needs the UI lock exactly as any other LVGL call from a foreign task does.
- * Without it this races the render loop and corrupts the heap — which is how it
- * showed up, as a malloc "pointer being freed was not allocated" the moment an
- * alarm went off. ring_build itself runs inside lv_timer_handler and must NOT
- * take the lock; the recursive mutex would allow it, but the caller already
- * holds it. */
-static void on_ring(void)
+static const char *ring_snooze_label(void)
 {
-    os_power_wake();
-    os_ui_lock();
-    lv_async_call(ring_build, NULL);
-    os_ui_unlock();
+    static char buf[40];
+    snprintf(buf, sizeof(buf), "%s %d min", T(A_SNOOZE), svc_alarms_snooze_minutes());
+    return buf;
+}
+static const char *ring_dismiss_label(void) { return T(A_DISMISS); }
+
+/* Both clear the ring through the service, which calls os_ring_clear(). */
+static void ring_snooze(void)  { svc_alarms_snooze(); }
+static void ring_dismiss(void) { svc_alarms_dismiss(); }
+
+/* The shade keeps a record of it, quietly: the takeover is already the loud
+ * part, and a banner or a chirp underneath it would only be noise. */
+static void ring_notify(void)
+{
+    alarm_t a;
+    if (!svc_alarms_get(svc_alarms_ringing_index(), &a)) return;
+    char t[24];
+    fmt_time(&a, t, sizeof(t));
+    os_notify_post_ref_quiet("alarms", OS_NOTE_ALERT, a.label[0] ? a.label : T(A_ALARM),
+                             t, NULL);
+}
+
+static const os_ring_desc_t RING = {
+    .icon = AETHER_SYM_BELL,
+    .color = 0xf59f0b,
+    .text = ring_text,
+    .label = { ring_snooze_label, ring_dismiss_label },
+    .action = { ring_snooze, ring_dismiss },
+    .notify = ring_notify,
+};
+
+/* Called on the alarms task: os_ring_raise() is safe from there and takes no
+ * UI lock, which is the whole reason the old lv_async_call() dance is gone. */
+static void on_ring(int index, bool vibrate)
+{
+    (void)index;
+    os_ring_raise(OS_RING_ALARM, &RING, vibrate);
 }
 
 /* --- editor --- */
@@ -611,9 +533,8 @@ static void on_resume(void)
 
 static void on_destroy(void)
 {
-    /* Deliberately NOT ring_close(): the takeover belongs to the service, not
-     * to this app, and closing the app while an alarm rings must not silence
-     * it. */
+    /* Nothing of the ring lives here: it belongs to os_ring, and closing the
+     * app while an alarm rings must not silence it. */
     s_root = NULL;
     s_list = NULL;
     editor_destroy();
@@ -635,5 +556,6 @@ void app_alarms_register(void)
     os_app_register(&ALARMS_APP);
     /* Installed at boot, not on open: when an alarm rings the app is almost
      * certainly closed, and something still has to take the screen. */
+    os_ring_init();
     svc_alarms_set_ring_cb(on_ring);
 }

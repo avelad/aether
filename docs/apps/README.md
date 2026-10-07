@@ -326,8 +326,13 @@ with the radio off.
 
 **What it does**
 - A countdown with pause and resume, showing when it ends.
-- Keeps counting with the app closed (`svc_timer`); at the end it notifies,
-  vibrates and sounds according to the ringer mode.
+- Keeps counting with the app closed (`svc_timer`). At the end it takes the
+  whole screen like an alarm (`os_ring`): it rings through Silent and over a
+  playing track, vibrates, keeps the screen on, and counts how long it has
+  been ringing (−00:42). **Repeat** runs the same duration again; **Stop**
+  puts it away.
+- If an alarm goes off at the same time, the alarm comes first; the timer
+  waits behind it and rings again once the alarm is answered.
 
 **What it does not do**
 - Several timers at once.
@@ -341,7 +346,8 @@ driven).
 **What it does**
 - Up to 24 alarms, each with a label, days of the week (or once) and vibration.
 - Rings with the app closed and over the lock screen; snooze (nine minutes by
-  default) or dismiss.
+  default) or dismiss. The ringing screen is `os_ring`, shared with the Timer;
+  an alarm takes precedence over a ringing timer.
 - Stored in `/store`, so an alarm survives a missing card; the RTC's hardware
   alarm is armed alongside as a backstop against clock changes.
 

@@ -107,8 +107,39 @@ static void test_end_time(void)
     endt(10, 0, 90000, true, "10:02", "seconds round to the nearest minute");
 }
 
+static void dur(int64_t secs, const char *want, const char *msg)
+{
+    char buf[32];
+    chrono_duration(secs, buf, sizeof buf);
+    if (strcmp(buf, want) != 0) {
+        printf("  FAIL: %s -> \"%s\", want \"%s\"\n", msg, buf, want);
+        fails++;
+    }
+}
+
+static void test_duration(void)
+{
+    printf("duration words\n");
+    dur(300, "5 min", "a preset");
+    dur(5400, "1 h 30 min", "an hour and a half");
+    dur(45, "45 s", "seconds only");
+    dur(150, "2 min 30 s", "minutes and seconds");
+    dur(3600, "1 h", "a whole hour");
+    dur(3605, "1 h 5 s", "an hour and five seconds: no 0 min");
+    dur(86399, "23 h 59 min 59 s", "the rollers' maximum");
+    dur(0, "0 s", "nothing");
+    dur(-3, "0 s", "negative clamps");
+    char tiny[6];   /* "1 h 30 min" does not fit: cut, terminated, no overrun */
+    chrono_duration(5400, tiny, sizeof tiny);
+    if (strcmp(tiny, "1 h 3") != 0) {
+        printf("  FAIL: truncation -> \"%s\", want \"1 h 3\"\n", tiny);
+        fails++;
+    }
+}
+
 int main(void)
 {
+    test_duration();
     test_format();
     test_ceil();
     test_extremes();

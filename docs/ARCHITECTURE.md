@@ -243,12 +243,23 @@ a specific place in it, through an opaque reference the app gets back).
 Per-app mute in Settings silences banner and sound but keeps the entry. Sound
 and vibration follow the ringer mode (sound + vibration, sound, vibration,
 silent), and a notification tone never takes the audio codec from a playing
-track. An alarm does: `svc_alarms` stops the player, and the tone opens the
-codec only once the player has closed it (bounded at 3 s) — opening it any
-earlier is opening it for the player to close under the alarm. A paused player
-holds nothing: its PCM writer parks until the codec is reopened for it.
+track. A ring does — see below. A paused player holds nothing: its PCM writer
+parks until the codec is reopened for it.
 A notification that interrupts (not a muted app, not a quiet update) turns the
 screen on, as a phone does; with a lock set, it lands on the lock screen.
+
+**Ringing is not a notification.** A finished timer and an alarm going off take
+the whole screen until answered, and `os_ring` is the one owner of that: the
+full-screen takeover on `lv_layer_top()` (kept in front of the lock screen), the
+tone through Silent, the buzz, the wake hold that keeps the screen lit, and
+stopping the player first — the tone opens the codec only once the player has
+closed it (bounded at 3 s), since opening it any earlier is opening it for the
+player to close under the ring. `svc_alarms` and `svc_timer` keep their own
+clocks (wall and monotonic, on purpose) and only raise and clear. When both ring
+the alarm takes the screen, the timer waits behind it in a chip, and it rings
+again when it comes back to the front. Raise and clear take no UI lock, so the
+timer's priority-5 task can ring; everything else runs in a 200 ms `lv_timer`.
+The shade gets a quiet entry for each ring.
 
 ---
 

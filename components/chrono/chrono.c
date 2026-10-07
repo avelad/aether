@@ -70,3 +70,20 @@ void chrono_end_time(int now_h, int now_m, int64_t ms, char *buf, size_t n,
         snprintf(buf, n, "%d:%02d %s", h12, m, h < 12 ? "AM" : "PM");
     }
 }
+
+void chrono_duration(int64_t seconds, char *buf, size_t n)
+{
+    if (!buf || n == 0) return;
+    if (seconds < 0) seconds = 0;
+    int64_t h = seconds / 3600;
+    int m = (int)((seconds / 60) % 60);
+    int s = (int)(seconds % 60);
+
+    buf[0] = '\0';
+    size_t len = 0;
+    if (h > 0) len += (size_t)snprintf(buf + len, n - len, "%lld h", (long long)h);
+    if (m > 0 && len < n)
+        len += (size_t)snprintf(buf + len, n - len, "%s%d min", len ? " " : "", m);
+    if ((s > 0 || seconds == 0) && len < n)
+        snprintf(buf + len, n - len, "%s%d s", len ? " " : "", s);
+}

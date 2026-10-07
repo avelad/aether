@@ -87,6 +87,7 @@ bool os_ui_sim_screenshot(const char *path);
 #include "svc_tiles.h"
 #include "svc_calendar.h"
 #include "svc_timer.h"
+#include "os_ring.h"
 
 /* Check the real renderer's knob rectangle at both endpoints, including the
  * pressed growth. Run after --shot navigation to exercise production layouts. */
@@ -1587,6 +1588,7 @@ static void type_keys(const char *keys)
 #include "meshtastic_ui_tests.inc"
 #include "launcher_tests.inc"
 #include "input_tests.inc"
+#include "ring_tests.inc"
 
 
 /* Swap a calibration into NVS just long enough for os_magcal_init() to load
@@ -1628,6 +1630,7 @@ int main(int argc, char **argv)
     bool calculator_test = false;
     bool remoteid_test = false;
     bool lock_test = false;
+    bool ring_test = false;
     bool maps_test = false;
     bool settings_test = false;
     bool meshtastic_test = false;
@@ -1663,6 +1666,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--test-calculator")) calculator_test = true;
         if (!strcmp(argv[i], "--test-remoteid")) remoteid_test = true;
         if (!strcmp(argv[i], "--test-lock")) lock_test = true;
+        if (!strcmp(argv[i], "--test-ring")) ring_test = true;
         if (!strcmp(argv[i], "--test-maps")) maps_test = true;
         if (!strcmp(argv[i], "--test-meshtastic")) meshtastic_test = true;
         if (!strcmp(argv[i], "--test-mesh-ui")) mesh_ui_test = true;
@@ -1816,6 +1820,7 @@ int main(int argc, char **argv)
     if (calculator_test) return run_calculator_test();
     if (remoteid_test) return run_remoteid_test();
     if (lock_test) return run_lock_test();
+    if (ring_test) return run_ring_test();
     if (maps_test) return run_maps_test();
     if (settings_test) return run_settings_test();
     if (meshtastic_test) return run_meshtastic_test();
@@ -1860,6 +1865,17 @@ int main(int argc, char **argv)
             printf("I shot: power -> %s\n", shot_out);
             os_ui_set_rotation_mode(rot_was);
             return 0;
+        }
+
+        /* `--shot ring-timer|ring-alarm|ring-both`: os_ring's takeover, rung by
+         * the real services. It is not an app and only exists while something
+         * rings, so nothing else could photograph it. */
+        if (!strncmp(shot_app, "ring-", 5)) {
+            harness_unlock();
+            for (int f = 0; f < 120; f++) { sim_tick(); usleep(2000); }
+            int rc = ring_shot(shot_app, shot_out);
+            os_ui_set_rotation_mode(rot_was);
+            return rc;
         }
 
         if (!strcmp(shot_app, "lock")) {

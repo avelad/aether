@@ -69,9 +69,15 @@ void svc_alarms_dismiss(void);
 int  svc_alarms_snooze_minutes(void);
 void svc_alarms_set_snooze_minutes(int minutes);
 
-/* Called by the shell when it has raised the alert UI, so the service knows the
- * user has been shown something and need not keep asking. */
-void svc_alarms_set_ring_cb(void (*cb)(void));
+/* Called on the alarms task the moment one goes off, with which alarm and
+ * whether it buzzes. app_alarms installs it at boot and hands the ring to
+ * os_ring, which owns the screen, the tone and the buzz; the service never
+ * touches either. */
+void svc_alarms_set_ring_cb(void (*cb)(int index, bool vibrate));
+
+/* Ring alarm `index` now, as though its minute had come. For the simulator's
+ * --shot ring-* and for tests; the schedule is not consulted or changed. */
+void svc_alarms_ring_now(int index);
 
 #ifdef __cplusplus
 }

@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "app_timer.c"
     INCLUDE_DIRS "include"
-    REQUIRES os_metrics assets chrono lvgl__lvgl os_core os_haptic os_i18n os_time svc_timer
+    REQUIRES os_metrics assets chrono lvgl__lvgl os_core os_haptic os_i18n os_notify os_ring os_time svc_timer
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

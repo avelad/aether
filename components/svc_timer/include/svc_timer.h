@@ -42,6 +42,16 @@ svc_timer_state_t svc_timer_state(void);
 int64_t svc_timer_remaining_ms(void);     /* 0 unless running or paused */
 int64_t svc_timer_total_ms(void);         /* what it was started with */
 
+/* Run the same duration again -- the ringing screen's Repeat. */
+void svc_timer_repeat(void);
+/* How long it has been ringing unanswered; 0 unless fired. */
+int64_t svc_timer_overtime_ms(void);
+
+/* Called on the timer task the moment it runs out. app_timer installs it at
+ * boot and hands the ring to os_ring; the service never touches the screen or
+ * the codec itself. */
+void svc_timer_set_ring_cb(void (*cb)(void));
+
 #ifdef __cplusplus
 }
 #endif
