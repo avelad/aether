@@ -45,7 +45,7 @@ static int  s_brightness = OS_POWER_DEFAULT_BRIGHTNESS;
 static int  s_kbd_backlight = 50;
 static int  s_wake_locks;
 static bool s_screen_on = true;
-static esp_timer_handle_t s_timer;
+static lv_timer_t *s_timer;
 static void (*s_wake_cb)(void);
 
 void os_power_set_wake_cb(void (*cb)(void)) { s_wake_cb = cb; }
@@ -142,18 +142,25 @@ static void set_screen(bool on)
     ESP_LOGI(TAG, "screen %s", on ? "on" : "off");
 }
 
-static uint32_t idle_ms(void)
+/* AN LVGL TIMER, NOT AN esp_timer -- because of the lock it needs.
+ *
+ * This poll used to run in the esp_timer task (priority 22) and take
+ * os_ui_lock() to read the inactivity time. The UI mutex inherits priority, so
+ * whenever LVGL was holding it for long -- a music folder opened, which reads
+ * the ID3 tags of every track on the LVGL task -- LVGL ran at 22 until it let
+ * go. Audio sits on LVGL's core at priority 5 and could not run at all:
+ * measured on V1, 2026-10-07, esp_timer waited 696 ms for the lock, the I2S
+ * writer went 218 ms without the CPU, and the speaker fell silent for 664 ms
+ * with 1.4 s of decoded music sitting in the ring. Every esp_timer callback in
+ * the system stalled with it.
+ *
+ * On the LVGL task the lock is already held and nothing waits for it. A busy
+ * frame now only delays the poll, which is harmless for a once-a-second
+ * screen timeout. */
+static void poll_cb(lv_timer_t *t)
 {
-    os_ui_lock();
+    (void)t;
     uint32_t idle = lv_display_get_inactive_time(os_ui_display());
-    os_ui_unlock();
-    return idle;
-}
-
-static void poll_cb(void *arg)
-{
-    (void)arg;
-    uint32_t idle = idle_ms();
     if (s_screen_on) {
         if (s_timeout_s > 0 && s_wake_locks == 0 &&
             idle >= (uint32_t)s_timeout_s * 1000u) {
@@ -214,13 +221,10 @@ esp_err_t os_power_init(void)
     imu_apply();
     os_ui_set_activity_cb(on_touch_while_off);
 
-    const esp_timer_create_args_t args = {
-        .callback = poll_cb,
-        .name = "os_power",
-    };
-    esp_err_t err = esp_timer_create(&args, &s_timer);
-    if (err != ESP_OK) return err;
-    return esp_timer_start_periodic(s_timer, OS_POWER_POLL_MS * 1000);
+    os_ui_lock();
+    s_timer = lv_timer_create(poll_cb, OS_POWER_POLL_MS, NULL);
+    os_ui_unlock();
+    return s_timer ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
 void os_power_set_screen_timeout(int seconds)
