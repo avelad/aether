@@ -79,7 +79,7 @@ builds.
 | [3 · GNSS and offline maps](#phase-3--gnss-and-offline-maps) | ✅ | Remote ID track polyline from a real aircraft |
 | [4 · Online maps](#phase-4--online-maps) | ✅ | — |
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a tag separated from its owner |
-| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; LR2021 on air on V1/V2; AIR LR1121 backend |
+| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; LR2021 on air on V1/V2; AIR LR1121 backend; RX/TX IRQ migration |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Soak run; the rest of the power budget |
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LoRa, battery, audio, onboard NFC, cellular/GNSS, IR and BOOT/KEY mapping pending |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; verify shared LR2021 path, integrate battery/audio, volume keys, LED and USB host |
@@ -268,7 +268,8 @@ ceiling (22 dBm) with the airtime budget enforced and shown in Settings.
 | `ALERT_APP` (port 11) | ✅ | Received as text from a stock T-Deck |
 | LoRa on V1's LR2021 module (TFT SKU H753-01-B) | 🟢 | `board_lora_*` backend after LILYGO's reference; built, no LR2021 board to try it on |
 | LoRa on V2 (LR2021) | 🟢 built / ⛔ hardware | Shared V1 LR2021 configuration, RX/TX, airtime and SPI locking; V2 init/sleep APIs. Antenna selector hidden (V1 only). No on-air test |
-| LoRa on AIR (LR1121) | 🔴 integration / ⛔ hardware | Needs an LR1121 `board_lora_*` backend; this is a different chip from the LR2021. `mesh_phy` needs no change |
+| LoRa on AIR (LR1121) | 🔴 integration / ⛔ hardware | Needs an LR1121 `board_lora_*` backend; this is a different chip from the LR2021. Public `mesh_phy` interface stays the same |
+| LoRa RX/TX via ISR notifications | 🔴 planned | Decision 2026-10-09, deferred to a later session. Replace RX 50 ms / TX 5 ms polling with a radio worker; retain bounded watchdog/deadline recovery. V2/AIR IRQ is direct GPIO 5; V1 routes through XL9535 IO17 and shared INT GPIO 5. V1 routing needs validation; AIR depends on its LR1121 backend. Design and gates: [MESHTASTIC §1.1](apps/MESHTASTIC.md#11-radio-interrupts) |
 
 **Open**
 
@@ -277,6 +278,10 @@ ceiling (22 dBm) with the airtime budget enforced and shown in Settings.
   replies are rationed to one per requester per 12 h): MESHTASTIC, *Field check*.
 - Confirm the SX1262 high-power PA path and measure conducted power
   (MESHTASTIC §10).
+- Implement ISR/task radio servicing in a later session. Preserve bus
+  arbitration, packet callbacks, duty accounting and recovery; validate the
+  shared V1 expander and direct V2/AIR paths, then measure latency, bus traffic
+  and sequence-numbered packet loss against polling (MESHTASTIC §1.1).
 
 ---
 
@@ -376,6 +381,7 @@ Every 🟢 below still needs an AIR board.
 | Compass | 🟢 | QMC6310N | Magnetometer path wired; axes/calibration unverified |
 | Co-processor | 🟢 | ESP32-C5, SDIO and power/download controls | Dual-band C5 image built; link, update and Remote ID unverified |
 | LoRa | 🔴 | LR1121 initialized and left asleep | No LR1121 Meshtastic backend; no on-board/MMCX selector, so Settings omits the antenna controls |
+| LoRa IRQ servicing | 🔴 | Radio IRQ directly on P4 GPIO 5; routing API available | ISR → radio task design agreed; implementation follows the LR1121 backend. Hardware path and latency unverified ([MESHTASTIC §1.1](apps/MESHTASTIC.md#11-radio-interrupts)) |
 | Battery and charging | 🔴 | AXP517 initialized with ADC/NTC protection; 1000 mAh nominal pack | `board_battery_read()` returns false; reporting and application charging policy pending |
 | Audio codec | 🔴 | ES8389 input/output handles; initialized and left asleep | Playback, recording, tones and alarms have no ES8389 audio path |
 | Speaker amplifier | 🔴 | NS4150 controlled by the driver | Activation available through the codec API; Aether audio path pending |
@@ -433,6 +439,7 @@ establish initialization only, not that an Aether app can use the part.
 | GNSS | 🟢 | L76K, UART pins 37/38, PPS 36 | Shared L76K path; PPS unused, constellation strap unknown |
 | Co-processor | 🟢 | ESP32-C5, SDIO pins identical to V1 | Shared C5 image and link/update code |
 | LoRa | 🟢 | LR2021 with V2 power/reset/CS/IRQ wiring | Shared V1 backend enabled (2026-10-09): sub-GHz configuration, RX/TX, airtime, RX watchdog and sleep; no external-antenna selector. On-air checks owed |
+| LoRa IRQ servicing | 🔴 | LR2021 DIO11 directly on P4 GPIO 5 | ISR → radio task design agreed; RX/TX still poll at 50/5 ms. Implementation and hardware measurements owed ([MESHTASTIC §1.1](apps/MESHTASTIC.md#11-radio-interrupts)) |
 | PMIC / battery | 🔴 | AXP517 initialized; 1000 mAh pack, NTC, external-battery selector | `board_battery_read()` returns false; reporting/charging policy pending |
 | PD/PPS | 🔴 | Default sink policy: up to 12 V / 2 A, 512 mA charge | No Aether PD sink polling/negotiation |
 | Audio codec | 🔴 | ES8389 input/output handles; initialized and left asleep | No Aether playback, recording, tone or alarm audio path |
@@ -574,6 +581,7 @@ full USB flash. Update from the internet is not built.
 ## Backlog
 
 - Verify LR2021 receive/transmit and sleep/resume on V1/V2; implement the AIR LR1121 backend.
+- Replace LoRa RX/TX polling with ISR notifications to a radio task; validate V1's shared XL9535 route and V2/AIR's direct GPIO 5 path, preserve recovery, and measure latency/bus traffic/loss (MESHTASTIC §1.1; later session).
 - AXP517 battery reporting and application charging/PD policy; ES8389 playback/recording (V2, AIR).
 - AIR onboard NFC over I²C, independent of keyboard presence; BOOT/KEY mapping.
 - V2 volume keys, V2/AIR front LED policy, V2 USB host / USB Ethernet.

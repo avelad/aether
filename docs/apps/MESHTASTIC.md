@@ -15,37 +15,19 @@ out of range of everything.
 
 ## 1. The radio, and the seam that makes it replaceable
 
-The base board has an **SX1262**; the AIR has an **LR1121**. Both on SPI1, and
-the public driver (v2.1.0) drives them through **RadioLib**, which is an Arduino
-library — its header is `radiolib_cpp_bus_driver_library.h` and the entry point
-is `InitSx1262()` over a `RadioLibHal`.
+V1 detects an **SX1262 or LR2021**; V2 has an **LR2021**; AIR has an
+**LR1121**. The pinned driver uses native Semtech C drivers through
+`usp_cpp_bus_driver`'s `Sx126x`, `Lr20xx` and `Lr11xx` C++ adapters. Their
+`Invoke()` interface forwards official functions, including radio IRQ routing
+and status commands. V1's public initialization API is `InitRadio()`;
+V2 uses `InitLr2021()` and AIR uses `InitLr1121()`.
 
-> **Superseded, and in the best possible direction.** That paragraph was written
-> when the driver was pinned to v2.1.0. Since the pin moved to `main` commit
-> `2a039bd` and `usp_cpp_bus_driver` was vendored (see
-> [ROADMAP](../ROADMAP.md#phase-0--platform-build-and-bring-up)), **RadioLib and Arduino are gone from this
-> project entirely** — verified, not assumed: zero references to either in the
-> pinned driver's sources, and `managed_components/` no longer contains
-> `llgok__arduino_cpp_bus_driver`, `llgok__radiolib_cpp_bus_driver` or
-> `jgromes__radiolib`. They were transitive dependencies of v2.1.0 and the pin
-> dropped them.
->
-> What the driver offers instead is `InitSx1262()` / `InitLr1121()` over
-> **Semtech's own SX126x driver** (`usp_cpp_bus_driver/third_party/usp`, the
-> Lora-net reference code): `sx126x_set_lora_mod_params`,
-> `sx126x_set_rf_freq`, `sx126x_set_lora_pkt_params`, `sx126x_cfg_rx_boosted`,
-> `sx126x_get_lora_time_on_air_in_ms` — the last of which hands us the
-> duty-cycle accounting instead of us estimating it.
->
-> **So `mesh_phy_radiolib.cpp` will never be written.** The seam below is still
-> worth having — the LR1121 on the AIR is a different chip behind the same
-> interface, and the fake PHY is what makes M1 testable — but the "one Arduino
-> file" it was designed to quarantine no longer exists. That was the original
-> requirement for this phase, and it is met by accident of the driver update.
-
-The driver's `main` had already moved off RadioLib (commits `c7f7140`,
-`b4bd873`, `e702c56`) onto `usp_cpp_bus_driver`, which at the time
-could not be fetched by anyone outside LILYGO.
+The earlier v2.1.0 pin brought in RadioLib and Arduino as transitive
+dependencies. Moving to `2a039bd` and vendoring `usp_cpp_bus_driver` removed
+them (see [HARDWARE §7](../HARDWARE.md#7-the-lilygo-driver-pin-history)).
+The planned `mesh_phy_radiolib.cpp` adapter was consequently dropped. The seam
+remains useful: different radio chips need their own board backends, while the
+fake PHY makes the protocol stack testable without hardware.
 
 **Decision: one seam, native implementations.** Everything above the radio talks
 to one interface (`components/meshtastic/include/mesh_phy.h`, abridged):
@@ -70,21 +52,151 @@ Two implementations, never both linked:
 | `mesh_phy_board.c` | device | policy only — duty-cycle budget, utilisation buckets, the receive task (polled every 50 ms at priority 3, below LVGL). Chip calls live in `board_lora_*()` in `board.cpp` |
 | `mesh_phy_fake.c` | host tests, simulator | packets go to and come from a callback; the whole stack is host-testable with it |
 
-**What `board_lora_*()` actually drives today: V1, with either module.** The
-LoRa functions in `board.cpp` are compiled only under `BOARD_IS_BASE`. On V1,
-`InitRadio()` probes for an SX1262 and then an LR2021, and `board_lora_*()` has a
-backend for each. The LR2021 is the TFT SKU H753-01-B: the same V1.0 main board
-with an LR2021 module on the SX1262's footprint, behind the same SKY13453 antenna
-switch. Its backend mirrors LILYGO's `lilygobox-espidf` (`hal/device/t_display_p4/
-v1/radio.cpp`): their LF PA table, receive boost 7, single-packet receive re-armed
-after every event, and the sub-GHz path only. Built and run on an SX1262 board;
-**not yet on an LR2021**. Nobody here has one, so its first packet is still owed
-(Xinyuan-LilyGO/T-Display-P4#33 asks for the module's schematic and per-band
-power). The V2 build
-(LR2021) and the AIR build (LR1121) return `BOARD_LORA_NONE`, so on those boards
-the Meshtastic app opens, the service finds no radio, and nothing is sent or
-received. A second chip means a second `board_lora_*` backend; nothing above the
-seam changes.
+**Board backends.** `BOARD_HAS_MESH_LORA` enables `board_lora_*()` on V1 and
+V2. On V1, `InitRadio()` probes for an SX1262 and then an LR2021. V2 uses
+`InitLr2021()` and shares the LR2021 configuration, RX/TX, airtime, SPI locking
+and receive watchdog; initialization and sleep calls follow the selected board
+at compile time. AIR still returns `BOARD_LORA_NONE`: its LR1121 needs a
+separate board backend, with the same public `mesh_phy_t` interface.
+
+The V1 LR2021 TFT SKU H753-01-B uses the V1.0 main board and SKY13453 antenna
+switch. The shared LR2021 backend follows LILYGO's LF PA tables, receive boost
+7, single-packet receive re-armed after every event, and the sub-GHz path only.
+V2 and AIR have no internal/MMCX selector; Settings offers that control only
+on V1. Hardware evidence and remaining gates belong in
+[ROADMAP Phase 6](../ROADMAP.md#phase-6--meshtastic).
+
+### 1.1 Radio interrupts
+
+**Decision, 2026-10-09:** replace frequent RX/TX polling with GPIO ISR
+notifications to a radio task, while retaining bounded recovery checks.
+Implement this in a later session. Track implementation and hardware
+validation in [ROADMAP Phase 6](../ROADMAP.md#phase-6--meshtastic).
+
+#### Baseline and expected benefit
+
+`mesh_phy_board.c` currently polls RX every **50 ms** at priority **3**, below
+LVGL. `board.cpp` waits for TX completion by reading IRQ status every **5 ms**.
+When RX is active, this produces roughly 20 receive-status checks per second
+even without packets. The receive watchdog checks the mode at most once a
+second. These are separate from `svc_mesh`'s 500 ms service loop.
+
+An IRQ notification removes the wait for the next RX/TX poll and avoids
+unnecessary status transfers. This particularly helps the LR2021's
+single-packet RX: after a packet it returns to standby, so earlier processing
+and re-arming shorten the interval during which another packet cannot be
+received. CPU load, bus traffic, latency and loss rate must be measured before
+claiming a gain. The RF receiver remains powered; battery savings are not
+established by this design.
+
+#### Wiring and the upstream implementation
+
+The definitions below come from driver `b1e4cea`; they establish the software
+wiring reference, not a measured interrupt path on the boards.
+
+| Board | Radio event signal | P4 interrupt input |
+|---|---|---|
+| V1, SX1262 or LR2021 | `gpio::xl9535::kRadioDio1 = Xl95x5::Pin::kIo17`, with `kSx1262Dio1` / `kLr2021Dio1` aliases | Shared XL9535 `INT`, `gpio::xl9535::kInt = 5` |
+| V2, LR2021 | DIO11, configured as `LR20XX_SYSTEM_DIO_FUNC_IRQ` | Direct `gpio::lr2021::kInt = 5` |
+| AIR, LR1121 | Dedicated radio IRQ output | Direct `gpio::lr1121::kInt = 5` |
+
+V1 therefore **does define a radio event signal**. It reaches the P4 through
+the expander, rather than as a dedicated GPIO. GPIO 5 names different signal
+paths on V1 and V2/AIR; do not use one unconditional GPIO handler for all
+boards. Use the Kconfig target/version at compile time. Source:
+[V1 config](../../libraries/lilygo_device_driver/src/device/t_display_p4/v1/config.h),
+[V2 config](../../libraries/lilygo_device_driver/src/device/t_display_p4/v2/config.h),
+[AIR config](../../libraries/lilygo_device_driver/src/device/t_display_p4_air/config.h).
+
+The change described in [LILYGO issue #20](https://github.com/Xinyuan-LilyGO/T-Display-P4/issues/20)
+is the direct P4 connection on V2. It is not evidence that their firmware
+already services LoRa with a GPIO ISR. Reviewed against `lilygobox-espidf`
+`main` at `5f278355e3b7f1b4c5abc8fcf9cc012d53f91529` (2026-10-09):
+
+- [V1 `PollRadioState()`](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/5f278355e3b7f1b4c5abc8fcf9cc012d53f91529/main/hal/device/t_display_p4/v1/radio.cpp#L1246)
+  reads the LR2021 event level through the XL9535 over I²C, then reads/clears
+  radio IRQs over SPI when high. Its SX1262 path reads IRQ status over SPI.
+- [V2 `PollRadioState()`](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/5f278355e3b7f1b4c5abc8fcf9cc012d53f91529/main/hal/device/t_display_p4/v2/radio.cpp#L604)
+  reads GPIO 5 and reads/clears LR2021 IRQ status only when high.
+- [AIR `PollRadioEvent()`](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/5f278355e3b7f1b4c5abc8fcf9cc012d53f91529/main/hal/device/t_display_p4_air/radio.cpp#L658)
+  reads LR1121 IRQ status over SPI and clears handled flags.
+- The [Radio view timer](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/5f278355e3b7f1b4c5abc8fcf9cc012d53f91529/main/ui/views/radio_view.cpp#L8488)
+  calls `PollRadioEvent()` every **120 ms**. All three LoRa paths remain
+  polled, including those that first check the electrical IRQ level.
+
+The board driver initializes LR2021 and LR1121 with IRQ routing masks set to
+`NONE`. The application must enable the events it consumes. V1 LR2021 and V2
+use `lr20xx_system_set_dio_irq_cfg(DIO11, mask)`; AIR uses
+`lr11xx_system_set_dio_irq_params(mask, NONE)`, following its reference HAL.
+The existing `Invoke()` API exposes these commands. `PlatformHal` already
+offers `InitGpioInterrupt()` / `DeinitGpioInterrupt()`; a new vendor API is not
+required to attach the P4 handler.
+
+#### Implementation requirements
+
+1. **Keep the ISR small.** Notify the task with a FreeRTOS `FromISR` API;
+   perform no SPI/I²C, mutex acquisition, allocation, logging or LVGL work in
+   the ISR. Reuse the GPIO ISR service and obey its IRAM requirements.
+2. **Give one worker ownership of radio state.** Route RX, TX, configuration,
+   sleep and stop through it, including TX completion notifications to the
+   synchronous sender. Retain `mesh_phy_t`, duty-cycle accounting and packet
+   callbacks. Waking only `mesh_rx` would leave the current 5 ms TX poll in
+   place and can deadlock if the sender holds the radio mutex while waiting
+   for a completion that the receive task must process.
+3. **Preserve bus arbitration.** Keep the radio mutex and `radio_bus_lock()`
+   around transfers, in their established order. Release the shared SPI bus
+   before waiting for a notification: CC1101, nRF24 and NFC must still run.
+   Keep the worker below LVGL's priority; no UI work from an ISR.
+4. **Drain latched events before waiting again.** Enable RX_DONE, TX_DONE,
+   TIMEOUT and the chip's CRC/header/length error flags. Read, handle and clear
+   pending status in task context, then re-arm RX as required. Notifications
+   may coalesce; their count is not a packet count. Check the pending level
+   after handler installation and before blocking, and cover events arriving
+   during flag clearing/re-arming. Direct radio IRQs are active-high; V1's
+   shared expander INT is active-low. Prefer edge notifications with draining
+   to an unmasked level ISR that runs continuously while the line is asserted.
+5. **Coordinate the V1 expander.** Prove the IO17 → XL9535 INT → GPIO 5 path
+   on V1, then identify/fan out pending inputs in task context. Touch, IMU,
+   RTC and C6 wake signals share the expander. Reads acknowledge its input
+   state: `Xl95x5::ClearIrqFlag()` reads both input ports. Coordinate every
+   consumer that can acknowledge a port; a radio-only handler must not
+   discard another peripheral's event, nor may another reader consume the
+   only edge that would wake the radio task. Account for both assertion and
+   deassertion of the radio output. Keep polling available until this route
+   has been verified.
+6. **Keep recovery and lifecycle bounded.** Retain the mode watchdog at a
+   low frequency (the current one-second cadence is the starting point), TX
+   deadlines and recovery from missed notifications or failed transfers.
+   Clear stale flags and notifications on reconfiguration, sleep/resume and
+   restart. Disable/mask the handler before tearing down drivers or task
+   state, and wake blocked waits when configuration or stop requests arrive.
+7. **Bring AIR through the same interface.** Complete its LR1121 board
+   backend and route the radio events through the same worker contract.
+   Matching IRQ wiring does not make LR11xx configuration, buffers or packet
+   metrics interchangeable with LR20xx.
+
+#### Validation gate
+
+- Build all three P4 targets. Use deterministic host event sequences for
+  notification-before-wait, coalesced events, concurrent RX/TX, TX timeout,
+  reconfiguration, sleep/resume and stop. The fake PHY must retain its
+  existing protocol and duty-budget behavior.
+- On V1, check SX1262 first and LR2021 when available; provoke radio events
+  alongside touch, IMU and RTC activity and verify each expander consumer.
+  Verify that notifications and recovery still work with the screen dark.
+- On V2 and AIR when available, check GPIO 5 assertion, RX_DONE/TX_DONE and
+  error/timeout handling, packet exchange with a stock peer, and sleep/resume.
+- Compare IRQ assertion → task wake → packet read / RX re-arm timing against
+  the polling baseline, along with empty SPI/I²C reads, task wake-ups and CPU
+  load. Use sequence-numbered packets from an independent sender to measure
+  loss and duplicate delivery during bursts and a multi-hour soak with the
+  accessory radios and co-processor active. Keep probes off the LVGL task
+  and remove them in the implementation session.
+
+Code entry points: [mesh PHY worker](../../components/meshtastic/mesh_phy_board.c),
+[board radio HAL](../../components/board/board.cpp),
+[GPIO interrupt HAL](../../libraries/cpp_bus_driver/src/platform/esp_idf/platform_hal.cpp)
+and [expander reads/acknowledgment](../../libraries/cpp_bus_driver/src/chip/i2c/xl95x5.cpp).
 
 ---
 
@@ -262,7 +374,7 @@ half of it. Meshtastic is not "text over LoRa".
 | **Telemetry** | Receive battery, voltage, Channel Util and Air Util TX from peers when present. Our measured battery/voltage and radio airtime are broadcast on the primary channel after one minute, then at most every 30 minutes while the radio is on; unavailable battery values are omitted |
 | Duty-cycle and airtime budget | A 10 % limit is a real constraint. Enforced (360 s per rolling hour, refused sends say so) and shown in Settings › Meshtastic › Radio with channel use — see §2 |
 | Message notification | Fires with the app closed, through `os_notify`. **Per channel and for direct messages separately** — see §4.1 |
-| Antenna choice | Settings › Meshtastic offers Internal / External (MMCX) through the SKY13453. Internal is forced every time the radio comes up; External lasts only for the session |
+| Antenna choice | V1 only: Settings › Meshtastic offers Internal / External (MMCX) through the SKY13453. Internal is forced every time the radio comes up; External lasts only for the session. V2/AIR have no selector and omit these controls |
 | Conversations | Tabs All / Channels / Direct / Nodes. A direct conversation is deleted by swiping its row; channel conversations cannot be deleted. Long-press a row to mute or unmute its alerts |
 
 Conversation cards follow their content height, with a 96 px touch minimum.
@@ -962,10 +1074,11 @@ Scope and gate of each tranche. Progress against the gates is in the ROADMAP.
 |---|---|---|
 | **M0** | Colour emoji set, `lv_imgfont` binding, the keyboard picker pages | A note shows ❤️ as one glyph, 👍🏽 as 👍, and an emoji we do not carry as a box |
 | **M1** | The `mesh_phy` seam, header, PSK expansion, channel hash, nonce, cipher, `Data` codec, whole-frame build/parse and receive deduplication — all host-tested, with a fake PHY | **Host**: decrypt and decode known-good captured packets (payloads from the Extremadura mesh; a whole encrypted frame from a stock T-Deck); round-trip a text message |
-| **M2** | `mesh_phy_board` drives the radio with duty-cycle accounting (SX1262 or LR2021 on V1; no V2/AIR backend — §1) | **Hardware**: exchange channel text and PKC direct messages with a stock node on SFNarrow |
+| **M2** | `mesh_phy_board` drives the radio with duty-cycle accounting (SX1262 or LR2021 on V1, shared LR2021 backend on V2, separate LR1121 backend for AIR — §1) | **Hardware**: exchange channel text and PKC direct messages with a stock node on SFNarrow |
 | **M3** | Settings: presets, channels, QR join/share, manual channel editor, position precision and movement rules, position broadcast | Config and QR checks; position packet and precision confirmed on a stock receiver |
 | **M4** | The app: conversations, node list, acknowledgements and routing errors, favourites, prune, direct-message retries (two retries at 30 s, then UNACKED) | Retries, ACK cancellation and final UNACKED against a silent stock peer |
 | **M5** | The mesh layer in Maps, from the same NodeDB, behind the layers button; node card with a way into the app | A layer switched off stops being drawn and changes nothing about the radio |
+| **M6** | GPIO ISR notifications and radio task ownership for RX/TX; direct V2/AIR IRQ and shared V1 expander route (§1.1) | Deterministic event/lifecycle tests, hardware IRQ routing and packet exchange; measured latency, bus traffic and loss against polling, then a soak |
 
 M1 is the majority of the work and **none of it needs hardware**, which is the
 whole reason the seam in §1 comes first.
@@ -1407,9 +1520,11 @@ GSUB ligature and Pillow has no raqm here to apply one).
 
 1. Whether `usp_cpp_bus_driver`'s SX126x configuration selects the SX1262
    high-power PA for +22 dBm, and the real conducted power.
-2. **LoRa on V2 and AIR.** Neither has a `board_lora_*` backend; `mesh_phy`
-   itself needs no change, only `board.cpp`. V2's LR2021 can reuse V1's LR2021
-   backend once its own pins (power enable, INT on GPIO 5) are accounted for.
+2. **Radio variants and IRQ servicing.** V2 uses the shared V1 LR2021 backend
+   with its own initialization/sleep APIs. AIR needs an LR1121 board backend.
+   The ISR/task design in §1.1 preserves the public `mesh_phy` interface but
+   changes RX/TX waiting and radio ownership; V1's shared expander route also
+   needs hardware validation. Gates and implementation status are in ROADMAP.
 3. The emoji set. **Answered** by §9.2 — real Spanish node names use
    🚐 🦉 🌍 ✏️, and all four are now on the second picker page; a larger dump
    then filled a third. Adding or removing one is an edit to
