@@ -61,10 +61,10 @@ the real boards are in [HARDWARE.md](HARDWARE.md).
 | Power | LGS4056H charger + **BQ27220** gauge | **AXP517** — not driven | AXP517 — not driven |
 | Audio codec | **ES8311** | ES8389 + NS4150 — not driven | ES8389 — not driven |
 | RTC | PCF8563 | P4 internal | P4 internal |
-| Haptics | AW86224 | AW86224 | none |
+| Haptics | AW86224 | AW86224 | AW86224 |
 | Camera | OV2710 (MIPI-CSI) via `esp_video` | same | same |
 | Ethernet | IP101 (RMII) | USB adapter — not driven | — |
-| Keys | BOOT | power (GPIO 11), volume (35 / 26) | — |
+| Keys | BOOT | power (GPIO 11), volume (35 / 26) | power (GPIO 11); BOOT/KEY unmapped |
 | Keyboard accessory | yes (§2.1) | yes, on V2's pins | — |
 
 **V2 is neither a subset of V1 nor a copy of the AIR**: it takes the AIR's power,

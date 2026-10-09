@@ -74,10 +74,9 @@ bool os_power_screen_is_on(void);
 void os_power_set_wake_cb(void (*cb)(void));
 
 /* Start watching the power button: short press toggles the screen, long press
- * opens the power menu. A no-op until somebody reads the button's GPIO off the
- * schematics in hardware/ — it logs and returns rather than polling a pin
- * nobody has confirmed, because a wrong guess would open the power menu when a
- * header is touched and would not look like a bug. */
+ * opens the power menu. V2/AIR use the driver's GPIO 11, active-low. On V1
+ * the pin is still unknown: it logs and returns until the schematic confirms
+ * it, rather than polling an unconfirmed pin. A no-op in the simulator. */
 void os_power_button_start(void);
 
 #ifdef __cplusplus

@@ -409,7 +409,7 @@ battery paths; their inventory and integration gaps are in §§5d–5e.
 | IMU | **done** | It follows the screen. It cannot be slept "when no app needs it", because auto-rotate reads the accelerometer from `os_ui` continuously whatever is on screen — but a device in a pocket has nothing to rotate, so `os_power` sleeps it with the display. |
 | GNSS | **already correct** | Checked rather than assumed: `board_gps_stop()` calls `l76k->Sleep(true)` and `svc_gnss` already runs a hold-based power policy. Nothing to do. |
 | Screen | open | `SetScreenSleep(bool)` — see §1. **On this board the panel is the light**, so there is no LED string left lit behind a black screen; what is left to measure is whether sleep beats off on an AMOLED |
-| Power off | **built, untested by button on hardware** | The long-press menu exists (`os_powermenu`), and `board_prepare_power_off()` is called from it. **On V1 the button's GPIO is still unknown** — `OS_POWER_BUTTON_GPIO` is -1 there and the task does not start. V2 uses GPIO 11. AIR's driver also declares GPIO 11, but Aether still disables its reader with -1 (§5c). |
+| Power off | **built, untested by button on hardware** | The long-press menu exists (`os_powermenu`), and `board_prepare_power_off()` is called from it. **On V1 the button's GPIO is still unknown** — `OS_POWER_BUTTON_GPIO` is -1 there and the task does not start. V2/AIR use the driver's GPIO 11, active-low (§5c). |
 | Boot | **done on V1: 5180 → 1434 ms** | Driver init without the L76K (identified on first use) and without the driver's INFO logging; `app_main()` returns at 4.5 s instead of 8.9 s (2026-10-03) — see §0 |
 | Logs | **done for the drivers** | Both LILYGO libraries at WARNING in `sdkconfig.defaults`: their INFO lines were ~2 s of blocking UART at boot. Our own components' levels are unchanged |
 
@@ -541,18 +541,20 @@ does not establish a V1 power-key pin. V2 rearranged the I²C pins (7/8 → 9/10
 added a 3V3 enable on GPIO 12 and moved the touch interrupt, so 11 and 26 on a
 V2 say nothing about where they are on a V1. The `-1` default stays on V1.
 
-**AIR's number is known in the driver but unused by Aether.** Its
+**AIR shares the same reader on GPIO 11.** Its
 [`config.h`](../libraries/lilygo_device_driver/src/device/t_display_p4_air/config.h)
-declares BOOT 35, KEY 49 and POWER 11. In
-[`os_power.c`](../components/os_power/os_power.c), the GPIO 11 selection is
-guarded only by `CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2`; AIR takes
-the `-1` branch. Its long-press reader therefore never starts. This is a
-software integration gap, separate from V1's unknown GPIO. AIR's active
-polarity and actual button behavior still need a hardware check.
+declares BOOT 35, KEY 49 and POWER 11. Since 2026-10-09,
+[`os_power.c`](../components/os_power/os_power.c) selects GPIO 11 for both
+V2 and AIR. LILYGO's AIR HAL (`lilygobox-espidf` `1bf385b`,
+[`power.cpp`](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/1bf385bf148764dcbbb540d16a95967ca406ea0c/main/hal/device/t_display_p4_air/power.cpp))
+configures a pulled-up input and reads low as pressed. The shared state
+machine handles short presses (screen on/off) and long presses (power menu),
+including a press held at boot. Its host checks pass; AIR's physical button
+behavior remains unverified.
 
 A text search of the PDFs does not find it: their net labels are placed
 graphically, so this needs a person reading the sheet at zoom. **Guessing is
-worse than waiting**, which is why `OS_POWER_BUTTON_GPIO` defaults to -1 and
+worse than waiting**, which is why `OS_POWER_BUTTON_GPIO` remains -1 on V1 and
 `os_power_button_start()` logs and returns rather than polling a pin nobody has
 confirmed. A wrong pin would open the power menu when a header is touched, and
 that does not look like a bug — it looks like a haunted device.
@@ -612,7 +614,7 @@ every unit carries all of them.
 | nRF24L01 | CS 54, CE 53, IRQ 32 | **CS 34, CE 33, IRQ 32** | — |
 | RTC | PCF8563 | **none** — the P4's internal one | internal |
 | IMU / magnetometer | ICM-20948, **or** QMI8658 + QMC6309 | **BHI260AP + QMC6309** | BHI260AP + QMC6310N |
-| Haptics | AW86224 | AW86224 | AW86224; Aether's vibration API excludes AIR |
+| Haptics | AW86224 | AW86224 | AW86224; shared Aether vibration API |
 | Ethernet | IP101 PHY | no onboard PHY; USB adapter supported by LILYGO's app, not Aether | no onboard Ethernet declared |
 | USB host power API | — | **XL9535 IO10** + AXP517 boost | no API in the current AIR driver |
 | GNSS / cellular | L76K (22/23), no cellular | **L76K** (37/38, PPS on 36), no cellular | nRF9151 cellular/GNSS; UART TX 23 / RX 22, RTS 21 / CTS 20 |
@@ -786,12 +788,13 @@ Aether's services. This is transport and identification support, not cellular
 connectivity or a GNSS fix. AIR has no L76K; `board_gps_available()` returns
 false there until a different GNSS service path is implemented.
 
-**AW86224 initialization does not yet reach Aether's haptics API.** The
-default driver sequence does initialize it, including its RAM waveform
-library. However, `BOARD_HAS_AW86224` in Aether is V1-or-V2 only, so
-`board_haptic_available()` and `board_haptic_play()` return false on AIR.
-The readiness row in About can succeed while notification vibration is
-unavailable. This is an integration gap, not missing haptics hardware.
+**AW86224 uses the shared Aether haptics API.** The default driver sequence
+initializes it and loads the `12k_041230_235` RAM waveform library. Since
+2026-10-09, `BOARD_HAS_AW86224` includes AIR: `board_haptic_available()` checks
+driver readiness, and `board_haptic_play()` uses the same sequence 1 and
+loop/gain policy as V1/V2. Key feedback and notification vibration follow
+the existing haptics settings and ringer policy. AIR's actuator feel and
+notification behavior still need a physical check.
 
 **Pins alone are a different level of support.** Infrared TX 28 / RX 29 are
 declared without an Aether learn/replay path. The driver also declares ADL161
@@ -799,8 +802,8 @@ TRIG/RESET on IO3/IO4 and parks them low during initialization and shutdown;
 those signal names do not establish what the attached peripheral does.
 `SetUartTarget()` selects the external UART between P4 and C5 through IO11;
 `SetLedEnabled()` controls the front LED on IO16. Neither has an Aether
-user-facing policy. POWER 11, BOOT 35 and KEY 49 are defined, but AIR's power
-reader is disabled (§5c) and BOOT/KEY have no app mapping.
+user-facing policy. POWER 11 now has the shared reader (§5c); BOOT 35 and
+KEY 49 still have no app mapping.
 
 ### V2 and AIR XL9535 control maps
 
@@ -898,9 +901,10 @@ Ethernet with a link (no cable), brightness levels, GNSS, and the USB side.
 6. §5's list from LILYGO's application, in order: power-off charging first.
 7. **V2 and AIR**: the inventories and integration gaps in §§5d–5e. On a
    first board, verify display/touch, card insertion/removal, camera/profile,
-   motion axes, C5 link/update and restart/power-off. V2 also needs its
+   motion axes, C5 link/update, haptics, power-key short/long presses and
+   restart/power-off. V2 also needs its
    accessory checked; the missing battery/audio/radio paths and AIR's
-   NFC/nRF9151/haptics/keys need integration before functional checks.
+   NFC/nRF9151/BOOT/KEY need integration before functional checks.
 
 ---
 
@@ -1148,11 +1152,11 @@ Flipper SPI bridges) test for any T-Display-P4. The pins that differ and that C
 files carry as bare numbers (GDO0 25/30, NFC IRQ 26/27) switch on the version
 and are `static_assert`ed against the driver's.
 
-The same distinction still excludes capabilities that could be shared:
-LoRa's LR2021 backend is guarded by `BOARD_IS_BASE` (V1 only), and
-`BOARD_HAS_AW86224` omits AIR despite its driver initializing that part.
-ROADMAP Phases 8–9 record these software gaps separately from unavailable
-hardware. Neither should be described as a missing physical peripheral.
+LoRa's LR2021 backend is still guarded by `BOARD_IS_BASE` (V1 only).
+`BOARD_HAS_AW86224` now covers all three boards, enabling AIR's existing
+driver playback API without changes to the haptics policy. ROADMAP Phases
+8–9 distinguish integration status from unavailable hardware; an excluded
+code path does not establish a missing physical peripheral.
 
 ---
 

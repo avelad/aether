@@ -44,7 +44,8 @@ simulator run, is never recorded as hardware verification.
   only; AIR needs an LR1121 backend. The driver initializes both boards'
   AXP517 and ES8389, but Aether has no battery-reading or audio path for them.
   AIR also awaits integration of its onboard NFC, nRF9151 cellular/GNSS,
-  infrared, haptics and power key (Phase 8).
+  and infrared (Phase 8). Its haptics and GPIO 11 power-key paths are now built,
+  with hardware checks still owed.
 - **The largest open debts:** complete the power budget and extend the soak
   run beyond the recorded 95 min and 3 h 10 min passes on V1; Meshtastic's
   position broadcast still needs a stock receiver to show it.
@@ -72,7 +73,7 @@ builds.
 
 | Phase | State | Outstanding |
 |---|---|---|
-| [0 · Platform, build and bring-up](#phase-0--platform-build-and-bring-up) | ✅ | V1 power-button GPIO; AIR power-key integration; boot time on V2/AIR |
+| [0 · Platform, build and bring-up](#phase-0--platform-build-and-bring-up) | ✅ | V1 power-button GPIO; V2/AIR power-key hardware checks and boot time |
 | [1 · OS shell](#phase-1--os-shell) | ✅ | AMOLED sleep vs. blank measurement |
 | [2 · Core apps](#phase-2--core-apps) | 🟡 | Compass on the other IMU variants |
 | [3 · GNSS and offline maps](#phase-3--gnss-and-offline-maps) | ✅ | Remote ID track polyline from a real aircraft |
@@ -80,7 +81,7 @@ builds.
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a tag separated from its owner |
 | [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; V1's LR2021 on air; LoRa on V2/AIR |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Soak run; the rest of the power budget |
-| [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LoRa, battery, audio, onboard NFC, cellular/GNSS, IR, haptics and keys pending |
+| [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LoRa, battery, audio, onboard NFC, cellular/GNSS, IR and BOOT/KEY mapping pending |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; enable the existing LR2021 backend, battery/audio paths, volume keys, LED and USB host |
 | [K · Keyboard-accessory radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation vs. a reader; T2T / NFC-V / ST25TB writes |
 | [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | — |
@@ -112,8 +113,9 @@ builds.
 - **V1 power button.** The GPIO is still unconfirmed on V1
   (`OS_POWER_BUTTON_GPIO` is −1 there, so the long-press power menu is
   unreachable by button); V2 uses GPIO 11 from the driver's config.
-- **AIR power button.** Its driver also declares GPIO 11, but `os_power.c`
-  selects that pin only for V2. AIR still uses −1; integration is owed.
+- **V2/AIR power button hardware checks.** Both use the driver's GPIO 11,
+  active-low; short press toggles the screen and long press opens the power
+  menu. The state machine is host-tested; neither board has been checked.
 - Power-off charging screen (LILYGO's `InitMinimal()` path) — not designed.
 
 ---
@@ -376,11 +378,11 @@ Every 🟢 below still needs an AIR board.
 | Battery and charging | 🔴 | AXP517 initialized with ADC/NTC protection; 1000 mAh nominal pack | `board_battery_read()` returns false; reporting and application charging policy pending |
 | Audio codec | 🔴 | ES8389 input/output handles; initialized and left asleep | Playback, recording, tones and alarms have no ES8389 audio path |
 | Speaker amplifier | 🔴 | NS4150 controlled by the driver | Activation available through the codec API; Aether audio path pending |
-| Haptics | 🔴 | AW86224 initialized with a RAM waveform library | AIR excluded by `BOARD_HAS_AW86224`; vibration API pending |
+| Haptics | 🟢 | AW86224 initialized with the `12k_041230_235` RAM library | Shared vibration path enabled on AIR (2026-10-09); actuator feel unverified |
 | Onboard NFC | 🔴 | ST25R3916 over I²C (`0x50`, IRQ 13); explicit init API | Not initialized; current NFC app requires the keyboard and is excluded from AIR |
 | Cellular and GNSS | 🔴 | nRF9151 UART with RTS/CTS, power control and AT API; explicit init | Not initialized or integrated; no cellular or GNSS service path |
 | Infrared | 🔴 | TX 28 / RX 29 defined | No learn/replay implementation |
-| Power key | 🔴 | GPIO 11 | Reader disabled (`OS_POWER_BUTTON_GPIO = -1`) |
+| Power key | 🟢 | GPIO 11, active-low in LILYGO's reference HAL | Shared reader enabled on AIR (2026-10-09); short/long press behavior unverified |
 | BOOT / KEY | 🔴 | GPIO 35 / 49 | No app control mapping |
 | Front LED | 🔴 | XL9535 IO16, `SetLedEnabled()` | No Aether activity/status policy |
 | External UART selector | 🔴 | P4/C5 selection through XL9535 IO11 | No user-facing selector |
@@ -393,9 +395,9 @@ Accessory radio apps are excluded; AIR's onboard NFC is a separate pending
 component above.
 
 **Gate:** an AIR boots and lights the TFT; touch, card, motion and C5 link
-work on the board; the C5 detects Remote ID. Battery, audio, haptics, keys,
-LoRa, NFC and nRF9151 need their Aether paths before their hardware checks can
-be completed.
+work on the board; the C5 detects Remote ID; power-key short/long presses and
+haptics work. Battery, audio, BOOT/KEY mapping, LoRa, NFC and nRF9151 need their
+Aether paths before their hardware checks can be completed.
 
 ---
 
@@ -572,7 +574,7 @@ full USB flash. Update from the internet is not built.
 
 - Enable/adapt the existing V1 LR2021 backend for V2; implement the AIR LR1121 backend.
 - AXP517 battery reporting and application charging/PD policy; ES8389 playback/recording (V2, AIR).
-- AIR onboard NFC over I²C, independent of keyboard presence; haptics and power-key integration.
+- AIR onboard NFC over I²C, independent of keyboard presence; BOOT/KEY mapping.
 - V2 volume keys, V2/AIR front LED policy, V2 USB host / USB Ethernet.
 - Power-off charging screen; double-tap to wake.
 - MIFARE Classic key recovery; Classic emulation beyond UID.

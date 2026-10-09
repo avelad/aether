@@ -66,7 +66,7 @@ static char s_missing[160];
  *
  * BOARD_IS_BASE therefore keeps its old meaning exactly -- V1 and only V1 --
  * and V2 gets its own macro. Where the two revisions DO share a part (the
- * keyboard expansion, the panel choice, the haptics) the site says so with a
+ * keyboard expansion, the panel choice) the site says so with a
  * BOARD_HAS_* macro below rather than with BOARD_IS_BASE.
  *
  * THE BACKLIGHT IS A PWM ON ALL THREE AND NOT THE SAME PART: a PT4103 on V1,
@@ -123,7 +123,9 @@ static constexpr board_target_t kTarget = BOARD_TARGET_T_DISPLAY_P4_AIR;
  * ID. So those paths are T-Display-P4 paths, not V1 paths. */
 #define BOARD_HAS_KBD_EXPANSION (BOARD_IS_BASE || BOARD_IS_V2)
 #define BOARD_HAS_PANEL_CHOICE  (BOARD_IS_BASE || BOARD_IS_V2)
-#define BOARD_HAS_AW86224       (BOARD_IS_BASE || BOARD_IS_V2)
+/* All three drivers initialize the AW86224 and expose the same RAM playback
+ * API; AIR's actuator does not depend on the keyboard expansion. */
+#define BOARD_HAS_AW86224       (BOARD_IS_BASE || BOARD_IS_V2 || BOARD_IS_AIR)
 
 #if BOARD_HAS_KBD_EXPANSION
 /* The keyboard's backlight, as last set. -1 until an accessory has come up:
@@ -3337,11 +3339,9 @@ extern "C" bool board_haptic_play(board_haptic_t effect, uint8_t gain)
     if (!board_haptic_available()) return false;
     auto &d = Driver::GetInstance();
 
-    /* The waveform library is chosen at boot from the measured F0, so its exact
-     * contents vary with the actuator. Sequence 1 is the short click every
-     * library starts with; shaping the feel through loop count and gain keeps
-     * this correct whichever library got selected. Worth re-tuning on real
-     * hardware once the actuator can actually be felt. */
+    /* The board driver loads the actuator's waveform library at boot (AIR
+     * uses 12k_041230_235). Reuse sequence 1 with the existing loop/gain policy;
+     * the feel still needs checking on each board's actuator. */
     uint8_t loops = (effect == BOARD_HAPTIC_ALERT) ? 3 : 1;
     return d.chip().aw86224->PlayRamWaveform(1, loops, gain);
 #else

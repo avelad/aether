@@ -907,8 +907,8 @@ size_t board_audio_rec_read(void *pcm, size_t bytes);
 void   board_audio_rec_stop(void);
 
 /* ---- Haptics (AW86224 LRA driver) ----
- * The driver calibrates the actuator's resonant frequency at boot and loads a
- * matching waveform library, so playback is just "play preset N at gain G". */
+ * The board driver loads a waveform library at boot, so playback is just
+ * "play preset N at gain G". Available on V1, V2 and AIR after driver init. */
 typedef enum {
     BOARD_HAPTIC_TICK = 0,   /* keystroke: shortest, lightest */
     BOARD_HAPTIC_CLICK,      /* deliberate action            */

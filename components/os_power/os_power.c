@@ -322,7 +322,7 @@ bool os_power_screen_is_on(void) { return s_screen_on; }
 /* --- the power button ---------------------------------------------------- */
 #ifdef ESP_PLATFORM
 
-/* THE ONE NUMBER THAT NEEDS THE SCHEMATIC.
+/* V1'S NUMBER STILL NEEDS THE SCHEMATIC.
  *
  * The T-Display-P4's power key is not on the XL9535 expander — its pins are all
  * accounted for in device/t_display_p4/v1/config.h (t_display_p4_config.h
@@ -338,16 +338,17 @@ bool os_power_screen_is_on(void) { return s_screen_on; }
  * guess here does not fail loudly: it reads whatever that pin happens to be and
  * opens the power menu when somebody touches a header. */
 #ifndef OS_POWER_BUTTON_GPIO
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
-/* V2 STATES IT: button::kPower = 11 in the driver's v2/config.h, and LILYGO's
- * own V2 HAL (lilygobox-espidf 4c28db0, v2/power.cpp) reads it as a pulled-up
- * input that goes low when pressed. Not measured here -- there is no V2. */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2) || \
+    defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
+/* V2 and AIR both declare button::kPower = 11. LILYGO's own HAL configures
+ * a pulled-up input and reads low as pressed on both (lilygobox-espidf
+ * 1bf385b, each board's power.cpp). Neither board has been measured here. */
 #define OS_POWER_BUTTON_GPIO 11
 #else
 #define OS_POWER_BUTTON_GPIO (-1)
 #endif
 #endif
-/* Most keys on these boards pull to ground. */
+/* V2/AIR's reference HAL reads their power key as active-low. */
 #ifndef OS_POWER_BUTTON_ACTIVE_LOW
 #define OS_POWER_BUTTON_ACTIVE_LOW 1
 #endif
