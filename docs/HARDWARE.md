@@ -8,6 +8,12 @@
 > It began as the bring-up checklist written before the board arrived, against
 > driver `7d01866`. Every item named what to measure and what would count as a
 > failure; the answers are recorded where the questions were.
+>
+> **V2/AIR inventory audited on 2026-10-09 against local driver `b1e4cea`.**
+> §§5d–5e distinguish board definitions and driver initialization from Aether
+> app integration. Neither board has been tested here; their tables are source
+> evidence, not measurements. Unless a variant is named, the measurements
+> below describe the V1 test unit.
 
 ---
 
@@ -392,17 +398,18 @@ is a cold start: ~1.8 s, short enough not to need the chip's own sleep instead.
 
 ## 3. What the driver offers that we do not use
 
-Each of these is a call that exists, on a peripheral we already own, that we
-never make. None is speculative; the signatures are in
-`device/t_display_p4/driver.h` (`t_display_p4_driver.h` before driver 2.3.0).
+This V1 power-policy checklist records the driver calls and the work they led
+to. The signatures are in `device/t_display_p4/driver.h`
+(`t_display_p4_driver.h` before driver 2.3.0). V2/AIR have different audio and
+battery paths; their inventory and integration gaps are in §§5d–5e.
 
 | | State | Why it matters |
 |---|---|---|
-| Audio | **done** | `SetEs8311OperatingMode()` on all four paths: `kPlayback` when a track starts, `kCapture` when recording, `kSleep` on both stops. Stopping the I2S channel stops the *data* and powers nothing down — the ADC, DAC and analogue bias had been staying on after every track. |
+| Audio | **done on V1** | `SetEs8311OperatingMode()` on all four paths: `kPlayback` when a track starts, `kCapture` when recording, `kSleep` on both stops. Stopping the I2S channel stops the *data* and powers nothing down — the ADC, DAC and analogue bias had been staying on after every track. V2/AIR's ES8389 is initialized by the driver, but has no Aether playback/recording path. |
 | IMU | **done** | It follows the screen. It cannot be slept "when no app needs it", because auto-rotate reads the accelerometer from `os_ui` continuously whatever is on screen — but a device in a pocket has nothing to rotate, so `os_power` sleeps it with the display. |
 | GNSS | **already correct** | Checked rather than assumed: `board_gps_stop()` calls `l76k->Sleep(true)` and `svc_gnss` already runs a hold-based power policy. Nothing to do. |
 | Screen | open | `SetScreenSleep(bool)` — see §1. **On this board the panel is the light**, so there is no LED string left lit behind a black screen; what is left to measure is whether sleep beats off on an AMOLED |
-| Power off | **built, untested on hardware** | The long-press menu exists (`os_powermenu`), and `board_prepare_power_off()` is called from it. **On V1 the button's GPIO is still unknown** — `OS_POWER_BUTTON_GPIO` is -1 there and the task does not start, so the menu is unreachable by button until somebody reads the pin off `hardware/`. V2 uses GPIO 11 from its driver config. |
+| Power off | **built, untested by button on hardware** | The long-press menu exists (`os_powermenu`), and `board_prepare_power_off()` is called from it. **On V1 the button's GPIO is still unknown** — `OS_POWER_BUTTON_GPIO` is -1 there and the task does not start. V2 uses GPIO 11. AIR's driver also declares GPIO 11, but Aether still disables its reader with -1 (§5c). |
 | Boot | **done on V1: 5180 → 1434 ms** | Driver init without the L76K (identified on first use) and without the driver's INFO logging; `app_main()` returns at 4.5 s instead of 8.9 s (2026-10-03) — see §0 |
 | Logs | **done for the drivers** | Both LILYGO libraries at WARNING in `sdkconfig.defaults`: their INFO lines were ~2 s of blocking UART at boot. Our own components' levels are unchanged |
 
@@ -490,8 +497,12 @@ Fixed: `board_sd_poll()` unmounts through the driver.
 **What is still worth doing here**, in order:
 
 1. **Removal is detected by `stat("/sdcard")`**, and a mount point can survive
-   the card that backs it. The driver mounts with `disk_status_check_enable =
-   true`, so FATFS knows; we are asking the wrong layer.
+   the card that backs it. On the current driver's four-bit SDMMC path,
+   `disk_status_check_enable` is **true on V1, false on V2 and AIR**: V2
+   selects false in its config, and AIR uses the shared `SdCard::MountConfig`
+   default. This flag is not evidence that our poll detects removal.
+   V2 also declares a detect pin on GPIO 49, which Aether does not use;
+   AIR assigns GPIO 49 to KEY and declares no SD detect pin.
 
    **Deliberately not changed yet.** Which call actually notices — `stat`,
    `opendir`, `statvfs`, or none of them until a read fails — is a property of
@@ -526,10 +537,18 @@ inline constexpr int kPower       = 11;
 ```
 
 V1's config has only `kEsp32p4Boot = 35` and has not grown the other two, which
-is a statement about the V1 board rather than an omission: V2 rearranged the
-I²C pins (7/8 → 9/10), added a 3V3 enable on GPIO 12 and moved the touch
-interrupt, so 11 and 26 on a V2 say nothing about where they are on a V1. The
-`-1` default stays.
+does not establish a V1 power-key pin. V2 rearranged the I²C pins (7/8 → 9/10),
+added a 3V3 enable on GPIO 12 and moved the touch interrupt, so 11 and 26 on a
+V2 say nothing about where they are on a V1. The `-1` default stays on V1.
+
+**AIR's number is known in the driver but unused by Aether.** Its
+[`config.h`](../libraries/lilygo_device_driver/src/device/t_display_p4_air/config.h)
+declares BOOT 35, KEY 49 and POWER 11. In
+[`os_power.c`](../components/os_power/os_power.c), the GPIO 11 selection is
+guarded only by `CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2`; AIR takes
+the `-1` branch. Its long-press reader therefore never starts. This is a
+software integration gap, separate from V1's unknown GPIO. AIR's active
+polarity and actual button behavior still need a hardware check.
 
 A text search of the PDFs does not find it: their net labels are placed
 graphically, so this needs a person reading the sheet at zoom. **Guessing is
@@ -565,28 +584,88 @@ LILYGO's own application, `lilygobox-espidf`, agrees: its V2 HAL (`4c28db0`,
 **both** revisions, reads V2's power key and two volume keys, runs OTG on both
 USB ports, and drives a USB Ethernet adapter.
 
-| | V1.0 | **V2.0** | AIR |
+### Board inventory and wiring reference
+
+The following is the current driver's inventory. Sources: the
+[V1 config](../libraries/lilygo_device_driver/src/device/t_display_p4/v1/config.h),
+[V2 config](../libraries/lilygo_device_driver/src/device/t_display_p4/v2/config.h),
+[AIR config](../libraries/lilygo_device_driver/src/device/t_display_p4_air/config.h),
+[shared panel/camera config](../libraries/lilygo_device_driver/src/device/t_display_p4/config.h)
+and the accessory configs for
+[V1](../libraries/lilygo_device_driver/src/device/t_display_p4/v1/keyboard_expansion_config.h)
+and [V2](../libraries/lilygo_device_driver/src/device/t_display_p4/v2/keyboard_expansion_config.h).
+Detected alternatives are supported board configurations, not a claim that
+every unit carries all of them.
+
+| | V1.0 | **V2.0** | AIR v1.0 |
 |---|---|---|---|
 | Co-processor | ESP32-**C6** | ESP32-**C5** | ESP32-C5 |
-| Charger / gauge | LGS4056HDA + BQ27220 | **AXP517** (both in one), PD sink, NTC | AXP517 |
-| Audio codec | ES8311 | **ES8389** + NS4150 amp | ES8389 |
+| Charger / battery monitoring | LGS4056HDA + BQ27220 | **AXP517**, Type-C sink, NTC; PD/PPS policy exposed to the app | AXP517, Type-C sink, NTC |
+| Audio codec | ES8311 | **ES8389** + NS4150 amp | ES8389 + NS4150 amp |
 | Radio | SX1262 (or LR2021), autodetected | **LR2021**, fitted | LR1121 |
-| Panel | HI8561 TFT or RM69A10 AMOLED, detected | **same two, detected** | HI8561 |
-| Keyboard expansion | TCA8418 / XL9555 / CC1101 / nRF24L01 / ST25R3916 | **the same accessory** — I²C 45/46, INT 47, backlight 48 | none |
-| NFC reader | ST25R3916 (on the accessory) | **ST25R3916 (on the accessory)** — CS 28, IRQ 27 | ST25R3916 onboard |
+| Panel / touch | HI8561 TFT 540×1168 with its touch controller, or RM69A10 AMOLED 568×1232 + GT9895; detected | **same two, detected** | HI8561 TFT 540×1168 with its touch controller |
+| Camera profiles | SC2336 / OV2710 / OV5645, selected at build; test unit is OV2710 | Same profiles; Aether selects OV2710, fitted sensor unverified | Same profiles; fitted sensor unverified |
+| Camera regulator | SGM38121 | SGM38121 | SGM38121 |
+| Keyboard expansion | TCA8418 / XL9555 / CC1101 / nRF24L01 / ST25R3916; SDA 46, SCL 45, INT 48, backlight 47 | **same accessory**, SDA 45, SCL 46, INT 47, backlight 48 | none |
+| NFC reader | ST25R3916 on accessory, SPI CS 27 / IRQ 26 | **ST25R3916 on accessory**, SPI CS 28 / IRQ 27 | ST25R3916 onboard, I²C `0x50` / IRQ 13 |
 | CC1101 | CS 36, GDO0 25, GDO2 33 | **CS 31, GDO0 30, GDO2 29** | — |
 | nRF24L01 | CS 54, CE 53, IRQ 32 | **CS 34, CE 33, IRQ 32** | — |
 | RTC | PCF8563 | **none** — the P4's internal one | internal |
 | IMU / magnetometer | ICM-20948, **or** QMI8658 + QMC6309 | **BHI260AP + QMC6309** | BHI260AP + QMC6310N |
-| Ethernet | IP101 PHY | none onboard; USB adapter (RTL8152B) through the Type-A host port | none |
-| USB host power | — | **XL9535 IO10** + AXP517 boost | no-op |
-| GNSS | L76K (22/23) | **L76K** (37/38, PPS on 36) | behind another part |
-| Backlight | PT4103, ≤ 1 kHz PWM | **SY7200A**, 20 kHz PWM | SY7200A |
-| Battery | 1000 mAh | 1000 mAh; switch between onboard and external pack, read on GPIO 8 | — |
-| Keys | BOOT (35); power key GPIO unknown | **power 11**, BOOT 35 = volume up, KEY 26 = volume down | yes |
-| Front LED | — | XL9535 IO12 | — |
-| 3V3 enable | on the XL9535 (IO0) | **GPIO 12** | — |
-| I²C port 1 | SDA 7 / SCL 8 (LP I²C since `f13a77d`) | **SDA 9 / SCL 10** (LP I²C) | — |
+| Haptics | AW86224 | AW86224 | AW86224; Aether's vibration API excludes AIR |
+| Ethernet | IP101 PHY | no onboard PHY; USB adapter supported by LILYGO's app, not Aether | no onboard Ethernet declared |
+| USB host power API | — | **XL9535 IO10** + AXP517 boost | no API in the current AIR driver |
+| GNSS / cellular | L76K (22/23), no cellular | **L76K** (37/38, PPS on 36), no cellular | nRF9151 cellular/GNSS; UART TX 23 / RX 22, RTS 21 / CTS 20 |
+| TFT backlight | PT4103 on GPIO 51, ≤ 1 kHz PWM | **SY7200A on GPIO 50**, 20 kHz PWM | SY7200A on GPIO 50, 20 kHz PWM |
+| Battery | 1000 mAh nominal | 1000 mAh nominal; onboard/external selector on GPIO 8 | 1000 mAh nominal |
+| Keys | BOOT 35; power-key GPIO unknown | **power 11**, BOOT 35 / KEY 26 (volume up/down in LILYGO's app) | power 11, BOOT 35, KEY 49 |
+| Front LED | none declared | XL9535 IO12 | XL9535 IO16 |
+| 3V3 enable | XL9535 IO0; driver keeps it on | **GPIO 12** | GPIO 12 |
+| I²C port 1 (SDA / SCL) | 7 / 8 (LP I²C) | **9 / 10** (LP I²C) | 9 / 10 (hardware I²C) |
+| I²C port 2 (SDA / SCL) | 20 / 21 (hardware I²C) | **54 / 53** (hardware I²C) | 54 / 53 (hardware I²C) |
+| Infrared | none declared | none declared | TX 28 / RX 29 defined; no Aether learn/replay |
+| External UART selector | none declared | none declared | XL9535 IO11, P4/C5 selection |
+| ADL161 signals | none declared | none declared | TRIG IO3 / RESET IO4; peripheral function not established by the driver |
+
+All three use SPI2 SCLK 2 / MOSI 3 / MISO 4. The radio's CS is **24 on V1**
+and **7 on V2/AIR**, BUSY is 6 on all three. V1's radio reset/interrupt
+signals are on XL9535 IO16/IO17; V2's reset is on IO15 (inverted), power on
+IO16 and interrupt on GPIO 5. AIR's LR1121 reset is GPIO 8, power IO5 and
+interrupt GPIO 5. These differences belong to the board driver.
+
+The microSD's four-bit SDMMC bus is CLK 43 / CMD 44 / D0 39 / D1 40 / D2 41 /
+D3 42 on all three. The co-processor's SDIO bus is CLK 18 / CMD 19 / D0 14 /
+D1 15 / D2 16 / D3 17. V2 declares SD detect GPIO 49; AIR uses that pin for
+KEY. SD power is active-low on V1 (IO15), active-high on V2 (IO17) and AIR
+(IO0). See §5b for removal detection and the per-variant mount flags.
+
+| I²C device | Address | V1 bus | V2 bus | AIR bus |
+|---|---|---|---|---|
+| XL9535 | `0x20` | port 1 | port 1 | port 1 |
+| SGM38121 | `0x28` | port 2 | port 2 | port 2 |
+| BQ27220 / PCF8563 | `0x55` / `0x51` | port 1 | — | — |
+| AXP517 | `0x34` | — | port 1 | port 1 |
+| ES8311 / ES8389 | `0x18` / `0x10` | ES8311, port 2 | ES8389, port 1 | ES8389, port 1 |
+| AW86224 | `0x58` | port 2 | port 1 | port 1 |
+| HI8561 touch / GT9895 | `0x68` / `0x5D` | port 1 | port 2 | HI8561 touch, port 2 |
+| ICM-20948 or QMI8658 + QMC6309 | `0x68` or `0x6A` + `0x7C` | port 2 | — | — |
+| BHI260AP | `0x29` | — | port 2, INT 51 | port 2, INT 51 |
+| QMC6309 / QMC6310N | `0x7C` / `0x3C` | QMC6309 above | QMC6309, port 2 | QMC6310N, port 1 |
+| Onboard ST25R3916 | `0x50` | — | — | port 1, IRQ 13 |
+
+The accessory has its own XL9555 (`0x20`) and TCA8418 (`0x34`) on port 3,
+not the onboard devices at the same addresses. Its backlight is an independent
+SY7200A at 20 kHz on both V1 and V2.
+
+| I²S signal | V1 ES8311 | V2 ES8389 | AIR ES8389 |
+|---|---|---|---|
+| ADC data / DAC data | 11 / 10 | 21 / 22 | 33 / 32 |
+| BCLK / MCLK / WS | 12 / 13 / 9 | 23 / 13 / 20 | 31 / 30 / 34 |
+
+Both ES8389 drivers expose separate input/output `esp_codec_dev` handles,
+with a default 44.1 kHz, 16-bit stereo format. Those are driver defaults, not
+evidence of playback or recording in Aether. AIR additionally inverts DAC1's
+output polarity for its speaker wiring (`ConfigureEs8389OutputPolarity()`).
 
 Consequences that are not obvious from the table:
 
@@ -597,7 +676,7 @@ enable, which is active-high on V2 and active-low on V1. Anything that writes
 those pins directly rather than through the driver is wrong on one of the two
 boards.
 
-**The accessory's pins are not V1's.** Three of them are bare numbers in C
+**The accessory's pins are not V1's.** Some are bare numbers in C
 files that cannot include the C++ driver header — the CC1101's GDO0
 (`flipper_subghz_rx.c`), the NFC IRQ (`flipper_hal_nfc_irq.c`) — and they now
 switch on the version, with a `static_assert` in `board_subghz.cpp` /
@@ -605,32 +684,157 @@ switch on the version, with a `static_assert` in `board_subghz.cpp` /
 
 **The accessory's I²C is a hardware port now, on both boards.** Up to 2.3.0 it
 was bit-banged, which is why a `SetCc1101RfSwitch` could fail under contention
-during an analyser sweep. `f13a77d` moved the onboard buses to LP I²C and the
-keyboard to a hardware port. Measured on a V1 on 2026-09-23: the accessory
+during an analyser sweep. `f13a77d` moved onboard port 1 to LP I²C and the
+keyboard to a hardware port; onboard port 2 remains a hardware port. Measured
+on a V1 on 2026-09-23: the accessory
 comes up whole on the new bus (XL9555, TCA8418, backlight, CC1101, nRF24,
 ST25R3916 all `success`).
 
-**USB host power is V2's alone.** `SetUsbHostPowerEnabled()` exists only on V2
-(IO10, plus the AXP517's boost); the AIR's is a no-op that returns true. Nothing
-in Aether calls it today. LILYGO's `4eb7249` shows what calling it involves: the
-Type-A port and Type-C OTG share the boost and have to be coordinated with the
-charger.
+**USB host power is V2's alone in the current driver.**
+`SetUsbHostPowerEnabled()` gates IO10 and the AXP517's 5 V boost. The AIR
+header and implementation at `b1e4cea` have no such API; the historical no-op
+described in §7 must not be read as current support. Aether does not enable
+USB host power or run a USB Ethernet adapter. LILYGO's `4eb7249` shows what
+calling it involves: the Type-A port and Type-C OTG share the boost and have
+to be coordinated with the charger.
 
-**What Aether wires on V2 now**, as of the driver bump to `b1e4cea`: the
-keyboard expansion (keyboard, backlight, LEDs, NFC, sub-GHz, 2.4 GHz scan), the
-AMOLED/TFT choice, haptics, the BHI260AP accelerometer and QMC6309 compass, and
-the power key on GPIO 11. **Not wired**: AXP517 battery and charging, ES8389
-audio (both the AIR's holes too), the volume keys, OTG and USB Ethernet.
+**Battery initialization is not battery reporting.** On V2 and AIR,
+`board_init()` runs the driver's synchronous `Init()`, which initializes the
+AXP517, selects Type-C sink mode and configures ADC/NTC protection. Both
+configs describe a 1000 mAh pack and a 10 kΩ/B3950 NTC with 50 µA bias.
+`board_battery_read()` still returns false on both boards. The battery UI,
+percentage/current/voltage reporting and application charging policy are
+therefore pending, even if `IsAxp517Ready()` succeeds.
+
+V2 also exposes `battery_info().default_pd_config`: up to 12 V / 2 A, a
+12 V preference, PPS enabled but not preferred, and 512 mA charging. This is
+a policy for an application-owned `Axp517Sink`, **not a negotiated contract**.
+Aether does not poll that sink. `IsExternalBatterySelected()` reads GPIO 8
+low as selection of EX_VBAT; it does not detect whether a pack is connected.
+AIR has the NTC configuration, but its board API does not expose V2's default
+PD profile or external-battery selector.
+
+**V2 uses the same LR2021 as the supported V1 variant.** V1's backend in
+[`board.cpp`](../components/board/board.cpp) already configures LoRa,
+transmits, receives and computes airtime through the `Lr20xx` wrapper. V2's
+driver creates the same wrapper and handles its changed CS, power, reset and
+interrupt wiring. The remaining work is to share the existing backend across
+the two builds and adapt V1-only calls such as `InitRadio()`, `radio_type()`
+and `SetRadioOperatingMode()` to V2's explicit LR2021 APIs. Today the
+`BOARD_IS_BASE` guards exclude V2 and `board_lora_start()` returns
+`BOARD_LORA_NONE`. A new LR2021 backend is not needed. Neither the V1 LR2021
+variant nor V2 has a recorded LR2021 on-air test here; V1's measured radio is
+the SX1262. AIR's LR1121 is a different chip and needs its own backend.
+
+**What Aether wires on V2**, audited 2026-10-09: the keyboard expansion
+(keyboard, backlight, LEDs, NFC, sub-GHz, 2.4 GHz scan), the AMOLED/TFT choice,
+microSD, haptics, BHI260AP motion and QMC6309 compass, the shared L76K path,
+the C5 link and the power key on GPIO 11. The camera uses shared code, but
+V2's `sdkconfig.defaults` explicitly calls its OV2710 supply profile a guess;
+the fitted sensor and power rails still need verification. The driver's
+camera metadata selects a profile at build time rather than identifying the
+sensor on a physical V2. The declared L76K PPS pin is not used by Aether.
+
+**Pending Aether integration:** enable the existing LR2021 backend, AXP517
+battery reporting and charging/PD policy, ES8389 playback/recording, volume
+keys, front LED policy, OTG and USB Ethernet. A ready codec flag may advertise
+a microphone, but `board_audio_ready()` and the audio operations still take
+their unsupported branch on V2/AIR; no app audio path follows from that flag.
 
 **There is no V2 board here.** Everything in this section is read off the
 driver's own `config.h` and LILYGO's two repositories. The V1 half was
-measured; nothing on V2 has been.
+measured on the test unit; the alternate V1 TFT, LR2021 and QMI8658 + QMC6309
+configurations still owe their own checks. Nothing on V2 has been measured.
 
 One convergence worth noting rather than acting on: example commit `75c104a`
 (2026-09-15) changed those examples to "continue after board initialization
 errors". That is the policy `board_init()` here has had since the first boot —
 a failed `Init()` logs and carries on, and only a missing panel is fatal — so
 there is nothing to adopt, just a second opinion that it was the right call.
+
+## 5e. The AIR board, and its onboard peripherals
+
+AIR uses `TDisplayP4AirDriver`, a separate class from V1/V2. Source evidence:
+its [header](../libraries/lilygo_device_driver/src/device/t_display_p4_air/driver.h),
+[implementation](../libraries/lilygo_device_driver/src/device/t_display_p4_air/driver.cpp)
+and config linked in §5d. **No AIR has run Aether here.** ROADMAP Phase 8 owns
+the status; the inventory and the following distinctions are read from the
+driver and Aether's complete relevant functions.
+
+**The screen is a fixed HI8561 TFT, not an AMOLED option.** It is 540×1168
+with its own touch controller (`0x68`) and a separate SY7200A backlight on
+GPIO 50 at 20 kHz. BHI260AP shares port 2 with touch and the SGM38121 camera
+regulator; QMC6310N is on port 1, unlike V2's QMC6309. Aether has the TFT,
+camera, microSD and motion paths, but panel operation, the fitted camera
+sensor/profile and motion axes remain unverified.
+
+**NFC is onboard even without the keyboard.** `CreateDrivers()` constructs
+an ST25R3916 on port 1 I²C at `0x50`, IRQ GPIO 13. `InitSt25r3916()` and its
+readiness/deinit APIs exist, but `InitDrivers()` does not call NFC init and
+Aether does not request it either. Our `board_nfc` and Flipper HAL currently
+target the V1/V2 accessory's SPI transport; the NFC app requires the keyboard
+and is excluded from AIR. AIR needs its I²C transport and app capability
+integration before those NFC workflows can be claimed on this board.
+
+**The nRF9151 is the cellular/GNSS module.** Its power enable is XL9535 IO1;
+the driver constructs UART1 at a default 115200 baud with TX 23 / RX 22 and
+RTS 21 / CTS 20. `InitNrf9151()` powers it and calls the underlying
+[AT driver](../libraries/cpp_bus_driver/src/chip/uart/nrf9151.h), which checks
+the model with `AT+CGMM` and exposes version queries and `SendCommand()`.
+It is an explicit initialization API, absent from `InitDrivers()` and from
+Aether's services. This is transport and identification support, not cellular
+connectivity or a GNSS fix. AIR has no L76K; `board_gps_available()` returns
+false there until a different GNSS service path is implemented.
+
+**AW86224 initialization does not yet reach Aether's haptics API.** The
+default driver sequence does initialize it, including its RAM waveform
+library. However, `BOARD_HAS_AW86224` in Aether is V1-or-V2 only, so
+`board_haptic_available()` and `board_haptic_play()` return false on AIR.
+The readiness row in About can succeed while notification vibration is
+unavailable. This is an integration gap, not missing haptics hardware.
+
+**Pins alone are a different level of support.** Infrared TX 28 / RX 29 are
+declared without an Aether learn/replay path. The driver also declares ADL161
+TRIG/RESET on IO3/IO4 and parks them low during initialization and shutdown;
+those signal names do not establish what the attached peripheral does.
+`SetUartTarget()` selects the external UART between P4 and C5 through IO11;
+`SetLedEnabled()` controls the front LED on IO16. Neither has an Aether
+user-facing policy. POWER 11, BOOT 35 and KEY 49 are defined, but AIR's power
+reader is disabled (§5c) and BOOT/KEY have no app mapping.
+
+### V2 and AIR XL9535 control maps
+
+The names below retain the driver's IO numbering (IO0–IO7, IO10–IO17).
+An em dash means no assignment in that board's config, not a measured spare
+pin. Do not reuse one board's expander bit on the other.
+
+| XL9535 pin | V2 | AIR |
+|---|---|---|
+| IO0 | L76K reset | SD power |
+| IO1 | L76K wake | nRF9151 power |
+| IO2 | — | BHI260AP reset |
+| IO3 | — | ADL161 trigger |
+| IO4 | C5 BOOT | ADL161 reset |
+| IO5 | C5 enable | LR1121 power |
+| IO6 | Screen reset | — |
+| IO7 | NS4150 amp enable | — |
+| IO10 | Type-A USB host power | — |
+| IO11 | Touch reset | External UART P4/C5 selector |
+| IO12 | Front LED | C5 enable |
+| IO13 | — | Touch reset |
+| IO14 | BHI260AP reset | Screen reset |
+| IO15 | LR2021 reset | C5 BOOT |
+| IO16 | LR2021 power | Front LED |
+| IO17 | SD power | NS4150 amp enable |
+
+**Power control is built; power behavior is not measured.** AIR's driver
+initializes AXP517 and ES8389, as described in §5d, and initializes the LR1121
+before leaving it asleep. Aether has no battery-reading, audio or LR1121
+Meshtastic path. It does use the C5 rail/link controls, and shutdown isolates
+GPIOs before cutting peripheral 3V3 on GPIO 12. Restart uses the same 5 s
+timed deep sleep as V2, with the OTA exceptions described in §7. AIR declares
+no external RTC or onboard Ethernet in this driver and has no keyboard
+expansion; that does not remove its onboard NFC or nRF9151.
 
 ## 6. Open measurements
 
@@ -692,7 +896,11 @@ Ethernet with a link (no cable), brightness levels, GNSS, and the USB side.
 4. **AMOLED sleep versus blank** (§3).
 5. **microSD removal detection** with a card pulled mid-write (§5b).
 6. §5's list from LILYGO's application, in order: power-off charging first.
-7. **V2 and AIR**: everything in §5d, the day a board exists.
+7. **V2 and AIR**: the inventories and integration gaps in §§5d–5e. On a
+   first board, verify display/touch, card insertion/removal, camera/profile,
+   motion axes, C5 link/update and restart/power-off. V2 also needs its
+   accessory checked; the missing battery/audio/radio paths and AIR's
+   NFC/nRF9151/haptics/keys need integration before functional checks.
 
 ---
 
@@ -739,16 +947,17 @@ eight commits since `00e4138` changed:
   `keyboard_sy7200a` — **on V2 the old name, `sy7200a`, is the screen's**, so
   the rename is not cosmetic. And the keyboard expansion is now shared between
   V1 and V2 (Phase 9).
-- **V1's buses moved.** The onboard I²C is on LP I²C now, and the accessory's
-  on a hardware port instead of bit-banged — the bus the sub-GHz antenna switch
-  used to lose transactions on.
+- **V1's buses moved.** Onboard I²C port 1 is on LP I²C now; port 2 remains
+  hardware I²C. The accessory is on a hardware port instead of bit-banged —
+  the bus the sub-GHz antenna switch used to lose transactions on.
 - **`96bf067`: V1 autodetects its IMU**, ICM-20948 or QMI8658 + QMC6309, and
   `board_read_accel` / `board_read_mag` now follow `imu_type()`. The second
   variant's axes are **not verified**: the compass frame was only ever measured
   on the ICM-20948.
 - `9d8e0d7` … `0193cd0` and `cpp_bus_driver` `83f8871`: the AXP517 rewrite
-  (PD/PPS sink, NTC, 64 mA termination). Aether does not drive the AXP517 yet,
-  so this is inventory, not a change.
+  (PD/PPS sink, NTC, 64 mA termination). Aether invokes its board-driver
+  initialization on V2/AIR, but has no battery reporting or application PD
+  sink policy yet (§5d).
 - `lewisxhe/sensorlib` 0.4.1 is now pulled in for V1 as well (the QMI8658 and
   QMC6309 come from it), and `bhi2xy_sensorapi_cpp_bus_driver` for V2.
 - The AIR spiffs-include bug is **still present** at `96bf067` and at `b1e4cea`; the patch stays.
@@ -790,10 +999,13 @@ and `HardwareI2c1` → `HardwareI2c` renames. It is documented as going away in
 helpers. It carries one more breaking change that cost this repository
 nothing only because nothing here calls it: `SetUsbHostPowerEnabled()` is now
 **V2-only** on `TDisplayP4Driver` — V1's implementation was deleted outright,
-and the AIR's became a no-op returning true. On V2 the pin also moved, from
+and the AIR's became a no-op returning true at that historical revision.
+The AIR API is absent at the current `b1e4cea` pin (§5d).
+On V2 the pin also moved, from
 `kUsbPhyPowerEn` (XL9535 IO13) to `kUsbHostPowerEn` (IO10), with a new
 `InitUsbHostPower()` beside it. Anything that later wants USB-host power has
-to ask per board, and on the AIR must not believe the return value.
+to ask per board; the historical AIR return value established no host-power
+control.
 
 It does **not** add a dependency: `idf_component.yml` is unchanged between
 `978365b` and `00e4138`, so the `iot_usbh_ecm` / `iot_eth` components the
@@ -935,6 +1147,12 @@ The accessory's files (`board_nfc`, `board_subghz`, `board_nrf_scan` and the two
 Flipper SPI bridges) test for any T-Display-P4. The pins that differ and that C
 files carry as bare numbers (GDO0 25/30, NFC IRQ 26/27) switch on the version
 and are `static_assert`ed against the driver's.
+
+The same distinction still excludes capabilities that could be shared:
+LoRa's LR2021 backend is guarded by `BOARD_IS_BASE` (V1 only), and
+`BOARD_HAS_AW86224` omits AIR despite its driver initializing that part.
+ROADMAP Phases 8–9 record these software gaps separately from unavailable
+hardware. Neither should be described as a missing physical peripheral.
 
 ---
 
