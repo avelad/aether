@@ -91,6 +91,16 @@ static board_info_t INFO = {
 
 esp_err_t board_init(void)
 {
+    /* Board identity for variant-specific UI checks. Peripherals remain host
+     * fixtures; this does not simulate the V2/AIR electronics. */
+    const char *variant = getenv("AETHER_SIM_BOARD");
+    if (variant && strcmp(variant, "v2") == 0) {
+        INFO.target = BOARD_TARGET_T_DISPLAY_P4_V2;
+        INFO.model = "T-Display-P4 V2 (simulator)";
+    } else if (variant && strcmp(variant, "air") == 0) {
+        INFO.target = BOARD_TARGET_T_DISPLAY_P4_AIR;
+        INFO.model = "T-Display-P4 AIR (simulator)";
+    }
     /* Whether this Mac has a microphone at all, asked once. It was hardwired
      * false, which meant the Recorder said "no microphone" on a machine that
      * plainly has one. */
@@ -260,6 +270,8 @@ static board_lora_ant_t s_sim_ant = BOARD_ANT_INTERNAL;
 
 bool board_lora_set_antenna(board_lora_ant_t which)
 {
+    if (INFO.target != BOARD_TARGET_T_DISPLAY_P4)
+        return which == BOARD_ANT_INTERNAL;
     s_sim_ant = which;
     printf("I sim: LoRa antenna -> %s\n",
            which == BOARD_ANT_EXTERNAL ? "external (MMCX)" : "internal (on-board)");
@@ -267,6 +279,14 @@ bool board_lora_set_antenna(board_lora_ant_t which)
 }
 
 board_lora_ant_t board_lora_antenna(void) { return s_sim_ant; }
+
+/* svc_mesh displays the fitted chip while mesh_phy_fake supplies traffic. */
+board_lora_kind_t board_lora_kind(void)
+{
+    if (INFO.target == BOARD_TARGET_T_DISPLAY_P4_AIR) return BOARD_LORA_NONE;
+    return INFO.target == BOARD_TARGET_T_DISPLAY_P4_V2
+         ? BOARD_LORA_LR2021 : BOARD_LORA_SX1262;
+}
 
 /* --- GNSS: a canned capture, replayed --------------------------------- */
 

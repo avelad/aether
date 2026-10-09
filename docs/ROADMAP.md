@@ -40,8 +40,8 @@ simulator run, is never recorded as hardware verification.
   switches modes without a reboot, and the SKY13453 antenna switch concerns only
   LoRa.
 - **V2 and AIR build but have never run.** No board of either is available.
-  V2 can reuse V1's LR2021 backend, but that path is still compiled for V1
-  only; AIR needs an LR1121 backend. The driver initializes both boards'
+  V2 now shares V1's LR2021 backend (built, on-air checks owed); AIR needs
+  an LR1121 backend. The driver initializes both boards'
   AXP517 and ES8389, but Aether has no battery-reading or audio path for them.
   AIR also awaits integration of its onboard NFC, nRF9151 cellular/GNSS,
   and infrared (Phase 8). Its haptics and GPIO 11 power-key paths are now built,
@@ -79,10 +79,10 @@ builds.
 | [3 · GNSS and offline maps](#phase-3--gnss-and-offline-maps) | ✅ | Remote ID track polyline from a real aircraft |
 | [4 · Online maps](#phase-4--online-maps) | ✅ | — |
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a tag separated from its owner |
-| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; V1's LR2021 on air; LoRa on V2/AIR |
+| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; LR2021 on air on V1/V2; AIR LR1121 backend |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Soak run; the rest of the power budget |
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LoRa, battery, audio, onboard NFC, cellular/GNSS, IR and BOOT/KEY mapping pending |
-| [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; enable the existing LR2021 backend, battery/audio paths, volume keys, LED and USB host |
+| [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; verify shared LR2021 path, integrate battery/audio, volume keys, LED and USB host |
 | [K · Keyboard-accessory radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation vs. a reader; T2T / NFC-V / ST25TB writes |
 | [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | — |
 | [U · Firmware updates](#u--firmware-updates) | ✅ on V1 | Card update and rollback on V2/AIR; update from the internet |
@@ -266,7 +266,7 @@ ceiling (22 dBm) with the airtime budget enforced and shown in Settings.
 | Waypoints (map, Pins, editor, private shares) | ✅ | Both ways with a stock T-Deck, on a channel and sealed; whether a phone app draws ours is untested |
 | `ALERT_APP` (port 11) | ✅ | Received as text from a stock T-Deck |
 | LoRa on V1's LR2021 module (TFT SKU H753-01-B) | 🟢 | `board_lora_*` backend after LILYGO's reference; built, no LR2021 board to try it on |
-| LoRa on V2 (LR2021) | 🔴 integration / ⛔ hardware | Reuse V1's existing LR2021 backend: its `BOARD_IS_BASE` guards and V1 driver calls currently exclude V2. The driver already handles V2's own wiring; `mesh_phy` needs no change |
+| LoRa on V2 (LR2021) | 🟢 built / ⛔ hardware | Shared V1 LR2021 configuration, RX/TX, airtime and SPI locking; V2 init/sleep APIs. Antenna selector hidden (V1 only). No on-air test |
 | LoRa on AIR (LR1121) | 🔴 integration / ⛔ hardware | Needs an LR1121 `board_lora_*` backend; this is a different chip from the LR2021. `mesh_phy` needs no change |
 
 **Open**
@@ -374,7 +374,7 @@ Every 🟢 below still needs an AIR board.
 | IMU | 🟢 | BHI260AP | Motion path wired (2026-09-30); axes unverified |
 | Compass | 🟢 | QMC6310N | Magnetometer path wired; axes/calibration unverified |
 | Co-processor | 🟢 | ESP32-C5, SDIO and power/download controls | Dual-band C5 image built; link, update and Remote ID unverified |
-| LoRa | 🔴 | LR1121 initialized and left asleep | No LR1121 Meshtastic backend |
+| LoRa | 🔴 | LR1121 initialized and left asleep | No LR1121 Meshtastic backend; no on-board/MMCX selector, so Settings omits the antenna controls |
 | Battery and charging | 🔴 | AXP517 initialized with ADC/NTC protection; 1000 mAh nominal pack | `board_battery_read()` returns false; reporting and application charging policy pending |
 | Audio codec | 🔴 | ES8389 input/output handles; initialized and left asleep | Playback, recording, tones and alarms have no ES8389 audio path |
 | Speaker amplifier | 🔴 | NS4150 controlled by the driver | Activation available through the codec API; Aether audio path pending |
@@ -431,7 +431,7 @@ establish initialization only, not that an Aether app can use the part.
 | Restart and power-off | 🟢 | Peripheral 3V3 on GPIO 12 | GPIO isolation and 5 s timed-deep-sleep power cycle (LILYGO `cdc2c29`) |
 | GNSS | 🟢 | L76K, UART pins 37/38, PPS 36 | Shared L76K path; PPS unused, constellation strap unknown |
 | Co-processor | 🟢 | ESP32-C5, SDIO pins identical to V1 | Shared C5 image and link/update code |
-| LoRa | 🔴 | LR2021 initialized and left asleep | Reuse existing V1 LR2021 backend; currently excluded from V2 by `BOARD_IS_BASE` |
+| LoRa | 🟢 | LR2021 with V2 power/reset/CS/IRQ wiring | Shared V1 backend enabled (2026-10-09): sub-GHz configuration, RX/TX, airtime, RX watchdog and sleep; no external-antenna selector. On-air checks owed |
 | PMIC / battery | 🔴 | AXP517 initialized; 1000 mAh pack, NTC, external-battery selector | `board_battery_read()` returns false; reporting/charging policy pending |
 | PD/PPS | 🔴 | Default sink policy: up to 12 V / 2 A, 512 mA charge | No Aether PD sink polling/negotiation |
 | Audio codec | 🔴 | ES8389 input/output handles; initialized and left asleep | No Aether playback, recording, tone or alarm audio path |
@@ -443,8 +443,8 @@ establish initialization only, not that an Aether app can use the part.
 
 **Gate:** a V2 boots; display/touch, card, motion, GNSS and C5 link/update
 work on the board; the keyboard and its radios pass functional checks.
-The existing LR2021 backend, battery/audio, volume keys, front LED and USB
-host need their Aether integration before their hardware checks can pass.
+The shared LR2021 backend needs receive/transmit and sleep/resume checks.
+Battery/audio, volume keys, front LED and USB host still need Aether integration.
 
 **Build note.** V1 and V2 are one Kconfig device separated by a version choice; `board.cpp`
 splits three ways (`BOARD_IS_BASE` / `BOARD_IS_V2` / `BOARD_IS_AIR`). All three
@@ -572,7 +572,7 @@ full USB flash. Update from the internet is not built.
 
 ## Backlog
 
-- Enable/adapt the existing V1 LR2021 backend for V2; implement the AIR LR1121 backend.
+- Verify LR2021 receive/transmit and sleep/resume on V1/V2; implement the AIR LR1121 backend.
 - AXP517 battery reporting and application charging/PD policy; ES8389 playback/recording (V2, AIR).
 - AIR onboard NFC over I²C, independent of keyboard presence; BOOT/KEY mapping.
 - V2 volume keys, V2/AIR front LED policy, V2 USB host / USB Ethernet.

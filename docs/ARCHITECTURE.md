@@ -55,7 +55,7 @@ the real boards are in [HARDWARE.md](HARDWARE.md).
 | Display (MIPI-DSI) | auto-detected: **HI8561 TFT 540×1168** or **RM69A10 AMOLED 568×1232** | same two | HI8561 TFT |
 | Backlight | PT4103 PWM (TFT); none on the AMOLED | SY7200A PWM | SY7200A PWM |
 | Co-processor | **ESP32-C6** on SDIO2 (GPIO 14–19); EN/WakeUp via XL9535 | **ESP32-C5**, same SDIO2 pins | **ESP32-C5** (2.4 + 5 GHz) |
-| LoRa | **SX1262** (SPI1) — the only LoRa chip driven | LR2021 — not driven | LR1121 — not driven |
+| LoRa | **SX1262** or LR2021, shared SPI2 | LR2021 — shared backend built, hardware checks owed | LR1121 — no backend |
 | GNSS | L76K (UART) | L76K (moved pins, PPS) | onboard GNSS |
 | IMU / compass | ICM-20948, or QMI8658 + QMC6309 (autodetected) | BHI260AP + QMC6309 | BHI260AP + QMC6310N |
 | Power | LGS4056H charger + **BQ27220** gauge | **AXP517** — not driven | AXP517 — not driven |
@@ -68,8 +68,8 @@ the real boards are in [HARDWARE.md](HARDWARE.md).
 | Keyboard accessory | yes (§2.1) | yes, on V2's pins | — |
 
 **V2 is neither a subset of V1 nor a copy of the AIR**: it takes the AIR's power,
-audio and BHI260AP, V1's GNSS, panel choice and keyboard accessory, and a LoRa
-chip neither has. `board.cpp` therefore splits three ways
+audio and BHI260AP, V1's GNSS, panel choice and keyboard accessory, and the
+LR2021 also fitted to one V1 variant. `board.cpp` therefore splits three ways
 (`BOARD_IS_BASE` / `BOARD_IS_V2` / `BOARD_IS_AIR`) with `BOARD_HAS_*` macros where
 boards overlap; those macros are file-local, and other files re-derive what they
 need from the Kconfig target ([HARDWARE §8](HARDWARE.md)).
@@ -80,9 +80,10 @@ protocol (COBS + CRC16). The co-processor runs our own firmware
 host while SDIO1 runs the microSD. The reasoning is
 [COPROCESSOR §2](COPROCESSOR.md).
 
-**The SKY13453 switch selects the LoRa antenna** — on-board or the MMCX socket —
+**V1's SKY13453 switch selects the LoRa antenna** — on-board or the MMCX socket —
 and has nothing to do with the co-processor; LoRa and the 2.4 GHz radios never
-share a path ([HARDWARE §0](HARDWARE.md)).
+share a path ([HARDWARE §0](HARDWARE.md)). V2 and AIR have no on-board/MMCX
+selector; Settings omits that row and its warning on both.
 
 ### 2.1 The keyboard accessory
 
@@ -391,8 +392,9 @@ protobuf codec pinned field by field to Meshtastic v2.7.26. The device is always
 [MESHTASTIC.md](apps/MESHTASTIC.md).
 
 1. **PHY** — the `mesh_phy` seam. `mesh_phy_board.c` sits on `board_lora_*()`,
-   which drives the SX1262 on V1 through Semtech's SX126x driver; V2 and the AIR
-   have no backend. `mesh_phy_fake.c` serves host tests and the simulator.
+   which drives V1's SX1262 or the LR2021 fitted to V1/V2 through Semtech's
+   drivers. V2 shares the LR2021 backend; AIR still needs an LR1121 backend.
+   `mesh_phy_fake.c` serves host tests and the simulator.
    TX at the PA ceiling (22 dBm); the airtime budget is enforced.
 2. **Config** — `/store/mesh.cfg`. EU868 with our own preset table (seven stock
    presets plus SFNarrow); the frequency slot is derived as upstream does.
@@ -421,7 +423,7 @@ target:
 |---|---|---|---|
 | Shell, Settings, Updates, productivity apps, Camera, Gallery, Music, Recorder, Files, Maps, GPS Info, Compass, Level | ✅ | ✅ | ✅ |
 | Remote ID, Bluetooth, Wi-Fi, Network | ✅ | ✅ | ✅ |
-| Meshtastic | ✅ | no LoRa backend | no LoRa backend |
+| Meshtastic | ✅ | LR2021 backend built; no hardware check | no LoRa backend |
 | NFC, Sub-GHz, Espectro | with the accessory | with the accessory | — |
 
 ---
@@ -467,7 +469,8 @@ target:
 2. **Airplane mode against the rail** — the co-processor actually unpowered, and
    the link recovering ([HARDWARE §2](HARDWARE.md)).
 3. **The V1 power button's GPIO** ([HARDWARE §5c](HARDWARE.md)).
-4. **LoRa, PMIC and audio on V2 and the AIR** — LR2021, LR1121, AXP517, ES8389.
+4. **V2 LR2021 hardware checks; AIR LR1121 integration; PMIC and audio on both**
+   — AXP517, ES8389.
 5. **V2 and AIR axes** for the IMU and magnetometer (LILYGO's table, unmeasured).
 
 Answered, and recorded where they were asked: the SDIO link beside the microSD

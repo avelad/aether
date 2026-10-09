@@ -92,6 +92,11 @@ this existed. It must print `0 bad`:
 ./sim/build/aether_sim --audit-fonts
 ```
 
+`AETHER_SIM_BOARD=v2` or `air` changes the board identity for variant-specific
+UI checks (default: V1). For example, Settings → Meshtastic must omit the
+on-board/MMCX antenna selector on both. Host peripheral fixtures are unchanged;
+this does not test either board's electronics.
+
 It only sees text actually on screen during the sweep, so a string behind a condition the
 simulator cannot reach still needs the rule applied by hand — see
 [../docs/APP-PATTERN.md](../docs/APP-PATTERN.md).

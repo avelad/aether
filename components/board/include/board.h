@@ -948,10 +948,10 @@ bool board_lora_sleep(bool sleep);
 
 /* --- LoRa, for Meshtastic (M2) ---------------------------------------------
  *
- * The radio is NOT brought up by board_init(). The driver's InitSx1262() sits
- * outside its Init() chain and ends by putting the chip to sleep, the same
- * pattern as the GPS and the IMU -- so nothing here costs anything until
- * something asks for it.
+ * V1 probes its radio on demand; InitSx1262() sits outside the driver's Init()
+ * chain. V2 initializes its fitted LR2021 during driver Init(). Both leave
+ * the radio asleep until Meshtastic asks to configure and receive. AIR's
+ * LR1121 does not yet have a Meshtastic backend.
  *
  * WHICH CHIP IS FITTED IS A QUESTION, NOT AN ASSUMPTION. The base board ships
  * with an SX1262 and is also sold with an LR2021 (TFT SKU H753-01-B); the driver refuses

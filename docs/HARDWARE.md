@@ -669,6 +669,44 @@ with a default 44.1 kHz, 16-bit stereo format. Those are driver defaults, not
 evidence of playback or recording in Aether. AIR additionally inverts DAC1's
 output polarity for its speaker wiring (`ConfigureEs8389OutputPolarity()`).
 
+**Audio boundary audit (2026-10-09).**
+
+The public abstraction already exists: `board_audio_*()` carries PCM16 stereo
+at the requested sample rate, and `board_set_volume()` takes a percentage.
+The missing piece is an ES8389 backend behind that interface.
+
+| Layer | Responsibility | Codec dependency |
+|---|---|---|
+| [`board.cpp`](../components/board/board.cpp) and LILYGO's driver | Codec modes, I²S clock, PCM transfers, volume, wake/sleep | All concrete ES8311 calls are here; V2/AIR operations currently return false/zero |
+| [`app_music`](../components/app_music/app_music.c) | WAV/MP3 decoding, mono-to-stereo expansion, PSRAM ring, pause/resume | Uses the board API; track sample rate varies |
+| [`app_recorder`](../components/app_recorder/app_recorder.c) | Capture/playback tasks, WAV files and level envelope | Uses the board API; 16 kHz, PCM16 stereo |
+| [`os_audio`](../components/os_audio/os_audio.c) | Saved volume/ringer policy, 16 kHz tones, notification/alarm arbitration | Uses the board API; comments retain V1 speaker/volume rationale |
+
+This is an adapter change, not a rewrite of those apps. It needs more than a
+capability guard: ES8389 uses `esp_codec_dev` input/output handles and volume
+percentages, whereas V1 uses direct ES8311/I²S calls and its measured DAC
+register/headroom curve. LILYGO's V2 reference `Configure()` closes and reopens
+**both** handles at the same rate because they share the clock. The adapter
+must preserve PCM framing, exclusive capture/playback ownership, cached
+volume, failure cleanup, and sleep/resume rate restoration. AIR's DAC1 polarity
+correction and the driver's amplifier sequencing must also survive retuning.
+V1's measured 180 ms playback settling and 300 ms capture discard are not
+measurements for ES8389.
+
+There are small app-level follow-ups: Music and Recorder ignore some start
+failures, and Recorder's `has_mic` gate currently reflects codec initialization
+even though V2/AIR have no usable board audio path. Those checks should be
+aligned with backend availability and errors when the adapter is implemented.
+Playback at 16/44.1/48 kHz, capture, volume/mute, pause/resume, and alarms
+interrupting Music need checks on physical V2/AIR hardware.
+
+**NS4150 is the speaker power amplifier.** The codec converts I²S samples to
+analog audio; this class-D stage supplies the speaker drive
+([manufacturer's datasheet](https://dl.espressif.com/dl/schematics/NS4150B.pdf)).
+V2 enables it through XL9535 IO7, AIR through IO17. The driver's
+`SetEs8389OperatingMode(kActive/kSleep)` opens/closes the codec handles and
+controls that enable; the amplifier is not a separate PCM transport or decoder.
+
 Consequences that are not obvious from the table:
 
 **The reset polarity is inverted.** V2's `xl9535` block says
@@ -716,31 +754,31 @@ low as selection of EX_VBAT; it does not detect whether a pack is connected.
 AIR has the NTC configuration, but its board API does not expose V2's default
 PD profile or external-battery selector.
 
-**V2 uses the same LR2021 as the supported V1 variant.** V1's backend in
-[`board.cpp`](../components/board/board.cpp) already configures LoRa,
-transmits, receives and computes airtime through the `Lr20xx` wrapper. V2's
-driver creates the same wrapper and handles its changed CS, power, reset and
-interrupt wiring. The remaining work is to share the existing backend across
-the two builds and adapt V1-only calls such as `InitRadio()`, `radio_type()`
-and `SetRadioOperatingMode()` to V2's explicit LR2021 APIs. Today the
-`BOARD_IS_BASE` guards exclude V2 and `board_lora_start()` returns
-`BOARD_LORA_NONE`. A new LR2021 backend is not needed. Neither the V1 LR2021
+**V2 shares the existing V1 LR2021 backend**, enabled 2026-10-09 in
+[`board.cpp`](../components/board/board.cpp). `BOARD_HAS_MESH_LORA` includes
+V1/V2; SX1262-specific branches remain V1-only. V2 uses `InitLr2021()` and
+`SetLr2021OperatingMode()` for its own CS, power, reset and interrupt wiring.
+Configuration, sub-GHz PA tables, RX/TX, airtime, RX watchdog and radio/bus
+locking are shared. This Meshtastic path uses the LF radio; it does not add
+2.4 GHz LoRa. LILYGO's V2 and AIR radio providers both declare
+`supports_external_antenna = false`: Settings shows the on-board/MMCX selector
+only on V1, and V2 accepts only the internal route. Neither the V1 LR2021
 variant nor V2 has a recorded LR2021 on-air test here; V1's measured radio is
 the SX1262. AIR's LR1121 is a different chip and needs its own backend.
 
 **What Aether wires on V2**, audited 2026-10-09: the keyboard expansion
 (keyboard, backlight, LEDs, NFC, sub-GHz, 2.4 GHz scan), the AMOLED/TFT choice,
-microSD, haptics, BHI260AP motion and QMC6309 compass, the shared L76K path,
-the C5 link and the power key on GPIO 11. The camera uses shared code, but
+microSD, haptics, LR2021 LoRa, BHI260AP motion and QMC6309 compass, the
+shared L76K path, the C5 link and the power key on GPIO 11. The camera uses
+shared code, but
 V2's `sdkconfig.defaults` explicitly calls its OV2710 supply profile a guess;
 the fitted sensor and power rails still need verification. The driver's
 camera metadata selects a profile at build time rather than identifying the
 sensor on a physical V2. The declared L76K PPS pin is not used by Aether.
 
-**Pending Aether integration:** enable the existing LR2021 backend, AXP517
-battery reporting and charging/PD policy, ES8389 playback/recording, volume
-keys, front LED policy, OTG and USB Ethernet. A ready codec flag may advertise
-a microphone, but `board_audio_ready()` and the audio operations still take
+**Pending Aether integration:** AXP517 battery reporting and charging/PD
+policy, ES8389 playback/recording, volume keys, front LED policy, OTG and USB
+Ethernet. A ready codec flag may advertise a microphone, but `board_audio_ready()` and the audio operations still take
 their unsupported branch on V2/AIR; no app audio path follows from that flag.
 
 **There is no V2 board here.** Everything in this section is read off the
@@ -1152,7 +1190,10 @@ Flipper SPI bridges) test for any T-Display-P4. The pins that differ and that C
 files carry as bare numbers (GDO0 25/30, NFC IRQ 26/27) switch on the version
 and are `static_assert`ed against the driver's.
 
-LoRa's LR2021 backend is still guarded by `BOARD_IS_BASE` (V1 only).
+LoRa's shared backend uses `BOARD_HAS_MESH_LORA` (V1/V2), while SX1262-only
+code keeps `BOARD_IS_BASE`. Settings derives `SETTINGS_HAS_ANTENNA_SELECTOR`
+from Kconfig: the SKY13453 controls and their callbacks compile only on V1.
+The simulator retains both layouts and selects visibility from its board fixture.
 `BOARD_HAS_AW86224` now covers all three boards, enabling AIR's existing
 driver playback API without changes to the haptics policy. ROADMAP Phases
 8–9 distinguish integration status from unavailable hardware; an excluded
