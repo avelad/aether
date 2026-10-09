@@ -3765,6 +3765,7 @@ static void rebuild(lv_obj_t *root)
         lv_obj_set_style_pad_column(sb, OS_CHIP_EXT, LV_PART_MAIN);
         lv_obj_set_flex_flow(sb, LV_FLEX_FLOW_ROW);
         lv_obj_set_scroll_dir(sb, LV_DIR_HOR);
+        lv_obj_set_scrollbar_mode(sb, LV_SCROLLBAR_MODE_OFF);
         sort_chip(sb, M(M_SORT_RECENT), s_sort == SORT_RECENT, SORT_RECENT);
         sort_chip(sb, M(M_SORT_NAME),   s_sort == SORT_NAME,   SORT_NAME);
         sort_chip(sb, M(M_SORT_HOPS),   s_sort == SORT_HOPS,   SORT_HOPS);

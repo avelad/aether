@@ -272,8 +272,8 @@ Headings and mute notices each have their own line. Opening the conversation
 shows the unchanged complete message. The ordinary flex list fits all
 `CONV_MAX` (24) cards in its first page, so variable heights do not need a fixed
 virtual-row pitch.
-The section tabs scroll horizontally when they exceed the available width,
-without a visible scrollbar.
+The section tabs and node filters scroll horizontally when they exceed the
+available width, without a visible scrollbar.
 
 ### 4.1 Notifications and favourites
 
