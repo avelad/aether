@@ -24,8 +24,8 @@ extern "C" {
 #endif
 
 typedef struct {
-    /* What the radio actually is, not what we hoped: "SX1262", "LR2021"
-     * (present but not driven yet), or "none". */
+    /* What the radio actually is, not what we hoped: "SX1262", "LR2021",
+     * or "none". */
     const char *radio;
     bool        configured;
 
@@ -80,7 +80,7 @@ void svc_mesh_refresh_notifications(void);
  * caller gets a reason rather than a bare failure. */
 typedef enum {
     SVC_MESH_TX_OK = 0,
-    SVC_MESH_TX_NO_RADIO,     /* switched off, or no SX1262 */
+    SVC_MESH_TX_NO_RADIO,     /* switched off, or no LoRa radio */
     SVC_MESH_TX_BUSY,         /* queue full */
     SVC_MESH_TX_DUTY_SPENT,   /* the 10% hour is gone */
     SVC_MESH_TX_NO_CHANNEL,   /* channel slot disabled or no longer configured */

@@ -75,7 +75,7 @@ builds.
 | [3 · GNSS and offline maps](#phase-3--gnss-and-offline-maps) | ✅ | Remote ID track polyline from a real aircraft |
 | [4 · Online maps](#phase-4--online-maps) | ✅ | — |
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a tag separated from its owner |
-| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; LoRa on V2/AIR |
+| [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; V1's LR2021 on air; LoRa on V2/AIR |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Soak run; the rest of the power budget |
 | [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LR1121, AXP517, ES8389 unwired |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; LR2021, AXP517, ES8389 unwired |
@@ -255,6 +255,7 @@ ceiling (22 dBm) with the airtime budget enforced and shown in Settings.
 | Traceroute | ✅ | Both ways with a stock T-Deck, 2026-09-30; the reply returns |
 | Waypoints (map, Pins, editor, private shares) | ✅ | Both ways with a stock T-Deck, on a channel and sealed; whether a phone app draws ours is untested |
 | `ALERT_APP` (port 11) | ✅ | Received as text from a stock T-Deck |
+| LoRa on V1's LR2021 module (TFT SKU H753-01-B) | 🟢 | `board_lora_*` backend after LILYGO's reference; built, no LR2021 board to try it on |
 | LoRa on V2 (LR2021) / AIR (LR1121) | ⛔ | No `board_lora_*` backend; `mesh_phy` needs no change |
 
 **Open**

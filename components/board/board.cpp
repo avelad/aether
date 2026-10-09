@@ -3465,6 +3465,139 @@ static uint8_t ldro_of(uint8_t sf, uint32_t bw_hz)
     const uint32_t symbol_us = ((1u << sf) * 1000000u) / (bw_hz ? bw_hz : 125000u);
     return symbol_us > 16000u ? 1u : 0u;
 }
+
+/* --- The LR2021 backend ---------------------------------------------------
+ *
+ * THE SAME BOARD, A DIFFERENT MODULE. The TFT + LR2021 SKU (H753-01-B) is the
+ * V1.0 main board with an LR2021 module on the SX1262's footprint: same SPI,
+ * CS and BUSY, reset and DIO through the XL9535, and the same SKY13453 antenna
+ * switch -- LILYGO's own firmware (lilygobox-espidf, hal/device/t_display_p4/
+ * v1/radio.cpp) drives the LR2021 through SetSky13453RfSwitch() exactly as it
+ * drives the SX1262. The driver's InitLr2021() owns what is board-specific:
+ * the 3.3 V TCXO, the RF-switch DIOs (6/7 for 2.4 GHz, 8 for sub-GHz, 10 for
+ * both 2.4 GHz directions) and DIO11 as the interrupt line.
+ *
+ * Everything below mirrors that reference rather than our own reading of the
+ * datasheet: its PA table, receive boost 7, single-packet receive re-armed
+ * after every event with the RX FIFO cleared, and TX by FIFO + SetTx. Only the
+ * sub-GHz half is used -- Meshtastic lives below 1 GHz -- so the PA is always
+ * the LF one. */
+static lr20xx_radio_lora_bw_t lr_bw_of(uint32_t hz)
+{
+    switch (hz) {
+    case 500000: return LR20XX_RADIO_LORA_BW_500;
+    case 250000: return LR20XX_RADIO_LORA_BW_250;
+    case 125000: return LR20XX_RADIO_LORA_BW_125;
+    case  62500: return LR20XX_RADIO_LORA_BW_62;
+    case  41700: return LR20XX_RADIO_LORA_BW_41;
+    case  31250: return LR20XX_RADIO_LORA_BW_31;
+    default:     return LR20XX_RADIO_LORA_BW_125;
+    }
+}
+
+static lr20xx_radio_lora_cr_t lr_cr_of(uint8_t cr)
+{
+    /* The short-interleaver codes are the SX126x's 4/5..4/8 on air. The LR20xx
+     * also offers long-interleaved ones, which no Meshtastic peer decodes. */
+    switch (cr) {
+    case 5:  return LR20XX_RADIO_LORA_CR_4_5;
+    case 6:  return LR20XX_RADIO_LORA_CR_4_6;
+    case 7:  return LR20XX_RADIO_LORA_CR_4_7;
+    case 8:  return LR20XX_RADIO_LORA_CR_4_8;
+    default: return LR20XX_RADIO_LORA_CR_4_5;
+    }
+}
+
+static lr20xx_radio_lora_mod_params_t lr_mod_of(const board_lora_cfg_t *cfg)
+{
+    lr20xx_radio_lora_mod_params_t mod = {};
+    mod.sf  = (lr20xx_radio_lora_sf_t)sf_of(cfg->spread_factor);  /* same numbering */
+    mod.bw  = lr_bw_of(cfg->bandwidth_hz);
+    mod.cr  = lr_cr_of(cfg->coding_rate);
+    /* The LR20xx's name for low data-rate optimisation. Same rule as the
+     * SX1262's LDRO, so the two chips agree with each other and with a peer. */
+    mod.ppm = ldro_of(cfg->spread_factor, cfg->bandwidth_hz) ? LR20XX_RADIO_LORA_PPM_1_4
+                                                              : LR20XX_RADIO_LORA_NO_PPM;
+    return mod;
+}
+
+static lr20xx_radio_lora_pkt_params_t lr_pkt_of(const board_lora_cfg_t *cfg, uint8_t len)
+{
+    lr20xx_radio_lora_pkt_params_t pkt = {};
+    pkt.preamble_len_in_symb = cfg->preamble_len;
+    pkt.pkt_mode = LR20XX_RADIO_LORA_PKT_EXPLICIT;
+    pkt.pld_len_in_bytes = len;
+    pkt.crc = LR20XX_RADIO_LORA_CRC_ENABLED;
+    pkt.iq = LR20XX_RADIO_LORA_IQ_STANDARD;
+    return pkt;
+}
+
+/* LILYGO's LF PA table for this module, verbatim from the reference above
+ * (kLr2021Pa915MhzTable / kLr2021Pa490MhzTable): entry [top - dBm] is the
+ * half-dBm power word, PA duty cycle and slice count that reach that output.
+ * The numbers are theirs, measured on their hardware; nothing here derives
+ * them. Outside 10..top dBm the reference sends the plain power word with the
+ * strongest entry's settings, and so does this. */
+struct lr_pa_entry_t { int8_t half_power; uint8_t duty_cycle; uint8_t slices; };
+static const lr_pa_entry_t LR_PA_915[] = {
+    {44, 7, 6}, {42, 7, 7}, {41, 6, 6}, {39, 6, 6}, {38, 5, 6}, {36, 5, 6}, {36, 4, 4},
+    {33, 5, 4}, {34, 4, 2}, {31, 4, 3}, {30, 5, 1}, {32, 2, 2}, {32, 2, 1},
+};
+static const lr_pa_entry_t LR_PA_490[] = {
+    {40, 7, 7}, {38, 7, 7}, {36, 7, 6}, {34, 7, 6}, {32, 7, 6}, {31, 7, 4},
+    {31, 6, 4}, {29, 7, 2}, {30, 5, 3}, {29, 5, 2}, {31, 4, 2},
+};
+static_assert(sizeof LR_PA_915 / sizeof LR_PA_915[0] == 13, "22..10 dBm");
+static_assert(sizeof LR_PA_490 / sizeof LR_PA_490[0] == 11, "20..10 dBm");
+
+static void lr_power_of(const board_lora_cfg_t *cfg, lr20xx_radio_common_pa_cfg_t *pa,
+                        int8_t *half_dbm)
+{
+    const bool low_band = cfg->freq_hz < 700000000u;
+    const int8_t top = low_band ? 20 : 22;
+    int8_t dbm = cfg->tx_power_dbm;
+    if (dbm > top) dbm = top;        /* the PA is the ceiling, not the request */
+    if (dbm < -9) dbm = -9;
+    const int8_t idx = (int8_t)(top - (dbm < 10 ? 10 : dbm));
+    const lr_pa_entry_t &e = low_band ? LR_PA_490[idx] : LR_PA_915[idx];
+    pa->pa_sel = LR20XX_RADIO_COMMON_PA_SEL_LF;
+    pa->pa_lf_mode = LR20XX_RADIO_COMMON_PA_LF_MODE_FSM;
+    pa->pa_lf_duty_cycle = e.duty_cycle;
+    pa->pa_lf_slices = e.slices;
+    pa->pa_hf_duty_cycle = 16;       /* "unused" per the driver's own comment */
+    *half_dbm = dbm < 10 ? (int8_t)(dbm * 2) : e.half_power;
+}
+
+static constexpr lr20xx_system_irq_mask_t LR_IRQS =
+    (lr20xx_system_irq_mask_t)(LR20XX_SYSTEM_IRQ_TX_DONE | LR20XX_SYSTEM_IRQ_RX_DONE |
+                               LR20XX_SYSTEM_IRQ_TIMEOUT | LR20XX_SYSTEM_IRQ_CRC_ERROR |
+                               LR20XX_SYSTEM_IRQ_LEN_ERROR |
+                               LR20XX_SYSTEM_IRQ_LORA_HEADER_ERROR);
+
+/* SINGLE-PACKET RECEIVE, RE-ARMED BY US. After a packet the chip falls back to
+ * standby, so every handled event ends here: empty the FIFO (a leftover would
+ * be read as the next packet's head), accept any length, listen again. */
+static bool lr_start_receive(usp_cpp_bus_driver::Lr20xx &r)
+{
+    const lr20xx_radio_lora_pkt_params_t pkt = lr_pkt_of(&s_lora_cfg, 255);
+    return r.Invoke(lr20xx_radio_fifo_clear_rx) == LR20XX_STATUS_OK &&
+           r.Invoke(lr20xx_radio_lora_set_packet_params, &pkt) == LR20XX_STATUS_OK &&
+           r.StartReceive(0);
+}
+
+/* The pending IRQs without clearing them, from the status command every LR20xx
+ * command returns anyway -- one SPI transaction, and with it the chip mode the
+ * receive watchdog needs. */
+static bool lr_status(usp_cpp_bus_driver::Lr20xx &r, lr20xx_system_irq_mask_t &irq,
+                      lr20xx_system_chip_modes_t &mode)
+{
+    lr20xx_system_stat1_t s1 = {};
+    lr20xx_system_stat2_t s2 = {};
+    irq = LR20XX_SYSTEM_IRQ_NONE;
+    if (r.Invoke(lr20xx_system_get_status, &s1, &s2, &irq) != LR20XX_STATUS_OK) return false;
+    mode = s2.chip_mode;
+    return true;
+}
 #endif
 
 extern "C" board_lora_kind_t board_lora_kind(void)
@@ -3490,16 +3623,15 @@ extern "C" board_lora_kind_t board_lora_start(void)
     d.InitRadio();
     if (d.IsRadioReady() && d.radio_type() == RadioType::kSx1262) {
         s_lora_kind = BOARD_LORA_SX1262;
-    } else if (d.IsRadioReady() && d.radio_type() == RadioType::kLr2021) {
-        /* Reported rather than hidden. Nothing here drives an LR2021 yet, and a
-         * screen saying "no radio" on a board that has one would send somebody
-         * looking for a hardware fault that is not there. */
+    } else if (d.IsRadioReady() && d.radio_type() == RadioType::kLr2021 &&
+               d.chip().lr2021) {
+        /* The TFT + LR2021 SKU -- see "The LR2021 backend" above. */
         s_lora_kind = BOARD_LORA_LR2021;
     } else {
         s_lora_kind = BOARD_LORA_NONE;
     }
     ESP_LOGI(TAG, "LoRa: %s", s_lora_kind == BOARD_LORA_SX1262 ? "SX1262"
-                            : s_lora_kind == BOARD_LORA_LR2021 ? "LR2021 (unsupported)"
+                            : s_lora_kind == BOARD_LORA_LR2021 ? "LR2021"
                                                                : "none");
     return s_lora_kind;
 #else
@@ -3511,10 +3643,10 @@ extern "C" void board_lora_stop(void)
 {
 #if BOARD_IS_BASE
     lora_lock();
-    if (s_lora_kind == BOARD_LORA_SX1262) {
-        auto &d = Driver::GetInstance();
-        if (d.chip().sx1262) d.chip().sx1262->SetSleep();
-    }
+    /* Whichever chip came up: for the SX1262 this is its SetSleep(), for the
+     * LR2021 its SetSleep() with RAM retention. */
+    if (s_lora_kind != BOARD_LORA_NONE)
+        Driver::GetInstance().SetRadioOperatingMode(Driver::RadioOperatingMode::kSleep);
     s_lora_cfg_valid = false;
     lora_unlock();
 #endif
@@ -3527,7 +3659,7 @@ static bool lora_configure_locked(const board_lora_cfg_t *cfg);
 extern "C" bool board_lora_configure(const board_lora_cfg_t *cfg)
 {
 #if BOARD_IS_BASE
-    if (!cfg || s_lora_kind != BOARD_LORA_SX1262) return false;
+    if (!cfg || s_lora_kind == BOARD_LORA_NONE) return false;
     lora_lock();
     const bool ok = lora_configure_locked(cfg);
     lora_unlock();
@@ -3539,16 +3671,56 @@ extern "C" bool board_lora_configure(const board_lora_cfg_t *cfg)
 }
 
 #if BOARD_IS_BASE
+static bool lr_configure_locked(const board_lora_cfg_t *cfg)
+{
+    auto &d = Driver::GetInstance();
+    /* Standby first, which is also how a sleeping LR2021 wakes: the driver's
+     * InitLr2021() ends asleep, like InitSx1262(). */
+    if (!d.chip().lr2021 ||
+        !d.SetRadioOperatingMode(Driver::RadioOperatingMode::kStandby)) return false;
+    auto &r = *d.chip().lr2021;
+
+    usp_cpp_bus_driver::Lr20xx::LoraConfig lc;
+    lc.frequency_hz = cfg->freq_hz;
+    lc.modulation = lr_mod_of(cfg);
+    lc.packet = lr_pkt_of(cfg, 255);
+    /* One byte on this chip too, and the same byte: 0x2B is Meshtastic's. */
+    lc.sync_word = cfg->sync_word;
+    lc.rx_path = LR20XX_RADIO_COMMON_RX_PATH_LF;
+    lc.rx_boost_mode = cfg->boosted_rx ? LR20XX_RADIO_COMMON_RX_PATH_BOOST_MODE_7
+                                       : LR20XX_RADIO_COMMON_RX_PATH_BOOST_MODE_NONE;
+    lr_power_of(cfg, &lc.pa, &lc.output_power_half_dbm);
+    lc.ramp_time = LR20XX_RADIO_COMMON_RAMP_48_US;
+    /* No image-calibration band to choose, unlike the SX1262: Configure()
+     * calibrates the front end at the carrier itself whenever it moves. */
+
+    if (!r.Configure(lc) ||
+        r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK) != LR20XX_STATUS_OK ||
+        r.Invoke(lr20xx_system_set_dio_irq_cfg, LR20XX_SYSTEM_DIO_11, LR_IRQS) != LR20XX_STATUS_OK) {
+        ESP_LOGE(TAG, "LoRa (LR2021): configure failed (%lu Hz, BW %lu, SF%u, CR4/%u)",
+                 (unsigned long)cfg->freq_hz, (unsigned long)cfg->bandwidth_hz,
+                 cfg->spread_factor, cfg->coding_rate);
+        return false;
+    }
+    s_lora_cfg = *cfg;
+    s_lora_cfg_valid = true;
+    s_lora_asleep = false;
+    return lr_start_receive(r);
+}
+
 static bool lora_configure_locked(const board_lora_cfg_t *cfg)
 {
+    if (s_lora_kind == BOARD_LORA_LR2021) return lr_configure_locked(cfg);
     auto &d = Driver::GetInstance();
     if (!d.chip().sx1262) return false;
     auto &r = *d.chip().sx1262;
 
     /* InitSx1262() ends by putting the chip to sleep -- the same pattern the
      * GPS and the IMU follow -- so the first thing any use of it must do is
-     * wake it. Missing this is a radio that answers every command with nothing. */
-    r.Wakeup();
+     * wake it. Missing this is a radio that answers every command with nothing.
+     * Standby through the driver is the SX1262's Wakeup(), and the same call
+     * the LR2021 path makes. */
+    d.SetRadioOperatingMode(Driver::RadioOperatingMode::kStandby);
 
     usp_cpp_bus_driver::Sx126x::LoraConfig lc;
     lc.frequency_hz      = cfg->freq_hz;
@@ -3590,7 +3762,7 @@ extern "C" size_t board_lora_receive(uint8_t *buf, size_t cap,
                                      board_lora_rx_info_t *info)
 {
 #if BOARD_IS_BASE
-    if (!buf || cap == 0 || s_lora_kind != BOARD_LORA_SX1262) return 0;
+    if (!buf || cap == 0 || s_lora_kind == BOARD_LORA_NONE) return 0;
     lora_lock();
     const size_t n = lora_receive_locked(buf, cap, info);
     lora_unlock();
@@ -3627,8 +3799,72 @@ static void lora_rx_watchdog_locked(usp_cpp_bus_driver::Sx126x &r)
              (int)st.chip_mode, ok ? "ok" : "failed", (unsigned long)s_lora_rearms);
 }
 
+/* The same watchdog, the LR2021's way. Single-packet receive means the chip
+ * legitimately leaves RX after every packet -- but only with RX_DONE pending,
+ * and the caller has just seen no IRQ in the same status read that gave this
+ * mode. So out of RX with nothing pending is the same lost-command case. */
+static void lr_rx_watchdog_locked(usp_cpp_bus_driver::Lr20xx &r, lr20xx_system_chip_modes_t mode)
+{
+    const int64_t now = esp_timer_get_time();
+    if (now - s_lora_mode_checked_us < 1000000) return;
+    s_lora_mode_checked_us = now;
+    if (mode == LR20XX_SYSTEM_CHIP_MODE_RX) return;
+    s_lora_rearms++;
+    const bool ok = lr_start_receive(r);
+    ESP_LOGW(TAG, "LoRa (LR2021): radio found in mode %d, not receiving; re-armed (%s, %lu so far)",
+             (int)mode, ok ? "ok" : "failed", (unsigned long)s_lora_rearms);
+}
+
+static size_t lr_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t *info)
+{
+    auto &d = Driver::GetInstance();
+    if (!d.chip().lr2021 || s_lora_asleep || !s_lora_cfg_valid) return 0;
+    auto &r = *d.chip().lr2021;
+
+    lr20xx_system_irq_mask_t irq = LR20XX_SYSTEM_IRQ_NONE;
+    lr20xx_system_chip_modes_t mode = LR20XX_SYSTEM_CHIP_MODE_RX;
+    if (!lr_status(r, irq, mode)) return 0;
+    irq = (lr20xx_system_irq_mask_t)(irq & LR_IRQS);
+    if (irq == LR20XX_SYSTEM_IRQ_NONE) {
+        lr_rx_watchdog_locked(r, mode);
+        return 0;
+    }
+
+    const bool failed = irq & (LR20XX_SYSTEM_IRQ_CRC_ERROR | LR20XX_SYSTEM_IRQ_LEN_ERROR |
+                               LR20XX_SYSTEM_IRQ_LORA_HEADER_ERROR);
+    size_t out = 0;
+    lr20xx_radio_lora_packet_status_t ps = {};
+    const bool have_status = (irq & LR20XX_SYSTEM_IRQ_RX_DONE) &&
+        r.Invoke(lr20xx_radio_lora_get_packet_status, &ps) == LR20XX_STATUS_OK;
+    if (have_status && !failed) {
+        const size_t n = ps.packet_length_bytes;
+        if (n > 0 && n <= cap && r.ReadBuffer(buf, n)) {
+            out = n;
+            if (info) {
+                info->activity_len = (uint8_t)n;
+                /* Whole dBm minus a count of half dB, per the type's comments;
+                 * rounded to the integer the field is, SNR kept in quarters. */
+                info->rssi_dbm = (ps.rssi_pkt_in_dbm * 2 - ps.rssi_pkt_half_dbm_count) / 2;
+                info->signal_rssi_dbm =
+                    (ps.rssi_signal_pkt_in_dbm * 2 - ps.rssi_signal_pkt_half_dbm_count) / 2;
+                info->snr_db = (float)ps.snr_pkt_raw / 4.0f;
+            }
+        }
+    } else if (info && (failed || (irq & LR20XX_SYSTEM_IRQ_RX_DONE))) {
+        /* Heard, but the modem rejected it: occupancy only, never to the
+         * protocol. A header error leaves no length, so count the preamble. */
+        info->activity_len = (have_status && ps.packet_length_bytes) ? ps.packet_length_bytes : 1;
+    }
+    /* Cleared whatever happened, then listening again: in single-packet mode
+     * the chip has already dropped out of RX. */
+    r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK);
+    if (!lr_start_receive(r)) ESP_LOGW(TAG, "LoRa (LR2021): receive re-arm failed");
+    return out;
+}
+
 static size_t lora_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t *info)
 {
+    if (s_lora_kind == BOARD_LORA_LR2021) return lr_receive_locked(buf, cap, info);
     auto &d = Driver::GetInstance();
     if (!d.chip().sx1262 || s_lora_asleep) return 0;
     auto &r = *d.chip().sx1262;
@@ -3699,7 +3935,7 @@ static bool lora_send_locked(const uint8_t *buf, size_t len, uint32_t timeout_ms
 extern "C" bool board_lora_send(const uint8_t *buf, size_t len, uint32_t timeout_ms)
 {
 #if BOARD_IS_BASE
-    if (!buf || len == 0 || s_lora_kind != BOARD_LORA_SX1262) return false;
+    if (!buf || len == 0 || s_lora_kind == BOARD_LORA_NONE) return false;
     lora_lock();
     const bool sent = lora_send_locked(buf, len, timeout_ms);
     lora_unlock();
@@ -3711,8 +3947,47 @@ extern "C" bool board_lora_send(const uint8_t *buf, size_t len, uint32_t timeout
 }
 
 #if BOARD_IS_BASE
+static bool lr_send_locked(const uint8_t *buf, size_t len, uint32_t timeout_ms)
+{
+    auto &d = Driver::GetInstance();
+    if (!d.chip().lr2021 || !s_lora_cfg_valid || len > 255) return false;
+    auto &r = *d.chip().lr2021;
+
+    /* The packet parameters carry the length on this chip, so they are
+     * rewritten per frame; lr_start_receive() puts 255 back afterwards. */
+    const lr20xx_radio_lora_pkt_params_t pkt = lr_pkt_of(&s_lora_cfg, (uint8_t)len);
+    const bool started =
+        r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK) == LR20XX_STATUS_OK &&
+        r.Invoke(lr20xx_radio_fifo_clear_tx) == LR20XX_STATUS_OK &&
+        r.Invoke(lr20xx_radio_lora_set_packet_params, &pkt) == LR20XX_STATUS_OK &&
+        r.WriteBuffer(buf, len) && r.StartTransmit(timeout_ms);
+
+    /* Wait for it to actually go out -- the SX1262's lesson below applies
+     * unchanged: re-arming receive straight away would abort the transmit. */
+    bool sent = false;
+    if (started) {
+        const uint32_t deadline_ms = timeout_ms + 500u;
+        for (uint32_t waited = 0; waited < deadline_ms; waited += 5) {
+            lr20xx_system_irq_mask_t irq = LR20XX_SYSTEM_IRQ_NONE;
+            lr20xx_system_chip_modes_t mode;
+            if (lr_status(r, irq, mode)) {
+                if (irq & LR20XX_SYSTEM_IRQ_TX_DONE) { sent = true; break; }
+                if (irq & LR20XX_SYSTEM_IRQ_TIMEOUT) break;
+            }
+            vTaskDelay(pdMS_TO_TICKS(5));
+        }
+    }
+    r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK);
+    /* A transmit that never finished leaves the chip in TX; standby first so
+     * the receive below is accepted. */
+    if (!sent) r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_RC);
+    lr_start_receive(r);
+    return sent;
+}
+
 static bool lora_send_locked(const uint8_t *buf, size_t len, uint32_t timeout_ms)
 {
+    if (s_lora_kind == BOARD_LORA_LR2021) return lr_send_locked(buf, len, timeout_ms);
     auto &d = Driver::GetInstance();
     if (!d.chip().sx1262) return false;
     auto &r = *d.chip().sx1262;
@@ -3773,6 +4048,12 @@ extern "C" uint32_t board_lora_airtime_ms(const board_lora_cfg_t *cfg, size_t le
 {
 #if BOARD_IS_BASE
     if (!cfg) return 0;
+    if (s_lora_kind == BOARD_LORA_LR2021) {
+        const lr20xx_radio_lora_mod_params_t lmod = lr_mod_of(cfg);
+        const lr20xx_radio_lora_pkt_params_t lpkt =
+            lr_pkt_of(cfg, (uint8_t)(len > 255 ? 255 : len));
+        return lr20xx_radio_lora_get_time_on_air_in_ms(&lpkt, &lmod);
+    }
     sx126x_mod_params_lora_t mod = {};
     mod.sf = sf_of(cfg->spread_factor);
     mod.bw = bw_of(cfg->bandwidth_hz);

@@ -70,10 +70,17 @@ Two implementations, never both linked:
 | `mesh_phy_board.c` | device | policy only — duty-cycle budget, utilisation buckets, the receive task (polled every 50 ms at priority 3, below LVGL). Chip calls live in `board_lora_*()` in `board.cpp` |
 | `mesh_phy_fake.c` | host tests, simulator | packets go to and come from a callback; the whole stack is host-testable with it |
 
-**What `board_lora_*()` actually drives today: the SX1262 on V1, and nothing
-else.** The LoRa functions in `board.cpp` are compiled only under
-`BOARD_IS_BASE`. On V1, `InitRadio()` probes for an SX1262 and then an LR2021; an
-LR2021 is reported as `"LR2021 (unsupported)"` and not configured. The V2 build
+**What `board_lora_*()` actually drives today: V1, with either module.** The
+LoRa functions in `board.cpp` are compiled only under `BOARD_IS_BASE`. On V1,
+`InitRadio()` probes for an SX1262 and then an LR2021, and `board_lora_*()` has a
+backend for each. The LR2021 is the TFT SKU H753-01-B: the same V1.0 main board
+with an LR2021 module on the SX1262's footprint, behind the same SKY13453 antenna
+switch. Its backend mirrors LILYGO's `lilygobox-espidf` (`hal/device/t_display_p4/
+v1/radio.cpp`): their LF PA table, receive boost 7, single-packet receive re-armed
+after every event, and the sub-GHz path only. Built and run on an SX1262 board;
+**not yet on an LR2021**. Nobody here has one, so its first packet is still owed
+(Xinyuan-LilyGO/T-Display-P4#33 asks for the module's schematic and per-band
+power). The V2 build
 (LR2021) and the AIR build (LR1121) return `BOARD_LORA_NONE`, so on those boards
 the Meshtastic app opens, the service finds no radio, and nothing is sent or
 received. A second chip means a second `board_lora_*` backend; nothing above the
@@ -945,7 +952,7 @@ Scope and gate of each tranche. Progress against the gates is in the ROADMAP.
 |---|---|---|
 | **M0** | Colour emoji set, `lv_imgfont` binding, the keyboard picker pages | A note shows ❤️ as one glyph, 👍🏽 as 👍, and an emoji we do not carry as a box |
 | **M1** | The `mesh_phy` seam, header, PSK expansion, channel hash, nonce, cipher, `Data` codec, whole-frame build/parse and receive deduplication — all host-tested, with a fake PHY | **Host**: decrypt and decode known-good captured packets (payloads from the Extremadura mesh; a whole encrypted frame from a stock T-Deck); round-trip a text message |
-| **M2** | `mesh_phy_board` drives the radio with duty-cycle accounting (SX1262 on V1; no LR2021/LR1121 backend — §1) | **Hardware**: exchange channel text and PKC direct messages with a stock node on SFNarrow |
+| **M2** | `mesh_phy_board` drives the radio with duty-cycle accounting (SX1262 or LR2021 on V1; no V2/AIR backend — §1) | **Hardware**: exchange channel text and PKC direct messages with a stock node on SFNarrow |
 | **M3** | Settings: presets, channels, QR join/share, manual channel editor, position precision and movement rules, position broadcast | Config and QR checks; position packet and precision confirmed on a stock receiver |
 | **M4** | The app: conversations, node list, acknowledgements and routing errors, favourites, prune, direct-message retries (two retries at 30 s, then UNACKED) | Retries, ACK cancellation and final UNACKED against a silent stock peer |
 | **M5** | The mesh layer in Maps, from the same NodeDB, behind the layers button; node card with a way into the app | A layer switched off stops being drawn and changes nothing about the radio |
@@ -1390,8 +1397,9 @@ GSUB ligature and Pillow has no raqm here to apply one).
 
 1. Whether `usp_cpp_bus_driver`'s SX126x configuration selects the SX1262
    high-power PA for +22 dBm, and the real conducted power.
-2. **LoRa on V2 and AIR.** Neither the LR2021 nor the LR1121 has a
-   `board_lora_*` backend; `mesh_phy` itself needs no change, only `board.cpp`.
+2. **LoRa on V2 and AIR.** Neither has a `board_lora_*` backend; `mesh_phy`
+   itself needs no change, only `board.cpp`. V2's LR2021 can reuse V1's LR2021
+   backend once its own pins (power enable, INT on GPIO 5) are accounted for.
 3. The emoji set. **Answered** by §9.2 — real Spanish node names use
    🚐 🦉 🌍 ✏️, and all four are now on the second picker page; a larger dump
    then filled a third. Adding or removing one is an edit to

@@ -954,7 +954,7 @@ bool board_lora_sleep(bool sleep);
  * something asks for it.
  *
  * WHICH CHIP IS FITTED IS A QUESTION, NOT AN ASSUMPTION. The base board ships
- * with an SX1262 and the schematic allows an LR2021 instead; the driver refuses
+ * with an SX1262 and is also sold with an LR2021 (TFT SKU H753-01-B); the driver refuses
  * to initialise one while the other is ready. board_lora_kind() answers with
  * what actually came up, and every screen that mentions the radio should say
  * that rather than the part number we expected.
@@ -1013,7 +1013,8 @@ bool board_lora_send(const uint8_t *buf, size_t len, uint32_t timeout_ms);
 uint32_t board_lora_rx_rearms(void);
 
 /* THE CEILING THE FITTED PA ACTUALLY REACHES, which is not what a community
- * configuration may ask for. Both the SX1262 and the LR1121 stop at +22 dBm, so
+ * configuration may ask for. The SX1262, the LR2021 (above 700 MHz; LILYGO's PA
+ * table stops at 20 below it) and the LR1121 all stop at +22 dBm, so
  * a config asking for the 27 that the 869.4-869.65 sub-band legally permits
  * transmits 22 -- and has to say so instead of displaying a number it does not
  * emit. */
