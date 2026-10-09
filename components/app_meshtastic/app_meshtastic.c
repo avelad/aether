@@ -1371,6 +1371,26 @@ static void conv_long_cb(lv_event_t *e)
     lv_obj_center(label);
 }
 
+/* Preserve message line breaks, but keep the list preview to two visual lines.
+ * Short previews retain their content height; DOTS marks any hidden tail. */
+static lv_obj_t *conv_preview(lv_obj_t *parent, const char *text)
+{
+    char preview[MESH_TEXT_MAX + 96];
+    size_t n = 0;
+    for (const char *p = text; *p && n < sizeof preview - 1; p++) {
+        /* A CRLF pair is one line break. Keep empty lines and the stored
+         * message untouched; only standardise its display line endings. */
+        preview[n++] = *p == '\r' ? '\n' : *p;
+        if (*p == '\r' && p[1] == '\n') p++;
+    }
+    preview[n] = '\0';
+    lv_obj_t *label = line(parent, preview, 0x8a949e);
+    const int32_t spacing = lv_obj_get_style_text_line_space(label, LV_PART_MAIN);
+    lv_obj_set_style_max_height(label, 2 * aether_font_26.line_height + spacing,
+                               LV_PART_MAIN);
+    return label;
+}
+
 static void conv_row(lv_obj_t *parent, int index, void *user)
 {
     (void)user;
@@ -1381,7 +1401,7 @@ static void conv_row(lv_obj_t *parent, int index, void *user)
     if (c->dm) {
         card = os_swipe_row_create(parent, conv_delete_cb, conv_open_cb,
                                    (void *)(intptr_t)index);
-        lv_obj_set_height(card, 144);
+        lv_obj_set_height(card, LV_SIZE_CONTENT);
         lv_obj_set_style_min_height(card, OS_ROW_MIN, LV_PART_MAIN);
         lv_obj_set_style_bg_color(card, lv_color_hex(0x161b22), LV_PART_MAIN);
         lv_obj_set_style_radius(card, 10, LV_PART_MAIN);
@@ -1393,7 +1413,6 @@ static void conv_row(lv_obj_t *parent, int index, void *user)
         lv_obj_set_style_text_font(card, &aether_font_26, LV_PART_MAIN);
     } else {
         card = row_card(parent);
-        lv_obj_set_height(card, 144);
         lv_obj_set_clickable(card, true);
         lv_obj_add_event_cb(card, conv_open_cb, LV_EVENT_CLICKED,
                             (void *)(intptr_t)index);
@@ -1420,10 +1439,14 @@ static void conv_row(lv_obj_t *parent, int index, void *user)
     lv_obj_t *t = lv_label_create(head);
     lv_label_set_text(t, title);
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_max_height(t, aether_font_26.line_height, LV_PART_MAIN);
     lv_obj_set_flex_grow(t, 1);
     lv_obj_set_style_text_color(t, lv_color_hex(c->dm ? 0x9d7cff : 0xe6edf3),
                                 LV_PART_MAIN);
-    if (svc_mesh_alert_muted(c)) line(card, M(M_ALERT_MUTED), 0x8a949e);
+    if (svc_mesh_alert_muted(c)) {
+        lv_obj_t *muted = line(card, M(M_ALERT_MUTED), 0x8a949e);
+        lv_obj_set_style_max_height(muted, aether_font_26.line_height, LV_PART_MAIN);
+    }
 
     const int unread = mesh_msgs_unread(c);
     if (unread > 0) {
@@ -1466,14 +1489,14 @@ static void conv_row(lv_obj_t *parent, int index, void *user)
         lv_obj_set_clickable(r, false);
         state_label(r, m);
         snprintf(sub, sizeof sub, "%s", m->text);
-        lv_obj_t *tl = line(r, sub, 0x8a949e);
+        lv_obj_t *tl = conv_preview(r, sub);
         lv_obj_set_flex_grow(tl, 1);
         lv_obj_set_width(tl, 0);
     } else if (c->dm) {
         /* In a direct conversation the sender is the title. Repeating it on the
          * line below is noise — and on a 540 px screen it is noise that pushes
          * the message itself off the end. */
-        line(card, m->text, 0x8a949e);
+        conv_preview(card, m->text);
     } else {
         /* On a channel the sender is the whole point: several nodes talk and
          * "who said that" is the first question. */
@@ -1483,7 +1506,7 @@ static void conv_row(lv_obj_t *parent, int index, void *user)
                  n ? mesh_nodedb_name(n, nm, sizeof nm) : "");
         if (who[0] == '\0') snprintf(who, sizeof who, "!%08x", (unsigned)m->from);
         snprintf(sub, sizeof sub, "%s: %s", who, m->text);
-        line(card, sub, 0x8a949e);
+        conv_preview(card, sub);
     }
 }
 
@@ -3709,6 +3732,7 @@ static void rebuild(lv_obj_t *root)
     /* Translated chips can exceed the portrait width. Keep the list below
      * fixed while the sections scroll along their own row. */
     lv_obj_set_scroll_dir(bar, LV_DIR_HOR);
+    lv_obj_set_scrollbar_mode(bar, LV_SCROLLBAR_MODE_OFF);
 
     chip(bar, M(M_ALL),      !s_nodes && !s_pins && s_tab == 0, 0);
     chip(bar, M(M_CHANNELS), !s_nodes && !s_pins && s_tab == 1, 1);
@@ -3764,8 +3788,11 @@ static void rebuild(lv_obj_t *root)
     collect_convs();
     if (s_conv_n == 0) { empty(root, M(M_NOMSG), M(M_QUIET)); return; }
     s_list = os_list_create(root);
-    os_list_set_virtual(s_list, 144);
+    /* At most CONV_MAX (24) cards: the normal list fits them in one page and
+     * lets each card follow its one- or two-line preview instead of a fixed pitch. */
     os_list_set(s_list, s_conv_n, conv_row, NULL);
+    /* Keyboard focus restoration needs the new cards' settled rectangles. */
+    lv_obj_update_layout(root);
 }
 
 static void on_create(lv_obj_t *root)
@@ -3904,7 +3931,11 @@ static void live_tick(lv_timer_t *t)
         os_list_update(s_list, s_idx_n, node_row, NULL);
         return;
     }
+    /* Adaptive cards need the scroll offset restored before keyboard focus
+     * looks for the rebuilt control at the old on-screen position. */
+    const int32_t y = s_list ? lv_obj_get_scroll_y(s_list) : 0;
     rebuild(s_main_root);
+    if (s_list) lv_obj_scroll_to_y(s_list, y, LV_ANIM_OFF);
 }
 
 static void on_resume(void)

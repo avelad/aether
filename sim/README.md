@@ -302,6 +302,11 @@ working directories and cards as above. Set `AETHER_MESH_UI_SHOTS` to an existin
 scratch directory to save the screens; no physical radio or camera is accessed.
 Set `AETHER_MESH_UI_CHIPS_ONLY=1` to run just the section and node-filter
 horizontal swipe checks across all languages and both orientations.
+Set `AETHER_MESH_UI_PREVIEWS_ONLY=1` to check adaptive conversation cards:
+one- and two-line heights, multiline/empty/CRLF/Unicode excerpts, truncation,
+mute notices, heading taps and the spacing/reachability of 24 mixed cards.
+This subset does not start the mesh radio. Run on both panels; screenshots
+use the same `AETHER_MESH_UI_SHOTS` directory.
 
 ---
 

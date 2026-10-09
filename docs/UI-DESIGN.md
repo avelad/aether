@@ -1025,10 +1025,16 @@ press, so widget memory and update time grew with how far the user had read.
   stops a moving list (or lands within the 120 ms settling interval, or moves
   too far) cannot open or delete the row beneath it. Row callbacks check it.
 
-Every `os_list` caller uses it, each with a fixed row height: Alarms (108 px),
+Large `os_list` callers use it, each with a fixed row height: Alarms (108 px),
 Contacts, Files, Gallery, the Music library and queue (96 px), Notes (112 px),
-Meshtastic nodes and conversations (144 px). A new caller must choose a fixed
-height and check its touch interactions before enabling it.
+and Meshtastic nodes (144 px). A new caller must choose a fixed height and
+check its touch interactions before enabling it.
+
+Meshtastic conversations use the normal flex list: `CONV_MAX` bounds it to
+24 cards, below the default page size of 60. Each card follows its heading,
+optional mute notice and one- or two-line preview, with a 96 px touch floor.
+The preview preserves explicit and empty line breaks, treats CRLF as one
+break, and adds dots for hidden text. The complete message stays unchanged.
 
 **What it does not bound**: the apps' own metadata arrays (Files, Gallery and
 Music still hold one entry per item), thumbnails and decoded files. True row

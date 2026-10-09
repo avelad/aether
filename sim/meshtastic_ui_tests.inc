@@ -147,8 +147,140 @@ static bool mesh_ui_swipe_to_card(const char *last)
     return c.y1 >= r.y1 && c.y2 <= r.y2;
 }
 
+static bool mesh_preview_inside(lv_obj_t *label, lv_obj_t *card)
+{
+    lv_area_t text, bounds;
+    lv_obj_get_coords(label, &text);
+    lv_obj_get_content_coords(card, &bounds);
+    return text.x1 >= bounds.x1 && text.x2 <= bounds.x2 &&
+           text.y1 >= bounds.y1 && text.y2 <= bounds.y2;
+}
+
+/* Literal expectations describe the selected two-line preview design. The
+ * original message must remain intact, including empty lines and Unicode. */
+static int run_mesh_preview_test(void)
+{
+    static const struct { const char *name, *text, *visible; } cases[] = {
+        {"short", "hola", "hola"},
+        {"two", "Primera línea\nSegunda línea", "Primera línea\nSegunda línea"},
+        {"multi", "Primera línea\nSegunda línea\nTercera línea\nCuarta línea\nQuinta línea\nSexta línea",
+                  "Primera línea\nSegunda línea..."},
+        {"blank", "Primera línea\n\nTercera línea", "Primera línea\n..."},
+        {"leading", "\nSegunda línea\nTercera línea", "\nSegunda línea..."},
+        {"unicode", "áéíóú 😊\nEspañol 🇪🇸\nOculto", "áéíóú 😊\nEspañol 🇪🇸..."},
+        {"crlf", "Primera línea\r\nSegunda línea\r\nTercera línea",
+                 "Primera línea\nSegunda línea..."},
+        {"wrap", "Este mensaje largo contiene bastante texto para que se ajuste automáticamente al ancho disponible. Este mensaje largo contiene bastante texto para que se ajuste automáticamente al ancho disponible.", NULL},
+    };
+    for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
+    if (!os_app_count()) return 1;
+    harness_unlock();
+    mesh_ui_seed();
+    const uint32_t peer = 0x55667788;
+    mesh_nodedb_heard(peer, (uint32_t)time(NULL), -70, 5, 1);
+    mesh_nodedb_set_user(peer, "Ana", "ANA", 0);
+    for (int lang = 0; lang < OS_LANG_COUNT; lang++) {
+        os_i18n_set_lang(lang);
+        for (int wide = 0; wide < 2; wide++) {
+            os_ui_set_rotation_mode(wide ? 90 : 0); settle(30);
+            for (int kind = 0; kind < 3; kind++) {
+                const mesh_conv_t conv = {.dm = kind != 0, .channel = 1, .node = peer};
+                for (int muted = 0; muted < 2; muted++) {
+                    svc_mesh_alert_set_muted(&conv, muted);
+                    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+                        os_app_home();
+                        mesh_msgs_clear();
+                        if (kind == 2) mesh_msgs_add_tx(&conv, 0x12345678,
+                            (uint32_t)time(NULL), cases[i].text);
+                        else mesh_msgs_add_rx(&conv, peer, 0x12345678,
+                            (uint32_t)time(NULL), 1, cases[i].text);
+                        os_app_open("meshtastic"); settle(50);
+                        lv_obj_t *heading = find_by_text(lv_screen_active(), kind ? "Ana" : "#Montaña");
+                        lv_obj_t *card = heading ? lv_obj_get_parent(lv_obj_get_parent(heading)) : NULL;
+                        lv_obj_t *preview = card ? lv_obj_get_child(card, -1) : NULL;
+                        if (preview && kind == 2) preview = lv_obj_get_child(preview, -1);
+                        char check[128];
+                        snprintf(check, sizeof check, "preview %s lang=%d wide=%d kind=%d muted=%d",
+                                 cases[i].name, lang, wide, kind, muted);
+                        bool fits = preview && lv_obj_check_type(preview, &lv_label_class) &&
+                            lv_obj_get_height(preview) <= 64 && lv_obj_get_height(heading) <= 32 &&
+                            mesh_preview_inside(heading, card) && mesh_preview_inside(preview, card);
+                        /* 32 px heading/body lines, 10 px padding and 2 px gaps;
+                         * the 96 px touch floor only expands a short unmuted row. */
+                        const int expected_height = i == 0 ? (muted ? 120 : 96) : (muted ? 152 : 118);
+                        fits &= card && lv_obj_get_height(card) == expected_height;
+                        if (muted && card) {
+                            lv_obj_t *caption = find_by_text(card, M_STR[lang][M_ALERT_MUTED]);
+                            fits &= caption && mesh_preview_inside(caption, card);
+                        }
+                        if (fits && cases[i].visible) {
+                            char expected[MESH_TEXT_MAX + 16];
+                            snprintf(expected, sizeof expected, "%s%s", kind ? "" : "Ana: ", cases[i].visible);
+                            fits &= !strcmp(lv_label_get_text(preview), expected);
+                        } else if (fits && !wide) {
+                            fits &= strstr(lv_label_get_text(preview), "...") != NULL;
+                        }
+                        const mesh_hist_t *original = mesh_msgs_find(&conv, 0x12345678);
+                        fits &= original && !strcmp(original->text, cases[i].text);
+                        step(check, fits);
+                        if (!fits && preview && lv_obj_check_type(preview, &lv_label_class))
+                            printf("E preview: height=%d text=\"%s\"\n", (int)lv_obj_get_height(preview), lv_label_get_text(preview));
+                        if (i == 2) {
+                            char name[64];
+                            snprintf(name, sizeof name, "preview-%d-%d", kind, muted);
+                            mesh_ui_shot(name, lang, wide);
+                        }
+                        if (i == 2 && !muted && heading) {
+                            lv_area_t a; lv_obj_get_coords(heading, &a);
+                            tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 100);
+                            step("preview heading tap opens the unchanged complete message",
+                                 os_view_depth() == 2 && find_by_text(lv_screen_active(), cases[i].text));
+                        }
+                    }
+                }
+                svc_mesh_alert_set_muted(&conv, false);
+            }
+        }
+    }
+    os_i18n_set_lang(OS_LANG_EN);
+    for (int wide = 0; wide < 2; wide++) {
+        os_app_home(); mesh_msgs_clear();
+        for (int i = 0; i < 24; i++) {
+            const mesh_conv_t conv = {.dm = true, .node = 0x66000000u + i};
+            mesh_msgs_add_rx(&conv, conv.node, i + 1, (uint32_t)time(NULL), 1,
+                             i % 2 ? "Primera línea\nSegunda línea\nOculto" : "hola");
+        }
+        os_ui_set_rotation_mode(wide ? 90 : 0); settle(30);
+        os_app_open("meshtastic"); settle(60);
+        lv_obj_t *heading = find_by_text(lv_screen_active(), "!66000017");
+        lv_obj_t *front = heading ? lv_obj_get_parent(lv_obj_get_parent(heading)) : NULL;
+        lv_obj_t *list = front ? lv_obj_get_parent(lv_obj_get_parent(front)) : NULL;
+        bool packed = list && lv_obj_get_child_count(list) == 24;
+        lv_area_t previous = {0};
+        for (int i = 0; packed && i < 24; i++) {
+            lv_obj_t *row = lv_obj_get_child(list, i);
+            lv_area_t a; lv_obj_get_coords(row, &a);
+            packed &= lv_obj_get_height(row) == (i % 2 ? 96 : 118);
+            if (i) packed &= a.y1 == previous.y2 + 1 + 8;
+            previous = a;
+        }
+        step("mixed one- and two-line cards have adaptive heights and an 8 px gap", packed);
+        lv_obj_t *last = find_by_text(lv_screen_active(), "!66000000");
+        if (last) {
+            lv_obj_scroll_to_view_recursive(last, LV_ANIM_OFF); settle(120);
+            lv_area_t a; lv_obj_get_coords(last, &a);
+            tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 100);
+        }
+        step("last of 24 adaptive cards remains reachable and tappable",
+             last && os_view_depth() == 2 && find_by_text(lv_screen_active(), "hola"));
+    }
+    printf("mesh previews: %s\n", s_story_fail ? "FAILED" : "all checks passed");
+    return s_story_fail ? 1 : 0;
+}
+
 static int run_mesh_ui_test(void)
 {
+    if (getenv("AETHER_MESH_UI_PREVIEWS_ONLY")) return run_mesh_preview_test();
     for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
     if (!os_app_count()) return 1;
     harness_unlock();
