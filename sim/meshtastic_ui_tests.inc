@@ -278,8 +278,268 @@ static int run_mesh_preview_test(void)
     return s_story_fail ? 1 : 0;
 }
 
+/* --- the thread: a timeline that changes at its ends ----------------------
+ *
+ * Every expectation here is something a reader would see: where a bubble sits on
+ * the screen before and after, whether the corner button is there and what it
+ * counts, which line is at the top. Nothing reads the app's own bookkeeping. */
+/* The last match: the conversation card under the thread can quote the same text. */
+static lv_obj_t *mesh_thread_find(lv_obj_t *o, const char *text)
+{
+    for (int i = (int)lv_obj_get_child_count(o) - 1; i >= 0; i--) {
+        lv_obj_t *r = mesh_thread_find(lv_obj_get_child(o, i), text);
+        if (r) return r;
+    }
+    if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), text)) return o;
+    return NULL;
+}
+static lv_obj_t *mesh_thread_feed(const char *text)
+{
+    lv_obj_t *l = mesh_thread_find(lv_screen_active(), text);
+    for (lv_obj_t *p = l; p; p = lv_obj_get_parent(p))
+        if (lv_obj_has_flag(p, LV_OBJ_FLAG_SCROLLABLE) && lv_obj_get_scroll_dir(p) == LV_DIR_VER &&
+            lv_obj_get_style_flex_flow(p, LV_PART_MAIN) == LV_FLEX_FLOW_COLUMN && lv_obj_get_parent(p) &&
+            lv_obj_get_child_count(p) > 3) return p;
+    return NULL;
+}
+static lv_obj_t *mesh_thread_jump(lv_obj_t *feed)
+{
+    for (uint32_t i = 0; feed && i < lv_obj_get_child_count(feed); i++) {
+        lv_obj_t *c = lv_obj_get_child(feed, (int32_t)i);
+        if (lv_obj_has_flag(c, LV_OBJ_FLAG_FLOATING)) return c;
+    }
+    return NULL;
+}
+static const char *mesh_thread_badge(lv_obj_t *jump)
+{
+    for (uint32_t i = 0; jump && i < lv_obj_get_child_count(jump); i++) {
+        lv_obj_t *c = lv_obj_get_child(jump, (int32_t)i);
+        if (lv_obj_check_type(c, &lv_label_class)) return lv_obj_is_hidden(c) ? NULL : lv_label_get_text(c);
+    }
+    return NULL;
+}
+/* The first message bubble whose top is inside the feed's viewport. */
+static lv_obj_t *mesh_thread_visible_row(lv_obj_t *feed, int32_t *y)
+{
+    lv_area_t f; lv_obj_get_coords(feed, &f);
+    for (uint32_t i = 1; i < lv_obj_get_child_count(feed); i++) {
+        lv_obj_t *c = lv_obj_get_child(feed, (int32_t)i);
+        if (lv_obj_has_flag(c, LV_OBJ_FLAG_FLOATING) || lv_obj_check_type(c, &lv_label_class)) continue;
+        lv_area_t a; lv_obj_get_coords(c, &a);
+        if (a.y1 >= f.y1 && a.y1 < f.y2 - 40) { *y = a.y1; return c; }
+    }
+    return NULL;
+}
+static bool mesh_thread_in_view(lv_obj_t *feed, const char *text)
+{
+    lv_obj_t *l = mesh_thread_find(feed, text);
+    if (!l) return false;
+    lv_area_t f, a; lv_obj_get_coords(feed, &f); lv_obj_get_coords(l, &a);
+    return a.y1 >= f.y1 && a.y2 <= f.y2;
+}
+/* A finger drag down the feed: the content moves down, toward older messages.
+ * Started well below the top edge, which belongs to the system shade. */
+static void mesh_thread_drag(lv_obj_t *feed, int screens_eighths)
+{
+    lv_area_t f; lv_obj_get_coords(feed, &f);
+    const int x = (f.x1 + f.x2) / 2, h = f.y2 - f.y1;
+    const int y0 = f.y1 + h / 4, dy = h / 2;
+    const int passes = (h * screens_eighths / 8 + dy - 1) / dy;
+    for (int pass = 0; pass < passes; pass++) {
+        os_ui_sim_touch(x, y0, true); settle(10);
+        for (int i = 1; i <= 20; i++) { os_ui_sim_touch(x, y0 + dy * i / 20, true); settle(3); }
+        settle(20);                                 /* stop before letting go: no throw */
+        os_ui_sim_touch(x, y0 + dy, false); settle(60);
+    }
+}
+/* Until the scroll has stopped: a measurement taken while a throw is still
+ * running compares two different moments, not the app before and after. */
+static void mesh_thread_still(lv_obj_t *feed)
+{
+    int32_t last = lv_obj_get_scroll_y(feed);
+    for (int same = 0, i = 0; same < 10 && i < 600; i++) {
+        settle(1);
+        const int32_t y = lv_obj_get_scroll_y(feed);
+        same = (y == last) ? same + 1 : 0;
+        last = y;
+    }
+}
+static void mesh_thread_shot_now(const char *name, int lang, int wide)
+{
+    const char *dir = getenv("AETHER_MESH_UI_SHOTS");
+    if (!dir) return;
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s-%d-%s.bmp", dir, name, lang, wide ? "landscape" : "portrait");
+    lv_obj_invalidate(lv_screen_active());
+    lv_refr_now(NULL);                              /* no timers: catches a passing state */
+    os_ui_sim_screenshot(path);
+}
+
+static void run_mesh_thread_test(void)
+{
+    static const char *const OTHERS[] = {"Buenas, ¿alguien en el valle?", "Subo mañana temprano",
+        "¿Alguien ha subido hoy por la cara norte?", "Yo, hay nieve a partir de los 2100",
+        "Crampones sí o sí, y salid antes de las 8", "Confirmo, la canal está dura por la mañana",
+        "El parte da viento fuerte desde las 15:00, ojo en la arista"};
+    static const char *const MINE[] = {"Aquí, en el aparcamiento", "Gracias. ¿Hielo en la canal?",
+        "Perfecto, quedamos en el refugio"};
+    const int lang = OS_LANG_ES;
+    os_i18n_set_lang(lang);
+    const uint32_t ana = 0x55667788, luis = 0x1234abcd;
+    mesh_nodedb_heard(ana, (uint32_t)time(NULL), -70, 5, 1);
+    mesh_nodedb_set_user(ana, "Ana", "ANA", 0);
+    mesh_nodedb_heard(luis, (uint32_t)time(NULL), -80, 5, 2);
+    mesh_nodedb_set_user(luis, "Luis", "LUI", 0);
+    const mesh_conv_t mont = {.channel = 1}, other = {.channel = 0};
+
+    for (int wide = 0; wide < 2; wide++) {
+        os_app_home(); mesh_ui_seed();
+        os_ui_set_rotation_mode(wide ? 90 : 0); settle(50);
+        mesh_msgs_clear();
+        const uint32_t base = (uint32_t)time(NULL) - 6 * 3600;
+        uint32_t id = 0x7000, t = base, pending = 0;
+        char text[120];
+        for (int i = 0; i < 120; i++, t += 60) {
+            if (i % 4 == 3) {
+                snprintf(text, sizeof text, "%s (%d)", MINE[i % 3], i);
+                mesh_msgs_add_tx(&mont, ++id, t, text);
+                if (i < 115) mesh_msgs_ack(id); else pending = id;
+            } else {
+                snprintf(text, sizeof text, "%s (%d)", OTHERS[i % 7], i);
+                mesh_msgs_add_rx(&mont, i % 2 ? ana : luis, ++id, t, 1, text);
+            }
+        }
+        mesh_msgs_mark_read(&mont, t);
+        mesh_msgs_save();
+
+        os_notify_post_ref("meshtastic", OS_NOTE_INFO, "Montaña", "Message", "c1");
+        os_notify_activate(0); settle(400);
+        lv_obj_t *feed = mesh_thread_feed("Perfecto, quedamos en el refugio (119)");
+        step("thread: opens with the newest message", feed && mesh_thread_in_view(feed, "Perfecto, quedamos en el refugio (119)"));
+        if (!feed) continue;
+        lv_obj_t *jump = mesh_thread_jump(feed);
+        step("thread: opens at the bottom, without the down button",
+             lv_obj_get_scroll_bottom(feed) <= 24 && jump && lv_obj_is_hidden(jump));
+        step("thread: opens a window, not all 120", find_by_text(feed, "Buenas, ¿alguien en el valle? (0)") == NULL);
+
+        /* A1: more than a screen up, by finger. */
+        mesh_thread_drag(feed, 14);
+        step("thread: a screen up shows the down button without a count",
+             !lv_obj_is_hidden(jump) && mesh_thread_badge(jump) == NULL);
+        mesh_ui_shot("thread-far", lang, wide);
+
+        /* Another chat moving must not touch this one. */
+        mesh_thread_still(feed);
+        int32_t y0 = 0, y1 = 0;
+        lv_obj_t *row = mesh_thread_visible_row(feed, &y0);
+        mesh_msgs_add_rx(&other, ana, 0x9001, t + 10, 1, "En el otro canal");
+        settle(450);
+        lv_area_t a = {0};
+        if (row && lv_obj_is_valid(row)) lv_obj_get_coords(row, &a);
+        step("thread: a message on another channel leaves the thread exactly as it was",
+             row && lv_obj_is_valid(row) && a.y1 == y0);
+
+        /* A2: three arrive here while reading higher up. */
+        row = mesh_thread_visible_row(feed, &y0);
+        for (int k = 0; k < 3; k++) {
+            snprintf(text, sizeof text, "Nuevo %d mientras lees", k + 1);
+            mesh_msgs_add_rx(&mont, ana, 0x9100 + k, t + 20 + k, 1, text);
+        }
+        settle(450);
+        y1 = -1; if (row && lv_obj_is_valid(row)) { lv_obj_get_coords(row, &a); y1 = a.y1; }
+        step("thread: new messages do not move what is being read", y1 == y0);
+        const char *badge = mesh_thread_badge(jump);
+        step("thread: the down button counts them", badge && !strcmp(badge, "3"));
+        mesh_ui_shot("thread-new", lang, wide);
+
+        /* An acknowledgement redraws one bubble in place. */
+        mesh_msgs_ack(pending); settle(450);
+        y1 = -1; if (row && lv_obj_is_valid(row)) { lv_obj_get_coords(row, &a); y1 = a.y1; }
+        step("thread: an acknowledgement does not move what is being read", y1 == y0);
+        step("thread: and the count survives it", (badge = mesh_thread_badge(jump)) && !strcmp(badge, "3"));
+
+        /* The button goes to the first new one, then to the end. */
+        lv_obj_get_coords(jump, &a); tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 400);
+        step("thread: the counted button goes to the first new message",
+             mesh_thread_in_view(feed, "Nuevo 1 mientras lees") && mesh_thread_badge(jump) == NULL);
+        if (!lv_obj_is_hidden(jump)) {
+            lv_obj_get_coords(jump, &a); tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 400);
+        }
+        step("thread: and from there to the end, where the button goes away",
+             lv_obj_get_scroll_bottom(feed) <= 24 && lv_obj_is_hidden(jump));
+
+        /* At the bottom, a new message scrolls in instead of being counted. */
+        mesh_msgs_add_rx(&mont, luis, 0x9200, t + 40, 1, "Llega con la vista abajo");
+        settle(500);
+        step("thread: at the bottom a new message comes into view, uncounted",
+             mesh_thread_in_view(feed, "Llega con la vista abajo") && lv_obj_is_hidden(jump));
+
+        /* B: the top loads older ones above, and nothing visible moves. */
+        bool steady = true;
+        int loads = 0;
+        lv_obj_t *head = lv_obj_get_child(feed, 0);
+        for (int pass = 0; pass < 12 && strcmp(lv_label_get_text(head), M_STR[lang][M_CONV_START]); pass++) {
+            lv_obj_scroll_to_y(feed, 0, LV_ANIM_OFF);
+            lv_obj_update_layout(feed);
+            row = mesh_thread_visible_row(feed, &y0);
+            if (pass == 1) mesh_thread_shot_now("thread-loading", lang, wide);
+            settle(30);
+            loads++;
+            if (row && lv_obj_is_valid(row)) { lv_obj_get_coords(row, &a); if (a.y1 != y0) steady = false; }
+            else steady = false;
+        }
+        step("thread: loading older keeps the bubble being read where it was", steady && loads > 1);
+        step("thread: the top reaches the start of the conversation",
+             !strcmp(lv_label_get_text(head), M_STR[lang][M_CONV_START]) &&
+             find_by_text(feed, "Buenas, ¿alguien en el valle? (0)") != NULL);
+        lv_obj_scroll_to_y(feed, 0, LV_ANIM_OFF); settle(20);
+        mesh_ui_shot("thread-start", lang, wide);
+        audit_all_layers("mesh-thread", OS_LANG_LABELS[lang]);
+
+        /* Far up a long thread, the button starts again from the newest page. */
+        lv_obj_scroll_to_y(feed, 0, LV_ANIM_OFF); settle(20);
+        lv_obj_get_coords(jump, &a); tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 400);
+        jump = mesh_thread_jump(feed);
+        step("thread: from the very top the button lands at the newest, with a short window again",
+             mesh_thread_in_view(feed, "Llega con la vista abajo") &&
+             find_by_text(feed, "Buenas, ¿alguien en el valle? (0)") == NULL);
+
+        /* C: opening with more unread than fit opens at the divider. */
+        os_app_home(); settle(50);
+        for (int k = 0; k < 14; k++) {
+            snprintf(text, sizeof text, "%s [sin leer %d]", OTHERS[k % 7], k + 1);
+            mesh_msgs_add_rx(&mont, k % 2 ? ana : luis, 0x9300 + k, t + 100 + k * 30, 1, text);
+        }
+        os_notify_post_ref("meshtastic", OS_NOTE_INFO, "Montaña", "Message", "c1");
+        os_notify_activate(0); settle(400);
+        feed = mesh_thread_feed("Buenas, ¿alguien en el valle? [sin leer 1]");
+        jump = mesh_thread_jump(feed);
+        lv_obj_t *div = feed ? find_by_text(feed, M_STR[lang][M_NEWLINE]) : NULL;
+        lv_area_t f = {0};
+        if (feed) lv_obj_get_coords(feed, &f);
+        if (div) lv_obj_get_coords(div, &a);
+        step("thread: unread that do not fit open at the divider, at the top",
+             div && a.y1 >= f.y1 && a.y1 <= f.y1 + 16 &&
+             mesh_thread_in_view(feed, "Buenas, ¿alguien en el valle? [sin leer 1]"));
+        step("thread: and the button counts the unread still below",
+             jump && !lv_obj_is_hidden(jump) && mesh_thread_badge(jump) != NULL);
+        mesh_ui_shot("thread-unread", lang, wide);
+        step("thread: opening marked them read", mesh_msgs_unread(&mont) == 0);
+        os_app_home();
+    }
+}
+
 static int run_mesh_ui_test(void)
 {
+    if (getenv("AETHER_MESH_UI_THREAD_ONLY")) {
+        for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
+        if (!os_app_count()) return 1;
+        harness_unlock();
+        run_mesh_thread_test();
+        step("thread views have no missing glyphs", s_audit_bad == 0 && s_theme_bad == 0);
+        printf("mesh thread: %s\n", s_story_fail ? "FAILED" : "all checks passed");
+        return s_story_fail ? 1 : 0;
+    }
     if (getenv("AETHER_MESH_UI_PREVIEWS_ONLY")) return run_mesh_preview_test();
     for (int f = 0; f < 3000 && !os_app_count(); ++f) settle(1);
     if (!os_app_count()) return 1;
@@ -488,6 +748,7 @@ static int run_mesh_ui_test(void)
             } else os_view_pop();
         }
     }
+    run_mesh_thread_test();
     step("new views have no missing glyphs",s_audit_bad == 0 && s_theme_bad == 0);
     printf("mesh UI: %s\n",s_story_fail ? "FAILED" : "all checks passed");
     return s_story_fail ? 1 : 0;

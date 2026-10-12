@@ -513,6 +513,52 @@ a card" screen, which would have been a second answer to a question the OS
 already answers. The only hand-written part is the `WHY_*` entry in
 `app_launcher.c` — see [APP-PATTERN.md](../APP-PATTERN.md).
 
+### 4.2 The conversation thread
+
+**A timeline that changes at its ends.** The thread used to be rebuilt whole
+whenever the message store's revision moved, and that revision is global: a
+message on another channel, or an acknowledgement for another chat, deleted
+every bubble and dropped the reader back at the newest one, every 700 ms on a
+busy mesh. "Show earlier" did the same, landing at the bottom again. That, not
+the paging, is why the thread felt rough.
+
+Now `tl_build()` lays the conversation out as one list, oldest first, with the
+channel's pins woven in by time, each entry carrying a signature of everything
+its drawing depends on (delivery state, reactions, a shared pin's fields).
+`thread_sync()` compares that list against what is drawn: new entries are
+appended, an entry whose signature changed is redrawn where it stands, and a
+change elsewhere in the store touches nothing. Only an entry leaving the middle
+(a pin lapsing, the store dropping its oldest) redraws the run, and then around
+the bubble that was on screen. `os_list` was not used: its virtual mode needs
+fixed-height rows, and its pages grow downwards — a chat needs variable
+heights, the newest at the bottom, and older ones arriving above.
+
+- **Upwards without a button.** The newest 40 entries are drawn on open. Within
+  a screen of the top, 30 more are inserted above, from a timer rather than the
+  scroll event, and the scroll grows by exactly their height, so the bubble
+  being read does not move. The top line says "Loading earlier…" while there is
+  more, and "Start of the conversation" at the oldest message the store holds.
+- **The way back down**, as in WhatsApp: a round button in the corner once the
+  end is more than a screen away. Messages arriving while the reader is up
+  there are counted on it; with a count it goes to the first of them, without
+  one to the newest. Far up a long thread (more than 80 entries drawn) it starts
+  again from the newest page instead of keeping a few hundred bubbles. At the
+  bottom a new message scrolls into view and is not counted.
+- **Unread.** The "New messages" divider stays where it was placed on open.
+  With more unread than fit on screen, the thread opens at the divider rather
+  than at the last bubble, and the button counts the unread still below.
+  Opening still marks the conversation read and drops its notification.
+- **Sender names** are repainted on every drawn bubble. The old list of 24
+  labels filled oldest first, so in a window of forty the newest senders, the
+  ones on screen, never picked up their NodeInfo name.
+
+Checked in the simulator (`--test-mesh-ui`, both panels, portrait and
+landscape, 2026-10-12): another channel's message leaves every bubble at the
+same pixel, three arrivals while reading are counted and move nothing, an
+acknowledgement redraws in place, each load from the top keeps the anchor
+bubble's position, and an open with fourteen unread lands at the divider.
+Not yet measured on the device: the cost of inserting 30 bubbles in one pass.
+
 ### v2 features
 
 - **PKC direct messages.** X25519 + AES-CCM;

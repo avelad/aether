@@ -496,15 +496,14 @@ static void bubble_long_cb(lv_event_t *e);
  * A channel message is drawn the moment it lands, and at that point its sender
  * is usually still "!56852932" -- their NODEINFO comes minutes or hours later,
  * or when somebody presses "ask who this is". Rebuilding the thread to pick the
- * name up would throw away the scroll position and the keyboard, so the sender
- * labels are remembered instead and repainted in place.
+ * name up would throw away the scroll position and the keyboard, so each drawn
+ * item keeps its sender label and senders_tick() repaints it in place.
  *
- * Bounded, and the bound is the screen: a thread deeper than this has its older
- * labels off the top where nobody is reading them. */
-#define SENDER_LABELS 24
+ * This used to be a separate array of 24, filled oldest first: in a window of
+ * forty, the newest messages -- the ones on screen -- were the ones never
+ * repainted. bubble() hands the label back here instead. */
+static lv_obj_t *s_made_sender;
 
-static struct { lv_obj_t *label; uint32_t node; uint32_t when; } s_senders[SENDER_LABELS];
-static int         s_sender_n;
 /* HOW MANY BUBBLES A THREAD BUILDS AT ONCE.
  *
  * It used to build every message in the conversation, and the store holds 300.
@@ -514,10 +513,10 @@ static int         s_sender_n;
  * did not reliably land on the newest message: the scroll was set before that
  * much wrapped text had settled on a height.
  *
- * The newest THREAD_PAGE are drawn, oldest first above them on request. A chat
- * is read from the bottom, so the window belongs at the bottom. */
-#define THREAD_PAGE 40
-static int s_thread_shown;
+ * The newest THREAD_PAGE are drawn on open; scrolling near the top inserts
+ * THREAD_BATCH more above, without moving what is being read. */
+#define THREAD_PAGE  40
+#define THREAD_BATCH 30
 
 static lv_timer_t *s_sender_timer;
 static lv_timer_t *s_thread_timer;
@@ -536,29 +535,22 @@ static void sender_text(char *out, size_t cap, uint32_t num, uint32_t when)
     }
 }
 
-static void senders_tick(lv_timer_t *t)
-{
-    (void)t;
-    for (int i = 0; i < s_sender_n; i++) {
-        if (s_senders[i].label == NULL) continue;
-        char want[80];
-        sender_text(want, sizeof want, s_senders[i].node, s_senders[i].when);
-        if (strcmp(lv_label_get_text(s_senders[i].label), want) != 0) {
-            lv_label_set_text(s_senders[i].label, want);
-        }
-    }
-}
+static void senders_tick(lv_timer_t *t);
 
-static void wp_bubble(lv_obj_t *root, const mesh_wp_t *w, const mesh_hist_t *m);
+static lv_obj_t *wp_bubble(lv_obj_t *root, const mesh_wp_t *w, const mesh_hist_t *m);
 
-static void bubble(lv_obj_t *root, const mesh_hist_t *m)
+/* One message, as one direct child of `root`, which is returned (NULL for a
+ * reaction drawn as a chip on its original). The sender label, when there is
+ * one to repaint, is left in s_made_sender. */
+static lv_obj_t *bubble(lv_obj_t *root, const mesh_hist_t *m)
 {
-    if (m->reaction && mesh_msgs_find(&s_open, m->reply_id)) return;
+    s_made_sender = NULL;
+    if (m->reaction && mesh_msgs_find(&s_open, m->reply_id)) return NULL;
     /* A pin shared in this chat, while it is still a pin we hold. Once it has
      * expired or been deleted the message is what it always was: its text. */
     if (m->wp_id) {
         const mesh_wp_t *w = mesh_wps_find(m->wp_id);
-        if (w && mesh_wp_active(w, now_s())) { wp_bubble(root, w, m); return; }
+        if (w && mesh_wp_active(w, now_s())) return wp_bubble(root, w, m);
     }
     const bool mine = (m->from == 0);
 
@@ -592,12 +584,7 @@ static void bubble(lv_obj_t *root, const mesh_hist_t *m)
         sender_text(who, sizeof who, m->from, m->time_s);
         lv_obj_t *l = line(row, who, 0x6e7681);
         lv_obj_set_width(l, LV_SIZE_CONTENT);
-        if (s_sender_n < SENDER_LABELS) {
-            s_senders[s_sender_n].label = l;
-            s_senders[s_sender_n].node = m->from;
-            s_senders[s_sender_n].when = m->time_s;
-            s_sender_n++;
-        }
+        s_made_sender = l;
     } else if (mine || s_open.dm) {
         /* Ours, or a direct where the name is already the title: the clock is
          * still the useful half. */
@@ -699,9 +686,10 @@ static void bubble(lv_obj_t *root, const mesh_hist_t *m)
     /* THE GATE, per message. Three states and not two: an outgoing message that
      * only ever said "sent" would be claiming something the mesh never told
      * us. Now a glyph rather than a sentence -- see state_icon(). */
-    if (!mine) return;
+    if (!mine) return row;
     lv_obj_t *f = state_label(row, m);
     lv_obj_set_width(f, LV_SIZE_CONTENT);
+    return row;
 }
 
 /* A WAYPOINT IN THE CHANNEL'S THREAD. Not a message -- it is not in the message
@@ -719,8 +707,9 @@ static void wp_bubble_map_cb(lv_event_t *e)
     wp_show_map((uint32_t)(uintptr_t)lv_event_get_user_data(e));
 }
 
-static void wp_bubble(lv_obj_t *root, const mesh_wp_t *w, const mesh_hist_t *m)
+static lv_obj_t *wp_bubble(lv_obj_t *root, const mesh_wp_t *w, const mesh_hist_t *m)
 {
+    s_made_sender = NULL;
     /* `m` is the message that carried the pin when it was shared in a direct
      * chat: it owns the sender, the time and the delivery state. Without one this
      * is a broadcast pin placed in the channel's thread by its last change. */
@@ -743,12 +732,7 @@ static void wp_bubble(lv_obj_t *root, const mesh_wp_t *w, const mesh_hist_t *m)
         sender_text(who, sizeof who, from, when);
         lv_obj_t *l = line(row, who, 0x6e7681);
         lv_obj_set_width(l, LV_SIZE_CONTENT);
-        if (s_sender_n < SENDER_LABELS) {
-            s_senders[s_sender_n].label = l;
-            s_senders[s_sender_n].node = from;
-            s_senders[s_sender_n].when = when;
-            s_sender_n++;
-        }
+        s_made_sender = l;
     } else {
         char clock[16];
         clock_text(clock, sizeof clock, when);
@@ -822,7 +806,42 @@ static void wp_bubble(lv_obj_t *root, const mesh_wp_t *w, const mesh_hist_t *m)
         lv_obj_t *f = state_label(row, m);
         lv_obj_set_width(f, LV_SIZE_CONTENT);
     }
+    return row;
 }
+
+#define TL_MAX (MESH_MSGS_MAX + MESH_WPS_MAX)
+#define AT_BOTTOM_PX 24      /* this close to the end counts as reading the end */
+
+typedef struct {
+    uint32_t id;        /* message packet id, or waypoint id */
+    uint32_t from;
+    uint32_t when;
+    uint32_t sig;       /* everything its drawing depends on */
+    int16_t  at;        /* index in the message store, valid until it next moves */
+    bool     wp;        /* a channel pin rather than a message */
+    bool     received;  /* somebody else's message, the kind that is unread */
+} tl_entry_t;
+
+typedef struct {
+    tl_entry_t e;
+    lv_obj_t  *obj;     /* its row, a direct child of the feed */
+    lv_obj_t  *sender;  /* repainted when a name arrives; NULL when there is none */
+} th_item_t;
+
+EXT_RAM_BSS_ATTR static tl_entry_t s_tl[TL_MAX];
+EXT_RAM_BSS_ATTR static th_item_t  s_items[TL_MAX];
+static int         s_tl_n;
+static int         s_items_n;
+static int         s_first;          /* timeline index of s_items[0] */
+static tl_entry_t  s_div;            /* first unread when the thread was opened */
+static bool        s_div_set;
+static lv_obj_t   *s_div_obj;
+static lv_obj_t   *s_head;           /* "loading earlier" / "start of the conversation" */
+static lv_obj_t   *s_jump, *s_jump_badge;
+static int         s_jump_new;       /* received while the reader was elsewhere */
+static tl_entry_t  s_jump_to;        /* the first of them */
+static lv_timer_t *s_load_timer;
+static bool        s_th_busy;        /* our own scrolling is not the reader's */
 
 static lv_obj_t *s_compose, *s_tx_err, *s_thread_root, *s_compose_bar, *s_share_btn;
 static void share_open_cb(lv_event_t *e);
@@ -856,6 +875,9 @@ static void reply_cancel_cb(lv_event_t *e)
  *
  * A root that is handed to on_create() does not need to be inferred from the
  * tree afterwards. */
+static void thread_sync(void);
+static void thread_to_bottom(lv_anim_enable_t anim);
+
 static lv_obj_t *s_main_root;      /* the tab screen */
 static lv_obj_t *s_detail_root;    /* the node detail */
 
@@ -876,19 +898,13 @@ static void send_cb(lv_event_t *e)
         /* Drawn immediately, in SENDING. It is in the history already, and a
          * thread that showed nothing until the radio finished would look like
          * the tap had been lost -- which at SF12 is several seconds of looking
-         * lost. The bubble is appended and the compose bar moved back to the
-         * bottom, rather than rebuilding the whole view, so the scroll position
-         * and the keyboard survive. */
+         * lost. The sync appends it rather than rebuilding the view, so the
+         * keyboard survives. */
         if (s_thread_root != NULL) {
-            for (int i = mesh_msgs_count() - 1; i >= 0; i--) {
-                const mesh_hist_t *m = mesh_msgs_at(i);
-                if (m == NULL || !mesh_conv_same(&m->conv, &s_open)) continue;
-                bubble(s_thread_root, m);
-                break;
-            }
+            thread_sync();
             /* And scroll to it: a message you cannot see was, from where the
              * person is sitting, not sent. */
-            lv_obj_scroll_to_y(s_thread_root, LV_COORD_MAX, LV_ANIM_ON);
+            thread_to_bottom(LV_ANIM_ON);
         }
         return;
     }
@@ -941,7 +957,9 @@ static void thread_gone(lv_event_t *e)
     os_input_set_kb_cb(NULL);       /* the screen is going; stop calling it */
     if (s_sender_timer) { lv_timer_delete(s_sender_timer); s_sender_timer = NULL; }
     if (s_thread_timer) { lv_timer_delete(s_thread_timer); s_thread_timer = NULL; }
-    s_sender_n = 0;
+    if (s_load_timer)   { lv_timer_delete(s_load_timer);   s_load_timer = NULL; }
+    s_items_n = 0;
+    s_head = s_jump = s_jump_badge = s_div_obj = NULL;
     s_thread_root = s_compose_bar = s_compose = s_tx_err = s_reply_preview = s_share_btn = NULL;
     s_reply_id = 0;
 }
@@ -954,16 +972,62 @@ static void conv_ref(const mesh_conv_t *c, char *out, size_t cap)
     else       snprintf(out, cap, "c%d", (int)c->channel);
 }
 
-/* The bubbles, and only the bubbles. Split out of thread_create() so a message
- * arriving while the thread is open can redraw the conversation without
- * rebuilding the compose bar underneath somebody's fingers. */
-static void thread_fill(lv_obj_t *feed);
+/* ------------------------------------------------------------ the thread --
+ *
+ * THE THREAD IS A TIMELINE, AND IT CHANGES AT ITS ENDS.
+ *
+ * It used to be redrawn whole whenever the message store moved -- and the
+ * store's revision is global, so a message on ANOTHER channel, or an
+ * acknowledgement for another chat, cleaned out every bubble and dropped
+ * whoever was reading back at the newest one, every 700 ms on a busy mesh.
+ * "Show earlier" did the same: it widened the window, redrew it, and landed at
+ * the bottom again.
+ *
+ * Now the conversation is laid out as one list, oldest first -- its messages,
+ * with the channel's pins woven in by time -- and what is drawn is a run of it
+ * that ends at the newest. A change is compared against what is drawn: new
+ * entries are appended; an entry whose drawing depends on something that moved
+ * (an acknowledgement, a reaction, a pin expiring) is redrawn where it stands;
+ * and older entries are inserted above as the reader nears the top, with the
+ * scroll corrected by their height so the bubble being read stays put. Only an
+ * entry disappearing from the middle redraws the run, and then around whatever
+ * was on screen. A conversation that did not change is not touched at all. */
 
-static void thread_older_cb(lv_event_t *e)
+/* The state above it -- TL_MAX, tl_entry_t, th_item_t, s_items -- is declared
+ * with the thread's other globals, before thread_gone(), which resets it. */
+
+static uint32_t mix(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
+
+static uint32_t mix_str(uint32_t h, const char *s)
 {
-    (void)e;
-    s_thread_shown += THREAD_PAGE;
-    if (s_thread_root) thread_fill(s_thread_root);
+    while (*s) h = mix(h, (unsigned char)*s++);
+    return h;
+}
+
+static uint32_t wp_sig(const mesh_wp_t *w)
+{
+    uint32_t h = mix(2166136261u, w->icon);
+    h = mix(h, (uint32_t)w->tx);
+    h = mix(h, (uint32_t)w->lat);
+    h = mix(h, (uint32_t)w->lon);
+    h = mix(h, w->expire_s);
+    return mix_str(mix_str(h, w->name), w->desc);
+}
+
+static uint32_t msg_sig(const mesh_hist_t *m, uint32_t now)
+{
+    uint32_t h = mix(2166136261u, (uint32_t)m->state);
+    if (m->wp_id) {
+        const mesh_wp_t *w = mesh_wps_find(m->wp_id);
+        h = mix(h, (w && mesh_wp_active(w, now)) ? wp_sig(w) : 1u);
+    }
+    if (m->reply_id) h = mix(h, mesh_msgs_find(&s_open, m->reply_id) != NULL);
+    return h;
+}
+
+static bool tl_same(const tl_entry_t *a, const tl_entry_t *b)
+{
+    return a->wp == b->wp && a->id == b->id && a->from == b->from && a->when == b->when;
 }
 
 /* Active waypoints of THIS channel, oldest change first. One without a clock
@@ -994,157 +1058,477 @@ static int wp_thread_list(uint32_t *ids, int cap)
     return n;
 }
 
-static void thread_fill(lv_obj_t *feed)
+static tl_entry_t wp_entry(const mesh_wp_t *w)
 {
-    s_sender_n = 0;
-    dyn_reset(VIEW_THREAD);
-    lv_obj_clean(feed);
-
-    /* WHERE THE READING STOPPED LAST TIME.
-     *
-     * Counted before mark_read() below wipes it: the divider goes above the
-     * first message that arrived since this conversation was last opened, which
-     * on a channel that has been talking all afternoon is the only thing
-     * somebody actually wants to scroll to. */
-    const int unread = mesh_msgs_unread(&s_open);
-    int received = 0;
-    int total = 0;
-    const int count = mesh_msgs_count();
-    for (int i = 0; i < count; i++) {
-        const mesh_hist_t *m = mesh_msgs_at(i);
-        if (m == NULL || !mesh_conv_same(&m->conv, &s_open) ||
-            (m->reaction && mesh_msgs_find(&s_open, m->reply_id))) continue;
-        total++;
-        if (m->state == MESH_MSG_RECEIVED && !m->reaction) received++;
-    }
-
-    /* The window, counted in messages of THIS conversation. Widened enough to
-     * always reach the unread divider: opening a thread with sixty new
-     * messages and showing forty would hide the very mark somebody came for. */
-    int want = s_thread_shown > 0 ? s_thread_shown : THREAD_PAGE;
-    if (unread > 0 && want < unread + 1) want = unread + 1;
-    if (want > total) want = total;
-    const int skip = total - want;
-
-    if (skip > 0) {
-        /* Not a scroll trap: the count says how much is behind it, so the
-         * choice to load it is somebody\'s rather than the app\'s. */
-        char more[64];
-        snprintf(more, sizeof more, "%s (%d)", M(M_OLDER), skip);
-        lv_obj_t *b = lv_button_create(feed);
-        lv_obj_set_width(b, LV_PCT(100));
-        lv_obj_set_height(b, OS_CHIP_H);
-        lv_obj_set_style_bg_color(b, lv_color_hex(0x21262d), LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-        lv_obj_set_style_radius(b, OS_CHIP_H / 2, LV_PART_MAIN);
-        lv_obj_add_event_cb(b, thread_older_cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *bl = lv_label_create(b);
-        lv_label_set_text(bl, more);
-        lv_obj_set_style_text_color(bl, lv_color_hex(0x8a949e), LV_PART_MAIN);
-        lv_obj_center(bl);
-    }
-
-    const int first_unread = (unread > 0) ? (received - unread) : -1;
-    int seen_received = 0;
-    int seen_total = 0;
-    lv_obj_t *last = NULL;
-
-    /* WAYPOINTS, WOVEN IN BY TIME. Those older than the first message this
-     * window shows belong to the part of the conversation that is hidden
-     * behind "older", so they wait there with it. */
-    uint32_t wids[MESH_WPS_MAX];
-    const int wn = wp_thread_list(wids, MESH_WPS_MAX);
-    int wi = 0;
-    bool window_started = (skip == 0);
-
-    for (int i = 0; i < count; i++) {
-        const mesh_hist_t *m = mesh_msgs_at(i);
-        if (m == NULL || !mesh_conv_same(&m->conv, &s_open) ||
-            (m->reaction && mesh_msgs_find(&s_open, m->reply_id))) continue;
-
-        const bool drawn = (seen_total >= skip);
-        seen_total++;
-        if (drawn && !window_started) {
-            window_started = true;
-            while (wi < wn) {
-                const mesh_wp_t *w = mesh_wps_find(wids[wi]);
-                if (!w || (w->changed_s && w->changed_s >= m->time_s)) break;
-                wi++;
-            }
-        }
-        while (drawn && wi < wn) {
-            const mesh_wp_t *w = mesh_wps_find(wids[wi]);
-            if (!w) { wi++; continue; }
-            if (!w->changed_s || w->changed_s > m->time_s) break;
-            wp_bubble(feed, w, NULL);
-            last = lv_obj_get_child(feed, -1);
-            wi++;
-        }
-
-        if (m->state == MESH_MSG_RECEIVED && !m->reaction) {
-            if (drawn && first_unread >= 0 && seen_received == first_unread) {
-                lv_obj_t *d = line(feed, M(M_NEWLINE), 0xe8590c);
-                lv_obj_set_width(d, LV_PCT(100));
-                lv_obj_set_style_text_align(d, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-                lv_obj_set_style_pad_ver(d, 6, LV_PART_MAIN);
-            }
-            seen_received++;
-        }
-        if (!drawn) continue;
-        bubble(feed, m);
-        last = lv_obj_get_child(feed, -1);
-    }
-    /* Whatever is newer than the last message, or undated. */
-    for (; wi < wn; wi++) {
-        const mesh_wp_t *w = mesh_wps_find(wids[wi]);
-        if (!w) continue;
-        wp_bubble(feed, w, NULL);
-        last = lv_obj_get_child(feed, -1);
-    }
-
-    /* Opening a conversation is what reading it means -- and the service is
-     * told, because the mark has to reach the card. Without this the badge came
-     * back at the next launch with its old number. */
-    mesh_msgs_mark_read(&s_open, now_s());
-    svc_mesh_touch();
-
-    /* AND THE NOTIFICATION GOES, because it has now been seen. It used to
-     * survive being read whenever the thread was reached by hand rather than
-     * by tapping the banner -- os_notify_take_ref() only clears the one that
-     * OPENED the app. A notification that outlives reading is one nobody
-     * trusts afterwards. */
-    {
-        char ref[24];
-        conv_ref(&s_open, ref, sizeof ref);
-        os_notify_drop_ref("meshtastic", ref);
-    }
-    svc_mesh_refresh_notifications();
-
-    /* SCROLLED TO THE LAST BUBBLE, NOT TO A COORDINATE.
-     *
-     * scroll_to_y(LV_COORD_MAX) asks for the bottom of a content height that
-     * wrapped labels have not necessarily finished computing, so a long thread
-     * landed near the end rather than at it. Asking for the object itself is a
-     * question LVGL can answer after one layout pass. */
-    lv_obj_update_layout(feed);
-    if (last != NULL) lv_obj_scroll_to_view(last, LV_ANIM_OFF);
-    else              lv_obj_scroll_to_y(feed, LV_COORD_MAX, LV_ANIM_OFF);
+    return (tl_entry_t){.id = w->id, .from = w->from, .when = w->changed_s,
+                        .sig = wp_sig(w), .at = -1, .wp = true};
 }
 
-/* Redraws an open thread when the store moves under it. Same revision gate as
- * the list: a message arriving, or one of ours being acknowledged, and nothing
- * otherwise. Only the feed is touched, so the compose bar and whatever is
- * typed in it survive. */
+/* The whole conversation, oldest first. A reaction whose original is here is a
+ * chip on that original, not an entry; a pin goes before the first message that
+ * is not older than its last change, and an undated one at the very end. */
+static void tl_build(void)
+{
+    const uint32_t now = now_s();
+    uint32_t wids[MESH_WPS_MAX];
+    const int wn = wp_thread_list(wids, MESH_WPS_MAX);
+    const int count = mesh_msgs_count();
+    int wi = 0, n = 0;
+    for (int i = 0; i < count && n < TL_MAX; i++) {
+        const mesh_hist_t *m = mesh_msgs_at(i);
+        if (m == NULL || !mesh_conv_same(&m->conv, &s_open) ||
+            (m->reaction && mesh_msgs_find(&s_open, m->reply_id))) continue;
+        for (; wi < wn && n < TL_MAX; wi++) {
+            const mesh_wp_t *w = mesh_wps_find(wids[wi]);
+            if (w && (!w->changed_s || w->changed_s > m->time_s)) break;
+            if (w) s_tl[n++] = wp_entry(w);
+        }
+        if (n >= TL_MAX) break;
+        s_tl[n++] = (tl_entry_t){
+            .id = m->id, .from = m->from, .when = m->time_s, .sig = msg_sig(m, now),
+            .at = (int16_t)i, .wp = false,
+            .received = (m->state == MESH_MSG_RECEIVED && !m->reaction)};
+    }
+    for (; wi < wn && n < TL_MAX; wi++) {
+        const mesh_wp_t *w = mesh_wps_find(wids[wi]);
+        if (w) s_tl[n++] = wp_entry(w);
+    }
+    s_tl_n = n;
+
+    /* A reaction changes how its original is drawn. */
+    for (int i = 0; i < count; i++) {
+        const mesh_hist_t *r = mesh_msgs_at(i);
+        if (r == NULL || !r->reaction || !mesh_conv_same(&r->conv, &s_open)) continue;
+        for (int k = n - 1; k >= 0; k--) {
+            if (s_tl[k].wp || s_tl[k].id != r->reply_id) continue;
+            s_tl[k].sig = mix_str(mix(s_tl[k].sig, 0x52u), r->text);
+            break;
+        }
+    }
+}
+
+/* Draws timeline entry `ti` as a direct child of the feed, appended. */
+static void tl_draw(int ti, th_item_t *it)
+{
+    const tl_entry_t *e = &s_tl[ti];
+    lv_obj_t *row = NULL;
+    if (e->wp) {
+        const mesh_wp_t *w = mesh_wps_find(e->id);
+        if (w) row = wp_bubble(s_thread_root, w, NULL);
+    } else {
+        const mesh_hist_t *m = mesh_msgs_at(e->at);
+        if (m) row = bubble(s_thread_root, m);
+    }
+    if (row == NULL) {
+        /* Cannot happen straight after tl_build(); an entry with no object
+         * would break the one-row-per-entry bookkeeping if it did. */
+        row = lv_obj_create(s_thread_root);
+        lv_obj_remove_style_all(row);
+        lv_obj_set_size(row, LV_PCT(100), 0);
+        s_made_sender = NULL;
+    }
+    it->e = *e;
+    it->obj = row;
+    it->sender = s_made_sender;
+}
+
+/* Entry `ti`, with the unread divider in front of it if it is the one, placed at
+ * child position `pos` (-1 = appended). Returns how many children it added. */
+static int item_place(int ti, th_item_t *it, int32_t pos)
+{
+    int added = 0;
+    if (s_div_set && tl_same(&s_tl[ti], &s_div)) {
+        s_div_obj = line(s_thread_root, M(M_NEWLINE), 0xe8590c);
+        lv_obj_set_style_text_align(s_div_obj, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(s_div_obj, 6, LV_PART_MAIN);
+        if (pos >= 0) lv_obj_move_to_index(s_div_obj, pos++);
+        added++;
+    }
+    tl_draw(ti, it);
+    if (pos >= 0) lv_obj_move_to_index(it->obj, pos);
+    return added + 1;
+}
+
+static void senders_tick(lv_timer_t *t)
+{
+    (void)t;
+    for (int k = 0; k < s_items_n; k++) {
+        lv_obj_t *l = s_items[k].sender;
+        if (l == NULL) continue;
+        char want[80];
+        sender_text(want, sizeof want, s_items[k].e.from, s_items[k].e.when);
+        if (strcmp(lv_label_get_text(l), want) != 0) lv_label_set_text(l, want);
+    }
+}
+
+static void head_update(void)
+{
+    if (s_head == NULL) return;
+    lv_obj_set_hidden(s_head, s_tl_n == 0);
+    lv_label_set_text(s_head, s_first > 0 ? M(M_LOADING_OLDER) : M(M_CONV_START));
+}
+
+/* The bottom, measured after the layout rather than asked for as LV_COORD_MAX:
+ * wrapped labels that have not settled on a height leave a long thread short of
+ * its end otherwise. */
+static void thread_to_bottom(lv_anim_enable_t anim)
+{
+    lv_obj_t *feed = s_thread_root;
+    if (feed == NULL) return;
+    lv_obj_update_layout(feed);
+    lv_obj_scroll_to_y(feed, lv_obj_get_scroll_y(feed) + lv_obj_get_scroll_bottom(feed), anim);
+}
+
+static bool thread_at_bottom(void)
+{
+    lv_obj_update_layout(s_thread_root);
+    return lv_obj_get_scroll_bottom(s_thread_root) <= AT_BOTTOM_PX;
+}
+
+static th_item_t *item_find(const tl_entry_t *e)
+{
+    for (int k = 0; k < s_items_n; k++) if (tl_same(&s_items[k].e, e)) return &s_items[k];
+    return NULL;
+}
+
+/* THE WAY BACK DOWN, the way a phone messenger has it: a round button in the
+ * corner as soon as the end is more than a screen away, with a count when
+ * messages arrived while the reader was up there. The count clears once the end
+ * is reached, or on the tap that goes to the first of them. */
+static void jump_update(void)
+{
+    if (s_jump == NULL || s_thread_root == NULL) return;
+    const int32_t below = lv_obj_get_scroll_bottom(s_thread_root);
+    if (below <= AT_BOTTOM_PX) s_jump_new = 0;
+    const bool show = s_jump_new > 0 || below > lv_obj_get_height(s_thread_root);
+    lv_obj_set_hidden(s_jump, !show);
+    lv_obj_set_hidden(s_jump_badge, s_jump_new == 0);
+    if (s_jump_new > 0) {
+        char n[8];
+        snprintf(n, sizeof n, "%d", s_jump_new > 99 ? 99 : s_jump_new);
+        if (strcmp(lv_label_get_text(s_jump_badge), n) != 0) lv_label_set_text(s_jump_badge, n);
+    }
+}
+
+static void thread_render(int first);
+
+static void jump_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_thread_root == NULL) return;
+    const th_item_t *to = s_jump_new > 0 ? item_find(&s_jump_to) : NULL;
+    s_jump_new = 0;
+    if (to != NULL) {
+        lv_obj_scroll_to_y(s_thread_root, lv_obj_get_y(to->obj), LV_ANIM_ON);
+    } else if (s_items_n > 2 * THREAD_PAGE) {
+        /* Far up a long thread: start again from the newest page rather than
+         * animate past, and keep, a few hundred bubbles. */
+        thread_render(s_tl_n - THREAD_PAGE);
+        thread_to_bottom(LV_ANIM_OFF);
+    } else {
+        thread_to_bottom(LV_ANIM_ON);
+    }
+    jump_update();
+}
+
+static const lv_point_precise_t s_chevron[] = {{0, 0}, {11, 11}, {22, 0}};
+
+static void jump_make(void)
+{
+    s_jump = lv_button_create(s_thread_root);
+    lv_obj_set_floating(s_jump, true);                     /* does not scroll */
+    lv_obj_set_overflow_visible(s_jump, true);             /* the badge sits on its edge */
+    lv_obj_set_size(s_jump, OS_CHIP_H, OS_CHIP_H);
+    lv_obj_set_style_pad_all(s_jump, 0, LV_PART_MAIN);  /* the badge aligns to the edge */
+    lv_obj_set_ext_click_area(s_jump, OS_CHIP_EXT);
+    lv_obj_set_style_radius(s_jump, OS_CHIP_H / 2, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_jump, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_jump, lv_color_hex(0x30363d), LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_jump, 2, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s_jump, 18, LV_PART_MAIN);
+    lv_obj_set_style_shadow_color(s_jump, lv_color_hex(0x000000), LV_PART_MAIN);
+    lv_obj_set_style_shadow_opa(s_jump, LV_OPA_60, LV_PART_MAIN);
+    lv_obj_align(s_jump, LV_ALIGN_BOTTOM_RIGHT, -8, -16);
+    lv_obj_add_event_cb(s_jump, jump_cb, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *chev = lv_line_create(s_jump);
+    lv_line_set_points(chev, s_chevron, 3);
+    lv_obj_set_style_line_width(chev, 4, LV_PART_MAIN);
+    lv_obj_set_style_line_rounded(chev, true, LV_PART_MAIN);
+    lv_obj_set_style_line_color(chev, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_center(chev);
+
+    s_jump_badge = lv_label_create(s_jump);
+    lv_obj_set_style_text_font(s_jump_badge, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_jump_badge, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_text_align(s_jump_badge, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_jump_badge, lv_color_hex(0xe5484d), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_jump_badge, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_jump_badge, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(s_jump_badge, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(s_jump_badge, 3, LV_PART_MAIN);
+    lv_obj_set_style_min_width(s_jump_badge, 34, LV_PART_MAIN);
+    lv_label_set_text(s_jump_badge, "");
+    lv_obj_align(s_jump_badge, LV_ALIGN_TOP_RIGHT, 10, -14);
+    lv_obj_set_hidden(s_jump_badge, true);
+    lv_obj_set_hidden(s_jump, true);
+}
+
+/* Draws timeline[first..] from scratch. */
+static void thread_render(int first)
+{
+    lv_obj_t *feed = s_thread_root;
+    s_th_busy = true;
+    dyn_reset(VIEW_THREAD);
+    lv_obj_clean(feed);
+    s_div_obj = NULL;
+    s_items_n = 0;
+
+    s_head = lv_label_create(feed);
+    lv_obj_set_width(s_head, LV_PCT(100));
+    lv_obj_set_style_text_align(s_head, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_head, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(s_head, (OS_CHIP_H - 26) / 2, LV_PART_MAIN);
+
+    if (first > s_tl_n) first = s_tl_n;
+    s_first = first > 0 ? first : 0;
+    for (int i = s_first; i < s_tl_n; i++) item_place(i, &s_items[s_items_n++], -1);
+    jump_make();
+    head_update();
+    s_th_busy = false;
+}
+
+/* Whatever was at the top of the screen, and how far down it was. */
+typedef struct { tl_entry_t e; int32_t off; bool ok; } th_anchor_t;
+
+static th_anchor_t anchor_take(void)
+{
+    th_anchor_t a = {0};
+    lv_obj_update_layout(s_thread_root);
+    const int32_t top = lv_obj_get_scroll_y(s_thread_root);
+    for (int k = 0; k < s_items_n; k++) {
+        lv_obj_t *o = s_items[k].obj;
+        if (lv_obj_get_y(o) + lv_obj_get_height(o) <= top) continue;
+        a.e = s_items[k].e;
+        a.off = lv_obj_get_y(o) - top;
+        a.ok = true;
+        break;
+    }
+    return a;
+}
+
+static void anchor_restore(const th_anchor_t *a, int32_t fallback_y)
+{
+    lv_obj_t *feed = s_thread_root;
+    lv_obj_update_layout(feed);
+    const th_item_t *it = a->ok ? item_find(&a->e) : NULL;
+    lv_obj_scroll_to_y(feed, it ? lv_obj_get_y(it->obj) - a->off : fallback_y, LV_ANIM_OFF);
+}
+
+/* Reading it is what marks it read -- and the service is told, because the mark
+ * has to reach the card. Without this the badge came back at the next launch
+ * with its old number.
+ *
+ * AND THE NOTIFICATION GOES, because it has now been seen. It used to survive
+ * being read whenever the thread was reached by hand rather than by tapping the
+ * banner -- os_notify_take_ref() only clears the one that OPENED the app. A
+ * notification that outlives reading is one nobody trusts afterwards. */
+static void thread_mark_read(void)
+{
+    mesh_msgs_mark_read(&s_open, now_s());
+    svc_mesh_touch();
+    char ref[24];
+    conv_ref(&s_open, ref, sizeof ref);
+    os_notify_drop_ref("meshtastic", ref);
+    svc_mesh_refresh_notifications();
+}
+
+static void load_check(void);
+
+/* Brings what is drawn up to date with the store, touching only what changed. */
+static void thread_sync(void)
+{
+    lv_obj_t *feed = s_thread_root;
+    if (feed == NULL) return;
+    tl_build();
+
+    /* Where the drawn run now starts, and whether it is still all there. */
+    int f = -1;
+    if (s_items_n > 0) {
+        for (int i = 0; i < s_tl_n; i++) {
+            if (tl_same(&s_tl[i], &s_items[0].e)) { f = i; break; }
+        }
+    }
+    bool intact = s_items_n > 0 && f >= 0 && f + s_items_n <= s_tl_n;
+    for (int k = 0; intact && k < s_items_n; k++) intact = tl_same(&s_tl[f + k], &s_items[k].e);
+
+    const bool at_bottom = thread_at_bottom();
+    const th_anchor_t anchor = anchor_take();
+    const int32_t y = lv_obj_get_scroll_y(feed);
+
+    if (!intact) {
+        /* Something left the middle (a pin lapsed, a reaction found its
+         * original, the store dropped its oldest): redraw the same depth. */
+        int first = f >= 0 ? f : s_tl_n - (s_items_n > 0 ? s_items_n : THREAD_PAGE);
+        thread_render(first);
+        if (at_bottom) thread_to_bottom(LV_ANIM_OFF);
+        else           anchor_restore(&anchor, y);
+        jump_update();
+        load_check();
+        return;
+    }
+
+    s_th_busy = true;
+    s_first = f;
+    bool moved = false;
+    for (int k = 0; k < s_items_n; k++) {
+        th_item_t *it = &s_items[k];
+        if (it->e.sig == s_tl[f + k].sig) continue;
+        lv_obj_t *old = it->obj;
+        const int32_t pos = lv_obj_get_index(old);
+        tl_draw(f + k, it);
+        lv_obj_move_to_index(it->obj, pos);
+        lv_obj_delete(old);
+        moved = true;
+    }
+    int fresh = 0;
+    const int was = s_items_n;
+    for (int i = f + s_items_n; i < s_tl_n; i++) {
+        if (s_tl[i].received) {
+            if (fresh == 0 && s_jump_new == 0) s_jump_to = s_tl[i];
+            fresh++;
+        }
+        item_place(i, &s_items[s_items_n++], -1);
+    }
+    const bool added = s_items_n > was;
+    if (added) lv_obj_move_foreground(s_jump);   /* rows appended after it would cover it */
+    head_update();
+
+    if (at_bottom && added) {
+        thread_to_bottom(LV_ANIM_ON);
+    } else if (moved || added) {
+        anchor_restore(&anchor, y);
+        s_jump_new += fresh;
+    }
+    s_th_busy = false;
+    jump_update();
+    if (fresh > 0) thread_mark_read();
+}
+
+/* THE OLDER ONES COME IN ABOVE, AND WHAT IS BEING READ DOES NOT MOVE.
+ *
+ * The row that was first keeps the distance from the top of the screen it had:
+ * the scroll grows by exactly the height inserted above it. */
+static void thread_load_older(void)
+{
+    lv_obj_t *feed = s_thread_root;
+    if (feed == NULL) return;
+    thread_sync();                      /* the store may have moved since the tick */
+    if (s_first <= 0 || s_items_n == 0) { head_update(); return; }
+
+    s_th_busy = true;
+    lv_obj_update_layout(feed);
+    lv_obj_t *anchor = s_items[0].obj;
+    const int32_t off = lv_obj_get_y(anchor) - lv_obj_get_scroll_y(feed);
+    const int from = s_first > THREAD_BATCH ? s_first - THREAD_BATCH : 0;
+    const int add = s_first - from;
+    memmove(&s_items[add], &s_items[0], (size_t)s_items_n * sizeof s_items[0]);
+    int32_t pos = 1;                    /* after the head */
+    for (int k = 0; k < add; k++) pos += item_place(from + k, &s_items[k], pos);
+    s_items_n += add;
+    s_first = from;
+    head_update();
+    lv_obj_update_layout(feed);
+    lv_obj_scroll_to_y(feed, lv_obj_get_y(anchor) - off, LV_ANIM_OFF);
+    s_th_busy = false;
+    jump_update();
+    load_check();                       /* short messages, or a fling: still near the top */
+}
+
+static void load_timer_cb(lv_timer_t *t)
+{
+    (void)t;
+    s_load_timer = NULL;                /* one-shot: LVGL deletes it after this */
+    thread_load_older();
+}
+
+/* Within a screen of the top, with more above: fetch it -- from a timer, never
+ * from inside the scroll event, which arrives in the middle of a layout. */
+static void load_check(void)
+{
+    if (s_thread_root == NULL || s_first <= 0 || s_load_timer != NULL) return;
+    if (lv_obj_get_scroll_y(s_thread_root) >= lv_obj_get_height(s_thread_root)) return;
+    s_load_timer = lv_timer_create(load_timer_cb, 0, NULL);
+    if (s_load_timer) lv_timer_set_repeat_count(s_load_timer, 1);
+}
+
+static void feed_scroll_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_th_busy) return;
+    jump_update();
+    load_check();
+}
+
+/* Opening: the newest page, widened to reach the first unread. With more unread
+ * than fit on the screen it opens at the divider -- the first thing seen is the
+ * first thing not read -- and the button counts what is still below. */
+static void thread_open(void)
+{
+    lv_obj_t *feed = s_thread_root;
+    s_items_n = 0;
+    s_jump_new = 0;
+    s_div_set = false;
+    tl_build();
+
+    const int unread = mesh_msgs_unread(&s_open);
+    int div_at = -1;
+    if (unread > 0) {
+        int received = 0;
+        for (int i = 0; i < s_tl_n; i++) received += s_tl[i].received;
+        const int first_unread = received - unread;
+        for (int i = 0, r = 0; i < s_tl_n; i++) {
+            if (!s_tl[i].received) continue;
+            if (r++ == first_unread) { div_at = i; break; }
+        }
+    }
+    if (div_at >= 0) { s_div = s_tl[div_at]; s_div_set = true; }
+
+    int first = s_tl_n - THREAD_PAGE;
+    if (div_at >= 0 && first > div_at - 1) first = div_at - 1;
+    thread_render(first);
+
+    lv_obj_update_layout(feed);
+    const int32_t end = lv_obj_get_scroll_y(feed) + lv_obj_get_scroll_bottom(feed);
+    if (s_div_obj != NULL && lv_obj_get_y(s_div_obj) < end) {
+        s_th_busy = true;
+        lv_obj_scroll_to_y(feed, lv_obj_get_y(s_div_obj), LV_ANIM_OFF);
+        s_th_busy = false;
+        const int32_t fold = lv_obj_get_y(s_div_obj) + lv_obj_get_height(feed);
+        for (int k = 0; k < s_items_n; k++) {
+            if (!s_items[k].e.received || lv_obj_get_y(s_items[k].obj) < fold) continue;
+            if (s_jump_new++ == 0) s_jump_to = s_items[k].e;
+        }
+    } else {
+        thread_to_bottom(LV_ANIM_OFF);
+    }
+    thread_mark_read();
+    jump_update();
+    load_check();
+}
+
+/* Redraws an open thread when the store moves under it. thread_sync() compares
+ * before it touches anything, so a revision that belonged to another chat costs
+ * a walk of the store and nothing on screen. */
 static void thread_live_tick(lv_timer_t *t)
 {
     (void)t;
     if (s_thread_root == NULL) return;
     if (mesh_msgs_revision() == s_thread_rev && mesh_wps_revision() == s_thread_wrev) return;
-    thread_fill(s_thread_root);
-    /* AFTER the fill, not before. thread_fill() marks the conversation read,
-     * which is itself a change to the store -- so recording the revision first
-     * would leave our own write looking like news and redraw the thread every
-     * tick, for ever. */
+    thread_sync();
+    /* AFTER the sync, not before. Marking the conversation read is itself a
+     * change to the store -- so recording the revision first would leave our
+     * own write looking like news and walk the thread every tick, for ever. */
     s_thread_rev = mesh_msgs_revision();
     s_thread_wrev = mesh_wps_revision();
 }
@@ -1153,10 +1537,6 @@ static void thread_create(lv_obj_t *root)
 {
     s_reply_id = 0;
     lv_obj_add_event_cb(root, thread_gone, LV_EVENT_DELETE, NULL);
-    /* A fresh open starts at the newest page. Kept across a live refresh, so
-     * loading older messages and then receiving one does not throw them away. */
-    s_thread_shown = 0;
-    s_sender_n = 0;
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 8, LV_PART_MAIN);
@@ -1179,6 +1559,8 @@ static void thread_create(lv_obj_t *root)
     lv_obj_set_style_pad_row(feed, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(feed, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(feed, LV_DIR_VER);
+    lv_obj_add_event_cb(feed, feed_scroll_cb, LV_EVENT_SCROLL, NULL);
+    s_thread_root = feed;
 
     /* FOUR SENTENCES REPLACED BY A DISABLED BUTTON.
      *
@@ -1190,19 +1572,10 @@ static void thread_create(lv_obj_t *root)
      * consequence is worse than not offering it, so the compose bar goes
      * unavailable and says why in one line. See compose_enable(). */
 
-    thread_fill(feed);
-
-    /* At the bottom, where the newest message is. A thread that opened at its
-     * oldest message would make somebody scroll past a month to read a reply. */
-    lv_obj_update_layout(feed);
-    lv_obj_scroll_to_y(feed, LV_COORD_MAX, LV_ANIM_OFF);
     os_input_set_kb_cb(thread_kb_cb);
     /* Three seconds: a name that appears is not urgent, and a timer that runs
      * more often than the screen changes is just work. */
     s_sender_timer = lv_timer_create(senders_tick, 3000, NULL);
-    /* Faster, because a message arriving IS the screen changing. Taken after
-     * thread_fill() above for the reason given in thread_live_tick(). */
-    s_thread_rev = mesh_msgs_revision();
     if (s_thread_timer == NULL)
         s_thread_timer = lv_timer_create(thread_live_tick, 700, NULL);
 
@@ -1214,7 +1587,6 @@ static void thread_create(lv_obj_t *root)
      * budget still governs whether it can, and both say no by returning a
      * REASON -- shown under the field rather than swallowed, because a message
      * that silently did not go is worse than one that visibly did not. */
-    s_thread_root = feed;
     s_reply_preview = lv_label_create(root);
     lv_obj_set_width(s_reply_preview, LV_PCT(100));
     lv_label_set_long_mode(s_reply_preview, LV_LABEL_LONG_MODE_DOTS);
@@ -1311,6 +1683,15 @@ static void thread_create(lv_obj_t *root)
          * state. Their reply carries the key. */
         svc_mesh_request_nodeinfo(s_open.node);
     }
+
+    /* The bubbles last, once the compose bar and the line under it exist: where
+     * the thread opens is worked out from the feed's height, and that is the
+     * height left over by them. A thread that opened at its oldest message would
+     * make somebody scroll past a month to read a reply. */
+    thread_open();
+    /* Taken after the open for the reason given in thread_live_tick(). */
+    s_thread_rev = mesh_msgs_revision();
+    s_thread_wrev = mesh_wps_revision();
 }
 
 static void conv_open_cb(lv_event_t *e)
@@ -3884,7 +4265,7 @@ static void live_tick(lv_timer_t *t)
         /* Expiries, ages and distances tick on their own; a pin that lapsed has
          * to leave the view it is in. */
         const unsigned lapsed = dyn_tick();
-        if ((lapsed & (1u << VIEW_THREAD)) && s_thread_root) thread_fill(s_thread_root);
+        if ((lapsed & (1u << VIEW_THREAD)) && s_thread_root) thread_sync();
         if ((lapsed & (1u << VIEW_DETAIL)) && s_wp_detail_root) {
             lv_obj_clean(s_wp_detail_root);
             wp_detail_create(s_wp_detail_root);

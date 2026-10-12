@@ -309,6 +309,13 @@ one- and two-line heights, multiline/empty/CRLF/Unicode excerpts, truncation,
 mute notices, heading taps and the spacing/reachability of 24 mixed cards.
 This subset does not start the mesh radio. Run on both panels; screenshots
 use the same `AETHER_MESH_UI_SHOTS` directory.
+Set `AETHER_MESH_UI_THREAD_ONLY=1` to run only the conversation-thread checks
+(also run at the end of the full suite), in Spanish and both orientations: a
+120-message channel opens at the newest, another channel's message moves no
+bubble, arrivals while reading are counted on the corner button, an
+acknowledgement redraws in place, loading from the top keeps the read bubble
+at the same pixel, and fourteen unread open at the divider. Screens are
+`thread-far`, `thread-new`, `thread-loading`, `thread-start` and `thread-unread`.
 
 ---
 
