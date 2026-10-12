@@ -267,8 +267,8 @@ A Meshtastic client over LoRa, always `CLIENT_MUTE` (it never relays).
 
 **Needs** microSD (`needs_sd`; messages and nodes live on it). Radio on **V1**
 (SX1262 or LR2021) and **V2** (LR2021, sharing V1's LR2021 backend); neither
-LR2021 has been tried on air yet. The AIR's LR1121 has no backend, so there the
-app opens with the radio off.
+LR2021 has been tried on air yet. AIR drives its LR1121 through its own backend,
+also not yet tried on air.
 **Status** [Phase 6](../ROADMAP.md#phase-6--meshtastic) · **Design**
 [MESHTASTIC.md](MESHTASTIC.md).
 

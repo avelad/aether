@@ -1264,7 +1264,11 @@ static bool radio_up(void)
     s_configured = true;
     /* Named from what came up rather than from the schematic: V1 is sold
      * with either an SX1262 or an LR2021 on the same footprint. */
-    s_radio_name = board_lora_kind() == BOARD_LORA_LR2021 ? "LR2021" : "SX1262";
+    switch (board_lora_kind()) {
+    case BOARD_LORA_LR2021: s_radio_name = "LR2021"; break;
+    case BOARD_LORA_LR1121: s_radio_name = "LR1121"; break;
+    default:                s_radio_name = "SX1262"; break;
+    }
 
     /* INTERNAL EVERY TIME THE RADIO COMES UP, and that is the safety rule, not
      * a default anybody may override in NVS. Transmitting into an empty MMCX

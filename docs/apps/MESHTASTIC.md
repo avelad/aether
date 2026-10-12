@@ -52,12 +52,18 @@ Two implementations, never both linked:
 | `mesh_phy_board.c` | device | policy only — duty-cycle budget, utilisation buckets, the receive task (polled every 50 ms at priority 3, below LVGL). Chip calls live in `board_lora_*()` in `board.cpp` |
 | `mesh_phy_fake.c` | host tests, simulator | packets go to and come from a callback; the whole stack is host-testable with it |
 
-**Board backends.** `BOARD_HAS_MESH_LORA` enables `board_lora_*()` on V1 and
-V2. On V1, `InitRadio()` probes for an SX1262 and then an LR2021. V2 uses
+**Board backends.** `BOARD_HAS_MESH_LORA` enables `board_lora_*()` on V1,
+V2 and AIR. On V1, `InitRadio()` probes for an SX1262 and then an LR2021. V2 uses
 `InitLr2021()` and shares the LR2021 configuration, RX/TX, airtime, SPI locking
 and receive watchdog; initialization and sleep calls follow the selected board
-at compile time. AIR still returns `BOARD_LORA_NONE`: its LR1121 needs a
-separate board backend, with the same public `mesh_phy_t` interface.
+at compile time. AIR has its own LR1121 backend (`BOARD_HAS_LR1121`), after
+LILYGO's `lilygobox-espidf` `hal/device/t_display_p4_air/radio.cpp`: the
+high-power PA on VBAT (duty cycle 4, HP select 7, the +22 dBm setting
+`InitLr1121()` also uses), image calibration for the carrier's band
+(863-870 MHz for EU868), single-packet receive re-armed after every event, and
+the internal antenna only. LR11xx buffers, packet metrics and commands differ
+from LR20xx, so nothing but the policy is shared. The LR2021 code is compiled
+out of AIR and the LR1121 code out of V1/V2. Built, not tried on air.
 
 The V1 LR2021 TFT SKU H753-01-B uses the V1.0 main board and SKY13453 antenna
 switch. The shared LR2021 backend follows LILYGO's LF PA tables, receive boost
@@ -170,8 +176,8 @@ required to attach the P4 handler.
    Clear stale flags and notifications on reconfiguration, sleep/resume and
    restart. Disable/mask the handler before tearing down drivers or task
    state, and wake blocked waits when configuration or stop requests arrive.
-7. **Bring AIR through the same interface.** Complete its LR1121 board
-   backend and route the radio events through the same worker contract.
+7. **Bring AIR through the same interface.** Its LR1121 board backend exists;
+   route its radio events through the same worker contract.
    Matching IRQ wiring does not make LR11xx configuration, buffers or packet
    metrics interchangeable with LR20xx.
 
@@ -1521,7 +1527,7 @@ GSUB ligature and Pillow has no raqm here to apply one).
 1. Whether `usp_cpp_bus_driver`'s SX126x configuration selects the SX1262
    high-power PA for +22 dBm, and the real conducted power.
 2. **Radio variants and IRQ servicing.** V2 uses the shared V1 LR2021 backend
-   with its own initialization/sleep APIs. AIR needs an LR1121 board backend.
+   with its own initialization/sleep APIs; AIR has its own LR1121 backend.
    The ISR/task design in §1.1 preserves the public `mesh_phy` interface but
    changes RX/TX waiting and radio ownership; V1's shared expander route also
    needs hardware validation. Gates and implementation status are in ROADMAP.

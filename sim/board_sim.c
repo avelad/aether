@@ -283,7 +283,7 @@ board_lora_ant_t board_lora_antenna(void) { return s_sim_ant; }
 /* svc_mesh displays the fitted chip while mesh_phy_fake supplies traffic. */
 board_lora_kind_t board_lora_kind(void)
 {
-    if (INFO.target == BOARD_TARGET_T_DISPLAY_P4_AIR) return BOARD_LORA_NONE;
+    if (INFO.target == BOARD_TARGET_T_DISPLAY_P4_AIR) return BOARD_LORA_LR1121;
     return INFO.target == BOARD_TARGET_T_DISPLAY_P4_V2
          ? BOARD_LORA_LR2021 : BOARD_LORA_SX1262;
 }

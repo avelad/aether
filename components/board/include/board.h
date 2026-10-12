@@ -967,6 +967,7 @@ typedef enum {
     BOARD_LORA_NONE = 0,
     BOARD_LORA_SX1262,
     BOARD_LORA_LR2021,
+    BOARD_LORA_LR1121,   /* AIR, soldered */
 } board_lora_kind_t;
 
 /* What the radio is asked to be. Frequency in Hz because the values that matter

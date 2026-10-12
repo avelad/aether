@@ -25,7 +25,7 @@ extern "C" {
 
 typedef struct {
     /* What the radio actually is, not what we hoped: "SX1262", "LR2021",
-     * or "none". */
+     * "LR1121", or "none". */
     const char *radio;
     bool        configured;
 

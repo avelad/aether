@@ -764,7 +764,8 @@ locking are shared. This Meshtastic path uses the LF radio; it does not add
 `supports_external_antenna = false`: Settings shows the on-board/MMCX selector
 only on V1, and V2 accepts only the internal route. Neither the V1 LR2021
 variant nor V2 has a recorded LR2021 on-air test here; V1's measured radio is
-the SX1262. AIR's LR1121 is a different chip and needs its own backend.
+the SX1262. AIR's LR1121 is a different chip with its own backend (built
+2026-10-12, not tried on air); it shares only the policy above it.
 
 **What Aether wires on V2**, audited 2026-10-09: the keyboard expansion
 (keyboard, backlight, LEDs, NFC, sub-GHz, 2.4 GHz scan), the AMOLED/TFT choice,
@@ -870,8 +871,8 @@ pin. Do not reuse one board's expander bit on the other.
 
 **Power control is built; power behavior is not measured.** AIR's driver
 initializes AXP517 and ES8389, as described in §5d, and initializes the LR1121
-before leaving it asleep. Aether has no battery-reading, audio or LR1121
-Meshtastic path. It does use the C5 rail/link controls, and shutdown isolates
+before leaving it asleep. Aether has no battery-reading or audio path; its LR1121
+has a Meshtastic backend, not yet run on hardware. It does use the C5 rail/link controls, and shutdown isolates
 GPIOs before cutting peripheral 3V3 on GPIO 12. Restart uses the same 5 s
 timed deep sleep as V2, with the OTA exceptions described in §7. AIR declares
 no external RTC or onboard Ethernet in this driver and has no keyboard

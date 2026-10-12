@@ -55,7 +55,7 @@ the real boards are in [HARDWARE.md](HARDWARE.md).
 | Display (MIPI-DSI) | auto-detected: **HI8561 TFT 540×1168** or **RM69A10 AMOLED 568×1232** | same two | HI8561 TFT |
 | Backlight | PT4103 PWM (TFT); none on the AMOLED | SY7200A PWM | SY7200A PWM |
 | Co-processor | **ESP32-C6** on SDIO2 (GPIO 14–19); EN/WakeUp via XL9535 | **ESP32-C5**, same SDIO2 pins | **ESP32-C5** (2.4 + 5 GHz) |
-| LoRa | **SX1262** or LR2021, shared SPI2 | LR2021 — shared backend built, hardware checks owed | LR1121 — no backend |
+| LoRa | **SX1262** or LR2021, shared SPI2 | LR2021 — shared backend built, hardware checks owed | LR1121 — own backend built, hardware checks owed |
 | GNSS | L76K (UART) | L76K (moved pins, PPS) | onboard GNSS |
 | IMU / compass | ICM-20948, or QMI8658 + QMC6309 (autodetected) | BHI260AP + QMC6309 | BHI260AP + QMC6310N |
 | Power | LGS4056H charger + **BQ27220** gauge | **AXP517** — not driven | AXP517 — not driven |
@@ -393,7 +393,7 @@ protobuf codec pinned field by field to Meshtastic v2.7.26. The device is always
 
 1. **PHY** — the `mesh_phy` seam. `mesh_phy_board.c` sits on `board_lora_*()`,
    which drives V1's SX1262 or the LR2021 fitted to V1/V2 through Semtech's
-   drivers. V2 shares the LR2021 backend; AIR still needs an LR1121 backend.
+   drivers. V2 shares the LR2021 backend; AIR has its own LR1121 backend.
    `mesh_phy_fake.c` serves host tests and the simulator.
    TX at the PA ceiling (22 dBm); the airtime budget is enforced.
 2. **Config** — `/store/mesh.cfg`. EU868 with our own preset table (seven stock
@@ -469,7 +469,7 @@ target:
 2. **Airplane mode against the rail** — the co-processor actually unpowered, and
    the link recovering ([HARDWARE §2](HARDWARE.md)).
 3. **The V1 power button's GPIO** ([HARDWARE §5c](HARDWARE.md)).
-4. **V2 LR2021 hardware checks; AIR LR1121 integration; PMIC and audio on both**
+4. **V2 LR2021 and AIR LR1121 hardware checks; PMIC and audio on both**
    — AXP517, ES8389.
 5. **V2 and AIR axes** for the IMU and magnetometer (LILYGO's table, unmeasured).
 
