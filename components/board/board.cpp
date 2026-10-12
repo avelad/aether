@@ -1317,15 +1317,12 @@ extern "C" int board_screen_bpp(void)
     return Driver::GetInstance().screen_info().bits_per_pixel;
 }
 
+/* The driver's own answer, the same one board_init() refuses to boot without:
+ * the MIPI bus, the fitted panel and, on the TFT, its backlight. Asking it here
+ * too keeps the two checks from disagreeing about what "ready" means. */
 extern "C" bool board_screen_ready(void)
 {
-    auto &d = Driver::GetInstance();
-#if BOARD_HAS_PANEL_CHOICE
-    if (!panel_is_hi8561(d)) {
-        return d.chip_status().rm69a10.init_flag && d.chip().rm69a10 != nullptr;
-    }
-#endif
-    return d.chip_status().hi8561.init_flag && d.chip().hi8561 != nullptr;
+    return Driver::GetInstance().IsScreenReady();
 }
 
 extern "C" bool board_screen_flush(int x1, int y1, int x2, int y2, const void *px)
