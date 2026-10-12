@@ -491,6 +491,7 @@ no NFC hardware.
 | Decoding a static-code remote from the air | ✅ | A fixed-code remote decoded and named on the board |
 | Replay opening a real receiver | ✅ | The replayed signal opened a real door |
 | Remote library | ✅ host/simulator + user hardware | Named remotes, independent A/B buttons, search, favourites and rename; `.sub` files preserved when associations are removed. Native LVGL screens verified on both panels and orientations |
+| Integrated interface | ✅ simulator | Remotes opens first; persistent Remotes/Capture/Files navigation, direct send with inline feedback, selected-remote button detection, and fixed landscape actions. Both panels/orientations and rotation covered; this interface revision has not been verified on hardware |
 | Detection assistant | ✅ host/simulator + user hardware | Per-channel ambient maxima, three new hits, AM270 acquisition and release/repress confirmation → repeated protocol/key confirmation across four presets; unsupported-signal RAW fallback. Regression vectors reject stronger 927 MHz background for a 433.92 MHz remote; acquisition fix confirmed by the user |
 | RAW laboratory | ✅ host/simulator + user hardware | Actual vendored decoders on a cancellable worker, eight distinct results, time-based zoom/pan, separate key saving; original RAW bytes preserved. Hand-authored CAME/Princeton known-answer tests |
 | Rolling-code families (Keeloq keystore), `bin_raw` | — | Keystore cannot be shipped |

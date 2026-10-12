@@ -64,7 +64,7 @@ the chip tuned behind the wrong filter, so `set_antenna()` retries.
 | `components/flipper_core/` | ours | The chip-free Furi shim shared with NFC: threads, flags, mutexes, `FuriString`, RNG, GPIO sentinels, crash handler — and `lib/flipper_format` + `lib/toolbox/stream` over a Storage shim on stdio (`flipper_storage.c`). They live here, not in either port, because NFC carried link-only stubs for the same symbols and two definitions do not link |
 | `components/flipper_subghz/` | ours | The ESP-IDF seam (§4) |
 | `components/board/board_subghz.cpp` | ours | Rail, antenna path, chip handoff, plain-C API |
-| `components/app_subghz/` | ours | The app: Listen, Record, Saved, Analyse and the workbench |
+| `components/app_subghz/` | ours | The app: Remotes, Capture, Files and the workbench |
 
 ---
 
@@ -235,8 +235,9 @@ file. Renaming or removing an association never changes or deletes that file.
 The index is written to a temporary file; FAT replacement keeps a backup until
 the replacement succeeds, and a missing index can recover that backup. An
 invalid index is reported rather than silently replaced with an empty library.
-Transmission retains the app's existing per-shot confirmation; Nice FloR-S
-is identified as rolling and remains unavailable for replay.
+Tapping a remote button sends directly and briefly reports the result beside
+the remote name. Nice FloR-S is identified as rolling and remains unavailable
+for replay.
 
 ### 6.2 Detection assistant
 
@@ -297,10 +298,36 @@ user reports are recorded in [ROADMAP.md](../ROADMAP.md#sub-ghz-cc1101).
 Set `AETHER_SUBGHZ_NOISY=1` for the unsupported-signal path and
 `AETHER_SUBGHZ_SHOTS` to a scratch directory for rendered screenshots.
 
+### 6.4 Navigation and action placement
+
+The app opens on **Remotes**, with **Capture** and **Files** always available,
+including inside the assistant, signal detail and RAW laboratory. Remotes is
+embedded in the app rather than opened as a separate tool. Landscape shows
+the library beside the selected remote; portrait opens that remote's controls
+and Back returns to the list. Search and favourites filter the library. **Add
+button** starts detection for the selected remote and asks only for a button
+name when saving. Saving a capture returns to that remote's controls. Signal
+review offers New remote and an existing remote beside its decoded details.
+Editing and signal inspection are under **Details**.
+
+Capture offers guided detection, listening, RAW recording and frequency search.
+Opening manual recording starts capture immediately; **Stop** opens its review,
+and **Discard** returns to Capture. Leaving any radio operation stops it. The
+frequency and preset fit in the landscape navigation row. Live status and
+previews share the remaining space with a fixed action row, so reviewing,
+stopping and discarding require no scrolling. The save form keeps its actions
+fixed too, with the remote and button fields side by side in landscape. Signal and frequency lists scroll
+independently. Files retains swipe-to-delete and routes RAW captures to the
+laboratory. Rotation rebuilds on a UI timer, preserving the current operation.
+
+The simulator regression verifies direct transmission is requested exactly
+once without a modal, fixed actions remain in the viewport before and after
+rotation, and remote associations and original RAW files survive the workflows.
+
 ## 7. Boundaries
 
-- **Receiving is unrestricted; transmitting is not.** TX is gated behind a
-  per-shot confirmation and follows the antenna path for the band. There is no
+- **Receiving is unrestricted; transmitting is not.** A deliberate Send or
+  remote-button tap transmits directly and follows the antenna path for the band. There is no
   jammer, no continuous carrier and no rolling-code brute force: this is a tool
   for signals the user owns.
 - **No Keeloq keystore.** It is an encrypted manufacturer-key file this project

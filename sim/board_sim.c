@@ -1372,13 +1372,17 @@ size_t board_subghz_record_take(int32_t *buf, size_t cap)
     return board_subghz_last_pulses(buf, n);
 }
 
+/* Test observation of actual transmit calls, including duplicate callbacks. */
+static unsigned s_sg_tx_count;
+unsigned board_sim_subghz_tx_count(void) { return s_sg_tx_count; }
+
 bool board_subghz_transmit(uint32_t frequency_hz, uint8_t preset,
                            const int32_t *pulses, size_t count)
 {
     (void)preset;
-    /* Nothing is emitted on a Mac, and saying otherwise would make the one
-     * screen where honesty matters most lie. It reports success so the
-     * confirmation flow can be walked; the log line is the truth. */
+    /* Nothing is emitted on a Mac. Success exercises the direct-send UI;
+     * the log and counter record the production callback's actual request. */
+    s_sg_tx_count++;
     fprintf(stderr, "[sim] subghz TX %u runs at %lu Hz (nothing was emitted)\n",
             (unsigned)count, (unsigned long)frequency_hz);
     (void)pulses;

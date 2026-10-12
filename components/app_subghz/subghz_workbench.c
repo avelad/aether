@@ -2,6 +2,7 @@
  * Only the UI timer touches LVGL. Offline decoding owns its input and decoder
  * instances on a separate worker; closing a view cancels without waiting. */
 #include "subghz_workbench.h"
+#include "subghz_ui.h"
 #include "subghz_detection.h"
 #include "subghz_library.h"
 #include "flipper_subghz.h"
@@ -34,23 +35,30 @@ static const char* W(int id) {
 #define RESULTS_MAX 8
 /* Two points per display column, including the widest shipping panel. */
 #define TRACE_POINTS_MAX 2466
-#define BG 0x0b0e12
-#define CARD 0x161b22
-#define MUTED 0x9aa4b2
-#define BLUE 0x1f6feb
-#define GREEN 0x3fb950
+#define BG SG_BG
+#define CARD SG_CARD
+#define MUTED SG_MUTED
+#define BLUE SG_ACCENT
+#define GREEN SG_GREEN
 static const char* const PRESETS[]={"AM650","AM270","FM238","FM476"};
 static subghz_workbench_port_t port;
 static sg_library_t* library;
 static bool library_ready;
 static lv_obj_t *lib_root, *lib_list, *lib_detail;
 static uint32_t selected_remote;
+static bool library_embedded, remote_detail, favorites_only;
+static lv_obj_t *send_status;
+static uint32_t send_status_until, wizard_remote;
 static char filter[SG_REMOTE_NAME];
 static board_subghz_signal_t pending_signal;
 static int32_t* pending_pulses;
 static size_t pending_count;
 static char pending_file[SG_FILE_NAME];
 static bool modal_transition;
+/* Borrowed from the signal-detail view; clicking copies into the save form. */
+static const board_subghz_signal_t* choice_signal;
+static const int32_t* choice_pulses;
+static size_t choice_count;
 static lv_obj_t *remote_field,*button_field,*form_error,*favorite_switch;
 static uint32_t form_remote;
 static size_t form_button;
@@ -63,32 +71,17 @@ static void show_result(lv_obj_t* p,const board_subghz_signal_t* sig);
 
 static bool wide(void) { return lv_display_get_horizontal_resolution(NULL)>lv_display_get_vertical_resolution(NULL); }
 static lv_obj_t* box(lv_obj_t* p,lv_flex_flow_t flow,bool solid) {
-    lv_obj_t* o=lv_obj_create(p); lv_obj_set_clickable(o,false);
-    lv_obj_set_size(o,LV_PCT(100),LV_SIZE_CONTENT); lv_obj_set_scrollable(o,false);
-    lv_obj_set_style_bg_opa(o,solid?LV_OPA_COVER:LV_OPA_TRANSP,0);
-    lv_obj_set_style_bg_color(o,lv_color_hex(CARD),0);
-    lv_obj_set_style_border_width(o,0,0); lv_obj_set_style_radius(o,solid?10:0,0);
-    lv_obj_set_style_pad_all(o,solid?16:0,0);
-    lv_obj_set_style_pad_row(o,12,0); lv_obj_set_style_pad_column(o,16,0);
-    lv_obj_set_flex_flow(o,flow); return o;
+    return sg_box(p,flow,solid);
 }
 static lv_obj_t* label(lv_obj_t* p,const char* s,const lv_font_t* font,uint32_t color) {
-    lv_obj_t* l=lv_label_create(p); lv_label_set_text(l,s);
-    lv_obj_set_style_text_font(l,font,0); lv_obj_set_style_text_color(l,lv_color_hex(color),0); return l;
+    return sg_label(p,s,font,color);
 }
 static lv_obj_t* prose(lv_obj_t* p,const char* s,const lv_font_t* font,uint32_t color) {
     lv_obj_t* l=label(p,s,font,color); lv_obj_set_width(l,LV_PCT(100));
     lv_label_set_long_mode(l,LV_LABEL_LONG_MODE_WRAP); return l;
 }
 static lv_obj_t* button(lv_obj_t* p,const char* text,int height,uint32_t color,lv_event_cb_t cb,uintptr_t data) {
-    lv_obj_t* b=lv_button_create(p); lv_obj_set_size(b,LV_SIZE_CONTENT,height);
-    lv_obj_set_style_pad_hor(b,20,0); lv_obj_set_style_radius(b,10,0);
-    lv_obj_set_style_shadow_width(b,0,0); lv_obj_set_style_bg_color(b,lv_color_hex(color),0);
-    lv_obj_t* caption=label(b,text,&aether_font_26,0xffffff);
-    lv_obj_set_style_text_align(caption,LV_TEXT_ALIGN_CENTER,0); lv_obj_center(caption);
-    if(cb) lv_obj_add_event_cb(b,cb,LV_EVENT_CLICKED,(void*)data);
-    if(height==OS_CHIP_H) lv_obj_set_ext_click_area(b,OS_CHIP_EXT);
-    return b;
+    return sg_button(p,text,height,color,cb,data);
 }
 static lv_obj_t* full_button(lv_obj_t* p,const char* s,uint32_t color,lv_event_cb_t cb,uintptr_t data) {
     lv_obj_t* b=button(p,s,OS_ROW_MIN,color,cb,data); lv_obj_set_width(b,LV_PCT(100));
@@ -106,33 +99,26 @@ static void close_modal(lv_event_t* e) { (void)e; os_input_hide(); os_modal_clos
 static void notice(const char* s) {
     lv_obj_t* m=os_modal_open(OS_MODAL_CENTRE);
     prose(m,s,&aether_font_26,0xffffff);
-    full_button(m,W(W_CLOSE),0x21262d,close_modal,0);
+    full_button(m,W(W_CLOSE),SG_INSET,close_modal,0);
 }
 static void radio_text(const board_subghz_signal_t* sig,char* out,size_t cap) {
     snprintf(out,cap,"%lu.%02lu MHz · %s",(unsigned long)(sig->frequency/1000000u),
              (unsigned long)(sig->frequency%1000000u/10000u),PRESETS[sig->preset%4]);
 }
 static void root_style(lv_obj_t* root) {
-    lv_obj_set_flex_flow(root,LV_FLEX_FLOW_COLUMN); lv_obj_set_style_pad_all(root,16,0);
-    lv_obj_set_style_pad_row(root,16,0); lv_obj_set_style_bg_color(root,lv_color_hex(BG),0);
-    lv_obj_set_scrollable(root,!wide()); lv_obj_set_scroll_dir(root,LV_DIR_VER);
-}
-static lv_obj_t* header(lv_obj_t* root,const char* title) {
-    lv_obj_t* h=box(root,LV_FLEX_FLOW_ROW,false); lv_obj_set_height(h,OS_ROW_MIN);
-    lv_obj_set_style_pad_column(h,OS_CHIP_GAP,0);
-    lv_obj_set_flex_align(h,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
-    lv_obj_t* t=label(h,title,&aether_font_32,0xffffff); lv_obj_set_width(t,0); lv_obj_set_flex_grow(t,1); lv_label_set_long_mode(t,LV_LABEL_LONG_MODE_WRAP); return h;
+    sg_root_style(root);
 }
 static void panes(lv_obj_t* root,lv_obj_t** left,lv_obj_t** right,int pct) {
     lv_obj_t* body=box(root,wide()?LV_FLEX_FLOW_ROW:LV_FLEX_FLOW_COLUMN,false);
-    if(wide()) { lv_obj_set_flex_grow(body,1); lv_obj_set_height(body,0); }
-    *left=box(body,LV_FLEX_FLOW_COLUMN,false); *right=box(body,LV_FLEX_FLOW_COLUMN,true);
+    lv_obj_set_height(body,0); lv_obj_set_flex_grow(body,1); lv_obj_set_style_pad_column(body,24,0);
+    *left=box(body,LV_FLEX_FLOW_COLUMN,false); *right=box(body,LV_FLEX_FLOW_COLUMN,false);
     if(wide()) {
         lv_obj_set_size(*left,LV_PCT(pct),LV_PCT(100));
-        lv_obj_set_size(*right,0,LV_PCT(100)); lv_obj_set_flex_grow(*right,1);
+        lv_obj_set_size(*right,0,LV_PCT(100)); sg_grow(*right);
+    } else {
+        lv_obj_set_height(*left,LV_SIZE_CONTENT);
+        lv_obj_set_height(*right,0); lv_obj_set_flex_grow(*right,1);
     }
-    lv_obj_set_scrollable(*left,true); lv_obj_set_scroll_dir(*left,LV_DIR_VER);
-    lv_obj_set_scrollable(*right,true); lv_obj_set_scroll_dir(*right,LV_DIR_VER);
 }
 static sg_remote_t* remote(uint32_t id) {
     if(library) for(size_t i=0;i<library->remote_count;i++) if(library->remotes[i].id==id) return &library->remotes[i];
@@ -182,54 +168,121 @@ static void save_commit(lv_event_t* e) {
         if(created) { char path[128]; snprintf(path,sizeof(path),SG_DIR"/%s.sub",file); remove(path); }
         lv_label_set_text(form_error,W(W_SAVE_ERROR)); return;
     }
-    selected_remote=id;
+    selected_remote=id; remote_detail=true; filter[0]=0; favorites_only=false;
     os_input_hide(); os_modal_close();
     if(lib_root) library_build();
+    if(port.saved) port.saved();
+}
+static void save_form_for_remote(uint32_t id) {
+    form_remote=id;
+    lv_obj_t* m=save_modal();
+    lv_obj_set_height(m,wide()?lv_display_get_vertical_resolution(NULL)-32:608);
+    lv_obj_set_style_pad_all(m,24,0); lv_obj_set_style_pad_row(m,16,0);
+    lv_obj_set_scrollable(m,false);
+    prose(m,W(W_SAVE_BUTTON),&aether_font_32,SG_TEXT);
+    lv_obj_t* content=sg_scroll(m);
+    if(form_remote) prose(content,remote(form_remote)->name,&aether_font_26,MUTED);
+    lv_obj_t* fields=box(content,wide()?LV_FLEX_FLOW_ROW:LV_FLEX_FLOW_COLUMN,false);
+    if(!form_remote) {
+        lv_obj_t* remote_box=box(fields,LV_FLEX_FLOW_COLUMN,false);
+        if(wide()) sg_grow(remote_box);
+        remote_field=field(remote_box,W(W_REMOTE_NAME),"",SG_REMOTE_NAME);
+    }
+    lv_obj_t* button_box=box(fields,LV_FLEX_FLOW_COLUMN,false);
+    if(wide()) sg_grow(button_box);
+    char initial[32];
+    for(size_t n=0;n<=library->button_count;n++) {
+        if(n<26) snprintf(initial,sizeof(initial),"%c",(int)('A'+n));
+        else snprintf(initial,sizeof(initial),W(W_BUTTON_N),(unsigned)(n+1));
+        bool taken=false;
+        for(size_t i=0;i<library->button_count;i++)
+            if(library->buttons[i].remote==form_remote && !strcmp(library->buttons[i].name,initial)) { taken=true; break; }
+        if(!taken) break;
+    }
+    button_field=field(button_box,W(W_BUTTON_NAME),initial,SG_BUTTON_NAME);
+    form_error=prose(content,"",&aether_font_20,0xf85149);
+    lv_obj_t* row=sg_row(m,OS_ROW_MIN);
+    sg_grow(button(row,W(W_CANCEL),OS_ROW_MIN,SG_INSET,close_modal,0));
+    sg_grow(button(row,W(W_SAVE),OS_ROW_MIN,BLUE,save_commit,0));
 }
 static void save_form(lv_event_t* e) {
-    form_remote=(uint32_t)(uintptr_t)lv_event_get_user_data(e);
-    lv_obj_t* m=save_modal(); label(m,W(W_SAVE_BUTTON),&aether_font_32,0xffffff);
-    if(!form_remote) remote_field=field(m,W(W_REMOTE_NAME),"",SG_REMOTE_NAME);
-    else prose(m,remote(form_remote)->name,&aether_font_26,MUTED);
-    size_t n=sg_library_button_count(library,form_remote); char initial[32];
-    if(n<26) snprintf(initial,sizeof(initial),"%c",(int)('A'+n));
-    else snprintf(initial,sizeof(initial),W(W_BUTTON_N),(unsigned)(n+1));
-    button_field=field(m,W(W_BUTTON_NAME),initial,SG_BUTTON_NAME);
-    form_error=prose(m,"",&aether_font_20,0xf85149);
-    lv_obj_t* row=box(m,LV_FLEX_FLOW_ROW,false);
-    lv_obj_set_flex_grow(button(row,W(W_CANCEL),OS_ROW_MIN,0x21262d,close_modal,0),1);
-    lv_obj_set_flex_grow(button(row,W(W_SAVE),OS_ROW_MIN,BLUE,save_commit,0),1);
+    save_form_for_remote((uint32_t)(uintptr_t)lv_event_get_user_data(e));
 }
-void subghz_workbench_save(const board_subghz_signal_t* sig,const int32_t* pulses,size_t count,const char* existing) {
-    if(!ensure_library()) { notice(W(W_INDEX_ERROR)); return; }
+static bool prepare_save(const board_subghz_signal_t* sig,const int32_t* pulses,size_t count,const char* existing) {
+    if(!ensure_library()) { notice(W(W_INDEX_ERROR)); return false; }
     pending_free(); pending_signal=*sig;
     if(count) {
         pending_pulses=heap_caps_malloc(count*sizeof(int32_t),MALLOC_CAP_SPIRAM);
-        if(!pending_pulses) { notice(W(W_MEMORY_ERROR)); return; }
+        if(!pending_pulses) { notice(W(W_MEMORY_ERROR)); return false; }
         memcpy(pending_pulses,pulses,count*sizeof(int32_t)); pending_count=count;
     }
     if(existing) snprintf(pending_file,sizeof(pending_file),"%s",existing);
-    lv_obj_t* m=save_modal(); label(m,W(W_SAVE_BUTTON),&aether_font_32,0xffffff);
-    prose(m,W(W_GROUP_HINT),&aether_font_26,MUTED);
+    return true;
+}
+void subghz_workbench_save(const board_subghz_signal_t* sig,const int32_t* pulses,size_t count,const char* existing) {
+    if(!prepare_save(sig,pulses,count,existing)) return;
+    lv_obj_t* m=save_modal();
+    lv_obj_set_height(m,wide()?lv_display_get_vertical_resolution(NULL)-32:608);
+    lv_obj_set_style_pad_all(m,24,0); lv_obj_set_style_pad_row(m,16,0); lv_obj_set_scrollable(m,false);
+    sg_heading(m,W(W_SAVE_BUTTON),W(W_GROUP_HINT));
     full_button(m,W(W_NEW_REMOTE),BLUE,save_form,0);
+    lv_obj_t* choices=sg_scroll(m);
     for(size_t i=0;i<library->remote_count;i++) {
         char name[96]; snprintf(name,sizeof(name),W(W_ADD_TO),library->remotes[i].name);
-        full_button(m,name,0x21262d,save_form,library->remotes[i].id);
+        full_button(choices,name,SG_INSET,save_form,library->remotes[i].id);
     }
-    full_button(m,W(W_CANCEL),0x21262d,close_modal,0);
+    full_button(m,W(W_CANCEL),SG_INSET,close_modal,0);
+}
+static void save_choice(lv_event_t* e) {
+    uint32_t id=(uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    if(prepare_save(choice_signal,choice_pulses,choice_count,NULL)) save_form_for_remote(id);
+}
+static void save_other_remote(lv_event_t* e) {
+    (void)e; subghz_workbench_save(choice_signal,choice_pulses,choice_count,NULL);
+}
+void subghz_workbench_save_choices(lv_obj_t* p,const board_subghz_signal_t* sig,
+                                  const int32_t* pulses,size_t count) {
+    choice_signal=sig; choice_pulses=pulses; choice_count=count;
+    sg_heading(p,W(W_SAVE_BUTTON),W(W_GROUP_HINT));
+    if(!ensure_library()) { prose(p,W(W_INDEX_ERROR),&aether_font_26,MUTED); return; }
+    lv_obj_t* row=sg_row(p,OS_ROW_MIN);
+    sg_grow(button(row,W(W_NEW_REMOTE),OS_ROW_MIN,BLUE,save_choice,0));
+    sg_remote_t* selected=remote(selected_remote);
+    if(selected) {
+        char text[96]; snprintf(text,sizeof(text),W(W_ADD_TO),selected->name);
+        sg_grow(button(row,library->remote_count>1?W(W_SAVE_REMOTE):text,OS_ROW_MIN,SG_CARD,
+                       library->remote_count>1?save_other_remote:save_choice,selected->id));
+    }
+    for(uint32_t i=0;i<lv_obj_get_child_count(row);i++) {
+        lv_obj_t* l=lv_obj_get_child(lv_obj_get_child(row,i),0);
+        lv_obj_set_width(l,LV_PCT(100)); lv_label_set_long_mode(l,LV_LABEL_LONG_MODE_DOTS);
+    }
+
+}
+void subghz_workbench_result_info(lv_obj_t* p,const board_subghz_signal_t* sig) {
+    show_result(p,sig);
 }
 static void send_button(lv_event_t* e) {
     const size_t index=(uintptr_t)lv_event_get_user_data(e);
     if(!library || index>=library->button_count) return;
     int32_t* pulses=heap_caps_malloc(RUNS_MAX*sizeof(int32_t),MALLOC_CAP_SPIRAM);
     board_subghz_signal_t sig; size_t count=0;
-    bool ok=pulses && port.load(library->buttons[index].file,&sig,pulses,RUNS_MAX,&count);
-    if(ok && sig.rolling) notice(W(W_ROLLING_HINT));
-    else if(ok && count) port.send(&sig,pulses,count); else notice(W(W_FILE_ERROR));
+    bool loaded=pulses && port.load(library->buttons[index].file,&sig,pulses,RUNS_MAX,&count);
+    if(loaded && sig.rolling) notice(W(W_ROLLING_HINT));
+    else if(loaded && count) {
+        bool ok=port.send(&sig,pulses,count);
+        if(send_status) {
+            char text[96]; snprintf(text,sizeof(text),"%s · %s",W(ok?W_SENT:W_SEND_ERROR),library->buttons[index].name);
+            lv_label_set_text(send_status,text);
+            lv_obj_set_style_text_color(send_status,lv_color_hex(ok?GREEN:0xf85149),0);
+            send_status_until=lv_tick_get()+1600;
+        }
+    } else notice(W(W_FILE_ERROR));
     free(pulses);
 }
 static void select_remote(lv_event_t* e) {
-    selected_remote=(uint32_t)(uintptr_t)lv_event_get_user_data(e); library_build();
+    selected_remote=(uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    remote_detail=true; library_build();
 }
 static bool matches(const char* s,const char* needle) {
     if(!*needle) return true;
@@ -248,7 +301,7 @@ static void search_open(lv_event_t* e) {
     label(m,W(W_SEARCH),&aether_font_32,0xffffff);
     remote_field=field(m,W(W_REMOTE_NAME),filter,sizeof(filter));
     full_button(m,W(W_SEARCH),BLUE,search_commit,0);
-    full_button(m,W(W_CANCEL),0x21262d,close_modal,0);
+    full_button(m,W(W_CANCEL),SG_INSET,close_modal,0);
 }
 static void button_edit_save(lv_event_t* e) {
     if(!sg_library_rename_button(library,form_button,lv_textarea_get_text(button_field))) {
@@ -271,8 +324,8 @@ static void button_edit(lv_event_t* e) {
     prose(m,library->buttons[form_button].file,&aether_font_20,MUTED);
     form_error=prose(m,"",&aether_font_20,0xf85149);
     full_button(m,W(W_SAVE),BLUE,button_edit_save,0);
-    full_button(m,W(W_UNLINK),0x21262d,button_unlink,0);
-    full_button(m,W(W_CANCEL),0x21262d,close_modal,0);
+    full_button(m,W(W_UNLINK),SG_INSET,button_unlink,0);
+    full_button(m,W(W_CANCEL),SG_INSET,close_modal,0);
 }
 static void remote_edit_save(lv_event_t* e) {
     sg_remote_t* r=remote(selected_remote); if(!r) return;
@@ -301,10 +354,10 @@ static void library_edit(lv_event_t* e) {
     form_error=prose(m,"",&aether_font_20,0xf85149);
     full_button(m,W(W_SAVE),BLUE,remote_edit_save,0);
     for(size_t i=0;i<library->button_count;i++) if(library->buttons[i].remote==r->id)
-        full_button(m,library->buttons[i].name,0x21262d,button_edit,i);
+        full_button(m,library->buttons[i].name,SG_INSET,button_edit,i);
     prose(m,W(W_UNLINK_HINT),&aether_font_20,MUTED);
-    full_button(m,W(W_REMOVE_REMOTE),0x21262d,remote_unlink,0);
-    full_button(m,W(W_CANCEL),0x21262d,close_modal,0);
+    full_button(m,W(W_REMOVE_REMOTE),SG_INSET,remote_unlink,0);
+    full_button(m,W(W_CANCEL),SG_INSET,close_modal,0);
 }
 static void library_raw(lv_event_t* e) {
     size_t index=(uintptr_t)lv_event_get_user_data(e);
@@ -335,71 +388,135 @@ static void library_signals(lv_event_t* e) {
         if(sig.rolling) prose(card,W(W_ROLLING_HINT),&aether_font_20,MUTED);
         if(!strcmp(sig.protocol,"RAW")) full_button(card,W(W_RAW_LAB),BLUE,library_raw,i);
     }
-    full_button(m,W(W_CLOSE),0x21262d,close_modal,0);
+    full_button(m,W(W_EDIT),SG_INSET,library_edit,0);
+    full_button(m,W(W_CLOSE),SG_INSET,close_modal,0);
 }
-static void library_build(void) {
-    if(!lib_root) return;
-    lv_obj_clean(lib_root); root_style(lib_root);
-    lv_obj_t* h=header(lib_root,W(W_LIBRARY));
-    if(!wide()) { lv_obj_set_height(h,LV_SIZE_CONTENT); h=box(lib_root,LV_FLEX_FLOW_ROW,false); }
-    button(h,W(W_SEARCH),OS_CHIP_H,0x21262d,search_open,0);
-    button(h,W(W_ADD),OS_CHIP_H,BLUE,wizard_open,0);
-    panes(lib_root,&lib_list,&lib_detail,44);
-    if(!ensure_library()) { prose(lib_list,W(W_INDEX_ERROR),&aether_font_26,MUTED); return; }
-    uint32_t first=0; bool shown=false;
-    for(int favorite=1;favorite>=0;favorite--) for(size_t i=0;i<library->remote_count;i++) {
-        sg_remote_t* r=&library->remotes[i]; if(r->favorite!=favorite || !matches(r->name,filter)) continue;
-        if(!first) first=r->id;
-        if(r->id==selected_remote) shown=true;
-    }
-    if(!shown) selected_remote=first;
-    for(int favorite=1;favorite>=0;favorite--) for(size_t i=0;i<library->remote_count;i++) {
-        sg_remote_t* r=&library->remotes[i]; if(r->favorite!=favorite || !matches(r->name,filter)) continue;
-        lv_obj_t* row=box(lib_list,LV_FLEX_FLOW_COLUMN,true); lv_obj_set_clickable(row,true);
-        lv_obj_set_height(row,OS_ROW_MIN); lv_obj_set_style_pad_row(row,4,0);
-        lv_obj_set_flex_align(row,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_START);
-        lv_obj_set_style_border_width(row,r->id==selected_remote?2:0,0);
-        lv_obj_set_style_border_color(row,lv_color_hex(BLUE),0);
-        lv_obj_t* name=prose(row,r->name,&aether_font_26,0xffffff); lv_label_set_long_mode(name,LV_LABEL_LONG_MODE_DOTS);
-        size_t buttons=sg_library_button_count(library,r->id);
-        char meta[96]; if(buttons==1) snprintf(meta,sizeof(meta),"%s",W(W_ONE_BUTTON));
-        else snprintf(meta,sizeof(meta),W(W_BUTTONS_N),(unsigned)buttons);
-        if(r->favorite) { strncat(meta," · ",sizeof(meta)-strlen(meta)-1); strncat(meta,W(W_FAVORITE),sizeof(meta)-strlen(meta)-1); }
-        label(row,meta,&aether_font_20,MUTED);
-        lv_obj_add_event_cb(row,select_remote,LV_EVENT_CLICKED,(void*)(uintptr_t)r->id);
-    }
-    if(!first) prose(lib_list,*filter?W(W_NO_MATCH):W(W_EMPTY_LIBRARY),&aether_font_26,MUTED);
-    sg_remote_t* r=remote(selected_remote);
-    if(!r) { prose(lib_detail,W(W_LIBRARY_HINT),&aether_font_26,MUTED); return; }
-    prose(lib_detail,r->name,&aether_font_32,0xffffff);
-    for(size_t i=0;i<library->button_count;i++) if(library->buttons[i].remote==r->id) {
+static void send_status_restore(void) {
+    if(!send_status) return;
+    lv_label_set_text(send_status,""); lv_obj_set_style_text_color(send_status,lv_color_hex(MUTED),0);
+    for(size_t i=0;i<library->button_count;i++) if(library->buttons[i].remote==selected_remote) {
         board_subghz_signal_t sig;
         if(port.load(library->buttons[i].file,&sig,NULL,0,NULL)) {
-            char radio[64]; radio_text(&sig,radio,sizeof(radio));
-            char caption[112]; snprintf(caption,sizeof(caption),"%s · %s",sig.protocol,radio);
-            prose(lib_detail,caption,&aether_font_20,MUTED);
+            char radio[64]; radio_text(&sig,radio,sizeof(radio)); lv_label_set_text(send_status,radio);
         }
         break;
     }
-    lv_obj_set_style_pad_row(lib_detail,8,0);
-    lv_obj_t* row=NULL; size_t n=0;
-    for(size_t i=0;i<library->button_count;i++) if(library->buttons[i].remote==r->id) {
-        if(n%2==0) row=box(lib_detail,LV_FLEX_FLOW_ROW,false);
-        lv_obj_t* b=button(row,library->buttons[i].name,OS_ROW_MIN,BLUE,send_button,i);
-        lv_obj_set_width(b,0); lv_obj_set_flex_grow(b,1);
-        lv_obj_t* caption=lv_obj_get_child(b,0); lv_obj_set_width(caption,LV_PCT(100));
-        lv_label_set_long_mode(caption,LV_LABEL_LONG_MODE_DOTS); n++;
+}
+static void favorites_changed(lv_event_t* e) {
+    favorites_only=(uintptr_t)lv_event_get_user_data(e)!=0; remote_detail=false; library_build();
+}
+static void add_button(lv_event_t* e) {
+    (void)e; subghz_workbench_detect(selected_remote);
+}
+static void library_build(void) {
+    if(!lib_root) return;
+    send_status=NULL; send_status_until=0;
+    lv_obj_clean(lib_root);
+    if(!library_embedded) { root_style(lib_root); if(port.chrome) port.chrome(lib_root,SG_REMOTES); }
+    lv_obj_t* body=box(lib_root,wide()?LV_FLEX_FLOW_ROW:LV_FLEX_FLOW_COLUMN,false);
+    lv_obj_set_height(body,0); lv_obj_set_flex_grow(body,1); lv_obj_set_style_pad_column(body,24,0);
+    lv_obj_t* left=box(body,LV_FLEX_FLOW_COLUMN,false);
+    lv_obj_t* right=NULL;
+    if(wide()) {
+        lv_obj_set_size(left,LV_PCT(37),LV_PCT(100));
+        right=box(body,LV_FLEX_FLOW_COLUMN,false); lv_obj_set_size(right,0,LV_PCT(100)); sg_grow(right);
+    } else { lv_obj_set_height(left,0); lv_obj_set_flex_grow(left,1); }
+    if(!ensure_library()) { prose(left,W(W_INDEX_ERROR),&aether_font_26,MUTED); return; }
+    uint32_t first=0; bool shown=false;
+    for(int favorite=1;favorite>=0;favorite--) for(size_t i=0;i<library->remote_count;i++) {
+        sg_remote_t* r=&library->remotes[i];
+        if(r->favorite!=favorite || (favorites_only && !r->favorite) || !matches(r->name,filter)) continue;
+        if(!first) first=r->id;
+        if(r->id==selected_remote) shown=true;
     }
-    row=box(lib_detail,LV_FLEX_FLOW_ROW,false);
-    lv_obj_set_flex_grow(button(row,W(W_EDIT),OS_ROW_MIN,0x21262d,library_edit,0),1);
-    lv_obj_set_flex_grow(button(row,W(W_SIGNALS),OS_ROW_MIN,0x21262d,library_signals,0),1);
-    prose(lib_detail,W(W_CONFIRM_EACH),&aether_font_20,MUTED);
+    if(!shown) { selected_remote=first; remote_detail=false; }
+    const bool controls=!wide() && remote_detail && remote(selected_remote);
+    lv_obj_t* h=sg_row(left,controls?64:wide()?72:96);
+    char breadcrumb[96];
+    if(controls) snprintf(breadcrumb,sizeof(breadcrumb),"%s / %s",W(W_LIBRARY),remote(selected_remote)->name);
+    lv_obj_t* title=label(h,controls?breadcrumb:W(W_LIBRARY),controls?&aether_font_20:&aether_font_32,controls?MUTED:SG_TEXT);
+    sg_grow(title); lv_label_set_long_mode(title,LV_LABEL_LONG_MODE_DOTS);
+    if(!controls) button(h,wide()?W(W_SEARCH):W(W_ADD),OS_CHIP_H,wide()?SG_CARD:BLUE,wide()?search_open:wizard_open,0);
+    if(!wide() && !controls) {
+        full_button(left,W(W_SEARCH),SG_INSET,search_open,0);
+        lv_obj_t* filters=sg_row(left,OS_CHIP_H); lv_obj_set_style_pad_column(filters,32,0);
+        sg_grow(button(filters,W(W_ALL),OS_CHIP_H,favorites_only?SG_CARD:SG_TINT,favorites_changed,0));
+        sg_grow(button(filters,W(W_FAVORITES),OS_CHIP_H,favorites_only?SG_TINT:SG_CARD,favorites_changed,1));
+    }
+    if(!controls) {
+        lib_list=sg_scroll(left);
+        for(int favorite=1;favorite>=0;favorite--) for(size_t i=0;i<library->remote_count;i++) {
+            sg_remote_t* r=&library->remotes[i];
+            if(r->favorite!=favorite || (favorites_only && !r->favorite) || !matches(r->name,filter)) continue;
+            lv_obj_t* row=box(lib_list,LV_FLEX_FLOW_ROW,true);
+            lv_obj_set_clickable(row,true); lv_obj_set_height(row,112); lv_obj_set_style_pad_all(row,20,0);
+            lv_obj_set_flex_align(row,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_border_width(row,wide() && r->id==selected_remote?2:0,0);
+            lv_obj_set_style_border_color(row,lv_color_hex(BLUE),0);
+            label(row,AETHER_SYM_SUBGHZ,&aether_icons_40,r->favorite?SG_LILAC:MUTED);
+            lv_obj_t* g=box(row,LV_FLEX_FLOW_COLUMN,false); sg_grow(g); lv_obj_set_style_pad_row(g,6,0);
+            lv_obj_t* name=prose(g,r->name,&aether_font_26,SG_TEXT); lv_label_set_long_mode(name,LV_LABEL_LONG_MODE_DOTS);
+            size_t buttons=sg_library_button_count(library,r->id); char meta[96];
+            if(buttons==1) snprintf(meta,sizeof(meta),"%s",W(W_ONE_BUTTON));
+            else snprintf(meta,sizeof(meta),W(W_BUTTONS_N),(unsigned)buttons);
+            for(size_t j=0;j<library->button_count;j++) if(library->buttons[j].remote==r->id) {
+                board_subghz_signal_t sig;
+                if(port.load(library->buttons[j].file,&sig,NULL,0,NULL) && sig.protocol[0]) {
+                    size_t at=strlen(meta); snprintf(meta+at,sizeof(meta)-at," · %s",sig.protocol);
+                }
+                break;
+            }
+            lv_obj_t* count=prose(g,meta,&aether_font_20,MUTED); lv_label_set_long_mode(count,LV_LABEL_LONG_MODE_DOTS);
+            label(row,r->favorite?"FAV":"›",&aether_font_26,SG_LILAC);
+            lv_obj_add_event_cb(row,select_remote,LV_EVENT_CLICKED,(void*)(uintptr_t)r->id);
+        }
+        if(!first) prose(lib_list,*filter?W(W_NO_MATCH):W(W_EMPTY_LIBRARY),&aether_font_26,MUTED);
+        if(!wide()) prose(left,W(W_REMOTE_FILES_HINT),&aether_font_20,MUTED);
+    } else right=left;
+    if(!right) return;
+    sg_remote_t* r=remote(selected_remote);
+    if(!r) { prose(right,W(W_LIBRARY_HINT),&aether_font_26,MUTED); return; }
+    lib_detail=box(right,LV_FLEX_FLOW_COLUMN,true);
+    lv_obj_set_height(lib_detail,0); lv_obj_set_flex_grow(lib_detail,1); lv_obj_set_style_pad_row(lib_detail,8,0);
+    lv_obj_t* head=box(lib_detail,LV_FLEX_FLOW_COLUMN,false); lv_obj_set_style_pad_row(head,4,0);
+    prose(head,r->name,&aether_font_32,SG_TEXT);
+    send_status=prose(head,"",&aether_font_20,MUTED); lv_label_set_long_mode(send_status,LV_LABEL_LONG_MODE_DOTS);
+    send_status_restore();
+    lv_obj_t* grid=sg_scroll(lib_detail); lv_obj_t* row=NULL; size_t n=0;
+    if(!wide()) {
+        size_t rows=(sg_library_button_count(library,r->id)+1)/2;
+        lv_obj_set_height(lib_detail,LV_SIZE_CONTENT); lv_obj_set_flex_grow(lib_detail,0);
+        lv_obj_set_height(grid,rows?(rows>2?304:(int)rows*160-16):0); lv_obj_set_flex_grow(grid,0);
+    }
+    for(size_t i=0;i<library->button_count;i++) if(library->buttons[i].remote==r->id) {
+        if(n%2==0) row=sg_row(grid,wide()?OS_ROW_MIN:144);
+        lv_obj_t* b=button(row,library->buttons[i].name,wide()?OS_ROW_MIN:144,SG_TINT,send_button,i); sg_grow(b);
+        lv_obj_t* caption=lv_obj_get_child(b,0); lv_obj_set_width(caption,LV_PCT(100));
+        lv_label_set_long_mode(caption,LV_LABEL_LONG_MODE_DOTS);
+        board_subghz_signal_t sig;
+        if(port.load(library->buttons[i].file,&sig,NULL,0,NULL) && sig.rolling) lv_obj_add_state(b,LV_STATE_DISABLED);
+        n++;
+    }
+    row=sg_row(lib_detail,96); lv_obj_set_style_pad_column(row,32,0);
+    sg_grow(button(row,W(W_ADD_BUTTON),OS_CHIP_H,BLUE,add_button,0));
+    sg_grow(button(row,W(W_DETAILS),OS_CHIP_H,SG_INSET,library_signals,0));
+    if(!wide()) full_button(right,W(W_EDIT_REMOTE),SG_INSET,library_edit,0);
 }
 static lv_timer_t* workbench_timer;
 static bool library_wide,tool_wide;
 static void timer_start(void) { if(!workbench_timer) workbench_timer=lv_timer_create(workbench_tick,200,NULL); }
-static void library_create(lv_obj_t* root) { lib_root=root; library_wide=wide(); library_build(); timer_start(); }
-static void library_destroy(void) { os_input_hide(); os_modal_close(); lib_root=lib_list=lib_detail=NULL; }
+static void library_create(lv_obj_t* root) { library_embedded=false; lib_root=root; library_wide=wide(); library_build(); timer_start(); }
+void subghz_workbench_library_unmount(void) {
+    lib_root=lib_list=lib_detail=send_status=NULL;
+}
+void subghz_workbench_library_mount(lv_obj_t* root) {
+    library_embedded=true; lib_root=root; library_wide=wide(); library_build(); timer_start();
+}
+bool subghz_workbench_library_back(void) {
+    if(!wide() && remote_detail) { remote_detail=false; library_build(); return true; }
+    return false;
+}
+static void library_destroy(void) { os_input_hide(); os_modal_close(); subghz_workbench_library_unmount(); }
 void subghz_workbench_library_open(void) {
     port.pause(); static const os_view_t v={.on_create=library_create,.on_destroy=library_destroy}; os_view_push(&v);
 }
@@ -497,13 +614,16 @@ static void wizard_start(void) {
 }
 static void wizard_repeat(lv_event_t* e) { (void)e; wizard_start(); }
 static void wizard_save(lv_event_t* e) {
-    (void)e; subghz_workbench_save(&tool_signal,tool_pulses,tool_count,NULL);
+    (void)e;
+    if(wizard_remote && remote(wizard_remote)) {
+        if(prepare_save(&tool_signal,tool_pulses,tool_count,NULL)) save_form_for_remote(wizard_remote);
+    } else subghz_workbench_save(&tool_signal,tool_pulses,tool_count,NULL);
 }
 static void progress_bar(lv_obj_t* parent,int value) {
     tool_bar=lv_bar_create(parent); lv_obj_set_size(tool_bar,LV_PCT(100),16);
     lv_bar_set_range(tool_bar,0,100); lv_bar_set_value(tool_bar,value,LV_ANIM_OFF);
     lv_obj_set_style_bg_opa(tool_bar,LV_OPA_COVER,LV_PART_MAIN);
-    lv_obj_set_style_bg_color(tool_bar,lv_color_hex(0x21262d),LV_PART_MAIN);
+    lv_obj_set_style_bg_color(tool_bar,lv_color_hex(SG_INSET),LV_PART_MAIN);
     lv_obj_set_style_bg_color(tool_bar,lv_color_hex(BLUE),LV_PART_INDICATOR);
 }
 static void result_signal(board_subghz_signal_t* sig) {
@@ -519,6 +639,7 @@ static void result_signal(board_subghz_signal_t* sig) {
     }
 }
 static void show_result(lv_obj_t* p,const board_subghz_signal_t* sig) {
+    lv_obj_set_style_pad_row(p,8,0);
     lv_obj_t* h=box(p,LV_FLEX_FLOW_ROW,false);
     lv_obj_set_flex_align(h,LV_FLEX_ALIGN_SPACE_BETWEEN,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
     lv_obj_t* protocol=label(h,sig->protocol,&aether_font_32,0xffffff);
@@ -543,57 +664,57 @@ static void show_result(lv_obj_t* p,const board_subghz_signal_t* sig) {
     }
 }
 static void wizard_build(void) {
-    lv_obj_t* h=header(tool_root,W(W_DETECT));
-    char number[12]; snprintf(number,sizeof(number),"%d / 3",wizard_phase);
-    label(h,number,&aether_font_26,MUTED); button(h,W(W_CANCEL),OS_CHIP_H,0x21262d,tool_cancel,0);
-    panes(tool_root,&tool_left,&tool_right,49);
-    const int steps[]={W_STEP_NOISE,W_STEP_CHANNEL,W_STEP_PROTOCOL};
+    panes(tool_root,&tool_left,&tool_right,38);
+    lv_obj_t* steps=box(tool_left,LV_FLEX_FLOW_COLUMN,true);
+    lv_obj_set_style_pad_row(steps,8,0);
+    prose(steps,W(wizard_remote?W_ADD_BUTTON:W_DETECT),&aether_font_32,SG_TEXT);
+    sg_remote_t* r=remote(wizard_remote);
+    if(r) prose(steps,r->name,&aether_font_20,MUTED);
+    const int titles[]={W_STEP_NOISE,W_STEP_CHANNEL,W_STEP_PROTOCOL};
     for(int i=0;i<3;i++) {
-        bool complete=i+1<wizard_phase || wizard_done;
-        bool active=i+1==wizard_phase && !wizard_done;
-        lv_obj_t* row=box(tool_left,LV_FLEX_FLOW_ROW,true); lv_obj_set_height(row,OS_ROW_MIN);
-        lv_obj_set_style_border_width(row,active?2:0,0); lv_obj_set_style_border_color(row,lv_color_hex(BLUE),0);
-        lv_obj_set_flex_align(row,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
-        if(complete) label(row,AETHER_SYM_CHECK,&aether_icons_28,GREEN);
-        else { snprintf(number,sizeof(number),"%d",i+1); label(row,number,&aether_font_26,active?0xffffff:MUTED); }
-        lv_obj_t* t=label(row,W(steps[i]),&aether_font_26,complete||active?0xffffff:MUTED);
-        lv_obj_set_flex_grow(t,1); lv_label_set_long_mode(t,LV_LABEL_LONG_MODE_WRAP);
+        char text[96]; snprintf(text,sizeof(text),"%d   %s",i+1,W(titles[i]));
+        prose(steps,text,&aether_font_26,i+1==wizard_phase?SG_LILAC:MUTED);
     }
+    lv_obj_t* content=sg_scroll(tool_right);
+    lv_obj_t* actions=sg_row(tool_right,OS_ROW_MIN);
     if(wizard_failed) {
-        prose(tool_right,W(W_RADIO_ERROR),&aether_font_26,0xffffff);
-        full_button(tool_right,W(W_REPEAT),BLUE,wizard_repeat,0);
+        prose(content,W(W_RADIO_ERROR),&aether_font_26,SG_TEXT);
+        sg_grow(button(actions,W(W_REPEAT),OS_ROW_MIN,BLUE,wizard_repeat,0));
+        sg_grow(button(actions,W(W_CANCEL),OS_ROW_MIN,SG_INSET,tool_cancel,0));
     } else if(wizard_done) {
-        show_result(tool_right,&tool_signal);
-        lv_obj_t* row=box(tool_right,LV_FLEX_FLOW_ROW,false);
-        lv_obj_set_flex_grow(button(row,W(W_REPEAT),OS_ROW_MIN,0x21262d,wizard_repeat,0),1);
-        lv_obj_set_flex_grow(button(row,W(W_SAVE_BUTTON),OS_ROW_MIN,BLUE,wizard_save,0),1);
+        show_result(content,&tool_signal);
+        sg_grow(button(actions,W(W_REPEAT),OS_ROW_MIN,SG_INSET,wizard_repeat,0));
+        sg_grow(button(actions,W(W_SAVE_BUTTON),OS_ROW_MIN,BLUE,wizard_save,0));
     } else if(wizard_unknown) {
-        prose(tool_right,W(W_NOT_RECOGNIZED),&aether_font_32,0xffffff);
-        prose(tool_right,W(W_UNKNOWN_HINT),&aether_font_20,MUTED);
-        char radio[64]; radio_text(&tool_signal,radio,sizeof(radio)); label(tool_right,radio,&aether_font_20,MUTED);
-        if(tool_count) full_button(tool_right,W(W_SAVE_RAW),BLUE,wizard_save,0);
-        full_button(tool_right,W(W_REPEAT),0x21262d,wizard_repeat,0);
-    } else if(wizard_phase==1) {
-        prose(tool_right,W(W_REST_REMOTE),&aether_font_32,0xffffff);
-        prose(tool_right,W(W_DONT_PRESS),&aether_font_26,0xffffff);
-        label(tool_right,W(W_MEASURING),&aether_font_20,MUTED); progress_bar(tool_right,0);
-        tool_status=label(tool_right,"",&aether_font_26,0xffffff);
-        prose(tool_right,W(W_PRESS_LATER),&aether_font_20,MUTED);
-    } else if(wizard_phase==2) {
-        int instruction=detection.phase==SG_RELEASE?W_RELEASE_BUTTON:
-                        detection.phase==SG_PRESS_AGAIN?W_PRESS_AGAIN:W_HOLD_BUTTON;
-        prose(tool_right,W(instruction),&aether_font_32,0xffffff);
-        label(tool_right,W(detection.phase==SG_SEARCH?W_SEARCHING:W_VERIFY_CHANNEL),&aether_font_20,MUTED);
-        tool_status=label(tool_right,"",&aether_font_32,0xffffff);
-        tool_aux=prose(tool_right,W(W_WAIT_SIGNAL),&aether_font_26,GREEN);
-        prose(tool_right,W(detection.phase==SG_SEARCH?W_SCAN_HINT:W_RELEASE_HINT),&aether_font_20,MUTED);
-        if(lv_tick_get()-phase_started>15000) full_button(tool_right,W(W_REPEAT),0x21262d,wizard_repeat,0);
+        prose(content,W(W_NOT_RECOGNIZED),&aether_font_32,SG_TEXT);
+        prose(content,W(W_UNKNOWN_HINT),&aether_font_20,MUTED);
+        char radio[64]; radio_text(&tool_signal,radio,sizeof(radio)); prose(content,radio,&aether_font_20,MUTED);
+        sg_grow(button(actions,W(W_REPEAT),OS_ROW_MIN,SG_INSET,wizard_repeat,0));
+        if(tool_count) sg_grow(button(actions,W(W_SAVE_RAW),OS_ROW_MIN,BLUE,wizard_save,0));
     } else {
-        prose(tool_right,W(W_KEEP_PRESSING),&aether_font_32,0xffffff);
-        label(tool_right,W(W_ANALYZING),&aether_font_26,0xffffff);
-        char radio[64]; radio_text(&tool_signal,radio,sizeof(radio)); label(tool_right,radio,&aether_font_20,MUTED);
-        tool_status=label(tool_right,W(W_CHECKING_PROTOCOL),&aether_font_20,MUTED);
-        prose(tool_right,W(W_NOT_CONFIRMED),&aether_font_20,MUTED);
+        if(wizard_phase==1) {
+            prose(content,W(W_DONT_PRESS),&aether_font_32,SG_TEXT);
+            prose(content,W(W_MEASURING),&aether_font_20,MUTED); progress_bar(content,0);
+            tool_status=prose(content,"",&aether_font_26,SG_GREEN);
+            prose(content,W(W_PRESS_LATER),&aether_font_20,MUTED);
+        } else if(wizard_phase==2) {
+            int instruction=detection.phase==SG_RELEASE?W_RELEASE_BUTTON:
+                            detection.phase==SG_PRESS_AGAIN?W_PRESS_AGAIN:W_HOLD_BUTTON;
+            prose(content,W(instruction),&aether_font_32,SG_TEXT);
+            tool_status=prose(content,"",&aether_font_32,SG_TEXT);
+            tool_aux=prose(content,W(W_WAIT_SIGNAL),&aether_font_20,GREEN);
+            prose(content,W(detection.phase==SG_SEARCH?W_SCAN_HINT:W_RELEASE_HINT),&aether_font_20,MUTED);
+        } else {
+            prose(content,W(W_KEEP_PRESSING),&aether_font_32,SG_TEXT);
+            prose(content,W(W_ANALYZING),&aether_font_26,SG_TEXT);
+            char radio[64]; radio_text(&tool_signal,radio,sizeof(radio)); prose(content,radio,&aether_font_20,MUTED);
+            tool_status=prose(content,W(W_CHECKING_PROTOCOL),&aether_font_20,MUTED);
+        }
+        sg_grow(button(actions,W(W_CANCEL),OS_ROW_MIN,SG_INSET,tool_cancel,0));
+    }
+    for(uint32_t i=0;i<lv_obj_get_child_count(actions);i++) {
+        lv_obj_t* l=lv_obj_get_child(lv_obj_get_child(actions,i),0);
+        lv_obj_set_width(l,LV_PCT(100)); lv_label_set_long_mode(l,LV_LABEL_LONG_MODE_DOTS);
     }
 }
 static uint8_t channel_observations(sg_observation_t* out) {
@@ -725,62 +846,69 @@ static void results_open(lv_event_t* e) {
     for(size_t i=0;i<job->found;i++) {
         const flipper_subghz_decode_result_t* r=&job->results[i];
         char title[96]; snprintf(title,sizeof(title),"%s · %u",r->decoded.protocol,(unsigned)r->frames);
-        full_button(m,title,i==result_index?BLUE:0x21262d,choose_result,i);
+        full_button(m,title,i==result_index?BLUE:SG_INSET,choose_result,i);
         prose(m,r->decoded.text,&aether_font_20,MUTED);
     }
     if(job->found==RESULTS_MAX) prose(m,W(W_RESULT_LIMIT),&aether_font_20,MUTED);
-    full_button(m,W(W_CLOSE),0x21262d,close_modal,0);
+    full_button(m,W(W_CLOSE),SG_INSET,close_modal,0);
+}
+static void raw_keep(lv_event_t* e) {
+    (void)e; subghz_workbench_save(&tool_signal,tool_pulses,tool_count,tool_file[0]?tool_file:NULL);
 }
 static void raw_build(void) {
-    lv_obj_t* h=header(tool_root,W(W_RAW_LAB)); char radio[64]; radio_text(&tool_signal,radio,sizeof(radio));
-    if(wide()) label(h,radio,&aether_font_20,MUTED);
-    panes(tool_root,&tool_left,&tool_right,60); lv_obj_set_style_pad_row(tool_right,6,0);
-    lv_obj_t* name=prose(tool_left,tool_file[0]?tool_file:W(W_RAW_CAPTURE),&aether_font_26,0xffffff);
-    lv_label_set_long_mode(name,LV_LABEL_LONG_MODE_DOTS);
-    if(!wide()) label(tool_left,radio,&aether_font_20,MUTED);
+    panes(tool_root,&tool_left,&tool_right,56);
+    char radio[64]; radio_text(&tool_signal,radio,sizeof(radio));
+    sg_heading(tool_left,W(W_RAW_LAB),tool_file[0]?tool_file:radio);
     graph=box(tool_left,LV_FLEX_FLOW_COLUMN,true);
-    lv_obj_set_height(graph,wide()?lv_display_get_vertical_resolution(NULL)-464:230);
-    lv_obj_set_style_pad_all(graph,12,0); lv_obj_set_style_border_width(graph,1,0);
-    lv_obj_set_style_border_color(graph,lv_color_hex(0x30363d),0);
+    lv_obj_set_height(graph,0); lv_obj_set_flex_grow(graph,1);
+    lv_obj_set_style_pad_all(graph,16,0);
+    if(!wide()) { lv_obj_set_height(graph,184); lv_obj_set_flex_grow(graph,0); }
     trace=lv_line_create(graph); lv_obj_set_size(trace,LV_PCT(100),LV_PCT(100));
-    lv_obj_set_style_line_width(trace,2,0); lv_obj_set_style_line_color(trace,lv_color_hex(GREEN),0);
+    lv_obj_set_style_line_width(trace,2,0); lv_obj_set_style_line_color(trace,lv_color_hex(SG_LILAC),0);
     lv_obj_add_event_cb(graph,raw_resized,LV_EVENT_SIZE_CHANGED,NULL);
     lv_obj_t* axis=box(tool_left,LV_FLEX_FLOW_ROW,false);
     lv_obj_set_flex_align(axis,LV_FLEX_ALIGN_SPACE_BETWEEN,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
-    axis_start=label(axis,"",&aether_font_20,MUTED); axis_mid=label(axis,"",&aether_font_20,MUTED); axis_end=label(axis,"",&aether_font_20,MUTED);
-    lv_obj_t* pan=box(tool_left,LV_FLEX_FLOW_COLUMN,false);
+    axis_start=label(axis,"",&aether_font_20,MUTED); axis_mid=NULL; axis_end=label(axis,"",&aether_font_20,MUTED);
+    lv_obj_t* controls=sg_row(tool_left,96); lv_obj_set_style_pad_column(controls,32,0);
+    lv_obj_t* minus=button(controls,W(W_ZOOM_OUT),OS_CHIP_H,SG_CARD,zoom_changed,0);
+    lv_obj_set_width(minus,128);
+    lv_obj_t* pan=box(controls,LV_FLEX_FLOW_COLUMN,false); sg_grow(pan);
     lv_obj_set_height(pan,64); lv_obj_set_style_pad_hor(pan,16,0);
     lv_obj_set_flex_align(pan,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_START);
     pan_slider=lv_slider_create(pan); lv_obj_set_size(pan_slider,LV_PCT(100),12);
     lv_slider_set_range(pan_slider,0,1000); lv_obj_set_ext_click_area(pan_slider,38);
     lv_slider_set_value(pan_slider,raw_total>raw_window?raw_start*1000/(raw_total-raw_window):0,LV_ANIM_OFF);
     lv_obj_add_event_cb(pan_slider,pan_changed,LV_EVENT_VALUE_CHANGED,NULL);
-    lv_obj_t* controls=box(tool_left,LV_FLEX_FLOW_ROW,false); lv_obj_set_style_pad_top(controls,0,0);
-    lv_obj_set_flex_grow(button(controls,W(W_ZOOM_OUT),OS_ROW_MIN,0x21262d,zoom_changed,0),1);
-    lv_obj_set_flex_grow(button(controls,W(W_ZOOM_IN),OS_ROW_MIN,0x21262d,zoom_changed,1),1);
-    decode_button=button(controls,W(W_DECODE),OS_ROW_MIN,BLUE,raw_decode,0); lv_obj_set_flex_grow(decode_button,1);
-    if(job && !atomic_load_explicit(&job->done,memory_order_acquire)) {
-        lv_obj_add_state(decode_button,LV_STATE_DISABLED);
-        prose(tool_right,W(W_ANALYZING),&aether_font_32,0xffffff); progress_bar(tool_right,0);
-        tool_status=prose(tool_right,W(W_RAW_READONLY),&aether_font_20,MUTED);
-    } else if(job && job->ok && job->found) {
-        board_subghz_signal_t sig; result_signal(&sig); show_result(tool_right,&sig);
-        full_button(tool_right,W(W_SAVE_REMOTE),BLUE,raw_save,0);
-        if(job->found>1) full_button(tool_right,W(W_RESULTS),0x21262d,results_open,0);
-        prose(tool_right,W(W_RAW_KEPT),&aether_font_20,MUTED);
+    lv_obj_t* plus=button(controls,W(W_ZOOM_IN),OS_CHIP_H,SG_CARD,zoom_changed,1);
+    lv_obj_set_width(plus,128);
+    lv_obj_t* content=sg_scroll(tool_right);
+    bool busy=job && !atomic_load_explicit(&job->done,memory_order_acquire);
+    bool decoded=job && !busy && job->ok && job->found;
+    if(busy) {
+        prose(content,W(W_ANALYZING),&aether_font_32,SG_TEXT); progress_bar(content,0);
+    } else if(decoded) {
+        board_subghz_signal_t sig; result_signal(&sig); show_result(content,&sig);
     } else {
-        prose(tool_right,job?W(job->ok?W_NOT_RECOGNIZED:W_DECODE_ERROR):W(W_RAW_CAPTURE),&aether_font_32,0xffffff);
-        prose(tool_right,W(W_RAW_HINT),&aether_font_26,MUTED);
-        prose(tool_right,W(W_RAW_READONLY),&aether_font_20,MUTED);
-        if(tool_file[0]) full_button(tool_right,W(W_SAVE_REMOTE),BLUE,raw_save,0);
+        sg_heading(content,job?W(job->ok?W_NOT_RECOGNIZED:W_DECODE_ERROR):W(W_RAW_CAPTURE),W(W_RAW_HINT));
     }
-    if(tool_count==RUNS_MAX) prose(tool_right,W(W_CAPTURE_LIMIT),&aether_font_20,MUTED);
+    tool_status=prose(content,"",&aether_font_20,SG_GREEN);
+    if(tool_count==RUNS_MAX) prose(content,W(W_CAPTURE_LIMIT),&aether_font_20,MUTED);
+    lv_obj_t* row=sg_row(tool_right,OS_ROW_MIN);
+    decode_button=button(row,W(decoded?W_SAVE_REMOTE:W_DECODE),OS_ROW_MIN,BLUE,decoded?raw_save:raw_decode,0); sg_grow(decode_button);
+    if(busy) lv_obj_add_state(decode_button,LV_STATE_DISABLED);
+    sg_grow(button(row,W(decoded && job->found>1?W_RESULTS:W_SAVE_RAW),OS_ROW_MIN,SG_INSET,decoded && job->found>1?results_open:raw_keep,0));
+
+    for(uint32_t i=0;i<lv_obj_get_child_count(row);i++) {
+        lv_obj_t* l=lv_obj_get_child(lv_obj_get_child(row,i),0);
+        lv_obj_set_width(l,LV_PCT(100)); lv_label_set_long_mode(l,LV_LABEL_LONG_MODE_DOTS);
+    }
 }
 static void tool_build(void) {
     if(!tool_root) return;
     trace=graph=axis_start=axis_mid=axis_end=pan_slider=decode_button=NULL;
     tool_status=tool_aux=tool_bar=NULL;
     lv_obj_clean(tool_root); root_style(tool_root);
+    if(port.chrome) port.chrome(tool_root,tool_kind==TOOL_WIZARD?SG_CAPTURE:SG_FILES);
     if(tool_kind==TOOL_WIZARD) wizard_build(); else raw_build();
     lv_obj_update_layout(tool_root); if(tool_kind==TOOL_RAW) raw_draw();
 }
@@ -797,7 +925,11 @@ static void tool_destroy(void) {
 }
 static const os_view_t TOOL_VIEW={.on_create=tool_create,.on_destroy=tool_destroy};
 static void wizard_open(lv_event_t* e) {
-    (void)e; if(!ensure_library()) { notice(W(W_INDEX_ERROR)); return; }
+    (void)e; subghz_workbench_detect(0);
+}
+void subghz_workbench_detect(uint32_t remote_id) {
+    if(!ensure_library()) { notice(W(W_INDEX_ERROR)); return; }
+    wizard_remote=remote_id; port.pause();
     tool_kind=TOOL_WIZARD; tool_file[0]=0; os_view_push(&TOOL_VIEW);
 }
 void subghz_workbench_raw_open(const board_subghz_signal_t* sig,const int32_t* pulses,size_t count,const char* name) {
@@ -813,6 +945,10 @@ void subghz_workbench_raw_open(const board_subghz_signal_t* sig,const int32_t* p
 }
 static void workbench_tick(lv_timer_t* t) {
     (void)t;
+    if(send_status_until && (int32_t)(lv_tick_get()-send_status_until)>=0) {
+        send_status_until=0;
+        send_status_restore();
+    }
     if(lib_root && library_wide!=wide()) { library_wide=wide(); library_build(); }
     if(tool_root && tool_wide!=wide()) { tool_wide=wide(); tool_build(); }
     if(!tool_root) return;
@@ -826,5 +962,7 @@ static void workbench_tick(lv_timer_t* t) {
 void subghz_workbench_cleanup(void) {
     if(workbench_timer) { lv_timer_delete(workbench_timer); workbench_timer=NULL; }
     tool_wake_set(false); job_cancel(); pending_free(); free(library); library=NULL; library_ready=false;
-    filter[0]=0; selected_remote=0;
+    filter[0]=0; selected_remote=0; remote_detail=favorites_only=false; send_status_until=0;
+    subghz_workbench_library_unmount();
+    choice_signal=NULL; choice_pulses=NULL; choice_count=0;
 }

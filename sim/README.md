@@ -66,6 +66,8 @@ background maximum, release/repress confirmation and a stronger fluctuating
 927 MHz interferer beside a 433.92 MHz remote. It requires an isolated `AETHER_SIM_SD`
 and supplies the keyboard fixture. It taps actual controls and checks A/B file
 separation, rename/search/unlink, RAW preservation, fonts and pan-slider ends.
+It also checks direct send without confirmation, adding a button to the selected
+remote, and action visibility without scrolling before and after rotation.
 Set `AETHER_SUBGHZ_SHOTS` to an existing scratch directory for each rendered
 state, `AETHER_SUBGHZ_SPANISH=1` for Spanish, or `AETHER_SUBGHZ_NOISY=1` to
 exercise four-preset failure and the RAW fallback. Offline decoding and `.sub`
