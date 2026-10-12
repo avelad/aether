@@ -617,10 +617,19 @@ static volatile bool s_sp_stop;
 static bool s_spectrum;
 static volatile uint16_t s_sp_rate_x10, s_sp_step_us;
 
+/* Espectro's extended middle band starts at 378 MHz, below the remote
+ * analyser's historical antenna boundary. Keep its entire band on 434. */
+static Driver::Cc1101RfSwitch spectrum_switch_for(uint32_t hz)
+{
+    if (hz < 378000000u) return Driver::Cc1101RfSwitch::k315Mhz;
+    if (hz < 749000000u) return Driver::Cc1101RfSwitch::k434Mhz;
+    return Driver::Cc1101RfSwitch::k868_915Mhz;
+}
+
 static void spectrum_task(void *arg)
 {
     (void)arg;
-    Driver::Cc1101RfSwitch path = switch_for(s_sp_freq[0]);
+    Driver::Cc1101RfSwitch path = spectrum_switch_for(s_sp_freq[0]);
     set_antenna(path);
 
     for (uint16_t i = 0; i < s_sp_n && !s_sp_stop; i++) {
@@ -636,7 +645,7 @@ static void spectrum_task(void *arg)
 
     while (!s_sp_stop) {
         for (uint16_t i = 0; i < s_sp_n && !s_sp_stop; i++) {
-            const Driver::Cc1101RfSwitch want = switch_for(s_sp_freq[i]);
+            const Driver::Cc1101RfSwitch want = spectrum_switch_for(s_sp_freq[i]);
             if (want != path && set_antenna(want)) path = want;
 
             const int64_t t = esp_timer_get_time();

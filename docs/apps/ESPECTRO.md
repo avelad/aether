@@ -283,7 +283,8 @@ with symmetric skirts, so the frequency axis is right to a step.
 ### 7.2 The bands
 
 Step and filter follow from how wide a band is and how often it should refresh.
-Rates measured on V1 with the app (2026-10-07):
+The fine-span rates below were measured on V1 (2026-10-07). The extended
+panorama's rate and RF sensitivity at its new edges have not been measured.
 
 | Band | Range | Step | Filter | Steps | Sweeps/s |
 |---|---|---|---|---|---|
@@ -291,7 +292,18 @@ Rates measured on V1 with the app (2026-10-07):
 | 433 | 433.050–434.775 | 25 kHz | 58 kHz | 70 | 12.9 |
 | 868 | 863–870 | 50 kHz | 101 kHz | 141 | 7.8 |
 | 915 | 902–928 | 200 kHz | 203 kHz | 131 | 10.7 |
-| Panorama | 281–348 · 387–464 · 779–928 | 750 kHz | 812 kHz | 392 | 4.9 |
+| Panorama | 281–361 · 378–481 · 749–962 | 750 kHz | 812 kHz | 532 | Not yet measured |
+
+The panorama uses the extended software limits in
+[Momentum](https://github.com/Next-Flip/Momentum-Firmware/blob/dev/targets/f7/furi_hal/furi_hal_subghz.c)
+and [Unleashed](https://github.com/DarkFlippers/unleashed-firmware/blob/dev/targets/f7/furi_hal/furi_hal_subghz.c),
+not the official Flipper firmware's narrower receive limits. The previous
+281–348 / 387–464 / 779–928 MHz panorama had 392 steps and measured 4.9
+sweeps/s on V1. The expanded plan retains the 750 kHz spacing and 812 kHz
+filter, with extra samples at upper edges that fall between regular steps.
+Its 532 readings fit a 576-step accumulator; the last band is not truncated.
+The spectrum selects the 434 MHz antenna path from 378 MHz onward and the
+868/915 MHz path from 749 MHz onward.
 
 **281 MHz is below TI's 300**, and is used on purpose, as the analyser already
 does: the Clemsa / Pujol gate remotes common in Spain sit at 287.8 and 290 MHz.
@@ -304,14 +316,23 @@ spurs (not proven). They become the floor of their steps, as they should.
 
 ### 7.3 The panorama's broken axis
 
-The synthesiser cannot tune 348–387 and 464–779 MHz. A linear 281–928 axis
-gives half the plot to the second hole and leaves the 433 band five pixels
+The sweep excludes 361–378 and 481–749 MHz. A linear 281–962 axis
+gives much of the plot to the second hole and leaves the 433 band five pixels
 wide, so the axis is **broken**: each hole is a hatched strip of fixed width
 (64 px sideways, down to 12 upright), the segments keep a common scale, and
 the edges and the matched antenna paths (315, 433, 868, 915) are marked under
-it. Tapping a hole names it and says *the CC1101 cannot tune here* -- "nothing
-heard" and "cannot be heard" are different claims and must not look alike.
-LVGL draws no rotated label, so the strip carries no text of its own.
+it. Tapping a hole names it and says that it is outside the extended sweep
+bands; this is a software exclusion, not a measured RF limit. LVGL draws no
+rotated label, so the strip carries no text of its own.
+
+When there are more frequency steps than display columns, adjacent steps
+within each segment share a column. Bars and waterfall rows retain the
+strongest reading, and a tap selects the strongest held frequency in that
+column. No samples are dropped and gaps never share columns with a band.
+The canvas still scales by whole pixels. `--test-espectro` checks both
+orientations, rotation, all six band edges and single carriers in every added
+interval, including 962 MHz beyond the former 512-step ceiling. Both TFT and
+AMOLED screenshots were checked (2026-10-12); these are UI and logic checks.
 
 ### 7.4 Checked with a known signal
 

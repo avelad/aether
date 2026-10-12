@@ -1,0 +1,147 @@
+/* Extended bands come from Momentum/Unleashed's frequency validator, not
+ * from the application's table. Single-carrier fixtures exercise every new
+ * interval and the final sample beyond the old 512-step ceiling. */
+uint16_t board_sim_spectrum_frequencies(uint32_t *out, uint16_t cap);
+void board_sim_spectrum_carrier(uint32_t hz);
+
+static lv_obj_t *espectro_canvas(lv_obj_t *o)
+{
+    if (lv_obj_check_type(o, &lv_canvas_class)) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        lv_obj_t *found = espectro_canvas(lv_obj_get_child(o, i));
+        if (found) return found;
+    }
+    return NULL;
+}
+
+static void espectro_shot(int wide, const char *name)
+{
+    const char *dir = getenv("AETHER_ESPECTRO_SHOTS");
+    if (!dir) return;
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s-%s-%s.bmp", dir,
+             getenv("AETHER_PANEL") ? getenv("AETHER_PANEL") : "amoled",
+             wide ? "landscape" : "portrait", name);
+    settle(15);
+    step("capture Espectro", os_ui_sim_screenshot(path));
+}
+
+static int run_espectro_test(void)
+{
+    s_story_fail = 0;
+    for (int f = 0; f < 3000 && !os_app_count(); f++) settle(1);
+    if (!os_app_count()) return 1;
+    harness_unlock();
+    const os_lang_t lang_was = os_i18n_lang();
+    const int rotation_was = os_ui_rotation_mode();
+    const bool keyboard_was = os_ui_keyboard_landscape();
+    os_ui_set_keyboard_landscape(false);
+    os_ui_keyboard_landscape_apply(board_keyboard_attached());
+    os_i18n_set_lang(OS_LANG_ES);
+    for (int wide = 0; wide < 2; wide++) {
+        os_app_open("launcher");
+        os_ui_set_rotation_mode(wide ? 90 : 0);
+        settle(100);
+        nvs_handle_t h;
+        if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
+            nvs_set_i32(h, "band", 0); nvs_set_i32(h, "view", 0);
+            nvs_commit(h); nvs_close(h);
+        }
+        os_app_open("espectro"); settle(80);
+        step("open band selector", click_text(wide ? "2,4 GHz" : "Opciones"));
+        settle(20); step("select extended panorama", click_text("Panorama")); settle(100);
+        uint32_t freqs[576];
+        const uint16_t n = board_sim_spectrum_frequencies(freqs, 576);
+        step("all 532 frequencies reach the radio", n == 532);
+        bool bands = n == 532;
+        if (bands) {
+            bands = freqs[0] == 281000000u && freqs[107] == 361000000u &&
+                    freqs[108] == 378000000u && freqs[246] == 481000000u &&
+                    freqs[247] == 749000000u && freqs[531] == 962000000u;
+            for (int i = 0; i < n; i++) {
+                const uint32_t f = freqs[i];
+                bands = bands && ((f >= 281000000u && f <= 361000000u) ||
+                                 (f >= 378000000u && f <= 481000000u) ||
+                                 (f >= 749000000u && f <= 962000000u));
+            }
+        }
+        step("extended endpoints and excluded gaps match the reference", bands);
+        static const uint32_t carriers[] = {
+            350000000u, 378000000u, 480000000u, 749000000u, 950000000u, 962000000u,
+        };
+        for (unsigned i = 0; i < sizeof carriers / sizeof carriers[0]; i++) {
+            board_sim_spectrum_carrier(carriers[i]); settle(80);
+            char label[32]; snprintf(label, sizeof label, "%u.000 MHz", carriers[i] / 1000000u);
+            step("carrier in the added range remains the visible peak", says(label));
+            step("show waterfall", click_text("Cascada")); settle(80);
+            lv_obj_t *canvas = espectro_canvas(lv_screen_active());
+            const lv_image_dsc_t *image = canvas ? lv_canvas_get_image(canvas) : NULL;
+            bool hot = false;
+            int hot_x = -1;
+            if (image && image->header.w && image->header.h) {
+                const lv_obj_t *stage = lv_obj_get_parent(canvas);
+                step("waterfall fits the stage", lv_obj_get_width(canvas) <= lv_obj_get_width(stage));
+                for (uint32_t x = 0; x < image->header.w; x++) {
+                    const lv_color32_t c = lv_canvas_get_px(canvas, x, 0);
+                    if (c.red > 180) { hot = true; hot_x = (int)x; }
+                }
+            }
+            step("the measured peak survives pixel aggregation", hot);
+            if (hot_x >= 0) {
+                lv_area_t bounds; lv_obj_get_coords(canvas, &bounds);
+                const int scale = lv_obj_get_width(canvas) / image->header.w;
+                const int x = bounds.x1 + hot_x * scale + scale / 2;
+                tap(x, bounds.y1 + 8, 35);
+                lv_obj_t *reading = find_by_text(lv_screen_active(), label);
+                step("tap pins the strongest actual frequency in the column",
+                     reading && (lv_color_to_u32(lv_obj_get_style_text_color(reading, LV_PART_MAIN)) &
+                                 0xffffff) == 0xe6edf3);
+                tap(x, bounds.y1 + 8, 35);
+            }
+            if (i + 1 == sizeof carriers / sizeof carriers[0]) espectro_shot(wide, "waterfall");
+            step("return to bars", click_text("Barras")); settle(20);
+        }
+        espectro_shot(wide, "bars");
+        step("open waterfall for gap input", click_text("Cascada")); settle(80);
+        lv_obj_t *gap_canvas = espectro_canvas(lv_screen_active());
+        const lv_image_dsc_t *gap_image = gap_canvas ? lv_canvas_get_image(gap_canvas) : NULL;
+        int gaps = 0, last_gap = -100;
+        if (gap_image && gap_image->header.w) {
+            lv_area_t bounds; lv_obj_get_coords(gap_canvas, &bounds);
+            const int scale = lv_obj_get_width(gap_canvas) / gap_image->header.w;
+            for (uint32_t x = 0; x < gap_image->header.w && gaps < 2; x++) {
+                const lv_color32_t c = lv_canvas_get_px(gap_canvas, x, 0);
+                /* RGB565's quantisation of the hatch background #11151b.
+                 * Locate the drawn gap, rather than repeating plot geometry. */
+                if (c.red != 16 || c.green != 20 || c.blue != 24 ||
+                    (int)x - last_gap < 80) continue;
+                last_gap = (int)x;
+                tap(bounds.x1 + (int)x * scale + scale / 2, bounds.y1 + 8, 35);
+                step("gap tap names the correct excluded interval",
+                     says(gaps == 0 ? "361 – 378 MHz" : "481 – 749 MHz"));
+                step("gap explanation describes the sweep exclusion",
+                     says("Este tramo queda fuera de los rangos del barrido ampliado."));
+                espectro_shot(wide, gaps == 0 ? "gap-low" : "gap-high");
+                gaps++;
+            }
+        }
+        step("both gaps can be tapped", gaps == 2);
+        const int fonts = s_audit_bad, clips = s_clip_bad;
+        audit_all_layers("espectro", "es");
+        check_clipping(lv_screen_active(), "espectro");
+        step("text fits and glyphs resolve", fonts == s_audit_bad && clips == s_clip_bad);
+        os_ui_set_rotation_mode(wide ? 0 : 90); settle(100);
+        lv_obj_t *canvas = espectro_canvas(lv_screen_active());
+        step("rotation preserves all frequencies", board_sim_spectrum_frequencies(freqs, 576) == 532);
+        step("rotated plot retains its gap explanation", says("481 – 749 MHz")); settle(80);
+        canvas = espectro_canvas(lv_screen_active());
+        const lv_image_dsc_t *image = canvas ? lv_canvas_get_image(canvas) : NULL;
+        step("rotated plot has pixels", image && image->header.w && image->header.h);
+        os_app_open("launcher"); board_sim_spectrum_carrier(0);
+    }
+    os_ui_set_keyboard_landscape(keyboard_was);
+    os_ui_keyboard_landscape_apply(board_keyboard_attached());
+    os_ui_set_rotation_mode(rotation_was); os_i18n_set_lang(lang_was);
+    printf("Espectro: %d failure(s)\n", s_story_fail);
+    return s_story_fail ? 1 : 0;
+}

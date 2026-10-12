@@ -1047,6 +1047,28 @@ static uint8_t s_sp_bw;
 static uint16_t s_sp_rate_x10;
 static bool s_sp_on;
 static uint32_t s_sp_last_ms, s_sp_t0_ms;
+static uint32_t s_sp_fixture_hz;
+
+/* Independent single-carrier fixture for Espectro's UI regression. */
+uint16_t board_sim_spectrum_frequencies(uint32_t *out, uint16_t cap)
+{
+    if (!s_sp_on) return 0;
+    const uint16_t n = cap > s_sp_n ? s_sp_n : cap;
+    if (out && n) memcpy(out, s_sp_freq, n * sizeof(*out));
+    return n;
+}
+
+void board_sim_spectrum_carrier(uint32_t hz)
+{
+    s_sp_fixture_hz = hz;
+    if (!s_sp_on || !hz) return;
+    spec_acc_init(&s_sp_acc, s_sp_n, 1, s_sp_rows);
+    for (uint16_t i = 0; i < s_sp_n; i++) s_sp_sweep[i] = -100.0f;
+    spec_acc_push(&s_sp_acc, s_sp_sweep);
+    for (uint16_t i = 0; i < s_sp_n; i++)
+        s_sp_sweep[i] = s_sp_freq[i] == hz ? -40.0f : -100.0f;
+    spec_acc_push(&s_sp_acc, s_sp_sweep);
+}
 
 static uint32_t sp_now_ms(void)
 {
@@ -1057,6 +1079,7 @@ static uint32_t sp_now_ms(void)
 
 static float sp_air(uint32_t hz, uint32_t t_ms, float floor_db)
 {
+    if (s_sp_fixture_hz) return hz == s_sp_fixture_hz ? -40.0f : -100.0f;
     const float mhz = (float)hz / 1e6f;
     float db = floor_db + (float)((rand() % 30) - 15) / 10.0f;
     float rbw = s_sp_bw == 0x00 ? 0.812f : s_sp_bw == 0x80 ? 0.203f

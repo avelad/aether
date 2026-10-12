@@ -593,8 +593,9 @@ bands, from its CC1101.
 - Options: range, cadence (fast / balanced / sensitive), window, and an absolute
   or automatic colour scale; pause and clear.
 - **Sub-GHz on the CC1101** (band chip): 315 (from 281 MHz), 433, 868 and
-  915 MHz spans and a 281–928 MHz panorama with the untunable stretches
-  hatched; power in dBm with the last sweep, a held maximum and the learned
+  915 MHz spans and an extended 281–361 / 378–481 / 749–962 MHz panorama
+  with excluded stretches hatched; power in dBm with the last sweep, a held
+  maximum and the learned
   floor, in bars or a waterfall.
 - **Wi-Fi layer**: the 2.4 GHz networks the co-processor has heard, as brackets
   above the plot (channel · networks · strongest dBm), and the strongest network

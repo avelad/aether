@@ -510,10 +510,18 @@ rates. Draws occupancy, never power (the RPD is one bit).
 
 ✅ **Sub-GHz view on V1** (2026-10-07): the CC1101 swept on stored
 calibrations, 315 (from 281 MHz) / 433 / 868 / 915 spans and a 281–928 MHz
-panorama with a broken axis; 12.9 / 7.8 / 10.7 / 4.9 sweeps a second measured,
-step cost and RSSI settling measured first (ESPECTRO §7). A T-Deck message
+panorama with a broken axis; 12.9 / 7.8 / 10.7 / 4.9 sweeps a second measured
+for that original plan, with step cost and RSSI settling measured first
+(ESPECTRO §7). A T-Deck message
 showed at 869.55 MHz. **Owed:** a remote on 433.92, and the 281–320 span's rate
 on the board.
+
+✅ **Extended panorama** (2026-10-12, host/simulator): 281–361 / 378–481 /
+749–962 MHz, 532 steps at 750 kHz plus exact band edges, with the 812 kHz
+filter retained. Pixel aggregation preserves peaks in bars and waterfall
+on both panels/orientations and after rotation. The 378 MHz band uses the
+434 MHz antenna path. **Owed:** expanded sweep rate and reception/sensitivity
+at the new endpoints on hardware.
 
 ✅ **Wi-Fi layer on V1** (2026-10-07): the networks `svc_scan` holds drawn
 over the 2.4 GHz plot and named in the telemetry; read from the table only,

@@ -507,15 +507,15 @@ void board_subghz_analyse_state(uint32_t *frequency, float *rssi,
  * nothing is transmitted; receiving and the analyser stop while it runs.
  *
  * THE LIST IS THE CALLER'S, so one mechanism serves a fine span (433.05-434.79
- * at 25 kHz) and the panorama with its gaps (281-928 MHz, skipping what the
- * synthesiser cannot reach). Each step is calibrated once at start and hopped
+ * at 25 kHz) and the extended panorama (281-361 / 378-481 / 749-962 MHz).
+ * Each step is calibrated once at start and hopped
  * to on its stored calibration (CC1101 datasheet §28.2); the antenna path
  * follows the frequency and only moves when the band does.
  *
  * `chanbw` is the receive filter, MDMCFG4's top nibble (flipper_subghz.h);
  * `dwell_us` the wait between entering RX and reading; `row_sweeps` how many
  * sweeps one waterfall row folds together. */
-#define BOARD_SPECTRUM_STEPS_MAX 512
+#define BOARD_SPECTRUM_STEPS_MAX 576
 
 typedef struct {
     bool     running;

@@ -1591,6 +1591,7 @@ static void type_keys(const char *keys)
 #include "ring_tests.inc"
 #include "subghz_tests.inc"
 #include "net_tests.inc"
+#include "espectro_tests.inc"
 
 
 /* Swap a calibration into NVS just long enough for os_magcal_init() to load
@@ -1630,7 +1631,7 @@ int main(int argc, char **argv)
     int click_n = 0;
     bool touch = false;   /* --audit-touch: the §9 check on its own */
     bool slider_ends = false;
-    bool calculator_test = false, subghz_test = false;
+    bool calculator_test = false, subghz_test = false, espectro_test = false;
     bool remoteid_test = false, net_test = false;
     bool lock_test = false;
     bool ring_test = false;
@@ -1671,6 +1672,7 @@ int main(int argc, char **argv)
             if (!getenv("AETHER_LAN_FIXTURE")) setenv("AETHER_LAN_FIXTURE", AETHER_NET_FIXTURE_PATH, 1);
         }
         if (!strcmp(argv[i], "--test-subghz")) subghz_test = true;
+        if (!strcmp(argv[i], "--test-espectro")) espectro_test = true;
         if (!strcmp(argv[i], "--test-calculator")) calculator_test = true;
         if (!strcmp(argv[i], "--test-remoteid")) remoteid_test = true;
         if (!strcmp(argv[i], "--test-lock")) lock_test = true;
@@ -1791,7 +1793,7 @@ int main(int argc, char **argv)
         return 2;
     }
     /* Before anything opens the card: the sweep must never touch the real one. */
-    if (subghz_test) setenv("AETHER_KEYBOARD","1",1);
+    if (subghz_test || espectro_test) setenv("AETHER_KEYBOARD","1",1);
     if (smoke) smoke_sandbox_card();
 
     nvs_flash_init();
@@ -1832,6 +1834,7 @@ int main(int argc, char **argv)
     if (net_test) return run_net_test();
     if (story) return run_story();
     if (subghz_test) return run_subghz_test();
+    if (espectro_test) return run_espectro_test();
     if (calculator_test) return run_calculator_test();
     if (remoteid_test) return run_remoteid_test();
     if (lock_test) return run_lock_test();

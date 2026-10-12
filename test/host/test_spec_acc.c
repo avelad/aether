@@ -157,6 +157,24 @@ static void test_rounding(void)
     CHECK(a.last[2] == 0, "a positive reading is clamped to 0 dBm");
 }
 
+static void test_extended_capacity(void)
+{
+    /* Known answer beyond the old 512-step ceiling: the last step alone
+     * receives a carrier, and its amplitude must survive the row window. */
+    enum { EXTENDED_STEPS = 532 };
+    static int8_t rows[SPEC_ROWS * EXTENDED_STEPS];
+    static float values[EXTENDED_STEPS];
+    static spec_acc_t acc;
+    spec_acc_init(&acc, EXTENDED_STEPS, 1, rows);
+    for (int i = 0; i < EXTENDED_STEPS; i++) values[i] = -100.0f;
+    spec_acc_push(&acc, values);
+    values[EXTENDED_STEPS - 1] = -40.0f;
+    spec_acc_push(&acc, values);
+    CHECK(acc.n == EXTENDED_STEPS, "all extended-band steps are retained");
+    CHECK(spec_acc_peak(&acc, 2) == EXTENDED_STEPS - 1, "the final step can be the peak");
+    CHECK(spec_acc_max(&acc, EXTENDED_STEPS - 1, 2) == -40, "final-step amplitude is exact");
+}
+
 int main(void)
 {
     printf("spec_acc host tests\n");
@@ -165,6 +183,7 @@ int main(void)
     test_peak();
     test_floor();
     test_rounding();
+    test_extended_capacity();
     if (fails) { printf("%d FAILED\n", fails); return 1; }
     printf("spec_acc: all pass\n");
     return 0;

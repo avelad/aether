@@ -38,7 +38,8 @@
 extern "C" {
 #endif
 
-#define SPEC_STEPS_MAX 512
+/* The extended 750 kHz panorama has 532 steps including band edges. */
+#define SPEC_STEPS_MAX 576
 #define SPEC_ROWS      160
 /* A cell nothing has been measured into. Below any reading the chip can give
  * (its floor is about -110), so a maximum over it is the reading itself. */
