@@ -49,7 +49,7 @@ Two implementations, never both linked:
 | | When | Notes |
 |---|---|---|
 | ~~`mesh_phy_radiolib.cpp`~~ | never | **Dropped.** RadioLib is no longer in the project — see the note above |
-| `mesh_phy_board.c` | device | policy only — duty-cycle budget, utilisation buckets, the receive task (polled every 50 ms at priority 3, below LVGL). Chip calls live in `board_lora_*()` in `board.cpp` |
+| `mesh_phy_board.c` | device | policy only — duty-cycle budget, utilisation buckets, and the radio task (priority 3, below LVGL) that owns RX and TX, woken by the radio's interrupt (§1.1). Chip calls live in `board_lora_*()` in `board.cpp` |
 | `mesh_phy_fake.c` | host tests, simulator | packets go to and come from a callback; the whole stack is host-testable with it |
 
 **Board backends.** `BOARD_HAS_MESH_LORA` enables `board_lora_*()` on V1,
@@ -76,14 +76,66 @@ on V1. Hardware evidence and remaining gates belong in
 
 **Decision, 2026-10-09:** replace frequent RX/TX polling with GPIO ISR
 notifications to a radio task, while retaining bounded recovery checks.
-Implement this in a later session. Track implementation and hardware
+**Implemented 2026-10-12**; measured on V1 below. Track V2/AIR hardware
 validation in [ROADMAP Phase 6](../ROADMAP.md#phase-6--meshtastic).
+
+#### What was built
+
+- `board_lora_irq_attach()` puts a GPIO ISR on GPIO 5 (V1: the XL9535's INT,
+  falling, pull-up; V2/AIR: the radio's line, rising). The ISR only calls
+  `vTaskNotifyGiveFromISR()`. Where attaching fails, the same task polls at
+  the old 50 ms / 5 ms cadence.
+- One task, `mesh_rx` in `mesh_phy_board.c`, owns RX and TX. `phy_send()`
+  copies the frame, hands it to the task and waits for the outcome;
+  `board_lora_tx_start()` enters TX and returns, and `board_lora_service()`
+  reports TX_DONE/TIMEOUT. The LoRa mutex and `radio_bus_lock()` are held only
+  for each command, no longer for the whole airtime.
+- `board_lora_service()` handles one event per call and the task drains until
+  nothing is left. With the IRQ attached it first checks the line (V1: reads
+  both XL9535 input ports, which also acknowledges INT; V2/AIR: the GPIO
+  level) and skips SPI when it is quiet. A full pass once a second ignores the
+  line: it runs the receive watchdog and catches a lost edge.
+- A transmit has two deadlines: the board's (timeout + 500 ms, then standby
+  and RX) and the task's (timeout + 1 s, for one abandoned by reconfigure or
+  sleep). Reconfigure, sleep and stop abandon a transmit in flight.
+- **V1 touch storm.** The touch controller's INT is an XL9535 input too, and
+  it shares the expander's I²C bus. Dragging a finger produced ~2 150 edges in
+  half a minute, each costing two expander reads. After a wake that found
+  nothing, the task now waits 50 ms before reading the expander again; a send
+  cuts the wait. The XL9535's INT also clears itself when an input returns to
+  its last-read value, so edges keep arriving, but they cost only a
+  notification.
+
+#### Measured on V1 (SX1262), 2026-10-12
+
+Probe counters (temporary, removed) over one-minute windows, the stock T-Deck
+`!0f18702b` as the peer:
+
+| | Polling (by construction) | IRQ, idle | IRQ, finger dragging (no pause) | IRQ, finger dragging (50 ms pause) |
+|---|---|---|---|---|
+| Task wake-ups / min | 1 200 | 60–90 | 2 227 | 371 |
+| Radio status reads (SPI) / min | 1 200, plus 5 ms TX polls | 55–70 | 111 | 112 |
+| XL9535 reads (I²C) / min | 0 | ~130 | ~4 300 | ~760 |
+| IRQ edge → packet read | 0–50 ms wait | 1.23–1.35 ms (median 1.26, n = 38) | — | ≤ 50 ms |
+
+- 25/25 direct messages from the T-Deck were acknowledged by V1 itself
+  (`from = !a0e1c2ca`, not an implicit relay ACK) across three firmware
+  builds. V1 sent each ACK 0.3–0.6 s after reading the DM. The 1.4–21 s
+  round trips the T-Deck reported are its own channel access and the mesh,
+  not this change.
+- TX_DONE is handled 6.4 ms after its edge, most of it re-arming receive
+  (`StartReceive()`); the bus is no longer held during the airtime.
+- The user saw no difference in touch response with the pause in place.
+- Not measured: CPU load, packet loss in bursts or a multi-hour soak, V1's
+  LR2021, V2 and AIR (no boards). The RF receiver stays powered, so no battery
+  saving is claimed.
 
 #### Baseline and expected benefit
 
-`mesh_phy_board.c` currently polls RX every **50 ms** at priority **3**, below
-LVGL. `board.cpp` waits for TX completion by reading IRQ status every **5 ms**.
-When RX is active, this produces roughly 20 receive-status checks per second
+Until 2026-10-12, `mesh_phy_board.c` polled RX every **50 ms** at priority
+**3**, below LVGL, and `board.cpp` waited for TX completion by reading IRQ
+status every **5 ms**.
+When RX was active, this produced roughly 20 receive-status checks per second
 even without packets. The receive watchdog checks the mode at most once a
 second. These are separate from `svc_mesh`'s 500 ms service loop.
 
@@ -1084,7 +1136,7 @@ Scope and gate of each tranche. Progress against the gates is in the ROADMAP.
 | **M3** | Settings: presets, channels, QR join/share, manual channel editor, position precision and movement rules, position broadcast | Config and QR checks; position packet and precision confirmed on a stock receiver |
 | **M4** | The app: conversations, node list, acknowledgements and routing errors, favourites, prune, direct-message retries (two retries at 30 s, then UNACKED) | Retries, ACK cancellation and final UNACKED against a silent stock peer |
 | **M5** | The mesh layer in Maps, from the same NodeDB, behind the layers button; node card with a way into the app | A layer switched off stops being drawn and changes nothing about the radio |
-| **M6** | GPIO ISR notifications and radio task ownership for RX/TX; direct V2/AIR IRQ and shared V1 expander route (§1.1) | Deterministic event/lifecycle tests, hardware IRQ routing and packet exchange; measured latency, bus traffic and loss against polling, then a soak |
+| **M6** | GPIO ISR notifications and radio task ownership for RX/TX; direct V2/AIR IRQ and shared V1 expander route (§1.1) — built 2026-10-12, verified on V1 | Deterministic event/lifecycle tests, hardware IRQ routing and packet exchange; measured latency, bus traffic and loss against polling, then a soak |
 
 M1 is the majority of the work and **none of it needs hardware**, which is the
 whole reason the seam in §1 comes first.
@@ -1528,9 +1580,8 @@ GSUB ligature and Pillow has no raqm here to apply one).
    high-power PA for +22 dBm, and the real conducted power.
 2. **Radio variants and IRQ servicing.** V2 uses the shared V1 LR2021 backend
    with its own initialization/sleep APIs; AIR has its own LR1121 backend.
-   The ISR/task design in §1.1 preserves the public `mesh_phy` interface but
-   changes RX/TX waiting and radio ownership; V1's shared expander route also
-   needs hardware validation. Gates and implementation status are in ROADMAP.
+   IRQ servicing (§1.1) is built and verified on V1's SX1262; V2 and AIR's
+   direct GPIO 5 path, and a soak with loss counts, are still owed.
 3. The emoji set. **Answered** by §9.2 — real Spanish node names use
    🚐 🦉 🌍 ✏️, and all four are now on the second picker page; a larger dump
    then filled a third. Adding or removing one is an edit to

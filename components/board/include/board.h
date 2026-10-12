@@ -1000,14 +1000,41 @@ void              board_lora_stop(void);
  * be assumed cheap: it reconfigures the modem and restarts receive. */
 bool board_lora_configure(const board_lora_cfg_t *cfg);
 
-/* Non-blocking. Returns the payload length, or 0 when nothing has arrived.
- * `info` may be NULL, but a receiver that ignores RSSI and SNR cannot tell a
- * good link from a nearby interferer. */
-size_t board_lora_receive(uint8_t *buf, size_t cap, board_lora_rx_info_t *info);
+/* ONE TASK SERVICES THE RADIO, WOKEN BY ITS INTERRUPT.
+ *
+ * board_lora_irq_attach() connects the radio's event line to `fn`, which runs
+ * in INTERRUPT CONTEXT and may only notify (vTaskNotifyGiveFromISR and the
+ * like). It returns false where the line cannot be used; the caller then polls.
+ * Passing NULL detaches. The line is GPIO 5 on every board, but not the same
+ * signal: V2/AIR's radio drives it directly, V1's comes through the XL9535's
+ * INT, which also fires for touch, IMU, RTC and C6 changes (see board.cpp).
+ *
+ * board_lora_service() handles at most one event and returns: a received
+ * payload's length (0 if none), the end of a transmit in `*tx`, and channel
+ * activity in `info->activity_len`. Call it again until it reports nothing --
+ * notifications coalesce, so one wake can hide several events. With the IRQ
+ * attached and `full` false it returns at once, without touching the radio,
+ * when the line is quiet; call it with `full` true about once a second anyway,
+ * which also runs the receive watchdog and catches a lost edge. Not from the UI
+ * task: on V1 even the quiet check is an I2C read.
+ *
+ * board_lora_tx_start() loads a frame and enters transmit, then returns; the
+ * outcome arrives through board_lora_service(). Configuring, sleeping or
+ * stopping the radio abandons a transmit in flight, and no outcome is reported
+ * for it, so the caller keeps its own deadline. One transmit at a time. */
+typedef void (*board_lora_irq_fn)(void *arg);
+bool board_lora_irq_attach(board_lora_irq_fn fn, void *arg);
 
-/* Transmit, then return to receive. Blocks until the packet is out or the
- * timeout expires, which at SF12 is seconds -- never call it from the UI task. */
-bool board_lora_send(const uint8_t *buf, size_t len, uint32_t timeout_ms);
+typedef enum {
+    BOARD_LORA_TX_NONE = 0,   /* not transmitting, or nothing to report */
+    BOARD_LORA_TX_PENDING,
+    BOARD_LORA_TX_DONE,
+    BOARD_LORA_TX_FAILED,     /* chip timeout, or no event by the deadline */
+} board_lora_tx_t;
+
+bool   board_lora_tx_start(const uint8_t *buf, size_t len, uint32_t timeout_ms);
+size_t board_lora_service(uint8_t *buf, size_t cap, board_lora_rx_info_t *info,
+                          board_lora_tx_t *tx, bool full);
 
 /* How many times the receive poll found the radio out of receive and put it
  * back. Should stay 0; anything else is a lost command or a chip fault. */

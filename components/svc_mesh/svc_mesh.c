@@ -1661,7 +1661,7 @@ static void tx_one(const txq_item_t *it)
      *
      * A broadcast is not acknowledged by anybody -- that is what broadcast
      * means -- so a channel message sat in MESH_MSG_SENDING for ever waiting
-     * for something that was never coming. Now that board_lora_send() waits for
+     * for something that was never coming. Now that mesh_phy's send waits for
      * TX_DONE, its true return means the packet left the antenna, and that is
      * the most anyone can honestly say about a broadcast. The thread labels it
      * "sent" rather than "delivered": one is a fact about our radio, the other

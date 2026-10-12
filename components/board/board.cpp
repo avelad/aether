@@ -3377,6 +3377,11 @@ extern "C" bool board_coproc_power(bool on)
  * deaf, until the next transmit re-arms it. Every board_lora_* call that
  * touches the chip holds this. */
 static bool s_lora_asleep;
+/* A transmit started by board_lora_tx_start() and not yet reported finished by
+ * board_lora_service(). Anything that reconfigures, sleeps or stops the radio
+ * abandons it, and the caller's own deadline reports it failed. */
+static bool    s_lora_tx_active;
+static int64_t s_lora_tx_deadline_us;
 static SemaphoreHandle_t lora_mutex(void)
 {
     static StaticSemaphore_t buf;
@@ -3417,6 +3422,7 @@ extern "C" bool board_lora_sleep(bool sleep)
      * so a receive loop still asking for its IRQs would undo the sleep, and the
      * RX watchdog below would put a radio back to listening in airplane mode. */
     s_lora_asleep = sleep;
+    if (sleep) s_lora_tx_active = false;
     lora_unlock();
     return ok;
 #else
@@ -3802,6 +3808,7 @@ extern "C" void board_lora_stop(void)
     if (s_lora_kind != BOARD_LORA_NONE)
         lora_mode_locked(true);
     s_lora_asleep = true;
+    s_lora_tx_active = false;
     s_lora_cfg_valid = false;
     lora_unlock();
 #endif
@@ -3907,6 +3914,8 @@ static bool l11_configure_locked(const board_lora_cfg_t *cfg)
 
 static bool lora_configure_locked(const board_lora_cfg_t *cfg)
 {
+    /* Reconfiguring restarts receive, which ends any transmit in flight. */
+    s_lora_tx_active = false;
 #if BOARD_HAS_LR2021
     if (s_lora_kind == BOARD_LORA_LR2021) return lr_configure_locked(cfg);
 #endif
@@ -3963,21 +3972,6 @@ static bool lora_configure_locked(const board_lora_cfg_t *cfg)
 #if BOARD_HAS_MESH_LORA
 static size_t lora_receive_locked(uint8_t *buf, size_t cap, board_lora_rx_info_t *info);
 #endif
-
-extern "C" size_t board_lora_receive(uint8_t *buf, size_t cap,
-                                     board_lora_rx_info_t *info)
-{
-#if BOARD_HAS_MESH_LORA
-    if (!buf || cap == 0 || s_lora_kind == BOARD_LORA_NONE) return 0;
-    lora_lock();
-    const size_t n = lora_receive_locked(buf, cap, info);
-    lora_unlock();
-    return n;
-#else
-    (void)buf; (void)cap; (void)info;
-    return 0;
-#endif
-}
 
 #if BOARD_HAS_MESH_LORA
 static uint32_t s_lora_rearms;
@@ -4208,160 +4202,307 @@ extern "C" uint32_t board_lora_rx_rearms(void)
 #endif
 }
 
+/* --- Transmit, split in two ------------------------------------------------
+ *
+ * Starting a transmit and finishing it are separate calls now. The old
+ * board_lora_send() polled the chip every 5 ms for the whole airtime, holding
+ * the LoRa mutex AND the shared SPI bus -- a second at SF7 with a long frame,
+ * seconds at SF12 -- so the CC1101, nRF24 and NFC waited behind it. Now the
+ * caller starts it, lets go of everything, and board_lora_service() reports the
+ * end when the radio raises TX_DONE or TIMEOUT, or when the deadline passes
+ * without either (a lost interrupt or a hung chip, recovered the same way).
+ *
+ * WHY THE WAIT MATTERS AT ALL is the SX1262 lesson kept below: StartTransmit()
+ * returns at once, and anything that re-arms receive before TX_DONE knocks the
+ * chip out of transmit. So while s_lora_tx_active is set, nothing here re-arms
+ * receive, and the receive watchdog stands down. */
 #if BOARD_HAS_MESH_LORA
-static bool lora_send_locked(const uint8_t *buf, size_t len, uint32_t timeout_ms);
-#endif
 
-extern "C" bool board_lora_send(const uint8_t *buf, size_t len, uint32_t timeout_ms)
+/* Back to receiving after a transmit, whatever its outcome. A radio left in
+ * standby after a failed transmit is a node that silently stops hearing. */
+static void lora_tx_finish_locked(bool sent)
+{
+    auto &d = Driver::GetInstance();
+    (void)d;
+    s_lora_tx_active = false;
+#if BOARD_HAS_LR2021
+    if (s_lora_kind == BOARD_LORA_LR2021) {
+        auto &r = *d.chip().lr2021;
+        r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK);
+        /* A transmit that never finished leaves the chip in TX; standby first
+         * so the receive below is accepted. */
+        if (!sent) r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_RC);
+        lr_start_receive(r);
+        return;
+    }
+#endif
+#if BOARD_HAS_LR1121
+    if (s_lora_kind == BOARD_LORA_LR1121) {
+        auto &r = *d.chip().lr1121;
+        r.Invoke(lr11xx_system_clear_irq_status, LR11XX_SYSTEM_IRQ_ALL_MASK);
+        if (!sent) r.Invoke(lr11xx_system_set_standby, LR11XX_SYSTEM_STANDBY_CFG_RC);
+        l11_start_receive(r);
+        return;
+    }
+#endif
+#if BOARD_IS_BASE
+    auto &r = *d.chip().sx1262;
+    r.ClearIrqStatus(SX126X_IRQ_ALL);
+    r.StartReceive();            /* begins with a standby of its own */
+#endif
+    (void)sent;
+}
+
+static bool lora_tx_start_locked(const uint8_t *buf, size_t len, uint32_t timeout_ms)
+{
+    auto &d = Driver::GetInstance();
+    (void)d;
+    if (!s_lora_cfg_valid || s_lora_asleep || len > 255) return false;
+    bool started = false;
+#if BOARD_HAS_LR2021
+    if (s_lora_kind == BOARD_LORA_LR2021) {
+        if (!d.chip().lr2021) return false;
+        auto &r = *d.chip().lr2021;
+        /* The packet parameters carry the length on this chip, so they are
+         * rewritten per frame; lr_start_receive() puts 255 back afterwards. */
+        const lr20xx_radio_lora_pkt_params_t pkt = lr_pkt_of(&s_lora_cfg, (uint8_t)len);
+        started =
+            r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK) == LR20XX_STATUS_OK &&
+            r.Invoke(lr20xx_radio_fifo_clear_tx) == LR20XX_STATUS_OK &&
+            r.Invoke(lr20xx_radio_lora_set_packet_params, &pkt) == LR20XX_STATUS_OK &&
+            r.WriteBuffer(buf, len) && r.StartTransmit(timeout_ms);
+    }
+#endif
+#if BOARD_HAS_LR1121
+    if (s_lora_kind == BOARD_LORA_LR1121) {
+        if (!d.chip().lr1121) return false;
+        auto &r = *d.chip().lr1121;
+        const lr11xx_radio_pkt_params_lora_t pkt = l11_pkt_of(&s_lora_cfg, (uint8_t)len);
+        started =
+            r.Invoke(lr11xx_system_clear_irq_status, LR11XX_SYSTEM_IRQ_ALL_MASK) == LR11XX_STATUS_OK &&
+            r.Invoke(lr11xx_radio_set_lora_pkt_params, &pkt) == LR11XX_STATUS_OK &&
+            r.WriteBuffer(buf, len) && r.StartTransmit(timeout_ms);
+    }
+#endif
+#if BOARD_IS_BASE
+    if (s_lora_kind == BOARD_LORA_SX1262) {
+        if (!d.chip().sx1262) return false;
+        /* Loads the buffer, routes TX_DONE | TIMEOUT to DIO1, enters TX. */
+        started = d.chip().sx1262->StartTransmit(buf, len, timeout_ms);
+    }
+#endif
+    if (!started) {
+        lora_tx_finish_locked(false);
+        return false;
+    }
+    s_lora_tx_active = true;
+    /* The chip's own timeout plus a margin: past this, no event is coming. */
+    s_lora_tx_deadline_us = esp_timer_get_time() + ((int64_t)timeout_ms + 500) * 1000;
+    return true;
+}
+
+/* TX_DONE, TIMEOUT or still going, from one status read. */
+static board_lora_tx_t lora_tx_check_locked(void)
+{
+    auto &d = Driver::GetInstance();
+    (void)d;
+    bool done = false, timeout = false;
+#if BOARD_HAS_LR2021
+    if (s_lora_kind == BOARD_LORA_LR2021) {
+        lr20xx_system_irq_mask_t irq = LR20XX_SYSTEM_IRQ_NONE;
+        lr20xx_system_chip_modes_t mode;
+        if (lr_status(*d.chip().lr2021, irq, mode)) {
+            done = irq & LR20XX_SYSTEM_IRQ_TX_DONE;
+            timeout = irq & LR20XX_SYSTEM_IRQ_TIMEOUT;
+        }
+    }
+#endif
+#if BOARD_HAS_LR1121
+    if (s_lora_kind == BOARD_LORA_LR1121) {
+        lr11xx_system_irq_mask_t irq = LR11XX_SYSTEM_IRQ_NONE;
+        lr11xx_system_chip_modes_t mode;
+        if (l11_status(*d.chip().lr1121, irq, mode)) {
+            done = irq & LR11XX_SYSTEM_IRQ_TX_DONE;
+            timeout = irq & LR11XX_SYSTEM_IRQ_TIMEOUT;
+        }
+    }
+#endif
+#if BOARD_IS_BASE
+    if (s_lora_kind == BOARD_LORA_SX1262) {
+        sx126x_irq_mask_t irq = 0;
+        if (d.chip().sx1262->GetIrqStatus(irq)) {
+            done = irq & SX126X_IRQ_TX_DONE;
+            timeout = irq & SX126X_IRQ_TIMEOUT;
+        }
+    }
+#endif
+    if (done || timeout) {
+        lora_tx_finish_locked(done);
+        return done ? BOARD_LORA_TX_DONE : BOARD_LORA_TX_FAILED;
+    }
+    return BOARD_LORA_TX_PENDING;
+}
+#endif /* BOARD_HAS_MESH_LORA */
+
+extern "C" bool board_lora_tx_start(const uint8_t *buf, size_t len, uint32_t timeout_ms)
 {
 #if BOARD_HAS_MESH_LORA
     if (!buf || len == 0 || s_lora_kind == BOARD_LORA_NONE) return false;
     lora_lock();
-    const bool sent = lora_send_locked(buf, len, timeout_ms);
+    const bool ok = !s_lora_tx_active && lora_tx_start_locked(buf, len, timeout_ms);
     lora_unlock();
-    return sent;
+    return ok;
 #else
     (void)buf; (void)len; (void)timeout_ms;
     return false;
 #endif
 }
 
+/* --- The radio interrupt ---------------------------------------------------
+ *
+ * WHERE THE LINE IS. V2's LR2021 and the AIR's LR1121 drive P4 GPIO 5 directly,
+ * active high. V1 has no direct line: the radio's DIO1 (SX1262) or DIO11
+ * (LR2021, on the module's DIO1 pin) is XL9535 input IO17, and the expander's
+ * open-drain INT -- also GPIO 5 -- falls on ANY input change: touch, IMU, RTC,
+ * the C6's wake, and the radio's line rising AND falling.
+ *
+ * THE V1 EXPANDER IS ACKNOWLEDGED BY READING IT. Its INT stays low until both
+ * input ports are read, and while it is low no further edge can occur -- so a
+ * change nobody reads would silence the radio for good. board_lora_service()
+ * reads both ports on every wake, which is also how it learns IO17. Nothing
+ * else in this firmware uses the expander's INT or reads its inputs at run
+ * time (touch, IMU and RTC are read from their own chips), so acknowledging
+ * here takes nothing from anybody; a future reader must share this.
+ *
+ * The callback runs in interrupt context and must only notify. */
 #if BOARD_HAS_MESH_LORA
-#if BOARD_HAS_LR2021
-static bool lr_send_locked(const uint8_t *buf, size_t len, uint32_t timeout_ms)
+static constexpr gpio_num_t LORA_IRQ_GPIO = GPIO_NUM_5;
+#if BOARD_IS_BASE
+static_assert(lilygo_device_driver::t_display_p4::gpio::xl9535::kInt == LORA_IRQ_GPIO,
+              "V1: the expander's INT is the radio's only way in");
+#elif BOARD_IS_V2
+static_assert(lilygo_device_driver::t_display_p4::gpio::lr2021::kInt == LORA_IRQ_GPIO,
+              "V2: LR2021 DIO11 straight to the P4");
+#else
+static_assert(lilygo_device_driver::t_display_p4_air::gpio::lr1121::kInt == LORA_IRQ_GPIO,
+              "AIR: LR1121 IRQ straight to the P4");
+#endif
+static board_lora_irq_fn s_lora_irq_fn;
+static void             *s_lora_irq_arg;
+static bool              s_lora_irq_on;
+
+static void IRAM_ATTR lora_gpio_isr(void *arg)
 {
-    auto &d = Driver::GetInstance();
-    if (!d.chip().lr2021 || !s_lora_cfg_valid || len > 255) return false;
-    auto &r = *d.chip().lr2021;
-
-    /* The packet parameters carry the length on this chip, so they are
-     * rewritten per frame; lr_start_receive() puts 255 back afterwards. */
-    const lr20xx_radio_lora_pkt_params_t pkt = lr_pkt_of(&s_lora_cfg, (uint8_t)len);
-    const bool started =
-        r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK) == LR20XX_STATUS_OK &&
-        r.Invoke(lr20xx_radio_fifo_clear_tx) == LR20XX_STATUS_OK &&
-        r.Invoke(lr20xx_radio_lora_set_packet_params, &pkt) == LR20XX_STATUS_OK &&
-        r.WriteBuffer(buf, len) && r.StartTransmit(timeout_ms);
-
-    /* Wait for it to actually go out -- the SX1262's lesson below applies
-     * unchanged: re-arming receive straight away would abort the transmit. */
-    bool sent = false;
-    if (started) {
-        const uint32_t deadline_ms = timeout_ms + 500u;
-        for (uint32_t waited = 0; waited < deadline_ms; waited += 5) {
-            lr20xx_system_irq_mask_t irq = LR20XX_SYSTEM_IRQ_NONE;
-            lr20xx_system_chip_modes_t mode;
-            if (lr_status(r, irq, mode)) {
-                if (irq & LR20XX_SYSTEM_IRQ_TX_DONE) { sent = true; break; }
-                if (irq & LR20XX_SYSTEM_IRQ_TIMEOUT) break;
-            }
-            vTaskDelay(pdMS_TO_TICKS(5));
-        }
-    }
-    r.Invoke(lr20xx_system_clear_irq_status, LR20XX_SYSTEM_IRQ_ALL_MASK);
-    /* A transmit that never finished leaves the chip in TX; standby first so
-     * the receive below is accepted. */
-    if (!sent) r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_RC);
-    lr_start_receive(r);
-    return sent;
+    (void)arg;
+    const board_lora_irq_fn fn = s_lora_irq_fn;
+    if (fn) fn(s_lora_irq_arg);
 }
 
-#endif /* BOARD_HAS_LR2021 */
-
-#if BOARD_HAS_LR1121
-static bool l11_send_locked(const uint8_t *buf, size_t len, uint32_t timeout_ms)
+/* Is the radio asking for attention? Task context, no LoRa lock needed for the
+ * direct line; the V1 read goes over I2C and acknowledges the expander. When
+ * the read fails the answer is "yes", so a bus error costs a status read and
+ * never a packet. */
+static bool lora_irq_line_asserted(void)
 {
-    auto &d = Driver::GetInstance();
-    if (!d.chip().lr1121 || !s_lora_cfg_valid || len > 255) return false;
-    auto &r = *d.chip().lr1121;
-
-    /* The length travels in the packet parameters on this chip too;
-     * l11_start_receive() puts 255 back afterwards. */
-    const lr11xx_radio_pkt_params_lora_t pkt = l11_pkt_of(&s_lora_cfg, (uint8_t)len);
-    const bool started =
-        r.Invoke(lr11xx_system_clear_irq_status, LR11XX_SYSTEM_IRQ_ALL_MASK) == LR11XX_STATUS_OK &&
-        r.Invoke(lr11xx_radio_set_lora_pkt_params, &pkt) == LR11XX_STATUS_OK &&
-        r.WriteBuffer(buf, len) && r.StartTransmit(timeout_ms);
-
-    /* Wait for TX_DONE before listening again -- see the SX1262 path below. */
-    bool sent = false;
-    if (started) {
-        const uint32_t deadline_ms = timeout_ms + 500u;
-        for (uint32_t waited = 0; waited < deadline_ms; waited += 5) {
-            lr11xx_system_irq_mask_t irq = LR11XX_SYSTEM_IRQ_NONE;
-            lr11xx_system_chip_modes_t mode;
-            if (l11_status(r, irq, mode)) {
-                if (irq & LR11XX_SYSTEM_IRQ_TX_DONE) { sent = true; break; }
-                if (irq & LR11XX_SYSTEM_IRQ_TIMEOUT) break;
-            }
-            vTaskDelay(pdMS_TO_TICKS(5));
-        }
-    }
-    r.Invoke(lr11xx_system_clear_irq_status, LR11XX_SYSTEM_IRQ_ALL_MASK);
-    if (!sent) r.Invoke(lr11xx_system_set_standby, LR11XX_SYSTEM_STANDBY_CFG_RC);
-    l11_start_receive(r);
-    return sent;
-}
-#endif /* BOARD_HAS_LR1121 */
-
-static bool lora_send_locked(const uint8_t *buf, size_t len, uint32_t timeout_ms)
-{
-#if BOARD_HAS_LR2021
-    if (s_lora_kind == BOARD_LORA_LR2021) return lr_send_locked(buf, len, timeout_ms);
-#endif
-#if BOARD_HAS_LR1121
-    if (s_lora_kind == BOARD_LORA_LR1121) return l11_send_locked(buf, len, timeout_ms);
-#endif
 #if BOARD_IS_BASE
     auto &d = Driver::GetInstance();
-    if (!d.chip().sx1262) return false;
-    auto &r = *d.chip().sx1262;
+    if (!d.chip().xl9535) return true;
+    using Pin = cpp_bus_driver::Xl95x5::Pin;
+    /* Port 0 first, then port 1: both, or INT stays low (see above). */
+    (void)d.chip().xl9535->GpioRead(Pin::kIoPort0);
+    const uint8_t p1 = d.chip().xl9535->GpioRead(Pin::kIoPort1);
+    if (p1 == 0xFF) return true;          /* the driver's -1: a failed read */
+    namespace xg = lilygo_device_driver::t_display_p4::gpio::xl9535;
+    static_assert(static_cast<int>(xg::kRadioDio1) == 17, "IO17 is port 1 bit 7");
+    return p1 & 0x80;
+#else
+    return gpio_get_level(LORA_IRQ_GPIO) != 0;
+#endif
+}
+#endif
 
-    if (!r.StartTransmit(buf, len, timeout_ms)) {
-        r.StartReceive();
+extern "C" bool board_lora_irq_attach(board_lora_irq_fn fn, void *arg)
+{
+#if BOARD_HAS_MESH_LORA
+    if (s_lora_irq_on) {
+        gpio_intr_disable(LORA_IRQ_GPIO);
+        gpio_isr_handler_remove(LORA_IRQ_GPIO);
+        s_lora_irq_on = false;
+    }
+    s_lora_irq_fn = nullptr;
+    if (!fn) return true;
+    s_lora_irq_arg = arg;
+    s_lora_irq_fn = fn;
+
+    gpio_config_t io = {};
+    io.pin_bit_mask = 1ULL << LORA_IRQ_GPIO;
+    io.mode = GPIO_MODE_INPUT;
+#if BOARD_IS_BASE
+    io.pull_up_en = GPIO_PULLUP_ENABLE;   /* open-drain, active low */
+    io.intr_type = GPIO_INTR_NEGEDGE;
+#else
+    io.intr_type = GPIO_INTR_POSEDGE;     /* push-pull, active high */
+#endif
+    esp_err_t err = gpio_config(&io);
+    if (err == ESP_OK) {
+        /* Others (flipper_nfc, the driver's HAL) install the shared service
+         * with no flags; whoever is first wins and the rest are told so. */
+        const esp_err_t svc = gpio_install_isr_service(0);
+        if (svc != ESP_OK && svc != ESP_ERR_INVALID_STATE) err = svc;
+    }
+    if (err == ESP_OK) err = gpio_isr_handler_add(LORA_IRQ_GPIO, lora_gpio_isr, nullptr);
+    if (err != ESP_OK) {
+        s_lora_irq_fn = nullptr;
+        ESP_LOGW(TAG, "LoRa IRQ on GPIO %d unavailable (%s); polling",
+                 (int)LORA_IRQ_GPIO, esp_err_to_name(err));
         return false;
     }
-
-    /* WAIT FOR IT TO ACTUALLY GO OUT.
-     *
-     * StartTransmit() is exactly what it says: it loads the buffer, puts the
-     * chip in TX and returns. It does NOT wait. And StartReceive() begins with
-     * sx126x_set_standby() -- so calling it straight afterwards, as this did,
-     * knocked the radio out of transmit microseconds after entering it. The
-     * packet never reached the air.
-     *
-     * Every log line said "sent", because every call had succeeded: the frame
-     * built, the buffer loaded, TX entered. Nothing reported the abort, which
-     * is why this looked like a protocol problem for two rounds of comparing
-     * header bytes -- and the header was fine.
-     *
-     * TX_DONE or TIMEOUT, then back to listening. Polled rather than waiting on
-     * DIO1, which is on the XL9535 and would cost an I2C round trip per check;
-     * 5 ms is far finer than the ~150 ms a short packet takes at SF7, and the
-     * bound is the caller's airtime estimate plus a margin. */
-    const uint32_t deadline_ms = timeout_ms + 500u;
-    uint32_t waited = 0;
-    bool sent = false;
-    while (waited < deadline_ms) {
-        sx126x_irq_mask_t irq = 0;
-        if (r.GetIrqStatus(irq)) {
-            if (irq & SX126X_IRQ_TX_DONE) { sent = true; break; }
-            if (irq & SX126X_IRQ_TIMEOUT) break;
-        }
-        vTaskDelay(pdMS_TO_TICKS(5));
-        waited += 5;
-    }
-    r.ClearIrqStatus(SX126X_IRQ_ALL);
-
-    /* Back to listening either way. A radio left in standby after a failed
-     * transmit is a node that silently stops hearing the mesh. */
-    r.StartReceive();
-    return sent;
+    s_lora_irq_on = true;
+    ESP_LOGI(TAG, "LoRa IRQ on GPIO %d (%s)", (int)LORA_IRQ_GPIO,
+             BOARD_IS_BASE ? "XL9535 INT, falling" : "radio, rising");
+    return true;
 #else
+    (void)fn; (void)arg;
     return false;
 #endif
 }
+
+extern "C" size_t board_lora_service(uint8_t *buf, size_t cap, board_lora_rx_info_t *info,
+                                     board_lora_tx_t *tx, bool full)
+{
+    if (tx) *tx = BOARD_LORA_TX_NONE;
+#if BOARD_HAS_MESH_LORA
+    if (!buf || cap == 0 || s_lora_kind == BOARD_LORA_NONE) return 0;
+    /* Gate on the line first, outside the lock: with the IRQ attached and the
+     * line quiet there is nothing the chip could report, so no SPI at all.
+     * A full pass skips the gate -- that is the safety net for a lost edge --
+     * and so does a transmit past its deadline. */
+    const bool overdue = s_lora_tx_active && esp_timer_get_time() > s_lora_tx_deadline_us;
+    if (s_lora_irq_on) {
+        const bool line = lora_irq_line_asserted();   /* also acks V1's INT */
+        if (!line && !full && !overdue) return 0;
+    }
+    size_t n = 0;
+    lora_lock();
+    if (s_lora_tx_active) {
+        board_lora_tx_t r = lora_tx_check_locked();
+        if (r == BOARD_LORA_TX_PENDING && overdue) {
+            /* No TX_DONE and no TIMEOUT by the deadline: stop it ourselves. */
+            lora_tx_finish_locked(false);
+            r = BOARD_LORA_TX_FAILED;
+            ESP_LOGW(TAG, "LoRa: transmit deadline passed with no event; aborted");
+        }
+        if (tx) *tx = r;
+    } else {
+        n = lora_receive_locked(buf, cap, info);
+    }
+    lora_unlock();
+    return n;
+#else
+    (void)buf; (void)cap; (void)info; (void)full;
+    return 0;
 #endif
+}
 
 extern "C" int8_t board_lora_max_power_dbm(void)
 {
