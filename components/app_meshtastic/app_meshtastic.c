@@ -514,9 +514,15 @@ static lv_obj_t *s_made_sender;
  * much wrapped text had settled on a height.
  *
  * The newest THREAD_PAGE are drawn on open; scrolling near the top inserts
- * THREAD_BATCH more above, without moving what is being read. */
-#define THREAD_PAGE  40
-#define THREAD_BATCH 30
+ * THREAD_BATCH more above, without moving what is being read.
+ *
+ * Both sizes are measured, on V1 in landscape (2026-10-12): the pass that
+ * opens a thread took 253 ms with 40 bubbles and 151 ms with 20; inserting 30
+ * above held one LVGL pass for 172 ms, 10 for 82 ms -- against ~46 ms for a
+ * plain scrolling frame on that panel. Most of it is laying out wrapped text,
+ * so smaller batches, more often, are the cheaper stutter. */
+#define THREAD_PAGE  20
+#define THREAD_BATCH 10
 
 static lv_timer_t *s_sender_timer;
 static lv_timer_t *s_thread_timer;

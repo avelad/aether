@@ -533,15 +533,15 @@ the bubble that was on screen. `os_list` was not used: its virtual mode needs
 fixed-height rows, and its pages grow downwards — a chat needs variable
 heights, the newest at the bottom, and older ones arriving above.
 
-- **Upwards without a button.** The newest 40 entries are drawn on open. Within
-  a screen of the top, 30 more are inserted above, from a timer rather than the
+- **Upwards without a button.** The newest 20 entries are drawn on open. Within
+  a screen of the top, 10 more are inserted above, from a timer rather than the
   scroll event, and the scroll grows by exactly their height, so the bubble
   being read does not move. The top line says "Loading earlier…" while there is
   more, and "Start of the conversation" at the oldest message the store holds.
 - **The way back down**, as in WhatsApp: a round button in the corner once the
   end is more than a screen away. Messages arriving while the reader is up
   there are counted on it; with a count it goes to the first of them, without
-  one to the newest. Far up a long thread (more than 80 entries drawn) it starts
+  one to the newest. Far up a long thread (more than 40 entries drawn) it starts
   again from the newest page instead of keeping a few hundred bubbles. At the
   bottom a new message scrolls into view and is not counted.
 - **Unread.** The "New messages" divider stays where it was placed on open.
@@ -557,7 +557,15 @@ landscape, 2026-10-12): another channel's message leaves every bubble at the
 same pixel, three arrivals while reading are counted and move nothing, an
 acknowledgement redraws in place, each load from the top keeps the anchor
 bubble's position, and an open with fourteen unread lands at the divider.
-Not yet measured on the device: the cost of inserting 30 bubbles in one pass.
+Measured on V1 in landscape (2026-10-12, a session probe timing every
+`lv_timer_handler` pass, 120 seeded messages kept in RAM only): opening the
+thread is one 151 ms pass with 20 bubbles (253 ms with 40); a message on
+another channel costs at most 4.9 ms and moves nothing; three arrivals while
+reading are counted and leave the top bubble at the same pixel; each load from
+the top keeps the anchor at y = 136 and holds one pass for 82 ms with 10
+bubbles (172 ms with 30) — a plain scrolling frame there is ~46 ms. About half
+of a load is LVGL laying out the new wrapped labels; marking read and
+refreshing notifications are ~5 ms. The button returns to the end and hides.
 
 ### v2 features
 
