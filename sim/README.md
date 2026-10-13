@@ -64,6 +64,10 @@ SDL_VIDEODRIVER=dummy ./build/aether_sim --test-calculator
 Momentum/Unleashed band limits: all 532 samples, exact endpoints, excluded
 gaps, single-carrier peaks in every added interval, column taps, waterfall
 aggregation and rotation in both orientations. Run with `--panel tft` and `--panel amoled`.
+It also makes repeated panorama/2.4 GHz return trips in bars and waterfall
+using pointer press/release events. These check exclusive radio ownership,
+sheet closure, pause/resume and a 100 ms ceiling on a simulator UI pass.
+That host budget is a regression guard; device latency still needs measurement.
 Use an isolated working directory (NVS), `AETHER_SIM_SD` and `AETHER_SIM_STORE`.
 `AETHER_ESPECTRO_SHOTS` points to an existing scratch directory for native LVGL
 captures. This tests layout and logic, not RF sensitivity or device sweep rate.

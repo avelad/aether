@@ -231,6 +231,14 @@ few hundred transactions a second it is the busiest user that bus has had; one
 app runs at a time, but `svc_mesh` does not stop when an app opens. Within the
 app, **one radio at a time**: picking a sub-GHz band stops the nRF24, and back.
 
+**Band changes checked on V1, 2026-10-13:** repeated manual 2.4 GHz / panorama
+changes in landscape Bars took 36–65 ms in the band-change callback; a 20 ms
+LVGL heartbeat recorded no gap above 200 ms. The user confirmed fluid switching
+after updating the device's `702105b-dirty` image to the current tree. The cause
+of the earlier reported five-second pause was not isolated. Timing probes were
+removed. The simulator regression now makes pointer-driven return trips in
+Bars and Waterfall on both panels and orientations, including pause/resume.
+
 ## 7. Sub-GHz on the CC1101
 
 The **band** chip (sideways; a group in Options upright) picks 2.4 GHz or one
@@ -283,8 +291,8 @@ with symmetric skirts, so the frequency axis is right to a step.
 ### 7.2 The bands
 
 Step and filter follow from how wide a band is and how often it should refresh.
-The fine-span rates below were measured on V1 (2026-10-07). The extended
-panorama's rate and RF sensitivity at its new edges have not been measured.
+The fine-span rates below were measured on V1 (2026-10-07), the extended
+panorama on 2026-10-13. RF sensitivity at its new edges has not been measured.
 
 | Band | Range | Step | Filter | Steps | Sweeps/s |
 |---|---|---|---|---|---|
@@ -292,7 +300,7 @@ panorama's rate and RF sensitivity at its new edges have not been measured.
 | 433 | 433.050–434.775 | 25 kHz | 58 kHz | 70 | 12.9 |
 | 868 | 863–870 | 50 kHz | 101 kHz | 141 | 7.8 |
 | 915 | 902–928 | 200 kHz | 203 kHz | 131 | 10.7 |
-| Panorama | 281–361 · 378–481 · 749–962 | 750 kHz | 812 kHz | 532 | Not yet measured |
+| Panorama | 281–361 · 378–481 · 749–962 | 750 kHz | 812 kHz | 532 | 3.7 |
 
 The panorama uses the extended software limits in
 [Momentum](https://github.com/Next-Flip/Momentum-Firmware/blob/dev/targets/f7/furi_hal/furi_hal_subghz.c)

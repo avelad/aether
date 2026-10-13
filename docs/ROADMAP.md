@@ -520,8 +520,12 @@ on the board.
 749–962 MHz, 532 steps at 750 kHz plus exact band edges, with the 812 kHz
 filter retained. Pixel aggregation preserves peaks in bars and waterfall
 on both panels/orientations and after rotation. The 378 MHz band uses the
-434 MHz antenna path. **Owed:** expanded sweep rate and reception/sensitivity
-at the new endpoints on hardware.
+434 MHz antenna path. **V1 hardware (2026-10-13):** 3.7 sweeps/s; repeated manual
+2.4 GHz / panorama changes in landscape Bars were fluid after updating to the
+current tree, as confirmed by the user. The earlier five-second pause's cause
+was not isolated (ESPECTRO §6). Pointer-driven simulator return trips also pass
+in Bars/Waterfall, both panels/orientations and AddressSanitizer.
+**Owed:** reception/sensitivity at the new endpoints on hardware.
 
 ✅ **Wi-Fi layer on V1** (2026-10-07): the networks `svc_scan` holds drawn
 over the 2.4 GHz plot and named in the telemetry; read from the table only,

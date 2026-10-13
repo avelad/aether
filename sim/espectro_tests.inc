@@ -1,6 +1,7 @@
 /* Extended bands come from Momentum/Unleashed's frequency validator, not
  * from the application's table. Single-carrier fixtures exercise every new
  * interval and the final sample beyond the old 512-step ceiling. */
+#include "esp_timer.h"
 uint16_t board_sim_spectrum_frequencies(uint32_t *out, uint16_t cap);
 void board_sim_spectrum_carrier(uint32_t hz);
 
@@ -24,6 +25,41 @@ static void espectro_shot(int wide, const char *name)
              wide ? "landscape" : "portrait", name);
     settle(15);
     step("capture Espectro", os_ui_sim_screenshot(path));
+}
+
+static bool espectro_tap_text(const char *text, int64_t *longest)
+{
+    lv_obj_t *label = find_by_text(lv_screen_active(), text);
+    if (!label) label = find_by_text(lv_layer_top(), text);
+    if (!label) return false;
+    lv_obj_scroll_to_view_recursive(label, LV_ANIM_OFF);
+    lv_obj_update_layout(label);
+    lv_area_t area;
+    lv_obj_get_coords(label, &area);
+    const int x = (area.x1 + area.x2) / 2, y = (area.y1 + area.y2) / 2;
+    os_ui_sim_touch(x, y, true);
+    for (int frame = 0; frame < 140; frame++) {
+        if (frame == 40) os_ui_sim_touch(x, y, false);
+        const int64_t started = esp_timer_get_time();
+        settle(1);
+        const int64_t elapsed = esp_timer_get_time() - started;
+        if (elapsed > *longest) *longest = elapsed;
+    }
+    return true;
+}
+
+static void espectro_change_band(const char *from, const char *to)
+{
+    const bool wide = lv_display_get_horizontal_resolution(NULL) >
+                      lv_display_get_vertical_resolution(NULL);
+    int64_t longest = 0;
+    step("tap the band selector for a return trip",
+         espectro_tap_text(wide ? from : "Opciones", &longest));
+    step("tap the band on the options sheet", espectro_tap_text(to, &longest));
+    printf("Espectro transition to %s: longest UI pass %lld us\n", to,
+           (long long)longest);
+    step("the simulator keeps responding within 100 ms during the change", longest < 100000);
+    step("band selection closes its sheet", !os_modal_is_open());
 }
 
 static int run_espectro_test(void)
@@ -137,6 +173,21 @@ static int run_espectro_test(void)
         canvas = espectro_canvas(lv_screen_active());
         const lv_image_dsc_t *image = canvas ? lv_canvas_get_image(canvas) : NULL;
         step("rotated plot has pixels", image && image->header.w && image->header.h);
+        for (int trip = 0; trip < 3; trip++) {
+            step("select bars or waterfall before a return trip",
+                 click_text(trip == 1 ? "Cascada" : "Barras"));
+            settle(20);
+            espectro_change_band("Panorama", "2,4 GHz");
+            step("2.4 GHz owns the radio after panorama",
+                 board_nrf_running() && !board_subghz_spectrum_running() && says("nRF24L01+"));
+            step("pause responds after returning to 2.4 GHz", click_text("Pausa") && says("Seguir"));
+            step("resume responds after returning to 2.4 GHz", click_text("Seguir") && says("Pausa"));
+            espectro_shot(!wide, "return-24");
+            espectro_change_band("2,4 GHz", "Panorama");
+            step("panorama owns the radio after 2.4 GHz",
+                 !board_nrf_running() && board_subghz_spectrum_running() && says("CC1101") &&
+                 board_sim_spectrum_frequencies(freqs, 576) == 532);
+        }
         os_app_open("launcher"); board_sim_spectrum_carrier(0);
     }
     os_ui_set_keyboard_landscape(keyboard_was);

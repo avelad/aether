@@ -63,7 +63,7 @@ typedef struct {
 
 /* Index = ESP_BAND_*; ESP_BAND_24 is the nRF24's and has no row here. Rates on
  * V1: 433 12.9 Hz, 868 7.8, 915 10.7, the old 392-step panorama 4.9.
- * The expanded panorama has not been timed on hardware (300-320 swept 13.9;
+ * The 532-step panorama measured 3.7 Hz on V1 (2026-10-13; 300-320 swept 13.9;
  * the 315 band now starts at 281 with the panorama, for the Spanish gate
  * remotes below the datasheet's floor). Rows are kept at about four a
  * second. */
