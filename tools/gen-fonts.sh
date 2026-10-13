@@ -123,6 +123,7 @@ GLYPHS=(
     # the .codepoints file, like the note on airplanemode above -- e8b1 is what
     # guessing gives, and it is a different glyph.
     "settings_input_antenna:e8bf:SUBGHZ"
+    "settings_remote:e8c7:INFRARED"  # Infrared launcher icon; upstream codepoint verified
     "warning:f083:WARNING"
     "settings_ethernet:e8be:ETHERNET"
     "wallpaper:e1bc:WALLPAPER"

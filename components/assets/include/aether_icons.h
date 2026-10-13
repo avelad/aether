@@ -78,6 +78,7 @@ extern const lv_font_t aether_icons_20;
 #define AETHER_SYM_KEYBOARD      "\xEE\x8C\x92"  /* keyboard U+E312 */
 #define AETHER_SYM_NFC           "\xEE\xA9\xB1"  /* contactless U+EA71 */
 #define AETHER_SYM_SUBGHZ        "\xEE\xA2\xBF"  /* settings_input_antenna U+E8BF */
+#define AETHER_SYM_INFRARED      "\xEE\xA3\x87"  /* settings_remote U+E8C7 */
 #define AETHER_SYM_WARNING       "\xEF\x82\x83"  /* warning U+F083 */
 #define AETHER_SYM_ETHERNET      "\xEE\xA2\xBE"  /* settings_ethernet U+E8BE */
 #define AETHER_SYM_WALLPAPER     "\xEE\x86\xBC"  /* wallpaper U+E1BC */
