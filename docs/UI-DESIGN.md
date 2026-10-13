@@ -192,6 +192,18 @@ flick or repeated Back; the current bar supplies the visible affordance whenever
 Home is not already open. Global swipe-to-go-back is disabled; navigation uses
 the Back and Home controls.
 
+### The ground is the panel's black
+
+The screen, the view roots and both bars take their colour from
+`os_ui_color_bg()` / `os_ui_color_bar()` / `os_ui_color_nav()` (`os_ui.h`):
+**true black on the AMOLED**, where a black pixel is a pixel switched off, and
+the old near-black on the TFT, whose backlight shines behind every pixel
+anyway. An app with a transparent root inherits it; an app that paints its own
+surfaces should step them down on the AMOLED so they do not float (Meshtastic
+does, §4.3 of its doc). The rest of the apps still carry their own hex and move
+over one at a time. Whether near-black cards smear when scrolled over true
+black on this panel has not been checked on the device.
+
 ### Which side the rail is on
 
 Configurable in **Settings › Display › Rail side**, default **right**.

@@ -92,7 +92,7 @@ static lv_obj_t *make_view_root(bool opaque)
         lv_obj_set_style_pad_hor(root, OS_SAFE_CORNER, LV_PART_MAIN);
     lv_obj_set_scrollable(root, false);
     if (opaque) {
-        lv_obj_set_style_bg_color(root, lv_color_hex(0x0e1116), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(root, lv_color_hex(os_ui_color_bg()), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
     } else {
         lv_obj_set_style_bg_opa(root, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -825,7 +825,7 @@ void os_core_start(void)
      * starts 22 px in and centred. */
     lv_obj_t *scr = lv_screen_active();
     lv_obj_clean(scr);
-    lv_obj_set_style_bg_color(scr, lv_color_hex(0x0e1116), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(os_ui_color_bg()), LV_PART_MAIN);
     lv_obj_set_style_pad_all(scr, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(scr, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(scr, false);
@@ -840,7 +840,7 @@ void os_core_start(void)
      * It is the same bar in both orientations and the clock never appears
      * anywhere else. It is READ, not operated, so 40 px is a type decision
      * rather than a touch one. */
-    lv_obj_t *sb = bare_row(scr, OS_STATUSBAR_H, 0x0b0e12);
+    lv_obj_t *sb = bare_row(scr, OS_STATUSBAR_H, os_ui_color_bar());
     /* Clear the panel's rounded corners — see os_metrics.h. bare_row() gives
      * every row 12 px, which is right for a row inside the content area and
      * not for one that runs into the corner of the glass. */
@@ -975,7 +975,7 @@ void os_core_start(void)
      * 96 px is 48 dp on this 2x panel. The old back button was 52 x 45, a
      * quarter of the area, twelve pixels from the bezel where the digitiser is
      * least reliable and the thumb is already off the glass. */
-    s_navbar = bare_row(s_band, 96, 0x10151c);
+    s_navbar = bare_row(s_band, 96, os_ui_color_nav());
     lv_obj_set_style_border_side(s_navbar, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
     lv_obj_set_style_border_color(s_navbar, lv_color_hex(0x1f2630), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_navbar, 1, LV_PART_MAIN);

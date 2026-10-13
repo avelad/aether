@@ -11,10 +11,28 @@
 
 #include "esp_err.h"
 #include "lvgl.h"
+#include "board.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* THE PANEL DECIDES WHAT BLACK IS.
+ *
+ * On the AMOLED a black pixel is a pixel that is off: true black costs nothing
+ * and is the deepest contrast the panel has. On the TFT the backlight is lit
+ * behind every pixel whatever its value, and the near-black the shell has
+ * always used reads softer there. So the shell's own surfaces -- the screen,
+ * the view roots, the status and navigation bars -- ask the panel rather than
+ * carrying one hex value. Apps whose roots are transparent inherit it. */
+static inline bool os_ui_panel_amoled(void)
+{
+    const board_info_t *b = board_info();
+    return b != NULL && b->panel == BOARD_PANEL_AMOLED;
+}
+static inline uint32_t os_ui_color_bg(void)  { return os_ui_panel_amoled() ? 0x000000 : 0x0e1116; }
+static inline uint32_t os_ui_color_bar(void) { return os_ui_panel_amoled() ? 0x000000 : 0x0b0e12; }
+static inline uint32_t os_ui_color_nav(void) { return os_ui_panel_amoled() ? 0x000000 : 0x10151c; }
 
 /* Audio shares LVGL's core and runs first when both have work. Keep these
  * values together so every task uses the same affinity and priority. */
