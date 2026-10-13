@@ -35,6 +35,36 @@ static bool mesh_test_is_our_user(const mesh_msg_t *msg)
            u.long_name[0] && u.short_name[0] && u.public_key_len == 32;
 }
 
+/* The label a person can see: Meshtastic builds its landscape rail in both
+ * orientations and hides it upright, so the first match in the tree can be a
+ * hidden copy of a section's name or glyph. */
+static lv_obj_t *find_visible(lv_obj_t *o, const char *text)
+{
+    if (lv_obj_is_hidden(o)) return NULL;
+    if (lv_obj_check_type(o, &lv_label_class)) {
+        const char *t = lv_label_get_text(o);
+        if (t && strcmp(t, text) == 0) return o;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        lv_obj_t *r = find_visible(lv_obj_get_child(o, i), text);
+        if (r) return r;
+    }
+    return NULL;
+}
+
+static bool click_visible(const char *text)
+{
+    lv_obj_t *l = find_visible(lv_layer_top(), text);
+    if (!l) l = find_visible(lv_screen_active(), text);
+    for (lv_obj_t *o = l; o; o = lv_obj_get_parent(o)) {
+        if (lv_obj_is_clickable(o)) {
+            lv_obj_send_event(o, LV_EVENT_CLICKED, NULL);
+            return true;
+        }
+    }
+    return false;
+}
+
 static void mesh_test_traceroute(void)
 {
     const uint32_t us = 0x10203040u, target = 0x55667788u;
@@ -484,7 +514,7 @@ static void mesh_test_traceroute(void)
     os_ui_set_rotation_mode(1);
     os_app_open("meshtastic");
     settle(80);
-    step("landscape nodes tab opens", click_text("Nodes"));
+    step("landscape nodes tab opens", click_visible("Nodes"));
     settle(70);
     step("landscape node detail opens", click_text("Refugio Norte"));
     settle(30);
@@ -911,7 +941,7 @@ static void mesh_test_waypoints_ui(void)
     os_app_home();
     os_app_open("meshtastic");
     settle(150);
-    step("the Pins tab exists", click_text("Pins"));
+    step("the Pins tab exists", click_visible("Pins"));
     settle(120);
     step("the pins are listed", find_by_text(lv_screen_active(), "Refugio Norte") &&
          find_by_text(lv_screen_active(), "Aparcamiento"));
@@ -1227,8 +1257,8 @@ static void mesh_test_waypoint_direct_ui(void)
     step("a pin shared in the chat is drawn as a pin, with its map button",
          has_text("Casa rural") && has_text("View on map"));
     test_shot("dm_thread");
-    step("the thread has the share button", has_text("\xF0\x9F\x93\x8D"));
-    step("the share button opens the pin list", click_text("\xF0\x9F\x93\x8D"));
+    step("the thread has the share button", find_visible(lv_screen_active(), AETHER_SYM_PIN) != NULL);
+    step("the share button opens the pin list", click_visible(AETHER_SYM_PIN));
     settle(80);
     step("the sheet names the recipient and lists the pins",
          has_text("Send a waypoint to Amigo") && has_text("Refugio Norte") && has_text("Casa rural"));
@@ -1295,7 +1325,7 @@ static void mesh_test_waypoint_direct_ui(void)
     const uint32_t priv_id = priv_pin ? priv_pin->id : 0;
     os_app_open("meshtastic");
     settle(150);
-    step("Pins tab", click_text("Pins"));
+    step("Pins tab", click_visible("Pins"));
     settle(100);
     step("open the private pin", click_text("Punto privado"));
     settle(120);
@@ -1354,7 +1384,7 @@ static void mesh_test_waypoint_direct_ui(void)
     step("a channel pin", svc_mesh_waypoint_send(&chan_pin) == SVC_MESH_TX_OK && mesh_wps_find(chan_pin.id)->dm_node == 0);
     os_app_open("meshtastic");
     settle(150);
-    click_text("Pins");
+    click_visible("Pins");
     settle(100);
     step("open it", click_text("En canal"));
     settle(120);
@@ -1404,7 +1434,7 @@ static void mesh_test_waypoint_dynamic_ui(void)
     os_app_home();
     os_app_open("meshtastic");
     settle(150);
-    step("Pins tab", click_text("Pins"));
+    step("Pins tab", click_visible("Pins"));
     settle(100);
     step("the list says the expiry it has now", has_text("Expires in 3 h"));
     mesh_wps_find(0x7801)->expire_s -= 3600;              /* an hour passes */
@@ -1631,25 +1661,29 @@ static int run_meshtastic_test(void)
                                                         &reply_arrow, 0x21AA, 0);
     step("reply quote uses Aether font with a visible arrow at every size",
          reply_label &&
-         lv_obj_get_style_text_font(reply_label, LV_PART_MAIN) == &aether_font_26 &&
+         lv_obj_get_style_text_font(reply_label, LV_PART_MAIN) == &aether_font_20 &&
          reply_arrow_available);
     os_app_home();
     mesh_msgs_clear();
     mesh_msgs_load((uint32_t)time(NULL));
     os_app_open("meshtastic");
     settle(150);
-    const char *tabs[] = {"All", "Direct"};
+    /* Channels and directs share one list now, under two headings: the
+     * deletion is checked twice, the second time on a direct that arrived
+     * while the list was open. */
     for (int i = 0; i < 2; ++i) {
         if (i) {
             mesh_msgs_add_rx(&dm, dm.node, 3, (uint32_t)time(NULL), 0, "Delete direct");
             settle(450);
         }
-        step("select conversation tab", click_text(tabs[i]));
+        step("directs are listed under their heading",
+             find_by_text(lv_screen_active(), "Direct") != NULL);
         settle(100);
         lv_obj_t *label = find_by_text(lv_screen_active(), "Delete direct");
         step("direct conversation exists", label != NULL);
         if (!label) continue;
-        lv_obj_t *front = lv_obj_get_parent(label);
+        /* preview label -> its line -> the row's middle -> the swipe front */
+        lv_obj_t *front = lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(label)));
         mesh_test_swipe(front);
         step("swiping only reveals deletion", mesh_msgs_count() == 2);
         step("swipe reveals trash", lv_obj_get_style_translate_x(front, LV_PART_MAIN) < 0);
@@ -1661,12 +1695,11 @@ static int run_meshtastic_test(void)
              !mesh_msgs_at(0)->conv.dm);
         step("deleted direct disappears", find_by_text(lv_screen_active(), "Delete direct") == NULL);
     }
-    click_text("All");
     settle(100);
     lv_obj_t *label = find_by_text(lv_screen_active(), "!11111111: Keep channel");
     step("channel remains", label != NULL);
     if (label) {
-        lv_obj_t *front = lv_obj_get_parent(label);
+        lv_obj_t *front = lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(label)));
         mesh_test_swipe(front);
         step("channel cannot reveal deletion", lv_obj_get_style_translate_x(front, LV_PART_MAIN) == 0);
         step("channel history remains", mesh_msgs_count() == 1);
@@ -1675,15 +1708,15 @@ static int run_meshtastic_test(void)
     mesh_msgs_clear();
     mesh_msgs_load((uint32_t)time(NULL));
     step("deletion survives reload", mesh_msgs_count() == 1 && !mesh_msgs_at(0)->conv.dm);
-    step("nodes tab selected before app exit", click_text("Nodes"));
+    step("nodes tab selected before app exit", click_visible("Nodes"));
     os_app_home();
     os_app_open("meshtastic");
     settle(100);
-    lv_obj_t *all_chip = find_by_text(lv_screen_active(), "All");
-    step("ordinary app entry resets to All",
-         all_chip &&
-         (lv_color_to_u32(lv_obj_get_style_bg_color(lv_obj_get_parent(all_chip),
-                                                    LV_PART_MAIN)) & 0xffffff) == 0x1f6feb);
+    lv_obj_t *chats = find_visible(lv_screen_active(), "Chats");
+    lv_obj_t *seg = chats ? lv_obj_get_parent(chats) : NULL;
+    step("ordinary app entry resets to Chats",
+         seg && lv_obj_get_style_bg_opa(seg, LV_PART_MAIN) == LV_OPA_COVER &&
+         (lv_color_to_u32(lv_obj_get_style_bg_color(seg, LV_PART_MAIN)) & 0xffffff) == 0x7b61ff);
     mesh_test_traceroute();
     mesh_test_waypoints();
     mesh_test_waypoints_ui();

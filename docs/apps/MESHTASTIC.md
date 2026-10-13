@@ -433,17 +433,69 @@ half of it. Meshtastic is not "text over LoRa".
 | Duty-cycle and airtime budget | A 10 % limit is a real constraint. Enforced (360 s per rolling hour, refused sends say so) and shown in Settings › Meshtastic › Radio with channel use — see §2 |
 | Message notification | Fires with the app closed, through `os_notify`. **Per channel and for direct messages separately** — see §4.1 |
 | Antenna choice | V1 only: Settings › Meshtastic offers Internal / External (MMCX) through the SKY13453. Internal is forced every time the radio comes up; External lasts only for the session. V2/AIR have no selector and omit these controls |
-| Conversations | Tabs All / Channels / Direct / Nodes. A direct conversation is deleted by swiping its row; channel conversations cannot be deleted. Long-press a row to mute or unmute its alerts |
+| Conversations | Three sections, Chats / Nodes / Pins (§4.3). Chats lists channels and directs under two headings. A direct conversation is deleted by swiping its row; channel conversations cannot be deleted. Long-press a row to mute or unmute its alerts |
 
-Conversation cards follow their content height, with a 96 px touch minimum.
-The last-message preview shows at most two visual lines and preserves explicit
+Conversation rows follow their content height, with a 112 px minimum. The
+last-message preview shows at most two visual lines and preserves explicit
 and empty line breaks; CRLF is displayed as one break. Hidden text ends in dots.
 Headings and mute notices each have their own line. Opening the conversation
 shows the unchanged complete message. The ordinary flex list fits all
-`CONV_MAX` (24) cards in its first page, so variable heights do not need a fixed
+`CONV_MAX` (24) rows in its first page, so variable heights do not need a fixed
 virtual-row pitch.
-The section tabs and node filters scroll horizontally when they exceed the
-available width, without a visible scrollbar.
+
+### 4.3 How it looks (redesign, 2026-10-13)
+
+**Three places, always in sight.** The old five chips mixed three conversation
+filters with two sections, and "Pins" fell off a portrait screen. Chats, Nodes
+and Pins are now a segmented control on each section's own screen when
+upright, and a rail down the left of **every** view when sideways — a node's
+detail still says "Nodes" beside it. Back pops one view and leaves the list as
+it was (filters, search, scroll); the rail goes to the top of a section from
+anywhere, clearing the search and keeping the favourites filter and the sort,
+which are preferences. Each view is `[rail | body]`; the rail exists in both
+orientations and is only shown sideways, so a rotation changes flags and flex
+flow and creates nothing inside `SIZE_CHANGED`.
+
+**One palette.** Violet (`0x7b61ff`, the app's Home colour) for selection, the
+primary action and unread counts; red only for what went wrong. On the AMOLED
+the ground is true black (`os_ui_color_bg()`, shared with the shell) and the
+cards step down so they do not float; the TFT keeps its near-black.
+
+**Rows with avatars.** A node is a circle in a colour derived from its number,
+with its short name (or the last four hex digits, the firmware's default short
+name); a channel is a rounded square with a hash. The same colour heads that
+node's bubbles in a channel thread. Node rows add signal bars (−75/−90/−105 dBm
+steps) beside the dBm, and a battery column sideways. Search, the favourites
+filter and the sort share one row; the sort is a sheet.
+
+**Who can read it, in the thread's header and the channel's information** —
+a label and a colour, no explanation:
+
+| Label | When | Source |
+|---|---|---|
+| Not encrypted | PSK empty or index 0 | `mesh_psk_kind()` |
+| Public key | a one-byte index 1–255, or the default key written out | the published key, `1PG7OiApB1nwvP+rz05pAQ==` |
+| Weak key | any other length, which the firmware zero-pads | |
+| Private · AES-128 / AES-256 | 16 / 32 bytes | |
+| End-to-end | a direct, with the peer's public key (X25519 + AES-CCM) | `svc_mesh_can_dm()` |
+| Waiting for their key | a direct without it — sending is refused | |
+
+**A tap on any message** opens a sheet: the message quoted, five reactions and
+"+" for the catalogue, then Reply, Copy text, a direct message to the sender
+(channels), their node and the message's details (time, conversation,
+security, hops, state, attempts, packet id). Our own unacknowledged message
+says how many attempts failed and offers *Send again*, which sends a new copy
+and leaves the failed one marked. Per-message RSSI/SNR is not stored, so the
+details do not show it.
+
+**The thread's header** names the conversation and its security; tapping it
+opens the node (a direct) or the channel's information: its slot and preset,
+its security, its alerts switch, a share link carrying that channel alone in
+add mode, Settings, and *Clear conversation* behind a question.
+
+Checked in the simulator on both panels in both orientations
+(`--test-mesh-ui`, `--test-meshtastic`, `--test-input`, `--audit-touch`,
+`--audit-fonts`); not yet tried by hand on the device.
 
 ### 4.1 Notifications and favourites
 
@@ -452,7 +504,8 @@ by the OS and consumed when the app opens.
 
 **Notifications configurable per conversation.** One switch for direct
 messages and one per enabled channel, in *Settings › Meshtastic › Message
-alerts* **and** on a long-press of the conversation row (stored as a bit mask
+alerts*, on a long-press of the conversation row and in the channel's
+information (stored as a bit mask
 in NVS namespace `mesh_alert`, not in `mesh.cfg`) — the same setting in both places, because
 nobody walks to Settings to silence a channel that is bothering them right now.
 Silencing is not leaving: a muted channel still receives and still counts

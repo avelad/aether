@@ -351,11 +351,13 @@ with literal protobuf vectors. It runs all six languages in portrait and
 landscape. Run separately with `--panel tft` and `--panel amoled`, in isolated
 working directories and cards as above. Set `AETHER_MESH_UI_SHOTS` to an existing
 scratch directory to save the screens; no physical radio or camera is accessed.
-Set `AETHER_MESH_UI_CHIPS_ONLY=1` to run just the section and node-filter
-horizontal swipe checks across all languages and both orientations.
+Set `AETHER_MESH_UI_CHIPS_ONLY=1` to run just the checks that every section
+(segmented control upright, rail sideways) and the node favourites filter are
+on screen without scrolling, across all languages and both orientations.
 Set `AETHER_MESH_UI_PREVIEWS_ONLY=1` to check adaptive conversation cards:
 one- and two-line heights, multiline/empty/CRLF/Unicode excerpts, truncation,
-mute notices, heading taps and the spacing/reachability of 24 mixed cards.
+mute notices, heading taps and the hairline spacing and reachability of 24
+mixed rows.
 This subset does not start the mesh radio. Run on both panels; screenshots
 use the same `AETHER_MESH_UI_SHOTS` directory.
 Set `AETHER_MESH_UI_THREAD_ONLY=1` to run only the conversation-thread checks

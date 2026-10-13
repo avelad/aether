@@ -99,30 +99,6 @@ static void mesh_ui_seed(void)
     step("UI fixture saves two channels", mesh_config_save(&cfg));
 }
 
-/* Reach the last chip with pointer input, not scroll_to_view: a disabled
- * scroller must fail even though LVGL can move it programmatically. */
-static bool mesh_ui_swipe_chips(const char *last)
-{
-    lv_obj_t *button = mesh_ui_button(lv_screen_active(), last);
-    if (!button) return false;
-    lv_obj_t *row = lv_obj_get_parent(button);
-    lv_area_t r, b;
-    lv_obj_get_coords(row, &r);
-    for (int attempt = 0; attempt < 4; attempt++) {
-        lv_obj_get_coords(button, &b);
-        if (b.x1 >= r.x1 && b.x2 <= r.x2) return true;
-        const int x = r.x2 - 30, y = (r.y1 + r.y2) / 2;
-        os_ui_sim_touch(x, y, true); settle(12);
-        for (int i = 1; i <= 24; i++) {
-            os_ui_sim_touch(x - (r.x2 - r.x1 - 60) * i / 24, y, true);
-            settle(3);
-        }
-        os_ui_sim_touch(r.x1 + 30, y, false); settle(100);
-    }
-    lv_obj_get_coords(button, &b);
-    return b.x1 >= r.x1 && b.x2 <= r.x2;
-}
-
 /* Reach the last channel card of a preview with a finger drag, for the same
  * reason: the channel list once ignored every drag and hid a fourth channel. */
 static bool mesh_ui_swipe_to_card(const char *last)
@@ -183,6 +159,7 @@ static int run_mesh_preview_test(void)
         os_i18n_set_lang(lang);
         for (int wide = 0; wide < 2; wide++) {
             os_ui_set_rotation_mode(wide ? 90 : 0); settle(30);
+            int32_t short_h[3][2] = {{0}};
             for (int kind = 0; kind < 3; kind++) {
                 const mesh_conv_t conv = {.dm = kind != 0, .channel = 1, .node = peer};
                 for (int muted = 0; muted < 2; muted++) {
@@ -195,20 +172,26 @@ static int run_mesh_preview_test(void)
                         else mesh_msgs_add_rx(&conv, peer, 0x12345678,
                             (uint32_t)time(NULL), 1, cases[i].text);
                         os_app_open("meshtastic"); settle(50);
-                        lv_obj_t *heading = find_by_text(lv_screen_active(), kind ? "Ana" : "#Montaña");
-                        lv_obj_t *card = heading ? lv_obj_get_parent(lv_obj_get_parent(heading)) : NULL;
-                        lv_obj_t *preview = card ? lv_obj_get_child(card, -1) : NULL;
-                        if (preview && kind == 2) preview = lv_obj_get_child(preview, -1);
+                        /* heading -> its line -> the row's middle -> the row */
+                        lv_obj_t *heading = find_by_text(lv_screen_active(), kind ? "Ana" : "Montaña");
+                        lv_obj_t *mid = heading ? lv_obj_get_parent(lv_obj_get_parent(heading)) : NULL;
+                        lv_obj_t *card = mid ? lv_obj_get_parent(mid) : NULL;
+                        lv_obj_t *line2 = mid ? lv_obj_get_child(mid, -1) : NULL;
+                        /* Our own message leads with its delivery glyph. */
+                        lv_obj_t *preview = line2 ? lv_obj_get_child(line2, kind == 2 ? 1 : 0) : NULL;
                         char check[128];
                         snprintf(check, sizeof check, "preview %s lang=%d wide=%d kind=%d muted=%d",
                                  cases[i].name, lang, wide, kind, muted);
+                        /* At most two caption lines, a one-line heading, all inside the
+                         * row, and the row never under the comfortable 112 px target. */
                         bool fits = preview && lv_obj_check_type(preview, &lv_label_class) &&
-                            lv_obj_get_height(preview) <= 64 && lv_obj_get_height(heading) <= 32 &&
+                            lv_obj_get_height(preview) <= 2 * aether_font_20.line_height + 8 &&
+                            lv_obj_get_height(heading) <= aether_font_26.line_height + 2 &&
                             mesh_preview_inside(heading, card) && mesh_preview_inside(preview, card);
-                        /* 32 px heading/body lines, 10 px padding and 2 px gaps;
-                         * the 96 px touch floor only expands a short unmuted row. */
-                        const int expected_height = i == 0 ? (muted ? 120 : 96) : (muted ? 152 : 118);
-                        fits &= card && lv_obj_get_height(card) == expected_height;
+                        fits &= card && lv_obj_get_height(card) >= 112;
+                        if (card && i == 0) short_h[kind][muted] = lv_obj_get_height(card);
+                        /* A second line makes the row taller than the one-line row. */
+                        if (card && i == 1) fits &= lv_obj_get_height(card) > short_h[kind][muted];
                         if (muted && card) {
                             lv_obj_t *caption = find_by_text(card, M_STR[lang][M_ALERT_MUTED]);
                             fits &= caption && mesh_preview_inside(caption, card);
@@ -252,19 +235,26 @@ static int run_mesh_preview_test(void)
         }
         os_ui_set_rotation_mode(wide ? 90 : 0); settle(30);
         os_app_open("meshtastic"); settle(60);
+        /* heading -> line -> middle -> row -> the Directs card */
         lv_obj_t *heading = find_by_text(lv_screen_active(), "!66000017");
-        lv_obj_t *front = heading ? lv_obj_get_parent(lv_obj_get_parent(heading)) : NULL;
-        lv_obj_t *list = front ? lv_obj_get_parent(lv_obj_get_parent(front)) : NULL;
-        bool packed = list && lv_obj_get_child_count(list) == 24;
+        lv_obj_t *front = heading ? lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(heading))) : NULL;
+        lv_obj_t *card = front ? lv_obj_get_parent(lv_obj_get_parent(front)) : NULL;
+        /* 24 rows with a 2 px hairline between each pair: 47 children. */
+        bool packed = card && lv_obj_get_child_count(card) == 47;
         lv_area_t previous = {0};
+        int32_t one = 0, two = 0;
         for (int i = 0; packed && i < 24; i++) {
-            lv_obj_t *row = lv_obj_get_child(list, i);
+            lv_obj_t *row = lv_obj_get_child(card, i * 2);
             lv_area_t a; lv_obj_get_coords(row, &a);
-            packed &= lv_obj_get_height(row) == (i % 2 ? 96 : 118);
-            if (i) packed &= a.y1 == previous.y2 + 1 + 8;
+            const int32_t h = lv_obj_get_height(row);
+            /* Newest first: row 0 is message 23, an odd one, two lines. */
+            if (i % 2 == 0) { if (!two) two = h; packed &= h == two; }
+            else            { if (!one) one = h; packed &= h == one; }
+            if (i) packed &= a.y1 == previous.y2 + 1 + 2;
             previous = a;
         }
-        step("mixed one- and two-line cards have adaptive heights and an 8 px gap", packed);
+        packed &= one >= 112 && two > one;
+        step("mixed one- and two-line rows have adaptive heights and a 2 px hairline", packed);
         lv_obj_t *last = find_by_text(lv_screen_active(), "!66000000");
         if (last) {
             lv_obj_scroll_to_view_recursive(last, LV_ANIM_OFF); settle(120);
@@ -350,6 +340,19 @@ static void mesh_thread_drag(lv_obj_t *feed, int screens_eighths)
         for (int i = 1; i <= 20; i++) { os_ui_sim_touch(x, y0 + dy * i / 20, true); settle(3); }
         settle(20);                                 /* stop before letting go: no throw */
         os_ui_sim_touch(x, y0 + dy, false); settle(60);
+    }
+}
+/* A finger drag up the feed, the other way: toward the newest, until the end. */
+static void mesh_thread_drag_up(lv_obj_t *feed)
+{
+    lv_area_t f; lv_obj_get_coords(feed, &f);
+    const int x = (f.x1 + f.x2) / 3, h = f.y2 - f.y1;
+    for (int pass = 0; pass < 4 && lv_obj_get_scroll_bottom(feed) > 0; pass++) {
+        const int y0 = f.y2 - h / 6, dy = h * 2 / 3;
+        os_ui_sim_touch(x, y0, true); settle(10);
+        for (int i = 1; i <= 20; i++) { os_ui_sim_touch(x, y0 - dy * i / 20, true); settle(3); }
+        settle(20);
+        os_ui_sim_touch(x, y0 - dy, false); settle(60);
     }
 }
 /* Until the scroll has stopped: a measurement taken while a throw is still
@@ -465,7 +468,13 @@ static void run_mesh_thread_test(void)
         if (!lv_obj_is_hidden(jump)) {
             lv_obj_get_coords(jump, &a); tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 400);
         }
-        step("thread: and from there to the end, where the button goes away",
+        /* The button stays only while more than a screen is left below. On its
+         * side the three new bubbles can be taller than the feed, so the rest
+         * is a short scroll -- which the reader does, as here. */
+        step("thread: and from there the end is under a screen away, without the button",
+             lv_obj_get_scroll_bottom(feed) <= lv_obj_get_height(feed) && lv_obj_is_hidden(jump));
+        mesh_thread_drag_up(feed);
+        step("thread: and scrolling the rest reaches the end",
              lv_obj_get_scroll_bottom(feed) <= 24 && lv_obj_is_hidden(jump));
 
         /* At the bottom, a new message scrolls in instead of being counted. */
@@ -564,11 +573,16 @@ static int run_mesh_ui_test(void)
             mesh_msgs_save();
             os_ui_set_rotation_mode(wide ? 90 : 0); settle(50);
             os_app_open("meshtastic"); settle(80);
-            step("section row swipes to the last chip", mesh_ui_swipe_chips(M_STR[lang][M_PINS]));
-            mesh_ui_shot("sections-scrolled", lang, wide);
+            /* Three sections, all in reach without scrolling, in every
+             * language: a segmented control upright, a rail sideways. */
+            lv_obj_t *pins = mesh_ui_button(lv_screen_active(), M_STR[lang][M_PINS]);
+            step("every section is visible without scrolling", pins && mesh_ui_inside(pins));
+            mesh_ui_shot("sections", lang, wide);
             step("nodes section opens", mesh_ui_click(M_STR[lang][M_NODES]));
-            step("node filters swipe to favourites", mesh_ui_swipe_chips(M_STR[lang][M_FAV_ONLY]));
-            mesh_ui_shot("filters-scrolled", lang, wide);
+            settle(30);
+            lv_obj_t *fav = mesh_ui_button(lv_screen_active(), AETHER_SYM_STAR);
+            step("the favourites filter sits on the toolbar", fav && mesh_ui_inside(fav));
+            mesh_ui_shot("filters", lang, wide);
             audit_all_layers("meshtastic", OS_LANG_LABELS[lang]);
             os_app_home();
             if (getenv("AETHER_MESH_UI_CHIPS_ONLY")) continue;
@@ -582,12 +596,14 @@ static int run_mesh_ui_test(void)
             os_ui_sim_touch((a.x1+a.x2)/2, (a.y1+a.y2)/2, true);
             settle(350);
             os_ui_sim_touch((a.x1+a.x2)/2, (a.y1+a.y2)/2, false); settle(80);
-            lv_obj_t *react = mesh_ui_button(lv_layer_top(), M_STR[lang][M_REACT]);
-            step("options action uses readable text", react &&
-                lv_obj_get_style_text_font(lv_obj_get_child(react, 0), 0) == &aether_font_26 && mesh_ui_inside(react));
+            lv_obj_t *reply = mesh_ui_button(lv_layer_top(), M_STR[lang][M_REPLY]);
+            step("options action uses readable text", reply &&
+                lv_obj_get_style_text_font(lv_obj_get_child(reply, -1), 0) == &aether_font_26 && mesh_ui_inside(reply));
+            lv_obj_t *more = mesh_ui_button(lv_layer_top(), AETHER_SYM_ADD);
+            step("quick reactions and the catalogue fit the sheet", more && mesh_ui_inside(more));
             mesh_ui_shot("options", lang, wide);
             audit_all_layers("mesh-options", "fixture");
-            step("reaction action opens grid", mesh_ui_click(M_STR[lang][M_REACT]) && os_view_depth() == 3);
+            step("reaction action opens grid", mesh_ui_click(AETHER_SYM_ADD) && os_view_depth() == 3);
             mesh_ui_shot("reactions", lang, wide);
             unsigned seen = 0, last_first = 0;
             for (int page = 0; page < 40; page++) {
@@ -661,7 +677,7 @@ static int run_mesh_ui_test(void)
                 stale_notice |= !strcmp(note.app_id, "meshtastic") && !strcmp(note.ref, "c1");
             step("deleted channel notices disappear", !stale_notice);
             os_app_home(); os_app_open("meshtastic"); settle(100);
-            step("deleted channel chat disappears", !find_by_text(lv_screen_active(), "#Montaña") && !find_by_text(lv_screen_active(), "Nos vemos en la cima"));
+            step("deleted channel chat disappears", !find_by_text(lv_screen_active(), "Montaña") && !find_by_text(lv_screen_active(), "Ana: Nos vemos en la cima"));
             mesh_ui_shot("removed-chat", lang, wide);
             os_app_home(); os_app_open("settings"); app_settings_open_section("Meshtastic"); settle(60);
             mesh_ui_click(D_STR[lang][D_MESH_CHANS]);
