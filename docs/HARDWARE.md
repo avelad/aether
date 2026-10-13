@@ -835,9 +835,20 @@ loop/gain policy as V1/V2. Key feedback and notification vibration follow
 the existing haptics settings and ringer policy. AIR's actuator feel and
 notification behavior still need a physical check.
 
-**Pins alone are a different level of support.** Infrared TX 28 / RX 29 are
-declared without an Aether learn/replay path. The driver also declares ADL161
-TRIG/RESET on IO3/IO4 and parks them low during initialization and shutdown;
+**Infrared has a reference implementation outside the board driver.** The
+board config declares TX 28 / RX 29. LILYGO's
+[`infrared.cpp`](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/c16d7df9a0303a2e90e39d24fdf6255c5109f680/main/hal/device/t_display_p4_air/infrared.cpp)
+(whole file audited 2026-10-13) creates P4 RMT RX/TX channels at 1 MHz timing
+resolution and transmits with a 38 kHz carrier, 33% duty cycle and active-high
+polarity. It sends standard NEC frames with eight-bit address/command and
+decodes normal and repeat frames. Reception is re-armed by the status reader.
+The file does not identify the physical emitter or receiver, but it supplies
+a concrete reference for implementing NEC support; their missing model names
+do not establish an implementation blocker. Aether still has no IR path,
+general raw learn/replay requires more work, and AIR hardware checks are owed.
+
+**Other declarations do not establish an Aether feature.** The driver declares
+ADL161 TRIG/RESET on IO3/IO4 and parks them low during initialization and shutdown;
 those signal names do not establish what the attached peripheral does.
 `SetUartTarget()` selects the external UART between P4 and C5 through IO11;
 `SetLedEnabled()` controls the front LED on IO16. Neither has an Aether
