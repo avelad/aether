@@ -1,7 +1,7 @@
 /* NFC IRQ, ESP-IDF port of Flipper's furi_hal_nfc_irq.c.
  *
  * The ST25R3916's interrupt line is keyboard-expansion st25r3916::kInt, a real
- * P4 GPIO: 26 on V1, 27 on V2 (driver f13a77d). It is active-high and level-held while any
+ * P4 GPIO: 26 on V1, 27 on V2, 13 on AIR. It is active-high and level-held while any
  * interrupt is pending, so get_irq reads the chip's IRQ registers in a loop
  * until the line drops -- exactly as upstream. The rising-edge ISR raises the
  * IRQ event flag; the poller thread wakes and reads the cause. */
@@ -14,7 +14,9 @@
 
 /* Kept here rather than read from the LILYGO header, which is C++; board_nfc.cpp
  * asserts the two agree. */
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
+#define NFC_IRQ_GPIO ((gpio_num_t)13) /* onboard st25r3916::kInt, AIR */
+#elif defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
 #define NFC_IRQ_GPIO ((gpio_num_t)27) /* st25r3916::kInt, V2 */
 #else
 #define NFC_IRQ_GPIO ((gpio_num_t)26) /* st25r3916::kInt, V1 */

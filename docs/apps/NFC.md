@@ -4,8 +4,55 @@
 > [ROADMAP.md](../ROADMAP.md) (section K). This document is why NFC runs Flipper's
 > code, how the port is put together, and the traps it hit.
 
-The ST25R3916 rides the keyboard accessory, so `app_nfc` exists on V1 and V2
-only while the accessory is attached (`needs_keyboard`); the AIR has no reader.
+V1 and V2 carry the ST25R3916 on the keyboard accessory over SPI, so `app_nfc`
+is hidden without that accessory (`needs_keyboard`). AIR carries the same chip
+onboard over I2C, and builds and registers the same app without the keyboard gate.
+
+| Board | Transport | IRQ | App requires keyboard |
+|---|---|---|---|
+| V1 | Accessory SPI | GPIO 26 | Yes |
+| V2 | Accessory SPI | GPIO 27 | Yes |
+| AIR | Onboard I2C, `0x50`, SDA 9 / SCL 10 | GPIO 13 | No |
+
+AIR's driver exposes `InitSt25r3916()` but does not call it from its normal
+`Init()`. Aether calls it before the UI starts, then enters low power mode;
+the existing NFC lifecycle wakes the reader for an operation and sleeps it
+afterwards. The board layer selects AIR's driver and uses the chip's low-power
+API directly. V1/V2 retain their existing driver calls and accessory readiness
+check. Each IRQ number is checked against LILYGO's C++ configuration with a
+`static_assert` in `board_nfc.cpp`.
+
+The Flipper bridge keeps its buffered command windows on every board. V1/V2
+flush them as one hardware-CS SPI transaction. AIR uses the already initialized
+RFAL I2C device: writes send the command and payload together, and reads use a
+command write followed by a repeated-start read, without SPI dummy clocks.
+The vendored Flipper code is unchanged. During a Flipper operation the RFAL
+bus device stays alive; the existing Deinit/Init handoff restores RFAL and its
+IRQ handler afterwards.
+
+`python3 test/host/run_nfc_transport.py` checks both register banks, test
+registers, the 512-byte FIFO, passive-target memory (including its prepended
+byte), direct commands and failed reads against ST's command format on all
+three variants. `python3 test/host/run_nfc_ui.py` checks visibility, real NFC
+label taps and accessory removal in both orientations, on both V1/V2 panels
+and AIR's TFT. These are host checks; AIR's RFAL/Flipper read, write and
+emulation paths still need real tags and a reader on an AIR board.
+
+Build comparison on 2026-10-13, using the same local dependency tree and
+ESP-IDF 5.5.5 before and after enabling AIR NFC:
+
+| Image | Before (bytes) | After (bytes) | Difference |
+|---|---:|---:|---:|
+| V1 | 5,357,520 | 5,357,520 | 0 |
+| V2 | 5,511,776 | 5,511,776 | 0 |
+| AIR | 4,974,528 | 5,171,392 | +196,864 |
+
+Every allocated ELF section also retains its size on V1/V2, including code,
+static data and PSRAM. AIR's I2C and power helpers are excluded from those two
+images at compile time. The NFC screen body matches the previous simulator
+capture on both V1 panels and orientations (the changing status clock is
+excluded). AIR has 25 visible apps without a keyboard, so its 24-tile
+landscape launcher uses two pages; portrait still fits one.
 
 ## Two stacks, one chip
 
@@ -74,7 +121,7 @@ shim has three parts, in dependency order:
 1. Furi core shim + `st25r3916` driver + SPI shim compiling.
 2. `furi_hal_nfc` (poller: field, ISO14443-A activation, TX/custom-parity, RX,
    timers). The two STM32-specific pieces are rewritten for the P4: the IRQ is a
-   GPIO26 ISR (`hal/flipper_hal_nfc_irq.c`) and the FWT/BlockTx timers are
+   per-board GPIO ISR (`hal/flipper_hal_nfc_irq.c`, pins above) and the FWT/BlockTx timers are
    `esp_timer` one-shots (`hal/flipper_hal_nfc_timer.c`). The listener's
    custom-parity TX is stubbed (needs `digital_signal`; see the caveat).
 3. Wire `lib/nfc` poller + `iso14443_3a` + `mf_classic` on top; read a Classic.

@@ -1,8 +1,8 @@
 /* NFC on the ST25R3916, Phase 1: find a tag and read it.
  *
  * The chip is the one the Flipper Zero uses, and on this device it rides the
- * keyboard expansion -- so everything here is gated on the accessory, and it is
- * only powered inside the NFC app (board_nfc_read_start wakes it,
+ * keyboard expansion on V1/V2, or onboard I2C on AIR, and it is
+ * only active inside the NFC app (board_nfc_read_start wakes it,
  * board_nfc_stop sleeps it).
  *
  * DRIVEN ON A DEDICATED TASK, AT 1 ms, and that is not a detail. rfalNfcWorker()
@@ -31,15 +31,15 @@
  * V1 and V2 with only the pins differing (V2: CS 28, IRQ 27), so the version
  * test went with it.
  *
- * (The AIR does carry an ST25R3916. It is stubbed here because nothing has
- * brought the AIR's reader up, not because the part is absent.) */
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4)
-#define BOARD_HAS_EXPANSION 1
+ * AIR has the same chip onboard over I2C, with no keyboard dependency. */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) || \
+    defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
+#define BOARD_HAS_NFC 1
 #else
-#define BOARD_HAS_EXPANSION 0
+#define BOARD_HAS_NFC 0
 #endif
 
-#if BOARD_HAS_EXPANSION
+#if BOARD_HAS_NFC
 
 #include <string.h>
 
@@ -63,11 +63,23 @@ extern "C" {
 #include "flipper_nfc_mfc.h"
 #include "flipper_nfc_emu.h"
 
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
+using Driver = lilygo_device_driver::TDisplayP4AirDriver;
+#define NFC_ACTIVE(d) nfc_air_mode(d, true)
+#define NFC_SLEEP(d)  nfc_air_mode(d, false)
+#else
 using Driver = lilygo_device_driver::TDisplayP4Driver;
+/* Expand to the existing driver calls on V1/V2; no extra wrapper is linked. */
+#define NFC_ACTIVE(d) (d).SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kActive)
+#define NFC_SLEEP(d)  (d).SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep)
+#endif
 
 /* flipper_hal_nfc_irq.c carries the IRQ pin as a bare number (it is C and has
  * no business including the C++ driver header); this keeps the two in step. */
-#if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
+static_assert(lilygo_device_driver::t_display_p4_air::gpio::st25r3916::kInt == 13,
+              "NFC IRQ moved: update NFC_IRQ_GPIO in components/flipper_nfc/hal/flipper_hal_nfc_irq.c");
+#elif defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
 static_assert(lilygo_device_driver::t_display_p4::keyboard_expansion::gpio::t_mix_rf::st25r3916::kInt == 27,
               "NFC IRQ moved: update NFC_IRQ_GPIO in components/flipper_nfc/hal/flipper_hal_nfc_irq.c");
 #else
@@ -76,6 +88,18 @@ static_assert(lilygo_device_driver::t_display_p4::keyboard_expansion::gpio::t_mi
 #endif
 
 static const char *TAG = "board_nfc";
+
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
+static bool nfc_air_mode(Driver &d, bool active)
+{
+    if (!d.IsSt25r3916Ready()) return !active;
+    const ReturnCode result = active ? d.chip().st25r3916->StopLowPowerMode()
+                                     : d.chip().st25r3916->StartLowPowerMode();
+    if (result != RFAL_ERR_NONE)
+        ESP_LOGW(TAG, "onboard NFC power mode failed: %u", (unsigned)result);
+    return result == RFAL_ERR_NONE;
+}
+#endif
 
 /* LILYGO's proven figures. */
 #define DISCOVERY_DURATION_MS   500
@@ -102,8 +126,12 @@ static volatile bool     s_emulating;   /* emu_task, rather than a reader      *
 static bool nfc_chip_ready()
 {
     auto &d = Driver::GetInstance();
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
+    return d.IsSt25r3916Ready();
+#else
     return d.IsTca8418Ready() && d.chip().st25r3916 != nullptr &&
            d.chip().st25r3916->initialized();
+#endif
 }
 
 static board_nfc_type_t type_of(const rfalNfcDevice *dev)
@@ -297,7 +325,7 @@ static void nfc_task(void *arg)
         chip->NfcWorker();
         vTaskDelay(pdMS_TO_TICKS(1));
     }
-    d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+    NFC_SLEEP(d);
     s_task = NULL;
     vTaskDelete(NULL);
 }
@@ -413,7 +441,7 @@ static void write_task(void *arg)
         chip->NfcWorker();
         vTaskDelay(pdMS_TO_TICKS(1));
     }
-    d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+    NFC_SLEEP(d);
     s_task = NULL;
     vTaskDelete(NULL);
 }
@@ -437,7 +465,7 @@ extern "C" bool board_nfc_write_start(board_nfc_type_t type, const uint8_t *data
     s_stop = false;
 
     auto &d = Driver::GetInstance();
-    if (!d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kActive))
+    if (!NFC_ACTIVE(d))
         ESP_LOGW(TAG, "the NFC chip was already awake");
 
     /* Classic needs Crypto1 -- restore it on Flipper's stack (bigger, like the
@@ -447,7 +475,7 @@ extern "C" bool board_nfc_write_start(board_nfc_type_t type, const uint8_t *data
                     classic ? 8192 : 4096, NULL, 5, &s_task) != pdPASS) {
         s_task = NULL;
         s_wr_state = BOARD_NFC_WR_ERROR;
-        d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+        NFC_SLEEP(d);
         return false;
     }
     return true;
@@ -507,7 +535,7 @@ static void emu_task(void *arg)
      * out). Same as mfc_task. */
     d.DeinitSt25r3916();
     d.InitSt25r3916();
-    d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+    NFC_SLEEP(d);
     s_emulating = false;
     s_task = NULL;
     vTaskDelete(NULL);
@@ -537,7 +565,7 @@ extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
     s_emulating = true;
 
     auto &d = Driver::GetInstance();
-    if (!d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kActive))
+    if (!NFC_ACTIVE(d))
         ESP_LOGW(TAG, "the NFC chip was already awake");
 
     /* 8 KB like the other Flipper handoffs (mfc_task): the listener runs on its
@@ -546,7 +574,7 @@ extern "C" bool board_nfc_emulate_start(const board_nfc_tag_t *tag,
         s_task = NULL;
         s_emulating = false;
         s_emu_state = BOARD_NFC_EMU_ERROR;
-        d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+        NFC_SLEEP(d);
         return false;
     }
     return true;
@@ -579,7 +607,7 @@ extern "C" bool board_nfc_read_start(void)
     auto &d = Driver::GetInstance();
     /* Wake it; already-awake is not a failure -- the discover in the task is the
      * real gate. */
-    if (!d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kActive))
+    if (!NFC_ACTIVE(d))
         ESP_LOGW(TAG, "the NFC chip was already awake");
 
     s_stop = false;
@@ -588,7 +616,7 @@ extern "C" bool board_nfc_read_start(void)
     /* 4 KB: the RFAL worker plus a 1 KB dump buffer on the stack. */
     if (xTaskCreate(nfc_task, "board_nfc", 4096, NULL, 5, &s_task) != pdPASS) {
         s_task = NULL;
-        d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+        NFC_SLEEP(d);
         return false;
     }
     return true;
@@ -664,9 +692,9 @@ static void mfc_task(void *arg)
     auto &d = Driver::GetInstance();
 
     /* Hand the chip from RFAL to Flipper for the read, then back. The subtlety:
-     * both stacks share the one ST25R3916 SPI *device*, and DeinitSt25r3916 tears
-     * that device down (Flipper's bridge would then fault with "invalid dev
-     * handle"). So we do NOT deinit RFAL first -- we leave its live SPI device in
+     * both stacks share one bus device (SPI on V1/V2, I2C on AIR), and
+     * DeinitSt25r3916 tears that device down (Flipper's bridge would then fault
+     * with "invalid dev handle"). So we keep RFAL's live bus device in
      * place and let furi_hal_nfc_init take over only the IRQ pin's ISR (RFAL is idle
      * meanwhile; this is the sole NFC task). Afterwards a Deinit+Init cycle
      * rebuilds RFAL's chip config and re-installs its interrupt for the
@@ -696,11 +724,10 @@ static void mfc_task(void *arg)
     }
 
     /* Restore RFAL: Deinit clears its interrupt-installed latch and rebuilds the
-     * SPI device, Init re-applies the chip config and re-installs the IRQ-pin ISR.
-     * InitSt25r3916 leaves the chip asleep on success. */
+     * bus device; Init restores chip config and the IRQ ISR, then sleep it. */
     d.DeinitSt25r3916();
     d.InitSt25r3916();
-    d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+    NFC_SLEEP(d);
     s_task = NULL;
     vTaskDelete(NULL);
 }
@@ -729,7 +756,7 @@ static void mfc_write_task(void *arg)
 
     d.DeinitSt25r3916();
     d.InitSt25r3916();
-    d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+    NFC_SLEEP(d);
     s_task = NULL;
     vTaskDelete(NULL);
 }
@@ -769,13 +796,13 @@ extern "C" bool board_nfc_mfc_start(const uint8_t *keys, uint16_t nkeys)
     s_stop = false;
 
     auto &d = Driver::GetInstance();
-    if (!d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kActive))
+    if (!NFC_ACTIVE(d))
         ESP_LOGW(TAG, "the NFC chip was already awake");
 
     if (xTaskCreate(mfc_task, "board_nfc_mfc", 8192, NULL, 5, &s_task) != pdPASS) {
         s_task = NULL;
         s_mfc_state = BOARD_NFC_MFC_ERROR;
-        d.SetSt25r3916OperatingMode(Driver::St25r3916OperatingMode::kSleep);
+        NFC_SLEEP(d);
         return false;
     }
     return true;
@@ -806,7 +833,7 @@ extern "C" uint8_t board_nfc_mfc_result(uint8_t *dump, size_t dump_cap,
     return s_mfc_sectors;
 }
 
-#else  /* AIR: no expansion NFC */
+#else  /* unsupported board */
 
 extern "C" board_radio_state_t board_nfc_activity(uint32_t *e)
 { if (e) *e = 0; return BOARD_RADIO_IDLE; }

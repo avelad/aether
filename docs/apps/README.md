@@ -45,7 +45,7 @@ hardware. The keyboard accessory fits V1 and V2, not the AIR.
 | 19 | [Bluetooth](#bluetooth) | Remote ID or Bluetooth on |
 | 20 | [Wi-Fi](#wi-fi) | Remote ID or Wi-Fi on |
 | 21 | [Network](#network) | an IP connection |
-| 22 | [NFC](#nfc) | keyboard accessory |
+| 22 | [NFC](#nfc) | keyboard accessory on V1/V2; onboard on AIR |
 | 23 | [Sub-GHz](#sub-ghz) | keyboard accessory |
 | 24 | [Espectro](#espectro) | keyboard accessory |
 | 25 | [Updates](#updates) | — |
@@ -534,7 +534,8 @@ boards.
 
 ## NFC
 
-The ST25R3916 on the keyboard accessory, on Flipper Zero's ported stack.
+The ST25R3916 on the V1/V2 keyboard accessory or onboard AIR, on Flipper Zero's
+ported stack.
 
 **What it does**
 - **Read** NFC-A, B, F, V and ST25TB: type, UID, ATQA/SAK and memory, one card
@@ -551,9 +552,11 @@ The ST25R3916 on the keyboard accessory, on Flipper Zero's ported stack.
 - Recover unknown Classic keys (nested, darkside, hardnested), read DESFire
   contents, or clone "magic" cards.
 
-**Needs** the keyboard accessory (`needs_keyboard`, hidden without it). V1 and
-V2.
-**Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**
+**Needs** the keyboard accessory on V1/V2 (`needs_keyboard`, hidden without it).
+AIR uses its onboard I2C reader without the keyboard gate; hardware checks are
+still owed.
+**Status** [K](../ROADMAP.md#k--keyboard-accessory-radios),
+[AIR](../ROADMAP.md#phase-8--t-display-p4-air) · **Design**
 [NFC.md](NFC.md).
 
 ## Sub-GHz

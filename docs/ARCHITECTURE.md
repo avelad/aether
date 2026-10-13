@@ -100,8 +100,8 @@ interrupt line up and the mainboard pulls it down, so the line reads high only
 when something is attached. Apps that need the accessory declare
 `needs_keyboard` and are **hidden** from Home — not dimmed — while it is absent:
 NFC ([NFC.md](apps/NFC.md)), Sub-GHz ([SUBGHZ.md](apps/SUBGHZ.md)) and the 2.4 GHz
-scanner ([ESPECTRO.md](apps/ESPECTRO.md)). The accessory's apps are not compiled into
-the AIR image.
+scanner ([ESPECTRO.md](apps/ESPECTRO.md)). Sub-GHz and Espectro are not compiled
+into AIR. Its NFC app uses the onboard I2C ST25R3916 and does not require a keyboard.
 
 ### 2.2 The driver dependency
 

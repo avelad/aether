@@ -1,6 +1,7 @@
-set(KEYBOARD_APPS)
+# NFC is onboard on AIR; the other two radios need the V1/V2 accessory.
+set(KEYBOARD_APPS app_nfc)
 if(NOT SDKCONFIG MATCHES "sdkconfig.t_display_p4_air$")
-    list(APPEND KEYBOARD_APPS app_nfc app_subghz app_espectro)
+    list(APPEND KEYBOARD_APPS app_subghz app_espectro)
 endif()
 
 idf_component_register(

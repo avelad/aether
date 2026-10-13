@@ -1587,6 +1587,7 @@ static void type_keys(const char *keys)
 #include "meshtastic_tests.inc"
 #include "meshtastic_ui_tests.inc"
 #include "launcher_tests.inc"
+#include "nfc_tests.inc"
 #include "input_tests.inc"
 #include "ring_tests.inc"
 #include "clocks_tests.inc"
@@ -1642,6 +1643,7 @@ int main(int argc, char **argv)
     bool meshtastic_test = false;
     bool mesh_ui_test = false;
     bool launcher_test = false;
+    bool nfc_test = false;
     bool os_list_test = false;
     bool input_test = false, input_extra_test = false;
     const char *shot_app = NULL, *shot_out = NULL, *cmp_ref = NULL;
@@ -1685,6 +1687,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--test-mesh-ui")) mesh_ui_test = true;
         if (!strcmp(argv[i], "--test-settings")) settings_test = true;
         if (!strcmp(argv[i], "--test-launcher")) launcher_test = true;
+        if (!strcmp(argv[i], "--test-nfc")) nfc_test = true;
         if (!strcmp(argv[i], "--test-input-extra")) input_extra_test = true;
         if (!strcmp(argv[i], "--test-input")) input_test = true;
         if (!strcmp(argv[i], "--test-os-list")) os_list_test = true;
@@ -1789,10 +1792,10 @@ int main(int argc, char **argv)
         }
     }
 
-    if ((subghz_test || maps_test || launcher_test || meshtastic_test || mesh_ui_test || input_test || input_extra_test || clocks_test) && (!getenv("AETHER_SIM_SD") ||
+    if ((subghz_test || maps_test || launcher_test || nfc_test || meshtastic_test || mesh_ui_test || input_test || input_extra_test || clocks_test) && (!getenv("AETHER_SIM_SD") ||
                      !strcmp(getenv("AETHER_SIM_SD"), "sim/sdcard") ||
                      !strcmp(getenv("AETHER_SIM_SD"), "sdcard"))) {
-        fprintf(stderr, "--test-subghz/--test-maps/--test-launcher/--test-meshtastic/--test-mesh-ui need an isolated AETHER_SIM_SD; they modify fixtures and preferences.\n");
+        fprintf(stderr, "--test-subghz/--test-maps/--test-launcher/--test-nfc/--test-meshtastic/--test-mesh-ui need an isolated AETHER_SIM_SD; they modify fixtures and preferences.\n");
         return 2;
     }
     /* Before anything opens the card: the sweep must never touch the real one. */
@@ -1854,6 +1857,7 @@ int main(int argc, char **argv)
     if (meshtastic_test) return run_meshtastic_test();
     if (mesh_ui_test) return run_mesh_ui_test();
     if (launcher_test) return run_launcher_test();
+    if (nfc_test) return run_nfc_test();
     if (os_list_test) return run_os_list_test();
     if (input_test) return run_input_test();
     if (input_extra_test) return run_input_extra_test();

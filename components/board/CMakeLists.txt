@@ -1,12 +1,13 @@
 set(BOARD_REQUIRES
     lvgl__lvgl esp_lcd lilygo_device_driver espressif__esp_video
     esp_driver_jpeg esp_driver_ppa esp_mm fatfs codes app_update radio_bus)
-set(BOARD_SRCS "board.cpp")
+set(BOARD_SRCS "board.cpp" "board_nfc.cpp")
+list(APPEND BOARD_REQUIRES flipper_nfc)
 if(NOT SDKCONFIG MATCHES "sdkconfig.t_display_p4_air$")
-    list(APPEND BOARD_SRCS "board_nfc.cpp" "board_subghz.cpp" "board_nrf_scan.cpp")
-    list(APPEND BOARD_REQUIRES flipper_nfc flipper_subghz rfscan_acc spec_acc
-         stsw-st25rfal002_cpp_bus_driver)
+    list(APPEND BOARD_SRCS "board_subghz.cpp" "board_nrf_scan.cpp")
+    list(APPEND BOARD_REQUIRES flipper_subghz rfscan_acc spec_acc)
 endif()
+list(APPEND BOARD_REQUIRES stsw-st25rfal002_cpp_bus_driver)
 
 idf_component_register(
     SRCS ${BOARD_SRCS}

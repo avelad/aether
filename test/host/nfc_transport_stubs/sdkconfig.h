@@ -1,0 +1,1 @@
+/* The transport test selects the board through compiler definitions. */

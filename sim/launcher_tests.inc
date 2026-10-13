@@ -152,7 +152,11 @@ static int run_launcher_test(void)
     os_i18n_set_lang(OS_LANG_ES); os_ui_set_rotation_mode(0); os_app_home(); settle(80);
     step("Spanish catalogue fits one page vertically",lv_obj_get_child_count(launcher_test_pager())==1);
     os_ui_set_rotation_mode(90); settle(80);
-    step("Spanish catalogue fits one page horizontally",lv_obj_get_child_count(launcher_test_pager())==1);
+    /* Landscape holds 24 tiles (8 x 3). Onboard NFC makes AIR's visible
+     * catalogue 25; V1/V2 without the accessory still have 24. */
+    const int landscape_pages = board_info()->target == BOARD_TARGET_T_DISPLAY_P4_AIR ? 2 : 1;
+    step("Spanish catalogue follows landscape page capacity",
+         lv_obj_get_child_count(launcher_test_pager())==landscape_pages);
     os_ui_set_rotation_mode(0); settle(80);
     lv_obj_t *map=launcher_test_tile("maps"),*compass=launcher_test_tile("compass");
     launcher_test_drag(map,compass);
@@ -218,7 +222,8 @@ static int run_launcher_test(void)
     const char *nfc_id = strstr(stored_order,"nfc");
     step("disconnect during drop preserves exactly one NFC ID",nfc_id && !strstr(nfc_id+3,"nfc"));
     settle(600);
-    step("NFC hides and preferred orientation returns without accessory",launcher_test_tile("nfc")==NULL &&
+    step("NFC follows fitted hardware and preferred orientation returns without accessory",
+         (launcher_test_tile("nfc")!=NULL)==(board_info()->target==BOARD_TARGET_T_DISPLAY_P4_AIR) &&
          os_ui_rotation_applied()==0 && os_ui_rotation_mode()==0);
     os_ui_set_keyboard_landscape(false);
     app_launcher_set_bg(0x14243a);

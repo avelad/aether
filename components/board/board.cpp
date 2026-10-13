@@ -222,6 +222,16 @@ extern "C" esp_err_t board_init(void)
     const bool full = d.Init(Driver::InitMode::kSync);
 #endif
 
+#if BOARD_IS_AIR
+    /* AIR's normal Init() leaves NFC to its caller. Initialize before the UI
+     * exists, then park the reader asleep until the NFC app requests it. */
+    if (!d.InitSt25r3916()) {
+        ESP_LOGW(TAG, "onboard NFC unavailable");
+    } else if (d.chip().st25r3916->StartLowPowerMode() != RFAL_ERR_NONE) {
+        ESP_LOGW(TAG, "onboard NFC would not enter low power mode");
+    }
+#endif
+
     /* A FAILED Init() IS NOT A REASON TO STOP.
      *
      * This used to return ESP_FAIL, and app_main halts on that — so one sulking

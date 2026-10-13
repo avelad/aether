@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Check NFC gating and label taps on each board and both simulator panels."""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--sim', type=Path, default=ROOT / 'sim/build/aether_sim')
+parser.add_argument('--shots', type=Path)
+args = parser.parse_args()
+sim = args.sim.resolve()
+for board in ('v1', 'v2', 'air'):
+    for panel in ('tft', 'amoled'):
+        if board == 'air' and panel == 'amoled':
+            continue  # AIR ships the HI8561 TFT only.
+        with tempfile.TemporaryDirectory(prefix=f'aether-nfc-{board}-{panel}-') as folder:
+            work = Path(folder)
+            (work / 'sdcard').mkdir()
+            shutil.copyfile(ROOT / 'test/ui/maps-nvs.txt', work / 'sim_nvs.txt')
+            env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy',
+                       AETHER_SIM_BOARD=board, AETHER_PANEL=panel,
+                       AETHER_SIM_SD=str(work / 'sdcard'),
+                       AETHER_SIM_STORE=str(work / 'store'),
+                       AETHER_SCAN_FEED='/nonexistent-nfc-test')
+            env.pop('AETHER_KEYBOARD', None)
+            env.pop('AETHER_NFC_SHOTS', None)
+            if args.shots:
+                shots = args.shots.resolve()
+                shots.mkdir(parents=True, exist_ok=True)
+                env['AETHER_NFC_SHOTS'] = str(shots)
+            result = subprocess.run([str(sim), '--test-nfc'], cwd=work, env=env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True, timeout=45)
+            print(f'{board}/{panel}:\n{result.stdout}', flush=True)
+            if result.returncode:
+                raise SystemExit(result.returncode)

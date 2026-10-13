@@ -109,8 +109,9 @@ static int run_lock_test(void)
         setenv("AETHER_KEYBOARD", accessory ? "1" : "0", 1);
         step("optional keyboard presence follows hardware", board_keyboard_present() == (bool)accessory);
         os_app_open("nfc");
-        step("NFC remains gated by the optional accessory",
-             (!strcmp(os_app_current(), "nfc")) == (bool)accessory);
+        step("NFC access follows the board's fitted reader",
+             (!strcmp(os_app_current(), "nfc")) ==
+             ((bool)accessory || board_info()->target == BOARD_TARGET_T_DISPLAY_P4_AIR));
         os_app_home();
         for (int wide = 0; wide < 2; wide++) {
             os_lock_unlock(); /* a failed assertion must not poison the next fixture */

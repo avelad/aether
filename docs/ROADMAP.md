@@ -43,8 +43,8 @@ simulator run, is never recorded as hardware verification.
   V2 now shares V1's LR2021 backend and AIR has an LR1121 backend (both
   built, on-air checks owed). The driver initializes both boards'
   AXP517 and ES8389, but Aether has no battery-reading or audio path for them.
-  AIR also awaits integration of its onboard NFC, nRF9151 cellular/GNSS,
-  and infrared (Phase 8). Its haptics and GPIO 11 power-key paths are now built,
+  AIR also awaits integration of nRF9151 cellular/GNSS and infrared (Phase 8).
+  Its onboard NFC, haptics and GPIO 11 power-key paths are now built,
   with hardware checks still owed.
 - **The largest open debts:** complete the power budget and extend the soak
   run beyond the recorded 95 min and 3 h 10 min passes on V1; Meshtastic's
@@ -58,7 +58,7 @@ simulator run, is never recorded as hardware verification.
 |---|---|---|---|---|
 | **T-Display-P4 V1** (`t_display_p4`) | ✅ | ✅ in daily use | 5.11 MB · 19 % free | Test unit: ESP32-P4 rev v1.0 (pre-production), RM69A10 AMOLED 568×1232, SX1262, keyboard accessory. Driver also detects HI8561, LR2021 and QMI8658 + QMC6309 variants; those hardware checks are owed |
 | **T-Display-P4 V2** (`t_display_p4_v2`) | ✅ | ⛔ no board | 5.28 MB · 16 % free | C5, LR2021, AXP517, ES8389, BHI260AP + QMC6309; panel choice and keyboard accessory. See Phase 9 |
-| **T-Display-P4 AIR** (`t_display_p4_air`) | ✅ | ⛔ no board | 4.76 MB · 24 % free | C5, HI8561 TFT, LR1121, AXP517, ES8389, BHI260AP + QMC6310N, onboard NFC and nRF9151. No keyboard accessory; its apps, including the current NFC app, are excluded. See Phase 8 |
+| **T-Display-P4 AIR** (`t_display_p4_air`) | ✅ | ⛔ no board | 4.93 MB · 18 % free | C5, HI8561 TFT, LR1121, AXP517, ES8389, BHI260AP + QMC6310N, onboard NFC and nRF9151. NFC is included without a keyboard gate; Sub-GHz and Espectro are excluded. See Phase 8 |
 | **Co-processor ESP32-C6** (`coproc_c6`) | ✅ | ✅ on V1 | 985 KB · slot 1.875 MB | Version `1.0.0` (`coproc/firmware/version.txt`); pushed by the P4 at boot when its version differs |
 | **Co-processor ESP32-C5** (`coproc_c5`) | ✅ | ⛔ no board | 1.03 MB · slot 1.875 MB | Same tree, dual-band channel plan |
 
@@ -81,7 +81,7 @@ builds.
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a tag separated from its owner |
 | [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; LR2021 on air on V1/V2; LR1121 on air on AIR; IRQ servicing on V2/AIR and a soak |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Soak run; the rest of the power budget |
-| [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LoRa, battery, audio, onboard NFC, cellular/GNSS, IR and BOOT/KEY mapping pending |
+| [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LoRa and NFC hardware checks owed; battery, audio, cellular/GNSS, IR and BOOT/KEY mapping pending |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; verify shared LR2021 path, integrate battery/audio, volume keys, LED and USB host |
 | [K · Keyboard-accessory radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation vs. a reader; T2T / NFC-V / ST25TB writes |
 | [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | — |
@@ -386,7 +386,7 @@ Every 🟢 below still needs an AIR board.
 | Audio codec | 🔴 | ES8389 input/output handles; initialized and left asleep | Playback, recording, tones and alarms have no ES8389 audio path |
 | Speaker amplifier | 🔴 | NS4150 controlled by the driver | Activation available through the codec API; Aether audio path pending |
 | Haptics | 🟢 | AW86224 initialized with the `12k_041230_235` RAM library | Shared vibration path enabled on AIR (2026-10-09); actuator feel unverified |
-| Onboard NFC | 🔴 | ST25R3916 over I²C (`0x50`, IRQ 13); explicit init API | Not initialized; current NFC app requires the keyboard and is excluded from AIR |
+| Onboard NFC | 🟢 | ST25R3916 over I²C (`0x50`, SDA 9 / SCL 10, IRQ 13); explicit init API | Built 2026-10-13: initialized before the UI, then asleep; shared NFC app without keyboard gate, RFAL and Flipper I²C bridge. Host command vectors and simulator gating/label taps pass; read/write/emulation and stack handoff on AIR hardware unverified |
 | Cellular and GNSS | 🔴 | nRF9151 UART with RTS/CTS, power control and AT API; explicit init | Not initialized or integrated; no cellular or GNSS service path |
 | Infrared | 🔴 | TX 28 / RX 29 defined | No learn/replay implementation |
 | Power key | 🟢 | GPIO 11, active-low in LILYGO's reference HAL | Shared reader enabled on AIR (2026-10-09); short/long press behavior unverified |
@@ -398,13 +398,13 @@ Every 🟢 below still needs an AIR board.
 | RTC / system time | 🟢 | P4 internal RTC; no external RTC declared | Shared system clock; the external-chip `board_rtc_*` API is unavailable |
 
 No keyboard expansion or onboard Ethernet is declared by this board driver.
-Accessory radio apps are excluded; AIR's onboard NFC is a separate pending
-component above.
+Sub-GHz and Espectro are excluded; NFC uses AIR's onboard reader independently
+of keyboard presence.
 
 **Gate:** an AIR boots and lights the TFT; touch, card, motion and C5 link
 work on the board; the C5 detects Remote ID; power-key short/long presses and
-haptics work. Battery, audio, BOOT/KEY mapping, LoRa, NFC and nRF9151 need their
-Aether paths before their hardware checks can be completed.
+haptics work. NFC and LoRa need their on-board checks. Battery, audio, BOOT/KEY
+mapping and nRF9151 need their Aether paths before hardware checks can be completed.
 
 ---
 
@@ -466,9 +466,8 @@ P4 variants must be built after any change to `board*.cpp`
 **State: 🟡** · V1 and V2 (the accessory fits both); not on the AIR.
 Detail: [NFC.md](apps/NFC.md), [SUBGHZ.md](apps/SUBGHZ.md), [ESPECTRO.md](apps/ESPECTRO.md)
 
-This section covers the accessory. AIR has a separate onboard ST25R3916 over
-I²C whose Aether integration is pending (Phase 8); no keyboard does not mean
-no NFC hardware.
+This section covers the accessory. AIR uses the same NFC app with its onboard
+ST25R3916 over I²C and no keyboard gate (Phase 8); its hardware checks are owed.
 
 ### NFC (ST25R3916)
 
@@ -596,7 +595,7 @@ full USB flash. Update from the internet is not built.
 - Verify LR2021 receive/transmit and sleep/resume on V1/V2, and LR1121 on AIR.
 - LoRa IRQ servicing: validate V2/AIR's direct GPIO 5 path; packet loss in bursts and a soak (MESHTASTIC §1.1).
 - AXP517 battery reporting and application charging/PD policy; ES8389 playback/recording (V2, AIR).
-- AIR onboard NFC over I²C, independent of keyboard presence; BOOT/KEY mapping.
+- AIR NFC read/write/emulation and RFAL/Flipper handoff on hardware; BOOT/KEY mapping.
 - V2 volume keys, V2/AIR front LED policy, V2 USB host / USB Ethernet.
 - Power-off charging screen; double-tap to wake.
 - MIFARE Classic key recovery; Classic emulation beyond UID.

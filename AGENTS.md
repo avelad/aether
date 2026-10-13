@@ -263,10 +263,13 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 - **Camera frames** go through the P4's 2D (PPA) engine at the display's *applied*
   rotation angle.
 
-## NFC (ST25R3916 on the keyboard expansion)
+## NFC (ST25R3916 on the keyboard expansion or onboard AIR)
 
-- T-Display-P4 **V1 and V2** (the accessory fits both since driver `f13a77d`; not the
-  AIR); `app_nfc` is `needs_keyboard` (hidden without the accessory). The
+- T-Display-P4 **V1 and V2** use the keyboard accessory over SPI;
+  `app_nfc` is `needs_keyboard` there (hidden without the accessory).
+  **AIR has an onboard reader over I2C** (`0x50`, SDA 9, SCL 10, IRQ 13);
+  the same app is built and registered without the keyboard gate. AIR explicitly
+  initializes NFC before the UI, then sleeps it until the app requests it. The
   chip is driven from a **dedicated task calling the RFAL worker every 1 ms** (LILYGO's
   own cadence); ticking it from the LVGL timer kills B/F/V anticollision.
 - **Read/write/emulate run on a vendored port of Flipper Zero's NFC stack** (same chip,

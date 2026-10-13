@@ -6,6 +6,13 @@ Runs the real UI on this machine, over SDL2 instead of the panel.
 ./sim/run.sh
 ```
 
+`python3 test/host/run_nfc_ui.py --shots /tmp/aether-nfc-shots` runs `--test-nfc`
+on V1/V2 (both panels) and AIR (TFT), in portrait and landscape. It checks the
+NFC tile, real taps on its label, and keyboard removal: V1/V2 require the
+accessory, while AIR's onboard NFC remains available without it. The host uses
+reader fixtures; I2C and RF behavior still require an AIR board. Command-level
+transport checks run separately with `python3 test/host/run_nfc_transport.py`.
+
 `--smoke` is the regression net. It runs the whole sweep **twice, portrait and
 landscape**: opens every app, scrolls each one hard, walks into every subsection
 it can reach and scrolls those too, then clicks every control one at a time,

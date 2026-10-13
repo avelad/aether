@@ -58,8 +58,8 @@
 #include "app_recorder.h"
 #include "app_remoteid.h"
 #include "app_ble.h"
-#ifndef CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR
 #include "app_nfc.h"
+#ifndef CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR
 #include "app_subghz.h"
 #include "app_espectro.h"
 #endif
@@ -122,8 +122,8 @@ static void start_shell(void)
     app_ble_register();
     app_wifi_register();
     app_net_register();
+    app_nfc_register();   /* onboard on AIR; accessory-gated on V1/V2 */
 #ifndef CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR
-    app_nfc_register();   /* hides itself unless the keyboard accessory is on */
     app_subghz_register();   /* likewise: the CC1101 rides the same accessory */
     app_espectro_register(); /* and so does the nRF24 behind the 2.4 GHz scan  */
 #endif

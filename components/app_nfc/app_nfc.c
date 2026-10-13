@@ -2,7 +2,7 @@
  * app_nfc — read NFC tags and keep them. Phase 1.
  *
  * The chip is on the keyboard expansion (see board_nfc.c), so the app is
- * `needs_keyboard` and never appears on Home without it. Two modes, a segmented
+ * `needs_keyboard` on V1/V2; AIR uses its onboard reader. Two modes, a segmented
  * control at the top the way the mockup shows: Read, and Saved.
  *
  *  - READ turns the field on and polls board_nfc_poll() on a timer. When a tag
@@ -27,6 +27,7 @@
  * of internal RAM was enough to starve the startup DMA-pool reservation and
  * hang the board's boot. On the host there is no PSRAM, so plain malloc. */
 #ifdef ESP_PLATFORM
+#include "sdkconfig.h"
 #include "esp_heap_caps.h"
 static void *nfc_big_alloc(size_t n)
 {
@@ -1231,11 +1232,26 @@ static const os_app_t NFC_APP = {
     .name       = nfc_name,
     .icon       = AETHER_SYM_NFC,
     .color      = 0x2f6fd8,
-    /* The chip rides the keyboard expansion, so no accessory means no app --
-     * hidden from Home, not dimmed. See os_app_t.needs_keyboard. */
+    /* AIR's reader is onboard; V1/V2 need the keyboard expansion. */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
+    .needs_keyboard = false,
+#else
     .needs_keyboard = true,
+#endif
     .on_create  = on_create,
     .on_destroy = on_destroy,
 };
 
+#ifdef AETHER_SIM
+void app_nfc_register(void)
+{
+    /* The host selects its board at runtime, while firmware selects at build. */
+    static os_app_t app;
+    app = NFC_APP;
+    if (board_info()->target == BOARD_TARGET_T_DISPLAY_P4_AIR)
+        app.needs_keyboard = false;
+    os_app_register(&app);
+}
+#else
 void app_nfc_register(void) { os_app_register(&NFC_APP); }
+#endif
