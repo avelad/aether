@@ -178,6 +178,37 @@ static void test_channel_round_trip(void)
           "two packet ids produced the SAME keystream — nonce reuse");
 }
 
+/* Who can read a channel, from its stored PSK. The default key is written out
+ * here from Meshtastic's published "1PG7OiApB1nwvP+rz05pAQ==" rather than read
+ * from MESH_DEFAULT_PSK, so a wrong constant cannot vouch for itself. */
+static void test_psk_kind(void)
+{
+    static const uint8_t published[16] = {
+        0xd4, 0xf1, 0xbb, 0x3a, 0x20, 0x29, 0x07, 0x59,
+        0xf0, 0xbc, 0xff, 0xab, 0xcf, 0x4e, 0x69, 0x01,
+    };
+    uint8_t variant[16];
+    memcpy(variant, published, 16);
+    variant[15] = 0x02;                          /* what "Ag==" expands to */
+    const uint8_t aq = 0x01, ag = 0x02, zero = 0x00;
+    const uint8_t three[3] = {1, 2, 3};
+    uint8_t letters[16], fill42[32], odd24[24];
+    memcpy(letters, "ABCDEFGHIJKLMNOP", 16);     /* the UI test's invitation key */
+    memset(fill42, 0x42, sizeof fill42);
+    memset(odd24, 0x77, sizeof odd24);
+
+    CHECK(mesh_psk_kind(NULL, 0) == MESH_PSK_NONE, "an empty PSK is clear text");
+    CHECK(mesh_psk_kind(&zero, 1) == MESH_PSK_NONE, "index 0 is clear text");
+    CHECK(mesh_psk_kind(&aq, 1) == MESH_PSK_KNOWN, "AQ== is the published key");
+    CHECK(mesh_psk_kind(&ag, 1) == MESH_PSK_KNOWN, "Ag== is a published variant");
+    CHECK(mesh_psk_kind(published, 16) == MESH_PSK_KNOWN, "the default key spelled out");
+    CHECK(mesh_psk_kind(variant, 16) == MESH_PSK_KNOWN, "a variant spelled out");
+    CHECK(mesh_psk_kind(three, 3) == MESH_PSK_WEAK, "3 bytes padded with zeros is weak");
+    CHECK(mesh_psk_kind(odd24, 24) == MESH_PSK_WEAK, "24 bytes is neither size");
+    CHECK(mesh_psk_kind(letters, 16) == MESH_PSK_AES128, "16 private bytes");
+    CHECK(mesh_psk_kind(fill42, 32) == MESH_PSK_AES256, "32 private bytes");
+}
+
 int main(void)
 {
     printf("mesh_crypt: AES-CTR against a published vector\n");
@@ -185,6 +216,7 @@ int main(void)
     test_partial_block();
     test_edges();
     test_channel_round_trip();
+    test_psk_kind();
 
     if (fails) {
         printf("mesh_crypt: %d FAILED\n", fails);

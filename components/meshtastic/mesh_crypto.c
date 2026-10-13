@@ -36,6 +36,20 @@ int mesh_key_expand(const uint8_t *psk, size_t psk_len, uint8_t out[MESH_KEY_MAX
     return (psk_len <= 16) ? 16 : 32;              /* pad up to the nearest size */
 }
 
+mesh_psk_kind_t mesh_psk_kind(const uint8_t *psk, size_t psk_len)
+{
+    if (psk_len == 0 || psk == NULL) return MESH_PSK_NONE;
+    if (psk_len == 1) return psk[0] == 0 ? MESH_PSK_NONE : MESH_PSK_KNOWN;
+    /* The default key written out, or one of its variants: only the last byte
+     * differs between them (mesh_key_expand), so the first fifteen decide. */
+    if (psk_len == sizeof MESH_DEFAULT_PSK &&
+        memcmp(psk, MESH_DEFAULT_PSK, sizeof MESH_DEFAULT_PSK - 1) == 0)
+        return MESH_PSK_KNOWN;
+    if (psk_len == 16) return MESH_PSK_AES128;
+    if (psk_len == 32) return MESH_PSK_AES256;
+    return MESH_PSK_WEAK;
+}
+
 uint8_t mesh_channel_hash(const char *name, const uint8_t *key, size_t key_len)
 {
     uint8_t h = 0;

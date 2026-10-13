@@ -53,6 +53,27 @@ extern const uint8_t MESH_DEFAULT_PSK[16];
  * clear text — callers must treat that as a state, not as an error. */
 int mesh_key_expand(const uint8_t *psk, size_t psk_len, uint8_t out[MESH_KEY_MAX]);
 
+/* WHO CAN READ A CHANNEL, from its stored PSK -- the question a screen has to
+ * answer before somebody writes on it.
+ *
+ *   NONE    clear text: length 0, or the one-byte index 0
+ *   KNOWN   the published default key or one of its one-byte variants (index
+ *           1..255, "AQ==" and friends), or that same key spelled out in full.
+ *           It encrypts; it does not keep anybody out
+ *   WEAK    a key of any other length, which the firmware zero-pads: 3 bytes
+ *           of secret behind 13 zeros is AES-128 in name only
+ *   AES128  16 bytes that are not the default key
+ *   AES256  32 bytes */
+typedef enum {
+    MESH_PSK_NONE = 0,
+    MESH_PSK_KNOWN,
+    MESH_PSK_WEAK,
+    MESH_PSK_AES128,
+    MESH_PSK_AES256,
+} mesh_psk_kind_t;
+
+mesh_psk_kind_t mesh_psk_kind(const uint8_t *psk, size_t psk_len);
+
 /* The channel hash carried in the header's `channel` byte.
  *
  * A plain XOR of the channel name's bytes with the EXPANDED key's bytes
