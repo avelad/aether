@@ -1,6 +1,6 @@
 # Aether — Roadmap and status
 
-**Status as of 2026-10-09.** This file is the single source of truth for what is
+**Status as of 2026-10-13.** This file is the single source of truth for what is
 finished and what is not. If another document disagrees with it, the other
 document is stale.
 
@@ -18,7 +18,7 @@ topic documents linked from each section and in
 | 🟢 | **Built**; host tests and/or simulator pass; the hardware check is still owed |
 | 🟡 | **Partial**: in use, with named items outstanding |
 | 🔴 | **Not done** and owed |
-| ⛔ | **Blocked** on hardware this project does not have |
+| ⛔ | **Blocked** on unavailable hardware or missing hardware information |
 | — | Decided against; see [Out of scope](#out-of-scope-decided) |
 
 "Verified" names what was checked and against what. A build that compiles, or a
@@ -43,7 +43,8 @@ simulator run, is never recorded as hardware verification.
   V2 now shares V1's LR2021 backend and AIR has an LR1121 backend (both
   built, on-air checks owed). The driver initializes both boards'
   AXP517 and ES8389, but Aether has no battery-reading or audio path for them.
-  AIR also awaits integration of nRF9151 cellular/GNSS and infrared (Phase 8).
+  AIR also awaits integration of nRF9151 cellular/GNSS; infrared implementation
+  is blocked on missing hardware information (Phase 8).
   Its onboard NFC, haptics and GPIO 11 power-key paths are now built,
   with hardware checks still owed.
 - **The largest open debts:** complete the power budget and extend the soak
@@ -81,7 +82,7 @@ builds.
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a tag separated from its owner |
 | [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; LR2021 on air on V1/V2; LR1121 on air on AIR; IRQ servicing on V2/AIR and a soak |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Soak run; the rest of the power budget |
-| [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LoRa and NFC hardware checks owed; battery, audio, cellular/GNSS, IR and BOOT/KEY mapping pending |
+| [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LoRa and NFC hardware checks owed; battery, audio, cellular/GNSS and BOOT/KEY mapping pending; IR implementation blocked on missing hardware information |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; verify shared LR2021 path, integrate battery/audio, volume keys, LED and USB host |
 | [K · Keyboard-accessory radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation vs. a reader; T2T / NFC-V / ST25TB writes |
 | [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | — |
@@ -364,7 +365,8 @@ arrived and runs continuously; what remains is the measured, long-duration part.
 
 Driver inventory and Aether integration audited against local driver
 `b1e4cea` on 2026-10-09. The component markers describe **Aether's functional
-paths**: 🟢 built, hardware check owed; 🔴 integration or purpose still owed.
+paths**: 🟢 built, hardware check owed; 🔴 integration or purpose still owed;
+⛔ implementation blocked on missing hardware information.
 Initialization by the driver is not an app path or hardware verification.
 Every 🟢 below still needs an AIR board.
 
@@ -388,7 +390,7 @@ Every 🟢 below still needs an AIR board.
 | Haptics | 🟢 | AW86224 initialized with the `12k_041230_235` RAM library | Shared vibration path enabled on AIR (2026-10-09); actuator feel unverified |
 | Onboard NFC | 🟢 | ST25R3916 over I²C (`0x50`, SDA 9 / SCL 10, IRQ 13); explicit init API | Built 2026-10-13: initialized before the UI, then asleep; shared NFC app without keyboard gate, RFAL and Flipper I²C bridge. Host command vectors and simulator gating/label taps pass; read/write/emulation and stack handoff on AIR hardware unverified |
 | Cellular and GNSS | 🔴 | nRF9151 UART with RTS/CTS, power control and AT API; explicit init | Not initialized or integrated; no cellular or GNSS service path |
-| Infrared | 🔴 | TX 28 / RX 29 defined | No learn/replay implementation |
+| Infrared | ⛔ | Only GPIO TX 28 / RX 29 defined; no component model, initialization or transmit/receive API | Learn/replay implementation blocked: the available driver information is insufficient; hardware documentation is required |
 | Power key | 🟢 | GPIO 11, active-low in LILYGO's reference HAL | Shared reader enabled on AIR (2026-10-09); short/long press behavior unverified |
 | BOOT / KEY | 🔴 | GPIO 35 / 49 | No app control mapping |
 | Front LED | 🔴 | XL9535 IO16, `SetLedEnabled()` | No Aether activity/status policy |
@@ -405,6 +407,15 @@ of keyboard presence.
 work on the board; the C5 detects Remote ID; power-key short/long presses and
 haptics work. NFC and LoRa need their on-board checks. Battery, audio, BOOT/KEY
 mapping and nRF9151 need their Aether paths before hardware checks can be completed.
+
+**Infrared blocker (driver audit, 2026-10-13):**
+`libraries/lilygo_device_driver/src/device/t_display_p4_air/config.h` declares
+only `gpio::infrared::kTx = 28` and `kRx = 29`. The AIR driver's interface,
+device creation and initialization paths provide no IR component identification
+or send/receive implementation. Learn/replay cannot be implemented and validated
+from this information alone. Unblock it with the schematic or component
+documentation identifying the transmitter and receiver, their electrical
+requirements and carrier frequency.
 
 ---
 
@@ -599,7 +610,7 @@ full USB flash. Update from the internet is not built.
 - V2 volume keys, V2/AIR front LED policy, V2 USB host / USB Ethernet.
 - Power-off charging screen; double-tap to wake.
 - MIFARE Classic key recovery; Classic emulation beyond UID.
-- Infrared learn/replay (AIR).
+- ⛔ Infrared learn/replay (AIR): blocked on missing hardware information; obtain the schematic/component documentation before implementation (Phase 8).
 - Cellular and GNSS services through the AIR's nRF9151.
 - Measure the added Network discovery protocols on V1 Ethernet and hosted Wi-Fi: DNS-SD type enumeration, NetBIOS names and SSDP descriptions; record coverage and latency independently of the earlier reverse-DNS/mDNS measurements.
 - CJK and Cyrillic scripts (per-language fonts on the card).
