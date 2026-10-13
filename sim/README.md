@@ -191,6 +191,27 @@ not. And a mouse is not a thumb: it will make drag-to-select and long-press look
 easier than they are. Those three stay hardware questions — see
 [What it cannot prove, in detail](#what-it-cannot-prove-in-detail).
 
+## V2/AIR volume controls
+
+`AETHER_SIM_BOARD=v2` or `air` enables the board-specific volume-key path.
+The host audio backend exercises the real controls; `AETHER_SIM_AUDIO=0`
+checks that unavailable audio hides both volume sliders and the panel.
+This validates the UI, not the ES8389 electronics.
+
+`--test-volume` feeds raw key levels through the production recognizer and
+checks repeat, touch ownership, control-centre/Settings synchronization,
+locking, screen-off behavior, six-language fonts and the five-second NVS
+deadline. Run it from a scratch directory containing a seeded `sim_nvs.txt`
+(`setup<TAB>done<TAB>i<TAB>1`), with isolated `AETHER_SIM_SD` and
+`AETHER_SIM_STORE` directories. `AETHER_VOLUME_SHOTS` optionally names a
+scratch screenshot directory. `test/host/run_volume_policy.sh` checks the
+timing policy against fixed LILYGO thresholds, including tick wrap.
+
+`--shot volume`, `--shot volume-control` and `--shot volume-lock` photograph
+the actual panel, control centre and locked panel. They accept `--landscape`
+and `--panel tft` like other shots. Volume shots require V2/AIR identity and
+an available host audio backend. Keep these captures outside the repository.
+
 ## The one rule
 
 `sdkconfig_lv.h` is **generated** from the device's `sdkconfig` by

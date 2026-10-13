@@ -83,8 +83,8 @@ builds.
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a tag separated from its owner |
 | [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; LR2021 on air on V1/V2; LR1121 on air on AIR; IRQ servicing on V2/AIR and a soak |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Soak run; the rest of the power budget |
-| [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LoRa and NFC hardware checks owed; battery, audio, cellular/GNSS, IR and BOOT/KEY mapping pending; NEC/RMT reference available for IR |
-| [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; verify shared LR2021 path, integrate battery/audio, volume keys, LED and USB host |
+| [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LoRa and NFC hardware checks owed; battery, audio, cellular/GNSS and IR integration pending; NEC/RMT reference available for IR |
+| [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; verify shared LR2021 path, integrate battery/audio, LED and USB host; verify volume keys once audio is available |
 | [K · Keyboard-accessory radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation vs. a reader; T2T / NFC-V / ST25TB writes |
 | [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | — |
 | [U · Firmware updates](#u--firmware-updates) | ✅ on V1 | Card update and rollback on V2/AIR; update from the internet |
@@ -392,7 +392,7 @@ Every 🟢 below still needs an AIR board.
 | Cellular and GNSS | 🔴 | nRF9151 UART with RTS/CTS, power control and AT API; explicit init | Not initialized or integrated; no cellular or GNSS service path |
 | Infrared | 🔴 | GPIO TX 28 / RX 29; LILYGO's reference HAL implements NEC TX/RX with P4 RMT, 38 kHz carrier and 33% duty cycle | Integration and learn/replay pending; implementation reference available, AIR hardware verification owed |
 | Power key | 🟢 | GPIO 11, active-low in LILYGO's reference HAL | Shared reader enabled on AIR (2026-10-09); short/long press behavior unverified |
-| BOOT / KEY | 🔴 | GPIO 35 / 49 | No app control mapping |
+| Volume keys | 🟢 | BOOT 35 (up) / KEY 49 (down) | Built 2026-10-13: independent GPIO polling, repeat, lateral panel and synchronized sliders; hidden/inactive until an audio backend is available. Flash save after 5 s since the last actual change. Host/simulator checks pass; AIR hardware checks owed |
 | Front LED | 🔴 | XL9535 IO16, `SetLedEnabled()` | No Aether activity/status policy |
 | External UART selector | 🔴 | P4/C5 selection through XL9535 IO11 | No user-facing selector |
 | ADL161 control signals | 🔴 | TRIG/RESET on XL9535 IO3/IO4, parked low | Peripheral purpose unconfirmed; no Aether feature |
@@ -405,8 +405,9 @@ of keyboard presence.
 
 **Gate:** an AIR boots and lights the TFT; touch, card, motion and C5 link
 work on the board; the C5 detects Remote ID; power-key short/long presses and
-haptics work. NFC and LoRa need their on-board checks. Battery, audio, BOOT/KEY
-mapping and nRF9151 need their Aether paths before hardware checks can be completed.
+haptics work. NFC and LoRa need their on-board checks. Battery, audio and
+nRF9151 need their Aether paths before hardware checks can be completed.
+The volume controls are built but remain hidden until the audio backend is available.
 
 **Infrared reference audited on 2026-10-13:** LILYGO's
 [`infrared.cpp`](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/c16d7df9a0303a2e90e39d24fdf6255c5109f680/main/hal/device/t_display_p4_air/infrared.cpp)
@@ -453,7 +454,7 @@ establish initialization only, not that an Aether app can use the part.
 | PD/PPS | 🔴 | Default sink policy: up to 12 V / 2 A, 512 mA charge | No Aether PD sink polling/negotiation |
 | Audio codec | 🔴 | ES8389 input/output handles; initialized and left asleep | No Aether playback, recording, tone or alarm audio path |
 | Speaker amplifier | 🔴 | NS4150 controlled by the driver | Activation available through the codec API; Aether audio path pending |
-| Volume keys | 🔴 | BOOT 35 / KEY 26 | No volume-key mapping |
+| Volume keys | 🟢 | BOOT 35 (up) / KEY 26 (down) | Built 2026-10-13: independent GPIO polling, repeat, lateral panel and synchronized sliders; hidden/inactive until an audio backend is available. Flash save after 5 s since the last actual change. Host/simulator checks pass; V2 hardware checks owed |
 | Front LED | 🔴 | XL9535 IO12 | No LED status policy |
 | OTG / USB Ethernet | 🔴 | Type-A power gate on XL9535 IO10 + AXP517 boost | USB host stack and adapter path pending; no onboard Ethernet PHY |
 | RTC / system time | 🟢 | P4 internal RTC; no external RTC | Shared system clock; the external-chip `board_rtc_*` API is unavailable |
@@ -461,7 +462,8 @@ establish initialization only, not that an Aether app can use the part.
 **Gate:** a V2 boots; display/touch, card, motion, GNSS and C5 link/update
 work on the board; the keyboard and its radios pass functional checks.
 The shared LR2021 backend needs receive/transmit and sleep/resume checks.
-Battery/audio, volume keys, front LED and USB host still need Aether integration.
+Battery/audio, front LED and USB host still need Aether integration.
+Volume controls are built and stay hidden until the audio backend is available.
 
 **Build note.** V1 and V2 are one Kconfig device separated by a version choice; `board.cpp`
 splits three ways (`BOARD_IS_BASE` / `BOARD_IS_V2` / `BOARD_IS_AIR`). All three
@@ -604,8 +606,9 @@ full USB flash. Update from the internet is not built.
 - Verify LR2021 receive/transmit and sleep/resume on V1/V2, and LR1121 on AIR.
 - LoRa IRQ servicing: validate V2/AIR's direct GPIO 5 path; packet loss in bursts and a soak (MESHTASTIC §1.1).
 - AXP517 battery reporting and application charging/PD policy; ES8389 playback/recording (V2, AIR).
-- AIR NFC read/write/emulation and RFAL/Flipper handoff on hardware; BOOT/KEY mapping.
-- V2 volume keys, V2/AIR front LED policy, V2 USB host / USB Ethernet.
+- AIR NFC read/write/emulation and RFAL/Flipper handoff on hardware.
+- Verify volume keys and the lateral panel on V2/AIR once ES8389 audio is available.
+- V2/AIR front LED policy, V2 USB host / USB Ethernet.
 - Power-off charging screen; double-tap to wake.
 - MIFARE Classic key recovery; Classic emulation beyond UID.
 - Infrared learn/replay (AIR): NEC/RMT reference available; integration and hardware verification pending (Phase 8).

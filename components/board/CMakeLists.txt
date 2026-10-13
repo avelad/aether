@@ -2,6 +2,9 @@ set(BOARD_REQUIRES
     lvgl__lvgl esp_lcd lilygo_device_driver espressif__esp_video
     esp_driver_jpeg esp_driver_ppa esp_mm fatfs codes app_update radio_bus)
 set(BOARD_SRCS "board.cpp" "board_nfc.cpp")
+if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_(v2|air)$")
+    list(APPEND BOARD_SRCS "board_volume_keys.cpp")
+endif()
 list(APPEND BOARD_REQUIRES flipper_nfc)
 if(NOT SDKCONFIG MATCHES "sdkconfig.t_display_p4_air$")
     list(APPEND BOARD_SRCS "board_subghz.cpp" "board_nrf_scan.cpp")

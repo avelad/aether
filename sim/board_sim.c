@@ -113,6 +113,24 @@ esp_err_t board_init(void)
     return ESP_OK;
 }
 const board_info_t *board_info(void) { return &INFO; }
+
+/* The simulator feeds the same raw levels as the V2/AIR GPIO reader. */
+static _Atomic bool s_volume_up, s_volume_down;
+void board_sim_volume_keys(bool up, bool down)
+{
+    s_volume_up = up; s_volume_down = down;
+}
+bool board_volume_keys_start(void)
+{
+    return INFO.target == BOARD_TARGET_T_DISPLAY_P4_V2 ||
+           INFO.target == BOARD_TARGET_T_DISPLAY_P4_AIR;
+}
+bool board_volume_keys_read(bool *up, bool *down)
+{
+    if (!up || !down || !board_volume_keys_start()) return false;
+    *up = s_volume_up; *down = s_volume_down;
+    return true;
+}
 esp_lcd_panel_handle_t board_display_panel(void) { return NULL; }
 
 /* --- screen: owned by os_ui_sim through SDL, so these are inert ------- */

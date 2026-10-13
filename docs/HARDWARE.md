@@ -675,6 +675,14 @@ The public abstraction already exists: `board_audio_*()` carries PCM16 stereo
 at the requested sample rate, and `board_set_volume()` takes a percentage.
 The missing piece is an ES8389 backend behind that interface.
 
+V2/AIR volume-key input and the lateral system panel are built (2026-10-13).
+BOOT 35 raises volume; KEY 26 on V2 and KEY 49 on AIR lower it. The controls
+and key actions are gated by `board_audio_ready()`, so they remain hidden and
+inactive on these boards while the ES8389 backend is absent. Their preference
+is saved after five seconds since the last actual change, on a worker outside
+LVGL. V1 retains its original audio, Settings and control-centre translation
+units; no volume-key code or translations are linked into its image.
+
 | Layer | Responsibility | Codec dependency |
 |---|---|---|
 | [`board.cpp`](../components/board/board.cpp) and LILYGO's driver | Codec modes, I²S clock, PCM transfers, volume, wake/sleep | All concrete ES8311 calls are here; V2/AIR operations currently return false/zero |

@@ -2,6 +2,7 @@
 # Host tests — no ESP-IDF, no board. Run: ./test/host/run.sh
 set -e
 cd "$(dirname "$0")/../.."
+bash test/host/run_volume_policy.sh
 python3 test/host/run_nfc_transport.py
 # Every app carries its own six-language string table and there are 22 of them.
 # A string dropped from the MIDDLE of a row shifts every later one in that

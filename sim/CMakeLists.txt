@@ -97,6 +97,11 @@ file(GLOB MISC_SRC ${ROOT}/components/assets/*.c
 
 # os_ui talks to MIPI-DSI; the simulator supplies its own with the same API.
 list(FILTER OS_SRC EXCLUDE REGEX "os_ui/os_ui\\.c$")
+# The volume adapters preserve V1 firmware sources. Host runs choose the board
+# at runtime, so use their V1 fallback rather than linking both implementations.
+list(FILTER OS_SRC EXCLUDE REGEX "os_audio/os_audio\\.c$")
+list(FILTER OS_SRC EXCLUDE REGEX "os_ctrl/os_ctrl\\.c$")
+list(FILTER APP_SRC EXCLUDE REGEX "app_settings/app_settings\\.c$")
 # os_store is LittleFS on a flash partition; the host gets a POSIX stand-in.
 list(FILTER OS_SRC EXCLUDE REGEX "os_store/os_store\\.c$")
 # AIR's keyboard LED implementation replaces the base one on that board;

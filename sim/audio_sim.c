@@ -97,7 +97,11 @@ static SDL_AudioDeviceID open_dev(uint32_t rate, bool capture)
  *
  * True only once something has actually opened, so an app that asks before
  * starting gets the same answer the board would give with no ES8311 fitted. */
-bool board_audio_ready(void) { return ensure_subsystem(); }
+bool board_audio_ready(void)
+{
+    const char *available = getenv("AETHER_SIM_AUDIO");
+    return (!available || strcmp(available, "0")) && ensure_subsystem();
+}
 
 esp_err_t board_set_volume(uint8_t percent)
 {

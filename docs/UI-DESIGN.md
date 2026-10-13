@@ -1077,3 +1077,47 @@ The `--test-clocks` simulator suite covers both panels, both orientations, six
 languages, touch sizes, label/keyboard visibility, draft preservation at four
 rotation angles, persistence, cancel/delete confirmation and stopwatch laps.
 Device touch comfort and redraw timing remain hardware measurements.
+
+
+## 25. V2/AIR volume controls
+
+Volume keys belong to the system and are compiled only for V2 and AIR. BOOT
+raises media volume and KEY lowers it. A short press changes two percentage
+points; holding starts repetition after 320 ms, then every 40 ms, with 40 ms
+debounce. An initial held key is ignored until release; both held keys cancel.
+
+The Android-style opaque lateral panel is 112 px wide (56 dp), with a 20 px
+percentage, a slim 12 px track and a 64 px mute/restore action. Both controls
+have 96 px effective touch targets; their expanded areas stay 22 px apart.
+The capsule is 384 px tall in portrait and 320 px in landscape. The panel
+clears the status bar and landscape
+navigation rail, reflows on rotation and expires 1.8 s after interaction.
+
+A visible volume slider in the control centre or Sound & haptics owns the
+feedback: keys update its value/percentage and suppress the duplicate panel.
+If the shade's volume is hidden or clipped out of view, the panel appears
+without scrolling the shade. Pointer interaction owns the volume until
+release; key events during that gesture are discarded, not replayed afterward.
+Blank capsule space absorbs touches instead of activating content underneath.
+On the lock screen the panel is informational and absorbs swipes without
+operating controls or unlocking. With the screen off, keys adjust volume
+without waking it.
+
+When `board_audio_ready()` is false, the panel and both volume sliders are
+hidden, and physical volume keys have no effect. There is no unavailable-audio
+message. Media volume does not change the notification ringer mode.
+
+A low-priority GPIO worker preserves the sampling cadence independently of
+LVGL redraws. A second worker applies/coalesces hardware volume and writes NVS
+after five seconds since the last actual value change. A new change restarts
+the deadline; release, repeated presses at a limit and unchanged setters do not.
+All UI mutation stays on LVGL's task.
+
+CMake selects adapter translation units for audio, Settings and the control
+centre on V2/AIR; they include the shared implementations and add their seams.
+V1 compiles the original sources unchanged, and links no volume component code
+or translations. This also preserves V1 source line tables during verification.
+
+Checked with `--test-volume` on V2/AMOLED and AIR/TFT in portrait and landscape,
+plus unavailable-audio and V1 cases, raw key timing vectors and real simulator
+captures. Hardware key response and ES8389 playback remain unverified.
