@@ -362,11 +362,12 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
 # APP-PATTERN §3 every time. A component with no check is a convention, and a
 # convention is exactly what failed.
 #
-# FOUR FILES ARE EXEMPT, each for a reason §14 or §17 states rather than because
-# they were there first. Every one of them is a FULL SCREEN or a floating proxy
-# — not a card over a scrim — and forcing them through os_modal would mean
-# widening it until it fits everything, which is how a shared component becomes
-# a worse version of the bespoke ones it replaced.
+# SEVEN FILES ARE EXEMPT, each for a reason §14, §17 or §25 states rather than
+# because they were there first. Every one of them is a FULL SCREEN or something
+# floating that must leave the screen live — not a card over a scrim — and
+# forcing them through os_modal would mean widening it until it fits everything,
+# which is how a shared component becomes a worse version of the bespoke ones it
+# replaced.
 #
 #   os_ring         the ringing alarm or  — a full screen (§14); moved here
 #                   timer                   from app_alarms when the timer
@@ -382,9 +383,25 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
 #                                           abandoned halfway. A scrim promises
 #                                           an exit that would cost a USB-TTL
 #                                           adapter and two buttons.
+#   os_powermenu    the "Apagando…"       — a full screen; see the note below
+#                   curtain
+#   os_volume       the V2/AIR volume     — a transient side capsule (§25),
+#                   panel                   and a HUD must not be modal. A
+#                                           key press would os_modal_open(),
+#                                           which closes whatever modal is up
+#                                           (a PIN box, a sheet), dims the app
+#                                           behind a scrim that eats the next
+#                                           tap, and takes os_input's overlay,
+#                                           hiding the keyboard mid-word. It
+#                                           pins its own font and is not wide
+#                                           enough to count as a curtain.
 #
 # Adding a file here needs a line saying why. Anything else is a bug.
 echo "Checking nobody opens the top layer behind os_modal's back…"
+# os_volume is the seventh exemption, added 2026-10-13: the volume capsule the
+# V2/AIR keys raise for 1.8 s. Not a full screen, and that is the point -- the
+# music, the camera or the half-typed message underneath stays live.
+#
 # os_busy is the sixth exemption, added 2026-09-04: the curtain over a
 # co-processor firmware write. Full screen for the strongest version of the
 # same reason as the others -- see the list above.
@@ -396,17 +413,17 @@ echo "Checking nobody opens the top layer behind os_modal's back…"
 # overlay. Its MENU is an os_modal SHEET like everything else.
 TOP_OFFENDERS=$(grep -rln "lv_obj_create(lv_layer_top())" components 2>/dev/null \
   | grep -vE "components/(os_modal|os_notify|os_input)/" \
-  | grep -vE "components/(os_ring/os_ring|app_calculator/app_calculator|app_launcher/app_launcher|os_lock/os_lock|os_powermenu/os_powermenu|os_busy/os_busy)\.c" \
+  | grep -vE "components/(os_ring/os_ring|app_calculator/app_calculator|app_launcher/app_launcher|os_lock/os_lock|os_powermenu/os_powermenu|os_busy/os_busy|os_volume/os_volume)\.c" \
   || true)
 if [ -n "$TOP_OFFENDERS" ]; then
   echo "E layer-top: these build on lv_layer_top() outside the owners and the"
-  echo "  five documented exemptions:"
+  echo "  seven documented exemptions:"
   echo "$TOP_OFFENDERS" | sed 's/^/    /'
   echo "  Use os_modal_open(). If it genuinely cannot be a card over a scrim,"
   echo "  add it to the exemption list in this file WITH the reason."
   exit 1
 fi
-echo "layer-top: only os_modal, os_notify, os_input and the six full screens"
+echo "layer-top: only os_modal, os_notify, os_input and the seven exemptions"
 
 # The os_store stub, shared by the two tests below that do not want a real
 # store. WRITTEN HERE, ABOVE ITS FIRST USE — it used to be created thirteen

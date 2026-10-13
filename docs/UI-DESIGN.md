@@ -1110,7 +1110,11 @@ feedback: keys update its value/percentage and suppress the duplicate panel.
 If the shade's volume is hidden or clipped out of view, the panel appears
 without scrolling the shade. Pointer interaction owns the volume until
 release; key events during that gesture are discarded, not replayed afterward.
-Blank capsule space absorbs touches instead of activating content underneath.
+Blank capsule space absorbs touches instead of activating content underneath,
+but nothing outside the capsule is touched: it is built on the top layer
+directly, not through `os_modal`, and is an exemption to §15's rule. A HUD must
+not be modal — `os_modal_open()` would close whatever modal was up, dim the app
+behind a scrim that eats the next tap and take the keyboard's focus.
 On the lock screen the panel is informational and absorbs swipes without
 operating controls or unlocking. With the screen off, keys adjust volume
 without waking it.
