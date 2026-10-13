@@ -32,6 +32,14 @@ cc -std=c11 -Wall -Wextra -O1 \
    -o /tmp/aether_gnss_test -lm
 /tmp/aether_gnss_test
 
+# AIR: the NMEA inside the nRF9151's AT stream, against the wire format its
+# Serial Modem writes, fed through the parser above.
+cc -std=c11 -Wall -Wextra -Werror -O1 \
+   -I components/board -I components/svc_gnss/include \
+   test/host/test_nrf9151_nmea.c components/board/board_nrf9151_nmea.c \
+   components/svc_gnss/gnss_parser.c -o /tmp/aether_nrf9151_nmea_test -lm
+/tmp/aether_nrf9151_nmea_test
+
 # User and Position, against byte layouts captured from a real mesh rather than
 # round-tripped through our own writer.
 cc -std=c11 -Wall -Wextra -O1 \

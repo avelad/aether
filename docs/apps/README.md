@@ -146,7 +146,8 @@ What the GNSS receiver is doing.
 
 **What it does not do**
 - Choose constellations or rate: the receiver runs its own configuration (the
-  constellation set is a board strap).
+  constellation set is a board strap on V1/V2). The AIR's nRF9151 tracks GPS
+  and QZSS only, so its sky view lists fewer satellites.
 
 **Needs** GPS switched on (`needs_gps`). All boards.
 **Status** [Phase 3](../ROADMAP.md#phase-3--gnss-and-offline-maps).

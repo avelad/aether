@@ -56,7 +56,7 @@ the real boards are in [HARDWARE.md](HARDWARE.md).
 | Backlight | PT4103 PWM (TFT); none on the AMOLED | SY7200A PWM | SY7200A PWM |
 | Co-processor | **ESP32-C6** on SDIO2 (GPIO 14–19); EN/WakeUp via XL9535 | **ESP32-C5**, same SDIO2 pins | **ESP32-C5** (2.4 + 5 GHz) |
 | LoRa | **SX1262** or LR2021, shared SPI2 | LR2021 — shared backend built, hardware checks owed | LR1121 — own backend built, hardware checks owed |
-| GNSS | L76K (UART) | L76K (moved pins, PPS) | onboard GNSS |
+| GNSS | L76K (UART) | L76K (moved pins, PPS) | nRF9151 modem over AT (GPS + QZSS) — built, never run |
 | IMU / compass | ICM-20948, or QMI8658 + QMC6309 (autodetected) | BHI260AP + QMC6309 | BHI260AP + QMC6310N |
 | Power | LGS4056H charger + **BQ27220** gauge | **AXP517** — not driven | AXP517 — not driven |
 | Audio codec | **ES8311** | ES8389 + NS4150 — not driven | ES8389 — not driven |

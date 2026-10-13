@@ -830,10 +830,43 @@ the driver constructs UART1 at a default 115200 baud with TX 23 / RX 22 and
 RTS 21 / CTS 20. `InitNrf9151()` powers it and calls the underlying
 [AT driver](../libraries/cpp_bus_driver/src/chip/uart/nrf9151.h), which checks
 the model with `AT+CGMM` and exposes version queries and `SendCommand()`.
-It is an explicit initialization API, absent from `InitDrivers()` and from
-Aether's services. This is transport and identification support, not cellular
-connectivity or a GNSS fix. AIR has no L76K; `board_gps_available()` returns
-false there until a different GNSS service path is implemented.
+It is an explicit initialization API, absent from `InitDrivers()`.
+
+**Aether drives the nRF9151 as the AIR's GNSS** (built 2026-10-13, never run).
+`board_gps_*` powers it on first use from the gnss task and sends LILYGO's
+sequence from `lilygobox-espidf` `t_display_p4_air/gps.cpp`: `AT+CFUN=0`,
+`AT%XSYSTEMMODE=0,0,1,0`, `AT+CFUN=31`, NMEA notifications on,
+`AT#XGNSS=1,0,1` (continuous, 1 Hz, no cloud assistance). Stop sends
+`AT#XGNSS=0` and `AT+CFUN=0`, then cuts power. A hot, warm or cold restart is
+`AT#XGNSSDEL` with mask `0`, `0x001` or `0x57f` (Nordic's Serial Modem
+reference); factory is the same as cold, because every start re-sends the
+whole configuration. Cellular is not integrated. LILYGO makes GNSS and
+cellular mutually exclusive.
+
+What is read off sources rather than measured:
+
+- **The module runs LILYGO's build of Nordic's Serial Modem.** Upstream has
+  `#XGNSS`, `#XGNSSDEL` and `#XGNSSPOS`, but no NMEA on the AT UART. LILYGO's
+  one published fork
+  ([T-Display-K230-nRF9151](https://github.com/Xinyuan-LilyGO/T-Display-K230-nRF9151),
+  `serial_modem_k230/patches/`) adds it, writing each sentence as
+  `#XGNSSNMEA: <sentence>` and naming the switch `AT#XNMEA=1`. LILYGO's AIR app
+  sends `AT#XGNSSNMEA=1` instead, so the AIR firmware is not that published
+  build. Aether tries `#XNMEA` first and then `#XGNSSNMEA`. If both are refused,
+  GNSS is reported as degraded.
+- **NMEA shares the UART with AT replies.** `board_nrf9151_nmea.c` passes on
+  only whole sentences: prefixed or bare lines that start with `$`. An AT
+  command reads the UART up to its `OK`, so the filter drops its partial line
+  after each one. Host-tested against the producer's format
+  (`test/host/test_nrf9151_nmea.c`).
+- **GPS and QZSS only.** Nordic specifies no other constellation for the
+  nRF9151. GSV/GSA arrive only if the firmware was built with
+  `SM_GNSS_OUTPUT_NMEA_SATELLITES` (the K230 build is).
+- **No LNA configuration is sent.** Nordic notes that `AT%XMAGPIO`/`AT%XCOEX0`
+  may be needed, depending on the hardware. LILYGO sends neither.
+
+The first check on a real AIR is a capture of this UART, to confirm the
+command name and the notification format.
 
 **AW86224 uses the shared Aether haptics API.** The default driver sequence
 initializes it and loads the `12k_041230_235` RAM waveform library. Since
@@ -962,7 +995,8 @@ Ethernet with a link (no cable), brightness levels, GNSS, and the USB side.
    motion axes, C5 link/update, haptics, power-key short/long presses and
    restart/power-off. V2 also needs its
    accessory checked; the missing battery/audio/radio paths and AIR's
-   NFC/nRF9151/BOOT/KEY need integration before functional checks.
+   cellular/BOOT/KEY need integration before functional checks. AIR's NFC
+   and nRF9151 GNSS are built: capture the modem's UART first (§5e).
 
 ---
 

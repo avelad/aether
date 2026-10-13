@@ -260,7 +260,11 @@ void svc_gnss_start(void)
     if (!s_parser) s_parser = gnss_parser_create();
     if (!s_parser) return;
 
-    xTaskCreatePinnedToCore(gnss_task, "gnss", 4096, NULL, 3, &s_task, 1);
+    /* 6 KB, not the 4 KB that carried the L76K: on the AIR this task also runs
+     * the nRF9151's AT driver (a 256-byte read buffer per command) and its
+     * printf-based logging on every failure, and that path has never run on a
+     * board to measure its high-water mark. */
+    xTaskCreatePinnedToCore(gnss_task, "gnss", 6144, NULL, 3, &s_task, 1);
 }
 
 void svc_gnss_stop(void)

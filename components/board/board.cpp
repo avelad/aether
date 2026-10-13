@@ -8,7 +8,9 @@
 #include "board.h"
 
 #include <fcntl.h>
+#include <stdio.h>
 #include <string.h>
+#include <string>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -39,6 +41,7 @@ extern "C" {
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "lilygo_device_driver.h"
+#include "board_nrf9151_nmea.h"   /* AIR: NMEA out of the modem's AT stream */
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2) || \
     defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
 #include "bhy2_parse.h"   /* the BHI260AP's FIFO parsers, for board_read_motion */
@@ -207,6 +210,13 @@ static bool driver_init_v1(Driver &d)
     ok &= d.InitRadio();
     return ok;
 }
+#endif
+
+#if BOARD_IS_AIR
+/* The AIR's nRF9151 is not powered at boot either: board_gps_start() brings it
+ * up the first time svc_gnss wants a fix, and a module that does not answer
+ * then is reported by board_degraded(), as V1's L76K is. */
+static bool s_gnss_init_failed;
 #endif
 
 extern "C" esp_err_t board_init(void)
@@ -435,7 +445,7 @@ extern "C" esp_err_t board_init(void)
 
 extern "C" const char *board_degraded(void)
 {
-#if BOARD_IS_BASE
+#if BOARD_IS_BASE || BOARD_IS_AIR
     /* The one part that can fail after boot. Composed on the reader's side so
      * the gnss task never writes a string the UI may be reading. */
     if (s_gnss_init_failed) {
@@ -2603,14 +2613,15 @@ extern "C" bool board_jpeg_encode_rgb565(const void *pixels, uint32_t w, uint32_
     return ok;
 }
 
-/* ================== GNSS (L76K) ================== */
+/* ================== GNSS (L76K; nRF9151 on the AIR) ================== */
 
 /* THE GNSS IS THE ONE PERIPHERAL THAT DOES NOT SPLIT BASE-VERSUS-REST.
  *
  * V1 and V2 both carry an L76K on a hardware UART, driven through the very
  * same cpp_bus_driver::L76k and the same `chip().l76k`, so every function below
  * is shared verbatim rather than stubbed for V2. The AIR is the odd one out
- * here: its GNSS sits behind a different part and none of this reaches it.
+ * here: its GNSS is the nRF9151 modem, which shares only the board_gps_*
+ * entry points (the nrf_gps_* functions below).
  *
  * ONE CLAIM BELOW IS V1's ALONE and is marked where it is made: the note in
  * board_gps_start() that this board's SET pin is strapped for GPS + GLONASS
@@ -2624,7 +2635,8 @@ extern "C" bool board_gps_available(void)
 #if BOARD_HAS_L76K_GNSS
     return Driver::GetInstance().chip().l76k != nullptr;
 #else
-    return false;   /* AIR has an onboard GNSS behind a different part */
+    /* AIR: the driver constructs the modem object; it is powered on first use. */
+    return Driver::GetInstance().chip().nrf9151 != nullptr;
 #endif
 }
 
@@ -2690,6 +2702,163 @@ static bool gps_identified(Driver &d)
 }
 #endif
 
+#if BOARD_IS_AIR
+/* THE AIR'S GNSS IS A MODEM, DRIVEN THE WAY LILYGO DRIVES IT.
+ *
+ * The nRF9151 runs LILYGO's build of Nordic's Serial Modem: the receiver is a
+ * handful of AT commands, and its NMEA comes back as notifications on the same
+ * UART as every reply (board_nrf9151_nmea.h). The sequence is LILYGO's own,
+ * lilygobox-espidf main/hal/device/t_display_p4_air/gps.cpp: GNSS-only system
+ * mode, CFUN=31 to activate GNSS alone, NMEA notifications on, then continuous
+ * navigation at 1 Hz without cloud assistance. Their 1 s settle after the
+ * modem answers and their 5 s command timeout are kept as found.
+ *
+ * GNSS ONLY. LILYGO stops cellular to start GNSS and the reverse. Aether has
+ * no cellular path, so nothing else uses this UART, and the gnss task is the
+ * only caller of everything here: the commands block for seconds, and they
+ * never do it on the LVGL task.
+ *
+ * NONE OF THIS HAS RUN. There is no AIR board here. The commands, the
+ * notification format and the module across a power cycle are read off
+ * LILYGO's sources and Nordic's Serial Modem reference, not measured. */
+using NrfResult = cpp_bus_driver::Nrf9151::CommandResult;
+
+static constexpr uint32_t kNrfCmdTimeoutMs = 5000;
+static constexpr uint32_t kNrfSettleMs     = 1000;
+/* A start that failed for a reason that may pass (a timeout, a refused CFUN)
+ * waits this long before the next try: svc_gnss asks every 500 ms while it
+ * wants a fix, and every try power-cycles the modem. */
+static constexpr int64_t  kNrfRetryUs      = 30LL * 1000 * 1000;
+
+static board_nrf9151_nmea_t s_nmea;
+/* svc_gnss reads 512 bytes at a time; the filter needs a line of headroom. */
+static char    s_nmea_raw[512 - BOARD_NRF9151_NMEA_LINE_MAX];
+static int64_t s_nrf_retry_at_us;
+
+static NrfResult nrf_at(Driver &d, const char *cmd)
+{
+    std::string rsp;
+    const NrfResult r = d.chip().nrf9151->SendCommand(cmd, &rsp, kNrfCmdTimeoutMs);
+    if (r != NrfResult::kOk) {
+        ESP_LOGW(TAG, "GNSS: %s -> %s", cmd,
+                 cpp_bus_driver::Nrf9151::CommandResultToString(r));
+    }
+    return r;
+}
+
+static bool nrf_ok(Driver &d, const char *cmd)
+{
+    return nrf_at(d, cmd) == NrfResult::kOk;
+}
+
+static bool nrf_gps_start(void)
+{
+    auto &d = Driver::GetInstance();
+    if (!d.chip().nrf9151 || s_gnss_init_failed) return false;
+    if (esp_timer_get_time() < s_nrf_retry_at_us) return false;
+
+    const int64_t t0 = esp_timer_get_time();
+    if (!d.InitNrf9151()) {
+        /* Powered, and nothing answered AT+CGMM within the driver's 3 s. */
+        s_gnss_init_failed = true;
+        ESP_LOGW(TAG, "GNSS: nRF9151 NOT FOUND");
+        return false;
+    }
+    ESP_LOGI(TAG, "GNSS: nRF9151 answered in %lld ms",
+             (long long)((esp_timer_get_time() - t0) / 1000));
+    vTaskDelay(pdMS_TO_TICKS(kNrfSettleMs));
+
+    bool ok = nrf_ok(d, "AT+CFUN=0") &&
+              nrf_ok(d, "AT%XSYSTEMMODE=0,0,1,0") &&
+              nrf_ok(d, "AT+CFUN=31");
+    if (ok) {
+        /* TWO NAMES FOR ONE SWITCH. LILYGO's AIR application sends
+         * AT#XGNSSNMEA=1; their one published Serial Modem fork (the K230's)
+         * calls it AT#XNMEA=1, and upstream Nordic has neither. #XNMEA goes
+         * first because nothing else can claim it: Serial Modem matches a
+         * command by prefix, and a build without the guard upstream now has
+         * (sm_at_cb_wrapper) would hand "AT#XGNSSNMEA=1" to #XGNSS. */
+        const NrfResult a = nrf_at(d, "AT#XNMEA=1");
+        const NrfResult b = a == NrfResult::kOk ? a : nrf_at(d, "AT#XGNSSNMEA=1");
+        if (a == NrfResult::kError && b == NrfResult::kError) {
+            /* Both refused: this firmware sends no NMEA, and nothing else
+             * could feed the parser. Trying again will not change that. */
+            s_gnss_init_failed = true;
+            ESP_LOGW(TAG, "GNSS: modem firmware has no NMEA notifications");
+        }
+        ok = b == NrfResult::kOk && nrf_ok(d, "AT#XGNSS=1,0,1");
+    }
+    if (!ok) {
+        d.DeinitNrf9151();
+        if (!s_gnss_init_failed) s_nrf_retry_at_us = esp_timer_get_time() + kNrfRetryUs;
+        return false;
+    }
+    board_nrf9151_nmea_reset(&s_nmea);
+    return true;
+}
+
+static size_t nrf_gps_read(char *buf, size_t cap)
+{
+    auto &d = Driver::GetInstance();
+    if (!d.IsNrf9151Ready() || !d.bus().nrf9151_uart_bus || buf == nullptr ||
+        cap <= BOARD_NRF9151_NMEA_LINE_MAX) return 0;
+    auto &uart = *d.bus().nrf9151_uart_bus;
+    /* At most cap - LINE_MAX per call, so the filter never drops a sentence
+     * for lack of room (board_nrf9151_nmea.h). */
+    size_t n = uart.GetRxBufferLength();
+    if (n > cap - BOARD_NRF9151_NMEA_LINE_MAX) n = cap - BOARD_NRF9151_NMEA_LINE_MAX;
+    if (n > sizeof s_nmea_raw) n = sizeof s_nmea_raw;
+    if (n == 0) return 0;
+    const int32_t got = uart.Read(s_nmea_raw, (uint32_t)n);
+    if (got <= 0) return 0;
+    return board_nrf9151_nmea_feed(&s_nmea, s_nmea_raw, (size_t)got, buf, cap);
+}
+
+static void nrf_gps_stop(void)
+{
+    auto &d = Driver::GetInstance();
+    if (!d.IsNrf9151Ready()) return;
+    nrf_ok(d, "AT#XGNSS=0");
+    /* CFUN=0 BEFORE THE POWER GOES. Nordic's +CFUN reference: minimum
+     * functionality is when the modem writes its NVM, and the caller waits for
+     * the OK to know it has. LILYGO's cellular teardown ends the same way
+     * before cutting power. Whether the GNSS data that would make the next
+     * start warm is part of that write is not measured. Nordic warns that the
+     * write wears the NVM; it happens once per session, as the start
+     * sequence's own CFUN=0 already does. */
+    nrf_ok(d, "AT+CFUN=0");
+    d.DeinitNrf9151();
+}
+
+static bool nrf_gps_restart(board_gps_restart_t mode)
+{
+    auto &d = Driver::GetInstance();
+    if (!d.IsNrf9151Ready()) return false;
+    /* AT#XGNSSDEL masks from Nordic's Serial Modem reference (at_gnss.rst).
+     * Warm forgets the ephemerides (0x001), which is what the Settings hint
+     * promises; cold forgets everything the command can (0x57f, the
+     * reference's own example). Nothing of ours persists in this module --
+     * every start sends the whole configuration -- so factory is cold. */
+    const unsigned mask = mode == BOARD_GPS_HOT  ? 0x000
+                        : mode == BOARD_GPS_WARM ? 0x001
+                                                 : 0x57f;
+    bool ok = nrf_ok(d, "AT#XGNSS=0");
+    if (mask != 0) {
+        /* "Issued when GNSS is activated but not started yet": #XGNSS=0
+         * leaves it there, with CFUN=31 still in force. */
+        char cmd[24];
+        snprintf(cmd, sizeof cmd, "AT#XGNSSDEL=%u", mask);
+        ok &= nrf_ok(d, cmd);
+    }
+    /* Started again whatever happened above: svc_gnss still counts it on. */
+    ok &= nrf_ok(d, "AT#XGNSS=1,0,1");
+    /* The commands read the UART up to their OK, through any sentence that
+     * was in flight. */
+    board_nrf9151_nmea_reset(&s_nmea);
+    return ok;
+}
+#endif
+
 extern "C" bool board_gps_start(void)
 {
 #if BOARD_HAS_L76K_GNSS
@@ -2746,7 +2915,7 @@ extern "C" bool board_gps_start(void)
     g.SetNmeaSentenceOutput(cpp_bus_driver::L76k::NmeaSentence::kGsv, 2);
     return true;
 #else
-    return false;
+    return nrf_gps_start();
 #endif
 }
 
@@ -2760,8 +2929,7 @@ extern "C" size_t board_gps_read(char *buf, size_t cap)
     if (pending > cap) pending = cap;
     return d.chip().l76k->ReadData(reinterpret_cast<uint8_t *>(buf), (uint32_t)pending);
 #else
-    (void)buf; (void)cap;
-    return 0;
+    return nrf_gps_read(buf, cap);
 #endif
 }
 
@@ -2770,6 +2938,8 @@ extern "C" void board_gps_stop(void)
 #if BOARD_HAS_L76K_GNSS
     auto &d = Driver::GetInstance();
     if (d.chip().l76k) d.chip().l76k->Sleep(true);
+#else
+    nrf_gps_stop();
 #endif
 }
 
@@ -2799,8 +2969,7 @@ extern "C" bool board_gps_restart(board_gps_restart_t mode)
     g.SetNmeaSentenceOutput(cpp_bus_driver::L76k::NmeaSentence::kGsv, 2);
     return true;
 #else
-    (void)mode;
-    return false;
+    return nrf_gps_restart(mode);
 #endif
 }
 

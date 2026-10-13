@@ -43,7 +43,8 @@ simulator run, is never recorded as hardware verification.
   V2 now shares V1's LR2021 backend and AIR has an LR1121 backend (both
   built, on-air checks owed). The driver initializes both boards'
   AXP517 and ES8389, but Aether has no battery-reading or audio path for them.
-  AIR also awaits integration of nRF9151 cellular/GNSS and infrared (Phase 8).
+  AIR's nRF9151 GNSS path is built, never run; its cellular side and
+  infrared await integration (Phase 8).
   LILYGO's reference HAL provides NEC infrared TX/RX through the P4's RMT;
   Aether integration and AIR hardware checks are still owed.
   Its onboard NFC, haptics and GPIO 11 power-key paths are now built,
@@ -83,7 +84,7 @@ builds.
 | [5 · Co-processor, Remote ID, Wi-Fi, Bluetooth](#phase-5--co-processor-remote-id-wi-fi-and-bluetooth) | 🟡 | Tracker alert from a tag separated from its owner |
 | [6 · Meshtastic](#phase-6--meshtastic) | 🟡 field testing | Our position on a stock receiver; LR2021 on air on V1/V2; LR1121 on air on AIR; IRQ servicing on V2/AIR and a soak |
 | [7 · Integration, field test and soak](#phase-7--integration-field-test-and-soak) | 🟡 in progress | Soak run; the rest of the power budget |
-| [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LoRa and NFC hardware checks owed; battery, audio, cellular/GNSS and IR integration pending; NEC/RMT reference available for IR |
+| [8 · T-Display-P4 AIR](#phase-8--t-display-p4-air) | ⛔ | No board; LoRa, NFC and nRF9151 GNSS hardware checks owed; battery, audio, cellular and IR integration pending; NEC/RMT reference available for IR |
 | [9 · T-Display-P4 V2](#phase-9--t-display-p4-v2) | ⛔ | No board; verify shared LR2021 path, integrate battery/audio, LED and USB host; verify volume keys once audio is available |
 | [K · Keyboard-accessory radios](#k--keyboard-accessory-radios) | 🟡 | NFC emulation vs. a reader; T2T / NFC-V / ST25TB writes |
 | [C · Codes, Contacts, Calendar](#c--codes-contacts-and-calendar) | ✅ on V1 | — |
@@ -176,7 +177,8 @@ builds.
 **State: ✅** · Detail: [HARDWARE.md §0](HARDWARE.md), [apps/README.md](apps/README.md)
 
 The L76K path applies to V1 and V2; hardware verification is on V1. AIR's
-nRF9151 cellular/GNSS module has no Aether GNSS backend (Phase 8).
+GNSS is its nRF9151 modem, driven through AT commands and feeding the same
+parser; built, never run (Phase 8).
 
 | Item | State | Notes |
 |---|---|---|
@@ -389,7 +391,8 @@ Every 🟢 below still needs an AIR board.
 | Speaker amplifier | 🔴 | NS4150 controlled by the driver | Activation available through the codec API; Aether audio path pending |
 | Haptics | 🟢 | AW86224 initialized with the `12k_041230_235` RAM library | Shared vibration path enabled on AIR (2026-10-09); actuator feel unverified |
 | Onboard NFC | 🟢 | ST25R3916 over I²C (`0x50`, SDA 9 / SCL 10, IRQ 13); explicit init API | Built 2026-10-13: initialized before the UI, then asleep; shared NFC app without keyboard gate, RFAL and Flipper I²C bridge. Host command vectors and simulator gating/label taps pass; read/write/emulation and stack handoff on AIR hardware unverified |
-| Cellular and GNSS | 🔴 | nRF9151 UART with RTS/CTS, power control and AT API; explicit init | Not initialized or integrated; no cellular or GNSS service path |
+| GNSS | 🟢 | nRF9151 UART with RTS/CTS, power control and AT API; explicit init | Built 2026-10-13: powered on first use; LILYGO's AT sequence, GNSS only; NMEA taken out of the AT stream (host-tested against the Serial Modem format); hot/warm/cold restart through `#XGNSSDEL`. GPS + QZSS only. The NMEA switch's name and the notification format are read off LILYGO's sources, not this module ([HARDWARE §5e](HARDWARE.md#5e-the-air-board-and-its-onboard-peripherals)) |
+| Cellular | 🔴 | Same modem and AT API | No cellular service path; LILYGO makes it exclusive with GNSS |
 | Infrared | 🔴 | GPIO TX 28 / RX 29; LILYGO's reference HAL implements NEC TX/RX with P4 RMT, 38 kHz carrier and 33% duty cycle | Integration and learn/replay pending; implementation reference available, AIR hardware verification owed |
 | Power key | 🟢 | GPIO 11, active-low in LILYGO's reference HAL | Shared reader enabled on AIR (2026-10-09); short/long press behavior unverified |
 | Volume keys | 🟢 | BOOT 35 (up) / KEY 49 (down) | Built 2026-10-13: independent GPIO polling, repeat, lateral panel and synchronized sliders; hidden/inactive until an audio backend is available. Flash save after 5 s since the last actual change. Host/simulator checks pass; AIR hardware checks owed |
@@ -405,8 +408,9 @@ of keyboard presence.
 
 **Gate:** an AIR boots and lights the TFT; touch, card, motion and C5 link
 work on the board; the C5 detects Remote ID; power-key short/long presses and
-haptics work. NFC and LoRa need their on-board checks. Battery, audio and
-nRF9151 need their Aether paths before hardware checks can be completed.
+haptics work. NFC, LoRa and the nRF9151 GNSS need their on-board checks;
+for the GNSS, a capture of the modem's UART first. Battery, audio and
+cellular need their Aether paths before hardware checks can be completed.
 The volume controls are built but remain hidden until the audio backend is available.
 
 **Infrared reference audited on 2026-10-13:** LILYGO's
@@ -612,7 +616,7 @@ full USB flash. Update from the internet is not built.
 - Power-off charging screen; double-tap to wake.
 - MIFARE Classic key recovery; Classic emulation beyond UID.
 - Infrared learn/replay (AIR): NEC/RMT reference available; integration and hardware verification pending (Phase 8).
-- Cellular and GNSS services through the AIR's nRF9151.
+- Cellular service through the AIR's nRF9151; verify its GNSS path on hardware (Phase 8).
 - Measure the added Network discovery protocols on V1 Ethernet and hosted Wi-Fi: DNS-SD type enumeration, NetBIOS names and SSDP descriptions; record coverage and latency independently of the earlier reverse-DNS/mDNS measurements.
 - CJK and Cyrillic scripts (per-language fonts on the card).
 - Firmware update from the internet.

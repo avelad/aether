@@ -177,10 +177,12 @@ bool board_rtc_read(board_rtc_time_t *out);
 /* Write the time and clear the integrity flag. */
 bool board_rtc_write(const board_rtc_time_t *t);
 
-/* ---- GNSS (L76K over UART) ----
- * The driver hands us raw NMEA; parsing lives in svc_gnss so the sentence
+/* ---- GNSS (L76K over UART; the nRF9151 modem on the AIR) ----
+ * The board hands svc_gnss raw NMEA; parsing lives there so the sentence
  * handling is testable off-device. Sky/Signal views need GSV, which is not on
- * by default — board_gps_start() enables it along with multi-constellation. */
+ * by default — board_gps_start() enables it along with multi-constellation.
+ * On the AIR the sentences arrive inside the modem's AT stream and
+ * board_gps_read() returns only them, as whole lines. */
 typedef enum {
     BOARD_GPS_HOT = 0,
     BOARD_GPS_WARM,
@@ -237,7 +239,7 @@ board_lora_ant_t board_lora_antenna(void);
 bool   board_gps_start(void);
 /* Drain pending NMEA bytes; returns how many were copied (0 when idle). */
 size_t board_gps_read(char *buf, size_t cap);
-/* Put the module to sleep (it is a real power draw). */
+/* Put the module to sleep, or power the AIR's modem off (a real power draw). */
 void   board_gps_stop(void);
 bool   board_gps_restart(board_gps_restart_t mode);
 
