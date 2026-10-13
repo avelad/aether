@@ -186,6 +186,22 @@ echo "$home_log" | grep -E '^  |^launcher:|^E launcher:|^E overlay:'
 [ "$home_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
+echo "clocks, touch targets, label input and live rotation:"
+CLOCK_OUT=$(mktemp -d /tmp/aether-ui-clocks.XXXXXX)
+for clock_panel in tft amoled; do
+  mkdir -p "$CLOCK_OUT/$clock_panel/sdcard" "$CLOCK_OUT/$clock_panel/store"
+  cp "$ROOT/test/ui/maps-nvs.txt" "$CLOCK_OUT/$clock_panel/sim_nvs.txt"
+  clock_log=$(cd "$CLOCK_OUT/$clock_panel" && AETHER_PANEL="$clock_panel" \
+    AETHER_SIM_SD="$CLOCK_OUT/$clock_panel/sdcard" \
+    AETHER_SIM_STORE="$CLOCK_OUT/$clock_panel/store" AETHER_SCAN_FEED=/nonexistent-clocks-test \
+    SIM_TIMEOUT=120 run_sim "$SIM" --test-clocks)
+  clock_rc=$?
+  echo "$clock_log" | grep -E '^  |^clocks:|^E (touch|clip|offscreen|audit):'
+  [ "$clock_rc" -eq 0 ] || fail=$((fail+1))
+done
+case "$CLOCK_OUT" in /tmp/aether-ui-clocks.*) rm -rf -- "$CLOCK_OUT";; esac
+
+echo
 echo "maps, 1024 nodes and cross-app return:"
 MAP_OUT=$(mktemp -d /tmp/aether-ui-maps.XXXXXX)
 mkdir -p "$MAP_OUT/sim/store" "$MAP_OUT/sdcard/Meshtastic"

@@ -1047,3 +1047,33 @@ widget memory.
 `test/ui/run.sh`. A 1,000-file directory in the simulator held the screen at
 152–215 LVGL objects wherever it was scrolled, and the scroll path passed under
 AddressSanitizer. Heap use and frame time on hardware are not yet measured.
+
+## 24. Stopwatch and Alarms
+
+Both apps use the TFT canvas as their minimum and the same physical sizes on
+AMOLED. The stopwatch places its reading and 112 px actions beside the lap
+table in landscape; portrait stacks them. Digits use a dedicated 88 px subset,
+hundredths stay at 48 px, and hours reduce the main face to 64/48 px. Lap time
+and accumulated time have distinct 20 px headings. Leaving still pauses the
+watch; the screen now states that behavior.
+
+The alarm editor has a 264 px time/Save column and a flexible options column
+sideways. Seven 88 px day targets with 16 px gaps fit the latter on TFT.
+Portrait shows the repeat summary and opens a 4+3 picker of 96 px day targets,
+with once/weekdays/all presets. Save stays visible without scrolling. Labels
+are edited in a pushed view with Cancel in the header and keyboard OK accepting
+the draft. Delete is a 96 px header target followed by shared confirmation.
+
+Alarm list rows are 192 px upright (time, label, repeat) and 108 px sideways
+(time beside label/repeat). Switches draw at 64×36 with 26 px extra reach;
+content reserves their space. The summary updates when toggles or the next
+minute change. Rotation rebuilds on an LVGL timer, outside SIZE_CHANGED,
+preserving the draft and active label input. Rebuilds and row refreshes wait
+until a pointer press ends, so the first tap and a live summary update cannot
+replace a pressed control. The shared ringing takeover uses
+separate information/action columns sideways and a larger clock.
+
+The `--test-clocks` simulator suite covers both panels, both orientations, six
+languages, touch sizes, label/keyboard visibility, draft preservation at four
+rotation angles, persistence, cancel/delete confirmation and stopwatch laps.
+Device touch comfort and redraw timing remain hardware measurements.

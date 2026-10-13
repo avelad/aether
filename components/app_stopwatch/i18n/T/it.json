@@ -1,9 +1,16 @@
 {
+  "T_EMPTY": "I giri appariranno qui",
+  "T_IDLE": "Pronto",
   "T_LAP": "Giro",
   "T_LAPNO": "Giro",
+  "T_LEAVES": "Si ferma quando esci dall’app",
   "T_NAME": "Cronometro",
+  "T_PARTIAL": "Parziale",
+  "T_PAUSED": "In pausa",
   "T_RESET": "Azzera",
   "T_RESUME": "Riprendi",
+  "T_RUNNING": "In corso",
   "T_START": "Avvia",
-  "T_STOP": "Ferma"
+  "T_STOP": "Ferma",
+  "T_TOTAL": "Totale"
 }

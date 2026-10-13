@@ -410,6 +410,8 @@ esp_err_t os_ui_init(void)
     aether_display_20.fallback = &aether_font_16;
     aether_display_28.fallback = &aether_font_20;
     aether_display_48.fallback = &aether_font_32;
+    aether_display_64.fallback = &aether_font_32;
+    aether_digits_88.fallback = &aether_display_64;
     lv_theme_t *theme = lv_theme_default_init(
         s_display, lv_palette_main(LV_PALETTE_BLUE),
         /* §7's `body` IS THE DEFAULT NOW, not a size screens opt into.

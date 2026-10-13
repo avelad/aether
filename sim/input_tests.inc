@@ -111,6 +111,9 @@ static lv_obj_t *input_test_action(lv_obj_t *root, lv_obj_t *o, const char *text
 }
 static bool input_test_click(const char *text)
 {
+    /* These are app-view actions. A shade left by an earlier fixture covers
+     * their pointer targets; shade input blocking is exercised separately. */
+    os_notify_close_shade(); settle(20);
     lv_obj_t *root = input_test_foreground();
     lv_obj_t *o = root ? input_test_action(root, root, text) : NULL;
     if (!o) return false;
@@ -119,6 +122,7 @@ static bool input_test_click(const char *text)
 }
 static void input_test_real(const char *name, int wide)
 {
+    os_notify_close_shade(); settle(20);
     lv_obj_t *ta = input_test_field(input_test_foreground(), true);
     step(name, ta != NULL);
     if (!ta) return;
@@ -375,6 +379,9 @@ static int run_input_test(void)
         }
         os_app_open("alarms"); settle(50);
         step("open alarm editor", input_test_click(LV_SYMBOL_PLUS)); settle(50);
+        step("alarm editor is visible", find_by_text(input_test_foreground(), "Save") != NULL);
+        input_test_shot("alarm-after-new", wide);
+        step("open alarm label", input_test_click("Label")); settle(50);
         input_test_real("alarm-editor", wide);
         os_app_open("calendar"); settle(50);
         step("open calendar editor", input_test_click(LV_SYMBOL_PLUS "  add event")); settle(50);

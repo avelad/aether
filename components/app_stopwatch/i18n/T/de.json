@@ -1,9 +1,16 @@
 {
+  "T_EMPTY": "Noch keine Runden",
+  "T_IDLE": "Bereit",
   "T_LAP": "Runde",
   "T_LAPNO": "Runde",
+  "T_LEAVES": "Pausiert beim Verlassen der App",
   "T_NAME": "Stoppuhr",
+  "T_PARTIAL": "Rundenzeit",
+  "T_PAUSED": "Pausiert",
   "T_RESET": "Zurücksetzen",
   "T_RESUME": "Weiter",
+  "T_RUNNING": "Läuft",
   "T_START": "Start",
-  "T_STOP": "Stopp"
+  "T_STOP": "Stopp",
+  "T_TOTAL": "Gesamt"
 }

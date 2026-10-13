@@ -14,6 +14,7 @@
 #include "app_stopwatch.h"
 
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "aether_icons.h"
@@ -46,7 +47,8 @@ static int64_t  s_accum_us;        /* completed runs before it */
 static int64_t *s_laps;            /* each lap's own duration, ms */
 static int      s_nlaps, s_cap;
 
-static lv_obj_t   *s_display;
+static lv_obj_t   *s_root, *s_primary, *s_lap_pane, *s_readout;
+static lv_obj_t   *s_display, *s_fraction, *s_state;
 static lv_obj_t   *s_list;
 static lv_obj_t   *s_left, *s_right;
 static lv_obj_t   *s_left_lbl, *s_right_lbl;
@@ -98,53 +100,77 @@ static void refresh_buttons(void)
     /* Nothing to reset and nothing to lap while idle at zero. */
     bool usable = s_running || elapsed_ms() > 0;
     lv_obj_set_style_opa(s_left, usable ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
+    if (usable) lv_obj_remove_state(s_left, LV_STATE_DISABLED);
+    else lv_obj_add_state(s_left, LV_STATE_DISABLED);
+    lv_label_set_text(s_state, T(s_running ? T_RUNNING :
+                               elapsed_ms() > 0 ? T_PAUSED : T_IDLE));
+}
+
+static const int32_t LAP_COLUMNS[] = {LV_GRID_FR(1), LV_GRID_FR(2),
+                                     LV_GRID_FR(2), LV_GRID_TEMPLATE_LAST};
+static const int32_t LAP_ROWS[] = {LV_GRID_CONTENT, LV_GRID_TEMPLATE_LAST};
+
+static lv_obj_t *lap_row(lv_obj_t *parent, int height)
+{
+    lv_obj_t *row = lv_obj_create(parent);
+    lv_obj_set_size(row, LV_PCT(100), height);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
+    lv_obj_set_style_border_color(row, lv_color_hex(0x34434d), LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(row, 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
+    lv_obj_set_grid_dsc_array(row, LAP_COLUMNS, LAP_ROWS);
+    lv_obj_set_scrollable(row, false);
+    lv_obj_set_clickable(row, false);
+    return row;
+}
+
+static void lap_cell(lv_obj_t *row, int column, const char *text,
+                     const lv_font_t *font, uint32_t color)
+{
+    lv_obj_t *label = lv_label_create(row);
+    lv_label_set_text(label, text);
+    lv_obj_set_style_text_font(label, font, LV_PART_MAIN);
+    lv_obj_set_style_text_color(label, lv_color_hex(color), LV_PART_MAIN);
+    lv_obj_set_grid_cell(label, column ? LV_GRID_ALIGN_END : LV_GRID_ALIGN_START,
+                         column, 1, LV_GRID_ALIGN_CENTER, 0, 1);
 }
 
 static void rebuild_laps(void)
 {
     if (!s_list) return;
     lv_obj_clean(s_list);
-    if (s_nlaps == 0) return;
+    if (s_nlaps == 0) {
+        lv_obj_t *empty = lv_label_create(s_list);
+        lv_label_set_text(empty, T(T_EMPTY));
+        lv_obj_set_width(empty, LV_PCT(100));
+        lv_obj_set_style_text_color(empty, lv_color_hex(0xb0bec8), LV_PART_MAIN);
+        lv_obj_set_style_pad_top(empty, 24, LV_PART_MAIN);
+        return;
+    }
 
     int best = -1, worst = -1;
     chrono_lap_extremes(s_laps, s_nlaps, &best, &worst);
 
     int64_t split = laps_total_ms();
     for (int i = s_nlaps - 1; i >= 0; i--) {   /* newest first */
-        lv_obj_t *row = lv_obj_create(s_list);
-        lv_obj_set_width(row, LV_PCT(100));
-        lv_obj_set_height(row, LV_SIZE_CONTENT);
-        lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
-        lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
-        lv_obj_set_style_border_color(row, lv_color_hex(0x21262d), LV_PART_MAIN);
-        lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
-        lv_obj_set_style_pad_ver(row, 8, LV_PART_MAIN);
-        lv_obj_set_style_pad_hor(row, 2, LV_PART_MAIN);
-        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
-                              LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_scrollable(row, false);
+        lv_obj_t *row = lap_row(s_list, 88);
 
         uint32_t colour = 0xe6edf3;
         if (i == best)  colour = 0x3fb950;
         else if (i == worst) colour = 0xf85149;
 
-        lv_obj_t *n = lv_label_create(row);
-        lv_label_set_text_fmt(n, "%s %d", T(T_LAPNO), i + 1);
-        lv_obj_set_style_text_color(n, lv_color_hex(i == best || i == worst ? colour : 0x8a949e),
-                                    LV_PART_MAIN);
-
         char buf[24];
+        snprintf(buf, sizeof(buf), "%d", i + 1);
+        lap_cell(row, 0, buf, &aether_font_26,
+                 i == best || i == worst ? colour : 0xb0bec8);
         chrono_format(s_laps[i], buf, sizeof buf, dec_sep(), true);
-        lv_obj_t *d = lv_label_create(row);
-        lv_label_set_text(d, buf);
-        lv_obj_set_style_text_color(d, lv_color_hex(colour), LV_PART_MAIN);
+        lap_cell(row, 1, buf, strlen(buf) > 8 ? &aether_font_20 : &aether_font_26, colour);
 
         chrono_format(split, buf, sizeof buf, dec_sep(), true);
-        lv_obj_t *t = lv_label_create(row);
-        lv_label_set_text(t, buf);
-        lv_obj_set_style_text_color(t, lv_color_hex(0x8a949e), LV_PART_MAIN);
+        lap_cell(row, 2, buf, strlen(buf) > 8 ? &aether_font_20 : &aether_font_26, 0xb0bec8);
 
         split -= s_laps[i];
     }
@@ -158,6 +184,14 @@ static void tick_cb(lv_timer_t *t)
     if (!s_display) return;
     char buf[24];
     chrono_format(elapsed_ms(), buf, sizeof buf, dec_sep(), true);
+    char *fraction = strrchr(buf, dec_sep());
+    if (!fraction) return;
+    lv_label_set_text(s_fraction, fraction);
+    *fraction = '\0';
+    /* Hours add two fields; keep a long running value inside the small panel. */
+    const lv_font_t *font = strlen(buf) > 8 ? &aether_display_48 :
+                            strlen(buf) > 5 ? &aether_display_64 : &aether_digits_88;
+    lv_obj_set_style_text_font(s_display, font, LV_PART_MAIN);
     lv_label_set_text(s_display, buf);
 }
 
@@ -216,13 +250,14 @@ static lv_obj_t *action(lv_obj_t *parent, uint32_t bg, uint32_t fg, lv_event_cb_
      * 64 — and German's "Zurücksetzen" is longer still. A circle can only hold
      * a word that happens to be short in the language you are testing in.
      *
-     * So the width comes from the label and the height is §2's COMFORTABLE 112,
+     * Share the available width and use §2's COMFORTABLE 112 for the height,
      * which these earn: starting and resetting a timer is the primary action on
      * the screen. The radius keeps the round end caps. */
     lv_obj_set_height(b, OS_TOUCH_COMFY);
-    lv_obj_set_width(b, LV_SIZE_CONTENT);
+    lv_obj_set_width(b, 0);
+    lv_obj_set_flex_grow(b, 1);
     lv_obj_set_style_min_width(b, OS_TOUCH_COMFY, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(b, 28, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(b, 16, LV_PART_MAIN);
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
@@ -236,29 +271,80 @@ static lv_obj_t *action(lv_obj_t *parent, uint32_t bg, uint32_t fg, lv_event_cb_
     return b;
 }
 
+static lv_obj_t *pane(lv_obj_t *parent)
+{
+    lv_obj_t *p = lv_obj_create(parent);
+    lv_obj_set_style_bg_opa(p, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(p, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(p, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(p, 24, LV_PART_MAIN);
+    lv_obj_set_flex_flow(p, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scrollable(p, false);
+    lv_obj_set_clickable(p, false);
+    return p;
+}
+
+static void reflow(lv_event_t *e)
+{
+    (void)e;
+    if (!s_root || !s_primary) return;
+    bool wide = lv_display_get_horizontal_resolution(NULL) >
+                lv_display_get_vertical_resolution(NULL);
+    /* Change geometry only: SIZE_CHANGED must never create or delete children. */
+    lv_obj_set_flex_flow(s_root, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_size(s_primary, wide ? LV_PCT(44) : LV_PCT(100),
+                    wide ? LV_PCT(100) : LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_top(s_primary, wide ? 0 : 48, LV_PART_MAIN);
+    lv_obj_set_flex_align(s_primary, wide ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START,
+                         LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_width(s_lap_pane, wide ? 0 : LV_PCT(100));
+    lv_obj_set_height(s_lap_pane, wide ? LV_PCT(100) : 0);
+    lv_obj_set_style_pad_left(s_lap_pane, wide ? 24 : 0, LV_PART_MAIN);
+    lv_obj_set_style_border_side(s_lap_pane, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_lap_pane, wide ? 1 : 0, LV_PART_MAIN);
+}
+
 static void on_create(lv_obj_t *root)
 {
+    s_root = root;
     lv_obj_set_style_bg_color(root, lv_color_hex(0x0d1117), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(root, 32, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(root, 24, LV_PART_MAIN);
+    lv_obj_set_style_pad_gap(root, 24, LV_PART_MAIN);
     lv_obj_set_scrollable(root, false);
 
-    s_display = lv_label_create(root);
-    lv_obj_set_style_text_font(s_display, &aether_display_48, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_display, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_set_style_pad_top(s_display, 14, LV_PART_MAIN);
-    lv_label_set_text(s_display, "00:00,00");
+    s_primary = pane(root);
+    lv_obj_t *title = lv_label_create(s_primary);
+    lv_label_set_text(title, T(T_NAME));
+    lv_obj_set_style_text_font(title, &aether_font_32, LV_PART_MAIN);
+    s_state = lv_label_create(s_primary);
+    lv_obj_set_style_text_font(s_state, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_state, lv_color_hex(0xb0bec8), LV_PART_MAIN);
 
-    lv_obj_t *row = lv_obj_create(root);
+    s_readout = pane(s_primary);
+    lv_obj_set_size(s_readout, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(s_readout, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(s_readout, 0, LV_PART_MAIN);
+    lv_obj_set_flex_align(s_readout, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END,
+                          LV_FLEX_ALIGN_END);
+    s_display = lv_label_create(s_readout);
+    lv_obj_set_style_text_font(s_display, &aether_digits_88, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_display, lv_color_hex(0xffffff), LV_PART_MAIN);
+    s_fraction = lv_label_create(s_readout);
+    lv_obj_set_style_text_font(s_fraction, &aether_display_48, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_fraction, lv_color_hex(0xb0bec8), LV_PART_MAIN);
+
+    lv_obj_t *row = pane(s_primary);
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(row, 16, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -267,7 +353,22 @@ static void on_create(lv_obj_t *root)
     s_left = action(row, 0x21262d, 0xc9d1d9, left_cb, &s_left_lbl);
     s_right = action(row, 0x123a22, 0x3fb950, toggle_cb, &s_right_lbl);
 
-    s_list = lv_obj_create(root);
+    lv_obj_t *note = lv_label_create(s_primary);
+    lv_label_set_text(note, T(T_LEAVES));
+    lv_obj_set_width(note, LV_PCT(100));
+    lv_obj_set_style_text_align(note, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_font(note, &aether_font_20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(note, lv_color_hex(0xb0bec8), LV_PART_MAIN);
+
+    s_lap_pane = pane(root);
+    lv_obj_set_flex_grow(s_lap_pane, 1);
+    lv_obj_set_style_pad_row(s_lap_pane, 0, LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_lap_pane, lv_color_hex(0x34434d), LV_PART_MAIN);
+    lv_obj_t *header = lap_row(s_lap_pane, 64);
+    lap_cell(header, 0, T(T_LAPNO), &aether_font_20, 0xb0bec8);
+    lap_cell(header, 1, T(T_PARTIAL), &aether_font_20, 0xb0bec8);
+    lap_cell(header, 2, T(T_TOTAL), &aether_font_20, 0xb0bec8);
+    s_list = lv_obj_create(s_lap_pane);
     lv_obj_set_width(s_list, LV_PCT(100));
     lv_obj_set_flex_grow(s_list, 1);
     lv_obj_set_style_bg_opa(s_list, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -275,12 +376,15 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_pad_all(s_list, 0, LV_PART_MAIN);
     os_corner_list_end(s_list, 0);
     lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(s_list, 0, LV_PART_MAIN);
     lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
 
     rebuild_laps();
     refresh_buttons();
     tick_cb(NULL);
     s_tick = lv_timer_create(tick_cb, 33, NULL);
+    lv_obj_add_event_cb(root, reflow, LV_EVENT_SIZE_CHANGED, NULL);
+    reflow(NULL);
 }
 
 static void on_destroy(void)
@@ -296,6 +400,7 @@ static void on_destroy(void)
         s_running = false;
     }
     if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
+    s_root = s_primary = s_lap_pane = s_readout = s_fraction = s_state = NULL;
     s_display = s_list = s_left = s_right = s_left_lbl = s_right_lbl = NULL;
 }
 

@@ -316,6 +316,9 @@ also not yet tried on air.
 **What it does**
 - Elapsed time and laps, from a monotonic clock that SNTP or GNSS cannot move.
 - The value and laps survive closing and reopening the app.
+- A large elapsed readout with smaller hundredths, an explicit running/paused
+  state and separate lap-time/total columns. Landscape uses two panes; rotating
+  preserves the run and recorded laps. The screen says that leaving pauses it.
 
 **What it does not do**
 - Keep counting while the app is closed.
@@ -346,6 +349,10 @@ driven).
 
 **What it does**
 - Up to 24 alarms, each with a label, days of the week (or once) and vibration.
+- Landscape keeps the time and Save in one column and options in the other;
+  portrait opens a four/three-day picker with once, weekday and all-day presets.
+  Labels have their own keyboard-aware editor, and deletion needs confirmation.
+  The next-alarm summary follows enable/disable changes immediately.
 - Rings with the app closed and over the lock screen; snooze (nine minutes by
   default) or dismiss. The ringing screen is `os_ring`, shared with the Timer;
   an alarm takes precedence over a ringing timer.

@@ -83,7 +83,7 @@ static void ring_button(lv_obj_t *parent, const char *txt, uint32_t bg, uint32_t
     /* §2: COMFORTABLE standing up, STANDARD on its side where height is the
      * scarce axis. They were 78 and 52 px under the alarm clock, both below
      * the 88 px floor -- on the one screen people reach for half asleep. */
-    lv_obj_set_size(b, wide ? LV_PCT(52) : LV_PCT(76), wide ? OS_ROW_MIN : OS_TOUCH_COMFY);
+    lv_obj_set_size(b, LV_PCT(100), wide ? OS_ROW_MIN : OS_TOUCH_COMFY);
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
@@ -106,6 +106,9 @@ static void refresh(const os_ring_desc_t *top, const os_ring_desc_t *waiting)
 {
     char big[sizeof s_big_txt] = "", sub[sizeof s_sub_txt] = "";
     if (top->text) top->text(big, sizeof big, sub, sizeof sub);
+    const lv_font_t *font = strlen(big) > 8 ? &aether_display_48 :
+                            strlen(big) > 5 ? &aether_display_64 : &aether_digits_88;
+    lv_obj_set_style_text_font(s_big, font, LV_PART_MAIN);
     set_if_changed(s_big, s_big_txt, sizeof s_big_txt, big);
     set_if_changed(s_sub, s_sub_txt, sizeof s_sub_txt, sub);
     if (s_chip && waiting && waiting->chip) {
@@ -115,10 +118,20 @@ static void refresh(const os_ring_desc_t *top, const os_ring_desc_t *waiting)
     }
 }
 
-/* Laid out, not nailed to offsets: the alarm clock's first version placed
- * everything at distances that only added up in portrait, and in landscape the
- * icon sat on the digits and the buttons ran off the bottom. A flex column with
- * a compact landscape variant adds up at both shapes and on both panels. */
+static lv_obj_t *ring_pane(lv_obj_t *parent)
+{
+    lv_obj_t *pane = lv_obj_create(parent);
+    lv_obj_remove_style_all(pane);
+    lv_obj_set_size(pane, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(pane, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(pane, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                         LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(pane, OS_TOUCH_GAP, LV_PART_MAIN);
+    return pane;
+}
+
+/* Sideways, the readout and actions each get a column. The takeover still
+ * covers the full panel, and only the LVGL timer rebuilds after rotation. */
 static void build(int src, const os_ring_desc_t *d, int waiting_src,
                   const os_ring_desc_t *waiting)
 {
@@ -134,39 +147,46 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src,
     lv_obj_set_scrollable(s_root, false);
     /* Layer-top does not inherit the theme font -- see docs/APP-PATTERN.md. */
     lv_obj_set_style_text_font(s_root, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_flex_flow(s_root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_flow(s_root, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_all(s_root, wide ? 12 : 24, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_root, 40, LV_PART_MAIN);
     /* §2's gap at both shapes: it is what keeps a half-asleep thumb from
      * snoozing when it meant to dismiss. */
     lv_obj_set_style_pad_row(s_root, OS_TOUCH_GAP, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(s_root, 48, LV_PART_MAIN);
 
-    lv_obj_t *icon = lv_label_create(s_root);
+    lv_obj_t *info = ring_pane(s_root);
+    if (wide) lv_obj_set_width(info, LV_PCT(45));
+
+    lv_obj_t *icon = lv_label_create(info);
     lv_label_set_text(icon, d->icon ? d->icon : AETHER_SYM_BELL);
     lv_obj_set_style_text_font(icon, wide ? &aether_icons_28 : &aether_icons_40,
                                LV_PART_MAIN);
     lv_obj_set_style_text_color(icon, lv_color_hex(d->color), LV_PART_MAIN);
 
-    s_big = lv_label_create(s_root);
+    s_big = lv_label_create(info);
     lv_label_set_text(s_big, "");
-    lv_obj_set_style_text_font(s_big, &aether_display_48, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_big, &aether_digits_88, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_big, lv_color_hex(0xffffff), LV_PART_MAIN);
 
-    s_sub = lv_label_create(s_root);
+    s_sub = lv_label_create(info);
     lv_label_set_text(s_sub, "");
     lv_label_set_long_mode(s_sub, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_max_width(s_sub, LV_PCT(90), LV_PART_MAIN);
+    lv_obj_set_width(s_sub, LV_PCT(100));
+    lv_obj_set_style_text_align(s_sub, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_sub, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
 
     /* A gap between what it says and what you can do about it. */
-    lv_obj_t *gap = lv_obj_create(s_root);
-    lv_obj_remove_style_all(gap);
-    lv_obj_set_size(gap, 1, wide ? 0 : 8);
+    lv_obj_t *actions = ring_pane(s_root);
+    if (wide) {
+        lv_obj_set_width(actions, 0);
+        lv_obj_set_flex_grow(actions, 1);
+    }
 
-    ring_button(s_root, d->label[0] ? d->label[0]() : "", 0x21262d, 0xe6edf3, wide,
+    ring_button(actions, d->label[0] ? d->label[0]() : "", 0x21262d, 0xe6edf3, wide,
                 d->action[0]);
-    ring_button(s_root, d->label[1] ? d->label[1]() : "", 0xe5484d, 0xffffff, wide,
+    ring_button(actions, d->label[1] ? d->label[1]() : "", 0xe5484d, 0xffffff, wide,
                 d->action[1]);
 
     /* What is waiting behind this one, so the screen that appears after it is

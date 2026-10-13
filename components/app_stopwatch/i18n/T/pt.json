@@ -1,9 +1,16 @@
 {
+  "T_EMPTY": "As voltas aparecerão aqui",
+  "T_IDLE": "Pronto",
   "T_LAP": "Volta",
   "T_LAPNO": "Volta",
+  "T_LEAVES": "Pausa ao sair da aplicação",
   "T_NAME": "Cronómetro",
+  "T_PARTIAL": "Parcial",
+  "T_PAUSED": "Em pausa",
   "T_RESET": "Reiniciar",
   "T_RESUME": "Continuar",
+  "T_RUNNING": "Em curso",
   "T_START": "Iniciar",
-  "T_STOP": "Parar"
+  "T_STOP": "Parar",
+  "T_TOTAL": "Total"
 }

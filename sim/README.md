@@ -284,6 +284,15 @@ adds a switched-off alarm and removes it again; run it with isolated NVS and
 `AETHER_SIM_STORE`. `--shot ring-timer|ring-alarm|ring-both <out.bmp>` photographs
 the takeover, which is not an app and exists only while something rings.
 
+Clock assertions: `--test-clocks` checks Alarms and Stopwatch on both
+orientations and all six languages, with actual pointer presses. It verifies
+the 88 px touch floor, unclipped text, Save without scrolling, the repeat
+picker, keyboard visibility, four-angle draft preservation, save/cancel/delete,
+immediate next-alarm updates, laps and pause/reopen/reset. Run once with
+`--panel tft` and once with `--panel amoled`, from isolated completed-setup NVS,
+`AETHER_SIM_SD` and `AETHER_SIM_STORE`: the suite replaces alarm fixtures.
+`AETHER_CLOCK_SHOTS` saves native screenshots outside the repository.
+
 Settings assertions: `--test-settings` checks stacked sections, one/two columns,
 96px rows, retained controls on live rotation, GNSS summary updates and real
 pointer navigation into all 19 detail screens in both orientations.

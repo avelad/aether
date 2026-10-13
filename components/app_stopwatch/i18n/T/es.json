@@ -1,9 +1,16 @@
 {
+  "T_EMPTY": "Las vueltas aparecerán aquí",
+  "T_IDLE": "Listo",
   "T_LAP": "Vuelta",
   "T_LAPNO": "Vuelta",
+  "T_LEAVES": "Se pausa al salir de la app",
   "T_NAME": "Cronómetro",
+  "T_PARTIAL": "Parcial",
+  "T_PAUSED": "Pausado",
   "T_RESET": "Reiniciar",
   "T_RESUME": "Seguir",
+  "T_RUNNING": "En marcha",
   "T_START": "Iniciar",
-  "T_STOP": "Parar"
+  "T_STOP": "Parar",
+  "T_TOTAL": "Total"
 }

@@ -1,9 +1,16 @@
 {
+  "T_EMPTY": "No laps yet",
+  "T_IDLE": "Ready",
   "T_LAP": "Lap",
   "T_LAPNO": "Lap",
+  "T_LEAVES": "Pauses when you leave the app",
   "T_NAME": "Stopwatch",
+  "T_PARTIAL": "Lap time",
+  "T_PAUSED": "Paused",
   "T_RESET": "Reset",
   "T_RESUME": "Resume",
+  "T_RUNNING": "Running",
   "T_START": "Start",
-  "T_STOP": "Stop"
+  "T_STOP": "Stop",
+  "T_TOTAL": "Total"
 }

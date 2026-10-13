@@ -1589,6 +1589,7 @@ static void type_keys(const char *keys)
 #include "launcher_tests.inc"
 #include "input_tests.inc"
 #include "ring_tests.inc"
+#include "clocks_tests.inc"
 #include "subghz_tests.inc"
 #include "net_tests.inc"
 #include "espectro_tests.inc"
@@ -1635,6 +1636,7 @@ int main(int argc, char **argv)
     bool remoteid_test = false, net_test = false;
     bool lock_test = false;
     bool ring_test = false;
+    bool clocks_test = false;
     bool maps_test = false;
     bool settings_test = false;
     bool meshtastic_test = false;
@@ -1677,6 +1679,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--test-remoteid")) remoteid_test = true;
         if (!strcmp(argv[i], "--test-lock")) lock_test = true;
         if (!strcmp(argv[i], "--test-ring")) ring_test = true;
+        if (!strcmp(argv[i], "--test-clocks")) clocks_test = true;
         if (!strcmp(argv[i], "--test-maps")) maps_test = true;
         if (!strcmp(argv[i], "--test-meshtastic")) meshtastic_test = true;
         if (!strcmp(argv[i], "--test-mesh-ui")) mesh_ui_test = true;
@@ -1786,13 +1789,19 @@ int main(int argc, char **argv)
         }
     }
 
-    if ((subghz_test || maps_test || launcher_test || meshtastic_test || mesh_ui_test || input_test || input_extra_test) && (!getenv("AETHER_SIM_SD") ||
+    if ((subghz_test || maps_test || launcher_test || meshtastic_test || mesh_ui_test || input_test || input_extra_test || clocks_test) && (!getenv("AETHER_SIM_SD") ||
                      !strcmp(getenv("AETHER_SIM_SD"), "sim/sdcard") ||
                      !strcmp(getenv("AETHER_SIM_SD"), "sdcard"))) {
         fprintf(stderr, "--test-subghz/--test-maps/--test-launcher/--test-meshtastic/--test-mesh-ui need an isolated AETHER_SIM_SD; they modify fixtures and preferences.\n");
         return 2;
     }
     /* Before anything opens the card: the sweep must never touch the real one. */
+    if (clocks_test && (!getenv("AETHER_SIM_STORE") ||
+                       !strcmp(getenv("AETHER_SIM_STORE"), "store") ||
+                       !strcmp(getenv("AETHER_SIM_STORE"), "sim/store"))) {
+        fprintf(stderr, "--test-clocks needs an isolated AETHER_SIM_STORE; it replaces alarm fixtures.\n");
+        return 2;
+    }
     if (subghz_test || espectro_test) setenv("AETHER_KEYBOARD","1",1);
     if (smoke) smoke_sandbox_card();
 
@@ -1839,6 +1848,7 @@ int main(int argc, char **argv)
     if (remoteid_test) return run_remoteid_test();
     if (lock_test) return run_lock_test();
     if (ring_test) return run_ring_test();
+    if (clocks_test) return run_clocks_test();
     if (maps_test) return run_maps_test();
     if (settings_test) return run_settings_test();
     if (meshtastic_test) return run_meshtastic_test();

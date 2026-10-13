@@ -50,6 +50,11 @@ extern lv_font_t aether_font_32;
  * out small rather than as an empty box. `--audit-fonts` will still flag it. */
 extern lv_font_t aether_display_48;
 
+/* Alarm clocks and the stopwatch. The 64 px face includes ASCII (AM/PM);
+ * the 88 px face carries only digits, spaces and clock separators. */
+extern lv_font_t aether_display_64;
+extern lv_font_t aether_digits_88;
+
 /* The same subset at the two mid sizes, for readouts that are bigger than body
  * text but not a headline: the Compass dial numbers, a GPS value, the Recorder's
  * clock, the setup wordmark. They exist so nothing has to reach for Montserrat,
