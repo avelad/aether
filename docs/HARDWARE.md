@@ -893,6 +893,21 @@ and config linked in §5d. **No AIR has run Aether here.** ROADMAP Phase 8 owns
 the status; the inventory and the following distinctions are read from the
 driver and Aether's complete relevant functions.
 
+**AIR does not carry V1's Ethernet controller (2026-10-14).** Its
+[`svc_net` build](../components/svc_net/CMakeLists.txt) selects
+[`net_air.c`](../components/svc_net/net_air.c), which reports wired Ethernet
+unavailable and forwards the merged connection status to hosted Wi-Fi. The
+IP101 PHY, ESP32 EMAC and their GPIO/DMA paths are excluded at link time,
+rather than retained behind `board_eth_reset()` returning false at runtime.
+V1 keeps `svc_net.c`; V2 keeps its USB Ethernet backend. The host check is
+`bash test/host/run_air_net.sh`; verify the AIR ELF has no
+`esp_eth_mac_new_esp32`, `esp_eth_phy_new_ip101` or `emac_esp32_*` symbols.
+This does not remove the common 802.3/lwIP interface used by hosted Wi-Fi.
+With all other production sources unchanged, the AIR image falls from
+5,942,288 to 5,872,000 bytes: 70,288 bytes (68.6 KiB) saved, with 419,456 bytes
+(409.6 KiB) free in each 6 MiB application slot. These are image sizes,
+including segment alignment, rather than a sum of archive estimates.
+
 **The screen is a fixed HI8561 TFT, not an AMOLED option.** It is 540×1168
 with its own touch controller (`0x68`) and a separate SY7200A backlight on
 GPIO 50 at 20 kHz. BHI260AP shares port 2 with touch and the SGM38121 camera

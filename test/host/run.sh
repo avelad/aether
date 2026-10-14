@@ -3,6 +3,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 bash test/host/run_volume_policy.sh
+bash test/host/run_air_net.sh
 cc -std=c11 -Wall -Wextra -Werror -O1 \
    -I components/os_notify/include \
    test/host/test_front_led_policy.c components/os_notify/os_front_led_policy.c \

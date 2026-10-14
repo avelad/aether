@@ -1,6 +1,12 @@
 set(NET_WIRED "svc_net.c")
+set(NET_ETH_REQUIRES esp_eth)
+set(NET_GPIO_REQUIRES esp_driver_gpio)
 set(NET_USB_REQUIRES)
-if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_v2$")
+if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_air$")
+    set(NET_WIRED "net_air.c")
+    set(NET_ETH_REQUIRES)
+    set(NET_GPIO_REQUIRES)
+elseif(SDKCONFIG MATCHES "sdkconfig.t_display_p4_v2$")
     set(NET_WIRED "net_usb.cpp" "usb_ethernet_manager.cpp" "usb_ethernet_transport.cpp")
     list(APPEND NET_USB_REQUIRES svc_usb_host)
     # CONFIG values are available after the component manager's first pass.
@@ -12,7 +18,7 @@ endif()
 idf_component_register(
     SRCS ${NET_WIRED} "svc_net_wifi.c" "net_creds.c" "net_hosted.c"
     INCLUDE_DIRS "include"
-    REQUIRES ${NET_USB_REQUIRES} os_store os_setup os_svc board os_time nvs_flash esp_eth esp_netif esp_event lwip coproc svc_scan esp_driver_gpio
+    REQUIRES ${NET_USB_REQUIRES} os_store os_setup os_svc board os_time nvs_flash ${NET_ETH_REQUIRES} esp_netif esp_event lwip coproc svc_scan ${NET_GPIO_REQUIRES}
 )
 
 if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_v2$")
