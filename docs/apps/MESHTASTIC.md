@@ -488,6 +488,14 @@ says how many attempts failed and offers *Send again*, which sends a new copy
 and leaves the failed one marked. Per-message RSSI/SNR is not stored, so the
 details do not show it.
 
+**Send my location**, in a direct conversation only: the first row of the
+📍 sheet when there is a fresh fix (and a clock to date the expiry) -- and with
+neither, no row at all. One tap makes a pin at our position, named "My
+location", locked to us, expiring in one hour, and sends it sealed through
+`svc_mesh_waypoint_send_to()`, the editor's own path; it lands in the thread as
+a pin card with its map button. There is no live location: re-sending every few
+minutes would spend the airtime budget.
+
 **The thread's header** names the conversation and its security; tapping it
 opens the node (a direct) or the channel's information: its slot and preset,
 its security, its alerts switch, a share link carrying that channel alone in

@@ -1294,6 +1294,47 @@ static void mesh_test_waypoint_direct_ui(void)
     step("the sheet says it is private", has_text("Only Amigo will see it: it is sealed to their key, not sent to the channel."));
     os_modal_close();
     settle(30);
+
+    /* MY LOCATION, IN ONE TAP: offered only with a fresh fix -- and with none,
+     * not offered at all, no greyed row, no label. */
+    svc_gnss_set_enabled(true);
+    board_sim_gnss_fix(true);
+    {
+        int32_t la, lo;
+        for (int i = 0; i < 600 && !svc_mesh_own_position(&la, &lo); i++) settle(5);
+    }
+    step("my location: with a fix the sheet offers it first",
+         click_visible(AETHER_SYM_PIN) && (settle(80), has_text("Send my location")));
+    test_shot("dm_pick_location");
+    const int wps_before = mesh_wps_count();
+    const uint32_t sent_at = (uint32_t)time(NULL);
+    step("my location: one tap sends it", click_text("Send my location"));
+    settle(200);
+    const mesh_wp_t *mine = NULL;
+    for (int i = 0; i < mesh_wps_count(); i++) {
+        const mesh_wp_t *w = mesh_wps_at(i);
+        if (w && !strcmp(w->name, "My location")) mine = w;
+    }
+    step("my location: a pin named for it, at our fix", mine && mesh_wps_count() == wps_before + 1 &&
+         mine->lat != 0 && mine->lon != 0 && mine->from == 0);
+    step("my location: it lasts one hour",
+         mine && mine->expire_s >= sent_at + 3600 && mine->expire_s <= sent_at + 3600 + 5);
+    bool in_chat = false;
+    for (int i = 0; mine && i < mesh_msgs_count(); i++) {
+        const mesh_hist_t *m = mesh_msgs_at(i);
+        in_chat |= m->conv.dm && m->conv.node == buddy && m->from == 0 && m->wp_id == mine->id;
+    }
+    step("my location: it went into this chat, sealed, as a pin", in_chat);
+    settle(100);
+    test_shot("dm_location_sent");
+    svc_gnss_set_enabled(false);
+    settle(30);
+    step("my location: without a fix the row is not there at all",
+         click_visible(AETHER_SYM_PIN) && (settle(80), has_text("Send a waypoint to Amigo")) &&
+         !has_text("Send my location"));
+    os_modal_close();
+    svc_gnss_set_enabled(true);
+    settle(30);
     os_app_home();
 
     /* CREATED FROM THE MAP, AND SENT PRIVATELY -- no channel in between. */

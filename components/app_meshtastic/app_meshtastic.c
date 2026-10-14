@@ -4827,6 +4827,57 @@ static void share_pick_cb(lv_event_t *e)
     else tx_err_set("");
 }
 
+/* WHERE I AM, IN ONE TAP. A pin at our own fix, named for what it is, gone in
+ * an hour, sent sealed to this person through the same path as a pin made in
+ * the editor (svc_mesh_waypoint_send_to). Offered only with a fresh fix and a
+ * clock that can date the expiry: without either there is nothing honest to
+ * send, so the row is simply not there. Locked to us -- a location is not
+ * something the other side edits. */
+#define MY_LOCATION_S 3600u
+
+static bool my_location_ready(int32_t *lat, int32_t *lon)
+{
+    return svc_mesh_own_position(lat, lon) && mesh_wp_clock_ok(now_s());
+}
+
+static void share_location_cb(lv_event_t *e)
+{
+    (void)e;
+    os_modal_close();
+    int32_t lat, lon;
+    if (!s_open.dm || !my_location_ready(&lat, &lon)) return;
+    mesh_wp_t w;
+    memset(&w, 0, sizeof w);
+    w.lat = lat;
+    w.lon = lon;
+    w.icon = 0x1F4CD;                                 /* the round pushpin */
+    w.expire_s = now_s() + MY_LOCATION_S;
+    w.locked_to = s_cfg.node_num ? s_cfg.node_num : 1u;
+    for (int i = 0; i < MESH_CHANNEL_SLOTS; i++)
+        if (s_cfg.channels[i].enabled) { w.channel = (uint8_t)i; break; }
+    snprintf(w.name, sizeof w.name, "%s", M(M_MY_LOCATION));
+    const svc_mesh_tx_t r = svc_mesh_waypoint_send_to(&w, s_open.node);
+    if (r != SVC_MESH_TX_OK) { tx_err_set(wp_direct_error(r)); return; }
+    tx_err_set("");
+    if (s_thread_root) { thread_sync(); thread_to_bottom(LV_ANIM_ON); }
+}
+
+/* One row of the sheet: a pin, or our location at the top. */
+static lv_obj_t *share_row(lv_obj_t *list, bool primary, lv_event_cb_t cb, void *ud)
+{
+    lv_obj_t *b = lv_button_create(list);
+    lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(primary ? C_ACC : c_s2()), LV_PART_MAIN);
+    lv_obj_set_style_radius(b, 24, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(b, 20, LV_PART_MAIN);
+    lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(b, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(b, 16, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
+    return b;
+}
+
 static void share_open_cb(lv_event_t *e)
 {
     (void)e;
@@ -4834,12 +4885,24 @@ static void share_open_cb(lv_event_t *e)
     char who[64], t[200];
     node_label(s_open.node, who, sizeof who);
     lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
+    lv_obj_set_style_pad_row(card, 16, 0);
     snprintf(t, sizeof t, M(M_WP_PICK_TITLE), who);
-    lv_obj_t *h = lv_label_create(card);
-    lv_label_set_text(h, t);
+    lv_obj_t *h = text(card, t, &aether_font_32, C_T1);
     lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(h, LV_PCT(100));
-    lv_obj_set_style_text_font(h, &aether_font_32, LV_PART_MAIN);
+
+    int32_t lat, lon;
+    const bool here = my_location_ready(&lat, &lon);
+    if (here) {
+        lv_obj_t *b = share_row(card, true, share_location_cb, NULL);
+        lv_obj_t *g = glyph(b, AETHER_SYM_GPS, &aether_icons_28, 0xffffff);
+        lv_obj_set_width(g, 48);
+        lv_obj_set_style_text_align(g, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_t *l = text(b, M(M_SEND_MY_LOCATION), &aether_font_26, 0xffffff);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_width(l, 0);
+        lv_obj_set_flex_grow(l, 1);
+    }
 
     uint32_t ids[MESH_WPS_MAX];
     int n = 0;
@@ -4848,41 +4911,28 @@ static void share_open_cb(lv_event_t *e)
         const mesh_wp_t *w = mesh_wps_at(i);
         if (w && mesh_wp_active(w, now)) ids[n++] = w->id;
     }
-    if (n == 0) { modal_caption(card, M(M_WP_PICK_NONE)); return; }
+    if (n == 0 && !here) { modal_caption(card, M(M_WP_PICK_NONE)); return; }
 
-    lv_obj_t *list = lv_obj_create(card);
-    lv_obj_remove_style_all(list);
-    lv_obj_set_width(list, LV_PCT(100));
-    lv_obj_set_height(list, LV_SIZE_CONTENT);
-    lv_obj_set_style_max_height(list, lv_display_get_vertical_resolution(NULL) * 50 / 100, LV_PART_MAIN);
-    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(list, 8, LV_PART_MAIN);
-    lv_obj_set_scroll_dir(list, LV_DIR_VER);
-    for (int i = 0; i < n; i++) {
-        const mesh_wp_t *w = mesh_wps_find(ids[i]);
-        if (!w) continue;
-        lv_obj_t *b = lv_button_create(list);
-        lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);
-        lv_obj_set_style_bg_color(b, lv_color_hex(0x111827), LV_PART_MAIN);
-        lv_obj_set_style_radius(b, 12, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-        lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(b, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_column(b, 12, LV_PART_MAIN);
-        lv_obj_add_event_cb(b, share_pick_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)w->id);
-        icon_slot(b, w->icon, 48, 34);
-        lv_obj_t *nm = lv_label_create(b);
-        lv_label_set_text(nm, w->name);
-        lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_width(nm, 0);
-        lv_obj_set_flex_grow(nm, 1);
-        lv_obj_set_style_text_font(nm, &aether_font_26, LV_PART_MAIN);
-        char dist[24];
-        if (wp_dist_text(w, dist, sizeof dist)) {
-            lv_obj_t *d = lv_label_create(b);
-            lv_label_set_text(d, dist);
-            lv_obj_set_style_text_font(d, &aether_font_20, LV_PART_MAIN);
-            lv_obj_set_style_text_color(d, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    if (n > 0) {
+        lv_obj_t *list = lv_obj_create(card);
+        lv_obj_remove_style_all(list);
+        lv_obj_set_width(list, LV_PCT(100));
+        lv_obj_set_height(list, LV_SIZE_CONTENT);
+        lv_obj_set_style_max_height(list, lv_display_get_vertical_resolution(NULL) * 45 / 100, LV_PART_MAIN);
+        lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(list, 8, LV_PART_MAIN);
+        lv_obj_set_scroll_dir(list, LV_DIR_VER);
+        for (int i = 0; i < n; i++) {
+            const mesh_wp_t *w = mesh_wps_find(ids[i]);
+            if (!w) continue;
+            lv_obj_t *b = share_row(list, false, share_pick_cb, (void *)(uintptr_t)w->id);
+            icon_slot(b, w->icon, 48, 34);
+            lv_obj_t *nm = text(b, w->name, &aether_font_26, C_T1);
+            lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
+            lv_obj_set_width(nm, 0);
+            lv_obj_set_flex_grow(nm, 1);
+            char dist[24];
+            if (wp_dist_text(w, dist, sizeof dist)) text(b, dist, &aether_font_20, C_T2);
         }
     }
     snprintf(t, sizeof t, M(M_WP_PICK_NOTE), who);
