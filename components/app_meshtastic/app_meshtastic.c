@@ -2347,6 +2347,11 @@ static void thread_create(lv_obj_t *root)
     lv_obj_set_width(s_compose, 0);
     lv_obj_set_flex_grow(s_compose, 1);
     lv_textarea_set_one_line(s_compose, true);
+    /* NO SCROLLBAR. A one-line field scrolls sideways once the text outgrows
+     * it, and LVGL drew that as a grey line across the bottom of the pill --
+     * seen on V1, now and then, because it only appears while the text is
+     * wider than the field. The cursor already says where the text is. */
+    lv_obj_set_scrollbar_mode(s_compose, LV_SCROLLBAR_MODE_OFF);
     /* After set_one_line(), which resets the height to content. */
     lv_obj_set_height(s_compose, 88);
     lv_obj_set_style_radius(s_compose, LV_RADIUS_CIRCLE, LV_PART_MAIN);
@@ -5349,6 +5354,7 @@ static void nodes_build(lv_obj_t *body)
     lv_obj_set_width(s_search_ta, 0);
     lv_obj_set_flex_grow(s_search_ta, 1);
     lv_textarea_set_one_line(s_search_ta, true);
+    lv_obj_set_scrollbar_mode(s_search_ta, LV_SCROLLBAR_MODE_OFF);   /* as the compose field */
     lv_obj_set_style_bg_opa(s_search_ta, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_search_ta, 0, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_search_ta, lv_color_hex(C_T3), LV_PART_TEXTAREA_PLACEHOLDER);
