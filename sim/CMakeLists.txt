@@ -121,6 +121,8 @@ list(FILTER SVC_SRC EXCLUDE REGEX "svc_net/svc_net\\.c$")
 # things the host has none of. net_stub.c supplies net_hosted_install() instead,
 # filling the same seam with a clock -- see the note at the bottom of it.
 list(FILTER SVC_SRC EXCLUDE REGEX "svc_net/net_hosted\\.c$")
+# AIR's stand-in for the Ethernet API: net_stub.c is the simulator's.
+list(FILTER SVC_SRC EXCLUDE REGEX "svc_net/net_air\\.c$")
 list(FILTER SVC_SRC EXCLUDE REGEX "svc_netscan/svc_netscan\\.c$")
 # svc_vendor is four megabytes over TLS through esp_http_client, which the host
 # has no version of. vendor_stub.c stands in with the same sequence of states,
