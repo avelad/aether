@@ -24,6 +24,7 @@
 #include <sys/stat.h>
 #include <stdlib.h>
 #include <stdatomic.h>
+#include <pthread.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -33,6 +34,35 @@
 #include "board.h"
 #include "board_sim.h"
 #include "esp_system.h"   /* esp_restart, for board_restart */
+
+static atomic_bool s_front_led_on;
+static atomic_bool s_front_led_quiesced;
+static pthread_mutex_t s_front_led_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+bool board_front_led_available(void)
+{
+    return board_info()->target != BOARD_TARGET_T_DISPLAY_P4 &&
+           !atomic_load(&s_front_led_quiesced);
+}
+
+bool board_front_led_set(bool on)
+{
+    pthread_mutex_lock(&s_front_led_mutex);
+    const bool ok = board_front_led_available();
+    if (ok) atomic_store(&s_front_led_on, on);
+    pthread_mutex_unlock(&s_front_led_mutex);
+    return ok;
+}
+
+void board_front_led_quiesce(void)
+{
+    pthread_mutex_lock(&s_front_led_mutex);
+    atomic_store(&s_front_led_quiesced, true);
+    atomic_store(&s_front_led_on, false);
+    pthread_mutex_unlock(&s_front_led_mutex);
+}
+
+bool board_sim_front_led_on(void) { return atomic_load(&s_front_led_on); }
 
 bool sim_audio_has_mic(void);   /* audio_sim.c */
 #include "libs/tjpgd/tjpgd.h"

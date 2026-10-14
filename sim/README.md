@@ -122,6 +122,15 @@ It only sees text actually on screen during the sweep, so a string behind a cond
 simulator cannot reach still needs the rule applied by hand — see
 [../docs/APP-PATTERN.md](../docs/APP-PATTERN.md).
 
+`--test-front-led` exercises the real notification store, lock and LED worker
+against a simulated output. Run on V1, V2 and AIR using `AETHER_SIM_BOARD`:
+V1 has no output; V2/AIR pulse until unlock, including with PIN, retain unread
+cards, re-arm new messages on retained cards, ignore muted/quiet posts, handle
+ring compaction and stop writing during shutdown. `test/host/run_front_led_ui.py`
+runs the board/panel matrix in isolated NVS. Pulse timing and clock wrap have
+independent host vectors in `test_front_led_policy.c`. This verifies state and
+UI behavior, not the fitted LED or electrical I2C behavior.
+
 For heap bugs, build with AddressSanitizer — it found a use-after-free in the notification
 banner that had been corrupting the heap quietly for months:
 

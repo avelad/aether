@@ -3,6 +3,11 @@
 set -e
 cd "$(dirname "$0")/../.."
 bash test/host/run_volume_policy.sh
+cc -std=c11 -Wall -Wextra -Werror -O1 \
+   -I components/os_notify/include \
+   test/host/test_front_led_policy.c components/os_notify/os_front_led_policy.c \
+   -o /tmp/aether_front_led_policy_test
+/tmp/aether_front_led_policy_test
 python3 test/host/run_board_battery.py
 python3 test/host/run_nfc_transport.py
 # Every app carries its own six-language string table and there are 22 of them.

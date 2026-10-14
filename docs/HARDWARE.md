@@ -834,8 +834,7 @@ the fitted sensor and power rails still need verification. The driver's
 camera metadata selects a profile at build time rather than identifying the
 sensor on a physical V2. The declared L76K PPS pin is not used by Aether.
 
-**Pending Aether integration:** ES8389 playback/recording, volume keys,
-front LED policy, OTG and USB
+**Pending Aether integration:** ES8389 playback/recording, OTG and USB
 Ethernet. A ready codec flag may advertise a microphone, but `board_audio_ready()` and the audio operations still take
 their unsupported branch on V2/AIR; no app audio path follows from that flag.
 
@@ -945,9 +944,11 @@ checks are still owed. See [INFRARED](apps/INFRARED.md).
 ADL161 TRIG/RESET on IO3/IO4 and parks them low during initialization and shutdown;
 those signal names do not establish what the attached peripheral does.
 `SetUartTarget()` selects the external UART between P4 and C5 through IO11;
-`SetLedEnabled()` controls the front LED on IO16. Neither has an Aether
-user-facing policy. POWER 11 now has the shared reader (§5c); BOOT 35 and
-KEY 49 still have no app mapping.
+`SetLedEnabled()` controls the front LED on IO16. Since 2026-10-14, the front
+LED uses the shared notification reminder policy (ARCHITECTURE §6), with
+physical polarity, visibility and current still unverified. The UART selector
+has no user-facing policy. POWER 11 has the shared reader (§5c); BOOT 35 and
+KEY 49 have the volume controls, hidden until an audio backend is available.
 
 ### V2 and AIR XL9535 control maps
 

@@ -4,7 +4,7 @@ set(BOARD_REQUIRES
 set(BOARD_SRCS "board.cpp" "board_nfc.cpp")
 if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_(v2|air)$")
     list(APPEND BOARD_SRCS "board_volume_keys.cpp" "board_battery_axp517.cpp"
-                          "board_axp517_power.cpp")
+                          "board_axp517_power.cpp" "board_front_led.cpp")
 endif()
 list(APPEND BOARD_REQUIRES flipper_nfc)
 if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_air$")
@@ -22,3 +22,9 @@ idf_component_register(
     INCLUDE_DIRS "include"
     REQUIRES ${BOARD_REQUIRES}
 )
+
+if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_(v2|air)$")
+    target_link_options(${COMPONENT_LIB} INTERFACE
+        "LINKER:--wrap=_ZN14cpp_bus_driver6Xl95x59GpioWriteENS0_3PinEh"
+        "LINKER:--wrap=_ZN14cpp_bus_driver6Xl95x511SetGpioModeENS0_3PinENS0_4ModeE")
+endif()

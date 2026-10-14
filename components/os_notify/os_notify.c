@@ -1,4 +1,5 @@
 #include "os_notify.h"
+#include "os_front_led.h"
 
 #include "aether_font.h"
 
@@ -22,6 +23,9 @@ typedef struct {
     char            ref[OS_NOTE_REF_LEN];   /* opaque to us; see the header */
     os_note_level_t level;
     bool            unread;
+#if OS_FRONT_LED_SUPPORTED
+    bool            front_led_pending;  /* acknowledged by a real unlock */
+#endif
 } note_t;
 
 /* The reference of the notification whose app is being opened right now.
@@ -40,6 +44,24 @@ static int    s_count;   /* stored, capped at OS_NOTE_MAX */
 static int    s_head;    /* next write slot */
 static uint32_t s_next_id, s_revision;
 static bool s_locked;
+
+#if OS_FRONT_LED_SUPPORTED
+static void front_led_refresh(void)
+{
+    bool pending = false;
+    for (int i = 0; i < s_count; i++) {
+        const int idx = (s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX;
+        pending |= s_notes[idx].front_led_pending;
+    }
+    os_front_led_pending(pending);
+}
+
+static bool front_led_should_arm(const char *app_id, bool interrupt)
+{
+    return interrupt && (s_locked || !os_front_led_screen_is_on()) &&
+           !os_notify_app_muted(app_id);
+}
+#endif
 
 /* The stored notification matching an app id and (optionally) a title, or NULL.
  * Used to recover a reference just before the notification is dropped. */
@@ -96,6 +118,9 @@ static void remove_index(int index)
     s_head = (s_head - 1 + OS_NOTE_MAX) % OS_NOTE_MAX;
     s_count--;
     s_revision++;
+#if OS_FRONT_LED_SUPPORTED
+    front_led_refresh();
+#endif
 }
 
 const char *os_notify_app_name(const char *app_id)
@@ -248,6 +273,18 @@ void os_notify_set_app_muted(const char *app_id, bool muted)
         nvs_commit(h);
         nvs_close(h);
     }
+#if OS_FRONT_LED_SUPPORTED
+    if (muted) {
+        os_ui_lock();
+        for (int i = 0; i < s_count; i++) {
+            const int idx = (s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX;
+            if (!strcmp(s_notes[idx].app_id, app_id))
+                s_notes[idx].front_led_pending = false;
+        }
+        front_led_refresh();
+        os_ui_unlock();
+    }
+#endif
 }
 
 static void banner_close(void)
@@ -404,6 +441,18 @@ static void close_shade(void)
 void os_notify_set_locked(bool locked)
 {
     os_ui_lock();
+#if OS_FRONT_LED_SUPPORTED
+    /* Runs under the same lock as posting, before the calendar's unlock
+     * listener. A notification arriving afterwards belongs to the new state.
+     * Acknowledging an indicator never changes app/message unread state. */
+    if (s_locked && !locked) {
+        for (int i = 0; i < s_count; i++) {
+            const int idx = (s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX;
+            s_notes[idx].front_led_pending = false;
+        }
+        front_led_refresh();
+    }
+#endif
     s_locked = locked;
     if (locked) {
         banner_close();
@@ -779,6 +828,12 @@ static void post_ref(const char *app_id, os_note_level_t level,
             strlcpy(n->title, title ? title : "", sizeof n->title);
             strlcpy(n->body, body ? body : "", sizeof n->body);
             n->level = level;
+#if OS_FRONT_LED_SUPPORTED
+            /* A new message can reuse a card acknowledged on an earlier
+             * unlock. Quiet reconciliation must never re-arm that card. */
+            n->front_led_pending |= front_led_should_arm(app_id, interrupt);
+            front_led_refresh();
+#endif
             s_revision++;
             os_ui_unlock();
             os_notify_reflow_shade();
@@ -812,6 +867,11 @@ static void post_ref(const char *app_id, os_note_level_t level,
     /* Still counted, still in the shade — see the note on mute above. Only the
      * two things that interrupt are skipped. */
     const bool quiet = os_notify_app_muted(slot->app_id);
+#if OS_FRONT_LED_SUPPORTED
+    slot->front_led_pending = !quiet && interrupt &&
+                             (s_locked || !os_front_led_screen_is_on());
+    front_led_refresh();
+#endif
     if (!quiet && interrupt) banner_show(slot);
     os_ui_unlock();
 

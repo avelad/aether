@@ -87,6 +87,13 @@ esp_err_t board_set_brightness(uint8_t percent);
  * so a tap can wake it (os_power drives this). */
 void board_screen_off(bool off);
 
+/* V2/AIR front LED. Callers must be compiled out on V1 (no implementation).
+ * Writes are synchronous; use the notification worker, never an LVGL timer.
+ * Quiesce waits for an in-flight write and prevents writes during shutdown. */
+bool board_front_led_available(void);
+bool board_front_led_set(bool on);
+void board_front_led_quiesce(void);
+
 /* ---- microSD (mounted at /sdcard) ----
  * There is no card-detect line on this board, so the state is discovered by
  * polling: while nothing is mounted we retry the mount, which means a card

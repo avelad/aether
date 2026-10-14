@@ -62,6 +62,7 @@
 #include "os_lock.h"
 #include "os_list.h"
 #include "os_notify.h"
+#include "os_front_led.h"
 #include "os_power.h"
 #include "os_kbdled.h"
 #include "os_nowplaying.h"
@@ -1586,6 +1587,7 @@ static void type_keys(const char *keys)
 }
 
 #include "lock_tests.inc"
+#include "front_led_tests.inc"
 #include "maps_tests.inc"
 #include "settings_tests.inc"
 #include "meshtastic_tests.inc"
@@ -1646,6 +1648,7 @@ int main(int argc, char **argv)
     bool clocks_test = false;
     bool maps_test = false;
     bool settings_test = false;
+    bool front_led_test = false;
     bool meshtastic_test = false;
     bool mesh_ui_test = false;
     bool launcher_test = false;
@@ -1688,6 +1691,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--test-calculator")) calculator_test = true;
         if (!strcmp(argv[i], "--test-remoteid")) remoteid_test = true;
         if (!strcmp(argv[i], "--test-lock")) lock_test = true;
+        if (!strcmp(argv[i], "--test-front-led")) front_led_test = true;
         if (!strcmp(argv[i], "--test-ring")) ring_test = true;
         if (!strcmp(argv[i], "--test-clocks")) clocks_test = true;
         if (!strcmp(argv[i], "--test-maps")) maps_test = true;
@@ -1840,6 +1844,7 @@ int main(int argc, char **argv)
 
     os_power_init();
     os_notify_set_wake(os_power_wake);   /* as app_main does */
+    os_front_led_init();
     os_kbdled_init();
     os_audio_init();
     os_input_init();
@@ -1862,6 +1867,7 @@ int main(int argc, char **argv)
     if (calculator_test) return run_calculator_test();
     if (remoteid_test) return run_remoteid_test();
     if (lock_test) return run_lock_test();
+    if (front_led_test) return run_front_led_test();
     if (ring_test) return run_ring_test();
     if (clocks_test) return run_clocks_test();
     if (maps_test) return run_maps_test();

@@ -12,6 +12,8 @@
 
 #include "board.h"
 
+bool board_sim_front_led_on(void);
+
 /* Which of the two shipping panels this run pretends to be.
  *
  * They are not the same size — RM69A10 AMOLED 568x1232, HI8561 TFT 540x1168

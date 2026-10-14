@@ -4786,6 +4786,7 @@ extern "C" bool board_prepare_power_off(void)
 #if BOARD_HAS_AXP517_PMU
     /* Stop the battery worker before the driver releases the PMU's I2C bus. */
     if (!board_axp517_battery_stop()) return false;
+    board_front_led_quiesce();
 #endif
     bool ok = d.PrepareDriversForPowerOff();
 #if BOARD_IS_V2 || BOARD_IS_AIR

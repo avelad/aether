@@ -249,6 +249,32 @@ parks until the codec is reopened for it.
 A notification that interrupts (not a muted app, not a quiet update) turns the
 screen on, as a phone does; with a lock set, it lands on the lock screen.
 
+V2/AIR also pulse the front LED for 150 ms every 3 s when an interrupting
+notification arrives while locked or with the screen off. Automatic screen
+wake keeps the reminder; a real unlock acknowledges the existing notices
+without consuming their cards or changing message unread state. Relocking
+does not replay acknowledged notices. New messages can re-arm a retained
+conversation card; muted apps and quiet reconciliation cannot. Removing the
+last pending notice or muting its app clears the LED. Silent ringer mode still
+allows this visual indication.
+
+`os_front_led` publishes state through an atomic flag and a semaphore. Its
+priority-2 worker owns the timed I2C writes, retries failures after 1 s, and
+writes only on changes. V2/AIR link wrappers serialize the XL9535's complete
+read/modify/write operations across all driver callers; the shutdown path
+quiesces the output before releasing the expander. V1 compiles out the worker,
+notification flags, hooks, board adapter and wrappers. Physical LED polarity,
+visibility and current remain hardware checks.
+
+V1 exclusion measured on 2026-10-14 with ESP-IDF 5.5.5: before and after the
+LED change, `aether.bin` is **5,399,200 bytes (0-byte delta)**. The comparison
+uses a frozen source/dependency copy, the same V1 configuration and the same
+embedded C6 image. Every allocated ELF section retains its size, including
+flash text (2,585,184), flash rodata (2,603,144), both internal BSS sections
+(28,824 / 49,504) and PSRAM BSS (1,711,016 bytes). Neither LED symbols nor
+expander wrappers appear in the V1 image. This is a size comparison, not a
+binary identity claim: build metadata and source-line diagnostics can change.
+
 **Ringing is not a notification.** A finished timer and an alarm going off take
 the whole screen until answered, and `os_ring` is the one owner of that: the
 full-screen takeover on `lv_layer_top()` (kept in front of the lock screen), the

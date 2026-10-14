@@ -21,6 +21,7 @@
 #include "os_i18n.h"
 #include "os_haptic.h"
 #include "os_notify.h"
+#include "os_front_led.h"
 #include "os_magcal.h"
 #include "os_time.h"
 #include "os_audio.h"
@@ -268,6 +269,9 @@ void app_main(void)
              bi->has_mic ? "yes" : "no", bi->sd_mounted ? "mounted" : "no",
              board_battery_percent());
 
+#if OS_FRONT_LED_SUPPORTED
+    os_front_led_init();
+#endif
     if (os_ui_init() != ESP_OK) {
         ESP_LOGE(TAG, "os_ui_init failed; halting");
         return;

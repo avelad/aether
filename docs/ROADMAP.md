@@ -399,7 +399,7 @@ Every 🟢 below still needs an AIR board.
 | Infrared | 🟢 | GPIO TX 28 / RX 29; P4 RMT, default 38 kHz / 33% carrier | Built 2026-10-14, AIR only: SD-gated Remotes/Capture/Files, decoded and RAW learn/replay, Flipper codecs and TV/audio/projector/AC universals. Independent NEC/.ir vectors and simulator workflows pass; RX/TX, range, long AC frames and appliance response on AIR hardware remain unverified ([INFRARED](apps/INFRARED.md)) |
 | Power key | 🟢 | GPIO 11, active-low in LILYGO's reference HAL | Shared reader enabled on AIR (2026-10-09); short/long press behavior unverified |
 | Volume keys | 🟢 | BOOT 35 (up) / KEY 49 (down) | Built 2026-10-13: independent GPIO polling, repeat, lateral panel and synchronized sliders; hidden/inactive until an audio backend is available. Flash save after 5 s since the last actual change. Host/simulator checks pass; AIR hardware checks owed |
-| Front LED | 🔴 | XL9535 IO16, `SetLedEnabled()` | No Aether activity/status policy |
+| Front LED | 🟢 | XL9535 IO16, `SetLedEnabled()` | Built 2026-10-14: 150 ms / 3 s notification reminder until unlock; muted/quiet posts excluded, unread state preserved. Physical checks owed |
 | External UART selector | 🔴 | P4/C5 selection through XL9535 IO11 | No user-facing selector |
 | ADL161 control signals | 🔴 | TRIG/RESET on XL9535 IO3/IO4, parked low | Peripheral purpose unconfirmed; no Aether feature |
 | Restart and power-off | 🟢 | GPIO 12 controls peripheral 3V3 | Shutdown, GPIO isolation and 5 s timed deep-sleep restart built |
@@ -465,7 +465,7 @@ establish initialization only, not that an Aether app can use the part.
 | Audio codec | 🔴 | ES8389 input/output handles; initialized and left asleep | No Aether playback, recording, tone or alarm audio path |
 | Speaker amplifier | 🔴 | NS4150 controlled by the driver | Activation available through the codec API; Aether audio path pending |
 | Volume keys | 🟢 | BOOT 35 (up) / KEY 26 (down) | Built 2026-10-13: independent GPIO polling, repeat, lateral panel and synchronized sliders; hidden/inactive until an audio backend is available. Flash save after 5 s since the last actual change. Host/simulator checks pass; V2 hardware checks owed |
-| Front LED | 🔴 | XL9535 IO12 | No LED status policy |
+| Front LED | 🟢 | XL9535 IO12 | Built 2026-10-14: shared notification reminder until unlock, serialized expander writes and shutdown quiescence. Physical checks owed |
 | OTG / USB Ethernet | 🔴 | Type-A power gate on XL9535 IO10 + AXP517 boost | USB host stack and adapter path pending; no onboard Ethernet PHY |
 | RTC / system time | 🟢 | P4 internal RTC; no external RTC | Shared system clock; the external-chip `board_rtc_*` API is unavailable |
 
@@ -473,7 +473,7 @@ establish initialization only, not that an Aether app can use the part.
 work on the board; the keyboard and its radios pass functional checks.
 The shared LR2021 backend needs receive/transmit and sleep/resume checks.
 Battery reporting and charging/PD need pack/cable/NTC, selector, termination and
-contract checks. Audio, front LED and USB host still need Aether integration.
+contract checks. Audio and USB host still need Aether integration.
 Volume controls are built and stay hidden until the audio backend is available.
 
 **Build note.** V1 and V2 are one Kconfig device separated by a version choice; `board.cpp`
@@ -619,7 +619,8 @@ full USB flash. Update from the internet is not built.
 - Verify AXP517 battery/charging on V2/AIR: pack/cable/full states, current, NTC protection, charge termination and V2 EX_VBAT selector. Verify V2 fixed/PPS contracts, renewal, unplug and ordinary 5 V fallback with real chargers. AIR high-voltage PD ratings are undeclared; ES8389 playback/recording remains pending.
 - AIR NFC read/write/emulation and RFAL/Flipper handoff on hardware.
 - Verify volume keys and the lateral panel on V2/AIR once ES8389 audio is available.
-- V2/AIR front LED policy, V2 USB host / USB Ethernet.
+- Verify V2/AIR front LED polarity, visibility, current and screen-off reminders.
+- V2 USB host / USB Ethernet.
 - Power-off charging screen; double-tap to wake.
 - MIFARE Classic key recovery; Classic emulation beyond UID.
 - Verify AIR infrared RX/TX, carrier, range and long AC frames; decoded/RAW learn/replay and universal remotes are built (Phase 8).

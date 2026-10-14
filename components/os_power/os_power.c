@@ -1,4 +1,5 @@
 #include "os_power.h"
+#include "os_front_led.h"
 
 #include "board.h"
 #include "os_powermenu.h"
@@ -114,6 +115,9 @@ static void set_screen(bool on)
 {
     if (on == s_screen_on) return;
     s_screen_on = on;
+#if OS_FRONT_LED_SUPPORTED
+    os_front_led_set_screen_on(on);
+#endif
     imu_apply();
     /* Gate the touchscreen for exactly as long as the screen is dark, so the
      * tap that wakes the device is consumed rather than delivered — see
