@@ -5920,6 +5920,7 @@ static const os_app_t APP = {
 #define ALERT_RING_S 60
 
 #ifdef ESP_PLATFORM
+#include "freertos/FreeRTOS.h"
 static portMUX_TYPE s_ring_lock = portMUX_INITIALIZER_UNLOCKED;
 #define RING_LOCK()   portENTER_CRITICAL(&s_ring_lock)
 #define RING_UNLOCK() portEXIT_CRITICAL(&s_ring_lock)
